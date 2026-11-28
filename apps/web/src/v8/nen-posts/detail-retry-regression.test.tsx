@@ -20,3 +20,16 @@ it('写真詳細の通信失敗はその場で読み直せ、権限不足でも�
   fireEvent.click(screen.getByRole('button', { name: /もう一度/ }))
   expect(retry).toHaveBeenCalledTimes(2)
 })
+
+it('注意候補がない写真でも公開の最終判断は人が行うと案内する', () => {
+  const noop = () => {}
+  render(<PhotoReviewDetail
+    photo={{ id: 'photo-1', pet_name: 'ポチ', risks: [] }} position={0} total={1}
+    loading={false} loadKind="ready" reviewing={false} notice="" accountNotice=""
+    assetStatus={null} derivatives={null} assetsFailed={false} onReloadAssets={noop}
+    assetProcessing={false} rotationSaving={false} onBack={noop} onMove={noop}
+    onApprove={noop} onReturn={noop} onProcessReviewAsset={noop} onSaveRotation={noop}
+    onDownloadOriginal={async () => {}} onPointAction={noop} pointActionBusy={null}
+  />)
+  expect(screen.getByText('注意候補はありません。公開の最終判断は人が行います。')).toBeTruthy()
+})
