@@ -109,6 +109,25 @@ describe('V8 マイペット（src/v8/nen-pets）', () => {
     delete document.documentElement.dataset.theme
   })
 
+  it('省略される一覧の項目は全文を確認できる', async () => {
+    const originalItems = LIST.items
+    LIST.items = [KOMUGI, { ...HANA, productName: null }]
+    try {
+      await render('pets')
+      const rows = Array.from(host.querySelectorAll('tr'))
+      const row = rows.find((item) => item.textContent?.includes('こむぎ'))
+      expect(row).toBeTruthy()
+      for (const label of ['済み', 'ふつう', 'ドライフード（成犬）']) {
+        const cell = Array.from(row!.querySelectorAll('[title]')).find((item) => item.textContent === label)
+        expect(cell?.getAttribute('title')).toBe(label)
+      }
+      const missingProduct = rows.find((item) => item.textContent?.includes('ハナ'))
+      expect(missingProduct?.querySelector('[title="（未設定）"]')?.textContent).toBe('（未設定）')
+    } finally {
+      LIST.items = originalItems
+    }
+  })
+
   it('主食の絞り込みで実際の商品を選び、一覧を同じ条件で取り直す', async () => {
     LIST.products = [{ id: 'st-1', name: 'いつものごはん' }]
     await render('pets')

@@ -33,8 +33,5 @@ describe('V8 ペット一覧の操作と狭幅', () => {
  })
  it('短い値は1行省略し、全文も読める', () => {
  expect(CSS).toMatch(/\.cell \{[^}]*text-overflow: ellipsis;[^}]*white-space: nowrap/)
- expect(PAGE).toContain('title={NEUTERED_LABEL[pet.neutered]}')
- expect(PAGE).toContain('title={pet.activityLabel}')
- expect(PAGE).toContain("title={pet.productName ?? '（未設定）'}")
  })
 })
