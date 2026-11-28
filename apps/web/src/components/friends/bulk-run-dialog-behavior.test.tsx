@@ -4,10 +4,10 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import BulkRunDialog from './bulk-run-dialog'
 
-const calls = vi.hoisted(() => ({ preview: vi.fn(), create: vi.fn(), get: vi.fn(), operators: vi.fn(), scenarios: vi.fn(), resources: vi.fn(), marks: vi.fn(), reminders: vi.fn() }))
+const calls = vi.hoisted(() => ({ preview: vi.fn(), create: vi.fn(), retry: vi.fn(), undo: vi.fn(), get: vi.fn(), operators: vi.fn(), scenarios: vi.fn(), resources: vi.fn(), marks: vi.fn(), reminders: vi.fn() }))
 vi.mock('@/lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/api')>()
-  return { ...actual, api: { ...actual.api, friends: { ...actual.api.friends, bulkPreview: calls.preview, bulkCreate: calls.create, bulkGet: calls.get },
+  return { ...actual, api: { ...actual.api, friends: { ...actual.api.friends, bulkPreview: calls.preview, bulkCreate: calls.create, bulkRetry: calls.retry, bulkUndo: calls.undo, bulkGet: calls.get },
     operators: { ...actual.api.operators, list: calls.operators }, scenarios: { ...actual.api.scenarios, listPage: calls.scenarios },
     commonActions: { ...actual.api.commonActions, resources: calls.resources },
     supportMarks: { ...actual.api.supportMarks, list: calls.marks }, reminders: { ...actual.api.reminders, list: calls.reminders },
@@ -75,6 +75,13 @@ async function enter(label: string, value: string) {
 }
 
 describe('一括操作の小窓の確認と実行', () => {
+  it('窓を開くだけでは確認や実行などを送らない', () => {
+    expect(dialog()).toBeTruthy()
+    expect(calls.preview).not.toHaveBeenCalled()
+    expect(calls.create).not.toHaveBeenCalled()
+    expect(calls.retry).not.toHaveBeenCalled()
+    expect(calls.undo).not.toHaveBeenCalled()
+  })
   it('結果取得に失敗しても再作成せず結果だけ読み直す', async () => {
     calls.get.mockRejectedValueOnce(new Error('offline'))
     await preview()
