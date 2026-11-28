@@ -82,6 +82,24 @@ describe('一括操作の小窓の確認と実行', () => {
     expect(calls.retry).not.toHaveBeenCalled()
     expect(calls.undo).not.toHaveBeenCalled()
   })
+  it('窓を開き直したり対象を切り替えたりしても確認や実行などを送らない', async () => {
+    const draw = (open: boolean, accountId: string, friendIds: string[]) => root.render(
+      <BulkRunDialog open={open} friendIds={friendIds} selectedFriends={[]} tags={[]} accountId={accountId} onClose={closed} onDone={() => {}} />,
+    )
+    const noOperations = () => {
+      for (const call of [calls.preview, calls.create, calls.retry, calls.undo]) expect(call).not.toHaveBeenCalled()
+    }
+    await act(async () => draw(false, 'account-a', ['a', 'b']))
+    await act(async () => draw(true, 'account-a', ['a', 'b']))
+    expect(dialog()).toBeTruthy()
+    noOperations()
+    await act(async () => draw(true, 'account-a', ['c', 'd']))
+    expect(dialog()).toBeTruthy()
+    noOperations()
+    await act(async () => draw(true, 'account-b', ['c', 'd']))
+    expect(dialog()).toBeTruthy()
+    noOperations()
+  })
   it('結果取得に失敗しても再作成せず結果だけ読み直す', async () => {
     calls.get.mockRejectedValueOnce(new Error('offline'))
     await preview()
