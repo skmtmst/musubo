@@ -13,6 +13,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const fixture = vi.hoisted(() => ({
   canView: true,
   chatStatus: 200,
+  badChats: false,
+  badNotice: false,
   calls: [] as string[],
 }))
 
@@ -58,10 +60,10 @@ function responseFor(url: URL, init?: RequestInit): Response {
   fixture.calls.push(`${init?.method ?? 'GET'} ${url.pathname}${url.search}`)
   if (url.pathname === '/api/chats') {
     return fixture.chatStatus === 200
-      ? json({ success: true, data: [{ id: 'friend-a', friendId: 'friend-a', friendName: '山田', status: 'unread', isUnread: true, lastMessageAt: '2026-10-26T01:00:00.000Z', lastMessageContent: '予約できますか', lastMessageType: 'text', lastMessageDirection: 'incoming' }] })
+      ? json({ success: true, data: fixture.badChats ? {} : [{ id: 'friend-a', friendId: 'friend-a', friendName: '山田', status: 'unread', isUnread: true, lastMessageAt: '2026-10-26T01:00:00.000Z', lastMessageContent: '予約できますか', lastMessageType: 'text', lastMessageDirection: 'incoming' }] })
       : json({ success: false, error: 'boom' }, fixture.chatStatus)
   }
-  if (url.pathname === '/api/notifications/center') return json({ success: true, data: { items: notices, counts: { all: 2, error: 2, update: 0, unread: 1 }, unreadCount: 1 } })
+  if (url.pathname === '/api/notifications/center') return json({ success: true, data: { items: fixture.badNotice ? [{ ...notices[0], isRead: 'false' }] : notices, counts: { all: 2, error: 2, update: 0, unread: 1 }, unreadCount: 1 } })
   if (url.pathname === '/api/inbox/unanswered/count') return json({ success: true, data: { total: 1, byAccount: [] } })
   if (url.pathname === '/api/auth/session') return json({ success: true, data: { impersonation: null } })
   return json({ success: true, data: null })
@@ -82,7 +84,7 @@ describe('電話の画面の対応', () => {
   let root: Root
 
   beforeEach(() => {
-    Object.assign(fixture, { canView: true, chatStatus: 200, calls: [] })
+    Object.assign(fixture, { canView: true, chatStatus: 200, badChats: false, badNotice: false, calls: [] })
     vi.stubGlobal('localStorage', { getItem: () => null, setItem() {}, removeItem() {} })
     vi.stubGlobal('sessionStorage', { getItem: () => null, setItem() {}, removeItem() {} })
     vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => responseFor(new URL(String(input), 'http://localhost'), init))
@@ -148,4 +150,17 @@ describe('電話の画面の対応', () => {
     await eventually(() => expect(host.textContent).toContain('トークを読み込めませんでした'))
     expect(host.textContent).not.toContain('返事を待っているトークはありません')
   })
+  it('トークの返答が配列でない時は読み込み失敗を表示する', async () => {
+    fixture.badChats = true
+    await show()
+    await eventually(() => expect(host.textContent).toContain('トークを読み込めませんでした'))
+  })
+
+  it('お知らせの既読状態が不正な時は読み込み失敗を表示する', async () => {
+    fixture.badNotice = true
+    await show()
+    await eventually(() => expect(host.textContent).toContain('お知らせを読み込めませんでした'))
+    expect(host.textContent).not.toContain('確かめるお知らせはありません')
+  })
+
 })
