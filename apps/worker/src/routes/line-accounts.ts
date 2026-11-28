@@ -321,7 +321,7 @@ lineAccounts.post('/api/line-accounts/:id/archive', requireRole('owner'), inputJ
   }
 });
 
-lineAccounts.post('/api/line-accounts/:id/restore', requireRole('owner'), inputJsonBoundary(), async (c) => {
+lineAccounts.post('/api/line-accounts/:id/restore', requireRole('owner'), inputJsonBoundary({}, { allowEmpty: true }), async (c) => {
   if (!await hasTenantWideLineAccountScope(c)) return c.json({ success: false, error: '統括の権限が必要です' }, 403);
   try {
     // 止めたアカウントの再有効化は接続の変更（V）。停止・削除と同じ確認を求める。
