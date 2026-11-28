@@ -41,7 +41,6 @@ describe('投稿V8のAPIと失敗時の契約', () => {
   it('審査の保存と通知の失敗を分け、通知だけ再送できる', () => {
     expect(page).toContain("response.data.notificationStatus === 'sent'")
     expect(page).toContain('notificationFailures')
-    expect(page).toContain('通知だけ再送できます')
     expect(page).toContain('retryPhotoReviewNotification')
     expect(api).toContain('notificationFailures: Array<{ photoId: string; error: string }>')
   })

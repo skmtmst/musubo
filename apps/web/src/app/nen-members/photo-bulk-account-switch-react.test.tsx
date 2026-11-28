@@ -148,6 +148,27 @@ const bulkCalls = () => net.calls.filter(
 ).length
 
 describe('一括審査中にアカウントを切り替えたときの画面(#639)', () => {
+  it('審査は保存できたが通知に失敗した写真は通知だけ再送できると伝える', async () => {
+    net.handler = listHandler((path) => {
+      if (path === '/api/nen-members/photos/decisions/bulk') return Promise.resolve({
+        success: true,
+        data: {
+          updatedCount: 1,
+          items: [{ photoId: 'photo-a1', decision: 'approve', reviewVersion: 2, decisionId: 'd1', notificationStatus: 'failed' }],
+          notificationFailures: [{ photoId: 'photo-a1', error: '通知先が見つかりません' }],
+        },
+      })
+      return Promise.reject(new Error(`未設定: ${path}`))
+    })
+    await render()
+    await selectPhoto(0)
+    await click('まとめて採用')
+    await click('まとめて採用', 1)
+    expect(host.textContent).toContain('審査結果は保存済みです')
+    expect(host.textContent).toContain('通知だけ再送できます')
+    expect(buttons('LINE通知を再送')).toHaveLength(1)
+  })
+
   it('前のアカウントの一括応答を、切り替えた先の画面へ出さない', async () => {
     const late = deferred<unknown>()
     net.handler = listHandler((path) => {
