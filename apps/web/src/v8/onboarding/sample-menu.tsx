@@ -14,7 +14,7 @@ import type { StarterButton } from './use-starter-menu'
  * 2 列 × 2 段のボタン。保存済みの画像・座標があるときは、その内容を表示する。
  */
 
-export function SampleMenuTiles({ style, buttons, selected, warned = [], onSelect, size = 'panel', label, imageUrl: rawImageUrl, imageHeight: rawImageHeight=1686 }: {
+export function SampleMenuTiles({ style, buttons, selected, warned = [], warnedIndexes, onSelect, size = 'panel', label, imageUrl: rawImageUrl, imageHeight: rawImageHeight=1686 }: {
   imageUrl?:string|null
   imageHeight?:number
   style: AccountStyle
@@ -23,6 +23,8 @@ export function SampleMenuTiles({ style, buttons, selected, warned = [], onSelec
   selected?: number | null
   /** 中身が未設定の機能（feature）。押せる見本で、選んだ形の枠を出す。 */
   warned?: string[]
+  /** ボタンごとの未設定（何番目か）。渡すと warned より優先する（同じ機能のボタンが複数あるとき、1つだけ印を付ける）。 */
+  warnedIndexes?: number[]
   onSelect?: (index: number) => void
   size?: 'panel' | 'preview' | 'phone'
   label?: string
@@ -39,7 +41,7 @@ export function SampleMenuTiles({ style, buttons, selected, warned = [], onSelec
         const body = <><SetupIcon name={tile.icon} className={styles.icon} /><span className={styles.label}>{tile.label}</span></>
         const tileKey = `${tile.feature}-${index}`
         return onSelect ? (
-          <button key={tileKey} type="button" className={styles.tile} style={imageUrl&&tile.bounds?{position:'absolute',left:`${tile.bounds.x/25}%`,top:`${tile.bounds.y/imageHeight*100}%`,width:`${tile.bounds.width/25}%`,height:`${tile.bounds.height/imageHeight*100}%`}:undefined} data-selected={selected === index || undefined} data-warned={warned.includes(tile.feature) || undefined} onClick={() => onSelect(index)} aria-label={tile.label}>{(initial||imageUrl)?<span className="sr-only">{tile.label}</span>:body}</button>
+          <button key={tileKey} type="button" className={styles.tile} style={imageUrl&&tile.bounds?{position:'absolute',left:`${tile.bounds.x/25}%`,top:`${tile.bounds.y/imageHeight*100}%`,width:`${tile.bounds.width/25}%`,height:`${tile.bounds.height/imageHeight*100}%`}:undefined} data-selected={selected === index || undefined} data-warned={(warnedIndexes ? warnedIndexes.includes(index) : warned.includes(tile.feature)) || undefined} onClick={() => onSelect(index)} aria-label={tile.label}>{(initial||imageUrl)?<span className="sr-only">{tile.label}</span>:body}</button>
         ) : (
           <span key={tileKey} className={styles.tile} style={imageUrl&&tile.bounds?{position:'absolute',left:`${tile.bounds.x/25}%`,top:`${tile.bounds.y/imageHeight*100}%`,width:`${tile.bounds.width/25}%`,height:`${tile.bounds.height/imageHeight*100}%`}:undefined} data-selected={selected === index || undefined}>{(initial||imageUrl)?<span className="sr-only">{tile.label}</span>:body}</span>
         )

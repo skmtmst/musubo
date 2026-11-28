@@ -615,7 +615,7 @@ function OperatorEditInner() {
                       <p className={styles.staffSummary}>
                         {`選択 ${formatNumber(recipientIds.length)} 人／LINEで受け取れる ${formatNumber(lineReachable.length)} 人／管理画面で受け取れる ${formatNumber(recipientIds.length)} 人`}
                       </p>
-                      <p className={styles.staffNote}>0人のときは「受け取る人を1人以上選んでください」と出て、公開できません。</p>
+                      <p className={styles.staffNote}>公開するには、受け取る人を1人以上選んでください。</p>
                     </>
                   ) : null}
                   {canWrite && teamFormOpen ? (

@@ -98,3 +98,12 @@ it('EC 管理では空の決めごとの作成を理由付きで止める', asyn
   expect(button.getAttribute('aria-disabled')).toBe('true')
   expect(document.body.textContent).toContain('マイルは EC で管理しています。')
 })
+
+it('きっかけの絞り込みは固定の幅の箱に入れず、「きっかけ：すべて」を切らない', async () => {
+  render(<MileageShell.Provider value={{ tab: 'earning-rules', readonly: false, narrow: false, counts: {}, setCount: () => {} }}><V8EarningRulesTab /></MileageShell.Provider>)
+  await screen.findByText('決めごと')
+  const trigger = document.querySelector<HTMLElement>('button[aria-label="きっかけ"]')!
+  expect(trigger.querySelector('[data-select-value]')?.getAttribute('title')).toBe('きっかけ：すべて')
+  /* 幅は道具の段が中身に合わせる。画面が 150px の箱をかぶせると、その中で切れる。 */
+  expect(trigger.closest('[class*="narrowFolder"]')).toBeNull()
+})

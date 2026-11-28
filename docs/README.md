@@ -503,6 +503,8 @@
 
 - [見回りの画面の直し（写真の代わり表示・紹介案件の必須）の反映履歴](release-log/unreleased/282-kenta-qa-fix-screens-1129.md)
 
+- [見回りの画面の直し2（作り方のメモ・切れる文字・ボタンのすき間・リッチメニューの見本）の反映履歴](release-log/unreleased/288-kenta-qa-fix-screens2-1129.md)
+
 - [ウェビナーのアーカイブの修正履歴](release-log/unreleased/283-kenta-qa-fix-06-1129.md)
 
 - [バナーの即時生成の反映履歴](release-log/unreleased/276-masato-immediate-banner-generation.md)（説明・2026-11-28確認）

@@ -113,6 +113,9 @@ describe('運用者へのお知らせを なおす（hiBO8）', () => {
     expect(host?.querySelector('[data-design-node="gjUz3"]')).not.toBeNull()
     expect(host?.querySelector('[data-template-region="heading"] h1')?.textContent).toBe('運用者へのお知らせを作る')
     expect(host?.textContent).toContain('選択 3 人／LINEで受け取れる 2 人')
+    /* 受け取る人の下の案内は、公開の条件を利用者の言葉で出す（エラーの出方の説明を出さない）。 */
+    expect(host?.textContent).toContain('公開するには、受け取る人を1人以上選んでください。')
+    expect(host?.textContent).not.toContain('と出て、公開できません')
   })
 })
 
