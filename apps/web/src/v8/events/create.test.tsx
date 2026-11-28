@@ -30,6 +30,15 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.useRealTimers() })
 
 describe('イベント作成の入力確認', () => {
+  it('承認の期限を2・24・72時間から選べる', () => {
+    render(<EventsCreate />)
+    fireEvent.click(screen.getByRole('button', { name: '承認' }))
+    for (const hours of [2, 24, 72]) {
+      expect(screen.getByRole('option', { name: `承認してから確定（期限 ${hours} 時間）` })).toBeTruthy()
+    }
+    fireEvent.click(within(screen.getByRole('option', { name: '承認してから確定（期限 72 時間）' })).getByRole('button'))
+    expect(screen.getByRole('button', { name: '承認' }).textContent).toContain('72 時間')
+  })
   it('概要と同じ画面で日付・開始・終了・定員を入力できる', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-11-03T08:00:00Z'))

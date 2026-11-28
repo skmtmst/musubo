@@ -78,8 +78,6 @@ describe('イベント作成・編集の共有契約(#740)', () => {
       expect(source).toContain("e.status === 409 && e.code === 'version_conflict'")
       expect(source).toContain('別の画面でイベントが更新されました。開き直してからもう一度保存してください。')
     }
-    for (const hours of ['2', '24', '72']) expect(CREATE).toContain(`value: '${hours}'`)
-    expect(CREATE).toContain('options={APPROVAL_OPTIONS}')
     expect(CREATE).toContain('continuingId')
     expect(CREATE).toContain('router.replace(`/events/edit?id=${encodeURIComponent(continuingId)}`)')
   })
