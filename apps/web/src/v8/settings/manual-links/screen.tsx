@@ -52,7 +52,7 @@ export default function ManualLinksScreen() {
     canView,
     staff,
     permissionReason,
-    loadInitial,
+    reloadTable,
     checkAll,
     startEdit,
     cancelEdit,
@@ -76,23 +76,28 @@ export default function ManualLinksScreen() {
     </SbSettingsScreen>
   )
 
+  /*
+   * 画面側は表を見てよい人を広めに通し、最終の可否はサーバーが決める。サーバーが 403 で断ったときは
+   * 通信の失敗と言わず、見られない理由（運営だけの表）と頼む先を出す。
+   */
+  if (status === 'forbidden' || (status === 'ready' && !canView)) {
+    return frame(
+      <ListState
+        kind="forbidden"
+        title="この表は運営だけが見られます"
+        permissionScope="ops"
+        onRetry={() => void reloadTable()}
+      />,
+    )
+  }
+
   if (status !== 'ready') {
     return frame(
       <ListState
         kind={status === 'error' ? 'error' : 'loading'}
         title={status === 'error' ? '対応表を読み込めませんでした' : undefined}
         description={status === 'error' ? '通信状態を確認して、もう一度読み込んでください。' : undefined}
-        onRetry={status === 'error' ? () => void loadInitial(() => true) : undefined}
-      />,
-    )
-  }
-
-  if (!canView) {
-    return frame(
-      <ListState
-        kind="forbidden"
-        title="この表は運営だけが見られます"
-        description="画面のトップバーにある「マニュアル」の行き先を決める表です。変えたいときは運営に頼んでください。"
+        onRetry={status === 'error' ? () => void reloadTable() : undefined}
       />,
     )
   }
