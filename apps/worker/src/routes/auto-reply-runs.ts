@@ -328,7 +328,7 @@ autoReplyRuns.get(
 autoReplyRuns.post(
   '/api/auto-reply-runs/:id/retry',
   requireRole('owner', 'admin'),
-  inputJsonBoundary(), async (c) => {
+  inputJsonBoundary({}, { allowEmpty: true }), async (c) => {
     try {
       const scope = await getVisibleLineAccountScope(c.env.DB, c.get('staff'));
       const outcome = await retryAutoReplyActionRuns(c.env.DB, {
