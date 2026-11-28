@@ -255,7 +255,7 @@ export default function BookingSalesPage() {
       </div>
 
       <p className={styles.note}>
-        売上は確定した予約×メニューの料金。決済を入れた店は実際の入金で数える。数のタイルを押すと、そのタイルが広がって明細へ。
+        売上は、確定した予約のメニューの料金で数えます。決済をつないだ店は、実際の入金で数えます。上の数を押すと、その明細が開きます。
         {summary.revenueSource === 'paid' ? '（今は決済の入金で数えています）' : null}
       </p>
     </div>

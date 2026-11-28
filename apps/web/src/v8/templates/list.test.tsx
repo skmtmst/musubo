@@ -577,3 +577,28 @@ it.each([false, true])('テンプレートの一覧行に未分類の丸を出�
     if (narrow) expect(document.querySelector('[data-design-node="L7zA7C"]')).not.toBeNull()
   } finally { viewport.narrow = false }
 })
+
+it('広い幅の一覧は名前の列に幅を回す（見え方 160・数の2列 96）', async () => {
+  const { Window } = await import('happy-dom')
+  const postcss = (await import('postcss')).default
+  await renderList()
+  const cols = [...document.querySelectorAll('table colgroup col')].map(col => col.className)
+  const style = document.querySelector('style[data-vite-dev-id$="/v8/templates/list.module.css"]')
+  expect(style?.textContent).toBeTruthy()
+  const css = postcss.parse(style!.textContent!)
+  css.walkAtRules('layer', rule => { if (rule.nodes) rule.replaceWith(...rule.nodes); else rule.remove() })
+  const window = new Window()
+  try {
+    const sheet = window.document.createElement('style')
+    sheet.textContent = css.toString()
+    window.document.head.append(sheet)
+    window.document.body.innerHTML = `<table><colgroup>${cols.map(name => `<col class="${name}">`).join('')}</colgroup></table>`
+    const widths = [...window.document.querySelectorAll('col')].map(col => window.getComputedStyle(col).width)
+    /* 並び：選択・名前・見え方・公開・使っている所・今月送った数・更新・操作。 */
+    expect(widths[2]).toBe('160px')
+    expect(widths[4]).toBe('96px')
+    expect(widths[5]).toBe('96px')
+  } finally {
+    await window.happyDOM.close()
+  }
+})

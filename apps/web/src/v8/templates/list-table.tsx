@@ -132,8 +132,8 @@ export function renderTemplateList({ tokenNames, accountLoading, accounts, activ
               <col />
               {narrow ? <col className={styles.colKind} /> : <col className={styles.colPreview} />}
               <col className={styles.colPublish} />
-              {!narrow && <col className={styles.colUsage} />}
-              {!narrow && <col className={styles.colMonthly} />}
+              {!narrow && <col className={styles.colCountFit} />}
+              {!narrow && <col className={styles.colCountFit} />}
               {!narrow && <col className={styles.colUpdated} />}
               <col className={styles.colMenu} />
             </colgroup>

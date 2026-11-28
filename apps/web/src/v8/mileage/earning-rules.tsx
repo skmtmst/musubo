@@ -621,16 +621,15 @@ export default function EarningRulesTab() {
   )
 
   /* きっかけで絞る（固定の分け方）。件数も添える。 */
+  /* 幅は道具の段が選んでいる文字に合わせる。外に固定の幅の箱をかぶせない（「きっかけ：すべて」が切れていた）。 */
   const folderSelect = (
-    <div className={styles.narrowFolder}>
-      <SaveErrorField names={["folder"]}><Select
-        aria-label="きっかけ"
-        label="きっかけ"
-        value={folder}
-        options={FOLDERS.map((item) => ({ value: item.key, label: item.key === 'all' ? item.label : `${item.label} ${formatMileageNumber(folderCounts.get(item.key) ?? 0)}` }))}
-        onChange={(value) => resetPage(() => setFolder(value as FolderKey))}
-      /></SaveErrorField>
-    </div>
+    <SaveErrorField names={["folder"]}><Select
+      aria-label="きっかけ"
+      label="きっかけ"
+      value={folder}
+      options={FOLDERS.map((item) => ({ value: item.key, label: item.key === 'all' ? item.label : `${item.label} ${formatMileageNumber(folderCounts.get(item.key) ?? 0)}` }))}
+      onChange={(value) => resetPage(() => setFolder(value as FolderKey))}
+    /></SaveErrorField>
   )
 
   const searchBox = (
