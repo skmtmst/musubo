@@ -17,6 +17,29 @@ vi.mock('@/lib/admin-session', () => ({ adminSessionHeaders: () => ({}), capture
 
 afterEach(() => { vi.unstubAllGlobals(); document.body.style.overflow = '' })
 
+it('開いたメニューは背景を押しても画面を移っても閉じる', async () => {
+  navigation.pathname = '/ops/support'
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ success: true, data: { platformAdmin: true } }) }))
+  const host = document.createElement('div'); document.body.appendChild(host)
+  const root = createRoot(host)
+  try {
+    await act(async () => { root.render(<OpsShell><p>本文</p></OpsShell>) })
+    const open = [...host.querySelectorAll('button')].find(button => button.textContent === 'メニュー')!
+    await act(async () => open.click())
+    expect(open.getAttribute('aria-expanded')).toBe('true')
+    const background = host.querySelector<HTMLButtonElement>('button[aria-label="メニューを閉じる"]')!
+    await act(async () => background.click())
+    expect(open.getAttribute('aria-expanded')).toBe('false')
+    expect(document.body.style.overflow).toBe('')
+    await act(async () => open.click())
+    navigation.pathname = '/ops/tenants'
+    await act(async () => { root.render(<OpsShell><p>本文</p></OpsShell>) })
+    expect(open.getAttribute('aria-expanded')).toBe('false')
+    expect(host.querySelector('aside[aria-label="運営メニュー（開いた形）"]')).toBeNull()
+    expect(document.body.style.overflow).toBe('')
+  } finally { act(() => root.unmount()); host.remove() }
+})
+
 /*
  * ★管理画面: 外枠は全画面で同じ形。お問い合わせだけの帯
  * （運営 TopBar）は出さない。画面名は各画面の

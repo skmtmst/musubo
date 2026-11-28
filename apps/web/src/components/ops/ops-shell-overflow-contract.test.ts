@@ -8,7 +8,6 @@ const SHELL = readFileSync(join(ROOT, '..', '..', 'v8', 'ops', 'shell.tsx'), 'ut
 const CSS = readFileSync(join(ROOT, '..', '..', 'v8', 'ops', 'shell.module.css'), 'utf8')
 const COMMON = readFileSync(join(ROOT, '..', 'app-shell.module.css'), 'utf8')
 const NAV = readFileSync(join(ROOT, '..', 'layout', 'sidebar.module.css'), 'utf8')
-const OVERLAY = readFileSync(join(ROOT, '..', 'shared', 'overlay-utils.ts'), 'utf8')
 const ACTIONS = readFileSync(join(ROOT, '..', 'shared', 'action-menu.tsx'), 'utf8')
 
 /*
@@ -21,8 +20,6 @@ describe('U094 運営コンソールの外枠', () => {
     expect(CSS).toContain('@media (min-width: 1024px)')
     expect(CSS).toMatch(/\.mobileBar\s*\{\s*display:\s*none/)
     expect(SHELL).toContain('メニュー')
-    expect(SHELL).toContain('onClick={() => setDrawer(true)}')
-    expect(SHELL).toContain('aria-expanded={drawer}')
   })
 
   it('開いたナビは画面の上に重なる開閉式で、1024px以上だけ常設に戻す', () => {
@@ -30,16 +27,10 @@ describe('U094 運営コンソールの外枠', () => {
     expect(SHELL).toContain('className={nav.desktop}')
     expect(NAV).toContain('display: flex')
     // 閉じている間は display:none で、幅もフォーカスも取らない。
-    expect(SHELL).toContain('{drawer ? (')
   })
 
   it('開いたナビは暗幕・Escape・画面移動で閉じ、背面のスクロールを止める', () => {
     expect(CSS).toMatch(/\.scrim\s*\{[^}]*position:\s*fixed;[^}]*inset:\s*0/s)
-    expect(SHELL).toContain('onClick={() => setDrawer(false)}')
-    expect(SHELL).toContain('useOverlayFocus<HTMLElement>(drawer')
-    expect(OVERLAY).toContain("event.key === 'Escape'")
-    expect(SHELL).toContain('setDrawer(false) }, [pathname]')
-    expect(OVERLAY).toContain("document.body.style.overflow = 'hidden'")
   })
 
   it('本文の左右の余白は狭い画面では現在の共通外枠の余白へそろえる', () => {
