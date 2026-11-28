@@ -26,10 +26,10 @@ describe('U094 運営コンソールの外枠', () => {
     expect(CSS).toMatch(/\.drawer\s*\{[^}]*position:\s*fixed/s)
     expect(SHELL).toContain('className={nav.desktop}')
     expect(NAV).toContain('display: flex')
-    // 閉じている間は display:none で、幅もフォーカスも取らない。
   })
 
-  it('開いたナビは暗幕・Escape・画面移動で閉じ、背面のスクロールを止める', () => {
+  it('暗幕が画面全体を覆う', () => {
+    // 開閉・Escape・画面移動とスクロール制御は ops-shell-layout.test.tsx で確かめる。
     expect(CSS).toMatch(/\.scrim\s*\{[^}]*position:\s*fixed;[^}]*inset:\s*0/s)
   })
 

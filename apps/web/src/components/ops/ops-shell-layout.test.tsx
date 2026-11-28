@@ -27,11 +27,13 @@ it('開いたメニューは背景を押しても画面を移っても閉じる'
     const open = [...host.querySelectorAll('button')].find(button => button.textContent === 'メニュー')!
     await act(async () => open.click())
     expect(open.getAttribute('aria-expanded')).toBe('true')
-    const background = host.querySelector<HTMLButtonElement>('button[aria-label="メニューを閉じる"]')!
+    const background = [...host.querySelectorAll<HTMLButtonElement>('button[aria-label="メニューを閉じる"]')].find(button => !button.closest('aside'))!
+    expect(background).toBeTruthy()
     await act(async () => background.click())
     expect(open.getAttribute('aria-expanded')).toBe('false')
     expect(document.body.style.overflow).toBe('')
     await act(async () => open.click())
+    expect(open.getAttribute('aria-expanded')).toBe('true')
     navigation.pathname = '/ops/tenants'
     await act(async () => { root.render(<OpsShell><p>本文</p></OpsShell>) })
     expect(open.getAttribute('aria-expanded')).toBe('false')
