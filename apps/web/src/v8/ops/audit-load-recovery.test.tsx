@@ -105,3 +105,21 @@ describe('運営の監査ログ：切替後の読み込み失敗からの再試�
     expect(screen.getByText('画面確認のため代理ログイン')).toBeTruthy()
   })
 })
+
+describe('運営の監査ログ：操作の言葉', () => {
+  it('利用条件・個別見積もりの操作は日本語で出し、対応表に無い操作は内部の名前を出さず「そのほかの操作」にする', async () => {
+    mocks.audit.mockResolvedValue({ success: true, total: 3, data: [
+      { ...rowAll, id: 'a-1', action: 'pricing_condition.revise', reason: '利用条件の改定' },
+      { ...rowAll, id: 'a-2', action: 'individual_quote.send', reason: '見積もりの送信' },
+      { ...rowAll, id: 'a-3', action: 'future.unknown_action', reason: '新しい操作' },
+    ] })
+    render(<OpsAuditV8 />)
+    await screen.findByText('利用条件の改定')
+    expect(screen.getByRole('button', { name: '利用条件を改定' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '個別見積もりを送信' })).toBeTruthy()
+    const unknown = screen.getByRole('button', { name: 'そのほかの操作' })
+    expect(unknown.getAttribute('title')).toBe('そのほかの操作（future.unknown_action）')
+    expect(screen.queryByText('pricing_condition.revise')).toBeNull()
+    expect(screen.queryByText('future.unknown_action')).toBeNull()
+  })
+})

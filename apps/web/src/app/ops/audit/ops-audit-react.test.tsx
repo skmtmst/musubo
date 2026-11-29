@@ -65,14 +65,14 @@ async function flush() {
 }
 
 describe('未知の操作名', () => {
-  it('継承名でも一覧と記録の詳細に操作名を出す', async () => {
+  it('継承名でも空欄にせず「そのほかの操作」と出し、吹き出しと記録の詳細で内部の名前を確かめられる', async () => {
     auditAction = 'constructor'
     totalRows = 1
     await act(async () => { root.render(<OpsAuditPage />) })
     await flush()
     const button = host.querySelector<HTMLButtonElement>('[data-part="row-name"]')!
-    expect(button.textContent).toBe('constructor')
-    expect(button.title).toBe('constructor')
+    expect(button.textContent).toBe('そのほかの操作')
+    expect(button.title).toContain('constructor')
     await act(async () => { button.click() })
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain('constructor')
   })

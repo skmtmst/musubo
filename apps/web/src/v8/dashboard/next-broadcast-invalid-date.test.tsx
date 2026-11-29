@@ -14,7 +14,7 @@ it('次の配信の日時が読めないとき、画面を壊さず読み込み�
  net.upcoming.mockResolvedValue({ success: true, data: { items: [{ kind: 'broadcast', title: '見本', startsAt: 'invalid' }] } })
  render(<Subject />)
  expect(await screen.findByText('読み込めませんでした')).toBeTruthy()
- expect(screen.queryByText('予約した配信はありません')).toBeNull()
+ expect(screen.queryByText('予約はありません')).toBeNull()
 })
 it.each([
   ['一覧がない', null],
@@ -24,5 +24,5 @@ it.each([
  net.upcoming.mockResolvedValue({ success: true, data: { items } })
  render(<Subject />)
  expect(await screen.findByText('読み込めませんでした')).toBeTruthy()
- expect(screen.queryByText('予約した配信はありません')).toBeNull()
+ expect(screen.queryByText('予約はありません')).toBeNull()
 })

@@ -68,7 +68,8 @@ describe('契約先の操作履歴', () => {
     await act(async () => { root.render(<OpsTenantDetailPage />) })
     await flush()
     const audit = host.querySelector('[aria-label="運営の操作（監査）"]')!
-    expect(audit.textContent).toContain('constructor')
+    expect(audit.textContent).toContain('そのほかの操作')
+    expect([...audit.querySelectorAll('[title]')].some((el) => (el.getAttribute('title') ?? '').includes('constructor'))).toBe(true)
     expect(audit.textContent).toContain('個人情報の表示')
   })
 })
