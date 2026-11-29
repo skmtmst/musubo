@@ -9,6 +9,9 @@ import { formatListTimestamp, formatNumber } from '@/lib/format'
 import { jstDate, jstDateOffset } from '@/lib/jst-datetime'
 import KpiDelta, { type KpiDeltaBasis } from './kpi-delta'
 
+/* 右に「配信の予定へ」が並ぶ1行に収まる長さにする（1440 でも「予約した配信はあり…」と切れていた）。 */
+export const NO_SCHEDULED_BROADCAST = '予約はありません'
+
 /**
  * 数の帯をいつも4マスにそろえるための数（今日の友だち・今月の配信・次の配信）。
  *
@@ -131,7 +134,7 @@ function NextBroadcast({ nextBroadcast }: FillInput) {
     loading={nextBroadcast === null}
     badge={item ? soonLabel(item.startsAt) : nextBroadcast && !failed ? 'なし' : undefined}
     badgeTone={item ? 'warning' : 'neutral'}
-    detail={failed ? STATE_TEXT.error : item ? `「${item.title}」` : nextBroadcast === null ? STATE_TEXT.loading : '予約した配信はありません'}
+    detail={failed ? STATE_TEXT.error : item ? `「${item.title}」` : nextBroadcast === null ? STATE_TEXT.loading : NO_SCHEDULED_BROADCAST}
     action={{ label: '配信の予定へ', href: '/broadcasts' }}
   />
 }

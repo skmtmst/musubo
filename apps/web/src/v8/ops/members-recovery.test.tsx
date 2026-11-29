@@ -137,3 +137,15 @@ describe('運営メンバー管理：権限取得失敗とその場復旧', () =
     expect(screen.queryByText(/操作権限を確認できませんでした/)).toBeNull()
   })
 })
+
+describe('運営メンバー管理：人数の出し方', () => {
+  it('「有効」で絞っているとき、表の上の人数を下の「n人中」と同じ数にし、全体の数は括弧で添える', async () => {
+    ops.members.mockResolvedValue({ success: true, data: [...MEMBERS, { ...MEMBERS[1], staffId: 'stf-3', name: '運営 止め子', email: 'stop@example.com', isActive: false, activationState: 'suspended' }] })
+    ops.me.mockResolvedValue({ success: true, data: { id: 'stf-1', readOnly: false } })
+    render(<OpsMembersV8 />)
+    await screen.findByText('運営 花子')
+    expect(screen.getByText('2人（全3人）')).toBeTruthy()
+    expect(screen.getByText('運営メンバー 2人中 2人を表示')).toBeTruthy()
+    expect(screen.queryByText('3人')).toBeNull()
+  })
+})

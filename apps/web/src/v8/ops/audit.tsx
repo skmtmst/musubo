@@ -5,7 +5,7 @@ import { Download } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, type OpsAuditRow } from '@/lib/api'
 import { formatNumber, formatDate as polishFormatDate } from '@/lib/format'
-import { AUDIT_ACTION_LABEL, formatDateTime, opsCall } from '@/components/ops/ops-ui'
+import { AUDIT_ACTION_LABEL, auditActionLabel, auditActionTitle, formatDateTime, opsCall } from '@/components/ops/ops-ui'
 import Button from '@/components/shared/button'
 import DateField from '@/components/shared/date-field'
 import { Tabs } from '@/components/shared/tabs'
@@ -58,8 +58,12 @@ const ACTION_WORD: Record<string, string> = {
 
 function actionWord(action: string): string {
   const word = Object.prototype.hasOwnProperty.call(ACTION_WORD, action) ? ACTION_WORD[action] : undefined
-  const fallback = Object.prototype.hasOwnProperty.call(AUDIT_ACTION_LABEL, action) ? AUDIT_ACTION_LABEL[action]?.label : undefined
-  return word ?? fallback ?? action
+  return word ?? auditActionLabel(action)
+}
+
+/** 吹き出し。対応表に無い操作だけ、運営が調べられるよう内部の名前を添える。 */
+function actionTitle(action: string): string {
+  return auditActionTitle(action, actionWord(action))
 }
 
 /** 短い日時（10/1 15:20 の形）。 */
@@ -199,7 +203,7 @@ export default function OpsAuditV8() {
               <Tr key={row.id}>
                 <Td title={formatDateTime(row.created_at)} className={styles.atCell}>{shortDateTime(row.created_at)}</Td>
                 <Td><TruncatedText value={row.staff_name ?? ''} /></Td>
-                <Td><RowNameButton title={actionWord(row.action)} onClick={() => setEntry({ occurredAt: row.created_at, target: row.tenant_name ?? '運営全体', status: actionWord(row.action), reason: row.reason ?? '理由の記録なし' })}>{actionWord(row.action)}</RowNameButton></Td>
+                <Td><RowNameButton title={actionTitle(row.action)} onClick={() => setEntry({ occurredAt: row.created_at, target: row.tenant_name ?? '運営全体', status: actionTitle(row.action), reason: row.reason ?? '理由の記録なし' })}>{actionWord(row.action)}</RowNameButton></Td>
                 <Td title={row.tenant_name ?? ''}><TruncatedText value={row.tenant_name ?? emptyValue('unknown')} /></Td>
                 <Td grow title={`${row.reason ?? ''}・IP ${row.ip ?? '—'}・${row.visible_to_tenant ? '契約先に表示' : '運営のみ'}`}><TruncatedText value={row.reason ?? emptyValue('unknown')} /></Td>
               </Tr>
