@@ -12,6 +12,7 @@ import { PageHeading } from '@/components/templates/page-frame'
 import StepUpPrompt, { isStepUpRequired, type StepUpRequest } from '@/components/step-up-prompt'
 import { LineResumptionComplete, LineResumptionConnectionRecovery, LineResumptionPaymentRecovery,
   LineResumptionHandover, LineResumptionReview } from './line-resumption'
+import MusuboBillingLoadState from './musubo-billing-load-state'
 
 const reviewPath = '/hq/billing/resume'
 const cardPath = '/hq/billing/resume/card'
@@ -20,23 +21,30 @@ const completePath = '/hq/billing/resume/complete'
 export function MusuboLineResumptionReviewPage() {
   const router = useRouter()
   const [state, setState] = useState<MusuboLineResumptionState | null>(null)
-  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState<unknown>(null)
   const [recoveryId, setRecoveryId] = useState<string | null | undefined>(undefined)
   const load = useCallback(async () => {
     const result = await api.musuboLineResumption.get()
     if (!result.success) throw new Error(result.error)
     setState(result.data)
+    setLoadError(null)
   }, [])
-  useEffect(() => { void load().catch((caught: unknown) => {
-    if (caught instanceof ApiError && caught.code === 'MUSUBO_RESUMPTION_LINE_RECONNECT') {
-      const data = caught.data as { previousLineAccountId?: unknown } | null
-      setRecoveryId(typeof data?.previousLineAccountId === 'string' ? data.previousLineAccountId : null)
-    } else setError('再開時の料金を表示できませんでした。')
-  }) }, [load])
+  const runLoad = useCallback(() => {
+    setLoading(true)
+    setLoadError(null)
+    void load().catch((caught: unknown) => {
+      if (caught instanceof ApiError && caught.code === 'MUSUBO_RESUMPTION_LINE_RECONNECT') {
+        const data = caught.data as { previousLineAccountId?: unknown } | null
+        setRecoveryId(typeof data?.previousLineAccountId === 'string' ? data.previousLineAccountId : null)
+      } else setLoadError(caught)
+    }).finally(() => setLoading(false))
+  }, [load])
+  useEffect(() => { runLoad() }, [runLoad])
   if (recoveryId !== undefined) return <LineResumptionConnectionRecovery lineAccountId={recoveryId}
     onBack={() => router.push('/hq/billing')} />
-  if (!state) return <ListState kind={error ? 'error' : 'loading'}
-    title={error || '再開時の料金を確認しています'} />
+  if (loading && !state) return <ListState kind="loading" title="再開時の料金を確認しています" />
+  if (!state) return <MusuboBillingLoadState screen="resume" error={loadError} onRetry={runLoad} />
   const accept = async () => {
     const result = await api.musuboLineResumption.accept()
     if (!result.success) { await load(); throw new Error(result.error) }
@@ -58,6 +66,8 @@ export function MusuboLineResumptionCardPage() {
   const router = useRouter()
   const [state, setState] = useState<MusuboLineResumptionState | null>(null)
   const [cardReady, setCardReady] = useState<boolean | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState<unknown>(null)
   const [error, setError] = useState('')
   const [stepUp, setStepUp] = useState<StepUpRequest | null>(null)
   const load = useCallback(async () => {
@@ -76,11 +86,16 @@ export function MusuboLineResumptionCardPage() {
       throw new Error('再開の状態を確認できませんでした')
     }
     if (!card.success) throw new Error('カードの状態を確認できませんでした')
-    setState(resume.data); setCardReady(card.data.registered)
+    setState(resume.data); setCardReady(card.data.registered); setLoadError(null)
   }, [router])
-  useEffect(() => { void load().catch(() => setError('再開の状態を確認できませんでした。')) }, [load])
-  if (!state || cardReady === null) return <ListState kind={error ? 'error' : 'loading'}
-    title={error || 'カードと再開条件を確認しています'} />
+  const runLoad = useCallback(() => {
+    setLoading(true)
+    setLoadError(null)
+    void load().catch((caught: unknown) => setLoadError(caught)).finally(() => setLoading(false))
+  }, [load])
+  useEffect(() => { runLoad() }, [runLoad])
+  if (loading && (!state || cardReady === null)) return <ListState kind="loading" title="カードと再開条件を確認しています" />
+  if (!state || cardReady === null) return <MusuboBillingLoadState screen="resume-card" error={loadError} onRetry={runLoad} />
   if (!state.consented) return <ListState kind="error" title="料金の確認が必要です"
     description="再開時の料金が変わったか、未払いが発生しました。料金を読み直してください。"
     action={<a href={reviewPath}>料金を確認する</a>} />
@@ -132,14 +147,28 @@ export function MusuboLineResumptionCardPage() {
 export function MusuboLineResumptionCompletePage() {
   const router = useRouter()
   const [view, setView] = useState<LineResumeCompleteView | null>(null)
-  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState<unknown>(null)
+  const [retryCount, setRetryCount] = useState(0)
   useEffect(() => {
+    let disposed = false
+    setLoading(true)
+    setLoadError(null)
     void api.musuboLineResumption.complete().then((result) => {
+      if (disposed) return
       if (!result.success) throw new Error(result.error)
       setView(result.data)
-    }).catch(() => setError('再開の決済結果を確認しています。少し待ってから読み直してください。'))
+    }).catch((caught: unknown) => {
+      if (!disposed) setLoadError(caught)
+    }).finally(() => {
+      if (!disposed) setLoading(false)
+    })
+    return () => { disposed = true }
+  }, [retryCount])
+  const retryLoad = useCallback(() => {
+    setRetryCount((count) => count + 1)
   }, [])
-  if (!view) return <ListState kind={error ? 'error' : 'loading'}
-    title={error || '利用再開の結果を確認しています'} />
+  if (loading && !view) return <ListState kind="loading" title="利用再開の結果を確認しています" />
+  if (!view) return <MusuboBillingLoadState screen="resume-complete" error={loadError} onRetry={retryLoad} />
   return <LineResumptionComplete view={view} onAccounts={() => router.push('/accounts')} />
 }
