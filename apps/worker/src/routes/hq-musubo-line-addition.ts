@@ -17,6 +17,17 @@ import { getVisibleLineAccountEntry } from './line-account-access.js';
 
 export const hqMusuboLineAddition = new Hono<Env>();
 
+const ADDITION_PRECONDITION_ERRORS = new Set([
+  'The musubo contract is not ready for an addition',
+  'Stripe customer is unavailable',
+  'At least one LINE must be active',
+  'Accepted quote is unavailable',
+  'The current Stripe contract could not be verified',
+  'The current Stripe basic price must be reconciled before adding a LINE',
+  'Current Stripe prices are unavailable',
+  'Stripe billing period is unavailable',
+]);
+
 function additionTarget(additionId: unknown, accountId: unknown): MusuboLineAdditionTarget | null {
   const valid = (value: unknown): value is string =>
     typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value);
@@ -102,8 +113,11 @@ hqMusuboLineAddition.get('/api/hq/billing/musubo/line-addition', requireRole('ow
       monthlyPeriod: quote.monthlyPeriod, annualPeriod: quote.annualPeriod,
       ...(pending ? { expired: true } : {}),
     } });
-  } catch {
-    return c.json({ success: false, error: '追加料金を確認できませんでした。時間をおいて再度お試しください' }, 409);
+  } catch (error) {
+    const code = error instanceof Error && ADDITION_PRECONDITION_ERRORS.has(error.message)
+      ? 'MUSUBO_ADDITION_PRECONDITION_UNMET'
+      : 'MUSUBO_ADDITION_TEMPORARY_UNAVAILABLE';
+    return c.json({ success: false, code, error: '追加料金を確認できませんでした。時間をおいて再度お試しください' }, 409);
   }
 });
 

@@ -9,13 +9,23 @@ import { deliverLatestMusuboFinalLineNotice } from '../services/musubo-final-lin
 
 export const hqMusuboFinalLineEnd = new Hono<Env>();
 
+const FINAL_LINE_END_PRECONDITION_ERRORS = new Set([
+  'musubo billing is unavailable',
+  'Exactly one active LINE is required',
+  'The billing state cannot be ended here',
+  'The next billing date is unavailable',
+]);
+
 hqMusuboFinalLineEnd.get('/api/hq/billing/musubo/last-line-end',
   requireRole('owner'), async (c) => {
     const tenantId = c.get('staff').tenantId ?? DEFAULT_TENANT_ID;
     try {
       return c.json({ success: true, data: await getMusuboFinalLineEnd(c.env, tenantId) });
-    } catch {
-      return c.json({ success: false, error: '最後のLINEの利用状態を確認できませんでした' }, 409);
+    } catch (error) {
+      const code = error instanceof Error && FINAL_LINE_END_PRECONDITION_ERRORS.has(error.message)
+        ? 'MUSUBO_FINAL_LINE_END_PRECONDITION_UNMET'
+        : 'MUSUBO_FINAL_LINE_END_TEMPORARY_UNAVAILABLE';
+      return c.json({ success: false, code, error: '最後のLINEの利用状態を確認できませんでした' }, 409);
     }
   });
 

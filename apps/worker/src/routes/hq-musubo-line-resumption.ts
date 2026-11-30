@@ -15,6 +15,22 @@ import type { WorkerBindings } from '../worker-bindings.js';
 
 export const hqMusuboLineResumption = new Hono<Env>();
 
+const RESUMPTION_PRECONDITION_ERRORS = new Set([
+  'An ended musubo contract is required',
+  'A LINE is already active or awaiting payment',
+  'Resumption contract is unavailable',
+  'Previous LINE is unavailable',
+  'Accepted quote is unavailable',
+  'Current LINE statistics require individual review',
+  'The paid period must be reconciled before resumption',
+  'Unpaid invoice detail is incomplete',
+  'Core invoice identity is unavailable',
+  'Original trial end is unavailable',
+  'Billing date is invalid',
+  'Option price is invalid',
+  'Resumption total is invalid',
+]);
+
 async function pendingPayment(env: WorkerBindings, tenantId: string, generation: number) {
   const legacy = await getTenantBilling(env.DB, tenantId);
   if (!legacy?.stripe_customer_id) return null;
@@ -48,7 +64,10 @@ hqMusuboLineResumption.get('/api/hq/billing/musubo/resumption', requireRole('own
         error: '前回のLINE接続を確認できませんでした。接続情報を更新してから料金を再確認してください',
         data: { previousLineAccountId: line?.line_account_id ?? null } }, 409);
     }
-    return c.json({ success: false,
+    const code = RESUMPTION_PRECONDITION_ERRORS.has(message)
+      ? 'MUSUBO_RESUMPTION_PRECONDITION_UNMET'
+      : 'MUSUBO_RESUMPTION_TEMPORARY_UNAVAILABLE';
+    return c.json({ success: false, code,
       error: '再開時の料金を確認できませんでした。請求の状況を確認してからやり直してください' }, 409);
   }
 });
@@ -100,7 +119,11 @@ hqMusuboLineResumption.get('/api/hq/billing/musubo/resumption/complete',
       return c.json({ success: true,
         data: await getMusuboLineResumptionComplete(c.env, tenantId) });
     } catch {
-      return c.json({ success: false,
+      const billing = await getMusuboTenantBilling(c.env.DB, tenantId).catch(() => null);
+      const code = billing && (billing.resumption_requested_at || billing.resumed_at)
+        ? 'MUSUBO_RESUMPTION_PAYMENT_PENDING'
+        : 'MUSUBO_RESUMPTION_PRECONDITION_UNMET';
+      return c.json({ success: false, code,
         error: '利用再開の決済結果を確認しています。時間をおいて読み直してください' }, 409);
     }
   });

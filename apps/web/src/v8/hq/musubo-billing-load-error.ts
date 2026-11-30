@@ -11,9 +11,12 @@ export type MusuboBillingScreenKey =
   | 'resume-complete'
 
 export type MusuboBillingLoadFailureKind =
+  | 'unauthenticated'
   | 'forbidden'
   | 'not-found'
   | 'precondition'
+  | 'temporary'
+  | 'client-error'
   | 'rate-limited'
   | 'network'
 
@@ -46,6 +49,13 @@ interface ScreenCopy {
   backHref: string
   backLabel: string
 }
+
+const PRECONDITION_409_CODES = new Set([
+  'MUSUBO_ADDITION_PRECONDITION_UNMET',
+  'MUSUBO_RESUMPTION_PRECONDITION_UNMET',
+  'MUSUBO_FINAL_LINE_END_PRECONDITION_UNMET',
+  'MUSUBO_PRICING_PRECONDITION_UNMET',
+])
 
 const SCREEN_COPY: Record<MusuboBillingScreenKey, ScreenCopy> = {
   'line-addition': {
@@ -114,7 +124,7 @@ const SCREEN_COPY: Record<MusuboBillingScreenKey, ScreenCopy> = {
     notFoundTitle: '利用再開の決済結果が見つかりません',
     notFoundDescription: '再開手続きの記録が見つからないため、決済結果を表示できません。請求画面で確認してください。',
     preconditionTitle: '利用再開の決済結果を表示できません',
-    preconditionDescription: '必要な契約や決済の情報がそろっていないか、決済結果の反映前です。請求画面で現在の契約状態を確認してください。',
+    preconditionDescription: '必要な契約や決済の情報がそろっていないため、決済結果を表示できません。請求画面で現在の契約状態を確認してください。',
     networkTitle: '利用再開の決済結果を読み込めませんでした',
     backHref: '/hq/billing',
     backLabel: '請求を見る',
@@ -123,11 +133,20 @@ const SCREEN_COPY: Record<MusuboBillingScreenKey, ScreenCopy> = {
 
 export function classifyMusuboBillingLoadFailure(caught: unknown): MusuboBillingLoadFailure {
   if (caught instanceof ApiError) {
+    if (caught.status === 401) return { kind: 'unauthenticated', code: caught.code }
     if (caught.status === 403) return { kind: 'forbidden', code: caught.code }
     if (caught.status === 404) return { kind: 'not-found', code: caught.code }
-    if (caught.status === 409) return { kind: 'precondition', code: caught.code }
+    if (caught.status === 409) {
+      if (caught.code && PRECONDITION_409_CODES.has(caught.code)) {
+        return { kind: 'precondition', code: caught.code }
+      }
+      return { kind: 'temporary', code: caught.code }
+    }
     if (caught.status === 429) {
       return { kind: 'rate-limited', code: caught.code, retryAfterSeconds: retryAfterSecondsOf(caught) }
+    }
+    if (caught.status >= 400 && caught.status < 500) {
+      return { kind: 'client-error', code: caught.code }
     }
   }
   return { kind: 'network' }
@@ -139,6 +158,17 @@ export function resolveMusuboBillingLoadView(
 ): MusuboBillingLoadView {
   const copy = SCREEN_COPY[screen]
   const failure = classifyMusuboBillingLoadFailure(caught)
+
+  if (failure.kind === 'unauthenticated') {
+    return {
+      kind: 'unauthenticated',
+      title: 'ログインが切れました',
+      description: 'もう一度ログインしてください。',
+      retryable: false,
+      backHref: '/login',
+      backLabel: 'ログインへ進む',
+    }
+  }
 
   if (failure.kind === 'forbidden') {
     return {
@@ -169,6 +199,28 @@ export function resolveMusuboBillingLoadView(
       kind: 'precondition',
       title: specific?.title ?? copy.preconditionTitle,
       description: specific?.description ?? copy.preconditionDescription,
+      retryable: false,
+      backHref: copy.backHref,
+      backLabel: copy.backLabel,
+    }
+  }
+
+  if (failure.kind === 'temporary') {
+    return {
+      kind: 'temporary',
+      title: '今は確かめられませんでした',
+      description: '少し時間をおいて、もう一度読み込んでください。',
+      retryable: true,
+      backHref: copy.backHref,
+      backLabel: copy.backLabel,
+    }
+  }
+
+  if (failure.kind === 'client-error') {
+    return {
+      kind: 'client-error',
+      title: '表示できませんでした',
+      description: '画面を開き直すか、請求画面から状態を確認してください。',
       retryable: false,
       backHref: copy.backHref,
       backLabel: copy.backLabel,

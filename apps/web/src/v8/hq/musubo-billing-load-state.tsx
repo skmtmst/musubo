@@ -18,6 +18,19 @@ export default function MusuboBillingLoadState({
 }) {
   const view = resolveMusuboBillingLoadView(screen, error)
 
+  if (view.kind === 'unauthenticated') {
+    return (
+      <div data-musubo-billing-load-state="unauthenticated">
+        <TargetMissing
+          kind="forbidden"
+          title={view.title}
+          description={view.description}
+          action={<Button href={view.backHref} variant="secondary">{view.backLabel}</Button>}
+        />
+      </div>
+    )
+  }
+
   if (view.kind === 'forbidden') {
     const action = (
       <div className={styles.actions}>
@@ -57,9 +70,9 @@ export default function MusuboBillingLoadState({
     )
   }
 
-  if (view.kind === 'precondition') {
+  if (view.kind === 'precondition' || view.kind === 'client-error') {
     return (
-      <div data-musubo-billing-load-state="precondition">
+      <div data-musubo-billing-load-state={view.kind}>
         <TargetMissing
           kind="unspecified"
           title={view.title}
