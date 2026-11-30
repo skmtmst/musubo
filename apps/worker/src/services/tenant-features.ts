@@ -68,7 +68,22 @@ export async function hasPastRestaurantAccess(c: Context<Env>, accountId: string
     WHERE a.id=? AND COALESCE(a.tenant_id,?)=? AND COALESCE(o.tenant_id,?)=?
       AND a.is_active=1 AND a.archived_at IS NULL
       AND NOT (p.style='restaurant' AND p.selection_mode='configured' AND p.selected_at IS NOT NULL)
-      AND p.first_selected_at IS NOT NULL LIMIT 1`)
+      AND (
+        EXISTS (SELECT 1 FROM account_style_preferences pref
+          WHERE pref.line_account_id=a.id AND pref.style='restaurant'
+            AND json_extract(pref.answers_json, '$.style.mode')='configured'
+            AND json_extract(pref.answers_json, '$.style.value')='restaurant')
+        OR EXISTS (SELECT 1 FROM style_change_logs log
+          WHERE log.line_account_id=a.id AND log.action='profile.save'
+            AND (
+              (json_extract(CASE WHEN json_valid(log.after_json) THEN log.after_json ELSE '{}' END, '$.style')='restaurant'
+                AND json_extract(CASE WHEN json_valid(log.after_json) THEN log.after_json ELSE '{}' END, '$.answers.style.mode')='configured'
+                AND json_extract(CASE WHEN json_valid(log.after_json) THEN log.after_json ELSE '{}' END, '$.answers.style.value')='restaurant')
+              OR (json_extract(CASE WHEN json_valid(log.before_json) THEN log.before_json ELSE '{}' END, '$.style')='restaurant'
+                AND json_extract(CASE WHEN json_valid(log.before_json) THEN log.before_json ELSE '{}' END, '$.selected_at') IS NOT NULL
+                AND COALESCE(json_extract(CASE WHEN json_valid(log.before_json) THEN log.before_json ELSE '{}' END, '$.selection_mode'), 'configured')='configured')
+            ))
+      ) LIMIT 1`)
     .bind(accountId, DEFAULT_TENANT_ID, tenantId, DEFAULT_TENANT_ID, tenantId).first();
   return row !== null;
 }
