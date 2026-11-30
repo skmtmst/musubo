@@ -639,7 +639,14 @@ export default function InboxList({ unreadOnly, selectedChatId, selectedThreadId
           }
           // 障害を0件と誤認させない。具体的な理由は各チャネルのエラー表示に任せる。
           if (inboxListFailed) return null
-          return <InboxListEmpty channel={channel} filtered={hasInboxFilters} onClear={clearInboxFilters} />
+          return (
+            <InboxListEmpty
+              channel={channel}
+              filtered={hasInboxFilters}
+              onClear={clearInboxFilters}
+              accountScoped={Boolean(selectedAccountId)}
+            />
+          )
         })()}
 
         {hasMoreChats && (

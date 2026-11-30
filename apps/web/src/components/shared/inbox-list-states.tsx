@@ -14,12 +14,16 @@ export function InboxListEmpty({
   onClear,
   channel = 'all',
   unconfigured = false,
+  accountScoped = false,
 }: {
   filtered: boolean
   onClear: () => void
   channel?: 'all' | 'line' | 'instagram' | 'email'
   unconfigured?: boolean
+  /** 店を選んで読んでいる。メールはその店で選べる物だけが出るので、空の文で共有のメールの見る場所を伝える。 */
+  accountScoped?: boolean
 }) {
+  const scopedEmail = accountScoped && channel === 'email' && !unconfigured
   const icon = filtered
     ? <MessageCircle aria-hidden="true" size={20} />
     : channel === 'instagram'
@@ -33,16 +37,20 @@ export function InboxListEmpty({
       ? 'Instagram はまだつながっていません'
       : unconfigured && channel === 'email'
         ? 'メールはまだ設定されていません'
-        : 'まだ会話がありません'
+        : scopedEmail
+          ? 'この店で選べるメールはまだありません'
+          : 'まだ会話がありません'
   const description = filtered
     ? '条件を変えるか、絞り込みを外してください。'
     : unconfigured && channel === 'instagram'
       ? 'Instagram をつなぐと、DM がここに届きます。'
       : unconfigured && channel === 'email'
         ? 'メールを設定すると、問い合わせメールがここに届きます。'
-        : channel === 'email'
-          ? 'メールが届くとここに出ます。'
-          : 'LINE で話しかけられるとここに出ます。'
+        : scopedEmail
+          ? '共有のメールは、店を選ばない統括の受信箱で見られます。'
+          : channel === 'email'
+            ? 'メールが届くとここに出ます。'
+            : 'LINE で話しかけられるとここに出ます。'
   return (
     <div data-inbox-list-state={filtered ? 'filtered-empty' : 'empty'}>
       <ListState

@@ -1,3 +1,4 @@
+import { parseInboxAccountQuery } from '../lib/inbox-account-query.js';
 import { parseOffsetPaging, buildOffsetListResponse, buildCursorListResponse, listQueryNumber } from '../lib/list-paging.js';
 import { logger } from '@line-crm/shared/server';
 import { lineMessagePreview } from '@line-crm/shared';
@@ -173,12 +174,9 @@ supportInbox.get('/api/support/inbox', requireRole('owner', 'admin', 'staff'), a
   try {
     const scope = await getVisibleLineAccountScope(c.env.DB, c.get('staff'));
     const channel = c.req.query('channel') || 'all';
-    const suppliedAccounts = ['account_id', 'accountId', 'lineAccountId', 'line_account_id']
-      .map(key => c.req.query(key)).filter((value): value is string => value !== undefined);
-    if (suppliedAccounts.some(value => !value.trim()) || new Set(suppliedAccounts.map(value => value.trim())).size > 1) {
-      return c.json({ success: false, error: 'LINEアカウントを確認してください' }, 400);
-    }
-    const accountId = suppliedAccounts[0]?.trim();
+    const parsedAccount = parseInboxAccountQuery(key => c.req.query(key));
+    if (!parsedAccount.ok) return c.json({ success: false, error: 'LINEアカウントを確認してください' }, 400);
+    const accountId = parsedAccount.accountId;
     if (accountId && !scope.allowedAccountIds.includes(accountId)) return fail(c, 404, 'LINE_ACCOUNT_NOT_FOUND');
     const assignee = c.req.query('assignee');
     const unreadOnly = c.req.query('unreadOnly') === '1' || c.req.query('unreadOnly') === 'true';

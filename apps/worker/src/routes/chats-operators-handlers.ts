@@ -1,3 +1,4 @@
+import { parseInboxAccountQuery } from '../lib/inbox-account-query.js';
 import { assigneeFilter } from '../services/chat-assignees.js';
 import { listChatAssignees } from '../services/chat-assignees.js';
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
@@ -95,7 +96,9 @@ export const get__api_chats_quick_counts_6 = async (c: Context<Env, "/api/chats/
     if (channel !== 'all' && channel !== 'line' && channel !== 'email') {
       return c.json({ success: false as const, error: 'invalid_channel' }, 400);
     }
-    const lineAccountId = c.req.query('lineAccountId') ?? undefined;
+    const parsedAccount = parseInboxAccountQuery(key => c.req.query(key));
+    if (!parsedAccount.ok) return c.json({ success: false, error: 'LINEアカウントを確認してください' }, 400);
+    const lineAccountId = parsedAccount.accountId;
     const query = (c.req.query('q') ?? '').trim().slice(0, 200);
     const scope = await getVisibleLineAccountScope(c.env.DB, staff);
     if (lineAccountId && !scope.allowedAccountIds.includes(lineAccountId)) {
@@ -219,10 +222,9 @@ export const get__api_chats_quick_counts_6 = async (c: Context<Env, "/api/chats/
     /*
      * ── メール側。一覧（/api/support/inbox?channel=email）と同じ
      * 表示条件（デフォルトテナントのみ・同じ検索・担当・未読）で数える。
-     * メールは LINE アカウントに所属しないため、選択中のアカウントが
-     * あっても数える（一覧と同じ）。 ──
+     * 共有メールは店を選択していない場合だけ数える。 ──
      */
-    if (channel !== 'line' && scope.canSeeUnassigned) {
+    if (channel !== 'line' && !lineAccountId && scope.canSeeUnassigned) {
       const statusSql = !status || status === 'all'
         ? '1=1'
         : status === 'resolved'

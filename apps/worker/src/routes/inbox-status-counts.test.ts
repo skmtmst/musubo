@@ -117,11 +117,9 @@ describe('受信箱の対応状況は正本と一致する', () => {
     }
   });
 
-  test('LINEアカウント選択中もMAILを数える（受信箱の一覧と同じ）', async () => {
+  test('LINEアカウント選択中は共有メールを数えない', async () => {
     await seedMixed();
-    // メールはLINEアカウントに所属しない。選択中のアカウントがあっても、
-    // 未割り当てが見える範囲ではメールを数える。一覧と同じ条件。
-    const scope = { allowedAccountIds: ['account-a'], includeUnassigned: true };
+    const scope = { allowedAccountIds: ['account-a'], includeUnassigned: false };
     const counts = await getInboxStatusCounts(db.db, scope);
     const res = await app().request('/api/chats/quick-counts?channel=all&lineAccountId=account-a', {}, { DB: db.db });
     const body = await res.json() as {

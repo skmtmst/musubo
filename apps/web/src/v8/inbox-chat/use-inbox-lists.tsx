@@ -192,6 +192,7 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
           assignee: assigneeFilter,
           unreadOnly,
           quickFilter: quickFilter === 'all' ? undefined : quickFilter,
+          accountId: selectedAccountId,
         })}`,
       ))
       if (listFilterKeyRef.current !== listFilterKey || emailListRequestRef.current !== requestId) return
@@ -227,7 +228,7 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
         setEmailLoading(false)
       }
     }
-  }, [statusFilter, debouncedNameQuery, assigneeFilter, unreadOnly, quickFilter, listFilterKey, EMAIL_PAGE_SIZE, emailInboxEnabled, setEmailItems])
+  }, [statusFilter, debouncedNameQuery, assigneeFilter, unreadOnly, quickFilter, selectedAccountId, listFilterKey, EMAIL_PAGE_SIZE, emailInboxEnabled, setEmailItems])
 
   useEffect(() => {
     void loadEmails()

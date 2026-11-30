@@ -20,7 +20,7 @@ import { useSamePageUrl } from '@/lib/use-same-page-url';
 import { useInsertTokenNames } from '@/lib/use-insert-token-names';
 import { useInboxAi } from '@/v8/ai-reply/public/inbox-ai/index'
 import { useRouter,useSearchParams } from 'next/navigation';
-import { Suspense,useEffect,useRef,useState } from 'react';
+import { Suspense,useCallback,useEffect,useRef,useState,type Dispatch,type SetStateAction } from 'react';
 import { InboxSort,jstDatetimeLocalToIso,MESSAGE_MAX_LENGTH,SAVED_VIEW_URL_KEY,StatusFilter,inboxSortFromParam,resolveInboxChannel,statusFilters,type OldestAttentionTarget } from './inbox-model';
 
 import InboxConversation from './inbox-conversation-view';
@@ -62,10 +62,21 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
   const channelTabs = useInboxChannelTabs()
   const unconfiguredChannel = channelTabs.unconfiguredChannel
 
-  // 中央ペインで開いているメール。LINEのトークと排他。
-  const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null)
-  // 切替直後の1描画でも、前のアカウントで開いたメールを表示しない。
-  const visibleThreadId = !unconfiguredChannel && emailInboxEnabled && channel !== 'line' ? selectedThreadId : null
+  // 中央ペインで開いているメール。LINEのトークと排他。開いたときの店も一緒に持つ。
+  const [threadSelection, setThreadSelection] = useState<{ id: string; account: string | null } | null>(null)
+  const selectedThreadId = threadSelection?.id ?? null
+  const threadAccountRef = useRef(selectedAccountId)
+  threadAccountRef.current = selectedAccountId
+  const setSelectedThreadId = useCallback<Dispatch<SetStateAction<string | null>>>((next) => {
+    setThreadSelection((previous) => {
+      const id = typeof next === 'function' ? next(previous?.id ?? null) : next
+      return id ? { id, account: threadAccountRef.current } : null
+    })
+  }, [])
+  // 店を切り替えた最初の1描画でも、前の店（または共有）で開いたメールの本文と右の欄を出さない。
+  const visibleThreadId = !unconfiguredChannel && emailInboxEnabled && channel !== 'line' && threadSelection?.account === selectedAccountId
+    ? selectedThreadId
+    : null
 
   const [selectedChatId, setSelectedChatId] = useState<string | null>(null)
   const visibleChatId = unconfiguredChannel || channel === 'email' ? null : selectedChatId
@@ -480,6 +491,7 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
       setNarrowList(!(selectedChatId || selectedThreadId))
     }
   }, [selectedAccountId, selectedChatId, selectedThreadId])
+  const deepLinkThread = (params.get('thread') ?? '').trim()
   const {
     deepLinkNotice,
     setDeepLinkNotice,
@@ -496,6 +508,9 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
     router,
     channel,
     savedViewParam,
+    emailListReady: emailListCompletedKey === listFilterKey,
+    emailListFailed: emailError !== '',
+    deepLinkThreadInList: deepLinkThread !== '' && emailItems.some((item) => item.threadId === deepLinkThread),
   })
 
   const narrowMode = narrowDesktop ? (deepLinkNotice ? 'detail' : narrowList || !(visibleChatId || visibleThreadId) ? 'list' : 'detail') : undefined
