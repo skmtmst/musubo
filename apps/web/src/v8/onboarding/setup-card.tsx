@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo } from 'react'
+import { useMemo, useSyncExternalStore } from 'react'
 import { CircleCheck, TriangleAlert } from 'lucide-react'
 import Button from '@/components/shared/button'
 import { RowStatusActions } from '@/components/shared/row-actions'
@@ -11,7 +11,8 @@ import { ProgressBar, StepMark } from '@/components/shared/progress'
 import StatusBadge from '@/components/shared/status-badge'
 import ListState from '@/components/shared/list-state'
 import { SetupStepList, SetupStepRow, SetupStepLabel } from '@/components/shared/setup-step-row'
-import { permissionLockReason } from '@/components/shared/permission-lock'
+import { PERMISSION_LOCK_REASON, permissionLockReason } from '@/components/shared/permission-lock'
+import { readPermissionSessionSnapshot, SESSION_SNAPSHOT_CHANGED } from '@/lib/session-snapshot'
 import { classifyApiFailure, permissionDeniedMessage } from '@/components/shared/api-error-message'
 import { PREPARING_WORD, usePreparingDialog } from '@/components/shared/preparing-dialog'
 import { FEATURES, featureHref, sampleMenuFor, featureName, summarizeSetup, setupWarningsForStyle, type SetupSummary, type TodoRow } from './model'
@@ -19,8 +20,9 @@ import type { StyleSetupData } from './use-style-setup'
 import styles from './setup-card.module.css'
 
 /*
- * ダッシュボードの警告の帯と「はじめにやること」（★V8 修正案 Bdfxm。決まり  追記）。
- * - 中身が決まっていないのにリッチメニューにボタンがある物は、上の帯で知らせる（押すとその設定の画面へ）。
+ * 警告の帯と「はじめにやること」（★V8 修正案 Bdfxm。決まり  追記）。
+ * - 中身が決まっていないのにリッチメニューにボタンがある物は、リッチメニューの見本の画面の帯で知らせる
+ *   （押すとその設定の画面へ）。ホームには出さない（承認済み Pen「はじめにやること08d_v04」）。
  * - はじめにやること：済んだ数／全部・進みの線・［質問の続きを開く］。あとで設定した質問・止めている
  *   自動の送信・見本の画像のまま、を 1 行ずつ。最後に済んだ物の 1 行。
  */
@@ -31,13 +33,25 @@ export function setupSummary(data: StyleSetupData | null, includeComplete = fals
   return summary.rows.length > 0 || includeComplete ? summary : null
 }
 
-/** 標準と業種のホームで、同じ復旧理由と権限に応じた入口を出す。 */
-export function ReservationFormRepairNotices({notices,role}:{notices?:readonly {message:string;href:string}[];role:string|null}){
-  const canRepair=role==='owner'||role==='admin'
-  return <>{notices?.map(item=><Notice key={item.href} tone="warn" action={<Button {...(canRepair?{href:item.href}:{disabled:true})} lockedReason={permissionLockReason(role,canRepair,'manager')}>予約フォームを直す →</Button>}>{item.message}</Notice>)}</>
+const subscribeSession = (listener: () => void) => {
+  window.addEventListener(SESSION_SNAPSHOT_CHANGED, listener)
+  return () => window.removeEventListener(SESSION_SNAPSHOT_CHANGED, listener)
 }
 
-/** 上の警告の帯（Bdfxm の「帯/注意（行き先つき）」）。機能ごとに 1 本。 */
+/** 標準と業種のホームで、同じ復旧理由と権限に応じた入口を出す。 */
+export function ReservationFormRepairNotices({notices,role}:{notices?:readonly {message:string;href:string}[];role:string|null}){
+  const session = useSyncExternalStore(subscribeSession, readPermissionSessionSnapshot, () => null)
+  const readOnlyImpersonation = session?.impersonation?.mode === 'read'
+  const canRepair = !readOnlyImpersonation && (role === 'owner' || role === 'admin')
+  const lockReason = role === null
+    ? undefined
+    : readOnlyImpersonation
+      ? PERMISSION_LOCK_REASON.impersonation
+      : permissionLockReason(role, canRepair, 'manager')
+  return <>{notices?.map(item=><Notice key={item.href} tone="warn" action={<Button {...(canRepair?{href:item.href}:role===null?{disabled:true}:{})} lockedReason={lockReason}>予約フォームを直す →</Button>}>{item.message}</Notice>)}</>
+}
+
+/** 警告の帯（Bdfxm の「帯/注意（行き先つき）」）。機能ごとに 1 本。ホーム（dashboard・style-dashboard）では呼ばない。 */
 export function SetupWarningBands({ data, configureAllowed = true, role }: { data: StyleSetupData; configureAllowed?: boolean; role?: string | null }) {
   const preparing = usePreparingDialog()
   const seen = new Set<string>()

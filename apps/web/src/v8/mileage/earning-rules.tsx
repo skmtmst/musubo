@@ -1,4 +1,6 @@
 'use client'
+
+import PermissionGatedButton from '@/components/shared/permission-gated-button'
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import { responseApiError } from '@/lib/api'
 
@@ -593,12 +595,10 @@ export default function EarningRulesTab() {
   )
 
   /* 主ボタンは素の Button で渡し、題の右の自動整列（副→主）に載せる。 */
-  const createButton = (full: boolean) => (
-    readonly ? null : (
-      <Button variant="primary" className={full ? 'v8-folder-create w-full' : undefined} href="/mileage/earning-rules/new">
+  const createButton = (full: boolean) => balanceSource === 'ec' ? null : (
+    <PermissionGatedButton allowed={!roleReadonly} variant="primary" className={full ? 'v8-folder-create w-full' : undefined} href="/mileage/earning-rules/new">
         <Plus size={16} aria-hidden="true" /> 決めごとを作る
-      </Button>
-    )
+      </PermissionGatedButton>
   )
 
   /*
@@ -621,16 +621,15 @@ export default function EarningRulesTab() {
   )
 
   /* きっかけで絞る（固定の分け方）。件数も添える。 */
+  /* 幅は道具の段が選んでいる文字に合わせる。外に固定の幅の箱をかぶせない（「きっかけ：すべて」が切れていた）。 */
   const folderSelect = (
-    <div className={styles.narrowFolder}>
-      <SaveErrorField names={["folder"]}><Select
-        aria-label="きっかけ"
-        label="きっかけ"
-        value={folder}
-        options={FOLDERS.map((item) => ({ value: item.key, label: item.key === 'all' ? item.label : `${item.label} ${formatMileageNumber(folderCounts.get(item.key) ?? 0)}` }))}
-        onChange={(value) => resetPage(() => setFolder(value as FolderKey))}
-      /></SaveErrorField>
-    </div>
+    <SaveErrorField names={["folder"]}><Select
+      aria-label="きっかけ"
+      label="きっかけ"
+      value={folder}
+      options={FOLDERS.map((item) => ({ value: item.key, label: item.key === 'all' ? item.label : `${item.label} ${formatMileageNumber(folderCounts.get(item.key) ?? 0)}` }))}
+      onChange={(value) => resetPage(() => setFolder(value as FolderKey))}
+    /></SaveErrorField>
   )
 
   const searchBox = (
@@ -827,7 +826,7 @@ export default function EarningRulesTab() {
             <Th collapseAt="narrow" className={styles.colEvent}>対象の行動</Th>
             <Th align="right" className={styles.colMiles}>たまるマイル</Th>
             <Th collapseAt="narrow" className={styles.colValidity}>有効期間・失効</Th>
-            <Th align="right" className={styles.colRecent}>この30日</Th>
+            <Th align="right" className={styles.colRecent}>過去30日</Th>
             <Th className={styles.colState}>状態</Th>
             <Th className={styles.colOps}>操作</Th>
           </TableHeadRow>
@@ -907,6 +906,7 @@ export default function EarningRulesTab() {
       description="どの行動で何マイル付けるかを決めて、友だちにマイルをためます。"
       create={{ label: '最初の決めごとを作る', href: '/mileage/earning-rules/new' }}
       canCreate={!readonly}
+      lockedReason={balanceSource === 'ec' ? 'マイルは EC で管理しています。' : undefined}
       filtered={rules.length > 0}
       onClearFilters={resetAll}
       filteredDescription="名前の検索や絞り込みを外すと、すべて出ます"
@@ -934,7 +934,7 @@ export default function EarningRulesTab() {
       }
       stats={stats}
       folders={folderPanel}
-      folderNav={{ rows: [{ id: 'all', label: 'すべて' }], activeId: 'all', onSelect: () => undefined, createAction: readonly ? undefined : createButton(false) }}
+      folderNav={{ rows: [{ id: 'all', label: 'すべて' }], activeId: 'all', onSelect: () => undefined, createAction: createButton(false) }}
       toolbar={toolbar}
       pagination={pager}
       overlays={<>
@@ -982,7 +982,7 @@ export default function EarningRulesTab() {
         <Dialog
           open={testTarget !== null}
           title={testTarget ? `「${testTarget.draft.name}」をテスト` : '決めごとをテスト'}
-          description="この30日の記録に当てはめて、何人に・合計いくら付きそうかを見ます。実際には付与されず、履歴も増えません。"
+          description="過去30日の記録に当てはめて、何人に・合計いくら付きそうかを見ます。実際には付与されず、履歴も増えません。"
           confirmLabel="閉じる"
           onConfirm={() => setTestTarget(null)}
           onCancel={() => setTestTarget(null)}

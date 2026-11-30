@@ -47,6 +47,7 @@ vi.mock('./use-dashboard', async original => ({
 vi.mock('@/components/dashboard/qr-dialog', () => ({ default: ({ open }: { open: boolean }) => open ? <div role="dialog" aria-label="友だち追加のQRコード" /> : null }))
 
 import DashboardV8 from './dashboard'
+import { firstRunPopupDismissedKey } from './first-run-popup'
 import { setTestReducedMotion } from '@/test-utils/reduced-motion'
 
 const ok = (data: unknown) => ({ success: true, data })
@@ -55,7 +56,15 @@ const basic = (done = false) => ok({ steps: keys.map(key => ({ key, state: done 
 const style = (deferred = true) => ok({ style: 'standard', styleSelected: true, styleMode: 'configured', version: 7, answers: deferred ? { image: { mode: 'later' } } : {} })
 const guide = () => screen.getByRole('region', { name: 'はじめにやること' })
 const retry = (title: string) => within(screen.getByText(title).closest('[data-list-state="error"]') as HTMLElement).getByRole('button', { name: 'もう一度読み込む', exact: true })
-const pendingSetup = () => screen.findByRole('button', { name: '使い方の設定を開く', exact: true })
+/*
+  カードには「使い方の設定を開く」入口と「選んだ機能の設定」ブロックを置かない。
+  そのため取得が終わったことは、画面上の入口ではなく呼び出しの落ち着きで見る。
+*/
+async function pendingSetup() {
+  await waitFor(() => { expect(net.style).toHaveBeenCalled(); expect(net.warnings).toHaveBeenCalled(); expect(net.items).toHaveBeenCalled() })
+  await act(async () => { await Promise.resolve(); await Promise.resolve() })
+  return true
+}
 
 beforeAll(async () => { await import('@/v8/onboarding/wizard') })
 
@@ -64,6 +73,11 @@ beforeEach(() => {
   net.role = 'owner'; net.search = ''; net.googleHoursComplete = false
   net.routes.mockReset().mockResolvedValue(ok([]))
   window.localStorage.clear(); window.sessionStorage.clear(); window.history.replaceState(null, '', '/')
+  /*
+    ここは案内の読み込み失敗の見え方を見張る所。初回ポップアップ（枠02）は
+    別のテストで見ているので、一度閉じた人として出さない（dialog の数え方を濁さないため）。
+  */
+  window.localStorage.setItem(firstRunPopupDismissedKey('A'), '1')
   setTestReducedMotion(true)
   net.progress.mockReset().mockResolvedValue(basic())
   net.style.mockReset().mockResolvedValue(style())
@@ -92,39 +106,38 @@ it.each([
   ['lh:v8:first-steps-dismissed:A', true],
   ['lh:v8:first-steps-folded:A', false],
   ['lh:v8:first-steps-dismissed:A', false],
-] as const)('保存済みの畳む状態（%s・基本完了%s）でも残りの設定と入口を残す', async (key, complete) => {
+] as const)('保存済みの畳む状態（%s・基本完了%s）でも頭の1行と進みを残す', async (key, complete) => {
   window.localStorage.setItem(key, '1')
   net.progress.mockResolvedValue(basic(complete))
   render(<DashboardV8 />)
   const basicProgress = await screen.findByRole('progressbar', { name: 'はじめにやることの進み' })
-  expect(basicProgress.getAttribute('aria-valuenow')).toBe(complete ? '6' : '5')
-  expect(within(guide()).getByRole('button', { name: '開く', exact: true }).getAttribute('aria-expanded')).toBe('false')
+  /* 済みの「使う機能」は一覧から外れる（承認済み Pen v09）ので、基本は5段＋営業時間の6段になる。 */
+  expect(basicProgress.getAttribute('aria-valuenow')).toBe(complete ? '5' : '4')
+  expect(within(guide()).getByRole('button', { name: 'はじめにやることを開く', exact: true }).getAttribute('aria-expanded')).toBe('false')
   expect((document.getElementById('first-steps-list') as HTMLElement).hidden).toBe(true)
-  const configure = await pendingSetup()
-  expect(within(guide()).getByText('リッチメニューなどの見た目を決める').closest('[hidden]')).toBeNull()
-  expect(within(guide()).getByRole('heading', { name: '選んだ機能の設定' })).toBeTruthy()
-  fireEvent.click(configure)
-  expect(await screen.findByRole('dialog', { name: '最初のリッチメニューを選ぶ' })).toBeTruthy()
+  await pendingSetup()
+  expect(within(guide()).queryByRole('heading', { name: '選んだ機能の設定' })).toBeNull()
+  expect(screen.queryByRole('dialog')).toBeNull()
   expect(net.save).not.toHaveBeenCalled(); expect(net.activate).not.toHaveBeenCalled()
 })
 
-it('カードの進みは基本6段の1つだけにし、選んだ機能の設定と操作を残す', async () => {
+it('カードの進みは基本の段の1つだけにし、選んだ機能の設定と入口は置かない', async () => {
   net.progress.mockResolvedValue(basic(true))
   render(<DashboardV8 />)
   await pendingSetup()
-  expect(within(guide()).getByText('6 / 7 済み')).toBeTruthy()
+  expect(within(guide()).getByText('5 / 6 済み')).toBeTruthy()
   expect(within(guide()).getAllByRole('progressbar')).toHaveLength(1)
   expect(within(guide()).queryByRole('progressbar', { name: '使い方の設定の進み' })).toBeNull()
   expect(guide().textContent).not.toMatch(/質問 \d|済み \d+件/)
-  expect(within(guide()).getByText('リッチメニューなどの見た目を決める')).toBeTruthy()
-  expect(within(guide()).getByRole('button', { name: '設定を確認する' })).toBeTruthy()
+  expect(within(guide()).queryByText('リッチメニューなどの見た目を決める')).toBeNull()
+  expect(within(guide()).queryByRole('button', { name: '設定を確認する' })).toBeNull()
+  expect(within(guide()).queryByRole('button', { name: '使い方の設定を開く' })).toBeNull()
 })
 
-it('基本GETだけ失敗しても取得済みの設定入口と独立した再試行を残す', async () => {
+it('基本GETだけ失敗しても独立した再試行を残す', async () => {
   net.progress.mockRejectedValueOnce(new Error('progress unavailable'))
   render(<DashboardV8 />)
   expect(await pendingSetup()).toBeTruthy()
-  expect(screen.getByText('リッチメニューなどの見た目を決める')).toBeTruthy()
   expect(screen.queryByRole('progressbar', { name: 'はじめにやることの進み' })).toBeNull()
   const styleReads = net.style.mock.calls.length
   fireEvent.click(retry('はじめの設定の状態を確認できませんでした'))
@@ -135,7 +148,7 @@ it('基本GETだけ失敗しても取得済みの設定入口と独立した再�
   expect(net.save).not.toHaveBeenCalled(); expect(net.activate).not.toHaveBeenCalled()
 })
 
-it('基本GETが保留でstepsが空でも、取得済みの設定を隠さず0/0を作らない', async () => {
+it('基本GETが保留でstepsが空でも、0/0を作らない', async () => {
   let resolve!: (value: unknown) => void
   net.progress.mockImplementationOnce(() => new Promise(value => { resolve = value }))
   render(<DashboardV8 />)
@@ -143,7 +156,7 @@ it('基本GETが保留でstepsが空でも、取得済みの設定を隠さず0/
   expect(document.querySelector('[data-design="TodayTasks"]')?.closest('[inert][aria-hidden="true"]')).toBeTruthy()
   expect(screen.queryByRole('progressbar', { name: 'はじめにやることの進み' })).toBeNull()
   expect(screen.queryByRole('progressbar', { name: '使い方の設定の進み' })).toBeNull()
-  expect(screen.getByRole('heading', { name: '選んだ機能の設定' })).toBeTruthy()
+  expect(screen.queryByRole('heading', { name: '選んだ機能の設定' })).toBeNull()
   expect(guide().textContent).not.toContain('0 / 0')
   await act(async () => { resolve(basic()) })
   expect(await screen.findByRole('progressbar', { name: 'はじめにやることの進み' })).toBeTruthy()
@@ -160,8 +173,7 @@ it.each(['style', 'warnings', 'items'] as const)('%s GETだけ失敗しても既
   expect(screen.queryByRole('button', { name: '使い方の設定を開く', exact: true })).toBeNull()
   expect(screen.queryByRole('dialog')).toBeNull()
   fireEvent.click(retry('使い方の設定を確認できませんでした'))
-  expect(await pendingSetup()).toBeTruthy()
-  expect(net.style).toHaveBeenCalledTimes(2); expect(net.warnings).toHaveBeenCalledTimes(2); expect(net.items).toHaveBeenCalledTimes(2)
+  await waitFor(() => { expect(net.style).toHaveBeenCalledTimes(2); expect(net.warnings).toHaveBeenCalledTimes(2); expect(net.items).toHaveBeenCalledTimes(2) })
   expect(net.progress).toHaveBeenCalledTimes(1)
   expect(net.save).not.toHaveBeenCalled()
 })
@@ -177,34 +189,47 @@ it('両GETが失敗したときは各再試行が対応する取得だけをや�
   await screen.findByRole('progressbar', { name: 'はじめにやることの進み' })
   expect(net.progress).toHaveBeenCalledTimes(2); expect(net.style).toHaveBeenCalledTimes(1)
   fireEvent.click(retry('使い方の設定を確認できませんでした'))
-  expect(await pendingSetup()).toBeTruthy()
-  expect(net.progress).toHaveBeenCalledTimes(2); expect(net.style).toHaveBeenCalledTimes(2)
+  await waitFor(() => { expect(net.progress).toHaveBeenCalledTimes(2); expect(net.style).toHaveBeenCalledTimes(2) })
 })
 
-it('基本6段の進みだけを示し、畳んでも後回しの設定操作を残す', async () => {
+it('基本の段の進みだけを示し、畳む・開くで一覧だけが切り替わる', async () => {
   net.progress.mockResolvedValue(basic(true))
   render(<DashboardV8 />)
   await pendingSetup()
   expect(screen.getAllByRole('progressbar')).toHaveLength(1)
-  expect(within(guide()).getByText('6 / 7 済み')).toBeTruthy()
-  expect(within(guide()).getByText('リッチメニューなどの見た目を決める')).toBeTruthy()
-  fireEvent.click(within(guide()).getByRole('button', { name: '畳む', exact: true }))
-  expect(screen.getByRole('button', { name: '使い方の設定を開く', exact: true })).toBeTruthy()
-  fireEvent.click(within(guide()).getByRole('button', { name: '開く', exact: true }))
-  expect(await pendingSetup()).toBeTruthy()
+  expect(within(guide()).getByText('5 / 6 済み')).toBeTruthy()
+  fireEvent.click(within(guide()).getByRole('button', { name: 'はじめにやることを畳む', exact: true }))
+  expect((document.getElementById('first-steps-list') as HTMLElement).hidden).toBe(true)
+  fireEvent.click(within(guide()).getByRole('button', { name: 'はじめにやることを開く', exact: true }))
+  expect((document.getElementById('first-steps-list') as HTMLElement).hidden).toBe(false)
   expect(window.localStorage.getItem('lh:v8:first-steps-folded:A')).toBe('0')
 })
 
-it('基本が全完了で後回しの設定行が無ければ済みの1行へ畳む', async () => {
+it('基本が全完了で後回しの設定行が無ければカードを隠す', async () => {
   net.googleHoursComplete = true
   net.progress.mockResolvedValue(basic(true)); net.style.mockResolvedValue(style(false))
   render(<DashboardV8 />)
   await waitFor(() => { expect(net.progress).toHaveBeenCalledTimes(1); expect(net.style).toHaveBeenCalledTimes(1) })
   await act(async () => { await Promise.resolve() })
-  expect(screen.getByRole('heading', { name: 'はじめにやること', exact: true })).toBeTruthy()
-  expect(within(guide()).getByText('7 / 7 済み')).toBeTruthy()
-  expect(within(guide()).queryByRole('list')).toBeNull()
-  expect(screen.getByRole('progressbar', {name:'はじめにやることの進み'})).toBeTruthy()
+  expect(screen.queryByRole('heading', { name: 'はじめにやること', exact: true })).toBeNull()
+  expect(screen.queryByRole('progressbar', { name: 'はじめにやることの進み' })).toBeNull()
+})
+
+it('標準は全手順が完了していても設定の取得中と失敗時は案内を残し、復旧後に隠す', async () => {
+  let reject!: (reason: Error) => void
+  net.googleHoursComplete = true
+  net.progress.mockResolvedValue(basic(true))
+  net.style.mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail }))
+  render(<DashboardV8 />)
+  await waitFor(() => expect(net.style).toHaveBeenCalled())
+  expect(await screen.findByRole('region', { name: 'はじめにやること', hidden: true })).toBeTruthy()
+  await act(async () => reject(new Error('offline')))
+  expect(await screen.findByText('使い方の設定を確認できませんでした')).toBeTruthy()
+  expect(guide()).toBeTruthy()
+  net.style.mockResolvedValue(style(false))
+  fireEvent.click(retry('使い方の設定を確認できませんでした'))
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'はじめにやること', hidden: true })).toBeNull())
+  expect(net.style).toHaveBeenCalledTimes(2)
 })
 
 it.each(['viewer', 'staff', null])('役割%sは許可された状態だけ読み、使い方の変更を許可しない', async role => {
@@ -218,23 +243,25 @@ it.each(['viewer', 'staff', null])('役割%sは許可された状態だけ読み
     expect(await screen.findByRole('heading', { name: 'はじめにやること', exact: true })).toBeTruthy()
     expect(net.progress).toHaveBeenCalledTimes(1)
     if (role === 'viewer') expect(within(guide()).queryAllByRole('link')).toHaveLength(0)
-    const configure = screen.getByRole('button', { name: '使い方の設定を開く', exact: true })
-    expect(configure.getAttribute('aria-disabled')).toBe('true')
-    expect(document.getElementById(configure.getAttribute('aria-describedby')!)?.textContent).toContain('管理者')
-    fireEvent.click(configure)
+    /* 使い方の設定の入口はカードに置かない。役割にかかわらず出ない。 */
+    expect(screen.queryByRole('button', { name: '使い方の設定を開く', exact: true })).toBeNull()
     expect(screen.queryByRole('dialog')).toBeNull()
   }
-  if (role === null) expect(screen.queryByRole('button', { name: '使い方の設定を開く', exact: true })).toBeNull()
   if (role === null) {
+    expect(screen.queryByRole('button', { name: '使い方の設定を開く', exact: true })).toBeNull()
     expect(net.style).not.toHaveBeenCalled()
     expect(net.warnings).not.toHaveBeenCalled(); expect(net.items).not.toHaveBeenCalled()
   } else {
-    expect(await screen.findByRole('heading', { name: '選んだ機能の設定' })).toBeTruthy()
-    expect(net.style).toHaveBeenCalledWith('A')
+    await waitFor(() => { expect(net.style).toHaveBeenCalledWith('A') })
     expect(net.warnings).toHaveBeenCalledWith('A'); expect(net.items).toHaveBeenCalledWith('A')
-    const change = within(guide()).getByRole('button', { name: '決める' })
-    expect(change.getAttribute('aria-disabled')).toBe('true')
-    fireEvent.click(change)
+    expect(screen.queryByRole('heading', { name: '選んだ機能の設定' })).toBeNull()
+    if (role === 'viewer') {
+      /* 閲覧のみは行の入口も灰色の「開く」になる。 */
+      const locked = within(guide()).getAllByRole('button', { name: '開く' })
+      expect(locked.length).toBeGreaterThan(0)
+      for (const button of locked) expect(button.getAttribute('aria-disabled')).toBe('true')
+      fireEvent.click(locked[0])
+    }
     expect(screen.queryByRole('dialog')).toBeNull()
   }
   expect(net.save).not.toHaveBeenCalled()
@@ -250,15 +277,11 @@ it('APIの空stepsは正規化された未確認を表示し、全完了や0/0�
   expect(net.features).toHaveBeenCalledWith('A')
 })
 
-it('既知の質問入口から実wizardを開き、戻ると閉じるで保存を始めない', async () => {
+/* カードに使い方の設定の入口を置かないので、カードから勝手に質問が開かず保存も始めない。 */
+it('カードからは質問が開かず、保存も始めない', async () => {
   render(<DashboardV8 />)
-  fireEvent.click(await pendingSetup())
-  const dialog = await screen.findByRole('dialog', { name: '最初のリッチメニューを選ぶ' })
-  fireEvent.click(within(dialog).getByRole('button', { name: 'スタイルを選び直す', exact: true }))
-  const first = await screen.findByRole('dialog', { name: '使い方のスタイルを選ぶ' })
-  fireEvent.click(within(first).getByRole('button', { name: '閉じる', exact: true }))
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect(await pendingSetup()).toBeTruthy()
+  expect(screen.queryByRole('dialog')).toBeNull()
   expect(net.save).not.toHaveBeenCalled(); expect(net.activate).not.toHaveBeenCalled()
 })
 
@@ -267,7 +290,8 @@ it('既知の業種を設定取得の失敗で標準へ戻さず、実物が未�
   net.style.mockRejectedValue(new Error('setup unavailable'))
   render(<DashboardV8 accountStyle="ec" />)
   const progress = await screen.findByRole('progressbar', { name: 'はじめにやることの進み' })
-  expect(progress.getAttribute('aria-valuenow')).toBe('2')
+  /* 済みの「使う機能」は一覧から外れるので、済みは①接続だけ。 */
+  expect(progress.getAttribute('aria-valuenow')).toBe('1')
   const card = guide()
   expect(within(card).getByText('ストアをつなぐ')).toBeTruthy()
   expect(within(card).getByText('ストアの商品を確認する')).toBeTruthy()
@@ -284,4 +308,13 @@ it.each(['standard', 'ec'] as const)('%sは友だち追加のカードを隠し�
   expect(net.routes).toHaveBeenCalledWith('A')
   expect(screen.queryByRole('dialog', { name: '使い方のスタイルを選ぶ' })).toBeNull()
   expect(net.save).not.toHaveBeenCalled()
+})
+
+it('標準の案内、集計期間、数の帯はこの順に並ぶ', async () => {
+  const view = render(<DashboardV8 />)
+  const card = (await screen.findByRole('heading', { name: 'はじめにやること', exact: true })).closest('section')!
+  const controls = screen.getByLabelText('集計期間')
+  const band = view.container.querySelector('[data-design="TodayTasks"]')!
+  expect(card.compareDocumentPosition(controls) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(controls.compareDocumentPosition(band) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 })

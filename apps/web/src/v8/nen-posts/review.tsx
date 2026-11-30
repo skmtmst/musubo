@@ -45,6 +45,7 @@ import StatusBadge from '@/components/shared/status-badge';
 import { ActionCell, DataTable, TableHeadRow, Td, Th, Tr } from '@/components/shared/table';
 import { DetailColumns } from '@/components/templates/detail-columns';
 import { safePhotoSrc } from './src';
+import MediaThumbnail from '@/components/shared/media-thumbnail';
 import { formatPhotoReceivedAt } from './time';
 
 /** 確認を閉じた後やアカウント・権限が変わった後の確定を無効にする。 */
@@ -956,8 +957,10 @@ function PublicationsV8({
                       <Tr key={text(item.id)} data-table-layout="columns">
                         <Td>
                           {imageSrc ? (
-                            // eslint-disable-next-line @next/next/no-img-element -- 掲載中の公開写真
-                            <img width={56} height={56} src={imageSrc} alt={`${name}の公開写真`} loading="lazy" className={styles.pubThumb} />
+                            /* 掲載中の公開写真。読み込めない時は壊れた絵を出さず、欠けた印にする。 */
+                            <span className={styles.pubThumb} data-pub-photo="">
+                              <MediaThumbnail kind="image" size="compact" src={imageSrc} alt={`${name}の公開写真`} failedLabel={`${name}の写真を読み込めません`} />
+                            </span>
                           ) : (
                             <span aria-hidden="true" className={styles.pubThumb} />
                           )}

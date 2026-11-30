@@ -1,5 +1,7 @@
 'use client'
 
+import PermissionGatedButton from '@/components/shared/permission-gated-button'
+
 import { useFeatureAccess } from '@/lib/use-feature-access'
 import { loadStaffIdentity, useStaffRole, canManageRole } from '@/lib/staff-role'
 import { deleteMediaSelection } from './list-bulk-delete'
@@ -905,11 +907,11 @@ export default function MediaLibraryListV8() {
   ]
 
   /* 登録と取得は担当者も使える（今と同じ）。消す・移す・名前を変えるは管理者だけ。 */
-  const uploadButton = canRegisterMedia ? (
-    <Button type="button" variant="primary" className="v8-folder-create w-full" onClick={() => setUploadOpen(true)}>
+  const uploadButton = (
+    <PermissionGatedButton allowed={canRegisterMedia} type="button" variant="primary" className="v8-folder-create w-full" onClick={() => setUploadOpen(true)}>
       <Plus size={16} aria-hidden="true" />メディアを登録する
-    </Button>
-  ) : null
+    </PermissionGatedButton>
+  )
   const selectFolder = (id: string) => {
     setFolderFilter(id)
     setPage(1)
@@ -1129,7 +1131,7 @@ export default function MediaLibraryListV8() {
               <Button type="button" variant="secondary" onClick={() => setSelected(new Set())}>
                 選択を外す
               </Button>
-              <Button type="button" variant="danger" onClick={() => removeSelected()} busyLabel="処理中…">
+              <Button type="button" variant="text" textTone="danger" onClick={() => removeSelected()} busyLabel="処理中…">
                 選択したメディアを削除
                 {selected.size > 0 && <span>（{selected.size}）</span>}
               </Button>
@@ -1397,6 +1399,7 @@ export default function MediaLibraryListV8() {
                 title="まだメディアがありません"
                 description="配信で使う画像・動画・音声・ファイルを置いておきます。"
                 create={{ label: '最初のメディアを登録する', onClick: () => setUploadOpen(true) }}
+                canCreate={canRegisterMedia}
                 filtered={hasFilter}
                 onClearFilters={clearFilters}
                 filteredDescription="種類、フォルダ、検索を外すと、すべて出ます"

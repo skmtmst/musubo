@@ -80,7 +80,7 @@ function matchesQuery(item: OutgoingWebhookOverview, query: string): boolean {
   // 管理画面 と同じ探し方：名前・URL・出来事の種類（大文字小文字を区別しない）。
   const q = query.trim().toLocaleLowerCase('ja-JP')
   if (!q) return true
-  return [item.name, item.url, ...item.eventTypes].some((value) => value.toLocaleLowerCase('ja-JP').includes(q))
+  return [item.name, item.url, ...item.eventTypes].some((value) => typeof value === 'string' && value.toLocaleLowerCase('ja-JP').includes(q))
 }
 
 function isFailing(item: OutgoingWebhookOverview): boolean {
@@ -97,6 +97,8 @@ export default function WebhooksOutgoingV8() {
   const accountRef = useRef(selectedAccountId)
   accountRef.current = selectedAccountId
   // 同じ店へ戻った場合も、切替前の要求は別の世代として扱う。
+  const mountedRef = useRef(false)
+  useEffect(() => { mountedRef.current = true; return () => { mountedRef.current = false } }, [])
   const accountScopeRef = useRef({ accountId: selectedAccountId })
   if (accountScopeRef.current.accountId !== selectedAccountId) accountScopeRef.current = { accountId: selectedAccountId }
   const narrow = useNarrowViewport()
@@ -220,7 +222,7 @@ export default function WebhooksOutgoingV8() {
     if (!canManageWebhooksNow()) { setError(management.reason ?? '担当者の確認が終わるまでお待ちください。'); return }
     const accountId = selectedAccountId
     const scope = accountScopeRef.current
-    const isCurrent = () => accountScopeRef.current === scope
+    const isCurrent = () => mountedRef.current && accountScopeRef.current === scope
     if (!accountId || accountRef.current !== accountId || loadedAccountId !== accountId) {
       setError('LINEアカウントの一覧を読み直してください')
       return
@@ -251,10 +253,7 @@ export default function WebhooksOutgoingV8() {
       await reload()
       if (!isCurrent()) return
       clear()
-      notifyToast(`「${item.name}」を${!currentActive ? '動かしました' : '止めました'}。`, {
-        actionLabel: '元に戻す',
-        onAction: () => { if (isCurrent()) void handleToggle(item, !currentActive) },
-      })
+      notifyToast(`「${item.name}」を${!currentActive ? '動かしました' : '止めました'}。`)
     } catch (caught) {
       if (!isCurrent()) return
       saveErrors.capture(caught);
@@ -608,7 +607,7 @@ export default function WebhooksOutgoingV8() {
                 <Th grow className={styles.colName}>{folderMove.pageCheckbox}つなぎ先</Th>
                 <Th className={styles.colWhen}>いつ送るか</Th>
                 <Th className={styles.colPayload}>送るもの</Th>
-                <Th align="right" className={styles.colCount}>この30日</Th>
+                <Th align="right" className={styles.colCount}>過去30日</Th>
                 <Th className={styles.colState}>ようす</Th>
                 <Th className={styles.colOps}>操作</Th>
               </TableHeadRow>
@@ -755,7 +754,12 @@ export default function WebhooksOutgoingV8() {
             outgoing: ready ? displayed : null,
             incomingCount: overview.incomingCount,
             summary,
+            outgoingLoading: outgoingStatus === 'loading' && Boolean(selectedAccountId),
+            incomingLoading: overview.incomingStatus === 'loading' && Boolean(selectedAccountId),
+            summaryLoading: overview.summaryStatus === 'loading' && Boolean(selectedAccountId),
           })}
+          summaryError={ready && overview.summaryStatus === 'error'}
+          onRetrySummary={() => void overview.reloadSummary()}
         />
       </>}
       folders={<>

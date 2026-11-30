@@ -146,6 +146,7 @@ export const api = {
   nenCampaigns: nenCampaignsMethods.nenCampaigns,
   nenMembers: nenMembersMethods.nenMembers,
   instagram: settingsMethods.instagram,
+  snsConnections: settingsMethods.snsConnections,
   autoReplyUnmatched: autoRepliesMethods.autoReplyUnmatched,
   scenarioDrafts: scenariosMethods.scenarioDrafts,
   chats: chatsMethods.chats,
@@ -582,7 +583,7 @@ export type {
   SearchConsolePerformance,
   SearchConsoleSetup,
 } from './types/search-console'
-export type { GettingStartedFirstRun, GettingStartedStarter, GettingStartedStep, Recipe, ManualLink } from './types/onboarding'
+export type { GettingStartedFirstRun, GettingStartedGuidePhase, GettingStartedGuideState, GettingStartedStarter, GettingStartedStep, Recipe, ManualLink } from './types/onboarding'
 export type {
   FriendAddRuleKind,
   FriendAddRuleStatus,

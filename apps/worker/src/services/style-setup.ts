@@ -1,7 +1,7 @@
 export { starter } from './style-starter-set.js';
 import { materializeInitialMenuAssets } from './style-initial-assets.js';
 import { starter } from './style-starter-set.js';
-import { restaurantDefaultFeatures, type AccountStyle, type SetupAnswer } from '@line-crm/shared';
+import { AVAILABLE_ACCOUNT_STYLES, restaurantDefaultFeatures, restaurantGuideMenu, type AccountStyle, type SetupAnswer } from '@line-crm/shared';
 import { storeFeatureInitialization } from '@line-crm/db/src/store-feature-initialization.js';
 
 export * from './style-setup-core.js';
@@ -10,6 +10,7 @@ export { featureReadiness, styleWarnings } from './style-readiness.js';
 import { StyleError, checkStyle, readAnswers } from './style-setup-core.js';
 import { readDefinition, standardStarter } from './style-starter-definition.js';
 import { restaurantFollowupSeedStatement } from './restaurant-followup-rows.js';
+import { restaurantWorkspaceStatements } from './style-setup-restaurant.js';
 import { insertStyleStarterItems } from './style-starter-insert.js';
 import { logger } from '@line-crm/shared/server';
 import { HqTemplateError } from './hq-templates/tag.js';
@@ -26,7 +27,13 @@ export async function saveProfile(
   tenant: string | null,
   actor: string,
   input: Record<string, unknown>,
-  options: { initialSelectionPending?: boolean; images?: R2Bucket; catalogRuntime?: StarterCatalogRuntime } = {},
+  options: {
+    initialSelectionPending?: boolean;
+    initializingAccount?: boolean;
+    images?: R2Bucket;
+    catalogRuntime?: StarterCatalogRuntime;
+    provisionRestaurantWorkspace?: boolean;
+  } = {},
 ) {
   const current = await profile(db, account);
   assertVersion(input.expectedVersion, current?.version ?? 0);
@@ -44,10 +51,22 @@ export async function saveProfile(
   const style = checkStyle(
     input.style ?? chosenStyle ?? current?.style ?? 'standard',
   );
+  if (!options.initializingAccount && style !== (current?.style ?? 'standard') && !AVAILABLE_ACCOUNT_STYLES.includes(style))
+    throw new StyleError('style_not_available', 422);
+  if (submittedAnswers.restaurantMenuPreset && (
+    !restaurantGuideMenu(style, submittedAnswers.restaurantMenuPreset)
+    || submittedAnswers.image?.value !== 'simple'
+    || input.confirmInitialMenu !== true
+  )) throw new StyleError('invalid_answers');
+  const switching = !!current && current.style !== style;
+  const saved = switching
+    ? await db.prepare('SELECT answers_json,cards_json,metrics_json FROM account_style_preferences WHERE line_account_id=? AND style=?').bind(account, style).first<{ answers_json: string; cards_json: string | null; metrics_json: string | null }>()
+    : current;
   const answers = {
-    ...JSON.parse(current?.answers_json ?? '{}'),
+    ...JSON.parse(saved?.answers_json ?? '{}'),
     ...submittedAnswers,
   } as Record<string, SetupAnswer>;
+  const menuPreset = restaurantGuideMenu(style, answers.restaurantMenuPreset);
   const styleMode =
     options.initialSelectionPending ? 'later' : input.styleMode ??
     submittedAnswers.style?.mode ??
@@ -101,7 +120,8 @@ export async function saveProfile(
       settings[k] = v;
     }
   }
-  const cards = current?.style === style ? current.cards_json : null;
+  const cards = saved?.cards_json ?? null;
+  const metrics = saved?.metrics_json ?? null;
   const statements: D1PreparedStatement[] = [];
   // CAS が失敗したら、作成した見本も含め D1 batch 全体を中断する。
   statements.push(
@@ -111,16 +131,22 @@ export async function saveProfile(
       )
       .bind(account, current?.version ?? 0),
   );
+  if (switching) {
+    statements.push(db.prepare(`INSERT INTO account_style_preferences(line_account_id,style,answers_json,cards_json,metrics_json)
+      SELECT line_account_id,style,answers_json,cards_json,metrics_json FROM account_styles WHERE line_account_id=?
+      ON CONFLICT(line_account_id,style) DO UPDATE SET answers_json=excluded.answers_json,cards_json=excluded.cards_json,metrics_json=excluded.metrics_json`).bind(account));
+  }
   statements.push(
     db
       .prepare(
-        `INSERT INTO account_styles(line_account_id,style,answers_json,cards_json,settings_json,version,updated_at,updated_by,selected_at,selection_mode,first_selected_at) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(line_account_id) DO UPDATE SET style=excluded.style,answers_json=excluded.answers_json,cards_json=excluded.cards_json,settings_json=excluded.settings_json,version=excluded.version,updated_at=excluded.updated_at,updated_by=excluded.updated_by,selected_at=excluded.selected_at,selection_mode=excluded.selection_mode,first_selected_at=COALESCE(account_styles.first_selected_at,excluded.first_selected_at)`,
+        `INSERT INTO account_styles(line_account_id,style,answers_json,cards_json,metrics_json,settings_json,version,updated_at,updated_by,selected_at,selection_mode,first_selected_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(line_account_id) DO UPDATE SET style=excluded.style,answers_json=excluded.answers_json,cards_json=excluded.cards_json,metrics_json=excluded.metrics_json,settings_json=excluded.settings_json,version=excluded.version,updated_at=excluded.updated_at,updated_by=excluded.updated_by,selected_at=excluded.selected_at,selection_mode=excluded.selection_mode,first_selected_at=COALESCE(account_styles.first_selected_at,excluded.first_selected_at)`,
       )
       .bind(
         account,
         style,
         JSON.stringify(answers),
         cards,
+        metrics,
         JSON.stringify(settings),
         version,
         now,
@@ -138,9 +164,12 @@ export async function saveProfile(
         version: 1,
         data: { features: restaurantDefaultFeatures(), sidebarOrder: null, sidebarItemOrder: null },
       }), now, now));
+    if (explicitSelection && options.provisionRestaurantWorkspace) {
+      statements.push(...restaurantWorkspaceStatements(db, account, tenant));
+    }
+    statements.push(restaurantFollowupSeedStatement(db, { accountId: account }));
   }
-  if (selected && style === 'restaurant') statements.push(restaurantFollowupSeedStatement(db,{accountId:account}));
-  const previousAnswers = JSON.parse(current?.answers_json ?? '{}') as Record<
+  const previousAnswers = JSON.parse(saved?.answers_json ?? '{}') as Record<
     string,
     SetupAnswer
   >;
@@ -159,7 +188,7 @@ export async function saveProfile(
   );
   const preparedSet = await starter(db,tenant,style,answers.image?.value==='simple');
   if (selected && answers.image?.mode==='configured' && answers.image.value==='simple')
-    await materializeInitialMenuAssets(db,options.images,account,style,preparedSet.definition);
+    await materializeInitialMenuAssets(db,options.images,account,style,preparedSet.definition,menuPreset);
   const { set, inserted, updated, skipped } = await insertStyleStarterItems(
     db,
     account,
@@ -234,7 +263,7 @@ export async function initializeAccountStyle(
   catalogRuntime?: StarterCatalogRuntime,
 ) {
   if (selectedStyle !== undefined) {
-    return saveProfile(db, account, tenant, actor, { expectedVersion: 0, style: checkStyle(selectedStyle) }, { catalogRuntime });
+    return saveProfile(db, account, tenant, actor, { expectedVersion: 0, style: checkStyle(selectedStyle) }, { catalogRuntime, initializingAccount: true });
   }
   return saveProfile(db, account, tenant, actor, {
     expectedVersion: 0,

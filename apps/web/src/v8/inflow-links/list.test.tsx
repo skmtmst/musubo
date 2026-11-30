@@ -142,6 +142,34 @@ describe('V8 流入と計測の一覧', () => {
     expect(buttons.find(button => button.textContent?.includes('友だち追加なし'))?.textContent?.trim()).toBe('友だち追加なし')
   })
 
+  it('クリックが0件で名前や日時が空の集計も読み込める', async () => {
+    const originalFetch = globalThis.fetch
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (new URL(String(input)).pathname === '/api/analytics/ref-summary') return json({ success: true, data: { ...SUMMARY, routes: [{ ...SUMMARY.routes[0], name: null, latestAt: null, clickCount: 0 }] } })
+      return originalFetch(input, init)
+    })
+    await render()
+    expect(rowOf('summer-ig')?.querySelector('[class*="colFriends"]')?.textContent).toContain('31 人')
+    expect(rowOf('summer-ig')?.querySelector('[class*="colClicks"]')?.textContent).toContain('0')
+  })
+
+  it.each([
+    ['合計が負数', { ...SUMMARY, totalFriends: -1 }],
+    ['経路の件数が不正', { ...SUMMARY, routes: [{ ...SUMMARY.routes[0], friendCount: '31' }] }],
+  ])('%sの集計は確かな数として表示しない', async (_label, data) => {
+    const originalFetch = globalThis.fetch
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (new URL(String(input)).pathname === '/api/analytics/ref-summary') return json({ success: true, data })
+      return originalFetch(input, init)
+    })
+    await render()
+    expect(rowOf('summer-ig')?.querySelector('[class*="colFriends"]')?.textContent).toBe('—')
+    const presets = [...host.querySelectorAll('button')].find(button => button.textContent?.includes('よく使う絞り込み'))!
+    await act(async () => { presets.click() })
+    const dialog = host.querySelector('[role="dialog"][aria-label="よく使う絞り込みと並び順"]')!
+    expect([...dialog.querySelectorAll('button')].find(button => button.textContent?.includes('友だち追加あり'))?.textContent?.trim()).toBe('友だち追加あり')
+  })
+
   it('アカウントを切り替えて戻しても古い停止確認は実行しない', async () => {
     const originalFetch = globalThis.fetch
     const updates: string[] = []
@@ -313,7 +341,10 @@ describe('V8 流入と計測の一覧', () => {
     await render()
     expect(host.textContent).toContain('この画面を変える権限がありません。変えたい時はオーナーか管理者に頼んでください。')
     const create = [...host.querySelectorAll('button')].filter((button) => button.textContent?.includes('流入リンクを作る'))
-    expect(create).toHaveLength(0)
+    expect(create.length).toBeGreaterThan(0)
+    expect(create.every(button => button.getAttribute('aria-disabled') === 'true')).toBe(true)
+    await act(async () => { create[0].click() })
+    expect(host.querySelector('a[href="/inflow-links/new"]')).toBeNull()
     expect(buttonByLabel('夏のInstagram投稿のリンクを編集')).toBeFalsy()
     const selection = host.querySelector('[aria-label="夏のInstagram投稿をまとめて操作の対象にする"]') as HTMLInputElement
     expect(selection).toBeNull()

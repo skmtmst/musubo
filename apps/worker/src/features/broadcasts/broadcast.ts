@@ -1,3 +1,4 @@
+import { finishDedupBroadcast, recoverDispatchedDedupClaims } from './broadcast-dedup-progress.js';
 import { assertLimitedAudienceNames, storedDeliveryLimit, limitedDeliveryPlan, freezeLimitedAudience, holdLimitedBroadcast, renewLimitedReservation, LimitedBroadcastError } from './broadcast-delivery-limit.js';
 import { scopeStoredBroadcastSegmentQuery, restrictSegmentInput, scopedFriendIds, storedBroadcastFriendScope } from '../../services/segment-query-scope.js';
 import { BROADCAST_DEFINITION_GUARD_SQL, broadcastDefinitionGuardArgs } from './broadcast-definition-guard.js';
@@ -15,6 +16,7 @@ import {
   updateBroadcastStatus,
   updateBroadcastBatchProgress,
   getFriendsByTag,
+  normalizeFriendLineUserId,
   jstNow,
   updateBroadcastLineRequestId,
   createBroadcastInsight,
@@ -408,7 +410,8 @@ export async function processBroadcastSend(
           WHERE c.broadcast_id=? AND ((c.state='claimed' AND c.dispatched_at IS NULL)
             OR (c.state='failed' AND c.error_code IN ('line_http_429','stopped_before_dispatch') AND c.attempt_no=?))
             AND f.is_following=1 AND COALESCE(f.is_hidden,0)=0 AND f.id IN (${ids.sql}) ORDER BY c.friend_id`)
-          .bind(broadcastId,Number(broadcast.send_attempt_no ?? 1),...ids.bindings).all<import('@line-crm/db').Friend>()).results;
+          .bind(broadcastId,Number(broadcast.send_attempt_no ?? 1),...ids.bindings).all<import('@line-crm/db').Friend>()).results
+          .map(normalizeFriendLineUserId);
         totalCount = broadcast.total_count || known;
         successCount = Number(ledger?.sent ?? 0);
       } else {
@@ -1044,6 +1047,7 @@ async function processQueuedBroadcastBatches(
 
   // 複数アカウントの重複除外は専用処理へ委ねる。内部でアカウント別に LIFF ID と本文を組み立てるため、計測リンク化済みの message_type/message_content を渡して変換結果を失わないようにする。
   if (broadcast.target_type === 'multi-account-dedup') {
+    await recoverDispatchedDedupClaims(db, broadcast.id, lockVersion);
     const { processMultiAccountDedupBroadcast } = await import('../../services/dedup-broadcast.js');
     const broadcastForDedup = {
       ...broadcast,
@@ -1057,14 +1061,10 @@ async function processQueuedBroadcastBatches(
       // 進捗 (dedup_progress / success_count) は batch ごとに永続化済みなので、
       // success_count は加算しない (第4引数 0)。これで 5000 人配信でも 1 実行が短く終わり、
       // Worker 時間制限に当たって stall することが無くなる (= 分割送信)。
-      await updateBroadcastBatchProgress(db, broadcast.id, 0, 0);
+      await releaseProgress(0);
       return;
     }
-    await createBroadcastInsight(db, broadcast.id);
-    await updateBroadcastStatus(db, broadcast.id, 'sent', {
-      totalCount: result.totalCount,
-      successCount: result.successCount,
-    });
+    await finishDedupBroadcast(db, broadcast.id, lockVersion, Number(raw.send_attempt_no ?? 1), result);
     return;
   }
 
@@ -1127,7 +1127,7 @@ async function processQueuedBroadcastBatches(
       AND EXISTS(SELECT 1 FROM broadcasts WHERE id=? AND lock_version=? AND batch_offset=-1 AND stopped_at IS NULL)`).bind(broadcast.id,broadcast.id,lockVersion).run();
   // 固定済みの宛先も、現在の所属・表示状態だけは送信直前に確認する。元の条件は再評価しない。
   const currentRecipients = await scopeStoredBroadcastSegmentQuery(db, {
-    sql: `SELECT f.id, f.line_user_id, f.display_name FROM friends f WHERE f.is_following = 1 AND COALESCE(f.is_hidden,0)=0${fixedHqAudience ? ` AND (${DELIVERY_CONSENT_ALLOWED_SQL})` : ''}`,
+    sql: `SELECT f.id, f.line_platform_user_id AS line_user_id, f.display_name FROM friends f WHERE f.is_following = 1 AND COALESCE(f.is_hidden,0)=0${fixedHqAudience ? ` AND (${DELIVERY_CONSENT_ALLOWED_SQL})` : ''}`,
     bindings: [],
   }, accountId);
   const unavailable=await db.prepare(`UPDATE broadcast_send_claims SET state='failed',error_code='recipient_unavailable'

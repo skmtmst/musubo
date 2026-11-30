@@ -1,4 +1,7 @@
 'use client'
+import { knownValue } from '@/lib/known-value'
+
+import PermissionGatedButton from '@/components/shared/permission-gated-button'
 import { DetailContent, DetailFields } from '@/components/shared/detail-content'
 import { RefreshCover } from '@/components/shared/refresh-cover'
 import { useListSnapshot } from '@/lib/use-list-snapshot'
@@ -81,7 +84,7 @@ const SOURCE_LABELS: Record<NonNullable<Tag['assignSource']>, string> = {
   manual: '手動',
   birthday: '誕生日のきまり',
 }
-const sourceLabel = (tag: Tag): string => (tag.assignSource ? SOURCE_LABELS[tag.assignSource] : emptyValue('unknown'))
+export const sourceLabel = (tag: Tag): string => (tag.assignSource ? knownValue(SOURCE_LABELS, tag.assignSource, '付け方を確認できません') : emptyValue('unknown'))
 
 type LoadStatus = 'loading' | 'ready' | 'error' | 'forbidden'
 
@@ -247,7 +250,6 @@ export default function TagsTab({
   const [restoring, setRestoring] = useState(false)
   const [restoreError, setRestoreError] = useState('')
   const { leavingId, leave } = useRowLeaving()
-  // 使っている所が0のタグは窓なしで保管し、5秒は「元に戻す」で取り消せる（動きの点検 17 番・旧い一覧と同じ）。
   const [manageFoldersOpen, setManageFoldersOpen] = useState(false)
   const [folderDialog, setFolderDialog] = useState<'new' | TagGroup | null>(null)
   const [deletingGroup, setDeletingGroup] = useState<TagGroup | null>(null)
@@ -280,8 +282,15 @@ export default function TagsTab({
       if (!isCurrentTagListRequest(loadRequestRef.current, request)) return
       // `success: false` を黙って捨てない。捨てると空の表を「0件」として見せる。
       if (!tags.success) throw new Error(tags.error)
+      if (!Array.isArray(tags.data)) throw new Error('タグの応答を確認できません')
       setItems(tags.data)
-      if (folders.success) setGroups(folders.data)
+      if (folders.success && Array.isArray(folders.data)) {
+        setGroups(folders.data)
+        setFolderError('')
+      } else {
+        setGroups([])
+        setFolderError('フォルダを読み込めませんでした。')
+      }
       setStatus('ready')
     } catch (reason) {
       if (!isCurrentTagListRequest(loadRequestRef.current, request)) return
@@ -321,7 +330,6 @@ export default function TagsTab({
   useListScrollMemory(status === 'ready')
 
   const filtered = useMemo(() => items.filter((tag) => {
-    // 保管して「元に戻す」を待っている行は出さない。
     if ((tag.status === 'archived') !== onlyArchived) return false
     if (query && !tag.name.toLowerCase().includes(query.toLowerCase())) return false
     if (folder === UNGROUPED && tag.groupId) return false
@@ -424,10 +432,7 @@ export default function TagsTab({
       const res = await api.tags.setGroup(tag.id, groupId)
       if (!res.success) throw new Error(res.error)
       const groupName = groupId === null ? '未分類' : groups.find((group) => group.id === groupId)?.name ?? 'フォルダ'
-      notifyToast(`「${tag.name}」を${groupName}へ移しました`, {
-        actionLabel: '元に戻す',
-        onAction: () => { void moveTagToGroup({ ...tag, groupId }, previous) },
-      })
+      notifyToast(`「${tag.name}」を${groupName}へ移しました`)
     } catch (reason) {
       const fieldFailure = saveErrors.capture(reason)
       setItems((current) => current.map((item) => item.id === tag.id ? { ...item, groupId: previous } : item));
@@ -615,9 +620,8 @@ export default function TagsTab({
   const filterActive = Boolean(query || folder || usageFilter !== 'all' || sourceFilter !== 'all' || quick.length || onlyArchived)
   const clearFilters = () => { setView({ q: '', folder: '', usage: 'all', source: 'all', quick: '', archived: '', page: '1' }) }
 
-  // 閲覧のみには押せない作るボタンを置かない（2026-10-06 オーナー決定）。
-  const createButton = (wide: boolean) => status === 'forbidden' || !canEdit ? null : (
-    <Button href="/tags/new" variant="primary" className={wide ? styles.createWide : undefined}><Plus size={16} aria-hidden="true" />タグを作る</Button>
+  const createButton = (wide: boolean) => status === 'forbidden' ? null : (
+    <PermissionGatedButton allowed={canEdit} href="/tags/new" variant="primary" className={wide ? styles.createWide : undefined}><Plus size={16} aria-hidden="true" />タグを作る</PermissionGatedButton>
   )
 
   const search = (

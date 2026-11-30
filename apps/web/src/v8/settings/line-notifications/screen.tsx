@@ -163,12 +163,13 @@ export function buildSentBreakdown(
 function isSendCountsData(value: unknown): value is LineNotificationSendCounts {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
   const data = value as Record<string, unknown>
-  if (typeof data.sentToday !== 'number' || typeof data.sentLast30d !== 'number') return false
+  const count = (v: unknown) => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
+  if (!count(data.sentToday) || !count(data.sentLast30d)) return false
   if (!Array.isArray(data.byEventType)) return false
   return (data.byEventType as unknown[]).every((item) => {
     if (typeof item !== 'object' || item === null || Array.isArray(item)) return false
     const row = item as Record<string, unknown>
-    return typeof row.eventType === 'string' && typeof row.today === 'number' && typeof row.last30d === 'number'
+    return typeof row.eventType === 'string' && count(row.today) && count(row.last30d)
   })
 }
 
@@ -962,7 +963,7 @@ function LineNotificationsPage() {
   useEffect(() => { void load(); return () => { loadGeneration.current += 1 } }, [load])
 
   /*
-   * 行の「今日」「この30日」は実際の送信履歴（send-counts）で数える。
+   * 行の「今日」「過去30日」は実際の送信履歴（send-counts）で数える。
    * ECの取り込み件数（overview.byType）やLINE集計の全期間合計（metrics）は
    * 混ぜない。口がまだ返っていないときだけ null（「—」表示）にする。
    */
@@ -1411,7 +1412,7 @@ function LineNotificationsPage() {
               <Th title="お知らせの種類（きっかけ）">種類</Th>
               <Th>いつ送るか</Th>
               <Th>だれに</Th>
-              <Th>この30日</Th>
+              <Th>過去30日</Th>
               <Th>状態</Th>
               <Th>出す</Th>
               <Th><span className={styles.srOnly}>内容を編集</span></Th>
@@ -1422,8 +1423,10 @@ function LineNotificationsPage() {
               const status = statusOf(setting)
               const sent = sendCountsFailed ? null : sent30dOf(setting.eventType)
               const name = setting.title?.trim() || setting.label
+              /* 見出しはきっかけの文そのまま。題名と読み上げ名も同じ文にする（違う名前にすると切れた文の全文がどこにも無い）。 */
+              const trigger = deliveryWords(setting).trigger || name
               return <Tr key={setting.eventType}>
-                <Td>{canChange ? <RowNameButton title={name} aria-label={`${name}の内容を編集`} onClick={() => setExpanded(setting.eventType)}>{deliveryWords(setting).trigger || name}</RowNameButton> : <TruncatedText value={deliveryWords(setting).trigger || name} />}</Td>
+                <Td>{canChange ? <RowNameButton title={trigger} aria-label={`${trigger}の内容を編集`} onClick={() => setExpanded(setting.eventType)}>{trigger}</RowNameButton> : <TruncatedText value={trigger} />}</Td>
                 <Td><TruncatedText value={timingLabel(setting)} /></Td>
                 <Td><TruncatedText value={audienceLabel(setting)} /></Td>
                 <Td><span className={`${styles.num} ${sent ? styles.numStrong : styles.numFaint}`} title={sendCountsFailed ? '送信件数を読み込めませんでした' : undefined}>{sendCountsFailed ? '取得失敗' : sent ? formatNumber(sent) : emptyValue('unknown')}</span></Td>

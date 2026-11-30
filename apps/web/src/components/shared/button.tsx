@@ -19,7 +19,7 @@ type CommonProps = {
    * そろえるときだけ使う（★管理画面：行内の操作は32）。本文の操作は
    * `standard` のままにする。
    */
-  size?: 'standard' | 'field' | 'compact' | 'inline' | 'slot' | 'thumbnail' | 'composer' | 'composer-small' | 'inbox-tool' | 'booking'
+  size?: 'standard' | 'field' | 'large' | 'compact' | 'inline' | 'slot' | 'thumbnail' | 'composer' | 'composer-small' | 'inbox-tool' | 'booking'
   fullWidth?: boolean
   align?: 'start'
   /**
@@ -38,7 +38,7 @@ type CommonProps = {
   /** 権限で使えない理由。Tab・吹き出しを保ち、送信と移動を止める専用の口。 */
   lockedReason?: string | null
   /** 欄の横の小さな文字操作。指定した操作だけ詰め、既定のボタンは変えない。 */
-  presentation?: 'account-inline' | 'registration-inline' | 'restaurant' | 'row-action' | 'hours'
+  presentation?: 'account-inline' | 'registration-inline' | 'restaurant' | 'row-action' | 'hours' | 'step-action' | 'first-run-start' | 'quiet-text'
   className?: string
   /** Authored action words only; entity names and arbitrary values remain unchanged. */
   actionWording?: boolean
@@ -93,6 +93,14 @@ type LinkButtonProps = CommonProps &
   }
 
 export type ButtonProps = NativeButtonProps | LinkButtonProps
+
+/** Reserve an external tab during the click when the destination comes from an asynchronous request. */
+export function openPendingExternalTab(): Window | null {
+  const tab = window.open('about:blank', '_blank')
+  // Keep the handle for navigation without letting the destination control the admin tab.
+  if (tab) tab.opener = null
+  return tab
+}
 
 /** 「完了」の見せ時間（★管理画面 仕上げ §2: 1.2秒）。 */
 const DONE_FLASH_MS = 1200

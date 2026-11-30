@@ -1,4 +1,6 @@
 'use client'
+
+import PermissionGatedButton from '@/components/shared/permission-gated-button'
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import { useListSnapshot } from '@/lib/use-list-snapshot'
 import { useListUrlValue } from '@/components/shared/list-url-state'
@@ -98,7 +100,7 @@ export function useFieldsTab({ accountId, canEdit, narrow = false, host, explana
     try {
       const list = await api.friendFields.list(account, { withUsage: true })
       if (stale()) return
-      if (!list.success) throw new Error('load failed')
+      if (!list.success || !Array.isArray(list.data)) throw new Error('load failed')
       setItems(list.data); setStatus('ready')
     } catch (reason) {
       if (stale()) return
@@ -118,7 +120,7 @@ export function useFieldsTab({ accountId, canEdit, narrow = false, host, explana
     setFolderError('')
     try {
       const res = await api.folders.list('friend_field', accountId)
-      if (res.success) setFolders(res.data)
+      if (res.success && Array.isArray(res.data)) setFolders(res.data)
       else setFolderError('フォルダを読み込めませんでした。')
     } catch {
       setFolderError('フォルダを読み込めませんでした。')
@@ -268,7 +270,7 @@ export function useFieldsTab({ accountId, canEdit, narrow = false, host, explana
       { id: 'edit', label: '編集', external: false, href: `/tags/fields/edit?id=${encodeURIComponent(field.id)}`, onSelect: () => router.push(`/tags/fields/edit?id=${encodeURIComponent(field.id)}`) },
     ]
     if ((knownUsageCount(field) ?? 0) > 0) {
-      list.push({ id: 'migrate', label: '移行（種類を変える）', external: false, href: `/tags/fields/migrate?id=${encodeURIComponent(field.id)}`, onSelect: () => router.push(`/tags/fields/migrate?id=${encodeURIComponent(field.id)}`) })
+      list.push({ id: 'migrate', label: '移行（種類を変更する）', external: false, href: `/tags/fields/migrate?id=${encodeURIComponent(field.id)}`, onSelect: () => router.push(`/tags/fields/migrate?id=${encodeURIComponent(field.id)}`) })
     }
     if (!field.isInherited) {
       const blocked = fieldDeletionBlockedReason(field)
@@ -331,9 +333,8 @@ export function useFieldsTab({ accountId, canEdit, narrow = false, host, explana
 
   const filterActive = Boolean(query || type !== 'all' || folderFilter)
 
-  /* 閲覧のみには作るボタンを置かない。 */
-  const createButton = (wide: boolean) => status === 'forbidden' || !canEdit ? null : (
-    <Button {...(host ? { onClick: host.onCreate, disabled: host.busy } : { href: '/tags/fields/new' })} variant="primary" className={wide ? styles.createWide : undefined}><Plus size={16} aria-hidden="true" />項目を作る</Button>
+  const createButton = (wide: boolean) => status === 'forbidden' ? null : (
+    <PermissionGatedButton allowed={canEdit} need={host ? 'tenantWide' : 'feature'} {...(host ? { onClick: host.onCreate, disabled: host.busy } : { href: '/tags/fields/new' })} variant="primary" className={wide ? styles.createWide : undefined}><Plus size={16} aria-hidden="true" />項目を作る</PermissionGatedButton>
   )
 
   return { accountId, canEdit, narrow, host, explanation, items, loaded, status, error, actionError, setActionError, retryOrder, setRetryOrder, query, setQuery, type, setType, folderFilter, setFolderFilter, pageSize, setPageSize, page, setPage, dragId, setDragId, pendingDelete, setPendingDelete, deleteError, deleteNeedsReview, leavingId, folders, folderDialog, setFolderDialog, deletingFolder, setDeletingFolder, folderBusy, folderError, openMenuId, setOpenMenuId, setActiveFieldId, openFieldDetail, load, loadFolders, visible, pages, currentPage, pageItems, liveOrder, bodyRef, activeField, activeFieldIndex, applyOrder, move, keyboardMove, remove, removeFolder, rowMenuItems, fieldContextItems, kpis, folderRows, folderDotOf, filterActive, createButton, detailGuard }

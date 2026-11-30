@@ -81,14 +81,18 @@ function sourceName(value: string): string {
   return SOURCE_PRESETS.find((preset) => preset.value === value)?.label ?? (value || 'その他')
 }
 
+function knownLabel(labels: Record<string, string>, key: string, fallback: string): string {
+  return Object.prototype.hasOwnProperty.call(labels, key) ? labels[key] : fallback
+}
+
 function identityMatchingLabel(detail: DetailType | null): string {
   if (!detail || detail.identityMatching.methods.length === 0) return '照合しない'
-  return detail.identityMatching.methods.map((method) => ({
+  return detail.identityMatching.methods.map((method) => knownLabel({
     harness_friend_id: 'LINEの友だちIDで探す',
     external_customer_id: '相手の顧客IDで探す',
     verified_email: 'メールアドレスで探す',
     verified_phone: '電話番号で探す',
-  }[method.kind] ?? '決めた値で探す')).join('・')
+  }, method.kind, '決めた値で探す')).join('・')
 }
 
 function notFoundLabel(value: DetailType['identityMatching']['onNotFound'] | undefined): string {
@@ -129,6 +133,8 @@ export default function WebhooksIncomingV8() {
   const { selectedAccountId, accounts } = useAccount()
   const accountRef = useRef(selectedAccountId)
   accountRef.current = selectedAccountId
+  const mountedRef = useRef(false)
+  useEffect(() => { mountedRef.current = true; return () => { mountedRef.current = false } }, [])
   const accountScopeRef = useRef({ accountId: selectedAccountId })
   if (accountScopeRef.current.accountId !== selectedAccountId) accountScopeRef.current = { accountId: selectedAccountId }
   const staffRole = useStaffRole()
@@ -329,7 +335,7 @@ export default function WebhooksIncomingV8() {
     if (!canManageWebhooksNow()) { setError(management.reason ?? '担当者の確認が終わるまでお待ちください。'); return }
     const accountId = selectedAccountId
     const scope = accountScopeRef.current
-    const isCurrent = () => accountScopeRef.current === scope
+    const isCurrent = () => mountedRef.current && accountScopeRef.current === scope
     if (!accountId || accountRef.current !== accountId || loadedAccountId !== accountId) {
       setError('LINEアカウントの一覧を読み直してください')
       return
@@ -361,10 +367,7 @@ export default function WebhooksIncomingV8() {
       await reload()
       if (!isCurrent()) return
       clear()
-      notifyToast(`「${item.name}」を${!currentActive ? '動かしました' : '止めました'}。`, {
-        actionLabel: '元に戻す',
-        onAction: () => { if (isCurrent()) void handleToggle(item, !currentActive) },
-      })
+      notifyToast(`「${item.name}」を${!currentActive ? '動かしました' : '止めました'}。`)
     } catch (caught) {
       if (!isCurrent()) return
       saveErrors.capture(caught);

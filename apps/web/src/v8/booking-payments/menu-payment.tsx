@@ -190,7 +190,7 @@ export function MenuPaymentFields({ state, name, price, people, unit, readOnly =
       <SaveErrorField names={['mode', 'payment_mode', 'provider']}><RadioCardGroup legend={`${name}のお支払い`} columns={2}>
         <RadioCard name={`${name}-payment-source`} value="default" title="いつもの方法を使う" note={`今は：${MODE_LABEL[state.defaultMode]}（予約設定 › お支払い）`}
           icon={<Settings size={16} aria-hidden="true" />} checked={!own} disabled={locked} onChange={() => state.setValue(null)} />
-        <RadioCard name={`${name}-payment-source`} value="own" title="このメニューだけ変える" note="下で選んだ方法にします"
+        <RadioCard name={`${name}-payment-source`} value="own" title="このメニューだけ変更する" note="下で選んだ方法にします"
           icon={<Pencil size={16} aria-hidden="true" />} checked={own} disabled={locked}
           onChange={() => state.setValue(state.value ?? (state.defaultMode === 'online' ? 'onsite' : 'online'))} />
       </RadioCardGroup></SaveErrorField>
@@ -241,5 +241,14 @@ export function PaymentSideCard({ title, children }: { title: string; children: 
       <h3 className={styles.sideCardTitle}>{title}</h3>
       <p className={styles.sideCardText}>{children}</p>
     </section>
+  )
+}
+
+/** 決済をつないでいない店に向けた、右の欄の説明カード。 */
+export function PaymentConnectSideCard() {
+  return (
+    <PaymentSideCard title="決済をつないでいない店のとき">
+      お支払いの欄には「お支払いをつなぐ」だけが出ます。押すと予約設定のお支払いへ進み、決済をつなぐと先払いを受けられます。
+    </PaymentSideCard>
   )
 }

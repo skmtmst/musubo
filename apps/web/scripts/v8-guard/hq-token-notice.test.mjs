@@ -46,7 +46,8 @@ function bandDetailState() {
   const note = detail?.querySelector('[role="note"]')
   const valueRow = target.querySelector('[data-kpi-fit]')
   const number = valueRow?.querySelector('p')
-  const action = target.querySelector('[data-kpi-action-slot] a[href*="/hq/attention"]')
+  const action = target.querySelector('[data-kpi-action-slot] button[aria-label^="接続に問題："]')
+  const oldLink = [...target.querySelectorAll('a')].some((a) => (a.textContent ?? '').includes('対応が要るものへ'))
   const r = (el) => { const b = el.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, height: b.height, left: b.left, right: b.right } }
   return {
     card: r(target),
@@ -54,7 +55,8 @@ function bandDetailState() {
     clipped: note ? note.scrollWidth > note.clientWidth + 1 : null,
     number: number ? r(number) : null,
     textRight: Math.max(...[...valueRow.querySelectorAll('[data-kpi-number], [data-kpi-unit]')].map(el => el.getBoundingClientRect().right)),
-    action: action ? { ...r(action), href: action.getAttribute('href') } : null,
+    action: action ? { ...r(action), label: action.textContent ?? '' } : null,
+    oldLink,
   }
 }
 
@@ -83,8 +85,9 @@ function checkBand(band) {
   assert.ok(band?.detail, '接続に問題のカードの補足行がある')
   assert.ok(band.detail.height <= 20, `補足は1行に収まる（行の高さ ${band.detail.height}）`)
   assert.equal(band.clipped, false, '補足は切らない')
-  assert.ok(band.action, '共通の行き先が値の行にある')
-  assert.equal(band.action.href, '/hq/attention?kind=connections', '接続の絞り込みへ進む')
+  assert.ok(band.action, '要確認・未確認の札が値の行にある')
+  assert.match(band.action.label, /要確認|未確認/, '札に要確認・未確認の数が出る')
+  assert.equal(band.oldLink, false, '「対応が要るものへ」の行き先は置かない')
   assert.ok(band.action.right <= band.card.right + 1, '行き先はカードの右端以内')
   assert.ok(Number.isFinite(band.textRight) && band.textRight <= band.action.left + 1, '数字と行き先は重ならない')
   assert.ok(band.number && band.action.top >= band.number.top - 1 && band.action.top < band.number.bottom,

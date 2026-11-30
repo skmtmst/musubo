@@ -16,14 +16,17 @@ vi.mock('@/lib/api/helpers/styles', () => ({ styleApi: { warnings: vi.fn().mockR
 vi.mock('@/lib/api', async importOriginal => { const actual = await importOriginal<typeof import('@/lib/api')>(); return { ...actual, bookingApi: { ...actual.bookingApi, getPaymentConfig: vi.fn().mockResolvedValue({ data: {} }) } } })
 import StyleDashboard from './style-dashboard'
 import { styleApi } from '@/lib/api/helpers/styles'
+import { firstRunPopupDismissedKey } from '@/v8/dashboard/first-run-popup'
 const cards = [{ id: 'connection-alert', visible: true }, { id: 'ledger', visible: true }, { id: 'analytics', visible: true }]
 const profile = () => ({ data: { cards, version: state.version, metricIds: [...state.ids], metricsCustomized: state.customized } })
 const metric = (value: number, unit = '件') => ({ value, status: 'available' as const, unit, formula: '選択した期間の実集計' })
 const snapshot: StyleSnapshot = { style: 'salon', from: '2026-10-20T15:00:00Z', to: '2026-10-21T15:00:00Z', timeZone: 'Asia/Tokyo', asOf: '2026-10-21T05:00:00Z', dateBasis: 'visit', range: 'today', metrics: { bookings: metric(4), attention: metric(2), nextBookingRate: metric(0.2, '%'), recall: metric(9), noShowRate: metric(0.1, '%'), visits: metric(3, '人') }, previous: {}, items: [], newBookings: [], resultId: 'real' }
 const schedule: StyleSchedule = { style: 'salon', from: snapshot.from, to: snapshot.to, timeZone: snapshot.timeZone, asOf: snapshot.asOf, range: 'today', display: 'list', calendarView: 'day', entries: [], columns: [], days: [], closures: [], availability: { status: 'available', reason: null, resources: [], slots: [], closedDates: [] } }
 function labels() { return Array.from(document.querySelectorAll('[data-style-dashboard] [data-kpi-label]')).map(node => node.getAttribute('title')) }
-async function open() { await waitFor(() => expect(state.summary).toHaveBeenCalled()); fireEvent.click(getPageAction({ name: '表示を変える' })); const drawer = await screen.findByRole('dialog', { name: /表示を変える/ }); await within(drawer).findByRole('switch', { name: '分析', exact: true }); return drawer }
+async function open() { await waitFor(() => expect(state.summary).toHaveBeenCalled()); fireEvent.click(getPageAction({ name: '表示を変更する' })); const drawer = await screen.findByRole('dialog', { name: /表示を変える/ }); await within(drawer).findByRole('switch', { name: '分析', exact: true }); return drawer }
 beforeEach(() => {
+  /* ここは数の帯の選択だけを見る。初回ポップアップ（枠02）は閉じた後の状態にして見出しの操作に重ねない。 */
+  for (const id of ['a', 'b']) localStorage.setItem(firstRunPopupDismissedKey(id), '1')
   vi.clearAllMocks(); state.params = ''; state.account = 'a'; state.role = 'admin'; state.version = 2; state.customized = false; state.ids = ['bookings', 'attention', 'nextBookingRate', 'paidAmount', 'newBookings']; state.error = null
   state.get.mockImplementation(async () => profile()); state.summary.mockResolvedValue({ data: snapshot }); vi.mocked(styleApi.schedule).mockResolvedValue({ success: true, data: schedule })
   state.save.mockImplementation(async (_account, version, _cards, ids) => {
@@ -34,7 +37,7 @@ beforeEach(() => {
   })
   state.reset.mockImplementation(async () => { state.customized = false; state.version++; state.ids = ['bookings', 'attention', 'nextBookingRate', 'paidAmount', 'newBookings']; return profile() })
 })
-afterEach(cleanup)
+afterEach(() => { cleanup(); localStorage.clear() })
 
 it('未選択は呼び戻し・無断率を保ち、変更した数だけ版付き保存して再読込後も順番を復元する', async () => {
   const view = render(<StyleDashboard style="salon" />)
@@ -138,7 +141,7 @@ it('閲覧のみには表示設定の変更入口を出さず、保存もしな�
   state.role = 'viewer'; state.customized = true; state.ids = ['recall', 'bookings']
   render(<StyleDashboard style="salon" />)
   await waitFor(() => expect(labels()).toEqual(['呼び戻し待ち', '今日の予約']))
-  expect(screen.queryByRole('button', { name: '表示を変える' })).toBeNull()
+  expect(screen.queryByRole('button', { name: '表示を変更する' })).toBeNull()
   expect(state.save).not.toHaveBeenCalled()
 })
 
@@ -161,7 +164,7 @@ it('32項目の閲覧だけでも内容と順序を保ち、未取得を0にせ�
   expect(Array.from(rows).map(row => row.children.length)).toEqual([5, 5, 5, 5, 5, 5, 2])
   const pending = (await screen.findByRole('button', { name: '支払い待ちの説明' })).closest('[data-design-version]')!
   expect(within(pending as HTMLElement).getByText('—', { exact: true })).toBeTruthy()
-  expect(screen.queryByRole('button', { name: '表示を変える' })).toBeNull()
+  expect(screen.queryByRole('button', { name: '表示を変更する' })).toBeNull()
   expect(state.save).not.toHaveBeenCalled()
 })
 
@@ -200,11 +203,26 @@ it('追加決まり1: 読み直すは日付の段の中（本線B28形）', asyn
 it('追加決まり1: 右の列の開閉はタブの段に入り単独の段を作らない', async () => {
   render(<StyleDashboard style="salon" />)
   await waitFor(() => expect(labels()).toHaveLength(5))
-  const toggle = await screen.findByRole('button', { name: '新着・お支払いを見る' })
+  const toggle = await screen.findByRole('button', { name: '今日の確認を見る' })
   const columns = document.querySelector('[data-detail-columns]')!
   // タブの段（タブの後・本文の前）にあり、本文の2列の下の段には無い。
   expect(toggle.closest('[data-detail-columns]')).toBeNull()
   expect(toggle.compareDocumentPosition(columns) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+})
+
+it('面談の結果待ちタブでも、狭い板で畳む「今日の確認」をタブの段から開け閉めできる', async () => {
+  state.params = 'tab=bookings'
+  state.summary.mockResolvedValue({ data: { ...snapshot, style: 'consult' } })
+  vi.mocked(styleApi.schedule).mockResolvedValue({ success: true, data: { ...schedule, style: 'consult' } })
+  render(<StyleDashboard style="consult" />)
+  const toggle = await screen.findByRole('button', { name: '今日の確認を見る' })
+  const aside = await waitFor(() => { const node = document.querySelector<HTMLElement>('[data-detail-columns="style-dashboard"] aside'); expect(node).not.toBeNull(); return node! })
+  expect(within(aside).getByRole('region', { name: '今日の確認' })).toBeTruthy()
+  expect(aside.hasAttribute('data-expanded')).toBe(false)
+  fireEvent.click(toggle)
+  expect(aside.hasAttribute('data-expanded')).toBe(true)
+  fireEvent.click(screen.getByRole('button', { name: '右の列を畳む' }))
+  expect(aside.hasAttribute('data-expanded')).toBe(false)
 })
 
 it('追加決まり1: 一覧の探す欄は左に置く（右に1つ浮かせない）', async () => {

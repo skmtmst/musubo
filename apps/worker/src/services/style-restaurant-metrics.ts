@@ -1,7 +1,7 @@
 import type { StyleMetric } from '@line-crm/shared';
 
 import { closuresForRange, closureAffectsTable } from './restaurant-closures.js';
-import { restaurantRotation } from './restaurant-rotation.js';
+import { restaurantRotationRange } from './restaurant-rotation.js';
 
 import { instant, addDate, eligible, countMetric, ratio, missing } from './style-analytics-core.js';
 
@@ -15,17 +15,20 @@ export async function restaurantMetrics(context:StyleAnalyticsContext) {
         .bind(account)
         .all<{ id: string }>()
     ).results.filter((s) => !query.store_id || s.id === query.store_id);
-    const rotation = [];
+    const dates: string[] = [];
     for (
       let date = window.fromDate;
       date < window.toDate;
       date = addDate(date, 1)
     )
-      for (const store of stores)
-        rotation.push({
-          storeId: store.id,
-          ...(await restaurantRotation(db, store.id, date, now)),
-        });
+      dates.push(date);
+    // batch は表示用キャッシュを無効化するため、別店舗の読取と重ねない。
+    const rotationsByStore: Awaited<ReturnType<typeof restaurantRotationRange>>[] = [];
+    for (const store of stores) rotationsByStore.push(await restaurantRotationRange(db, store.id, dates, now));
+    const rotation = dates.flatMap((_, dateIndex) => stores.map((store, storeIndex) => ({
+      storeId: store.id,
+      ...rotationsByStore[storeIndex]![dateIndex]!,
+    })));
     analytics.rotation = rotation;
     const openMinutes = rotation.reduce(
         (n, r) => n + (r.openTableMinutes ?? 0),

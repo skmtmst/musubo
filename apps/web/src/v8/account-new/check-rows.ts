@@ -14,7 +14,6 @@ export interface V06CheckRow { key: V8CheckRow['key']; title: string; detail: st
 
 type RowKey = V8CheckRow['key']
 
-export const PROVIDER_MEMBERSHIP_GUIDANCE = 'プロバイダーの所属は自動では照合していません。LINE Developersで、Messaging APIとLINEログインのチャネルが同じプロバイダー内にあることを確認してください。'
 
 /** 接続確認の見出し。認証の合否と、未照合のプロバイダー所属を区別する。 */
 const V06_ROW_TITLES: Record<RowKey, string> = {
@@ -90,7 +89,7 @@ export function toV06CheckRows(connection: LineAccountConnectData | null, view: 
 
 /** 次に出す行。今の行が通っていれば1つ進める。止まった行で演出を終える。 */
 export function nextCursor(rows: V06CheckRow[], cursor: number): number | null {
-  if (cursor >= rows.length) return null
+  if (!Array.isArray(rows) || !Number.isInteger(cursor) || cursor < 0 || cursor >= rows.length) return null
   return rows[cursor].phase === 'error' ? null : cursor + 1
 }
 
@@ -191,15 +190,25 @@ export interface HandoverProgress {
 }
 
 /** 読み取りと処理応答が前後しても、画面の段階・件数を巻き戻さない。 */
+const importPhaseRank = { not_started: 0, importing_ids: 1, hydrating_profiles: 2, completed: 3 } as const
+
+export function isValidFollowerImportState(value: unknown): boolean {
+  if (!value || typeof value !== 'object') return false
+  const state = value as Record<string, unknown>
+  const count = (item: unknown) => typeof item === 'number' && Number.isFinite(item) && item >= 0
+  return typeof state.phase === 'string' && Object.prototype.hasOwnProperty.call(importPhaseRank, state.phase)
+    && count(state.received) && count(state.profilesProcessed) && count(state.profilesUpdated)
+}
+
 export function latestFollowerImportState<T extends {
   phase: 'not_started' | 'importing_ids' | 'hydrating_profiles' | 'completed'
   received: number
   profilesProcessed: number
   profilesUpdated: number
-}>(current: T | null, next: T): T {
-  if (!current) return next
-  const rank = { not_started: 0, importing_ids: 1, hydrating_profiles: 2, completed: 3 }
-  if (rank[next.phase] < rank[current.phase]) return current
+}>(current: T | null, next: T): T | null {
+  if (!isValidFollowerImportState(next)) return current
+  if (!current || !isValidFollowerImportState(current)) return next
+  if (importPhaseRank[next.phase] < importPhaseRank[current.phase]) return current
   if (next.received < current.received || next.profilesProcessed < current.profilesProcessed || next.profilesUpdated < current.profilesUpdated) return current
   return next
 }

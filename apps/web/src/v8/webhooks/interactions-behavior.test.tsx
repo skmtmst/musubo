@@ -138,13 +138,13 @@ describe('読み込み・空・失敗を分け、未取得を0件と見せない
   it('平均の時間が取れない期間は「未取得」と書き、行に時間が無いときは処理時間と書く', async () => {
     summary = { ...SUMMARY, averageDurationMs: null as unknown as number }
     await render()
-    expect(titles().some((title) => title.includes('この30日は未取得'))).toBe(true)
+    expect(titles().some((title) => title.includes('過去30日は未取得'))).toBe(true)
     act(() => { root.unmount() })
     root = createRoot(host)
     summary = SUMMARY
     items = [interaction({ durationMs: null })]
     await render()
-    expect(titles().some((title) => title.includes('この30日の送受信の処理時間'))).toBe(true)
+    expect(titles().some((title) => title.includes('過去30日の送受信の処理時間'))).toBe(true)
   })
 })
 

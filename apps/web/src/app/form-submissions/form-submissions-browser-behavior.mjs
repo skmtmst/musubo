@@ -248,6 +248,12 @@ async function openHarness(browser, {
       return json({ success: true, data: { id: 'staff-1', name: `${role}利用者`, role, permissionKeys: [], permissionViewKeys: ['/form-submissions'] } })
     }
     if (path === '/api/line-accounts') return json({ success: true, data: ACCOUNTS })
+    const entryAccount = /^\/api\/line-accounts\/([^/]+)\/follower-import$/.exec(path)
+    if (request.method() === 'GET' && entryAccount && url.searchParams.get('entry') === '1') {
+      return ACCOUNTS.some(account => account.id === decodeURIComponent(entryAccount[1]))
+        ? json({ success: true, data: { destination: 'dashboard', canResume: false } })
+        : json({ success: false, code: 'LINE_ACCOUNT_NOT_FOUND' }, 404)
+    }
     if (path === '/api/dashboard/style') return json({ success: true, data: { style: 'standard', styleSelected: true } })
     if (path === '/api/tags') return json({ success: true, data: tags })
     // 左メニューは表示設定を読む。形が違うと画面全体が落ちるので、既定の形で返す。
@@ -732,11 +738,11 @@ try {
     for (const right of await dialog.locator('button').evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().right))) {
       assert.ok(right <= 390, `R26: 動作の操作が画面に収まる（右端 ${Math.round(right)}px）`)
     }
-    await dialog.getByRole('button', { name: '選ぶ（1件）', exact: true }).click()
+    await dialog.getByRole('button', { name: '選択する（1件）', exact: true }).click()
     await dialog.waitFor({ state: 'detached' })
     const action = page.locator('[data-action-row]')
     assert.equal(await action.count(), 1, '対象を確定した行だけ追加する')
-    await action.getByRole('button', { name: 'タグ：変える', exact: true }).waitFor()
+    await action.getByRole('button', { name: 'タグ：変更する', exact: true }).waitFor()
     const title = await action.getByRole('button', { name: '「回答済み」', exact: true }).boundingBox()
     assert.ok(title && title.width > 0 && title.x >= 0 && title.x + title.width <= 390,
       'R26: 行の名前も省略できる幅を保って画面内に表示する')

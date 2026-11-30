@@ -2,5 +2,6 @@
 export { MenuPaymentCard } from '../../menu-payment'
 export { MenuPaymentFields } from '../../menu-payment'
 export { PaymentConflictError } from '../../menu-payment'
+export { PaymentConnectSideCard } from '../../menu-payment'
 export { PaymentSideCard } from '../../menu-payment'
 export { useMenuPayment } from '../../menu-payment'

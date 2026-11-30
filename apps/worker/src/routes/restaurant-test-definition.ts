@@ -1,4 +1,5 @@
-import { validRestaurantMenuDescription, validRestaurantMenuImage } from './restaurant-menu-media.js';
+import { parseRestaurantCoursePhotos } from '@line-crm/shared';
+import { validRestaurantCoursePhotos, validRestaurantMenuDescription, validRestaurantMenuImage } from './restaurant-menu-media.js';
 import { normalizePhone, phoneProblem } from '@line-crm/shared';
 import { normalizedPhoneSql } from '../lib/phone-sql.js';
 import type { OrganizationRow, OrganizationContext, SelectedRestaurantStore } from './restaurant-context-types.js';
@@ -52,6 +53,17 @@ export function authenticatedTenantId(c: Context<Env>): string {
 
 export /** 1人の認証済み担当者は1つの飲食店組織に所属する。複数所属は権限モデルが定義されるまで扱わない。 */
 async function baseOrganizationFor(c: Context<Env>): Promise<OrganizationContext | null> {
+  const scopedAccountId = c.get('restaurantScopedAccountId');
+  if (scopedAccountId) {
+    const ownedStore = await dbFor(c.env).prepare(`SELECT
+      o.id, o.account_id, o.tenant_id, t.name AS tenant_name, o.name, o.status, s.id AS scoped_store_id
+      FROM rt_stores s JOIN rt_organizations o ON o.id = s.organization_id
+      LEFT JOIN tenants t ON t.id = o.tenant_id
+      WHERE s.line_account_id = ? AND COALESCE(o.tenant_id, ?) = ?
+      LIMIT 1`).bind(scopedAccountId, DEFAULT_TENANT_ID, authenticatedTenantId(c))
+      .first<OrganizationRow & { scoped_store_id: string }>();
+    return ownedStore ? { ...ownedStore, scopedStoreId: ownedStore.scoped_store_id } : null;
+  }
   const requestedTenant = tenantId(c);
   if (requestedTenant) {
     return organizationByTenantId(c, requestedTenant);
@@ -110,13 +122,15 @@ export async function selectedRestaurantStore(
 ): Promise<SelectedRestaurantStore | null> {
   const tokenHash = await adminSessionTokenHashFromRequest(c);
   if (!tokenHash) return null;
+  const scopedAccountId = c.get('restaurantScopedAccountId') ?? null;
   return dbFor(c.env).prepare(`SELECT s.id, s.organization_id, s.name
     FROM admin_sessions session
     JOIN rt_stores s ON s.id = session.selected_restaurant_store_id
     WHERE session.token_hash = ?
       AND session.expires_at > ?
       AND s.organization_id = ?
-    LIMIT 1`).bind(tokenHash, new Date().toISOString(), organizationId)
+      AND (? IS NULL OR s.line_account_id = ?)
+    LIMIT 1`).bind(tokenHash, new Date().toISOString(), organizationId, scopedAccountId, scopedAccountId)
     .first<SelectedRestaurantStore>();
 }
 
@@ -125,7 +139,7 @@ export async function organizationFor(
   options: { ignoreSession?: boolean } = {},
 ): Promise<OrganizationContext | null> {
   const organization = await baseOrganizationFor(c);
-  if (!organization || options.ignoreSession) return organization;
+  if (!organization || options.ignoreSession || c.get('restaurantScopedAccountId')) return organization;
   const selected = await selectedRestaurantStore(c, organization.id);
   return selected ? { ...organization, scopedStoreId: selected.id } : organization;
 }
@@ -137,6 +151,8 @@ export async function storeBelongsTo(c: Context<Env>, organizationId: string, st
     'SELECT line_account_id FROM rt_stores WHERE id = ? AND organization_id = ? LIMIT 1',
   ).bind(storeId, organizationId).first<{ line_account_id: string | null }>();
   if (!row) return false;
+  const scopedAccountId = c.get('restaurantScopedAccountId');
+  if (scopedAccountId && row.line_account_id !== scopedAccountId) return false;
   const scope = await getVisibleLineAccountScope(dbFor(c.env), c.get('staff'));
   return row.line_account_id ? scope.ids.includes(row.line_account_id) : !scope.isAccountScoped;
 }
@@ -160,6 +176,8 @@ export async function validateStoreLineAccount(
   c: Context<Env>,
   lineAccountId: string,
 ): Promise<boolean> {
+  const scopedAccountId = c.get('restaurantScopedAccountId');
+  if (scopedAccountId && lineAccountId !== scopedAccountId) return false;
   const scope = await getVisibleLineAccountScope(dbFor(c.env), c.get('staff'));
   return canAccessLineAccount(scope.accounts, c.get('staff'), lineAccountId);
 }
@@ -381,9 +399,11 @@ async function storeInOrganization(
   organizationId: string,
   storeId: string,
 ): Promise<{ id: string; timezone: string } | null> {
+  const scopedAccountId = c.get('restaurantScopedAccountId') ?? null;
   const row = await dbFor(c.env).prepare(
-    `SELECT id, timezone FROM rt_stores WHERE id = ? AND organization_id = ? AND status != 'archived'`,
-  ).bind(storeId, organizationId).first<{ id: string; timezone: string }>();
+    `SELECT id, timezone FROM rt_stores WHERE id = ? AND organization_id = ? AND status != 'archived'
+      AND (? IS NULL OR line_account_id = ?)`,
+  ).bind(storeId, organizationId, scopedAccountId, scopedAccountId).first<{ id: string; timezone: string }>();
   return row ?? null;
 }
 
@@ -413,9 +433,9 @@ export const updateRestaurantMenu = async (c: Context<Env>) => {
   const current = await dbFor(c.env).prepare(`SELECT m.* FROM rt_menu_items m JOIN rt_stores s ON s.id = m.store_id
     WHERE m.id = ? AND s.organization_id = ? AND (? IS NULL OR s.id = ?)`)
     .bind(c.req.param('id'), organization.id, organization.scopedStoreId, organization.scopedStoreId)
-    .first<{ store_id: string; kind: string; name: string; price: number; allergens_json: string; service_periods_json: string; status: string; description: string | null; image_media_id: string | null }>();
+    .first<{ store_id: string; kind: string; name: string; price: number; allergens_json: string; service_periods_json: string; status: string; description: string | null; image_media_id: string | null; duration_minutes: number | null }>();
   if (!current) return c.json({ success: false, error: 'メニューが見つかりません' }, 404);
-  const body = await c.req.json<{ kind?: string; name?: string; price?: number; allergens?: string[]; servicePeriods?: string[]; status?: string; effectiveAt?: string | null; description?: string | null; imageMediaId?: string | null; expectedVersion?: number }>();
+  const body = await c.req.json<{ kind?: string; name?: string; price?: number; allergens?: string[]; servicePeriods?: string[]; status?: string; effectiveAt?: string | null; description?: string | null; imageMediaId?: string | null; photos?: unknown; durationMinutes?: number | null; expectedVersion?: number }>();
   if (body.expectedVersion !== undefined && (!Number.isSafeInteger(body.expectedVersion) || body.expectedVersion < 1)) return inputError(c, { success: false, error: "確認した版が正しくありません" }, 400, ["expectedVersion"]);
   const kind = body.kind === undefined ? current.kind : body.kind;
   const name = body.name === undefined ? current.name : body.name;
@@ -428,9 +448,15 @@ export const updateRestaurantMenu = async (c: Context<Env>) => {
     || (body.servicePeriods !== undefined && (!Array.isArray(body.servicePeriods) || body.servicePeriods.some((item) => !['lunch', 'dinner'].includes(item))))) {
     return inputError(c, { success: false, error: 'メニューの入力内容が正しくありません' }, 400, ["kind","name","price","status","allergens","servicePeriods"]);
   }
+  if (body.durationMinutes !== undefined && kind === 'course' && (body.durationMinutes === null || !Number.isInteger(body.durationMinutes) || body.durationMinutes < 15 || body.durationMinutes > 600)) return inputError(c, { success: false, error: '所要時間は15〜600分で入力してください' }, 400, ['durationMinutes']);
   if (body.effectiveAt !== undefined && body.effectiveAt !== null && (typeof body.effectiveAt !== 'string' || !Number.isFinite(Date.parse(body.effectiveAt)))) return inputError(c, { success:false,error:'価格の開始日時を確認してください' }, 400, ["effectiveAt"]);
   if (!validRestaurantMenuDescription(body.description)) return inputError(c, { success:false, error:'説明は2000文字以内で入力してください' }, 400, ['description']);
   if ((body.imageMediaId != null && (typeof body.imageMediaId !== 'string' || !body.imageMediaId)) || (body.imageMediaId !== undefined && body.imageMediaId !== current.image_media_id && !await validRestaurantMenuImage(dbFor(c.env, current.store_id), current.store_id, body.imageMediaId))) return inputError(c, { success:false, code:'MENU_IMAGE_UNAVAILABLE', error:'選択した画像を利用できません。登録メディアから選び直してください。' }, 400, ['imageMediaId']);
+  const photos = body.photos === undefined ? [] : parseRestaurantCoursePhotos(body.photos);
+  if (!photos || (body.photos !== undefined && kind !== 'course') || !await validRestaurantCoursePhotos(dbFor(c.env, current.store_id), current.store_id, photos))
+    return inputError(c, { success: false, code: 'MENU_IMAGE_UNAVAILABLE', error: 'コースの写真は店舗の登録メディアから5枚まで選んでください。' }, 400, ['photos']);
+  const galleryChanged = body.photos !== undefined || body.imageMediaId !== undefined || kind !== 'course';
+  const cover = body.photos === undefined ? body.imageMediaId ?? null : photos[0]?.mediaId ?? null;
   const effectiveAt = body.effectiveAt ? new Date(body.effectiveAt).toISOString() : null;
   const db = dbFor(c.env, current.store_id);
   const approvalId = price !== current.price ? crypto.randomUUID() : null;
@@ -438,8 +464,8 @@ export const updateRestaurantMenu = async (c: Context<Env>) => {
   const scheduledChange = approvalId ? await db.prepare(`SELECT id, approval_id FROM rt_menu_change_requests
     WHERE menu_id = ? AND store_id = ? AND status = 'approved' LIMIT 1`)
     .bind(c.req.param('id'), current.store_id).first<{ id: string; approval_id: string }>() : null;
-  const writes = [db.prepare(`UPDATE rt_menu_items SET confirmation_revision = confirmation_revision + 1, kind = ?, name = ?, allergens_json = ?, service_periods_json = ?, status = ?, description = CASE WHEN ? THEN ? ELSE description END, image_media_id = CASE WHEN ? THEN ? ELSE image_media_id END, updated_at = datetime('now') WHERE id = ? AND store_id = ? AND (? IS NULL OR confirmation_revision = ?)` )
-    .bind(kind, name.trim(), body.allergens === undefined ? current.allergens_json : JSON.stringify(body.allergens), body.servicePeriods === undefined ? current.service_periods_json : JSON.stringify(body.servicePeriods), status, body.description !== undefined ? 1 : 0, body.description?.trim() || null, body.imageMediaId !== undefined ? 1 : 0, body.imageMediaId ?? null, c.req.param('id'), current.store_id, body.expectedVersion ?? null, body.expectedVersion ?? null)];
+  const writes = [db.prepare(`UPDATE rt_menu_items SET confirmation_revision = confirmation_revision + 1, kind = ?, name = ?, duration_minutes = ?, allergens_json = ?, service_periods_json = ?, status = ?, description = CASE WHEN ? THEN ? ELSE description END, image_media_id = CASE WHEN ? THEN ? ELSE image_media_id END, photo_gallery_json = CASE WHEN ? THEN ? ELSE photo_gallery_json END, updated_at = datetime('now') WHERE id = ? AND store_id = ? AND (? IS NULL OR confirmation_revision = ?)` )
+    .bind(kind, name.trim(), kind === 'course' ? (body.durationMinutes === undefined ? current.duration_minutes : body.durationMinutes) : null, body.allergens === undefined ? current.allergens_json : JSON.stringify(body.allergens), body.servicePeriods === undefined ? current.service_periods_json : JSON.stringify(body.servicePeriods), status, body.description !== undefined ? 1 : 0, body.description?.trim() || null, Number(body.imageMediaId !== undefined || body.photos !== undefined), cover, Number(galleryChanged), body.photos === undefined ? null : JSON.stringify(photos), c.req.param('id'), current.store_id, body.expectedVersion ?? null, body.expectedVersion ?? null)];
   if (body.expectedVersion !== undefined) writes.push(db.prepare("SELECT json(CASE WHEN changes() = 1 THEN '{}' ELSE 'menu_confirmation_conflict' END)"));
   if (approvalId) {
     const requester = c.get('staff')?.id || '管理者';

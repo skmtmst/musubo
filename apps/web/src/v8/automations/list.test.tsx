@@ -287,7 +287,8 @@ describe('V8 オートメーションのルール一覧（LWQXd）', () => {
     expect(host.querySelector('[data-design-node="nH9L8"]')).not.toBeNull()
     expect(host.textContent).toContain(PERMISSION_LOCK_SUMMARY.feature)
     expect(named('編集する')).toHaveLength(0)
-    expect(named('ルールを作る')).toHaveLength(0)
+    expect(named('ルールを作る').length).toBeGreaterThan(0)
+    for (const create of named('ルールを作る')) await expectPermissionLocked(create)
     for (const folderAdd of named('フォルダを追加')) await expectPermissionLocked(folderAdd)
     expect(named('フォルダを追加').length).toBeGreaterThan(0)
     expect(named('見本から作る')).toHaveLength(0)
@@ -330,7 +331,8 @@ describe('V8 オートメーションの共通アクション（LnGNw）', () =>
     role.value = verifiedStaffRole('staff')
     await render(<CommonActionsV8 />)
     await waitFor(() => host.textContent?.includes('購入のお礼') ?? false, '共通アクションの行（閲覧のみ）')
-    expect(named('共通アクションを作る')).toHaveLength(0)
+    expect(named('共通アクションを作る').length).toBeGreaterThan(0)
+    for (const create of named('共通アクションを作る')) await expectPermissionLocked(create)
     for (const folderAdd of named('フォルダを追加')) await expectPermissionLocked(folderAdd)
     expect(named('フォルダを追加').length).toBeGreaterThan(0)
     expect(host.textContent).toContain(PERMISSION_LOCK_SUMMARY.feature)
@@ -520,4 +522,20 @@ describe('ルール一覧の読み込みと表示', () => {
     await render(<AutomationListV8 />)
     expect([...host.querySelectorAll('[data-row-id]')].map(row => row.getAttribute('data-row-id'))).toEqual(['large', 'small'])
   })
+})
+
+it('共通アクションが空のときも閲覧のみには作成入口と理由を示し、移動しない', async () => {
+  role.value = verifiedStaffRole('viewer')
+  const previousFetch = globalThis.fetch
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (new URL(String(input)).pathname === '/api/common-actions') return json({ success: true, data: [], pagination: { total: 0, limit: 20, offset: 0 }, summary: { total: 0, published: 0, draft: 0, oldVersion: 0, unused: 0, archived: 0, actions: 0, bindings: 0, outdated: 0, outdatedItems: 0, executions: 0, failures: 0 } })
+    return previousFetch(input, init)
+  })
+  await render(<CommonActionsV8 />)
+  await waitFor(() => host.textContent?.includes('まだ、共通アクションはありません') ?? false, '空一覧')
+  const empty = [...host.querySelectorAll<HTMLElement>('[data-list-state="empty"]')].find(node => node.textContent?.includes('まだ、共通アクションはありません'))!
+  const create = within(empty).getByRole('button', { name: '共通アクションを作る' })
+  await expectPermissionLocked(create)
+  expect(create.getAttribute('href')).toBeNull()
+  expect(push).not.toHaveBeenCalled()
 })
