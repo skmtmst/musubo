@@ -13,6 +13,7 @@ import ListState from '@/components/shared/list-state'
 import StepUpPrompt, { isStepUpRequired, type StepUpRequest } from '@/components/step-up-prompt'
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
 import MusuboPaymentRecovery, { RegistrationPaymentRecovery } from './musubo-payment-recovery'
+import MusuboBillingLoadState from './musubo-billing-load-state'
 import styles from './musubo-line-addition.module.css'
 
 const billingPath = '/hq/billing/line-addition'
@@ -53,6 +54,7 @@ function MusuboLineAdditionPage({ target }: { target?: MusuboLineAdditionTarget 
   const router = useRouter()
   const [state, setState] = useState<MusuboLineAdditionState | null>(null)
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'failed' | 'unavailable'>('loading')
+  const [loadError, setLoadError] = useState<unknown>(null)
   const [retryCount, setRetryCount] = useState(0)
   const [busy, setBusy] = useState(false)
   const [agreed, setAgreed] = useState(false)
@@ -76,10 +78,12 @@ function MusuboLineAdditionPage({ target }: { target?: MusuboLineAdditionTarget 
         return
       }
       setState(result.data)
+      setLoadError(null)
       setLoadState('ready')
     }).catch(caught => {
       if (disposed) return
-      const unavailable = target && caught instanceof ApiError && [400, 403, 404].includes(caught.status)
+      const unavailable = target && caught instanceof ApiError && [400, 404].includes(caught.status)
+      setLoadError(unavailable ? null : caught)
       setLoadState(unavailable ? 'unavailable' : 'failed')
     })
     return () => { disposed = true }
@@ -90,6 +94,7 @@ function MusuboLineAdditionPage({ target }: { target?: MusuboLineAdditionTarget 
   }, [linkedId, router, target])
 
   const retryLoad = useCallback(() => {
+    setLoadError(null)
     setLoadState('loading')
     setRetryCount(count => count + 1)
   }, [])
@@ -122,7 +127,7 @@ function MusuboLineAdditionPage({ target }: { target?: MusuboLineAdditionTarget 
 
   if (loadState === 'loading') return <ListState kind="loading" title={target ? '登録の状態を確認しています' : 'LINE追加料金を確認しています'} />
   if (loadState === 'unavailable') return <RegistrationPaymentRecovery state="unavailable" />
-  if (loadState === 'failed' || !state) return <ListState kind="error" title="LINE追加料金を表示できませんでした" onRetry={retryLoad} />
+  if (loadState === 'failed' || !state) return <MusuboBillingLoadState screen="line-addition" error={loadError} onRetry={retryLoad} />
 
   const addition = state.addition ?? state.pending
   if (target || linkedId) {

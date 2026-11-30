@@ -9,6 +9,7 @@ import Notice from '@/components/shared/notice'
 import { japaneseDetailOf } from '@/components/shared/api-error-message'
 import StepUpPrompt, { isStepUpRequired, type StepUpRequest } from '@/components/step-up-prompt'
 import LastLineEnd, { type LastLineEndSchedule } from './last-line-end'
+import MusuboBillingLoadState from './musubo-billing-load-state'
 
 const instant = (date: string | null) => date ? `${date}T00:00:00+09:00` : undefined
 
@@ -16,6 +17,8 @@ export default function MusuboFinalLineEndPage() {
   const router = useRouter()
   const [end, setEnd] = useState<MusuboFinalLineEndState | null>(null)
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState<unknown>(null)
+  const [retryCount, setRetryCount] = useState(0)
   const [error, setError] = useState('')
   const [stepUp, setStepUp] = useState<StepUpRequest | null>(null)
   const [now] = useState(() => new Date().toISOString())
@@ -26,10 +29,15 @@ export default function MusuboFinalLineEndPage() {
   }, [])
   useEffect(() => {
     let disposed = false
-    void load().catch(() => { if (!disposed) setError('利用終了の状態を確認できませんでした。') })
+    setLoading(true)
+    setLoadError(null)
+    void load().catch((caught: unknown) => { if (!disposed) setLoadError(caught) })
       .finally(() => { if (!disposed) setLoading(false) })
     return () => { disposed = true }
-  }, [load])
+  }, [load, retryCount])
+  const retryLoad = useCallback(() => {
+    setRetryCount((count) => count + 1)
+  }, [])
 
   const change = async (action: 'schedule' | 'now' | 'cancel', token?: string) => {
     setError('')
@@ -51,8 +59,8 @@ export default function MusuboFinalLineEndPage() {
     }
   }
 
-  if (loading) return <ListState kind="loading" title="利用終了の状態を確認しています" />
-  if (!end) return <ListState kind="error" title="利用終了の状態を表示できませんでした" />
+  if (loading && !end) return <ListState kind="loading" title="利用終了の状態を確認しています" />
+  if (!end) return <MusuboBillingLoadState screen="last-line-end" error={loadError} onRetry={retryLoad} />
   const schedule: LastLineEndSchedule = {
     billingState: end.billingState === 'trialing' ? 'trialing' : 'active',
     interval: end.interval,
