@@ -504,6 +504,7 @@
 
 - [共通情報の差し替え件数の直し](release-log/unreleased/129-kenta-c21-common-vars.md) — 反映履歴、確認 2026-11-20。
 - [#316 の反映履歴](release-log/unreleased/316-kenta-common-vars-pin.md)
+- [統括の一斉配信の停止と再送の競合](release-log/unreleased/50-kenta-hq-stop-claims.md) — 統括の一斉配信の停止と再送の競合の履歴。確認 2026-11-13。
 - [運用の決まりと受けた訂正の記録を今の進め方に合わせる](release-log/unreleased/229-kenta-train-docs-1125.md) — 反映履歴、確認 2026-11-25。
 - [成果地点の数えない条件の修正履歴](release-log/unreleased/280-kenta-fix278-exclusion-1129.md)（説明・2026-11-29確認）
 
