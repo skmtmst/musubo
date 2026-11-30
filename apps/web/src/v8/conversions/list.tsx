@@ -51,7 +51,7 @@ import StatusBadge from '@/components/shared/status-badge'
 import Card from '@/components/shared/card'
 import Pagination from '@/components/shared/pagination'
 import { DelayedSkeleton, Skeleton } from '@/components/shared/skeleton';
-import { findConditionDraftIssue, pruneCondition } from '@/components/shared/condition-builder';
+import { findConditionDraftIssue, isRuleComplete, pruneCondition } from '@/components/shared/condition-builder';
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome';
 import { useAccount } from '@/contexts/account-context';
 import { useNarrowViewport } from '@/lib/use-narrow-viewport';
@@ -60,7 +60,7 @@ import { formatNumber, formatDate as polishFormatDate } from '@/lib/format';
 import { api, describeSaveFailure, type ConversionDefinitionDeleteImpact, type ConversionDefinitionEvent, type ConversionDefinitionFilter, type ConversionDefinitionList, type ConversionDefinitionListItem, type ConversionDefinitionReport, type ConversionIngestionEvent } from '@/lib/api';
 import { deduplicationLabel } from './dedup';
 import { originInfoOf } from './origin-labels';
-import { readExclusionCondition, readExclusionMemo } from './exclusion';
+import { readEditableExclusion, readExclusionMemo } from './exclusion';
 import { ConversionDetailDialog, ConversionEditDialog, ConversionReversalDialog, EDIT_VALUE_MODE_LABELS, STATE_LABELS, sourceTriggerLabel, usageLabel, type ConversionStopAction, type EditForm } from './dialogs';
 import { notifyToast } from '@/components/shared/toast';
 import { focusConversionField, type ConversionFieldIssue } from './field-issue';
@@ -125,9 +125,27 @@ function toEditForm(item: ConversionDefinitionListItem): EditForm {
     reversalPolicy: item.reversalPolicy,
     attributionDays: item.attributionDays == null ? '' : String(item.attributionDays),
     targetUrl: item.targetUrl ?? '',
-    exclusion: readExclusionCondition(item.sourceConfig),
+    exclusion: readEditableExclusion(item.sourceConfig),
+    unreadableExclusion: item.sourceConfig?.exclusion != null && readEditableExclusion(item.sourceConfig) === null,
     exclusionMemo: readExclusionMemo(item.sourceConfig),
   }
+}
+
+function exclusionHasIncompleteRule(condition: NonNullable<EditForm['exclusion']>): boolean {
+  return (condition.rules ?? []).some((rule) => !isRuleComplete(rule))
+    || (condition.groups ?? []).some(exclusionHasIncompleteRule)
+}
+
+function exclusionHasEmptyGroup(condition: NonNullable<EditForm['exclusion']>): boolean {
+  return (condition.groups ?? []).some((group) =>
+    ((group.rules ?? []).length === 0 && (group.groups ?? []).length === 0) || exclusionHasEmptyGroup(group))
+}
+
+function exclusionHasInvalidShape(value: unknown): boolean {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return true
+  const node = value as { operator?: unknown; rules?: unknown; groups?: unknown }
+  if ((node.operator !== 'AND' && node.operator !== 'OR') || !Array.isArray(node.rules) || (node.groups !== undefined && !Array.isArray(node.groups))) return true
+  return Array.isArray(node.groups) && node.groups.some(exclusionHasInvalidShape)
 }
 
 /* 「何が起きたら数えるか」の1行目（短い言葉）。くわしい起点は title と詳細で読む。 */
@@ -186,7 +204,7 @@ function TableHead({ selection }: { selection?: ReactNode } = {}) {
         <Th grow>{selection}成果地点</Th>
         <Th className={styles.colState}>状態</Th>
             <Th className={styles.colTrigger} collapseAt="narrow">何が起きたら数えるか</Th>
-        <Th className={styles.colCount} align="right">この30日</Th>
+        <Th className={styles.colCount} align="right">過去30日</Th>
         <Th className={styles.colValue} align="right">金額</Th>
         <Th className={styles.colUsage} collapseAt="narrow">使われている場所</Th>
         <Th className={styles.colOps}>操作</Th>
@@ -260,9 +278,12 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
   const folders = folderState.folders
   const [loadFailed, setLoadFailed] = useState(false)
   const [reportFailed, setReportFailed] = useState(false)
+  const [reportLoading, setReportLoading] = useState(true)
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState('')
   const loadSeq = useRef(0)
+  const reportSeq = useRef(0)
+  const reportLoadingRef = useRef(false)
   const accountIdRef = useRef(accountId)
   accountIdRef.current = accountId
 
@@ -323,7 +344,10 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
   /* 一覧は検索・並びを口へ渡し、続く頁をすべて読む（50頁・5000件で止め、切れたら断る）。 */
   const load = useCallback(async () => {
     const seq = ++loadSeq.current
+    reportSeq.current += 1
+    reportLoadingRef.current = false
     setLoading(true)
+    setReportLoading(true)
     setLoadFailed(false)
     setReportFailed(false)
     setDefinitions(null)
@@ -368,16 +392,23 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
     } else {
       setReportFailed(true)
     }
-    if (loadSeq.current === seq) setLoading(false)
+    if (loadSeq.current === seq) {
+      setLoading(false)
+      setReportLoading(false)
+    }
   }, [accountId, debouncedQuery, sort])
 
   /* 集計だけを読み直す。一覧は触らない。遅れた応答は世代とアカウントで捨てる。 */
   const reloadReport = useCallback(async () => {
-    const seq = ++loadSeq.current
+    if (reportLoadingRef.current) return
+    const seq = ++reportSeq.current
     const requestAccountId = accountId
+    reportLoadingRef.current = true
+    setReportLoading(true)
+    setReportFailed(false)
     try {
       const response = await api.conversions.definitionReport({ ...definitionRange(30), lineAccountId: accountId ?? undefined })
-      if (loadSeq.current !== seq || accountIdRef.current !== requestAccountId) return
+      if (reportSeq.current !== seq || accountIdRef.current !== requestAccountId) return
       if (response.success && Array.isArray(response.data?.byDefinition)) {
         setSummaryReport(response.data)
         setReportFailed(false)
@@ -385,9 +416,14 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
         setReportFailed(true)
       }
     } catch (saveFailure) {
-      if (loadSeq.current !== seq || accountIdRef.current !== requestAccountId) return
+      if (reportSeq.current !== seq || accountIdRef.current !== requestAccountId) return
       saveErrors.capture(saveFailure)
       setReportFailed(true)
+    } finally {
+      if (reportSeq.current === seq) {
+        reportLoadingRef.current = false
+        setReportLoading(false)
+      }
     }
   }, [accountId, saveErrors])
 
@@ -470,8 +506,18 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
       return
     }
     if (editForm.exclusionMemo.trim().length > 500) { invalid('cv-edit-memo', '数えない条件のメモは500文字以内で入力してください'); return }
+    if (editForm.unreadableExclusion || (editForm.exclusion && exclusionHasInvalidShape(editForm.exclusion))) {
+      invalid('cv-edit-exclusion', '保存された数えない条件を確認できません。条件を見直してください。')
+      return
+    }
     const exclusionIssue = findConditionDraftIssue(editForm.exclusion)
-    if (exclusionIssue) { invalid('cv-edit-exclusion', exclusionIssue); return }
+    const unchangedExclusion = editForm.exclusion !== null
+      && JSON.stringify(editForm.exclusion) === JSON.stringify(readEditableExclusion(editTarget.sourceConfig))
+    if (editForm.exclusion && exclusionHasIncompleteRule(editForm.exclusion)) {
+      invalid('cv-edit-exclusion', '入力が未完成の条件があります。空欄を埋めるか、「この条件を外す」で取り除いてください。')
+      return
+    }
+    if (exclusionIssue && !(unchangedExclusion && editForm.exclusion && exclusionHasEmptyGroup(editForm.exclusion))) { invalid('cv-edit-exclusion', exclusionIssue); return }
     setEditFieldIssue(null)
     setEditSaving(true)
     setEditError('')
@@ -482,7 +528,7 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
         sourceType: editForm.sourceType,
         sourceConfig: {
           ...editTarget.sourceConfig,
-          exclusion: pruneCondition(editForm.exclusion),
+          exclusion: unchangedExclusion ? editForm.exclusion : pruneCondition(editForm.exclusion),
           exclusionMemo: editForm.exclusionMemo.trim() || null,
         },
         deduplicationMode: editForm.deduplicationMode,
@@ -1025,7 +1071,18 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
           onChange={(event) => setStopReason(event.target.value)}
         /></SaveErrorField>
       </Field>
-      {stopError ? <Notice tone="danger" >{stopError}</Notice> : null}
+      {stopError ? (
+        <Notice
+          tone="danger"
+          action={!stopImpact && !stopImpactLoading ? (
+            <Button type="button" onClick={() => void openStop(stopTarget, stopAction)}>
+              影響を読み直す
+            </Button>
+          ) : undefined}
+        >
+          {stopError}
+        </Notice>
+      ) : null}
       <Disclosure title="操作の影響を確認する" size="compact">
         <p className={styles.panelText}>対象：{stopTarget.name}</p>
         <p className={styles.panelText}>止める：これから先は数えません。過去の記録と分析は残します。</p>
@@ -1148,6 +1205,8 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
           editTarget={editTarget}
           setEditTarget={(target) => { setEditTarget(target); if (!target && editId) router.push('/conversions') }}
           editForm={editForm}
+          invalidExclusion={Boolean(editForm?.unreadableExclusion || (editForm?.exclusion && exclusionHasInvalidShape(editForm.exclusion)))}
+          canEdit={canEdit}
           setEditForm={(next) => {
             const changed = typeof next === 'function' ? next(editForm) : next
             if (editFieldIssue && editForm && changed) {
@@ -1170,6 +1229,16 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
         />)
   if (editId !== undefined) {
     if (loading) return <ListState kind="loading" />
+    if (loadFailed) {
+      return (
+        <ListState
+          kind="error"
+          title="成果地点を読み込めませんでした"
+          description="通信を確かめて、もう一度お試しください。"
+          onRetry={() => void load()}
+        />
+      )
+    }
     if (!canEdit || !editTarget) return <ListState kind="error" title="この成果地点を編集できません" description="権限と成果地点を確認してください。" />
     return editSurface
   }
@@ -1200,7 +1269,21 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
         {highlightedPoint ? <div className={styles.statsNotice}><Notice tone="success">{`「${highlightedPoint.name}」を保存しました。色の付いた行です。`}</Notice></div> : null}
         {reportFailed && !loadFailed ? (
           <div className={styles.statsNotice}>
-            <Notice tone="info" action={<Button onClick={() => reloadReport()} busyLabel="処理中…">集計を読み直す</Button>}>集計を表示できませんでした。一覧はそのまま使えます。</Notice>
+            <Notice
+              tone="info"
+              action={(
+                <Button
+                  onClick={() => void reloadReport()}
+                  disabled={reportLoading}
+                  busy={reportLoading}
+                  busyLabel="読み込み中…"
+                >
+                  集計を読み直す
+                </Button>
+              )}
+            >
+              集計を表示できませんでした。一覧はそのまま使えます。
+            </Notice>
           </div>
         ) : null}
         <KpiBand>
@@ -1211,26 +1294,37 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
             help="登録している成果地点の数です。"
             value={listUnavailable ? null : total}
             unit="件"
+            loading={loading}
             detail={stateCounts ? `有効 ${formatNumber(stateCounts.active)}・下書き ${formatNumber(stateCounts.draft)}・停止中 ${formatNumber(stateCounts.stopped)}` : emptyValue('unknown')}
           />
           <KpiCard
             presentation="band"
-            title="この30日の成果"
+            title="過去30日の成果"
             icon={<Trophy size={16} aria-hidden="true" />}
-            help="この30日に数えた成果の件数です（取り消しを引いた数）。"
+            help="過去30日に数えた成果の件数です（取り消しを引いた数）。"
             value={reportUnavailable ? null : kpi.currentCount}
             unit="件"
-            detail={delta === null || reportUnavailable ? emptyValue('unknown') : <span title={`前の30日 ${formatNumber(kpi.previousCount ?? 0)}件`}>{`その前の30日より ${delta >= 0 ? '+' : ''}${formatNumber(delta)}`}</span>}
+            loading={loading || reportLoading}
+            detail={reportFailed && !loadFailed
+              ? '集計を読み込めませんでした'
+              : delta === null || reportUnavailable
+                ? emptyValue('unknown')
+                : <span title={`前の30日 ${formatNumber(kpi.previousCount ?? 0)}件`}>{`その前の30日より ${delta >= 0 ? '+' : ''}${formatNumber(delta)}`}</span>}
+            onRetry={reportFailed && !loadFailed && !reportLoading ? () => void reloadReport() : undefined}
           />
           <KpiCard
             presentation="band"
-            title="この30日の金額"
+            title="過去30日の金額"
             icon={<Banknote size={16} aria-hidden="true" />}
-            help="この30日に数えた成果の金額の合計です。"
+            help="過去30日に数えた成果の金額の合計です。"
             value={reportUnavailable ? null : kpi.currentValue}
             valueText={reportUnavailable ? undefined : `${formatYen(kpi.currentValue)}`}
             unit=""
-            detail={<span title={listUnavailable ? '金額の内訳を読み込めませんでした' : `${formatNumber(points.filter(point => point.value != null).length)}個の成果地点で金額を記録`}>{listTruncated ? '直近5000件までの合計です' : '注文の金額で数えるもの'}</span>}
+            loading={loading || reportLoading}
+            detail={reportFailed && !loadFailed
+              ? <span title={`${formatNumber(points.filter(point => point.value != null).length)}個の成果地点で金額を記録`}>集計を読み込めませんでした</span>
+              : <span title={listUnavailable ? '金額の内訳を読み込めませんでした' : `${formatNumber(points.filter(point => point.value != null).length)}個の成果地点で金額を記録`}>{listTruncated ? '直近5000件までの合計です' : '注文の金額で数えるもの'}</span>}
+            onRetry={reportFailed && !loadFailed && !reportLoading ? () => void reloadReport() : undefined}
           />
           <KpiCard
             presentation="band"
@@ -1239,6 +1333,7 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
             help="配信・流入リンク・アフィリエイトのどこからも使われていない成果地点です。"
             value={listUnavailable ? null : kpi.unusedCount}
             unit="件"
+            loading={loading}
             detail="配信・流入・アフィリエイトで未使用"
           />
         </KpiBand>

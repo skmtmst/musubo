@@ -65,7 +65,7 @@ export default function OfferFormModal({ initial, accounts, tags, scenarios, onC
   const [isActive, setIsActive] = useState(initial?.isActive ?? true)
   const [submitting, setSubmitting] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
-  const [fieldErrors, setFieldErrors] = useState<Partial<Record<'name' | 'rewardAmount' | 'rewardMiles' | keyof OfferTermsFieldValues, string>>>({})
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<'name' | 'rewardAmount' | 'rewardMiles' | 'lineAccountId' | keyof OfferTermsFieldValues, string>>>({})
   const formRef = useRef<HTMLDivElement>(null)
   const showFieldError = useCallback((key: keyof typeof fieldErrors, message: string) => {
     setFieldErrors({ [key]: message })
@@ -188,6 +188,11 @@ export default function OfferFormModal({ initial, accounts, tags, scenarios, onC
       showFieldError(parsed.field ?? 'windowDays', parsed.error)
       return
     }
+    // 案件は必ず1つの LINE アカウントに属する（作成も編集も Worker が空を断る）。画面の上から順に確かめ、押す前にこの欄で止める。
+    if (!lineAccountId) {
+      showFieldError('lineAccountId', '誘導する LINE アカウントを選んでください')
+      return
+    }
     // 編集では変えた決まりだけ送る。変えていない保存で版を増やさない。
     // 読み込めなかったときは決まりを送らない（上限の消失を防ぐ）。
     const termsDiff: ParsedOfferTerms = {}
@@ -296,11 +301,11 @@ export default function OfferFormModal({ initial, accounts, tags, scenarios, onC
         ) : null}
         <OfferTermsFields errors={fieldErrors} values={terms} onChange={setTerms} disabled={isEdit && !termsLoaded} />
 
-        <div><Field label="誘導 LINE アカウント"><SaveErrorField names={["lineAccountId","line_account_id"]}><EntitySelect
+        <div><Field label="誘導 LINE アカウント" required error={fieldErrors.lineAccountId}><SaveErrorField names={["lineAccountId","line_account_id"]}><EntitySelect
             aria-label="誘導 LINE アカウント"
             value={lineAccountId}
-            onChange={(value) => setLineAccountId(value)}
-            options={[{ value: '', label: '— 選択しない —' }, ...accounts.map((acc) => ({ ...entityOptionMetadata(acc), value: acc.id, label: acc.name }))]}
+            onChange={(value) => { setLineAccountId(value); if (value) setFieldErrors((current) => (current.lineAccountId ? { ...current, lineAccountId: undefined } : current)) }}
+            options={[{ value: '', label: 'LINE アカウントを選ぶ' }, ...accounts.map((acc) => ({ ...entityOptionMetadata(acc), value: acc.id, label: acc.name }))]}
             className="w-full"
             size="full"
           /></SaveErrorField></Field></div>

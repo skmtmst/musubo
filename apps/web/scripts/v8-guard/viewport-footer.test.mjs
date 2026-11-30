@@ -18,9 +18,13 @@ test('保存帯付きの在庫は本文だけが送り、旧高さの故障を�
         })
         const response = await page.goto(new URL('/restaurant-test/inventory', baseUrl).href)
         assert.ok(response?.ok(), 'built inventory must exist')
+        await page.getByRole('switch', { name: '月曜日に予約を受ける', exact: true }).click()
+        await page.getByRole('button', { name: '開ける時間を保存', exact: true }).waitFor()
         const frame = page.locator('main#main-content > [data-design-shell] > [data-page-template="restaurant"][data-standalone][data-has-footer][data-frame-height="viewport"]')
         await frame.locator('button[data-part="row-name"]').first().waitFor()
         await page.evaluate(() => document.fonts.ready)
+        // 保存帯が出た同じコマでは、板の伸びの切り替え（transition）が始まったばかりで値が途中。2コマ待って落ち着いた形を測る。
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
         assert.equal(await frame.count(), 1)
         assert.deepEqual(await page.evaluate(scan), [])
         const before = await frame.evaluate(element => {

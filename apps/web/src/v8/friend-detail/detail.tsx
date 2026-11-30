@@ -23,6 +23,7 @@ import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
 import { useAccount } from '@/contexts/account-context'
 import { useFeatureVisibility } from '@/lib/use-feature-visibility'
 import { formatDay } from '@/lib/format'
+import { knownValue } from '@/lib/known-value'
 import { useFriendDetail } from './use-friend-detail'
 import { useFriendDetailPermissions } from './permissions'
 import { useScenarioPicker, useSupportEditor } from './dialogs'
@@ -111,6 +112,12 @@ function FriendDetailV8Inner() {
   const [moreMenuOpen, setMoreMenuOpen] = useState(false)
   const [supportAlert, setSupportAlert] = useState('')
   const [scenarioNotice, setScenarioNotice] = useState('')
+  useEffect(() => {
+    setActionMenuOpen(false)
+    setMoreMenuOpen(false)
+    setSupportAlert('')
+    setScenarioNotice('')
+  }, [friendId, selectedAccountId])
 
   const support = useSupportEditor(
     friendId,
@@ -172,8 +179,9 @@ function FriendDetailV8Inner() {
   }
 
   const status = friend?.support?.status
+  const createdValid = Boolean(friend?.createdAt && Number.isFinite(Date.parse(friend.createdAt)))
   const subtitle = friend
-    ? `LINE 表示名：${friend.displayName || emptyValue('unknown')}・${friend.createdAt ? `${formatDay(friend.createdAt).replace(/（.）$/, '')}に友だち追加` : emptyValue('unknown')}・担当 ${friend.support?.operatorName ?? '未割り当て'}`
+    ? `LINE 表示名：${friend.displayName || emptyValue('unknown')}・${createdValid ? `${formatDay(friend.createdAt).replace(/（.）$/, '')}に友だち追加` : emptyValue('unknown')}・担当 ${friend.support?.operatorName ?? '未割り当て'}`
     : '読み込んでいます…'
   const realName = data.fields.find((f) => f.fixedKey === 'name')?.value ?? data.friend?.realName ?? ''
 
@@ -182,7 +190,7 @@ function FriendDetailV8Inner() {
       <PageHeading title={friend?.displayName ?? '友だち詳細'}
         help={<>{subtitle}</>}
         leading={<Avatar name={friend?.displayName} src={friend?.pictureUrl} size={52} />}
-        titleAccessory={status ? <StatusBadge tone={SUPPORT_TONES[status]}>{SUPPORT_LABELS[status]}</StatusBadge> : friend ? <span className={styles.faint}>やり取りなし</span> : null}
+        titleAccessory={status ? <StatusBadge tone={knownValue(SUPPORT_TONES, status, 'neutral')}>{knownValue(SUPPORT_LABELS, status, '状態を確認できません')}</StatusBadge> : friend ? <span className={styles.faint}>やり取りなし</span> : null}
         actions={<><span className={styles.menuAnchor}>
           <RowMenu
             label="その他の操作"
@@ -252,7 +260,9 @@ function FriendDetailV8Inner() {
             <FriendSummaryRail friend={friend} friendId={friendId} data={data} perms={perms} fields={data.fields} values={data.values} realName={realName} onEditSupport={() => void support.openEditor()} />
             <InfoTab friendId={friendId} group={group} data={data} perms={perms} />
           </div>
-        ) : <FeatureDisabledScreen featureId="friend_fields" />
+        ) : visibility.status === 'ready' ? <FeatureDisabledScreen featureId="friend_fields" />
+          : visibility.status === 'error' ? <ListState kind="error" title="機能の設定を確認できませんでした" />
+          : <ListState kind="loading" title="機能の設定を確認しています" />
       ) : tab === 'forms' ? (
         <FormsTab data={data} />
       ) : tab === 'scenario' ? (

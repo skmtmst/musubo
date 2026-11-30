@@ -1,3 +1,4 @@
+import { starterReadBatch } from '../services/style-starter-batch.js';
 import {styleMeetUpdates} from './style-meet-updates.js';
 import { validateReminderDraft } from '../services/reminder-draft.js';
 import {
@@ -150,14 +151,14 @@ styles.get(base + '/starter-items', async (c) => {
       .bind(a)
       .all<Record<string, unknown>>()
   ).results;
-  const items = [];
-  for (const item of rows) {
+  const db = starterReadBatch(c.env.DB);
+  const items = await Promise.all(rows.map(async (item) => {
     let status: unknown = null,
       draftRevision: string | null = null;
     let blockedConfirmation =
       item.kind === 'automation' && item.item_key === 'reminder';
     if (item.kind === 'automation') {
-      const row = await c.env.DB.prepare(
+      const row = await db.prepare(
         `SELECT d.status,d.current_draft_version_id,v.trigger_type,v.trigger_config,v.condition_config,v.action_config FROM automation_definitions d LEFT JOIN automation_versions v ON v.id=d.current_draft_version_id WHERE d.id=? AND d.line_account_id=?`,
       )
         .bind(item.target_id, a)
@@ -178,9 +179,9 @@ styles.get(base + '/starter-items', async (c) => {
           row,
         );
     } else if(item.kind==='form') {
-      status=(await c.env.DB.prepare(`SELECT CASE WHEN is_active=1 AND current_published_version_id IS NOT NULL THEN 'active' ELSE 'draft' END status FROM forms f WHERE id=? AND EXISTS(SELECT 1 FROM form_accounts a WHERE a.form_id=f.id AND a.line_account_id=?) AND f.status!='archived'`).bind(item.target_id,a).first<{status:string}>())?.status??'missing';
+      status=(await db.prepare(`SELECT CASE WHEN is_active=1 AND current_published_version_id IS NOT NULL THEN 'active' ELSE 'draft' END status FROM forms f WHERE id=? AND EXISTS(SELECT 1 FROM form_accounts a WHERE a.form_id=f.id AND a.line_account_id=?) AND f.status!='archived'`).bind(item.target_id,a).first<{status:string}>())?.status??'missing';
     } else if (item.kind === 'reminder') {
-      const row = await c.env.DB.prepare(
+      const row = await db.prepare(
         'SELECT lifecycle_status status,current_draft_version_id FROM reminders WHERE id=? AND line_account_id=?',
       )
         .bind(item.target_id, a)
@@ -189,7 +190,7 @@ styles.get(base + '/starter-items', async (c) => {
       draftRevision = row?.current_draft_version_id ?? null;
     } else if (item.kind === 'booking_menu')
       status = (
-        await c.env.DB.prepare(
+        await db.prepare(
           'SELECT is_active FROM menus WHERE id=? AND line_account_id=?',
         )
           .bind(item.target_id, a)
@@ -200,7 +201,7 @@ styles.get(base + '/starter-items', async (c) => {
     else if (item.kind === 'rich_menu')
       status =
         (
-          await c.env.DB.prepare(
+          await db.prepare(
             'SELECT status FROM rich_menu_groups WHERE id=? AND account_id=?',
           )
             .bind(item.target_id, a)
@@ -209,7 +210,7 @@ styles.get(base + '/starter-items', async (c) => {
     else if (item.kind === 'scenario')
       status =
         (
-          await c.env.DB.prepare(
+          await db.prepare(
             'SELECT is_active FROM scenarios WHERE id=? AND line_account_id=?',
           )
             .bind(item.target_id, a)
@@ -222,7 +223,7 @@ styles.get(base + '/starter-items', async (c) => {
       // 受け皿に下書きがある間は「下書き」。公開は友だち追加の画面の確認窓からだけ。
       status =
         (
-          await c.env.DB.prepare(
+          await db.prepare(
             "SELECT CASE WHEN EXISTS(SELECT 1 FROM friend_add_rule_versions v WHERE v.rule_id=r.id AND v.status='draft') THEN 'draft' ELSE r.status END status FROM friend_add_rules r WHERE r.id=? AND r.line_account_id=?",
           )
             .bind(item.target_id, a)
@@ -231,8 +232,8 @@ styles.get(base + '/starter-items', async (c) => {
     const requiresActivation = ['automation', 'reminder', 'booking_menu', 'rich_menu', 'friend_add_rule', 'tag_set', 'scenario'].includes(String(item.kind)) && !blockedConfirmation;
     const activationAllowed = !blockedConfirmation && !['form', 'friend_add_rule', 'tag_set', 'scenario'].includes(String(item.kind));
     const table = resourceTables[String(item.kind)];
-    const resource = item.kind==='form' ? await c.env.DB.prepare('SELECT f.name FROM forms f JOIN form_accounts a ON a.form_id=f.id WHERE f.id=? AND a.line_account_id=?').bind(item.target_id,a).first<{name:string}>() : table
-      ? await c.env.DB.prepare(
+    const resource = item.kind==='form' ? await db.prepare('SELECT f.name FROM forms f JOIN form_accounts a ON a.form_id=f.id WHERE f.id=? AND a.line_account_id=?').bind(item.target_id,a).first<{name:string}>() : table
+      ? await db.prepare(
           `SELECT name FROM ${table.table} WHERE id=? AND ${table.account}=?`,
         )
           .bind(item.target_id, a)
@@ -240,7 +241,7 @@ styles.get(base + '/starter-items', async (c) => {
       : null;
     if (!includeContents) {
       // 本文の権限を持たない人には、進み具合に必要なメタ情報だけを返す。
-      items.push({
+      return {
         target_id: item.target_id,
         kind: item.kind,
         key: item.item_key,
@@ -251,14 +252,13 @@ styles.get(base + '/starter-items', async (c) => {
         draftRevision: null,
         requiresActivation,
         activationAllowed,
-      });
-      continue;
+      };
     }
     const definition =
       item.kind === 'rich_menu'
         ? {
             buttons: (
-              await c.env.DB.prepare(
+              await db.prepare(
                 `SELECT a.label,a.action_type actionType,a.action_data actionData FROM rich_menu_areas a JOIN rich_menu_pages p ON p.id=a.page_id WHERE p.group_id=? AND p.group_id IN(SELECT id FROM rich_menu_groups WHERE account_id=?) ORDER BY p.order_index,a.bounds_y,a.bounds_x`,
               )
                 .bind(item.target_id, a)
@@ -268,7 +268,7 @@ styles.get(base + '/starter-items', async (c) => {
         : item.kind === 'reminder'
           ? {
               steps: (
-                await c.env.DB.prepare(
+                await db.prepare(
                   `SELECT s.offset_minutes offsetMinutes,s.offset_days offsetDays,s.send_at_time sendAtTime,s.message_content text FROM reminder_version_steps s JOIN reminders r ON r.current_draft_version_id=s.reminder_version_id WHERE r.id=? AND r.line_account_id=? ORDER BY s.position`,
                 )
                   .bind(item.target_id, a)
@@ -278,7 +278,7 @@ styles.get(base + '/starter-items', async (c) => {
           : item.kind === 'scenario'
             ? {
                 steps: (
-                  await c.env.DB.prepare(
+                  await db.prepare(
                     `SELECT s.delay_minutes delayMinutes,s.message_content text FROM scenario_steps s JOIN scenarios r ON r.id=s.scenario_id WHERE r.id=? AND r.line_account_id=? ORDER BY s.step_order`,
                   )
                     .bind(item.target_id, a)
@@ -288,7 +288,7 @@ styles.get(base + '/starter-items', async (c) => {
             : item.kind === 'tag_set'
               ? { tags: (await heldTagSet(c, a, String(item.item_key)))?.tags ?? [] }
               : null;
-    items.push({
+    return {
       ...item,
       definition,
       key: item.item_key,
@@ -304,15 +304,15 @@ styles.get(base + '/starter-items', async (c) => {
       activationAllowed,
       href: item.kind==='form' ? `/form-submissions/edit?id=${encodeURIComponent(String(item.target_id))}&tab=basic` : item.kind === 'reminder' ? '/reminders' : item.kind === 'friend_add_rule' ? '/friend-add-settings' : item.kind === 'scenario' ? '/scenarios' : item.kind === 'tag_set' ? '/tags' : undefined,
       currentSnapshot: await resourceSnapshot(
-        c.env.DB,
+        db,
         a,
         String(item.kind),
         String(item.target_id),
       ),
       status,
       draftRevision,
-    });
-  }
+    };
+  }));
   return c.json({ success: true, data: { items } });
 });
 

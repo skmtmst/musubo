@@ -82,7 +82,7 @@ export type LineNotificationMetrics = {
 
 /**
  * 顧客へのお知らせの送信件数。Workerが共通送信台帳の受け付け済みから
- * JSTの今日・この30日で数えたもの。ECの取り込み件数でもLINE集計の
+ * JSTの今日・過去30日で数えたもの。ECの取り込み件数でもLINE集計の
  * 全期間合計でもない。
  */
 export type LineNotificationSendCounts = {
