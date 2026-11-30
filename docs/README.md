@@ -533,6 +533,7 @@
 - [#312 の反映履歴](release-log/unreleased/312-kenta-guide-load.md)
 
 - [LINEアカウント登録の事前確認と途中保存](release-log/unreleased/313-masato-line-registration-precheck.md) — 反映履歴、確認 2026-11-30。
+- [#317 の反映履歴](release-log/unreleased/317-kenta-hq-billing-load.md)
 
 - [見回りの画面の直し（写真の代わり表示・紹介案件の必須）の反映履歴](release-log/unreleased/282-kenta-qa-fix-screens-1129.md)
 
