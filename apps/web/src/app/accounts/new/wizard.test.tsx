@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
+import { precheckChoice } from '@/test-utils/precheck-choice'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { deferred } from '@/test-utils/race'
 import NewLineAccountPage from './page'
 
 /*
@@ -43,6 +45,7 @@ const checked = {
     remainingActions: [],
   },
 }
+const confirmedReceipt = { success: true, data: { status: 'confirmed', receivedAt: '2026-10-20T10:00:02.000+09:00' } }
 
 afterEach(() => { cleanup(); window.localStorage?.clear(); delete document.documentElement.dataset.theme })
 beforeEach(() => {
@@ -51,13 +54,13 @@ beforeEach(() => {
   calls.list.mockResolvedValue({success:true,data:[]}); calls.followerInsight.mockResolvedValue({success:true,data:{total:null}});
   calls.connectCheck.mockResolvedValue(checked)
   calls.connect.mockResolvedValue({ success: true, data: { ...checked.data, id: 'new-account' } })
-  calls.registrationReceipt.mockResolvedValue({ success: true, data: { status: 'confirmed', receivedAt: '2026-10-20T10:00:02.000+09:00' } })
+  calls.registrationReceipt.mockResolvedValue(confirmedReceipt)
   friends.list.mockResolvedValue({ success: true, data: { total: 0 } })
   notices.lineRegistration.mockResolvedValue({ success: true, data: { available: false } })
 })
 
 const fill = (id: string, value: string) => fireEvent.change(document.getElementById(id)!, { target: { value } })
-const next = () => fireEvent.click(screen.getByRole('button', { name: '次へ' }))
+const next = () => fireEvent.click(screen.getByRole('button', { name: 'LINE接続へ進む' }))
 /** ②の中だけ進むボタンの名前が違う（v07 Fqy29）。 */
 const nextStep = () => {
   fireEvent.click(screen.getByRole('button', { name: '次のステップへ' }))
@@ -73,10 +76,10 @@ const pick = (name: string | RegExp) => fireEvent.click(screen.getByRole('radio'
  * Q1=はい → Q2=いいえ（Q3は尋ねない）→ Q4=使っていません（Q5は尋ねない）→ チェック結果 → ②へ。
  */
 function passPrecheck() {
-  pick('はい、あります')
-  pick('いいえ、引き継ぎません')
-  pick('使っていません')
-  expect(screen.getByText('あなたの接続前チェック結果')).toBeTruthy()
+  fireEvent.click(precheckChoice('q1', 'はい'))
+  fireEvent.click(precheckChoice('q2', 'いいえ'))
+  fireEvent.click(precheckChoice('q4', 'いいえ'))
+  expect(screen.getByText('つなぐ前に知っておくこと')).toBeTruthy()
   next()
 }
 
@@ -114,17 +117,19 @@ async function runCheck() {
 
 /** ③Step1で登録し、③Step2・④を通って⑤まで進む。 */
 async function saveAndFinish() {
+  const confirmation = deferred<typeof confirmedReceipt>()
+  calls.registrationReceipt.mockReturnValueOnce(confirmation.promise)
   fireEvent.click(screen.getByRole('button', { name: '登録する' }))
   const heading = await screen.findByRole('heading', { name: '友だち追加できるか確かめます' })
   expect(document.activeElement).toBe(heading)
-  await waitFor(() => expect((screen.getByRole('button', { name: '次へ' }) as HTMLButtonElement).disabled).toBe(false))
-  next()
+  await act(async () => confirmation.resolve(confirmedReceipt))
   const dialog = await screen.findByRole('dialog', { name: '使い方のスタイルを選ぶ' })
   expect(document.querySelector('[data-step-heading]')?.textContent).toBe('使い方のスタイルを選ぶ')
   await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true))
-  const skip = within(dialog).getByRole('button', { name: 'あとで設定する' })
-  await waitFor(() => expect((skip as HTMLButtonElement).disabled).toBe(false))
-  fireEvent.click(skip)
+  fireEvent.click(within(dialog).getByRole('button', { name: 'このスタイルにする' }))
+  const next = within(dialog).getByRole('button', { name: '次へ' }) as HTMLButtonElement
+  await waitFor(() => expect(next.disabled).toBe(false))
+  fireEvent.click(next)
 }
 
 describe('LINEアカウント作成ウィザード', () => {
@@ -140,14 +145,14 @@ describe('LINEアカウント作成ウィザード', () => {
       return heading
     }
     const firstText = expectHeadingFocus().textContent
-    pick('はい、あります')
+    fireEvent.click(precheckChoice('q1', 'はい'))
     const second = expectHeadingFocus()
     expect(second.textContent).not.toBe(firstText)
     expect(second).toBe(screen.getByRole('heading', { name: second.textContent! }))
-    pick('いいえ、引き継ぎません')
+    fireEvent.click(precheckChoice('q2', 'いいえ'))
     expectHeadingFocus()
-    pick('使っていません')
-    expect(expectHeadingFocus()).toBe(screen.getByRole('heading', { name: 'ご利用環境の確認' }))
+    fireEvent.click(precheckChoice('q4', 'いいえ'))
+    expect(expectHeadingFocus()).toBe(screen.getByRole('heading', { name: 'つなぐ前に知っておくこと' }))
     next()
     expect(expectHeadingFocus()).toBe(screen.getByRole('heading', { name: 'Messaging API の情報を入れる' }))
     fill('v8-channel-id', '123456789')
@@ -159,9 +164,28 @@ describe('LINEアカウント作成ウィザード', () => {
     expect((document.getElementById('v8-channel-id') as HTMLInputElement).value).toBe('123456789')
   })
 
+  it.each(['一覧', '下の帯'])('%s から前の接続ステップに戻っても入力を保つ', (method) => {
+    render(<NewLineAccountPage />)
+    passPrecheck()
+    fill('v8-channel-id', '123456789')
+    fill('v8-channel-secret', 'synthetic-secret')
+    expect(screen.queryByRole('button', { name: /プロバイダーID.*LINE Developersからコピー/ })).toBeNull()
+    nextStep()
+    expect(screen.queryByRole('button', { name: /Webhookの設定.*URLを貼り付けて/ })).toBeNull()
+    const back = method === '一覧'
+      ? screen.getByRole('button', { name: /Messaging APIの2項目.*公式アカウントで取得/ })
+      : screen.getByRole('button', { name: 'Messaging API へ戻る', exact: true })
+    back.focus()
+    expect(document.activeElement).toBe(back)
+    fireEvent.click(back)
+    expect(screen.getByRole('heading', { name: 'Messaging API の情報を入れる' })).toBeTruthy()
+    expect((document.getElementById('v8-channel-id') as HTMLInputElement).value).toBe('123456789')
+    expect((document.getElementById('v8-channel-secret') as HTMLInputElement).value).toBe('synthetic-secret')
+  })
+
   it('①の質問に答えてから②の4つの小さな段へ順に進む', () => {
     render(<NewLineAccountPage />)
-    expect(screen.getByText('ご利用環境の確認', { selector: 'h2' })).toBeTruthy()
+    expect(screen.getByText('お店のLINE公式アカウントはありますか？', { selector: 'h2' })).toBeTruthy()
     expect(screen.getByText('質問 1')).toBeTruthy()
     expect(screen.queryByText('このあとの質問')).toBeNull()
     passPrecheck()
@@ -188,17 +212,16 @@ describe('LINEアカウント作成ウィザード', () => {
     expect(providerLink.getAttribute('target')).toBe('_blank')
   })
 
-  it('前の質問へ戻り、選択済みの回答をもう一度押しても次の質問へ進む', async () => {
+  it('答えた質問は残り、次の質問がその下に出る。選択済みの回答を押し直しても下の質問は消えない', () => {
     render(<NewLineAccountPage />)
-    fireEvent.click(screen.getByRole('radio', { name: 'はい、あります' }))
-    fireEvent.click(screen.getByRole('button', { name: '戻る', exact: true }))
-    const selected = await screen.findByRole('radio', { name: 'はい、あります' }) as HTMLInputElement
-    await waitFor(() => expect(selected.checked).toBe(true))
-    expect(screen.getByText('Q1. LINE公式アカウントはありますか？', { selector: 'h3' })).toBeTruthy()
-    expect(screen.queryByText('このあとの質問')).toBeNull()
+    fireEvent.click(precheckChoice('q1', 'はい'))
+    const selected = precheckChoice('q1', 'はい')
+    expect(selected.checked).toBe(true)
+    expect(screen.getByText('いまの友だちを、musuboでもそのまま使いますか？', { selector: 'h2' })).toBeTruthy()
+    fireEvent.click(precheckChoice('q2', 'いいえ'))
     fireEvent.click(selected.closest('label')!)
-    expect(screen.getByText('Q2. いまの友だちを引き継ぎますか？', { selector: 'h3' })).toBeTruthy()
-    expect(screen.queryByText('このあとの質問')).toBeNull()
+    expect(precheckChoice('q2', 'いいえ').checked).toBe(true)
+    expect(screen.getByText('LINEの配信ツールを、ほかに使っていますか？', { selector: 'h2' })).toBeTruthy()
   })
 
   it('LINE側でやることの印が残っていると次の段へ進めない', () => {
@@ -226,60 +249,59 @@ describe('LINEアカウント作成ウィザード', () => {
 
   it('①-1 Q1がいいえなら公式アカウント作成リンクを別タブで出し、先へ進めない', () => {
     render(<NewLineAccountPage />)
-    pick('いいえ、まだありません')
+    fireEvent.click(precheckChoice('q1', 'いいえ'))
     const link = screen.getByRole('link', { name: /LINE公式アカウントを作る/ })
     expect(link.getAttribute('href')).toBe('https://manager.line.biz/')
     expect(link.getAttribute('target')).toBe('_blank')
-    expect(screen.queryByRole('button', { name: '次へ' })).toBeNull()
+    expect((screen.getByRole('button', { name: 'LINE接続へ進む' }) as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('①-9 Q2がはいなら認証済みアカウントの印にチェックするまで進めない', () => {
     render(<NewLineAccountPage />)
-    pick('はい、あります')
-    expect(screen.getByText('Q2. いまの友だちを引き継ぎますか？', { selector: 'h3' })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: '次へ' })).toBeNull()
-    pick('はい、引き継ぎます')
-    expect(screen.getByText('Q2. いまの友だちを引き継ぎますか？', { selector: 'h3' })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: '次へ' })).toBeNull()
-    ack('認証済みアカウントであることを確認した')
-    expect(screen.getByText('Q3. ほかのLINE配信ツールを使っていますか？', { selector: 'h3' })).toBeTruthy()
+    fireEvent.click(precheckChoice('q1', 'はい'))
+    expect(screen.getByText('いまの友だちを、musuboでもそのまま使いますか？', { selector: 'h2' })).toBeTruthy()
+    expect((screen.getByRole('button', { name: 'LINE接続へ進む' }) as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(precheckChoice('q2', 'はい'))
+    expect(screen.getByText('いまの友だちを、musuboでもそのまま使いますか？', { selector: 'h2' })).toBeTruthy()
+    expect((screen.getByRole('button', { name: 'LINE接続へ進む' }) as HTMLButtonElement).disabled).toBe(true)
+    ack('認証済みアカウントです')
+    expect(screen.getByText('LINEの配信ツールを、ほかに使っていますか？', { selector: 'h2' })).toBeTruthy()
   })
 
   it('①の条件付き質問を自動で進め、最後の次へだけで②へ進む', () => {
     render(<NewLineAccountPage />)
-    pick('はい、あります')
-    pick('いいえ、引き継ぎません')
-    expect(screen.getByText('Q3. ほかのLINE配信ツールを使っていますか？', { selector: 'h3' })).toBeTruthy()
-    pick('使っています')
-    expect(screen.getByText('Q4. そのツールを、これからどうしますか？', { selector: 'h3' })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: '次へ' })).toBeNull()
-    pick(/musuboに乗り換える/)
-    expect(screen.getByText('あなたの接続前チェック結果')).toBeTruthy()
-    expect(screen.getByText('二重に届かない切り替え方をご案内します')).toBeTruthy()
+    fireEvent.click(precheckChoice('q1', 'はい'))
+    fireEvent.click(precheckChoice('q2', 'いいえ'))
+    expect(screen.getByText('LINEの配信ツールを、ほかに使っていますか？', { selector: 'h2' })).toBeTruthy()
+    fireEvent.click(precheckChoice('q4', 'はい'))
+    expect(screen.getByText('そのツールは、これからどうしますか？', { selector: 'h2' })).toBeTruthy()
+    expect((screen.getByRole('button', { name: 'LINE接続へ進む' }) as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(precheckChoice('q5', 'musuboに切り替える'))
+    expect(screen.getByText('つなぐ前に知っておくこと')).toBeTruthy()
     next()
     expect(screen.getByText('Messaging API の情報を入れる', { selector: 'h2' })).toBeTruthy()
   })
 
-  it('回答を変更すると新しい分岐の質問へ進み、戻る操作も使える', () => {
+  it('前の質問の答えを変更すると、その下の質問は選び直しになる', () => {
     render(<NewLineAccountPage />)
-    pick('はい、あります')
-    pick('いいえ、引き継ぎません')
-    pick('使っていません')
-    fireEvent.click(screen.getAllByRole('button', { name: '変更' })[1])
-    expect(screen.getByText('Q2. いまの友だちを引き継ぎますか？', { selector: 'h3' })).toBeTruthy()
-    pick('はい、引き継ぎます')
-    ack('認証済みアカウントであることを確認した')
-    expect(screen.getByText('Q3. ほかのLINE配信ツールを使っていますか？', { selector: 'h3' })).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: '戻る' }))
-    expect(screen.getByText('Q2. いまの友だちを引き継ぎますか？', { selector: 'h3' })).toBeTruthy()
+    fireEvent.click(precheckChoice('q1', 'はい'))
+    fireEvent.click(precheckChoice('q2', 'いいえ'))
+    fireEvent.click(precheckChoice('q4', 'いいえ'))
+    expect(screen.getByText('つなぐ前に知っておくこと')).toBeTruthy()
+    fireEvent.click(precheckChoice('q2', 'はい'))
+    expect(screen.queryByText('つなぐ前に知っておくこと')).toBeNull()
+    expect(screen.queryByRole('group', { name: 'LINEの配信ツールを、ほかに使っていますか？' })).toBeNull()
+    expect((screen.getByRole('button', { name: 'LINE接続へ進む' }) as HTMLButtonElement).disabled).toBe(true)
+    ack('認証済みアカウントです')
+    expect(precheckChoice('q4', 'いいえ').checked).toBe(false)
   })
 
   it('友だちを引き継ぐ場合も人数を再質問しない', () => {
     render(<NewLineAccountPage />)
-    pick('はい、あります')
-    pick('はい、引き継ぎます')
-    ack('認証済みアカウントであることを確認した')
-    expect(screen.getByText('Q3. ほかのLINE配信ツールを使っていますか？', { selector: 'h3' })).toBeTruthy()
+    fireEvent.click(precheckChoice('q1', 'はい'))
+    fireEvent.click(precheckChoice('q2', 'はい'))
+    ack('認証済みアカウントです')
+    expect(screen.getByText('LINEの配信ツールを、ほかに使っていますか？', { selector: 'h2' })).toBeTruthy()
     expect(screen.queryByText(/友だちの数は50万人/)).toBeNull()
   })
 
@@ -311,7 +333,6 @@ describe('LINEアカウント作成ウィザード', () => {
       },
     })
     enterCheckStep()
-    fireEvent.click(screen.getByRole('checkbox', { name: 'LINE Developersで同じプロバイダーにあることを確かめた' }))
     fireEvent.click(screen.getByRole('button', { name: '接続を確かめる' }))
     expect(await screen.findByText('Webhook URL の登録で止まりました', {}, { timeout: 5000 })).toBeTruthy()
     expect(screen.queryByRole('button', { name: '登録する' })).toBeNull()
@@ -323,7 +344,6 @@ describe('LINEアカウント作成ウィザード', () => {
     let finishNotice!: (response: { success: boolean; data: { available: boolean } }) => void
     notices.lineRegistration.mockReturnValueOnce(new Promise((resolve) => { finishNotice = resolve }))
     enterCheckStep()
-    fireEvent.click(screen.getByRole('checkbox', { name: 'LINE Developersで同じプロバイダーにあることを確かめた' }))
     await runCheck()
     await saveAndFinish()
     const completeHeading = await screen.findByRole('heading', { name: 'LINEアカウントの登録が完了しました' })
@@ -335,8 +355,8 @@ describe('LINEアカウント作成ウィザード', () => {
       loginChannelId: '2007123456',
       loginChannelSecret: 'synthetic-login-secret',
     }), undefined)
-    expect(screen.getByRole('link', { name: '登録したアカウントを見る' }).getAttribute('href')).toBe('/accounts/detail?id=new-account')
-    expect(screen.getByRole('link', { name: '統括コンソールへ戻る' }).getAttribute('href')).toBe('/hq')
+    expect(screen.queryByText('次にすること')).toBeNull()
+    expect(screen.getByRole('link', { name: '管理画面へ' }).getAttribute('href')).toBe('/hq')
     expect(document.body.textContent).not.toContain('synthetic-secret')
     await waitFor(() => expect(notices.lineRegistration).toHaveBeenCalled())
     expect(screen.getByText('案内を読み込んでいます…')).toBeTruthy()
@@ -350,7 +370,6 @@ describe('LINEアカウント作成ウィザード', () => {
       linked: false, code: '123456', codeExpiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
     } })
     enterCheckStep()
-    fireEvent.click(screen.getByRole('checkbox', { name: 'LINE Developersで同じプロバイダーにあることを確かめた' }))
     await runCheck()
     await saveAndFinish()
     await screen.findByText('LINEアカウントの登録が完了しました')
@@ -380,7 +399,6 @@ describe('LINEアカウント作成ウィザード', () => {
     } })
     enterCheckStep()
     fireEvent.click(screen.getByRole('checkbox', { name: 'いまの友だちの引き継ぎ' }))
-    fireEvent.click(screen.getByRole('checkbox', { name: 'LINE Developersで同じプロバイダーにあることを確かめた' }))
     await runCheck()
     await saveAndFinish()
     await screen.findByText('友だちを確認しています', { selector: 'h2' })
@@ -392,7 +410,7 @@ describe('LINEアカウント作成ウィザード', () => {
     expect(screen.queryByRole('link', { name: '登録したアカウントを見る' })).toBeNull()
     await waitFor(() => expect(calls.stepFollowerImport).toHaveBeenCalled())
     finishStep({ success: true, data: {
-      state: { capability: 'available', phase: 'completed', received: 10, imported: 10 },
+      state: { capability: 'available', phase: 'completed', received: 10, imported: 10, profilesProcessed: 10, profilesUpdated: 10 },
       busy: false, profilesFetched: 10,
     } })
     await screen.findByText('友だちの引き継ぎが完了しました', { selector: 'h2' })
@@ -414,7 +432,6 @@ describe('LINEアカウント作成ウィザード', () => {
       .mockImplementation(() => new Promise(() => {}))
     enterCheckStep()
     fireEvent.click(screen.getByRole('checkbox', { name: 'いまの友だちの引き継ぎ' }))
-    fireEvent.click(screen.getByRole('checkbox', { name: 'LINE Developersで同じプロバイダーにあることを確かめた' }))
     await runCheck()
     await saveAndFinish()
     await screen.findByText('4人のうち1人を引き継ぎました。残り3人を処理中です。')
@@ -439,7 +456,6 @@ describe('LINEアカウント作成ウィザード', () => {
       }, busy: false, profilesFetched: 3 } })
     enterCheckStep()
     fireEvent.click(screen.getByRole('checkbox', { name: 'いまの友だちの引き継ぎ' }))
-    fireEvent.click(screen.getByRole('checkbox', { name: 'LINE Developersで同じプロバイダーにあることを確かめた' }))
     await runCheck()
     await saveAndFinish()
     await screen.findByText('進み具合を確認できません', { selector: 'h2' })

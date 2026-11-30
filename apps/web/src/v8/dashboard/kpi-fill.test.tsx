@@ -68,7 +68,10 @@ describe('埋めるマスの中身', () => {
     expect(screen.getByText('10/28 18:00')).toBeTruthy()
     cleanup()
     render(<>{kpiFillCell('fill-next-broadcast', input(null, { nextBroadcast: { accountId: 'a', item: null, failed: false } }))}</>)
-    expect(screen.getByText('予約した配信はありません')).toBeTruthy()
+    const none = screen.getByText('予約はありません')
+    /* 1行で省略する欄。全文は吹き出し（title）でも確かめられる。 */
+    expect(none.getAttribute('title')).toBe('予約はありません')
+    expect(screen.queryByText('予約した配信はありません')).toBeNull()
   })
 })
 

@@ -4,7 +4,7 @@ import {
   DRAFT_KEY, LOGIN_ACKS, PRECHECK_RESULT, PRECHECK_VERIFIED_ACK, WEBHOOK_ACKS, allAcked, allV06RowsOk,
   allV8RowsPassed, channelLengthWarning, checkActionLabel, checkErrorText, checkRowText, checkStage, developerChannelUrl, developerProviderUrl,
   formatJaDuration, handoverProgress, latestFollowerImportState, loginChannelErrors, messagingApiErrors, nextCursor, precheckAsked, providerIdErrors,
-  precheckBack, precheckBlocked, precheckNext, precheckNote, precheckStateLabel, precheckSummary,
+  precheckAnswersAfterChange, precheckBlocked, precheckNext, precheckNote, precheckVisible,
   readDraft, readPrecheckAnswers, readPrecheckAt, stepLabel, subTotal, templateOptions, toV06CheckRows, toV8CheckRows,
 } from './logic'
 import type { V06CheckRow } from './logic'
@@ -87,7 +87,7 @@ describe('①事前確認（v07 p6zMkA）の出しわけ', () => {
   it('Q2=はいは、認証済みアカウントの印にチェックするまで進めない（①-9）', () => {
     const note = precheckNote('q2', { q2: 'yes' })
     expect(note?.tone).toBe('warn')
-    expect(note?.ack).toEqual({ key: PRECHECK_VERIFIED_ACK, label: '認証済みアカウントであることを確認した' })
+    expect(note?.ack).toEqual({ key: PRECHECK_VERIFIED_ACK, label: '認証済みアカウントです' })
     expect(precheckBlocked('q2', { q2: 'yes' }, {})).toBe(true)
     expect(precheckBlocked('q2', { q2: 'yes' }, { [PRECHECK_VERIFIED_ACK]: true })).toBe(false)
     // 引き継がないなら印も案内も出さない。
@@ -98,38 +98,26 @@ describe('①事前確認（v07 p6zMkA）の出しわけ', () => {
   it('案内のリンクは外のページだけ別タブで開く', () => {
     expect(precheckNote('q1', { q1: 'no' })?.link).toMatchObject({ href: 'https://manager.line.biz/', external: true })
     expect(precheckNote('q2', { q2: 'yes' })?.link).toMatchObject({ href: 'https://www.lycbiz.com/jp/service/line-official-account/account-type/', external: true })
-    // Q5は案内だけでリンクを持たない（3つとも文を出す）。
-    for (const answer of ['both', 'switch', 'try'] as const) {
-      const note = precheckNote('q5', { q4: 'yes', q5: answer })
-      expect(note?.link).toBeUndefined()
-      expect(note?.title.length).toBeGreaterThan(0)
-    }
+    // 最後の質問は案内を出さない。
+    for (const answer of ['both', 'switch', 'try'] as const) expect(precheckNote('q5', { q4: 'yes', q5: answer })).toBeNull()
   })
 
-  it('「戻る」はひとつ前に尋ねた質問へ。①の先頭からは戻らない', () => {
-    const answers = { q1: 'yes', q2: 'no', q4: 'no' } as const
-    expect(precheckBack('q1', answers)).toBeNull()
-    expect(precheckBack('q2', answers)).toBe('q1')
-    expect(precheckBack('q4', answers)).toBe('q2')
-    expect(precheckBack('done', answers)).toBe('q4')
-    expect(precheckBack('q4', { q2: 'yes' })).toBe('q2')
+  it('答え終えた質問を残し、今の質問までを上から出す', () => {
+    expect(precheckVisible('q1', {})).toEqual(['q1'])
+    expect(precheckVisible('q4', { q1: 'yes', q2: 'no' })).toEqual(['q1', 'q2', 'q4'])
+    expect(precheckVisible('done', { q1: 'yes', q2: 'no', q4: 'no' })).toEqual(['q1', 'q2', 'q4'])
+    expect(precheckVisible('done', { q1: 'yes', q2: 'no', q4: 'yes', q5: 'try' })).toEqual(['q1', 'q2', 'q4', 'q5'])
+    expect(precheckVisible('q5', { q1: 'yes', q2: 'no', q4: 'no' })).toEqual(['q1'])
   })
 
-  it('答えの一覧は答えた質問だけ出す', () => {
-    expect(precheckSummary('q2', { q1: 'yes', q2: 'no' })).toEqual([
-      { key: 'q1', label: 'Q1. LINE公式アカウント', value: 'あります' },
-      { key: 'q2', label: 'Q2. 友だちの引き継ぎ', value: 'いいえ、引き継ぎません' },
-    ])
-    expect(precheckSummary('done', { q1: 'yes', q2: 'no', q4: 'no' }).map((row) => row.key)).toEqual(['q1', 'q2', 'q4'])
-    expect(precheckSummary('q1', {})).toEqual([])
+  it('前の質問の答えを変えたら、その下の質問の答えを消す', () => {
+    expect(precheckAnswersAfterChange({ q1: 'yes', q2: 'no', q4: 'yes', q5: 'try' }, 'q2', 'yes')).toEqual({ q1: 'yes', q2: 'yes' })
+    expect(precheckAnswersAfterChange({ q1: 'yes', q2: 'no', q4: 'no' }, 'q1', 'no')).toEqual({ q1: 'no' })
   })
 
-  it('札は「質問 n」。最後だけ「チェック完了」で、結果は4項目', () => {
-    expect(precheckStateLabel('q1')).toBe('質問 1')
-    expect(precheckStateLabel('q5')).toBe('質問 4')
-    expect(precheckStateLabel('done')).toBe('チェック完了')
-    expect(PRECHECK_RESULT.map((item) => item.title)).toEqual(['用意するもの', '接続後に変わること', '作り直すもの', 'かかる時間'])
-    for (const item of PRECHECK_RESULT) expect(item.body.length).toBeGreaterThan(0)
+  it('すべて答えたあとの「知っておくこと」は3行', () => {
+    expect(PRECHECK_RESULT).toHaveLength(3)
+    for (const item of PRECHECK_RESULT) expect(item.length).toBeGreaterThan(0)
   })
 
   it('下書きから戻すとき、知らない答えは捨て、尋ねない質問を指していたら先頭へ戻す', () => {

@@ -554,6 +554,8 @@ html:root .frame:not([data-table-presentation='calendar']) {
   border: 0; border-radius: var(--radius-flat); outline-color: transparent; box-shadow: none;
 }
 html:root .frame:not([data-table-presentation='calendar']) { overflow-x: clip; }
+html:root .frame[data-table-presentation='account-list'] { position: relative; overflow-x: auto; }
+html:root .table.table[data-table-presentation='account-list'] :is(th, td):first-child { min-width: var(--tpl-list-name-min); }
 html:root .frame .row[data-table-layout='columns'] { padding-inline: var(--tpl-list-inset); }
 html:root .name { color: var(--color-ink); font-weight: 700; white-space: nowrap; }
 html:root .frame [data-list-name-cell] { min-width: var(--tpl-list-name-min); }
@@ -622,3 +624,9 @@ html:root .frame[data-column-layout][data-content-stacked] .table tr[data-table-
 }
 html:root .frame[data-column-layout][data-content-stacked] .table tr[data-table-layout='columns'] > [data-content-name-column] { flex: 1 0 100%; }
 html:root .frame[data-column-layout][data-content-stacked] .table tr[data-table-layout='columns'] > [data-content-support-column] { flex: 0 0 var(--list-content-column-width); }
+
+/* 長い内容を省けない一覧のみ、狭い画面では表の中を横に送る。 */
+@media (max-width: 640px) {
+  html:root .frame[data-mobile-scroll] { overflow-x: auto; }
+  html:root .frame[data-mobile-scroll] .table { min-width: var(--table-mobile-min-width); }
+}

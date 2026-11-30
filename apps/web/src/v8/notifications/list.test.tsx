@@ -9,6 +9,7 @@ import React from 'react'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { NotificationCenterItem } from '@line-crm/shared'
+import { formatDateTime } from '@/lib/format'
 
 const push = vi.fn()
 const fx = vi.hoisted(() => ({ query: '', role: 'owner' as string | null }))
@@ -75,6 +76,17 @@ beforeEach(() => {
 afterEach(() => cleanup())
 
 describe('V8 通知', () => {
+  test('新しい通知は相対時刻と正確な日時を示し、日時が不正な通知も残す', async () => {
+    const recent = new Date(Date.now() - 2 * 60 * 60_000).toISOString()
+    items = [item('recent', 'test', 'update', '最近の通知', false, recent), item('invalid', 'test', 'update', '日時のない通知', true, 'invalid')]
+    render(<NotificationsV8 />)
+    const row = (await screen.findByText('最近の通知')).closest('li')!
+    const time = within(row).getByText('2時間前')
+    expect(time.getAttribute('title')).toBe(formatDateTime(recent, '日時不明'))
+    const invalidRow = screen.getByText('日時のない通知').closest('li')!
+    expect(within(invalidRow).getByText('日時不明').getAttribute('title')).toBe('日時不明')
+  })
+
   test('統括からの通知は更新履歴と運用状態に戻り先を引き継ぐ', async () => {
     fx.query = 'from=hq'
     render(<NotificationsV8 />)
@@ -131,13 +143,15 @@ describe('V8 通知', () => {
   })
 
   test.each([
-    ['owner', '更新する →'],
+    ['owner', 'アカウントを見る →'],
     ['viewer', 'アカウントを見る →'],
   ])('LINE の鍵の知らせはそのアカウントの設定へ。権限 %s は %s', async (role, label) => {
     fx.role = role
-    items = [item('n-token', 'line_token_refresh_failed', 'error', 'LINEの鍵を取り替えられません', false, '2026-08-25T00:00:00.000Z')]
+    const body = 'LINE Developersでチャネルシークレットを確かめ、アカウントの資格情報で入れ直してください。'
+    items = [{ ...item('n-token', 'line_token_refresh_failed', 'error', 'LINEの接続情報を確認してください', false, '2026-08-25T00:00:00.000Z'), body }]
     render(<NotificationsV8 />)
-    const title = await screen.findByText('LINEの鍵を取り替えられません')
+    const title = await screen.findByText('LINEの接続情報を確認してください')
+    expect(within(title.closest('li')!).getByText(body)).toBeTruthy()
     expect(title.closest('a')?.getAttribute('href')).toBe('/accounts/detail?id=account-a')
     expect(within(title.closest('li')!).getByText(label)).toBeTruthy()
   })

@@ -5,6 +5,7 @@ import { describe, expect, test } from 'vitest';
 import { app } from '../index.js';
 import { routeClassification } from '../middleware/feature-enforcement.js';
 import { ALLOWLIST } from './openapi-coverage-allowlist.js';
+import { ONBOARDING_BASELINE } from './openapi-coverage-onboarding-baseline.js';
 
 /**
  * OpenAPI（GET /openapi.json）と実装の同期ゲート。
@@ -142,18 +143,7 @@ const ALLOWLIST_MAX = 769;
  * 後続票で記載を増やしたら、同じ PR でここへ追加する。
  */
 const BASELINE_DOCUMENTED = new Set<string>([
-  'GET /api/getting-started/guide',
-  'PUT /api/getting-started/guide',
-  'GET /api/hq/billing/musubo/last-line-end',
-  'POST /api/hq/billing/musubo/last-line-end',
-  'GET /api/hq/billing/musubo/line-addition',
-  'GET /api/hq/billing/musubo/line-removal/{lineId}',
-  'GET /api/hq/billing/musubo/resumption',
-  'GET /api/hq/billing/musubo/resumption/complete',
-  'POST /api/hq/billing/musubo/line-addition',
-  'POST /api/hq/billing/musubo/line-removal/{lineId}',
-  'POST /api/hq/billing/musubo/resumption/accept',
-  'POST /api/hq/billing/musubo/resumption/connect',
+  ...ONBOARDING_BASELINE,
   'GET /api/hq/onboarding/pricing',
   'GET /api/hq/onboarding/quotes/latest',
   'GET /api/hq/onboarding/quotes/{id}',
@@ -167,6 +157,8 @@ const BASELINE_DOCUMENTED = new Set<string>([
   'POST /api/ops/applications/{applicationId}/quotes/{id}/resolve-send',
   'POST /api/ops/applications/{applicationId}/quotes/{id}/send',
   'POST /api/ops/pricing-conditions',
+  'GET /api/settings/sns/connections',
+  'PUT /api/settings/sns/google-primary',
   'PUT /api/ops/applications/{applicationId}/quotes/{id}',
   'PUT /api/ops/pricing-conditions/{id}',
   "GET /api/hq/broadcasts/test-recipients",
@@ -508,6 +500,8 @@ const BASELINE_DOCUMENTED = new Set<string>([
   'PUT /api/account-settings/customer-look',
   'GET /api/liff/customer-look',
   'GET /api/liff/restaurant/courses',
+  'GET /api/liff/restaurant/menu',
+  'GET /api/liff/restaurant/menu/photos/{storeId}/{itemId}/{mediaId}',
   'GET /api/liff/restaurant/referrals',
   'POST /api/liff/restaurant/referrals',
   'POST /api/liff/restaurant/form-booking',
@@ -630,6 +624,7 @@ const BASELINE_DOCUMENTED = new Set<string>([
   'GET /api/auto-replies/unmatched-settings',
   'PUT /api/auto-replies/unmatched-settings',
   'GET /api/instagram/connection',
+  'GET /api/instagram/connections',
   'DELETE /api/instagram/connection',
   'POST /api/instagram/oauth/start',
   'GET /api/instagram/oauth/callback',
@@ -832,6 +827,7 @@ const BASELINE_DOCUMENTED = new Set<string>([
   'GET /api/integrations/google-sheets/runs',
   'GET /api/integrations/tiktok-pnl/status',
   'GET /api/line-accounts',
+  'GET /api/line-accounts/registration-resume',
   'GET /api/line-accounts/{id}',
   'GET /api/line-accounts/{id}/registration-receipt',
   'GET /api/line-accounts/{id}/handovers',
@@ -1404,7 +1400,7 @@ describe('OpenAPIと公開APIの同期', () => {
       const classification = routeClassification(entry.honoPath, method);
       const operation = spec.paths[path]?.[method.toLowerCase() as 'get'];
       // LIFF ハンドラ自身が、対象アカウントの LINE ID トークンを検証する。
-      const verifiedLiff = ['/api/liff/booking/monthly-contracts','/api/liff/files/:id/download',"/api/liff/booking/cost-estimate","/api/liff/booking/group-availability","/api/liff/booking/pass-purchases/:id","/api/liff/booking/series/preview","/api/liff/member-card","/api/liff/booking/pass-plans/:id/checkout","/api/liff/forms/:id/routing/resolve","/api/liff/events/bookings/:id/absence","/api/liff/events/makeup-credits","/api/liff/events/makeup-credits/:id/options","/api/liff/events/makeup-credits/:id/use","/api/liff/booking/cancellation-quote","/api/liff/booking/setup-intent",'/api/liff/notification-preferences', '/api/liff/notification-preferences/:purpose', '/api/liff/restaurant/courses', '/api/liff/restaurant/referrals', '/api/liff/restaurant/form-booking'].includes(entry.honoPath);
+      const verifiedLiff = ['/api/liff/booking/monthly-contracts','/api/liff/files/:id/download',"/api/liff/booking/cost-estimate","/api/liff/booking/group-availability","/api/liff/booking/pass-purchases/:id","/api/liff/booking/series/preview","/api/liff/member-card","/api/liff/booking/pass-plans/:id/checkout","/api/liff/forms/:id/routing/resolve","/api/liff/events/bookings/:id/absence","/api/liff/events/makeup-credits","/api/liff/events/makeup-credits/:id/options","/api/liff/events/makeup-credits/:id/use","/api/liff/booking/cancellation-quote","/api/liff/booking/setup-intent",'/api/liff/notification-preferences', '/api/liff/notification-preferences/:purpose', '/api/liff/restaurant/courses', '/api/liff/restaurant/menu', '/api/liff/restaurant/referrals', '/api/liff/restaurant/form-booking'].includes(entry.honoPath);
       if (verifiedLiff) {
         if (JSON.stringify(operation?.security) !== '[{"liffIdToken":[]}]') problems.push(`${key}: LINE IDトークンの表示が無い`);
       } else if (classification?.kind === 'public') {

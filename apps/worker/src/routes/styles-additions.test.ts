@@ -165,6 +165,7 @@ describe('template samples', () => {
     ).toBe(403);
   });
   test('setup inserts the full catalog once, keeps existing choices, and later content adds nothing', async () => {
+    sql.raw.exec("UPDATE account_styles SET style='salon' WHERE line_account_id='a'");
     const before = sql.raw.prepare('SELECT count(*) n FROM templates').get();
     let r = await request(base + '?account_id=a', 'PUT', {
       expectedVersion: 1,

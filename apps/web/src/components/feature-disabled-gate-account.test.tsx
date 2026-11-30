@@ -187,3 +187,22 @@ it.each(['同じアカウントへ戻った後', '別のURLへ移った後'])('W
   expect(host.textContent).toContain('ウェビナーの中身')
   expect(host.textContent).not.toContain('この機能は設定でオフになっています')
 })
+
+it.each(['/line-notifications', '/line-notifications/operator/new'])('左のメニューに無い %s でも、LINE 通知の機能オフは「権限がありません」ではなく機能オフの案内にする', async (pathname) => {
+  state.pathname = pathname
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ code: 'FEATURE_DISABLED', featureId: 'line_notifications' }), { status: 403 })))
+  await act(async () => { root.render(<FeatureDisabledGate><p>LINE通知の中身</p></FeatureDisabledGate>) })
+  await act(async () => { await fetchApi('/api/line-notifications?lineAccountId=account-a').catch(() => undefined) })
+  expect(host.textContent).toContain('この機能は設定でオフになっています')
+  expect(host.textContent).not.toContain('LINE通知の中身')
+  expect(host.textContent).not.toContain('権限がありません')
+})
+
+it('補助の機能（友だち情報の欄など）のオフでは、メニューに無い画面でも閉じない', async () => {
+  state.pathname = '/line-notifications'
+  await act(async () => { root.render(<FeatureDisabledGate><p>LINE通知の中身</p></FeatureDisabledGate>) })
+  await act(async () => {
+    window.dispatchEvent(new CustomEvent(FEATURE_DISABLED_EVENT, { detail: { featureId: 'friend_fields' } }))
+  })
+  expect(host.textContent).toContain('LINE通知の中身')
+})

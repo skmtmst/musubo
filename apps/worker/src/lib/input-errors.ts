@@ -40,7 +40,7 @@ export function inputError<T extends Record<string, unknown>>(
 }
 
 /** パーサー例外が各ルートの500に飲み込まれる前に、壊れたJSONを400にする。 */
-export function inputJsonBoundary(shape: InputShape = {}, options: { maxBytes?: number; tooLarge?: { error: string; code?: string } } = {}): MiddlewareHandler {
+export function inputJsonBoundary(shape: InputShape = {}, options: { maxBytes?: number; tooLarge?: { error: string; code?: string }; allowEmpty?: boolean } = {}): MiddlewareHandler {
   return async (c, next) => {
     if (['POST', 'PUT', 'PATCH'].includes(c.req.method)
       && (c.req.raw.body !== null || options.maxBytes !== undefined)
@@ -56,7 +56,8 @@ export function inputJsonBoundary(shape: InputShape = {}, options: { maxBytes?: 
           c.req.raw = new Request(c.req.raw, { body: text || '{}' });
           body = text === '' ? {} : JSON.parse(text);
         } else {
-          body = await c.req.raw.clone().json();
+          const text = await c.req.raw.clone().text();
+          body = options.allowEmpty && text === '' ? {} : JSON.parse(text);
         }
         if (!body || typeof body !== 'object' || Array.isArray(body)) {
           return inputError(c, { success: false, error: '入力内容はJSONのオブジェクトで指定してください' }, 400);

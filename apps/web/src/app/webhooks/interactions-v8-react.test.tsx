@@ -120,8 +120,8 @@ test('v8 では Uv9AA の記録（帯・札・表）が出る', async () => {
   expect(board?.textContent).toContain('1,734')
   expect(board?.textContent).toContain('2,146')
   const details = [...(board?.querySelectorAll('[title]') ?? [])].map(node => node.getAttribute('title'))
-  expect(details.some(title => title?.includes('この30日で 99.9%成功。平均 0.4 秒'))).toBe(true)
-  expect(details.some(title => title?.includes('この30日でいちばん遅くて 1.2秒'))).toBe(true)
+  expect(details.some(title => title?.includes('過去30日で 99.9%成功。平均 0.4 秒'))).toBe(true)
+  expect(details.some(title => title?.includes('過去30日でいちばん遅くて 1.2秒'))).toBe(true)
   expect(details.some(title => title?.includes('うち2件はここから送り直せます'))).toBe(true)
   // 表の行：返事の札・かかった時間・行の右端の「…」（中身を見るはその中）。
   expect(board?.textContent).toContain('500 エラー')
