@@ -24,6 +24,8 @@ const net = vi.hoisted(() => ({
   /** 店ごとに応答を止めておく。値を呼ぶと応答が届く。 */
   held: new Map<string, Promise<void>>(),
   pushes: [] as string[],
+  /** 読み込みを失敗させる店。 */
+  failing: new Set<string>(),
   threadRenders: [] as { threadId: string; account: string | null }[],
 }))
 
@@ -95,6 +97,7 @@ beforeEach(() => {
   net.supportCalls.length = 0
   net.role = 'owner'
   net.held.clear()
+  net.failing.clear()
   net.pushes.length = 0
   net.threadRenders.length = 0
   SHARED_MAIL = [email('mail-shared', '共有の送り主', '共有のお問い合わせ')]
@@ -106,6 +109,9 @@ beforeEach(() => {
     if (path.startsWith('/api/support/inbox')) {
       const hold = net.held.get(new URLSearchParams(path.split('?')[1] ?? '').get('account_id') ?? '')
       if (hold) await hold
+      if (net.failing.has(new URLSearchParams(path.split('?')[1] ?? '').get('account_id') ?? '')) {
+        return new Response(JSON.stringify({ success: false, error: 'unavailable' }), { status: 500, headers: { 'Content-Type': 'application/json' } })
+      }
     }
     return new Response(JSON.stringify(respond(path)), { status: 200, headers: { 'Content-Type': 'application/json' } })
   })
@@ -235,6 +241,29 @@ describe('URL で指定したメール', () => {
     await render()
     await settle()
     expect(host.querySelector('[data-test-email-thread="mail-a"]')).not.toBeNull()
+  })
+
+  it('LINE のタブで共有メールの ID を開いても開かず、メールのタブへ移っても開かない', async () => {
+    fixture.params = new URLSearchParams('channel=line&thread=mail-shared')
+    await render()
+    await settle()
+    expect(net.threadRenders).toEqual([])
+
+    fixture.params = new URLSearchParams('channel=email&thread=mail-shared')
+    await render()
+    await settle()
+    expect(net.threadRenders).toEqual([])
+    expect(host.textContent).toContain('いま選んでいる店のメールではありません')
+  })
+
+  it('一覧を読み込めなかったときは、店のメールではないと決めずに読み込めなかったと伝える', async () => {
+    net.failing.add('store-a')
+    fixture.params = new URLSearchParams('channel=email&thread=mail-a')
+    await render()
+    await settle()
+    expect(net.threadRenders).toEqual([])
+    expect(host.textContent).toContain('メールの一覧を読み込めなかったためです')
+    expect(host.textContent).not.toContain('いま選んでいる店のメールではありません')
   })
 
   it('店を選ばない統括では、共有メールも開く', async () => {

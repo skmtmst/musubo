@@ -16,11 +16,13 @@ type Options = {
   savedViewParam: string
   /** 今の条件のメール一覧を読み終えたか。店を選んでいるときの ?thread= は、読み終えてから照らす。 */
   emailListReady: boolean
+  /** 今の条件のメール一覧の読み込みに失敗したか。 */
+  emailListFailed: boolean
   /** ?thread= のスレッドが、今の店のメール一覧に入っているか。 */
   deepLinkThreadInList: boolean
 }
 
-export function useInboxDeepLink({ params, setSelectedChatId, setSelectedThreadId, accountsLoading, emailInboxEnabled, selectedAccountId, router, channel, savedViewParam, emailListReady, deepLinkThreadInList }: Options) {
+export function useInboxDeepLink({ params, setSelectedChatId, setSelectedThreadId, accountsLoading, emailInboxEnabled, selectedAccountId, router, channel, savedViewParam, emailListReady, emailListFailed, deepLinkThreadInList }: Options) {
 
   /**
    * URLで指定された会話が開けなかったときの案内。
@@ -57,16 +59,25 @@ export function useInboxDeepLink({ params, setSelectedChatId, setSelectedThreadI
     const threadId = (params.get('thread') ?? '').trim()
     if (!threadId) return
     if (accountsLoading) return
+    // LINE のタブではメールを開かない。メールかすべてのタブへ移ったときに、下の照合を通して開く。
+    if (channel === 'line') {
+      setSelectedThreadId(null)
+      return
+    }
     // 店を選んでいるときは、その店のメール一覧に入っているスレッドだけを開く。共有メールの ID でも開かない。
-    const storeScoped = emailInboxEnabled && Boolean(selectedAccountId) && channel !== 'line'
+    const storeScoped = emailInboxEnabled && Boolean(selectedAccountId)
     if (storeScoped && !emailListReady) return
-    const openable = emailInboxEnabled && (!storeScoped || deepLinkThreadInList)
+    // 一覧を読めなかったときは、店のメールかどうかを決めずに読み込めなかったと伝える。
+    const listFailed = storeScoped && emailListFailed
+    const openable = emailInboxEnabled && !listFailed && (!storeScoped || deepLinkThreadInList)
     deepLinkRequestIdRef.current += 1
     deepLinkIdRef.current = null
-    setDeepLinkNotice(!emailInboxEnabled ? 'このアカウントではメールを接続していません。' : openable ? '' : DEEP_LINK_NOTICE.otherStoreEmail)
+    setDeepLinkNotice(!emailInboxEnabled ? 'このアカウントではメールを接続していません。'
+      : listFailed ? DEEP_LINK_NOTICE.emailListFailed
+        : openable ? '' : DEEP_LINK_NOTICE.otherStoreEmail)
     setSelectedChatId(null)
     setSelectedThreadId(openable ? threadId : null)
-  }, [params, selectedAccountId, accountsLoading, emailInboxEnabled, channel, emailListReady, deepLinkThreadInList, setSelectedThreadId, setSelectedChatId])
+  }, [params, selectedAccountId, accountsLoading, emailInboxEnabled, channel, emailListReady, emailListFailed, deepLinkThreadInList, setSelectedThreadId, setSelectedChatId])
 
   useEffect(() => {
     const threadId = (params.get('thread') ?? '').trim()
