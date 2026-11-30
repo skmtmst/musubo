@@ -17,27 +17,35 @@ const BALLOON_GAP = 20
 /** 画面の端に寄せすぎない余白。 */
 const EDGE = 16
 
-export function spotlightRing(target: Rect): Rect {
+export function spotlightRing(target: Rect, inflate = SPOTLIGHT_INFLATE): Rect {
   return {
-    left: target.left - SPOTLIGHT_INFLATE,
-    top: target.top - SPOTLIGHT_INFLATE,
-    width: target.width + SPOTLIGHT_INFLATE * 2,
-    height: target.height + SPOTLIGHT_INFLATE * 2,
+    left: target.left - inflate,
+    top: target.top - inflate,
+    width: target.width + inflate * 2,
+    height: target.height + inflate * 2,
   }
 }
 
-/** 対象の穴を残した暗幕4枚（上・左・右・下）。負の大きさは作らない。 */
+/** 対象の穴を残した暗幕4枚（上・左・右・下）。負の大きさや画面外へのはみ出しを作らない。 */
 export function dimPanels(target: Rect, viewport: Viewport): Rect[] {
-  const top = Math.max(0, target.top)
-  const bottom = Math.min(viewport.height, target.top + target.height)
-  const left = Math.max(0, target.left)
-  const right = Math.min(viewport.width, target.left + target.width)
+  const vw = Number.isFinite(viewport.width) ? Math.max(0, viewport.width) : 0
+  const vh = Number.isFinite(viewport.height) ? Math.max(0, viewport.height) : 0
+  if (vw <= 0 || vh <= 0) return []
+  const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value))
+  const rawTop = Number.isFinite(target.top) ? target.top : 0
+  const rawLeft = Number.isFinite(target.left) ? target.left : 0
+  const rawWidth = Number.isFinite(target.width) ? Math.max(0, target.width) : 0
+  const rawHeight = Number.isFinite(target.height) ? Math.max(0, target.height) : 0
+  const top = clamp(rawTop, 0, vh)
+  const bottom = clamp(rawTop + rawHeight, top, vh)
+  const left = clamp(rawLeft, 0, vw)
+  const right = clamp(rawLeft + rawWidth, left, vw)
   const band = Math.max(0, bottom - top)
   return [
-    { left: 0, top: 0, width: viewport.width, height: top },
+    { left: 0, top: 0, width: vw, height: top },
     { left: 0, top, width: left, height: band },
-    { left: right, top, width: Math.max(0, viewport.width - right), height: band },
-    { left: 0, top: bottom, width: viewport.width, height: Math.max(0, viewport.height - bottom) },
+    { left: right, top, width: Math.max(0, vw - right), height: band },
+    { left: 0, top: bottom, width: vw, height: Math.max(0, vh - bottom) },
   ].filter(panel => panel.width > 0 && panel.height > 0)
 }
 
@@ -47,22 +55,22 @@ export type BalloonPlacement = { left: number; top: number; side: 'right' | 'lef
  * 吹き出しの置き場所。**対象を覆わない所に置く**（枠14 共通ルール izsr5）。
  * 右に入らなければ左、どちらも入らなければ対象の下に出す。
  */
-export function balloonPlacement(target: Rect, viewport: Viewport, balloonHeight: number): BalloonPlacement {
+export function balloonPlacement(target: Rect, viewport: Viewport, balloonHeight: number, width = BALLOON_WIDTH): BalloonPlacement {
   const ring = spotlightRing(target)
   const clampTop = (value: number) =>
     Math.max(EDGE, Math.min(value, Math.max(EDGE, viewport.height - balloonHeight - EDGE)))
 
   const rightLeft = ring.left + ring.width + BALLOON_GAP
-  if (rightLeft + BALLOON_WIDTH + EDGE <= viewport.width) {
+  if (rightLeft + width + EDGE <= viewport.width) {
     return { left: rightLeft, top: clampTop(ring.top), side: 'right' }
   }
-  const leftLeft = ring.left - BALLOON_GAP - BALLOON_WIDTH
+  const leftLeft = ring.left - BALLOON_GAP - width
   if (leftLeft >= EDGE) {
     return { left: leftLeft, top: clampTop(ring.top), side: 'left' }
   }
-  const centered = ring.left + ring.width / 2 - BALLOON_WIDTH / 2
+  const centered = ring.left + ring.width / 2 - width / 2
   return {
-    left: Math.max(EDGE, Math.min(centered, Math.max(EDGE, viewport.width - BALLOON_WIDTH - EDGE))),
+    left: Math.max(EDGE, Math.min(centered, Math.max(EDGE, viewport.width - width - EDGE))),
     top: clampTop(ring.top + ring.height + BALLOON_GAP),
     side: 'below',
   }

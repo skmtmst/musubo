@@ -77,7 +77,7 @@ reminders.delete('/api/reminders/:id', requireDeliveryAccess('reminders'), delet
 /**
  * 削除の取消後に過去の通知を突然送らないよう、定義の deleted_at だけを戻し、停止と登録・配信予定の取消は維持する。存在しない行や未削除の行は404とする。
  */
-reminders.post('/api/reminders/:id/restore', requireDeliveryAccess('reminders'), inputJsonBoundary(), post__api_reminders_id_restore_5);
+reminders.post('/api/reminders/:id/restore', requireDeliveryAccess('reminders'), inputJsonBoundary({}, { allowEmpty: true }), post__api_reminders_id_restore_5);
 
 // ========== リマインダステップ ==========
 

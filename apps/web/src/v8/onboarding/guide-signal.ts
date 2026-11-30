@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect } from 'react'
+import { useLayoutEffect } from 'react'
 
 /*
   「保存できた」「入力がそろった」で次の手順へ進む合図（承認済み Pen 枠 14 (orKSi) 共通ルール izsr5）。
@@ -16,23 +16,23 @@ const GUIDE_SIGNAL_EVENT = 'lh:v8:guide-signal'
 
 /**
  * 手順が終わった合図を出す。`anchor` は guide-script.ts の anchor と同じ名前。
- * 案内中でない時に呼んでも何も起きない（受け手がいないだけ）。
  */
-export function emitGuideSignal(anchor: string): void {
+export function emitGuideSignal(anchor: string, accountId?: string): void {
   if (typeof window === 'undefined') return
   try {
-    window.dispatchEvent(new CustomEvent(GUIDE_SIGNAL_EVENT, { detail: { anchor } }))
+    window.dispatchEvent(new CustomEvent(GUIDE_SIGNAL_EVENT, { detail: { anchor, accountId } }))
   } catch { /* 合図が出せなくても画面の保存そのものは終わっている */ }
 }
 
 /** 今の手順の合図だけ受ける。別の手順の合図では進めない。 */
-export function useGuideSignal(anchor: string | null, enabled: boolean, onSignal: () => void): void {
-  useEffect(() => {
+export function useGuideSignal(anchor: string | null, enabled: boolean, onSignal: () => void, accountId?: string): void {
+  useLayoutEffect(() => {
     if (!enabled || !anchor || typeof window === 'undefined') return
     const handle = (event: Event) => {
-      if ((event as CustomEvent<{ anchor?: string }>).detail?.anchor === anchor) onSignal()
+      const detail = (event as CustomEvent<{ anchor?: string; accountId?: string }>).detail
+      if (detail?.anchor === anchor && (!accountId || detail.accountId === accountId)) onSignal()
     }
     window.addEventListener(GUIDE_SIGNAL_EVENT, handle)
     return () => window.removeEventListener(GUIDE_SIGNAL_EVENT, handle)
-  }, [anchor, enabled, onSignal])
+  }, [anchor, enabled, onSignal, accountId])
 }

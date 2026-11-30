@@ -558,7 +558,7 @@ lineNotifications.get(
 );
 
 /*
- * 顧客へのお知らせの「今日」「この30日」は、実際の送信履歴（共通送信台帳の
+ * 顧客へのお知らせの「今日」「過去30日」は、実際の送信履歴（共通送信台帳の
  * 受け付け済み）から数える。ECの出来事の取り込み件数（`ec_events`）や、
  * LINE集計の全期間合計（`metrics` の無期間呼び出し）は混ぜない。
  *
@@ -1003,9 +1003,9 @@ lineNotifications.post(
     }
     const placeholders = sqlIdSet(friendIds).sql;
     const recipients = await c.env.DB.prepare(`
-      SELECT id, line_user_id FROM friends
+      SELECT id, line_platform_user_id AS line_user_id FROM friends
        WHERE line_account_id = ? AND id IN (${placeholders})
-         AND is_following = 1 AND line_user_id IS NOT NULL AND line_user_id != ''
+         AND is_following = 1 AND line_platform_user_id IS NOT NULL AND line_platform_user_id != ''
     `).bind(lineAccountId, ...(friendIds.length ? sqlIdSet(friendIds).binds : [])).all<{ id: string; line_user_id: string }>();
     const recipientById = new Map(recipients.results.map((row) => [row.id, row.line_user_id]));
     const missing = friendIds.filter((id) => !recipientById.has(id));

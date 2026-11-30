@@ -25,7 +25,7 @@ export type DialogProps = {
    * 渡さなければ size の幅のまま。互換経路では効かない。
    */
   /** 頭・説明・本文・操作を同じ余白で積む小窓（ 等）。 */
-  designLayout?: 'stacked'
+  designLayout?: 'stacked' | 'stacked-centered' | 'stacked-guided' | 'stacked-picker' | 'fullscreen'
   /** 確認のボタンを先に置く板だけで指定する。 */
   confirmFirst?: boolean
   designWidth?: number
@@ -51,6 +51,12 @@ export type DialogProps = {
   designHeaderHeight?: number
   /** 頭の×の左に置く操作（選ぶ窓の「＋タグを作る」など）。 */
   headerAction?: ReactNode
+  /** 既定は窓の形で決まる。ガイドの窓にも閉じる操作が必要なら true。 */
+  showCloseButton?: boolean
+  /** ガイドなどで、通常時の閉じるボタンの枠を省く。 */
+  plainCloseButton?: boolean
+  /** 承認された案内窓で、閉じるボタンに共通の枠を表示する。 */
+  outlinedCloseButton?: boolean
   /** 題と説明の左に置く、線のアイコン。false なら印を省く。 */
   headerIcon?: ReactNode
   /** 指定した窓だけ本文の余白を変える（フォルダ付きの選択窓など）。 */
@@ -100,6 +106,9 @@ export type DialogProps = {
   /** 権限不足はTabで止まれるボタンと吹き出しにする。 */
   confirmLockedReason?: string
   actionWidthReserve?: 'states' | 'idle'
+  guideSlot?: string
+  /** 広い画面用の案内を本文に置く場合、フッター側は狭い画面だけで使う。 */
+  guideSlotNarrow?: boolean
   confirmPlacement?: 'start'
   error?: string
   confirmLabel?: string
@@ -158,6 +167,9 @@ export default function Dialog({
   designHeaderPadding,
   designHeaderHeight,
   headerAction,
+  showCloseButton,
+  plainCloseButton = false,
+  outlinedCloseButton = false,
   headerIcon,
   designContentPadding,
   designFooterPadding,
@@ -188,6 +200,8 @@ export default function Dialog({
   confirmDisabledReason,
   confirmLockedReason,
   actionWidthReserve,
+  guideSlot,
+  guideSlotNarrow,
   confirmPlacement,
   onConfirm,
   onCancel,
@@ -261,6 +275,7 @@ export default function Dialog({
     if (!open || !modal) return
     document.dispatchEvent(new Event(OVERLAY_MODAL_OPEN_EVENT))
   }, [open, modal])
+  const fullscreen = designLayout === 'fullscreen'
   const shortConfirmation = confirmation && !children && !steps
   const confirmationSizeClass = confirmation && compact
     ? tone === 'destructive'
@@ -288,7 +303,7 @@ export default function Dialog({
       {/* 絵が無いときは今までどおり h2 を直接置く。囲むと既存の余白が動く。 */}
       {titlePart}
       {titleNote ? <p className={styles.titleNote}>{titleNote}</p> : null}
-      {designLayout === 'stacked' || descriptionBand === 'danger' ? null : descriptionNode}
+      {designLayout || descriptionBand === 'danger' ? null : descriptionNode}
     </>
   )
   const panel = (
@@ -300,7 +315,8 @@ export default function Dialog({
       className={`${styles.panel} ${styles.standardPanel} ${confirmation ? styles.confirmationPanel : ''} ${confirmationSizeClass}`}
       role={suppliedRole ?? (tone === 'destructive' ? 'alertdialog' : 'dialog')}
       aria-modal={modal || undefined}
-      aria-labelledby={titleId}
+      aria-label={fullscreen ? title : undefined}
+      aria-labelledby={fullscreen ? undefined : titleId}
       aria-describedby={description ? descriptionId : undefined}
       aria-busy={busy || undefined}
       tabIndex={-1}
@@ -308,6 +324,7 @@ export default function Dialog({
       data-closing={leaving || undefined}
       data-size={size}
       data-design-layout={designLayout}
+      data-plain-close={plainCloseButton || undefined}
       data-confirm-first={confirmFirst || undefined}
       data-confirm-placement={confirmPlacement}
       data-layout={layout}
@@ -335,22 +352,27 @@ export default function Dialog({
       data-design-part="dialog"
       data-design-node={tone === 'destructive' ? 'H2S1T4' : 'J6x4Q'}
     >
-      <div className={styles.headerRow}>
-        <div className={styles.headerContent}>
-          {descriptionBand === 'danger' ? heading : (tone === 'destructive' && !confirmation) || descriptionBand === 'warning' ? <Notice tone={descriptionBand === 'warning' ? 'warn' : 'danger'} statusWord={false} icon={null} role="presentation" data-qa-dialog-callout>{heading}</Notice> : heading}
+      {fullscreen ? null : (
+        <div className={styles.headerRow}>
+          <div className={styles.headerContent}>
+            {descriptionBand === 'danger' ? heading : (tone === 'destructive' && !confirmation) || descriptionBand === 'warning' ? <Notice tone={descriptionBand === 'warning' ? 'warn' : 'danger'} statusWord={false} icon={null} role="presentation" data-qa-dialog-callout>{heading}</Notice> : heading}
+          </div>
+          {headerAction ? <div className={styles.headerAction}>{headerAction}</div> : null}
+          {/* 窓の形に応じて閉じる操作を表示する。 */}
+          {(showCloseButton ?? (designLayout !== 'stacked-centered' && designLayout !== 'stacked-guided' && designLayout !== 'stacked-picker')) ? (
+            <IconButton data-close-control="" variant={outlinedCloseButton ? undefined : 'plain'} aria-label="閉じる" title="閉じる" className={styles.close} onClick={discard.requestClose} disabled={busy}>
+              <X aria-hidden="true" size={20} />
+            </IconButton>
+          ) : null}
         </div>
-        {headerAction ? <div className={styles.headerAction}>{headerAction}</div> : null}
-        {/* 閉じ方は必ず右上の×。フッターの「閉じる」ボタンは置かない（UI-25）。 */}
-        <IconButton aria-label="閉じる" title="閉じる" className={styles.close} onClick={discard.requestClose} disabled={busy}>
-          <X aria-hidden="true" size={20} />
-        </IconButton>
-      </div>
-      {descriptionBand === 'danger' && description ? <div className={styles.descriptionBand}><Notice tone="danger" statusWord={false} data-qa-dialog-callout>{descriptionNode}</Notice></div> : designLayout === 'stacked' ? descriptionNode : null}
+      )}
+      {descriptionBand === 'danger' && description ? <div className={styles.descriptionBand}><Notice tone="danger" statusWord={false} data-qa-dialog-callout>{descriptionNode}</Notice></div> : designLayout ? descriptionNode : null}
       {steps ? <div className={styles.steps}>{steps}</div> : null}
       {children ? <div className={styles.content} data-window-body data-dialog-content data-content-layout={contentLayout} ref={motion.outerRef}>{steps ? <div ref={motion.innerRef} data-step-content>{children}</div> : children}</div> : null}
       {error || automaticError ? <Notice tone="danger" role="alert">
         {error || automaticError}
       </Notice> : null}
+      {open && guideSlot ? <div data-guide-slot={guideSlot} data-guide-narrow={guideSlotNarrow || undefined} style={{ display: 'contents' }} /> : null}
       <div className={styles.footer} data-window-actions>
       {footer != null ? (layout === 'account-inset' ? <div className={styles.insetActions}>{footer}</div> : footer) : (onConfirm ? (
         /*
@@ -376,9 +398,10 @@ export default function Dialog({
             </Button>
             <Button
               actionWording
-              data-dialog-action={primaryAction === 'cancel' ? 'secondary' : tone === 'destructive' ? 'danger' : 'primary'}
-              variant={confirmVariant ?? (primaryAction === 'cancel' ? 'secondary' : tone === 'destructive' ? isDeleteConfirmation(confirmLabel) ? 'text' : 'secondary' : 'primary')}
-              textTone={tone === 'destructive' && isDeleteConfirmation(confirmLabel) ? 'danger' : undefined}
+              data-guide-anchor={guideSlot}
+              data-guide-action-label={guideSlot ? confirmLabel : undefined}
+              data-dialog-action={confirmVariant === 'danger' || tone === 'destructive' ? 'danger' : primaryAction === 'cancel' ? 'secondary' : 'primary'}
+              variant={confirmVariant ?? (tone === 'destructive' ? 'danger' : primaryAction === 'cancel' ? 'secondary' : 'primary')}
               className={styles.designButton}
               widthReserve={actionWidthReserve}
               onClick={runConfirm}
@@ -397,7 +420,7 @@ export default function Dialog({
   const discardDialog = discard.confirming ? <Dialog open={discard.confirming} title="入力を破棄しますか？" description="保存していない入力が消えます。" primaryAction="cancel" cancelLabel="編集を続ける" confirmLabel="破棄する" onCancel={discard.continueEditing} onConfirm={discard.discard} busy={busy} confirmation compact /> : null
   if (!modal) return <OverlayDepthContext.Provider value={depth + 1}>{panel}{discardDialog}</OverlayDepthContext.Provider>
   const overlay = (
-    <div className={`${styles.overlay} ${confirmation ? styles.confirmationOverlay : ''}`} role="presentation" data-closing={leaving || undefined} data-design-node={designNode} data-viewport-fit={fitViewport || undefined} data-design-top={designTop ? '' : undefined} style={{ zIndex: layer, ...(designTop ? ({ '--dialog-design-top': `${designTop}px` } as CSSProperties) : null) }} onMouseDown={(event) => {
+    <div className={`${styles.overlay} ${confirmation ? styles.confirmationOverlay : ''}`} role="presentation" data-closing={leaving || undefined} data-design-node={designNode} data-design-layout={designLayout} data-viewport-fit={fitViewport || undefined} data-design-top={designTop ? '' : undefined} style={{ zIndex: layer, ...(designTop ? ({ '--dialog-design-top': `${designTop}px` } as CSSProperties) : null) }} onMouseDown={(event) => {
       if (!busy && event.target === event.currentTarget) discard.requestClose()
     }}>
       {panel}
@@ -422,12 +445,14 @@ export function DialogSteps({ steps }: { steps: Array<{ label: string; done?: bo
 }
 
 /** 自前の処理でも、下の操作の余白と配置は窓の共通部品が持つ。 */
-export function DialogActions({ children, leadingAction, align, padding, note }: { children: ReactNode; leadingAction?: ReactNode; align?: 'center'; padding?: 'none'; note?: ReactNode }) {
+export function DialogActions({ children, leadingAction, align, layout, padding, note, summary }: { children: ReactNode; leadingAction?: ReactNode; align?: 'center'; layout?: 'inline'; padding?: 'none'; note?: ReactNode; summary?: ReactNode }) {
   const centered = align === 'center' || leadingAction !== undefined
+  const hasSummary = summary != null
   const ref = useDialogActionWidth()
-  return <div ref={ref} className={styles.actions} data-dialog-actions data-dialog-action-pair={centered || undefined} data-padding={padding}>
+  return <div ref={ref} className={styles.actions} data-dialog-actions data-dialog-action-pair={centered || undefined} data-dialog-action-summary={hasSummary || undefined} data-action-layout={layout} data-padding={padding}>
+    {hasSummary ? <div role="status">{summary}</div> : null}
     {leadingAction ? <span data-dialog-action-leading className={centered ? styles.actionStart : styles.actionLead}>{typeof leadingAction === 'string' ? <span className={styles.footerLead}>{leadingAction}</span> : leadingAction}</span> : null}
-    {centered ? <span className={styles.buttonPair}>{children}</span> : children}
+    {centered || hasSummary ? <span className={styles.buttonPair}>{children}</span> : children}
     {note !== undefined ? <span className={styles.actionNote} role="status">{note}</span> : null}
   </div>
 }

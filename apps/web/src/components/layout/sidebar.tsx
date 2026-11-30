@@ -1,5 +1,6 @@
 'use client'
 
+import { SetupChip } from '@/components/shell/setup-chip'
 import SharedButton from '@/components/shared/button'
 import { useRememberedSidebar } from './use-remembered-sidebar'
 import { revealInScroller } from './sidebar-current-item'
@@ -10,6 +11,7 @@ import { readStaffIdentity } from '@/lib/staff-identity-state'
 
 import { SidebarAccountMenu } from '@/components/hq/account-menu'
 import Notice from '@/components/shared/notice'
+import { PREPARING_WORD } from '@/components/shared/preparing-dialog'
 import { ShellStaleStyleNotice } from '@/components/shared/stale-style-notice'
 import { defaultTitleForPath } from '@/components/shell/app-top-bar'
 import { usePageChrome } from '@/components/shell/page-chrome'
@@ -242,7 +244,9 @@ export default function Sidebar({
   // 同じ画面の別タブをメニューへ出す項目（コンバージョン、データ移行）が
   // あるため、pathnameだけでなくクエリも選択状態へ反映する。
   useEffect(() => {
+    let active = true
     const sync = () => setCurrentSearch(window.location.search)
+    const scheduleSync = () => queueMicrotask(() => { if (active) sync() })
     sync()
     window.addEventListener('popstate', sync)
     /*
@@ -255,15 +259,16 @@ export default function Sidebar({
     const originalReplaceState = history.replaceState
     history.pushState = function (...args) {
       const result = originalPushState.apply(this, args)
-      sync()
+      scheduleSync()
       return result
     }
     history.replaceState = function (...args) {
       const result = originalReplaceState.apply(this, args)
-      sync()
+      scheduleSync()
       return result
     }
     return () => {
+      active = false
       window.removeEventListener('popstate', sync)
       history.pushState = originalPushState
       history.replaceState = originalReplaceState
@@ -856,7 +861,7 @@ export default function Sidebar({
                     return V8Icon ? <V8Icon className={styles.v8NavIcon} aria-hidden="true" /> : <NavIcon className={styles.v8NavIcon} d={item.iconV8 ? item.iconV8 : item.icon} />
                   })()}</span>
                   <span className={`${styles.itemLabel} min-w-0 flex-1 truncate`}>{visibleLabel}</span>
-                  {item.id === 'restaurant-delivery' && <span className={styles.comingSoon}>Coming soon</span>}
+                  {item.id === 'restaurant-delivery' && <span className={styles.preparingTag}>{PREPARING_WORD}</span>}
                   {badgeCount(item) > 0 && (
                     <>
                       {/* レール幅では数字が入らないので点だけ。件数は名前と一緒に出す。 */}
@@ -991,6 +996,7 @@ export default function Sidebar({
         <h1 className={styles.mobileTitle} title={mobileTitle || brand.name || undefined}>
           {mobileTitle || brand.name || 'musubo LINE管理システム'}
         </h1>
+        <SetupChip />
         {/* 公式アカウントの印。名前は画面名が持つので、ここはアイコンだけ。 */}
         <div className={styles.mobileBrand}>
           {brand.iconUrl ? (

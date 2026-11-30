@@ -1,6 +1,6 @@
 import { fetchApi } from '../transport/request'
 import type { ApiResponse, LineAccount, TrafficPool, PoolAccount } from '@line-crm/shared'
-import type { LineAccountTag, LineAccountConnectData, FollowerImportState, LineRegistrationReceipt } from '../types/accounts'
+import type { LineAccountTag, LineAccountConnectData, LineAccountConnectPending, FollowerImportState, LineRegistrationReceipt } from '../types/accounts'
 import type { FetchApiOptions } from '../types/transport'
 
 export const accountsMethods = {
@@ -50,8 +50,17 @@ export const accountsMethods = {
       fetchApi<ApiResponse<{ uniqueFriendCount: number }>>('/api/line-accounts/summary'),
     get: (id: string) =>
       fetchApi<ApiResponse<LineAccount>>(`/api/line-accounts/${id}`),
+    checkConnection: (id: string, expectedRevision: number) =>
+      fetchApi<ApiResponse<{ accountId: string; checks: Array<{ kind: string; result: string; webhookActive: boolean | null }> }>>(
+        `/api/line-accounts/${encodeURIComponent(id)}/connection-checks`,
+        { method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID() }, body: JSON.stringify({ expectedRevision }) },
+      ),
+    registrationResume: (channelId: string) =>
+      fetchApi<ApiResponse<{ accountId: string }>>(
+        `/api/line-accounts/registration-resume?${new URLSearchParams({ channel_id: channelId })}`, { cache: 'no-store' },
+      ),
     registrationReceipt: (id: string) =>
-      fetchApi<ApiResponse<LineRegistrationReceipt>>(`/api/line-accounts/${id}/registration-receipt`, { cache: 'no-store' }),
+      fetchApi<ApiResponse<LineRegistrationReceipt>>(`/api/line-accounts/${encodeURIComponent(id)}/registration-receipt`, { cache: 'no-store' }),
     create: (data: {
       style?: import('@line-crm/shared').AccountStyle;
       channelId: string;
@@ -79,13 +88,13 @@ export const accountsMethods = {
     connectCheck: (data: import('@line-crm/shared').LineAccountConnectInput) => fetchApi<ApiResponse<LineAccountConnectData>>('/api/line-accounts/connect/check', {
       method: 'POST', body: JSON.stringify(data),
     }),
-    connect: (data: import('@line-crm/shared').LineAccountConnectInput, stepUpToken?: string) => fetchApi<ApiResponse<LineAccountConnectData>>('/api/line-accounts/connect', {
+    connect: (data: import('@line-crm/shared').LineAccountConnectInput, stepUpToken?: string) => fetchApi<ApiResponse<LineAccountConnectData> | LineAccountConnectPending>('/api/line-accounts/connect', {
       method: 'POST',
       headers: stepUpToken ? { 'X-Step-Up-Token': stepUpToken } : undefined,
       body: JSON.stringify(data),
     }),
     // Smart method routing:
-    //   - rotating Messaging credentials (channelAccessToken / channelSecret)
+    //   - rotating the Messaging channel secret
     //     requires PUT (owner-only on the worker)
     //   - everything else routes to PATCH (admin-allowed)
     // This keeps a single helper signature for callers (toggle, country/role
@@ -99,7 +108,6 @@ export const accountsMethods = {
         Pick<
           LineAccount,
           | 'name'
-          | 'channelAccessToken'
           | 'channelSecret'
           | 'loginChannelId'
           | 'loginChannelSecret'
@@ -118,8 +126,7 @@ export const accountsMethods = {
       >,
       stepUpToken?: string,
     ) => {
-      const touchesMessagingCredentials =
-        data.channelAccessToken !== undefined || data.channelSecret !== undefined
+      const touchesMessagingCredentials = data.channelSecret !== undefined
       return fetchApi<ApiResponse<LineAccount>>(`/api/line-accounts/${id}`, {
         method: touchesMessagingCredentials || data.timezone !== undefined ? 'PUT' : 'PATCH',
         headers: stepUpToken ? { 'X-Step-Up-Token': stepUpToken } : undefined,
@@ -198,6 +205,11 @@ export const accountsMethods = {
     }),
     followerImportState: (id: string) =>
       fetchApi<ApiResponse<FollowerImportState>>(`/api/line-accounts/${id}/follower-import`),
+    accountEntry: (id: string) =>
+      fetchApi<ApiResponse<{
+        destination: 'registration' | 'billing' | 'dashboard' | 'handover' | 'unavailable';
+        canResume: boolean;
+      }>>(`/api/line-accounts/${encodeURIComponent(id)}/follower-import?entry=1`, { accountId: id, cache: 'no-store' }),
     detectFollowerImport: (id: string) =>
       fetchApi<ApiResponse<FollowerImportState>>(
         `/api/line-accounts/${id}/follower-import/detect`,

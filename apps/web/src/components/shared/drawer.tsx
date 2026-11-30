@@ -40,7 +40,7 @@ export type DrawerProps = {
   /** falseは参照画像と同じ面だけをページ内に描画する。 */
   modal?: boolean
   /**
-   * 幅。省くと480。'narrow' は 480（E-2 電話予約 ）。
+   * 幅。省くと480。'narrow' は 480。
    * 'editor' は 540 の編集の引き出し（ダッシュボード編集 ：頭 16/20・閉じるは枠つき 30・
    * 中 12/20・下 14/20・開くのは 200ms）。v8 だけで効く。
    */
@@ -63,6 +63,7 @@ export type DrawerProps = {
    * 開いたときに寄せる先。'panel' は面そのもの（輪を出さない）。題がその場で直せる板で、
    * 開いただけで題に輪が出て編集の入口に見えるのを避ける。Tab で先頭の操作へ進める。
    */
+  guideSlot?: string
   initialFocus?: 'panel'
 }
 
@@ -96,6 +97,7 @@ export default function Drawer({
   toolbar,
   band,
   initialFocus,
+  guideSlot,
 }: DrawerProps) {
   const formInput = useFormInputDirty(open)
   const isDirty = dirty ?? formInput.dirty
@@ -123,7 +125,7 @@ export default function Drawer({
       </div>
     </div>
   )
-  const closeButton = closeAppearance === 'box' ? <IconButton className={styles.close} onClick={discard.requestClose} disabled={busy} aria-label="閉じる"><X aria-hidden="true" size={20} /></IconButton> : <button type="button" className={styles.close} onClick={discard.requestClose} disabled={busy} aria-label="閉じる"><X aria-hidden="true" size={20} /></button>
+  const closeButton = closeAppearance === 'box' ? <IconButton data-close-control="" variant="plain" className={styles.close} onClick={discard.requestClose} disabled={busy} aria-label="閉じる"><X aria-hidden="true" size={20} /></IconButton> : <button data-close-control="" type="button" className={styles.close} onClick={discard.requestClose} disabled={busy} aria-label="閉じる"><X aria-hidden="true" size={20} /></button>
 
   const panel = (
     <aside
@@ -171,6 +173,7 @@ export default function Drawer({
         {error}
       </Notice> : null}
       {band ? <div className={styles.band}>{band}</div> : null}
+      {open && guideSlot ? <div data-guide-slot={guideSlot} style={{ display: 'contents' }} /> : null}
       {hasDetailActions(actions) ? <footer className={styles.actionFooter} data-window-actions><DetailActions {...actions} /></footer> : actions ? null : footer ? <footer className={footerLayout === 'actions' ? styles.actionFooter : styles.footer} data-window-actions>{footer}</footer> : null}
     </aside>
   )

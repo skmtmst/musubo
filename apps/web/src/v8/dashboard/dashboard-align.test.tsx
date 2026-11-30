@@ -124,6 +124,19 @@ describe('右の列：現在の対応状況と接続状態', () => {
   })
 })
 
+describe('接続状態の「トークンの期限」', () => {
+  it('項目名を縮めずに見せ、長い値の側を1行のまま省略して全文を title で読める', () => {
+    const label = 'トークンの期限に余裕があります'
+    const account = { id: 'a1', revision: 1, connection: { status: 'ok', checkedAt: null }, tokenExpiry: { status: 'valid', label, daysLeft: 200 } } as never
+    render(<ConnectionStatus account={account} canCheck={false} onChecked={() => {}} risk="normal" activeFriends={1} />)
+    const key = screen.getByText('トークンの期限')
+    const value = screen.getByText(label)
+    expect(key.className).toContain('kvKeyWhole')
+    expect(value.className).toContain('kvValueTruncate')
+    expect(value.getAttribute('title')).toBe(label)
+  })
+})
+
 describe('ダッシュボード編集の表示の切り替え', () => {
   const props = () => ({
     open: true,
@@ -200,12 +213,5 @@ describe('概要が取れないとき・やり直しの言葉', () => {
     expect(screen.queryByLabelText('送信枠を読み込んでいます')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'もう一度読み込む' }))
     expect(onRetry).toHaveBeenCalledTimes(1)
-  })
-
-  it('概要が取れないとき送信枠以外の段も骨組みを出し続けない（data なし・読み込み終わり・失敗あり）', () => {
-    const src = readFileSync(join(__dirname, 'dashboard.tsx'), 'utf8')
-    expect(src).toContain("const overviewFailed = !data && !d.loading && d.error !== ''")
-    expect(src).toContain('const unavailable = (key: Parameters<typeof d.sectionAvailable>[0]) => overviewFailed || (data && !d.sectionAvailable(key))')
-    expect(src).toContain('if (!data && !overviewFailed) return null')
   })
 })

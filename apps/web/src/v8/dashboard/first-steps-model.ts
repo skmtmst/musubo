@@ -7,6 +7,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { canManageRole } from '@/lib/staff-role'
+import { readStaffIdentity } from '@/lib/staff-identity-state'
 import { useFirstRun } from '@/v8/onboarding/public/use-first-run/index'
 import { doneCount, stepsForStyle, type StepResult, type StyleSetupProgress } from '@/v8/settings/public/getting-started-steps/index'
 import { useStyleSetupProgress } from '@/v8/onboarding/public/style-setup-progress/index'
@@ -18,6 +19,16 @@ export type FirstStepsSummary = {
   steps: Array<{ key: string; ordinal?: string; label: string; href: string | null; link: string; done: boolean; state: StepResult['state']; reason?: string }>
   done: number
   total: number
+}
+
+/** 全段の状態を確認できた場合だけ、完了した案内を隠せる。 */
+export function isFirstStepsComplete(summary: FirstStepsSummary | null): boolean {
+  return Boolean(summary && summary.total > 0 && summary.done === summary.total && summary.steps.length === summary.total && summary.steps.every(step => step.state === 'done'))
+}
+
+/** 確認中や取得失敗を、完了によるカード非表示より優先する。 */
+export function shouldKeepFirstStepsVisible(start: { status: string; error: unknown }, setup: { status: string; error: unknown }): boolean {
+  return start.status !== 'ready' || setup.status === 'loading' || Boolean(start.error || setup.error)
 }
 
 /** ガイドの操作だけを受け取る。完了判定は持たず、はじめにやることの実測に従う。 */
@@ -76,25 +87,36 @@ export function useFirstMessageArrived(accountId: string | null, steps: Readonly
   return { arrived, dismiss: useCallback(() => setArrived(false), []) }
 }
 
-export function useFirstSteps(accountId: string | null, role: string | null, options: { qrOpen?: boolean; style?: AccountStyle | null; storeId?: string | null } = {}) {
-  const enabled = Boolean(accountId) && role !== null
+export function useFirstSteps(accountId: string | null, role: string | null, options: { qrOpen?: boolean; style?: AccountStyle | null; storeId?: string | null; enabled?: boolean; watchFirstMessage?: boolean; watchWaiting?: boolean; cacheScope?: string } = {}) {
+  const enabled = options.enabled !== false && Boolean(accountId) && role !== null
   const [folded, setFolded] = useState(false)
   const [waiting, setWaiting] = useState(false)
-  const state = useFirstRun(accountId, enabled, canManageRole(role) && (Boolean(options.qrOpen) || waiting))
+  const shared = useSharedGuide()
+  const sharedSetup = accountId && shared?.setup?.accountId === accountId ? shared.setup : undefined
+  const ownWatch = canManageRole(role) && (Boolean(options.qrOpen) || Boolean(options.watchFirstMessage) || waiting)
+  const watchId = useRef(Symbol('setup-watch'))
+  useEffect(() => {
+    if (!sharedSetup) return
+    const id = watchId.current
+    sharedSetup.setWatch(id, ownWatch)
+    return () => sharedSetup.setWatch(id, false)
+  }, [sharedSetup?.setWatch, ownWatch])
+  const ownRun = useFirstRun(accountId, enabled && !sharedSetup, ownWatch, options.cacheScope)
   const style = options.style === undefined ? 'standard' : options.style
-  const progress = useStyleSetupProgress(accountId, style, enabled, options.storeId)
+  const ownProgress = useStyleSetupProgress(accountId, style, enabled && !sharedSetup, options.storeId, options.cacheScope)
+  const state = sharedSetup?.run ?? ownRun
+  const progress = sharedSetup?.progress ?? ownProgress
   const displaySteps = stepsForStyle(state.steps, style, progress.progress)
-  const summary = state.status === 'ready' && style ? summarizeFirstSteps(state.steps, style, progress.progress) : null
+  const summary = state.status === 'ready' && style && progress.status !== 'loading' && progress.status !== 'idle' ? summarizeFirstSteps(state.steps, style, progress.progress) : null
   /* 待つ帯（はじめにやること）が開いて見えている間だけ、最初の1通を待って読み直す。 */
-  const visibleWaiting = canManageRole(role) && state.status === 'ready' && !folded && waitingForFirstMessage(state.steps)
+  const visibleWaiting = options.watchWaiting !== false && canManageRole(role) && state.status === 'ready' && !folded && waitingForFirstMessage(state.steps)
   useEffect(() => { setWaiting(visibleWaiting) }, [visibleWaiting])
   const done = useFirstMessageArrived(accountId, state.steps, state.status === 'ready')
   /*
     ガイドの持ち主は全画面で1つ（GuideHost）。貸してもらえる時はそれを使い、
     同じ状態を2つの持ち主がサーバーへ書かないように自前の持ち主は動かさない。
   */
-  const shared = useSharedGuide()
-  const ownGuide = useGuideEngine(shared ? null : accountId, canManageRole(role) ? summary : null)
+  const ownGuide = useGuideEngine(shared || !canManageRole(role) ? null : accountId, canManageRole(role) ? summary : null, style === 'restaurant', readStaffIdentity()?.id)
   const guide = shared?.guide ?? ownGuide
   useEffect(() => { setFolded(readFirstStepsFolded(accountId)) }, [accountId])
   const toggle = useCallback(() => {
@@ -109,7 +131,10 @@ export function useFirstSteps(accountId: string | null, role: string | null, opt
   return {
     status: !enabled ? 'idle' as const : state.status === 'loading' || progress.status === 'loading' ? 'loading' as const : state.status,
     summary: shouldShowFirstSteps(role, summary) ? summary : null, folded, toggle, error: state.error, reload: () => { state.reload(); progress.reload() },
-    steps: displaySteps, progress: progress.progress, firstRun: state.firstRun, starter: state.starter, watchExpired: state.watchExpired, rewatch: state.rewatch,
+    refresh: () => { state.refresh(); (progress.refresh ?? progress.reload)() },
+    markStale: () => { state.markStale?.(); progress.markStale?.() },
+    invalidate: () => { state.invalidate(); progress.invalidate() },
+    runState: state, styleProgress: progress, steps: displaySteps, progress: progress.progress, dismissed: state.dismissed, firstRun: state.firstRun, starter: state.starter, watchExpired: state.watchExpired, rewatch: state.rewatch,
     arrived: canManageRole(role) && done.arrived, dismissArrived: done.dismiss, guide,
   }
 }

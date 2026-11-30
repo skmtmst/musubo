@@ -3,6 +3,7 @@ import type {
   FriendAddRouting,
   FriendAddRoutingVersion,
   LineAccount,
+  RestaurantBookingExposure,
   Scenario,
   StaffMember,
 } from '@line-crm/shared'
@@ -87,6 +88,8 @@ export interface GettingStartedInput {
 
 /** 業種の設定画面で実物を読んだ結果。未取得・失敗はnull、対象外の段は省略できる。 */
 export type StyleSetupProgress = {
+  bookingExposure?: RestaurantBookingExposure
+  richMenuPublished?: boolean
   notices?:Array<{message:string;href:string}>
   style: AccountStyle
   steps: Partial<Record<'attributes' | 'friendAdd' | 'scenario' | 'hours' | 'followup' | 'richMenu', { complete: boolean | null; reason?: string }>>
@@ -117,7 +120,7 @@ export function stepsForStyle(steps: ReadonlyArray<StepResult>, style: AccountSt
   }
   switch (style) {
     case 'restaurant':
-      replace('attributes', '卓と席を登録する', '座席・卓を用意する', '座席・卓を開く', '/restaurant-test/tables', '座席・卓が登録されている', '座席と卓を登録し、予約で使う席を用意します。')
+      replace('attributes', '卓と席を登録する', '受付中の卓を1件以上用意する', '座席・卓を開く', '/restaurant-test/tables', '受付中で定員が1人以上の卓がある', '卓を作るか、停止中の卓の受付を再開してください。')
       replace('friendAdd', 'コースとメニューを登録する', '予約で受け付ける内容を決める', 'メニュー管理を開く', '/restaurant-test/menu', '予約で受け付けるコースとメニューが登録されている', '予約で受け付けるコースとメニューを登録します。')
       replace('scenario', '予約枠と在庫を設定する', '予約枠と在庫を用意する', '予約枠を開く', '/restaurant-test/inventory', '予約枠と在庫が用意され、受付を確認している', '予約枠と在庫を用意し、予約の受付を確認します。')
       if (copy.length > 0) {
@@ -134,9 +137,11 @@ export function stepsForStyle(steps: ReadonlyArray<StepResult>, style: AccountSt
           copy.splice(before < 0 ? copy.length : before, 0, step)
         }
         /* ③は卓と席の前。実在する「最初のリッチメニューを選ぶ」画面へ案内し、下書きが1つでもあれば済みにする。 */
-        add('richMenu', 'リッチメニューを選ぶ', '/getting-started/rich-menu', 'リッチメニューの下書きが1つ以上ある', 'リッチメニューを選ぶ')
+        add('richMenu', 'リッチメニューを選ぶ', '/?guide=richMenu', 'リッチメニューの下書きが1つ以上ある', 'リッチメニューを選ぶ')
         add('hours', '営業時間を設定する', '/restaurant-test/google?tab=hours', 'Googleビジネスの店舗と営業時間が設定されている')
         add('followup', 'LINE来店フォローを確認する', '/restaurant-test/line-followup', '選んだ来店フォローの設定を確認している')
+        const firstMessage = copy.find(step => step.key === 'firstMessage')
+        if (firstMessage?.action) firstMessage.action = { ...firstMessage.action, href: '/?guide=firstMessage' }
       }
       break
     case 'lesson':
@@ -202,7 +207,7 @@ function accountsStep(input: GettingStartedInput): StepResult {
     key: 'accounts',
     ordinal: '1',
     title: 'LINEアカウントをつなぐ',
-    sub: 'チャネル ID とアクセストークン',
+    sub: 'チャネルIDとチャネルシークレット',
     state: done ? 'done' : 'todo',
     condition: 'LINEアカウントが1つ以上登録されている',
     next: done
@@ -232,7 +237,7 @@ export function featureSetStep(entry: FeatureSetEntry | null): StepResult {
       : state === 'forbidden'
         ? '管理者に頼んでください。'
         : '業種に合う初期セットを選ぶと、使う機能がそろいます。',
-    action: state === 'todo' ? { label: '使う機能を選ぶ', href: '/settings' } : null,
+    action: state === 'todo' ? { label: '使う機能を選択する', href: '/settings' } : null,
     blockedReason: state === 'forbidden' ? '管理者に頼んでください' : state === 'unknown' ? '状態を読み込めませんでした' : null,
   }
 }
@@ -286,8 +291,9 @@ function friendAddStep(input: GettingStartedInput): StepResult {
 /**
  * 段4 シナリオを作る。
  *
- * 「段3のルールから始まる」＝ 友だち追加時の振り分けが指しているシナリオであること。
- * 公開シナリオがあっても、段3から始まらなければ順路としては終わっていない。
+ * 「友だち追加時の配信のルールから始まる」＝ 友だち追加時の振り分けが指しているシナリオであること。
+ * 公開シナリオがあっても、そこから始まらなければ順路としては終わっていない。
+ * 段の番号はスタイルで変わる（標準は営業時間の段が前に入る）ので、文に番号を書かない。
  */
 function scenarioStep(input: GettingStartedInput): StepResult {
   const active = input.scenarios.filter((s) => s.isActive)
@@ -303,11 +309,11 @@ function scenarioStep(input: GettingStartedInput): StepResult {
     title: 'シナリオを作る',
     sub: '決まった日数ごとに送る',
     state: done ? 'done' : hasAny ? 'stalled' : 'todo',
-    condition: '公開したシナリオが1つ以上あり、段3のルールから始まる',
+    condition: '公開したシナリオが1つ以上あり、友だち追加時の配信のルールから始まる',
     next: done
       ? '終わっています。中身を直すときはこちらから。'
       : hasAny
-        ? 'シナリオはありますが、段3のルールから始まるものがまだありません。'
+        ? 'シナリオはありますが、友だち追加時の配信のルールから始まるものがまだありません。'
         : 'レシピから作ると、7通ぶんの下書きが一度にできます。',
     action: hasAny
       ? { label: 'シナリオ配信へ', href: '/scenarios' }
@@ -370,7 +376,9 @@ export function buildStepsFromApi(serverSteps: ReadonlyArray<GettingStartedStep>
     const server = byKey.get(base.key)
     if (!server) return { ...base, state: 'unknown', action: null, blockedReason: '状態を読み込めませんでした' }
 
-    const state = server.state
+    const knownState = Object.hasOwn(STEP_STATE_LABEL, server.state)
+    const state: StepState = knownState ? server.state : 'unknown'
+    const reason = typeof server.reason === 'string' ? server.reason : null
     const nextByState: Record<GettingStartedStep['key'], Partial<Record<StepState, string>>> = {
       featureSet: { done: '終わっています。機能設定で見直せます。', todo: '業種に合わせて使う機能を選び、保存してください。' },
       accounts: {
@@ -383,18 +391,18 @@ export function buildStepsFromApi(serverSteps: ReadonlyArray<GettingStartedStep>
       },
       friendAdd: {
         done: '終わっています。振り分けを見直したいときはこちらから。',
-        stalled: server.reason ?? '下書きのルールがありますが、まだ公開していません。公開すると動きはじめます。',
+        stalled: reason ?? '下書きのルールがありますが、まだ公開していません。公開すると動きはじめます。',
         todo: '友だちが増えたときに何をするかを決めて、公開します。',
       },
       scenario: {
         done: '終わっています。中身を直すときはこちらから。',
-        stalled: server.reason ?? 'シナリオはありますが、段4のルールから始まるものがまだありません。',
+        stalled: reason ?? 'シナリオはありますが、友だち追加時の配信のルールから始まるものがまだありません。',
         todo: 'レシピから作ると、7通ぶんの下書きが一度にできます。',
       },
       firstMessage: {
         done: '終わっています。最初の配信を見直すときはこちらから。',
         todo: 'QRを読んで自分を友だちに追加するか、テスト受信者へ送ります。',
-        unknown: server.reason ?? '届いたかどうかを確かめられません。受信箱で確認してください。',
+        unknown: reason ?? '届いたかどうかを確かめられません。受信箱で確認してください。',
         forbidden: 'QRを読んで自分を友だちに追加するか、テスト受信者へ送ります。',
       },
     }
@@ -412,14 +420,14 @@ export function buildStepsFromApi(serverSteps: ReadonlyArray<GettingStartedStep>
     if (base.key === 'scenario' && state === 'todo') href = '/recipes'
     // 送信ボタンではなく、既存のQR・シナリオのテスト送信までの道順を開く。
     if (base.key === 'firstMessage' && href) href = '/getting-started#first-message'
-    const action = href && state !== 'forbidden' ? { label: labels[server.key], href } : null
+    const action = knownState && href && state !== 'forbidden' ? { label: labels[server.key], href } : null
 
     return {
       ...base,
       state,
-      next: nextByState[server.key][state] ?? server.reason ?? '状態を確認してください。',
+      next: nextByState[server.key][state] ?? reason ?? '状態を確認してください。',
       action,
-      blockedReason: action ? null : server.reason,
+      blockedReason: action ? null : knownState ? reason : '状態を確認できません',
     }
     }))
 }

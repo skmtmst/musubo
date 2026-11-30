@@ -71,7 +71,7 @@ const ACCOUNT_ACCESS_ERROR = 'このLINEアカウントを操作する権限が�
 
 async function getTestRecipient(c: Context<Env>, accountId: string, friendId: string) {
   return c.env.DB.prepare(
-    `SELECT f.id, f.line_user_id
+    `SELECT f.id, f.line_platform_user_id AS line_user_id
        FROM friends f
        JOIN account_settings s ON s.line_account_id = f.line_account_id
         AND s.key = 'test_recipients' AND json_valid(s.value) AND json_type(s.value) = 'array'
@@ -459,8 +459,8 @@ type NenCampaignDraft = {
 };
 
 /**
- * テスト送信に乗せる編集中の下書き。保存済みの値を上書きするだけで、本配信の設定は変えない。
- * 保存と同じ検査を通す（監査 R65: プレビューと違う保存済み本文が飛んでいた）。
+ * テスト送信に乗せる編集中の下書き。プレビューと同じ本文で送るため、保存済みの値を上書きするだけで本配信の設定は変えない。
+ * 値は保存と同じ検査を通す。
  */
 function applyCampaignDraft(campaign: CampaignRow, draft: NenCampaignDraft | undefined): CampaignRow | { error: string } {
   if (!draft) return campaign;
@@ -978,7 +978,7 @@ nenCampaigns.get('/api/nen-campaigns/pets', requireRole('owner', 'admin', 'staff
   const like = `%${query.replace(/[\\%_]/g, '\\$&')}%`;
   const rows = await c.env.DB.prepare(
     `SELECT p.id, p.friend_id, p.customer_id, p.name, p.animal_type, p.gender, p.birthday, p.updated_at,
-            f.display_name, f.line_user_id
+            f.display_name, f.line_platform_user_id AS line_user_id
        FROM nen_pet_profiles p JOIN friends f ON f.id = p.friend_id
       WHERE p.archived_at IS NULL AND f.line_account_id = ?
         AND (? = '' OR p.name LIKE ? ESCAPE '\\' OR f.display_name LIKE ? ESCAPE '\\')
@@ -1068,7 +1068,7 @@ nenCampaigns.post('/api/nen-campaigns/pets', requireDeliveryAccess('nenCampaigns
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).bind(id, body.friendId, customerId,
       input.name, input.animalType, input.gender, input.birthday, input.breed, input.weightKg, now, now,
-      // 体重を入れて登録したときだけ「測った日＝登録日」を記録（監査 R57）。
+      // 体重を入れて登録したときだけ「測った日＝登録日」を記録。
       input.weightKg == null ? null : now).run();
   } catch (error) {
     // 並行した再送が先に作ったときだけ保存済みを返す。それ以外は投げ直す。
@@ -1119,7 +1119,7 @@ nenCampaigns.put('/api/nen-campaigns/pets/:id', requireDeliveryAccess('nenCampai
     breed: patch.breed === undefined ? pet.breed : patch.breed,
     weightKg: patch.weightKg === undefined ? pet.weight_kg : patch.weightKg,
   };
-  // 監査 R57: 「体重の更新」は体重が実際に変わったときだけ動かす。
+  // 「体重の更新」は体重が実際に変わったときだけ動かす。
   // 名前だけの編集や同じ値の再送では日付を維持する。
   // 版つきの保存は版を必ず単調に進める（同じミリ秒の連打でも見分けられる）。
   const weightTouched = patch.weightKg !== undefined && patch.weightKg !== pet.weight_kg;

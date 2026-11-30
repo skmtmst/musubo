@@ -60,6 +60,9 @@ export async function openPage(browser, { baseUrl, route, width, height = 900, m
       const { stubApi } = await import('./speed-budget.mjs')
       const { mockFetch } = await import('./mock-local.mjs')
       await stubApi(page, mockFetch)
+    } else {
+      const { prepareGuardStoreStyle } = await import('./store-style.mjs')
+      await prepareGuardStoreStyle(page)
     }
     if (onPageError) page.on('pageerror', onPageError)
     if (stable) await page.clock.setFixedTime(new Date('2026-10-01T05:00:00Z'))

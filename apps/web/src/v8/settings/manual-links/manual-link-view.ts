@@ -1,3 +1,4 @@
+import { knownValue } from '@/lib/known-value'
 /* app/settings/manual-links/manual-link-view.ts から写した（src/v8 は @/app を読めない）。開けない数の言い方だけ ★V8  に合わせた。 */
 import { MANUAL_LINKS } from '@/lib/manual-links'
 import type { ManualLink } from '@/lib/api'
@@ -21,6 +22,10 @@ export const LINK_STATUS_LABEL: Record<LinkStatus, string> = {
   ok: '開けます',
   broken: '開けません',
   unset: 'まだ決めていません',
+}
+
+export function manualLinkStatusLabel(status: string): string {
+  return knownValue(LINK_STATUS_LABEL, status, '状態を確認できません')
 }
 
 export interface ManualLinkRow {
@@ -78,7 +83,7 @@ export function manualLinkRow(link: ManualLink): ManualLinkRow {
     taskId: link.keyKind === 'task' ? link.key : null,
     name: link.name,
     url: link.url ?? '',
-    checkedAt: link.lastCheckedAt,
+    checkedAt: link.lastCheckedAt === null || typeof link.lastCheckedAt === 'string' ? link.lastCheckedAt : '日時を確認できません',
     status: link.status,
   }
 }
@@ -115,7 +120,7 @@ export function matchesStatus(row: ManualLinkRow, filter: StatusFilter): boolean
 export function matchesQuery(row: ManualLinkRow, query: string): boolean {
   const q = query.trim().toLowerCase()
   if (q === '') return true
-  return [row.screenId, row.taskId ?? '', row.name].some((v) => v.toLowerCase().includes(q))
+  return [row.screenId, row.taskId ?? '', row.name].some((v) => typeof v === 'string' && v.toLowerCase().includes(q))
 }
 
 /**

@@ -10,6 +10,7 @@ import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
 import Pagination from '@/components/shared/pagination'
 import TruncatedText from '@/components/shared/truncated-text'
+import MediaThumbnail from '@/components/shared/media-thumbnail'
 import SearchField from '@/components/shared/search-field'
 import Select from '@/components/shared/select'
 import EntitySelect from '@/components/shared/entity-select'
@@ -39,6 +40,7 @@ export default function PetsListV8({
   query,
   onQueryChange,
   onKpis,
+  onKpisFailed,
 }: {
   accountId: string
   canEdit: boolean
@@ -46,6 +48,8 @@ export default function PetsListV8({
   onQueryChange: (next: PetsQuery) => void
   /** 数の帯へ渡す。setState をそのまま渡す（毎回作り直さない）。 */
   onKpis: (kpis: NenPetKpis) => void
+  /** 数の帯の読み込み失敗を伝える。setState をそのまま渡す。 */
+  onKpisFailed?: (failed: boolean) => void
 }) {
   const [status, setStatus] = useState<ListStatus>('loading')
   const [data, setData] = useState<NenPetListData | null>(null)
@@ -58,6 +62,7 @@ export default function PetsListV8({
   const load = useCallback(async () => {
     const request = ++requestRef.current
     setStatus('loading')
+    onKpisFailed?.(false)
     try {
       const res = await nenPetsApi.pets(accountId, { ...query, page, pageSize })
       if (request !== requestRef.current) return
@@ -66,16 +71,19 @@ export default function PetsListV8({
         throw new Error('ペット一覧の内容を確認できませんでした。時間をおいて、もう一度お試しください。')
       }
       setData(res.data)
+      onKpisFailed?.(false)
       onKpis(res.data.kpis)
       setStatus('ready')
     } catch (caught) {
       if (request !== requestRef.current) return
+      onKpisFailed?.(true)
       setStatus(caught instanceof ApiError && caught.status === 403 ? 'forbidden' : 'error')
     }
-  }, [accountId, query, page, pageSize, onKpis])
+  }, [accountId, query, page, pageSize, onKpis, onKpisFailed])
 
   useEffect(() => {
     void load()
+    return () => { requestRef.current += 1 }
   }, [load])
 
   // 探す欄は打ち終わってから（0.3秒）取り直す。
@@ -139,7 +147,7 @@ export default function PetsListV8({
       {status === 'loading' && !data ? (
         <ListState kind="loading" title="ペットを読み込んでいます" />
       ) : status === 'forbidden' ? (
-        <ListState kind="forbidden" />
+        <ListState kind="forbidden" onRetry={() => void load()} />
       ) : status === 'error' ? (
         <ListState kind="error" title="ペットを読み込めませんでした" description="通信の状態を確認して、もう一度お試しください。" onRetry={() => void load()} />
       ) : data && data.items.length === 0 ? (
@@ -204,8 +212,10 @@ function PetRow({ pet, canEdit, onEdit }: { pet: NenPetRow; canEdit: boolean; on
       <Td className={styles.colPet}>
         <span className={styles.petCell}>
           {pet.imageUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element -- お客様がマイページで登録した写真
-            <img width={28} height={28} src={pet.imageUrl} alt="" className={styles.face} />
+            /* お客様がマイページで登録した写真。読み込めない時は壊れた絵を出さず、欠けた印にする。 */
+            <span className={styles.face} data-pet-photo="">
+              <MediaThumbnail kind="image" size="compact" src={pet.imageUrl} alt="" failedLabel="写真を読み込めません" />
+            </span>
           ) : (
             <span aria-hidden="true" className={styles.face}>{name.slice(0, 1)}</span>
           )}

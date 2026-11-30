@@ -96,7 +96,7 @@
 入口：`/inflow-links?tab=connections`（page.tsx の V8 の枝）。2026-10-07 src/v8 に一から書いた（今までの V8 は [現役の入口・本体](README.md) の `AdConnectionsV8`）。
 
 ## 呼ぶ口
-- 数の帯：`GET /api/ad-platforms/logs`（`summary` の この30日 送った・待っている・断られた。今と同じ）。やり直して成功の数は口が無いので「—」。
+- 数の帯：`GET /api/ad-platforms/logs`（`summary` の 過去30日 送った・待っている・断られた。今と同じ）。やり直して成功の数は口が無いので「—」。
 - 対応表（F-21）：`GET /api/ad-platforms/mappings?account_id=`。口は成果地点ごとに Google・Meta の2行を返すので、画面で1行にまとめる。
 - 結びつける（F-21）：`PUT /api/ad-platforms/mappings/:pointId`（`account_id`・`provider`・`mode`・`expectedVersion`）。版が合わないと 409（ほかの担当者が先に更新）→ 赤い一言を出して読み直す。
 
