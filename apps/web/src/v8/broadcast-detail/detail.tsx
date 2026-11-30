@@ -85,6 +85,7 @@ const DELIVERY_STEPS: ReadonlyArray<{ key: string; label: string }> = [
 ]
 
 const BRANCH_LABELS: Record<string, string> = {
+  needs_confirmation: '確認が必要',
   partial_failed: '一部失敗',
   failed: '失敗',
   stopped: '停止中',
@@ -97,6 +98,7 @@ const BADGE_TONE: Record<string, 'info' | 'warning' | 'caution' | 'success' | 'd
   preparing: 'info',
   sending: 'warning',
   sent: 'success',
+  needs_confirmation: 'warning',
   partial_failed: 'warning',
   failed: 'danger',
 }
@@ -527,8 +529,9 @@ export function CancelReservationDialog({
 function metaLine(broadcast: ApiBroadcast, audienceLabel: string): string {
   const kind = messageTypeLabel(broadcast.messageType)
   const audience = broadcast.status === 'sent' ? audienceLabel : `${audienceLabel}（${formatNumber(broadcast.totalCount)} 人）`
+  const { status: displayStatus } = displayStatusOf(broadcast)
   const when = broadcast.status === 'sent'
-    ? (broadcast.sentAt ? `${formatBroadcastDateTime(broadcast.sentAt)} に送信` : '送信済み')
+    ? (broadcast.sentAt ? `${formatBroadcastDateTime(broadcast.sentAt)} に送信` : displayStatus === 'needs_confirmation' ? '確認が必要' : '送信済み')
     : broadcast.status === 'sending'
       ? 'いま送っています'
       : broadcast.scheduledAt
@@ -600,7 +603,7 @@ function DeliveryRail({ broadcast, approvalInvolved: withApproval, abWaiting = f
     return true
   })
   const progressKey = displayStatus === 'partial_failed' || displayStatus === 'failed' ? 'sent'
-    : displayStatus === 'stopped' ? 'sending'
+    : displayStatus === 'stopped' || displayStatus === 'needs_confirmation' ? 'sending'
     : displayStatus === 'expired' ? (withApproval ? 'pending_approval' : 'draft')
     : displayStatus
   const currentIndex = Math.max(0, steps.findIndex((step) => step.key === progressKey))
@@ -656,10 +659,16 @@ function Overview({
 }) {
   const total = broadcast.totalCount
   const isSent = broadcast.status === 'sent'
+  const { status: displayStatus } = displayStatusOf(broadcast)
   const delivered = insight?.delivered ?? broadcast.successCount
   const opened = insight?.opens?.count ?? insight?.uniqueImpression ?? null
   const openRate = insight?.opens?.rate ?? insight?.openRate ?? null
-  const failedCount = Math.max(0, total - broadcast.successCount)
+  const unknownCount = broadcast.ledger?.unknown ?? 0
+  const failedCount = broadcast.ledger ? broadcast.ledger.failed : Math.max(0, total - broadcast.successCount)
+  const needsConfirmation = displayStatus === 'needs_confirmation' || unknownCount > 0
+  const unknownNotice = unknownCount > 0
+    ? `${formatNumber(unknownCount)}件は届いたか確かめられませんでした。LINE の側で確かめてください。`
+    : '届いたか確かめられなかった宛先があります。LINE の側で確かめてください。'
   const insightReady = insightState === 'ready'
   const waiting = insightState === 'loading' ? '読み込んでいます' : insightState === 'error' ? '読み込めませんでした' : null
   const unclicked = insight?.uniqueClick != null ? Math.max(0, delivered - insight.uniqueClick) : null
@@ -720,6 +729,11 @@ function Overview({
 
       {broadcast.status !== 'draft' ? <>
       <h3 className={styles.secTitle}>{isSent ? '配信結果' : '送信の進み具合'}</h3>
+      {needsConfirmation ? (
+        <Notice tone="warn" appearance="soft" className={styles.deadline}>
+          {unknownNotice}
+        </Notice>
+      ) : null}
       {broadcast.status === 'sending' ? (
         <Progress
           state="active"
@@ -812,6 +826,7 @@ function Overview({
           ) : null}
           <section className={styles.section}>
             <h3 className={styles.secTitle}>エラー</h3>
+            {needsConfirmation ? <p className={styles.plain}>{unknownNotice}</p> : null}
             <p className={styles.plain}>
               {failedCount > 0 ? `送信に失敗した人がいます（${formatNumber(failedCount)} 人）。` : '送信に失敗した人はいません（0 人）。'}
             </p>

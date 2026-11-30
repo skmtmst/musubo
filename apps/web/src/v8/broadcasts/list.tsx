@@ -111,17 +111,17 @@ const STATUS_CHIPS: Array<{ key: StatusChipKey; label: string; icon: typeof Cale
   { key: 'draft', label: '下書き', icon: FileText, query: 'draft' },
   { key: 'pending_approval', label: '承認待ち', icon: UserCheck, query: 'pending_approval' },
   { key: 'sent', label: '送信済み', icon: SendHorizontal, query: 'sent' },
-  { key: 'error', label: 'エラー', icon: AlertCircle, query: 'failed,partial_failed' },
+  { key: 'error', label: 'エラー', icon: AlertCircle, query: 'failed,partial_failed,needs_confirmation' },
 ]
 
 function chipCount(statusCounts: Record<string, number> | null, key: StatusChipKey): number | null {
   if (!statusCounts) return null
   if (key === 'all') return statusCounts.all ?? null
-  if (key === 'error') return (statusCounts.failed ?? 0) + (statusCounts.partial_failed ?? 0)
+  if (key === 'error') return (statusCounts.failed ?? 0) + (statusCounts.partial_failed ?? 0) + (statusCounts.needs_confirmation ?? 0)
   return statusCounts[key] ?? null
 }
 
-/** 状態の札の色。10 の状態を5色に畳む（色は CSS の data-tone）。 */
+/** 状態の札の色。状態を5色に畳む（色は CSS の data-tone）。 */
 const BADGE_TONE: Record<string, 'neutral' | 'info' | 'warning' | 'caution' | 'success' | 'danger'> = {
   draft: 'neutral',
   pending_approval: 'caution',
@@ -129,6 +129,7 @@ const BADGE_TONE: Record<string, 'neutral' | 'info' | 'warning' | 'caution' | 's
   preparing: 'info',
   sending: 'warning',
   sent: 'success',
+  needs_confirmation: 'warning',
   partial_failed: 'warning',
   failed: 'danger',
   stopped: 'neutral',
@@ -540,7 +541,7 @@ export default function BroadcastListV8() {
     const filters = view.filters
     const legacyStatuses = Array.isArray(filters.statuses) ? filters.statuses : []
     const legacyStatus = STATUS_CHIPS.find(chip => legacyStatuses.includes(chip.key)
-      || (chip.key === 'error' && legacyStatuses.some(status => status === 'failed' || status === 'partial_failed')))?.key
+      || (chip.key === 'error' && legacyStatuses.some(status => status === 'failed' || status === 'partial_failed' || status === 'needs_confirmation')))?.key
     setTitleQuery(typeof filters.titleQuery === 'string' ? filters.titleQuery : '')
     setStatusFilter(STATUS_CHIPS.some(chip => chip.key === filters.statusFilter)
       ? filters.statusFilter as StatusChipKey : legacyStatus ?? 'all')

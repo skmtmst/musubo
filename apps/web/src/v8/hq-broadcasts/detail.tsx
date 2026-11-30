@@ -26,7 +26,7 @@ import { DataTable, TableHeadRow, Td, Th, Tr } from '@/components/shared/table'
 import { notifyToast } from '@/components/shared/toast'
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
 import { hqBroadcastsApi } from '@/lib/hq-broadcasts-api'
-import { type ResultTarget, canRetry, failedCount, failureLines, fromApiContent, jpDateTime, preflightBadge, previewText, resultBadge, runBadge, sendTotals } from './model'
+import { type ResultTarget, canRetry, failedCount, failureLines, fromApiContent, jpDateTime, preflightBadge, previewText, resultBadge, runBadge, sendTotals, unknownCount } from './model'
 import styles from './detail.module.css'
 import detailStyles from '../broadcast-detail/detail.module.css'
 import { BroadcastPhone } from '@/v8/broadcast-detail/public/phone/index'
@@ -84,6 +84,7 @@ export function ResultCard({ run, canManage, onRetry, onRetryAll }: {
 }) {
   const sentTo = run.targets.filter((t) => !t.excluded)
   const success = sentTo.reduce((sum, t) => sum + (t.successCount ?? 0), 0)
+  const unknown = sentTo.reduce((sum, t) => sum + unknownCount(t), 0)
   const failed = sentTo.reduce((sum, t) => sum + failedCount(t), 0)
   const retryable = run.targets.filter((t) => canRetry(run, t))
   return (
@@ -91,12 +92,19 @@ export function ResultCard({ run, canManage, onRetry, onRetryAll }: {
       <div className={styles.cardHead}>
         <div className={styles.cardText}>
           <h2 id="hq-bc-result" className={styles.cardTitle}>アカウントごとの送った結果</h2>
-          <p className={styles.cardSub}>{`${jpDateTime(run.scheduledAt)}・${n(sentTo.length)}店に送信・成功 ${n(success)} 人・失敗 ${n(failed)} 人`}</p>
+          <p className={styles.cardSub}>
+            {`${jpDateTime(run.scheduledAt)}・${n(sentTo.length)}店に送信・成功 ${n(success)} 人・失敗 ${n(failed)} 人${unknown > 0 ? `・確認が必要 ${n(unknown)} 人` : ''}`}
+          </p>
         </div>
         {canManage && retryable.length > 0 ? (
           <Button onClick={onRetryAll}><RotateCcw size={16} aria-hidden="true" />失敗した店にやり直す</Button>
         ) : null}
       </div>
+      {unknown > 0 ? (
+        <Notice tone="warn" appearance="soft">
+          {`${n(unknown)}件は届いたか確かめられませんでした。LINE の側で確かめてください。`}
+        </Notice>
+      ) : null}
       <DataTable className={styles.table} data-design="hq-broadcast-result">
         <thead>
           <TableHeadRow className={styles.headRow}>
@@ -143,9 +151,13 @@ export function ResultCard({ run, canManage, onRetry, onRetryAll }: {
 function FailureReasons({ run }: { run: HqBroadcastRun }) {
   const lines = failureLines(run)
   if (lines.length === 0) return null
+  const hasUnknown = run.targets.some((t) => !t.excluded && (t.failureReasons ?? []).some((f) => f.code === 'delivery_unknown'))
+  const hasOther = run.targets.some((t) => !t.excluded && (t.failureReasons ?? []).some((f) => f.code !== 'delivery_unknown'))
   return (
     <div className={styles.reasons} data-failure-reasons="">
-      <p className={styles.reasonsTitle}>失敗・送れなかった理由</p>
+      <p className={styles.reasonsTitle}>
+        {hasUnknown && !hasOther ? '確認が必要な理由' : hasUnknown ? '確認が必要・送れなかった理由' : '失敗・送れなかった理由'}
+      </p>
       <ul className={styles.reasonList}>
         {lines.map((line, i) => (
           <li key={`${line.accountId}-${i}`} className={styles.reason}>
@@ -218,7 +230,13 @@ function RecipientsTab({ run }: { run: HqBroadcastRun }) {
     }
   }, [run.id, accountId])
   useEffect(() => { void load(0, false) }, [load])
-  const stateLabel = (value: string) => (value === 'sent' ? '届いた' : value === 'failed' ? '失敗' : value === 'pending' || value === 'claimed' ? '送る前' : value)
+  const stateLabel = (value: string) => (
+    value === 'sent' ? '届いた'
+      : value === 'failed' ? '失敗'
+      : value === 'unknown' ? '確認が必要（送達不明）'
+      : value === 'pending' || value === 'claimed' ? '送る前'
+      : value
+  )
   if (sentTo.length === 0) return <p className={detailStyles.note}>まだどのアカウントにも送っていません。送ると、ここに宛先が並びます。</p>
   return (
     <section className={detailStyles.section} aria-label="宛先">
@@ -244,7 +262,7 @@ function RecipientsTab({ run }: { run: HqBroadcastRun }) {
             {rows.map((row) => (
               <Tr key={row.friendId} className={styles.row} data-row-id={row.friendId}>
                 <Td className={styles.colStore}><span className={styles.store} title={row.displayName ?? undefined}>{row.displayName ?? emptyValue('unknown')}</span></Td>
-                <Td className={styles.colState}><StatusBadge tone={row.state === 'sent' ? 'success' : row.state === 'failed' ? 'danger' : 'neutral'} title={row.errorCode ?? undefined}>{stateLabel(row.state)}</StatusBadge></Td>
+                <Td className={styles.colState}><StatusBadge tone={row.state === 'sent' ? 'success' : row.state === 'failed' ? 'danger' : row.state === 'unknown' ? 'warning' : 'neutral'} title={row.errorCode ?? undefined}>{stateLabel(row.state)}</StatusBadge></Td>
                 <Td className={styles.colState}><span className={styles.faint}>{row.sentAt ? jpDateTime(row.sentAt) : emptyValue('unknown')}</span></Td>
               </Tr>
             ))}
@@ -324,11 +342,12 @@ function HqDeliveryRail({ run, approvalPending }: { run: HqBroadcastRun; approva
   const badge = runBadge(run)
   const current = run.status === 'prepared' ? (approvalPending ? 'approval' : 'draft')
     : run.status === 'cancelled' ? 'draft'
-    : live.length > 0 && live.every((t) => t.status === 'sent' || t.status === 'failed') ? 'sent'
-    : live.some((t) => t.status === 'sending' || t.status === 'sent') || run.status === 'stopped' ? 'sending'
+    : live.length > 0 && live.every((t) => t.status === 'sent' || t.status === 'failed' || t.status === 'needs_confirmation')
+      ? (badge.label === '確認が必要' ? 'sending' : 'sent')
+    : live.some((t) => t.status === 'sending' || t.status === 'sent' || t.status === 'needs_confirmation') || run.status === 'stopped' ? 'sending'
     : scheduled ? 'scheduled' : 'sending'
   const currentIndex = Math.max(0, steps.findIndex((step) => step.key === current))
-  const branch = ['一部失敗', '失敗あり', '止めた', '取り消した'].includes(badge.label) ? badge : null
+  const branch = ['一部失敗', '失敗あり', '確認が必要', '止めた', '取り消した'].includes(badge.label) ? badge : null
   return (
     <ol className={detailStyles.rail} aria-label="配信の状態">
       {steps.map((step, index) => {

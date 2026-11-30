@@ -203,8 +203,8 @@ export async function getBroadcastListPage(db:D1Database, accountId:string|undef
     WHEN status='scheduled' THEN 'scheduled'
     WHEN status='sending' THEN CASE WHEN EXISTS(SELECT 1 FROM broadcast_send_claims c WHERE c.broadcast_id=b.id AND c.state IN('sent','failed','unknown','claimed')) THEN 'sending' ELSE 'preparing' END
     WHEN status='sent' THEN CASE
+      WHEN EXISTS(SELECT 1 FROM broadcast_send_claims c WHERE c.broadcast_id=b.id AND c.state='unknown') THEN 'needs_confirmation'
       WHEN EXISTS(SELECT 1 FROM broadcast_send_claims c WHERE c.broadcast_id=b.id AND c.state='failed') THEN CASE WHEN EXISTS(SELECT 1 FROM broadcast_send_claims c WHERE c.broadcast_id=b.id AND c.state='sent') THEN 'partial_failed' ELSE 'failed' END
-      WHEN NOT EXISTS(SELECT 1 FROM broadcast_send_claims c WHERE c.broadcast_id=b.id AND c.state='sent') AND EXISTS(SELECT 1 FROM broadcast_send_claims c WHERE c.broadcast_id=b.id AND c.state='unknown') THEN 'failed'
       ELSE 'sent' END
     ELSE 'draft' END AS display_status FROM (${base.sql}) b${folder}`;
   const binds=[opts.now??new Date().toISOString(),...base.params,...folderBinds];
