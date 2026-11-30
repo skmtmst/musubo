@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type TouchEvent as ReactTouchEvent } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode, type TouchEvent as ReactTouchEvent } from 'react'
 import { createPortal } from 'react-dom'
 import Button from '@/components/shared/button'
 import SheetDialog from '@/components/shared/sheet-dialog'
@@ -83,12 +83,14 @@ export type FirstRunPopupProps = {
   /** 現在の行の「ガイドで進める」。枠 02 の pdn85。 */
   onStartGuide: () => void
   onClose: () => void
+  /** 題の下の説明の、さらに下の1行に置くスタイルの入口。 */
+  styleEntry?: ReactNode
 }
 
 /** 掴み手を下に引いて閉じる距離（枠 02b の足「あとで（下にスワイプで閉じる）」）。 */
 const SWIPE_CLOSE_PX = 80
 
-export function FirstRunPopup({ summary, onStartGuide, onClose }: FirstRunPopupProps) {
+export function FirstRunPopup({ summary, onStartGuide, onClose, styleEntry }: FirstRunPopupProps) {
   const titleId = useId()
   const currentKey = useMemo(() => nextFirstStepKey(summary), [summary])
 
@@ -157,6 +159,7 @@ export function FirstRunPopup({ summary, onStartGuide, onClose }: FirstRunPopupP
           <>
             <span className={styles.leadPc}>上から順に進めると、LINEで予約を受け付けられるようになります。</span>
             <span className={styles.leadSp}>順番に進めるとLINE予約を受け付けられます</span>
+            {styleEntry ? <span className={styles.styleLine}>{styleEntry}</span> : null}
           </>
         )}
         onClick={event => event.stopPropagation()}

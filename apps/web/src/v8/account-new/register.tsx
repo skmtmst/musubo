@@ -46,6 +46,7 @@ import { PENDING_REGISTRATION_RECEIPT, REGISTRATION_STYLE_KEY, registrationImpor
 import { useRegistrationImport } from './use-registration-import'
 import { useRegistrationReceipt } from './use-registration-receipt'
 import { useRegistrationStyle } from './use-registration-style'
+import { useLineAdditionGate } from './use-line-addition-gate'
 import styles from './register.module.css'
 import { qrToDataURL } from '@/lib/qr-image'
 import TruncatedText from '@/components/shared/truncated-text'
@@ -201,7 +202,8 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
   const checkingPayment = receiptStatus === 'inactive' && checkedInactiveId !== createdId
   const checkingStyle = Boolean(resumedId) && currentStep === 4 && !registrationStyle.error
     && (registrationStyle.version === null || registrationStyle.selected)
-  const waitingForRegistration = verifyingResume || checkingPayment || !draftReady || checkingStyle
+  const additionGate = useLineAdditionGate(!initialAccountId)
+  const waitingForRegistration = verifyingResume || checkingPayment || !draftReady || checkingStyle || additionGate !== 'open'
   const headingReady = currentStep !== 5 || Boolean(completionAccount)
   useEffect(() => {
     if (headingReady && !waitingForRegistration) stepPanelRef.current?.querySelector<HTMLElement>('[data-step-heading]')?.focus()

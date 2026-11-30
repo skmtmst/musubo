@@ -5,7 +5,7 @@ export function announceApiMutation(path: string, accountId: string | null, acco
   try {
     const pathname = new URL(path, 'https://localhost').pathname
     if (pathname === '/api/getting-started/guide' || /\/(preview|validate)$/.test(pathname)) return
-    window.dispatchEvent(new CustomEvent(API_MUTATION_SUCCEEDED, { detail: { accountId, accountIds } }))
+    window.dispatchEvent(new CustomEvent(API_MUTATION_SUCCEEDED, { detail: { accountId, accountIds, path: pathname } }))
   } catch {
     return
   }

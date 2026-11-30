@@ -158,27 +158,7 @@ export default function PetsListV8({
         )
       ) : data ? (
         <>
-          <DataTable className={styles.table}>
-            <thead>
-              <TableHeadRow className={styles.headRow} data-table-layout="columns">
-                <Th className={styles.colPet}>ペット</Th>
-                <Th className={styles.colOwner}>飼い主</Th>
-                <Th className={styles.colAge}>年齢</Th>
-                <Th className={styles.colWeight}>体重</Th>
-                <Th className={styles.colFeed}>今日の目安</Th>
-                <Th className={styles.colNeutered}>避妊去勢</Th>
-                <Th className={styles.colActivity}>運動量</Th>
-                <Th className={styles.colProduct}>主食</Th>
-                <Th className={styles.colUpdated}>体重の更新</Th>
-                <Th className={styles.colMenu}><span className="sr-only">操作</span></Th>
-              </TableHeadRow>
-            </thead>
-            <tbody>
-              {data.items.map((pet) => (
-                <PetRow key={pet.id} pet={pet} canEdit={canEdit} onEdit={() => setEditing(pet)} />
-              ))}
-            </tbody>
-          </DataTable>
+          <PetsTable items={data.items} canEdit={canEdit} onEdit={setEditing} />
           <div className={styles.pagerRow}>
             <Pagination page={data.page} pageCount={Math.max(1, Math.ceil(data.total / data.pageSize))} onPageChange={setPage} range={{ total: data.total, first: (data.page - 1) * data.pageSize + 1, last: Math.min(data.total, data.page * data.pageSize) }} />
           </div>
@@ -190,6 +170,33 @@ export default function PetsListV8({
         <PetEditorV8 accountId={accountId} pet={editing} onClose={() => setEditing(null)} onSaved={() => void load()} />
       ) : null}
     </>
+  )
+}
+
+/** ペットの表（見出しと行）。一覧はここに読み込んだ行を渡す。 */
+export function PetsTable({ items, canEdit, onEdit }: { items: NenPetRow[]; canEdit: boolean; onEdit: (pet: NenPetRow) => void }) {
+  return (
+    <DataTable className={styles.table}>
+      <thead>
+        <TableHeadRow className={styles.headRow} data-table-layout="columns">
+          <Th className={styles.colPet}>ペット</Th>
+          <Th className={styles.colOwner}>飼い主</Th>
+          <Th className={styles.colAge}>年齢</Th>
+          <Th className={styles.colWeight}>体重</Th>
+          <Th className={styles.colFeed}>今日の目安</Th>
+          <Th className={styles.colNeutered}>避妊去勢</Th>
+          <Th className={styles.colActivity}>運動量</Th>
+          <Th className={styles.colProduct}>主食</Th>
+          <Th className={styles.colUpdated}>体重の更新</Th>
+          <Th className={styles.colMenu}><span className="sr-only">操作</span></Th>
+        </TableHeadRow>
+      </thead>
+      <tbody>
+        {items.map((pet) => (
+          <PetRow key={pet.id} pet={pet} canEdit={canEdit} onEdit={() => onEdit(pet)} />
+        ))}
+      </tbody>
+    </DataTable>
   )
 }
 

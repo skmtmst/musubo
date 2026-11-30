@@ -4,6 +4,7 @@ import type { Env } from '../worker-env.js';
 import type { AuthenticatedStaff } from '../middleware/auth/principal/auth.js';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import { seedRestaurantFixture } from '../test-utils/restaurant-fixture.js';
+import { useSqliteClock } from '../test-utils/sqlite-clock.js';
 import { restaurantTest } from './restaurant-test.js';
 import { tzDateStr } from '../services/availability.js';
 import { restaurantCivilTime } from '../services/restaurant-booking.js';
@@ -111,6 +112,7 @@ it('店に絞られたアカウントから同じ統括の別店舗を読ませ�
 it('受付設定を残しながら現在の予約リンク、公開ボタン、空き枠を別に確認する', async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-11-25T01:00:00Z'));
+  useSqliteClock(database.raw, () => new Date());
   hours();
   googleHours();
   const now = new Date();

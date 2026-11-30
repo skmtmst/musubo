@@ -69,7 +69,7 @@ describe('MJoJR メニュー管理のV8', () => {
   it('編集ページの右の説明は、決済のつなぎ方を利用者向けの言葉で伝える', async () => {
     render(<MenuEditV8 />)
     await screen.findByDisplayValue('秋の鹿肉コース')
-    const card = screen.getByRole('heading', { name: '決済をつないでいない店のとき' }).closest('section')
+    const card = screen.getByRole('heading', { name: 'お支払いをつないでいないとき' }).closest('section')
     expect(card?.textContent).toContain('「お支払いをつなぐ」')
     expect(document.body.textContent).not.toContain('押せない形にしない')
   })

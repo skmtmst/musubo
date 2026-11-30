@@ -9,6 +9,16 @@ const entry:ReservationBoardEntry={id:'r',kind:'seats',version:4,scopeId:'s',sta
 const resources=[{id:'t1',label:'T1',capacity:2,active:true},{id:'t2',label:'T2',capacity:2,active:true}]
 afterEach(()=>{cleanup();vi.restoreAllMocks()})
 describe('共通盤の操作',()=>{
+ it('人の予約の軸は受け持ちを「担当」と呼び、スタッフとは書かない',()=>{
+  const person={...entry,kind:'people' as const,resourceIds:['p1'],resourceLabel:'佐々木'}
+  for(const singleRowToolbar of [false,true]){
+   const view=render(<ReservationBoard kind="people" axis="resource" singleRowToolbar={singleRowToolbar} entries={[person]} resources={[{id:'p1',label:'佐々木',capacity:1,active:true}]} onOpen={()=>{}} onAxis={()=>{}} dates={['2027-02-01']}/>)
+   const axis=view.container.querySelector('[aria-label="予約の軸"]')!
+   expect(axis.textContent).toContain('時間×担当')
+   expect(axis.textContent).not.toContain('スタッフ')
+   view.unmount()
+  }
+ })
  it('表示軸を切り替えても詳細欄の入力を保つ',()=>{
   const renderBody=(body:React.ReactNode)=><section>{body}<input aria-label="詳細メモ" /></section>
   const props={entries:[entry],resources,onOpen:()=>{},onAxis:()=>{},renderBody,dates:['2027-02-01']}

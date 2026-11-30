@@ -7,6 +7,7 @@ import type { MusuboLineAdditionPending, MusuboLineAdditionState, MusuboLineAddi
 import PageHeader from '@/components/shared/page-header'
 import Card from '@/components/shared/card'
 import Button from '@/components/shared/button'
+import Checkbox from '@/components/shared/checkbox'
 import Notice from '@/components/shared/notice'
 import ListState from '@/components/shared/list-state'
 import StepUpPrompt, { isStepUpRequired, type StepUpRequest } from '@/components/step-up-prompt'
@@ -54,6 +55,7 @@ function MusuboLineAdditionPage({ target }: { target?: MusuboLineAdditionTarget 
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'failed' | 'unavailable'>('loading')
   const [retryCount, setRetryCount] = useState(0)
   const [busy, setBusy] = useState(false)
+  const [agreed, setAgreed] = useState(false)
   const [error, setError] = useState('')
   const [stepUp, setStepUp] = useState<StepUpRequest | null>(null)
   const busyLock = useRef(false)
@@ -198,9 +200,10 @@ function MusuboLineAdditionPage({ target }: { target?: MusuboLineAdditionTarget 
           <li>決済成功後に新しいLINEを有効化</li>
         </ol>
         <p className={styles.explanation}>カード情報はStripeで扱い、musuboには保存しません。</p>
+        {!pending?.canConnect && <Checkbox checked={agreed} onCheckedChange={setAgreed}>追加料金と、カードへの請求に同意します</Checkbox>}
         <div className={styles.actions}>
           {pending?.canConnect ? <Button href="/accounts/new">LINE接続へ</Button>
-            : <Button type="button" busy={busy} onClick={() => void acceptAddition()}>確認してLINE接続へ</Button>}
+            : <Button type="button" busy={busy} disabled={!agreed} disabledReason={agreed ? null : '同意にチェックを入れると進めます'} onClick={() => void acceptAddition()}>確認してLINE接続へ</Button>}
         </div>
       </Card>
     </div>

@@ -21,7 +21,9 @@ const calls = vi.hoisted(() => ({
 }))
 vi.mock('@/lib/api', async original => {
   const actual = await original<typeof import('@/lib/api')>()
-  return { ...actual, api: { ...actual.api, staff: { ...actual.api.staff, me: calls.me }, lineAccounts: {
+  return { ...actual, api: { ...actual.api, staff: { ...actual.api.staff, me: calls.me },
+    // 入口の追加料金の確認は、この試験の対象外（1個目として扱う）。実際の通信はしない。
+    musuboLineAddition: { ...actual.api.musuboLineAddition, get: async () => ({ success: false as const, error: '' }) }, lineAccounts: {
     ...actual.api.lineAccounts, connectCheck: calls.check, connect: calls.connect, registrationReceipt: calls.receipt, list: calls.list, registrationResume: calls.resume, get: calls.account,
   } } }
 })

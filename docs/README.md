@@ -26,6 +26,7 @@
 - [EC連携の未対応の出来事の反映履歴](release-log/unreleased/259-kenta-ec-unknown-event.md)（説明・2026-11-27確認）
 - [流入経路の注文状態の反映履歴](release-log/unreleased/260-kenta-inflow-order-status.md)（説明・2026-11-27確認）
 - [運営の操作履歴の表示の反映履歴](release-log/unreleased/263-kenta-ops-audit-unknown.md)（説明・2026-11-27確認）
+- [契約先の請求状態の表示の反映履歴](release-log/unreleased/265-kenta-tenant-billing-unknown.md)（説明・2026-11-27確認）
 - [面談・飲食店の予約一覧の修正履歴](release-log/unreleased/86-kenta-1360.md)
 - [開発用の説明の古い参照を修正](release-log/unreleased/151-kenta-q04-refs.md)
 
@@ -502,6 +503,7 @@
 ## 反映履歴
 
 - [統括の一斉配信の停止と再送の競合](release-log/unreleased/50-kenta-hq-stop-claims.md) — 統括の一斉配信の停止と再送の競合の履歴。確認 2026-11-13。
+- [運用の決まりと受けた訂正の記録を今の進め方に合わせる](release-log/unreleased/229-kenta-train-docs-1125.md) — 反映履歴、確認 2026-11-25。
 - [成果地点の数えない条件の修正履歴](release-log/unreleased/280-kenta-fix278-exclusion-1129.md)（説明・2026-11-29確認）
 
 - [AI の操作の記録の直し（アカウント・ページ送り・店ごとの絞り込み）の反映履歴](release-log/unreleased/286-kenta-qa-fix-ailog-1129.md)
@@ -525,6 +527,10 @@
 - [#303 の反映履歴](release-log/unreleased/303-kenta-style-available.md)
 
 - [列車1130 の反映履歴](release-log/unreleased/304-kenta-train-1130.md)
+- [開店準備ガイドのリッチメニューに店舗地図を設定](release-log/unreleased/309-masato-guide-google-maps.md) — 反映履歴、確認 2026-11-30。
+
+- [2個目以降のLINE追加で先に追加料金を確認する](release-log/unreleased/308-masato-line-addition-entry.md) — 反映履歴、確認 2026-11-30。
+- [#312 の反映履歴](release-log/unreleased/312-kenta-guide-load.md)
 
 - [見回りの画面の直し（写真の代わり表示・紹介案件の必須）の反映履歴](release-log/unreleased/282-kenta-qa-fix-screens-1129.md)
 
@@ -539,6 +545,9 @@
 - [時刻で落ちる試験を直した反映履歴](release-log/unreleased/299-kenta-time-flaky.md)
 
 - [#305 の反映履歴](release-log/unreleased/305-kenta-pet-photo.md)
+- [#306 の反映履歴](release-log/unreleased/306-kenta-analytics-speed.md)
+- [列車1130b の反映履歴](release-log/unreleased/307-kenta-train-1130b.md)
+- [#311 の反映履歴](release-log/unreleased/311-kenta-google-review-reply.md)
 
 - [見回りの画面の直し3（運営の監査・機能オフの案内・切れる文字・店を選ぶ案内・見本の名前）の反映履歴](release-log/unreleased/290-kenta-qa-fix-screens3-1129.md)
 - [Instagramの別タブ接続と設定画面の自動更新の反映履歴](release-log/unreleased/292-masato-instagram-tab-connection.md)
@@ -623,10 +632,13 @@
 
 - [更新履歴の取り込みの印を消す](release-log/unreleased/161-kenta-release-log-markers.md) — 反映履歴、確認 2026-11-22。
 
+- [送る前の人数確認を確実にする](release-log/unreleased/173-kenta-c16-send-guard.md)
+
 - [複数アカウント配信の再送時の重複を防止](release-log/unreleased/146-kenta-a21-multi-resend.md) — 反映履歴、確認 2026-11-21。
 
 - [開店準備の接続・コース入力・再開](release-log/unreleased/148-masato-first-guide-recheck.md) — 反映履歴、確認 2026-11-21。
 - [LINE接続の自動更新](release-log/unreleased/152-masato-line-token-auto-renew.md) — 反映履歴、確認 2026-11-22。
+- [自動確認で見本のデータを読み込みと取り違える問題を修正](release-log/unreleased/106-kenta-quality-guard-mock.md) — 反映履歴、確認 2026-11-17。
 
 - [開店準備の確認と保存の手順](release-log/unreleased/143-masato-first-steps-recovery.md)
 
@@ -658,6 +670,7 @@
 - [機能停止中のSNS接続一覧表示](release-log/unreleased/228-masato-instagram-list-settings.md) — 反映履歴、確認 2026-11-24。
 
 - [自動確認の動作への置き換え](release-log/unreleased/112-kenta-q02b-b8.md) — 実際の動きで確かめる試験の履歴。確認 2026-11-18。
+- [成果の一覧を画面の崩れの見張りに入れる](release-log/unreleased/49-kenta-conversions-guard.md) — 成果の一覧を画面の崩れの見張りに入れるの履歴。確認 2026-11-13。
 
 - [SNS連携で残る3つの口の決まり](release-log/unreleased/120-kenta-sns-multilink-ports.md) — 反映履歴、確認 2026-11-18。
 

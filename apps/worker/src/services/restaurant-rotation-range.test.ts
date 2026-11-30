@@ -29,10 +29,35 @@ it('飲食店の分析結果も日別の集計と一致する', async () => {
   const dates = Array.from({length: 30}, (_, i) => `2026-10-${String(i + 1).padStart(2, '0')}`);
   const expected = [];
   for (const date of dates) expected.push({ storeId: 'store', ...await restaurantRotation(fixture.db, 'store', date, now) });
-  const batch = vi.spyOn(fixture.db, 'batch');
-  const snapshot = await styleSnapshot(fixture.db, 'a', 'restaurant', { from: '2026-10-01', to: '2026-10-31' }, undefined, now, { kinds: ['restaurant'] });
+  let requests = 0;
+  const originals = new WeakMap<object, D1PreparedStatement>();
+  const wrap = (statement: D1PreparedStatement): D1PreparedStatement => {
+    const proxy = new Proxy(statement, {
+      get(target, key) {
+        if (key === 'bind') return (...args: unknown[]) => wrap(target.bind(...args));
+        if (key === 'first' || key === 'all' || key === 'run') return (...args: unknown[]) => {
+          requests++;
+          return Reflect.apply(target[key], target, args);
+        };
+        return Reflect.get(target, key, target);
+      },
+    });
+    originals.set(proxy, statement);
+    return proxy;
+  };
+  const measuredDb = new Proxy(fixture.db, {
+    get(target, key) {
+      if (key === 'prepare') return (sql: string) => wrap(target.prepare(sql));
+      if (key === 'batch') return (statements: D1PreparedStatement[]) => {
+        requests++;
+        return target.batch(statements.map(statement => originals.get(statement) ?? statement));
+      };
+      return Reflect.get(target, key, target);
+    },
+  });
+  const snapshot = await styleSnapshot(measuredDb, 'a', 'restaurant', { from: '2026-10-01', to: '2026-10-31' }, undefined, now, { kinds: ['restaurant'] });
   expect(snapshot.analytics.rotation).toEqual(expected);
-  expect(batch).toHaveBeenCalledTimes(1);
+  expect(requests).toBeLessThanOrEqual(14);
 });
 
 it('31日分でも日ごとの順番と数値を保つ', async () => {

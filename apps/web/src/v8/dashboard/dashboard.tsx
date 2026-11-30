@@ -23,6 +23,7 @@ import { ReservationFormRepairNotices, setupSummary } from '@/v8/onboarding/publ
 import ListState from '@/components/shared/list-state'
 import { useStyleSetup } from '@/v8/onboarding/public/use-style-setup/index'
 import { useSetupWizard } from '@/v8/onboarding/public/setup-wizard/index'
+import { StyleChangeInline } from '@/v8/onboarding/public/style-entry/index'
 import type { AccountStyle, DashboardCardId } from '@line-crm/shared'
 import { Calendar,Image as ImageIcon,Inbox,Package,Plus,SlidersHorizontal } from 'lucide-react'
 import dynamic from 'next/dynamic'
@@ -372,7 +373,9 @@ export default function DashboardV8({ usageStyle, accountStyle = usageStyle ?? '
       {/* 未設定のボタンの警告の帯は出さない（承認済み Pen「はじめにやること08d_v04」でこの帯を削除）。 */}
       {starterRetry}
       {showOnboarding ? <FirstStepsCard
+        styleEntry={<StyleChangeInline state={setup.data?.state} error={setup.error} onRetry={setup.reload} />}
         onRetry={start.reload} summary={onboardingSummary} keepVisible={keepOnboarding} readOnly={role === 'viewer'} folded={start.folded} onToggle={start.toggle} guide={start.guide}
+        firstMessageInline={(setup.data?.state.style ?? accountStyle) === 'standard'}
         onRecheck={start.watchExpired ? start.rewatch : undefined}
         feedback={<>
           {start.error ? <FirstStepsFeedback error={start.error} onRetry={start.reload} /> : null}
@@ -449,6 +452,7 @@ export default function DashboardV8({ usageStyle, accountStyle = usageStyle ?? '
           summary={onboardingSummary}
           onStartGuide={() => { firstRunPopup.close(); start.guide.start() }}
           onClose={firstRunPopup.close}
+          styleEntry={<StyleChangeInline state={setup.data?.state} error={setup.error} onRetry={setup.reload} />}
         />
       ) : null}
       {wizard.dialog}

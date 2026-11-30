@@ -65,7 +65,7 @@ describe('予約経路タブの失敗表示と再試行', () => {
 
     await screen.findByText('高田誠')
     await screen.findByText(/予約の重なりを確認できませんでした/)
-    expect(screen.getByText('重なりを確認できませんでした')).toBeTruthy()
+    expect(await screen.findByText('重なりを確認できませんでした')).toBeTruthy()
     expect(screen.queryByText('予約経路を読み込めませんでした')).toBeNull()
 
     const retryBtn = screen.getByRole('button', { name: 'もう一度読み込む' })
