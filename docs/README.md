@@ -502,6 +502,8 @@
 
 ## 反映履歴
 
+- [予約変更時の卓の重複案内](release-log/unreleased/87-kenta-table-dup.md) — 卓の重複理由と空き卓の案内の履歴。確認 2026-11-16。
+
 - [運用の決まりと受けた訂正の記録を今の進め方に合わせる](release-log/unreleased/229-kenta-train-docs-1125.md) — 反映履歴、確認 2026-11-25。
 
 - [成果地点の数えない条件の修正履歴](release-log/unreleased/280-kenta-fix278-exclusion-1129.md)（説明・2026-11-29確認）
