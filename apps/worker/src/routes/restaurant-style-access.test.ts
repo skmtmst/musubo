@@ -264,3 +264,52 @@ it('同じ統括でも別のLINEや店舗、セッションに残った別店舗
   expect((await request('/api/restaurant-test/seat-waitlist?account_id=restaurant&storeId=sibling-store')).status).toBe(400);
   expect((await request(`${snapshot}?account_id=restaurant`, { environment: 'production' })).status).toBe(404);
 });
+
+it('標準を選んだ店舗は店舗行があっても過去の飲食店にしない', async () => {
+  expect((await request('/api/dashboard/style?account_id=sibling', {
+    method: 'PUT', body: { expectedVersion: 0, style: 'standard', answers: { image: { mode: 'later' } } },
+  })).status).toBe(200);
+  expect((await request('/api/restaurant-test/stores?account_id=sibling')).status).toBe(404);
+  db.raw.exec(`INSERT INTO style_change_logs(id,line_account_id,action,after_json,created_at)
+    VALUES('bad-log','sibling','profile.save','{broken','now'),
+          ('deferred-log','sibling','profile.save','{"style":"restaurant","answers":{"style":{"mode":"later"}}}','now');
+    INSERT INTO account_style_preferences(line_account_id,style,answers_json)
+    VALUES('sibling','restaurant','{"style":{"mode":"later"}}')`);
+  expect((await request('/api/restaurant-test/stores?account_id=sibling')).status).toBe(404);
+});
+
+it('保存済み設定または選択履歴で過去の飲食予約を利用できる', async () => {
+  db.raw.exec(`INSERT INTO account_styles(line_account_id,style,selection_mode,selected_at,first_selected_at,answers_json,updated_at)
+    VALUES('restaurant','standard','configured','2026-01-01','2026-01-01','{}','2026-01-01');
+    INSERT INTO rt_reservations(id,store_id,source,customer_name,guest_count,starts_at,ends_at,status)
+    VALUES('legacy-res','own-store','phone','自店',2,'2026-11-29T01:00:00Z','2026-11-29T02:00:00Z','confirmed');`);
+  expect((await request('/api/restaurant-test/reservations/legacy-res?account_id=restaurant')).status).toBe(404);
+  db.raw.prepare(`INSERT INTO account_style_preferences(line_account_id,style,answers_json) VALUES('restaurant','restaurant',?)`)
+    .run(JSON.stringify({ style: { mode: 'configured', value: 'restaurant' } }));
+  expect((await request('/api/restaurant-test/reservations/legacy-res?account_id=restaurant')).status).toBe(200);
+  expect((await request('/api/restaurant-test/reservations/legacy-res?account_id=restaurant', {
+    method: 'PATCH', body: { expectedVersion: 1, note: '変更' },
+  })).status).toBe(200);
+  db.raw.exec(`DELETE FROM account_style_preferences WHERE line_account_id='restaurant';
+    INSERT INTO style_change_logs(id,line_account_id,action,before_json,created_at)
+    VALUES('legacy-log','restaurant','profile.save','{"style":"restaurant","selected_at":"2025-01-01"}','now')`);
+  expect((await request('/api/restaurant-test/reservations/legacy-res?account_id=restaurant')).status).toBe(200);
+  db.raw.exec(`DELETE FROM style_change_logs WHERE id='legacy-log';
+    INSERT INTO style_change_logs(id,line_account_id,action,after_json,created_at)
+    VALUES('selected-log','restaurant','profile.save','{"style":"restaurant","answers":{"style":{"mode":"configured","value":"restaurant"}}}','now')`);
+  expect((await request('/api/restaurant-test/reservations/legacy-res?account_id=restaurant')).status).toBe(200);
+});
+
+
+it('他店の記録や不正な変更履歴では過去の飲食店にしない', async () => {
+  db.raw.exec(`INSERT INTO account_styles(line_account_id,style,selection_mode,selected_at,first_selected_at,answers_json,updated_at)
+    VALUES('sibling','standard','configured','2026-01-01','2026-01-01','{}','2026-01-01');
+    INSERT INTO account_style_preferences(line_account_id,style,answers_json)
+    VALUES('restaurant','restaurant','{"style":{"mode":"configured","value":"restaurant"}}');
+    INSERT INTO style_change_logs(id,line_account_id,action,before_json,after_json,created_at) VALUES
+      ('other-log','restaurant','profile.save','{"style":"restaurant","selected_at":"2026-01-01","selection_mode":"configured"}',NULL,'now'),
+      ('broken-before','sibling','profile.save','{broken',NULL,'now'),
+      ('later-before','sibling','profile.save','{"style":"restaurant","selected_at":"2026-01-01","selection_mode":"later"}',NULL,'now');`);
+  expect((await request('/api/restaurant-test/stores?account_id=sibling')).status).toBe(404);
+  expect((await request('/api/restaurant-test/stores?account_id=restaurant')).status).toBe(404);
+});
