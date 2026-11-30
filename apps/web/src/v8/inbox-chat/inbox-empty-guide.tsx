@@ -3,10 +3,12 @@ import { Mail } from 'lucide-react'
 import { InstagramMark } from '@/components/shared/brand-marks'
 import Button from '@/components/shared/button';
 import ListState from '@/components/shared/list-state';
-import { permissionLockReason } from '@/components/shared/permission-lock';
+import { PERMISSION_LOCK_REASON, permissionLockReason } from '@/components/shared/permission-lock';
 import { type ChatListItem } from '@/lib/api';
 import { formatNumber } from '@/lib/format';
+import { readPermissionSessionSnapshot, SESSION_SNAPSHOT_CHANGED } from '@/lib/session-snapshot';
 import { canManageRole } from '@/lib/staff-role';
+import { useSyncExternalStore } from 'react';
 import { oldestAttentionTarget, type EmailInboxItem, type OldestAttentionTarget } from './inbox-model';
 
 /**
@@ -40,8 +42,15 @@ export function InboxChannelSetupGuide({
   )
 }
 
+const subscribeSession = (listener: () => void) => {
+  window.addEventListener(SESSION_SNAPSHOT_CHANGED, listener)
+  return () => window.removeEventListener(SESSION_SNAPSHOT_CHANGED, listener)
+}
+
+const readsImpersonation = () => readPermissionSessionSnapshot()?.impersonation?.mode === 'read'
+
 /**
- * 受信経路（Instagram・メール）の設定を開くボタン。管理できない人には押せない形と理由の吹き出しを出す。
+ * 受信経路（Instagram・メール）の設定を開くボタン。管理できない人と閲覧の代理ログイン中には押せない形と理由の吹き出しを出す。
  */
 export function InboxChannelSettingsButton({
   channel,
@@ -52,8 +61,11 @@ export function InboxChannelSettingsButton({
   staffRole: string | null
   onOpenSettings: (href: string) => void
 }) {
-  const canManage = canManageRole(staffRole)
-  const lockedReason = staffRole !== null ? permissionLockReason(staffRole, canManage, 'manager') : undefined
+  const readingImpersonation = useSyncExternalStore(subscribeSession, readsImpersonation, () => false)
+  const canManage = canManageRole(staffRole) && !readingImpersonation
+  const lockedReason = readingImpersonation
+    ? PERMISSION_LOCK_REASON.impersonation
+    : staffRole !== null ? permissionLockReason(staffRole, canManage, 'manager') : undefined
   const isInstagram = channel === 'instagram'
   const href = isInstagram ? '/settings/sns#instagram' : '/settings/sns'
   return (

@@ -175,7 +175,7 @@ function MobileTalkThread() {
 
   /* 会話の指定は PC と同じ照合を通す（いま選んでいるアカウントの相手でなければ開かない）。 */
   const { deepLinkNotice, setDeepLinkNotice, deepLinkIdRef } = useInboxDeepLink({
-    params, setSelectedChatId, setSelectedThreadId, accountsLoading, emailInboxEnabled: false, selectedAccountId, router, channel: 'line', savedViewParam: '',
+    params, setSelectedChatId, setSelectedThreadId, accountsLoading, emailInboxEnabled: false, selectedAccountId, router, channel: 'line', savedViewParam: '', emailListReady: false, deepLinkThreadInList: false,
   })
 
   const draft = useInboxDraft({ selectedAccountId, selectedChatId })
