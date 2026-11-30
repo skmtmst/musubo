@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { precheckChoice } from '@/test-utils/precheck-choice'
 import React, { act, Children, StrictMode, type ComponentProps } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -91,10 +92,10 @@ beforeEach(() => {
 afterEach(() => { cleanup(); forgetStaffIdentity(); vi.restoreAllMocks() })
 
 function advanceToConfirmation() {
-  fireEvent.click(screen.getByRole('radio', { name: 'はい、あります' }))
-  fireEvent.click(screen.getByRole('radio', { name: 'いいえ、引き継ぎません' }))
-  fireEvent.click(screen.getByRole('radio', { name: '使っていません' }))
-  fireEvent.click(screen.getByRole('button', { name: '次へ', exact: true }))
+  fireEvent.click(precheckChoice('q1', 'はい'))
+  fireEvent.click(precheckChoice('q2', 'いいえ'))
+  fireEvent.click(precheckChoice('q4', 'いいえ'))
+  fireEvent.click(screen.getByRole('button', { name: 'LINE接続へ進む' }))
   const fill = (id: string, value: string) => fireEvent.change(document.getElementById(id)!, { target: { value } })
   const next = () => fireEvent.click(screen.getByRole('button', { name: '次のステップへ' }))
   fill('v8-channel-id', '1234567890'); fill('v8-channel-secret', 'a'.repeat(32)); next()
@@ -352,7 +353,7 @@ it.each([['owner-b', 'tenant-a'], ['owner-a', 'tenant-b']] as const)('本人・�
 it('StrictModeでも接続確認の操作で一度だけ照合する', async () => {
   calls.me.mockResolvedValue({ success: true, data: readStaffIdentity()! })
   render(<StrictMode><AccountRegisterV8 /></StrictMode>)
-  await screen.findByRole('radio', { name: 'はい、あります' })
+  await waitFor(() => precheckChoice('q1', 'はい'))
   advanceToConfirmation()
   expect(calls.check).not.toHaveBeenCalled()
   await checkConnection()

@@ -201,7 +201,7 @@ export default function Step2Connect({
             </div>
           </Card>
           <Notice tone="warn" heading={<>すでにほかのツールのURLが入っているとき</>}>
-            <p>Webhook URL の欄に別の配信ツールのURLが入っている場合、あとの「接続チェック」で musubo のURLに書きかわり、そのツールの受信は止まります。使い続けたいときは、ここで「途中保存して閉じる」を押して、既存のWebhook URLを別途保存してから進めてください。</p>
+            <p>Webhook URL の欄に別の配信ツールのURLが入っている場合、あとの「接続チェック」で musubo のURLに書きかわり、そのツールの受信は止まります。使い続けたいときは、ここで「保存して閉じる」を押して、既存のWebhook URLを別途保存してから進めてください。</p>
           </Notice>
           <div className={styles.field}>
             <p className={styles.groupLabel}>設定手順の確認</p>
