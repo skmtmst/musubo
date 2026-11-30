@@ -10,7 +10,7 @@ import { api } from '@/lib/api'
 import { usePreparingDialog } from '@/components/shared/preparing-dialog'
 
 export type InboxTabChannel = 'all' | 'line' | 'instagram' | 'email'
-export type UnconfiguredInboxChannel = 'instagram' | 'email' | null
+export type UnconfiguredInboxChannel = 'instagram' | null
 type Connection = 'idle' | 'loading' | 'connected' | 'disconnected' | 'error'
 
 export function useInboxChannelTabs() {
@@ -68,19 +68,16 @@ export function useInboxChannelTabs() {
 
   const emailError = requestedEmail && !loading && Boolean(selectedAccountId)
     && (Boolean(error) || !selectedAccount || selectedAccount.emailInboxEnabled === undefined)
-  const emailDisconnected = requestedEmail && !loading && Boolean(selectedAccountId)
-    && !error && Boolean(selectedAccount) && selectedAccount?.emailInboxEnabled === false
 
   useEffect(() => {
     if (emailError) setMessage('メールの接続状態を読み込めませんでした。')
   }, [emailError])
 
+  // 店を選んでいるメールは、未設定の店でも設定ボタンを出さず 0 件＋統括への案内にそろえる。
   const unconfiguredChannel: UnconfiguredInboxChannel =
     requestedInstagram && connection === 'disconnected'
       ? 'instagram'
-      : emailDisconnected
-        ? 'email'
-        : null
+      : null
 
   const current: InboxTabChannel =
     requested === 'line'
@@ -102,8 +99,11 @@ export function useInboxChannelTabs() {
     }
     if (channel === 'email') {
       if (error) { setMessage('メールの接続状態を読み込めませんでした。'); return }
-      if (loading || !selectedAccountId) { setMessage('接続状態を確認しています。'); return }
-      if (!selectedAccount || selectedAccount.emailInboxEnabled === undefined) { setMessage('メールの接続状態を読み込めませんでした。'); return }
+      if (loading) { setMessage('接続状態を確認しています。'); return }
+      if (selectedAccountId && (!selectedAccount || selectedAccount.emailInboxEnabled === undefined)) {
+        setMessage('メールの接続状態を読み込めませんでした。')
+        return
+      }
       select('email')
       return
     }

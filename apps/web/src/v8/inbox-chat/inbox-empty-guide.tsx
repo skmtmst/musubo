@@ -1,5 +1,4 @@
 'use client'
-import { Mail } from 'lucide-react'
 import { InstagramMark } from '@/components/shared/brand-marks'
 import Button from '@/components/shared/button';
 import ListState from '@/components/shared/list-state';
@@ -12,7 +11,7 @@ import { useSyncExternalStore } from 'react';
 import { oldestAttentionTarget, type EmailInboxItem, type OldestAttentionTarget } from './inbox-model';
 
 /**
- * 未設定の受信経路（Instagram・メール）を選んだときの中央案内。
+ * 未設定の受信経路（Instagram）を選んだときの中央案内。
  * 通常の未選択案内と同じ ListState の型で表示し、設定画面へ誘導する。
  * 権限が足りない人にはボタンを隠さず、共通の押せない表示と理由の吹き出しを付ける。
  */
@@ -21,22 +20,17 @@ export function InboxChannelSetupGuide({
   staffRole,
   onOpenSettings,
 }: {
-  channel: 'instagram' | 'email'
+  channel: 'instagram'
   staffRole: string | null
   onOpenSettings: (href: string) => void
 }) {
-  const isInstagram = channel === 'instagram'
   return (
     <ListState
       kind="empty"
       emptyPreset="readonly"
-      icon={isInstagram ? <InstagramMark size={20} /> : <Mail aria-hidden="true" size={20} />}
-      title={isInstagram
-        ? 'Instagram をつなぐと、DM をここで読んで返せます'
-        : 'メールを設定すると、問い合わせメールをここで読んで返せます'}
-      description={isInstagram
-        ? '設定の SNS 連携から Instagram アカウントを接続すると、この受信箱で DM を確認・返信できます。'
-        : '設定からメール受信を有効にすると、この受信箱で問い合わせメールを確認・返信できます。'}
+      icon={<InstagramMark size={20} />}
+      title="Instagram をつなぐと、DM をここで読んで返せます"
+      description="設定の SNS 連携から Instagram アカウントを接続すると、この受信箱で DM を確認・返信できます。"
       action={<InboxChannelSettingsButton channel={channel} staffRole={staffRole} onOpenSettings={onOpenSettings} />}
     />
   )
@@ -50,14 +44,14 @@ const subscribeSession = (listener: () => void) => {
 const readsImpersonation = () => readPermissionSessionSnapshot()?.impersonation?.mode === 'read'
 
 /**
- * 受信経路（Instagram・メール）の設定を開くボタン。管理できない人と閲覧の代理ログイン中には押せない形と理由の吹き出しを出す。
+ * 受信経路（Instagram）の設定を開くボタン。管理できない人と閲覧の代理ログイン中には押せない形と理由の吹き出しを出す。
  */
 export function InboxChannelSettingsButton({
-  channel,
+  channel: _channel,
   staffRole,
   onOpenSettings,
 }: {
-  channel: 'instagram' | 'email'
+  channel: 'instagram'
   staffRole: string | null
   onOpenSettings: (href: string) => void
 }) {
@@ -66,17 +60,15 @@ export function InboxChannelSettingsButton({
   const lockedReason = readingImpersonation
     ? PERMISSION_LOCK_REASON.impersonation
     : staffRole !== null ? permissionLockReason(staffRole, canManage, 'manager') : undefined
-  const isInstagram = channel === 'instagram'
-  const href = isInstagram ? '/settings/sns#instagram' : '/settings/sns'
   return (
     <Button
       variant="primary"
       type="button"
       disabled={staffRole === null}
       lockedReason={lockedReason}
-      onClick={() => onOpenSettings(href)}
+      onClick={() => onOpenSettings('/settings/sns#instagram')}
     >
-      {isInstagram ? 'Instagram を設定する' : 'メールを設定する'}
+      Instagram を設定する
     </Button>
   )
 }

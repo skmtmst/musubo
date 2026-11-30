@@ -8,7 +8,9 @@ const state = vi.hoisted(() => ({
   connections: vi.fn(),
   query: '',
   error: null as string | null,
-  account: { id: 'a', emailInboxEnabled: false },
+  loading: false,
+  accountId: 'a' as string | null,
+  account: { id: 'a', emailInboxEnabled: false as boolean | undefined } as { id: string; emailInboxEnabled?: boolean } | null,
 }))
 
 vi.mock('next/navigation', () => ({
@@ -17,9 +19,9 @@ vi.mock('next/navigation', () => ({
 }))
 vi.mock('@/contexts/account-context', () => ({
   useAccount: () => ({
-    selectedAccountId: 'a',
+    selectedAccountId: state.accountId,
     selectedAccount: state.account,
-    loading: false,
+    loading: state.loading,
     error: state.error,
     refreshAccounts: vi.fn(),
   }),
@@ -31,7 +33,9 @@ beforeEach(() => {
   state.connections.mockReset()
   state.query = ''
   state.error = null
-  state.account.emailInboxEnabled = false
+  state.loading = false
+  state.accountId = 'a'
+  state.account = { id: 'a', emailInboxEnabled: false }
 })
 afterEach(cleanup)
 
@@ -73,7 +77,7 @@ it('接続済みInstagramのURLも一覧を保ち、共通の案内を開く', a
 })
 
 it('接続済みメールは会話の一覧へ切り替える', () => {
-  state.account.emailInboxEnabled = true
+  state.account = { id: 'a', emailInboxEnabled: true }
   render(<InboxChannelTabs />)
   fireEvent.click(screen.getByRole('tab', { name: 'メール' }))
   expect(state.push).toHaveBeenCalledWith(expect.stringContaining('channel=email'))
@@ -132,4 +136,53 @@ it('メールの取得失敗から媒体を戻すと古いエラー案内が消�
   state.error = null
   view.rerender(<InboxChannelTabs />)
   await waitFor(() => expect(screen.queryByText('メールの接続状態を読み込めませんでした。')).toBeNull())
+})
+
+it('統括（店を選ばない）でメールのタブを押すとURL条件を残してメールへ切り替える', () => {
+  state.accountId = null
+  state.account = null
+  state.query = 'sort=latest'
+  render(<InboxChannelTabs />)
+  fireEvent.click(screen.getByRole('tab', { name: 'メール' }))
+  expect(state.push).toHaveBeenCalledWith(expect.stringContaining('sort=latest&channel=email'))
+  expect(screen.queryByText('接続状態を確認しています。')).toBeNull()
+  expect(screen.queryByText('メールの接続状態を読み込めませんでした。')).toBeNull()
+})
+
+it('アカウント読み込み中はメールのタブを押しても切り替えず確認中を出す', () => {
+  state.loading = true
+  state.accountId = null
+  state.account = null
+  render(<InboxChannelTabs />)
+  fireEvent.click(screen.getByRole('tab', { name: 'メール' }))
+  expect(screen.getByText('接続状態を確認しています。')).toBeTruthy()
+  expect(state.push).not.toHaveBeenCalled()
+})
+
+it('統括でもアカウント取得失敗時はメールへ切り替えず読み直しを出す', () => {
+  state.accountId = null
+  state.account = null
+  state.error = 'offline'
+  render(<InboxChannelTabs />)
+  fireEvent.click(screen.getByRole('tab', { name: 'メール' }))
+  expect(screen.getByRole('button', { name: '読み直す' })).toBeTruthy()
+  expect(state.push).not.toHaveBeenCalled()
+})
+
+it('店を選んでいてメール接続状態が未確定なら切り替えず読み直しを出す', () => {
+  state.account = { id: 'a', emailInboxEnabled: undefined }
+  render(<InboxChannelTabs />)
+  fireEvent.click(screen.getByRole('tab', { name: 'メール' }))
+  expect(screen.getByText('メールの接続状態を読み込めませんでした。')).toBeTruthy()
+  expect(screen.getByRole('button', { name: '読み直す' })).toBeTruthy()
+  expect(state.push).not.toHaveBeenCalled()
+})
+
+it('統括でInstagramのタブを押すとLINEアカウント選択の案内を出し切り替えない', () => {
+  state.accountId = null
+  state.account = null
+  render(<InboxChannelTabs />)
+  fireEvent.click(screen.getByRole('tab', { name: 'Instagram' }))
+  expect(screen.getByText('LINE アカウントを選んでください。')).toBeTruthy()
+  expect(state.push).not.toHaveBeenCalled()
 })

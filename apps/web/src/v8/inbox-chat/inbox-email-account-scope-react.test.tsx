@@ -14,7 +14,9 @@ import { forgetSessionSnapshot } from '@/lib/session-snapshot'
 
 const fixture = vi.hoisted(() => ({
   accountId: 'store-a' as string | null,
+  emailInboxEnabled: true,
   params: new URLSearchParams('channel=email'),
+  push: vi.fn(),
 }))
 
 const net = vi.hoisted(() => ({
@@ -30,7 +32,7 @@ vi.mock('next/link', () => ({ default: () => null }))
 
 vi.mock('next/navigation', () => ({
   useSearchParams: () => fixture.params,
-  useRouter: () => ({ push: () => {}, replace: () => {}, refresh: () => {}, back: () => {}, forward: () => {}, prefetch: () => {} }),
+  useRouter: () => ({ push: fixture.push, replace: () => {}, refresh: () => {}, back: () => {}, forward: () => {}, prefetch: () => {} }),
   usePathname: () => '/chats',
 }))
 
@@ -44,7 +46,7 @@ vi.mock('@/components/support/email-thread', () => ({
 vi.mock('@/contexts/account-context', () => ({
   useAccount: () => ({
     selectedAccountId: fixture.accountId,
-    selectedAccount: fixture.accountId ? { id: fixture.accountId, name: fixture.accountId, emailInboxEnabled: true } : null,
+    selectedAccount: fixture.accountId ? { id: fixture.accountId, name: fixture.accountId, emailInboxEnabled: fixture.emailInboxEnabled } : null,
     accounts: [],
     loading: false,
   }),
@@ -86,7 +88,9 @@ let root: Root
 
 beforeEach(() => {
   fixture.accountId = 'store-a'
+  fixture.emailInboxEnabled = true
   fixture.params = new URLSearchParams('channel=email')
+  fixture.push.mockReset()
   net.supportCalls.length = 0
   net.held.clear()
   net.failing.clear()
@@ -167,6 +171,34 @@ describe('店を選んだ受信箱のメール', () => {
     expect(settingsButton()).toBeUndefined()
   })
 
+  it('メール未設定の店でも0件＋統括への案内になり、「メールを設定する」ボタンを出さない', async () => {
+    fixture.emailInboxEnabled = false
+    await render()
+    await settle()
+    expect(host.textContent).not.toContain(SHARED_SUBJECT)
+    expect(host.textContent).toContain(SCOPED_EMPTY)
+    expect(host.textContent).toContain(SCOPED_GUIDE)
+    expect(host.textContent).not.toContain('メールはまだ設定されていません')
+    expect(host.textContent).not.toContain('メールを設定すると、問い合わせメールをここで読んで返せます')
+    expect(settingsButton()).toBeUndefined()
+  })
+
+  it('狭い幅でもメール未設定の店に「メールを設定する」を出さず、0件＋統括への案内にする', async () => {
+    fixture.emailInboxEnabled = false
+    vi.stubGlobal('ResizeObserver', undefined)
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('1024') && !query.includes('1440'),
+      media: query,
+      addEventListener() {},
+      removeEventListener() {},
+    }))
+    await render()
+    await settle()
+    expect(host.textContent).toContain(SCOPED_EMPTY)
+    expect(host.textContent).toContain(SCOPED_GUIDE)
+    expect(settingsButton()).toBeUndefined()
+  })
+
   it('「すべて」のタブでも共有メールを混ぜない', async () => {
     fixture.params = new URLSearchParams('channel=all')
     await render()
@@ -178,6 +210,18 @@ describe('店を選んだ受信箱のメール', () => {
 })
 
 describe('統括（店を選ばない）の受信箱', () => {
+  it('「すべて」の画面からメールのタブを押すとメール一覧へ切り替えられる', async () => {
+    fixture.accountId = null
+    fixture.params = new URLSearchParams()
+    await render()
+    await settle()
+    const tab = Array.from(host.querySelectorAll('[role="tab"]')).find((el) => el.textContent?.trim() === 'メール') as HTMLElement | undefined
+    expect(tab).toBeTruthy()
+    await act(async () => { tab!.click() })
+    expect(fixture.push).toHaveBeenCalledWith(expect.stringContaining('channel=email'))
+    expect(host.textContent).not.toContain('接続状態を確認しています。')
+  })
+
   it('店の指定を付けずに読み、見る権限のある共有メールを出す', async () => {
     fixture.accountId = null
     await render()

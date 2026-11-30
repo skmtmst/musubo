@@ -455,7 +455,7 @@ test('未設定のInstagramタブでは右の欄に案内と設定ボタンを�
   expect(fixture.push).toHaveBeenCalledWith('/settings/sns#instagram')
 })
 
-test('未設定のメールタブでも設定画面へ飛ばず右の欄にメール設定の案内を出す', async () => {
+test('未設定の店でメールタブを開いても0件＋統括への案内になり、設定ボタンを出さない', async () => {
   vi.stubGlobal('ResizeObserver', undefined)
   vi.stubGlobal('matchMedia', (query: string) => ({
     matches: query.includes('1440') || query.includes('1024'),
@@ -471,10 +471,11 @@ test('未設定のメールタブでも設定画面へ飛ばず右の欄にメ�
   }
   await act(async () => root.render(<ChatsPage />))
   const talkPane = () => document.querySelector<HTMLElement>('[data-inbox-v4="talk-pane"]')!
-  await eventually(() => expect(talkPane().textContent).toContain('メールを設定すると、問い合わせメールをここで読んで返せます'))
-  expect(list().textContent).toContain('メールはまだ設定されていません')
-  const setupButton = [...talkPane().querySelectorAll('button')].find((b) => b.textContent?.includes('メールを設定する'))
-  expect(setupButton).toBeTruthy()
-  await act(async () => { setupButton!.click() })
-  expect(fixture.push).toHaveBeenCalledWith('/settings/sns')
+  await eventually(() => expect(state('empty')?.textContent).toContain('この店で選べるメールはまだありません'))
+  expect(state('empty')?.textContent).toContain('共有のメールは、店を選ばない統括の受信箱で見られます。')
+  expect(list().textContent).not.toContain('メールはまだ設定されていません')
+  expect(talkPane().textContent).not.toContain('メールを設定すると、問い合わせメールをここで読んで返せます')
+  const setupButton = [...host.querySelectorAll('button')].find((b) => b.textContent?.includes('メールを設定する'))
+  expect(setupButton).toBeUndefined()
+  expect(fixture.push).not.toHaveBeenCalled()
 })
