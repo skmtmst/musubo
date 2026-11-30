@@ -118,11 +118,31 @@ hqMusuboLineResumption.get('/api/hq/billing/musubo/resumption/complete',
     try {
       return c.json({ success: true,
         data: await getMusuboLineResumptionComplete(c.env, tenantId) });
-    } catch {
-      const billing = await getMusuboTenantBilling(c.env.DB, tenantId).catch(() => null);
-      const code = billing && (billing.resumption_requested_at || billing.resumed_at)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      if (message === 'Unpaid resumption cannot be complete'
+        || message === 'Next charge date is unavailable') {
+        return c.json({ success: false, code: 'MUSUBO_RESUMPTION_PRECONDITION_UNMET',
+          error: '利用再開の決済結果を確認しています。時間をおいて読み直してください' }, 409);
+      }
+      if (message === 'Confirmed resumption is unavailable') {
+        try {
+          const billing = await getMusuboTenantBilling(c.env.DB, tenantId);
+          const code = billing && (billing.resumption_requested_at || billing.resumed_at)
+            ? 'MUSUBO_RESUMPTION_PAYMENT_PENDING'
+            : 'MUSUBO_RESUMPTION_PRECONDITION_UNMET';
+          return c.json({ success: false, code,
+            error: '利用再開の決済結果を確認しています。時間をおいて読み直してください' }, 409);
+        } catch {
+          return c.json({ success: false, code: 'MUSUBO_RESUMPTION_TEMPORARY_UNAVAILABLE',
+            error: '利用再開の決済結果を確認しています。時間をおいて読み直してください' }, 409);
+        }
+      }
+      const code = message === 'Resumption payment is unconfirmed'
+        || message === 'Resumption invoice is unavailable'
+        || message === 'Resumption payment is unavailable'
         ? 'MUSUBO_RESUMPTION_PAYMENT_PENDING'
-        : 'MUSUBO_RESUMPTION_PRECONDITION_UNMET';
+        : 'MUSUBO_RESUMPTION_TEMPORARY_UNAVAILABLE';
       return c.json({ success: false, code,
         error: '利用再開の決済結果を確認しています。時間をおいて読み直してください' }, 409);
     }

@@ -127,6 +127,35 @@ describe('統括料金 GET 409 のエラーコード分離', () => {
     });
   });
 
+  it('再開の決済結果：DBの取り直しが一時失敗したときは前提不足にせず一時不可コードを返す', async () => {
+    const empty = createTestD1();
+    let calls = 0;
+    const flakyDb = {
+      prepare: (sql: string) => {
+        calls += 1;
+        if (calls >= 2) throw new Error('D1 temporary failure on retry read');
+        return empty.db.prepare(sql);
+      },
+    } as unknown as D1Database;
+    const resRetryFail = await makeApp(flakyDb)('/api/hq/billing/musubo/resumption/complete');
+    expect(calls).toBe(2);
+    expect(resRetryFail.status).toBe(409);
+    expect(await resRetryFail.json()).toMatchObject({
+      success: false,
+      code: 'MUSUBO_RESUMPTION_TEMPORARY_UNAVAILABLE',
+    });
+
+    const brokenDb = {
+      prepare: () => { throw new Error('D1 temporary failure'); },
+    } as unknown as D1Database;
+    const resFirstFail = await makeApp(brokenDb)('/api/hq/billing/musubo/resumption/complete');
+    expect(resFirstFail.status).toBe(409);
+    expect(await resFirstFail.json()).toMatchObject({
+      success: false,
+      code: 'MUSUBO_RESUMPTION_TEMPORARY_UNAVAILABLE',
+    });
+  });
+
   it('最後のLINE利用終了：契約なしは前提不足コード、DB一時失敗は一時不可コードを返す', async () => {
     const empty = createTestD1();
     const resEmpty = await makeApp(empty.db)('/api/hq/billing/musubo/last-line-end');
