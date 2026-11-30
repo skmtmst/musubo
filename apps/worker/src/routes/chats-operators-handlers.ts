@@ -1,3 +1,4 @@
+import { parseInboxAccountQuery } from '../lib/inbox-account-query.js';
 import { assigneeFilter } from '../services/chat-assignees.js';
 import { listChatAssignees } from '../services/chat-assignees.js';
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
@@ -95,7 +96,9 @@ export const get__api_chats_quick_counts_6 = async (c: Context<Env, "/api/chats/
     if (channel !== 'all' && channel !== 'line' && channel !== 'email') {
       return c.json({ success: false as const, error: 'invalid_channel' }, 400);
     }
-    const lineAccountId = c.req.query('lineAccountId') ?? undefined;
+    const parsedAccount = parseInboxAccountQuery(key => c.req.query(key));
+    if (!parsedAccount.ok) return c.json({ success: false, error: 'LINEアカウントを確認してください' }, 400);
+    const lineAccountId = parsedAccount.accountId;
     const query = (c.req.query('q') ?? '').trim().slice(0, 200);
     const scope = await getVisibleLineAccountScope(c.env.DB, staff);
     if (lineAccountId && !scope.allowedAccountIds.includes(lineAccountId)) {

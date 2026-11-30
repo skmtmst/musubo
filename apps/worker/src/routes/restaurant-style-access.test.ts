@@ -299,3 +299,17 @@ it('保存済み設定または選択履歴で過去の飲食予約を利用で�
     VALUES('selected-log','restaurant','profile.save','{"style":"restaurant","answers":{"style":{"mode":"configured","value":"restaurant"}}}','now')`);
   expect((await request('/api/restaurant-test/reservations/legacy-res?account_id=restaurant')).status).toBe(200);
 });
+
+
+it('他店の記録や不正な変更履歴では過去の飲食店にしない', async () => {
+  db.raw.exec(`INSERT INTO account_styles(line_account_id,style,selection_mode,selected_at,first_selected_at,answers_json,updated_at)
+    VALUES('sibling','standard','configured','2026-01-01','2026-01-01','{}','2026-01-01');
+    INSERT INTO account_style_preferences(line_account_id,style,answers_json)
+    VALUES('restaurant','restaurant','{"style":{"mode":"configured","value":"restaurant"}}');
+    INSERT INTO style_change_logs(id,line_account_id,action,before_json,after_json,created_at) VALUES
+      ('other-log','restaurant','profile.save','{"style":"restaurant","selected_at":"2026-01-01","selection_mode":"configured"}',NULL,'now'),
+      ('broken-before','sibling','profile.save','{broken',NULL,'now'),
+      ('later-before','sibling','profile.save','{"style":"restaurant","selected_at":"2026-01-01","selection_mode":"later"}',NULL,'now');`);
+  expect((await request('/api/restaurant-test/stores?account_id=sibling')).status).toBe(404);
+  expect((await request('/api/restaurant-test/stores?account_id=restaurant')).status).toBe(404);
+});

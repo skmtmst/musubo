@@ -85,6 +85,29 @@ describe('GET /api/chats/quick-counts (INBOX-09)', () => {
     expect(all.body.data?.email.all).toBe(2);
   });
 
+  test('店の指定名と入力の検査を受信箱とそろえる', async () => {
+    seedLine('visible', { age: 2 * 3600_000 });
+    seedEmail('shared', { age: 2 * 3600_000 });
+    for (const key of ['account_id', 'accountId', 'lineAccountId', 'line_account_id']) {
+      expect((await counts({ [key]: ' account-a ' })).body.data).toMatchObject({ all: 1, reply: 1, overdue: 1, email: { all: 0 } });
+      expect((await counts({ [key]: '' })).status).toBe(400);
+      expect((await counts({ [key]: '   ' })).status).toBe(400);
+    }
+    expect((await counts({ account_id: 'account-a', lineAccountId: 'account-a' })).status).toBe(200);
+    expect((await counts({ accountId: 'account-a', line_account_id: 'account-b' })).status).toBe(400);
+    expect((await counts({ account_id: 'account-a', lineAccountId: '' })).status).toBe(400);
+  });
+
+  test('店を選ぶと別の店と未割り当てのLINEを数えない', async () => {
+    db.raw.exec("INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret) VALUES('account-b','channel-b','別店','','')");
+    seedLine('own', { age: 2 * 3600_000 });
+    seedLine('other', { age: 2 * 3600_000 });
+    seedLine('unassigned', { age: 2 * 3600_000 });
+    db.raw.exec("UPDATE friends SET line_account_id='account-b' WHERE id='other'; UPDATE friends SET line_account_id=NULL WHERE id='unassigned'");
+    expect((await counts({ lineAccountId: 'account-a' })).body.data).toMatchObject({ all: 1, reply: 1, overdue: 1 });
+    expect((await counts()).body.data).toMatchObject({ all: 3, reply: 3, overdue: 3 });
+  });
+
   test('メールを見られない担当者の件数にはメールが入らない', async () => {
     seedLine('line-unread', {});
     seedEmail('mail-unread', {});
