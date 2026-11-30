@@ -72,7 +72,7 @@
   white-space: nowrap;
 }
 
-/* この30日（右寄せ）。2行目は小さく。 */
+/* 過去30日（右寄せ）。2行目は小さく。 */
 .numMain {
   display: block;
   color: var(--color-ink);

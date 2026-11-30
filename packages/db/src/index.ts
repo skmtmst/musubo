@@ -5,6 +5,7 @@
  */
 export { jstNow, toJstString, isTimeBefore, jstDateString, nextDateString, nextVersionToken, MAX_LIST_LIMIT } from './utils';
 export { DEFAULT_TENANT_ID } from '@line-crm/shared';
+export { encodeScopedFriendLineUserId, normalizeFriendLineUserId } from './friend-account-identity';
 export {
   CredentialEncryptionKeyError, decryptCredential, encryptCredential,
 } from './credential-crypto';
@@ -127,7 +128,7 @@ export {
   createLineAccount, deactivateLineAccount, decryptLineAccountCredentials, getLineAccountArchiveBlockers, getLineAccountByChannelId, getLineAccountById,
   getLineAccountConnectionChecksByIdempotencyKey, getLineAccountCredentialHealth, getLineAccountListStats, getLineAccountScopeEntries, getLineAccountLoginChannels, getLineAccountTenantStatus, getLineAccounts,
   getLineAccountsByIds, isLineAccountTenantActive, listAutoSwitchedOutPoolAccounts, listLineAccountsWithTenantStatus, listSkippedDeliveries, recordPoolSwitchEvent,
-  recordSkippedDelivery, resolveLineCredential, restoreLineAccount, saveLineAccountConnectionChecks, setDefaultLineAccount, updateLineAccount,
+  recordSkippedDelivery, resolveLineCredential, restoreLineAccount, saveLineAccountConnectionChecks, saveRenewedLineAccessToken, setDefaultLineAccount, updateLineAccount,
   updateLineAccountFields, updateLineAccountOrder,
 } from './line-accounts';
 export type {
@@ -1096,7 +1097,7 @@ export type {
 } from './friend-bulk-runs';
 export {
   BANNER_GENERATION_STATUSES, BANNER_IMAGE_SOURCES, BANNER_MAX_REFERENCE_IMAGES, BANNER_MODES, BANNER_PERSON_OPTIONS, BANNER_QUALITIES,
-  BANNER_REFERENCE_MODES, bannerReferencesFromRow, countBannerImages, countRecentFailedBannerGenerations, createBannerGeneration, createBannerImage,
+  BANNER_REFERENCE_MODES, bannerGenerationWorkflowRef, bannerReferencesFromRow, countBannerImages, countRecentFailedBannerGenerations, createBannerGeneration, createBannerImage,
   createBannerImageDelivery, createBannerProject, getBannerGeneration, getBannerImage, getBannerImageDelivery, getBannerImageWithDetail,
   getBannerProject, getBannerStats, getBannerUsageThisMonth, getBannerUsageToday, isBannerReferenceMode, listBannerGenerations,
   listBannerImages, listBannerProjects, recordBannerUsage, touchBannerProject, updateBannerGenerationProgress, updateBannerImage,

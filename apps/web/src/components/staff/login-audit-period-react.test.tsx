@@ -3,7 +3,7 @@
  * #1052 STAFF-02: 操作記録の期間切替で、集計題・件数・タブ集計を
  * 取得成功した期間へそろえる。
  *
- *   - 「この30日」「過去90日」「すべての期間」で題と取得条件(from)が一致する
+ *   - 「過去30日」「過去90日」「すべての期間」で題と取得条件(from)が一致する
  *   - 読み込み中は、表示中の集計がどの期間のものかを保ったまま、
  *     切替中であることを補足に出す（旧期間の数を新期間の結果に見せない）
  *   - 取得失敗では前回の期間の集計をそのまま表示し、失敗したことを明記する
@@ -118,10 +118,10 @@ function daysAgo(value: string): number {
 }
 
 describe('操作記録の期間切替と集計題 (STAFF-02)', () => {
-  it('期間30日では「この30日の記録」と30日前からの取得条件になる', async () => {
+  it('期間30日では「過去30日の記録」と30日前からの取得条件になる', async () => {
     await render()
 
-    expect(host.textContent).toContain('この30日の記録')
+    expect(host.textContent).toContain('過去30日の記録')
     const from = lastRequestFrom()
     expect(from).toBeTruthy()
     expect(Math.abs(daysAgo(from!) - 30)).toBeLessThan(1)
@@ -138,7 +138,7 @@ describe('操作記録の期間切替と集計題 (STAFF-02)', () => {
     expect(from).toBeTruthy()
     expect(Math.abs(daysAgo(from!) - 90)).toBeLessThan(1)
     expect(host.textContent).toContain('過去90日の記録')
-    expect(host.textContent).not.toContain('この30日の記録')
+    expect(host.textContent).not.toContain('過去30日の記録')
     expect(host.textContent).toContain('7件')
   })
 
@@ -162,7 +162,7 @@ describe('操作記録の期間切替と集計題 (STAFF-02)', () => {
     await choosePeriod('過去90日')
 
     // まだ90日の結果は返っていない。表示中の集計は30日のものと分かる。
-    expect(host.textContent).toContain('この30日の記録')
+    expect(host.textContent).toContain('過去30日の記録')
     expect(host.textContent).toContain('過去90日の記録を読み込み中…')
 
     await act(async () => { pending.resolve(ok({ summary: summary({ periodDays: 90, total: 9 }), total: 9 })) })
@@ -180,7 +180,7 @@ describe('操作記録の期間切替と集計題 (STAFF-02)', () => {
 
     expect(host.textContent).toContain('入った記録を読み込めませんでした')
     // 「過去90日 0件」と読み違えないよう、前回（30日）の集計をそのまま示す。
-    expect(host.textContent).toContain('この30日の記録')
+    expect(host.textContent).toContain('過去30日の記録')
     expect(host.textContent).toContain('読み込みに失敗したため、前回の集計を表示しています')
     expect(host.textContent).toContain('3件')
   })
@@ -194,15 +194,15 @@ describe('操作記録の期間切替と集計題 (STAFF-02)', () => {
     await choosePeriod('過去90日')
 
     fixture.events.mockImplementationOnce(() => Promise.resolve(ok({ summary: summary({ periodDays: 30, total: 5 }), total: 5 })))
-    await choosePeriod('この30日')
+    await choosePeriod('過去30日')
     await settle()
-    expect(host.textContent).toContain('この30日の記録')
+    expect(host.textContent).toContain('過去30日の記録')
     expect(host.textContent).toContain('5件')
 
     // 遅れて届いた90日の応答は捨てる。題も件数も30日のまま。
     await act(async () => { slow90.resolve(ok({ summary: summary({ periodDays: 90, total: 99 }), total: 99 })) })
     await settle()
-    expect(host.textContent).toContain('この30日の記録')
+    expect(host.textContent).toContain('過去30日の記録')
     expect(host.textContent).toContain('5件')
     expect(host.textContent).not.toContain('99件')
     expect(host.textContent).not.toContain('過去90日の記録')
@@ -212,7 +212,7 @@ describe('操作記録の期間切替と集計題 (STAFF-02)', () => {
     await render()
 
     const trigger = document.querySelector('button[aria-label="期間で絞り込む"]') as HTMLButtonElement
-    expect(trigger.textContent).toContain('期間：この30日')
+    expect(trigger.textContent).toContain('期間：過去30日')
     expect(trigger.querySelector('[data-select-current]')?.getAttribute('data-filter-state')).toBe('active')
 
     fixture.events.mockImplementationOnce(() => Promise.resolve(ok({ summary: summary({ periodDays: null, total: 41 }), total: 41 })))

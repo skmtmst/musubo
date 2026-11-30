@@ -59,6 +59,11 @@
 /* 作成導線つきのとき（`fRgeK` の `a3d3Ku`）。設計は高さ40。 */
 .action {
   margin-top: 4px;
+  /* ボタンが2つ以上並ぶとき（もう一度読み込む＋機能設定を開く など）、くっつけずに 8 あける。 */
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-8);
 }
 
 /*

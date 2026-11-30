@@ -13,8 +13,10 @@
 /* 数の帯の寸法はKpiBandとKpiCardの共通値を使う。左右はカードと同じ内側へそろえる。 */
 .todayBand { margin: 0 var(--tpl-list-inset) var(--space-16); }
 /* 帯の上の「いつ時点か」の1行。文字は段の下の「更新」と同じ。 */
+.periodRow { display: flex; align-items: center; justify-content: space-between; gap: var(--space-8); margin: 0 var(--tpl-list-inset) var(--space-8); }
+.periodRow > :last-child { margin-inline-start: auto; }
 .asOf {
-  margin: 0 var(--tpl-list-inset) var(--space-8); color: var(--color-ink-faint); font-size: var(--text-micro); line-height: var(--tpl-db-small-lh);
+  margin: 0; color: var(--color-ink-faint); font-size: var(--text-micro); line-height: var(--tpl-db-small-lh);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .cellDetail {
@@ -62,6 +64,9 @@
 a.kv:hover .kvKey { text-decoration: underline; }
 .kvKey { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-ink-secondary); font-size: var(--polish-text-body); line-height: var(--tpl-db-text-lh); }
 .kvValue { flex-shrink: 0; white-space: nowrap; color: var(--color-ink); font-size: var(--polish-text-body); font-weight: 600; line-height: var(--tpl-db-text-lh); font-variant-numeric: tabular-nums;  font-family: var(--font-inter), Inter, sans-serif; }
+/* 値が文の行：項目名を縮めずに見せ、値の側を1行のまま省略する（全文は title）。 */
+.kvKeyWhole { flex: none; }
+.kvValueTruncate { flex: 0 1 auto; min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; }
 /* 17：数の色は札に任せ、値（.kvValue）は黒のまま。赤は鍵（.kvKey）の側だけ。 */
 .kvDanger .kvKey { color: var(--color-danger); font-weight: 600; }
 .kvFaint .kvValue { color: var(--color-ink-faint); }

@@ -40,5 +40,5 @@ it.each([true, false])('古い定義の結果の更新案内は編集可否 %s �
   const notice = await screen.findByText(/この結果は定義版2で集計したものです/)
   expect(notice.textContent).toContain('いまの定義は版1です。')
   expect(notice.textContent).toContain(canManage ? '再集計' : '管理者に再集計を依頼してください')
-  if (!canManage) expect(notice.textContent).not.toContain('この30日を再集計')
+  if (!canManage) expect(notice.textContent).not.toContain('過去30日を再集計')
 })

@@ -1,23 +1,24 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { ArrowLeft } from 'lucide-react'
+import LineAccountEntryGate from '@/components/line-account-entry-gate'
 import { api, type FollowerImportState, type LineAccountConnectData } from '@/lib/api'
 import { styleApi } from '@/lib/api/helpers/styles'
 import { useAccount } from '@/contexts/account-context'
 import { usePageTitle } from '@/components/shell/page-chrome'
-import { useStaffRole } from '@/lib/staff-role'
+import { canManageRole, useStaffRole } from '@/lib/staff-role'
 import { readStaffIdentity } from '@/lib/staff-identity-state'
+import { withRequestTimeout } from '@/lib/request-timeout'
 import { PageFrame, PageHeading } from '@/components/templates/page-frame'
 import { Steps } from '@/components/templates/steps'
 import Button from '@/components/shared/button'
 import ListState from '@/components/shared/list-state'
 import StickyBar from '@/components/shared/sticky-bar'
 import Step5Completion from './step5-completion'
-import { handoverProgress, latestFollowerImportState } from './logic'
-import { registrationImportChoiceKey, registrationStorageKey } from './registration-storage'
-import { REGISTRATION_STYLE_KEY } from './use-registration-style'
+import { handoverProgress, isValidFollowerImportState, latestFollowerImportState } from './logic'
+import { REGISTRATION_STYLE_KEY, registrationImportChoiceKey, registrationStorageKey } from './registration-storage'
 import styles from './register.module.css'
 
 const LABELS = ['事前確認', 'アカウント接続', '接続確認', '使い方を選ぶ', '完了'] as const
@@ -28,9 +29,15 @@ const STYLE_LABELS: Record<string, string> = {
 /** 統括から戻っても、登録時と同じ進捗カードで保存済みのジョブを再開する。 */
 export default function ResumeFollowerHandover() {
   usePageTitle('LINEアカウントを登録')
-  const router = useRouter()
   const accountId = useSearchParams().get('accountId') ?? ''
-  useStaffRole()
+  return <LineAccountEntryGate key={accountId} accountId={accountId} allowHandover>
+    <FollowerHandover accountId={accountId} />
+  </LineAccountEntryGate>
+}
+
+function FollowerHandover({ accountId }: { accountId: string }) {
+  const router = useRouter()
+  const canAdvance = canManageRole(useStaffRole())
   const choiceKey = registrationImportChoiceKey(registrationStorageKey(REGISTRATION_STYLE_KEY, readStaffIdentity()), accountId)
   const { accounts, setSelectedAccountId } = useAccount()
   const account = accounts.find((item) => item.id === accountId)
@@ -39,23 +46,29 @@ export default function ResumeFollowerHandover() {
   const [readError, setReadError] = useState(false)
   const [stepError, setStepError] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
+  const refreshSequence = useRef(0)
+  const refreshPending = useRef<number | null>(null)
   const [now, setNow] = useState(() => Date.now())
   const [styleLabel, setStyleLabel] = useState('')
   const running = state?.phase === 'importing_ids' || state?.phase === 'hydrating_profiles'
   const complete = state?.phase === 'completed' || skipped
 
   const refresh = useCallback(async () => {
-    if (!accountId) return
+    if (!accountId || refreshPending.current !== null) return
+    const request = ++refreshSequence.current
+    refreshPending.current = request
     setRefreshing(true)
     try {
-      const response = await api.lineAccounts.followerImportState(accountId)
+      const response = await withRequestTimeout(api.lineAccounts.followerImportState(accountId))
+      if (request !== refreshSequence.current) return
       if (!response.success) throw new Error(response.error)
+      if (!isValidFollowerImportState(response.data)) throw new Error('invalid_import_state')
       setState((current) => latestFollowerImportState(current, response.data))
       setReadError(false)
     } catch {
-      setReadError(true)
+      if (request === refreshSequence.current) setReadError(true)
     } finally {
-      setRefreshing(false)
+      if (request === refreshSequence.current) { refreshPending.current = null; setRefreshing(false) }
     }
   }, [accountId])
 
@@ -63,22 +76,27 @@ export default function ResumeFollowerHandover() {
     setState(null)
     setReadError(false)
     setStepError(false)
+    setRefreshing(false)
     void refresh()
     const timer = setInterval(() => void refresh(), 5000)
-    return () => clearInterval(timer)
+    return () => { clearInterval(timer); refreshSequence.current += 1; refreshPending.current = null }
   }, [refresh])
 
   useEffect(() => {
+    setStyleLabel('')
     if (!accountId) return
     let active = true
     void styleApi.get(accountId).then((response) => {
-      if (active && response.success) setStyleLabel(STYLE_LABELS[response.data.style] ?? '')
+      if (active && response.success) {
+        const key = response.data.style
+        setStyleLabel(Object.prototype.hasOwnProperty.call(STYLE_LABELS, key) ? STYLE_LABELS[key] : '')
+      }
     }).catch(() => undefined)
     return () => { active = false }
   }, [accountId])
 
   useEffect(() => {
-    if (!running || !accountId) return
+    if (!running || !accountId || !canAdvance) return
     let active = true
     let timer: ReturnType<typeof setTimeout> | undefined
     const advance = async () => {
@@ -86,6 +104,7 @@ export default function ResumeFollowerHandover() {
         const response = await api.lineAccounts.stepFollowerImport(accountId)
         if (!active) return
         if (!response.success) throw new Error(response.error)
+        if (!isValidFollowerImportState(response.data?.state)) throw new Error('invalid_import_state')
         setStepError(false)
         setState((current) => latestFollowerImportState(current, response.data.state))
         if (response.data.state.phase === 'importing_ids' || response.data.state.phase === 'hydrating_profiles') {
@@ -100,14 +119,17 @@ export default function ResumeFollowerHandover() {
     }
     void advance()
     return () => { active = false; if (timer) clearTimeout(timer) }
-  }, [accountId, running])
+  }, [accountId, canAdvance, running])
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
   }, [])
 
-  const idleSeconds = state?.updatedAt ? Math.max(0, Math.floor((now - Date.parse(state.updatedAt)) / 1000)) : 0
+  const parsedUpdatedAt = state?.updatedAt ? Date.parse(state.updatedAt) : Number.NaN
+  const idleSeconds: number | null = state?.updatedAt
+    ? (Number.isFinite(parsedUpdatedAt) ? Math.max(0, Math.floor((now - parsedUpdatedAt) / 1000)) : null)
+    : null
   const progress = useMemo(() => handoverProgress({
     phase: state?.phase ?? 'importing_ids', received: state?.received ?? 0,
     imported: state?.imported ?? 0, alreadyPresent: state?.alreadyPresent ?? 0,
@@ -140,9 +162,9 @@ export default function ResumeFollowerHandover() {
         : state?.phase === 'not_started' && !skipped ? <ListState kind="error" title="引き継ぎが開始されていません" onRetry={() => void refresh()} />
         : <Step5Completion connection={connection} accountName={account?.name ?? ''} createdId={accountId}
           importRunning={running || !state} importFriends={!skipped} importState={state} handover={progress}
-          idleSeconds={idleSeconds} requestError={readError || stepError} restaurant={styleLabel === '飲食店'} onRefresh={() => void refresh()} refreshing={refreshing} />}
+          idleSeconds={idleSeconds} requestError={readError || stepError} onRefresh={() => void refresh()} refreshing={refreshing} />}
       <StickyBar presentation="account-registration" actions={<>
-        {(readError || stepError || (running && idleSeconds >= 60)) && <Button type="button" variant="primary" busy={refreshing} busyLabel="確認中…" onClick={() => void refresh()}>状態を再確認</Button>}
+        {(readError || stepError || (running && (idleSeconds === null || idleSeconds >= 60))) && <Button type="button" variant="primary" busy={refreshing} busyLabel="確認中…" onClick={() => void refresh()}>状態を再確認</Button>}
         {complete && <Button type="button" variant="primary" onClick={enter}>アカウントに入る</Button>}
         <Button href="/hq" variant={complete || readError || stepError ? 'secondary' : 'primary'}><ArrowLeft size={16} aria-hidden="true" />統括コンソールへ戻る</Button>
       </>} />

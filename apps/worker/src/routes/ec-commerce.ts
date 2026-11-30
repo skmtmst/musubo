@@ -62,8 +62,8 @@ export type SubscriptionState = 'active' | 'paused' | 'at_risk' | 'cancelled';
  * 定期便の状態をどう読むかの表。**上から順に見て、先に当たったものが勝つ。**
  *
  * 同じ判定を JS(`subscriptionState`)と SQL(`subscriptionStateSql`)の両方で
- * 使うので、**表はここ1か所だけに置く。**値が増えたときに片方だけ増える事故を
- * 防ぐため。ただし表を共有しても**順序までは揃わない**(「解約」と「休止」の
+ * 使うので、値を足すときに片方だけ更新されるのを防ぐため**表はここ1か所だけに置く。**
+ * ただし表を共有しても**順序までは揃わない**(「解約」と「休止」の
  * 両方を含む文字列はどちらが勝つか)ので、両者へ同じ入力を食わせて一致を見張る
  * 試験を別に置いている(`ec-commerce-subscription-state.test.ts`)。
  *
@@ -758,7 +758,7 @@ ecCommerce.get(
     return c.json({ success: false, error: 'このLINEアカウントを表示する権限がありません' }, 403);
   }
   /*
-   * health の今日・この30日は JST の暦日で切る。UTC の date('now') では日本時間の朝9時前や月末の境界がずれる。
+   * health の今日・過去30日は JST の暦日で切る。UTC の date('now') では日本時間の朝9時前や月末の境界がずれる。
    */
   const healthTodayStart = jstDateString(0);
   const healthWindowStart = jstDateString(-29);
@@ -1121,7 +1121,7 @@ ecCommerce.post('/api/ec-commerce/test-send', requireRole('owner', 'admin'), inp
 
   const placeholders = sqlIdSet(friendIds).sql;
   const friends = await c.env.DB.prepare(
-    `SELECT id, line_user_id FROM friends WHERE line_account_id = ? AND is_following = 1 AND id IN (${placeholders})`,
+    `SELECT id, line_platform_user_id AS line_user_id FROM friends WHERE line_account_id = ? AND is_following = 1 AND id IN (${placeholders})`,
   ).bind(body.accountId, ...(friendIds.length ? sqlIdSet(friendIds).binds : [])).all<{ id: string; line_user_id: string }>();
   const currentIds = friends.results.map((friend) => friend.id).sort();
   const expectedIds = Array.isArray(expectedRecipientIds) ? [...expectedRecipientIds].sort() : null;
@@ -1166,7 +1166,7 @@ ecCommerce.post('/api/ec-commerce/test-send', requireRole('owner', 'admin'), inp
     }
     const latestSet = sqlIdSet(latestIds);
     const latest = await c.env.DB.prepare(
-      `SELECT id, line_user_id FROM friends WHERE line_account_id = ? AND is_following = 1 AND id IN (${latestSet.sql})`,
+      `SELECT id, line_platform_user_id AS line_user_id FROM friends WHERE line_account_id = ? AND is_following = 1 AND id IN (${latestSet.sql})`,
     ).bind(body.accountId, ...latestSet.binds).all<{ id: string; line_user_id: string }>();
     const snapshot = (items: Array<{ id: string; line_user_id: string }>) =>
       JSON.stringify(items.map((item) => [item.id, item.line_user_id]).sort((a, b) => a[0].localeCompare(b[0])));

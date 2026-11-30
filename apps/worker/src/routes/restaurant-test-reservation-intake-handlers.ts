@@ -395,7 +395,7 @@ export const patch__api_restaurant_test_reservations_id_5 = async (c: Context<En
     { starts_at: current.starts_at, guest_count: current.guest_count, status: current.status },
     { starts_at: next.starts_at, guest_count: next.guest_count, status: next.status },
   );
-  if (next.status === 'cancelled' && next.table_id) {
+  if (next.status === 'cancelled' && next.table_id && !c.get('restaurantPastAccess')) {
     // 席の空き待ち：空いた卓に入る組の早い順で1組に知らせる。
     // 知らせの失敗で取り消し自体を失敗させない。
     try {

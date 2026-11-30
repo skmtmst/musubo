@@ -1,4 +1,6 @@
 'use client'
+
+import { knownValue } from '@/lib/known-value'
 import TextLink from '@/components/shared/text-link'
 import FilterLink from '@/components/shared/filter-link'
 import HelpTip from '@/components/shared/help-tip'
@@ -38,8 +40,9 @@ export const ALL_GROUP = 'all'
 export const DINING_GROUP = '__dining__'
 export const UNFILED_GROUP = '__unfiled__'
 
-function FieldInput({ field, value, onChange, disabled, computed = false, id }: {
+function FieldInput({ field, value, onChange, disabled, computed = false, id, accountId }: {
   field: FriendField
+  accountId: string | null
   value: string
   onChange: (v: string) => void
   disabled: boolean
@@ -49,7 +52,7 @@ function FieldInput({ field, value, onChange, disabled, computed = false, id }: 
 }) {
   // 変えられないとき（権限が無い・ECが正本の項目）は、押せない部品を置かずに読み取りだけの欄で見せる（2026-10-06 オーナー決定）。
   const readOnly = disabled || !!field.ecIsMaster
-  if (field.fixedKey === 'allergy') return <AllergyField showEmptyValue={readOnly} value={value} options={field.options ?? undefined} readOnly={readOnly} onChange={onChange} />
+  if (field.fixedKey === 'allergy') return <AllergyField accountId={accountId} showEmptyValue={readOnly} value={value} options={field.options ?? undefined} readOnly={readOnly} onChange={onChange} />
   if (field.type === 'textarea') {
     return <SaveErrorField names={["value"]}><TextArea id={id} rows={3} value={value} readOnly={readOnly} aria-readonly={readOnly || undefined} onChange={(e) => onChange(e.target.value)} /></SaveErrorField>
   }
@@ -207,13 +210,14 @@ export default function InfoTab({ friendId, group, data, perms }: {
               const changed = (field.value ?? '') !== (values[field.id] ?? '')
               return (
                 <div key={field.id} className={styles.field} data-changed={changed || undefined}>
-                  <label htmlFor={id} id={`${id}-label`} className={styles.fieldLabel} title={`${label}（${FIELD_TYPE_LABELS[field.type] ?? field.type}）`}>
+                  <label htmlFor={id} id={`${id}-label`} className={styles.fieldLabel} title={`${label}（${knownValue(FIELD_TYPE_LABELS, field.type, field.type)}）`}>
                     {field.isStarred ? <span aria-label="★つき">★</span> : null}
                     <span className={styles.fieldLabelText}>{label}</span>
                     {/* 値の出どころ（手で入れた・回答フォーム…）は題の横に1行で（vX3wQ）。全文は title。 */}
                     {fixed?.label ? <span className={styles.fieldSource} title={fixed.source ?? undefined}>{fixed.label}</span> : null}
                   </label>
                   <FieldInput
+                    accountId={data.friend?.lineAccountId ?? null}
                     id={id}
                     field={field}
                     value={fixed?.derived ? fixed.value ?? '' : values[field.id] ?? ''}

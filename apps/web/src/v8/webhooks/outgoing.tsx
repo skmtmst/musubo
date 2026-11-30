@@ -80,7 +80,7 @@ function matchesQuery(item: OutgoingWebhookOverview, query: string): boolean {
   // 管理画面 と同じ探し方：名前・URL・出来事の種類（大文字小文字を区別しない）。
   const q = query.trim().toLocaleLowerCase('ja-JP')
   if (!q) return true
-  return [item.name, item.url, ...item.eventTypes].some((value) => value.toLocaleLowerCase('ja-JP').includes(q))
+  return [item.name, item.url, ...item.eventTypes].some((value) => typeof value === 'string' && value.toLocaleLowerCase('ja-JP').includes(q))
 }
 
 function isFailing(item: OutgoingWebhookOverview): boolean {
@@ -607,7 +607,7 @@ export default function WebhooksOutgoingV8() {
                 <Th grow className={styles.colName}>{folderMove.pageCheckbox}つなぎ先</Th>
                 <Th className={styles.colWhen}>いつ送るか</Th>
                 <Th className={styles.colPayload}>送るもの</Th>
-                <Th align="right" className={styles.colCount}>この30日</Th>
+                <Th align="right" className={styles.colCount}>過去30日</Th>
                 <Th className={styles.colState}>ようす</Th>
                 <Th className={styles.colOps}>操作</Th>
               </TableHeadRow>
@@ -754,7 +754,12 @@ export default function WebhooksOutgoingV8() {
             outgoing: ready ? displayed : null,
             incomingCount: overview.incomingCount,
             summary,
+            outgoingLoading: outgoingStatus === 'loading' && Boolean(selectedAccountId),
+            incomingLoading: overview.incomingStatus === 'loading' && Boolean(selectedAccountId),
+            summaryLoading: overview.summaryStatus === 'loading' && Boolean(selectedAccountId),
           })}
+          summaryError={ready && overview.summaryStatus === 'error'}
+          onRetrySummary={() => void overview.reloadSummary()}
         />
       </>}
       folders={<>

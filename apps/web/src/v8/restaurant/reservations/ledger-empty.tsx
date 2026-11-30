@@ -1,6 +1,7 @@
 import Button from '@/components/shared/button'
 import ListState from '@/components/shared/list-state'
 import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
+import { useNewBookingLockReason } from '@/components/shared/style-gate'
 import { canManageRole, useStaffRole } from '@/lib/staff-role'
 
 /** 卓の準備と予約の未登録を区別して、次にできる操作を知らせる。 */
@@ -15,7 +16,9 @@ export default function LedgerEmpty({ noTables, inactiveTables = false, filtered
 }) {
   const role = useStaffRole()
   const tableLockReason = usePermissionLockReason(canManageRole(role), 'manager')
-  const bookingLockReason = usePermissionLockReason(canWrite)
+  const permissionLockReason = usePermissionLockReason(canWrite)
+  /* 前に飲食店だった店として開いた時は、新しい予約を入れる口を灰色＋理由にする。 */
+  const bookingLockReason = useNewBookingLockReason() ?? permissionLockReason
   if (noTables || inactiveTables) return <ListState kind="empty"
     title={noTables ? '卓がまだ設定されていません' : '利用できる卓がありません'}
     description={noTables ? '時間と卓で予約を確認するには、先に座席・卓管理で卓を登録してください。卓が未設定の予約は一覧で確認できます。' : 'すべての卓が停止中です。座席・卓管理で使う卓を有効にしてください。'}

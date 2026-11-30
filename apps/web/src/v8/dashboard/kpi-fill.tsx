@@ -9,6 +9,9 @@ import { formatListTimestamp, formatNumber } from '@/lib/format'
 import { jstDate, jstDateOffset } from '@/lib/jst-datetime'
 import KpiDelta, { type KpiDeltaBasis } from './kpi-delta'
 
+/* 右に「配信の予定へ」が並ぶ1行に収まる長さにする（1440 でも「予約した配信はあり…」と切れていた）。 */
+export const NO_SCHEDULED_BROADCAST = '予約はありません'
+
 /**
  * 数の帯をいつも4マスにそろえるための数（今日の友だち・今月の配信・次の配信）。
  *
@@ -37,8 +40,15 @@ export function useNextBroadcast(accountId: string | null, start: boolean) {
     void api.dashboard.upcoming(accountId, NEXT_BROADCAST_DAYS)
       .then((response) => {
         if (cancelled) return
-        const item = response.success ? response.data.items.filter((entry) => entry.kind === 'broadcast').sort((a, b) => a.startsAt.localeCompare(b.startsAt))[0] ?? null : null
-        setState({ accountId, item, failed: !response.success })
+        if (!response.success) {
+          setState({ accountId, item: null, failed: true })
+          return
+        }
+        if (!Array.isArray(response.data?.items) || response.data.items.some((entry) => !entry || typeof entry !== 'object')) throw new Error('invalid upcoming broadcasts')
+        const broadcasts = response.data.items.filter((entry) => entry.kind === 'broadcast')
+        if (broadcasts.some((entry) => typeof entry.startsAt !== 'string' || !Number.isFinite(Date.parse(entry.startsAt)) || typeof entry.title !== 'string')) throw new Error('invalid upcoming broadcasts')
+        const item = broadcasts.sort((a, b) => a.startsAt.localeCompare(b.startsAt))[0] ?? null
+        setState({ accountId, item, failed: false })
       })
       .catch(() => { if (!cancelled) setState({ accountId, item: null, failed: true }) })
     return () => { cancelled = true }
@@ -124,7 +134,7 @@ function NextBroadcast({ nextBroadcast }: FillInput) {
     loading={nextBroadcast === null}
     badge={item ? soonLabel(item.startsAt) : nextBroadcast && !failed ? 'なし' : undefined}
     badgeTone={item ? 'warning' : 'neutral'}
-    detail={failed ? STATE_TEXT.error : item ? `「${item.title}」` : nextBroadcast === null ? STATE_TEXT.loading : '予約した配信はありません'}
+    detail={failed ? STATE_TEXT.error : item ? `「${item.title}」` : nextBroadcast === null ? STATE_TEXT.loading : NO_SCHEDULED_BROADCAST}
     action={{ label: '配信の予定へ', href: '/broadcasts' }}
   />
 }

@@ -2,6 +2,7 @@ import type { FeatureKey } from './feature-key'
 export type { FeatureKey } from './feature-key'
 import { MENU_SECTIONS, type MenuItem } from './menu'
 import { RESTAURANT_MENU_LAYOUT, RESTAURANT_OPTIONAL_ITEM_IDS } from '@line-crm/shared'
+import { PREPARING_WORD } from '@/components/shared/preparing-dialog'
 
 export interface FeatureItem {
   id: string
@@ -9,7 +10,7 @@ export interface FeatureItem {
   note: string
   /** オン／オフに使うキー。空なら常に有効。 */
   keys: string[]
-  badge?: '専用' | 'Coming soon'
+  badge?: '専用' | typeof PREPARING_WORD
   required?: boolean
 }
 
@@ -77,7 +78,7 @@ function toFeatureItem(item: MenuItem): FeatureItem {
     keys: item.featureKey ? [item.featureKey] : [],
     required: item.required,
     badge: item.id === 'restaurant-delivery'
-      ? 'Coming soon'
+      ? PREPARING_WORD
       : item.featureKey && SPECIALIZED_FEATURE_KEYS.includes(item.featureKey) ? '専用' : undefined,
   }
 }
