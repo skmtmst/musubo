@@ -1,4 +1,5 @@
 import { Mail, MessageCircle } from 'lucide-react'
+import type { ReactNode } from 'react'
 import { InstagramMark } from './brand-marks'
 import Button from './button'
 import ListState from './list-state'
@@ -14,12 +15,19 @@ export function InboxListEmpty({
   onClear,
   channel = 'all',
   unconfigured = false,
+  accountScoped = false,
+  action,
 }: {
   filtered: boolean
   onClear: () => void
   channel?: 'all' | 'line' | 'instagram' | 'email'
   unconfigured?: boolean
+  /** 店を選んで読んでいる。メールはその店に設定した物だけが出るので、空の文もそう言う。 */
+  accountScoped?: boolean
+  /** 絞り込みが無いときの空に置く操作（設定への案内など）。 */
+  action?: ReactNode
 }) {
+  const scopedEmail = accountScoped && channel === 'email' && !unconfigured
   const icon = filtered
     ? <MessageCircle aria-hidden="true" size={20} />
     : channel === 'instagram'
@@ -33,16 +41,20 @@ export function InboxListEmpty({
       ? 'Instagram はまだつながっていません'
       : unconfigured && channel === 'email'
         ? 'メールはまだ設定されていません'
-        : 'まだ会話がありません'
+        : scopedEmail
+          ? 'この店に設定したメールはありません'
+          : 'まだ会話がありません'
   const description = filtered
     ? '条件を変えるか、絞り込みを外してください。'
     : unconfigured && channel === 'instagram'
       ? 'Instagram をつなぐと、DM がここに届きます。'
       : unconfigured && channel === 'email'
         ? 'メールを設定すると、問い合わせメールがここに届きます。'
-        : channel === 'email'
-          ? 'メールが届くとここに出ます。'
-          : 'LINE で話しかけられるとここに出ます。'
+        : scopedEmail
+          ? 'この店に設定したメールに届いた問い合わせが、ここに出ます。どの店にもひもづかない共有メールは出ません。'
+          : channel === 'email'
+            ? 'メールが届くとここに出ます。'
+            : 'LINE で話しかけられるとここに出ます。'
   return (
     <div data-inbox-list-state={filtered ? 'filtered-empty' : 'empty'}>
       <ListState
@@ -51,7 +63,7 @@ export function InboxListEmpty({
         icon={icon}
         title={title}
         description={description}
-        action={filtered ? <Button onClick={onClear}>絞り込みを外す</Button> : undefined}
+        action={filtered ? <Button onClick={onClear}>絞り込みを外す</Button> : action}
       />
     </div>
   )

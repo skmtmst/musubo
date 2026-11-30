@@ -23,10 +23,7 @@ export function InboxChannelSetupGuide({
   staffRole: string | null
   onOpenSettings: (href: string) => void
 }) {
-  const canManage = canManageRole(staffRole)
-  const lockedReason = staffRole !== null ? permissionLockReason(staffRole, canManage, 'manager') : undefined
   const isInstagram = channel === 'instagram'
-  const href = isInstagram ? '/settings/sns#instagram' : '/settings/sns'
   return (
     <ListState
       kind="empty"
@@ -38,18 +35,37 @@ export function InboxChannelSetupGuide({
       description={isInstagram
         ? '設定の SNS 連携から Instagram アカウントを接続すると、この受信箱で DM を確認・返信できます。'
         : '設定からメール受信を有効にすると、この受信箱で問い合わせメールを確認・返信できます。'}
-      action={(
-        <Button
-          variant="primary"
-          type="button"
-          disabled={staffRole === null}
-          lockedReason={lockedReason}
-          onClick={() => onOpenSettings(href)}
-        >
-          {isInstagram ? 'Instagram を設定する' : 'メールを設定する'}
-        </Button>
-      )}
+      action={<InboxChannelSettingsButton channel={channel} staffRole={staffRole} onOpenSettings={onOpenSettings} />}
     />
+  )
+}
+
+/**
+ * 受信経路（Instagram・メール）の設定を開くボタン。管理できない人には押せない形と理由の吹き出しを出す。
+ */
+export function InboxChannelSettingsButton({
+  channel,
+  staffRole,
+  onOpenSettings,
+}: {
+  channel: 'instagram' | 'email'
+  staffRole: string | null
+  onOpenSettings: (href: string) => void
+}) {
+  const canManage = canManageRole(staffRole)
+  const lockedReason = staffRole !== null ? permissionLockReason(staffRole, canManage, 'manager') : undefined
+  const isInstagram = channel === 'instagram'
+  const href = isInstagram ? '/settings/sns#instagram' : '/settings/sns'
+  return (
+    <Button
+      variant="primary"
+      type="button"
+      disabled={staffRole === null}
+      lockedReason={lockedReason}
+      onClick={() => onOpenSettings(href)}
+    >
+      {isInstagram ? 'Instagram を設定する' : 'メールを設定する'}
+    </Button>
   )
 }
 

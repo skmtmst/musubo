@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { buildSupportEmailInboxQuery } from '@/v8/inbox-chat/support-email-query'
 
 describe('buildSupportEmailInboxQuery', () => {
-  it('LINEアカウントの選択に関係なくメール問い合わせを取得する', () => {
+  it('店を選ばないときは店の指定を付けずにメール問い合わせを取得する', () => {
     const query = new URLSearchParams(buildSupportEmailInboxQuery({
       status: 'all',
       query: '定期便',
@@ -12,8 +12,13 @@ describe('buildSupportEmailInboxQuery', () => {
     expect(query.get('status')).toBe('all')
     expect(query.get('q')).toBe('定期便')
     expect(query.get('limit')).toBe('200')
-    // メールはLINEアカウントに所属しない。選択中のアカウントを
-    // 検索条件へ混ぜると、アカウント選択中にメールが消える。
+    expect(query.has('account_id')).toBe(false)
+    expect(query.has('lineAccountId')).toBe(false)
+  })
+
+  it('店を選んでいるときは account_id を付け、その店のメールだけを読む', () => {
+    const query = new URLSearchParams(buildSupportEmailInboxQuery({ status: 'all', accountId: 'store-a' }))
+    expect(query.get('account_id')).toBe('store-a')
     expect(query.has('lineAccountId')).toBe(false)
   })
 

@@ -424,10 +424,11 @@ test('Instagram のURLでも表示できない一覧には切り替えない', a
   await eventually(() => expect(list().textContent).toContain('通常の会話'))
 })
 
-test('メールの一覧が空のときメール向けの案内を表示する', async () => {
+test('店を選んでいてメールの一覧が空のときは、その店のメールが無いと案内する', async () => {
   fixture.params = new URLSearchParams('channel=email')
   await act(async () => root.render(<ChatsPage />))
-  await eventually(() => expect(state('empty')?.textContent).toContain('メールが届くとここに出ます。'))
+  await eventually(() => expect(state('empty')?.textContent).toContain('この店に設定したメールはありません'))
+  expect(state('empty')?.textContent).toContain('共有メールは出ません')
 })
 
 test('未設定のInstagramタブでは右の欄に案内と設定ボタンを出し、一覧は空状態にする', async () => {

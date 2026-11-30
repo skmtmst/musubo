@@ -7,11 +7,13 @@ type SupportEmailInboxQuery = {
   assignee?: string
   unreadOnly?: boolean
   quickFilter?: 'reply' | 'overdue'
+  /** 選んでいる店。付けると、その店に設定したメールだけが返り、どの店にもひもづかない共有メールは返らない。 */
+  accountId?: string | null
 }
 
 /**
- * メール問い合わせはLINEアカウントに所属していないため、
- * 選択中のLINEアカウントを検索条件へ混ぜない。
+ * 受信箱のメール一覧の問い合わせ。店を選んでいるときは account_id を付け、
+ * その店に設定したメールだけを読む。店を選ばない全体では付けず、共有メールも含めて読む。
  */
 export function buildSupportEmailInboxQuery({
   status,
@@ -21,6 +23,7 @@ export function buildSupportEmailInboxQuery({
   assignee,
   unreadOnly,
   quickFilter,
+  accountId,
 }: SupportEmailInboxQuery): string {
   return new URLSearchParams({
     channel: 'email',
@@ -31,5 +34,6 @@ export function buildSupportEmailInboxQuery({
     ...(assignee && assignee !== 'all' ? { assignee } : {}),
     ...(unreadOnly ? { unreadOnly: '1' } : {}),
     ...(quickFilter ? { quickFilter } : {}),
+    ...(accountId ? { account_id: accountId } : {}),
   }).toString()
 }
