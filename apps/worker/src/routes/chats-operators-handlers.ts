@@ -219,10 +219,9 @@ export const get__api_chats_quick_counts_6 = async (c: Context<Env, "/api/chats/
     /*
      * ── メール側。一覧（/api/support/inbox?channel=email）と同じ
      * 表示条件（デフォルトテナントのみ・同じ検索・担当・未読）で数える。
-     * メールは LINE アカウントに所属しないため、選択中のアカウントが
-     * あっても数える（一覧と同じ）。 ──
+     * 共有メールは店を選択していない場合だけ数える。 ──
      */
-    if (channel !== 'line' && scope.canSeeUnassigned) {
+    if (channel !== 'line' && !lineAccountId && scope.canSeeUnassigned) {
       const statusSql = !status || status === 'all'
         ? '1=1'
         : status === 'resolved'

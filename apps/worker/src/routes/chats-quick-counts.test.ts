@@ -74,11 +74,10 @@ describe('GET /api/chats/quick-counts (INBOX-09)', () => {
     seedEmail('mail-unread-old', { age: 2 * 3600_000 });
     seedEmail('mail-resolved', { status: 'resolved' });
 
-    // メールはLINEアカウントに所属しない。アカウント選択中も一覧と同じく数える。
     const selected = await counts({ lineAccountId: 'account-a' });
     expect(selected.status).toBe(200);
-    expect(selected.body.data).toMatchObject({ all: 5, reply: 3, overdue: 2 });
-    expect(selected.body.data?.email.all).toBe(2);
+    expect(selected.body.data).toMatchObject({ all: 3, reply: 2, overdue: 1, email: { all: 0, reply: 0, overdue: 0 } });
+    expect((await counts({ channel: 'email', lineAccountId: 'account-a' })).body.data).toMatchObject({ all: 0, reply: 0, overdue: 0 });
 
     const all = await counts();
     expect(all.body.data).toMatchObject({ all: 5, reply: 3, overdue: 2 });
