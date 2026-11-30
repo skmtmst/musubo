@@ -7,13 +7,13 @@ type SupportEmailInboxQuery = {
   assignee?: string
   unreadOnly?: boolean
   quickFilter?: 'reply' | 'overdue'
-  /** 選んでいる店。付けると、その店に設定したメールだけが返り、どの店にもひもづかない共有メールは返らない。 */
+  /** 選んでいる店。付けると、その店にひもづくメールだけが返り、どの店にもひもづかない共有メールは返らない。店にひもづくメールがまだ無い間は0件になる。 */
   accountId?: string | null
 }
 
 /**
  * 受信箱のメール一覧の問い合わせ。店を選んでいるときは account_id を付け、
- * その店に設定したメールだけを読む。店を選ばない全体では付けず、共有メールも含めて読む。
+ * その店にひもづくメールだけを読む。店を選ばない統括では付けず、共有メールも含めて読む。
  */
 export function buildSupportEmailInboxQuery({
   status,

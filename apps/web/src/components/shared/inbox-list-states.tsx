@@ -1,5 +1,4 @@
 import { Mail, MessageCircle } from 'lucide-react'
-import type { ReactNode } from 'react'
 import { InstagramMark } from './brand-marks'
 import Button from './button'
 import ListState from './list-state'
@@ -16,16 +15,13 @@ export function InboxListEmpty({
   channel = 'all',
   unconfigured = false,
   accountScoped = false,
-  action,
 }: {
   filtered: boolean
   onClear: () => void
   channel?: 'all' | 'line' | 'instagram' | 'email'
   unconfigured?: boolean
-  /** 店を選んで読んでいる。メールはその店に設定した物だけが出るので、空の文もそう言う。 */
+  /** 店を選んで読んでいる。メールはその店で選べる物だけが出るので、空の文で共有のメールの見る場所を伝える。 */
   accountScoped?: boolean
-  /** 絞り込みが無いときの空に置く操作（設定への案内など）。 */
-  action?: ReactNode
 }) {
   const scopedEmail = accountScoped && channel === 'email' && !unconfigured
   const icon = filtered
@@ -42,7 +38,7 @@ export function InboxListEmpty({
       : unconfigured && channel === 'email'
         ? 'メールはまだ設定されていません'
         : scopedEmail
-          ? 'この店に設定したメールはありません'
+          ? 'この店で選べるメールはまだありません'
           : 'まだ会話がありません'
   const description = filtered
     ? '条件を変えるか、絞り込みを外してください。'
@@ -51,7 +47,7 @@ export function InboxListEmpty({
       : unconfigured && channel === 'email'
         ? 'メールを設定すると、問い合わせメールがここに届きます。'
         : scopedEmail
-          ? 'この店に設定したメールに届いた問い合わせが、ここに出ます。どの店にもひもづかない共有メールは出ません。'
+          ? '共有のメールは、店を選ばない統括の受信箱で見られます。'
           : channel === 'email'
             ? 'メールが届くとここに出ます。'
             : 'LINE で話しかけられるとここに出ます。'
@@ -63,7 +59,7 @@ export function InboxListEmpty({
         icon={icon}
         title={title}
         description={description}
-        action={filtered ? <Button onClick={onClear}>絞り込みを外す</Button> : action}
+        action={filtered ? <Button onClick={onClear}>絞り込みを外す</Button> : undefined}
       />
     </div>
   )

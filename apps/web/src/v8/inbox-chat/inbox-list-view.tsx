@@ -24,7 +24,7 @@ import { SEARCH_QUERY_MAX_LENGTH, clampSearchQuery } from '@/lib/search-query';
 import { formatListRecent, formatListRecentTitle } from '@/lib/format';
 import InboxRulesPopover from '@/v8/inbox-chat/rules-popover';
 import { InboxChannelTabs, type InboxChannelTabsState, type UnconfiguredInboxChannel } from './inbox-channel-tabs';
-import { InboxChannelSettingsButton, InboxChannelSetupGuide } from './inbox-empty-guide';
+import { InboxChannelSetupGuide } from './inbox-empty-guide';
 import { ArrowUpDown, Bookmark, ListFilter } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
@@ -645,9 +645,6 @@ export default function InboxList({ unreadOnly, selectedChatId, selectedThreadId
               filtered={hasInboxFilters}
               onClear={clearInboxFilters}
               accountScoped={Boolean(selectedAccountId)}
-              action={channel === 'email' && selectedAccountId
-                ? <InboxChannelSettingsButton channel="email" staffRole={staffRole} onOpenSettings={(href) => router.push(href)} />
-                : undefined}
             />
           )
         })()}

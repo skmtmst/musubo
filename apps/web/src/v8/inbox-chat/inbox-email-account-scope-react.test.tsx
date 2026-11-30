@@ -3,14 +3,13 @@ import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ChatsPage from '@/app/chats/page'
-import { PERMISSION_LOCK_REASON } from '@/components/shared/permission-lock'
-import { forgetSessionSnapshot, rememberSessionSnapshot } from '@/lib/session-snapshot'
+import { forgetSessionSnapshot } from '@/lib/session-snapshot'
 
 /**
- * 店を選んでいる受信箱のメールは、その店に設定したメールだけを出す。
+ * 店を選んでいる受信箱では、どの店にもひもづかない共有メールを出さない。
  * 本物の受信箱の画面を mount し、通信（fetch）・店の文脈・道順だけを差し替える。
- * 擬似の口は Worker と同じく、account_id があるときは店のメールだけ、
- * 無いときはどの店にもひもづかない共有メールを返す。
+ * 擬似の口は Worker と同じく、account_id があるときはメールを0件で返し（店にひもづくメールの表がまだ無い）、
+ * 無いときは見る権限のある共有メールを返す。
  */
 
 const fixture = vi.hoisted(() => ({
@@ -20,10 +19,8 @@ const fixture = vi.hoisted(() => ({
 
 const net = vi.hoisted(() => ({
   supportCalls: [] as URLSearchParams[],
-  role: 'owner',
   /** 店ごとに応答を止めておく。値を呼ぶと応答が届く。 */
   held: new Map<string, Promise<void>>(),
-  pushes: [] as string[],
   /** 読み込みを失敗させる店。 */
   failing: new Set<string>(),
   threadRenders: [] as { threadId: string; account: string | null }[],
@@ -33,7 +30,7 @@ vi.mock('next/link', () => ({ default: () => null }))
 
 vi.mock('next/navigation', () => ({
   useSearchParams: () => fixture.params,
-  useRouter: () => ({ push: (href: string) => { net.pushes.push(href) }, replace: () => {}, refresh: () => {}, back: () => {}, forward: () => {}, prefetch: () => {} }),
+  useRouter: () => ({ push: () => {}, replace: () => {}, refresh: () => {}, back: () => {}, forward: () => {}, prefetch: () => {} }),
   usePathname: () => '/chats',
 }))
 
@@ -61,22 +58,18 @@ function email(id: string, name: string, subject: string) {
   }
 }
 
-const STORE_MAIL: Record<string, ReturnType<typeof email>[]> = {
-  'store-a': [email('mail-a', '店Aのお客さま', '店Aへの予約の相談')],
-  'store-b': [],
-}
 let SHARED_MAIL = [email('mail-shared', '共有の送り主', '共有のお問い合わせ')]
 
 function respond(path: string): unknown {
   if (path.startsWith('/api/staff/me')) {
-    return { success: true, data: { id: 'me', name: '担当', email: 'me@example.test', role: net.role, isActive: true } }
+    return { success: true, data: { id: 'me', name: '担当', email: 'me@example.test', role: 'owner', isActive: true } }
   }
   if (path.startsWith('/api/support/inbox')) {
     const query = new URLSearchParams(path.split('?')[1] ?? '')
     net.supportCalls.push(query)
     const account = query.get('account_id')
-    const items = account ? (STORE_MAIL[account] ?? []) : SHARED_MAIL
-    return { success: true, data: { items, summary: { total: items.length } } }
+    const items = account ? [] : SHARED_MAIL
+    return { success: true, data: { items, summary: { total: items.length, email: items.length } } }
   }
   if (path.startsWith('/api/chats/stats')) {
     return { success: true, data: { total: 0, unread: 0, inProgress: 0, onHold: 0, resolved: 0, oldestUnansweredMinutes: null, assigneeUnread: [] } }
@@ -95,10 +88,8 @@ beforeEach(() => {
   fixture.accountId = 'store-a'
   fixture.params = new URLSearchParams('channel=email')
   net.supportCalls.length = 0
-  net.role = 'owner'
   net.held.clear()
   net.failing.clear()
-  net.pushes.length = 0
   net.threadRenders.length = 0
   SHARED_MAIL = [email('mail-shared', '共有の送り主', '共有のお問い合わせ')]
   forgetSessionSnapshot()
@@ -139,6 +130,20 @@ async function settle() {
   }
 }
 
+const SHARED_SUBJECT = '共有のお問い合わせ'
+const SCOPED_EMPTY = 'この店で選べるメールはまだありません'
+const SCOPED_GUIDE = '共有のメールは、店を選ばない統括の受信箱で見られます。'
+
+function holdList(account: string | null): () => void {
+  let release = () => {}
+  net.held.set(account ?? '', new Promise<void>((resolve) => { release = resolve }))
+  return () => { net.held.delete(account ?? ''); release() }
+}
+
+function settingsButton(): HTMLButtonElement | undefined {
+  return Array.from(host.querySelectorAll('button')).find((button) => button.textContent?.includes('メールを設定する'))
+}
+
 describe('店を選んだ受信箱のメール', () => {
   it('メールの読み込みに選んでいる店の account_id が付く', async () => {
     await render()
@@ -147,83 +152,99 @@ describe('店を選んだ受信箱のメール', () => {
     for (const query of net.supportCalls) expect(query.get('account_id')).toBe('store-a')
   })
 
-  it('どの店にもひもづかない共有メールは出さず、店のメールだけを出す', async () => {
+  it('メールは0件で、共有のメールを統括の受信箱で見られると案内する', async () => {
     await render()
     await settle()
-    expect(host.textContent).toContain('店Aへの予約の相談')
-    expect(host.textContent).not.toContain('共有のお問い合わせ')
+    expect(host.textContent).not.toContain(SHARED_SUBJECT)
+    expect(host.textContent).toContain(SCOPED_EMPTY)
+    expect(host.textContent).toContain(SCOPED_GUIDE)
   })
 
-  it('店を切り替えると前の店のメールは出ず、空なら店のメールが無いと案内する', async () => {
+  it('店にメールを設定する口が無いので、0件の案内に「メールを設定する」を出さない', async () => {
     await render()
     await settle()
-    expect(host.textContent).toContain('店Aへの予約の相談')
+    expect(host.textContent).toContain(SCOPED_EMPTY)
+    expect(settingsButton()).toBeUndefined()
+  })
 
-    fixture.accountId = 'store-b'
+  it('「すべて」のタブでも共有メールを混ぜない', async () => {
+    fixture.params = new URLSearchParams('channel=all')
     await render()
     await settle()
-    expect(net.supportCalls.at(-1)?.get('account_id')).toBe('store-b')
-    expect(host.textContent).not.toContain('店Aへの予約の相談')
-    expect(host.textContent).not.toContain('共有のお問い合わせ')
-    expect(host.textContent).toContain('この店に設定したメールはありません')
-    expect(host.textContent).toContain('メールを設定する')
+    expect(net.supportCalls.length).toBeGreaterThan(0)
+    for (const query of net.supportCalls) expect(query.get('account_id')).toBe('store-a')
+    expect(host.textContent).not.toContain(SHARED_SUBJECT)
   })
 })
 
-function holdStore(account: string): () => void {
-  let release = () => {}
-  net.held.set(account, new Promise<void>((resolve) => { release = resolve }))
-  return () => { net.held.delete(account); release() }
-}
-
-function settingsButton(): HTMLButtonElement | undefined {
-  return Array.from(host.querySelectorAll('button')).find((button) => button.textContent?.includes('メールを設定する'))
-}
-
-describe('店の切り替えと遅れて届く応答', () => {
-  it('店を切り替えた最初の描画から、前の店で開いていたメールを出さない', async () => {
-    fixture.params = new URLSearchParams('channel=email&thread=mail-a')
+describe('統括（店を選ばない）の受信箱', () => {
+  it('店の指定を付けずに読み、見る権限のある共有メールを出す', async () => {
+    fixture.accountId = null
     await render()
     await settle()
-    expect(host.querySelector('[data-test-email-thread="mail-a"]')).not.toBeNull()
+    expect(net.supportCalls.length).toBeGreaterThan(0)
+    for (const query of net.supportCalls) expect(query.has('account_id')).toBe(false)
+    expect(host.textContent).toContain(SHARED_SUBJECT)
+    expect(host.textContent).not.toContain(SCOPED_EMPTY)
+  })
 
-    fixture.accountId = 'store-b'
+  it('0件のときは統括向けの空の案内を出し、店の案内とボタンは出さない', async () => {
+    fixture.accountId = null
+    SHARED_MAIL = []
     await render()
     await settle()
-    expect(net.threadRenders.filter((entry) => entry.account === 'store-b')).toEqual([])
+    expect(host.textContent).toContain('メールが届くとここに出ます。')
+    expect(host.textContent).not.toContain(SCOPED_EMPTY)
+    expect(settingsButton()).toBeUndefined()
+  })
+})
+
+describe('統括から店への切り替え', () => {
+  it('統括で開いていた共有メールを、店を選んだ最初の描画から出さない', async () => {
+    fixture.accountId = null
+    fixture.params = new URLSearchParams('channel=email&thread=mail-shared')
+    await render()
+    await settle()
+    expect(host.querySelector('[data-test-email-thread="mail-shared"]')).not.toBeNull()
+
+    fixture.accountId = 'store-a'
+    await render()
+    await settle()
+    expect(net.threadRenders.filter((entry) => entry.account === 'store-a')).toEqual([])
     expect(host.querySelector('[data-test-email-thread]')).toBeNull()
   })
 
-  it('切り替えた店の応答が届くまで、前の店のメールを一覧に出さない', async () => {
+  it('店の応答が届くまで、統括の共有メールを一覧に出さない', async () => {
+    fixture.accountId = null
     await render()
     await settle()
-    expect(host.textContent).toContain('店Aへの予約の相談')
+    expect(host.textContent).toContain(SHARED_SUBJECT)
 
-    const releaseB = holdStore('store-b')
-    fixture.accountId = 'store-b'
+    const releaseStore = holdList('store-a')
+    fixture.accountId = 'store-a'
     await render()
     await settle()
-    expect(host.textContent).not.toContain('店Aへの予約の相談')
-    expect(host.textContent).not.toContain('共有のお問い合わせ')
+    expect(host.textContent).not.toContain(SHARED_SUBJECT)
 
-    releaseB()
+    releaseStore()
     await settle()
-    expect(host.textContent).toContain('この店に設定したメールはありません')
+    expect(host.textContent).not.toContain(SHARED_SUBJECT)
+    expect(host.textContent).toContain(SCOPED_EMPTY)
   })
 
-  it('前の店の応答が切り替えのあとに遅れて届いても、前の店のメールを出さない', async () => {
-    const releaseA = holdStore('store-a')
+  it('統括の応答が店を選んだあとに遅れて届いても、共有メールを出さない', async () => {
+    const releaseShared = holdList(null)
+    fixture.accountId = null
     await render()
     await settle()
 
-    fixture.accountId = 'store-b'
+    fixture.accountId = 'store-a'
     await render()
     await settle()
-    releaseA()
+    releaseShared()
     await settle()
-    expect(host.textContent).not.toContain('店Aへの予約の相談')
-    expect(host.textContent).not.toContain('共有のお問い合わせ')
-    expect(host.textContent).toContain('この店に設定したメールはありません')
+    expect(host.textContent).not.toContain(SHARED_SUBJECT)
+    expect(host.textContent).toContain(SCOPED_EMPTY)
   })
 })
 
@@ -234,13 +255,6 @@ describe('URL で指定したメール', () => {
     await settle()
     expect(net.threadRenders).toEqual([])
     expect(host.textContent).toContain('いま選んでいる店のメールではありません')
-  })
-
-  it('店を選んでいるとき、その店の一覧にあるメールは開く', async () => {
-    fixture.params = new URLSearchParams('channel=email&thread=mail-a')
-    await render()
-    await settle()
-    expect(host.querySelector('[data-test-email-thread="mail-a"]')).not.toBeNull()
   })
 
   it('LINE のタブで共有メールの ID を開いても開かず、メールのタブへ移っても開かない', async () => {
@@ -258,7 +272,7 @@ describe('URL で指定したメール', () => {
 
   it('一覧を読み込めなかったときは、店のメールではないと決めずに読み込めなかったと伝える', async () => {
     net.failing.add('store-a')
-    fixture.params = new URLSearchParams('channel=email&thread=mail-a')
+    fixture.params = new URLSearchParams('channel=email&thread=mail-shared')
     await render()
     await settle()
     expect(net.threadRenders).toEqual([])
@@ -266,80 +280,11 @@ describe('URL で指定したメール', () => {
     expect(host.textContent).not.toContain('いま選んでいる店のメールではありません')
   })
 
-  it('店を選ばない統括では、共有メールも開く', async () => {
+  it('店を選ばない統括では、共有メールを開く', async () => {
     fixture.accountId = null
     fixture.params = new URLSearchParams('channel=email&thread=mail-shared')
     await render()
     await settle()
     expect(host.querySelector('[data-test-email-thread="mail-shared"]')).not.toBeNull()
-  })
-})
-
-describe('統括（店を選ばない）の受信箱', () => {
-  it('店の指定を付けずに読み、共有メールを出す', async () => {
-    fixture.accountId = null
-    await render()
-    await settle()
-    expect(net.supportCalls.length).toBeGreaterThan(0)
-    for (const query of net.supportCalls) expect(query.has('account_id')).toBe(false)
-    expect(host.textContent).toContain('共有のお問い合わせ')
-  })
-
-  it('0件のときは統括向けの空の案内を出し、店のメールの案内とボタンは出さない', async () => {
-    fixture.accountId = null
-    SHARED_MAIL = []
-    await render()
-    await settle()
-    expect(host.textContent).toContain('メールが届くとここに出ます。')
-    expect(host.textContent).not.toContain('この店に設定したメールはありません')
-    expect(settingsButton()).toBeUndefined()
-  })
-})
-
-describe('「すべて」のタブ', () => {
-  it('店を選んでいるとき、共有メールを混ぜずに店のメールだけを出す', async () => {
-    fixture.params = new URLSearchParams('channel=all')
-    await render()
-    await settle()
-    expect(net.supportCalls.length).toBeGreaterThan(0)
-    for (const query of net.supportCalls) expect(query.get('account_id')).toBe('store-a')
-    expect(host.textContent).toContain('店Aへの予約の相談')
-    expect(host.textContent).not.toContain('共有のお問い合わせ')
-  })
-})
-
-describe('「メールを設定する」ボタン', () => {
-  it('閲覧のみの人には押せない形と理由を出し、押しても進まない', async () => {
-    net.role = 'viewer'
-    fixture.accountId = 'store-b'
-    await render()
-    await settle()
-    const button = settingsButton()
-    expect(button?.hasAttribute('data-permission-locked')).toBe(true)
-    expect(button?.parentElement?.textContent).toContain(PERMISSION_LOCK_REASON.viewer)
-    await act(async () => { button?.click() })
-    expect(net.pushes).toEqual([])
-  })
-
-  it('オーナーは押すとメールの設定へ進む', async () => {
-    fixture.accountId = 'store-b'
-    await render()
-    await settle()
-    const button = settingsButton()
-    expect(button?.hasAttribute('data-permission-locked')).toBe(false)
-    await act(async () => { button?.click() })
-    expect(net.pushes).toEqual(['/settings/sns'])
-  })
-
-  it('閲覧の代理ログイン中はオーナーでも押せない形と代理ログインの理由を出す', async () => {
-    rememberSessionSnapshot({ impersonation: { id: 'proxy', tenantId: 'tenant', mode: 'read', piiRevealed: false, startedAt: '' }, unfamiliarAt: null, stepUpMethod: 'none' })
-    fixture.accountId = 'store-b'
-    await render()
-    await settle()
-    const button = settingsButton()
-    expect(button?.hasAttribute('data-permission-locked')).toBe(true)
-    expect(button?.parentElement?.textContent).toContain(PERMISSION_LOCK_REASON.impersonation)
-    await act(async () => { button?.click() })
-    expect(net.pushes).toEqual([])
   })
 })
