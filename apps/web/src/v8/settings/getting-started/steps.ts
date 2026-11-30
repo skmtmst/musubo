@@ -88,6 +88,8 @@ export interface GettingStartedInput {
 
 /** 業種の設定画面で実物を読んだ結果。未取得・失敗はnull、対象外の段は省略できる。 */
 export type StyleSetupProgress = {
+  /** 通信の失敗で確かめられなかった項目がある（未確認の理由が「設定が無い」ではなく「読めなかった」）。 */
+  readFailed?: boolean
   bookingExposure?: RestaurantBookingExposure
   richMenuPublished?: boolean
   notices?:Array<{message:string;href:string}>

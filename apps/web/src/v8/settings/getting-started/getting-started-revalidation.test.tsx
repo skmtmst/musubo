@@ -81,6 +81,7 @@ let clearEntry: (() => void) | undefined
 beforeEach(() => {
   clearEntry = markLineAccountEntryReady('acc-1')
   window.localStorage.clear()
+  window.sessionStorage.clear()
   nav.path = '/tags'
   nav.push.mockClear()
   nav.replace.mockClear()
@@ -94,7 +95,7 @@ beforeEach(() => {
 
 afterEach(() => { cleanup(); clearEntry?.() })
 
-it('保存後の読み直しが失敗したとき、札は直前の数を保ち、一覧は古い済みを戻さずエラーと再試行から回復する', async () => {
+it('保存後の読み直しが失敗したとき、札は前の数を出さずに失敗の形にし、一覧は古い済みを戻さずエラーと再試行から回復する', async () => {
   nav.path = '/getting-started'
   const view = render(<AppShell />)
   await screen.findByText('2 / 6 済み')
@@ -112,13 +113,15 @@ it('保存後の読み直しが失敗したとき、札は直前の数を保ち�
   nav.path = '/getting-started'
   view.rerender(<AppShell />)
   await waitFor(() => expect(net.gettingStarted).toHaveBeenCalledTimes(2))
-  expect(screen.getByRole('link', { name: '開店準備 2/6。開店準備を開く' })).toBeTruthy()
+  expect(screen.getByRole('status', { name: '開店準備の進み具合を確認しています' })).toBeTruthy()
+  expect(screen.queryByRole('link', { name: '開店準備 2/6。開店準備を開く' })).toBeNull()
   expect(screen.queryByRole('table', { name: 'はじめの設定の順路' })).toBeNull()
 
-  /* 読み直しが失敗したら、札は2/6のまま、一覧は古い済みを戻さずエラーと再試行ボタンを出す */
+  /* 読み直しが失敗したら、札は前の数ではなく失敗の形、一覧は古い済みを戻さずエラーと再試行ボタンを出す */
   await act(async () => { rejectRefresh(new Error('通信エラー')) })
   const retry = await screen.findByRole('button', { name: 'もう一度読み込む', exact: true })
-  expect(screen.getByRole('link', { name: '開店準備 2/6。開店準備を開く' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: '開店準備の進み具合を読み込めませんでした。もう一度読み込む' })).toBeTruthy()
+  expect(screen.queryByRole('link', { name: '開店準備 2/6。開店準備を開く' })).toBeNull()
   expect(screen.queryByRole('table', { name: 'はじめの設定の順路' })).toBeNull()
   expect(screen.queryByText('2 / 6 済み')).toBeNull()
 
@@ -157,7 +160,8 @@ it('連続保存・先に始まった読み直しの応答・画面移動・次�
   nav.path = '/getting-started'
   view.rerender(<AppShell />)
   await waitFor(() => expect(net.gettingStarted).toHaveBeenCalledTimes(3))
-  expect(screen.getByRole('link', { name: '開店準備 2/6。開店準備を開く' })).toBeTruthy()
+  expect(screen.getByRole('status', { name: '開店準備の進み具合を確認しています' })).toBeTruthy()
+  expect(screen.queryByRole('link', { name: '開店準備 2/6。開店準備を開く' })).toBeNull()
   expect(screen.queryByRole('table', { name: 'はじめの設定の順路' })).toBeNull()
   expect(screen.queryByText('2 / 6 済み')).toBeNull()
 

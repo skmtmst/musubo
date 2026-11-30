@@ -1,6 +1,7 @@
 import { api } from '@/lib/api'
 import { restaurantTestApi } from '@/lib/restaurant-test-api'
 import type { StyleSetupProgress } from '@/v8/settings/public/getting-started-steps/index'
+import { isFailedResponse, isRetryableReadError } from './setup-read-failure'
 
 const keys = ['attributes', 'friendAdd', 'scenario', 'hours', 'followup', 'richMenu'] as const
 export function unknownRestaurantSetup(reason: string): StyleSetupProgress {
@@ -11,30 +12,42 @@ export function unknownRestaurantSetup(reason: string): StyleSetupProgress {
  * ③リッチメニューを選ぶ。アカウント単位の下書きで決まるので、店舗の集計とは別に読む。
  * 公開済みも下書きを作った後の形なので、1つでもあれば済みにする。
  */
-export async function loadRichMenuEvidence(accountId: string): Promise<{ complete: boolean | null; reason: string; published?: boolean }> {
+export async function loadRichMenuEvidence(accountId: string): Promise<{ complete: boolean | null; reason: string; published?: boolean; readFailed?: boolean }> {
   try {
     const response = await api.richMenuGroups.listPage(accountId, { page: 1, limit: 1 })
-    if (!response.success || !Array.isArray(response.data?.items)) return { complete: null, reason: 'リッチメニューの状態を確認できませんでした' }
+    if (!response.success || !Array.isArray(response.data?.items)) return { complete: null, reason: 'リッチメニューの状態を確認できませんでした', ...(isFailedResponse(response) ? { readFailed: true } : {}) }
     return {
       complete: response.data.items.length > 0,
       reason: '最初のリッチメニューを選び、下書きを作ってください',
       published: (response.data.facets?.published ?? 0) > 0 || response.data.items.some(item => item.status === 'published'),
     }
-  } catch { return { complete: null, reason: 'リッチメニューの状態を確認できませんでした' } }
+  } catch (error) { return { complete: null, reason: 'リッチメニューの状態を確認できませんでした', ...(isRetryableReadError(error) ? { readFailed: true } : {}) } }
 }
 
-/** 店舗の集計とリッチメニューを別に読み、片方が未取得でももう片方の判定を保つ。 */
+/**
+ * 店舗の集計とリッチメニューを別に読み、片方が未取得でももう片方の判定を保つ。
+ * 両方の結果を見てから、どちらかが読めなかったら読めなかった印を付ける（片方の失敗でもう片方の失敗を隠さない）。
+ */
 export async function loadRestaurantSetupProgress(accountId: string, selectedStoreId?: string | null): Promise<StyleSetupProgress> {
-  const [base, { published, ...richMenu }] = await Promise.all([loadRestaurantStoreProgress(accountId, selectedStoreId), loadRichMenuEvidence(accountId)])
-  return { ...base, richMenuPublished: published, steps: { ...base.steps, richMenu } }
+  const [store, rich] = await Promise.allSettled([loadRestaurantStoreProgress(accountId, selectedStoreId), loadRichMenuEvidence(accountId)])
+  const base = store.status === 'fulfilled' ? store.value
+    : { ...unknownRestaurantSetup('店舗の設定を読み込めませんでした。もう一度読み直してください'), ...(isRetryableReadError(store.reason) ? { readFailed: true } : {}) }
+  const { published, readFailed, ...richMenu } = rich.status === 'fulfilled' ? rich.value
+    : { complete: null, reason: 'リッチメニューの状態を確認できませんでした', published: undefined, readFailed: isRetryableReadError(rich.reason) }
+  return { ...base, ...(base.readFailed || readFailed ? { readFailed: true } : {}), richMenuPublished: published, steps: { ...base.steps, richMenu } }
 }
 
 /** 店舗を混ぜず、選ばれた1店舗だけを読む。前の店の値で未取得を補わない。 */
 async function loadRestaurantStoreProgress(accountId: string, selectedStoreId?: string | null): Promise<StyleSetupProgress> {
   let storeId = selectedStoreId
   if (storeId === undefined) {
-    const [stores, context] = await Promise.all([restaurantTestApi.listStores(accountId), restaurantTestApi.storeContext(accountId)])
-    if (!stores.success || !context.success) return unknownRestaurantSetup('店舗の設定を読み込めませんでした')
+    /* 両方の結果を見てから判定する（片方の 403 で、もう片方の通信の失敗を隠さない）。 */
+    const [storesResult, contextResult] = await Promise.allSettled([restaurantTestApi.listStores(accountId), restaurantTestApi.storeContext(accountId)])
+    const failed = [storesResult, contextResult].some(result => result.status === 'rejected' ? isRetryableReadError(result.reason) : isFailedResponse(result.value))
+    if (storesResult.status === 'rejected' || contextResult.status === 'rejected' || !storesResult.value.success || !contextResult.value.success)
+      return { ...unknownRestaurantSetup('店舗の設定を読み込めませんでした'), ...(failed ? { readFailed: true } : {}) }
+    const stores = storesResult.value
+    const context = contextResult.value
     const selected = context.data.selectedStore?.id
     const owned = stores.data.stores.filter(store => store.status === 'active' && store.line_account_id === accountId)
     if (selected && !owned.some(store => store.id === selected))
@@ -43,6 +56,7 @@ async function loadRestaurantStoreProgress(accountId: string, selectedStoreId?: 
   }
   if (!storeId) return unknownRestaurantSetup('店舗を選んで設定を確認してください')
   const response = await restaurantTestApi.setupProgress(accountId, storeId)
+  if (isFailedResponse(response)) return { ...unknownRestaurantSetup('店舗の設定を読み込めませんでした'), readFailed: true }
   if (!response.success || response.data.storeId !== storeId
     || (response.data.lineAccountId !== undefined && response.data.lineAccountId !== accountId)
     || !['tables', 'hours', 'menus', 'reception', 'followup'].every(key => typeof response.data[key as keyof typeof response.data] === 'boolean'))

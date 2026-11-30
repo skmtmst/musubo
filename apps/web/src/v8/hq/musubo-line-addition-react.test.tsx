@@ -119,12 +119,16 @@ describe('決済後に同じLINEの登録を再開', () => {
     expect(button('決済状況を更新')).toBeDefined()
   })
 
-  it('追加の新規申し込みには従来の本人確認を使う', async () => {
+  it('追加の新規申し込みは同意のチェックを入れてから進め、従来の本人確認を使う', async () => {
     nav.query = ''
     calls.get.mockResolvedValue({ success: true, data: quote })
     calls.accept.mockRejectedValueOnce(new ApiError(401, undefined, 'STEP_UP_REQUIRED'))
       .mockResolvedValueOnce({ success: true, data: { ...pending, lineAccountId: null, canConnect: true } })
     await render()
+    expect(button('確認してLINE接続へ')!.disabled).toBe(true)
+    await act(async () => { button('確認してLINE接続へ')!.click() })
+    expect(calls.accept).not.toHaveBeenCalled()
+    await act(async () => { (host.querySelector('input[type="checkbox"]') as HTMLInputElement).click() })
     await act(async () => { button('確認してLINE接続へ')!.click() })
     await act(async () => { button('本人確認を完了する')!.click() })
     expect(calls.accept.mock.calls).toEqual([
@@ -133,5 +137,16 @@ describe('決済後に同じLINEの登録を再開', () => {
     ])
     expect(nav.push).toHaveBeenCalledWith('/accounts/new')
     expect(calls.reconcile).not.toHaveBeenCalled()
+  })
+
+  it('期限切れの再確認は同意欄の無い画面なので、そのまま料金の再確認へ進める', async () => {
+    nav.query = ''
+    calls.get.mockResolvedValue({ success: true, data: { ...quote, expired: true } })
+    calls.accept.mockResolvedValue({ success: true, data: { ...pending, lineAccountId: null, canConnect: true } })
+    await render()
+    expect(host.querySelector('input[type="checkbox"]')).toBeNull()
+    await act(async () => { button('料金を再確認する')!.click() })
+    expect(calls.accept).toHaveBeenCalledTimes(1)
+    expect(nav.push).toHaveBeenCalledWith('/accounts/new')
   })
 })

@@ -125,15 +125,20 @@ describe('右の列：現在の対応状況と接続状態', () => {
 })
 
 describe('接続状態の「トークンの期限」', () => {
-  it('項目名を縮めずに見せ、長い値の側を1行のまま省略して全文を title で読める', () => {
-    const label = 'トークンの期限に余裕があります'
-    const account = { id: 'a1', revision: 1, connection: { status: 'ok', checkedAt: null }, tokenExpiry: { status: 'valid', label, daysLeft: 200 } } as never
+  it.each([
+    ['valid', 'トークンの期限に余裕があります', '余裕あり'],
+    ['expiring', 'トークンの期限が近づいています', '期限が近い'],
+    ['expired', 'トークンの期限が切れています', '期限切れ'],
+    ['unknown', 'トークンの期限は未確認', '未確認'],
+  ])('%s のときは項目名を縮めずに見せ、値は短い言葉で全文を title で読める', (status, label, short) => {
+    const account = { id: 'a1', revision: 1, connection: { status: 'ok', checkedAt: null }, tokenExpiry: { status, label, daysLeft: 200 } } as never
     render(<ConnectionStatus account={account} canCheck={false} onChecked={() => {}} risk="normal" activeFriends={1} />)
     const key = screen.getByText('トークンの期限')
-    const value = screen.getByText(label)
+    const value = screen.getByText(short)
     expect(key.className).toContain('kvKeyWhole')
     expect(value.className).toContain('kvValueTruncate')
     expect(value.getAttribute('title')).toBe(label)
+    expect(screen.queryByText(label)).toBeNull()
   })
 })
 

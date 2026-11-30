@@ -1,4 +1,7 @@
 import { initialRestaurantStore } from './style-initial-store.js';
+import { v1LocationName, type GoogleProfile } from './google-business-profile.js';
+import { GOOGLE_PRIMARY_KEY, PROFILE_FOR_CONNECTION_SQL, googleConnectionPickSql } from './google-connection-primary.js';
+import { isCustomerUri } from './style-starter-definition.js';
 import { INITIAL_MENUS, RESTAURANT_GUIDE_MENUS, type RestaurantGuideMenu, initialMenuBounds, initialFormKey, initialMenuFormTargets, initialMenuIsDocument, initialMenuDestination, liffActionUrl, restaurantMenuLiffUrl, type AccountStyle, type InitialMenuTarget } from '@line-crm/shared';
 
 export type StyleMenuButton = {label:string;feature:string;target?:InitialMenuTarget;actionType:string;actionData:string;intent:string;formId?:string|null;bounds?:{x:number;y:number;width:number;height:number};ready?:boolean;reason?:string;destination?:string};
@@ -12,20 +15,63 @@ async function formTarget(db:D1Database,account:string,style:AccountStyle,target
    AND EXISTS(SELECT 1 FROM form_accounts a WHERE a.form_id=f.id AND a.line_account_id=?)
    AND (SELECT COUNT(*) FROM form_accounts a WHERE a.form_id=f.id)=1`).bind(account,key,account).first<FormTarget>();
 }
-async function restaurantToken(db: D1Database, accountId: string, planned?: PlannedInitialForms): Promise<string | null> {
+async function restaurantToken(db: D1Database, storeId: string | null, planned?: PlannedInitialForms): Promise<string | null> {
   const prepared = planned?.get('restaurant-history-token');
   if (prepared) return prepared;
-  const storeId = await initialRestaurantStore(db, accountId);
   if (!storeId) return null;
   const link = await db.prepare('SELECT token FROM rt_reservation_links WHERE store_id=?').bind(storeId).first<{ token: string }>();
   return link?.token ?? null;
+}
+
+function publishableMapsUrl(value: unknown): string | null {
+  const url = typeof value === 'string' ? value.trim() : '';
+  return url.length <= 1000 && isCustomerUri(url) ? url : null;
+}
+
+async function initialAccessMapsUrl(db: D1Database, storeId: string, accountId: string): Promise<string | null> {
+  const connection = await db
+    .prepare(googleConnectionPickSql('c.id, c.status, c.line_account_id, c.location_name, c.location_maps_url'))
+    .bind(storeId, GOOGLE_PRIMARY_KEY)
+    .first<{ id: string; status: string; line_account_id: string | null; location_name: string | null; location_maps_url: string | null }>();
+  if (connection?.status !== 'connected' || !connection.location_name ||
+      (connection.line_account_id !== null && connection.line_account_id !== accountId)) return null;
+
+  const connectionUrl = publishableMapsUrl(connection.location_maps_url);
+  if (connectionUrl) return connectionUrl;
+
+  const cached = await db
+    .prepare(`SELECT location_name, profile_json ${PROFILE_FOR_CONNECTION_SQL}`)
+    .bind(storeId, connection.id)
+    .first<{ location_name: string; profile_json: string }>();
+  if (cached?.location_name !== connection.location_name) return null;
+  try {
+    const profile = (JSON.parse(cached.profile_json) as { profile?: GoogleProfile }).profile;
+    if (profile?.name !== v1LocationName(connection.location_name)) return null;
+    const profileUrl = publishableMapsUrl(profile.mapsUri);
+    if (profileUrl) return profileUrl;
+
+    const address = profile.address;
+    const lines = address?.addressLines.filter(line => line.trim()) ?? [];
+    if (!lines.length) return null;
+    const addressText = [address?.postalCode, address?.administrativeArea, address?.locality, ...lines]
+      .filter(Boolean).join(' ');
+    const query = [profile.title, addressText].filter(Boolean).join(', ');
+    return publishableMapsUrl(`https://www.google.com/maps/search/?${new URLSearchParams({ api: '1', query })}`);
+  } catch {
+    return null;
+  }
 }
 /** 1面も詰め直さない。準備中の移動先は未設定の下書きに保ち、公開の門で止める。 */
 export async function initialMenuButtons(db:D1Database,account:string,style:AccountStyle,planned?:PlannedInitialForms,preset?:RestaurantGuideMenu):Promise<StyleMenuButton[]> {
  const line=await db.prepare('SELECT liff_id FROM line_accounts WHERE id=? AND is_active=1 AND archived_at IS NULL').bind(account).first<{liff_id:string|null}>();
  const base=line?.liff_id?`https://liff.line.me/${encodeURIComponent(line.liff_id)}`:'';
  const forms=new Set(initialMenuFormTargets(style));
- const token = style === 'restaurant' && base ? await restaurantToken(db, account, planned) : null;
+ const needsAccessMap = Boolean(preset && RESTAURANT_GUIDE_MENUS[preset].areas.some(area => area.target === 'access'));
+ const storeId = style === 'restaurant' && (base || needsAccessMap) ? await initialRestaurantStore(db, account) : null;
+ const [token, accessMapsUrl] = await Promise.all([
+   style === 'restaurant' && base ? restaurantToken(db, storeId, planned) : null,
+   needsAccessMap && storeId ? initialAccessMapsUrl(db, storeId, account) : null,
+ ]);
  const buttons = await Promise.all(INITIAL_MENUS[style].buttons.map(async (button,index) => {
    let actionData='',formId:string|null=null,intent='url',ready=false,reason='LINEのページを設定してください';
    if(forms.has(button.target)) {
@@ -63,6 +109,9 @@ export async function initialMenuButtons(db:D1Database,account:string,style:Acco
    if (target === 'booking' && button) {
      const actionData = bookingUrl?.toString() ?? '';
      return { ...button, bounds, actionData, intent: 'url', formId: null, ready: Boolean(actionData), destination: 'LINEで席を予約' };
+   }
+   if (target === 'access' && button && accessMapsUrl) {
+     return { ...button, bounds, actionData: accessMapsUrl, intent: 'url', formId: null, ready: true, reason: undefined, destination: 'Google マップ' };
    }
    if (button) return { ...button, bounds };
    const label = target === 'coupon' ? 'クーポン' : target === 'stamp' ? 'ショップカード' : 'お電話';

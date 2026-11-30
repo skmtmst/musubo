@@ -162,6 +162,12 @@ html:root .guideFooter button[class][class][class] {
   min-width: 0;
 }
 
+/* スタイルの入口は1行のまま縮めず、進みの線のほうが縮む。 */
+.styleEntry {
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+
 /*
  * 段の「開く／確かめる」の字は正本（12/500・緑の操作色）で、
  * これは共通 TextLink の `emphasis="row-step"` の既定と同じなので値を足さない。

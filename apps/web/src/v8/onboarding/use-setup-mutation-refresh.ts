@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef } from 'react'
 import { ACCOUNT_STYLE_UPDATED } from '@/hooks/use-account-style'
 import { API_MUTATION_SUCCEEDED } from '@/lib/api/transport/mutation-events'
 import { FEATURE_SETTINGS_UPDATED_EVENT, type FeatureSettingsUpdate } from '@/lib/feature-settings-event'
+import { affectsSetupProgress } from './setup-progress-paths'
 
 export function useSetupMutationRefresh(accountId: string | null, refresh: () => void, pathname: string | null, onMutate: () => void = () => {}): () => void {
   const refreshRef = useRef(refresh)
@@ -32,8 +33,10 @@ export function useSetupMutationRefresh(accountId: string | null, refresh: () =>
   useEffect(() => {
     if (!accountId) return
     const onMutation = (event: Event) => {
-      const detail = (event as CustomEvent<{ accountId: string | null; accountIds?: string[] }>).detail
+      const detail = (event as CustomEvent<{ accountId: string | null; accountIds?: string[]; path?: string }>).detail
       if (detail?.accountIds?.length ? !detail.accountIds.includes(accountId) : detail?.accountId && detail.accountId !== accountId) return
+      /* 進み具合が見ていない保存（受信箱の返信など）では、札も控えも変えない。 */
+      if (!affectsSetupProgress(detail?.path)) return
       mutateRef.current()
       clearPending()
       pending.current = setTimeout(() => { pending.current = null; refreshRef.current() }, 500)

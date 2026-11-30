@@ -55,6 +55,14 @@
   gap: var(--polish-space-row);
 }
 
+.canHead {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--polish-space-row);
+}
+
 .canTitle {
   margin: 0;
   color: var(--color-ink);

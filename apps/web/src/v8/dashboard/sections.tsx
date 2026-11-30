@@ -1,6 +1,6 @@
 'use client'
 
-import { lineAccountConnectionState } from '@/lib/line-account-state'
+import { lineAccountConnectionState, TOKEN_EXPIRY_SHORT } from '@/lib/line-account-state'
 
 import Card from '@/components/shared/card'
 import { ProgressBar } from '@/components/shared/progress'
@@ -49,13 +49,15 @@ export function Tag({ children, tone = 'warning' }: { children: ReactNode; tone?
 }
 
 /** 鍵と値の1行。`href` があれば行ごと押せる（その状態で絞った一覧へ）。 */
-export function KeyValue({ label, value, tone = 'default', dot, href, title, truncate = 'label' }: {
+export function KeyValue({ label, value, tone = 'default', dot, href, title, valueTitle, truncate = 'label' }: {
   label: ReactNode
   value: ReactNode
   tone?: 'default' | 'danger' | 'success' | 'faint'
   dot?: 'success' | 'danger' | 'warning' | 'faint'
   href?: string
   title?: string
+  /** 値を短い言葉で出すときの全文。省略しない時も読み上げと吹き出しに使う。 */
+  valueTitle?: string
   /** 幅が足りない時に省略する側。値が文のときは 'value' にして、名前を全部見せる。 */
   truncate?: 'label' | 'value'
 }) {
@@ -65,8 +67,8 @@ export function KeyValue({ label, value, tone = 'default', dot, href, title, tru
         ? <span className={truncate === 'value' ? `${styles.kvKey} ${styles.kvKeyWhole}` : styles.kvKey}><StatusBadge tone={dot === 'faint' ? 'neutral' : dot === 'warning' ? 'caution' : dot}>{label}</StatusBadge></span>
         : <span className={truncate === 'value' ? `${styles.kvKey} ${styles.kvKeyWhole}` : styles.kvKey} title={typeof label === 'string' ? label : undefined}>{label}</span>}
       {truncate === 'value'
-        ? <span className={`${styles.kvValue} ${styles.kvValueTruncate}`} title={typeof value === 'string' ? value : undefined}>{value}</span>
-        : <span className={styles.kvValue}>{value}</span>}
+        ? <span className={`${styles.kvValue} ${styles.kvValueTruncate}`} title={valueTitle ?? (typeof value === 'string' ? value : undefined)}>{value}</span>
+        : <span className={styles.kvValue} title={valueTitle}>{value}</span>}
     </>
   )
   return href
@@ -306,7 +308,7 @@ export function ConnectionStatus({ account, canCheck, onChecked, risk, activeFri
       </div>
       {state.label === '要確認' && state.reason && !checking ? <p className={`${styles.stale} ${styles.connectionReason}`} title={state.reason.title}>{state.reason.text}</p> : null}
       {checkError ? <p className={styles.alert} role="alert">{checkError}</p> : null}
-      {account?.tokenExpiry ? <KeyValue label="トークンの期限" value={account.tokenExpiry.label} truncate="value" /> : null}
+      {account?.tokenExpiry ? <KeyValue label="トークンの期限" value={TOKEN_EXPIRY_SHORT[account.tokenExpiry.status]} valueTitle={account.tokenExpiry.label} truncate="value" /> : null}
       <KeyValue label="自動処理" value={autoLabel} dot={dotOf(autoLabel)} tone={autoLabel === '要確認' ? 'danger' : 'default'} />
       <KeyValue label="有効友だち" value={activeFriends === null ? emptyValue('unknown') : <span className={styles.kvDelta}>
         {activeFriendsCompare ? <KpiDelta current={activeFriendsCompare.current} previous={activeFriendsCompare.previous} better={activeFriendsCompare.better} unit="人" /> : null}

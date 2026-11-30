@@ -161,10 +161,6 @@
   width: 100%;
 }
 
-.buttonSpace {
-  height: var(--tpl-rt-control-h);
-}
-
 .reviewer {
   display: block;
   max-width: 100%;
