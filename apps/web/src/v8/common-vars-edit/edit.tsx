@@ -55,7 +55,7 @@ import { focusFieldById } from '@/lib/use-form-errors'
 import { useNarrowViewport } from '@/lib/use-narrow-viewport'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import styles from './edit.module.css'
-import { blockingErrors,historicalText,impactBreakdown,impactCsv,impactStateFromError,impactStateText,overLimitCount,placeholderText,reflectionScopeText,reflectionTimingText,scheduleErrorText,urgentImpactCount,type ChangeImpactState } from './impact'
+import { blockingErrors,changingVisibleCount,historicalText,impactBreakdown,impactCsv,impactStateFromError,impactStateText,overLimitCount,placeholderText,reflectionScopeText,reflectionTimingText,reservationFixedCount,reservedText,scheduleErrorText,urgentImpactCount,type ChangeImpactState } from './impact'
 import { TextField as SharedTextField, TextArea as SharedTextArea } from '@/components/shared/text-field'
 
 function EditCommonVarV8Inner() {
@@ -741,8 +741,8 @@ function EditCommonVarV8Inner() {
                 busy={saving}
                 busyLabel="保存中…"
               >
-                {impactState === 'ready' && impact && usageTotal !== null
-                  ? `${formatNumber(usageTotal)}か所に反映して保存`
+                {impactState === 'ready' && impact && impact.unscopedFormTotal === 0
+                  ? `${formatNumber(changingVisibleCount(impact))}か所に反映して保存`
                   : '保存する'}
               </Button>
             )
@@ -822,7 +822,7 @@ function EditCommonVarV8Inner() {
               <h2 id="cv-edit-impact-heading" className={styles.cardTitle}>変える前に影響を見る</h2>
               <p className={styles.cardNote} title={impact ? [reflectionScopeText(impact), reflectionTimingText(impact), historicalText(impact), ...('canSave' in impact ? [impactBreakdown(impact), `予約中・配信中：${urgentImpactCount(impact) ?? NOT_AVAILABLE}か所`, `文字数超過：${overLimitCount(impact)}か所`] : [])].filter(Boolean).join('\n') : undefined}>
                 {impactState === 'ready' && impact
-                  ? `${formatNumber(impact.total)}か所。次に送る・動くときから新しい値が入ります。すでに届いた文は変わりません`
+                  ? `${changingVisibleCount(impact) > 0 ? `${formatNumber(changingVisibleCount(impact))}か所に次に送る・動くときから新しい値が入ります。` : '確認できた使用先に変わる場所はありません。'}${reservationFixedCount(impact) > 0 ? reservedText(reservationFixedCount(impact)) : ''}送信開始時に固定した配信と届いた文は変わりません${impact.unscopedFormTotal > 0 ? '。所属を確認できない使用先があります' : ''}`
                   : '次に送る・動くときから新しい値が入ります。すでに届いた文は変わりません'}
               </p>
             </div>

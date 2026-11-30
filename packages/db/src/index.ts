@@ -85,7 +85,7 @@ export {
   updateBroadcastStatus, updateInsightResult,
 } from './broadcasts/index';
 export type {
-  Broadcast, BroadcastMessageType, BroadcastRetryAttemptInput, BroadcastStatus, BroadcastStatusCounts, BroadcastStopInput,
+  Broadcast, BroadcastCommonVarPin, BroadcastMessageType, BroadcastRetryAttemptInput, BroadcastStatus, BroadcastStatusCounts, BroadcastStopInput,
   BroadcastTargetType, CreateBroadcastInput, UpdateBroadcastInput,
 } from './broadcasts/index';
 export {
@@ -869,15 +869,15 @@ export type {
 export {
   COMMON_VARS_LIST_LIMIT, COMMON_VAR_TYPES, CommonVarFolderError, CommonVarKeyConflictError, CommonVarReasonRequiredError, CommonVarStatusTransitionError,
   CommonVarVersionConflictError, applyCommonVarReplacementPlan, applyDueCommonVarSchedules, countCommonVars, createCommonVar, createCommonVarSchedule,
-  deleteCommonVar, deleteCommonVarSchedule, getCommonVarById, getCommonVarByIdIncludingArchived, getCommonVarMap, getCommonVarReplacementCandidates,
-  getCommonVarReplacementPlan, getCommonVarSchedules, getCommonVarUsageCounts, getCommonVarUsageImpact, getCommonVarUsageSummaries, getCommonVarVersions,
-  getCommonVars, isCommonVarsEnabled, isSecretLikeValue, listCommonVarExpiryCandidates, markCommonVarExpiryNotice, normalizeCommonVarValidityAt,
-  normalizeCommonVarValue, resolveCommonVarValuesAt, setCommonVarStatus, updateCommonVar,
+  deleteCommonVar, deleteCommonVarSchedule, evaluateCommonVarRowAt, evaluatePinnedCommonVarEntryAt, getCommonVarById, getCommonVarByIdIncludingArchived,
+  getCommonVarMap, getCommonVarReplacementCandidates, getCommonVarReplacementPlan, getCommonVarSchedules, getCommonVarUsageCounts, getCommonVarUsageImpact,
+  getCommonVarUsageSummaries, getCommonVarVersions, getCommonVars, isCommonVarsEnabled, isSecretLikeValue, listCommonVarExpiryCandidates,
+  markCommonVarExpiryNotice, normalizeCommonVarValidityAt, normalizeCommonVarValue, resolveCommonVarValuesAt, setCommonVarStatus, updateCommonVar,
 } from './common-vars/index';
 export type {
   CommonVar, CommonVarExpiryBehavior, CommonVarExpiryCandidate, CommonVarReplacementPlan, CommonVarReplacementTarget, CommonVarResolution,
-  CommonVarResolutionEntry, CommonVarResolutionFailureReason, CommonVarSchedule, CommonVarStatus, CommonVarType, CommonVarUsageImpact,
-  CommonVarUsageItem, CommonVarUsageKind, CommonVarUsageSummary, CommonVarVersion,
+  CommonVarResolutionEntry, CommonVarResolutionFailureReason, CommonVarRowEvaluation, CommonVarRowForEvaluation, CommonVarSchedule, CommonVarStatus,
+  CommonVarType, CommonVarUsageImpact, CommonVarUsageItem, CommonVarUsageKind, CommonVarUsageSummary, CommonVarVersion,
 } from './common-vars/index';
 export {
   COMMON_VAR_EXPORT_MAX_BYTES, COMMON_VAR_EXPORT_PAGE_SIZE, COMMON_VAR_EXPORT_TTL_MS, completeCommonVarExport, createCommonVarExportJob, failCommonVarExport,

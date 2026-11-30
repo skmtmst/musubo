@@ -4,6 +4,7 @@ import { sqlIdSet } from '@line-crm/db/id-queries';
 import { inputError } from '../lib/input-errors.js';
 import { fail } from '../lib/fail.js';
 import { getBroadcastById, createBroadcast } from '@line-crm/db';
+import { BroadcastCommonVarResolutionError, isCommonVarGuardError, reservationCommonVarPin, reservationPinConflictErrorBody, reservationPinErrorBody } from '../features/broadcasts/broadcast-reservation-pin.js';
 import type { Broadcast as DbBroadcast } from '@line-crm/db';
 import { MAX_BROADCAST_MESSAGES, parseBroadcastMessageParts, unsupportedMessageVariables } from '../features/broadcasts/broadcast-message-set/index.js';
 import { parseBroadcastDeliveryLimit, type SegmentCondition } from '@line-crm/shared';
@@ -315,6 +316,24 @@ export const post__api_broadcasts_2 = async (c: Context<Env, "/api/broadcasts">)
     }
   }
 
+  let commonVarPin: Awaited<ReturnType<typeof reservationCommonVarPin>> = null;
+  if (body.scheduledAt && !saveAsDraft) {
+    try {
+      commonVarPin = await reservationCommonVarPin(c.env.DB, {
+        message_type: messageType,
+        message_content: messageContent,
+        message_bubbles_json: body.messageBubbles ? JSON.stringify(body.messageBubbles) : null,
+        message_options_json: storedMessageOptions,
+        alt_text: body.altText ?? null,
+        line_account_id: body.lineAccountId ?? null,
+        account_ids: body.accountIds ? JSON.stringify(body.accountIds) : null,
+      }, body.scheduledAt);
+    } catch (pinError) {
+      if (pinError instanceof BroadcastCommonVarResolutionError) return c.json(reservationPinErrorBody(pinError), 409);
+      throw pinError;
+    }
+  }
+
   let broadcast: DbBroadcast;
   try {
     broadcast = await createBroadcast(c.env.DB, {
@@ -341,8 +360,12 @@ export const post__api_broadcasts_2 = async (c: Context<Env, "/api/broadcasts">)
           messageOptionsJson: storedMessageOptions,
       afterActionVersionId: body.afterActionVersionId ?? null,
       saveAsDraft,
+      commonVarPin,
     });
   } catch (createError) {
+    if (commonVarPin && isCommonVarGuardError(createError)) {
+      return c.json(reservationPinConflictErrorBody(), 409);
+    }
     // 同時再送は主キーで1件だけ確定し、負けた要求も保存済みの同じ結果を返す。
     const existing = idempotencyKey
       ? await getBroadcastById(c.env.DB, idempotencyKey)

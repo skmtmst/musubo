@@ -15,6 +15,13 @@ import type { AuthenticatedStaff } from '../middleware/auth/principal/auth.js';
 import { StampError, stampId } from './visit-stamps.js';
 import { fetchQuota } from '../features/broadcasts/broadcast-quota-guard/index.js';
 import { parseBroadcastMessageParts, buildMessages, unsupportedMessageVariables } from '../features/broadcasts/broadcast-message-set/index.js';
+import {
+  BroadcastCommonVarResolutionError,
+  isCommonVarGuardError,
+  reservationCommonVarPin,
+  reservationPinConflictErrorBody,
+} from '../features/broadcasts/broadcast-reservation-pin.js';
+import { isReservationPinnedSnapshot, RELEASE_RESERVATION_PIN_SQL } from './common-var-snapshot.js';
 import { resolveSendCommonVars } from './interpolation-context.js';
 import { isOperationCapabilityStopped } from '@line-crm/db';
 import { DELIVERY_CONSENT_ALLOWED_SQL } from '@line-crm/db/src/friend-delivery-consents.js';
@@ -120,20 +127,31 @@ export async function dispatchHqBroadcast(db:D1Database,run:RunRow,actorId:strin
   }
   const at=input.scheduledAt??new Date().toISOString(),token=crypto.randomUUID();
   const ops=[db.prepare("UPDATE hq_broadcast_runs SET status='scheduled',version=version+1,dispatch_token=?,updated_at=datetime('now') WHERE id=? AND status='prepared' AND version=?").bind(token,run.id,version)];
+  const pins: Array<NonNullable<Awaited<ReturnType<typeof reservationCommonVarPin>>>> = [];
   for(const p of selected){const broadcastId=crypto.randomUUID();
     const resolved=await resolveHqBroadcastAudience(db,run.tenant_id,p.accountId,input);
     const account=await getLineAccountById(db,p.accountId);
     if(!account||account.tenant_id!==run.tenant_id)throw new StampError('店舗を確認してください',409);
     const materials=await resolveHqBroadcastMaterials(db,run.tenant_id,p.accountId,input,runtime ? {...runtime,copy:true} : undefined);
     const content=mappedHqContent(materials,account.name,account.liff_id);
+    const pin=await reservationCommonVarPin(db,{
+      message_type:input.messageType,
+      message_content:content.messageContent,
+      message_bubbles_json:content.messageBubblesJson,
+      message_options_json:content.messageOptionsJson,
+      alt_text:content.altText,
+      line_account_id:p.accountId,
+      account_ids:null,
+    },at);
+    if(pin){pins.push(pin);ops.push(pin.guard);}
     const after=await hqAfterAction(db,input,p.accountId);
     if(after)ops.push(db.prepare(`SELECT json(CASE WHEN EXISTS(SELECT 1 FROM common_action_versions v JOIN common_actions a ON a.id=v.common_action_id WHERE v.id=? AND v.status='published' AND a.id=? AND a.line_account_id=? AND a.status='published' AND a.archived_at IS NULL AND v.action_config=?) THEN '{}' ELSE 'AFTER_ACTION_CONFLICT' END)`).bind(after.id,after.actionId,p.accountId,after.actionsJson));
     ops.push(db.prepare(`INSERT INTO broadcasts(id,title,message_type,message_content,message_bubbles_json,target_type,status,scheduled_at,line_account_id,alt_text,segment_conditions,hq_run_id,
-      internal_memo,track_links,measure_opens,stealth_spread_minutes,message_options_json,after_action_version_id,approval_status,approval_requested_by_staff_id,approval_decided_by_staff_id,approval_confirmed_count)
-      SELECT ?,?,?,?,?,'segment','scheduled',?,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM hq_broadcast_runs WHERE id=? AND dispatch_token=?)`)
+      internal_memo,track_links,measure_opens,stealth_spread_minutes,message_options_json,after_action_version_id,approval_status,approval_requested_by_staff_id,approval_decided_by_staff_id,approval_confirmed_count,common_var_snapshot,common_var_snapshot_at)
+      SELECT ?,?,?,?,?,'segment','scheduled',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM hq_broadcast_runs WHERE id=? AND dispatch_token=?)`)
       .bind(broadcastId,input.title,input.messageType,content.messageContent,content.messageBubblesJson,at,p.accountId,content.altText,JSON.stringify(resolved),run.id,
         input.internalMemo??null,Number(input.trackLinks!==false),Number(input.measureOpens!==false),input.stealthSpreadMinutes??0,content.messageOptionsJson,after?.id??null,
-        approval.gate.required?'approved':'none',approval.approval.requestedByStaffId,approval.approval.decidedByStaffId,p.audienceCount,run.id,token));
+        approval.gate.required?'approved':'none',approval.approval.requestedByStaffId,approval.approval.decidedByStaffId,p.audienceCount,pin?.snapshot??null,pin?.executionAt??null,run.id,token));
     if(snapshots){
       const snapshot=snapshots.find(item=>item.accountId===p.accountId)!;
       const options=content.messageOptionsJson?JSON.parse(content.messageOptionsJson) as Record<string,unknown>:{};
@@ -158,6 +176,12 @@ export async function dispatchHqBroadcast(db:D1Database,run:RunRow,actorId:strin
   let result:D1Result[];
   try { result=await db.batch(ops); }
   catch(error) {
+    if(pins.length>0&&isCommonVarGuardError(error)){
+      for(const pin of pins){
+        try { await pin.guard.first(); }
+        catch(guardErr) { if(isCommonVarGuardError(guardErr))throw new StampError(reservationPinConflictErrorBody().error,409); }
+      }
+    }
     if(snapshots){
       const latest=await Promise.all(selected.map(p=>hqAudienceSnapshot(db,run.tenant_id,p.accountId,input)));
       const changed=latest.some((item,index)=>item.recipientCount!==snapshots[index].recipientCount||item.recipientToken!==snapshots[index].recipientToken);
@@ -227,6 +251,7 @@ export async function stopHqBroadcast(db:D1Database,run:RunRow,actorId:string,ca
   const token=crypto.randomUUID(),ops=[db.prepare(`UPDATE hq_broadcast_runs SET status=?,version=version+1,dispatch_token=? WHERE id=? AND version=? AND status NOT IN ('cancelled')`).bind(cancel?'cancelled':'stopped',token,run.id,version)];
   const targets=(await db.prepare('SELECT * FROM hq_broadcast_targets WHERE run_id=?').bind(run.id).all<Target>()).results;
   for(const t of targets){if(t.broadcast_id)ops.push(db.prepare(`UPDATE broadcasts SET status=CASE WHEN status='scheduled' THEN 'draft' ELSE status END,scheduled_at=NULL,
+    ${RELEASE_RESERVATION_PIN_SQL},
     stopped_at=COALESCE(stopped_at,datetime('now')),stopped_by=?,lock_version=lock_version+1 WHERE id=? AND status IN ('scheduled','sending') AND EXISTS(SELECT 1 FROM hq_broadcast_runs WHERE id=? AND dispatch_token=?)`).bind(actorId,t.broadcast_id,run.id,token));
     ops.push(db.prepare(`INSERT INTO hq_broadcast_audit(id,run_id,line_account_id,actor_id,action) SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM hq_broadcast_runs WHERE id=? AND dispatch_token=?)`).bind(crypto.randomUUID(),run.id,t.line_account_id,actorId,cancel?'cancelled':'stopped',run.id,token));}
   const r=await db.batch(ops);if(!r[0].meta.changes)throw new StampError('別の担当者が先に操作しました',409);
@@ -245,39 +270,52 @@ export async function retryHqBroadcastTarget(db:D1Database,run:RunRow,accountId:
   const check=(await preflightHqBroadcast(db,run)).find(p=>p.accountId===accountId);if(check?.blockedReasons.length)throw new StampError('店舗の送信前確認に問題があります',409);
   const beforeDelivery=confirmation&&broadcast.status==='sending'&&broadcast.stopped_at?await draftAudienceQuery(db,broadcast.id):null;
   if(broadcast.status==='draft'||beforeDelivery) {
+    const retryAt=new Date().toISOString();
+    const canRepin=!broadcast.common_var_snapshot||isReservationPinnedSnapshot(broadcast.common_var_snapshot);
+    const pin=canRepin?await reservationCommonVarPin(db,broadcast,retryAt):null;
+    const pinSql=pin?',common_var_snapshot=?,common_var_snapshot_at=?':canRepin?',common_var_snapshot=NULL,common_var_snapshot_at=NULL':'';
+    const pinBinds=pin?[pin.snapshot,pin.executionAt]:[];
+    const throwIfPinConflict=async(error:unknown)=>{
+      if(!pin||!isCommonVarGuardError(error))return;
+      try { await pin.guard.first(); }
+      catch(guardErr) { if(isCommonVarGuardError(guardErr))throw new StampError(reservationPinConflictErrorBody().error,409); }
+    };
     if(confirmation) {
       const snapshot=await retrySnapshot(db,broadcast.id);
       if(confirmation.count!==snapshot.ids.length||confirmation.token!==snapshot.token||!snapshot.ids.length)throw new HqRetryConflict(snapshot.ids.length);
       if(!snapshot.draft) {
-        const update=db.prepare(`UPDATE broadcasts SET status='scheduled',scheduled_at=?,stopped_at=NULL,stopped_by=NULL,lock_version=lock_version+1,send_attempt_no=send_attempt_no+1
+        const update=db.prepare(`UPDATE broadcasts SET status='scheduled',scheduled_at=?,stopped_at=NULL,stopped_by=NULL,lock_version=lock_version+1,send_attempt_no=send_attempt_no+1${pinSql}
           WHERE id=? AND status='draft' AND lock_version=? AND NOT EXISTS(SELECT 1 FROM broadcast_send_claims WHERE broadcast_id=? AND state IN ('sent','unknown','claimed'))
           AND EXISTS(SELECT 1 FROM hq_broadcast_runs WHERE id=? AND status<>'cancelled')
           AND ?=(SELECT COALESCE(json_group_array(friend_id),'[]') FROM (SELECT s.friend_id FROM broadcast_send_claims s JOIN broadcasts b ON b.id=s.broadcast_id WHERE s.broadcast_id=? AND ${retryableWhere} AND ${availableWhere} ORDER BY s.friend_id))`)
-          .bind(new Date().toISOString(),broadcast.id,version,broadcast.id,run.id,snapshot.json,broadcast.id);
+          .bind(retryAt,...pinBinds,broadcast.id,version,broadcast.id,run.id,snapshot.json,broadcast.id);
         const reopen=db.prepare(`UPDATE broadcast_send_claims SET state='claimed',attempt_no=(SELECT send_attempt_no FROM broadcasts WHERE id=?),dispatched_at=NULL,settled_at=NULL,error_code=NULL
           WHERE broadcast_id=? AND friend_id IN (SELECT value FROM json_each(?))`).bind(broadcast.id,broadcast.id,snapshot.json);
-        try { await db.batch([update,db.prepare("SELECT json(CASE WHEN changes()=1 THEN '{}' ELSE 'RETRY_CONFLICT' END)"),reopen]); }
-        catch(error) { if(!(error instanceof Error)||!/(malformed JSON|RETRY_CONFLICT)/i.test(error.message))throw error; throw new HqRetryConflict((await retrySnapshot(db,broadcast.id)).ids.length); }
+        try { await db.batch([...(pin?[pin.guard]:[]),update,db.prepare("SELECT json(CASE WHEN changes()=1 THEN '{}' ELSE 'RETRY_CONFLICT' END)"),reopen]); }
+        catch(error) { await throwIfPinConflict(error); if(!(error instanceof Error)||!/(malformed JSON|RETRY_CONFLICT)/i.test(error.message))throw error; throw new HqRetryConflict((await retrySnapshot(db,broadcast.id)).ids.length); }
         await db.prepare('INSERT INTO hq_broadcast_audit(id,run_id,line_account_id,actor_id,action) VALUES(?,?,?,?,?)').bind(crypto.randomUUID(),run.id,accountId,actorId,'retry_before_delivery').run();
         return readHqBroadcastResult(db,await getHqBroadcastRun(db,run.tenant_id,run.id));
       }
-      const update=db.prepare(`UPDATE broadcasts SET status='scheduled',scheduled_at=?,stopped_at=NULL,stopped_by=NULL,lock_version=lock_version+1,total_count=?
+      const update=db.prepare(`UPDATE broadcasts SET status='scheduled',scheduled_at=?,stopped_at=NULL,stopped_by=NULL,lock_version=lock_version+1,total_count=?${pinSql}
         WHERE id=? AND (status='draft' OR (status='sending' AND stopped_at IS NOT NULL)) AND lock_version=? AND NOT EXISTS(SELECT 1 FROM broadcast_send_claims WHERE broadcast_id=?)
         AND EXISTS(SELECT 1 FROM hq_broadcast_runs WHERE id=? AND status<>'cancelled')
         AND ?=(SELECT COALESCE(json_group_array(friend_id),'[]') FROM (SELECT friend_id FROM (${snapshot.draft.sql}) ORDER BY friend_id))`)
-        .bind(new Date().toISOString(),snapshot.ids.length,broadcast.id,version,broadcast.id,run.id,snapshot.json,...snapshot.draft.bindings);
+        .bind(retryAt,snapshot.ids.length,...pinBinds,broadcast.id,version,broadcast.id,run.id,snapshot.json,...snapshot.draft.bindings);
       const freeze=db.prepare(`INSERT INTO broadcast_send_claims(broadcast_id,friend_id,line_account_id,attempt_no,state)
         SELECT ?,value,?,COALESCE((SELECT send_attempt_no FROM broadcasts WHERE id=?),1),'claimed' FROM json_each(?)`)
         .bind(broadcast.id,accountId,broadcast.id,snapshot.json);
-      try { await db.batch([update,db.prepare("SELECT json(CASE WHEN changes()=1 THEN '{}' ELSE 'RETRY_CONFLICT' END)"),freeze]); }
-      catch(error) { if(!(error instanceof Error)||!/(malformed JSON|RETRY_CONFLICT)/i.test(error.message))throw error; throw new HqRetryConflict((await retrySnapshot(db,broadcast.id)).ids.length); }
+      try { await db.batch([...(pin?[pin.guard]:[]),update,db.prepare("SELECT json(CASE WHEN changes()=1 THEN '{}' ELSE 'RETRY_CONFLICT' END)"),freeze]); }
+      catch(error) { await throwIfPinConflict(error); if(!(error instanceof Error)||!/(malformed JSON|RETRY_CONFLICT)/i.test(error.message))throw error; throw new HqRetryConflict((await retrySnapshot(db,broadcast.id)).ids.length); }
       await db.prepare('INSERT INTO hq_broadcast_audit(id,run_id,line_account_id,actor_id,action) VALUES(?,?,?,?,?)').bind(crypto.randomUUID(),run.id,accountId,actorId,'retry_before_delivery').run();
       return readHqBroadcastResult(db,await getHqBroadcastRun(db,run.tenant_id,run.id));
     }
     const prior=await db.prepare(`SELECT 1 FROM broadcast_send_claims WHERE broadcast_id=? AND state IN ('sent','unknown','claimed') LIMIT 1`).bind(broadcast.id).first();
     if(prior)throw new StampError('送達の状態を確認する必要があります',409);
-    const changed=await db.prepare(`UPDATE broadcasts SET status='scheduled',scheduled_at=?,stopped_at=NULL,stopped_by=NULL,lock_version=lock_version+1
-      WHERE id=? AND status='draft' AND lock_version=? AND EXISTS(SELECT 1 FROM hq_broadcast_runs WHERE id=? AND status<>'cancelled')`).bind(new Date().toISOString(),broadcast.id,version,run.id).run();
+    const update=db.prepare(`UPDATE broadcasts SET status='scheduled',scheduled_at=?,stopped_at=NULL,stopped_by=NULL,lock_version=lock_version+1${pinSql}
+      WHERE id=? AND status='draft' AND lock_version=? AND EXISTS(SELECT 1 FROM hq_broadcast_runs WHERE id=? AND status<>'cancelled')`).bind(retryAt,...pinBinds,broadcast.id,version,run.id);
+    let changed:D1Result;
+    try { changed=pin?(await db.batch([pin.guard,update]))[1]:await update.run(); }
+    catch(error) { await throwIfPinConflict(error); throw error; }
     if(!changed.meta.changes)throw new StampError('配信が更新されました',409);
     await db.prepare('INSERT INTO hq_broadcast_audit(id,run_id,line_account_id,actor_id,action) VALUES(?,?,?,?,?)').bind(crypto.randomUUID(),run.id,accountId,actorId,'retry_before_delivery').run();
     return readHqBroadcastResult(db,await getHqBroadcastRun(db,run.tenant_id,run.id));

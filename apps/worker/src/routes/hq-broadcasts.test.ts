@@ -420,3 +420,14 @@ it('送信受付済みの古い確認は409を返し、従来の再呼出しは�
  expect((await call(`/api/hq/broadcasts/${run.id}/send`,'POST',{expectedVersion:run.version},true)).status).toBe(200);
  expect(f.raw.prepare('SELECT COUNT(*) n FROM broadcasts').get()).toEqual({n:1});
 });
+
+it('予約日時に期限切れになる共通情報がある統括予約は409で止め、子配信を残さない',async()=>{
+ const expiresSoon=new Date(Date.now()+600_000).toISOString();
+ const future=new Date(Date.now()+3_600_000).toISOString();
+ f.raw.prepare("INSERT INTO common_vars(id,var_key,name,value,version,valid_until,line_account_id) VALUES('cv-exp','shop_name','店名','今の店名',1,?,'shop')").run(expiresSoon);
+ const run=await made({messageContent:'店舗={{var.shop_name}}',scheduledAt:future});
+ const res=await call(`/api/hq/broadcasts/${run.id}/send`,'POST',{expectedVersion:run.version},true);
+ expect(res.status).toBe(409);
+ expect(await res.json()).toMatchObject({success:false,code:'COMMON_VAR_UNRESOLVED'});
+ expect(f.raw.prepare('SELECT COUNT(*) n FROM broadcasts').get()).toEqual({n:0});
+});

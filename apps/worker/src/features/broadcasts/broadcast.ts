@@ -62,6 +62,7 @@ import {
   varyTextMessages,
 } from './broadcast-message-set.js';
 import {
+  RELEASE_RESERVATION_PIN_SQL,
   commonVarValuesForAccount,
   prepareBroadcastCommonVarSnapshot,
 } from '../../services/common-var-snapshot.js';
@@ -104,31 +105,24 @@ export async function processBroadcastSend(
   }
 
   const storedParts = parseBroadcastMessageParts({
-    messageType: broadcast.message_type,
-    messageContent: broadcast.message_content,
-    messageBubblesJson: broadcast.message_bubbles_json,
-    messageOptionsJson: broadcast.message_options_json,
-    altText: broadcast.alt_text,
+    messageType: broadcast.message_type, messageContent: broadcast.message_content,
+    messageBubblesJson: broadcast.message_bubbles_json, messageOptionsJson: broadcast.message_options_json, altText: broadcast.alt_text,
   });
-  const commonVarSnapshot = await prepareBroadcastCommonVarSnapshot(
-    db,
-    broadcast,
-    combinedMessageContent(storedParts),
-  );
-
   const unsupportedVariables = unsupportedMessageVariables(storedParts);
   if (unsupportedVariables.length > 0) {
-    throw new Error(
-      `Unsupported broadcast variables: ${unsupportedVariables.map((v) => `{{${v}}}`).join(', ')}`,
-    );
+    throw new Error(`Unsupported broadcast variables: ${unsupportedVariables.map((v) => `{{${v}}}`).join(', ')}`);
   }
-
+  // 下書きへ戻す事前検査（一時対象者の期限・上限配信の枠）は、予約の固定を外す前に済ませる。
+  const storedSegment = broadcast.target_type === 'segment' ? parseStoredConditions(broadcast.segment_conditions) : null;
+  if (storedSegment) await assertAnalyticsAudiencesUsable(db, storedSegment, broadcast.line_account_id ?? null);
   if (storedDeliveryLimit(broadcast)) {
     const plan = await limitedDeliveryPlan(db, broadcast);
     if (hasRecipientVariablesInParts(storedParts)) await assertLimitedAudienceNames(db, plan!.query);
+    await prepareBroadcastCommonVarSnapshot(db, broadcast, combinedMessageContent(storedParts));
     await freezeLimitedAudience(db, broadcast, Math.min(plan!.recipientCount, delivery?.recipientLimitCount ?? plan!.recipientCount));
     return (await getBroadcastById(db, broadcastId))!;
   }
+  const commonVarSnapshot = await prepareBroadcastCommonVarSnapshot(db, broadcast, combinedMessageContent(storedParts));
 
   let fixedHqAudience: ReturnType<typeof confirmedHqAudience>;
   try { fixedHqAudience=confirmedHqAudience(broadcast); }
@@ -694,7 +688,7 @@ export async function processScheduledBroadcasts(
       if (ownerAccountId && isStoppedTenantStatus(tenantStatusByAccount.get(ownerAccountId))) {
         // 統括の復旧時に停止中の期限切れ配信が届かないよう、内容は残して自動予約だけを解除する。
         await db.prepare(
-          `UPDATE broadcasts SET status = 'draft', scheduled_at = NULL WHERE id = ? AND status = 'scheduled'`,
+          `UPDATE broadcasts SET status = 'draft', scheduled_at = NULL, ${RELEASE_RESERVATION_PIN_SQL} WHERE id = ? AND status = 'scheduled'`,
         ).bind(broadcast.id).run();
         continue;
       }
@@ -715,7 +709,7 @@ export async function processScheduledBroadcasts(
           logger.error("services_broadcast_failed");
         }
         await db.prepare(
-          `UPDATE broadcasts SET status = 'draft', scheduled_at = NULL WHERE id = ? AND status = 'scheduled'`,
+          `UPDATE broadcasts SET status = 'draft', scheduled_at = NULL, ${RELEASE_RESERVATION_PIN_SQL} WHERE id = ? AND status = 'scheduled'`,
         ).bind(broadcast.id).run();
         continue;
       }
@@ -790,7 +784,7 @@ export async function processScheduledBroadcasts(
       if (!permission.allowed) {
         logger.warn("services_broadcast_warn");
         await db.prepare(
-          `UPDATE broadcasts SET status = 'draft', scheduled_at = NULL WHERE id = ? AND status = 'sending' AND stopped_at IS NULL AND lock_version=?`,
+          `UPDATE broadcasts SET status = 'draft', scheduled_at = NULL, ${RELEASE_RESERVATION_PIN_SQL} WHERE id = ? AND status = 'sending' AND stopped_at IS NULL AND lock_version=?`,
         ).bind(broadcast.id,broadcast.lock_version ?? 1).run();
         continue;
       }
@@ -800,7 +794,7 @@ export async function processScheduledBroadcasts(
         if (storedDeliveryLimit(broadcast)) await holdLimitedBroadcast(db, broadcast, guard.message ?? '送る人数と送信枠を確かめ直してください。');
         // 下書きへ戻す。**内容は消さない**ので、相手を減らして予約し直せる。
         await db.prepare(
-          `UPDATE broadcasts SET status = 'draft', scheduled_at = NULL WHERE id = ? AND status = 'sending' AND stopped_at IS NULL AND lock_version=?`,
+          `UPDATE broadcasts SET status = 'draft', scheduled_at = NULL, ${RELEASE_RESERVATION_PIN_SQL} WHERE id = ? AND status = 'sending' AND stopped_at IS NULL AND lock_version=?`,
         ).bind(broadcast.id,broadcast.lock_version ?? 1).run();
         continue;
       }
@@ -817,7 +811,7 @@ export async function processScheduledBroadcasts(
         logger.warn("services_broadcast_warn");
         try {
           await db.prepare(
-            `UPDATE broadcasts SET status = 'draft', scheduled_at = NULL WHERE id = ? AND status = 'sending' AND stopped_at IS NULL AND lock_version=?`,
+            `UPDATE broadcasts SET status = 'draft', scheduled_at = NULL, ${RELEASE_RESERVATION_PIN_SQL} WHERE id = ? AND status = 'sending' AND stopped_at IS NULL AND lock_version=?`,
           ).bind(broadcast.id,broadcast.lock_version ?? 1).run();
         } catch (demoteErr) {
           logger.error("services_broadcast_failed");
@@ -889,7 +883,7 @@ export async function processQueuedBroadcasts(
     const ownerAccountId = (broadcast as unknown as Record<string, unknown>).line_account_id as string | null;
     if (ownerAccountId && isStoppedTenantStatus(tenantStatusByAccount.get(ownerAccountId))) {
       await db.prepare(
-        `UPDATE broadcasts SET status = 'draft', scheduled_at = NULL, batch_lock_at = NULL
+        `UPDATE broadcasts SET status = 'draft', scheduled_at = NULL, ${RELEASE_RESERVATION_PIN_SQL}, batch_lock_at = NULL
           WHERE id = ? AND status IN ('sending', 'scheduled') AND lock_version=?`,
       ).bind(broadcast.id,broadcast.lock_version ?? 1).run();
       continue;
@@ -926,7 +920,7 @@ export async function processQueuedBroadcasts(
           if (!(audienceError instanceof BroadcastAudienceError)) throw audienceError;
           logger.warn("services_broadcast_warn");
           await db.prepare(
-            `UPDATE broadcasts SET status = 'draft', scheduled_at = NULL WHERE id = ? AND status = 'sending' AND batch_offset = 0 AND stopped_at IS NULL AND lock_version=?`,
+            `UPDATE broadcasts SET status = 'draft', scheduled_at = NULL, ${RELEASE_RESERVATION_PIN_SQL} WHERE id = ? AND status = 'sending' AND batch_offset = 0 AND stopped_at IS NULL AND lock_version=?`,
           ).bind(broadcast.id,broadcast.lock_version ?? 1).run();
           continue;
         }
