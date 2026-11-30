@@ -63,7 +63,7 @@ const TAB_HELP: Record<GoogleTab, string> = {
   hours: HELP_BASE,
 }
 
-const REVIEWS_BANNER_NOTE = 'Google への返信は、つないだ設定で実際に Google に届きます。送れない設定のときは送信ボタンを出しません'
+const REVIEWS_BANNER_NOTE = 'Google への返信は、つないだ設定で実際に Google に届きます。送れない設定のときも確認の画面までは開けます。送信のボタンは押せない形にして理由を出します'
 
 function GoogleInner({ mediaUpload }: { mediaUpload?: MediaUploadHelpers }) {
   const saveErrors = useSaveFormErrors()

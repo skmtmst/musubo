@@ -244,11 +244,13 @@ export function PaymentSideCard({ title, children }: { title: string; children: 
   )
 }
 
-/** 決済をつないでいない店に向けた、右の欄の説明カード。 */
-export function PaymentConnectSideCard() {
-  return (
-    <PaymentSideCard title="決済をつないでいない店のとき">
-      お支払いの欄には「お支払いをつなぐ」だけが出ます。押すと予約設定のお支払いへ進み、決済をつなぐと先払いを受けられます。
-    </PaymentSideCard>
-  )
+/**
+ * お支払いをつないでいない店で、お支払いの欄に何が出て、つなぐと何ができるかを伝える説明。
+ * 欄は保存したあとにだけ出る。まだ保存していないときは、保存すると欄が出ることを伝える。
+ */
+export function PaymentUnconnectedSideCard({ unit, saved }: { unit: 'コース' | 'イベント'; saved: boolean }) {
+  const text = saved
+    ? `お支払いの欄に「お支払いをつなぐ」の案内が出ます。つなぐと、${unit}ごとに先払いを選べます。`
+    : `保存すると、このページにお支払いの欄が出ます。その欄の「お支払いをつなぐ」からつなぐと、${unit}ごとに先払いを選べます。`
+  return <PaymentSideCard title="お支払いをつないでいないとき">{text}</PaymentSideCard>
 }

@@ -1162,7 +1162,7 @@
   /* 然-NEN- マイペット（・・・）と健康日記（・・）。 */
   --tpl-nph-tab-h: 28.5px; --tpl-nph-tab-pull: -1.5px; --tpl-nph-band-top-line: inset 0 1px 0 var(--color-hairline); --tpl-nph-kpi-menu: 16px; --tpl-nph-viewer-margin: 12px 24px; --tpl-nph-note-pad: 14px 24px 0; --tpl-nph-search-w: 240px; --tpl-nph-editor-pull: -10px;
   --tpl-nph-col-gap: 16px; --tpl-nph-head-h: var(--polish-table-head); --tpl-nph-head-pad: 10px 24px; --tpl-nph-row-h: var(--polish-table-row); --tpl-nph-row-pad: 10px 24px; --tpl-nph-num-pad-end: 16px; --tpl-nph-menu-size: 36px;
-  --tpl-nph-col-pet: 170px; --tpl-nph-col-owner: 130px; --tpl-nph-col-age: 48px; --tpl-nph-col-weight: 60px; --tpl-nph-col-feed: 170px; --tpl-nph-col-feed-narrow: 150px; --tpl-nph-col-neutered: 72px; --tpl-nph-col-activity: 56px; --tpl-nph-col-updated: 80px;
+  --tpl-nph-col-pet: 170px; --tpl-nph-col-owner: 130px; --tpl-nph-col-age: 72px; --tpl-nph-col-weight: 60px; --tpl-nph-col-feed: 170px; --tpl-nph-col-feed-narrow: 150px; --tpl-nph-col-neutered: 72px; --tpl-nph-col-activity: 56px; --tpl-nph-col-updated: 80px;
   --tpl-nph-face: 28px; --tpl-nph-face-gap: 10px; --tpl-nph-sub-gap: 2px; --tpl-nph-pill-pad: 2px 8px; --tpl-nph-pill-gap: 4px; --tpl-nph-pill-dot: 6px; --tpl-nph-pill-lh: 18px;
   --tpl-nph-pager-pad: 12px 24px; --tpl-nph-pager-h: 52px; --tpl-nph-pager-inner-pad: 10px 20px; --tpl-nph-pager-lh: 20px; --tpl-nph-hint-pad: 12px 24px;
   --tpl-nph-editor-gap: 14px; --tpl-nph-editor-pet-gap: 10px; --tpl-nph-editor-pet-pad: 10px 12px; --tpl-nph-editor-face: 36px; --tpl-nph-field-gap: var(--polish-space-field); --tpl-nph-label-lh: 20px; --tpl-nph-radio-gap: 16px; --tpl-nph-pair-gap: var(--polish-space-field); --tpl-nph-hint-lh: 16px;

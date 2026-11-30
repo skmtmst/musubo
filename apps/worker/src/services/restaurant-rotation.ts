@@ -15,10 +15,16 @@ function bookingCountStatement(db:D1Database,storeId:string,from:string,to:strin
 }
 export async function restaurantRotation(db:D1Database,storeId:string,date:string,now=Date.now(), dayData?:RotationDayData) {
  if(!validRestaurantDate(date))throw new Error('invalid_date');
- const store=await db.prepare('SELECT timezone FROM rt_stores WHERE id=?').bind(storeId).first<{timezone:string}>();if(!store)throw new Error('store_missing');
- const setting=await db.prepare('SELECT hours_json FROM rt_opening_hours_settings WHERE store_id=?').bind(storeId).first<{hours_json:string}>();
- // 接続の有無の判定と写しの読み取りで**同じ1件**を見る（773で互換索引が外れ接続が2件入り得る）。
- const googleConnection=await primaryGoogleConnection(db,storeId);
+ const [store, setting, googleConnection, tablesResult, visitsResult] = await Promise.all([
+  db.prepare('SELECT timezone FROM rt_stores WHERE id=?').bind(storeId).first<{timezone:string}>(),
+  db.prepare('SELECT hours_json FROM rt_opening_hours_settings WHERE store_id=?').bind(storeId).first<{hours_json:string}>(),
+  primaryGoogleConnection(db,storeId),
+  db.prepare('SELECT id FROM rt_tables WHERE store_id=? AND is_active=1').bind(storeId).all<{id:string}>(),
+  db.prepare(`SELECT r.id,r.departed_at,(SELECT MIN(marked_at) FROM rt_seat_visit_marks WHERE reservation_id=r.id AND kind='visited' AND undone_at IS NULL) AS arrived_at,
+ (SELECT json_group_array(table_id) FROM rt_reservation_table_links WHERE reservation_id=r.id) AS tables_json
+ FROM rt_reservations r WHERE r.store_id=? AND r.status IN('visited','seated')`).bind(storeId).all<{id:string;departed_at:string|null;arrived_at:string|null;tables_json:string}>(),
+ ]);
+ if(!store)throw new Error('store_missing');
  const googleProfile=googleConnection?await connectedGoogleProfile(db,storeId,googleConnection.id):null;
  const hasHours=googleConnection?Boolean(googleProfile):Boolean(setting);
  const from=restaurantCivilTime(date,0,store.timezone),to=restaurantCivilTime(date,1440,store.timezone),start=Date.parse(from),end=Date.parse(to);
@@ -35,12 +41,10 @@ export async function restaurantRotation(db:D1Database,storeId:string,date:strin
    return b>a?[[a,b] as Interval]:[];
   });
  });
- const tables=(await db.prepare('SELECT id FROM rt_tables WHERE store_id=? AND is_active=1').bind(storeId).all<{id:string}>()).results;
+ const tables=tablesResult.results;
  const closures=dayData ? dayData.closures : await closuresForRange(db,storeId,from,to);
  const open=new Map(tables.map(t=>[t.id,subtract(operating,closures.filter(c=>closureAffectsTable(c,t.id)).flatMap(c=>(JSON.parse(c.periods_json) as Array<{startsAt:string;endsAt:string}>).map(p=>[Date.parse(p.startsAt),Date.parse(p.endsAt)] as Interval)))]));
- const visits=(await db.prepare(`SELECT r.id,r.departed_at,(SELECT MIN(marked_at) FROM rt_seat_visit_marks WHERE reservation_id=r.id AND kind='visited' AND undone_at IS NULL) AS arrived_at,
- (SELECT json_group_array(table_id) FROM rt_reservation_table_links WHERE reservation_id=r.id) AS tables_json
- FROM rt_reservations r WHERE r.store_id=? AND r.status IN('visited','seated')`).bind(storeId).all<{id:string;departed_at:string|null;arrived_at:string|null;tables_json:string}>()).results;
+ const visits=visitsResult.results;
  const completed=visits.filter(v=>v.arrived_at&&v.departed_at&&Date.parse(reservationInstant(v.departed_at))>=start&&Date.parse(reservationInstant(v.departed_at))<end);
  const stay=completed.map(v=>(Date.parse(reservationInstant(v.departed_at!))-Date.parse(reservationInstant(v.arrived_at!)))/60000).filter(n=>n>=0);
  const occupied=new Map<string,Interval[]>();

@@ -24,7 +24,7 @@ import TargetMissing from '@/components/shared/target-missing'
 import EventForm from '@/v8/events/edit-form'
 import { useBookingRequests } from './booking-requests'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
-import { PaymentConnectSideCard, PaymentSideCard } from '@/v8/booking-payments/public/menu-payment/index'
+import { PaymentSideCard, PaymentUnconnectedSideCard } from '@/v8/booking-payments/public/menu-payment/index'
 import styles from './edit.module.css'
 
 
@@ -170,7 +170,7 @@ function EditEntry() {
   return <DetailPage title={name || 'イベントの編集'}
     help={<>イベント・クラスの中身と予約枠、公開、お支払いの方法を決めます。</>}
     summary={<div className={styles.side}>
-      <PaymentConnectSideCard />
+      <PaymentUnconnectedSideCard unit="イベント" saved />
       <PaymentSideCard title="キャンセルと返金">開始前のキャンセルの期限までの取り消しは自動で返金します。過ぎた取り消しは返金しません（予約設定 › 予約のルール）。</PaymentSideCard>
     </div>}
     layout="record-detail" separators="none" summaryLabel="お支払いの説明" summaryPreview={{ label: "お支払いの説明を見る", title: "お支払いの説明" }}
