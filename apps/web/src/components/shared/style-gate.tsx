@@ -122,10 +122,14 @@ export function usePastRestaurantStore(accountId: string | null, style: AccountS
     if (!accountId || !key) return
     let active = true
     restaurantTestApi.listStores(accountId).then(result => {
-      if (active) setState({ key, status: 'ready', has: result.data.stores.some(store => store.line_account_id === accountId) })
+      const readable = typeof result.data.pastRestaurantReadable === 'boolean'
+        ? result.data.pastRestaurantReadable
+        : result.data.stores.some(store => store.line_account_id === accountId)
+      if (active) setState({ key, status: 'ready', has: readable })
     }, error => {
-      // 飲食の口は飲食の店舗が無い店に 404 を返す。確かめた結果の「無い」として閉じる。
-      if (active) setState(error instanceof ApiError && error.status === 404 ? { key, status: 'ready', has: false } : { key, status: 'error', has: false })
+      // 飲食の口は対象外の店に 404（機能オフ時は 403 FEATURE_DISABLED）を返す。確かめた結果の「無い」として閉じる。
+      const notPast = error instanceof ApiError && (error.status === 404 || (error.status === 403 && error.code === 'FEATURE_DISABLED'))
+      if (active) setState(notPast ? { key, status: 'ready', has: false } : { key, status: 'error', has: false })
     })
     return () => { active = false }
   }, [accountId, key])

@@ -16,8 +16,10 @@ const fixture = vi.hoisted(() => ({
   accounts: [{ id: 'account-1' }] as Array<{ id: string }>,
   accountsLoading: false,
   stores: [] as Array<{ id: string; line_account_id: string | null }>,
+  pastRestaurantReadable: undefined as boolean | undefined,
   storesFail: false,
   storesNotFound: false,
+  storesFeatureDisabled: false,
   storeCalls: [] as string[],
   scope: 'all' as 'all' | 'accounts' | null,
 }))
@@ -33,7 +35,17 @@ vi.mock('@/lib/restaurant-test-api', () => ({
     listStores: (accountId: string) => {
       fixture.storeCalls.push(accountId)
       if (fixture.storesNotFound) return import('@/lib/api').then(({ ApiError }) => Promise.reject(new ApiError(404, 'Not found')))
-      return fixture.storesFail ? Promise.reject(new Error('x')) : Promise.resolve({ success: true, data: { organization: null, stores: fixture.stores } })
+      if (fixture.storesFeatureDisabled) return import('@/lib/api').then(({ ApiError }) => Promise.reject(new ApiError(403, '機能オフ', 'FEATURE_DISABLED')))
+      return fixture.storesFail
+        ? Promise.reject(new Error('x'))
+        : Promise.resolve({
+            success: true,
+            data: {
+              organization: null,
+              stores: fixture.stores,
+              ...(fixture.pastRestaurantReadable !== undefined ? { pastRestaurantReadable: fixture.pastRestaurantReadable } : {}),
+            },
+          })
     },
   },
 }))
@@ -95,8 +107,10 @@ beforeEach(() => {
   fixture.accounts = [{ id: 'account-1' }]
   fixture.accountsLoading = false
   fixture.stores = []
+  fixture.pastRestaurantReadable = undefined
   fixture.storesFail = false
   fixture.storesNotFound = false
+  fixture.storesFeatureDisabled = false
   fixture.storeCalls = []
   fixture.scope = 'all'
 })
@@ -276,6 +290,25 @@ describe('飲食店から別のスタイルに変えた店の予約台帳', () =
     renderRoute('/restaurant-test/reservations')
     await waitFor(() => expect(screen.getByText('このスタイルでは使えません')).toBeTruthy())
     expect(screen.queryByText('飲食店だったころの予約があるか確認できませんでした')).toBeNull()
+  })
+
+  it('内部店舗があってもサーバーが pastRestaurantReadable=false を返した標準の店は、帯を出さず「このスタイルでは使えません」で閉じる', async () => {
+    fixture.style = 'standard'
+    fixture.stores = [{ id: 'store-1', line_account_id: 'account-1' }]
+    fixture.pastRestaurantReadable = false
+    renderRoute('/restaurant-test/reservations')
+    await waitFor(() => expect(screen.getByText('このスタイルでは使えません')).toBeTruthy())
+    expect(screen.queryByText(/飲食店だったころの予約を確かめるために開いています/)).toBeNull()
+    expect(screen.queryByText('機能の中身')).toBeNull()
+  })
+
+  it('飲食の口が機能オフ（403 FEATURE_DISABLED）を返した標準の店は、確認失敗ではなく「このスタイルでは使えません」で閉じる', async () => {
+    fixture.style = 'standard'
+    fixture.storesFeatureDisabled = true
+    renderRoute('/restaurant-test/reservations')
+    await waitFor(() => expect(screen.getByText('このスタイルでは使えません')).toBeTruthy())
+    expect(screen.queryByText('飲食店だったころの予約があるか確認できませんでした')).toBeNull()
+    expect(screen.queryByText('機能の中身')).toBeNull()
   })
 
   it('店舗を確かめられない時は開かず、読み直す口を出す', async () => {

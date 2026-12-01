@@ -133,6 +133,54 @@ it('以前の店舗がない標準アカウントや担当外の予約は開け�
   expect((await request('/api/restaurant-test/stores?account_id=restaurant')).status).toBe(404);
 });
 
+it('飲食店だったことが無く予約も無い標準の店は、内部店舗があっても過去予約扱いにならない', async () => {
+  // Google 連携などで rt_stores が作られた標準の店（飲食店履歴なし・予約なし）
+  db.raw.exec(`
+    INSERT INTO line_accounts(id,tenant_id,channel_id,name,channel_access_token,channel_secret)
+      VALUES ('std-google','tenant','std-google','標準Google','',''),
+             ('std-with-res','tenant','std-with-res','予約残存標準','','');
+    INSERT INTO rt_stores(id,organization_id,name,code,capacity,line_account_id)
+      VALUES ('store-std-google','org','標準Google','line-std-google',0,'std-google'),
+             ('store-std-with-res','org','予約残存標準','line-std-with-res',10,'std-with-res');
+    INSERT INTO rt_reservations(id,store_id,source,customer_name,guest_count,starts_at,ends_at,status)
+      VALUES ('legacy-res','store-std-with-res','phone','過去客',2,'2026-11-29T01:00:00Z','2026-11-29T02:00:00Z','confirmed');
+  `);
+  expect((await request('/api/dashboard/style?account_id=std-google', {
+    method: 'PUT', body: { expectedVersion: 0, style: 'standard', answers: { image: { mode: 'later' } } },
+  })).status).toBe(200);
+  expect((await request('/api/dashboard/style?account_id=std-with-res', {
+    method: 'PUT', body: { expectedVersion: 0, style: 'standard', answers: { image: { mode: 'later' } } },
+  })).status).toBe(200);
+
+  // 通常テナント：飲食店だったことが無く予約も無い店は 404、予約が残っている店は 200 + pastRestaurantReadable: true
+  expect((await request('/api/restaurant-test/stores?account_id=std-google')).status).toBe(404);
+  const withRes = await request('/api/restaurant-test/stores?account_id=std-with-res');
+  expect(withRes.status).toBe(200);
+  expect(await withRes.json()).toMatchObject({ data: { pastRestaurantReadable: true } });
+
+  // 飲食店→標準へ変えた店（予約 0 件でも過去飲食店なので true）
+  expect((await selectRestaurant()).status).toBe(200);
+  expect((await request('/api/dashboard/style?account_id=restaurant', {
+    method: 'PUT', body: { expectedVersion: 1, style: 'standard', answers: { image: { mode: 'later' } } },
+  })).status).toBe(200);
+  const former = await request('/api/restaurant-test/stores?account_id=restaurant');
+  expect(former.status).toBe(200);
+  expect(await former.json()).toMatchObject({ data: { pastRestaurantReadable: true } });
+
+  // 旧来の統括設定（feature_packs=["restaurant"]）がある場合でも、
+  // 飲食店だったことが無く予約も無い標準の店は pastRestaurantReadable: false を返す
+  db.raw.exec(`UPDATE tenants SET feature_packs='["restaurant"]' WHERE id='tenant'`);
+  const legacyNever = await request('/api/restaurant-test/stores?account_id=std-google');
+  expect(legacyNever.status).toBe(200);
+  expect(await legacyNever.json()).toMatchObject({ data: { pastRestaurantReadable: false } });
+  const legacyWithRes = await request('/api/restaurant-test/stores?account_id=std-with-res');
+  expect(legacyWithRes.status).toBe(200);
+  expect(await legacyWithRes.json()).toMatchObject({ data: { pastRestaurantReadable: true } });
+  const legacyFormer = await request('/api/restaurant-test/stores?account_id=restaurant');
+  expect(legacyFormer.status).toBe(200);
+  expect(await legacyFormer.json()).toMatchObject({ data: { pastRestaurantReadable: true } });
+});
+
 it('保存済みの飲食店スタイルが店舗画面と機能設定を有効にし、古い統括設定を必要としない', async () => {
   expect((await request(`${snapshot}?account_id=restaurant`)).status).toBe(404);
   db.raw.exec(`UPDATE rt_stores SET capacity=12,google_status='connected' WHERE id='own-store'`);

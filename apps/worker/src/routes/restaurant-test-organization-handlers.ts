@@ -89,9 +89,20 @@ export const put__api_restaurant_test_assignment_settings_6 = async (c: Context<
 
 export const get__api_restaurant_test_stores_7 = async (c: Context<Env, "/api/restaurant-test/stores">) => {
   if (!hasOrganizationSelector(c)) return requiredAccount(c);
+  const selectedAccount = accountId(c);
+  const pastRestaurantReadable = selectedAccount
+    ? c.get('restaurantPastAccess') === true || await hasPastRestaurantAccess(c, selectedAccount)
+    : undefined;
   const organization = await organizationFor(c, { ignoreSession: true });
   if (!organization) {
-    return c.json({ success: true, data: { organization: null, stores: [] } });
+    return c.json({
+      success: true,
+      data: {
+        organization: null,
+        stores: [],
+        ...(pastRestaurantReadable !== undefined ? { pastRestaurantReadable: false } : {}),
+      },
+    });
   }
   const scopedAccountId = c.get('restaurantScopedAccountId') ?? null;
   const stores = await dbFor(c.env).prepare(`SELECT
@@ -109,7 +120,11 @@ export const get__api_restaurant_test_stores_7 = async (c: Context<Env, "/api/re
   const withStatuses = await deriveStoreLineStatuses(c, stores.results);
   return c.json({
     success: true,
-    data: { organization: publicOrganization(organization), stores: withStatuses },
+    data: {
+      organization: publicOrganization(organization),
+      stores: withStatuses,
+      ...(pastRestaurantReadable !== undefined ? { pastRestaurantReadable } : {}),
+    },
   });
 };
 
