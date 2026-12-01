@@ -167,6 +167,7 @@
 - [V7 追加要件（流れ図・受信箱のキー操作・写真の連続審査・処理の進み）](v6-requirements/v7-additions-requirements.md)
 - [未実装機能の確定（2026-09-25）](v6-requirements/v7-unbuilt-features-confirmed.md)
 - [V8 で足した決まり（要件）の索引](v8-requirements/README.md)
+- [写真の安全確認：ClamAV スキャナー設計](v8-requirements/photo-safety-clamav-scanner.md) — 検証環境の外部検査設計案（説明、確認日：2026-12-01）。
 - [B-244〜B-247 適用の点検表（2026-10-12）](v8-requirements/b244-rollout-audit.md)
 - [01 ダッシュボード 操作と挙動（受け入れ）](v8-requirements/behavior/01-dashboard.md)
 - [02 受信箱 操作と挙動（受け入れ）](v8-requirements/behavior/02-inbox.md)
