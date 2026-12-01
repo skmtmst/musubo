@@ -88,6 +88,7 @@
   {"route":"/hq/broadcasts","boundary":null,"expected":{"staff-none":true,"staff-view":true,"staff-edit":true,"viewer-staff":true,"viewer-owner":true,"owner":true,"admin":true}},
   {"route":"/hq/form-submissions","boundary":null,"expected":{"staff-none":true,"staff-view":true,"staff-edit":true,"viewer-staff":true,"viewer-owner":true,"owner":true,"admin":true}},
   {"route":"/hq/friend-attributes","boundary":null,"expected":{"staff-none":true,"staff-view":true,"staff-edit":true,"viewer-staff":true,"viewer-owner":true,"owner":true,"admin":true}},
+  {"route":"/hq/mail","boundary":null,"expected":{"staff-none":false,"staff-view":false,"staff-edit":false,"viewer-staff":false,"viewer-owner":true,"owner":true,"admin":true}},
   {"route":"/hq/members","boundary":null,"expected":{"staff-none":true,"staff-view":true,"staff-edit":true,"viewer-staff":true,"viewer-owner":true,"owner":true,"admin":true}},
   {"route":"/hq/open","boundary":null,"expected":{"staff-none":true,"staff-view":true,"staff-edit":true,"viewer-staff":true,"viewer-owner":true,"owner":true,"admin":true}},
   {"route":"/hq","boundary":null,"expected":{"staff-none":true,"staff-view":true,"staff-edit":true,"viewer-staff":true,"viewer-owner":true,"owner":true,"admin":true}},

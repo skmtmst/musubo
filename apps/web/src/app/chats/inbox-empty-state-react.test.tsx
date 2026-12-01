@@ -1,6 +1,6 @@
 import { pickEntity } from '@/components/shared/entity-picker-test-helpers'
 // @vitest-environment happy-dom
-import { act } from 'react'
+import React, { act } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -12,7 +12,11 @@ const fixture = vi.hoisted(() => ({
   push: vi.fn(),
   emailInboxEnabled: true,
 }))
-vi.mock('next/link', () => ({ default: () => null }))
+vi.mock('next/link', () => ({
+  default: ({ href, children, prefetch: _prefetch, ...props }: { href: string; children?: React.ReactNode; prefetch?: boolean; [key: string]: unknown }) => (
+    <a href={href} {...props}>{children}</a>
+  ),
+}))
 vi.mock('next/navigation', () => ({
   useSearchParams: () => fixture.params,
   usePathname: () => '/chats',
@@ -424,11 +428,17 @@ test('Instagram のURLでも表示できない一覧には切り替えない', a
   await eventually(() => expect(list().textContent).toContain('通常の会話'))
 })
 
-test('店を選んでいてメールの一覧が空のときは、共有のメールを統括の受信箱で見られると案内する', async () => {
+test('店を選んでいてメールの一覧が空のときは、共有のメールを統括の共有メールで見られると案内する', async () => {
   fixture.params = new URLSearchParams('channel=email')
+  handler = (url) => {
+    if (url.pathname === '/api/staff/me') return response({ success: true, data: { id: 's1', role: 'owner', name: '担当者', accountScope: 'all' } })
+    return base(url)
+  }
   await act(async () => root.render(<ChatsPage />))
   await eventually(() => expect(state('empty')?.textContent).toContain('この店で選べるメールはまだありません'))
-  expect(state('empty')?.textContent).toContain('共有のメールは、店を選ばない統括の受信箱で見られます。')
+  expect(state('empty')?.textContent).toContain('共有のメールは、統括の共有メールで見られます。')
+  const entryLink = state('empty')?.querySelector<HTMLAnchorElement>('a[href="/hq/mail"]')
+  expect(entryLink?.textContent).toContain('統括の共有メールを開く')
 })
 
 test('未設定のInstagramタブでは右の欄に案内と設定ボタンを出し、一覧は空状態にする', async () => {
@@ -466,13 +476,14 @@ test('未設定の店でメールタブを開いても0件＋統括への案内�
   fixture.params = new URLSearchParams('channel=email')
   fixture.emailInboxEnabled = false
   handler = (url) => {
-    if (url.pathname === '/api/staff/me') return response({ success: true, data: { id: 's1', role: 'owner', name: '担当者' } })
+    if (url.pathname === '/api/staff/me') return response({ success: true, data: { id: 's1', role: 'owner', name: '担当者', accountScope: 'all' } })
     return base(url)
   }
   await act(async () => root.render(<ChatsPage />))
   const talkPane = () => document.querySelector<HTMLElement>('[data-inbox-v4="talk-pane"]')!
   await eventually(() => expect(state('empty')?.textContent).toContain('この店で選べるメールはまだありません'))
-  expect(state('empty')?.textContent).toContain('共有のメールは、店を選ばない統括の受信箱で見られます。')
+  expect(state('empty')?.textContent).toContain('共有のメールは、統括の共有メールで見られます。')
+  expect(state('empty')?.querySelector<HTMLAnchorElement>('a[href="/hq/mail"]')?.textContent).toContain('統括の共有メールを開く')
   expect(list().textContent).not.toContain('メールはまだ設定されていません')
   expect(talkPane().textContent).not.toContain('メールを設定すると、問い合わせメールをここで読んで返せます')
   const setupButton = [...host.querySelectorAll('button')].find((b) => b.textContent?.includes('メールを設定する'))

@@ -40,6 +40,8 @@ export function HeadOperatorMenu({
   onChange,
   ariaLabel = '担当者を変更する',
   compact = false,
+  disabled = false,
+  lockedReason,
 }: {
   /** 担当者ID。未割り当ては 'unassigned' */
   value: string
@@ -47,6 +49,8 @@ export function HeadOperatorMenu({
   onChange: (next: string) => void
   ariaLabel?: string
   compact?: boolean
+  disabled?: boolean
+  lockedReason?: string
 }) {
   const rows = buildOperatorRows(operators, false, value)
   return (
@@ -57,6 +61,8 @@ export function HeadOperatorMenu({
       actionHidden
       valuePrefix="担当："
       value={value}
+      disabled={disabled}
+      lockedReason={lockedReason}
       onChange={onChange}
       options={rows.map((row) => ({ ...entityOptionMetadata(row), value: row.id, label: row.name, disabled: row.disabled }))}
     /></SaveErrorField></span>
@@ -67,10 +73,14 @@ export function HeadStatusMenu({
   value,
   onChange,
   ariaLabel = '対応状況を変更する',
+  disabled = false,
+  lockedReason,
 }: {
   value: HeadStatus
   onChange: (next: HeadStatus) => void
   ariaLabel?: string
+  disabled?: boolean
+  lockedReason?: string
 }) {
   return (
     <SaveErrorField names={["value", "status"]}><Select
@@ -79,6 +89,8 @@ export function HeadStatusMenu({
       treatment="pill"
       icon={<StatusDot tone={SUPPORT_STATUS_TONES[value]} />}
       value={value}
+      disabled={disabled}
+      lockedReason={lockedReason}
       onChange={(next) => onChange(next as HeadStatus)}
       // 開いた中身の行にも状態の色の点（jvb3W「5. 会話の頭のメニュー」）。
       options={STATUS_ORDER.map((status) => ({

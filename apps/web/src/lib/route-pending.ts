@@ -19,6 +19,7 @@ export const ROUTE_PENDING_LAYOUTS = {
   '/friends/migrations': { title: '移行の設定を開いています', variant: 'detail', fixedTitle: false },
   '/hq/broadcasts/detail': { title: '一括配信を開いています', variant: 'detail', fixedTitle: false },
   '/hq/broadcasts/new': { title: '一括配信を作る', variant: 'detail', fixedTitle: true },
+  '/hq/mail': { title: '共有メール', variant: 'detail', fixedTitle: true },
   '/hq/store-comparison': { title: '比較・分析', variant: 'detail', fixedTitle: true },
   '/inflow-links/edit': { title: '流入経路を開いています', variant: 'detail', fixedTitle: false },
   '/nen/health': { title: '健康日記', variant: 'detail', fixedTitle: true },

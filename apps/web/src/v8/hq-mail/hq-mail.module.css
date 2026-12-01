@@ -1,0 +1,67 @@
+.wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--polish-space-field);
+}
+
+.rowInner {
+  gap: var(--tpl-inbox-row-gap);
+}
+
+.rowColumns {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  gap: var(--space-8);
+}
+
+.rowMain {
+  flex: 1;
+  min-width: 0;
+}
+
+.rowLine {
+  margin-top: var(--tpl-inbox-row-line-gap);
+}
+
+.rowPreview {
+  display: block;
+  overflow: hidden;
+  font-size: var(--text-label);
+  line-height: var(--tpl-inbox-row-preview-lh);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rowMeta {
+  gap: var(--tpl-inbox-head-tools-gap);
+}
+
+.rowAside {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-4);
+}
+
+.rowTime {
+  flex: none;
+  color: var(--color-ink-faint);
+  font-size: var(--text-caption);
+  line-height: var(--tpl-inbox-chead-sub-lh);
+  white-space: nowrap;
+}
+
+.rowTime[data-unread] {
+  color: var(--color-ink);
+  font-weight: 600;
+}
+
+.unreadDot {
+  top: 0;
+  right: var(--tpl-inbox-unread-dot-right);
+  width: var(--tpl-inbox-unread-dot);
+  height: var(--tpl-inbox-unread-dot);
+  border-width: var(--tpl-inbox-unread-dot-ring);
+}

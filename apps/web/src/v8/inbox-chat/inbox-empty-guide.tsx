@@ -5,8 +5,9 @@ import ListState from '@/components/shared/list-state';
 import { PERMISSION_LOCK_REASON, permissionLockReason } from '@/components/shared/permission-lock';
 import { type ChatListItem } from '@/lib/api';
 import { formatNumber } from '@/lib/format';
+import { canViewHqMail } from '@/lib/hq-mail-access';
 import { readPermissionSessionSnapshot, SESSION_SNAPSHOT_CHANGED } from '@/lib/session-snapshot';
-import { canManageRole } from '@/lib/staff-role';
+import { canManageRole, useStaffIdentity, useStaffRole } from '@/lib/staff-role';
 import { useSyncExternalStore } from 'react';
 import { oldestAttentionTarget, type EmailInboxItem, type OldestAttentionTarget } from './inbox-model';
 
@@ -69,6 +70,28 @@ export function InboxChannelSettingsButton({
       onClick={() => onOpenSettings('/settings/sns#instagram')}
     >
       Instagram を設定する
+    </Button>
+  )
+}
+
+/**
+ * 店を選んだ受信箱のメールタブから、統括専用の共有メール画面（/hq/mail）へ案内するボタン。
+ * 統括の閲覧権限がない人には隠さず灰色と理由の吹き出しで表示し、押しても移動しない。
+ */
+export function HqMailEntryButton() {
+  const identity = useStaffIdentity()
+  const staffRole = useStaffRole()
+  if (staffRole === null) {
+    return (
+      <Button variant="primary" type="button" disabled>
+        統括の共有メールを開く
+      </Button>
+    )
+  }
+  const lockedReason = canViewHqMail(identity) ? undefined : PERMISSION_LOCK_REASON.hqMail
+  return (
+    <Button variant="primary" href="/hq/mail" lockedReason={lockedReason}>
+      統括の共有メールを開く
     </Button>
   )
 }

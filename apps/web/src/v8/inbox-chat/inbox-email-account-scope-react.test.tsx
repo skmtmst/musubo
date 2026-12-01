@@ -3,6 +3,7 @@ import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ChatsPage from '@/app/chats/page'
+import { PERMISSION_LOCK_REASON } from '@/components/shared/permission-lock'
 import { forgetSessionSnapshot } from '@/lib/session-snapshot'
 
 /**
@@ -17,6 +18,17 @@ const fixture = vi.hoisted(() => ({
   emailInboxEnabled: true,
   params: new URLSearchParams('channel=email'),
   push: vi.fn(),
+  me: {
+    id: 'me',
+    name: '担当',
+    email: 'me@example.test',
+    role: 'owner' as 'owner' | 'admin' | 'staff',
+    hqRole: null as 'operator' | 'viewer' | null,
+    readOnly: false,
+    accountScope: 'all' as 'all' | 'accounts',
+    assignedLineAccountId: null as string | null,
+    isActive: true,
+  },
 }))
 
 const net = vi.hoisted(() => ({
@@ -28,7 +40,11 @@ const net = vi.hoisted(() => ({
   threadRenders: [] as { threadId: string; account: string | null }[],
 }))
 
-vi.mock('next/link', () => ({ default: () => null }))
+vi.mock('next/link', () => ({
+  default: ({ href, children, prefetch: _prefetch, ...props }: { href: string; children?: React.ReactNode; prefetch?: boolean; [key: string]: unknown }) => (
+    <a href={href} {...props}>{children}</a>
+  ),
+}))
 
 vi.mock('next/navigation', () => ({
   useSearchParams: () => fixture.params,
@@ -64,7 +80,7 @@ let SHARED_MAIL = [email('mail-shared', '共有の送り主', '共有のお問�
 
 function respond(path: string): unknown {
   if (path.startsWith('/api/staff/me')) {
-    return { success: true, data: { id: 'me', name: '担当', email: 'me@example.test', role: 'owner', isActive: true } }
+    return { success: true, data: fixture.me }
   }
   if (path.startsWith('/api/support/inbox')) {
     const query = new URLSearchParams(path.split('?')[1] ?? '')
@@ -91,6 +107,17 @@ beforeEach(() => {
   fixture.emailInboxEnabled = true
   fixture.params = new URLSearchParams('channel=email')
   fixture.push.mockReset()
+  fixture.me = {
+    id: 'me',
+    name: '担当',
+    email: 'me@example.test',
+    role: 'owner',
+    hqRole: null,
+    readOnly: false,
+    accountScope: 'all',
+    assignedLineAccountId: null,
+    isActive: true,
+  }
   net.supportCalls.length = 0
   net.held.clear()
   net.failing.clear()
@@ -136,7 +163,7 @@ async function settle() {
 
 const SHARED_SUBJECT = '共有のお問い合わせ'
 const SCOPED_EMPTY = 'この店で選べるメールはまだありません'
-const SCOPED_GUIDE = '共有のメールは、店を選ばない統括の受信箱で見られます。'
+const SCOPED_GUIDE = '共有のメールは、統括の共有メールで見られます。'
 
 function holdList(account: string | null): () => void {
   let release = () => {}
@@ -156,12 +183,35 @@ describe('店を選んだ受信箱のメール', () => {
     for (const query of net.supportCalls) expect(query.get('account_id')).toBe('store-a')
   })
 
-  it('メールは0件で、共有のメールを統括の受信箱で見られると案内する', async () => {
+  it('メールは0件で、共有のメールを統括の共有メールで見られると案内し、統括メンバーには入口のリンクを出す', async () => {
     await render()
     await settle()
     expect(host.textContent).not.toContain(SHARED_SUBJECT)
     expect(host.textContent).toContain(SCOPED_EMPTY)
     expect(host.textContent).toContain(SCOPED_GUIDE)
+    const link = host.querySelector<HTMLAnchorElement>('a[href="/hq/mail"]')
+    expect(link?.textContent).toContain('統括の共有メールを開く')
+  })
+
+  it('店舗限定や閲覧のみの非統括メンバーには、入口ボタンを隠さず灰色表示と理由を出す', async () => {
+    fixture.me = {
+      ...fixture.me,
+      role: 'staff',
+      hqRole: null,
+      readOnly: true,
+      accountScope: 'accounts',
+      assignedLineAccountId: 'store-a',
+    }
+    await render()
+    await settle()
+    expect(host.querySelector('a[href="/hq/mail"]')).toBeNull()
+    const locked = Array.from(host.querySelectorAll('button')).find((button) => button.textContent?.includes('統括の共有メールを開く'))
+    expect(locked).toBeTruthy()
+    expect(locked?.getAttribute('aria-disabled')).toBe('true')
+    expect(locked?.hasAttribute('data-permission-locked')).toBe(true)
+    const describedBy = locked?.getAttribute('aria-describedby')
+    expect(describedBy).toBeTruthy()
+    expect(document.getElementById(describedBy!)?.textContent).toBe(PERMISSION_LOCK_REASON.hqMail)
   })
 
   it('店にメールを設定する口が無いので、0件の案内に「メールを設定する」を出さない', async () => {
