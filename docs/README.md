@@ -14,6 +14,7 @@
 
 新しい文書や図を追加・移動したら、この一覧にも一度だけ登録してください。`pnpm exec tsx scripts/docs/check.ts` で未掲載・重複・ローカルリンクの欠落を検査します。コード例・外部URL・アプリの画面URLはファイルリンクと分けます。最初の引き継ぎはSTART-HEREから読みます。存在しない行き先は置きません。
 
+- [試験決済の要確認通知の追加](release-log/unreleased/170-kenta-pii-stripe-review.md)
 - [列車4の画面修正の反映履歴](release-log/unreleased/243-kenta-train4-1126.md)
 - [動作確認の名前を整理](release-log/unreleased/155-kenta-q04-test-titles.md)
 - [動作確認の名前を整理（続き）](release-log/unreleased/159-kenta-q04-test-titles2.md)
@@ -502,6 +503,9 @@
 
 ## 反映履歴
 
+- [お客さまデータ削除の漏れを修正](release-log/unreleased/149-kenta-purge-gaps.md)
+- [AI が作った配信の承認手順を整理](release-log/unreleased/124-kenta-g2-docs.md) — 反映履歴、確認 2026-11-30。
+
 - [運用の決まりと受けた訂正の記録を今の進め方に合わせる](release-log/unreleased/229-kenta-train-docs-1125.md) — 反映履歴、確認 2026-11-25。
 
 - [成果地点の数えない条件の修正履歴](release-log/unreleased/280-kenta-fix278-exclusion-1129.md)（説明・2026-11-29確認）
@@ -534,6 +538,7 @@
 
 - [LINEアカウント登録の事前確認と途中保存](release-log/unreleased/313-masato-line-registration-precheck.md) — 反映履歴、確認 2026-11-30。
 - [#317 の反映履歴](release-log/unreleased/317-kenta-hq-billing-load.md)
+- [LINEアカウント登録の料金・接続・完了](release-log/unreleased/321-masato-line-registration-remaining.md) — 反映履歴、確認 2026-12-01。
 
 - [見回りの画面の直し（写真の代わり表示・紹介案件の必須）の反映履歴](release-log/unreleased/282-kenta-qa-fix-screens-1129.md)
 
@@ -1486,6 +1491,7 @@
 - [列車 1116](release-log/unreleased/83-kenta-train-1116.md) — まとめて入れた直しの履歴。確認 2026-11-16。
 
 - [データ保持の分類表の重複](release-log/unreleased/145-kenta-retention-dup.md) — 申込記録の分類表の重複を直した履歴。確認 2026-11-21。
+- [同じ名前のフォルダの保存](release-log/unreleased/182-kenta-folder-dup-name.md) — 重複した名前の理由を表示する修正。確認 2026-11-23。
 - [はじめの設定のスマホ表示](release-log/unreleased/225-kenta-setup-list-mobile-rows.md) — 手順の重なりを直した反映履歴。確認 2026-11-24。
 - [SNS 連携の Instagram アイコンと受信箱の設定案内](release-log/unreleased/235-kenta-ig-entry.md) — Instagram の公式カラーアイコン統一と受信箱の未設定タブ案内を直した反映履歴。確認 2026-11-25。
 - 更新履歴：ダッシュボードの案内と期間操作の並びの変更（運用者向け・2026-11-25確認） [反映履歴](release-log/unreleased/236-kenta-dashboard-order.md)

@@ -12,3 +12,15 @@
 .actions { display: flex; flex-wrap: wrap; gap: var(--mp-px-12); margin-top: auto; }
 @media (max-width: 850px) { .columns { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 600px) { .priceRows > div, .due { align-items: flex-start; flex-direction: column; gap: var(--mp-px-5); } .priceRows strong { text-align: left; } }
+.quoteContent { width: min(100%, var(--tpl-htn7-pre-col)); margin-inline: auto; display: grid; gap: var(--space-16); }
+.quoteCard h2 { margin: 0; }
+.quoteTotals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-16); }
+.quoteTotals .due { align-items: flex-start; flex-direction: column; gap: var(--space-4); }
+.consent { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); }
+.consent > :first-child { flex: 1; }
+@media (max-width: 600px) { .quoteTotals { grid-template-columns: 1fr; } }
+.paymentStatus { display: flex; align-items: center; gap: var(--space-12); }
+.paymentStatus p { margin: 0; }
+.paymentSpinner { flex: none; color: var(--color-accent-deep); animation: paymentSpinner var(--motion-spin) linear infinite; }
+@keyframes paymentSpinner { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .paymentSpinner { animation: none; } }

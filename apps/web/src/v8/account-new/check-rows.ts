@@ -1,7 +1,7 @@
 import type { AccountStyle } from '@line-crm/shared'
 import { styleTerm } from '@/lib/terms'
 import type { LineAccountConnectData } from '@/lib/api'
-import { allV8RowsPassed, toV8CheckRows, type V8CheckRow } from './connection-check'
+import { allV8RowsPassed, checkRowText, toV8CheckRows, type V8CheckRow } from './connection-check'
 
 /*
  * ★LINE新規追加_v07.pen（2026-10-18承認）③接続確認 Lwxyh・④使い方 X0pGdw・⑤完了 Plmq1 の、
@@ -17,11 +17,11 @@ type RowKey = V8CheckRow['key']
 
 /** 接続確認の見出し。認証の合否と、未照合のプロバイダー所属を区別する。 */
 const V06_ROW_TITLES: Record<RowKey, string> = {
-  channel: 'LINEとつながるかの確認',
-  provider: '2つのチャネルの認証',
-  webhook: 'Webhook URL の登録',
-  lineId: 'アカウント名・@ID・アイコンの取り込み',
-  addUrl: '友だち追加の窓口（LIFF）の用意',
+  channel: 'LINEにつながる',
+  provider: '入力した情報が正しい',
+  webhook: 'メッセージを受け取れる',
+  lineId: 'アカウント名とアイコンを読み込む',
+  addUrl: '友だち追加の入口を作る',
 }
 
 /** 押す前（EKLKb）の説明文。 */
@@ -74,12 +74,13 @@ export function toV06CheckRows(connection: LineAccountConnectData | null, view: 
     if (i < view.cursor) return settled
     return i === view.cursor ? 'checking' : 'waiting'
   })
+  const firstFailure = phases.indexOf('error')
   const webhookStopped = phases[2] === 'error'
   return base.map((row, i) => {
-    const phase = phases[i]
+    const phase = firstFailure >= 0 && i > firstFailure ? 'waiting' : phases[i]
     const detail = phase === 'checking' ? V06_CHECKING
       : phase === 'ok' ? V06_ROW_OK[row.key]
-      : phase === 'error' ? V06_ROW_ERROR[row.key]
+      : phase === 'error' ? row.key === 'webhook' ? checkRowText(row) : row.message ?? V06_ROW_ERROR[row.key]
       : webhookStopped && V06_ROW_AFTER_WEBHOOK[row.key] ? (V06_ROW_AFTER_WEBHOOK[row.key] as string)
       : i === 0 || phases.slice(0, i).every((p) => p === 'waiting') ? V06_ROW_IDLE[row.key]
       : V06_PENDING

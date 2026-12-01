@@ -94,7 +94,9 @@ for (const width of [1152, 1440, 390]) for (const entry of ['setup', 'registrati
       const name = entry === 'registration' ? '次へ' : '保存する'
       await dialog.getByRole('button', { name, exact: true }).click()
       if (entry === 'registration') {
-        await page.getByText('LINEアカウントの登録が完了しました', { exact: true }).waitFor({ state: 'attached' })
+        const completion = page.getByRole('region', { name: '登録完了', exact: true })
+        await completion.getByRole('heading', { name: '検証用 LINEを登録しました', exact: true }).waitFor()
+        await completion.getByText('@fixture・使い方：飲食店', { exact: true }).waitFor()
       } else {
         await page.waitForURL('**/accounts')
       }
