@@ -68,7 +68,8 @@ export function CompletionHandover({ connection, importRunning, importState, han
     </div>
     {(importRunning || complete && countsKnown) && <ProgressBar appearance="quota" tone={checking ? 'warning' : undefined} max={total || 1}
       value={total === 0 && complete ? 1 : processed} indeterminate={total === null} indeterminateVisual="empty" label="友だちの引き継ぎ進捗" />}
-    {checking ? <p className={styles.progressNote} role="status">{updateUnknown ? '最終更新を確認できません' : idleSeconds !== null && idleSeconds >= 60 ? `${elapsedDuration(idleSeconds)}、引き継ぎの状態が更新されていません` : '進み具合を確認できません。状態を再確認してください。'}</p> : null}
+    {importRunning && idleSeconds !== null && importState?.updatedAt ? <p className={styles.progressNote}>最終更新：{elapsedDuration(idleSeconds)}前</p> : null}
+    {checking ? <p className={styles.progressNote} role="status">{updateUnknown ? '最終更新を確認できません' : idleSeconds !== null && idleSeconds >= 60 ? `${elapsedDuration(idleSeconds)}${idleSeconds < 3600 || idleSeconds >= 86400 ? '間' : ''}、引き継ぎの状態が更新されていません` : '進み具合を確認できません。状態を再確認してください。'}</p> : null}
     {notStarted && handover.foundSoFar > 0 ? <p className={styles.progressNote}>これまでに確認できた友だち {formatNumber(handover.foundSoFar)}人</p> : null}
     {handover.needsReview > 0 ? <Notice tone="warn" compact>{formatNumber(handover.needsReview)}件は取り込めず、確認が必要です。</Notice> : null}
     {(importState?.profileErrors ?? 0) > 0 ? <Notice tone="warn" compact>一部のプロフィールを読み込めませんでした。友だち一覧で確認してください。</Notice> : null}

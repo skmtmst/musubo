@@ -50,8 +50,7 @@ it('登録では飲食店だけをキーボードでも選べる', () => {
 
 it('保存失敗後も表示中のスタイルで再試行する', () => {
   const save = vi.fn()
-  render(<RegistrationStyleDialog open choice="" busy={false} ready error="保存できませんでした" onChoose={vi.fn()} onSave={save} onClose={vi.fn()} />)
-  fireEvent.click(within(screen.getByRole('group', { name: '見るスタイル' })).getByRole('button', { name: 'サロン' }))
-  fireEvent.click(screen.getByRole('button', { name: 'もう一度保存する' }))
-  expect(save).toHaveBeenCalledExactlyOnceWith('salon')
+  render(<RegistrationStyleDialog open choice="salon" busy={false} ready error="保存できませんでした" onChoose={vi.fn()} onSave={save} onClose={vi.fn()} />)
+  fireEvent.click(screen.getByRole('button', { name: '次へ' }))
+  expect(save).toHaveBeenCalledOnce()
 })

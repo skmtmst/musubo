@@ -15,7 +15,7 @@ import {
   ArrowRight,
 } from 'lucide-react'
 import { api, ApiError, type LineAccountConnectData } from '@/lib/api'
-import { ACCOUNT_STYLES } from '@line-crm/shared'
+import { ACCOUNT_STYLES, type AccountStyle } from '@line-crm/shared'
 import { styleApi } from '@/lib/api/helpers/styles'
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
 import { PageContent, PageFooter, PageFrame, PageHeading } from '@/components/templates/page-frame'
@@ -52,6 +52,7 @@ import { useLineAdditionGate } from './use-line-addition-gate'
 import styles from './register.module.css'
 import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import { describeActionFailure } from '@/lib/use-action-error'
+import { isConflictResponse } from '@/components/shared/save-conflict'
 
 /*
  * 事前確認の正本は LINE登録フロー改善_v01.pen。後続の手順は BEHAVIOR.md に各承認版を記す。
@@ -532,7 +533,7 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
       await styleApi.retryRegistrationInitialization(pendingStyleRetry.accountId, pendingStyleRetry.style)
       finish()
     } catch (caught) {
-      if (caught instanceof ApiError && caught.status === 409) {
+      if (isConflictResponse(caught)) {
         try {
           const current = await styleApi.get(pendingStyleRetry.accountId, true)
           if (current.success && current.data.version > 0 && (pendingStyleRetry.style === null
