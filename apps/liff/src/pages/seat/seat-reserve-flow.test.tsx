@@ -457,3 +457,25 @@ it('別の週の空きの読み込みに失敗したら、その週を読み直�
   fireEvent.click(screen.getByRole('button',{name:'もう一度読み込む'}));
   await waitFor(()=>expect(screen.getByRole('button',{name:'10月12日 空きあり'})).toHaveProperty('disabled',false));
 });
+
+it('カレンダーで別の月へ移ると日時の選択が外れて次へを押せず、戻っても勝手に復活しない', async () => {
+  open();
+  fireEvent.click(await screen.findByRole('radio',{name:'19:00 空きあり'}));
+  expect(screen.getByRole('button',{name:'この時刻で進む'})).toHaveProperty('disabled',false);
+  fireEvent.click(screen.getByRole('radio',{name:'カレンダー'}));
+  expect(await screen.findByText('2026年10月')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'次の月'}));
+  expect(await screen.findByText('2026年11月')).toBeTruthy();
+  expect(screen.queryByRole('radio',{name:'19:00 空きあり'})).toBeNull();
+  expect(screen.getByRole('button',{name:'この時刻で進む'})).toHaveProperty('disabled',true);
+  expect(screen.getByText('日を選んでください')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'前の月'}));
+  expect(await screen.findByText('2026年10月')).toBeTruthy();
+  expect((await screen.findByRole('button',{name:'10月7日 空きあり'})).getAttribute('aria-pressed')).toBe('false');
+  expect(screen.queryByRole('radio',{name:'19:00 空きあり'})).toBeNull();
+  expect(screen.getByRole('button',{name:'この時刻で進む'})).toHaveProperty('disabled',true);
+  expect(screen.getByText('日を選んでください')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'10月8日 空きあり'}));
+  fireEvent.click(await screen.findByRole('radio',{name:'19:00 空きあり'}));
+  expect(screen.getByRole('button',{name:'この時刻で進む'})).toHaveProperty('disabled',false);
+});

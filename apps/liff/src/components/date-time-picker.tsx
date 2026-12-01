@@ -628,6 +628,7 @@ export default function DateTimePicker({
   const monthHasOpen = monthDays.some((d) => calByDate[d]?.some((t) => t.open));
   const monthHasFew = monthDays.some((d) => calLimited[d]);
   const listTimes = listDay ? (weekByDate?.[listDay] ?? []) : [];
+  const activeCalDay = calDay && monthOf(calDay) === month ? calDay : null;
 
   const slotEnd =
     selected && addMinutesHm(selected.start, staff.duration_minutes + additionalDurationMinutes);
@@ -649,8 +650,8 @@ export default function DateTimePicker({
       ) : (
         <Button
           variant="primary"
-          disabled={!calDay}
-          onClick={() => calDay && jumpToWeekDay(calDay)}
+          disabled={!activeCalDay}
+          onClick={() => activeCalDay && jumpToWeekDay(activeCalDay)}
         >
           この日の時間を選ぶ
         </Button>
@@ -867,7 +868,7 @@ export default function DateTimePicker({
                   </p>
                 )}
                 <p className="mt-2 text-[13px] leading-6 text-liff-sub">{monthFrom <= monthTo ? `この月の受付期間：${monthFrom === monthTo ? formatJpLong(monthFrom) : `${formatJpLong(monthFrom)}〜${formatJpLong(monthTo)}`}` : 'この月は受付期間外です。'}</p>
-                {!calDay && (
+                {!activeCalDay && (
                   <p className="mt-2 text-[13px] leading-6 text-liff-sub">
                     {monthHasOpen ? '日を選んでください。' : 'この月の受付期間内に空きがありません。'}
                   </p>

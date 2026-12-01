@@ -484,17 +484,20 @@ describe('選んだ日は遅れて届く応答で上書きしない', () => {
     expect(
       await screen.findByRole('button', { name: '10月20日 空きあり', pressed: true }),
     ).toBeTruthy();
-    // 来月を見に行っても、選んだ日を自動選択で置き換えない。
+    // 来月を見に行っても、選んだ日を自動選択で置き換えない。別の月を見ている間は進めない。
     fireEvent.click(screen.getByRole('button', { name: '次の月' }));
     // 来月の読み込みが終わるまで待つ。来月に空き (11/2) があっても押されない。
     const nov = await screen.findByLabelText('2026年11月の日付');
     expect(within(nov).queryByRole('button', { pressed: true })).toBeNull();
+    expect(screen.getByRole('button', { name: 'この日の時間を選ぶ' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByText('日を選んでください。')).toBeTruthy();
     // 今月に戻っても同じ。
     fireEvent.click(screen.getByRole('button', { name: '前の月' }));
     expect(await screen.findByText('2026年10月')).toBeTruthy();
     expect(
       await screen.findByRole('button', { name: '10月20日 空きあり', pressed: true }),
     ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'この日の時間を選ぶ' }).hasAttribute('disabled')).toBe(false);
   });
 
   it('週：選んだ日は、表示の切り替えで自動選択に戻されない', async () => {

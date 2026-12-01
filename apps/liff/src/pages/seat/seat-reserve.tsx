@@ -232,7 +232,7 @@ export default function SeatReserve() {
     setError(null);
     requestId.current = null;
     const list = [...chips.map((x) => x.date), addDays(today, chips.length)];
-    if (!list.includes(date)) list.push(date);
+    if (date && !list.includes(date)) list.push(date);
     void loadDays(store, list, n);
   }
 
@@ -243,7 +243,7 @@ export default function SeatReserve() {
     setStartsAt(null);
     setError(null);
     requestId.current = null;
-    if (days[d] === undefined || days[d] === 'error') void fetchDay(store, d, guestCount, generation.current);
+    if (d && (days[d] === undefined || days[d] === 'error')) void fetchDay(store, d, guestCount, generation.current);
   }
 
   function pickTime(s: string) {
@@ -596,9 +596,9 @@ export default function SeatReserve() {
 
       {view === 'pick' && (
         <BottomBar>
-          {!slot && !busy && Array.isArray(currentSlots) ? (
+          {!slot && !busy && (!date || Array.isArray(currentSlots)) ? (
             <p role="status" className="text-center text-xs leading-[18px] text-liff-sub">
-              {hasOpenSlot(currentSlots) ? '時刻を選んでください' : '空いている時刻がありません。ほかの日を選んでください'}
+              {!date ? '日を選んでください' : hasOpenSlot(currentSlots!) ? '時刻を選んでください' : '空いている時刻がありません。ほかの日を選んでください'}
             </p>
           ) : null}
           <Button variant="primary" aria-label={busy ? 'お取りしています…' : 'この時刻で進む'} disabled={!slot || busy} onClick={() => setView('course')}>

@@ -73,7 +73,8 @@ export default function SeatPick({
     <RestaurantGuestChoices label={guestLabel} value={guestCount} onChange={onGuest} />
     <p className="text-xs leading-[18px] font-semibold text-liff-sub">{dateLabel}</p>
     <SeatDatePicker today={today} date={date} days={days} onDate={onDate} onRequestDates={onRequestDates} />
-    {day==='loading'||day===undefined ? <p role="status" className="text-xs text-liff-sub">空きを読み込んでいます…</p>
+    {!date ? null
+      : day==='loading'||day===undefined ? <p role="status" className="text-xs text-liff-sub">空きを読み込んでいます…</p>
       : day==='error' ? <p className="text-[13px] leading-5 text-liff-sub">空きを読み込めませんでした。<Button variant="text" onClick={onRetry}>もう一度読み込む</Button></p>
       : day==='closed'||!day.length ? <p className="text-[13px] leading-5 text-liff-sub">この日は予約を受け付けていません。ほかの日を選んでください。</p>
       : <RestaurantTimeChoices value={startsAt} onChange={onTime} options={day.map(s => ({ value: s.startsAt, label: zonedParts(s.startsAt, timeZone).hm, accessibleLabel: `${zonedParts(s.startsAt, timeZone).hm} ${slotLabel(s)}`, available: s.available }))} />}
