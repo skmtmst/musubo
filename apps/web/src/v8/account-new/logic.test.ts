@@ -179,14 +179,14 @@ describe('v07（LINE新規追加_v07.pen・2026-10-18承認）の小さな計算
 
   it('②のチェックの文は承認した v07 のまま。どの行にも下の一文（理由）が付く', () => {
     expect(WEBHOOK_ACKS.map((ack) => ack.label)).toEqual([
-      'Webhook URL を貼り付けて「更新」を押した',
-      'Webhookの利用をONにした',
-      'Webhookの再送をONにした',
-      'エラーの統計情報をONにした',
+      'URLを貼り付けて「更新」を押した',
+      '「Webhookの利用」をONにした',
+      '「Webhookの再送」をONにした',
+      '「エラーの統計情報」をONにした',
     ])
     expect(LOGIN_ACKS.map((ack) => ack.label)).toEqual([
-      '友だち追加オプションで、この公式アカウントをリンクした',
-      'チャネルを「開発中」から「公開済み」にした',
+      'このLINE公式アカウントをリンクした',
+      'チャネルを「公開済み」にした',
     ])
     expect(WEBHOOK_ACKS[0].note).toBe('貼り付けて更新しないと、下の3つのスイッチが表示されません。')
     expect(LOGIN_ACKS[1].note).toBe('開発中のままだと、お客さま側でログインの画面が開きません。')
@@ -223,7 +223,7 @@ describe('v07（LINE新規追加_v07.pen・2026-10-18承認）の小さな計算
   })
 
   it('接続確認の5行は、認証の事実とWebhook等の状態を表示する', () => {
-    const titles = ['LINEとつながるかの確認', '2つのチャネルの認証', 'Webhook URL の登録', 'アカウント名・@ID・アイコンの取り込み', '友だち追加の窓口（LIFF）の用意']
+    const titles = ['LINEにつながる', '入力した情報が正しい', 'メッセージを受け取れる', 'アカウント名とアイコンを読み込む', '友だち追加の入口を作る']
     // 押す前（EKLKb）：5行とも「これから何をするか」の文。
     const idle = toV06CheckRows(null, { running: false, cursor: 0 })
     expect(idle.map((row) => row.title)).toEqual(titles)
@@ -245,7 +245,7 @@ describe('v07（LINE新規追加_v07.pen・2026-10-18承認）の小さな計算
     ])
     // Webhook が OFF（eqJbD）：後ろの2行は Webhook 待ちの言い方。
     const off = toV06CheckRows(connection('failed'), { running: false, cursor: 5 })
-    expect(off[2].detail).toBe('URLは登録できましたが、「Webhookの利用」がOFFのままです。下の案内のとおりONにしてください。')
+    expect(off[2].detail).toBe('LINE Developers で「Webhook の利用」がオフです。オンにしてから押し直してください')
     expect(off[3].detail).toBe('Webhookの確認が終わってから取り込みます。')
     expect(off[4].detail).toBe('Webhookの確認が終わってから作ります。')
   })
@@ -288,7 +288,7 @@ describe('v07（LINE新規追加_v07.pen・2026-10-18承認）の小さな計算
     // ほかの行で止まったときは、その行の文を添えた赤い箱。
     const other = checkErrorText('error', rows)
     expect(other?.tone).toBe('danger')
-    expect(other?.title).toContain('Webhook URL の登録')
+    expect(other?.title).toContain('メッセージを受け取れる')
     expect(other?.body).toContain('もう一度確かめて')
   })
 

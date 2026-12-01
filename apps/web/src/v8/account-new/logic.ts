@@ -138,7 +138,7 @@ export function channelLengthWarning(field: ChannelField, value: string): string
   if (isSecret ? value.length >= 24 && value.length <= 64 : value.length >= 8 && value.length <= 16) return null
   const source = field === 'channelId' || field === 'channelSecret' ? '公式アカウントマネージャー'
     : 'LINE Developers'
-  return `桁数が通常と異なる可能性があります（現在${value.length}${isSecret ? '文字' : '桁'}）。${source}のコピー元を確認してください。正しければ「次のステップへ」をもう一度押して進めます。`
+  return `桁数が通常と異なる可能性があります（現在${value.length}${isSecret ? '文字' : '桁'}）。${source}のコピー元を確認してください。正しければ Enter キーで進めます。`
 }
 
 /** ②は4つ、③は2つの小さな段に分かれる。ほかの画面に小さな段は無い。 */
@@ -163,14 +163,14 @@ export interface AckItem { key: string; label: string; note: string }
 export const WEBHOOK_ACKS: ReadonlyArray<AckItem> = [
   /* 承認済み v07（LINE新規追加_v07.pen・2026-10-18承認）で足した印（dqe2M）。
      URLを貼って「更新」を押すまで、LINE側に下の3つのスイッチが出てこない。 */
-  { key: 'webhookUrlPasted', label: 'Webhook URL を貼り付けて「更新」を押した', note: '貼り付けて更新しないと、下の3つのスイッチが表示されません。' },
-  { key: 'webhookUse', label: 'Webhookの利用をONにした', note: 'OFFのままだと、お客さまのメッセージが musubo に届きません。' },
-  { key: 'webhookRedelivery', label: 'Webhookの再送をONにした', note: '通信が一時的に失敗したとき、LINEが送り直してくれます。' },
-  { key: 'webhookErrorStats', label: 'エラーの統計情報をONにした', note: '届かなかったときの原因が分かるようになります。' },
+  { key: 'webhookUrlPasted', label: 'URLを貼り付けて「更新」を押した', note: '貼り付けて更新しないと、下の3つのスイッチが表示されません。' },
+  { key: 'webhookUse', label: '「Webhookの利用」をONにした', note: 'OFFのままだと、お客さまのメッセージが musubo に届きません。' },
+  { key: 'webhookRedelivery', label: '「Webhookの再送」をONにした', note: '通信が一時的に失敗したとき、LINEが送り直してくれます。' },
+  { key: 'webhookErrorStats', label: '「エラーの統計情報」をONにした', note: '届かなかったときの原因が分かるようになります。' },
 ]
 export const LOGIN_ACKS: ReadonlyArray<AckItem> = [
-  { key: 'addFriendLink', label: '友だち追加オプションで、この公式アカウントをリンクした', note: 'ここをつないでおくと、musubo が作る友だち追加の窓口が正しく動きます。' },
-  { key: 'published', label: 'チャネルを「開発中」から「公開済み」にした', note: '開発中のままだと、お客さま側でログインの画面が開きません。' },
+  { key: 'addFriendLink', label: 'このLINE公式アカウントをリンクした', note: 'ここをつないでおくと、musubo が作る友だち追加の窓口が正しく動きます。' },
+  { key: 'published', label: 'チャネルを「公開済み」にした', note: '開発中のままだと、お客さま側でログインの画面が開きません。' },
 ]
 
 /** 印がすべて入っているか。1つでも残っていれば次の段へ進めない。 */
