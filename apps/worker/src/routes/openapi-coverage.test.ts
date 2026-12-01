@@ -144,6 +144,17 @@ const ALLOWLIST_MAX = 769;
  */
 const BASELINE_DOCUMENTED = new Set<string>([
   ...ONBOARDING_BASELINE,
+  'GET /api/hq/mail',
+  'GET /api/hq/mail/counts',
+  'GET /api/hq/mail/operators',
+  'GET /api/hq/mail/threads/{id}',
+  'GET /api/hq/mail/threads/{id}/events',
+  'PATCH /api/hq/mail/threads/{id}/assignee',
+  'PATCH /api/hq/mail/threads/{id}/notes',
+  'PATCH /api/hq/mail/threads/{id}/status',
+  'POST /api/hq/mail/read-all',
+  'POST /api/hq/mail/threads/{id}/read',
+  'POST /api/hq/mail/threads/{id}/reply',
   'GET /api/hq/onboarding/pricing',
   'GET /api/hq/onboarding/quotes/latest',
   'GET /api/hq/onboarding/quotes/{id}',

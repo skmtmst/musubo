@@ -207,6 +207,7 @@ export const FEATURE_ROUTE_MANIFEST: readonly FeatureRouteMetadata[] = [
   exempt('/api/hq/onboarding/quotes', 'core', '個別見積もりの閲覧・同意。ルート内でtenant境界とowner/admin権限を検証'),
   exempt('/api/hq/onboarding/pricing', 'core', '利用開始前の料金確認・同意。ルート内でtenant境界とowner/admin権限を検証'),
   exempt('/api/hq/support', 'core', '統括利用者から運営への問い合わせ。ルート内でtenant境界と役割を検証'),
+  exempt('/api/hq/mail', 'core', '統括専用の共有メール受信箱。ルート内で統括の権限と範囲を検証'),
   exempt('/api/hq/notices', 'core', '運営からのお知らせと契約者専用LINEの登録案内。ルート内で staff.tenantId に絞る'),
   exempt('/api/hq/broadcasts', 'core', '統括全体のowner/adminだけ。店舗の配信停止は通常配信でも検証'),
   exempt('/api/hq/templates', 'core', '統括ひな形。ルート内でtenantと統括編集権限を検証'),

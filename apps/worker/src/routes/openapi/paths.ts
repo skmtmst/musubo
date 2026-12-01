@@ -1,4 +1,5 @@
 import { stagingQaPaths } from './staging-qa-paths.js';
+import { hqMailPaths } from './hq-mail-paths.js';
 import { trackedLinkIdentityPaths } from './tracked-link-identity-paths.js';
 import { bookingPhotosPaths } from './booking-photos-paths.js';
 import { broadcastUploadPaths } from './broadcast-upload-paths.js';
@@ -169,4 +170,5 @@ export const paths = {
   ...commonVarsPaths,
   ...automationsPaths,
   ...webinarsPaths,
+  ...hqMailPaths,
 };

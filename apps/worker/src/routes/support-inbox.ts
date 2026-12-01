@@ -1,9 +1,10 @@
 import { parseInboxAccountQuery } from '../lib/inbox-account-query.js';
+import { canReadHqSharedEmail, hasHqMailRole, HQ_MAIL_FORBIDDEN_ERROR } from '../lib/hq-mail-access.js';
 import { parseOffsetPaging, buildOffsetListResponse, buildCursorListResponse, listQueryNumber } from '../lib/list-paging.js';
 import { logger } from '@line-crm/shared/server';
 import { lineMessagePreview } from '@line-crm/shared';
 import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import PostalMime from 'postal-mime';
 import type { Env } from '../worker-env.js';
 import { denyReadOnly, requirePermission, requireRole } from '../middleware/role-guard.js';
@@ -135,12 +136,13 @@ type EmailThreadRow = {
 supportInbox.get('/api/support/summary', async (c) => {
   try {
     const scope = await getVisibleLineAccountScope(c.env.DB, c.get('staff'));
+    const canReadSharedEmail = canReadHqSharedEmail(c.get('staff'), scope);
     const [line, email] = await Promise.all([
       countUnanswered(c.env.DB, {
         allowedAccountIds: scope.allowedAccountIds,
         canSeeUnassigned: scope.canSeeUnassigned,
       }),
-      !scope.canSeeUnassigned ? Promise.resolve(null) : c.env.DB.prepare(
+      !canReadSharedEmail ? Promise.resolve(null) : c.env.DB.prepare(
         `SELECT
            SUM(CASE WHEN status != 'resolved' THEN 1 ELSE 0 END) AS open_count,
            SUM(CASE WHEN status = 'unread' THEN 1 ELSE 0 END) AS unread_count,
@@ -169,6 +171,213 @@ supportInbox.get('/api/support/summary', async (c) => {
     throw error;
   }
 });
+
+export type SupportEmailListItem = {
+  id: string;
+  threadId: string;
+  channel: 'email';
+  customerName: string;
+  customerIdentifier: string;
+  subject: string;
+  preview: string;
+  status: 'unread' | 'in_progress' | 'on_hold' | 'resolved';
+  revision: number;
+  assignedStaffId: string | null;
+  assignedStaffName: string | null;
+  lastMessageAt: string;
+  lastIncomingAt: string;
+  lastOutgoingAt: string | null;
+  isUnread: boolean;
+};
+
+export type SupportEmailQueryOptions = {
+  staffId: string;
+  status: string;
+  query: string;
+  assignee?: string;
+  unreadOnly: boolean;
+  quickFilter?: string;
+  limit: number;
+  offset?: number;
+};
+
+function buildEmailFilterClause(options: {
+  status: string;
+  query: string;
+  assignee?: string;
+  unreadOnly: boolean;
+  quickFilter?: string;
+}): { statusSql: string; searchSql: string; bindings: Array<string | number> } {
+  const statusSql = options.status === 'all'
+    ? '1=1'
+    : options.status === 'resolved'
+      ? `t.status = 'resolved'`
+      : options.status === 'unread' || options.status === 'in_progress' || options.status === 'on_hold'
+        ? 't.status = ?'
+        : `t.status != 'resolved'`;
+  const bindings: Array<string | number> = [];
+  if (options.status === 'unread' || options.status === 'in_progress' || options.status === 'on_hold') {
+    bindings.push(options.status);
+  }
+  let searchSql = '';
+  if (options.query) {
+    // LIKE ではなく instr。D1 の LIKE 50バイト制限で長い検索語が失敗するのを防ぐ。
+    searchSql = `AND (
+      instr(lower(t.customer_email), lower(?)) > 0
+      OR instr(lower(t.customer_name), lower(?)) > 0
+      OR instr(lower(t.subject), lower(?)) > 0
+      OR EXISTS (
+        SELECT 1 FROM support_email_messages searched
+        WHERE searched.thread_id = t.id AND instr(lower(searched.body_text), lower(?)) > 0
+      )
+    )`;
+    bindings.push(options.query, options.query, options.query, options.query);
+  }
+  if (options.assignee) {
+    if (options.assignee === 'unassigned') searchSql += ' AND t.assigned_staff_id IS NULL';
+    else {
+      searchSql += ' AND t.assigned_staff_id = ?';
+      bindings.push(options.assignee.startsWith('staff:') ? options.assignee.slice(6) : options.assignee);
+    }
+  }
+  if (options.unreadOnly) {
+    searchSql += ' AND (sr.last_read_at IS NULL OR t.last_incoming_at > sr.last_read_at)';
+  }
+  if (options.quickFilter) {
+    searchSql += " AND t.status = 'unread'";
+    if (options.quickFilter === 'overdue') {
+      searchSql += ' AND julianday(t.last_incoming_at) <= julianday(?)';
+      bindings.push(new Date(Date.now() - 60 * 60 * 1000).toISOString());
+    }
+  }
+  return { statusSql, searchSql, bindings };
+}
+
+export async function querySupportEmailThreads(
+  db: D1Database,
+  options: SupportEmailQueryOptions,
+): Promise<{ items: SupportEmailListItem[]; total: number; unread: number }> {
+  const { statusSql, searchSql, bindings: filterBindings } = buildEmailFilterClause(options);
+  const bindings: Array<string | number> = [options.staffId, ...filterBindings, options.limit];
+  const hasOffset = options.offset !== undefined;
+  if (hasOffset) bindings.push(options.offset!);
+  const emailRows = await db.prepare(
+    `SELECT t.id, t.customer_email, t.customer_name, t.subject, t.status, t.revision,
+            COUNT(*) OVER() AS total_count,
+            SUM(CASE WHEN t.status = 'unread' THEN 1 ELSE 0 END) OVER() AS unread_count,
+            t.assigned_staff_id,
+            (SELECT name FROM staff_members sm WHERE sm.id = t.assigned_staff_id) AS assigned_staff_name,
+            t.last_message_at, t.last_incoming_at, t.last_outgoing_at,
+            CASE
+              WHEN sr.last_read_at IS NULL OR t.last_incoming_at > sr.last_read_at
+              THEN 1 ELSE 0
+            END AS is_unread_for_staff,
+            (SELECT body_text FROM support_email_messages m
+             WHERE m.thread_id = t.id ORDER BY m.created_at DESC LIMIT 1) AS preview
+     FROM support_email_threads t
+     LEFT JOIN inbox_staff_reads sr
+       ON sr.channel = 'email'
+      AND sr.conversation_id = t.id
+      AND sr.staff_id = ?
+     WHERE ${statusSql} ${searchSql}
+     /* 一覧の並びは LINE と同じく「未読が先 → 最新の受信・送信が新しい順」。
+        未読は赤い点と同じ定義 (担当者の既読位置より新しい受信がある)。 */
+     ORDER BY is_unread_for_staff DESC, t.last_message_at DESC, t.id DESC
+     LIMIT ? ${hasOffset ? 'OFFSET ?' : ''}`,
+  ).bind(...bindings).all<EmailThreadRow & { is_unread_for_staff: number }>();
+  const total = emailRows.results[0]?.total_count ?? 0;
+  const unread = emailRows.results[0]?.unread_count ?? 0;
+  const items: SupportEmailListItem[] = emailRows.results.map((row) => ({
+    id: `email:${row.id}`,
+    threadId: row.id,
+    channel: 'email',
+    customerName: row.customer_name || row.customer_email,
+    customerIdentifier: row.customer_email,
+    subject: row.subject,
+    preview: row.preview || '(本文なし)',
+    status: row.status,
+    revision: row.revision,
+    assignedStaffId: row.assigned_staff_id,
+    assignedStaffName: row.assigned_staff_name,
+    lastMessageAt: row.last_message_at,
+    lastIncomingAt: row.last_incoming_at,
+    lastOutgoingAt: row.last_outgoing_at,
+    isUnread: Boolean(row.is_unread_for_staff),
+  }));
+  return { items, total, unread };
+}
+
+export async function querySupportEmailCounts(
+  db: D1Database,
+  options: { staffId: string; status?: string; query: string; assignee?: string; unreadOnly: boolean },
+): Promise<{
+  all: number;
+  reply: number;
+  overdue: number;
+  byStatus: { unread: number; in_progress: number; on_hold: number; resolved: number };
+}> {
+  const overdueThreshold = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+  const baseFilter = buildEmailFilterClause({
+    status: 'all',
+    query: options.query,
+    assignee: options.assignee,
+    unreadOnly: options.unreadOnly,
+  });
+  const byStatusRow = await db.prepare(
+    `SELECT
+       SUM(CASE WHEN t.status = 'unread' THEN 1 ELSE 0 END) AS unread_count,
+       SUM(CASE WHEN t.status = 'in_progress' THEN 1 ELSE 0 END) AS in_progress_count,
+       SUM(CASE WHEN t.status = 'on_hold' THEN 1 ELSE 0 END) AS on_hold_count,
+       SUM(CASE WHEN t.status = 'resolved' THEN 1 ELSE 0 END) AS resolved_count
+     FROM support_email_threads t
+     LEFT JOIN inbox_staff_reads sr
+       ON sr.channel = 'email'
+      AND sr.conversation_id = t.id
+      AND sr.staff_id = ?
+     WHERE ${baseFilter.statusSql} ${baseFilter.searchSql}`,
+  ).bind(options.staffId, ...baseFilter.bindings).first<{
+    unread_count: number | null;
+    in_progress_count: number | null;
+    on_hold_count: number | null;
+    resolved_count: number | null;
+  }>();
+
+  const statusFilter = buildEmailFilterClause({
+    status: options.status || 'all',
+    query: options.query,
+    assignee: options.assignee,
+    unreadOnly: options.unreadOnly,
+  });
+  const quickRow = await db.prepare(
+    `SELECT COUNT(*) AS all_count,
+            SUM(CASE WHEN t.status = 'unread' THEN 1 ELSE 0 END) AS reply_count,
+            SUM(CASE WHEN t.status = 'unread'
+                  AND julianday(t.last_incoming_at) <= julianday(?)
+                THEN 1 ELSE 0 END) AS overdue_count
+     FROM support_email_threads t
+     LEFT JOIN inbox_staff_reads sr
+       ON sr.channel = 'email'
+      AND sr.conversation_id = t.id
+      AND sr.staff_id = ?
+     WHERE ${statusFilter.statusSql} ${statusFilter.searchSql}`,
+  ).bind(overdueThreshold, options.staffId, ...statusFilter.bindings).first<{
+    all_count: number | null;
+    reply_count: number | null;
+    overdue_count: number | null;
+  }>();
+
+  return {
+    all: quickRow?.all_count ?? 0,
+    reply: quickRow?.reply_count ?? 0,
+    overdue: quickRow?.overdue_count ?? 0,
+    byStatus: {
+      unread: byStatusRow?.unread_count ?? 0,
+      in_progress: byStatusRow?.in_progress_count ?? 0,
+      on_hold: byStatusRow?.on_hold_count ?? 0,
+      resolved: byStatusRow?.resolved_count ?? 0,
+    },
+  };
+}
 
 supportInbox.get('/api/support/inbox', requireRole('owner', 'admin', 'staff'), async (c) => {
   try {
@@ -199,96 +408,21 @@ supportInbox.get('/api/support/inbox', requireRole('owner', 'admin', 'staff'), a
     let emailUnread = 0;
     let lineTotal = 0;
 
-    // 所属のない共有メールは、店舗を選んだ一覧には含めない。
-    if (channel !== 'line' && !accountId && scope.canSeeUnassigned) {
-      const statusSql = status === 'all'
-        ? '1=1'
-        : status === 'resolved'
-          ? `t.status = 'resolved'`
-          : status === 'unread' || status === 'in_progress' || status === 'on_hold'
-            ? 't.status = ?'
-            : `t.status != 'resolved'`;
-      // SQL 上は read join の staff_id が最初の placeholder。
-      const bindings: Array<string | number> = [c.get('staff').id];
-      if (status === 'unread' || status === 'in_progress' || status === 'on_hold') bindings.push(status);
-      let searchSql = '';
-      if (query) {
-        // LIKE ではなく instr。D1 の LIKE 50バイト制限で長い検索語が500になっていた。
-        searchSql = `AND (
-          instr(lower(t.customer_email), lower(?)) > 0
-          OR instr(lower(t.customer_name), lower(?)) > 0
-          OR instr(lower(t.subject), lower(?)) > 0
-          OR EXISTS (
-            SELECT 1 FROM support_email_messages searched
-            WHERE searched.thread_id = t.id AND instr(lower(searched.body_text), lower(?)) > 0
-          )
-        )`;
-        bindings.push(query, query, query, query);
-      }
-      if (assignee) {
-        if (assignee === 'unassigned') searchSql += ' AND t.assigned_staff_id IS NULL';
-        else {
-          searchSql += ' AND t.assigned_staff_id = ?';
-          bindings.push(assignee.startsWith('staff:') ? assignee.slice(6) : assignee);
-        }
-      }
-      if (unreadOnly) {
-        searchSql += ' AND (sr.last_read_at IS NULL OR t.last_incoming_at > sr.last_read_at)';
-      }
-      if (quickFilter) {
-        searchSql += " AND t.status = 'unread'";
-        if (quickFilter === 'overdue') {
-          searchSql += ' AND julianday(t.last_incoming_at) <= julianday(?)';
-          bindings.push(new Date(Date.now() - 60 * 60 * 1000).toISOString());
-        }
-      }
-      bindings.push(channel === 'email' ? limit : fetchLimit);
-      if (channel === 'email') bindings.push(offset);
-      const emailRows = await c.env.DB.prepare(
-        `SELECT t.id, t.customer_email, t.customer_name, t.subject, t.status, t.revision,
-                COUNT(*) OVER() AS total_count,
-                SUM(CASE WHEN t.status = 'unread' THEN 1 ELSE 0 END) OVER() AS unread_count,
-                t.assigned_staff_id,
-                (SELECT name FROM staff_members sm WHERE sm.id = t.assigned_staff_id) AS assigned_staff_name,
-                t.last_message_at, t.last_incoming_at, t.last_outgoing_at,
-                CASE
-                  WHEN sr.last_read_at IS NULL OR t.last_incoming_at > sr.last_read_at
-                  THEN 1 ELSE 0
-                END AS is_unread_for_staff,
-                (SELECT body_text FROM support_email_messages m
-                 WHERE m.thread_id = t.id ORDER BY m.created_at DESC LIMIT 1) AS preview
-         FROM support_email_threads t
-         LEFT JOIN inbox_staff_reads sr
-           ON sr.channel = 'email'
-          AND sr.conversation_id = t.id
-          AND sr.staff_id = ?
-         WHERE ${statusSql} ${searchSql}
-         /* 一覧の並びは LINE と同じく「未読が先 → 最新の受信・送信が新しい順」。
-            未読は赤い点と同じ定義 (担当者の既読位置より新しい受信がある)。 */
-         ORDER BY is_unread_for_staff DESC, t.last_message_at DESC, t.id DESC
-         LIMIT ? ${channel === 'email' ? 'OFFSET ?' : ''}`,
-      ).bind(...bindings).all<EmailThreadRow>();
-      emailTotal = emailRows.results[0]?.total_count ?? 0;
-      emailUnread = emailRows.results[0]?.unread_count ?? 0;
-      for (const row of emailRows.results) {
-        items.push({
-          id: `email:${row.id}`,
-          threadId: row.id,
-          channel: 'email',
-          customerName: row.customer_name || row.customer_email,
-          customerIdentifier: row.customer_email,
-          subject: row.subject,
-          preview: row.preview || '(本文なし)',
-          status: row.status,
-          revision: row.revision,
-          assignedStaffId: row.assigned_staff_id,
-          assignedStaffName: row.assigned_staff_name,
-          lastMessageAt: row.last_message_at,
-          lastIncomingAt: row.last_incoming_at,
-          lastOutgoingAt: row.last_outgoing_at,
-          isUnread: Boolean((row as EmailThreadRow & { is_unread_for_staff: number }).is_unread_for_staff),
-        });
-      }
+    // 所属のない共有メールは、店舗を選んだ一覧や統括権限のない一覧には含めない。
+    if (channel !== 'line' && !accountId && canReadHqSharedEmail(c.get('staff'), scope)) {
+      const emailResult = await querySupportEmailThreads(c.env.DB, {
+        staffId: c.get('staff').id,
+        status,
+        query,
+        assignee,
+        unreadOnly,
+        quickFilter,
+        limit: channel === 'email' ? limit : fetchLimit,
+        offset: channel === 'email' ? offset : undefined,
+      });
+      emailTotal = emailResult.total;
+      emailUnread = emailResult.unread;
+      items.push(...emailResult.items);
     }
 
     if (channel !== 'email' && status !== 'resolved' && status !== 'in_progress' && status !== 'on_hold') {
@@ -355,7 +489,11 @@ supportInbox.get('/api/support/inbox', requireRole('owner', 'admin', 'staff'), a
 });
 
 supportInbox.use('/api/support/email/*', async (c, next) => {
-  const scope = await getVisibleLineAccountScope(c.env.DB, c.get('staff'));
+  const staff = c.get('staff');
+  if (!hasHqMailRole(staff)) {
+    return c.json({ success: false, error: HQ_MAIL_FORBIDDEN_ERROR }, 403);
+  }
+  const scope = await getVisibleLineAccountScope(c.env.DB, staff);
   if (!scope.canSeeUnassigned) {
     return fail(c, 404, 'THREAD_NOT_FOUND');
   }
@@ -376,8 +514,9 @@ function parseMessageCursor(raw: string | undefined): { createdAt: string; id: s
   return { createdAt: raw.slice(0, sep), id: raw.slice(sep + 1) };
 }
 
-supportInbox.get('/api/support/email/threads/:id', async (c) => {
+export async function handleGetSupportEmailThread(c: Context<Env>) {
   const id = c.req.param('id');
+  if (!id) return fail(c, 404, 'THREAD_NOT_FOUND');
   const thread = await c.env.DB.prepare(
     `SELECT id, customer_email, customer_name, subject, status, assigned_staff_id, notes,
             last_message_at, last_incoming_at, last_outgoing_at, resolved_at, revision
@@ -453,54 +592,66 @@ supportInbox.get('/api/support/email/threads/:id', async (c) => {
       oldestCursor: messages.length ? encodeMessageCursor(messages[0].created_at, messages[0].id) : null,
       newestCursor: messages.length ? encodeMessageCursor(messages[messages.length - 1].created_at, messages[messages.length - 1].id) : null, items: responseItems, paging: { limit }, sort: [{ field: 'created_at', direction: 'asc' }, { field: 'id', direction: 'asc' }] }),
   });
-});
+}
+
+supportInbox.get('/api/support/email/threads/:id', handleGetSupportEmailThread);
+
+export async function handleMarkSupportEmailRead(c: Context<Env>) {
+  const id = c.req.param('id');
+  if (!id) return fail(c, 404, 'THREAD_NOT_FOUND');
+  const thread = await c.env.DB
+    .prepare(`SELECT last_incoming_at FROM support_email_threads WHERE id = ?`)
+    .bind(id)
+    .first<{ last_incoming_at: string | null }>();
+  if (!thread) return fail(c, 404, 'THREAD_NOT_FOUND');
+  if (thread.last_incoming_at) {
+    await markInboxConversationRead(c.env.DB, {
+      staffId: c.get('staff').id,
+      channel: 'email',
+      conversationId: id,
+      lastReadAt: thread.last_incoming_at,
+    });
+  }
+  return c.json({ success: true, data: { isUnread: false } });
+}
 
 supportInbox.post(
   '/api/support/email/threads/:id/read',
   requireRole('owner', 'admin', 'staff'),
-  inputJsonBoundary(), async (c) => {
-    const id = c.req.param('id');
-    const thread = await c.env.DB
-      .prepare(`SELECT last_incoming_at FROM support_email_threads WHERE id = ?`)
-      .bind(id)
-      .first<{ last_incoming_at: string | null }>();
-    if (!thread) return fail(c, 404, 'THREAD_NOT_FOUND');
-    if (thread.last_incoming_at) {
-      await markInboxConversationRead(c.env.DB, {
-        staffId: c.get('staff').id,
-        channel: 'email',
-        conversationId: id,
-        lastReadAt: thread.last_incoming_at,
-      });
-    }
-    return c.json({ success: true, data: { isUnread: false } });
-  },
+  denyReadOnly(),
+  inputJsonBoundary(),
+  handleMarkSupportEmailRead,
 );
+
+export async function handleMarkAllSupportEmailRead(c: Context<Env>) {
+  const now = new Date().toISOString();
+  await c.env.DB
+    .prepare(
+      `INSERT INTO inbox_staff_reads
+         (staff_id, channel, conversation_id, last_read_at, updated_at)
+       SELECT ?, 'email', id, last_incoming_at, ?
+       FROM support_email_threads
+       WHERE last_incoming_at IS NOT NULL
+       ON CONFLICT(staff_id, channel, conversation_id) DO UPDATE SET
+         last_read_at = excluded.last_read_at,
+         updated_at = excluded.updated_at`,
+    )
+    .bind(c.get('staff').id, now)
+    .run();
+  return c.json({ success: true, data: { marked: true } });
+}
 
 supportInbox.post(
   '/api/support/email/read-all',
   requireRole('owner', 'admin', 'staff'),
-  inputJsonBoundary(), async (c) => {
-    const now = new Date().toISOString();
-    await c.env.DB
-      .prepare(
-        `INSERT INTO inbox_staff_reads
-           (staff_id, channel, conversation_id, last_read_at, updated_at)
-         SELECT ?, 'email', id, last_incoming_at, ?
-         FROM support_email_threads
-         WHERE last_incoming_at IS NOT NULL
-         ON CONFLICT(staff_id, channel, conversation_id) DO UPDATE SET
-           last_read_at = excluded.last_read_at,
-           updated_at = excluded.updated_at`,
-      )
-      .bind(c.get('staff').id, now)
-      .run();
-    return c.json({ success: true, data: { marked: true } });
-  },
+  denyReadOnly(),
+  inputJsonBoundary(),
+  handleMarkAllSupportEmailRead,
 );
 
-supportInbox.patch('/api/support/email/threads/:id/status', requireRole('owner', 'admin', 'staff'), inputJsonBoundary(), async (c) => {
+export async function handlePatchSupportEmailStatus(c: Context<Env>) {
   const id = c.req.param('id');
+  if (!id) return fail(c, 404, 'THREAD_NOT_FOUND');
   const body: { status?: string; revision?: number; reason?: string } = await c.req
     .json<{ status?: string; revision?: number; reason?: string }>()
     .catch(() => ({}));
@@ -553,159 +704,167 @@ supportInbox.patch('/api/support/email/threads/:id/status', requireRole('owner',
     }, 409);
   }
   return c.json({ success: true, data: { status: body.status, revision: nextRevision } });
-});
+}
+
+supportInbox.patch('/api/support/email/threads/:id/status', requireRole('owner', 'admin', 'staff'), denyReadOnly(), inputJsonBoundary(), handlePatchSupportEmailStatus);
+
+export async function handlePatchSupportEmailAssignee(c: Context<Env>) {
+  const id = c.req.param('id');
+  if (!id) return fail(c, 404, 'THREAD_NOT_FOUND');
+  const body: { staffId?: string | null; revision?: number; reason?: string } = await c.req
+    .json<{ staffId?: string | null; revision?: number; reason?: string }>()
+    .catch(() => ({}));
+  const staffId = body.staffId ? String(body.staffId) : null;
+
+  const scope = await getVisibleLineAccountScope(c.env.DB, c.get('staff'));
+  if (!scope.canSeeUnassigned) return fail(c, 404, 'THREAD_NOT_FOUND');
+  if (staffId && !await canAssignChatTo(c.env.DB, staffId, null, true)) {
+    return inputError(c, { success: false, error: '担当者が見つかりません' }, 400, ["staffId"]);
+  }
+
+  const current = await c.env.DB.prepare(
+    `SELECT assigned_staff_id, revision FROM support_email_threads WHERE id = ?`,
+  ).bind(id).first<{ assigned_staff_id: string | null; revision: number }>();
+  if (!current) return fail(c, 404, 'THREAD_NOT_FOUND');
+  const expectedRevision = body.revision ?? current.revision;
+  if (expectedRevision !== current.revision) {
+    return c.json({ success: false, error: 'ほかの担当者が先に更新しました。最新の内容を確認してください', code: 'REVISION_CONFLICT' }, 409);
+  }
+  if (staffId === current.assigned_staff_id) {
+    return c.json({ success: true, data: { assignedStaffId: staffId, revision: current.revision } });
+  }
+  const now = new Date().toISOString();
+  const nextRevision = expectedRevision + 1;
+  const [result] = await c.env.DB.batch([
+    c.env.DB.prepare(
+      `UPDATE support_email_threads
+       SET assigned_staff_id = ?, revision = revision + 1, updated_at = ?
+       WHERE id = ? AND revision = ?`,
+    ).bind(staffId, now, id, expectedRevision),
+    inboxEventStatement(c.env.DB, {
+      channel: 'email', conversationId: id, eventType: 'assignment',
+      before: { staffId: current.assigned_staff_id }, after: { staffId },
+      actorStaffId: c.get('staff').id, reason: body.reason,
+      correlationId: crypto.randomUUID(), createdAt: now,
+      guard: { table: 'support_email_threads', id, revision: nextRevision, updatedAt: now },
+    }),
+  ]);
+  if (!result.meta.changes) {
+    return c.json({ success: false, error: 'ほかの担当者が先に更新しました。最新の内容を確認してください', code: 'REVISION_CONFLICT' }, 409);
+  }
+  return c.json({ success: true, data: { assignedStaffId: staffId, revision: nextRevision } });
+}
 
 /**
  * 担当を付け替える。LINE のトーク（`/api/chats/:id/operator`）と揃える。
- *
- * `null` で未割り当てに戻せる。列（assigned_staff_id）は前からあるが、
- * 画面から選ぶ口が無く、状態を変えた人が自動で入るだけだった。
+ * `null` で未割り当てに戻せる。
  */
 supportInbox.patch(
   '/api/support/email/threads/:id/assignee',
   requireRole('owner', 'admin', 'staff'),
   denyReadOnly(), requirePermission('/chats'),
-  inputJsonBoundary(), async (c) => {
-    const id = c.req.param('id');
-    const body: { staffId?: string | null; revision?: number; reason?: string } = await c.req
-      .json<{ staffId?: string | null; revision?: number; reason?: string }>()
-      .catch(() => ({}));
-    const staffId = body.staffId ? String(body.staffId) : null;
-
-    const scope = await getVisibleLineAccountScope(c.env.DB, c.get('staff'));
-    if (!scope.canSeeUnassigned) return fail(c, 404, 'THREAD_NOT_FOUND');
-    if (staffId && !await canAssignChatTo(c.env.DB, staffId, null, true)) {
-      return inputError(c, { success: false, error: '担当者が見つかりません' }, 400, ["staffId"]);
-    }
-
-    const current = await c.env.DB.prepare(
-      `SELECT assigned_staff_id, revision FROM support_email_threads WHERE id = ?`,
-    ).bind(id).first<{ assigned_staff_id: string | null; revision: number }>();
-    if (!current) return fail(c, 404, 'THREAD_NOT_FOUND');
-    const expectedRevision = body.revision ?? current.revision;
-    if (expectedRevision !== current.revision) {
-      return c.json({ success: false, error: 'ほかの担当者が先に更新しました。最新の内容を確認してください', code: 'REVISION_CONFLICT' }, 409);
-    }
-    if (staffId === current.assigned_staff_id) {
-      return c.json({ success: true, data: { assignedStaffId: staffId, revision: current.revision } });
-    }
-    const now = new Date().toISOString();
-    const nextRevision = expectedRevision + 1;
-    const [result] = await c.env.DB.batch([
-      c.env.DB.prepare(
-        `UPDATE support_email_threads
-         SET assigned_staff_id = ?, revision = revision + 1, updated_at = ?
-         WHERE id = ? AND revision = ?`,
-      ).bind(staffId, now, id, expectedRevision),
-      inboxEventStatement(c.env.DB, {
-        channel: 'email', conversationId: id, eventType: 'assignment',
-        before: { staffId: current.assigned_staff_id }, after: { staffId },
-        actorStaffId: c.get('staff').id, reason: body.reason,
-        correlationId: crypto.randomUUID(), createdAt: now,
-        guard: { table: 'support_email_threads', id, revision: nextRevision, updatedAt: now },
-      }),
-    ]);
-    if (!result.meta.changes) {
-      return c.json({ success: false, error: 'ほかの担当者が先に更新しました。最新の内容を確認してください', code: 'REVISION_CONFLICT' }, 409);
-    }
-    return c.json({ success: true, data: { assignedStaffId: staffId, revision: nextRevision } });
-  },
+  inputJsonBoundary(),
+  handlePatchSupportEmailAssignee,
 );
 
-/**
- * メモ。LINE のトークにはあってメールに無かった（114 で列を足した）。
- *
- * 同じ受信箱の中で、相手がメールというだけで残せないのは扱いが揃っていない。
- */
+export async function handlePatchSupportEmailNotes(c: Context<Env>) {
+  const id = c.req.param('id');
+  if (!id) return fail(c, 404, 'THREAD_NOT_FOUND');
+  const body: { notes?: string; revision?: number; reason?: string } = await c.req
+    .json<{ notes?: string; revision?: number; reason?: string }>()
+    .catch(() => ({}));
+  const notes = (body.notes ?? '').trim();
+  if (notes.length > 10_000) {
+    return inputError(c, { success: false, error: '内部メモは10,000文字以内で入力してください' }, 400, ["notes"]);
+  }
+  const current = await c.env.DB.prepare(
+    `SELECT notes, revision FROM support_email_threads WHERE id = ?`,
+  ).bind(id).first<{ notes: string | null; revision: number }>();
+  if (!current) return fail(c, 404, 'THREAD_NOT_FOUND');
+  const expectedRevision = body.revision ?? current.revision;
+  if (expectedRevision !== current.revision) {
+    return c.json({ success: false, error: 'ほかの担当者が先に更新しました。最新の内容を確認してください', code: 'REVISION_CONFLICT' }, 409);
+  }
+  if (notes === (current.notes ?? '')) {
+    return c.json({ success: true, data: { notes, revision: current.revision } });
+  }
+  const now = new Date().toISOString();
+  const nextRevision = expectedRevision + 1;
+  const guard = { table: 'support_email_threads' as const, id, revision: nextRevision, updatedAt: now };
+  const statements = [
+    c.env.DB.prepare(
+      `UPDATE support_email_threads
+       SET notes = ?, revision = revision + 1, updated_at = ?
+       WHERE id = ? AND revision = ?`,
+    ).bind(notes || null, now, id, expectedRevision),
+    inboxEventStatement(c.env.DB, {
+      channel: 'email', conversationId: id, eventType: 'note',
+      before: { hasNote: Boolean(current.notes) }, after: { hasNote: Boolean(notes) },
+      actorStaffId: c.get('staff').id, reason: body.reason,
+      correlationId: crypto.randomUUID(), createdAt: now, guard,
+    }),
+  ];
+  if (notes) {
+    statements.push(inboxNoteStatement(c.env.DB, {
+      channel: 'email', conversationId: id, body: notes,
+      actorStaffId: c.get('staff').id, createdAt: now, guard,
+    }));
+  }
+  const [result] = await c.env.DB.batch(statements);
+  if (!result.meta.changes) {
+    return c.json({ success: false, error: 'ほかの担当者が先に更新しました。最新の内容を確認してください', code: 'REVISION_CONFLICT' }, 409);
+  }
+  return c.json({ success: true, data: { notes, revision: nextRevision } });
+}
+
 supportInbox.patch(
   '/api/support/email/threads/:id/notes',
   requireRole('owner', 'admin', 'staff'),
-  inputJsonBoundary(), async (c) => {
-    const id = c.req.param('id');
-    const body: { notes?: string; revision?: number; reason?: string } = await c.req
-      .json<{ notes?: string; revision?: number; reason?: string }>()
-      .catch(() => ({}));
-    const notes = (body.notes ?? '').trim();
-    if (notes.length > 10_000) {
-      return inputError(c, { success: false, error: '内部メモは10,000文字以内で入力してください' }, 400, ["notes"]);
-    }
-    const current = await c.env.DB.prepare(
-      `SELECT notes, revision FROM support_email_threads WHERE id = ?`,
-    ).bind(id).first<{ notes: string | null; revision: number }>();
-    if (!current) return fail(c, 404, 'THREAD_NOT_FOUND');
-    const expectedRevision = body.revision ?? current.revision;
-    if (expectedRevision !== current.revision) {
-      return c.json({ success: false, error: 'ほかの担当者が先に更新しました。最新の内容を確認してください', code: 'REVISION_CONFLICT' }, 409);
-    }
-    if (notes === (current.notes ?? '')) {
-      return c.json({ success: true, data: { notes, revision: current.revision } });
-    }
-    const now = new Date().toISOString();
-    const nextRevision = expectedRevision + 1;
-    const guard = { table: 'support_email_threads' as const, id, revision: nextRevision, updatedAt: now };
-    const statements = [
-      c.env.DB.prepare(
-        `UPDATE support_email_threads
-         SET notes = ?, revision = revision + 1, updated_at = ?
-         WHERE id = ? AND revision = ?`,
-      ).bind(notes || null, now, id, expectedRevision),
-      inboxEventStatement(c.env.DB, {
-        channel: 'email', conversationId: id, eventType: 'note',
-        before: { hasNote: Boolean(current.notes) }, after: { hasNote: Boolean(notes) },
-        actorStaffId: c.get('staff').id, reason: body.reason,
-        correlationId: crypto.randomUUID(), createdAt: now, guard,
-      }),
-    ];
-    if (notes) {
-      statements.push(inboxNoteStatement(c.env.DB, {
-        channel: 'email', conversationId: id, body: notes,
-        actorStaffId: c.get('staff').id, createdAt: now, guard,
-      }));
-    }
-    const [result] = await c.env.DB.batch(statements);
-    if (!result.meta.changes) {
-      return c.json({ success: false, error: 'ほかの担当者が先に更新しました。最新の内容を確認してください', code: 'REVISION_CONFLICT' }, 409);
-    }
-    return c.json({ success: true, data: { notes, revision: nextRevision } });
-  },
+  denyReadOnly(),
+  inputJsonBoundary(),
+  handlePatchSupportEmailNotes,
 );
+
+export async function handleGetSupportEmailEvents(c: Context<Env>) {
+  const id = c.req.param('id');
+  if (!id) return fail(c, 404, 'THREAD_NOT_FOUND');
+  const exists = await c.env.DB.prepare(`SELECT 1 FROM support_email_threads WHERE id = ?`)
+    .bind(id)
+    .first();
+  if (!exists) return fail(c, 404, 'THREAD_NOT_FOUND');
+  const rows = await c.env.DB.prepare(
+    `SELECT id, event_type, before_json, after_json, actor_staff_id,
+            (SELECT name FROM staff_members sm WHERE sm.id = e.actor_staff_id) AS actor_staff_name,
+            reason, correlation_id, created_at
+     FROM inbox_conversation_events e
+     WHERE channel = 'email' AND conversation_id = ?
+     ORDER BY created_at DESC, id DESC LIMIT 200`,
+  ).bind(id).all<Record<string, unknown>>();
+  return c.json({
+    success: true,
+    data: rows.results.map((row) => ({
+      id: row.id,
+      eventType: row.event_type,
+      before: row.before_json ? JSON.parse(String(row.before_json)) : null,
+      after: row.after_json ? JSON.parse(String(row.after_json)) : null,
+      actorStaffId: row.actor_staff_id,
+      actorStaffName: row.actor_staff_name,
+      reason: row.reason,
+      correlationId: row.correlation_id,
+      createdAt: row.created_at,
+    })),
+  });
+}
 
 supportInbox.get(
   '/api/support/email/threads/:id/events',
   requireRole('owner', 'admin', 'staff'),
-  async (c) => {
-    const id = c.req.param('id');
-    const exists = await c.env.DB.prepare(`SELECT 1 FROM support_email_threads WHERE id = ?`)
-      .bind(id)
-      .first();
-    if (!exists) return fail(c, 404, 'THREAD_NOT_FOUND');
-    const rows = await c.env.DB.prepare(
-      `SELECT id, event_type, before_json, after_json, actor_staff_id,
-              (SELECT name FROM staff_members sm WHERE sm.id = e.actor_staff_id) AS actor_staff_name,
-              reason, correlation_id, created_at
-       FROM inbox_conversation_events e
-       WHERE channel = 'email' AND conversation_id = ?
-       ORDER BY created_at DESC, id DESC LIMIT 200`,
-    ).bind(id).all<Record<string, unknown>>();
-    return c.json({
-      success: true,
-      data: rows.results.map((row) => ({
-        id: row.id,
-        eventType: row.event_type,
-        before: row.before_json ? JSON.parse(String(row.before_json)) : null,
-        after: row.after_json ? JSON.parse(String(row.after_json)) : null,
-        actorStaffId: row.actor_staff_id,
-        actorStaffName: row.actor_staff_name,
-        reason: row.reason,
-        correlationId: row.correlation_id,
-        createdAt: row.created_at,
-      })),
-    });
-  },
+  handleGetSupportEmailEvents,
 );
 
-supportInbox.post('/api/support/email/threads/:id/reply', requireRole('owner', 'admin', 'staff'), inputJsonBoundary(), async (c) => {
+export async function handlePostSupportEmailReply(c: Context<Env>) {
   const id = c.req.param('id');
+  if (!id) return fail(c, 404, 'THREAD_NOT_FOUND');
   const idempotencyKey = c.req.header('Idempotency-Key')?.trim();
   if (!isValidIdempotencyKey(idempotencyKey)) {
     return inputError(c, { success: false, error: '有効なIdempotency-Keyが必要です' }, 400, []);
@@ -771,4 +930,6 @@ supportInbox.post('/api/support/email/threads/:id/reply', requireRole('owner', '
       }).catch(() => undefined);
     }
   }
-});
+}
+
+supportInbox.post('/api/support/email/threads/:id/reply', requireRole('owner', 'admin', 'staff'), denyReadOnly(), inputJsonBoundary(), handlePostSupportEmailReply);

@@ -27,12 +27,18 @@ vi.mock('../services/account-access.js', () => ({
 
 import { supportInbox } from './support-inbox.js';
 
-function app() {
+function app(overrides: {
+  role?: 'owner' | 'admin' | 'staff';
+  hqRole?: 'operator' | 'viewer' | null;
+  assignedLineAccountId?: string | null;
+} = {}) {
   const app = new Hono<Env>();
   app.use('*', async (c, next) => {
     c.set('staff', {
-      id: 'staff-1', name: '担当者', role: 'staff', readOnly: false,
-      permissionKeys: ['/chats'], assignedLineAccountId: 'account-1',
+      id: 'staff-1', name: '担当者', role: overrides.role ?? 'staff', readOnly: false,
+      hqRole: overrides.hqRole ?? null,
+      permissionKeys: ['/chats'],
+      assignedLineAccountId: overrides.assignedLineAccountId !== undefined ? overrides.assignedLineAccountId : 'account-1',
       canAccessDescendantAccounts: false,
     });
     return next();
@@ -129,7 +135,8 @@ test('共有メールは統括一覧に残し、選択した店舗の一覧に�
     first: async () => null,
   };
   const emailDb = { prepare: () => statement } as unknown as D1Database;
-  const response = await app().request(
+  const hqApp = app({ role: 'owner', assignedLineAccountId: null });
+  const response = await hqApp.request(
     '/api/support/inbox?channel=email&status=all&lineAccountId=account-1',
     {},
     { DB: emailDb } as Env['Bindings'],
@@ -141,8 +148,11 @@ test('共有メールは統括一覧に残し、選択した店舗の一覧に�
   expect(body.data.items).toEqual([]);
   expect(body.data.summary.email).toBe(0);
   expect(body.data.summary.total).toBe(0);
-  const combined = await app().request('/api/support/inbox?channel=email&status=all', {}, { DB: emailDb } as Env['Bindings']);
+  const combined = await hqApp.request('/api/support/inbox?channel=email&status=all', {}, { DB: emailDb } as Env['Bindings']);
   expect(await combined.json()).toMatchObject({ data: { items: [{ channel: 'email' }], summary: { total: 1, email: 1 } } });
+  // 統括ロールを持たない店舗スタッフは、店舗未指定でも共有メールを取得できない。
+  const storeStaffCombined = await app().request('/api/support/inbox?channel=email&status=all', {}, { DB: emailDb } as Env['Bindings']);
+  expect(await storeStaffCombined.json()).toMatchObject({ data: { items: [], summary: { total: 0, email: 0 } } });
 });
 
 test('tenant with no accounts gets an empty LINE filter without errors', async () => {

@@ -1,4 +1,5 @@
 import { parseInboxAccountQuery } from '../lib/inbox-account-query.js';
+import { canReadHqSharedEmail, hasHqMailRole, HQ_MAIL_FORBIDDEN_ERROR } from '../lib/hq-mail-access.js';
 import { assigneeFilter } from '../services/chat-assignees.js';
 import { listChatAssignees } from '../services/chat-assignees.js';
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
@@ -18,7 +19,10 @@ export const get__api_operators_1 = async (c: Context<Env, "/api/operators">) =>
     const scope = await getVisibleLineAccountScope(c.env.DB, c.get('staff'));
     const requested = c.req.query('lineAccountId');
     if (requested && !scope.allowedAccountIds.includes(requested)) return c.json({success:false,error:'アカウントが見つかりません'}, 404);
-    if (c.req.query('channel') === 'email' && !scope.canSeeUnassigned) return c.json({success:false,error:'受信箱が見つかりません'}, 404);
+    if (c.req.query('channel') === 'email') {
+      if (!hasHqMailRole(c.get('staff'))) return c.json({ success: false, error: HQ_MAIL_FORBIDDEN_ERROR }, 403);
+      if (!scope.canSeeUnassigned) return c.json({success:false,error:'受信箱が見つかりません'}, 404);
+    }
     const sharedInbox = c.req.query('channel') === 'email';
     const accounts = requested ? [requested] : scope.allowedAccountIds;
     const items = await listChatAssignees(c.env.DB, c.get('staff')?.tenantId ?? DEFAULT_TENANT_ID, accounts, sharedInbox);
@@ -221,10 +225,10 @@ export const get__api_chats_quick_counts_6 = async (c: Context<Env, "/api/chats/
 
     /*
      * ── メール側。一覧（/api/support/inbox?channel=email）と同じ
-     * 表示条件（デフォルトテナントのみ・同じ検索・担当・未読）で数える。
+     * 表示条件（既定統括かつ統括権限あり・同じ検索・担当・未読）で数える。
      * 共有メールは店を選択していない場合だけ数える。 ──
      */
-    if (channel !== 'line' && !lineAccountId && scope.canSeeUnassigned) {
+    if (channel !== 'line' && !lineAccountId && canReadHqSharedEmail(staff, scope)) {
       const statusSql = !status || status === 'all'
         ? '1=1'
         : status === 'resolved'
