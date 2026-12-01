@@ -10,6 +10,7 @@ import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
 import Pagination from '@/components/shared/pagination'
 import TruncatedText from '@/components/shared/truncated-text'
+import MediaThumbnail from '@/components/shared/media-thumbnail'
 import SearchField from '@/components/shared/search-field'
 import Select from '@/components/shared/select'
 import EntitySelect from '@/components/shared/entity-select'
@@ -39,6 +40,7 @@ export default function PetsListV8({
   query,
   onQueryChange,
   onKpis,
+  onKpisFailed,
 }: {
   accountId: string
   canEdit: boolean
@@ -46,6 +48,8 @@ export default function PetsListV8({
   onQueryChange: (next: PetsQuery) => void
   /** 数の帯へ渡す。setState をそのまま渡す（毎回作り直さない）。 */
   onKpis: (kpis: NenPetKpis) => void
+  /** 数の帯の読み込み失敗を伝える。setState をそのまま渡す。 */
+  onKpisFailed?: (failed: boolean) => void
 }) {
   const [status, setStatus] = useState<ListStatus>('loading')
   const [data, setData] = useState<NenPetListData | null>(null)
@@ -58,6 +62,7 @@ export default function PetsListV8({
   const load = useCallback(async () => {
     const request = ++requestRef.current
     setStatus('loading')
+    onKpisFailed?.(false)
     try {
       const res = await nenPetsApi.pets(accountId, { ...query, page, pageSize })
       if (request !== requestRef.current) return
@@ -66,16 +71,19 @@ export default function PetsListV8({
         throw new Error('ペット一覧の内容を確認できませんでした。時間をおいて、もう一度お試しください。')
       }
       setData(res.data)
+      onKpisFailed?.(false)
       onKpis(res.data.kpis)
       setStatus('ready')
     } catch (caught) {
       if (request !== requestRef.current) return
+      onKpisFailed?.(true)
       setStatus(caught instanceof ApiError && caught.status === 403 ? 'forbidden' : 'error')
     }
-  }, [accountId, query, page, pageSize, onKpis])
+  }, [accountId, query, page, pageSize, onKpis, onKpisFailed])
 
   useEffect(() => {
     void load()
+    return () => { requestRef.current += 1 }
   }, [load])
 
   // 探す欄は打ち終わってから（0.3秒）取り直す。
@@ -139,7 +147,7 @@ export default function PetsListV8({
       {status === 'loading' && !data ? (
         <ListState kind="loading" title="ペットを読み込んでいます" />
       ) : status === 'forbidden' ? (
-        <ListState kind="forbidden" />
+        <ListState kind="forbidden" onRetry={() => void load()} />
       ) : status === 'error' ? (
         <ListState kind="error" title="ペットを読み込めませんでした" description="通信の状態を確認して、もう一度お試しください。" onRetry={() => void load()} />
       ) : data && data.items.length === 0 ? (
@@ -150,27 +158,7 @@ export default function PetsListV8({
         )
       ) : data ? (
         <>
-          <DataTable className={styles.table}>
-            <thead>
-              <TableHeadRow className={styles.headRow} data-table-layout="columns">
-                <Th className={styles.colPet}>ペット</Th>
-                <Th className={styles.colOwner}>飼い主</Th>
-                <Th className={styles.colAge}>年齢</Th>
-                <Th className={styles.colWeight}>体重</Th>
-                <Th className={styles.colFeed}>今日の目安</Th>
-                <Th className={styles.colNeutered}>避妊去勢</Th>
-                <Th className={styles.colActivity}>運動量</Th>
-                <Th className={styles.colProduct}>主食</Th>
-                <Th className={styles.colUpdated}>体重の更新</Th>
-                <Th className={styles.colMenu}><span className="sr-only">操作</span></Th>
-              </TableHeadRow>
-            </thead>
-            <tbody>
-              {data.items.map((pet) => (
-                <PetRow key={pet.id} pet={pet} canEdit={canEdit} onEdit={() => setEditing(pet)} />
-              ))}
-            </tbody>
-          </DataTable>
+          <PetsTable items={data.items} canEdit={canEdit} onEdit={setEditing} />
           <div className={styles.pagerRow}>
             <Pagination page={data.page} pageCount={Math.max(1, Math.ceil(data.total / data.pageSize))} onPageChange={setPage} range={{ total: data.total, first: (data.page - 1) * data.pageSize + 1, last: Math.min(data.total, data.page * data.pageSize) }} />
           </div>
@@ -182,6 +170,33 @@ export default function PetsListV8({
         <PetEditorV8 accountId={accountId} pet={editing} onClose={() => setEditing(null)} onSaved={() => void load()} />
       ) : null}
     </>
+  )
+}
+
+/** ペットの表（見出しと行）。一覧はここに読み込んだ行を渡す。 */
+export function PetsTable({ items, canEdit, onEdit }: { items: NenPetRow[]; canEdit: boolean; onEdit: (pet: NenPetRow) => void }) {
+  return (
+    <DataTable className={styles.table}>
+      <thead>
+        <TableHeadRow className={styles.headRow} data-table-layout="columns">
+          <Th className={styles.colPet}>ペット</Th>
+          <Th className={styles.colOwner}>飼い主</Th>
+          <Th className={styles.colAge}>年齢</Th>
+          <Th className={styles.colWeight}>体重</Th>
+          <Th className={styles.colFeed}>今日の目安</Th>
+          <Th className={styles.colNeutered}>避妊去勢</Th>
+          <Th className={styles.colActivity}>運動量</Th>
+          <Th className={styles.colProduct}>主食</Th>
+          <Th className={styles.colUpdated}>体重の更新</Th>
+          <Th className={styles.colMenu}><span className="sr-only">操作</span></Th>
+        </TableHeadRow>
+      </thead>
+      <tbody>
+        {items.map((pet) => (
+          <PetRow key={pet.id} pet={pet} canEdit={canEdit} onEdit={() => onEdit(pet)} />
+        ))}
+      </tbody>
+    </DataTable>
   )
 }
 
@@ -204,8 +219,10 @@ function PetRow({ pet, canEdit, onEdit }: { pet: NenPetRow; canEdit: boolean; on
       <Td className={styles.colPet}>
         <span className={styles.petCell}>
           {pet.imageUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element -- お客様がマイページで登録した写真
-            <img width={28} height={28} src={pet.imageUrl} alt="" className={styles.face} />
+            /* お客様がマイページで登録した写真。読み込めない時は壊れた絵を出さず、欠けた印にする。 */
+            <span className={styles.face} data-pet-photo="">
+              <MediaThumbnail kind="image" size="compact" src={pet.imageUrl} alt="" failedLabel="写真を読み込めません" />
+            </span>
           ) : (
             <span aria-hidden="true" className={styles.face}>{name.slice(0, 1)}</span>
           )}

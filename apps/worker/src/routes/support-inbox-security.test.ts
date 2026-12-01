@@ -98,13 +98,12 @@ test('non-default tenant cannot read unassigned email threads', async () => {
   expect(selectedBody.data.items).toEqual([]);
 });
 
-test('a selected LINE account still receives unassigned legacy email threads when visible', async () => {
+test('共有メールは統括一覧に残し、選択した店舗の一覧には混ぜない', async () => {
   getVisibleLineAccountScope.mockResolvedValue({
     accounts: [{ id: 'account-1' }], ids: ['account-1'],
     allowedAccountIds: ['account-1'], canSeeUnassigned: true,
   });
-  // メールはLINEアカウントに所属しない。選択中のアカウントがあっても、
-  // 未割り当てが見える担当者には一覧を返す（件数の数え方と同じ）。
+  // メールはLINEアカウントに所属しないため、店舗指定時だけ除く。
   const at = '2026-08-21T01:00:00.000Z';
   const statement = {
     bind() { return statement; },
@@ -139,9 +138,11 @@ test('a selected LINE account still receives unassigned legacy email threads whe
   const body = await response.json() as {
     data: { items: Array<{ channel: string }>; summary: { email: number; total: number } };
   };
-  expect(body.data.items.map((item) => item.channel)).toEqual(['email']);
-  expect(body.data.summary.email).toBe(1);
-  expect(body.data.summary.total).toBe(1);
+  expect(body.data.items).toEqual([]);
+  expect(body.data.summary.email).toBe(0);
+  expect(body.data.summary.total).toBe(0);
+  const combined = await app().request('/api/support/inbox?channel=email&status=all', {}, { DB: emailDb } as Env['Bindings']);
+  expect(await combined.json()).toMatchObject({ data: { items: [{ channel: 'email' }], summary: { total: 1, email: 1 } } });
 });
 
 test('tenant with no accounts gets an empty LINE filter without errors', async () => {

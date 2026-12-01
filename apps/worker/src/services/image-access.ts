@@ -35,6 +35,7 @@ export function publicDeliveryContentType(contentType: string, publishedDocument
 function staffImageSurface(path: string, key: string): boolean {
   if (key.startsWith('form-uploads/')) return /^\/api\/(?:form-submissions(?:\/|$)|forms\/[^/]+\/(?:submissions|responses)(?:\/|$)|friends\/[^/]+\/(?:forms|form-submissions)(?:\/|$))/.test(path);
   if (key.startsWith('nen-photo-review/')) return /^\/api\/nen-members(?:\/|$)/.test(path);
+  if (/^(?:nen-pets|nen-pet-profiles)\//.test(key) && /^\/api\/nen\/(?:pets|health)$/.test(path)) return true;
   return /^\/api\/(?:nen-members|nen-pets)(?:\/|$)/.test(path);
 }
 
@@ -93,11 +94,10 @@ export const privateImageResponseMiddleware: MiddlewareHandler<Env> = async (c, 
   if (!/\/images\/(?:nen-pets|nen-pet-profiles|nen-photo-review|form-uploads|chat-attachments)\//.test(body)) return;
   const configuredOrigins = [c.env.WORKER_PUBLIC_URL, c.env.WORKER_URL].filter(Boolean) as string[];
   const origins = new Set((configuredOrigins.length ? configuredOrigins : [c.req.url]).map(value => new URL(value).origin));
-  const chatOrigins = new Set(origins);
   for (const alias of (c.env.WORKER_ALIAS_URLS ?? '').split(',')) {
     try {
       const url = new URL(alias.trim());
-      if (url.protocol === 'https:' && !url.username && !url.password) chatOrigins.add(url.origin);
+      if (url.protocol === 'https:' && !url.username && !url.password) origins.add(url.origin);
     } catch { /* Ignore invalid configured aliases; never trust response-provided hosts. */ }
   }
   const cache = new Map<string, Promise<string>>();
@@ -109,7 +109,7 @@ export const privateImageResponseMiddleware: MiddlewareHandler<Env> = async (c, 
       }
       let url: URL;
       try { url = new URL(value); } catch { return value; }
-      if (chatOrigins.has(url.origin) && url.pathname.startsWith('/images/chat-attachments/')) {
+      if (origins.has(url.origin) && url.pathname.startsWith('/images/chat-attachments/')) {
         const id = url.pathname.slice('/images/chat-attachments/'.length);
         const conversation = /^\/api\/chats\/([^/]+)(?:\/|$)/.exec(c.req.path)?.[1];
         const staff = c.get('staff');
@@ -136,11 +136,12 @@ export const privateImageResponseMiddleware: MiddlewareHandler<Env> = async (c, 
       const imageField = field === 'url' || /(?:image|photo|review|preview|avatar).*url/i.test(field);
       if ((!imageField && !(answers && key.startsWith('form-uploads/')))
         || !origins.has(url.origin) || !url.pathname.startsWith('/images/') || !privateImageKey(key)) return value;
-      let pending = cache.get(key);
+      const cacheKey = url.origin + url.pathname;
+      let pending = cache.get(cacheKey);
       if (!pending) {
         pending = (async () => await canSignPrivateImage(c, key) && c.env.API_KEY
           ? signPrivateImageUrl(url, c.env.API_KEY) : value)();
-        cache.set(key, pending);
+        cache.set(cacheKey, pending);
       }
       return pending;
     }

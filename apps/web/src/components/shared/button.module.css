@@ -248,6 +248,9 @@ html:root :is([data-toolbar-row], [data-control-row]) .button { height: var(--co
 
 /* 節の見出しと同じ行に置く文字の操作。ほかの高さは変えない。 */
 :root .button.inline { min-height: 0; height: auto; padding: 0; font-size: var(--text-caption); line-height: var(--tpl-fdt-small-lh); }
+/* 押せる範囲は高さ 24 以上（§6.5 の 7）。文字の大きさと行の高さは変えず、共通の文字リンクと同じ透明な当たりで上下に広げる。 */
+:root .button.inline { position: relative; }
+:root .button.inline::before { content: ''; position: absolute; inset-inline: 0; inset-block: min(0px, calc((100% - var(--polish-hit-min)) / 2)); }
 :root .button[data-align='start'] { justify-content: flex-start; }
 
 /* 画像選択用の正方形。通常のボタンの既定値は変えない。 */
@@ -561,3 +564,6 @@ html:root .button.button[data-presentation='quiet-text']:hover:not(:disabled) {
   filter: none;
 }
 html:root .button.button[data-presentation='quiet-text']:active:not(:disabled) { filter: none; }
+
+:root .button[role='menuitem']:not(.textDanger) > svg { color: var(--color-ink-faint); }
+:root .button[role='menuitem'].textDanger > svg { color: var(--color-danger); }

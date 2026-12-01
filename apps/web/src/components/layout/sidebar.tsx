@@ -11,6 +11,7 @@ import { readStaffIdentity } from '@/lib/staff-identity-state'
 
 import { SidebarAccountMenu } from '@/components/hq/account-menu'
 import Notice from '@/components/shared/notice'
+import { PREPARING_WORD } from '@/components/shared/preparing-dialog'
 import { ShellStaleStyleNotice } from '@/components/shared/stale-style-notice'
 import { defaultTitleForPath } from '@/components/shell/app-top-bar'
 import { usePageChrome } from '@/components/shell/page-chrome'
@@ -860,7 +861,7 @@ export default function Sidebar({
                     return V8Icon ? <V8Icon className={styles.v8NavIcon} aria-hidden="true" /> : <NavIcon className={styles.v8NavIcon} d={item.iconV8 ? item.iconV8 : item.icon} />
                   })()}</span>
                   <span className={`${styles.itemLabel} min-w-0 flex-1 truncate`}>{visibleLabel}</span>
-                  {item.id === 'restaurant-delivery' && <span className={styles.comingSoon}>Coming soon</span>}
+                  {item.id === 'restaurant-delivery' && <span className={styles.preparingTag}>{PREPARING_WORD}</span>}
                   {badgeCount(item) > 0 && (
                     <>
                       {/* レール幅では数字が入らないので点だけ。件数は名前と一緒に出す。 */}

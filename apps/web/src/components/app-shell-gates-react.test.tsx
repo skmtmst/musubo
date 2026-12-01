@@ -68,7 +68,7 @@ describe('外枠の門', () => {
     expect(view.container.querySelector('[data-sidebar]')).not.toBeNull()
   })
 
-  it.each(['/hq/onboarding/pricing', '/hq/onboarding/card', '/hq/onboarding/quotes'])('%s では接続前の左メニューを表示しない', (pathname) => {
+  it.each(['/hq/onboarding/pricing', '/hq/onboarding/card', '/hq/onboarding/quotes', '/hq/onboarding/line'])('%s では接続前の左メニューを表示しない', (pathname) => {
     fixture.pathname = pathname
     const view = render(<AppShell><p data-page="">本文</p></AppShell>)
     expect(view.container.querySelector('[data-sidebar]')).toBeNull()

@@ -230,7 +230,7 @@ it('保存後の再確認中は札の数を保ったまま、はじめの設定�
       <GettingStarted />
     </GuideSharedProvider>,
   )
-  expect(screen.getByRole('link', { name: '開店準備 3/6。はじめの設定を開く' })).toBeTruthy()
+  expect(screen.getByRole('link', { name: '開店準備 3/6。開店準備を開く' })).toBeTruthy()
   expect(screen.queryByRole('table', { name: 'はじめの設定の順路' })).toBeNull()
 
   state.revalidating = false
@@ -240,7 +240,7 @@ it('保存後の再確認中は札の数を保ったまま、はじめの設定�
       <GettingStarted />
     </GuideSharedProvider>,
   )
-  expect(screen.getByRole('link', { name: '開店準備 4/6。はじめの設定を開く' })).toBeTruthy()
+  expect(screen.getByRole('link', { name: '開店準備 4/6。開店準備を開く' })).toBeTruthy()
   expect(screen.getByRole('table', { name: 'はじめの設定の順路' })).toBeTruthy()
 })
 
@@ -256,7 +256,7 @@ it('保存後の読み直しが失敗したとき、上の帯の札は直前の�
     </GuideSharedProvider>,
   )
   /* 上の帯の札は直前の数を維持する */
-  expect(screen.getByRole('link', { name: '開店準備 3/6。はじめの設定を開く' })).toBeTruthy()
+  expect(screen.getByRole('link', { name: '開店準備 3/6。開店準備を開く' })).toBeTruthy()
   /* 一覧は古い「済み」の表を出さず、エラーと［もう一度読み込む］を出す */
   expect(screen.queryByRole('table', { name: 'はじめの設定の順路' })).toBeNull()
   expect(screen.queryByText(/\d+ \/ \d+ 済み/)).toBeNull()
@@ -273,7 +273,7 @@ it('保存後の読み直しが失敗したとき、上の帯の札は直前の�
       <GettingStarted />
     </GuideSharedProvider>,
   )
-  expect(screen.getByRole('link', { name: '開店準備 2/6。はじめの設定を開く' })).toBeTruthy()
+  expect(screen.getByRole('link', { name: '開店準備 2/6。開店準備を開く' })).toBeTruthy()
   expect(screen.getByRole('table', { name: 'はじめの設定の順路' })).toBeTruthy()
 })
 
@@ -291,4 +291,24 @@ it('停止していた段が完了済みなら再開先の未完了段を示し�
 
   view.rerender(<GuideSharedProvider value={{ guide: baseGuide, summary, setup: { accountId: 'other', run: {} as never, progress: {} as never, setWatch: vi.fn() } }}><GettingStarted /></GuideSharedProvider>)
   expect(screen.queryByRole('button', { name: 'ガイドを再開' })).toBeNull()
+})
+
+it('担当者（staff）には管理者専用の［レシピから作る］を灰色＋理由で止め、管理者以上は開ける', () => {
+  state.role = 'staff'
+  state.stepState = 'todo'
+  const { unmount } = render(<GettingStarted />)
+  expect(screen.queryByRole('link', { name: 'レシピから作る' })).toBeNull()
+  const button = screen.getByRole('button', { name: 'レシピから作る' })
+  expect(button.getAttribute('aria-disabled')).toBe('true')
+  expect(button.hasAttribute('disabled')).toBe(false)
+  expect(button.hasAttribute('href')).toBe(false)
+  expect(button.getAttribute('data-variant')).not.toBe('primary')
+  const reason = document.getElementById(button.getAttribute('aria-describedby')!)?.textContent
+  expect(reason).toBe('この操作はオーナーか管理者だけができます。')
+  expect(button.closest('[role="row"]')?.textContent).not.toContain('次はここ')
+  unmount()
+
+  state.role = 'admin'
+  render(<GettingStarted />)
+  expect(screen.getByRole('link', { name: 'レシピから作る' }).getAttribute('href')).toBe('/recipes')
 })

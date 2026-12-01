@@ -9,15 +9,22 @@ import type { StyleState } from './model'
 
 const StyleSetupWizard = dynamic(() => import('./wizard'))
 
-/** 登録や開店準備とは独立した、設定からのスタイル変更だけを開く。 */
+/** 閉じた後の戻り先。設定 › アカウントとダッシュボードの入口だけが窓を開ける。 */
+const RETURN_PATH = { accounts: '/accounts', dashboard: '/' } as const
+type SetupReturn = keyof typeof RETURN_PATH
+function setupReturnOf(value: string | null): SetupReturn | null {
+  return value === 'accounts' || value === 'dashboard' ? value : null
+}
+
+/** 登録や開店準備とは独立した、設定・ダッシュボードからのスタイル変更だけを開く。 */
 export function useSetupWizard(accountId: string | null, state: StyleState | null | undefined, role: string | null, onChanged: () => void) {
   const router = useListNavigationRouter()
   const params = useSearchParams()
   const setupParam = params.get('setup')
-  const fromAccountSettings = params.get('setupReturn') === 'accounts'
+  const setupReturn = setupReturnOf(params.get('setupReturn'))
   const qrRequested = params.has('qr')
   const [closed, setClosed] = useState<string | null>(null)
-  const requestKey = accountId && fromAccountSettings && setupParam === '0' ? accountId : null
+  const requestKey = accountId && setupReturn && setupParam === '0' ? accountId : null
   const blockedByGuide = params.has('guide')
 
   useEffect(() => { if (!requestKey) setClosed(null) }, [requestKey])
@@ -32,7 +39,7 @@ export function useSetupWizard(accountId: string | null, state: StyleState | nul
 
   const close = (changed: boolean) => {
     setClosed(requestKey)
-    router.replace('/accounts')
+    router.replace(RETURN_PATH[setupReturn ?? 'accounts'])
     if (changed) onChanged()
   }
 

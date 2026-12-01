@@ -1,13 +1,8 @@
 import { styleApi } from '@/lib/api/helpers/styles'
 import { api, bookingApi, eventsApi } from '@/lib/api'
-import { apiReadCacheGeneration } from '@/lib/api/transport/read-cache'
 import { restaurantGoogleApi } from '@/lib/restaurant-google-api'
-import {
-  clearPreloadedRestaurantStoreSelection,
-  loadRestaurantSetupProgress,
-  preloadRestaurantStoreSelection,
-  unknownRestaurantSetup,
-} from './restaurant-setup-progress'
+import { loadRestaurantSetupProgress, unknownRestaurantSetup } from './restaurant-setup-progress'
+import { isFailedResponse, isRetryableReadError } from './setup-read-failure'
 import type { AccountStyle } from '@line-crm/shared'
 import type { StyleSetupProgress } from '@/v8/settings/public/getting-started-steps/index'
 
@@ -16,51 +11,40 @@ const evidence = (complete: boolean | null, reason: string): Evidence => ({ comp
 const validDate = (value: unknown): value is string => typeof value === 'string' && Number.isFinite(Date.parse(value))
 const both = (...values: Array<boolean | null>): boolean | null => values.includes(false) ? false : values.includes(null) ? null : true
 const either = (values: Array<boolean | null>): boolean | null => values.includes(true) ? true : values.includes(null) ? null : false
-const read = async <T,>(load: () => Promise<T>): Promise<T | null> => { try { return await load() } catch { return null } }
+/**
+ * 1回の読み込みの中で、読めなかった取得があったかを数える（数え方は setup-read-failure.ts）。
+ * 読めなかった項目は未確認にして先へ進め、印だけ残す。success: false の応答はそのまま返し、各判定で未確認にする。
+ */
+type Reader = { failed: boolean; read: <T,>(load: () => Promise<T>) => Promise<T | null> }
+const createReader = (): Reader => {
+  const reader: Reader = {
+    failed: false,
+    read: async (load) => {
+      try {
+        const value = await load()
+        if (isFailedResponse(value)) reader.failed = true
+        return value
+      } catch (error) {
+        if (isRetryableReadError(error)) reader.failed = true
+        return null
+      }
+    },
+  }
+  return reader
+}
 const googleHoursEvidence = (accountId: string, response: Awaited<ReturnType<typeof restaurantGoogleApi.profile>> | null): Evidence => {
-  if (!response) return evidence(null, 'Googleの営業時間を確認できませんでした')
+  if (!response?.store || !response.profile?.regularHours) return evidence(null, 'Googleの営業時間を確認できませんでした')
   if (response.store.lineAccountId !== accountId) return evidence(null, '選択中の店舗の営業時間を確認できませんでした')
-  return evidence(!response.closed && Object.values(response.profile.regularHours).some(periods => periods.length > 0),
+  return evidence(!response.closed && Object.values(response.profile.regularHours).some(periods => Array.isArray(periods) && periods.length > 0),
     'Googleビジネスを接続し、営業時間を設定してください')
 }
-const fetchGoogleHoursEvidence = async (accountId: string): Promise<Evidence> => {
-  const [connection, profile] = await Promise.all([
-    read(() => restaurantGoogleApi.connection(accountId)),
-    read(() => restaurantGoogleApi.profile(accountId)),
-  ])
-  if (!connection || connection.store.lineAccountId !== accountId) return evidence(null, 'Googleの接続状態を確認できませんでした')
+const loadGoogleHoursEvidence = async (accountId: string, { read }: Reader): Promise<Evidence> => {
+  const connection = await read(() => restaurantGoogleApi.connection(accountId))
+  if (!connection?.store || !connection.connection || connection.store.lineAccountId !== accountId) return evidence(null, 'Googleの接続状態を確認できませんでした')
   if (connection.connection.status !== 'connected' || !connection.connection.locationName) {
     return evidence(false, 'Googleビジネスを接続してください')
   }
-  return googleHoursEvidence(accountId, profile)
-}
-
-const PRELOAD_TTL_MS = 10_000
-const preloadedGoogleHours = new Map<string, { generation: number; expiresAt: number; promise: Promise<Evidence> }>()
-
-export function clearPreloadedStyleSetupEvidence(accountId?: string | null): void {
-  if (!accountId) preloadedGoogleHours.clear()
-  else preloadedGoogleHours.delete(accountId)
-  clearPreloadedRestaurantStoreSelection(accountId)
-}
-
-export function preloadStyleSetupEvidence(accountId: string, canLoadRestaurant = false): void {
-  const now = Date.now()
-  const generation = apiReadCacheGeneration()
-  const existing = preloadedGoogleHours.get(accountId)
-  if (!existing || existing.generation !== generation || existing.expiresAt <= now) {
-    preloadedGoogleHours.set(accountId, { generation, expiresAt: now + PRELOAD_TTL_MS, promise: fetchGoogleHoursEvidence(accountId) })
-  }
-  if (canLoadRestaurant) preloadRestaurantStoreSelection(accountId)
-}
-
-const loadGoogleHoursEvidence = (accountId: string): Promise<Evidence> => {
-  const preloaded = preloadedGoogleHours.get(accountId)
-  if (preloaded) preloadedGoogleHours.delete(accountId)
-  if (preloaded && preloaded.generation === apiReadCacheGeneration() && preloaded.expiresAt > Date.now()) {
-    return preloaded.promise
-  }
-  return fetchGoogleHoursEvidence(accountId)
+  return googleHoursEvidence(accountId, await read(() => restaurantGoogleApi.profile(accountId)))
 }
 
 export function unknownStyleSetupProgress(style: AccountStyle, reason = '設定を確かめています'): StyleSetupProgress {
@@ -70,16 +54,26 @@ export function unknownStyleSetupProgress(style: AccountStyle, reason = '設定�
 
 /** 実設定のGETだけを読む。タグ・配信の済みや友だち総数を業種の設定へ代用しない。 */
 export async function loadStyleSetupProgress(accountId: string, style: AccountStyle, storeId?: string | null): Promise<StyleSetupProgress> {
-  if (style === 'standard') return { style, steps: { hours: await loadGoogleHoursEvidence(accountId) } }
   if (style === 'restaurant') {
     try { return await loadRestaurantSetupProgress(accountId, storeId) }
-    catch { return unknownRestaurantSetup('店舗の設定を読み込めませんでした。もう一度読み直してください') }
+    catch (error) {
+      const progress = unknownRestaurantSetup('店舗の設定を読み込めませんでした。もう一度読み直してください')
+      return isRetryableReadError(error) ? { ...progress, readFailed: true } : progress
+    }
   }
+  const reader = createReader()
+  const progress = await loadOtherStyleSetupProgress(accountId, style, reader)
+  return reader.failed ? { ...progress, readFailed: true } : progress
+}
+
+async function loadOtherStyleSetupProgress(accountId: string, style: Exclude<AccountStyle, 'restaurant'>, reader: Reader): Promise<StyleSetupProgress> {
+  const { read } = reader
+  if (style === 'standard') return { style, steps: { hours: await loadGoogleHoursEvidence(accountId, reader) } }
   if (style === 'salon' || style === 'consult') {
     const [menusResponse, staffResponse, accountResponse, googleHoursResponse] = await Promise.all([
       read(() => bookingApi.listMenus(accountId)), read(() => bookingApi.listStaff(accountId)),
       read(() => api.lineAccounts.get(accountId)),
-      loadGoogleHoursEvidence(accountId),
+      loadGoogleHoursEvidence(accountId, reader),
     ])
     const menus = Array.isArray(menusResponse?.menus) ? menusResponse.menus.filter(menu => menu.is_active === 1) : null
     const staff = Array.isArray(staffResponse?.staff) ? staffResponse.staff.filter(person => person.is_active === 1) : null
@@ -98,7 +92,7 @@ export async function loadStyleSetupProgress(accountId: string, style: AccountSt
     } }
   }
   if (style === 'lesson') {
-    const [events, members, googleHours] = await Promise.all([read(() => eventsApi.listEvents(accountId, { limit: 100 })), read(() => styleApi.members(accountId)), loadGoogleHoursEvidence(accountId)])
+    const [events, members, googleHours] = await Promise.all([read(() => eventsApi.listEvents(accountId, { limit: 100 })), read(() => styleApi.members(accountId)), loadGoogleHoursEvidence(accountId, reader)])
     const items = events && Array.isArray(events.items) && Number.isSafeInteger(events.total) && events.total >= 0 ? events.items : null
     const withDates = items?.filter(event => validDate(event.next_slot_starts_at))
     const classes = items === null ? null : withDates!.length > 0 ? true : items.length === 0 && events!.total === 0 ? false : null
@@ -113,7 +107,7 @@ export async function loadStyleSetupProgress(accountId: string, style: AccountSt
   }
   const [connector, googleHours] = await Promise.all([
     read(() => api.ecCommerce.connector(accountId)),
-    loadGoogleHoursEvidence(accountId),
+    loadGoogleHoursEvidence(accountId, reader),
   ])
   const data = connector?.success ? connector.data : null
   const connected = data && typeof data.configured === 'boolean' ? Boolean(data.configured && data.connector?.status === 'connected' && data.connector.secretConfigured) : null

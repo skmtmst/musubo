@@ -1,0 +1,815 @@
+{
+  "success": true,
+  "data": {
+    "style": "restaurant",
+    "asOf": "2026-10-15T03:00:00.000Z",
+    "timeZone": "Asia/Tokyo",
+    "from": "2026-10-14T15:00:00.000Z",
+    "to": "2026-10-15T15:00:00.000Z",
+    "sidebar": {
+      "today": "2026-10-15",
+      "attention": [
+        {
+          "id": "r1",
+          "name": "花子",
+          "friendId": "f",
+          "startsAt": "2026-10-15T01:00:00Z",
+          "allergy": "卵",
+          "anniversary": false,
+          "noShowHistory": false
+        }
+      ],
+      "waitlist": [],
+      "noNextBooking": []
+    },
+    "dateBasis": "visit",
+    "range": "today",
+    "metrics": {
+      "bookings": {
+        "value": 3,
+        "formula": "開始日が期間内。確定・完了（飲食は承認待ちも含む）。取消・押さえ・無断を除く",
+        "unit": "件",
+        "status": "available"
+      },
+      "guests": {
+        "value": 6,
+        "formula": "取消・無断・押さえを除いた予約人数",
+        "unit": "人",
+        "status": "available"
+      },
+      "visits": {
+        "value": 0,
+        "formula": "来店・出席・実施の印のある人数",
+        "unit": "人",
+        "status": "available"
+      },
+      "noShowRate": {
+        "value": 0,
+        "numerator": 0,
+        "denominator": 1,
+        "formula": "過去30日の無断 / （予約 − 取消 − 押さえ）",
+        "unit": "割合",
+        "status": "available"
+      },
+      "cancelRate": {
+        "value": 0,
+        "numerator": 0,
+        "denominator": 3,
+        "formula": "取消 / 押さえを除く予約",
+        "unit": "割合",
+        "status": "available"
+      },
+      "estimatedRevenue": {
+        "value": null,
+        "formula": "見込み売上はサロンのみ",
+        "unit": "件",
+        "status": "unconfigured"
+      },
+      "nextBookingRate": {
+        "value": null,
+        "numerator": 0,
+        "denominator": 0,
+        "formula": "来店の終了から24時間以内に次回予約が作られた来店 / 来店",
+        "unit": "割合",
+        "status": "insufficient_sample"
+      },
+      "secondVisitRate": {
+        "value": null,
+        "numerator": 0,
+        "denominator": 0,
+        "formula": "初回来店の人のうち2回目に来た人 / 初回来店の人",
+        "unit": "割合",
+        "status": "insufficient_sample"
+      },
+      "thirdVisitRate": {
+        "value": null,
+        "numerator": 0,
+        "denominator": 0,
+        "formula": "3回目に来た人 / 初回来店の人",
+        "unit": "割合",
+        "status": "insufficient_sample"
+      },
+      "returnRate": {
+        "value": null,
+        "numerator": 0,
+        "denominator": 0,
+        "formula": "初回から90日以内の再来 / 初回来店の人",
+        "unit": "割合",
+        "status": "insufficient_sample"
+      },
+      "recall": {
+        "value": 0,
+        "formula": "来店間隔×1.5（2回未満60日）を過ぎ次の予約がない人",
+        "unit": "人",
+        "status": "available"
+      },
+      "resultPending": {
+        "value": 0,
+        "formula": "終了から30日以内で実施・結果のいずれかが未入力",
+        "unit": "件",
+        "status": "available"
+      },
+      "attention": {
+        "value": 1,
+        "formula": "承認待ち＋本日開始15分（飲食30分）超過の来店未入力",
+        "unit": "件",
+        "status": "available"
+      },
+      "weekBookings": {
+        "value": 3,
+        "formula": "月曜〜日曜に始まる予約（予約が入った日ではない）",
+        "unit": "件",
+        "status": "available"
+      },
+      "conversionRate": {
+        "value": null,
+        "formula": "面談の結果が未設定",
+        "unit": "件",
+        "status": "unconfigured"
+      },
+      "newBookings": {
+        "value": 0,
+        "formula": "予約が入った日が期間内の予約",
+        "unit": "件",
+        "status": "available"
+      },
+      "tableUtilization": {
+        "value": null,
+        "formula": "営業時間または来店時刻が未取得",
+        "unit": "件",
+        "status": "unconfigured"
+      },
+      "firstTime": {
+        "value": 3,
+        "formula": "期間の予約者で期間より前の来店0回",
+        "unit": "人",
+        "status": "available"
+      },
+      "regular": {
+        "value": 0,
+        "formula": "期間の予約者で期間より前の来店3回以上",
+        "unit": "人",
+        "status": "available"
+      },
+      "mediaCloseTasks": {
+        "value": 0,
+        "formula": "媒体の枠を閉じる未対応",
+        "unit": "件",
+        "status": "available"
+      },
+      "unseated": {
+        "value": 0,
+        "formula": "選択期間に始まる予約のうち、取消・無断・押さえ・退店済みを除く未配席",
+        "unit": "件",
+        "status": "available"
+      },
+      "freeTables": {
+        "value": 0,
+        "formula": "有効卓のうち現在の予約が重なっていない卓",
+        "unit": "卓",
+        "status": "available",
+        "totalTables": 1
+      }
+    },
+    "previous": {
+      "bookings": {
+        "value": 0,
+        "formula": "開始日が期間内。確定・完了（飲食は承認待ちも含む）。取消・押さえ・無断を除く",
+        "unit": "件",
+        "status": "available"
+      },
+      "guests": {
+        "value": 0,
+        "formula": "取消・無断・押さえを除いた予約人数",
+        "unit": "人",
+        "status": "available"
+      },
+      "visits": {
+        "value": 0,
+        "formula": "来店・出席・実施の印のある人数",
+        "unit": "人",
+        "status": "available"
+      },
+      "noShowRate": {
+        "value": null,
+        "numerator": 0,
+        "denominator": 0,
+        "formula": "比較期間の無断 / （予約 − 取消 − 押さえ）",
+        "unit": "割合",
+        "status": "insufficient_sample"
+      },
+      "cancelRate": {
+        "value": null,
+        "numerator": 0,
+        "denominator": 0,
+        "formula": "取消 / 押さえを除く予約",
+        "unit": "割合",
+        "status": "insufficient_sample"
+      },
+      "estimatedRevenue": {
+        "value": null,
+        "formula": "見込み売上はサロンのみ",
+        "unit": "件",
+        "status": "unconfigured"
+      },
+      "nextBookingRate": {
+        "value": null,
+        "numerator": 0,
+        "denominator": 0,
+        "formula": "来店の終了から24時間以内に次回予約が作られた来店 / 来店",
+        "unit": "割合",
+        "status": "insufficient_sample"
+      },
+      "secondVisitRate": {
+        "value": null,
+        "numerator": 0,
+        "denominator": 0,
+        "formula": "初回来店の人のうち2回目に来た人 / 初回来店の人",
+        "unit": "割合",
+        "status": "insufficient_sample"
+      },
+      "thirdVisitRate": {
+        "value": null,
+        "numerator": 0,
+        "denominator": 0,
+        "formula": "3回目に来た人 / 初回来店の人",
+        "unit": "割合",
+        "status": "insufficient_sample"
+      },
+      "returnRate": {
+        "value": null,
+        "numerator": 0,
+        "denominator": 0,
+        "formula": "初回から90日以内の再来 / 初回来店の人",
+        "unit": "割合",
+        "status": "insufficient_sample"
+      },
+      "recall": {
+        "value": 0,
+        "formula": "来店間隔×1.5（2回未満60日）を過ぎ次の予約がない人",
+        "unit": "人",
+        "status": "available"
+      }
+    },
+    "items": [
+      {
+        "id": "r1",
+        "version": 1,
+        "updatedAt": "2026-10-01T00:00:00Z",
+        "kind": "restaurant",
+        "friendId": "f",
+        "personKey": "f",
+        "name": "花子",
+        "startsAt": "2026-10-15T01:00:00Z",
+        "endsAt": "2026-10-15T05:00:00Z",
+        "requestedAt": "2026-10-01T00:00:00Z",
+        "status": "confirmed",
+        "staffId": "s",
+        "menuId": null,
+        "menuName": null,
+        "storeId": "store",
+        "slotId": "table",
+        "departedAt": null,
+        "partySize": 2,
+        "price": 0,
+        "visited": false,
+        "attendance": null,
+        "held": false,
+        "meetingMode": null,
+        "meetingUrl": null,
+        "location": null,
+        "outcome": null,
+        "source": "line",
+        "entryPoint": null,
+        "refCode": null,
+        "designation": null,
+        "cancelledAt": null,
+        "confirmedResponse": null,
+        "participationMode": null,
+        "payment": null
+      },
+      {
+        "id": "r2",
+        "version": 1,
+        "updatedAt": "2026-10-01T00:00:00Z",
+        "kind": "restaurant",
+        "friendId": "g",
+        "personKey": "g",
+        "name": "太郎",
+        "startsAt": "2026-10-15T05:00:00Z",
+        "endsAt": "2026-10-15T06:00:00Z",
+        "requestedAt": "2026-10-01T00:00:00Z",
+        "status": "confirmed",
+        "staffId": "s",
+        "menuId": null,
+        "menuName": null,
+        "storeId": "store",
+        "slotId": "table",
+        "departedAt": null,
+        "partySize": 2,
+        "price": 0,
+        "visited": false,
+        "attendance": null,
+        "held": false,
+        "meetingMode": null,
+        "meetingUrl": null,
+        "location": null,
+        "outcome": null,
+        "source": "line",
+        "entryPoint": null,
+        "refCode": null,
+        "designation": null,
+        "cancelledAt": null,
+        "confirmedResponse": null,
+        "participationMode": null,
+        "payment": null
+      },
+      {
+        "id": "r3",
+        "version": 1,
+        "updatedAt": "2026-10-01T00:00:00Z",
+        "kind": "restaurant",
+        "friendId": null,
+        "personKey": "reservation:r3",
+        "name": "予約",
+        "startsAt": "2026-10-15T06:00:00Z",
+        "endsAt": "2026-10-15T07:00:00Z",
+        "requestedAt": "2026-10-01T00:00:00Z",
+        "status": "confirmed",
+        "staffId": "s",
+        "menuId": null,
+        "menuName": null,
+        "storeId": "store",
+        "slotId": "table",
+        "departedAt": null,
+        "partySize": 2,
+        "price": 0,
+        "visited": false,
+        "attendance": null,
+        "held": false,
+        "meetingMode": null,
+        "meetingUrl": null,
+        "location": null,
+        "outcome": null,
+        "source": "line",
+        "entryPoint": null,
+        "refCode": null,
+        "designation": null,
+        "cancelledAt": null,
+        "confirmedResponse": null,
+        "participationMode": null,
+        "payment": null
+      }
+    ],
+    "newBookings": [],
+    "resultId": "fixed",
+    "people": [],
+    "analytics": {
+      "dailyComparison": {
+        "current": [
+          {
+            "date": "2026-10-15",
+            "metrics": {
+              "bookings": {
+                "value": 3,
+                "formula": "開始日が期間内。確定・完了（飲食は承認待ちも含む）。取消・押さえ・無断を除く",
+                "unit": "件",
+                "status": "available"
+              },
+              "guests": {
+                "value": 6,
+                "formula": "取消・無断・押さえを除いた予約人数",
+                "unit": "人",
+                "status": "available"
+              },
+              "visits": {
+                "value": 0,
+                "formula": "来店・出席・実施の印のある人数",
+                "unit": "人",
+                "status": "available"
+              },
+              "noShowRate": {
+                "value": 0,
+                "numerator": 0,
+                "denominator": 3,
+                "formula": "無断 / （予約 − 取消 − 押さえ）",
+                "unit": "割合",
+                "status": "available"
+              },
+              "cancelRate": {
+                "value": 0,
+                "numerator": 0,
+                "denominator": 3,
+                "formula": "取消 / 押さえを除く予約",
+                "unit": "割合",
+                "status": "available"
+              },
+              "estimatedRevenue": {
+                "value": null,
+                "formula": "見込み売上はサロンのみ",
+                "unit": "件",
+                "status": "unconfigured"
+              },
+              "nextBookingRate": {
+                "value": null,
+                "numerator": 0,
+                "denominator": 0,
+                "formula": "来店の終了から24時間以内に次回予約が作られた来店 / 来店",
+                "unit": "割合",
+                "status": "insufficient_sample"
+              },
+              "secondVisitRate": {
+                "value": null,
+                "numerator": 0,
+                "denominator": 0,
+                "formula": "初回来店の人のうち2回目に来た人 / 初回来店の人",
+                "unit": "割合",
+                "status": "insufficient_sample"
+              },
+              "thirdVisitRate": {
+                "value": null,
+                "numerator": 0,
+                "denominator": 0,
+                "formula": "3回目に来た人 / 初回来店の人",
+                "unit": "割合",
+                "status": "insufficient_sample"
+              },
+              "returnRate": {
+                "value": null,
+                "numerator": 0,
+                "denominator": 0,
+                "formula": "初回から90日以内の再来 / 初回来店の人",
+                "unit": "割合",
+                "status": "insufficient_sample"
+              },
+              "recall": {
+                "value": 0,
+                "formula": "来店間隔×1.5（2回未満60日）を過ぎ次の予約がない人",
+                "unit": "人",
+                "status": "available"
+              }
+            }
+          }
+        ],
+        "previous": [
+          {
+            "date": "2026-10-14",
+            "metrics": {
+              "bookings": {
+                "value": 0,
+                "formula": "開始日が期間内。確定・完了（飲食は承認待ちも含む）。取消・押さえ・無断を除く",
+                "unit": "件",
+                "status": "available"
+              },
+              "guests": {
+                "value": 0,
+                "formula": "取消・無断・押さえを除いた予約人数",
+                "unit": "人",
+                "status": "available"
+              },
+              "visits": {
+                "value": 0,
+                "formula": "来店・出席・実施の印のある人数",
+                "unit": "人",
+                "status": "available"
+              },
+              "noShowRate": {
+                "value": null,
+                "numerator": 0,
+                "denominator": 0,
+                "formula": "無断 / （予約 − 取消 − 押さえ）",
+                "unit": "割合",
+                "status": "insufficient_sample"
+              },
+              "cancelRate": {
+                "value": null,
+                "numerator": 0,
+                "denominator": 0,
+                "formula": "取消 / 押さえを除く予約",
+                "unit": "割合",
+                "status": "insufficient_sample"
+              },
+              "estimatedRevenue": {
+                "value": null,
+                "formula": "見込み売上はサロンのみ",
+                "unit": "件",
+                "status": "unconfigured"
+              },
+              "nextBookingRate": {
+                "value": null,
+                "numerator": 0,
+                "denominator": 0,
+                "formula": "来店の終了から24時間以内に次回予約が作られた来店 / 来店",
+                "unit": "割合",
+                "status": "insufficient_sample"
+              },
+              "secondVisitRate": {
+                "value": null,
+                "numerator": 0,
+                "denominator": 0,
+                "formula": "初回来店の人のうち2回目に来た人 / 初回来店の人",
+                "unit": "割合",
+                "status": "insufficient_sample"
+              },
+              "thirdVisitRate": {
+                "value": null,
+                "numerator": 0,
+                "denominator": 0,
+                "formula": "3回目に来た人 / 初回来店の人",
+                "unit": "割合",
+                "status": "insufficient_sample"
+              },
+              "returnRate": {
+                "value": null,
+                "numerator": 0,
+                "denominator": 0,
+                "formula": "初回から90日以内の再来 / 初回来店の人",
+                "unit": "割合",
+                "status": "insufficient_sample"
+              },
+              "recall": {
+                "value": 0,
+                "formula": "来店間隔×1.5（2回未満60日）を過ぎ次の予約がない人",
+                "unit": "人",
+                "status": "available"
+              }
+            }
+          }
+        ]
+      },
+      "periodMetrics": {
+        "bookings": {
+          "value": 3,
+          "formula": "開始日が期間内。確定・完了（飲食は承認待ちも含む）。取消・押さえ・無断を除く",
+          "unit": "件",
+          "status": "available"
+        },
+        "guests": {
+          "value": 6,
+          "formula": "取消・無断・押さえを除いた予約人数",
+          "unit": "人",
+          "status": "available"
+        },
+        "visits": {
+          "value": 0,
+          "formula": "来店・出席・実施の印のある人数",
+          "unit": "人",
+          "status": "available"
+        },
+        "noShowRate": {
+          "value": 0,
+          "numerator": 0,
+          "denominator": 3,
+          "formula": "無断 / （予約 − 取消 − 押さえ）",
+          "unit": "割合",
+          "status": "available"
+        },
+        "cancelRate": {
+          "value": 0,
+          "numerator": 0,
+          "denominator": 3,
+          "formula": "取消 / 押さえを除く予約",
+          "unit": "割合",
+          "status": "available"
+        },
+        "estimatedRevenue": {
+          "value": null,
+          "formula": "見込み売上はサロンのみ",
+          "unit": "件",
+          "status": "unconfigured"
+        },
+        "nextBookingRate": {
+          "value": null,
+          "numerator": 0,
+          "denominator": 0,
+          "formula": "来店の終了から24時間以内に次回予約が作られた来店 / 来店",
+          "unit": "割合",
+          "status": "insufficient_sample"
+        },
+        "secondVisitRate": {
+          "value": null,
+          "numerator": 0,
+          "denominator": 0,
+          "formula": "初回来店の人のうち2回目に来た人 / 初回来店の人",
+          "unit": "割合",
+          "status": "insufficient_sample"
+        },
+        "thirdVisitRate": {
+          "value": null,
+          "numerator": 0,
+          "denominator": 0,
+          "formula": "3回目に来た人 / 初回来店の人",
+          "unit": "割合",
+          "status": "insufficient_sample"
+        },
+        "returnRate": {
+          "value": null,
+          "numerator": 0,
+          "denominator": 0,
+          "formula": "初回から90日以内の再来 / 初回来店の人",
+          "unit": "割合",
+          "status": "insufficient_sample"
+        },
+        "recall": {
+          "value": 0,
+          "formula": "来店間隔×1.5（2回未満60日）を過ぎ次の予約がない人",
+          "unit": "人",
+          "status": "available"
+        }
+      },
+      "rotation": [
+        {
+          "storeId": "store",
+          "date": "2026-10-15",
+          "activeTables": 0,
+          "openTableMinutes": null,
+          "occupiedTableMinutes": null,
+          "measuredDepartures": 0,
+          "totalStayMinutes": 0,
+          "departedGroups": 0,
+          "turnover": null,
+          "utilization": null,
+          "averageStayMinutes": null,
+          "noShowRate": 0,
+          "unmeasuredVisits": 0
+        }
+      ],
+      "rotationSummary": {
+        "turnover": {
+          "value": null,
+          "numerator": 0,
+          "denominator": 0,
+          "formula": "期間の退店組数 / 期間の営業卓日数",
+          "unit": "割合",
+          "status": "insufficient_sample"
+        },
+        "utilization": {
+          "value": null,
+          "formula": "営業時間または来店時刻が未取得",
+          "unit": "件",
+          "status": "unconfigured"
+        },
+        "averageStayMinutes": null,
+        "noShowRate": {
+          "value": 0,
+          "numerator": 0,
+          "denominator": 3,
+          "formula": "無断 / （予約 − 取消 − 押さえ）",
+          "unit": "割合",
+          "status": "available"
+        }
+      },
+      "funnel": [
+        {
+          "route": "unknown",
+          "friends": 2,
+          "bookings": 3,
+          "performed": 0,
+          "won": 0
+        }
+      ],
+      "customerHistory": [
+        {
+          "id": "r1",
+          "visits": 0,
+          "lastVisit": null,
+          "segment": "first"
+        },
+        {
+          "id": "r2",
+          "visits": 0,
+          "lastVisit": null,
+          "segment": "first"
+        },
+        {
+          "id": "r3",
+          "visits": 0,
+          "lastVisit": null,
+          "segment": "first"
+        }
+      ],
+      "reminderDeliveryComparison": [
+        {
+          "sent": true,
+          "noShowRate": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "formula": "リマインド送信記録あり／なしごとの無断 / 取消・押さえを除く予約",
+            "unit": "割合",
+            "status": "insufficient_sample"
+          }
+        },
+        {
+          "sent": false,
+          "noShowRate": {
+            "value": 0,
+            "numerator": 0,
+            "denominator": 3,
+            "formula": "リマインド送信記録あり／なしごとの無断 / 取消・押さえを除く予約",
+            "unit": "割合",
+            "status": "available"
+          }
+        }
+      ],
+      "reminderComparison": [
+        {
+          "response": "going",
+          "noShowRate": {
+            "value": null,
+            "numerator": 0,
+            "denominator": 0,
+            "formula": "返事あり／なしごとの無断 / 取消・押さえを除く予約",
+            "unit": "割合",
+            "status": "insufficient_sample"
+          }
+        },
+        {
+          "response": "unanswered",
+          "noShowRate": {
+            "value": 0,
+            "numerator": 0,
+            "denominator": 3,
+            "formula": "返事あり／なしごとの無断 / 取消・押さえを除く予約",
+            "unit": "割合",
+            "status": "available"
+          }
+        }
+      ],
+      "broadcasts": [],
+      "daily": [
+        {
+          "date": "2026-10-15",
+          "bookings": 3,
+          "visits": 0,
+          "noShowRate": {
+            "value": 0,
+            "numerator": 0,
+            "denominator": 3,
+            "formula": "無断 / 取消・押さえを除く予約",
+            "unit": "割合",
+            "status": "available"
+          },
+          "cancellations": 0,
+          "estimatedRevenue": null
+        }
+      ],
+      "menus": [
+        {
+          "menuId": "unknown",
+          "bookings": 3,
+          "visits": 0,
+          "noShowRate": {
+            "value": 0,
+            "numerator": 0,
+            "denominator": 3,
+            "formula": "無断 / 取消・押さえを除く予約",
+            "unit": "割合",
+            "status": "available"
+          },
+          "cancellations": 0,
+          "estimatedRevenue": null
+        }
+      ],
+      "cancellationReasons": [],
+      "pageViews": 0,
+      "rescheduled": 0,
+      "sidebar": {
+        "today": "2026-10-15",
+        "attention": [
+          {
+            "id": "r1",
+            "name": "花子",
+            "friendId": "f",
+            "startsAt": "2026-10-15T01:00:00Z",
+            "allergy": "卵",
+            "anniversary": false,
+            "noShowHistory": false
+          }
+        ],
+        "waitlist": [],
+        "noNextBooking": []
+      },
+      "resultPending": [],
+      "holidays": [],
+      "targets": []
+    },
+    "payments": {
+      "status": "available",
+      "paidAmount": 0,
+      "paidCount": 0,
+      "refundedAmount": 0,
+      "refundedCount": 0,
+      "expiredCount": 0,
+      "pendingCount": 0,
+      "holdMinutes": 10,
+      "period": {
+        "from": "2026-10-14T15:00:00.000Z",
+        "to": "2026-10-15T15:00:00.000Z",
+        "timeZone": "Asia/Tokyo",
+        "dateBasis": "payment"
+      },
+      "source": "/api/booking/admin/payments"
+    }
+  }
+}

@@ -67,6 +67,8 @@ export function registerRestaurantSetupProgressRoutes(routes: Hono<Env>) {
       return c.json({ success: false, error: '店舗が見つかりません' }, 404);
     const db = dbFor(c.env, storeId);
     const selectedAccount = accountId(c);
+    // 未来の枠かどうかと、後の空き枠の日付は同じ時刻で決める。
+    const now = new Date();
     const row = await db.prepare(`SELECT s.id,s.name,s.timezone,s.line_account_id,
       EXISTS(SELECT 1 FROM rt_tables t WHERE t.store_id=s.id AND t.is_active=1 AND t.max_capacity>0) AS tables_ready,
       (SELECT MIN(MAX(t.min_capacity,1)) FROM rt_tables t WHERE t.store_id=s.id AND t.is_active=1 AND t.max_capacity>0) AS minimum_guest_count,
@@ -74,19 +76,19 @@ export function registerRestaurantSetupProgressRoutes(routes: Hono<Env>) {
       (SELECT NULLIF(trim(a.liff_id),'') FROM line_accounts a WHERE a.id=s.line_account_id AND a.is_active=1 AND a.archived_at IS NULL) AS liff_id,
       (SELECT l.token FROM rt_reservation_links l WHERE l.store_id=s.id) AS reservation_token,
       (SELECT i.starts_at FROM rt_inventory_slots i WHERE i.store_id=s.id
-        AND julianday(i.starts_at)>julianday('now') AND i.total_capacity>0 AND i.line_capacity>0
+        AND julianday(i.starts_at)>julianday(?) AND i.total_capacity>0 AND i.line_capacity>0
         ORDER BY julianday(i.starts_at) LIMIT 1) AS next_line_slot_at,
       EXISTS(SELECT 1 FROM rt_menu_items m WHERE m.store_id=s.id AND m.status='active') AS menus_ready,
       EXISTS(SELECT 1 FROM rt_menu_items m WHERE m.store_id=s.id AND m.kind='course' AND m.status='draft'
         AND length(trim(m.name))>0 AND typeof(m.price)='integer' AND m.price>=0
         AND typeof(m.duration_minutes)='integer' AND m.duration_minutes BETWEEN 15 AND 600) AS course_draft_registered,
       EXISTS(SELECT 1 FROM rt_inventory_slots i WHERE i.store_id=s.id
-        AND julianday(i.starts_at)>julianday('now') AND i.total_capacity>0
+        AND julianday(i.starts_at)>julianday(?) AND i.total_capacity>0
         AND COALESCE(i.auto_line_original,i.line_capacity)>0) AS line_capacity_configured,
       EXISTS(SELECT 1 FROM rt_store_followup_templates f WHERE f.store_id=s.id AND f.sending_status='active'
         AND EXISTS(SELECT 1 FROM rt_store_followup_step_bindings b WHERE b.store_id=s.id AND b.enabled=1)) AS followup_ready
       FROM rt_stores s WHERE s.id=? AND s.organization_id=? AND s.status='active' AND (? IS NULL OR s.line_account_id=?)`)
-      .bind(storeId, organization.id, selectedAccount, selectedAccount).first<{
+      .bind(now.toISOString(), now.toISOString(), storeId, organization.id, selectedAccount, selectedAccount).first<{
         id: string; name: string; timezone: string; line_account_id: string | null; tables_ready: number; hours_json: string | null;
         liff_id: string | null; reservation_token: string | null; next_line_slot_at: string | null; minimum_guest_count: number | null;
         menus_ready: number; course_draft_registered: number; line_capacity_configured: number; followup_ready: number;
@@ -107,7 +109,6 @@ export function registerRestaurantSetupProgressRoutes(routes: Hono<Env>) {
       id: row.id, name: row.name, timezone: row.timezone, line_account_id: lineAccountId, tenant_id: authenticatedTenantId(c),
     } : null;
     // 行き先と空席の照合は任意の追加情報。読めなくても設定済みの判定を保つ。
-    const now = new Date();
     const today = tzDateStr(row.timezone, now);
     let dates: string[] = [];
     if (reception && profile && allocation.standard) {

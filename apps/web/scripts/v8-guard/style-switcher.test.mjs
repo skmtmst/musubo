@@ -26,7 +26,7 @@ for (const width of [1152, 1440, 390]) for (const entry of ['setup', 'registrati
   styleDashboardMock('PUT', '/api/dashboard/style', new URLSearchParams(), { style: 'standard' })
   const base = process.env.V8_GUARD_BASE || 'http://127.0.0.1:4310', output = join(process.env.V8_GUARD_ARTIFACT_DIR || '/tmp/v8-guard', 'style-switcher', `${entry}-${width}`)
   mkdirSync(output, { recursive: true })
-  const browser = await connectGuardBrowser(), context = await browser.newContext({ viewport: { width, height: 1080 }, locale: 'ja-JP' }), page = await context.newPage()
+  const browser = await connectGuardBrowser(), context = await browser.newContext({ viewport: { width, height: width === 390 ? 800 : 1080 }, locale: 'ja-JP' }), page = await context.newPage()
   const errors = [], writes = [], rows = []; let failure = null
   page.on('pageerror', error => errors.push(error.message))
   await page.addInitScript(values => { for (const [key, value] of Object.entries(values)) localStorage.setItem(key, value) }, PARITY_INIT)
@@ -94,7 +94,9 @@ for (const width of [1152, 1440, 390]) for (const entry of ['setup', 'registrati
       const name = entry === 'registration' ? '次へ' : '保存する'
       await dialog.getByRole('button', { name, exact: true }).click()
       if (entry === 'registration') {
-        await page.getByText('LINEアカウントの登録が完了しました', { exact: true }).waitFor({ state: 'attached' })
+        const completion = page.getByRole('region', { name: '登録完了', exact: true })
+        await completion.getByRole('heading', { name: '検証用 LINEを登録しました', exact: true }).waitFor()
+        await completion.getByText('@fixture・使い方：飲食店', { exact: true }).waitFor()
       } else {
         await page.waitForURL('**/accounts')
       }

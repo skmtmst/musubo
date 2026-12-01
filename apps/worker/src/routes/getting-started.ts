@@ -96,7 +96,7 @@ gettingStarted.get('/api/getting-started', requireRole('owner', 'admin', 'staff'
     }
 
     const accountIds = accountId ? [accountId] : visibleScope.allowedAccountIds;
-    const accounts = accountIds.length > 0 ? await c.env.DB.prepare(
+    const accountsPromise = accountIds.length > 0 ? c.env.DB.prepare(
       `SELECT a.id, a.is_active, s.style,
         (SELECT CASE WHEN c.result IN ('ok','matched') AND c.webhook_active=1 THEN 1 ELSE 0 END
            FROM line_account_connection_checks c
@@ -105,13 +105,11 @@ gettingStarted.get('/api/getting-started', requireRole('owner', 'admin', 'staff'
         FROM line_accounts a LEFT JOIN account_styles s ON s.line_account_id=a.id
         WHERE a.archived_at IS NULL AND a.id IN (${sqlIdSet(accountIds).sql})`,
     ).bind(...(accountIds.length ? sqlIdSet(accountIds).binds : [])).all<AccountRow>() : { results: [] as AccountRow[] };
-    const rows = accounts.results;
-
-    const tagCount = accountId ? await c.env.DB.prepare(
+    const tagCountPromise = accountId ? c.env.DB.prepare(
       `SELECT COUNT(*) AS c FROM tags
         WHERE line_account_id = ? AND COALESCE(status, 'active') != 'archived'`,
     ).bind(accountId).first<{ c: number }>() : null;
-    const fieldCount = accountId ? await c.env.DB.prepare(
+    const fieldCountPromise = accountId ? c.env.DB.prepare(
       `SELECT COUNT(*) AS c
          FROM friend_fields f
          JOIN friend_field_scopes s ON s.field_id = f.id
@@ -122,8 +120,8 @@ gettingStarted.get('/api/getting-started', requireRole('owner', 'admin', 'staff'
       段3・段4。振り分けの版から見る。
       **公開されていない下書きを「公開した」と読まない。**
     */
-    const ruleRows = accountId
-      ? await c.env.DB.prepare(
+    const ruleRowsPromise = accountId
+      ? c.env.DB.prepare(
           `SELECT r.is_unknown_route_fallback, v.definition_snapshot
              FROM friend_add_rules r
              JOIN friend_add_rule_versions v ON v.rule_id = r.id
@@ -133,8 +131,8 @@ gettingStarted.get('/api/getting-started', requireRole('owner', 'admin', 'staff'
           .bind(accountId)
           .all<{ is_unknown_route_fallback: number; definition_snapshot: string }>()
       : { results: [] as Array<{ is_unknown_route_fallback: number; definition_snapshot: string }> };
-    const anyRule = accountId
-      ? await c.env.DB.prepare(
+    const anyRulePromise = accountId
+      ? c.env.DB.prepare(
           `SELECT 1 AS hit FROM friend_add_rules
             WHERE line_account_id = ? AND archived_at IS NULL LIMIT 1`,
         )
@@ -142,14 +140,26 @@ gettingStarted.get('/api/getting-started', requireRole('owner', 'admin', 'staff'
           .first<{ hit: number }>()
       : null;
 
-    // 壊れた公開版を「設定済み」にしない。ほかの正常なルールは判定を続ける。
-    const startedScenarioIds = [...new Set(ruleRows.results.flatMap((rule) => scenarioIdsStartedBy(rule.definition_snapshot)))];
-
-    const scenarioTotal = await c.env.DB.prepare(
+    const scenarioTotalPromise = c.env.DB.prepare(
       `SELECT COUNT(*) AS c FROM scenarios${accountId ? ' WHERE line_account_id = ?' : ' WHERE 1 = 0'}`,
     )
       .bind(...(accountId ? [accountId] : []))
       .first<{ c: number }>();
+
+    const configuredPromise = c.req.query('version') === 'v8' && accountId
+      ? hasSavedFeatureConfiguration(c.env.DB, accountId) : false;
+    const dismissedPromise = staff?.id
+      ? c.env.DB.prepare(`SELECT getting_started_dismissed_at AS dismissed_at FROM staff_members WHERE id = ?`)
+          .bind(staff.id).first<{ dismissed_at: string | null }>() : null;
+    const starterPromise = accountId ? starterApplication(c.env.DB, accountId, staff?.tenantId ?? null) : null;
+    const firstRunPromise = accountId ? firstRunTimes(c.env.DB, accountId) : null;
+    const [accounts, tagCount, fieldCount, ruleRows, anyRule, scenarioTotal, configured, dismissedRow, starter, firstRun] = await Promise.all([
+      accountsPromise, tagCountPromise, fieldCountPromise, ruleRowsPromise, anyRulePromise,
+      scenarioTotalPromise, configuredPromise, dismissedPromise, starterPromise, firstRunPromise,
+    ]);
+    const rows = accounts.results;
+    // 壊れた公開版を「設定済み」にしない。ほかの正常なルールは判定を続ける。
+    const startedScenarioIds = [...new Set(ruleRows.results.flatMap((rule) => scenarioIdsStartedBy(rule.definition_snapshot)))];
 
     let scenarioFromFriendAdd = false;
     if (startedScenarioIds.length > 0) {
@@ -187,7 +197,6 @@ gettingStarted.get('/api/getting-started', requireRole('owner', 'admin', 'staff'
     ];
 
     if (c.req.query('version') === 'v8') {
-      const configured = accountId ? await hasSavedFeatureConfiguration(c.env.DB, accountId) : false;
       steps.splice(1, 0, withAccess(staff, 'featureSet', configured ? 'done' : 'todo'));
     }
 
@@ -195,19 +204,6 @@ gettingStarted.get('/api/getting-started', requireRole('owner', 'admin', 'staff'
       「閉じた」は本人単位の記憶。**完了判定には使わない**（要件 §15）。
       帯を出すかは `dismissed` と `allDone` を画面が見て決める。
     */
-    const dismissedRow = staff?.id
-      ? await c.env.DB.prepare(
-          `SELECT getting_started_dismissed_at AS dismissed_at FROM staff_members WHERE id = ?`,
-        ).bind(staff.id).first<{ dismissed_at: string | null }>()
-      : null;
-
-    /*
-      初期セットが入っているかと、最初の10分の時刻。どちらも読むだけで行を作らない
-      （作成の口以外で設定を書かない決まり）。アカウントを1つ選んでいる時だけ返す。
-    */
-    const starter = accountId ? await starterApplication(c.env.DB, accountId, staff?.tenantId ?? null) : null;
-    const firstRun = accountId ? await firstRunTimes(c.env.DB, accountId) : null;
-
     return c.json({
       success: true,
       data: {

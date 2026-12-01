@@ -11,6 +11,7 @@ import Progress from '@/components/shared/progress'
 import { DataTable, TableHeadRow, Td, Th, Tr } from '@/components/shared/table'
 import Select from '@/components/shared/select'
 import Avatar from '@/components/shared/avatar'
+import TruncatedText from '@/components/shared/truncated-text'
 import Button from '@/components/shared/button'
 import Notice from '@/components/shared/notice'
 import { parseJstDateTime, shortDateTime } from '@/lib/hq-banners'
@@ -300,20 +301,20 @@ export default function HealthPage() {
                     onClick={() => handleExpand(account.id)}
                     className="w-full p-4 text-left hover:bg-canvas-sunken transition-colors"
                   >
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex min-w-0 flex-1 items-center gap-3">
                         {/* ★V7：全員同じ「L」の緑の四角では見分けられないので、他の画面と同じ頭文字の丸にする。 */}
-                        <Avatar name={account.name} size={40} />
-                        <div>
-                          <h3 className="text-sm font-bold text-ink">{account.name}</h3>
-                          <p className="text-xs text-ink-faint">チャネル {account.channelId}</p>
+                        <span className="shrink-0"><Avatar name={account.name} size={40} /></span>
+                        <div className="min-w-0 flex-1" data-health-account-text="">
+                          <h3 className="text-sm font-bold text-ink"><TruncatedText value={account.name} /></h3>
+                          <p className="text-xs text-ink-faint"><TruncatedText value={`チャネル ${account.channelId}`} /></p>
                           {/* R168: いつ確かめた結果かを常に出す。 */}
                           <p className="text-xs text-ink-faint">
-                            最終確認 {checkedAt ? shortDateTime(checkedAt) : '—'}
+                            <TruncatedText value={`最終確認 ${checkedAt ? shortDateTime(checkedAt) : '—'}`} />
                           </p>
                         </div>
                       </div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex shrink-0 items-center gap-2">
                         <span className={`inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-medium px-2.5 py-1 rounded-pill ${config.bgColor} ${config.textColor}`}>
                           <span className={`w-2 h-2 rounded-pill ${config.color} ${risk === 'danger' ? 'animate-pulse' : ''}`} />
                           {config.label}

@@ -7,6 +7,7 @@ import {
   type MusuboIndividualQuote, type MusuboPriceSchedule,
 } from '@line-crm/shared'
 import ListState from '@/components/shared/list-state'
+import TargetMissing from '@/components/shared/target-missing'
 import { PageFrame } from '@/components/templates/page-frame'
 import { api, type OpsApplication } from '@/lib/api'
 import IndividualQuoteEditor, { type QuoteMailPreview } from './individual-quote-editor'
@@ -92,6 +93,11 @@ export default function IndividualQuoteFlow() {
     const result = await api.individualQuotes.operations.send(applicationId, saved.quoteNumber, preview.previewHash)
     if (!result.success) throw new Error(result.error)
   }
+
+  /* 申込の id が無い直開きは、読み込みの失敗ではなく「どの申込か決まっていない」と案内して一覧へ戻す。 */
+  if (!applicationId) return <PageFrame kind="detail" standalone>
+    <TargetMissing kind="unspecified" title="見積もりを作る申込が指定されていません" description="申込アカウントの一覧から、見積もりを作る申込を選び直してください。" backHref="/ops/applications" backLabel="申込アカウントへ" />
+  </PageFrame>
 
   return <PageFrame kind="detail" standalone>
     {loading ? <ListState kind="loading" title="個別見積もりを読み込んでいます" />

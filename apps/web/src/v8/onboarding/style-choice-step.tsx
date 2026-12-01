@@ -4,11 +4,15 @@ import type { AccountStyle } from '@line-crm/shared'
 import { Check } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import Button from '@/components/shared/button'
+import { DialogActions } from '@/components/shared/dialog'
 import Card from '@/components/shared/card'
 import SegmentedControl from '@/components/shared/segmented'
 import Select from '@/components/shared/select'
+import StatusBadge from '@/components/shared/status-badge'
+import { PREPARING_WORD } from '@/components/shared/preparing-dialog'
 import StyleDemoPages from './style-demo-pages'
 import StyleChooseAction from './style-choose-action'
+import StyleChoiceVideo from './style-choice-video'
 import { STYLE_EXPERIENCE_SCRIPT, StyleExperiencePlayer } from './style-experience-player'
 import styles from './style-choice-step.module.css'
 
@@ -22,6 +26,25 @@ import styles from './style-choice-step.module.css'
 export const STYLE_CHOICE_START_ID = 'style-choice-can'
 
 export const STYLE_CHOICE_ORDER: readonly AccountStyle[] = STYLE_EXPERIENCE_SCRIPT.order
+
+/** 詳しい設定まで作り込んであり、選べるスタイル。ほかのスタイルは見られるが選べない。 */
+export const STYLE_READY: readonly AccountStyle[] = ['standard', 'restaurant']
+
+/** 選べないスタイルの［このスタイルにする］に添える理由。 */
+export const STYLE_NOT_READY_REASON = `このスタイルは${PREPARING_WORD}です`
+
+/** 選べない理由の 1 行の id。窓の下の帯と本文の操作の帯で同じ文を指す。 */
+export const STYLE_NOT_READY_REASON_ID = 'style-choice-not-ready'
+
+/** 選べないスタイルの理由。操作の帯の下に 1 行で出し、［このスタイルにする］から指す。 */
+export function styleNotReadyNote(unavailable: boolean) {
+  return unavailable ? <span id={STYLE_NOT_READY_REASON_ID}>{STYLE_NOT_READY_REASON}</span> : undefined
+}
+
+/** 選べるスタイル。今のスタイルは作り込みの途中でもそのまま選んでおけるよう、選べる側に入れる。 */
+export function choosableStyles(current: AccountStyle | null): readonly AccountStyle[] {
+  return current && !STYLE_READY.includes(current) ? [...STYLE_READY, current] : STYLE_READY
+}
 
 /** 最初に見せるスタイル。保存済みならそれ、まだなら飲食店。 */
 export function initialViewingStyle(saved: { style: AccountStyle; styleSelected: boolean }): AccountStyle {
@@ -39,14 +62,20 @@ export type StyleChoiceStepProps = {
   switcher?: 'inline' | 'external'
   detail?: boolean
   onDetailChange?: (detail: boolean) => void
+  videoPreview?: boolean
   demoPage?: number
   onDemoPage?: (page: number) => void
+  /** 選べるスタイル。渡さないときは全部選べる。 */
+  choosable?: readonly AccountStyle[]
+  /** 保存済みの今のスタイル。見ているときに「今のスタイル」の札を出す。 */
+  current?: AccountStyle | null
 }
 
 /** 窓の固定された帯でも、本文と同じ「見る」切り替えを使う。 */
-export function StyleChoiceSwitcher({ viewing, onView, chosen, disabled = false, allowedStyles }: Pick<StyleChoiceStepProps, 'viewing' | 'onView' | 'chosen' | 'disabled'> & { allowedStyles?: readonly AccountStyle[] }) {
+export function StyleChoiceSwitcher({ viewing, onView, chosen, disabled = false, allowedStyles, choosable }: Pick<StyleChoiceStepProps, 'viewing' | 'onView' | 'chosen' | 'disabled' | 'choosable'> & { allowedStyles?: readonly AccountStyle[] }) {
   const script = STYLE_EXPERIENCE_SCRIPT
   const isUnavailable = (style: AccountStyle) => allowedStyles ? !allowedStyles.includes(style) : false
+  const note = (style: AccountStyle) => chosen === style ? '（選んでいます）' : choosable && !choosable.includes(style) ? `（${PREPARING_WORD}）` : ''
   return <div className={styles.switcher} data-style-switcher>
     <div className={styles.switcherSegments}>
       <SegmentedControl
@@ -58,21 +87,22 @@ export function StyleChoiceSwitcher({ viewing, onView, chosen, disabled = false,
           const name = script.styles[style].label
           const option = { value: style, disabled: isUnavailable(style) }
           return chosen === style
-            ? { ...option, label: <span className={styles.option}>{name}<Check aria-hidden="true" className={styles.optionCheck} /></span>, ariaLabel: `${name}（選んでいます）` }
-            : { ...option, label: name }
+            ? { ...option, label: <span className={styles.option}>{name}<Check aria-hidden="true" className={styles.optionCheck} /></span>, ariaLabel: `${name}${note(style)}` }
+            : { ...option, label: name, ...(note(style) ? { ariaLabel: `${name}${note(style)}` } : {}) }
         })}
       />
     </div>
     <div className={styles.switcherSelect}>
       <Select aria-label="見るスタイル" value={viewing} onChange={value => onView(value as AccountStyle)} size="full" disabled={disabled}
-        options={STYLE_CHOICE_ORDER.map(style => ({ value: style, label: `${script.styles[style].label}${chosen === style ? '（選んでいます）' : ''}`, disabled: isUnavailable(style) }))} />
+        options={STYLE_CHOICE_ORDER.map(style => ({ value: style, label: `${script.styles[style].label}${note(style)}`, disabled: isUnavailable(style) }))} />
     </div>
   </div>
 }
 
-export default function StyleChoiceStep({ accountName, viewing, onView, chosen, onChoose, disabled = false, variant = 'minimal', switcher = 'inline', detail: controlledDetail, onDetailChange, demoPage, onDemoPage }: StyleChoiceStepProps) {
+export default function StyleChoiceStep({ accountName, viewing, onView, chosen, onChoose, disabled = false, variant = 'minimal', switcher = 'inline', detail: controlledDetail, onDetailChange, demoPage, onDemoPage, videoPreview = false, choosable, current = null }: StyleChoiceStepProps) {
   const script = STYLE_EXPERIENCE_SCRIPT
   const viewed = script.styles[viewing]
+  const notReady = choosable ? !choosable.includes(viewing) : false
   const [localDetail, setLocalDetail] = useState(false)
   const [localPage, setLocalPage] = useState(0)
   const detail = controlledDetail ?? localDetail
@@ -97,29 +127,33 @@ export default function StyleChoiceStep({ accountName, viewing, onView, chosen, 
 
   return (
     <div ref={rootRef} className={styles.root}>
-      {switcher === 'inline' ? <div className={styles.demoSwitcher}><StyleChoiceSwitcher viewing={viewing} onView={onView} chosen={chosen} disabled={disabled} /></div> : null}
+      {switcher === 'inline' ? <div className={styles.demoSwitcher}><StyleChoiceSwitcher viewing={viewing} onView={onView} chosen={chosen} disabled={disabled} choosable={choosable} /></div> : null}
       {detail ? <StyleDemoPages accountName={accountName} viewing={viewing} page={page} onPage={setPage} chosen={chosen} onChoose={onChoose} disabled={disabled} /> : <>
       <section className={styles.can} aria-labelledby={STYLE_CHOICE_START_ID}>
-        <h3 id={STYLE_CHOICE_START_ID} tabIndex={-1} className={styles.canTitle}>{`${viewed.label}でできること`}</h3>
+        <div className={styles.canHead}>
+          <h3 id={STYLE_CHOICE_START_ID} tabIndex={-1} className={styles.canTitle}>{`${viewed.label}でできること`}</h3>
+          {current === viewing ? <StatusBadge tone="info" dot>今のスタイル</StatusBadge> : null}
+          {notReady ? <StatusBadge tone="neutral" dot>{PREPARING_WORD}</StatusBadge> : null}
+        </div>
         <ul className={styles.canList}>
           {viewed.can.map((item) => <li key={item.text} className={styles.canItem}><Check aria-hidden="true" className={styles.canIcon} />{item.text}</li>)}
         </ul>
       </section>
       <Card surface="muted" layout="block" contentPadding="var(--polish-space-card)" className={styles.frame} aria-label="見本">
-        <StyleExperiencePlayer accountName={accountName?.trim() || "店名未取得"} script={script} style={viewing} switcher="external" variant={variant} data="sample" />
+        {videoPreview ? <StyleChoiceVideo key={viewing} style={viewing} accountName={accountName} fallback={<StyleExperiencePlayer accountName={accountName?.trim() || "店名未取得"} script={script} style={viewing} switcher="external" variant={variant} data="sample" />} /> : <StyleExperiencePlayer accountName={accountName?.trim() || "店名未取得"} script={script} style={viewing} switcher="external" variant={variant} data="sample" />}
       </Card>
-      <div className={styles.choose}><StyleChooseAction viewing={viewing} chosen={chosen} onChoose={onChoose} disabled={disabled} /></div>
-      <div className={styles.choose}><Button ref={openRef} onClick={() => { setPage(0); setDetail(true) }} disabled={disabled}>詳しく見る</Button></div>
+      <DialogActions align="center" layout="inline" padding="none" note={styleNotReadyNote(notReady)}><StyleChooseAction viewing={viewing} chosen={chosen} onChoose={onChoose} disabled={disabled} unavailableReason={notReady ? STYLE_NOT_READY_REASON : null} reasonId={STYLE_NOT_READY_REASON_ID} />
+      <Button ref={openRef} onClick={() => { setPage(0); setDetail(true) }} disabled={disabled}>詳しく見る</Button></DialogActions>
       </>}
     </div>
   )
 }
 
 /** 下の帯の 1 行。見ているスタイルではなく、選んでいるスタイルを言う。 */
-export function StyleChoiceStatus({ chosen }: { chosen: AccountStyle | null }) {
+export function StyleChoiceStatus({ chosen, emptyText = 'まだ選んでいません' }: { chosen: AccountStyle | null; emptyText?: string }) {
   return (
     <span className={styles.status} role="status">
-      {chosen ? `選んでいるスタイル：${STYLE_EXPERIENCE_SCRIPT.styles[chosen].label}` : 'まだ選んでいません'}
+      {chosen ? `選んでいるスタイル：${STYLE_EXPERIENCE_SCRIPT.styles[chosen].label}` : emptyText}
     </span>
   )
 }
