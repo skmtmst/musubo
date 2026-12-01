@@ -4,9 +4,9 @@ import { type InboxSavedViewConditions } from '@line-crm/db';
 export async function countInboxSavedViewMatches(
   db: D1Database,
   input: {
-    lineAccountId: string;
+    lineAccountId: string | null;
     staffId: string;
-    canSeeUnassigned: boolean;
+    canReadSharedEmail: boolean;
     conditions: InboxSavedViewConditions;
   },
 ): Promise<{ matchCount: number; matchCountCapped: boolean }> {
@@ -18,7 +18,7 @@ export async function countInboxSavedViewMatches(
          AND (existing.delivery_type IS NULL OR existing.delivery_type != 'test')
     ))`,
   ];
-  const bindings: unknown[] = [input.lineAccountId];
+  const bindings: unknown[] = input.lineAccountId ? [input.lineAccountId] : [];
   const conditions = input.conditions;
 
   if (conditions.statuses.length < 4) {
@@ -100,7 +100,7 @@ export async function countInboxSavedViewMatches(
     where.push(`COALESCE(c.last_customer_message_at, c.last_message_at) < datetime('now', '-1 hour')`);
   }
 
-  const lineRow = input.conditions.channels.includes('line') ? await db.prepare(
+  const lineRow = input.lineAccountId && input.conditions.channels.includes('line') ? await db.prepare(
     `SELECT COUNT(*) AS count FROM (
        SELECT f.id
          FROM friends f
@@ -162,7 +162,9 @@ export async function countInboxSavedViewMatches(
     emailWhere.push(`t.status = 'unread'`);
     emailWhere.push(`t.last_incoming_at < datetime('now', '-1 hour')`);
   }
-  const emailRow = input.conditions.channels.includes('email') && input.canSeeUnassigned
+  // 共有メールは店舗未選択かつ統括の閲覧権限があるときだけ件数へ含める。
+  const includeSharedEmail = !input.lineAccountId && input.canReadSharedEmail;
+  const emailRow = input.conditions.channels.includes('email') && includeSharedEmail
     ? await db.prepare(
       `SELECT COUNT(*) AS count FROM (
          SELECT t.id

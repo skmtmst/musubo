@@ -5,11 +5,12 @@ import { getChatById, getFriendById, getLineAccountById, type InboxSavedViewCond
 import { fail } from '../lib/fail.js';
 
 import type { Env } from '../worker-env.js';
+import { canReadHqSharedEmail } from '../lib/hq-mail-access.js';
 import { resolveLineToken } from '../services/line-token.js';
 import { isValidIdempotencyKey } from '../services/outbound-idempotency.js';
 import { canAccessAllLineAccounts, getVisibleLineAccountScope } from '../services/account-access.js';
 
-export type InboxSavedViewAccess = SavedSearchAccess & { canSeeUnassigned: boolean };
+export type InboxSavedViewAccess = SavedSearchAccess & { canReadSharedEmail: boolean };
 
 export async function inboxSavedViewAccess(c: Context<Env>): Promise<InboxSavedViewAccess | Response> {
   const lineAccountId = c.req.query('lineAccountId');
@@ -25,7 +26,7 @@ export async function inboxSavedViewAccess(c: Context<Env>): Promise<InboxSavedV
     lineAccountId,
     staffId: staff.id,
     canManageAll: staff.role === 'owner' || staff.role === 'admin',
-    canSeeUnassigned: scope.canSeeUnassigned,
+    canReadSharedEmail: canReadHqSharedEmail(staff, scope),
   };
 }
 

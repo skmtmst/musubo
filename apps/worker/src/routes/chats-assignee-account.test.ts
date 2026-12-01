@@ -185,6 +185,6 @@ test('保存済みの複数担当条件は大量でも束ねて比較する', as
     INSERT INTO chats(id,friend_id,assignee_staff_id,status,created_at,updated_at) VALUES ('filter-chat','filter-friend','a-only','unread','2026','2026');`);
   const { countInboxSavedViewMatches } = await import('./inbox-saved-view-matches.js');
   const assignees = [...Array.from({length:200},(_,i)=>`staff:missing-${i}`),'staff:a-only'];
-  const result = await countInboxSavedViewMatches(fixture.db,{lineAccountId:'shop-a',staffId:'actor',canSeeUnassigned:false,conditions:{version:1,query:'',channels:['line'],statuses:['unread','in_progress','on_hold','resolved'],assignees,unread:'all',quickFilter:'all',messageTypes:[],receivedFrom:null,receivedTo:null,sort:'newest',due:'all'}});
+  const result = await countInboxSavedViewMatches(fixture.db,{lineAccountId:'shop-a',staffId:'actor',canReadSharedEmail:false,conditions:{version:1,query:'',channels:['line'],statuses:['unread','in_progress','on_hold','resolved'],assignees,unread:'all',quickFilter:'all',messageTypes:[],receivedFrom:null,receivedTo:null,sort:'newest',due:'all'}});
   expect(result.matchCount).toBe(1);
 });

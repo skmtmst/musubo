@@ -1,12 +1,15 @@
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
 import { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { canReadHqSharedEmail } from '../lib/hq-mail-access.js';
 import { authMiddleware } from '../middleware/auth.js';
-import { _resetVisibleLineAccountScopeCacheForTest } from '../services/account-access.js';
+import { _resetVisibleLineAccountScopeCacheForTest, getVisibleLineAccountScope } from '../services/account-access.js';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import type { Env } from '../worker-env.js';
 import { chats } from './chats.js';
+import { EMPTY_INBOX_SAVED_VIEW_CONDITIONS } from './chats-definition.js';
 import { hqMail } from './hq-mail.js';
+import { countInboxSavedViewMatches } from './inbox-saved-view-matches.js';
 import { supportInbox } from './support-inbox.js';
 
 const NOW = Date.parse('2026-09-13T12:00:00.000Z');
@@ -432,5 +435,190 @@ describe('件数と本文の範囲', () => {
     const bodyB = await resB.text();
     expect(bodyB).toContain(SECRET_BODY_B);
     expect(bodyB).not.toContain(SECRET_BODY_A);
+  });
+});
+
+function seedLineConversation(friendId: string, accountId: string, displayName: string, content: string) {
+  const at = new Date(NOW - 15 * 60_000).toISOString();
+  db.raw.prepare('INSERT INTO friends (id, line_user_id, display_name, line_account_id) VALUES (?, ?, ?, ?)')
+    .run(friendId, `line-${friendId}`, displayName, accountId);
+  db.raw.prepare(`INSERT INTO chats (id, friend_id, status, last_message_at, created_at, updated_at)
+    VALUES (?, ?, 'unread', ?, ?, ?)`)
+    .run(`chat-${friendId}`, friendId, at, at, at);
+  db.raw.prepare(`INSERT INTO messages_log (id, friend_id, direction, message_type, content, created_at)
+    VALUES (?, ?, 'incoming', 'text', ?, ?)`)
+    .run(`m-${friendId}`, friendId, content, at);
+}
+
+describe('保存した検索（/api/inbox/saved-views）の共有メール件数境界', () => {
+  it('権限の無い普通のスタッフで、保存した検索の件数に共有メールが入らない', async () => {
+    seedLineConversation('friend-a', 'account-a', '店舗顧客A', '店舗のLINE相談');
+
+    const createAll = await requestWithKey('key-plain-staff', '/api/inbox/saved-views?lineAccountId=account-a', {
+      method: 'POST',
+      body: {
+        name: 'すべての会話',
+        conditions: { ...EMPTY_INBOX_SAVED_VIEW_CONDITIONS, channels: ['line', 'email'] },
+      },
+    });
+    expect(createAll.status).toBe(201);
+
+    const createMailOnly = await requestWithKey('key-plain-staff', '/api/inbox/saved-views?lineAccountId=account-a', {
+      method: 'POST',
+      body: {
+        name: 'メールのみ',
+        conditions: { ...EMPTY_INBOX_SAVED_VIEW_CONDITIONS, channels: ['email'] },
+      },
+    });
+    expect(createMailOnly.status).toBe(201);
+
+    const listRes = await requestWithKey('key-plain-staff', '/api/inbox/saved-views?lineAccountId=account-a');
+    expect(listRes.status).toBe(200);
+    const items = (await listRes.json() as { data: Array<{ name: string; matchCount: number }> }).data;
+    const byName = Object.fromEntries(items.map((item) => [item.name, item.matchCount]));
+    expect(byName['すべての会話']).toBe(1);
+    expect(byName['メールのみ']).toBe(0);
+
+    // 店舗未選択で集計関数を呼んでも、統括権限が無いスタッフには共有メールを含めない。
+    const plainStaff = {
+      id: 'plain-staff',
+      name: 'plain-staff',
+      role: 'staff' as const,
+      hqRole: null,
+      readOnly: false,
+      permissionKeys: ['/chats'],
+      assignedLineAccountId: null,
+      tenantId: DEFAULT_TENANT_ID,
+    };
+    const scope = await getVisibleLineAccountScope(db.db, plainStaff);
+    const direct = await countInboxSavedViewMatches(db.db, {
+      lineAccountId: null,
+      staffId: plainStaff.id,
+      canReadSharedEmail: canReadHqSharedEmail(plainStaff, scope),
+      conditions: { ...EMPTY_INBOX_SAVED_VIEW_CONDITIONS, channels: ['email'] },
+    });
+    expect(direct.matchCount).toBe(0);
+  });
+
+  it('権限の無い普通のスタッフが本文の語で検索しても、共有メールの件数が変わらない', async () => {
+    const createHit = await requestWithKey('key-plain-staff', '/api/inbox/saved-views?lineAccountId=account-a', {
+      method: 'POST',
+      body: {
+        name: '本文一致語',
+        conditions: { ...EMPTY_INBOX_SAVED_VIEW_CONDITIONS, channels: ['email'], query: SECRET_BODY_A },
+      },
+    });
+    expect(createHit.status).toBe(201);
+
+    const createMiss = await requestWithKey('key-plain-staff', '/api/inbox/saved-views?lineAccountId=account-a', {
+      method: 'POST',
+      body: {
+        name: '本文不一致語',
+        conditions: { ...EMPTY_INBOX_SAVED_VIEW_CONDITIONS, channels: ['email'], query: '該当しない検索語' },
+      },
+    });
+    expect(createMiss.status).toBe(201);
+
+    const listRes = await requestWithKey('key-plain-staff', '/api/inbox/saved-views?lineAccountId=account-a');
+    expect(listRes.status).toBe(200);
+    const items = (await listRes.json() as { data: Array<{ name: string; matchCount: number }> }).data;
+    const byName = Object.fromEntries(items.map((item) => [item.name, item.matchCount]));
+    expect(byName['本文一致語']).toBe(0);
+    expect(byName['本文不一致語']).toBe(0);
+    expect(byName['本文一致語']).toBe(byName['本文不一致語']);
+
+    const plainStaff = {
+      id: 'plain-staff',
+      name: 'plain-staff',
+      role: 'staff' as const,
+      hqRole: null,
+      readOnly: false,
+      permissionKeys: ['/chats'],
+      assignedLineAccountId: null,
+      tenantId: DEFAULT_TENANT_ID,
+    };
+    const scope = await getVisibleLineAccountScope(db.db, plainStaff);
+    const directHit = await countInboxSavedViewMatches(db.db, {
+      lineAccountId: null,
+      staffId: plainStaff.id,
+      canReadSharedEmail: canReadHqSharedEmail(plainStaff, scope),
+      conditions: { ...EMPTY_INBOX_SAVED_VIEW_CONDITIONS, channels: ['email'], query: SECRET_BODY_A },
+    });
+    const directMiss = await countInboxSavedViewMatches(db.db, {
+      lineAccountId: null,
+      staffId: plainStaff.id,
+      canReadSharedEmail: canReadHqSharedEmail(plainStaff, scope),
+      conditions: { ...EMPTY_INBOX_SAVED_VIEW_CONDITIONS, channels: ['email'], query: '該当しない検索語' },
+    });
+    expect(directHit.matchCount).toBe(0);
+    expect(directMiss.matchCount).toBe(0);
+  });
+
+  it('店を選んでいる統括で、保存した検索の件数に共有メールが混ざらない', async () => {
+    seedLineConversation('friend-a', 'account-a', '店舗顧客A', '店舗のLINE相談');
+
+    const createAll = await requestWithKey('key-hq-owner', '/api/inbox/saved-views?lineAccountId=account-a', {
+      method: 'POST',
+      body: {
+        name: '店舗のすべて',
+        conditions: { ...EMPTY_INBOX_SAVED_VIEW_CONDITIONS, channels: ['line', 'email'] },
+      },
+    });
+    expect(createAll.status).toBe(201);
+
+    const createMailOnly = await requestWithKey('key-hq-owner', '/api/inbox/saved-views?lineAccountId=account-a', {
+      method: 'POST',
+      body: {
+        name: '店舗のメールのみ',
+        conditions: { ...EMPTY_INBOX_SAVED_VIEW_CONDITIONS, channels: ['email'] },
+      },
+    });
+    expect(createMailOnly.status).toBe(201);
+
+    const listRes = await requestWithKey('key-hq-owner', '/api/inbox/saved-views?lineAccountId=account-a');
+    expect(listRes.status).toBe(200);
+    const items = (await listRes.json() as { data: Array<{ name: string; matchCount: number }> }).data;
+    const byName = Object.fromEntries(items.map((item) => [item.name, item.matchCount]));
+    expect(byName['店舗のすべて']).toBe(1);
+    expect(byName['店舗のメールのみ']).toBe(0);
+  });
+
+  it('統括の権限があって店を選んでいないときは、共有メールの件数と本文検索をそのまま数える', async () => {
+    const hqOwner = {
+      id: 'hq-owner',
+      name: 'hq-owner',
+      role: 'owner' as const,
+      hqRole: null,
+      readOnly: false,
+      permissionKeys: [],
+      assignedLineAccountId: null,
+      tenantId: DEFAULT_TENANT_ID,
+    };
+    const scope = await getVisibleLineAccountScope(db.db, hqOwner);
+    expect(canReadHqSharedEmail(hqOwner, scope)).toBe(true);
+
+    const allMail = await countInboxSavedViewMatches(db.db, {
+      lineAccountId: null,
+      staffId: hqOwner.id,
+      canReadSharedEmail: canReadHqSharedEmail(hqOwner, scope),
+      conditions: { ...EMPTY_INBOX_SAVED_VIEW_CONDITIONS, channels: ['email'] },
+    });
+    expect(allMail.matchCount).toBe(4);
+
+    const bodyHit = await countInboxSavedViewMatches(db.db, {
+      lineAccountId: null,
+      staffId: hqOwner.id,
+      canReadSharedEmail: canReadHqSharedEmail(hqOwner, scope),
+      conditions: { ...EMPTY_INBOX_SAVED_VIEW_CONDITIONS, channels: ['email'], query: SECRET_BODY_A },
+    });
+    expect(bodyHit.matchCount).toBe(1);
+
+    const bodyMiss = await countInboxSavedViewMatches(db.db, {
+      lineAccountId: null,
+      staffId: hqOwner.id,
+      canReadSharedEmail: canReadHqSharedEmail(hqOwner, scope),
+      conditions: { ...EMPTY_INBOX_SAVED_VIEW_CONDITIONS, channels: ['email'], query: '該当しない検索語' },
+    });
+    expect(bodyMiss.matchCount).toBe(0);
   });
 });

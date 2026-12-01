@@ -26,6 +26,7 @@ import {
   type DashboardPeriod,
 } from '@line-crm/db';
 import { fail } from '../lib/fail.js';
+import { canReadHqSharedEmail } from '../lib/hq-mail-access.js';
 import type { Env } from '../worker-env.js';
 import { canAccessAllLineAccounts, getVisibleLineAccountScope } from '../services/account-access.js';
 import { requireRole } from '../middleware/role-guard.js';
@@ -254,6 +255,7 @@ dashboard.get('/api/dashboard/organization-overview', requireRole('owner'), asyn
     }, {
       allowedAccountIds: visibleScope.allowedAccountIds,
       includeUnassigned: visibleScope.canSeeUnassigned,
+      includeSharedEmail: canReadHqSharedEmail(c.get('staff'), visibleScope),
     });
     const credentialAccounts = await getLineAccountsByIds(
       c.env.DB,
@@ -497,10 +499,11 @@ dashboard.get('/api/list-stats', async (c) => {
       return fail(c, 404, 'LINE_ACCOUNT_NOT_FOUND');
     }
     const scope = selectedAccountId
-      ? { allowedAccountIds: [selectedAccountId], includeUnassigned: false }
+      ? { allowedAccountIds: [selectedAccountId], includeUnassigned: false, includeSharedEmail: false }
       : {
           allowedAccountIds: accountScope.allowedAccountIds,
           includeUnassigned: accountScope.canSeeUnassigned,
+          includeSharedEmail: canReadHqSharedEmail(c.get('staff'), accountScope),
         };
     return c.json({ success: true as const, data: await getListStats(c.env.DB, scope) });
   } catch (err) {

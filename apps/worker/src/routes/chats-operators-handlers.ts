@@ -82,6 +82,7 @@ export const get__api_chats_stats_5 = async (c: Context<Env, "/api/chats/stats">
     const stats = await getInboxStats(c.env.DB, staff?.id ?? null, {
       allowedAccountIds: requested ? [requested] : accountScope.allowedAccountIds,
       includeUnassigned: requested ? false : accountScope.canSeeUnassigned,
+      includeSharedEmail: requested ? false : canReadHqSharedEmail(staff, accountScope),
     });
     return c.json({ success: true as const, data: stats });
   } catch (err) {
