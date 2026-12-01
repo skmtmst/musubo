@@ -30,7 +30,7 @@ function send(path: string, options: { method?: string; authenticated?: boolean 
 }
 
 describe('登録の無い /api/* の応答', () => {
-  it('ログイン前は未登録経路と既存経路で同じ 401 応答を返し、道の有無を判別できない', async () => {
+  it('未認証時は未登録経路と既存経路で同じ 401 応答を返し、道の有無を判別できない', async () => {
     const existing = await send('/api/tags');
     const existingBody = await existing.json<{ success: boolean; error: { code: string; message: string; requestId: string; fieldErrors: unknown[] } }>();
     expect(existing.status).toBe(401);
@@ -61,7 +61,7 @@ describe('登録の無い /api/* の応答', () => {
     ['POST', '/api/conversion-definitions'],
     ['GET', '/api/hq/does-not-exist'],
     ['GET', '/api/tags/does-not-exist/sub'],
-  ])('ログイン後の未登録経路 %s %s は 404 NOT_FOUND の JSON を返す', async (method, path) => {
+  ])('認証済みの未登録経路 %s %s は 404 NOT_FOUND の JSON を返す', async (method, path) => {
     const response = await send(path, { method, authenticated: true });
     expect(response.status).toBe(404);
     expect(await response.json()).toMatchObject({
