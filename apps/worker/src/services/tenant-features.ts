@@ -61,6 +61,8 @@ export async function hasPastRestaurantAccess(c: Context<Env>, accountId: string
   const staff = c.get('staff');
   if (!staff || !restaurantTestEnabled(c.env)) return false;
   const tenantId = staff.tenantId ?? DEFAULT_TENANT_ID;
+  // 確定の印（mode=configured かつ value=restaurant）が無い保存設定は、
+  // 予約も変更記録も無ければ帯で見せる対象が無いため、安全側として除外する。
   const row = await dbFor(c.env).prepare(`SELECT 1 FROM line_accounts a
     LEFT JOIN account_styles p ON p.line_account_id=a.id
     JOIN rt_stores s ON s.line_account_id=a.id

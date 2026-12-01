@@ -241,6 +241,106 @@ it('飲食店を確定してから標準に変えた店は過去予約を読め�
   expect(await legacyConfirmed.json()).toMatchObject({ data: { pastRestaurantReadable: true } });
 });
 
+function seedStandardStoreWithInternalRow(accountId: string) {
+  db.raw.prepare(
+    `INSERT INTO line_accounts(id,tenant_id,channel_id,name,channel_access_token,channel_secret)
+      VALUES (?,'tenant',?,?,'','')`,
+  ).run(accountId, accountId, accountId);
+  db.raw.prepare(
+    `INSERT INTO rt_stores(id,organization_id,name,code,capacity,line_account_id)
+      VALUES (?,'org',?,?,0,?)`,
+  ).run(`store-${accountId}`, accountId, `line-${accountId}`, accountId);
+  db.raw.prepare(
+    `INSERT INTO account_styles(line_account_id,style,answers_json,selection_mode,selected_at,first_selected_at,updated_at)
+      VALUES (?,'standard','{"style":{"mode":"configured","value":"standard"}}','configured','2026-11-30T00:00:00Z','2026-11-30T00:00:00Z','2026-11-30T00:00:00Z')`,
+  ).run(accountId);
+}
+
+it('保存した設定（configured / restaurant）だけが残っている確定済みの店は帯の対象になる', async () => {
+  seedStandardStoreWithInternalRow('pref-configured');
+  db.raw.prepare(
+    `INSERT INTO account_style_preferences(line_account_id,style,answers_json)
+      VALUES ('pref-configured','restaurant','{"style":{"mode":"configured","value":"restaurant"}}')`,
+  ).run();
+
+  const res = await request('/api/restaurant-test/stores?account_id=pref-configured');
+  expect(res.status).toBe(200);
+  expect(await res.json()).toMatchObject({ data: { pastRestaurantReadable: true } });
+
+  db.raw.exec(`UPDATE tenants SET feature_packs='["restaurant"]' WHERE id='tenant'`);
+  const legacy = await request('/api/restaurant-test/stores?account_id=pref-configured');
+  expect(legacy.status).toBe(200);
+  expect(await legacy.json()).toMatchObject({ data: { pastRestaurantReadable: true } });
+});
+
+it('保存した設定の mode が manual の店は帯の対象にならない', async () => {
+  seedStandardStoreWithInternalRow('pref-manual');
+  db.raw.prepare(
+    `INSERT INTO account_style_preferences(line_account_id,style,answers_json)
+      VALUES ('pref-manual','restaurant','{"style":{"mode":"manual","value":"restaurant"}}')`,
+  ).run();
+
+  expect((await request('/api/restaurant-test/stores?account_id=pref-manual')).status).toBe(404);
+
+  db.raw.exec(`UPDATE tenants SET feature_packs='["restaurant"]' WHERE id='tenant'`);
+  const legacy = await request('/api/restaurant-test/stores?account_id=pref-manual');
+  expect(legacy.status).toBe(200);
+  expect(await legacy.json()).toMatchObject({ data: { pastRestaurantReadable: false } });
+});
+
+it('保存した設定の mode が欠けている店は帯の対象にならない', async () => {
+  seedStandardStoreWithInternalRow('pref-missing-mode');
+  db.raw.prepare(
+    `INSERT INTO account_style_preferences(line_account_id,style,answers_json)
+      VALUES ('pref-missing-mode','restaurant','{}')`,
+  ).run();
+
+  expect((await request('/api/restaurant-test/stores?account_id=pref-missing-mode')).status).toBe(404);
+
+  db.raw.exec(`UPDATE tenants SET feature_packs='["restaurant"]' WHERE id='tenant'`);
+  const legacy = await request('/api/restaurant-test/stores?account_id=pref-missing-mode');
+  expect(legacy.status).toBe(200);
+  expect(await legacy.json()).toMatchObject({ data: { pastRestaurantReadable: false } });
+});
+
+it('変更の記録だけがある店は帯の対象になる', async () => {
+  seedStandardStoreWithInternalRow('log-only');
+  db.raw.prepare(
+    `INSERT INTO style_change_logs(id,line_account_id,actor_id,action,before_json,after_json,created_at)
+      VALUES ('log-only-1','log-only','owner','profile.save',NULL,'{"style":"restaurant","answers":{"style":{"mode":"configured","value":"restaurant"}},"version":1}','2026-11-29T00:00:00Z')`,
+  ).run();
+
+  const res = await request('/api/restaurant-test/stores?account_id=log-only');
+  expect(res.status).toBe(200);
+  expect(await res.json()).toMatchObject({ data: { pastRestaurantReadable: true } });
+
+  db.raw.exec(`UPDATE tenants SET feature_packs='["restaurant"]' WHERE id='tenant'`);
+  const legacy = await request('/api/restaurant-test/stores?account_id=log-only');
+  expect(legacy.status).toBe(200);
+  expect(await legacy.json()).toMatchObject({ data: { pastRestaurantReadable: true } });
+});
+
+it('予約だけがある店は帯の対象になり予約を読める', async () => {
+  seedStandardStoreWithInternalRow('reservation-only');
+  db.raw.prepare(
+    `INSERT INTO rt_reservations(id,store_id,source,customer_name,guest_count,starts_at,ends_at,status)
+      VALUES ('res-only','store-reservation-only','phone','予約のみ客',2,'2026-11-29T01:00:00Z','2026-11-29T02:00:00Z','confirmed')`,
+  ).run();
+
+  const res = await request('/api/restaurant-test/stores?account_id=reservation-only');
+  expect(res.status).toBe(200);
+  expect(await res.json()).toMatchObject({ data: { pastRestaurantReadable: true } });
+
+  const reservationRes = await request('/api/restaurant-test/reservations/res-only?account_id=reservation-only');
+  expect(reservationRes.status).toBe(200);
+  expect(await reservationRes.json()).toMatchObject({ data: { reservation: { id: 'res-only' } } });
+
+  db.raw.exec(`UPDATE tenants SET feature_packs='["restaurant"]' WHERE id='tenant'`);
+  const legacy = await request('/api/restaurant-test/stores?account_id=reservation-only');
+  expect(legacy.status).toBe(200);
+  expect(await legacy.json()).toMatchObject({ data: { pastRestaurantReadable: true } });
+});
+
 it('保存済みの飲食店スタイルが店舗画面と機能設定を有効にし、古い統括設定を必要としない', async () => {
   expect((await request(`${snapshot}?account_id=restaurant`)).status).toBe(404);
   db.raw.exec(`UPDATE rt_stores SET capacity=12,google_status='connected' WHERE id='own-store'`);
