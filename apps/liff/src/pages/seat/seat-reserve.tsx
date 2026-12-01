@@ -262,7 +262,7 @@ export default function SeatReserve() {
     if (!store || busy || id === courseId) return;
     courseRef.current = id; setCourseId(id); setError(null); requestId.current = null;
     setReferrals([]); setReferralLoaded(false);
-    void loadDays(store, [...new Set([...chips.map(c => c.date), date])], guestCount);
+    void loadDays(store, [...new Set([...chips.map(c => c.date), ...(date ? [date] : [])])], guestCount);
   }
 
   async function proceed() {
@@ -370,7 +370,7 @@ export default function SeatReserve() {
     setExpired(false);
     setError(null);
     requestId.current = null;
-    if (store) void fetchDay(store, date, guestCount, generation.current);
+    if (store && date) void fetchDay(store, date, guestCount, generation.current);
     setView('pick');
   }
 
@@ -535,7 +535,9 @@ export default function SeatReserve() {
                 <li><MenuChoiceCard emptyImagePlaceholder={false} name="席のみ" selected={courseId === null} disabled={busy} onSelect={() => selectCourse(null)} details={<span className="font-semibold text-ink">120分</span>} /></li>
                 {courses.map(course => <li key={course.id}><MenuChoiceCard emptyImagePlaceholder={false} name={course.name} imageUrl={course.photoUrl} selected={courseId === course.id} disabled={busy} onSelect={() => selectCourse(course.id)} details={<><span className="font-semibold text-ink">{course.durationMinutes}分</span><span className="ml-2 font-bold text-liff-primary">{formatYen(course.price)}</span></>} /></li>)}
               </ul>
-              {!slot && days[date] !== 'loading' && <p role="status">このコースでは選んだ時刻を利用できません。日時を選び直してください。</p>}
+              {!slot && days[date] !== 'loading' && days[date] !== undefined && (
+                <p role="status">{days[date] === 'error' ? '空きを読み込めませんでした。もう一度お試しください。' : 'このコースでは選んだ時刻を利用できません。日時を選び直してください。'}</p>
+              )}
               {error && <FieldError>{error}</FieldError>}
               <Button variant="text" disabled={busy} onClick={backToPick}>← 日時を選び直す</Button>
             </section>
@@ -594,14 +596,16 @@ export default function SeatReserve() {
         </div>
       </div>
 
-      {view === 'pick' && (
+      {view === 'pick' && (() => {
+        const loadingDay = date ? days[date] === 'loading' || days[date] === undefined : Object.values(days).some((v) => v === 'loading');
+        return (
         <BottomBar>
-          {!slot && !busy && (!date || Array.isArray(currentSlots)) ? (
+          {!slot && !busy && (loadingDay || !date || Array.isArray(currentSlots)) ? (
             <p role="status" className="text-center text-xs leading-[18px] text-liff-sub">
-              {!date ? '日を選んでください' : hasOpenSlot(currentSlots!) ? '時刻を選んでください' : '空いている時刻がありません。ほかの日を選んでください'}
+              {loadingDay ? '空きを読み込んでいます…' : !date ? '日を選んでください' : hasOpenSlot(currentSlots!) ? '時刻を選んでください' : '空いている時刻がありません。ほかの日を選んでください'}
             </p>
           ) : null}
-          <Button variant="primary" aria-label={busy ? 'お取りしています…' : 'この時刻で進む'} disabled={!slot || busy} onClick={() => setView('course')}>
+          <Button variant="primary" aria-label={busy ? 'お取りしています…' : 'この時刻で進む'} disabled={!slot || busy || loadingDay} onClick={() => setView('course')}>
             {busy ? 'お取りしています…' : '次へ'}
           </Button>
           {target && (
@@ -613,10 +617,15 @@ export default function SeatReserve() {
             </Button>
           )}
         </BottomBar>
-      )}
-      {view === 'course' && <BottomBar>
-        <Button variant="primary" aria-label={busy ? 'お取りしています…' : 'コースを選んで進む'} disabled={!slot || busy} onClick={() => void proceed()}>{busy ? 'お取りしています…' : '次へ'}</Button>
-      </BottomBar>}
+        );
+      })()}
+      {view === 'course' && (() => {
+        const loadingDay = !date || days[date] === 'loading' || days[date] === undefined;
+        return <BottomBar>
+          {!slot && !busy && loadingDay ? <p role="status" className="text-center text-xs leading-[18px] text-liff-sub">空きを読み込んでいます…</p> : null}
+          <Button variant="primary" aria-label={busy ? 'お取りしています…' : 'コースを選んで進む'} disabled={!slot || busy || loadingDay} onClick={() => void proceed()}>{busy ? 'お取りしています…' : '次へ'}</Button>
+        </BottomBar>;
+      })()}
       {view === 'confirm' && (
         <BottomBar>
           <Button variant="primary" aria-label={target ? 'この内容に変える' : '予約を確定する'} disabled={busy || expired} onClick={() => void finish()}>

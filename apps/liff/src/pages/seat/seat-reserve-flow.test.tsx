@@ -479,3 +479,55 @@ it('カレンダーで別の月へ移ると日時の選択が外れて次へを�
   fireEvent.click(await screen.findByRole('radio',{name:'19:00 空きあり'}));
   expect(screen.getByRole('button',{name:'この時刻で進む'})).toHaveProperty('disabled',false);
 });
+
+it('週を移ると直ちに選択が外れ、新しい週の空きを読み込んでいるあいだ次へを押せない', async () => {
+  const pending: Array<() => void> = [];
+  vi.mocked(seat.availability).mockImplementation((_s, date, guestCount) => {
+    const response = { success: true as const, data: { storeId: 'st', date, guestCount, slots: slots(date), cancelDeadlineMinutesBefore: 120, cutoffMinutesBefore: 60 } };
+    if (date >= '2026-10-13') {
+      return new Promise((resolve) => { pending.push(() => resolve(response)); });
+    }
+    return Promise.resolve(response);
+  });
+  open();
+  fireEvent.click(await screen.findByRole('radio', { name: '19:00 空きあり' }));
+  expect(screen.getByRole('button', { name: 'この時刻で進む' })).toHaveProperty('disabled', false);
+  fireEvent.click(screen.getByRole('button', { name: '次の週' }));
+  expect(screen.queryByRole('radio', { name: '19:00 空きあり' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'この時刻で進む' })).toHaveProperty('disabled', true);
+  expect(await screen.findByText('空きを読み込んでいます…')).toBeTruthy();
+  await act(async () => {
+    while (pending.length) pending.shift()!();
+  });
+  expect((await screen.findByRole('radio', { name: '19:00 空きあり' })).getAttribute('aria-checked')).toBe('false');
+  expect(screen.getByRole('button', { name: 'この時刻で進む' })).toHaveProperty('disabled', true);
+});
+
+it('人数やコースを変えた直後の読み込み中は次へを押せない', async () => {
+  const pendingGuests: Array<() => void> = [];
+  const pendingCourse: Array<() => void> = [];
+  vi.mocked(seat.courses).mockResolvedValue({ success: true, data: [{ id: 'c1', name: '見本コース', durationMinutes: 90, price: 3000, allergens: [], photoUrl: null }] });
+  vi.mocked(seat.availability).mockImplementation((_s, date, guestCount, courseId) => {
+    const response = { success: true as const, data: { storeId: 'st', date, guestCount, slots: slots(date), cancelDeadlineMinutesBefore: 120, cutoffMinutesBefore: 60 } };
+    if (courseId === 'c1') return new Promise((resolve) => { pendingCourse.push(() => resolve(response)); });
+    if (guestCount === 3) return new Promise((resolve) => { pendingGuests.push(() => resolve(response)); });
+    return Promise.resolve(response);
+  });
+  open();
+  fireEvent.click(await screen.findByRole('radio', { name: '19:00 空きあり' }));
+  expect(screen.getByRole('button', { name: 'この時刻で進む' })).toHaveProperty('disabled', false);
+  fireEvent.click(screen.getByRole('radio', { name: '3名' }));
+  expect(screen.queryByRole('radio', { name: '19:00 空きあり' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'この時刻で進む' })).toHaveProperty('disabled', true);
+  await act(async () => {
+    while (pendingGuests.length) pendingGuests.shift()!();
+  });
+  fireEvent.click(await screen.findByRole('radio', { name: '19:00 空きあり' }));
+  fireEvent.click(screen.getByRole('button', { name: 'この時刻で進む' }));
+  fireEvent.click(await screen.findByRole('button', { name: /見本コース/ }));
+  expect(screen.getByRole('button', { name: 'コースを選んで進む' })).toHaveProperty('disabled', true);
+  await act(async () => {
+    while (pendingCourse.length) pendingCourse.shift()!();
+  });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'コースを選んで進む' })).toHaveProperty('disabled', false));
+});
