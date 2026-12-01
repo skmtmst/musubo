@@ -113,7 +113,7 @@ export default function RoutingSection({ blocks, refs, routing, readOnly, stores
         <span className={styles.actions}>
           {value.enabled ? <Button variant="secondary" icon={<Play size={16} aria-hidden="true" />} onClick={() => { setTrying((v) => !v); previewSequence.current++; setAnswers({}); setPreview(null); setPreviewError('') }} aria-expanded={trying} aria-controls="routing-trial">試しに答える</Button> : null}
           {/* 確かめている間は押せない部品を置かず、確かめてから出す。 */}
-          {readOnly || (stores === 'checking' && !value.enabled) ? null : <Toggle label="答えで予約の行き先を分ける" checked={value.enabled} disabled={!value.enabled && stores !== 'single'} describedBy={storeNotice ? 'fe-routing-stores' : undefined} onChange={(enabled) => set({ enabled })} />}
+          {readOnly || (stores === 'checking' && !value.enabled) ? null : <Toggle size="toolbar" label="答えで予約の行き先を分ける" checked={value.enabled} disabled={!value.enabled && stores !== 'single'} describedBy={storeNotice ? 'fe-routing-stores' : undefined} onChange={(enabled) => set({ enabled })} />}
         </span>
       </div>
       {storeNotice ? <Notice id="fe-routing-stores" tone={storeNotice.tone}>{storeNotice.text}</Notice> : null}

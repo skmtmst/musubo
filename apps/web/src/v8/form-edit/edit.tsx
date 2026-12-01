@@ -308,24 +308,32 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
         const tagPath = selectedAccountId ? `/api/tags?lineAccountId=${encodeURIComponent(selectedAccountId)}` : '/api/tags'
         const accountFilter = selectedAccountId ? { accountId: selectedAccountId } : undefined
         setReferencesRestricted(false)
-        const permitMissing = async <T,>(request: Promise<T>): Promise<T | {success:true;data:never[]}> => request.catch((cause) => {
-          if (cause instanceof ApiError && cause.status === 403) { setReferencesRestricted(true); return {success:true,data:[]} }
-          throw cause
-        })
+        const permitMissing = async <T,>(request: Promise<T>): Promise<T | { restricted: true }> => {
+          try {
+            return await request
+          } catch (cause) {
+            if (cause instanceof ApiError && cause.status === 403) { setReferencesRestricted(true); return { restricted: true } }
+            throw cause
+          }
+        }
         const [tagRes, ffRes, scenarioRes, reminderRes, templateRes] = await Promise.all([
           permitMissing(fetchApi<{ success: boolean; data: Array<{ id: string; name: string }> }>(tagPath)),
-          permitMissing(selectedAccountId ? api.friendFields.list(selectedAccountId, undefined, { suppressFeatureDisabledEvent: true }) : Promise.resolve({ success: true as const, data: [] })),
+          permitMissing(selectedAccountId ? api.friendFields.list(selectedAccountId, undefined, { suppressFeatureDisabledEvent: true }) : Promise.resolve({ success: true as const, data: [] as never[] })),
           permitMissing(api.scenarios.list(accountFilter)),
           permitMissing(api.reminders.list(accountFilter)),
           permitMissing(api.templates.list(undefined, selectedAccountId ?? undefined)),
         ])
-        if(!tagRes.success || !ffRes.success || !scenarioRes.success || !reminderRes.success || !templateRes.success){setReferencesError(true);throw new Error('references unavailable')}
+        const rowsOf = <Item,>(res: { success: true; data: Item[] } | { success: false } | { success: boolean; data: Item[] } | { restricted: true }): Item[] => {
+          if ('restricted' in res) return []
+          if (!res.success) { setReferencesError(true); throw new Error('references unavailable') }
+          return res.data
+        }
         setRefs({
-          tags: tagRes.data.map((t) => ({ id: t.id, name: t.name })),
-          friendFields: ffRes.data.map((f) => ({ id: f.id, name: f.name, ecIsMaster: f.ecIsMaster })),
-          scenarios: scenarioRes.data.map((s) => ({ id: s.id, name: s.name })),
-          reminders: reminderRes.data.map((r) => ({ id: r.id, name: r.name })),
-          templates: templateRes.data.map((t) => ({ id: t.id, name: t.name, type: t.messageType })),
+          tags: rowsOf(tagRes).map((t) => ({ id: t.id, name: t.name })),
+          friendFields: rowsOf(ffRes).map((f) => ({ id: f.id, name: f.name, ecIsMaster: f.ecIsMaster })),
+          scenarios: rowsOf(scenarioRes).map((s) => ({ id: s.id, name: s.name })),
+          reminders: rowsOf(reminderRes).map((r) => ({ id: r.id, name: r.name })),
+          templates: rowsOf(templateRes).map((t) => ({ id: t.id, name: t.name, type: t.messageType })),
           bookingMenus: [],
           bookingGroups: [],
           bookingMenuStaff: {},
@@ -390,7 +398,7 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
       for (const menu of result.data.menus) routingMenuStaff[menu.id] = []
       for (const staff of result.data.staff) routingMenuStaff[staff.menuId]?.push({id:staff.id,name:staff.name})
       setRoutingRefs({key:JSON.stringify([selectedAccountId,id]), routingMenus:result.data.menus, routingMenuStaff, bookingGroups:result.data.groups, bookingGroupsError:false})
-    }).catch(() => { if (!cancelled) setRoutingRefs({key:JSON.stringify([selectedAccountId,id]),bookingGroups:[],bookingGroupsError:true}) })
+    }).catch(() => { if (!cancelled) setRoutingRefs({key:JSON.stringify([selectedAccountId,id]),bookingGroups:undefined,bookingGroupsError:true}) })
     return () => { cancelled = true }
   }, [host, selectedAccountId, id])
 

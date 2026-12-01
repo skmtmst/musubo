@@ -63,7 +63,7 @@ it('質問を切り替えても保存済みの行を消さない', async () => {
   routing={{enabled:true,rules:[{conditions:[{questionId:'q1',op:'is',value:'相談'}],target:{menuId:'m'}}],fallback:{menuId:'m'}}} onChange={onChange} />)
   fireEvent.click(screen.getByRole('button',{name:'分ける質問'}))
   fireEvent.click(screen.getByRole('radio',{name:'地域（1 つ選ぶ）'}))
-  fireEvent.click(screen.getByRole('button',{name:'選ぶ'}))
+  fireEvent.click(screen.getByRole('button',{name:'選択する'}))
   expect(onChange).not.toHaveBeenCalled()
   expect(screen.getByRole('button',{name:'1 行目の条件 1 の答え'})).toBeTruthy()
 })
@@ -77,7 +77,7 @@ it('行き先の担当に組を選び、担当者ではなく組のIDを保存�
   routing={{enabled:true,rules:[{conditions:[{questionId:'q',op:'is',value:'相談'}],target:{menuId:'m',staffId:'s'}}],fallback:{menuId:'m'}}} onChange={onChange} />)
   fireEvent.click(screen.getByRole('button',{name:'1 行目の担当'}))
   fireEvent.click(screen.getByRole('radio',{name:'組：相談担当'}))
-  fireEvent.click(screen.getByRole('button',{name:'選ぶ'}))
+  fireEvent.click(screen.getByRole('button',{name:'選択する'}))
   expect(onChange.mock.calls[0][0].rules[0].target).toEqual({menuId:'m',staffId:undefined,staffGroupId:'g'})
 })
 
@@ -131,7 +131,7 @@ it('答えが1つの質問には、同じ行へ2つ目の条件を足さず、�
   const pickQuestion=(name:string) => {
     fireEvent.click(screen.getByRole('button',{name:'分ける質問'}))
     fireEvent.click(screen.getByRole('radio',{name}))
-    fireEvent.click(screen.getByRole('button',{name:'選ぶ'}))
+    fireEvent.click(screen.getByRole('button',{name:'選択する'}))
   }
   const menuHasAdd=() => {
     fireEvent.click(screen.getByRole('button',{name:'1 行目のそのほかの操作'}))

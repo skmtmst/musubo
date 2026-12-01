@@ -1,5 +1,5 @@
-.head { --gap-m: 12px; display: flex; align-items: center; justify-content: space-between; gap: var(--gap-m); }
-.title { --gap2-8: 8px; display: inline-flex; align-items: center; gap: var(--gap2-8); }
+.head { --gap-m: 12px; display: flex; align-items: flex-start; justify-content: space-between; gap: var(--gap-m); }
+.title { --gap2-8: 8px; display: inline-flex; align-items: center; min-height: var(--control-h); gap: var(--gap2-8); }
 .h2 { margin: var(--tpl-layout-zero); font-size: var(--text-section); font-weight: 700; color: var(--color-ink); }
 .actions { --gap2-12: 12px; display: inline-flex; align-items: center; gap: var(--gap2-12); }
 .questionRow { --gap2-12: 12px; display: flex; align-items: center; gap: var(--gap2-12); flex-wrap: wrap; }
