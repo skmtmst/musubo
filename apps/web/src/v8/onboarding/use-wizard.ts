@@ -165,7 +165,7 @@ export function useWizard({ accountId, state, initialStep = 0, styleOnly = false
       if (choice === 'later' || choice === 'manual') { await saveStyleMode(choice); return }
       if (!choice) return
       if (styleOnly) {
-        if (choice === state.style) { onClose(false); return }
+        if (state.styleSelected && choice === state.style) { onClose(false); return }
         busyRef.current = true
         setBusy(true)
         setError('')

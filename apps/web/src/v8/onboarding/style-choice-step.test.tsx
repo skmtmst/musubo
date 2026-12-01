@@ -305,3 +305,42 @@ describe('今のスタイルが準備中のスタイルのとき', () => {
     await waitFor(() => expect(calls.save).toHaveBeenCalledExactlyOnceWith('a', { expectedVersion: 3, style: 'standard' }))
   })
 })
+
+describe('スタイル選択済みの6スタイルと未選択の店の初期表示・保存', () => {
+  it.each(['standard', 'restaurant', 'salon', 'consult', 'lesson', 'ec'] as const)(
+    '%s が保存済みの店は、そのスタイルが選ばれた状態で開き「まだ選んでいません」を出さない',
+    async style => {
+      const saved: StyleState = { ...pending, style, styleSelected: true, styleMode: 'configured', shouldPromptStyleSelection: false }
+      render(<StyleSetupWizard accountId="a" state={saved} styleOnly onClose={calls.closed} />)
+      expect(viewing()).toContain(styleLabel(style))
+      expect(screen.getByText(`選んでいるスタイル：${styleLabel(style)}`).getAttribute('role')).toBe('status')
+      expect(screen.queryByText('まだ選んでいません')).toBeNull()
+      expect(within(group()).getByRole('button', { name: `${styleLabel(style)}（選んでいます）` })).toBeTruthy()
+      const head = screen.getByRole('heading', { name: `${styleLabel(style)}でできること` }).parentElement!
+      expect(head.textContent).toContain('今のスタイル')
+      expect(screen.getByText('選んでいます')).toBeTruthy()
+      const saveButton = screen.getByRole('button', { name: '保存する' }) as HTMLButtonElement
+      expect(saveButton.disabled).toBe(false)
+      // 別タブを見ても選んでいるスタイル表示は変わらない
+      view(style === 'salon' ? 'standard' : 'salon')
+      expect(screen.getByText(`選んでいるスタイル：${styleLabel(style)}`).getAttribute('role')).toBe('status')
+      // 変更せず保存すると API を呼ばず閉じる
+      fireEvent.click(saveButton)
+      await waitFor(() => expect(calls.closed).toHaveBeenCalledExactlyOnceWith(false))
+      expect(calls.save).not.toHaveBeenCalled()
+    },
+  )
+
+  it('まだ決めていない店（style=standard・未選択）は「まだ選んでいません」を出し、標準を選んで保存すると保存 API を呼ぶ', async () => {
+    render(<StyleSetupWizard accountId="a" state={pending} styleOnly onClose={calls.closed} />)
+    expect(screen.getByText('まだ選んでいません').getAttribute('role')).toBe('status')
+    expect(within(group()).queryByRole('button', { name: /（選んでいます）/ })).toBeNull()
+    expect((screen.getByRole('button', { name: '保存する' }) as HTMLButtonElement).disabled).toBe(true)
+    view('standard')
+    fireEvent.click(chooseButton())
+    expect(screen.getByText('選んでいるスタイル：標準').getAttribute('role')).toBe('status')
+    fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+    await waitFor(() => expect(calls.save).toHaveBeenCalledExactlyOnceWith('a', { expectedVersion: 3, style: 'standard' }))
+    await waitFor(() => expect(calls.closed).toHaveBeenCalledExactlyOnceWith(true))
+  })
+})
