@@ -128,6 +128,11 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
   listFilterKeyRef.current = listFilterKey
 
   const chatListRequestRef = useRef(0)
+  const pendingReads = useRef(new Map<string, object>())
+  const readClock = useRef(0)
+  const readVersions = useRef(new Map<string, number>())
+  useEffect(() => { pendingReads.current.clear(); readVersions.current.clear() }, [selectedAccountId])
+  const maskPendingReads = useCallback((rows: Chat[], startedAt: number) => rows.map(row => pendingReads.current.has(row.id) || (readVersions.current.get(row.id) ?? 0) > startedAt ? {...row,isUnread:false,unreadCount:0} : row).filter(row => !unreadOnly || row.isUnread), [unreadOnly])
 
   const emailListRequestRef = useRef(0)
 
@@ -235,6 +240,7 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
 
   const loadChats = useCallback(async () => {
     const requestId = ++chatListRequestRef.current
+    const startedAt = readClock.current
     nextCursorRef.current = null
     extraPagesLoadedRef.current = false
     setHasMoreChats(false)
@@ -248,7 +254,7 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
       if (listFilterKeyRef.current !== listFilterKey || chatListRequestRef.current !== requestId) return
       if (chatRes.success) {
         setChatListFailed(false)
-        const rows = chatRes.data
+        const rows = maskPendingReads(chatRes.data, startedAt)
         setChats(rows)
         const last = rows[rows.length - 1]
         nextCursorRef.current = toListCursor(last)
@@ -268,7 +274,7 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
         setLoading(false)
       }
     }
-  }, [buildListParams, listFilterKey, setError, CHAT_PAGE_SIZE, setChats])
+  }, [buildListParams, listFilterKey, setError, CHAT_PAGE_SIZE, setChats, maskPendingReads])
 
   // 「さらに読み込む」— サーバ由来カーソルの続きを取得して末尾に追加する。
   // 楽観更新との競合に備えて既存 id は除外し、重複表示を防ぐ。
@@ -281,12 +287,13 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
     }
     setLoadingMore(true)
     const requestId = chatListRequestRef.current
+    const startedAt = readClock.current
     try {
       // #625: 応答なしの要求は時間切れの失敗にし、読み込み中を残さない。
       const chatRes = await withRequestTimeout(api.chats.list(buildListParams(cursor)))
       if (listFilterKeyRef.current !== listFilterKey || chatListRequestRef.current !== requestId) return
       if (chatRes.success) {
-        const rows = chatRes.data
+        const rows = maskPendingReads(chatRes.data, startedAt)
         setChats((prev) => {
           const seen = new Set(prev.map((c) => c.id))
           return [...prev, ...rows.filter((r) => !seen.has(r.id))]
@@ -302,7 +309,7 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
     } finally {
       if (listFilterKeyRef.current === listFilterKey && chatListRequestRef.current === requestId) setLoadingMore(false)
     }
-  }, [loadingMore, buildListParams, listFilterKey, setError, CHAT_PAGE_SIZE, setChats])
+  }, [loadingMore, buildListParams, listFilterKey, setError, CHAT_PAGE_SIZE, setChats, maskPendingReads])
 
   // Keep refs in sync so setChats updater can read the latest filter without stale closure
   useEffect(() => { statusFilterRef.current = statusFilter }, [statusFilter])
@@ -313,17 +320,18 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
 
   const loadChatsQuietly = useCallback(async (): Promise<boolean> => {
     const requestId = ++listPollRequestRef.current
+    const startedAt = readClock.current
     try {
       const res = await api.chats.list(buildListParams(null))
       if (listPollRequestRef.current !== requestId) return true
       if (listFilterKeyRef.current !== listFilterKey) return true
       if (!res.success) return false
-      const rows = res.data
+      const rows = maskPendingReads(res.data, startedAt)
       setChats((prev) => {
         const freshIds = new Set(rows.map((row) => row.id))
         const merged = rows.slice()
         // 「さらに読み込む」で足した分は一覧の下に残す。
-        for (const chat of prev) if (!freshIds.has(chat.id)) merged.push(chat)
+        for (const chat of prev) if (!freshIds.has(chat.id) && (!unreadOnly || chat.isUnread)) merged.push(chat)
         return merged
       })
       // 足したページがある間は、続きの起点（カーソル）と「続きがあるか」を守る。
@@ -337,7 +345,7 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
     } catch {
       return false
     }
-  }, [buildListParams, listFilterKey, CHAT_PAGE_SIZE, setChats])
+  }, [buildListParams, listFilterKey, CHAT_PAGE_SIZE, setChats, maskPendingReads, unreadOnly])
 
   useEffect(() => {
     loadChats()
@@ -351,5 +359,20 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
     window.addEventListener(UNANSWERED_REFRESH_EVENT, refresh)
     return () => window.removeEventListener(UNANSWERED_REFRESH_EVENT, refresh)
   }, [loadChats, loadEmails])
-  return { chats, setChats, emailItems, setEmailItems, emailError, emailLoading, debouncedNameQuery, setDebouncedNameQuery, statusFilterRef, loading, chatListFailed, loadingMore, hasMoreChats, listScrollRef, slaEnabled, overdueTotal, setSlaReload, listFilterKey, chatListCompletedKey, emailListCompletedKey, loadingMoreEmails, hasMoreEmails, loadEmails, loadChats, loadMoreChats, loadChatsQuietly }
+  const latestLoadChats = useRef(loadChats)
+  const latestLoadChatsQuietly = useRef(loadChatsQuietly)
+  latestLoadChats.current = loadChats
+  latestLoadChatsQuietly.current = loadChatsQuietly
+  const beginChatRead = (id: string) => {
+    const token = {}; pendingReads.current.set(id,token)
+    listPollRequestRef.current++
+    setChats(previous => unreadOnly ? previous.filter(row => row.id !== id) : previous.map(row => row.id === id ? {...row,isUnread:false,unreadCount:0} : row))
+    return (success = true) => {
+      if (pendingReads.current.get(id) !== token) return
+      pendingReads.current.delete(id)
+      if (success) { readVersions.current.set(id, ++readClock.current); void latestLoadChatsQuietly.current() }
+      else void latestLoadChats.current()
+    }
+  }
+  return { beginChatRead, chats, setChats, emailItems, setEmailItems, emailError, emailLoading, debouncedNameQuery, setDebouncedNameQuery, statusFilterRef, loading, chatListFailed, loadingMore, hasMoreChats, listScrollRef, slaEnabled, overdueTotal, setSlaReload, listFilterKey, chatListCompletedKey, emailListCompletedKey, loadingMoreEmails, hasMoreEmails, loadEmails, loadChats, loadMoreChats, loadChatsQuietly }
 }
