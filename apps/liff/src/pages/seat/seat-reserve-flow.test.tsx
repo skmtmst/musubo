@@ -111,19 +111,21 @@ describe('席の予約の流れ', () => {
       success: true, data: [{ id: 'course', name: '季節のコース', price: 8800, durationMinutes: 120, allergens: [] }],
     });
     open();
-    fireEvent.click(await screen.findByRole('button', { name: /コース：席のみ/ }));
-    fireEvent.click(await screen.findByRole('radio', { name: /季節のコース/ }));
-    fireEvent.click(screen.getByRole('button', { name: '人数を増やす' }));
+    fireEvent.click(await screen.findByRole('radio', { name: '3名' }));
     fireEvent.click(await screen.findByRole('radio', { name: '19:00 空きあり' }));
-    fireEvent.click(screen.getByRole('button', { name: 'メニューを見る' }));
+    fireEvent.click(screen.getByRole('button', { name: 'この時刻で進む' }));
+    fireEvent.click(await screen.findByRole('button', { name: /季節のコース/ }));
+    fireEvent.click(screen.getByRole('button', { name: /日時を選び直す/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'メニューを見る' }));
     expect(await screen.findByText('メニューは準備中です')).toBeTruthy();
     expect(seat.menu).toHaveBeenCalledWith({ storeId: 'st' });
     expect(screen.queryByRole('link', { name: '席を予約する' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '予約に戻る' }));
-    expect(screen.getByText('3名')).toBeTruthy();
+    expect(screen.getByRole('radio', { name: '3名' }).getAttribute('aria-checked')).toBe('true');
     expect(screen.getByRole('radio', { name: '19:00 空きあり' }).getAttribute('aria-checked')).toBe('true');
-    expect(screen.getByRole('button', { name: /コース：季節のコース/ })).toBeTruthy();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'メニューを見る' }));
+    fireEvent.click(screen.getByRole('button', { name: 'この時刻で進む' }));
+    expect((await screen.findByRole('button', { name: /季節のコース/ })).getAttribute('aria-pressed')).toBe('true');
   });
 
   it('時刻を選ぶと仮押さえし、返った版で確定して受け付けましたへ進む', async () => {
