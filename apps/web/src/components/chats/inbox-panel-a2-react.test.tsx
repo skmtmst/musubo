@@ -156,6 +156,12 @@ afterEach(async () => {
 })
 
 describe('受信箱A-2 右の欄でその場で直す', () => {
+  it('対応状況を共通バッジで表示する', async () => {
+    await renderPanel()
+    const badge = host.querySelector('[data-customer-info-panel] [data-design-node="xRvDB"][data-tone="danger"]')
+    expect(badge?.textContent).toContain('未対応')
+  })
+
   it('タグは選ぶ窓で選んだ物だけを付け、今あるタグは送り直さない', async () => {
     await renderPanel()
     await act(async () => { host.querySelector<HTMLButtonElement>('section[aria-label="タグ"] button[aria-controls="inbox-panel-tag-picker"]')!.click() })
