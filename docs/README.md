@@ -1,5 +1,5 @@
 > 文書：目的別の文書入口｜区分：今の説明｜最終確認：2026-10-19（日本時間）
-- [検証環境の見回りで見つかった3件の修正履歴](release-log/unreleased/staging-findings.md)
+- [検証環境の見回りで見つかった3件の修正履歴](release-log/unreleased/326-kenta-staging-findings.md)
 - [復元・再試行の修正履歴](release-log/unreleased/287-kenta-qa-fix-08-empty-post-1129.md)
 - [紹介案件の公開停止の修正履歴](release-log/unreleased/281-kenta-qa-fix-01-1129.md)
 - [店ごとの AI を常にオンにした反映履歴](release-log/unreleased/277-kenta-ai-always-on-1128.md)
