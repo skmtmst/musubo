@@ -287,7 +287,7 @@ const STATUS_ORDER = SUPPORT_STATUS_ORDER
 export function StatusDropdown({
   value,
   onChange,
-  ariaLabel = '対応状況を変える',
+  ariaLabel = '対応状況を変更する',
 }: {
   value: ChatStatus
   onChange: (next: ChatStatus) => void

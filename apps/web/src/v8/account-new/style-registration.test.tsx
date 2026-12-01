@@ -52,7 +52,7 @@ it('登録再開中のスタイル選択はページ移動を確認し、編集�
 it('読み込んだ保存済みスタイルだけでは未保存の確認を出さない', async () => {
   net.get.mockResolvedValueOnce({ success: true, data: { style: 'lesson', styleSelected: true, version: 4 } })
   render(<AccountRegisterV8 />)
-  await screen.findByText('LINEアカウントの登録が完了しました')
+  await screen.findByText('登録が完了しました')
   const event = new Event('beforeunload', { cancelable: true })
   window.dispatchEvent(event)
   expect(event.defaultPrevented).toBe(false)
@@ -72,6 +72,7 @@ it('選択窓を閉じても下書きを保ち、ページ移動を確認する'
 it('登録を再開したアカウントの店名を見本へ渡す', async () => {
   render(<AccountRegisterV8 />)
   const dialog = await screen.findByRole('dialog', { name: '使い方のスタイルを選ぶ' })
+  /* 見本は動画を先に出す。動画を読めないときのスマホの見本に、店名が入ることを確かめる。 */
   fireEvent.error(dialog.querySelector('video')!)
   await waitFor(() => expect(dialog.querySelector('[data-pane="phone"]')?.textContent).toContain('登録した教室'))
   expect(dialog.querySelector('[data-pane="phone"]')?.textContent).not.toContain('店名未取得')
@@ -84,24 +85,29 @@ it('飲食店を選び、同じアカウントへ保存して登録をやり直�
   const dialog = await screen.findByRole('dialog', { name: '使い方のスタイルを選ぶ' })
   expect(dialog.querySelectorAll('[data-style-switcher]')).toHaveLength(1)
   expect(dialog.querySelector('[data-window-body]')?.contains(dialog.querySelector('[data-style-switcher]'))).toBe(false)
-  const next = within(dialog).getByRole('button', { name: /で次へ$/ }) as HTMLButtonElement
-  expect(next.disabled).toBe(false)
+  const next = within(dialog).getByRole('button', { name: '次へ' }) as HTMLButtonElement
+  expect(next.disabled).toBe(true)
+  fireEvent.click(within(dialog).getByRole('button', { name: 'このスタイルにする' }))
+  await waitFor(() => expect(next.disabled).toBe(false))
   fireEvent.click(next)
-  await screen.findByText('LINEアカウントの登録が完了しました')
+  await screen.findByText('登録が完了しました')
   expect(screen.queryByRole('dialog', { name: '最初のリッチメニューを選ぶ' })).toBeNull()
   expect(net.starterSet).not.toHaveBeenCalled()
   expect(net.save).toHaveBeenCalledExactlyOnceWith('created-account', { expectedVersion: 0, style: 'restaurant', answers: { image: { mode: 'later' } } }, true)
   expect(sessionStorage.getItem(REGISTRATION_STYLE_KEY)).toBe('created-account')
-  expect(screen.getByRole('link', { name: '管理画面へ' }).getAttribute('href')).toBe('/hq')
+  expect(screen.getByRole('link', { name: '管理画面を開く' }).getAttribute('href')).toBe('/hq')
 })
 
-it.each(ACCOUNT_STYLES.filter(style => style !== 'restaurant'))('%sの未保存の選択を復元し保存する', async style => {
+it.each(ACCOUNT_STYLES.filter(style => style !== 'restaurant'))('%sの未保存の選択から再開しても、そのスタイルは選べない', async style => {
   rememberRegistrationPresentation(registrationPresentationKey(REGISTRATION_STYLE_KEY, 'created-account'), { choice: style, viewing: style })
   render(<AccountRegisterV8 />)
   const dialog = within(await screen.findByRole('dialog', { name: '使い方のスタイルを選ぶ' }))
-  expect(dialog.getByRole('heading', { name: `${STYLE_EXPERIENCE_SCRIPT.styles[style].label}でできること` })).toBeTruthy()
-  fireEvent.click(dialog.getByRole('button', { name: /で次へ$/ }))
-  await waitFor(() => expect(net.save).toHaveBeenCalledWith('created-account', expect.objectContaining({ style }), true))
+  const unavailable = dialog.getByRole('button', { name: STYLE_EXPERIENCE_SCRIPT.styles[style].label })
+  expect(unavailable).toHaveProperty('disabled', true)
+  fireEvent.click(unavailable)
+  expect(dialog.getByRole('heading', { name: '飲食店でできること' })).toBeTruthy()
+  expect(dialog.getByRole('button', { name: '次へ' })).toHaveProperty('disabled', true)
+  expect(net.save).not.toHaveBeenCalled()
 })
 
 it('保存済みの使い方があれば登録完了を復元し、メニューの設定も保存し直さない', async () => {
@@ -110,7 +116,7 @@ it('保存済みの使い方があれば登録完了を復元し、メニュー�
     answers: { image: { mode: 'configured', value: 'existing', resourceId: 'saved-menu' } },
   } })
   render(<AccountRegisterV8 />)
-  await screen.findByText('LINEアカウントの登録が完了しました')
+  await screen.findByText('登録が完了しました')
   expect(net.save).not.toHaveBeenCalled()
   expect(screen.queryByRole('dialog', { name: '最初のリッチメニューを選ぶ' })).toBeNull()
 })
@@ -120,14 +126,14 @@ it('保存失敗では完了にせず、同じ選択と作成済みIDで再試�
   render(<AccountRegisterV8 />)
   const dialog = await screen.findByRole('dialog', { name: '使い方のスタイルを選ぶ' })
   fireEvent.click(within(dialog).getByRole('button', { name: 'このスタイルにする' }))
-  const save = within(dialog).getByRole('button', { name: /で次へ$/ })
+  const save = within(dialog).getByRole('button', { name: '次へ' })
   await waitFor(() => expect((save as HTMLButtonElement).disabled).toBe(false))
   fireEvent.click(save)
   await screen.findByText('使い方を確認・保存できませんでした')
   expect(screen.queryByText('使い方を保存しました')).toBeNull()
   expect(within(dialog).getByRole('button', { name: '飲食店（選んでいます）' })).toBeTruthy()
   fireEvent.click(save)
-  await screen.findByText('LINEアカウントの登録が完了しました')
+  await screen.findByText('登録が完了しました')
   expect(net.save.mock.calls.map(call => call[0])).toEqual(['created-account', 'created-account'])
 })
 
@@ -137,7 +143,7 @@ it('取得失敗を標準へ戻さず、再読込後も保存済みの業種を�
   await screen.findByText('使い方を確認・保存できませんでした')
   expect(screen.queryByRole('dialog', { name: '使い方のスタイルを選ぶ' })).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: /もう一度読み込む/ }))
-  await screen.findByText('LINEアカウントの登録が完了しました')
+  await screen.findByText('登録が完了しました')
   expect(net.save).not.toHaveBeenCalled()
 })
 
@@ -145,22 +151,23 @@ it('スタイルが未選択の登録再開では、窓を閉じても保留を�
   sessionStorage.setItem(REGISTRATION_STYLE_KEY, 'created-account')
   render(<AccountRegisterV8 />)
   const dialog = await screen.findByRole('dialog', { name: '使い方のスタイルを選ぶ' })
-  expect((within(dialog).getByRole('button', { name: /で次へ$/ }) as HTMLButtonElement).disabled).toBe(false)
+  expect((within(dialog).getByRole('button', { name: '次へ' }) as HTMLButtonElement).disabled).toBe(true)
   expect(within(dialog).queryByRole('button', { name: 'あとで設定する' })).toBeNull()
   fireEvent.click(within(dialog).getByRole('button', { name: '閉じる' }))
   expect(screen.queryByRole('button', { name: 'あとで設定する' })).toBeNull()
   expect(net.save).not.toHaveBeenCalled()
   expect(sessionStorage.getItem(REGISTRATION_STYLE_KEY)).toBe('created-account')
   const stickyBar = document.querySelector<HTMLElement>('[data-shared-part="sticky-bar"]')!
-  fireEvent.click(within(stickyBar).getByRole('button', { name: 'スタイルを選ぶ' }))
+  fireEvent.click(within(stickyBar).getByRole('button', { name: 'スタイルを選択する' }))
   expect(screen.getByRole('dialog', { name: '使い方のスタイルを選ぶ' })).toBeTruthy()
 })
 
-it('見本を切り替えただけでは保存せず、次へで進める', async () => {
+it('見本を切り替えただけでは未選択と示し、選ぶ操作を案内する', async () => {
   render(<AccountRegisterV8 />)
   const dialog = await screen.findByRole('dialog', { name: '使い方のスタイルを選ぶ' })
   fireEvent.click(within(dialog).getByRole('button', { name: '飲食店' }))
-  const next = within(dialog).getByRole('button', { name: /で次へ$/ }) as HTMLButtonElement
-  expect(next.disabled).toBe(false)
+  const next = within(dialog).getByRole('button', { name: '次へ' }) as HTMLButtonElement
+  expect(next.disabled).toBe(true)
+  expect(next.getAttribute('aria-description')).toBe('「このスタイルにする」を押して選んでください')
   expect(net.save).not.toHaveBeenCalled()
 })

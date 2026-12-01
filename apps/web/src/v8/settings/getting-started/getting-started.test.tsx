@@ -230,7 +230,7 @@ it('保存後の再確認中は札の数を保ったまま、はじめの設定�
       <GettingStarted />
     </GuideSharedProvider>,
   )
-  expect(screen.getByRole('link', { name: '開店準備 3/6。はじめの設定を開く' })).toBeTruthy()
+  expect(screen.getByRole('link', { name: '開店準備 3/6。開店準備を開く' })).toBeTruthy()
   expect(screen.queryByRole('table', { name: 'はじめの設定の順路' })).toBeNull()
 
   state.revalidating = false
@@ -240,7 +240,7 @@ it('保存後の再確認中は札の数を保ったまま、はじめの設定�
       <GettingStarted />
     </GuideSharedProvider>,
   )
-  expect(screen.getByRole('link', { name: '開店準備 4/6。はじめの設定を開く' })).toBeTruthy()
+  expect(screen.getByRole('link', { name: '開店準備 4/6。開店準備を開く' })).toBeTruthy()
   expect(screen.getByRole('table', { name: 'はじめの設定の順路' })).toBeTruthy()
 })
 
@@ -256,7 +256,7 @@ it('保存後の読み直しが失敗したとき、上の帯の札は直前の�
     </GuideSharedProvider>,
   )
   /* 上の帯の札は直前の数を維持する */
-  expect(screen.getByRole('link', { name: '開店準備 3/6。はじめの設定を開く' })).toBeTruthy()
+  expect(screen.getByRole('link', { name: '開店準備 3/6。開店準備を開く' })).toBeTruthy()
   /* 一覧は古い「済み」の表を出さず、エラーと［もう一度読み込む］を出す */
   expect(screen.queryByRole('table', { name: 'はじめの設定の順路' })).toBeNull()
   expect(screen.queryByText(/\d+ \/ \d+ 済み/)).toBeNull()
@@ -273,7 +273,7 @@ it('保存後の読み直しが失敗したとき、上の帯の札は直前の�
       <GettingStarted />
     </GuideSharedProvider>,
   )
-  expect(screen.getByRole('link', { name: '開店準備 2/6。はじめの設定を開く' })).toBeTruthy()
+  expect(screen.getByRole('link', { name: '開店準備 2/6。開店準備を開く' })).toBeTruthy()
   expect(screen.getByRole('table', { name: 'はじめの設定の順路' })).toBeTruthy()
 })
 

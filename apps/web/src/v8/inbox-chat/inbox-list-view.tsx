@@ -1,4 +1,5 @@
 'use client'
+import { SAVED_VIEWS_LOAD_ERROR } from './use-inbox-saved-views'
 import { RefreshCover } from '@/components/shared/refresh-cover'
 import { formatNumber } from '@/lib/format'
 import ChatListWindow, { type ChatListWindowItem } from '@/components/chats/chat-list-window';
@@ -116,6 +117,14 @@ export default function InboxList({ unreadOnly, selectedChatId, selectedThreadId
   const filterButtonRef = useRef<HTMLButtonElement>(null)
   const sortButtonRef = useRef<HTMLButtonElement>(null)
   const savedSearchRef = useRef<HTMLDivElement>(null)
+  const [, setClock] = useState(() => Date.now())
+  const clock = Date.now()
+  useEffect(() => {
+    const refreshClock = () => { if (document.visibilityState === 'visible') setClock(Date.now()) }
+    const timer = window.setInterval(refreshClock, 60_000)
+    document.addEventListener('visibilitychange', refreshClock)
+    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', refreshClock) }
+  }, [])
   useEffect(() => {
     if (!savedViewsOpen) return
     const onKeyDown = (event: KeyboardEvent) => {
@@ -182,7 +191,7 @@ export default function InboxList({ unreadOnly, selectedChatId, selectedThreadId
             <SavedSearchMenuSurface data-saved-views-panel>
               <p className="text-ink text-sm font-bold">保存した検索</p>
               <div className="mt-3 space-y-1">
-                {savedViews.length === 0 ? (
+                {savedViews.length === 0 ? savedViewError === SAVED_VIEWS_LOAD_ERROR ? null : (
                   <p className="bg-canvas-sunken text-ink-faint rounded-control px-3 py-3 text-xs">
                     まだ保存した検索はありません。
                   </p>
@@ -253,6 +262,7 @@ export default function InboxList({ unreadOnly, selectedChatId, selectedThreadId
                   今の条件を保存する
                 </Button>
                 {savedViewError && <p className="mt-1.5 text-xs text-danger">{savedViewError}</p>}
+                {savedViewError === SAVED_VIEWS_LOAD_ERROR ? <Button variant="text" onClick={() => void loadSavedViews()}>もう一度読み込む</Button> : null}
               </div>
             </SavedSearchMenuSurface>
           </MenuPortal>
@@ -479,7 +489,7 @@ export default function InboxList({ unreadOnly, selectedChatId, selectedThreadId
                           </div>
                         </div>
                         <div className={styles.rowAside}>
-                          <span className={styles.rowTime} data-unread={item.isUnread || undefined} title={formatListRecentTitle(item.lastIncomingAt) || undefined}>{formatListRecent(item.lastIncomingAt)}</span>
+                          <span className={styles.rowTime} data-unread={item.isUnread || undefined} title={formatListRecentTitle(item.lastIncomingAt, { now: clock }) || undefined}>{formatListRecent(item.lastIncomingAt, { now: clock })}</span>
                         </div>
                       </div>
                     </div>
@@ -564,7 +574,7 @@ export default function InboxList({ unreadOnly, selectedChatId, selectedThreadId
                             </div>
                           </div>
                           <div className={styles.rowAside}>
-                            <span className={styles.rowTime} data-unread={chat.isUnread || undefined} title={[formatListRecentTitle(chat.lastMessageAt), waitingLabel].filter(Boolean).join('・') || undefined}>{formatListRecent(chat.lastMessageAt)}</span>
+                            <span className={styles.rowTime} data-unread={chat.isUnread || undefined} title={[formatListRecentTitle(chat.lastMessageAt, { now: clock }), waitingLabel].filter(Boolean).join('・') || undefined}>{formatListRecent(chat.lastMessageAt, { now: clock })}</span>
                             <StatusBadge data-status-pill="" tone={SUPPORT_STATUS_TONES[chat.status]}>{STATUS_WORD[chat.status]}</StatusBadge>
                             <SlaBadge fields={chat as ChatSlaFields} now={Date.now()} />
                           </div>

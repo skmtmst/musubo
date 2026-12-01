@@ -44,7 +44,7 @@ import { formatDurationMinutes } from '@/lib/format-duration'
 import { datetimeLocalJstToUtcIso } from '@/lib/jst-datetime'
 import { canManageRole, useStaffRole } from '@/lib/staff-role'
 import { restaurantTestApi, type RestaurantMenuItem } from '@/lib/restaurant-test-api'
-import { MenuPaymentFields, PaymentConflictError, PaymentSideCard, useMenuPayment } from '@/v8/booking-payments/public/menu-payment/index'
+import { MenuPaymentFields, PaymentConflictError, PaymentSideCard, PaymentUnconnectedSideCard, useMenuPayment } from '@/v8/booking-payments/public/menu-payment/index'
 import { emitGuideSignal, guideProcedureTotal } from '@/v8/onboarding/public/guide-overlay/index'
 import { useSharedGuide } from '@/v8/onboarding/public/guide-shared/index'
 import styles from './edit.module.css'
@@ -315,10 +315,10 @@ function MenuEditBody() {
 
   const side = useMemo(() => (
     <div className={styles.side}>
-      <PaymentSideCard title="決済をつないでいない店のとき">「お支払い」の段は出さず、この 1 行だけ出します（押せない形にしない）。</PaymentSideCard>
+      {course ? <PaymentUnconnectedSideCard unit="コース" saved={Boolean(editing)} /> : null}
       <PaymentSideCard title="お客さまの見え方">予約の 5 段目に「お支払い」が出て、Stripe の支払いページへ進みます。払い終わると予約が決まります。払われないと仮の予約は取り消します。</PaymentSideCard>
     </div>
-  ), [])
+  ), [course, editing])
 
   if (!selectedAccountId) return <ListState kind="empty" title="アカウントを選択してください。" />
   if (state === 'loading') return <ListState kind="loading" title="メニューを読み込んでいます" />

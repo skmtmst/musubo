@@ -2,10 +2,10 @@
 import { useListUrlValue } from '@/components/shared/list-url-state'
 import { Download } from 'lucide-react'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, type OpsAuditRow } from '@/lib/api'
 import { formatNumber, formatDate as polishFormatDate } from '@/lib/format'
-import { AUDIT_ACTION_LABEL, formatDateTime, opsCall } from '@/components/ops/ops-ui'
+import { AUDIT_ACTION_LABEL, auditActionLabel, auditActionTitle, formatDateTime, opsCall } from '@/components/ops/ops-ui'
 import Button from '@/components/shared/button'
 import DateField from '@/components/shared/date-field'
 import { Tabs } from '@/components/shared/tabs'
@@ -58,8 +58,12 @@ const ACTION_WORD: Record<string, string> = {
 
 function actionWord(action: string): string {
   const word = Object.prototype.hasOwnProperty.call(ACTION_WORD, action) ? ACTION_WORD[action] : undefined
-  const fallback = Object.prototype.hasOwnProperty.call(AUDIT_ACTION_LABEL, action) ? AUDIT_ACTION_LABEL[action]?.label : undefined
-  return word ?? fallback ?? action
+  return word ?? auditActionLabel(action)
+}
+
+/** 吹き出し。対応表に無い操作だけ、運営が調べられるよう内部の名前を添える。 */
+function actionTitle(action: string): string {
+  return auditActionTitle(action, actionWord(action))
 }
 
 /** 短い日時（10/1 15:20 の形）。 */
@@ -78,23 +82,40 @@ export default function OpsAuditV8() {
   const [page, setPage] = useListUrlValue('page', 1)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [errorSource, setErrorSource] = useState<'load' | 'export' | null>(null)
+  const [loadFailure, setLoadFailure] = useState<unknown>(null)
   const [exporting, setExporting] = useState(false)
   const [exportNote, setExportNote] = useState('')
+  const requestSeq = useRef(0)
 
   const counts = useAuditCounts(from, to, FILTERS)
   const actionsFor = (key: string) => FILTERS.find((f) => f.key === key)?.actions || undefined
 
   const load = useCallback(async () => {
+    const seq = ++requestSeq.current
     setLoading(true)
     setError('')
+    setErrorSource(null)
+    setLoadFailure(null)
     const res = await opsCall(api.ops.audit({ action: actionsFor(filter), from: from || undefined, to: to ? `${to}T23:59:59` : undefined, limit: PAGE, offset: (page - 1) * PAGE }))
+    if (seq !== requestSeq.current) return
     setLoading(false)
-    if (!res.success) { setError(res.error || '読み込めませんでした'); return }
+    if (!res.success) {
+      const message = res.error || '読み込めませんでした'
+      setError(message)
+      setErrorSource('load')
+      setLoadFailure(new Error(message))
+      return
+    }
     setRows(res.data)
     setTotal(res.total)
   }, [filter, from, to, page])
 
-  useEffect(() => { setEntry(null); void load() }, [load])
+  useEffect(() => {
+    setEntry(null)
+    void load()
+    return () => { requestSeq.current += 1 }
+  }, [load])
 
   const exportCsv = async () => {
     setExporting(true)
@@ -104,7 +125,7 @@ export default function OpsAuditV8() {
     let truncated = false
     for (let offset = 0; ; offset += CSV_PAGE) {
       const res = await opsCall(api.ops.audit({ action: actionsFor(filter), from: from || undefined, to: to ? `${to}T23:59:59` : undefined, limit: CSV_PAGE, offset }))
-      if (!res.success) { setError(res.error || '書き出せませんでした'); setExporting(false); return }
+      if (!res.success) { setError(res.error || '書き出せませんでした'); setErrorSource('export'); setExporting(false); return }
       collected.push(...res.data)
       expected = res.total
       if (res.data.length < CSV_PAGE || collected.length >= res.total) break
@@ -154,13 +175,21 @@ export default function OpsAuditV8() {
         </div>
 
         {exportNote ? <p role="status" className={parts.status}>{exportNote}</p> : null}
-        {error && rows.length > 0 ? <Notice tone="danger" className={parts.alertNoticePlacement} >{error}</Notice> : null}
+        {error && rows.length > 0 ? (
+          <Notice
+            tone="danger"
+            className={parts.alertNoticePlacement}
+            action={errorSource === 'load' ? <Button variant="text" size="inline" onClick={() => void load()} disabled={loading} busy={loading}>もう一度読み込む</Button> : undefined}
+          >
+            {error}
+          </Notice>
+        ) : null}
 
         {loading && rows.length === 0 ? (
           <ListState permissionScope="hq" kind="loading" title="記録を読み込んでいます" />
         ) : error && rows.length === 0 ? (
           <div className={parts.panel}>
-            <ListState permissionScope="hq" kind="error" title="記録を表示できませんでした" description={error} onRetry={() => void load()} />
+            <ListState permissionScope="hq" kind="error" title="記録を表示できませんでした" error={loadFailure} description={error} onRetry={() => void load()} />
           </div>
         ) : rows.length === 0 ? (
           <div className={parts.panel}>
@@ -174,7 +203,7 @@ export default function OpsAuditV8() {
               <Tr key={row.id}>
                 <Td title={formatDateTime(row.created_at)} className={styles.atCell}>{shortDateTime(row.created_at)}</Td>
                 <Td><TruncatedText value={row.staff_name ?? ''} /></Td>
-                <Td><RowNameButton title={actionWord(row.action)} onClick={() => setEntry({ occurredAt: row.created_at, target: row.tenant_name ?? '運営全体', status: actionWord(row.action), reason: row.reason ?? '理由の記録なし' })}>{actionWord(row.action)}</RowNameButton></Td>
+                <Td><RowNameButton title={actionTitle(row.action)} onClick={() => setEntry({ occurredAt: row.created_at, target: row.tenant_name ?? '運営全体', status: actionTitle(row.action), reason: row.reason ?? '理由の記録なし' })}>{actionWord(row.action)}</RowNameButton></Td>
                 <Td title={row.tenant_name ?? ''}><TruncatedText value={row.tenant_name ?? emptyValue('unknown')} /></Td>
                 <Td grow title={`${row.reason ?? ''}・IP ${row.ip ?? '—'}・${row.visible_to_tenant ? '契約先に表示' : '運営のみ'}`}><TruncatedText value={row.reason ?? emptyValue('unknown')} /></Td>
               </Tr>

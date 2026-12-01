@@ -23,6 +23,7 @@ import { ReservationFormRepairNotices, setupSummary } from '@/v8/onboarding/publ
 import ListState from '@/components/shared/list-state'
 import { useStyleSetup } from '@/v8/onboarding/public/use-style-setup/index'
 import { useSetupWizard } from '@/v8/onboarding/public/setup-wizard/index'
+import { StyleChangeInline } from '@/v8/onboarding/public/style-entry/index'
 import type { AccountStyle, DashboardCardId } from '@line-crm/shared'
 import { Calendar,Image as ImageIcon,Inbox,Package,Plus,SlidersHorizontal } from 'lucide-react'
 import dynamic from 'next/dynamic'
@@ -30,7 +31,7 @@ import { Fragment,useState,type ReactNode } from 'react'
 import { canEditDashboardLayout,greeting,headline } from './dashboard-heading'
 import styles from './dashboard.module.css'
 import { FirstStepsCard,FirstStepsFeedback,summarizeFirstSteps,useFirstSteps } from './first-steps'
-import { isFirstStepsComplete } from './first-steps-model'
+import { isFirstStepsComplete, shouldKeepFirstStepsVisible } from './first-steps-model'
 import { FirstRunDoneDialog } from './first-run-done'
 import { FirstRunPopup, useFirstRunPopup } from './first-run-popup'
 import { StarterRetryNotice, starterRetryVisible, useStarterRetryResult } from './starter-retry'
@@ -358,7 +359,7 @@ export default function DashboardV8({ usageStyle, accountStyle = usageStyle ?? '
       onChanged={() => { start.reload(); setup.reload() }} />
   ) : null
   const onboardingSummary = start.summary ?? (start.status === 'ready' && canManage && setupRest && start.steps.length > 0 ? summarizeFirstSteps(start.steps) : null)
-  const keepOnboarding = start.status !== 'ready' || setup.status === 'loading' || Boolean(start.error || setup.error)
+  const keepOnboarding = shouldKeepFirstStepsVisible(start, setup)
   const showOnboarding = role !== null && Boolean(onboardingSummary || setupRest || start.error || setup.error || !canManage) && (keepOnboarding || !isFirstStepsComplete(onboardingSummary))
   /* 初回ポップアップ（枠 02 / 02b）と、上の帯の「開店準備 N/9」の札。 */
   const firstRunPopup = useFirstRunPopup({
@@ -372,7 +373,9 @@ export default function DashboardV8({ usageStyle, accountStyle = usageStyle ?? '
       {/* 未設定のボタンの警告の帯は出さない（承認済み Pen「はじめにやること08d_v04」でこの帯を削除）。 */}
       {starterRetry}
       {showOnboarding ? <FirstStepsCard
+        styleEntry={<StyleChangeInline state={setup.data?.state} error={setup.error} onRetry={setup.reload} />}
         onRetry={start.reload} summary={onboardingSummary} keepVisible={keepOnboarding} readOnly={role === 'viewer'} folded={start.folded} onToggle={start.toggle} guide={start.guide}
+        firstMessageInline={(setup.data?.state.style ?? accountStyle) === 'standard'}
         onRecheck={start.watchExpired ? start.rewatch : undefined}
         feedback={<>
           {start.error ? <FirstStepsFeedback error={start.error} onRetry={start.reload} /> : null}
@@ -406,7 +409,7 @@ export default function DashboardV8({ usageStyle, accountStyle = usageStyle ?? '
       help={headline(data?.asOf, d.displayedHealthRisk)}
       actions={<>
         {/* 閲覧のみでも隠さず、灰色＋理由の吹き出し。 */}
-        {canEditLayout ? <Button type="button" onClick={d.openEditor}><SlidersHorizontal size={16} aria-hidden="true" />表示を変える</Button> : <Button type="button" lockedReason={layoutLockReason} disabled={!layoutLockReason}><SlidersHorizontal size={16} aria-hidden="true" />表示を変える</Button>}
+        {canEditLayout ? <Button type="button" onClick={d.openEditor}><SlidersHorizontal size={16} aria-hidden="true" />表示を変更する</Button> : <Button type="button" lockedReason={layoutLockReason} disabled={!layoutLockReason}><SlidersHorizontal size={16} aria-hidden="true" />表示を変更する</Button>}
         {canManage ? <Button variant="primary" href="/broadcasts/new"><Plus size={16} aria-hidden="true" />配信を作る</Button> : <Button variant="primary" lockedReason={manageLockReason} disabled={!manageLockReason}><Plus size={16} aria-hidden="true" />配信を作る</Button>}
       </>}
       notice={notice}
@@ -449,6 +452,7 @@ export default function DashboardV8({ usageStyle, accountStyle = usageStyle ?? '
           summary={onboardingSummary}
           onStartGuide={() => { firstRunPopup.close(); start.guide.start() }}
           onClose={firstRunPopup.close}
+          styleEntry={<StyleChangeInline state={setup.data?.state} error={setup.error} onRetry={setup.reload} />}
         />
       ) : null}
       {wizard.dialog}

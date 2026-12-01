@@ -59,6 +59,80 @@ function selectRestaurant(accountId = 'restaurant', options: { staff?: Env['Vari
   });
 }
 
+it('飲食から標準へ変えた後も自分の過去予約を読み、既存予約だけ変更できる', async () => {
+  db.raw.exec(`INSERT INTO rt_tables(id,store_id,code,label,seat_type,min_capacity,max_capacity) VALUES('own-table','own-store','T','卓','table',1,4);
+    INSERT INTO rt_reservations(id,store_id,source,customer_name,guest_count,starts_at,ends_at,status) VALUES
+    ('own-res','own-store','phone','自店',2,'2026-11-29T01:00:00Z','2026-11-29T02:00:00Z','confirmed'),
+    ('other-res','sibling-store','phone','別店',2,'2026-11-29T01:00:00Z','2026-11-29T02:00:00Z','confirmed');`);
+  expect((await selectRestaurant()).status).toBe(200);
+  db.raw.exec("UPDATE account_styles SET selection_mode='later', selected_at=NULL WHERE line_account_id='restaurant'");
+  expect((await request('/api/restaurant-test/stores?account_id=restaurant')).status).toBe(200);
+  db.raw.exec("UPDATE account_styles SET selection_mode='configured', selected_at='2026-11-29T00:00:00Z' WHERE line_account_id='restaurant'");
+  expect((await request('/api/dashboard/style?account_id=restaurant', {
+    method: 'PUT', body: { expectedVersion: 1, style: 'standard', answers: { image: { mode: 'later' } } },
+  })).status).toBe(200);
+  for (const path of [
+    '/api/restaurant-test/stores', '/api/restaurant-test/snapshot',
+    '/api/restaurant-test/reservations/day?storeId=own-store&date=2026-11-29',
+    '/api/restaurant-test/reservations/own-res', '/api/restaurant-test/reservations/own-res/confirmations',
+  ]) {
+    const separator = path.includes('?') ? '&' : '?';
+    expect((await request(`${path}${separator}account_id=restaurant`)).status, path).toBe(200);
+  }
+  const stores = await request('/api/restaurant-test/stores?account_id=restaurant');
+  const data = await stores.json<{data:{stores:Array<{id:string}>}}>();
+  expect(data.data.stores.map(s => s.id)).toEqual(['own-store']);
+  expect((await request('/api/restaurant-test/reservations/other-res?account_id=restaurant')).status).toBe(404);
+  for (const path of ['/reservations/manual','/reservations/walk-in','/tables','/menu']) {
+    const res = await request(`/api/restaurant-test${path}?account_id=restaurant`, { method: 'POST', body: {} });
+    expect([403,404], path).toContain(res.status);
+  }
+  for (const [method, path] of [
+    ['POST','/reservations/holds'], ['POST','/reservations/own-res/attendance'],
+    ['POST','/reservations/own-res/visit'], ['DELETE','/reservations/own-res/visit'], ['PATCH','/stores/own-store'],
+  ]) {
+    const res = await request(`/api/restaurant-test${path}?account_id=restaurant`, { method, body: {} });
+    expect([403,404], `${method} ${path}`).toContain(res.status);
+  }
+  const updated = await request('/api/restaurant-test/reservations/own-res?account_id=restaurant', {
+    method: 'PATCH', body: { expectedVersion: 1, note: '変更' },
+  });
+  expect(updated.status).toBe(200);
+  expect((await request('/api/restaurant-test/reservations/own-res?account_id=restaurant', {
+    method: 'PATCH', body: { expectedVersion: 2, status: 'cancelled' },
+  })).status).toBe(200);
+  expect((await request('/api/restaurant-test/reservations/own-res?account_id=restaurant', {
+    method: 'PATCH', body: { expectedVersion: 3, status: 'confirmed' },
+  })).status).toBe(200);
+  expect((await request('/api/restaurant-test/reservations/other-res?account_id=restaurant', {
+    method: 'PATCH', body: { expectedVersion: 1, note: '変更' },
+  })).status).toBe(404);
+  db.raw.exec("UPDATE account_styles SET selection_mode='later', selected_at=NULL WHERE line_account_id='restaurant'");
+  expect((await request('/api/restaurant-test/stores?account_id=restaurant')).status).toBe(200);
+  db.raw.exec("UPDATE account_styles SET selection_mode='configured', selected_at='2026-11-29T00:00:00Z' WHERE line_account_id='restaurant'");
+  db.raw.exec(`UPDATE tenants SET feature_packs='["restaurant"]' WHERE id='tenant'`);
+  expect((await request('/api/restaurant-test/stores?account_id=restaurant')).status).toBe(200);
+  // 旧来の統括の飲食機能は従来どおり入力検査まで進む。
+  expect((await request('/api/restaurant-test/reservations/manual?account_id=restaurant', { method:'POST', body:{} })).status).toBe(400);
+});
+
+it('以前の店舗がない標準アカウントや担当外の予約は開けない', async () => {
+  db.raw.exec("INSERT INTO line_accounts(id,tenant_id,channel_id,name,channel_access_token,channel_secret) VALUES('never','tenant','never','標準','','')");
+  expect((await request('/api/dashboard/style?account_id=never', {
+    method: 'PUT', body: { expectedVersion: 0, style: 'standard', answers: { image: { mode: 'later' } } },
+  })).status).toBe(200);
+  expect((await request('/api/restaurant-test/stores?account_id=never')).status).toBe(404);
+  expect((await selectRestaurant()).status).toBe(200);
+  expect((await request('/api/dashboard/style?account_id=restaurant', {
+    method: 'PUT', body: { expectedVersion: 1, style: 'standard', answers: { image: { mode: 'later' } } },
+  })).status).toBe(200);
+  const limited: Env['Variables']['staff'] = { id:'limited', name:'Limited', role:'admin', readOnly:false, tenantId:'tenant' };
+  expect((await request('/api/restaurant-test/stores?account_id=restaurant', { staff:limited })).status).toBe(403);
+  expect((await request('/api/restaurant-test/stores?account_id=restaurant', { featureEnabled:false })).status).toBe(404);
+  db.raw.exec("INSERT INTO rt_organizations(id,account_id,tenant_id,name) VALUES('outside-org','outside','outside','Outside'); UPDATE rt_stores SET organization_id='outside-org' WHERE id='own-store'");
+  expect((await request('/api/restaurant-test/stores?account_id=restaurant')).status).toBe(404);
+});
+
 it('保存済みの飲食店スタイルが店舗画面と機能設定を有効にし、古い統括設定を必要としない', async () => {
   expect((await request(`${snapshot}?account_id=restaurant`)).status).toBe(404);
   db.raw.exec(`UPDATE rt_stores SET capacity=12,google_status='connected' WHERE id='own-store'`);

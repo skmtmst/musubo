@@ -17,6 +17,7 @@ import IconButton from '@/components/shared/icon-button'
 import ListState from '@/components/shared/list-state'
 import { PageFrame, PageFooter } from '@/components/templates/page-frame'
 import { DataTable, TableHeadRow, Td, Th, Tr } from '@/components/shared/table'
+import StatusBadge from '@/components/shared/status-badge'
 import TruncatedText from '@/components/shared/truncated-text'
 
 import StockListHeading from './stock-list-heading'
@@ -52,6 +53,14 @@ const rowAllocation = (row: RestaurantInventory | undefined): Alloc => row
   ? { ota: row.ota_capacity, line: row.auto_line_original ?? row.line_capacity, walkin: row.walk_in_capacity }
   : emptyAllocation
 const allocationLabels = { standard: '基本配分', day: 'この日だけ', slot: 'この時間だけ', legacy: '保存済み' }
+
+/** 基本配分の行は札を出さない。それ以外は短い札を数の右に置き、くわしい出どころは吹き出しの文字で読む。 */
+function allocationMark(row: { auto_line_original?: number | null; allocationSource?: keyof typeof allocationLabels | null }) {
+  if (row.auto_line_original != null) return <StatusBadge tone="caution" size="micro" dot={false} title="自動停止中"><>停止中<span className={styles.srOnly}>（自動停止中）</span></></StatusBadge>
+  const source = row.allocationSource ?? 'legacy'
+  if (source === 'standard') return null
+  return <StatusBadge tone="neutral" size="micro" dot={false} title={allocationLabels[source]}><>調整<span className={styles.srOnly}>（{allocationLabels[source]}）</span></></StatusBadge>
+}
 type AllocationEditor = {
   scope: RestaurantInventoryAllocationWrite['scope']
   allocation: Alloc
@@ -459,7 +468,7 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
             <StandardAllocationCard allocation={standard} totalSeats={totalSeats} canEdit={canWriteAllocation && !showHoursLink}
               lockedReason={lockedReason} onEdit={() => openEditor('standard')} />
           )}
-          {noActiveTablesReason ? <DialogNote>{noActiveTablesReason} {!guidingReception ? <Button variant="text" size="inline" href="/restaurant-test/tables">座席・卓管理で変える →</Button> : null}</DialogNote> : null}
+          {noActiveTablesReason ? <DialogNote>{noActiveTablesReason} {!guidingReception ? <Button variant="text" size="inline" href="/restaurant-test/tables">座席・卓管理で変更する →</Button> : null}</DialogNote> : null}
           <Card layout="vertical" padding="spacious" gap="tight" surface="standard" aria-labelledby="rs-stock-title">
             <StockListHeading date={date} busy={busy} onChange={changeDate} />
             {missingHoursReason && !guidingReception ? <DialogNote>{missingHoursReason}{' '}<Button variant="text" size="inline" href={googleStatus !== null ? '/restaurant-test/google?tab=hours' : '#rs-hours-title'}>開ける時間を設定する</Button></DialogNote> : null}
@@ -484,7 +493,7 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
                 <thead>
                   <TableHeadRow>
                     <Th truncate className={styles.colTime}>時間</Th>
-                    <Th className={styles.colAllocation}>LINE</Th>
+                    <Th className={styles.colLine}>LINE</Th>
                     <Th className={styles.colAllocation}>予約サイト</Th>
                     <Th className={styles.colAllocation}>当日</Th>
                     <Th truncate className={styles.colUse}>利用状況</Th>
@@ -504,12 +513,14 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
                       <Td>
                         <Button variant="text" size="compact" fullWidth presentation="row-action" textTone="ink" data-part="row-name" aria-pressed={selected?.row.id === slot.row.id} onClick={(event) => { event.stopPropagation(); setSelectedId(slot.row.id) }}>{slot.time}</Button>
                       </Td>
-                      <Td className={styles.colAllocation}>
-                        <strong>{slot.row.line_capacity}席</strong>
-                        <span className={styles.allocationSource}>{slot.row.auto_line_original != null ? '自動停止中' : allocationLabels[slot.row.allocationSource ?? 'legacy']}</span>
+                      <Td className={styles.colLine}>
+                        <span className={styles.allocationCell}>
+                          <strong className={styles.allocationSeats}>{slot.row.line_capacity}席</strong>
+                          {allocationMark(slot.row)}
+                        </span>
                       </Td>
-                      <Td className={styles.colAllocation}>{slot.row.ota_capacity}席</Td>
-                      <Td className={styles.colAllocation}>{slot.row.walk_in_capacity}席</Td>
+                      <Td className={styles.colAllocation}><span className={styles.allocationCell}><span className={styles.allocationSeats}>{slot.row.ota_capacity}席</span></span></Td>
+                      <Td className={styles.colAllocation}><span className={styles.allocationCell}><span className={styles.allocationSeats}>{slot.row.walk_in_capacity}席</span></span></Td>
                       <Td className={styles.colUse}>
                         <svg className={styles.useBar} role="img" aria-label={`利用率 ${Math.round(slot.ratio * 100)}％`} viewBox="0 0 120 8" preserveAspectRatio="none">
                           <rect className={styles.useTrack} x="0" y="0" width="120" height="8" rx="4" />

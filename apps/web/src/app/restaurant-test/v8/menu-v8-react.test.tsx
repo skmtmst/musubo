@@ -66,6 +66,14 @@ describe('MJoJR メニュー管理のV8', () => {
     expect(screen.getAllByRole('button', { name: '再開' })).toHaveLength(1)
   })
 
+  it('編集ページの右の説明は、決済のつなぎ方を利用者向けの言葉で伝える', async () => {
+    render(<MenuEditV8 />)
+    await screen.findByDisplayValue('秋の鹿肉コース')
+    const card = screen.getByRole('heading', { name: 'お支払いをつないでいないとき' }).closest('section')
+    expect(card?.textContent).toContain('「お支払いをつなぐ」')
+    expect(document.body.textContent).not.toContain('押せない形にしない')
+  })
+
   it('変更のない編集は保存せず理由を知らせる', async () => {
     render(<MenuEditV8 />)
     await screen.findByDisplayValue('秋の鹿肉コース')
@@ -118,7 +126,7 @@ describe('MJoJR メニュー管理のV8', () => {
     vi.spyOn(api.media, 'list').mockResolvedValue({ success:true, data:{ items:[{id:'media-test',filename:'架空.png',lineAccountId:'account-1',kind:'image'}], total:1, limit:20, offset:0 } } as never)
     render(<MenuEditV8 />)
     fireEvent.change(await screen.findByLabelText('メニューの説明'), { target: { value: '季節の説明' } })
-    fireEvent.click(screen.getByRole('button', { name: '登録メディアから選ぶ' }))
+    fireEvent.click(screen.getByRole('button', { name: '登録メディアから選択する' }))
     fireEvent.click(await screen.findByRole('option', { name: /架空.png/ }))
     expect(screen.getByText('選択中の画像名を確認しています')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '保存する' }))

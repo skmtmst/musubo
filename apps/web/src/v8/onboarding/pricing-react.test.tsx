@@ -25,6 +25,11 @@ afterEach(() => {
 })
 
 async function selectValue(id: string, value: string) {
+  const controls = document.getElementById('planned-line-counts')
+  if (controls?.hidden) {
+    const trigger = document.querySelector<HTMLButtonElement>('button[aria-controls="planned-line-counts"]')
+    await act(async () => { trigger?.click() })
+  }
   const trigger = host.querySelector<HTMLButtonElement>('#' + id)!
   await act(async () => { trigger.click() })
   const label = value === '11' ? '11個以上' : `${value}個`
@@ -69,7 +74,7 @@ describe('Penの利用料金確認', () => {
       .toBe('2個：+¥3,300／月')
     await act(async () => { document.querySelector<HTMLButtonElement>('[role="option"] button[title="2個：+¥3,300／月"]')!.click() })
     await act(async () => { host.querySelector<HTMLButtonElement>('#instagram-count')!.click() })
-    expect(document.body.textContent).toContain('Googleマイビジネス2個を選んだ場合の追加料金')
+    expect(document.body.textContent).toContain('Googleビジネス2個を選んだ場合の追加料金')
     expect([...document.querySelectorAll<HTMLButtonElement>('[role="option"] button')].find((button) => button.title.startsWith('1個：'))?.title)
       .toBe('1個：+¥3,300／月')
     expect([...document.querySelectorAll<HTMLButtonElement>('[role="option"] button')].find((button) => button.title.startsWith('3個：'))?.title)
@@ -78,7 +83,7 @@ describe('Penの利用料金確認', () => {
 
   it('料金詳細を開くと閉じるボタンに焦点を移し、Escで元の操作へ戻す', async () => {
     await act(async () => { root.render(<OnboardingPricing onContinue={continueFlow} onContact={contactFlow} />) })
-    const details = [...host.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.includes('料金の詳しい条件を見る'))!
+    const details = [...host.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.includes('料金の条件を見る'))!
     details.focus()
     await act(async () => { details.click() })
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!
@@ -90,7 +95,7 @@ describe('Penの利用料金確認', () => {
 
   it('友だち数が未入力でもLINE数ごとの超過基準と2枠目を正しく示す', async () => {
     await act(async () => { root.render(<OnboardingPricing onContinue={continueFlow} onContact={contactFlow} />) })
-    const details = [...host.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.includes('料金の詳しい条件を見る'))!
+    const details = [...host.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.includes('料金の条件を見る'))!
     const cases = [
       { count: '1', free: '3,000人までは追加料金なし', first: '3,001〜13,000人', second: '13,001〜23,000人' },
       { count: '3', free: '15,000人までは追加料金なし', first: '15,001〜25,000人', second: '25,001〜35,000人' },
@@ -126,17 +131,17 @@ describe('Penの利用料金確認', () => {
   it('1個を初期選択し、友だちと追加連携枠に応じた料金を示す', async () => {
     await act(async () => { root.render(<OnboardingPricing onContinue={continueFlow} onContact={contactFlow} />) })
     expect(host.querySelector('#line-count [data-select-value]')?.textContent).toBe('1個')
-    expect(host.textContent).toContain('友だち数を入力すると')
+    expect(host.textContent).toContain('友だちの人数を入れると')
     await act(async () => { inputValue('friend-count', '2800') })
-    expect(host.textContent).toContain('¥5,900 / 月')
+    expect(host.textContent).toContain('¥5,900')
     await selectValue('google-count', '2')
-    expect(host.textContent).toContain('1個を有効にした場合')
-    expect(host.textContent).toContain('追加連携枠 1枠')
-    expect(host.textContent).toContain('¥3,300 / 月')
-    expect(host.textContent).toContain('¥9,200 / 月')
+    expect(host.textContent).toContain('LINEの基本料金（1個）')
+    expect(host.textContent).toContain('Googleビジネス・Instagram¥3,300')
+    expect(host.textContent).toContain('¥3,300')
+    expect(host.textContent).toContain('月 ¥9,200')
     const agree = host.querySelector<HTMLInputElement>('input[type=checkbox]')!
     await act(async () => { agree.click() })
-    const proceed = [...host.querySelectorAll('button')].find((button) => button.textContent?.includes('同意してクレジットカード登録へ'))!
+    const proceed = [...host.querySelectorAll('button')].find((button) => button.textContent?.includes('カード登録へ進む'))!
     await act(async () => { proceed.click() })
     expect(continueFlow).toHaveBeenCalledWith(expect.objectContaining({ lineCount: 1, friendCountExcludingBlocked: 2800, googleBusinessCount: 2 }))
   })
@@ -144,9 +149,9 @@ describe('Penの利用料金確認', () => {
   it('友だち超過を基本料金へ重複加算せず、内訳と合計を示す', async () => {
     await act(async () => { root.render(<OnboardingPricing onContinue={continueFlow} onContact={contactFlow} />) })
     await act(async () => { inputValue('friend-count', '13001') })
-    expect(host.textContent).toContain('¥5,900 / 月')
-    expect(host.textContent).toContain('¥2,200 / 月')
-    expect(host.textContent).toContain('¥8,100 / 月')
+    expect(host.textContent).toContain('¥5,900')
+    expect(host.textContent).toContain('¥2,200')
+    expect(host.textContent).toContain('月 ¥8,100')
   })
 
   it('11個以上は金額と同意欄を出さず、問い合わせに進む', async () => {
@@ -171,18 +176,18 @@ describe('Penの利用料金確認', () => {
     await act(async () => { root.render(<OnboardingPricing onContinue={continueFlow} onContact={contactFlow} />) })
     await act(async () => { inputValue('friend-count', '2800') })
     await selectValue('google-count', '2')
-    expect(host.textContent).toContain('¥9,200 / 月')
+    expect(host.textContent).toContain('月 ¥9,200')
     await selectValue('line-count', '2')
     expect(host.querySelector('#google-count')).toBeNull()
     expect(host.querySelector('#instagram-count')).toBeNull()
-    expect(host.textContent).toContain('ここで表示する予定料金には追加連携枠を含みません')
-    expect(host.textContent).toContain('¥19,300 / 月')
-    expect(host.textContent).toContain('予定の2個すべて有効にした場合')
-    expect(host.textContent).toContain('¥5,900 / 月')
+    expect(host.textContent).toContain('Googleビジネス・Instagram¥0')
+    expect(host.textContent).toContain('月 ¥19,300')
+    expect(host.textContent).toContain('LINEの基本料金（2個）')
+    expect(host.textContent).toContain('¥5,900')
     expect(host.textContent).not.toContain('追加連携枠 1枠')
     const agree = host.querySelector<HTMLInputElement>('input[type=checkbox]')!
     await act(async () => { agree.click() })
-    const proceed = [...host.querySelectorAll('button')].find((button) => button.textContent?.includes('同意してクレジットカード登録へ'))!
+    const proceed = [...host.querySelectorAll('button')].find((button) => button.textContent?.includes('カード登録へ進む'))!
     await act(async () => { proceed.click() })
     expect(continueFlow).toHaveBeenCalledWith(expect.objectContaining({ lineCount: 2, googleBusinessCount: 1, instagramCount: 1 }))
   })
@@ -190,14 +195,14 @@ describe('Penの利用料金確認', () => {
   it('Penと同じく最初の1個と予定数すべての料金を並べる', async () => {
     await act(async () => { root.render(<OnboardingPricing onContinue={continueFlow} onContact={contactFlow} />) })
     await act(async () => { inputValue('friend-count', '2800') })
-    expect(host.textContent).toContain('1個を有効にした場合')
+    expect(host.textContent).toContain('LINEの基本料金（1個）')
     expect(host.textContent).not.toContain('予定の1個すべて有効にした場合')
     await selectValue('line-count', '3')
-    expect(host.textContent).toContain('予定の3個すべて有効にした場合')
-    expect(host.textContent).toContain('¥27,200 / 月')
+    expect(host.textContent).toContain('LINEの基本料金（3個）')
+    expect(host.textContent).toContain('月 ¥27,200')
     await selectValue('line-count', '6')
-    expect(host.textContent).toContain('予定の6個すべて有効にした場合')
-    expect(host.textContent).toContain('¥49,900 / 月')
+    expect(host.textContent).toContain('LINEの基本料金（6個）')
+    expect(host.textContent).toContain('月 ¥49,900')
   })
 
   it('特別条件の割引はLINE基本料金だけに適用し、年払いのオプションは月次と示す', async () => {
@@ -207,11 +212,12 @@ describe('Penの利用料金確認', () => {
       onContinue={continueFlow} onContact={contactFlow} />) })
     await act(async () => { inputValue('friend-count', '2800') })
     await selectValue('google-count', '2')
-    expect(host.textContent).toContain('¥6,250 / 月')
+    expect(host.textContent).toContain('月 ¥6,250')
     const annual = host.querySelector<HTMLInputElement>('input[type="radio"][value="year"]')!
     await act(async () => { annual.click() })
-    expect(host.textContent).toContain('¥31,860 / 年')
-    expect(host.textContent).toContain('オプション料金¥3,300／月は毎月別に請求します')
-    expect(host.textContent).toContain('3か月無料')
+    expect(host.textContent).toContain('年 ¥31,860')
+    expect(host.textContent).toContain('オプション料金　月 ¥3,300')
+    expect(host.textContent).toContain('LINEの基本料金（1個・年額）')
+    expect(host.textContent).toContain('3か月間は無料')
   })
 })

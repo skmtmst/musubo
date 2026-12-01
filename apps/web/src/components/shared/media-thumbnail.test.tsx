@@ -29,3 +29,12 @@ it('指定なしの動画とファイルの代わりの表示を保つ',()=>{
  view.rerender(<MediaThumbnail kind="file" src="/sample.pdf" alt="資料" />)
  expect(screen.getByRole('img',{name:'資料'}).getAttribute('data-kind')).toBe('file')
 })
+it('小さい表示の読取失敗は画像なしと違う印にし、failedLabel を読み上げと吹き出しに使う',()=>{
+ const view=render(<MediaThumbnail kind="image" size="compact" src="/broken.png" alt="こむぎ" failedLabel="写真を読み込めません" />)
+ fireEvent.error(view.container.querySelector('img')!)
+ const fallback=screen.getByRole('img',{name:'写真を読み込めません'})
+ expect(fallback.getAttribute('title')).toBe('写真を読み込めません');expect(fallback.hasAttribute('data-failed')).toBe(true)
+ expect(fallback.querySelector('svg.lucide-image-off')).toBeTruthy()
+ view.rerender(<MediaThumbnail kind="image" size="compact" src="" alt="" />)
+ expect(screen.getByRole('img',{name:'画像なし'}).hasAttribute('data-failed')).toBe(false)
+})

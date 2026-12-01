@@ -1,8 +1,7 @@
 /* 予約サイト・グルメ媒体。板の頭と下の帯は型が持つ。 */
 
-/* 板の頭の下（絵の上 4 に、この型の頭が 4 低い分を足して 8・左右 24・下 24）。下の帯は作る型と同じ浮いた帯（画面の下に追従）。 */
+/* 本文の外側の余白は型の SettingsPage が持つ。ここは段の間隔だけ。下の帯は型の保存の帯（画面の下に追従）。 */
 .body {
-  padding: var(--tpl-e49-media-pad);
   display: flex;
   flex-direction: column;
   gap: var(--tpl-e49-body-gap);

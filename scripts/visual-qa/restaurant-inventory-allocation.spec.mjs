@@ -89,21 +89,61 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
     await modal.getByRole('button', { name: '基本配分を保存' }).click()
     await expect(modal).toHaveCount(0)
     expect(writes[0]).toMatchObject({ scope: 'standard', expectedVersion: 4, allocation: { otaCapacity: 9, lineCapacity: 6, walkInCapacity: 4 } })
-    await expect(page.getByText('この時間だけ', { exact: true })).toBeVisible()
+    await expect(page.getByTitle('この時間だけ', { exact: true })).toContainText('調整')
     await open('この日の配分を変更')
     await change('当日（ウォークイン）', '3')
     await page.screenshot({ path: info.outputPath('stock-day.png') })
     await modal.getByRole('button', { name: 'この日だけ保存' }).click()
     await expect(modal).toHaveCount(0)
-    await expect(page.getByText('この時間だけ', { exact: true })).toBeVisible()
+    await expect(page.getByTitle('この時間だけ', { exact: true })).toContainText('調整')
     await open('19:00の配分を変更')
     await expect(modal.getByRole('spinbutton', { name: '当日（ウォークイン）' })).toHaveValue('1')
     await page.screenshot({ path: info.outputPath('stock-slot.png') })
     await modal.getByRole('button', { name: 'この日の配分に戻す' }).click()
     await expect(modal).toHaveCount(0)
-    await expect(page.getByText('この日だけ', { exact: true })).toBeVisible()
+    await expect(page.getByTitle('この日だけ', { exact: true })).toContainText('調整')
     expect(writes[2]).toMatchObject({ scope: 'slot', expectedVersion: 6, startsAt: '2026-11-25T10:00:00.000Z', allocation: null })
     await page.reload()
-    await expect(page.getByText('この日だけ', { exact: true })).toBeVisible()
+    await expect(page.getByTitle('この日だけ', { exact: true })).toContainText('調整')
   })
 }
+
+test('配分の列は1行で、席の位置がそろい、基本配分でない行だけ札が席の右に出る', async ({ page }, info) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await openFixture(page, { width: 1440, height: 1000, initialGuide: { phase: 'done' } })
+  const standard = { otaCapacity: 8, lineCapacity: 6, walkInCapacity: 6 }
+  const slot = (id, hour, line, extra) => ({
+    id, starts_at: `2026-11-25T${String(hour).padStart(2, '0')}:00:00.000Z`, slot_minutes: 30,
+    total_capacity: 30, reserved_count: 0, freeSeats: 30, occupied_seats: 0, occupiedTableIds: [],
+    ota_capacity: 8, line_capacity: line, walk_in_capacity: 6, allocationSource: 'standard', ...extra,
+  })
+  await page.route('**/api/restaurant-test/inventory/day?**', route => route.fulfill({ json: {
+    success: true,
+    allocation: { version: 4, standard, day: null, hoursStatus: 'open' },
+    closures: [],
+    data: [slot('s-std', 2, 6), slot('s-day', 3, 12, { allocationSource: 'day' }), slot('s-auto', 4, 0, { auto_line_original: 6 })],
+  } }))
+  await page.goto(`${base}/restaurant-test/inventory`)
+  for (const width of [1440, 1152]) {
+    await page.setViewportSize({ width, height: 1000 })
+    const rows = page.getByRole('row').filter({ has: page.getByRole('button', { name: /^\d\d:\d\d$/ }) })
+    await expect(rows).toHaveCount(3)
+    const lineCells = await rows.evaluateAll(list => list.map(row => {
+      const cell = row.querySelectorAll('td')[1]
+      const seats = cell.querySelector('strong').getBoundingClientRect()
+      const badge = cell.querySelector('strong').nextElementSibling
+      return { seatsRight: Math.round(seats.right), badgeLeft: badge ? Math.round(badge.getBoundingClientRect().left) : null, badge: badge ? badge.textContent.replace(/（.*）/, '') : null, sameLine: badge ? Math.abs((seats.top + seats.bottom) / 2 - (badge.getBoundingClientRect().top + badge.getBoundingClientRect().bottom) / 2) < 4 : true, cellRight: Math.round(cell.getBoundingClientRect().right), badgeRight: badge ? Math.round(badge.getBoundingClientRect().right) : null, innerTitle: badge ? badge.querySelector('[title]') !== null : false }
+    }))
+    expect(lineCells.map(c => c.badge)).toEqual([null, '調整', '停止中'])
+    expect(new Set(lineCells.map(c => c.seatsRight)).size).toBe(1)
+    for (const cell of lineCells) {
+      expect(cell.sameLine).toBe(true)
+      expect(cell.innerTitle).toBe(false)
+      if (cell.badgeLeft !== null) {
+        expect(cell.badgeLeft).toBeGreaterThan(cell.seatsRight)
+        expect(cell.badgeRight).toBeLessThanOrEqual(cell.cellRight)
+      }
+    }
+    await page.screenshot({ path: info.outputPath(`stock-allocation-${width}.png`) })
+  }
+})

@@ -104,6 +104,7 @@ afterEach(() => {
 
 describe('新しいアカウントの初期セット', () => {
   test('1. スタイルの保存で組の数ちょうど入り、自動で送る物は全部止まっている', async () => {
+    sql.raw.exec("INSERT INTO account_styles(line_account_id,style,version,updated_at) VALUES('a','salon',0,'now')");
     const r = await request(base + '?account_id=a', 'PUT', { expectedVersion: 0, style: 'salon', answers: allAnswers });
     expect(r.status).toBe(200);
     const set = await starter(sql.db, 't', 'salon');
@@ -130,6 +131,7 @@ describe('新しいアカウントの初期セット', () => {
 describe('入れ直しの口', () => {
   async function salonWithoutItems() {
     await initializeAccountStyle(sql.db, 'a', 't', 'owner');
+    sql.raw.exec("UPDATE account_styles SET style='salon' WHERE line_account_id='a'");
     await request(base + '?account_id=a', 'PUT', { expectedVersion: 1, style: 'salon', answers: allAnswers });
     sql.raw.exec("DELETE FROM style_starter_items WHERE line_account_id='a'");
     return version();
@@ -228,6 +230,7 @@ describe('入れ直しの口', () => {
   });
 
   test('6. 答えが「あとで」の項目と、そのスタイルに無い予約メニューは理由つきで飛ばす', async () => {
+    sql.raw.exec("INSERT INTO account_styles(line_account_id,style,version,updated_at) VALUES('a','salon',0,'now')");
     const saved = await request(base + '?account_id=a', 'PUT', {
       expectedVersion: 0,
       style: 'salon',
@@ -285,6 +288,7 @@ describe('はじめにやることの読む口', () => {
 
   test('8. スタイルはあるが見本が0件なら applied=false。読むだけで行が増えない', async () => {
     await initializeAccountStyle(sql.db, 'a', 't', 'owner');
+    sql.raw.exec("UPDATE account_styles SET style='salon' WHERE line_account_id='a'");
     await request(base + '?account_id=a', 'PUT', { expectedVersion: 1, style: 'salon', answers: allAnswers });
     const set = await starter(sql.db, 't', 'salon');
     let r = await request('/api/getting-started?account_id=a&version=v8');

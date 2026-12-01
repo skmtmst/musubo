@@ -1,0 +1,57 @@
+/* Match the precheck column inset on the shared footer wrapper. */
+html:root .footer[data-shadow-inset]:has(.proceed) {
+  margin-inline: var(--space-24);
+  margin-bottom: var(--space-24);
+}
+
+@media (min-width: 1024px) {
+  /* The wizard body scrolls independently. Let the footer shadow extend past the panel. */
+  :global(#main-content):has(.footer) { overflow: visible; }
+}
+
+@layer components {
+  .proceed {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .reason {
+    position: absolute;
+    inset-inline-start: calc(100% + var(--space-8));
+    width: max-content;
+    color: var(--color-ink-secondary);
+    font-size: var(--text-caption);
+  }
+
+  @media (max-width: 1100px) {
+    .footer :global([data-sticky-layout='center']) > :global([data-sticky-actions]) { grid-row: 1; }
+    .footer :global([data-sticky-layout='center']) > :global([data-sticky-lead]) { grid-row: 2; justify-content: center; }
+    .footer :global([data-sticky-layout='center']) > [aria-hidden='true'] { display: none; }
+
+    .proceed {
+      flex-direction: column;
+      width: 100%;
+      gap: var(--space-8);
+    }
+
+    .reason {
+      position: static;
+      width: auto;
+      text-align: center;
+    }
+  }
+
+  @media (max-width: 640px) {
+    html:root .footer :global([data-sticky-layout='center']) {
+      padding: var(--space-12);
+      gap: var(--space-8);
+    }
+
+    html:root .proceed > button {
+      width: 100%;
+      min-height: var(--tpl-htn7-pre-mobile-cta-h);
+    }
+  }
+}
