@@ -181,6 +181,66 @@ it('飲食店だったことが無く予約も無い標準の店は、内部店�
   expect(await legacyFormer.json()).toMatchObject({ data: { pastRestaurantReadable: true } });
 });
 
+it('飲食店を未確定のままあとで選ぶにしてから標準に変えた店は過去予約扱いにならない', async () => {
+  db.raw.exec(`
+    INSERT INTO line_accounts(id,tenant_id,channel_id,name,channel_access_token,channel_secret)
+      VALUES ('pending-rest','tenant','pending-rest','未確定飲食','','');
+    INSERT INTO rt_stores(id,organization_id,name,code,capacity,line_account_id)
+      VALUES ('store-pending-rest','org','未確定飲食','line-pending-rest',0,'pending-rest');
+  `);
+
+  // 一度も確定せず「あとで選ぶ」で飲食店を保存し、そのあと標準へ変更する
+  expect((await request('/api/dashboard/style?account_id=pending-rest', {
+    method: 'PUT', body: { expectedVersion: 0, style: 'restaurant', styleMode: 'later' },
+  })).status).toBe(200);
+  expect((await request('/api/restaurant-test/stores?account_id=pending-rest')).status).toBe(404);
+
+  expect((await request('/api/dashboard/style?account_id=pending-rest', {
+    method: 'PUT', body: { expectedVersion: 1, style: 'standard', answers: { image: { mode: 'later' } } },
+  })).status).toBe(200);
+
+  // 未確定の飲食店設定が account_style_preferences に退避されていても、確定履歴が無いので過去飲食店扱いしない
+  expect(
+    db.raw.prepare("SELECT style FROM account_style_preferences WHERE line_account_id='pending-rest' AND style='restaurant'").get(),
+  ).toEqual({ style: 'restaurant' });
+  expect((await request('/api/restaurant-test/stores?account_id=pending-rest')).status).toBe(404);
+
+  // 従来設定（feature_packs=["restaurant"]）がある統括でも pastRestaurantReadable は false（帯を出さない）
+  db.raw.exec(`UPDATE tenants SET feature_packs='["restaurant"]' WHERE id='tenant'`);
+  const legacyPending = await request('/api/restaurant-test/stores?account_id=pending-rest');
+  expect(legacyPending.status).toBe(200);
+  expect(await legacyPending.json()).toMatchObject({ data: { pastRestaurantReadable: false } });
+});
+
+it('飲食店を確定してから標準に変えた店は過去予約を読めて帯の対象になる', async () => {
+  db.raw.exec(`
+    INSERT INTO line_accounts(id,tenant_id,channel_id,name,channel_access_token,channel_secret)
+      VALUES ('confirmed-rest','tenant','confirmed-rest','確定飲食','','');
+    INSERT INTO rt_stores(id,organization_id,name,code,capacity,line_account_id)
+      VALUES ('store-confirmed-rest','org','確定飲食','line-confirmed-rest',10,'confirmed-rest');
+    INSERT INTO rt_reservations(id,store_id,source,customer_name,guest_count,starts_at,ends_at,status)
+      VALUES ('confirmed-res','store-confirmed-rest','phone','確認客',2,'2026-11-29T01:00:00Z','2026-11-29T02:00:00Z','confirmed');
+  `);
+
+  expect((await selectRestaurant('confirmed-rest')).status).toBe(200);
+  expect((await request('/api/dashboard/style?account_id=confirmed-rest', {
+    method: 'PUT', body: { expectedVersion: 1, style: 'standard', answers: { image: { mode: 'later' } } },
+  })).status).toBe(200);
+
+  const storesRes = await request('/api/restaurant-test/stores?account_id=confirmed-rest');
+  expect(storesRes.status).toBe(200);
+  expect(await storesRes.json()).toMatchObject({ data: { pastRestaurantReadable: true } });
+
+  const reservationRes = await request('/api/restaurant-test/reservations/confirmed-res?account_id=confirmed-rest');
+  expect(reservationRes.status).toBe(200);
+  expect(await reservationRes.json()).toMatchObject({ data: { reservation: { id: 'confirmed-res' } } });
+
+  db.raw.exec(`UPDATE tenants SET feature_packs='["restaurant"]' WHERE id='tenant'`);
+  const legacyConfirmed = await request('/api/restaurant-test/stores?account_id=confirmed-rest');
+  expect(legacyConfirmed.status).toBe(200);
+  expect(await legacyConfirmed.json()).toMatchObject({ data: { pastRestaurantReadable: true } });
+});
+
 it('保存済みの飲食店スタイルが店舗画面と機能設定を有効にし、古い統括設定を必要としない', async () => {
   expect((await request(`${snapshot}?account_id=restaurant`)).status).toBe(404);
   db.raw.exec(`UPDATE rt_stores SET capacity=12,google_status='connected' WHERE id='own-store'`);

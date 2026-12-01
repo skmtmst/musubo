@@ -70,7 +70,13 @@ export async function hasPastRestaurantAccess(c: Context<Env>, accountId: string
       AND NOT COALESCE(p.style='restaurant' AND p.selection_mode='configured' AND p.selected_at IS NOT NULL, 0)
       AND (
         EXISTS (SELECT 1 FROM rt_reservations r WHERE r.store_id=s.id)
-        OR EXISTS (SELECT 1 FROM account_style_preferences pref WHERE pref.line_account_id=a.id AND pref.style='restaurant')
+        OR EXISTS (
+          SELECT 1 FROM account_style_preferences pref
+          WHERE pref.line_account_id=a.id AND pref.style='restaurant'
+            AND json_valid(pref.answers_json)
+            AND json_extract(pref.answers_json,'$.style.mode')='configured'
+            AND json_extract(pref.answers_json,'$.style.value')='restaurant'
+        )
         OR EXISTS (SELECT 1 FROM style_starter_items si WHERE si.line_account_id=a.id AND si.style='restaurant')
         OR EXISTS (
           SELECT 1 FROM style_change_logs l
