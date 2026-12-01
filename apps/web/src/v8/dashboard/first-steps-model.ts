@@ -26,6 +26,11 @@ export function isFirstStepsComplete(summary: FirstStepsSummary | null): boolean
   return Boolean(summary && summary.total > 0 && summary.done === summary.total && summary.steps.length === summary.total && summary.steps.every(step => step.state === 'done'))
 }
 
+/** 確認中や取得失敗を、完了によるカード非表示より優先する。 */
+export function shouldKeepFirstStepsVisible(start: { status: string; error: unknown }, setup: { status: string; error: unknown }): boolean {
+  return start.status !== 'ready' || setup.status === 'loading' || Boolean(start.error || setup.error)
+}
+
 /** ガイドの操作だけを受け取る。完了判定は持たず、はじめにやることの実測に従う。 */
 export type FirstStepsGuide = GuideControl
 
@@ -65,7 +70,7 @@ export function waitingForFirstMessage(steps: ReadonlyArray<StepResult>): boolea
 }
 
 /**
- * 6段すべてが、この画面で見ている間に「まだ」から「済み」に変わったか。
+ * 表示する段すべてが、この画面で見ている間に「まだ」から「済み」に変わったか。
  * 開いた時にもう済みだった人・別のアカウントへ移った直後は数えない（後から来た人には出さない）。
  */
 export function useFirstMessageArrived(accountId: string | null, steps: ReadonlyArray<StepResult>, ready: boolean) {
@@ -73,10 +78,7 @@ export function useFirstMessageArrived(accountId: string | null, steps: Readonly
   const [arrived, setArrived] = useState(false)
   useEffect(() => {
     if (!ready) return
-    const keys = ['accounts', 'featureSet', 'attributes', 'friendAdd', 'scenario', 'firstMessage']
-    // 保存済みの初期セットは一覧から取り除かれる（dropSettledFeatureSet）。
-    const values = keys.map(key => steps.find(step => step.key === key)?.state ?? (key === 'featureSet' && steps.length > 0 ? 'done' : undefined))
-    const state = values.some(value => !value || value === 'unknown') ? null : values.every(value => value === 'done')
+    const state = steps.length === 0 || steps.some(step => step.state === 'unknown') ? null : steps.every(step => step.state === 'done')
     const before = seen.current
     seen.current = { accountId, state }
     if (before.accountId === accountId && before.state === false && state === true) setArrived(true)
@@ -85,8 +87,20 @@ export function useFirstMessageArrived(accountId: string | null, steps: Readonly
   return { arrived, dismiss: useCallback(() => setArrived(false), []) }
 }
 
-export function useFirstSteps(accountId: string | null, role: string | null, options: { qrOpen?: boolean; style?: AccountStyle | null; storeId?: string | null; enabled?: boolean; watchFirstMessage?: boolean; watchWaiting?: boolean; cacheScope?: string } = {}) {
-  const enabled = options.enabled !== false && Boolean(accountId) && role !== null
+/**
+ * 閲覧のみの人は開店準備の進み具合を読めない（サーバーが権限なしで断る）。
+ * 読みに行かず、断られた時と同じ「権限がありません」の形で返す。
+ */
+const READ_ONLY_SETUP_ERROR = Object.freeze({ status: 403, message: '閲覧のみの権限では開店準備の進み具合を読めません' })
+
+/**
+ * はじめにやることの状態と案内。
+ * - `storedMaxAgeMs`：同じタブで新しく読んだ結果をこの長さまで使い回し、開いた時の読み込みを省く（札だけを出す画面向け）。
+ * - `progressOnlyWhenShown`：開店準備を閉じている人には、業種の設定（札の数のための実測）を読まない。
+ */
+export function useFirstSteps(accountId: string | null, role: string | null, options: { qrOpen?: boolean; style?: AccountStyle | null; storeId?: string | null; enabled?: boolean; watchFirstMessage?: boolean; watchWaiting?: boolean; cacheScope?: string; storedMaxAgeMs?: number; progressOnlyWhenShown?: boolean } = {}) {
+  const readOnly = role === 'viewer'
+  const enabled = options.enabled !== false && Boolean(accountId) && role !== null && !readOnly
   const [folded, setFolded] = useState(false)
   const [waiting, setWaiting] = useState(false)
   const shared = useSharedGuide()
@@ -99,9 +113,10 @@ export function useFirstSteps(accountId: string | null, role: string | null, opt
     sharedSetup.setWatch(id, ownWatch)
     return () => sharedSetup.setWatch(id, false)
   }, [sharedSetup?.setWatch, ownWatch])
-  const ownRun = useFirstRun(accountId, enabled && !sharedSetup, ownWatch, options.cacheScope)
+  const ownRun = useFirstRun(accountId, enabled && !sharedSetup, ownWatch, options.cacheScope, options.storedMaxAgeMs)
   const style = options.style === undefined ? 'standard' : options.style
-  const ownProgress = useStyleSetupProgress(accountId, style, enabled && !sharedSetup, options.storeId, options.cacheScope)
+  const progressWanted = !options.progressOnlyWhenShown || ownRun.dismissed !== true
+  const ownProgress = useStyleSetupProgress(accountId, style, enabled && !sharedSetup && progressWanted, options.storeId, options.cacheScope, options.storedMaxAgeMs)
   const state = sharedSetup?.run ?? ownRun
   const progress = sharedSetup?.progress ?? ownProgress
   const displaySteps = stepsForStyle(state.steps, style, progress.progress)
@@ -109,7 +124,7 @@ export function useFirstSteps(accountId: string | null, role: string | null, opt
   /* 待つ帯（はじめにやること）が開いて見えている間だけ、最初の1通を待って読み直す。 */
   const visibleWaiting = options.watchWaiting !== false && canManageRole(role) && state.status === 'ready' && !folded && waitingForFirstMessage(state.steps)
   useEffect(() => { setWaiting(visibleWaiting) }, [visibleWaiting])
-  const done = useFirstMessageArrived(accountId, state.steps, state.status === 'ready')
+  const done = useFirstMessageArrived(accountId, displaySteps, state.status === 'ready' && Boolean(style) && progress.status === 'ready')
   /*
     ガイドの持ち主は全画面で1つ（GuideHost）。貸してもらえる時はそれを使い、
     同じ状態を2つの持ち主がサーバーへ書かないように自前の持ち主は動かさない。
@@ -127,8 +142,8 @@ export function useFirstSteps(accountId: string | null, role: string | null, opt
     })
   }, [accountId])
   return {
-    status: !enabled ? 'idle' as const : state.status === 'loading' || progress.status === 'loading' ? 'loading' as const : state.status,
-    summary: shouldShowFirstSteps(role, summary) ? summary : null, folded, toggle, error: state.error, reload: () => { state.reload(); progress.reload() },
+    status: readOnly && accountId ? 'error' as const : !enabled ? 'idle' as const : state.status === 'loading' || progress.status === 'loading' ? 'loading' as const : state.status,
+    summary: !readOnly && shouldShowFirstSteps(role, summary) ? summary : null, folded, toggle, error: readOnly && accountId ? READ_ONLY_SETUP_ERROR : state.error, reload: () => { state.reload(); progress.reload() },
     refresh: () => { state.refresh(); (progress.refresh ?? progress.reload)() },
     markStale: () => { state.markStale?.(); progress.markStale?.() },
     invalidate: () => { state.invalidate(); progress.invalidate() },

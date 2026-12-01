@@ -85,6 +85,6 @@ autoReplies.delete('/api/auto-replies/:id', requireDeliveryAccess('autoReplies')
  * （is_active = 0）で送り出さない。再開は画面の再開操作で行う。
  * 消していない行・無い行は 404。
  */
-autoReplies.post('/api/auto-replies/:id/restore', requireDeliveryAccess('autoReplies'), inputJsonBoundary(), post__api_auto_replies_id_restore_5);
+autoReplies.post('/api/auto-replies/:id/restore', requireDeliveryAccess('autoReplies'), inputJsonBoundary({}, { allowEmpty: true }), post__api_auto_replies_id_restore_5);
 
 export { autoReplies };

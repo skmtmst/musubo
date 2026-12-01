@@ -145,6 +145,29 @@ describe('PERF-07 AuthGuard のセッション確認再利用', () => {
     expect(host.querySelector('[data-child]')).not.toBeNull()
   })
 
+  it.each([
+    { plan: '標準料金', quoteId: null, resumePath: '/hq/onboarding/card' },
+    { plan: '個別見積もり', quoteId: 'quote-1', resumePath: '/hq/onboarding/quotes?id=quote-1' },
+  ])('$plan の初回導入では保存後の画面とLINE接続を開け、統括へ直接入ると契約に応じた導線へ戻る', async ({ quoteId, resumePath }) => {
+    fetchSpy.mockImplementation(async () => sessionOk('active', {
+      status: 'awaiting_first_line', quoteId, consentedAt: '2026-11-11',
+    }))
+
+    for (const path of ['/hq/onboarding/line', '/accounts/new']) {
+      currentPath = path
+      await render()
+      await settle()
+      expect(host.querySelector('[data-child]'), path).not.toBeNull()
+      expect(replaceMock).not.toHaveBeenCalled()
+    }
+
+    currentPath = '/hq'
+    await render()
+    await settle()
+    expect(host.querySelector('[data-child]')).toBeNull()
+    expect(replaceMock).toHaveBeenCalledExactlyOnceWith(resumePath)
+  })
+
   it('初回LINEの有効化後は再確認し、通常画面へ進める', async () => {
     currentPath = '/hq/onboarding/card'
     let beforeFirstLine = true

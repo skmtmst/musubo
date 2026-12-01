@@ -31,10 +31,13 @@ export function validateClosure(b:unknown,timezone:string,now=new Date()): {inpu
   periods.push({startsAt:restaurantCivilTime(date,r.allDay?0:minute(r.startTime!),timezone),endsAt:restaurantCivilTime(date,r.allDay?1440:minute(r.endTime!),timezone)});}
  return {input,periods};
 }
-export async function closuresForRange(db:D1Database,storeId:string,from:string,to:string):Promise<ClosureRow[]> {
- return (await db.prepare(`SELECT c.* FROM rt_closures c WHERE c.store_id=? AND c.archived_at IS NULL AND EXISTS(
+export function closuresForRangeStatement(db:D1Database,storeId:string,from:string,to:string):D1PreparedStatement {
+ return db.prepare(`SELECT c.* FROM rt_closures c WHERE c.store_id=? AND c.archived_at IS NULL AND EXISTS(
  SELECT 1 FROM json_each(c.periods_json) p WHERE julianday(json_extract(p.value,'$.startsAt'))<julianday(?) AND julianday(json_extract(p.value,'$.endsAt'))>julianday(?)) ORDER BY c.start_date,c.start_time,c.id`)
- .bind(storeId,to,from).all<ClosureRow>()).results;
+ .bind(storeId,to,from);
+}
+export async function closuresForRange(db:D1Database,storeId:string,from:string,to:string):Promise<ClosureRow[]> {
+ return (await closuresForRangeStatement(db,storeId,from,to).all<ClosureRow>()).results;
 }
 export function closureAffectsTable(r:ClosureRow,tableId:string|null):boolean {
  const ids=JSON.parse(r.table_ids_json) as string[];return !ids.length||tableId===null||ids.includes(tableId);

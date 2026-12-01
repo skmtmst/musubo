@@ -1,18 +1,18 @@
 'use client'
 
-import type { AccountStyle } from '@line-crm/shared'
 import { STYLE_EXPERIENCE_SCRIPT } from '@/v8/onboarding'
 import { scrollMotion } from '@/components/shared/overlay-utils'
 import { canManageRole, useStaffRole } from '@/lib/staff-role'
 import { readStaffIdentity } from '@/lib/staff-identity-state'
 import { prepareRegistrationWelcome } from '@/lib/registration-welcome'
+import { requestUnsavedAction } from '@/lib/unsaved-action'
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import ListState from '@/components/shared/list-state'
-import CopyTextButton from '@/components/shared/copy-text-button'
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
+import { useOnboardingAccess } from '@/components/auth-guard'
 import {
-  ArrowLeft, ArrowRight, Check, CircleAlert, CircleDashed, Copy, Plug,
+  ArrowRight,
 } from 'lucide-react'
 import { api, ApiError, type LineAccountConnectData } from '@/lib/api'
 import { ACCOUNT_STYLES } from '@line-crm/shared'
@@ -20,26 +20,23 @@ import { styleApi } from '@/lib/api/helpers/styles'
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
 import { PageContent, PageFooter, PageFrame, PageHeading } from '@/components/templates/page-frame'
 import { StepContent } from '@/components/templates/steps'
-import { CreateStepColumns } from '@/components/templates/create-step-columns'
 import { Steps } from '@/components/templates/steps'
 import StepUpPrompt, { isStepUpRequired, type StepUpRequest } from '@/components/step-up-prompt'
 import Button from '@/components/shared/button'
-import Card from '@/components/shared/card'
 import StickyBar from '@/components/shared/sticky-bar'
-import Checkbox from '@/components/shared/checkbox'
 import Notice from '@/components/shared/notice'
-import TextLink from '@/components/shared/text-link'
-import NoticeLineRegisterDialog from '@/components/hq/notice-line-register-dialog'
 import {
-  DRAFT_KEY, LOGIN_ACKS, WEBHOOK_ACKS, allAcked, allV06RowsOk, channelErrors, channelLengthWarning, checkActionLabel, checkErrorText,
-  checkStage, isDuplicateChannelError, isDuplicateChannelResponse,
-  loginChannelErrors, matchRegisteredAccountId, messagingApiErrors, nextCursor, providerIdErrors, readDraft, stepLabel, subTotal,
+  DRAFT_KEY, allV06RowsOk, channelErrors, channelLengthWarning, isDuplicateChannelError, isDuplicateChannelResponse,
+  matchRegisteredAccountId, nextCursor, readDraft,
   toV06CheckRows,
-  precheckBack, precheckBlocked, precheckNext, precheckNote, precheckStateLabel, precheckSummary,
+  precheckAnswersAfterChange, precheckBlocked, precheckNext, PRECHECK_ORDER, PRECHECK_VERIFIED_ACK,
   type DraftState, type PrecheckAnswers, type PrecheckAt, type PrecheckKey, type StepNumber,
 } from './logic'
+import { notifySaved } from '@/components/shared/toast'
+import { PRECHECK_PAGE_TITLE, precheckContinueReason } from './precheck'
+import PrecheckFooter from './precheck-footer'
 import Step1Precheck from './step1-precheck'
-import Step2Connect, { type Step2Field } from './step2-connect'
+import Step2Connect, { connectionCardsDone, type Step2Field } from './step2-connect'
 import Step4Template from './step4-template'
 import RegistrationStyleDialog from './registration-style-dialog'
 import RegistrationUnsavedGuard from './registration-unsaved-guard'
@@ -48,26 +45,25 @@ import RegistrationSession from './registration-session'
 import { PENDING_REGISTRATION_RECEIPT, REGISTRATION_STYLE_KEY, registrationImportChoiceKey, registrationPresentationKey, registrationStorageKey, readRegistrationPresentation, rememberRegistrationPresentation, readPendingStyleRetry, savePendingStyleRetry } from './registration-storage'
 import { useRegistrationImport } from './use-registration-import'
 import { useRegistrationReceipt } from './use-registration-receipt'
+import { ConnectionAccount, ConnectionResult } from './connection-result'
+import StepReceipt, { RECEIPT_ADVANCE_MS } from './step-receipt'
 import { useRegistrationStyle } from './use-registration-style'
+import { useLineAdditionGate } from './use-line-addition-gate'
 import styles from './register.module.css'
-import { qrToDataURL } from '@/lib/qr-image'
-import TruncatedText from '@/components/shared/truncated-text'
-import { emptyValue } from '@/components/shared/empty-value'
-import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
+import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import { describeActionFailure } from '@/lib/use-action-error'
 
 /*
- * ★v07 LINEアカウントを登録（板 ①p6zMkA ②Fqy29 ③Lwxyh ④X0pGdw ⑤Plmq1）。
- * 絵の正本は利用者承認済みの LINE新規追加_v07.pen（2026-10-18 承認）。
+ * 事前確認の正本は LINE登録フロー改善_v01.pen。後続の手順は BEHAVIOR.md に各承認版を記す。
  * ②の小さな段は正本どおり Messaging API → Webhook の設定 → LINE Login の順。
  * 段の中身・使う口・端末の下書きなど、動きの一覧は同じ場所の BEHAVIOR.md。
  */
 
 const V8_STEPS: ReadonlyArray<{ number: StepNumber; label: string; node: string; lead: string }> = [
-  { number: 1, label: '事前確認', node: 'p6zMkA', lead: 'LINE公式アカウントと2つのチャネルを用意します。接続確認が通るまで、アカウントは作られません。' },
-  { number: 2, label: 'アカウント接続', node: 'Fqy29', lead: 'LINE Developers の画面からコピーして貼り付けます。秘密値は保存後に画面へ表示されません。' },
+  { number: 1, label: '事前確認', node: 'UoKDa', lead: 'LINE公式アカウントと2つのチャネルを用意します。接続確認が通るまで、アカウントは作られません。' },
+  { number: 2, label: 'LINE接続', node: 'Fqy29', lead: 'LINE Developers の画面からコピーして貼り付けます。秘密値は保存後に画面へ表示されません。' },
   { number: 3, label: '接続確認', node: 'Lwxyh', lead: '5つの確認がすべて通ってから登録します。そのあと自分のスマホで友だち追加を試します。' },
-  { number: 4, label: '使い方を選ぶ', node: 'X0pGdw', lead: 'いちばん近い使い方を選びます。あとから変えられます。' },
+  { number: 4, label: '使い方', node: 'X0pGdw', lead: 'いちばん近い使い方を選びます。あとから変えられます。' },
   { number: 5, label: '完了', node: 'Plmq1', lead: 'いまの友だちを引き継いでいます。終わると完了です。' },
 ]
 
@@ -88,7 +84,7 @@ export default function AccountRegisterV8() {
   const identity = readStaffIdentity()
   const draftKey = registrationStorageKey(DRAFT_KEY, identity)
   const resumeKey = registrationStorageKey(REGISTRATION_STYLE_KEY, identity)
-  usePageTitle('LINEアカウントを登録')
+  usePageTitle('LINEアカウントを登録', !canManageRole(role))
   usePageCrumbs([{ label: 'ホーム', href: '/' }, { label: 'アカウント', href: '/hq' }])
 
   // API の接続・登録と同じくオーナー・管理者だけ。権限確認前に下書きの復元や変更処理を起動しない。
@@ -108,9 +104,11 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
   initialAccountId: string
 }) {
   const router = useRouter()
+  const firstLineOnboarding = useOnboardingAccess()
+  const additionalLine = useSearchParams().get('addition') === '1'
   const saveErrors = useSaveFormErrors()
 
-  // ①事前確認（v07 p6zMkA）。答えと、いま出している面。
+  // 事前確認の回答と現在の質問。
   const [precheck, setPrecheck] = useState<PrecheckAnswers>({})
   const [precheckAt, setPrecheckAt] = useState<PrecheckAt>('q1')
   const [resumedId, setResumedId] = useState(initialAccountId)
@@ -127,21 +125,20 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [focusErrorRequest, setFocusErrorRequest] = useState(0)
   const [touchedFields, setTouchedFields] = useState<Partial<Record<Step2Field, boolean>>>({})
-  const [reviewedLengthStep, setReviewedLengthStep] = useState<number | null>(null)
   const [error, setError] = useState('')
   const [recoveredAccountId, setRecoveredAccountId] = useState('')
   const [stepUp, setStepUp] = useState<StepUpRequest | null>(null)
   const [checkCursor, setCheckCursor] = useState(0)
   const [checkRunning, setCheckRunning] = useState(false)
-  const [checkAttempted, setCheckAttempted] = useState(false)
-  const [qrDataUrl, setQrDataUrl] = useState('')
   const [checkedInactiveId, setCheckedInactiveId] = useState('')
   const [draftRestored, setDraftRestored] = useState(false)
   const [draftReady, setDraftReady] = useState(false)
-  const [noticeDialog, setNoticeDialog] = useState<'idle' | 'open' | 'done'>('idle')
   const [styleDialogOpen, setStyleDialogOpen] = useState(true)
   const busyLock = useRef(false)
   const stepPanelRef = useRef<HTMLDivElement>(null)
+  const scrollToRevealedQuestion = useRef(false)
+  const pageTitle = currentStep === 1 ? PRECHECK_PAGE_TITLE : currentStep <= 3 ? 'LINEとつなぐ' : currentStep === 5 ? '登録が完了しました' : 'LINEアカウントを登録'
+  usePageTitle(pageTitle)
 
   useEffect(() => {
     const request = connectionRequest.current
@@ -155,27 +152,34 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
 
   const checkRows = toV06CheckRows(connection, { running: checkRunning, cursor: checkCursor })
   const rowsOk = allV06RowsOk(checkRows)
-  const checkNotice = checkErrorText(checkStage(connection, checkRunning), checkRows)
-  const badge = currentStep === 1 ? precheckStateLabel(precheckAt) : stepLabel(currentStep, sub)
+  const connectionDone = connectionCardsDone(form, acks)
+  const missingInputs = connectionDone.filter(done => !done).length
   // 「公式アカウントをこれから作る人」は Q1=いいえ の人。
   const accountMethod: 'existing' | 'new' = precheck.q1 === 'no' ? 'new' : 'existing'
-  const precheckRows = precheckSummary(precheckAt, precheck)
-  const precheckGuide = precheckAt === 'done' && precheck.q4 === 'yes' && precheck.q5
-    ? precheckNote('q5', precheck)
-    : precheckNote(precheckAt, precheck)
-  // 回答を保存した時点で次の質問（またはチェック結果）を出す。
+  // 回答を保存した時点で次の質問（または「知っておくこと」）を下に出す。
+  // 前の質問の答えを変えたら、その下の質問は選び直しになる。
   const answerPrecheck = (key: PrecheckKey, value: string) => {
-    const answers = { ...precheck, [key]: value } as PrecheckAnswers
+    if (precheck[key] === value && key !== precheckAt) {
+      // 同じ答えを押し直したときは、下の質問を消さない。引き継ぎの選択だけ合わせ直す。
+      if (key === 'q2' && !importFriendsExplicitRef.current) setForm(previous => ({ ...previous, importFriends: value === 'yes' }))
+      return
+    }
+    const earlier = key !== precheckAt
+    const answers = earlier ? precheckAnswersAfterChange(precheck, key, value) : { ...precheck, [key]: value } as PrecheckAnswers
+    const nextAcks = earlier && PRECHECK_ORDER.indexOf(key) <= PRECHECK_ORDER.indexOf('q2') ? { ...acks, [PRECHECK_VERIFIED_ACK]: false } : acks
     setPrecheck(answers)
+    if (nextAcks !== acks) setAcks(nextAcks)
     if (key === 'q2' && !importFriendsExplicitRef.current) setForm(previous => ({ ...previous, importFriends: value === 'yes' }))
     setError('')
-    if (key !== precheckAt || precheckBlocked(key, answers, acks)) return
-    const nextAt = precheckNext(key, answers)
-    if (nextAt) setPrecheckAt(nextAt)
+    if (precheckBlocked(key, answers, nextAcks)) { setPrecheckAt(key); return }
+    const next = precheckNext(key, answers) ?? key
+    scrollToRevealedQuestion.current = next !== precheckAt
+    setPrecheckAt(next)
   }
   const createdId = connection?.id ?? resumedId
   const presentationKey = registrationPresentationKey(resumeKey, createdId)
-  const { status: receiptStatus, account: resumedAccount, verified: verifiedReceipt } = useRegistrationReceipt(createdId, currentStep === 3 && sub === 2)
+  const waitingForReceipt = currentStep === 3 && sub === 2
+  const { status: receiptStatus, account: resumedAccount, verified: verifiedReceipt, retry: retryReceipt } = useRegistrationReceipt(createdId, waitingForReceipt)
   const registrationStyle = useRegistrationStyle(createdId, currentStep >= 4, presentationKey)
   const completionAccount = connection ?? (resumedAccount ? {
     displayName: resumedAccount.displayName ?? resumedAccount.name,
@@ -184,32 +188,54 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
     remainingActions: [],
   } : null)
   const [savedImportChoice, setSavedImportChoice] = useState<boolean>()
-  const { importState, importRunning, importFriends, importAttention, importRequestError, importRefreshing, idleSeconds, handover, refreshImport } =
+  const { importState, importRunning, importFriends, importRequestError, importRefreshing, idleSeconds, handover, refreshImport, startImport, importStarting } =
     useRegistrationImport(createdId, currentStep === 5, connection?.followerImport.phase, resumedId ? savedImportChoice : form.importFriends, Boolean(resumedId))
+  const startHandover = async () => {
+    if (!await startImport()) return
+    setSavedImportChoice(true)
+    setForm(previous => ({ ...previous, importFriends: true }))
+    try {
+      const key = registrationImportChoiceKey(resumeKey, createdId)
+      if (key) localStorage.setItem(key, 'true')
+    } catch { /* サーバーに記録された引き継ぎを続ける。 */ }
+  }
   const templateKey = registrationStyle.choice
   const showStyleDialog = (open: boolean) => {
     setStyleDialogOpen(open)
     rememberRegistrationPresentation(presentationKey, { styleOpen: open })
   }
-  const finishStyle = async (style: AccountStyle) => {
-    rememberRegistrationPresentation(presentationKey, { choice: style })
-    const succeeded = await registrationStyle.save(style)
+  const finishStyle = async () => {
+    const succeeded = await registrationStyle.save()
     if (succeeded) { setStyleDialogOpen(false); setCurrentStep(5); setSub(1) }
   }
+
   const basicId = connection?.basicId ?? resumedAccount?.basicId ?? ''
   const accountDisplayName = connection?.displayName ?? resumedAccount?.displayName ?? resumedAccount?.name ?? form.name
-  const addFriendUrl = basicId ? `https://line.me/R/ti/p/${encodeURIComponent(basicId.startsWith('@') ? basicId : `@${basicId}`)}` : ''
   const shownStep = V8_STEPS[currentStep - 1]
+  const currentProgressStep = currentStep === 3 ? '2' : String(currentStep)
+  const earlierSteps = firstLineOnboarding
+    ? [{ key: 'price', label: '料金', state: 'done' as const }, { key: 'card', label: 'カード登録', state: 'done' as const }]
+    : additionalLine ? [{ key: 'additional-price', label: '追加料金', state: 'done' as const }] : []
 
   const verifyingResume = Boolean(resumedId) && receiptStatus === 'loading'
   const checkingPayment = receiptStatus === 'inactive' && checkedInactiveId !== createdId
   const checkingStyle = Boolean(resumedId) && currentStep === 4 && !registrationStyle.error
     && (registrationStyle.version === null || registrationStyle.selected)
-  const waitingForRegistration = verifyingResume || checkingPayment || !draftReady || checkingStyle
+  const additionGate = useLineAdditionGate(!initialAccountId)
+  const waitingForRegistration = verifyingResume || checkingPayment || !draftReady || checkingStyle || additionGate !== 'open'
   const headingReady = currentStep !== 5 || Boolean(completionAccount)
+  const checkingConnection = currentStep === 3 && sub === 1 && checkRunning
   useEffect(() => {
-    if (headingReady && !waitingForRegistration) stepPanelRef.current?.querySelector<HTMLElement>('[data-step-heading]')?.focus()
-  }, [currentStep, sub, precheckAt, headingReady, waitingForRegistration])
+    if (!headingReady || waitingForRegistration) return
+    const heading = stepPanelRef.current?.querySelector<HTMLElement>('[data-step-heading]')
+    if (currentStep === 1 && scrollToRevealedQuestion.current) {
+      scrollToRevealedQuestion.current = false
+      heading?.focus({ preventScroll: true })
+      heading?.scrollIntoView?.({ block: 'nearest', behavior: scrollMotion() })
+    } else {
+      heading?.focus()
+    }
+  }, [currentStep, sub, precheckAt, headingReady, waitingForRegistration, checkingConnection])
   useEffect(() => {
     if (!Object.keys(fieldErrors).length) return
     const invalid = stepPanelRef.current?.querySelector<HTMLInputElement>('[aria-invalid="true"]')
@@ -229,8 +255,8 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
     setPrecheck(draft.precheck)
     setPrecheckAt(draft.precheckAt)
     setAcks(draft.acks ?? {})
-    setCurrentStep(draft.step <= 2 ? draft.step : 3)
-    setSub(draft.step === 2 ? draft.sub : 1)
+    setCurrentStep(draft.step <= 2 ? draft.step : 2)
+    setSub(draft.step === 2 ? Math.min(draft.sub, 4) : 1)
     if (draft.step === 1) setDraftRestored(true)
     if (draft.step === 3 && /^\d+$/.test(draft.channelId)) {
       const revision = connectionRequest.current.revision
@@ -246,6 +272,13 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
     }))
   }, [draftKey, initialAccountId, saveErrors])
 
+  const draftJson = useMemo(() => JSON.stringify({
+    step: currentStep, sub, connectionStepsVersion: 4, accountMethod, precheck, precheckAt, acks,
+    name: form.name, channelId: form.channelId, providerId: form.providerId, loginChannelId: form.loginChannelId,
+    lineId: form.lineId, tagIds: form.tagIds, parentId: form.parentId, staffIds: form.staffIds, liffId: form.liffId,
+    importFriends: form.importFriends, importFriendsExplicit,
+  } satisfies DraftState), [currentStep, sub, accountMethod, precheck, precheckAt, acks, form, importFriendsExplicit])
+
   // 変わるたびに端末の下書きを残す（秘密値は除く）。登録が終わったら消す。
   useEffect(() => {
     if (!draftReady || !draftKey) return
@@ -259,16 +292,30 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
         saveErrors.capture(saveFailure) /* 消せなくても登録は続ける。 */ }
       return
     }
-    const draft: DraftState = {
-      step: currentStep, sub, connectionStepsVersion: 4, accountMethod, precheck, precheckAt, acks,
-      name: form.name, channelId: form.channelId, providerId: form.providerId, loginChannelId: form.loginChannelId,
-      lineId: form.lineId, tagIds: form.tagIds, parentId: form.parentId, staffIds: form.staffIds, liffId: form.liffId,
-      importFriends: form.importFriends,
-      importFriendsExplicit,
-    }
-    try { window.localStorage.setItem(draftKey, JSON.stringify(draft)) } catch (saveFailure) {
+    try { window.localStorage.setItem(draftKey, draftJson) } catch (saveFailure) {
       saveErrors.capture(saveFailure) /* 書けなくても入力は続ける。 */ }
-  }, [draftReady, draftKey, createdId, resumedAccount?.channelId, connection?.id, currentStep, sub, accountMethod, precheck, precheckAt, acks, form.name, form.channelId, form.providerId, form.loginChannelId, form.lineId, form.tagIds, form.parentId, form.staffIds, form.liffId, form.importFriends, importFriendsExplicit, saveErrors])
+  }, [draftReady, draftKey, createdId, resumedAccount?.channelId, connection?.id, draftJson, saveErrors])
+
+  const saveAndClose = () => {
+    try {
+      if (createdId) {
+        if (!resumeKey) throw new Error('registration resume unavailable')
+        sessionStorage.setItem(resumeKey, PENDING_REGISTRATION_RECEIPT + createdId)
+      } else {
+        if (!draftKey) throw new Error('draft unavailable')
+        localStorage.setItem(draftKey, draftJson)
+      }
+    } catch (saveFailure) {
+      saveErrors.capture(saveFailure)
+      setError('下書きを保存できませんでした。もう一度お試しください。')
+      return
+    }
+    setError('')
+    requestUnsavedAction(() => {
+      notifySaved()
+      router.push(firstLineOnboarding ? '/hq/onboarding/line' : '/hq')
+    })
+  }
 
   /* ③-1：応答が返ったあと、5行を1行ずつ送る。止まった行（error）が出たらそこで終わる。 */
   useEffect(() => {
@@ -289,22 +336,7 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
     } catch { setSavedImportChoice(undefined) }
     const presentation = readRegistrationPresentation(presentationKey)
     setStyleDialogOpen(presentation.styleOpen !== false)
-    setNoticeDialog(presentation.noticeDone ? 'done' : 'idle')
   }, [createdId, resumeKey, presentationKey])
-
-  // ③-2：自分のスマホで読む友だち追加のQR。作れなくてもURLは出す。
-  useEffect(() => {
-    if (currentStep !== 3 || sub !== 2 || !addFriendUrl) return
-    let cancelled = false
-    void (async () => {
-      try {
-        const dataUrl = await qrToDataURL(addFriendUrl, { width: 220, margin: 1 })
-        if (!cancelled) setQrDataUrl(dataUrl)
-      } catch (saveFailure) {
-        saveErrors.capture(saveFailure) /* QRが出なくてもURLから追加できる。 */ }
-    })()
-    return () => { cancelled = true }
-  }, [currentStep, sub, addFriendUrl, saveErrors])
 
   useEffect(() => {
     if (receiptStatus !== 'inactive' || !createdId) return
@@ -318,11 +350,26 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
     return () => { active = false }
   }, [receiptStatus, createdId, router])
 
+  const advanceFromReceipt = useCallback(() => {
+    if (!waitingForReceipt || receiptStatus !== 'confirmed' || pendingStyleRetry) return
+    try { if (resumeKey) sessionStorage.setItem(resumeKey, createdId) } catch { /* 登録は続けられる。 */ }
+    setCurrentStep(4)
+    setSub(1)
+  }, [createdId, receiptStatus, resumeKey, waitingForReceipt, pendingStyleRetry])
+
   useEffect(() => {
-    if (!verifiedReceipt || !createdId) return
-    try { if (resumeKey) sessionStorage.setItem(resumeKey, receiptStatus === 'confirmed' ? createdId : PENDING_REGISTRATION_RECEIPT + createdId) } catch { /* 登録は続けられる。 */ }
-    if (receiptStatus === 'confirmed' && currentStep === 3 && !pendingStyleRetry) { setCurrentStep(4); setSub(1) }
-  }, [createdId, currentStep, receiptStatus, resumeKey, verifiedReceipt, pendingStyleRetry])
+    if (!waitingForReceipt || !verifiedReceipt || !createdId) return
+    try {
+      if (resumeKey && sessionStorage.getItem(resumeKey) !== createdId) {
+        sessionStorage.setItem(resumeKey, PENDING_REGISTRATION_RECEIPT + createdId)
+      }
+    } catch { /* 登録は続けられる。 */ }
+    if (receiptStatus !== 'confirmed') return
+    let previouslyConfirmed = false
+    try { previouslyConfirmed = Boolean(resumeKey && sessionStorage.getItem(resumeKey) === createdId) } catch { /* 受信の結果を表示する。 */ }
+    const timer = setTimeout(advanceFromReceipt, previouslyConfirmed ? 0 : RECEIPT_ADVANCE_MS)
+    return () => clearTimeout(timer)
+  }, [advanceFromReceipt, createdId, receiptStatus, resumeKey, verifiedReceipt, waitingForReceipt])
 
   useEffect(() => {
     if (currentStep === 4 && registrationStyle.selected) {
@@ -331,14 +378,14 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
     }
   }, [currentStep, registrationStyle.selected])
 
-  // 登録完了（引き継ぎも終わった）直後に契約者専用LINEの案内を一度だけ出す。
-  useEffect(() => {
-    if (currentStep === 5 && headingReady && !importRunning && noticeDialog === 'idle'
-      && (!resumedId || savedImportChoice === false || importState !== null)) setNoticeDialog('open')
-  }, [currentStep, headingReady, importRunning, noticeDialog, resumedId, savedImportChoice, importState])
-
   const update = (key: keyof FormState, value: string | string[] | boolean) => {
     if (key === 'importFriends') { importFriendsExplicitRef.current = true; setImportFriendsExplicit(true) }
+    if (key === 'channelId' && value !== form.channelId && (acks.webhookUrlPasted || acks.webhookUse || acks.webhookRedelivery || acks.webhookErrorStats)) {
+      setAcks(previous => ({ ...previous, webhookUrlPasted: false, webhookUse: false, webhookRedelivery: false, webhookErrorStats: false }))
+    }
+    if ((key === 'loginChannelId' || key === 'providerId') && value !== form[key] && (acks.addFriendLink || acks.published)) {
+      setAcks(previous => ({ ...previous, addFriendLink: false, published: false }))
+    }
     setForm((current) => ({ ...current, [key]: value } as FormState))
     setFieldErrors((current) => {
       const next = { ...current }
@@ -355,48 +402,68 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
       } else delete next[key]
       return next
     })
-    if (key === 'channelId' || key === 'channelSecret' || key === 'providerId' || key === 'loginChannelId' || key === 'loginChannelSecret') setReviewedLengthStep(null)
     if (key === 'channelId' || key === 'channelSecret' || key === 'providerId' || key === 'loginChannelId' || key === 'loginChannelSecret') {
       connectionRequest.current.revision += 1
       setStepUp(null)
       setConnection(null)
       setCheckCursor(0)
       setCheckRunning(false)
-      setCheckAttempted(false)
     }
     setError('')
     setRecoveredAccountId('')
   }
 
-  const validateChannelField = (key: Step2Field) => {
+  const advanceConnectionCard = (checks: Record<string, boolean>) => {
+    if (currentStep !== 2 || !connectionCardsDone(form, checks)[sub - 1]) return
+    const next = connectionCardsDone(form, checks).findIndex(done => !done)
+    // 完了した4つ目のカードは開いたまま確認できる。
+    if (next >= 0) setSub(next + 1)
+  }
+
+  const validateChannelField = (key: Step2Field, advance?: boolean) => {
     setTouchedFields((current) => ({ ...current, [key]: true }))
-    const fieldError = channelErrors(form)[key]
+    const errors = channelErrors(form)
+    const activeFields: Step2Field[] = sub === 1 ? ['channelId', 'channelSecret']
+      : sub === 2 ? ['providerId'] : ['loginChannelId', 'loginChannelSecret']
+    const activeErrors = activeFields.filter(field => errors[field])
+    const fieldError = errors[key]
+    if (advance === true && activeErrors.length) {
+      setFieldErrors(current => ({ ...current, ...Object.fromEntries(activeErrors.map(field => [field, errors[field]])) }))
+      setFocusErrorRequest(value => value + 1)
+      return
+    }
     setFieldErrors((current) => {
       const next = { ...current }
       if (fieldError) next[key] = fieldError
       else delete next[key]
       return next
     })
-  }
-
-  const reviewLengthWarnings = (fields: Step2Field[]) => {
-    const unusual = fields.filter((key) => channelLengthWarning(key, form[key]))
-    if (!unusual.length || reviewedLengthStep === sub) return false
-    setTouchedFields((current) => ({ ...current, ...Object.fromEntries(unusual.map((key) => [key, true])) }))
-    setReviewedLengthStep(sub)
-    return true
+    if (!fieldError && advance !== false && (advance || !channelLengthWarning(key, form[key]))) advanceConnectionCard(acks)
   }
 
   const toggleAck = (key: string, next: boolean) => {
-    setAcks((current) => ({ ...current, [key]: next }))
+    const checked = { ...acks, [key]: next }
+    setAcks(checked)
+    setFieldErrors(current => {
+      if (!current[key]) return current
+      const errors = { ...current }
+      delete errors[key]
+      return errors
+    })
+    if (next) advanceConnectionCard(checked)
     setError('')
   }
 
   const acknowledgePrecheck = (key: string, next: boolean) => {
     toggleAck(key, next)
-    if (!next || precheckAt !== 'q2' || precheck.q2 !== 'yes') return
-    const nextAt = precheckNext(precheckAt, precheck)
-    if (nextAt) setPrecheckAt(nextAt)
+    if (key !== PRECHECK_VERIFIED_ACK || precheck.q2 !== 'yes') return
+    if (!next) {
+      setPrecheck(precheckAnswersAfterChange(precheck, 'q2', 'yes'))
+      setPrecheckAt('q2')
+    } else if (precheckAt === 'q2') {
+      scrollToRevealedQuestion.current = true
+      setPrecheckAt(precheckNext('q2', precheck) ?? 'q2')
+    }
   }
 
   const input = () => ({
@@ -405,7 +472,7 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
     channelSecret: form.channelSecret,
     loginChannelId: form.loginChannelId.trim(),
     loginChannelSecret: form.loginChannelSecret,
-    importFriends: form.importFriends,
+    importFriends: form.importFriends && connection?.followerImport.capability !== 'unavailable',
     tagIds: form.tagIds, staffIds: form.staffIds, parentLineAccountId: form.parentId || null,
     ...(form.liffId.trim() ? { liffId: form.liffId.trim() } : {}),
   })
@@ -438,6 +505,9 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
     const recovered = await findRegisteredAccountId(form.channelId)
     if (!connectionRequestIsCurrent(revision)) return
     if (recovered) setRecoveredAccountId(recovered)
+    setFieldErrors(current => ({ ...current, channelId: 'このチャネルIDは登録済みです。' }))
+    setCurrentStep(2)
+    setSub(1)
     setError('このチャネルIDは登録済みです。登録済みのアカウントを開いて確認してください。')
   }
 
@@ -503,7 +573,6 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
     setConnection(null)
     setCheckCursor(0)
     setCheckRunning(true)
-    setCheckAttempted(true)
     setError('')
     try {
       const response = await api.lineAccounts.connectCheck(input())
@@ -622,52 +691,32 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
       setSub(1)
       return
     }
-    if (currentStep === 2) {
-      if (sub === 1) {
-        const nextErrors = messagingApiErrors(form)
-        if (Object.keys(nextErrors).length > 0) { setFieldErrors((current) => ({ ...current, ...nextErrors })); setFocusErrorRequest(n => n + 1); return }
-        if (reviewLengthWarnings(['channelId', 'channelSecret'])) return
-        setSub(2)
-        return
-      }
-      if (sub === 2) {
-        const nextErrors = providerIdErrors(form)
-        if (Object.keys(nextErrors).length > 0) { setFieldErrors((current) => ({ ...current, ...nextErrors })); setFocusErrorRequest(n => n + 1); return }
-        if (reviewLengthWarnings(['providerId'])) return
-        setSub(3)
-        return
-      }
-      if (sub === 3) {
-        if (!allAcked(WEBHOOK_ACKS, acks)) return
-        setSub(4)
-        return
-      }
-      const loginErrors = loginChannelErrors(form)
-      if (Object.keys(loginErrors).length > 0) { setFieldErrors((current) => ({ ...current, ...loginErrors })); setFocusErrorRequest(n => n + 1); return }
-      if (reviewLengthWarnings(['loginChannelId', 'loginChannelSecret'])) return
-      if (!allAcked(LOGIN_ACKS, acks)) return
-      setCurrentStep(3)
-      setSub(1)
-      return
-    }
     if (currentStep === 3 && sub === 1 && rowsOk) void save()
     // ④の保存はポップアップ内の操作から行う。
   }
 
+  const beginConnectionCheck = () => {
+    if (missingInputs > 0 || busyAction || checkRunning) return
+    setCurrentStep(3)
+    setSub(1)
+    void runCheck()
+  }
+
   const moveBack = () => {
     setError('')
-    if (currentStep === 1) {
-      // ①の中は答えた質問をさかのぼる。先頭の質問より手前には戻らない。
-      const backAt = precheckBack(precheckAt, precheck)
-      if (backAt) setPrecheckAt(backAt)
-      return
+    if (currentStep === 3 && sub === 1) { setCurrentStep(2); setSub(4) }
+    if (currentStep === 2) { setCurrentStep(1); setSub(1) }
+  }
+
+  const openConnectionInput = (step: number, errors?: Record<string, string>) => {
+    if (busyAction || checkRunning) return
+    setError('')
+    if (errors) {
+      setError('入力した情報を確認してください。')
+      setFieldErrors(current => ({ ...current, ...errors }))
     }
-    if (sub > 1) { setSub(sub - 1); return }
-    if (currentStep > 1) {
-      const previous = (currentStep - 1) as StepNumber
-      setCurrentStep(previous)
-      setSub(Math.max(1, subTotal(previous)))
-    }
+    setCurrentStep(2)
+    setSub(step)
   }
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -677,21 +726,8 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
 
   const busy = Boolean(busyAction) || registrationStyle.busy
   // 登録したあとは戻らない（③の2つめから先）。
-  const canBack = !createdId && (currentStep > 1 || sub > 1 || (currentStep === 1 && precheckBack(precheckAt, precheck) !== null))
-  const missingConnectionReason = currentStep !== 2 ? null
-    : sub === 1 && (!form.channelId.trim() || !form.channelSecret.trim()) ? 'チャネルIDとチャネルシークレットを入力してください。'
-    : sub === 2 && !form.providerId.trim() ? 'プロバイダーIDを入力してください。'
-    : sub === 4 && (!form.loginChannelId.trim() || !form.loginChannelSecret.trim()) ? 'LINEログインのチャネルIDとチャネルシークレットを入力してください。'
-    : null
-  const nextBlocked = (currentStep === 1 && precheckBlocked(precheckAt, precheck, acks))
-    || (currentStep === 2 && sub === 3 && !allAcked(WEBHOOK_ACKS, acks))
-    || (currentStep === 2 && sub === 4 && !allAcked(LOGIN_ACKS, acks))
-    || (currentStep === 3 && sub === 1 && !rowsOk)
-  // v07 Fqy29／Lwxyh：②の中だけ「次のステップへ」と行き先を名前で書いた「戻る」。ほかの段は「次へ」「戻る」。
-  const backLabel = currentStep === 3 && sub === 1 ? 'LINEログインへ戻る'
-    : currentStep !== 2 ? '戻る'
-    : sub === 1 ? '事前確認へ戻る' : sub === 2 ? 'Messaging API へ戻る' : sub === 3 ? 'プロバイダーIDへ戻る' : 'Webhook の設定へ戻る'
-  const nextLabel = currentStep === 3 && sub === 1 ? '登録する' : currentStep === 2 ? '次のステップへ' : '次へ'
+  const missingConnectionReason = currentStep !== 2 || !missingInputs ? null
+    : Object.keys(fieldErrors).length > 0 ? `入力${sub}を確認してください` : `あと${missingInputs}つ入力すると押せます`
 
   if (waitingForRegistration) {
     return <PageFrame kind="wizard" boardId={shownStep.node}>
@@ -715,29 +751,25 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
   return (
     <SaveErrorScope errors={saveErrors}><PageFrame kind="wizard" boardId={shownStep.node} hasFooter>
       <PageHeading
-        title="LINEアカウントを登録"
-        help={shownStep.lead}
+        title={pageTitle}
+        help={currentStep === 1 ? undefined : shownStep.lead}
         /* ★承認済み v07 p6zMkA〜Plmq1：手順は題と説明の下の行・左寄せ（板の頭 KPoLr のあと、中身の先頭 t0FvCX）。共通の決まり Fa8ED と同じ。 */
         steps={(
           <Steps
             label="登録の進捗"
-            summaryLayout="aligned"
-            hideSummaryChangeKeys={['1']}
-            summaries={{ '2': 'LINEの接続設定を確認済み', '3': currentStep === 5 ? '' : form.name.trim(), '4': templateKey ? STYLE_EXPERIENCE_SCRIPT.styles[templateKey].label : '' }}
             /* v07はアカウントを③で作るので、作ったあとも⑤へ飛ばさない。 */
-            currentKey={String(currentStep)}
-            steps={V8_STEPS.map((step) => ({
+            currentKey={currentProgressStep}
+            steps={[...earlierSteps, ...V8_STEPS.filter(step => step.number !== 3).map((step) => ({
               key: String(step.number),
               label: step.label,
-              order: step.number,
-              state: currentStep > step.number ? 'done' as const : 'todo' as const,
+              state: Number(currentProgressStep) > step.number ? 'done' as const : 'todo' as const,
               /* 登録する前は、済んだ段を押すとその段へ戻る（入れた値はそのまま）。登録した後は戻らない。 */
-              onSelect: !createdId && currentStep > step.number ? () => { setCurrentStep(step.number); setSub(1) } : undefined,
-            }))}
+              onSelect: !createdId && !busy && !checkRunning && Number(currentProgressStep) > step.number ? () => { setCurrentStep(step.number); setSub(1) } : undefined,
+            }))]}
           />
         )}
       />
-      <form id="account-registration" className={styles.body} data-template-region="body" onSubmit={submit} noValidate aria-busy={busy || undefined}>
+      <form id="account-registration" className={styles.body} data-template-region="body" data-precheck-page={currentStep === 1 || undefined} onSubmit={submit} noValidate aria-busy={busy || undefined}>
         <StepContent elementRef={stepPanelRef} step={currentStep * 10 + sub}>
           {pendingStyleRetry ? (
             <Notice tone="warn" role="alert" heading="初期設定を保存できませんでした" action={<Button onClick={() => void retryStyleInitialization()} disabled={Boolean(busyAction)}>もう一度保存する</Button>}>
@@ -747,7 +779,7 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
             <Notice
               tone="warn"
               message={error || '保存は終わっている可能性があります。登録済みのアカウントを開いて確認してください。'}
-              action={<Button href={`/accounts/detail?id=${encodeURIComponent(recoveredAccountId)}`}>登録したアカウントを見る</Button>}
+              action={<Button href={`/accounts/detail?id=${encodeURIComponent(recoveredAccountId)}`}>登録済みのアカウントを開く</Button>}
               onClose={() => { setError(''); setRecoveredAccountId('') }}
             />
           ) : error ? (
@@ -755,122 +787,35 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
           ) : null}
           {currentStep === 1 && (
             <Step1Precheck
-              badge={badge}
               draftRestored={draftRestored}
               onCloseDraftNotice={() => setDraftRestored(false)}
               precheckAt={precheckAt}
-              onJumpTo={(key) => { setPrecheckAt(key); setError('') }}
               precheck={precheck}
               onAnswer={answerPrecheck}
-              rows={precheckRows}
-              guide={precheckGuide}
               acks={acks}
               onToggleAck={acknowledgePrecheck}
             />
           )}
 
-          {currentStep === 2 && (
-            <Step2Connect
-              sub={sub}
-              badge={badge}
-              values={form}
-              fieldErrors={fieldErrors}
-              touchedFields={touchedFields}
-              acks={acks}
-              onUpdate={update}
-              onBackTo={(step) => { setError(''); setSub(step) }}
-              onTouchField={(key) => setTouchedFields((current) => ({ ...current, [key]: true }))}
-              onValidateField={validateChannelField}
-              onToggleAck={toggleAck}
-            />
-          )}
+          {(currentStep === 2 || (currentStep === 3 && sub === 1)) && <Step2Connect
+            sub={currentStep === 2 ? sub : 5}
+            values={form}
+            fieldErrors={fieldErrors}
+            touchedFields={touchedFields}
+            acks={acks}
+            usesOtherTool={precheck.q4 === 'yes'}
+            onUpdate={update}
+            onBackTo={openConnectionInput}
+            onValidateField={validateChannelField}
+            onToggleAck={toggleAck}
+            result={currentStep === 3 ? <ConnectionResult rows={checkRows} connection={connection} checking={checkRunning}
+              passed={rowsOk} onReview={openConnectionInput} /> : null}
+            account={currentStep === 3 && rowsOk && connection ? <ConnectionAccount connection={connection}
+              importFriends={form.importFriends} onChangeImport={value => update('importFriends', value)} /> : null}
+          />}
 
-          {currentStep === 3 && sub === 1 && (
-            <CreateStepColumns data-design-node="Lwxyh" previewTitle="ここで登録します" previewLabel="登録内容を見る" preview={(
-                <Card className={styles.aside} layout="vertical" surface="muted" contentPadding="var(--tpl-htn-aside-pad)" gap="var(--tpl-htn-aside-gap)" aria-label="ここで登録します">
-                <h2 className={styles.asideH2}>ここで登録します</h2>
-                <p className={styles.asideP}>5つの確認がすべて通るまで、アカウントは作られません。</p>
-                <p className={styles.asideP}>止まった項目を直して、もう一度「もう一度確かめる」を押します。</p>
-              </Card>
-              )}>
-              <Card surface="standard" layout="vertical" contentPadding="var(--tpl-htn-panel-pad)" gap="var(--tpl-htn-panel-gap)" className={styles.panel} aria-label="接続確認">
-                <p className={styles.subBadge}>{badge}</p>
-                <h2 data-step-heading tabIndex={-1} className={styles.panelTitle}>接続確認</h2>
-                <ul className={styles.checkList}>
-                  {checkRows.map((row) => (
-                    <li key={row.key} className={styles.checkRow} data-phase={row.phase}>
-                      <span className={styles.checkIcon}>
-                        {row.phase === 'checking' ? <span className={styles.ring} />
-                          : row.phase === 'ok' ? <Check size={16} aria-hidden="true" />
-                          : row.phase === 'error' ? <CircleAlert size={16} aria-hidden="true" />
-                          : <CircleDashed size={16} aria-hidden="true" />}
-                      </span>
-                      <span className={styles.checkTitle}>{row.title}</span>
-                      <span className={styles.checkDetail}>{row.detail}</span>
-                    </li>
-                  ))}
-                </ul>
-                {checkNotice && (
-                  <Notice tone={checkNotice.tone} role={checkNotice.tone === 'danger' ? 'alert' : undefined}>
-                    <p>{checkNotice.title}</p>
-                    <p>{checkNotice.body}</p>
-                  </Notice>
-                )}
-                <Card surface="inset" contentPadding="var(--polish-space-card)">
-                  <SaveErrorField names={["importFriends","form.importFriends","import_friends","form.import_friends"]}><Checkbox checked={form.importFriends} onCheckedChange={(next) => update('importFriends', next)} description="チェックすると、登録後にいまの友だちを musubo に引き継ぎます（数分かかります）">いまの友だちの引き継ぎ</Checkbox></SaveErrorField>
-                </Card>
-              </Card>
-            </CreateStepColumns>
-          )}
-
-          {currentStep === 3 && sub === 2 && createdId && (
-            <CreateStepColumns data-design-node="Lwxyh" previewTitle="ためしに友だち追加" previewLabel="友だち追加の方法を見る" preview={(
-              <Card className={styles.aside} layout="vertical" surface="muted" contentPadding="var(--tpl-htn-aside-pad)" gap="var(--tpl-htn-aside-gap)" aria-label="ためしに友だち追加">
-                <h2 className={styles.asideH2}>ためしに友だち追加</h2>
-                <p className={styles.asideP}>まだ友だちでなければ、スマホの LINE で QR を読み取って追加してください。</p>
-                <p className={styles.asideP}>すでに友だちなら、この公式アカウントとのトークに「接続テスト」と送ってください。</p>
-              </Card>
-            )}>
-              <Card surface="standard" layout="vertical" contentPadding="var(--tpl-htn-panel-pad)" gap="var(--tpl-htn-panel-gap)" className={styles.panel} aria-label="ためしに友だち追加">
-                <p className={styles.subBadge}>{badge}</p>
-                <h2 data-step-heading tabIndex={-1} className={styles.panelTitle}>友だち追加できるか確かめます</h2>
-                <div className={styles.qrBlock}>
-                  <div className={styles.qrFrame}>
-                    {qrDataUrl ? (
-                      /* eslint-disable-next-line @next/next/no-img-element -- QRはその場で作る data URL なので次の画像最適化は通らない。 */
-                      <img src={qrDataUrl} alt="友だち追加のQRコード" width={220} height={220} />
-                    ) : (
-                      <p className={styles.qrWait}>QRを作っています…</p>
-                    )}
-                  </div>
-                  <div className={styles.qrSide}>
-                    <span className={styles.groupLabel}>友だち追加の窓口</span>
-                    <Card layout="horizontal" surface="muted" corner="control" contentPadding="var(--space-8) var(--space-8) var(--space-8) var(--polish-space-card)" gap="var(--tpl-htn-panel-gap)">
-                      <span className={styles.endpointValue} ><TruncatedText value={addFriendUrl || String(emptyValue('unknown'))} url /></span>
-                      <CopyButton value={addFriendUrl || String(emptyValue('unknown'))} />
-                    </Card>
-                    <div className={`${styles.receiptState} ${receiptStatus !== 'waiting' ? styles.receiptError : ''}`} role="status" aria-live="polite">
-                      <p>{receiptStatus === 'unavailable' ? '受信を確認できませんでした' : receiptStatus === 'error' ? '受信の確認に問題があります' : '接続を待っています…'}</p>
-                      <p>{receiptStatus === 'unavailable'
-                        ? '通信の状態を確認しています。しばらく待っても変わらない場合は、画面を読み直してください。'
-                        : receiptStatus === 'error'
-                          ? '受信処理に失敗しました。設定を確認して再度お試しください。解消しない場合はサポートにお問い合わせください。'
-                          : '友だち追加やテストメッセージを受信したら、自動で「使い方を選ぶ」に進みます。'}</p>
-                    </div>
-                    <div className={styles.receiptAccount}>
-                      <span className={styles.receiptAccountIcon} aria-hidden="true">{accountDisplayName.slice(0, 1) || 'L'}</span>
-                      <span><strong>{accountDisplayName}</strong><br />{basicId || String(emptyValue('unknown'))}</span>
-                    </div>
-                    <div className={styles.receiptInstructions}>
-                      <strong>すでに友だち追加している場合</strong>
-                      <p>このアカウントの LINE トークから「接続テスト」と送ってください。QR を開き直すだけでは確認できません。</p>
-                    </div>
-                    <p className={styles.receiptHelp}>変わらない場合は LINE Developers で Webhook の利用がオンか確認してください。</p>
-                    <p className={styles.receiptHelp}><TextLink href="/hq/support" inline>変わらない場合はサポートに問い合わせ</TextLink></p>
-                  </div>
-                </div>
-              </Card>
-            </CreateStepColumns>
+          {waitingForReceipt && createdId && (
+            <StepReceipt key={createdId} status={receiptStatus} name={accountDisplayName} basicId={basicId} onRetry={retryReceipt} />
           )}
 
           {currentStep === 4 && (
@@ -893,44 +838,46 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
           )}
 
           {currentStep === 5 && (completionAccount
-            ? <Step5Completion connection={completionAccount} accountName={accountDisplayName} createdId={createdId} importRunning={importRunning} importFriends={importFriends} importState={importState} handover={handover} idleSeconds={idleSeconds} requestError={importRequestError} onRefresh={() => void refreshImport()} refreshing={importRefreshing} />
+            ? <Step5Completion connection={completionAccount} accountName={accountDisplayName} createdId={createdId} importRunning={importRunning} importFriends={importFriends} importState={importState} handover={handover} idleSeconds={idleSeconds} requestError={importRequestError} onRefresh={() => void refreshImport()} refreshing={importRefreshing}
+              showImport={precheck.q2 === 'yes' || importFriends || importRunning}
+              onStart={() => void startHandover()} starting={importStarting}
+              styleLabel={templateKey ? STYLE_EXPERIENCE_SCRIPT.styles[templateKey].label : undefined} />
             : <ListState kind="loading" title="登録の状態を確認しています" />)}
 
 
         </StepContent>
       </form>
-        {!(currentStep === 3 && sub === 2) && <PageFooter shadowInset status={missingConnectionReason} actions={currentStep === 5 ? <>
-            {importAttention ? <Button type="button" variant="primary" busy={importRefreshing} busyLabel="確認中…" onClick={() => void refreshImport()}>状態を再確認</Button> : null}
-            <Button href="/hq" variant={importAttention ? 'secondary' : 'primary'} onClick={event => {
+      {currentStep === 1
+        ? <PrecheckFooter reason={precheckContinueReason(precheckAt, precheck)} onSaveAndClose={saveAndClose} />
+        : waitingForReceipt ? <PageFooter shadowInset
+            leadAction={receiptStatus !== 'confirmed' ? <Button type="button" onClick={saveAndClose}>保存して閉じる</Button> : undefined}
+            actions={receiptStatus === 'confirmed' ? <Button type="button" variant="primary" onClick={advanceFromReceipt}>使い方へ進む<ArrowRight size={16} aria-hidden="true" /></Button> : undefined}
+          />
+        : <PageFooter shadowInset status={missingConnectionReason
+          ? <span id="account-connect-disabled-reason">{missingConnectionReason}</span>
+          : checkRunning ? '10秒ほどかかります' : currentStep === 3 && !rowsOk ? 'まだ登録されていません' : undefined}
+          leadAction={currentStep <= 3 ? <Button type="button" onClick={saveAndClose} disabled={busy || checkRunning}>保存して閉じる</Button> : undefined}
+          actions={currentStep === 5 ? <Button href="/hq" variant="primary" onClick={event => {
               if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
               try { if (resumeKey) sessionStorage.removeItem(resumeKey) } catch { /* 画面は移動できる。 */ }
-              if (!importRunning && noticeDialog === 'done') prepareRegistrationWelcome()
-            }}><ArrowLeft size={16} aria-hidden="true" />管理画面へ</Button>
-          </> : currentStep === 4 ? <>
-            <Button type="button" onClick={() => showStyleDialog(true)} disabled={busy}>スタイルを選ぶ</Button>
-          </> : currentStep === 3 && sub === 1 && !rowsOk ? <>
-            <Button type="button" disabled={busy || !canBack} onClick={moveBack}><ArrowLeft size={16} aria-hidden="true" />{backLabel}</Button>
-            <Button type="button" variant="primary" disabled={busy || checkRunning} onClick={() => void runCheck()} busy={busyAction === 'check'} busyLabel="確認しています…"><Plug size={16} aria-hidden="true" />{checkActionLabel({ running: checkRunning, attempted: checkAttempted, allOk: rowsOk })}</Button>
-          </> : <>
-            {canBack
-              ? <Button type="button" disabled={busy} onClick={moveBack}><ArrowLeft size={16} aria-hidden="true" />{backLabel}</Button>
-              : currentStep === 1 ? <Button href="/hq">キャンセル</Button> : null}
-            {currentStep === 2 && <Button href="/hq">途中保存して閉じる</Button>}
-            {(currentStep !== 1 || precheckAt === 'done') && <Button type="submit" form="account-registration" variant="primary" disabled={busy || nextBlocked} busy={busyAction === 'save'} busyLabel="登録しています…">{nextLabel}<ArrowRight size={16} aria-hidden="true" /></Button>}
-
-          </>} />}
-      <NoticeLineRegisterDialog open={noticeDialog === 'open'} onClose={() => {
-        setNoticeDialog('done')
-        rememberRegistrationPresentation(presentationKey, { noticeDone: true })
-      }} />
+              prepareRegistrationWelcome()
+            }}>管理画面を開く</Button>
+          : currentStep === 4 ? <Button type="button" onClick={() => showStyleDialog(true)} disabled={busy}>スタイルを選択する</Button>
+            : <>
+              <Button type="button" disabled={busy || checkRunning} onClick={moveBack}>戻る</Button>
+              {currentStep === 2
+                ? <Button type="button" variant="primary" disabled={busy || missingInputs > 0}
+                  aria-describedby={missingConnectionReason ? 'account-connect-disabled-reason' : undefined}
+                  onClick={beginConnectionCheck}>接続を確かめる</Button>
+                : !rowsOk ? <Button type="button" variant="primary" disabled={busy || checkRunning} onClick={() => void runCheck()} busy={checkRunning}
+                  busyLabel="確かめています…">もう一度確かめる</Button>
+                : <Button type="submit" form="account-registration" variant="primary" disabled={busy}
+                  busy={busyAction === 'save'} busyLabel="登録しています…">このアカウントを登録する</Button>}
+            </>}
+        />}
       {currentStep === 4 ? <RegistrationUnsavedGuard dirty={registrationStyle.dirty} busy={registrationStyle.busy} onDiscard={() => { registrationStyle.discard(); rememberRegistrationPresentation(presentationKey, { choice: '' }) }} /> : null}
       {!createdId && currentStep < 4 && (form.channelSecret || form.loginChannelSecret || busyAction || checkRunning) ? <RegistrationUnsavedGuard dirty={Boolean(form.channelSecret || form.loginChannelSecret)} busy={Boolean(busyAction) || checkRunning} onDiscard={() => setForm(current => ({ ...current, channelSecret: '', loginChannelSecret: '' }))} /> : null}
       {stepUp && <StepUpPrompt request={stepUp} onDone={() => setStepUp(null)} onClose={() => setStepUp(null)} />}
     </PageFrame></SaveErrorScope>
-  )
-}
-function CopyButton({ value }: { value: string }) {
-  return (
-    <CopyTextButton value={value} label="コピーする" variant="secondary" icon={<Copy size={16} aria-hidden="true" />} aria-label="値をコピー" disabled={value === '—'} />
   )
 }
