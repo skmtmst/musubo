@@ -341,4 +341,17 @@ describe('featureEnforcementMiddleware', () => {
     expect(await response.json()).toMatchObject({ code: 'ROUTE_FEATURE_UNCLASSIFIED' });
     expect(handler).not.toHaveBeenCalled();
   });
+
+  test.each([
+    '/api/conversion-definitions',
+    '/api/banner-projects',
+    '/api/hq/does-not-exist',
+  ])('ルート登録の無い %s は 500 ではなく 404 NOT_FOUND を返す', async (path) => {
+    const { app, handler } = testApp();
+    const response = await app.request(path, {}, env);
+
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({ success: false, code: 'NOT_FOUND' });
+    expect(handler).not.toHaveBeenCalled();
+  });
 });
