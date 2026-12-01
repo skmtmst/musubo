@@ -1,11 +1,13 @@
-import type { Ref, KeyboardEvent } from 'react';
 import Button from './ui/button/index.js';
+import SegmentedControl from './ui/segmented-control.js';
 import { formatWeekday } from '../lib/datetime.js';
 
+const dateViewChoices = [
+  { value: 'list', label: '週で見る' },
+  { value: 'calendar', label: 'カレンダー' },
+] as const;
+
 export type BookingDayState = 'open' | 'few' | 'full' | 'closed' | 'past' | 'off' | 'empty';
-export function BookingDateTab({active, label, onClick, buttonRef}: {active:boolean;label:string;onClick:()=>void;buttonRef?:Ref<HTMLButtonElement>}) {
-  return <Button variant="tab" selected={active} ref={buttonRef} type="button" role="radio" aria-checked={active} onClick={onClick}>{label}</Button>;
-}
 export function BookingDayChoice({date,state,active,disabled,showMarks,label,onClick,calendar=false}: {date:string;state:BookingDayState;active:boolean;disabled:boolean;showMarks:boolean;label:string;onClick:()=>void;calendar?:boolean}) {
   const open=state==='open', selectable=open||state==='few';
   if (calendar) return <Button variant="calendarDay" selected={active} unavailable={!selectable} full={state==='full'} type="button" onClick={onClick} disabled={disabled} aria-pressed={active} aria-label={label}>
@@ -20,9 +22,6 @@ export function BookingDayChoice({date,state,active,disabled,showMarks,label,onC
   </Button>;
 }
 
-export function BookingDateViews({view,onChange,onKeyDown,listRef,calendarRef}: {view:'list'|'calendar';onChange:(view:'list'|'calendar')=>void;onKeyDown?:(e:KeyboardEvent<HTMLDivElement>)=>void;listRef?:Ref<HTMLButtonElement>;calendarRef?:Ref<HTMLButtonElement>}) {
-  return <div role="radiogroup" aria-label="表示の切り替え" className="flex gap-1 rounded-(--liff-radius) bg-liff-chip p-[3px]" onKeyDown={onKeyDown ?? (e=>{if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return;e.preventDefault();const next=e.key==='ArrowLeft'||e.key==='ArrowUp'?'list':'calendar';onChange(next);(e.currentTarget.querySelectorAll('button')[next==='list'?0:1] as HTMLButtonElement)?.focus();})}>
-    <BookingDateTab buttonRef={listRef} active={view==='list'} label="週で見る" onClick={()=>onChange('list')} />
-    <BookingDateTab buttonRef={calendarRef} active={view==='calendar'} label="カレンダー" onClick={()=>onChange('calendar')} />
-  </div>;
+export function BookingDateViews({view,onChange}: {view:'list'|'calendar';onChange:(view:'list'|'calendar')=>void}) {
+  return <SegmentedControl role="radiogroup" label="表示の切り替え" choices={dateViewChoices} value={view} onChange={onChange} />;
 }

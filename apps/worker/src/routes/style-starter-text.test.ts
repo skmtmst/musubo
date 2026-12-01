@@ -18,6 +18,7 @@ beforeEach(() => {
 afterEach(() => f.raw.close());
 
 async function seed(style: AccountStyle) {
+  f.raw.prepare("INSERT INTO account_styles(line_account_id,style,version,updated_at) VALUES('a',?,0,'now')").run(style);
   await saveProfile(f.db, 'a', DEFAULT_TENANT_ID, 'owner', {
     expectedVersion: 0, style, answers: {
       booking: { mode: 'configured', value: true },
@@ -123,8 +124,8 @@ test.each(['current', 'recorded', 'edited'])('旧JSON形の%s対照でも未編�
     expectedVersion: 1, target: { accountIds: ['a'] },
   });
   expect(plan.accounts[0].items.find(item => item.key === 'welcome')?.action).toBe(mode === 'edited' ? 'notify' : 'overwrite');
-  await saveProfile(f.db, 'a', DEFAULT_TENANT_ID, 'owner', { expectedVersion: 1, style: 'consult' });
+  await saveProfile(f.db, 'a', DEFAULT_TENANT_ID, 'owner', { expectedVersion: 1, style: 'restaurant' });
   const row = f.raw.prepare('SELECT message_content FROM templates WHERE id=?').get(binding.target_id) as { message_content: string };
   expect(row.message_content).toBe(mode === 'edited' ? '店で書き換えました。'
-    : standardStarter('consult').items.find(item => item.key === 'welcome')!.text);
+    : standardStarter('restaurant').items.find(item => item.key === 'welcome')!.text);
 });

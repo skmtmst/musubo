@@ -10,7 +10,7 @@ import { classifyApiFailure, permissionDeniedMessage } from '@/components/shared
 import { lockUnless } from '@/components/shared/permission-lock'
 import HelpTip from '@/components/shared/help-tip'
 import TextLink from '@/components/shared/text-link'
-import { ChevronDown, ChevronUp } from 'lucide-react'
+import { DisclosureToggle } from '@/components/shared/disclosure'
 import styles from './first-steps.module.css'
 import { ProgressBar, StepMark } from '@/components/shared/progress'
 
@@ -23,6 +23,7 @@ export {
   nextFirstStepKey,
   readFirstStepsFolded,
   shouldShowFirstSteps,
+  shouldKeepFirstStepsVisible,
   summarizeFirstSteps,
   useFirstMessageArrived,
   useFirstSteps,
@@ -51,7 +52,7 @@ export function FirstStepsGuideFooter({ guide }: { guide: FirstStepsGuide }) {
   カードは「見出し → 手順 → 続きから/最初から」を表示する。
   「選んだ機能の設定」ブロックと「使い方の設定を開く」は置かない（利用者判断）。
 */
-export function FirstStepsCard({ summary, folded, onToggle, onRecheck, onRetry, feedback, guide, readOnly = false, firstMessageInline = false, keepVisible = false }: { summary: FirstStepsSummary | null; folded: boolean; onToggle: () => void; onRecheck?: () => void; onRetry?: () => void; feedback?: ReactNode; guide?: FirstStepsGuide; readOnly?: boolean; firstMessageInline?: boolean; keepVisible?: boolean }) {
+export function FirstStepsCard({ summary, folded, onToggle, onRecheck, onRetry, feedback, guide, styleEntry, readOnly = false, firstMessageInline = false, keepVisible = false }: { summary: FirstStepsSummary | null; folded: boolean; onToggle: () => void; onRecheck?: () => void; onRetry?: () => void; feedback?: ReactNode; guide?: FirstStepsGuide; /** 見出しの行の右、「畳む」の左に置くスタイルの入口。 */ styleEntry?: ReactNode; readOnly?: boolean; firstMessageInline?: boolean; keepVisible?: boolean }) {
   const complete = isFirstStepsComplete(summary)
   if (isFirstStepsComplete(summary) && !keepVisible) return null
   const nextKey = summary ? nextFirstStepKey(summary) : null
@@ -62,7 +63,8 @@ export function FirstStepsCard({ summary, folded, onToggle, onRecheck, onRetry, 
     <Card as="section" className={styles.card} layout="vertical" contentPadding="var(--step-card-pad-block) var(--step-card-pad-inline)" gap="var(--step-card-gap)" aria-labelledby="first-steps-title" data-design-node="r3X34">
       <div className={styles.head}>
         <h2 id="first-steps-title" className={styles.title}>はじめにやること</h2>
-        <HelpTip label="はじめにやることのチェックについて">チェックは設定の実データで自動判定。ガイドを使わなくても付きます</HelpTip>
+        {/* 閲覧のみの人には一覧を見せないので、一覧のチェックの説明も出さない（カードの中に押せる物を置かない）。 */}
+        {readOnly ? null : <HelpTip label="はじめにやることのチェックについて">チェックは設定の実データで自動判定。ガイドを使わなくても付きます</HelpTip>}
         {summary ? <>
           <span className={styles.count}>{`${summary.done} / ${summary.total} 済み`}</span>
           <span className={styles.pips}><ProgressBar appearance="onboarding" value={summary.done} max={summary.total} label="はじめにやることの進み" /></span>
@@ -70,10 +72,8 @@ export function FirstStepsCard({ summary, folded, onToggle, onRecheck, onRetry, 
         <span className={styles.spacer} />
         {onRetry && summary?.steps.some(step => step.state === 'unknown') ? <Button size="compact" onClick={onRetry}>設定を読み直す</Button> : null}
         {onRecheck ? <Button size="compact" onClick={onRecheck} title="最初の1通の自動の確かめを止めました">もう一度確かめる</Button> : null}
-        {summary && !complete ? <button type="button" className={styles.fold} onClick={onToggle} aria-expanded={!folded} aria-controls="first-steps-list">
-          {folded ? '開く' : '畳む'}
-          {folded ? <ChevronDown className={styles.foldIcon} aria-hidden="true" /> : <ChevronUp className={styles.foldIcon} aria-hidden="true" />}
-        </button> : null}
+        {summary && styleEntry ? <span className={styles.styleEntry}>{styleEntry}</span> : null}
+        {summary && !complete ? <DisclosureToggle open={!folded} controls="first-steps-list" onToggle={onToggle} subject="はじめにやること" /> : null}
       </div>
       {feedback}
       {summary && !complete ? <SetupStepList id="first-steps-list" columns={3} hidden={folded}>

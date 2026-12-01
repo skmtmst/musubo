@@ -328,3 +328,33 @@ describe('POST /api/getting-started/dismiss', () => {
   const saved = await (await request()).json() as typeof first;
   expect(saved.data.steps[1].state).toBe('done'); expect(saved.data.steps[5]).toMatchObject({key:'firstMessage',state:'todo'});
  });
+
+it('独立した件数の取得を同時に開始し、進捗を返す', async () => {
+  const base = database();
+  const original = base.prepare.bind(base);
+  const started: string[] = [];
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  base.prepare = ((sql: string) => {
+    const statement = original(sql);
+    if (!sql.includes('FROM tags') && !sql.includes('FROM friend_fields')) return statement;
+    const bind = statement.bind.bind(statement);
+    statement.bind = ((...values: unknown[]) => {
+      const bound = bind(...values);
+      const first = bound.first.bind(bound);
+      bound.first = (async (...args: unknown[]) => {
+        started.push(sql.includes('FROM friend_fields') ? 'fields' : 'tags');
+        await gate;
+        return first(...args as []);
+      }) as typeof bound.first;
+      return bound;
+    }) as typeof statement.bind;
+    return statement;
+  }) as typeof base.prepare;
+  const pending = makeApp().request('/api/getting-started?account_id=account-1&version=v8', {}, { DB: base });
+  try {
+    await vi.waitFor(() => expect(started).toEqual(expect.arrayContaining(['tags', 'fields'])));
+  } finally { release(); }
+  const body = await (await pending).json() as { data: { steps: Array<{ key: string; state: string }> } };
+  expect(body.data.steps.find(step => step.key === 'attributes')?.state).toBe('done');
+});

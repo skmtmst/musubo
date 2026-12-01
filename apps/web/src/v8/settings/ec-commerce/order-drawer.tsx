@@ -26,7 +26,7 @@ import { formatNumber } from '@/lib/format'
 import {
   DELIVERY_STATUS_TEXT,
   EVENT_STATUS_TEXT,
-  FAILURE_KIND_TEXT,
+  failureKindText,
   FOLLOWUP_REASON_TEXT,
   FOLLOWUP_STATUS_TEXT,
   eventStoppedStage,
@@ -93,7 +93,7 @@ function EventRow({ event, retryingId, onRetry, canEdit }: { event: EcOrderDetai
         <span className={styles.detailBox}>
           <span className={styles.note} data-tone={statusInfo.tone}>{statusInfo.label}{stoppedStage ? `・止まった段階：${stoppedStage}` : ''}</span>
           {troubled.map((action) => {
-            const kind = action.failureKind ? FAILURE_KIND_TEXT[action.failureKind] : null
+            const kind = action.failureKind ? failureKindText(action.failureKind) : null
             return (
               <span key={action.id} className={styles.actionLine}>
                 <span className={styles.note}>
@@ -105,7 +105,7 @@ function EventRow({ event, retryingId, onRetry, canEdit }: { event: EcOrderDetai
                   {action.attemptCount > 0 ? `・${action.attemptCount}/${action.maxAttempts} 回` : '・まだ試していません'}
                   {action.attempts.length > 1 ? `・手動で戻した ${action.attempts.filter((attempt) => attempt.triggerKind === 'manual').length} 回` : ''}
                 </span>
-                {kind && (action.status === 'retryable_failed' || action.status === 'permanent_failed' || action.status === 'skipped') ? <span className={styles.hint}>{kind.hint}</span> : null}
+                {kind?.hint && (action.status === 'retryable_failed' || action.status === 'permanent_failed' || action.status === 'skipped') ? <span className={styles.hint}>{kind.hint}</span> : null}
                 {canEdit && action.retryAvailable ? (
                   <Button type="button" disabled={retryingId === action.id} onClick={() => onRetry(action)} busy={retryingId === action.id} busyLabel="戻しています…">もう一度やる</Button>
                 ) : null}
@@ -114,12 +114,12 @@ function EventRow({ event, retryingId, onRetry, canEdit }: { event: EcOrderDetai
           })}
           {failedDispatches.map((dispatch) => (
             <span key={dispatch.subscriber} className={styles.note}>
-              {`${DISPATCH_LABEL[dispatch.subscriber] ?? dispatch.subscriber}：${DISPATCH_STATUS[dispatch.status] ?? dispatch.status}${dispatch.failureKind ? `（${FAILURE_KIND_TEXT[dispatch.failureKind].label}）` : ''}`}
+              {`${DISPATCH_LABEL[dispatch.subscriber] ?? dispatch.subscriber}：${DISPATCH_STATUS[dispatch.status] ?? dispatch.status}${dispatch.failureKind ? `（${failureKindText(dispatch.failureKind).label}）` : ''}`}
             </span>
           ))}
           {failedDeliveries.map((delivery) => (
             <span key={delivery.id} className={styles.note}>
-              {`${delivery.audienceType === 'operator' ? '運用者へ' : 'お客様へ'}${delivery.channel === 'email' ? 'メール' : delivery.channel === 'in_app' ? '画面通知' : 'LINE'}：${DELIVERY_STATUS_TEXT[delivery.status] ?? delivery.status}${delivery.errorMessage ? `・${delivery.errorMessage}` : ''}${delivery.failureKind ? `（${FAILURE_KIND_TEXT[delivery.failureKind].label}）` : ''}`}
+              {`${delivery.audienceType === 'operator' ? '運用者へ' : 'お客様へ'}${delivery.channel === 'email' ? 'メール' : delivery.channel === 'in_app' ? '画面通知' : 'LINE'}：${DELIVERY_STATUS_TEXT[delivery.status] ?? delivery.status}${delivery.errorMessage ? `・${delivery.errorMessage}` : ''}${delivery.failureKind ? `（${failureKindText(delivery.failureKind).label}）` : ''}`}
             </span>
           ))}
         </span>
@@ -299,7 +299,7 @@ menuItems: []}}
                         job.sentAt ? `${shortTime(job.sentAt)} に送信` : null,
                         info && ['skipped', 'failed', 'cancelled'].includes(job.status) ? info.label : null,
                         reasonText,
-                        job.failureKind ? FAILURE_KIND_TEXT[job.failureKind].label : null,
+                        job.failureKind ? failureKindText(job.failureKind).label : null,
                       ].filter(Boolean)
                       return (
                         <TimeRow

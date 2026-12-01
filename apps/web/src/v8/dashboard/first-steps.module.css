@@ -162,29 +162,10 @@ html:root .guideFooter button[class][class][class] {
   min-width: 0;
 }
 
-.fold {
+/* スタイルの入口は1行のまま縮めず、進みの線のほうが縮む。 */
+.styleEntry {
   display: inline-flex;
-  align-items: center;
-  gap: var(--tpl-d23-ob-fold-gap);
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--color-ink-secondary);
-  cursor: pointer;
-  font: inherit;
-  /* 正本の「畳む」は 13/19・#4A5565・500（OGTSv）。 */
-  font-size: var(--step-head-text);
-  font-weight: var(--font-weight-ui);
-  line-height: var(--step-head-text-lh);
-  white-space: nowrap;
-}
-
-.fold:hover { color: var(--color-ink); }
-
-.foldIcon {
-  width: var(--tpl-d23-ob-fold-icon);
-  height: var(--tpl-d23-ob-fold-icon);
-  flex-shrink: 0;
+  flex: 0 0 auto;
 }
 
 /*

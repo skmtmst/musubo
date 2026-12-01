@@ -58,3 +58,15 @@ it('値の行に置く操作も共通のボタンとして実行できる', () =
   expect(onClick).toHaveBeenCalledOnce()
   expect(document.querySelector('[data-kpi-detail-present]')).toBeNull()
 })
+
+it('押せる札は value-row を選ぶと数の行の右に置き、数の下の行には出さない', () => {
+  const badgeAction = vi.fn()
+  const { rerender } = render(<KpiCard title="接続に問題" value={6} unit="件" badge="要確認 5・未確認 1" badgeTone="warning" badgeAction={badgeAction} badgePlacement="value-row" />)
+  const badge = screen.getByRole('button', { name: '接続に問題：要確認 5・未確認 1を開く' })
+  expect(badge.closest('[data-kpi-fit]')).not.toBeNull()
+  expect(badge.closest('[data-kpi-action-slot]')).not.toBeNull()
+  fireEvent.click(badge)
+  expect(badgeAction).toHaveBeenCalledOnce()
+  rerender(<KpiCard title="接続に問題" value={6} unit="件" badge="要確認 5・未確認 1" badgeTone="warning" badgeAction={badgeAction} />)
+  expect(screen.getByRole('button', { name: '接続に問題：要確認 5・未確認 1を開く' }).closest('[data-kpi-fit]')).toBeNull()
+})

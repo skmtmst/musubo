@@ -134,7 +134,7 @@ export default function ScenarioDetailV8({
     void api.folders.list('scenario', folderAccountId ?? undefined)
       .then((res) => {
         if (cancelled) return
-        if (res.success) {
+        if (res.success && Array.isArray(res.data)) {
           setFolders(res.data)
           setFolderState('ready')
         } else {
@@ -612,7 +612,7 @@ const { saveErrors: copySaveErrors, handleDuplicate, handleDeleteScenario, handl
                 className={styles.iconButton}
                 onClick={openRenameDialog}
                 title="名前・説明・置き場を変える"
-                aria-label="名前・説明・置き場を変える"
+                aria-label="名前・説明・置き場を変更する"
               >
                 <Pencil aria-hidden />
               </button>

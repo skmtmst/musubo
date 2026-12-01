@@ -249,7 +249,7 @@ async function openHarness(browser) {
     }
     if (path === '/api/line-notifications/metrics') return json({ success: true, data: { items: [] } })
     /*
-     * この枝で足した送信件数の口（今日・この30日）の見本。
+     * この枝で足した送信件数の口（今日・過去30日）の見本。
      * 無いと画面側が undefined のまま .map して落ちる。
      */
     if (path === '/api/line-notifications/send-counts') {

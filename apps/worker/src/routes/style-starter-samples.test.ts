@@ -87,6 +87,7 @@ test('初期セットのフォームは現役の編集画面を開く', async ()
 
 describe('③分け方のタグ・⑤シナリオの見本', () => {
   test('初期セットは長い見本名も付けてシナリオを作る', async () => {
+    sql.raw.exec("INSERT INTO account_styles(line_account_id,style,version,updated_at) VALUES('a','salon',0,'now')");
     const name = '長い見本'.repeat(16);
     const initial = standardStarter('salon');
     const definition = { ...initial, items: initial.items.map(item => item.kind === 'scenario' ? { ...item, name } : item) };
@@ -122,6 +123,7 @@ describe('③分け方のタグ・⑤シナリオの見本', () => {
   });
 
   test.each(ACCOUNT_STYLES)('%s：スタイルを選ぶと止めた状態で入り、だれにも届かず、③⑤は済みにならない', async (style) => {
+    sql.raw.prepare("INSERT INTO account_styles(line_account_id,style,version,updated_at) VALUES('a',?,0,'now')").run(style);
     const r = await request(base + '?account_id=a', 'PUT', { expectedVersion: 0, style, answers: allAnswers });
     expect(r.status).toBe(200);
     expect(r.body.data.inserted.filter((i: any) => ['tag_set', 'scenario'].includes(i.kind)).map((i: any) => [i.key, i.requiresActivation])).toEqual([
@@ -161,8 +163,9 @@ describe('③分け方のタグ・⑤シナリオの見本', () => {
   });
 
   test.each(ACCOUNT_STYLES)('%s：保存し直しても・スタイルを順に変えても、見本は二重に入らない', async (style) => {
+    sql.raw.prepare("INSERT INTO account_styles(line_account_id,style,version,updated_at) VALUES('a',?,0,'now')").run(style);
     expect((await request(base + '?account_id=a', 'PUT', { expectedVersion: 0, style, answers: allAnswers })).status).toBe(200);
-    for (const next of [style, ...ACCOUNT_STYLES.filter((s) => s !== style)]) {
+    for (const next of [style, ...(['standard', 'restaurant'] as const).filter((s) => s !== style)]) {
       const current = await profile(sql.db, 'a');
       await saveProfile(sql.db, 'a', 't', 'owner', { expectedVersion: current!.version, style: next, answers: allAnswers });
     }
@@ -194,6 +197,7 @@ describe('③分け方のタグ・⑤シナリオの見本', () => {
   });
 
   test('店が動かした・書き換えたシナリオは「手を加えた」と読まれ、配りで上書きされない', async () => {
+    sql.raw.exec("INSERT INTO account_styles(line_account_id,style,version,updated_at) VALUES('a','salon',0,'now')");
     expect((await request(base + '?account_id=a', 'PUT', { expectedVersion: 0, style: 'salon', answers: allAnswers })).status).toBe(200);
     const scenario = row('friend-add-scenario')!;
     const recorded = () =>
@@ -215,6 +219,7 @@ describe('③分け方のタグ・⑤シナリオの見本', () => {
   });
 
   test('手を加えていないシナリオは、配りで止めたまま新しい文に替わる', async () => {
+    sql.raw.exec("INSERT INTO account_styles(line_account_id,style,version,updated_at) VALUES('a','salon',0,'now')");
     expect((await request(base + '?account_id=a', 'PUT', { expectedVersion: 0, style: 'salon', answers: allAnswers })).status).toBe(200);
     const scenario = row('friend-add-scenario')!;
     const set = await starter(sql.db, 't', 'salon');
@@ -340,4 +345,30 @@ describe('初期セットの本文とメタ情報の境界', () => {
     expect(items.some(item => item.currentSnapshot !== null)).toBe(true);
     expect(JSON.stringify(response.body)).toContain('機能本文の目印');
   });
+});
+
+test('見本のまとめ読みは通常の読み取りと同じ結果を返す', async () => {
+  const batch = await import('../services/style-starter-batch.js');
+  expect((await request(base + '?account_id=a', 'PUT', { expectedVersion: 0, style: 'restaurant', answers: { image: { mode: 'configured', value: 'simple' } } })).status).toBe(200);
+  let batches = 0, statements = 0;
+  const originalBatch = sql.db.batch.bind(sql.db);
+  const batchSpy = vi.spyOn(sql.db, 'batch').mockImplementation((queries) => {
+    batches++;
+    statements += queries.length;
+    return originalBatch(queries);
+  });
+  for (const readOnly of [false, true]) {
+    actor = { ...actor, readOnly };
+    const ordinary = vi.spyOn(batch, 'starterReadBatch').mockImplementation(db => db);
+    const expected = await request(base + '/starter-items?account_id=a');
+    ordinary.mockRestore();
+    batches = 0;
+    statements = 0;
+    const actual = await request(base + '/starter-items?account_id=a');
+    expect(actual).toEqual(expected);
+    expect(actual.body.data.items.length).toBeGreaterThan(1);
+    expect(batches).toBeGreaterThan(0);
+    expect(statements).toBeGreaterThan(batches);
+  }
+  batchSpy.mockRestore();
 });

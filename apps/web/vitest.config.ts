@@ -31,7 +31,7 @@ export default defineConfig({
     jsx: 'automatic',
   },
   test: {
-    css: { include: [/target-missing\.module\.css/, /kpi-card\.module\.css/, /kpi-band-v8\.css/] },
+    css: { include: [/target-missing\.module\.css/, /kpi-card\.module\.css/, /kpi-band-v8\.css/, /v8\/templates\/list\.module\.css/, /list-state\.module\.css/] },
     // Four CI shards run independently; keep each runner below its memory limit.
     maxWorkers: process.env.CI ? 1 : 4,
     // Vitest 4 restoreAllMocks no longer clears standalone vi.fn call history.

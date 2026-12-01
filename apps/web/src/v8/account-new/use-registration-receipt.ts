@@ -5,12 +5,13 @@ import type { LineAccount } from '@line-crm/shared'
 import { api, type LineRegistrationReceipt } from '@/lib/api'
 import { ApiError } from '@/lib/api/transport/errors'
 
-type ReceiptStatus = LineRegistrationReceipt['status'] | 'loading' | 'unavailable' | 'closed' | 'inactive'
+export type ReceiptStatus = LineRegistrationReceipt['status'] | 'loading' | 'unavailable' | 'closed' | 'inactive'
 
 export function useRegistrationReceipt(accountId: string, enabled: boolean) {
   const [result, setResult] = useState<{ id: string; status: ReceiptStatus; verified: boolean }>({
     id: '', status: 'loading', verified: false,
   })
+  const [pollRevision, setPollRevision] = useState(0)
   const [account, setAccount] = useState<LineAccount>()
   const current = result.id === accountId ? result : null
   const verified = current?.verified === true
@@ -45,7 +46,7 @@ export function useRegistrationReceipt(accountId: string, enabled: boolean) {
     }
     void poll()
     return () => { active = false; if (timer) clearTimeout(timer) }
-  }, [accountId, enabled])
+  }, [accountId, enabled, pollRevision])
 
   useEffect(() => {
     if (!accountId || !verified) return
@@ -67,5 +68,10 @@ export function useRegistrationReceipt(accountId: string, enabled: boolean) {
     return () => { active = false; if (timer) clearTimeout(timer) }
   }, [accountId, verified])
 
-  return { status: current?.status ?? 'loading', account: account?.id === accountId ? account : undefined, verified }
+  return {
+    status: current?.status ?? 'loading',
+    account: account?.id === accountId ? account : undefined,
+    verified,
+    retry: () => setPollRevision(revision => revision + 1),
+  }
 }

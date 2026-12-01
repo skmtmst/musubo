@@ -63,6 +63,7 @@ function req(
 type Payload = {
   data: {
     url: string;
+    attemptId: string;
     state: string;
     connection: { version: number; id: string };
     connections: { id: string; instagramId: string; state: string; version: number }[];
@@ -141,9 +142,13 @@ async function connect() {
       new URLSearchParams({ state, code: 'mock_code' }),
   );
   expect(callback.status).toBe(302);
-  expect(callback.headers.get('location')).toContain(
-    '/settings/sns?instagram=connected',
-  );
+  const returned = new URL(callback.headers.get('location')!);
+  expect(returned.pathname).toBe('/settings/sns');
+  expect(returned.searchParams.get('instagram')).toBe('connected');
+  expect(returned.searchParams.get('account_id')).toBe('a1');
+  expect(start.data.attemptId).toMatch(/^[a-f0-9]{64}$/);
+  expect(returned.searchParams.get('instagram_attempt')).toBe(start.data.attemptId);
+  expect(returned.href).not.toContain(state);
   return state;
 }
 async function connectAccount(lineAccountId: string, staff = admin) {
@@ -680,6 +685,21 @@ it('Webhookの確認・署名・宛先・重複を検査し、審査前の返信
   ).toEqual({ n: 0 });
 });
 
+it('店舗ごとのInstagram受信は選択した店舗だけを返す', async () => {
+  db.raw.exec("INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret,tenant_id) VALUES('a3','3','3','','','t1')");
+  const insert = db.raw.prepare(`INSERT INTO instagram_messages
+    (id,line_account_id,instagram_id,sender_id,recipient_id,content,attachments_json,received_at,created_at)
+    VALUES (?,?,?,?,?,?,'[]',?,?)`);
+  for (const id of ['a1', 'a3']) insert.run('message-' + id, id, 'ig-' + id, 'sender', 'recipient', id, '2026-01-01', '2026-01-01');
+  for (const id of ['a1', 'a3']) {
+    const response = await app().request('/api/instagram/messages?lineAccountId=' + id);
+    expect(response.status).toBe(200);
+    const body = await read(response);
+    expect(body.data.total).toBe(1);
+    expect(body.data.messages).toEqual([expect.objectContaining({ id: 'message-' + id })]);
+  }
+});
+
 it('共有したInstagramのWebhookを同じ統括の各アカウントへ保存し、解除もそれぞれ独立する', async () => {
   db.raw.exec("INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret,tenant_id) VALUES('a3','3','3','','','t1')");
   await connect();
@@ -795,7 +815,14 @@ it('Metaのエラー説明文は、秘密値がどんな形で混ざっていて
     line.includes('instagram_oauth_callback_failed'),
   );
   expect(record).toBeDefined();
-  expect(JSON.parse(record!)).toEqual({ code: 'instagram_oauth_callback_failed', timestamp: expect.any(String), level: 'error', requestId: null, invocationId: null, source: 'background' });
+  expect(JSON.parse(record!)).toEqual({
+    code: 'instagram_oauth_callback_failed.meta_request_failed',
+    timestamp: expect.any(String),
+    level: 'error',
+    requestId: null,
+    invocationId: null,
+    source: 'background',
+  });
   // 説明文（message）自体を記録に出さないため、どの表現も残らない。
   expect(record).not.toContain('message=');
   for (const secret of [

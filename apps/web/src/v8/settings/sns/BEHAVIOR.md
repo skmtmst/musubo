@@ -46,11 +46,11 @@ Googleビジネスと Instagram の2つだけ（X は入れない）。
 - 口：`GET /api/instagram/connection`（`api.instagram.connection`）→ `instagramSlots` で一覧の形に直す。
 - 状態の札：接続済み／未接続／接続の異常／未設定。
 - 行の名前は `@ユーザー名`、控えめな1行は接続した日。
-- 追加・つなぎ直しは `POST /api/instagram/oauth/start` で受け取った URL へ飛ぶ。**ページを選ぶ段は出さない**（利用者の決め：Instagram にログインするだけでつながる）。
+- Pen v03 の 01B（PC・スマートフォン）に沿い、初回・追加・つなぎ直しは設定画面で事前案内を開く。［Instagramへ進む］を押した時点で別タブを開き、`POST /api/instagram/oauth/start` で受け取った URL へ進む。枠を超える追加は料金の確認のあとに事前案内を出す。未接続の［接続する］は「つなぐとできること」の上に置く。元のタブには待機中の案内を出し、案内を閉じるか猶予が切れた場合は再試行できる。
 - 解除は確認の小窓 → `DELETE /api/instagram/connection`（`expectedVersion` に `connection.version`）。版が読めないときは解除せず、読み込み直しを案内する。
 - 「できること」は2行（「DM を受信箱で読んで返せます」「Googleビジネスの投稿を Instagram にも同時に出せます」）。つないでいないときの見出しは「つなぐとできること」。
 - 「設定がありません」（`unconfigured`／この環境に Meta の設定が無い）：注記だけを出し、押せないボタンは置かない。
-- 戻り先：ログインから戻ると `/settings/sns?instagram=connected`（または `failed`）。帯でうまくいった／失敗を知らせ、閉じると `router.replace` で印を消す。同じ統括内の別LINEアカウントには同じInstagramを接続できる。**別の統括で使用中の場合は従来どおり拒否**し、統括の管理者への確認を案内する（`instagram_account_other_organization`）。接続の自動移動はしない。
+- 認可が終わった別タブは、開始したLINEアカウントと成否を付けてSNS連携へ戻る。元のタブが同じ試行の保存完了を受け取ったら、接続一覧と枠を読み直す。別の試行の通知は捨てる。成否は共通の帯で伝える。同じ統括内の別LINEアカウントには同じInstagramを接続できる。**別の統括で使用中の場合は従来どおり拒否**し、統括の管理者への確認を案内する（`instagram_account_other_organization`）。接続の自動移動はしない。
 
 ## 閲覧しかできない人（F8・AGENTS.md §15）
 
