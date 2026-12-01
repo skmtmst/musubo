@@ -1081,6 +1081,7 @@
 - [hq-banners のコード案内](../apps/web/src/v8/hq-banners/README.md)
 - [hq-broadcasts のコード案内](../apps/web/src/v8/hq-broadcasts/README.md)
 - [hq-deliveries のコード案内](../apps/web/src/v8/hq-deliveries/README.md)
+- [hq-mail のコード案内](../apps/web/src/v8/hq-mail/README.md)
 - [hq-starter-sets のコード案内](../apps/web/src/v8/hq-starter-sets/README.md)
 - [hq-store-compare のコード案内](../apps/web/src/v8/hq-store-compare/README.md)
 - [hq-templates のコード案内](../apps/web/src/v8/hq-templates/README.md)
