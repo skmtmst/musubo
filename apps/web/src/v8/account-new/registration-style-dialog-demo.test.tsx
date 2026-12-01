@@ -48,7 +48,7 @@ it('登録では飲食店だけをキーボードでも選べる', () => {
   }
 })
 
-it('保存失敗後も表示中のスタイルで再試行する', () => {
+it('選択したスタイルの画面で次へ進める', () => {
   const save = vi.fn()
   render(<RegistrationStyleDialog open choice="salon" busy={false} ready error="保存できませんでした" onChoose={vi.fn()} onSave={save} onClose={vi.fn()} />)
   fireEvent.click(screen.getByRole('button', { name: '次へ' }))

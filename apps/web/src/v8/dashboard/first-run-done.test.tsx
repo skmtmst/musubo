@@ -59,6 +59,15 @@ describe('最初の1通が届いた時の窓', () => {
     expect(result.current.arrived).toBe(true)
   })
 
+  it('スタイル変更時は以前の進捗を完了の変化と見なさない', () => {
+    const { result, rerender } = renderHook(({ style, list }) => useFirstMessageArrived('a', list, true, style), { initialProps: { style: 'standard' as 'standard' | 'restaurant', list: steps({ firstMessage: 'todo' }) } })
+    rerender({ style: 'restaurant', list: steps({}) })
+    expect(result.current.arrived).toBe(false)
+    rerender({ style: 'restaurant', list: steps({ firstMessage: 'todo' }) })
+    rerender({ style: 'restaurant', list: steps({}) })
+    expect(result.current.arrived).toBe(true)
+  })
+
   it('5項目のスタイルも表示された項目がすべて済めば完了する', () => {
     const five = (pending: boolean) => steps(pending ? { firstMessage: 'todo' } : {}).filter(step => step.key !== 'scenario')
     const { result, rerender } = renderHook(({ list }) => useFirstMessageArrived('a', list, true), { initialProps: { list: five(true) } })

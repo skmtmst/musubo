@@ -122,3 +122,13 @@ it.each([[59, '59秒'], [60, '1分'], [3599, '59分'], [3600, '1時間'], [86399
     if (seconds >= 60) expect(screen.getByText(`${elapsed}${seconds < 3600 || seconds >= 86400 ? '間' : ''}、引き継ぎの状態が更新されていません`)).toBeTruthy()
   },
 )
+
+it.each([
+  ['停止後', state({ phase: 'not_started' }), false],
+  ['取得失敗', state({ phase: 'importing_ids' }), true],
+  ['引き継ぎエラー', state({ phase: 'importing_ids', lastError: 'error' }), false],
+] as const)('%sは古い経過時間で停止理由を説明しない', (_label, value, requestError) => {
+  render(<Step5Completion {...props(value)} idleSeconds={3600} requestError={requestError} />)
+  expect(screen.queryByText(/時間、引き継ぎの状態が更新されていません/)).toBeNull()
+  expect(screen.queryByText(/最終更新：/)).toBeNull()
+})

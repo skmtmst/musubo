@@ -537,7 +537,7 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
         try {
           const current = await styleApi.get(pendingStyleRetry.accountId, true)
           if (current.success && current.data.version > 0 && (pendingStyleRetry.style === null
-            ? current.data.shouldPromptStyleSelection === true
+            ? (current.data.shouldPromptStyleSelection === true || current.data.styleSelected === true)
             : current.data.styleSelected && current.data.style === pendingStyleRetry.style)) {
             finish()
             return
@@ -852,7 +852,7 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
         ? <PrecheckFooter reason={precheckContinueReason(precheckAt, precheck)} onSaveAndClose={saveAndClose} />
         : waitingForReceipt ? <PageFooter shadowInset
             leadAction={receiptStatus !== 'confirmed' ? <Button type="button" onClick={saveAndClose}>保存して閉じる</Button> : undefined}
-            actions={receiptStatus === 'confirmed' ? <Button type="button" variant="primary" onClick={advanceFromReceipt}>使い方へ進む<ArrowRight size={16} aria-hidden="true" /></Button> : undefined}
+            actions={receiptStatus === 'confirmed' ? <Button type="button" variant="primary" onClick={advanceFromReceipt} disabled={Boolean(pendingStyleRetry)} disabledReason={pendingStyleRetry ? '上の「もう一度保存する」を先に押してください' : undefined}>使い方へ進む<ArrowRight size={16} aria-hidden="true" /></Button> : undefined}
           />
         : <PageFooter shadowInset status={missingConnectionReason
           ? <span id="account-connect-disabled-reason">{missingConnectionReason}</span>
