@@ -95,23 +95,71 @@
   font-size: var(--tpl-htn-text-12); line-height: var(--tpl-htn-lh-18); font-weight: 700; color: var(--color-ink-secondary);
 }
 
-/* ① 事前確認（p6zMkA）。カードの頭は 題・？・のび・札 の順（B2SpuV）。 */
-/* 字の塊の初期余白はここで一度だけ消す。段ごとに margin: 0 を書くと
-   画面側の余白の数が増える（apps/web/scripts/screen-css-budget.mjs）。 */
+/* ① 事前確認。答えた質問を残しながら、次のカードを同じ列に足す。 */
 .precheckLead,
-.precheckSummaryText,
+.precheckQuestionNumber,
 .precheckQuestionTitle,
-.precheckNote p,
-.precheckNoteTitle,
-.precheckResultHeading,
-.precheckResultTitle,
-.precheckResultBody,
+.precheckNoteBody,
 .outlineTitle,
 .outlineCount,
 .outlineText p,
 .outlineAuto p,
 .webhookUrlTitle,
 .ackNote { margin: 0; }
+.precheckColumn {
+  width: min(var(--tpl-htn7-pre-col), 100%);
+  margin-inline: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+  min-width: 0;
+}
+.lineResumeCard { --line-resume-card-padding: var(--space-24); align-items: center; }
+.precheckQuestionNumber {
+  display: flex; align-items: center; gap: var(--tpl-htn-gap-xs);
+  font-size: var(--tpl-htn-text-12); line-height: var(--tpl-htn-lh-18);
+  font-weight: 600; color: var(--color-ink-secondary);
+}
+.precheckQuestionTitle {
+  width: fit-content; max-width: 100%;
+  font-size: var(--polish-text-section); line-height: var(--tpl-htn7-pre-title-lh);
+  font-weight: 700; color: var(--color-ink);
+}
+.precheckNoteBody {
+  min-width: 0;
+  font-size: var(--tpl-htn-text-13); line-height: var(--tpl-htn-lh-20);
+  font-weight: 500; color: var(--color-ink);
+}
+.precheckCreateNote > p { flex: 1; }
+.precheckCreateLink { flex-shrink: 0; }
+html:root .precheckVerifyLink[data-shared-button] { align-self: flex-start; width: max-content; margin-inline-start: var(--space-24); }
+.precheckResultItem { display: flex; align-items: flex-start; gap: var(--space-8); }
+.precheckMark { flex: none; color: var(--color-accent-deep); }
+.precheckResultItem .precheckMark { margin-block-start: var(--space-2); }
+
+@media (max-width: 640px) {
+  header:has(+ .body[data-precheck-page]) h1,
+  .precheckQuestionTitle,
+  .precheckNoteBody { word-break: normal; text-wrap: wrap; }
+  .precheckColumn { --tpl-htn7-pre-card-pad: var(--space-16); }
+  .lineResumeCard { --line-resume-card-padding: var(--space-12); }
+  html:root .lineResumeButton[data-shared-button] { width: 100%; min-height: var(--tpl-htn7-pre-mobile-cta-h); }
+  html:root .precheckChoices[data-choice-columns='3'] { grid-template-columns: minmax(0, 1fr); }
+  .precheckQuestionNumber .precheckMark { display: none; }
+  .precheckVerifiedNote { --tpl-htn7-pre-note-pad: 0; --color-surface-pearl: transparent; }
+  html:root .precheckVerifyLink[data-shared-button] { margin-inline-start: 0; }
+  .precheckCreateNote { flex-direction: column; align-items: flex-start; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .precheckReveal { animation: revealPrecheckQuestion var(--motion-base) var(--motion-ease-out) both; }
+}
+@keyframes revealPrecheckQuestion {
+  from { transform: translateY(var(--space-8)); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+/* ② 接続の案内と題。 */
 .precheckHead { display: flex; align-items: center; gap: var(--tpl-htn6-pre-head-gap); }
 .precheckHead .subBadge { margin-inline-start: auto; }
 .precheckHelpMark { flex-shrink: 0; display: inline-flex; align-items: center; color: var(--color-ink-faint); }
@@ -125,47 +173,6 @@
 }
 .webhookUrlRow { display: flex; align-items: center; gap: var(--tpl-htn6-pre-head-gap); min-width: 0; }
 .webhookUrlRow > :first-child { flex: 1 1 0; min-width: 0; }
-
-/* 答えた質問の一覧。1行ずつ「ラベル　→　答え」と「変更」。 */
-.precheckSummary { display: flex; flex-direction: column; gap: var(--tpl-htn6-pre-row-gap); }
-.precheckSummaryRow {
-  display: flex; align-items: center; justify-content: space-between; gap: var(--tpl-htn-gap-s);
-  padding: var(--tpl-htn6-pre-row-pad); border-radius: var(--tpl-htn-radius-m);
-  background: var(--color-surface-pearl);
-}
-.precheckSummaryText { min-width: 0; font-size: var(--tpl-htn-text-12); line-height: var(--tpl-htn-lh-18); color: var(--color-ink); }
-
-/* いまの質問。題・補足・選択肢・案内・チェックを縦に積む。 */
-.precheckQuestion { display: flex; flex-direction: column; gap: var(--tpl-htn6-pre-group-gap); }
-.precheckQuestionTitle { width: fit-content; max-width: 100%; font-size: var(--tpl-htn-text-13); line-height: var(--tpl-htn-lh-20); font-weight: 700; color: var(--color-ink); }
-
-/* 選択肢の下の案内。v07 は白地の案内（SwjOv・細枠あり）と砂色の注意（Z0v3c・枠なし）で地が違う。 */
-.precheckNote {
-  display: flex; flex-direction: column; border-radius: var(--radius-control);
-  font-size: var(--tpl-htn-text-12); line-height: var(--tpl-htn-lh-18); color: var(--color-ink);
-}
-.precheckNote p { min-width: 0; }
-.precheckNoteInfo {
-  padding: var(--tpl-htn-note-pad); gap: var(--tpl-htn6-pre-note-gap);
-  background: var(--color-canvas); border: 1px solid var(--color-hairline);
-}
-.precheckNoteInfo .precheckNoteTitle { color: var(--color-accent-deep); }
-.precheckNoteTitle { font-weight: 700; }
-.precheckNoteLink { display: flex; flex-direction: column; align-items: flex-start; gap: var(--tpl-htn6-pre-link-gap); }
-.precheckAck { padding: var(--tpl-htn-ack-pad); }
-
-/* チェック結果（eOQAo）。印の箱と文を横に並べる。字と色は行ごとに持つ。 */
-.precheckResultHeading { font-size: var(--tpl-htn-text-13); line-height: var(--tpl-htn-lh-19); font-weight: 700; color: var(--color-ink); }
-.precheckResultItem { display: flex; align-items: flex-start; gap: var(--tpl-htn6-pre-mark-gap); }
-.precheckResultMark {
-  flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center;
-  width: var(--tpl-htn6-pre-mark); height: var(--tpl-htn6-pre-mark);
-  border-radius: var(--tpl-htn-radius-pill); background: var(--color-canvas);
-  box-shadow: var(--tpl-htn-ring); color: var(--color-accent-deep);
-}
-.precheckResultText { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: var(--tpl-htn-gap-xs); }
-.precheckResultTitle { font-size: var(--tpl-htn-text-12); line-height: var(--tpl-htn-lh-18); font-weight: 700; color: var(--color-ink); }
-.precheckResultBody { font-size: var(--tpl-htn-text-12); line-height: var(--tpl-htn-lh-18); color: var(--color-ink-secondary); }
 
 /* ② 確認のチェック。印の下に理由の一文を置く。 */
 .ackList { display: flex; flex-direction: column; gap: var(--tpl-htn6-ack-gap); }

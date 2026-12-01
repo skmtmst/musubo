@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { precheckChoice } from '@/test-utils/precheck-choice'
 import { act } from 'react'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -73,10 +74,10 @@ it('古い応答とsameProvider=falseの判定を変えない', () => {
 
 function confirmation() {
   render(<AccountRegisterV8 />)
-  fireEvent.click(screen.getByRole('radio', { name: 'はい、あります' }))
-  fireEvent.click(screen.getByRole('radio', { name: 'いいえ、引き継ぎません' }))
-  fireEvent.click(screen.getByRole('radio', { name: '使っていません' }))
-  fireEvent.click(screen.getByRole('button', { name: '次へ', exact: true }))
+  fireEvent.click(precheckChoice('q1', 'はい'))
+  fireEvent.click(precheckChoice('q2', 'いいえ'))
+  fireEvent.click(precheckChoice('q4', 'いいえ'))
+  fireEvent.click(screen.getByRole('button', { name: 'LINE接続へ進む' }))
   const fill = (id: string, value: string) => fireEvent.change(document.getElementById(id)!, { target: { value } })
   const next = () => fireEvent.click(screen.getByRole('button', { name: '次のステップへ' }))
   fill('v8-channel-id', '1234567890'); fill('v8-channel-secret', 'a'.repeat(32)); next()
@@ -123,10 +124,10 @@ it.each([1, 4])('段%sの認証が失敗したら登録APIを呼ばず、再確�
 
 it('接続情報が空なら理由を示し、次へで最初の誤りへ焦点を移す', () => {
   render(<AccountRegisterV8 />)
-  fireEvent.click(screen.getByRole('radio', { name: 'はい、あります' }))
-  fireEvent.click(screen.getByRole('radio', { name: 'いいえ、引き継ぎません' }))
-  fireEvent.click(screen.getByRole('radio', { name: '使っていません' }))
-  fireEvent.click(screen.getByRole('button', { name: '次へ', exact: true }))
+  fireEvent.click(precheckChoice('q1', 'はい'))
+  fireEvent.click(precheckChoice('q2', 'いいえ'))
+  fireEvent.click(precheckChoice('q4', 'いいえ'))
+  fireEvent.click(screen.getByRole('button', { name: 'LINE接続へ進む' }))
   const next = () => screen.getByRole('button', { name: '次のステップへ' }) as HTMLButtonElement
   expect(next().disabled).toBe(false)
   expect(screen.getByText('チャネルIDとチャネルシークレットを入力してください。')).toBeTruthy()
@@ -156,10 +157,10 @@ it('接続確認の通信失敗を操作内容より先に表示し、再確認�
 
 it('入力エラーが出たあと、ほかの欄へ焦点を移せる', () => {
   render(<AccountRegisterV8 />)
-  fireEvent.click(screen.getByRole('radio', { name: 'はい、あります' }))
-  fireEvent.click(screen.getByRole('radio', { name: 'いいえ、引き継ぎません' }))
-  fireEvent.click(screen.getByRole('radio', { name: '使っていません' }))
-  fireEvent.click(screen.getByRole('button', { name: '次へ', exact: true }))
+  fireEvent.click(precheckChoice('q1', 'はい'))
+  fireEvent.click(precheckChoice('q2', 'いいえ'))
+  fireEvent.click(precheckChoice('q4', 'いいえ'))
+  fireEvent.click(screen.getByRole('button', { name: 'LINE接続へ進む' }))
   const id = document.getElementById('v8-channel-id') as HTMLInputElement
   const secret = document.getElementById('v8-channel-secret') as HTMLInputElement
   id.focus()

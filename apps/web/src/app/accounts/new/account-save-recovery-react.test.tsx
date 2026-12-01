@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { precheckChoice } from '@/test-utils/precheck-choice'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import NewLineAccountPage from './page'
@@ -62,7 +63,7 @@ beforeEach(() => {
 })
 
 const fill = (id: string, value: string) => fireEvent.change(document.getElementById(id)!, { target: { value } })
-const next = () => fireEvent.click(screen.getByRole('button', { name: '次へ' }))
+const next = () => fireEvent.click(screen.getByRole('button', { name: 'LINE接続へ進む' }))
 /** ②の中だけ進むボタンの名前が違う（v07 Fqy29）。 */
 const nextStep = () => {
   fireEvent.click(screen.getByRole('button', { name: '次のステップへ' }))
@@ -78,9 +79,9 @@ const pick = (name: string) => fireEvent.click(screen.getByRole('radio', { name 
  * Q3・Q5は尋ねないので、3問＋チェック結果の「次へ」で②-1 Messaging API に入る。
  */
 function clearPrecheck() {
-  pick('はい、あります')
-  pick('いいえ、引き継ぎません')
-  pick('使っていません')
+  fireEvent.click(precheckChoice('q1', 'はい'))
+  fireEvent.click(precheckChoice('q2', 'いいえ'))
+  fireEvent.click(precheckChoice('q4', 'いいえ'))
   next()
 }
 

@@ -1116,10 +1116,9 @@
   --tpl-htn6-handover-stage-to-metrics: 35px; --tpl-htn6-handover-count-size: 36px; --tpl-htn6-handover-count-lh: 50px;
   --tpl-htn6-handover-metrics-to-progress: 18px; --tpl-htn6-handover-label-to-bar: 10px; --tpl-htn6-handover-bar-h: 12px;
   --tpl-htn6-handover-bar-to-status: 22px; --tpl-htn6-handover-status-size: 17px;
-  /* ①事前確認（p6zMkA）。カードの頭・答えの一覧・いまの質問・このあとの質問・チェック結果。 */
-  --tpl-htn6-pre-head-gap: 8px; --tpl-htn6-pre-group-gap: 12px; --tpl-htn6-pre-row-gap: 6px; --tpl-htn6-pre-row-pad: 8px 12px; --tpl-htn6-pre-mark: 20px; --tpl-htn6-pre-mark-gap: 10px; --tpl-htn6-pre-link-gap: 6px;
-  /* 選択肢の下の案内。白地の案内（SwjOv）と注意（Z0v3c）で地・枠・間が違う。 */
-  --tpl-htn6-pre-note-gap: 10px; --tpl-htn6-pre-note-pad: 12px 14px;
+  /* ①事前確認（UoKDa・gh8Rw・L9AYy）。質問を積む列と確認の案内。 */
+  --tpl-htn7-pre-col: 784px; --tpl-htn7-pre-card-pad: var(--space-24); --tpl-htn7-pre-note-pad: var(--space-16); --tpl-htn7-pre-title-lh: 22px; --tpl-htn7-pre-mobile-cta-h: 44px;
+  --tpl-htn6-pre-head-gap: 8px;
   /* ②アカウント接続（Fqy29）。左の細い列「AC左 操作ステップ」（g48QV）と、中のカードの入力の積み方。 */
   --tpl-htn-outline-w: 240px; --tpl-htn6-ac-outline-radius: 12px; --tpl-htn6-ac-radius: 10px; --tpl-htn6-ac-row-pad: 10px 12px; --tpl-htn6-ac-row-gap: 10px; --tpl-htn6-ac-num: 22px; --tpl-htn6-ac-text-gap: 2px; --tpl-htn6-ac-auto-pad: 12px; --tpl-htn6-ac-auto-gap: 6px; --tpl-htn6-ac-input-gap: 12px; --tpl-htn6-ac-field-gap: 4px;
   --tpl-an-notes-pad: 12px 14px; --tpl-an-notes-gap: 6px; --tpl-an-notes-radius: var(--polish-radius-control); --tpl-an-note-dot-gap: 8px; --tpl-an-route-bar-gap: 4px; --tpl-an-track-h: 6px;

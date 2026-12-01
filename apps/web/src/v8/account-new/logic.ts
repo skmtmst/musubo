@@ -8,7 +8,7 @@ import { ApiError } from '@/lib/api/transport/errors'
  * 中身・判定は同じ。片方を直したらもう片方も同じに直す。
  */
 // 下の readDraft で使う。下の `export * from './precheck'` は出し直しだけで、ここでは使えない。
-import { PRECHECK_VERIFIED_ACK, readPrecheckAnswers, readPrecheckAt, type PrecheckAnswers, type PrecheckAt } from './precheck'
+import { PRECHECK_VERIFIED_ACK, precheckAnswersAfterChange, readPrecheckAnswers, readPrecheckAt, type PrecheckAnswers, type PrecheckAt } from './precheck'
 
 /** R523: 同じチャネルIDで作られた行が1件だけなら、その ID。 */
 export function matchRegisteredAccountId(accounts: Array<{ id: string; channelId: string }>, channelId: string): string | null {
@@ -69,9 +69,13 @@ export function readDraft(storage: Pick<Storage, 'getItem'>, key = DRAFT_KEY): D
     const sub = parsed.step === 2 && parsed.connectionStepsVersion !== 4 && (savedSub === 2 || savedSub === 3) ? savedSub + 1 : savedSub
     const precheck = readPrecheckAnswers(parsed.precheck)
     const rawAcks = parsed.acks && typeof parsed.acks === 'object' && !Array.isArray(parsed.acks) ? parsed.acks as Record<string, unknown> : null
+    const precheckAt = readPrecheckAt(parsed.precheckAt, precheck)
+    const needsVerifiedAccount = parsed.step === 1 && precheck.q2 === 'yes' && rawAcks?.[PRECHECK_VERIFIED_ACK] !== true
+      && (precheckAt === 'q4' || precheckAt === 'q5' || precheckAt === 'done')
     const draft: DraftState = {
       step: parsed.step, sub, connectionStepsVersion: 4, accountMethod: parsed.accountMethod === 'new' ? 'new' : 'existing',
-      precheck, precheckAt: readPrecheckAt(parsed.precheckAt, precheck),
+      precheck: needsVerifiedAccount ? precheckAnswersAfterChange(precheck, 'q2', 'yes') : precheck,
+      precheckAt: needsVerifiedAccount ? 'q2' : precheckAt,
       acks: Object.fromEntries(
         [...WEBHOOK_ACKS.map(item => item.key), ...LOGIN_ACKS.map(item => item.key), PRECHECK_VERIFIED_ACK].flatMap(key => rawAcks && Object.prototype.hasOwnProperty.call(rawAcks, key) && rawAcks[key] === true ? [[key, true]] : []),
       ),
