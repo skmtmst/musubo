@@ -82,7 +82,7 @@ describe('UVnvR 休業日・貸切', () => {
     expect(screen.queryAllByRole('gridcell', { name: /・定休/ })).toHaveLength(0)
     if (status !== 'unavailable') expect(screen.getAllByRole('gridcell', { name: status === 'temporarily_closed' ? /・臨時休業/ : /・閉業/ }).length).toBeGreaterThan(0)
     if (status === 'temporarily_closed') {
-      const cell = screen.getAllByRole('gridcell', { name: /臨時休業を変える/ })[0]
+      const cell = screen.getAllByRole('gridcell', { name: /臨時休業を変更する/ })[0]
       expect(cell.getAttribute('aria-label')).not.toContain('臨時休業・臨時休業')
     }
   })
