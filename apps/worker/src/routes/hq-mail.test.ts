@@ -8,6 +8,7 @@ import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import type { Env } from '../worker-env.js';
 import { chats } from './chats.js';
 import { EMPTY_INBOX_SAVED_VIEW_CONDITIONS } from './chats-definition.js';
+import { dashboard } from './dashboard.js';
 import { hqMail } from './hq-mail.js';
 import { countInboxSavedViewMatches } from './inbox-saved-view-matches.js';
 import { supportInbox } from './support-inbox.js';
@@ -17,6 +18,7 @@ const SECRET_BODY_A = '統括だけが見られる共有問い合わせの本文
 const SECRET_BODY_B = '別の共有スレッド専用の本文B';
 
 let db: SqliteD1;
+let executedSql: string[] = [];
 
 function createApp() {
   const app = new Hono<Env>();
@@ -24,7 +26,16 @@ function createApp() {
   app.route('/', hqMail);
   app.route('/', supportInbox);
   app.route('/', chats);
+  app.route('/', dashboard);
   return app;
+}
+
+function trackPreparedSql(database: D1Database) {
+  const originalPrepare = database.prepare.bind(database);
+  database.prepare = ((query: string) => {
+    executedSql.push(query);
+    return originalPrepare(query);
+  }) as D1Database['prepare'];
 }
 
 type StaffSeed = {
@@ -138,8 +149,14 @@ function requestWithKey(
 
 beforeEach(() => {
   vi.spyOn(Date, 'now').mockReturnValue(NOW);
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(
+    JSON.stringify({ type: 'limited', value: 1000, totalUsage: 10 }),
+    { status: 200, headers: { 'Content-Type': 'application/json' } },
+  ));
   _resetVisibleLineAccountScopeCacheForTest();
+  executedSql = [];
   db = createTestD1();
+  trackPreparedSql(db.db);
 
   db.raw.exec(`
     INSERT INTO tenants (id, name) VALUES ('tenant-other', '別の統括');
@@ -583,7 +600,27 @@ describe('保存した検索（/api/inbox/saved-views）の共有メール件数
     expect(byName['店舗のメールのみ']).toBe(0);
   });
 
-  it('統括の権限があって店を選んでいないときは、共有メールの件数と本文検索をそのまま数える', async () => {
+  it('保存した検索の API は店の指定（lineAccountId）が無い要求を 400 で拒否する', async () => {
+    for (const apiKey of ['key-hq-owner', 'key-plain-staff'] as const) {
+      executedSql = [];
+      const getRes = await requestWithKey(apiKey, '/api/inbox/saved-views');
+      expect(getRes.status).toBe(400);
+      expect(executedSql.some((sql) => sql.includes('support_email_threads'))).toBe(false);
+
+      const postRes = await requestWithKey(apiKey, '/api/inbox/saved-views', {
+        method: 'POST',
+        body: {
+          name: '店舗未指定の検索',
+          conditions: { ...EMPTY_INBOX_SAVED_VIEW_CONDITIONS, channels: ['email'] },
+        },
+      });
+      expect(postRes.status).toBe(400);
+    }
+  });
+
+  // 現行の /api/inbox/saved-views API は lineAccountId を必須としているため、
+  // 店舗未選択の集計は関数単体の境界テストとして守る。
+  it('集計関数の守り（現行 API は店舗指定が必須）：統括の権限があり店舗未選択のときだけ共有メールの件数と本文検索を数える', async () => {
     const hqOwner = {
       id: 'hq-owner',
       name: 'hq-owner',
@@ -620,5 +657,114 @@ describe('保存した検索（/api/inbox/saved-views）の共有メール件数
       conditions: { ...EMPTY_INBOX_SAVED_VIEW_CONDITIONS, channels: ['email'], query: '該当しない検索語' },
     });
     expect(bodyMiss.matchCount).toBe(0);
+  });
+});
+
+describe('統計・ダッシュボード API の共有メール境界（実応答と SQL 参照）', () => {
+  it('/api/dashboard/organization-overview と /api/dashboard/overview で権限と店舗選択に応じた共有メール件数だけを返す', async () => {
+    seedLineConversation('friend-a', 'account-a', '店舗顧客A', '店舗のLINE相談');
+
+    // 権限の無い普通のスタッフは 403 で拒否され、共有メールを参照しない。
+    executedSql = [];
+    const staffRes = await requestWithKey('key-plain-staff', '/api/dashboard/organization-overview');
+    expect(staffRes.status).toBe(403);
+    expect(executedSql.some((sql) => sql.includes('support_email_threads'))).toBe(false);
+
+    // 店舗割り当て済みオーナーは canSeeUnassigned が立っていても共有メール権限が無いため 0 件。
+    executedSql = [];
+    const assignedOwnerRes = await requestWithKey('key-assigned-owner', '/api/dashboard/organization-overview');
+    expect(assignedOwnerRes.status).toBe(200);
+    const assignedBody = await assignedOwnerRes.json() as {
+      data: { inbox: { unanswered: number; email: { unanswered: number; inProgress: number; onHold: number; resolved: number } } };
+    };
+    expect(assignedBody.data.inbox.email).toEqual({ unanswered: 0, inProgress: 0, onHold: 0, resolved: 0 });
+    expect(assignedBody.data.inbox.unanswered).toBe(1);
+    expect(executedSql.some((sql) => sql.includes('support_email_threads'))).toBe(false);
+
+    // 店を選んでいる統括（店舗別概要）には共有メールを混ぜない。
+    executedSql = [];
+    const scopedHqRes = await requestWithKey('key-hq-owner', '/api/dashboard/overview?account_id=account-a');
+    expect(scopedHqRes.status).toBe(200);
+    const scopedBody = await scopedHqRes.json() as {
+      data: { inbox: { unanswered: number; email: { unanswered: number; inProgress: number; onHold: number; resolved: number } } };
+    };
+    expect(scopedBody.data.inbox.email).toEqual({ unanswered: 0, inProgress: 0, onHold: 0, resolved: 0 });
+    expect(scopedBody.data.inbox.unanswered).toBe(1);
+    expect(executedSql.some((sql) => sql.includes('support_email_threads'))).toBe(false);
+
+    // 店を選んでいない統括では共有メールが件数に入る。
+    executedSql = [];
+    const hqRes = await requestWithKey('key-hq-owner', '/api/dashboard/organization-overview');
+    expect(hqRes.status).toBe(200);
+    const hqBody = await hqRes.json() as {
+      data: { inbox: { unanswered: number; email: { unanswered: number; inProgress: number; onHold: number; resolved: number } } };
+    };
+    expect(hqBody.data.inbox.email).toEqual({ unanswered: 1, inProgress: 1, onHold: 1, resolved: 1 });
+    expect(hqBody.data.inbox.unanswered).toBe(2);
+    expect(executedSql.some((sql) => sql.includes('support_email_threads'))).toBe(true);
+  });
+
+  it('/api/chats/stats は非統括と店舗選択中の統括で共有メールを参照せず、店舗未選択の統括だけ共有メール範囲を許可する', async () => {
+    seedLineConversation('friend-a', 'account-a', '店舗顧客A', '店舗のLINE相談');
+
+    // 権限の無い普通のスタッフ（店指定なし）では共有メールを参照しない。
+    executedSql = [];
+    const staffRes = await requestWithKey('key-plain-staff', '/api/chats/stats');
+    expect(staffRes.status).toBe(200);
+    const staffBody = await staffRes.json() as { data: { waiting: number; todayByChannel: { line: number; email: number } } };
+    expect(staffBody.data.waiting).toBe(1);
+    expect(staffBody.data.todayByChannel.email).toBe(0);
+    expect(executedSql.some((sql) => sql.includes('support_email_threads'))).toBe(false);
+
+    // 店を選んでいる統括でも共有メールを参照しない。
+    executedSql = [];
+    const scopedHqRes = await requestWithKey('key-hq-owner', '/api/chats/stats?lineAccountId=account-a');
+    expect(scopedHqRes.status).toBe(200);
+    const scopedBody = await scopedHqRes.json() as { data: { waiting: number; todayByChannel: { line: number; email: number } } };
+    expect(scopedBody.data.waiting).toBe(1);
+    expect(scopedBody.data.todayByChannel.email).toBe(0);
+    expect(executedSql.some((sql) => sql.includes('support_email_threads'))).toBe(false);
+
+    // 店を選んでいない統括では共有メール範囲を許可した集計が通る。
+    executedSql = [];
+    const hqRes = await requestWithKey('key-hq-owner', '/api/chats/stats');
+    expect(hqRes.status).toBe(200);
+    const hqBody = await hqRes.json() as { data: { waiting: number } };
+    expect(hqBody.data.waiting).toBe(1);
+    expect(executedSql.some((sql) => sql.includes('support_email_threads'))).toBe(true);
+  });
+
+  it('/api/list-stats は非統括と店舗選択中の統括で共有メールを参照せず、店舗未選択の統括だけ共有メール範囲を許可する', async () => {
+    seedLineConversation('friend-a', 'account-a', '店舗顧客A', '店舗のLINE相談');
+
+    // 権限の無い普通のスタッフは 403 で拒否される。
+    executedSql = [];
+    const staffRes = await requestWithKey('key-plain-staff', '/api/list-stats');
+    expect(staffRes.status).toBe(403);
+    expect(executedSql.some((sql) => sql.includes('support_email_threads'))).toBe(false);
+
+    // 店舗割り当て済みオーナー（非統括）では共有メールを参照しない。
+    executedSql = [];
+    const assignedRes = await requestWithKey('key-assigned-owner', '/api/list-stats');
+    expect(assignedRes.status).toBe(200);
+    const assignedBody = await assignedRes.json() as { data: { marks: { unanswered: number } } };
+    expect(assignedBody.data.marks.unanswered).toBe(1);
+    expect(executedSql.some((sql) => sql.includes('support_email_threads'))).toBe(false);
+
+    // 店を選んでいる統括でも共有メールを参照しない。
+    executedSql = [];
+    const scopedHqRes = await requestWithKey('key-hq-owner', '/api/list-stats?account_id=account-a');
+    expect(scopedHqRes.status).toBe(200);
+    const scopedBody = await scopedHqRes.json() as { data: { marks: { unanswered: number } } };
+    expect(scopedBody.data.marks.unanswered).toBe(1);
+    expect(executedSql.some((sql) => sql.includes('support_email_threads'))).toBe(false);
+
+    // 店を選んでいない統括では共有メール範囲を許可した集計が通る（返却値は仕様どおり LINE 側のみ）。
+    executedSql = [];
+    const hqRes = await requestWithKey('key-hq-owner', '/api/list-stats');
+    expect(hqRes.status).toBe(200);
+    const hqBody = await hqRes.json() as { data: { marks: { unanswered: number } } };
+    expect(hqBody.data.marks.unanswered).toBe(1);
+    expect(executedSql.some((sql) => sql.includes('support_email_threads'))).toBe(true);
   });
 });

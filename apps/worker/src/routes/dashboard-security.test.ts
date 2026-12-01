@@ -170,7 +170,7 @@ describe('dashboard organization account policy', () => {
     const response = await app().request('/api/list-stats?accountId=account-1', {}, env());
     expect(response.status).toBe(200);
     expect(dbMocks.getListStats).toHaveBeenCalledWith(expect.anything(), {
-      allowedAccountIds: ['account-1'], includeUnassigned: false,
+      allowedAccountIds: ['account-1'], includeUnassigned: false, includeSharedEmail: false,
     });
   });
 
@@ -450,7 +450,7 @@ describe('dashboard organization account policy', () => {
     expect(dbMocks.getDashboardOverview).toHaveBeenCalledWith(expect.anything(), 'today', {
       allowedAccountIds: ['account-1'], includeUnassigned: false,
     }, {
-      allowedAccountIds: ['account-1'], includeUnassigned: false,
+      allowedAccountIds: ['account-1'], includeUnassigned: false, includeSharedEmail: false,
     });
   });
 });
