@@ -503,6 +503,7 @@
 
 ## 反映履歴
 
+- [回答フォームの予約先を保存前に試す](release-log/unreleased/183-kenta-c22-routing.md)
 - [お客さまデータ削除の漏れを修正](release-log/unreleased/149-kenta-purge-gaps.md)
 - [AI が作った配信の承認手順を整理](release-log/unreleased/124-kenta-g2-docs.md) — 反映履歴、確認 2026-11-30。
 
