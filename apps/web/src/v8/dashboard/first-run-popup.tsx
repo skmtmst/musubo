@@ -1,11 +1,11 @@
 'use client'
 
 import Link from 'next/link'
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type TouchEvent as ReactTouchEvent } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode, type TouchEvent as ReactTouchEvent } from 'react'
 import { createPortal } from 'react-dom'
 import Button from '@/components/shared/button'
 import SheetDialog from '@/components/shared/sheet-dialog'
-import { publishSetupChip, useSetupChipReopen } from '@/v8/onboarding/public/setup-chip/index'
+import { useSetupChipReopen } from '@/v8/onboarding/public/setup-chip/index'
 import { nextFirstStepKey, type FirstStepsSummary } from './first-steps'
 import styles from './first-run-popup.module.css'
 
@@ -15,7 +15,7 @@ import styles from './first-run-popup.module.css'
   枠 02 (C5i3rw) ＝ PC、枠 02b (nt3Po) ＝ スマホ（画面下部固定のボトムシート）。
 
   9項目の済み／未済は実データ計測の summary をそのまま出す。ここで済みにしない。
-  閉じたあとは上の帯の「開店準備 N/9」から開き直す（枠 02 の足の注記どおり）。
+  閉じたあとは上の帯の「開店準備 N/M」の札から開き直す（枠 02 の足の注記どおり）。
 */
 
 export function firstRunPopupDismissedKey(accountId: string): string {
@@ -46,7 +46,7 @@ export type FirstRunPopupControl = {
 
 /**
  * 出すかどうかの判断と、帯の札への値出し。
- * 初回だけ自動で開き、閉じたあとは札から開き直す。
+ * 初回だけ自動で開き、閉じたあとは帯の札から開き直す。
  */
 export function useFirstRunPopup(options: {
   accountId: string | null
@@ -64,16 +64,8 @@ export function useFirstRunPopup(options: {
 
   const [reopened, setReopened] = useState(false)
   useEffect(() => { setReopened(false) }, [accountId])
-
-  /* 帯の札は、出す値がある間だけ置く。 */
-  useEffect(() => {
-    if (!eligible || !accountId || !summary) { publishSetupChip(null); return }
-    publishSetupChip({ accountId, done: summary.done, total: summary.total })
-  }, [eligible, accountId, summary])
-  useEffect(() => () => { publishSetupChip(null) }, [])
-
   const reopen = useCallback(() => { setReopened(true) }, [])
-  useSetupChipReopen(reopen)
+  useSetupChipReopen(accountId, reopen)
 
   const open = eligible && guidePhase !== 'active' && guidePhase !== 'paused' && (reopened || !dismissed)
 
@@ -91,12 +83,14 @@ export type FirstRunPopupProps = {
   /** 現在の行の「ガイドで進める」。枠 02 の pdn85。 */
   onStartGuide: () => void
   onClose: () => void
+  /** 題の下の説明の、さらに下の1行に置くスタイルの入口。 */
+  styleEntry?: ReactNode
 }
 
 /** 掴み手を下に引いて閉じる距離（枠 02b の足「あとで（下にスワイプで閉じる）」）。 */
 const SWIPE_CLOSE_PX = 80
 
-export function FirstRunPopup({ summary, onStartGuide, onClose }: FirstRunPopupProps) {
+export function FirstRunPopup({ summary, onStartGuide, onClose, styleEntry }: FirstRunPopupProps) {
   const titleId = useId()
   const currentKey = useMemo(() => nextFirstStepKey(summary), [summary])
 
@@ -165,6 +159,7 @@ export function FirstRunPopup({ summary, onStartGuide, onClose }: FirstRunPopupP
           <>
             <span className={styles.leadPc}>上から順に進めると、LINEで予約を受け付けられるようになります。</span>
             <span className={styles.leadSp}>順番に進めるとLINE予約を受け付けられます</span>
+            {styleEntry ? <span className={styles.styleLine}>{styleEntry}</span> : null}
           </>
         )}
         onClick={event => event.stopPropagation()}

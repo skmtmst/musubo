@@ -1,4 +1,6 @@
 'use client'
+
+import { knownValue } from '@/lib/known-value'
 import TextLink from '@/components/shared/text-link'
 import { LINE_TOKEN_REFRESH_DAYS } from '@line-crm/shared'
 import { useRunningVersion } from '@/lib/use-running-version'
@@ -206,7 +208,7 @@ export function OpenAlerts({
           const response = ALERT_RESPONSE_FIRST[alert.checkKey]
           const checkTitle = CHECK_DEFINITIONS.find((item) => HEALTH_CHECK_ID[alert.checkKey] === item.id)?.sub ?? alert.checkKey
           const detail = [
-            lastEvent ? `${ALERT_ACTION_LABEL[lastEvent.action]}：${formatOperationDate(lastEvent.createdAt)}` : formatOperationDate(alert.lastDetectedAt),
+            lastEvent ? `${knownValue(ALERT_ACTION_LABEL, lastEvent.action, '状態を確認できません')}：${formatOperationDate(lastEvent.createdAt)}` : formatOperationDate(alert.lastDetectedAt),
             notification,
             alert.status !== 'resolved' && response ? `お客さまへの影響：${alert.severity === 'unknown' ? 'この項目はまだ確認できていないため、影響の有無も未確認です。' : response.impact}` : null,
             `担当：${alert.acknowledgedById ?? 'まだ受領されていません'}`,
@@ -284,7 +286,7 @@ export function HealthPanelV8({
   const [snapshotStatus, setSnapshotStatus] = useState<OperationHealthSnapshot['overallStatus']>('unknown')
   const [alerts, setAlerts] = useState<OperationAlert[]>([])
   const [stats, setStats] = useState<{ stops: number; longest: string } | null>(null)
-  const [statsNote, setStatsNote] = useState('この30日')
+  const [statsNote, setStatsNote] = useState('過去30日')
   const [alertsFailed, setAlertsFailed] = useState(false)
   const [alertBusyId, setAlertBusyId] = useState<string | null>(null)
   const [alertNotice, setAlertNotice] = useState<ControlMessage | null>(null)
@@ -379,7 +381,7 @@ export function HealthPanelV8({
         return Math.max(found, Math.round((Date.parse(item.resolvedAt) - Date.parse(item.stoppedAt)) / 60000))
       }, 0)
       setStats({ stops: recent.length, longest: longest > 0 ? formatMinutesRough(longest) : emptyValue('unknown') })
-      setStatsNote('この30日')
+      setStatsNote('過去30日')
     } catch {
       setStats(null)
       setStatsNote('読み込めませんでした')

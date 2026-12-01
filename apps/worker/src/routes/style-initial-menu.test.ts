@@ -21,9 +21,14 @@ afterEach(()=>f.raw.close());
 const choose=async(style:typeof ACCOUNT_STYLES[number])=>saveProfile(f.db,'a',DEFAULT_TENANT_ID,'owner',{expectedVersion:(await profile(f.db,'a'))?.version??0,style,answers:{image:{mode:'configured',value:'simple'}}});
 const menu=()=>f.raw.prepare(`SELECT g.*,p.id page,p.image_r2_key FROM style_starter_items i JOIN rich_menu_groups g ON g.id=i.target_id JOIN rich_menu_pages p ON p.id=g.default_page_id WHERE i.line_account_id='a' AND i.kind='rich_menu' AND i.item_key='menu'`).get() as {id:string;status:string;page:string;image_r2_key:string};
 const areas=()=>f.raw.prepare(`SELECT label,action_type,action_data,intent,form_id,bounds_x x,bounds_y y,bounds_width width,bounds_height height FROM rich_menu_areas WHERE page_id=? ORDER BY bounds_y,bounds_x`).all(menu().page) as Array<Record<string,unknown>>;
+const chooseGuideMenu = () => saveProfile(f.db, 'a', DEFAULT_TENANT_ID, 'owner', {
+  expectedVersion: 0, style: 'restaurant', confirmInitialMenu: true,
+  answers: { image: { mode: 'configured', value: 'simple' }, restaurantMenuPreset: { mode: 'configured', value: 'natural' } },
+});
 
 test.each(ACCOUNT_STYLES)('%sの4面は画像・座標・行き先が一致し、公開も送信も始まらない',async style=>{
  const images={head:vi.fn().mockResolvedValue(null),put:vi.fn().mockResolvedValue(null)};
+ f.raw.prepare("INSERT INTO account_styles(line_account_id,style,version,updated_at) VALUES('a',?,0,'now')").run(style);
  await saveProfile(f.db,'a',DEFAULT_TENANT_ID,'owner',{expectedVersion:0,style,answers:{image:{mode:'configured',value:'simple'}}},{images:images as unknown as R2Bucket});
  expect(menu()).toMatchObject({status:'draft',image_r2_key:initialMenuImageKey('a',style)});
  expect(areas().map(area=>area.label)).toEqual(INITIAL_MENUS[style].buttons.map(button=>button.label));
@@ -61,6 +66,63 @@ test.each(RESTAURANT_GUIDE_MENU_IDS)('%sを選ぶと図の面数と座標で下�
  const png=new DataView(bytes.buffer,bytes.byteOffset);
  expect([png.getUint32(16),png.getUint32(20)]).toEqual([2500,1686]);
  expect(f.raw.prepare('SELECT COUNT(*) n FROM messages_log').get()).toEqual({n:0});
+});
+
+test('ガイドで型を選ぶと、アクセスに自分の主連携の地図が入り、フォームの公開は求められない', async () => {
+  f.raw.exec(`INSERT INTO rt_organizations(id,account_id,name) VALUES('org','a','本部');
+    INSERT INTO rt_stores(id,organization_id,name,code,line_account_id)
+    VALUES('store-a','org','A','a','a'),('store-b','org','B','b','b');
+    INSERT INTO rt_google_connections(id,store_id,line_account_id,location_name,location_maps_url,status,sort_order)
+    VALUES('secondary','store-a','a','locations/1','https://maps.google.com/?cid=1','connected',0),
+          ('primary','store-a','a','locations/2','https://maps.google.com/?cid=2','connected',1),
+          ('other','store-b','b','locations/3','https://maps.google.com/?cid=3','connected',0);
+    INSERT INTO account_settings(id,line_account_id,key,value)
+    VALUES('google-primary','a','sns.google.primary_connection','{"data":{"connectionId":"primary"}}');`);
+
+  await chooseGuideMenu();
+
+  expect(menu().status).toBe('draft');
+  const access = areas().find(area => area.label === 'アクセス');
+  expect(access).toMatchObject({ action_type: 'uri', intent: 'url', form_id: null });
+  expect(JSON.parse(String(access?.action_data)).uri).toBe('https://maps.google.com/?cid=2');
+  const group = (await getRichMenuGroupWithPages(f.db, menu().id))!;
+  await expect(assembleRichMenuGroupInput(f.db, richMenuLiveToSnapshot(group), { liff_id: 'liff-a' }, {
+    fallbackGroupId: group.id,
+  })).resolves.toBeDefined();
+});
+
+test('地図URLが無ければ、同じ連携先の公開住所でGoogleマップを開く', async () => {
+  f.raw.exec(`INSERT INTO rt_organizations(id,account_id,name) VALUES('org','a','本部');
+    INSERT INTO rt_stores(id,organization_id,name,code,line_account_id) VALUES('store-a','org','A','a','a');
+    INSERT INTO rt_google_connections(id,store_id,line_account_id,location_name,status)
+    VALUES('primary','store-a','a','accounts/10/locations/2','connected');`);
+  f.raw.prepare(`INSERT INTO rt_google_profiles (store_id,connection_id,location_name,profile_json,fingerprint,fetched_at)
+    VALUES('store-a','primary','accounts/10/locations/2',?,'profile','2026-11-30T00:00:00Z')`)
+    .run(JSON.stringify({ profile: { name: 'locations/2', title: 'お店A', mapsUri: null,
+      address: { postalCode: '158-0093', administrativeArea: '東京都', locality: '世田谷区', addressLines: ['上野毛1-2-3'] },
+    } }));
+
+  await chooseGuideMenu();
+
+  const access = areas().find(area => area.label === 'アクセス');
+  expect(access?.form_id).toBeNull();
+  const url = new URL(JSON.parse(String(access?.action_data)).uri);
+  expect(url.origin + url.pathname).toBe('https://www.google.com/maps/search/');
+  expect(url.searchParams.get('api')).toBe('1');
+  expect(url.searchParams.get('query')).toBe('お店A, 158-0093 東京都 世田谷区 上野毛1-2-3');
+});
+
+test('自分の有効な連携が無ければ別アカウントの地図を初期設定に使わない', async () => {
+  f.raw.exec(`INSERT INTO rt_organizations(id,account_id,name) VALUES('org','a','本部');
+    INSERT INTO rt_stores(id,organization_id,name,code,line_account_id) VALUES('store-a','org','A','a','a');
+    INSERT INTO rt_google_connections(id,store_id,line_account_id,location_name,location_maps_url,status)
+    VALUES('other','store-a','b','locations/3','https://maps.google.com/?cid=3','connected');`);
+
+  await chooseGuideMenu();
+
+  const access = areas().find(area => area.label === 'アクセス');
+  expect(access?.form_id).toBeTruthy();
+  expect(JSON.parse(String(access?.action_data)).uri).toMatch(/^https:\/\/liff\.line\.me\/liff-a\/information\//);
 });
 
 test('席とLINEの入口が無い間も4面を詰め直さず、入れ直しは自分の店だけを補う',async()=>{

@@ -3,6 +3,7 @@ import type {
   FriendAddRouting,
   FriendAddRoutingVersion,
   LineAccount,
+  RestaurantBookingExposure,
   Scenario,
   StaffMember,
 } from '@line-crm/shared'
@@ -87,6 +88,9 @@ export interface GettingStartedInput {
 
 /** 業種の設定画面で実物を読んだ結果。未取得・失敗はnull、対象外の段は省略できる。 */
 export type StyleSetupProgress = {
+  /** 通信の失敗で確かめられなかった項目がある（未確認の理由が「設定が無い」ではなく「読めなかった」）。 */
+  readFailed?: boolean
+  bookingExposure?: RestaurantBookingExposure
   richMenuPublished?: boolean
   notices?:Array<{message:string;href:string}>
   style: AccountStyle
@@ -135,9 +139,11 @@ export function stepsForStyle(steps: ReadonlyArray<StepResult>, style: AccountSt
           copy.splice(before < 0 ? copy.length : before, 0, step)
         }
         /* ③は卓と席の前。実在する「最初のリッチメニューを選ぶ」画面へ案内し、下書きが1つでもあれば済みにする。 */
-        add('richMenu', 'リッチメニューを選ぶ', '/getting-started/rich-menu', 'リッチメニューの下書きが1つ以上ある', 'リッチメニューを選ぶ')
+        add('richMenu', 'リッチメニューを選ぶ', '/?guide=richMenu', 'リッチメニューの下書きが1つ以上ある', 'リッチメニューを選ぶ')
         add('hours', '営業時間を設定する', '/restaurant-test/google?tab=hours', 'Googleビジネスの店舗と営業時間が設定されている')
         add('followup', 'LINE来店フォローを確認する', '/restaurant-test/line-followup', '選んだ来店フォローの設定を確認している')
+        const firstMessage = copy.find(step => step.key === 'firstMessage')
+        if (firstMessage?.action) firstMessage.action = { ...firstMessage.action, href: '/?guide=firstMessage' }
       }
       break
     case 'lesson':
@@ -233,7 +239,7 @@ export function featureSetStep(entry: FeatureSetEntry | null): StepResult {
       : state === 'forbidden'
         ? '管理者に頼んでください。'
         : '業種に合う初期セットを選ぶと、使う機能がそろいます。',
-    action: state === 'todo' ? { label: '使う機能を選ぶ', href: '/settings' } : null,
+    action: state === 'todo' ? { label: '使う機能を選択する', href: '/settings' } : null,
     blockedReason: state === 'forbidden' ? '管理者に頼んでください' : state === 'unknown' ? '状態を読み込めませんでした' : null,
   }
 }
@@ -287,8 +293,9 @@ function friendAddStep(input: GettingStartedInput): StepResult {
 /**
  * 段4 シナリオを作る。
  *
- * 「段3のルールから始まる」＝ 友だち追加時の振り分けが指しているシナリオであること。
- * 公開シナリオがあっても、段3から始まらなければ順路としては終わっていない。
+ * 「友だち追加時の配信のルールから始まる」＝ 友だち追加時の振り分けが指しているシナリオであること。
+ * 公開シナリオがあっても、そこから始まらなければ順路としては終わっていない。
+ * 段の番号はスタイルで変わる（標準は営業時間の段が前に入る）ので、文に番号を書かない。
  */
 function scenarioStep(input: GettingStartedInput): StepResult {
   const active = input.scenarios.filter((s) => s.isActive)
@@ -304,11 +311,11 @@ function scenarioStep(input: GettingStartedInput): StepResult {
     title: 'シナリオを作る',
     sub: '決まった日数ごとに送る',
     state: done ? 'done' : hasAny ? 'stalled' : 'todo',
-    condition: '公開したシナリオが1つ以上あり、段3のルールから始まる',
+    condition: '公開したシナリオが1つ以上あり、友だち追加時の配信のルールから始まる',
     next: done
       ? '終わっています。中身を直すときはこちらから。'
       : hasAny
-        ? 'シナリオはありますが、段3のルールから始まるものがまだありません。'
+        ? 'シナリオはありますが、友だち追加時の配信のルールから始まるものがまだありません。'
         : 'レシピから作ると、7通ぶんの下書きが一度にできます。',
     action: hasAny
       ? { label: 'シナリオ配信へ', href: '/scenarios' }
@@ -371,7 +378,9 @@ export function buildStepsFromApi(serverSteps: ReadonlyArray<GettingStartedStep>
     const server = byKey.get(base.key)
     if (!server) return { ...base, state: 'unknown', action: null, blockedReason: '状態を読み込めませんでした' }
 
-    const state = server.state
+    const knownState = Object.hasOwn(STEP_STATE_LABEL, server.state)
+    const state: StepState = knownState ? server.state : 'unknown'
+    const reason = typeof server.reason === 'string' ? server.reason : null
     const nextByState: Record<GettingStartedStep['key'], Partial<Record<StepState, string>>> = {
       featureSet: { done: '終わっています。機能設定で見直せます。', todo: '業種に合わせて使う機能を選び、保存してください。' },
       accounts: {
@@ -384,18 +393,18 @@ export function buildStepsFromApi(serverSteps: ReadonlyArray<GettingStartedStep>
       },
       friendAdd: {
         done: '終わっています。振り分けを見直したいときはこちらから。',
-        stalled: server.reason ?? '下書きのルールがありますが、まだ公開していません。公開すると動きはじめます。',
+        stalled: reason ?? '下書きのルールがありますが、まだ公開していません。公開すると動きはじめます。',
         todo: '友だちが増えたときに何をするかを決めて、公開します。',
       },
       scenario: {
         done: '終わっています。中身を直すときはこちらから。',
-        stalled: server.reason ?? 'シナリオはありますが、段4のルールから始まるものがまだありません。',
+        stalled: reason ?? 'シナリオはありますが、友だち追加時の配信のルールから始まるものがまだありません。',
         todo: 'レシピから作ると、7通ぶんの下書きが一度にできます。',
       },
       firstMessage: {
         done: '終わっています。最初の配信を見直すときはこちらから。',
         todo: 'QRを読んで自分を友だちに追加するか、テスト受信者へ送ります。',
-        unknown: server.reason ?? '届いたかどうかを確かめられません。受信箱で確認してください。',
+        unknown: reason ?? '届いたかどうかを確かめられません。受信箱で確認してください。',
         forbidden: 'QRを読んで自分を友だちに追加するか、テスト受信者へ送ります。',
       },
     }
@@ -413,14 +422,14 @@ export function buildStepsFromApi(serverSteps: ReadonlyArray<GettingStartedStep>
     if (base.key === 'scenario' && state === 'todo') href = '/recipes'
     // 送信ボタンではなく、既存のQR・シナリオのテスト送信までの道順を開く。
     if (base.key === 'firstMessage' && href) href = '/getting-started#first-message'
-    const action = href && state !== 'forbidden' ? { label: labels[server.key], href } : null
+    const action = knownState && href && state !== 'forbidden' ? { label: labels[server.key], href } : null
 
     return {
       ...base,
       state,
-      next: nextByState[server.key][state] ?? server.reason ?? '状態を確認してください。',
+      next: nextByState[server.key][state] ?? reason ?? '状態を確認してください。',
       action,
-      blockedReason: action ? null : server.reason,
+      blockedReason: action ? null : knownState ? reason : '状態を確認できません',
     }
     }))
 }

@@ -1131,7 +1131,7 @@ export default function MediaLibraryListV8() {
               <Button type="button" variant="secondary" onClick={() => setSelected(new Set())}>
                 選択を外す
               </Button>
-              <Button type="button" variant="danger" onClick={() => removeSelected()} busyLabel="処理中…">
+              <Button type="button" variant="text" textTone="danger" onClick={() => removeSelected()} busyLabel="処理中…">
                 選択したメディアを削除
                 {selected.size > 0 && <span>（{selected.size}）</span>}
               </Button>
@@ -1399,6 +1399,7 @@ export default function MediaLibraryListV8() {
                 title="まだメディアがありません"
                 description="配信で使う画像・動画・音声・ファイルを置いておきます。"
                 create={{ label: '最初のメディアを登録する', onClick: () => setUploadOpen(true) }}
+                canCreate={canRegisterMedia}
                 filtered={hasFilter}
                 onClearFilters={clearFilters}
                 filteredDescription="種類、フォルダ、検索を外すと、すべて出ます"

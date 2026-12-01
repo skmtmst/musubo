@@ -46,6 +46,7 @@ describe('停止行とオン時の原子的な作成',()=>{
  });
  it('飲食の選択で7行を用意し、他業種と後で選ぶ状態には配線しない',async()=>{
   t.raw.exec('DELETE FROM rt_store_followup_rows');
+  t.raw.exec("INSERT INTO account_styles(line_account_id,style,version,updated_at) VALUES('a','salon',0,'now')");
   await saveProfile(t.db,'a',null,'owner',{expectedVersion:0,style:'salon'});
   expect(count('rt_store_followup_rows')).toBe(0);
   await saveProfile(t.db,'a',null,'owner',{expectedVersion:1,style:'restaurant',styleMode:'later'});

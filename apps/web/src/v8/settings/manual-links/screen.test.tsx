@@ -235,3 +235,34 @@ it('開けない行は白のまま札だけ赤で、件数の札は表の上', a
   // 表の下に赤い文は出さない（添え文は札の横の1か所だけ）。
   expect(view.container.textContent?.match(/押しても何も出ません/g)?.length).toBe(1)
 })
+
+it.each(['constructor', 'toString', '__proto__', 'future'])('知らないマニュアルの状態 %s は確認できないと表示する', async status => {
+  mocks.list.mockResolvedValue({ success: true, data: { items: [{ ...link, status }], total: 1 } })
+  render(<ManualLinksScreen />)
+  expect(await screen.findByText('状態を確認できません')).toBeTruthy()
+})
+it('サーバーが運営の権限が無いと 403 で断ったら、通信の失敗と言わず見られない理由と頼む先を出す', async () => {
+  mocks.list.mockRejectedValue(new ApiError(403, 'FORBIDDEN'))
+  render(<ManualLinksScreen />)
+  expect(await screen.findByText('この表は運営だけが見られます')).toBeTruthy()
+  expect(screen.getByText('この操作の権限がありません。運営に頼んでください。')).toBeTruthy()
+  expect(screen.queryByText(/通信状態を確認/)).toBeNull()
+  /* 権限をもらった後の読み直しは、共通の「もう一度読み込む」で表だけ読み直す（担当者の情報は取り直さない）。 */
+  /* 担当者の情報を取り直すと終わらないようにしておき、表だけで読み直せることを確かめる。 */
+  mocks.me.mockImplementation(() => new Promise(() => {}))
+  mocks.list.mockResolvedValue({ success: true, data: { items: [link], total: 1 } })
+  fireEvent.click(screen.getByRole('button', { name: 'もう一度読み込む' }))
+  expect(await screen.findByText('受信箱')).toBeTruthy()
+  expect(mocks.list).toHaveBeenCalledTimes(2)
+})
+it('通信やサーバーの失敗は今までどおり読み直しを案内する', async () => {
+  mocks.list.mockRejectedValue(new ApiError(503, 'unavailable'))
+  render(<ManualLinksScreen />)
+  expect(await screen.findByText('通信状態を確認して、もう一度読み込んでください。')).toBeTruthy()
+  expect(screen.queryByText('この表は運営だけが見られます')).toBeNull()
+  mocks.me.mockImplementation(() => new Promise(() => {}))
+  mocks.list.mockResolvedValue({ success: true, data: { items: [link], total: 1 } })
+  fireEvent.click(screen.getByRole('button', { name: /もう一度/ }))
+  expect(await screen.findByText('受信箱')).toBeTruthy()
+  expect(mocks.list).toHaveBeenCalledTimes(2)
+})
