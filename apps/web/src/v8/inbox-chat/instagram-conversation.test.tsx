@@ -278,6 +278,53 @@ describe('結果の分からない返信', () => {
     expect(send).toHaveBeenCalledTimes(1)
   })
 
+  it('送信前に始まった古い読込が送信失敗後に遅れて成功してもロックを解除せず、送信失敗後の読込成功で未解決返信がなければ再び送れる', async () => {
+    let resolveStaleLoad!: (value: Awaited<ReturnType<typeof api.instagram.conversation>>) => void
+    const conversation = vi.spyOn(api.instagram, 'conversation')
+      .mockResolvedValueOnce({ success: true, data: { messages: [incoming('m1', 1)], replyState: 'ready', pendingReply: null } })
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveStaleLoad = resolve }))
+      .mockRejectedValueOnce(new Error('network error'))
+      .mockResolvedValue({ success: true, data: { messages: [incoming('m1', 1)], replyState: 'ready', pendingReply: null } })
+    vi.spyOn(api.instagram, 'markConversationRead').mockResolvedValue({})
+    const send = vi.spyOn(api.instagram, 'sendReply')
+      .mockRejectedValueOnce(new Error('送信結果を確認できません。Instagramで確認してください'))
+      .mockResolvedValueOnce({})
+    const initialTarget = { ...chat, lastMessageAt: hoursAgo(1) }
+    const view = render(<Harness target={initialTarget} />)
+    await screen.findByText('こんにちは')
+
+    // 送信前に始まった読込（2回目）を保留したまま送信し、送信も直後の再読込（3回目）も失敗させる
+    view.rerender(<Harness target={{ ...initialTarget, lastMessageAt: hoursAgo(0) }} />)
+    await waitFor(() => expect(conversation).toHaveBeenCalledTimes(2))
+
+    fireEvent.change(screen.getByLabelText('メッセージを入力'), { target: { value: '在庫はあります' } })
+    fireEvent.click(screen.getByRole('button', { name: '送る' }))
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(conversation).toHaveBeenCalledTimes(3))
+    expect(await screen.findByText(/送信結果を確認できないため、会話を読み直して状態を確認するまで再送できません/)).toBeTruthy()
+
+    // 送信前に始まった古い読込（2回目）が未解決返信なしで遅れて成功してもロックを解かない
+    await act(async () => {
+      resolveStaleLoad({ success: true, data: { messages: [incoming('m1', 1)], replyState: 'ready', pendingReply: null } })
+    })
+    expect(screen.getByText(/送信結果を確認できないため、会話を読み直して状態を確認するまで再送できません/)).toBeTruthy()
+    expect((screen.getByLabelText('メッセージを入力') as HTMLTextAreaElement).disabled).toBe(true)
+    const lockedSend = screen.getByRole('button', { name: '送る' }) as HTMLButtonElement
+    expect(lockedSend.disabled).toBe(true)
+    fireEvent.click(lockedSend)
+    expect(send).toHaveBeenCalledTimes(1)
+
+    // 送信失敗より後に開始された読込（4回目）が未解決返信なしで成功すればロック解除され再び送信できる
+    fireEvent.click(screen.getByRole('button', { name: '読み直す' }))
+    await waitFor(() => expect(conversation).toHaveBeenCalledTimes(4))
+    await waitFor(() => expect(screen.queryByText(/送信結果を確認できないため、会話を読み直して状態を確認するまで再送できません/)).toBeNull())
+    const unlockedSend = screen.getByRole('button', { name: '送る' }) as HTMLButtonElement
+    expect(unlockedSend.disabled).toBe(false)
+    expect((screen.getByLabelText('メッセージを入力') as HTMLTextAreaElement).disabled).toBe(false)
+    fireEvent.click(unlockedSend)
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2))
+  })
+
   it('担当者は送信済みを確定できない', async () => {
     rememberStaffIdentity({ id: 'staff-1', name: '見本 担当者', role: 'staff', readOnly: false, permissionKeys: ['/chats'] } as StaffMember)
     mockConversation({ messages: [incoming('m1', 1)], pendingReply })

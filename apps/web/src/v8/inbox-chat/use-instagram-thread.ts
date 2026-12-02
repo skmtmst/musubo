@@ -69,6 +69,8 @@ export function useInstagramThread(chat: ChatListItem | null, role: string | nul
   const lock = useRef(false)
   const key = useRef<string | null>(null)
   const generation = useRef(0)
+  const loadSeqRef = useRef(0)
+  const unconfirmedAfterSeqRef = useRef(0)
   const onChangedRef = useRef(onChanged)
   onChangedRef.current = onChanged
   const canEdit = role !== null && canEditFeature('/chats', role) && !readStaffIdentity()?.readOnly
@@ -77,16 +79,20 @@ export function useInstagramThread(chat: ChatListItem | null, role: string | nul
   const load = useCallback(async () => {
     if (!threadKey) return
     const current = generation.current
+    const seq = ++loadSeqRef.current
     try {
       const result = await api.instagram.conversation(account, senderId, instagramId)
-      if (current !== generation.current) return
+      if (current !== generation.current || seq !== loadSeqRef.current) return
       if (!result.success || !result.data || !Array.isArray(result.data.messages)) throw new Error('invalid')
       setDetail(result.data)
       setLoadFailed(false)
-      setSendOutcomeUnconfirmed(false)
+      if (seq > unconfirmedAfterSeqRef.current) {
+        unconfirmedAfterSeqRef.current = 0
+        setSendOutcomeUnconfirmed(false)
+      }
       setNow(Date.now())
     } catch {
-      if (current === generation.current) setLoadFailed(true)
+      if (current === generation.current && seq === loadSeqRef.current) setLoadFailed(true)
     }
   }, [threadKey]) // eslint-disable-line react-hooks/exhaustive-deps -- 相手の3つの値は threadKey に入っている
 
@@ -98,6 +104,8 @@ export function useInstagramThread(chat: ChatListItem | null, role: string | nul
   // 相手が替わったら前の相手の文・送信キー・結果を持ち越さない。遅れて届いた前の応答も捨てる。
   useEffect(() => {
     generation.current += 1
+    loadSeqRef.current = 0
+    unconfirmedAfterSeqRef.current = 0
     lock.current = false
     key.current = null
     setDetail(null)
@@ -168,6 +176,7 @@ export function useInstagramThread(chat: ChatListItem | null, role: string | nul
     } catch (error) {
       if (current !== generation.current) return
       setSendError(japaneseDetailOf(error) || '返信できませんでした。')
+      unconfirmedAfterSeqRef.current = loadSeqRef.current
       setSendOutcomeUnconfirmed(true)
     }
     // 結果の分からない返信はサーバーが控える。読み直してから次を押せるようにし、同じ相手へ重ねて送らない。
