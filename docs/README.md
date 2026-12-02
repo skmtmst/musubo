@@ -21,6 +21,7 @@
 - [試験決済の要確認通知の追加](release-log/unreleased/170-kenta-pii-stripe-review.md)
 - [列車4の画面修正の反映履歴](release-log/unreleased/243-kenta-train4-1126.md)
 - [動作確認の名前を整理](release-log/unreleased/155-kenta-q04-test-titles.md)
+- [本人のログインを確認する変更履歴](release-log/unreleased/239-kenta-trusted-login.md)
 - [動作確認の名前を整理（続き）](release-log/unreleased/159-kenta-q04-test-titles2.md)
 - [動作確認の名前を整理（3回目）](release-log/unreleased/160-kenta-q04-test-titles3.md)
 - [動作確認の名前を整理（4回目）](release-log/unreleased/163-kenta-q04-test-titles4.md)

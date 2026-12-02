@@ -685,7 +685,8 @@
     "786_restaurant_course_gallery.sql",
     "789_limit_legacy_folder_update_triggers.sql",
     "797_scope_friend_line_user_ids.sql",
+    "799_auth_trusted_login.sql",
     "801_account_style_preferences.sql"
   ],
-  "migrationCount": 686
+  "migrationCount": 687
 }
