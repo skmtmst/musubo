@@ -43,7 +43,7 @@ export default function InboxConversation({ operators, selectedChatId, selectedE
         sourceLabel={EMAIL_SOURCE_LABEL[openEmail.source]}
         replyLockedReason={openEmail.source === 'store' ? STORE_EMAIL_REPLY_LOCK_REASON : undefined}
         draftStore={openEmail.source === 'shared' ? sharedEmailDrafts.current : undefined}
-        readOnly={staffRole === 'viewer'}
+        readOnly={staffRole === null || staffRole === 'viewer'}
         onBack={() => setSelectedEmail(null)}
         customerInfoOpen={showFriendInfo}
         onOpenCustomerInfo={() => setShowFriendInfo(true)}

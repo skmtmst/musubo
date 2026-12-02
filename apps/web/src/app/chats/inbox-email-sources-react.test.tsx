@@ -406,8 +406,8 @@ describe('共通と店舗のメールを1つの一覧に出す', () => {
     expect(calls.some(call => call.body.includes('共通への書きかけ') || call.url.href.includes(encodeURIComponent('共通への書きかけ')))).toBe(false)
   })
 
-  test('閲覧のみの人には対応状況・担当・返信を隠し、既読も送らない', async () => {
-    fixture.role = 'viewer'
+  test.each(['viewer', null])('閲覧のみ・権限の確認中（%s）は返信を隠し、既読も送らない', async role => {
+    fixture.role = role
     await renderPage()
     await eventually(() => expect(rowKeys()).toHaveLength(4))
     await open('shared:c1')

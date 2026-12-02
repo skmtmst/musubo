@@ -640,7 +640,7 @@ function ChatsPageInner({ channel, emailInboxEnabled, sharedEmailEnabled, storeE
     setSelectedInstagram(null)
     setSelectedEmail(ref)
     clearConversationParams()
-    if (staffRole === 'viewer') return
+    if (staffRole === null || staffRole === 'viewer') return
     if (ref.source === 'store') {
       // 店舗のメールは店舗の口だけ。つながっていない間は共通の口へ回さない。
       if (!storeEmailAccountId) return
