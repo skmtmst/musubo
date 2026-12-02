@@ -601,7 +601,7 @@ async function requestAccountIds(c: Context<Env>): Promise<{ ids: string[]; acco
       break;
     }
   }
-  const fromBody = await bodyAccountIds(c);
+  const fromBody = isNenMemberPath(c.req.path) ? await bodySingleAccountIds(c) : await bodyAccountIds(c);
   // 一括指定の配列（accountIds 等）は別用途の絞り込みに使う口があるため、
   // 単一指定のときだけ query との食い違いを見る。
   const bodySingle = fromBody.length === 1 ? fromBody[0]! : null;

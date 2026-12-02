@@ -17,6 +17,7 @@ vi.hoisted(() => {
 })
 
 const notifySaved = vi.hoisted(() => vi.fn())
+vi.mock('@/hooks/use-account-style', () => ({ useAccountStyle: () => ({ status: 'ready', stale: false, data: { style: 'ec', styleSelected: true } }) }))
 vi.mock('@/components/shared/toast', () => ({ notifySaved, default: () => null }))
 
 const fetchApi = vi.hoisted(() => vi.fn())
@@ -159,7 +160,7 @@ describe('V8 会員（src/v8/nen-members）', () => {
     expect(button).toBeTruthy()
     expect(button.disabled || button.getAttribute('aria-disabled') === 'true').toBe(true)
     const reason = button.getAttribute('aria-describedby')
-    expect(reason && document.getElementById(reason)?.textContent).toContain('オーナーまたは管理者')
+    expect(reason && document.getElementById(reason)?.textContent).toContain('オーナーか管理者')
   })
 
   it('ペット未登録でも絞り込めて、札を外すと全員へ戻る', async () => {
@@ -348,19 +349,19 @@ describe('V8 会員（src/v8/nen-members）', () => {
     expect(document.activeElement).toBe(title)
   })
 
-  it('統括の operator も会員設定は変更できない', async () => {
+  it('統括の operator は会員設定を変更できる', async () => {
     role.value = verifiedStaffRole('staff')
     const identity = readStaffIdentity()!
     await act(async () => { rememberStaffIdentity({ ...identity, hqRole: 'operator' }) })
     await render('ranks')
-    expect(byText('保存して EC へ同期')?.getAttribute('aria-disabled')).toBe('true')
-    expect(Array.from(host.querySelectorAll('[role="status"]')).some((element) => element.textContent?.includes('ランクや節目を変える操作はオーナーまたは管理者に頼んでください。'))).toBe(true)
+    expect(byText('保存して EC へ同期')?.getAttribute('aria-disabled')).not.toBe('true')
+    expect(host.textContent).not.toContain('閲覧のみで見ています')
   })
 
   it.each(['viewer', 'staff'])('%s は変更操作を理由付きでロックし、CSVは使える', async (userRole) => {
     role.value = verifiedStaffRole(userRole)
     await render('ranks')
-    expect(host.textContent).toContain('オーナーまたは管理者')
+    expect(host.textContent).toContain('オーナーか管理者')
     for (const text of ['ランクを足す', 'もう一度同期', 'キャンセル', '保存して EC へ同期']) {
       const button = byText(text)
       expect(button).toBeTruthy()

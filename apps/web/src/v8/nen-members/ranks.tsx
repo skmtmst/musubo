@@ -354,7 +354,7 @@ export default function RankSettingsV8({
   if (settings.ranks.length === 0) return <SaveErrorScope errors={saveErrors}>
     {error ? <Notice tone="danger">{error}</Notice> : null}
     <ListState kind="empty" title="ランクは未設定です" description="初期ランクを作成してから、内容を変更できます。" action={
-      <Button variant="primary" onClick={() => void initialize()} busy={busy} busyLabel="作成中…" lockedReason={readonly ? '閲覧のみのため、オーナーまたは管理者に頼んでください。' : undefined}>初期ランクを作る</Button>
+      <Button variant="primary" onClick={() => void initialize()} busy={busy} busyLabel="作成中…" lockedReason={readonly ? '閲覧のみのため、オーナーか管理者に頼んでください。' : undefined}>初期ランクを作る</Button>
     } />
   </SaveErrorScope>
 
@@ -391,7 +391,7 @@ export default function RankSettingsV8({
             </span>
           </div>
           <div className={styles.syncAction}>
-              <Button lockedReason={readonly ? '閲覧のみのため、オーナーまたは管理者に頼んでください。' : undefined} variant="secondary" onClick={() => resync()} disabled={busy || dirty} busy={Boolean(busy)} busyLabel="処理中…">
+              <Button lockedReason={readonly ? '閲覧のみのため、オーナーか管理者に頼んでください。' : undefined} variant="secondary" onClick={() => resync()} disabled={busy || dirty} busy={Boolean(busy)} busyLabel="処理中…">
                 <RefreshCw size={16} aria-hidden="true" />もう一度同期
               </Button>
             </div>
@@ -452,7 +452,7 @@ export default function RankSettingsV8({
                       destructiveItem={{
                         id: 'delete',
                         label: 'ランクを削除する',
-                        lockedReason: readonly ? '閲覧のみのため、オーナーまたは管理者に頼んでください。' : undefined,
+                        lockedReason: readonly ? '閲覧のみのため、オーナーか管理者に頼んでください。' : undefined,
                         disabled: isBase || busy,
                         disabledReason: isBase ? 'いちばん下のランクは消せません' : undefined,
                         onSelect: () => askRemove(index),
@@ -463,7 +463,7 @@ export default function RankSettingsV8({
               )
             })}
             <div className={styles.addRow}>
-                <Button lockedReason={readonly ? '閲覧のみのため、オーナーまたは管理者に頼んでください。' : undefined} variant="secondary" onClick={add} disabled={drafts.length >= MAX_RANKS}>
+                <Button lockedReason={readonly ? '閲覧のみのため、オーナーか管理者に頼んでください。' : undefined} variant="secondary" onClick={add} disabled={drafts.length >= MAX_RANKS}>
                   <Plus size={16} aria-hidden="true" />ランクを足す
                 </Button>
               </div>
@@ -472,8 +472,8 @@ export default function RankSettingsV8({
       </DetailColumns>
 
       <div className={styles.saveRow}>
-          <Button lockedReason={readonly ? '閲覧のみのため、オーナーまたは管理者に頼んでください。' : undefined} variant="secondary" onClick={cancel} disabled={busy || !dirty} title={busy ? '処理しています' : !dirty ? '変更がありません' : undefined}>キャンセル</Button>
-          <Button lockedReason={readonly ? '閲覧のみのため、オーナーまたは管理者に頼んでください。' : undefined} variant="primary" onClick={() => (conflict ? setComparing(true) : void save())} disabled={busy || (!dirty && !missingTags)} title={busy ? '処理しています' : !dirty && !missingTags ? '変更がありません' : undefined} busy={Boolean(busy)} busyLabel="処理中…">
+          <Button lockedReason={readonly ? '閲覧のみのため、オーナーか管理者に頼んでください。' : undefined} variant="secondary" onClick={cancel} disabled={busy || !dirty} title={busy ? '処理しています' : !dirty ? '変更がありません' : undefined}>キャンセル</Button>
+          <Button lockedReason={readonly ? '閲覧のみのため、オーナーか管理者に頼んでください。' : undefined} variant="primary" onClick={() => (conflict ? setComparing(true) : void save())} disabled={busy || (!dirty && !missingTags)} title={busy ? '処理しています' : !dirty && !missingTags ? '変更がありません' : undefined} busy={Boolean(busy)} busyLabel="処理中…">
             <Check size={16} aria-hidden="true" />{conflict ? '比べてから保存' : '保存して EC へ同期'}
           </Button>
         </div>

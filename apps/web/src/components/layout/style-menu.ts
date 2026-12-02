@@ -4,7 +4,7 @@ import { styleTerm } from '@/lib/terms'
 
 /** 表示の初期値だけを絞る。実行権限・サーバーの機能判定には使わない。 */
 export function styleMenuItemVisible(item: MenuItem, style: AccountStyle | null, explicitlyConfigured: boolean | null, styleSelected: boolean): boolean {
-  if (item.required) return true
+  if (item.required || item.href === '/nen/members') return true
   if (item.href === '/ec-commerce') return style === 'ec' && styleSelected
   if (style === 'restaurant') return !['/booking/bookings', '/booking/menus', '/booking/staff/shifts'].includes(item.href)
   if (item.href.startsWith('/restaurant-test') || item.featureKey === 'restaurant_test') return false

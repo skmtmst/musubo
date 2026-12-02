@@ -27,9 +27,9 @@ export async function bodyAccountIds(c: Context<Env>): Promise<string[]> {
 
 /** 単一アカウント指定の別名をすべて集める。 */
 export async function bodySingleAccountIds(c: Context<Env>): Promise<string[]> {
-  if (!c.req.header('content-type')?.toLowerCase().includes('application/json')) return [];
+  if (c.req.method === 'GET' || c.req.method === 'HEAD') return [];
   try {
     const body = await c.req.raw.clone().json() as Record<string, unknown>;
-    return ACCOUNT_KEYS.flatMap((key) => typeof body?.[key] === 'string' && (body[key] as string).trim() ? [(body[key] as string).trim()] : []);
+    return [...ACCOUNT_KEYS.flatMap((key) => typeof body?.[key] === 'string' && (body[key] as string).trim() ? [(body[key] as string).trim()] : []), ...(['accountIds', 'lineAccountIds'] as const).flatMap(key => Array.isArray(body?.[key]) ? (body[key] as unknown[]).filter((value): value is string => typeof value === 'string' && Boolean(value.trim())).map(value => value.trim()) : [])];
   } catch { return []; }
 }

@@ -213,8 +213,8 @@ export default function LifetimeV8({
               <span className={styles.lifeColAction} role="cell">
                 <RowActions
                     subjectName={`節目「${row.title || yen(row.threshold)}」`}
-                    menuItems={[{ id: 'edit', label: '編集する', lockedReason: readonly ? '閲覧のみのため、オーナーまたは管理者に頼んでください。' : undefined, onSelect: () => openEdit(index) }]}
-                    destructiveItem={{ id: 'delete', label: '削除する', lockedReason: readonly ? '閲覧のみのため、オーナーまたは管理者に頼んでください。' : undefined, onSelect: () => remove(index) }}
+                    menuItems={[{ id: 'edit', label: '編集する', lockedReason: readonly ? '閲覧のみのため、オーナーか管理者に頼んでください。' : undefined, onSelect: () => openEdit(index) }]}
+                    destructiveItem={{ id: 'delete', label: '削除する', lockedReason: readonly ? '閲覧のみのため、オーナーか管理者に頼んでください。' : undefined, onSelect: () => remove(index) }}
                   />
               </span>
             </div>
@@ -222,15 +222,15 @@ export default function LifetimeV8({
         </div>
 
         <div className={styles.lifeAdd}>
-            <Button variant="secondary" lockedReason={readonly ? '閲覧のみのため、オーナーまたは管理者に頼んでください。' : undefined} disabled={drafts.length >= MAX_MILESTONES} title={drafts.length >= MAX_MILESTONES ? '節目は12個までです' : undefined} onClick={() => openEdit(drafts.length)}>
+            <Button variant="secondary" lockedReason={readonly ? '閲覧のみのため、オーナーか管理者に頼んでください。' : undefined} disabled={drafts.length >= MAX_MILESTONES} title={drafts.length >= MAX_MILESTONES ? '節目は12個までです' : undefined} onClick={() => openEdit(drafts.length)}>
               ＋ 節目を足す
             </Button>
           </div>
       </Card>
 
       <div className={styles.saveRow}>
-          <Button lockedReason={readonly ? '閲覧のみのため、オーナーまたは管理者に頼んでください。' : undefined} variant="secondary" onClick={() => { setDirty(false); setError(''); if (settings) setDrafts(fromSettings(settings)) }} disabled={busy || !dirty} title={busy ? '保存しています' : !dirty ? '変更がありません' : undefined}>キャンセル</Button>
-          <Button lockedReason={readonly ? '閲覧のみのため、オーナーまたは管理者に頼んでください。' : undefined} variant="primary" onClick={() => save()} disabled={busy || !dirty} title={busy ? '保存しています' : !dirty ? '節目を変更すると保存できます' : undefined} busy={Boolean(busy)} busyLabel="処理中…">
+          <Button lockedReason={readonly ? '閲覧のみのため、オーナーか管理者に頼んでください。' : undefined} variant="secondary" onClick={() => { setDirty(false); setError(''); if (settings) setDrafts(fromSettings(settings)) }} disabled={busy || !dirty} title={busy ? '保存しています' : !dirty ? '変更がありません' : undefined}>キャンセル</Button>
+          <Button lockedReason={readonly ? '閲覧のみのため、オーナーか管理者に頼んでください。' : undefined} variant="primary" onClick={() => save()} disabled={busy || !dirty} title={busy ? '保存しています' : !dirty ? '節目を変更すると保存できます' : undefined} busy={Boolean(busy)} busyLabel="処理中…">
             <Check size={16} aria-hidden="true" />保存して EC へ同期する
           </Button>
         </div>

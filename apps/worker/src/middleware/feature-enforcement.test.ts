@@ -173,6 +173,32 @@ describe('featureEnforcementMiddleware', () => {
     expect(handler).not.toHaveBeenCalled();
   });
 
+  test.each(['text/plain', 'application/merge-patch+json', ''])('JSON本文は Content-Type %s でも所属を照合する', async contentType => {
+    const { app, handler } = testApp();
+    const res = await app.request('/api/nen/rank-settings/initialize?accountId=account-1', {
+      method: 'POST', headers: contentType ? { 'content-type': contentType } : {}, body: JSON.stringify({ accountId: 'account-2' }),
+    }, env);
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: 'LINE_ACCOUNT_MISMATCH' });
+    expect(handler).not.toHaveBeenCalled();
+  });
+  test('本文の配列と別名が違えば拒否する', async () => {
+    const { app, handler } = testApp();
+    const res = await app.request('/api/nen/rank-settings/initialize', { method: 'POST', headers: { 'content-type': 'text/plain' }, body: JSON.stringify({ accountId: 'account-1', accountIds: ['account-2'] }) }, env);
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: 'LINE_ACCOUNT_MISMATCH' });
+    expect(handler).not.toHaveBeenCalled();
+  });
+  test('非JSON指定の本文に書かれた所属の機能オフを拒否する', async () => {
+    mocks.getAccountSetting.mockImplementation(async (_db, id, key) => key === 'feature.specialized.catalog' ? '["ec_commerce"]' : JSON.stringify({ enabled: id !== 'account-2' }));
+    mocks.getVisibleLineAccountScope.mockResolvedValue({ ids: ['account-1', 'account-2'], all: true });
+    const { app, handler } = testApp();
+    const res = await app.request('/api/nen/rank-settings/initialize', { method: 'POST', headers: { 'content-type': 'text/plain' }, body: JSON.stringify({ accountId: 'account-2' }) }, env);
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: 'FEATURE_DISABLED' });
+    expect(handler).not.toHaveBeenCalled();
+  });
+
   test('EC機能オフの店では初期ランクを作れない', async () => {
     mocks.getAccountSetting.mockImplementation(async (_db, _id, key) => key === 'feature.specialized.catalog' ? null : JSON.stringify({ enabled: false }));
     const { app, handler } = testApp();

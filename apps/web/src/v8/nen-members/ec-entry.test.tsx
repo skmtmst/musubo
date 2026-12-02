@@ -5,6 +5,8 @@ import { afterEach, expect, it, vi } from 'vitest'
 import type { MemberTab } from './parts'
 vi.mock('next/link', () => ({ default: ({ children, href, ...rest }: React.AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) => <a href={href} {...rest}>{children}</a> }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), usePathname: () => '/nen/members', useSearchParams: () => new URLSearchParams() }))
+const style = vi.hoisted(() => ({ style: 'ec', styleSelected: true }))
+vi.mock('@/hooks/use-account-style', () => ({ useAccountStyle: () => ({ status: 'ready', data: style }) }))
 vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))
 vi.mock('@/lib/staff-role', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/staff-role')>(), useStaffRole: () => 'owner' }))
 vi.mock('./list', () => ({ default: () => <p>会員の一覧</p> }))
@@ -20,4 +22,11 @@ it.each(['members', 'ranks', 'lifetime'] as const)('会員機能を利用でき�
 it('会員機能が利用できない場合はEC照合を表示しない', () => {
   render(<MembersV8 {...props('members')} status="forbidden" />)
   expect(screen.queryByText('ECとの照合')).toBeNull()
+})
+
+it.each([{ style: 'standard', styleSelected: true }, { style: 'ec', styleSelected: false }])('ECの遷移先を開けないスタイルなら入口を出さない %#', value => {
+  Object.assign(style, value)
+  render(<MembersV8 {...props('members')} />)
+  expect(screen.queryByText('ECとの照合')).toBeNull()
+  Object.assign(style, { style: 'ec', styleSelected: true })
 })

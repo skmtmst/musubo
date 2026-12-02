@@ -20,7 +20,8 @@ import ListState from '@/components/shared/list-state'
 import { Tabs } from '@/components/shared/tabs'
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import { usePageCrumbs } from '@/components/shell/page-chrome'
-import { useStaffRole, canAdministerRole } from '@/lib/staff-role'
+import { useStaffRole, canManageRole } from '@/lib/staff-role'
+import { useAccountStyle } from '@/hooks/use-account-style'
 import { formatNumber } from '@/lib/format'
 import { nenRanksApi, type NenMemberRow, type NenRankSettingsData } from '@/lib/nen-ranks-api'
 import MembersListV8 from './list'
@@ -60,7 +61,8 @@ export default function MembersV8({
   onChangeTab: (next: MemberTab) => void
 }) {
   const role = useStaffRole()
-  const readonly = !canAdministerRole(role)
+  const readonly = !canManageRole(role)
+  const accountStyle = useAccountStyle(accountId)
   /* ★V8 の上の帯は「ホーム › 会員」。画面名は枠が付ける。 */
   usePageCrumbs([{ label: 'ホーム', href: '/' }])
 
@@ -76,11 +78,11 @@ export default function MembersV8({
         { label: '会員一覧', count: kpis?.members, current: tab === 'members', onClick: () => onChangeTab('members') },
         { label: 'ランク設定', current: tab === 'ranks', onClick: () => onChangeTab('ranks') },
         { label: 'ライフタイム', current: tab === 'lifetime', onClick: () => onChangeTab('lifetime') },
-        ...(accountId && status === 'ready' ? [{ label: 'ECとの照合', href: '/ec-commerce/identity-candidates' }] : []),
+        ...(accountId && status === 'ready' && accountStyle.status === 'ready' && !accountStyle.stale && accountStyle.data?.style === 'ec' && accountStyle.data.styleSelected ? [{ label: 'ECとの照合', href: '/ec-commerce/identity-candidates' }] : []),
       ]}
     />
     {readonly ? (
-      <div className={styles.viewerBand}><ReadOnlyNotice role="status">閲覧のみで見ています。ランクや節目を変える操作はオーナーまたは管理者に頼んでください。</ReadOnlyNotice></div>
+      <div className={styles.viewerBand}><ReadOnlyNotice role="status">閲覧のみで見ています。ランクや節目を変える操作はオーナーか管理者に頼んでください。</ReadOnlyNotice></div>
     ) : null}
     {tab === 'ranks' ? topBand : null}
   </>
@@ -91,7 +93,7 @@ export default function MembersV8({
   } else if (status === 'forbidden') {
     body = <ListState kind="forbidden" title="この機能は使えません" description="機能の設定または担当者の権限を確認してください。" onRetry={onRetry} />
   } else if (status === 'error') {
-    body = <ListState kind="error" title="会員情報を読み込めません" onRetry={onRetry} />
+    body = <ListState kind="error" title="会員情報を読み込めません" description="通信の状態を確認して、もう一度お試しください。" onRetry={onRetry} />
   } else if (status === 'loading') {
     body = <ListState kind="loading" />
   } else if (tab === 'ranks') {
