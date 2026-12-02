@@ -1,7 +1,7 @@
 import { buildOffsetListResponse, parseOffsetPaging } from '../lib/list-paging.js';
 import { sqlIdSet } from '@line-crm/db/id-queries';
 import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
-import { Hono, type Context } from 'hono';
+import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import {
   NenRankValidationError,
   countNenMilestoneReached,
@@ -53,12 +53,13 @@ import {
  */
 const nenRanks = new Hono<Env>();
 
-nenRanks.use('/api/nen/*', async (c, next) => {
+export const nenMemberScopeGuard: MiddlewareHandler<Env> = async (c, next) => {
   if (!isNenMemberPath(c.req.path)) return next();
   const ids = [...ACCOUNT_KEYS.flatMap(key => c.req.queries(key) ?? []), ...await bodySingleAccountIds(c)].map(id => id.trim()).filter(Boolean);
   if (new Set(ids).size > 1) return c.json({ success: false, error: '指定されたLINEアカウントが一致しません', code: 'LINE_ACCOUNT_MISMATCH' }, 403);
   return next();
-});
+};
+nenRanks.use('/api/nen/*', nenMemberScopeGuard);
 
 function accountIdFrom(c: Context<Env>, body?: Record<string, unknown> | null): string {
   const fromBody = ACCOUNT_KEYS.map(key => body?.[key]).find(value => typeof value === 'string' && value.trim()) as string | undefined;
