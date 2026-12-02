@@ -1,4 +1,5 @@
 'use client'
+import { knownValue } from '@/lib/known-value'
 
 import { tokenExpiryNotice, tokenExpirySummary, tokenExpiryBreakdown, tokenExpiryBreakdownText } from '@/lib/line-account-state'
 
@@ -213,7 +214,7 @@ export default function AccountsV8() {
   const headActions = (
     <div className={styles.headActions}>
       <Button variant="secondary" disabled={role === null} lockedReason={permissionReason} onClick={() => { if (!canManage || lockReason(canManage, 'manager')) return; setOrderingOpen(true) }}>
-        <ArrowUpDown size={16} aria-hidden="true" />並び順と親子を変える
+        <ArrowUpDown size={16} aria-hidden="true" />並び順と親子を変更する
       </Button>
       <Button variant="primary" lockedReason={permissionReason} {...(role === null ? { disabled: true } : { href: '/accounts/new' })}>
         <Plus size={16} aria-hidden="true" />LINEアカウントを登録
@@ -373,9 +374,9 @@ function archiveFailureMessage(caught: unknown): string {
   if (caught instanceof ApiError && caught.code === 'LINE_ACCOUNT_ARCHIVE_BLOCKED') {
     const blockers = (caught.data as { blockers?: string[] } | undefined)?.blockers ?? []
     const messages = blockers
-      .map((key) => ARCHIVE_BLOCKER_MESSAGES[key])
+      .map((key) => knownValue(ARCHIVE_BLOCKER_MESSAGES, key, 'アーカイブできない理由を確認できません'))
       .filter((message): message is string => Boolean(message))
-    if (messages.length > 0) return messages.join(' / ')
+    if (messages.length > 0) return [...new Set(messages)].join(' / ')
     return 'このアカウントはいまアーカイブできません。止まっているか、既定でないかを確かめてください。'
   }
   return withPermissionFailure(caught, describeSaveFailure(caught), 'store')

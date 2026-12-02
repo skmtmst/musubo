@@ -14,14 +14,21 @@ export function musuboFlowRead(method, pathname) {
         extraFriendBlockYen: 1_100, extraFriendBlockSize: 10_000,
         friendAllowanceForElevenOrMore: 50_000 }, finalAnnualLineChargeYen: null,
     }
-    if (pathname === '/api/hq/billing/musubo/line-addition') return { success: true, data: {
-      price: { addedLineOrdinal: 2, coreIncrementYen: 7_900, coreIncrementInterval: 'month',
-        headquartersIncrementMonthlyYen: 5_500, dueNowYen: 6_700, contractedLineCapacity: 0 },
-      activeLineCount: 1, recurringAfter: { coreYen: 13_800, coreInterval: 'month', optionsYen: 5_500 },
-      pending: { id: 'visual-addition', status: 'awaiting_payment', amountDueYen: 6_700,
-        expiresAt: '2027-01-20T09:00:00.000Z', canConnect: false, activationPending: false,
-        paymentUrl: null },
-    } }
+    // 新しい登録の画面はこの返事を読んでから開く。既定は「確認済みで未使用の追加枠が
+    // ある」状態にして、入口の判定が働いても登録の画面がそのまま開くようにする。
+    // 追加料金の画面（同意の行）を撮るときは V8_MOCK_LINE_ADDITION=awaiting_payment を
+    // 付けて起動する。確認が要る側の判定は use-line-addition-gate.test.tsx で確かめる。
+    if (pathname === '/api/hq/billing/musubo/line-addition') {
+      const unconfirmed = process.env.V8_MOCK_LINE_ADDITION === 'awaiting_payment'
+      return { success: true, data: {
+        price: { addedLineOrdinal: 2, coreIncrementYen: 7_900, coreIncrementInterval: 'month',
+          headquartersIncrementMonthlyYen: 5_500, dueNowYen: 6_700, contractedLineCapacity: 0 },
+        activeLineCount: 1, recurringAfter: { coreYen: 13_800, coreInterval: 'month', optionsYen: 5_500 },
+        pending: unconfirmed ? null : { id: 'visual-addition', lineAccountId: null, status: 'paid',
+          amountDueYen: 6_700, expiresAt: '2027-01-20T09:00:00.000Z', canConnect: true,
+          activationPending: false, paymentUrl: null },
+      } }
+    }
     if (pathname === '/api/hq/billing/payment-failure') return { success: true, data: {
       invoiceId: 'in_visual_01', amountYen: 5_900,
       invoiceCreatedAt: '2026-11-09T00:00:00.000Z', failedAt: '2026-11-09T00:00:00.000Z',

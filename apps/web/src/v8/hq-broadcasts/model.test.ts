@@ -3,7 +3,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import type { HqBroadcastPreflight, HqBroadcastRun } from '@line-crm/shared'
-import { canRetry, excludedReason, failureLines, fromApiContent, preflightBadge, previewText, resultBadge, runTitle, scheduledIso, sendTotals, splitPreflightRows, toApiContent } from './model'
+import { canRetry, excludedReason, failedCount, failureLines, fromApiContent, preflightBadge, previewText, resultBadge, runBadge, runTitle, scheduledIso, sendTotals, splitPreflightRows, toApiContent, unknownCount } from './model'
 
 const check = (id: string, people: number, remaining: number | null, reasons: string[] = [], excluded = false): HqBroadcastPreflight => ({
   accountId: id, accountName: id, audienceCount: people, remaining, connected: true, paused: reasons.some((r) => r.includes('停止')), blockedReasons: reasons, excluded, broadcastId: null,
@@ -90,5 +90,19 @@ describe('一括配信の計算', () => {
   it('予約の日時は日付と時刻から作る。形が違えば null', () => {
     expect(scheduledIso('2027-01-15', '11:00')).toBe('2027-01-15T02:00:00.000Z')
     expect(scheduledIso('2027/01/15', '11:00')).toBeNull()
+  })
+
+  it('結果不明がある店舗と配信は失敗や送信済みにせず「確認が必要」にし、失敗数から分ける', () => {
+    const t = target(check('a', 10, 9), 'needs_confirmation', 3, 0, {
+      broadcastId: 'b-unknown',
+      unknownCount: 3,
+      failureReasons: [{ code: 'delivery_unknown', label: 'LINEの応答なし（届いたか確認が必要）', count: 3, retryable: false }],
+    })
+    expect(unknownCount(t)).toBe(3)
+    expect(failedCount(t)).toBe(0)
+    expect(resultBadge(t)).toEqual({ label: '確認が必要', tone: 'warning' })
+    expect(runBadge({ status: 'scheduled', targets: [t] })).toEqual({ label: '確認が必要', tone: 'warning' })
+    expect(canRetry({ status: 'scheduled' }, t)).toBe(false)
+    expect(canRetry({ status: 'scheduled' }, { ...t, retryableCount: 1 })).toBe(true)
   })
 })

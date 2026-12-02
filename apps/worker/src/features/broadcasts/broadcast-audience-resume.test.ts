@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTestD1, insertFriend } from '../../test-utils/d1-sqlite.js';
 import { processQueuedBroadcasts, processBroadcastSend } from './broadcast.js';
-import { reopenFailedClaims, updateBroadcastStatus, beginBroadcastRetryAttempt, requestBroadcastStop, resumeBroadcastSending } from '@line-crm/db';
+import { closeClaimsForStop, countBroadcastLedger, deriveBroadcastDisplayStatus, reopenFailedClaims, reopenUnsentClaims, updateBroadcastStatus, beginBroadcastRetryAttempt, requestBroadcastStop, resumeBroadcastSending } from '@line-crm/db';
 import { prepareHqBroadcast, dispatchHqBroadcast } from '../../services/hq-broadcasts.js';
 
 const sends = vi.hoisted(() => [] as string[]);
@@ -151,6 +151,41 @@ it.each([false,true])('重複除外の旧進捗に宛先snapshotが無い場合�
   expect(f.raw.prepare("SELECT reason FROM broadcast_lifecycle_events WHERE broadcast_id='b'").get()).toMatchObject({reason:expect.stringContaining('要確認')});
 });
 
+
+it('古い未送信の押さえを再送し、送信済みと送達不明は重ねて送らない', async () => {
+  const f=fixture();
+  await processQueuedBroadcasts(f.db,client);
+  expect(sends).toHaveLength(150);
+  sends.length=0;
+  f.raw.exec("UPDATE broadcasts SET status='sent' WHERE id='b'; UPDATE broadcast_send_claims SET state='unknown',dispatched_at='2026-11-21' WHERE broadcast_id='b' AND friend_id='f156'; UPDATE broadcast_send_claims SET state='failed',error_code='line_http_403' WHERE broadcast_id='b' AND friend_id>='f150' AND friend_id<>'f155' AND friend_id<>'f156'");
+  const {lock_version}=f.raw.prepare("SELECT lock_version FROM broadcasts WHERE id='b'").get() as {lock_version:number};
+  const attempt=await beginBroadcastRetryAttempt(f.db,{id:'b',expectedVersion:lock_version});
+  expect(attempt).toEqual({changes:1,attemptNo:2});
+  expect(await reopenUnsentClaims(f.db,'b',2)).toBe(1);
+  await processQueuedBroadcasts(f.db,client);
+  expect(sends).toEqual(['Uf155']);
+  expect(f.raw.prepare("SELECT state FROM broadcast_send_claims WHERE broadcast_id='b' AND friend_id='f156'").get()).toEqual({state:'unknown'});
+});
+
+it('旧処理と進捗更新が重なっても、送達済みの人数を二重に数えない', async () => {
+  const f=fixture();
+  f.raw.exec("UPDATE broadcasts SET message_content='案内' WHERE id='b'");
+  let injected=false;
+  const racingDb={...f.db,async batch(stmts:D1PreparedStatement[]) {
+    const result=await f.db.batch(stmts);
+    if (!injected && stmts.some(stmt=>((stmt as unknown as {sql?:string}).sql??'').includes('INSERT INTO messages_log'))) {
+      injected=true;
+      f.raw.exec("UPDATE broadcasts SET success_count=(SELECT COUNT(*) FROM broadcast_send_claims WHERE broadcast_id='b' AND state='sent') WHERE id='b'");
+    }
+    return result;
+  }} as D1Database;
+  const multicast={async multicast(ids:string[]){sends.push(...ids); return {requestId:'fake'};}} as never;
+  await processQueuedBroadcasts(racingDb,multicast);
+  expect(injected).toBe(true);
+  expect(sends).toHaveLength(160);
+  expect(f.raw.prepare("SELECT success_count FROM broadcasts WHERE id='b'").get()).toEqual({success_count:160});
+});
+
 it.each([[false, false],[true, false],[false, true],[true, true]])('並走：複数アカウントで旧処理と再送・再開が重なっても二重送信しない（個別=%s、再開=%s）', async (personalized, resume) => {
   const f = createTestD1(); opened.push(f);
   f.raw.exec(`INSERT INTO line_accounts(id,name,channel_id,channel_access_token,channel_secret) VALUES('a','店A','ca','fake','fake'),('b','店B','cb','fake','fake');
@@ -181,9 +216,11 @@ it.each([[false, false],[true, false],[false, true],[true, true]])('並走：複
     expect(await beginBroadcastRetryAttempt(f.db,{id:'bcast',expectedVersion:before.lock_version+1})).toEqual({changes:1,attemptNo:2});
   }
   const {dedup_progress} = f.raw.prepare("SELECT dedup_progress FROM broadcasts WHERE id='bcast'").get() as {dedup_progress:string};
-  await processMultiAccountDedupBroadcast(f.db,{...args,send_attempt_no:resume?1:2,lock_version:before.lock_version+2,dedup_progress},fake);
+  const currentResult = await processMultiAccountDedupBroadcast(f.db,{...args,send_attempt_no:resume?1:2,lock_version:before.lock_version+2,dedup_progress},fake);
   unblock(); await oldRun;
   expect(sends).toEqual(['Ushared']);
+  expect(currentResult.successCount).toBe(1);
+  expect(f.raw.prepare("SELECT success_count FROM broadcasts WHERE id='bcast'").get()).toEqual({success_count:1});
   expect(f.raw.prepare("SELECT attempt_no,state FROM broadcast_send_claims WHERE broadcast_id='bcast' AND friend_id='fa'").get()).toEqual({attempt_no:resume?1:2,state:'sent'});
 });
 
@@ -248,4 +285,226 @@ it('停止：複数アカウント配信を止めた後は古い処理も再送�
   release(); await old;
   expect(sends).toEqual([]);
   expect(f.raw.prepare("SELECT stopped_at FROM broadcasts WHERE id='bcast'").get()).toMatchObject({stopped_at:expect.any(String)});
+});
+
+it('重複除外で送信後の記録に失敗した宛先を送達不明にし、完了後も送信済みに見せない', async () => {
+  const f = createTestD1(); opened.push(f);
+  f.raw.exec(`INSERT INTO line_accounts(id,name,channel_id,channel_access_token,channel_secret) VALUES('a','店','ca','fake','fake');
+    INSERT INTO broadcasts(id,title,message_type,message_content,target_type,account_ids,dedup_priority,status,batch_offset,track_links)
+    VALUES('bcast','試験','text','案内','multi-account-dedup','["a"]','["a"]','sending',0,0)`);
+  insertFriend(f.raw, 'first', {line_account_id:'a'});
+  const {computeDedupBroadcastPreview} = await import('../../services/dedup-broadcast.js');
+  const audience = await computeDedupBroadcastPreview(f.db,['a'],['a']);
+  const progress = JSON.stringify({sentIdentKeys:[],audience});
+  f.raw.prepare("UPDATE broadcasts SET dedup_progress=? WHERE id='bcast'").run(progress);
+  const failingDb = {...f.db, async batch(statements: D1PreparedStatement[]) {
+    if (statements.some(s => ((s as unknown as {sql?:string}).sql ?? '').includes('INSERT INTO messages_log'))) throw new Error('記録失敗');
+    return f.db.batch(statements);
+  }} as D1Database;
+  await processQueuedBroadcasts(failingDb, client);
+  expect(sends).toEqual(['Ufirst']);
+  expect(f.raw.prepare("SELECT status,success_count FROM broadcasts WHERE id='bcast'").get()).toEqual({status:'sent',success_count:0});
+  expect(f.raw.prepare("SELECT state,error_code,dispatched_at FROM broadcast_send_claims WHERE broadcast_id='bcast' AND friend_id='first'").get())
+    .toMatchObject({state:'unknown',error_code:'record_failed',dispatched_at:expect.any(String)});
+  const counts = await countBroadcastLedger(f.db, 'bcast');
+  expect(counts).toEqual({sent:0,failed:0,unknown:1,claimed:0});
+  expect(deriveBroadcastDisplayStatus({
+    status:'sent', approvalStatus:'none', scheduledAt:null, stopped:false,
+    sent:counts.sent, failed:counts.failed, unknown:counts.unknown, ledgerRows:1,
+  })).toBe('needs_confirmation');
+});
+
+it('重複除外で送達不明の記録自体も書けないときは完了にせず、次の回収で送達不明・確認が必要にする', async () => {
+  const f = createTestD1(); opened.push(f);
+  f.raw.exec(`INSERT INTO line_accounts(id,name,channel_id,channel_access_token,channel_secret)
+    VALUES('a','店A','ca','fake','fake'),('b','店B','cb','fake','fake');
+    INSERT INTO broadcasts(id,title,message_type,message_content,target_type,account_ids,dedup_priority,status,batch_offset,track_links)
+    VALUES('bcast','試験','text','案内','multi-account-dedup','["a","b"]','["a","b"]','sending',0,0)`);
+  insertFriend(f.raw, 'first', {line_account_id:'a'});
+  insertFriend(f.raw, 'second', {line_account_id:'b'});
+  const {computeDedupBroadcastPreview} = await import('../../services/dedup-broadcast.js');
+  const audience = await computeDedupBroadcastPreview(f.db,['a','b'],['a','b']);
+  const progress = JSON.stringify({sentIdentKeys:[],audience});
+  f.raw.prepare("UPDATE broadcasts SET dedup_progress=? WHERE id='bcast'").run(progress);
+  // 店Aの記録 batch と、その直後の unknown 確定 batch の両方を落とす。店Bは通常どおり成功させる。
+  let aRecorded = false;
+  const failingDb = {...f.db, async batch(statements: D1PreparedStatement[]) {
+    const sqls = statements.map(s => (s as unknown as {sql?:string}).sql ?? '');
+    if (!aRecorded && sqls.some(sql => sql.includes('INSERT INTO messages_log'))) {
+      aRecorded = true;
+      throw new Error('記録失敗');
+    }
+    if (aRecorded && sqls.every(sql => sql.includes('UPDATE broadcast_send_claims'))) {
+      throw new Error('台帳更新も失敗');
+    }
+    return f.db.batch(statements);
+  }} as D1Database;
+  await processQueuedBroadcasts(failingDb, client);
+  expect(sends).toEqual(['Ufirst', 'Usecond']);
+  // 未決着の押さえが残るため status='sent' に進まず、送信中のまま次の回収を待つ。
+  expect(f.raw.prepare("SELECT status,batch_offset,success_count FROM broadcasts WHERE id='bcast'").get())
+    .toEqual({status:'sending',batch_offset:0,success_count:1});
+  expect(f.raw.prepare("SELECT state,dispatched_at FROM broadcast_send_claims WHERE broadcast_id='bcast' AND friend_id='first'").get())
+    .toMatchObject({state:'claimed',dispatched_at:expect.any(String)});
+
+  // finishDedupBroadcast を直接呼んでも、送信中の押さえが残る限り完了にしない。
+  f.raw.exec("UPDATE broadcasts SET batch_offset=-1 WHERE id='bcast'");
+  const {finishDedupBroadcast} = await import('./broadcast-dedup-progress.js');
+  expect(await finishDedupBroadcast(f.db, 'bcast', 1, 1, {totalCount:2, successCount:1})).toBe(false);
+  expect(f.raw.prepare("SELECT status FROM broadcasts WHERE id='bcast'").get()).toEqual({status:'sending'});
+  f.raw.exec("UPDATE broadcasts SET batch_offset=0 WHERE id='bcast'");
+
+  // 次の定期実行で回収され、再送はせず unknown（確かめ中）と確認が必要で終わる。
+  await processQueuedBroadcasts(f.db, client);
+  expect(sends).toEqual(['Ufirst', 'Usecond']);
+  expect(f.raw.prepare("SELECT status,success_count FROM broadcasts WHERE id='bcast'").get())
+    .toEqual({status:'sent',success_count:1});
+  expect(f.raw.prepare("SELECT state,error_code FROM broadcast_send_claims WHERE broadcast_id='bcast' AND friend_id='first'").get())
+    .toEqual({state:'unknown',error_code:'interrupted_dispatch'});
+  const counts = await countBroadcastLedger(f.db, 'bcast');
+  expect(counts).toEqual({sent:1,failed:0,unknown:1,claimed:0});
+  expect(deriveBroadcastDisplayStatus({
+    status:'sent', approvalStatus:'none', scheduledAt:null, stopped:false,
+    sent:counts.sent, failed:counts.failed, unknown:counts.unknown, ledgerRows:2,
+  })).toBe('needs_confirmation');
+});
+
+it('複数アカウント配信で台帳より前の既送分がある状態で途中停止しても成功数が減らない', async () => {
+  const f = createTestD1(); opened.push(f);
+  f.raw.exec(`INSERT INTO line_accounts(id,name,channel_id,channel_access_token,channel_secret)
+    VALUES('a','店A','ca','fake','fake'),('b','店B','cb','fake','fake');
+    INSERT INTO broadcasts(id,title,message_type,message_content,target_type,account_ids,dedup_priority,status,batch_offset,success_count,track_links)
+    VALUES('bcast','試験','text','案内','multi-account-dedup','["a","b"]','["a","b"]','sending',0,1,0)`);
+  insertFriend(f.raw, 'pre', {line_account_id:'a'});
+  insertFriend(f.raw, 'second', {line_account_id:'a'});
+  insertFriend(f.raw, 'third', {line_account_id:'b'});
+  const {computeDedupBroadcastPreview} = await import('../../services/dedup-broadcast.js');
+  const audience = await computeDedupBroadcastPreview(f.db,['a','b'],['a','b']);
+  const preKey = audience.perAccount.flatMap(a => a.recipients).find(r => r.friendId === 'pre')!.identKey;
+  f.raw.prepare("UPDATE broadcasts SET dedup_progress=? WHERE id='bcast'").run(JSON.stringify({sentIdentKeys:[preKey],audience}));
+  // 店Aの記録後に停止を入れ、店Bへ進む前に releaseStopped が走る経路を通す。
+  let stopped = false;
+  const stoppingDb = {...f.db, async batch(statements: D1PreparedStatement[]) {
+    const res = await f.db.batch(statements);
+    if (!stopped && statements.some(s => ((s as unknown as {sql?:string}).sql ?? '').includes('INSERT INTO messages_log'))) {
+      stopped = true;
+      expect(await requestBroadcastStop(f.db, {id:'bcast', expectedVersion:1})).toBe(1);
+    }
+    return res;
+  }} as D1Database;
+  await processQueuedBroadcasts(stoppingDb, client);
+  expect(stopped).toBe(true);
+  expect(sends).toEqual(['Usecond']);
+  // 台帳前の1人（pre）＋台帳の sent 1人（second）＝2人を保つ。
+  expect(f.raw.prepare("SELECT status,stopped_at,batch_offset,batch_lock_at,success_count FROM broadcasts WHERE id='bcast'").get())
+    .toMatchObject({status:'sending',stopped_at:expect.any(String),batch_offset:0,batch_lock_at:null,success_count:2});
+});
+
+it('送信応答待ちに停止・再送が重なり新しい実行が先に終わっても、遅れた確定分が成功数に反映される', async () => {
+  const f = createTestD1(); opened.push(f);
+  f.raw.exec(`INSERT INTO line_accounts(id,name,channel_id,channel_access_token,channel_secret) VALUES('a','店','ca','fake','fake');
+    INSERT INTO broadcasts(id,title,message_type,message_content,target_type,account_ids,dedup_priority,status,batch_offset,track_links)
+    VALUES('bcast','試験','text','案内','multi-account-dedup','["a"]','["a"]','sending',0,0)`);
+  insertFriend(f.raw,'first',{line_account_id:'a'});
+  const {computeDedupBroadcastPreview,processMultiAccountDedupBroadcast}=await import('../../services/dedup-broadcast.js');
+  const audience=await computeDedupBroadcastPreview(f.db,['a'],['a']);
+  const progress=JSON.stringify({sentIdentKeys:[],audience});
+  f.raw.prepare("UPDATE broadcasts SET dedup_progress=? WHERE id='bcast'").run(progress);
+  let reach!:()=>void; let release!:()=>void;
+  const reached=new Promise<void>(r=>{reach=r}); const gate=new Promise<void>(r=>{release=r});
+  const args={id:'bcast',account_ids:'["a"]',dedup_priority:'["a"]',message_type:'text',message_content:'案内',dedup_progress:progress};
+  const old=processMultiAccountDedupBroadcast(f.db,{...args,lock_version:1},()=>({async multicast(ids:string[]){sends.push(...ids);reach();await gate}} as never));
+  await reached;
+  expect(await requestBroadcastStop(f.db,{id:'bcast',expectedVersion:1})).toBe(1);
+  await closeClaimsForStop(f.db,'bcast');
+  expect(await beginBroadcastRetryAttempt(f.db,{id:'bcast',expectedVersion:2})).toEqual({changes:1,attemptNo:2});
+  // 新しい実行が先に finishDedupBroadcast まで完了する。
+  await processQueuedBroadcasts(f.db, client);
+  expect(f.raw.prepare("SELECT status,success_count FROM broadcasts WHERE id='bcast'").get()).toEqual({status:'sent',success_count:0});
+  // そのあとで古い実行の送信が成功で戻ると、台帳と broadcasts.success_count の両方が 1 に揃う。
+  release(); await old;
+  expect(sends).toEqual(['Ufirst']);
+  expect(f.raw.prepare("SELECT state FROM broadcast_send_claims WHERE broadcast_id='bcast' AND friend_id='first'").get()).toEqual({state:'sent'});
+  expect(f.raw.prepare("SELECT status,send_attempt_no,lock_version,success_count FROM broadcasts WHERE id='bcast'").get())
+    .toEqual({status:'sent',send_attempt_no:2,lock_version:3,success_count:1});
+});
+
+async function dedupFixture(names: string[]) {
+  const f = createTestD1(); opened.push(f);
+  f.raw.exec(`INSERT INTO line_accounts(id,name,channel_id,channel_access_token,channel_secret) VALUES('a','店','ca','fake','fake');
+    INSERT INTO broadcasts(id,title,message_type,message_content,target_type,account_ids,dedup_priority,status,track_links)
+    VALUES('bcast','試験','text','案内','multi-account-dedup','["a"]','["a"]','sending',0)`);
+  for (const name of names) insertFriend(f.raw, name, {line_account_id:'a'});
+  const {computeDedupBroadcastPreview, processMultiAccountDedupBroadcast} = await import('../../services/dedup-broadcast.js');
+  const audience = await computeDedupBroadcastPreview(f.db,['a'],['a']);
+  const keyOf = (friendId: string) => audience.perAccount.flatMap(a => a.recipients).find(r => r.friendId === friendId)!.identKey;
+  const args = {id:'bcast',account_ids:'["a"]',dedup_priority:'["a"]',message_type:'text',message_content:'案内'};
+  const successCount = () => (f.raw.prepare("SELECT success_count FROM broadcasts WHERE id='bcast'").get() as {success_count:number}).success_count;
+  return {f, audience, keyOf, args, successCount, processMultiAccountDedupBroadcast};
+}
+
+it('重複除外の成功数は、保存したキーではなく台帳の sent に合わせる', async () => {
+  const {f, audience, keyOf, args, successCount, processMultiAccountDedupBroadcast} = await dedupFixture(['first','second']);
+  // 保存したキーには残っているが、台帳では送達不明の相手。
+  f.raw.exec("INSERT INTO broadcast_send_claims(broadcast_id,friend_id,line_account_id,attempt_no,state,dispatched_at) VALUES('bcast','first','a',1,'unknown','2026-11-30')");
+  const progress = JSON.stringify({sentIdentKeys:[keyOf('first')],audience});
+  f.raw.prepare("UPDATE broadcasts SET dedup_progress=? WHERE id='bcast'").run(progress);
+  const result = await processMultiAccountDedupBroadcast(f.db,{...args,dedup_progress:progress},()=>({async multicast(ids:string[]){sends.push(...ids);}} as never));
+  expect(sends).toEqual(['Usecond']);
+  expect(result.successCount).toBe(1);
+  expect(successCount()).toBe(1);
+});
+
+it('台帳に行が無い既送キーは、台帳より前に送った分として成功数に残す', async () => {
+  const {f, audience, keyOf, args, successCount, processMultiAccountDedupBroadcast} = await dedupFixture(['first','second']);
+  const progress = JSON.stringify({sentIdentKeys:[keyOf('first')],audience});
+  f.raw.prepare("UPDATE broadcasts SET dedup_progress=? WHERE id='bcast'").run(progress);
+  const result = await processMultiAccountDedupBroadcast(f.db,{...args,dedup_progress:progress},()=>({async multicast(ids:string[]){sends.push(...ids);}} as never));
+  expect(sends).toEqual(['Usecond']);
+  expect(result.successCount).toBe(2);
+  expect(successCount()).toBe(2);
+});
+
+it('重複除外が同じ版で二重に動いても、成功数は送った人数を超えない', async () => {
+  const {f, audience, args, successCount, processMultiAccountDedupBroadcast} = await dedupFixture(['first','second']);
+  const progress = JSON.stringify({sentIdentKeys:[],audience});
+  f.raw.prepare("UPDATE broadcasts SET dedup_progress=? WHERE id='bcast'").run(progress);
+  const {lock_version} = f.raw.prepare("SELECT lock_version FROM broadcasts WHERE id='bcast'").get() as {lock_version:number};
+  let reach!:()=>void; let release!:()=>void;
+  const reached=new Promise<void>(r=>{reach=r}); const gate=new Promise<void>(r=>{release=r});
+  const first=processMultiAccountDedupBroadcast(f.db,{...args,lock_version,dedup_progress:progress},()=>({async multicast(ids:string[]){sends.push(...ids);reach();await gate}} as never));
+  await reached;
+  const second=await processMultiAccountDedupBroadcast(f.db,{...args,lock_version,dedup_progress:progress},()=>({async multicast(ids:string[]){sends.push(...ids)}} as never));
+  expect(second.successCount).toBe(0);
+  release();
+  const firstResult=await first;
+  expect(sends.sort()).toEqual(['Ufirst','Usecond']);
+  expect(firstResult.successCount).toBe(2);
+  expect(successCount()).toBe(2);
+});
+
+it('停止をまたいだ古い実行の送信は、台帳の sent になった分だけ成功数に入る', async () => {
+  const {f, audience, args, successCount, processMultiAccountDedupBroadcast} = await dedupFixture(['first','second']);
+  const progress = JSON.stringify({sentIdentKeys:[],audience});
+  f.raw.prepare("UPDATE broadcasts SET dedup_progress=? WHERE id='bcast'").run(progress);
+  let reach!:()=>void; let release!:()=>void;
+  const reached=new Promise<void>(r=>{reach=r}); const gate=new Promise<void>(r=>{release=r});
+  const old=processMultiAccountDedupBroadcast(f.db,{...args,lock_version:1},()=>({async multicast(ids:string[]){sends.push(...ids);reach();await gate}} as never));
+  await reached;
+  expect(await requestBroadcastStop(f.db,{id:'bcast',expectedVersion:1})).toBe(1);
+  await closeClaimsForStop(f.db,'bcast');
+  expect(await beginBroadcastRetryAttempt(f.db,{id:'bcast',expectedVersion:2})).toEqual({changes:1,attemptNo:2});
+  const next=await processMultiAccountDedupBroadcast(f.db,{...args,lock_version:3,send_attempt_no:2,dedup_progress:progress},()=>({async multicast(ids:string[]){sends.push(...ids)}} as never));
+  expect(next.successCount).toBe(0);
+  release(); await old;
+  expect(sends.sort()).toEqual(['Ufirst','Usecond']);
+  const ledger=f.raw.prepare("SELECT COUNT(*) AS n FROM broadcast_send_claims WHERE broadcast_id='bcast' AND state='sent'").get() as {n:number};
+  expect(successCount()).toBeLessThanOrEqual(ledger.n);
+  const resumed=await processMultiAccountDedupBroadcast(f.db,{...args,lock_version:3,send_attempt_no:2,dedup_progress:progress},()=>({async multicast(ids:string[]){sends.push(...ids)}} as never));
+  expect(sends).toHaveLength(2);
+  expect(resumed.successCount).toBe(ledger.n);
+  f.raw.exec("UPDATE broadcasts SET batch_offset=-1 WHERE id='bcast'");
+  const {finishDedupBroadcast} = await import('./broadcast-dedup-progress.js');
+  await finishDedupBroadcast(f.db,'bcast',3,2,resumed);
+  expect(successCount()).toBe(ledger.n);
 });

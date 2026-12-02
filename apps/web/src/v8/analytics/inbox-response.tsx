@@ -8,12 +8,12 @@ import { DataTable, TableHeadRow, Td, Th, Tr } from '@/components/shared/table'
 import { ValueBarChart } from '@/components/shared/charts'
 import { inboxResponseApi, type InboxResponseResult, type InboxResponseConversations } from '@/lib/api/helpers/gap3'
 import Button from '@/components/shared/button'
+import { jstDateOffset } from '@/lib/jst-datetime'
 
 const choices = [{value:'7',label:'過去7日'},{value:'30',label:'過去30日'},{value:'90',label:'過去90日'}] as const
 function range(days:number) {
-  const today = new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Tokyo'})
-  const from = new Date(Date.parse(`${today}T00:00:00Z`) - (days-1)*86400000).toLocaleDateString('en-CA',{timeZone:'UTC'})
-  return {from,to:today}
+  const now = new Date()
+  return { from: jstDateOffset(1 - days, now), to: jstDateOffset(0, now) }
 }
 const minutes = (value:number|null) => value === null ? '—' : `${Math.round(value*10)/10}分`
 export default function InboxResponse({accountId}:{accountId:string}) {

@@ -3,10 +3,33 @@ import {afterEach,describe,expect,it,vi} from 'vitest'
 import {cleanup,createEvent,fireEvent,render,screen,waitFor} from '@testing-library/react'
 import type {ReservationBoardEntry} from '@line-crm/shared'
 import ReservationBoard, { ReservationDining } from './reservation-board'
+import { BookingVisibleLegend } from './booking-presentation'
+import { bookingStateLabels } from './booking-state'
 const entry:ReservationBoardEntry={id:'r',kind:'seats',version:4,scopeId:'s',startsAt:'2027-02-01T09:00:00Z',endsAt:'2027-02-01T11:00:00Z',status:'confirmed',customerName:'予約のお客さま',guestCount:2,resourceIds:['t1'],resourceLabel:'T1',source:'phone',courseName:null,note:null,dining:null,holdExpiresAt:null}
 const resources=[{id:'t1',label:'T1',capacity:2,active:true},{id:'t2',label:'T2',capacity:2,active:true}]
 afterEach(()=>{cleanup();vi.restoreAllMocks()})
 describe('共通盤の操作',()=>{
+ it('人の予約の軸は受け持ちを「担当」と呼び、スタッフとは書かない',()=>{
+  const person={...entry,kind:'people' as const,resourceIds:['p1'],resourceLabel:'佐々木'}
+  for(const singleRowToolbar of [false,true]){
+   const view=render(<ReservationBoard kind="people" axis="resource" singleRowToolbar={singleRowToolbar} entries={[person]} resources={[{id:'p1',label:'佐々木',capacity:1,active:true}]} onOpen={()=>{}} onAxis={()=>{}} dates={['2027-02-01']}/>)
+   const axis=view.container.querySelector('[aria-label="予約の軸"]')!
+   expect(axis.textContent).toContain('時間×担当')
+   expect(axis.textContent).not.toContain('スタッフ')
+   view.unmount()
+  }
+ })
+ it('表示軸を切り替えても詳細欄の入力を保つ',()=>{
+  const renderBody=(body:React.ReactNode)=><section>{body}<input aria-label="詳細メモ" /></section>
+  const props={entries:[entry],resources,onOpen:()=>{},onAxis:()=>{},renderBody,dates:['2027-02-01']}
+  const view=render(<ReservationBoard {...props} axis="list" />)
+  const input=screen.getByLabelText('詳細メモ') as HTMLInputElement
+  fireEvent.change(input,{target:{value:'編集中'}})
+  view.rerender(<ReservationBoard {...props} axis="resource" />)
+  view.rerender(<ReservationBoard {...props} axis="list" />)
+  expect(screen.getByLabelText('詳細メモ')).toBe(input)
+  expect(input.value).toBe('編集中')
+ })
  it('一覧に指定した日時形式を使い、年の異なる予約を区別する',()=>{
   const older={...entry,id:'older',startsAt:'2026-02-01T09:00:00Z'}
   render(<ReservationBoard axis="list" columns="dining" entries={[older,entry]} resources={resources} onOpen={()=>{}} formatListDateTime={value=>value.slice(0,10).replaceAll('-','/')}/>)
@@ -79,4 +102,51 @@ it('飲食の項目の任意指定は右欄だけに作用し、既定の内容�
  for(const text of ['小麦','えび','誕生日','窓側','乳','今回の注意']) expect(view.container.textContent).toContain(text)
  expect(originalText).toContain('今回の注意')
  expect(screen.getByRole('region',{name:'飲食'})).toBeTruthy()
+})
+
+describe('操作が1行の台帳の［印の見方］',()=>{
+ const helpPlacement=(entries:ReservationBoardEntry[],notice?:React.ReactNode)=>{
+  const {container}=render(<ReservationBoard singleRowToolbar entries={entries} resources={resources} dates={['2027-02-01']} onOpen={()=>{}} notice={notice}/>)
+  const helps=screen.getAllByRole('button',{name:'予約の印の見方'})
+  const row=container.querySelector('[data-control-row]')!
+  return {helps,inRow:helps.every(help=>row.contains(help))}
+ }
+ it('予約が0件でも、印の見方は操作の行の中だけに出て、印の見方だけの行を作らない',()=>{
+  const {helps,inRow}=helpPlacement([])
+  expect(helps).toHaveLength(1)
+  expect(inRow).toBe(true)
+ })
+ it('予約があるときも印の見方は操作の行に1つだけ出し、状態の並びは下に残す',()=>{
+  const {helps,inRow}=helpPlacement([entry])
+  expect(helps).toHaveLength(1)
+  expect(inRow).toBe(true)
+  expect(screen.getByRole('list',{name:'予約の状態'})).toBeTruthy()
+ })
+ it('「？」を押すと、文字の［印の見方］と同じ状態の説明がすべて出る',async()=>{
+  const itemsOf=async(trigger:HTMLElement)=>{
+   fireEvent.click(trigger)
+   const list=await screen.findByRole('list',{name:'予約の印の見方'})
+   const items=Array.from(list.querySelectorAll('[role="listitem"]')).map(item=>item.textContent)
+   fireEvent.keyDown(document,{key:'Escape'})
+   cleanup()
+   return items
+  }
+  render(<BookingVisibleLegend states={[]}/>)
+  const classic=await itemsOf(screen.getByRole('button',{name:'予約の印の見方'}))
+  render(<ReservationBoard singleRowToolbar entries={[]} resources={resources} dates={['2027-02-01']} onOpen={()=>{}}/>)
+  const compact=await itemsOf(screen.getByRole('button',{name:'予約の印の見方'}))
+  expect(classic).toEqual(Object.values(bookingStateLabels))
+  expect(compact).toEqual(classic)
+ })
+ it('知らせがあるときも、印の見方は知らせの行に重ねず操作の行に置く',()=>{
+  const {helps,inRow}=helpPlacement([],<p>停止中の卓があります</p>)
+  expect(helps).toHaveLength(1)
+  expect(inRow).toBe(true)
+ })
+ it('座席表で小さい卓を選ぶと、タッチでも分かる選択中の卓と人数を表示する',()=>{
+  const smallFloor={id:'f1',storeId:'s1',name:'1階',width:660,height:420,version:1,outline:[],fixtures:[],tables:[{id:'c1',x:500,y:140,width:36,height:36,rotation:0,shape:'circle' as const}]}
+  render(<ReservationBoard axis="floor" floor={smallFloor} entries={[]} resources={[{id:'c1',label:'C1',capacity:1,active:true}]} dates={['2027-02-01']} onOpen={()=>{}}/>)
+  fireEvent.click(screen.getByRole('button',{name:'C1・1人卓'}))
+  expect(screen.getByRole('status').textContent).toBe('選択中の卓：C1・1人卓')
+ })
 })

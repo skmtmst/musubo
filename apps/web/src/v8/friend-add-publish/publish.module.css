@@ -110,6 +110,7 @@
   display: flex;
   justify-content: center;
   margin: 0;
+  font-size: var(--text-micro);
 }
 .talkChip > span {
   padding: var(--tpl-wb-pill-pad);

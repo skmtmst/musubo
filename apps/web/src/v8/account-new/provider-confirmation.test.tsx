@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { confirmConnectionInput } from '@/test-utils/line-connection-input'
+import { precheckChoice } from '@/test-utils/precheck-choice'
 import React, { act, Children, StrictMode, type ComponentProps } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -14,20 +16,21 @@ import { REGISTRATION_STYLE_KEY } from './use-registration-style'
 import AccountRegisterV8 from './register'
 
 const calls = vi.hoisted(() => ({
-  me: vi.fn(), check: vi.fn(), connect: vi.fn(), receipt: vi.fn(), list: vi.fn(),
+  me: vi.fn(), check: vi.fn(), connect: vi.fn(), receipt: vi.fn(), list: vi.fn(), resume: vi.fn(), account: vi.fn(),
   oldCheck: undefined as (() => void) | undefined,
   update: undefined as ((key: Step2Field, value: string) => void) | undefined,
   retry: undefined as StepUpRequest['retry'] | undefined,
 }))
 vi.mock('@/lib/api', async original => {
   const actual = await original<typeof import('@/lib/api')>()
-  return { ...actual, api: { ...actual.api, staff: { ...actual.api.staff, me: calls.me }, lineAccounts: {
-    ...actual.api.lineAccounts, connectCheck: calls.check, connect: calls.connect, registrationReceipt: calls.receipt, list: calls.list,
+  return { ...actual, api: { ...actual.api, staff: { ...actual.api.staff, me: calls.me },
+    // 入口の追加料金の確認は、この試験の対象外（1個目として扱う）。実際の通信はしない。
+    musuboLineAddition: { ...actual.api.musuboLineAddition, get: async () => ({ success: false as const, error: '' }) }, lineAccounts: {
+    ...actual.api.lineAccounts, connectCheck: calls.check, connect: calls.connect, registrationReceipt: calls.receipt, list: calls.list, registrationResume: calls.resume, get: calls.account,
   } } }
 })
 vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
 vi.mock('@/components/hq/notice-line-register-dialog', () => ({ default: () => null }))
-vi.mock('./resume-style', () => ({ default: () => null }))
 vi.mock('@/lib/api/helpers/styles', () => ({
   styleApi: { get: vi.fn(async () => ({ success: true, data: { style: 'standard', styleSelected: false, version: 0 } })) },
 }))
@@ -63,7 +66,6 @@ vi.mock('@/components/step-up-prompt', async original => {
   } }
 })
 
-const label = 'LINE Developersで同じプロバイダーにあることを確かめた'
 const checked = {
   steps: [1, 2, 3, 4, 5].map(order => ({ order, state: 'passed', message: '確認済み' })),
   basicId: '@fixture', pictureUrl: null,
@@ -83,18 +85,20 @@ beforeEach(() => {
   calls.me.mockImplementation(() => new Promise(() => {}))
   calls.check.mockResolvedValue({ success: true, data: checked })
   calls.connect.mockResolvedValue({ success: true, data: { ...checked, id: 'mock-account' } })
+  calls.resume.mockResolvedValue({ success: false })
+  calls.account.mockResolvedValue({ success: false })
   calls.receipt.mockResolvedValue({ success: true, data: { status: 'waiting', receivedAt: null } })
   calls.list.mockResolvedValue({ success: true, data: [] })
 })
 afterEach(() => { cleanup(); forgetStaffIdentity(); vi.restoreAllMocks() })
 
 function advanceToConfirmation() {
-  fireEvent.click(screen.getByRole('radio', { name: 'はい、あります' }))
-  fireEvent.click(screen.getByRole('radio', { name: 'いいえ、引き継ぎません' }))
-  fireEvent.click(screen.getByRole('radio', { name: '使っていません' }))
-  fireEvent.click(screen.getByRole('button', { name: '次へ', exact: true }))
+  fireEvent.click(precheckChoice('q1', 'はい'))
+  fireEvent.click(precheckChoice('q2', 'いいえ'))
+  fireEvent.click(precheckChoice('q4', 'いいえ'))
+  fireEvent.click(screen.getByRole('button', { name: 'LINE接続へ進む' }))
   const fill = (id: string, value: string) => fireEvent.change(document.getElementById(id)!, { target: { value } })
-  const next = () => fireEvent.click(screen.getByRole('button', { name: '次のステップへ' }))
+  const next = confirmConnectionInput
   fill('v8-channel-id', '1234567890'); fill('v8-channel-secret', 'a'.repeat(32)); next()
   fill('v8-provider-id', '2000000001'); next()
   WEBHOOK_ACKS.forEach(ack => fireEvent.click(screen.getByRole('checkbox', { name: ack.label }))); next()
@@ -106,13 +110,11 @@ function open(strict = false) {
   advanceToConfirmation()
   return view
 }
-const confirmation = () => screen.getByRole('checkbox', { name: label }) as HTMLInputElement
-const checkButton = () => screen.getByRole('button', { name: '接続を確かめる' }) as HTMLButtonElement
-const registerButton = () => screen.getByRole('button', { name: '登録する' }) as HTMLButtonElement
-const agree = () => fireEvent.click(confirmation())
+const checkButton = () => screen.getByRole('button', { name: /^(接続を確かめる|もう一度確かめる)$/ }) as HTMLButtonElement
+const registerButton = () => screen.getByRole('button', { name: 'このアカウントを登録する' }) as HTMLButtonElement
 function submit() { fireEvent.submit(document.querySelector('form')!) }
-async function confirmProviderAndCheck() {
-  agree(); fireEvent.click(checkButton())
+async function checkConnection() {
+  fireEvent.click(checkButton())
   await waitFor(() => expect(registerButton().disabled).toBe(false), { timeout: 5000 })
 }
 function deferred<T>() {
@@ -122,142 +124,168 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 
-it('最初は未確認で、接続確認とフォームからの登録を起動しない', () => {
+it('③では手動チェックなしで接続を確かめられ、5行が通るまでは登録できない', async () => {
   open()
-  expect(confirmation().checked).toBe(false)
-  expect(checkButton().disabled).toBe(true)
-  expect(screen.getAllByText('接続の確認と登録の前に、このチェックで確認してください。')).toHaveLength(1)
-  fireEvent.click(checkButton()); submit()
-  expect(calls.check).not.toHaveBeenCalled(); expect(calls.connect).not.toHaveBeenCalled()
+  expect(screen.queryByRole('checkbox', { name: /同じプロバイダー/ })).toBeNull()
+  expect(checkButton().disabled).toBe(false)
+  submit()
+  expect(calls.check).not.toHaveBeenCalled()
+  expect(calls.connect).not.toHaveBeenCalled()
+  await checkConnection()
+  expect(calls.check).toHaveBeenCalledTimes(1)
 })
 it('初回登録は追加の本人確認を挟まず、LINE受信が確認できたら使い方を開く', async () => {
   calls.receipt.mockResolvedValue({ success: true, data: { status: 'confirmed', receivedAt: '2026-11-03T00:00:00Z' } })
-  open(); await confirmProviderAndCheck(); submit()
+  open(); await checkConnection(); submit()
+  fireEvent.click(await screen.findByRole('button', { name: '使い方へ進む' }))
   await screen.findByRole('dialog', { name: '使い方のスタイルを選ぶ' })
   expect(screen.queryByRole('dialog', { name: '登録の本人確認' })).toBeNull()
   expect(calls.connect).toHaveBeenCalledTimes(1)
   expect(calls.receipt).toHaveBeenCalledExactlyOnceWith('mock-account')
-  expect(screen.queryByText('友だち追加できるか確かめます')).toBeNull()
+  expect(screen.queryByText('スマホで友だち追加してください')).toBeNull()
   const key = registrationStorageKey(REGISTRATION_STYLE_KEY, { id: 'owner-a', tenantId: 'tenant-a' })!
   expect(sessionStorage.getItem(key)).toBe('mock-account')
 })
-it('引き継ぎを選んだ時だけ行う説明と、自然な確認ボタンを出す', () => {
+it('接続を確かめたあとに引き継ぎの選択を表示する', async () => {
   open()
-  expect(screen.getByText('チェックすると、登録後にいまの友だちを musubo に引き継ぎます（数分かかります）')).toBeTruthy()
-  expect(screen.getByRole('button', { name: '登録内容を見る' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: '友だちの引き継ぎを変更する' })).toBeNull()
+  await checkConnection()
+  expect(screen.getByText('このアカウントを登録します')).toBeTruthy()
+  expect(screen.getByText('しない')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: '友だちの引き継ぎを変更する' }))
+  expect(screen.getByText('する', { exact: true })).toBeTruthy()
 })
 it.each([false, true])('登録したアカウントの引き継ぎ選択 %s を本人の端末に保存する', async choice => {
   open()
-  if (choice) fireEvent.click(screen.getByRole('checkbox', { name: 'いまの友だちの引き継ぎ' }))
-  await confirmProviderAndCheck(); submit()
-  await screen.findByText('友だち追加できるか確かめます')
+  await checkConnection()
+  if (choice) fireEvent.click(screen.getByRole('button', { name: '友だちの引き継ぎを変更する' }))
+  submit()
+  await screen.findByText('スマホで友だち追加してください')
   const key = registrationStorageKey(REGISTRATION_STYLE_KEY, { id: 'owner-a', tenantId: 'tenant-a' })!
   expect(localStorage.getItem(`${key}:import:mock-account`)).toBe(String(choice))
 })
-it.each([false, true])('人が確認し5行も通った時だけ登録し、既存の引き継ぎ選択%sを送る', async importFriends => {
+it.each([false, true])('接続確認の5行が通った時だけ登録し、既存の引き継ぎ選択%sを送る', async importFriends => {
   open()
-  if (importFriends) fireEvent.click(screen.getByRole('checkbox', { name: 'いまの友だちの引き継ぎ' }))
-  await confirmProviderAndCheck()
+  await checkConnection()
+  if (importFriends) fireEvent.click(screen.getByRole('button', { name: '友だちの引き継ぎを変更する' }))
   submit()
-  await screen.findByText('友だち追加できるか確かめます')
-  expect(calls.check).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ importFriends }))
+  await screen.findByText('スマホで友だち追加してください')
+  expect(calls.check).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ importFriends: false }))
   expect(calls.connect).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ importFriends }), undefined)
   for (const input of [calls.check.mock.calls[0][0], calls.connect.mock.calls[0][0]]) {
     expect(Object.keys(input).sort()).toEqual(['channelId', 'channelSecret', 'importFriends', 'loginChannelId', 'loginChannelSecret', 'name', 'parentLineAccountId', 'staffIds', 'tagIds'].sort())
   }
 })
-it('本人確認ONでもLINE認証が失敗したら登録しない', async () => {
+it('LINE認証が失敗したら登録しない', async () => {
   calls.check.mockResolvedValue({ success: true, data: { ...checked, verification: { ...checked.verification, tokenOk: false }, steps: checked.steps.map(item => item.order === 1 ? { ...item, state: 'failed' } : item) } })
-  open(); agree(); fireEvent.click(checkButton())
+  open(); fireEvent.click(checkButton())
   await screen.findByRole('button', { name: 'もう一度確かめる' }, { timeout: 5000 })
   submit()
   expect(calls.connect).not.toHaveBeenCalled()
 })
-it('同tickの解除後にフォームを送っても登録せず、確認ONの旧callbackも復活しない', async () => {
-  open(); await confirmProviderAndCheck()
+it('同じ描画中にチャネルIDを変更して送信しても、旧確認で登録しない', async () => {
+  open(); await checkConnection()
   const oldCheck = calls.oldCheck!
-  act(() => { fireEvent.click(confirmation()); submit() })
-  expect(screen.queryByRole('button', { name: '登録する' })).toBeNull()
+  act(() => {
+    calls.update!('channelId', '1234567891')
+    submit()
+  })
+  expect(screen.queryByRole('button', { name: 'このアカウントを登録する' })).toBeNull()
   expect(calls.connect).not.toHaveBeenCalled()
-  agree()
   act(() => oldCheck())
   expect(calls.check).toHaveBeenCalledTimes(1)
 })
-it.each(fields)('%s更新で本人確認を取り消し、旧確認callbackから送らない', async (key, value) => {
-  open(); await confirmProviderAndCheck()
+it.each(fields)('%sの変更で接続確認を無効にし、旧確認操作から送らない', async (key, value) => {
+  open(); await checkConnection()
   const oldCheck = calls.oldCheck!
   act(() => calls.update!(key, value))
-  expect(confirmation().checked).toBe(false)
-  agree(); act(() => oldCheck())
+  act(() => oldCheck())
   expect(calls.check).toHaveBeenCalledTimes(1); expect(calls.connect).not.toHaveBeenCalled()
 })
-it.each(['success', 'failure'] as const)('接続確認中に解除した後の遅い%sを使わず、旧callbackを止める', async outcome => {
+it.each(['success', 'failure'] as const)('接続確認中にチャネルIDを変更して戻した後も、遅い%sを破棄し古い操作を無効にする', async outcome => {
   const request = deferred<{ success: true; data: typeof checked }>()
   calls.check.mockReturnValueOnce(request.promise)
-  open(); agree(); fireEvent.click(checkButton())
+  open(); fireEvent.click(checkButton())
   const oldCheck = calls.oldCheck!
-  agree(); agree()
-  act(() => oldCheck())
+  act(() => {
+    calls.update!('channelId', '1234567891')
+    calls.update!('channelId', '1234567890')
+    oldCheck()
+  })
   expect(calls.check).toHaveBeenCalledTimes(1)
   await act(async () => {
     if (outcome === 'success') request.resolve({ success: true, data: checked })
     else request.reject(new Error('fixture delayed failure'))
     await request.promise.catch(() => {})
   })
-  expect(screen.queryByRole('button', { name: '登録する' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'このアカウントを登録する' })).toBeNull()
   act(() => oldCheck())
   expect(calls.check).toHaveBeenCalledTimes(1); expect(calls.connect).not.toHaveBeenCalled()
 })
 it.each(fields)('接続確認中の%s更新後に旧成功を表示せず、再確認前の実行0', async (key, value) => {
   const request = deferred<{ success: true; data: typeof checked }>()
   calls.check.mockReturnValueOnce(request.promise)
-  open(); agree(); fireEvent.click(checkButton())
+  open(); fireEvent.click(checkButton())
   act(() => calls.update!(key, value))
-  expect(confirmation().checked).toBe(false)
   await act(async () => { request.resolve({ success: true, data: checked }); await request.promise })
-  expect(screen.queryByRole('button', { name: '登録する' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'このアカウントを登録する' })).toBeNull()
   submit(); expect(calls.connect).not.toHaveBeenCalled()
 })
-it('登録中に解除しても追加送信せず、既に受理された登録のIDを捨てない', async () => {
+it('同じ本人が先に登録を保存した場合は受信確認から続ける', async () => {
+  calls.connect.mockRejectedValueOnce(new ApiError(409, 'このLINEチャネルは登録済みです'))
+  calls.resume.mockResolvedValueOnce({ success: true, data: { accountId: 'already-created' } })
+  open(); await checkConnection(); submit()
+  await screen.findByText('スマホで友だち追加してください')
+  expect(calls.resume).toHaveBeenCalledWith('1234567890')
+  expect(calls.receipt).toHaveBeenCalledWith('already-created')
+  expect(calls.connect).toHaveBeenCalledTimes(1)
+})
+
+it('登録中に再度送信しても重複せず、受理された登録IDで受信を確かめる', async () => {
   const request = deferred<{ success: true; data: typeof checked & { id: string } }>()
   calls.connect.mockReturnValueOnce(request.promise)
-  open(); await confirmProviderAndCheck(); submit()
-  agree(); agree(); submit()
+  open(); await checkConnection(); submit()
+  submit()
   expect(calls.connect).toHaveBeenCalledTimes(1)
-  await act(async () => { request.resolve({ success: true, data: { ...checked, id: 'accepted-before-withdrawal' } }); await request.promise })
-  await screen.findByText('友だち追加できるか確かめます')
+  await act(async () => { request.resolve({ success: true, data: { ...checked, id: 'accepted-once' } }); await request.promise })
+  await screen.findByText('スマホで友だち追加してください')
   const ownKey = registrationStorageKey(REGISTRATION_STYLE_KEY, { id: 'owner-a', tenantId: 'tenant-a' })!
   const foreignKey = registrationStorageKey(REGISTRATION_STYLE_KEY, { id: 'owner-a', tenantId: 'tenant-b' })!
-  expect(sessionStorage.getItem(ownKey)).toBe('receipt:accepted-before-withdrawal')
+  expect(sessionStorage.getItem(ownKey)).toBe('receipt:accepted-once')
   expect(sessionStorage.getItem(foreignKey)).toBeNull()
-  await waitFor(() => expect(calls.receipt).toHaveBeenCalledWith('accepted-before-withdrawal'))
+  await waitFor(() => expect(calls.receipt).toHaveBeenCalledWith('accepted-once'))
   act(() => calls.oldCheck!())
   expect(calls.check).toHaveBeenCalledTimes(1); expect(calls.connect).toHaveBeenCalledTimes(1)
 })
-it('応答受信後の5行表示中にOFFして再ONしても、再確認が成功するまで登録しない', async () => {
+it('接続結果の5行を表示中に入力を変えたら、再確認が通るまで登録しない', async () => {
   const request = deferred<{ success: true; data: typeof checked }>()
   calls.check.mockReturnValueOnce(request.promise)
-  open(); agree(); fireEvent.click(checkButton())
+  open(); fireEvent.click(checkButton())
   await act(async () => { request.resolve({ success: true, data: checked }); await request.promise })
-  expect(screen.queryByRole('button', { name: '登録する' })).toBeNull()
-  agree(); agree(); submit()
+  expect(screen.queryByRole('button', { name: 'このアカウントを登録する' })).toBeNull()
+  act(() => calls.update!('channelId', '1234567891'))
+  submit()
   expect(calls.check).toHaveBeenCalledTimes(1)
   expect(calls.connect).not.toHaveBeenCalled()
-  expect(screen.queryByRole('button', { name: '登録する' })?.hasAttribute('disabled') ?? true).toBe(true)
+  expect(screen.queryByRole('button', { name: 'このアカウントを登録する' })?.hasAttribute('disabled') ?? true).toBe(true)
   fireEvent.click(checkButton())
   await waitFor(() => expect(registerButton().disabled).toBe(false), { timeout: 5000 })
   submit()
-  await screen.findByText('友だち追加できるか確かめます')
+  await screen.findByText('スマホで友だち追加してください')
   expect(calls.check).toHaveBeenCalledTimes(2)
   expect(calls.connect).toHaveBeenCalledTimes(1)
 })
-it('完了した確認もOFFで破棄され、再ONだけでは登録できない', async () => {
-  open(); await confirmProviderAndCheck()
-  agree(); agree(); submit()
+it('確認完了後にチャネルIDを変更して戻しても、再確認が通るまで登録しない', async () => {
+  open(); await checkConnection()
+  act(() => {
+    calls.update!('channelId', '1234567891')
+    calls.update!('channelId', '1234567890')
+  })
+  submit()
   expect(calls.connect).not.toHaveBeenCalled()
   fireEvent.click(checkButton())
   await waitFor(() => expect(registerButton().disabled).toBe(false), { timeout: 5000 })
-  submit(); await screen.findByText('友だち追加できるか確かめます')
+  submit(); await screen.findByText('スマホで友だち追加してください')
   expect(calls.check).toHaveBeenCalledTimes(2); expect(calls.connect).toHaveBeenCalledTimes(1)
 })
 it('登録中に入力が変わり応答を失っても、送信時のチャネルIDで登録済みを探す', async () => {
@@ -267,96 +295,81 @@ it('登録中に入力が変わり応答を失っても、送信時のチャネ�
     { id: 'saved-original', channelId: '1234567890', name: '送信時' },
     { id: 'other-after-change', channelId: '1234567891', name: '変更後' },
   ] })
-  open(); await confirmProviderAndCheck(); submit()
+  open(); await checkConnection(); submit()
   expect(calls.connect.mock.calls[0][0].channelId).toBe('1234567890')
   act(() => calls.update!('channelId', '1234567891'))
   await act(async () => { request.reject(new Error('fixture response lost')); await request.promise.catch(() => {}) })
   await screen.findByText('保存は終わっている可能性があります。登録済みのアカウントを開いて確認してください。')
   expect(calls.list).toHaveBeenCalledTimes(1)
-  expect(screen.getByRole('link', { name: '登録したアカウントを見る' }).getAttribute('href')).toBe('/accounts/detail?id=saved-original')
+  expect(screen.getByRole('link', { name: '登録済みのアカウントを開く' }).getAttribute('href')).toBe('/accounts/detail?id=saved-original')
   expect(calls.connect).toHaveBeenCalledTimes(1)
 })
 it.each(fields)('登録中に%sを更新しても新規送信せず、送信済みの成功を取消と扱わない', async (key, value) => {
   const request = deferred<{ success: true; data: typeof checked & { id: string } }>()
   calls.connect.mockReturnValueOnce(request.promise)
-  open(); await confirmProviderAndCheck(); submit()
+  open(); await checkConnection(); submit()
   act(() => calls.update!(key, value))
-  expect(confirmation().checked).toBe(false)
   submit(); expect(calls.connect).toHaveBeenCalledTimes(1)
   await act(async () => { request.resolve({ success: true, data: { ...checked, id: 'accepted-original-request' } }); await request.promise })
-  await screen.findByText('友だち追加できるか確かめます')
+  await screen.findByText('スマホで友だち追加してください')
   expect(calls.connect).toHaveBeenCalledTimes(1)
 })
-it('本人確認後のstep-up再試行は、解除や再確認後の旧callbackでは登録しない', async () => {
+it('追加確認を求められた後に入力を変えると、以前の再試行からは登録しない', async () => {
   calls.connect.mockRejectedValueOnce(new ApiError(428, '本人確認', 'STEP_UP_REQUIRED'))
-  open(); await confirmProviderAndCheck(); submit()
+  open(); await checkConnection(); submit()
   await screen.findByRole('dialog', { name: '登録の本人確認' })
   const retry = calls.retry!
-  agree(); expect(screen.queryByRole('dialog', { name: '登録の本人確認' })).toBeNull()
+  act(() => calls.update!('channelId', '1234567891'))
+  expect(screen.queryByRole('dialog', { name: '登録の本人確認' })).toBeNull()
   await act(async () => retry('fixture-grant'))
-  agree(); await act(async () => retry('fixture-old-grant'))
+  await checkConnection()
+  await act(async () => retry('fixture-old-grant'))
   expect(calls.connect).toHaveBeenCalledTimes(1)
 })
 it('同じ対象を確認したままのstep-up再試行は従来のgrantを渡す', async () => {
   calls.connect.mockRejectedValueOnce(new ApiError(428, '本人確認', 'STEP_UP_REQUIRED'))
-  open(); await confirmProviderAndCheck(); submit()
+  open(); await checkConnection(); submit()
   await screen.findByRole('dialog', { name: '登録の本人確認' })
   await act(async () => calls.retry!('fixture-grant'))
   expect(calls.connect).toHaveBeenCalledTimes(2)
   expect(calls.connect.mock.calls[1][1]).toBe('fixture-grant')
 })
-it('登録中の解除後に遅いstep-up要求が来ても、新しい本人確認を開かない', async () => {
+it('登録中に入力が変わった後で追加確認を求められても、本人確認を開かない', async () => {
   const request = deferred<never>()
   calls.connect.mockReturnValueOnce(request.promise)
-  open(); await confirmProviderAndCheck(); submit(); agree()
+  open(); await checkConnection(); submit()
+  act(() => calls.update!('channelId', '1234567891'))
   await act(async () => { request.reject(new ApiError(428, '本人確認', 'STEP_UP_REQUIRED')); await request.promise.catch(() => {}) })
   expect(screen.queryByRole('dialog', { name: '登録の本人確認' })).toBeNull()
   expect(calls.connect).toHaveBeenCalledTimes(1)
 })
-it('同じ画面内で入力を変えず戻った場合だけ確認ONを保つ', async () => {
-  open(); agree()
-  fireEvent.click(screen.getByRole('button', { name: 'LINEログインへ戻る' }))
-  fireEvent.click(screen.getByRole('button', { name: '次のステップへ' }))
-  expect(confirmation().checked).toBe(true)
-})
-it('本人チェックだけを変えても端末の下書きや保存先を増やさない', () => {
-  open()
-  const stored = () => Object.fromEntries(Object.keys(localStorage).sort().map(key => [key, localStorage.getItem(key)]))
-  const before = stored()
-  agree(); expect(stored()).toEqual(before)
-  agree(); expect(stored()).toEqual(before)
-  expect(calls.check).not.toHaveBeenCalled(); expect(calls.connect).not.toHaveBeenCalled()
-})
-it('再訪はOFFで、消えた画面の旧callbackから問い合わせない', async () => {
-  const view = open(); await confirmProviderAndCheck(); const oldCheck = calls.oldCheck!
+it('再訪時に自動照合せず、消えた画面の古い確認操作から問い合わせない', async () => {
+  const view = open(); await checkConnection(); const oldCheck = calls.oldCheck!
   calls.me.mockResolvedValue({ success: true, data: readStaffIdentity()! })
   view.unmount(); render(<AccountRegisterV8 />)
-  await screen.findByRole('radio', { name: 'はい、あります' })
-  advanceToConfirmation()
-  expect(confirmation().checked).toBe(false)
-  agree(); act(() => oldCheck())
+  await screen.findByRole('button', { name: '接続を確かめる' })
+  act(() => oldCheck())
   expect(calls.check).toHaveBeenCalledTimes(1)
 })
-it.each([['owner-b', 'tenant-a'], ['owner-a', 'tenant-b']] as const)('本人/統括が%s/%sへ変わればOFFで始まる', (id, tenantId) => {
-  open(); agree()
+it.each([['owner-b', 'tenant-a'], ['owner-a', 'tenant-b']] as const)('本人・統括が%s/%sへ変わっても自動で接続や登録を送信しない', (id, tenantId) => {
+  open()
   act(() => rememberStaffIdentity({ ...readStaffIdentity()!, id, tenantId }))
   advanceToConfirmation()
-  expect(confirmation().checked).toBe(false)
   expect(calls.check).not.toHaveBeenCalled(); expect(calls.connect).not.toHaveBeenCalled()
 })
-it('StrictModeでも最初はOFFで、本人の明示確認後だけ接続を確かめる', async () => {
+it('StrictModeでも接続確認の操作で一度だけ照合する', async () => {
   calls.me.mockResolvedValue({ success: true, data: readStaffIdentity()! })
   render(<StrictMode><AccountRegisterV8 /></StrictMode>)
-  await screen.findByRole('radio', { name: 'はい、あります' })
-  advanceToConfirmation(); expect(confirmation().checked).toBe(false)
-  await confirmProviderAndCheck()
+  await waitFor(() => precheckChoice('q1', 'はい'))
+  advanceToConfirmation()
+  expect(calls.check).not.toHaveBeenCalled()
+  await checkConnection()
   expect(calls.check).toHaveBeenCalledTimes(1)
 })
-it('接続確認が同期でthrowしてもbusyを解除し、未確認への自動再送はしない', async () => {
+it('接続確認が通信を始められない場合も、再試行を選べる', async () => {
   calls.check.mockImplementationOnce(() => { throw new Error('fixture sync failure') })
-  open(); agree(); fireEvent.click(checkButton())
+  open(); fireEvent.click(checkButton())
   await screen.findByRole('button', { name: 'もう一度確かめる' })
-  agree()
-  act(() => calls.oldCheck!())
-  expect(calls.check).toHaveBeenCalledTimes(1); expect(calls.connect).not.toHaveBeenCalled()
+  expect(calls.check).toHaveBeenCalledTimes(1)
+  expect(calls.connect).not.toHaveBeenCalled()
 })

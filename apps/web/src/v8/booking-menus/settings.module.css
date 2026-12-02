@@ -83,6 +83,7 @@
   align-items: center;
   gap: var(--tpl-bm-12);
   min-height: var(--tpl-bm-20);
+  font-size: var(--tpl-bm-13);
 }
 
 .ruleLineLabel {
@@ -190,14 +191,13 @@
   }
 }
 
-@container (min-width: 1081px) {
-  .sideLineLink {
-    display: none;
-  }
+.sideLineLink {
+  margin: 0;
+  font-size: var(--tpl-bm-13);
+}
 
-  .sidePhoneButton {
-    display: none;
-  }
+@container (min-width: 1081px) {
+  .sideLineLink, .sidePhoneButton { display: none; }
 }
 
 /* ===== 帯・段 ===== */

@@ -155,6 +155,14 @@ for (const width of [1152,1440]) test(`実際の詳細面と届き方プレビ�
       const page = await browser.newPage({viewport:{width,height:1100},reducedMotion:'reduce'})
       try {
         await stubApi(page,(method,path)=>fixture(method,path,item.key))
+        // 在席の自動更新だけは偽応答し、不在設定など他の書き込みは従来通り拒否する。
+        await page.route('**/api/me/presence', async route => {
+          const request = route.request()
+          let body
+          try { body = request.postDataJSON() } catch { return route.fallback() }
+          if (request.method() !== 'PUT' || !body || Object.keys(body).length !== 1 || body.heartbeat !== true) return route.fallback()
+          return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({success: true, data: {away: false}}) })
+        })
         await page.addInitScript(init => {
           for (const [key,value] of Object.entries(init)) localStorage.setItem(key,value)
           const original = window.fetch.bind(window);window.__detailPending=0

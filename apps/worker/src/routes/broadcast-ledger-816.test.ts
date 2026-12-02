@@ -84,7 +84,7 @@ async function displayStatusOf(db: SqliteD1, id: string): Promise<{ displayStatu
   return { displayStatus: body.data.displayStatus, label: body.data.displayStatusLabel };
 }
 
-describe('10の状態（#816）', () => {
+describe('配信の承認・送信・停止の状態を一覧と詳細に表示する', () => {
   let testDb: SqliteD1;
 
   beforeEach(() => {
@@ -171,6 +171,30 @@ describe('10の状態（#816）', () => {
     expect(await displayStatusOf(testDb, 'b1')).toMatchObject({ displayStatus: 'failed', label: '失敗' });
   });
 
+  it('一部が送達不明なら送信済みにも失敗にもせず確認が必要にする', async () => {
+    seedBroadcast(testDb, 'b1', { status: 'sent' });
+    seedClaim(testDb, 'f1', 'sent');
+    seedClaim(testDb, 'f2', 'unknown', { errorCode: 'record_failed' });
+    expect(await displayStatusOf(testDb, 'b1')).toMatchObject({ displayStatus: 'needs_confirmation', label: '確認が必要' });
+    const listRes = await app(testDb.db).request('/api/broadcasts');
+    expect(listRes.status).toBe(200);
+    const listBody = await listRes.json() as { data: Array<{ id: string; displayStatus: string; displayStatusLabel: string }> };
+    expect(listBody.data.find((item) => item.id === 'b1')).toMatchObject({ displayStatus: 'needs_confirmation', displayStatusLabel: '確認が必要' });
+  });
+
+  it('送達不明だけなら送信済みにも失敗にもせず確認が必要にする', async () => {
+    seedBroadcast(testDb, 'b1', { status: 'sent' });
+    seedClaim(testDb, 'f1', 'unknown', { errorCode: 'record_failed' });
+    expect(await displayStatusOf(testDb, 'b1')).toMatchObject({ displayStatus: 'needs_confirmation', label: '確認が必要' });
+    const listRes = await app(testDb.db).request('/api/broadcasts?displayStatus=needs_confirmation');
+    expect(listRes.status).toBe(200);
+    const listBody = await listRes.json() as { data: Array<{ id: string; displayStatus: string }>; statusCounts: Record<string, number> };
+    expect(listBody.data.map((item) => item.id)).toEqual(['b1']);
+    expect(listBody.statusCounts.needs_confirmation).toBe(1);
+    expect(listBody.statusCounts.failed ?? 0).toBe(0);
+    expect(listBody.statusCounts.sent ?? 0).toBe(0);
+  });
+
   it('SCALE-01 配信本文と宛先台帳は表示ページの分だけを読む', async () => {
     for(let i=0;i<250;i++) seedBroadcast(testDb, `synthetic-${i}`, { status: 'draft' });
     let hydrated=0;
@@ -213,7 +237,7 @@ describe('10の状態（#816）', () => {
   });
 });
 
-describe('宛先台帳（#816）', () => {
+describe('配信の宛先を統括ごとに絞り状態と送信結果を返す', () => {
   let testDb: SqliteD1;
 
   beforeEach(() => {
@@ -378,7 +402,7 @@ describe('再送は一時的な失敗だけ（#816）', () => {
   });
 });
 
-describe('操作の記録（#816）', () => {
+describe('配信の操作と承認の記録を統括の範囲で返す', () => {
   let testDb: SqliteD1;
 
   beforeEach(() => {

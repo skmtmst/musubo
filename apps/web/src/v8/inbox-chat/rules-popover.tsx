@@ -10,6 +10,7 @@
  */
 import TextLink from '@/components/shared/text-link'
 import Button from '@/components/shared/button'
+import Notice from '@/components/shared/notice'
 import { gap3InboxApi } from '@/lib/api/helpers/gap3'
 import { useEffect, useRef, useState } from 'react'
 import { Settings2 } from 'lucide-react'
@@ -108,13 +109,13 @@ export default function InboxRulesPopover({ accountId, onRoutingSaved }: { accou
             </ul>
           )}
           {accountId && role && role !== 'viewer' ? <>
-            {presenceError ? <p role="alert">不在の状態を確認できませんでした。</p> : null}
+            {presenceError ? <Notice tone="danger" role="alert" message="不在の状態を確認できませんでした。" /> : null}
             {away !== null ? <Button variant="secondary" busy={presenceSaving} disabled={presenceSaving} onClick={() => {
               setPresenceSaving(true); setPresenceError(false)
               void gap3InboxApi.presence(!away).then(result => setAway(result.data.away), () => setPresenceError(true)).finally(() => setPresenceSaving(false))
             }}>{away ? '不在を解除する' : '不在にする'}</Button> : null}
           </> : null}
-          <TextLink inline href="/tags?tab=marks">対応マークの設定を開く</TextLink>
+          <TextLink inline tone="menu" href="/tags?tab=marks">対応マークの設定を開く</TextLink>
           {canManage && accountId ? <button type="button" className={styles.popLink} onClick={() => { setOpen(false); setRoutingOpen(true) }}>割り当てと返事の期限</button> : null}
         </section>
       </MenuPortal>
