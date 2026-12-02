@@ -221,8 +221,7 @@ async function verifyAbsentInMetaConversation(
               return {
                 ok: false,
                 status: 409,
-                matchedId: msg.id,
-                error: 'Meta側に同じ文面の返信があるため送信済みとして記録しました。',
+                error: 'Meta側に同じ文面の返信がありますが、この送信かどうか確かめられません。',
               };
             }
           }
@@ -286,13 +285,13 @@ export function registerInstagramInboxRoutes(instagram: Hono<Env>, account: (c: 
       ORDER BY createdAt DESC,id DESC LIMIT 200`).bind(id, sender, business, id, sender, business).all();
     if (!rows.results.length) throw new InstagramError('not_found', 404);
     const pending = await c.env.DB.prepare(`SELECT idempotency_key AS key,content,status,created_at,resolution_evidence
-      FROM instagram_outbound_messages WHERE line_account_id=? AND instagram_id=? AND sender_id=? AND status IN ('pending','unknown')`)
+      FROM instagram_outbound_messages WHERE line_account_id=? AND instagram_id=? AND sender_id=? AND status IN ('pending','unknown','not_sent_confirmed') ORDER BY CASE WHEN status='not_sent_confirmed' THEN 1 ELSE 0 END, created_at LIMIT 1`)
       .bind(id, business, sender).first<{ key: string; content: string; status: string; created_at: string; resolution_evidence: string | null }>();
     const serverNow = new Date().toISOString();
-    const pendingReply = pending ? { serverNow, warning: pending.resolution_evidence?.includes('[echo_ambiguous]') ? '送信通知の候補が複数あるため、Instagramで確かめてください。' : pending.resolution_evidence?.includes('[sender_id_mismatch]') ? '送り主の番号の形が違うため、Instagramで確かめてください。' : null, key: pending.key, content: pending.content,
-      canResolve: pending.status === 'unknown' || Date.parse(pending.created_at) <= Date.now() - staleReservationMs,
-      canResolveNotSent: Date.parse(pending.created_at) <= Date.now() - unknownNotSentWaitMs,
-      resolveAt: new Date(Date.parse(pending.created_at) + unknownNotSentWaitMs).toISOString() } : null;
+    const pendingReply = pending ? { serverNow, warning: pending.resolution_evidence?.includes('[echo_ambiguous]') ? '送信通知と返信を確実に照合できないため、Instagramで確かめてください。' : pending.resolution_evidence?.includes('[sender_id_mismatch]') ? '送り主の番号の形が違うため、Instagramで確かめてください。' : null, key: pending.key, content: pending.content,
+      canResolve: pending.status === 'unknown' || pending.status === 'not_sent_confirmed' || Date.parse(pending.created_at) <= Date.now() - staleReservationMs,
+      canResolveNotSent: false,
+      resolveAt: null } : null;
     const lateEcho = await c.env.DB.prepare(`SELECT created_at,resolved_at,content FROM instagram_outbound_messages
       WHERE line_account_id=? AND instagram_id=? AND sender_id=? AND resolution_evidence LIKE '%[echo_after_not_sent]%'
       ORDER BY resolved_at DESC LIMIT 1`).bind(id, business, sender).first<{created_at: string; resolved_at: string; content: string}>();
@@ -300,7 +299,7 @@ export function registerInstagramInboxRoutes(instagram: Hono<Env>, account: (c: 
       WHERE line_account_id=? AND instagram_id=? AND sender_id=? AND created_at>=? AND created_at>? AND status IN ('pending','unknown','sent') LIMIT 1`)
       .bind(id, business, sender, lateEcho.resolved_at, lateEcho.created_at).first() : null;
     const ambiguous = await c.env.DB.prepare("SELECT 1 FROM instagram_outbound_messages WHERE line_account_id=? AND instagram_id=? AND sender_id=? AND status IN ('pending','unknown','not_sent_confirmed') AND resolution_evidence LIKE '%[echo_ambiguous]%' LIMIT 1").bind(id, business, sender).first();
-    return c.json({ success: true, data: { messages: rows.results.reverse(), replyState: state, pendingReply, reconciliationWarning: ambiguous ? '送信通知の候補が複数あるため、Instagramで確かめてください。' : null,
+    return c.json({ success: true, data: { messages: rows.results.reverse(), replyState: state, pendingReply, reconciliationWarning: ambiguous ? '送信通知と返信を確実に照合できないため、Instagramで確かめてください。' : null,
       lateEchoNotice: lateEcho ? (resent ? '未送信とした返信が実際には届いていました。再送済みのため二重送信の可能性があります。' : '未送信とした返信が実際には届いていました。') : null } });
   });
   instagram.post('/api/instagram/conversations/:senderId/resolve', requirePermission('/chats'), inputJsonBoundary(), async c => {
@@ -322,7 +321,7 @@ export function registerInstagramInboxRoutes(instagram: Hono<Env>, account: (c: 
     const business = await businessForConversation(c, id, sender);
     const staleCutoff = new Date(Date.now() - (body.outcome === 'not_sent' ? unknownNotSentWaitMs : staleReservationMs)).toISOString();
     const target = `WHERE line_account_id=? AND instagram_id=? AND sender_id=? AND idempotency_key=?
-      AND ${body.outcome === 'sent' ? "(status='unknown' OR (status='pending' AND created_at<=?))" : "status IN ('unknown','pending') AND created_at<=?"}`;
+      AND ${body.outcome === 'sent' ? "(status IN ('unknown','not_sent_confirmed') OR (status='pending' AND created_at<=?))" : "status IN ('unknown','pending') AND created_at<=?"}`;
     const targetRow = await c.env.DB.prepare(`SELECT idempotency_key,content,status,meta_message_id,created_at
       FROM instagram_outbound_messages ${target}`).bind(id, business, sender, body.key, staleCutoff).first<TargetOutboundRow>();
     if (!targetRow) {
@@ -337,34 +336,22 @@ export function registerInstagramInboxRoutes(instagram: Hono<Env>, account: (c: 
       return c.json({ success: true });
     }
     const verified = await verifyAbsentInMetaConversation(c, id, business, sender, targetRow, resolvedAt);
-    let resolutionKind: 'reason' | 'meta_conversation_absent';
-    let resolutionEvidence: string;
+    if (!verified.ok && verified.matchedId) {
+      const updated = await c.env.DB.prepare(
+        `UPDATE instagram_outbound_messages SET status='sent',meta_message_id=?,sent_at=COALESCE(sent_at,created_at),resolved_by_staff_id=?,resolved_at=?,resolution_kind=NULL,resolution_evidence=? ${target}`,
+      ).bind(verified.matchedId, staff.id, resolvedAt, JSON.stringify({ type: 'meta_message_found', messageId: verified.matchedId, reason }), id, business, sender, body.key, staleCutoff).run();
+      if (!updated.meta.changes) return c.json({ success: false, error: '会話を読み直してください。' }, 409);
+      return c.json({ success: true, data: { outcome: 'sent', message: 'Instagram で届いていたので送信済みにしました。' } });
+    }
     if (!verified.ok) {
-      if (verified.matchedId) {
-        const updated = await c.env.DB.prepare(
-          `UPDATE instagram_outbound_messages SET status='sent',meta_message_id=?,sent_at=COALESCE(sent_at,created_at),resolved_by_staff_id=?,resolved_at=?,resolution_kind=NULL,resolution_evidence=? ${target}`,
-        ).bind(verified.matchedId, staff.id, resolvedAt, JSON.stringify({ type: 'meta_message_found', messageId: verified.matchedId, reason }), id, business, sender, body.key, staleCutoff).run();
-        if (!updated.meta.changes) return c.json({ success: false, error: '会話を読み直してください。' }, 409);
-        return c.json({ success: true, data: { outcome: 'sent', message: 'Instagram で届いていたので送信済みにしました。' } });
-      }
       if (verified.reasonCode === 'sender_id_mismatch') {
         await c.env.DB.prepare(`UPDATE instagram_outbound_messages SET resolution_evidence=COALESCE(resolution_evidence,'') || '[sender_id_mismatch]' ${target} AND COALESCE(resolution_evidence,'') NOT LIKE '%[sender_id_mismatch]%'`)
           .bind(id, business, sender, body.key, staleCutoff).run();
       }
-      if (!reason) return c.json({ success: false, error: `${verified.error} Instagram で届いていないことを確かめてから、理由を入力してください。` }, verified.status);
-      resolutionKind = 'reason';
-      resolutionEvidence = JSON.stringify({ reason, failure: verified.error });
-    } else {
-      resolutionKind = verified.kind;
-      resolutionEvidence = reason ? `${verified.evidence}:reason=${JSON.stringify(reason)}` : verified.evidence;
+      return c.json({ success: false, error: `${verified.error} 届いたか確かめられないため再送できません。` }, verified.status);
     }
-    const changed = await c.env.DB.prepare(
-      `UPDATE instagram_outbound_messages
-          SET status='not_sent_confirmed',resolved_by_staff_id=?,resolved_at=?,resolution_kind=?,resolution_evidence=?
-        ${target}`,
-    ).bind(staff.id, resolvedAt, resolutionKind, resolutionEvidence, id, business, sender, body.key, staleCutoff).run();
-    if (!changed.meta.changes) return c.json({ success: false, error: 'この返信は送信中、または確認済みです。会話を読み直してください。' }, 409);
-    return c.json({ success: true, data: { outcome: 'not_sent' } });
+    // 一覧に見当たらなくても遅延・欠落などを否定できないため未送信の証拠にしない。
+    return c.json({ success: false, error: '届いたか確かめられないため再送できません。' }, 409);
   });
   instagram.post('/api/instagram/conversations/:senderId/read', requirePermission('/chats'), async (c) => {
     const id = await account(c), sender = c.req.param('senderId');
@@ -399,7 +386,7 @@ export function registerInstagramInboxRoutes(instagram: Hono<Env>, account: (c: 
       return c.json({ success: false, error: '送信結果を確認してください。重複防止のため再送できません' }, 409);
     }
     const unresolved = await c.env.DB.prepare(
-      "SELECT 1 FROM instagram_outbound_messages WHERE instagram_id=? AND sender_id=? AND status IN ('pending','unknown') LIMIT 1",
+      "SELECT 1 FROM instagram_outbound_messages WHERE instagram_id=? AND sender_id=? AND status IN ('pending','unknown','not_sent_confirmed') LIMIT 1",
     ).bind(message.instagram_id, message.sender_id).first();
     if (unresolved) {
       return c.json({ success: false, error: '送信結果の確認待ちです。未送信または送信済みと確定するまで再送できません。' }, 409);

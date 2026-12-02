@@ -134,64 +134,30 @@ function seedOutbound(status: string, at: string, content = '返信', resolvedAt
 }
 
 describe('Instagram DM 未送信確定と再送の制御', () => {
-  it('未送信確定で行を残し、確認者・時刻・理由を記録し、同じキーを拒否して新しいキーだけ再送を許す', async () => {
+  it('結果不明は理由を入れても同じキー・新しいキーで再送できない', async () => {
     await seedConnectedDmInbox();
-    const sendMock = vi.fn()
-      .mockRejectedValueOnce(new Error('timeout'))
-      .mockResolvedValueOnce(Response.json({ message_id: 'meta-msg-2' }));
-    vi.stubGlobal('fetch', sendMock);
-
-    const firstKey = crypto.randomUUID();
-    expect((await sendReply(member, firstKey)).status).toBe(502);
-
-    // 未確定のままでは同じキーでも新しいキーでも送れない。
-    expect((await sendReply(member, firstKey)).status).toBe(409);
+    const send = vi.fn().mockRejectedValueOnce(new Error('timeout')).mockResolvedValue(Response.json({ data: [] }));
+    vi.stubGlobal('fetch', send);
+    const key = crypto.randomUUID();
+    expect((await sendReply(member, key)).status).toBe(502);
+    db.raw.prepare("UPDATE instagram_outbound_messages SET created_at=? WHERE idempotency_key=?").run(new Date(Date.now() - 360000).toISOString(), key);
+    expect((await resolveReply(admin, { key, outcome: 'not_sent', reason: '確認した' })).status).toBe(409);
+    expect(db.raw.prepare('SELECT status FROM instagram_outbound_messages WHERE idempotency_key=?').get(key)).toEqual({ status: 'unknown' });
+    expect((await sendReply(member, key)).status).toBe(409);
     expect((await sendReply(member, crypto.randomUUID())).status).toBe(409);
-    expect(sendMock).toHaveBeenCalledTimes(1);
-
-    db.raw.prepare("UPDATE instagram_outbound_messages SET created_at=? WHERE idempotency_key=?").run(new Date(Date.now() - 360000).toISOString(), firstKey);
-    sendMock.mockReset().mockResolvedValueOnce(Response.json({ data: [] })).mockResolvedValueOnce(Response.json({ message_id: 'meta-msg-2' }));
-    // 管理者が理由を添えて未送信確定する。
-    const resolved = await resolveReply(admin, {
-      key: firstKey,
-      outcome: 'not_sent',
-      reason: 'Instagramアプリの受信箱で該当返信が無いことを確認',
-    });
-    expect(resolved.status).toBe(200);
-
-    // 行は削除されず、status・確かめた人・時刻・根拠が残る。
-    const row = db.raw.prepare(
-      `SELECT staff_id,status,resolved_by_staff_id,resolved_at,resolution_kind,resolution_evidence
-         FROM instagram_outbound_messages WHERE idempotency_key=?`,
-    ).get(firstKey) as Record<string, string>;
-    expect(row).toMatchObject({
-      staff_id: 'staff-1',
-      status: 'not_sent_confirmed',
-      resolved_by_staff_id: 'admin-1',
-      resolution_kind: 'meta_conversation_absent',
-    });
-    expect(Number.isFinite(Date.parse(row.resolved_at))).toBe(true);
-
-    // 同じ送信キーは確定後も再利用できない。
-    const sameKeyResend = await sendReply(member, firstKey);
-    expect(sameKeyResend.status).toBe(409);
-    expect(sendMock).toHaveBeenCalledTimes(1);
-
-    // 新しい送信キーでのみ再送でき、確定済みの行もそのまま残る。
-    const secondKey = crypto.randomUUID();
-    const newKeyResend = await sendReply(member, secondKey);
-    expect(newKeyResend.status).toBe(200);
-    expect(sendMock).toHaveBeenCalledTimes(2);
-    const allRows = db.raw.prepare(
-      'SELECT idempotency_key,status FROM instagram_outbound_messages ORDER BY created_at,idempotency_key',
-    ).all();
-    expect(allRows).toEqual([
-      { idempotency_key: firstKey, status: 'not_sent_confirmed' },
-      { idempotency_key: secondKey, status: 'sent' },
-    ]);
+    expect(send.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
   });
 
-  it('Meta側の会話を読み取って不在を確認できたときは根拠を残して確定でき、存在するときは拒否する', async () => {
+  it('過去の未送信確定記録も新しいキーで再送できない', async () => {
+    await seedConnectedDmInbox();
+    const key = seedOutbound('not_sent_confirmed', new Date(Date.now() - 360000).toISOString());
+    expect((await sendReply(member, key, '返信')).status).toBe(409);
+    expect((await sendReply(member, crypto.randomUUID())).status).toBe(409);
+    const detail = await app().request('/api/instagram/conversations/customer?lineAccountId=a1&instagramId=20');
+    expect((await detail.json() as any).data.pendingReply.canResolveNotSent).toBe(false);
+  });
+
+  it('Meta側の会話に見当たらなくても同じ文面があっても結果不明のままにする', async () => {
     await seedConnectedDmInbox();
     const firstKey = crypto.randomUUID();
     const fetchMock = vi.fn(async (input: URL | RequestInfo, init?: RequestInit) => {
@@ -221,18 +187,13 @@ describe('Instagram DM 未送信確定と再送の制御', () => {
     expect((await sendReply(owner, firstKey)).status).toBe(502);
 
     db.raw.prepare("UPDATE instagram_outbound_messages SET created_at=? WHERE idempotency_key=?").run(new Date(Date.now() - 360000).toISOString(), firstKey);
-    // 理由文が無くても Meta 側の会話に返信が無かった事実を確認できれば確定できる。
+    // 履歴に見当たらないことは未送信を保証しない。
     const resolved = await resolveReply(owner, { key: firstKey, outcome: 'not_sent' });
-    expect(resolved.status).toBe(200);
-    const saved = db.raw.prepare(
-      'SELECT status,resolved_by_staff_id,resolution_kind,resolution_evidence FROM instagram_outbound_messages WHERE idempotency_key=?',
-    ).get(firstKey) as Record<string, string>;
-    expect(saved.status).toBe('not_sent_confirmed');
-    expect(saved.resolved_by_staff_id).toBe('owner-1');
-    expect(saved.resolution_kind).toBe('meta_conversation_absent');
-    expect(saved.resolution_evidence).toContain('meta_conversation_absent:');
+    expect(resolved.status).toBe(409);
+    expect(db.raw.prepare('SELECT status FROM instagram_outbound_messages WHERE idempotency_key=?').get(firstKey)).toEqual({ status: 'unknown' });
 
     // Meta 側の会話に同じ返信が届いていた場合は未送信確定を拒み、再送も許さない。
+    db.raw.prepare("UPDATE instagram_outbound_messages SET status='sent' WHERE idempotency_key=?").run(firstKey);
     const deliveredKey = crypto.randomUUID();
     const createdAt = new Date(Date.now() - 360000).toISOString();
     db.raw.prepare(
@@ -253,8 +214,8 @@ describe('Instagram DM 未送信確定と再送の制御', () => {
         },
       }],
     })));
-    expect((await resolveReply(owner, { key: deliveredKey, outcome: 'not_sent' })).status).toBe(200);
-    expect(db.raw.prepare('SELECT status FROM instagram_outbound_messages WHERE idempotency_key=?').get(deliveredKey)).toEqual({ status: 'sent' });
+    expect((await resolveReply(owner, { key: deliveredKey, outcome: 'not_sent' })).status).toBe(409);
+    expect(db.raw.prepare('SELECT status FROM instagram_outbound_messages WHERE idempotency_key=?').get(deliveredKey)).toEqual({ status: 'unknown' });
   });
 
   it('根拠を示せないとき（理由文がなくMeta側の会話取得も失敗または接続不可）は未送信確定も再送も許さない', async () => {
@@ -300,7 +261,7 @@ describe('Instagram DM 未送信確定と再送の制御', () => {
     expect((await sendReply(member, crypto.randomUUID())).status).toBe(409);
   });
 
-  it('会話一覧とメッセージ履歴を照合下限より厳密に古い時刻まで読み切ったときだけ不在と判定する', async () => {
+  it('会話や履歴を最後まで読めなくても読み切っても未送信にはしない', async () => {
     await seedConnectedDmInbox();
     const key = crypto.randomUUID();
     const createdAt = '2025-05-01T00:00:00.700Z';
@@ -354,9 +315,9 @@ describe('Instagram DM 未送信確定と再送の制御', () => {
         }],
       });
     }));
-    expect((await resolveReply(owner, { key, outcome: 'not_sent' })).status).toBe(200);
+    expect((await resolveReply(owner, { key, outcome: 'not_sent' })).status).toBe(409);
     expect(messagePageCalls).toBe(1);
-    expect(db.raw.prepare('SELECT status FROM instagram_outbound_messages WHERE idempotency_key=?').get(key)).toEqual({ status: 'sent' });
+    expect(db.raw.prepare('SELECT status FROM instagram_outbound_messages WHERE idempotency_key=?').get(key)).toEqual({ status: 'unknown' });
     db.raw.prepare("UPDATE instagram_outbound_messages SET status='unknown',meta_message_id=NULL WHERE idempotency_key=?").run(key);
 
     // 3) ページ数が多すぎて照合下限より古い時刻へ到達できない場合は確定しない
@@ -417,10 +378,10 @@ describe('Instagram DM 未送信確定と再送の制御', () => {
         paging: { next: 'https://graph.instagram.com/v24.0/20/conversations?after=conv-page-2' },
       });
     }));
-    expect((await resolveReply(owner, { key: exactBoundaryKey, outcome: 'not_sent' })).status).toBe(200);
+    expect((await resolveReply(owner, { key: exactBoundaryKey, outcome: 'not_sent' })).status).toBe(409);
     expect(boundaryPage2Fetched).toBe(true);
     expect(db.raw.prepare('SELECT status,resolution_kind FROM instagram_outbound_messages WHERE idempotency_key=?').get(exactBoundaryKey))
-      .toEqual({ status: 'not_sent_confirmed', resolution_kind: 'meta_conversation_absent' });
+      .toEqual({ status: 'unknown', resolution_kind: null });
   });
 
   it('返信の識別子で対象を照合し、識別子で照合できない同文返信は送信済みと決めつけず保留する', async () => {
@@ -448,10 +409,8 @@ describe('Instagram DM 未送信確定と再送の制御', () => {
       }],
     })));
     const ambiguousRes = await resolveReply(owner, { key: ambiguousKey, outcome: 'not_sent' });
-    expect(ambiguousRes.status).toBe(200);
-    const ambiguousBody = await ambiguousRes.json() as { data: { message: string } };
-    expect(ambiguousBody.data.message).toContain('送信済み');
-    expect(db.raw.prepare('SELECT status FROM instagram_outbound_messages WHERE idempotency_key=?').get(ambiguousKey)).toEqual({ status: 'sent' });
+    expect(ambiguousRes.status).toBe(409);
+    expect(db.raw.prepare('SELECT status FROM instagram_outbound_messages WHERE idempotency_key=?').get(ambiguousKey)).toEqual({ status: 'unknown' });
     db.raw.prepare("UPDATE instagram_outbound_messages SET status='unknown',meta_message_id=NULL WHERE idempotency_key=?").run(ambiguousKey);
 
     // 2) 過去の同文返信（照合下限より前）や、DBの別送信行で meta_message_id が既知の同文返信は対象と取り違えない
@@ -482,9 +441,10 @@ describe('Instagram DM 未送信確定と再送の制御', () => {
         },
       }],
     })));
-    expect((await resolveReply(owner, { key: ambiguousKey, outcome: 'not_sent' })).status).toBe(200);
+    expect((await resolveReply(owner, { key: ambiguousKey, outcome: 'not_sent' })).status).toBe(409);
 
     // 3) 対象行に meta_message_id がある場合は識別子の一致だけで厳密に判定する
+    db.raw.prepare("UPDATE instagram_outbound_messages SET status='sent' WHERE idempotency_key=?").run(ambiguousKey);
     const withIdKey = crypto.randomUUID();
     db.raw.prepare(
       `INSERT INTO instagram_outbound_messages
@@ -523,8 +483,8 @@ describe('Instagram DM 未送信確定と再送の制御', () => {
         },
       }],
     })));
-    expect((await resolveReply(owner, { key: withIdKey, outcome: 'not_sent' })).status).toBe(200);
-    expect(db.raw.prepare('SELECT status FROM instagram_outbound_messages WHERE idempotency_key=?').get(withIdKey)).toEqual({ status: 'sent' });
+    expect((await resolveReply(owner, { key: withIdKey, outcome: 'not_sent' })).status).toBe(409);
+    expect(db.raw.prepare('SELECT status FROM instagram_outbound_messages WHERE idempotency_key=?').get(withIdKey)).toEqual({ status: 'unknown' });
   });
 
   it('Metaの反映待ちの5分間は理由を入力しても未送信を確定できない', async () => {
@@ -536,7 +496,7 @@ describe('Instagram DM 未送信確定と再送の制御', () => {
     expect((await resolveReply(owner, { key, outcome: 'not_sent', reason: '確認した' })).status).toBe(409);
   });
 
-  it('理由があってもMetaを照合し改行と前後空白を揃えた同文を送信済みとする', async () => {
+  it('改行と前後空白を揃えて同文でも識別できなければ結果不明にする', async () => {
     await seedConnectedDmInbox();
     const key = crypto.randomUUID(), at = new Date(Date.now() - 360000).toISOString();
     db.raw.prepare(`INSERT INTO instagram_outbound_messages
@@ -545,9 +505,9 @@ describe('Instagram DM 未送信確定と再送の制御', () => {
     vi.stubGlobal('fetch', vi.fn(async () => Response.json({ data: [{ messages: { data: [
       { id: 'echo1', message: ' 返信\r\nです ', created_time: at, from: { id: '20' } },
     ] } }] })));
-    expect((await resolveReply(owner, { key, outcome: 'not_sent', reason: '確認した' })).status).toBe(200);
+    expect((await resolveReply(owner, { key, outcome: 'not_sent', reason: '確認した' })).status).toBe(409);
     expect(db.raw.prepare('SELECT status,meta_message_id FROM instagram_outbound_messages WHERE idempotency_key=?').get(key))
-      .toEqual({ status: 'sent', meta_message_id: 'echo1' });
+      .toEqual({ status: 'unknown', meta_message_id: null });
   });
 
   it.each(['invalid', 'message-limit', 'conversation-limit'])('照合履歴を読み切れない %s は未送信と確定しない', async kind => {
@@ -588,6 +548,7 @@ describe('Instagram DM 未送信確定と再送の制御', () => {
     db.raw.prepare(`INSERT INTO instagram_outbound_messages
       (idempotency_key,line_account_id,instagram_id,sender_id,staff_id,content,status,created_at,resolved_by_staff_id,resolved_at,resolution_kind,resolution_evidence)
       VALUES (?,'a1','20','customer','owner-1','返信',?,?, 'owner-1',?,'reason','確認')`).run(key, status, at, at);
+    db.raw.prepare("UPDATE instagram_outbound_messages SET meta_message_id='late-mid' WHERE idempotency_key=?").run(key);
     if (status === 'not_sent_confirmed') {
       db.raw.prepare(`INSERT INTO instagram_outbound_messages
         (idempotency_key,line_account_id,instagram_id,sender_id,staff_id,content,status,created_at,sent_at)
@@ -608,29 +569,26 @@ describe('Instagram DM 未送信確定と再送の制御', () => {
     }
   });
 
-  it('不明から3分は未送信にできず、画面にも5分経過まで不可を返す', async () => {
+  it('経過時間にかかわらず未送信にできない', async () => {
     await seedConnectedDmInbox();
     const key = seedOutbound('unknown', new Date(Date.now() - 180000).toISOString());
     const detail = await app().request('/api/instagram/conversations/customer?lineAccountId=a1&instagramId=20');
-    const body = await detail.json() as { data: { pendingReply: { canResolveNotSent: boolean; serverNow: string; resolveAt: string } } };
+    const body = await detail.json() as { data: { pendingReply: { canResolveNotSent: boolean; serverNow: string; resolveAt: string | null } } };
     expect(body.data.pendingReply.canResolveNotSent).toBe(false);
-    expect(Date.parse(body.data.pendingReply.resolveAt) - Date.parse(body.data.pendingReply.serverNow)).toBeGreaterThan(100000);
+    expect(body.data.pendingReply.resolveAt).toBeNull();
     expect((await resolveReply(owner, { key, outcome: 'not_sent', reason: '確認' })).status).toBe(409);
     db.raw.prepare('UPDATE instagram_outbound_messages SET created_at=? WHERE idempotency_key=?').run(new Date(Date.now() - 360000).toISOString(), key);
     const after = await app().request('/api/instagram/conversations/customer?lineAccountId=a1&instagramId=20');
-    expect(((await after.json()) as { data: { pendingReply: { canResolveNotSent: boolean } } }).data.pendingReply.canResolveNotSent).toBe(true);
+    expect(((await after.json()) as { data: { pendingReply: { canResolveNotSent: boolean } } }).data.pendingReply.canResolveNotSent).toBe(false);
   });
 
-  it('Metaを読めないとき理由を必須にし理由と失敗の原因を記録する', async () => {
+  it('Metaを読めないときは理由があっても結果不明のまま', async () => {
     await seedConnectedDmInbox();
     const key = seedOutbound('unknown', new Date(Date.now() - 360000).toISOString());
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
-    expect((await resolveReply(owner, { key, outcome: 'not_sent' })).status).toBe(502);
-    expect((await resolveReply(member, { key, outcome: 'not_sent', reason: 'アプリで未着を確認' })).status).toBe(403);
-    expect((await resolveReply(owner, { key, outcome: 'not_sent', reason: 'アプリで未着を確認' })).status).toBe(200);
-    const row = db.raw.prepare('SELECT resolution_kind,resolution_evidence FROM instagram_outbound_messages WHERE idempotency_key=?').get(key) as {resolution_kind: string; resolution_evidence: string};
-    expect(row.resolution_kind).toBe('reason');
-    expect(JSON.parse(row.resolution_evidence)).toMatchObject({ reason: 'アプリで未着を確認', failure: expect.stringContaining('取得できない') });
+    expect((await resolveReply(owner, { key, outcome: 'not_sent', reason: '確認' })).status).toBe(502);
+    expect((await sendReply(owner, crypto.randomUUID())).status).toBe(409);
+    expect(db.raw.prepare('SELECT status FROM instagram_outbound_messages WHERE idempotency_key=?').get(key)).toEqual({ status: 'unknown' });
   });
 
   it('想定外の送り主番号は原因を記録して画面で知らせる', async () => {
@@ -657,7 +615,7 @@ describe('Instagram DM 未送信確定と再送の制御', () => {
     expect(db.raw.prepare('SELECT status FROM instagram_outbound_messages WHERE idempotency_key=?').get(second)).toEqual({ status: 'unknown' });
     const detail = await app().request('/api/instagram/conversations/customer?lineAccountId=a1&instagramId=20');
     const data = await detail.json() as { data: { reconciliationWarning: string | null } };
-    expect(data.data.reconciliationWarning).toContain('候補が複数');
+    expect(data.data.reconciliationWarning).toContain('確実に照合できない');
   });
 
   it.each(['window','sender'])('echoの%sが違えば照合しない', async mode => {
@@ -667,11 +625,11 @@ describe('Instagram DM 未送信確定と再送の制御', () => {
     expect(db.raw.prepare('SELECT status FROM instagram_outbound_messages WHERE idempotency_key=?').get(key)).toEqual({ status: 'unknown' });
   });
 
-  it('echoは前後の空白と改行を正規化して照合する', async () => {
+  it('echoは同文だけでは送信済みにしない', async () => {
     await seedConnectedDmInbox();
     const now = Date.now(), key = seedOutbound('unknown', new Date(now - 1000).toISOString(), '返信\nです');
     await postEcho({ time: now, text: ' 返信\r\nです ' });
-    expect(db.raw.prepare('SELECT status FROM instagram_outbound_messages WHERE idempotency_key=?').get(key)).toEqual({ status: 'sent' });
+    expect(db.raw.prepare('SELECT status FROM instagram_outbound_messages WHERE idempotency_key=?').get(key)).toEqual({ status: 'unknown' });
   });
 
   it('担当者は送信済みの手動確定もできない', async () => {

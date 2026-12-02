@@ -910,12 +910,14 @@ instagram.post('/api/instagram/webhook', async (c) => {
           AND status IN ('pending','unknown','not_sent_confirmed')`)
           .bind(row.line_account_id, row.instagram_id, event.recipient.id)
           .all<{ idempotency_key: string; content: string; status: string; meta_message_id: string | null; created_at: string }>();
+        // 同文・時刻の一致だけでは別の操作と区別できない。
+        const hits = candidates.results.filter(candidate => candidate.meta_message_id === msg.mid);
         const normalize = (value: string) => value.replace(/\r\n?/g, '\n').trim();
-        const hits = candidates.results.filter(candidate => candidate.meta_message_id === msg.mid ||
-          (!candidate.meta_message_id && typeof msg.text === 'string' && normalize(candidate.content) === normalize(msg.text) &&
-            echoTime >= Date.parse(candidate.created_at) - 5000 && echoTime <= Date.parse(candidate.created_at) + 5 * 60 * 1000));
-        if (hits.length > 1) {
-          for (const candidate of hits) await c.env.DB.prepare("UPDATE instagram_outbound_messages SET resolution_evidence=COALESCE(resolution_evidence,'') || '[echo_ambiguous]' WHERE idempotency_key=? AND status IN ('pending','unknown','not_sent_confirmed') AND COALESCE(resolution_evidence,'') NOT LIKE '%[echo_ambiguous]%'").bind(candidate.idempotency_key).run();
+        const possible = candidates.results.filter(candidate => !candidate.meta_message_id && typeof msg.text === 'string' &&
+          normalize(candidate.content) === normalize(msg.text) && echoTime >= Date.parse(candidate.created_at) - 5000 &&
+          echoTime <= Date.parse(candidate.created_at) + 5 * 60 * 1000);
+        if (hits.length > 1 || (!hits.length && possible.length)) {
+          for (const candidate of hits.length > 1 ? hits : possible) await c.env.DB.prepare("UPDATE instagram_outbound_messages SET resolution_evidence=COALESCE(resolution_evidence,'') || '[echo_ambiguous]' WHERE idempotency_key=? AND status IN ('pending','unknown','not_sent_confirmed') AND COALESCE(resolution_evidence,'') NOT LIKE '%[echo_ambiguous]%'").bind(candidate.idempotency_key).run();
           continue;
         }
         if (!hits.length) continue;
