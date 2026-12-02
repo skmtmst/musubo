@@ -80,7 +80,7 @@ type SendCounts = {
   period: { today: string; from30d: string; to: string };
 };
 
-describe('LINE通知の送信件数（JSTの今日・この30日）', () => {
+describe('LINE通知の送信件数（JSTの今日・過去30日）', () => {
   let testDb: SqliteD1;
 
   beforeEach(() => {
@@ -147,7 +147,7 @@ describe('LINE通知の送信件数（JSTの今日・この30日）', () => {
   });
 
   it('月末をまたいでもJSTの暦日で切る', async () => {
-    // 2026-10-01 00:30 JST。この30日は 09-02 以降。
+    // 2026-10-01 00:30 JST。過去30日は 09-02 以降。
     vi.setSystemTime(new Date('2026-09-30T15:30:00Z'));
     seedDelivery(testDb, 'd-in', { acceptedAt: '2026-09-02T00:00:00+09:00' });
     seedDelivery(testDb, 'd-out', { acceptedAt: '2026-09-01T23:59:00+09:00' });

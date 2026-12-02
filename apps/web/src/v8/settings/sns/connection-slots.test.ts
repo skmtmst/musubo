@@ -12,11 +12,12 @@
 
 import { describe, expect, it } from 'vitest'
 import type { InstagramConnectionStatus } from '@line-crm/shared'
-import type { GoogleConnectionData } from '@/lib/restaurant-google-api'
+import type { GoogleConnection, GoogleConnectionData } from '@/lib/restaurant-google-api'
 import {
   SNS_CONNECTION_LIMIT,
   SNS_DEFAULT_CONTRACTED,
   SNS_SLOT_UNIT_YEN,
+  asConnectionPorts,
   connectionStatusLabel,
   googleSlots,
   instagramSlots,
@@ -279,8 +280,32 @@ describe('API の返事を一覧の形へ直す（受入条件5）', () => {
       state: 'connected',
       primary: true,
       version: 4,
+      // 行の目印とは別に「操作する相手」を持つ。画面はこれをAPIへ渡す。
+      connectionId: 'gc-1',
     })
     expect(row.meta).toEqual(['owner@example.com', '最後に取り込んだ日時 日時(2026-11-01T00:00:00.000Z)'])
+  })
+
+  it('Google は接続の id が無いとき操作先を空にする（店舗名で代用しない）', () => {
+    const row = googleSlots(
+      googleData({ status: 'connected', locationName: 'locations/1', locationTitle: '然カフェ 本店' }),
+      fmt,
+    ).connections[0]!
+
+    // 一覧の並びには店舗名を使うが、APIへ渡す相手は分からないので付けない。
+    expect(row.id).toBe('locations/1')
+    expect(row.connectionId).toBeNull()
+  })
+
+  it('主連携はサーバーの値で決め、先頭を主連携と決め打ちしない', () => {
+    const data = googleData({ id: 'gc-1', status: 'connected', locationTitle: '然カフェ 本店', confirmationRevision: 4 })
+
+    // サーバーがこの接続を主連携としているとき。
+    expect(googleSlots(data, fmt, null, 'gc-1').connections[0]!.primary).toBe(true)
+    // 別の接続が主連携のときは札を付けない。
+    expect(googleSlots(data, fmt, null, 'gc-2').connections[0]!.primary).toBe(false)
+    // 口が取れないとき（null）は今までどおり1件しか出せないので主連携として扱う。
+    expect(googleSlots(data, fmt).connections[0]!.primary).toBe(true)
   })
 
   it('Google の未接続・読み取れないときは行を作らない', () => {
@@ -306,6 +331,8 @@ describe('API の返事を一覧の形へ直す（受入条件5）', () => {
   }
 
   const IG_CONNECTION = {
+    /* 接続そのものの id。画面には出さないが、操作の宛先としてAPIへ渡す。 */
+    id: 'igc-1',
     pageId: 'page-1',
     instagramId: 'ig-1',
     pageName: '然カフェ',
@@ -328,8 +355,18 @@ describe('API の返事を一覧の形へ直す（受入条件5）', () => {
       state: 'connected',
       primary: false,
       version: 3,
+      // 行の目印は Instagram のアカウント id。操作の相手は接続そのものの id で別物。
+      connectionId: 'igc-1',
     })
     expect(row.meta).toEqual(['ビジネスアカウント', '接続した日 日時(2026-10-07T01:00:00.000Z)'])
+  })
+
+  it('Instagram は接続の id が無いとき操作先を空にする（アカウントidで代用しない）', () => {
+    const row = instagramSlots(igStatus('connected', { ...IG_CONNECTION, id: undefined }), fmt).connections[0]!
+
+    // ここで instagramId を宛先に使うとサーバーが見つけられず必ず失敗する。
+    expect(row.id).toBe('ig-1')
+    expect(row.connectionId).toBeNull()
   })
 
   it('Instagram はユーザー名が無いときページ名を出す', () => {
@@ -346,5 +383,169 @@ describe('API の返事を一覧の形へ直す（受入条件5）', () => {
     expect(instagramSlots(igStatus('disconnected'), fmt).connections).toHaveLength(0)
     expect(instagramSlots(igStatus('unconfigured'), fmt).connections).toHaveLength(0)
     expect(instagramSlots(null, fmt).connections).toHaveLength(0)
+  })
+
+  /**
+   * 接続一覧の口の返事から行を作る道（受入条件1・承認済み Pen v10 の F1 `tIRy5`・F2 `VH2Ga`）。
+   * v10 は Google・Instagram とも「連携 2個」の一覧で、Google は両方の行の末尾に
+   * 「営業時間へ →」がある。並びはサーバーが主連携→並び順で返すので、ここでは並べ替えない。
+   */
+  describe('接続一覧の口の返事を複数行へ直す（受入条件1）', () => {
+    const GOOGLE_LIST: GoogleConnection[] = [
+      {
+        id: 'gc-1',
+        status: 'connected',
+        locationName: 'locations/1',
+        locationTitle: '然 渋谷店',
+        googleAccountEmail: 'shop@example.com',
+        lastSyncedAt: '2026-10-02T08:00:00.000Z',
+        confirmationRevision: 4,
+      },
+      {
+        id: 'gc-2',
+        status: 'connected',
+        locationName: 'locations/2',
+        locationTitle: '然 恵比寿店',
+        googleAccountEmail: 'shop@example.com',
+        lastSyncedAt: '2026-10-01T21:00:00.000Z',
+        confirmationRevision: 2,
+      },
+    ]
+
+    it('Google は一覧の件数ぶんの行になり、先頭だけが主連携', () => {
+      const slots = googleSlots(googleData({ id: 'gc-1', status: 'connected' }), fmt, GOOGLE_LIST)
+
+      expect(slots.connections).toHaveLength(2)
+      expect(slots.connections.map((row) => [row.name, row.primary, row.connectionId, row.version])).toEqual([
+        ['然 渋谷店', true, 'gc-1', 4],
+        ['然 恵比寿店', false, 'gc-2', 2],
+      ])
+      expect(slotCountText(slots, 2)).toBe('連携 2個（契約枠 2個）')
+    })
+
+    it('Google は行ごとに店舗の目印を持つ（営業時間への行き先を行ごとに決められる）', () => {
+      const rows = googleSlots(googleData({ id: 'gc-1', status: 'connected' }), fmt, GOOGLE_LIST).connections
+      expect(rows.map((row) => row.locationName)).toEqual(['locations/1', 'locations/2'])
+
+      const pendingRow = googleSlots(googleData({ id: 'gc-1', status: 'connected' }), fmt, [
+        GOOGLE_LIST[0]!,
+        { ...GOOGLE_LIST[1]!, locationName: undefined },
+      ]).connections
+      expect(pendingRow[1]!.locationName).toBeNull()
+    })
+
+    it('Google は一覧の中の解除済みを行にしない。残った先頭が主連携になる', () => {
+      const slots = googleSlots(googleData({ id: 'gc-1', status: 'connected' }), fmt, [
+        { ...GOOGLE_LIST[0]!, status: 'disconnected' },
+        GOOGLE_LIST[1]!,
+      ])
+
+      expect(slots.connections.map((row) => [row.connectionId, row.primary])).toEqual([['gc-2', true]])
+    })
+
+    it('Google は一覧を読めていないとき1件ぶんの返事から1行だけ作る', () => {
+      const data = googleData({ id: 'gc-1', status: 'connected', locationTitle: '然 渋谷店' })
+      for (const list of [null, undefined, []] as const) {
+        const slots = googleSlots(data, fmt, list)
+        expect(slots.connections.map((row) => row.connectionId)).toEqual(['gc-1'])
+        expect(slots.connections[0]!.primary).toBe(true)
+      }
+    })
+
+    const IG_LIST = {
+      state: 'connected' as const,
+      connections: [
+        { ...IG_CONNECTION, id: 'igc-1', instagramId: 'ig-1', username: 'zen_shibuya', state: 'connected' as const },
+        {
+          ...IG_CONNECTION,
+          id: 'igc-2',
+          instagramId: 'ig-2',
+          username: 'zen_ebisu',
+          version: 7,
+          state: 'expired' as const,
+          syncedAt: '2026-10-01T01:00:00.000Z',
+        },
+      ],
+    }
+
+    it('Instagram は一覧の件数ぶんの行になり、状態は行ごと・主連携は持たない', () => {
+      const slots = instagramSlots(igStatus('connected', IG_CONNECTION), fmt, IG_LIST)
+
+      expect(slots.connections.map((row) => [row.name, row.state, row.connectionId, row.version, row.primary])).toEqual([
+        ['@zen_shibuya', 'connected', 'igc-1', 3, false],
+        ['@zen_ebisu', 'expired', 'igc-2', 7, false],
+      ])
+      expect(slots.connections[1]!.meta).toEqual(['ビジネスアカウント', '接続した日 日時(2026-10-01T01:00:00.000Z)'])
+    })
+
+    it('Instagram は一覧を読めていないとき1件ぶんの返事から1行だけ作る', () => {
+      const status = igStatus('connected', IG_CONNECTION)
+      for (const list of [null, undefined, { state: 'connected' as const, connections: [] }] as const) {
+        expect(instagramSlots(status, fmt, list).connections.map((row) => row.connectionId)).toEqual(['igc-1'])
+      }
+    })
+
+    it('一覧の行はそのまま解除の筋書きへ渡せる（枠は減り、契約枠は動かない）', () => {
+      const google = googleSlots(googleData({ id: 'gc-1', status: 'connected' }), fmt, GOOGLE_LIST)
+      const instagram = instagramSlots(igStatus('connected', IG_CONNECTION), fmt, IG_LIST)
+      const view: SnsSlotsView = { contracted: 2, googleBusiness: google, instagram }
+
+      const plan = planRemoval(view, 'googleBusiness', google.connections[1]!)
+      expect(plan.connection.connectionId).toBe('gc-2')
+      expect(plan.connectedBefore).toBe(2)
+      expect(plan.connectedAfter).toBe(1)
+      expect(plan.contracted).toBe(2)
+    })
+  })
+})
+
+describe('契約枠・主連携・請求の段の形の確かめ', () => {
+  const PORTS = {
+    lineAccountId: 'acc-1',
+    contracted: 2,
+    counts: { googleBusiness: 1, instagram: 1 },
+    linkedSlots: 1,
+    billing: { kind: 'trialing' },
+    googleConnections: [{ id: 'g-1', label: '然カフェ 本店', state: 'connected', version: 4, isPrimary: true }],
+    primaryVersion: 7,
+  }
+
+  it('必要な項目がそろった返事はそのまま受け取る', () => {
+    expect(asConnectionPorts(PORTS)).toBe(PORTS)
+  })
+
+  it('別アカウントの契約枠と不正な請求日数は追加の許可に使わない', () => {
+    expect(asConnectionPorts(PORTS, 'acc-2')).toBeNull()
+    expect(asConnectionPorts({ ...PORTS, contracted: Infinity })).toBeNull()
+    expect(asConnectionPorts({ ...PORTS, contracted: 1.5 })).toBeNull()
+    expect(asConnectionPorts({ ...PORTS, primaryVersion: -1 })).toBeNull()
+    expect(asConnectionPorts({ ...PORTS, billing: { kind: 'paid', monthlyDaysRemaining: 31, monthlyDaysInPeriod: 30 } })).toBeNull()
+    expect(asConnectionPorts({ ...PORTS, billing: { kind: 'paid', monthlyDaysRemaining: 3, monthlyDaysInPeriod: 30 } }, 'acc-1')).toBeTruthy()
+  })
+
+  it('主連携の配列が無い返事は取れなかった扱いにする', () => {
+    expect(asConnectionPorts({ ...PORTS, googleConnections: undefined })).toBeNull()
+    expect(asConnectionPorts({ items: [], total: 0, page: 1, limit: 20 })).toBeNull()
+  })
+
+  it('契約枠・版が数で無い返事は取れなかった扱いにする', () => {
+    expect(asConnectionPorts({ ...PORTS, contracted: '2' })).toBeNull()
+    expect(asConnectionPorts({ ...PORTS, primaryVersion: null })).toBeNull()
+  })
+
+  it('接続の行に ID・主連携の印が無い返事は取れなかった扱いにする', () => {
+    expect(asConnectionPorts({ ...PORTS, googleConnections: [{ label: '然カフェ 本店' }] })).toBeNull()
+    expect(asConnectionPorts({ ...PORTS, googleConnections: [null] })).toBeNull()
+  })
+
+  it('返事が中身を持たないときは取れなかった扱いにする', () => {
+    expect(asConnectionPorts(undefined)).toBeNull()
+    expect(asConnectionPorts(null)).toBeNull()
+    expect(asConnectionPorts('')).toBeNull()
+  })
+
+  it('接続が0件の返事は形がそろっていれば受け取る', () => {
+    const empty = { ...PORTS, googleConnections: [] }
+    expect(asConnectionPorts(empty)).toBe(empty)
   })
 })

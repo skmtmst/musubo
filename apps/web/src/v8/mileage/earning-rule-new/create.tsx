@@ -301,7 +301,7 @@ function EarningRuleForm({ focusName, onContinue }: { focusName: boolean; onCont
             {trialBusy ? '数えています' : '試算する'}
           </Button>
         </div>
-        <p className={styles.sideNote}>この30日にあてはめた見込み</p>
+        <p className={styles.sideNote}>過去30日にあてはめた見込み</p>
         {trialError ? <Notice tone="danger" message={trialError} /> : null}
         <dl className={styles.trialRows}>
           <div className={styles.trialRow}>

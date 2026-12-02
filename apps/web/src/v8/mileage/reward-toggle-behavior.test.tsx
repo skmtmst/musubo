@@ -110,3 +110,12 @@ it('統括のひな形が有効な景品だけ出所の札を表示する', asyn
   expect(within(active).getByText('統括から')).toBeTruthy()
   expect(within(detached).queryByText('統括から')).toBeNull()
 })
+
+it('EC 管理では空の使い道の作成を理由付きで止める', async () => {
+  calls.list.mockResolvedValue({ success: true, data: overviewOf([]) })
+  render(<MileageShell.Provider value={{ tab: 'rewards', readonly: false, narrow: false, counts: {}, setCount: () => {}, balanceSource: 'ec' }}><Rewards /></MileageShell.Provider>)
+  const button = await screen.findByRole('button', { name: /最初の使い道を作る/ })
+  expect(button.getAttribute('aria-disabled')).toBe('true')
+  expect(document.body.textContent).toContain('マイルは EC で管理しています。')
+
+})

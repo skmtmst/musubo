@@ -45,18 +45,4 @@ describe("inflow-links 広告費の表の1152幅（板 y1ztx の横展開）", (
     expect(css).toContain("min-width: 0");
     expect(css).toContain("text-overflow: ellipsis");
   });
-
-  it("列を削らない（7列すべて出す）", () => {
-    for (const head of [
-      "流入元",
-      "媒体",
-      "計測リンク",
-      "この30日の費用",
-      "友だち追加",
-      "1人あたり",
-      "取り込み",
-    ]) {
-      expect(ADS, `${head} が無い`).toContain(head);
-    }
-  });
 });

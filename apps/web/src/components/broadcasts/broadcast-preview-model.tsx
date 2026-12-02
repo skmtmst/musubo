@@ -24,7 +24,7 @@ export function BubblePreview({ bubble, buttons = [], accountName, composer = fa
   if (bubble.type === 'location') {
     const loc = (bubble.content.state as MessageKindState | undefined)?.location
     return <div className="bg-canvas w-[82%] rounded-card p-3 text-label shadow-card">
-      <p className="text-ink font-bold">{loc?.title || '場所'}</p>
+      <p className="text-label text-ink font-bold">{loc?.title || '場所'}</p>
       <p className="text-ink-faint mt-0.5 text-micro">{loc?.address || '住所を入れると出ます'}</p>
     </div>
   }

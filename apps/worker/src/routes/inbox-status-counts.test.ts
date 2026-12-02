@@ -137,7 +137,7 @@ describe('受信箱の対応状況は正本と一致する', () => {
     );
   });
 
-  test('アカウント選択中もメール一覧が返る', async () => {
+  test('アカウント選択中は共有メールを含めない', async () => {
     await seedMixed();
     const res = await app().request(
       '/api/support/inbox?channel=email&status=all&lineAccountId=account-a&limit=200', {}, { DB: db.db });
@@ -145,7 +145,7 @@ describe('受信箱の対応状況は正本と一致する', () => {
     const body = await res.json() as {
       success: boolean; data: { items: unknown[]; summary: { total: number } };
     };
-    expect(body.data.items.length).toBe(5);
-    expect(body.data.summary.total).toBe(5);
+    expect(body.data.items.length).toBe(0);
+    expect(body.data.summary.total).toBe(0);
   });
 });

@@ -13,6 +13,7 @@ import { Pencil, RotateCcw, Users } from 'lucide-react'
 import Dialog, { DialogActions } from '@/components/shared/dialog'
 import OtpInput, { otpFailureMessage } from '@/components/shared/otp-input'
 import Button from '@/components/shared/button'
+import Notice from '@/components/shared/notice'
 import Select from '@/components/shared/select'
 import FolderSelect, { folderById, folderCreator } from '@/components/shared/folder-select'
 import { TextField } from '@/components/shared/text-field'
@@ -22,7 +23,7 @@ import type { Folder } from '@line-crm/shared'
 import type { AccountWithStats } from '@/contexts/account-context'
 import head from './dialog-head.module.css'
 import styles from './account-dialogs.module.css'
-import { FALLBACK_REASON, connectionReasons, lineHandle } from './connection-reasons'
+import { FALLBACK_REASON, connectionReasons, lineHandle } from '@/lib/line-account-connection-reasons'
 import { Field } from '@/components/shared/form-controls'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 
@@ -172,7 +173,7 @@ export function AccountSettingsDialogV8({ account, archived, onClose, onSaved, o
             className={styles.full}
           /></SaveErrorField>
 {nameError ? <p id="hq-account-settings-name-error" className={styles.error} role="alert">{nameError}</p> : null}</Field></div>
-        <div className={styles.field}><Field note={<>アカウントは1つのフォルダに入ります。アカウント一覧の左の列で絞り込みに使います</>} label="フォルダ" htmlFor="hq-account-folder">{folderState === 'loading' ? <p role="status">フォルダを読み込んでいます。</p> : folderState === 'error' ? <><p role="alert">フォルダを読み込めませんでした。</p><Button type="button" onClick={() => setFolderAttempt((n) => n + 1)}>もう一度読み込む</Button></> : <SaveErrorField names={["folderId","folder_id"]}><FolderSelect
+        <div className={styles.field}><Field note={<>アカウントは1つのフォルダに入ります。アカウント一覧の左の列で絞り込みに使います</>} label="フォルダ" htmlFor="hq-account-folder">{folderState === 'loading' ? <p className="text-body" role="status">フォルダを読み込んでいます。</p> : folderState === 'error' ? <Notice tone="danger" action={<Button size="compact" type="button" onClick={() => setFolderAttempt((n) => n + 1)}>もう一度読み込む</Button>}>フォルダを読み込めませんでした。</Notice> : <SaveErrorField names={["folderId","folder_id"]}><FolderSelect
             id="hq-account-folder"
             aria-label="フォルダ"
             size="full"

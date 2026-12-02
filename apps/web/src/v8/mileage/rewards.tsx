@@ -739,7 +739,6 @@ export default function RewardsTab() {
                   <FolderDotName folder={folderDotFor(folders, reward.folderId)}>
                     <span title={reach ? `今すぐ届く人 ${formatNumber(reach.reachableFriendCount)} 人` : '届く人数は未取得'}><TruncatedText value={String(reward.name ?? '')} /></span>
                   </FolderDotName>
-                  {reward.hqTemplateId ? <StatusBadge tone="neutral" dot={false} size="micro">統括から</StatusBadge> : null}
 
                 </Td>
                 <Td align="right" className={styles.colNeed}>
@@ -754,6 +753,7 @@ export default function RewardsTab() {
                 </Td>
                 <Td className={styles.colRewardState}>
                   <StatusBadge tone={mileageStatusTone(pill.tone)}>{pill.text}</StatusBadge>
+                  {reward.hqTemplateId ? <span className={styles.cellSub}>統括から</span> : null}
                 </Td>
                 <Td className={styles.colRewardOps}>
                   <span className={styles.rowActions}>
@@ -863,6 +863,7 @@ export default function RewardsTab() {
       description="たまったマイルと交換できる特典を出します。"
       create={{ label: '最初の使い道を作る', href: '/mileage/rewards/edit' }}
       canCreate={!readonly}
+      lockedReason={balanceSource === 'ec' ? 'マイルは EC で管理しています。' : undefined}
       filtered={rewards.length > 0}
       onClearFilters={resetAll}
       filteredDescription="名前の検索や絞り込みを外すと、すべて出ます"

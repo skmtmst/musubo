@@ -13,6 +13,7 @@
 /* 見出しと「？」は、ほかの見出しと同じく間 6・行の真ん中。 */
 :root .heading > p { display: inline-flex; align-items: center; gap: 6px; }
 /* S2Vgi：「すべて」の下に置くフォルダの見出し。 */
+.inlineHeading { font-size: 12px; }
 :root .inlineHeading { margin: 0; padding: 4px 0 0; font-size: 12px; font-weight: 600; line-height: normal; color: var(--color-ink-faint); }
 :root .rows { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 0; }
 :root .select:focus-visible,

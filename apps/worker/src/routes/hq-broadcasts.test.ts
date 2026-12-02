@@ -12,6 +12,21 @@ beforeEach(()=>{f=createTestD1();f.raw.prepare("INSERT INTO line_accounts(id,nam
 });afterEach(()=>{f.raw.close();vi.unstubAllGlobals();});
 const call=(path:string,method='GET',body?:unknown,confirm=false)=>app.request(path,{method,headers:{'Content-Type':'application/json',...(confirm?{'X-Confirm-Irreversible':'broadcast-send'}:{})},...(body?{body:JSON.stringify(body)}:{})},{DB:f.db} as Env['Bindings']);
 describe('統括からの配信API',()=>{
+ it('同名の統括配信フォルダは作成時に項目の理由をつけて409で返す',async()=>{
+  expect((await call('/api/hq/broadcasts/folders','POST',{name:'テスト'})).status).toBe(201);
+  const duplicate=await call('/api/hq/broadcasts/folders','POST',{name:'テスト'});
+  expect(duplicate.status).toBe(409);
+  expect(await duplicate.json()).toMatchObject({error:'同じ名前のフォルダがあります',fields:{name:'同じ名前のフォルダがあります'}});
+ });
+ it('同じ統括の同時作成は1つだけ成功し、アーカイブ済みや別の統括は重複にならない',async()=>{
+  const responses=await Promise.all([call('/api/hq/broadcasts/folders','POST',{name:'一斉'}),call('/api/hq/broadcasts/folders','POST',{name:'一斉'})]);
+  expect(responses.map(r=>r.status).sort()).toEqual([201,409]);
+  const created=await (responses.find(r=>r.status===201)!).json() as any;
+  f.raw.prepare("UPDATE hq_broadcast_folders SET archived_at='2026-01-01' WHERE id=?").run(created.data.id);
+  expect((await call('/api/hq/broadcasts/folders','POST',{name:'一斉'})).status).toBe(201);
+  f.raw.prepare("INSERT INTO hq_broadcast_folders(id,tenant_id,name) VALUES('other-tenant','other','別統括だけ')").run();
+  expect((await call('/api/hq/broadcasts/folders','POST',{name:'別統括だけ'})).status).toBe(201);
+ });
  it('閲覧専用の担当者は再送プレビューを取得できない',async()=>{
   const r=await made();actor('owner',true);
   expect((await call(`/api/hq/broadcasts/${r.id}`)).status).toBe(200);
@@ -206,7 +221,7 @@ it('別人承認を全店の子配信へ残し、送信後に店側の承認か�
 });
 
 type HqRunResponse = {data: import('@line-crm/shared').HqBroadcastRun & {sent:0;followupAudienceCount:number}};
-type HqListResponse = {data:Array<{id:string;selectable:boolean}>;pagination:{total:number;nextCursor:string|null};statusCounts:Record<string,number>};
+type HqListResponse = {data:Array<import('@line-crm/shared').HqBroadcastRun & {displayStatus:string;selectable:boolean}>;pagination:{total:number;nextCursor:string|null};statusCounts:Record<string,number>};
 type ReactionResponse = {data:Awaited<ReturnType<typeof import('../features/hq-broadcasts/hq-broadcast-reactions.js').hqBroadcastReactions>>};
 type QuotaResponse = {data:Awaited<ReturnType<typeof import('../features/hq-broadcasts/hq-broadcast-list.js').hqBroadcastQuota>>};
 describe('統括の配信一覧・複製・追送',()=>{
@@ -419,4 +434,34 @@ it('送信受付済みの古い確認は409を返し、従来の再呼出しは�
  expect(stale.status).toBe(409);expect((await stale.json() as any).data.count).toBe(1);
  expect((await call(`/api/hq/broadcasts/${run.id}/send`,'POST',{expectedVersion:run.version},true)).status).toBe(200);
  expect(f.raw.prepare('SELECT COUNT(*) n FROM broadcasts').get()).toEqual({n:1});
+});
+
+it('予約日時に期限切れになる共通情報がある統括予約は409で止め、子配信を残さない',async()=>{
+ const expiresSoon=new Date(Date.now()+600_000).toISOString();
+ const future=new Date(Date.now()+3_600_000).toISOString();
+ f.raw.prepare("INSERT INTO common_vars(id,var_key,name,value,version,valid_until,line_account_id) VALUES('cv-exp','shop_name','店名','今の店名',1,?,'shop')").run(expiresSoon);
+ const run=await made({messageContent:'店舗={{var.shop_name}}',scheduledAt:future});
+ const res=await call(`/api/hq/broadcasts/${run.id}/send`,'POST',{expectedVersion:run.version},true);
+ expect(res.status).toBe(409);
+ expect(await res.json()).toMatchObject({success:false,code:'COMMON_VAR_UNRESOLVED'});
+ expect(f.raw.prepare('SELECT COUNT(*) n FROM broadcasts').get()).toEqual({n:0});
+});
+
+it('統括の一覧と詳細で送達不明の配信を送信済みや失敗に混ぜず確認が必要として集計する',async()=>{
+ const run=await made({title:'結果不明の配信'});
+ f.raw.prepare("INSERT INTO broadcasts(id,title,message_type,message_content,status,line_account_id,hq_run_id,sent_at,total_count,success_count) VALUES ('unknown-child','結果不明の配信','text','本文','sent','shop',?,'2026-10-01T10:00:00+09:00',2,0)").run(run.id);
+ f.raw.prepare("UPDATE hq_broadcast_targets SET broadcast_id='unknown-child' WHERE run_id=?").run(run.id);
+ f.raw.prepare("UPDATE hq_broadcast_runs SET status='scheduled' WHERE id=?").run(run.id);
+ f.raw.exec("INSERT INTO broadcast_send_claims(broadcast_id,friend_id,line_account_id,state,attempt_no,error_code) VALUES('unknown-child','friend','shop','unknown',1,'record_failed')");
+ const listRes=await call('/api/hq/broadcasts?status=needs_confirmation');
+ expect(listRes.status).toBe(200);
+ const listBody=await listRes.json() as HqListResponse;
+ expect(listBody.data.map(r=>r.id)).toEqual([run.id]);
+ expect(listBody.data[0]).toMatchObject({displayStatus:'needs_confirmation'});
+ expect(listBody.data[0].targets[0]).toMatchObject({status:'needs_confirmation',unknownCount:1,successCount:0});
+ expect(listBody.statusCounts).toMatchObject({needs_confirmation:1,failed:0,sent:0});
+ const detailRes=await call(`/api/hq/broadcasts/${run.id}`);
+ expect(detailRes.status).toBe(200);
+ const detailBody=await detailRes.json() as HqRunResponse;
+ expect(detailBody.data.targets[0]).toMatchObject({status:'needs_confirmation',unknownCount:1});
 });

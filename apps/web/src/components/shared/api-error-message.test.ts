@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '@/lib/api'
 import { describeActionFailure } from '@/lib/use-action-error'
-import { classifyApiFailure, describeApiFailure, isForbiddenOrRateLimited, japaneseDetailOf, loadFailureCopy, loadFailureNotice, retryAfterSecondsOf } from './api-error-message'
+import { classifyApiFailure, describeApiFailure, isForbiddenOrRateLimited, japaneseDetailOf, loadFailureCopy, loadFailureNotice, permissionDeniedMessage, retryAfterSecondsOf } from './api-error-message'
 
 describe('APIの失敗を原因どおりに言い分ける（R32）', () => {
   it('403は権限不足に分け、店舗のオーナーか管理者への依頼を案内する', () => {
@@ -162,4 +162,12 @@ it.each([400, 409, 422, 500, 503])('HTTP %s の日本語に内部文が混ざっ
 
 it('5xxの本文は日本語でも詳細として信用しない', () => {
   expect(japaneseDetailOf(new ApiError(500, '内部の処理に失敗しました。'))).toBe('')
+})
+
+it('運営だけの口の 403 は運営に頼む文にし、ほかの頼む先の文は変えない', () => {
+  expect(permissionDeniedMessage('ops')).toBe('この操作の権限がありません。運営に頼んでください。')
+  expect(describeApiFailure(new ApiError(403), '保存', { scope: 'ops' })).toBe('この操作の権限がありません。運営に頼んでください。')
+  expect(permissionDeniedMessage()).toBe('この操作の権限がありません。オーナーか管理者に頼んでください。')
+  expect(permissionDeniedMessage('hq')).toBe('この操作の権限がありません。統括の管理者に頼んでください。')
+  expect(permissionDeniedMessage('owner')).toBe('この操作の権限がありません。オーナーに頼んでください。')
 })
