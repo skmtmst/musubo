@@ -454,6 +454,15 @@ describe('Instagram のカード（★v7 F1・F2・F7・F8）', () => {
     expect(igCard().getByRole('button', { name: '接続する', exact: true }).hasAttribute('disabled')).toBe(false)
   })
 
+  it('別タブでDM受信設定が失敗すると元の画面に理由を出す', async () => {
+    setup('disconnected')
+    fireEvent.click(await igCard().findByRole('button', { name: '接続する', exact: true }))
+    await confirmInstagramGuide()
+    await waitFor(() => expect(instagramTab.location.replace).toHaveBeenCalled())
+    returnInstagramResult('failed', ATTEMPT_ID, 'instagram_webhook_subscription_failed')
+    expect(await screen.findByText('DM を受け取る設定ができませんでした。少し時間をおいて、もう一度つないでください。')).toBeTruthy()
+  })
+
   it('別タブを開けないときは認可を開始せず、理由を示す', async () => {
     vi.mocked(window.open).mockReturnValueOnce(null)
     setup('disconnected')

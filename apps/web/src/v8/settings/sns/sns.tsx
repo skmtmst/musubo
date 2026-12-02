@@ -101,6 +101,7 @@ const instagramFailureMessages = new Map(Object.entries({
   instagram_business_account_required: 'Instagramのビジネスアカウントかクリエイターアカウントでログインしてください。',
   instagram_publish_not_granted: 'Instagramで投稿の権限を許可してから、もう一度接続してください。',
   instagram_login_denied: 'Instagramで接続の許可が取り消されました。もう一度お試しください。',
+  instagram_webhook_subscription_failed: 'DM を受け取る設定ができませんでした。少し時間をおいて、もう一度つないでください。',
   invalid_oauth_state: 'Instagramの接続を確認できませんでした。もう一度「接続する」から始めてください。',
 }))
 
