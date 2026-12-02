@@ -4,7 +4,6 @@ import { Fragment, useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Button from '@/components/shared/button'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
-import { Field, TextArea } from '@/components/shared/form-controls'
 import Notice from '@/components/shared/notice'
 import { InboxComposerActions, InboxComposerBottom, InboxDraftArea, InboxDraftCount, InboxInputBox } from '@/components/shared/inbox-composer'
 import { InboxMessage, InboxMessageDay, InboxThreadLoading } from '@/components/shared/inbox-thread'
@@ -13,22 +12,15 @@ import type { ChatListItem } from '@/lib/api'
 import { formatListRecent, formatTime } from '@/lib/format'
 import ConversationHead from './conversation-head'
 import { formatDayJa, formatInboxDatetime, sameYmd } from './inbox-model'
-import type { InstagramResolveOutcome, InstagramThread } from './use-instagram-thread'
+import type { InstagramThread } from './use-instagram-thread'
 
 /** Instagram が受け付ける返信の長さ（Worker と同じ上限）。 */
 const INSTAGRAM_REPLY_MAX_LENGTH = 1000
 
-const RESOLVE_TEXT: Record<InstagramResolveOutcome, { title: string; description: string; confirm: string }> = {
-  sent: {
-    title: '送信済みにしますか？',
-    description: 'Instagram のアプリで、この返信がお客さまに届いていることを確かめてから記録してください。記録すると次の返信を送れます。',
-    confirm: '送信済みにする',
-  },
-  not_sent: {
-    title: '未送信にしますか？',
-    description: 'Instagram のアプリで、この返信が届いていないことを確かめてから記録してください。入力欄が空なら同じ文を戻すので、送り直すかを選べます。',
-    confirm: '未送信にする',
-  },
+const RESOLVE_SENT_TEXT = {
+  title: '送信済みにしますか？',
+  description: 'Instagram のアプリで、この返信がお客さまに届いていることを確かめてから記録してください。記録すると次の返信を送れます。',
+  confirm: '送信済みにする',
 }
 
 /** 返信の期限までの残り（「あと5時間」「あと12分」）。 */
@@ -55,11 +47,10 @@ export default function InstagramConversation({ chat, thread, panel, onBack }: {
 }) {
   const router = useRouter()
   const scrollerRef = useRef<HTMLDivElement>(null)
-  const [confirming, setConfirming] = useState<InstagramResolveOutcome | null>(null)
-  const [reason, setReason] = useState('')
+  const [confirming, setConfirming] = useState(false)
   const [closedNotice, setClosedNotice] = useState('')
   const [closedWarning, setClosedWarning] = useState('')
-  const { detail, loadFailed, reload, text, setText, sending, sendError, send, canEdit, canConfirmNotSent, canSend, lockedReason, blockedReason, deadline, now, pending, resolve, resolving, resolveError, resolveNotice, pendingNow, clearResolveError } = thread
+  const { detail, loadFailed, reload, text, setText, sending, sendError, send, canEdit, canConfirmSent, canSend, lockedReason, blockedReason, deadline, now, pending, resolveSent, resolving, resolveError, clearResolveError } = thread
   const messages = detail?.messages ?? []
   const lastMessageAt = messages.at(-1)?.createdAt ?? chat.lastMessageAt
 
@@ -72,13 +63,17 @@ export default function InstagramConversation({ chat, thread, panel, onBack }: {
   const openSettings = canEdit && detail && detail.replyState !== 'ready'
     ? <Button variant="text" size="inline" onClick={() => router.push('/settings/sns')}>設定を開く</Button>
     : undefined
-  const resolveActions = pending?.canResolve && canConfirmNotSent
+  const resolveActions = pending?.canResolve && canConfirmSent
     ? <>
-        <Button variant="secondary" size="field" onClick={() => { clearResolveError(); setReason(''); setConfirming('sent') }}>送信済みにする</Button>
+        <Button variant="secondary" size="field" onClick={() => { clearResolveError(); setConfirming(true) }}>送信済みにする</Button>
         {openSettings}
-        {canConfirmNotSent && pending.canResolveNotSent ? <Button variant="secondary" size="field" onClick={() => { clearResolveError(); setReason(''); setConfirming('not_sent') }}>未送信にする</Button> : null}
       </>
     : <>{openSettings}<Button variant="text" size="inline" onClick={() => void reload()}>読み直す</Button></>
+  const pendingMessage = pending
+    ? `「${quoteHead(pending.content)}」の送信結果が分かりません。届いたか確かめられないため再送できません。${pending.canResolve && canConfirmSent ? 'Instagram で届いていることを確かめてから送信済みにしてください。' : 'Instagram で送信結果を確認してください。'}`
+      + (detail?.replyState !== 'ready' ? ' Instagram をつなぎ直すと照合できます。' : '')
+      + (!canConfirmSent ? ' 管理者に確定を頼んでください。' : '')
+    : ''
 
   return (
     <InboxConversationPane selected data-inbox-channel="instagram">
@@ -116,9 +111,8 @@ export default function InstagramConversation({ chat, thread, panel, onBack }: {
       <InboxComposer>
         {detail?.lateEchoNotice && closedNotice !== `${chat.id}:${detail.lateEchoNotice}` ? <Notice tone="warn" role="alert" message={detail.lateEchoNotice} onClose={() => setClosedNotice(`${chat.id}:${detail.lateEchoNotice ?? ''}`)} /> : null}
         {detail?.reconciliationWarning && closedWarning !== `${chat.id}:${detail.reconciliationWarning}` ? <Notice tone="warn" role="alert" message={detail.reconciliationWarning} onClose={() => setClosedWarning(`${chat.id}:${detail.reconciliationWarning ?? ''}`)} /> : null}
-        {resolveNotice ? <Notice tone="success" role="status" message={resolveNotice} /> : null}
         {pending ? (
-          <Notice tone="warn" role="status" actionLayout="stack-on-narrow" message={(pending.canResolveNotSent || !pending.resolveAt ? `「${quoteHead(pending.content)}」の送信結果が分かりません。Instagram で送信結果を確認してください。` : `送信結果の反映を待っています。未送信の確定まで${formatReplyWindowLeft(Date.parse(pending.resolveAt ?? ""), pendingNow)}です。`) + (detail?.replyState !== 'ready' ? ' Instagram をつなぎ直すと照合できます。' : '') + (!canConfirmNotSent ? ' 管理者に確定を頼んでください。' : '')} action={resolveActions} />
+          <Notice tone="warn" role="status" actionLayout="stack-on-narrow" message={pendingMessage} action={resolveActions} />
         ) : blockedReason ? (
           <Notice tone="warn" role="status" message={blockedReason} action={openSettings} />
         ) : null}
@@ -140,7 +134,7 @@ export default function InstagramConversation({ chat, thread, panel, onBack }: {
               </InboxDraftCount>
             ) : null}
             <InboxComposerActions>
-              <Button disabled={!canSend || !text.trim()} lockedReason={lockedReason} busy={sending} busyLabel="送信中…" onClick={() => void send()}>
+              <Button variant="primary" disabled={!canSend || !text.trim()} lockedReason={lockedReason} busy={sending} busyLabel="送信中…" onClick={() => void send()}>
                 送る
               </Button>
             </InboxComposerActions>
@@ -148,36 +142,22 @@ export default function InstagramConversation({ chat, thread, panel, onBack }: {
         </InboxInputBox>
       </InboxComposer>
       <ConfirmDialog
-        open={confirming !== null && pending !== null}
-        title={confirming ? RESOLVE_TEXT[confirming].title : ''}
-        description={confirming ? RESOLVE_TEXT[confirming].description : ''}
-        confirmLabel={confirming ? RESOLVE_TEXT[confirming].confirm : ''}
+        open={confirming && pending !== null}
+        title={RESOLVE_SENT_TEXT.title}
+        description={RESOLVE_SENT_TEXT.description}
+        confirmLabel={RESOLVE_SENT_TEXT.confirm}
         busy={resolving}
         busyLabel="記録しています…"
         error={resolveError || undefined}
         onConfirm={() => {
-          if (!confirming) return
           // 共通の窓は返した約束を待つ間、押し直しを受けない（記録を2回送らない）。
-          return resolve(confirming, confirming === 'not_sent' ? reason : undefined).then((done) => {
-            if (done) { setReason(''); setConfirming(null) }
+          return resolveSent().then((done) => {
+            if (done) setConfirming(false)
           })
         }}
-        onCancel={() => { if (!resolving) { setReason(''); setConfirming(null) } }}
+        onCancel={() => { if (!resolving) setConfirming(false) }}
       >
         {pending ? <p className="text-ink-secondary text-sm">{`返信：「${quoteHead(pending.content)}」`}</p> : null}
-        {confirming === 'not_sent' ? (
-          <Field label="確認した理由" optional htmlFor="ig-resolve-reason" note="Instagram で届いていないことを確かめてから入力してください。自動照合できない場合は理由が必要です。">
-            <TextArea
-              id="ig-resolve-reason"
-              aria-label="確認した理由"
-              rows={2}
-              maxLength={500}
-              value={reason}
-              disabled={resolving}
-              onChange={(event) => setReason(event.target.value)}
-            />
-          </Field>
-        ) : null}
       </ConfirmDialog>
     </InboxConversationPane>
   )

@@ -47,6 +47,7 @@ describe('Instagram の会話を開いて返す', () => {
     const box = screen.getByLabelText('メッセージを入力') as HTMLTextAreaElement
     fireEvent.change(box, { target: { value: '返信' } })
     const button = screen.getByRole('button', { name: '送る' })
+    expect(button.getAttribute('data-variant')).toBe('primary')
     fireEvent.click(button)
     fireEvent.click(button)
     await waitFor(() => expect(box.value).toBe(''))
@@ -149,20 +150,20 @@ describe('Instagram の会話を開いて返す', () => {
 describe('結果の分からない返信', () => {
   const pendingReply = { key: 'k1', content: '在庫はあります', canResolve: true }
 
-  it('未送信の確定までの残り時間を表示する', async () => {
-    mockConversation({ messages: [incoming('m1', 1)], pendingReply: { ...pendingReply, canResolveNotSent: false, resolveAt: new Date(Date.now() + 4 * 60000).toISOString() } })
+  it('結果不明のときは再送できない理由を示し、未送信ボタンや残り時間は出さず二重送信を防ぐ', async () => {
+    mockConversation({ messages: [incoming('m1', 1)], pendingReply })
     vi.spyOn(api.instagram, 'markConversationRead').mockResolvedValue({ success: true })
+    const send = vi.spyOn(api.instagram, 'sendReply').mockResolvedValue({})
     render(<Harness />)
-    expect(await screen.findByText(/未送信の確定まであと4分/)).toBeTruthy()
+    expect(await screen.findByText(/届いたか確かめられないため再送できません/)).toBeTruthy()
+    expect(screen.queryByText(/未送信の確定まで/)).toBeNull()
     expect(screen.queryByRole('button', { name: '未送信にする' })).toBeNull()
-  })
-
-  it('未送信までの残り時間は端末ではなくWorkerの時刻から数える', async () => {
-    mockConversation({ messages: [incoming('m1', 1)], pendingReply: { ...pendingReply, canResolveNotSent: false, serverNow: '2000-01-01T00:00:00.000Z', resolveAt: '2000-01-01T00:04:00.000Z' } })
-    vi.spyOn(api.instagram, 'markConversationRead').mockResolvedValue({})
-    render(<Harness />)
-    expect(await screen.findByText(/未送信の確定まであと4分/)).toBeTruthy()
-    expect(screen.queryByRole('button', { name: '未送信にする' })).toBeNull()
+    expect(screen.getByRole('button', { name: '送信済みにする' })).toBeTruthy()
+    expect((screen.getByLabelText('メッセージを入力') as HTMLTextAreaElement).disabled).toBe(true)
+    const sendButton = screen.getByRole('button', { name: '送る' }) as HTMLButtonElement
+    expect(sendButton.disabled).toBe(true)
+    fireEvent.click(sendButton)
+    expect(send).not.toHaveBeenCalled()
   })
 
   it('接続切れでも結果待ちの会話から設定を開ける', async () => {
@@ -172,19 +173,6 @@ describe('結果の分からない返信', () => {
     expect(await screen.findByText(/Instagram をつなぎ直すと照合できます。/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '設定を開く' }))
     expect(nav.push).toHaveBeenCalledWith('/settings/sns')
-  })
-
-  it('Metaで届いていた返信は成功として表示し、入力欄に戻さない', async () => {
-    const conversation = mockConversation({ messages: [incoming('m1', 1)], pendingReply })
-    vi.spyOn(api.instagram, 'markConversationRead').mockResolvedValue({})
-    vi.spyOn(api.instagram, 'resolveReply').mockResolvedValue({ success: true, data: { outcome: 'sent', message: 'Instagram で届いていたので送信済みにしました。' } })
-    render(<Harness />)
-    fireEvent.click(await screen.findByRole('button', { name: '未送信にする' }))
-    const dialog = await screen.findByRole('dialog', { name: '未送信にしますか？' })
-    conversation.mockResolvedValue({ success: true, data: { messages: [incoming('m1', 1)], replyState: 'ready', pendingReply: null } })
-    fireEvent.click(within(dialog).getByRole('button', { name: '未送信にする' }))
-    expect(await screen.findByText('Instagram で届いていたので送信済みにしました。')).toBeTruthy()
-    expect((screen.getByLabelText('メッセージを入力') as HTMLTextAreaElement).value).toBe('')
   })
 
   it('候補が複数の警告を閉じられる', async () => {
@@ -209,29 +197,13 @@ describe('結果の分からない返信', () => {
     mockConversation({ messages: [incoming('m1', 1)], pendingReply: { ...pendingReply, canResolve: false } })
     vi.spyOn(api.instagram, 'markConversationRead').mockResolvedValue({})
     render(<Harness />)
-    expect(await screen.findByText('「在庫はあります」の送信結果が分かりません。Instagram で送信結果を確認してください。')).toBeTruthy()
+    expect(await screen.findByText('「在庫はあります」の送信結果が分かりません。届いたか確かめられないため再送できません。Instagram で送信結果を確認してください。')).toBeTruthy()
     expect((screen.getByRole('button', { name: '送る' }) as HTMLButtonElement).disabled).toBe(true)
     expect(screen.queryByRole('button', { name: '送信済みにする' })).toBeNull()
     expect(screen.getByRole('button', { name: '読み直す' })).toBeTruthy()
   })
 
-  it('確かめた結果を窓で確認してから記録し、読み直す', async () => {
-    const conversation = mockConversation({ messages: [incoming('m1', 1)], pendingReply })
-    vi.spyOn(api.instagram, 'markConversationRead').mockResolvedValue({})
-    const resolve = vi.spyOn(api.instagram, 'resolveReply').mockResolvedValue({})
-    render(<Harness />)
-    fireEvent.click(await screen.findByRole('button', { name: '送信済みにする' }))
-    expect(resolve).not.toHaveBeenCalled()
-    const dialog = await screen.findByRole('dialog', { name: '送信済みにしますか？' })
-    conversation.mockResolvedValue({ success: true, data: { messages: [incoming('m1', 1)], replyState: 'ready', pendingReply: null } })
-    fireEvent.click(within(dialog).getByRole('button', { name: '送信済みにする' }))
-    await waitFor(() => expect(resolve).toHaveBeenCalledTimes(1))
-    expect(resolve).toHaveBeenCalledWith('a1', 'customer', 'ig-1', 'k1', 'sent')
-    await waitFor(() => expect(screen.queryByText(/の送信結果が分かりません/)).toBeNull())
-    expect(conversation.mock.calls.length).toBeGreaterThanOrEqual(2)
-  })
-
-  it('未送信と記録したら、理由を添えて送信キーを新しくして再送できる', async () => {
+  it('送信後に結果不明になったら再送を止め、送信済みを確定してから新しいキーで次の返信を送れる', async () => {
     const conversation = vi.spyOn(api.instagram, 'conversation')
       .mockResolvedValueOnce({ success: true, data: { messages: [incoming('m1', 1)], replyState: 'ready', pendingReply: null } })
       .mockResolvedValueOnce({ success: true, data: { messages: [incoming('m1', 1)], replyState: 'ready', pendingReply } })
@@ -246,33 +218,28 @@ describe('結果の分からない返信', () => {
     fireEvent.change(screen.getByLabelText('メッセージを入力'), { target: { value: '在庫はあります' } })
     fireEvent.click(screen.getByRole('button', { name: '送る' }))
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
-    const firstKey = send.mock.calls[0][3]
-    fireEvent.click(await screen.findByRole('button', { name: '未送信にする' }))
-    const dialog = await screen.findByRole('dialog', { name: '未送信にしますか？' })
-    fireEvent.change(within(dialog).getByLabelText('確認した理由'), { target: { value: 'Instagramアプリで未着を確認' } })
-    fireEvent.click(within(dialog).getByRole('button', { name: '未送信にする' }))
-    await waitFor(() => expect(resolve).toHaveBeenCalledWith('a1', 'customer', 'ig-1', 'k1', 'not_sent', 'Instagramアプリで未着を確認'))
-    await waitFor(() => expect((screen.getByRole('button', { name: '送る' }) as HTMLButtonElement).disabled).toBe(false))
+    expect(await screen.findByText(/届いたか確かめられないため再送できません/)).toBeTruthy()
+    const lockedSend = screen.getByRole('button', { name: '送る' }) as HTMLButtonElement
+    expect(lockedSend.disabled).toBe(true)
+    fireEvent.click(lockedSend)
+    expect(send).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByRole('button', { name: '送信済みにする' }))
+    expect(resolve).not.toHaveBeenCalled()
+    const dialog = await screen.findByRole('dialog', { name: '送信済みにしますか？' })
+    fireEvent.click(within(dialog).getByRole('button', { name: '送信済みにする' }))
+    await waitFor(() => expect(resolve).toHaveBeenCalledTimes(1))
+    expect(resolve).toHaveBeenCalledWith('a1', 'customer', 'ig-1', 'k1', 'sent')
+    await waitFor(() => expect(screen.queryByText(/の送信結果が分かりません/)).toBeNull())
+    expect(conversation.mock.calls.length).toBeGreaterThanOrEqual(3)
+
+    fireEvent.change(screen.getByLabelText('メッセージを入力'), { target: { value: '続いてご案内です' } })
     fireEvent.click(screen.getByRole('button', { name: '送る' }))
     await waitFor(() => expect(send).toHaveBeenCalledTimes(2))
-    expect(send.mock.calls[1][3]).not.toBe(firstKey)
-    expect(conversation).toHaveBeenCalled()
+    expect(send.mock.calls[1][3]).not.toBe(send.mock.calls[0][3])
   })
 
-  it('未送信と記録したら、空の入力欄へ同じ文を戻す', async () => {
-    const conversation = mockConversation({ messages: [incoming('m1', 1)], pendingReply })
-    vi.spyOn(api.instagram, 'markConversationRead').mockResolvedValue({})
-    const resolve = vi.spyOn(api.instagram, 'resolveReply').mockResolvedValue({})
-    render(<Harness />)
-    fireEvent.click(await screen.findByRole('button', { name: '未送信にする' }))
-    const dialog = await screen.findByRole('dialog', { name: '未送信にしますか？' })
-    conversation.mockResolvedValue({ success: true, data: { messages: [incoming('m1', 1)], replyState: 'ready', pendingReply: null } })
-    fireEvent.click(within(dialog).getByRole('button', { name: '未送信にする' }))
-    await waitFor(() => expect(resolve).toHaveBeenCalledWith('a1', 'customer', 'ig-1', 'k1', 'not_sent'))
-    await waitFor(() => expect((screen.getByLabelText('メッセージを入力') as HTMLTextAreaElement).value).toBe('在庫はあります'))
-  })
-
-  it('担当者は送信済みも未送信も確定できない', async () => {
+  it('担当者は送信済みを確定できない', async () => {
     rememberStaffIdentity({ id: 'staff-1', name: '見本 担当者', role: 'staff', readOnly: false, permissionKeys: ['/chats'] } as StaffMember)
     mockConversation({ messages: [incoming('m1', 1)], pendingReply })
     vi.spyOn(api.instagram, 'markConversationRead').mockResolvedValue({})

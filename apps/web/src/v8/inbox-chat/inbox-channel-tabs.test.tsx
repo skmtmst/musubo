@@ -140,9 +140,11 @@ it('メールの取得失敗から媒体を戻すと古いエラー案内が消�
   state.query = 'channel=email'
   state.error = 'offline'
   const view = render(<InboxChannelTabs />)
-  expect(await screen.findByText('メールの接続状態を読み込めませんでした。')).toBeTruthy()
+  const notice = await screen.findByText('メールの接続状態を読み込めませんでした。')
+  expect(notice.closest('[data-notice-stack]')).not.toBeNull()
   state.query = 'channel=line'
   state.error = null
   view.rerender(<InboxChannelTabs />)
   await waitFor(() => expect(screen.queryByText('メールの接続状態を読み込めませんでした。')).toBeNull())
+  expect(view.container.querySelector('[data-notice-stack]')).toBeNull()
 })

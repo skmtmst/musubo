@@ -35,7 +35,7 @@ export default function InstagramCustomerInfo({ chat, thread }: { chat: ChatList
         <section className="flex flex-col items-center px-5 py-5 text-center">
           <Avatar name={chat.friendName} src={chat.friendPictureUrl} size={56} />
           <p className="text-ink mt-2 max-w-full truncate text-sm font-bold" title={chat.friendName}>{chat.friendName}</p>
-          <p className="mt-1"><ChannelBadge channel="instagram" /></p>
+          <div className="mt-1"><ChannelBadge channel="instagram" /></div>
         </section>
         <section className="px-5 py-4">
           <p className="text-ink text-xs font-medium">やり取り</p>
@@ -49,7 +49,7 @@ export default function InstagramCustomerInfo({ chat, thread }: { chat: ChatList
             ]} />
           </div>
           {canEdit && detail && detail.replyState !== 'ready' ? (
-            <p className="mt-2">
+            <p className="mt-2 text-xs">
               <TextLink href="/settings/sns">{detail.replyState === 'permission_required' ? 'メール・SNS連携でつなぎ直す' : 'メール・SNS連携で接続を確認する'}</TextLink>
             </p>
           ) : null}

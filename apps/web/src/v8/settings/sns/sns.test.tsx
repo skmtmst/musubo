@@ -43,6 +43,7 @@ const fixture = vi.hoisted(() => {
     igStart: vi.fn(),
     igDisconnect: vi.fn(),
     igRefresh: vi.fn(),
+    pageTitle: vi.fn(),
     snsPorts: vi.fn(),
     snsSetPrimary: vi.fn(),
     ApiError: MockApiError,
@@ -102,7 +103,7 @@ vi.mock('@/lib/staff-role', () => ({
 }))
 
 vi.mock('@/components/shell/page-chrome', () => ({
-  usePageTitle: () => {},
+  usePageTitle: (title: string) => { fixture.pageTitle(title) },
   usePageCrumbs: () => {},
   useHideSettingsNav: () => { throw new Error('SNS連携では設定メニューを隠さない') },
 }))
@@ -243,6 +244,7 @@ it('設定の中のメニューを白い板の中（題の下の左）に置く'
   setup('disconnected')
   await igCard().findByText('未接続')
   expectInlineSettingsNav()
+  expect(fixture.pageTitle).toHaveBeenCalledWith('メール・SNS連携')
 })
 
 describe('Instagram のカード（★v7 F1・F2・F7・F8）', () => {
