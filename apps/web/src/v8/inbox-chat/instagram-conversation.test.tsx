@@ -239,6 +239,45 @@ describe('結果の分からない返信', () => {
     expect(send.mock.calls[1][3]).not.toBe(send.mock.calls[0][3])
   })
 
+  it('送信後に結果不明かつ会話の再読込も失敗したときは、再読込に成功するまで送信をロックして再送を防ぎ、再読込成功後に最新状態を反映する', async () => {
+    const conversation = vi.spyOn(api.instagram, 'conversation')
+      .mockResolvedValueOnce({ success: true, data: { messages: [incoming('m1', 1)], replyState: 'ready', pendingReply: null } })
+      .mockRejectedValueOnce(new Error('network error'))
+      .mockRejectedValueOnce(new Error('still offline'))
+      .mockResolvedValueOnce({ success: true, data: { messages: [incoming('m1', 1)], replyState: 'ready', pendingReply } })
+    vi.spyOn(api.instagram, 'markConversationRead').mockResolvedValue({})
+    const send = vi.spyOn(api.instagram, 'sendReply')
+      .mockRejectedValueOnce(new Error('送信結果を確認できません。Instagramで確認してください'))
+    render(<Harness />)
+    await screen.findByText('こんにちは')
+    fireEvent.change(screen.getByLabelText('メッセージを入力'), { target: { value: '在庫はあります' } })
+    fireEvent.click(screen.getByRole('button', { name: '送る' }))
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+
+    // 再読込が失敗しても古い会話情報で送信可能に戻さず、ロックと案内を維持する
+    expect(await screen.findByText(/送信結果を確認できないため、会話を読み直して状態を確認するまで再送できません/)).toBeTruthy()
+    expect((screen.getByLabelText('メッセージを入力') as HTMLTextAreaElement).disabled).toBe(true)
+    const lockedSend = screen.getByRole('button', { name: '送る' }) as HTMLButtonElement
+    expect(lockedSend.disabled).toBe(true)
+    fireEvent.click(lockedSend)
+    expect(send).toHaveBeenCalledTimes(1)
+
+    // 1回目の再読込も失敗 → 引き続きロックされたまま再送できない
+    fireEvent.click(screen.getByRole('button', { name: '読み直す' }))
+    await waitFor(() => expect(conversation).toHaveBeenCalledTimes(3))
+    expect((screen.getByRole('button', { name: '送る' }) as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: '送る' }))
+    expect(send).toHaveBeenCalledTimes(1)
+
+    // 2回目の再読込でサーバーの pendingReply を取得 → 通常の解決待ち状態へ移行し引き続き再送ロック
+    fireEvent.click(screen.getByRole('button', { name: '読み直す' }))
+    await waitFor(() => expect(conversation).toHaveBeenCalledTimes(4))
+    expect(await screen.findByText(/届いたか確かめられないため再送できません/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: '送信済みにする' })).toBeTruthy()
+    expect((screen.getByRole('button', { name: '送る' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(send).toHaveBeenCalledTimes(1)
+  })
+
   it('担当者は送信済みを確定できない', async () => {
     rememberStaffIdentity({ id: 'staff-1', name: '見本 担当者', role: 'staff', readOnly: false, permissionKeys: ['/chats'] } as StaffMember)
     mockConversation({ messages: [incoming('m1', 1)], pendingReply })

@@ -50,7 +50,7 @@ export default function InstagramConversation({ chat, thread, panel, onBack }: {
   const [confirming, setConfirming] = useState(false)
   const [closedNotice, setClosedNotice] = useState('')
   const [closedWarning, setClosedWarning] = useState('')
-  const { detail, loadFailed, reload, text, setText, sending, sendError, send, canEdit, canConfirmSent, canSend, lockedReason, blockedReason, deadline, now, pending, resolveSent, resolving, resolveError, clearResolveError } = thread
+  const { detail, loadFailed, reload, text, setText, sending, sendError, sendOutcomeUnconfirmed, send, canEdit, canConfirmSent, canSend, lockedReason, blockedReason, deadline, now, pending, resolveSent, resolving, resolveError, clearResolveError } = thread
   const messages = detail?.messages ?? []
   const lastMessageAt = messages.at(-1)?.createdAt ?? chat.lastMessageAt
 
@@ -113,6 +113,8 @@ export default function InstagramConversation({ chat, thread, panel, onBack }: {
         {detail?.reconciliationWarning && closedWarning !== `${chat.id}:${detail.reconciliationWarning}` ? <Notice tone="warn" role="alert" message={detail.reconciliationWarning} onClose={() => setClosedWarning(`${chat.id}:${detail.reconciliationWarning ?? ''}`)} /> : null}
         {pending ? (
           <Notice tone="warn" role="status" actionLayout="stack-on-narrow" message={pendingMessage} action={resolveActions} />
+        ) : sendOutcomeUnconfirmed ? (
+          <Notice tone="warn" role="status" message="送信結果を確認できないため、会話を読み直して状態を確認するまで再送できません。" action={<Button variant="text" size="inline" onClick={() => void reload()}>読み直す</Button>} />
         ) : blockedReason ? (
           <Notice tone="warn" role="status" message={blockedReason} action={openSettings} />
         ) : null}

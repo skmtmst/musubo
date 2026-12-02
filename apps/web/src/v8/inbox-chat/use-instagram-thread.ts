@@ -62,6 +62,7 @@ export function useInstagramThread(chat: ChatListItem | null, role: string | nul
   const [text, setTextState] = useState('')
   const [sending, setSending] = useState(false)
   const [sendError, setSendError] = useState('')
+  const [sendOutcomeUnconfirmed, setSendOutcomeUnconfirmed] = useState(false)
   const [resolving, setResolving] = useState(false)
   const [resolveError, setResolveError] = useState('')
   const [now, setNow] = useState(() => Date.now())
@@ -82,6 +83,7 @@ export function useInstagramThread(chat: ChatListItem | null, role: string | nul
       if (!result.success || !result.data || !Array.isArray(result.data.messages)) throw new Error('invalid')
       setDetail(result.data)
       setLoadFailed(false)
+      setSendOutcomeUnconfirmed(false)
       setNow(Date.now())
     } catch {
       if (current === generation.current) setLoadFailed(true)
@@ -103,6 +105,7 @@ export function useInstagramThread(chat: ChatListItem | null, role: string | nul
     setTextState('')
     setSending(false)
     setSendError('')
+    setSendOutcomeUnconfirmed(false)
     setResolving(false)
     setResolveError('')
     void load()
@@ -141,7 +144,7 @@ export function useInstagramThread(chat: ChatListItem | null, role: string | nul
   const deadline = detail ? instagramReplyDeadline(detail.messages) : null
   const pending = detail?.pendingReply ?? null
   const blockedReason = detail ? instagramBlockedReason(detail, deadline, now) : ''
-  const canSend = canEdit && detail !== null && !pending && !blockedReason && target !== null
+  const canSend = canEdit && detail !== null && !pending && !sendOutcomeUnconfirmed && !blockedReason && target !== null
   const lockedReason = role === null ? undefined : permissionLockReason(role, canEdit)
 
   const setText = (value: string) => {
@@ -165,6 +168,7 @@ export function useInstagramThread(chat: ChatListItem | null, role: string | nul
     } catch (error) {
       if (current !== generation.current) return
       setSendError(japaneseDetailOf(error) || '返信できませんでした。')
+      setSendOutcomeUnconfirmed(true)
     }
     // 結果の分からない返信はサーバーが控える。読み直してから次を押せるようにし、同じ相手へ重ねて送らない。
     await load()
@@ -199,7 +203,7 @@ export function useInstagramThread(chat: ChatListItem | null, role: string | nul
   }
 
   return {
-    detail, loadFailed, reload: load, text, setText, sending, sendError, send,
+    detail, loadFailed, reload: load, text, setText, sending, sendError, sendOutcomeUnconfirmed, send,
     canEdit, canConfirmSent, canSend, lockedReason, blockedReason, deadline, now, pending,
     resolveSent, resolving, resolveError, clearResolveError: () => setResolveError(''),
   }
