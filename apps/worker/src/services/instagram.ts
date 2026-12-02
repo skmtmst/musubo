@@ -666,7 +666,8 @@ export async function purgeInstagramTransientData(
     db
       .prepare('DELETE FROM instagram_messages WHERE created_at<?')
       .bind(cutoff),
-    db.prepare('DELETE FROM instagram_outbound_messages WHERE created_at<?').bind(cutoff),
+    // 結果不明の記録は再送防止に必要。確認が済むまで削除しない。
+    db.prepare("DELETE FROM instagram_outbound_messages WHERE created_at<? AND status='sent'").bind(cutoff),
     db.prepare('DELETE FROM instagram_inbox_reads WHERE last_read_at<?').bind(cutoff),
   ]);
 }

@@ -1417,3 +1417,15 @@ it('接続解除でも結果不明の送信記録は残す', async () => {
   expect((await req('/api/instagram/connection', { expectedVersion: row.version }, 'DELETE')).status).toBe(200);
   expect(db.raw.prepare("SELECT status FROM instagram_outbound_messages WHERE idempotency_key='pending-key'").get()).toEqual({ status: 'unknown' });
 });
+
+
+it('90日を過ぎても確認待ちの返信は残し、確認済みの返信は削除する', async () => {
+  const insert = db.raw.prepare(`INSERT INTO instagram_outbound_messages
+    (idempotency_key,line_account_id,instagram_id,sender_id,staff_id,content,status,created_at,resolved_by_staff_id,resolved_at,resolution_kind,resolution_evidence)
+    VALUES (?,'a1','20',?,'staff','返信',?,'2020-01-01T00:00:00.000Z','staff','2020-01-01T00:00:00.000Z','reason','旧記録')`);
+  for (const status of ['pending', 'unknown', 'not_sent_confirmed', 'sent']) insert.run(status, `sender-${status}`, status);
+  await purgeInstagramTransientData(db.db, new Date('2026-12-02T00:00:00.000Z'));
+  expect(db.raw.prepare('SELECT status FROM instagram_outbound_messages ORDER BY status').all()).toEqual([
+    { status: 'not_sent_confirmed' }, { status: 'pending' }, { status: 'unknown' },
+  ]);
+});
