@@ -677,7 +677,7 @@ instagram.delete(
         'DELETE FROM instagram_oauth_states WHERE line_account_id=? AND (connection_id=? OR (connection_id IS NULL AND NOT EXISTS(SELECT 1 FROM instagram_connections WHERE line_account_id=? AND id<>?))) AND EXISTS(SELECT 1 FROM instagram_connections WHERE id=? AND version=?)',
       ).bind(id, target.id, id, target.id, target.id, b.expectedVersion),
       c.env.DB.prepare(
-        'DELETE FROM instagram_outbound_messages WHERE line_account_id=? AND instagram_id=? AND EXISTS(SELECT 1 FROM instagram_connections WHERE id=? AND version=?)',
+        "DELETE FROM instagram_outbound_messages WHERE line_account_id=? AND instagram_id=? AND status='sent' AND EXISTS(SELECT 1 FROM instagram_connections WHERE id=? AND version=?)",
       ).bind(id, target.instagram_id, target.id, b.expectedVersion),
       c.env.DB.prepare(
         "DELETE FROM instagram_inbox_reads WHERE line_account_id=? AND CASE WHEN json_valid(sender_id) THEN json_extract(sender_id,'$[0]') END=? AND EXISTS(SELECT 1 FROM instagram_connections WHERE id=? AND version=?)",

@@ -330,7 +330,7 @@ export function registerInstagramInboxRoutes(instagram: Hono<Env>, account: (c: 
     const resolvedAt = new Date().toISOString();
     if (body.outcome === 'sent') {
       const changed = await c.env.DB.prepare(
-        `UPDATE instagram_outbound_messages SET status='sent',sent_at=COALESCE(sent_at,created_at),resolved_by_staff_id=?,resolved_at=? ${target}`,
+        `UPDATE instagram_outbound_messages SET status='sent',sent_at=COALESCE(sent_at,created_at),resolved_by_staff_id=?,resolved_at=?,resolution_kind=NULL ${target}`,
       ).bind(staff.id, resolvedAt, id, business, sender, body.key, staleCutoff).run();
       if (!changed.meta.changes) return c.json({ success: false, error: 'この返信は送信中、または確認済みです。会話を読み直してください。' }, 409);
       return c.json({ success: true });
@@ -382,14 +382,14 @@ export function registerInstagramInboxRoutes(instagram: Hono<Env>, account: (c: 
         return c.json({ success: false, error: '送信キーが別の返信に使われています' }, 409);
       if (existing.status === 'sent') return c.json({ success: true, data: { messageId: existing.meta_message_id, replayed: true } });
       if (existing.status === 'not_sent_confirmed')
-        return c.json({ success: false, error: '未送信として確定済みの送信キーは再利用できません。新しい送信として送り直してください' }, 409);
+        return c.json({ success: false, error: '送信結果を確認できないため、この送信キーは再利用できません。' }, 409);
       return c.json({ success: false, error: '送信結果を確認してください。重複防止のため再送できません' }, 409);
     }
     const unresolved = await c.env.DB.prepare(
       "SELECT 1 FROM instagram_outbound_messages WHERE instagram_id=? AND sender_id=? AND status IN ('pending','unknown','not_sent_confirmed') LIMIT 1",
     ).bind(message.instagram_id, message.sender_id).first();
     if (unresolved) {
-      return c.json({ success: false, error: '送信結果の確認待ちです。未送信または送信済みと確定するまで再送できません。' }, 409);
+      return c.json({ success: false, error: '送信結果が確認できないため再送できません。別の店舗で送信した場合は、その店舗で確認してください。' }, 409);
     }
     if (c.env.DEPLOY_ENV === 'staging' && (c.env.INSTAGRAM_STAGING_SEND_ENABLED !== 'true' || qaOutboundStopped(c.env)))
       return c.json({ success: false, error: '検証環境ではInstagramへの送信が無効です' }, 403);

@@ -157,6 +157,14 @@ describe('Instagram DM 未送信確定と再送の制御', () => {
     expect((await detail.json() as any).data.pendingReply.canResolveNotSent).toBe(false);
   });
 
+  it('過去の未送信確定を送信済みに直すと根拠種別は残さない', async () => {
+    await seedConnectedDmInbox();
+    const key = seedOutbound('not_sent_confirmed', new Date(Date.now() - 360000).toISOString());
+    expect((await resolveReply(owner, { key, outcome: 'sent' })).status).toBe(200);
+    expect(db.raw.prepare('SELECT status,resolution_kind FROM instagram_outbound_messages WHERE idempotency_key=?').get(key))
+      .toEqual({ status: 'sent', resolution_kind: null });
+  });
+
   it('Meta側の会話に見当たらなくても同じ文面があっても結果不明のままにする', async () => {
     await seedConnectedDmInbox();
     const firstKey = crypto.randomUUID();

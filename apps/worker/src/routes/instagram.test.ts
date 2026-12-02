@@ -1407,3 +1407,13 @@ it('別のLINEアカウントの接続IDを渡しても見つからない扱い�
     db.raw.prepare("SELECT version FROM instagram_connections WHERE id='igc-other'").get(),
   ).toEqual({ version: 1 });
 });
+
+it('接続解除でも結果不明の送信記録は残す', async () => {
+  await connect();
+  const row = db.raw.prepare('SELECT version FROM instagram_connections WHERE instagram_id=?').get('20') as { version: number };
+  db.raw.prepare(`INSERT INTO instagram_outbound_messages
+    (idempotency_key,line_account_id,instagram_id,sender_id,staff_id,content,status,created_at)
+    VALUES ('pending-key','a1','20','customer','staff','返信','unknown',?)`).run(new Date().toISOString());
+  expect((await req('/api/instagram/connection', { expectedVersion: row.version }, 'DELETE')).status).toBe(200);
+  expect(db.raw.prepare("SELECT status FROM instagram_outbound_messages WHERE idempotency_key='pending-key'").get()).toEqual({ status: 'unknown' });
+});
