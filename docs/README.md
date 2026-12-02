@@ -507,6 +507,8 @@
 
 ## 反映履歴
 
+- [検証環境の承認通知の件数確認](release-log/unreleased/325-kenta-approval-readonly.md) — 反映履歴、確認 2026-12-01。
+
 - [共通情報の差し替え件数の直し](release-log/unreleased/129-kenta-c21-common-vars.md) — 反映履歴、確認 2026-11-20。
 
 - [#316 の反映履歴](release-log/unreleased/316-kenta-common-vars-pin.md)
