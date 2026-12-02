@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
+import { readStaffIdentity, rememberStaffIdentity } from '@/lib/staff-identity-state'
 /*
  * V8 会員（src/v8/nen-members）の動きの試験。BEHAVIOR.md を守る。
  * V8 のテーマで表示し、ランクを消す窓（移す先を先に選ぶ・版つきの DELETE）・
- * 409 で競合の帯・ライフタイムの「…」から直して保存・閲覧のみで押せないボタンを置かない、を確かめる。
+ * 409 で競合の帯・ライフタイムの「…」から直して保存・閲覧のみでは変更操作の理由を示す、を確かめる。
  */
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -99,6 +100,7 @@ describe('V8 会員（src/v8/nen-members）', () => {
     await settle()
     expect(host.textContent).toContain('この機能は使えません')
     expect(host.textContent).not.toContain('プラチナ')
+    expect(byText('CSVで書き出す')).toBeUndefined()
     expect(fetchApi.mock.calls.some(([path]) => typeof path === 'string' && path.startsWith('/api/nen/members?'))).toBe(false)
   })
 
@@ -156,7 +158,8 @@ describe('V8 会員（src/v8/nen-members）', () => {
     const button = byText('初期ランクを作る')!
     expect(button).toBeTruthy()
     expect(button.disabled || button.getAttribute('aria-disabled') === 'true').toBe(true)
-    expect(host.textContent).toContain('閲覧のみ')
+    const reason = button.getAttribute('aria-describedby')
+    expect(reason && document.getElementById(reason)?.textContent).toContain('オーナーまたは管理者')
   })
 
   it('ペット未登録でも絞り込めて、札を外すと全員へ戻る', async () => {
@@ -345,24 +348,31 @@ describe('V8 会員（src/v8/nen-members）', () => {
     expect(document.activeElement).toBe(title)
   })
 
-  it('閲覧のみ：帯を出し、変える・足す・消す・保存のボタンを置かない（CSV は使える）', async () => {
-    role.value = verifiedStaffRole('viewer')
+  it('統括の operator も会員設定は変更できない', async () => {
+    role.value = verifiedStaffRole('staff')
+    const identity = readStaffIdentity()!
+    await act(async () => { rememberStaffIdentity({ ...identity, hqRole: 'operator' }) })
     await render('ranks')
-    expect(host.textContent).toContain('閲覧のみで見ています')
+    expect(byText('保存して EC へ同期')?.getAttribute('aria-disabled')).toBe('true')
+    expect(Array.from(host.querySelectorAll('[role="status"]')).some((element) => element.textContent?.includes('ランクや節目を変える操作はオーナーまたは管理者に頼んでください。'))).toBe(true)
+  })
+
+  it.each(['viewer', 'staff'])('%s は変更操作を理由付きでロックし、CSVは使える', async (userRole) => {
+    role.value = verifiedStaffRole(userRole)
+    await render('ranks')
+    expect(host.textContent).toContain('オーナーまたは管理者')
     for (const text of ['ランクを足す', 'もう一度同期', 'キャンセル', '保存して EC へ同期']) {
-      expect(buttons().some((b) => b.textContent?.includes(text))).toBe(false)
+      const button = byText(text)
+      expect(button).toBeTruthy()
+      expect(button?.getAttribute('aria-disabled')).toBe('true')
     }
-    expect(buttons().some((b) => b.textContent?.includes('CSVで書き出す'))).toBe(true)
-    // 欄は読み取りだけ（押せない形ではなく、値は読める）。2026-10-06 オーナー決定。
-    const inputs = Array.from(host.querySelectorAll('input'))
-    expect(inputs.length).toBeGreaterThan(0)
-    expect(inputs.every((input) => input.readOnly && !input.disabled)).toBe(true)
-    // 押せないボタン（disabled）を飾りとして残していない。
-    expect(Array.from(host.querySelectorAll('button')).filter((b) => b.disabled).map((b) => b.textContent?.trim())).toEqual([])
+    expect(byText('CSVで書き出す')).toBeTruthy()
+    // 閲覧欄は値を読み取れる（2026-10-06）。
+    expect(Array.from(host.querySelectorAll('input')).every((input) => input.readOnly && !input.disabled)).toBe(true)
     await act(async () => { root.render(<MembersV8 accountId="acc-1" tab="lifetime" status="ready" settings={SETTINGS} onRetry={() => {}} onSaved={() => {}} onChangeTab={() => {}} />) })
     await settle()
-    expect(buttons().some((b) => b.textContent?.includes('節目を足す'))).toBe(false)
-    expect(byLabel('節目「なかよし」のその他操作')).toBeFalsy()
+    expect(byText('＋ 節目を足す')?.getAttribute('aria-disabled')).toBe('true')
+    expect(byLabel('節目「なかよし」のその他操作')).toBeTruthy()
   })
 })
 

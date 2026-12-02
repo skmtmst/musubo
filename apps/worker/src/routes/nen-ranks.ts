@@ -22,6 +22,7 @@ import {
   type NenRankSetting,
 } from '@line-crm/db';
 import { fail } from '../lib/fail.js';
+import { hasNenMemberAccess, isNenMemberPath } from '../services/nen-member-access.js';
 import type { Env } from '../worker-env.js';
 import { denyReadOnly, requireRole } from '../middleware/role-guard.js';
 import { canAccessAllLineAccounts, getVisibleLineAccountScope } from '../services/account-access.js';
@@ -60,6 +61,9 @@ async function requireAccount(c: Context<Env>, accountId: string): Promise<Respo
   if (!accountId) return fail(c, 400, 'ACCOUNT_ID_REQUIRED', {}, ["accountId"]);
   if (!await canAccessAllLineAccounts(c.env.DB, c.get('staff'), [accountId])) {
     return c.json({ success: false, error: 'このLINEアカウントを操作する権限がありません' }, 403);
+  }
+  if (isNenMemberPath(c.req.path) && !await hasNenMemberAccess(c.env.DB, accountId)) {
+    return c.json({ success: false, error: 'この機能は使えません', code: 'FEATURE_UNAVAILABLE' }, 403);
   }
   return null;
 }

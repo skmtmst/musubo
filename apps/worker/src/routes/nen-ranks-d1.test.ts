@@ -96,6 +96,21 @@ afterEach(() => {
   sql.close();
 });
 
+describe('会員 API 本体の専用機能判定', () => {
+  it('対象外では読み取りと変更を拒否する', async () => {
+    sql.prepare("INSERT INTO account_settings (id,line_account_id,key,value) VALUES ('catalog-other','account-other','feature.specialized.catalog','[]')").run();
+    for (const [method, path, body] of [
+      ['GET', '/api/nen/members?accountId=account-other', undefined],
+      ['GET', '/api/nen/rank-settings?accountId=account-other', undefined],
+      ['PUT', '/api/nen/lifetime-milestones', { accountId: 'account-other', milestones: [] }],
+    ] as const) {
+      const response = await json(harness('owner'), method, path, body);
+      expect(response.status).toBe(403);
+      expect(response.body.code).toBe('FEATURE_UNAVAILABLE');
+    }
+  });
+});
+
 describe('GET /api/nen/rank-settings', () => {
   it('初期の4ランク・4節目と、ランクごとの会員数を返す', async () => {
     const { status, body } = await json(harness('staff'), 'GET', `/api/nen/rank-settings?accountId=${ACCOUNT}`);

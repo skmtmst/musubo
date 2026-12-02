@@ -354,7 +354,7 @@ export default function RankSettingsV8({
   if (settings.ranks.length === 0) return <SaveErrorScope errors={saveErrors}>
     {error ? <Notice tone="danger">{error}</Notice> : null}
     <ListState kind="empty" title="ランクは未設定です" description="初期ランクを作成してから、内容を変更できます。" action={
-      <Button variant="primary" onClick={() => void initialize()} busy={busy} busyLabel="作成中…" lockedReason={readonly ? '閲覧のみのため、管理者に頼んでください。' : undefined}>初期ランクを作る</Button>
+      <Button variant="primary" onClick={() => void initialize()} busy={busy} busyLabel="作成中…" lockedReason={readonly ? '閲覧のみのため、オーナーまたは管理者に頼んでください。' : undefined}>初期ランクを作る</Button>
     } />
   </SaveErrorScope>
 
@@ -390,13 +390,11 @@ export default function RankSettingsV8({
               {rules?.syncStatus === 'synced' && rules.syncedAt ? `最後に送った日時 ${shortDateTime(rules.syncedAt)}` : rules?.syncStatus === 'failed' ? rules.syncError ?? '理由は記録されていません' : 'まだECへ送っていません'}
             </span>
           </div>
-          {readonly ? null : (
-            <div className={styles.syncAction}>
-              <Button variant="secondary" onClick={() => resync()} disabled={busy || dirty} busy={Boolean(busy)} busyLabel="処理中…">
+          <div className={styles.syncAction}>
+              <Button lockedReason={readonly ? '閲覧のみのため、オーナーまたは管理者に頼んでください。' : undefined} variant="secondary" onClick={() => resync()} disabled={busy || dirty} busy={Boolean(busy)} busyLabel="処理中…">
                 <RefreshCw size={16} aria-hidden="true" />もう一度同期
               </Button>
             </div>
-          )}
         </Card>}>
         <div className={styles.rankMain}>
           <Card layout="vertical" padding="spacious" surface="standard" spacing="normal" aria-labelledby="nen-rank-rules">
@@ -451,9 +449,10 @@ export default function RankSettingsV8({
                     <RowActions
                       subjectName={`ランク「${label}」`}
                       menuItems={row.tagId ? [{ id: 'tag', label: 'タグを開く', external: false, href: `/tags/edit?id=${encodeURIComponent(row.tagId ?? '')}`, onSelect: () => router.push(`/tags/edit?id=${encodeURIComponent(row.tagId ?? '')}`) }] : []}
-                      destructiveItem={readonly ? undefined : {
+                      destructiveItem={{
                         id: 'delete',
                         label: 'ランクを削除する',
+                        lockedReason: readonly ? '閲覧のみのため、オーナーまたは管理者に頼んでください。' : undefined,
                         disabled: isBase || busy,
                         disabledReason: isBase ? 'いちばん下のランクは消せません' : undefined,
                         onSelect: () => askRemove(index),
@@ -463,25 +462,21 @@ export default function RankSettingsV8({
                 </div>
               )
             })}
-            {readonly ? null : (
-              <div className={styles.addRow}>
-                <Button variant="secondary" onClick={add} disabled={drafts.length >= MAX_RANKS}>
+            <div className={styles.addRow}>
+                <Button lockedReason={readonly ? '閲覧のみのため、オーナーまたは管理者に頼んでください。' : undefined} variant="secondary" onClick={add} disabled={drafts.length >= MAX_RANKS}>
                   <Plus size={16} aria-hidden="true" />ランクを足す
                 </Button>
               </div>
-            )}
           </Card>
         </div>
       </DetailColumns>
 
-      {readonly ? null : (
-        <div className={styles.saveRow}>
-          <Button variant="secondary" onClick={cancel} disabled={busy || !dirty} title={busy ? '処理しています' : !dirty ? '変更がありません' : undefined}>キャンセル</Button>
-          <Button variant="primary" onClick={() => (conflict ? setComparing(true) : void save())} disabled={busy || (!dirty && !missingTags)} title={busy ? '処理しています' : !dirty && !missingTags ? '変更がありません' : undefined} busy={Boolean(busy)} busyLabel="処理中…">
+      <div className={styles.saveRow}>
+          <Button lockedReason={readonly ? '閲覧のみのため、オーナーまたは管理者に頼んでください。' : undefined} variant="secondary" onClick={cancel} disabled={busy || !dirty} title={busy ? '処理しています' : !dirty ? '変更がありません' : undefined}>キャンセル</Button>
+          <Button lockedReason={readonly ? '閲覧のみのため、オーナーまたは管理者に頼んでください。' : undefined} variant="primary" onClick={() => (conflict ? setComparing(true) : void save())} disabled={busy || (!dirty && !missingTags)} title={busy ? '処理しています' : !dirty && !missingTags ? '変更がありません' : undefined} busy={Boolean(busy)} busyLabel="処理中…">
             <Check size={16} aria-hidden="true" />{conflict ? '比べてから保存' : '保存して EC へ同期'}
           </Button>
         </div>
-      )}
 
       <UnsavedLeaveDialog open={leaveTarget !== null} subject="ランク設定への変更" onConfirm={confirmLeave} onCancel={cancelLeave} />
 

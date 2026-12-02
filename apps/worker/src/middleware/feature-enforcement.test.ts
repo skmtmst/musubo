@@ -155,6 +155,24 @@ describe('featureEnforcementMiddleware', () => {
     expect((await app.request(`${path}?accountId=account-1`, {}, env)).status).toBe(403);
   });
 
+  test('未登録の旧アカウントは既定の会員機能を使える', async () => {
+    mocks.getAccountSetting.mockImplementation(async (_db, _id, key) => key === 'feature.specialized.catalog' ? null : JSON.stringify({ enabled: true }));
+    expect((await testApp().app.request('/api/nen/members?accountId=account-1', {}, env)).status).toBe(200);
+  });
+
+  test.each([
+    ['/api/nen/members?account_id=account-1&accountId=account-2', undefined],
+    ['/api/nen/members?accountId=account-1&accountId=account-2', undefined],
+    ['/api/nen/rank-settings/initialize', { account_id: 'account-1', accountId: 'account-2' }],
+    ['/api/nen/rank-settings/initialize?account_id=account-1', { accountId: 'account-2' }],
+  ])('異なるアカウント指定を拒否する %s', async (path, body) => {
+    const { app, handler } = testApp();
+    const response = await app.request(path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}, env);
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ code: 'LINE_ACCOUNT_MISMATCH' });
+    expect(handler).not.toHaveBeenCalled();
+  });
+
   test('EC機能オフの店では初期ランクを作れない', async () => {
     mocks.getAccountSetting.mockImplementation(async (_db, _id, key) => key === 'feature.specialized.catalog' ? null : JSON.stringify({ enabled: false }));
     const { app, handler } = testApp();

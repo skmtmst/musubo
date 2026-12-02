@@ -11,7 +11,6 @@
  */
 
 import { useState, type ReactNode } from 'react'
-import { useAccountStyle } from '@/hooks/use-account-style'
 import { Download, History, CircleHelp, Undo2 } from 'lucide-react'
 import { ListPage } from '@/components/templates'
 import Button from '@/components/shared/button'
@@ -21,7 +20,7 @@ import ListState from '@/components/shared/list-state'
 import { Tabs } from '@/components/shared/tabs'
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import { usePageCrumbs } from '@/components/shell/page-chrome'
-import { useStaffRole, canManageRole } from '@/lib/staff-role'
+import { useStaffRole, canAdministerRole } from '@/lib/staff-role'
 import { formatNumber } from '@/lib/format'
 import { nenRanksApi, type NenMemberRow, type NenRankSettingsData } from '@/lib/nen-ranks-api'
 import MembersListV8 from './list'
@@ -61,10 +60,7 @@ export default function MembersV8({
   onChangeTab: (next: MemberTab) => void
 }) {
   const role = useStaffRole()
-  const readonly = !canManageRole(role)
-  const profile = useAccountStyle(accountId)
-  const ecAvailable = profile.status === 'ready' && !profile.stale
-    && profile.data?.style === 'ec' && profile.data.styleSelected === true
+  const readonly = !canAdministerRole(role)
   /* ★V8 の上の帯は「ホーム › 会員」。画面名は枠が付ける。 */
   usePageCrumbs([{ label: 'ホーム', href: '/' }])
 
@@ -80,11 +76,11 @@ export default function MembersV8({
         { label: '会員一覧', count: kpis?.members, current: tab === 'members', onClick: () => onChangeTab('members') },
         { label: 'ランク設定', current: tab === 'ranks', onClick: () => onChangeTab('ranks') },
         { label: 'ライフタイム', current: tab === 'lifetime', onClick: () => onChangeTab('lifetime') },
-        ...(ecAvailable ? [{ label: 'ECとの照合', href: '/ec-commerce/identity-candidates' }] : []),
+        ...(accountId && status === 'ready' ? [{ label: 'ECとの照合', href: '/ec-commerce/identity-candidates' }] : []),
       ]}
     />
     {readonly ? (
-      <div className={styles.viewerBand}><ReadOnlyNotice role="status">閲覧のみで見ています。ランクや節目を変える操作は管理者に頼んでください。</ReadOnlyNotice></div>
+      <div className={styles.viewerBand}><ReadOnlyNotice role="status">閲覧のみで見ています。ランクや節目を変える操作はオーナーまたは管理者に頼んでください。</ReadOnlyNotice></div>
     ) : null}
     {tab === 'ranks' ? topBand : null}
   </>

@@ -24,3 +24,12 @@ export async function bodyAccountIds(c: Context<Env>): Promise<string[]> {
   }
   return [];
 }
+
+/** 単一アカウント指定の別名をすべて集める。 */
+export async function bodySingleAccountIds(c: Context<Env>): Promise<string[]> {
+  if (!c.req.header('content-type')?.toLowerCase().includes('application/json')) return [];
+  try {
+    const body = await c.req.raw.clone().json() as Record<string, unknown>;
+    return ACCOUNT_KEYS.flatMap((key) => typeof body?.[key] === 'string' && (body[key] as string).trim() ? [(body[key] as string).trim()] : []);
+  } catch { return []; }
+}
