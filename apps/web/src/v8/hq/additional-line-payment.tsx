@@ -81,7 +81,7 @@ export default function AdditionalLinePayment({ addition, state, onRefresh, onRe
           <div role="status" aria-live="polite">
             {view === 'processing' ? <div className={styles.paymentStatus}>
               <LoaderCircle size={20} className={styles.paymentSpinner} aria-hidden="true" />
-              <div><strong>{titles.processing}</strong><p>終わると自動で次へ進みます。</p></div>
+              <div><strong>{titles.processing}</strong><p className="text-body">終わると自動で次へ進みます。</p></div>
             </div> : view === 'failed' ? <Notice tone="danger">{titles.failed}</Notice>
               : <StatusBadge dot={false} tone={view === 'expired' ? 'warning' : 'neutral'}>{view === 'expired' ? '期限切れ' : 'お支払い待ち'}</StatusBadge>}
           </div>

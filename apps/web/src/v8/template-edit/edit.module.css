@@ -212,7 +212,7 @@
 .composerFooterActions { display: flex; gap: var(--tpl-msg-composer-drawer-actions-gap); }
 @media (width < 1152px) { .composerSplit { grid-template-columns: minmax(0, 1fr); } .composerSide { display: none; } }
 
-.composerFooter > :first-child { flex: 1 1 0; min-inline-size: max-content; }
+.composerFooter > :first-child { flex: 1 1 0; min-inline-size: min(max-content, 100%); max-inline-size: 100%; }
 .composerFooter::after { content: ''; flex: 1; }
 
 .composerTitleAccessories { display: flex; align-items: center; gap: var(--tpl-msg-composer-gap-s); }

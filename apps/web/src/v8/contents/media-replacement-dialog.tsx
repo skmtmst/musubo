@@ -265,8 +265,8 @@ export default function MediaReplacementDialog({
             <ul className="max-h-64 space-y-2 overflow-y-auto">
               {impact.references.map((reference, index) => (
                 <li key={`${reference.kind}-${index}`} className="border-hairline rounded-control border p-3 text-xs">
-                  <p className="text-ink font-semibold">{referenceKindText(reference.kind)}「{referenceNameText(reference)}」</p>
-                  <p className={reference.replaceable ? 'text-success mt-1' : 'text-danger mt-1'}>
+                  <p className="text-xs text-ink font-semibold">{referenceKindText(reference.kind)}「{referenceNameText(reference)}」</p>
+                  <p className={reference.replaceable ? 'text-xs text-success mt-1' : 'text-xs text-danger mt-1'}>
                     {reference.replaceable ? '差し替えられます' : reference.reason || 'この画面からは差し替えられません'}
                   </p>
                 </li>

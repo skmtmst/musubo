@@ -146,7 +146,7 @@ const RULE_TYPE_LABEL: Record<string, string> = Object.assign(Object.create(null
 
 /* 編集画面で扱えない子処理は読み取り専用で残す。消さない。 */
 function readonlyStepSummary(step: CommonActionStep): string {
-  const label = knownValue(ACTION_LABELS, step.type, step.type)
+  const label = knownValue(ACTION_LABELS, step.type, 'この手順の種類は表示できません')
   if (step.type === 'wait') {
     return automationWaitLabel(step.params)
   }
@@ -231,7 +231,7 @@ export default function BranchEditors({
                 </div>
               ) : (
                 <p key={`${step.id}-rule-${ruleIndex}`} className="text-ink-secondary text-sm">
-                  条件{ruleIndex + 1}（{knownValue(RULE_TYPE_LABEL, rule.type, rule.type)}。ここでは変えられません）
+                  条件{ruleIndex + 1}（{knownValue(RULE_TYPE_LABEL, rule.type, 'この条件の種類は表示できません')}。ここでは変えられません）
                 </p>
               ))}
               <Button onClick={() => onUpdate(step.id, { kind: 'ruleAdd' })}>条件を足す</Button>

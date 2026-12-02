@@ -13,8 +13,8 @@ it.each(['toString', 'constructor', '__proto__'])('未対応の処理と条件 %
     then: [{ id: 'child', type, params: { preserved: '保持する値' }, onFailure: 'stop' }], else: [],
   } } as unknown as CommonActionStep
   render(<BranchEditors steps={[branch]} resources={resources} onUpdate={vi.fn()} onRemove={vi.fn()} />)
-  expect(screen.getByText(`条件1（${type}。ここでは変えられません）`)).toBeTruthy()
-  expect(screen.getByText(`「${type}」`)).toBeTruthy()
+  expect(screen.getByText('条件1（この条件の種類は表示できません。ここでは変えられません）')).toBeTruthy()
+  expect(screen.getByText('「この手順の種類は表示できません」')).toBeTruthy()
   expect(ACTION_LABELS[type] ?? '処理').toBe('処理')
 })
 

@@ -1,4 +1,5 @@
 'use client'
+import { knownValue } from '@/lib/known-value'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
@@ -176,8 +177,8 @@ export default function SnsSettingsPage() {
   const confirmScope = useRef(accountScope.current)
   const flash = searchParams.get('instagram') === 'failed' && searchParams.get('instagram_code') === 'instagram_account_other_organization'
     ? ACCOUNT_OTHER_ORGANIZATION
-    : FLASH[searchParams.get('instagram') ?? ''] ?? null
-  const googleFlash = GOOGLE_FLASH[searchParams.get('google') ?? ''] ?? (searchParams.has('google') ? { tone: 'danger' as const, text: 'Googleとの接続に失敗しました。もう一度お試しください。' } : null)
+    : searchParams.has('instagram') ? knownValue(FLASH, searchParams.get('instagram') ?? '', { tone: 'danger', text: 'Instagramとの接続を確認できませんでした。もう一度お試しください。' }) : null
+  const googleFlash = searchParams.has('google') ? knownValue(GOOGLE_FLASH, searchParams.get('google') ?? '', { tone: 'danger', text: 'Googleとの接続に失敗しました。もう一度お試しください。' }) : null
 
   useEffect(() => {
     if (!returnedAccountId || accountId !== returnedAccountId) return
@@ -577,8 +578,8 @@ export default function SnsSettingsPage() {
 
   /* 札そのものではなく、共通部品 StatusBadge へ渡す状態の値（文言と色）だけを選ぶ。
      札の見た目は StatusBadge が持ち、この画面では作らない。 */
-  const googleStatusLabel = visibleGoogleError || !visibleGoogle ? null : GOOGLE_CONNECTION_STATUS[visibleGoogle.connection.status] ?? GOOGLE_CONNECTION_STATUS.disconnected
-  const igStatusLabel = igState ? INSTAGRAM_CONNECTION_STATUS[igState] : null
+  const googleStatusLabel = visibleGoogleError || !visibleGoogle ? null : knownValue<{ label: string; tone: 'success' | 'neutral' | 'danger' }>(GOOGLE_CONNECTION_STATUS, visibleGoogle.connection.status, { label: '状態を確認できません', tone: 'neutral' })
+  const igStatusLabel = igState ? knownValue<{ label: string; tone: 'success' | 'neutral' | 'danger' }>(INSTAGRAM_CONNECTION_STATUS, igState, { label: '状態を確認できません', tone: 'neutral' }) : null
 
   return (
     <SaveErrorScope errors={saveErrors}><SettingsPage

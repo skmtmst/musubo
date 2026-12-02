@@ -38,7 +38,7 @@
 .side { display: flex; flex-direction: column; gap: var(--tpl-eds-aside-gap); width: 100%; }
 .sideHead { display: flex; align-items: center; gap: var(--tpl-eds-field-gap); }
 .sideTitle { margin: 0; color: var(--color-ink); font-size: var(--tpl-card-title-size); font-weight: 600; line-height: var(--tpl-eds-side-title-lh); }
-.count { display: flex; align-items: flex-end; gap: var(--tpl-eds-count-gap); margin: 0; }
+.count { display: flex; align-items: flex-end; gap: var(--tpl-eds-count-gap); margin: 0; font-size: var(--text-body); }
 .countNum { color: var(--color-ink); font-size: var(--tpl-eds-count-size); font-weight: 700; line-height: var(--tpl-eds-count-lh); }
 .countUnit { color: var(--color-ink-secondary); font-size: var(--text-body); line-height: normal; }
 .countNote { margin: 0; color: var(--color-ink-faint); font-size: var(--text-micro); line-height: var(--tpl-eds-hint-lh); }

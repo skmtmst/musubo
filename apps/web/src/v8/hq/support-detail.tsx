@@ -352,7 +352,7 @@ function HqSupportDetailInner({ queryId }: { queryId: string | null }) {
                 <Button onClick={() => void loadAux()} disabled={auxLoading} busy={auxLoading} busyLabel="読み込み中…">もう一度読み込む</Button>
               </div>
             ) : Array.isArray(history) && history.length === 0 ? (
-              <p>まだ問い合わせはありません。</p>
+              <p className="text-body">まだ問い合わせはありません。</p>
             ) : null}
           </CreateSummaryCard>
         </aside> : null}

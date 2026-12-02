@@ -531,7 +531,7 @@ export default function MarksTab({ accountId, canEdit, host, explanation = false
       </KpiBand>}
 
       {!explanation ? <div className={styles.infoRow}>
-        <p className={styles.readonlyBand}>
+        <p className={`${styles.readonlyBand} text-label`}>
           <Info className={styles.readonlyIcon} aria-hidden="true" />
           対応マークは、受信箱で「未対応・対応中・対応済み・保留」を見分ける印です。新しいメッセージが来たら自動で変える、などのきまりを付けられます。
         </p>

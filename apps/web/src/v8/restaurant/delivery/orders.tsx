@@ -1,4 +1,5 @@
 'use client'
+import { knownValue } from '@/lib/known-value'
 
 /*
  * ★V8 デリバリー受注・注文一覧（板 `kDQHr`）。
@@ -107,9 +108,9 @@ const URGENCY_ICONS: Record<DeliveryUrgency, LucideIcon | null> = {
  * 読み違えない名前にしている。
  */
 export function UrgencyMark({ urgency }: { urgency: DeliveryUrgency }) {
-  const Icon = URGENCY_ICONS[urgency]
+  const Icon = knownValue<LucideIcon | null>(URGENCY_ICONS, urgency, null)
   return (
-    <StatusBadge tone={URGENCY_TONES[urgency]} size="delivery" dot={false}>
+    <StatusBadge tone={knownValue(URGENCY_TONES, urgency, 'neutral')} size="delivery" dot={false}>
       {Icon ? <Icon size={16} aria-hidden="true" /> : null}
       {urgencyLabel(urgency)}
     </StatusBadge>
@@ -185,7 +186,7 @@ function ServiceCard({
   onStop: (service: DeliveryService) => void
   onResume: (service: DeliveryService) => void
 }) {
-  const label = state.label || DELIVERY_SERVICE_LABELS[state.service]
+  const label = state.label || knownValue(DELIVERY_SERVICE_LABELS, state.service, 'サービスを確認できません')
   const preparing = state.service === 'ubereats'
   const connectionStatus = unavailable ? null : preparing ? uberConnectionStatus : state.connectionStatus
   const stopped = state.intakeStatus === 'stopped'
@@ -200,7 +201,7 @@ function ServiceCard({
       {/* 1段目：印・名前・操作。2段目：札・数。狭い幅でも札と数が重ならないよう、2段に分ける。 */}
       <div className={styles.serviceTop}>
         <span className={styles.serviceMark} aria-hidden="true">
-          {SERVICE_MARKS[state.service]}
+          {knownValue(SERVICE_MARKS, state.service, '')}
         </span>
         <span className={styles.serviceName}>{label}</span>
         <span className={styles.spacer} />
@@ -235,12 +236,12 @@ function ServiceCard({
       </div>
       <div className={styles.serviceBottom}>
         <span className={styles.serviceBadges}>
-          <StatusBadge tone={connectionStatus ? CONNECTION_TONES[connectionStatus] : 'neutral'} size="delivery">
-            {connectionStatus ? CONNECTION_LABELS[connectionStatus] : '接続未確認'}
+          <StatusBadge tone={connectionStatus ? knownValue(CONNECTION_TONES, connectionStatus, 'neutral') : 'neutral'} size="delivery">
+            {connectionStatus ? knownValue(CONNECTION_LABELS, connectionStatus, '接続を確認できません') : '接続未確認'}
           </StatusBadge>
           {!unavailable && (preparing || connectionStatus === 'connected') ? <span title={preparing ? undefined : stopNote}>
-            <StatusBadge tone={preparing ? 'neutral' : INTAKE_TONES[state.intakeStatus]} size="delivery">
-              {preparing ? PREPARING_WORD : INTAKE_LABELS[state.intakeStatus]}
+            <StatusBadge tone={preparing ? 'neutral' : knownValue(INTAKE_TONES, state.intakeStatus, 'neutral')} size="delivery">
+              {preparing ? PREPARING_WORD : knownValue(INTAKE_LABELS, state.intakeStatus, '受付状態を確認できません')}
             </StatusBadge>
           </span> : null}
         </span>
@@ -318,8 +319,8 @@ function OrderRow({
       </Td>
       <Td>
         {/* サービス札（kDQHr `jrPce` ほか）は点なしの丸い札。状態札とは違い点を出さない。 */}
-        <StatusBadge tone={SERVICE_TONES[order.service]} size="compact" dot={false}>
-          {order.serviceLabel || DELIVERY_SERVICE_LABELS[order.service]}
+        <StatusBadge tone={knownValue(SERVICE_TONES, order.service, 'neutral')} size="compact" dot={false}>
+          {order.serviceLabel || knownValue(DELIVERY_SERVICE_LABELS, order.service, 'サービスを確認できません')}
         </StatusBadge>
       </Td>
       <Td grow>
@@ -339,7 +340,7 @@ function OrderRow({
         </span>
       </Td>
       <Td>
-        <StatusBadge tone={STATUS_TONES[order.status]} size="delivery">
+        <StatusBadge tone={knownValue(STATUS_TONES, order.status, 'neutral')} size="delivery">
           {order.statusLabel || DASH}
         </StatusBadge>
       </Td>

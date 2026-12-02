@@ -189,7 +189,7 @@ export default function FriendsV8({ accountId }: { accountId: string }) {
             ? (daysList === null
               ? <ListState kind="error" description="日ごとの集計データを読み込めませんでした。" onRetry={state.retry} />
               : <DailyBars days={daysList} campaigns={campaignsList} selected={selectedDate} onSelect={setSelectedDate} />)
-            : <div className={styles.emptyChart} role="status"><p>{reasonShownInBanner ? (knownValue(METRIC_STATE_TEXT, overview.state, '未取得') || '未取得') : pendingReason}</p>{overview.state === 'pending' ? <p>日ごとの集計は数分ごとに自動で更新されます。しばらくしても変わらないときは、時間をおいて開き直してください。</p> : null}</div>}
+            : <div className={styles.emptyChart} role="status"><p className="text-caption">{reasonShownInBanner ? (knownValue(METRIC_STATE_TEXT, overview.state, '未取得') || '未取得') : pendingReason}</p>{overview.state === 'pending' ? <p>日ごとの集計は数分ごとに自動で更新されます。しばらくしても変わらないときは、時間をおいて開き直してください。</p> : null}</div>}
           {daysShown && daysList !== null && (selectedDay || campaignsList.length > 0) ? <div className={styles.notes}>
             {selectedDay ? <p className={styles.note}><i data-kind="selected" aria-hidden="true" />{`${shortDate(selectedDay.date)}${selectedWeekday ? `（${selectedWeekday}）` : ''} 増加 ${safeDayNumber(selectedDay.added)} 人・減少 ${safeDayNumber(selectedDay.removed)} 人・差し引き ${safeDayNumber(selectedDay.net)} 人`}</p> : null}
             {campaignsList.map((item) => <p key={item.id} className={styles.note}><BarChartEventMark tone={item.kind} />{`${shortDate(item.date)} ${item.kind === 'scenario' ? 'シナリオを始めた' : '一斉配信'}「${item.name}」`}</p>)}

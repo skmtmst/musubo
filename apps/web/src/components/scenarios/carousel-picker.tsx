@@ -5,6 +5,7 @@ import TextLink from '@/components/shared/text-link'
 import Select from '@/components/shared/select'
 import { scenarioReferenceData } from './scenario-reference-data'
 import Button from '@/components/shared/button'
+import Notice from '@/components/shared/notice'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
 
@@ -127,7 +128,7 @@ export default function CarouselPicker({ value, onChange, accountId }: CarouselP
     return <p className="text-ink-faint py-6 text-center text-sm">読み込み中…</p>
   }
 
-  if (error) return <div role="alert">カルーセルを読み込めませんでした。<Button onClick={() => setRetry(value => value + 1)}>もう一度読み込む</Button></div>
+  if (error) return <Notice tone="danger" action={<Button size="compact" onClick={() => setRetry(value => value + 1)}>もう一度読み込む</Button>}>カルーセルを読み込めませんでした。</Notice>
 
   if (items.length === 0) {
     return (

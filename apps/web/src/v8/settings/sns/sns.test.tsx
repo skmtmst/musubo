@@ -1092,3 +1092,10 @@ describe('Instagram のログインから戻ったときの帯', () => {
 })
 
 afterEach(() => { verifiedStaffRole(null) })
+
+it.each(['toString', 'constructor', '__proto__'])('未知のSNS接続の戻り値 %s は決まった案内を出す', async code => {
+  fixture.search.value = `instagram=${code}&google=${code}`
+  setup('disconnected')
+  expect(await screen.findByText('Instagramとの接続を確認できませんでした。もう一度お試しください。')).toBeTruthy()
+  expect(screen.getByText('Googleとの接続に失敗しました。もう一度お試しください。')).toBeTruthy()
+})

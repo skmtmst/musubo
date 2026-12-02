@@ -173,11 +173,11 @@ export function GuideFirstMessage({ accountId, accountName, step, total, onRecei
         </dl>
         <div className={styles.testStatus} data-tone={message.tone} role="status">
           <strong>{message.title}</strong>
-          {message.detail ? <p>{message.detail}</p> : null}
+          {message.detail ? <p className="text-caption">{message.detail}</p> : null}
         </div>
         {messageStatus === 'identity_required' && verificationUrl ? <div className={styles.testVerification}>
           {qr ? <img src={qr} alt="本人確認用のQRコード" width={144} height={144} /> : null}
-          <p>スマホでQRコードを読み取るか、お店のLINEを開いて、トークに表示された確認メッセージを送ってください。</p>
+          <p className="text-body">スマホでQRコードを読み取るか、お店のLINEを開いて、トークに表示された確認メッセージを送ってください。</p>
         </div> : null}
       </div>
     </Dialog>

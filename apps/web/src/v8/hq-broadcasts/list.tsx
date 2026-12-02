@@ -41,7 +41,7 @@ import { RowActions } from '@/components/shared/row-actions';
 import { usePageTitle } from '@/components/shell/page-chrome';
 import { formatNumber } from '@/lib/format';
 import { hqBroadcastsApi } from '@/lib/hq-broadcasts-api';
-import { failedCount, runBadge, sendTotals } from './model';
+import { failedCount, runBadge, sendTotals, unknownCount } from './model';
 import styles from '../broadcasts/list.module.css'
 import { emptyValue } from '@/components/shared/empty-value';
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors';
@@ -71,7 +71,7 @@ function statusKeyOf(run: HqBroadcastRun): Exclude<StatusKey, 'all'> | null {
   if (label === '下書き') return 'draft'
   if (label === '予約中' || label === '送っています') return 'scheduled'
   if (label === '送信済み' || label === '一部失敗') return 'sent'
-  if (label === '失敗あり') return 'error'
+  if (label === '失敗あり' || label === '確認が必要') return 'error'
   return null
 }
 
@@ -218,9 +218,10 @@ export default function HqBroadcastList() {
   const ready = !loading && !error && runs !== null
   const listFailed = Boolean(error) && runs === null
   const kpiFallback = listFailed ? '読み込めませんでした' : emptyValue('unknown')
-  const sentRuns = all.filter((run) => statusKeyOf(run) === 'sent')
-  const delivered = sentRuns.reduce((sum, run) => sum + run.targets.filter((t) => !t.excluded).reduce((s, t) => s + t.successCount, 0), 0)
+  const delivered = all.reduce((sum, run) => sum + run.targets.filter((t) => !t.excluded).reduce((s, t) => s + (t.successCount ?? 0), 0), 0)
+  const unknownPeople = all.reduce((sum, run) => sum + run.targets.filter((t) => !t.excluded).reduce((s, t) => s + unknownCount(t), 0), 0)
   const failedStores = all.reduce((sum, run) => sum + run.targets.filter((t) => !t.excluded && (t.status === 'failed' || failedCount(t) > 0)).length, 0)
+  const unknownStores = all.reduce((sum, run) => sum + run.targets.filter((t) => !t.excluded && (t.status === 'needs_confirmation' || unknownCount(t) > 0)).length, 0)
   /*
    * 平均の開封率（4つ目）：送った配信の開いた人の合計÷届いた人の合計。開いた数を数えていない
    * アカウントが1つでもあれば出さない（「—」）。一覧に送った日が無いので「過去28日」ではなく送った配信全体。
@@ -232,8 +233,8 @@ export default function HqBroadcastList() {
   const openRate = openKnown && openReached > 0 ? Math.round((sentTargets.reduce((sum, t) => sum + (t.openedCount ?? 0), 0) / openReached) * 1000) / 10 : null
   const kpis = [
     { key: 'scheduled', title: '予約中', icon: CalendarClock, value: ready ? counts.scheduled : null, unit: '件', detail: ready ? `下書き ${formatNumber(counts.draft)}件` : kpiFallback },
-    { key: 'sent', title: '送った配信', icon: Send, value: ready ? counts.sent : null, unit: '件', detail: ready ? `${formatNumber(delivered)}人に届いた` : kpiFallback },
-    { key: 'error', title: 'エラー', icon: AlertCircle, value: ready ? counts.error : null, unit: '件', detail: ready ? `失敗したアカウント ${formatNumber(failedStores)}件` : kpiFallback },
+    { key: 'sent', title: '送った配信', icon: Send, value: ready ? counts.sent : null, unit: '件', detail: ready ? `${formatNumber(delivered)}人に届いた${unknownPeople > 0 ? `・確認が必要 ${formatNumber(unknownPeople)}人` : ''}` : kpiFallback },
+    { key: 'error', title: 'エラー', icon: AlertCircle, value: ready ? counts.error : null, unit: '件', detail: ready ? `失敗したアカウント ${formatNumber(failedStores)}件${unknownStores > 0 ? `・確認が必要 ${formatNumber(unknownStores)}件` : ''}` : kpiFallback },
     { key: 'open', title: '平均の開封率', icon: MailOpen, value: ready ? openRate : null, unit: '%', detail: ready ? (openRate == null ? 'まだ数えていません' : '送った配信の合計') : kpiFallback },
   ]
 
@@ -414,6 +415,7 @@ export default function HqBroadcastList() {
             const href = `/hq/broadcasts/detail?id=${encodeURIComponent(run.id)}`
             const stores = run.status === 'prepared' ? `${formatNumber(totals.sendStores)} アカウント（外す ${formatNumber(totals.skipStores)}）` : `${formatNumber(live.length)} アカウント`
             const reached = live.reduce((sum, t) => sum + t.successCount, 0)
+            const unknownStores = live.filter((t) => t.status === 'needs_confirmation' || unknownCount(t) > 0).length
             const failed = live.filter((t) => t.status === 'failed' || failedCount(t) > 0).length
             const sent = statusKeyOf(run) === 'sent' || statusKeyOf(run) === 'error'
             return (
@@ -439,7 +441,14 @@ export default function HqBroadcastList() {
                   {sent ? (
                     <>
                       <span className={styles.resultMain}>{`${formatNumber(reached)} 人に届いた`}</span>
-                      {failed > 0 ? <span className={styles.cellSub}>{`失敗したアカウント ${formatNumber(failed)}`}</span> : rateLine(live, reached) ? <span className={styles.cellSub}>{rateLine(live, reached)}</span> : null}
+                      {unknownStores > 0 || failed > 0 ? (
+                        <span className={styles.cellSub}>
+                          {[
+                            unknownStores > 0 ? `確認が必要なアカウント ${formatNumber(unknownStores)}` : '',
+                            failed > 0 ? `失敗したアカウント ${formatNumber(failed)}` : '',
+                          ].filter(Boolean).join('・')}
+                        </span>
+                      ) : rateLine(live, reached) ? <span className={styles.cellSub}>{rateLine(live, reached)}</span> : null}
                     </>
                   ) : <span className={styles.cellMain}>{emptyValue('unknown')}</span>}
                 </Td>}

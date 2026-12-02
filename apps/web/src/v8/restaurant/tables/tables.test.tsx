@@ -133,25 +133,25 @@ describe('BERxg 座席・卓管理', () => {
       return {success:true,data:{id:second.id}}
     })
     render(<TablesPage />)
-    fireEvent.keyDown(await screen.findByRole('button',{name:first.label}),{key:'ArrowRight'})
+    fireEvent.keyDown(await screen.findByRole('button',{name:`${first.label}・${first.max_capacity}人卓`}),{key:'ArrowRight'})
     if(operation==='追加'){
       fireEvent.click(screen.getByRole('button',{name:'卓を作る'}))
       fireEvent.change(screen.getByLabelText('卓番'),{target:{value:'T9'}})
       fireEvent.change(screen.getByLabelText('表示名'),{target:{value:'新しい卓'}})
       fireEvent.click(within(screen.getByRole('dialog',{name:'卓を作る'})).getByRole('button',{name:'卓を作る'}))
       expect(await screen.findByText('T9 · 新しい卓')).toBeTruthy()
-      expect(await screen.findByRole('button',{name:'新しい卓'})).toBeTruthy()
+      expect(await screen.findByRole('button',{name:`新しい卓・${first.max_capacity}人卓`})).toBeTruthy()
     }else{
       const row=screen.getByText('T2 · 奥の卓').closest('li')!
       fireEvent.click(within(row).getByRole('button',{name:'T2・奥の卓のその他操作'}))
       fireEvent.click(screen.getByRole('menuitem',{name:'削除'}))
       fireEvent.click(screen.getByRole('button',{name:'削除する'}))
       await waitFor(()=>expect(screen.queryByText('T2 · 奥の卓')).toBeNull())
-      expect(screen.queryByRole('button',{name:second.label})).toBeNull()
+      expect(screen.queryByRole('button',{name:new RegExp(`^${second.label}`)})).toBeNull()
       expect(screen.queryByRole('button',{name:second.id})).toBeNull()
     }
     await waitFor(()=>expect(screen.queryByText('座席図を読み込み中です。')).toBeNull())
-    expect(screen.getByRole('button',{name:first.label}).getAttribute('transform')).toContain('translate(60 50)')
+    expect(screen.getByRole('button',{name:`${first.label}・${first.max_capacity}人卓`}).getAttribute('transform')).toContain('translate(60 50)')
     expect(screen.getByText('未保存の変更があります')).toBeTruthy()
   })
   it('卓一覧の横から単一スイッチの窓を開き、版付きで保存できる', async () => {

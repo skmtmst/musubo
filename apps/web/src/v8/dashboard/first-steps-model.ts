@@ -152,7 +152,10 @@ export function useFirstSteps(accountId: string | null, role: string | null, opt
   }
 }
 
-/** 次にやる 1 つ。まだで、行き先があるうちの最初の段。 */
-export function nextFirstStepKey(summary: FirstStepsSummary): string | null {
-  return summary.steps.find((step) => !step.done && step.href)?.key ?? null
+/** 次にやる 1 つ。まだで、行き先があり権限で止められていないうちの最初の段。 */
+export function nextFirstStepKey(
+  summary: FirstStepsSummary,
+  isBlocked?: (step: FirstStepsSummary['steps'][number]) => boolean,
+): string | null {
+  return summary.steps.find((step) => !step.done && step.href && step.state !== 'forbidden' && !isBlocked?.(step))?.key ?? null
 }

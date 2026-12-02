@@ -186,8 +186,8 @@ export function StaffEditModal({
                 ...members.map((m) => ({ ...entityOptionMetadata(m), value: m.id, label: `${m.name}${m.email ? `（${m.email}）` : ''}` })),
               ]}
             /></SaveErrorField>
-            {membersStatus === 'loading' ? <p role="status">ログインユーザーを読み込んでいます。</p> : null}
-            {membersStatus === 'error' ? <><p role="status">ログインユーザーを読み込めませんでした。ほかの項目は編集できます。</p><Button type="button" variant="secondary" onClick={() => setMembersAttempt(value => value + 1)}>ログインユーザーを読み直す</Button></> : null}
+            {membersStatus === 'loading' ? <p className="text-caption" role="status">ログインユーザーを読み込んでいます。</p> : null}
+            {membersStatus === 'error' ? <><p className="text-caption" role="status">ログインユーザーを読み込めませんでした。ほかの項目は編集できます。</p><Button type="button" variant="secondary" onClick={() => setMembersAttempt(value => value + 1)}>ログインユーザーを読み直す</Button></> : null}
           </Field>
           {err && <p className="text-xs text-danger">{err}</p>}
         </div>

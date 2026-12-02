@@ -1,3 +1,4 @@
+import { knownValue } from '@/lib/known-value'
 import { formatYen } from '@line-crm/shared';
 import { formatDurationMinutes } from '@/lib/format-duration'
 import { formatDateTime } from '@/lib/format'
@@ -137,7 +138,7 @@ export const URGENCY_LABELS: Record<DeliveryUrgency, string> = {
 }
 
 export function urgencyLabel(value: DeliveryUrgency): string {
-  return URGENCY_LABELS[value] ?? URGENCY_LABELS.normal
+  return knownValue(URGENCY_LABELS, value, '状態を確認できません')
 }
 
 /** D-3のキャンセル理由。自由文は扱わず、選択肢の符号だけを送る。 */

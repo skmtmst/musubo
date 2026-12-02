@@ -1,4 +1,5 @@
 'use client'
+import { knownValue } from '@/lib/known-value'
 import { lockReason } from '@/components/shared/permission-lock'
 import { DetailContent, DetailField, DetailSection } from '@/components/shared/detail-content'
 
@@ -1033,7 +1034,7 @@ function HistoryTab(props: NenCampaignsListProps & { canEdit: boolean }) {
                       <Td className={styles.colName}><span className={styles.cell} title={delivery.label}>{delivery.label}</span></Td>
                       <Td className={styles.colResult}>
                         <span className={styles.nameStack}>
-                          <Pill tone={tone}>{statusLabel[delivery.status] ?? '状態を確認できません'}</Pill>
+                          <Pill tone={tone}>{knownValue(statusLabel, delivery.status, '状態を確認できません')}</Pill>
                           {delivery.unmetReason ? <span className={styles.subDanger} title={delivery.unmetReason}>{delivery.unmetReason}</span> : null}
                         </span>
                       </Td>
@@ -1055,7 +1056,7 @@ function HistoryTab(props: NenCampaignsListProps & { canEdit: boolean }) {
                                   <Button type="button" variant="primary" disabled={!(reasons[delivery.id] ?? '').trim()} onClick={() => props.onRetryDelivery(delivery.id, delivery.version, reasons[delivery.id] ?? '')}>再送待ちへ戻す</Button>
                                 </span></Field>
                             ) : delivery.status === 'skipped' ? (
-                              <span className={styles.muted}>{skippedNoRetryNote[delivery.unmetReasonCode ?? ''] ?? 'この記録は再送できません。'}</span>
+                              <span className={styles.muted}>{knownValue(skippedNoRetryNote, delivery.unmetReasonCode ?? '', 'この記録は再送できません。')}</span>
                             ) : null}
                           </div>
                         </td>

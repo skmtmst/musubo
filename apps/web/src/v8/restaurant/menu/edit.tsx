@@ -349,7 +349,7 @@ function MenuEditBody() {
             <Field label="保存する状態" help="下書きは、お客さまに見せるメニューには出ません。内容を確かめてから公開できます。">
               <SaveErrorField names={['status', 'draft.status']}><Select aria-label="保存する状態" size="full" value={draft.status} disabled={publishedAfterPartialSave} onChange={(value) => setDraft({ ...draft, status: value === 'active' ? 'active' : 'draft' })} options={[{ value: 'draft', label: '下書き' }, { value: 'active', label: '公開' }]} /></SaveErrorField>
             </Field>
-            {publishedAfterPartialSave ? <p role="status">メニューは公開済みです。状態を変えるには一覧から操作してください。</p> : null}
+            {publishedAfterPartialSave ? <p className="text-body" role="status">メニューは公開済みです。状態を変えるには一覧から操作してください。</p> : null}
           </div> : null
 
   return (

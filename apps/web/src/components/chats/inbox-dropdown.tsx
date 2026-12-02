@@ -258,8 +258,8 @@ export function OperatorDropdown({
           })}
           {unreadUnavailable ? (
             <Notice tone="warn">
-              <p className="font-bold">未読の数をいま数えられません</p>
-              <p className="mt-1">
+              <p className="text-label font-bold">未読の数をいま数えられません</p>
+              <p className="text-label mt-1">
                 担当者は選べます。数だけが取れていないので「—」にしています。0件とは違います。少し待ってからもう一度開いてください。
               </p>
             </Notice>

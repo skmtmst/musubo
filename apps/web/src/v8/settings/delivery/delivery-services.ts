@@ -1,3 +1,4 @@
+import { knownValue } from '@/lib/known-value'
 import type { StatusBadgeTone } from '@/components/shared/status-badge'
 import type { UberConnection, UberConnectionData, UberConnectionStatus } from '@/lib/restaurant-delivery-api'
 
@@ -160,12 +161,12 @@ const UBER_RETURN_NOTE: Record<string, StateNote> = {
 /** 表に無い符号（Uber 側の分類）も、言い方を決めて出す。符号そのものは画面に出さない。 */
 function uberReturnNote(flash: string): StateNote | undefined {
   if (flash === '') return undefined
-  const known = UBER_RETURN_NOTE[flash]
+  const known = Object.prototype.hasOwnProperty.call(UBER_RETURN_NOTE, flash) ? UBER_RETURN_NOTE[flash] : undefined
   if (known) return known
   if (flash.startsWith('error:')) {
     return { text: 'Uber Eats とのつなぎを完了できませんでした。もう一度お試しください。続くときは musubo へお知らせください。', tone: 'danger' }
   }
-  return undefined
+  return { text: 'Uber Eats との接続を確認できませんでした。もう一度お試しください。', tone: 'danger' }
 }
 
 /** 確定した接続状態を、画面の1段ぶんの書き換えへ直す。 */
@@ -197,13 +198,15 @@ export function uberConnectionPatch(connection: UberConnection, flash = ''): Par
       stateNoteTone: 'danger',
     }
   }
-  const note = uberReturnNote(flash) ?? UBER_STATE_NOTE[connection.status]
+  const knownStatus = Object.prototype.hasOwnProperty.call(UBER_DESIGN_STATUS, connection.status)
+  const stateNote = Object.prototype.hasOwnProperty.call(UBER_STATE_NOTE, connection.status) ? UBER_STATE_NOTE[connection.status] : undefined
+  const note = uberReturnNote(flash) ?? stateNote ?? (knownStatus ? undefined : { text: 'Uber Eats の接続状態を確認できません。', tone: 'danger' as const })
   return {
     connectionVersion: connection.version ?? undefined,
     connectionCheckBlocked: false,
     connectionDisconnectBlocked: connection.status === 'expired',
     needsReauthorization: connection.status === 'expired',
-    status: UBER_DESIGN_STATUS[connection.status],
+    status: knownValue(UBER_DESIGN_STATUS, connection.status, 'error'),
     storeName: connection.storeName ?? undefined,
     connectedAt: connection.connectedAt ?? undefined,
     checkedAt: connection.checkedAt ?? undefined,

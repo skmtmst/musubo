@@ -225,6 +225,7 @@
   align-items: center;
   gap: var(--tpl-rt-chip-row-gap);
   margin: 0;
+  font-size: var(--text-caption);
 }
 
 .reviewMetaName {

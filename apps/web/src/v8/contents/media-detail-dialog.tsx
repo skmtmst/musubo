@@ -715,8 +715,8 @@ export default function MediaDetailDialog({
                   const itemKey = `${usage.refKind}:${usage.refId}`
                   return (
                     <li key={`${reference.kind}-${index}`} className="border-hairline rounded-control border p-3 text-xs">
-                      <p className="text-ink font-semibold">{referenceKindText(reference.kind)}「{referenceNameText(reference)}」</p>
-                      <p className="text-ink-faint mt-1">{usageModeText(usage.reference)}</p>
+                      <p className="text-xs text-ink font-semibold">{referenceKindText(reference.kind)}「{referenceNameText(reference)}」</p>
+                      <p className="text-xs text-ink-faint mt-1">{usageModeText(usage.reference)}</p>
                       {canSwitch ? (
                         <div className="mt-2">
                           <SaveErrorField names={["selectValue","select_value"]}><Select
@@ -727,11 +727,11 @@ export default function MediaDetailDialog({
                             disabled={usageSwitching !== null}
                           /></SaveErrorField>
                           {usageSwitching === itemKey ? (
-                            <p className="text-ink-faint mt-1" aria-live="polite">切り替えています…</p>
+                            <p className="text-xs text-ink-faint mt-1" aria-live="polite">切り替えています…</p>
                           ) : null}
                         </div>
                       ) : null}
-                      {reference.href ? <a href={reference.href} className="text-action mt-2 inline-flex font-semibold">ここを開く</a> : <p className="text-ink-faint mt-2">この画面からは開けません</p>}
+                      {reference.href ? <a href={reference.href} className="text-action mt-2 inline-flex font-semibold">ここを開く</a> : <p className="text-xs text-ink-faint mt-2">この画面からは開けません</p>}
                     </li>
                   )
                 })}
@@ -759,16 +759,16 @@ export default function MediaDetailDialog({
               <ul className="mt-3 space-y-2">
                 {impact.versions.map((version) => (
                   <li key={version.versionNo} className="border-hairline rounded-control border p-3 text-xs">
-                    <p className="text-ink font-semibold">
+                    <p className="text-xs text-ink font-semibold">
                       第{version.versionNo}版
                       {version.isCurrent ? '（最新）' : ''}
                       {version.versionNo === 1 ? '（元ファイル）' : ''}
                     </p>
-                    <p className="text-ink-faint mt-1">
+                    <p className="text-xs text-ink-faint mt-1">
                       {formatMediaSize(version.sizeBytes)}・{version.mimeType}・{formatDate(version.createdAt)}
                     </p>
                     {version.changeReason ? (
-                      <p className="text-ink-faint mt-1">変更理由：{version.changeReason}</p>
+                      <p className="text-xs text-ink-faint mt-1">変更理由：{version.changeReason}</p>
                     ) : null}
                     <div className="mt-2">
                       <Button
