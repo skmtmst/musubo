@@ -86,7 +86,7 @@ export function purgeTablesChildFirst(): string[] {
     if (scope.by === 'workflow' || (scope.by === 'lineAccount' && name !== 'line_accounts')) return ['line_accounts'];
     return [];
   };
-  // 所属をたどる親とは別に、版を参照する削除対象を先に消す。
+  // 所属をたどる親とは別に、版や他の削除対象を参照する表を先に消す。
   // 保持対象は含めない。保持行の扱いは別途決めてから追加する。
   const versionDependencies: Record<string, string[]> = {
     automation_runs: ['automation_versions'],

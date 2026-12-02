@@ -43,6 +43,14 @@ function columnsOf(table: string): Set<string> {
 }
 
 describe('保存期限の分類表', () => {
+  it('手渡し記録を特典交換記録より先に消す', () => {
+    const order = purgeTablesChildFirst();
+    const handgifts = order.indexOf('mileage_handgifts');
+    const redemptions = order.indexOf('mileage_redemptions');
+    expect(handgifts).toBeGreaterThanOrEqual(0);
+    expect(redemptions).toBeGreaterThanOrEqual(0);
+    expect(handgifts).toBeLessThan(redemptions);
+  });
   it('同じ表の分類を複数書かない', () => {
     const duplicates = sqlite.prepare(`SELECT key, count(*) AS count FROM json_each(?) GROUP BY key HAVING count(*) > 1 ORDER BY key`);
     expect(duplicates.all('{"same":1,"same":2}')).toEqual([{ key: 'same', count: 2 }]);
