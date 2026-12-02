@@ -1,4 +1,6 @@
 import { logger } from '@line-crm/shared/server';
+import { getAccountSetting } from '@line-crm/db';
+import { specializedCatalog, SPECIALIZED_CATALOG_KEY } from '../routes/feature-settings-definition-is-toggleable.js';
 import {appendFeatureScopeMeta} from './feature-scope-response.js';
 import { ACCOUNT_KEYS, bodyAccountIds } from './feature-body-accounts.js';
 import type { Context, MiddlewareHandler } from 'hono';
@@ -942,6 +944,13 @@ async function enforceAccounts(
       }, 403);
     }
     requestContext = createFeatureAvailabilityRequestContext(scope.accounts);
+  }
+  // 会員の専用機能登録は、EC連携自体の機能設定とは別に判定する。
+  if (/^\/api\/nen\/(?:members|rank-settings|lifetime-milestones)(?:\/|$)/.test(c.req.path)) {
+    const catalogs = await Promise.all(accountIds.map((id) => getAccountSetting(db, id, SPECIALIZED_CATALOG_KEY)));
+    if (catalogs.some((raw) => !specializedCatalog(raw).includes('ec_commerce'))) {
+      return c.json({ success: false, error: 'この機能は使えません', code: 'FEATURE_UNAVAILABLE' }, 403);
+    }
   }
   const states = await Promise.all(accountIds.map(
     (accountId) => accountFeatureAvailability(

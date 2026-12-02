@@ -92,6 +92,12 @@ export default function MembersV8({
   let body: ReactNode
   if (!accountId) {
     body = <ListState kind="empty" title="LINEアカウントを選んでください" description="上のバーから、会員を見るLINEアカウントを選びます。" />
+  } else if (status === 'forbidden') {
+    body = <ListState kind="forbidden" title="この機能は使えません" description="機能の設定または担当者の権限を確認してください。" onRetry={onRetry} />
+  } else if (status === 'error') {
+    body = <ListState kind="error" title="会員情報を読み込めません" onRetry={onRetry} />
+  } else if (status === 'loading') {
+    body = <ListState kind="loading" />
   } else if (tab === 'ranks') {
     body = <RankSettingsV8 accountId={accountId} status={status} settings={settings} onSaved={onSaved} onRetry={onRetry} readonly={readonly} onTopBand={setTopBand} />
   } else if (tab === 'lifetime') {
@@ -107,9 +113,9 @@ export default function MembersV8({
       title="会員"
       explanation="会員はネットショップで登録した人です。LINE と結びつくと、ランクやペットに合わせた配信ができます。ランクは通年の購入額で決まり、翌年の12月末まで維持されます。"
       help="ネットショップの会員と LINE の友だちを結びつけて、ランクやペットの情報を見ます。"
-      actions={accountId ? <CsvExportButton accountId={accountId} /> : null}
-      tabs={tabs}
-      stats={accountId ? <MembersKpiBand kpis={kpis} ranks={ranks} loading={status === 'loading' && !settings} /> : undefined}
+      actions={accountId && status === 'ready' ? <CsvExportButton accountId={accountId} /> : null}
+      tabs={status === 'ready' ? tabs : undefined}
+      stats={accountId && status === 'ready' ? <MembersKpiBand kpis={kpis} ranks={ranks} loading={false} /> : undefined}
     >
       {body}
     </ListPage>

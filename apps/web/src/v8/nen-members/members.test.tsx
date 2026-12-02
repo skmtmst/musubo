@@ -94,6 +94,14 @@ async function click(target: Element | undefined) {
 }
 
 describe('V8 会員（src/v8/nen-members）', () => {
+  it('利用不可なら会員データや一覧取得を表示しない', async () => {
+    await act(async () => { root.render(<MembersV8 accountId="acc-1" tab="members" status="forbidden" settings={SETTINGS} onRetry={() => {}} onSaved={() => {}} onChangeTab={() => {}} />) })
+    await settle()
+    expect(host.textContent).toContain('この機能は使えません')
+    expect(host.textContent).not.toContain('プラチナ')
+    expect(fetchApi.mock.calls.some(([path]) => typeof path === 'string' && path.startsWith('/api/nen/members?'))).toBe(false)
+  })
+
   it('失われたランクタグの復旧方法を案内する', async () => {
     const ranks = SETTINGS.ranks.map((rank, i) => i === 0 ? { ...rank, tagName: null } : rank)
     const onSaved = vi.fn()

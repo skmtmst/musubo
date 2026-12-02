@@ -56,6 +56,8 @@ function testApp(handler = vi.fn((c) => c.json({ success: true }))) {
   app.get('/api/restaurant-test/google/reviews', handler);
   app.get('/api/not-in-manifest', handler);
   app.post('/api/nen/rank-settings/initialize', handler);
+  app.get('/api/nen/members', handler);
+  app.get('/api/nen/rank-settings', handler);
   return { app, handler };
 }
 
@@ -139,8 +141,22 @@ describe('featureEnforcementMiddleware', () => {
     expect(handler).not.toHaveBeenCalled();
   });
 
+  test.each(['/api/nen/members', '/api/nen/rank-settings'])('%s は専用機能の登録と機能設定を確認する', async (path) => {
+    const { app, handler } = testApp();
+    mocks.getAccountSetting.mockImplementation(async (_db, _id, key) => key === 'feature.specialized.catalog' ? '[]' : JSON.stringify({ enabled: true }));
+    const denied = await app.request(`${path}?accountId=account-1`, {}, env);
+    expect(denied.status).toBe(403);
+    expect(await denied.json()).toMatchObject({ code: 'FEATURE_UNAVAILABLE' });
+    expect(handler).not.toHaveBeenCalled();
+    mocks.getAccountSetting.mockImplementation(async (_db, _id, key) => key === 'feature.specialized.catalog' ? '["ec_commerce"]' : JSON.stringify({ enabled: true }));
+    expect((await app.request(`${path}?accountId=account-1`, {}, env)).status).toBe(200);
+    expect(handler).toHaveBeenCalledOnce();
+    mocks.getVisibleLineAccountScope.mockResolvedValue({ ids: [], all: false });
+    expect((await app.request(`${path}?accountId=account-1`, {}, env)).status).toBe(403);
+  });
+
   test('EC機能オフの店では初期ランクを作れない', async () => {
-    mocks.getAccountSetting.mockResolvedValue(JSON.stringify({ enabled: false }));
+    mocks.getAccountSetting.mockImplementation(async (_db, _id, key) => key === 'feature.specialized.catalog' ? null : JSON.stringify({ enabled: false }));
     const { app, handler } = testApp();
     const response = await app.request('/api/nen/rank-settings/initialize', {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ accountId: 'account-1' }),
