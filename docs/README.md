@@ -507,6 +507,10 @@
 
 ## 反映履歴
 
+- [#322 の反映履歴](release-log/unreleased/322-kenta-todo-api.md)
+
+- [検証環境の承認通知の件数確認](release-log/unreleased/325-kenta-approval-readonly.md) — 反映履歴、確認 2026-12-01。
+
 - [共通情報の差し替え件数の直し](release-log/unreleased/129-kenta-c21-common-vars.md) — 反映履歴、確認 2026-11-20。
 
 - [#316 の反映履歴](release-log/unreleased/316-kenta-common-vars-pin.md)
@@ -547,6 +551,7 @@
 - [LINEアカウント登録の事前確認と途中保存](release-log/unreleased/313-masato-line-registration-precheck.md) — 反映履歴、確認 2026-11-30。
 - [#319 の反映履歴](release-log/unreleased/319-kenta-todo-ui.md)
 - [LINEアカウント登録の料金・接続・完了](release-log/unreleased/321-masato-line-registration-remaining.md) — 反映履歴、確認 2026-12-01。
+- [#324 の反映履歴](release-log/unreleased/324-kenta-guard-pending-race.md)
 
 - [見回りの画面の直し（写真の代わり表示・紹介案件の必須）の反映履歴](release-log/unreleased/282-kenta-qa-fix-screens-1129.md)
 

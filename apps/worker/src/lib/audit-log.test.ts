@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Env } from '../worker-env.js';
-import { auditLog } from './audit-log.js';
+import { auditLog, buildAuditLogStatement, markAuditRecorded } from './audit-log.js';
 
 /**
  * お金が動く操作の記録。
@@ -88,5 +88,93 @@ describe('auditLog', () => {
     // URLや秘密値は残さない。残るのは誰が・何に・何をしたかだけ。
     expect(JSON.stringify(row)).not.toContain('http');
     spy.mockRestore();
+  });
+
+  it('buildAuditLogStatement はバッチ用の監査INSERT文を組み立て、markAuditRecorded で重複記録を防ぐ', async () => {
+    const preparedSql: string[] = [];
+    const bound: unknown[][] = [];
+    const fakeDb = {
+      prepare: (sql: string) => {
+        preparedSql.push(sql);
+        return {
+          bind: (...args: unknown[]) => ({
+            run: async () => {
+              bound.push(args);
+              return { success: true, meta: { changes: 1 } };
+            },
+          }),
+        };
+      },
+    };
+    const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const app = new Hono<Env>();
+    let recordedFlag = false;
+    app.delete('/x', async (c) => {
+      c.set('staff', { id: 'staff-2', name: '秘密の担当者名', role: 'owner', readOnly: false });
+      const stmt = buildAuditLogStatement(
+        c,
+        'nen.column.delete',
+        { kind: 'nen_column', id: 'col-1' },
+        {
+          lineAccountId: 'account-1',
+          guard: { sql: 'EXISTS (SELECT 1 FROM nen_columns WHERE id = ?)', params: ['col-1'] },
+        },
+      );
+      expect(stmt).not.toBeNull();
+      await stmt!.run();
+      markAuditRecorded(c);
+      recordedFlag = Boolean(c.get('auditRecorded'));
+      return c.json({ ok: true });
+    });
+    await app.request('/x', { method: 'DELETE' }, { DB: fakeDb } as unknown as Env['Bindings']);
+    expect(recordedFlag).toBe(true);
+    expect(preparedSql[0]).toContain('WHERE EXISTS (SELECT 1 FROM nen_columns WHERE id = ?)');
+    expect(bound).toHaveLength(1);
+    const row = bound[0] as unknown[];
+    expect(row[4]).toBe('account-1');
+    expect(row[6]).toBe('staff-2');
+    expect(row[8]).toBe('nen.column.delete');
+    expect(row[9]).toBe('nen_column');
+    expect(row[10]).toBe('col-1');
+    expect(row[11]).toBe('success');
+    expect(row.at(-1)).toBe('col-1');
+    expect(JSON.stringify([row, spy.mock.calls])).not.toContain('秘密の担当者名');
+    spy.mockRestore();
+  });
+
+  it('監査のDB書込みが失敗したときは例外を投げず固定コードのログだけを残す', async () => {
+    const failingDb = {
+      prepare: () => ({
+        bind: () => ({
+          run: async () => {
+            throw new Error('D1 failure: 山田太郎 secret-token-123');
+          },
+        }),
+      }),
+    };
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const app = new Hono<Env>();
+    app.delete('/x', (c) => {
+      c.set('staff', { id: 'staff-3', name: '秘密の担当者名', role: 'owner', readOnly: false });
+      auditLog(c, 'nen.column.delete', { kind: 'nen_column', id: 'col-9' }, { result: 'failed', lineAccountId: 'account-1' });
+      return c.json({ ok: true });
+    });
+    const res = await app.request('/x', { method: 'DELETE' }, { DB: failingDb } as unknown as Env['Bindings']);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(res.status).toBe(200);
+    expect(errSpy).toHaveBeenCalledTimes(1);
+    const entry = JSON.parse(String(errSpy.mock.calls[0][0])) as Record<string, unknown>;
+    expect(entry).toEqual({
+      code: 'audit_log.write_failed',
+      timestamp: expect.any(String),
+      level: 'error',
+      requestId: null,
+      invocationId: null,
+      source: 'background',
+    });
+    expect(JSON.stringify(errSpy.mock.calls)).not.toMatch(/山田太郎|secret-token-123|秘密の担当者名|col-9/);
+    logSpy.mockRestore();
+    errSpy.mockRestore();
   });
 });
