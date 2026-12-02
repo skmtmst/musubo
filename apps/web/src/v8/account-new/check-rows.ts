@@ -1,7 +1,7 @@
 import type { AccountStyle } from '@line-crm/shared'
 import { styleTerm } from '@/lib/terms'
 import type { LineAccountConnectData } from '@/lib/api'
-import { allV8RowsPassed, toV8CheckRows, type V8CheckRow } from './connection-check'
+import { allV8RowsPassed, checkRowText, toV8CheckRows, type V8CheckRow } from './connection-check'
 
 /*
  * ★LINE新規追加_v07.pen（2026-10-18承認）③接続確認 Lwxyh・④使い方 X0pGdw・⑤完了 Plmq1 の、
@@ -14,15 +14,14 @@ export interface V06CheckRow { key: V8CheckRow['key']; title: string; detail: st
 
 type RowKey = V8CheckRow['key']
 
-export const PROVIDER_MEMBERSHIP_GUIDANCE = 'プロバイダーの所属は自動では照合していません。LINE Developersで、Messaging APIとLINEログインのチャネルが同じプロバイダー内にあることを確認してください。'
 
 /** 接続確認の見出し。認証の合否と、未照合のプロバイダー所属を区別する。 */
 const V06_ROW_TITLES: Record<RowKey, string> = {
-  channel: 'LINEとつながるかの確認',
-  provider: '2つのチャネルの認証',
-  webhook: 'Webhook URL の登録',
-  lineId: 'アカウント名・@ID・アイコンの取り込み',
-  addUrl: '友だち追加の窓口（LIFF）の用意',
+  channel: 'LINEにつながる',
+  provider: '入力した情報が正しい',
+  webhook: 'メッセージを受け取れる',
+  lineId: 'アカウント名とアイコンを読み込む',
+  addUrl: '友だち追加の入口を作る',
 }
 
 /** 押す前（EKLKb）の説明文。 */
@@ -75,12 +74,13 @@ export function toV06CheckRows(connection: LineAccountConnectData | null, view: 
     if (i < view.cursor) return settled
     return i === view.cursor ? 'checking' : 'waiting'
   })
+  const firstFailure = phases.indexOf('error')
   const webhookStopped = phases[2] === 'error'
   return base.map((row, i) => {
-    const phase = phases[i]
+    const phase = firstFailure >= 0 && i > firstFailure ? 'waiting' : phases[i]
     const detail = phase === 'checking' ? V06_CHECKING
       : phase === 'ok' ? V06_ROW_OK[row.key]
-      : phase === 'error' ? V06_ROW_ERROR[row.key]
+      : phase === 'error' ? row.key === 'webhook' ? checkRowText(row) : row.message ?? V06_ROW_ERROR[row.key]
       : webhookStopped && V06_ROW_AFTER_WEBHOOK[row.key] ? (V06_ROW_AFTER_WEBHOOK[row.key] as string)
       : i === 0 || phases.slice(0, i).every((p) => p === 'waiting') ? V06_ROW_IDLE[row.key]
       : V06_PENDING
@@ -90,7 +90,7 @@ export function toV06CheckRows(connection: LineAccountConnectData | null, view: 
 
 /** 次に出す行。今の行が通っていれば1つ進める。止まった行で演出を終える。 */
 export function nextCursor(rows: V06CheckRow[], cursor: number): number | null {
-  if (cursor >= rows.length) return null
+  if (!Array.isArray(rows) || !Number.isInteger(cursor) || cursor < 0 || cursor >= rows.length) return null
   return rows[cursor].phase === 'error' ? null : cursor + 1
 }
 
@@ -191,15 +191,25 @@ export interface HandoverProgress {
 }
 
 /** 読み取りと処理応答が前後しても、画面の段階・件数を巻き戻さない。 */
+const importPhaseRank = { not_started: 0, importing_ids: 1, hydrating_profiles: 2, completed: 3 } as const
+
+export function isValidFollowerImportState(value: unknown): boolean {
+  if (!value || typeof value !== 'object') return false
+  const state = value as Record<string, unknown>
+  const count = (item: unknown) => typeof item === 'number' && Number.isFinite(item) && item >= 0
+  return typeof state.phase === 'string' && Object.prototype.hasOwnProperty.call(importPhaseRank, state.phase)
+    && count(state.received) && count(state.profilesProcessed) && count(state.profilesUpdated)
+}
+
 export function latestFollowerImportState<T extends {
   phase: 'not_started' | 'importing_ids' | 'hydrating_profiles' | 'completed'
   received: number
   profilesProcessed: number
   profilesUpdated: number
-}>(current: T | null, next: T): T {
-  if (!current) return next
-  const rank = { not_started: 0, importing_ids: 1, hydrating_profiles: 2, completed: 3 }
-  if (rank[next.phase] < rank[current.phase]) return current
+}>(current: T | null, next: T): T | null {
+  if (!isValidFollowerImportState(next)) return current
+  if (!current || !isValidFollowerImportState(current)) return next
+  if (importPhaseRank[next.phase] < importPhaseRank[current.phase]) return current
   if (next.received < current.received || next.profilesProcessed < current.profilesProcessed || next.profilesUpdated < current.profilesUpdated) return current
   return next
 }

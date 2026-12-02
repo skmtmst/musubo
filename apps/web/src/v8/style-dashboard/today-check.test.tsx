@@ -55,7 +55,7 @@ function Check({ cards, accountId = 'account-1', style = 'restaurant', canWrite 
 const NEW = '新着予約（今日）'
 const item = (title: string) => screen.getByRole('button', { name: title })
 const expanded = (title: string) => item(title).getAttribute('aria-expanded') === 'true'
-const openTitles = () => screen.getAllByRole('button').filter((button) => button.getAttribute('aria-expanded') === 'true').map((button) => button.textContent)
+const openTitles = () => screen.getAllByRole('button').filter((button) => button.getAttribute('aria-expanded') === 'true' && button.hasAttribute('data-disclosure-toggle')).map((button) => button.textContent)
 
 beforeEach(() => {
   window.localStorage.clear()
@@ -230,12 +230,10 @@ describe('今日の確認：予約元の札', () => {
 })
 
 describe('新着予約の確認ボタン', () => {
-  it('閲覧のみの人には理由付きで操作できないボタンを出す', () => {
+  it('閲覧のみの人には確認操作を表示しない', () => {
     render(<TodayCheck cards={sideOf('restaurant', WITH_NEW)} accountId="account-1" style="restaurant" canWrite={false} lockedReason="閲覧のみのため操作できません" onAction={() => {}} />)
-    const bulk = screen.getByRole('button', { name: 'すべて確認済み' })
-    expect(bulk.getAttribute('aria-disabled')).toBe('true')
-    expect(screen.getAllByRole('button', { name: /を確認済みにする/ })).toHaveLength(3)
-    expect(screen.getAllByRole('button', { name: /を確認済みにする/ })[0].getAttribute('aria-disabled')).toBe('true')
+    expect(screen.queryByRole('button', { name: 'すべて確認済み' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /を確認済みにする/ })).toBeNull()
   })
   it('すべて確認済みは画面に見える3件だけを送る', async () => {
     const spy = vi.spyOn(styleApi, 'acknowledgeNewBookings').mockResolvedValue({ success: true, data: { operationId: 'op', acknowledgedCount: 1, state: 'active', replayed: false } })
@@ -264,4 +262,57 @@ it('飲食の閉じた要約は表示行数ではなく未確認の総数を使�
   render(<Check cards={cards} />)
   fireEvent.click(item(NEW))
   expect(within(item(NEW).closest('section')!).getByText(/^12 件・最新/)).toBeTruthy()
+})
+
+describe('今日の確認のカード全体の開閉', () => {
+  it('畳むと確かな正の件数だけを札にし、開くと内容に戻る', () => {
+    const cards: StyleSideCard[] = [
+      { id: 'new', title: '新着予約', rows: [], count: 3, summary: { text: '3件' } },
+      { id: 'pay', title: 'お支払い', rows: [], summary: { text: '未払い 2件' } },
+      { id: 'care', title: '今日気をつけること', rows: [], summary: { text: '1件' } },
+      { id: 'waitlist', title: '席のキャンセル待ち', rows: [], summary: { text: '2人' } },
+    ]
+    render(<Check cards={cards} />)
+    const panel = screen.getByRole('region', { name: '今日の確認' })
+    fireEvent.click(within(panel).getByRole('button', { name: '今日の確認を畳む' }))
+    expect(within(panel).queryByRole('button', { name: '新着予約（今日）' })).toBeNull()
+    expect(within(panel).getByText('新着 3').closest('[data-tone]')?.getAttribute('data-tone')).toBe('danger')
+    expect(within(panel).getByText('お支払い 2')).toBeTruthy()
+    expect(within(panel).getByText('注意 1')).toBeTruthy()
+    expect(within(panel).getByText('キャンセル待ち 2')).toBeTruthy()
+    fireEvent.click(within(panel).getByRole('button', { name: '今日の確認を開く' }))
+    expect(within(panel).getByRole('button', { name: '新着予約（今日）' })).toBeTruthy()
+    expect(within(panel).queryByText('新着 3')).toBeNull()
+  })
+
+  it('畳んだ状態を本人・アカウント・スタイルごとに覚える', () => {
+    const cards = sideOf('restaurant', WITH_NEW)
+    const view = render(<Check cards={cards} />)
+    fireEvent.click(within(screen.getByRole('region', { name: '今日の確認' })).getByRole('button', { name: '今日の確認を畳む' }))
+    view.unmount()
+    const next = render(<Check cards={cards} />)
+    expect(within(screen.getByRole('region', { name: '今日の確認' })).getByRole('button', { name: '今日の確認を開く' })).toBeTruthy()
+    next.rerender(<Check cards={cards} accountId="account-2" />)
+    expect(within(screen.getByRole('region', { name: '今日の確認' })).getByRole('button', { name: '今日の確認を畳む' })).toBeTruthy()
+    next.rerender(<Check cards={cards} accountId="account-1" style="salon" />)
+    expect(within(screen.getByRole('region', { name: '今日の確認' })).getByRole('button', { name: '今日の確認を畳む' })).toBeTruthy()
+    identity.current = { id: 'staff-b' }
+    next.rerender(<Check cards={cards} accountId="account-1" style="restaurant" />)
+    expect(within(screen.getByRole('region', { name: '今日の確認' })).getByRole('button', { name: '今日の確認を畳む' })).toBeTruthy()
+  })
+})
+
+
+it('0件・欠測・数え方を特定できない要約には札を出さない', () => {
+  const cards: StyleSideCard[] = [
+    { id: 'new', title: '新着予約', rows: [], count: 0, summary: { text: 'なし', empty: true } },
+    { id: 'pay', title: 'お支払い', rows: [], summary: { text: '—', empty: true } },
+    { id: 'care', title: '今日気をつけること', rows: [], summary: { text: '0件' } },
+    { id: 'waitlist', title: '席のキャンセル待ち', rows: [], summary: { text: '2件・未確認 —' } },
+  ]
+  render(<Check cards={cards} />)
+  const panel = screen.getByRole('region', { name: '今日の確認' })
+  fireEvent.click(within(panel).getByRole('button', { name: '今日の確認を畳む' }))
+  expect(panel.querySelectorAll('[data-tone="danger"]')).toHaveLength(0)
+
 })

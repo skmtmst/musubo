@@ -2,6 +2,7 @@
 
 import Button from '@/components/shared/button'
 import { useMemo, useState } from 'react'
+import { ArrowRight } from 'lucide-react'
 import {
   DEFAULT_MUSUBO_PRICE_SCHEDULE,
   friendAllowanceForLineCount,
@@ -9,11 +10,12 @@ import {
   type MusuboPriceSchedule,
   type MusuboTrialPeriod,
 } from '@line-crm/shared'
-import { ListPage } from '@/components/templates'
-import { PageContent } from '@/components/templates/page-frame'
+import { PageContent, PageFooter, PageFrame, PageHeading } from '@/components/templates/page-frame'
 import { Steps } from '@/components/templates/steps'
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
-import Checkbox from '@/components/shared/checkbox'
+import CheckCard from '@/components/shared/check-card'
+import Card from '@/components/shared/card'
+import StatusBadge from '@/components/shared/status-badge'
 import Dialog, { DialogActions } from '@/components/shared/dialog'
 import Notice from '@/components/shared/notice'
 import { Field } from '@/components/shared/form-controls'
@@ -42,6 +44,7 @@ interface Props {
   initialSelection?: PricingSelection
   onContinue: (selection: PricingSelection) => Promise<void>
   onContact: (selection: PricingSelection) => Promise<void>
+  onSaveAndClose?: (selection: PricingSelection) => void
 }
 
 const DEFAULT_CONDITION: OnboardingCondition = {
@@ -65,7 +68,7 @@ function PlannedCountSelect({ label, id, value, onChange, linked = false, otherL
   otherLinkedCount?: number
   linkedSlotYen?: number
 }) {
-  const otherService = label === 'Googleマイビジネス' ? 'Instagram' : 'Googleマイビジネス'
+  const otherService = id === 'google-count' ? 'Instagram' : 'Googleビジネス'
   const priceHint = (count: number) => {
     if (otherLinkedCount > 10) return '個別見積もり'
     const slots = Math.max(count, otherLinkedCount) - 1
@@ -81,8 +84,8 @@ function PlannedCountSelect({ label, id, value, onChange, linked = false, otherL
   </Field>
 }
 
-export default function OnboardingPricing({ condition = DEFAULT_CONDITION, initialSelection, onContinue, onContact }: Props) {
-  usePageTitle('利用開始の準備')
+export default function OnboardingPricing({ condition = DEFAULT_CONDITION, initialSelection, onContinue, onContact, onSaveAndClose }: Props) {
+  usePageTitle('料金を確かめる')
   usePageCrumbs(null)
   const [lineCount, setLineCount] = useState(initialSelection?.lineCount ?? 1)
   const [friendCountText, setFriendCountText] = useState(initialSelection?.friendCountExcludingBlocked?.toString() ?? '')
@@ -91,6 +94,7 @@ export default function OnboardingPricing({ condition = DEFAULT_CONDITION, initi
   const [interval, setInterval] = useState<'month' | 'year'>(initialSelection?.interval ?? 'month')
   const [consent, setConsent] = useState(false)
   const [detailsOpen, setDetailsOpen] = useState(false)
+  const [countsOpen, setCountsOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -147,127 +151,117 @@ export default function OnboardingPricing({ condition = DEFAULT_CONDITION, initi
   const secondFriendBlock = exampleEnd + 1
   const secondExampleEnd = exampleEnd + condition.schedule.extraFriendBlockSize
   const formatCount = (count: number) => new Intl.NumberFormat('ja-JP').format(count)
-  const headline = quoteRequired ? 'ご利用予定を確認' : '料金を確認'
-  return <ListPage heightMode="viewport" title="利用開始の準備"
-    subtitle={quoteRequired
-      ? '11個以上の連携は、予定を確認してからお見積もりをご案内します。'
-      : '料金を確かめてからクレジットカードを登録し、LINE公式アカウントを接続します。'}
-    steps={<Steps label="利用開始の手順" steps={[
-      { key: 'price', label: headline, state: 'current' },
-      { key: 'next', label: quoteRequired ? 'お問い合わせ' : 'クレジットカードを登録', state: 'todo' },
-      { key: 'connect', label: quoteRequired ? '料金をご案内' : 'LINEを接続', state: 'todo' },
-    ]} />}>
+  const countsExpanded = countsOpen
+  const blocked = !friendCountValid ? '友だちの人数を入力してください'
+    : !quoteRequired && !consent ? '料金に同意すると進めます' : null
+  return <PageFrame kind="wizard" hasFooter>
+    <PageHeading title={quoteRequired ? 'ご利用予定を確認' : '料金を確かめる'}
+      steps={<Steps label="利用開始の手順" steps={(quoteRequired ? ['料金', 'お問い合わせ', '料金をご案内']
+      : ['料金', 'カード登録', '事前確認', 'LINE接続', '使い方', '完了']).map((label, index) => ({
+        key: String(index), label, state: index === 0 ? 'current' : 'todo',
+      }))} />} />
+    <div data-template-region="body" className={styles.pricingBody}>
     <PageContent>
-
-      <div className={styles.columns}>
-        <section className={styles.card} aria-labelledby="planned-heading">
-          <h2 id="planned-heading">{quoteRequired ? 'ご利用予定の確認' : '利用料金のご確認'}</h2>
-          <p className={styles.secondary}>{quoteRequired
-            ? '11個以上のご利用は個別見積もりです。分かる範囲の予定を確認してお問い合わせください。'
-            : '予定数は見積り用。実際に有効になったLINE数で請求します。'}</p>
-          <div className={styles.inputGrid}>
-            <PlannedCountSelect label="連携するLINEアカウント数" id="line-count" value={lineCount} onChange={(count) => {
-              setLineCount(count)
-              if (count > 1) {
-                setGoogleBusinessCount(1)
-                setInstagramCount(1)
-              }
-            }} />
-            <Field label="既存のLINEアカウントの合計（ブロック除く）" htmlFor="friend-count" optional={false}
-              note="現在の友だち数を入力（接続後に実数で確定）">
+      {error && <Notice tone="danger" role="alert">{error}</Notice>}
+      <div className={styles.columns} data-design-node={countsExpanded ? 'hOVhE' : interval === 'year' ? 's7pv1T' : 'DL1hk'}>
+        <div className={styles.pricingStack}>
+          <Card as="section" layout="vertical" contentPadding="var(--space-24)" gap="normal">
+            <p className={styles.questionNumber}>質問 1</p>
+            <h2 className={styles.pricingHeading}>いまの友だちは何人ですか？（ブロックを除く）</h2>
+            <Field label="友だちの人数" htmlFor="friend-count" optional={false} note="おおよその人数で構いません。"
+              error={friendCountText !== '' && !friendCountValid ? '友だち数は0以上の整数で入力してください。' : undefined}>
               <span className={styles.numberField}><TextField id="friend-count" type="text" inputMode="numeric" value={friendCountText}
                 style={{ height: 'var(--mp-px-44)', paddingRight: 'var(--mp-px-48)' }}
                 placeholder="例：2,800" aria-invalid={friendCountText !== '' && !friendCountValid}
-                onChange={(event) => setFriendCountText(event.target.value.replaceAll(',', ''))} /><span aria-hidden="true">人</span></span>
+                onBlur={() => { if (friendCountValid && friendCountText !== '') setFriendCountText(formatCount(friendCount)) }}
+                onChange={event => setFriendCountText(event.target.value.replaceAll(',', ''))} /><span aria-hidden="true">人</span></span>
             </Field>
-          </div>
-          {friendCountText !== '' && !friendCountValid && <p className={styles.error}>友だち数は0以上の整数で入力してください。</p>}
-          {lineCount === 1 && <>
-            <h3 className={styles.groupTitle}>このLINEに連携するアカウント数</h3>
-            <div className={styles.inputGrid}>
-              <PlannedCountSelect linked label="Googleマイビジネス" id="google-count" value={googleBusinessCount} onChange={setGoogleBusinessCount}
-                otherLinkedCount={instagramCount} linkedSlotYen={condition.schedule.linkedAccountSlotYen} />
-              <PlannedCountSelect linked label="Instagramアカウント" id="instagram-count" value={instagramCount} onChange={setInstagramCount}
-                otherLinkedCount={googleBusinessCount} linkedSlotYen={condition.schedule.linkedAccountSlotYen} />
-            </div>
-          </>}
-          {lineCount === 1 && !quoteRequired && <div className={styles.explainer}>
-            GoogleマイビジネスとInstagramは、それぞれ1個までLINEの基本料金に含まれます。
-            追加料金は数が多いほうの2個目から、1個につき月額{yen(condition.schedule.linkedAccountSlotYen)}（税込）です。
-            たとえばGoogleマイビジネス2個・Instagram1個なら、追加は1個分です。
-          </div>}
-          {lineCount > 1 && lineCount <= 10 && <div className={styles.explainer}>
-            各LINEでGoogleマイビジネスとInstagramの連携数を設定します。各サービス1個目は基本料金内。
-            2個目以降の連携前に追加料金を確認します。ここで表示する予定料金には追加連携枠を含みません。
-          </div>}
-          {quoteRequired && <div className={styles.explainer}>
-            {lineCount > 10
-              ? 'LINEを11個以上連携する場合は、利用規模に合わせて料金をご案内します。Googleマイビジネス・Instagramの連携予定も担当者と確認できます。'
-              : 'Googleマイビジネス・Instagramのどちらかを11個以上連携する場合は、利用規模に合わせて料金をご案内します。'}
-          </div>}
-          <p className={styles.note}>{quoteRequired
-            ? '友だち数は概算でも大丈夫です。正確な連携数が未定の場合もご相談いただけます。'
-            : lineCount === 1
-              ? '未接続のLINE・連携先は請求対象外です。LINEまたは連携先が11個以上なら個別にご案内します。'
-              : '未接続のLINE・連携先は請求対象外です。連携先の追加分は、各LINEの接続時に確認します。'}</p>
-          {quoteRequired && <p className={styles.quoteInputNote}>LINE数、Googleマイビジネス数、Instagram数や利用方法は、次の画面で入力できます。</p>}
-          {!quoteRequired && <Checkbox checked={consent} onCheckedChange={setConsent}>
-            料金条件と無料体験後のカード請求に同意します
-          </Checkbox>}
-          <div className={styles.detailsAction}>
-            <Button type="button" variant="text" textTone="accent" onClick={() => setDetailsOpen(true)}>
-              {quoteRequired ? '標準料金のしくみを見る' : '料金の詳しい条件を見る'} ↗
-            </Button>
-          </div>
-        </section>
-
-        <section className={styles.card} aria-labelledby="cost-heading">
-          {quoteRequired ? <QuoteRequired /> : <div>
-            <h2 id="cost-heading">お支払い予定料金</h2>
-            <div className={styles.planHeading}>お支払いプラン</div>
+          </Card>
+          <Card as="section" layout="vertical" contentPadding="var(--space-24)" gap="normal">
+            <p className={styles.questionNumber}>質問 2</p>
+            <h2 className={styles.pricingHeading}>お支払いは、月払いと年払いのどちらにしますか？</h2>
             <RadioCardGroup className={styles.planGrid} legend="お支払いプラン">
               <RadioCard name="billing-interval" value="month" checked={interval === 'month'}
                 onChange={() => setInterval('month')} title="月払い" height="fit" />
-              <div className={styles.annualChoice}>
-                <span className={styles.discountBadge}>年払いでLINE基本料金10%OFF</span>
+              <div className={styles.intervalChoice}>
                 <RadioCard name="billing-interval" value="year" checked={interval === 'year'}
                   onChange={() => setInterval('year')} title="年払い" height="fit" />
+                <StatusBadge className={styles.intervalBadge} tone="success" aria-label="年払いでLINE基本料金10%OFF" dot={false}>10%OFF</StatusBadge>
               </div>
             </RadioCardGroup>
-            <div className={styles.conditionLabel}>適用中の条件</div>
-            <div className={styles.conditionValue}>{condition.name}・{trialLabel(condition.trialPeriod)}無料
-              {condition.lineBasicDiscountPercent > 0 ? '・LINE基本料金' + condition.lineBasicDiscountPercent + '%OFF' : ''}</div>
-            <div className={styles.today}><span>本日の請求</span><strong>¥0</strong></div>
-            {!price && <p className={styles.secondary}>友だち数を入力すると、予定料金を表示します。</p>}
-            {price && <>
-              <div className={styles.amountRow}><span>1個を有効にした場合</span>
-                <strong>{interval === 'month'
-                  ? yen(firstLinePrice.lineBasicMonthlyYen) + ' / 月'
-                  : yen(firstLinePrice.annualLineChargeYen) + ' / 年'}</strong></div>
-              {interval === 'year' && <p className={styles.annualNote}>年払いはLINE基本料金のみ。オプション料金{yen(price.optionsMonthlyYen)}／月は毎月別に請求します。</p>}
-              {lineCount === 1 && <div className={styles.amountRow}><span>友だち数{new Intl.NumberFormat('ja-JP').format(friendCount)}人の追加料金</span>
-                <strong>{yen(price.friendOverageMonthlyYen)} / 月</strong></div>}
-              {lineCount === 1 && price.linkedAccountSlots > 0 && <div className={styles.amountRow}><span>追加連携枠 {price.linkedAccountSlots}枠</span>
-                <strong>{yen(price.linkedAccountSlotsMonthlyYen)} / 月</strong></div>}
-              {interval === 'month' && (lineCount > 1 || price.linkedAccountSlots > 0 || price.friendOverageMonthlyYen > 0) && <div className={lineCount > 1 ? styles.amountRow : styles.totalRow}><span>{lineCount > 1 ? `予定の${lineCount}個すべて有効にした場合` : 'すべて有効にした場合の月額（税込）'}</span>
-                <strong>{yen(price.monthlyTotalYen)} / 月</strong></div>}
-              {interval === 'year' && lineCount > 1 && <div className={styles.totalRow}><span>予定の{lineCount}個すべて有効にした場合のLINE基本料金</span>
-                <strong>{yen(price.annualLineChargeYen)} / 年</strong></div>}
-            </>}
-            <p className={styles.smallNote}>基本枠超過の友だち：1万人ごと{yen(condition.schedule.extraFriendBlockYen)}<br />
-              追加連携枠：1枠{yen(condition.schedule.linkedAccountSlotYen)}／月（税込）</p>
-            <p className={styles.trial}>最初のLINE有効化日から{trialLabel(condition.trialPeriod)}無料</p>
-          </div>}
-        </section>
+          </Card>
+          <Card as="section" layout="vertical" contentPadding="var(--space-16) var(--space-24)" gap="normal">
+            <div className={styles.countHeader}>
+              <h2 className={styles.pricingHeading}>つなぐ数</h2>
+              <div className={styles.countBadges}>
+                <StatusBadge dot={false}>LINE {lineCount > 10 ? '11個以上' : `${lineCount}個`}</StatusBadge>
+                {lineCount === 1 ? <>
+                  <StatusBadge dot={false}>Googleビジネス {googleBusinessCount > 10 ? '11個以上' : `${googleBusinessCount}個`}</StatusBadge>
+                  <StatusBadge dot={false}>Instagram {instagramCount > 10 ? '11個以上' : `${instagramCount}個`}</StatusBadge>
+                </> : null}
+              </div>
+              <Button type="button" aria-expanded={countsExpanded} aria-controls="planned-line-counts"
+                onClick={() => setCountsOpen(open => !open)}>{countsExpanded ? '閉じる' : '変更する'}</Button>
+            </div>
+            <div id="planned-line-counts" hidden={!countsExpanded}>
+              <div className={styles.inputGrid}>
+                <PlannedCountSelect label="LINE公式アカウント" id="line-count" value={lineCount} onChange={count => {
+                  setLineCount(count)
+                  if (count > 1) { setGoogleBusinessCount(1); setInstagramCount(1) }
+                }} />
+                {lineCount === 1 ? <>
+                  <PlannedCountSelect linked label="Googleビジネス" id="google-count" value={googleBusinessCount}
+                    onChange={setGoogleBusinessCount} otherLinkedCount={instagramCount} linkedSlotYen={condition.schedule.linkedAccountSlotYen} />
+                  <PlannedCountSelect linked label="Instagram" id="instagram-count" value={instagramCount}
+                    onChange={setInstagramCount} otherLinkedCount={googleBusinessCount} linkedSlotYen={condition.schedule.linkedAccountSlotYen} />
+                </> : null}
+              </div>
+              <p className={styles.smallNote}>11個以上のときは、個別にご案内します。</p>
+            </div>
+          </Card>
+          <div className={quoteRequired ? undefined : styles.pricingConsent}>
+            {!quoteRequired && <CheckCard className={styles.consentCard} size="row" checked={consent} onChange={setConsent}
+              title="料金と、無料期間のあとのカード請求に同意します" />}
+            <Button type="button" className={styles.conditionAction} variant="text" textTone="accent" onClick={() => setDetailsOpen(true)}>
+              {quoteRequired ? '標準料金のしくみを見る' : '料金の条件を見る'}
+            </Button>
+          </div>
+        </div>
+        <Card as="section" layout="vertical" padding="default" gap="normal" aria-labelledby="cost-heading">
+          {quoteRequired ? <QuoteRequired /> : <>
+            <h2 id="cost-heading" className={styles.pricingHeading}>お支払い</h2>
+            <div className={styles.today}><span>今日のお支払い</span><strong>¥0</strong>
+              <p className={styles.smallNote}>最初のLINEをつないだ日から{trialLabel(condition.trialPeriod)}間は無料です。</p>
+            </div>
+            <div aria-live="polite">
+              <div className={styles.amountRow}>
+                <span>無料期間のあと</span>
+                {lineCount > 1 ? <span>予定の{lineCount}個すべて有効にした場合</span> : null}
+                <strong>{price ? interval === 'year' ? `年 ${yen(price.annualLineChargeYen)}` : `月 ${yen(price.monthlyTotalYen)}` : '—'}</strong>
+                {price && interval === 'year' ? <span>オプション料金　月 {yen(price.optionsMonthlyYen)}</span> : null}
+              </div>
+              {price ? <>
+                {lineCount > 1 ? <div className={styles.amountRow}>
+                  <span>1個を有効にした場合</span>
+                  <strong>{interval === 'year' ? `年 ${yen(firstLinePrice.annualLineChargeYen)}` : `月 ${yen(firstLinePrice.lineBasicMonthlyYen)}`}</strong>
+                </div> : null}
+                <dl className={styles.breakdown}>
+                  <div><dt>LINEの基本料金（{lineCount}個{interval === 'year' ? '・年額' : ''}）</dt><dd>{yen(interval === 'year' ? price.annualLineChargeYen : price.lineBasicMonthlyYen)}</dd></div>
+                  {price.headquartersMonthlyYen > 0 ? <div><dt>統括の料金</dt><dd>{yen(price.headquartersMonthlyYen)}{interval === 'year' ? '／月' : ''}</dd></div> : null}
+                  <div><dt>友だち {formatCount(friendCount)}人</dt><dd>{yen(price.friendOverageMonthlyYen)}{interval === 'year' ? '／月' : ''}</dd></div>
+                  <div><dt>Googleビジネス・Instagram</dt><dd>{yen(price.linkedAccountSlotsMonthlyYen)}{interval === 'year' ? '／月' : ''}</dd></div>
+                </dl>
+              </> : <p className={styles.secondary}>友だちの人数を入れると料金を表示します。</p>}
+            </div>
+          </>}
+        </Card>
       </div>
-      <div className={styles.footer}>
-        <p>{quoteRequired
-          ? 'お問い合わせ後に料金と利用開始の手順をご案内します。クレジットカード登録はこの段階では不要です。'
-          : 'カード情報は安全な決済画面で入力します。musuboにはカード番号やセキュリティコードを保存しません。クレジットカード登録だけでは無料体験も請求も始まりません。'}</p>
-        <Button type="button" variant="primary" busy={busy} busyLabel="処理中…" disabled={!friendCountValid || (!quoteRequired && !consent)}
-          onClick={() => void advance()}>{quoteRequired ? 'お問い合わせフォームへ' : '同意してクレジットカード登録へ'}</Button>
-      </div>
-      {error && <Notice tone="danger" role="alert">{error}</Notice>}
+    </PageContent>
+    </div>
+      <PageFooter className={styles.pricingFooter} shadowInset status={blocked} leadAction={onSaveAndClose ? <Button type="button" disabled={busy}
+        onClick={() => { try { onSaveAndClose(selection) } catch { setError('下書きを保存できませんでした。もう一度お試しください。') } }}>保存して閉じる</Button> : undefined}
+        actions={<Button type="button" variant="primary" busy={busy} busyLabel="処理中…" disabled={Boolean(blocked)}
+          onClick={() => void advance()}>{quoteRequired ? 'お問い合わせフォームへ' : 'カード登録へ進む'}<ArrowRight size={16} aria-hidden="true" /></Button>} />
       <Dialog open={detailsOpen} title="料金の詳しい条件" size="large"
         description="接続したLINE公式アカウントの数に応じて料金が決まります。"
         onCancel={() => setDetailsOpen(false)}
@@ -291,18 +285,17 @@ export default function OnboardingPricing({ condition = DEFAULT_CONDITION, initi
                 {formatCount(secondFriendBlock)}〜{formatCount(secondExampleEnd)}人 → 2枠分 +{yen(condition.schedule.extraFriendBlockYen * 2)}／月</div>}
             <p>各LINEでGoogleマイビジネスとInstagramはそれぞれ1個まで基本料金内です。多いほうの2個目から追加料金を数えます。複数LINEの追加連携枠は、それぞれの連携前に料金を確認します。</p>
           </div>
-          <p>年払いはLINE基本料金のみ10%割引。友だち超過・追加連携枠は毎月別請求です。</p>
-          <p>無料体験は最初のLINE有効化日から{trialLabel(condition.trialPeriod)}。有効化前はクレジットカード登録済みでも請求しません。</p>
+          <p className="text-body">年払いはLINE基本料金のみ10%割引。友だち超過・追加連携枠は毎月別請求です。</p>
+          <p className="text-body">無料体験は最初のLINE有効化日から{trialLabel(condition.trialPeriod)}。有効化前はクレジットカード登録済みでも請求しません。</p>
       </Dialog>
-    </PageContent>
-  </ListPage>
+  </PageFrame>
 }
 
 function QuoteRequired() {
   return <div className={styles.quoteRequired}>
     <span className={styles.quoteBadge}>個別見積もり</span>
     <h2 id="cost-heading">料金は個別にご案内します</h2>
-    <p>連携数と使い方を確認し、御社に合う料金と利用開始の手順をお伝えします。</p>
+    <p className="text-body">連携数と使い方を確認し、御社に合う料金と利用開始の手順をお伝えします。</p>
     <div className={styles.quoteDivider} />
     <h3>お問い合わせ後の流れ</h3>
     <Steps label="お問い合わせ後の流れ" layout="guidance" steps={[

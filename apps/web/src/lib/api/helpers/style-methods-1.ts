@@ -30,7 +30,7 @@ export const methods1 = {
     fetchApi<Result<import('@line-crm/shared').RestaurantBookingAcknowledgementUndo>>(url(root+'/new-bookings/acknowledgements/'+encodeURIComponent(operationId)+'/undo',accountId),write('POST',{storeId})),
   ecSummary: (accountId: string, query: { range?: 'today' | 'week' | 'month'; date?: string; from?: string; to?: string } = {}) =>
     fetchApi<Result<import('@line-crm/shared').EcStyleSummary>>(url(root + '/ec-summary', accountId, query)),
-  get: (accountId: string) =>
+  get: (accountId: string, registration = false) =>
     fetchApi<
       Result<StyleSelectionStatus & {
         style: AccountStyle;
@@ -52,9 +52,9 @@ export const methods1 = {
           modes: Array<SetupAnswer['mode']>;
         }>;
       }>
-    >(url(root, accountId)),
+    >(url(root, accountId, { registration: registration ? '1' : undefined }), registration ? { cache: 'no-store' } : undefined),
 
-  save: (accountId: string, body: StyleSelection) =>
+  save: (accountId: string, body: StyleSelection, registration = false) =>
     fetchApi<
       Result<StyleSelectionStatus & {
         style: AccountStyle;
@@ -75,7 +75,7 @@ export const methods1 = {
           requiresActivation: boolean;
         }>;
       }>
-    >(url(root, accountId), write('PUT', body)),
+    >(url(root, accountId, { registration: registration ? '1' : undefined }), write('PUT', body)),
 
   warnings: (accountId: string) =>
     fetchApi<

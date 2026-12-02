@@ -22,6 +22,7 @@ export function serializeCommonVarDeleteImpact(
     sendingFixedTotal: impact.items.filter(
       (item) => item.source_status === 'sending_fixed',
     ).length,
+    reservationFixedTotal: impact.reservationFixedTotal,
     items: impact.items.map((item) => ({
       kind: item.kind,
       kindLabel: COMMON_VAR_USAGE_KIND_LABELS[item.kind],
@@ -29,6 +30,7 @@ export function serializeCommonVarDeleteImpact(
       status: commonVarUsageStatus(item),
       href: commonVarUsageHref(item),
       blocksDeletion: commonVarUsageChangesOnSave(item),
+      fixedAtReservation: item.is_reservation_fixed === 1,
       currentPreview: readableCommonVarUsage(item.source_content, token)
         .replaceAll(token, variable.value),
     })),
@@ -67,7 +69,8 @@ function serializeCommonVarChangeImpact(
     const currentPreview = previewAvailable
       ? safeSource.replaceAll(token, variable.value)
       : (base.items.at(index)?.currentPreview ?? safeSource);
-    const changesOnSave = commonVarUsageChangesOnSave(item);
+    // 予約したときに値を固定した配信は、消すと送られなくなるが値の変更は届かない。
+    const changesOnSave = commonVarUsageChangesOnSave(item) && item.is_reservation_fixed !== 1;
     const nextPreview = !changesOnSave
       ? currentPreview
       : previewAvailable
@@ -149,7 +152,12 @@ export async function commonVarUsageRevision(
   const raw = [
     `${variable.id}:${variable.version}`,
     ...impact.items.map((item) => [
-      item.kind, item.source_id, item.source_parent_id ?? '', item.source_status ?? '', item.source_content,
+      item.kind,
+      item.source_id,
+      item.source_parent_id ?? '',
+      item.source_status ?? '',
+      item.is_reservation_fixed === 1 ? '1' : '0',
+      item.source_content,
     ].join(':')).sort(),
     `unscoped:${impact.unscopedFormTotal}`,
   ].join('\n');

@@ -40,7 +40,7 @@ export type DrawerProps = {
   /** falseは参照画像と同じ面だけをページ内に描画する。 */
   modal?: boolean
   /**
-   * 幅。省くと480。'narrow' は 480（E-2 電話予約 ）。
+   * 幅。省くと480。'narrow' は 480。
    * 'editor' は 540 の編集の引き出し（ダッシュボード編集 ：頭 16/20・閉じるは枠つき 30・
    * 中 12/20・下 14/20・開くのは 200ms）。v8 だけで効く。
    */
@@ -125,7 +125,7 @@ export default function Drawer({
       </div>
     </div>
   )
-  const closeButton = closeAppearance === 'box' ? <IconButton className={styles.close} onClick={discard.requestClose} disabled={busy} aria-label="閉じる"><X aria-hidden="true" size={20} /></IconButton> : <button type="button" className={styles.close} onClick={discard.requestClose} disabled={busy} aria-label="閉じる"><X aria-hidden="true" size={20} /></button>
+  const closeButton = closeAppearance === 'box' ? <IconButton data-close-control="" variant="plain" className={styles.close} onClick={discard.requestClose} disabled={busy} aria-label="閉じる"><X aria-hidden="true" size={20} /></IconButton> : <button data-close-control="" type="button" className={styles.close} onClick={discard.requestClose} disabled={busy} aria-label="閉じる"><X aria-hidden="true" size={20} /></button>
 
   const panel = (
     <aside

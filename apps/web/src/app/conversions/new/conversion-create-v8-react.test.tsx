@@ -124,7 +124,7 @@ describe('★V8-B 成果地点を作る（j8p3yj・競合cXqlS）', () => {
     expect(host.textContent).toContain('同じ人を何回まで数えるか')
     expect(host.textContent).toContain('金額をどう出すか')
     expect(host.textContent).toContain('数えない条件')
-    expect(host.textContent).toContain('この決めごとを この30日に あてはめると')
+    expect(host.textContent).toContain('この決めごとを 過去30日に あてはめると')
     expect(host.textContent).toContain('この成果地点を使う場所')
     // 下の帯の3つ
     expect(getPageAction({ name: '保存して続けて作る' })).toBeTruthy()

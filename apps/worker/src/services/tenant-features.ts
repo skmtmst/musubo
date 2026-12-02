@@ -55,3 +55,28 @@ async function hasConfiguredRestaurantStyle(db: D1Database, accountId: string, t
 export async function restaurantEffectivelyEnabledForAccount(c: Context<Env>, accountId: string): Promise<boolean> {
   return (await restaurantAccessMode(c, accountId)) !== null;
 }
+
+/** 変更前の店が残るアカウントだけ、以前の予約を扱う口へ通す。 */
+export async function hasPastRestaurantAccess(c: Context<Env>, accountId: string): Promise<boolean> {
+  const staff = c.get('staff');
+  if (!staff || !restaurantTestEnabled(c.env)) return false;
+  const tenantId = staff.tenantId ?? DEFAULT_TENANT_ID;
+  const row = await dbFor(c.env).prepare(`SELECT 1 FROM line_accounts a
+    JOIN account_styles p ON p.line_account_id=a.id
+    JOIN rt_stores s ON s.line_account_id=a.id
+    JOIN rt_organizations o ON o.id=s.organization_id
+    WHERE a.id=? AND COALESCE(a.tenant_id,?)=? AND COALESCE(o.tenant_id,?)=?
+      AND a.is_active=1 AND a.archived_at IS NULL
+      AND NOT (p.style='restaurant' AND p.selection_mode='configured' AND p.selected_at IS NOT NULL)
+      AND p.first_selected_at IS NOT NULL LIMIT 1`)
+    .bind(accountId, DEFAULT_TENANT_ID, tenantId, DEFAULT_TENANT_ID, tenantId).first();
+  return row !== null;
+}
+
+/** 過去の予約を確かめ、既存の予約を変更・取消・復活する口だけ。 */
+export function isPastRestaurantReservationRoute(path: string, method: string): boolean {
+  const base = '/api/restaurant-test';
+  if (method === 'GET' && [base + '/stores', base + '/snapshot', base + '/reservations/day'].includes(path)) return true;
+  if (method === 'GET' && /^\/api\/restaurant-test\/reservations\/[^/]+(?:\/confirmations)?$/.test(path)) return true;
+  return method === 'PATCH' && /^\/api\/restaurant-test\/reservations\/[^/]+$/.test(path);
+}

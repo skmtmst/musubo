@@ -96,7 +96,7 @@ webinarRoutes.get('/api/webinars/:id/actions', get__api_webinars_id_actions_3);
 
 webinarRoutes.put('/api/webinars/:id/actions', requireDeliveryAccess('webinars'), inputJsonBoundary(), put__api_webinars_id_actions_4);
 
-webinarRoutes.post('/api/webinars/:id/archive', requireDeliveryAccess('webinars'), inputJsonBoundary(), archiveVisibleWebinar);
+webinarRoutes.post('/api/webinars/:id/archive', requireDeliveryAccess('webinars'), inputJsonBoundary({}, { allowEmpty: true }), archiveVisibleWebinar);
 
 // 旧クライアント互換。物理削除はせず、同じアーカイブ処理を行う。
 webinarRoutes.delete('/api/webinars/:id', requireDeliveryAccess('webinars'), archiveVisibleWebinar);

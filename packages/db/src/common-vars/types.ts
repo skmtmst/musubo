@@ -25,6 +25,11 @@ export interface CommonVarUsageImpact {
   historicalTotal: number;
   /** 配信中で、送信開始時に固定した値の写しがある件数。保存・削除で変わらない。 */
   sendingFixedTotal: number;
+  /**
+   * 予約中の一斉配信のうち、予約したときに値を固定したもの。件数は予約中に
+   * 数えたまま（blockingTotal に含む）で、値を変えてもその配信の文は変わらない。
+   */
+  reservationFixedTotal: number;
   /** LINEアカウントへの所属が無く、名前や本文を安全に返せない古いフォーム。 */
   unscopedFormTotal: number;
   byKind: Record<CommonVarUsageKind, number>;
@@ -32,6 +37,7 @@ export interface CommonVarUsageImpact {
 }
 
 export interface CommonVarUsageItem {
+  source_table: string;
   kind: CommonVarUsageKind;
   source_id: string;
   source_parent_id: string | null;
@@ -39,6 +45,8 @@ export interface CommonVarUsageItem {
   source_status: string | null;
   source_content: string;
   is_historical: number;
+  /** 予約したときに値を固定した予約中の一斉配信なら 1。一斉配信以外は付かない。 */
+  is_reservation_fixed?: number;
 }
 
 export interface CommonVarUsageSummary {

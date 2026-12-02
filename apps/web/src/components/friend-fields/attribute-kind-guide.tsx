@@ -75,11 +75,11 @@ export function AttributeKindGuide({ current }: { current: AttributeKind }) {
           const isCurrent = kind === current
           return (
             <li key={kind} className={isCurrent ? 'rounded-control bg-accent-soft p-2' : 'p-2'}>
-              <p className="font-semibold text-ink">
+              <p className="text-xs font-semibold text-ink">
                 {guide.label}
                 {isCurrent ? <span className="ml-1 rounded-pill bg-accent-deep px-2 py-0.5 text-nano font-medium text-on-accent">この画面</span> : null}
               </p>
-              <p className="mt-0.5 leading-5">{guide.holds}。{guide.useWhen}ときに選びます。</p>
+              <p className="mt-0.5 text-xs leading-5">{guide.holds}。{guide.useWhen}ときに選びます。</p>
               {/*
                 34: 行き先リンクは共通の緑の文字リンク（TextLink）。青は焦点の輪だけ。
               */}

@@ -54,8 +54,9 @@ export const mcpApi = {
     fetchApi<Result<McpIssued>>('/api/mcp-connections', json('POST', input, stepUpToken)),
   stop: (id: string, expectedVersion: number, reason?: string) => fetchApi<Result<McpConnection>>(`/api/mcp-connections/${e(id)}/stop`, json('POST', { expectedVersion, ...(reason ? { reason } : {}) })),
   rotate: (id: string, expectedVersion: number, stepUpToken?: string) => fetchApi<Result<McpIssued>>(`/api/mcp-connections/${e(id)}/rotate`, json('POST', { expectedVersion }, stepUpToken)),
-  logs: (query: { connectionId?: string; result?: string; kind?: string; days: number; page: number; limit: number }) => {
-    const q = new URLSearchParams({ days: String(query.days), page: String(query.page), limit: String(query.limit) })
+  /** Worker は選んでいるアカウントを account_id で受け、無いと 400 account_id_required で断る。 */
+  logs: (accountId: string, query: { connectionId?: string; result?: string; kind?: string; days: number; page: number; limit: number }) => {
+    const q = new URLSearchParams({ account_id: accountId, days: String(query.days), page: String(query.page), limit: String(query.limit) })
     if (query.connectionId) q.set('connectionId', query.connectionId)
     if (query.result) q.set('result', query.result)
     if (query.kind) q.set('kind', query.kind)

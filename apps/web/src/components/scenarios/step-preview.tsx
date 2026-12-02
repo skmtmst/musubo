@@ -256,7 +256,7 @@ export default function StepPreview({
       {/* トーク画面に近い形。実物と同じ見た目にはしない（別物と分かるように）。 */}
       <div className="bg-canvas-sunken rounded-card mt-3 space-y-2 p-3">
         {/* 届く日時の帯（設計 h=26 r=full 11/600 アイコン13）。 */}
-        <p className="flex justify-center">
+        <p className="text-micro flex justify-center">
           <span className={`${styles.band} bg-accent-soft text-accent-deep rounded-pill flex items-center gap-1 px-2.5 text-micro font-semibold`}>
             <Clock aria-hidden size={16} strokeWidth={1.8} />
             {timeMissing ? '時刻が未入力です' : `${words}・${formatJst(at)}`}

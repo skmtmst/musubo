@@ -83,6 +83,7 @@ export type BroadcastDisplayStatus =
   | 'preparing'
   | 'sending'
   | 'sent'
+  | 'needs_confirmation'
   | 'partial_failed'
   | 'failed'
   | 'stopped'

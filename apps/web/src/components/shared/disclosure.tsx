@@ -1,6 +1,13 @@
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown, ChevronUp } from 'lucide-react'
 import { useId, type FocusEventHandler, type ReactNode, type Ref } from 'react'
 import styles from './disclosure.module.css'
+
+/** カード全体を開閉する共通の操作。 */
+export function DisclosureToggle({ open, controls, onToggle, subject }: { open: boolean; controls: string; onToggle: () => void; subject?: string }) {
+  return <button type="button" className={styles.foldToggle} onClick={onToggle} aria-expanded={open} aria-controls={controls} aria-label={subject ? `${subject}を${open ? '畳む' : '開く'}` : undefined}>
+    {open ? '畳む' : '開く'}{open ? <ChevronUp className={styles.foldToggleIcon} aria-hidden="true" /> : <ChevronDown className={styles.foldToggleIcon} aria-hidden="true" />}
+  </button>
+}
 
 /**
  * 開閉する欄。Pencil ★V8（V8.pen）「開け閉めする段」。
@@ -118,15 +125,17 @@ export function DisclosureItem({
   return (
     <section className={styles.item} id={id} data-open={open || undefined}>
       <div className={styles.itemHead}>
-        <Heading className={styles.itemTitle}>
-          <button type="button" className={styles.itemToggle} data-disclosure-toggle aria-expanded={open} aria-controls={bodyId}
-            aria-describedby={shownSummary ? summaryId : undefined} title={title} onClick={() => onOpenChange(!open)}>
-            {title}
-          </button>
-        </Heading>
-        {help ? <span className={styles.itemHelp}>{help}</span> : null}
-        {headerAction || (action && !open) ? <span className={styles.itemAction} data-disclosure-action="head">{headerAction}{action && !open ? action : null}</span> : null}
-        <ChevronDown aria-hidden="true" className={styles.itemChevron} />
+        <div className={styles.itemRow} data-center-row>
+          <Heading className={styles.itemTitle} data-center-row-part="title">
+            <button type="button" className={styles.itemToggle} data-disclosure-toggle aria-expanded={open} aria-controls={bodyId}
+              aria-describedby={shownSummary ? summaryId : undefined} title={title} onClick={() => onOpenChange(!open)}>
+              {title}
+            </button>
+          </Heading>
+          {help ? <span className={styles.itemHelp} data-center-row-part="help">{help}</span> : null}
+          {headerAction || (action && !open) ? <span className={styles.itemAction} data-disclosure-action="head" data-center-row-part="action">{headerAction}{action && !open ? action : null}</span> : null}
+          <ChevronDown aria-hidden="true" className={styles.itemChevron} data-center-row-part="icon" />
+        </div>
         {shownSummary ? (
           <p id={summaryId} className={styles.itemSummary} data-empty={empty || undefined} title={shownSummary}>
             {tone ? <span className={styles.itemDot} data-tone={tone} aria-hidden="true" /> : null}

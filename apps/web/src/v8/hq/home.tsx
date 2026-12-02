@@ -42,13 +42,14 @@ import PlatformNotices from '@/components/hq/platform-notices';
 import { accountIconUrl } from '@/components/hq/account-list';
 import { api, ApiError, bookingApi, fetchApi } from '@/lib/api';
 import { FOLDER_SELECT_COLORS, type Folder } from '@line-crm/shared';
-import { resolveStoreReturnPath } from '@/lib/hq-navigation';
+import { resolveStoreReturnPath } from '@/lib/hq-navigation'
+import { resolveLineAccountEntry } from '@/lib/line-account-entry';
 import { formatNumber } from '@/lib/format';
 import { useStaffRole, canManageRole } from '@/lib/staff-role';
 import { readSessionSnapshot } from '@/lib/session-snapshot';
 import { useAccount, type AccountWithStats } from '@/contexts/account-context';
 import { AccountArchiveDialogV8, AccountRestoreDialogV8, AccountSettingsDialogV8 } from './account-dialogs';
-import { connectionNoticeLine } from './connection-reasons';
+import { connectionNoticeLine } from '@/lib/line-account-connection-reasons';
 import styles from './home.module.css';
 import { DEFAULT_TAG_FOLDER_COLOR } from '@/v8/tags/public/folder-colors/index'
 import StatusBadge from '@/components/shared/status-badge';
@@ -100,7 +101,6 @@ export default function HqHomeV8() {
   // M021：捕まえた失敗を持ち、共通部品へ渡す（403 は権限の案内になる）。
   const [loadError, setLoadError] = useState<unknown>(null)
   const [reloadKey, setReloadKey] = useState(0)
-  const [attentionCounts, setAttentionCounts] = useState<Record<string, number> | null>(null)
   const [attentionTotals, setAttentionTotals] = useState<Record<string, number> | null>(null)
   const [attentionKey, setAttentionKey] = useState(0)
   const [attentionError, setAttentionError] = useState<unknown>(null)
@@ -170,21 +170,16 @@ export default function HqHomeV8() {
   useEffect(() => {
     let cancelled = false
     const epoch = attentionEpoch.current
-    setAttentionCounts(null)
     setAttentionTotals(null)
     setAttentionError(null)
     void import('@/lib/api/helpers/styles').then(({ hqStyleApi }) => hqStyleApi.attention(attentionKey || reloadKey ? { cache: 'reload' } : undefined)).then((result) => {
       if (cancelled || epoch !== attentionEpoch.current) return
       if (!result.success) { setAttentionError(new Error('attention failed')); return }
-      const counts: Record<string, number> = {}
       const totals: Record<string, number> = {}
       for (const item of result.data.items) {
-        const value = item.counts.connections
-        if (typeof value === 'number' && Number.isFinite(value) && value >= 0) counts[item.accountId] = value
-        const parts = [item.counts.unhandledChats, item.counts.pendingBookings, item.counts.unpaid, item.counts.connections, item.counts.stoppedDeliveries]
+        const parts = [item.counts.unhandledChats, item.counts.pendingBookings, item.counts.unpaid, item.counts.stoppedDeliveries]
         if (parts.every(part => typeof part === 'number' && Number.isFinite(part) && part >= 0)) totals[item.accountId] = parts.reduce((sum, part) => sum + part, 0)
       }
-      setAttentionCounts(counts)
       setAttentionTotals(totals)
     }).catch((error: unknown) => { if (!cancelled && epoch === attentionEpoch.current) setAttentionError(error ?? new Error('attention failed')) })
     return () => { cancelled = true }
@@ -207,7 +202,6 @@ export default function HqHomeV8() {
   const reloadAfterSave = async () => {
     setReloadFailed(false)
     attentionEpoch.current += 1
-    setAttentionCounts(null)
     setAttentionTotals(null)
     setAttentionError(null)
     setAttentionRefreshing(true)
@@ -227,7 +221,6 @@ export default function HqHomeV8() {
     connectionUpdateInFlight.current = true
     setCheckingConnections(true)
     attentionEpoch.current += 1
-    setAttentionCounts(null)
     setAttentionTotals(null)
     setAttentionError(null)
     setAttentionRefreshing(true)
@@ -251,7 +244,6 @@ export default function HqHomeV8() {
     connectionUpdateInFlight.current = true
     setCheckingConnections(true)
     attentionEpoch.current += 1
-    setAttentionCounts(null)
     setAttentionTotals(null)
     setAttentionError(null)
     setAttentionRefreshing(true)
@@ -298,27 +290,27 @@ export default function HqHomeV8() {
     }
   }
 
-  const [enteringAccountId, setEnteringAccountId] = useState<string | null>(null)
+  const enteringAccount = useRef<string | null>(null)
+  useEffect(() => () => { enteringAccount.current = null }, [])
   const login = async (accountId: string) => {
-    if (enteringAccountId) return
-    setEnteringAccountId(accountId)
+    if (enteringAccount.current) return
+    enteringAccount.current = accountId
     try {
-      // 保存済みの引き継ぎ状態を毎回確認する。未完了・確認失敗時に店舗へ入れない。
-      const response = await api.lineAccounts.followerImportState(accountId)
-      if (!response.success) throw new Error(response.error || '引き継ぎの状態を確認できませんでした')
-      if (response.data.phase === 'importing_ids' || response.data.phase === 'hydrating_profiles') {
-        router.push(`/accounts/new/handover?accountId=${encodeURIComponent(accountId)}`)
+      const entry = await resolveLineAccountEntry(accountId)
+      if (enteringAccount.current !== accountId) return
+      if ('href' in entry || entry.destination === 'unavailable') {
+        router.push('href' in entry ? entry.href : `/accounts/new?resume=${encodeURIComponent(accountId)}`)
         return
       }
     } catch (failure) {
+      if (enteringAccount.current !== accountId) return
       saveErrors.capture(failure)
       router.push(`/accounts/new/handover?accountId=${encodeURIComponent(accountId)}`)
       return
     } finally {
-      setEnteringAccountId(null)
+      enteringAccount.current = null
     }
     setSelectedAccountId(accountId)
-    // 店舗未選択ゲートから来たときは、元いた画面へ戻す（`return` はアプリ内の店舗画面パスだけ：NEXT-07）。
     const back = resolveStoreReturnPath(new URLSearchParams(window.location.search).get('return'))
     router.push(back ?? '/')
   }
@@ -331,16 +323,9 @@ export default function HqHomeV8() {
     unconfirmed: sum.unconfirmed + (statusOf(account).label === '未確認' ? 1 : 0),
   }), { friends: 0, messages: 0, warnings: 0, unconfirmed: 0 }), [currentAccounts])
 
-  const connectionUnconfirmed = attentionCounts ? currentAccounts.filter(account => {
-    const state = statusOf(account).label
-    return state !== '停止中' && (state === '未確認' || attentionCounts[account.id] === undefined)
-  }).length : 0
-  const knownConnectionTotal = attentionCounts
-    ? currentAccounts.reduce((sum, account) => sum + (attentionCounts[account.id] ?? 0), 0) : null
-  const connectionTotal = knownConnectionTotal === 0 && connectionUnconfirmed > 0 ? null : knownConnectionTotal
-  const connectionDetail = loadError || attentionError ? '読み込めませんでした'
-    : connectionUnconfirmed ? `${knownConnectionTotal ? 'ほかに' : ''}未確認 ${formatNumber(connectionUnconfirmed)} 件`
-      : connectionTotal === null ? '接続の問題を確認できません' : null
+  const connectionTotal = accountsReadable ? totals.warnings + totals.unconfirmed : null
+  const connectionDetail = loadError ? '読み込めませんでした' : null
+  const connectionBadgeText = connectionTotal ? [totals.warnings && `要確認 ${formatNumber(totals.warnings)}`, totals.unconfirmed && `未確認 ${formatNumber(totals.unconfirmed)}`].filter(Boolean).join('・') : undefined
 
   /* 所属は1つ。アーカイブを除く同じ一覧で、すべて・フォルダ・未分類を数える。 */
   const folderOf = useCallback((account: AccountWithStats) => (account as { folderId?: string | null }).folderId ?? null, [])
@@ -572,7 +557,7 @@ export default function HqHomeV8() {
         <KpiCard title="アカウント" value={accountsReadable ? currentAccounts.length : null} loading={loading} unit="件" detail={loadError ? '読み込めませんでした' : null} />
         <KpiCard title="友だち合計" value={accountsReadable ? totals.friends : null} loading={loading} unit="人" detail={loadError ? '読み込めませんでした' : totals.friends === null ? '件数は分かりません' : null} help="アーカイブを除くアカウントの合計" />
         <KpiCard title="今月の配信" value={accountsReadable ? totals.messages : null} loading={loading} unit="通" detail={loadError ? '読み込めませんでした' : totals.messages === null ? '件数は分かりません' : null} />
-        <KpiCard title="接続に問題" value={accountsReadable ? connectionTotal : null} loading={loading} unit="件" detail={connectionDetail} valueTone={connectionTotal !== null && connectionTotal > 0 ? 'warning' : 'default'} actionPlacement="value-row" action={{ label: '対応が要るものへ', href: '/hq/attention?kind=connections' }} />
+        <KpiCard title="接続に問題" value={accountsReadable ? connectionTotal : null} loading={loading} unit="件" detail={connectionDetail} badge={connectionBadgeText} badgeTone="warning" badgeAction={() => router.push('/hq/attention?kind=connections')} valueAction={{ label: '接続に問題のあるアカウントを開く', expanded: false, onClick: () => router.push('/hq/attention?kind=connections') }} valueTone={connectionTotal !== null && connectionTotal > 0 ? 'warning' : 'default'} badgePlacement="value-row" />
       </KpiBand>
 
       {accountsReadable && accounts.length > 0 ? <ListToolbarFrame layout="stacked">
@@ -739,7 +724,7 @@ export default function HqHomeV8() {
                   if (!pay || pay === 'unknown') return emptyValue('unknown')
                   return <StatusBadge tone={pay === 'live' ? 'success' : pay === 'test' ? 'warning' : 'neutral'}>{pay === 'live' ? 'つながっている' : pay === 'test' ? '試験モード' : 'つなぐ前'}</StatusBadge>
                 })()}</Td>
-                <Td>{attentionTotals?.[account.id] !== undefined ? `${formatNumber(attentionTotals[account.id])} 件` : emptyValue('unknown')}</Td>
+                <Td>{attentionTotals?.[account.id] !== undefined ? `${formatNumber(attentionTotals[account.id] + (['要確認', '未確認'].includes(statusOf(account).label) ? 1 : 0))} 件` : emptyValue('unknown')}</Td>
                 <Td>{accountFriendCount(account)}</Td>
                 <Td>{typeof account.stats?.messagesThisMonth === 'number' ? formatNumber(account.stats.messagesThisMonth) : emptyValue('unknown')}</Td>
                 <Td>{tableMenu(account)}</Td>

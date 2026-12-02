@@ -73,3 +73,37 @@ export function parseProgress(raw: string | null | undefined): DedupProgress {
   }
   return empty;
 }
+
+/** 既送キーのうち、宛先台帳に行が無いもの（台帳ができる前に送った分）を数える。 */
+export async function countPreLedgerSentKeys(
+  db: D1Database,
+  broadcastId: string,
+  sentIdentKeys: string[],
+  audience?: DedupPreviewResult,
+): Promise<number> {
+  if (sentIdentKeys.length === 0) return 0;
+  const friendByKey = new Map<string, string>();
+  for (const account of audience?.perAccount ?? []) {
+    for (const r of account.recipients) friendByKey.set(r.identKey, r.friendId);
+  }
+  const rows = await db.prepare('SELECT friend_id FROM broadcast_send_claims WHERE broadcast_id=?')
+    .bind(broadcastId).all<{ friend_id: string }>();
+  const inLedger = new Set((rows.results ?? []).map((row) => row.friend_id));
+  let count = 0;
+  for (const key of new Set(sentIdentKeys)) {
+    const friendId = friendByKey.get(key);
+    if (!friendId || !inLedger.has(friendId)) count += 1;
+  }
+  return count;
+}
+
+/** 複数アカウント配信の保存済み進捗から、台帳より前に送った件数を数える。 */
+export async function countPreLedgerDedupSent(
+  db: D1Database,
+  broadcastId: string,
+): Promise<number> {
+  const row = await db.prepare('SELECT dedup_progress FROM broadcasts WHERE id=?')
+    .bind(broadcastId).first<{ dedup_progress: string | null }>();
+  const progress = parseProgress(row?.dedup_progress);
+  return countPreLedgerSentKeys(db, broadcastId, progress.sentIdentKeys, progress.audience);
+}

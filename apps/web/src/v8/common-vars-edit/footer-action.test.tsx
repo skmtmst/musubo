@@ -49,8 +49,8 @@ it('下帯の削除入口は赤い文字で、押すと使用先を確認し、�
   expect(within(dialog).queryByRole('button', { name: '削除する', exact: true })).toBeNull()
   fireEvent.change(within(dialog).getByRole('textbox', { name: /消した理由/ }), { target: { value: '店舗情報の変更のため' } })
   const confirm = within(dialog).getByRole('button', { name: '削除する', exact: true })
-  expect(confirm.getAttribute('data-variant')).toBe('text')
-  expect(confirm.className).toContain('textDanger')
+  expect(confirm.getAttribute('data-variant')).toBe('danger')
+  expect(confirm.className).toContain('standard')
   expect(confirm.querySelector('svg')).toBeNull()
   expect(state.remove).not.toHaveBeenCalled()
   fireEvent.click(within(dialog).getByRole('button', { name: '閉じる', exact: true }))
@@ -135,4 +135,42 @@ it('アカウントを切り替えて戻しても古い削除確定は送らな�
   state.account = 'a'; view.rerender(<Editor />)
   await handler({ defaultPrevented: false, preventDefault() {}, stopPropagation() {}, currentTarget: target, target })
   expect(state.remove).not.toHaveBeenCalled()
+})
+
+it('送信開始時に固定した配信を、変更が反映される件数に含めない', async () => {
+  state.impact.mockResolvedValue({ success: true, data: {
+    variable: { id: 'var-1', name: '営業時間', varKey: 'hours' }, total: 3, blockingTotal: 1,
+    historicalTotal: 1, sendingFixedTotal: 1, unscopedFormTotal: 0, canDelete: false,
+    byKind: {}, items: [], unavailableReferences: [], checkedAt: '2026-10-14T00:00:00+09:00', recommendedAction: 'review_references',
+  } })
+  render(<Editor />)
+  expect(await screen.findByRole('button', { name: '1か所に反映して保存' })).toBeTruthy()
+  expect(screen.getByText(/送信開始時に固定した配信と届いた文は変わりません/)).toBeTruthy()
+})
+
+it('予約して値を固定した配信は、反映される件数から外して別に言う', async () => {
+  state.impact.mockResolvedValue({ success: true, data: {
+    variable: { id: 'var-1', name: '営業時間', varKey: 'hours' }, total: 3, blockingTotal: 3,
+    historicalTotal: 0, sendingFixedTotal: 0, reservationFixedTotal: 2, unscopedFormTotal: 0, canDelete: false,
+    byKind: {}, items: [], unavailableReferences: [], checkedAt: '2026-10-14T00:00:00+09:00', recommendedAction: 'review_references',
+  } })
+  render(<Editor />)
+  expect(await screen.findByRole('button', { name: '1か所に反映して保存' })).toBeTruthy()
+  expect(screen.getByText(/1か所に次に送る・動くときから新しい値が入ります。予約した配信2か所は、予約したときの値で送ります。/)).toBeTruthy()
+})
+
+it('所属不明の使用先があるときは反映先の数を断定しない', async () => {
+  state.impact.mockResolvedValue({ success: true, data: {
+    variable: { id: 'var-1', name: '営業時間', varKey: 'hours' }, total: 2, blockingTotal: 2,
+    historicalTotal: 0, sendingFixedTotal: 0, unscopedFormTotal: 1, canDelete: false,
+    byKind: {}, items: [], unavailableReferences: [], checkedAt: '2026-10-14T00:00:00+09:00', recommendedAction: 'review_references',
+  } })
+  render(<Editor />)
+  expect(await screen.findByText(/所属を確認できない使用先があります/)).toBeTruthy()
+  expect(screen.queryByRole('button', { name: /か所に反映して保存/ })).toBeNull()
+})
+
+it('確認できた使用先がない場合は、変更が反映される場所がないと示す', async () => {
+  render(<Editor />)
+  expect(await screen.findByText(/確認できた使用先に変わる場所はありません/)).toBeTruthy()
 })
