@@ -42,3 +42,25 @@ test('来店フォローの現在の読取応答は編集可能な本文と予�
  assert.equal(form.version,0);assert.ok(form.definition.fields.some(field=>field.id==='name'&&field.required))
  const history=await read('/review-history');assert.deepEqual(history.invitations,[])
 })
+
+test('統括の共有メール画面に必要な模擬データがある', async () => {
+  const counts = JSON.parse((await mockFetch('GET', '/api/hq/mail/counts')).body)
+  assert.equal(counts.success, true)
+  assert.equal(typeof counts.data.all, 'number')
+  assert.equal(typeof counts.data.byStatus.unread, 'number')
+
+  const list = JSON.parse((await mockFetch('GET', '/api/hq/mail?limit=100&offset=0')).body)
+  assert.equal(list.success, true)
+  assert.ok(Array.isArray(list.data.items))
+  assert.ok(list.data.items.length > 0)
+
+  const threadId = list.data.items[0].threadId
+  const detail = JSON.parse((await mockFetch('GET', `/api/hq/mail/threads/${threadId}`)).body)
+  assert.equal(detail.success, true)
+  assert.equal(detail.data.thread.id, threadId)
+  assert.ok(Array.isArray(detail.data.messages))
+
+  const operators = JSON.parse((await mockFetch('GET', '/api/hq/mail/operators')).body)
+  assert.equal(operators.success, true)
+  assert.ok(Array.isArray(operators.data))
+})

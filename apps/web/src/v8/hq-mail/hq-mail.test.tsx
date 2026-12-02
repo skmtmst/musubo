@@ -88,6 +88,7 @@ let host: HTMLDivElement
 let root: Root
 let requests: RequestRecord[]
 let apiStatusOverride: number | null = null
+let countsPayloadOverride: unknown = undefined
 let currentStaff: Record<string, unknown> | null = null
 
 function json(data: unknown, status = 200) {
@@ -145,6 +146,7 @@ beforeEach(() => {
   nav.push.mockReset()
   requests = []
   apiStatusOverride = null
+  countsPayloadOverride = undefined
   currentStaff = null
   forgetSessionSnapshot()
 
@@ -162,6 +164,9 @@ beforeEach(() => {
       return json({ success: false, error: '共有メールは統括の権限があるメンバーだけが利用できます' }, apiStatusOverride)
     }
     if (url.pathname === '/api/hq/mail/counts') {
+      if (countsPayloadOverride !== undefined) {
+        return json({ success: true, data: countsPayloadOverride })
+      }
       return json({
         success: true,
         data: {
@@ -338,5 +343,18 @@ describe('統括専用の共有メール画面（件数・本文の範囲・閲�
 
     const mutations = requests.filter((r) => r.method !== 'GET')
     expect(mutations).toEqual([])
+  })
+
+  it('件数応答の形が欠けていても落ちずに一覧を表示する', async () => {
+    countsPayloadOverride = []
+    setIdentity({ role: 'owner', accountScope: 'all' })
+    await act(async () => {
+      root.render(<HqMailScreen />)
+    })
+    await settle()
+
+    expect(host.textContent).toContain('共有メール')
+    expect(host.textContent).toContain('未対応の共有問い合わせ')
+    expect(host.querySelector('[data-hq-mail-total]')).toBeNull()
   })
 })

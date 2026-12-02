@@ -14,12 +14,12 @@ import Avatar from '@/components/shared/avatar'
 import Button from '@/components/shared/button'
 import CloseButton from '@/components/shared/close-button'
 import { InboxEmailHeading, InboxInfoBackdrop } from '@/components/shared/inbox-content'
-import { InboxHistoryButton, InboxListHeader, InboxListHeadline, InboxListRow, InboxListSearch } from '@/components/shared/inbox-list'
+import { INBOX_LIST_BATCH_LIMIT, InboxHistoryButton, InboxListHeader, InboxListHeadline, InboxListRow, InboxListSearch } from '@/components/shared/inbox-list'
 import ListState from '@/components/shared/list-state'
+import { ListToolbarSearchSlot } from '@/components/shared/list-toolbar'
 import Notice from '@/components/shared/notice'
 import { PERMISSION_LOCK_REASON } from '@/components/shared/permission-lock'
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
-import SearchField from '@/components/shared/search-field'
 import { DelayedSkeleton, SkeletonRow } from '@/components/shared/skeleton'
 import StatusBadge from '@/components/shared/status-badge'
 import { SUPPORT_STATUS_TONES } from '@/components/shared/status-pill'
@@ -64,7 +64,6 @@ type HqMailCounts = {
   }
 }
 
-const PAGE_SIZE = 100
 const STATUS_TABS: ReadonlyArray<{ key: HqMailStatus; label: string }> = [
   { key: 'all', label: 'すべて' },
   { key: 'unread', label: '未対応' },
@@ -172,7 +171,7 @@ function HqMailScreenInner() {
       const res = await withRequestTimeout(fetchApi<{
         success: boolean
         data: { items: HqMailItem[]; summary?: { total: number } }
-      }>(`/api/hq/mail?${buildHqMailQuery({ status: statusFilter, query: debouncedQuery, limit: PAGE_SIZE, offset })}`))
+      }>(`/api/hq/mail?${buildHqMailQuery({ status: statusFilter, query: debouncedQuery, limit: INBOX_LIST_BATCH_LIMIT, offset })}`))
       if (requestSeqRef.current !== seq) return
       if (!res.success || !res.data || !Array.isArray(res.data.items)) {
         setLoadError('共有メールを読み込めませんでした。時間をおいて、もう一度お試しください。')
@@ -189,13 +188,12 @@ function HqMailScreenInner() {
         setHasMore(offset + rows.length < (res.data.summary?.total ?? offset + rows.length))
       } else {
         setItems(rows)
-        setHasMore(rows.length >= PAGE_SIZE && rows.length < (res.data.summary?.total ?? rows.length + 1))
+        setHasMore(rows.length >= INBOX_LIST_BATCH_LIMIT && rows.length < (res.data.summary?.total ?? rows.length + 1))
       }
     } catch (caught) {
       if (requestSeqRef.current !== seq) return
       if (caught instanceof ApiError && caught.status === 403) {
         setForbidden(true)
-        setItems([])
         setCounts(null)
         setSelectedThreadId(null)
         return
@@ -222,7 +220,7 @@ function HqMailScreenInner() {
       }).toString()
       const res = await withRequestTimeout(fetchApi<{ success: boolean; data: HqMailCounts }>(`/api/hq/mail/counts?${query}`))
       if (countsSeqRef.current !== seq) return
-      if (res.success && res.data) {
+      if (res.success && res.data && res.data.byStatus && typeof res.data.byStatus === 'object') {
         setCounts(res.data)
       } else {
         setCounts(null)
@@ -268,12 +266,12 @@ function HqMailScreenInner() {
   }
 
   const hasFilters = statusFilter !== 'all' || searchInput.trim() !== ''
-  const totalAllCount = counts
+  const totalAllCount = counts?.byStatus
     ? counts.byStatus.unread + counts.byStatus.in_progress + counts.byStatus.on_hold + counts.byStatus.resolved
     : undefined
 
   const countForTab = (key: HqMailStatus): number | undefined => {
-    if (!counts) return undefined
+    if (!counts?.byStatus) return undefined
     if (key === 'all') return totalAllCount
     return counts.byStatus[key]
   }
@@ -333,13 +331,15 @@ function HqMailScreenInner() {
             />
           </InboxListHeader>
           <InboxListSearch>
-            <SearchField
-              value={searchInput}
-              onChange={(value) => setSearchInput(clampSearchQuery(value))}
-              onClear={() => setSearchInput('')}
-              maxLength={SEARCH_QUERY_MAX_LENGTH}
-              placeholder="名前・メールアドレス・件名・本文で探す"
-              aria-label="共有メールを検索"
+            <ListToolbarSearchSlot
+              flexible
+              search={{
+                value: searchInput,
+                onChange: (value) => setSearchInput(clampSearchQuery(value)),
+                maxLength: SEARCH_QUERY_MAX_LENGTH,
+                placeholder: '名前・メールアドレス・件名・本文で探す',
+                label: '共有メールを検索',
+              }}
             />
           </InboxListSearch>
           <div data-inbox-list-scroller="" className="flex-1 overflow-y-auto">
@@ -349,7 +349,7 @@ function HqMailScreenInner() {
                 role="alert"
                 action={<Button size="field" onClick={() => { void loadList(0, false); void loadCounts() }}>もう一度読み込む</Button>}
               >
-                <p>{loadError}</p>
+                {loadError}
               </Notice>
             ) : loading || listCompletedKey !== filterKey ? (
               <div role="status" aria-busy="true" data-inbox-list-state="loading">

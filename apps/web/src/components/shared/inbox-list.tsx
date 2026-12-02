@@ -25,6 +25,9 @@ export function InboxListAttention({ on, id }: { on?: boolean; id?: string }) {
   return on ? <Star id={id} size={16} role="img" aria-label="注目" className={styles.attention}><title>注目</title></Star> : null
 }
 
+/** 受信箱・共有メールの一覧で1回に読み込む既定の件数。 */
+export const INBOX_LIST_BATCH_LIMIT = 100
+
 /** 会話・メール・古い本文の取得は画面が持ち、続きを読む操作の形は共通で持つ。 */
 export function InboxHistoryButton({ context, busy, onClick, children }: { context: 'list' | 'thread'; busy: boolean; onClick: () => void; children: ReactNode }) {
   return <Button variant="text" type="button" busy={busy} busyLabel="読み込み中…" disabled={busy} onClick={onClick} className={context === 'list' ? styles.loadMore : styles.olderMessages}>{children}</Button>

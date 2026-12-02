@@ -509,7 +509,7 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
     router,
     channel,
     savedViewParam,
-    emailListReady: emailListCompletedKey === listFilterKey,
+    emailListReady: emailListCompletedKey === emailFilterKey,
     emailListFailed: emailError !== '',
     deepLinkThreadInList: deepLinkThread !== '' && emailItems.some((item) => item.threadId === deepLinkThread),
   })
