@@ -1544,4 +1544,4 @@
 - [撮影・確認用の見本の店名を修正](release-log/unreleased/331-kenta-later-fixtures.md) — 反映履歴、確認 2026-12-02。
 - [画面を移るときの同じ読み込みの重なりを減らす](release-log/unreleased/212-kenta-dedupe-requests.md) — 反映履歴、確認 2026-11-23。
 
-- [会員機能の利用判定と問い合わせ先の修正](release-log/unreleased/nen-members-gate.md)（更新履歴・2026-12-02）
+- [会員機能の利用判定と問い合わせ先の修正](release-log/unreleased/337-kenta-nen-members-gate.md)（更新履歴・2026-12-02）
