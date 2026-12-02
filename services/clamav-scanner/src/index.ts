@@ -1,4 +1,5 @@
 import { createSocketClamdClient, type ClamdTarget } from './clamd-client.js';
+import { createClamdLauncher } from './clamd-supervisor.js';
 import { createFileSystemDefinitionChecker, DEFAULT_MAX_DEFINITION_AGE_SECONDS } from './definitions.js';
 import { createJsonLogger } from './logger.js';
 import { createDefinitionReloader } from './reloader.js';
@@ -42,13 +43,23 @@ function main(): void {
   const syncIntervalMs = readPositiveIntEnv('DEFINITION_SYNC_INTERVAL_MS', DEFAULT_SYNC_INTERVAL_MS);
   const dbDir = process.env.CLAMAV_DB_DIR?.trim() || '/var/lib/clamav';
   const mirrorSourceDir = process.env.MIRROR_SOURCE_DIR?.trim() || '';
+  const clamdAutoStart = /^(?:1|true)$/i.test(process.env.CLAMD_AUTO_START?.trim() ?? '');
+  const clamdConfigPath = process.env.CLAMD_CONFIG_PATH?.trim() || '/etc/clamav/clamd.conf';
 
   const clamd = createSocketClamdClient(resolveClamdTarget());
+  const clamdLauncher = clamdAutoStart
+    ? createClamdLauncher({
+        clamd,
+        configPath: clamdConfigPath,
+        logger,
+      })
+    : null;
   const reloader = mirrorSourceDir
     ? createDefinitionReloader({
         mirrorSourceDir,
         dbDir,
         clamd,
+        ensureClamdRunning: clamdLauncher ? () => clamdLauncher.ensureRunning() : undefined,
         maxAgeSeconds: maxDefinitionAgeSeconds,
         logger,
       })
@@ -58,6 +69,7 @@ function main(): void {
     bearerToken,
     clamd,
     definitions: createFileSystemDefinitionChecker({ dbDir, maxAgeSeconds: maxDefinitionAgeSeconds }),
+    syncStatus: reloader ?? undefined,
     maxBytes,
     scanTimeoutMs,
     logger,
@@ -72,6 +84,7 @@ function main(): void {
 
   const shutdown = () => {
     reloader?.stop();
+    clamdLauncher?.stop();
     server.close(() => {
       logger.log({ severity: 'INFO', event: 'scanner_stopped' });
       process.exit(0);

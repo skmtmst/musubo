@@ -218,4 +218,203 @@ describe('ウイルス定義の更新役', () => {
 
     expect(failed).toEqual({ ok: false, reason: 'freshclam_failed' });
   });
+
+  test('稼働中の更新が staleLockMs を超えてもハートビートでリースを延長し他者にロックを奪われない', async () => {
+    const mirrorDir = await makeTempDir();
+    const nowSeconds = 1_796_200_000;
+    let activeInCritical = 0;
+    let maxConcurrent = 0;
+
+    let notifyAEntered!: () => void;
+    const aEntered = new Promise<void>((resolve) => {
+      notifyAEntered = resolve;
+    });
+
+    const pubA = createDirectoryMirrorPublisher(mirrorDir, {
+      staleLockMs: 120,
+      heartbeatIntervalMs: 30,
+      lockTimeoutMs: 5000,
+      onBeforeSwitchCurrent: async () => {
+        activeInCritical += 1;
+        maxConcurrent = Math.max(maxConcurrent, activeInCritical);
+        notifyAEntered();
+        // staleLockMs (120ms) より長い 320ms かけても稼働中ならリース延長される
+        await new Promise((resolve) => setTimeout(resolve, 320));
+        activeInCritical -= 1;
+      },
+    });
+    const pubB = createDirectoryMirrorPublisher(mirrorDir, {
+      staleLockMs: 120,
+      heartbeatIntervalMs: 30,
+      lockTimeoutMs: 5000,
+      onBeforeSwitchCurrent: async () => {
+        activeInCritical += 1;
+        maxConcurrent = Math.max(maxConcurrent, activeInCritical);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        activeInCritical -= 1;
+      },
+    });
+
+    const stagingA = await makeTempDir();
+    const stagingB = await makeTempDir();
+
+    const taskA = runDefinitionUpdate({
+      stagingDir: stagingA,
+      now: () => nowSeconds * 1000,
+      logger: createJsonLogger(() => {}),
+      runner: {
+        run: async (dir) => {
+          await writeSyntheticDbDir(dir, {
+            mainIssuedAtSeconds: nowSeconds - 86_400,
+            dailyIssuedAtSeconds: nowSeconds - 600,
+            mainVersion: 63,
+            dailyVersion: 27510,
+            bytecodeVersion: 339,
+          });
+        },
+      },
+      publisher: pubA,
+    });
+
+    await aEntered;
+    const taskB = runDefinitionUpdate({
+      stagingDir: stagingB,
+      now: () => (nowSeconds + 10) * 1000,
+      logger: createJsonLogger(() => {}),
+      runner: {
+        run: async (dir) => {
+          await writeSyntheticDbDir(dir, {
+            mainIssuedAtSeconds: nowSeconds - 86_400,
+            dailyIssuedAtSeconds: nowSeconds - 500,
+            mainVersion: 63,
+            dailyVersion: 27511,
+            bytecodeVersion: 339,
+          });
+        },
+      },
+      publisher: pubB,
+    });
+
+    const [resA, resB] = await Promise.all([taskA, taskB]);
+    expect(resA.ok).toBe(true);
+    expect(resB.ok).toBe(true);
+    expect(maxConcurrent).toBe(1);
+
+    const active = JSON.parse(
+      await readFile(join(mirrorDir, 'current', 'manifest.json'), 'utf8'),
+    ) as { dailyVersion: number };
+    expect(active.dailyVersion).toBe(27511);
+  });
+
+  test('長時間停止でロックが失効し他者が取得した後に旧所有者が復帰しても、公開を中止し他者のロックを削除しない', async () => {
+    const mirrorDir = await makeTempDir();
+    const nowSeconds = 1_796_200_000;
+    const lockPath = join(mirrorDir, '.publish.lock');
+
+    let notifyAStopped!: () => void;
+    const aStopped = new Promise<void>((resolve) => {
+      notifyAStopped = resolve;
+    });
+    let resumeA!: () => void;
+    const waitResumeA = new Promise<void>((resolve) => {
+      resumeA = resolve;
+    });
+
+    let bOwnerId = '';
+    let notifyBAcquired!: () => void;
+    const bAcquired = new Promise<void>((resolve) => {
+      notifyBAcquired = resolve;
+    });
+    let resumeB!: () => void;
+    const waitResumeB = new Promise<void>((resolve) => {
+      resumeB = resolve;
+    });
+
+    const pubA = createDirectoryMirrorPublisher(mirrorDir, {
+      staleLockMs: 120,
+      heartbeatIntervalMs: 30,
+      lockTimeoutMs: 5000,
+      onBeforeSwitchCurrent: async ({ stopHeartbeat }) => {
+        // 長時間停止（ハートビート停止）を模擬する
+        stopHeartbeat();
+        notifyAStopped();
+        await waitResumeA;
+      },
+    });
+    const pubB = createDirectoryMirrorPublisher(mirrorDir, {
+      staleLockMs: 300,
+      heartbeatIntervalMs: 50,
+      lockTimeoutMs: 5000,
+      onBeforeSwitchCurrent: async ({ ownerId }) => {
+        bOwnerId = ownerId;
+        notifyBAcquired();
+        await waitResumeB;
+      },
+    });
+
+    const stagingA = await makeTempDir();
+    const stagingB = await makeTempDir();
+
+    const taskA = runDefinitionUpdate({
+      stagingDir: stagingA,
+      now: () => nowSeconds * 1000,
+      logger: createJsonLogger(() => {}),
+      runner: {
+        run: async (dir) => {
+          await writeSyntheticDbDir(dir, {
+            mainIssuedAtSeconds: nowSeconds - 86_400,
+            dailyIssuedAtSeconds: nowSeconds - 600,
+            mainVersion: 63,
+            dailyVersion: 27510,
+            bytecodeVersion: 339,
+          });
+        },
+      },
+      publisher: pubA,
+    });
+
+    await aStopped;
+    // A のリース（120ms）が失効するのを待ってから B を起動する
+    await new Promise((resolve) => setTimeout(resolve, 180));
+
+    const taskB = runDefinitionUpdate({
+      stagingDir: stagingB,
+      now: () => (nowSeconds + 20) * 1000,
+      logger: createJsonLogger(() => {}),
+      runner: {
+        run: async (dir) => {
+          await writeSyntheticDbDir(dir, {
+            mainIssuedAtSeconds: nowSeconds - 86_400,
+            dailyIssuedAtSeconds: nowSeconds - 400,
+            mainVersion: 63,
+            dailyVersion: 27520,
+            bytecodeVersion: 339,
+          });
+        },
+      },
+      publisher: pubB,
+    });
+
+    await bAcquired;
+    expect(bOwnerId.length).toBeGreaterThan(0);
+
+    // B がロックを保持して処理中のタイミングで、停止していた A を復帰させる
+    resumeA();
+    const resA = await taskA;
+    expect(resA).toEqual({ ok: false, reason: 'publish_lock_lost' });
+
+    // A の finally 解放後でも、B が所有するロックファイルがそのまま残っていること
+    const lockAfterARelease = JSON.parse(await readFile(lockPath, 'utf8')) as { ownerId: string };
+    expect(lockAfterARelease.ownerId).toBe(bOwnerId);
+
+    // B の処理を再開し、最新版 27520 が正しく公開されること
+    resumeB();
+    const resB = await taskB;
+    expect(resB.ok).toBe(true);
+
+    const active = JSON.parse(
+      await readFile(join(mirrorDir, 'current', 'manifest.json'), 'utf8'),
+    ) as { dailyVersion: number };
+    expect(active.dailyVersion).toBe(27520);
+  });
 });

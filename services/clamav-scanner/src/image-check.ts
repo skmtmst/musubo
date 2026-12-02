@@ -10,6 +10,7 @@ export type ImageIntegrityResult =
   | { ok: false; reason: 'corrupted_image' | 'unsupported_image_format' };
 
 const MAX_INFLATED_PNG_BYTES = 64 * 1024 * 1024;
+const MAX_GIF_PIXELS = 64 * 1024 * 1024;
 
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -242,20 +243,138 @@ function isValidJpeg(bytes: Uint8Array): boolean {
   return false;
 }
 
-function skipGifSubBlocks(bytes: Uint8Array, startOffset: number): { nextOffset: number; payloadBytes: number } | null {
+function readGifSubBlocks(
+  bytes: Uint8Array,
+  startOffset: number,
+  collectPayload: boolean,
+): { nextOffset: number; payloadBytes: number; payload: Uint8Array } | null {
   let offset = startOffset;
   let payloadBytes = 0;
+  const chunks: Uint8Array[] = [];
   while (offset < bytes.byteLength) {
     const blockSize = bytes[offset] ?? 0;
     offset += 1;
     if (blockSize === 0) {
-      return { nextOffset: offset, payloadBytes };
+      let payload = new Uint8Array(0);
+      if (collectPayload) {
+        payload = new Uint8Array(payloadBytes);
+        let writeOffset = 0;
+        for (const chunk of chunks) {
+          payload.set(chunk, writeOffset);
+          writeOffset += chunk.byteLength;
+        }
+      }
+      return { nextOffset: offset, payloadBytes, payload };
     }
     if (offset + blockSize > bytes.byteLength) return null;
+    if (collectPayload) {
+      chunks.push(bytes.subarray(offset, offset + blockSize));
+    }
     payloadBytes += blockSize;
     offset += blockSize;
   }
   return null;
+}
+
+/**
+ * GIF 画像フレームの可変長ビット LZW データを実際に復号し、
+ * 未定義コード参照・途中欠損・EOI 欠落・画素数不一致・末尾ゴミを拒否する。
+ */
+function decodeGifLzw(data: Uint8Array, minCodeSize: number, expectedPixels: number): boolean {
+  if (minCodeSize < 2 || minCodeSize > 8 || expectedPixels < 1 || data.byteLength < 1) {
+    return false;
+  }
+  const clearCode = 1 << minCodeSize;
+  const endCode = clearCode + 1;
+  const firstFreeCode = clearCode + 2;
+
+  let codeSize = minCodeSize + 1;
+  let nextCode = firstFreeCode;
+  const codeLengths = new Int32Array(4096);
+  for (let i = 0; i < clearCode; i += 1) {
+    codeLengths[i] = 1;
+  }
+
+  let bitPos = 0;
+  const totalBits = data.byteLength * 8;
+  let prevCode = -1;
+  let outputPixels = 0;
+  let sawEndCode = false;
+
+  while (true) {
+    if (bitPos + codeSize > totalBits) {
+      // 全画素を正常復号済みで EOI コードだけ省略された最小 GIF は許容し、画素不足の途中欠損は拒否する
+      if (outputPixels === expectedPixels) {
+        break;
+      }
+      return false;
+    }
+    let code = 0;
+    for (let bit = 0; bit < codeSize; bit += 1) {
+      const byteIndex = (bitPos + bit) >>> 3;
+      const bitIndex = (bitPos + bit) & 7;
+      if ((((data[byteIndex] ?? 0) >>> bitIndex) & 1) !== 0) {
+        code |= 1 << bit;
+      }
+    }
+    bitPos += codeSize;
+
+    if (code === clearCode) {
+      codeSize = minCodeSize + 1;
+      nextCode = firstFreeCode;
+      prevCode = -1;
+      continue;
+    }
+    if (code === endCode) {
+      sawEndCode = true;
+      break;
+    }
+
+    if (prevCode === -1) {
+      if (code >= clearCode) return false;
+      outputPixels += 1;
+      if (outputPixels > expectedPixels) return false;
+      prevCode = code;
+      continue;
+    }
+
+    if (code > nextCode || code >= 4096) {
+      return false;
+    }
+    const prevLen = codeLengths[prevCode] ?? 0;
+    const decodedLen = code === nextCode ? prevLen + 1 : (codeLengths[code] ?? 0);
+    if (decodedLen <= 0) {
+      return false;
+    }
+    outputPixels += decodedLen;
+    if (outputPixels > expectedPixels) {
+      return false;
+    }
+
+    if (nextCode < 4096) {
+      codeLengths[nextCode] = prevLen + 1;
+      nextCode += 1;
+      if (nextCode === (1 << codeSize) && codeSize < 12) {
+        codeSize += 1;
+      }
+    }
+    prevCode = code;
+  }
+
+  if (outputPixels !== expectedPixels) {
+    return false;
+  }
+  if (sawEndCode) {
+    const consumedBytes = Math.ceil(bitPos / 8);
+    const trailingBytes = data.byteLength - consumedBytes;
+    if (trailingBytes > 1) {
+      return false;
+    }
+    if (trailingBytes === 1 && (data[consumedBytes] ?? 0) !== 0) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function isValidGif(bytes: Uint8Array): boolean {
@@ -266,7 +385,7 @@ function isValidGif(bytes: Uint8Array): boolean {
   const width = readUint16LE(bytes, 6);
   const height = readUint16LE(bytes, 8);
   const lsdPacked = bytes[10] ?? 0;
-  if (width < 1 || height < 1) return false;
+  if (width < 1 || height < 1 || width > 20000 || height > 20000) return false;
 
   let offset = 13;
   if ((lsdPacked & 0x80) !== 0) {
@@ -287,7 +406,7 @@ function isValidGif(bytes: Uint8Array): boolean {
       // Extension block: 1 バイトのラベル + サブブロック列
       if (offset >= bytes.byteLength) return false;
       offset += 1;
-      const skipped = skipGifSubBlocks(bytes, offset);
+      const skipped = readGifSubBlocks(bytes, offset, false);
       if (!skipped) return false;
       offset = skipped.nextOffset;
       continue;
@@ -298,7 +417,9 @@ function isValidGif(bytes: Uint8Array): boolean {
       const imgWidth = readUint16LE(bytes, offset + 4);
       const imgHeight = readUint16LE(bytes, offset + 6);
       const imgPacked = bytes[offset + 8] ?? 0;
-      if (imgWidth < 1 || imgHeight < 1) return false;
+      if (imgWidth < 1 || imgHeight < 1 || imgWidth > 20000 || imgHeight > 20000) return false;
+      const expectedPixels = imgWidth * imgHeight;
+      if (expectedPixels > MAX_GIF_PIXELS) return false;
       offset += 9;
       if ((imgPacked & 0x80) !== 0) {
         const lctSize = 3 * (1 << ((imgPacked & 0x07) + 1));
@@ -309,9 +430,10 @@ function isValidGif(bytes: Uint8Array): boolean {
       const lzwMinCodeSize = bytes[offset] ?? 0;
       if (lzwMinCodeSize < 2 || lzwMinCodeSize > 8) return false;
       offset += 1;
-      const skipped = skipGifSubBlocks(bytes, offset);
-      if (!skipped || skipped.payloadBytes < 1) return false;
-      offset = skipped.nextOffset;
+      const lzwBlocks = readGifSubBlocks(bytes, offset, true);
+      if (!lzwBlocks || lzwBlocks.payloadBytes < 1) return false;
+      if (!decodeGifLzw(lzwBlocks.payload, lzwMinCodeSize, expectedPixels)) return false;
+      offset = lzwBlocks.nextOffset;
       sawImageFrame = true;
       continue;
     }

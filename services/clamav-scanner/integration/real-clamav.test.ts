@@ -3,7 +3,9 @@ import { randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { buildCanaryPayload } from '../src/definitions.js';
 import {
+  makeCorruptedGifLzw,
   makeCorruptedImage,
   makeCorruptedJpeg,
   makeEicarBytes,
@@ -12,6 +14,7 @@ import {
   makeHeaderOnlyWebp,
   makeSyntheticGif,
   makeSyntheticJpeg,
+  makeSyntheticMultiPixelGif,
   makeSyntheticPng,
   makeSyntheticWebp,
   makeVp8xOnlyWebp,
@@ -33,13 +36,17 @@ describe.skipIf(!hasDocker)('実 ClamAV（Docker）結合試験（合成デー�
   const suffix = `${process.pid}-${Date.now()}`;
   const imageTag = `clamav-scanner-itest:${suffix}`;
   const volumeName = `clamav-itest-mirror-${suffix}`;
+  const lateVolumeName = `clamav-itest-late-mirror-${suffix}`;
   const scannerName = `clamav-itest-scanner-${suffix}`;
   const emptyName = `clamav-itest-empty-${suffix}`;
+  const lateName = `clamav-itest-late-${suffix}`;
   const scannerPort = 18180;
   const emptyPort = 18181;
+  const latePort = 18182;
   const token = randomBytes(24).toString('hex');
   const baseUrl = `http://127.0.0.1:${scannerPort}`;
   const emptyUrl = `http://127.0.0.1:${emptyPort}`;
+  const lateUrl = `http://127.0.0.1:${latePort}`;
 
   const docker = (args: string[], timeoutMs = 240_000): string =>
     execFileSync('docker', args, { encoding: 'utf8', timeout: timeoutMs }).trim();
@@ -57,6 +64,33 @@ describe.skipIf(!hasDocker)('実 ClamAV（Docker）結合試験（合成デー�
       await new Promise((r) => setTimeout(r, 1000));
     }
     throw new Error(`Timed out waiting for ${url} to return ${expectedStatus}`);
+  }
+
+  async function waitForJsonCondition(
+    url: string,
+    predicate: (status: number, body: Record<string, unknown>) => boolean,
+    maxWaitMs: number,
+  ): Promise<{ status: number; body: Record<string, unknown> }> {
+    const deadline = Date.now() + maxWaitMs;
+    let lastStatus = 0;
+    let lastBody: Record<string, unknown> = {};
+    while (Date.now() < deadline) {
+      try {
+        const res = await fetch(url);
+        const body = (await res.json()) as Record<string, unknown>;
+        lastStatus = res.status;
+        lastBody = body;
+        if (predicate(res.status, body)) {
+          return { status: res.status, body };
+        }
+      } catch {
+        // 再試行待ち
+      }
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    throw new Error(
+      `Timed out waiting for condition on ${url} (lastStatus=${lastStatus}, lastBody=${JSON.stringify(lastBody)})`,
+    );
   }
 
   async function postScan(
@@ -88,10 +122,12 @@ describe.skipIf(!hasDocker)('実 ClamAV（Docker）結合試験（合成デー�
   beforeAll(async () => {
     docker(['build', '-t', imageTag, serviceDir]);
     docker(['volume', 'create', volumeName]);
+    docker(['volume', 'create', lateVolumeName]);
     docker([
       'run', '--rm', '--user', 'root', '--entrypoint', '/bin/sh',
       '-v', `${volumeName}:/mirror`,
-      imageTag, '-c', 'chown -R clamav:clamav /mirror',
+      '-v', `${lateVolumeName}:/late-mirror`,
+      imageTag, '-c', 'chown -R clamav:clamav /mirror /late-mirror',
     ]);
     docker([
       'run', '--rm',
@@ -117,22 +153,35 @@ describe.skipIf(!hasDocker)('実 ClamAV（Docker）結合試験（合成デー�
       '-e', `SCANNER_BEARER_TOKEN=${token}`,
       imageTag,
     ]);
+    docker([
+      'run', '-d', '--rm', '--name', lateName,
+      '-p', `${latePort}:8080`,
+      '-e', 'SCANNER_MODE=scanner',
+      '-e', `SCANNER_BEARER_TOKEN=${token}`,
+      '-e', 'MIRROR_SOURCE_DIR=/mirror',
+      '-e', 'DEFINITION_SYNC_INTERVAL_MS=2000',
+      '-v', `${lateVolumeName}:/mirror:ro`,
+      imageTag,
+    ]);
     await waitForStatus(`${baseUrl}/readyz`, 200, 90_000);
     await waitForStatus(`${emptyUrl}/healthz`, 200, 15_000);
+    await waitForStatus(`${lateUrl}/healthz`, 200, 15_000);
   });
 
   afterAll(() => {
-    for (const name of [scannerName, emptyName]) {
+    for (const name of [scannerName, emptyName, lateName]) {
       try {
         execFileSync('docker', ['stop', name], { stdio: 'ignore', timeout: 30_000 });
       } catch {
         // 既に停止済みなら無視
       }
     }
-    try {
-      execFileSync('docker', ['volume', 'rm', volumeName], { stdio: 'ignore', timeout: 30_000 });
-    } catch {
-      // 既に削除済みなら無視
+    for (const vol of [volumeName, lateVolumeName]) {
+      try {
+        execFileSync('docker', ['volume', 'rm', vol], { stdio: 'ignore', timeout: 30_000 });
+      } catch {
+        // 既に削除済みなら無視
+      }
     }
     try {
       execFileSync('docker', ['rmi', imageTag], { stdio: 'ignore', timeout: 30_000 });
@@ -160,6 +209,7 @@ describe.skipIf(!hasDocker)('実 ClamAV（Docker）結合試験（合成デー�
       { bytes: makeSyntheticPng(), mime: 'image/png', query: 'secretQuery=mustNotAppear' },
       { bytes: makeSyntheticJpeg(), mime: 'image/jpeg' },
       { bytes: makeSyntheticGif(), mime: 'image/gif' },
+      { bytes: makeSyntheticMultiPixelGif(), mime: 'image/gif' },
       { bytes: makeSyntheticWebp(), mime: 'image/webp' },
     ]) {
       const res = await postScan(sample.bytes, { mime: sample.mime, query: sample.query });
@@ -177,11 +227,12 @@ describe.skipIf(!hasDocker)('実 ClamAV（Docker）結合試験（合成デー�
     }
   });
 
-  test('ヘッダーだけの GIF・WebP や壊れた PNG・JPEG は 422、HEIC は 415 にし clean にしない', async () => {
+  test('ヘッダーだけの GIF・WebP や壊れた PNG・JPEG・LZW 破損 GIF は 422、HEIC は 415 にし clean にしない', async () => {
     for (const broken of [
       { bytes: makeCorruptedImage(), mime: 'image/png' },
       { bytes: makeCorruptedJpeg(), mime: 'image/jpeg' },
       { bytes: makeHeaderOnlyGif(), mime: 'image/gif' },
+      { bytes: makeCorruptedGifLzw(), mime: 'image/gif' },
       { bytes: makeHeaderOnlyWebp(), mime: 'image/webp' },
       { bytes: makeVp8xOnlyWebp(), mime: 'image/webp' },
     ]) {
@@ -244,6 +295,179 @@ describe.skipIf(!hasDocker)('実 ClamAV（Docker）結合試験（合成デー�
     const recovered = await postScan(makeSyntheticPng());
     expect(recovered.status).toBe(200);
     expect(recovered.json).toEqual({ verdict: 'clean' });
+  });
+
+  test('新しい版をミラーへ公開すると稼働中サーバーが自動再読込して新版（releaseId・canary）を反映する', async () => {
+    const beforeRes = await fetch(`${baseUrl}/readyz`);
+    expect(beforeRes.status).toBe(200);
+    const beforeBody = (await beforeRes.json()) as { releaseId: string; bundleId: string };
+    expect(typeof beforeBody.releaseId).toBe('string');
+    expect(typeof beforeBody.bundleId).toBe('string');
+
+    // 更新前：旧版の canary 署名が実 clamd メモリに載っていることを確認
+    const oldCanaryBefore = await postScan(buildCanaryPayload(beforeBody.bundleId), {
+      mime: 'application/octet-stream',
+    });
+    expect(oldCanaryBefore.status).toBe(200);
+    expect(oldCanaryBefore.json).toEqual({ verdict: 'quarantined' });
+
+    // 正規署名付きの公式 3 点を新しい releaseId としてミラーへ公開し current を切り替える
+    const publishedReleaseId = docker([
+      'run', '--rm', '--entrypoint', 'node',
+      '-v', `${volumeName}:/mirror`,
+      imageTag, '--input-type=module', '-e',
+      [
+        'import fs from "node:fs";',
+        'import path from "node:path";',
+        'import { createJsonLogger } from "/app/dist/logger.js";',
+        'import { createDirectoryMirrorPublisher, runDefinitionUpdate } from "/app/dist/updater.js";',
+        'const cur = fs.realpathSync("/mirror/current");',
+        'const staging = "/tmp/next-release-" + Date.now();',
+        'fs.mkdirSync(staging, { recursive: true });',
+        'for (const name of fs.readdirSync(cur)) {',
+        '  if (/^(?:main|daily|bytecode)\\.(?:cvd|cld)$/.test(name)) {',
+        '    fs.copyFileSync(path.join(cur, name), path.join(staging, name));',
+        '  }',
+        '}',
+        'const res = await runDefinitionUpdate({',
+        '  stagingDir: staging,',
+        '  logger: createJsonLogger(() => {}),',
+        '  runner: { run: async () => {} },',
+        '  publisher: createDirectoryMirrorPublisher("/mirror"),',
+        '});',
+        'if (!res.ok) { console.error(res); process.exit(1); }',
+        'process.stdout.write(res.manifest.releaseId);',
+      ].join(' '),
+    ]);
+    expect(publishedReleaseId).not.toBe(beforeBody.releaseId);
+
+    const updated = await waitForJsonCondition(
+      `${baseUrl}/readyz`,
+      (status, body) => status === 200 && body.releaseId === publishedReleaseId,
+      90_000,
+    );
+    const afterBundleId = String(updated.body.bundleId ?? '');
+    expect(updated.body.releaseId).toBe(publishedReleaseId);
+    expect(afterBundleId).not.toBe('');
+    expect(afterBundleId).not.toBe(beforeBody.bundleId);
+
+    // 更新後：旧版の canary は実 clamd から外れ（clean）、新版の canary が検知される（quarantined）
+    const oldCanaryAfter = await postScan(buildCanaryPayload(beforeBody.bundleId), {
+      mime: 'application/octet-stream',
+    });
+    expect(oldCanaryAfter.status).toBe(200);
+    expect(oldCanaryAfter.json).toEqual({ verdict: 'clean' });
+
+    const newCanaryAfter = await postScan(buildCanaryPayload(afterBundleId), {
+      mime: 'application/octet-stream',
+    });
+    expect(newCanaryAfter.status).toBe(200);
+    expect(newCanaryAfter.json).toEqual({ verdict: 'quarantined' });
+
+    // 新版反映後も正常 PNG は clean、EICAR は quarantined と判定されること
+    const cleanAfter = await postScan(makeSyntheticPng());
+    expect(cleanAfter.status).toBe(200);
+    expect(cleanAfter.json).toEqual({ verdict: 'clean' });
+    const eicarAfter = await postScan(makeEicarBytes(), { mime: 'application/octet-stream' });
+    expect(eicarAfter.status).toBe(200);
+    expect(eicarAfter.json).toEqual({ verdict: 'quarantined' });
+  });
+
+  test('稼働中にミラー整合性確認が失敗すると旧定義が期限内でも 503 にし、復旧で 200 に戻る', async () => {
+    // ミラーの current/manifest.json の sha256 を一時改ざんして整合性失敗を起こす
+    docker([
+      'run', '--rm', '--entrypoint', 'node',
+      '-v', `${volumeName}:/mirror`,
+      imageTag, '-e',
+      [
+        'const fs = require("node:fs");',
+        'const path = require("node:path");',
+        'const cur = fs.realpathSync("/mirror/current");',
+        'const mfPath = path.join(cur, "manifest.json");',
+        'const orig = fs.readFileSync(mfPath, "utf8");',
+        'fs.writeFileSync(path.join(cur, ".manifest.bak"), orig, "utf8");',
+        'const parsed = JSON.parse(orig);',
+        'const key = Object.keys(parsed.files)[0];',
+        'parsed.files[key].sha256 = "0".repeat(64);',
+        'fs.writeFileSync(mfPath, JSON.stringify(parsed, null, 2), "utf8");',
+      ].join(' '),
+    ]);
+
+    try {
+      const failedReady = await waitForJsonCondition(
+        `${baseUrl}/readyz`,
+        (status, body) => status === 503 && body.definitions === 'mirror_checksum_mismatch',
+        30_000,
+      );
+      expect(failedReady.status).toBe(503);
+
+      const failedScan = await postScan(makeSyntheticPng());
+      expect(failedScan.status).toBe(503);
+      expect(failedScan.json).toEqual({ error: 'mirror_checksum_mismatch' });
+    } finally {
+      // manifest.json を元に戻してミラーを復旧する
+      docker([
+        'run', '--rm', '--entrypoint', 'node',
+        '-v', `${volumeName}:/mirror`,
+        imageTag, '-e',
+        [
+          'const fs = require("node:fs");',
+          'const path = require("node:path");',
+          'const cur = fs.realpathSync("/mirror/current");',
+          'const bak = path.join(cur, ".manifest.bak");',
+          'if (fs.existsSync(bak)) {',
+          '  fs.renameSync(bak, path.join(cur, "manifest.json"));',
+          '}',
+        ].join(' '),
+      ]);
+    }
+
+    await waitForStatus(`${baseUrl}/readyz`, 200, 30_000);
+    const recoveredScan = await postScan(makeSyntheticPng());
+    expect(recoveredScan.status).toBe(200);
+    expect(recoveredScan.json).toEqual({ verdict: 'clean' });
+  });
+
+  test('起動時に定義が無く clamd 未起動でも、後から定義がミラー公開されると clamd を自動起動して 200 に復旧する', async () => {
+    // 起動直後は定義無し・clamd 未起動のため readyz・scan とも 503
+    expect((await fetch(`${lateUrl}/readyz`)).status).toBe(503);
+    expect((await postScan(makeSyntheticPng(), { targetUrl: lateUrl })).status).toBe(503);
+
+    // 正規の定義一式を遅れて lateVolumeName へ公開する
+    docker([
+      'run', '--rm', '--entrypoint', 'node',
+      '-v', `${volumeName}:/src-mirror:ro`,
+      '-v', `${lateVolumeName}:/late-mirror`,
+      imageTag, '--input-type=module', '-e',
+      [
+        'import fs from "node:fs";',
+        'import path from "node:path";',
+        'import { createDirectoryMirrorPublisher, runDefinitionUpdate } from "/app/dist/updater.js";',
+        'const src = fs.realpathSync("/src-mirror/current");',
+        'const staging = "/tmp/late-staging-" + Date.now();',
+        'fs.mkdirSync(staging, { recursive: true });',
+        'for (const name of fs.readdirSync(src)) {',
+        '  if (/^(?:main|daily|bytecode)\\.(?:cvd|cld)$/.test(name)) {',
+        '    fs.copyFileSync(path.join(src, name), path.join(staging, name));',
+        '  }',
+        '}',
+        'const res = await runDefinitionUpdate({',
+        '  stagingDir: staging,',
+        '  runner: { run: async () => {} },',
+        '  publisher: createDirectoryMirrorPublisher("/late-mirror"),',
+        '});',
+        'if (!res.ok) { console.error(res); process.exit(1); }',
+      ].join(' '),
+    ]);
+
+    // 稼働中の lateName コンテナが自動で定義同期 → clamd 起動 → readyz 200 に復旧すること
+    await waitForStatus(`${lateUrl}/readyz`, 200, 90_000);
+    const lateClean = await postScan(makeSyntheticPng(), { targetUrl: lateUrl });
+    expect(lateClean.status).toBe(200);
+    expect(lateClean.json).toEqual({ verdict: 'clean' });
+    const lateEicar = await postScan(makeEicarBytes(), { mime: 'application/octet-stream', targetUrl: lateUrl });
+    expect(lateEicar.status).toBe(200);
+    expect(lateEicar.json).toEqual({ verdict: 'quarantined' });
   });
 
   test('定義が無いコンテナでは readyz・scan ともに 503 になる', async () => {

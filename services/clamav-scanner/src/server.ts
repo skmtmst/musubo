@@ -4,6 +4,7 @@ import type { ClamdClient } from './clamd-client.js';
 import type { DefinitionChecker, DefinitionFreshnessResult } from './definitions.js';
 import { verifyImageIntegrity } from './image-check.js';
 import { createJsonLogger, type SafeLogger } from './logger.js';
+import type { DefinitionSyncStatusProvider } from './reloader.js';
 
 export const DEFAULT_MAX_SCAN_BYTES = 8 * 1024 * 1024;
 export const DEFAULT_SCAN_TIMEOUT_MS = 25_000;
@@ -12,6 +13,7 @@ export interface ScannerServerOptions {
   bearerToken: string;
   clamd: ClamdClient;
   definitions: DefinitionChecker;
+  syncStatus?: DefinitionSyncStatusProvider;
   maxBytes?: number;
   scanTimeoutMs?: number;
   logger?: SafeLogger;
@@ -26,6 +28,7 @@ type VerifiedRuntimeDefinitions =
       dailyVersion: number;
       bytecodeVersion: number;
       bundleId: string;
+      releaseId?: string;
     }
   | { ok: false; reason: string; ageSeconds?: number };
 
@@ -124,15 +127,20 @@ function pathnameOf(rawUrl: string | undefined): string {
 }
 
 /**
- * ディスク上の定義一式（main / daily / bytecode）の鮮度を確認し、
- * clamd の VERSION（daily 版）と bundleId canary 署名の両方で
+ * 同期失敗が継続していないことを確認したうえで、ディスク上の定義一式（main / daily / bytecode）の
+ * 鮮度を確認し、clamd の VERSION（daily 版）と bundleId canary 署名の両方で
  * 一式すべてが実際にメモリへ読み込み完了していることを確かめる。
  */
 async function verifyLoadedDefinitions(
   clamd: ClamdClient,
   definitions: DefinitionChecker,
   nowMs: number,
+  syncStatus?: DefinitionSyncStatusProvider,
 ): Promise<VerifiedRuntimeDefinitions> {
+  const syncState = syncStatus?.getSyncState();
+  if (syncState && !syncState.ok) {
+    return { ok: false, reason: syncState.reason };
+  }
   const diskDefs: DefinitionFreshnessResult = await definitions.check(nowMs);
   if (!diskDefs.fresh) {
     return { ok: false, reason: diskDefs.reason, ageSeconds: diskDefs.ageSeconds };
@@ -157,6 +165,7 @@ async function verifyLoadedDefinitions(
     dailyVersion: diskDefs.dailyVersion,
     bytecodeVersion: diskDefs.bytecodeVersion,
     bundleId: diskDefs.bundleId,
+    ...(diskDefs.releaseId ? { releaseId: diskDefs.releaseId } : {}),
   };
 }
 
@@ -187,7 +196,7 @@ export function createScannerServer(options: ScannerServerOptions): Server {
       }
       const [alive, verified] = await Promise.all([
         options.clamd.ping(2000),
-        verifyLoadedDefinitions(options.clamd, options.definitions, now()),
+        verifyLoadedDefinitions(options.clamd, options.definitions, now(), options.syncStatus),
       ]);
       if (!alive || !verified.ok) {
         sendJson(res, 503, {
@@ -203,6 +212,7 @@ export function createScannerServer(options: ScannerServerOptions): Server {
         mainVersion: verified.mainVersion,
         dailyVersion: verified.dailyVersion,
         bytecodeVersion: verified.bytecodeVersion,
+        ...(verified.releaseId ? { releaseId: verified.releaseId, bundleId: verified.bundleId } : {}),
       });
       return;
     }
@@ -337,7 +347,7 @@ export function createScannerServer(options: ScannerServerOptions): Server {
         return;
       }
 
-      const verified = await verifyLoadedDefinitions(options.clamd, options.definitions, now());
+      const verified = await verifyLoadedDefinitions(options.clamd, options.definitions, now(), options.syncStatus);
       if (!verified.ok) {
         logger.log({
           severity: 'ERROR',

@@ -24,6 +24,7 @@ export type DefinitionFreshnessResult =
       dailyVersion: number;
       bytecodeVersion: number;
       bundleId: string;
+      releaseId?: string;
     }
   | {
       fresh: false;
@@ -41,6 +42,7 @@ export interface DefinitionChecker {
 }
 
 interface MirrorManifest {
+  releaseId?: unknown;
   mainVersion?: unknown;
   dailyVersion?: unknown;
   bytecodeVersion?: unknown;
@@ -65,13 +67,16 @@ export function computeBundleId(
   main: ParsedCvdHeader,
   daily: ParsedCvdHeader,
   bytecode: ParsedCvdHeader,
+  releaseId?: string,
 ): string {
-  const digest = createHash('sha256')
+  const hash = createHash('sha256')
     .update(main.rawHeader)
     .update(daily.rawHeader)
-    .update(bytecode.rawHeader)
-    .digest('hex')
-    .slice(0, 12);
+    .update(bytecode.rawHeader);
+  if (releaseId) {
+    hash.update('\0').update(releaseId);
+  }
+  const digest = hash.digest('hex').slice(0, 12);
   return `m${main.version}-d${daily.version}-b${bytecode.version}-${digest}`;
 }
 
@@ -183,6 +188,10 @@ export function createFileSystemDefinitionChecker(options: {
       if (ageSeconds > maxAgeSeconds) {
         return { fresh: false, reason: 'definitions_stale', ageSeconds };
       }
+      const releaseId =
+        manifest && typeof manifest.releaseId === 'string' && manifest.releaseId.trim().length > 0
+          ? manifest.releaseId.trim()
+          : undefined;
       return {
         fresh: true,
         issuedAtMs: dailyHeader.issuedAtMs,
@@ -190,7 +199,8 @@ export function createFileSystemDefinitionChecker(options: {
         mainVersion: mainHeader.version,
         dailyVersion: dailyHeader.version,
         bytecodeVersion: bytecodeHeader.version,
-        bundleId: computeBundleId(mainHeader, dailyHeader, bytecodeHeader),
+        bundleId: computeBundleId(mainHeader, dailyHeader, bytecodeHeader, releaseId),
+        ...(releaseId ? { releaseId } : {}),
       };
     },
   };

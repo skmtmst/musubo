@@ -177,10 +177,19 @@ export async function syncMirrorToDbDir(options: {
   return { ok: true, changed: true, bundleId: candidate.bundleId, dailyVersion: candidate.dailyVersion };
 }
 
+export type DefinitionSyncState =
+  | { ok: true }
+  | { ok: false; reason: string };
+
+export interface DefinitionSyncStatusProvider {
+  getSyncState(): DefinitionSyncState;
+}
+
 export interface DefinitionReloaderOptions {
   mirrorSourceDir: string;
   dbDir: string;
   clamd: ClamdClient;
+  ensureClamdRunning?: () => Promise<boolean>;
   maxAgeSeconds?: number;
   reloadTimeoutMs?: number;
   pollIntervalMs?: number;
@@ -193,8 +202,9 @@ export type ReloadCycleResult =
   | { ok: false; reason: string };
 
 /**
- * 稼働中にミラーから新しい定義一式を同期し、clamd へ RELOAD を送ったうえで
- * VERSION と canary 署名の両方が新 bundleId に切り替わったことを確かめる。
+ * 稼働中にミラーから新しい定義一式を同期し、未起動の clamd があれば起動したうえで
+ * RELOAD 後の VERSION と canary 署名の両方が新 bundleId に切り替わったことを確かめる。
+ * ミラー取得や整合性確認に失敗した場合は失敗状態を保持し、復旧するまで HTTP 側を非 2xx にする。
  */
 export function createDefinitionReloader(options: DefinitionReloaderOptions) {
   const logger = options.logger ?? createJsonLogger();
@@ -203,6 +213,18 @@ export function createDefinitionReloader(options: DefinitionReloaderOptions) {
   const pollIntervalMs = options.pollIntervalMs ?? 500;
   let inFlight: Promise<ReloadCycleResult> | null = null;
   let timer: ReturnType<typeof setInterval> | null = null;
+  let syncState: DefinitionSyncState = { ok: true };
+
+  const failCycle = (reason: string, startedAt: number): ReloadCycleResult => {
+    syncState = { ok: false, reason };
+    logger.log({
+      severity: 'ERROR',
+      event: 'definitions_reload_failed',
+      durationMs: now() - startedAt,
+      reason,
+    });
+    return { ok: false, reason };
+  };
 
   const runOnceInternal = async (): Promise<ReloadCycleResult> => {
     const startedAt = now();
@@ -215,45 +237,53 @@ export function createDefinitionReloader(options: DefinitionReloaderOptions) {
         nowMs: now(),
       });
     } catch {
-      logger.log({
-        severity: 'ERROR',
-        event: 'definitions_reload_failed',
-        durationMs: now() - startedAt,
-        reason: 'mirror_sync_error',
-      });
-      return { ok: false, reason: 'mirror_sync_error' };
+      return failCycle('mirror_sync_error', startedAt);
     }
 
     if (!sync.ok) {
-      logger.log({
-        severity: 'ERROR',
-        event: 'definitions_reload_failed',
-        durationMs: now() - startedAt,
-        reason: sync.reason,
-      });
-      return { ok: false, reason: sync.reason };
+      return failCycle(sync.reason, startedAt);
     }
 
-    // すでに clamd がこの bundleId を読み込み済みなら再読込不要
-    if (!sync.changed) {
+    let clamdWasDown = false;
+    const alive = await options.clamd.ping(2000);
+    if (!alive) {
+      clamdWasDown = true;
+      if (!options.ensureClamdRunning) {
+        return failCycle('clamd_unavailable', startedAt);
+      }
+      let started = false;
+      try {
+        started = await options.ensureClamdRunning();
+      } catch {
+        started = false;
+      }
+      if (!started) {
+        return failCycle('clamd_start_failed', startedAt);
+      }
+    }
+
+    // すでに clamd がこの bundleId を読み込み済みなら再読込不要（起動直後の最新読込も含む）
+    if (!sync.changed || clamdWasDown) {
       const [ver, canaryOk] = await Promise.all([
         options.clamd.version(2000),
         options.clamd.probeCanary(sync.bundleId, 2000),
       ]);
       if (ver.ok && ver.dailyVersion === sync.dailyVersion && canaryOk) {
-        return { ok: true, reloaded: false, bundleId: sync.bundleId };
+        syncState = { ok: true };
+        if (clamdWasDown) {
+          logger.log({
+            severity: 'INFO',
+            event: 'definitions_reloaded',
+            durationMs: now() - startedAt,
+          });
+        }
+        return { ok: true, reloaded: clamdWasDown, bundleId: sync.bundleId };
       }
     }
 
     const reloadAccepted = await options.clamd.reload(5000);
     if (!reloadAccepted) {
-      logger.log({
-        severity: 'ERROR',
-        event: 'definitions_reload_failed',
-        durationMs: now() - startedAt,
-        reason: 'clamd_reload_rejected',
-      });
-      return { ok: false, reason: 'clamd_reload_rejected' };
+      return failCycle('clamd_reload_rejected', startedAt);
     }
 
     const deadline = Date.now() + reloadTimeoutMs;
@@ -263,6 +293,7 @@ export function createDefinitionReloader(options: DefinitionReloaderOptions) {
         options.clamd.probeCanary(sync.bundleId, 2000),
       ]);
       if (ver.ok && ver.dailyVersion === sync.dailyVersion && canaryOk) {
+        syncState = { ok: true };
         logger.log({
           severity: 'INFO',
           event: 'definitions_reloaded',
@@ -273,13 +304,7 @@ export function createDefinitionReloader(options: DefinitionReloaderOptions) {
       await new Promise((resolve) => setTimeout(resolve, pollIntervalMs));
     }
 
-    logger.log({
-      severity: 'ERROR',
-      event: 'definitions_reload_failed',
-      durationMs: now() - startedAt,
-      reason: 'clamd_reload_timeout',
-    });
-    return { ok: false, reason: 'clamd_reload_timeout' };
+    return failCycle('clamd_reload_timeout', startedAt);
   };
 
   const syncNow = (): Promise<ReloadCycleResult> => {
@@ -293,8 +318,12 @@ export function createDefinitionReloader(options: DefinitionReloaderOptions) {
 
   return {
     syncNow,
+    getSyncState(): DefinitionSyncState {
+      return syncState;
+    },
     start(intervalMs: number): void {
       if (timer) return;
+      void syncNow();
       timer = setInterval(() => {
         void syncNow();
       }, Math.max(1000, intervalMs));

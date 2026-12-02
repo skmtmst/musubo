@@ -4,8 +4,10 @@ import { afterEach, describe, expect, test } from 'vitest';
 import type { ClamdClient, ClamdScanResult, ClamdVersionResult } from './clamd-client.js';
 import type { DefinitionChecker, DefinitionFreshnessResult } from './definitions.js';
 import { createJsonLogger } from './logger.js';
+import type { DefinitionSyncState } from './reloader.js';
 import { createScannerServer } from './server.js';
 import {
+  makeCorruptedGifLzw,
   makeCorruptedImage,
   makeCorruptedJpeg,
   makeEicarBytes,
@@ -29,6 +31,7 @@ async function bootTestServer(overrides?: {
   clamdVersion?: ClamdVersionResult;
   loadedBundleId?: string | null;
   definitions?: DefinitionFreshnessResult;
+  syncState?: () => DefinitionSyncState;
   maxBytes?: number;
   logLines?: string[];
 }): Promise<{ baseUrl: string; logLines: string[] }> {
@@ -69,6 +72,7 @@ async function bootTestServer(overrides?: {
     bearerToken: TEST_TOKEN,
     clamd,
     definitions,
+    syncStatus: overrides?.syncState ? { getSyncState: overrides.syncState } : undefined,
     maxBytes: overrides?.maxBytes,
     logger: createJsonLogger((line) => logLines.push(line)),
   });
@@ -222,6 +226,7 @@ describe('スキャナー HTTP サーバー', () => {
       { bytes: makeCorruptedImage(), mime: 'image/png', name: 'broken.png' },
       { bytes: makeCorruptedJpeg(), mime: 'image/jpeg', name: 'broken.jpg' },
       { bytes: makeHeaderOnlyGif(), mime: 'image/gif', name: 'header-only.gif' },
+      { bytes: makeCorruptedGifLzw(), mime: 'image/gif', name: 'corrupted-lzw.gif' },
       { bytes: makeHeaderOnlyWebp(), mime: 'image/webp', name: 'header-only.webp' },
       { bytes: makeVp8xOnlyWebp(), mime: 'image/webp', name: 'vp8x-only.webp' },
     ]) {
@@ -459,5 +464,39 @@ describe('スキャナー HTTP サーバー', () => {
       dailyVersion: 27500,
       bytecodeVersion: 339,
     });
+  });
+
+  test('ミラー同期失敗が継続している間は旧定義が期限内でも readyz・scan を 503 にし、復旧で 200 に戻る', async () => {
+    let state: DefinitionSyncState = { ok: false, reason: 'mirror_source_missing' };
+    const { baseUrl } = await bootTestServer({ syncState: () => state });
+    const png = makeSyntheticPng();
+    const postPng = () =>
+      fetch(`${baseUrl}/scan`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${TEST_TOKEN}`,
+          'content-type': 'image/png',
+          'x-file-scan-mime': 'image/png',
+          'x-file-scan-size': String(png.byteLength),
+        },
+        body: Buffer.from(png),
+      });
+
+    const failedReady = await fetch(`${baseUrl}/readyz`);
+    expect(failedReady.status).toBe(503);
+    expect(await failedReady.json()).toEqual({
+      status: 'not_ready',
+      clamd: 'ok',
+      definitions: 'mirror_source_missing',
+    });
+    const failedScan = await postPng();
+    expect(failedScan.status).toBe(503);
+    expect(await failedScan.json()).toEqual({ error: 'mirror_source_missing' });
+
+    state = { ok: true };
+    expect((await fetch(`${baseUrl}/readyz`)).status).toBe(200);
+    const recoveredScan = await postPng();
+    expect(recoveredScan.status).toBe(200);
+    expect(await recoveredScan.json()).toEqual({ verdict: 'clean' });
   });
 });

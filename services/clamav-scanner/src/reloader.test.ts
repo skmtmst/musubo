@@ -1,4 +1,6 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
@@ -6,10 +8,12 @@ import type { ClamdClient } from './clamd-client.js';
 import { createFileSystemDefinitionChecker } from './definitions.js';
 import { createJsonLogger } from './logger.js';
 import { createDefinitionReloader } from './reloader.js';
-import { writeSyntheticDbDir } from './test-fixtures.js';
+import { createScannerServer } from './server.js';
+import { makeSyntheticPng, writeSyntheticDbDir } from './test-fixtures.js';
 import { createDirectoryMirrorPublisher, runDefinitionUpdate } from './updater.js';
 
 const tempDirs: string[] = [];
+const runningServers: Server[] = [];
 
 async function makeTempDir(): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), 'clamav-reloader-test-'));
@@ -18,6 +22,11 @@ async function makeTempDir(): Promise<string> {
 }
 
 afterEach(async () => {
+  await Promise.all(
+    runningServers.splice(0).map(
+      (server) => new Promise<void>((resolve) => server.close(() => resolve())),
+    ),
+  );
   await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
@@ -169,5 +178,262 @@ describe('稼働中の定義同期と clamd 再読込', () => {
 
     const res = await reloader.syncNow();
     expect(res).toEqual({ ok: false, reason: 'clamd_reload_timeout' });
+    expect(reloader.getSyncState()).toEqual({ ok: false, reason: 'clamd_reload_timeout' });
+  });
+
+  test('ミラー整合性失敗時は旧定義が期限内でも HTTP を 503 にし、ミラー復旧で 200 に戻る', async () => {
+    const mirrorDir = await makeTempDir();
+    const dbDir = await makeTempDir();
+    const nowSeconds = 1_796_200_000;
+    const publisher = createDirectoryMirrorPublisher(mirrorDir);
+    const token = 'synthetic-reloader-http-token-0123456789abcdef';
+
+    const s1 = await makeTempDir();
+    const r1 = await runDefinitionUpdate({
+      stagingDir: s1,
+      now: () => nowSeconds * 1000,
+      logger: createJsonLogger(() => {}),
+      runner: {
+        run: async (dir) => {
+          await writeSyntheticDbDir(dir, {
+            mainIssuedAtSeconds: nowSeconds - 86_400,
+            dailyIssuedAtSeconds: nowSeconds - 600,
+            mainVersion: 63,
+            dailyVersion: 27500,
+            bytecodeVersion: 339,
+          });
+        },
+      },
+      publisher,
+    });
+    expect(r1.ok).toBe(true);
+
+    let loadedDaily = 0;
+    let loadedBundle = '';
+    const clamd: ClamdClient = {
+      ping: async () => true,
+      version: async () => ({
+        ok: true,
+        engineVersion: '1.4.6',
+        dailyVersion: loadedDaily,
+        issuedAtMs: nowSeconds * 1000,
+      }),
+      reload: async () => {
+        const checked = await createFileSystemDefinitionChecker({ dbDir }).check(nowSeconds * 1000);
+        if (checked.fresh) {
+          loadedDaily = checked.dailyVersion;
+          loadedBundle = checked.bundleId;
+        }
+        return true;
+      },
+      probeCanary: async (bundleId) => bundleId === loadedBundle,
+      scanBuffer: async () => ({ status: 'clean' }),
+    };
+
+    const reloader = createDefinitionReloader({
+      mirrorSourceDir: mirrorDir,
+      dbDir,
+      clamd,
+      now: () => nowSeconds * 1000,
+      pollIntervalMs: 10,
+      reloadTimeoutMs: 500,
+      logger: createJsonLogger(() => {}),
+    });
+    const server = createScannerServer({
+      bearerToken: token,
+      clamd,
+      definitions: createFileSystemDefinitionChecker({ dbDir }),
+      syncStatus: reloader,
+      now: () => nowSeconds * 1000,
+      logger: createJsonLogger(() => {}),
+    });
+    runningServers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    const baseUrl = `http://127.0.0.1:${port}`;
+    const png = makeSyntheticPng();
+    const postPng = () =>
+      fetch(`${baseUrl}/scan`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${token}`,
+          'content-type': 'image/png',
+          'x-file-scan-mime': 'image/png',
+          'x-file-scan-size': String(png.byteLength),
+        },
+        body: Buffer.from(png),
+      });
+
+    // 初期同期成功 → readyz・scan とも 200
+    expect((await reloader.syncNow()).ok).toBe(true);
+    expect((await fetch(`${baseUrl}/readyz`)).status).toBe(200);
+    expect((await postPng()).status).toBe(200);
+
+    // ミラーの manifest.json の sha256 を破損させて整合性失敗を起こす
+    const manifestPath = join(mirrorDir, 'current', 'manifest.json');
+    const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as {
+      files: Record<string, { sha256: string; bytes: number }>;
+    };
+    const brokenManifest = {
+      ...manifest,
+      files: {
+        ...manifest.files,
+        'daily.cvd': { ...manifest.files['daily.cvd']!, sha256: '0'.repeat(64) },
+      },
+    };
+    await writeFile(manifestPath, JSON.stringify(brokenManifest), 'utf8');
+
+    const failedSync = await reloader.syncNow();
+    expect(failedSync).toEqual({ ok: false, reason: 'mirror_checksum_mismatch' });
+
+    // 手元の dbDir と clamd の旧定義は期限内だが、更新失敗中は必ず 503（fail-closed）
+    const failedReady = await fetch(`${baseUrl}/readyz`);
+    expect(failedReady.status).toBe(503);
+    expect(await failedReady.json()).toEqual({
+      status: 'not_ready',
+      clamd: 'ok',
+      definitions: 'mirror_checksum_mismatch',
+    });
+    const failedScan = await postPng();
+    expect(failedScan.status).toBe(503);
+    expect(await failedScan.json()).toEqual({ error: 'mirror_checksum_mismatch' });
+
+    // ミラーへ正常な新版を公開し再同期すると 200 に自動復旧する
+    const s2 = await makeTempDir();
+    const r2 = await runDefinitionUpdate({
+      stagingDir: s2,
+      now: () => (nowSeconds + 30) * 1000,
+      logger: createJsonLogger(() => {}),
+      runner: {
+        run: async (dir) => {
+          await writeSyntheticDbDir(dir, {
+            mainIssuedAtSeconds: nowSeconds - 86_400,
+            dailyIssuedAtSeconds: nowSeconds - 300,
+            mainVersion: 63,
+            dailyVersion: 27501,
+            bytecodeVersion: 339,
+          });
+        },
+      },
+      publisher,
+    });
+    expect(r2.ok).toBe(true);
+
+    const recoveredSync = await reloader.syncNow();
+    expect(recoveredSync.ok).toBe(true);
+    expect((await fetch(`${baseUrl}/readyz`)).status).toBe(200);
+    const recoveredScan = await postPng();
+    expect(recoveredScan.status).toBe(200);
+    expect(await recoveredScan.json()).toEqual({ verdict: 'clean' });
+  });
+
+  test('起動時に定義が無く clamd 未起動でも、後から定義到着後に clamd を自動起動して 200 に復旧する', async () => {
+    const mirrorDir = await makeTempDir();
+    const dbDir = await makeTempDir();
+    const nowSeconds = 1_796_200_000;
+    const publisher = createDirectoryMirrorPublisher(mirrorDir);
+    const token = 'synthetic-reloader-autostart-token-0123456789abc';
+
+    let clamdRunning = false;
+    let startCalls = 0;
+    let loadedDaily = 0;
+    let loadedBundle = '';
+    const clamd: ClamdClient = {
+      ping: async () => clamdRunning,
+      version: async () =>
+        clamdRunning
+          ? { ok: true, engineVersion: '1.4.6', dailyVersion: loadedDaily, issuedAtMs: nowSeconds * 1000 }
+          : { ok: false, reason: 'clamd_version_unavailable' },
+      reload: async () => {
+        if (!clamdRunning) return false;
+        const checked = await createFileSystemDefinitionChecker({ dbDir }).check(nowSeconds * 1000);
+        if (checked.fresh) {
+          loadedDaily = checked.dailyVersion;
+          loadedBundle = checked.bundleId;
+        }
+        return true;
+      },
+      probeCanary: async (bundleId) => clamdRunning && bundleId === loadedBundle,
+      scanBuffer: async () => (clamdRunning ? { status: 'clean' } : { status: 'error', reason: 'clamd_socket_error' }),
+    };
+
+    const reloader = createDefinitionReloader({
+      mirrorSourceDir: mirrorDir,
+      dbDir,
+      clamd,
+      ensureClamdRunning: async () => {
+        startCalls += 1;
+        const checked = await createFileSystemDefinitionChecker({ dbDir }).check(nowSeconds * 1000);
+        if (!checked.fresh) return false;
+        clamdRunning = true;
+        loadedDaily = checked.dailyVersion;
+        loadedBundle = checked.bundleId;
+        return true;
+      },
+      now: () => nowSeconds * 1000,
+      pollIntervalMs: 10,
+      reloadTimeoutMs: 500,
+      logger: createJsonLogger(() => {}),
+    });
+
+    const server = createScannerServer({
+      bearerToken: token,
+      clamd,
+      definitions: createFileSystemDefinitionChecker({ dbDir }),
+      syncStatus: reloader,
+      now: () => nowSeconds * 1000,
+      logger: createJsonLogger(() => {}),
+    });
+    runningServers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    const baseUrl = `http://127.0.0.1:${port}`;
+    const png = makeSyntheticPng();
+
+    // 定義欠落時は 503 で clamd も起動しない
+    expect((await reloader.syncNow()).ok).toBe(false);
+    expect(startCalls).toBe(0);
+    expect((await fetch(`${baseUrl}/readyz`)).status).toBe(503);
+
+    // 後からミラーへ定義一式を公開すると、同期直後に clamd を起動して 200 へ復旧する
+    const staging = await makeTempDir();
+    const published = await runDefinitionUpdate({
+      stagingDir: staging,
+      now: () => nowSeconds * 1000,
+      logger: createJsonLogger(() => {}),
+      runner: {
+        run: async (dir) => {
+          await writeSyntheticDbDir(dir, {
+            mainIssuedAtSeconds: nowSeconds - 86_400,
+            dailyIssuedAtSeconds: nowSeconds - 600,
+            mainVersion: 63,
+            dailyVersion: 27512,
+            bytecodeVersion: 339,
+          });
+        },
+      },
+      publisher,
+    });
+    expect(published.ok).toBe(true);
+
+    const synced = await reloader.syncNow();
+    expect(synced.ok).toBe(true);
+    expect(startCalls).toBe(1);
+    expect(clamdRunning).toBe(true);
+
+    const ready = await fetch(`${baseUrl}/readyz`);
+    expect(ready.status).toBe(200);
+    const scan = await fetch(`${baseUrl}/scan`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${token}`,
+        'content-type': 'image/png',
+        'x-file-scan-mime': 'image/png',
+        'x-file-scan-size': String(png.byteLength),
+      },
+      body: Buffer.from(png),
+    });
+    expect(scan.status).toBe(200);
+    expect(await scan.json()).toEqual({ verdict: 'clean' });
   });
 });
