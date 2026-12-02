@@ -1,11 +1,14 @@
 import { createServer, type AddressInfo, type Server } from 'node:net';
 import { afterEach, describe, expect, test } from 'vitest';
-import { createSocketClamdClient, parseClamdResponse } from './clamd-client.js';
+import { createSocketClamdClient, parseClamdResponse, parseClamdVersion } from './clamd-client.js';
 import { makeEicarBytes, makeSyntheticPng } from './test-fixtures.js';
 
 const servers: Server[] = [];
 
-async function startMockClamd(handler: (payload: Buffer, writeReply: (text: string) => void) => void): Promise<number> {
+async function startMockClamd(options: {
+  versionReply?: string;
+  onScan: (payload: Buffer, writeReply: (text: string) => void) => void;
+}): Promise<number> {
   const server = createServer((socket) => {
     let buffer = Buffer.alloc(0);
     let readingStream = false;
@@ -16,6 +19,11 @@ async function startMockClamd(handler: (payload: Buffer, writeReply: (text: stri
       if (!readingStream) {
         if (buffer.subarray(0, 6).equals(Buffer.from('zPING\0', 'ascii'))) {
           socket.end(Buffer.from('PONG\0', 'ascii'));
+          return;
+        }
+        if (buffer.subarray(0, 9).equals(Buffer.from('zVERSION\0', 'ascii'))) {
+          const reply = options.versionReply ?? 'ClamAV 1.4.2/27500/Wed Dec  2 00:00:00 2026';
+          socket.end(Buffer.from(`${reply}\0`, 'utf8'));
           return;
         }
         const prefix = Buffer.from('zINSTREAM\0', 'ascii');
@@ -29,7 +37,7 @@ async function startMockClamd(handler: (payload: Buffer, writeReply: (text: stri
           const size = buffer.readUInt32BE(0);
           if (size === 0) {
             const full = Buffer.concat(streamParts);
-            handler(full, (reply) => socket.end(Buffer.from(`${reply}\0`, 'utf8')));
+            options.onScan(full, (reply) => socket.end(Buffer.from(`${reply}\0`, 'utf8')));
             return;
           }
           if (buffer.length < 4 + size) return;
@@ -53,10 +61,32 @@ afterEach(async () => {
 });
 
 describe('clamd ソケットクライアント', () => {
-  test('応答文字列の解釈で OK・FOUND 以外を clean にしない', () => {
+  test('VERSION 応答から実際に読み込まれた daily 版番号と日時を解釈する', () => {
+    const parsed = parseClamdVersion('ClamAV 1.4.2/27512/Wed Dec  2 00:00:00 2026\0');
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.engineVersion).toBe('1.4.2');
+      expect(parsed.dailyVersion).toBe(27512);
+      expect(parsed.issuedAtMs).toBeGreaterThan(0);
+    }
+
+    expect(parseClamdVersion('ClamAV 1.4.2')).toEqual({
+      ok: false,
+      reason: 'clamd_version_unparseable',
+    });
+    expect(parseClamdVersion('unexpected')).toEqual({
+      ok: false,
+      reason: 'clamd_version_unparseable',
+    });
+  });
+
+  test('応答文字列の解釈で OK・FOUND 以外と上限超過を clean にしない', () => {
     expect(parseClamdResponse('stream: OK\0')).toEqual({ status: 'clean' });
     expect(parseClamdResponse('stream: Eicar-Signature FOUND\0')).toEqual({ status: 'infected' });
-    expect(parseClamdResponse('stream: Size limit exceeded. ERROR\0')).toEqual({
+    expect(parseClamdResponse('stream: Heuristics.Limits.Exceeded.MaxScanSize FOUND\0')).toEqual({
+      status: 'infected',
+    });
+    expect(parseClamdResponse('stream: INSTREAM size limit exceeded. ERROR\0')).toEqual({
       status: 'error',
       reason: 'clamd_unexpected_response',
     });
@@ -70,33 +100,43 @@ describe('clamd ソケットクライアント', () => {
     });
   });
 
-  test('PING と INSTREAM で合成画像と EICAR 文字列を判定できる', async () => {
+  test('PING・VERSION・INSTREAM で合成画像と EICAR 文字列を判定できる', async () => {
     const eicar = Buffer.from(makeEicarBytes());
-    const port = await startMockClamd((payload, reply) => {
-      if (payload.includes(eicar)) {
-        reply('stream: Eicar-Test-Signature FOUND');
-      } else {
-        reply('stream: OK');
-      }
+    const port = await startMockClamd({
+      versionReply: 'ClamAV 1.4.2/27512/Wed Dec  2 00:00:00 2026',
+      onScan: (payload, reply) => {
+        if (payload.includes(eicar)) {
+          reply('stream: Eicar-Test-Signature FOUND');
+        } else {
+          reply('stream: OK');
+        }
+      },
     });
 
     const client = createSocketClamdClient({ kind: 'tcp', host: '127.0.0.1', port });
     expect(await client.ping()).toBe(true);
+    const ver = await client.version();
+    expect(ver.ok).toBe(true);
+    if (ver.ok) expect(ver.dailyVersion).toBe(27512);
     expect(await client.scanBuffer(makeSyntheticPng(), 2000)).toEqual({ status: 'clean' });
     expect(await client.scanBuffer(makeEicarBytes(), 2000)).toEqual({ status: 'infected' });
   });
 
   test('応答が返らない場合は timeout を返し clean にしない', async () => {
-    const port = await startMockClamd(() => {
-      // 応答せず時間切れを発生させる
+    const port = await startMockClamd({
+      onScan: () => {
+        // 応答せず時間切れを発生させる
+      },
     });
     const client = createSocketClamdClient({ kind: 'tcp', host: '127.0.0.1', port });
     expect(await client.scanBuffer(makeSyntheticPng(), 150)).toEqual({ status: 'timeout' });
   });
 
   test('clamd が ERROR を返した場合は error にする', async () => {
-    const port = await startMockClamd((_payload, reply) => {
-      reply('stream: Corrupt file ERROR');
+    const port = await startMockClamd({
+      onScan: (_payload, reply) => {
+        reply('stream: INSTREAM size limit exceeded. ERROR');
+      },
     });
     const client = createSocketClamdClient({ kind: 'tcp', host: '127.0.0.1', port });
     expect(await client.scanBuffer(makeSyntheticPng(), 2000)).toEqual({

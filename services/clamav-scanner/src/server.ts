@@ -1,7 +1,8 @@
 import { timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { ClamdClient } from './clamd-client.js';
-import type { DefinitionChecker } from './definitions.js';
+import type { DefinitionChecker, DefinitionFreshnessResult } from './definitions.js';
+import { verifyImageIntegrity } from './image-check.js';
 import { createJsonLogger, type SafeLogger } from './logger.js';
 
 export const DEFAULT_MAX_SCAN_BYTES = 8 * 1024 * 1024;
@@ -16,6 +17,10 @@ export interface ScannerServerOptions {
   logger?: SafeLogger;
   now?: () => number;
 }
+
+type VerifiedRuntimeDefinitions =
+  | { ok: true; ageSeconds: number; dailyVersion: number; mainVersion: number }
+  | { ok: false; reason: string; ageSeconds?: number };
 
 function constantTimeEquals(a: string, b: string): boolean {
   const bufA = Buffer.from(a, 'utf8');
@@ -111,6 +116,35 @@ function pathnameOf(rawUrl: string | undefined): string {
   return queryIndex >= 0 ? rawUrl.slice(0, queryIndex) : rawUrl;
 }
 
+/**
+ * ディスク上の定義鮮度と clamd が実際に読み込んでいる版を照合する。
+ * 再読込の未完了や失敗で古い版が動いている間は必ず不合格にする。
+ */
+async function verifyLoadedDefinitions(
+  clamd: ClamdClient,
+  definitions: DefinitionChecker,
+  nowMs: number,
+): Promise<VerifiedRuntimeDefinitions> {
+  const [diskDefs, clamdVersion]: [DefinitionFreshnessResult, Awaited<ReturnType<ClamdClient['version']>>] =
+    await Promise.all([definitions.check(nowMs), clamd.version(2000)]);
+
+  if (!diskDefs.fresh) {
+    return { ok: false, reason: diskDefs.reason, ageSeconds: diskDefs.ageSeconds };
+  }
+  if (!clamdVersion.ok) {
+    return { ok: false, reason: clamdVersion.reason, ageSeconds: diskDefs.ageSeconds };
+  }
+  if (clamdVersion.dailyVersion !== diskDefs.dailyVersion) {
+    return { ok: false, reason: 'definitions_version_mismatch', ageSeconds: diskDefs.ageSeconds };
+  }
+  return {
+    ok: true,
+    ageSeconds: diskDefs.ageSeconds,
+    dailyVersion: diskDefs.dailyVersion,
+    mainVersion: diskDefs.mainVersion,
+  };
+}
+
 export function createScannerServer(options: ScannerServerOptions): Server {
   const maxBytes = options.maxBytes ?? DEFAULT_MAX_SCAN_BYTES;
   const scanTimeoutMs = options.scanTimeoutMs ?? DEFAULT_SCAN_TIMEOUT_MS;
@@ -136,21 +170,22 @@ export function createScannerServer(options: ScannerServerOptions): Server {
         sendJson(res, 405, { error: 'method_not_allowed' });
         return;
       }
-      const [alive, defs] = await Promise.all([
+      const [alive, verified] = await Promise.all([
         options.clamd.ping(2000),
-        options.definitions.check(now()),
+        verifyLoadedDefinitions(options.clamd, options.definitions, now()),
       ]);
-      if (!alive || !defs.fresh) {
+      if (!alive || !verified.ok) {
         sendJson(res, 503, {
           status: 'not_ready',
           clamd: alive ? 'ok' : 'unavailable',
-          definitions: defs.fresh ? 'fresh' : defs.reason,
+          definitions: verified.ok ? 'fresh' : verified.reason,
         });
         return;
       }
       sendJson(res, 200, {
         status: 'ready',
-        definitionAgeSeconds: Math.round(defs.ageSeconds),
+        definitionAgeSeconds: Math.round(verified.ageSeconds),
+        dailyVersion: verified.dailyVersion,
       });
       return;
     }
@@ -252,6 +287,7 @@ export function createScannerServer(options: ScannerServerOptions): Server {
       sendJson(res, 400, { error: 'mime_mismatch' });
       return;
     }
+    const effectiveMime = headerMime ?? contentType;
 
     const bodyResult = await readBoundedBody(req, maxBytes);
     if (!bodyResult.ok) {
@@ -284,36 +320,22 @@ export function createScannerServer(options: ScannerServerOptions): Server {
         return;
       }
 
-      const defs = await options.definitions.check(now());
-      if (!defs.fresh) {
+      const verified = await verifyLoadedDefinitions(options.clamd, options.definitions, now());
+      if (!verified.ok) {
         logger.log({
           severity: 'ERROR',
           event: 'scan_unavailable',
           httpStatus: 503,
           verdict: 'error',
           durationMs: now() - startedAt,
-          definitionAgeSeconds: defs.ageSeconds,
-          reason: defs.reason,
+          definitionAgeSeconds: verified.ageSeconds,
+          reason: verified.reason,
         });
-        sendJson(res, 503, { error: defs.reason });
+        sendJson(res, 503, { error: verified.reason });
         return;
       }
 
       const scanResult = await options.clamd.scanBuffer(payload, scanTimeoutMs);
-      if (scanResult.status === 'clean') {
-        logger.log({
-          severity: 'INFO',
-          event: 'scan_completed',
-          httpStatus: 200,
-          verdict: 'clean',
-          durationMs: now() - startedAt,
-          definitionAgeSeconds: defs.ageSeconds,
-          bytes: payload.byteLength,
-        });
-        sendJson(res, 200, { verdict: 'clean' });
-        return;
-      }
-
       if (scanResult.status === 'infected') {
         logger.log({
           severity: 'WARNING',
@@ -321,7 +343,7 @@ export function createScannerServer(options: ScannerServerOptions): Server {
           httpStatus: 200,
           verdict: 'quarantined',
           durationMs: now() - startedAt,
-          definitionAgeSeconds: defs.ageSeconds,
+          definitionAgeSeconds: verified.ageSeconds,
           bytes: payload.byteLength,
         });
         sendJson(res, 200, { verdict: 'quarantined' });
@@ -335,7 +357,7 @@ export function createScannerServer(options: ScannerServerOptions): Server {
           httpStatus: 504,
           verdict: 'error',
           durationMs: now() - startedAt,
-          definitionAgeSeconds: defs.ageSeconds,
+          definitionAgeSeconds: verified.ageSeconds,
           bytes: payload.byteLength,
           reason: 'scan_timeout',
         });
@@ -343,17 +365,47 @@ export function createScannerServer(options: ScannerServerOptions): Server {
         return;
       }
 
+      if (scanResult.status !== 'clean') {
+        logger.log({
+          severity: 'ERROR',
+          event: 'scan_failed',
+          httpStatus: 503,
+          verdict: 'error',
+          durationMs: now() - startedAt,
+          definitionAgeSeconds: verified.ageSeconds,
+          bytes: payload.byteLength,
+          reason: scanResult.reason,
+        });
+        sendJson(res, 503, { error: 'scan_failed' });
+        return;
+      }
+
+      const integrity = verifyImageIntegrity(payload, effectiveMime);
+      if (!integrity.ok) {
+        logger.log({
+          severity: 'WARNING',
+          event: 'scan_rejected',
+          httpStatus: 422,
+          verdict: 'error',
+          durationMs: now() - startedAt,
+          definitionAgeSeconds: verified.ageSeconds,
+          bytes: payload.byteLength,
+          reason: integrity.reason,
+        });
+        sendJson(res, 422, { error: integrity.reason });
+        return;
+      }
+
       logger.log({
-        severity: 'ERROR',
-        event: 'scan_failed',
-        httpStatus: 503,
-        verdict: 'error',
+        severity: 'INFO',
+        event: 'scan_completed',
+        httpStatus: 200,
+        verdict: 'clean',
         durationMs: now() - startedAt,
-        definitionAgeSeconds: defs.ageSeconds,
+        definitionAgeSeconds: verified.ageSeconds,
         bytes: payload.byteLength,
-        reason: scanResult.reason,
       });
-      sendJson(res, 503, { error: 'scan_failed' });
+      sendJson(res, 200, { verdict: 'clean' });
     } finally {
       // メモリ上の画像バイト列を処理完了・中断時に即時消去する
       payload.fill(0);

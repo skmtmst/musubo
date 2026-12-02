@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, readlink, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
@@ -19,7 +19,7 @@ afterEach(async () => {
 });
 
 describe('ウイルス定義の更新役', () => {
-  test('新しい定義を取得・検証してミラー先へ原子的に公開する', async () => {
+  test('版ごとのディレクトリへ定義一式と manifest をそろえてから current を一度に切り替える', async () => {
     const stagingDir = await makeTempDir();
     const mirrorDir = await makeTempDir();
     const nowSeconds = 1_796_200_000;
@@ -47,9 +47,14 @@ describe('ウイルス定義の更新役', () => {
       expect(result.manifest.dailyVersion).toBe(27510);
       expect(result.manifest.mainVersion).toBe(62);
       expect(Object.keys(result.manifest.files).sort()).toEqual(['daily.cvd', 'main.cvd']);
+      const target = await readlink(join(mirrorDir, 'current'));
+      expect(target).toBe(join('releases', result.manifest.releaseId));
     }
 
-    const savedManifest = JSON.parse(await readFile(join(mirrorDir, 'manifest.json'), 'utf8')) as {
+    const savedManifest = JSON.parse(
+      await readFile(join(mirrorDir, 'current', 'manifest.json'), 'utf8'),
+    ) as {
+      releaseId: string;
       dailyVersion: number;
       mainVersion: number;
     };
@@ -58,12 +63,11 @@ describe('ウイルス定義の更新役', () => {
     expect(logs.some((line) => line.includes('"definitions_updated"'))).toBe(true);
   });
 
-  test('期限切れの定義しか得られない場合はミラー先を上書きせず失敗にする', async () => {
+  test('期限切れの定義しか得られない場合は current の参照先を切り替えず失敗にする', async () => {
     const stagingDir = await makeTempDir();
     const mirrorDir = await makeTempDir();
     const nowSeconds = 1_796_200_000;
 
-    // 既存の正常ミラーを先に置いておく
     await runDefinitionUpdate({
       stagingDir,
       now: () => nowSeconds * 1000,
@@ -81,6 +85,7 @@ describe('ウイルス定義の更新役', () => {
       publisher: createDirectoryMirrorPublisher(mirrorDir),
     });
 
+    const linkBefore = await readlink(join(mirrorDir, 'current'));
     const staleStaging = await makeTempDir();
     const failed = await runDefinitionUpdate({
       stagingDir: staleStaging,
@@ -100,10 +105,45 @@ describe('ウイルス定義の更新役', () => {
     });
 
     expect(failed).toEqual({ ok: false, reason: 'definitions_stale' });
-    const manifestAfter = JSON.parse(await readFile(join(mirrorDir, 'manifest.json'), 'utf8')) as {
-      dailyVersion: number;
-    };
+    expect(await readlink(join(mirrorDir, 'current'))).toBe(linkBefore);
+    const manifestAfter = JSON.parse(
+      await readFile(join(mirrorDir, 'current', 'manifest.json'), 'utf8'),
+    ) as { dailyVersion: number };
     expect(manifestAfter.dailyVersion).toBe(27505);
+  });
+
+  test('3 回以上更新しても現行版と直前版だけを残して古い版ディレクトリを整理する', async () => {
+    const mirrorDir = await makeTempDir();
+    const nowSeconds = 1_796_200_000;
+    const publisher = createDirectoryMirrorPublisher(mirrorDir, { keepReleases: 2 });
+
+    for (const ver of [27501, 27502, 27503]) {
+      const staging = await makeTempDir();
+      const res = await runDefinitionUpdate({
+        stagingDir: staging,
+        now: () => (nowSeconds + ver) * 1000,
+        logger: createJsonLogger(() => {}),
+        runner: {
+          run: async (dir) => {
+            await writeSyntheticDbDir(dir, {
+              mainIssuedAtSeconds: nowSeconds - 86_400,
+              dailyIssuedAtSeconds: nowSeconds - 600,
+              mainVersion: 62,
+              dailyVersion: ver,
+            });
+          },
+        },
+        publisher,
+      });
+      expect(res.ok).toBe(true);
+    }
+
+    const releases = await readdir(join(mirrorDir, 'releases'));
+    expect(releases.length).toBe(2);
+    const active = JSON.parse(
+      await readFile(join(mirrorDir, 'current', 'manifest.json'), 'utf8'),
+    ) as { dailyVersion: number };
+    expect(active.dailyVersion).toBe(27503);
   });
 
   test('freshclam が失敗した場合はミラー先を更新しない', async () => {

@@ -1,12 +1,13 @@
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import { afterEach, describe, expect, test } from 'vitest';
-import type { ClamdClient, ClamdScanResult } from './clamd-client.js';
+import type { ClamdClient, ClamdScanResult, ClamdVersionResult } from './clamd-client.js';
 import type { DefinitionChecker, DefinitionFreshnessResult } from './definitions.js';
 import { createJsonLogger } from './logger.js';
 import { createScannerServer } from './server.js';
 import {
   makeCorruptedImage,
+  makeCorruptedJpeg,
   makeEicarBytes,
   makeSyntheticJpeg,
   makeSyntheticPng,
@@ -18,6 +19,7 @@ const runningServers: Server[] = [];
 async function bootTestServer(overrides?: {
   clamdResult?: (bytes: Uint8Array) => Promise<ClamdScanResult> | ClamdScanResult;
   ping?: boolean;
+  clamdVersion?: ClamdVersionResult;
   definitions?: DefinitionFreshnessResult;
   maxBytes?: number;
   logLines?: string[];
@@ -26,6 +28,13 @@ async function bootTestServer(overrides?: {
   const eicar = Buffer.from(makeEicarBytes());
   const clamd: ClamdClient = {
     ping: async () => overrides?.ping ?? true,
+    version: async () =>
+      overrides?.clamdVersion ?? {
+        ok: true,
+        engineVersion: '1.4.2',
+        dailyVersion: 27500,
+        issuedAtMs: Date.now() - 600_000,
+      },
     scanBuffer: async (bytes) => {
       if (overrides?.clamdResult) return overrides.clamdResult(bytes);
       return Buffer.from(bytes).includes(eicar) ? { status: 'infected' } : { status: 'clean' };
@@ -86,7 +95,7 @@ describe('スキャナー HTTP サーバー', () => {
     }
   });
 
-  test('EICAR 試験文字列を quarantined として返す', async () => {
+  test('EICAR 試験文字列は画像 MIME で送られても quarantined として返す', async () => {
     const { baseUrl } = await bootTestServer();
     const eicar = makeEicarBytes();
 
@@ -128,7 +137,7 @@ describe('スキャナー HTTP サーバー', () => {
     }
   });
 
-  test('上限を超える大きさのファイルは 413 で拒否する', async () => {
+  test('上限を超える大きさのファイルは 413 で拒否し clean にしない', async () => {
     const { baseUrl } = await bootTestServer({ maxBytes: 128 });
     const oversized = new Uint8Array(256).fill(0x41);
 
@@ -147,7 +156,28 @@ describe('スキャナー HTTP サーバー', () => {
     expect(await res.json()).toEqual({ error: 'payload_too_large' });
   });
 
-  test('サイズ申告と実バイト数が一致しない壊れた要求は 400 にし clean にしない', async () => {
+  test('ClamAV の検査上限超過（AlertExceedsMax）は quarantined にし clean にしない', async () => {
+    const { baseUrl } = await bootTestServer({
+      clamdResult: () => ({ status: 'infected' }),
+    });
+    const png = makeSyntheticPng();
+
+    const res = await fetch(`${baseUrl}/scan`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${TEST_TOKEN}`,
+        'content-type': 'image/png',
+        'x-file-scan-mime': 'image/png',
+        'x-file-scan-filename': 'nested.png',
+        'x-file-scan-size': String(png.byteLength),
+      },
+      body: Buffer.from(png),
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ verdict: 'quarantined' });
+  });
+
+  test('サイズ申告と実バイト数が一致しない要求は 400 にし clean にしない', async () => {
     const { baseUrl } = await bootTestServer();
     const broken = makeCorruptedImage();
 
@@ -166,11 +196,56 @@ describe('スキャナー HTTP サーバー', () => {
     expect(await res.json()).toEqual({ error: 'size_mismatch' });
   });
 
-  test('壊れたファイルで clamd がエラーを返した場合は 503 にし clean にしない', async () => {
+  test('clamd が OK を返しても壊れた PNG・JPEG は 422 にし clean にしない', async () => {
     const { baseUrl } = await bootTestServer({
-      clamdResult: () => ({ status: 'error', reason: 'clamd_parse_failed' }),
+      clamdResult: () => ({ status: 'clean' }),
     });
-    const broken = makeCorruptedImage();
+
+    for (const broken of [
+      { bytes: makeCorruptedImage(), mime: 'image/png', name: 'broken.png' },
+      { bytes: makeCorruptedJpeg(), mime: 'image/jpeg', name: 'broken.jpg' },
+    ]) {
+      const res = await fetch(`${baseUrl}/scan`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${TEST_TOKEN}`,
+          'content-type': broken.mime,
+          'x-file-scan-mime': broken.mime,
+          'x-file-scan-filename': broken.name,
+          'x-file-scan-size': String(broken.bytes.byteLength),
+        },
+        body: Buffer.from(broken.bytes),
+      });
+      expect(res.status).toBe(422);
+      expect(await res.json()).toEqual({ error: 'corrupted_image' });
+    }
+  });
+
+  test('ディスク上の定義版と clamd が読み込んだ版が食い違う間は readyz・scan とも 503 にする', async () => {
+    const { baseUrl } = await bootTestServer({
+      definitions: {
+        fresh: true,
+        issuedAtMs: Date.now() - 300_000,
+        ageSeconds: 300,
+        dailyVersion: 27520,
+        mainVersion: 62,
+      },
+      clamdVersion: {
+        ok: true,
+        engineVersion: '1.4.2',
+        dailyVersion: 27519,
+        issuedAtMs: Date.now() - 3600_000,
+      },
+    });
+    const png = makeSyntheticPng();
+
+    const ready = await fetch(`${baseUrl}/readyz`);
+    expect(ready.status).toBe(503);
+    expect(await ready.json()).toEqual({
+      status: 'not_ready',
+      clamd: 'ok',
+      definitions: 'definitions_version_mismatch',
+    });
 
     const res = await fetch(`${baseUrl}/scan`, {
       method: 'POST',
@@ -178,13 +253,36 @@ describe('スキャナー HTTP サーバー', () => {
         authorization: `Bearer ${TEST_TOKEN}`,
         'content-type': 'image/png',
         'x-file-scan-mime': 'image/png',
-        'x-file-scan-filename': 'broken.png',
-        'x-file-scan-size': String(broken.byteLength),
+        'x-file-scan-filename': 'sample.png',
+        'x-file-scan-size': String(png.byteLength),
       },
-      body: Buffer.from(broken),
+      body: Buffer.from(png),
     });
     expect(res.status).toBe(503);
-    expect(await res.json()).toEqual({ error: 'scan_failed' });
+    expect(await res.json()).toEqual({ error: 'definitions_version_mismatch' });
+  });
+
+  test('clamd の VERSION が取得できない場合は readyz・scan とも 503 にする', async () => {
+    const { baseUrl } = await bootTestServer({
+      clamdVersion: { ok: false, reason: 'clamd_version_unavailable' },
+    });
+    const png = makeSyntheticPng();
+
+    expect((await fetch(`${baseUrl}/readyz`)).status).toBe(503);
+
+    const res = await fetch(`${baseUrl}/scan`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${TEST_TOKEN}`,
+        'content-type': 'image/png',
+        'x-file-scan-mime': 'image/png',
+        'x-file-scan-filename': 'sample.png',
+        'x-file-scan-size': String(png.byteLength),
+      },
+      body: Buffer.from(png),
+    });
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: 'clamd_version_unavailable' });
   });
 
   test('定義が期限切れの場合は 503 で止め readyz も 503 にする', async () => {
@@ -267,6 +365,10 @@ describe('スキャナー HTTP サーバー', () => {
 
     const ready = await fetch(`${baseUrl}/readyz`);
     expect(ready.status).toBe(200);
-    expect(await ready.json()).toEqual({ status: 'ready', definitionAgeSeconds: 600 });
+    expect(await ready.json()).toEqual({
+      status: 'ready',
+      definitionAgeSeconds: 600,
+      dailyVersion: 27500,
+    });
   });
 });

@@ -1,9 +1,10 @@
 FROM node:22-slim AS builder
 
 WORKDIR /build
-COPY package.json tsconfig.json ./
+COPY package.json tsconfig.json tsconfig.build.json ./
 COPY src ./src
-RUN npm install --no-save typescript@5.9.3 && ./node_modules/.bin/tsc -p tsconfig.json
+RUN npm install --no-save typescript@5.9.3 @types/node@22.19.15 \
+  && ./node_modules/.bin/tsc -p tsconfig.build.json
 
 FROM node:22-slim AS runtime
 

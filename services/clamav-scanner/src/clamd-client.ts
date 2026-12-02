@@ -6,8 +6,21 @@ export type ClamdScanResult =
   | { status: 'timeout' }
   | { status: 'error'; reason: string };
 
+export type ClamdVersionResult =
+  | {
+      ok: true;
+      engineVersion: string;
+      dailyVersion: number;
+      issuedAtMs: number;
+    }
+  | {
+      ok: false;
+      reason: 'clamd_version_unavailable' | 'clamd_version_unparseable';
+    };
+
 export interface ClamdClient {
   ping(timeoutMs?: number): Promise<boolean>;
+  version(timeoutMs?: number): Promise<ClamdVersionResult>;
   scanBuffer(bytes: Uint8Array, timeoutMs: number): Promise<ClamdScanResult>;
 }
 
@@ -17,8 +30,32 @@ export type ClamdTarget =
 
 const INSTREAM_CHUNK_BYTES = 64 * 1024;
 const ZPING = Buffer.from('zPING\0', 'ascii');
+const ZVERSION = Buffer.from('zVERSION\0', 'ascii');
 const ZINSTREAM = Buffer.from('zINSTREAM\0', 'ascii');
 const ZERO_CHUNK = Buffer.alloc(4, 0);
+
+/**
+ * clamd の VERSION 応答（例: "ClamAV 1.4.2/27512/Mon Dec  2 08:00:00 2026"）を解釈し、
+ * 実際にメモリへ読み込まれている daily 版番号と発行時刻を取り出す。
+ */
+export function parseClamdVersion(raw: string): ClamdVersionResult {
+  const cleaned = raw.replace(/\0+$/, '').trim();
+  const match = /^ClamAV\s+([^/\s]+)\/(\d+)\/(.+)$/.exec(cleaned);
+  if (!match) {
+    return { ok: false, reason: 'clamd_version_unparseable' };
+  }
+  const engineVersion = match[1] ?? '';
+  const dailyVersion = Number.parseInt(match[2] ?? '', 10);
+  const datePart = (match[3] ?? '').trim();
+  if (!engineVersion || !Number.isSafeInteger(dailyVersion) || dailyVersion < 1) {
+    return { ok: false, reason: 'clamd_version_unparseable' };
+  }
+  const issuedAtMs = Date.parse(datePart);
+  if (!Number.isFinite(issuedAtMs) || issuedAtMs <= 0) {
+    return { ok: false, reason: 'clamd_version_unparseable' };
+  }
+  return { ok: true, engineVersion, dailyVersion, issuedAtMs };
+}
 
 /**
  * clamd の応答文字列を厳格に解釈する。
@@ -70,37 +107,53 @@ function writeChunk(socket: Socket, chunk: Uint8Array): Promise<void> {
   });
 }
 
+function sendSingleCommand(target: ClamdTarget, command: Buffer, timeoutMs: number): Promise<string | null> {
+  return new Promise((resolve) => {
+    const socket = connectTarget(target);
+    const chunks: Buffer[] = [];
+    let settled = false;
+    const finish = (text: string | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      socket.destroy();
+      resolve(text);
+    };
+    const timer = setTimeout(() => finish(null), Math.max(100, timeoutMs));
+    socket.once('error', () => finish(null));
+    socket.on('data', (chunk) => {
+      chunks.push(chunk);
+      const merged = Buffer.concat(chunks);
+      if (merged.includes(0) || merged.includes(10)) {
+        finish(merged.toString('utf8'));
+      }
+    });
+    socket.once('end', () => {
+      if (chunks.length === 0) {
+        finish(null);
+        return;
+      }
+      finish(Buffer.concat(chunks).toString('utf8'));
+    });
+    socket.once('connect', () => {
+      socket.write(command);
+    });
+  });
+}
+
 export function createSocketClamdClient(target: ClamdTarget): ClamdClient {
   return {
-    ping(timeoutMs = 3000): Promise<boolean> {
-      return new Promise((resolve) => {
-        const socket = connectTarget(target);
-        const chunks: Buffer[] = [];
-        let settled = false;
-        const finish = (ok: boolean) => {
-          if (settled) return;
-          settled = true;
-          clearTimeout(timer);
-          socket.destroy();
-          resolve(ok);
-        };
-        const timer = setTimeout(() => finish(false), Math.max(100, timeoutMs));
-        socket.once('error', () => finish(false));
-        socket.on('data', (chunk) => {
-          chunks.push(chunk);
-          const text = Buffer.concat(chunks).toString('ascii');
-          if (text.includes('\0') || text.includes('\n')) {
-            finish(text.replace(/\0+$/, '').trim() === 'PONG');
-          }
-        });
-        socket.once('end', () => {
-          const text = Buffer.concat(chunks).toString('ascii').replace(/\0+$/, '').trim();
-          finish(text === 'PONG');
-        });
-        socket.once('connect', () => {
-          socket.write(ZPING);
-        });
-      });
+    async ping(timeoutMs = 3000): Promise<boolean> {
+      const reply = await sendSingleCommand(target, ZPING, timeoutMs);
+      return reply !== null && reply.replace(/\0+$/, '').trim() === 'PONG';
+    },
+
+    async version(timeoutMs = 3000): Promise<ClamdVersionResult> {
+      const reply = await sendSingleCommand(target, ZVERSION, timeoutMs);
+      if (reply === null) {
+        return { ok: false, reason: 'clamd_version_unavailable' };
+      }
+      return parseClamdVersion(reply);
     },
 
     scanBuffer(bytes: Uint8Array, timeoutMs: number): Promise<ClamdScanResult> {

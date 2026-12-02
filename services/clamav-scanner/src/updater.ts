@@ -1,6 +1,6 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { execFile } from 'node:child_process';
-import { copyFile, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, readFile, readlink, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import {
@@ -12,6 +12,7 @@ import { createJsonLogger, type SafeLogger } from './logger.js';
 const execFileAsync = promisify(execFile);
 
 export interface DefinitionManifest {
+  releaseId: string;
   dailyVersion: number;
   mainVersion: number;
   dailyIssuedAt: string;
@@ -47,38 +48,90 @@ export function createFreshclamCliRunner(options?: { configPath?: string; binary
   return {
     async run(stagingDir: string): Promise<void> {
       await mkdir(stagingDir, { recursive: true });
-      const args = ['--datadir', stagingDir, '--no-dns', '--stdout'];
-      if (options?.configPath) args.push('--config-file', options.configPath);
-      await execFileAsync(binary, args, { timeout: 180_000, maxBuffer: 4 * 1024 * 1024 });
+      const generatedConf = join(stagingDir, '.freshclam.staging.conf');
+      const configPath = options?.configPath ?? generatedConf;
+      if (!options?.configPath) {
+        await writeFile(
+          generatedConf,
+          [
+            `DatabaseDirectory ${stagingDir}`,
+            'DatabaseMirror database.clamav.net',
+            'Foreground true',
+            'ConnectTimeout 30',
+            'ReceiveTimeout 60',
+            '',
+          ].join('\n'),
+          'utf8',
+        );
+      }
+      const args = [`--datadir=${stagingDir}`, `--config-file=${configPath}`, '--no-dns', '--stdout'];
+      try {
+        await execFileAsync(binary, args, { timeout: 180_000, maxBuffer: 4 * 1024 * 1024 });
+      } finally {
+        if (!options?.configPath) {
+          await rm(generatedConf, { force: true });
+        }
+      }
     },
   };
 }
 
 /**
- * ローカルディレクトリ向け原子的ミラー公開器。
- * 一時ファイルへ書き込んでから rename で差し替え、壊れた途中の状態を露出しない。
+ * 版ごとの独立ディレクトリ（releases/<releaseId>/）へ定義一式と manifest.json を
+ * すべて書き終えてから、参照先シンボリックリンク（current）を 1 回の rename で切り替える。
+ * 途中の状態で新旧の定義や manifest が混ざらない。
  */
-export function createDirectoryMirrorPublisher(targetDir: string): MirrorPublisher {
+export function createDirectoryMirrorPublisher(
+  targetDir: string,
+  options?: { keepReleases?: number },
+): MirrorPublisher {
+  const keepReleases = Math.max(2, options?.keepReleases ?? 2);
   return {
     async publish(stagingDir: string, fileNames: string[], manifest: DefinitionManifest): Promise<void> {
-      await mkdir(targetDir, { recursive: true });
-      const suffix = `.tmp-${process.pid}-${Date.now()}`;
-      const stagedPaths: Array<{ tmp: string; final: string }> = [];
+      const releasesRoot = join(targetDir, 'releases');
+      await mkdir(releasesRoot, { recursive: true });
+
+      const tempReleaseDir = join(releasesRoot, `.staging-${manifest.releaseId}`);
+      const finalReleaseDir = join(releasesRoot, manifest.releaseId);
+      const relativeTarget = join('releases', manifest.releaseId);
+      const tempLink = join(targetDir, `.current-${manifest.releaseId}`);
+      const currentLink = join(targetDir, 'current');
+
+      let previousRelease: string | null = null;
+      try {
+        const existingTarget = await readlink(currentLink);
+        if (existingTarget.startsWith('releases/')) {
+          previousRelease = existingTarget.slice('releases/'.length);
+        }
+      } catch {
+        // 初回公開時は current が存在しない
+      }
+
+      await mkdir(tempReleaseDir, { recursive: true });
       try {
         for (const name of fileNames) {
-          const tmp = join(targetDir, `${name}${suffix}`);
-          await copyFile(join(stagingDir, name), tmp);
-          stagedPaths.push({ tmp, final: join(targetDir, name) });
+          await copyFile(join(stagingDir, name), join(tempReleaseDir, name));
         }
-        const manifestTmp = join(targetDir, `manifest.json${suffix}`);
-        await writeFile(manifestTmp, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
-        stagedPaths.push({ tmp: manifestTmp, final: join(targetDir, 'manifest.json') });
-        for (const item of stagedPaths) {
-          await rename(item.tmp, item.final);
-        }
+        await writeFile(join(tempReleaseDir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+        await rename(tempReleaseDir, finalReleaseDir);
+
+        await symlink(relativeTarget, tempLink, 'dir');
+        await rename(tempLink, currentLink);
       } catch (err) {
-        await Promise.all(stagedPaths.map((item) => rm(item.tmp, { force: true })));
+        await Promise.all([
+          rm(tempReleaseDir, { recursive: true, force: true }),
+          rm(tempLink, { force: true }),
+        ]);
         throw err;
+      }
+
+      // 現行版と直前版を残し、古い版ディレクトリだけを整理する
+      const existing = (await readdir(releasesRoot)).filter((name) => !name.startsWith('.')).sort();
+      const protectedSet = new Set([manifest.releaseId, ...(previousRelease ? [previousRelease] : [])]);
+      const removable = existing.filter((name) => !protectedSet.has(name));
+      const excess = Math.max(0, existing.length - keepReleases);
+      for (const stale of removable.slice(0, excess)) {
+        await rm(join(releasesRoot, stale), { recursive: true, force: true });
       }
     },
   };
@@ -134,7 +187,9 @@ export async function runDefinitionUpdate(options: DefinitionUpdateOptions): Pro
     files[name] = await sha256File(join(options.stagingDir, name));
   }
 
+  const releaseId = `m${freshness.mainVersion}-d${freshness.dailyVersion}-${now()}-${randomBytes(4).toString('hex')}`;
   const manifest: DefinitionManifest = {
+    releaseId,
     dailyVersion: freshness.dailyVersion,
     mainVersion: freshness.mainVersion,
     dailyIssuedAt: new Date(freshness.issuedAtMs).toISOString(),
