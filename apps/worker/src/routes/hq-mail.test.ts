@@ -855,18 +855,58 @@ describe('本番 Worker 入口経由の /api/hq/mail 実経路認可', () => {
   }
 
   it.each([
-    ['店だけの担当者', 'key-store-staff'],
-    ['閲覧のみの担当者', 'key-store-readonly'],
-    ['店の管理者', 'key-store-admin'],
-    ['全店舗参照だが非統括の担当者', 'key-plain-staff'],
-  ])('%s は本番 Worker 入口の HTTP 経由でも件数・一覧・本文を 403 で拒否され中身を受け取らない', async (_label, apiKey) => {
-    for (const path of ['/api/hq/mail/counts', '/api/hq/mail', '/api/hq/mail/threads/thread-unread']) {
+    ['店舗オーナー', 'key-store-owner', 404],
+    ['店だけの担当者', 'key-store-staff', 403],
+    ['閲覧のみの担当者', 'key-store-readonly', 403],
+    ['店の管理者', 'key-store-admin', 404],
+    ['全店舗参照だが非統括の担当者', 'key-plain-staff', 403],
+  ])('%s は本番 Worker 入口の HTTP 経由でも /api/hq/mail* が 403、旧 /api/support/email/* も拒否され中身を受け取らない', async (_label, apiKey, legacyStatus) => {
+    const hqReadPaths = [
+      '/api/hq/mail/counts',
+      '/api/hq/mail',
+      '/api/hq/mail/operators',
+      '/api/hq/mail/threads/thread-unread',
+      '/api/hq/mail/threads/thread-unread/events',
+    ];
+    for (const path of hqReadPaths) {
       const res = await requestProductionHttp(apiKey, path);
       expect(res.status, path).toBe(403);
       expect(res.text, path).not.toContain(SECRET_BODY_A);
       expect(res.text, path).not.toContain('未対応の共有相談');
       expect(res.text, path).not.toContain('"byStatus"');
       expect(res.text, path).not.toContain('"items"');
+      expect(res.text, path).not.toContain('hq-owner');
+    }
+
+    const legacyReadPaths = [
+      '/api/support/email/threads/thread-unread',
+      '/api/support/email/threads/thread-unread/events',
+    ];
+    for (const path of legacyReadPaths) {
+      const res = await requestProductionHttp(apiKey, path);
+      expect(res.status, path).toBe(legacyStatus);
+      expect(res.text, path).not.toContain(SECRET_BODY_A);
+      expect(res.text, path).not.toContain('未対応の共有相談');
+      expect(res.text, path).not.toContain('"items"');
+    }
+
+    const writeChecks: Array<{ method: string; path: string; body?: unknown; headers?: Record<string, string> }> = [
+      { method: 'POST', path: '/api/support/email/threads/thread-unread/read', body: {} },
+      { method: 'POST', path: '/api/support/email/read-all', body: {} },
+      { method: 'PATCH', path: '/api/support/email/threads/thread-unread/status', body: { status: 'resolved', expectedRevision: 1 } },
+      { method: 'PATCH', path: '/api/support/email/threads/thread-unread/assignee', body: { assignedStaffId: null, expectedRevision: 1 } },
+      { method: 'PATCH', path: '/api/support/email/threads/thread-unread/notes', body: { notes: 'ng', expectedRevision: 1 } },
+      {
+        method: 'POST',
+        path: '/api/support/email/threads/thread-unread/reply',
+        headers: { 'Idempotency-Key': `legacy-block-${apiKey}` },
+        body: { body: 'ng' },
+      },
+    ];
+    for (const req of writeChecks) {
+      const res = await requestProductionHttp(apiKey, req.path, { method: req.method, body: req.body, headers: req.headers });
+      expect(res.status, `${req.method} ${req.path}`).toBe(legacyStatus);
+      expect(res.text, `${req.method} ${req.path}`).not.toContain(SECRET_BODY_A);
     }
   });
 
