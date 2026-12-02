@@ -3,29 +3,34 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AccountStyle } from '@line-crm/shared'
 import { ACCOUNT_STYLE_UPDATED } from '@/hooks/use-account-style'
 import { FEATURE_SETTINGS_UPDATED_EVENT, type FeatureSettingsUpdate } from '@/lib/feature-settings-event'
+import { forgetTabSnapshot, readTabSnapshot, writeTabSnapshot } from '@/lib/tab-read-snapshot'
 import type { StyleSetupProgress } from '@/v8/settings/public/getting-started-steps/index'
-import {
-  clearPreloadedStyleSetupEvidence,
-  loadStyleSetupProgress,
-  preloadStyleSetupEvidence,
-  unknownStyleSetupProgress,
-} from './style-setup-progress'
+import { loadStyleSetupProgress, unknownStyleSetupProgress } from './style-setup-progress'
 
 type Revalidation =
   | { scope: string; status: 'loading'; error: null }
   | { scope: string; status: 'error'; error: unknown }
 
-/** 店とスタイルを切り替えた直後に、前の設定を「済み」として見せない。 */
-export function useStyleSetupProgress(
-  accountId: string | null,
-  style: AccountStyle | null,
-  enabled = true,
-  storeId?: string | null,
-  cacheScope?: string,
-  preloadOptions?: { preload?: boolean; canPreloadRestaurant?: boolean },
-) {
-  const preload = Boolean(preloadOptions?.preload)
-  const canPreloadRestaurant = Boolean(preloadOptions?.canPreloadRestaurant)
+function storedKey(scope: string): string {
+  return `v8:style-setup-progress:${scope}`
+}
+
+/** 通信の失敗を含む結果・1つも確かめられなかった結果は控えに残さない。 */
+function worthStoring(progress: StyleSetupProgress): boolean {
+  return !progress.readFailed && Object.values(progress.steps).some(step => step?.complete === true || step?.complete === false)
+}
+
+function isStoredProgress(value: unknown, style: AccountStyle): value is StyleSetupProgress {
+  const data = value as Partial<StyleSetupProgress> | null
+  return Boolean(data && data.style === style && data.steps && typeof data.steps === 'object')
+}
+
+/**
+ * 店とスタイルを切り替えた直後に、前の設定を「済み」として見せない。
+ * `storedMaxAgeMs` を渡した時は、同じタブで新しく読んだ結果がその長さより新しければ、開いた時の読み込みを省いて使う。
+ * 控えから出している間に新しい値が要る形（storedMaxAgeMs が 0）へ変わったら、すぐ読み直す。
+ */
+export function useStyleSetupProgress(accountId: string | null, style: AccountStyle | null, enabled = true, storeId?: string | null, cacheScope?: string, storedMaxAgeMs = 0) {
   const scope = JSON.stringify([accountId, style, storeId, cacheScope])
   const activeScope = enabled && accountId && style ? scope : null
   const [snapshot, setSnapshot] = useState<{ scope: string; progress: StyleSetupProgress } | null>(null)
@@ -34,72 +39,61 @@ export function useStyleSetupProgress(
   const generation = useRef(0)
   const pendingReload = useRef(false)
   const cached = useRef<{ scope: string; progress: StyleSetupProgress } | null>(null)
-  const inFlight = useRef<{ scope: string; promise: Promise<StyleSetupProgress> } | null>(null)
   const needsRefresh = useRef(false)
   const wasDisabled = useRef(!activeScope)
+  const fromStored = useRef(false)
+  /* 控えを使うかは開いた時に決める。途中で変わった時の読み直しは下の効果が受け持つ。 */
+  const storedMaxAge = useRef(storedMaxAgeMs)
+  storedMaxAge.current = storedMaxAgeMs
+  const remember = useCallback((rememberedScope: string, progress: StyleSetupProgress) => {
+    fromStored.current = false
+    if (cacheScope !== undefined && worthStoring(progress)) writeTabSnapshot(storedKey(rememberedScope), progress)
+  }, [cacheScope])
   const markStale = useCallback(() => {
     needsRefresh.current = true
-    inFlight.current = null
-    clearPreloadedStyleSetupEvidence(accountId)
+    forgetTabSnapshot(storedKey(scope))
     if (!activeScope) return
     generation.current += 1
     setRevalidation({ scope: activeScope, status: 'loading', error: null })
-  }, [accountId, activeScope])
-  const invalidate = useCallback(() => {
-    generation.current += 1
-    inFlight.current = null
-    cached.current = null
-    clearPreloadedStyleSetupEvidence(accountId)
-    setRevalidation(null)
-    setSnapshot(null)
-  }, [accountId])
+  }, [activeScope, scope])
+  const invalidate = useCallback(() => { generation.current += 1; cached.current = null; forgetTabSnapshot(storedKey(scope)); setRevalidation(null); setSnapshot(null) }, [scope])
   const reload = useCallback(() => { pendingReload.current = true; invalidate(); setTick(value => value + 1) }, [invalidate])
   const refresh = useCallback(() => {
     needsRefresh.current = true
-    inFlight.current = null
-    clearPreloadedStyleSetupEvidence(accountId)
+    forgetTabSnapshot(storedKey(scope))
     if (!enabled || !accountId || !style || pendingReload.current) return
     const currentScope = scope
     const at = ++generation.current
     void loadStyleSetupProgress(accountId, style, storeId).then(progress => {
-      if (generation.current === at) {
-        needsRefresh.current = false
+      if (generation.current !== at) return
+      if (progress.readFailed) {
+        /*
+          通信の失敗で確かめられなかった項目は、表示では今までどおり未確認にする。
+          保存の後の読み直しだった時だけ、読み直しの失敗として残す（札は「読み込めません」になる）。
+        */
+        const error = new Error('設定の一部を読み込めませんでした')
         cached.current = { scope: currentScope, progress }
-        setRevalidation(null)
+        setRevalidation(prev => (prev?.scope === currentScope ? { scope: currentScope, status: 'error', error } : null))
         setSnapshot(cached.current)
+        return
       }
+      needsRefresh.current = false
+      remember(currentScope, progress)
+      cached.current = { scope: currentScope, progress }
+      setRevalidation(null)
+      setSnapshot(cached.current)
     }).catch((error: unknown) => {
       if (generation.current !== at) return
       setRevalidation(prev => (prev?.scope === currentScope ? { scope: currentScope, status: 'error', error } : null))
       setSnapshot(prev => (prev?.scope === currentScope ? prev : { scope: currentScope, progress: unknownStyleSetupProgress(style, '設定を読み込めていません。もう一度読み直してください') }))
     })
-  }, [accountId, enabled, storeId, style, scope])
+  }, [accountId, enabled, storeId, style, scope, remember])
   useEffect(() => {
     let active = true
     const at = ++generation.current
     if (!activeScope || !accountId || !style) {
       wasDisabled.current = true
       if (enabled && (!accountId || !style)) cached.current = null
-      if (preload && accountId && !pendingReload.current && !needsRefresh.current) {
-        if (!style) {
-          preloadStyleSetupEvidence(accountId, canPreloadRestaurant)
-        } else if (cached.current?.scope !== scope && inFlight.current?.scope !== scope) {
-          const promise = loadStyleSetupProgress(accountId, style, storeId)
-          const currentFlight = { scope, promise }
-          inFlight.current = currentFlight
-          void promise.then(
-            progress => {
-              if (inFlight.current === currentFlight) {
-                inFlight.current = null
-                cached.current = { scope, progress }
-              }
-            },
-            () => {
-              if (inFlight.current === currentFlight) inFlight.current = null
-            },
-          )
-        }
-      }
       return
     }
     wasDisabled.current = false
@@ -107,31 +101,37 @@ export function useStyleSetupProgress(
       setSnapshot(cached.current)
       return () => { active = false; generation.current += 1 }
     }
-    const flight = !pendingReload.current && !needsRefresh.current && inFlight.current?.scope === activeScope ? inFlight.current : null
-    if (pendingReload.current || needsRefresh.current) clearPreloadedStyleSetupEvidence(accountId)
+    const stored = !pendingReload.current && !needsRefresh.current && cacheScope !== undefined ? readTabSnapshot<unknown>(storedKey(activeScope), storedMaxAge.current) : null
+    if (isStoredProgress(stored, style)) {
+      fromStored.current = true
+      cached.current = { scope: activeScope, progress: stored }
+      setRevalidation(null)
+      setSnapshot(cached.current)
+      return () => { active = false; generation.current += 1 }
+    }
     pendingReload.current = false
     setRevalidation(null)
     setSnapshot(null)
     cached.current = null
-    const promise = flight ? flight.promise : loadStyleSetupProgress(accountId, style, storeId)
-    if (!flight) inFlight.current = null
-    void promise.then(progress => {
-      if (inFlight.current === flight) inFlight.current = null
+    void loadStyleSetupProgress(accountId, style, storeId).then(progress => {
       if (active && generation.current === at) {
         needsRefresh.current = false
+        remember(activeScope, progress)
         cached.current = { scope: activeScope, progress }
         setRevalidation(null)
         setSnapshot(cached.current)
       }
     }).catch(() => {
-      if (inFlight.current === flight) inFlight.current = null
       if (active && generation.current === at) {
         setRevalidation(null)
         setSnapshot({ scope: activeScope, progress: unknownStyleSetupProgress(style, '設定を読み込めていません。もう一度読み直してください') })
       }
     })
     return () => { active = false; generation.current += 1 }
-  }, [accountId, style, enabled, preload, canPreloadRestaurant, activeScope, scope, tick, storeId])
+  }, [accountId, style, enabled, activeScope, tick, storeId, cacheScope, remember])
+  useEffect(() => {
+    if (activeScope && storedMaxAgeMs <= 0 && fromStored.current && snapshot?.scope === activeScope) refresh()
+  }, [activeScope, storedMaxAgeMs, snapshot, refresh])
   useEffect(() => {
     const onStyleOrVisible = (event: Event) => {
       if (event.type === 'visibilitychange' ? document.visibilityState === 'visible' : (event as CustomEvent<{ accountId: string }>).detail?.accountId === accountId) refresh()

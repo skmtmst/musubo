@@ -275,7 +275,8 @@ describe('共通情報の編集：変える前に影響を見る', () => {
     expect(api.deleteImpact).toHaveBeenCalledWith('var-1', 'account-1')
     const section = impactSection()
     expect(section.textContent).toContain('変える前に影響を見る')
-    expect(section.textContent).toContain('3か所。次に送る・動くときから新しい値が入ります。')
+    expect(section.textContent).toContain('2か所に次に送る・動くときから新しい値が入ります。')
+    expect(section.textContent).toContain('送信開始時に固定した配信と届いた文は変わりません')
     expect(section.textContent).toContain('内訳: 公開中1 件・配信予約中1 件')
     expect(section.textContent).toContain('送信済みの1か所は変わりません。')
     expect(section.textContent).toContain('テンプレート')
@@ -432,7 +433,7 @@ describe('共通情報の編集：離脱の確認', () => {
 it('対象未指定の編集入口には一覧への道と、その場で選ぶ入口を残す',async()=>{
  navigation.query=''
  await mount(<EditCommonVarPage/>); await settle()
- expect([...host.querySelectorAll('button')].some(el=>el.textContent==='編集する共通情報を選ぶ')).toBe(true)
+ expect([...host.querySelectorAll('button')].some(el=>el.textContent==='編集する共通情報を選択する')).toBe(true)
  expect(host.querySelector('a[href="/contents/vars"]')?.textContent).toBe('共通情報一覧へ戻る')
  expect(api.detail).not.toHaveBeenCalled()
 })

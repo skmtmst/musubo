@@ -1348,7 +1348,7 @@ export default function ScenariosListV8() {
     return (
       <SaveErrorScope errors={saveErrors}><NoPermissionBoard
         featureName="シナリオ配信"
-        roleLabel={staffRole && staffRole in ROLE_LABELS ? ROLE_LABELS[staffRole as keyof typeof ROLE_LABELS] : null}
+        roleLabel={staffRole && Object.prototype.hasOwnProperty.call(ROLE_LABELS, staffRole) ? ROLE_LABELS[staffRole as keyof typeof ROLE_LABELS] : null}
         capabilitiesHref="/staff"
       /></SaveErrorScope>
     )
@@ -1480,7 +1480,7 @@ menuItems: [...(rowMenuItems(panelRow).filter(item => item.id !== 'results').map
         <></>
       </>}
       folders={<>
-        <ConfirmDialog open={pendingStop !== null && stopWindowScope.current === renderedScope} title="選んだシナリオを停止しますか？" description="これから送る予定のシナリオ配信が止まります。" confirmLabel="停止する" confirmDisabled={!publishAccess.allowed || !scenarioList.loaded || stopLoading || stopPeople === null} confirmLockedReason={publishAccess.reason} onCancel={() => { stopWindow.current = {}; setPendingStop(null) }} busy={stopBusy} error={stopError || undefined} onSuccess={() => { stopWindow.current = {}; setPendingStop(null) }} onConfirm={() => runConfirmedStop()} ><OperationTargetSummary accounts={stopAccountTargets.accounts} allAccounts={stopAccountTargets.allAccounts} /><p>{stopLoading ? '対象を確認しています。' : stopPeople === null ? '対象を確認できません。' : `配信中・配信処理中の購読 ${formatNumber(stopPeople)} 件`}</p></ConfirmDialog>
+        <ConfirmDialog open={pendingStop !== null && stopWindowScope.current === renderedScope} title="選んだシナリオを停止しますか？" description="これから送る予定のシナリオ配信が止まります。" confirmLabel="停止する" confirmDisabled={!publishAccess.allowed || !scenarioList.loaded || stopLoading || stopPeople === null} confirmLockedReason={publishAccess.reason} onCancel={() => { stopWindow.current = {}; setPendingStop(null) }} busy={stopBusy} error={stopError || undefined} onSuccess={() => { stopWindow.current = {}; setPendingStop(null) }} onConfirm={() => runConfirmedStop()} ><OperationTargetSummary accounts={stopAccountTargets.accounts} allAccounts={stopAccountTargets.allAccounts} /><p className="text-body">{stopLoading ? '対象を確認しています。' : stopPeople === null ? '対象を確認できません。' : `配信中・配信処理中の購読 ${formatNumber(stopPeople)} 件`}</p></ConfirmDialog>
         {folderPanel}
       </>}
       collapsedFolders={<>{createButton(false)}{folderSelect}</>}

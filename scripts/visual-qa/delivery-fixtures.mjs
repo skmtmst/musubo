@@ -23,7 +23,7 @@ const jst = (hhmm) => {
   return new Date(Date.UTC(2026, 9, 9, hh - 9, mm, 0)).toISOString()
 }
 
-export const STORE = { id: 'store-nen-1', name: '然-NEN- 本店' }
+export const STORE = { id: 'store-nen-1', name: '見本 本店' }
 
 export const SERVICES = [
   {
@@ -221,7 +221,7 @@ export const restaurantSnapshot = () => ({
     integrationPolicy: 'inbound_only',
     organization: {
       id: 'org-nen', account_id: 'frame-parity-account', tenant_id: 'tenant-nen',
-      tenant_name: '然-NEN-', name: '然-NEN-', status: 'active',
+      tenant_name: '見本 株式会社', name: '見本 フードホールディングス', status: 'active',
     },
     stores: [],
     memberships: [], approvals: [], reservations: [], reservationTotal: 0,

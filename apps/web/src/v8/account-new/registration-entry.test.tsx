@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
+import { precheckChoice } from '@/test-utils/precheck-choice'
 import { act } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import ToastHost, { clearToastsForTest } from '@/components/shared/toast'
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 import { forgetStaffIdentity, readStaffIdentity, rememberStaffIdentity } from '@/lib/staff-identity-state'
 import { ApiError } from '@/lib/api/transport/errors'
@@ -11,6 +13,9 @@ import { REGISTRATION_STYLE_KEY } from './use-registration-style'
 import { registrationStorageKey } from './registration-storage'
 
 const calls = vi.hoisted(() => ({ me: vi.fn(), connect: vi.fn(), check: vi.fn(), getStyle: vi.fn(), account: vi.fn(), receipt: vi.fn(), resume: vi.fn(), handover: vi.fn() }))
+const push = vi.hoisted(() => vi.fn())
+const onboardingAccess = vi.hoisted(() => vi.fn())
+vi.mock('@/components/auth-guard', () => ({ useOnboardingAccess: onboardingAccess }))
 vi.mock('@/lib/api', async (original) => ({
   ...await original<typeof import('@/lib/api')>(),
   api: {
@@ -19,7 +24,11 @@ vi.mock('@/lib/api', async (original) => ({
   },
 }))
 vi.mock('@/lib/api/helpers/styles', () => ({ styleApi: { get: calls.getStyle } }))
-vi.mock('next/navigation', async () => (await import('@/test-utils/navigation-mock')).navigationMock())
+vi.mock('next/navigation', async () => {
+  const navigation = (await import('@/test-utils/navigation-mock')).navigationMock()
+  const router = { ...navigation.useRouter(), push }
+  return { ...navigation, useRouter: () => router }
+})
 vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
 vi.mock('@/components/hq/notice-line-register-dialog', () => ({ default: () => null }))
 
@@ -33,10 +42,11 @@ const draft = {
   precheck: { q1: 'yes', q2: 'no', q4: 'no' }, channelId: '123456789', providerId: '2000001',
   loginChannelId: '2000002',
 }
-const entrance = () => expect((screen.getByRole('radio', { name: 'はい、あります' }) as HTMLInputElement).checked).toBe(false)
+const entrance = () => expect((precheckChoice('q1', 'はい') as HTMLInputElement).checked).toBe(false)
 
 beforeEach(() => {
   localStorage.clear(); sessionStorage.clear(); vi.clearAllMocks()
+  onboardingAccess.mockReturnValue(false)
   verifiedStaffRole('owner'); identify()
   calls.me.mockImplementation(() => new Promise(() => {}))
   calls.account.mockResolvedValue({ success: true, data: { id: 'own-account', name: '接続待ちのアカウント', basicId: '@fixture' } })
@@ -45,13 +55,14 @@ beforeEach(() => {
   calls.handover.mockResolvedValue({ success: true, data: { phase: 'not_started' } })
   calls.receipt.mockResolvedValue({ success: true, data: { status: 'waiting', receivedAt: null } })
 })
-afterEach(() => { cleanup(); forgetStaffIdentity(); vi.useRealTimers(); vi.restoreAllMocks() })
+afterEach(() => { cleanup(); clearToastsForTest(); forgetStaffIdentity(); vi.useRealTimers(); vi.restoreAllMocks() })
 
 it('共通キーに途中の手順と作成済みIDが残っていても、新しい登録は最初の質問から始まる', () => {
   const legacy = JSON.stringify(draft)
   localStorage.setItem(DRAFT_KEY, legacy)
   sessionStorage.setItem(REGISTRATION_STYLE_KEY, 'foreign-account')
   render(<AccountRegisterV8 />)
+  expect(screen.getByRole('heading', { level: 1, name: 'LINEについて教えてください' })).toBeTruthy()
   entrance()
   expect(screen.queryByText(/保存した入力があります/)).toBeNull()
   expect(screen.queryByRole('dialog', { name: '使い方のスタイルを選ぶ' })).toBeNull()
@@ -117,10 +128,15 @@ it('受信待ちで読み直しても同じLINEを確認し、受信できたと
   expect(calls.receipt).toHaveBeenCalledExactlyOnceWith('own-account')
 
   await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
-  expect(screen.getByText('受信の確認に問題があります')).toBeTruthy()
+  expect(screen.getByText('受信を確認できませんでした')).toBeTruthy()
   expect(screen.queryByRole('dialog', { name: '使い方のスタイルを選ぶ' })).toBeNull()
 
   await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
+  expect(screen.getByText('受信できました')).toBeTruthy()
+  expect(screen.queryByRole('dialog', { name: '使い方のスタイルを選ぶ' })).toBeNull()
+  await act(async () => { await vi.advanceTimersByTimeAsync(2999) })
+  expect(screen.queryByRole('dialog', { name: '使い方のスタイルを選ぶ' })).toBeNull()
+  await act(async () => { await vi.advanceTimersByTimeAsync(1) })
   expect(screen.getByRole('dialog', { name: '使い方のスタイルを選ぶ' })).toBeTruthy()
   expect(sessionStorage.getItem(key)).toBe('own-account')
   expect(calls.connect).not.toHaveBeenCalled()
@@ -166,19 +182,111 @@ it('保存領域が使えなくても途中へ飛ばず、入口から操作で�
   expect(calls.getStyle).not.toHaveBeenCalled()
 })
 
-it('途中保存して閉じるを下の帯に置き、入力を下書きに残す', async () => {
+it('友だち引き継ぎの認証済み確認を外すと、確認し直して後続の質問に答えるまでLINE接続に進めない', () => {
   render(<AccountRegisterV8 />)
-  fireEvent.click(screen.getByRole('radio', { name: 'はい、あります' }))
-  fireEvent.click(screen.getByRole('radio', { name: 'いいえ、引き継ぎません' }))
-  fireEvent.click(screen.getByRole('radio', { name: '使っていません' }))
-  fireEvent.click(screen.getByRole('button', { name: '次へ', exact: true }))
-  expect(screen.queryByRole('button', { name: '事前確認を変える' })).toBeNull()
+  const next = () => screen.getByRole<HTMLButtonElement>('button', { name: 'LINE接続へ進む' })
+  const verified = () => screen.getByRole<HTMLInputElement>('checkbox', { name: '認証済みアカウントです' })
+  const q4 = () => screen.queryByRole('group', { name: 'LINEの配信ツールを、ほかに使っていますか？' })
+  const q5 = () => screen.queryByRole('group', { name: 'そのツールは、これからどうしますか？' })
+  const guidance = () => screen.queryByRole('heading', { name: 'つなぐ前に知っておくこと' })
+
+  fireEvent.click(precheckChoice('q1', 'はい'))
+  fireEvent.click(precheckChoice('q2', 'はい'))
+  expect(next().disabled).toBe(true)
+  expect(q4()).toBeNull()
+  fireEvent.click(verified())
+  fireEvent.click(precheckChoice('q4', 'はい'))
+  fireEvent.click(precheckChoice('q5', '両方使う'))
+  expect(guidance()).toBeTruthy()
+  expect(next().disabled).toBe(false)
+
+  fireEvent.click(verified())
+  expect(precheckChoice('q2', 'はい').checked).toBe(true)
+  expect(verified().checked).toBe(false)
+  expect(q4()).toBeNull()
+  expect(q5()).toBeNull()
+  expect(guidance()).toBeNull()
+  expect(next().disabled).toBe(true)
+  fireEvent.submit(next().form!)
+  expect(document.getElementById('v8-channel-id')).toBeNull()
+
+  fireEvent.click(verified())
+  expect(precheckChoice('q4', 'はい').checked).toBe(false)
+  expect(next().disabled).toBe(true)
+  fireEvent.click(precheckChoice('q4', 'はい'))
+  expect(precheckChoice('q5', '両方使う').checked).toBe(false)
+  expect(next().disabled).toBe(true)
+  fireEvent.click(precheckChoice('q5', '両方使う'))
+  expect(next().disabled).toBe(false)
+  fireEvent.click(next())
+  expect(document.getElementById('v8-channel-id')).toBeTruthy()
+  expect(calls.connect).not.toHaveBeenCalled()
+})
+
+it.each([
+  [false, '/hq'],
+  [true, '/hq/onboarding/line'],
+] as const)('初回導入=%s の途中保存で %s へ戻り、同じ質問から再開できる', async (firstLine, destination) => {
+  onboardingAccess.mockReturnValue(firstLine)
+  const initial = render(<><AccountRegisterV8 /><ToastHost /></>)
+  fireEvent.click(precheckChoice('q1', 'はい'))
+  const identity = readStaffIdentity()!
+  const key = registrationStorageKey(DRAFT_KEY, identity)!
+  localStorage.removeItem(key)
+  fireEvent.click(screen.getByRole('button', { name: '保存して閉じる' }))
+
+  expect(JSON.parse(localStorage.getItem(key)!)).toMatchObject({ step: 1, precheck: { q1: 'yes' }, precheckAt: 'q2' })
+  expect(localStorage.getItem(DRAFT_KEY)).toBeNull()
+  expect(await screen.findByText('保存しました')).toBeTruthy()
+  expect(push).toHaveBeenCalledExactlyOnceWith(destination)
+
+  initial.unmount()
+  calls.me.mockResolvedValue({ success: true, data: identity })
+  render(<AccountRegisterV8 />)
+  await screen.findByRole('heading', { level: 1, name: 'LINEについて教えてください' })
+  expect(precheckChoice('q1', 'はい').checked).toBe(true)
+  expect(precheckChoice('q2', 'はい').checked).toBe(false)
+})
+
+it('初回導入のLINE接続も下の帯から途中保存でき、秘密値を残さず再開画面に戻る', async () => {
+  onboardingAccess.mockReturnValue(true)
+  render(<AccountRegisterV8 />)
+  fireEvent.click(precheckChoice('q1', 'はい'))
+  fireEvent.click(precheckChoice('q2', 'いいえ'))
+  fireEvent.click(precheckChoice('q4', 'いいえ'))
+  fireEvent.click(screen.getByRole('button', { name: 'LINE接続へ進む' }))
+  expect(screen.queryByRole('button', { name: '事前確認を変更する' })).toBeNull()
   const input = document.getElementById('v8-channel-id') as HTMLInputElement
   fireEvent.change(input, { target: { value: '1234567890' } })
-  const close = screen.getByRole('link', { name: '途中保存して閉じる' })
-  expect(close.getAttribute('href')).toBe('/hq')
+  const secret = document.getElementById('v8-channel-secret') as HTMLInputElement
+  fireEvent.change(secret, { target: { value: 'test-secret' } })
+  const close = screen.getByRole('button', { name: '保存して閉じる' })
   expect(close.closest('[data-shared-part="sticky-bar"]')).toBeTruthy()
   const key = registrationStorageKey(DRAFT_KEY, readStaffIdentity())!
+  localStorage.removeItem(key)
+  const storageDescriptor = Object.getOwnPropertyDescriptor(window, 'localStorage')
+  Object.defineProperty(window, 'localStorage', {
+    configurable: true,
+    value: Object.create(window.localStorage, {
+      setItem: { value() { throw new Error('storage blocked') } },
+    }),
+  })
+  try {
+    fireEvent.click(close)
+  } finally {
+    if (storageDescriptor) Object.defineProperty(window, 'localStorage', storageDescriptor)
+    else Reflect.deleteProperty(window, 'localStorage')
+  }
+  expect(screen.getByText(/下書きを保存できませんでした/)).toBeTruthy()
+  expect(secret.value).toBe('test-secret')
+  expect(push).not.toHaveBeenCalled()
+
+  fireEvent.click(close)
+  expect(push).not.toHaveBeenCalled()
+  const discard = await screen.findByRole('button', { name: '保存せずに移る' })
+  fireEvent.click(discard)
+  expect(push).toHaveBeenCalledExactlyOnceWith('/hq/onboarding/line')
   await waitFor(() => expect(JSON.parse(localStorage.getItem(key)!).channelId).toBe('1234567890'))
+  expect(localStorage.getItem(key)).not.toContain('test-secret')
   expect(calls.connect).not.toHaveBeenCalled()
 })

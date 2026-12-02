@@ -9,6 +9,7 @@ import type { Dispatch, RefObject, SetStateAction } from 'react';
 import type { EmailRef } from './email-sources';
 import type { EmailInboxItem, OldestAttentionTarget, PendingAttachment } from './inbox-model';
 import { Chat } from './inbox-model';
+import type { UnconfiguredInboxChannel } from './inbox-channel-tabs';
 export type Props = {
   /** 店舗のメールを読む LINE アカウント。つながっていない時は null（店舗の会話は開かない）。 */
   storeEmailAccountId?: string | null
@@ -115,4 +116,6 @@ export type Props = {
   chats: ChatListItem[]
   emailItems: EmailInboxItem[]
   onOpenAttentionTarget: (target: OldestAttentionTarget) => void
+  unconfiguredChannel?: UnconfiguredInboxChannel
+  onOpenChannelSettings?: (href: string) => void
 }

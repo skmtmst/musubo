@@ -18,21 +18,23 @@ import { CORRECTION_TEMPLATE, Chat, formatByteSize, formatInboxDatetime } from '
 
 import { useMemo, useRef } from 'react';
 import type { Props } from './inbox-conversation-view-types';
-import InboxEmptyGuide from './inbox-empty-guide';
+import InboxEmptyGuide, { InboxChannelSetupGuide } from './inbox-empty-guide';
 import InboxReplyComposer from './inbox-reply-composer';
 import { InboxMessageRow } from './message-row';
 import { withHonorific } from '@line-crm/shared'
 import { canEditFeature } from '@/lib/staff-capability'
 import { lockReason } from '@/components/shared/permission-lock'
 
-export default function InboxConversation({ operators, selectedChatId, selectedEmail, storeEmailAccountId, setSelectedEmail, showFriendInfo, setShowFriendInfo, deepLinkNotice, clearDeepLink, detailLoading, chatDetail, setSelectedChatId, attentionSaving, handleAttentionUpdate, handleOperatorUpdate, handleStatusUpdate, chatSearch, openChatSearch, inboxAi, selectedAccountId, chatSearchFocusSeq, chatSearchFilling, messagesScrollRef, messagesHasMore, loadingOlderMessages, loadOlderMessages, chatSearchTarget, setQuotedMessage, textareaRef, tokenNames, staffRole, setCorrectingId, setMessageContent, unseenIncoming, setUnseenIncoming, dropOver, setDropOver, handlePickAttachment, chatPollStalled, setChatPollRetryKey, setShowTemplatePicker, showComposerOptions, setShowComposerOptions, showMemoEditor, setShowMemoEditor, sendMode, setSendMode, memoPopoverRef, memoDraft, setMemoDraft, memoError, closeMemoEditor, handleSaveMemo, memoSaving, quotedMessage, pendingImage, setImagePreviewOpen, pendingImageMeta, imageInputRef, imageUploading, clearPendingImage, pendingAttachment, sending, scheduling, clearPendingAttachment, retryAttachment, messageContent, handleKeyDown, isComposingRef, messageOverLimit, messageLength, imageError, senderId, setSenderId, setShowSchedulePanel, showSchedulePanel, scheduledSends, handleSendMessage, scheduleInput, setScheduleInput, handleScheduleSend, error, scheduledSendsFailed, loadScheduledSends, handleReschedule, handleCancelScheduled, showTemplatePicker, setPendingPack, pendingPack, handleSendPack, imagePreviewOpen, sendError, pendingMessages, quickCountsNow, statusCountsNow, slaEnabled, overdueTotal, chats, emailItems, onOpenAttentionTarget }: Props) {
+export default function InboxConversation({ operators, selectedChatId, selectedEmail, storeEmailAccountId, setSelectedEmail, showFriendInfo, setShowFriendInfo, deepLinkNotice, clearDeepLink, detailLoading, chatDetail, setSelectedChatId, attentionSaving, handleAttentionUpdate, handleOperatorUpdate, handleStatusUpdate, chatSearch, openChatSearch, inboxAi, selectedAccountId, chatSearchFocusSeq, chatSearchFilling, messagesScrollRef, messagesHasMore, loadingOlderMessages, loadOlderMessages, chatSearchTarget, setQuotedMessage, textareaRef, tokenNames, staffRole, setCorrectingId, setMessageContent, unseenIncoming, setUnseenIncoming, dropOver, setDropOver, handlePickAttachment, chatPollStalled, setChatPollRetryKey, setShowTemplatePicker, showComposerOptions, setShowComposerOptions, showMemoEditor, setShowMemoEditor, sendMode, setSendMode, memoPopoverRef, memoDraft, setMemoDraft, memoError, closeMemoEditor, handleSaveMemo, memoSaving, quotedMessage, pendingImage, setImagePreviewOpen, pendingImageMeta, imageInputRef, imageUploading, clearPendingImage, pendingAttachment, sending, scheduling, clearPendingAttachment, retryAttachment, messageContent, handleKeyDown, isComposingRef, messageOverLimit, messageLength, imageError, senderId, setSenderId, setShowSchedulePanel, showSchedulePanel, scheduledSends, handleSendMessage, scheduleInput, setScheduleInput, handleScheduleSend, error, scheduledSendsFailed, loadScheduledSends, handleReschedule, handleCancelScheduled, showTemplatePicker, setPendingPack, pendingPack, handleSendPack, imagePreviewOpen, sendError, pendingMessages, quickCountsNow, statusCountsNow, slaEnabled, overdueTotal, chats, emailItems, onOpenAttentionTarget, unconfiguredChannel = null, onOpenChannelSettings }: Props) {
   const messages = useMemo(() => pendingMessages?.length ? [...(chatDetail?.messages ?? []), ...pendingMessages] : (chatDetail?.messages ?? []), [chatDetail?.messages, pendingMessages])
   // 店舗の会話は店舗の口だけで開く。つながっていない間は共通の口で開き直さない。
   const openEmail = selectedEmail && (selectedEmail.source === 'shared' || storeEmailAccountId) ? selectedEmail : null
   // 共通メールの下書きはここで預かる。店舗の会話や LINE を見てから戻っても書きかけが残る。
   const sharedEmailDrafts = useRef(new Map<string, string>())
   return (<InboxConversationPane data-inbox-v4="talk-pane" selected={Boolean(selectedChatId || openEmail)}>
-    {openEmail ? (
+    {unconfiguredChannel ? (
+      <InboxChannelSetupGuide channel={unconfiguredChannel} staffRole={staffRole} onOpenSettings={(href) => onOpenChannelSettings?.(href)} />
+    ) : openEmail ? (
       /* メールの往復。LINEのトークと同じ場所に出す。会話・対応状況・既読・返信は届いた経路の口を使う。 */
       <EmailThread
         key={openEmail.source === 'store' ? `store:${storeEmailAccountId}` : 'shared'}

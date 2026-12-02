@@ -198,13 +198,13 @@ describe('反映範囲は状態ごとに分け、いつ効くかを保存前に�
     expect(reflectionScopeText(impact())).toBeNull()
   })
 
-  it('予約中があるときは「送信を始めるときの新しい値」と言う', () => {
+  it('予約中があるときは「予約したときの値で送る」と言う', () => {
     const text = reflectionTimingText(impact({
       blockingTotal: 1,
       items: [usage({ status: '配信予約中' })],
     }))
-    expect(text).toContain('配信予約中')
-    expect(text).toContain('送信を始めるとき')
+    expect(text).toContain('配信予約中の一斉配信は、予約したときの値で送られます。')
+    expect(text).not.toContain('送信を始めるときの新しい値')
   })
 
   it('予約中が無ければ、次に送る・実行されるときからとだけ言う', () => {

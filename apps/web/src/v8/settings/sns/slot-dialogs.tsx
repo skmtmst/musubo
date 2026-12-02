@@ -27,6 +27,28 @@ import {
 } from './connection-slots'
 import styles from './slot-dialogs.module.css'
 
+export function InstagramConnectionGuide({ onCancel, onConfirm }: { onCancel: () => void; onConfirm: () => void }) {
+  return (
+    <Dialog
+      open
+      designWidth={560}
+      designLayout="stacked"
+      outlinedCloseButton
+      headerIcon={false}
+      title="Instagramをつなぐ前に"
+      cancelLabel="戻る"
+      confirmLabel="Instagramへ進む"
+      onCancel={onCancel}
+      onConfirm={onConfirm}
+    >
+      <div className={styles.body}>
+        <p className={styles.desc}>別タブでInstagramにログインし、接続を許可してください。</p>
+        <p className={styles.boxDetail}>ビジネスまたはクリエイターアカウントが必要です。</p>
+      </div>
+    </Dialog>
+  )
+}
+
 /** 承認デザインの表記に合わせ、英字で終わる名前のうしろに空白を1つ置く（「Instagram を1個」）。 */
 function withSpace(name: string): string {
   return /[A-Za-z0-9]$/.test(name) ? `${name} ` : name
@@ -44,7 +66,7 @@ function slotChangeText(plan: Extract<SnsAdditionPlan, { kind: 'over-quota' }>):
 
 type AdditionDialogProps = {
   plan: Extract<SnsAdditionPlan, { kind: 'over-quota' }>
-  /** LINE アカウントの呼び名（「見本アカウント」）。 */
+  /** LINE アカウントの呼び名（「然（zen）」）。 */
   accountName: string
   busy?: boolean
   error?: string

@@ -22,7 +22,7 @@ import { fetchBotProfile } from '../lib/bot-profile.js';
 import { applyDueRestaurantMenuPrices, expireRestaurantHolds } from '../services/restaurant-booking.js';
 import { restaurantChannelState, restaurantDayBounds } from '../services/restaurant-channels.js';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
-import { restaurantAccessMode } from '../services/tenant-features.js';
+import { restaurantAccessMode, hasPastRestaurantAccess, isPastRestaurantReservationRoute } from '../services/tenant-features.js';
 import { organizationFor, tenantId, accountId, hasOrganizationSelector, requiredAccount, storeBelongsTo, publicOrganization, selectedRestaurantStore, organizationByTenantId, authenticatedTenantId, RESTAURANT_TERMS_DOCUMENT_KEY, RESTAURANT_TERMS_DOCUMENT_VERSION, ensureOrganizationForAuthenticatedTenant, updateSelectedRestaurantStore, lineConnectionMessage, validateStoreLineAccount } from './restaurant-test-definition.js';
 import type { Context, Next } from 'hono';
 
@@ -45,14 +45,15 @@ export const onError_route_2 = (error: Error, c: Context<Env>) => {
   throw error;
 };
 
-export const use___3 = async (c: Context<Env, "*">, next: Next) => {await next();if(!c.req.path.startsWith('/api/restaurant-test/google/')&&!['GET','HEAD','OPTIONS'].includes(c.req.method)&&!c.req.path.endsWith('/closures/preview')&&c.res.status<400&&!(c.req.path.endsWith('/seat-waitlist')&&c.req.method==='POST')){try{const org=await organizationFor(c);if(org){const stores=await dbFor(c.env).prepare('SELECT id,line_account_id FROM rt_stores WHERE organization_id=? AND (? IS NULL OR id=?)').bind(org.id,org.scopedStoreId,org.scopedStoreId).all<{id:string;line_account_id:string|null}>();for(const store of stores.results)await processBookingWaitlists(c.env,store.line_account_id??undefined,store.id);}}catch{logger.error("restaurant_test_organization.reconcile_seat_waitlist_failed");}}};
+export const use___3 = async (c: Context<Env, "*">, next: Next) => {await next();if(!c.get('restaurantPastAccess')&&!c.req.path.startsWith('/api/restaurant-test/google/')&&!['GET','HEAD','OPTIONS'].includes(c.req.method)&&!c.req.path.endsWith('/closures/preview')&&c.res.status<400&&!(c.req.path.endsWith('/seat-waitlist')&&c.req.method==='POST')){try{const org=await organizationFor(c);if(org){const stores=await dbFor(c.env).prepare('SELECT id,line_account_id FROM rt_stores WHERE organization_id=? AND (? IS NULL OR id=?)').bind(org.id,org.scopedStoreId,org.scopedStoreId).all<{id:string;line_account_id:string|null}>();for(const store of stores.results)await processBookingWaitlists(c.env,store.line_account_id??undefined,store.id);}}catch{logger.error("restaurant_test_organization.reconcile_seat_waitlist_failed");}}};
 
 export const use__api_restaurant_test__4 = async (c: Context<Env, "/api/restaurant-test/*">, next: Next) => {
   // Google の各ルートは専用の旗・ログイン・統括・アカウントの guard で守る。
   if (c.req.path.startsWith('/api/restaurant-test/google/')) return next();
   const selectedAccount = accountId(c);
   const mode = await restaurantAccessMode(c, selectedAccount);
-  if (!mode) {
+  const past = !mode && selectedAccount ? await hasPastRestaurantAccess(c, selectedAccount) : false;
+  if ((!mode && !past) || (past && !isPastRestaurantReservationRoute(c.req.path, c.req.method))) {
     return c.json({ success: false, error: 'Not found' }, 404);
   }
 
@@ -67,7 +68,8 @@ export const use__api_restaurant_test__4 = async (c: Context<Env, "/api/restaura
   if (!scope.ids.includes(selectedAccount)) {
     return c.json({ success: false, error: 'このLINEアカウントを操作する権限がありません' }, 403);
   }
-  if (mode === 'account') c.set('restaurantScopedAccountId', selectedAccount);
+  if (mode === 'account' || past) c.set('restaurantScopedAccountId', selectedAccount);
+  if (past) c.set('restaurantPastAccess', true);
   return next();
 };
 
@@ -94,6 +96,7 @@ export const get__api_restaurant_test_stores_7 = async (c: Context<Env, "/api/re
   const scopedAccountId = c.get('restaurantScopedAccountId') ?? null;
   const stores = await dbFor(c.env).prepare(`SELECT
       s.*, la.name AS line_account_name,
+      (SELECT token FROM rt_reservation_links WHERE store_id = s.id) AS reservation_token,
       CASE WHEN s.line_account_id IS NULL THEN NULL ELSE (
         SELECT COUNT(*) FROM friends f
         WHERE f.line_account_id = s.line_account_id AND f.is_following = 1

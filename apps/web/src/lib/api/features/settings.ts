@@ -181,7 +181,7 @@ export const settingsMethods = {
     // 一覧の行の元。行ごとの id・版をここから受け取り、つなぎ直す・解除するで送り返す。
     connections: (accountId:string)=>fetchApi<ApiResponse<InstagramConnectionList>>(`/api/instagram/connections?${instagramParams(accountId)}`),
     // mode='add' は「いまの接続を繋ぎ直す」ではなく「接続を増やす」とき。
-    start: (accountId:string,target?:{connectionId?:string|null;add?:boolean})=>fetchApi<ApiResponse<{url:string;expiresAt:string}>>(`/api/instagram/oauth/start?${instagramParams(accountId,target?.connectionId,target?.add?{mode:'add'}:undefined)}`,{method:'POST',body:'{}'}),
+    start: (accountId:string,target?:{connectionId?:string|null;add?:boolean})=>fetchApi<ApiResponse<{url:string;expiresAt:string;attemptId:string}>>(`/api/instagram/oauth/start?${instagramParams(accountId,target?.connectionId,target?.add?{mode:'add'}:undefined)}`,{method:'POST',body:'{}'}),
     // 折り返しはブラウザがそのまま踏む（/settings/sns?instagram=... へ戻る）ので、画面から叩く口は持たない。
     refresh: (accountId:string,connectionId?:string|null)=>fetchApi<ApiResponse<{expiresAt:string;dataAccessExpiresAt:string|null;version:number}>>(`/api/instagram/refresh?${instagramParams(accountId,connectionId)}`,{method:'POST',body:'{}'}),
     disconnect: (accountId:string,expectedVersion:number,connectionId?:string|null)=>fetchApi<ApiResponse<{disconnected:true}>>(`/api/instagram/connection?${instagramParams(accountId,connectionId)}`,{method:'DELETE',body:JSON.stringify({expectedVersion})}),

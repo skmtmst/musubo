@@ -27,9 +27,11 @@ export function conversationAiUiEnabled(
 
 /** Google だけを飲食店の試験スイッチから分ける。似た名前のパスは含めない。 */
 export function environmentFeatureForPath(path: string): 'google-business' | 'restaurant-test' | null {
-  if (path === '/settings/google-hours') return 'google-business'
-  if (path === '/restaurant-test/google' || path.startsWith('/restaurant-test/google/')) return 'google-business'
-  if (path === '/restaurant-test' || path.startsWith('/restaurant-test/') || path === '/settings/booking-media' || path === '/settings/delivery') return 'restaurant-test'
+  // 末尾の「/」と下の階層も同じ画面として扱う。
+  const under = (base: string) => path === base || path.startsWith(`${base}/`)
+  if (under('/settings/google-hours')) return 'google-business'
+  if (under('/restaurant-test/google')) return 'google-business'
+  if (under('/restaurant-test') || under('/settings/booking-media') || under('/settings/delivery')) return 'restaurant-test'
   return null
 }
 

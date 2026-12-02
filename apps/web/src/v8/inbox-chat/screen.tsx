@@ -29,6 +29,7 @@ import InboxCustomerPanel from './inbox-customer-panel';
 import InboxList from './inbox-list-view';
 import InstagramConversation from './instagram-conversation';
 import InstagramCustomerInfo from './instagram-customer-info';
+import { useInboxChannelTabs } from './inbox-channel-tabs';
 import { savedViewFailureMessage } from './saved-view-failure';
 import { useInboxActions } from './use-inbox-actions';
 import { useInboxConversation } from './use-inbox-conversation';
@@ -63,6 +64,9 @@ function ChatsPageInner({ channel, emailInboxEnabled, sharedEmailEnabled, storeE
 
   const { selectedAccountId, loading: accountsLoading } = useAccount()
 
+  const channelTabs = useInboxChannelTabs()
+  const unconfiguredChannel = channelTabs.unconfiguredChannel
+
   const socialChannel: 'all' | 'line' | 'instagram' = params.get('channel') === 'instagram' ? 'instagram' : channel === 'line' ? 'line' : 'all'
 
   /*
@@ -75,17 +79,17 @@ function ChatsPageInner({ channel, emailInboxEnabled, sharedEmailEnabled, storeE
   const setSelectedEmail = useCallback((ref: EmailRef | null) => {
     setSelectedEmailState(ref ? { ref, scope: emailAccountScope } : null)
   }, [emailAccountScope])
-  const visibleEmail = selectedEmail && channel !== 'line' && socialChannel !== 'instagram'
+  const visibleEmail = !unconfiguredChannel && selectedEmail && channel !== 'line' && socialChannel !== 'instagram'
     && (selectedEmail.source === 'store' ? Boolean(storeEmailAccountId) : sharedEmailEnabled)
     ? selectedEmail : null
 
   const [selectedChatId, setSelectedChatId] = useState<string | null>(null)
-  const visibleChatId = channel === 'email' || socialChannel === 'instagram' ? null : selectedChatId
+  const visibleChatId = unconfiguredChannel || channel === 'email' || socialChannel === 'instagram' ? null : selectedChatId
   // 開いている Instagram の会話。LINE のトーク・メールと排他。
   const [selectedInstagram, setSelectedInstagram] = useState<ChatListItem | null>(null)
   // 店舗を切り替えた直後の1描画でも、前の店舗の会話を出さない（全店舗を見ている時は店舗を問わない）。
   const instagramInAccount = selectedInstagram && (!selectedAccountId || selectedInstagram.lineAccountId === selectedAccountId) ? selectedInstagram : null
-  const visibleInstagram = channel === 'email' || socialChannel === 'line' ? null : instagramInAccount
+  const visibleInstagram = unconfiguredChannel || channel === 'email' || socialChannel === 'line' ? null : instagramInAccount
   useEffect(() => { setSelectedInstagram(null) }, [selectedAccountId])
   // URL の指定などで LINE・メールが開いたら、Instagram の会話は閉じる。
   useEffect(() => { if (selectedChatId || selectedEmail) setSelectedInstagram(null) }, [selectedChatId, selectedEmail])
@@ -129,7 +133,17 @@ function ChatsPageInner({ channel, emailInboxEnabled, sharedEmailEnabled, storeE
 
   // 一覧が長くなると状態の絞り込みだけでは足りない（設計 `ListPane` の「名前で検索」）。
   // 送信側で絞ると、打つたびに一覧を取り直して重い。手元で絞る。
-  const [nameQuery, setNameQuery] = useState('')
+  const urlNameQuery = params.get('q')
+  const [nameQuery, setNameQuery] = useState(() => (urlNameQuery ?? '').slice(0, 200))
+  useEffect(() => { if (urlNameQuery !== null) setNameQuery(urlNameQuery.slice(0, 200)) }, [urlNameQuery])
+  useEffect(() => {
+    const onPaletteSearch = (event: Event) => {
+      const value: unknown = (event as CustomEvent).detail
+      if (typeof value === 'string') setNameQuery(value.slice(0, 200))
+    }
+    window.addEventListener('musubo:command-palette-chat-search', onPaletteSearch)
+    return () => window.removeEventListener('musubo:command-palette-chat-search', onPaletteSearch)
+  }, [])
 
   // 送信の細かい設定。既定は畳む。出しっぱなしだと入力欄が縦に伸びて
   // トークが読めなくなる。
@@ -898,6 +912,7 @@ function ChatsPageInner({ channel, emailInboxEnabled, sharedEmailEnabled, storeE
           shownEmailSources, failedEmailSources, retryEmails, chatListFailed, loadChats, emailItems, chats,
           handleSelectChat, handleSelectEmail, inboxListLoading, inboxListRefreshing, hasMoreChats, hasMoreEmails, inboxListFailed, hasInboxFilters,
           clearInboxFilters, loadingMore, loadMoreChats, loadMoreEmails, loadingMoreEmails, sortOrder, setSortOrder,
+          channelTabs, unconfiguredChannel, narrowDesktop, staffRole,
         }} />
 
         {liveInstagram ? <InstagramConversation
@@ -928,6 +943,7 @@ function ChatsPageInner({ channel, emailInboxEnabled, sharedEmailEnabled, storeE
           quickCountsNow: socialChannel === 'instagram' ? null : quickCountsNow,
           statusCountsNow: socialChannel === 'instagram' ? null : statusCountsNow,
           overdueTotal: socialChannel === 'instagram' ? null : overdueTotal,
+          unconfiguredChannel, onOpenChannelSettings: (href: string) => router.push(href),
         }} />}
 
         <InboxCustomerPanel

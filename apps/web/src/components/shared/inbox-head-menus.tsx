@@ -38,7 +38,7 @@ export function HeadOperatorMenu({
   value,
   operators,
   onChange,
-  ariaLabel = '担当者を変える',
+  ariaLabel = '担当者を変更する',
   compact = false,
   lockedReason,
 }: {
@@ -70,7 +70,7 @@ export function HeadOperatorMenu({
 export function HeadStatusMenu({
   value,
   onChange,
-  ariaLabel = '対応状況を変える',
+  ariaLabel = '対応状況を変更する',
   lockedReason,
 }: {
   value: HeadStatus

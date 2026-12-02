@@ -23,12 +23,12 @@ import { ArrowRight, Hourglass, Info, Play } from 'lucide-react'
 import { SetupIcon } from './icons'
 import { choiceLabel, styleLabel } from './model'
 import { useWizard } from './use-wizard'
-import { KIND_WORD } from './wizard-item-kinds'
+import { setupItemKind } from './wizard-item-kinds'
 import styles from './wizard.module.css'
 import { InitialMenuChoice } from './initial-menu-choice'
 import SetupLinks from './setup-links'
 import StyleChooseAction from './style-choose-action'
-import StyleChoiceStep, { StyleChoiceSwitcher, STYLE_CHOICE_ORDER, STYLE_CHOICE_START_ID, StyleChoiceStatus, initialViewingStyle } from './style-choice-step'
+import StyleChoiceStep, { StyleChoiceSwitcher, STYLE_CHOICE_ORDER, STYLE_CHOICE_START_ID, STYLE_NOT_READY_REASON, STYLE_NOT_READY_REASON_ID, StyleChoiceStatus, styleNotReadyNote, choosableStyles, initialViewingStyle } from './style-choice-step'
 import { useState } from 'react'
 import { formatNumber } from '@/lib/format'
 
@@ -50,6 +50,10 @@ export default function StyleSetupWizard({ accountId, state, initialStep = 0, st
   const [viewing, setViewing] = useState<AccountStyle>(() => initialViewingStyle(state))
   const [demoOpen, setDemoOpen] = useState(false)
   const [demoPage, setDemoPage] = useState(0)
+  /* 選び直せるのは作り込んであるスタイルだけ。今のスタイルはそのまま残せる。 */
+  const currentStyle = state.styleSelected ? state.style : null
+  const choosable = choosableStyles(currentStyle)
+  const chooseReady = (next: AccountStyle) => { if (choosable.includes(next)) chooseStyle(next) }
   const chosenStyle = step === 0 && (STYLE_CHOICE_ORDER as readonly string[]).includes(choice) ? choice as AccountStyle : null
   const head = step === 0
     ? { title: '使い方のスタイルを選ぶ', description: undefined }
@@ -60,8 +64,9 @@ export default function StyleSetupWizard({ accountId, state, initialStep = 0, st
         : { title: question?.title ?? '', description: question?.description ?? '' }
 
   const onCount = Object.values(enabled).filter(Boolean).length
-  const footer = demoOpen && step === 0 ? <DialogActions leadingAction={<Button onClick={() => { if (demoPage > 0) setDemoPage(demoPage - 1) }} aria-disabled={demoPage === 0} disabled={busy}>前のページ</Button>}>
-      <StyleChooseAction primary viewing={viewing} chosen={chosenStyle} onChoose={chooseStyle} disabled={busy} />
+  const viewingReady = choosable.includes(viewing)
+  const footer = demoOpen && step === 0 ? <DialogActions note={styleNotReadyNote(!viewingReady)} leadingAction={<Button onClick={() => { if (demoPage > 0) setDemoPage(demoPage - 1) }} aria-disabled={demoPage === 0} disabled={busy}>前のページ</Button>}>
+      <StyleChooseAction primary viewing={viewing} chosen={chosenStyle} onChoose={chooseReady} disabled={busy} unavailableReason={viewingReady ? null : STYLE_NOT_READY_REASON} reasonId={STYLE_NOT_READY_REASON_ID} />
       <Button onClick={() => { if (demoPage < 4) setDemoPage(demoPage + 1) }} aria-disabled={demoPage === 4} disabled={busy}>次のページ</Button>
     </DialogActions> : (
     <DialogActions leadingAction={step === 0 ? styleOnly ? undefined : <>
@@ -94,10 +99,10 @@ export default function StyleSetupWizard({ accountId, state, initialStep = 0, st
   if (step === 0) {
     body = (
       <>
-        <StyleChoiceStep accountName={accountName} viewing={viewing} onView={setViewing} chosen={chosenStyle} onChoose={chooseStyle} disabled={busy} switcher="external" detail={demoOpen} onDetailChange={setDemoOpen} demoPage={demoPage} onDemoPage={setDemoPage} />
+        <StyleChoiceStep accountName={accountName} viewing={viewing} onView={setViewing} chosen={chosenStyle} onChoose={chooseReady} disabled={busy} choosable={choosable} current={currentStyle} switcher="external" detail={demoOpen} onDetailChange={setDemoOpen} demoPage={demoPage} onDemoPage={setDemoPage} />
         {where(demoOpen && (viewing === 'standard' || viewing === 'ec')
-          ? 'あとから変えられます（設定 › アカウント）。友だち・配信は残ります。'
-          : `あとから変えられます（設定 › アカウント）。友だち・配信は残ります。前の予約は${BOOKING_PLACE[state.style]}から見られます。`)}
+          ? 'あとから変えられます（設定 › アカウント）。友だち・配信は残ります。ダッシュボードの表示の設定は、スタイルを変えると初めの形に戻ります。'
+          : `あとから変えられます（設定 › アカウント）。友だち・配信は残ります。前の予約は${BOOKING_PLACE[state.style]}から見られます。ダッシュボードの表示の設定は、スタイルを変えると初めの形に戻ります。`)}
       </>
     )
   } else if (step === 1) {
@@ -134,14 +139,16 @@ export default function StyleSetupWizard({ accountId, state, initialStep = 0, st
           <Card as="section" className={styles.card} contentPadding="var(--polish-space-card)" aria-labelledby="setup-inserted">
             <div className={styles.cardHead}><h3 id="setup-inserted" className={styles.cardTitle}>入った物</h3><span className={styles.cardMeta}>{`${formatNumber(groupInserted(summary.inserted).length)}件`}</span></div>
             <ul className={styles.rows}>
-              {groupInserted(summary.inserted).map((group) => (
+              {groupInserted(summary.inserted).map((group) => {
+                const kind = setupItemKind(group.kind)
+                return (
                 <li key={group.kind} className={styles.row}>
-                  <SetupIcon name={KIND_WORD[group.kind].icon} className={styles.rowIcon} />
-                  <span className={styles.rowText}><span className={styles.rowTitle}>{KIND_WORD[group.kind].label}</span><span className={styles.rowNote}>{group.note}</span></span>
+                  <SetupIcon name={kind?.icon ?? 'file'} className={styles.rowIcon} />
+                  <span className={styles.rowText}><span className={styles.rowTitle}>{kind?.label ?? '種類を確認できません'}</span><span className={styles.rowNote}>{group.note}</span></span>
                   <StatusBadge tone="neutral" dot>見本</StatusBadge>
-                  <Link href={KIND_WORD[group.kind].href(style)} className={styles.link}>見る</Link>
+                  {kind ? <Link href={kind.href(style)} className={styles.link}>見る</Link> : null}
                 </li>
-              ))}
+              )})}
             </ul>
           </Card>
           <Card as="section" className={styles.card} contentPadding="var(--polish-space-card)" aria-labelledby="setup-activate">
@@ -193,7 +200,7 @@ export default function StyleSetupWizard({ accountId, state, initialStep = 0, st
         designTop={step === 'summary' ? 48 : 60}
         fitViewport
         contentLayout={step === 0 ? 'form' : undefined}
-        steps={step === 0 ? <StyleChoiceSwitcher viewing={viewing} onView={setViewing} chosen={chosenStyle} disabled={busy} /> : undefined}
+        steps={step === 0 ? <StyleChoiceSwitcher viewing={viewing} onView={setViewing} chosen={chosenStyle} disabled={busy} choosable={choosable} /> : undefined}
         onCancel={demoOpen && step === 0 ? () => setDemoOpen(false) : discard}
         dirty={demoOpen && step === 0 ? undefined : dirty || undefined}
         busy={busy}

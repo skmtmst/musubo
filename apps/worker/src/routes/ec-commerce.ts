@@ -758,7 +758,7 @@ ecCommerce.get(
     return c.json({ success: false, error: 'このLINEアカウントを表示する権限がありません' }, 403);
   }
   /*
-   * health の今日・この30日は JST の暦日で切る。UTC の date('now') では日本時間の朝9時前や月末の境界がずれる。
+   * health の今日・過去30日は JST の暦日で切る。UTC の date('now') では日本時間の朝9時前や月末の境界がずれる。
    */
   const healthTodayStart = jstDateString(0);
   const healthWindowStart = jstDateString(-29);

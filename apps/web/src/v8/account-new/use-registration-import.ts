@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, type FollowerImportState } from '@/lib/api'
 import { ApiError } from '@/lib/api/transport/errors'
-import { handoverProgress, latestFollowerImportState } from './check-rows'
+import { handoverProgress, isValidFollowerImportState, latestFollowerImportState } from './check-rows'
 
 export function useRegistrationImport(createdId: string, enabled: boolean, initialPhase: FollowerImportState['phase'] | undefined, preference: boolean | undefined, resumed: boolean) {
   const [importState, setImportState] = useState<FollowerImportState | null>(null)
-  const [importRequestError, setImportRequestError] = useState(false)
+  const [importReadError, setImportReadError] = useState(false)
+  const [importStepError, setImportStepError] = useState(false)
+  const importRequestError = importReadError || importStepError
   const [importRefreshing, setImportRefreshing] = useState(false)
+  const [importStarting, setImportStarting] = useState(false)
+  const startLock = useRef(false)
   const [idleSeconds, setIdleSeconds] = useState(0)
   const importProgressRef = useRef('')
   const importFriends = preference ?? Boolean(importState && importState.phase !== 'not_started')
@@ -24,21 +28,21 @@ export function useRegistrationImport(createdId: string, enabled: boolean, initi
       try {
         const response = await api.lineAccounts.stepFollowerImport(createdId)
         if (!active) return
-        if (!response.success) {
-          setImportRequestError(true)
+        if (!response.success || !isValidFollowerImportState(response.data?.state)) {
+          setImportStepError(true)
           timer = setTimeout(() => void advance(), 5000)
           return
         }
-        setImportRequestError(false)
+        setImportStepError(false)
         setImportState((current) => latestFollowerImportState(current, response.data.state))
         if (['importing_ids', 'hydrating_profiles'].includes(response.data.state.phase)) {
           /* 進めた直後は待たない（0.5秒は、何も進まない応答が続いたときの空回り止め）。 */
           timer = setTimeout(() => void advance(), response.data.busy ? 3000 : 500)
         }
       } catch (saveFailure) {
-        if (saveFailure instanceof ApiError && [403, 404, 409].includes(saveFailure.status)) { if (active) setImportRequestError(true); return }
+        if (saveFailure instanceof ApiError && [403, 404, 409].includes(saveFailure.status)) { if (active) setImportStepError(true); return }
         if (active) {
-          setImportRequestError(true)
+          setImportStepError(true)
           timer = setTimeout(() => void advance(), 5000)
         }
       }
@@ -55,12 +59,13 @@ export function useRegistrationImport(createdId: string, enabled: boolean, initi
     const poll = async () => {
       try {
         const response = await api.lineAccounts.followerImportState(createdId)
-        if (active && response.success) {
+        if (active && response.success && isValidFollowerImportState(response.data)) {
           setImportState((current) => latestFollowerImportState(current, response.data))
-          setImportRequestError(false)
-        } else if (active) setImportRequestError(true)
+          setImportReadError(false)
+          if (response.data.phase === 'completed') setImportStepError(false)
+        } else if (active) setImportReadError(true)
       } catch {
-        if (active) setImportRequestError(true)
+        if (active) setImportReadError(true)
       }
       if (active) timer = setTimeout(() => void poll(), 5000)
     }
@@ -99,15 +104,34 @@ export function useRegistrationImport(createdId: string, enabled: boolean, initi
     setImportRefreshing(true)
     try {
       const response = await api.lineAccounts.followerImportState(createdId)
-      if (response.success) {
+      if (response.success && isValidFollowerImportState(response.data)) {
         setImportState((current) => latestFollowerImportState(current, response.data))
-        setImportRequestError(false)
-      } else setImportRequestError(true)
+        setImportReadError(false)
+        if (response.data.phase === 'completed') setImportStepError(false)
+      } else setImportReadError(true)
     } catch {
-      setImportRequestError(true)
+      setImportReadError(true)
     } finally {
       setImportRefreshing(false)
     }
   }
-  return { importState, importRunning, importFriends, importAttention, importRequestError, importRefreshing, idleSeconds, handover, refreshImport }
+  const startImport = async () => {
+    if (!createdId || startLock.current || importRunning) return false
+    startLock.current = true
+    setImportStarting(true)
+    try {
+      const response = await api.lineAccounts.startFollowerImport(encodeURIComponent(createdId))
+      if (!response.success || !isValidFollowerImportState(response.data)) throw new Error('import start failed')
+      setImportState(current => latestFollowerImportState(current, response.data))
+      setImportStepError(false)
+      return true
+    } catch {
+      setImportStepError(true)
+      return false
+    } finally {
+      startLock.current = false
+      setImportStarting(false)
+    }
+  }
+  return { importState, importRunning, importFriends, importAttention, importRequestError, importRefreshing, idleSeconds, handover, refreshImport, startImport, importStarting }
 }

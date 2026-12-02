@@ -1,4 +1,5 @@
 'use client'
+import { knownValue } from '@/lib/known-value'
 import { lockReason } from '@/components/shared/permission-lock'
 import { DetailContent, DetailField, DetailSection } from '@/components/shared/detail-content'
 
@@ -172,12 +173,27 @@ function RowMenu({ subject, items }: { subject: string; items: ActionMenuItem[] 
   )
 }
 
+function paginateState(total: number, page: number, size: number) {
+  const safeTotal = Number.isFinite(total) && total > 0 ? Math.floor(total) : 0
+  const safeSize = Number.isFinite(size) && size >= 1 ? Math.floor(size) : 20
+  const pageCount = Math.max(1, Math.ceil(safeTotal / safeSize))
+  const safePage = Number.isFinite(page) ? Math.max(1, Math.min(Math.floor(page), pageCount)) : 1
+  return {
+    total: safeTotal,
+    size: safeSize,
+    page: safePage,
+    pageCount,
+    first: safeTotal === 0 ? 0 : (safePage - 1) * safeSize + 1,
+    last: Math.min(safeTotal, safePage * safeSize),
+  }
+}
+
 /** 表の下の件数とページ送り。2ページ以上は共通のページ送り（件数の文つき）、1ページでも件数は出す。 */
 export function Pager({ total, page, size, onPage }: { total: number; page: number; size: number; onPage: (page: number) => void }) {
-  const pageCount = Math.max(1, Math.ceil(total / size))
+  const state = paginateState(total, page, size)
   return (
     <div className={styles.pagerRow}>
-      <Pagination page={page} pageCount={pageCount} onPageChange={onPage} range={{ total, first: total === 0 ? 0 : (page - 1) * size + 1, last: Math.min(total, page * size) }} />
+      <Pagination page={state.page} pageCount={state.pageCount} onPageChange={onPage} range={{ total: state.total, first: state.first, last: state.last }} />
     </div>
   )
 }
@@ -327,9 +343,9 @@ function AutoTab(props: NenCampaignsListProps & { canEdit: boolean; autoSettings
       // 今月多く送った順（絵の並び）。同じ数は名前順。
       .sort((a, b) => (sentByKey.get(b.campaignKey) ?? 0) - (sentByKey.get(a.campaignKey) ?? 0) || a.label.localeCompare(b.label, 'ja'))
   }, [autoSettings, pausedOnly, filter, saved, query, sentByKey])
-  const pageCount = Math.max(1, Math.ceil(visible.length / pageSize))
-  const safePage = Math.min(page, pageCount)
-  const rows = visible.slice((safePage - 1) * pageSize, safePage * pageSize)
+  const pagination = paginateState(visible.length, page, pageSize)
+  const safePage = pagination.page
+  const rows = visible.slice((safePage - 1) * pagination.size, safePage * pagination.size)
   const filtering = query !== '' || filter !== '' || saved !== ''
   const monthLabel = kpis?.monthLabel ?? ''
 
@@ -661,9 +677,9 @@ function ColumnsTab(props: NenCampaignsListProps & { canEdit: boolean }) {
       return true
     })
   }, [columns, filter, category, topCategory, query])
-  const pageCount = Math.max(1, Math.ceil(visible.length / pageSize))
-  const safePage = Math.min(page, pageCount)
-  const rows = visible.slice((safePage - 1) * pageSize, safePage * pageSize)
+  const pagination = paginateState(visible.length, page, pageSize)
+  const safePage = pagination.page
+  const rows = visible.slice((safePage - 1) * pagination.size, safePage * pagination.size)
   const filtering = query !== '' || filter !== '' || category !== ''
 
   const menuFor = (column: NenColumn): ActionMenuItem[] => canEdit ? [
@@ -1018,7 +1034,7 @@ function HistoryTab(props: NenCampaignsListProps & { canEdit: boolean }) {
                       <Td className={styles.colName}><span className={styles.cell} title={delivery.label}>{delivery.label}</span></Td>
                       <Td className={styles.colResult}>
                         <span className={styles.nameStack}>
-                          <Pill tone={tone}>{statusLabel[delivery.status] ?? '状態を確認できません'}</Pill>
+                          <Pill tone={tone}>{knownValue(statusLabel, delivery.status, '状態を確認できません')}</Pill>
                           {delivery.unmetReason ? <span className={styles.subDanger} title={delivery.unmetReason}>{delivery.unmetReason}</span> : null}
                         </span>
                       </Td>
@@ -1040,7 +1056,7 @@ function HistoryTab(props: NenCampaignsListProps & { canEdit: boolean }) {
                                   <Button type="button" variant="primary" disabled={!(reasons[delivery.id] ?? '').trim()} onClick={() => props.onRetryDelivery(delivery.id, delivery.version, reasons[delivery.id] ?? '')}>再送待ちへ戻す</Button>
                                 </span></Field>
                             ) : delivery.status === 'skipped' ? (
-                              <span className={styles.muted}>{skippedNoRetryNote[delivery.unmetReasonCode ?? ''] ?? 'この記録は再送できません。'}</span>
+                              <span className={styles.muted}>{knownValue(skippedNoRetryNote, delivery.unmetReasonCode ?? '', 'この記録は再送できません。')}</span>
                             ) : null}
                           </div>
                         </td>

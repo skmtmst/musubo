@@ -11,6 +11,7 @@ import { StyleChoiceStep, StyleChoiceSwitcher, STYLE_CHOICE_START_ID, StyleChoic
 import { readRegistrationPresentation, rememberRegistrationPresentation } from './registration-storage'
 import styles from '@/v8/onboarding/wizard.module.css'
 
+/* 登録で選べるのは飲食店だけ。ほかのスタイルの下書きから再開・保存もしない。 */
 const REGISTRATION_STYLES = ['restaurant'] as const
 
 /** 登録の④でも、はじめの質問と同じ見本を見てからスタイルを選ぶ。 */
@@ -66,7 +67,7 @@ export default function RegistrationStyleDialog({ open, accountName, choice, bus
         <span className={styles.progressName}>使い方のスタイル</span>
       </div>
       <StyleChoiceStatus chosen={choice || null} />
-      <StyleChoiceStep accountName={accountName} viewing={viewing} onView={setViewing} chosen={choice || null} onChoose={onChoose} disabled={busy} switcher="external" detail={demoOpen} onDetailChange={setDemoOpen} demoPage={demoPage} onDemoPage={setDemoPage} />
+      <StyleChoiceStep videoPreview accountName={accountName} viewing={viewing} onView={setViewing} chosen={choice || null} onChoose={onChoose} disabled={busy} switcher="external" detail={demoOpen} onDetailChange={setDemoOpen} demoPage={demoPage} onDemoPage={setDemoPage} />
       <p className={styles.where}><Info aria-hidden="true" className={styles.whereIcon} />あとから変えられます（設定 › アカウント）。</p>
     </div>
   </Dialog>

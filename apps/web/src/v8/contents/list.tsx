@@ -1171,7 +1171,7 @@ export default function MediaLibraryListV8() {
           </DialogActions>
         ) : undefined}
       >
-        <div data-design-node="YfTfJ">
+        <div className="text-body" data-design-node="YfTfJ">
         {deleting ? <OperationTargetSummary accounts={[{ id: deleting.lineAccountId ?? '' }]} /> : null}
         {impactPhase === 'loading' ? (
           <p>使われている場所を確認しています…</p>
@@ -1249,11 +1249,11 @@ export default function MediaLibraryListV8() {
         }
       >
         {bulkContext ? <OperationTargetSummary accounts={bulkContext.accounts.map(id => ({ id }))} /> : null}
-        <p>
+        <p className="text-body">
           使われている場所があるものは、はじめから選べません。消したあとは元に戻せません。
         </p>
         {bulkBusy && bulkProgress ? (
-          <p aria-live="polite">
+          <p className="text-body" aria-live="polite">
             処理中…（{bulkProgress.done}/{formatNumber(bulkProgress.total)} 件）
           </p>
         ) : null}
@@ -1399,6 +1399,7 @@ export default function MediaLibraryListV8() {
                 title="まだメディアがありません"
                 description="配信で使う画像・動画・音声・ファイルを置いておきます。"
                 create={{ label: '最初のメディアを登録する', onClick: () => setUploadOpen(true) }}
+                canCreate={canRegisterMedia}
                 filtered={hasFilter}
                 onClearFilters={clearFilters}
                 filteredDescription="種類、フォルダ、検索を外すと、すべて出ます"

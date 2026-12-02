@@ -1,12 +1,14 @@
 'use client'
+import { knownValue } from '@/lib/known-value'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
 import { ArrowRight, Check, Plus, RefreshCw } from 'lucide-react'
 import type { InstagramConnectionStatus, SnsConnectionPorts } from '@line-crm/shared'
-import { PageFrame, PageHeading } from '@/components/templates/page-frame'
-import Button from '@/components/shared/button'
+import { SettingsPage } from '@/components/templates'
+import SettingsInnerNav from '@/components/layout/settings-inner-nav'
+import Button, { openPendingExternalTab } from '@/components/shared/button'
 import Card from '@/components/shared/card'
 import { CustomerInfoRows } from '@/components/shared/customer-info-rows'
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
@@ -23,12 +25,15 @@ import { GoogleConnectionSettings } from '@/v8/restaurant/google'
 import { api } from '@/lib/api'
 import type { InstagramConnectionList } from '@/lib/api/features/settings'
 import { canAdministerRole, canManageRole, useStaffRole } from '@/lib/staff-role'
+import { EmailConnectionCard } from './email-card'
+import { InstagramGuideDialog } from './instagram-guide-dialog'
+import { instagramRowRemedy, instagramReturnNotice, INSTAGRAM_RECONNECT_LABEL, INSTAGRAM_REQUIREMENT_NOTE } from './instagram-guidance'
 import styles from './sns.module.css'
 import { formatDate, formatNumber } from '@/lib/format'
 import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import { isSaveConflict } from '@/components/shared/save-conflict'
 import SnsConnectionList from './connection-list'
-import { GoogleMark, InstagramMark } from './brand-marks'
+import { GoogleMark, InstagramMark } from '@/components/shared/brand-marks'
 import {
   asConnectionPorts,
   googleSlots,
@@ -48,20 +53,12 @@ import {
   type SnsSlotsView,
 } from './connection-slots'
 import { SnsSlotAdditionDialog, SnsSlotQuoteDialog, SnsSlotRemovalDialog } from './slot-dialogs'
-import { InstagramGuideDialog } from './instagram-guide-dialog'
-import {
-  INSTAGRAM_CONNECT_LABEL,
-  INSTAGRAM_RECONNECT_LABEL,
-  INSTAGRAM_REQUIREMENT_NOTE,
-  instagramReturnNotice,
-  instagramRowRemedy,
-} from './instagram-guidance'
-import { EmailConnectionCard } from './email-card'
+import { invalidateApiReads } from '@/lib/api/transport/read-cache'
+import { publishInstagramResult, subscribeToInstagramResult } from './instagram-connection-tab'
 
 /**
- * 設定 › メール・SNS連携の画面。承認デザイン（設定SNS連携 複数接続 第1段 v7）の F1〜F8。
+ * 設定 › SNS 連携の画面。承認デザイン（設定SNS連携 複数接続 第1段 v7）の F1〜F8。
  * Googleビジネスと Instagram を1列のカードで縦に並べ、カードごとに接続を複数積む。
- * その下に、お店のメールを転送用アドレスで受信箱へ取り込む「メール」の枠を置く（email-card）。
  *
  * 決まり：
  * - 契約枠の中の追加は料金の確認を挟まず認可画面へ進む。枠を超える追加は画面内で料金を
@@ -87,6 +84,30 @@ const LOCKED_REASON = 'オーナーか管理者だけが接続を変更できま
  * （connection-slots の `billing-unknown`）。
  */
 const BILLING_UNKNOWN_REASON = '追加の料金を確かめられないため、いまは枠を超える追加ができません。しばらくしてからもう一度お試しください。'
+
+/** 戻り先（`/settings/sns?instagram=…`）で出す案内。Worker の折り返しが付ける。 */
+const FLASH: Record<string, { tone: 'success' | 'danger'; text: string }> = {
+  connected: { tone: 'success', text: 'Instagram とつながりました。Googleビジネスの投稿を Instagram にも出せます。' },
+  failed: { tone: 'danger', text: 'Instagram とつなげませんでした。ビジネスアカウント（またはクリエイターアカウント）でログインして、もう一度お試しください。' },
+}
+const ACCOUNT_OTHER_ORGANIZATION = { tone: 'danger', text: 'このInstagramは別の統括で使用されています。統括の管理者に確認してください。' } as const
+
+const INSTAGRAM_PENDING = '別タブでInstagramにログインし、接続を許可してください。'
+const INSTAGRAM_INCOMPLETE = 'Instagramの接続を完了できませんでした。もう一度お試しください。'
+const INSTAGRAM_TAB_BLOCKED = 'Instagramのタブを開けませんでした。ポップアップを許可して、もう一度お試しください。'
+
+const instagramFailureMessages = new Map(Object.entries({
+  instagram_account_other_organization: ACCOUNT_OTHER_ORGANIZATION.text,
+  instagram_account_already_connected: 'このInstagramアカウントはすでに接続済みです。',
+  instagram_business_account_required: 'Instagramのビジネスアカウントかクリエイターアカウントでログインしてください。',
+  instagram_publish_not_granted: 'Instagramで投稿の権限を許可してから、もう一度接続してください。',
+  instagram_login_denied: 'Instagramで接続の許可が取り消されました。もう一度お試しください。',
+  invalid_oauth_state: 'Instagramの接続を確認できませんでした。もう一度「接続する」から始めてください。',
+}))
+
+type InstagramAttempt = { id?: string; timer?: number; tab: Window }
+type InstagramConnectTarget = { connectionId: string | null; add?: boolean }
+
 
 const GOOGLE_FLASH: Record<string, { tone: 'success' | 'warn' | 'danger'; text: string }> = {
   connected: { tone: 'success', text: 'Googleアカウントを接続しました。口コミを取得します。' },
@@ -114,7 +135,7 @@ type DisconnectTicket = {
 
 export default function SnsSettingsPage() {
   const saveErrors = useSaveFormErrors()
-  usePageTitle('メール・SNS連携')
+  usePageTitle('SNS 連携')
   usePageCrumbs([{ label: '設定', href: '/settings' }])
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -140,10 +161,11 @@ export default function SnsSettingsPage() {
   const [confirmAccountId, setConfirmAccountId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState('')
-  /* Instagram をつなぐ前の案内の窓。未接続の段と、戻ったときの知らせの［もう一度つなぐ］から開く。 */
-  const [guideOpen, setGuideOpen] = useState(false)
-  /* 窓を開いたときの LINEアカウント。切り替えたら窓は消え、進む操作もしない（別の店舗へつながないため）。 */
-  const guideScope = useRef<{ id: string | null } | null>(null)
+  const [instagramGuide, setInstagramGuide] = useState<{ scope: { id: string | null }; target: InstagramConnectTarget } | null>(null)
+  const instagramAttempt = useRef<InstagramAttempt | null>(null)
+  const [instagramPending, setInstagramPending] = useState(false)
+  const [instagramNotice, setInstagramNotice] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null)
+
 
   const returnedAccountId = searchParams.get('account_id')
   const accountId = returnedAccountId && accounts.some((account) => account.id === returnedAccountId) ? returnedAccountId : selectedAccountId
@@ -154,10 +176,10 @@ export default function SnsSettingsPage() {
   const accountScope = useRef({ id: accountId })
   if (accountScope.current.id !== accountId) accountScope.current = { id: accountId }
   const renderedAccountScope = accountScope.current
+  const visibleInstagramGuide = canManage && instagramGuide?.scope === renderedAccountScope ? instagramGuide : null
   const confirmScope = useRef(accountScope.current)
-  /* 戻り先（`/settings/sns?instagram=…`）の知らせ。失敗の種類名は出さず、種類ごとの対処の1行だけを出す。 */
-  const flash = instagramReturnNotice(searchParams)
-  const googleFlash = GOOGLE_FLASH[searchParams.get('google') ?? ''] ?? (searchParams.has('google') ? { tone: 'danger' as const, text: 'Googleとの接続に失敗しました。もう一度お試しください。' } : null)
+  const flash = instagramReturnNotice(searchParams) ?? (searchParams.has('instagram') ? { tone: 'danger' as const, text: 'Instagramとの接続を確認できませんでした。もう一度お試しください。', retry: false } : null)
+  const googleFlash = searchParams.has('google') ? knownValue(GOOGLE_FLASH, searchParams.get('google') ?? '', { tone: 'danger', text: 'Googleとの接続に失敗しました。もう一度お試しください。' }) : null
 
   useEffect(() => {
     if (!returnedAccountId || accountId !== returnedAccountId) return
@@ -206,6 +228,53 @@ export default function SnsSettingsPage() {
 
   useEffect(() => { void load() }, [load])
 
+  // The return page can notify other same-origin tabs even if Instagram isolated its opener.
+  const instagramResult = searchParams.get('instagram')
+  const instagramResultId = searchParams.get('instagram_attempt')
+  const instagramResultCode = searchParams.get('instagram_code')
+  useEffect(() => {
+    const result = new URLSearchParams()
+    if (instagramResult) result.set('instagram', instagramResult)
+    if (instagramResultId) result.set('instagram_attempt', instagramResultId)
+    if (instagramResultCode) result.set('instagram_code', instagramResultCode)
+    publishInstagramResult(result)
+  }, [instagramResult, instagramResultId, instagramResultCode])
+
+  useEffect(() => {
+    setInstagramPending(false)
+    setInstagramNotice(null)
+    const unsubscribe = subscribeToInstagramResult(({ attemptId, result, code }) => {
+      const attempt = instagramAttempt.current
+      if (!attempt?.id || attempt.id !== attemptId) return
+      window.clearTimeout(attempt.timer)
+      instagramAttempt.current = null
+      setInstagramPending(false)
+      if (result === 'failed') {
+        setInstagramNotice({ tone: 'danger', text: (code && instagramFailureMessages.get(code)) || INSTAGRAM_INCOMPLETE })
+        return
+      }
+      invalidateApiReads('/api/instagram', accountId ?? undefined)
+      invalidateApiReads('/api/settings/sns/connections', accountId ?? undefined)
+      void load()
+      setInstagramNotice(FLASH.connected)
+    })
+    return () => {
+      unsubscribe()
+      window.clearTimeout(instagramAttempt.current?.timer)
+      instagramAttempt.current = null
+    }
+  }, [accountId, load])
+
+
+  useEffect(() => {
+    if (loadedAccountId !== accountId) return
+    if (window.location.hash !== '#instagram') return
+    const target = document.getElementById('instagram')
+    if (target && typeof target.scrollIntoView === 'function') {
+      target.scrollIntoView({ behavior: 'auto', block: 'start' })
+    }
+  }, [loadedAccountId, accountId])
+
   const visibleGoogle = loadedAccountId === accountId ? google : null
   const visibleGoogleError = loadedAccountId === accountId ? googleError : null
   const visibleInstagram = loadedAccountId === accountId ? instagram : null
@@ -247,32 +316,74 @@ export default function SnsSettingsPage() {
   )) disconnectTicket.current = null
   const renderedDisconnectTicket = disconnectTicket.current
 
-  /**
-   * 認可画面へ進む。Google は店舗（ロケーション）の選択まで Google 側で行う。
-   * `target` は宛先。行の「つなぎ直す」はその行の接続、「接続を追加する」は `add`。
-   * どちらも渡さないと、サーバーは接続が1件のときだけその1件を相手にする。
-   */
+  const cancelInstagramAttempt = () => {
+    const attempt = instagramAttempt.current
+    if (!attempt) return
+    window.clearTimeout(attempt.timer)
+    instagramAttempt.current = null
+    attempt.tab.close()
+    setInstagramPending(false)
+    setInstagramNotice({ tone: 'danger', text: INSTAGRAM_INCOMPLETE })
+  }
+
+  const beginInstagramConnect = async (target: InstagramConnectTarget) => {
+    if (!accountId || instagramAttempt.current) return
+    setActionError('')
+    setInstagramNotice(null)
+    const tab = openPendingExternalTab()
+    if (!tab) {
+      setInstagramNotice({ tone: 'danger', text: INSTAGRAM_TAB_BLOCKED })
+      return
+    }
+    const attempt: InstagramAttempt = { tab }
+    instagramAttempt.current = attempt
+    setInstagramPending(true)
+    try {
+      const res = await api.instagram.start(accountId, target)
+      if (instagramAttempt.current !== attempt) { tab.close(); return }
+      if (!res.success) throw new Error(res.error)
+      const authorizeUrl = new URL(res.data.url)
+      const expiresAt = Date.parse(res.data.expiresAt)
+      if (authorizeUrl.origin !== 'https://www.instagram.com' || authorizeUrl.pathname !== '/oauth/authorize'
+        || !/^[a-f0-9]{64}$/.test(res.data.attemptId) || !Number.isFinite(expiresAt)) {
+        throw new Error('invalid_instagram_authorization')
+      }
+      if (tab.closed) { cancelInstagramAttempt(); return }
+      attempt.id = res.data.attemptId
+      // Allow time for the exchange and the return page after the authorization window ends.
+      attempt.timer = window.setTimeout(cancelInstagramAttempt, Math.max(0, expiresAt - Date.now()) + 60_000)
+      tab.location.replace(authorizeUrl.href)
+    } catch (saveFailure) {
+      if (instagramAttempt.current !== attempt) return
+      window.clearTimeout(attempt.timer)
+      tab.close()
+      instagramAttempt.current = null
+      setInstagramPending(false)
+      if (!saveErrors.capture(saveFailure)) {
+        setInstagramNotice({ tone: 'danger', text: 'Instagram のログイン画面を開けませんでした。もう一度お試しください。' })
+      }
+    }
+  }
+
+  /** 行のつなぎ直しはその行の接続、接続を追加する操作は add を送る。 */
   const beginConnect = async (service: SnsService, target?: { connection?: SnsConnectionView; add?: boolean }) => {
     if (!accountId) return
+    const connectionId = target?.add ? null : target?.connection?.connectionId ?? null
+    if (service === 'instagram') {
+      if (!canManage || instagramAttempt.current) return
+      setAddPlan(null)
+      setInstagramGuide({ scope: accountScope.current, target: { connectionId, add: target?.add } })
+      return
+    }
     setBusy(true)
     setActionError('')
     try {
-      const connectionId = target?.add ? null : target?.connection?.connectionId ?? null
-      if (service === 'googleBusiness') {
-        const res = await restaurantGoogleApi.connectStart(accountId, { connectionId, add: target?.add })
-        window.location.assign(res.authorizeUrl)
-        return
-      }
-      const res = await api.instagram.start(accountId, { connectionId, add: target?.add })
-      if (!res.success) throw new Error(res.error)
-      window.location.href = res.data.url
+      const res = await restaurantGoogleApi.connectStart(accountId, { connectionId, add: target?.add })
+      window.location.assign(res.authorizeUrl)
     } catch (saveFailure) {
-      const fieldFailure = saveErrors.capture(saveFailure)
       setBusy(false)
-      if (!fieldFailure) {
-        setActionError(service === 'googleBusiness'
-          ? 'Google の許可画面を開けませんでした。もう一度お試しください。'
-          : 'Instagram のログイン画面を開けませんでした。もう一度お試しください。')
+      if (!saveErrors.capture(saveFailure)) {
+        setActionError('Google の許可画面を開けませんでした。もう一度お試しください。')
       }
     }
   }
@@ -301,7 +412,7 @@ export default function SnsSettingsPage() {
 
   /** 1件追加する。契約枠の中はそのまま認可へ、超えるときは画面内の料金確認へ（要件 §4-1）。 */
   const startAddition = (service: SnsService) => {
-    if (!accountId) return
+    if (!accountId || (service === 'instagram' && instagramAttempt.current)) return
     const plan = planAddition(slots, service, billing)
     // 1件目は「増やす」ではなく今までどおりの接続開始にする。こうすると解除済みの行を
     // つなぎ直せて、使われない行が溜まらない。2件目からは必ず新しい行を足す（add）。
@@ -372,35 +483,6 @@ export default function SnsSettingsPage() {
     }
   }
 
-  /** 案内の窓を開く。権限が無いときは開かない（押しどころは理由つきで押せない状態）。 */
-  const openGuide = () => {
-    if (!accountId || !canManage) return
-    setActionError('')
-    guideScope.current = accountScope.current
-    setGuideOpen(true)
-  }
-
-  /** 案内の窓が今の LINEアカウントのもので、操作できる人のときだけ true。 */
-  const guideValid = guideOpen && canManage && accountId !== null && guideScope.current === accountScope.current
-
-  /**
-   * 案内の窓から Instagram のログインへ進む。つなぎ直しが要る接続がちょうど1件ならその接続を、
-   * そうでなければ新しい接続を相手にする（1件目は今までどおりの接続開始・2件目からは追加）。
-   */
-  const proceedFromGuide = () => {
-    // 古い描画の押しどころから呼ばれても、いまの LINEアカウントと窓を開いたときのものが同じときだけ進む。
-    if (!guideValid || renderedAccountScope !== accountScope.current || guideScope.current !== accountScope.current) return
-    const needs = slots.instagram.connections.filter((connection) => connection.state === 'expired' || connection.dmPermissionMissing)
-    if (needs.length === 1) { void beginConnect('instagram', { connection: needs[0] }); return }
-    // 契約枠の中は窓を開いたままログインへ進む（失敗はこの窓に出す）。枠を超えるときは料金の確認の窓へ替える。
-    if (planAddition(slots, 'instagram', billing).kind === 'within-quota') {
-      void beginConnect('instagram', { add: slots.instagram.connections.length > 0 })
-      return
-    }
-    setGuideOpen(false)
-    startAddition('instagram')
-  }
-
   /**
    * 主連携を切り替える（`PUT /api/settings/sns/google-primary`・要件 §4-3）。
    * 主連携は Google の接続にだけ設けるので、この操作は Google カードにしか置かない。
@@ -457,7 +539,7 @@ export default function SnsSettingsPage() {
                 variant="secondary"
                 size="compact"
                 onClick={() => startAddition(service)}
-                disabled={busy}
+                disabled={busy || (service === 'instagram' && instagramPending)}
                 lockedReason={additionLockedReason(service)}
               >
                 <Plus size={16} aria-hidden />
@@ -477,7 +559,7 @@ export default function SnsSettingsPage() {
         variant="secondary"
         fullWidth
         onClick={() => startAddition(service)}
-        disabled={busy}
+        disabled={busy || (service === 'instagram' && instagramPending)}
         lockedReason={additionLockedReason(service)}
       >
         <Plus size={16} aria-hidden />
@@ -497,45 +579,32 @@ export default function SnsSettingsPage() {
 
   /* 札そのものではなく、共通部品 StatusBadge へ渡す状態の値（文言と色）だけを選ぶ。
      札の見た目は StatusBadge が持ち、この画面では作らない。 */
-  const googleStatusLabel = visibleGoogleError || !visibleGoogle ? null : GOOGLE_CONNECTION_STATUS[visibleGoogle.connection.status] ?? GOOGLE_CONNECTION_STATUS.disconnected
-  const igStatusLabel = igState ? INSTAGRAM_CONNECTION_STATUS[igState] : null
+  const googleStatusLabel = visibleGoogleError || !visibleGoogle ? null : knownValue<{ label: string; tone: 'success' | 'neutral' | 'danger' }>(GOOGLE_CONNECTION_STATUS, visibleGoogle.connection.status, { label: '状態を確認できません', tone: 'neutral' })
+  const igStatusLabel = igState ? knownValue<{ label: string; tone: 'success' | 'neutral' | 'danger' }>(INSTAGRAM_CONNECTION_STATUS, igState, { label: '状態を確認できません', tone: 'neutral' }) : null
 
   return (
-    <SaveErrorScope errors={saveErrors}><PageFrame kind="settings" boardId="y3GGTs">
-      <PageHeading
-        headingSize="compact"
-        title="メール・SNS連携"
-        help="お店のメール・Googleビジネス・Instagram とつなぎます。メールは受信箱で読めて、Googleビジネスと Instagram ではお店の情報をまとめて発信できます。"
-      />
+    <SaveErrorScope errors={saveErrors}><SettingsPage
+      layout="narrow-nav"
+      boardId="y3GGTs"
+      headingSize="compact"
+      title="メール・SNS連携"
+      help="お店のメール・Googleビジネス・Instagram とつなぎます。メールは受信箱で読めて、Googleビジネスと Instagram ではお店の情報をまとめて発信できます。"
+      navigation={<SettingsInnerNav inline />}
+    >
       <div className={styles.body}>
         {role !== null && !canManage ? (
           <ReadOnlyNotice>閲覧のみの権限です。接続の追加・解除・主連携の変更はオーナーか管理者だけができます。</ReadOnlyNotice>
         ) : null}
         {searchParams.get('source') === 'hours' ? <Notice tone="info">営業時間は Google ビジネスの店舗情報を基準にします。Googleアカウントを接続し、店舗を選んでください。</Notice> : null}
         {flash ? (
-          <Notice
-            tone={flash.tone}
-            role="status"
-            onClose={() => router.replace('/settings/sns', { scroll: false })}
-            action={flash.retry && igState !== 'unconfigured' ? (
-              <Button
-                variant="secondary"
-                size="compact"
-                onClick={openGuide}
-                disabled={busy}
-                lockedReason={canManage ? undefined : LOCKED_REASON}
-              >
-                {INSTAGRAM_RECONNECT_LABEL}
-              </Button>
-            ) : undefined}
-          >
+          <Notice tone={flash.tone} role="status" onClose={() => router.replace('/settings/sns', { scroll: false })} action={flash.retry && canManage && igState !== 'unconfigured' ? <Button variant="secondary" size="compact" onClick={() => { void beginConnect('instagram') }} disabled={busy}>{INSTAGRAM_RECONNECT_LABEL}</Button> : undefined}>
             {flash.text}
           </Notice>
         ) : null}
         {googleFlash && googleStatus !== 'pending_location' ? (
           <Notice tone={googleFlash.tone} role="status" onClose={() => router.replace('/settings/sns', { scroll: false })}>{googleFlash.text}</Notice>
         ) : null}
-        {actionError && !removePlan && !addPlan && !guideValid ? <Notice tone="danger">{actionError}</Notice> : null}
+        {actionError && !removePlan && !addPlan ? <Notice tone="danger">{actionError}</Notice> : null}
 
         <Card appearance="outlined" layout="vertical" padding="default" gap="normal" aria-labelledby="sns-google-title">
           {cardHead('googleBusiness', slots.googleBusiness, googleStatusLabel, 'sns-google-title')}
@@ -608,7 +677,9 @@ export default function SnsSettingsPage() {
           )}
         </Card>
 
-        <Card appearance="outlined" layout="vertical" padding="default" gap="normal" aria-labelledby="sns-instagram-title">
+        {instagramPending ? <Notice tone="info" role="status" onClose={cancelInstagramAttempt}>{INSTAGRAM_PENDING}</Notice> : null}
+        {instagramNotice ? <Notice tone={instagramNotice.tone} role="status" onClose={() => setInstagramNotice(null)}>{instagramNotice.text}</Notice> : null}
+        <Card id="instagram" appearance="outlined" layout="vertical" padding="default" gap="normal" aria-labelledby="sns-instagram-title">
           {cardHead('instagram', slots.instagram, igStatusLabel, 'sns-instagram-title')}
           {!accountId ? (
             <ListState kind="empty" title="LINEアカウントを選んでください" description="画面右上で接続先のLINEアカウントを選んでください。" />
@@ -620,18 +691,15 @@ export default function SnsSettingsPage() {
             <>
               <SnsConnectionList
                 slots={slots.instagram}
+                rowRemedy={instagramRowRemedy}
+                reconnectLabel={INSTAGRAM_RECONNECT_LABEL}
                 canManage={canManage}
                 lockedReason={LOCKED_REASON}
                 busyId={busyId}
                 onReconnect={(connection) => { void beginConnect('instagram', { connection }) }}
                 onDisconnect={(connection) => askDisconnect('instagram', connection)}
-                rowRemedy={instagramRowRemedy}
-                reconnectLabel={INSTAGRAM_RECONNECT_LABEL}
               />
               {addNarrow('instagram')}
-              {(visibleInstagramList?.connections.some((connection) => connection.echoSubscription === 'unavailable') || visibleInstagram?.echoSubscription === 'unavailable') ? (
-                <Notice tone="warn" message="送信の知らせを受け取れていません。つなぎ直すと受け取れることがあります。" />
-              ) : null}
               {igState === 'connected' ? (
                 /* 前からある［接続を確かめる］。閲覧しかできない人にも消さず、理由を添えて置く（F8）。 */
                 <div className={styles.actions}>
@@ -658,18 +726,21 @@ export default function SnsSettingsPage() {
             </>
           ) : (
             <>
-              {capabilities('instagram', false)}
               <div className={styles.actions}>
                 <Button
                   variant="secondary"
-                  onClick={openGuide}
+                  onClick={() => startAddition('instagram')}
                   disabled={busy}
+                  busy={instagramPending}
+                  busyLabel="接続を待っています…"
+                  widthReserve="idle"
                   lockedReason={additionLockedReason('instagram')}
                 >
                   <InstagramMark size={18} />
-                  {INSTAGRAM_CONNECT_LABEL}
+                  接続する
                 </Button>
               </div>
+              {capabilities('instagram', false)}
               <p className={styles.foot}>{INSTAGRAM_REQUIREMENT_NOTE}</p>
             </>
           )}
@@ -678,12 +749,15 @@ export default function SnsSettingsPage() {
         <EmailConnectionCard accountId={accountId} canManage={canAdministerRole(role)} lockedReason={LOCKED_REASON} />
       </div>
 
-      {guideValid ? (
+      {visibleInstagramGuide ? (
         <InstagramGuideDialog
-          busy={busy}
-          error={actionError || undefined}
-          onCancel={() => { guideScope.current = null; setGuideOpen(false); setActionError('') }}
-          onProceed={proceedFromGuide}
+          onCancel={() => setInstagramGuide(null)}
+          onProceed={() => {
+            if (visibleInstagramGuide.scope !== accountScope.current) return
+            setInstagramGuide(null)
+            // The shared Dialog invokes this during the click, while the browser allows opening a tab.
+            void beginInstagramConnect(visibleInstagramGuide.target)
+          }}
         />
       ) : null}
 
@@ -718,6 +792,6 @@ export default function SnsSettingsPage() {
           onConfirm={() => { void runDisconnect() }}
         />
       ) : null}
-    </PageFrame></SaveErrorScope>
+    </SettingsPage></SaveErrorScope>
   )
 }

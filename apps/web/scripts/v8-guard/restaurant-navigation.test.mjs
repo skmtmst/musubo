@@ -68,7 +68,7 @@ test('飲食店3画面は共通タブなしで左メニューと画面内の行�
         hasActiveTables = false
         await page.goto(`${base}/restaurant-test/inventory`, { waitUntil: 'networkidle' })
         await page.getByText('有効な卓がありません。座席・卓管理で卓を有効にしてください。').waitFor()
-        await page.getByRole('link', { name: '座席・卓管理で変える →', exact: true }).click()
+        await page.getByRole('link', { name: '座席・卓管理で変更する →', exact: true }).click()
         await page.waitForURL('**/restaurant-test/tables')
         await page.getByRole('heading', { name: '座席・卓管理', exact: true }).waitFor()
         await page.locator('aside').getByRole('link', { name: '予約台帳', exact: true }).click()

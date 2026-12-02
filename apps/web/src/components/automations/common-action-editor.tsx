@@ -79,7 +79,7 @@ export default function CommonActionEditor({
   const numberOf = (index: number, step: CommonActionStep) => stepNumbers?.[step.id] ?? index + 1
 
   return <ActionList value={value} onChange={onChange} choices={commonActionChoices(resources)} idOf={step => step.id} numberOf={(step, index) => numberOf(index, step)}
-    titleOf={step => commonActionSummary(step, resources)} kindOf={step => step.type === 'wait' ? '待つ' : ACTION_OPTIONS.find(item => item.value === step.type)?.label ?? step.type}
+    titleOf={step => commonActionSummary(step, resources)} kindOf={step => step.type === 'wait' ? '待つ' : ACTION_OPTIONS.find(item => item.value === step.type)?.label ?? '処理'}
     renderEditor={(step, patch, index) => <CommonActionConfig index={index} step={step} resources={resources} resourcesFailed={resourcesFailed} onChange={patch} />} />
 }
 
@@ -101,16 +101,18 @@ export function commonActionChoices(resources: CommonActionResources): ActionCho
   return choices
 }
 export function commonActionSummary(step: CommonActionStep, resources: CommonActionResources): string {
+  if (step.type !== 'wait' && !ACTION_OPTIONS.some(item => item.value === step.type)) return 'この手順の種類は表示できません'
   const params = step.params
   const id = String(params.tagId ?? params.scenarioId ?? params.templateId ?? params.webhookId ?? params.richMenuPageId ?? params.commonActionId ?? '')
   if (id) return [...resources.tags, ...resources.scenarios, ...resources.templates, ...resources.webhooks, ...resources.richMenus, ...resources.commonActions].find(item => item.id === id)?.name ?? '未設定'
   if (step.type === 'send_message') return String(params.content || '未設定')
   if (step.type === 'wait') return automationWaitLabel(params)
-  return ACTION_OPTIONS.find(item => item.value === step.type)?.label ?? step.type
+  return ACTION_OPTIONS.find(item => item.value === step.type)?.label ?? 'この手順の種類は表示できません'
 }
 export function CommonActionConfig({ step, resources, resourcesFailed = false, onChange, index = 0 }: {
   index?: number; step: CommonActionStep; resources: CommonActionResources; resourcesFailed?: boolean; onChange: (next: CommonActionStep) => void
 }) {
+  if (step.type !== 'wait' && !ACTION_OPTIONS.some(item => item.value === step.type)) return <p className="text-body">この手順の種類は表示できません</p>
   return <>
     <SaveErrorField names={[`value.${index}.onFailure`,`value.${index}.on_failure`,"onFailure","step.onFailure","on_failure","step.on_failure"]}><Select aria-label="失敗したとき" value={step.onFailure} onChange={value => onChange({ ...step, onFailure: value as 'stop' | 'continue' })}
       options={[{ value: 'stop', label: 'ここで止める' }, { value: 'continue', label: '次の処理へ進む' }]} /></SaveErrorField>

@@ -1,4 +1,5 @@
-import { MessageCircle } from 'lucide-react'
+import { Mail, MessageCircle } from 'lucide-react'
+import { InstagramMark } from './brand-marks'
 import Button from './button'
 import ListState from './list-state'
 import Notice from './notice'
@@ -9,22 +10,51 @@ import Notice from './notice'
  * 知らせには「何が読めて何が読めないか」を書く。読めた方の一覧はそのまま使える。
  */
 export type InboxListChannel = 'all' | 'line' | 'instagram' | 'email'
-const EMPTY_TEXT: Record<InboxListChannel, string> = {
-  all: 'LINE で話しかけられるとここに出ます。',
-  line: 'LINE で話しかけられるとここに出ます。',
-  instagram: 'Instagram の DM が届くとここに出ます。',
-  email: 'メールが届くとここに出ます。',
-}
 
-export function InboxListEmpty({ filtered, onClear, channel = 'all', description }: { filtered: boolean; onClear: () => void; channel?: InboxListChannel; description?: string }) {
+export function InboxListEmpty({
+  filtered,
+  onClear,
+  channel = 'all',
+  unconfigured = false,
+  description: suppliedDescription,
+}: {
+  filtered: boolean
+  onClear: () => void
+  channel?: InboxListChannel
+  unconfigured?: boolean
+  description?: string
+}) {
+  const icon = filtered
+    ? <MessageCircle aria-hidden="true" size={20} />
+    : channel === 'instagram'
+      ? <InstagramMark size={20} />
+      : channel === 'email'
+        ? <Mail aria-hidden="true" size={20} />
+        : <MessageCircle aria-hidden="true" size={20} />
+  const title = filtered
+    ? '条件に一致する会話がありません'
+    : unconfigured && channel === 'instagram'
+      ? 'Instagram はまだつながっていません'
+      : unconfigured && channel === 'email'
+        ? 'メールはまだ設定されていません'
+        : 'まだ会話がありません'
+  const description = suppliedDescription ?? (filtered
+    ? '条件を変えるか、絞り込みを外してください。'
+    : unconfigured && channel === 'instagram'
+      ? 'Instagram をつなぐと、DM がここに届きます。'
+      : unconfigured && channel === 'email'
+        ? 'メールを設定すると、問い合わせメールがここに届きます。'
+        : channel === 'email'
+          ? 'メールが届くとここに出ます。'
+          : channel === 'instagram' ? 'Instagram の DM が届くとここに出ます。' : 'LINE で話しかけられるとここに出ます。')
   return (
     <div data-inbox-list-state={filtered ? 'filtered-empty' : 'empty'}>
       <ListState
         kind="empty"
         emptyPreset={filtered ? 'filtered' : 'readonly'}
-        icon={<MessageCircle aria-hidden="true" size={20} />}
-        title={filtered ? '条件に一致する会話がありません' : 'まだ会話がありません'}
-        description={description ?? (filtered ? '条件を変えるか、絞り込みを外してください。' : EMPTY_TEXT[channel])}
+        icon={icon}
+        title={title}
+        description={description}
         action={filtered ? <Button onClick={onClear}>絞り込みを外す</Button> : undefined}
       />
     </div>

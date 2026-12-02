@@ -86,6 +86,10 @@
   font-weight: 600;
 }
 
+button.badge { border: 0; cursor: pointer; }
+button.badge:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; }
+.badgeActionRow { display: flex; align-items: center; }
+
 .badgeNeutral {
   background: var(--color-canvas-sunken);
   color: var(--color-ink-secondary);
@@ -131,6 +135,7 @@
 
 .detail {
   /* 補足の行の高さは1行ぶんにそろえる。空でも潰さない。 */
+  font-size: 12px;
 }
 
 .skeleton {
@@ -162,6 +167,7 @@
   font-size: var(--tpl-band-number-size); line-height: var(--tpl-band-number-lh);
 }
 :root .head { width: 100%; gap: 8px; min-height: 24px; }
+.label { font-size: var(--text-caption); }
 :root .label {
   display: flex; align-items: center; min-width: 0; gap: 8px;
   color: var(--color-ink); font-size: var(--text-caption); font-weight: 500; line-height: 18px;

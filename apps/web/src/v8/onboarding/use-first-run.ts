@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, type GettingStartedFirstRun, type GettingStartedStarter } from '@/lib/api'
 import { loadFeatureSettings } from '@/lib/feature-settings-cache'
+import { forgetTabSnapshot, readTabSnapshot, writeTabSnapshot } from '@/lib/tab-read-snapshot'
 import { FEATURE_SETTINGS_UPDATED_EVENT, type FeatureSettingsUpdate } from '@/lib/feature-settings-event'
 import { ACCOUNT_STYLE_UPDATED } from '@/hooks/use-account-style'
 import { buildStepsFromApi, featureSetEntry, insertFeatureSet, type StepResult } from '@/v8/settings/public/steps/index'
@@ -46,13 +47,25 @@ type Revalidation =
   | { accountId: string | null; scope: string; status: 'loading'; error: null }
   | { accountId: string | null; scope: string; status: 'error'; error: unknown }
 
+function storedKey(scope: string): string {
+  return `v8:first-run:${scope}`
+}
+
+/** 控えとして読めるのは、形が今の読み込み結果と同じものだけ。 */
+function isFirstRunLoad(value: unknown): value is FirstRunLoad {
+  const data = value as Partial<FirstRunLoad> | null
+  return Boolean(data && Array.isArray(data.steps) && typeof data.dismissed === 'boolean')
+}
+
 /**
  * はじめにやることの状態。開いた時のほか、タブが前に戻った時・スタイルや機能の設定を保存した時に読み直す。
  * `watch` の間（QR の窓・最初の1通を待つ帯）は 10 秒ごとに読み直し、タブが裏の間は止める。
  * 15 分たったら止めて `watchExpired` を立てる（［もう一度確かめる］で `rewatch`）。
  * 後ろで読み直す時は今の表示を消さない（読み込み中に戻さない）。
+ * `storedMaxAgeMs` を渡した時は、同じタブで新しく読んだ結果がその長さより新しければ、開いた時の読み込みを省いて使う。
+ * 控えから出している間に新しい値が要る形（storedMaxAgeMs が 0）へ変わったら、すぐ読み直す。
  */
-export function useFirstRun(accountId: string | null, enabled = true, watch = false, cacheScope?: string, preload = false) {
+export function useFirstRun(accountId: string | null, enabled = true, watch = false, cacheScope?: string, storedMaxAgeMs = 0) {
   const scope = JSON.stringify([accountId, cacheScope])
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null)
   const [revalidation, setRevalidation] = useState<Revalidation | null>(null)
@@ -62,85 +75,80 @@ export function useFirstRun(accountId: string | null, enabled = true, watch = fa
   const generation = useRef(0)
   const pendingReload = useRef(false)
   const cached = useRef<Snapshot | null>(null)
-  const inFlight = useRef<{ scope: string; promise: Promise<FirstRunLoad> } | null>(null)
   const needsRefresh = useRef(false)
   const wasDisabled = useRef(!enabled)
+  const fromStored = useRef(false)
+  /* 控えを使うかは開いた時に決める。途中で変わった時の読み直しは下の効果が受け持つ。 */
+  const storedMaxAge = useRef(storedMaxAgeMs)
+  storedMaxAge.current = storedMaxAgeMs
+  const remember = useCallback((loaded: FirstRunLoad) => {
+    fromStored.current = false
+    if (cacheScope !== undefined) writeTabSnapshot(storedKey(scope), loaded)
+  }, [cacheScope, scope])
   const markStale = useCallback(() => {
     needsRefresh.current = true
-    inFlight.current = null
+    forgetTabSnapshot(storedKey(scope))
     if (!enabled) return
     generation.current += 1
     setRevalidation({ accountId, scope, status: 'loading', error: null })
   }, [accountId, enabled, scope])
-  const invalidate = useCallback(() => { generation.current += 1; inFlight.current = null; cached.current = null; setRevalidation(null); setSnapshot(null) }, [])
+  const invalidate = useCallback(() => { generation.current += 1; cached.current = null; forgetTabSnapshot(storedKey(scope)); setRevalidation(null); setSnapshot(null) }, [scope])
   const reload = useCallback(() => { pendingReload.current = true; invalidate(); setTick((n) => n + 1) }, [invalidate])
   const refresh = useCallback(() => {
     needsRefresh.current = true
-    inFlight.current = null
+    forgetTabSnapshot(storedKey(scope))
     if (!enabled || pendingReload.current) return
     const at = ++generation.current
     void loadFirstRun(accountId).then((loaded) => {
       if (generation.current === at) {
         needsRefresh.current = false
+        remember(loaded)
         cached.current = { accountId, scope, ...loaded, status: 'ready', error: null }
         setRevalidation(null)
         setSnapshot(cached.current)
       }
     }).catch((error: unknown) => {
-      /* 後ろの読み直しの失敗では、札用の直前の表示は消さず、保存後の再確認と未取得は失敗として記録する。 */
+      /* 後ろの読み直しの失敗では直前の値は残し、保存後の再確認と未取得は失敗として記録する（札は失敗の形で出す）。 */
       if (generation.current !== at) return
       setRevalidation((prev) => (prev?.scope === scope ? { accountId, scope, status: 'error', error } : null))
       setSnapshot((prev) => (prev?.scope === scope && prev.status === 'ready' ? prev : { accountId, scope, status: 'error', error }))
     })
-  }, [accountId, enabled, scope])
+  }, [accountId, enabled, scope, remember])
   useEffect(() => {
     const at = ++generation.current
-    if (!enabled) {
-      wasDisabled.current = true
-      if (preload && accountId && !pendingReload.current && !needsRefresh.current
-        && cached.current?.scope !== scope && inFlight.current?.scope !== scope) {
-        const promise = loadFirstRun(accountId)
-        const currentFlight = { scope, promise }
-        inFlight.current = currentFlight
-        void promise.then(
-          loaded => {
-            if (inFlight.current === currentFlight) {
-              inFlight.current = null
-              cached.current = { accountId, scope, ...loaded, status: 'ready', error: null }
-            }
-          },
-          () => {
-            if (inFlight.current === currentFlight) inFlight.current = null
-          },
-        )
-      }
-      return
-    }
+    if (!enabled) { wasDisabled.current = true; return }
     wasDisabled.current = false
     if (!pendingReload.current && !needsRefresh.current && cached.current?.scope === scope && cached.current.status === 'ready') {
       setSnapshot(cached.current)
       return () => { generation.current += 1 }
     }
-    const flight = !pendingReload.current && !needsRefresh.current && inFlight.current?.scope === scope ? inFlight.current : null
+    const stored = !pendingReload.current && !needsRefresh.current && cacheScope !== undefined ? readTabSnapshot<unknown>(storedKey(scope), storedMaxAge.current) : null
+    if (isFirstRunLoad(stored)) {
+      fromStored.current = true
+      cached.current = { accountId, scope, ...stored, status: 'ready', error: null }
+      setRevalidation(null)
+      setSnapshot(cached.current)
+      return () => { generation.current += 1 }
+    }
     pendingReload.current = false
     setRevalidation(null)
     setSnapshot(null)
     cached.current = null
-    const promise = flight ? flight.promise : loadFirstRun(accountId)
-    if (!flight) inFlight.current = null
-    void promise.then((loaded) => {
-      if (inFlight.current === flight) inFlight.current = null
+    void loadFirstRun(accountId).then((loaded) => {
       if (generation.current === at) {
         needsRefresh.current = false
+        remember(loaded)
         cached.current = { accountId, scope, ...loaded, status: 'ready', error: null }
         setSnapshot(cached.current)
       }
     }).catch((error: unknown) => {
-      if (inFlight.current === flight) inFlight.current = null
       if (generation.current === at) setSnapshot({ accountId, scope, status: 'error', error })
     })
     return () => { generation.current += 1 }
-  }, [accountId, enabled, preload, tick, scope])
+  }, [accountId, enabled, tick, scope, cacheScope, remember])
+  useEffect(() => {
+    if (enabled && storedMaxAgeMs <= 0 && fromStored.current && snapshot?.scope === scope) refresh()
+  }, [enabled, storedMaxAgeMs, snapshot, scope, refresh])
   useEffect(() => {
     const featureSaved = (event: Event) => {
       const detail = (event as CustomEvent<FeatureSettingsUpdate>).detail

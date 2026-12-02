@@ -35,7 +35,7 @@ import Notice from '@/components/shared/notice'
 /*
  * ★V8 EC連携 つなぎ先（板 ）。
  *
- * 並び：上の段に「つなぎ先の情報」（種類・アドレス・鍵）と右の「取り込みのようす」（今日・この30日・失敗・最後に成功）。
+ * 並び：上の段に「つなぎ先の情報」（種類・アドレス・鍵）と右の「取り込みのようす」（今日・過去30日・失敗・最後に成功）。
  * その下に板の幅で「取り込みの状態」（止める・再開・止めたとき）→「どこの出来事を取り込むか」（1行に並べる）→
  * 「どうやって人を見分けるか」（番号つき）→ いちばん下の行に「つながる先」と「設定を保存する」。
  * 口・保存の決まり（全部外すときの確認・止めるのは保存してから効く・離れるときの確認・競合の読み直し）は
@@ -281,7 +281,7 @@ export default function EcConnector({ accountId, canEdit = true }: { accountId: 
         <Card spacing="settings" aria-labelledby="ec-connector-health">
           <h2 id="ec-connector-health" className={styles.cardTitle}>取り込みのようす</h2>
           <KpiBand presentation="band" density="compact">
-            {([['今日', data?.health.today], ['この30日', data?.health.last30Days], ['失敗', data?.health.failed]] as const).map(([label, value]) => (
+            {([['今日', data?.health.today], ['過去30日', data?.health.last30Days], ['失敗', data?.health.failed]] as const).map(([label, value]) => (
               <KpiCard key={label} icon={null} title={label} value={null} unit="" valueText={typeof value === 'number' ? `${polishFormatNumber(value)} 件` : '—'} detail="" valueTone={label === '失敗' && typeof value === 'number' && value > 0 ? 'warning' : 'default'} />
             ))}
           </KpiBand>

@@ -274,6 +274,7 @@ instagram.post(
       state = crypto.randomUUID() + crypto.randomUUID(),
       hash = await instagramHash(state),
       now = new Date();
+    const expiresAt = new Date(now.getTime() + 10 * 60000).toISOString();
     // どの接続をつなぎ直すのかを state に預ける。ブラウザの折り返しでは画面の状態が
     // 残らないので、ここで決めた宛先だけを callback が使う。
     // `mode=add` は新しい接続を増やす（宛先なし）。接続IDの指定はその接続のつなぎ直し。
@@ -292,7 +293,7 @@ instagram.post(
         id,
         target?.id ?? null,
         c.get('staff').id,
-        new Date(now.getTime() + 10 * 60000).toISOString(),
+        expiresAt,
         now.toISOString(),
       )
       .run();
@@ -320,7 +321,8 @@ instagram.post(
       success: true,
       data: {
         url: url.href,
-        expiresAt: new Date(now.getTime() + 10 * 60000).toISOString(),
+        expiresAt,
+        attemptId: hash,
       },
     });
   },
@@ -345,6 +347,7 @@ instagram.post(
 function snsReturnUrl(
   c: Context<Env>,
   result: 'connected' | 'failed',
+  attempt: { hash: string | null; accountId: string | null },
   diagnostic?: InstagramDiagnostic,
 ): string {
   const base = (c.env.ADMIN_PUBLIC_URL ?? '').replace(/\/+$/, '');
@@ -352,6 +355,9 @@ function snsReturnUrl(
     `${base || new URL(c.req.url).origin}${INSTAGRAM_RETURN_PATH}`,
   );
   url.searchParams.set('instagram', result);
+  // The digest matches the browser's attempt without returning the OAuth state itself.
+  if (attempt.hash) url.searchParams.set('instagram_attempt', attempt.hash);
+  if (attempt.accountId) url.searchParams.set('account_id', attempt.accountId);
   if (result === 'failed' && diagnostic) {
     url.searchParams.set('instagram_code', diagnostic.code);
     if (diagnostic.detail)
@@ -384,6 +390,26 @@ function instagramDiagnostic(failure: {
     scopes: instagramUrlScopes(failure.grantedScopes),
   };
 }
+
+function logInstagramOAuthFailure(code: string): void {
+  // Fixed event names keep provider responses out of logs and preserve the failure category.
+  switch (code) {
+    case 'invalid_callback': return logger.error('instagram_oauth_callback_failed.invalid_callback');
+    case 'instagram_login_denied': return logger.error('instagram_oauth_callback_failed.instagram_login_denied');
+    case 'invalid_oauth_state': return logger.error('instagram_oauth_callback_failed.invalid_oauth_state');
+    case 'oauth_state_used': return logger.error('instagram_oauth_callback_failed.oauth_state_used');
+    case 'instagram_publish_not_granted': return logger.error('instagram_oauth_callback_failed.instagram_publish_not_granted');
+    case 'instagram_business_account_required': return logger.error('instagram_oauth_callback_failed.instagram_business_account_required');
+    case 'instagram_account_other_organization': return logger.error('instagram_oauth_callback_failed.instagram_account_other_organization');
+    case 'instagram_account_already_connected': return logger.error('instagram_oauth_callback_failed.instagram_account_already_connected');
+    case 'version_conflict': return logger.error('instagram_oauth_callback_failed.version_conflict');
+    case 'invalid_meta_token': return logger.error('instagram_oauth_callback_failed.invalid_meta_token');
+    case 'meta_token_expired': return logger.error('instagram_oauth_callback_failed.meta_token_expired');
+    case 'meta_request_failed': return logger.error('instagram_oauth_callback_failed.meta_request_failed');
+    default: return logger.error('instagram_oauth_callback_failed');
+  }
+}
+
 const INSTAGRAM_RETURN_PATH = '/settings/sns';
 /**
  * Instagram の認可コード応答の利用者 ID とプロフィールを保存し、SNS 連携設定へ戻す。Facebook ページ選択を不要にするため、その情報は参照しない。
@@ -394,6 +420,7 @@ instagram.get(
   denyReadOnly(),
   async (c) => {
     let hash: string | null = null;
+    let accountId: string | null = null;
     // 失敗したときだけサーバー記録へ出す手がかり。権限の名前だけで、合鍵や個人の情報は入れない。
     let grantedScopes: string | null = null;
     try {
@@ -425,6 +452,7 @@ instagram.get(
       )
         throw new InstagramError('invalid_oauth_state', 403);
       const id = row.line_account_id;
+      accountId = id;
       const claimed = await c.env.DB.prepare(
         "UPDATE instagram_oauth_states SET phase='exchanging' WHERE state_hash=? AND staff_id=? AND phase='started' AND expires_at>?",
       )
@@ -533,7 +561,7 @@ instagram.get(
       )
         .bind(hash)
         .run();
-      return c.redirect(snsReturnUrl(c, 'connected'));
+      return c.redirect(snsReturnUrl(c, 'connected', { hash, accountId }));
     } catch (e) {
       // 失敗の中身は画面に出さない（文言は「つなげませんでした」のまま）。
       // ただし理由が分からないと直せないので、安全な形に絞った手がかりを記録と戻り先URLへ残す。
@@ -542,7 +570,8 @@ instagram.get(
         detail: e instanceof InstagramError ? (e.detail ?? null) : null,
         grantedScopes,
       });
-      logger.error("instagram_oauth_callback_failed");
+      // URLにも使う、アプリ内で定義した分類名だけを記録する。
+      logInstagramOAuthFailure(diagnostic.code);
       // 使い切りの state は必ず捨てて、やり直せる状態に戻す。
       if (hash)
         await c.env.DB.prepare(
@@ -550,7 +579,7 @@ instagram.get(
         )
           .bind(hash)
           .run();
-      return c.redirect(snsReturnUrl(c, 'failed', diagnostic));
+      return c.redirect(snsReturnUrl(c, 'failed', { hash, accountId }, diagnostic));
     }
   },
 );

@@ -66,17 +66,21 @@ export function useInboxLists({ CHAT_PAGE_SIZE, nameQuery, selectedAccountId, st
   }, [nameQuery])
 
   /* 返事の期限（G3）。店が期限を使っているときだけ、札・期限超過の数・期限が近い順の並びを出す。読めなければ今までの形のまま。 */
-  const [slaEnabled, setSlaEnabled] = useState(false)
-
+  const [slaState, setSlaState] = useState<{ accountId: string; reload: number; enabled: boolean } | null>(null)
   const [overdueTotal, setOverdueTotal] = useState<number | null>(null)
-
   const [slaReload, setSlaReload] = useState(0)
+  const slaReady = !selectedAccountId || (slaState?.accountId === selectedAccountId && slaState.reload === slaReload)
+  const slaEnabled = Boolean(selectedAccountId && slaReady && slaState?.enabled)
+  const slaAffectsQuery = socialChannel !== 'instagram' && (sort === 'latest' || quickFilter === 'overdue')
+  const effectiveSlaQuery = slaAffectsQuery && slaEnabled
+  const chatQueryReady = !slaAffectsQuery || slaReady
 
   useEffect(() => {
-    setSlaEnabled(false); setOverdueTotal(null)
+    setOverdueTotal(null)
     if (!selectedAccountId) return
     let live = true
-    void inboxRoutingApi.get(selectedAccountId).then((res) => { if (live) setSlaEnabled(Boolean(res.data.enabled)) }, () => { })
+    const complete = (enabled: boolean) => { if (live) setSlaState({ accountId: selectedAccountId, reload: slaReload, enabled }) }
+    void withRequestTimeout(inboxRoutingApi.get(selectedAccountId)).then((res) => complete(Boolean(res.data.enabled)), () => complete(false))
     return () => { live = false }
   }, [selectedAccountId, slaReload])
 
@@ -88,7 +92,7 @@ export function useInboxLists({ CHAT_PAGE_SIZE, nameQuery, selectedAccountId, st
       limit?: number; beforeUnread?: 0 | 1; beforeAt?: string; beforeId?: string;
     } = {}
     params.channel = socialChannel
-    const latest = sort === 'latest' && !slaEnabled
+    const latest = sort === 'latest' && !effectiveSlaQuery
     if (statusFilter !== 'all') params.status = statusFilter
     if (selectedAccountId) params.accountId = selectedAccountId
     if (debouncedNameQuery) params.q = debouncedNameQuery
@@ -96,7 +100,7 @@ export function useInboxLists({ CHAT_PAGE_SIZE, nameQuery, selectedAccountId, st
     if (unreadOnly) params.unreadOnly = true
     if (quickFilter !== 'all') params.quickFilter = quickFilter
     /* 返事の期限を使う店：「期限超過」は旧い「1時間以上待ち」の絞りを使わない。期限の絞り・並びは読んだ行の slaState・slaDueAt で行う。 */
-    if (slaEnabled && quickFilter === 'overdue' && socialChannel !== 'instagram') {
+    if (effectiveSlaQuery && quickFilter === 'overdue') {
       delete params.quickFilter
       params.channel = 'line'
     }
@@ -109,10 +113,10 @@ export function useInboxLists({ CHAT_PAGE_SIZE, nameQuery, selectedAccountId, st
       params.beforeId = cursor.id
     }
     return params
-  }, [statusFilter, selectedAccountId, debouncedNameQuery, assigneeFilter, unreadOnly, quickFilter, slaEnabled, sort, CHAT_PAGE_SIZE, socialChannel])
+  }, [statusFilter, selectedAccountId, debouncedNameQuery, assigneeFilter, unreadOnly, quickFilter, effectiveSlaQuery, sort, CHAT_PAGE_SIZE, socialChannel])
 
   // Compare at render time too: an old request can finish before the next effect runs.
-  const listFilterKey = JSON.stringify([statusFilter, selectedAccountId, debouncedNameQuery, assigneeFilter, unreadOnly, quickFilter, slaEnabled, sort, socialChannel])
+  const listFilterKey = JSON.stringify([statusFilter, selectedAccountId, debouncedNameQuery, assigneeFilter, unreadOnly, quickFilter, effectiveSlaQuery, sort, socialChannel])
 
   const { value: chats, setValue: setChats } = useListSnapshot<Chat[]>(listFilterKey, [])
 
@@ -128,13 +132,15 @@ export function useInboxLists({ CHAT_PAGE_SIZE, nameQuery, selectedAccountId, st
 
   /* 上の「期限超過 N」。一覧と同じ口（期限超過の絞り込み）の総数を使う。行数とは別に数えさせる。 */
   useEffect(() => {
-    if (!slaEnabled || !selectedAccountId) { setOverdueTotal(null); return }
+    if (!slaEnabled || !selectedAccountId || chatListCompletedKey !== listFilterKey) { setOverdueTotal(null); return }
     let live = true
     void inboxRoutingApi.listByDeadline(selectedAccountId, { overdue: true, limit: 1 }).then((res) => { if (live) setOverdueTotal(res.total) }, () => { if (live) setOverdueTotal(null) })
     return () => { live = false }
-  }, [slaEnabled, selectedAccountId, chatListCompletedKey])
+  }, [slaEnabled, selectedAccountId, chatListCompletedKey, listFilterKey])
+
 
   const loadChats = useCallback(async () => {
+    if (!chatQueryReady) return
     const requestId = ++chatListRequestRef.current
     nextCursorRef.current = null
     extraPagesLoadedRef.current = false
@@ -169,7 +175,7 @@ export function useInboxLists({ CHAT_PAGE_SIZE, nameQuery, selectedAccountId, st
         setLoading(false)
       }
     }
-  }, [buildListParams, listFilterKey, setError, CHAT_PAGE_SIZE, setChats])
+  }, [chatQueryReady, buildListParams, listFilterKey, setError, CHAT_PAGE_SIZE, setChats])
 
   // 「さらに読み込む」— サーバ由来カーソルの続きを取得して末尾に追加する。
   // 楽観更新との競合に備えて既存 id は除外し、重複表示を防ぐ。
@@ -213,6 +219,7 @@ export function useInboxLists({ CHAT_PAGE_SIZE, nameQuery, selectedAccountId, st
   const listPollRequestRef = useRef(0)
 
   const loadChatsQuietly = useCallback(async (): Promise<boolean> => {
+    if (!chatQueryReady) return true
     const requestId = ++listPollRequestRef.current
     try {
       const res = await api.chats.list(buildListParams(null))
@@ -238,7 +245,7 @@ export function useInboxLists({ CHAT_PAGE_SIZE, nameQuery, selectedAccountId, st
     } catch {
       return false
     }
-  }, [buildListParams, listFilterKey, CHAT_PAGE_SIZE, setChats])
+  }, [chatQueryReady, buildListParams, listFilterKey, CHAT_PAGE_SIZE, setChats])
 
   useEffect(() => {
     loadChats()

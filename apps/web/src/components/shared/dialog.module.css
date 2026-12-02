@@ -115,6 +115,7 @@
 /* 題の下の補足（titleNote を渡した窓だけ出る）。渡さない窓の並びは変わらない。 */
 .titleNote {
   margin: 0;
+  font-size: var(--text-caption);
 }
 
 /* 見出しの左に絵を置くとき（危険な操作の確認）だけ使う行。 */
@@ -135,6 +136,7 @@
 
 .description {
   margin: 0;
+  font-size: var(--text-label);
 }
 
 /*
@@ -343,7 +345,7 @@
   margin: var(--polish-space-field) 0 var(--polish-space-card);
 }
 :root .panel[data-design-layout^='stacked'] > .descriptionBand { padding: 0; margin: 0; }
-:root .close { border: 0; outline: 1px solid var(--color-hairline); outline-offset: -1px; }
+:root .close { border: 0; }
 :root .close svg { width: 16px; height: 16px; }
 :root .content { width: 100%; padding: 24px; }
 :root .panel[data-design-content-padding] > .content { padding: var(--dialog-design-content-padding); }
@@ -373,7 +375,7 @@ html:root .actions[data-padding='none'] { padding: 0; border: 0; }
 .stepDone { background: var(--color-accent-deep); color: var(--color-canvas); }
 .stepCurrent { background: var(--color-ink); color: var(--color-canvas); }
 .stepLine { width: 28px; height: 1.5px; background: var(--color-accent-deep); }
-:root .panel[style*='--dialog-design-footer-padding'] .actions { padding: var(--dialog-design-footer-padding); }
+:root .panel[style*='--dialog-design-footer-padding'] .footer > .actions { padding: var(--dialog-design-footer-padding); }
 :root .panel[data-footer-align='start'] .actions[data-dialog-action-pair] { grid-template-columns: auto minmax(0, 1fr); }
 :root .panel[data-footer-align='start'] .buttonPair { grid-column: 2; justify-self: start; }
 :root .panel[data-confirm-placement='start'] .buttonPair { display: contents; }
@@ -531,6 +533,14 @@ html:root .panel .close {
   padding: 0;
   border-radius: var(--radius-pill);
   box-shadow: none;
+}
+html:root .panel[data-plain-close] .close:not(:hover):not(:focus-visible) {
+  outline-color: transparent;
+  background: transparent;
+}
+html:root .panel[data-plain-close] .close:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
 }
 html:root .headerContent { gap: var(--space-4); }
 /* 題の実際の行高を継ぎ、説明の行数に関係なく最初の行へそろえる。 */
@@ -700,4 +710,11 @@ html:root .panel[data-title-content] .title > span:last-child { min-width: 0; fl
   :root .overlay[data-viewport-fit][data-design-top] > .panel:has(> [data-guide-slot="tables.form"]) {
     max-height: calc(100dvh - var(--polish-guided-table-mobile-top) - var(--space-24));
   }
+}
+
+/* 中身の余白が 0 の窓でも、入力欄の周りの影の線がスクロールする箱の左右で切れないよう、左右に逃げを取る。見た目の位置は変えない。 */
+html:root .panel:is([data-layout='inset'], [data-layout='account-inset'], [data-design-layout^='stacked']) > .content {
+  padding-inline: var(--space-4);
+  margin-inline: calc(-1 * var(--space-4));
+  width: calc(100% + var(--space-8));
 }

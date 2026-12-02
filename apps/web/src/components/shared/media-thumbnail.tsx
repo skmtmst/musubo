@@ -1,14 +1,22 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { FileAudio, FileText, Image as ImageIcon, Play } from 'lucide-react'
+import { FileAudio, FileText, Image as ImageIcon, ImageOff, Play } from 'lucide-react'
 import styles from './media-thumbnail.module.css'
 
-/** 登録メディアの縮小表示。画像の失敗と動画・書類の見分けを保つ。 */
-export default function MediaThumbnail({ kind, src, alt, size }: { size?: 'compact'; kind: 'image' | 'video' | 'audio' | 'file'; src: string; alt: string }) {
+/**
+ * 登録メディアの縮小表示。画像の失敗と動画・書類の見分けを保つ。
+ * 小さい表示で読み込みに失敗した時は、壊れた絵の代わりに「画像が欠けた」印を出し、
+ * `failedLabel` を読み上げと吹き出しに使う（画像なしの印とは絵を分ける）。
+ */
+export default function MediaThumbnail({ kind, src, alt, size, failedLabel }: { size?: 'compact'; kind: 'image' | 'video' | 'audio' | 'file'; src: string; alt: string; failedLabel?: string }) {
   const [failed, setFailed] = useState(false)
   useEffect(() => setFailed(false), [src])
-  if (size === 'compact' && kind === 'image' && (!src || failed)) return <span className={styles.placeholder} data-media-thumbnail="" data-size={size} role="img" aria-label={alt || (src ? '画像を表示できません' : '画像なし')}><ImageIcon aria-hidden="true" /></span>
+  if (size === 'compact' && kind === 'image' && src && failed) {
+    const label = failedLabel || alt || '画像を表示できません'
+    return <span className={styles.placeholder} data-media-thumbnail="" data-size={size} data-failed="" role="img" aria-label={label} title={failedLabel}><ImageOff aria-hidden="true" /></span>
+  }
+  if (size === 'compact' && kind === 'image' && !src) return <span className={styles.placeholder} data-media-thumbnail="" data-size={size} role="img" aria-label={alt || '画像なし'}><ImageIcon aria-hidden="true" /></span>
   if (kind === 'image') return failed
     ? <span className={styles.failure}>画像を表示できません</span>
     // 静的書き出しでは認証付きURLをそのまま読む。

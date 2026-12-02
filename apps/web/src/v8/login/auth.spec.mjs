@@ -296,10 +296,14 @@ test('a verified LINE registration saves style and reaches the actual completion
   await styleChoiceButtons(dialog).first().click()
   await dialog.getByRole('button', { name: 'このスタイルにする', exact: true }).click()
   await dialog.getByRole('button', { name: '次へ', exact: true }).click()
-  await expect(page.getByText('LINEアカウントの登録が完了しました', { exact: true })).toBeAttached()
+  const completion = page.getByRole('region', { name: '登録完了', exact: true })
+  const accountHeading = completion.getByRole('heading', { name: '検証用 LINEを登録しました', exact: true })
+  await expect(accountHeading).toBeVisible()
+  await expect(completion.getByText('@fixture・使い方：飲食店', { exact: true })).toBeVisible()
   await expect(page.getByRole('dialog', { name: '最初のリッチメニューを選ぶ' })).toHaveCount(0)
   await page.reload()
-  await expect(page.getByText('LINEアカウントの登録が完了しました', { exact: true })).toBeAttached()
+  await expect(accountHeading).toBeVisible()
+  await expect(completion.getByText('@fixture・使い方：飲食店', { exact: true })).toBeVisible()
   await expect(dialog).toHaveCount(0)
   expect(writes).toEqual([expect.objectContaining({ style: 'restaurant' })])
 })
@@ -391,8 +395,8 @@ test('pass summary separates simulation failures and cancellation from unavailab
   }
 })
 
-for (const style of ['salon', 'ec']) test(`discarding unsaved ${style} setup never saves at three widths`, async ({ page }) => {
-  await useIndustryFixture(page, 'standard')
+for (const [savedStyle, style] of [['standard', 'restaurant'], ['restaurant', 'standard']]) test(`discarding unsaved ${style} setup over ${savedStyle} never saves at three widths`, async ({ page }) => {
+  await useIndustryFixture(page, savedStyle)
   const writes = []
   await page.route('**/api/**', async route => {
     const request = route.request(), url = new URL(request.url())
@@ -406,6 +410,10 @@ for (const style of ['salon', 'ec']) test(`discarding unsaved ${style} setup nev
     await page.setViewportSize({ width, height: 1000 })
     await page.goto('/?setup=0&setupReturn=accounts')
     const selection = page.getByRole('dialog', { name: '使い方のスタイルを選ぶ' })
+    for (const unavailable of ['salon', 'ec']) {
+      await styleChoiceButtons(selection).nth(STYLE_CHOICE_ORDER.indexOf(unavailable)).click()
+      await expect(selection.getByRole('button', { name: 'このスタイルにする', exact: true })).toBeDisabled()
+    }
     await styleChoiceButtons(selection).nth(STYLE_CHOICE_ORDER.indexOf(style)).click()
     await selection.getByRole('button', { name: 'このスタイルにする', exact: true }).click()
     await expect(selection.getByRole('button', { name: '保存する', exact: true })).toBeEnabled()
@@ -431,7 +439,7 @@ for (const style of ['salon', 'ec']) test(`discarding unsaved ${style} setup nev
     await expect(page).toHaveURL(/\/accounts$/)
     await page.goto('/?setup=0&setupReturn=accounts')
     const reopened = page.getByRole('dialog', { name: '使い方のスタイルを選ぶ' })
-    const saved = styleChoiceButtons(reopened).nth(STYLE_CHOICE_ORDER.indexOf('standard'))
+    const saved = styleChoiceButtons(reopened).nth(STYLE_CHOICE_ORDER.indexOf(savedStyle))
     await expect(saved).toHaveAttribute('aria-pressed', 'true')
     await expect(saved).toHaveAccessibleName(/（選んでいます）$/)
     await reopened.getByRole('button', { name: '閉じる', exact: true }).click()
