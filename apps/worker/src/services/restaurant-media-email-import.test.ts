@@ -299,6 +299,23 @@ function hotpepperBookingBody(externalId: string, guests: number, dateTime = '20
 }
 
 describe('店舗×媒体ごとの予約メール取り込み停止・再開', () => {
+
+  it.each(['legacy', 'marker', 'normal'] as const)('媒体メールの更新で匿名化情報を守る: %s', async mode => {
+    if (mode === 'marker') testDb.raw.exec('ALTER TABLE rt_reservations ADD COLUMN customer_anonymized INTEGER NOT NULL DEFAULT 0');
+    const deliver = (date: string, guests: number) => routeInboundEmail(makeEmail({
+      to: ginzaRecipient, from: 'jp_kanri@hotpepper.jp', subject: '【即予約】予約の申し込み',
+      date, body: hotpepperBookingBody('HP-PRIVACY', guests),
+    }), env);
+    await deliver('Sat, 22 Aug 2026 12:00:00 +0900', 2);
+    if (mode === 'legacy') testDb.raw.prepare("UPDATE rt_reservations SET customer_name='削除済みのお客さま', customer_phone=NULL, note=NULL, cancel_reason=NULL WHERE external_id='HP-PRIVACY'").run();
+    if (mode === 'marker') testDb.raw.prepare("UPDATE rt_reservations SET customer_anonymized=1, customer_name='店舗編集', customer_phone='08012345678', note='店舗メモ', cancel_reason='店舗理由' WHERE external_id='HP-PRIVACY'").run();
+    await deliver('Sat, 22 Aug 2026 13:00:00 +0900', 4);
+    const row = testDb.raw.prepare("SELECT customer_name, customer_phone, note, cancel_reason, guest_count FROM rt_reservations WHERE external_id='HP-PRIVACY'").get();
+    if (mode === 'legacy') expect(row).toMatchObject({ customer_name: '削除済みのお客さま', customer_phone: null, note: null, cancel_reason: null, guest_count: 4 });
+    else if (mode === 'marker') expect(row).toMatchObject({ customer_name: '店舗編集', customer_phone: '08012345678', note: '店舗メモ', cancel_reason: '店舗理由', guest_count: 4 });
+    else expect(row).toMatchObject({ customer_name: 'テスト 太郎', guest_count: 4 });
+  });
+
   it('既存店舗は初期状態で有効であり、店舗と媒体の境界を越えて影響しない', async () => {
     const initialChannels = (await (
       await apiRequest('/api/restaurant-test/channels?account_id=account-1&storeId=store-ginza')

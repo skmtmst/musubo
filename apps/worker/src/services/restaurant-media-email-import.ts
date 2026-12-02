@@ -371,6 +371,12 @@ export async function commitReservationEmailAtomically(input: {
           ? 'pending'
           : 'cancelled';
     const note = input.parsed.courseName ? `媒体コース: ${input.parsed.courseName}` : null;
+    // 791 が適用済みなら印も確認し、未適用の環境では旧形式の定型名を保護する。
+    const columns = await db.prepare('PRAGMA table_info(rt_reservations)').all<{ name: string }>();
+    if (!Array.isArray(columns.results) || columns.results.length === 0) throw new Error('reservation schema unavailable');
+    const anonymized = columns.results.some(column => column.name === 'customer_anonymized')
+      ? "(rt_reservations.customer_anonymized = 1 OR rt_reservations.customer_name = '削除済みのお客さま')"
+      : "(rt_reservations.customer_name = '削除済みのお客さま')";
     statements.push(
       db
         .prepare(`INSERT INTO rt_reservations
@@ -382,17 +388,17 @@ export async function commitReservationEmailAtomically(input: {
           WHERE ${guardSql}
           ON CONFLICT(store_id, source, external_id) DO UPDATE SET
             confirmation_revision = rt_reservations.confirmation_revision + 1,
-            customer_name = excluded.customer_name,
-            customer_phone = excluded.customer_phone,
+            customer_name = CASE WHEN ${anonymized} THEN rt_reservations.customer_name ELSE excluded.customer_name END,
+            customer_phone = CASE WHEN ${anonymized} THEN rt_reservations.customer_phone ELSE excluded.customer_phone END,
             guest_count = excluded.guest_count,
             starts_at = excluded.starts_at,
             ends_at = excluded.ends_at,
             status = excluded.status,
-            note = excluded.note,
+            note = CASE WHEN ${anonymized} THEN rt_reservations.note ELSE excluded.note END,
             source_updated_at = excluded.source_updated_at,
             media_id = excluded.media_id,
             hold_expires_at = excluded.hold_expires_at,
-            cancel_reason = excluded.cancel_reason,
+            cancel_reason = CASE WHEN ${anonymized} THEN rt_reservations.cancel_reason ELSE excluded.cancel_reason END,
             stay_minutes = excluded.stay_minutes,
             media_store_code = excluded.media_store_code,
             table_label = excluded.table_label,
