@@ -221,6 +221,7 @@
 
 .remainderDetail {
   color: var(--color-ink-secondary);
+  font-size: var(--tpl-sd-band-size);
 }
 
 .remainderActions {
@@ -259,6 +260,7 @@
   align-items: center;
   gap: var(--tpl-sd-card-head-gap);
   margin: 0;
+  font-size: var(--tpl-sd-card-title-size);
 }
 
 .stageNum {

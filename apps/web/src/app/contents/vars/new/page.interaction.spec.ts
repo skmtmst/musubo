@@ -230,7 +230,7 @@ test('保存した社内メモは、編集画面を開き直すと再表示さ�
   }
   const impact: CommonVarDeleteImpact = {
     variable: { id: detail.id, name: detail.name, varKey: detail.varKey },
-    total: 0, blockingTotal: 0, historicalTotal: 0, sendingFixedTotal: 0,
+    total: 0, blockingTotal: 0, historicalTotal: 0, sendingFixedTotal: 0, reservationFixedTotal: 0,
     unscopedFormTotal: 0, canDelete: true, items: [], unavailableReferences: [],
     byKind: { template: 0, broadcast: 0, scenario: 0, reminder: 0, auto_reply: 0, form: 0, automation: 0, friend_add: 0, common_action: 0 },
     checkedAt: '2026-09-01T00:00:00Z', recommendedAction: 'delete',

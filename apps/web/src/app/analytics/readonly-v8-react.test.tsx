@@ -93,7 +93,7 @@ describe('V8の閲覧と実測値の保護', () => {
     expect(state.calls[0].startsWith('account-a:')).toBe(true)
     expect(JSON.parse(state.calls[0].slice('account-a:'.length))).toEqual(custom)
     expect(host.textContent).toContain('日ごとの増減（この期間）')
-    expect(host.textContent).not.toContain('この30日')
+    expect(host.textContent).not.toContain('日ごとの増減（過去30日）')
   })
   it('成果地点レポートの新入口は対象アカウントを引き継ぎ、取得失敗を再読込できる', async () => {
     state.query = 'view=conversion-report'

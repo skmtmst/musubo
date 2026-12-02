@@ -1,6 +1,8 @@
 'use client'
 
 import { useStaffIdentity } from '@/lib/staff-role'
+import { useAccount } from '@/contexts/account-context'
+import AccountRequiredState from '@/components/shared/account-required-state'
 import { useListUrlParam, useListUrlValue } from '@/components/shared/list-url-state'
 import Link from '@/components/shared/list-navigation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -18,10 +20,11 @@ import { Loading, Tag } from './sections'
 import styles from './dashboard.module.css'
 
 /*
- * 対応が必要な受信（全アカウント）（ 段B）。
- * 取り方は 管理画面 の PendingInboxCard と同じ（`/api/support/inbox?status=open`・
- * 30秒ごと・画面に戻ったとき・担当者ごとの表示件数）。上の数の帯の
+ * 対応が必要な受信（ 段B）。店のダッシュボードなので、**今選んでいる店の受信だけ**を出す
+ * （ほかの店の受信は混ぜない）。`/api/support/inbox?status=open&account_id=…`・
+ * 30秒ごと・画面に戻ったとき・担当者ごとの表示件数。上の数の帯の
  * メール件数・最長待ちの出どころでもあるので、件数を親へ知らせる。
+ * 読んだ店と選んでいる店が違う間（切り替えた直後）は、前の店の行を出さない。
  */
 type InboxItem = {
   id: string
@@ -50,10 +53,13 @@ function elapsed(iso: string): string {
 }
 
 export function InboxSection({ onSummaryChange }: {
-  onSummaryChange: (summary: PendingInboxSummary | null, ok?: boolean) => void
+  /** 集計と、それがどの店の集計か（accountId）。親は選んでいる店と違う集計を出さない。 */
+  onSummaryChange: (summary: PendingInboxSummary | null, ok?: boolean, accountId?: string | null) => void
 }) {
-  const [summary, setSummary] = useState<PendingInboxSummary | null>(null)
-  const [items, setItems] = useState<InboxItem[]>([])
+  const { selectedAccountId, accounts } = useAccount()
+  const [loaded, setLoaded] = useState<{ accountId: string; summary: PendingInboxSummary; items: InboxItem[] } | null>(null)
+  const summary = loaded && loaded.accountId === selectedAccountId ? loaded.summary : null
+  const items = loaded && loaded.accountId === selectedAccountId ? loaded.items : []
   const [loadFailure, setLoadFailure] = useState<null | 'error' | 'forbidden'>(null)
   const [loading, setLoading] = useState(true)
   const [lastSuccessAt, setLastSuccessAt] = useState<Date | null>(null)
@@ -78,29 +84,37 @@ export function InboxSection({ onSummaryChange }: {
 
   const load = useCallback(async () => {
     const seq = ++loadSeq.current
+    const accountId = selectedAccountId
+    if (!accountId) { setLoading(false); return }
     try {
       const response = await fetchApi<{ success: boolean; data: { items: InboxItem[]; summary: PendingInboxSummary } }>(
-        `/api/support/inbox?status=open&limit=${pageSize}&offset=${(page - 1) * pageSize}`,
+        `/api/support/inbox?status=open&account_id=${encodeURIComponent(accountId)}&limit=${pageSize}&offset=${(page - 1) * pageSize}`,
       )
       if (seq !== loadSeq.current) return
       if (response.success) {
-        setSummary(response.data.summary)
-        onSummaryChange(response.data.summary, true)
-        setItems(response.data.items)
+        if (!response.data?.summary || !Number.isInteger(response.data.summary.total) || response.data.summary.total < 0 || !Array.isArray(response.data.items) || response.data.items.some((item) => !item || typeof item.id !== 'string' || !['line', 'email'].includes(item.channel) || typeof item.customerName !== 'string' || typeof item.preview !== 'string' || typeof item.lastIncomingAt !== 'string')) throw new Error('invalid_inbox_result')
+        setLoaded({ accountId, summary: response.data.summary, items: response.data.items })
+        onSummaryChange(response.data.summary, true, accountId)
         setLoadFailure(null)
         setLastSuccessAt(new Date())
       } else {
         setLoadFailure('error')
-        onSummaryChange(null, false)
+        onSummaryChange(null, false, accountId)
       }
     } catch (caught) {
       if (seq !== loadSeq.current) return
       setLoadFailure(caught instanceof ApiError && caught.status === 403 ? 'forbidden' : 'error')
-      onSummaryChange(null, false)
+      onSummaryChange(null, false, accountId)
     } finally {
       if (seq === loadSeq.current) setLoading(false)
     }
-  }, [onSummaryChange, page, pageSize])
+  }, [onSummaryChange, page, pageSize, selectedAccountId])
+
+  /* 店を切り替えたら、前の店の読み込みの失敗を持ち越さず、読み込み中から始める。 */
+  useEffect(() => {
+    setLoading(true)
+    setLoadFailure(null)
+  }, [selectedAccountId])
 
   useEffect(() => {
     if (page > pageCount) setPage(pageCount)
@@ -121,14 +135,17 @@ export function InboxSection({ onSummaryChange }: {
 
   return (
     <>
-      <SectionHeader title="対応が必要な受信（全アカウント）" href="/chats" linkLabel="受信箱へ" />
-      {loadFailure && summary ? (
+      <SectionHeader title="対応が必要な受信" href="/chats" linkLabel="受信箱へ" />
+      {/* 店を選んでいないときは「問い合わせはありません」と言わず、店を選ぶよう案内する。 */}
+      {!selectedAccountId ? (
+        <AccountRequiredState hasAccounts={(accounts?.length ?? 0) > 0} />
+      ) : loadFailure && summary ? (
         <p role="status" className={styles.stale}>
           {`最新の状態に更新できませんでした。${lastSuccessAt ? `最終更新 ${formatTime(lastSuccessAt)} の内容を表示しています。` : ''}`}
           <button type="button" className={styles.inlineButton} onClick={() => void load()}><RetryLabel /></button>
         </p>
       ) : null}
-      {loadFailure === 'forbidden' && !summary ? (
+      {!selectedAccountId ? null : loadFailure === 'forbidden' && !summary ? (
         <p className={styles.empty}>{`${STATE_TEXT.forbiddenView}。`}</p>
       ) : loadFailure && !summary ? (
         <p className={styles.empty}>

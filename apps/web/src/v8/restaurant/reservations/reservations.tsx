@@ -1,4 +1,6 @@
 'use client'
+
+import { knownValue } from '@/lib/known-value'
 import { useAccountStyle } from '@/hooks/use-account-style'
 import { usePermissionAccess } from '@/lib/use-feature-access'
 
@@ -16,6 +18,7 @@ import Notice from '@/components/shared/notice'
 import { notifyToast } from '@/components/shared/toast'
 import { describeApiFailure, isSaveConflict } from '@/components/shared/api-error-message'
 import { RowActions } from '@/components/shared/row-actions'
+import { useNewBookingLockReason } from '@/components/shared/style-gate'
 import TextLink from '@/components/shared/text-link'
 import { useAccount } from '@/contexts/account-context'
 import { restaurantTestApi,type ReservationQuery,type RestaurantClosure,type RestaurantReservation } from '@/lib/restaurant-test-api'
@@ -52,6 +55,8 @@ function HeadControls({ storePicker, view, day, storeId, busy, canWrite, onView,
   onPhone: (preset: PhonePreset) => void
 }) {
   const {selectedAccountId}=useAccount()
+  /* 前に飲食店だった店として開いた時は、新しい予約の入口を灰色＋理由にする（スタイルの門が渡す）。 */
+  const newLock = useNewBookingLockReason()
   const [waitOpen,setWaitOpen]=useState(false)
   useEffect(()=>setWaitOpen(false),[storeId,selectedAccountId])
   return (
@@ -62,8 +67,8 @@ function HeadControls({ storePicker, view, day, storeId, busy, canWrite, onView,
       {canWrite ? (
         <span className={styles.headButtons}>
           <RowActions subjectName="予約台帳" menuItems={[{id:"waitlist",label:"キャンセル待ちを見る",disabled:busy||!storeId,onSelect:()=>setWaitOpen(true)}]}/>
-          <Button presentation="restaurant" disabled={busy} onClick={() => onPhone({ date: day, hold: true })}><Lock size={16} aria-hidden="true" />枠を押さえる</Button>
-          <Button presentation="restaurant" variant="primary" disabled={busy} onClick={() => onPhone({ date: day })}><Phone size={16} aria-hidden="true" />電話の予約を入れる</Button>
+          <Button presentation="restaurant" disabled={busy} lockedReason={newLock} onClick={() => onPhone({ date: day, hold: true })}><Lock size={16} aria-hidden="true" />枠を押さえる</Button>
+          <Button presentation="restaurant" variant="primary" disabled={busy} lockedReason={newLock} onClick={() => onPhone({ date: day })}><Phone size={16} aria-hidden="true" />電話の予約を入れる</Button>
         </span>
       ) : null}
       {waitOpen&&selectedAccountId&&canWrite?<SeatWaitlistDialog accountId={selectedAccountId} storeId={storeId} onClose={()=>setWaitOpen(false)}/>:null}
@@ -96,6 +101,8 @@ function LedgerBody({ ctx, view, day, period, status, page, source, phone, onDay
   /* 予約の口は owner・admin・staff に開いている（閲覧のみは 403）。受信データの試し（媒体の受信口）は owner・admin だけ。 */
   const canWrite = canWriteRole(role)
   const canImport = canManageRole(role)
+  /* 前に飲食店だった店として開いた時は、新しい予約を作る・取り込む送信を処理の側でも止める（入口は灰色＋理由）。 */
+  const newLock = useNewBookingLockReason()
   const accountId = selectedAccountId || ''
   const accountStyle = useAccountStyle(selectedAccountId)
   const canUseAlternateBooking = usePermissionAccess('/booking/bookings')
@@ -264,7 +271,7 @@ function LedgerBody({ ctx, view, day, period, status, page, source, phone, onDay
         busy={busy}
         preset={phone}
         onBack={() => onPhone(null)}
-        onSave={(body) => save(() => (body.kind === 'hold'
+        onSave={(body) => newLock ? Promise.resolve(false) : save(() => (body.kind === 'hold'
           ? restaurantTestApi.holdReservation(accountId, { storeId, startsAt: String(body.startsAt), endsAt: String(body.endsAt), guestCount: Number(body.guestCount), tableId: (body.tableId as string | null) ?? null, holdMinutes: Number(body.holdMinutes), allergies: body.allergies as import('@line-crm/shared').RestaurantReservationAllergy[] | undefined, note: String(body.note || '電話のお客さま用') })
           : restaurantTestApi.createReservation(accountId, body).then((res) => {
             if (body.notifyLine && !res.data.lineNotice.sent) setLineWarning('予約は保存しました。LINE の確認は送れていません。友だちの連携と送信の状態を確かめてください。')
@@ -284,7 +291,7 @@ function LedgerBody({ ctx, view, day, period, status, page, source, phone, onDay
           <TextLink href="/restaurant-test/inventory?tab=closures">休業日・貸切へ</TextLink>
         </>}>
           <p className={styles.closureText}>
-            {`${dayTitle(dayClosures.day)}は${dayClosures.closures.map((c) => `${KIND_LABEL[c.kind]}（${scopeText(c, tables)}）`).join('・')}です。閉じた時間帯は LINE からの予約を受け付けません。入っている予約は取り消していません。`}
+            {`${dayTitle(dayClosures.day)}は${dayClosures.closures.map((c) => `${knownValue(KIND_LABEL, c.kind, '休みの種類を確認できません')}（${scopeText(c, tables)}）`).join('・')}です。閉じた時間帯は LINE からの予約を受け付けません。入っている予約は取り消していません。`}
           </p>
         </Notice>
       ) : null}
@@ -384,11 +391,11 @@ function LedgerBody({ ctx, view, day, period, status, page, source, phone, onDay
         }}
       />
       <InboundTrialDialog
-        open={showImport}
+        open={showImport && !newLock}
         busy={busy}
         onClose={() => setShowImport(false)}
         onSubmit={(body) => {
-          if (!store) return
+          if (!store || newLock) return
           void save(() => restaurantTestApi.importReservation(accountId, {
             storeId: store.id, provider: body.provider, eventId: `ui-${Date.now()}`,
             reservation: {

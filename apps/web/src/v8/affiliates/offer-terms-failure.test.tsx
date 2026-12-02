@@ -127,3 +127,18 @@ test('案件の所属フォルダで絞り、成果のときの動きの絞り�
   expect(await screen.findByRole('button', { name: '紹介Aの操作' })).toBeTruthy()
   expect(screen.getAllByLabelText('よく使う絞り込み').length).toBeGreaterThan(0)
 })
+
+test('誘導 LINE アカウントは必須の印を付け、選ばずに作ると欄に理由を出して送らない', async () => {
+  const accounts = [{ id: 'acc-1', name: '本店' }, { id: 'acc-2', name: '2号店' }] as unknown as React.ComponentProps<typeof OfferFormModal>['accounts']
+  render(<OfferFormModal accounts={accounts} tags={[]} scenarios={[]} onClose={() => undefined} onSaved={() => undefined} />)
+  const field = [...document.querySelectorAll<HTMLElement>('[data-form-requirement]')].find((el) => el.textContent?.includes('誘導 LINE アカウント'))!
+  expect(field.getAttribute('data-form-requirement')).toBe('required')
+  expect(within(field).getByText('必須')).toBeTruthy()
+  expect(within(field).queryByText(/任意/)).toBeNull()
+
+  fireEvent.input(screen.getByLabelText(/案件名/), { target: { value: '紹介B' } })
+  fireEvent.click(screen.getByRole('button', { name: '作成' }))
+  await waitFor(() => expect(within(field).getByText('誘導する LINE アカウントを選んでください')).toBeTruthy())
+  expect(screen.getAllByText('誘導する LINE アカウントを選んでください')).toHaveLength(1)
+  expect(net.create).not.toHaveBeenCalled()
+})

@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import Database from 'better-sqlite3';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   MAX_TAG_USAGE_COMPOUND_SELECT_TERMS,
@@ -360,4 +360,32 @@ describe('タグの使用先集計', () => {
     expect(rows.find((row) => row.id === 'nen-tag-pet-birthday-this-month')?.assign_source)
       .toBe('birthday');
   });
+  it('使用先の集計を同時に開始し同じ結果を返す', async () => {
+    const expected = await getTagsWithUsage(db);
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const started: string[] = [];
+    const wrapped = new Proxy(db, { get(target, property) {
+      if (property !== 'prepare') return Reflect.get(target, property, target);
+      return (query: string) => {
+        const statement = target.prepare(query);
+        const kind = query.includes('FROM broadcasts') ? 'broadcasts' : query.includes('FROM forms f') ? 'forms' : null;
+        if (!kind || !query.trimStart().startsWith('WITH refs')) return statement;
+        const bind = statement.bind.bind(statement);
+        statement.bind = ((...values: unknown[]) => {
+          const bound = bind(...values);
+          const all = bound.all.bind(bound);
+          bound.all = (async () => { started.push(kind); await gate; return all(); }) as typeof bound.all;
+          return bound;
+        }) as typeof statement.bind;
+        return statement;
+      };
+    } });
+    const pending = getTagsWithUsage(wrapped);
+    try {
+      await vi.waitFor(() => expect(started).toEqual(expect.arrayContaining(['broadcasts', 'forms'])));
+    } finally { release(); }
+    expect(await pending).toEqual(expected);
+  });
+
 });

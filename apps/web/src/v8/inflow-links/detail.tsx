@@ -568,7 +568,7 @@ function InflowDetailContent() {
                 <Button onClick={() => reopenRoute()} busyLabel="処理中…">受付を再開する</Button>
               )}
               <Button variant="primary" onClick={() => setEditingRoute(true)}>
-                <Pencil size={16} aria-hidden="true" />{happenParts.length > 0 ? 'することを変える' : 'することを決める'}
+                <Pencil size={16} aria-hidden="true" />{happenParts.length > 0 ? 'することを変更する' : 'することを決める'}
               </Button>
             </>}
           </>} heading={<>{happenTitle}</>}>
@@ -756,7 +756,7 @@ function InflowDetailContent() {
         >
           <div className={styles.deleteBody}>
             <OperationTargetSummary accounts={[{ id: '', label: '受付先アカウント' }]} />
-            <p>受付先の全アカウントは確認できません。</p>
+            <p className="text-body">受付先の全アカウントは確認できません。</p>
             <Notice tone="warn" role="alert" message="削除すると、次のことが起きます">
               <ul className={styles.deleteEffects}>
                 <li>貼り付けたURL・QRコード：このURLを置いた投稿や広告から開けなくなります（差し替えが必要）</li>

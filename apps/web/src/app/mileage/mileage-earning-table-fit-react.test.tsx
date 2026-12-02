@@ -220,7 +220,7 @@ describe('たまる決めごとの表の器収め', () => {
     expect(head?.getAttribute('data-table-layout')).toBe('columns')
     const cells = [...(head?.querySelectorAll('th') ?? [])]
     expect(cells.map((cell) => cell.textContent)).toEqual([
-      '何をしてくれたら', '対象の行動', 'たまるマイル', '有効期間・失効', 'この30日', '状態', '操作',
+      '何をしてくれたら', '対象の行動', 'たまるマイル', '有効期間・失効', '過去30日', '状態', '操作',
     ])
     /* 先頭の伸縮は共通表の口へ任せ、ほかは固定の列。 */
     expect(cells[0].getAttribute('data-cell-grow')).toBe('true')

@@ -142,8 +142,8 @@ describe('V8 投稿（審査）', () => {
     await render()
     const checkbox = host.querySelector('input[type="checkbox"]')!
     await click(checkbox)
-    expect(buttons('条件に合う201枚すべてを選ぶ')).toHaveLength(1)
-    await click(buttons('条件に合う201枚すべてを選ぶ')[0])
+    expect(buttons('条件に合う201枚すべてを選択する')).toHaveLength(1)
+    await click(buttons('条件に合う201枚すべてを選択する')[0])
     expect(host.textContent).toContain('201枚を選択中')
     expect(offsets).toContain('200')
     await click(buttons('まとめて採用')[0])
@@ -307,7 +307,7 @@ it('掲載順の端の操作は理由を示し、並びを変えても取消で�
   })
   await render()
   await click(buttons('公式サイト掲載')[0])
-  await click(buttons('並び順を変える')[0])
+  await click(buttons('並び順を変更する')[0])
   const dialog = document.querySelector('[role="dialog"]')!
   const orderButtons = () => [...dialog.querySelectorAll<HTMLButtonElement>('button')]
   const up = orderButtons().find(button => button.getAttribute('aria-label') === 'こむぎを上へ')!
@@ -485,4 +485,26 @@ it('個別見送りの窓を閉じた後は古い確定口から通知しない'
   await click([...dialog.querySelectorAll('button')].find(el => el.textContent?.trim() === 'キャンセル'))
   await act(async () => { await oldClick({defaultPrevented:false,preventDefault(){},stopPropagation(){},currentTarget:button,target:button}) })
   expect(writes).toEqual([])
+})
+
+it('公式サイト掲載の写真を読み込めない時は、壊れた絵を出さず「写真を読み込めません」の印に替える', async () => {
+  const item = { id: 'publication-a', version: 3, pet_name: 'こむぎ', hide_owner_name: 1, image_url: 'https://worker.test/images/broken.jpg', placements: [], view_count_30_days: null }
+  const originalFetch = globalThis.fetch
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input), 'http://worker.test')
+    if (url.pathname === '/api/nen-members/photos/publications') return json({ success: true, data: { summary: { publishedCount: 1 }, items: [item], pendingWithdrawals: [], withdrawnItems: [] } })
+    return originalFetch(input, init)
+  })
+  await render()
+  await click(buttons('公式サイト掲載')[0])
+  const frame = document.querySelector('[data-pub-photo]')!
+  const image = frame.querySelector('img')!
+  expect(image.getAttribute('src')).toBe('https://worker.test/images/broken.jpg')
+  await act(async () => { image.dispatchEvent(new Event('error')) })
+  expect(frame.querySelector('img')).toBeNull()
+  const fallback = frame.querySelector('[role="img"]')!
+  expect(fallback.getAttribute('aria-label')).toBe('こむぎの写真を読み込めません')
+  expect(fallback.getAttribute('title')).toBe('こむぎの写真を読み込めません')
+  /* 代わりの印は元の写真と同じ枠の中に収まる。 */
+  expect(fallback.parentElement).toBe(frame)
 })

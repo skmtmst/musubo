@@ -1,5 +1,5 @@
 'use client'
-import { allergyValues, normalizePhone, phoneProblem, type RestaurantReservationAllergy } from '@line-crm/shared';
+import { allergyValues, normalizePhone, phoneProblem, restaurantReservationAllergyLabels, type RestaurantReservationAllergy } from '@line-crm/shared';
 import ReservationAllergySelect from '@/components/shared/reservation-allergy-select'
 
 import { datetimeLocalJstToUtcIso, jstDateTimeLocal, jstCalendar } from '@/lib/jst-datetime'
@@ -212,7 +212,7 @@ export function EditReservationDialog({ reservation, tables, courses, busy, canW
               <SaveErrorField names={["courseId","draft.courseId","course_id","draft.course_id"]}><EntitySelect aria-label="コース" size="full" value={draft.courseId} onChange={(value) => setDraft({ ...draft, courseId: value })} options={courseOptions} /></SaveErrorField>
             ) : <ReadOnlyChoice label="コース" value={draft.courseId} options={courseOptions} />}
           </Field>
-          <ReservationAllergySelect accountId={allergyAccountId === undefined ? accountId : allergyAccountId} role={staffRole} values={allergies} onChange={setAllergies} disabled={!canWrite || busy} />
+          {canWrite ? <ReservationAllergySelect accountId={allergyAccountId === undefined ? accountId : allergyAccountId} role={staffRole} values={allergies} onChange={setAllergies} disabled={busy} /> : <Field label="アレルギー"><ReadOnlyChoice label="アレルギー" value={restaurantReservationAllergyLabels(allergies).join('、') || 'なし'} options={[]} /></Field>}
         </>
       )}
     </RsDialog></SaveErrorScope>

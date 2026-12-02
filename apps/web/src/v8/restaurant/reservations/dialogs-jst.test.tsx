@@ -47,3 +47,9 @@ it('アレルギーだけ変更して閉じると破棄を確認する', async()
  expect(await screen.findByText('入力を破棄しますか？')).toBeTruthy()
  expect(onClose).not.toHaveBeenCalled()
 })
+
+it('閲覧のみではアレルギーを値として表示し、選択操作を隠す',()=>{
+ render(<EditReservationDialog reservation={reservation('viewer',{customer_name:'見本',allergy_note:'えび'})} accountId="acc" staffRole="viewer" tables={[]} courses={[]} busy={false} canWrite={false} onClose={()=>{}} onSave={vi.fn()} onCancelReservation={()=>{}} onRestore={()=>{}}/>)
+ expect((screen.getByLabelText('アレルギー') as HTMLInputElement).value).toContain('えび')
+ expect(screen.queryByRole('combobox',{name:'アレルギー'})).toBeNull()
+})

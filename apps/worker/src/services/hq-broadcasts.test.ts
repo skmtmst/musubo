@@ -11,6 +11,11 @@ beforeEach(()=>{f=createTestD1();for(const id of ['shop1','shop2']){f.raw.prepar
 });
 afterEach(()=>{f.raw.close();vi.unstubAllGlobals();});
 describe('統括の一括配信',()=>{
+ it.each(['future_kind','constructor','__proto__'])('未知の吹き出し %s を含む配信は保存しない',async kind=>{
+  const messageBubblesJson=JSON.stringify([{type:'text',content:{text:'お知らせ'}},{type:kind,content:{}}]);
+  await expect(prepareHqBroadcast(f.db,tenant,'owner',{...input,messageBubblesJson})).rejects.toMatchObject({status:400});
+  expect(f.raw.prepare('SELECT COUNT(*) AS count FROM hq_broadcast_runs').get()).toEqual({count:0});
+ });
  it('詳細の読み直しでは宛先をハッシュせず、確認窓の取得時だけ作る',async()=>{
   const r=await prepareHqBroadcast(f.db,tenant,'owner',{...input,accountIds:['shop1']});
   const sent=await dispatchHqBroadcast(f.db,r,'owner',1),child=sent.targets[0].broadcastId!;
@@ -262,4 +267,71 @@ it('保存済みの統括の入力に印が混ざっても、子配信を作る�
  f.raw.prepare('UPDATE hq_broadcast_runs SET input_json=? WHERE id=?').run(JSON.stringify(forged),run.id);
  await expect(dispatchHqBroadcast(f.db,await getHqBroadcastRun(f.db,tenant,run.id),'owner',1)).rejects.toMatchObject({status:400});
  expect(f.raw.prepare('SELECT COUNT(*) n FROM broadcasts').get()).toEqual({n:0});
+});
+
+it('統括からの予約配信は対象店ごとに共通情報の版を固定し、取消で外す',async()=>{
+ f.raw.prepare("INSERT INTO common_vars(id,var_key,name,value,version,line_account_id) VALUES('cv-1','shop_name','店名','予約時の店名',3,'shop1')").run();
+ const future=new Date(Date.now()+3_600_000).toISOString();
+ const run=await prepareHqBroadcast(f.db,tenant,'owner',{...input,accountIds:['shop1'],messageContent:'店舗={{var.shop_name}}',scheduledAt:future});
+ const sent=await dispatchHqBroadcast(f.db,run,'owner',1);
+ const childId=sent.targets[0].broadcastId!;
+ const child=f.raw.prepare('SELECT status,scheduled_at,common_var_snapshot,common_var_snapshot_at FROM broadcasts WHERE id=?').get(childId) as {
+  status:string;scheduled_at:string|null;common_var_snapshot:string|null;common_var_snapshot_at:string|null;
+ };
+ expect(child).toMatchObject({status:'scheduled',scheduled_at:future,common_var_snapshot_at:future});
+ expect(JSON.parse(child.common_var_snapshot!)).toMatchObject({
+  executionAt:future,
+  fixedAt:'reservation',
+  accounts:{shop1:{values:{shop_name:'予約時の店名'},entries:[{id:'cv-1',version:3}]}},
+ });
+
+ await stopHqBroadcast(f.db,await getHqBroadcastRun(f.db,tenant,run.id),'owner',true,2);
+ expect(f.raw.prepare('SELECT status,scheduled_at,common_var_snapshot,common_var_snapshot_at FROM broadcasts WHERE id=?').get(childId)).toEqual({
+  status:'draft',scheduled_at:null,common_var_snapshot:null,common_var_snapshot_at:null,
+ });
+});
+
+it('統括予約の保存直前に共通情報が書き換わったら409で止め、子配信を残さない',async()=>{
+ f.raw.prepare("INSERT INTO common_vars(id,var_key,name,value,version,line_account_id) VALUES('cv-1','shop_name','店名','予約時の店名',3,'shop1')").run();
+ const future=new Date(Date.now()+3_600_000).toISOString();
+ const run=await prepareHqBroadcast(f.db,tenant,'owner',{...input,accountIds:['shop1'],messageContent:'店舗={{var.shop_name}}',scheduledAt:future});
+ const origBatch=f.db.batch.bind(f.db);
+ let raced=false;
+ vi.spyOn(f.db,'batch').mockImplementation(async statements=>{
+  if(!raced){raced=true;f.raw.prepare("UPDATE common_vars SET value='書き換え後',version=4 WHERE id='cv-1'").run();}
+  return origBatch(statements);
+ });
+ await expect(dispatchHqBroadcast(f.db,run,'owner',1)).rejects.toMatchObject({status:409,message:'共通情報がほかの人に変えられました。確かめ直してください。'});
+ expect(raced).toBe(true);
+ expect(f.raw.prepare('SELECT COUNT(*) n FROM broadcasts').get()).toEqual({n:0});
+ expect(f.raw.prepare('SELECT status FROM hq_broadcast_runs WHERE id=?').get(run.id)).toEqual({status:'prepared'});
+});
+
+it.each(['no_confirm','draft_confirm','claims_confirm'] as const)('統括の送信前やり直し（%s）でも共通情報の版を固定する',async mode=>{
+ f.raw.prepare("INSERT INTO common_vars(id,var_key,name,value,version,line_account_id) VALUES('cv-1','shop_name','店名','最初の店名',2,'shop1')").run();
+ const run=await prepareHqBroadcast(f.db,tenant,'owner',{...input,accountIds:['shop1'],messageContent:'店舗={{var.shop_name}}'});
+ const sent=await dispatchHqBroadcast(f.db,run,'owner',1);
+ const childId=sent.targets[0].broadcastId!;
+ f.raw.prepare("UPDATE broadcasts SET status='draft',scheduled_at=NULL,common_var_snapshot=NULL,common_var_snapshot_at=NULL WHERE id=?").run(childId);
+ f.raw.prepare("UPDATE common_vars SET value='やり直し時の店名',version=5 WHERE id='cv-1'").run();
+ if(mode==='claims_confirm'){
+  f.raw.prepare("INSERT INTO broadcast_send_claims(broadcast_id,friend_id,line_account_id,state,error_code) VALUES(?,'friend-shop1','shop1','failed','stopped_before_dispatch')").run(childId);
+ }
+ const latestRun=await getHqBroadcastRun(f.db,tenant,run.id);
+ if(mode==='no_confirm'){
+  await retryHqBroadcastTarget(f.db,latestRun,'shop1','owner',1);
+ }else{
+  const {previewHqRetry}=await import('./hq-broadcasts.js');
+  const preview=await previewHqRetry(f.db,latestRun,'shop1');
+  await retryHqBroadcastTarget(f.db,latestRun,'shop1','owner',1,{count:preview.count,token:preview.token});
+ }
+ const saved=f.raw.prepare('SELECT status,common_var_snapshot,common_var_snapshot_at FROM broadcasts WHERE id=?').get(childId) as {
+  status:string;common_var_snapshot:string|null;common_var_snapshot_at:string|null;
+ };
+ expect(saved.status).toBe('scheduled');
+ expect(saved.common_var_snapshot_at).not.toBeNull();
+ expect(JSON.parse(saved.common_var_snapshot!)).toMatchObject({
+  fixedAt:'reservation',
+  accounts:{shop1:{values:{shop_name:'やり直し時の店名'},entries:[{id:'cv-1',version:5}]}},
+ });
 });

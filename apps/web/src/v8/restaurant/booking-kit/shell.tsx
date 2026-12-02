@@ -8,6 +8,7 @@ import { useStaffRole } from '@/lib/staff-role'
 import { notifySaved } from '@/components/shared/toast'
 import { type ComponentProps, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAccount } from '@/contexts/account-context'
+import { clearApiReadCache } from '@/lib/api/transport/read-cache'
 
 import {
   restaurantTestApi,
@@ -112,7 +113,7 @@ function EmptySetup() {
   )
 }
 
-export default function RestaurantShell({ initialStoreId = '', boardId, title, description, explanation, query, headAfter, bare = false, layout = 'standard', boundary = true, headSize, templateHeading = false, headingInset, hideSubtitle = false, readOnly, readOnlyNeed, children, renderPage }: {
+export default function RestaurantShell({ initialStoreId = '', boardId, title, description, explanation, query, headAfter, bare = false, layout = 'standard', boundary = true, headSize, templateHeading = false, headingInset, hideSubtitle = false, readOnly, readOnlyNeed, children, renderPage, pendingContent }: {
   /** 指定店が存在しない場合は別の店へ切り替えない。 */
   initialStoreId?: string
   /** Pencil の板 ID。外枠へ付ける。 */
@@ -152,6 +153,7 @@ export default function RestaurantShell({ initialStoreId = '', boardId, title, d
   children?: (ctx: RestaurantV8Context) => ReactNode
   /** 保存状態を持つ子が、既存PageFrameの本文と下部操作を分けて置く場合。 */
   renderPage?: (ctx: RestaurantV8Context, heading: ReactNode, notice: ReactNode) => ReactNode
+  pendingContent?: ReactNode
 }) {
   usePageTitle(title)
   usePageCrumbs([{ label: 'ホーム', href: '/' }])
@@ -248,7 +250,7 @@ export default function RestaurantShell({ initialStoreId = '', boardId, title, d
   const storePicker = snapshot && snapshot.stores.length > 1 ? (
     <span className={templateHeading ? styles.fusionStore : styles.storePicker}>
       <SaveErrorField names={["selectedStoreId", "selected_store_id"]}>
-        <EntitySelect compact size="full" aria-label="店舗" noun="店舗" valuePrefix="店舗：" value={selectedStoreId} onChange={setSelectedStoreId} options={snapshot.stores.map(item => ({ value: item.id, label: item.name }))} />
+        <EntitySelect compact size="full" aria-label="店舗" noun="店舗" valuePrefix="店舗：" value={selectedStoreId} onChange={next => { if (next !== selectedStoreId) clearApiReadCache(); setSelectedStoreId(next) }} options={snapshot.stores.map(item => ({ value: item.id, label: item.name }))} />
       </SaveErrorField>
     </span>
   ) : null
@@ -297,6 +299,7 @@ export default function RestaurantShell({ initialStoreId = '', boardId, title, d
       <div className={`${styles.body} ${layout === 'ledgerTight' ? styles.bodyTight : ''} ${boundary ? '' : styles.bodyFlush}`}>
         {boundary ? <BoundaryBanner /> : null}
         {noticeBand}
+        {!ctx ? pendingContent : null}
         {content}
       </div>
     </div>

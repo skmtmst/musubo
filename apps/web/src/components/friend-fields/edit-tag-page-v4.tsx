@@ -150,7 +150,7 @@ export function ArchivedTagEditor({ tag, accountId, onCancel, onSaved }: {
         <Button variant="primary" onClick={() => save()} disabled={saving || !name.trim()} busy={saving}>保存する</Button>
       </>}>
       <Notice tone="warn">
-        <p className="font-bold">このタグは保管済みです</p>
+        <p className="text-label font-bold">このタグは保管済みです</p>
         <p className="mt-1 text-xs leading-5">保管済みのタグは、あとから元に戻す機能がありません。誤字などの表示名の訂正だけできます。フォルダ・付与のしかた・マイル・連動アクションなどの設定は変更できません。</p>
       </Notice>
       {error && <Notice tone="danger">{error}</Notice>}
