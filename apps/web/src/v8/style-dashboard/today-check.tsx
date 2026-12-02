@@ -17,7 +17,7 @@ import styles from './style-dashboard.module.css'
 /*
  * 業種ダッシュボードの右の列「今日の確認」。1枚の白いカードに項目（新着予約・お支払い・業種の項目）を並べ、項目ごとに開け閉めする。
  * 閉じていても見出しの下に件数・最新の予約・要点を出す（中身が無い時は灰色の「なし」「—」）。取れない値は「—」のまま（見本の値で埋めない）。
- * 行き先（一覧・準備中の窓）は開閉とは別の押し口。通常の書く操作は書ける人だけに出す。確認済みは閲覧のみの場合も理由付きで示す。
+ * 行き先（一覧・準備中の窓）は開閉とは別の押し口。通常の書く操作と確認済みの操作は書ける人だけに出す。
  * 開き方は useTodayCheckOpen が本人・アカウント・スタイルごとに覚える。
  */
 export function TodayCheck({ cards, accountId, style, canWrite, onAction, extra, refresh, lockedReason, roleKnown = true }: {
