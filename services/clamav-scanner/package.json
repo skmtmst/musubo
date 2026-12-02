@@ -1,0 +1,16 @@
+{
+  "name": "clamav-scanner",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --config vitest.config.ts",
+    "start": "node dist/index.js",
+    "update-definitions": "node dist/updater-cli.js"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

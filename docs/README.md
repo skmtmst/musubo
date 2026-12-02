@@ -1,4 +1,5 @@
 > 文書：目的別の文書入口｜区分：今の説明｜最終確認：2026-10-19（日本時間）
+- [ClamAV スキャナーサービスの追加履歴](release-log/unreleased/clamav-scanner.md)
 - [吹き出し編集の折り返しと飲食店座席表の表示の修正履歴](release-log/unreleased/330-kenta-later-wrap-seat.md)
 - [はじめの設定とはじめにやることの権限制御の修正履歴](release-log/unreleased/332-kenta-later-recipe-gray.md)
 - [#333 の反映履歴](release-log/unreleased/333-kenta-train-1202a.md)
@@ -413,6 +414,7 @@
 - [musubo 新リポジトリへの共有検証配備の切り替え準備](deploy/musubo-staging-cutover.md) — 旧経路の停止措置と残る切り替え手順、確認 2026-11-07。
 
 - [開発ガイド](development.md)
+- [ClamAV スキャナーサービス](../services/clamav-scanner/README.md) — 写真の安全確認向け外部検査 HTTP アダプターと定義更新の入口（説明、確認日：2026-12-02）。
 - [PULL_REQUEST_TEMPLATE.md](../.github/PULL_REQUEST_TEMPLATE.md)
 - [GitHub 設定の運用メモ](../.github/README.md)
 - [Contributing to LINE Harness](../CONTRIBUTING.md)

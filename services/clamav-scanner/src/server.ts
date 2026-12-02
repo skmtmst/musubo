@@ -1,0 +1,362 @@
+import { timingSafeEqual } from 'node:crypto';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import type { ClamdClient } from './clamd-client.js';
+import type { DefinitionChecker } from './definitions.js';
+import { createJsonLogger, type SafeLogger } from './logger.js';
+
+export const DEFAULT_MAX_SCAN_BYTES = 8 * 1024 * 1024;
+export const DEFAULT_SCAN_TIMEOUT_MS = 25_000;
+
+export interface ScannerServerOptions {
+  bearerToken: string;
+  clamd: ClamdClient;
+  definitions: DefinitionChecker;
+  maxBytes?: number;
+  scanTimeoutMs?: number;
+  logger?: SafeLogger;
+  now?: () => number;
+}
+
+function constantTimeEquals(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.byteLength !== bufB.byteLength) {
+    // 長さの違いによるタイミング差を小さくするため同長のダミー比較も通す
+    timingSafeEqual(bufA, bufA);
+    return false;
+  }
+  return timingSafeEqual(bufA, bufB);
+}
+
+function verifyBearer(headerValue: string | undefined, expectedToken: string): boolean {
+  if (!headerValue || !expectedToken) return false;
+  const prefix = 'Bearer ';
+  if (!headerValue.startsWith(prefix)) return false;
+  const presented = headerValue.slice(prefix.length).trim();
+  if (!presented) return false;
+  return constantTimeEquals(presented, expectedToken);
+}
+
+function parsePositiveIntegerHeader(value: string | string[] | undefined): number | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const parsed = Number.parseInt(trimmed, 10);
+  if (!Number.isSafeInteger(parsed) || parsed < 1) return null;
+  return parsed;
+}
+
+function normalizeMime(value: string | string[] | undefined): string | null {
+  if (typeof value !== 'string') return null;
+  const base = value.split(';', 1)[0]?.trim().toLowerCase() ?? '';
+  return base.length > 0 ? base : null;
+}
+
+function sendJson(res: ServerResponse, status: number, body: Record<string, unknown>): void {
+  if (res.writableEnded) return;
+  const payload = JSON.stringify(body);
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'content-length': String(Buffer.byteLength(payload)),
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+  });
+  res.end(payload);
+}
+
+type ReadBodyResult =
+  | { ok: true; bytes: Uint8Array }
+  | { ok: false; code: 'too_large' | 'read_aborted' };
+
+function readBoundedBody(req: IncomingMessage, maxBytes: number): Promise<ReadBodyResult> {
+  return new Promise((resolve) => {
+    const chunks: Buffer[] = [];
+    let total = 0;
+    let settled = false;
+    const finish = (result: ReadBodyResult) => {
+      if (settled) return;
+      settled = true;
+      resolve(result);
+    };
+    req.on('data', (chunk: Buffer | string) => {
+      if (settled) return;
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      total += buf.byteLength;
+      if (total > maxBytes) {
+        chunks.length = 0;
+        req.resume();
+        finish({ ok: false, code: 'too_large' });
+        return;
+      }
+      chunks.push(buf);
+    });
+    req.once('end', () => {
+      if (settled) return;
+      finish({ ok: true, bytes: Buffer.concat(chunks, total) });
+    });
+    req.once('aborted', () => {
+      chunks.length = 0;
+      finish({ ok: false, code: 'read_aborted' });
+    });
+    req.once('error', () => {
+      chunks.length = 0;
+      finish({ ok: false, code: 'read_aborted' });
+    });
+  });
+}
+
+function pathnameOf(rawUrl: string | undefined): string {
+  if (!rawUrl) return '/';
+  const queryIndex = rawUrl.indexOf('?');
+  return queryIndex >= 0 ? rawUrl.slice(0, queryIndex) : rawUrl;
+}
+
+export function createScannerServer(options: ScannerServerOptions): Server {
+  const maxBytes = options.maxBytes ?? DEFAULT_MAX_SCAN_BYTES;
+  const scanTimeoutMs = options.scanTimeoutMs ?? DEFAULT_SCAN_TIMEOUT_MS;
+  const logger = options.logger ?? createJsonLogger();
+  const now = options.now ?? (() => Date.now());
+
+  return createServer(async (req, res) => {
+    const startedAt = now();
+    const path = pathnameOf(req.url);
+    const method = req.method ?? 'GET';
+
+    if (path === '/healthz') {
+      if (method !== 'GET') {
+        sendJson(res, 405, { error: 'method_not_allowed' });
+        return;
+      }
+      sendJson(res, 200, { status: 'ok' });
+      return;
+    }
+
+    if (path === '/readyz') {
+      if (method !== 'GET') {
+        sendJson(res, 405, { error: 'method_not_allowed' });
+        return;
+      }
+      const [alive, defs] = await Promise.all([
+        options.clamd.ping(2000),
+        options.definitions.check(now()),
+      ]);
+      if (!alive || !defs.fresh) {
+        sendJson(res, 503, {
+          status: 'not_ready',
+          clamd: alive ? 'ok' : 'unavailable',
+          definitions: defs.fresh ? 'fresh' : defs.reason,
+        });
+        return;
+      }
+      sendJson(res, 200, {
+        status: 'ready',
+        definitionAgeSeconds: Math.round(defs.ageSeconds),
+      });
+      return;
+    }
+
+    if (path !== '/scan') {
+      sendJson(res, 404, { error: 'not_found' });
+      return;
+    }
+
+    if (method !== 'POST') {
+      sendJson(res, 405, { error: 'method_not_allowed' });
+      return;
+    }
+
+    if (!verifyBearer(req.headers.authorization, options.bearerToken)) {
+      req.resume();
+      logger.log({
+        severity: 'WARNING',
+        event: 'scan_rejected',
+        httpStatus: 401,
+        verdict: 'error',
+        durationMs: now() - startedAt,
+        reason: 'unauthorized',
+      });
+      sendJson(res, 401, { error: 'unauthorized' });
+      return;
+    }
+
+    const declaredSize = parsePositiveIntegerHeader(req.headers['x-file-scan-size']);
+    if (declaredSize === null) {
+      req.resume();
+      logger.log({
+        severity: 'WARNING',
+        event: 'scan_rejected',
+        httpStatus: 400,
+        verdict: 'error',
+        durationMs: now() - startedAt,
+        reason: 'invalid_size_header',
+      });
+      sendJson(res, 400, { error: 'invalid_size_header' });
+      return;
+    }
+
+    if (declaredSize > maxBytes) {
+      req.resume();
+      logger.log({
+        severity: 'WARNING',
+        event: 'scan_rejected',
+        httpStatus: 413,
+        verdict: 'error',
+        durationMs: now() - startedAt,
+        bytes: declaredSize,
+        reason: 'payload_too_large',
+      });
+      sendJson(res, 413, { error: 'payload_too_large' });
+      return;
+    }
+
+    const contentLengthHeader = req.headers['content-length'];
+    if (contentLengthHeader !== undefined) {
+      const contentLength = parsePositiveIntegerHeader(contentLengthHeader);
+      if (contentLength === null) {
+        req.resume();
+        sendJson(res, 400, { error: 'invalid_content_length' });
+        return;
+      }
+      if (contentLength > maxBytes) {
+        req.resume();
+        sendJson(res, 413, { error: 'payload_too_large' });
+        return;
+      }
+      if (contentLength !== declaredSize) {
+        req.resume();
+        logger.log({
+          severity: 'WARNING',
+          event: 'scan_rejected',
+          httpStatus: 400,
+          verdict: 'error',
+          durationMs: now() - startedAt,
+          reason: 'size_mismatch',
+        });
+        sendJson(res, 400, { error: 'size_mismatch' });
+        return;
+      }
+    }
+
+    const headerMime = normalizeMime(req.headers['x-file-scan-mime']);
+    const contentType = normalizeMime(req.headers['content-type']);
+    if (headerMime && contentType && headerMime !== contentType) {
+      req.resume();
+      logger.log({
+        severity: 'WARNING',
+        event: 'scan_rejected',
+        httpStatus: 400,
+        verdict: 'error',
+        durationMs: now() - startedAt,
+        reason: 'mime_mismatch',
+      });
+      sendJson(res, 400, { error: 'mime_mismatch' });
+      return;
+    }
+
+    const bodyResult = await readBoundedBody(req, maxBytes);
+    if (!bodyResult.ok) {
+      const status = bodyResult.code === 'too_large' ? 413 : 400;
+      logger.log({
+        severity: 'WARNING',
+        event: 'scan_rejected',
+        httpStatus: status,
+        verdict: 'error',
+        durationMs: now() - startedAt,
+        reason: bodyResult.code,
+      });
+      sendJson(res, status, { error: bodyResult.code });
+      return;
+    }
+
+    const payload = bodyResult.bytes;
+    try {
+      if (payload.byteLength === 0 || payload.byteLength !== declaredSize) {
+        logger.log({
+          severity: 'WARNING',
+          event: 'scan_rejected',
+          httpStatus: 400,
+          verdict: 'error',
+          durationMs: now() - startedAt,
+          bytes: payload.byteLength,
+          reason: 'size_mismatch',
+        });
+        sendJson(res, 400, { error: 'size_mismatch' });
+        return;
+      }
+
+      const defs = await options.definitions.check(now());
+      if (!defs.fresh) {
+        logger.log({
+          severity: 'ERROR',
+          event: 'scan_unavailable',
+          httpStatus: 503,
+          verdict: 'error',
+          durationMs: now() - startedAt,
+          definitionAgeSeconds: defs.ageSeconds,
+          reason: defs.reason,
+        });
+        sendJson(res, 503, { error: defs.reason });
+        return;
+      }
+
+      const scanResult = await options.clamd.scanBuffer(payload, scanTimeoutMs);
+      if (scanResult.status === 'clean') {
+        logger.log({
+          severity: 'INFO',
+          event: 'scan_completed',
+          httpStatus: 200,
+          verdict: 'clean',
+          durationMs: now() - startedAt,
+          definitionAgeSeconds: defs.ageSeconds,
+          bytes: payload.byteLength,
+        });
+        sendJson(res, 200, { verdict: 'clean' });
+        return;
+      }
+
+      if (scanResult.status === 'infected') {
+        logger.log({
+          severity: 'WARNING',
+          event: 'scan_completed',
+          httpStatus: 200,
+          verdict: 'quarantined',
+          durationMs: now() - startedAt,
+          definitionAgeSeconds: defs.ageSeconds,
+          bytes: payload.byteLength,
+        });
+        sendJson(res, 200, { verdict: 'quarantined' });
+        return;
+      }
+
+      if (scanResult.status === 'timeout') {
+        logger.log({
+          severity: 'ERROR',
+          event: 'scan_failed',
+          httpStatus: 504,
+          verdict: 'error',
+          durationMs: now() - startedAt,
+          definitionAgeSeconds: defs.ageSeconds,
+          bytes: payload.byteLength,
+          reason: 'scan_timeout',
+        });
+        sendJson(res, 504, { error: 'scan_timeout' });
+        return;
+      }
+
+      logger.log({
+        severity: 'ERROR',
+        event: 'scan_failed',
+        httpStatus: 503,
+        verdict: 'error',
+        durationMs: now() - startedAt,
+        definitionAgeSeconds: defs.ageSeconds,
+        bytes: payload.byteLength,
+        reason: scanResult.reason,
+      });
+      sendJson(res, 503, { error: 'scan_failed' });
+    } finally {
+      // メモリ上の画像バイト列を処理完了・中断時に即時消去する
+      payload.fill(0);
+    }
+  });
+}
