@@ -78,6 +78,16 @@ export type NenColumnCreateInput = {
   sourceColumnId?: string | null
 }
 
+export type NenColumnUpdateInput = {
+  title: string
+  category?: string
+  excerpt?: string
+  articleUrl: string
+  imageUrl?: string | null
+  publishedAt?: string | null
+  expectedUpdatedAt: string
+}
+
 export type NenPetProfile = {
   id: string
   friendId: string

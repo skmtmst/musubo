@@ -50,9 +50,28 @@ type ValidationResult =
   | { ok: true; value: NenColumnCreateInput }
   | { ok: false; error: Exclude<NenColumnCreateError, 'payload_too_large'> };
 
+export type NenColumnUpdateInput = {
+  title: string;
+  category: string | null;
+  excerpt: string;
+  articleUrl: string;
+  imageUrl: string | null;
+  publishedAt: string | null;
+  slug: string;
+  expectedUpdatedAt: string;
+};
+
+type UpdateValidationResult =
+  | { ok: true; value: NenColumnUpdateInput }
+  | { ok: false; error: Exclude<NenColumnCreateError, 'payload_too_large'> };
+
 const CREATE_KEYS = new Set([
   'title', 'category', 'excerpt', 'articleUrl', 'imageUrl', 'publishedAt',
   'targetMode', 'targetTagId', 'scheduledAt', 'completionEventName', 'completionTagId', 'sourceColumnId',
+]);
+
+const UPDATE_KEYS = new Set([
+  'title', 'category', 'excerpt', 'articleUrl', 'imageUrl', 'publishedAt', 'expectedUpdatedAt',
 ]);
 
 /**
@@ -245,6 +264,35 @@ export function validateNenColumnCreateBody(body: Record<string, unknown>): Vali
       completionEventName,
       completionTagId,
       sourceColumnId,
+    },
+  };
+}
+
+export function validateNenColumnUpdateBody(body: Record<string, unknown>): UpdateValidationResult {
+  if (Object.keys(body).some((key) => !UPDATE_KEYS.has(key))) {
+    return { ok: false, error: 'request_invalid' };
+  }
+  const expectedUpdatedAt = typeof body.expectedUpdatedAt === 'string' && body.expectedUpdatedAt.trim()
+    ? body.expectedUpdatedAt.trim()
+    : null;
+  if (!expectedUpdatedAt) {
+    return { ok: false, error: 'request_invalid' };
+  }
+  const baseBody = { ...body };
+  delete baseBody.expectedUpdatedAt;
+  const validated = validateNenColumnCreateBody(baseBody);
+  if (!validated.ok) return validated;
+  return {
+    ok: true,
+    value: {
+      title: validated.value.title,
+      category: validated.value.category,
+      excerpt: validated.value.excerpt,
+      articleUrl: validated.value.articleUrl,
+      imageUrl: validated.value.imageUrl,
+      publishedAt: validated.value.publishedAt,
+      slug: validated.value.slug,
+      expectedUpdatedAt,
     },
   };
 }

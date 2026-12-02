@@ -16,6 +16,7 @@ import {
   type NenCampaignSetting,
   type NenColumn,
   type NenColumnMetrics,
+  type NenColumnUpdateInput,
   type NenDeliveryDetail,
   type NenDeliveryList,
   type NenFlowMetrics,
@@ -364,7 +365,36 @@ export default function NenCampaignsPage() {
    * キーは複製元ごとに持ち回り、成功したら捨てる（次の複製は別の試行）。
    */
   const [duplicatingColumnId, setDuplicatingColumnId] = useState<string | null>(null)
+  const [updatingColumnId, setUpdatingColumnId] = useState<string | null>(null)
+  const [deletingColumnId, setDeletingColumnId] = useState<string | null>(null)
   const duplicateKeysRef = useRef<Record<string, string>>({})
+  const updateColumn = async (column: NenColumn, input: NenColumnUpdateInput) => {
+    if (!selectedAccountId) return
+    setUpdatingColumnId(column.id); setNotice(null)
+    try {
+      const result = await api.nenCampaigns.updateColumn(selectedAccountId, column.id, input)
+      if (!result.success) throw new Error('update_failed')
+      setColumns((current) => current.map((item) => item.id === column.id ? result.data : item))
+      if (selectedColumnId === column.id) setIntroDraft(result.data.introText)
+      setNotice({ tone: 'success', text: `「${result.data.title}」を保存しました。` })
+    } finally { setUpdatingColumnId(null) }
+  }
+  const deleteColumn = async (column: NenColumn) => {
+    if (!selectedAccountId || deletingColumnId) return false
+    setDeletingColumnId(column.id); setNotice(null)
+    try {
+      const result = await api.nenCampaigns.deleteColumn(selectedAccountId, column.id)
+      if (!result.success) throw new Error('delete_failed')
+      setColumns((current) => current.filter((item) => item.id !== column.id))
+      setColumnsTotal((current) => current == null ? null : Math.max(0, current - 1))
+      if (selectedColumnId === column.id) setSelectedColumnId(null)
+      setNotice({ tone: 'success', text: `「${column.title}」を削除しました。` })
+      return true
+    } catch (caught) {
+      setNotice({ tone: 'error', text: describeApiFailure(caught, 'コラムの削除', { forbidden: 'コラムを削除する権限がありません。権限を確認してください。' }) })
+      return false
+    } finally { setDeletingColumnId(null) }
+  }
   const duplicateColumn = async (column: NenColumn) => {
     if (!selectedAccountId || duplicatingColumnId) return
     setDuplicatingColumnId(column.id)
@@ -526,7 +556,10 @@ export default function NenCampaignsPage() {
         introDraft={introDraft} onIntroChange={setIntroDraft} onSaveIntro={(column) => void saveColumnMessage(column)} savingColumnId={savingColumnId}
         onPreviewColumn={(column) => api.nenCampaigns.previewColumnDelivery(selectedAccountId!, column.id).then(result => { if (!result.success) throw new Error(result.error); return result.data })}
         onDeliverColumn={(column, scheduledAt, confirmation) => deliverColumn(column, scheduledAt, confirmation)}
-        onDuplicateColumn={(column) => void duplicateColumn(column)} duplicatingColumnId={duplicatingColumnId} onTestColumn={(column) => void testColumn(column)}
+        onDuplicateColumn={(column) => void duplicateColumn(column)} duplicatingColumnId={duplicatingColumnId}
+        onUpdateColumn={updateColumn} updatingColumnId={updatingColumnId}
+        onDeleteColumn={deleteColumn} deletingColumnId={deletingColumnId}
+        onTestColumn={(column) => void testColumn(column)}
         onShowDelivery={(id) => void showDelivery(id)} onRetryDelivery={(id, version, reason) => void retryDelivery(id, version, reason)}
         onChangeDeliveryView={(status, cursor, q) => void changeDeliveryView(status, cursor, q)}
       />

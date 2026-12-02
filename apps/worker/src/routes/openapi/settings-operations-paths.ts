@@ -5,9 +5,8 @@ export const settingsOperationsPaths = {
       tags: ['Settings'], summary: '店舗のSNS契約枠・請求段・接続件数・Google主連携を読む',
       parameters: [{ name: 'lineAccountId', in: 'query', required: true, schema: { type: 'string' } }],
       responses: {
-        '200': { description: '契約枠、サーバー確認済み請求段、接続件数、主連携と版' },
+        '200': { description: '契約枠、サーバー確認済み請求段、接続件数、主連携と版。契約枠が未登録なら data は null' },
         '403': { description: 'owner/admin以外、またはLINEアカウントの権限なし' },
-        '404': { description: '契約枠が未登録' },
       },
     },
   },

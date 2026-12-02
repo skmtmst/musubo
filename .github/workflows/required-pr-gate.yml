@@ -767,6 +767,9 @@ jobs:
           V8_GUARD_BASE: http://127.0.0.1:4310
           V8_GUARD_ARTIFACT_DIR: /tmp/v8-guard/permission-navigation
         run: node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/permission-flash.test.mjs apps/web/scripts/v8-guard/permission-navigation.test.mjs
+      - name: Navigation request tracking
+        if: steps.scope.outputs.run == 'true'
+        run: node --test apps/web/scripts/v8-guard/navigation-content-ready.test.mjs
       - name: Behavior and mixed V8 browser fixtures
         if: steps.scope.outputs.run == 'true'
         env:

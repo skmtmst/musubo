@@ -92,6 +92,7 @@ const GUARDED = [
   'v8/affiliate-offer-new/create.tsx',
   'v8/affiliates/create.tsx',
   'v8/affiliates/offer-form.tsx',
+  'v8/nen-campaigns/column-edit-dialog.tsx',
   // 支払いの取り決めと紹介者名を一つの確認で保護する。
   'v8/affiliates/drawer.tsx',
   'app/analytics/reports/new/page.tsx',

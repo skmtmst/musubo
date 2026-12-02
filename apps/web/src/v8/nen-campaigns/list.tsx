@@ -1,13 +1,15 @@
 'use client'
 import { knownValue } from '@/lib/known-value'
-import { lockReason } from '@/components/shared/permission-lock'
+import { lockReason, permissionLockReason } from '@/components/shared/permission-lock'
+import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import { DetailContent, DetailField, DetailSection } from '@/components/shared/detail-content'
 
 import Toggle from '@/components/shared/toggle'
 import { useListUrlValue } from '@/components/shared/list-url-state';
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Bookmark, Check, CircleHelp, Copy, Download, History, PenLine, Send, Undo2 } from 'lucide-react';
-import type { NenCampaignSetting, NenColumn, NenColumnDeliveryPreview, NenColumnMetrics, NenDeliveryDetail, NenDeliveryList, NenFlowMetrics } from '@/lib/api';
+import type { NenCampaignSetting, NenColumn, NenColumnDeliveryPreview, NenColumnMetrics, NenColumnUpdateInput, NenDeliveryDetail, NenDeliveryList, NenFlowMetrics } from '@/lib/api';
+import { ColumnEditDialog } from './column-edit-dialog'
 import { useListItemHref } from '@/components/shared/list-navigation';
 
 
@@ -123,6 +125,10 @@ export type NenCampaignsListProps = {
   onDeliverColumn: (column: NenColumn, scheduledAt: string | undefined, confirmation: { recipientCount: number; confirmationToken: string }) => Promise<boolean | void>
   onDuplicateColumn: (column: NenColumn) => void
   duplicatingColumnId?: string | null
+  onUpdateColumn?: (column: NenColumn, input: NenColumnUpdateInput) => Promise<void>
+  updatingColumnId?: string | null
+  onDeleteColumn?: (column: NenColumn) => Promise<boolean | void>
+  deletingColumnId?: string | null
   onTestColumn: (column: NenColumn) => void
   onShowDelivery: (id: string) => void
   onRetryDelivery: (id: string, version: number, reason: string) => void
@@ -641,6 +647,11 @@ function ColumnsTab(props: NenCampaignsListProps & { canEdit: boolean }) {
   const [savedOpen, setSavedOpen] = useState(false)
   const [stopTarget, setStopTarget] = useState<{ setting: NenCampaignSetting; accountId: string; generation: number } | null>(null)
   const [stopTried, setStopTried] = useState(false)
+  const [editTarget, setEditTarget] = useState<NenColumn | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<{ column: NenColumn; accountId: string; generation: number } | null>(null)
+  const [deleteTried, setDeleteTried] = useState(false)
+  const staffRole = useStaffRole()
+  const editLockReason = usePermissionLockReason(canEdit, 'manager') ?? (!canEdit && staffRole !== null ? permissionLockReason(staffRole, false, 'manager') : undefined)
   const scope = useRef({ id: props.accountId, generation: 0 })
   if (scope.current.id !== props.accountId) scope.current = { id: props.accountId, generation: scope.current.generation + 1 }
   const renderedScope = scope.current
@@ -683,13 +694,19 @@ function ColumnsTab(props: NenCampaignsListProps & { canEdit: boolean }) {
   const filtering = query !== '' || filter !== '' || category !== ''
 
   const menuFor = (column: NenColumn): ActionMenuItem[] => canEdit ? [
+    ...(column.deliveryStatus === 'draft' ? [{ id: 'edit', label: '編集する', disabled: props.updatingColumnId === column.id || props.currentAccountData === false, disabledReason: props.currentAccountData === false ? '選択中のLINEアカウントの情報を読み直してください。' : undefined, onSelect: () => { if (renderedScope !== scope.current || !alive.current || !canEditRef.current || currentDataRef.current === false) return; setEditTarget(column) } }] : []),
     { id: 'reserve', label: 'この内容で予約する', onSelect: () => props.onSelectColumn(column.id) },
     { id: 'duplicate', label: '複製', disabled: props.duplicatingColumnId === column.id, onSelect: () => props.onDuplicateColumn(column) },
     { id: 'test', label: 'テスト送信', disabled: props.testing !== null, onSelect: () => props.onTestColumn(column) },
     { id: 'preview', label: 'LINEでの見え方', onSelect: () => setPreviewId(column.id) },
+    ...(column.deliveryStatus === 'draft' ? [{ id: 'delete', label: '削除する', tone: 'danger' as const, disabled: props.deletingColumnId === column.id || props.currentAccountData === false, disabledReason: props.currentAccountData === false ? '選択中のLINEアカウントの情報を読み直してください。' : undefined, onSelect: () => { if (!props.accountId || renderedScope !== scope.current || !alive.current || !canEditRef.current || currentDataRef.current === false) return; setDeleteTried(false); setDeleteTarget({ column, accountId: props.accountId, generation: scope.current.generation }) } }] : []),
   ] : [
-    { id: 'open', label: "配信の文面を見る", onSelect: () => props.onSelectColumn(column.id) },
+    { id: 'open', label: '配信の文面を見る', onSelect: () => props.onSelectColumn(column.id) },
     { id: 'preview', label: 'LINEでの見え方', onSelect: () => setPreviewId(column.id) },
+    ...(column.deliveryStatus === 'draft' ? [
+      { id: 'edit', label: '編集する', lockedReason: editLockReason, disabled: !editLockReason },
+      { id: 'delete', label: '削除する', tone: 'danger' as const, lockedReason: editLockReason, disabled: !editLockReason },
+    ] : []),
   ]
 
   return (
@@ -795,10 +812,32 @@ function ColumnsTab(props: NenCampaignsListProps & { canEdit: boolean }) {
               />
             </div>
           ) : null}
-          <p className={styles.hint}>{canEdit ? '行の「…」から この内容で予約する・複製・テスト送信。' : '行の「…」から 中身を見る。'}</p>
+          <p className={styles.hint}>{canEdit ? '行の「…」から 編集する・この内容で予約する・複製・テスト送信・削除する。' : '行の「…」から 中身を見る。'}</p>
         </>
       )}
       <SelectedColumn {...props} />
+      <ColumnEditDialog
+        column={canEdit && renderedScope === scope.current ? editTarget : null}
+        busy={Boolean(editTarget && props.updatingColumnId === editTarget.id)}
+        onCancel={() => setEditTarget(null)}
+        onSave={async (column, input) => { if (props.onUpdateColumn) await props.onUpdateColumn(column, input) }}
+      />
+      <ConfirmDialog
+        open={deleteTarget !== null && deleteTarget.generation === scope.current.generation}
+        deleteName={deleteTarget?.column.title}
+        title="下書きを削除しますか？"
+        description="この下書きコラムを削除します。削除すると元に戻せません。"
+        destructive
+        confirmVariant="danger"
+        busy={Boolean(deleteTarget && props.deletingColumnId === deleteTarget.column.id)}
+        busyLabel="削除しています…"
+        error={deleteTried && props.notice?.tone === 'error' ? props.notice.text : undefined}
+        onCancel={() => setDeleteTarget(null)}
+        onSuccess={() => setDeleteTarget(null)}
+        onConfirm={() => { if (!deleteTarget || !alive.current || !canEditRef.current || currentDataRef.current === false || deleteTarget.generation !== scope.current.generation) return; setDeleteTried(true); return props.onDeleteColumn?.(deleteTarget.column) }}
+      >
+        {deleteTarget ? <OperationTargetSummary accounts={[{ id: deleteTarget.accountId }]} /> : null}
+      </ConfirmDialog>
       <ConfirmDialog open={stopTarget !== null && stopTarget.generation === scope.current.generation} title="コラム配信を止めますか？" description="止めるとコラムの配信を送れません。すでに送った配信は取り消されません。" confirmLabel="止める" destructive busy={Boolean(stopTarget && props.saving === stopTarget.setting.campaignKey)} error={stopTried && props.notice?.tone === 'error' ? props.notice.text : undefined} onCancel={() => setStopTarget(null)} onSuccess={() => setStopTarget(null)} onConfirm={() => { if (!stopTarget || !alive.current || !canEditRef.current || currentDataRef.current === false || stopTarget.generation !== scope.current.generation) return; setStopTried(true); return props.onToggleSetting(stopTarget.setting) }}>{stopTarget ? <OperationTargetSummary accounts={[{ id: stopTarget.accountId }]} /> : null}</ConfirmDialog>
       <Dialog open={previewColumn !== null} title="コラムのLINEでの見え方" onCancel={() => setPreviewId(null)}>
         {previewColumn ? <ColumnPreview column={previewColumn} introText={props.selectedColumnId === previewColumn.id ? props.introDraft : previewColumn.introText} buttonLabel={columnSetting?.buttonLabel ?? 'コラムを読む'} /> : null}

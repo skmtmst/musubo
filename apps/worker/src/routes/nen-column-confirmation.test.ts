@@ -104,11 +104,11 @@ describe('コラム配信の確認', () => {
     try { await processNenDeliveries(testDb.db,{proxyBaseUrl:'https://proxy.invalid',defaultAccessToken:'fake',now:new Date('2030-01-01T03:00:00Z'),proxyDispatch:async(request:Request)=>{recipients.push((await request.json() as {to:string}).to);return new Response('{}',{status:200});}}); } finally { spy.mockRestore(); }
     expect(restored).toBe(true);expect(recipients).toEqual(['U-a']);
   });
-  it('確認後にコラムが消えたら409で止める', async () => {
+  it('確認後にコラムが消えたら404で止める', async () => {
     const data = await (await preview()).json() as { data: { recipientCount: number; confirmationToken: string } };
     testDb.raw.prepare("DELETE FROM nen_columns WHERE id='column-1'").run();
     const response=await deliver({accountId:'account-a',...data.data});
-    expect(response.status).toBe(409);expect(await response.json()).toMatchObject({data:{recipientCount:null}});
+    expect(response.status).toBe(404);expect(await response.json()).toMatchObject({success:false,code:'column_not_found'});
     expect(testDb.raw.prepare('SELECT COUNT(*) AS n FROM nen_delivery_jobs').get()).toEqual({n:0});
   });
   it('確認後に配信が停止されたら現在人数を返す', async () => {

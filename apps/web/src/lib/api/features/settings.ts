@@ -132,11 +132,11 @@ export const settingsMethods = {
   },
   /**
    * 設定 › SNS 連携の口（契約枠・主連携・請求の段）。形は `apps/worker/src/routes/sns-connections.ts`。
-   * 契約枠の記録が無い LINEアカウントでは 404 が返る。画面はその場合だけ今までの既定値へ戻す。
+   * 契約枠の記録が無い LINEアカウントでは data が null。
    */
   snsConnections: {
     get: (accountId: string) =>
-      fetchApi<ApiResponse<import('@line-crm/shared').SnsConnectionPorts>>(
+      fetchApi<ApiResponse<import('@line-crm/shared').SnsConnectionPorts | null>>(
         `/api/settings/sns/connections?${new URLSearchParams({ lineAccountId: accountId })}`,
       ),
     /** 主連携を切り替える。版が合わなければ 409（画面は読み直す）。 */

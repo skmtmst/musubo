@@ -544,6 +544,7 @@ export type {
   NenCampaignAfterAction,
   NenColumn,
   NenColumnCreateInput,
+  NenColumnUpdateInput,
   NenColumnDeliveryPreview,
   NenPetProfile,
   NenUnavailableMetric,
