@@ -178,7 +178,11 @@ describe('稼働中の定義同期と clamd 再読込', () => {
 
     const res = await reloader.syncNow();
     expect(res).toEqual({ ok: false, reason: 'clamd_reload_timeout' });
-    expect(reloader.getSyncState()).toEqual({ ok: false, reason: 'clamd_reload_timeout' });
+    expect(reloader.getSyncState()).toEqual({
+      ok: false,
+      generation: 1,
+      reason: 'clamd_reload_timeout',
+    });
   });
 
   test('ミラー整合性失敗時は旧定義が期限内でも HTTP を 503 にし、ミラー復旧で 200 に戻る', async () => {
@@ -265,7 +269,11 @@ describe('稼働中の定義同期と clamd 再読込', () => {
       });
 
     // 初回同期の完了前は手元の dbDir・clamd が整っていても未同期（503）で止める
-    expect(reloader.getSyncState()).toEqual({ ok: false, reason: 'definitions_sync_pending' });
+    expect(reloader.getSyncState()).toEqual({
+      ok: false,
+      generation: 0,
+      reason: 'definitions_sync_pending',
+    });
     const pendingReady = await fetch(`${baseUrl}/readyz`);
     expect(pendingReady.status).toBe(503);
     expect(await pendingReady.json()).toEqual({
@@ -572,6 +580,135 @@ describe('稼働中の定義同期と clamd 再読込', () => {
 
     releaseSecondReload();
     expect((await secondSyncPromise).ok).toBe(true);
+    expect((await fetch(`${baseUrl}/readyz`)).status).toBe(200);
+  });
+
+  test('同期開始の瞬間（ミラー取得前）に保留 503 へ移り世代が進み、完了で 200 に戻る', async () => {
+    const mirrorDir = await makeTempDir();
+    const dbDir = await makeTempDir();
+    const nowSeconds = 1_796_200_000;
+    const publisher = createDirectoryMirrorPublisher(mirrorDir);
+    const token = 'synthetic-reloader-syncstart-token-0123456789abc';
+
+    const s1 = await makeTempDir();
+    await runDefinitionUpdate({
+      stagingDir: s1,
+      now: () => nowSeconds * 1000,
+      logger: createJsonLogger(() => {}),
+      runner: {
+        run: async (dir) => {
+          await writeSyntheticDbDir(dir, {
+            mainIssuedAtSeconds: nowSeconds - 86_400,
+            dailyIssuedAtSeconds: nowSeconds - 600,
+            mainVersion: 63,
+            dailyVersion: 27700,
+            bytecodeVersion: 339,
+          });
+        },
+      },
+      publisher,
+    });
+
+    let loadedDaily = 0;
+    let loadedBundle = '';
+    const clamd: ClamdClient = {
+      ping: async () => true,
+      version: async () => ({
+        ok: true,
+        engineVersion: '1.4.6',
+        dailyVersion: loadedDaily,
+        issuedAtMs: nowSeconds * 1000,
+      }),
+      reload: async () => {
+        const checked = await createFileSystemDefinitionChecker({ dbDir }).check(nowSeconds * 1000);
+        if (checked.fresh) {
+          loadedDaily = checked.dailyVersion;
+          loadedBundle = checked.bundleId;
+        }
+        return true;
+      },
+      probeCanary: async (bundleId) => bundleId === loadedBundle,
+      scanBuffer: async () => ({ status: 'clean' }),
+    };
+
+    let holdNextMirrorSync = false;
+    let notifyMirrorSyncStarted!: () => void;
+    const mirrorSyncStarted = new Promise<void>((resolve) => {
+      notifyMirrorSyncStarted = resolve;
+    });
+    let releaseMirrorSync!: () => void;
+    const mirrorSyncReleased = new Promise<void>((resolve) => {
+      releaseMirrorSync = resolve;
+    });
+
+    const reloader = createDefinitionReloader({
+      mirrorSourceDir: mirrorDir,
+      dbDir,
+      clamd,
+      now: () => nowSeconds * 1000,
+      pollIntervalMs: 10,
+      reloadTimeoutMs: 1000,
+      logger: createJsonLogger(() => {}),
+      onBeforeSyncMirror: async () => {
+        if (holdNextMirrorSync) {
+          notifyMirrorSyncStarted();
+          await mirrorSyncReleased;
+        }
+      },
+    });
+    const server = createScannerServer({
+      bearerToken: token,
+      clamd,
+      definitions: createFileSystemDefinitionChecker({ dbDir }),
+      syncStatus: reloader,
+      now: () => nowSeconds * 1000,
+      logger: createJsonLogger(() => {}),
+    });
+    runningServers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    const baseUrl = `http://127.0.0.1:${port}`;
+    const png = makeSyntheticPng();
+
+    // 初回同期成功 → generation=1, readyz/scan とも 200
+    expect((await reloader.syncNow()).ok).toBe(true);
+    expect(reloader.getSyncState()).toMatchObject({ ok: true, generation: 1 });
+    expect((await fetch(`${baseUrl}/readyz`)).status).toBe(200);
+
+    // 2 回目の同期を開始した瞬間（ミラー読み取り開始前）に保留状態（503）かつ generation=2 になること
+    holdNextMirrorSync = true;
+    const secondSync = reloader.syncNow();
+    expect(reloader.getSyncState()).toEqual({
+      ok: false,
+      generation: 2,
+      reason: 'definitions_syncing',
+    });
+    await mirrorSyncStarted;
+
+    const readyDuringSync = await fetch(`${baseUrl}/readyz`);
+    expect(readyDuringSync.status).toBe(503);
+    expect(await readyDuringSync.json()).toEqual({
+      status: 'not_ready',
+      clamd: 'ok',
+      definitions: 'definitions_syncing',
+    });
+
+    const scanDuringSync = await fetch(`${baseUrl}/scan`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${token}`,
+        'content-type': 'image/png',
+        'x-file-scan-mime': 'image/png',
+        'x-file-scan-size': String(png.byteLength),
+      },
+      body: Buffer.from(png),
+    });
+    expect(scanDuringSync.status).toBe(503);
+    expect(await scanDuringSync.json()).toEqual({ error: 'definitions_syncing' });
+
+    releaseMirrorSync();
+    expect((await secondSync).ok).toBe(true);
+    expect(reloader.getSyncState()).toMatchObject({ ok: true, generation: 2 });
     expect((await fetch(`${baseUrl}/readyz`)).status).toBe(200);
   });
 });

@@ -467,7 +467,7 @@ describe('スキャナー HTTP サーバー', () => {
   });
 
   test('ミラー同期失敗が継続している間は旧定義が期限内でも readyz・scan を 503 にし、復旧で 200 に戻る', async () => {
-    let state: DefinitionSyncState = { ok: false, reason: 'mirror_source_missing' };
+    let state: DefinitionSyncState = { ok: false, generation: 1, reason: 'mirror_source_missing' };
     const { baseUrl } = await bootTestServer({ syncState: () => state });
     const png = makeSyntheticPng();
     const postPng = () =>
@@ -493,7 +493,7 @@ describe('スキャナー HTTP サーバー', () => {
     expect(failedScan.status).toBe(503);
     expect(await failedScan.json()).toEqual({ error: 'mirror_source_missing' });
 
-    state = { ok: true };
+    state = { ok: true, generation: 2, bundleId: DEFAULT_BUNDLE_ID };
     expect((await fetch(`${baseUrl}/readyz`)).status).toBe(200);
     const recoveredScan = await postPng();
     expect(recoveredScan.status).toBe(200);
@@ -501,12 +501,12 @@ describe('スキャナー HTTP サーバー', () => {
   });
 
   test('スキャン実行中に同期失敗が判明した場合、clean 応答直前の再確認で 503（fail-closed）にする', async () => {
-    let state: DefinitionSyncState = { ok: true, bundleId: DEFAULT_BUNDLE_ID };
+    let state: DefinitionSyncState = { ok: true, generation: 1, bundleId: DEFAULT_BUNDLE_ID };
     const { baseUrl } = await bootTestServer({
       syncState: () => state,
       clamdResult: async () => {
         // スキャン開始時は正常だったが、スキャン中に同期失敗へ遷移したケース
-        state = { ok: false, reason: 'mirror_checksum_mismatch' };
+        state = { ok: false, generation: 2, reason: 'mirror_checksum_mismatch' };
         return { status: 'clean' };
       },
     });
@@ -560,7 +560,7 @@ describe('スキャナー HTTP サーバー', () => {
         }),
       },
       syncStatus: {
-        getSyncState: () => ({ ok: true, bundleId: activeBundleId }),
+        getSyncState: () => ({ ok: true, generation: 1, bundleId: activeBundleId }),
       },
       logger: createJsonLogger(() => {}),
     });
@@ -581,5 +581,148 @@ describe('スキャナー HTTP サーバー', () => {
     });
     expect(res.status).toBe(503);
     expect(await res.json()).toEqual({ error: 'definitions_changed_during_scan' });
+  });
+
+  test('readyz の確認中に新しい同期が始まった・世代が進んだ場合は 200 にせず 503 にする', async () => {
+    let mode: 'start_syncing' | 'advance_generation' = 'start_syncing';
+    let state: DefinitionSyncState = { ok: true, generation: 1, bundleId: DEFAULT_BUNDLE_ID };
+
+    const server = createScannerServer({
+      bearerToken: TEST_TOKEN,
+      clamd: {
+        ping: async () => {
+          if (mode === 'start_syncing') {
+            state = { ok: false, generation: 2, reason: 'definitions_syncing' };
+          } else {
+            state = { ok: true, generation: 3, bundleId: DEFAULT_BUNDLE_ID };
+          }
+          return true;
+        },
+        version: async () => ({
+          ok: true,
+          engineVersion: '1.4.6',
+          dailyVersion: 27500,
+          issuedAtMs: Date.now() - 600_000,
+        }),
+        reload: async () => true,
+        probeCanary: async (bundleId) => bundleId === DEFAULT_BUNDLE_ID,
+        scanBuffer: async () => ({ status: 'clean' }),
+      },
+      definitions: {
+        check: async () => ({
+          fresh: true,
+          issuedAtMs: Date.now() - 600_000,
+          ageSeconds: 600,
+          mainVersion: 63,
+          dailyVersion: 27500,
+          bytecodeVersion: 339,
+          bundleId: DEFAULT_BUNDLE_ID,
+        }),
+      },
+      syncStatus: { getSyncState: () => state },
+      logger: createJsonLogger(() => {}),
+    });
+    runningServers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+
+    // 確認中に新しい同期が開始されて保留中になったケース
+    mode = 'start_syncing';
+    state = { ok: true, generation: 1, bundleId: DEFAULT_BUNDLE_ID };
+    const r1 = await fetch(`http://127.0.0.1:${port}/readyz`);
+    expect(r1.status).toBe(503);
+    expect(await r1.json()).toEqual({
+      status: 'not_ready',
+      clamd: 'ok',
+      definitions: 'definitions_syncing',
+    });
+
+    // 確認中に新しい同期が開始〜完了して世代だけ進んだケース
+    mode = 'advance_generation';
+    state = { ok: true, generation: 2, bundleId: DEFAULT_BUNDLE_ID };
+    const r2 = await fetch(`http://127.0.0.1:${port}/readyz`);
+    expect(r2.status).toBe(503);
+    expect(await r2.json()).toEqual({
+      status: 'not_ready',
+      clamd: 'ok',
+      definitions: 'definitions_sync_changed',
+    });
+  });
+
+  test('scan の応答前再確認中に新しい同期が始まった・世代が進んだ場合は clean にせず 503 にする', async () => {
+    let mode: 'start_syncing' | 'advance_generation' = 'start_syncing';
+    let state: DefinitionSyncState = { ok: true, generation: 1, bundleId: DEFAULT_BUNDLE_ID };
+    let probeCalls = 0;
+
+    const server = createScannerServer({
+      bearerToken: TEST_TOKEN,
+      clamd: {
+        ping: async () => true,
+        version: async () => ({
+          ok: true,
+          engineVersion: '1.4.6',
+          dailyVersion: 27500,
+          issuedAtMs: Date.now() - 600_000,
+        }),
+        reload: async () => true,
+        probeCanary: async (bundleId) => {
+          probeCalls += 1;
+          // 1 回目はスキャン前検証、2 回目は clean 応答直前の再確認
+          if (probeCalls === 2) {
+            if (mode === 'start_syncing') {
+              state = { ok: false, generation: state.generation + 1, reason: 'definitions_syncing' };
+            } else {
+              state = { ok: true, generation: state.generation + 1, bundleId: DEFAULT_BUNDLE_ID };
+            }
+          }
+          return bundleId === DEFAULT_BUNDLE_ID;
+        },
+        scanBuffer: async () => ({ status: 'clean' }),
+      },
+      definitions: {
+        check: async () => ({
+          fresh: true,
+          issuedAtMs: Date.now() - 600_000,
+          ageSeconds: 600,
+          mainVersion: 63,
+          dailyVersion: 27500,
+          bytecodeVersion: 339,
+          bundleId: DEFAULT_BUNDLE_ID,
+        }),
+      },
+      syncStatus: { getSyncState: () => state },
+      logger: createJsonLogger(() => {}),
+    });
+    runningServers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    const png = makeSyntheticPng();
+    const postPng = () =>
+      fetch(`http://127.0.0.1:${port}/scan`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${TEST_TOKEN}`,
+          'content-type': 'image/png',
+          'x-file-scan-mime': 'image/png',
+          'x-file-scan-size': String(png.byteLength),
+        },
+        body: Buffer.from(png),
+      });
+
+    // 再確認中に同期開始して保留中になったケース
+    mode = 'start_syncing';
+    probeCalls = 0;
+    state = { ok: true, generation: 1, bundleId: DEFAULT_BUNDLE_ID };
+    const s1 = await postPng();
+    expect(s1.status).toBe(503);
+    expect(await s1.json()).toEqual({ error: 'definitions_syncing' });
+
+    // 再確認中に同期開始〜完了して世代が変わったケース
+    mode = 'advance_generation';
+    probeCalls = 0;
+    state = { ok: true, generation: 5, bundleId: DEFAULT_BUNDLE_ID };
+    const s2 = await postPng();
+    expect(s2.status).toBe(503);
+    expect(await s2.json()).toEqual({ error: 'definitions_sync_changed' });
   });
 });

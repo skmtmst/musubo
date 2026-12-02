@@ -29,6 +29,7 @@ type VerifiedRuntimeDefinitions =
       bytecodeVersion: number;
       bundleId: string;
       releaseId?: string;
+      syncGeneration?: number;
     }
   | { ok: false; reason: string; ageSeconds?: number };
 
@@ -137,15 +138,15 @@ async function verifyLoadedDefinitions(
   nowMs: number,
   syncStatus?: DefinitionSyncStatusProvider,
 ): Promise<VerifiedRuntimeDefinitions> {
-  const syncState = syncStatus?.getSyncState();
-  if (syncState && !syncState.ok) {
-    return { ok: false, reason: syncState.reason };
+  const beforeSync = syncStatus?.getSyncState();
+  if (beforeSync && !beforeSync.ok) {
+    return { ok: false, reason: beforeSync.reason };
   }
   const diskDefs: DefinitionFreshnessResult = await definitions.check(nowMs);
   if (!diskDefs.fresh) {
     return { ok: false, reason: diskDefs.reason, ageSeconds: diskDefs.ageSeconds };
   }
-  if (syncState?.ok && syncState.bundleId && syncState.bundleId !== diskDefs.bundleId) {
+  if (beforeSync?.ok && beforeSync.bundleId && beforeSync.bundleId !== diskDefs.bundleId) {
     return { ok: false, reason: 'definitions_bundle_mismatch', ageSeconds: diskDefs.ageSeconds };
   }
   const [clamdVersion, canaryLoaded] = await Promise.all([
@@ -161,6 +162,18 @@ async function verifyLoadedDefinitions(
   if (!canaryLoaded) {
     return { ok: false, reason: 'definitions_bundle_mismatch', ageSeconds: diskDefs.ageSeconds };
   }
+  if (syncStatus) {
+    const afterSync = syncStatus.getSyncState();
+    if (!afterSync.ok) {
+      return { ok: false, reason: afterSync.reason, ageSeconds: diskDefs.ageSeconds };
+    }
+    if (beforeSync && afterSync.generation !== beforeSync.generation) {
+      return { ok: false, reason: 'definitions_sync_changed', ageSeconds: diskDefs.ageSeconds };
+    }
+    if (afterSync.bundleId && afterSync.bundleId !== diskDefs.bundleId) {
+      return { ok: false, reason: 'definitions_bundle_mismatch', ageSeconds: diskDefs.ageSeconds };
+    }
+  }
   return {
     ok: true,
     ageSeconds: diskDefs.ageSeconds,
@@ -169,6 +182,7 @@ async function verifyLoadedDefinitions(
     bytecodeVersion: diskDefs.bytecodeVersion,
     bundleId: diskDefs.bundleId,
     ...(diskDefs.releaseId ? { releaseId: diskDefs.releaseId } : {}),
+    ...(beforeSync ? { syncGeneration: beforeSync.generation } : {}),
   };
 }
 
@@ -197,15 +211,25 @@ export function createScannerServer(options: ScannerServerOptions): Server {
         sendJson(res, 405, { error: 'method_not_allowed' });
         return;
       }
+      const readyStartSync = options.syncStatus?.getSyncState();
       const [alive, verified] = await Promise.all([
         options.clamd.ping(2000),
         verifyLoadedDefinitions(options.clamd, options.definitions, now(), options.syncStatus),
       ]);
-      if (!alive || !verified.ok) {
+      const readyEndSync = options.syncStatus?.getSyncState();
+      const syncFailureReason =
+        readyStartSync && !readyStartSync.ok
+          ? readyStartSync.reason
+          : readyEndSync && !readyEndSync.ok
+            ? readyEndSync.reason
+            : readyStartSync && readyEndSync && readyEndSync.generation !== readyStartSync.generation
+              ? 'definitions_sync_changed'
+              : null;
+      if (!alive || !verified.ok || syncFailureReason !== null) {
         sendJson(res, 503, {
           status: 'not_ready',
           clamd: alive ? 'ok' : 'unavailable',
-          definitions: verified.ok ? 'fresh' : verified.reason,
+          definitions: syncFailureReason ?? (verified.ok ? 'fresh' : verified.reason),
         });
         return;
       }
@@ -427,39 +451,64 @@ export function createScannerServer(options: ScannerServerOptions): Server {
         return;
       }
 
-      // clean を返す直前にも進行中同期の確定結果と定義版の一致を再確認し、失敗・切替中なら fail-closed にする
-      if (options.syncStatus?.awaitSettled) {
-        const remainingMs = Math.max(200, Math.min(2000, scanTimeoutMs - (now() - startedAt)));
-        const settled = await options.syncStatus.awaitSettled(remainingMs);
-        if (!settled.ok) {
-          logger.log({
-            severity: 'ERROR',
-            event: 'scan_unavailable',
-            httpStatus: 503,
-            verdict: 'error',
-            durationMs: now() - startedAt,
-            definitionAgeSeconds: verified.ageSeconds,
-            bytes: payload.byteLength,
-            reason: settled.reason,
-          });
-          sendJson(res, 503, { error: settled.reason });
-          return;
-        }
-      }
-      const postVerified = await verifyLoadedDefinitions(options.clamd, options.definitions, now(), options.syncStatus);
-      if (!postVerified.ok || postVerified.bundleId !== verified.bundleId) {
-        const postReason = !postVerified.ok ? postVerified.reason : 'definitions_changed_during_scan';
+      // clean を返す直前にも開始時の同期世代・同期状態・定義版を再確認し、
+      // 同期開始・世代変化・切替・失敗があれば必ず 503（fail-closed）にする
+      const midSync = options.syncStatus?.getSyncState();
+      if (midSync && !midSync.ok) {
         logger.log({
           severity: 'ERROR',
           event: 'scan_unavailable',
           httpStatus: 503,
           verdict: 'error',
           durationMs: now() - startedAt,
-          definitionAgeSeconds: !postVerified.ok ? postVerified.ageSeconds : postVerified.ageSeconds,
+          definitionAgeSeconds: verified.ageSeconds,
           bytes: payload.byteLength,
-          reason: postReason,
+          reason: midSync.reason,
         });
-        sendJson(res, 503, { error: postReason });
+        sendJson(res, 503, { error: midSync.reason });
+        return;
+      }
+      if (midSync && verified.syncGeneration !== undefined && midSync.generation !== verified.syncGeneration) {
+        logger.log({
+          severity: 'ERROR',
+          event: 'scan_unavailable',
+          httpStatus: 503,
+          verdict: 'error',
+          durationMs: now() - startedAt,
+          definitionAgeSeconds: verified.ageSeconds,
+          bytes: payload.byteLength,
+          reason: 'definitions_sync_changed',
+        });
+        sendJson(res, 503, { error: 'definitions_sync_changed' });
+        return;
+      }
+
+      const postVerified = await verifyLoadedDefinitions(options.clamd, options.definitions, now(), options.syncStatus);
+      const finalSync = options.syncStatus?.getSyncState();
+      const postReason = !postVerified.ok
+        ? postVerified.reason
+        : finalSync && !finalSync.ok
+          ? finalSync.reason
+          : verified.syncGeneration !== undefined
+              && (postVerified.syncGeneration !== verified.syncGeneration
+                || (finalSync && finalSync.generation !== verified.syncGeneration))
+            ? 'definitions_sync_changed'
+            : postVerified.bundleId !== verified.bundleId
+              ? 'definitions_changed_during_scan'
+              : null;
+      if (postReason !== null || !postVerified.ok) {
+        const errorCode = postReason ?? 'definitions_sync_changed';
+        logger.log({
+          severity: 'ERROR',
+          event: 'scan_unavailable',
+          httpStatus: 503,
+          verdict: 'error',
+          durationMs: now() - startedAt,
+          definitionAgeSeconds: postVerified.ageSeconds ?? verified.ageSeconds,
+          bytes: payload.byteLength,
+          reason: errorCode,
+        });
+        sendJson(res, 503, { error: errorCode });
         return;
       }
 

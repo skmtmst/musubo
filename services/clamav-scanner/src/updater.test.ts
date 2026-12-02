@@ -535,4 +535,90 @@ describe('ウイルス定義の更新役', () => {
     ) as { dailyVersion: number };
     expect(active.dailyVersion).toBe(27532);
   });
+
+  test('所有権確認直後・current 切替 rename 直前で長時間停止し失効→他者公開→復帰しても current を上書きできない', async () => {
+    const mirrorDir = await makeTempDir();
+    const nowSeconds = 1_796_200_000;
+
+    let notifyAPausedBeforeRename!: () => void;
+    const aPausedBeforeRename = new Promise<void>((resolve) => {
+      notifyAPausedBeforeRename = resolve;
+    });
+    let resumeA!: () => void;
+    const waitResumeA = new Promise<void>((resolve) => {
+      resumeA = resolve;
+    });
+
+    const pubA = createDirectoryMirrorPublisher(mirrorDir, {
+      staleLockMs: 100,
+      heartbeatIntervalMs: 25,
+      lockTimeoutMs: 5000,
+      onBeforeFinalCurrentRename: async ({ stopHeartbeat }) => {
+        // 最終 assertHeld() 通過後、rename(fencedLinkPath, currentLink) の直前で長時間停止する
+        stopHeartbeat();
+        notifyAPausedBeforeRename();
+        await waitResumeA;
+      },
+    });
+    const pubB = createDirectoryMirrorPublisher(mirrorDir, {
+      staleLockMs: 300,
+      heartbeatIntervalMs: 50,
+      lockTimeoutMs: 5000,
+    });
+
+    const stagingA = await makeTempDir();
+    const stagingB = await makeTempDir();
+
+    const taskA = runDefinitionUpdate({
+      stagingDir: stagingA,
+      now: () => nowSeconds * 1000,
+      logger: createJsonLogger(() => {}),
+      runner: {
+        run: async (dir) => {
+          await writeSyntheticDbDir(dir, {
+            mainIssuedAtSeconds: nowSeconds - 86_400,
+            dailyIssuedAtSeconds: nowSeconds - 600,
+            mainVersion: 63,
+            dailyVersion: 27540,
+            bytecodeVersion: 339,
+          });
+        },
+      },
+      publisher: pubA,
+    });
+
+    await aPausedBeforeRename;
+    // A のリースが失効するのを待つ
+    await new Promise((resolve) => setTimeout(resolve, 150));
+
+    // B が失効ロックを回収し、最新版（27541）を公開完了する
+    const resB = await runDefinitionUpdate({
+      stagingDir: stagingB,
+      now: () => (nowSeconds + 20) * 1000,
+      logger: createJsonLogger(() => {}),
+      runner: {
+        run: async (dir) => {
+          await writeSyntheticDbDir(dir, {
+            mainIssuedAtSeconds: nowSeconds - 86_400,
+            dailyIssuedAtSeconds: nowSeconds - 300,
+            mainVersion: 63,
+            dailyVersion: 27541,
+            bytecodeVersion: 339,
+          });
+        },
+      },
+      publisher: pubB,
+    });
+    expect(resB.ok).toBe(true);
+
+    // B 公開完了後に A が復帰してそのまま rename へ進んでも、フェンスリンクが無効化済みのため失敗し current を上書きしない
+    resumeA();
+    const resA = await taskA;
+    expect(resA).toEqual({ ok: false, reason: 'publish_lock_lost' });
+
+    const active = JSON.parse(
+      await readFile(join(mirrorDir, 'current', 'manifest.json'), 'utf8'),
+    ) as { dailyVersion: number };
+    expect(active.dailyVersion).toBe(27541);
+  });
 });

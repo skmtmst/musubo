@@ -105,6 +105,7 @@ interface PublishLockRecord {
 
 interface PublishLockHandle {
   ownerId: string;
+  fencedLinkPath: string;
   assertHeld(): Promise<void>;
   stopHeartbeat(): void;
   release(): Promise<void>;
@@ -113,6 +114,7 @@ interface PublishLockHandle {
 const LOCK_RECORD_BYTES = 256;
 const OWNER_FILE_PREFIX = 'owner-';
 const OWNER_FILE_SUFFIX = '.json';
+const FENCED_LINK_PREFIX = 'next-current-';
 
 function encodeFixedLockRecord(record: PublishLockRecord): Buffer {
   const json = JSON.stringify(record);
@@ -166,13 +168,17 @@ async function readOwnerFile(
 }
 
 /**
- * 補助ロックの時間削除に一切頼らず、POSIX の原子的ディレクトリ作成（mkdir）・
- * 所有者固有ファイル（owner-<ownerId>.json）・inode 照合・空ディレクトリ限定削除（rmdir）で
- * 排他ロックを実現する。
+ * 補助ロックの時間削除に一切頼らず、POSIX の原子的ディレクトリ rename・
+ * 所有者固有ファイル（owner-<ownerId>.json）・ロック内フェンスリンク（next-current-<ownerId>）・
+ * inode 照合・空ディレクトリ限定削除（rmdir）で排他ロックと公開フェンスを実現する。
  *
- * - 稼働中の所有者は O_RDWR（O_CREAT なし）で自分の所有ファイルだけを更新しリースを延長する。
- * - 失効回収は失効済みの特定 ownerId ファイルだけを unlink してから空ディレクトリのみ rmdir する。
- * - 元の所有者が長時間停止から復帰しても、inode/lease 検証で公開を中止し、他者のロックには一切触れない。
+ * - ロック取得時にステージディレクトリへ owner-<ownerId>.json と next-current-<ownerId>（current 候補リンク）
+ *   の両方を入れてから .publish.lock.d へ原子的に rename する。
+ * - 失効回収時は失効済みの特定 ownerId に属する owner-* と next-current-* だけを名前指定で削除し、
+ *   空ディレクトリのみ rmdir する（他者の有効ロックは ENOTEMPTY でカーネル保護）。
+ * - 公開時の current 切替はロック内の next-current-<ownerId> を直接 rename するため、
+ *   所有権確認直後に長時間停止して失効・回収された場合、復帰後の rename 自体がカーネルから ENOENT で拒否され
+ *   current を絶対に上書きできない。
  */
 async function acquirePublishLock(
   lockDir: string,
@@ -181,20 +187,26 @@ async function acquirePublishLock(
     staleLockMs: number;
     heartbeatIntervalMs: number;
     now: () => number;
+    fencedLinkTarget: string;
   },
 ): Promise<PublishLockHandle> {
   const ownerId = `${process.pid}-${randomBytes(12).toString('hex')}`;
   const ownerFileName = `${OWNER_FILE_PREFIX}${ownerId}${OWNER_FILE_SUFFIX}`;
+  const fencedLinkName = `${FENCED_LINK_PREFIX}${ownerId}`;
   const ownerFilePath = join(lockDir, ownerFileName);
+  const fencedLinkPath = join(lockDir, fencedLinkName);
   const stageDir = `${lockDir}.stage-${ownerId}`;
   const stageOwnerPath = join(stageDir, ownerFileName);
+  const stageFencedLinkPath = join(stageDir, fencedLinkName);
   const deadline = Date.now() + options.timeoutMs;
   let dirIno = -1;
 
-  // 所有者ファイルを先に入れたステージディレクトリを作り、非空のまま rename することで
-  // 空のロックディレクトリが一瞬たりとも存在しないようにする（POSIX rename は非空先を必ず拒否する）
+  // 所有者ファイルと current 公開用フェンスリンクを先に入れたステージディレクトリを作り、
+  // 非空のまま rename することで空ロックの隙間と公開 TOCTOU の両方を防ぐ
   await mkdir(stageDir, { recursive: true });
   try {
+    await symlink(options.fencedLinkTarget, stageFencedLinkPath, 'dir');
+
     while (true) {
       const currentTime = options.now();
       const initialBuf = encodeFixedLockRecord({
@@ -217,7 +229,7 @@ async function acquirePublishLock(
         }
       }
 
-      // 既存ロックディレクトリの所有者ファイルを確認し、完全に失効済みのものだけ安全に回収する
+      // 既存ロックディレクトリの所有者ファイルを確認し、完全に失効済みの所有者ファイルとフェンスリンクだけ回収する
       try {
         const entries = await readdir(lockDir);
         const ownerFiles = entries.filter(
@@ -226,13 +238,13 @@ async function acquirePublishLock(
         const inspectTime = options.now();
 
         if (ownerFiles.length === 0) {
-          // 既に誰かが失効ファイルを消した直後の空ディレクトリは rmdir を試行する（非空なら ENOTEMPTY で保護）
+          // 既に誰かが失効ファイルを消した直後の空ディレクトリのみ rmdir を試行する（非空なら ENOTEMPTY で保護）
           await rmdir(lockDir).catch(() => {});
           continue;
         }
 
         let allExpired = true;
-        const expiredFiles: string[] = [];
+        const expiredOwnerIds: string[] = [];
         for (const name of ownerFiles) {
           const full = join(lockDir, name);
           const info = await readOwnerFile(full, options.staleLockMs);
@@ -242,19 +254,25 @@ async function acquirePublishLock(
             allExpired = false;
             break;
           }
-          expiredFiles.push(name);
+          const staleId = name.slice(OWNER_FILE_PREFIX.length, -OWNER_FILE_SUFFIX.length);
+          if (staleId.length > 0) {
+            expiredOwnerIds.push(staleId);
+          }
         }
 
-        if (allExpired && expiredFiles.length > 0) {
-          for (const staleName of expiredFiles) {
-            const stalePath = join(lockDir, staleName);
-            const recheck = await readOwnerFile(stalePath, options.staleLockMs);
+        if (allExpired && expiredOwnerIds.length > 0) {
+          for (const staleId of expiredOwnerIds) {
+            const staleOwnerPath = join(lockDir, `${OWNER_FILE_PREFIX}${staleId}${OWNER_FILE_SUFFIX}`);
+            const staleFencedLinkPath = join(lockDir, `${FENCED_LINK_PREFIX}${staleId}`);
+            const recheck = await readOwnerFile(staleOwnerPath, options.staleLockMs);
             if (!recheck) continue;
             const recheckLease = recheck.record
               ? recheck.record.leaseUntilMs
               : recheck.mtimeMs + options.staleLockMs;
             if (options.now() > recheckLease) {
-              await rm(stalePath, { force: true }).catch(() => {});
+              // 失効した旧所有者のフェンスリンクを先に無効化してから所有者ファイルを削除する
+              await rm(staleFencedLinkPath, { force: true }).catch(() => {});
+              await rm(staleOwnerPath, { force: true }).catch(() => {});
             }
           }
           // 空になった場合だけカーネルが rmdir を通す（他者の新ファイルがあれば ENOTEMPTY で保護）
@@ -358,6 +376,7 @@ async function acquirePublishLock(
 
   return {
     ownerId,
+    fencedLinkPath,
     stopHeartbeat,
     assertHeld,
     async release(): Promise<void> {
@@ -372,7 +391,8 @@ async function acquirePublishLock(
         if (dirStat.ino !== dirIno) {
           return;
         }
-        // 自分の ownerId ファイルだけを削除し、空のときだけ rmdir する（他者ロックは ENOTEMPTY で保護）
+        // 自分の ownerId に属するファイルだけを削除し、空のときだけ rmdir する（他者ロックは ENOTEMPTY で保護）
+        await rm(fencedLinkPath, { force: true });
         await rm(ownerFilePath, { force: true });
         await rmdir(lockDir);
       } catch {
@@ -395,8 +415,13 @@ export interface DirectoryMirrorPublisherOptions {
   staleLockMs?: number;
   heartbeatIntervalMs?: number;
   now?: () => number;
-  /** 試験用に current 切替直前で停止・遅延を注入するためのフック。 */
+  /** 試験用に所有権確認前の停止・遅延を注入するためのフック。 */
   onBeforeSwitchCurrent?: (context: {
+    ownerId: string;
+    stopHeartbeat: () => void;
+  }) => Promise<void> | void;
+  /** 試験用に最終 assertHeld 直後・current 切替 rename 直前での停止を注入するためのフック。 */
+  onBeforeFinalCurrentRename?: (context: {
     ownerId: string;
     stopHeartbeat: () => void;
   }) => Promise<void> | void;
@@ -438,12 +463,14 @@ export function createDirectoryMirrorPublisher(
       const releasesRoot = join(targetDir, 'releases');
       await mkdir(releasesRoot, { recursive: true });
 
+      const relativeTarget = join('releases', manifest.releaseId);
       const lockDir = join(targetDir, '.publish.lock.d');
       const lock = await acquirePublishLock(lockDir, {
         timeoutMs: lockTimeoutMs,
         staleLockMs,
         heartbeatIntervalMs,
         now,
+        fencedLinkTarget: relativeTarget,
       });
 
       try {
@@ -458,8 +485,6 @@ export function createDirectoryMirrorPublisher(
 
         const tempReleaseDir = join(releasesRoot, `.staging-${manifest.releaseId}`);
         const finalReleaseDir = join(releasesRoot, manifest.releaseId);
-        const relativeTarget = join('releases', manifest.releaseId);
-        const tempLink = join(targetDir, `.current-${manifest.releaseId}`);
 
         await mkdir(tempReleaseDir, { recursive: true });
         let promotedFinalDir = false;
@@ -488,14 +513,29 @@ export function createDirectoryMirrorPublisher(
           await lock.assertHeld();
           await rename(tempReleaseDir, finalReleaseDir);
           promotedFinalDir = true;
-          await symlink(relativeTarget, tempLink, 'dir');
           await lock.assertHeld();
-          await rename(tempLink, currentLink);
+
+          if (options?.onBeforeFinalCurrentRename) {
+            await options.onBeforeFinalCurrentRename({
+              ownerId: lock.ownerId,
+              stopHeartbeat: lock.stopHeartbeat,
+            });
+          }
+
+          // ロック内フェンスリンク（.publish.lock.d/next-current-<ownerId>）を直接 current へ rename する。
+          // 失効回収でロック内リンクが無効化されていれば、この rename 自体が ENOENT で失敗し current を上書きできない。
+          try {
+            await rename(lock.fencedLinkPath, currentLink);
+          } catch (renameErr) {
+            if ((renameErr as NodeJS.ErrnoException)?.code === 'ENOENT') {
+              throw new Error('publish_lock_lost');
+            }
+            throw renameErr;
+          }
           switchedCurrent = true;
         } catch (err) {
           await Promise.all([
             rm(tempReleaseDir, { recursive: true, force: true }),
-            rm(tempLink, { force: true }),
             ...(!switchedCurrent && promotedFinalDir
               ? [rm(finalReleaseDir, { recursive: true, force: true })]
               : []),
