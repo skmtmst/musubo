@@ -699,13 +699,13 @@ export default function EmailThread({
         <div ref={bottomRef} />
       </div>
 
-      <div data-inbox-v4="composer" data-reply-locked={replyLock ? '' : undefined} data-reply-unavailable={replyLockedReason ? '' : undefined} className="sticky bottom-0 border-t border-hairline bg-canvas px-4 py-3">
+      {!readOnly ? <div data-inbox-v4="composer" data-reply-locked={replyLock ? '' : undefined} data-reply-unavailable={replyLockedReason ? '' : undefined} className="sticky bottom-0 border-t border-hairline bg-canvas px-4 py-3">
         {/*
           上段。LINE のトークと同じ：テンプレートを選択 ・ 送信の設定 …… 改行のしかた。
           U010: 横に収まらなければ次の行へ折り返す。1行に固定したままだと
           390px で右の操作が画面外へ切れ、短い文言が縦に割れて読めない。
           店舗のメールは受信専用なので、返信のための道具は出さず、返信欄だけを押せない形で置く。
-          閲覧のみの人には隠さず灰色＋理由で置く。
+          閲覧のみの人には返信操作を表示しない。
         */}
         {replyLockedReason ? null : (
         <div className="mb-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
@@ -837,7 +837,7 @@ export default function EmailThread({
             </Button>
           </div>
         </InboxInputBox>
-      </div>
+      </div> : null}
 
       {/* 選ぶと本文が入力欄に入る。送る前に直せる（LINE 側と同じ部品）。 */}
       <TemplatePicker

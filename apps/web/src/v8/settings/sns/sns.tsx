@@ -26,8 +26,7 @@ import { api } from '@/lib/api'
 import type { InstagramConnectionList } from '@/lib/api/features/settings'
 import { canAdministerRole, canManageRole, useStaffRole } from '@/lib/staff-role'
 import { EmailConnectionCard } from './email-card'
-import { InstagramGuideDialog } from './instagram-guide-dialog'
-import { instagramRowRemedy, instagramReturnNotice, INSTAGRAM_RECONNECT_LABEL, INSTAGRAM_REQUIREMENT_NOTE } from './instagram-guidance'
+import { instagramReturnNotice, instagramRowRemedy } from './instagram-guidance'
 import styles from './sns.module.css'
 import { formatDate, formatNumber } from '@/lib/format'
 import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
@@ -52,7 +51,7 @@ import {
   type SnsSlotBilling,
   type SnsSlotsView,
 } from './connection-slots'
-import { SnsSlotAdditionDialog, SnsSlotQuoteDialog, SnsSlotRemovalDialog } from './slot-dialogs'
+import { InstagramConnectionGuide, SnsSlotAdditionDialog, SnsSlotQuoteDialog, SnsSlotRemovalDialog } from './slot-dialogs'
 import { invalidateApiReads } from '@/lib/api/transport/read-cache'
 import { publishInstagramResult, subscribeToInstagramResult } from './instagram-connection-tab'
 
@@ -178,7 +177,12 @@ export default function SnsSettingsPage() {
   const renderedAccountScope = accountScope.current
   const visibleInstagramGuide = canManage && instagramGuide?.scope === renderedAccountScope ? instagramGuide : null
   const confirmScope = useRef(accountScope.current)
-  const flash = instagramReturnNotice(searchParams) ?? (searchParams.has('instagram') ? { tone: 'danger' as const, text: 'Instagramとの接続を確認できませんでした。もう一度お試しください。', retry: false } : null)
+  const instagramFailureCode = searchParams.get('instagram_code')
+  const specificInstagramFailure = searchParams.get('instagram') === 'failed' && instagramFailureCode && [
+    'instagram_webhook_subscription_failed', 'instagram_business_account_required', 'instagram_login_denied',
+    'instagram_publish_not_granted', 'instagram_account_already_connected', 'instagram_account_other_organization',
+  ].includes(instagramFailureCode) ? instagramReturnNotice(searchParams) : null
+  const flash = specificInstagramFailure ?? (searchParams.has('instagram') ? knownValue(FLASH, searchParams.get('instagram') ?? '', { tone: 'danger', text: 'Instagramとの接続を確認できませんでした。もう一度お試しください。' }) : null)
   const googleFlash = searchParams.has('google') ? knownValue(GOOGLE_FLASH, searchParams.get('google') ?? '', { tone: 'danger', text: 'Googleとの接続に失敗しました。もう一度お試しください。' }) : null
 
   useEffect(() => {
@@ -597,7 +601,7 @@ export default function SnsSettingsPage() {
         ) : null}
         {searchParams.get('source') === 'hours' ? <Notice tone="info">営業時間は Google ビジネスの店舗情報を基準にします。Googleアカウントを接続し、店舗を選んでください。</Notice> : null}
         {flash ? (
-          <Notice tone={flash.tone} role="status" onClose={() => router.replace('/settings/sns', { scroll: false })} action={flash.retry && canManage && igState !== 'unconfigured' ? <Button variant="secondary" size="compact" onClick={() => { void beginConnect('instagram') }} disabled={busy}>{INSTAGRAM_RECONNECT_LABEL}</Button> : undefined}>
+          <Notice tone={flash.tone} role="status" onClose={() => router.replace('/settings/sns', { scroll: false })} action={flash.tone === 'danger' && (specificInstagramFailure?.retry ?? true) && canManage && igState !== 'unconfigured' ? <Button variant="secondary" size="compact" onClick={() => { void beginConnect('instagram') }} disabled={busy}>つなぎ直す</Button> : undefined}>
             {flash.text}
           </Notice>
         ) : null}
@@ -692,13 +696,13 @@ export default function SnsSettingsPage() {
               <SnsConnectionList
                 slots={slots.instagram}
                 rowRemedy={instagramRowRemedy}
-                reconnectLabel={INSTAGRAM_RECONNECT_LABEL}
                 canManage={canManage}
                 lockedReason={LOCKED_REASON}
                 busyId={busyId}
                 onReconnect={(connection) => { void beginConnect('instagram', { connection }) }}
                 onDisconnect={(connection) => askDisconnect('instagram', connection)}
               />
+              {visibleInstagram?.echoSubscription === 'unavailable' ? <Notice tone="warn">送信の知らせを受け取れていません。つなぎ直すと受け取れることがあります。</Notice> : null}
               {addNarrow('instagram')}
               {igState === 'connected' ? (
                 /* 前からある［接続を確かめる］。閲覧しかできない人にも消さず、理由を添えて置く（F8）。 */
@@ -717,7 +721,7 @@ export default function SnsSettingsPage() {
                 </div>
               ) : null}
               {capabilities('instagram', true)}
-              <p className={styles.foot}>{INSTAGRAM_REQUIREMENT_NOTE}</p>
+              <p className={styles.foot}>Instagram のビジネスアカウント（またはクリエイターアカウント）でログインしてください。個人のアカウントは接続できません。</p>
             </>
           ) : igState === 'unconfigured' ? (
             <>
@@ -741,7 +745,7 @@ export default function SnsSettingsPage() {
                 </Button>
               </div>
               {capabilities('instagram', false)}
-              <p className={styles.foot}>{INSTAGRAM_REQUIREMENT_NOTE}</p>
+              <p className={styles.foot}>Instagram のビジネスアカウント（またはクリエイターアカウント）でログインしてください。個人のアカウントは接続できません。</p>
             </>
           )}
         </Card>
@@ -750,9 +754,9 @@ export default function SnsSettingsPage() {
       </div>
 
       {visibleInstagramGuide ? (
-        <InstagramGuideDialog
+        <InstagramConnectionGuide
           onCancel={() => setInstagramGuide(null)}
-          onProceed={() => {
+          onConfirm={() => {
             if (visibleInstagramGuide.scope !== accountScope.current) return
             setInstagramGuide(null)
             // The shared Dialog invokes this during the click, while the browser allows opening a tab.

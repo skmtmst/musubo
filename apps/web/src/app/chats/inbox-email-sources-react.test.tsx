@@ -406,20 +406,16 @@ describe('共通と店舗のメールを1つの一覧に出す', () => {
     expect(calls.some(call => call.body.includes('共通への書きかけ') || call.url.href.includes(encodeURIComponent('共通への書きかけ')))).toBe(false)
   })
 
-  test('閲覧のみの人には対応状況・担当・返信を隠さず灰色にして理由を出し、既読も送らない', async () => {
+  test('閲覧のみの人には対応状況・担当・返信を隠し、既読も送らない', async () => {
     fixture.role = 'viewer'
     await renderPage()
     await eventually(() => expect(rowKeys()).toHaveLength(4))
     await open('shared:c1')
     await eventually(() => expect(callsTo('/api/support/email/threads/c1')).toHaveLength(1))
-    const status = () => host.querySelector<HTMLElement>('[aria-label="対応状況を変える"]')
-    await eventually(() => expect(status()?.getAttribute('aria-disabled')).toBe('true'))
-    expect(host.querySelector('[aria-label="担当者を変える"]')?.getAttribute('aria-disabled')).toBe('true')
-    const reply = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="メールの返信を入力"]')!
-    expect(reply.readOnly).toBe(true)
-    expect(buttonNamed('メールで返信')!.getAttribute('aria-disabled')).toBe('true')
-    await act(async () => { reply.focus() })
-    await eventually(() => expect(document.body.querySelector('[role="tooltip"]')?.textContent).toContain('閲覧のみ'))
+    await eventually(() => expect(host.querySelector('[aria-label="対応状況を変える"]')).toBeNull())
+    expect(host.querySelector('[aria-label="担当者を変える"]')).toBeNull()
+    expect(host.querySelector('textarea[aria-label="メールの返信を入力"]')).toBeNull()
+    expect(buttonNamed('メールで返信')).toBeFalsy()
     expect(calls.some(call => call.method === 'POST' && call.url.pathname.endsWith('/read'))).toBe(false)
   })
 })

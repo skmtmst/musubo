@@ -444,7 +444,7 @@ test('未設定のInstagramタブでは右の欄に案内と設定ボタンを�
   }))
   fixture.params = new URLSearchParams('channel=instagram')
   handler = (url) => {
-    if (url.pathname === '/api/instagram/connections') return response({ success: true, data: { state: 'disconnected', connections: [] } })
+    if (url.pathname === '/api/instagram/inbox-status') return response({ success: true, data: { state: 'disconnected' } })
     if (url.pathname === '/api/staff/me') return response({ success: true, data: { id: 's1', role: 'owner', name: '担当者' } })
     return base(url)
   }

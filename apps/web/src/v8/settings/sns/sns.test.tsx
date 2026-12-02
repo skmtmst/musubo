@@ -98,6 +98,7 @@ vi.mock('@/lib/line-accounts-cache', () => ({ loadLineAccounts: vi.fn(async () =
 vi.mock('@/lib/staff-role', () => ({
   useStaffRole: () => fixture.role.value,
   canManageRole: (role: string | null) => role === 'owner' || role === 'admin',
+  canAdministerRole: (role: string | null) => role === 'owner' || role === 'admin',
 }))
 
 vi.mock('@/components/shell/page-chrome', () => ({
@@ -1085,7 +1086,7 @@ describe('Instagram のログインから戻ったときの帯', () => {
     fixture.search.value = 'instagram=failed&instagram_code=instagram_business_account_required&instagram_detail=GET+v21.0%2Fme%2Faccounts+status%3D400&instagram_scopes=pages_show_list&instagram_pages=1%2F0%2F1'
     setup('disconnected')
 
-    expect(await screen.findByText('Instagram とつなげませんでした。ビジネスアカウント（またはクリエイターアカウント）でログインして、もう一度お試しください。')).toBeTruthy()
+    expect(await screen.findByText('個人のアカウントはつなげません。Instagram アプリでプロアカウントに切り替えてから、もう一度つないでください。')).toBeTruthy()
     expect(screen.queryByText(/instagram_business_account_required/)).toBeNull()
     expect(screen.queryByText(/status=400/)).toBeNull()
   })

@@ -144,7 +144,6 @@ import {
   NEN_RANK_SETTINGS, NEN_MEMBER_LIST, NEN_PET_LIST, NEN_HEALTH_LIST, NEN_FEEDING_PRODUCTS, NEN_HEALTH_SUMMARY_KOMUGI,
   FRIEND_ADD_RUN_DETAIL, FRIEND_ADD_RUN_DETAIL_FAILED, OPERATION_SEND_PATHS, REMINDER_REGISTRANTS,
 } from './fixtures.mjs'
-
 /** リッチメニューの撮影用画像：625×422（2500×1686 の 1/4）、薄い緑の面 3×2 を白い線で区切る。 */
 const RICH_MENU_QA_PNG = (() => {
   const width = 625, height = 422, rgba = Buffer.alloc(width * height * 4)
@@ -155,7 +154,6 @@ const RICH_MENU_QA_PNG = (() => {
   }
   return encodePng({ width, height, rgba })
 })()
-
 /* リッチメニューの公開の進み（K-1）。default は今までの見本（割り当てで失敗）。 */
 const RICH_MENU_PUBLISH_PROGRESS = {
   default: {
@@ -196,7 +194,6 @@ const RICH_MENU_PUBLISH_RUNS = {
     draftDiffersFromPublished: false,
   },
 }
-
 /* タグの編集の絵（Qat9s）の「EC顧客連携済み」。一覧の行（TAGS の先頭）と同じ値に、保存済みの連動の動きを足した形。 */
 const TAG_EC_CUSTOMER_ACTIONS = [
   { id: 'tag-ec-action-scenario', type: 'start_scenario', params: { scenarioId: 'scenario-subscription-follow' }, onFailure: 'continue' },
@@ -232,7 +229,6 @@ const TAG_EC_CUSTOMER_AUTOMATION = {
   draftVersion: { ...TAG_DEFINITION_NEN_SUBSCRIPTION.automation.draftVersion, actions: TAG_EC_CUSTOMER_ACTIONS },
   actions: TAG_EC_CUSTOMER_ACTIONS,
 }
-
 
 /* 詳細の絵（UTbi1）の template-1。一覧の行（TEMPLATES）は変えず、詳細と版の口だけこの形を返す。 */
 const TEMPLATE_1_CONTENT = '{{name}}さん、こんにちは。\n明日 {{date}} にご予約をいただいています。\n変更・キャンセルは下のリンクからお願いします。\nhttps://nen.example/booking'
