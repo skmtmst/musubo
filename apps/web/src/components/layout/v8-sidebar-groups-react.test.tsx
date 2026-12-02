@@ -449,4 +449,17 @@ describe("本番の入口", () => {
     expect(fireEvent.click(delivery)).toBe(false)
     expect(view.queryByRole('dialog')).toBeNull()
   })
+
+  it('デリバリー受注の準備中の印は日本語の「準備中」で出し、英語の札を出さない', async () => {
+    vi.stubEnv('NEXT_PUBLIC_RESTAURANT_TEST_ENABLED', 'false')
+    fixture.pathname = '/'
+    clearFeatureVisibilityCache()
+    rememberStaffIdentity({ role: 'owner' } as StaffMember)
+    fixture.visibility.mockResolvedValue({ success: true, data: { features: { ...ALL_FEATURES_ON, restaurant_test: false } } })
+    fixture.get.mockResolvedValue({ success: true, data: { sidebarOrder: [], sidebarItemOrder: {} } })
+    const view = await renderSidebar()
+    const delivery = view.getAllByRole('link', { name: /デリバリー受注/ })[0]
+    expect(delivery.textContent).toContain('準備中')
+    expect(delivery.textContent).not.toMatch(/coming\s*soon/i)
+  })
 })

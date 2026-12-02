@@ -135,6 +135,7 @@
 
 .noteInvalid {
   color: var(--color-danger);
+  font-size: var(--text-micro);
   font-weight: 600;
 }
 
@@ -209,10 +210,33 @@
   width: 12%;
 }
 
-.allocationSource {
-  display: block;
-  color: var(--color-ink-secondary);
-  font-size: var(--text-caption);
+/* LINE の列は席の右に札が入るぶん広い。 */
+.colLine {
+  width: 17%;
+}
+
+/* 読み上げ用の文字を、表の本文の中に置く。 */
+.allocationCell {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  white-space: nowrap;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.allocationSeats {
+  min-inline-size: calc(var(--space-32) + var(--space-8));
+  text-align: end;
+  font-variant-numeric: tabular-nums;
 }
 
 @media (max-width: 768px) {
@@ -223,8 +247,8 @@
   .colUse,
   .colSeats,
   .colTables { display: none; }
-  .colAllocation { width: auto; }
-  .allocationSource { white-space: normal; }
+  .colAllocation,
+  .colLine { width: auto; }
 }
 
 .strong {

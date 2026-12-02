@@ -258,7 +258,7 @@ export default function MediaUploadDialog({
           </p>}>
 
           <>
-            {allDone && !busy ? <Button type="button" variant="primary" onClick={onClose}>完了</Button> : <Button type="button" variant="primary" onClick={() => void uploadReady()} disabled={busy || readyCount === 0 || !accountId} busy={busy} busyLabel="登録しています…">
+            {allDone && !busy ? <Button type="button" variant="primary" onClick={onClose}>完了</Button> : <Button type="button" variant="primary" onClick={() => void uploadReady()} disabled={busy || readyCount === 0 || !accountId} disabledReason={!accountId ? '上のバーでLINE公式アカウントを選んでください。' : readyCount === 0 ? '登録できるファイルを選んでください。' : undefined} busy={busy} busyLabel="登録しています…">
               {`${formatNumber(readyCount)}件を登録する`}
             </Button>}
           </>
@@ -372,7 +372,7 @@ export default function MediaUploadDialog({
                     />
                     {entry.previewUrl ? <Button type="button" variant="text" size="inline" textTone="accent" className="ml-12 mt-1" onClick={() => setPreview(entry)}>写真を大きく見る</Button> : null}
                     {scan ? (
-                      <p className="mt-1 flex items-center gap-2">
+                      <p className="text-caption mt-1 flex items-center gap-2">
                         <Chip tone={scan.tone}>{scan.label}</Chip>
                         {entry.scanStatus === 'pending' ? (
                           <span className="text-ink-faint text-xs">確かめ終わるまで配信・公開には出ません</span>

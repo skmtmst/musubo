@@ -159,7 +159,7 @@ export function GuideFirstMessage({ accountId, accountName, step, total, onRecei
       <span className={styles.step}>{step}/{total}</span>
       <strong>{TITLE}</strong>
     </span>} designNode="waX3A" designLayout="stacked-guided" designWidth={650} exactDesignWidth designMinHeight={expanded ? 368 : 350}
-      headerIcon={false} onCancel={onLater} footerDivider={false} showCloseButton
+      headerIcon={false} onCancel={onLater} footerDivider={false} showCloseButton plainCloseButton
       footer={<DialogActions align="center" layout="inline">
         {action}
         <Button variant="text" size="inline" onClick={onLater}>あとで</Button>
@@ -173,11 +173,11 @@ export function GuideFirstMessage({ accountId, accountName, step, total, onRecei
         </dl>
         <div className={styles.testStatus} data-tone={message.tone} role="status">
           <strong>{message.title}</strong>
-          {message.detail ? <p>{message.detail}</p> : null}
+          {message.detail ? <p className="text-caption">{message.detail}</p> : null}
         </div>
         {messageStatus === 'identity_required' && verificationUrl ? <div className={styles.testVerification}>
           {qr ? <img src={qr} alt="本人確認用のQRコード" width={144} height={144} /> : null}
-          <p>スマホでQRコードを読み取るか、お店のLINEを開いて、トークに表示された確認メッセージを送ってください。</p>
+          <p className="text-body">スマホでQRコードを読み取るか、お店のLINEを開いて、トークに表示された確認メッセージを送ってください。</p>
         </div> : null}
       </div>
     </Dialog>

@@ -1,17 +1,30 @@
 // @vitest-environment happy-dom
 import React from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, expect, it, onTestFinished, vi } from 'vitest'
 
 const net = vi.hoisted(() => ({
   routes: vi.fn(), progress: vi.fn(), style: vi.fn(), warnings: vi.fn(), items: vi.fn(), features: vi.fn(),
   save: vi.fn(), activate: vi.fn(), starterSet: vi.fn(),
   role: 'owner' as string | null, search: '', replace: vi.fn(), push: vi.fn(), googleHoursComplete: false,
+  linkNavigate: vi.fn(), progressEnabled: vi.fn(),
+}))
+/* 行のリンクを押した時に、画面側が移動を止めたかを見分ける（止めなければ移動として記録する）。 */
+vi.mock('next/link', () => ({
+  default: ({ href, onClick, children, ...rest }: React.AnchorHTMLAttributes<HTMLAnchorElement> & { href: string; prefetch?: boolean }) => (
+    <a href={href} {...{ ...rest, prefetch: undefined }} onClick={(event) => {
+      onClick?.(event)
+      if (!event.defaultPrevented && !event.metaKey && !event.ctrlKey) { event.preventDefault(); net.linkNavigate(href) }
+    }}>{children}</a>
+  ),
 }))
 vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(net.search), usePathname: () => '/', useRouter: () => ({ replace: net.replace, push: net.push }) }))
 vi.mock('@/components/shared/list-navigation', async original => ({ ...await original<typeof import('@/components/shared/list-navigation')>(), useListNavigationRouter: () => ({ replace: net.replace, push: net.push }) }))
-vi.mock('@/v8/onboarding/public/style-setup-progress/index', () => ({ useStyleSetupProgress: (_account: string | null, style: import('@line-crm/shared').AccountStyle | null) => ({ progress: style ? { style, steps: net.googleHoursComplete ? { hours: { complete: true } } : {} } : undefined, reload: vi.fn() }) }))
-vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ refreshAccounts: vi.fn(), selectedAccountId: 'A', selectedAccount: { channelId: 'channel-A', displayName: 'A' }, loading: false }) }))
+vi.mock('@/v8/onboarding/public/style-setup-progress/index', () => ({ useStyleSetupProgress: (_account: string | null, style: import('@line-crm/shared').AccountStyle | null, enabled?: boolean) => (net.progressEnabled(enabled), { progress: style ? { style, steps: net.googleHoursComplete ? { hours: { complete: true } } : {} } : undefined, reload: vi.fn() }) }))
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({ refreshAccounts: vi.fn(), selectedAccountId: 'A', selectedAccount: { channelId: 'channel-A', displayName: 'A' }, loading: false }),
+  useOptionalAccount: () => ({ selectedAccountId: 'A', selectedAccount: { channelId: 'channel-A', displayName: 'A' } }),
+}))
 vi.mock('@/lib/staff-role', async original => ({ ...await original<typeof import('@/lib/staff-role')>(), useStaffRole: () => net.role, useStaffIdentity: () => null }))
 vi.mock('@/lib/api', async original => {
   const actual = await original<typeof import('@/lib/api')>()
@@ -47,6 +60,8 @@ vi.mock('./use-dashboard', async original => ({
 vi.mock('@/components/dashboard/qr-dialog', () => ({ default: ({ open }: { open: boolean }) => open ? <div role="dialog" aria-label="友だち追加のQRコード" /> : null }))
 
 import DashboardV8 from './dashboard'
+import { GuideHost } from '@/v8/onboarding/guide-host'
+import { markLineAccountEntryReady } from '@/lib/line-account-entry'
 import { firstRunPopupDismissedKey } from './first-run-popup'
 import { setTestReducedMotion } from '@/test-utils/reduced-motion'
 
@@ -113,7 +128,7 @@ it.each([
   const basicProgress = await screen.findByRole('progressbar', { name: 'はじめにやることの進み' })
   /* 済みの「使う機能」は一覧から外れる（承認済み Pen v09）ので、基本は5段＋営業時間の6段になる。 */
   expect(basicProgress.getAttribute('aria-valuenow')).toBe(complete ? '5' : '4')
-  expect(within(guide()).getByRole('button', { name: '開く', exact: true }).getAttribute('aria-expanded')).toBe('false')
+  expect(within(guide()).getByRole('button', { name: 'はじめにやることを開く', exact: true }).getAttribute('aria-expanded')).toBe('false')
   expect((document.getElementById('first-steps-list') as HTMLElement).hidden).toBe(true)
   await pendingSetup()
   expect(within(guide()).queryByRole('heading', { name: '選んだ機能の設定' })).toBeNull()
@@ -132,6 +147,22 @@ it('カードの進みは基本の段の1つだけにし、選んだ機能の設
   expect(within(guide()).queryByText('リッチメニューなどの見た目を決める')).toBeNull()
   expect(within(guide()).queryByRole('button', { name: '設定を確認する' })).toBeNull()
   expect(within(guide()).queryByRole('button', { name: '使い方の設定を開く' })).toBeNull()
+})
+
+it('カードの見出しの行に今のスタイルと、ダッシュボードへ戻るスタイルの入口を出す', async () => {
+  render(<DashboardV8 />)
+  await pendingSetup()
+  const link = await within(guide()).findByRole('link', { name: 'スタイルを変更する' })
+  expect(link.getAttribute('href')).toBe('/?setup=0&setupReturn=dashboard')
+  expect(link.closest('[data-style-change-entry]')?.textContent).toBe('使い方：標準スタイルを変更する')
+  expect(net.style).toHaveBeenCalledTimes(1)
+})
+
+it('開店準備のポップアップにも同じスタイルの入口を出す', async () => {
+  window.localStorage.removeItem(firstRunPopupDismissedKey('A'))
+  render(<DashboardV8 />)
+  const popup = await screen.findByRole('dialog', { name: '開店準備を始めましょう' })
+  expect((await within(popup).findByRole('link', { name: 'スタイルを変更する' })).getAttribute('href')).toBe('/?setup=0&setupReturn=dashboard')
 })
 
 it('基本GETだけ失敗しても独立した再試行を残す', async () => {
@@ -198,9 +229,9 @@ it('基本の段の進みだけを示し、畳む・開くで一覧だけが切�
   await pendingSetup()
   expect(screen.getAllByRole('progressbar')).toHaveLength(1)
   expect(within(guide()).getByText('5 / 6 済み')).toBeTruthy()
-  fireEvent.click(within(guide()).getByRole('button', { name: '畳む', exact: true }))
+  fireEvent.click(within(guide()).getByRole('button', { name: 'はじめにやることを畳む', exact: true }))
   expect((document.getElementById('first-steps-list') as HTMLElement).hidden).toBe(true)
-  fireEvent.click(within(guide()).getByRole('button', { name: '開く', exact: true }))
+  fireEvent.click(within(guide()).getByRole('button', { name: 'はじめにやることを開く', exact: true }))
   expect((document.getElementById('first-steps-list') as HTMLElement).hidden).toBe(false)
   expect(window.localStorage.getItem('lh:v8:first-steps-folded:A')).toBe('0')
 })
@@ -215,6 +246,23 @@ it('基本が全完了で後回しの設定行が無ければカードを隠す'
   expect(screen.queryByRole('progressbar', { name: 'はじめにやることの進み' })).toBeNull()
 })
 
+it('標準は全手順が完了していても設定の取得中と失敗時は案内を残し、復旧後に隠す', async () => {
+  let reject!: (reason: Error) => void
+  net.googleHoursComplete = true
+  net.progress.mockResolvedValue(basic(true))
+  net.style.mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail }))
+  render(<DashboardV8 />)
+  await waitFor(() => expect(net.style).toHaveBeenCalled())
+  expect(await screen.findByRole('region', { name: 'はじめにやること', hidden: true })).toBeTruthy()
+  await act(async () => reject(new Error('offline')))
+  expect(await screen.findByText('使い方の設定を確認できませんでした')).toBeTruthy()
+  expect(guide()).toBeTruthy()
+  net.style.mockResolvedValue(style(false))
+  fireEvent.click(retry('使い方の設定を確認できませんでした'))
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'はじめにやること', hidden: true })).toBeNull())
+  expect(net.style).toHaveBeenCalledTimes(2)
+})
+
 it.each(['viewer', 'staff', null])('役割%sは許可された状態だけ読み、使い方の変更を許可しない', async role => {
   net.role = role
   render(<DashboardV8 />)
@@ -224,8 +272,12 @@ it.each(['viewer', 'staff', null])('役割%sは許可された状態だけ読み
     expect(net.progress).not.toHaveBeenCalled()
   } else {
     expect(await screen.findByRole('heading', { name: 'はじめにやること', exact: true })).toBeTruthy()
-    expect(net.progress).toHaveBeenCalledTimes(1)
-    if (role === 'viewer') expect(within(guide()).queryAllByRole('link')).toHaveLength(0)
+    /* 閲覧のみはサーバーが断るので読まず、断られた時と同じ「権限がありません」を出す。 */
+    expect(net.progress).toHaveBeenCalledTimes(role === 'viewer' ? 0 : 1)
+    if (role === 'viewer') {
+      expect(within(guide()).queryAllByRole('link')).toHaveLength(0)
+      expect(guide().textContent).toContain('この操作の権限がありません')
+    }
     /* 使い方の設定の入口はカードに置かない。役割にかかわらず出ない。 */
     expect(screen.queryByRole('button', { name: '使い方の設定を開く', exact: true })).toBeNull()
     expect(screen.queryByRole('dialog')).toBeNull()
@@ -238,13 +290,7 @@ it.each(['viewer', 'staff', null])('役割%sは許可された状態だけ読み
     await waitFor(() => { expect(net.style).toHaveBeenCalledWith('A') })
     expect(net.warnings).toHaveBeenCalledWith('A'); expect(net.items).toHaveBeenCalledWith('A')
     expect(screen.queryByRole('heading', { name: '選んだ機能の設定' })).toBeNull()
-    if (role === 'viewer') {
-      /* 閲覧のみは行の入口も灰色の「開く」になる。 */
-      const locked = within(guide()).getAllByRole('button', { name: '開く' })
-      expect(locked.length).toBeGreaterThan(0)
-      for (const button of locked) expect(button.getAttribute('aria-disabled')).toBe('true')
-      fireEvent.click(locked[0])
-    }
+    if (role === 'viewer') expect(within(guide()).queryAllByRole('button', { name: '開く' })).toHaveLength(0)
     expect(screen.queryByRole('dialog')).toBeNull()
   }
   expect(net.save).not.toHaveBeenCalled()
@@ -300,4 +346,51 @@ it('標準の案内、集計期間、数の帯はこの順に並ぶ', async () =
   const band = view.container.querySelector('[data-design="TodayTasks"]')!
   expect(card.compareDocumentPosition(controls) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(controls.compareDocumentPosition(band) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+})
+
+it('標準の店の「最初の1通を受け取る」はページへ移らず、その場でガイドの窓を始める', async () => {
+  render(<DashboardV8 />)
+  await pendingSetup()
+  const link = await within(guide()).findByRole('link', { name: '最初の1通を受け取るを確かめる' })
+  /* 押しても移らない（窓は全画面に1つの入れ物がダッシュボードの上に出す）。 */
+  fireEvent.click(link)
+  expect(net.linkNavigate).not.toHaveBeenCalled()
+  /* 修飾キー付きは新しいタブで案内のページを開ける。 */
+  expect(fireEvent.click(link, { metaKey: true })).toBe(true)
+})
+
+it('EC の店の「最初の1通を受け取る」は今までどおり案内のページへ移る', async () => {
+  net.style.mockResolvedValue(ok({ ...style().data, style: 'ec' }))
+  render(<DashboardV8 usageStyle="ec" />)
+  await pendingSetup()
+  const link = await within(guide()).findByRole('link', { name: '最初の1通を受け取るを確かめる' })
+  expect(link.getAttribute('href')).toBe('/getting-started#first-message')
+  fireEvent.click(link)
+  expect(net.linkNavigate).toHaveBeenCalledTimes(1)
+  expect(String(net.linkNavigate.mock.calls[0][0])).toContain('/getting-started')
+})
+
+it('閲覧のみの人が全画面の入れ物の中でダッシュボードを開いても、開店準備の進み具合を1回も読まず、権限がないことを出す', async () => {
+  net.role = 'viewer'
+  const releaseEntry = markLineAccountEntryReady('A')
+  onTestFinished(releaseEntry)
+  render(<GuideHost><DashboardV8 /></GuideHost>)
+  expect(await screen.findByRole('heading', { name: 'はじめにやること', exact: true })).toBeTruthy()
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)) })
+  expect(net.progress).not.toHaveBeenCalled()
+  expect(net.progressEnabled.mock.calls.filter(([enabled]) => enabled === true)).toHaveLength(0)
+  expect(guide().textContent).toContain('この操作の権限がありません')
+  expect(screen.queryByText(/開店準備 \d+\/\d+/)).toBeNull()
+  /* 閲覧のみの人のカードには、押せる物（行の入口・畳む・説明の「？」）を置かない。 */
+  expect(within(guide()).queryAllByRole('button')).toHaveLength(0)
+  expect(within(guide()).queryAllByRole('link')).toHaveLength(0)
+  expect(within(guide()).queryByRole('list')).toBeNull()
+})
+
+it('管理できる人は全画面の入れ物の中でダッシュボードを開くと、開店準備の進み具合を1回だけ読む', async () => {
+  const releaseEntry = markLineAccountEntryReady('A')
+  onTestFinished(releaseEntry)
+  render(<GuideHost><DashboardV8 /></GuideHost>)
+  await pendingSetup()
+  await waitFor(() => expect(net.progress).toHaveBeenCalledTimes(1))
 })

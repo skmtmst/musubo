@@ -1,5 +1,5 @@
 import { logger } from '@line-crm/shared/server';
-import { parseProgress } from './dedup-broadcast-progress.js';
+import { countPreLedgerSentKeys, parseProgress } from './dedup-broadcast-progress.js';
 import type { DedupPreviewPerAccount, DedupPreviewResult, DedupProgress } from './dedup-broadcast-progress.js';
 export type { DedupPreviewPerAccount, DedupPreviewResult } from './dedup-broadcast-progress.js';
 import { recordSuppressedBroadcastRecipients, suppressedFriendIds } from '@line-crm/db/src/friend-delivery-consents.js';
@@ -248,6 +248,8 @@ export async function processMultiAccountDedupBroadcast(
   let timeExceeded = false;
   // 運用者が停止を押した。束の切れ目で降りる。
   let stopRequested = false;
+  // 送信後の記録に失敗して未決着の押さえが残った、または未送信の束が残っている。
+  let needsRecovery = false;
 
   const accountIds = (broadcast.account_ids ? JSON.parse(broadcast.account_ids) : []) as string[];
   const dedupPriority = (broadcast.dedup_priority ? JSON.parse(broadcast.dedup_priority) : []) as string[];
@@ -290,6 +292,9 @@ export async function processMultiAccountDedupBroadcast(
     .bind(broadcast.id).all<{friend_id:string}>();
   for (const row of ineligible.results ?? []) blocked.add(row.friend_id);
   const attemptNo = Number(broadcast.send_attempt_no ?? 1) || 1;
+  // 成功数の正本は台帳の sent。台帳に行が無い既送キー（台帳より前に送った分）だけを足す。
+  const preLedgerSent = await countPreLedgerSentKeys(db, broadcast.id, progress.sentIdentKeys, preview);
+  const confirmedSentCount = async () => preLedgerSent + await countLedgerSent(db, broadcast.id);
 
   // totalCount は「この broadcast の意図した audience 全体」= 既送 identKey ∪
   // active アカウントの preview 当選者 identKey。母集団変動 (unfollow / tag 喪失) で
@@ -517,13 +522,17 @@ export async function processMultiAccountDedupBroadcast(
             // 誰が落ちたかを台帳へ残してから、従来どおりアカウント単位の
             // 失敗として投げ直す。残さないと再送の対象が作れない。
             const outcome = classifyDeliveryFailure(err);
-            await settleBroadcastRecipients(db, {
-              broadcastId: broadcast.id,
-              friendIds: dispatchedIds,
-              state: outcome,
-              errorCode: deliveryErrorCode(err),
-            });
-            if (outcome === 'unknown') for (const id of dispatchedIds) blocked.add(id);
+            try {
+              await settleBroadcastRecipients(db, {
+                broadcastId: broadcast.id,
+                friendIds: dispatchedIds,
+                state: outcome,
+                errorCode: deliveryErrorCode(err),
+              });
+              if (outcome === 'unknown') for (const id of dispatchedIds) blocked.add(id);
+            } catch {
+              needsRecovery = true;
+            }
             throw err;
           }
           for (const recipient of batch) {
@@ -535,12 +544,12 @@ export async function processMultiAccountDedupBroadcast(
 
         if (stopRequested && dispatchedIds.length === 0) break;
 
-        // multicast 成功直後に identKey を sent set へ追加。
+        // 保存が失敗したとき、未確定の進捗を成功数に混ぜない。
+        const nextSentKeys = new Set(sentSet);
         for (const { recipient: r } of delivered) {
-          if (sentSet.has(r.identKey)) continue;
-          progress.sentIdentKeys.push(r.identKey);
-          sentSet.add(r.identKey);
+          nextSentKeys.add(r.identKey);
         }
+        const nextProgress = { ...progress, sentIdentKeys: [...nextSentKeys] };
 
         const now = jstNow();
         const deliveredIds = [...new Set(delivered.map(({ recipient }) => recipient.friendId))];
@@ -556,11 +565,6 @@ export async function processMultiAccountDedupBroadcast(
                VALUES (?, ?, 'outgoing', ?, ?, ?, NULL, 'broadcast', ?, ?)`,
             ).bind(crypto.randomUUID(), r.friendId, messageType, content, broadcast.id, account.id, now),
           ),
-          // success_count は absolute (`= ?`) で書いて double-counting を防ぐ。
-          db.prepare(
-            `UPDATE broadcasts SET dedup_progress = ?, success_count = MAX(success_count, ?)
-              WHERE id = ? AND send_attempt_no=? AND (? IS NULL OR lock_version=?)`,
-          ).bind(JSON.stringify(progress), progress.sentIdentKeys.length, broadcast.id, attemptNo, broadcast.lock_version ?? null, broadcast.lock_version ?? null),
           // 台帳の決着を**同じ batch** に載せる。分けて流すと、送達の記録だけ
           // 残って台帳が押さえたままの窓ができ、その相手が「届いたのに
           // 送達不明」になる。
@@ -569,8 +573,64 @@ export async function processMultiAccountDedupBroadcast(
             friendIds: deliveredIds,
             state: 'sent',
           }),
+          // 進捗の保存は今の試行・版だけに限り、成功数は完了後に遅れて確定した分も含めて台帳の sent から数え直す。
+          db.prepare(
+            `UPDATE broadcasts SET dedup_progress = CASE
+                WHEN send_attempt_no = ? AND (? IS NULL OR lock_version = ?) THEN ?
+                ELSE dedup_progress
+              END,
+                success_count = ? + (SELECT COUNT(*) FROM broadcast_send_claims WHERE broadcast_id = ? AND state = 'sent')
+              WHERE id = ? AND status IN ('sending', 'sent')`,
+          ).bind(
+            attemptNo,
+            broadcast.lock_version ?? null,
+            broadcast.lock_version ?? null,
+            JSON.stringify(nextProgress),
+            preLedgerSent,
+            broadcast.id,
+            broadcast.id,
+          ),
         ];
-        await db.batch(stmts);
+        try {
+          await db.batch(stmts);
+        } catch (recordErr) {
+          logger.error("dedup_broadcast.record_batch_failed");
+          // LINE へ送った直後の記録に失敗した宛先は、送信中のまま完了させない。
+          // 結果が確かめられないため unknown へ倒し、それも書けないときは未完了で返して回収に回す。
+          if (deliveredIds.length > 0) {
+            try {
+              await settleBroadcastRecipients(db, {
+                broadcastId: broadcast.id,
+                friendIds: deliveredIds,
+                state: 'unknown',
+                errorCode: 'record_failed',
+              });
+              for (const id of deliveredIds) blocked.add(id);
+            } catch {
+              needsRecovery = true;
+            }
+          }
+          if (batchDeliveryError && failedRecipientIds.length > 0) {
+            const outcome = classifyDeliveryFailure(batchDeliveryError);
+            try {
+              await settleBroadcastRecipients(db, {
+                broadcastId: broadcast.id,
+                friendIds: failedRecipientIds,
+                state: outcome,
+                errorCode: deliveryErrorCode(batchDeliveryError),
+              });
+              if (outcome === 'unknown') for (const id of failedRecipientIds) blocked.add(id);
+            } catch {
+              needsRecovery = true;
+            }
+          }
+          if (i + deliveryBatchSize < remaining.length) {
+            needsRecovery = true;
+          }
+          throw recordErr;
+        }
+        progress.sentIdentKeys = nextProgress.sentIdentKeys;
+        for (const key of nextSentKeys) sentSet.add(key);
         for (const id of deliveredIds) blocked.add(id);
         // 送信後動作: この束で受け付けられた宛先にだけ固定版を実行する。
         try {
@@ -583,13 +643,17 @@ export async function processMultiAccountDedupBroadcast(
           // 1人ずつ送る経路で落ちた相手。届いていないと断定できたものだけを
           // 再送の対象にし、分からないものは送達不明のまま置く。
           const outcome = classifyDeliveryFailure(batchDeliveryError);
-          await settleBroadcastRecipients(db, {
-            broadcastId: broadcast.id,
-            friendIds: failedRecipientIds,
-            state: outcome,
-            errorCode: deliveryErrorCode(batchDeliveryError),
-          });
-          if (outcome === 'unknown') for (const id of failedRecipientIds) blocked.add(id);
+          try {
+            await settleBroadcastRecipients(db, {
+              broadcastId: broadcast.id,
+              friendIds: failedRecipientIds,
+              state: outcome,
+              errorCode: deliveryErrorCode(batchDeliveryError),
+            });
+            if (outcome === 'unknown') for (const id of failedRecipientIds) blocked.add(id);
+          } catch {
+            needsRecovery = true;
+          }
           throw batchDeliveryError;
         }
       }
@@ -601,7 +665,7 @@ export async function processMultiAccountDedupBroadcast(
 
   // 古い世代が新しい試行の進捗を上書きしない。
   const current = await db.prepare("SELECT send_attempt_no FROM broadcasts WHERE id=?").bind(broadcast.id).first<{send_attempt_no:number}>();
-  if (Number(current?.send_attempt_no) !== attemptNo) return {totalCount:allIdentKeys.size,successCount:progress.sentIdentKeys.length,failedAccountIds:[],complete:false,stopped:true};
+  if (Number(current?.send_attempt_no) !== attemptNo) return {totalCount:allIdentKeys.size,successCount:await confirmedSentCount(),failedAccountIds:[],complete:false,stopped:true};
 
   // failed_account_ids は常に上書きする。前回 stalled run で残った古い失敗リストを
   // resume 後の成功で上書きしないと「全件成功したのに UI が partial-failure 表示」に
@@ -610,9 +674,7 @@ export async function processMultiAccountDedupBroadcast(
     `UPDATE broadcasts SET failed_account_ids = ? WHERE id = ? AND send_attempt_no=? AND (? IS NULL OR lock_version=?)`,
   ).bind(failedAccountIds.length > 0 ? JSON.stringify(failedAccountIds) : null, broadcast.id, attemptNo, broadcast.lock_version ?? null, broadcast.lock_version ?? null).run();
 
-  const ledgerCount = await db.prepare("SELECT COUNT(*) AS n FROM broadcast_send_claims WHERE broadcast_id=? AND state='sent'")
-    .bind(broadcast.id).first<{n:number}>();
-  const successCount = Math.max(progress.sentIdentKeys.length, Number(ledgerCount?.n ?? 0));
+  const successCount = await confirmedSentCount();
   const totalCount = allIdentKeys.size;
 
   // aggregation_unit を保存して fetch-insight が LINE Insight API を叩けるようにする。
@@ -630,7 +692,13 @@ export async function processMultiAccountDedupBroadcast(
     totalCount,
     successCount,
     failedAccountIds,
-    complete: !timeExceeded && !stopRequested && heldAccountIds.length === 0,
+    complete: !timeExceeded && !stopRequested && !needsRecovery && heldAccountIds.length === 0,
     stopped: stopRequested,
   };
+}
+
+async function countLedgerSent(db: D1Database, broadcastId: string): Promise<number> {
+  const row = await db.prepare("SELECT COUNT(*) AS n FROM broadcast_send_claims WHERE broadcast_id=? AND state='sent'")
+    .bind(broadcastId).first<{ n: number }>();
+  return Number(row?.n ?? 0);
 }

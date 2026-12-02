@@ -8,7 +8,7 @@ import type { AuthenticatedStaff } from './auth/principal/auth.js';
 import { getVisibleLineAccountScope, restrictVisibleLineAccountScope } from '../services/account-access.js';
 import { dbFor } from '../services/db-router.js';
 import { accountFeatureAvailability, createFeatureAvailabilityRequestContext, type FeatureAvailability } from '../services/feature-enforcement.js';
-import { restaurantAccessMode } from '../services/tenant-features.js';
+import { restaurantAccessMode, hasPastRestaurantAccess, isPastRestaurantReservationRoute } from '../services/tenant-features.js';
 
 export type RouteClassification =
   | { kind: 'feature'; featureId: FeatureId }
@@ -460,6 +460,7 @@ const RESOURCE_ACCOUNT_LOOKUPS: ReadonlyArray<{
   { pattern: /^\/api\/conversions\/(?:definitions|points)\/([^/]+)/, sql: 'SELECT line_account_id AS account_id FROM conversion_points WHERE id = ?' },
   // 成果の所属は地点表が持つ。イベント表に列は無いので結合して引く。
   { pattern: /^\/api\/conversions\/events\/([^/]+)/, sql: 'SELECT cp.line_account_id AS account_id FROM conversion_events ce JOIN conversion_points cp ON cp.id = ce.conversion_point_id WHERE ce.id = ?' },
+  { pattern: /^\/api\/affiliate-offers\/([^/]+)(?:\/|$)/, sql: 'SELECT line_account_id AS account_id FROM affiliate_offers WHERE id = ?' },
   { pattern: /^\/api\/events\/admin\/events\/([^/]+)/, sql: 'SELECT line_account_id AS account_id FROM events WHERE id = ?' },
   // たまる決めごとの停止・再開・削除は payload に account を載せない。
   // 照合が無いと PUT/DELETE /api/mileage/rules/:id が全部 LINE_ACCOUNT_REQUIRED で止まる。
@@ -956,10 +957,13 @@ async function enforceAccounts(
   const selectedAccount = c.req.query('account_id');
   if (classification.featureId === 'restaurant_test' && staff && selectedAccount
     && accountIds.length === 1 && accountIds[0] === selectedAccount && states[0]?.reason === 'company_disabled'
-    && /^\/api\/restaurant-test\/(?!delivery(?:\/|$)|google(?:\/|$)|external-links(?:\/|$))/.test(c.req.path)
-    && await restaurantAccessMode(c, selectedAccount) === 'account') {
-    // 飲食店を選べば基本機能を使える。旧設定のオフで初回の案内を止めない。
-    return next();
+    && /^\/api\/restaurant-test\/(?!delivery(?:\/|$)|google(?:\/|$)|external-links(?:\/|$))/.test(c.req.path)) {
+    const mode = await restaurantAccessMode(c, selectedAccount);
+    if (mode === 'account' || (mode === null && isPastRestaurantReservationRoute(c.req.path, c.req.method)
+      && await hasPastRestaurantAccess(c, selectedAccount))) {
+      // 飲食店の基本機能と過去予約を、古い会社設定のオフで止めない。
+      return next();
+    }
   }
   return unavailableResponse(
     c,

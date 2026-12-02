@@ -42,6 +42,6 @@ export default function AvailableTables({ tables, floors, floorId, onFloorChange
       {group.tables.map(table => <RadioCard key={table.id} name={radioName} value={table.id} checked={selected === table.id} onChange={onSelect} title={table.code} note={tableNote(table)} icon={<Armchair size={16} aria-hidden="true" />} height="short" disabled={disabled} />)}
     </RadioCardGroup>)}
     </div></SaveErrorField>
-    {floorId !== 'all' && !visible.some(group => group.tables.length) && <p role="status">この階・エリアに座れる卓はありません。</p>}
+    {floorId !== 'all' && !visible.some(group => group.tables.length) && <p className="text-body" role="status">この階・エリアに座れる卓はありません。</p>}
   </>
 }

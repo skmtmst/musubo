@@ -10,7 +10,7 @@ const checks = [
 
 export default function PasswordRequirements({ value }: { value: string }) {
   return <div className="w-full rounded-control bg-surface-pearl px-3 py-2 text-micro text-ink-secondary" aria-label="パスワードの条件">
-    <p className="mb-1 font-semibold">パスワードの条件</p>
+    <p className="mb-1 text-micro font-semibold">パスワードの条件</p>
     <ul className="grid grid-cols-1 gap-x-3 gap-y-1 sm:grid-cols-2">
       {checks.map(({ label, test }) => {
         const passed = test(value)

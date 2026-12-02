@@ -26,6 +26,11 @@ export function isFirstStepsComplete(summary: FirstStepsSummary | null): boolean
   return Boolean(summary && summary.total > 0 && summary.done === summary.total && summary.steps.length === summary.total && summary.steps.every(step => step.state === 'done'))
 }
 
+/** 確認中や取得失敗を、完了によるカード非表示より優先する。 */
+export function shouldKeepFirstStepsVisible(start: { status: string; error: unknown }, setup: { status: string; error: unknown }): boolean {
+  return start.status !== 'ready' || setup.status === 'loading' || Boolean(start.error || setup.error)
+}
+
 /** ガイドの操作だけを受け取る。完了判定は持たず、はじめにやることの実測に従う。 */
 export type FirstStepsGuide = GuideControl
 
@@ -82,8 +87,20 @@ export function useFirstMessageArrived(accountId: string | null, steps: Readonly
   return { arrived, dismiss: useCallback(() => setArrived(false), []) }
 }
 
-export function useFirstSteps(accountId: string | null, role: string | null, options: { qrOpen?: boolean; style?: AccountStyle | null; storeId?: string | null; enabled?: boolean; watchFirstMessage?: boolean; watchWaiting?: boolean; cacheScope?: string } = {}) {
-  const enabled = options.enabled !== false && Boolean(accountId) && role !== null
+/**
+ * 閲覧のみの人は開店準備の進み具合を読めない（サーバーが権限なしで断る）。
+ * 読みに行かず、断られた時と同じ「権限がありません」の形で返す。
+ */
+const READ_ONLY_SETUP_ERROR = Object.freeze({ status: 403, message: '閲覧のみの権限では開店準備の進み具合を読めません' })
+
+/**
+ * はじめにやることの状態と案内。
+ * - `storedMaxAgeMs`：同じタブで新しく読んだ結果をこの長さまで使い回し、開いた時の読み込みを省く（札だけを出す画面向け）。
+ * - `progressOnlyWhenShown`：開店準備を閉じている人には、業種の設定（札の数のための実測）を読まない。
+ */
+export function useFirstSteps(accountId: string | null, role: string | null, options: { qrOpen?: boolean; style?: AccountStyle | null; storeId?: string | null; enabled?: boolean; watchFirstMessage?: boolean; watchWaiting?: boolean; cacheScope?: string; storedMaxAgeMs?: number; progressOnlyWhenShown?: boolean } = {}) {
+  const readOnly = role === 'viewer'
+  const enabled = options.enabled !== false && Boolean(accountId) && role !== null && !readOnly
   const [folded, setFolded] = useState(false)
   const [waiting, setWaiting] = useState(false)
   const shared = useSharedGuide()
@@ -96,9 +113,10 @@ export function useFirstSteps(accountId: string | null, role: string | null, opt
     sharedSetup.setWatch(id, ownWatch)
     return () => sharedSetup.setWatch(id, false)
   }, [sharedSetup?.setWatch, ownWatch])
-  const ownRun = useFirstRun(accountId, enabled && !sharedSetup, ownWatch, options.cacheScope)
+  const ownRun = useFirstRun(accountId, enabled && !sharedSetup, ownWatch, options.cacheScope, options.storedMaxAgeMs)
   const style = options.style === undefined ? 'standard' : options.style
-  const ownProgress = useStyleSetupProgress(accountId, style, enabled && !sharedSetup, options.storeId, options.cacheScope)
+  const progressWanted = !options.progressOnlyWhenShown || ownRun.dismissed !== true
+  const ownProgress = useStyleSetupProgress(accountId, style, enabled && !sharedSetup && progressWanted, options.storeId, options.cacheScope, options.storedMaxAgeMs)
   const state = sharedSetup?.run ?? ownRun
   const progress = sharedSetup?.progress ?? ownProgress
   const displaySteps = stepsForStyle(state.steps, style, progress.progress)
@@ -124,8 +142,8 @@ export function useFirstSteps(accountId: string | null, role: string | null, opt
     })
   }, [accountId])
   return {
-    status: !enabled ? 'idle' as const : state.status === 'loading' || progress.status === 'loading' ? 'loading' as const : state.status,
-    summary: shouldShowFirstSteps(role, summary) ? summary : null, folded, toggle, error: state.error, reload: () => { state.reload(); progress.reload() },
+    status: readOnly && accountId ? 'error' as const : !enabled ? 'idle' as const : state.status === 'loading' || progress.status === 'loading' ? 'loading' as const : state.status,
+    summary: !readOnly && shouldShowFirstSteps(role, summary) ? summary : null, folded, toggle, error: readOnly && accountId ? READ_ONLY_SETUP_ERROR : state.error, reload: () => { state.reload(); progress.reload() },
     refresh: () => { state.refresh(); (progress.refresh ?? progress.reload)() },
     markStale: () => { state.markStale?.(); progress.markStale?.() },
     invalidate: () => { state.invalidate(); progress.invalidate() },
@@ -134,7 +152,10 @@ export function useFirstSteps(accountId: string | null, role: string | null, opt
   }
 }
 
-/** 次にやる 1 つ。まだで、行き先があるうちの最初の段。 */
-export function nextFirstStepKey(summary: FirstStepsSummary): string | null {
-  return summary.steps.find((step) => !step.done && step.href)?.key ?? null
+/** 次にやる 1 つ。まだで、行き先があり権限で止められていないうちの最初の段。 */
+export function nextFirstStepKey(
+  summary: FirstStepsSummary,
+  isBlocked?: (step: FirstStepsSummary['steps'][number]) => boolean,
+): string | null {
+  return summary.steps.find((step) => !step.done && step.href && step.state !== 'forbidden' && !isBlocked?.(step))?.key ?? null
 }

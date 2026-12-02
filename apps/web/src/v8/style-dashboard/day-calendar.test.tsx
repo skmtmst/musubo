@@ -267,7 +267,7 @@ it.each(['restaurant', 'lesson'] as const)('%sの頭は閲覧のみを灰色と�
     const view = render(<StyleDashboard style={style} />)
     await screen.findByRole('region', { name: '1日のカレンダー' })
     fireEvent.click(screen.getByRole('button', { name: 'その他の操作', exact: true }))
-    for (const name of ['LINE を送る', '休みを入れる', '表示を変える', STYLE_CONFIG[style].primary]) {
+    for (const name of ['LINE を送る', '休みを入れる', '表示を変更する', STYLE_CONFIG[style].primary]) {
       const button = screen.queryByRole('button', { name, exact: true }) ?? screen.getByRole('menuitem', { name, exact: true })
       const reasonId = button.getAttribute('aria-describedby')
       if (role === 'viewer') {
@@ -490,4 +490,18 @@ it.each([true, false])('月表示の休み操作の案内は編集可否 %s に�
   render(<DayList month={month} href="/bookings" canWrite={canWrite} />)
   expect(screen.getByText(/日を押すと、その日の予約がここに出ます/)).toBeTruthy()
   expect(Boolean(screen.queryByText(/休みは［休みを入れる］から/))).toBe(canWrite)
+})
+
+it.each([['gurunavi', 'ぐるなび'], ['ikyu', '一休'], ['retty', 'Retty'], ['reszaiko', 'レスザイコ'], ['counter', '店頭'], ['operator', 'スタッフ入力'], ['import', '取り込み'], ['', '']])('受付元 %s を正しく表示する', (source, expected) => {
+  const { snapshot, schedule } = fixture('restaurant')
+  const entry = schedule.entries[0]
+  const next = { ...schedule, entries: [{ ...entry, booking: { ...entry.booking!, source } }] }
+  expect(toToday('restaurant', snapshot, next, '2026-10-21', 'today').rows[0].sub).toBe(expected)
+})
+
+it.each(['toString', 'constructor', '__proto__'])('未知の面談方法 %s を案内する', meetingMode => {
+  const { snapshot, schedule } = fixture('consult')
+  const entry = schedule.entries[0]
+  const next = { ...schedule, entries: [{ ...entry, booking: { ...entry.booking!, meetingMode } }] } as typeof schedule
+  expect(toToday('consult', snapshot, next, '2026-10-21', 'today').rows[0].meet?.label).toBe('面談方法を確認できません')
 })

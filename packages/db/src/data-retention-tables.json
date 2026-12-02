@@ -4705,6 +4705,13 @@
       "column": "line_account_id"
     }
   },
+  "account_style_preferences": {
+    "category": "purge",
+    "scope": {
+      "by": "lineAccount",
+      "column": "line_account_id"
+    }
+  },
   "booking_page_views": {
     "category": "purge",
     "scope": {

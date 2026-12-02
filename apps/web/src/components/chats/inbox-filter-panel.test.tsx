@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import InboxFilterPanel, { type InboxFilterValue } from './inbox-filter-panel'
@@ -44,6 +44,32 @@ function chooseDeadline(label: string) {
 }
 
 describe('受信箱の期限と補助操作', () => {
+  it.each([1152, 1440])('幅%dで絞り込み窓を媒体タブの右に置く', async (width) => {
+    const previousWidth = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: width })
+    const rect = (left: number, right: number) => ({ left, right, top: 100, bottom: 136, width: right - left, height: 36, x: left, y: 100, toJSON() {} }) as DOMRect
+    const original = HTMLElement.prototype.getBoundingClientRect
+    const measure = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.dataset.inboxV4 === 'conversation-list') return rect(240, 580)
+      if (this.dataset.filterAnchor) return rect(490, 526)
+      return original.call(this)
+    })
+    function AnchoredPanel() {
+      const anchor = useRef<HTMLButtonElement>(null)
+      return <div data-inbox-v4="conversation-list"><button ref={anchor} data-filter-anchor="true">絞り込みを開く</button>
+        <InboxFilterPanel anchorRef={anchor} open value={initial} operators={[]} onChange={() => {}} onReset={() => {}} onClose={() => {}} />
+      </div>
+    }
+    try {
+      render(<AnchoredPanel />)
+      const portal = screen.getByRole('dialog', { name: '絞り込み' }).closest<HTMLElement>('[data-menu-portal]')!
+      await waitFor(() => expect(Number.parseFloat(portal.style.left)).toBeGreaterThanOrEqual(580))
+    } finally {
+      cleanup()
+      measure.mockRestore()
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: previousWidth })
+    }
+  })
   it.each([false, true])('期限を変えてもほかの条件を保持し、リセットは期限も解除する（期限あり=%s）', (slaEnabled) => {
     render(<Panel slaEnabled={slaEnabled} />)
     chooseDeadline('要返信')
@@ -74,7 +100,7 @@ describe('受信箱の期限と補助操作', () => {
     const picker = screen.getAllByRole('dialog').at(-1)!
     expect(within(picker).getByText(count === null ? '未読 —' : `未読 ${count}件`)).toBeTruthy()
     fireEvent.click(within(picker).getByRole('radio', { name: '未割り当て' }))
-    fireEvent.click(within(picker).getByRole('button', { name: '選ぶ' }))
+    fireEvent.click(within(picker).getByRole('button', { name: '選択する' }))
     expect(JSON.parse(screen.getByLabelText('現在の条件').textContent!)).toEqual({ ...initial, assignee: 'unassigned' })
   })
 

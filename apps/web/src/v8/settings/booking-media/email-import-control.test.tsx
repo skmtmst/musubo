@@ -21,12 +21,15 @@ const net = vi.hoisted(() => ({
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
+  usePathname: () => '/settings/booking-media',
 }))
+vi.mock('@/components/layout/settings-inner-nav', () => ({ default: () => null }))
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: net.account }) }))
 vi.mock('@/components/shell/page-chrome', () => ({
   usePageTitle: () => {},
   usePageCrumbs: () => {},
   useHideSettingsNav: () => {},
+  useSettingsNavInline: () => {},
 }))
 vi.mock('@/lib/staff-role', () => ({
   useStaffRole: () => net.role,
@@ -327,12 +330,12 @@ it('取り込みを止めると他行の未保存URL編集を残したまま保�
   await screen.findByText('ホットペッパー')
 
   fireEvent.click(within(rowFor('食べログ')).getByRole('button', { name: '食べログのその他操作' }))
-  fireEvent.click(await screen.findByRole('menuitem', { name: 'URL を変える', exact: true }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'URL を変更する', exact: true }))
   const editDialog = await screen.findByRole('dialog', { name: '食べログの URL', exact: true })
   fireEvent.change(within(editDialog).getByRole('textbox', { name: '店舗ページの URL' }), {
     target: { value: 'https://tabelog.com/unsaved-edit/' },
   })
-  fireEvent.click(within(editDialog).getByRole('button', { name: '変える', exact: true }))
+  fireEvent.click(within(editDialog).getByRole('button', { name: '変更する', exact: true }))
 
   fireEvent.click(within(rowFor('ホットペッパー')).getByRole('button', { name: '止める', exact: true }))
 
@@ -383,26 +386,14 @@ it('取り込みを止めると他行の未保存URL編集を残したまま保�
   await within(rowFor('ホットペッパー')).findByText('有効')
 })
 
-it('閲覧のみの利用者には停止・再開ボタンを灰色と理由付きで出し、押しても送信しない', async () => {
+it('閲覧のみの利用者には停止・再開ボタンを表示せず、送信しない', async () => {
   net.role = 'viewer'
   channelFixtures[0]!.emailImportEnabled = false
   channelFixtures[0]!.heldCount = 3
-
   render(<BookingMedia />)
   await screen.findByText('ホットペッパー')
-
-  const resumeBtn = within(rowFor('ホットペッパー')).getByRole('button', { name: '再開する', exact: true })
-  const stopBtn = within(rowFor('食べログ')).getByRole('button', { name: '止める', exact: true })
-  expect(resumeBtn.getAttribute('aria-disabled')).toBe('true')
-  expect(stopBtn.getAttribute('aria-disabled')).toBe('true')
-  expect(resumeBtn.hasAttribute('data-permission-locked')).toBe(true)
-  const reasonId = resumeBtn.getAttribute('aria-describedby')
-  expect(reasonId).toBeTruthy()
-  expect(document.getElementById(reasonId!)?.textContent).toBeTruthy()
-
-  fireEvent.click(resumeBtn)
-  fireEvent.click(stopBtn)
-  expect(screen.queryByRole('dialog', { name: /予約メールの取り込みを再開/ })).toBeNull()
+  expect(within(rowFor('ホットペッパー')).queryByRole('button', { name: '再開する', exact: true })).toBeNull()
+  expect(within(rowFor('食べログ')).queryByRole('button', { name: '止める', exact: true })).toBeNull()
   expect(net.fetchApi.mock.calls.some(([url]) => String(url).includes('/media-email-import/'))).toBe(false)
 })
 

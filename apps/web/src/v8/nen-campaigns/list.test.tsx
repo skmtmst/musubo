@@ -333,3 +333,16 @@ it.each(['column', 'stop'] as const)('%s の古い確定をアカウント切替
  await act(async () => { await oldConfirm({ defaultPrevented:false, preventDefault(){}, stopPropagation(){}, currentTarget:b, target:b }) })
  expect(props.onDeliverColumn).not.toHaveBeenCalled();expect(props.onToggleSetting).not.toHaveBeenCalled()
 })
+
+it.each(['toString', 'constructor', '__proto__'])('配信履歴の未知の状態 %s は決まった案内を表示する', async code => {
+  const data = { ...DELIVERIES, deliveries: [{ ...DELIVERIES.deliveries[0], status: code }] }
+  await render(baseProps({ tab: 'history', deliveryList: data as never }))
+  expect(within(host).getByText('状態を確認できません')).toBeTruthy()
+})
+
+it.each(['toString', 'constructor', '__proto__'])('再送できない未知の理由 %s を配信履歴で案内する', async code => {
+  const entry = { ...DELIVERIES.deliveries[0], status: 'skipped', unmetReasonCode: code }
+  const detail = { ...entry, trigger: '発送後', content: { title: '案内', bodyText: '本文', buttonLabel: null } }
+  await render(baseProps({ tab: 'history', deliveryList: { ...DELIVERIES, deliveries: [entry] } as never, deliveryDetail: detail as never }))
+  expect(within(host).getByText('この記録は再送できません。')).toBeTruthy()
+})

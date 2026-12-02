@@ -417,7 +417,7 @@ export function AffiliatePaymentConfirmDialog({
           <div className="flex items-center gap-3 rounded-control border border-hairline bg-canvas-sunken px-4 py-3 text-sm">
             <Landmark size={20} className="shrink-0 text-ink-faint" aria-hidden="true" />
             <div className="min-w-0 flex-1">
-              <p className="font-semibold text-ink">振込先　{settlement?.bankProfileRegistered ? '登録済み' : '登録されていません'}</p>
+              <p className="text-sm font-semibold text-ink">振込先　{settlement?.bankProfileRegistered ? '登録済み' : '登録されていません'}</p>
               <p className="mt-0.5 text-xs text-ink-faint">
                 口座番号は本人だけに表示します。登録と修正は、本人が自分のLINEから行います。
               </p>

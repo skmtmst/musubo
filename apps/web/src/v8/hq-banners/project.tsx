@@ -643,14 +643,14 @@ function ProjectInner() {
         <Copy aria-hidden="true" className={styles.icon} />複製
       </Button>
       <Button onClick={() => { setFormError(''); setFormOpen(true) }} disabled={busy}>
-        <Pencil aria-hidden="true" className={styles.icon} />名前と説明を変える
+        <Pencil aria-hidden="true" className={styles.icon} />名前と説明を変更する
       </Button>
       {archived ? (
         <Button onClick={() => void patchProject('復元', { archived: false })} disabled={busy}>
           <ArchiveRestore aria-hidden="true" className={styles.icon} />復元
         </Button>
       ) : (
-        <Button onClick={() => setArchiveConfirm(true)} disabled={busy || Boolean(running)}>
+        <Button textTone="danger" onClick={() => setArchiveConfirm(true)} disabled={busy || Boolean(running)}>
           <Archive aria-hidden="true" className={styles.icon} />アーカイブ
         </Button>
       )}
@@ -668,7 +668,9 @@ function ProjectInner() {
               <span className="text-caption font-semibold text-ink">AI を使うアカウント</span>
               {aiAccountsStatus === 'ready' && aiAccounts.length === 1 ? <p className="truncate text-caption text-ink" title={aiAccounts[0].displayName ?? aiAccounts[0].name}>{aiAccounts[0].displayName ?? aiAccounts[0].name}</p> : aiAccountsStatus === 'ready' && aiAccounts.length > 1 ? <EntitySelect aria-label="AI を使うアカウント" noun="アカウント" placeholder="選んでください" size="full" value={aiAccountId} options={aiAccounts.map(account => ({ ...entityOptionMetadata(account), value: account.id, label: account.displayName ?? account.name }))} onChange={id => { setAiAccountId(id); try { localStorage.setItem('lh_hq_banner_ai_account', id) } catch { /* storage unavailable */ } }} disabled={busy} /> : aiAccountsStatus === 'ready' && aiAccounts.length === 0 ? <>
                 <Notice tone="danger" statusWord={false}>
-                AI を使えるアカウントがありません。店舗の 設定 › 機能設定 で「バナー生成」をオンにしてください。
+                {settingsAccounts.length > 0
+                  ? 'AI を使える店舗のアカウントがありません。店舗の 設定 › 機能設定 で、AI の機能の状態を確かめてください。'
+                  : 'AI を使える店舗のアカウントがありません。バナー生成に使えるのは、停止中でもアーカイブ済みでもない店舗のアカウントだけです（統括が止まっているときも使えません）。アカウント一覧で店舗の状態を確かめ、利用を再開するか、新しい店舗をつないでください。'}
                 </Notice>
                 <div className={styles.aiSettingsActions}>
                   {settingsAccounts.length > 1 ? <EntitySelect size="full" aria-label="設定する店舗" noun="店舗" placeholder="店舗を選んでください" value={settingsAccountId} options={settingsAccounts.map(account => ({ value: account.id, label: account.displayName ?? account.name }))} onChange={setSettingsAccountId} /> : null}
@@ -769,7 +771,7 @@ function ProjectInner() {
                 /* 1つの帯：左に選んだ画像の操作か残りの枚数、右に書き出しの大きさと生成の操作。上限の枚数は右の欄の知らせと title にあるので、帯では1行に収まる短い形。入らない幅では文の切れ目で2行に折る。 */
                 destructive={selectedImages.length > 0 ? <>
                   <span className={styles.selectionCount} aria-live="polite">{`${formatNumber(selectedImages.length)} 枚を選んでいます`}</span>
-                  <Button variant="text" disabled={distributionBusy} onClick={() => setSelectedImages([])}><X aria-hidden="true" className={styles.icon} />選ぶのをやめる</Button>
+                  <Button variant="text" disabled={distributionBusy} onClick={() => setSelectedImages([])}><X aria-hidden="true" className={styles.icon} />選択するのをやめる</Button>
                   <Button variant="primary" disabled={busy || archived} onClick={openDistribution}><Send aria-hidden="true" className={styles.icon} />{`${formatNumber(selectedImages.length)} 枚をアカウントへ配る`}</Button>
                 </> : undefined}
                 status={selectedImages.length > 0 ? undefined : running ? `${formatNumber(running.requestedCount)}枚中${doneSoFar}枚できました・今月の残り${usage?.month.remaining ?? emptyValue('unknown')}枚` : usage && input.count > usage.month.remaining
@@ -846,7 +848,7 @@ function ProjectInner() {
         title={`「${project.name}」をアーカイブしますか？`}
         description="一覧から見えなくなります。画像は消えず、アカウントへ配った画像もそのまま使えます。「アーカイブを見る」からいつでも復元できます。"
         confirmLabel="アーカイブする"
-        tone="primary"
+        tone="danger"
         busy={busy}
         designNode="I0w2e"
         onConfirm={() => guard.guarded(() => {

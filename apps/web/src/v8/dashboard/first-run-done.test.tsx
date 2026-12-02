@@ -57,12 +57,15 @@ describe('最初の1通が届いた時の窓', () => {
     expect(waitingForFirstMessage(steps({}))).toBe(false)
   })
 
-  it('閲覧のみは状態を1回読み、自動の読み直しと窓を出さない', async () => {
+  it('閲覧のみは状態を読まず（サーバーが断るため）、権限がない形で返し、自動の読み直しと窓を出さない', async () => {
     net.progress.mockResolvedValue({success:true,data:{steps:KEYS.map(key=>({key,state:key==='firstMessage'?'todo':'done',href:'/getting-started',reason:null})),firstRun:null,starter:null}})
     const timer = vi.spyOn(window,'setInterval')
     const { result } = renderHook(() => useFirstSteps('a', 'viewer', { qrOpen: true }))
-    await waitFor(() => expect(result.current.summary).not.toBeNull())
-    expect(net.progress).toHaveBeenCalledTimes(1)
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)) })
+    expect(result.current.summary).toBeNull()
+    expect(result.current.status).toBe('error')
+    expect((result.current.error as { status?: number } | null)?.status).toBe(403)
+    expect(net.progress).not.toHaveBeenCalled()
     expect(timer.mock.calls.filter(([, delay]) => delay === 10_000)).toHaveLength(0)
     timer.mockRestore()
     expect(result.current.arrived).toBe(false)

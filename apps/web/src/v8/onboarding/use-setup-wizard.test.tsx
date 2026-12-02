@@ -67,3 +67,19 @@ it('不明な戻り先の旧リンクは範囲だけを保つ', () => {
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(fixture.replace).toHaveBeenCalledWith('/?range=week')
 })
+
+it.each(['閉じる', '保存を知らせる'])('ダッシュボードから開いた質問を「%s」で閉じるとダッシュボードへ戻る', async name => {
+  fixture.search = 'setup=0&setupReturn=dashboard'
+  render(<Host />)
+  expect((await screen.findByRole('dialog')).getAttribute('data-step')).toBe('0')
+  fireEvent.click(screen.getByRole('button', { name }))
+  expect(fixture.replace).toHaveBeenCalledWith('/')
+  expect(fixture.replace).not.toHaveBeenCalledWith('/accounts')
+  expect(fixture.changed).toHaveBeenCalledTimes(name === '保存を知らせる' ? 1 : 0)
+})
+
+it.each(['viewer', 'staff', null])('役割%sはダッシュボードからのURLでも質問を開かない', role => {
+  fixture.search = 'setup=0&setupReturn=dashboard'
+  render(<Host role={role} />)
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
