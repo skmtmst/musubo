@@ -1,6 +1,5 @@
 'use client'
 import { describeApiFailure } from '@/components/shared/api-error-message'
-import Toggle from '@/components/shared/toggle';
 
 import { useCallback, useContext, useEffect, useId, useRef, useState } from 'react'
 import { OverlayDepthContext } from '@/components/shared/overlay-utils'
@@ -9,7 +8,7 @@ import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import type { LineAccount, Scenario, Tag } from '@line-crm/shared'
 import { api, type AffiliateOffer } from '@/lib/api'
 import Dialog from '@/components/shared/dialog'
-import Select from '@/components/shared/select'
+import RadioCard, { RadioCardGroup } from '@/components/shared/radio-card'
 import { EntityKindField } from '@/components/shared/entity-picker-sources'
 import { Field } from '@/components/shared/form-controls'
 import { TextField, TextArea } from '@/components/shared/text-field'
@@ -51,6 +50,7 @@ export default function OfferFormModal({ initial, accounts, tags, scenarios, onC
   const descriptionId = `${fieldId}-description`
   const rewardAmountId = `${fieldId}-reward-amount`
   const rewardMilesId = `${fieldId}-reward-miles`
+  const publishName = `${fieldId}-publish`
   const [name, setName] = useState(initial?.name ?? '')
   const [description, setDescription] = useState(initial?.description ?? '')
   const [rewardAmount, setRewardAmount] = useState(
@@ -62,7 +62,7 @@ export default function OfferFormModal({ initial, accounts, tags, scenarios, onC
   const [lineAccountId, setLineAccountId] = useState(initial?.lineAccountId ?? '')
   const [tagId, setTagId] = useState(initial?.tagId ?? '')
   const [scenarioId, setScenarioId] = useState(initial?.scenarioId ?? '')
-  const [isActive, setIsActive] = useState(initial?.isActive ?? true)
+  const [isActive, setIsActive] = useState(initial?.isActive ?? false)
   const [submitting, setSubmitting] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<'name' | 'rewardAmount' | 'rewardMiles' | 'lineAccountId' | keyof OfferTermsFieldValues, string>>>({})
@@ -249,6 +249,7 @@ export default function OfferFormModal({ initial, accounts, tags, scenarios, onC
           lineAccountId: lineAccountId || null,
           tagId: tagId || null,
           scenarioId: scenarioId || null,
+          isActive,
         })
         if (!res.success) {
           setFormError((res as { error?: string }).error ?? '作成に失敗しました。通信を確かめて、もう一度お試しください。')
@@ -344,13 +345,30 @@ export default function OfferFormModal({ initial, accounts, tags, scenarios, onC
           /></SaveErrorField>
         </div>
 
-        {isEdit && (
-          <SaveErrorField names={["isActive","is_active"]}><Toggle
-            checked={isActive}
-            onChange={setIsActive}
-            label={isActive ? '有効' : '無効'}
-          /></SaveErrorField>
-        )}
+        <Field label="公開状態">
+          <SaveErrorField names={["isActive","is_active"]}>
+            <RadioCardGroup legend="公開状態" columns={2}>
+              <RadioCard
+                variant="form"
+                name={publishName}
+                value="draft"
+                checked={!isActive}
+                onChange={() => setIsActive(false)}
+                title="下書き"
+                note="紹介リンクには出ません。あとから公開できます"
+              />
+              <RadioCard
+                variant="form"
+                name={publishName}
+                value="active"
+                checked={isActive}
+                onChange={() => setIsActive(true)}
+                title="公開中"
+                note="保存するとすぐに紹介リンクに出ます"
+              />
+            </RadioCardGroup>
+          </SaveErrorField>
+        </Field>
       </div>
     </Dialog><OverlayDepthContext.Provider value={depth + 1}><UnsavedLeaveDialog open={guard.leaveTarget !== null} subject="案件の入力内容" busy={submitting} onConfirm={discardAndLeave} onCancel={guard.cancelLeave} /></OverlayDepthContext.Provider></SaveErrorScope>
   )
