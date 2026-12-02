@@ -36,7 +36,9 @@ vi.mock('@/lib/staff-role', () => ({
   canManageRole: (role: string) => role === 'owner' || role === 'admin',
 }))
 vi.mock('@/components/shared/use-permission-lock-reason', () => ({
-  usePermissionLockReason: (allowed: boolean) => (allowed ? undefined : '閲覧のみのため変更できません'),
+  usePermissionLockReason: (allowed: boolean, need?: string) => (
+    allowed ? undefined : net.role === 'viewer' ? '閲覧のみのため変更できません' : need === 'manager' ? 'この操作はオーナーか管理者だけができます。' : 'この機能を変える権限がありません'
+  ),
 }))
 vi.mock('@/lib/api', async (load) => ({ ...await load<typeof import('@/lib/api')>(), fetchApi: net.fetchApi }))
 vi.mock('@/lib/restaurant-test-api', () => ({
@@ -386,14 +388,62 @@ it('取り込みを止めると他行の未保存URL編集を残したまま保�
   await within(rowFor('ホットペッパー')).findByText('有効')
 })
 
-it('閲覧のみの利用者には停止・再開ボタンを表示せず、送信しない', async () => {
+it('閲覧のみの利用者にも「止める」「再開する」「保留分を再試行」を灰色無効＋理由で出し、押しても送信や窓を開かない', async () => {
   net.role = 'viewer'
   channelFixtures[0]!.emailImportEnabled = false
   channelFixtures[0]!.heldCount = 3
+  channelFixtures[0]!.expiringHeldCount = 1
+  channelFixtures[0]!.daysUntilNearestHeldExpiry = 5
+  channelFixtures[1]!.emailImportEnabled = true
+  channelFixtures[1]!.heldCount = 2
+
   render(<BookingMedia />)
   await screen.findByText('ホットペッパー')
-  expect(within(rowFor('ホットペッパー')).queryByRole('button', { name: '再開する', exact: true })).toBeNull()
-  expect(within(rowFor('食べログ')).queryByRole('button', { name: '止める', exact: true })).toBeNull()
+
+  const hpRow = rowFor('ホットペッパー')
+  const tbRow = rowFor('食べログ')
+  const resumeBtn = within(hpRow).getByRole('button', { name: '再開する', exact: true })
+  const stopBtn = within(tbRow).getByRole('button', { name: '止める', exact: true })
+  const retryBtn = within(tbRow).getByRole('button', { name: '保留分を再試行', exact: true })
+
+  for (const btn of [resumeBtn, stopBtn, retryBtn]) {
+    expect(btn.getAttribute('aria-disabled')).toBe('true')
+    expect(btn.hasAttribute('data-permission-locked')).toBe(true)
+    const describedBy = btn.getAttribute('aria-describedby')
+    expect(describedBy ? document.getElementById(describedBy)?.textContent : null).toBe('閲覧のみのため変更できません')
+    fireEvent.focus(btn)
+    expect(screen.getByRole('tooltip').textContent).toBe('閲覧のみのため変更できません')
+    fireEvent.blur(btn)
+    fireEvent.click(btn)
+    fireEvent.keyDown(btn, { key: 'Enter' })
+  }
+
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(net.fetchApi.mock.calls.some(([url]) => String(url).includes('/media-email-import/'))).toBe(false)
+})
+
+it('担当者（staff）にも「止める」「再開する」「保留分を再試行」を管理者権限の理由で灰色無効表示し、動作させない', async () => {
+  net.role = 'staff'
+  channelFixtures[0]!.emailImportEnabled = false
+  channelFixtures[0]!.heldCount = 1
+  channelFixtures[1]!.emailImportEnabled = true
+  channelFixtures[1]!.heldCount = 1
+
+  render(<BookingMedia />)
+  await screen.findByText('ホットペッパー')
+
+  const buttons = [
+    within(rowFor('ホットペッパー')).getByRole('button', { name: '再開する', exact: true }),
+    within(rowFor('食べログ')).getByRole('button', { name: '止める', exact: true }),
+    within(rowFor('食べログ')).getByRole('button', { name: '保留分を再試行', exact: true }),
+  ]
+  for (const btn of buttons) {
+    expect(btn.getAttribute('aria-disabled')).toBe('true')
+    const describedBy = btn.getAttribute('aria-describedby')
+    expect(describedBy ? document.getElementById(describedBy)?.textContent : null).toBe('この操作はオーナーか管理者だけができます。')
+    fireEvent.click(btn)
+  }
+  expect(screen.queryByRole('dialog')).toBeNull()
   expect(net.fetchApi.mock.calls.some(([url]) => String(url).includes('/media-email-import/'))).toBe(false)
 })
 

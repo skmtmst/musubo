@@ -461,6 +461,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
   const askLink = () => setLinkAsked(true)
 
   const openResumeDialog = (row: MediaRow, channel: ChannelState | undefined) => {
+    if (!canManage) return
     setResuming({
       code: row.code,
       name: row.name,
@@ -476,7 +477,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
   }
 
   const stopEmailImport = async (row: MediaRow, channel: ChannelState | undefined) => {
-    if (!selectedAccountId || !storeId || togglingCode !== null) return
+    if (!canManage || !selectedAccountId || !storeId || togglingCode !== null) return
     setTogglingCode(row.code)
     setSaveError('')
     try {
@@ -670,8 +671,9 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
                         <StatusBadge tone={enabled ? 'success' : 'warning'}>
                           {enabled ? '有効' : `止めています（保留 ${formatNumber(heldCount)} 通）`}
                         </StatusBadge>
-                        {canManage ? <PermissionGatedButton
+                        <PermissionGatedButton
                           allowed={canManage}
+                          need="manager"
                           size="compact"
                           busy={togglingCode === row.code && enabled}
                           busyLabel="処理中…"
@@ -682,11 +684,11 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
                           }}
                         >
                           {enabled ? '止める' : '再開する'}
-                        </PermissionGatedButton> : null}
+                        </PermissionGatedButton>
                       </div>
                       {enabled && heldCount > 0 ? <div className={styles.importTop}>
                         <span>{`保留 ${formatNumber(heldCount)} 通`}</span>
-                        {canManage ? <PermissionGatedButton allowed={canManage} size="compact" disabled={togglingCode !== null} onClick={() => openResumeDialog(row, channel)}>保留分を再試行</PermissionGatedButton> : null}
+                        <PermissionGatedButton allowed={canManage} need="manager" size="compact" disabled={togglingCode !== null} onClick={() => openResumeDialog(row, channel)}>保留分を再試行</PermissionGatedButton>
                       </div> : null}
                       <span className={styles.importMeta} title={metaText}>{metaText}</span>
                     </div>
