@@ -46,7 +46,7 @@ const reasons: Record<string, string> = {
   FORM_STORE_REFERENCE_UNAVAILABLE: '配り先のお店に同じキーの公開できる共通情報がありません。お店の情報の参照を確認してください',
   INVALID_MEDIA: '動画はMP4、音声はM4Aで選んでください。ファイルの長さを読み取れるか確認してください',
   MEDIA_SIZE_LIMIT: '動画・音声は200MB以内、プレビュー画像は1MB以内で選んでください',
-  DIRECT_UPLOAD_UNAVAILABLE: '直接アップロードが未設定です。統括の管理者に頼んでください',
+  DIRECT_UPLOAD_UNAVAILABLE: '直接アップロードが未設定です。musuboの運営にお問い合わせください',
   UPLOAD_EXPIRED: 'アップロード期限が切れました。ファイルを選び直してください',
   UPLOAD_UNCONFIRMED: 'アップロードの完了を確認できません。もう一度確認してください',
   MEDIA_SCAN_PENDING: 'ファイルの安全性を確かめています。少し待って再確認してください',

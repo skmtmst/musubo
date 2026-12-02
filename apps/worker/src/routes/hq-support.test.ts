@@ -93,9 +93,11 @@ describe('統括からのお問い合わせ', () => {
     expect((await call('POST', '/api/hq/support/requests', {
       kind: 'usage', purpose: 'individual_quote', subject: '不正な目的', body: '内容',
     })).status).toBe(400);
-    expect((await call('POST', '/api/hq/support/requests', {
+    const forbidden = await call('POST', '/api/hq/support/requests', {
       kind: 'billing', purpose: 'individual_quote', subject: '個別見積もりのお問い合わせ', body: '内容',
-    }, { staff: staffOf({ role: 'staff' }) })).status).toBe(403);
+    }, { staff: staffOf({ role: 'staff' }) });
+    expect(forbidden.status).toBe(403);
+    expect(await forbidden.json()).toMatchObject({ error: 'お見積もりのお問い合わせはオーナーまたは管理者に依頼してください' });
   });
 
   it('送ると記録が残り、運営へ知らせ、送信者に控えを送る', async () => {
