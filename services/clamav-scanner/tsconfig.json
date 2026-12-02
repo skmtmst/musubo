@@ -13,8 +13,8 @@
     "declaration": true,
     "sourceMap": true,
     "outDir": "dist",
-    "rootDir": "src"
+    "rootDir": "."
   },
-  "include": ["src/**/*.ts"],
+  "include": ["src/**/*.ts", "integration/**/*.ts"],
   "exclude": ["dist", "node_modules"]
 }

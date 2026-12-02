@@ -19,7 +19,14 @@ export interface ScannerServerOptions {
 }
 
 type VerifiedRuntimeDefinitions =
-  | { ok: true; ageSeconds: number; dailyVersion: number; mainVersion: number }
+  | {
+      ok: true;
+      ageSeconds: number;
+      mainVersion: number;
+      dailyVersion: number;
+      bytecodeVersion: number;
+      bundleId: string;
+    }
   | { ok: false; reason: string; ageSeconds?: number };
 
 function constantTimeEquals(a: string, b: string): boolean {
@@ -117,31 +124,39 @@ function pathnameOf(rawUrl: string | undefined): string {
 }
 
 /**
- * ディスク上の定義鮮度と clamd が実際に読み込んでいる版を照合する。
- * 再読込の未完了や失敗で古い版が動いている間は必ず不合格にする。
+ * ディスク上の定義一式（main / daily / bytecode）の鮮度を確認し、
+ * clamd の VERSION（daily 版）と bundleId canary 署名の両方で
+ * 一式すべてが実際にメモリへ読み込み完了していることを確かめる。
  */
 async function verifyLoadedDefinitions(
   clamd: ClamdClient,
   definitions: DefinitionChecker,
   nowMs: number,
 ): Promise<VerifiedRuntimeDefinitions> {
-  const [diskDefs, clamdVersion]: [DefinitionFreshnessResult, Awaited<ReturnType<ClamdClient['version']>>] =
-    await Promise.all([definitions.check(nowMs), clamd.version(2000)]);
-
+  const diskDefs: DefinitionFreshnessResult = await definitions.check(nowMs);
   if (!diskDefs.fresh) {
     return { ok: false, reason: diskDefs.reason, ageSeconds: diskDefs.ageSeconds };
   }
+  const [clamdVersion, canaryLoaded] = await Promise.all([
+    clamd.version(2000),
+    clamd.probeCanary(diskDefs.bundleId, 2000),
+  ]);
   if (!clamdVersion.ok) {
     return { ok: false, reason: clamdVersion.reason, ageSeconds: diskDefs.ageSeconds };
   }
   if (clamdVersion.dailyVersion !== diskDefs.dailyVersion) {
     return { ok: false, reason: 'definitions_version_mismatch', ageSeconds: diskDefs.ageSeconds };
   }
+  if (!canaryLoaded) {
+    return { ok: false, reason: 'definitions_bundle_mismatch', ageSeconds: diskDefs.ageSeconds };
+  }
   return {
     ok: true,
     ageSeconds: diskDefs.ageSeconds,
-    dailyVersion: diskDefs.dailyVersion,
     mainVersion: diskDefs.mainVersion,
+    dailyVersion: diskDefs.dailyVersion,
+    bytecodeVersion: diskDefs.bytecodeVersion,
+    bundleId: diskDefs.bundleId,
   };
 }
 
@@ -185,7 +200,9 @@ export function createScannerServer(options: ScannerServerOptions): Server {
       sendJson(res, 200, {
         status: 'ready',
         definitionAgeSeconds: Math.round(verified.ageSeconds),
+        mainVersion: verified.mainVersion,
         dailyVersion: verified.dailyVersion,
+        bytecodeVersion: verified.bytecodeVersion,
       });
       return;
     }
@@ -382,17 +399,18 @@ export function createScannerServer(options: ScannerServerOptions): Server {
 
       const integrity = verifyImageIntegrity(payload, effectiveMime);
       if (!integrity.ok) {
+        const status = integrity.reason === 'unsupported_image_format' ? 415 : 422;
         logger.log({
           severity: 'WARNING',
           event: 'scan_rejected',
-          httpStatus: 422,
+          httpStatus: status,
           verdict: 'error',
           durationMs: now() - startedAt,
           definitionAgeSeconds: verified.ageSeconds,
           bytes: payload.byteLength,
           reason: integrity.reason,
         });
-        sendJson(res, 422, { error: integrity.reason });
+        sendJson(res, status, { error: integrity.reason });
         return;
       }
 

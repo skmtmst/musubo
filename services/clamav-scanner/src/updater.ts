@@ -1,6 +1,18 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { execFile } from 'node:child_process';
-import { copyFile, mkdir, readdir, readFile, readlink, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import {
+  copyFile,
+  mkdir,
+  open,
+  readdir,
+  readFile,
+  readlink,
+  rename,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import {
@@ -13,8 +25,10 @@ const execFileAsync = promisify(execFile);
 
 export interface DefinitionManifest {
   releaseId: string;
-  dailyVersion: number;
+  bundleId: string;
   mainVersion: number;
+  dailyVersion: number;
+  bytecodeVersion: number;
   dailyIssuedAt: string;
   publishedAt: string;
   files: Record<string, { sha256: string; bytes: number }>;
@@ -76,62 +90,130 @@ export function createFreshclamCliRunner(options?: { configPath?: string; binary
   };
 }
 
+async function acquirePublishLock(
+  lockPath: string,
+  options: { timeoutMs: number; staleLockMs: number },
+): Promise<() => Promise<void>> {
+  const deadline = Date.now() + options.timeoutMs;
+  while (true) {
+    try {
+      const handle = await open(lockPath, 'wx');
+      try {
+        await handle.writeFile(`${process.pid}:${Date.now()}\n`, 'utf8');
+      } finally {
+        await handle.close();
+      }
+      return async () => {
+        await rm(lockPath, { force: true });
+      };
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code !== 'EEXIST') throw err;
+      try {
+        const info = await stat(lockPath);
+        if (Date.now() - info.mtimeMs > options.staleLockMs) {
+          await rm(lockPath, { force: true });
+          continue;
+        }
+      } catch {
+        // 競合相手が解放した直後ならそのまま再試行する
+        continue;
+      }
+      if (Date.now() >= deadline) {
+        throw new Error('publish_lock_timeout');
+      }
+      await new Promise((resolve) => setTimeout(resolve, 15 + Math.floor(Math.random() * 20)));
+    }
+  }
+}
+
+function isOlderThanCurrent(candidate: DefinitionManifest, existing: DefinitionManifest): boolean {
+  if (candidate.mainVersion < existing.mainVersion) return true;
+  if (candidate.dailyVersion < existing.dailyVersion) return true;
+  if (candidate.bytecodeVersion < existing.bytecodeVersion) return true;
+  return false;
+}
+
 /**
- * 版ごとの独立ディレクトリ（releases/<releaseId>/）へ定義一式と manifest.json を
- * すべて書き終えてから、参照先シンボリックリンク（current）を 1 回の rename で切り替える。
- * 途中の状態で新旧の定義や manifest が混ざらない。
+ * 排他ロック（O_CREAT|O_EXCL）の下で版ごとの独立ディレクトリ（releases/<releaseId>/）へ
+ * 定義一式と manifest.json を書き込み、世代が巻き戻らないことを確かめてから
+ * 参照先シンボリックリンク（current）を 1 回の rename で切り替える。
  */
 export function createDirectoryMirrorPublisher(
   targetDir: string,
-  options?: { keepReleases?: number },
+  options?: { keepReleases?: number; lockTimeoutMs?: number; staleLockMs?: number },
 ): MirrorPublisher {
   const keepReleases = Math.max(2, options?.keepReleases ?? 2);
+  const lockTimeoutMs = options?.lockTimeoutMs ?? 30_000;
+  const staleLockMs = options?.staleLockMs ?? 5 * 60 * 1000;
+
   return {
     async publish(stagingDir: string, fileNames: string[], manifest: DefinitionManifest): Promise<void> {
       const releasesRoot = join(targetDir, 'releases');
       await mkdir(releasesRoot, { recursive: true });
 
-      const tempReleaseDir = join(releasesRoot, `.staging-${manifest.releaseId}`);
-      const finalReleaseDir = join(releasesRoot, manifest.releaseId);
-      const relativeTarget = join('releases', manifest.releaseId);
-      const tempLink = join(targetDir, `.current-${manifest.releaseId}`);
-      const currentLink = join(targetDir, 'current');
+      const lockPath = join(targetDir, '.publish.lock');
+      const releaseLock = await acquirePublishLock(lockPath, {
+        timeoutMs: lockTimeoutMs,
+        staleLockMs,
+      });
 
-      let previousRelease: string | null = null;
       try {
-        const existingTarget = await readlink(currentLink);
-        if (existingTarget.startsWith('releases/')) {
-          previousRelease = existingTarget.slice('releases/'.length);
+        const currentLink = join(targetDir, 'current');
+        let previousRelease: string | null = null;
+        let existingManifest: DefinitionManifest | null = null;
+        try {
+          const existingTarget = await readlink(currentLink);
+          if (existingTarget.startsWith('releases/')) {
+            previousRelease = existingTarget.slice('releases/'.length);
+            const raw = await readFile(join(targetDir, existingTarget, 'manifest.json'), 'utf8');
+            existingManifest = JSON.parse(raw) as DefinitionManifest;
+          }
+        } catch {
+          // 初回公開時は current が存在しない
         }
-      } catch {
-        // 初回公開時は current が存在しない
-      }
 
-      await mkdir(tempReleaseDir, { recursive: true });
-      try {
-        for (const name of fileNames) {
-          await copyFile(join(stagingDir, name), join(tempReleaseDir, name));
+        // 同時実行された古い版が新しい現行版を巻き戻さないようにする
+        if (existingManifest && isOlderThanCurrent(manifest, existingManifest)) {
+          return;
         }
-        await writeFile(join(tempReleaseDir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
-        await rename(tempReleaseDir, finalReleaseDir);
 
-        await symlink(relativeTarget, tempLink, 'dir');
-        await rename(tempLink, currentLink);
-      } catch (err) {
-        await Promise.all([
-          rm(tempReleaseDir, { recursive: true, force: true }),
-          rm(tempLink, { force: true }),
-        ]);
-        throw err;
-      }
+        const tempReleaseDir = join(releasesRoot, `.staging-${manifest.releaseId}`);
+        const finalReleaseDir = join(releasesRoot, manifest.releaseId);
+        const relativeTarget = join('releases', manifest.releaseId);
+        const tempLink = join(targetDir, `.current-${manifest.releaseId}`);
 
-      // 現行版と直前版を残し、古い版ディレクトリだけを整理する
-      const existing = (await readdir(releasesRoot)).filter((name) => !name.startsWith('.')).sort();
-      const protectedSet = new Set([manifest.releaseId, ...(previousRelease ? [previousRelease] : [])]);
-      const removable = existing.filter((name) => !protectedSet.has(name));
-      const excess = Math.max(0, existing.length - keepReleases);
-      for (const stale of removable.slice(0, excess)) {
-        await rm(join(releasesRoot, stale), { recursive: true, force: true });
+        await mkdir(tempReleaseDir, { recursive: true });
+        try {
+          for (const name of fileNames) {
+            await copyFile(join(stagingDir, name), join(tempReleaseDir, name));
+          }
+          await writeFile(join(tempReleaseDir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+          await rename(tempReleaseDir, finalReleaseDir);
+
+          await symlink(relativeTarget, tempLink, 'dir');
+          await rename(tempLink, currentLink);
+        } catch (err) {
+          await Promise.all([
+            rm(tempReleaseDir, { recursive: true, force: true }),
+            rm(tempLink, { force: true }),
+          ]);
+          throw err;
+        }
+
+        // ロック内で現行版と直前版を保護したうえで古い版ディレクトリだけを整理する
+        const activeTarget = await readlink(currentLink);
+        const activeRelease = activeTarget.startsWith('releases/')
+          ? activeTarget.slice('releases/'.length)
+          : manifest.releaseId;
+        const protectedSet = new Set([activeRelease, ...(previousRelease ? [previousRelease] : [])]);
+        const existing = (await readdir(releasesRoot)).filter((name) => !name.startsWith('.')).sort();
+        const removable = existing.filter((name) => !protectedSet.has(name));
+        const excess = Math.max(0, existing.length - keepReleases);
+        for (const stale of removable.slice(0, excess)) {
+          await rm(join(releasesRoot, stale), { recursive: true, force: true });
+        }
+      } finally {
+        await releaseLock();
       }
     },
   };
@@ -187,11 +269,13 @@ export async function runDefinitionUpdate(options: DefinitionUpdateOptions): Pro
     files[name] = await sha256File(join(options.stagingDir, name));
   }
 
-  const releaseId = `m${freshness.mainVersion}-d${freshness.dailyVersion}-${now()}-${randomBytes(4).toString('hex')}`;
+  const releaseId = `m${freshness.mainVersion}-d${freshness.dailyVersion}-b${freshness.bytecodeVersion}-${now()}-${randomBytes(4).toString('hex')}`;
   const manifest: DefinitionManifest = {
     releaseId,
-    dailyVersion: freshness.dailyVersion,
+    bundleId: freshness.bundleId,
     mainVersion: freshness.mainVersion,
+    dailyVersion: freshness.dailyVersion,
+    bytecodeVersion: freshness.bytecodeVersion,
     dailyIssuedAt: new Date(freshness.issuedAtMs).toISOString(),
     publishedAt: new Date(now()).toISOString(),
     files,

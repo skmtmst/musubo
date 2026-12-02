@@ -1,8 +1,9 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
+    "rootDir": "src",
     "types": ["node"]
   },
   "include": ["src/**/*.ts"],
-  "exclude": ["dist", "node_modules", "src/**/*.test.ts", "src/test-fixtures.ts"]
+  "exclude": ["dist", "node_modules", "src/**/*.test.ts", "src/test-fixtures.ts", "integration/**"]
 }

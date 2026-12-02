@@ -1,8 +1,9 @@
 import { createConnection, type Socket } from 'node:net';
+import { buildCanaryPayload, matchesCanarySignature } from './definitions.js';
 
 export type ClamdScanResult =
   | { status: 'clean' }
-  | { status: 'infected' }
+  | { status: 'infected'; signature: string }
   | { status: 'timeout' }
   | { status: 'error'; reason: string };
 
@@ -21,6 +22,8 @@ export type ClamdVersionResult =
 export interface ClamdClient {
   ping(timeoutMs?: number): Promise<boolean>;
   version(timeoutMs?: number): Promise<ClamdVersionResult>;
+  reload(timeoutMs?: number): Promise<boolean>;
+  probeCanary(bundleId: string, timeoutMs?: number): Promise<boolean>;
   scanBuffer(bytes: Uint8Array, timeoutMs: number): Promise<ClamdScanResult>;
 }
 
@@ -31,11 +34,12 @@ export type ClamdTarget =
 const INSTREAM_CHUNK_BYTES = 64 * 1024;
 const ZPING = Buffer.from('zPING\0', 'ascii');
 const ZVERSION = Buffer.from('zVERSION\0', 'ascii');
+const ZRELOAD = Buffer.from('zRELOAD\0', 'ascii');
 const ZINSTREAM = Buffer.from('zINSTREAM\0', 'ascii');
 const ZERO_CHUNK = Buffer.alloc(4, 0);
 
 /**
- * clamd の VERSION 応答（例: "ClamAV 1.4.2/27512/Mon Dec  2 08:00:00 2026"）を解釈し、
+ * clamd の VERSION 応答（例: "ClamAV 1.4.6/28198/Mon Dec  1 06:26:42 2026"）を解釈し、
  * 実際にメモリへ読み込まれている daily 版番号と発行時刻を取り出す。
  */
 export function parseClamdVersion(raw: string): ClamdVersionResult {
@@ -69,7 +73,7 @@ export function parseClamdResponse(raw: string): ClamdScanResult {
   if (cleaned.startsWith('stream: ') && cleaned.endsWith(' FOUND')) {
     const signaturePart = cleaned.slice('stream: '.length, -' FOUND'.length).trim();
     if (signaturePart.length > 0) {
-      return { status: 'infected' };
+      return { status: 'infected', signature: signaturePart };
     }
   }
   return { status: 'error', reason: 'clamd_unexpected_response' };
@@ -142,6 +146,49 @@ function sendSingleCommand(target: ClamdTarget, command: Buffer, timeoutMs: numb
 }
 
 export function createSocketClamdClient(target: ClamdTarget): ClamdClient {
+  const scanBuffer = (bytes: Uint8Array, timeoutMs: number): Promise<ClamdScanResult> =>
+    new Promise((resolve) => {
+      const socket = connectTarget(target);
+      const chunks: Buffer[] = [];
+      let settled = false;
+      const finish = (result: ClamdScanResult) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        socket.destroy();
+        resolve(result);
+      };
+      const timer = setTimeout(() => finish({ status: 'timeout' }), Math.max(100, timeoutMs));
+      socket.once('error', () => finish({ status: 'error', reason: 'clamd_socket_error' }));
+      socket.on('data', (chunk) => {
+        chunks.push(chunk);
+        const merged = Buffer.concat(chunks);
+        if (merged.includes(0) || merged.includes(10)) {
+          finish(parseClamdResponse(merged.toString('utf8')));
+        }
+      });
+      socket.once('end', () => {
+        if (chunks.length === 0) {
+          finish({ status: 'error', reason: 'clamd_empty_response' });
+          return;
+        }
+        finish(parseClamdResponse(Buffer.concat(chunks).toString('utf8')));
+      });
+      socket.once('connect', async () => {
+        try {
+          socket.write(ZINSTREAM);
+          for (let offset = 0; offset < bytes.byteLength; offset += INSTREAM_CHUNK_BYTES) {
+            if (settled) return;
+            const slice = bytes.subarray(offset, Math.min(offset + INSTREAM_CHUNK_BYTES, bytes.byteLength));
+            await writeChunk(socket, slice);
+          }
+          if (!settled) socket.write(ZERO_CHUNK);
+        } catch {
+          finish({ status: 'error', reason: 'clamd_write_error' });
+        }
+      });
+    });
+
   return {
     async ping(timeoutMs = 3000): Promise<boolean> {
       const reply = await sendSingleCommand(target, ZPING, timeoutMs);
@@ -156,48 +203,16 @@ export function createSocketClamdClient(target: ClamdTarget): ClamdClient {
       return parseClamdVersion(reply);
     },
 
-    scanBuffer(bytes: Uint8Array, timeoutMs: number): Promise<ClamdScanResult> {
-      return new Promise((resolve) => {
-        const socket = connectTarget(target);
-        const chunks: Buffer[] = [];
-        let settled = false;
-        const finish = (result: ClamdScanResult) => {
-          if (settled) return;
-          settled = true;
-          clearTimeout(timer);
-          socket.destroy();
-          resolve(result);
-        };
-        const timer = setTimeout(() => finish({ status: 'timeout' }), Math.max(100, timeoutMs));
-        socket.once('error', () => finish({ status: 'error', reason: 'clamd_socket_error' }));
-        socket.on('data', (chunk) => {
-          chunks.push(chunk);
-          const merged = Buffer.concat(chunks);
-          if (merged.includes(0) || merged.includes(10)) {
-            finish(parseClamdResponse(merged.toString('utf8')));
-          }
-        });
-        socket.once('end', () => {
-          if (chunks.length === 0) {
-            finish({ status: 'error', reason: 'clamd_empty_response' });
-            return;
-          }
-          finish(parseClamdResponse(Buffer.concat(chunks).toString('utf8')));
-        });
-        socket.once('connect', async () => {
-          try {
-            socket.write(ZINSTREAM);
-            for (let offset = 0; offset < bytes.byteLength; offset += INSTREAM_CHUNK_BYTES) {
-              if (settled) return;
-              const slice = bytes.subarray(offset, Math.min(offset + INSTREAM_CHUNK_BYTES, bytes.byteLength));
-              await writeChunk(socket, slice);
-            }
-            if (!settled) socket.write(ZERO_CHUNK);
-          } catch {
-            finish({ status: 'error', reason: 'clamd_write_error' });
-          }
-        });
-      });
+    async reload(timeoutMs = 5000): Promise<boolean> {
+      const reply = await sendSingleCommand(target, ZRELOAD, timeoutMs);
+      return reply !== null && reply.replace(/\0+$/, '').trim().startsWith('RELOADING');
     },
+
+    async probeCanary(bundleId: string, timeoutMs = 2000): Promise<boolean> {
+      const result = await scanBuffer(buildCanaryPayload(bundleId), timeoutMs);
+      return result.status === 'infected' && matchesCanarySignature(result.signature, bundleId);
+    },
+
+    scanBuffer,
   };
 }

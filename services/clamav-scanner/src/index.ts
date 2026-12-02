@@ -1,7 +1,10 @@
 import { createSocketClamdClient, type ClamdTarget } from './clamd-client.js';
 import { createFileSystemDefinitionChecker, DEFAULT_MAX_DEFINITION_AGE_SECONDS } from './definitions.js';
 import { createJsonLogger } from './logger.js';
+import { createDefinitionReloader } from './reloader.js';
 import { createScannerServer, DEFAULT_MAX_SCAN_BYTES, DEFAULT_SCAN_TIMEOUT_MS } from './server.js';
+
+const DEFAULT_SYNC_INTERVAL_MS = 5 * 60 * 1000;
 
 function readPositiveIntEnv(name: string, fallback: number): number {
   const raw = process.env[name]?.trim();
@@ -36,11 +39,24 @@ function main(): void {
     'MAX_DEFINITION_AGE_SECONDS',
     DEFAULT_MAX_DEFINITION_AGE_SECONDS,
   );
+  const syncIntervalMs = readPositiveIntEnv('DEFINITION_SYNC_INTERVAL_MS', DEFAULT_SYNC_INTERVAL_MS);
   const dbDir = process.env.CLAMAV_DB_DIR?.trim() || '/var/lib/clamav';
+  const mirrorSourceDir = process.env.MIRROR_SOURCE_DIR?.trim() || '';
+
+  const clamd = createSocketClamdClient(resolveClamdTarget());
+  const reloader = mirrorSourceDir
+    ? createDefinitionReloader({
+        mirrorSourceDir,
+        dbDir,
+        clamd,
+        maxAgeSeconds: maxDefinitionAgeSeconds,
+        logger,
+      })
+    : null;
 
   const server = createScannerServer({
     bearerToken,
-    clamd: createSocketClamdClient(resolveClamdTarget()),
+    clamd,
     definitions: createFileSystemDefinitionChecker({ dbDir, maxAgeSeconds: maxDefinitionAgeSeconds }),
     maxBytes,
     scanTimeoutMs,
@@ -49,9 +65,13 @@ function main(): void {
 
   server.listen(port, '0.0.0.0', () => {
     logger.log({ severity: 'INFO', event: 'scanner_started' });
+    if (reloader) {
+      reloader.start(syncIntervalMs);
+    }
   });
 
   const shutdown = () => {
+    reloader?.stop();
     server.close(() => {
       logger.log({ severity: 'INFO', event: 'scanner_stopped' });
       process.exit(0);

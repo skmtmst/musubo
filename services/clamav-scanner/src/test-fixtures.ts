@@ -12,27 +12,72 @@ export function makeSyntheticPng(): Uint8Array {
   );
 }
 
-/** 試験内で生成する 1x1 の有効な最小合成 JPEG（SOI・APP0・SOF0・SOS・EOI を含む）。 */
+/** 試験内で生成する 1x1 の有効な最小合成 JPEG（DQT・SOF0・DHT・SOS・符号化データ・EOI）。 */
 export function makeSyntheticJpeg(): Uint8Array {
   return Uint8Array.from(
     Buffer.from(
-      '/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=',
+      '/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q==',
       'base64',
     ),
-  ).length > 0
-    ? Uint8Array.from([
-        // SOI
-        0xff, 0xd8,
-        // APP0 (JFIF)
-        0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00,
-        // SOF0 (1x1 grayscale)
-        0xff, 0xc0, 0x00, 0x0b, 0x08, 0x00, 0x01, 0x00, 0x01, 0x01, 0x01, 0x11, 0x00,
-        // SOS
-        0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3f, 0x00,
-        // minimal scan byte + EOI
-        0x7f, 0xff, 0xd9,
-      ])
-    : new Uint8Array();
+  );
+}
+
+/** 試験内で生成する 1x1 の有効な最小合成 GIF（LSD・GCT・Image Descriptor・LZW 本体・終端）。 */
+export function makeSyntheticGif(): Uint8Array {
+  return Uint8Array.from(
+    Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64'),
+  );
+}
+
+/** 試験内で生成する 1x1 の有効な最小合成 WebP（RIFF・WEBP・VP8L ロスレス本体）。 */
+export function makeSyntheticWebp(): Uint8Array {
+  return Uint8Array.from(
+    Buffer.from('UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=', 'base64'),
+  );
+}
+
+/** ヘッダーだけで画像本体が無い合成 GIF。 */
+export function makeHeaderOnlyGif(): Uint8Array {
+  return Uint8Array.from([
+    0x47, 0x49, 0x46, 0x38, 0x39, 0x61, // GIF89a
+    0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, // 1x1 LSD (no GCT)
+    0x3b, // trailer without any image descriptor
+  ]);
+}
+
+/** ヘッダーだけで画像本体が無い合成 WebP（RIFF + WEBP のみ）。 */
+export function makeHeaderOnlyWebp(): Uint8Array {
+  return Uint8Array.from([
+    0x52, 0x49, 0x46, 0x46, // RIFF
+    0x0c, 0x00, 0x00, 0x00, // size = 12 (total 20 bytes)
+    0x57, 0x45, 0x42, 0x50, // WEBP
+    0x4a, 0x55, 0x4e, 0x4b, // JUNK chunk (no VP8/VP8L bitstream)
+    0x00, 0x00, 0x00, 0x00,
+  ]);
+}
+
+/** VP8X ヘッダーだけで画像フレームが無い合成 WebP。 */
+export function makeVp8xOnlyWebp(): Uint8Array {
+  return Uint8Array.from([
+    0x52, 0x49, 0x46, 0x46, // RIFF
+    0x16, 0x00, 0x00, 0x00, // size = 22 (total 30 bytes)
+    0x57, 0x45, 0x42, 0x50, // WEBP
+    0x56, 0x50, 0x38, 0x58, // VP8X
+    0x0a, 0x00, 0x00, 0x00, // chunk size = 10
+    0x00, 0x00, 0x00, 0x00, // flags
+    0x00, 0x00, 0x00, // canvas width - 1 = 0 (1px)
+    0x00, 0x00, 0x00, // canvas height - 1 = 0 (1px)
+  ]);
+}
+
+/** ヘッダーだけで画像本体が無い合成 HEIC（ftypheic のみ）。 */
+export function makeHeaderOnlyHeic(): Uint8Array {
+  return Uint8Array.from([
+    0x00, 0x00, 0x00, 0x10, // box size = 16
+    0x66, 0x74, 0x79, 0x70, // ftyp
+    0x68, 0x65, 0x69, 0x63, // heic
+    0x00, 0x00, 0x00, 0x00,
+  ]);
 }
 
 /** 壊れた画像バイト列（PNG の先頭印だけで途中欠損）。 */
@@ -71,12 +116,19 @@ export function makeSyntheticCvd(options: {
   ].join(':');
   const header = Buffer.alloc(CVD_HEADER_BYTES, 0x20);
   header.write(headerText, 0, 'ascii');
-  return Buffer.concat([header, Buffer.from('synthetic-cvd-body', 'ascii')]);
+  return Buffer.concat([header, Buffer.from(`synthetic-cvd-body-${options.version}`, 'ascii')]);
 }
 
 export async function writeSyntheticDbDir(
   dir: string,
-  options: { mainIssuedAtSeconds: number; dailyIssuedAtSeconds: number; mainVersion?: number; dailyVersion?: number },
+  options: {
+    mainIssuedAtSeconds: number;
+    dailyIssuedAtSeconds: number;
+    bytecodeIssuedAtSeconds?: number;
+    mainVersion?: number;
+    dailyVersion?: number;
+    bytecodeVersion?: number;
+  },
 ): Promise<void> {
   await writeFile(
     join(dir, 'main.cvd'),
@@ -85,5 +137,12 @@ export async function writeSyntheticDbDir(
   await writeFile(
     join(dir, 'daily.cvd'),
     makeSyntheticCvd({ version: options.dailyVersion ?? 27500, issuedAtSeconds: options.dailyIssuedAtSeconds }),
+  );
+  await writeFile(
+    join(dir, 'bytecode.cvd'),
+    makeSyntheticCvd({
+      version: options.bytecodeVersion ?? 339,
+      issuedAtSeconds: options.bytecodeIssuedAtSeconds ?? options.mainIssuedAtSeconds,
+    }),
   );
 }

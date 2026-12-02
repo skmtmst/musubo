@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { open, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -11,6 +12,7 @@ export interface ParsedCvdHeader {
   signatures: number;
   functionalityLevel: number;
   issuedAtMs: number;
+  rawHeader: Buffer;
 }
 
 export type DefinitionFreshnessResult =
@@ -18,8 +20,10 @@ export type DefinitionFreshnessResult =
       fresh: true;
       issuedAtMs: number;
       ageSeconds: number;
-      dailyVersion: number;
       mainVersion: number;
+      dailyVersion: number;
+      bytecodeVersion: number;
+      bundleId: string;
     }
   | {
       fresh: false;
@@ -37,9 +41,38 @@ export interface DefinitionChecker {
 }
 
 interface MirrorManifest {
-  dailyVersion?: unknown;
   mainVersion?: unknown;
+  dailyVersion?: unknown;
+  bytecodeVersion?: unknown;
   dailyIssuedAt?: unknown;
+}
+
+export function buildCanaryPayload(bundleId: string): Buffer {
+  return Buffer.from(`CLAMAV-BUNDLE-CANARY-${bundleId}`, 'ascii');
+}
+
+export function buildCanaryNdbLine(bundleId: string): string {
+  const hex = buildCanaryPayload(bundleId).toString('hex');
+  return `ReleaseCanary.${bundleId}:0:*:${hex}\n`;
+}
+
+export function matchesCanarySignature(signature: string, bundleId: string): boolean {
+  const expected = `ReleaseCanary.${bundleId}`;
+  return signature === expected || signature === `${expected}.UNOFFICIAL`;
+}
+
+export function computeBundleId(
+  main: ParsedCvdHeader,
+  daily: ParsedCvdHeader,
+  bytecode: ParsedCvdHeader,
+): string {
+  const digest = createHash('sha256')
+    .update(main.rawHeader)
+    .update(daily.rawHeader)
+    .update(bytecode.rawHeader)
+    .digest('hex')
+    .slice(0, 12);
+  return `m${main.version}-d${daily.version}-b${bytecode.version}-${digest}`;
 }
 
 /**
@@ -48,10 +81,8 @@ interface MirrorManifest {
  */
 export function parseCvdHeader(headerBytes: Uint8Array): ParsedCvdHeader | null {
   if (headerBytes.byteLength < CVD_HEADER_BYTES) return null;
-  const raw = Buffer.from(headerBytes.subarray(0, CVD_HEADER_BYTES))
-    .toString('ascii')
-    .replace(/\0+$/, '')
-    .trim();
+  const rawHeader = Buffer.from(headerBytes.subarray(0, CVD_HEADER_BYTES));
+  const raw = rawHeader.toString('ascii').replace(/\0+$/, '').trim();
   if (!raw.startsWith('ClamAV-VDB:')) return null;
   const fields = raw.split(':');
   // 形式: ClamAV-VDB:<buildTime>:<version>:<sigs>:<fl>:<md5>:<dsig>:<builder>:<stime>
@@ -72,10 +103,13 @@ export function parseCvdHeader(headerBytes: Uint8Array): ParsedCvdHeader | null 
     if (!Number.isFinite(parsed) || parsed <= 0) return null;
     issuedAtMs = parsed;
   }
-  return { buildTimeRaw, version, signatures, functionalityLevel, issuedAtMs };
+  return { buildTimeRaw, version, signatures, functionalityLevel, issuedAtMs, rawHeader };
 }
 
-async function readDatabaseHeader(dbDir: string, baseName: 'main' | 'daily'): Promise<ParsedCvdHeader | 'missing' | 'invalid'> {
+async function readDatabaseHeader(
+  dbDir: string,
+  baseName: 'main' | 'daily' | 'bytecode',
+): Promise<ParsedCvdHeader | 'missing' | 'invalid'> {
   for (const ext of ['cvd', 'cld'] as const) {
     const filePath = join(dbDir, `${baseName}.${ext}`);
     try {
@@ -116,21 +150,28 @@ export function createFileSystemDefinitionChecker(options: {
   const maxAgeSeconds = options.maxAgeSeconds ?? DEFAULT_MAX_DEFINITION_AGE_SECONDS;
   return {
     async check(nowMs = Date.now()): Promise<DefinitionFreshnessResult> {
-      const [mainHeader, dailyHeader, manifest] = await Promise.all([
+      const [mainHeader, dailyHeader, bytecodeHeader, manifest] = await Promise.all([
         readDatabaseHeader(options.dbDir, 'main'),
         readDatabaseHeader(options.dbDir, 'daily'),
+        readDatabaseHeader(options.dbDir, 'bytecode'),
         readOptionalManifest(options.dbDir),
       ]);
-      if (mainHeader === 'missing' || dailyHeader === 'missing') {
+      if (mainHeader === 'missing' || dailyHeader === 'missing' || bytecodeHeader === 'missing') {
         return { fresh: false, reason: 'definitions_missing' };
       }
-      if (mainHeader === 'invalid' || dailyHeader === 'invalid' || manifest === 'invalid') {
+      if (
+        mainHeader === 'invalid'
+        || dailyHeader === 'invalid'
+        || bytecodeHeader === 'invalid'
+        || manifest === 'invalid'
+      ) {
         return { fresh: false, reason: 'definitions_unreadable' };
       }
       if (manifest) {
         if (
           (typeof manifest.dailyVersion === 'number' && manifest.dailyVersion !== dailyHeader.version)
           || (typeof manifest.mainVersion === 'number' && manifest.mainVersion !== mainHeader.version)
+          || (typeof manifest.bytecodeVersion === 'number' && manifest.bytecodeVersion !== bytecodeHeader.version)
         ) {
           return { fresh: false, reason: 'definitions_manifest_mismatch' };
         }
@@ -146,8 +187,10 @@ export function createFileSystemDefinitionChecker(options: {
         fresh: true,
         issuedAtMs: dailyHeader.issuedAtMs,
         ageSeconds: Math.max(0, ageSeconds),
-        dailyVersion: dailyHeader.version,
         mainVersion: mainHeader.version,
+        dailyVersion: dailyHeader.version,
+        bytecodeVersion: bytecodeHeader.version,
+        bundleId: computeBundleId(mainHeader, dailyHeader, bytecodeHeader),
       };
     },
   };

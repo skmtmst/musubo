@@ -9,35 +9,48 @@ import {
   makeCorruptedImage,
   makeCorruptedJpeg,
   makeEicarBytes,
+  makeHeaderOnlyGif,
+  makeHeaderOnlyHeic,
+  makeHeaderOnlyWebp,
+  makeSyntheticGif,
   makeSyntheticJpeg,
   makeSyntheticPng,
+  makeSyntheticWebp,
+  makeVp8xOnlyWebp,
 } from './test-fixtures.js';
 
 const TEST_TOKEN = 'synthetic-bearer-token-for-unit-test-only-0123456789';
+const DEFAULT_BUNDLE_ID = 'm63-d27500-b339-0123456789ab';
 const runningServers: Server[] = [];
 
 async function bootTestServer(overrides?: {
   clamdResult?: (bytes: Uint8Array) => Promise<ClamdScanResult> | ClamdScanResult;
   ping?: boolean;
   clamdVersion?: ClamdVersionResult;
+  loadedBundleId?: string | null;
   definitions?: DefinitionFreshnessResult;
   maxBytes?: number;
   logLines?: string[];
 }): Promise<{ baseUrl: string; logLines: string[] }> {
   const logLines = overrides?.logLines ?? [];
   const eicar = Buffer.from(makeEicarBytes());
+  const loadedBundleId = overrides?.loadedBundleId === undefined ? DEFAULT_BUNDLE_ID : overrides.loadedBundleId;
   const clamd: ClamdClient = {
     ping: async () => overrides?.ping ?? true,
     version: async () =>
       overrides?.clamdVersion ?? {
         ok: true,
-        engineVersion: '1.4.2',
+        engineVersion: '1.4.6',
         dailyVersion: 27500,
         issuedAtMs: Date.now() - 600_000,
       },
+    reload: async () => true,
+    probeCanary: async (bundleId) => loadedBundleId !== null && bundleId === loadedBundleId,
     scanBuffer: async (bytes) => {
       if (overrides?.clamdResult) return overrides.clamdResult(bytes);
-      return Buffer.from(bytes).includes(eicar) ? { status: 'infected' } : { status: 'clean' };
+      return Buffer.from(bytes).includes(eicar)
+        ? { status: 'infected', signature: 'Eicar-Test-Signature' }
+        : { status: 'clean' };
     },
   };
   const definitions: DefinitionChecker = {
@@ -46,8 +59,10 @@ async function bootTestServer(overrides?: {
         fresh: true,
         issuedAtMs: Date.now() - 600_000,
         ageSeconds: 600,
+        mainVersion: 63,
         dailyVersion: 27500,
-        mainVersion: 62,
+        bytecodeVersion: 339,
+        bundleId: DEFAULT_BUNDLE_ID,
       },
   };
   const server = createScannerServer({
@@ -72,12 +87,14 @@ afterEach(async () => {
 });
 
 describe('スキャナー HTTP サーバー', () => {
-  test('合成 PNG と合成 JPEG を clean として返す', async () => {
+  test('完全な合成 PNG・JPEG・GIF・WebP を clean として返す', async () => {
     const { baseUrl } = await bootTestServer();
 
     for (const sample of [
       { bytes: makeSyntheticPng(), mime: 'image/png', name: 'sample.png' },
       { bytes: makeSyntheticJpeg(), mime: 'image/jpeg', name: 'sample.jpg' },
+      { bytes: makeSyntheticGif(), mime: 'image/gif', name: 'sample.gif' },
+      { bytes: makeSyntheticWebp(), mime: 'image/webp', name: 'sample.webp' },
     ]) {
       const res = await fetch(`${baseUrl}/scan`, {
         method: 'POST',
@@ -158,7 +175,7 @@ describe('スキャナー HTTP サーバー', () => {
 
   test('ClamAV の検査上限超過（AlertExceedsMax）は quarantined にし clean にしない', async () => {
     const { baseUrl } = await bootTestServer({
-      clamdResult: () => ({ status: 'infected' }),
+      clamdResult: () => ({ status: 'infected', signature: 'Heuristics.Limits.Exceeded.MaxScanSize' }),
     });
     const png = makeSyntheticPng();
 
@@ -196,7 +213,7 @@ describe('スキャナー HTTP サーバー', () => {
     expect(await res.json()).toEqual({ error: 'size_mismatch' });
   });
 
-  test('clamd が OK を返しても壊れた PNG・JPEG は 422 にし clean にしない', async () => {
+  test('本体が無いヘッダーだけの GIF・WebP や壊れた PNG・JPEG は 422 にし clean にしない', async () => {
     const { baseUrl } = await bootTestServer({
       clamdResult: () => ({ status: 'clean' }),
     });
@@ -204,6 +221,9 @@ describe('スキャナー HTTP サーバー', () => {
     for (const broken of [
       { bytes: makeCorruptedImage(), mime: 'image/png', name: 'broken.png' },
       { bytes: makeCorruptedJpeg(), mime: 'image/jpeg', name: 'broken.jpg' },
+      { bytes: makeHeaderOnlyGif(), mime: 'image/gif', name: 'header-only.gif' },
+      { bytes: makeHeaderOnlyWebp(), mime: 'image/webp', name: 'header-only.webp' },
+      { bytes: makeVp8xOnlyWebp(), mime: 'image/webp', name: 'vp8x-only.webp' },
     ]) {
       const res = await fetch(`${baseUrl}/scan`, {
         method: 'POST',
@@ -221,18 +241,85 @@ describe('スキャナー HTTP サーバー', () => {
     }
   });
 
-  test('ディスク上の定義版と clamd が読み込んだ版が食い違う間は readyz・scan とも 503 にする', async () => {
+  test('完全検証できない HEIC は 415 で拒否し clean にしない', async () => {
+    const { baseUrl } = await bootTestServer({
+      clamdResult: () => ({ status: 'clean' }),
+    });
+    const heic = makeHeaderOnlyHeic();
+
+    const res = await fetch(`${baseUrl}/scan`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${TEST_TOKEN}`,
+        'content-type': 'image/heic',
+        'x-file-scan-mime': 'image/heic',
+        'x-file-scan-filename': 'header-only.heic',
+        'x-file-scan-size': String(heic.byteLength),
+      },
+      body: Buffer.from(heic),
+    });
+    expect(res.status).toBe(415);
+    expect(await res.json()).toEqual({ error: 'unsupported_image_format' });
+  });
+
+  test('daily 版が一致しても main・bytecode を含む一式（canary）が一致しない間は 503 にする', async () => {
     const { baseUrl } = await bootTestServer({
       definitions: {
         fresh: true,
         issuedAtMs: Date.now() - 300_000,
         ageSeconds: 300,
-        dailyVersion: 27520,
-        mainVersion: 62,
+        mainVersion: 63,
+        dailyVersion: 27500,
+        bytecodeVersion: 339,
+        bundleId: 'm63-d27500-b339-aaaaaaaaaaaa',
       },
       clamdVersion: {
         ok: true,
-        engineVersion: '1.4.2',
+        engineVersion: '1.4.6',
+        dailyVersion: 27500,
+        issuedAtMs: Date.now() - 300_000,
+      },
+      loadedBundleId: 'm62-d27500-b339-bbbbbbbbbbbb',
+    });
+    const png = makeSyntheticPng();
+
+    const ready = await fetch(`${baseUrl}/readyz`);
+    expect(ready.status).toBe(503);
+    expect(await ready.json()).toEqual({
+      status: 'not_ready',
+      clamd: 'ok',
+      definitions: 'definitions_bundle_mismatch',
+    });
+
+    const res = await fetch(`${baseUrl}/scan`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${TEST_TOKEN}`,
+        'content-type': 'image/png',
+        'x-file-scan-mime': 'image/png',
+        'x-file-scan-filename': 'sample.png',
+        'x-file-scan-size': String(png.byteLength),
+      },
+      body: Buffer.from(png),
+    });
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: 'definitions_bundle_mismatch' });
+  });
+
+  test('ディスク上の daily 版と clamd が読み込んだ版が食い違う間は readyz・scan とも 503 にする', async () => {
+    const { baseUrl } = await bootTestServer({
+      definitions: {
+        fresh: true,
+        issuedAtMs: Date.now() - 300_000,
+        ageSeconds: 300,
+        mainVersion: 63,
+        dailyVersion: 27520,
+        bytecodeVersion: 339,
+        bundleId: 'm63-d27520-b339-0123456789ab',
+      },
+      clamdVersion: {
+        ok: true,
+        engineVersion: '1.4.6',
         dailyVersion: 27519,
         issuedAtMs: Date.now() - 3600_000,
       },
@@ -368,7 +455,9 @@ describe('スキャナー HTTP サーバー', () => {
     expect(await ready.json()).toEqual({
       status: 'ready',
       definitionAgeSeconds: 600,
+      mainVersion: 63,
       dailyVersion: 27500,
+      bytecodeVersion: 339,
     });
   });
 });
