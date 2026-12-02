@@ -119,4 +119,44 @@ describe('ウイルス定義の鮮度検査', () => {
       reason: 'definitions_manifest_mismatch',
     });
   });
+
+  test('カスタム定義ファイル（custom-*.ndb）の内容が変わると bundleId が変わり、manifest 不一致は拒否する', async () => {
+    const dir = await makeTempDir();
+    const nowSeconds = 1_796_200_000;
+    await writeSyntheticDbDir(dir, {
+      mainIssuedAtSeconds: nowSeconds - 86_400,
+      dailyIssuedAtSeconds: nowSeconds - 600,
+      mainVersion: 63,
+      dailyVersion: 27501,
+      bytecodeVersion: 339,
+    });
+    const checker = createFileSystemDefinitionChecker({ dbDir: dir });
+
+    await writeFile(join(dir, 'custom-rules-v1.ndb'), 'RuleV1:0:*:5631\n', 'utf8');
+    const r1 = await checker.check(nowSeconds * 1000);
+    expect(r1.fresh).toBe(true);
+
+    await rm(join(dir, 'custom-rules-v1.ndb'));
+    await writeFile(join(dir, 'custom-rules-v2.ndb'), 'RuleV2:0:*:5632\n', 'utf8');
+    const r2 = await checker.check(nowSeconds * 1000);
+    expect(r2.fresh).toBe(true);
+    if (r1.fresh && r2.fresh) {
+      expect(r2.bundleId).not.toBe(r1.bundleId);
+    }
+
+    await writeFile(
+      join(dir, 'manifest.json'),
+      JSON.stringify({
+        mainVersion: 63,
+        dailyVersion: 27501,
+        bytecodeVersion: 339,
+        files: { 'custom-rules-v2.ndb': { sha256: '0'.repeat(64), bytes: 16 } },
+      }),
+      'utf8',
+    );
+    expect(await checker.check(nowSeconds * 1000)).toEqual({
+      fresh: false,
+      reason: 'definitions_manifest_mismatch',
+    });
+  });
 });

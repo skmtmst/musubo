@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
-import { open, readFile } from 'node:fs/promises';
+import { open, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 export const CVD_HEADER_BYTES = 512;
 export const DEFAULT_MAX_DEFINITION_AGE_SECONDS = 24 * 60 * 60;
+export const CUSTOM_DEFINITION_FILE_PATTERN = /^custom-[a-z0-9][a-z0-9._-]{0,47}\.(?:ndb|hdb)$/;
 const MAX_FUTURE_SKEW_SECONDS = 5 * 60;
 
 export interface ParsedCvdHeader {
@@ -47,6 +48,7 @@ interface MirrorManifest {
   dailyVersion?: unknown;
   bytecodeVersion?: unknown;
   dailyIssuedAt?: unknown;
+  files?: Record<string, { sha256?: unknown; bytes?: unknown }>;
 }
 
 export function buildCanaryPayload(bundleId: string): Buffer {
@@ -68,6 +70,7 @@ export function computeBundleId(
   daily: ParsedCvdHeader,
   bytecode: ParsedCvdHeader,
   releaseId?: string,
+  customFileDigests?: ReadonlyArray<{ name: string; sha256: string }>,
 ): string {
   const hash = createHash('sha256')
     .update(main.rawHeader)
@@ -75,6 +78,11 @@ export function computeBundleId(
     .update(bytecode.rawHeader);
   if (releaseId) {
     hash.update('\0').update(releaseId);
+  }
+  if (customFileDigests && customFileDigests.length > 0) {
+    for (const item of customFileDigests) {
+      hash.update('\0custom:').update(item.name).update('=').update(item.sha256);
+    }
   }
   const digest = hash.digest('hex').slice(0, 12);
   return `m${main.version}-d${daily.version}-b${bytecode.version}-${digest}`;
@@ -148,6 +156,32 @@ async function readOptionalManifest(dbDir: string): Promise<MirrorManifest | nul
   }
 }
 
+async function readCustomDefinitionDigests(
+  dbDir: string,
+): Promise<Array<{ name: string; sha256: string; bytes: number }> | 'invalid'> {
+  let entries: string[];
+  try {
+    entries = await readdir(dbDir);
+  } catch {
+    return 'invalid';
+  }
+  const customNames = entries.filter((name) => CUSTOM_DEFINITION_FILE_PATTERN.test(name)).sort();
+  const out: Array<{ name: string; sha256: string; bytes: number }> = [];
+  for (const name of customNames) {
+    try {
+      const data = await readFile(join(dbDir, name));
+      out.push({
+        name,
+        sha256: createHash('sha256').update(data).digest('hex'),
+        bytes: data.byteLength,
+      });
+    } catch {
+      return 'invalid';
+    }
+  }
+  return out;
+}
+
 export function createFileSystemDefinitionChecker(options: {
   dbDir: string;
   maxAgeSeconds?: number;
@@ -155,11 +189,12 @@ export function createFileSystemDefinitionChecker(options: {
   const maxAgeSeconds = options.maxAgeSeconds ?? DEFAULT_MAX_DEFINITION_AGE_SECONDS;
   return {
     async check(nowMs = Date.now()): Promise<DefinitionFreshnessResult> {
-      const [mainHeader, dailyHeader, bytecodeHeader, manifest] = await Promise.all([
+      const [mainHeader, dailyHeader, bytecodeHeader, manifest, customDigests] = await Promise.all([
         readDatabaseHeader(options.dbDir, 'main'),
         readDatabaseHeader(options.dbDir, 'daily'),
         readDatabaseHeader(options.dbDir, 'bytecode'),
         readOptionalManifest(options.dbDir),
+        readCustomDefinitionDigests(options.dbDir),
       ]);
       if (mainHeader === 'missing' || dailyHeader === 'missing' || bytecodeHeader === 'missing') {
         return { fresh: false, reason: 'definitions_missing' };
@@ -169,6 +204,7 @@ export function createFileSystemDefinitionChecker(options: {
         || dailyHeader === 'invalid'
         || bytecodeHeader === 'invalid'
         || manifest === 'invalid'
+        || customDigests === 'invalid'
       ) {
         return { fresh: false, reason: 'definitions_unreadable' };
       }
@@ -179,6 +215,16 @@ export function createFileSystemDefinitionChecker(options: {
           || (typeof manifest.bytecodeVersion === 'number' && manifest.bytecodeVersion !== bytecodeHeader.version)
         ) {
           return { fresh: false, reason: 'definitions_manifest_mismatch' };
+        }
+        if (manifest.files && typeof manifest.files === 'object') {
+          const customMap = new Map(customDigests.map((item) => [item.name, item]));
+          for (const [name, meta] of Object.entries(manifest.files)) {
+            if (!CUSTOM_DEFINITION_FILE_PATTERN.test(name)) continue;
+            const actual = customMap.get(name);
+            if (!actual || actual.sha256 !== meta?.sha256 || actual.bytes !== meta?.bytes) {
+              return { fresh: false, reason: 'definitions_manifest_mismatch' };
+            }
+          }
         }
       }
       const ageSeconds = (nowMs - dailyHeader.issuedAtMs) / 1000;
@@ -199,7 +245,7 @@ export function createFileSystemDefinitionChecker(options: {
         mainVersion: mainHeader.version,
         dailyVersion: dailyHeader.version,
         bytecodeVersion: bytecodeHeader.version,
-        bundleId: computeBundleId(mainHeader, dailyHeader, bytecodeHeader, releaseId),
+        bundleId: computeBundleId(mainHeader, dailyHeader, bytecodeHeader, releaseId, customDigests),
         ...(releaseId ? { releaseId } : {}),
       };
     },

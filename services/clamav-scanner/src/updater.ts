@@ -9,6 +9,7 @@ import {
   readlink,
   rename,
   rm,
+  rmdir,
   stat,
   symlink,
   writeFile,
@@ -56,6 +57,11 @@ export type DefinitionUpdateResult =
   | { ok: false; reason: string };
 
 const DEFINITION_FILE_PATTERN = /^(?:main|daily|bytecode)\.(?:cvd|cld)$/;
+const CUSTOM_DEFINITION_FILE_PATTERN = /^custom-[a-z0-9][a-z0-9._-]{0,47}\.(?:ndb|hdb)$/;
+
+function isPublishableDefinitionFile(name: string): boolean {
+  return DEFINITION_FILE_PATTERN.test(name) || CUSTOM_DEFINITION_FILE_PATTERN.test(name);
+}
 
 export function createFreshclamCliRunner(options?: { configPath?: string; binary?: string }): FreshclamRunner {
   const binary = options?.binary ?? 'freshclam';
@@ -100,17 +106,28 @@ interface PublishLockRecord {
 interface PublishLockHandle {
   ownerId: string;
   assertHeld(): Promise<void>;
-  runIfHeld<T>(action: () => Promise<T>): Promise<T>;
   stopHeartbeat(): void;
   release(): Promise<void>;
 }
 
-const META_LOCK_STALE_MS = 10_000;
+const LOCK_RECORD_BYTES = 256;
+const OWNER_FILE_PREFIX = 'owner-';
+const OWNER_FILE_SUFFIX = '.json';
 
-async function readPublishLockRecord(lockPath: string, fallbackStaleMs: number): Promise<PublishLockRecord | null> {
+function encodeFixedLockRecord(record: PublishLockRecord): Buffer {
+  const json = JSON.stringify(record);
+  if (Buffer.byteLength(json, 'utf8') >= LOCK_RECORD_BYTES) {
+    throw new Error('publish_lock_record_too_large');
+  }
+  const buf = Buffer.alloc(LOCK_RECORD_BYTES, 0x20);
+  buf.write(json, 0, 'utf8');
+  buf[LOCK_RECORD_BYTES - 1] = 0x0a;
+  return buf;
+}
+
+function parseLockRecordText(raw: string): PublishLockRecord | null {
   try {
-    const raw = await readFile(lockPath, 'utf8');
-    const parsed = JSON.parse(raw) as Partial<PublishLockRecord>;
+    const parsed = JSON.parse(raw.trim()) as Partial<PublishLockRecord>;
     if (
       typeof parsed.ownerId === 'string'
       && parsed.ownerId.length > 0
@@ -124,78 +141,41 @@ async function readPublishLockRecord(lockPath: string, fallbackStaleMs: number):
         leaseUntilMs: parsed.leaseUntilMs,
       };
     }
+  } catch {
+    // 読取中や破損時は呼び出し側で安全に扱う
+  }
+  return null;
+}
+
+async function readOwnerFile(
+  filePath: string,
+  fallbackStaleMs: number,
+): Promise<{ record: PublishLockRecord | null; mtimeMs: number } | null> {
+  try {
+    const [raw, info] = await Promise.all([readFile(filePath, 'utf8'), stat(filePath)]);
+    return { record: parseLockRecordText(raw), mtimeMs: info.mtimeMs };
   } catch (err) {
     if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return null;
-  }
-  try {
-    const info = await stat(lockPath);
-    return {
-      ownerId: '',
-      pid: 0,
-      acquiredAtMs: info.mtimeMs,
-      leaseUntilMs: info.mtimeMs + fallbackStaleMs,
-    };
-  } catch {
-    return null;
-  }
-}
-
-async function writeLockRecordAtomic(lockPath: string, record: PublishLockRecord): Promise<void> {
-  const tmpPath = `${lockPath}.tmp-${record.ownerId}-${randomBytes(4).toString('hex')}`;
-  await writeFile(tmpPath, `${JSON.stringify(record)}\n`, 'utf8');
-  try {
-    await rename(tmpPath, lockPath);
-  } catch (err) {
-    await rm(tmpPath, { force: true });
-    throw err;
-  }
-}
-
-async function withLockMetaGuard<T>(
-  metaLockPath: string,
-  timeoutMs: number,
-  action: () => Promise<T>,
-): Promise<T> {
-  const deadline = Date.now() + Math.max(2000, timeoutMs);
-  while (true) {
     try {
-      const handle = await open(metaLockPath, 'wx');
-      try {
-        await handle.writeFile(`${process.pid}:${Date.now()}\n`, 'utf8');
-      } finally {
-        await handle.close();
-      }
-      try {
-        return await action();
-      } finally {
-        await rm(metaLockPath, { force: true });
-      }
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException)?.code !== 'EEXIST') throw err;
-      try {
-        const info = await stat(metaLockPath);
-        if (Date.now() - info.mtimeMs > META_LOCK_STALE_MS) {
-          await rm(metaLockPath, { force: true });
-          continue;
-        }
-      } catch {
-        continue;
-      }
-      if (Date.now() >= deadline) {
-        throw new Error('publish_lock_timeout');
-      }
-      await new Promise((resolve) => setTimeout(resolve, 5 + Math.floor(Math.random() * 10)));
+      const info = await stat(filePath);
+      return { record: null, mtimeMs: info.mtimeMs + fallbackStaleMs };
+    } catch {
+      return null;
     }
   }
 }
 
 /**
- * 所有者識別子（ownerId）・有効期限（leaseUntilMs）・ハートビートによる自動延長を備えた排他ロック。
- * 稼働中はハートビートでリースを延長するため長時間処理でも奪われず、
- * 停止等で失効して他者へ移った場合は、元の所有者が復帰しても公開を中止し他者のロックを削除しない。
+ * 補助ロックの時間削除に一切頼らず、POSIX の原子的ディレクトリ作成（mkdir）・
+ * 所有者固有ファイル（owner-<ownerId>.json）・inode 照合・空ディレクトリ限定削除（rmdir）で
+ * 排他ロックを実現する。
+ *
+ * - 稼働中の所有者は O_RDWR（O_CREAT なし）で自分の所有ファイルだけを更新しリースを延長する。
+ * - 失効回収は失効済みの特定 ownerId ファイルだけを unlink してから空ディレクトリのみ rmdir する。
+ * - 元の所有者が長時間停止から復帰しても、inode/lease 検証で公開を中止し、他者のロックには一切触れない。
  */
 async function acquirePublishLock(
-  lockPath: string,
+  lockDir: string,
   options: {
     timeoutMs: number;
     staleLockMs: number;
@@ -203,33 +183,98 @@ async function acquirePublishLock(
     now: () => number;
   },
 ): Promise<PublishLockHandle> {
-  const metaLockPath = `${lockPath}.meta`;
   const ownerId = `${process.pid}-${randomBytes(12).toString('hex')}`;
+  const ownerFileName = `${OWNER_FILE_PREFIX}${ownerId}${OWNER_FILE_SUFFIX}`;
+  const ownerFilePath = join(lockDir, ownerFileName);
+  const stageDir = `${lockDir}.stage-${ownerId}`;
+  const stageOwnerPath = join(stageDir, ownerFileName);
   const deadline = Date.now() + options.timeoutMs;
+  let dirIno = -1;
 
-  while (true) {
-    const acquired = await withLockMetaGuard(metaLockPath, options.timeoutMs, async () => {
+  // 所有者ファイルを先に入れたステージディレクトリを作り、非空のまま rename することで
+  // 空のロックディレクトリが一瞬たりとも存在しないようにする（POSIX rename は非空先を必ず拒否する）
+  await mkdir(stageDir, { recursive: true });
+  try {
+    while (true) {
       const currentTime = options.now();
-      const existing = await readPublishLockRecord(lockPath, options.staleLockMs);
-      if (existing && currentTime <= existing.leaseUntilMs) {
-        return false;
-      }
-      await writeLockRecordAtomic(lockPath, {
+      const initialBuf = encodeFixedLockRecord({
         ownerId,
         pid: process.pid,
         acquiredAtMs: currentTime,
         leaseUntilMs: currentTime + options.staleLockMs,
       });
-      return true;
-    });
+      await writeFile(stageOwnerPath, initialBuf);
+      const stageStat = await stat(stageDir);
 
-    if (acquired) {
-      break;
+      try {
+        await rename(stageDir, lockDir);
+        dirIno = stageStat.ino;
+        break;
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException)?.code;
+        if (code !== 'EEXIST' && code !== 'ENOTEMPTY' && code !== 'EACCES') {
+          throw err;
+        }
+      }
+
+      // 既存ロックディレクトリの所有者ファイルを確認し、完全に失効済みのものだけ安全に回収する
+      try {
+        const entries = await readdir(lockDir);
+        const ownerFiles = entries.filter(
+          (name) => name.startsWith(OWNER_FILE_PREFIX) && name.endsWith(OWNER_FILE_SUFFIX),
+        );
+        const inspectTime = options.now();
+
+        if (ownerFiles.length === 0) {
+          // 既に誰かが失効ファイルを消した直後の空ディレクトリは rmdir を試行する（非空なら ENOTEMPTY で保護）
+          await rmdir(lockDir).catch(() => {});
+          continue;
+        }
+
+        let allExpired = true;
+        const expiredFiles: string[] = [];
+        for (const name of ownerFiles) {
+          const full = join(lockDir, name);
+          const info = await readOwnerFile(full, options.staleLockMs);
+          if (!info) continue;
+          const leaseUntil = info.record ? info.record.leaseUntilMs : info.mtimeMs + options.staleLockMs;
+          if (inspectTime <= leaseUntil) {
+            allExpired = false;
+            break;
+          }
+          expiredFiles.push(name);
+        }
+
+        if (allExpired && expiredFiles.length > 0) {
+          for (const staleName of expiredFiles) {
+            const stalePath = join(lockDir, staleName);
+            const recheck = await readOwnerFile(stalePath, options.staleLockMs);
+            if (!recheck) continue;
+            const recheckLease = recheck.record
+              ? recheck.record.leaseUntilMs
+              : recheck.mtimeMs + options.staleLockMs;
+            if (options.now() > recheckLease) {
+              await rm(stalePath, { force: true }).catch(() => {});
+            }
+          }
+          // 空になった場合だけカーネルが rmdir を通す（他者の新ファイルがあれば ENOTEMPTY で保護）
+          await rmdir(lockDir).catch(() => {});
+          continue;
+        }
+      } catch (inspectErr) {
+        if ((inspectErr as NodeJS.ErrnoException)?.code === 'ENOENT') {
+          continue;
+        }
+      }
+
+      if (Date.now() >= deadline) {
+        throw new Error('publish_lock_timeout');
+      }
+      await new Promise((resolve) => setTimeout(resolve, 15 + Math.floor(Math.random() * 20)));
     }
-    if (Date.now() >= deadline) {
-      throw new Error('publish_lock_timeout');
-    }
-    await new Promise((resolve) => setTimeout(resolve, 15 + Math.floor(Math.random() * 20)));
+  } catch (err) {
+    await rm(stageDir, { recursive: true, force: true }).catch(() => {});
+    throw err;
   }
 
   let released = false;
@@ -248,21 +293,37 @@ async function acquirePublishLock(
   const renewOnce = async (): Promise<void> => {
     if (released || heartbeatStopped) return;
     try {
-      await withLockMetaGuard(metaLockPath, Math.min(options.timeoutMs, 2000), async () => {
-        if (released || heartbeatStopped) return;
+      const dirStat = await stat(lockDir);
+      if (dirStat.ino !== dirIno) {
+        stopHeartbeat();
+        return;
+      }
+      // O_CREAT を付けない r+ で開くため、他者のディレクトリへすり替わっていれば必ず ENOENT になる
+      const handle = await open(ownerFilePath, 'r+');
+      try {
+        const readBuf = Buffer.alloc(LOCK_RECORD_BYTES);
+        const { bytesRead } = await handle.read(readBuf, 0, LOCK_RECORD_BYTES, 0);
+        const existing = parseLockRecordText(readBuf.subarray(0, bytesRead).toString('utf8'));
         const currentTime = options.now();
-        const existing = await readPublishLockRecord(lockPath, options.staleLockMs);
         if (!existing || existing.ownerId !== ownerId || currentTime > existing.leaseUntilMs) {
           stopHeartbeat();
           return;
         }
-        await writeLockRecordAtomic(lockPath, {
+        const dirRecheck = await stat(lockDir);
+        if (dirRecheck.ino !== dirIno) {
+          stopHeartbeat();
+          return;
+        }
+        const nextBuf = encodeFixedLockRecord({
           ...existing,
           leaseUntilMs: currentTime + options.staleLockMs,
         });
-      });
+        await handle.write(nextBuf, 0, LOCK_RECORD_BYTES, 0);
+      } finally {
+        await handle.close();
+      }
     } catch {
-      // 次回のハートビートまたは所有確認で再検証する
+      stopHeartbeat();
     }
   };
 
@@ -275,10 +336,21 @@ async function acquirePublishLock(
   }, interval);
   timer.unref();
 
-  const verifyHeldUnlocked = async (): Promise<void> => {
-    const currentTime = options.now();
-    const existing = await readPublishLockRecord(lockPath, options.staleLockMs);
-    if (!existing || existing.ownerId !== ownerId || currentTime > existing.leaseUntilMs) {
+  const assertHeld = async (): Promise<void> => {
+    try {
+      const dirStat = await stat(lockDir);
+      if (dirStat.ino !== dirIno) {
+        stopHeartbeat();
+        throw new Error('publish_lock_lost');
+      }
+      const info = await readOwnerFile(ownerFilePath, options.staleLockMs);
+      const currentTime = options.now();
+      if (!info?.record || info.record.ownerId !== ownerId || currentTime > info.record.leaseUntilMs) {
+        stopHeartbeat();
+        throw new Error('publish_lock_lost');
+      }
+    } catch (err) {
+      if (err instanceof Error && err.message === 'publish_lock_lost') throw err;
       stopHeartbeat();
       throw new Error('publish_lock_lost');
     }
@@ -287,13 +359,7 @@ async function acquirePublishLock(
   return {
     ownerId,
     stopHeartbeat,
-    assertHeld: verifyHeldUnlocked,
-    async runIfHeld<T>(action: () => Promise<T>): Promise<T> {
-      return withLockMetaGuard(metaLockPath, options.timeoutMs, async () => {
-        await verifyHeldUnlocked();
-        return action();
-      });
-    },
+    assertHeld,
     async release(): Promise<void> {
       if (released) return;
       released = true;
@@ -302,14 +368,15 @@ async function acquirePublishLock(
         await renewInFlight;
       }
       try {
-        await withLockMetaGuard(metaLockPath, Math.min(options.timeoutMs, 5000), async () => {
-          const existing = await readPublishLockRecord(lockPath, options.staleLockMs);
-          if (existing && existing.ownerId === ownerId) {
-            await rm(lockPath, { force: true });
-          }
-        });
+        const dirStat = await stat(lockDir);
+        if (dirStat.ino !== dirIno) {
+          return;
+        }
+        // 自分の ownerId ファイルだけを削除し、空のときだけ rmdir する（他者ロックは ENOTEMPTY で保護）
+        await rm(ownerFilePath, { force: true });
+        await rmdir(lockDir);
       } catch {
-        // 既に他者所有になっているか終了処理中なら安全側で何もしない
+        // 既に他者所有（ENOENT / ENOTEMPTY）なら一切触れず安全に終了する
       }
     },
   };
@@ -336,7 +403,7 @@ export interface DirectoryMirrorPublisherOptions {
 }
 
 /**
- * 所有者・リース付き排他ロックの下で版ごとの独立ディレクトリ（releases/<releaseId>/）へ
+ * 所有者・リース付き排他ディレクトリロックの下で版ごとの独立ディレクトリ（releases/<releaseId>/）へ
  * 定義一式と manifest.json を書き込み、所有権と世代非巻き戻りを確かめてから
  * 参照先シンボリックリンク（current）を 1 回の rename で切り替える。
  */
@@ -371,8 +438,8 @@ export function createDirectoryMirrorPublisher(
       const releasesRoot = join(targetDir, 'releases');
       await mkdir(releasesRoot, { recursive: true });
 
-      const lockPath = join(targetDir, '.publish.lock');
-      const lock = await acquirePublishLock(lockPath, {
+      const lockDir = join(targetDir, '.publish.lock.d');
+      const lock = await acquirePublishLock(lockDir, {
         timeoutMs: lockTimeoutMs,
         staleLockMs,
         heartbeatIntervalMs,
@@ -411,18 +478,20 @@ export function createDirectoryMirrorPublisher(
             });
           }
 
-          await lock.runIfHeld(async () => {
-            const latest = await readCurrentState(currentLink);
-            previousReleaseForCleanup = latest.previousRelease;
-            if (latest.existingManifest && isOlderThanCurrent(manifest, latest.existingManifest)) {
-              return;
-            }
-            await rename(tempReleaseDir, finalReleaseDir);
-            promotedFinalDir = true;
-            await symlink(relativeTarget, tempLink, 'dir');
-            await rename(tempLink, currentLink);
-            switchedCurrent = true;
-          });
+          await lock.assertHeld();
+          const latest = await readCurrentState(currentLink);
+          previousReleaseForCleanup = latest.previousRelease;
+          if (latest.existingManifest && isOlderThanCurrent(manifest, latest.existingManifest)) {
+            await rm(tempReleaseDir, { recursive: true, force: true });
+            return;
+          }
+          await lock.assertHeld();
+          await rename(tempReleaseDir, finalReleaseDir);
+          promotedFinalDir = true;
+          await symlink(relativeTarget, tempLink, 'dir');
+          await lock.assertHeld();
+          await rename(tempLink, currentLink);
+          switchedCurrent = true;
         } catch (err) {
           await Promise.all([
             rm(tempReleaseDir, { recursive: true, force: true }),
@@ -440,22 +509,22 @@ export function createDirectoryMirrorPublisher(
         }
 
         // ロック所有権を保ったまま現行版と直前版を保護して古い版ディレクトリだけを整理する
-        await lock.runIfHeld(async () => {
-          const activeTarget = await readlink(currentLink);
-          const activeRelease = activeTarget.startsWith('releases/')
-            ? activeTarget.slice('releases/'.length)
-            : manifest.releaseId;
-          const protectedSet = new Set([
-            activeRelease,
-            ...(previousReleaseForCleanup ? [previousReleaseForCleanup] : []),
-          ]);
-          const existing = (await readdir(releasesRoot)).filter((name) => !name.startsWith('.')).sort();
-          const removable = existing.filter((name) => !protectedSet.has(name));
-          const excess = Math.max(0, existing.length - keepReleases);
-          for (const stale of removable.slice(0, excess)) {
-            await rm(join(releasesRoot, stale), { recursive: true, force: true });
-          }
-        });
+        await lock.assertHeld();
+        const activeTarget = await readlink(currentLink);
+        const activeRelease = activeTarget.startsWith('releases/')
+          ? activeTarget.slice('releases/'.length)
+          : manifest.releaseId;
+        const protectedSet = new Set([
+          activeRelease,
+          ...(previousReleaseForCleanup ? [previousReleaseForCleanup] : []),
+        ]);
+        const existing = (await readdir(releasesRoot)).filter((name) => !name.startsWith('.')).sort();
+        const removable = existing.filter((name) => !protectedSet.has(name));
+        const excess = Math.max(0, existing.length - keepReleases);
+        for (const stale of removable.slice(0, excess)) {
+          await lock.assertHeld();
+          await rm(join(releasesRoot, stale), { recursive: true, force: true });
+        }
       } finally {
         await lock.release();
       }
@@ -503,7 +572,7 @@ export async function runDefinitionUpdate(options: DefinitionUpdateOptions): Pro
   }
 
   const entries = await readdir(options.stagingDir);
-  const fileNames = entries.filter((name) => DEFINITION_FILE_PATTERN.test(name)).sort();
+  const fileNames = entries.filter((name) => isPublishableDefinitionFile(name)).sort();
   if (fileNames.length === 0) {
     return { ok: false, reason: 'definitions_missing' };
   }

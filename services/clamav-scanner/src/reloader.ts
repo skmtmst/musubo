@@ -5,12 +5,17 @@ import type { ClamdClient } from './clamd-client.js';
 import {
   buildCanaryNdbLine,
   createFileSystemDefinitionChecker,
+  CUSTOM_DEFINITION_FILE_PATTERN,
   DEFAULT_MAX_DEFINITION_AGE_SECONDS,
 } from './definitions.js';
 import { createJsonLogger, type SafeLogger } from './logger.js';
 
 export const CANARY_FILE_NAME = 'release-canary.ndb';
 const DEFINITION_FILE_PATTERN = /^(?:main|daily|bytecode)\.(?:cvd|cld)$/;
+
+function isSyncableDefinitionFile(name: string): boolean {
+  return DEFINITION_FILE_PATTERN.test(name) || CUSTOM_DEFINITION_FILE_PATTERN.test(name);
+}
 
 interface ManifestWithChecksums {
   files?: Record<string, { sha256?: unknown; bytes?: unknown }>;
@@ -53,7 +58,7 @@ async function verifyManifestChecksums(dir: string): Promise<boolean> {
   }
   if (!manifest.files || typeof manifest.files !== 'object') return true;
   for (const [name, meta] of Object.entries(manifest.files)) {
-    if (!DEFINITION_FILE_PATTERN.test(name)) continue;
+    if (!isSyncableDefinitionFile(name)) continue;
     if (typeof meta?.sha256 !== 'string' || typeof meta?.bytes !== 'number') return false;
     try {
       const data = await readFile(join(dir, name));
@@ -139,7 +144,7 @@ export async function syncMirrorToDbDir(options: {
   }
 
   const entries = await readdir(resolvedSource);
-  const defFiles = entries.filter((name) => DEFINITION_FILE_PATTERN.test(name)).sort();
+  const defFiles = entries.filter((name) => isSyncableDefinitionFile(name)).sort();
   const suffix = `.tmp-${process.pid}-${nowMs}`;
   const staged: Array<{ tmp: string; final: string }> = [];
   try {
@@ -157,11 +162,11 @@ export async function syncMirrorToDbDir(options: {
     await writeFile(tmpCanary, buildCanaryNdbLine(candidate.bundleId), 'utf8');
     staged.push({ tmp: tmpCanary, final: join(options.dbDir, CANARY_FILE_NAME) });
 
-    // 旧拡張子（.cvd と .cld の混在）を残さないよう差し替え前に整理する
+    // 旧拡張子（.cvd と .cld の混在）や新版から外れた旧カスタム定義を残さないよう整理する
     const existingTargetFiles = await readdir(options.dbDir);
     const nextNames = new Set(defFiles);
     for (const oldName of existingTargetFiles) {
-      if (DEFINITION_FILE_PATTERN.test(oldName) && !nextNames.has(oldName)) {
+      if (isSyncableDefinitionFile(oldName) && !nextNames.has(oldName)) {
         await rm(join(options.dbDir, oldName), { force: true });
       }
     }
@@ -178,11 +183,12 @@ export async function syncMirrorToDbDir(options: {
 }
 
 export type DefinitionSyncState =
-  | { ok: true }
+  | { ok: true; bundleId?: string }
   | { ok: false; reason: string };
 
 export interface DefinitionSyncStatusProvider {
   getSyncState(): DefinitionSyncState;
+  awaitSettled?(timeoutMs?: number): Promise<DefinitionSyncState>;
 }
 
 export interface DefinitionReloaderOptions {
@@ -204,7 +210,7 @@ export type ReloadCycleResult =
 /**
  * 稼働中にミラーから新しい定義一式を同期し、未起動の clamd があれば起動したうえで
  * RELOAD 後の VERSION と canary 署名の両方が新 bundleId に切り替わったことを確かめる。
- * ミラー取得や整合性確認に失敗した場合は失敗状態を保持し、復旧するまで HTTP 側を非 2xx にする。
+ * 初回同期完了前・切替中・同期失敗中は常に非 2xx（fail-closed）となる状態を保持する。
  */
 export function createDefinitionReloader(options: DefinitionReloaderOptions) {
   const logger = options.logger ?? createJsonLogger();
@@ -213,7 +219,8 @@ export function createDefinitionReloader(options: DefinitionReloaderOptions) {
   const pollIntervalMs = options.pollIntervalMs ?? 500;
   let inFlight: Promise<ReloadCycleResult> | null = null;
   let timer: ReturnType<typeof setInterval> | null = null;
-  let syncState: DefinitionSyncState = { ok: true };
+  // 初回確認が終わるまでは未同期（503）として扱い、旧定義で clean を返さない
+  let syncState: DefinitionSyncState = { ok: false, reason: 'definitions_sync_pending' };
 
   const failCycle = (reason: string, startedAt: number): ReloadCycleResult => {
     syncState = { ok: false, reason };
@@ -244,10 +251,15 @@ export function createDefinitionReloader(options: DefinitionReloaderOptions) {
       return failCycle(sync.reason, startedAt);
     }
 
+    if (sync.changed) {
+      syncState = { ok: false, reason: 'definitions_reloading' };
+    }
+
     let clamdWasDown = false;
     const alive = await options.clamd.ping(2000);
     if (!alive) {
       clamdWasDown = true;
+      syncState = { ok: false, reason: 'definitions_reloading' };
       if (!options.ensureClamdRunning) {
         return failCycle('clamd_unavailable', startedAt);
       }
@@ -269,7 +281,7 @@ export function createDefinitionReloader(options: DefinitionReloaderOptions) {
         options.clamd.probeCanary(sync.bundleId, 2000),
       ]);
       if (ver.ok && ver.dailyVersion === sync.dailyVersion && canaryOk) {
-        syncState = { ok: true };
+        syncState = { ok: true, bundleId: sync.bundleId };
         if (clamdWasDown) {
           logger.log({
             severity: 'INFO',
@@ -281,6 +293,7 @@ export function createDefinitionReloader(options: DefinitionReloaderOptions) {
       }
     }
 
+    syncState = { ok: false, reason: 'definitions_reloading' };
     const reloadAccepted = await options.clamd.reload(5000);
     if (!reloadAccepted) {
       return failCycle('clamd_reload_rejected', startedAt);
@@ -293,7 +306,7 @@ export function createDefinitionReloader(options: DefinitionReloaderOptions) {
         options.clamd.probeCanary(sync.bundleId, 2000),
       ]);
       if (ver.ok && ver.dailyVersion === sync.dailyVersion && canaryOk) {
-        syncState = { ok: true };
+        syncState = { ok: true, bundleId: sync.bundleId };
         logger.log({
           severity: 'INFO',
           event: 'definitions_reloaded',
@@ -319,6 +332,20 @@ export function createDefinitionReloader(options: DefinitionReloaderOptions) {
   return {
     syncNow,
     getSyncState(): DefinitionSyncState {
+      return syncState;
+    },
+    async awaitSettled(timeoutMs = 2000): Promise<DefinitionSyncState> {
+      const pending = inFlight;
+      if (!pending) {
+        return syncState;
+      }
+      const outcome = await Promise.race([
+        pending.then(() => 'settled' as const),
+        new Promise<'timeout'>((resolve) => setTimeout(() => resolve('timeout'), Math.max(50, timeoutMs))),
+      ]);
+      if (outcome === 'timeout') {
+        return { ok: false, reason: 'definitions_sync_in_progress' };
+      }
       return syncState;
     },
     start(intervalMs: number): void {

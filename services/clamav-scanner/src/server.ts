@@ -145,6 +145,9 @@ async function verifyLoadedDefinitions(
   if (!diskDefs.fresh) {
     return { ok: false, reason: diskDefs.reason, ageSeconds: diskDefs.ageSeconds };
   }
+  if (syncState?.ok && syncState.bundleId && syncState.bundleId !== diskDefs.bundleId) {
+    return { ok: false, reason: 'definitions_bundle_mismatch', ageSeconds: diskDefs.ageSeconds };
+  }
   const [clamdVersion, canaryLoaded] = await Promise.all([
     clamd.version(2000),
     clamd.probeCanary(diskDefs.bundleId, 2000),
@@ -424,13 +427,49 @@ export function createScannerServer(options: ScannerServerOptions): Server {
         return;
       }
 
+      // clean を返す直前にも進行中同期の確定結果と定義版の一致を再確認し、失敗・切替中なら fail-closed にする
+      if (options.syncStatus?.awaitSettled) {
+        const remainingMs = Math.max(200, Math.min(2000, scanTimeoutMs - (now() - startedAt)));
+        const settled = await options.syncStatus.awaitSettled(remainingMs);
+        if (!settled.ok) {
+          logger.log({
+            severity: 'ERROR',
+            event: 'scan_unavailable',
+            httpStatus: 503,
+            verdict: 'error',
+            durationMs: now() - startedAt,
+            definitionAgeSeconds: verified.ageSeconds,
+            bytes: payload.byteLength,
+            reason: settled.reason,
+          });
+          sendJson(res, 503, { error: settled.reason });
+          return;
+        }
+      }
+      const postVerified = await verifyLoadedDefinitions(options.clamd, options.definitions, now(), options.syncStatus);
+      if (!postVerified.ok || postVerified.bundleId !== verified.bundleId) {
+        const postReason = !postVerified.ok ? postVerified.reason : 'definitions_changed_during_scan';
+        logger.log({
+          severity: 'ERROR',
+          event: 'scan_unavailable',
+          httpStatus: 503,
+          verdict: 'error',
+          durationMs: now() - startedAt,
+          definitionAgeSeconds: !postVerified.ok ? postVerified.ageSeconds : postVerified.ageSeconds,
+          bytes: payload.byteLength,
+          reason: postReason,
+        });
+        sendJson(res, 503, { error: postReason });
+        return;
+      }
+
       logger.log({
         severity: 'INFO',
         event: 'scan_completed',
         httpStatus: 200,
         verdict: 'clean',
         durationMs: now() - startedAt,
-        definitionAgeSeconds: verified.ageSeconds,
+        definitionAgeSeconds: postVerified.ageSeconds,
         bytes: payload.byteLength,
       });
       sendJson(res, 200, { verdict: 'clean' });

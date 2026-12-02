@@ -297,74 +297,98 @@ describe.skipIf(!hasDocker)('実 ClamAV（Docker）結合試験（合成デー�
     expect(recovered.json).toEqual({ verdict: 'clean' });
   });
 
-  test('新しい版をミラーへ公開すると稼働中サーバーが自動再読込して新版（releaseId・canary）を反映する', async () => {
-    const beforeRes = await fetch(`${baseUrl}/readyz`);
-    expect(beforeRes.status).toBe(200);
-    const beforeBody = (await beforeRes.json()) as { releaseId: string; bundleId: string };
-    expect(typeof beforeBody.releaseId).toBe('string');
-    expect(typeof beforeBody.bundleId).toBe('string');
+  test('異なる定義ファイル（署名セット v1 → v2）をミラーへ公開すると稼働中サーバーが自動再読込し版と検知結果の両方が切り替わる', async () => {
+    const markerV1 = Buffer.from('SYNTHETIC-THREAT-MARKER-V1-20261202', 'ascii');
+    const markerV2 = Buffer.from('SYNTHETIC-THREAT-MARKER-V2-20261202', 'ascii');
+    const ndbV1 = `SyntheticCustomThreatV1:0:*:${markerV1.toString('hex')}\n`;
+    const ndbV2 = `SyntheticCustomThreatV2:0:*:${markerV2.toString('hex')}\n`;
 
-    // 更新前：旧版の canary 署名が実 clamd メモリに載っていることを確認
-    const oldCanaryBefore = await postScan(buildCanaryPayload(beforeBody.bundleId), {
-      mime: 'application/octet-stream',
-    });
-    expect(oldCanaryBefore.status).toBe(200);
-    expect(oldCanaryBefore.json).toEqual({ verdict: 'quarantined' });
+    const publishCustomRelease = (customFileName: string, ndbContent: string): string =>
+      docker([
+        'run', '--rm', '--entrypoint', 'node',
+        '-v', `${volumeName}:/mirror`,
+        imageTag, '--input-type=module', '-e',
+        [
+          'import fs from "node:fs";',
+          'import path from "node:path";',
+          'import { createJsonLogger } from "/app/dist/logger.js";',
+          'import { createDirectoryMirrorPublisher, runDefinitionUpdate } from "/app/dist/updater.js";',
+          'const cur = fs.realpathSync("/mirror/current");',
+          'const staging = "/tmp/next-release-" + Date.now();',
+          'fs.mkdirSync(staging, { recursive: true });',
+          'for (const name of fs.readdirSync(cur)) {',
+          '  if (/^(?:main|daily|bytecode)\\.(?:cvd|cld)$/.test(name)) {',
+          '    fs.copyFileSync(path.join(cur, name), path.join(staging, name));',
+          '  }',
+          '}',
+          `fs.writeFileSync(path.join(staging, ${JSON.stringify(customFileName)}), ${JSON.stringify(ndbContent)}, "utf8");`,
+          'const res = await runDefinitionUpdate({',
+          '  stagingDir: staging,',
+          '  logger: createJsonLogger(() => {}),',
+          '  runner: { run: async () => {} },',
+          '  publisher: createDirectoryMirrorPublisher("/mirror"),',
+          '});',
+          'if (!res.ok) { console.error(res); process.exit(1); }',
+          'process.stdout.write(res.manifest.releaseId);',
+        ].join(' '),
+      ]);
 
-    // 正規署名付きの公式 3 点を新しい releaseId としてミラーへ公開し current を切り替える
-    const publishedReleaseId = docker([
-      'run', '--rm', '--entrypoint', 'node',
-      '-v', `${volumeName}:/mirror`,
-      imageTag, '--input-type=module', '-e',
-      [
-        'import fs from "node:fs";',
-        'import path from "node:path";',
-        'import { createJsonLogger } from "/app/dist/logger.js";',
-        'import { createDirectoryMirrorPublisher, runDefinitionUpdate } from "/app/dist/updater.js";',
-        'const cur = fs.realpathSync("/mirror/current");',
-        'const staging = "/tmp/next-release-" + Date.now();',
-        'fs.mkdirSync(staging, { recursive: true });',
-        'for (const name of fs.readdirSync(cur)) {',
-        '  if (/^(?:main|daily|bytecode)\\.(?:cvd|cld)$/.test(name)) {',
-        '    fs.copyFileSync(path.join(cur, name), path.join(staging, name));',
-        '  }',
-        '}',
-        'const res = await runDefinitionUpdate({',
-        '  stagingDir: staging,',
-        '  logger: createJsonLogger(() => {}),',
-        '  runner: { run: async () => {} },',
-        '  publisher: createDirectoryMirrorPublisher("/mirror"),',
-        '});',
-        'if (!res.ok) { console.error(res); process.exit(1); }',
-        'process.stdout.write(res.manifest.releaseId);',
-      ].join(' '),
-    ]);
-    expect(publishedReleaseId).not.toBe(beforeBody.releaseId);
-
-    const updated = await waitForJsonCondition(
+    // 第 1 版（公式 CVD 3 点 + custom-rules-v1.ndb）を公開 → 稼働中サーバーへ自動反映
+    const v1ReleaseId = publishCustomRelease('custom-rules-v1.ndb', ndbV1);
+    const v1Ready = await waitForJsonCondition(
       `${baseUrl}/readyz`,
-      (status, body) => status === 200 && body.releaseId === publishedReleaseId,
+      (status, body) => status === 200 && body.releaseId === v1ReleaseId,
       90_000,
     );
-    const afterBundleId = String(updated.body.bundleId ?? '');
-    expect(updated.body.releaseId).toBe(publishedReleaseId);
-    expect(afterBundleId).not.toBe('');
-    expect(afterBundleId).not.toBe(beforeBody.bundleId);
+    const v1BundleId = String(v1Ready.body.bundleId ?? '');
+    expect(v1BundleId.length).toBeGreaterThan(0);
 
-    // 更新後：旧版の canary は実 clamd から外れ（clean）、新版の canary が検知される（quarantined）
-    const oldCanaryAfter = await postScan(buildCanaryPayload(beforeBody.bundleId), {
+    // v1 反映状態：V1 署名は検知（quarantined）、V2 署名は未検知（clean）、v1 canary は検知
+    expect((await postScan(markerV1, { mime: 'application/octet-stream' })).json).toEqual({
+      verdict: 'quarantined',
+    });
+    expect((await postScan(markerV2, { mime: 'application/octet-stream' })).json).toEqual({
+      verdict: 'clean',
+    });
+    expect((await postScan(buildCanaryPayload(v1BundleId), { mime: 'application/octet-stream' })).json).toEqual({
+      verdict: 'quarantined',
+    });
+
+    // 第 2 版（公式 CVD 3 点 + 異なる定義ファイル custom-rules-v2.ndb、旧 v1 は削除）を公開
+    const v2ReleaseId = publishCustomRelease('custom-rules-v2.ndb', ndbV2);
+    expect(v2ReleaseId).not.toBe(v1ReleaseId);
+
+    const v2Ready = await waitForJsonCondition(
+      `${baseUrl}/readyz`,
+      (status, body) => status === 200 && body.releaseId === v2ReleaseId,
+      90_000,
+    );
+    const v2BundleId = String(v2Ready.body.bundleId ?? '');
+    expect(v2BundleId.length).toBeGreaterThan(0);
+    expect(v2BundleId).not.toBe(v1BundleId);
+
+    // v2 反映状態：検知結果が逆転（V2 検知・V1 未検知）、canary も新版へ完全切替
+    const v2Hit = await postScan(markerV2, { mime: 'application/octet-stream' });
+    expect(v2Hit.status).toBe(200);
+    expect(v2Hit.json).toEqual({ verdict: 'quarantined' });
+
+    const v1Retired = await postScan(markerV1, { mime: 'application/octet-stream' });
+    expect(v1Retired.status).toBe(200);
+    expect(v1Retired.json).toEqual({ verdict: 'clean' });
+
+    const oldCanaryAfter = await postScan(buildCanaryPayload(v1BundleId), {
       mime: 'application/octet-stream',
     });
     expect(oldCanaryAfter.status).toBe(200);
     expect(oldCanaryAfter.json).toEqual({ verdict: 'clean' });
 
-    const newCanaryAfter = await postScan(buildCanaryPayload(afterBundleId), {
+    const newCanaryAfter = await postScan(buildCanaryPayload(v2BundleId), {
       mime: 'application/octet-stream',
     });
     expect(newCanaryAfter.status).toBe(200);
     expect(newCanaryAfter.json).toEqual({ verdict: 'quarantined' });
 
-    // 新版反映後も正常 PNG は clean、EICAR は quarantined と判定されること
+    // 新版反映後も公式署名の EICAR は quarantined、正常 PNG は clean を維持
     const cleanAfter = await postScan(makeSyntheticPng());
     expect(cleanAfter.status).toBe(200);
     expect(cleanAfter.json).toEqual({ verdict: 'clean' });

@@ -264,6 +264,19 @@ describe('稼働中の定義同期と clamd 再読込', () => {
         body: Buffer.from(png),
       });
 
+    // 初回同期の完了前は手元の dbDir・clamd が整っていても未同期（503）で止める
+    expect(reloader.getSyncState()).toEqual({ ok: false, reason: 'definitions_sync_pending' });
+    const pendingReady = await fetch(`${baseUrl}/readyz`);
+    expect(pendingReady.status).toBe(503);
+    expect(await pendingReady.json()).toEqual({
+      status: 'not_ready',
+      clamd: 'ok',
+      definitions: 'definitions_sync_pending',
+    });
+    const pendingScan = await postPng();
+    expect(pendingScan.status).toBe(503);
+    expect(await pendingScan.json()).toEqual({ error: 'definitions_sync_pending' });
+
     // 初期同期成功 → readyz・scan とも 200
     expect((await reloader.syncNow()).ok).toBe(true);
     expect((await fetch(`${baseUrl}/readyz`)).status).toBe(200);
@@ -435,5 +448,130 @@ describe('稼働中の定義同期と clamd 再読込', () => {
     });
     expect(scan.status).toBe(200);
     expect(await scan.json()).toEqual({ verdict: 'clean' });
+  });
+
+  test('定義切替（RELOAD）中は definitions_reloading で 503 にし、再読込完了で 200 に戻る', async () => {
+    const mirrorDir = await makeTempDir();
+    const dbDir = await makeTempDir();
+    const nowSeconds = 1_796_200_000;
+    const publisher = createDirectoryMirrorPublisher(mirrorDir);
+    const token = 'synthetic-reloader-reloading-token-0123456789abc';
+
+    const s1 = await makeTempDir();
+    await runDefinitionUpdate({
+      stagingDir: s1,
+      now: () => nowSeconds * 1000,
+      logger: createJsonLogger(() => {}),
+      runner: {
+        run: async (dir) => {
+          await writeSyntheticDbDir(dir, {
+            mainIssuedAtSeconds: nowSeconds - 86_400,
+            dailyIssuedAtSeconds: nowSeconds - 600,
+            mainVersion: 63,
+            dailyVersion: 27600,
+            bytecodeVersion: 339,
+          });
+        },
+      },
+      publisher,
+    });
+
+    let loadedDaily = 0;
+    let loadedBundle = '';
+    let holdSecondReload = false;
+    let releaseSecondReload!: () => void;
+    const secondReloadHeld = new Promise<void>((resolve) => {
+      releaseSecondReload = resolve;
+    });
+    let notifyReloadEntered!: () => void;
+    const reloadEntered = new Promise<void>((resolve) => {
+      notifyReloadEntered = resolve;
+    });
+
+    const clamd: ClamdClient = {
+      ping: async () => true,
+      version: async () => ({
+        ok: true,
+        engineVersion: '1.4.6',
+        dailyVersion: loadedDaily,
+        issuedAtMs: nowSeconds * 1000,
+      }),
+      reload: async () => {
+        if (holdSecondReload) {
+          notifyReloadEntered();
+          await secondReloadHeld;
+        }
+        const checked = await createFileSystemDefinitionChecker({ dbDir }).check(nowSeconds * 1000);
+        if (checked.fresh) {
+          loadedDaily = checked.dailyVersion;
+          loadedBundle = checked.bundleId;
+        }
+        return true;
+      },
+      probeCanary: async (bundleId) => bundleId === loadedBundle,
+      scanBuffer: async () => ({ status: 'clean' }),
+    };
+
+    const reloader = createDefinitionReloader({
+      mirrorSourceDir: mirrorDir,
+      dbDir,
+      clamd,
+      now: () => nowSeconds * 1000,
+      pollIntervalMs: 10,
+      reloadTimeoutMs: 2000,
+      logger: createJsonLogger(() => {}),
+    });
+    const server = createScannerServer({
+      bearerToken: token,
+      clamd,
+      definitions: createFileSystemDefinitionChecker({ dbDir }),
+      syncStatus: reloader,
+      now: () => nowSeconds * 1000,
+      logger: createJsonLogger(() => {}),
+    });
+    runningServers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    // 初回同期完了 → 200
+    expect((await reloader.syncNow()).ok).toBe(true);
+    expect((await fetch(`${baseUrl}/readyz`)).status).toBe(200);
+
+    // 新版公開後に RELOAD を途中で止め、切替中は 503 になることを確認
+    const s2 = await makeTempDir();
+    await runDefinitionUpdate({
+      stagingDir: s2,
+      now: () => (nowSeconds + 60) * 1000,
+      logger: createJsonLogger(() => {}),
+      runner: {
+        run: async (dir) => {
+          await writeSyntheticDbDir(dir, {
+            mainIssuedAtSeconds: nowSeconds - 86_400,
+            dailyIssuedAtSeconds: nowSeconds - 300,
+            mainVersion: 63,
+            dailyVersion: 27601,
+            bytecodeVersion: 339,
+          });
+        },
+      },
+      publisher,
+    });
+
+    holdSecondReload = true;
+    const secondSyncPromise = reloader.syncNow();
+    await reloadEntered;
+
+    const reloadingReady = await fetch(`${baseUrl}/readyz`);
+    expect(reloadingReady.status).toBe(503);
+    expect(await reloadingReady.json()).toEqual({
+      status: 'not_ready',
+      clamd: 'ok',
+      definitions: 'definitions_reloading',
+    });
+
+    releaseSecondReload();
+    expect((await secondSyncPromise).ok).toBe(true);
+    expect((await fetch(`${baseUrl}/readyz`)).status).toBe(200);
   });
 });

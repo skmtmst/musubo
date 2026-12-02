@@ -499,4 +499,87 @@ describe('スキャナー HTTP サーバー', () => {
     expect(recoveredScan.status).toBe(200);
     expect(await recoveredScan.json()).toEqual({ verdict: 'clean' });
   });
+
+  test('スキャン実行中に同期失敗が判明した場合、clean 応答直前の再確認で 503（fail-closed）にする', async () => {
+    let state: DefinitionSyncState = { ok: true, bundleId: DEFAULT_BUNDLE_ID };
+    const { baseUrl } = await bootTestServer({
+      syncState: () => state,
+      clamdResult: async () => {
+        // スキャン開始時は正常だったが、スキャン中に同期失敗へ遷移したケース
+        state = { ok: false, reason: 'mirror_checksum_mismatch' };
+        return { status: 'clean' };
+      },
+    });
+    const png = makeSyntheticPng();
+
+    const res = await fetch(`${baseUrl}/scan`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${TEST_TOKEN}`,
+        'content-type': 'image/png',
+        'x-file-scan-mime': 'image/png',
+        'x-file-scan-size': String(png.byteLength),
+      },
+      body: Buffer.from(png),
+    });
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: 'mirror_checksum_mismatch' });
+  });
+
+  test('スキャン実行中に定義版が切り替わった場合、旧定義での結果を clean にせず 503 にする', async () => {
+    let activeBundleId = DEFAULT_BUNDLE_ID;
+    let activeDaily = 27500;
+    const server = createScannerServer({
+      bearerToken: TEST_TOKEN,
+      clamd: {
+        ping: async () => true,
+        version: async () => ({
+          ok: true,
+          engineVersion: '1.4.6',
+          dailyVersion: activeDaily,
+          issuedAtMs: Date.now() - 600_000,
+        }),
+        reload: async () => true,
+        probeCanary: async (bundleId) => bundleId === activeBundleId,
+        scanBuffer: async () => {
+          // スキャン実行中に新しい定義版へ切り替わったケース
+          activeDaily = 27501;
+          activeBundleId = 'm63-d27501-b339-ffffffffffff';
+          return { status: 'clean' };
+        },
+      },
+      definitions: {
+        check: async () => ({
+          fresh: true,
+          issuedAtMs: Date.now() - 600_000,
+          ageSeconds: 600,
+          mainVersion: 63,
+          dailyVersion: activeDaily,
+          bytecodeVersion: 339,
+          bundleId: activeBundleId,
+        }),
+      },
+      syncStatus: {
+        getSyncState: () => ({ ok: true, bundleId: activeBundleId }),
+      },
+      logger: createJsonLogger(() => {}),
+    });
+    runningServers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    const png = makeSyntheticPng();
+
+    const res = await fetch(`http://127.0.0.1:${port}/scan`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${TEST_TOKEN}`,
+        'content-type': 'image/png',
+        'x-file-scan-mime': 'image/png',
+        'x-file-scan-size': String(png.byteLength),
+      },
+      body: Buffer.from(png),
+    });
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: 'definitions_changed_during_scan' });
+  });
 });

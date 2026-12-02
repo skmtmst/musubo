@@ -309,7 +309,7 @@ describe('ウイルス定義の更新役', () => {
   test('長時間停止でロックが失効し他者が取得した後に旧所有者が復帰しても、公開を中止し他者のロックを削除しない', async () => {
     const mirrorDir = await makeTempDir();
     const nowSeconds = 1_796_200_000;
-    const lockPath = join(mirrorDir, '.publish.lock');
+    const lockDir = join(mirrorDir, '.publish.lock.d');
 
     let notifyAStopped!: () => void;
     const aStopped = new Promise<void>((resolve) => {
@@ -403,18 +403,136 @@ describe('ウイルス定義の更新役', () => {
     const resA = await taskA;
     expect(resA).toEqual({ ok: false, reason: 'publish_lock_lost' });
 
-    // A の finally 解放後でも、B が所有するロックファイルがそのまま残っていること
-    const lockAfterARelease = JSON.parse(await readFile(lockPath, 'utf8')) as { ownerId: string };
-    expect(lockAfterARelease.ownerId).toBe(bOwnerId);
+    // A の finally 解放後でも、B が所有するロックディレクトリと所有ファイルがそのまま残っていること
+    const bLockRecord = JSON.parse(
+      await readFile(join(lockDir, `owner-${bOwnerId}.json`), 'utf8'),
+    ) as { ownerId: string };
+    expect(bLockRecord.ownerId).toBe(bOwnerId);
 
-    // B の処理を再開し、最新版 27520 が正しく公開されること
+    // B の処理を再開し、最新版 27520 が正しく公開され、完了後にロックディレクトリが片付くこと
     resumeB();
     const resB = await taskB;
     expect(resB.ok).toBe(true);
+
+    const mirrorEntries = await readdir(mirrorDir);
+    expect(mirrorEntries).not.toContain('.publish.lock.d');
+    expect(mirrorEntries).not.toContain('.publish.lock.meta');
 
     const active = JSON.parse(
       await readFile(join(mirrorDir, 'current', 'manifest.json'), 'utf8'),
     ) as { dailyVersion: number };
     expect(active.dailyVersion).toBe(27520);
+  });
+
+  test('失効ロックを複数更新役が同時に回収し旧所有者が復帰しても同時公開せず最新版へ収束する', async () => {
+    const mirrorDir = await makeTempDir();
+    const nowSeconds = 1_796_200_000;
+    let activePublishers = 0;
+    let maxConcurrentAfterReclaim = 0;
+
+    let notifyAStopped!: () => void;
+    const aStopped = new Promise<void>((resolve) => {
+      notifyAStopped = resolve;
+    });
+    let resumeA!: () => void;
+    const waitResumeA = new Promise<void>((resolve) => {
+      resumeA = resolve;
+    });
+
+    const pubA = createDirectoryMirrorPublisher(mirrorDir, {
+      staleLockMs: 100,
+      heartbeatIntervalMs: 25,
+      lockTimeoutMs: 5000,
+      onBeforeSwitchCurrent: async ({ stopHeartbeat }) => {
+        stopHeartbeat();
+        notifyAStopped();
+        await waitResumeA;
+      },
+    });
+    const makeCompetitorPublisher = () =>
+      createDirectoryMirrorPublisher(mirrorDir, {
+        staleLockMs: 200,
+        heartbeatIntervalMs: 40,
+        lockTimeoutMs: 5000,
+        onBeforeSwitchCurrent: async () => {
+          activePublishers += 1;
+          maxConcurrentAfterReclaim = Math.max(maxConcurrentAfterReclaim, activePublishers);
+          // 競合中に旧所有者 A を復帰させても他者の排他が破られないこと
+          resumeA();
+          await new Promise((resolve) => setTimeout(resolve, 60));
+          activePublishers -= 1;
+        },
+      });
+
+    const stagingA = await makeTempDir();
+    const stagingB = await makeTempDir();
+    const stagingC = await makeTempDir();
+
+    const taskA = runDefinitionUpdate({
+      stagingDir: stagingA,
+      now: () => nowSeconds * 1000,
+      logger: createJsonLogger(() => {}),
+      runner: {
+        run: async (dir) => {
+          await writeSyntheticDbDir(dir, {
+            mainIssuedAtSeconds: nowSeconds - 86_400,
+            dailyIssuedAtSeconds: nowSeconds - 600,
+            mainVersion: 63,
+            dailyVersion: 27530,
+            bytecodeVersion: 339,
+          });
+        },
+      },
+      publisher: pubA,
+    });
+
+    await aStopped;
+    await new Promise((resolve) => setTimeout(resolve, 150));
+
+    const taskB = runDefinitionUpdate({
+      stagingDir: stagingB,
+      now: () => (nowSeconds + 10) * 1000,
+      logger: createJsonLogger(() => {}),
+      runner: {
+        run: async (dir) => {
+          await writeSyntheticDbDir(dir, {
+            mainIssuedAtSeconds: nowSeconds - 86_400,
+            dailyIssuedAtSeconds: nowSeconds - 500,
+            mainVersion: 63,
+            dailyVersion: 27531,
+            bytecodeVersion: 339,
+          });
+        },
+      },
+      publisher: makeCompetitorPublisher(),
+    });
+    const taskC = runDefinitionUpdate({
+      stagingDir: stagingC,
+      now: () => (nowSeconds + 20) * 1000,
+      logger: createJsonLogger(() => {}),
+      runner: {
+        run: async (dir) => {
+          await writeSyntheticDbDir(dir, {
+            mainIssuedAtSeconds: nowSeconds - 86_400,
+            dailyIssuedAtSeconds: nowSeconds - 400,
+            mainVersion: 63,
+            dailyVersion: 27532,
+            bytecodeVersion: 339,
+          });
+        },
+      },
+      publisher: makeCompetitorPublisher(),
+    });
+
+    const [resA, resB, resC] = await Promise.all([taskA, taskB, taskC]);
+    expect(resA).toEqual({ ok: false, reason: 'publish_lock_lost' });
+    expect(resB.ok).toBe(true);
+    expect(resC.ok).toBe(true);
+    expect(maxConcurrentAfterReclaim).toBe(1);
+
+    const active = JSON.parse(
+      await readFile(join(mirrorDir, 'current', 'manifest.json'), 'utf8'),
+    ) as { dailyVersion: number };
+    expect(active.dailyVersion).toBe(27532);
   });
 });
