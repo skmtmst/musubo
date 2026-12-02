@@ -1,6 +1,8 @@
+import http from 'node:http';
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
 import { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import worker from '../index.js';
 import { canReadHqSharedEmail } from '../lib/hq-mail-access.js';
 import { authMiddleware } from '../middleware/auth.js';
 import { _resetVisibleLineAccountScopeCacheForTest, getVisibleLineAccountScope } from '../services/account-access.js';
@@ -205,6 +207,15 @@ beforeEach(() => {
     apiKey: 'key-store-staff',
     role: 'staff',
     accountScope: 'accounts',
+    permissionKeys: ['/chats'],
+    scopedAccountIds: ['account-a'],
+  });
+  seedStaff({
+    id: 'store-readonly',
+    apiKey: 'key-store-readonly',
+    role: 'staff',
+    accountScope: 'accounts',
+    accessLevel: 'read_only',
     permissionKeys: ['/chats'],
     scopedAccountIds: ['account-a'],
   });
@@ -766,5 +777,123 @@ describe('統計・ダッシュボード API の共有メール境界（実応�
     const hqBody = await hqRes.json() as { data: { marks: { unanswered: number } } };
     expect(hqBody.data.marks.unanswered).toBe(1);
     expect(executedSql.some((sql) => sql.includes('support_email_threads'))).toBe(true);
+  });
+});
+
+describe('本番 Worker 入口経由の /api/hq/mail 実経路認可', () => {
+  let server: http.Server;
+  let port = 0;
+
+  beforeEach(async () => {
+    server = http.createServer(async (req, res) => {
+      try {
+        const chunks: Buffer[] = [];
+        for await (const chunk of req) chunks.push(Buffer.from(chunk));
+        const body = chunks.length > 0 ? Buffer.concat(chunks) : undefined;
+        const headers = new Headers();
+        for (const [k, v] of Object.entries(req.headers)) {
+          if (Array.isArray(v)) headers.set(k, v.join(', '));
+          else if (typeof v === 'string') headers.set(k, v);
+        }
+        const request = new Request(`http://127.0.0.1:${port}${req.url ?? '/'}`, {
+          method: req.method,
+          headers,
+          body: req.method === 'GET' || req.method === 'HEAD' ? undefined : body,
+        });
+        const response = await worker.fetch(
+          request,
+          { DB: db.db } as Env['Bindings'],
+          { waitUntil: () => {}, passThroughOnException: () => {} } as unknown as ExecutionContext,
+        );
+        res.statusCode = response.status;
+        response.headers.forEach((v, k) => res.setHeader(k, v));
+        res.end(Buffer.from(await response.arrayBuffer()));
+      } catch (err) {
+        res.statusCode = 500;
+        res.end(String(err));
+      }
+    });
+    await new Promise<void>((resolve) => {
+      server.listen(0, '127.0.0.1', () => {
+        const addr = server.address();
+        port = typeof addr === 'object' && addr ? addr.port : 0;
+        resolve();
+      });
+    });
+  });
+
+  afterEach(async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+
+  function requestProductionHttp(
+    apiKey: string,
+    path: string,
+    init: { method?: string; body?: unknown; headers?: Record<string, string> } = {},
+  ): Promise<{ status: number; text: string }> {
+    return new Promise((resolve, reject) => {
+      const payload = init.body !== undefined ? JSON.stringify(init.body) : undefined;
+      const headers: Record<string, string> = {
+        Authorization: `Bearer ${apiKey}`,
+        ...(payload !== undefined ? { 'Content-Type': 'application/json', 'Content-Length': String(Buffer.byteLength(payload)) } : {}),
+        ...(init.headers ?? {}),
+      };
+      const req = http.request(
+        { host: '127.0.0.1', port, path, method: init.method ?? 'GET', headers },
+        (res) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (chunk) => chunks.push(Buffer.from(chunk)));
+          res.on('end', () => {
+            resolve({ status: res.statusCode ?? 0, text: Buffer.concat(chunks).toString('utf8') });
+          });
+        },
+      );
+      req.on('error', reject);
+      if (payload !== undefined) req.write(payload);
+      req.end();
+    });
+  }
+
+  it.each([
+    ['店だけの担当者', 'key-store-staff'],
+    ['閲覧のみの担当者', 'key-store-readonly'],
+    ['店の管理者', 'key-store-admin'],
+    ['全店舗参照だが非統括の担当者', 'key-plain-staff'],
+  ])('%s は本番 Worker 入口の HTTP 経由でも件数・一覧・本文を 403 で拒否され中身を受け取らない', async (_label, apiKey) => {
+    for (const path of ['/api/hq/mail/counts', '/api/hq/mail', '/api/hq/mail/threads/thread-unread']) {
+      const res = await requestProductionHttp(apiKey, path);
+      expect(res.status, path).toBe(403);
+      expect(res.text, path).not.toContain(SECRET_BODY_A);
+      expect(res.text, path).not.toContain('未対応の共有相談');
+      expect(res.text, path).not.toContain('"byStatus"');
+      expect(res.text, path).not.toContain('"items"');
+    }
+  });
+
+  it('統括メンバーは本番 Worker 入口の HTTP 経由で件数・一覧・本文を取得でき、閲覧のみは返信が 403 になる', async () => {
+    for (const apiKey of ['key-hq-owner', 'key-hq-operator', 'key-hq-viewer']) {
+      const countsRes = await requestProductionHttp(apiKey, '/api/hq/mail/counts');
+      expect(countsRes.status, `${apiKey} counts`).toBe(200);
+      const countsJson = JSON.parse(countsRes.text) as { data: { all: number; byStatus: { unread: number } } };
+      expect(countsJson.data.all).toBe(4);
+      expect(countsJson.data.byStatus.unread).toBe(1);
+
+      const listRes = await requestProductionHttp(apiKey, '/api/hq/mail');
+      expect(listRes.status, `${apiKey} list`).toBe(200);
+      const listJson = JSON.parse(listRes.text) as { data: { items: Array<{ threadId: string }> } };
+      expect(listJson.data.items.map((item) => item.threadId)).toContain('thread-unread');
+
+      const detailRes = await requestProductionHttp(apiKey, '/api/hq/mail/threads/thread-unread');
+      expect(detailRes.status, `${apiKey} detail`).toBe(200);
+      expect(detailRes.text).toContain(SECRET_BODY_A);
+      expect(detailRes.text).not.toContain(SECRET_BODY_B);
+    }
+
+    const viewerReply = await requestProductionHttp('key-hq-viewer', '/api/hq/mail/threads/thread-unread/reply', {
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'hq-viewer-blocked-1' },
+      body: { body: '閲覧のみは送れない' },
+    });
+    expect(viewerReply.status).toBe(403);
   });
 });
