@@ -18,6 +18,10 @@
 
 新しい文書や図を追加・移動したら、この一覧にも一度だけ登録してください。`pnpm exec tsx scripts/docs/check.ts` で未掲載・重複・ローカルリンクの欠落を検査します。コード例・外部URL・アプリの画面URLはファイルリンクと分けます。最初の引き継ぎはSTART-HEREから読みます。存在しない行き先は置きません。
 
+- [顧客データ削除時の本人照合の修正履歴](release-log/unreleased/156-kenta-pii-identity.md)
+- [面談・飲食店の予約一覧の修正履歴](release-log/unreleased/86-kenta-1360.md)
+- [外部予約同期時の顧客情報保護の反映履歴](release-log/unreleased/171-kenta-pii-ext-sync.md)
+- [飲食予約メールの再取込時の顧客情報保護の反映履歴](release-log/unreleased/169-kenta-pii-reimport.md)
 - [イベント編集の文字表示を修正](release-log/unreleased/209-kenta-bare-text-size.md)
 - [試験決済の要確認通知の追加](release-log/unreleased/170-kenta-pii-stripe-review.md)
 - [列車4の画面修正の反映履歴](release-log/unreleased/243-kenta-train4-1126.md)
@@ -33,7 +37,6 @@
 - [流入経路の注文状態の反映履歴](release-log/unreleased/260-kenta-inflow-order-status.md)（説明・2026-11-27確認）
 - [運営の操作履歴の表示の反映履歴](release-log/unreleased/263-kenta-ops-audit-unknown.md)（説明・2026-11-27確認）
 - [契約先の請求状態の表示の反映履歴](release-log/unreleased/265-kenta-tenant-billing-unknown.md)（説明・2026-11-27確認）
-- [面談・飲食店の予約一覧の修正履歴](release-log/unreleased/86-kenta-1360.md)
 - [開発用の説明の古い参照を修正](release-log/unreleased/151-kenta-q04-refs.md)
 
 - [内部の説明の整理の反映履歴](release-log/unreleased/164-kenta-q04-comments.md)
