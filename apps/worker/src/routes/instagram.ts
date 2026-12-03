@@ -914,6 +914,7 @@ instagram.post('/api/instagram/webhook', async (c) => {
         const hits = candidates.results.filter(candidate => candidate.meta_message_id === msg.mid);
         const normalize = (value: string) => value.replace(/\r\n?/g, '\n').trim();
         const possible = candidates.results.filter(candidate => !candidate.meta_message_id && typeof msg.text === 'string' &&
+          normalize(candidate.content).length > 0 &&
           normalize(candidate.content) === normalize(msg.text) && echoTime >= Date.parse(candidate.created_at) - 5000 &&
           echoTime <= Date.parse(candidate.created_at) + 5 * 60 * 1000);
         if (hits.length > 1 || (!hits.length && possible.length)) {

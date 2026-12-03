@@ -367,6 +367,11 @@ export function registerInstagramInboxRoutes(instagram: Hono<Env>, account: (c: 
   instagram.post('/api/instagram/messages/:id/reply', requirePermission('/chats'), inputJsonBoundary(), async (c) => {
     if (c.get('impersonation')) return c.json({ success: false, error: '代理ログイン中は送れません' }, 403);
     const id = await account(c);
+    const lineAccount = await c.env.DB.prepare('SELECT is_active,archived_at FROM line_accounts WHERE id=?')
+      .bind(id).first<{ is_active: number; archived_at: string | null }>();
+    if (!lineAccount || lineAccount.archived_at !== null || lineAccount.is_active !== 1) {
+      return c.json({ success: false, error: '停止または削除済みのLINEアカウントからは返信できません。' }, 409);
+    }
     const key = c.req.header('Idempotency-Key')?.trim();
     if (!isValidIdempotencyKey(key)) return c.json({ success: false, error: '有効なIdempotency-Keyが必要です' }, 400);
     const body = await c.req.json<{ text?: unknown } | null>();

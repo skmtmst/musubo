@@ -1,5 +1,5 @@
 import { tracedFetch as fetch } from '@line-crm/shared/server';
-import { encryptCredential, decryptCredential } from '@line-crm/db';
+import { encryptCredential, decryptCredential, recordAuditEvent } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 import { detectImageMeta } from '../lib/image-validator.js';
 export class InstagramError extends Error {
@@ -654,20 +654,67 @@ export async function verifyInstagramSignature(
   );
   return crypto.subtle.verify('HMAC', key, sig, new TextEncoder().encode(raw));
 }
+export const INSTAGRAM_RETENTION_REDACTED_ACTOR = 'redacted';
+export const INSTAGRAM_RETENTION_REDACTED_EVIDENCE = 'redacted_after_retention';
+
 export async function purgeInstagramTransientData(
   db: D1Database,
   now = new Date(),
 ): Promise<void> {
   const cutoff = new Date(now.getTime() - 90 * 86400000).toISOString();
-  await db.batch([
+  const results = await db.batch([
     db
       .prepare('DELETE FROM instagram_oauth_states WHERE expires_at<=?')
       .bind(now.toISOString()),
     db
       .prepare('DELETE FROM instagram_messages WHERE created_at<?')
       .bind(cutoff),
-    // 結果不明の記録は再送防止に必要。確認が済むまで削除しない。
+    // 結果不明の記録は再送防止に必要。送信済みだけ削除し、未解決は90日後に本文と自由記述を消して最小限へ縮める。
     db.prepare("DELETE FROM instagram_outbound_messages WHERE created_at<? AND status='sent'").bind(cutoff),
+    db
+      .prepare(
+        `UPDATE instagram_outbound_messages
+            SET content = '',
+                staff_id = ?,
+                meta_message_id = NULL,
+                resolved_by_staff_id = CASE WHEN status = 'not_sent_confirmed' THEN ? ELSE NULL END,
+                resolution_evidence = CASE WHEN status = 'not_sent_confirmed' THEN ? ELSE NULL END
+          WHERE created_at < ?
+            AND status IN ('pending', 'unknown', 'not_sent_confirmed')
+            AND (
+              content <> ''
+              OR staff_id <> ?
+              OR meta_message_id IS NOT NULL
+              OR (status IN ('pending', 'unknown') AND (resolved_by_staff_id IS NOT NULL OR resolution_evidence IS NOT NULL))
+              OR (status = 'not_sent_confirmed' AND (resolved_by_staff_id <> ? OR resolution_evidence <> ?))
+            )`,
+      )
+      .bind(
+        INSTAGRAM_RETENTION_REDACTED_ACTOR,
+        INSTAGRAM_RETENTION_REDACTED_ACTOR,
+        INSTAGRAM_RETENTION_REDACTED_EVIDENCE,
+        cutoff,
+        INSTAGRAM_RETENTION_REDACTED_ACTOR,
+        INSTAGRAM_RETENTION_REDACTED_ACTOR,
+        INSTAGRAM_RETENTION_REDACTED_EVIDENCE,
+      ),
     db.prepare('DELETE FROM instagram_inbox_reads WHERE last_read_at<?').bind(cutoff),
   ]);
+  const deletedSentCount = results[2]?.meta?.changes ?? 0;
+  const minimizedCount = results[3]?.meta?.changes ?? 0;
+  if (minimizedCount > 0) {
+    await recordAuditEvent(db, {
+      category: 'business',
+      action: 'instagram_outbound.retention_minimized',
+      actorPrincipalId: 'system:retention',
+      targetKind: 'instagram_outbound_messages',
+      result: 'success',
+      after: {
+        minimizedCount,
+        deletedSentCount,
+      },
+      retentionClass: 'security',
+      createdAt: now.toISOString(),
+    });
+  }
 }

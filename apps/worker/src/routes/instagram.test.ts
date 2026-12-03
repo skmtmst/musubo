@@ -1419,13 +1419,59 @@ it('接続解除でも結果不明の送信記録は残す', async () => {
 });
 
 
-it('90日を過ぎても確認待ちの返信は残し、確認済みの返信は削除する', async () => {
+it('90日を過ぎても確認待ちの返信は本文と自由記述を消して最小限へ縮め、確認済みの返信は削除する', async () => {
   const insert = db.raw.prepare(`INSERT INTO instagram_outbound_messages
-    (idempotency_key,line_account_id,instagram_id,sender_id,staff_id,content,status,created_at,resolved_by_staff_id,resolved_at,resolution_kind,resolution_evidence)
-    VALUES (?,'a1','20',?,'staff','返信',?,'2020-01-01T00:00:00.000Z','staff','2020-01-01T00:00:00.000Z','reason','旧記録')`);
+    (idempotency_key,line_account_id,instagram_id,sender_id,staff_id,content,status,meta_message_id,created_at,resolved_by_staff_id,resolved_at,resolution_kind,resolution_evidence)
+    VALUES (?,'a1','20',?,'staff-private','顧客の氏名入り返信本文',?,'mid-private','2020-01-01T00:00:00.000Z','staff-resolver','2020-01-01T00:00:00.000Z','reason','自由記述の確認理由と担当者メモ')`);
   for (const status of ['pending', 'unknown', 'not_sent_confirmed', 'sent']) insert.run(status, `sender-${status}`, status);
   await purgeInstagramTransientData(db.db, new Date('2026-12-02T00:00:00.000Z'));
-  expect(db.raw.prepare('SELECT status FROM instagram_outbound_messages ORDER BY status').all()).toEqual([
-    { status: 'not_sent_confirmed' }, { status: 'pending' }, { status: 'unknown' },
+  const remaining = db.raw.prepare(`SELECT idempotency_key,status,content,staff_id,meta_message_id,resolved_by_staff_id,resolution_evidence
+    FROM instagram_outbound_messages ORDER BY status`).all();
+  expect(remaining).toEqual([
+    {
+      idempotency_key: 'not_sent_confirmed',
+      status: 'not_sent_confirmed',
+      content: '',
+      staff_id: 'redacted',
+      meta_message_id: null,
+      resolved_by_staff_id: 'redacted',
+      resolution_evidence: 'redacted_after_retention',
+    },
+    {
+      idempotency_key: 'pending',
+      status: 'pending',
+      content: '',
+      staff_id: 'redacted',
+      meta_message_id: null,
+      resolved_by_staff_id: null,
+      resolution_evidence: null,
+    },
+    {
+      idempotency_key: 'unknown',
+      status: 'unknown',
+      content: '',
+      staff_id: 'redacted',
+      meta_message_id: null,
+      resolved_by_staff_id: null,
+      resolution_evidence: null,
+    },
   ]);
+
+  const audits = db.raw.prepare(`SELECT action,actor_principal_id,after_json,reason,retention_class
+    FROM audit_events WHERE action='instagram_outbound.retention_minimized'`).all() as Array<Record<string, string | null>>;
+  expect(audits).toHaveLength(1);
+  expect(audits[0]).toMatchObject({
+    action: 'instagram_outbound.retention_minimized',
+    actor_principal_id: 'system:retention',
+    reason: null,
+    retention_class: 'security',
+  });
+  expect(JSON.parse(audits[0]!.after_json ?? '{}')).toEqual({ minimizedCount: 3, deletedSentCount: 1 });
+  expect(JSON.stringify(audits[0])).not.toMatch(/顧客|氏名|自由記述|staff-private|staff-resolver|sender-|mid-private/);
+
+  // 2回目の実行ではすでに縮小済みの行を再更新せず、監査記録も増やさない。
+  await purgeInstagramTransientData(db.db, new Date('2026-12-03T00:00:00.000Z'));
+  expect(
+    db.raw.prepare(`SELECT COUNT(*) AS n FROM audit_events WHERE action='instagram_outbound.retention_minimized'`).get(),
+  ).toEqual({ n: 1 });
 });

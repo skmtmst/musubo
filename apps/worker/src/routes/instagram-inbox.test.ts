@@ -148,13 +148,25 @@ describe('Instagram DM 未送信確定と再送の制御', () => {
     expect(send.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
   });
 
-  it('90日後の削除処理後も結果不明の返信は再送できない', async () => {
+  it('90日後の縮小処理後も結果不明の返信は再送できず本文と理由は消去される', async () => {
     await seedConnectedDmInbox();
-    const key = seedOutbound('unknown', '2020-01-01T00:00:00.000Z');
+    const key = seedOutbound('unknown', '2020-01-01T00:00:00.000Z', 'お客さま氏名入り本文');
     await instagramService.purgeInstagramTransientData(db.db, new Date());
-    expect((await sendReply(member, key, '返信')).status).toBe(409);
+    expect((await sendReply(member, key, 'お客さま氏名入り本文')).status).toBe(409);
     expect((await sendReply(member, crypto.randomUUID())).status).toBe(409);
-    expect(db.raw.prepare('SELECT status FROM instagram_outbound_messages WHERE idempotency_key=?').get(key)).toEqual({ status: 'unknown' });
+    expect(
+      db.raw.prepare('SELECT status,content,staff_id,resolution_evidence FROM instagram_outbound_messages WHERE idempotency_key=?').get(key),
+    ).toEqual({ status: 'unknown', content: '', staff_id: 'redacted', resolution_evidence: null });
+  });
+
+  it('LINEアカウントが削除済みまたは停止中のときは返信を止めてMetaへ送らない', async () => {
+    await seedConnectedDmInbox();
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    db.raw.prepare(`UPDATE line_accounts SET is_active = 0, archived_at = '2026-12-04T00:00:00.000Z' WHERE id = 'a1'`).run();
+    const res = await sendReply(member, crypto.randomUUID(), '返信テスト');
+    expect(res.status).toBe(409);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('過去の未送信確定記録も新しいキーで再送できない', async () => {

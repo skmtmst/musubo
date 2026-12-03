@@ -1,5 +1,6 @@
 import { jstNow } from './utils.js';
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
+import { auditEventStatement } from './access-audit.js';
 import { type LineAccountLifecycleErrorCode, type LineAccount, type LineAccountArchiveBlocker, type LineAccountInactiveReason } from './line-accounts-types.js';
 import { getLineAccountById } from './line-accounts-reads.js';
 
@@ -118,15 +119,83 @@ export async function archiveLineAccount(
     throw new LineAccountLifecycleError('ACCOUNT_IN_TRAFFIC_POOL');
   }
   const now = jstNow();
-  await db
+  const igCounts = await db
     .prepare(
-      `UPDATE line_accounts
-          SET is_active = 0, is_default = 0,
-              archived_at = ?, archived_by = ?, archived_reason = ?, updated_at = ?
-        WHERE id = ? AND archived_at IS NULL`,
+      `SELECT
+         (SELECT COUNT(*) FROM instagram_connections WHERE line_account_id = ?) AS connections,
+         (SELECT COUNT(*) FROM instagram_messages WHERE line_account_id = ?) AS messages,
+         (SELECT COUNT(*) FROM instagram_outbound_messages WHERE line_account_id = ?) AS outbound_total,
+         (SELECT COUNT(*) FROM instagram_outbound_messages WHERE line_account_id = ? AND status IN ('pending','unknown','not_sent_confirmed')) AS outbound_unresolved,
+         (SELECT COUNT(*) FROM instagram_inbox_reads WHERE line_account_id = ?) AS inbox_reads,
+         (SELECT COUNT(*) FROM instagram_oauth_states WHERE line_account_id = ?) AS oauth_states`,
     )
-    .bind(now, archivedBy, reason, now, id)
-    .run();
+    .bind(id, id, id, id, id, id)
+    .first<{
+      connections: number;
+      messages: number;
+      outbound_total: number;
+      outbound_unresolved: number;
+      inbox_reads: number;
+      oauth_states: number;
+    }>();
+  const statements: D1PreparedStatement[] = [
+    db
+      .prepare(
+        `UPDATE line_accounts
+            SET is_active = 0, is_default = 0,
+                archived_at = ?, archived_by = ?, archived_reason = ?, updated_at = ?
+          WHERE id = ? AND archived_at IS NULL`,
+      )
+      .bind(now, archivedBy, reason, now, id),
+    db.prepare(`DELETE FROM instagram_messages WHERE line_account_id = ?`).bind(id),
+    db.prepare(`DELETE FROM instagram_outbound_messages WHERE line_account_id = ?`).bind(id),
+    db.prepare(`DELETE FROM instagram_inbox_reads WHERE line_account_id = ?`).bind(id),
+    db.prepare(`DELETE FROM instagram_oauth_states WHERE line_account_id = ?`).bind(id),
+    db.prepare(`DELETE FROM instagram_connections WHERE line_account_id = ?`).bind(id),
+    db
+      .prepare(`DELETE FROM account_settings WHERE line_account_id = ? AND key LIKE 'instagram.echo_subscription:%'`)
+      .bind(id),
+  ];
+  const hasInstagramData = Boolean(
+    igCounts &&
+      (igCounts.connections > 0 ||
+        igCounts.messages > 0 ||
+        igCounts.outbound_total > 0 ||
+        igCounts.inbox_reads > 0 ||
+        igCounts.oauth_states > 0),
+  );
+  if (hasInstagramData && igCounts) {
+    statements.push(
+      auditEventStatement(
+        db,
+        {
+          tenantId: account.tenant_id ?? DEFAULT_TENANT_ID,
+          lineAccountId: id,
+          category: 'business',
+          actorPrincipalId: archivedBy,
+          action: 'line_account.instagram_data_purged',
+          targetKind: 'line_account',
+          targetId: id,
+          result: 'success',
+          after: {
+            deletedConnections: igCounts.connections,
+            deletedInboundCount: igCounts.messages,
+            deletedOutboundTotal: igCounts.outbound_total,
+            deletedUnresolvedOutbound: igCounts.outbound_unresolved,
+            deletedInboxReads: igCounts.inbox_reads,
+            deletedOauthStates: igCounts.oauth_states,
+          },
+          retentionClass: 'security',
+          createdAt: now,
+        },
+        {
+          sql: `EXISTS (SELECT 1 FROM line_accounts WHERE id = ? AND archived_at = ?)`,
+          params: [id, now],
+        },
+      ),
+    );
+  }
+  await db.batch(statements);
   return getLineAccountById(db, id);
 }
 
