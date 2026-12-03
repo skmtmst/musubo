@@ -1,8 +1,10 @@
-import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+import {readFileSync} from 'node:fs';
+import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {gapFixture} from '../test-utils/gap1.js';
+import {processInboxSla} from './inbox-sla.js';
 import {processInboxSlaPush} from './inbox-sla-push.js';
 import type {PushSender} from './operator-push.js';
-import {retryOperatorPush} from './operator-push.js';
+import {deliverOperatorPush,retryOperatorPush,sweepOperatorPush} from './operator-push.js';
 let d:ReturnType<typeof gapFixture>;
 const now=new Date('2026-10-16T04:00:00Z');
 const env={DEPLOY_ENV:'staging',INBOX_SLA_PUSH_ENABLED:'true',INBOX_SLA_PUSH_TEST_STAFF_IDS:'["s"]'};
@@ -99,7 +101,7 @@ it('送信中の受け取り設定変更を反映する',async()=>{
  expect(send).not.toHaveBeenCalled();
  expect(d.raw.prepare("SELECT status,error_code FROM operator_push_deliveries WHERE kind='inbox_sla'").get()).toEqual({status:'failed',error_code:'push_preference'});
 });
-it('取り消された通知は送信しない',async()=>{
+ it('取り消された通知は送信しない',async()=>{
  const original=d.db.prepare.bind(d.db);let removed=false;
  vi.spyOn(d.db,'prepare').mockImplementation((sql:string)=>{
   if(!removed&&sql.includes('SELECT 1 FROM chats c JOIN friends')){removed=true;d.raw.exec("DELETE FROM notifications WHERE event_type='inbox_sla'");}
@@ -107,4 +109,89 @@ it('取り消された通知は送信しない',async()=>{
  });
  const send=vi.fn<PushSender>(async()=>({status:201,ok:true}));await processInboxSlaPush(d.db,env,now,send);
  expect(send).not.toHaveBeenCalled();
+});
+
+describe('画面の中のお知らせとWeb Pushの分離およびQA外部送信停止', () => {
+ it('画面内お知らせの単独実行は指定アカウントだけに通知を作り、外部送信を行わない', async () => {
+  d.raw.exec(`
+   DELETE FROM notifications;
+   DELETE FROM chats;
+   DELETE FROM operator_push_deliveries;
+   INSERT INTO inbox_routing_settings(account_id,sla_enabled,sla_first_response_minutes,sla_business_hours_only,version,updated_at)
+    VALUES ('a',1,30,0,1,'2026-10-16T00:00:00Z'),('b',1,30,0,1,'2026-10-16T00:00:00Z');
+   INSERT INTO friends(id,line_user_id,line_account_id,display_name) VALUES ('fb','U-b','b','他店友だち');
+   INSERT INTO chats(id,friend_id,status,assignee_staff_id,pending_since,sla_due_at,sla_notified_stage,created_at,updated_at)
+    VALUES ('chat-a','f','unread','s','2026-10-16T03:00:00Z','2026-10-16T03:30:00Z',0,'2026-10-16','2026-10-16'),
+           ('chat-b','fb','unread','s','2026-10-16T03:00:00Z','2026-10-16T03:30:00Z',0,'2026-10-16','2026-10-16');
+  `);
+  const fetchSpy = vi.fn();
+  vi.stubGlobal('fetch', fetchSpy);
+  try {
+   const result = await processInboxSla(d.db, new Date('2026-10-16T03:40:00Z'), { accountId: 'a' });
+   expect(result).toEqual({ accountsChecked: 1, notificationsCreated: 1 });
+   expect(d.raw.prepare("SELECT line_account_id,channel,event_type FROM notifications WHERE event_type='inbox_sla'").all()).toEqual([
+    { line_account_id: 'a', channel: 'dashboard', event_type: 'inbox_sla' },
+   ]);
+   expect(d.raw.prepare('SELECT COUNT(*) AS n FROM operator_push_deliveries').get()).toEqual({ n: 0 });
+   expect(fetchSpy).not.toHaveBeenCalled();
+  } finally {
+   vi.unstubAllGlobals();
+  }
+ });
+
+ it('QA外部送信停止が有効ならWeb Pushを送らず、画面内お知らせだけを残す', async () => {
+  const send = vi.fn<PushSender>(async () => ({ status: 201, ok: true }));
+  for (const stoppedEnv of [
+   { ...env, STAGING_QA_OUTBOUND_DISABLED: 'true' },
+   { ...env, STAGING_QA_ENABLED: 'true' },
+   { ...env, STAGING_QA_ENABLED: 'true', STAGING_QA_OUTBOUND_DISABLED: 'true' },
+  ]) {
+   await processInboxSlaPush(d.db, stoppedEnv, now, send);
+  }
+  expect(send).not.toHaveBeenCalled();
+  expect(d.raw.prepare("SELECT COUNT(*) AS n FROM operator_push_deliveries WHERE kind='inbox_sla'").get()).toEqual({ n: 0 });
+  expect(d.raw.prepare("SELECT COUNT(*) AS n FROM notifications WHERE id='sla:chat:2026-10-16T03:00:00Z:1'").get()).toEqual({ n: 1 });
+ });
+
+ it('処理途中でQA外部送信停止に切り替わっても送信直前の検査でWeb Pushを止める', async () => {
+  const mutableEnv: Record<string, string | undefined> = { ...env };
+  const original = d.db.prepare.bind(d.db);
+  let flipped = false;
+  vi.spyOn(d.db, 'prepare').mockImplementation((sql: string) => {
+   if (!flipped && sql.includes('SELECT 1 FROM operator_push_subscriptions')) {
+    flipped = true;
+    mutableEnv.STAGING_QA_OUTBOUND_DISABLED = 'true';
+   }
+   return original(sql);
+  });
+  const send = vi.fn<PushSender>(async () => ({ status: 201, ok: true }));
+  await processInboxSlaPush(d.db, mutableEnv, now, send);
+  expect(send).not.toHaveBeenCalled();
+  expect(d.raw.prepare("SELECT status,error_code FROM operator_push_deliveries WHERE kind='inbox_sla'").get()).toEqual({
+   status: 'failed',
+   error_code: 'push_qa_outbound_stopped',
+  });
+  expect(d.raw.prepare("SELECT COUNT(*) AS n FROM notifications WHERE id='sla:chat:2026-10-16T03:00:00Z:1'").get()).toEqual({ n: 1 });
+ });
+
+ it('QA外部送信停止時は通常の運用者Web Push送信・まとめ・再送もすべて止める', async () => {
+  const send = vi.fn<PushSender>(async () => ({ status: 201, ok: true }));
+  const stopped = { ...env, STAGING_QA_OUTBOUND_DISABLED: 'true' };
+  const direct = await deliverOperatorPush(d.db, stopped, { staffId: 's', account: 'a', kind: 'test', refId: 'r1', chatId: 'chat' }, send);
+  expect(direct).toEqual({ sent: 0, failed: 0 });
+  d.raw.exec(`
+   INSERT INTO operator_push_deliveries(id,subscription_id,kind,ref_id,line_account_id,status,attempts,next_attempt_at,created_at)
+   VALUES ('quiet-1','sub','new_inquiry','m1','a','suppressed_quiet',0,NULL,'2026-10-16T00:00:00Z'),
+          ('retry-1','sub','test','r2','a','failed',1,'2026-10-16T03:00:00Z','2026-10-16T00:00:00Z');
+  `);
+  await sweepOperatorPush(d.db, stopped, now, send);
+  await retryOperatorPush(d.db, stopped, now, send);
+  expect(send).not.toHaveBeenCalled();
+ });
+
+ it('検証設定ファイルに毎分Cronと期限Web Pushの有効化が入っていない', () => {
+  const stagingConfig = readFileSync('wrangler.staging.toml', 'utf8');
+  expect(stagingConfig).not.toContain('* * * * *');
+  expect(stagingConfig).not.toMatch(/INBOX_SLA_PUSH_ENABLED\s*=\s*"true"/);
+ });
 });

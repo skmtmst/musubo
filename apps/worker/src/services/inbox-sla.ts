@@ -48,8 +48,19 @@ export async function refreshInboxSla(db:D1Database,account:string) {
  await db.batch(rows.map(r=>db.prepare('UPDATE chats SET sla_due_at=? WHERE id=? AND pending_since=? AND first_response_at IS NULL AND sla_due_at IS NULL')
   .bind(slaDeadline(r.pending_since,settings.firstResponseMinutes,windows),r.id,r.pending_since)));
 }
-export async function processInboxSla(db:D1Database,now=new Date()) {
- const accounts=(await db.prepare(`SELECT s.account_id FROM inbox_routing_settings s JOIN line_accounts a ON a.id=s.account_id WHERE s.sla_enabled=1 AND a.is_active=1`).all<{account_id:string}>()).results;
+export interface InboxSlaRunResult {
+ accountsChecked: number;
+ notificationsCreated: number;
+}
+export async function processInboxSla(
+ db: D1Database,
+ now = new Date(),
+ options?: { accountId?: string },
+): Promise<InboxSlaRunResult> {
+ const accounts = options?.accountId
+  ? (await db.prepare(`SELECT s.account_id FROM inbox_routing_settings s JOIN line_accounts a ON a.id=s.account_id WHERE s.account_id=? AND s.sla_enabled=1 AND a.is_active=1`).bind(options.accountId).all<{account_id:string}>()).results
+  : (await db.prepare(`SELECT s.account_id FROM inbox_routing_settings s JOIN line_accounts a ON a.id=s.account_id WHERE s.sla_enabled=1 AND a.is_active=1`).all<{account_id:string}>()).results;
+ let notificationsCreated = 0;
  for(const {account_id:account} of accounts){await refreshInboxSla(db,account);
  const rows=(await db.prepare(`SELECT c.id,c.friend_id,c.assignee_staff_id AS operator_id,c.pending_since,c.sla_due_at,c.sla_notified_stage,s.escalate_team_id
    FROM chats c JOIN friends f ON f.id=c.friend_id JOIN inbox_routing_settings s ON s.account_id=f.line_account_id
@@ -58,7 +69,7 @@ export async function processInboxSla(db:D1Database,now=new Date()) {
   .all<{id:string;friend_id:string;operator_id:string|null;pending_since:string;sla_due_at:string;sla_notified_stage:number;escalate_team_id:string|null}>()).results;
  for(const r of rows){const minutes=(now.getTime()-Date.parse(r.sla_due_at))/60000,stage=minutes>=30?3:minutes>=0?2:1;if(stage<=r.sla_notified_stage)continue;
   const notificationId=`sla:${r.id}:${r.pending_since}:${stage}`;
-  await db.batch([
+  const batchResults = await db.batch([
    db.prepare(`INSERT OR IGNORE INTO notifications(id,event_type,title,body,channel,status,metadata,line_account_id,category)
     SELECT ?,'inbox_sla',?,'受信箱で会話を確認してください','dashboard','sent',?,?,'info' FROM chats
     WHERE id=? AND sla_notified_stage=? AND pending_since=? AND first_response_at IS NULL AND status!='resolved'`)
@@ -66,6 +77,8 @@ export async function processInboxSla(db:D1Database,now=new Date()) {
    db.prepare('UPDATE chats SET sla_notified_stage=? WHERE id=? AND pending_since=? AND first_response_at IS NULL AND EXISTS(SELECT 1 FROM notifications WHERE id=?)')
     .bind(stage,r.id,r.pending_since,notificationId)
   ]);
+  notificationsCreated += batchResults[0]?.meta?.changes ?? 0;
  }
  }
+ return { accountsChecked: accounts.length, notificationsCreated };
 }

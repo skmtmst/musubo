@@ -5,16 +5,27 @@ import {canAccessAllLineAccounts} from './account-access.js';
 import {pushIsQuiet,type PushSender} from './operator-push.js';
 import {sendWebPush} from './web-push.js';
 import {canAssignChatTo} from './chat-assignees.js';
+import {qaOutboundStopped} from './staging-qa-safety.js';
 
 type PushEnv=Partial<Env['Bindings']>;
 type Candidate={notificationId:string;accountId:string;metadata:string;staffId:string;subscriptionId:string;endpoint:string;p256dh:string;auth:string;chatId:string;assigned:string|null;stage:number;deliveryId:string|null};
 function testRecipients(env:PushEnv):string[]{
+ if(qaOutboundStopped(env as Env['Bindings']))return [];
  if(env.DEPLOY_ENV!=='staging'||env.INBOX_SLA_PUSH_ENABLED!=='true')return [];
  try{const value:unknown=JSON.parse(env.INBOX_SLA_PUSH_TEST_STAFF_IDS??'[]');return Array.isArray(value)?value.filter((x):x is string=>typeof x==='string'&&x.length>0).slice(0,20):[];}catch{return [];}
 }
-/** 実送信は明示された検証環境と担当者だけ。送達不明の再送は行わない。 */
-export async function processInboxSlaPush(db:D1Database,env:PushEnv,now=new Date(),send?:PushSender){
+/** 実送信は明示された検証環境と担当者だけ。QA外部送信停止中は送信せず、送達不明の再送は行わない。 */
+export async function processInboxSlaPush(
+ db:D1Database,
+ env:PushEnv,
+ now=new Date(),
+ send?:PushSender,
+ options?:{accountId?:string},
+){
  const allow=testRecipients(env);if(!allow.length)return;
+ const accountFilter = options?.accountId ? ' AND n.line_account_id=?' : '';
+ const bindings: unknown[] = [JSON.stringify(allow), now.toISOString(), now.toISOString()];
+ if (options?.accountId) bindings.push(options.accountId);
  const rows=(await db.prepare(`SELECT n.id notificationId,n.line_account_id accountId,n.metadata,s.staff_id staffId,s.id subscriptionId,s.endpoint,s.p256dh,s.auth,c.id chatId,c.assignee_staff_id assigned,CAST(json_extract(CASE WHEN json_valid(n.metadata) THEN n.metadata ELSE '{}' END,'$.stage') AS INTEGER) stage,d.id deliveryId
   FROM notifications n JOIN friends f ON f.id=json_extract(CASE WHEN json_valid(n.metadata) THEN n.metadata ELSE '{}' END,'$.chatId') AND f.line_account_id=n.line_account_id
   JOIN chats c ON c.friend_id=f.id JOIN operator_push_subscriptions s ON s.staff_id IN(SELECT value FROM json_each(?)) AND s.revoked_at IS NULL
@@ -24,8 +35,8 @@ export async function processInboxSlaPush(db:D1Database,env:PushEnv,now=new Date
    AND c.first_response_at IS NULL AND c.status!='resolved' AND c.sla_notified_stage=CAST(json_extract(CASE WHEN json_valid(n.metadata) THEN n.metadata ELSE '{}' END,'$.stage') AS INTEGER)
    AND julianday(c.sla_due_at)>=julianday(?,'-1 day')
    AND n.id='sla:'||c.id||':'||c.pending_since||':'||CAST(json_extract(CASE WHEN json_valid(n.metadata) THEN n.metadata ELSE '{}' END,'$.stage') AS INTEGER)
-   AND (d.id IS NULL OR (d.status='failed' AND d.attempts<4 AND d.next_attempt_at IS NOT NULL AND julianday(d.next_attempt_at)<=julianday(?)))
-  ORDER BY n.created_at,n.id,s.id LIMIT 20`).bind(JSON.stringify(allow),now.toISOString(),now.toISOString()).all<Candidate>()).results;
+   AND (d.id IS NULL OR (d.status='failed' AND d.attempts<4 AND d.next_attempt_at IS NOT NULL AND julianday(d.next_attempt_at)<=julianday(?)))${accountFilter}
+  ORDER BY n.created_at,n.id,s.id LIMIT 20`).bind(...bindings).all<Candidate>()).results;
  for(const row of rows){
   if(!testRecipients(env).includes(row.staffId))continue;
   const proposedId=row.deliveryId??crypto.randomUUID(),claim=await db.prepare(`INSERT INTO operator_push_deliveries(id,subscription_id,kind,ref_id,line_account_id,status,created_at) VALUES(?,?,'inbox_sla',?,?,'pending',?) ON CONFLICT(subscription_id,kind,ref_id) DO UPDATE SET status='pending',next_attempt_at=NULL WHERE operator_push_deliveries.status='failed' AND operator_push_deliveries.attempts<4 AND operator_push_deliveries.next_attempt_at IS NOT NULL AND julianday(operator_push_deliveries.next_attempt_at)<=julianday(?) RETURNING id`).bind(proposedId,row.subscriptionId,row.notificationId,row.accountId,now.toISOString(),now.toISOString()).first<{id:string}>();if(!claim)continue;
@@ -52,9 +63,11 @@ export async function processInboxSlaPush(db:D1Database,env:PushEnv,now=new Date
   if(pushIsQuiet(freshPreference?.quiet_start??'22:00',freshPreference?.quiet_end??'08:00',now)){await skip('push_quiet');continue;}
   const freshTeam=typeof meta.teamId==='string'&&await db.prepare(`SELECT 1 FROM operator_notification_teams t,json_each(t.staff_ids) m WHERE t.id=? AND t.line_account_id=? AND t.archived_at IS NULL AND m.value=?`).bind(meta.teamId,row.accountId,row.staffId).first();
   const freshRecipient=row.stage!==3&&row.assigned ? row.assigned===row.staffId&&meta.staffId===row.staffId&&await canAssignChatTo(db,row.staffId,row.accountId) : !!freshAuth&&(['owner','admin'].includes(freshAuth.role)||!!freshTeam);
+  if(qaOutboundStopped(env as Env['Bindings'])){await skip('push_qa_outbound_stopped');continue;}
   if(!current||!activeSubscription||!fresh||!fresh.is_active||fresh.invite_status!=='active'||fresh.tenant_status!=='active'||!freshAuth||!(['owner','admin'].includes(freshAuth.role)||freshAuth.permissionKeys?.includes('/chats')||freshAuth.viewPermissionKeys?.includes('/chats'))||!await canAccessAllLineAccounts(db,freshAuth,[row.accountId])||!freshRecipient||!testRecipients(env).includes(row.staffId)){await db.prepare("UPDATE operator_push_deliveries SET status='failed',error_code='push_no_longer_authorized' WHERE id=? AND status='pending'").bind(id).run();continue;}
   const payload={title:row.stage===1?'返事の期限が近づいています':'返事の期限を過ぎています',body:'受信箱で確認してください',url:'/chats'};
   try{
+   if(qaOutboundStopped(env as Env['Bindings'])){await skip('push_qa_outbound_stopped');continue;}
    if(!send&&(!env.OPERATOR_PUSH_VAPID_PUBLIC_KEY||!env.OPERATOR_PUSH_VAPID_PRIVATE_KEY||!env.OPERATOR_PUSH_VAPID_SUBJECT))throw new Error('not_configured');
    const result=send?await send(row,payload):await sendWebPush({endpoint:row.endpoint,p256dh:row.p256dh,auth:row.auth,payload,publicKey:env.OPERATOR_PUSH_VAPID_PUBLIC_KEY!,privateKey:env.OPERATOR_PUSH_VAPID_PRIVATE_KEY!,subject:env.OPERATOR_PUSH_VAPID_SUBJECT!});
    const gone=result.status===404||result.status===410;
