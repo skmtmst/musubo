@@ -51,6 +51,31 @@ describe('最初の1通が届いた時の窓', () => {
     expect(result.current.arrived).toBe(false)
   })
 
+  it('最初の1通だけでは開かず、残りの段もすべて済んだ時に開く', () => {
+    const { result, rerender } = renderHook(({ list }) => useFirstMessageArrived('a', list, true), { initialProps: { list: steps({ firstMessage: 'todo', scenario: 'todo' }) } })
+    rerender({ list: steps({ scenario: 'todo' }) })
+    expect(result.current.arrived).toBe(false)
+    rerender({ list: steps({}) })
+    expect(result.current.arrived).toBe(true)
+  })
+
+  it('スタイル変更時は以前の進捗を完了の変化と見なさない', () => {
+    const { result, rerender } = renderHook(({ style, list }) => useFirstMessageArrived('a', list, true, style), { initialProps: { style: 'standard' as 'standard' | 'restaurant', list: steps({ firstMessage: 'todo' }) } })
+    rerender({ style: 'restaurant', list: steps({}) })
+    expect(result.current.arrived).toBe(false)
+    rerender({ style: 'restaurant', list: steps({ firstMessage: 'todo' }) })
+    rerender({ style: 'restaurant', list: steps({}) })
+    expect(result.current.arrived).toBe(true)
+  })
+
+  it('5項目のスタイルも表示された項目がすべて済めば完了する', () => {
+    const five = (pending: boolean) => steps(pending ? { firstMessage: 'todo' } : {}).filter(step => step.key !== 'scenario')
+    const { result, rerender } = renderHook(({ list }) => useFirstMessageArrived('a', list, true), { initialProps: { list: five(true) } })
+    expect(result.current.arrived).toBe(false)
+    rerender({ list: five(false) })
+    expect(result.current.arrived).toBe(true)
+  })
+
   it('友だち追加の時の配信が済んで最初の1通がまだの時だけ「待っている」', () => {
     expect(waitingForFirstMessage(steps({ firstMessage: 'todo' }))).toBe(true)
     expect(waitingForFirstMessage(steps({ friendAdd: 'todo', firstMessage: 'todo' }))).toBe(false)

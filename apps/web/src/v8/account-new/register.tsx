@@ -14,7 +14,9 @@ import { useOnboardingAccess } from '@/components/auth-guard'
 import {
   ArrowRight,
 } from 'lucide-react'
-import { api, type LineAccountConnectData } from '@/lib/api'
+import { api, ApiError, type LineAccountConnectData } from '@/lib/api'
+import { ACCOUNT_STYLES, type AccountStyle } from '@line-crm/shared'
+import { styleApi } from '@/lib/api/helpers/styles'
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
 import { PageContent, PageFooter, PageFrame, PageHeading } from '@/components/templates/page-frame'
 import { StepContent } from '@/components/templates/steps'
@@ -40,7 +42,7 @@ import RegistrationStyleDialog from './registration-style-dialog'
 import RegistrationUnsavedGuard from './registration-unsaved-guard'
 import Step5Completion from './step5-completion'
 import RegistrationSession from './registration-session'
-import { PENDING_REGISTRATION_RECEIPT, REGISTRATION_STYLE_KEY, registrationImportChoiceKey, registrationPresentationKey, registrationStorageKey, readRegistrationPresentation, rememberRegistrationPresentation } from './registration-storage'
+import { PENDING_REGISTRATION_RECEIPT, REGISTRATION_STYLE_KEY, registrationImportChoiceKey, registrationPresentationKey, registrationStorageKey, readRegistrationPresentation, rememberRegistrationPresentation, readPendingStyleRetry, savePendingStyleRetry } from './registration-storage'
 import { useRegistrationImport } from './use-registration-import'
 import { useRegistrationReceipt } from './use-registration-receipt'
 import { ConnectionAccount, ConnectionResult } from './connection-result'
@@ -52,6 +54,7 @@ import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form
 import { isForbidden } from '@/components/shared/api-error-message'
 import { forbiddenMessageForRole } from '@/components/shared/role-forbidden-message'
 import { describeActionFailure } from '@/lib/use-action-error'
+import { isConflictResponse } from '@/components/shared/save-conflict'
 
 /*
  * 事前確認の正本は LINE登録フロー改善_v01.pen。後続の手順は BEHAVIOR.md に各承認版を記す。
@@ -113,6 +116,7 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
   const [precheck, setPrecheck] = useState<PrecheckAnswers>({})
   const [precheckAt, setPrecheckAt] = useState<PrecheckAt>('q1')
   const [resumedId, setResumedId] = useState(initialAccountId)
+  const [pendingStyleRetry, setPendingStyleRetry] = useState(() => readPendingStyleRetry(resumeKey, initialAccountId))
   const [currentStep, setCurrentStep] = useState<StepNumber>(initialAccountId ? 3 : 1)
   const [sub, setSub] = useState(initialAccountId ? 2 : 1)
   const [form, setForm] = useState<FormState>(emptyForm)
@@ -351,11 +355,11 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
   }, [receiptStatus, createdId, router])
 
   const advanceFromReceipt = useCallback(() => {
-    if (!waitingForReceipt || receiptStatus !== 'confirmed') return
+    if (!waitingForReceipt || receiptStatus !== 'confirmed' || pendingStyleRetry) return
     try { if (resumeKey) sessionStorage.setItem(resumeKey, createdId) } catch { /* 登録は続けられる。 */ }
     setCurrentStep(4)
     setSub(1)
-  }, [createdId, receiptStatus, resumeKey, waitingForReceipt])
+  }, [createdId, receiptStatus, resumeKey, waitingForReceipt, pendingStyleRetry])
 
   useEffect(() => {
     if (!waitingForReceipt || !verifiedReceipt || !createdId) return
@@ -519,6 +523,34 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
     } catch { /* 登録は続けられる。 */ }
   }
 
+  const retryStyleInitialization = async () => {
+    if (!pendingStyleRetry || busyLock.current) return
+    busyLock.current = true
+    setBusyAction('save')
+    setError('')
+    const finish = () => {
+      savePendingStyleRetry(resumeKey, null)
+      setPendingStyleRetry(null)
+    }
+    try {
+      await styleApi.retryRegistrationInitialization(pendingStyleRetry.accountId, pendingStyleRetry.style)
+      finish()
+    } catch (caught) {
+      if (isConflictResponse(caught)) {
+        try {
+          const current = await styleApi.get(pendingStyleRetry.accountId, true)
+          if (current.success && current.data.version > 0 && (pendingStyleRetry.style === null
+            ? (current.data.shouldPromptStyleSelection === true || current.data.styleSelected === true)
+            : current.data.styleSelected && current.data.style === pendingStyleRetry.style)) {
+            finish()
+            return
+          }
+        } catch { /* 確認できない時は成功と決めつけず、案内を残す。 */ }
+      }
+      setError(describeActionFailure(caught, '初期設定の保存'))
+    } finally { busyLock.current = false; setBusyAction(null) }
+  }
+
   const goToBilling = (id?: string) => {
     connectionRequest.current.active = false
     if (id) rememberCreatedAccount(id)
@@ -619,6 +651,19 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
       setSub(2)
     } catch (caught) {
       if (!connectionRequest.current.active) return
+      if (caught instanceof ApiError && caught.code === 'style_save_failed' && caught.data && typeof caught.data === 'object') {
+        const data = caught.data as { accountId?: unknown; style?: unknown }
+        if (typeof data.accountId === 'string' && data.accountId && (data.style === null || ACCOUNT_STYLES.includes(data.style as AccountStyle))) {
+          const pending = { accountId: data.accountId, style: data.style as AccountStyle | null }
+          savePendingStyleRetry(resumeKey, pending)
+          setPendingStyleRetry(pending)
+          rememberCreatedAccount(data.accountId)
+          setResumedId(data.accountId)
+          setForm(current => ({ ...current, channelSecret: '', loginChannelSecret: '' }))
+          setCurrentStep(3); setSub(2)
+          return
+        }
+      }
       const fieldFailure = connectionRequestIsCurrent(revision) && saveErrors.capture(caught)
       // 料金を確認したLINEの追加接続で本人確認を求められたときだけ再試行する。
       if (!stepUpToken && isStepUpRequired(caught)) {
@@ -734,7 +779,11 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
       />
       <form id="account-registration" className={styles.body} data-template-region="body" data-precheck-page={currentStep === 1 || undefined} onSubmit={submit} noValidate aria-busy={busy || undefined}>
         <StepContent elementRef={stepPanelRef} step={currentStep * 10 + sub}>
-          {recoveredAccountId ? (
+          {pendingStyleRetry ? (
+            <Notice tone="warn" role="alert" heading="初期設定を保存できませんでした" action={<Button onClick={() => void retryStyleInitialization()} disabled={Boolean(busyAction)}>もう一度保存する</Button>}>
+              {error || 'アカウントは登録されています。選んだスタイルを保ったまま、初期設定を保存し直します。'}
+            </Notice>
+          ) : recoveredAccountId ? (
             <Notice
               tone="warn"
               message={error || '保存は終わっている可能性があります。登録済みのアカウントを開いて確認してください。'}
@@ -810,7 +859,7 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
         ? <PrecheckFooter reason={precheckContinueReason(precheckAt, precheck)} onSaveAndClose={saveAndClose} />
         : waitingForReceipt ? <PageFooter shadowInset
             leadAction={receiptStatus !== 'confirmed' ? <Button type="button" onClick={saveAndClose}>保存して閉じる</Button> : undefined}
-            actions={receiptStatus === 'confirmed' ? <Button type="button" variant="primary" onClick={advanceFromReceipt}>使い方へ進む<ArrowRight size={16} aria-hidden="true" /></Button> : undefined}
+            actions={receiptStatus === 'confirmed' ? <Button type="button" variant="primary" onClick={advanceFromReceipt} disabled={Boolean(pendingStyleRetry)} disabledReason={pendingStyleRetry ? '上の「もう一度保存する」を先に押してください' : undefined}>使い方へ進む<ArrowRight size={16} aria-hidden="true" /></Button> : undefined}
           />
         : <PageFooter shadowInset status={missingConnectionReason
           ? <span id="account-connect-disabled-reason">{missingConnectionReason}</span>

@@ -114,3 +114,21 @@ it('引き継ぎを選ばなかった場合は、オフの案内や次の操作�
   expect(screen.getByRole('heading', { name: '確認用アカウントを登録しました' })).toBeTruthy()
   expect(document.body.textContent).not.toMatch(/LINEで確認した\s*0|0人の友だちを引き継ぎました/)
 })
+
+it.each([[59, '59秒'], [60, '1分'], [3599, '59分'], [3600, '1時間'], [86399, '23時間'], [86400, '1日'], [4362240, '50日']] as const)(
+  '更新から%d秒の経過時間を読みやすく表示する', (seconds, elapsed) => {
+    render(<Step5Completion {...props(state({ phase: 'importing_ids' }))} idleSeconds={seconds} />)
+    expect(screen.getByText(`最終更新：${elapsed}前`)).toBeTruthy()
+    if (seconds >= 60) expect(screen.getByText(`${elapsed}${seconds < 3600 || seconds >= 86400 ? '間' : ''}、引き継ぎの状態が更新されていません`)).toBeTruthy()
+  },
+)
+
+it.each([
+  ['停止後', state({ phase: 'not_started' }), false],
+  ['取得失敗', state({ phase: 'importing_ids' }), true],
+  ['引き継ぎエラー', state({ phase: 'importing_ids', lastError: 'error' }), false],
+] as const)('%sは古い経過時間で停止理由を説明しない', (_label, value, requestError) => {
+  render(<Step5Completion {...props(value)} idleSeconds={3600} requestError={requestError} />)
+  expect(screen.queryByText(/時間、引き継ぎの状態が更新されていません/)).toBeNull()
+  expect(screen.queryByText(/最終更新：/)).toBeNull()
+})

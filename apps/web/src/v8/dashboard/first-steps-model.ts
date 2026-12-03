@@ -70,19 +70,19 @@ export function waitingForFirstMessage(steps: ReadonlyArray<StepResult>): boolea
 }
 
 /**
- * 最初の1通が、この画面で見ている間に「まだ」から「済み」に変わったか。
+ * 表示する段すべてが、この画面で見ている間に「まだ」から「済み」に変わったか。
  * 開いた時にもう済みだった人・別のアカウントへ移った直後は数えない（後から来た人には出さない）。
  */
-export function useFirstMessageArrived(accountId: string | null, steps: ReadonlyArray<StepResult>, ready: boolean) {
-  const seen = useRef<{ accountId: string | null; state: StepResult['state'] | null }>({ accountId: null, state: null })
+export function useFirstMessageArrived(accountId: string | null, steps: ReadonlyArray<StepResult>, ready: boolean, style: AccountStyle | null = null) {
+  const seen = useRef<{ accountId: string | null; style: AccountStyle | null; state: boolean | null }>({ accountId: null, style: null, state: null })
   const [arrived, setArrived] = useState(false)
   useEffect(() => {
     if (!ready) return
-    const state = steps.find((step) => step.key === 'firstMessage')?.state ?? null
+    const state = steps.length === 0 || steps.some(step => step.state === 'unknown') ? null : steps.every(step => step.state === 'done')
     const before = seen.current
-    seen.current = { accountId, state }
-    if (before.accountId === accountId && before.state === 'todo' && state === 'done') setArrived(true)
-  }, [accountId, steps, ready])
+    seen.current = { accountId, style, state }
+    if (before.accountId === accountId && before.style === style && before.state === false && state === true) setArrived(true)
+  }, [accountId, style, steps, ready])
   useEffect(() => { setArrived(false) }, [accountId])
   return { arrived, dismiss: useCallback(() => setArrived(false), []) }
 }
@@ -124,7 +124,7 @@ export function useFirstSteps(accountId: string | null, role: string | null, opt
   /* 待つ帯（はじめにやること）が開いて見えている間だけ、最初の1通を待って読み直す。 */
   const visibleWaiting = options.watchWaiting !== false && canManageRole(role) && state.status === 'ready' && !folded && waitingForFirstMessage(state.steps)
   useEffect(() => { setWaiting(visibleWaiting) }, [visibleWaiting])
-  const done = useFirstMessageArrived(accountId, state.steps, state.status === 'ready')
+  const done = useFirstMessageArrived(accountId, displaySteps, state.status === 'ready' && Boolean(style) && progress.status === 'ready', style)
   /*
     ガイドの持ち主は全画面で1つ（GuideHost）。貸してもらえる時はそれを使い、
     同じ状態を2つの持ち主がサーバーへ書かないように自前の持ち主は動かさない。

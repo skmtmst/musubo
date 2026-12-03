@@ -47,3 +47,10 @@ it('登録では飲食店だけをキーボードでも選べる', () => {
     expect(within(option).getByRole('button')).toHaveProperty('disabled', true)
   }
 })
+
+it('選択したスタイルの画面で次へ進める', () => {
+  const save = vi.fn()
+  render(<RegistrationStyleDialog open choice="salon" busy={false} ready error="保存できませんでした" onChoose={vi.fn()} onSave={save} onClose={vi.fn()} />)
+  fireEvent.click(screen.getByRole('button', { name: '次へ' }))
+  expect(save).toHaveBeenCalledOnce()
+})
