@@ -689,5 +689,5 @@
     "801_account_style_preferences.sql",
     "802_photo_safety_rechecks.sql"
   ],
-  "migrationCount": 687
+  "migrationCount": 688
 }
