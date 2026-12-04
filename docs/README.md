@@ -508,6 +508,8 @@
 
 ## 反映履歴
 
+- [飲食店の新着予約の確認](release-log/unreleased/214-kenta-new-booking-ack.md) — 反映履歴。
+
 - [画面の内部説明と確認項目の整理（第1束）の反映履歴](release-log/unreleased/335-kenta-q04-v8-a.md)
 
 - [画面の内部説明と確認項目の整理（第2束）の反映履歴](release-log/unreleased/335-kenta-q04-v8-b.md)
