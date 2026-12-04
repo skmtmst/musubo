@@ -265,17 +265,19 @@ describe('LINEアカウント削除時のInstagram個人情報と再送防止記
     ).toEqual({ n: 0 });
 
     const audit = sqlite.prepare(
-      `SELECT action, line_account_id, target_kind, target_id, result, after_json, reason, retention_class
+      `SELECT tenant_id, action, line_account_id, actor_principal_id, target_kind, target_id, result, after_json, reason, request_trace_id, retention_class
          FROM audit_events
-        WHERE action = 'line_account.instagram_data_purged' AND line_account_id = 'account-b'`,
+        WHERE action = 'line_account.instagram_data_purged'`,
     ).get() as Record<string, string | null> | undefined;
     expect(audit).toMatchObject({
       action: 'line_account.instagram_data_purged',
-      line_account_id: 'account-b',
-      target_kind: 'line_account',
-      target_id: 'account-b',
+      line_account_id: null,
+      actor_principal_id: 'system:retention',
+      target_kind: 'instagram_account_data',
+      target_id: null,
       result: 'success',
       reason: null,
+      request_trace_id: null,
       retention_class: 'security',
     });
     expect(JSON.parse(audit?.after_json ?? '{}')).toEqual({
@@ -287,6 +289,35 @@ describe('LINEアカウント削除時のInstagram個人情報と再送防止記
       deletedOauthStates: 1,
     });
     const serializedAudit = JSON.stringify(audit);
-    expect(serializedAudit).not.toMatch(/山田太郎|秘密|sender-account-b|staff-secret|staff-resolver|自由記述|enc-user-token|key-unknown/);
+    expect(serializedAudit).not.toMatch(/account-b|owner-a|tenant-a|山田太郎|秘密|sender-account-b|staff-secret|staff-resolver|自由記述|enc-user-token|key-unknown/);
+  });
+
+  it('削除直前に別操作で再有効化された競合時は稼働中アカウントのInstagramデータを消さない', async () => {
+    const { sqlite, db } = setup();
+    sqlite.prepare(`UPDATE line_accounts SET is_active = 0 WHERE id = 'account-b'`).run();
+    const now = '2026-12-04T00:00:00.000Z';
+    sqlite.prepare(`
+      INSERT INTO instagram_outbound_messages
+        (idempotency_key, line_account_id, instagram_id, sender_id, staff_id, content, status, created_at)
+      VALUES ('key-active-race', 'account-b', 'ig-b', 'sender-b', 'staff-1', '本文', 'pending', ?)
+    `).run(now);
+
+    const originalBatch = db.batch.bind(db);
+    const racingDb = {
+      ...db,
+      prepare: db.prepare.bind(db),
+      batch: async (stmts: Parameters<typeof db.batch>[0]) => {
+        // 事前確認を通過した直後・原子的バッチ直前に別操作がアカウントを再有効化した競合を再現
+        sqlite.prepare(`UPDATE line_accounts SET is_active = 1 WHERE id = 'account-b'`).run();
+        return originalBatch(stmts);
+      },
+    } as D1Database;
+
+    await expect(archiveLineAccount(racingDb, 'account-b', 'owner-a', 'アカウント削除'))
+      .rejects.toMatchObject<Partial<LineAccountLifecycleError>>({ code: 'ACCOUNT_ACTIVE' });
+    expect(sqlite.prepare(`SELECT COUNT(*) AS n FROM instagram_outbound_messages WHERE line_account_id = 'account-b'`).get())
+      .toEqual({ n: 1 });
+    expect(sqlite.prepare(`SELECT COUNT(*) AS n FROM audit_events WHERE action = 'line_account.instagram_data_purged'`).get())
+      .toEqual({ n: 0 });
   });
 });

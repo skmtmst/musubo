@@ -410,10 +410,49 @@ export function registerInstagramInboxRoutes(instagram: Hono<Env>, account: (c: 
       return c.json({ success: false, error: '最後のお客さまのメッセージから24時間を過ぎたため返信できません' }, 409);
     const token = await decryptInstagramCredential(row.user_token_encrypted, cfg.encryptionKey);
     const now = new Date().toISOString();
-    const reservation = await c.env.DB.prepare(`INSERT OR IGNORE INTO instagram_outbound_messages
-      (idempotency_key,line_account_id,instagram_id,sender_id,staff_id,content,status,created_at) VALUES (?,?,?,?,?,?,'pending',?)`)
-      .bind(key, id, row.instagram_id, message.sender_id, c.get('staff').id, body.text, now).run();
-    if (!reservation.meta.changes) return c.json({ success: false, error: '送信結果の確認待ちです。Instagramを複数店舗で共有している場合は、返信した店舗の受信箱で確認してください。' }, 409);
+    // 有効確認・接続確認・未解決重複防止と送信予約を単一の SQLite 文で原子的に実行する。
+    // 確認直後に停止や削除が割り込んだ場合は予約を作らず、外部送信へ進ませない。
+    const reservation = await c.env.DB.prepare(
+      `INSERT OR IGNORE INTO instagram_outbound_messages
+        (idempotency_key,line_account_id,instagram_id,sender_id,staff_id,content,status,created_at)
+      SELECT ?,?,?,?,?,?,'pending',?
+      WHERE EXISTS (SELECT 1 FROM line_accounts WHERE id=? AND is_active=1 AND archived_at IS NULL)
+        AND EXISTS (SELECT 1 FROM instagram_connections WHERE line_account_id=? AND instagram_id=? AND user_token_encrypted=?)
+        AND NOT EXISTS (
+          SELECT 1 FROM instagram_outbound_messages
+          WHERE instagram_id=? AND sender_id=? AND status IN ('pending','unknown','not_sent_confirmed')
+        )`,
+    )
+      .bind(
+        key,
+        id,
+        row.instagram_id,
+        message.sender_id,
+        c.get('staff').id,
+        body.text,
+        now,
+        id,
+        id,
+        row.instagram_id,
+        row.user_token_encrypted,
+        row.instagram_id,
+        message.sender_id,
+      )
+      .run();
+    if (!reservation.meta.changes) {
+      const currentAccount = await c.env.DB.prepare('SELECT is_active,archived_at FROM line_accounts WHERE id=?')
+        .bind(id).first<{ is_active: number; archived_at: string | null }>();
+      if (!currentAccount || currentAccount.archived_at !== null || currentAccount.is_active !== 1) {
+        return c.json({ success: false, error: '停止または削除済みのLINEアカウントからは返信できません。' }, 409);
+      }
+      const currentConnection = await c.env.DB.prepare(
+        'SELECT 1 FROM instagram_connections WHERE line_account_id=? AND instagram_id=? AND user_token_encrypted=? LIMIT 1',
+      ).bind(id, row.instagram_id, row.user_token_encrypted).first();
+      if (!currentConnection) {
+        return c.json({ success: false, error: '接続が切れているため返信できません。Instagramの接続を確認してください。' }, 409);
+      }
+      return c.json({ success: false, error: '送信結果の確認待ちです。Instagramを複数店舗で共有している場合は、返信した店舗の受信箱で確認してください。' }, 409);
+    }
     let receivedMessageId: string | null = null;
     try {
       const response = await fetch(`https://graph.instagram.com/${cfg.version}/${row.instagram_id}/messages`, {
@@ -429,9 +468,10 @@ export function registerInstagramInboxRoutes(instagram: Hono<Env>, account: (c: 
             const db = c.env.DB;
             const release = db.prepare("DELETE FROM instagram_outbound_messages WHERE idempotency_key=? AND status='pending'").bind(key);
             if (code === 190) {
-              // Discard only the credential Meta rejected, in case the store has already reconnected.
-              const expire = db.prepare('UPDATE instagram_connections SET expires_at=?,version=version+1 WHERE line_account_id=? AND instagram_id=? AND user_token_encrypted=?')
-                .bind(now, id, row.instagram_id, row.user_token_encrypted);
+              // Discard only the credential Meta rejected, in case the store has already reconnected or archived.
+              const expire = db.prepare(
+                'UPDATE instagram_connections SET expires_at=?,version=version+1 WHERE line_account_id=? AND instagram_id=? AND user_token_encrypted=? AND EXISTS (SELECT 1 FROM line_accounts WHERE id=? AND archived_at IS NULL)',
+              ).bind(now, id, row.instagram_id, row.user_token_encrypted, id);
               await db.batch([expire, release]);
               return c.json({ success: false, error: '接続が切れました。Instagramをつなぎ直してください。' }, 409);
             }
@@ -446,12 +486,17 @@ export function registerInstagramInboxRoutes(instagram: Hono<Env>, account: (c: 
       const sent = await response.json() as { message_id?: unknown };
       if (typeof sent.message_id !== 'string' || !sent.message_id) throw new Error('invalid_response');
       receivedMessageId = sent.message_id;
-      await c.env.DB.prepare("UPDATE instagram_outbound_messages SET status='sent',meta_message_id=?,sent_at=? WHERE idempotency_key=? AND status='pending'")
-        .bind(sent.message_id, new Date().toISOString(), key).run();
+      // 送信進行中にLINEアカウントが削除されていた場合、予約行はすでに消去済みであり再作成しない。
+      await c.env.DB.prepare(
+        "UPDATE instagram_outbound_messages SET status='sent',meta_message_id=?,sent_at=? WHERE idempotency_key=? AND status='pending' AND EXISTS (SELECT 1 FROM line_accounts WHERE id=? AND archived_at IS NULL)",
+      )
+        .bind(sent.message_id, new Date().toISOString(), key, id).run();
       return c.json({ success: true, data: { messageId: sent.message_id, replayed: false } });
     } catch {
-      await c.env.DB.prepare("UPDATE instagram_outbound_messages SET status='unknown',meta_message_id=COALESCE(meta_message_id,?) WHERE idempotency_key=? AND status='pending'")
-        .bind(receivedMessageId, key).run();
+      await c.env.DB.prepare(
+        "UPDATE instagram_outbound_messages SET status='unknown',meta_message_id=COALESCE(meta_message_id,?) WHERE idempotency_key=? AND status='pending' AND EXISTS (SELECT 1 FROM line_accounts WHERE id=? AND archived_at IS NULL)",
+      )
+        .bind(receivedMessageId, key, id).run();
       return c.json({ success: false, error: '送信結果を確認できません。Instagramで確認してください' }, 502);
     }
   });

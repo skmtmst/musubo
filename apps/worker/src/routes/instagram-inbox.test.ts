@@ -701,6 +701,57 @@ describe('Instagram DM 未送信確定と再送の制御', () => {
     expect(() => insertStmt.run(crypto.randomUUID(), 'owner-1', '2025-05-01T00:05:00.000Z', 'reason', null)).toThrow(/CHECK constraint failed/);
     expect(() => insertStmt.run(crypto.randomUUID(), 'owner-1', '2025-05-01T00:05:00.000Z', 'reason', '   ')).toThrow(/CHECK constraint failed/);
   });
+
+  it('有効確認の直後にアカウント停止と削除が並行で割り込んだ場合は予約を作らず外部送信も止める', async () => {
+    await seedConnectedDmInbox();
+    db.raw.prepare("UPDATE line_accounts SET is_default = 0 WHERE id = 'a1'").run();
+    const { archiveLineAccount, deactivateLineAccount } = await import('@line-crm/db');
+    const realDecrypt = instagramService.decryptInstagramCredential;
+    const decryptSpy = vi.spyOn(instagramService, 'decryptInstagramCredential').mockImplementation(async (...args) => {
+      // 入口の有効確認を通過した直後・送信予約の直前に、別処理がアカウントを停止・削除した競合を再現する
+      await deactivateLineAccount(db.db, 'a1', { reason: 'manual', detail: '停止' });
+      await archiveLineAccount(db.db, 'a1', 'owner-1', 'アカウント削除');
+      return realDecrypt(...args);
+    });
+    const fetchSpy = vi.fn(async () => Response.json({ message_id: 'should-not-send' }));
+    vi.stubGlobal('fetch', fetchSpy);
+    try {
+      const res = await sendReply(owner, crypto.randomUUID(), '競合中の返信');
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ success: false, error: '停止または削除済みのLINEアカウントからは返信できません。' });
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(db.raw.prepare("SELECT COUNT(*) AS n FROM instagram_outbound_messages WHERE line_account_id='a1'").get()).toEqual({ n: 0 });
+      expect(db.raw.prepare("SELECT COUNT(*) AS n FROM instagram_connections WHERE line_account_id='a1'").get()).toEqual({ n: 0 });
+    } finally {
+      decryptSpy.mockRestore();
+    }
+  });
+
+  it.each(['success', 'failure'] as const)(
+    '送信進行中(%s)にアカウント削除が並行完了しても削除を止めず完了後に記録を復活させない',
+    async (outcome) => {
+      await seedConnectedDmInbox();
+      db.raw.prepare("UPDATE line_accounts SET is_default = 0 WHERE id = 'a1'").run();
+      const { archiveLineAccount, deactivateLineAccount } = await import('@line-crm/db');
+      const fetchSpy = vi.fn(async () => {
+        // 予約作成後・外部送信の進行中にアカウントが停止・削除されても削除は止まらず完了する
+        expect(db.raw.prepare("SELECT COUNT(*) AS n FROM instagram_outbound_messages WHERE line_account_id='a1' AND status='pending'").get()).toEqual({ n: 1 });
+        await deactivateLineAccount(db.db, 'a1', { reason: 'manual', detail: '停止' });
+        const archived = await archiveLineAccount(db.db, 'a1', 'owner-1', 'アカウント削除');
+        expect(archived?.archived_at).toBeTruthy();
+        if (outcome === 'failure') throw new Error('network_timeout');
+        return Response.json({ message_id: 'meta-in-flight-1' });
+      });
+      vi.stubGlobal('fetch', fetchSpy);
+
+      const res = await sendReply(owner, crypto.randomUUID(), '進行中の返信');
+      expect(res.status).toBe(outcome === 'success' ? 200 : 502);
+      expect(fetchSpy).toHaveBeenCalledOnce();
+      expect(db.raw.prepare("SELECT COUNT(*) AS n FROM instagram_outbound_messages WHERE line_account_id='a1'").get()).toEqual({ n: 0 });
+      expect(db.raw.prepare("SELECT COUNT(*) AS n FROM instagram_messages WHERE line_account_id='a1'").get()).toEqual({ n: 0 });
+      expect(db.raw.prepare("SELECT COUNT(*) AS n FROM instagram_connections WHERE line_account_id='a1'").get()).toEqual({ n: 0 });
+    },
+  );
 });
 
 describe('Instagram Webhook 1MB 境界のストリーム検査', () => {
