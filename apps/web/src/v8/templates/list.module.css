@@ -390,23 +390,6 @@
   white-space: nowrap;
 }
 
-.usageOpen {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--tpl-tl-pill-gap);
-  height: var(--tpl-tl-control-h);
-  padding: var(--tpl-tl-ghost-pad);
-  border-radius: var(--radius-control);
-  color: var(--color-ink-secondary);
-  font-size: var(--text-label);
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.usageOpen:hover {
-  background: var(--color-canvas-sunken);
-}
-
 .usageMore {
   margin: 0;
   padding-top: var(--tpl-tl-usage-more-pad);

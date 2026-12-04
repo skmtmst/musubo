@@ -57,14 +57,15 @@ describe('業種に合う初期設定の実測', () => {
     expect(stepsForStyle(input, 'ec', progress)[0]).toMatchObject({ state: 'forbidden', action: null, next: input[0].next, blockedReason: input[0].blockedReason })
   })
 
-  it('標準にもGoogle営業時間を追加し、スタイル未確定では既存の状態を保つ', () => {
+  it('標準はGoogle営業時間を追加せず、スタイル未確定と同じ元の段と状態を保つ', () => {
     const steps = buildSteps({ accounts: [], featureSet: null, tagCount: 1, friendFieldCount: 0, friendAdd: null, friendAddDraft: null, scenarios: [], role: null })
-    expect(stepsForStyle(steps, 'standard').find(step => step.key === 'hours')).toMatchObject({ state: 'unknown', action: { href: '/settings/google-hours' } })
+    expect(stepsForStyle(steps, 'standard')).toEqual(steps)
+    expect(stepsForStyle(steps, 'standard').find(step => step.key === 'hours')).toBeUndefined()
     expect(stepsForStyle(steps, null)).toEqual(steps)
     expect(steps.find(step => step.key === 'attributes')?.state).toBe('done')
     expect(steps.find(step => step.key === 'attributes')?.condition).toContain('タグか友だち情報欄')
     const progress: StyleSetupProgress = { style: 'ec', steps: { attributes: { complete: false } } }
-    expect(stepsForStyle(steps, 'standard', progress).find(step => step.key === 'hours')?.state).toBe('unknown')
+    expect(stepsForStyle(steps, 'standard', progress)).toEqual(steps)
     expect(stepsForStyle(steps, null, progress)).toEqual(steps)
   })
 
@@ -91,8 +92,9 @@ it('標準の止まっている理由は、段の番号を決め打ちせず、�
   const steps = stepsForStyle(buildSteps(input), 'standard')
   const friendAdd = steps.find(step => step.key === 'friendAdd')!
   const scenario = steps.find(step => step.key === 'scenario')!
-  // 標準は営業時間の段が前に入るので、友だち追加時の配信は3段目ではない。
-  expect(friendAdd.ordinal).not.toBe('3')
+  expect(steps).toHaveLength(6)
+  expect(friendAdd.ordinal).toBe('4')
+  expect(scenario.ordinal).toBe('5')
   expect(scenario.state).toBe('stalled')
   const [line] = stoppedReasons(steps)
   expect(line).toBe(`段${scenario.ordinal}で止まっています。シナリオはありますが、${friendAdd.title.replace(/を作る$/, '')}のルールから始まるものがまだありません。`)

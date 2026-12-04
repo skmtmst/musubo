@@ -8,19 +8,20 @@ import {
   stepStateOf,
 } from '@/v8/webinar-edit/helpers'
 import { summaryRows } from '@/v8/webinar-edit/review-summary'
-import fs from 'node:fs'
-import path from 'node:path'
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
+import BasicPane from '@/v8/webinar-edit/basic'
 import ReviewPane from '@/v8/webinar-edit/review'
 import { webinarEditContext, webinarWizardChrome } from '@/test-utils/webinar-edit'
 import type { WebinarEditor } from '@/lib/api'
 const NOT_AVAILABLE = '—'
 const api = vi.hoisted(() => ({ validation: vi.fn(), publish: vi.fn() }))
-vi.mock('@/lib/api', async (original) => ({ ...await original<typeof import('@/lib/api')>(), webinarApi: { publishValidation: api.validation, publish: api.publish, notifications: async () => ({ data: { settings: null } }) } }))
+vi.mock('@/lib/api', async (original) => ({ ...await original<typeof import('@/lib/api')>(), webinarApi: { publishValidation: api.validation, publish: api.publish, notifications: async () => ({ data: { settings: null } }), listFolders: async () => ({ data: [] }) } }))
+vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: 'visual-qa-account', accounts: [{ id: 'visual-qa-account', name: '公式アカウント' }], loading: false }) }))
 vi.mock('next/navigation', async () => (await import('@/test-utils/navigation-mock')).navigationMock())
 vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
 const roots: Root[] = []
+;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 afterEach(() => { act(() => { for (const root of roots.splice(0)) root.unmount() }); document.body.innerHTML = ''; vi.resetAllMocks() })
 
 const webinar = (over: Partial<Webinar> = {}): Webinar => ({
@@ -136,15 +137,17 @@ describe('公開の可否', () => {
 })
 
 describe('撮影の目印', () => {
-  it('設計Nodeがある段だけ、そのNodeを目印にする', () => {
-    /*
-      基本設定は編集画面ぶんの設計面が無い（`lvaY5` は作成画面の面）。
-      Nodeを流用すると、別のルートの絵をこの画面から撮ってしまう。
-    */
-    for (const [file, id] of [['basic', 'j7PP04'], ['video', 'VWNaA'], ['cta', 'Q0Jrk'], ['notifications', 'E7iAYs'], ['review', 'XCUNf']]) {
-      expect(fs.readFileSync(path.join(__dirname, `../../../v8/webinar-edit/${file}.tsx`), 'utf8')).toContain(id)
-    }
-    expect(fs.readFileSync(path.join(__dirname, '../../../v8/webinar-edit/edit.tsx'), 'utf8')).not.toContain('data-qa-open')
+  it('基本設定と確認の段が設計Nodeを描画し、不要な data-qa-open を付けない', async () => {
+    api.validation.mockResolvedValue({ data: { version: 2, blockers: [], warnings: [], checks: [] } })
+    const host = document.createElement('div'); document.body.append(host)
+    const root = createRoot(host); roots.push(root)
+    await act(async () => root.render(<BasicPane ctx={webinarEditContext(webinar(), { version: 2, deliveryKind: 'recorded', viewingCondition: { kind: 'all', label: '申込者向け', tagId: null, tagName: null } } as WebinarEditor)} chrome={webinarWizardChrome} onDirtyChange={() => {}} registerSave={() => () => {}} />))
+    expect(host.querySelector('[data-design-node="j7PP04"]')).not.toBeNull()
+    expect(host.querySelector('[data-qa-open]')).toBeNull()
+
+    await act(async () => root.render(<ReviewPane ctx={webinarEditContext(webinar(), { version: 2 } as WebinarEditor)} chromeFor={primary => ({ ...webinarWizardChrome, footerActions: primary })} />))
+    expect(host.querySelector('[data-design-node="XCUNf"]')).not.toBeNull()
+    expect(host.querySelector('[data-qa-open]')).toBeNull()
   })
 
   it('目印は重ならない', () => {

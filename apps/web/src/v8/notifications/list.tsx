@@ -4,12 +4,12 @@
  * ★V8 通知（Pencil ）。ダッシュボードの通知パネルからの全件の行き先。
  *
  * 動き（呼ぶ API・既読・まとめて既読・さらに読み込む・失敗の扱い・URL の指定）は
- * 今の画面（app/notifications/page.tsx）と同じ。見た目だけを型（ListPage）と部品で組み直した。
+ * 既存画面（app/notifications/page.tsx）と同じ。一覧の型（ListPage）と共通部品で構成している。
  * 動きの一覧は同じ場所の BEHAVIOR.md。
  */
 import Link from '@/components/shared/list-navigation'
 import Card from '@/components/shared/card'
-import TextLink from '@/components/shared/text-link'
+import TextLink, { TextLinkLabel } from '@/components/shared/text-link'
 import { useSamePageUrl } from '@/lib/use-same-page-url'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
@@ -25,7 +25,7 @@ import Notice from '@/components/shared/notice'
 import ListState from '@/components/shared/list-state'
 import { Tabs } from '@/components/shared/tabs'
 import { STATE_TEXT } from '@/components/shared/not-connected'
-import { loadFailureCopy, loadFailureNotice } from '@/components/shared/api-error-message'
+import { forbiddenMessageForRole, loadFailureCopyForRole, loadFailureNoticeForRole } from '@/components/shared/role-forbidden-message'
 import { runOptimistic } from '@/lib/undoable'
 import { isDashboardNotificationData } from '@/components/dashboard/notification-summary'
 import { formatDateTime, formatRelative } from '@/lib/format'
@@ -52,6 +52,7 @@ export default function NotificationsV8() {
   const params = useSearchParams()
   const { selectedAccountId, loading: accountLoading } = useAccount()
   const role = useStaffRole()
+  const roleRef = useRef(role); roleRef.current = role
   // 既読は自分の印なので担当者まで付けられる。閲覧のみ・権限が分からない間は操作を出さない。
   const canMarkRead = role === 'owner' || role === 'admin' || role === 'staff'
   const destinationContext = { accountId: selectedAccountId, hqOrigin: params.get('from') === 'hq' }
@@ -129,7 +130,7 @@ export default function NotificationsV8() {
         setItems([])
         setCounts(null)
       }
-      const message = loadFailureNotice(caught, '通知')
+      const message = loadFailureNoticeForRole(caught, '通知', roleRef.current, 'store')
       lastListFailure.current = message
       setLoadError(caught)
       setError(message)
@@ -216,7 +217,7 @@ export default function NotificationsV8() {
   const total = counts ? notificationTabCount(counts, filter) : 0
   const hasMore = items.length < total
   const listFailed = loadError !== null && items.length === 0
-  const listFailure = loadError !== null ? loadFailureCopy(loadError, '通知') : null
+  const listFailure = loadError !== null ? loadFailureCopyForRole(loadError, '通知', role, 'store') : null
 
   return (
     <ListPage
@@ -257,6 +258,7 @@ export default function NotificationsV8() {
             <ListState
               kind="error"
               error={loadError ?? undefined}
+              forbiddenDescription={forbiddenMessageForRole(role, 'store', { error: loadError })}
               onRetry={listFailure?.retryable ? () => void load(0, false) : undefined}
             />
           ) : items.length === 0 && !loading ? (
@@ -287,7 +289,7 @@ export default function NotificationsV8() {
                       {isLineTokenNotification(item) && item.body ? <span className={styles.noticeBody}>{item.body}</span> : null}
                       <span className={styles.time} title={formatDateTime(item.createdAt, '日時不明')}>{formatRelative(item.createdAt, undefined, '日時不明')}</span>
                     </span>
-                    <span className={styles.go}>{`${notificationLinkLabel(item, destinationContext)} →`}</span>
+                    <TextLinkLabel className={styles.go}>{notificationLinkLabel(item, destinationContext)}</TextLinkLabel>
                   </Link>
                 </li>
               ))}

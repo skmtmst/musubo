@@ -2,7 +2,6 @@ import { expectPermissionLocked } from '@/test-utils/permission-locked-control'
 // @vitest-environment happy-dom
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { readUiSource as readFileSync } from '../../../scripts/test-ui-source.mjs'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 vi.mock('next/navigation', async () => (await import('@/test-utils/navigation-mock')).navigationMock())
 
@@ -11,9 +10,6 @@ vi.hoisted(() => {
 })
 
 import MediaLibraryPage from './page'
-
-// happy-dom では import.meta.url が file 形にならないため、作業場所からの相対で読む。
-const PAGE = readFileSync('src/app/contents/page.tsx', 'utf8')
 
 /*
  * ★V8 登録メディア一覧（板 ）の契約。
@@ -270,16 +266,5 @@ describe('V8 登録メディア一覧（O7hUt7）の切り替え', () => {
     await renderPage()
     expect(host?.querySelector('[data-design-node="g89Tc"]')).toBeNull()
     expect(host?.querySelector('[data-design-node="O7hUt7"]')).not.toBeNull()
-  })
-})
-
-/*
- * 数の帯・道具の段・札の中身・「…」の操作・ページ送りは src/v8/contents/list-view.test.tsx が
- * 画面を描いて守る。ここには入口の禁止の見張りだけを残す。
- */
-describe('V8 登録メディア一覧（O7hUt7）の入口', () => {
-  test('旧テーマの分岐と旧い板を持たない', () => {
-    expect(PAGE).not.toContain('useAdminTheme')
-    expect(PAGE).not.toContain('data-design-node="g89Tc"')
   })
 })

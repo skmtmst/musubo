@@ -125,7 +125,7 @@ function sameRow(a: MediaRow, b: MediaRow): boolean {
 }
 
 /**
- * WEB005：読み直した行に、まだ保存していない入力を重ねる。入力中の行は
+ * WEB005：再取得した行に、まだ保存していない入力を重ねる。入力中の行は
  * 自分の入力と（読み込んだときの）版を残し、ほかの行はサーバーの値にする。
  */
 export function mergeReloadedRows(server: MediaRow[], current: MediaRow[], saved: MediaRow[] | null): MediaRow[] {
@@ -367,7 +367,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
         if (!mounted.current) return
         /*
          * WEB004：1行ずつ保存できた分は、その場で新しい版と保存済みの値にする。
-         * 途中の行で失敗してやり直したとき、保存できた行を古い版で送り直して 409 にしない。
+         * 途中の行で失敗して再試行したとき、保存できた行を古い版で再送して 409 にしない。
          * 入力（rows）は消さず、版だけ進める。
          */
         const version = res.data?.version

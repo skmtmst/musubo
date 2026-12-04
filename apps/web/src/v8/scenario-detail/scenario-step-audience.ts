@@ -97,7 +97,7 @@ export function describeAfterSend(afterSend: unknown): {
 }
 
 /*
- * R215: 一覧の「内容」「種別」の桁に出す見出し。
+ * 一覧の「内容」「種別」の列に出す見出し。
  *
  * 質問の通は messageContent が空（' '）のまま残る。質問文を見出しにし、
  * 種別は「質問・分岐」と出す。空の本文で代用しない。

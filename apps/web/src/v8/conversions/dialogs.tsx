@@ -52,7 +52,7 @@ function formatEventTime(raw: unknown): string {
  */
 
 /**
- * 編集の入力（N-252）。
+ * 編集フォームの入力状態。
  *
  * 数値は入力途中で空になるので文字列で持ち、送るときだけ数へ直す。
  * 途中を数値に強制すると「消して打ち直す」ができない。
@@ -67,12 +67,12 @@ export type EditForm = {
   reversalPolicy: 'source_cancelled' | 'manual' | 'none'
   attributionDays: string
   targetUrl: string
-  /** R40: 数えない条件とメモも版上げで直せる。 */
+  /** 除外条件とメモも版上げで更新できる。 */
   exclusion: ExclusionCondition | null
   unreadableExclusion?: boolean
   exclusionMemo: string
 }
-/** R40: 詳細の「数えない条件」行の1行。条件・メモ・壊れを言い分ける。 */
+/** 詳細の「数えない条件」行の1行表示。条件・メモ・破損状態を区別する。 */
 function exclusionLine(sourceConfig: Record<string, unknown>): string {
   const view = readExclusionView(sourceConfig)
   if (view.invalid) return '条件が読み取れません（全件数えています）'
@@ -83,7 +83,7 @@ function exclusionLine(sourceConfig: Record<string, unknown>): string {
   if (view.memo) return `メモ：${view.memo}（記録に影響しません）`
   return '除外なし'
 }
-/** R41: 詳細の「金額」行の1行。起点の対応表と同じ言葉を使う。 */
+/** 詳細の「金額」行の1行表示。起点の対応表と同じ文言を使う。 */
 function valueModeLine(item: Pick<ConversionDefinitionListItem, 'sourceType' | 'valueMode' | 'value'>): string {
   if (item.valueMode === 'fixed') {
     if (item.value == null) return '決まった額（金額なし）'
@@ -112,9 +112,9 @@ const REVERSAL_OPTIONS = [
   { value: 'none', label: '取り消さない' },
 ]
 /**
- * N-268: 導出状態を運用者の言葉にする。status 列だけでは
+ * 導出状態を運用者向けの言葉に変換する。status 列だけでは
  * 「まだ公開していない」「設定が足りない」「受け口を止めている」が
- * 全部「動いている」に潰れてしまうので、口が導出した `state` を見る。
+ * 全部「動いている」に潰れてしまうので、API が導出した `state` を見る。
  */
 export const STATE_LABELS: Record<ConversionDefinitionState, string> = {
   active: '有効',
@@ -124,7 +124,7 @@ export const STATE_LABELS: Record<ConversionDefinitionState, string> = {
   sourceStopped: '起点停止',
 }
 /**
- * IDEA-19: 外部受信の失敗理由を業務の言葉にする。
+ * 外部受信の失敗理由を運用者向けの言葉に変換する。
  * 口が返す理由コードをそのまま出すと運用者が読めないため、ここで訳す。
  * 辞書に無い理由はコードを出さず、判別用に title へ残す。
  */

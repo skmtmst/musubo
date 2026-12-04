@@ -71,7 +71,7 @@ function FriendAddEditor({ ruleId }: { ruleId?: string }) {
   const requestedStep = searchParams.get('step') as Step | null
   const step: Step = STEPS.some((item) => item.key === requestedStep) ? requestedStep! : 'basic'
   usePageTitle('初回案内を作る')
-  /* 板の頭の「← 〇〇へ」は 2026-10-08 に無くした。一覧へは上の帯のパンくずで戻る。 */
+  /* 一覧へは上の帯のパンくずで戻る。 */
   usePageCrumbs([{ label: '友だち追加時の配信', href: '/friend-add-settings' }])
   const [rule, setRule] = useState<EditorRule>(EMPTY_RULE)
   const [definition, setDefinition] = useState<FriendAddRuleDefinition>(EMPTY_DEFINITION)

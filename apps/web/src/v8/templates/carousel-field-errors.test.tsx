@@ -26,8 +26,8 @@ import { forgetStaffIdentity } from '@/lib/staff-identity-state'
 import { PERMISSION_LOCK_REASON } from '@/components/shared/permission-lock'
 
 /*
- * カルーセルの保存で落ちた欄（・オーナーの写真の指摘：「すべてのカードに本文を入力してください」の帯だけだった）。
- * 欄が赤くなり真下に理由、別のカードならそのカードを開いて移り、カードの札に赤い丸が付く。
+ * カルーセルの保存時の入力エラー表示（帯の要約だけに留めず、
+ * 欄が赤くなり真下に理由、別のカードならそのカードを開いて移り、カードの札に赤い丸が付く）。
  */
 beforeEach(() => { calls.folders.mockResolvedValue({ success: true, data: [] }); account.id = 'a-1'; staffRole.value = 'owner'; calls.create.mockResolvedValue({ success: true, data: { id: 'template-1' } }) })
 afterEach(() => { cleanup(); forgetStaffIdentity(); vi.resetAllMocks() })
@@ -194,7 +194,7 @@ describe('カルーセルの欄ごとの誤り', () => {
     expect(calls.create).not.toHaveBeenCalled()
   })
 
-  it('落ちたカードを消せば、消したカードの誤りは残らず保存できる（欄の定義は描くたびに作り直す）', async () => {
+  it('落ちたカードを削除すれば、削除したカードの誤りは残らず保存できる（欄の定義は描くたびに作り直す）', async () => {
     render(<Carousel />)
     fillFirst()
     fireEvent.click(screen.getByRole('button', { name: 'カードを足す' }))

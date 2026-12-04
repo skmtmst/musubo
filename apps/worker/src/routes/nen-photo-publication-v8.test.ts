@@ -23,6 +23,7 @@ function photo(id: string, status = 'adopted', consent: string | null = '2026-10
   db.raw.prepare(`INSERT INTO nen_photo_submissions
     (id,friend_id,pet_id,line_account_id,r2_key,image_url,review_image_url,public_image_url,content_type,status,publication_consent_at,created_at,updated_at)
     VALUES (?,'f','pet','a',?,'private','https://review.example/p.jpg','https://public.example/p.jpg','image/jpeg',?,?,'2026-10-01','2026-10-01')`).run(id,`private/${id}`,status,consent);
+  db.raw.prepare("INSERT INTO media_file_scans(id,line_account_id,subject_kind,subject_id,filename,mime_type,size_bytes,status) VALUES (?,'a','photo',?,'photo.jpg','image/jpeg',1,'clean')").run(`scan-${id}`,id);
 }
 function request(path: string, method: string, body: unknown, key = 'operation-key') {
   return target().request(path, {method,headers:{'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify(body)});
@@ -43,6 +44,17 @@ beforeEach(() => {
 afterEach(() => { db.raw.close(); vi.restoreAllMocks(); });
 
 describe('V8 掲載APIと追加報酬（実SQL）', () => {
+  it('安全確認が未承認なら掲載・報酬・一覧・公式サイト表示を止める', async () => {
+    photo('blocked');
+    db.raw.exec("INSERT INTO photo_safety_rechecks(photo_id,line_account_id,status,updated_at) VALUES('blocked','a','pending','2026')");
+    expect((await publish('blocked')).status).toBe(409);
+    expect(outbox()).toHaveLength(0);
+    db.raw.exec("INSERT INTO nen_photo_publications(id,photo_id,line_account_id,status,published_at,updated_at) VALUES('blocked-pub','blocked','a','published','2026','2026'); INSERT INTO nen_photo_publication_placements(id,publication_id,line_account_id,placement_type,placement_label,active,created_at) VALUES('blocked-place','blocked-pub','a','site','site',1,'2026')");
+    const listing=await (await target().request('/api/nen-members/photos/publications?accountId=a')).json() as {data:{items:unknown[]}};
+    expect(listing.data.items).toHaveLength(0);
+    const gallery=await (await target().request('/api/public/nen/adopted-photos?lineAccountId=a')).json() as {data:unknown[]};
+    expect(gallery.data).toHaveLength(0);
+  });
   it('初回掲載・同じキーの再送で版も追加報酬も増えず、別入力でのキー再利用を拒否する', async () => {
     photo('p'); expect((await publish('p')).status).toBe(200);
     expect((await publish('p')).status).toBe(200);

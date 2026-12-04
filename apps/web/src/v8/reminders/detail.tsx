@@ -466,7 +466,7 @@ function ReminderDetailV8() {
     /*
      * WEB084：予定は新しい順で最大100件しか読めない。読めていない予定があるときは、
      * 近い予定が抜けていることがあるので、数を言い切らない（0 と言わない）。
-     * 近い順・件数の集計は口に頼んでいる（Codex）。
+     * 近い順・件数の集計は API 側で返す設計とする。
      */
     const truncated = plannedTotal > planned.length
     return { count: within, truncated }

@@ -170,8 +170,8 @@ export default function StaffShiftsV8({ staffId }: { staffId: string }) {
   const role = useServerStaffRole()
   // 本人は左メニューの「自分の勤務」から来るので、上の帯の画面名もそれにそろえる。
   /*
-   * 管理者がほかの人の勤務を開いたときは、上の帯のパンくずの「予約設定」で担当スタッフへ戻る
-   * （板の頭の「← 担当スタッフへ」は 2026-10-08 に無くした）。題は板の題と同じ「勤務とシフト」。
+   * 管理者がほかの人の勤務を開いたときは、上の帯のパンくず「予約設定」で担当スタッフ一覧へ戻る。
+   * 見出しは「勤務とシフト」にそろえる。
    */
   usePageTitle(role === 'staff' ? '自分の勤務' : staffId ? '勤務とシフト' : '予約設定')
   usePageCrumbs(role !== null && role !== 'staff' && staffId ? [{ label: '予約設定', href: '/booking/menus?tab=staff' }] : null)
@@ -224,7 +224,7 @@ function PageState({ node, self, title, desc, icon, actions, head }: {
 
 /**
  * 本人が staff_id なしで来たとき、ひも付く予約スタッフを /staff/me で探して本人の勤務へ送る。
- * ひも付けが無ければ板  の案内。R579：2経路とも通信失敗なら「無い」と言わず再試行の口。
+ * ひも付けが無ければ案内を出し、2経路とも通信失敗なら「無い」と断定せず再試行ボタンを出す。
  */
 function OwnShiftEntry() {
   const role = useStaffRole()
@@ -321,7 +321,7 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
   const [staffList, setStaffList] = useState<BookingStaff[]>([])
   const [staffMissing, setStaffMissing] = useState(false)
   const [ownStaffId, setOwnStaffId] = useState<string | null>(null)
-  // N-411 本人勤務：変える権限が無い人は入力を止め、押せないボタンは置かない。
+  // 本人勤務の編集権限が無い人は入力を止め、押せないボタンは置かず隠す。
   const canEdit = usePermissionAccess('booking.staff.own')
   // 「この日だけの休み」は例外日の口（booking.settings 権限）。権限が無い人には選ばせない。
   const canEditExceptions = usePermissionAccess('booking.settings')
@@ -351,7 +351,7 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
   const [ruleError, setRuleError] = useState<string | null>(null)
   /*
    * 保存で落ちた時刻の欄。囲みの理由の文に加えて、その行の時刻の欄を赤くし、終わりの欄へ移る。
-   * 欄は aria-label（「月曜の終わり」など）で見分ける。直したら消える。
+   * 欄は aria-label（「月曜の終わり」など）で識別し、入力を訂正すると解除する。
    */
   const [badTimes, setBadTimes] = useState<string[]>([])
   const markBadTimes = (labels: string[]) => {
@@ -932,7 +932,7 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
     setGenerating(true)
     setGenError(null)
     try {
-      // すでにある日は残す（上書きしない）ので、直したシフトが消えない。
+      // すでにある日は残す（上書きしない）ため、個別調整済みのシフトを失わない。
       const result = await bookingApi.generateShifts(selectedAccountId, staffId, { from_date: genFrom, weeks, weekly_template: template })
       if (saveGeneration !== requestRef.current) return
       setGeneratedCount(result.inserted)
@@ -1096,7 +1096,7 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
   }
 
   const staffLabel = (item: BookingStaff) => `${item.name}${item.role ? `（${item.role}）` : ''}`
-  // 閲覧のみ：時刻を選ぶ部品は置かず、いまの時刻を文字で見せる（2026-10-06 オーナー決定）。
+  // 閲覧のみ：時刻入力部品は置かず現在の時刻をテキストで表示する。
   const timeBox = (label: string, value: string, onChange: (v: string) => void) => (canEdit
     ? <SaveErrorField names={["value","badTimes","bad_times"]}><TimeField aria-label={label} value={value} invalid={badTimes.includes(label)} onChange={(v) => { if (badTimes.includes(label)) setBadTimes([]); onChange(v) }} className={styles.time} /></SaveErrorField>
     : <span aria-label={label} className={`${styles.time} ${styles.timeText}`}>{value || emptyValue('unknown')}</span>

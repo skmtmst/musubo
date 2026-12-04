@@ -95,7 +95,7 @@ describe('リッチビデオ編集',()=>{
   expect(mocks.create).not.toHaveBeenCalled();expect(mocks.update).not.toHaveBeenCalled();expect(mocks.disarm).not.toHaveBeenCalled()
   fireEvent.click(screen.getByRole('button',{name:'キャンセル',exact:true}));expect(mocks.guarded).toHaveBeenCalledWith(cancel)
  })
- it('読み直した値を表示し、ボタンを外して通知文を更新して保存する',async()=>{
+ it('再取得した値を表示し、ボタンをオフにして通知文を更新して保存する',async()=>{
   render(<Editor id="r"/>);await screen.findByDisplayValue('新しい動画です');
   fireEvent.click(screen.getByRole('switch',{name:'見終わったあとのボタンを出す'}));
   expect(screen.queryByLabelText('リンク先URL')).toBeNull();

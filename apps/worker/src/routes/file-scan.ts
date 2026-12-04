@@ -135,6 +135,8 @@ export async function processDueFileScans(
   const due = await claimDueFileScans(env.DB, now, limit);
   let stillPending = 0;
   for (const scan of due) {
+    const expectedRevision = scan.subject_kind === 'photo' ? scan.confirmation_revision : undefined;
+    if (scan.subject_kind === 'photo' && !Number.isSafeInteger(expectedRevision)) continue;
     try {
       if (isPrivateFormDocumentScan(scan) && scan.attempts >= FORM_FILE_SCAN_MAX_ATTEMPTS) {
         await markFileScanRejected(env.DB, scan.id, 'scan_attempts_exhausted', '検査を5回試しても終わりませんでした');
@@ -142,33 +144,34 @@ export async function processDueFileScans(
       }
       const target = await findR2Key(env.DB, scan);
       if (!target) {
-        if (await markFileScanPendingRetry(env.DB, scan.id, scan.attempts, isPrivateFormDocumentScan(scan) ? FORM_FILE_SCAN_MAX_ATTEMPTS : undefined) === 'pending') stillPending += 1;
+        if (await markFileScanPendingRetry(env.DB, scan.id, scan.attempts, isPrivateFormDocumentScan(scan) ? FORM_FILE_SCAN_MAX_ATTEMPTS : undefined, expectedRevision) === 'pending') stillPending += 1;
         continue;
       }
       const config = await getFileScanConfig(env.DB, scan.line_account_id);
       const external = resolveExternalScanner(
         env as unknown as Record<string, string | undefined>, config,
       );
+      if (scan.subject_kind === 'photo' && config?.external_provider && !external) throw new ScanRetryableError('external scanner unavailable');
       if (external) {
         // 外の検査は設定があれば使う。鍵は設定の secret_ref が指す環境値から。
         const head = await env.IMAGES.get(target.key, { ...(target.key.startsWith('private/form-documents/') ? {} : { range: { offset: 0, length: 256 * 1024 } }), ...(target.etag ? { onlyIf: { etagMatches: target.etag } } : {}) });
         if ((target.etag && !head) || (head && !('body' in head))) throw new ScanRetryableError('object_changed');
-        if (isPrivateFormDocumentScan(scan) && !head) throw new ScanRetryableError('document_missing');
+        if ((isPrivateFormDocumentScan(scan) || scan.subject_kind === 'photo') && !head) throw new ScanRetryableError('object_missing');
         const bytes = head ? new Uint8Array(await head.arrayBuffer()) : new Uint8Array();
         try {
           const verdict = await external.scan(bytes, {
             filename: scan.filename, mimeType: scan.mime_type, sizeBytes: scan.size_bytes,
           });
           if (verdict === 'clean') {
-            await markFileScanClean(env.DB, scan.id);
+            await markFileScanClean(env.DB, scan.id, expectedRevision);
           } else {
-            await markFileScanQuarantined(env.DB, scan.id, 'external_flagged', '外部の検査で問題が見つかりました');
+            await markFileScanQuarantined(env.DB, scan.id, 'external_flagged', '外部の検査で問題が見つかりました', expectedRevision);
             if (isPrivateFormDocumentScan(scan)) await purgeUnsafeFormDocuments(env.DB, env.IMAGES, scan.id);
           }
           continue;
         } catch (err) {
           if (err instanceof ScanRetryableError) {
-            if (await markFileScanPendingRetry(env.DB, scan.id, scan.attempts, isPrivateFormDocumentScan(scan) ? FORM_FILE_SCAN_MAX_ATTEMPTS : undefined) === 'pending') stillPending += 1;
+            if (await markFileScanPendingRetry(env.DB, scan.id, scan.attempts, isPrivateFormDocumentScan(scan) ? FORM_FILE_SCAN_MAX_ATTEMPTS : undefined, expectedRevision) === 'pending') stillPending += 1;
             continue;
           }
           throw err;
@@ -179,11 +182,11 @@ export async function processDueFileScans(
       }, {
         maxBytes: config?.max_bytes_override ?? null,
         maxPixels: config?.max_pixels_override ?? null,
-      }, target.etag);
+      }, target.etag, expectedRevision);
       if (next.status === 'pending') stillPending += 1;
     } catch (err) {
       logger.error("file_scan.process_due_file_scans_failed");
-      if (await markFileScanPendingRetry(env.DB, scan.id, scan.attempts, isPrivateFormDocumentScan(scan) ? FORM_FILE_SCAN_MAX_ATTEMPTS : undefined) === 'pending') stillPending += 1;
+      if (await markFileScanPendingRetry(env.DB, scan.id, scan.attempts, isPrivateFormDocumentScan(scan) ? FORM_FILE_SCAN_MAX_ATTEMPTS : undefined, expectedRevision) === 'pending') stillPending += 1;
     }
   }
   return { processed: due.length, stillPending };

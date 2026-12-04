@@ -203,7 +203,7 @@ describe('R523 保存の応答消失と重複（本物のReact）', () => {
 
 describe('接続確認の失敗後も入力と権限の案内を保つ', () => {
   it.each([
-    [403, 'この操作の権限がありません。オーナーか管理者に頼んでください。'],
+    [403, 'この操作の権限がありません。権限や対象範囲を確認してください。'],
     [429, '混み合っています。60秒ほど待ってから、もう一度お試しください。'],
   ])('%iでは原因を案内し、登録せず入力を残す', async (status, message) => {
     enterCheckStep()
@@ -222,5 +222,14 @@ describe('接続確認の失敗後も入力と権限の案内を保つ', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Messaging APIを変更する' }))
     expect((document.getElementById('v8-channel-id') as HTMLInputElement).value).toBe('123456789')
     expect((document.getElementById('v8-channel-secret') as HTMLInputElement).value).toBe('synthetic-secret')
+  })
+
+  it('403 以外の通信失敗では、結果を確認できなかった案内と最新一覧の確認を保つ', async () => {
+    enterCheckStep()
+    calls.connectCheck.mockRejectedValue(new TypeError('Failed to fetch'))
+    fireEvent.click(screen.getByRole('button', { name: '接続を確かめる' }))
+    await screen.findByText('通信に失敗したため接続の確認結果を確認できませんでした。最新の一覧を確かめてから、もう一度お試しください。')
+    expect(calls.connectCheck).toHaveBeenCalledOnce()
+    expect(calls.connect).not.toHaveBeenCalled()
   })
 })

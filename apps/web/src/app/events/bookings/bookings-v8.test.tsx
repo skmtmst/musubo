@@ -76,7 +76,6 @@ import BookingsV8 from '@/v8/events/bookings'
 import BookingsPage from './page'
 
 const v8css = readFileSync(join(process.cwd(), 'src/v8/events/bookings.module.css'), 'utf8')
-const v8tsx = readFileSync(join(process.cwd(), 'src/v8/events/bookings.tsx'), 'utf8')
 
 function applicant(over: Record<string, unknown>) {
   return {
@@ -447,13 +446,15 @@ describe('V8-B 申込者（Mu8qW）', () => {
     expect(broadcastsSend, '送信を叩く').toHaveBeenCalledWith('bc-1')
   })
 
-  it('V8 の型・色直書きなし・準備中なしを守る', () => {
-    expect(v8tsx).toContain("import { DetailPage } from '@/components/templates'")
+  it('V8 の型・色直書きなし・準備中なしを守る', async () => {
+    await renderV8()
+    const frame = host.querySelector('[data-design-node="Mu8qW"]')
+    expect(frame).not.toBeNull()
+    expect(frame?.getAttribute('data-page-template')).toBe('detail')
+    expect(host.textContent).not.toContain('準備中')
+    // happy-domではCSSの色直書きやbox-shadow禁止を実測できないため、CSSの禁止ルールだけ文字で確認を残す。
     expect(v8css).not.toMatch(/#[0-9a-fA-F]{3,8}/)
-    // 影は共通のカードの影だけ（2026-10-09 オーナー採用 ）。ほかの影は直書きしない。
     expect(v8css.replace(/box-shadow:\s*var\(--card-shadow\)/g, '')).not.toMatch(/box-shadow\s*:/)
-    expect(v8tsx).toContain('boardId="Mu8qW"')
-    expect(v8tsx).not.toContain('準備中')
   })
 
   it('前の店の遅いイベント名は切替後の名前を置き換えない', async () => {

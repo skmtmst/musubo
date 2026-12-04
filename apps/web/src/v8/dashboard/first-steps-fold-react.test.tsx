@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /*
- * はじめにやることは「閉じる」ではなく畳める（オーナー 2026-10-08・絵 r3X34 の「畳む ⌃」、畳んだ形は DIHFx A9uRGq）。
- * 畳む→頭の1行だけ・開く→手順が戻る・アカウントごとに覚える・前の「閉じる」は畳んだ形で出す、を見張る。
+ * はじめにやることは「閉じる」ではなく畳める仕様の検証。
+ * 畳む→頭の1行だけ・開く→手順が戻る・アカウントごとに覚える・旧「閉じる」保存値は畳んだ形で出す、を確かめる。
  */
 import { act, useState } from 'react'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
@@ -60,12 +60,12 @@ describe('はじめにやることを畳む', () => {
       ['consult', ['面談の枠を作る', '営業時間を決める', '面談の URL を用意する', '面談の受付を確認する']],
       ['lesson', ['クラスを作る', '営業時間を決める', '会員を登録する', 'クラスの予約を受け付ける']],
       ['ec', ['ストアをつなぐ', '営業時間を決める', 'ストアの商品を確認する', '注文の受付を確認する']],
-      ['standard', ['友だちの分け方を決める', '営業時間を決める', '友だち追加時の配信を作る', 'シナリオを作る']],
+      ['standard', ['友だちの分け方を決める', '友だち追加時の配信を作る', 'シナリオを作る']],
     ] as const
     for (const [style, labels] of cases) {
       const result = summarizeFirstSteps(steps, style)
       expect(result.steps.map((step) => step.label)).toEqual(labels)
-      expect(result.steps.map((step) => step.state)).toEqual(labels.map(label => style === 'standard' && label !== '営業時間を決める' ? 'stalled' : 'unknown'))
+      expect(result.steps.map((step) => step.state)).toEqual(labels.map(() => style === 'standard' ? 'stalled' : 'unknown'))
     }
   })
 

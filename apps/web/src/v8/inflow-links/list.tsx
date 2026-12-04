@@ -177,7 +177,7 @@ export default function InflowListV8({
     try {
       // ref-summary は lineAccountId でそのアカウントに実流入があった ref だけに絞れる。
       const summaryQuery = accountAtRequest ? `?lineAccountId=${accountAtRequest}` : ''
-      // N-011: 経路一覧も選んでいるアカウントで絞る。
+      // 経路一覧も選択中のアカウントで絞る。
       const routeQuery = accountAtRequest ? `?account_id=${encodeURIComponent(accountAtRequest)}` : ''
       const [r, genreRes, sum, tl] = await Promise.all([
         fetchApi<{ success: boolean; data: EntryRoute[] }>(`/api/entry-routes${routeQuery}`),
@@ -302,7 +302,7 @@ export default function InflowListV8({
      */
     const isCurrent = () => !cancelled && accountAtRequest === latestAccountRef.current
     const loadAuxiliary = async () => {
-      // プールは multi_store_hierarchy が有効と分かるときだけ呼ぶ（403 を出さない、#703）。
+      // プールは multi_store_hierarchy が有効と確認できたときだけ呼ぶ（403 を防ぐため）。
       const poolsDisabled = { success: false as const, error: 'feature_disabled' }
       const fetchPools = () => api.pools.list({ suppressFeatureDisabledEvent: true })
       const poolsPromise: Promise<ApiResponse<TrafficPool[]>> = visibility.features != null
@@ -457,7 +457,7 @@ export default function InflowListV8({
       : adConnected.names.slice(0, 2).join('・') + (adConnected.names.length > 2 ? 'など' : '')
   const loadFailure = loadError ? loadFailureCopy(loadError, '流入経路') : null
 
-  // #980: 入口へ「この一覧に見えている経路の数」を渡す（読み込み前・失敗は null）。
+  // 入口へ「この一覧に見えている経路の数」を渡す（読み込み前・失敗は null）。
   useEffect(() => {
     onRouteCountChange?.(routeCountAvailable ? accountRows.length : null)
   }, [onRouteCountChange, routeCountAvailable, accountRows.length])
@@ -477,7 +477,7 @@ export default function InflowListV8({
       items.push({ id: 'qr', label: 'QRコードを見る', onSelect: () => { setOpenMenuRefCode(null); setQrRoute(qrFor(row)) } })
       items.push({ id: 'copy', label: 'URLをコピー', content: <CopyTextButton role="menuitem" value={referralUrl(row.refCode)} aria-label={`${row.name}のURLをコピー`} />, onSelect: () => {} })
     }
-    // 閲覧のみには押せない項目を置かない（2026-10-06 オーナー決定）。見る項目（QR・コピー）だけ残す。
+    // 閲覧のみ権限には押せない項目を置かず、参照系（QR・コピー）だけ残す。
     if (row.entryRouteId && !readonly) {
       const target = routes.find((entry) => entry.id === row.entryRouteId) ?? null
       if (target) {
@@ -627,7 +627,7 @@ export default function InflowListV8({
       />
     )
   } else if (sortedRows.length === 0) {
-    // 絞り込み・検索で0件のときは「まだ無い」と言わない（R173）。修正案 D-2：空の一覧。
+    // 絞り込み・検索で0件のときは、データ自体が未登録だと誤解させない文言にする。
     listBody = (
       <EmptyList
         icon={<Link2 aria-hidden="true" />}

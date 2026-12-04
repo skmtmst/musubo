@@ -10,6 +10,7 @@ import Notice from '@/components/shared/notice'
 import { useOverlayFocus, useOverlayLayer } from '@/components/shared/overlay-utils'
 import { PageFrame } from '@/components/templates/page-frame'
 import Button from '@/components/shared/button'
+import TextLink from '@/components/shared/text-link'
 import { OPS_READONLY_LOCK_REASON, useOpsReadOnlyState } from './use-ops-read-only'
 import { TextArea } from '@/components/shared/text-field'
 import EntitySelect from '@/components/shared/entity-select'
@@ -203,7 +204,7 @@ function ApprovalConfirm({ open, application, busy, conditions, selectedConditio
             }))} />
           </Field>
           <small>選んだ条件は承認時に固定されます。あとから条件を変更しても、この会社の料金は変わりません。</small>
-          <a className={styles.conditionHelpLink} href="/ops/pricing-conditions">利用条件の設定を開く</a>
+          <TextLink href="/ops/pricing-conditions">利用条件の設定を開く</TextLink>
         </div>
         <p className={styles.confirmNote}>申込内容と連絡記録を確認してから進めてください。</p>
       </div>

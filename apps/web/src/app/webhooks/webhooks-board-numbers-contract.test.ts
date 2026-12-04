@@ -1,39 +1,62 @@
-/**
- * 外部連携 (板  送り先を作る) と実装の数字突き合わせ契約。
- * : 段の余白 20（四方）、入力の枠 h36。
- *
- * 2026-10-06：作るの入口は V8 のとき src/v8/webhooks/create.tsx になり、
- * 古い new/new-v8.module.css はもう描かれない。新しい画面は数字を直書きせず
- * 変数（var(--tpl-*)）で書く決まりなので、変数の名前と、その値（globals.css）の両方を見る。
- * 受け取るの未対応表の数字（見出し 13/20・行 9/20）は、古い incoming-v8 だけが
- * 持っていた表の形で、新しい画面（src/v8/webhooks/incoming.tsx）は別の小さな表（miniHead・miniRow）に
- * なったので外した。古い試験は外付けSSDの Archive/line-harness-tests-20261006 にある。
- */
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import React from 'react'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { cleanup, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 
-// 2026-10-09：画面独自の .card / .input は共通 Card / TextField へ移した。
-const SRC = resolve(__dirname, "..", "..");
-const CREATE = readFileSync(resolve(SRC, "v8/webhooks/create.tsx"), "utf-8");
-const CARD_CSS = readFileSync(resolve(SRC, "components/shared/card.module.css"), "utf-8");
-const GLOBALS = readFileSync(resolve(SRC, "app/globals.css"), "utf-8");
+vi.mock('next/link', () => ({
+  default: ({ children, href, className }: { children: React.ReactNode; href: string; className?: string }) =>
+    React.createElement('a', { href, className }, children),
+}))
+const stableRouter = { push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), back: vi.fn(), forward: vi.fn(), prefetch: vi.fn() }
+const stableParams = new URLSearchParams()
+vi.mock('next/navigation', () => ({
+  useRouter: () => stableRouter,
+  usePathname: () => '/webhooks/new',
+  useSearchParams: () => stableParams,
+}))
+const accounts = [{ id: 'account-a', name: '本店' }]
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({ selectedAccountId: 'account-a', selectedAccount: accounts[0], accounts, loading: false }),
+}))
+vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))
+vi.mock('@/lib/staff-role', async (importOriginal: () => Promise<typeof import('@/lib/staff-role')>) => ({
+  ...(await importOriginal()),
+  useStaffRole: () => verifiedStaffRole('owner'),
+}))
 
-/** globals.css の変数の値。見つからなければ空。 */
+import WebhookCreateV8 from '@/v8/webhooks/create'
+
+// CSSトークンと余白・枠高さの指定はhappy-domで計算できないためスタイルシートを直接検査する。
+const SRC = resolve(__dirname, '..', '..')
+const CARD_CSS = readFileSync(resolve(SRC, 'components/shared/card.module.css'), 'utf-8')
+const GLOBALS = readFileSync(resolve(SRC, 'app/globals.css'), 'utf-8')
+
 function token(name: string): string {
-  const match = GLOBALS.match(new RegExp(`${name.replace(/[-]/g, "\\-")}:\\s*([^;]+);`));
-  return match?.[1]?.trim() ?? "";
+  const match = GLOBALS.match(new RegExp(`${name.replace(/[-]/g, '\\-')}:\\s*([^;]+);`))
+  return match?.[1]?.trim() ?? ''
 }
 
-describe("外部連携の板の数字", () => {
-  it("作る入力段は共通の余白24（四方）。小さなカードの余白と分ける", () => {
-    expect(CREATE).toContain('<Card variant="form"');
-    expect(CARD_CSS).toMatch(/\.form \{[^}]*padding: var\(--tpl-cn-card-pad\);/s);
-    expect(token("--tpl-cn-card-pad")).toBe("var(--polish-space-section)");
-  });
+beforeEach(() => {
+  vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ success: true, data: [] }), { status: 200 }))
+})
 
-  it("作るの入力の枠は h36 (NGh7b 枠)", () => {
-    expect(CREATE).toContain("<TextField");
-    expect(token("--tpl-chip-h")).toBe("36px");
-  });
-});
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+  vi.clearAllMocks()
+})
+
+describe('外部連携の作成画面と共通カード・入力枠トークン', () => {
+  it('入力段は共通Card(form)とTextFieldで描画され、余白と高さトークンを保つ', async () => {
+    const { container } = render(React.createElement(WebhookCreateV8))
+    expect(await screen.findByRole('heading', { level: 1 })).toBeTruthy()
+    expect(container.querySelector('[data-card-variant="form"]')).not.toBeNull()
+    expect(container.querySelectorAll('input').length).toBeGreaterThanOrEqual(1)
+    expect(CARD_CSS).toMatch(/\.form \{[^}]*padding: var\(--tpl-cn-card-pad\);/s)
+    expect(token('--tpl-cn-card-pad')).toBe('var(--polish-space-section)')
+    expect(token('--tpl-chip-h')).toBe('36px')
+  })
+})

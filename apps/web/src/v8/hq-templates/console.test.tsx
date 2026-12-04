@@ -118,7 +118,7 @@ describe('統括のテンプレートを作る（店の作る画面＋保存後�
     fireEvent.click((await screen.findAllByRole('button', { name: /テンプレートを作る/ }))[0])
     fireEvent.click(await screen.findByRole('button', { name: "メッセージを作るの説明" }))
     expect(await screen.findByText('保存後に、配るアカウントを選べます。一覧の「…」からも配れます。')).toBeTruthy()
-    // 板の頭の「← テンプレートへ」は無くした（2026-10-08）。一覧へは上の帯のパンくずで戻る。
+    // 一覧へは上の帯のパンくずで戻る（画面内リンクは置かない）。
     expect(screen.queryByText('← テンプレートへ')).toBeNull()
     expect(screen.queryByText('形')).toBeNull()
     expect(screen.queryByText(/この形は新しく作れません/)).toBeNull()
@@ -214,7 +214,7 @@ describe('統括のテンプレートを作る（質問・カルーセル）', (
     expect(screen.getAllByRole('status').some(status => status.textContent === 'カード 1 の本文を入力してください。')).toBe(true)
     fireEvent.click(save)
     expect(calls.create).not.toHaveBeenCalled()
-    /* （オーナーの写真の指摘）：帯だけにせず、本文の欄を赤くして真下に理由を出し、そこへ移る。 */
+    /* エラー帯だけにせず、本文の欄を赤くして真下に理由を出しそこへフォーカスを移す。 */
     const body = document.getElementById('cr-text') as HTMLInputElement
     fireEvent.change(body, { target: { value: 'あ'.repeat(301) } })
     expect(save.disabled).toBe(false)

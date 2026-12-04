@@ -130,7 +130,7 @@ export async function loadMediaFolders({ latestAccountRef, saveErrors, selectedA
     setFolderReloading(true)
     setFolderFailure(null)
     try {
-      // #730: 選択中の1件に閉じた母集団で数える。
+      // 選択中のアカウント1件に閉じた母集団でフォルダ件数を数える。
       const folderResponse = await api.folders.list('media', accountAtRequest)
       if (accountAtRequest !== latestAccountRef.current) return
       if (folderResponse.success) {

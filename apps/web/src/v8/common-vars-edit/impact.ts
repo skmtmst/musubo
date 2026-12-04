@@ -22,8 +22,7 @@ import { formatDateTime, formatNumber } from '@/lib/format'
  * だけである。ここからは「どこで使われているか」「いまどう出ているか」
  * 「送信済みで変わらないもの」が読める。
  *
- * **2026-09-04：変更後の文と文字数の検査もつながった。**
- * `POST /api/common-vars/:id/impact-preview`（PR #773）から、保存後の文・
+ * `POST /api/common-vars/:id/impact-preview` から、保存後の文・
  * 文字数・上限超えが返る。値を変えていないあいだは使用先台帳だけを読み、
  * 変えた時点で変更前確認へ切り替える。
  *

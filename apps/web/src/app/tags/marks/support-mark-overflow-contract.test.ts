@@ -1,46 +1,78 @@
+// @vitest-environment happy-dom
+import React from 'react'
 import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+import { join } from 'node:path'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const HERE = dirname(fileURLToPath(import.meta.url))
-const EDITOR = readFileSync(
-  join(HERE, '..', '..', '..', 'v8', 'tags', 'mark-editor.tsx'),
-  'utf8',
-)
-const CSS = readFileSync(join(HERE, '..', '..', '..', 'v8', 'tags', 'create.module.css'), 'utf8')
-const BASIC = readFileSync(join(HERE, '..', '..', '..', 'v8', 'tags', 'mark-basic-fields.tsx'), 'utf8')
+const stableRouter = { push: vi.fn(), replace: vi.fn() }
+const stableParams = new URLSearchParams()
 
-/*
- * #973 U020/U021: 対応マークの作成カード（/tags/marks/new）は
- * 390px・320px で右端が切れていた。
- *
- * - U020: 基本情報カードの右端と「最初から付ける」のチェックが切れる
- * - U021: 自動変更ルールの「きっかけ → 変更先」が横並びで潰れる
- */
-describe('対応マーク作成のはみ出し（#973 U020/U021）', () => {
-  it('U020: 現役の入力と色の欄は狭い幅でも縮める', () => {
-    expect(EDITOR).toContain('<CreatePage')
-    expect(BASIC).toContain('className={styles.colorField}')
+vi.mock('next/navigation', () => ({
+  useRouter: () => stableRouter,
+  useSearchParams: () => stableParams,
+  usePathname: () => '/tags/marks/new',
+}))
+vi.mock('next/link', () => ({
+  default: ({ href, children }: { href: string; children?: React.ReactNode }) =>
+    React.createElement('a', { href }, children),
+}))
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({ selectedAccountId: 'acc-1', loading: false }),
+}))
+vi.mock('@/components/shell/page-chrome', () => ({
+  usePageTitle: () => {},
+  usePageCrumbs: () => {},
+}))
+vi.mock('@/lib/staff-role', async (importOriginal: () => Promise<typeof import('@/lib/staff-role')>) => ({
+  ...(await importOriginal()),
+  useStaffRole: () => 'owner',
+  canManageRole: () => true,
+}))
+vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/api')>) => {
+  const actual = await importOriginal()
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      supportMarks: {
+        ...actual.api.supportMarks,
+        list: vi.fn(async () => ({ success: true, data: [] })),
+        automationRules: vi.fn(async () => ({ success: true, data: [] })),
+      },
+    },
+  }
+})
+
+import MarkEditor from '@/v8/tags/mark-editor'
+
+// 狭い幅のmin-width・flex-direction・text-overflowはhappy-domで計算できないためCSSを直接検査する。
+const CSS = readFileSync(join(__dirname, '..', '..', '..', 'v8', 'tags', 'create.module.css'), 'utf8')
+const EDITOR_SRC = readFileSync(join(__dirname, '..', '..', '..', 'v8', 'tags', 'mark-editor.tsx'), 'utf8')
+
+beforeEach(() => {
+  vi.clearAllMocks()
+})
+
+afterEach(() => {
+  cleanup()
+})
+
+describe('対応マーク作成の狭幅はみ出し防止', () => {
+  it('入力・説明・自動ルールのきっかけ欄を共通Selectで縦配置し、狭幅CSSを保つ', async () => {
+    expect(EDITOR_SRC).not.toContain('<select')
+    expect(EDITOR_SRC).not.toContain('items-center justify-between gap-3 border-t border-hairline')
+
+    const { container } = render(React.createElement(MarkEditor))
+    expect(await screen.findByText(/最初から付けるマークは1つだけ選べます/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /きまりを作る/ }))
+    expect(await screen.findByRole('button', { name: 'きっかけ' })).toBeTruthy()
+    expect(container.querySelector('select')).toBeNull()
+    expect(document.body.textContent).toContain('→ 「要確認」に変える')
+
     expect(CSS).toMatch(/\.input\s*\{[^}]*width:\s*100%;[^}]*min-width:\s*0;/)
     expect(CSS).toMatch(/\.colorField\s*\{[^}]*min-width:\s*0;/)
-  })
-
-  it('U020: 説明文とチェック欄を1行に押し込まない', () => {
-    // チェックは説明文の右端に吊るさず、文の下の行に置く。
-    expect(EDITOR).not.toContain('items-center justify-between gap-3 border-t border-hairline')
-    expect(EDITOR).toContain('最初から付けるマークは1つだけ選べます')
-  })
-
-  it('U021: 作成のきまりは縦の欄と全幅の選択で変更先を示す', () => {
-    // 横並びの → は消え、縦配置の ↓（aria-hidden）になる。
-    // きっかけの欄は共通 Select（全幅）。素の select は置かない。
-    expect(EDITOR).toContain('<Select')
-    expect(EDITOR).toContain('aria-label="きっかけ"')
-    expect(EDITOR).toContain('size="full"')
-    expect(EDITOR).not.toContain('<select')
     expect(CSS).toMatch(/\.ruleForm\s*\{[^}]*flex-direction:\s*column;/)
-    expect(EDITOR).toContain("→ 「${name || 'このマーク'}」に変える")
     expect(CSS).toMatch(/\.ruleWhen\s*\{[^}]*min-width:\s*0;[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis;/)
   })
 })

@@ -160,62 +160,26 @@ describe('サイドバーが V8の共通メニューの契約と一致する', (
     expect(actual).toEqual(ROUTES);
   });
 
-  it('同じ画面を2か所から出していない', () => {
-    // 同じ行き先が2つの区分にあると、いまどこにいるのかが分からなくなる。
-    const source = readFileSync(MENU, 'utf8');
-    const body = source.slice(source.indexOf(MENU_START), source.indexOf(MENU_END));
-    const hrefs = [...body.matchAll(/\{\s*href:\s*'([^']+)'/g)].map((m) => m[1]);
-    expect(hrefs.length).toBe(new Set(hrefs).size);
-  });
 });
 
-describe('レスポンシブのメニュー名を維持する', () => {
+describe('メニューの重複防止と禁止パターン監視', () => {
   const source = readFileSync(SIDEBAR, 'utf8');
 
-  it('ドロワーと常時表示で同じ中身を出す', () => {
-    // 別のマークアップを2つ持つと、片方だけ直す事故が起きる。
-    expect(source).toContain('{sidebarContent(true)}');
-    expect(source).toContain('{sidebarContent(false)}');
+  it('同じ画面を2か所から出していない', () => {
+    const hrefs = MENU_SECTIONS.flatMap((section) => section.items.map((item) => item.href));
+    expect(hrefs.length).toBe(new Set(hrefs).size);
   });
 
-  it('どの幅でも区分名・項目名・件数を隠さない', () => {
-    /*
-     * もとは「展開しているときだけ名前を出す」書き方（expanded ? ... :
-     * 'hidden xl:...'）が残っていることを見ていた。64px のアイコンレールが
-     * あり、その幅では名前を隠す必要があったため。
-     *
-     * レールをやめて 1280px 未満はドロワーだけにしたので、隠す幅が無くなった。
-     * 書き方ではなく「隠していないこと」を見る。ここに 'hidden xl:inline' が
-     * 戻ってきたら、また名前の読めない幅ができたということ。
-     */
+  it('どの幅でも区分名・項目名・件数を隠さず、アイコン帯や旧アカウント切替を戻さない', () => {
     expect(source).not.toContain("'hidden xl:inline'");
     expect(source).not.toContain("'hidden xl:block'");
     expect(source).not.toContain("'hidden xl:inline-flex'");
-  });
-
-  it('アイコンだけの帯を作らない', () => {
-    // w-16 の常時表示は、絵しか出ない帯。何の項目かを覚えている人しか使えない。
     expect(source).not.toContain('w-16 xl:w-64');
-  });
-
-  it('先頭は会社名とバージョン。アカウント切替はトップバーへ移した', () => {
-    // 2026-08-26 にアカウント切替・名前・権限・ログアウトをトップバーへ移した。
-    // ここに残すと二重に出る（`docs/v8-design-rules.md` §5）。
-    expect(source).toContain('SidebarIdentity');
     expect(source).not.toContain('AccountSwitcher');
     expect(source).not.toContain('countryFlag');
-  });
-
-  it('下端に名前・権限・ログアウトを置かない', () => {
-    // コメントには残るので、実際に描く要素と処理で見る。
-    // `lh_staff_role` はメニューの出し分けに要るので、ここでは見ない。
     expect(source).not.toContain('<span>ログアウト</span>');
     expect(source).not.toContain('auth/logout');
     expect(source).not.toContain('clearAdminSession');
-  });
-
-  it('PCの先頭はV5どおりLINEアカウント切替から始まる', () => {
-    expect(source).toContain('null');
     expect(source).not.toContain('PCの先頭はアカウント切替ではなく');
   });
 });

@@ -131,7 +131,7 @@ export interface BroadcastDetailProps {
    */
   conflict?: boolean
   onConflictReload?: () => void
-  /** 閲覧のみ：変える操作は置かずに隠す（2026-10-06 オーナー決定）。 */
+  /** 閲覧のみ：変更系の操作は置かず隠す。 */
   canEdit: boolean
   contentRef: RefObject<HTMLElement | null>
   approval: {

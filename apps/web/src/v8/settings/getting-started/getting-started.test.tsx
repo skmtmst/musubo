@@ -91,7 +91,7 @@ it.each(['viewer', 'staff'])('%sの未完了の段は灰色の入口を残す', 
   state.stepState = 'forbidden'
   const { container } = render(<GettingStarted />)
   const rows = [...container.querySelectorAll('[data-step-state="forbidden"]')]
-  expect(rows).toHaveLength(7)
+  expect(rows).toHaveLength(6)
   for (const row of rows) {
     const button = row.querySelector('button')!
     expect(button.getAttribute('aria-disabled')).toBe('true')
@@ -129,12 +129,18 @@ it('店舗の完了判定を確認するまで暫定の済み数を表示しな�
 })
 
 it('一時停止したガイドを設定画面から再開する', async () => {
+  state.stepState = 'todo'
   const { GuideSharedProvider } = await import('@/v8/onboarding/public/guide-shared/index')
   const resume = vi.fn()
   const guide = { phase:'paused' as const, stepKey:null, procedureIndex:1, anchor:null, pausedAnchor:null, start:vi.fn(), pause:vi.fn(), resume, reset:vi.fn(), advanceProcedure:vi.fn() }
-  render(<GuideSharedProvider value={{ guide, summary:null }}><GettingStarted /></GuideSharedProvider>)
+  const view = render(<GuideSharedProvider value={{ guide, summary:null }}><GettingStarted /></GuideSharedProvider>)
+  expect(screen.getByText('はじめの設定ガイドを一時停止しています。')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name:'ガイドを再開' }))
   expect(resume).toHaveBeenCalledOnce()
+
+  state.style = 'ec'
+  view.rerender(<GuideSharedProvider value={{ guide, summary:null }}><GettingStarted /></GuideSharedProvider>)
+  expect(screen.getByText('開店準備ガイドを一時停止しています。')).toBeTruthy()
 })
 
 it('アカウントがない場合は共通の未取得状態を使わず設定を読み込む', async () => {
@@ -169,10 +175,10 @@ it('権限がない最初の段は緑の操作可能なボタンにしない', (
 })
 
 it('状態を確認できない最初の段も開けるなら次に案内する', () => {
+  state.stepState = 'unknown'
   render(<GettingStarted />)
   const row = screen.getByText('次はここ').closest('[role="row"]')!
   expect(row.getAttribute('data-step-state')).toBe('unknown')
-  expect(row.textContent).toContain('営業時間を決める')
   expect(row.querySelector('[data-variant="primary"]')).not.toBeNull()
 })
 
@@ -313,6 +319,20 @@ it('担当者（staff）には管理者専用の［レシピから作る］を�
   expect(screen.getByRole('link', { name: 'レシピから作る' }).getAttribute('href')).toBe('/recipes')
 })
 
+it('標準スタイルで対象外のhoursで一時停止していた時は、5項目の未完了段を再開先として示す', async () => {
+  state.style = 'standard'
+  state.stepState = 'todo'
+  const { GuideSharedProvider } = await import('@/v8/onboarding/public/guide-shared/index')
+  const resume = vi.fn()
+  const guide = { phase: 'paused' as const, stepKey: 'hours', procedureIndex: 1, anchor: { key: 'attributes', label: '友だちの分け方を決める', href: '/tags?tab=tags' }, pausedAnchor: { key: 'attributes', label: '友だちの分け方を決める', href: '/tags?tab=tags' }, start: vi.fn(), pause: vi.fn(), resume, reset: vi.fn(), advanceProcedure: vi.fn() }
+  const summary = { steps: [{ key: 'accounts', label: 'LINEアカウントをつなぐ', href: '/accounts', done: true }, { key: 'attributes', label: '友だちの分け方を決める', href: '/tags?tab=tags', done: false }], done: 1, total: 5 }
+  render(<GuideSharedProvider value={{ guide, summary, style: 'standard' }}><GettingStarted /></GuideSharedProvider>)
+  expect(screen.getByText('③ 友だちの分け方を決めるから再開できます')).toBeTruthy()
+  expect(screen.queryByText(/営業時間/)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'ガイドを再開' }))
+  expect(resume).toHaveBeenCalledOnce()
+})
+
 it('担当者には権限のない設定と scenario.definition.edit 不足のテスト送信を灰色＋理由で止め、必要権限が揃った導線だけ開ける', () => {
   state.role = 'staff'
   state.stepState = 'todo'
@@ -332,7 +352,6 @@ it('担当者には権限のない設定と scenario.definition.edit 不足の�
     'LINEアカウントを開く',
     '使う機能を選ぶ',
     '友だちの分け方へ',
-    '営業時間の設定を開く',
     '友だち追加時の配信へ',
     'レシピから作る',
   ]) {
@@ -341,6 +360,7 @@ it('担当者には権限のない設定と scenario.definition.edit 不足の�
     expect(button.getAttribute('aria-disabled')).toBe('true')
     expect(document.getElementById(button.getAttribute('aria-describedby')!)?.textContent).toBe('この操作はオーナーか管理者だけができます。')
   }
+  expect(screen.queryByRole('button', { name: '営業時間の設定を開く' })).toBeNull()
 
   // '/getting-started' が欠けているため、最初の1通の導線も機能権限不足で灰色になる
   for (const label of ['受信の確認方法を見る', '友だち追加のQRを開く', 'シナリオを選んでテスト送信する']) {
@@ -350,6 +370,16 @@ it('担当者には権限のない設定と scenario.definition.edit 不足の�
     expect(document.getElementById(button.getAttribute('aria-describedby')!)?.textContent).toBe('この機能を変える権限がありません。オーナーか管理者に頼んでください。')
   }
   view.unmount()
+
+  // 営業時間がある業種スタイルでは、担当者に対して「営業時間の設定を開く」も管理者権限不足で灰色になる
+  state.style = 'salon'
+  const salonView = render(<GettingStarted />)
+  expect(screen.queryByRole('link', { name: '営業時間の設定を開く' })).toBeNull()
+  const hoursBtn = screen.getByRole('button', { name: '営業時間の設定を開く' })
+  expect(hoursBtn.getAttribute('aria-disabled')).toBe('true')
+  expect(document.getElementById(hoursBtn.getAttribute('aria-describedby')!)?.textContent).toBe('この操作はオーナーか管理者だけができます。')
+  salonView.unmount()
+  state.style = 'standard'
 
   // '/getting-started'＋'/chats' と '/scenarios'＋'scenario.definition.edit' が揃えばそれぞれの導線が開ける
   state.permissionKeys = ['/getting-started', '/scenarios', 'scenario.definition.edit', '/chats']

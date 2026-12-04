@@ -5,7 +5,7 @@ import { knownValue } from '@/lib/known-value'
  * ★V8 デリバリー受注・注文一覧（板 `kDQHr`）。
  *
  * 画面は受け取った数と状態を出すだけにする。送信・状態の進みは親（delivery.tsx）が持つ。
- * 急ぎ度の判定はWorker側だけで行い、ここには結果と理由の文しか来ない（仕組みの名前は出さない）。
+ * 急ぎ度の判定はWorker側だけで行い、ここには結果と理由の文しか来ない（内部の仕組みの名称は出さない）。
  */
 
 import { Banknote, Clock, History, ShoppingBag, Timer, Zap, type LucideIcon } from 'lucide-react'
@@ -133,7 +133,7 @@ export function OrderStateTabs({ tab, onTab }: { tab: DeliveryOrderTab; onTab: (
 
 /** 表の列数（選ぶ・注文番号・サービス・注文内容・金額・経過・急ぎ度・状態・操作）。 */
 const COLUMN_COUNT = 9
-/** 閲覧のみの人には「選ぶ」の列を出さないので1つ少ない（★V8 2026-10-06）。 */
+/** 閲覧のみ権限では「選ぶ」の列を出さないため1つ少ない。 */
 const COLUMN_COUNT_VIEW_ONLY = COLUMN_COUNT - 1
 
 /** 数を推測しない。取れないときは「—」にする（D021/D024）。0 は 0 のまま出す。 */
@@ -291,7 +291,7 @@ function OrderRow({
 }) {
   const preparing = order.service === 'ubereats' && !uberOrderActionsEnabled
   const [menuOpen, setMenuOpen] = useState(false)
-  /* 行の右端：主な操作は1つだけボタン、残りは「…」（共通の ActionCell。オーナー決定 ）。 */
+  /* 行の右端：主な操作は1つだけボタン、残りは「…」（共通の ActionCell）。 */
   const openItem = { id: 'open', label: '詳細を見る', onSelect: () => onOpen(order.id) }
   return (
     <Tr selected={canManage && checked} data-table-layout="columns">
