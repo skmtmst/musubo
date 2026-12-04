@@ -200,7 +200,7 @@ export const put__api_nen_members_photos_id_review_1 = async (c: Context<Env, "/
         c.env.DB,
         { photoId: String(photo.id), lineAccountId: accountId },
         ecClient,
-        { now: new Date() },
+        { now: new Date(), bucket: c.env.IMAGES },
       );
       if (attempt.kind === 'already_synced'
         || (attempt.kind === 'delivered' && attempt.outcome.kind === 'synced')) {
@@ -361,6 +361,9 @@ export const post__api_nen_members_photos_id_notification_retry_5 = async (c: Co
       return c.json({ success: true, data: { notificationStatus: 'sent', resent: false } });
     }
     return c.json({ success: false, error: '再送する通知がありません' }, 409);
+  }
+  if (row.to_status === 'adopted' && !await photoSafetyAllowed(c.env.DB, row.id, accountId, c.env.IMAGES)) {
+    return c.json({ success: false, code: 'PHOTO_SCAN_PENDING', error: '写真の安全性を確認中です' }, 409);
   }
   const delivery = await deliverPhotoReviewNotification(c.env.DB, c, row, {
     lineAccountId: accountId,

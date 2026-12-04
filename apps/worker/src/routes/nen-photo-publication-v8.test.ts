@@ -206,7 +206,7 @@ describe('V8 掲載APIと追加報酬（実SQL）', () => {
       keys.push(JSON.parse(String(init?.body)).awardKey);
       return new Response(JSON.stringify({success:true}),{status:200});
     });
-    const options={now:new Date(Date.now()+1000),fetcher:fetcher as typeof fetch};
+    const options={now:new Date(Date.now()+1000),fetcher:fetcher as typeof fetch,bucket:photoEvidenceBucket(db.raw)};
     await Promise.all([processDuePhotoPublicationRewards(db.db,{baseUrl:'https://ec.example',secret:'test-secret'},options),processDuePhotoPublicationRewards(db.db,{baseUrl:'https://ec.example',secret:'test-secret'},options)]);
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(keys).toEqual(['photo-publication-reward:p']);
@@ -214,7 +214,7 @@ describe('V8 掲載APIと追加報酬（実SQL）', () => {
   it('ECへ署名と掲載専用の冪等キーで届け、成功済みを再送しない', async () => {
     photo('p'); await publish('p');
     const fetcher=vi.fn(async () => new Response(JSON.stringify({success:true,pointBalance:205}),{status:200}));
-    const options={now:new Date(Date.now()+1000),fetcher:fetcher as typeof fetch};
+    const options={now:new Date(Date.now()+1000),fetcher:fetcher as typeof fetch,bucket:photoEvidenceBucket(db.raw)};
     expect(await processDuePhotoPublicationRewards(db.db,{baseUrl:'https://ec.example',secret:'test-secret'},options)).toMatchObject({synced:1});
     expect(JSON.parse(String((fetcher.mock.calls[0] as unknown as [string,RequestInit])[1].body))).toEqual({customerId:123,points:200,awardKey:'photo-publication-reward:p'});
     expect(outbox()[0]).toMatchObject({status:'synced',attempt_count:1});
@@ -225,8 +225,31 @@ describe('V8 掲載APIと追加報酬（実SQL）', () => {
     photo('p'); await publish('p');
     db.raw.exec("DELETE FROM nen_ec_member_snapshots"); photo('unlinked'); await publish('unlinked');
     const fetcher=vi.fn(async () => new Response('{}',{status:503}));
-    await processDuePhotoPublicationRewards(db.db,{baseUrl:'https://ec.example',secret:'test-secret'},{now:new Date(Date.now()+1000),fetcher:fetcher as typeof fetch});
+    await processDuePhotoPublicationRewards(db.db,{baseUrl:'https://ec.example',secret:'test-secret'},{now:new Date(Date.now()+1000),fetcher:fetcher as typeof fetch,bucket:photoEvidenceBucket(db.raw)});
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(outbox()).toEqual(expect.arrayContaining([expect.objectContaining({photo_id:'p',status:'failed',last_error:'ec_unavailable',attempt_count:1}),expect.objectContaining({photo_id:'unlinked',last_error:'customer_unlinked',attempt_count:0})]));
+  });
+  it('掲載先更新は外部cleanとR2一致を要求し、未安全でも撤回だけは許可する', async () => {
+    photo('p'); expect((await publish('p')).status).toBe(200);
+    const pubId='photo-publication:p';
+    const update=(version:number,key:string,placements:Array<{type:string;label:string}>)=>request(`/api/nen-members/photos/publications/${pubId}/placements`,'PUT',{accountId:'a',expectedVersion:version,placements},key);
+    expect((await update(1,'place-ok-1',[{type:'site',label:'公式サイト'},{type:'column',label:'コラム'}])).status).toBe(200);
+    expect(db.raw.prepare('SELECT placement_type,active FROM nen_photo_publication_placements WHERE publication_id=? ORDER BY placement_type').all(pubId)).toEqual([
+      {placement_type:'column',active:1},{placement_type:'site',active:1},
+    ]);
+    // R2差し替え後は掲載先更新を409で止め、既存の掲載先と版を変更しない。
+    staleObjectKey='nen-photo-public/f/p.jpg';
+    expect((await update(2,'place-stale',[{type:'rich_menu',label:'リッチメニュー'}])).status).toBe(409);
+    expect(db.raw.prepare('SELECT version FROM nen_photo_publications WHERE id=?').get(pubId)).toEqual({version:2});
+    expect(db.raw.prepare('SELECT placement_type,active FROM nen_photo_publication_placements WHERE publication_id=? ORDER BY placement_type').all(pubId)).toEqual([
+      {placement_type:'column',active:1},{placement_type:'site',active:1},
+    ]);
+    // 外部clean欠落・再確認待ちでも409で止める。
+    staleObjectKey=null;
+    db.raw.exec("DELETE FROM photo_safety_recheck_events WHERE photo_id='p' AND action='external_clean_v1'");
+    expect((await update(2,'place-no-ext',[{type:'form',label:'フォーム'}])).status).toBe(409);
+    expect(db.raw.prepare('SELECT version FROM nen_photo_publications WHERE id=?').get(pubId)).toEqual({version:2});
+    // 撤回（withdraw）は未安全でも実行できる。
+    expect((await request(`/api/nen-members/photos/publications/${pubId}/withdraw`,'PUT',{accountId:'a',expectedVersion:2},'withdraw-unsafe')).status).toBe(200);
   });
 });

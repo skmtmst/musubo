@@ -7,13 +7,15 @@ export type PhotoImageEvidence =
 /** 旧URLを含む写真の参照を解決し、外部検査済みの正確なオブジェクト版を返す。 */
 export async function photoImageEvidence(db: D1Database, key: string): Promise<PhotoImageEvidence> {
   const suffix = `/images/${key}`;
+  const queryPrefix = `${suffix}?`;
   const matches = await db.prepare(`SELECT ps.id, ps.line_account_id,
     CASE WHEN ${photoSafetySql('ps')} THEN 1 ELSE 0 END AS allowed
-    FROM nen_photo_submissions ps WHERE ps.review_r2_key=? OR ps.public_r2_key=?
+    FROM nen_photo_submissions ps WHERE ps.r2_key=? OR ps.review_r2_key=? OR ps.public_r2_key=?
       OR substr(ps.image_url,-length(?))=? OR substr(ps.review_image_url,-length(?))=?
       OR substr(ps.public_image_url,-length(?))=?
+      OR instr(ps.image_url,?)>0 OR instr(ps.review_image_url,?)>0 OR instr(ps.public_image_url,?)>0
       OR EXISTS (SELECT 1 FROM nen_photo_derivatives d WHERE d.photo_id=ps.id AND d.r2_key=?) LIMIT 2`)
-    .bind(key,key,suffix,suffix,suffix,suffix,suffix,suffix,key)
+    .bind(key,key,key,suffix,suffix,suffix,suffix,suffix,suffix,queryPrefix,queryPrefix,queryPrefix,key)
     .all<{id:string;line_account_id:string;allowed:number}>();
   if (!matches.results.length) return {kind:'unreferenced'};
   if (matches.results.length !== 1 || matches.results[0]?.allowed !== 1) return {kind:'blocked'};

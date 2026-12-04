@@ -1,6 +1,7 @@
 import { logger, tracedFetch as fetch } from '@line-crm/shared/server';
 
 import { toJstString } from '@line-crm/db';
+import { photoSafetyAllowed, photoSafetySql } from './photo-safety-state.js';
 
 /**
  * 採用写真のECポイント付与（nen_photo_reward_outbox）を
@@ -251,19 +252,24 @@ export async function deliverPhotoReward(
   db: D1Database,
   row: PhotoRewardOutboxRow,
   client: EcPhotoPointClient,
-  options: { now: Date; fetcher?: typeof fetch; force?: boolean; rewardKind?: RewardKind },
+  options: { now: Date; fetcher?: typeof fetch; force?: boolean; rewardKind?: RewardKind; bucket?: Pick<R2Bucket, 'head'> },
 ): Promise<RewardDeliveryOutcome | null> {
+  if (!await photoSafetyAllowed(db, row.photo_id, row.line_account_id, options.bucket)) return null;
   const nowIso = toJstString(options.now);
   const leaseExpiredBefore = toJstString(new Date(options.now.getTime() - PHOTO_REWARD_CLAIM_LEASE_MS));
   // force時は次回時刻を待たずに取る。期限切れでない時刻だけを壁にする。
   const dueBefore = options.force ? '9999-12-31T23:59:59.999+09:00' : nowIso;
+  const table = rewardTable(options.rewardKind);
   const claimed = await db.prepare(
-    `UPDATE ${rewardTable(options.rewardKind)}
+    `UPDATE ${table}
         SET status = 'processing', updated_at = ?
       WHERE id = ?
         AND (status IN ('pending', 'failed')
           OR (status = 'processing' AND updated_at < ?))
-        AND (next_attempt_at IS NULL OR next_attempt_at <= ?)`,
+        AND (next_attempt_at IS NULL OR next_attempt_at <= ?)
+        AND EXISTS (SELECT 1 FROM nen_photo_submissions ps
+          WHERE ps.id = ${table}.photo_id AND ps.line_account_id = ${table}.line_account_id
+            AND ${photoSafetySql('ps')})`,
   ).bind(nowIso, row.id, leaseExpiredBefore, dueBefore).run();
   if (!claimed.meta.changes) return null;
   return deliverClaimedReward(db, row, client, { now: options.now, fetcher: options.fetcher ?? fetch, rewardKind: options.rewardKind });
@@ -274,21 +280,23 @@ export type PhotoRewardAttempt =
   | { kind: 'no_reward' }
   | { kind: 'already_synced' }
   | { kind: 'busy' }
+  | { kind: 'unsafe' }
   | { kind: 'delivered'; outcome: RewardDeliveryOutcome; state: PhotoRewardDisplayState };
 
 export async function attemptPhotoRewardForPhoto(
   db: D1Database,
   input: { photoId: string; lineAccountId: string },
   client: EcPhotoPointClient,
-  options: { now: Date; fetcher?: typeof fetch },
+  options: { now: Date; fetcher?: typeof fetch; bucket?: Pick<R2Bucket, 'head'> },
 ): Promise<PhotoRewardAttempt> {
+  if (!await photoSafetyAllowed(db, input.photoId, input.lineAccountId, options.bucket)) return { kind: 'unsafe' };
   const row = await db.prepare(
     `SELECT * FROM nen_photo_reward_outbox WHERE photo_id = ? AND line_account_id = ?`,
   ).bind(input.photoId, input.lineAccountId).first<PhotoRewardOutboxRow>();
   if (!row) return { kind: 'no_reward' };
   if (row.status === 'synced') return { kind: 'already_synced' };
   const outcome = await deliverPhotoReward(db, row, client, {
-    now: options.now, fetcher: options.fetcher, force: true,
+    now: options.now, fetcher: options.fetcher, force: true, bucket: options.bucket,
   });
   if (!outcome) return { kind: 'busy' };
   const latest = await db.prepare(
@@ -308,23 +316,26 @@ export async function attemptPhotoRewardForPhoto(
 export async function processDuePhotoRewards(
   db: D1Database,
   client: EcPhotoPointClient | undefined,
-  options: { now: Date; limit?: number; fetcher?: typeof fetch; rewardKind?: RewardKind },
+  options: { now: Date; limit?: number; fetcher?: typeof fetch; rewardKind?: RewardKind; bucket?: Pick<R2Bucket, 'head'> },
 ): Promise<{ claimed: number; synced: number; failed: number; skipped: number }> {
   if (!client) return { claimed: 0, synced: 0, failed: 0, skipped: 0 };
   const nowIso = toJstString(options.now);
+  const table = rewardTable(options.rewardKind);
   const rows = await db.prepare(
-    `SELECT * FROM ${rewardTable(options.rewardKind)}
-      WHERE (status IN ('pending', 'failed') OR (status='processing' AND updated_at < ?))
-        AND (last_error IS NULL OR last_error NOT IN ('customer_unlinked','invalid_award','ec_auth_failed','attempts_exhausted'))
-        AND (next_attempt_at IS NULL OR next_attempt_at <= ?)
-      ORDER BY created_at LIMIT ?`,
+    `SELECT o.* FROM ${table} o
+      JOIN nen_photo_submissions ps ON ps.id = o.photo_id AND ps.line_account_id = o.line_account_id
+      WHERE (o.status IN ('pending', 'failed') OR (o.status='processing' AND o.updated_at < ?))
+        AND (o.last_error IS NULL OR o.last_error NOT IN ('customer_unlinked','invalid_award','ec_auth_failed','attempts_exhausted'))
+        AND (o.next_attempt_at IS NULL OR o.next_attempt_at <= ?)
+        AND ${photoSafetySql('ps')}
+      ORDER BY o.created_at LIMIT ?`,
   ).bind(toJstString(new Date(options.now.getTime() - PHOTO_REWARD_CLAIM_LEASE_MS)), nowIso, options.limit ?? 50).all<PhotoRewardOutboxRow>();
   let synced = 0;
   let failed = 0;
   let skipped = 0;
   for (const row of rows.results) {
     const outcome = await deliverPhotoReward(db, row, client, {
-      now: options.now, fetcher: options.fetcher, rewardKind: options.rewardKind,
+      now: options.now, fetcher: options.fetcher, rewardKind: options.rewardKind, bucket: options.bucket,
     });
     if (!outcome) { skipped++; continue; }
     if (outcome.kind === 'synced') synced++;
@@ -336,7 +347,7 @@ export async function processDuePhotoRewards(
 /** 掲載の追加報酬も、採用報酬と同じ署名・再送規則で届ける。 */
 export function processDuePhotoPublicationRewards(
   db: D1Database, client: EcPhotoPointClient | undefined,
-  options: { now: Date; limit?: number; fetcher?: typeof fetch },
+  options: { now: Date; limit?: number; fetcher?: typeof fetch; bucket?: Pick<R2Bucket, 'head'> },
 ) {
   return processDuePhotoRewards(db, client, { ...options, rewardKind: 'publication' });
 }

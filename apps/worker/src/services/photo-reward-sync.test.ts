@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type Database from 'better-sqlite3';
 import { createTestD1, insertFriend, type SqliteD1 } from '../test-utils/d1-sqlite.js';
+import { insertPhotoExternalEvidence, photoEvidenceBucket } from '../test-utils/photo-external-evidence.js';
+import { seedCleanPhotoScans } from '../test-utils/photo-scans.js';
 import {
   attemptPhotoRewardForPhoto,
   deliverPhotoReward,
   photoRewardDisplayState,
+  processDuePhotoPublicationRewards,
   processDuePhotoRewards,
   PHOTO_REWARD_MAX_ATTEMPTS,
   type PhotoRewardOutboxRow,
@@ -29,11 +32,14 @@ function insertPhoto(raw: Database.Database, id: string, friendId = 'friend-a'):
   ).run(friendId, NOW, NOW);
   raw.prepare(
     `INSERT INTO nen_photo_submissions
-      (id, friend_id, pet_id, r2_key, image_url, review_image_url, content_type,
+      (id, friend_id, pet_id, r2_key, image_url, review_image_url, public_image_url, content_type,
        caption, status, created_at, updated_at, line_account_id)
-     VALUES (?, ?, ?, ?, ?, ?, 'image/jpeg', '', 'adopted', ?, ?, 'account-a')`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'image/jpeg', '', 'adopted', ?, ?, 'account-a')`,
   ).run(id, friendId, `pet-${id}`, `photos/${id}.jpg`, `https://img/${id}.jpg`,
-    `https://img/${id}-r.jpg`, NOW, NOW);
+    `https://worker.test/images/nen-photo-review/f/${id}.jpg`,
+    `https://worker.test/images/nen-photo-public/f/${id}.jpg`, NOW, NOW);
+  seedCleanPhotoScans(raw);
+  insertPhotoExternalEvidence(raw, id, 'account-a', `fixture-clean:${id}`);
 }
 
 function insertReward(
@@ -93,7 +99,7 @@ describe('attemptPhotoRewardForPhoto / deliverPhotoReward', () => {
   it('outbox行がない写真は no_reward で何もしない', async () => {
     const fetcher = vi.fn();
     const attempt = await attemptPhotoRewardForPhoto(
-      testDb.db, { photoId: 'photo-1', lineAccountId: 'account-a' }, CLIENT, { now, fetcher: fetcher as never },
+      testDb.db, { photoId: 'photo-1', lineAccountId: 'account-a' }, CLIENT, { now, fetcher: fetcher as never, bucket: photoEvidenceBucket(testDb.raw) },
     );
     expect(attempt.kind).toBe('no_reward');
     expect(fetcher).not.toHaveBeenCalled();
@@ -103,7 +109,7 @@ describe('attemptPhotoRewardForPhoto / deliverPhotoReward', () => {
     insertReward(testDb.raw, { photoId: 'photo-1', status: 'synced' });
     const fetcher = vi.fn();
     const attempt = await attemptPhotoRewardForPhoto(
-      testDb.db, { photoId: 'photo-1', lineAccountId: 'account-a' }, CLIENT, { now, fetcher: fetcher as never },
+      testDb.db, { photoId: 'photo-1', lineAccountId: 'account-a' }, CLIENT, { now, fetcher: fetcher as never, bucket: photoEvidenceBucket(testDb.raw) },
     );
     expect(attempt.kind).toBe('already_synced');
     expect(fetcher).not.toHaveBeenCalled();
@@ -114,7 +120,7 @@ describe('attemptPhotoRewardForPhoto / deliverPhotoReward', () => {
     const fetcher = vi.fn(async () => ecResponse({ success: true, awardedPoints: 5, pointBalance: 125 }));
     vi.stubGlobal('fetch', fetcher);
     const attempt = await attemptPhotoRewardForPhoto(
-      testDb.db, { photoId: 'photo-1', lineAccountId: 'account-a' }, CLIENT, { now },
+      testDb.db, { photoId: 'photo-1', lineAccountId: 'account-a' }, CLIENT, { now, bucket: photoEvidenceBucket(testDb.raw) },
     );
     expect(attempt.kind).toBe('delivered');
     if (attempt.kind !== 'delivered' || attempt.outcome.kind !== 'synced') throw new Error('expected synced');
@@ -136,7 +142,7 @@ describe('attemptPhotoRewardForPhoto / deliverPhotoReward', () => {
     insertReward(testDb.raw, { photoId: 'photo-1' });
     vi.stubGlobal('fetch', vi.fn(async () => ecResponse({ success: true, duplicate: true, pointBalance: 125 })));
     const attempt = await attemptPhotoRewardForPhoto(
-      testDb.db, { photoId: 'photo-1', lineAccountId: 'account-a' }, CLIENT, { now },
+      testDb.db, { photoId: 'photo-1', lineAccountId: 'account-a' }, CLIENT, { now, bucket: photoEvidenceBucket(testDb.raw) },
     );
     if (attempt.kind !== 'delivered' || attempt.outcome.kind !== 'synced') throw new Error('expected synced');
     expect(attempt.outcome.duplicate).toBe(true);
@@ -147,7 +153,7 @@ describe('attemptPhotoRewardForPhoto / deliverPhotoReward', () => {
     insertReward(testDb.raw, { photoId: 'photo-1' });
     vi.stubGlobal('fetch', vi.fn(async () => ecResponse({ error: 'Linked customer not found' }, 404)));
     const attempt = await attemptPhotoRewardForPhoto(
-      testDb.db, { photoId: 'photo-1', lineAccountId: 'account-a' }, CLIENT, { now },
+      testDb.db, { photoId: 'photo-1', lineAccountId: 'account-a' }, CLIENT, { now, bucket: photoEvidenceBucket(testDb.raw) },
     );
     if (attempt.kind !== 'delivered' || attempt.outcome.kind !== 'permanent') throw new Error('expected permanent');
     expect(attempt.outcome.reason).toBe('customer_unlinked');
@@ -161,7 +167,7 @@ describe('attemptPhotoRewardForPhoto / deliverPhotoReward', () => {
     insertReward(testDb.raw, { photoId: 'photo-1' });
     vi.stubGlobal('fetch', vi.fn(async () => ecResponse({ error: 'Daily award limit reached' }, 409)));
     const attempt = await attemptPhotoRewardForPhoto(
-      testDb.db, { photoId: 'photo-1', lineAccountId: 'account-a' }, CLIENT, { now },
+      testDb.db, { photoId: 'photo-1', lineAccountId: 'account-a' }, CLIENT, { now, bucket: photoEvidenceBucket(testDb.raw) },
     );
     if (attempt.kind !== 'delivered' || attempt.outcome.kind !== 'retry_later') throw new Error('expected retry_later');
     expect(attempt.outcome.reason).toBe('daily_limit');
@@ -178,7 +184,7 @@ describe('attemptPhotoRewardForPhoto / deliverPhotoReward', () => {
     insertReward(testDb.raw, { photoId: 'photo-1' });
     vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('network down'); }));
     const attempt = await attemptPhotoRewardForPhoto(
-      testDb.db, { photoId: 'photo-1', lineAccountId: 'account-a' }, CLIENT, { now },
+      testDb.db, { photoId: 'photo-1', lineAccountId: 'account-a' }, CLIENT, { now, bucket: photoEvidenceBucket(testDb.raw) },
     );
     if (attempt.kind !== 'delivered' || attempt.outcome.kind !== 'retry_later') throw new Error('expected retry_later');
     expect(attempt.outcome.reason).toBe('ec_unavailable');
@@ -189,7 +195,7 @@ describe('attemptPhotoRewardForPhoto / deliverPhotoReward', () => {
     insertReward(testDb.raw, { photoId: 'photo-1', attemptCount: PHOTO_REWARD_MAX_ATTEMPTS - 1 });
     vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('network down'); }));
     const attempt = await attemptPhotoRewardForPhoto(
-      testDb.db, { photoId: 'photo-1', lineAccountId: 'account-a' }, CLIENT, { now },
+      testDb.db, { photoId: 'photo-1', lineAccountId: 'account-a' }, CLIENT, { now, bucket: photoEvidenceBucket(testDb.raw) },
     );
     if (attempt.kind !== 'delivered' || attempt.outcome.kind !== 'permanent') throw new Error('expected permanent');
     expect(attempt.outcome.reason).toBe('attempts_exhausted');
@@ -202,7 +208,7 @@ describe('attemptPhotoRewardForPhoto / deliverPhotoReward', () => {
     const id = insertReward(testDb.raw, { photoId: 'photo-1', status: 'processing', updatedAt: fresh });
     const row = rewardRow(testDb.raw, id);
     const fetcher = vi.fn();
-    const outcome = await deliverPhotoReward(testDb.db, row, CLIENT, { now, force: true, fetcher: fetcher as never });
+    const outcome = await deliverPhotoReward(testDb.db, row, CLIENT, { now, force: true, fetcher: fetcher as never, bucket: photoEvidenceBucket(testDb.raw) });
     expect(outcome).toBeNull();
     expect(fetcher).not.toHaveBeenCalled();
   });
@@ -213,8 +219,24 @@ describe('attemptPhotoRewardForPhoto / deliverPhotoReward', () => {
     const id = insertReward(testDb.raw, { photoId: 'photo-1', status: 'processing', updatedAt: stale });
     const row = rewardRow(testDb.raw, id);
     vi.stubGlobal('fetch', vi.fn(async () => ecResponse({ success: true })));
-    const outcome = await deliverPhotoReward(testDb.db, row, CLIENT, { now, force: true });
+    const outcome = await deliverPhotoReward(testDb.db, row, CLIENT, { now, force: true, bucket: photoEvidenceBucket(testDb.raw) });
     expect(outcome?.kind).toBe('synced');
+  });
+
+  it.each([
+    ['内蔵cleanのみ', "DELETE FROM photo_safety_recheck_events WHERE action='external_clean_v1'"],
+    ['隔離済み', "UPDATE media_file_scans SET status='quarantined'"],
+    ['再確認待ち', "INSERT INTO photo_safety_rechecks(photo_id,line_account_id,status,updated_at) VALUES('photo-1','account-a','pending','2026')"],
+    ['古い版', "UPDATE media_file_scans SET confirmation_revision=confirmation_revision+1"],
+  ])('外部安全確認が満たない写真（%s）は手動・直接配信のどちらでも付与しない', async (_label, sql) => {
+    const id = insertReward(testDb.raw, { photoId: 'photo-1' });
+    testDb.raw.exec(sql);
+    const fetcher = vi.fn();
+    const bucket = photoEvidenceBucket(testDb.raw);
+    expect(await attemptPhotoRewardForPhoto(testDb.db, { photoId: 'photo-1', lineAccountId: 'account-a' }, CLIENT, { now, fetcher: fetcher as never, bucket })).toEqual({ kind: 'unsafe' });
+    expect(await deliverPhotoReward(testDb.db, rewardRow(testDb.raw, id), CLIENT, { now, force: true, fetcher: fetcher as never, bucket })).toBeNull();
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(rewardRow(testDb.raw, id).status).toBe('pending');
   });
 });
 
@@ -237,7 +259,7 @@ describe('processDuePhotoRewards', () => {
     insertReward(testDb.raw, { photoId: 'future', status: 'failed', lastError: 'ec_unavailable', nextAttemptAt: '2026-09-23T00:00:00.000+09:00' });
     insertReward(testDb.raw, { photoId: 'done', status: 'synced' });
     vi.stubGlobal('fetch', vi.fn(async () => ecResponse({ success: true })));
-    const result = await processDuePhotoRewards(testDb.db, CLIENT, { now });
+    const result = await processDuePhotoRewards(testDb.db, CLIENT, { now, bucket: photoEvidenceBucket(testDb.raw) });
     expect(result.synced).toBe(1);
     expect(rewardRow(testDb.raw, 'reward-due').status).toBe('synced');
     // 未来時刻の失敗行はそのまま。
@@ -249,8 +271,37 @@ describe('processDuePhotoRewards', () => {
     insertPhoto(testDb.raw, 'stuck');
     insertReward(testDb.raw, { photoId: 'stuck' });
     const fetcher = vi.fn();
-    const result = await processDuePhotoRewards(testDb.db, undefined, { now, fetcher: fetcher as never });
+    const result = await processDuePhotoRewards(testDb.db, undefined, { now, fetcher: fetcher as never, bucket: photoEvidenceBucket(testDb.raw) });
     expect(result).toEqual({ claimed: 0, synced: 0, failed: 0, skipped: 0 });
     expect(rewardRow(testDb.raw, 'reward-stuck').status).toBe('pending');
+  });
+
+  it('日次cronは外部clean欠落・R2差し替えの既存採用報酬と掲載報酬を付与しない', async () => {
+    insertPhoto(testDb.raw, 'unsafe-db');
+    insertPhoto(testDb.raw, 'unsafe-r2');
+    insertReward(testDb.raw, { photoId: 'unsafe-db', nextAttemptAt: '2026-09-21T00:00:00.000+09:00' });
+    insertReward(testDb.raw, { photoId: 'unsafe-r2', nextAttemptAt: '2026-09-21T00:00:00.000+09:00' });
+    testDb.raw.exec(`
+      INSERT INTO nen_photo_publication_reward_outbox
+        (id, photo_id, line_account_id, friend_id, customer_id, provider_award_key, policy_version, points, status, next_attempt_at, created_at, updated_at)
+      VALUES
+        ('pub-r-db', 'unsafe-db', 'account-a', 'friend-a', '12345', 'pub:db', 'legacy-5', 200, 'pending', '2026-09-21T00:00:00.000+09:00', '${NOW}', '${NOW}'),
+        ('pub-r-r2', 'unsafe-r2', 'account-a', 'friend-a', '12345', 'pub:r2', 'legacy-5', 200, 'pending', '2026-09-21T00:00:00.000+09:00', '${NOW}', '${NOW}');
+      DELETE FROM photo_safety_recheck_events WHERE photo_id='unsafe-db' AND action='external_clean_v1';
+    `);
+    const baseBucket = photoEvidenceBucket(testDb.raw);
+    const staleBucket: Pick<R2Bucket, 'head'> = {
+      head: async (key) => key.includes('unsafe-r2') ? ({ etag: 'tampered' } as R2Object) : baseBucket.head(key),
+    };
+    const fetcher = vi.fn(async () => ecResponse({ success: true }));
+    const adoptionRes = await processDuePhotoRewards(testDb.db, CLIENT, { now, fetcher: fetcher as never, bucket: staleBucket });
+    const pubRes = await processDuePhotoPublicationRewards(testDb.db, CLIENT, { now, fetcher: fetcher as never, bucket: staleBucket });
+    expect(adoptionRes.synced).toBe(0);
+    expect(pubRes.synced).toBe(0);
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(rewardRow(testDb.raw, 'reward-unsafe-db').status).toBe('pending');
+    expect(rewardRow(testDb.raw, 'reward-unsafe-r2').status).toBe('pending');
+    expect(testDb.raw.prepare("SELECT status FROM nen_photo_publication_reward_outbox WHERE id='pub-r-db'").get()).toEqual({ status: 'pending' });
+    expect(testDb.raw.prepare("SELECT status FROM nen_photo_publication_reward_outbox WHERE id='pub-r-r2'").get()).toEqual({ status: 'pending' });
   });
 });

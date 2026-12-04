@@ -209,4 +209,42 @@ describe('PHOTO-06: ポイント手続きの復旧口（実DB）', () => {
     expect(json.data.reward.state).toBe('failed_permanent');
     expect(json.data.reward.reason_label).toBe('EC会員との連携が外れています');
   });
+
+  it.each([
+    ['内蔵cleanのみ', "DELETE FROM photo_safety_recheck_events WHERE action='external_clean_v1'"],
+    ['隔離済み', "UPDATE media_file_scans SET status='quarantined'"],
+    ['再確認待ち', "INSERT INTO photo_safety_rechecks(photo_id,line_account_id,status,updated_at) VALUES('photo-1','account-a','pending','2026')"],
+  ])('外部安全確認が満たない写真（%s）は point-retry・point-reconcile を 409 で止め EC を呼ばない', async (_label, sql) => {
+    insertPhoto(testDb.raw, { id: 'photo-1', customerId: '12345' });
+    insertReward(testDb.raw, { photoId: 'photo-1', updatedAt: OLD });
+    testDb.raw.exec(sql);
+    const fetcher = vi.fn();
+    vi.stubGlobal('fetch', fetcher);
+    const target = app(testDb.db, { ec: true });
+    expect((await target.request('/api/nen-members/photos/photo-1/point-retry', post({ accountId: 'account-a' }))).status).toBe(409);
+    expect((await target.request('/api/nen-members/photos/photo-1/point-reconcile', post({ accountId: 'account-a' }))).status).toBe(409);
+    expect(fetcher).not.toHaveBeenCalled();
+    expect((testDb.raw.prepare(`SELECT status FROM nen_photo_reward_outbox WHERE photo_id = 'photo-1'`).get() as { status: string }).status).toBe('pending');
+  });
+
+  it('R2の実物が差し替わった写真は point-retry・point-reconcile を 409 で止める', async () => {
+    insertPhoto(testDb.raw, { id: 'photo-1', customerId: '12345' });
+    insertReward(testDb.raw, { photoId: 'photo-1', updatedAt: OLD });
+    const fetcher = vi.fn();
+    vi.stubGlobal('fetch', fetcher);
+    const target = new Hono<TestEnv>();
+    target.use('*', async (c, next) => {
+      c.set('staff', { id: 'owner-1', name: '管理者', role: 'owner', readOnly: false });
+      c.env = {
+        DB: testDb.db,
+        IMAGES: { head: async () => ({ etag: 'tampered' } as R2Object) },
+        NEN_EC_BASE_URL: 'https://ec.example', ECCUBE_WEBHOOK_SECRET: SECRET,
+      };
+      await next();
+    });
+    target.route('/', nenMembers);
+    expect((await target.request('/api/nen-members/photos/photo-1/point-retry', post({ accountId: 'account-a' }))).status).toBe(409);
+    expect((await target.request('/api/nen-members/photos/photo-1/point-reconcile', post({ accountId: 'account-a' }))).status).toBe(409);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
 });

@@ -511,10 +511,10 @@ export async function scheduled(
       const photoRewards = await processDuePhotoRewards(
         env.DB,
         ecPhotoPointClientFromEnv(env),
-        { now: new Date() },
+        { now: new Date(), bucket: env.IMAGES },
       );
       const publicationRewards = await processDuePhotoPublicationRewards(
-        env.DB, ecPhotoPointClientFromEnv(env), { now: new Date() },
+        env.DB, ecPhotoPointClientFromEnv(env), { now: new Date(), bucket: env.IMAGES },
       );
       if (birthday.queued + birthday.failed + result.sent + result.failed + result.skipped
         + result.deferred + photoRewards.synced + photoRewards.failed + photoRewards.skipped

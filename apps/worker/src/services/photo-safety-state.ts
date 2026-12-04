@@ -1,9 +1,14 @@
 import { photoSafetySql } from '@line-crm/db/photo-safety-sql';
 export { photoSafetySql } from '@line-crm/db/photo-safety-sql';
 
+export type VerifiedPhotoEvidence = {
+ originalKey:string; reviewKey:string; publicKey:string;
+ originalEtag:string; reviewEtag:string; publicEtag:string;
+};
+
 /** DBの検査記録だけでなく、R2の実物が検査した版のままか確かめる。 */
-export async function photoSafetyAllowed(db:D1Database, photoId:string, accountId:string, bucket?:Pick<R2Bucket,'head'>):Promise<boolean> {
- if (!bucket) return false;
+export async function verifiedPhotoEvidence(db:D1Database, photoId:string, accountId:string, bucket?:Pick<R2Bucket,'head'>):Promise<VerifiedPhotoEvidence | null> {
+ if (!bucket) return null;
  try {
   const evidence = await db.prepare(`SELECT ps.r2_key,ps.review_r2_key,ps.public_r2_key,e.original_etag,e.review_etag,e.public_etag
    FROM nen_photo_submissions ps JOIN photo_safety_recheck_events e ON e.photo_id=ps.id AND e.line_account_id=ps.line_account_id
@@ -18,10 +23,15 @@ export async function photoSafetyAllowed(db:D1Database, photoId:string, accountI
      AND (NOT EXISTS (SELECT 1 FROM photo_safety_rechecks r WHERE r.photo_id=ps.id AND r.line_account_id=ps.line_account_id)
        OR EXISTS (SELECT 1 FROM photo_safety_rechecks r WHERE r.photo_id=ps.id AND r.line_account_id=ps.line_account_id AND r.status='approved' AND r.lock_token IS NULL AND r.original_etag=e.original_etag AND r.review_etag=e.review_etag AND r.public_etag=e.public_etag))
    ORDER BY e.created_at DESC,e.id DESC LIMIT 1`).bind(photoId,accountId).first<{r2_key:string;review_r2_key:string;public_r2_key:string;original_etag:string;review_etag:string;public_etag:string}>();
-  if (!evidence) return false;
+  if (!evidence) return null;
   const [original,review,published] = await Promise.all([bucket.head(evidence.r2_key),bucket.head(evidence.review_r2_key),bucket.head(evidence.public_r2_key)]);
-  return !!original && !!review && !!published && original.etag===evidence.original_etag && review.etag===evidence.review_etag && published.etag===evidence.public_etag;
- } catch { return false; }
+  if (!original || !review || !published || original.etag!==evidence.original_etag || review.etag!==evidence.review_etag || published.etag!==evidence.public_etag) return null;
+  return { originalKey: evidence.r2_key, reviewKey: evidence.review_r2_key, publicKey: evidence.public_r2_key, originalEtag: evidence.original_etag, reviewEtag: evidence.review_etag, publicEtag: evidence.public_etag };
+ } catch { return null; }
+}
+
+export async function photoSafetyAllowed(db:D1Database, photoId:string, accountId:string, bucket?:Pick<R2Bucket,'head'>):Promise<boolean> {
+ return Boolean(await verifiedPhotoEvidence(db, photoId, accountId, bucket));
 }
 
 export function photoImageUrl(env: { WORKER_PUBLIC_URL?: string; WORKER_URL?: string }, key: string | undefined): string | null {

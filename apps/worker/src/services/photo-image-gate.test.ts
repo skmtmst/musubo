@@ -97,6 +97,16 @@ it('does not serve an unverified derivative even if its parent photo is clean',a
  expect(await photoImageEvidence(db,'media/f/old.jpg')).toEqual({kind:'blocked'});
 });
 
+it('blocks legacy r2_key and query-string photo URLs so originals never pass as unreferenced', async () => {
+ raw.exec("UPDATE nen_photo_submissions SET r2_key='legacy-orig.jpg', image_url='https://x/images/legacy-q.jpg?v=1'");
+ expect(await photoImageEvidence(db, 'legacy-orig.jpg')).toEqual({ kind: 'blocked' });
+ expect(await photoImageEvidence(db, 'legacy-q.jpg')).toEqual({ kind: 'blocked' });
+ expect(await recordPhotoExternalEvidence(db, { ...data, originalKey: 'legacy-orig.jpg' })).toBe(true);
+ // 外部clean済みであっても原本キー自体は /images/ 公開対象外（blocked）。
+ expect(await photoImageEvidence(db, 'legacy-orig.jpg')).toEqual({ kind: 'blocked' });
+ expect(await photoImageEvidence(db, 'legacy-q.jpg')).toEqual({ kind: 'blocked' });
+});
+
 it('photo URLs require a trusted origin and safe verified photo key', async () => {
  const {photoImageUrl}=await import('./photo-safety-state.js');
  expect(photoImageUrl({WORKER_PUBLIC_URL:'https://worker.example'},'nen-photo-review/f/x.jpg')).toBe('https://worker.example/images/nen-photo-review/f/x.jpg');

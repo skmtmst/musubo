@@ -133,6 +133,14 @@ images.post('/api/images', requireRole('owner', 'admin', 'staff'), async (c, nex
 images.get('/api/images/:key', requireRole('owner', 'admin'), async (c) => {
   const key = c.req.param('key');
   if (!await ownedImage(c, key)) return fail(c, 404, 'IMAGE_NOT_FOUND');
+  try {
+    const photo = await photoImageEvidence(c.env.DB, key);
+    if (photo.kind !== 'unreferenced') {
+      return c.json({ success: false, error: 'ファイルの安全性を確かめています' }, 409);
+    }
+  } catch {
+    return c.json({ success: false, error: 'ファイルの安全性を確かめています' }, 409);
+  }
   const object = await c.env.IMAGES.get(key);
   if (!object) return fail(c, 404, 'IMAGE_NOT_FOUND');
   return new Response(object.body, { headers: {

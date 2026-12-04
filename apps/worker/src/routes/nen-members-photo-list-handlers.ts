@@ -352,12 +352,15 @@ export const put__api_nen_members_photos_publications_id_placements_8 = async (c
     return c.json({ success: false, error: 'このLINEアカウントを操作する権限がありません' }, 403);
   }
   const publication = await c.env.DB.prepare(
-    `SELECT id, status, version, last_idempotency_key
+    `SELECT id, photo_id, status, version, last_idempotency_key
        FROM nen_photo_publications WHERE id = ? AND line_account_id = ?`,
   ).bind(c.req.param('id'), accountId).first<{
-    id: string; status: string; version: number; last_idempotency_key: string | null;
+    id: string; photo_id: string; status: string; version: number; last_idempotency_key: string | null;
   }>();
   if (!publication) return c.json({ success: false, error: 'Not found' }, 404);
+  if (!await photoSafetyAllowed(c.env.DB, publication.photo_id, accountId, c.env.IMAGES)) {
+    return c.json({ success: false, code: 'PHOTO_SCAN_PENDING', error: '写真の安全性を確認中です' }, 409);
+  }
   if (publication.last_idempotency_key === idempotencyKey) {
     return c.json({ success: true, data: { version: publication.version, placementCount: placements.length } });
   }
@@ -365,22 +368,35 @@ export const put__api_nen_members_photos_publications_id_placements_8 = async (c
     return c.json({ success: false, error: '別の人が先に掲載先を変更しました' }, 409);
   }
   const now = jstNow();
+  const nextVersion = body!.expectedVersion! + 1;
+  const pubGuard = `EXISTS (SELECT 1 FROM nen_photo_publications pub
+    JOIN nen_photo_submissions ps ON ps.id = pub.photo_id AND ps.line_account_id = pub.line_account_id
+    WHERE pub.id = ? AND pub.line_account_id = ? AND pub.status = 'published'
+      AND pub.version = ? AND pub.last_idempotency_key = ? AND ${photoSafetySql('ps')})`;
   const results = await c.env.DB.batch([
     c.env.DB.prepare(
       `UPDATE nen_photo_publications SET version = version + 1, last_idempotency_key = ?, updated_at = ?
-        WHERE id = ? AND line_account_id = ? AND status = 'published' AND version = ?`,
+        WHERE id = ? AND line_account_id = ? AND status = 'published' AND version = ?
+          AND EXISTS (SELECT 1 FROM nen_photo_submissions ps
+            WHERE ps.id = nen_photo_publications.photo_id AND ps.line_account_id = nen_photo_publications.line_account_id
+              AND ${photoSafetySql('ps')})`,
     ).bind(idempotencyKey, now, publication.id, accountId, body!.expectedVersion),
     c.env.DB.prepare(
       `UPDATE nen_photo_publication_placements SET active = 0, removed_at = ?
-        WHERE publication_id = ? AND line_account_id = ? AND active = 1`,
-    ).bind(now, publication.id, accountId),
+        WHERE publication_id = ? AND line_account_id = ? AND active = 1
+          AND ${pubGuard}`,
+    ).bind(now, publication.id, accountId, publication.id, accountId, nextVersion, idempotencyKey),
     ...placements.map((placement) => c.env.DB.prepare(
       `INSERT INTO nen_photo_publication_placements
         (id, publication_id, line_account_id, placement_type, placement_label, active, created_at, removed_at)
-       VALUES (?, ?, ?, ?, ?, 1, ?, NULL)
+       SELECT ?, pub.id, pub.line_account_id, ?, ?, 1, ?, NULL
+         FROM nen_photo_publications pub
+         JOIN nen_photo_submissions ps ON ps.id = pub.photo_id AND ps.line_account_id = pub.line_account_id
+        WHERE pub.id = ? AND pub.line_account_id = ? AND pub.status = 'published'
+          AND pub.version = ? AND pub.last_idempotency_key = ? AND ${photoSafetySql('ps')}
        ON CONFLICT(publication_id, placement_type, placement_label)
        DO UPDATE SET active = 1, removed_at = NULL`,
-    ).bind(crypto.randomUUID(), publication.id, accountId, placement.type, placement.label, now)),
+    ).bind(crypto.randomUUID(), placement.type, placement.label, now, publication.id, accountId, nextVersion, idempotencyKey)),
   ]);
   if (!results[0]?.meta.changes) {
     return c.json({ success: false, error: '別の人が先に掲載先を変更しました' }, 409);
