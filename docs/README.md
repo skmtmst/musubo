@@ -508,6 +508,10 @@
 
 ## 反映履歴
 
+- [ClamAV スキャナーサービスの追加履歴](release-log/unreleased/339-kenta-clamav-scanner.md)
+
+- [ClamAV スキャナーサービス](../services/clamav-scanner/README.md) — 写真の安全確認向け外部検査 HTTP アダプターと定義更新の入口（説明、確認日：2026-12-02）。
+
 - [画面の内部説明と確認項目の整理（第1束）の反映履歴](release-log/unreleased/335-kenta-q04-v8-a.md)
 
 - [画面の内部説明と確認項目の整理（第2束）の反映履歴](release-log/unreleased/335-kenta-q04-v8-b.md)
