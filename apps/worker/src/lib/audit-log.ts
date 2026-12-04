@@ -1,6 +1,6 @@
 import { logger } from '@line-crm/shared/server';
 import type { Context } from 'hono';
-import { auditDeviceFamily, maskAuditIp, recordAuditEvent } from '@line-crm/db';
+import { auditDeviceFamily, auditEventStatement, maskAuditIp, recordAuditEvent } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 
 /**
@@ -105,6 +105,8 @@ export type AuditAction =
   | 'nen.campaign.stop'
   | 'nen.birthday_coupon.save'
   | 'nen.column.create'
+  | 'nen.column.update'
+  | 'nen.column.delete'
   | 'nen.column.save'
   | 'nen.pet.archive'
   | 'nen.column.schedule'
@@ -221,6 +223,56 @@ function commonAuditWriter(): typeof recordAuditEvent | null {
   }
 }
 
+function commonAuditStatementBuilder(): typeof auditEventStatement | null {
+  try {
+    return typeof auditEventStatement === 'function' ? auditEventStatement : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 業務更新と同じ db.batch へ原子的に組み込むための監査イベント INSERT 文を組み立てる。
+ * 成功後に markAuditRecorded(c) を呼ぶことで、ミドルウェア側の重複記録を防ぐ。
+ */
+export function buildAuditLogStatement(
+  c: Context<Env>,
+  action: AuditAction,
+  target?: { id?: string | null; kind?: string },
+  opts?: {
+    result?: 'success' | 'denied' | 'failed';
+    lineAccountId?: string | null;
+    guard?: { sql: string; params: unknown[] };
+  },
+): D1PreparedStatement | null {
+  const db = c.env?.DB;
+  const builder = commonAuditStatementBuilder();
+  if (!db || typeof db.prepare !== 'function' || !builder) return null;
+  const staff = c.get('staff');
+  const actorRole = staff?.role ?? 'unknown';
+  const lineAccountId = opts?.lineAccountId
+    ?? c.req.query('lineAccountId') ?? c.req.query('account_id') ?? null;
+  return builder(db, {
+    tenantId: staff?.tenantId,
+    lineAccountId,
+    category: 'business',
+    actorPrincipalId: staff?.id,
+    actorRole,
+    action,
+    targetKind: target?.kind ?? null,
+    targetId: target?.id ?? null,
+    result: opts?.result ?? 'success',
+    requestTraceId: c.req.header('cf-ray') ?? c.req.header('x-request-id') ?? null,
+    ipPrefix: maskAuditIp(c.req.header('cf-connecting-ip')),
+    deviceFamily: auditDeviceFamily(c.req.header('user-agent')),
+  }, opts?.guard);
+}
+
+export function markAuditRecorded(c: Context<Env>): void {
+  c.set('auditRecorded', true);
+  logger.log('audit.recorded');
+}
+
 /**
  * 統括の境界で止めた要求のうち、routeまで届かずとも正規の操作名で
  * 残すべきもの。route側の監査は上流で止まると動かないため、境界自身が
@@ -252,6 +304,11 @@ export function canonicalDenyAuditFor(
   return null;
 }
 
+/**
+ * 監査台帳へ記録をできる限り残す（waitUntil で非同期書き込み）。
+ * 書き込み自体が失敗した場合は例外を投げず、個人情報や本文を含まない固定コードのログ
+ * （`audit_log.write_failed` と依頼 ID）を残す。
+ */
 export function auditLog(
   c: Context<Env>,
   action: AuditAction,

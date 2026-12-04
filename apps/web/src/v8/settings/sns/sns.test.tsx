@@ -1103,6 +1103,16 @@ describe('Instagram のログインから戻ったときの帯', () => {
   })
 })
 
+describe('メール・SNS連携の題名とメールの枠', () => {
+  it('題を「メール・SNS連携」にし、メール連携の枠を表示する', () => {
+    fixture.role.value = 'owner'
+    setup('disconnected')
+    expect(screen.getByRole('heading', { name: 'メール・SNS連携' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'メール' })).toBeTruthy()
+    expect(screen.queryByText('準備中')).toBeNull()
+  })
+})
+
 afterEach(() => { verifiedStaffRole(null) })
 
 it.each(['toString', 'constructor', '__proto__'])('未知のSNS接続の戻り値 %s は決まった案内を出す', async code => {

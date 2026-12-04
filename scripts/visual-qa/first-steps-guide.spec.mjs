@@ -476,18 +476,59 @@ test('取り込んだ営業時間を確認すると個別の在庫枠を作ら�
   })
   await page.goto(`${base}/restaurant-test/google?tab=hours`)
   await expect(page.getByRole('heading', { name: 'Googleビジネス', level: 1 })).toBeVisible()
-  await expect(page.getByRole('heading', { name: '取り込んだ営業時間' })).toBeVisible()
+  const heading = page.getByRole('heading', { name: '取り込んだ営業時間' })
+  await expect(heading).toBeVisible()
+  const guide = page.locator('[data-guide-balloon="hours:2"]')
+  const progress = page.locator(guideBar)
   const reload = page.getByRole('button', { name: 'Googleから再読み込み' })
-  await reload.click({ trial: true })
   const confirm = page.getByRole('button', { name: 'この営業時間で確定', exact: true })
-  await expect(confirm).toHaveAttribute('data-guide-anchor', 'hours.confirm')
-  await page.screenshot({ path: info.outputPath('guided-hours-confirmation.png') })
-  await page.setViewportSize({ width: 390, height: 844 })
-  await reload.click({ trial: true })
-  await confirm.click({ trial: true })
-  await page.screenshot({ path: info.outputPath('guided-hours-confirmation-mobile.png') })
+  for (const [width, height] of [[1920, 900], [1440, 900], [1152, 752], [1024, 680], [390, 844]]) {
+    await page.setViewportSize({ width, height })
+    await expect(guide).toBeVisible()
+    await reload.click({ trial: true })
+    await confirm.click({ trial: true })
+    const [cardTitle, hint, bar, action, retry] = await Promise.all(
+      [heading, guide, progress, confirm, reload].map(element => element.boundingBox()),
+    )
+    for (const panel of [hint, bar]) {
+      expect(panel.x).toBeGreaterThanOrEqual(0)
+      expect(panel.x + panel.width).toBeLessThanOrEqual(width)
+      if (width >= 1440) expect(panel.x).toBeGreaterThanOrEqual(cardTitle.x + cardTitle.width)
+      else expect(panel.y + panel.height).toBeLessThanOrEqual(Math.min(action.y, retry.y))
+    }
+    await page.screenshot({ path: info.outputPath(`guided-hours-confirmation-${width}.png`) })
+  }
+
+  let reloadFailed = false
+  const profile = await (await page.request.get(`${mock}/api/restaurant-test/google/profile`)).json()
+  await page.route('**/api/restaurant-test/google/profile/sync?**', async route => {
+    if (reloadFailed) return route.fulfill({ json: profile })
+    reloadFailed = true
+    await route.fulfill({ status: 503, json: { success: false, error: '営業時間の再読み込みに失敗しました' } })
+  })
+  let confirmationFailed = false
+  await page.route('**/api/restaurant-test/opening-hours?**', async route => {
+    if (confirmationFailed) return route.fallback()
+    confirmationFailed = true
+    await route.fulfill({ status: 503, json: { success: false, error: '営業時間の確認に失敗しました' } })
+  })
+  await reload.click()
+  const failure = page.getByRole('main').getByRole('alert')
+  await expect(failure).toContainText('営業時間を読み込めませんでした。')
+  await expect(guide).toBeVisible()
+  const reloaded = page.waitForResponse(response => response.url().includes('/google/profile/sync?') && response.ok())
+  await reload.click()
+  await reloaded
+  await expect(failure).toHaveCount(0)
+  await expect(confirm).toBeEnabled()
+  await confirm.press('Enter')
+  await expect(failure).toContainText('営業時間を確認できませんでした。')
+  await expect(guide).toBeVisible()
+  await page.screenshot({ path: info.outputPath('guided-hours-confirmation-error.png') })
   await confirm.click()
   await expect(page).toHaveURL(/\/restaurant-test\/menu$/)
+  await expect(page.getByRole('main').getByRole('heading', { name: 'メニュー管理', level: 1 })).toBeVisible()
+  await page.screenshot({ path: info.outputPath('guided-hours-confirmation-next.png') })
   expect(requests).toBe(0)
 })
 

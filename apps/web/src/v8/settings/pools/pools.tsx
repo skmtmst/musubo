@@ -62,7 +62,7 @@ export default function PoolsV8() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [accountsError, setAccountsError] = useState(false)
-  // どこも無効と確定したときは口を呼ばず、案内だけ出す（403 自体が console error になるため・#703）。
+  // どこも無効と確定したときは API を呼ばず、案内だけ出す（不要な 403 による console error を防ぐため）。
   const [featureOff, setFeatureOff] = useState(false)
   const loadSeqRef = useRef(0)
   const loadInFlightRef = useRef(false)

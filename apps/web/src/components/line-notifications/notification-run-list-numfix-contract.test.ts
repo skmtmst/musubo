@@ -1,33 +1,89 @@
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import React from 'react'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { cleanup, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
-/*
- * 送れなかったもの・記録（板 ・）と運用者検索（板 ）の
- * 数字の契約。見本HTMLとの突き合わせ（2026-10-03）。
- * 検索は13・行の日時は12/600・試行と理由は12。
- * 表の見出し・札・名のセルは共通部品（M10へ）。
- * 件数・日時は API の実値を出す（見本の数は書かない）。
- */
+const stableRouter = { push: vi.fn(), replace: vi.fn() }
+const stableParams = new URLSearchParams()
+vi.mock('next/link', () => ({
+  default: ({ children, href, className }: { children: React.ReactNode; href: string; className?: string }) =>
+    React.createElement('a', { href, className }, children),
+}))
+vi.mock('next/navigation', async () => ({
+  ...(await import('@/test-utils/navigation-mock')).navigationMock(),
+  useRouter: () => stableRouter,
+  useSearchParams: () => stableParams,
+  usePathname: () => '/line-notifications',
+}))
+vi.mock('@/lib/staff-role', async (orig: () => Promise<typeof import('@/lib/staff-role')>) => ({
+  ...(await orig()),
+  useStaffRole: () => 'owner',
+  usePermissionLockReason: () => null,
+}))
+vi.mock('@/lib/api', async (orig: () => Promise<typeof import('@/lib/api')>) => {
+  const actual = await orig()
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      lineNotifications: {
+        ...actual.api.lineNotifications,
+        operatorRules: {
+          ...actual.api.lineNotifications.operatorRules,
+          list: vi.fn(async () => ({ success: true, data: { items: [], summary: { total: 0, published: 0, draft: 0, recipients: 0 } } })),
+        },
+        deliveries: vi.fn(async () => ({
+          success: true,
+          data: {
+            items: [{
+              id: 'd-1', recipientType: 'customer', notificationName: '発送のお知らせ',
+              source: 'EC連携', sourceEventId: 'ev-1', friendId: 'f-1', friendName: '山田太郎',
+              orderNumber: 'NEN-1', channel: 'line', status: 'failed', reason: '通信失敗',
+              receivedAt: '2026-10-01T01:00:00+09:00', acceptedAt: null, clickedAt: null,
+              attemptCount: 2, recordVersion: 1, version: 1, retryAvailable: true,
+            }],
+            summary: { accepted: 0, failed: 1, excluded: 0, pending: 0 },
+            coverage: { source: 'notification_delivery_ledger', unassignedHistoricalRowsExcluded: true, attemptHistoryAvailable: true, retryAvailable: true },
+          },
+          pagination: { total: 1, limit: 20, offset: 0 },
+        })),
+      },
+    },
+  }
+})
 
-const here = dirname(fileURLToPath(import.meta.url));
-const list = readFileSync(join(here, "../../v8/settings/line-notifications/runs-tab.tsx"), "utf8");
-const css = readFileSync(join(here, "../../v8/settings/line-notifications/screen.module.css"), "utf8");
-const operator = readFileSync(
-  join(here, "..", "..", "v8", "settings", "line-notifications", "operator-tab.tsx"),
-  "utf8",
-);
+import OperatorTab from '@/v8/settings/line-notifications/operator-tab'
+import RunsTab from '@/v8/settings/line-notifications/runs-tab'
 
-describe("notification-run-list-numfix (DrwMm/PZBVb/u8xibp)", () => {
-  it("検索欄は現役の共通部品を使う", () => {
-    expect(operator).toContain("<SearchField aria-label=\"お知らせを検索\"");
-  });
+const css = readFileSync(join(__dirname, '../../v8/settings/line-notifications/screen.module.css'), 'utf8')
 
-  it("日時と試行の履歴は現役の文字の決まりで出す", () => {
-    expect(list).toContain("className={styles.runWhen}");
-    expect(css).toMatch(/\.runWhen\s*\{[\s\S]*?font-weight: 600/);
-    expect(list).toContain("className={styles.runAttempts}");
-    expect(css).toMatch(/\.runAttempts\s*\{[\s\S]*?font-size: var\(--tpl-sb-row-sub\)/);
-  });
-});
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
+
+describe('LINE通知の検索欄・履歴行の文字契約', () => {
+  it('運用者タブの検索欄と記録タブの日時・試行履歴を共通部品と専用クラスで描画する', async () => {
+    render(React.createElement(OperatorTab, {
+      lineAccountId: 'acc-1',
+      canManage: true,
+      exportOpen: false,
+      onExportClose: vi.fn(),
+    }))
+    expect(await screen.findByRole('searchbox', { name: 'お知らせを検索' })).toBeTruthy()
+    cleanup()
+
+    render(React.createElement(RunsTab, {
+      lineAccountId: 'acc-1',
+      mode: 'failures',
+      canManage: true,
+    } as never))
+    expect(await screen.findByText('山田太郎')).toBeTruthy()
+    expect(document.body.textContent).toContain('2')
+    // font-weight / font-size トークンは happy-dom で実測できないため CSS を確認する。
+    expect(css).toMatch(/\.runWhen\s*\{[\s\S]*?font-weight: 600/)
+    expect(css).toMatch(/\.runAttempts\s*\{[\s\S]*?font-size: var\(--tpl-sb-row-sub\)/)
+  })
+})

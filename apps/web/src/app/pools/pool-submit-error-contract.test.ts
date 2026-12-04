@@ -1,78 +1,130 @@
-import { readFileSync as readRawFileSync } from 'node:fs'
-import { readUiSource as readFileSync } from '../../../scripts/test-ui-source.mjs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+// @vitest-environment happy-dom
+/*
+ * 新規プール作成の送信失敗と、プール所属アカウントの読込・追加失敗の振る舞いを実描画で確かめる。
+ */
+import React from 'react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const HERE = dirname(fileURLToPath(import.meta.url))
-const PAGE = readFileSync(join(HERE, 'page.tsx'), 'utf8')
-const CREATE = readFileSync(join(HERE, 'new/page.tsx'), 'utf8')
+const fx = vi.hoisted(() => ({
+  poolsList: vi.fn(),
+  poolsCreate: vi.fn(),
+  accountsList: vi.fn(),
+  accountsAdd: vi.fn(),
+  lineAccountsList: vi.fn(),
+  routerPush: vi.fn(),
+}))
 
-/** 名前で見つけた関数の本体だけを切り出す。ファイル全体を見ると素通しになる。 */
-function fnBody(src: string, decl: string): string {
-  const start = src.indexOf(decl)
-  if (start < 0) throw new Error(`${decl} が見つかりません`)
-  const arrow = src.indexOf('=> {', start)
-  if (arrow < 0) throw new Error(`${decl} の本体が見つかりません`)
-  const open = arrow + 3
-  let depth = 0
-  for (let i = open; i < src.length; i++) {
-    if (src[i] === '{') depth += 1
-    else if (src[i] === '}') {
-      depth -= 1
-      if (depth === 0) return src.slice(open, i + 1)
-    }
+vi.mock('@/lib/staff-role', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/staff-role')>()),
+  useStaffRole: () => 'owner',
+}))
+vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: fx.routerPush, replace: vi.fn(), back: vi.fn(), prefetch: vi.fn() }),
+  usePathname: () => '/pools',
+  useSearchParams: () => new URLSearchParams(),
+}))
+vi.mock('next/link', () => ({
+  default: ({ children, href, prefetch: _prefetch, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement> & { href: string; prefetch?: boolean }) =>
+    React.createElement('a', { href, ...props }, children),
+}))
+vi.mock('@/lib/pools-availability', () => ({ isPoolsFeatureAvailable: async () => true }))
+vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: 'acc-1' }) }))
+vi.mock('@/components/layout/settings-inner-nav', () => ({ default: () => null }))
+vi.mock('@/lib/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/api')>()
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      pools: {
+        ...actual.api.pools,
+        list: fx.poolsList,
+        create: fx.poolsCreate,
+        accounts: {
+          ...actual.api.pools.accounts,
+          list: fx.accountsList,
+          add: fx.accountsAdd,
+        },
+      },
+      lineAccounts: {
+        ...actual.api.lineAccounts,
+        list: fx.lineAccountsList,
+      },
+    },
   }
-  throw new Error(`${decl} の本体が閉じていません`)
-}
+})
 
-describe('新規プール窓の送信 (#1058)', () => {
-  it('APIが例外を投げても「作成中…」のまま固まらない', () => {
-    const body = fnBody(CREATE, 'const save = async (event?: FormEvent)')
-    expect(body, '送信をtryで囲んでいない').toMatch(/try\s*\{[\s\S]*await api\.pools\.create/)
-    expect(body, 'APIの例外を受けていない').toContain('} catch (e) {')
-    expect(body, '失敗の理由を窓に出していない').toContain('setError(createPageErrorMessage(e))')
-    expect(body, '処理中の印を必ず戻していない').toMatch(/finally\s*\{[\s\S]*setSaving\(false\)/)
+import { ApiError } from '@/lib/api'
+import PoolCreateV8 from '@/v8/settings/pools/create'
+import PoolsV8 from '@/v8/settings/pools/pools'
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  fx.lineAccountsList.mockResolvedValue({
+    success: true,
+    data: [{ id: 'acc-1', name: '本店' }, { id: 'acc-2', name: '渋谷店' }],
+  })
+  fx.poolsList.mockResolvedValue({
+    success: true,
+    data: [{ id: 'p1', name: 'メイン', slug: 'main', isMain: true, updatedAt: '2026-10-01T00:00:00Z', confirmationRevision: 1 }],
+  })
+  fx.accountsList.mockResolvedValue({ success: true, data: [{ id: 'm1', lineAccountId: 'acc-1' }] })
+  fx.accountsAdd.mockResolvedValue({ success: true, data: {} })
+})
+
+afterEach(cleanup)
+
+describe('新規プール作成の送信失敗', () => {
+  it('APIが例外を投げても送信中のまま固まらず、生の例外を出さずに失敗を伝えて遷移しない', async () => {
+    fx.poolsCreate.mockRejectedValueOnce(new ApiError(500, 'raw_internal_exception'))
+    render(React.createElement(PoolCreateV8))
+    await screen.findByText('本店')
+    fireEvent.change(screen.getByRole('textbox', { name: /プール名/ }), { target: { value: '渋谷エリア' } })
+    fireEvent.change(screen.getByRole('textbox', { name: /URLに使う名前/ }), { target: { value: 'shibuya' } })
+    const submit = screen.getByRole('button', { name: /保存してURLを発行/ }) as HTMLButtonElement
+    fireEvent.click(submit)
+    await waitFor(() => expect(submit.disabled).toBe(false))
+    expect(document.body.textContent).not.toContain('raw_internal_exception')
+    expect(document.body.textContent).toContain('もう一度お試しください')
+    expect(fx.routerPush).not.toHaveBeenCalled()
   })
 
-  it('400系の理由はAPIの言葉、403・5xxは運用の言葉で出す（WRITE-01）', () => {
-    expect(CREATE).toContain('createPageErrorMessage(e)')
-    expect(readRawFileSync(new URL('../../components/shared/create-page.tsx', import.meta.url), 'utf8')).toContain('return describeSaveFailure(error)')
-    const body = fnBody(CREATE, 'const save = async (event?: FormEvent)')
-    expect(body, '生の例外文をそのまま出している')
-      .not.toMatch(/setError\(\s*(err\.message|String\(err\)|err\s*\))/s)
-  })
+  it('400系のAPIエラーは利用者に伝わる理由を出し、success:false でも遷移しない', async () => {
+    fx.poolsCreate.mockRejectedValueOnce(new ApiError(400, '同じURL名がすでに使われています'))
+    render(React.createElement(PoolCreateV8))
+    await screen.findByText('本店')
+    fireEvent.change(screen.getByRole('textbox', { name: /プール名/ }), { target: { value: '渋谷エリア' } })
+    fireEvent.change(screen.getByRole('textbox', { name: /URLに使う名前/ }), { target: { value: 'shibuya' } })
+    fireEvent.click(screen.getByRole('button', { name: /保存してURLを発行/ }))
+    expect(await screen.findByText('同じURL名がすでに使われています')).toBeTruthy()
+    expect(fx.routerPush).not.toHaveBeenCalled()
 
-  it('APIの返事(success:false)と画面の失敗表示を従来どおり分ける', () => {
-    const body = fnBody(CREATE, 'const save = async (event?: FormEvent)')
-    expect(body).toContain('if (!res.success) throw new Error(res.error)')
-    expect(body.indexOf('router.push(')).toBeGreaterThan(body.indexOf('throw new Error(res.error)'))
-    expect(body).toContain('setError(createPageErrorMessage(e))')
+    fx.poolsCreate.mockResolvedValueOnce({ success: false, error: '保存に失敗しました' })
+    fireEvent.click(screen.getByRole('button', { name: /保存してURLを発行/ }))
+    await waitFor(() => expect(fx.poolsCreate).toHaveBeenCalledTimes(2))
+    expect(await screen.findByText('保存に失敗しました')).toBeTruthy()
+    expect(fx.routerPush).not.toHaveBeenCalled()
   })
 })
 
-describe('プール所属アカウントの読み込み・追加 (#1058)', () => {
-  it('一覧の読み直しに失敗したら握りつぶさず、行の下へ出す', () => {
-    const body = fnBody(PAGE, 'const reload = useCallback(async (options?: { force?: boolean })')
-    expect(body, '読み直しをtryで囲んでいない').toMatch(/try\s*\{[\s\S]*await api\.pools\.accounts\.list/)
-    expect(body, '失敗を受けていない').toContain('} catch {')
-    expect(body, '失敗を画面に出していない').toContain('setListError(')
-    expect(PAGE).toContain('{listError ? (')
-    // 取れなかったのに「所属アカウントなし」と見せない
-    expect(PAGE).toContain('members.length === 0 && !listError')
+describe('プール所属アカウントの読み込み・追加失敗', () => {
+  it('所属一覧の取得失敗は「所属アカウントなし」と見せず、失敗の案内を出す', async () => {
+    fx.accountsList.mockRejectedValueOnce(new Error('network_down'))
+    render(React.createElement(PoolsV8))
+    await screen.findByText(/所属アカウントを読み込めませんでした/)
+    expect(screen.queryByText('所属アカウントなし')).toBeNull()
+    expect(document.body.textContent).not.toContain('network_down')
   })
 
-  it('追加に失敗したら静かに無視せず、理由を画面へ出す', () => {
-    const body = fnBody(PAGE, 'const onAdd = async (lineAccountId: string)')
-    expect(body, '返事を確かめていない').toContain('if (!res.success) throw new Error(res.error)')
-    expect(body, '失敗を受けていない').toContain('} catch {')
-    expect(body, '失敗を画面に出していない').toContain('setListError(')
-    expect(body, '生のAPIエラーをそのまま出している')
-      .not.toMatch(/setListError\(\s*(res\.error|String\(|e\b)/)
-  })
-
-  it('選択からの呼び出しもPromiseを宙に浮かせない', () => {
-    // 選び欄は共通 Select。onChange は値そのものを受け取る。
-    expect(PAGE).toContain('void onAdd(a.id)')
+  it('アカウント追加が失敗したら生のAPIエラーを出さず運用の言葉で案内する', async () => {
+    fx.accountsAdd.mockResolvedValueOnce({ success: false, error: 'raw_add_error' })
+    render(React.createElement(PoolsV8))
+    await screen.findByText('本店')
+    fireEvent.click(screen.getByRole('button', { name: /アカウントを追加/ }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: '渋谷店' }))
+    await screen.findByText(/このアカウントをプールに追加できませんでした/)
+    expect(document.body.textContent).not.toContain('raw_add_error')
   })
 })

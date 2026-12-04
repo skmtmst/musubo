@@ -50,7 +50,7 @@ export interface AffiliateShellContext {
   narrow: boolean
   accountId: string | null
   counts: AffiliateTabCounts
-  /** 読み直したタブが件数を載せ直す。null で消す。 */
+  /** タブ側で再取得した件数をタブ表示へ反映する。null でクリアする。 */
   setCount: (key: AffiliateTabKey, text: string | null) => void
   /** 停止前の確認などから来る `?affiliate=`。 */
   focusAffiliateId: string | null
@@ -96,8 +96,8 @@ export function ViewerBand() {
 
 /**
  * 作るボタンは各タブで素の Button（variant="primary"）を直接渡す。ラッパーで
- * 包むと題の右の自動整列が主ボタンを見分けられず、副ボタンの右に出てしまう。
- * 閲覧のみの人には出さない（2026-10-06 オーナー：押せない形で残さず隠す）。
+ * 包むとヘッダー右の自動整列が主ボタンを判別できず、副ボタンの右に並んでしまうため。
+ * 閲覧のみの権限では無効ボタンとして残さず非表示にする。
  */
 
 export interface AffiliateFrameProps {

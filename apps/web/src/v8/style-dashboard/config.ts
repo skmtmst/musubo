@@ -106,7 +106,7 @@ export const STYLE_CONFIG: Record<IndustryStyle, StyleConfig> = {
 
 export const TAB_KEYS: DashboardTab[] = ['main', 'bookings', 'people', 'analytics']
 
-/** URL の ?tab= の値（日本語の名前は URL に出さない）。 */
+/** URL の ?tab= の値（日本語の名称は URL に出さない）。 */
 export const TAB_PARAM: Record<DashboardTab, string> = { main: 'today', bookings: 'bookings', people: 'people', analytics: 'analytics' }
 
 export function tabFromParam(value: string | null): DashboardTab {

@@ -59,7 +59,7 @@ function ChatsPageInner({ channel, emailInboxEnabled, sharedEmailEnabled, storeE
   const router = useRouter()
 
   const params = useSearchParams()
-  // URLが指す保存検索のID。再読込・URL共有からの復元元(N-021)。
+  // URLが指す保存検索のID。再読込・URL共有からの復元元。
   const savedViewParam = (params.get(SAVED_VIEW_URL_KEY) ?? '').trim()
 
   const { selectedAccountId, loading: accountsLoading } = useAccount()
@@ -156,12 +156,11 @@ function ChatsPageInner({ channel, emailInboxEnabled, sharedEmailEnabled, storeE
 
   // Send mode: 'enter' = Enter sends, Shift+Enter = newline; 'shift-enter' = reverse
   /*
-   * 送信キーの初期値は Shift + Enter。**選び直せる。**
+   * 送信キーの初期値は Shift + Enter（設定で切り替え可能）。
    *
-   * Enter 単体だと、書きかけで改行しようとして送ってしまう。取り消せない
-   * ものが相手へ飛ぶので、既定は事故の起きにくい方にする。
-   * 一度選ぶと chat.sendMode に残り、次からはその設定が使われる。
-   * メール側（email-thread.tsx）も同じ置き場・同じ既定。
+   * Enter 単体だと書きかけの改行操作で取り消せない送信が起きてしまうため、
+   * 誤送信の起きにくい方を既定にする。一度選ぶと chat.sendMode に保存される。
+   * メール側（email-thread.tsx）も同じ保存キー・同じ既定値に揃える。
    */
   const [sendMode, setSendMode] = useState<'enter' | 'shift-enter'>('shift-enter')
 
@@ -169,7 +168,7 @@ function ChatsPageInner({ channel, emailInboxEnabled, sharedEmailEnabled, storeE
 
   const [sending, setSending] = useState(false)
 
-  // N-025: 引用返信。会話の中の1件を引用して返す。
+  // 引用返信の対象メッセージ。会話の中の1件を引用して返す。
   const [quotedMessage, setQuotedMessage] = useState<ChatDetailMessage | null>(null)
 
   /* 訂正：送ったあとは取り消せない。間違えた吹き出しの［訂正を送る］から、見本の文と引用を入れて人が送る。 */
@@ -193,7 +192,7 @@ function ChatsPageInner({ channel, emailInboxEnabled, sharedEmailEnabled, storeE
   const tokenNames = useInsertTokenNames(selectedAccountId)
 
   // 会話を素早く切り替えたとき、前の会話の遅い応答で現在の詳細を
-  // 上書きしない。注目操作が別の友だちへ向く事故もここで防ぐ。
+  // 上書きしない。注目操作が別の友だちへ向く取り違えもここで防ぐ。
   const detailRequestIdRef = useRef(0)
 
   const detailAccountRef = useRef(selectedAccountId)
@@ -201,8 +200,7 @@ function ChatsPageInner({ channel, emailInboxEnabled, sharedEmailEnabled, storeE
   /*
    * いま画面で開いている会話ID。通信の応答が「どの会話へ向けたものか」を
    * 照合するために描画のたびに同期する（listFilterKeyRef と同じ型）。
-   * 切替後に届いた古い応答の履歴マージ・入力欄クリア・予約一覧反映を
-   * 止める(#962 F03/F06/F07)。
+   * 切替後に届いた古い応答の履歴マージ・入力欄クリア・予約一覧反映を止める。
    */
   const selectedChatIdRef = useRef<string | null>(selectedChatId)
 
@@ -504,10 +502,9 @@ function ChatsPageInner({ channel, emailInboxEnabled, sharedEmailEnabled, storeE
     } catch (reason) {
       saveErrors.capture(reason)
       /*
-        **失敗の種類で言い分ける。** fetchApi は !ok を ApiError として投げる
-        ので、409(同名の競合)も403(権限)も通信障害もここへ来る。全部を
-        「時間を置いて」と言うと、名前を変えれば直る競合まで待たせてしまう
-        (N-027)。文言は運用者向けに作り、APIの内部文言は素通ししない。
+        **失敗の種類で言い分ける。** fetchApi は !ok を ApiError として投げるため、
+        409(同名の競合)・403(権限)・通信障害を区別して案内する。
+        文言は運用者向けに作り、APIの内部文言は素通ししない。
       */
       const message = savedViewFailureMessage(reason)
       setSavedViewError(message)
@@ -524,7 +521,7 @@ function ChatsPageInner({ channel, emailInboxEnabled, sharedEmailEnabled, storeE
     setQuickFilter('all')
     setAssigneeFilter('all')
     setUnreadOnly(false)
-    // 手動で解除したので、URLの保存検索IDも外す(N-021)。
+    // 手動で解除したため、URLの保存検索IDもクリアする。
     dropSavedViewParam()
   }
   const { inlineInfoPanel, narrowDesktop, panesRef, showFriendInfo, setShowFriendInfo, customerPanelRef } = useInboxPanel()
@@ -588,7 +585,7 @@ function ChatsPageInner({ channel, emailInboxEnabled, sharedEmailEnabled, storeE
     setNarrowList(false)
     if (narrowDesktop) { if (narrowMode === 'list') narrowFocus.current = 'back'; setShowFriendInfo(true) }
     // 手選びはURL指定を上書きする。古い案内とURL状態を残さない。
-    // friend / thread を残すと、再読込で手選び前の会話へ戻る(#673)。
+    // friend / thread を残すと、再読込で手選び前の会話へ戻ってしまうため消す。
     // 世代も進める。進めないと、走っている友だち照会が後から
     // 手で選んだ会話を上書きする。
     deepLinkRequestIdRef.current += 1
@@ -604,7 +601,7 @@ function ChatsPageInner({ channel, emailInboxEnabled, sharedEmailEnabled, storeE
     }
     setSelectedInstagram(null)
     setSelectedChatId(chatId)
-    // friend は外すが、一覧条件の savedView は残す(N-021)。
+    // friend パラメータは消すが、一覧条件の savedView は維持する。
     clearConversationParams()
     // 既読はログイン中の担当者だけに反映する。対応状況は変えない。
     setChats((prev) => prev.map((chat) => (
@@ -614,25 +611,20 @@ function ChatsPageInner({ channel, emailInboxEnabled, sharedEmailEnabled, storeE
       // 会話を開く処理は止めない。次の一覧取得で正しい未読へ戻る。
     })
     /*
-     * 開いていたメールを外す。
-     *
-     * 右側は「メールが選ばれていたらメール」を先に見るので、ここで
-     * 外さないと、LINEのトークを選んでも前のメールが出たままになる。
-     * メールを一度開くと、以後どのトークも開けなくなっていた。
-     * メール側は逆にLINEの選択を外していたので、片側だけ抜けていた。
+     * 開いていたメール選択をクリアする。
+     * 右ペインはメール選択を優先して描画するため、LINE会話を選んだときに
+     * クリアしないとメール表示が残り続ける（メール側も逆にLINE選択をクリアして対称にする）。
      */
     setSelectedEmail(null)
-    // 下書きは会話ごとの預かりに移した(#962 F06)。ここで消すと、
-    // 切り替えただけで書きかけが消える。預け・戻しは上の効果が担う。
+    // 下書きは会話ごとの預かりで管理しているため、ここで消さず切替時の退避・復元に任せる。
   }
 
-  // メールの行（一覧）と中央の行き先（ID27）で共用する開き方。既読はそのメールが届いた経路の口へだけ知らせる。
+  // メールの行（一覧）と中央の行き先で共用する開き方。既読はそのメールが届いた経路の口へだけ知らせる。
   const handleSelectEmail = (ref: EmailRef) => {
     setNarrowList(false)
     if (narrowDesktop) { if (narrowMode === 'list') narrowFocus.current = 'back'; setShowFriendInfo(true) }
-    // LINEの選択を外す。両方開いていると中央に何を
-    // 出すのか決まらない。URL指定の案内とURL状態も外す。
-    // friend を残すと、再読込で古いLINE会話へ戻る(#673)。
+    // LINEの選択をクリアする。両方開いていると中央に表示対象が定まらないため。
+    // URL指定の案内とURL状態も消し、再読込で古いLINE会話へ戻らないようにする。
     deepLinkRequestIdRef.current += 1
     deepLinkIdRef.current = null
     setDeepLinkNotice('')
@@ -938,7 +930,7 @@ function ChatsPageInner({ channel, emailInboxEnabled, sharedEmailEnabled, storeE
           showSchedulePanel, scheduledSends, handleSendMessage, scheduleInput, setScheduleInput,
           handleScheduleSend, error, scheduledSendsFailed, loadScheduledSends, handleReschedule,
           handleCancelScheduled, showTemplatePicker, setPendingPack, pendingPack, handleSendPack,
-          imagePreviewOpen, sendError, pendingMessages, slaEnabled, chats, emailItems: allEmailItems, onOpenAttentionTarget: openAttentionTarget,
+          imagePreviewOpen, sendError, pendingMessages, slaEnabled, chats, emailItems: allEmailItems, hasMoreChats, hasMoreEmails, onOpenAttentionTarget: openAttentionTarget,
           // 未選択の中央の件数は LINE の対応状況・期限の数。Instagram のタブでは出さない（別の媒体の数を混ぜない）。
           quickCountsNow: socialChannel === 'instagram' ? null : quickCountsNow,
           statusCountsNow: socialChannel === 'instagram' ? null : statusCountsNow,

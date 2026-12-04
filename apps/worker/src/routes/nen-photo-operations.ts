@@ -1,3 +1,4 @@
+import { photoSafetyAllowed } from '../services/photo-safety-state.js';
 import { logger } from '@line-crm/shared/server';
 import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
 import { Hono, type Context, type Next } from 'hono';
@@ -399,7 +400,7 @@ nenPhotoOperations.post(
     if (approveTargets.length > 0) {
       for (const target of approveTargets) {
         const scan = await getFileScanBySubject(c.env.DB, 'photo', target.photoId);
-        if (!scan || scan.status !== 'clean') {
+        if (!await photoSafetyAllowed(c.env.DB, target.photoId, lineAccountId)) {
           const message = !scan || scan.status === 'pending'
             ? '確かめ終わっていない写真があるため一括採用できません'
             : '確認のため採用できない写真があるため一括採用できません';

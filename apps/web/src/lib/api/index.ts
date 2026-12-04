@@ -108,6 +108,7 @@ export const api = {
   scenarios: scenariosMethods.scenarios,
   broadcasts: broadcastsMethods.broadcasts,
   broadcastMessageAssets: broadcastsMethods.broadcastMessageAssets,
+  coupons: broadcastsMethods.coupons,
   segments: broadcastsMethods.segments,
   accountSettings: settingsMethods.accountSettings,
   users: accessMethods.users,
@@ -353,6 +354,8 @@ export type {
   BroadcastSavedView,
   BroadcastAssetKind,
   BroadcastMessageAsset,
+  CouponRedemption,
+  CouponStats,
   BroadcastInsight,
 } from './types/broadcasts'
 export type {
@@ -557,6 +560,7 @@ export type {
   NenCampaignAfterAction,
   NenColumn,
   NenColumnCreateInput,
+  NenColumnUpdateInput,
   NenColumnDeliveryPreview,
   NenPetProfile,
   NenUnavailableMetric,
@@ -588,6 +592,13 @@ export type {
   PhotoDerivatives,
   PhotoBulkDecision,
   PhotoBulkReviewResult,
+  PhotoSafetyStatus,
+  PhotoSafetyEvent,
+  PhotoSafetyHistory,
+  PhotoSafetyQueue,
+  PhotoSafetyQueueItem,
+  PhotoSafetyScanStatus,
+  PhotoSafetyResult,
 } from './types/nen-photos'
 export type { AdPlatform, AdConversionLog } from './types/ads'
 export type {

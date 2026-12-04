@@ -78,6 +78,8 @@ const STAFF_API_PERMISSION_OVERRIDES: Array<[RegExp, string]> = [
   // /api/accounts 全体ではなくこの配下だけを対象にする。
   [/^\/api\/accounts\/health-summary(?:\/|$)/, '/health'],
   [/^\/api\/accounts\/[^/]+\/health(?:\/|$)/, '/health'],
+  [/^\/api\/nen-members\/photos\/[^/]+\/safety\/(?:recheck|decision|history|interrupt|preview)(?:\/|$)/, 'photo.publication.manage'],
+  [/^\/api\/nen-members\/photos\/safety$/, 'photo.publication.manage'],
   [/^\/api\/nen-members\/photos\/decisions\/bulk(?:\/|$)/, 'photo.submission.bulk_review'],
   [/^\/api\/nen-members\/photos\/(?:original-download\/[^/]+|[^/]+\/original-download)(?:\/|$)/, 'photo.original.download'],
   [/^\/api\/nen-members\/photos\/[^/]+\/(?:assessments\/re-evaluate|assets\/process|review|notification\/retry)(?:\/|$)/, 'photo.submission.review'],

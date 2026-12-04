@@ -15,9 +15,8 @@ export type ScenarioStepProblem = {
 /** 質問・直書き・テンプレートを別々に検査し、入力は書き換えない。 */
 export function validateScenarioStep(stepForm: StepFormState, kindState: MessageKindState, deliveryMode: DeliveryMode): ScenarioStepProblem | null {
     /*
-     * SCENARIO-21: 質問・直接入力・テンプレートはそれぞれ独立して検査する。
-     * 以前は質問がある通も else に流れてテンプレート必須判定にかかり、
-     * 直接作った質問が保存できなかった。
+     * 質問・直接入力・テンプレートはそれぞれ独立して検査する。
+     * 質問がある通をテンプレート必須判定に流さず、直接作成した質問を保存できるようにする。
      */
     if (stepForm.question) {
       if (!stepForm.question.text.trim()) {
@@ -41,7 +40,7 @@ export function validateScenarioStep(stepForm: StepFormState, kindState: Message
         return { field: 'question', message: `選択肢${deadIndex + 1}はURLなどを開くだけの挙動のため、設定されている${dead.join('・')}は実行されません。設定を消すか、挙動を「何もしない」に変えてください。` }
       }
       /*
-       * R214: 行き先（URL・電話・メール）の形を見る。not-a-url のような
+       * 行き先（URL・電話・メール）の形を見る。not-a-url のような
        * 値でも保存できると、設定済みに見えて実際は開けない通になる。
        * 下書きでも通さず、その場で直せるよう選択肢番号で名指しする。
        */
@@ -53,7 +52,7 @@ export function validateScenarioStep(stepForm: StepFormState, kindState: Message
       // 直接入力モード: messageContent 必須 + Flex/画像 は JSON parse 検証
       if (!stepForm.messageContent.trim()) {
         /*
-         * R234: 専用欄（音声・スタンプなど）で「入っているが送れない」値の
+         * 専用欄（音声・スタンプなど）で「入っているが送れない」値の
          * ときは、どこが悪いかをはっきり言う。「入力してください」だけだと
          * 空欄と区別がつかず、足しても足しても通らない。
          */
@@ -81,7 +80,7 @@ export function validateScenarioStep(stepForm: StepFormState, kindState: Message
       }
     }
     /*
-     * R235: 時刻指定なのに時刻が空のまま送ると、サーバーが 400 で断る。
+     * 時刻指定なのに時刻が空のまま送ると、サーバーが 400 で断る。
      * 投げる前に時刻の欄へ戻す。時刻の欄の場所（「購読開始から ○日後の
      * ○に配信」）も文に入れ、どこを直すか分かるようにする。
      */
@@ -89,7 +88,7 @@ export function validateScenarioStep(stepForm: StepFormState, kindState: Message
       return { field: 'time', message: '配信する時刻を入力してください（「購読開始から ○日後の ○に配信」の時刻の欄）' }
     }
     /*
-     * R247: 1通の配信条件の不正範囲（上下限の逆転など）は落とさず、
+     * 1通の配信条件の不正範囲（上下限の逆転など）は落とさず、
      * 欄の下で知らせて止める。保存済みの条件は維持する。
      */
     const rangeIssue = findInvalidRangeIssue(stepForm.targetCondition ?? null)

@@ -2,7 +2,7 @@
 import { knownValue } from '@/lib/known-value'
 
 import { useEffect, useState, type ReactNode } from 'react'
-import Link from 'next/link'
+import TextLink from '@/components/shared/text-link'
 import { eventsApi, type EventBookingItem, type EventBookingSummary } from '@/lib/api'
 import { formatDateTime, formatNumber } from '@/lib/format'
 import { parseEventQuestions } from '@/components/events/event-questions-editor'
@@ -136,7 +136,7 @@ function Records({ accountId, eventId, occurrenceId, questionsJson, revision, re
                   </li>)}
                 </ul> : null}
               </span>
-              <span role="cell"><Link href={`/chats?friend=${encodeURIComponent(booking.friend_id)}`}>個別トーク</Link>{renderActions?.(booking)}</span>
+              <span role="cell"><TextLink inline href={`/chats?friend=${encodeURIComponent(booking.friend_id)}`}>個別トーク</TextLink>{renderActions?.(booking)}</span>
             </EventRosterRow>
           })}
         </EventRosterTable>

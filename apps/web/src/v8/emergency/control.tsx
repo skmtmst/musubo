@@ -1,7 +1,7 @@
 'use client'
 
 import { knownValue } from '@/lib/known-value'
-import { japaneseDetailOf } from '@/components/shared/api-error-message'
+import { isForbiddenOrRateLimited, japaneseDetailOf } from '@/components/shared/api-error-message'
 import { useEmergencyTarget } from './control-target'
 import { useRunningVersion } from '@/lib/use-running-version'
 
@@ -147,6 +147,8 @@ const EmergencyControlV8 = (
   const [recordEntry, setRecordEntry] = useState<LogEntryFacts | null>(null)
   const [entries, setEntries] = useState<OperationHistoryEntry[]>([])
   const [historyState, setHistoryState] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [historyErrorCause, setHistoryErrorCause] = useState<unknown>(null)
+  const [historySeq, setHistorySeq] = useState(0)
 
   const [feedback, setFeedback] = useState<Feedback>(null)
   const [needsReload, setNeedsReload] = useState(false)
@@ -276,6 +278,7 @@ const EmergencyControlV8 = (
   useEffect(() => {
     let cancelled = false
     setHistoryState('loading')
+    setHistoryErrorCause(null)
     api.operations.history(HISTORY_FETCH_LIMIT)
       .then((response) => {
         if (cancelled) return
@@ -286,11 +289,14 @@ const EmergencyControlV8 = (
           setHistoryState('error')
         }
       })
-      .catch(() => {
-        if (!cancelled) setHistoryState('error')
+      .catch((caught: unknown) => {
+        if (!cancelled) {
+          setHistoryErrorCause(caught)
+          setHistoryState('error')
+        }
       })
     return () => { cancelled = true }
-  }, [])
+  }, [historySeq])
 
   /* 停止中の incident が確定したら復旧前検査を取り、確認画面へ出す。 */
   const activeIncidentId = control?.activeIncidentId ?? null
@@ -733,7 +739,13 @@ const EmergencyControlV8 = (
           </div>
         ) : historyState === 'error' ? (
           <div className={styles.card} style={{ marginTop: 12 }}>
-            <ListState kind="error" title="記録を読み込めませんでした" description="履歴なしとは扱いません。" />
+            <ListState
+              kind="error"
+              title="記録を読み込めませんでした"
+              description={historyErrorCause && isForbiddenOrRateLimited(historyErrorCause) ? undefined : '履歴なしとは扱いません。'}
+              error={historyErrorCause ?? undefined}
+              onRetry={() => setHistorySeq((n) => n + 1)}
+            />
           </div>
         ) : recordRows.length === 0 ? (
           <div className={styles.card} style={{ marginTop: 12 }}>
@@ -808,7 +820,9 @@ const EmergencyControlV8 = (
             <Button
               type="button"
               variant="danger"
-              onClick={() => void runStop(stepUpMethod === 'password' ? stopPassword : stopCode)}
+              onClick={() => runStop(stepUpMethod === 'password' ? stopPassword : stopCode)}
+              busy={running}
+              busyLabel="緊急停止しています…"
               lockedReason={lockedReason}
               disabled={!canRunStop} title={mutationLocked || running ? '処理中です。' : !canRunStop ? '止める理由、確認の言葉、本人確認を入力してください。' : undefined}
             >

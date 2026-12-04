@@ -1,9 +1,8 @@
+// @vitest-environment happy-dom
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
-import { readUiSource as readFileSync } from '../../../scripts/test-ui-source.mjs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { cleanup, render, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { IdentityCandidateDetail } from '@line-crm/shared'
 import type { IdentityCandidateWithProfiles } from '@/lib/api'
 import IdentityDecisionDialog from './identity-decision-dialog'
@@ -16,11 +15,52 @@ import {
 } from './identity-parts'
 import { IdentityStateBlock } from './identity-state'
 
-const SRC = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
-const read = (path: string) => readFileSync(join(SRC, path), 'utf8')
+const reviewMocks = vi.hoisted(() => ({
+  review: vi.fn(),
+  ecOps: vi.fn(),
+}))
+const stableRouter = { push: vi.fn(), replace: vi.fn() }
+const stableParams = new URLSearchParams()
+const stableAccount = { selectedAccountId: 'acc-1', selectedAccount: { id: 'acc-1', name: '本店' }, accounts: [{ id: 'acc-1', name: '本店' }], loading: false }
 
-const FRIEND_SCREEN = 'app/friends/identity-candidates/page.tsx'
-const EC_SCREEN = 'app/ec-commerce/identity-candidates/page.tsx'
+vi.mock('next/link', () => ({
+  default: ({ children, href, className }: { children: React.ReactNode; href: string; className?: string }) =>
+    React.createElement('a', { href, className }, children),
+}))
+vi.mock('next/navigation', async () => ({
+  ...(await import('@/test-utils/navigation-mock')).navigationMock(),
+  useRouter: () => stableRouter,
+  useSearchParams: () => stableParams,
+  usePathname: () => '/ec-commerce/identity-candidates',
+}))
+vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
+vi.mock('@/contexts/account-context', () => ({ useAccount: () => stableAccount }))
+vi.mock('@/lib/staff-role', async (orig: () => Promise<typeof import('@/lib/staff-role')>) => ({
+  ...(await orig()),
+  useStaffRole: () => 'owner',
+  canManageRole: () => true,
+}))
+vi.mock('@/components/identity/identity-review', async (orig: () => Promise<typeof import('@/components/identity/identity-review')>) => ({
+  ...(await orig()),
+  useIdentityReview: (...args: unknown[]) => reviewMocks.review(...args),
+}))
+vi.mock('@/lib/api', async (orig: () => Promise<typeof import('@/lib/api')>) => {
+  const actual = await orig()
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      ecCommerce: {
+        ...actual.api.ecCommerce,
+        operationIdentityCandidates: reviewMocks.ecOps,
+      },
+    },
+  }
+})
+
+import FriendIdentityCandidatesPage from '@/app/friends/identity-candidates/page'
+import EcIdentityCandidatesPage from '@/app/ec-commerce/identity-candidates/page'
+import { ApiError } from '@/lib/api'
 
 /**
  * 画面確認（`scripts/visual-qa/fixtures.mjs`）が返すのと同じ形。
@@ -217,32 +257,64 @@ describe('判定窓', () => {
   })
 })
 
-describe('2画面が同じ部品で組まれている', () => {
-  const friend = read(FRIEND_SCREEN)
-  const ec = read(EC_SCREEN)
-
-  it('V8は同じ判定の読み口・状態部品を使い、ECの候補部品は維持する', () => {
-    expect(friend).toContain('IdentityStateBlock')
-    expect(friend).toContain('useIdentityReview')
-    for (const source of [ec]) {
-      expect(source).toContain('IdentityStateBlock')
-      expect(source).toContain('IdentityDecisionDialog')
-      expect(source).toContain('IdentityEvidenceList')
-      expect(source).toContain('IdentityImpactList')
-      expect(source).toContain('IdentitySubjectCard')
-      expect(source).toContain('useIdentityReview')
-    }
+describe('友だち照合・EC会員照合の実描画と状態分岐', () => {
+  const makeReview = (overrides?: Record<string, unknown>) => ({
+    state: 'ready' as const,
+    failure: null,
+    items: [{ ...CANDIDATE, leftLabel: '田中 はなこ', rightLabel: '田中 花子', evidenceSummary: ['メールアドレスが一致'], impactSummary: [] }],
+    selected: CANDIDATE,
+    selectedId: CANDIDATE.id,
+    select: vi.fn(),
+    reload: vi.fn(),
+    statusFilter: 'pending',
+    setStatusFilter: vi.fn(),
+    counts: { pending: 1, merged: 0, dismissed: 0, deferred: 0 },
+    decide: vi.fn(),
+    undo: vi.fn(),
+    busy: false,
+    actionError: '',
+    ...overrides,
   })
 
-  it('それぞれの種類だけを読む', () => {
-    expect(friend).toContain("useIdentityReview('friend_duplicate')")
-    expect(ec).toContain("useIdentityReview('ec_member', { lineAccountId: selectedAccountId })")
+  beforeEach(() => {
+    reviewMocks.review.mockReturnValue(makeReview())
+    reviewMocks.ecOps.mockResolvedValue({
+      success: true,
+      data: {
+        summary: { autoLinked: 5, candidates: 1, unlinked: 2, unlinkedRevenue: 12000 },
+        items: [],
+      },
+    })
   })
 
-  it('中身は「通常」のときだけ描く', () => {
-    // 失敗・権限不足のときに候補の名前やマスク値が断片で見えないこと。
-    expect(friend).toContain("review.state === 'ready'")
-    expect(ec).toContain("review.state !== 'ready'")
-    expect(ec).toContain("if (pageState !== 'ready')")
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  it('友だち照合画面はfriend_duplicateを読み、失敗時は候補を描かず状態部品を出す', () => {
+    reviewMocks.review.mockReturnValue(makeReview({
+      state: 'error',
+      failure: { kind: 'error', title: '本人照合の候補を表示できませんでした', description: '読み直してください。' },
+    }))
+    const { container } = render(<FriendIdentityCandidatesPage />)
+    expect(reviewMocks.review).toHaveBeenCalledWith('friend_duplicate')
+    expect(container.querySelector('[data-list-state="error"]')).not.toBeNull()
+    expect(container.textContent).not.toContain('ta***@example.jp')
+  })
+
+  it('EC会員照合画面はec_memberと選択アカウントを読み、運用集計の失敗・403でも候補を残す', async () => {
+    reviewMocks.ecOps.mockRejectedValue(new ApiError(500, 'unavailable'))
+    render(<EcIdentityCandidatesPage />)
+    expect(reviewMocks.review).toHaveBeenCalledWith('ec_member', { lineAccountId: 'acc-1' })
+    await waitFor(() => expect(document.body.textContent).toContain('読み込めませんでした'))
+    expect(document.body.textContent).toContain('メールアドレスが一致')
+    expect(document.body.textContent).toContain('結びついていない —')
+    cleanup()
+
+    reviewMocks.ecOps.mockRejectedValue(new ApiError(403, 'forbidden'))
+    render(<EcIdentityCandidatesPage />)
+    await waitFor(() => expect(document.body.textContent).toContain('表示する権限がありません'))
+    expect(document.body.textContent).toContain('メールアドレスが一致')
   })
 })

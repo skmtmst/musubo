@@ -136,7 +136,7 @@ function useEmailSourceList({ source, accountId, enabled, filters, listKey, page
         })
         /*
          * 続きの読み込みの間に既読があったら、口が「続きなし」と返しても、戻した位置を少なくとも一度読み直す。
-         * 手前へ戻して読み直したページが重なった行だけなら、続けて次を読む（押したのに何も増えない、を出さない）。
+         * 手前へ戻して再取得したページが重なった行だけなら、続けて次を読む（押したのに何も増えない、を出さない）。
          */
         const mustReread = append && readsDuring > 0
         const onlyOverlap = append && fresh.length === 0 && overlap > 0 && page.hasMore

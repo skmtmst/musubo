@@ -450,6 +450,7 @@ export default function DashboardV8({ usageStyle, accountStyle = usageStyle ?? '
       {firstRunPopup.open && onboardingSummary ? (
         <FirstRunPopup
           summary={onboardingSummary}
+          style={setup.data?.state.style ?? accountStyle}
           onStartGuide={() => { firstRunPopup.close(); start.guide.start() }}
           onClose={firstRunPopup.close}
           styleEntry={<StyleChangeInline state={setup.data?.state} error={setup.error} onRetry={setup.reload} />}

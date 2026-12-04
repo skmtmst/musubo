@@ -121,3 +121,19 @@ it('予定の開始日が空なら登録せず、開始日の欄に理由を出�
   expect(screen.getByText('開始日を入れてください')).toBeTruthy()
   expect(document.activeElement).toBe(document.getElementById('sc-date'))
 })
+
+it('行の予定削除ボタンを連続で押しても1回しか削除要求を送らない', async () => {
+  let resolveDelete!: (value: unknown) => void
+  scheduleState.rows = [
+    { id: 's1', effectiveFrom: '2026-11-10T09:00:00+09:00', value: '11時', appliedAt: null },
+    { id: 's2', effectiveFrom: '2026-11-11T09:00:00+09:00', value: '12時', appliedAt: null },
+  ]
+  scheduleState.remove.mockImplementationOnce(() => new Promise((resolve) => { resolveDelete = resolve }))
+  render(<Editor />)
+  const [removeButton] = await screen.findAllByRole('button', { name: /からの予定を消す/ })
+  fireEvent.click(removeButton)
+  fireEvent.click(removeButton)
+  expect(scheduleState.remove).toHaveBeenCalledTimes(1)
+  expect(removeButton.hasAttribute('disabled')).toBe(true)
+  await act(async () => { resolveDelete({ success: true }) })
+})

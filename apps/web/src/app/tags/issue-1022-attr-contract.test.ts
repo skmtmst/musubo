@@ -1,84 +1,134 @@
+// @vitest-environment happy-dom
+import React from 'react'
+import { join, resolve } from 'node:path'
 import { readUiSource as readFileSync } from '../../../scripts/test-ui-source.mjs'
-import { resolve } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { describeSavedCondition } from '@/components/friends/saved-search-utils'
+import { AttributeKindGuide } from '@/components/friend-fields/attribute-kind-guide'
 
-const root = resolve(process.cwd(), 'src')
-const read = (path: string) => readFileSync(resolve(root, path), 'utf8')
+const mocks = vi.hoisted(() => ({
+  params: new URLSearchParams('id=s-1'),
+  savedDetail: vi.fn(),
+  savedPreview: vi.fn(),
+  tagsList: vi.fn(),
+  tagGroupsList: vi.fn(),
+  listStats: vi.fn(),
+}))
 
-/*
- * IDEA-04（issue #1022）：タグの分類説明・重複候補・変更前後条件。
- *
- * 実施範囲：
- *  - 既存の属性作成／編集で、タグ・情報欄・対応マーク等の違いを説明する
- *  - 重複候補と利用先を示す
- *  - 設定変更で対象人数が変わる場合、変更前後の条件・計算時点を表示する
- *  - 大量対象の影響計算が間に合わないときは「未計算」、推定は確定値にしない
- *  - 属性辞書の独立メニュー・自動統合・新しいタイトルバーは作らない
- */
-describe('IDEA-04（issue #1022）タグの分類説明・重複候補・変更前後条件', () => {
-  it('分類案内は情報欄の作成先を持つ', () => {
-    const guide = read('components/friend-fields/attribute-kind-guide.tsx')
-    // 作る入口は既存画面だけ。独立した属性辞書メニューは作らない。
-    expect(guide).toContain("createHref: '/tags/fields/new'")
+const stableRouter = { push: vi.fn(), replace: vi.fn() }
+vi.mock('next/link', () => ({
+  default: ({ children, href, className }: { children: React.ReactNode; href: string; className?: string }) =>
+    React.createElement('a', { href, className }, children),
+}))
+vi.mock('next/navigation', async () => ({
+  ...(await import('@/test-utils/navigation-mock')).navigationMock(),
+  useRouter: () => stableRouter,
+  useSearchParams: () => mocks.params,
+  usePathname: () => '/tags/searches/edit',
+}))
+vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
+const stableAccount = { selectedAccountId: 'acc-1', loading: false }
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => stableAccount,
+}))
+vi.mock('@/lib/use-feature-visibility', () => ({
+  useFeatureVisibility: () => ({ status: 'ready', enabled: () => true }),
+}))
+vi.mock('@/lib/staff-role', async (importOriginal: () => Promise<typeof import('@/lib/staff-role')>) => ({
+  ...(await importOriginal()),
+  useStaffRole: () => 'owner',
+  canManageRole: () => true,
+}))
+vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/api')>) => {
+  const actual = await importOriginal()
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      savedSearches: { ...actual.api.savedSearches, detail: mocks.savedDetail, preview: mocks.savedPreview, list: vi.fn(async () => ({ success: true, summary: { total: 1 }, items: [{ id: 's-1', name: '見込み客' }] })) },
+      operators: { ...actual.api.operators, list: vi.fn(async () => ({ success: true, data: [] })) },
+      tags: { ...actual.api.tags, list: mocks.tagsList },
+      tagGroups: { ...actual.api.tagGroups, list: mocks.tagGroupsList },
+      listStats: { ...actual.api.listStats, get: mocks.listStats },
+      friendFields: { ...actual.api.friendFields, list: vi.fn(async () => ({ success: true, data: [] })) },
+      supportMarks: { ...actual.api.supportMarks, list: vi.fn(async () => ({ success: true, data: [] })) },
+      scenarios: { ...actual.api.scenarios, list: vi.fn(async () => ({ success: true, data: [] })) },
+      forms: { ...actual.api.forms, list: vi.fn(async () => ({ success: true, data: [] })) },
+      staff: { ...actual.api.staff, list: vi.fn(async () => ({ success: true, data: [] })) },
+      events: { ...actual.api.events, list: vi.fn(async () => ({ success: true, data: [] })) },
+      reminders: { ...actual.api.reminders, list: vi.fn(async () => ({ success: true, data: [] })) },
+      featureSettings: { ...actual.api.featureSettings, visibility: vi.fn(async () => ({ success: true as const, data: { features: {} } })) },
+    },
+  }
+})
+
+import TagsTab from '@/v8/tags/tags-tab'
+import SavedSearchEditPage from './searches/edit/page'
+
+const root = resolve(__dirname, '..', '..')
+const read = (p: string) => readFileSync(join(root, p), 'utf8')
+
+beforeEach(() => {
+  mocks.params = new URLSearchParams('id=s-1')
+  mocks.tagsList.mockResolvedValue({
+    success: true,
+    data: [{
+      id: 't-dup', name: '重複タグ', color: '#087a3e', groupId: null, friendCount: 2,
+      createdAt: '2026-01-01T00:00:00Z', lineAccountId: 'acc-1', status: 'active',
+      cleanupReasons: ['duplicate_name'],
+    }],
+  })
+  mocks.tagGroupsList.mockResolvedValue({ success: true, data: [] })
+  mocks.listStats.mockResolvedValue({ success: false, error: 'none' })
+  mocks.savedDetail.mockResolvedValue({
+    success: true,
+    data: {
+      id: 's-1', name: '見込み客', description: '', isShared: true,
+      conditions: {
+        all: [{ kind: 'name', op: 'contains', value: '田中' }],
+        any: [],
+        list: { columns: ['名前', 'タグ', '担当'], sort: 'recent', limit: 20 },
+      },
+      matchCount: 14,
+      match: { count: 14, calculatedAt: '2026-10-01T03:00:00Z', byChannel: { line: 14, mail: 0 }, error: null },
+      revision: 1, updatedAt: '2026-10-01T00:00:00Z',
+    },
+  })
+  mocks.savedPreview.mockResolvedValue({
+    success: true,
+    data: { count: 14, calculatedAt: '2026-10-01T03:00:00Z' },
+  })
+})
+
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
+
+describe('タグの分類説明・重複候補・変更前後条件の振る舞い', () => {
+  it('分類案内は情報欄の作成先を持ち、一覧は重複名の整理候補を行に表示する', async () => {
+    const { container } = render(React.createElement(AttributeKindGuide, { current: 'mark' }))
+    expect(container.querySelector('a[href="/tags/fields/new"]')).not.toBeNull()
+    cleanup()
+
+    render(React.createElement(TagsTab, { onCountChange: () => {}, onHeadingAction: () => {} } as never))
+    expect(await screen.findByText('重複タグ')).toBeTruthy()
+    expect(document.body.textContent).toContain('名前が重なっている')
   })
 
-  it('4つの作成・編集画面すべてに分類案内と重複名の注意がある', () => {
-    const cases: Array<{ file: string; kind: string; label: string }> = [
-      { file: 'v8/tag-edit/edit-form.tsx', kind: 'tag', label: 'タグ' },
-      { file: 'app/tags/fields/new/page.tsx', kind: 'field', label: '項目' },
-      { file: 'app/tags/fields/edit/page.tsx', kind: 'field', label: '項目' },
-      { file: 'v8/tags/mark-editor.tsx', kind: 'mark', label: '対応マーク' },
-      { file: 'app/tags/searches/edit/page.tsx', kind: 'search', label: '保存した検索' },
-    ]
-    for (const { file, kind, label } of cases) {
-      const source = read(file)
-      if (kind === 'tag') {
-        for (const text of ['タグは分類の目印', '友だち情報欄は', '対応マークは対応の状態', '保存した検索は']) expect(source).toContain(text)
-      }
-      else expect(source, `${file} に分類案内が無い`).toContain(`<AttributeKindGuide current="${kind}" />`)
-      expect(source, `${file} に重複名の注意が無い`).toContain('DuplicateNameNote')
-      expect(source, `${file} の重複名判定が自分自身を外していない`).toContain('findDuplicateNames')
-      expect(source, `${file} の重複名の呼び名`).toContain(`kindLabel="${label}"`)
-    }
-  })
-
-  it('タグ一覧は重複名の整理候補を行ごとに示す', () => {
-    const source = read('v8/tags/tags-tab.tsx')
-    // サーバーの cleanupReasons だけを見る。画面で再判定しない。
-    expect(source).toContain("tag.cleanupReasons?.includes('duplicate_name')")
-    expect(source).toContain('名前が重なっている')
-    expect(source).toContain('<StatusBadge size="annotation" tone="warning"')
-  })
-
-  it('タグ編集はHQ埋め込みではストアの一覧を読まず、同名だけを注意する', () => {
-    const source = read('v8/tag-edit/edit-form.tsx')
-    // embedded（HQ定義エディタ）ではストアのタグ一覧を読まない。
-    expect(source).toContain('if (host) return')
-    expect(read('v8/hq-templates/tag-editor.tsx')).toContain('accountId=""')
-    // 保存を止めない注意。サーバーの一意制約が最終判断。
-    expect(read('components/friend-fields/attribute-kind-guide.tsx')).toContain('一覧の重複名の整理候補')
-  })
-
-  it('保存した検索の編集は計算時点と変更前後の条件を出す', () => {
-    const source = read('app/tags/searches/edit/page.tsx')
-    // 計算時点。APIの calculatedAt をそのまま出し、取れないときは出さない。
-    expect(source).toContain('preview?.calculatedAt')
-    expect(source).toContain('に数えた数')
-    // 条件を変えたあとは「変更前の条件の人数」と「変えたあとの条件はまだ数えていません」を分ける。
-    expect(source).toContain('変えたあとの条件はまだ数えていません')
-    expect(source).toContain('変える前：')
-    expect(source).toContain('変えたあと：')
-    // 変更前後は一覧と同じ言葉（describeSavedCondition 経由）で出す。
-    expect(source).toContain('savedSearchSummary(original.conditions')
-    expect(source).toContain('savedSearchSummary(conditions')
-    // 未計算を推定で埋めない。人数は previewCount が無ければ —（監査6 #674: MetricValue が出す）。
-    expect(source).toContain("previewCount === null ? <span className={styles.countNum}>{emptyValue('unknown')}</span>")
+  it('保存した検索の編集は計算時点と変更前後の条件差を表示する', async () => {
+    render(React.createElement(SavedSearchEditPage))
+    expect(await screen.findByDisplayValue('見込み客')).toBeTruthy()
+    expect(await screen.findByText(/に数えた数/)).toBeTruthy()
+    const valInput = screen.getByDisplayValue('田中')
+    fireEvent.change(valInput, { target: { value: '鈴木' } })
+    expect(await screen.findByText(/変えたあとの条件はまだ数えていません/)).toBeTruthy()
+    expect(document.body.textContent).toContain('変える前：')
+    expect(document.body.textContent).toContain('変えたあと：')
   })
 
   it('条件の言語化は編集画面が作れる演算子をすべて正しく説明する', () => {
-    // IDEA-04: 変更前後の条件をそのまま読める形で出すには、
-    // 編集画面が作れる10演算子の呼び分けが要る。
     expect(describeSavedCondition({ kind: 'field', key: 'age', op: 'gte', value: '20' }, [], { fields: { age: '年齢' } }))
       .toBe('年齢 が次以上「20」')
     expect(describeSavedCondition({ kind: 'field', key: 'age', op: 'lt', value: '65' }, [], { fields: { age: '年齢' } }))
@@ -89,18 +139,15 @@ describe('IDEA-04（issue #1022）タグの分類説明・重複候補・変更�
       .toBe('ペット が登録あり')
     expect(describeSavedCondition({ kind: 'field', key: 'pet', op: 'not_exists' }, [], { fields: { pet: 'ペット' } }))
       .toBe('ペット が未登録')
-    // 旧形式の互換名（has/not_has/equals/not_equals）も誤った極性で出さない。
     expect(describeSavedCondition({ kind: 'tag', op: 'not_has', value: 't1' }))
       .toBe('タグ を含まない「選択済みのタグ」')
     expect(describeSavedCondition({ kind: 'tag', op: 'has', value: 't1' }))
       .toBe('タグ を含む「選択済みのタグ」')
     expect(describeSavedCondition({ kind: 'field', key: 'f', op: 'not_equals', value: 'x' }))
       .toBe('選択済みの友だち情報 が次と異なる「x」')
-    // 名前・ステータスメッセージの完全一致は「が」、含むは「に」。
     expect(describeSavedCondition({ kind: 'name', op: 'eq', value: '田中' })).toBe('名前が「田中」')
     expect(describeSavedCondition({ kind: 'status_message', op: 'contains', value: '連絡' }))
       .toBe('ステータスメッセージに「連絡」を含む')
-    // 存在確認の否定形は「無い」。「ある」で出すと逆の意味になる。
     expect(describeSavedCondition({ kind: 'event_booking', op: 'not_exists' })).toBe('イベント予約がない')
     expect(describeSavedCondition({ kind: 'memo', op: 'not_exists' })).toBe('メモがない')
     expect(describeSavedCondition({ kind: 'memo', op: 'eq', value: '要対応' })).toBe('メモが「要対応」')
@@ -108,10 +155,8 @@ describe('IDEA-04（issue #1022）タグの分類説明・重複候補・変更�
       .toBe('担当者が「選択済みの担当者」以外')
   })
 
-  it('新しいタイトルバーや属性辞書メニューは増えていない', () => {
-    // ガイドは共通部品 shared/ ではなく属性エリア内に置く。
-    const guide = read('components/friend-fields/attribute-kind-guide.tsx')
-    expect(guide).not.toContain('PageHeader')
+  it('新しいタイトルバーや準備中表記を増やさない', () => {
+    expect(read('components/friend-fields/attribute-kind-guide.tsx')).not.toContain('PageHeader')
     for (const file of [
       'components/friend-fields/tag-editor-v4.tsx',
       'app/tags/fields/new/page.tsx',

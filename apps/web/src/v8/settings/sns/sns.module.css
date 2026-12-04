@@ -1,4 +1,4 @@
-/* 設定 › SNS 連携（複数接続 第1段／F1 tIRy5 広い画面・F2 VH2Ga 細い画面・F6 JvuLH 解除の確認・F7 未接続・F8 liCQN 閲覧のみ／2026-11-16 承認 v10）。
+/* 設定 › SNS 連携（複数接続／F1 tIRy5 広い画面・F2 VH2Ga 細い画面・F6 JvuLH 解除の確認・F7 未接続・F8 liCQN 閲覧のみ）。
    寸法は globals.css の --tpl-e1-* と --text-* だけを使う。板の頭は型（PageHeading）が持つ。
    広い画面の値は 1024px 以上で当てる（設定の他の画面と同じ境目）。
    型・共通部品の見た目は、この画面の板（[data-design-node='y3GGTs']）の中だけで差し替える。
@@ -271,9 +271,6 @@
 
 /* 行の中の移動（「営業時間へ →」）。絵の `j4sm6s`・`u0SoyW` は `$green-dark` で、
    本文の中のリンクは深い緑（--color-accent-deep）の決まり（docs/v8-design-rules.md:528）とも一致する。 */
-.link { display: inline-flex; align-items: center; gap: var(--tpl-e1-sns-gap-7); color: var(--color-accent-deep); font-size: var(--text-caption); font-weight: 700; line-height: var(--tpl-e1-sns-row-lh); text-decoration: none; }
-.link:hover { text-decoration: underline; }
-
 /* 段の頭：題のあとをあけて、個数と「接続を追加する」を右へ寄せる（未接続の札は題の隣）。 */
 .rowSpacer { flex: 1 1 0; min-width: 0; }
 

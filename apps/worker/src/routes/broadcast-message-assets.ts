@@ -138,6 +138,8 @@ function serialize(row: BroadcastMessageAsset) {
     publishedVersion: Number(row.published_version ?? 0),
     publishedAt: row.published_at ?? null,
     draftRevision: Number(row.draft_revision ?? 0),
+    // 公開を止めたクーポンは、選ぶ窓に出さない（新しく配れない）。
+    couponStoppedAt: row.coupon_stopped_at ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };

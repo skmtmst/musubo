@@ -2,7 +2,7 @@
 import { FEATURE_CATALOG, type FeatureId } from './feature-catalog.js';
 import { MENU_SECTION_CATALOG } from './menu-catalog.js';
 export const RESTAURANT_MENU_LAYOUT = [
-  { id: 'basic', label: 'メイン', itemIds: ['dashboard', 'inbox', 'friends', 'friend-attributes', 'restaurant-reservations', 'visit-stamps'] },
+  { id: 'basic', label: 'メイン', itemIds: ['dashboard', 'inbox', 'friends', 'friend-attributes', 'restaurant-reservations', 'visit-stamps', 'coupons'] },
   { id: 'restaurant-booking', label: '予約・来店', itemIds: ['restaurant-tables', 'restaurant-inventory', 'restaurant-menu', 'events'] },
   { id: 'restaurant-operations', label: '店舗運営', itemIds: ['restaurant-delivery', 'restaurant-google', 'restaurant-line-followup'] },
   { id: 'delivery', label: '配信', itemIds: ['scenarios', 'broadcasts', 'reminders', 'auto-replies', 'friend-add-settings', 'webinars'] },

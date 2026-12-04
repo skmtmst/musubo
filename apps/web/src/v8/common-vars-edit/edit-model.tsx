@@ -16,7 +16,7 @@ export function historyStamp(value: string): string {
   return polishFormatDate(value, { style: 'list', fallback: '—' })
 }
 
-/** 「いま」より前は予約できない。入れた瞬間に当たって、予約に見えない。 */
+/** 現在時刻より過去の日時は予約できない（設定した瞬間に適用されて予約扱いにならないため）。 */
 export function jstNowLocalInput(): { date: string; time: string } {
   const now = new Date()
   const jst = japanCalendar(now).toISOString()

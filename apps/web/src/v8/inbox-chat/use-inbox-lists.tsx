@@ -26,7 +26,6 @@ type Options = {
 
 export function useInboxLists({ CHAT_PAGE_SIZE, nameQuery, selectedAccountId, statusFilter, assigneeFilter, unreadOnly, quickFilter, socialChannel = 'all', sort = 'unread_first', setError }: Options) {
 
-
   const [debouncedNameQuery, setDebouncedNameQuery] = useState('')
 
   const statusFilterRef = useRef<StatusFilter>('all')
@@ -48,18 +47,16 @@ export function useInboxLists({ CHAT_PAGE_SIZE, nameQuery, selectedAccountId, st
   const nextCursorRef = useRef<ListCursor | null>(null)
 
   /*
-   * 「さらに読み込む」で足したページがあるか。定期の取り直しは1ページ目だけを
-   * 取るので、足したあとにカーソルを1ページ目の末尾へ戻すと、次の「さらに
-   * 読み込む」が読み済みの2ページ目を取り直して何も増えない（2026-10-07 測って
-   * 見つけた。10,000 件の見本で、5秒ごとに押しても 400 件から先へ進まなかった）。
+   * 「さらに読み込む」で追加ページを取得済みかのフラグ。
+   * 定期更新は1ページ目だけを再取得するため、追加ページ取得後にカーソルを
+   * 1ページ目末尾へ戻してしまうと次の追加読み込みが同じ2ページ目を再取得し続けて先へ進めない。
    */
   const extraPagesLoadedRef = useRef(false)
 
   useEffect(() => {
     /*
-     * #625: サーバーへ送る検索語は上限へ切り詰める。入力欄の maxLength に
-     * 頼るだけだと、保存した検索の復元など欄を通らない経路で長い語が
-     * そのまま出ていく。
+     * サーバーへ送る検索語は上限へ切り詰める。入力欄の maxLength だけに頼ると、
+     * 保存した検索の復元など欄を通らない経路で上限超過の語が送られるため。
      */
     const timer = window.setTimeout(() => setDebouncedNameQuery(clampSearchQuery(nameQuery.trim())), 250)
     return () => window.clearTimeout(timer)
@@ -138,7 +135,6 @@ export function useInboxLists({ CHAT_PAGE_SIZE, nameQuery, selectedAccountId, st
     return () => { live = false }
   }, [slaEnabled, selectedAccountId, chatListCompletedKey, listFilterKey])
 
-
   const loadChats = useCallback(async () => {
     if (!chatQueryReady) return
     const requestId = ++chatListRequestRef.current
@@ -150,7 +146,7 @@ export function useInboxLists({ CHAT_PAGE_SIZE, nameQuery, selectedAccountId, st
     setChatListFailed(false)
     setError('')
     try {
-      // #625: 応答なしの要求は時間切れの失敗にし、読み込み中を残さない。
+      // 応答なしの要求は時間切れの失敗にし、読み込み中を残さない。
       const chatRes = await withRequestTimeout(api.chats.list(buildListParams(null)))
       if (listFilterKeyRef.current !== listFilterKey || chatListRequestRef.current !== requestId) return
       if (chatRes.success) {
@@ -163,7 +159,7 @@ export function useInboxLists({ CHAT_PAGE_SIZE, nameQuery, selectedAccountId, st
         setHasMoreChats(rows.length === CHAT_PAGE_SIZE)
       } else {
         // 一覧の失敗は一覧の中の失敗行(再読み込みボタンつき)が伝える。
-        // 上部の汎用 error は送信・詳細など別の操作の失敗に使う(N-030)。
+        // 上部の汎用 error は送信・詳細など別の操作の失敗に使う。
         setChatListFailed(true)
       }
     } catch {
@@ -189,7 +185,7 @@ export function useInboxLists({ CHAT_PAGE_SIZE, nameQuery, selectedAccountId, st
     setLoadingMore(true)
     const requestId = chatListRequestRef.current
     try {
-      // #625: 応答なしの要求は時間切れの失敗にし、読み込み中を残さない。
+      // 応答なしの要求は時間切れの失敗にし、読み込み中を残さない。
       const chatRes = await withRequestTimeout(api.chats.list(buildListParams(cursor)))
       if (listFilterKeyRef.current !== listFilterKey || chatListRequestRef.current !== requestId) return
       if (chatRes.success) {

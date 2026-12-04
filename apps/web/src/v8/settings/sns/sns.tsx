@@ -1,10 +1,10 @@
 'use client'
 import { knownValue } from '@/lib/known-value'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import Link from 'next/link'
+import TextLink from '@/components/shared/text-link'
 import { useSearchParams } from 'next/navigation'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
-import { ArrowRight, Check, Plus, RefreshCw } from 'lucide-react'
+import { Check, Plus, RefreshCw } from 'lucide-react'
 import type { InstagramConnectionStatus, SnsConnectionPorts } from '@line-crm/shared'
 import { SettingsPage } from '@/components/templates'
 import SettingsInnerNav from '@/components/layout/settings-inner-nav'
@@ -593,7 +593,7 @@ export default function SnsSettingsPage() {
       boardId="y3GGTs"
       headingSize="compact"
       title="メール・SNS連携"
-      help="お店のメール・Googleビジネス・Instagram とつなぎます。メールは受信箱で読めて、Googleビジネスと Instagram ではお店の情報をまとめて発信できます。"
+      help="メール・Googleビジネス・Instagram とつないで、受信箱での対応やお店の情報をまとめて扱います。"
       navigation={<SettingsInnerNav inline />}
     >
       <div className={styles.body}>
@@ -648,9 +648,9 @@ export default function SnsSettingsPage() {
                     ]}
                   />
                   <div className={styles.btnRow}>
-                    <Link className={styles.link} href="/restaurant-test/google?tab=reviews">口コミへ<ArrowRight size={16} aria-hidden /></Link>
-                    <Link className={styles.link} href="/restaurant-test/google?tab=posts">投稿へ<ArrowRight size={16} aria-hidden /></Link>
-                    <Link className={styles.link} href="/restaurant-test/google?tab=profile">プロフィールへ<ArrowRight size={16} aria-hidden /></Link>
+                    <TextLink href="/restaurant-test/google?tab=reviews">口コミへ</TextLink>
+                    <TextLink href="/restaurant-test/google?tab=posts">投稿へ</TextLink>
+                    <TextLink href="/restaurant-test/google?tab=profile">プロフィールへ</TextLink>
                   </div>
                 </>
               ) : null}

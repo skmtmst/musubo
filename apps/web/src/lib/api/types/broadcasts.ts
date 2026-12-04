@@ -189,6 +189,8 @@ export type BroadcastMessageAsset = {
   publishedPayload?: Record<string, unknown>;
   publishedVersion?: number;
   draftRevision?: number;
+  /** 公開を止めた日時（クーポンだけ）。止めている間は新しく配れない。 */
+  couponStoppedAt?: string | null;
   id: string;
   lineAccountId: string | null;
   kind: BroadcastAssetKind;
@@ -197,6 +199,10 @@ export type BroadcastMessageAsset = {
   createdAt: string;
   updatedAt: string;
 };
+
+/** 配った数は受け取りの人数。記録を始める前に配った分は数えられないので null。 */
+export type CouponStats = { receivedCount: number | null; usedCount: number; stoppedAt: string | null }
+export type CouponRedemption = { id: string; friendId: string; friendName: string; pictureUrl: string | null; usedAt: string; revokedAt: string | null }
 
 export type BroadcastInsight = {
   broadcastId?: string

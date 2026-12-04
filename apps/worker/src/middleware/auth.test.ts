@@ -12,6 +12,7 @@ import {
 import { resolveCorsOrigin } from './admin-auth-config.js';
 import { requirePlatformAdmin } from './platform-admin.js';
 import { adminAuth } from '../routes/admin-auth.js';
+import { photoSafetyRechecks } from '../routes/photo-safety-rechecks.js';
 import { encryptTotpSecret, totpAtStep } from '../lib/totp.js';
 import type { Env } from '../worker-env.js';
 
@@ -125,6 +126,36 @@ function env(overrides: Partial<Env['Bindings']> = {}): Env['Bindings'] {
 
 const sessionDatabases: ReturnType<typeof createTestD1>[] = [];
 afterEach(() => { for (const db of sessionDatabases.splice(0)) db.raw.close(); });
+
+test('admin without individual permission keys reaches the actual photo safety route', async () => {
+  const db = createTestD1();
+  sessionDatabases.push(db);
+  db.raw.exec("INSERT INTO staff_members(id,name,role,api_key) VALUES ('staff-1','Fixture','admin','fixture-key'); INSERT INTO tenants(id,name) VALUES ('other-tenant','Other'); INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret,tenant_id) VALUES ('a','a','a','token','secret',NULL),('b','b','b','token','secret','other-tenant')");
+  const target = new Hono<Env>();
+  target.use('*', authMiddleware);
+  target.route('/', photoSafetyRechecks);
+  const response = await target.request('/api/nen-members/photos/nonexistent/safety/history?accountId=a', { headers: { Authorization: 'Bearer staff-key' } }, env({DB:db.db}));
+  expect(response.status).toBe(404);
+  const other = await target.request('/api/nen-members/photos/nonexistent/safety/history?accountId=b', { headers: { Authorization: 'Bearer staff-key' } }, env({DB:db.db}));
+  expect(other.status).toBe(403);
+  expect(permissionForApiPath('/api/nen-members/photos/safety')).toBe('photo.publication.manage');
+  const list = await target.request('/api/nen-members/photos/safety?accountId=a', { headers: { Authorization: 'Bearer staff-key' } }, env({DB:db.db}));
+  expect(list.status).toBe(200);
+  const otherList = await target.request('/api/nen-members/photos/safety?accountId=b', { headers: { Authorization: 'Bearer staff-key' } }, env({DB:db.db}));
+  expect(otherList.status).toBe(403);
+  const viewer = await target.request('/api/nen-members/photos/safety?accountId=a', { headers: { Authorization: 'Bearer viewer-key' } }, env({DB:db.db}));
+  expect(viewer.status).toBe(403);
+  expect(permissionForApiPath('/api/nen-members/photos/nonexistent/safety/preview')).toBe('photo.publication.manage');
+  const previewPath='/api/nen-members/photos/nonexistent/safety/preview?accountId=a&revision=1';
+  const adminPreview=await target.request(previewPath,{headers:{Authorization:'Bearer staff-key'}},env({DB:db.db}));
+  expect(adminPreview.status).toBe(409); // 権限は通過し、対象の版がないため停止。
+  const viewerPreview=await target.request(previewPath,{headers:{Authorization:'Bearer viewer-key'}},env({DB:db.db}));
+  expect(viewerPreview.status).toBe(403);
+  const staffPreview=await target.request(previewPath,{headers:{Authorization:'Bearer photo-view-key'}},env({DB:db.db}));
+  expect(staffPreview.status).toBe(403);
+  const otherPreview=await target.request('/api/nen-members/photos/nonexistent/safety/preview?accountId=b&revision=1',{headers:{Authorization:'Bearer staff-key'}},env({DB:db.db}));
+  expect(otherPreview.status).toBe(403);
+});
 
 // セッション発行は既知端末も記録するため、成功するログインの fixture には実スキーマと外部キー先の staff 行を用意する。
 function sessionEnv(bindings: Env['Bindings']): Env['Bindings'] {

@@ -40,16 +40,11 @@ import { SaveConflictBand, SaveConflictCompareDialog, useSaveConflict, isConflic
 import { affiliateEditValues, affiliateEditDifferences, type AffiliateEditValues } from './create-conflict'
 
 /*
- * ★V8 アフィリエイターを作る。
- *
- * app/affiliates/new-affiliate-v8.tsx から動きを写し、作る型（CreatePage）で組み直した。
- * データの口・動きは今と同じ：登録（合言葉 operationId つき）→ 追加情報の保存。追加情報だけ
- * 失敗したら、もう一度押すと追加情報だけを保存する。友だちとの結びつけ・離れる前の確かめ。
- *
- * 絵との違い：
- * - 「タグを付ける」の段は、登録の口にタグを付ける項目が無いので置かない。同じ場所に
- *   「すぐに計測を始める」（今の画面にある）を同じ形で置く。
- * - 紹介コードの重複は欄で知らせ、登録後の保存の競合は共通の比較・再読込へつなぐ。
+ * アフィリエイターを作る画面。
+ * 冪等キー（operationId）付きで基本情報を登録し、続けて追加情報を保存する。
+ * 追加情報だけ失敗した場合は、再実行時に追加情報のみ保存する。
+ * 登録 API にタグ付与項目が無いため、成果時の動作欄には「すぐに計測を始める」を配置する。
+ * 紹介コードの重複は入力欄のエラーで知らせ、登録後の更新競合は共通の比較・再読込へつなぐ。
  */
 
 const FRIEND_PAGE_SIZE = 20
@@ -88,7 +83,7 @@ export default function CreateAffiliateV8() {
   const saveErrors = useSaveFormErrors()
   const canEdit = canManageRole(useStaffRole())
   usePageTitle('アフィリエイターを作る')
-  /* 板の頭の「← 〇〇へ」は 2026-10-08 に無くした。一覧へは上の帯のパンくずで戻る。 */
+  /* 一覧へは上部のパンくずから戻るため、ヘッダーに個別の戻るボタンは置かない。 */
   usePageCrumbs([{ label: '成果とアフィリエイト', href: LIST_PATH }])
   const router = useRouter()
   const { selectedAccountId } = useAccount()

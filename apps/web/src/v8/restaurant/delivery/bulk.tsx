@@ -65,7 +65,7 @@ const STOP_BODY_GAP = 10
 const STOP_FOOT_GAP = 14
 
 const SOLD_OUT_COLUMN_COUNT = 6
-/** 閲覧のみの人には「選択」と「切替」を出さないので2つ少ない（★V8 2026-10-06）。 */
+/** 閲覧のみ権限では「選択」と「切替」の列を出さないため2つ少ない。 */
 const SOLD_OUT_COLUMN_COUNT_VIEW_ONLY = SOLD_OUT_COLUMN_COUNT - 2
 
 /* ── D-5 `h7OeT` 品切れ一括設定 ───────────────────────────────── */

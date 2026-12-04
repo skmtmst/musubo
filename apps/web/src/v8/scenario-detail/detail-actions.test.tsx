@@ -422,7 +422,7 @@ describe('通の複製は後ろをずらしてから足す', () => {
       isDraft: true,
       afterSend: 'pause',
     })
-    // R216: 時刻で指定する方式に、経過時間の欄（delayMinutes）を混ぜない。
+    // 時刻で指定する方式に、経過時間の欄（delayMinutes）を混ぜない。
     expect(body).not.toHaveProperty('delayMinutes')
     expect(body).not.toHaveProperty('offsetMinutes')
   })
@@ -473,7 +473,7 @@ describe('シナリオの複製は通の中身を落とさない', () => {
     expect(bodies.map((b) => b.copyId)).toEqual(['copy-1', 'copy-1', 'copy-1'])
     expect(bodies[1]).toMatchObject({ stepOrder: 2, offsetDays: 1, deliveryTime: '20:00', targetCondition: base.steps[1].targetCondition, isDraft: true, afterSend: 'pause', question: null })
     for (const body of bodies) {
-      // R216: 時刻で指定する方式に、経過時間の欄を混ぜない（混ぜると口が 400 で止め、作りかけが残る）。
+      // 時刻で指定する方式に、経過時間の欄を混ぜない（混ぜるとAPIが 400 で止め、作りかけが残る）。
       expect(body).not.toHaveProperty('delayMinutes')
     }
   })

@@ -69,6 +69,8 @@ export const FEATURE_ROUTE_MANIFEST: readonly FeatureRouteMetadata[] = [
   feature('/api/scenario-subscriptions', 'scenarios'),
   feature('/api/broadcasts', 'broadcasts'),
   feature('/api/broadcast-message-assets', 'broadcasts'),
+  // クーポンの数・履歴・停止。クーポンの本体（素材）と同じ鍵で開閉する。
+  feature('/api/coupons', 'broadcasts'),
   feature('/api/dedup-preview', 'broadcasts'),
   feature('/api/segments', 'broadcasts'),
   feature('/api/templates', 'templates'),
@@ -439,6 +441,7 @@ const RESOURCE_ACCOUNT_LOOKUPS: ReadonlyArray<{
   { pattern: /^\/api\/scenarios\/([^/]+)/, sql: 'SELECT line_account_id AS account_id FROM scenarios WHERE id = ?' },
   { pattern: /^\/api\/broadcasts\/([^/]+)/, sql: 'SELECT line_account_id AS account_id FROM broadcasts WHERE id = ?' },
   { pattern: /^\/api\/broadcast-message-assets\/([^/]+)/, sql: 'SELECT line_account_id AS account_id FROM broadcast_message_assets WHERE id = ?' },
+  { pattern: /^\/api\/coupons\/([^/]+)/, sql: "SELECT line_account_id AS account_id FROM broadcast_message_assets WHERE id = ? AND kind = 'coupon'" },
   { pattern: /^\/api\/reminders\/([^/]+)/, sql: 'SELECT line_account_id AS account_id FROM reminders WHERE id = ?' },
   // friend_reminders 表に所属列は無い。友だちの所属で判定する。
   { pattern: /^\/api\/friend-reminders\/([^/]+)/, sql: 'SELECT f.line_account_id AS account_id FROM friend_reminders fr JOIN friends f ON f.id = fr.friend_id WHERE fr.id = ?' },

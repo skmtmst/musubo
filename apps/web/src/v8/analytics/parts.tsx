@@ -67,11 +67,13 @@ export function useOverview<T>(load: () => Promise<OverviewResult<T>>, key: stri
   const { value: data, setValue: setData } = useListSnapshot<T | null>(key, null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [errorCause, setErrorCause] = useState<unknown>(null)
   const [reloadSeq, setReloadSeq] = useState(0)
   useEffect(() => {
     let active = true
     setLoading(true)
     setError('')
+    setErrorCause(null)
     setData(null)
     void load()
       .then((result) => {
@@ -79,8 +81,11 @@ export function useOverview<T>(load: () => Promise<OverviewResult<T>>, key: stri
         if (result.success) setData(result.data)
         else setError(result.error || '分析を表示できませんでした。時間をおいて、もう一度お試しください。')
       })
-      .catch(() => {
-        if (active) setError('分析を表示できませんでした。時間をおいて、もう一度お試しください。')
+      .catch((caught: unknown) => {
+        if (active) {
+          setErrorCause(caught)
+          setError('分析を表示できませんでした。時間をおいて、もう一度お試しください。')
+        }
       })
       .finally(() => {
         if (active) setLoading(false)
@@ -88,7 +93,7 @@ export function useOverview<T>(load: () => Promise<OverviewResult<T>>, key: stri
     return () => { active = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, reloadSeq, setData])
-  return { data, loading, error, retry: () => setReloadSeq((n) => n + 1) }
+  return { data, loading, error, errorCause, retry: () => setReloadSeq((n) => n + 1) }
 }
 
 export function metricText(

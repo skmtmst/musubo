@@ -16,7 +16,7 @@ export function formStatusLine(row: HqTemplateListItem | undefined, versions?: r
   return '下書き（保存してから配ると、配った先へ新しい版として届きます）'
 }
 
-/** 右の列「配った先」の文。名前は API-14 の最大3件と、ほかの数。 */
+/** 右の列「配った先」の要約文。アカウント名は最大3件と残りの件数で示す。 */
 export function formDistributedLine(row: HqTemplateListItem | undefined): string {
   if (!row) return 'まだどのアカウントにも配っていません。保存してから配ると、各アカウントでは回答フォームとして使えます。'
   const count = row.distributed_account_count

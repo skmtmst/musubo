@@ -18,14 +18,14 @@ import { emptyValue } from '@/components/shared/empty-value'
 import FolderAddDialog from '@/components/shared/folder-add-dialog'
 import FolderSelect from '@/components/shared/folder-select'
 import InlineEdit from '@/components/shared/inline-edit'
-import Link from '@/components/shared/list-navigation'
+import TextLink from '@/components/shared/text-link'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
 import { withViewTransition } from '@/components/shared/view-transition'
 import { type TemplateQuestion } from '@/lib/api'
 import type { Folder } from '@line-crm/shared'
-import { List,SquareArrowOutUpRight } from 'lucide-react'
+import { List } from 'lucide-react'
 import type { Dispatch,JSX,SetStateAction } from 'react'
 import TemplateDeleteDialog from './delete-dialog'
 import { exampleHref,type TemplateExample } from './examples'
@@ -127,7 +127,7 @@ export function renderTemplateDialogs({ moveGuard, folderDeleteAccounts, cancelF
         footer={<></>}
       >
         <div className={styles.picker}>
-          <DialogChoiceCards choices={KIND_CARDS.map(card => ({
+          <DialogChoiceCards choices={KIND_CARDS.filter(card => card.key !== 'coupon').map(card => ({
             key: card.key, title: card.title, icon: <card.icon size={16} />,
             description: card.desc, notes: [card.useFor, card.cannot], href: card.href,
           }))} columns={4} onChoose={href => { setPickerOpen(false); router.push(href) }} />
@@ -253,10 +253,7 @@ export function renderTemplateDialogs({ moveGuard, folderDeleteAccounts, cancelF
                   <span className={styles.usageKind}>{row.kind}</span>
                   <span className={styles.usageName} title={row.status ? `${row.name}（${row.status}）` : row.name}>{row.name}</span>
                   {row.href ? (
-                    <Link href={row.href} className={styles.usageOpen}>
-                      <SquareArrowOutUpRight size={16} aria-hidden="true" />
-                      開いて差し替える
-                    </Link>
+                    <TextLink inline href={row.href}>開いて差し替える</TextLink>
                   ) : null}
                 </li>
               ))}
@@ -404,7 +401,7 @@ export function renderTemplateDialogs({ moveGuard, folderDeleteAccounts, cancelF
               {panelUsageRows.map((row) => <li key={row.key} className={styles.usageRow}>
                 <span className={styles.usageKind}>{row.kind}</span>
                 <span className={styles.usageName}>{row.name}</span>
-                {row.href ? <Link href={row.href} className={styles.usageOpen}>開いて差し替える</Link> : null}
+                {row.href ? <TextLink inline href={row.href}>開いて差し替える</TextLink> : null}
               </li>)}
             </ul></div> : null}
             {panelMove ? (

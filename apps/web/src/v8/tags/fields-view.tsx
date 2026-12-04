@@ -75,7 +75,7 @@ export default function FieldsView(model: ReturnType<typeof useFieldsTab>) {
             <FolderPanelNote>フォルダを消しても、中の項目は未分類に残ります</FolderPanelNote>
             {folderError ? (
               <Notice tone="danger" className={styles.folderNoteNoticePlacement} >{folderError}
-                <Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => void loadFolders()}>もう一度</Button></Notice>
+                <Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => loadFolders({ userInitiated: true })}>もう一度</Button></Notice>
             ) : null}
           </FolderPanel>
         </>}
@@ -102,9 +102,9 @@ export default function FieldsView(model: ReturnType<typeof useFieldsTab>) {
       >
         {actionError ? (
           <Notice tone="danger" >{actionError}{retryOrder ? (
-              <Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => { const next = retryOrder; setRetryOrder(null); if (next) void applyOrder(next) }}>再試行</Button>
+              <Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => { const next = retryOrder; setRetryOrder(null); return next ? applyOrder(next) : undefined }}>再試行</Button>
             ) : (
-              <Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => { setActionError(''); void load() }}>状態を確認する</Button>
+              <Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => { setActionError(''); return load({ userInitiated: true }) }}>状態を確認する</Button>
             )}</Notice>
         ) : null}
         <RefreshCover refreshing={model.status === 'loading' && model.loaded}>{table}</RefreshCover>

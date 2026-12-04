@@ -7,6 +7,7 @@ import { app } from '../index.js';
 import { routeClassification } from '../middleware/feature-enforcement.js';
 import { ALLOWLIST } from './openapi-coverage-allowlist.js';
 import { ONBOARDING_BASELINE } from './openapi-coverage-onboarding-baseline.js';
+import { COUPONS_BASELINE } from './openapi-coverage-coupons-baseline.js';
 
 /**
  * OpenAPI（GET /openapi.json）と実装の同期ゲート。
@@ -146,6 +147,7 @@ const ALLOWLIST_MAX = 769;
 const BASELINE_DOCUMENTED = new Set<string>([
   ...ONBOARDING_BASELINE,
   ...documentedInboxRoutes,
+  ...COUPONS_BASELINE,
   'GET /api/hq/onboarding/pricing',
   'GET /api/hq/onboarding/quotes/latest',
   'GET /api/hq/onboarding/quotes/{id}',
@@ -858,6 +860,7 @@ const BASELINE_DOCUMENTED = new Set<string>([
   'POST /api/nen/rank-settings/member-sync/{operationId}/retry',
   'DELETE /api/nen/rank-settings/{id}',
   'GET /api/public/nen/adopted-photos',
+  'DELETE /api/nen-campaigns/columns/{id}',
   'GET /api/nen-campaigns/columns/{id}/send-preview',
   'GET /api/nen-campaigns/deliveries',
   'GET /api/nen-campaigns/deliveries/{id}',
@@ -867,6 +870,7 @@ const BASELINE_DOCUMENTED = new Set<string>([
   'GET /api/nen-members/photo-reward-policy/versions',
   'POST /api/nen-campaigns/columns/import',
   'POST /api/nen-campaigns/columns/{id}/deliver',
+  'PUT /api/nen-campaigns/columns/{id}',
   'GET /api/notifications/operator-event-types',
   'GET /api/operations/alerts',
   'GET /api/operations/send-paths',
@@ -1109,6 +1113,12 @@ const BASELINE_DOCUMENTED = new Set<string>([
   'POST /api/nen-members/photo-reward-policy/versions',
   'POST /api/nen-members/photos/{id}/point-reconcile',
   'POST /api/nen-members/photos/{id}/point-retry',
+  'GET /api/nen-members/photos/{id}/safety/history',
+  'GET /api/nen-members/photos/{id}/safety/preview',
+  'GET /api/nen-members/photos/safety',
+  'POST /api/nen-members/photos/{id}/safety/decision',
+  'POST /api/nen-members/photos/{id}/safety/interrupt',
+  'POST /api/nen-members/photos/{id}/safety/recheck',
   'POST /api/notifications/operator-outbox/sweep',
   'POST /api/operations/alerts/{id}/acknowledge',
   'POST /api/operations/alerts/{id}/notifications/retry',

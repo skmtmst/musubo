@@ -8,6 +8,7 @@ import type {
   NenCampaignSetting,
   NenColumn,
   NenColumnCreateInput,
+  NenColumnUpdateInput,
   NenColumnDeliveryPreview,
   NenPetProfile,
 } from '../types/nen-campaigns'
@@ -110,6 +111,16 @@ export const nenCampaignsMethods = {
       fetchApi<ApiResponse<{ id: string; queued: number }>>(
         `/api/nen-campaigns/columns?lineAccountId=${encodeURIComponent(accountId)}`,
         { method: 'POST', body: JSON.stringify(data) },
+      ),
+    updateColumn: (accountId: string, id: string, data: NenColumnUpdateInput) =>
+      fetchApi<ApiResponse<NenColumn>>(
+        `/api/nen-campaigns/columns/${encodeURIComponent(id)}?lineAccountId=${encodeURIComponent(accountId)}`,
+        { method: 'PUT', body: JSON.stringify(data) },
+      ),
+    deleteColumn: (accountId: string, id: string) =>
+      fetchApi<ApiResponse<{ id: string }>>(
+        `/api/nen-campaigns/columns/${encodeURIComponent(id)}?lineAccountId=${encodeURIComponent(accountId)}`,
+        { method: 'DELETE' },
       ),
     columnAudience: (accountId: string, targetMode: 'all' | 'tag', targetTagId?: string | null) => {
       const query = new URLSearchParams({ lineAccountId: accountId, targetMode })

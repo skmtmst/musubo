@@ -49,7 +49,7 @@ import styles from './accounts.module.css'
 import { formatNumber as polishFormatNumber } from '@/lib/format'
 import TruncatedText from '@/components/shared/truncated-text'
 import { Field } from '@/components/shared/form-controls'
-import { withPermissionFailure } from '@/components/shared/api-error-message'
+import { withPermissionFailureForRole } from '@/components/shared/role-forbidden-message'
 import { emptyValue, EmptyCell } from '@/components/shared/empty-value'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
 import { lockReason, lockMenuItems } from '@/components/shared/permission-lock'
@@ -169,11 +169,11 @@ export default function AccountsV8() {
         setStepUp({ purpose: 'line_account.archive', action: `「${archiveTarget.name}」をアーカイブする`, retry: runArchive })
         return
       }
-      setDialogError(archiveFailureMessage(caught))
+      setDialogError(archiveFailureMessage(caught, role))
     } finally {
       setBusy(false)
     }
-  }, [archiveTarget, archiveReason, load, canManage])
+  }, [archiveTarget, archiveReason, load, canManage, role])
 
   /** アーカイブから戻す。戻った直後は「止まっている」状態。 */
   const runRestore = useCallback(async (stepUpToken?: string) => {
@@ -191,11 +191,11 @@ export default function AccountsV8() {
         setStepUp({ purpose: 'line_account.credentials', action: `「${restoreTarget.name}」をアーカイブから戻す`, retry: runRestore })
         return
       }
-      setDialogError(withPermissionFailure(caught, describeSaveFailure(caught), 'store'))
+      setDialogError(withPermissionFailureForRole(caught, describeSaveFailure(caught), role, 'owner'))
     } finally {
       setBusy(false)
     }
-  }, [restoreTarget, load, canManage])
+  }, [restoreTarget, load, canManage, role])
 
   /** 行の「…」の中身：詳細・接続をもう一度確かめる・引き継ぎ・アーカイブ（戻す）。 */
   const menuItems = (account: AccountWithStats): ActionMenuItem[] => {
@@ -370,7 +370,7 @@ export default function AccountsV8() {
 }
 
 /** アーカイブできない理由（API の blockers）を、運用者の言葉で。 */
-function archiveFailureMessage(caught: unknown): string {
+function archiveFailureMessage(caught: unknown, role?: string | null): string {
   if (caught instanceof ApiError && caught.code === 'LINE_ACCOUNT_ARCHIVE_BLOCKED') {
     const blockers = (caught.data as { blockers?: string[] } | undefined)?.blockers ?? []
     const messages = blockers
@@ -379,7 +379,7 @@ function archiveFailureMessage(caught: unknown): string {
     if (messages.length > 0) return [...new Set(messages)].join(' / ')
     return 'このアカウントはいまアーカイブできません。止まっているか、既定でないかを確かめてください。'
   }
-  return withPermissionFailure(caught, describeSaveFailure(caught), 'store')
+  return withPermissionFailureForRole(caught, describeSaveFailure(caught), role, 'owner')
 }
 
 const ARCHIVE_BLOCKER_MESSAGES: Record<string, string> = {

@@ -481,3 +481,25 @@ test('未設定のメールタブでも設定画面へ飛ばず右の欄にメ�
   await act(async () => { setupButton!.click() })
   expect(fixture.push).toHaveBeenCalledWith('/settings/sns')
 })
+
+test('期限なしの一覧に未読込の続きがある時は、読み込み済み一覧から古い未返信を開く範囲を説明する', async () => {
+  const fullPage = Array.from({ length: 200 }, (_, i) => ({
+    id: `chat-${i}`, friendId: `friend-${i}`, friendName: `友だち${i}`, operatorId: 'operator-a',
+    status: i === 199 ? 'unread' : 'in_progress', isUnread: i === 199,
+    lastMessageAt: new Date(Date.UTC(2026, 8, 2, 0, 0) - i * 60_000).toISOString(),
+    lastMessageContent: `本文${i}`, lastMessageType: 'text', lastMessageDirection: 'incoming',
+  }))
+  handler = (url) => {
+    if (url.pathname === '/api/chats/quick-counts') {
+      const status = url.searchParams.get('status')
+      if (status === 'unread') return response({ success: true, data: { all: 5, reply: 5, overdue: 0 } })
+      if (status) return response({ success: true, data: { all: 0, reply: 0, overdue: 0 } })
+      return response({ success: true, data: { all: 250, reply: 5, overdue: 2 } })
+    }
+    if (url.pathname === '/api/chats') return response({ success: true, data: fullPage })
+    return base(url)
+  }
+  await act(async () => root.render(<ChatsPage />))
+  await eventually(() => expect(document.body.textContent).toContain('読み込み済みの会話の中でいちばん古い未返信を開きます'))
+  expect(document.body.textContent).toContain('さらに読み込む')
+})

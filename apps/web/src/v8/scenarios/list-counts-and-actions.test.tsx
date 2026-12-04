@@ -916,3 +916,23 @@ test('表示件数は10・20・50から選び、選んだ件数で一覧を取�
   fireEvent.click(options[2].querySelector('button') ?? options[2])
   await waitFor(() => expect(listPage).toHaveBeenCalledWith(expect.objectContaining({ limit: 50 }), expect.any(AbortSignal)))
 })
+
+test('一覧の取得に失敗したときは再読み込みボタンからその場で取り直せる', async () => {
+  let failOnce = true
+  listPage.mockImplementation(async (input: { limit?: number; folderId?: string }) => {
+    if (input.limit !== 1 && failOnce) {
+      failOnce = false
+      throw new Error('network failed')
+    }
+    return {
+      success: true,
+      data: input.limit === 1
+        ? { items: [], total: state.overall, limit: 1, sort: [] }
+        : { items: input.folderId ? rows.filter((r) => r.folderId === input.folderId) : rows, total: input.folderId ? 1 : rows.length, limit: input.limit ?? 20, sort: [] },
+    }
+  })
+  render(<><ScenariosListV8 /><ToastHost /></>)
+  await screen.findByText('シナリオを読み込めませんでした')
+  fireEvent.click(screen.getByRole('button', { name: 'もう一度読み込む' }))
+  await screen.findByText('新規登録7日間フォロー')
+})

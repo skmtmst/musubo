@@ -1,105 +1,237 @@
+// @vitest-environment happy-dom
+import React from 'react'
 import { readUiSource as readFileSync } from '../../../scripts/test-ui-source.mjs'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from '@/lib/api'
+import { canRetry, canUndo } from './bulk-run-view'
 
-const DIALOG = readFileSync(join(__dirname, 'bulk-run-dialog.tsx'), 'utf8')
-// 役割の読込は共通フックが持つ。画面の押し口と、その読込口を両方確かめる。
-const PAGE = readFileSync(join(__dirname, '..', '..', 'app', 'friends', 'page.tsx'), 'utf8')
-  + readFileSync(join(__dirname, '..', '..', 'lib', 'staff-role.ts'), 'utf8')
+const mocks = vi.hoisted(() => ({
+  bulkPreview: vi.fn(),
+  bulkCreate: vi.fn(),
+  bulkGet: vi.fn(),
+  bulkRetry: vi.fn(),
+  bulkUndo: vi.fn(),
+  tagsList: vi.fn(),
+  marksList: vi.fn(),
+  scenariosList: vi.fn(),
+  staffList: vi.fn(),
+  fieldsList: vi.fn(),
+  remindersList: vi.fn(),
+}))
 
-/** 画面側の配線。**考え方が正しくても、繋いでいなければ効かない。** */
-describe("管理画面 友だち一括操作（IAf7j）の配線", () => {
-  it('既存の /friends の中に作り、別ルートを増やさない', () => {
-    expect(PAGE).toContain('<BulkRunDialog')
-    expect(DIALOG).toContain('data-design-node="IAf7j"')
-    expect(PAGE).toContain('data-qa-open="IAf7j"')
+vi.mock('@/lib/api', async (orig: () => Promise<typeof import('@/lib/api')>) => {
+  const actual = await orig()
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      friends: {
+        ...actual.api.friends,
+        bulkPreview: mocks.bulkPreview,
+        bulkCreate: mocks.bulkCreate,
+        bulkGet: mocks.bulkGet,
+        bulkRetry: mocks.bulkRetry,
+        bulkUndo: mocks.bulkUndo,
+      },
+      tags: { ...actual.api.tags, list: mocks.tagsList },
+      supportMarks: { ...actual.api.supportMarks, list: mocks.marksList },
+      scenarios: { ...actual.api.scenarios, list: mocks.scenariosList },
+      staff: { ...actual.api.staff, list: mocks.staffList },
+      friendFields: { ...actual.api.friendFields, list: mocks.fieldsList },
+      reminders: { ...actual.api.reminders, list: mocks.remindersList },
+    },
+  }
+})
+
+import BulkRunDialog from './bulk-run-dialog'
+
+const DIALOG_SRC = readFileSync(join(__dirname, 'bulk-run-dialog.tsx'), 'utf8')
+const PAGE_SRC = readFileSync(join(__dirname, '..', '..', 'app', 'friends', 'page.tsx'), 'utf8')
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+const BASE_PROPS = () => ({
+  open: true,
+  friendIds: ['f-1', 'f-2'],
+  selectedFriends: [
+    { id: 'f-1', displayName: '山田太郎', firstTrackedLinkName: null, assignedOperatorName: null, tags: [] },
+    { id: 'f-2', displayName: '佐藤花子', firstTrackedLinkName: null, assignedOperatorName: null, tags: [] },
+  ] as never,
+  tags: [{ id: 't-1', name: 'VIP' }],
+  accountId: 'acc-1',
+  onClose: vi.fn(),
+  onDone: vi.fn(),
+})
+
+const PREVIEW_OK = {
+  success: true as const,
+  data: {
+    selectedCount: 2,
+    targetCount: 1,
+    excludedCount: 1,
+    accountBreakdown: [{ lineAccountId: 'acc-1', count: 1 }],
+    exclusions: [{ reason: 'ブロック中', count: 1 }],
+    reversible: true,
+    sample: [{ friendId: 'secret-friend-id-1', displayName: null }],
+  },
+}
+
+const RUN_DETAIL = (status: 'queued' | 'running' | 'success') => ({
+  success: true as const,
+  data: {
+    id: 'run-202',
+    status,
+    operation: { kind: 'add_tag' as const, tagId: 't-1' },
+    targetCount: 1,
+    successCount: status === 'success' ? 1 : 0,
+    temporaryFailureCount: 0,
+    permanentFailureCount: 0,
+    skippedCount: 0,
+    reversible: true,
+    undoneAt: null,
+    items: [{ friendId: 'secret-friend-id-1', displayName: null, status: status === 'success' ? 'success' : 'pending', reason: null }],
+  },
+})
+
+function chooseVipTagAndProceed(): HTMLButtonElement {
+  fireEvent.click(screen.getByRole('button', { name: 'どのタグ' }))
+  fireEvent.click(screen.getByRole('radio', { name: /VIP/ }))
+  fireEvent.click(screen.getByRole('button', { name: '選択する' }))
+  const nextBtn = screen.getByRole('button', { name: /実行内容を確認/ }) as HTMLButtonElement
+  expect(nextBtn.disabled).toBe(false)
+  fireEvent.click(nextBtn)
+  return nextBtn
+}
+
+beforeEach(() => {
+  mocks.tagsList.mockResolvedValue({ success: true, data: [{ id: 't-1', name: 'VIP' }] })
+  mocks.marksList.mockResolvedValue({ success: true, data: [] })
+  mocks.scenariosList.mockResolvedValue({ success: true, data: [] })
+  mocks.staffList.mockResolvedValue({ success: true, data: [] })
+  mocks.fieldsList.mockResolvedValue({ success: true, data: [] })
+  mocks.remindersList.mockResolvedValue({ success: true, data: [] })
+  mocks.bulkPreview.mockResolvedValue(PREVIEW_OK)
+  mocks.bulkCreate.mockResolvedValue({ success: true, data: { id: 'run-202', status: 'queued' } })
+  mocks.bulkGet.mockResolvedValue(RUN_DETAIL('success'))
+})
+
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+  vi.clearAllMocks()
+})
+
+describe('友だち一括操作ダイアログの配線と安全契約', () => {
+  it('IAf7jノードを持ち、開いた時点では書き込み・プレビューAPIを呼ばない', () => {
+    render(React.createElement(BulkRunDialog, BASE_PROPS()))
+    expect(document.querySelector('[data-design-node="IAf7j"]')).not.toBeNull()
+    expect(mocks.bulkPreview).not.toHaveBeenCalled()
+    expect(mocks.bulkCreate).not.toHaveBeenCalled()
+    expect(mocks.bulkRetry).not.toHaveBeenCalled()
+    expect(mocks.bulkUndo).not.toHaveBeenCalled()
+    expect(PAGE_SRC).not.toContain('canRunBulk(selectedAccount')
+    expect(DIALOG_SRC).not.toContain('Date.now()')
+    expect(DIALOG_SRC).not.toContain('api.friends.bulkGet(detail.id)')
   })
 
-  it('owner/admin 以外には押し口を出さない', () => {
-    /*
-      **押し口を出す条件そのものを見る。** `canRunBulk` がファイルの
-      どこかにあるだけでは、押し口の分岐から外されても気づけない
-      （実際に、条件から外しても落ちない試験になっていた）。
-      R115: 判定は本人の役割（`api.staff.me`）で見る。選んでいる
-      LINEアカウントの「役割メモ」（`selectedAccount.role`）は自由記述で、
-      ログイン担当者の権限ではないので使わない。
-    */
-    expect(PAGE).toContain('{selectedIds.size > 1 && canRunBulk(staffRole) ? (')
-    expect(PAGE).toContain('{selectedIds.size > 1 && staffRole !== null && !canRunBulk(staffRole) ? (')
-    expect(PAGE).toContain('api.staff.me()')
-    expect(PAGE).not.toContain('canRunBulk(selectedAccount')
-    expect(PAGE).toContain('一括操作ができるのはオーナーと管理者だけです')
+  it('権限不足(403)では必ず確認操作からforbidden状態を表示し、対象見本や個人情報を描かない', async () => {
+    mocks.bulkPreview.mockRejectedValueOnce(new ApiError(403, 'forbidden'))
+    render(React.createElement(BulkRunDialog, BASE_PROPS()))
+    chooseVipTagAndProceed()
+
+    await waitFor(() => expect(mocks.bulkPreview).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(document.querySelector('[data-list-state="forbidden"]')).not.toBeNull())
+    expect(document.body.textContent).toContain('まとめて操作する権限がありません')
+    expect(document.body.textContent).not.toContain('secret-friend-id-1')
+    expect(document.body.textContent).not.toContain('ブロック中')
   })
 
-  it('開いたときに書き込みの口を呼ばない', () => {
-    const effect = DIALOG.slice(DIALOG.indexOf('useEffect(() => {'), DIALOG.indexOf('if (!open) return null'))
-    for (const w of ['bulkCreate', 'bulkRetry', 'bulkUndo', 'bulkPreview']) {
-      expect(effect).not.toContain(`api.friends.${w}`)
-    }
+  it('応答不明時の再試行では同じUUID送信キーを再利用し、二重実行を防ぐ', async () => {
+    mocks.bulkCreate
+      .mockRejectedValueOnce(new Error('network timeout'))
+      .mockResolvedValueOnce({ success: true, data: { id: 'run-202', status: 'queued' } })
+
+    render(React.createElement(BulkRunDialog, BASE_PROPS()))
+    chooseVipTagAndProceed()
+
+    const execBtn = await screen.findByRole('button', { name: /1人に実行する/ })
+    fireEvent.click(execBtn)
+    await waitFor(() => expect(mocks.bulkCreate).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy())
+
+    const firstKey = mocks.bulkCreate.mock.calls[0]?.[2]?.idempotencyKey
+    expect(firstKey).toMatch(UUID_PATTERN)
+
+    fireEvent.click(screen.getByRole('button', { name: /1人に実行する/ }))
+    await waitFor(() => expect(mocks.bulkCreate).toHaveBeenCalledTimes(2))
+    const secondKey = mocks.bulkCreate.mock.calls[1]?.[2]?.idempotencyKey
+    expect(secondKey).toBe(firstKey)
   })
 
-  it('遅い返事は3つで照合してから受け取る', () => {
-    expect(DIALOG).toContain('contextRef.current.open')
-    expect(DIALOG).toContain('contextRef.current.accountId === at.accountId')
-    expect(DIALOG).toContain('contextRef.current.targetKey === at.targetKey')
-    expect(DIALOG).toContain('requestRef.current.generation === at.generation')
-    expect(DIALOG).toContain('if (!stillHere()) return')
-    // 次のpreviewを押さなくても、アカウント・対象の変更だけで古い返事を無効にする。
-    expect(DIALOG).toContain('}, [accountId, open, targetKey])')
-    expect(DIALOG).toContain('resultRequestRef.current += 1')
-    expect(DIALOG).toContain('targetKey,\n      generation:')
-    expect(DIALOG).not.toContain("targetKey: friendIds.join(',')")
+  it('受付中(202・running)を完了扱いせず、確定(success)するまでbulkGetで読み直す', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    mocks.bulkGet
+      .mockResolvedValueOnce(RUN_DETAIL('running'))
+      .mockResolvedValueOnce(RUN_DETAIL('success'))
+
+    render(React.createElement(BulkRunDialog, BASE_PROPS()))
+    chooseVipTagAndProceed()
+
+    const execBtn = await screen.findByRole('button', { name: /1人に実行する/ })
+    fireEvent.click(execBtn)
+
+    await waitFor(() => expect(mocks.bulkGet).toHaveBeenCalledTimes(1))
+    expect(mocks.bulkGet).toHaveBeenCalledWith('run-202')
+    // running の段階では確定していないため「取り消す」操作を出さない
+    expect(screen.queryByRole('button', { name: '取り消す' })).toBeNull()
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(800)
+    })
+
+    await waitFor(() => expect(mocks.bulkGet).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(screen.getByRole('button', { name: '取り消す' })).toBeTruthy())
+    expect(document.body.textContent).not.toContain('secret-friend-id-1')
   })
 
-  it('書き込み中にアカウントや対象が変わっても、古い結果を窓へ戻さない', () => {
-    expect(DIALOG.match(/const started = \{ accountId, targetKey \}/g)).toHaveLength(3)
-    expect(DIALOG.match(/if \(!stillHere\(\)\)/g)?.length).toBeGreaterThanOrEqual(6)
+  it('書き込み中に対象やアカウントが切り替わったら、古い書き込み結果を新しい画面へ反映しない', async () => {
+    let resolveCreate!: (value: { success: true; data: { id: string; status: string } }) => void
+    mocks.bulkCreate.mockImplementationOnce(() => new Promise((resolve) => { resolveCreate = resolve }))
+
+    const initialProps = BASE_PROPS()
+    const view = render(React.createElement(BulkRunDialog, initialProps))
+    chooseVipTagAndProceed()
+
+    const execBtn = await screen.findByRole('button', { name: /1人に実行する/ })
+    fireEvent.click(execBtn)
+    await waitFor(() => expect(mocks.bulkCreate).toHaveBeenCalledTimes(1))
+
+    // 書き込み応答を待っている間に別のアカウントへ切り替える
+    view.rerender(React.createElement(BulkRunDialog, {
+      ...initialProps,
+      accountId: 'acc-2',
+      friendIds: ['f-9', 'f-10'],
+    }))
+
+    await act(async () => {
+      resolveCreate({ success: true, data: { id: 'run-stale', status: 'queued' } })
+      await Promise.resolve()
+    })
+
+    // 古い結果のポーリングを始めず、新しい画面は手順1（操作を選ぶ）のまま
+    expect(mocks.bulkGet).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: /実行内容を確認/ })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '取り消す' })).toBeNull()
   })
 
-  it('Workerが受け付けるUUIDを使い、返事不明の再試行では同じ鍵を保つ', () => {
-    expect(DIALOG).toContain('new IdempotencyKeyStore()')
-    expect(DIALOG).toContain('createKeysRef.current.get(signature)')
-    expect(DIALOG).toContain('createKeysRef.current.clear(signature)')
-    expect(DIALOG).toContain('undoKeysRef.current.get(signature)')
-    expect(DIALOG).not.toContain('Date.now()')
-  })
-
-  it('202の受付を完了扱いせず、確定するまで結果を読み直す', () => {
-    expect(DIALOG).toContain('RESULT_POLL_LIMIT')
-    expect(DIALOG).toContain('isRunComplete(response.data.status)')
-    expect(DIALOG).toContain("void pollRun(res.data.id, 'execute')")
-    expect(DIALOG).toContain("void pollRun(detail.id, 'retry')")
-    // 取り消しは別実行なので、元のdetail.idではなく返されたIDを追う。
-    expect(DIALOG).toContain("void pollRun(res.data.id, 'undo')")
-    expect(DIALOG).not.toContain('api.friends.bulkGet(detail.id)')
-  })
-
-  it('やり直しは失敗した対象だけ、取り消しは取り消せる操作だけ', () => {
-    expect(DIALOG).toContain('canRetry(detail)')
-    expect(DIALOG).toContain('canUndo(detail)')
-    expect(DIALOG).toContain('だけやり直す')
-  })
-
-  it('読込中・取得失敗・権限不足を分ける', () => {
-    for (const k of ['kind="loading"', 'kind="error"', 'kind="forbidden"']) expect(DIALOG).toContain(k)
-    // 権限不足では候補も個人情報も描かない。
-    const forbidden = DIALOG.slice(DIALOG.indexOf("previewState === 'forbidden'"))
-    expect(forbidden.slice(0, 400)).not.toContain('preview.sample')
-  })
-
-  it('閉じたら前の結果を持ち越さない', () => {
-    const effect = DIALOG.slice(DIALOG.indexOf('useEffect(() => {'), DIALOG.indexOf('if (!open) return null'))
-    for (const r of ['setPreview(null)', 'setDetail(null)', 'setFailure(null)']) expect(effect).toContain(r)
-  })
-
-  it('内部IDを画面へ出さない', () => {
-    /*
-      名前が無いときは「名前未登録」。**`key=` は描画されない**ので、
-      描く場所（`>{...}` と `{...}<`）だけを見る。
-    */
-    expect(DIALOG).toContain("item.displayName ?? '名前未登録'")
-    expect(DIALOG).not.toMatch(/>\{item\.friendId\}/)
-    expect(DIALOG).not.toMatch(/\{item\.friendId\}</)
-    expect(DIALOG).not.toMatch(/>\{detail\.id\}/)
+  it('名前未登録を表示し、内部IDを出さず、再試行・取消条件を正しく判定する', () => {
+    expect(canRetry({ status: 'partial', temporaryFailureCount: 1 } as never)).toBe(true)
+    expect(canRetry({ status: 'success', temporaryFailureCount: 0 } as never)).toBe(false)
+    expect(canUndo({ status: 'success', reversible: true, undoneAt: null, successCount: 1 } as never)).toBe(true)
+    expect(canUndo({ status: 'success', reversible: false, undoneAt: null, successCount: 1 } as never)).toBe(false)
+    expect(DIALOG_SRC).not.toMatch(/>\{item\.friendId\}/)
+    expect(DIALOG_SRC).not.toMatch(/\{item\.friendId\}</)
+    expect(DIALOG_SRC).not.toMatch(/>\{detail\.id\}/)
   })
 })

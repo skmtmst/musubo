@@ -1,7 +1,7 @@
 'use client'
 
 /*
- * ★V8 一斉配信を予約したあと（絵の再撮 ）。2026-10-06 一から書き直し。
+ * 一斉配信の予約完了画面。
  *
  * 白い板いっぱいに 板の頭（← 一覧へ・題＋札・1行の説明）→
  * 左（「できた」の箱：5行の内容・Slack の帯・真ん中のボタン → 送る前に確かめること）と
@@ -41,7 +41,7 @@ export interface ReservedProps {
   approverName: string | null
   accountName: string
   notificationText: string
-  /** 閲覧のみ：変える操作は置かずに隠す（2026-10-06 オーナー決定）。 */
+  /** 閲覧のみ：変更系の操作は置かず隠す。 */
   canEdit: boolean
   testSend: () => void
   duplicate: () => void
