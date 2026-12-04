@@ -56,19 +56,43 @@ export async function restaurantEffectivelyEnabledForAccount(c: Context<Env>, ac
   return (await restaurantAccessMode(c, accountId)) !== null;
 }
 
-/** 変更前の店が残るアカウントだけ、以前の予約を扱う口へ通す。 */
+/** 前に飲食店だった店、または飲食店の予約が残っている店だけ、以前の予約を扱う口へ通す。 */
 export async function hasPastRestaurantAccess(c: Context<Env>, accountId: string): Promise<boolean> {
   const staff = c.get('staff');
   if (!staff || !restaurantTestEnabled(c.env)) return false;
   const tenantId = staff.tenantId ?? DEFAULT_TENANT_ID;
+  // 確定の印（mode=configured かつ value=restaurant）が無い保存設定は、
+  // 予約も変更記録も無ければ帯で見せる対象が無いため、安全側として除外する。
   const row = await dbFor(c.env).prepare(`SELECT 1 FROM line_accounts a
-    JOIN account_styles p ON p.line_account_id=a.id
+    LEFT JOIN account_styles p ON p.line_account_id=a.id
     JOIN rt_stores s ON s.line_account_id=a.id
     JOIN rt_organizations o ON o.id=s.organization_id
     WHERE a.id=? AND COALESCE(a.tenant_id,?)=? AND COALESCE(o.tenant_id,?)=?
       AND a.is_active=1 AND a.archived_at IS NULL
-      AND NOT (p.style='restaurant' AND p.selection_mode='configured' AND p.selected_at IS NOT NULL)
-      AND p.first_selected_at IS NOT NULL LIMIT 1`)
+      AND NOT COALESCE(p.style='restaurant' AND p.selection_mode='configured' AND p.selected_at IS NOT NULL, 0)
+      AND (
+        EXISTS (SELECT 1 FROM rt_reservations r WHERE r.store_id=s.id)
+        OR EXISTS (
+          SELECT 1 FROM account_style_preferences pref
+          WHERE pref.line_account_id=a.id AND pref.style='restaurant'
+            AND json_valid(pref.answers_json)
+            AND json_extract(pref.answers_json,'$.style.mode')='configured'
+            AND json_extract(pref.answers_json,'$.style.value')='restaurant'
+        )
+        OR EXISTS (SELECT 1 FROM style_starter_items si WHERE si.line_account_id=a.id AND si.style='restaurant')
+        OR EXISTS (
+          SELECT 1 FROM style_change_logs l
+          WHERE l.line_account_id=a.id AND l.action='profile.save'
+            AND (
+              (json_valid(l.after_json) AND json_extract(l.after_json,'$.style')='restaurant'
+                AND json_extract(l.after_json,'$.answers.style.mode')='configured')
+              OR (json_valid(l.before_json) AND json_extract(l.before_json,'$.style')='restaurant'
+                AND COALESCE(json_extract(l.before_json,'$.selection_mode'),'configured')='configured'
+                AND json_extract(l.before_json,'$.selected_at') IS NOT NULL)
+            )
+        )
+      )
+    LIMIT 1`)
     .bind(accountId, DEFAULT_TENANT_ID, tenantId, DEFAULT_TENANT_ID, tenantId).first();
   return row !== null;
 }

@@ -813,6 +813,15 @@ async function bulkUnavailable(
   return unavailableResponse(c, availability);
 }
 
+const INFRASTRUCTURE_ROUTE_PATHS = new Set(['*', '/*', '/api/*', '/api/hq/*']);
+
+/** middleware のみ一致し実ルートが存在しない未登録 /api/* を、未分類の登録済みルートと区別する。 */
+function hasMatchedEndpointRoute(c: Context<Env>): boolean {
+  return c.req.matchedRoutes.some((route) => (
+    route.method !== 'ALL' || !INFRASTRUCTURE_ROUTE_PATHS.has(route.path)
+  ));
+}
+
 /**
  * 認証・tenant scope の後、handler の前で会社の機能設定を強制する。
  * manifest は CI で全 route 分類済みのため、未知の管理 API は fail closed にする。
@@ -830,6 +839,13 @@ export const featureEnforcementMiddleware: MiddlewareHandler<Env> = async (c, ne
     classification = { kind: 'feature', featureId: 'forms' };
   }
   if (!classification) {
+    if (!hasMatchedEndpointRoute(c)) {
+      return c.json({
+        success: false,
+        error: 'Not found',
+        code: 'NOT_FOUND',
+      }, 404);
+    }
     logger.error("route.feature.unclassified");
     return c.json({
       success: false,
