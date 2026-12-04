@@ -96,6 +96,72 @@ afterEach(() => {
   sql.close();
 });
 
+describe('会員 API 本体の専用機能判定', () => {
+  it('対象外では読み取りと変更を拒否する', async () => {
+    sql.prepare("INSERT INTO account_settings (id,line_account_id,key,value) VALUES ('catalog-other','account-other','feature.specialized.catalog','[]')").run();
+    for (const [method, path, body] of [
+      ['GET', '/api/nen/members?accountId=account-other', undefined],
+      ['GET', '/api/nen/rank-settings?accountId=account-other', undefined],
+      ['PUT', '/api/nen/lifetime-milestones', { accountId: 'account-other', milestones: [] }],
+    ] as const) {
+      const response = await json(harness('owner'), method, path, body);
+      expect(response.status).toBe(403);
+      expect(response.body.code).toBe('FEATURE_UNAVAILABLE');
+    }
+  });
+});
+
+describe('全会員APIのアカウント保護', () => {
+  const endpoints = [
+    ['GET', '/api/nen/members'], ['GET', '/api/nen/rank-settings'],
+    ['POST', '/api/nen/rank-settings/initialize'], ['PUT', '/api/nen/rank-settings'],
+    ['PUT', '/api/nen/lifetime-milestones'], ['POST', '/api/nen/rank-settings/resync'],
+    ['DELETE', '/api/nen/rank-settings/rank-id'], ['GET', '/api/nen/rank-settings/rank-id/delete-preview'],
+    ['GET', '/api/nen/rank-settings/member-sync/op'], ['POST', '/api/nen/rank-settings/member-sync/op/retry'],
+  ] as const;
+  it.each(endpoints)('%s %s の対象外アカウントを拒否する', async (method, path) => {
+    sql.prepare("INSERT INTO account_settings (id,line_account_id,key,value) VALUES ('catalog-other','account-other','feature.specialized.catalog','[]')").run();
+    const result = await json(harness('owner'), method, `${path}?accountId=account-other`, method === 'GET' ? undefined : { accountId: 'account-other' });
+    expect(result.status).toBe(403);
+    expect(result.body.code).toBe('FEATURE_UNAVAILABLE');
+  });
+  it.each(endpoints)('%s %s の複数の異なる指定を拒否する', async (method, path) => {
+    const result = await json(harness('owner'), method, `${path}?accountId=${ACCOUNT}&account_id=account-other`, method === 'GET' ? undefined : { accountId: ACCOUNT });
+    expect(result.status).toBe(403);
+    expect(result.body.code).toBe('LINE_ACCOUNT_MISMATCH');
+  });
+  it.each(endpoints.filter(([method]) => method !== 'GET'))('%s %s はtext/plainの異なる所属を拒否する', async (method, path) => {
+    const res = await harness('owner').request(`${path}?accountId=${ACCOUNT}`, {
+      method, headers: { 'content-type': 'text/plain' }, body: JSON.stringify({ accountId: 'account-other' }),
+    });
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: 'LINE_ACCOUNT_MISMATCH' });
+  });
+  it.each(['text/plain', 'application/merge-patch+json', ''])('不一致の本文をContent-Type %s でも拒否する', async contentType => {
+    const res = await harness('owner').request(`/api/nen/lifetime-milestones?accountId=${ACCOUNT}`, {
+      method: 'PUT', headers: contentType ? { 'content-type': contentType } : {}, body: JSON.stringify({ accountId: 'account-other', milestones: [] }),
+    });
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: 'LINE_ACCOUNT_MISMATCH' });
+  });
+  it('統括のoperatorは会員設定を変更でき、通常の担当者はできない', async () => {
+    const path = '/api/nen/rank-settings/initialize';
+    expect((await json(harness('staff', {}, { hqRole: 'operator' }), 'POST', path, { accountId: ACCOUNT })).status).toBe(200);
+    expect((await json(harness('staff'), 'POST', path, { accountId: ACCOUNT })).status).toBe(403);
+  });
+  it('本文の配列と単一の所属が違えば拒否する', async () => {
+    const res = await json(harness('owner'), 'PUT', '/api/nen/lifetime-milestones', { accountId: ACCOUNT, accountIds: ['account-other'], milestones: [] });
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('LINE_ACCOUNT_MISMATCH');
+  });
+  it('機能をオフにした店は専用機能が登録されても変更できない', async () => {
+    sql.prepare("INSERT INTO account_settings (id,line_account_id,key,value) VALUES ('off-other','account-other','feature.ec_commerce','{\"enabled\":false}')").run();
+    const res = await json(harness('owner'), 'PUT', '/api/nen/lifetime-milestones', { accountId: 'account-other', milestones: [] });
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('FEATURE_UNAVAILABLE');
+  });
+});
+
 describe('GET /api/nen/rank-settings', () => {
   it('初期の4ランク・4節目と、ランクごとの会員数を返す', async () => {
     const { status, body } = await json(harness('staff'), 'GET', `/api/nen/rank-settings?accountId=${ACCOUNT}`);

@@ -1607,3 +1607,4 @@
 - [画面の自動検査を操作ベースへ置き換えた反映履歴（列車4）](release-log/unreleased/344-kenta-train-1203d.md) — 反映履歴、確認 2026-12-03。
 - [画面試験を実際の表示と操作の確かめに置き換えた反映履歴（列車3）](release-log/unreleased/343-kenta-train-1203c.md) — 反映履歴、確認 2026-12-03。
 - [画面の自動検査を操作ベースへ統一した反映履歴（列車5）](release-log/unreleased/345-kenta-train-1203e.md) — 反映履歴、確認 2026-12-03。
+- [会員機能の利用判定と問い合わせ先の修正](release-log/unreleased/337-kenta-nen-members-gate.md)（更新履歴・2026-12-02）

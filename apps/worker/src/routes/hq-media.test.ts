@@ -79,7 +79,9 @@ describe('HQ accountless video/audio uploads',()=>{
   test('200MB cap, extension and direct-upload configuration fail before session creation',async()=>{
     for(const patch of [{sizeBytes:200*1024*1024+1},{filename:'bad.mp3'},{mimeType:'audio/mpeg'},{filename:'../a.m4a'}])expect((await request('/media/upload-sessions','POST',{filename:'sound.m4a',mimeType:'audio/mp4',sizeBytes:100,...patch})).status).toBe(422);
     delete env.MEDIA_R2_ACCESS_KEY_ID;
-    expect((await request('/media/upload-sessions','POST',{filename:'sound.m4a',mimeType:'audio/mp4',sizeBytes:100})).status).toBe(500);
+    const unavailable = await request('/media/upload-sessions','POST',{filename:'sound.m4a',mimeType:'audio/mp4',sizeBytes:100});
+    expect(unavailable.status).toBe(500);
+    expect(unavailable.body.error).toBe('直接アップロードが未設定です。musuboの運営にお問い合わせください');
     expect(sql.raw.prepare('SELECT COUNT(*) n FROM broadcast_media_upload_sessions').get()).toEqual({n:0});
   });
   test('cancel revokes a pending session; pending objects are never publicly served',async()=>{

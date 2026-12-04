@@ -11,7 +11,6 @@
  */
 
 import { useState, type ReactNode } from 'react'
-import { useAccountStyle } from '@/hooks/use-account-style'
 import { Download, History, CircleHelp, Undo2 } from 'lucide-react'
 import { ListPage } from '@/components/templates'
 import Button from '@/components/shared/button'
@@ -22,6 +21,7 @@ import { Tabs } from '@/components/shared/tabs'
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import { usePageCrumbs } from '@/components/shell/page-chrome'
 import { useStaffRole, canManageRole } from '@/lib/staff-role'
+import { useAccountStyle } from '@/hooks/use-account-style'
 import { formatNumber } from '@/lib/format'
 import { nenRanksApi, type NenMemberRow, type NenRankSettingsData } from '@/lib/nen-ranks-api'
 import MembersListV8 from './list'
@@ -62,9 +62,7 @@ export default function MembersV8({
 }) {
   const role = useStaffRole()
   const readonly = !canManageRole(role)
-  const profile = useAccountStyle(accountId)
-  const ecAvailable = profile.status === 'ready' && !profile.stale
-    && profile.data?.style === 'ec' && profile.data.styleSelected === true
+  const accountStyle = useAccountStyle(accountId)
   /* ★V8 の上の帯は「ホーム › 会員」。画面名は枠が付ける。 */
   usePageCrumbs([{ label: 'ホーム', href: '/' }])
 
@@ -80,11 +78,11 @@ export default function MembersV8({
         { label: '会員一覧', count: kpis?.members, current: tab === 'members', onClick: () => onChangeTab('members') },
         { label: 'ランク設定', current: tab === 'ranks', onClick: () => onChangeTab('ranks') },
         { label: 'ライフタイム', current: tab === 'lifetime', onClick: () => onChangeTab('lifetime') },
-        ...(ecAvailable ? [{ label: 'ECとの照合', href: '/ec-commerce/identity-candidates' }] : []),
+        ...(accountId && status === 'ready' && accountStyle.status === 'ready' && !accountStyle.stale && accountStyle.data?.style === 'ec' && accountStyle.data.styleSelected ? [{ label: 'ECとの照合', href: '/ec-commerce/identity-candidates' }] : []),
       ]}
     />
     {readonly ? (
-      <div className={styles.viewerBand}><ReadOnlyNotice role="status">閲覧のみで見ています。ランクや節目を変える操作は管理者に頼んでください。</ReadOnlyNotice></div>
+      <div className={styles.viewerBand}><ReadOnlyNotice role="status">閲覧のみで見ています。ランクや節目を変える操作はオーナーか管理者に頼んでください。</ReadOnlyNotice></div>
     ) : null}
     {tab === 'ranks' ? topBand : null}
   </>
@@ -92,6 +90,12 @@ export default function MembersV8({
   let body: ReactNode
   if (!accountId) {
     body = <ListState kind="empty" title="LINEアカウントを選んでください" description="上のバーから、会員を見るLINEアカウントを選びます。" />
+  } else if (status === 'forbidden') {
+    body = <ListState kind="forbidden" title="この機能は使えません" description="機能の設定または担当者の権限を確認してください。" onRetry={onRetry} />
+  } else if (status === 'error') {
+    body = <ListState kind="error" title="会員情報を読み込めません" description="通信の状態を確認して、もう一度お試しください。" onRetry={onRetry} />
+  } else if (status === 'loading') {
+    body = <ListState kind="loading" />
   } else if (tab === 'ranks') {
     body = <RankSettingsV8 accountId={accountId} status={status} settings={settings} onSaved={onSaved} onRetry={onRetry} readonly={readonly} onTopBand={setTopBand} />
   } else if (tab === 'lifetime') {
@@ -107,9 +111,9 @@ export default function MembersV8({
       title="会員"
       explanation="会員はネットショップで登録した人です。LINE と結びつくと、ランクやペットに合わせた配信ができます。ランクは通年の購入額で決まり、翌年の12月末まで維持されます。"
       help="ネットショップの会員と LINE の友だちを結びつけて、ランクやペットの情報を見ます。"
-      actions={accountId ? <CsvExportButton accountId={accountId} /> : null}
-      tabs={tabs}
-      stats={accountId ? <MembersKpiBand kpis={kpis} ranks={ranks} loading={status === 'loading' && !settings} /> : undefined}
+      actions={accountId && status === 'ready' ? <CsvExportButton accountId={accountId} /> : null}
+      tabs={status === 'ready' ? tabs : undefined}
+      stats={accountId && status === 'ready' ? <MembersKpiBand kpis={kpis} ranks={ranks} loading={false} /> : undefined}
     >
       {body}
     </ListPage>

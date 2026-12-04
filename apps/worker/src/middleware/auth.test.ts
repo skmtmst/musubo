@@ -54,6 +54,7 @@ vi.mock('@line-crm/db', async original => ({
     if (token === 'photo-bulk-key') return { id: 'photo-bulk-1', name: 'Photo Bulk Reviewer', role: 'staff', permission_keys: '["photo.submission.bulk_review"]' };
     if (token === 'photo-download-key') return { id: 'photo-download-1', name: 'Photo Downloader', role: 'staff', permission_keys: '["photo.original.download"]' };
     if (token === 'rich-menus-key') return { id: 'rich-menus-1', name: 'Rich Menu Staff', role: 'staff', permission_keys: '["/rich-menus"]' };
+    if (token === 'nen-members-key') return { id: 'nen-member-1', name: '会員担当', role: 'staff', permission_keys: '["/nen/members"]' };
     if (token === 'no-permissions-key') return { id: 'none-1', name: 'No Permission Staff', role: 'staff', permission_keys: '[]' };
     if (token === 'ops-staff-key') return { id: 'ops-staff-1', name: 'Ops Staff', role: 'staff', permission_keys: '[]' };
     if (token !== 'staff-key') return null;
@@ -240,6 +241,7 @@ function app() {
   a.put('/api/events/admin/events/:id/bookings/:bookingId', (c) => c.json({ success: true }));
   a.post('/api/events/admin/events/:id/bookings/:bookingId/decide', (c) => c.json({ success: true }));
   a.post('/api/events/admin/events/:id/bookings/:bookingId/cancel', (c) => c.json({ success: true }));
+  a.get('/api/nen/members', (c) => c.json({ success: true }));
   a.get('/api/nen-members/photos', (c) => c.json({ success: true }));
   a.get('/api/nen-members/photos/photo-1/assets/status', (c) => c.json({ success: true }));
   a.post('/api/nen-members/photos/photo-1/review', (c) => c.json({ success: true }));
@@ -747,6 +749,11 @@ describe('staff feature permissions', () => {
     // キー無しは fail-closed。
     expect((await app().request('/api/booking/admin/menus', bearer('no-permissions-key'), crossSiteEnv())).status).toBe(403);
     expect((await app().request('/api/booking/admin/staff/me', bearer('no-permissions-key'), crossSiteEnv())).status).toBe(403);
+  });
+
+  test('会員画面の権限がない担当者は会員APIを使えない', async () => {
+    expect((await app().request('/api/nen/members', bearer('nen-members-key'), crossSiteEnv())).status).toBe(200);
+    expect((await app().request('/api/nen/members', bearer('no-permissions-key'), crossSiteEnv())).status).toBe(403);
   });
 
   test('写真審査は閲覧・判断・一括判断・原本取得の専用権限を分離する', async () => {

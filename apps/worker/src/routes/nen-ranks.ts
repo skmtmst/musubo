@@ -1,7 +1,7 @@
 import { buildOffsetListResponse, parseOffsetPaging } from '../lib/list-paging.js';
 import { sqlIdSet } from '@line-crm/db/id-queries';
 import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
-import { Hono, type Context } from 'hono';
+import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import {
   NenRankValidationError,
   countNenMilestoneReached,
@@ -22,6 +22,9 @@ import {
   type NenRankSetting,
 } from '@line-crm/db';
 import { fail } from '../lib/fail.js';
+import { ACCOUNT_KEYS, bodySingleAccountIds } from '../middleware/feature-body-accounts.js';
+import { accountFeatureAvailability } from '../services/feature-enforcement.js';
+import { hasNenMemberAccess, isNenMemberPath } from '../services/nen-member-access.js';
 import type { Env } from '../worker-env.js';
 import { denyReadOnly, requireRole } from '../middleware/role-guard.js';
 import { canAccessAllLineAccounts, getVisibleLineAccountScope } from '../services/account-access.js';
@@ -50,9 +53,17 @@ import {
  */
 const nenRanks = new Hono<Env>();
 
+export const nenMemberScopeGuard: MiddlewareHandler<Env> = async (c, next) => {
+  if (!isNenMemberPath(c.req.path)) return next();
+  const ids = [...ACCOUNT_KEYS.flatMap(key => c.req.queries(key) ?? []), ...await bodySingleAccountIds(c)].map(id => id.trim()).filter(Boolean);
+  if (new Set(ids).size > 1) return c.json({ success: false, error: '指定されたLINEアカウントが一致しません', code: 'LINE_ACCOUNT_MISMATCH' }, 403);
+  return next();
+};
+nenRanks.use('/api/nen/*', nenMemberScopeGuard);
+
 function accountIdFrom(c: Context<Env>, body?: Record<string, unknown> | null): string {
-  const fromBody = body && typeof body.accountId === 'string' ? body.accountId : '';
-  const fromQuery = c.req.query('accountId') ?? '';
+  const fromBody = ACCOUNT_KEYS.map(key => body?.[key]).find(value => typeof value === 'string' && value.trim()) as string | undefined;
+  const fromQuery = ACCOUNT_KEYS.map(key => c.req.query(key)).find(value => value?.trim()) ?? '';
   return (fromBody || fromQuery).trim();
 }
 
@@ -60,6 +71,13 @@ async function requireAccount(c: Context<Env>, accountId: string): Promise<Respo
   if (!accountId) return fail(c, 400, 'ACCOUNT_ID_REQUIRED', {}, ["accountId"]);
   if (!await canAccessAllLineAccounts(c.env.DB, c.get('staff'), [accountId])) {
     return c.json({ success: false, error: 'このLINEアカウントを操作する権限がありません' }, 403);
+  }
+  if (isNenMemberPath(c.req.path)) {
+    const availability = await accountFeatureAvailability(c.env.DB, accountId, 'ec_commerce');
+    const readOnlyContract = (c.req.method === 'GET' || c.req.method === 'HEAD') && availability.reason === 'contract_unavailable';
+    if (!await hasNenMemberAccess(c.env.DB, accountId) || (!availability.effectiveEnabled && !readOnlyContract)) {
+      return c.json({ success: false, error: 'この機能は使えません', code: 'FEATURE_UNAVAILABLE' }, 403);
+    }
   }
   return null;
 }

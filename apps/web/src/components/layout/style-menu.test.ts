@@ -31,7 +31,7 @@ it('保存版が無い旧staff読取では、許可済みの共通機能の履�
 })
 
 it('ECの共通機能を保存しただけでは、専用の契約を推測しない', () => {
-  const specialized = items.filter(item => item.href.startsWith('/nen') || item.featureKey === 'photo_review' || item.featureKey === 'nen_campaigns')
+  const specialized = items.filter(item => (item.href.startsWith('/nen') && item.href !== '/nen/members') || item.featureKey === 'photo_review' || item.featureKey === 'nen_campaigns')
   expect(specialized.length).toBeGreaterThan(0)
   for (const item of specialized) {
     expect(visible(item, 'ec', true)).toBe(false)
@@ -53,4 +53,8 @@ it.each(['salon', 'consult', 'lesson'] as const)('%sの人用予約と自分の�
 it('ECの使い方を未確定なら、保存中のEC値だけでは入口を出さない', () => {
   expect(visible(item('/ec-commerce'), 'ec', true, false)).toBe(false)
   expect(visible(item('/ec-commerce'), 'ec', true, true)).toBe(true)
+})
+
+it.each([...ACCOUNT_STYLES, null])('会員入口のスタイル候補は %s でも隠さない', style => {
+  expect(visible(item('/nen/members'), style, true)).toBe(true)
 })
