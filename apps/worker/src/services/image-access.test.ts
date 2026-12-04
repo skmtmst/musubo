@@ -79,6 +79,7 @@ describe('S11 private image capabilities', () => {
     expect(await privateImageSignatureValid(new URL(signed), secret)).toBe(true);
     const result = await images.request(signed, {}, {
       API_KEY: secret,
+      DB: { prepare: () => ({ bind: () => ({ all: async () => ({results:[]}) }) }) },
       IMAGES: { get: async () => ({ body: 'image bytes', httpEtag: '"fixture"', httpMetadata: { contentType: 'image/jpeg' } }) },
     } as unknown as Env['Bindings']);
     expect(result.status).toBe(200);

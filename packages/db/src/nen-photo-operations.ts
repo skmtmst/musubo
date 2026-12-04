@@ -1,3 +1,4 @@
+import { photoSafetySql } from './photo-safety-sql.js';
 import { sqlIdSet } from './id-queries.js';
 import {
   findRewardedAdoptedDuplicate,
@@ -369,6 +370,7 @@ export async function applyBulkPhotoDecisions(
     })),
   };
   const statements: D1PreparedStatement[] = [];
+  const guardIndexes = new Set<number>();
   for (let index = 0; index < input.decisions.length; index += 1) {
     const decision = input.decisions[index];
     const subject = subjects[index]!;
@@ -380,9 +382,10 @@ export async function applyBulkPhotoDecisions(
       `INSERT INTO nen_photo_review_events
         (id, photo_id, line_account_id, from_status, to_status, reason_code, reason_note,
          awarded_points, reviewed_by, reviewed_by_name, notification_status, created_at, updated_at)
-       SELECT ?, id, line_account_id, 'pending', ?, ?, ?, ?, ?, ?, 'pending', ?, ?
-         FROM nen_photo_submissions
-        WHERE id = ? AND line_account_id = ? AND status = 'pending' AND review_version = ?`,
+       SELECT ?, ps.id, ps.line_account_id, 'pending', ?, ?, ?, ?, ?, ?, 'pending', ?, ?
+         FROM nen_photo_submissions ps
+        WHERE ps.id = ? AND ps.line_account_id = ? AND ps.status = 'pending' AND ps.review_version = ?
+          AND ${decision.decision === 'approve' ? photoSafetySql('ps') : '1=1'}`,
     ).bind(eventId, status, decision.reasonCode, decision.reasonNote,
       awarded, input.actorId, input.actorName,
       now, now, decision.photoId, input.lineAccountId, decision.expectedVersion));
@@ -391,9 +394,12 @@ export async function applyBulkPhotoDecisions(
           SET status = ?, awarded_points = ?, review_reason_code = ?, review_reason_note = ?,
               reviewed_by = ?, reviewed_by_name = ?, review_notification_status = 'pending',
               reviewed_at = ?, review_version = review_version + 1, updated_at = ?
-        WHERE id = ? AND line_account_id = ? AND status = 'pending' AND review_version = ?`,
+        WHERE id = ? AND line_account_id = ? AND status = 'pending' AND review_version = ?
+          AND EXISTS (SELECT 1 FROM nen_photo_review_events e WHERE e.id=? AND e.photo_id=nen_photo_submissions.id)`,
     ).bind(status, awarded, decision.reasonCode, decision.reasonNote,
-      input.actorId, input.actorName, now, now, decision.photoId, input.lineAccountId, decision.expectedVersion));
+      input.actorId, input.actorName, now, now, decision.photoId, input.lineAccountId, decision.expectedVersion, eventId));
+    guardIndexes.add(statements.length);
+    statements.push(db.prepare("SELECT CASE WHEN changes()=1 THEN 1 ELSE json('PHOTO_CONCURRENT_CHANGE') END"));
     if (decision.decision === 'approve' && awarded > 0 && subject.customerId) {
       statements.push(db.prepare(
         `INSERT INTO nen_photo_reward_outbox
@@ -412,11 +418,11 @@ export async function applyBulkPhotoDecisions(
     input.requestFingerprint, JSON.stringify(result), now));
   try {
     const outcomes = await db.batch(statements);
-    if (outcomes.slice(0, -1).some((outcome) => Number(outcome.meta?.changes ?? 0) !== 1)) {
+    if (outcomes.slice(0, -1).some((outcome, index) => !guardIndexes.has(index) && Number(outcome.meta?.changes ?? 0) !== 1)) {
       return { kind: 'changed' };
     }
   } catch (error) {
-    if (String(error).includes('UNIQUE constraint')) return { kind: 'changed' };
+    if (String(error).includes('UNIQUE constraint') || String(error).includes('malformed JSON')) return { kind: 'changed' };
     throw error;
   }
   return { kind: 'created', result };

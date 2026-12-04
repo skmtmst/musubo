@@ -1,3 +1,4 @@
+import { insertPhotoExternalEvidence, photoEvidenceBucket } from '../test-utils/photo-external-evidence.js';
 import { seedCleanPhotoScans } from '../test-utils/photo-scans.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Hono } from 'hono';
@@ -53,8 +54,8 @@ function insertPhoto(
     input.id,
     `photos/${input.id}/original.jpg`,
     `https://original.example/${input.id}.jpg`,
-    `https://review.example/${input.id}.jpg`,
-    `https://public.example/${input.id}.jpg`,
+    `https://review.example/images/nen-photo-review/f/${input.id}.jpg`,
+    `https://public.example/images/nen-photo-public/f/${input.id}.jpg`,
     `caption-${input.id}`,
     input.status ?? 'adopted',
     input.awardedPoints ?? 0,
@@ -67,6 +68,7 @@ function insertPhoto(
     input.reviewedByName ?? '審査した担当',
   );
   seedCleanPhotoScans(testDb.raw);
+  insertPhotoExternalEvidence(testDb.raw,input.id,'account-a',`fixture-clean:${input.id}`);
 }
 
 function insertPublication(
@@ -123,16 +125,16 @@ function insertPlacement(
 }
 
 type TestEnv = {
-  Bindings: { DB: D1Database };
+  Bindings: { DB: D1Database; IMAGES: Pick<R2Bucket,'head'> };
   Variables: { staff: { id: string; name: string; role: string; readOnly: boolean } };
 };
 
-function app(db: D1Database) {
+function app(db: D1Database, raw: SqliteD1['raw']) {
   const target = new Hono<TestEnv>();
   target.use('*', async (c, next) => {
     // owner は閲覧・操作どちらの権限確認も通る。
     c.set('staff', { id: 'env-owner', name: '管理者', role: 'owner', readOnly: false });
-    c.env = { DB: db };
+    c.env = { DB: db, IMAGES: photoEvidenceBucket(raw) };
     await next();
   });
   target.route('/', nenMembers);
@@ -151,7 +153,7 @@ describe('写真審査の掲載管理（実DB / Issue #1040 IDEA-22）', () => {
     testDb.raw.prepare(
       `INSERT INTO staff_members (id, name, role, api_key) VALUES ('staff-1', '外した担当', 'admin', 'key-1')`,
     ).run();
-    target = app(testDb.db);
+    target = app(testDb.db,testDb.raw);
   });
 
   afterEach(() => testDb.raw.close());

@@ -37,6 +37,7 @@ vi.mock('../services/nen-tag-sync.js', () => ({
   syncNenPetTags: vi.fn(), syncNenPhotoTags: mocks.syncTags,
 }));
 // 検査の門番は本物でなく通す。門番自体は file-scan-gate.test.ts で見る。
+vi.mock('../services/photo-safety-state.js', async original => ({ ...await original<typeof import('../services/photo-safety-state.js')>(), photoSafetyAllowed: async () => true, filterSafePhotoIds: async (_db:unknown,ids:string[]) => new Map(ids.map(id=>[id,{reviewKey:'nen-photo-review/f/1.jpg',publicKey:'nen-photo-public/f/1.jpg'}])) }));
 vi.mock('../services/file-scan.js', () => ({ getFileScanBySubject: async () => ({ status: 'clean' }) }));
 vi.mock('./file-scan.js', () => ({ ensureFileScanForUpload: async () => ({ id: 'scan-test-1' }) }));
 
@@ -87,7 +88,7 @@ function harness(options: {
           }
           if (query.includes('ps.review_image_url AS image_url') && query.includes('submission_count')) {
             if (entry.bindings[1] !== photoAccount || entry.bindings[2] !== photoAccount) return null;
-            return { id: 'photo-1', image_url: 'https://example.test/review.jpg', review_version: 1 };
+            return { id: 'photo-1', image_url: 'https://worker.example/images/nen-photo-review/f/1.jpg', review_version: 1 };
           }
           if (query.includes('FROM nen_photo_publications WHERE id')) {
             return {
@@ -277,7 +278,7 @@ describe('NEN photo review', () => {
     expect(response.status).toBe(200);
     const body = await response.json() as { data: Record<string, unknown> };
     expect(body.data).toMatchObject({
-      id: 'photo-1', image_url: 'https://example.test/review.jpg',
+      id: 'photo-1', image_url: 'https://worker.example/images/nen-photo-review/f/1.jpg',
       risks: [{ flag: 'face', confidence: 0.78 }],
     });
     expect(body.data).not.toHaveProperty('r2_key');

@@ -1,3 +1,4 @@
+import { insertPhotoExternalEvidence, photoEvidenceBucket } from '../test-utils/photo-external-evidence.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import { createTestD1, insertFriend, type SqliteD1 } from '../test-utils/d1-sqlite.js';
@@ -9,11 +10,13 @@ import { processDuePhotoPublicationRewards } from '../services/photo-reward-sync
 let db: SqliteD1;
 let role = 'owner';
 let readOnly = false;
+let staleObjectKey: string | null = null;
 function target() {
   const app = new Hono();
   app.use('*', async (c, next) => {
     c.set('staff' as never, { id: 'owner', role, readOnly, name: '管理者' } as never);
-    c.env = { DB: db.db };
+    const bucket=photoEvidenceBucket(db.raw);
+    c.env = { DB: db.db, IMAGES: {head: async (key: string) => key===staleObjectKey ? {etag:'changed'} : bucket.head(key)} };
     await next();
   });
   app.route('/', nenMembers); app.route('/', nenPhotoOperations);
@@ -22,8 +25,9 @@ function target() {
 function photo(id: string, status = 'adopted', consent: string | null = '2026-10-01') {
   db.raw.prepare(`INSERT INTO nen_photo_submissions
     (id,friend_id,pet_id,line_account_id,r2_key,image_url,review_image_url,public_image_url,content_type,status,publication_consent_at,created_at,updated_at)
-    VALUES (?,'f','pet','a',?,'private','https://review.example/p.jpg','https://public.example/p.jpg','image/jpeg',?,?,'2026-10-01','2026-10-01')`).run(id,`private/${id}`,status,consent);
+    VALUES (?,'f','pet','a',?,'private',?,?,'image/jpeg',?,?,'2026-10-01','2026-10-01')`).run(id,`private/${id}`,`https://review.example/images/nen-photo-review/f/${id}.jpg`,`https://public.example/images/nen-photo-public/f/${id}.jpg`,status,consent);
   db.raw.prepare("INSERT INTO media_file_scans(id,line_account_id,subject_kind,subject_id,filename,mime_type,size_bytes,status) VALUES (?,'a','photo',?,'photo.jpg','image/jpeg',1,'clean')").run(`scan-${id}`,id);
+  insertPhotoExternalEvidence(db.raw,id,'a',`scan-${id}`);
 }
 function request(path: string, method: string, body: unknown, key = 'operation-key') {
   return target().request(path, {method,headers:{'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify(body)});
@@ -34,7 +38,7 @@ function publish(id: string, expectedVersion = 0, key = `publish-${id}`) {
 function outbox() { return db.raw.prepare('SELECT * FROM nen_photo_publication_reward_outbox').all() as Array<Record<string,unknown>>; }
 
 beforeEach(() => {
-  role='owner'; readOnly=false; db=createTestD1();
+  role='owner'; readOnly=false; staleObjectKey=null; db=createTestD1();
   db.raw.exec(`INSERT INTO line_accounts (id,channel_id,name,channel_access_token,channel_secret) VALUES ('a','a','a','token','secret'),('b','b','b','token','secret');`);
   insertFriend(db.raw,'f',{line_account_id:'a'});
   db.raw.exec(`INSERT INTO nen_pet_profiles (id,friend_id,name,animal_type,created_at,updated_at) VALUES ('pet','f','テスト','dog','2026-10-01','2026-10-01');
@@ -44,6 +48,31 @@ beforeEach(() => {
 afterEach(() => { db.raw.close(); vi.restoreAllMocks(); });
 
 describe('V8 掲載APIと追加報酬（実SQL）', () => {
+  it.each([
+    ['pending', "UPDATE media_file_scans SET status='pending'"],
+    ['記録なし', "DELETE FROM media_file_scans"],
+    ['rejected', "UPDATE media_file_scans SET status='rejected'"],
+    ['quarantined', "UPDATE media_file_scans SET status='quarantined'"],
+    ['内蔵検査だけ', "DELETE FROM photo_safety_recheck_events"],
+    ['古い版の外部検査', "UPDATE media_file_scans SET confirmation_revision=confirmation_revision+1"],
+    ['人の確認待ち', "INSERT INTO photo_safety_rechecks(photo_id,line_account_id,status,updated_at) VALUES('p','a','pending','2026')"],
+  ])('%s の写真は掲載できず、掲載一覧と公式サイトにも出ない', async (_label,sql) => {
+    photo('p'); db.raw.exec(sql);
+    expect((await publish('p')).status).toBe(409);
+    expect(outbox()).toHaveLength(0);
+    db.raw.exec("INSERT INTO nen_photo_publications(id,photo_id,line_account_id,status,published_at,updated_at) VALUES('pub','p','a','published','2026','2026'); INSERT INTO nen_photo_publication_placements(id,publication_id,line_account_id,placement_type,placement_label,active,created_at) VALUES('place','pub','a','site','site',1,'2026')");
+    const list=await (await target().request('/api/nen-members/photos/publications?accountId=a')).json() as {data:{items:unknown[]}};
+    const gallery=await (await target().request('/api/public/nen/adopted-photos?lineAccountId=a')).json() as {data:unknown[]};
+    expect(list.data.items).toEqual([]);expect(gallery.data).toEqual([]);
+  });
+  it('R2の画像版が変わったら掲載と公開一覧から外す',async()=>{
+    photo('p'); expect((await publish('p')).status).toBe(200);
+    staleObjectKey='nen-photo-public/f/p.jpg';
+    expect((await publish('p',1,'stale-publish')).status).toBe(409);
+    const listing=await (await target().request('/api/nen-members/photos/publications?accountId=a')).json() as {data:{items:unknown[]}};
+    const gallery=await (await target().request('/api/public/nen/adopted-photos?lineAccountId=a')).json() as {data:unknown[]};
+    expect(listing.data.items).toEqual([]);expect(gallery.data).toEqual([]);
+  });
   it('安全確認が未承認なら掲載・報酬・一覧・公式サイト表示を止める', async () => {
     photo('blocked');
     db.raw.exec("INSERT INTO photo_safety_rechecks(photo_id,line_account_id,status,updated_at) VALUES('blocked','a','pending','2026')");

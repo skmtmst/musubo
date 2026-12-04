@@ -41,6 +41,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./id-queries": "./src/id-queries.ts",
+    "./photo-safety-sql": "./src/photo-safety-sql.ts",
     "./*": "./*",
     "./test/*.js": "./test/*.ts"
   }

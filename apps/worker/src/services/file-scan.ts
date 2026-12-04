@@ -682,13 +682,14 @@ export function resolveExternalScanner(
   if (!isFileScanSecretRef(secretRef)) return null;
   const url = allowedFileScanEndpoint(endpoint, env.FILE_SCAN_ALLOWED_PAIRS, secretRef);
   if (!url) return null;
+  const token = env[secretRef];
+  if (typeof token !== 'string' || token.length < 16 || token.length > 4096 || !/^[\x21-\x7e]+$/.test(token)) return null;
   const timeoutMs = Math.max(1000, config.external_timeout_ms || 10000);
   return {
     name: config.external_provider,
     async scan(bytes, context) {
       const headers: Record<string, string> = { 'content-type': context.mimeType };
-      const token = env[secretRef];
-      if (token) headers.authorization = `Bearer ${token}`;
+      headers.authorization = `Bearer ${token}`;
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
       try {

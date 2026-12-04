@@ -260,7 +260,7 @@ describe('upload bytes and published media share one immutable result', () => {
     db.raw.prepare("INSERT INTO file_scan_configs(line_account_id,external_provider,external_endpoint_url,external_secret_ref) VALUES ('account','synthetic','https://scan.example.com/check','FILE_SCAN_SECRET_PRIMARY')").run();
     const fetch = vi.fn(async () => Response.json({ verdict: 'clean' }));
     vi.stubGlobal('fetch', fetch);
-    const env = { DB: db.db, IMAGES: bucket, FILE_SCAN_ALLOWED_PAIRS: 'scan.example.com=FILE_SCAN_SECRET_PRIMARY', FILE_SCAN_SECRET_PRIMARY: 'synthetic-token' } as unknown as Env['Bindings'];
+    const env = { DB: db.db, IMAGES: bucket, FILE_SCAN_ALLOWED_PAIRS: 'scan.example.com=FILE_SCAN_SECRET_PRIMARY', FILE_SCAN_SECRET_PRIMARY: 'synthetic-token-long' } as unknown as Env['Bindings'];
     await processDueFileScans(env);
     expect(fetch).not.toHaveBeenCalled();
     expect(db.raw.prepare('SELECT status, attempts FROM media_file_scans WHERE id=?').get(scan.id)).toEqual({ status: 'pending', attempts: 1 });

@@ -1,4 +1,4 @@
-import { photoSafetyAllowed, photoSafetySql } from '../services/photo-safety-state.js';
+import { filterSafePhotoIds, photoImageUrl, photoSafetyAllowed, photoSafetySql } from '../services/photo-safety-state.js';
 import { parseOffsetPaging, buildOffsetListResponse } from '../lib/list-paging.js';
 import { sqlIdSet } from '@line-crm/db/id-queries';
 import { inputError } from '../lib/input-errors.js';
@@ -91,8 +91,12 @@ export const get__api_nen_members_photos_2 = async (c: Context<Env, "/api/nen-me
         ${q ? `AND (ps.caption LIKE ? ESCAPE '\\' OR p.name LIKE ? ESCAPE '\\' OR f.display_name LIKE ? ESCAPE '\\')` : ''}
       ORDER BY ps.created_at DESC, ps.id DESC LIMIT ? OFFSET ?`,
   ).bind(staleCutoff, ...(q ? [accountId, accountId, like, like, like] : [accountId, accountId]), limit, offset).all<Record<string, unknown>>();
-  const responseItems = rows.results.map((row) => ({
+  const safeIds = await filterSafePhotoIds(c.env.DB,rows.results.map(row=>String(row.id)),accountId,c.env.IMAGES,'review').catch(()=>null);
+  if (!safeIds) return c.json({success:false,error:'写真の安全性を確認できませんでした'},503);
+  const verifiedRows = rows.results.filter(row=>safeIds.has(String(row.id)));
+  const responseItems = verifiedRows.map((row) => ({
       ...row,
+      image_url: photoImageUrl(c.env,safeIds.get(String(row.id))?.reviewKey),
       pet_call_name: petCallName(String(row.pet_name ?? ''), row.pet_gender),
     }));
   return c.json(buildOffsetListResponse({ success: true,
@@ -161,7 +165,10 @@ export const get__api_nen_members_photos_publications_3 = async (c: Context<Env,
     /*
      * 写真ごとの N+1 問い合わせを避けるため、掲載先をまとめて取得する。撤回後の状態も追えるよう、active=0 の掲載先と解除日時も返す。
      */
-    const allPublications = [...rows.results, ...inactiveRows.results];
+    const candidates = [...rows.results, ...inactiveRows.results];
+    const safePhotoIds = await filterSafePhotoIds(c.env.DB,candidates.map(row=>String(row.photo_id)),accountId,c.env.IMAGES,'public').catch(()=>null);
+    if (!safePhotoIds) return c.json({success:false,error:'写真の安全性を確認できませんでした'},503);
+    const allPublications = candidates.filter(row=>safePhotoIds.has(String(row.photo_id)));
     const publicationIds = allPublications.map((row) => String(row.id));
     const placementRows = publicationIds.length === 0 ? [] : (await c.env.DB.prepare(
       `SELECT publication_id, id, placement_type, placement_label, view_count,
@@ -189,10 +196,11 @@ export const get__api_nen_members_photos_publications_3 = async (c: Context<Env,
     }
     const thirtyDayViews = await getPublicationThirtyDayViews(c.env.DB, accountId);
     const withPlacements = (row: Record<string, unknown>) => (
-      { ...row, view_count_30_days: thirtyDayViews.get(String(row.id)) ?? null, placements: placementsByPublication.get(String(row.id)) ?? [] }
+      { ...row, image_url: photoImageUrl(c.env,safePhotoIds.get(String(row.photo_id))?.publicKey), view_count_30_days: thirtyDayViews.get(String(row.id)) ?? null, placements: placementsByPublication.get(String(row.id)) ?? [] }
     ) as Record<string, unknown> & { placements: Array<Record<string, unknown>> };
-    const items = rows.results.map(withPlacements);
-    const inactive = inactiveRows.results.map(withPlacements);
+    const safeIds = new Set(allPublications.map(row => String(row.id)));
+    const items = rows.results.filter(row => safeIds.has(String(row.id))).map(withPlacements);
+    const inactive = inactiveRows.results.filter(row => safeIds.has(String(row.id))).map(withPlacements);
     // ご本人が同意を撤回したのに掲載先の整理が残っているものと、
     // 掲載先から外し終えたものを分ける。
     const pendingWithdrawals = inactive.filter((row) => String(row.status) !== 'withdrawn');
@@ -222,13 +230,15 @@ export const get__api_nen_members_photos_publications_order_4 = async (c: Contex
   const accountId = c.req.query('accountId')?.trim();
   if (!accountId) return fail(c, 400, 'ACCOUNT_ID_REQUIRED');
   if (!await canAccessAllLineAccounts(c.env.DB, c.get('staff'), [accountId])) return c.json({ success: false, error: 'このLINEアカウントを表示する権限がありません' }, 403);
-  const rows = await c.env.DB.prepare(`SELECT pub.id,pub.version,p.name AS pet_name
+  const rows = await c.env.DB.prepare(`SELECT pub.id,pub.photo_id,pub.version,p.name AS pet_name
     FROM nen_photo_publications pub JOIN nen_photo_submissions ps ON ps.id=pub.photo_id AND ps.line_account_id=pub.line_account_id
     JOIN nen_pet_profiles p ON p.id=ps.pet_id
     WHERE pub.line_account_id=? AND pub.status='published' AND ps.status='adopted'
       AND ps.publication_consent_at IS NOT NULL AND ps.publication_withdrawn_at IS NULL
-    ORDER BY pub.sort_order,pub.published_at DESC,pub.id`).bind(accountId).all();
-  return c.json({ success: true, data: { items: rows.results } });
+      AND ${photoSafetySql('ps')}
+    ORDER BY pub.sort_order,pub.published_at DESC,pub.id`).bind(accountId).all<{id:string;photo_id:string;version:number;pet_name:string}>();
+  // 並べ替えは画像を返さず、保存時にもDB側で検査済みの集合と版を照合する。
+  return c.json({ success: true, data: { items: rows.results.map(({id,version,pet_name})=>({id,version,pet_name})) } });
 };
 
 export const put__api_nen_members_photos_publications_order_5 = async (c: Context<Env, "/api/nen-members/photos/publications/order">) => {
@@ -263,6 +273,8 @@ export const post__api_nen_members_photos_id_publish_6 = async (c: Context<Env, 
   if (!await canAccessAllLineAccounts(c.env.DB, c.get('staff'), [body.accountId.trim()])) {
     return c.json({ success: false, error: 'このLINEアカウントを操作する権限がありません' }, 403);
   }
+  const eligible = await c.env.DB.prepare(`SELECT id FROM nen_photo_submissions WHERE id=? AND line_account_id=? AND status='adopted' AND publication_consent_at IS NOT NULL AND publication_withdrawn_at IS NULL AND public_image_url IS NOT NULL`).bind(c.req.param('id'),body.accountId.trim()).first();
+  if (eligible && !await photoSafetyAllowed(c.env.DB,c.req.param('id'),body.accountId.trim(),c.env.IMAGES)) return c.json({success:false,code:'PHOTO_SCAN_PENDING',error:'写真の安全性を確認中です'},409);
   const result = await publishPhoto(c.env.DB, { photoId: c.req.param('id'), accountId: body.accountId.trim(), expectedVersion: body.expectedVersion, idempotencyKey: key });
   if (result.kind === 'missing') return c.json({ success: false, error: '写真が見つかりません' }, 404);
   if (result.kind === 'ineligible') return inputError(c, { success: false, error: '採用・現在の公開同意・公開用画像を確認してください' }, 422, ["accountId","expectedVersion"]);
@@ -401,7 +413,9 @@ export const get__api_nen_members_photos_id_9 = async (c: Context<Env, "/api/nen
       WHERE ps.id = ? AND ps.line_account_id = ? AND f.line_account_id = ?`,
   ).bind(c.req.param('id'), accountId, accountId).first<Record<string, unknown>>();
   if (!photo) return c.json({ success: false, error: 'Not found' }, 404);
-  if (!await photoSafetyAllowed(c.env.DB,c.req.param('id')!,accountId)) return c.json({success:false,code:'PHOTO_SCAN_PENDING',error:'写真の安全性を確認中です'},409);
+  const detailSafe = await filterSafePhotoIds(c.env.DB,[c.req.param('id')!],accountId,c.env.IMAGES,'both').catch(()=>null);
+  if (!detailSafe?.has(c.req.param('id')!)) return c.json({success:false,code:'PHOTO_SCAN_PENDING',error:'写真の安全性を確認中です'},409);
+  photo.image_url = photoImageUrl(c.env,detailSafe.get(c.req.param('id')!)?.reviewKey);
 
   /*
    * 採用履歴・報酬・公開先を一緒に返す。

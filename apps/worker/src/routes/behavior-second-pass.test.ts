@@ -1,3 +1,4 @@
+import { insertPhotoExternalEvidence, photoEvidenceBucket } from '../test-utils/photo-external-evidence.js';
 import { images } from './images.js';
 import { Hono } from 'hono';
 import { beforeEach,afterEach,expect,test,vi } from 'vitest';
@@ -23,7 +24,7 @@ beforeEach(()=>{
 });
 afterEach(()=>{t.raw.close();vi.useRealTimers();});
 function app(role:'owner'|'staff'='owner') {
-  const app=new Hono<Env>();app.use('*',async(c,next)=>{c.env={DB:t.db,LINE_CREDENTIAL_ENCRYPTION_KEY:key} as Env['Bindings'];c.set('staff',{id:'env-owner',name:'担当',role,readOnly:false,permissionKeys:['/automations','/nen-campaigns']});await next();});
+  const app=new Hono<Env>();app.use('*',async(c,next)=>{c.env={DB:t.db,IMAGES:photoEvidenceBucket(t.raw),LINE_CREDENTIAL_ENCRYPTION_KEY:key} as Env['Bindings'];c.set('staff',{id:'env-owner',name:'担当',role,readOnly:false,permissionKeys:['/automations','/nen-campaigns']});await next();});
   app.route('/',nenMembers);app.route('/',nenCampaigns);app.route('/',automations);app.route('/',webhooks);return app;
 }
 test('採用点は版が無くても、初期版を読む操作後でも100',async()=>{
@@ -36,6 +37,8 @@ test('検査待ち・隔離・検査記録なしの写真を審査へ出さな�
   t.raw.prepare("INSERT INTO nen_photo_submissions(id,friend_id,pet_id,r2_key,image_url,review_image_url,content_type,created_at,updated_at,line_account_id) VALUES(?,'f','p',?,'https://test/image','https://test/image','image/png','2026-01-01','2026-01-01','a')").run(status,status);
   if(status!=='missing') t.raw.prepare("INSERT INTO media_file_scans(id,line_account_id,subject_kind,subject_id,filename,mime_type,size_bytes,status,created_at,updated_at) VALUES(?,'a','photo',?,'a.png','image/png',1,?,'2026-01-01','2026-01-01')").run(status,status,status);
  }
+ t.raw.exec("UPDATE nen_photo_submissions SET review_image_url='https://worker.test/images/nen-photo-review/f/clean.png',public_image_url='https://worker.test/images/nen-photo-review/f/clean.png' WHERE id='clean'");
+ insertPhotoExternalEvidence(t.raw,'clean','a','clean');
  const response=await app().request('/api/nen-members/photos?accountId=a');expect(response.status).toBe(200);
  const body=await response.json() as {data:{id:string}[]};expect(body.data.map((p:{id:string})=>p.id)).toEqual(['clean']);
 });

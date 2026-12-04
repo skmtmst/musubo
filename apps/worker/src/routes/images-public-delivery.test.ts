@@ -15,7 +15,7 @@ const webinarSource = vi.fn(async () => null as unknown);
 function app() {
   const instance = new Hono<Env>();
   instance.use('*', async (c, next) => {
-    c.env = { API_KEY: 'synthetic-signing-key', IMAGES: { get }, DB: { prepare: () => ({ bind: () => ({ first: webinarSource }) }) } } as unknown as Env['Bindings'];
+    c.env = { API_KEY: 'synthetic-signing-key', IMAGES: { get }, DB: { prepare: () => ({ bind: () => ({ first: webinarSource, all: async () => ({results:[]}) }) }) } } as unknown as Env['Bindings'];
     return next();
   });
   instance.route('/', images);
@@ -97,5 +97,12 @@ it('private delivery rechecks signatures and retains no-store even with a matchi
 it('requires a published media record even for an existing R2 object and a cache validator', async () => {
  get.mockReset(); get.mockResolvedValue({ body: 'synthetic-image', etag: 'test', httpMetadata: { contentType: 'image/png' } });
  expect((await app().request('/images/media/account/unpublished.png', { headers: { 'If-None-Match': '*' } })).status).toBe(404);
+ expect(get).not.toHaveBeenCalled();
+});
+it('fails closed when photo references cannot be checked for a legacy custom URL',async()=>{
+ const target=new Hono<Env>();
+ target.use('*',async(c,next)=>{c.env={API_KEY:'synthetic-signing-key',IMAGES:{get},DB:{prepare:()=>{throw new Error('database unavailable');}}} as unknown as Env['Bindings'];return next();});
+ target.route('/',images);get.mockClear();
+ expect((await target.request('/images/legacy.jpg')).status).toBe(409);
  expect(get).not.toHaveBeenCalled();
 });

@@ -1,3 +1,4 @@
+import { insertPhotoExternalEvidence, photoEvidenceBucket } from '../test-utils/photo-external-evidence.js';
 /*
  *  一括審査の通知を実D1（bootstrap.sql を流した SQLite）と
  * LINE送信 mock で固定する。手書きのDBモックだと「通知が本当に呼ばれたか」
@@ -59,8 +60,8 @@ function seed(raw: Database.Database): void {
          reviewed_at, updated_at, line_account_id, review_image_url, public_image_url, review_version)
        VALUES (?, 'friend-a', 'pet-a', ?, ?, 'image/jpeg', 'pending',
                '2026-09-01T00:00:00.000Z', NULL, '2026-09-01T00:00:00.000Z',
-               'account-a', ?, NULL, 1)`,
-    ).run(photoId, `original/${photoId}.jpg`, `legacy-${photoId}`, `https://cdn.test/${photoId}.jpg`);
+               'account-a', ?, ?, 1)`,
+    ).run(photoId, `original/${photoId}.jpg`, `legacy-${photoId}`, `https://cdn.test/images/nen-photo-review/f/${photoId}.jpg`, `https://cdn.test/images/nen-photo-review/f/${photoId}.jpg`);
     raw.prepare(
       `INSERT INTO nen_photo_risk_assessments
         (id, photo_id, line_account_id, flag, confidence, assessed_at, created_at)
@@ -76,6 +77,7 @@ function seed(raw: Database.Database): void {
                100, 'clean', '2026-09-01T00:00:00.000Z',
                '2026-09-01T00:00:00.000Z', '2026-09-01T00:00:00.000Z')`,
     ).run(`scan-${photoId}`, photoId, `photo-${photoId}.jpg`);
+    insertPhotoExternalEvidence(raw,photoId,'account-a',`scan-${photoId}`);
   }
 }
 
@@ -112,7 +114,7 @@ function harness(database: D1Database) {
       id: 'staff-a', name: '担当者', role: 'staff', readOnly: false,
       permissionKeys: ['photo.submission.view', 'photo.submission.review', 'photo.submission.bulk_review'],
     });
-    c.env = { DB: database, IMAGES: { get: vi.fn() }, WORKER_PUBLIC_URL: 'https://worker.test' };
+    c.env = { DB: database, IMAGES: { ...photoEvidenceBucket(sql), get: vi.fn() }, WORKER_PUBLIC_URL: 'https://worker.test' };
     await next();
   });
   app.route('/', nenPhotoOperations);

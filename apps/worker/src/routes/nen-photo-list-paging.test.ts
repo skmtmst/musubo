@@ -1,3 +1,4 @@
+import { insertPhotoExternalEvidence, photoEvidenceBucket } from '../test-utils/photo-external-evidence.js';
 import { seedCleanPhotoScans } from '../test-utils/photo-scans.js';
 /*
  *  写真一覧の口を実D1（bootstrap.sql を流した SQLite）で固定する。
@@ -50,8 +51,8 @@ function seed(raw: Database.Database): void {
   const insert = raw.prepare(
     `INSERT INTO nen_photo_submissions
       (id, friend_id, pet_id, r2_key, image_url, content_type, status, created_at,
-       updated_at, line_account_id, review_image_url, review_version)
-     VALUES (?, ?, ?, ?, ?, 'image/jpeg', 'pending', ?, ?, ?, ?, 1)`,
+       updated_at, line_account_id, review_image_url, public_image_url, review_version)
+     VALUES (?, ?, ?, ?, ?, 'image/jpeg', 'pending', ?, ?, ?, ?, ?, 1)`,
   );
   for (let index = 0; index < TOTAL; index += 1) {
     const id = `photo-${String(index).padStart(3, '0')}`;
@@ -60,12 +61,13 @@ function seed(raw: Database.Database): void {
      * かたまりの中の順番が呼ぶたびに変わり、ページの境目で重複や抜けが出る。
      */
     const createdAt = `2026-01-${String(1 + Math.floor(index / 3)).padStart(2, '0')}T00:00:00.000`;
-    insert.run(id, 'friend-a', 'pet-a', `k/${id}`, `legacy-${id}`, createdAt, createdAt, ACCOUNT, `https://cdn.test/${id}.jpg`);
+    insert.run(id, 'friend-a', 'pet-a', `k/${id}`, `legacy-${id}`, createdAt, createdAt, ACCOUNT, `https://cdn.test/images/nen-photo-review/f/${id}.jpg`, `https://cdn.test/images/nen-photo-review/f/${id}.jpg`);
   }
   // 別アカウントの写真。ページングで混ざってはいけない。
   insert.run('photo-other', 'friend-b', 'pet-b', 'k/other', 'legacy-other',
-    '2026-12-31T00:00:00.000', '2026-12-31T00:00:00.000', 'account-b', 'https://cdn.test/other.jpg');
+    '2026-12-31T00:00:00.000', '2026-12-31T00:00:00.000', 'account-b', 'https://cdn.test/images/nen-photo-review/f/other.jpg', 'https://cdn.test/images/nen-photo-review/f/other.jpg');
   seedCleanPhotoScans(raw);
+  for (const row of raw.prepare("SELECT id,line_account_id FROM nen_photo_submissions").all() as Array<{id:string;line_account_id:string}>) insertPhotoExternalEvidence(raw,row.id,row.line_account_id,`fixture-clean:${row.id}`);
 }
 
 function harness(database: D1Database) {
@@ -75,7 +77,7 @@ function harness(database: D1Database) {
       id: 'staff-a', name: '担当者', role: 'staff', readOnly: false,
       permissionKeys: ['photo.submission.view'],
     });
-    c.env = { DB: database };
+    c.env = { DB: database, IMAGES: photoEvidenceBucket(sql) };
     await next();
   });
   app.route('/', nenMembers);

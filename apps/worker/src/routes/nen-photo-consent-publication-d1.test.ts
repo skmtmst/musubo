@@ -1,3 +1,4 @@
+import { insertPhotoExternalEvidence, photoEvidenceBucket } from '../test-utils/photo-external-evidence.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import { createTestD1, insertFriend, type SqliteD1 } from '../test-utils/d1-sqlite.js';
@@ -18,10 +19,10 @@ vi.mock('@line-crm/db', async (importOriginal) => ({
 const { nenMembers } = await import('./nen-members.js');
 const NOW = '2026-09-24 21:00:00';
 
-function app(db: D1Database) {
+function app(db: D1Database, raw: SqliteD1['raw']) {
   const target = new Hono<any>();
   target.use('*', async (c, next) => {
-    c.env = { DB: db, NEN_EC_BASE_URL: 'https://stg.nen-petfood.com' };
+    c.env = { DB: db, IMAGES: photoEvidenceBucket(raw), NEN_EC_BASE_URL: 'https://stg.nen-petfood.com' };
     await next();
   });
   target.route('/', nenMembers);
@@ -52,12 +53,13 @@ describe('LIFF 写真掲載同意から公式サイト掲載まで', () => {
       `INSERT INTO nen_photo_submissions
         (id, friend_id, pet_id, r2_key, image_url, review_image_url, public_image_url,
          content_type, caption, status, created_at, reviewed_at, updated_at, line_account_id)
-       VALUES ('photo-a', 'friend-a', 'pet-a', 'original.jpg', 'https://review.example/photo-a.jpg',
-               'https://review.example/photo-a.jpg', NULL,
+       VALUES ('photo-a', 'friend-a', 'pet-a', 'original.jpg', 'https://review.example/images/nen-photo-review/f/photo-a.jpg',
+               'https://review.example/images/nen-photo-review/f/photo-a.jpg', 'https://review.example/images/nen-photo-review/f/photo-a.jpg',
                'image/jpeg', 'caption', 'adopted', ?, ?, ?, 'account-a')`,
     ).run(NOW, NOW, NOW);
     testDb.raw.exec("INSERT INTO media_file_scans(id,line_account_id,subject_kind,subject_id,filename,mime_type,size_bytes,status) VALUES ('scan-a','account-a','photo','photo-a','photo.jpg','image/jpeg',1,'clean')");
-    target = app(testDb.db);
+    insertPhotoExternalEvidence(testDb.raw,'photo-a','account-a','scan-a');
+    target = app(testDb.db, testDb.raw);
   });
 
   afterEach(() => testDb.raw.close());
@@ -89,7 +91,7 @@ describe('LIFF 写真掲載同意から公式サイト掲載まで', () => {
     expect(publication).toEqual({ status: 'published', withdrawn_at: null });
     expect(testDb.raw.prepare(
       `SELECT public_image_url FROM nen_photo_submissions WHERE id = 'photo-a'`,
-    ).get()).toEqual({ public_image_url: 'https://review.example/photo-a.jpg' });
+    ).get()).toEqual({ public_image_url: 'https://review.example/images/nen-photo-review/f/photo-a.jpg' });
     const placements = testDb.raw.prepare(
       `SELECT placement_type, placement_label, active, removed_at
          FROM nen_photo_publication_placements`,

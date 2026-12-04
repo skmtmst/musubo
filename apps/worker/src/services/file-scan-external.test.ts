@@ -30,6 +30,13 @@ async function expectDisabled(row: FileScanConfig, allowedPairs: string | undefi
 }
 
 describe('S01 external scanner boundary', () => {
+  it.each([undefined, '', '   ', 'short', '123456789012345\n', 'a'.repeat(4097)])('does not send bytes when the secret is missing or invalid', async token => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const scanner = resolveExternalScanner({ FILE_SCAN_ALLOWED_PAIRS: 'scan.example.com=FILE_SCAN_SECRET_PRIMARY', FILE_SCAN_SECRET_PRIMARY: token }, config());
+    expect(scanner).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
   it.each(['ADMIN_API_KEY', 'LINE_CHANNEL_ACCESS_TOKEN', 'STRIPE_SECRET_KEY', 'CLOUDFLARE_API_TOKEN',
     'FILE_SCAN_API_KEY', 'FILE_SCAN_SECRET_', 'FILE_SCAN_SECRET_lower', 'FILE_SCAN_SECRET_A-B',
     'FILE_SCAN_SECRET_' + 'A'.repeat(120), '', null])(
@@ -69,13 +76,13 @@ describe('S01 external scanner boundary', () => {
     for (const host of ['scan.example.com', 'other.example.com']) {
       await expectDisabled(config({ external_endpoint_url: `https://${host}/check` }), pairs);
     }
-    expect(resolveExternalScanner({ FILE_SCAN_ALLOWED_PAIRS: pairs }, config({ external_endpoint_url: 'https://third.example.com/check', external_secret_ref: 'FILE_SCAN_SECRET_THIRD' }))).not.toBeNull();
+    expect(resolveExternalScanner({ FILE_SCAN_ALLOWED_PAIRS: pairs, FILE_SCAN_SECRET_THIRD: 'test-token-long-enough' }, config({ external_endpoint_url: 'https://third.example.com/check', external_secret_ref: 'FILE_SCAN_SECRET_THIRD' }))).not.toBeNull();
   });
   it('disables both keys sharing a host while allowing identical repeated pairs', async () => {
     for (const key of ['FILE_SCAN_SECRET_PRIMARY', 'FILE_SCAN_SECRET_OTHER']) {
       await expectDisabled(config({ external_secret_ref: key }), 'scan.example.com=FILE_SCAN_SECRET_PRIMARY,scan.example.com=FILE_SCAN_SECRET_OTHER');
     }
-    expect(resolveExternalScanner({ FILE_SCAN_ALLOWED_PAIRS: 'scan.example.com=FILE_SCAN_SECRET_PRIMARY,SCAN.EXAMPLE.COM=FILE_SCAN_SECRET_PRIMARY' }, config())).not.toBeNull();
+    expect(resolveExternalScanner({ FILE_SCAN_ALLOWED_PAIRS: 'scan.example.com=FILE_SCAN_SECRET_PRIMARY,SCAN.EXAMPLE.COM=FILE_SCAN_SECRET_PRIMARY', FILE_SCAN_SECRET_PRIMARY: 'test-token-long-enough' }, config())).not.toBeNull();
   });
   it('ignores the legacy host-only variable without reading it or the key', async () => {
     const reads: string[] = [];
@@ -113,13 +120,13 @@ describe('S01 external scanner boundary', () => {
       if (init.redirect !== 'manual') requests.push('https://evil.example.com/stolen');
       return new Response(null, { status: 302, headers: { location: 'https://evil.example.com/stolen' } });
     }));
-    const scanner = resolveExternalScanner({ FILE_SCAN_ALLOWED_PAIRS: 'scan.example.com=FILE_SCAN_SECRET_PRIMARY', FILE_SCAN_SECRET_PRIMARY: 'test-only-token' }, config());
+    const scanner = resolveExternalScanner({ FILE_SCAN_ALLOWED_PAIRS: 'scan.example.com=FILE_SCAN_SECRET_PRIMARY', FILE_SCAN_SECRET_PRIMARY: 'test-token-long-enough' }, config());
     await expect(scanner!.scan(new Uint8Array(4), context)).rejects.toBeInstanceOf(ScanRetryableError);
     expect(requests).toEqual(['https://scan.example.com/check']);
   });
   it('rejects opaqueredirect even if a fetch adapter reports it as OK', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ type: 'opaqueredirect', ok: true, status: 200, json: async () => ({ verdict: 'clean' }) })));
-    const scanner = resolveExternalScanner({ FILE_SCAN_ALLOWED_PAIRS: 'scan.example.com=FILE_SCAN_SECRET_PRIMARY' }, config());
+    const scanner = resolveExternalScanner({ FILE_SCAN_ALLOWED_PAIRS: 'scan.example.com=FILE_SCAN_SECRET_PRIMARY', FILE_SCAN_SECRET_PRIMARY: 'test-token-long-enough' }, config());
     await expect(scanner!.scan(new Uint8Array(4), context)).rejects.toBeInstanceOf(ScanRetryableError);
   });
   it('does not expose fetch exception text in a retryable error', async () => {

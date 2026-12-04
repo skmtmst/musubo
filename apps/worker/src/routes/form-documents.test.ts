@@ -40,7 +40,7 @@ function app() {
 }
 let secretReads: string[] = [];
 function env() {
-  return new Proxy({ DB: db, IMAGES: store, FILE_SCAN_ALLOWED_PAIRS: 'scan.example.com=FILE_SCAN_SECRET_PRIMARY', FILE_SCAN_SECRET_PRIMARY: 'test-only-token' } as unknown as Env['Bindings'], {
+  return new Proxy({ DB: db, IMAGES: store, FILE_SCAN_ALLOWED_PAIRS: 'scan.example.com=FILE_SCAN_SECRET_PRIMARY', FILE_SCAN_SECRET_PRIMARY: 'test-only-token-long' } as unknown as Env['Bindings'], {
     get(target, name: string) {
       if (name === 'ADMIN_API_KEY' || name.startsWith('FILE_SCAN_SECRET_')) secretReads.push(name);
       return Reflect.get(target, name);
@@ -121,6 +121,16 @@ describe('private form documents', () => {
     expect((await upload('single', new TextEncoder().encode('%PDF-1.7\n%%EOF'), 'application/pdf', 'pdf')).response.status).toBe(201);
     expect((await upload('single', new TextEncoder().encode('%PDF-1.7\n/JavaScript'), 'application/pdf', 'pdf')).response.status).toBe(422);
     expect((await upload('single', new Uint8Array(10485761), 'application/pdf', 'pdf')).response.status).toBe(400);
+  });
+  it.each([undefined,'','short'])('keeps documents pending without sending when the configured key is invalid: %s',async secret=>{
+    sql.exec("INSERT INTO file_scan_configs(line_account_id,external_provider,external_endpoint_url,external_secret_ref) VALUES ('a','scanner','https://scan.example.com','FILE_SCAN_SECRET_PRIMARY')");
+    const bindings=env() as unknown as Record<string,unknown>;bindings.FILE_SCAN_SECRET_PRIMARY=secret;
+    const fetchMock=vi.fn();vi.stubGlobal('fetch',fetchMock);
+    const response=await app().fetch(new Request('https://app.test/upload?side=single&kind=image',{method:'POST',headers:{'Content-Type':'image/png'},body:png as unknown as BodyInit}),bindings as unknown as Env['Bindings']);
+    expect(response.status).toBe(201);expect((await response.json() as any).data.scanStatus).toBe('pending');expect(fetchMock).not.toHaveBeenCalled();
+    sql.exec("UPDATE media_file_scans SET next_retry_at='2000-01-01'");
+    await processDueFileScans(bindings as unknown as Env['Bindings']);
+    expect(sql.prepare("SELECT status FROM media_file_scans WHERE subject_kind='form_file'").get()).toEqual({status:'pending'});expect(fetchMock).not.toHaveBeenCalled();
   });
   it('keeps an unavailable external scan pending and retries it with the complete file', async () => {
     sql.exec(`INSERT INTO file_scan_configs(line_account_id,external_provider,external_endpoint_url,external_secret_ref,external_timeout_ms,updated_at) VALUES ('a','scanner','https://scan.example.com','FILE_SCAN_SECRET_PRIMARY',1000,'2026-01-01')`);
@@ -278,16 +288,16 @@ describe('S01 invalid legacy database configuration', () => {
     ['ADMIN_API_KEY', 'https://scan.example.com'],
     ['FILE_SCAN_SECRET_PRIMARY', 'https://evil.example.com'],
     ['FILE_SCAN_SECRET_PRIMARY', 'https://scan.example.com:8443'],
-  ])('uses only internal scanning on upload and retry without reading %s or sending to %s', async (name, endpoint) => {
+  ])('keeps upload and retry pending without reading %s or sending to %s', async (name, endpoint) => {
     sql.prepare(`INSERT INTO file_scan_configs(line_account_id,external_provider,external_endpoint_url,external_secret_ref,external_timeout_ms,updated_at) VALUES ('a','scanner',?,?,1000,'2026-01-01')`).run(endpoint, name);
     const fetchMock = vi.fn(async () => Response.json({ verdict: 'clean' }));
     vi.stubGlobal('fetch', fetchMock);
     const result = await upload('single', new TextEncoder().encode('%PDF-1.7\n%%EOF'), 'application/pdf', 'pdf');
     expect(result.response.status).toBe(201);
-    expect(result.body.data.scanStatus).toBe('clean');
+    expect(result.body.data.scanStatus).toBe('pending');
     sql.exec("UPDATE media_file_scans SET status='pending',next_retry_at='2000-01-01'");
     await processDueFileScans(env());
-    expect(sql.prepare('SELECT status FROM media_file_scans').get()).toEqual({ status: 'clean' });
+    expect(sql.prepare('SELECT status FROM media_file_scans').get()).toEqual({ status: 'pending' });
     expect(secretReads).toEqual([]);
     expect(fetchMock).not.toHaveBeenCalled();
   });

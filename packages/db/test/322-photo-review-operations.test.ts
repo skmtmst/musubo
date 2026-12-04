@@ -56,6 +56,13 @@ beforeEach(() => {
   db = asD1(sqlite);
 });
 
+function seedVerifiedPhoto() {
+  sqlite.exec(`UPDATE nen_photo_submissions SET review_image_url='https://cdn.test/images/nen-photo-review/f/safe.jpg',public_image_url='https://cdn.test/images/nen-photo-review/f/safe.jpg',content_hash='safe-hash' WHERE id='photo-safe';
+   INSERT INTO media_file_scans(id,line_account_id,subject_kind,subject_id,filename,mime_type,size_bytes,status) VALUES('scan-safe','account-a','photo','photo-safe','photo.jpg','image/jpeg',1,'clean');
+   INSERT INTO photo_safety_recheck_events(id,photo_id,line_account_id,actor_id,action,outcome,reason,revision,scan_id,scan_revision,original_etag,original_sha256,review_etag,public_etag,created_at)
+    SELECT 'proof-safe',id,line_account_id,'fixture','external_clean_v1','clean',json_object('originalKey',r2_key,'reviewKey',review_r2_key,'publicKey',public_r2_key),0,'scan-safe',1,'original-etag',content_hash,'image-etag','image-etag','2026' FROM nen_photo_submissions WHERE id='photo-safe';`);
+}
+
 describe('migration 322 photo review operations', () => {
   it('アカウント内の実集計だけを返し、不明な平均値はnullにする', async () => {
     await expect(getPhotoReviewMetrics(db, 'account-a')).resolves.toEqual({
@@ -102,6 +109,7 @@ describe('migration 322 photo review operations', () => {
   });
 
   it('低リスクだけを一括承認し、判断履歴と版を一度だけ更新する', async () => {
+    seedVerifiedPhoto();
     const input = {
       id: 'bulk-1', lineAccountId: 'account-a', actorId: 'staff-a', actorName: '担当者',
       idempotencyKey: 'bulk-request-1', requestFingerprint: 'bulk-fingerprint',
@@ -126,6 +134,7 @@ describe('migration 322 photo review operations', () => {
   });
 
   it('一括結果に審査イベントIDを載せ、通知後の結果を受付票へ上書きする', async () => {
+    seedVerifiedPhoto();
     const input = {
       id: 'bulk-notify', lineAccountId: 'account-a', actorId: 'staff-a', actorName: '担当者',
       idempotencyKey: 'bulk-notify-key', requestFingerprint: 'bulk-notify-fingerprint',

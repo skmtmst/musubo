@@ -1,4 +1,4 @@
-import { photoSafetyAllowed } from '../services/photo-safety-state.js';
+import { filterSafePhotoIds, photoImageUrl, photoSafetyAllowed } from '../services/photo-safety-state.js';
 import { logger } from '@line-crm/shared/server';
 import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
 import { Hono, type Context, type Next } from 'hono';
@@ -350,7 +350,12 @@ nenPhotoOperations.get(
     if (!await accountVisible(c, accountId)) return c.json({ success: false, error: '写真が見つかりません' }, 404);
     try {
       const data = await getPhotoDerivatives(c.env.DB, { photoId, lineAccountId: accountId });
-      return data ? c.json({ success: true, data }) : c.json({ success: false, error: '写真が見つかりません' }, 404);
+      if (!data) return c.json({ success: false, error: '写真が見つかりません' }, 404);
+      const safe = await filterSafePhotoIds(c.env.DB,[photoId],accountId,c.env.IMAGES,'both').catch(()=>null);
+      const keys = safe?.get(photoId);
+      if (!keys) return c.json({success:false,code:'PHOTO_SCAN_PENDING',error:'写真の安全性を確認中です'},409);
+      data.knownUrls = data.knownUrls.map(item=>({...item,url:photoImageUrl(c.env,item.kind==='review' ? keys.reviewKey : keys.publicKey) ?? ''})).filter(item=>item.url);
+      return c.json({ success: true, data });
     } catch (error) {
       throw error;
     }
@@ -400,7 +405,7 @@ nenPhotoOperations.post(
     if (approveTargets.length > 0) {
       for (const target of approveTargets) {
         const scan = await getFileScanBySubject(c.env.DB, 'photo', target.photoId);
-        if (!await photoSafetyAllowed(c.env.DB, target.photoId, lineAccountId)) {
+        if (!await photoSafetyAllowed(c.env.DB, target.photoId, lineAccountId,c.env.IMAGES)) {
           const message = !scan || scan.status === 'pending'
             ? '確かめ終わっていない写真があるため一括採用できません'
             : '確認のため採用できない写真があるため一括採用できません';

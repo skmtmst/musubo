@@ -10,6 +10,7 @@ const accessMocks = vi.hoisted(() => ({
 }))
 
 vi.mock('../services/account-access.js', () => accessMocks)
+vi.mock('../services/photo-safety-state.js', async original => ({ ...await original<typeof import('../services/photo-safety-state.js')>(), filterSafePhotoIds: async (_db:unknown,ids:string[]) => new Map(ids.map(id=>[id,{reviewKey:'nen-photo-review/f/1.jpg',publicKey:'nen-photo-public/f/1.jpg'}])) }))
 
 const { nenMembers } = await import('./nen-members.js')
 
