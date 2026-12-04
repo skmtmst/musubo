@@ -484,6 +484,9 @@ export const get__api_nen_members_photos_id_9 = async (c: Context<Env, "/api/nen
     }),
     getEffectivePhotoRewardPolicy(c.env.DB),
   ]);
+  // 重複情報の写真も別の投稿なので、その写真の証明と版を確認する。
+  const duplicateProof = duplicate ? await filterSafePhotoIds(c.env.DB,[duplicate.photoId],accountId,c.env.IMAGES,'review').catch(()=>null) : null;
+  const safeDuplicate = duplicate ? {...duplicate,imageUrl:photoImageUrl(c.env,duplicateProof?.get(duplicate.photoId)?.reviewKey)} : null;
   return c.json({
     success: true,
     data: {
@@ -493,7 +496,7 @@ export const get__api_nen_members_photos_id_9 = async (c: Context<Env, "/api/nen
       history: history.results,
       reward: rewardView,
       publication: publication ? { ...publication, placements: publicationPlacements } : null,
-      duplicate,
+      duplicate: safeDuplicate,
       rewardPolicy,
     },
   });

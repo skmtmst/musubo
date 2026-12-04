@@ -127,6 +127,15 @@ describe('new photo external scanner and HTTP gates',()=>{
   const derivatives=await (await target.request(`/api/nen-members/photos/${photo.id}/assets/derivatives?accountId=a`)).json();
   for (const result of [detail,friend,derivatives,gallery,publications]) { expect(JSON.stringify(result)).not.toContain('evil.example'); expect(JSON.stringify(result)).toContain('worker.example'); }
  });
+ it('verifies duplicate photos and never returns their stored external URL',async()=>{
+  vi.stubGlobal('fetch',vi.fn(async()=>Response.json({verdict:'clean'})));
+  const old=await upload(); const current=await upload();
+  testDb.raw.prepare("UPDATE nen_photo_submissions SET status='adopted',awarded_points=5,review_image_url=replace(review_image_url,'worker.example','evil.example') WHERE id=?").run(old.id);
+  const read=async()=>await (await target.request(`/api/nen-members/photos/${current.id}?accountId=a`)).json() as {data:{duplicate:{photoId:string;imageUrl:string|null}}};
+  const safe=await read(); expect(safe.data.duplicate.photoId).toBe(old.id); expect(safe.data.duplicate.imageUrl).toMatch(/^https:\/\/worker\.example\/images\/nen-photo-review\//); expect(JSON.stringify(safe)).not.toContain('evil.example');
+  testDb.raw.prepare("DELETE FROM photo_safety_recheck_events WHERE photo_id=? AND action='external_clean_v1'").run(old.id);
+  const blocked=await read(); expect(blocked.data.duplicate.photoId).toBe(old.id); expect(blocked.data.duplicate.imageUrl).toBeNull();
+ });
  it('permits adoption only after an external clean result for the current photo',async()=>{
   vi.stubGlobal('fetch',vi.fn(async()=>Response.json({verdict:'clean'})));
   const photo=await upload();
