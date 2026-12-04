@@ -174,7 +174,7 @@ export function useScenarioStepActions({
       afterSend: step.afterSend ?? 'continue',
       inputMode: step.templateId ? 'template' : 'direct',
       targetCondition: (step.targetCondition as SegmentCondition | null) ?? null,
-      /* R246: 開くときに鍵を振る。削除・追加の追跡に使う。 */
+      /* 開くときに鍵を振る。削除・追加の追跡に使う。 */
       question: step.question ? withChoiceKeys(step.question as ScenarioQuestion) : null,
       isDraft: step.isDraft === true,
     })
@@ -199,7 +199,7 @@ export function useScenarioStepActions({
   }
 
   /*
-   * R246: 選択肢別アクションの紐づけを、位置ではなく選択肢の鍵で付け替える。
+   * 選択肢別アクションの紐づけを、位置ではなく選択肢の鍵で付け替える。
    * 口に choiceIndex の書き換えが無いため、移動は「消して作り直し」で行う
    * （中身・条件・繰り返しは引き継ぐ）。失敗時は文を返し、呼び出し側が
    * 画面を閉じずに知らせる。成功・対象なしは null。
@@ -279,7 +279,7 @@ export function useScenarioStepActions({
           payloadMessageContent = tpl.messageContent || ' '
         }
       }
-      /* R246: 保存直前にも鍵を振る。削除・追加の追跡に使う。 */
+      /* 保存直前にも鍵を振る。削除・追加の追跡に使う。 */
       const keyedQuestion = stepForm.question ? withChoiceKeys(stepForm.question) : null
       const payload = {
         stepOrder: stepForm.stepOrder,
@@ -290,7 +290,7 @@ export function useScenarioStepActions({
         onReachTagId: stepForm.onReachTagId,
         afterSend: stepForm.afterSend,
         // null を渡すと「絞り込みなし」に戻る。undefined だと据え置きになるので、
-        // 外したつもりが残るのを防ぐために必ず値を送る。
+        // 解除したつもりが残るのを防ぐために必ず値を送る。
         targetCondition: stepForm.targetCondition,
         question: keyedQuestion,
         isDraft: stepForm.isDraft,
@@ -304,7 +304,7 @@ export function useScenarioStepActions({
           return
         }
         /*
-         * R246: 質問と動作の更新を一緒に確定する。選択肢の削除・追加で
+         * 質問と動作の更新を一緒に確定する。選択肢の削除・追加で
          * 位置がずれても、残る選択肢の動作を保持し、消えた選択肢の動作
          * だけを消す。新しい選択肢は行が無い（0件から始める）。
          */
@@ -352,7 +352,7 @@ export function useScenarioStepActions({
       if (!checkWrite()) return
       const fieldFailure = saveErrors.capture(error)
       /*
-       * R235: 入力の不備（400番台）と通信・サーバーの失敗を分ける。
+       * 入力の不備（400番台）と通信・サーバーの失敗を分ける。
        * 時刻の空などの入力エラーまで「通信を確かめて」と出すと、
        * 直せるものを直せず再試行を繰り返すことになる。
        */
@@ -501,7 +501,7 @@ export function useScenarioStepActions({
    * 通の編集フォームの右の柱（「配信の流れ」「設定サマリー」）へ渡す
    * 日・時間・分。方式ごとの持ち方（relative の合計分 / elapsed の
    * 日・時間・分）を previewOffsets 1か所でそろえる。分だけ渡し忘れると、
-   * 設定内容は「1分後」なのにプレビューが「すぐに」のまま残る（#616 SC-02b）。
+   * 設定内容は「1分後」なのにプレビューが「すぐに」のまま残るのを防ぐ。
    */
 
   return { saveErrors, movingStep, handleSaveStep, closeStepForm, openInsertStep, openEditStep, handleMoveStep, handleDuplicateStep, openAddStep, openAddTemplateStep, openAddQuestionStep, handleDeleteStep }

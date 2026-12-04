@@ -38,7 +38,7 @@ export default function MediaReplacementDialog({
   const [candidates, setCandidates] = useState<MediaItem[]>([])
   const [candidateTotal, setCandidateTotal] = useState(0)
   const [candidatePage, setCandidatePage] = useState(1)
-  /** 候補の読み込み状態。読込中・0件・失敗を分けて出す（N-205）。 */
+  /** 候補の読み込み状態。読込中・0件・失敗を分けて表示する。 */
   const [candidatePhase, setCandidatePhase] = useState<'loading' | 'ready' | 'empty' | 'error'>('loading')
   /** 名前検索。確定した語だけをAPIへ送る（入力中の1文字ごとには呼ばない）。 */
   const [candidateQueryInput, setCandidateQueryInput] = useState('')
@@ -123,7 +123,7 @@ export default function MediaReplacementDialog({
 
   /**
    * 差し替えの実行。'all' は全使用先、'partial' は影響確認で
-   * 「差し替えられます」と出た箇所だけ（#918）。
+   * 「差し替えられます」と判定された箇所だけを対象にする。
    * 部分実行は専用ボタンの文言で明示確認してから呼ばれる。
    */
   async function replace(mode: 'all' | 'partial') {

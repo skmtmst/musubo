@@ -8,7 +8,7 @@ import { EntityPickerField, EntityPickerSummary } from '@/components/shared/enti
 import { useSamePageUrl } from '@/lib/use-same-page-url';
 import { Steps } from '@/components/templates/steps';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import Link from '@/components/shared/list-navigation';
+import TextLink from '@/components/shared/text-link';
 import { useSearchParams } from 'next/navigation';
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation';
 import { AlertTriangle, ArrowLeft, ArrowRight, Building2, CheckCircle2, Copy, FileText, Send, SquarePen, Tag as TagIcon, Workflow } from 'lucide-react';
@@ -808,7 +808,7 @@ export default function HqBroadcastCreate() {
     return <PageFrame kind="create" boardId="BBRDb"><PageHeading title={<>一括配信を作る</>} /><PageContent><Notice tone="info" role="status">下書きを読み込んでいます…</Notice></PageContent></PageFrame>
   }
   if (draftState === 'unsupported' || draftState === 'error') {
-    return <PageFrame kind="create" boardId="BBRDb"><PageHeading title={<>一括配信を作る</>} /><PageContent><Notice tone="danger" role="alert" action={<Link href="/hq/broadcasts">一括配信の一覧へ</Link>}>{draftState === 'unsupported' ? 'この配信には読み込めないメッセージが含まれています。編集・保存・送信はできません。元の内容は変更していません。' : '配信を読み込めませんでした。一括配信の一覧から開き直してください。'}</Notice></PageContent></PageFrame>
+    return <PageFrame kind="create" boardId="BBRDb"><PageHeading title={<>一括配信を作る</>} /><PageContent><Notice tone="danger" role="alert" action={<TextLink href="/hq/broadcasts">一括配信の一覧へ</TextLink>}>{draftState === 'unsupported' ? 'この配信には読み込めないメッセージが含まれています。編集・保存・送信はできません。元の内容は変更していません。' : '配信を読み込めませんでした。一括配信の一覧から開き直してください。'}</Notice></PageContent></PageFrame>
   }
 
   const shows = (key: BroadcastStepKey) => step === key
@@ -915,7 +915,7 @@ export default function HqBroadcastCreate() {
                   <Field label="フォルダ"><SaveErrorField names={["folderId","folder_id"]}><FolderSelect aria-label="フォルダ" value={folderId} onChange={setFolderId} folders={hqFolders.map((f) => ({ value: f.id, label: f.name, color: f.color }))} onCreate={canManage ? createHqFolder : undefined} size="full" /></SaveErrorField></Field>
                   <Field label="社内メモ" help={<>友だちには表示されません。各アカウントの配信にも同じメモが残ります</>}><SaveErrorField names={["internalMemo","internal_memo"]}><SharedTextArea aria-label="社内メモ" value={internalMemo} onChange={(event) => setInternalMemo(event.target.value)} rows={1} maxLength={10000} className={formStyles.textInput} placeholder="友だちには表示されません" /></SaveErrorField></Field>
                 </SettingsFormRow>
-                <div className={formStyles.recentHeader}><h3>最近の配信</h3><Link href="/hq/broadcasts">一括配信の一覧を見る →</Link></div>
+                <div className={formStyles.recentHeader}><h3>最近の配信</h3><TextLink href="/hq/broadcasts">一括配信の一覧を見る</TextLink></div>
                 <div className={formStyles.recentList}>
                   {recent.length ? recent.map((item) => {
                     const people = runPeople(item)
@@ -1194,7 +1194,7 @@ export default function HqBroadcastCreate() {
         recipients={sendPreview.data?.recipients ?? null}
         recipientsNote={sendPreview.data ? describeExclusion(sendPreview.data.recipients, sendPreview.data.excluded) : undefined}
         perAccount={sendPreview.data?.perAccount?.map((row) => ({
-          /* 口は店の ID だけを返す。名前は店の一覧から引く。 */
+          /* API は店舗 ID だけを返すため、店舗名は店舗一覧から引く。 */
           name: (stores ?? []).find((store) => store.id === row.accountId)?.name ?? row.accountId,
           recipients: row.recipients,
           stopped: row.excluded.optedOut,

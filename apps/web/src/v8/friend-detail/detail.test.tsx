@@ -346,7 +346,21 @@ describe('V8 友だち詳細（src/v8）の動き', () => {
     getFriend.mockImplementation(async () => { throw new ApiError(403, 'forbidden') })
     await render()
     expect(host.textContent).toContain('この友だちを見る権限がありません')
+    expect(host.textContent).toContain('権限や対象範囲を確認してください')
+    expect(host.textContent).not.toContain('オーナーか管理者に頼んでください')
     expect(host.textContent).toContain('もう一度')
+  })
+
+  it('403 は admin にオーナー依頼、staff にオーナーか管理者への依頼を出す', async () => {
+    getFriend.mockImplementation(async () => { throw new ApiError(403, 'forbidden') })
+    role.current = verifiedStaffRole('admin')
+    await render()
+    expect(host.textContent).toContain('オーナーに頼んでください')
+    act(() => root.unmount())
+    root = createRoot(host)
+    role.current = verifiedStaffRole('staff')
+    await render()
+    expect(host.textContent).toContain('オーナーか管理者に頼んでください')
   })
 })
 

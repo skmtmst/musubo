@@ -3,6 +3,7 @@ import { useCallback,useEffect,useMemo,useRef,useState } from 'react'
 import type { RestaurantFollowupTrigger,RestaurantReservationForm } from '@line-crm/shared'
 import Card from '@/components/shared/card'
 import Button from '@/components/shared/button'
+import ListState from '@/components/shared/list-state'
 import Toggle from '@/components/shared/toggle'
 import StatusBadge from '@/components/shared/status-badge'
 import Notice, { NoticeStack } from '@/components/shared/notice'
@@ -30,7 +31,7 @@ type Progress={key:string;name:string;state:'pending'|'done'|'failed';descriptio
 export function FollowupBoard({accountId,storeId,storeName,role,repairForm=false}:{accountId:string;storeId:string;storeName:string;role:string|null;repairForm?:boolean}){
  const { guide } = useSharedGuide() ?? {}
  const guiding = guide?.phase === 'active' && guide.stepKey === 'followup'
- const [snapshot,setSnapshot]=useState<FollowupBoardSnapshot|null>(null),[rows,setRows]=useState<FollowupCardModel[]>([]),[form,setForm]=useState<RestaurantReservationForm|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[busy,setBusy]=useState(false)
+ const [snapshot,setSnapshot]=useState<FollowupBoardSnapshot|null>(null),[rows,setRows]=useState<FollowupCardModel[]>([]),[form,setForm]=useState<RestaurantReservationForm|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[loadError,setLoadError]=useState<unknown>(null),[busy,setBusy]=useState(false)
  const [editor,setEditor]=useState<{row:FollowupCardModel;initialDraft?:FollowupDraftContent}|null>(null),[formEditor,setFormEditor]=useState(false),[test,setTest]=useState<RestaurantFollowupTrigger|null>(null),[progress,setProgress]=useState<Progress[]|null>(null),[notUsing,setNotUsing]=useState(false)
  const saveErrors=useSaveFormErrors(),fieldFailure=useRef<{error:unknown;row?:FollowupCardModel}|null>(null)
  const errorFields=['messageBubbles','timing','timing.offsetMinutes','timing.offsetDays','timing.sendAtTime','definition','title','definition.title','completionMessage','definition.completionMessage',...Array.from({length:5},(_,i)=>`messageBubbles.${i}.content.text`),...Array.from({length:6},(_,i)=>`definition.fields.${i}.label`)]
@@ -54,8 +55,9 @@ export function FollowupBoard({accountId,storeId,storeName,role,repairForm=false
  const lockedReason=role&&!canManage?'オーナーか管理者が決めます':undefined
  useEffect(()=>{alive.current=true;return()=>{alive.current=false}},[])
  const install=useCallback((next:FollowupBoardSnapshot)=>{const nextRows=boardRows(next),nextForm=structuredClone(next.form.definition);setFormRepairAccepted(false);setSnapshot(next);setRows(nextRows);setForm(nextForm);if(repairForm&&next.formError)setFormEditor(true)},[repairForm])
- const load=useCallback(async()=>{setLoading(true);setError('');try{const next=await followupBoardApi.read(accountId,storeId);if(alive.current)install(next)}catch(e){if(alive.current)setError(describeSaveFailure(e));throw e}finally{if(alive.current)setLoading(false)}},[accountId,storeId,install])
- useEffect(()=>{void load().catch(()=>{})},[load])
+ const loadLock=useRef(false)
+ const load=useCallback(async()=>{if(loadLock.current)return;loadLock.current=true;setLoading(true);setError('');setLoadError(null);try{const next=await followupBoardApi.read(accountId,storeId);if(alive.current)install(next)}catch(e){if(alive.current){setLoadError(e);setError(describeSaveFailure(e))}throw e}finally{loadLock.current=false;if(alive.current)setLoading(false)}},[accountId,storeId,install])
+ useEffect(()=>{loadLock.current=false;void load().catch(()=>{})},[load])
  const savedRows=useMemo(()=>snapshot?boardRows(snapshot):[],[snapshot])
  const changed=rows.filter(row=>rowContentKey(row)!==rowContentKey(savedRows.find(saved=>saved.trigger===row.trigger)!))
  const formChanged=!!form&&!!snapshot&&(JSON.stringify(form)!==JSON.stringify(snapshot.form.definition)||!!snapshot.formError&&formEditor===false&&formRepairAccepted)
@@ -78,7 +80,7 @@ export function FollowupBoard({accountId,storeId,storeName,role,repairForm=false
   const draft = readFollowupGuideDraft(draftKey, savedGuideRow)
   const next = draft?.phase === 'confirmed' ? 4 : 2
   if (draft?.phase === 'confirmed') {
-   // Reapply the previously reviewed content as an unsaved change. The save button still owns the write.
+   // Reapply the confirmed draft content as an unsaved change. The save button still owns the write.
    const restored = { ...savedGuideRow, enabled: true, timing: draft.timing, bubbles: draft.bubbles }
    if (rowContentKey(restored) !== rowContentKey(guideRow)) update(restored)
   } else if (draft?.phase === 'editing' && procedureIndex < 4) {
@@ -145,8 +147,8 @@ export function FollowupBoard({accountId,storeId,storeName,role,repairForm=false
   lock.current=true;setBusy(true);setError('')
   try{assertCurrent();await followupBoardApi.notUsing(accountId,storeId,snapshot.page.setup?.version??0);if(alive.current){setNotUsing(false);await load();if(alive.current)emitGuideSignal('followup.save',accountId)}}catch(e){if(alive.current)setError(describeSaveFailure(e))}finally{lock.current=false;if(alive.current)setBusy(false)}
  }
- if(loading&&!snapshot)return <p className="text-body" role="status">LINE来店フォローを読み込んでいます…</p>
- if(!snapshot||!form)return <Notice tone="danger" action={<Button variant="secondary" onClick={()=>void load().catch(()=>{})}>読み直す</Button>}>{error||'設定を読み込めませんでした'}</Notice>
+ if(loading&&!snapshot)return <ListState kind="loading" title="LINE来店フォローを読み込んでいます" loadingShape="cards" />
+ if(!snapshot||!form)return <ListState kind="error" description={error||'設定を読み込めませんでした'} error={loadError??undefined} onRetry={()=>{void load().catch(()=>{})}} retrying={loading} />
  const testRow=rows.find(row=>row.trigger===test)
  const selectedOn=rows.filter(row=>row.enabled).length
  const alreadySelected = rows.some(row => row.enabled)
@@ -155,7 +157,7 @@ export function FollowupBoard({accountId,storeId,storeName,role,repairForm=false
   <NoticeStack>
   {role==='viewer'&&<ReadOnlyNotice/>}
   <Notice tone="info">主要な送り方をかんたんに作れます。<Button variant="text" size="inline" textTone="accent" href="/reminders">リマインダ</Button>・<Button variant="text" size="inline" textTone="accent" href="/automations">オートメーション</Button>でも細かく設定できます。</Notice>
-  {error&&<Notice tone="danger" action={<Button variant="secondary" disabled={busy} onClick={()=>guard.guarded(()=>void load().catch(()=>{}))}>読み直す</Button>}>{error}</Notice>}
+  {error&&<Notice tone="danger" action={<Button variant="secondary" disabled={busy||loading} busy={loading} busyLabel="読み込んでいます…" onClick={()=>guard.guarded(()=>void load().catch(()=>{}))}>読み直す</Button>}>{error}</Notice>}
   {snapshot.formError&&<Notice tone="warn" action={<Button variant="secondary" disabled={!canManage||busy} lockedReason={lockedReason} onClick={openFormEditor}>予約フォームを直す</Button>}>{snapshot.formError}</Notice>}
   {snapshot.page.template?.sending_status==='pending'&&<Notice tone="info" action={<Button href="/restaurant-test/approvals">承認の状況を見る →</Button>}>以前の送り方は承認を待っています。新しい送り方を保存した後は、この画面でテスト送信と承認を進めてください。</Notice>}
   {snapshot.page.setup?.notUsing&&<Notice tone="info">この店では、今は使わないと設定しています。送り方をオンにして保存すると、この設定は外れます。</Notice>}

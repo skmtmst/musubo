@@ -75,8 +75,8 @@ it('保存後に入口の確認が入った場合は飲食店の古い進捗を�
 it.each(ACCOUNT_STYLES)('%sはその段の既存APIの実設定だけを使う', async style => {
   const progress = await loadStyleSetupProgress('a', style)
   expect(progress.style).toBe(style)
-  expect(values(progress)).toEqual(style === 'standard' ? [true] : style === 'ec' ? [true, true, null, true] : style === 'restaurant' ? [true, true, true, true, true, true] : [true, true, true, true])
-  if (style === 'standard') for (const [name, method] of Object.entries(net)) if (!['googleProfile', 'googleConnection'].includes(name)) expect(method).not.toHaveBeenCalled()
+  expect(values(progress)).toEqual(style === 'standard' ? [] : style === 'ec' ? [true, true, null, true] : style === 'restaurant' ? [true, true, true, true, true, true] : [true, true, true, true])
+  if (style === 'standard') for (const method of Object.values(net)) expect(method).not.toHaveBeenCalled()
   if (style === 'ec') expect(progress.steps.friendAdd?.reason).toContain('商品を確認できる情報がまだありません')
 })
 
@@ -114,22 +114,22 @@ it('別の店の店舗・会員・予約ページを済みの根拠にしない'
   net.account.mockResolvedValue({ success: true, data: { id: 'other', liffId: '123-other' } })
   expect((await loadStyleSetupProgress('a', 'consult')).steps.friendAdd?.complete).toBeNull()
   net.googleProfile.mockResolvedValue({ success: true, store: { lineAccountId: 'other' }, closed: false, profile: { regularHours: { MONDAY: [{ open: '09:00', close: '18:00' }] } } })
-  expect((await loadStyleSetupProgress('a', 'standard')).steps.hours?.complete).toBeNull()
+  expect((await loadStyleSetupProgress('a', 'ec')).steps.hours?.complete).toBeNull()
 })
 
 it('Googleの応答の形が欠けている時は止まらずに営業時間を未確認にする', async () => {
   net.googleConnection.mockResolvedValueOnce({ success: true, store: { lineAccountId: 'a' } })
-  expect((await loadStyleSetupProgress('a', 'standard')).steps.hours?.complete).toBeNull()
+  expect((await loadStyleSetupProgress('a', 'ec')).steps.hours?.complete).toBeNull()
   net.googleConnection.mockResolvedValueOnce({ success: true, connection: { status: 'connected', locationName: 'locations/1' } })
-  expect((await loadStyleSetupProgress('a', 'standard')).steps.hours?.complete).toBeNull()
+  expect((await loadStyleSetupProgress('a', 'ec')).steps.hours?.complete).toBeNull()
   net.googleProfile.mockResolvedValueOnce({ success: true, store: { lineAccountId: 'a' }, closed: false, profile: {} })
-  expect((await loadStyleSetupProgress('a', 'standard')).steps.hours?.complete).toBeNull()
+  expect((await loadStyleSetupProgress('a', 'ec')).steps.hours?.complete).toBeNull()
   net.googleProfile.mockResolvedValueOnce({ success: true, store: { lineAccountId: 'a' }, closed: false, profile: { regularHours: { MONDAY: null, TUESDAY: [{ open: '09:00', close: '18:00' }] } } })
-  expect((await loadStyleSetupProgress('a', 'standard')).steps.hours?.complete).toBe(true)
+  expect((await loadStyleSetupProgress('a', 'ec')).steps.hours?.complete).toBe(true)
 })
 
 it.each([
-  ['Google の接続', () => net.googleConnection.mockResolvedValueOnce({ success: false, error: '処理できませんでした' }), 'standard'],
+  ['Google の接続', () => net.googleConnection.mockResolvedValueOnce({ success: false, error: '処理できませんでした' }), 'ec'],
   ['LINE アカウント', () => net.account.mockResolvedValueOnce({ success: false, error: '処理できませんでした' }), 'consult'],
   ['会員', () => net.members.mockResolvedValueOnce({ success: false, error: '処理できませんでした' }), 'lesson'],
   ['EC 連携', () => net.connector.mockResolvedValueOnce({ success: false, error: '処理できませんでした' }), 'ec'],
@@ -175,22 +175,22 @@ it.each([
 it('権限で断られた・対象が無い時は読めなかった印を付けず、未確認として数える', async () => {
   const { ApiError } = await import('@/lib/api/transport/errors')
   net.googleConnection.mockRejectedValueOnce(new ApiError(403, '権限がありません'))
-  const forbidden = await loadStyleSetupProgress('a', 'standard')
+  const forbidden = await loadStyleSetupProgress('a', 'ec')
   expect(forbidden.readFailed).toBeUndefined()
   expect(forbidden.steps.hours?.complete).toBeNull()
   net.googleConnection.mockRejectedValueOnce(new ApiError(404, 'Not found'))
-  expect((await loadStyleSetupProgress('a', 'standard')).readFailed).toBeUndefined()
+  expect((await loadStyleSetupProgress('a', 'ec')).readFailed).toBeUndefined()
   net.richMenus.mockRejectedValueOnce(new ApiError(403, '権限がありません'))
   expect((await loadStyleSetupProgress('a', 'restaurant', 'store')).readFailed).toBeUndefined()
   net.googleConnection.mockRejectedValueOnce(new ApiError(503, '一時的に使えません'))
-  expect((await loadStyleSetupProgress('a', 'standard')).readFailed).toBe(true)
+  expect((await loadStyleSetupProgress('a', 'ec')).readFailed).toBe(true)
 })
 
 it('通信の失敗で確かめられなかった時だけ、読めなかった印を付ける（未設定とは分ける）', async () => {
   net.googleConnection.mockResolvedValueOnce({ success: true, store: { lineAccountId: 'a' }, connection: { status: 'disconnected', locationName: null } })
-  expect((await loadStyleSetupProgress('a', 'standard')).readFailed).toBeUndefined()
+  expect((await loadStyleSetupProgress('a', 'ec')).readFailed).toBeUndefined()
   net.googleConnection.mockRejectedValueOnce(new Error('offline'))
-  const failed = await loadStyleSetupProgress('a', 'standard')
+  const failed = await loadStyleSetupProgress('a', 'ec')
   expect(failed.readFailed).toBe(true)
   expect(failed.steps.hours?.complete).toBeNull()
   net.richMenus.mockRejectedValueOnce(new Error('offline'))
@@ -200,9 +200,10 @@ it('通信の失敗で確かめられなかった時だけ、読めなかった�
   expect((await loadStyleSetupProgress('a', 'restaurant', 'store')).readFailed).toBeUndefined()
 })
 
-it('予約機能が無い標準業種もGoogle接続だけで営業時間の未設定を判定する', async () => {
-  net.googleConnection.mockResolvedValue({ success: true, store: { lineAccountId: 'a' }, connection: { status: 'disconnected', locationName: null } })
-  expect((await loadStyleSetupProgress('a', 'standard')).steps.hours?.complete).toBe(false)
+it('標準スタイルではGoogle接続や営業時間を読みに行かない', async () => {
+  const progress = await loadStyleSetupProgress('a', 'standard')
+  expect(progress).toEqual({ style: 'standard', steps: {} })
+  expect(net.googleConnection).not.toHaveBeenCalled()
   expect(net.googleProfile).not.toHaveBeenCalled()
   expect(net.settings).not.toHaveBeenCalled()
 })

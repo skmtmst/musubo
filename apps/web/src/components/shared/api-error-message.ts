@@ -1,4 +1,21 @@
-import { ApiError, describeSaveFailure, extractApiErrorMessage } from '@/lib/api'
+import { ApiError, describeSaveFailure, extractApiErrorMessage } from '@/lib/api/transport/errors'
+
+export interface ApiErrorShape {
+  status: number
+  message: string
+  code?: string
+  data?: unknown
+  retryAfterSeconds?: number
+}
+
+/** 実体の ApiError と、単体試験モックの同名 ApiError クラスの両方を判定する。 */
+export function isApiErrorInstance(err: unknown): err is ApiError | ApiErrorShape {
+  return err instanceof ApiError || (
+    err instanceof Error
+    && (err.name === 'ApiError' || err.constructor?.name === 'ApiError')
+    && typeof (err as { status?: unknown }).status === 'number'
+  )
+}
 
 /**
  * APIの失敗を原因どおりに言い分ける（R32・m23mで429を分離）。
@@ -22,7 +39,7 @@ export type PermissionScope = 'store' | 'hq' | 'owner' | 'ops'
 
 /** 保存先の409を判定する。特定の競合コードだけ扱う画面はcodeも渡す。 */
 export function isSaveConflict(error: unknown, code?: string): error is ApiError {
-  return error instanceof ApiError && error.status === 409 && (code === undefined || error.code === code)
+  return isApiErrorInstance(error) && error.status === 409 && (code === undefined || error.code === code)
 }
 const PERMISSION_REQUEST = { store: 'オーナーか管理者に頼んでください。', hq: '統括の管理者に頼んでください。', owner: 'オーナーに頼んでください。', ops: '運営に頼んでください。' } as const
 /** 403を記録ではなく状態の名前で持つ画面も、同じ入口から文を出す。 */
@@ -37,7 +54,7 @@ export type ApiFailureKind = 'forbidden' | 'invalid' | 'missing' | 'rateLimited'
 export function classifyApiFailure(err: unknown): ApiFailureKind {
   if (err == null) return 'retryable'
   if (err && typeof err === 'object' && 'status' in err && err.status === 403) return 'forbidden'
-  if (err instanceof ApiError) {
+  if (isApiErrorInstance(err)) {
     if (err.status === 403) return 'forbidden'
     if (err.status === 400 || err.status === 422) return 'invalid'
     if (err.status === 404) return 'missing'
@@ -53,7 +70,7 @@ export function classifyApiFailure(err: unknown): ApiFailureKind {
  * 無い応答では `undefined`——画面は秒数なしの待ち案内にするだけ。
  */
 export function retryAfterSecondsOf(err: unknown): number | undefined {
-  if (!(err instanceof ApiError) || err.status !== 429) return undefined
+  if (!isApiErrorInstance(err) || err.status !== 429) return undefined
   if (typeof err.retryAfterSeconds === 'number' && err.retryAfterSeconds > 0) {
     return Math.ceil(err.retryAfterSeconds)
   }
@@ -73,7 +90,7 @@ export function describeRateLimited(seconds: number | undefined): string {
 
 /** 日本語の本文だけを運用者に見せる。英語の検証文は欄の直し方へ回す。 */
 export function japaneseDetailOf(err: unknown): string {
-  if (err instanceof ApiError && err.status !== 403) {
+  if (isApiErrorInstance(err) && err.status !== 403) {
     const detail = extractApiErrorMessage(JSON.stringify({ error: err.message }), err.status)
     if (/[ぁ-んァ-ヶ一-龠]/u.test(detail)) return detail
   }
@@ -99,12 +116,12 @@ export function describeApiFailure(
   if (kind === 'rateLimited') {
     return describeRateLimited(retryAfterSecondsOf(err))
   }
-  if (err instanceof ApiError && [401, 409, 410, 428].includes(err.status)) {
-    return describeSaveFailure(err)
+  if (isApiErrorInstance(err) && [401, 409, 410, 428].includes(err.status)) {
+    return describeSaveFailure(err instanceof ApiError ? err : new ApiError(err.status, err.message, err.code, err.data))
   }
   // 画面内の検証や、旧APIのsuccess:falseをErrorへ包んだ理由も共通の
   // 本文検査に通す。日本語を含むだけでSQL・HTML・秘密値を表示しない。
-  if (!(err instanceof ApiError) && err instanceof Error && !(err instanceof TypeError) && !(err instanceof SyntaxError)) {
+  if (!isApiErrorInstance(err) && err instanceof Error && !(err instanceof TypeError) && !(err instanceof SyntaxError)) {
     const detail = extractApiErrorMessage(JSON.stringify({ error: err.message }), 400)
     if (/[ぁ-んァ-ヶ一-龠]/u.test(detail)) return detail
   }

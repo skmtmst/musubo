@@ -1,6 +1,57 @@
 // @vitest-environment happy-dom
+import path from 'node:path'
+import ts from 'typescript'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
+import type { eventsApi } from '@/lib/api'
+
+type BookingListResponse = Awaited<ReturnType<typeof eventsApi.listBookings>>
+type BookingItem = BookingListResponse['items'][number]
+type BookingReminder = NonNullable<BookingItem['reminders']>[number]
+type RequiredReminderStatus = 'pending' | 'sent' | 'cancelled' | 'failed' | 'failed_permanent'
+type AssertExact<A, B> = [A] extends [B] ? ([B] extends [A] ? true : never) : never
+const REMINDER_STATUS_CONTRACT: AssertExact<BookingReminder['status'], RequiredReminderStatus> = true
+const REMINDER_KIND_CONTRACT: AssertExact<BookingReminder['kind'], 'day_before' | 'hours_before'> = true
+
+function typecheckReminderContract(): string[] {
+  const webRoot = path.resolve(import.meta.dirname, '../../../..')
+  const configPath = path.join(webRoot, 'tsconfig.json')
+  const configFile = ts.readConfigFile(configPath, ts.sys.readFile)
+  const parsed = ts.parseJsonConfigFileContent(configFile.config, ts.sys, webRoot)
+  const virtualFile = path.join(import.meta.dirname, '__booking-reminders-contract-check__.ts')
+  const virtualSource = [
+    "import type { eventsApi } from '@/lib/api'",
+    "type Booking = Awaited<ReturnType<typeof eventsApi.listBookings>>['items'][number]",
+    "type Reminder = NonNullable<Booking['reminders']>[number]",
+    "type Exact<A, B> = [A] extends [B] ? ([B] extends [A] ? true : never) : never",
+    "export const statusExact: Exact<Reminder['status'], 'pending' | 'sent' | 'cancelled' | 'failed' | 'failed_permanent'> = true",
+    "export const kindExact: Exact<Reminder['kind'], 'day_before' | 'hours_before'> = true",
+    "export const scheduledAtExact: Exact<Reminder['scheduled_at'], string> = true",
+    "export const sentAtExact: Exact<Reminder['sent_at'], string | null> = true",
+  ].join('\n')
+  const options: ts.CompilerOptions = {
+    ...parsed.options,
+    incremental: false,
+    noEmit: true,
+    skipLibCheck: true,
+  }
+  const baseHost = ts.createCompilerHost(options)
+  const host: ts.CompilerHost = {
+    ...baseHost,
+    fileExists: (fileName) => path.resolve(fileName) === virtualFile || baseHost.fileExists(fileName),
+    readFile: (fileName) => (path.resolve(fileName) === virtualFile ? virtualSource : baseHost.readFile(fileName)),
+    getSourceFile: (fileName, languageVersion, onError, shouldCreateNew) => {
+      if (path.resolve(fileName) === virtualFile) {
+        return ts.createSourceFile(fileName, virtualSource, languageVersion)
+      }
+      return baseHost.getSourceFile(fileName, languageVersion, onError, shouldCreateNew)
+    },
+  }
+  const program = ts.createProgram([virtualFile], options, host)
+  const sourceFile = program.getSourceFile(virtualFile)
+  const diagnostics = sourceFile ? ts.getPreEmitDiagnostics(program, sourceFile) : ts.getPreEmitDiagnostics(program)
+  return diagnostics.map((d) => ts.flattenDiagnosticMessageText(d.messageText, '\n'))
+}
 
 const fixture = vi.hoisted(() => ({ list: vi.fn(), summary: vi.fn() }))
 vi.mock('@/lib/api', async (original: () => Promise<typeof import('@/lib/api')>) => {
@@ -11,12 +62,24 @@ import BookingRecords from '@/v8/events/booking-records'
 
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 
-it('予約ごとに通知の種類・予定日時・状態を表示する', async () => {
+it('予約応答の reminders 型と通知状態の契約を満たし、予約ごとに通知の種類・予定日時・状態を表示する', async () => {
+  expect(typecheckReminderContract()).toEqual([])
+  expect(REMINDER_STATUS_CONTRACT).toBe(true)
+  expect(REMINDER_KIND_CONTRACT).toBe(true)
   fixture.summary.mockResolvedValue({ requested: 0, confirmed: 1 })
-  const statuses = ['pending', 'sent', 'cancelled', 'failed', 'failed_permanent']
+  const statuses: readonly BookingReminder['status'][] = ['pending', 'sent', 'cancelled', 'failed', 'failed_permanent']
+  const remindersForA: NonNullable<BookingItem['reminders']> = statuses.map((status, index) => ({
+    kind: index === 0 ? 'day_before' : 'hours_before',
+    status,
+    scheduled_at: `2026-11-27T0${index}:00:00Z`,
+    sent_at: status === 'sent' ? '2026-11-27T01:00:00Z' : null,
+  }))
+  const remindersForB: NonNullable<BookingItem['reminders']> = [
+    { kind: 'day_before', status: 'sent', scheduled_at: '2026-11-26T00:00:00Z', sent_at: '2026-11-26T00:00:00Z' },
+  ]
   fixture.list.mockResolvedValue({ total: 2, items: [
-    { id: 'booking-a', friend_id: 'f1', friend_display_name: '予約の太郎', status: 'confirmed', slot_starts_at: '2026-11-28T00:00:00Z', reminders: statuses.map((status, index) => ({ kind: index === 0 ? 'day_before' : 'hours_before', status, scheduled_at: `2026-11-27T0${index}:00:00Z` })) },
-    { id: 'booking-b', friend_id: 'f2', friend_display_name: '予約の花子', status: 'confirmed', slot_starts_at: '2026-11-28T00:00:00Z', reminders: [{ kind: 'day_before', status: 'sent', scheduled_at: '2026-11-26T00:00:00Z' }] },
+    { id: 'booking-a', friend_id: 'f1', friend_display_name: '予約の太郎', status: 'confirmed', slot_starts_at: '2026-11-28T00:00:00Z', reminders: remindersForA },
+    { id: 'booking-b', friend_id: 'f2', friend_display_name: '予約の花子', status: 'confirmed', slot_starts_at: '2026-11-28T00:00:00Z', reminders: remindersForB },
   ] })
   render(<BookingRecords accountId="account-1" eventId="event-1" occurrenceId="slot-1" />)
   fireEvent.click(screen.getByText('申込記録・回答・通知予定'))

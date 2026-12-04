@@ -368,8 +368,10 @@ describe('V8 会員（src/v8/nen-members）', () => {
       expect(button?.getAttribute('aria-disabled')).toBe('true')
     }
     expect(byText('CSVで書き出す')).toBeTruthy()
-    // 閲覧欄は値を読み取れる（2026-10-06）。
-    expect(Array.from(host.querySelectorAll('input')).every((input) => input.readOnly && !input.disabled)).toBe(true)
+    // 閲覧のみの欄は読み取り専用（disabled にはせず値は読めるようにする）。
+    const inputs = Array.from(host.querySelectorAll('input'))
+    expect(inputs.length).toBeGreaterThan(0)
+    expect(inputs.every((input) => input.readOnly && !input.disabled)).toBe(true)
     await act(async () => { root.render(<MembersV8 accountId="acc-1" tab="lifetime" status="ready" settings={SETTINGS} onRetry={() => {}} onSaved={() => {}} onChangeTab={() => {}} />) })
     await settle()
     expect(byText('＋ 節目を足す')?.getAttribute('aria-disabled')).toBe('true')

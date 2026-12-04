@@ -1091,6 +1091,28 @@ describe('Instagram のログインから戻ったときの帯', () => {
   })
 })
 
+describe('メール・SNS連携の題名とメールの枠', () => {
+  it('題を「メール・SNS連携」にし、メールの枠から準備中の窓を開ける', async () => {
+    fixture.role.value = 'owner'
+    setup('disconnected')
+    expect(screen.getByRole('heading', { name: 'メール・SNS連携' })).toBeTruthy()
+    const emailCard = within(screen.getByRole('region', { name: 'メール' }))
+    expect(emailCard.getByText('準備中')).toBeTruthy()
+    fireEvent.click(emailCard.getByRole('button', { name: 'メールをつなぐ' }))
+    expect(await screen.findByRole('dialog', { name: '現在準備中です' })).toBeTruthy()
+    expect(screen.getByText(/「メール連携」は、いま準備をしています/)).toBeTruthy()
+  })
+
+  it('閲覧のみの人はメールをつなぐボタンを隠さず理由を添えて押せない形で出す', async () => {
+    fixture.role.value = 'viewer'
+    setup('disconnected')
+    const emailCard = within(screen.getByRole('region', { name: 'メール' }))
+    const connect = emailCard.getByRole('button', { name: 'メールをつなぐ' })
+    expect(connect.getAttribute('aria-disabled')).toBe('true')
+    expect(emailCard.getByText(LOCKED_REASON)).toBeTruthy()
+  })
+})
+
 afterEach(() => { verifiedStaffRole(null) })
 
 it.each(['toString', 'constructor', '__proto__'])('未知のSNS接続の戻り値 %s は決まった案内を出す', async code => {

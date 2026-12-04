@@ -680,7 +680,7 @@ export default function RemindersListV8() {
   /*
    * 動かせるのは「自分で並べた順」で、絞り込みが無く、全件が500件以内のときだけ
    * （リッチメニュー・自動応答と同じ決まり）。保存は渡した行に 0 からの番号を振り直すため、
-   * 別の順・一部の行のまま保存すると、読み直したときに並べた順が崩れる。全順位を読んで送り、ページ外の位置を保つ。
+   * 別の順・一部の行のまま保存すると、再読み込みしたときに並べた順が崩れる。全順位を読んで送り、ページ外の位置を保つ。
    */
   const reorderDisabledReason = reorderBusy ? '並び順を保存しています' : !canEdit
     ? '閲覧のみのため並び替えできません'
@@ -790,8 +790,8 @@ export default function RemindersListV8() {
       { id: 'detail', label: "リマインダの詳細を見る", icon: <ArrowRight size={16} aria-hidden="true" />, onSelect: () => goDetail(detailHref(row.id)) },
       /*
        * 詳細のタブは ?tab=（registrants・schedule・runs）で開く（src/v8/reminders/BEHAVIOR.md）。
-       * 前は tab を付けず・status=planned だけで、どれを押しても概要が開いていた（監査 WEB-013）。
-       * status=planned は 管理画面 の詳細（実行結果の画面）が読む名前なので残す。
+       * tab を付けないと概要タブが開いてしまうため、各メニューで対応する tab を明示する。
+       * status=planned は管理画面の詳細（実行結果の画面）が読むクエリ名なので併せて残す。
        */
       { id: 'registrants', label: '登録者を管理', icon: <Users size={16} aria-hidden="true" />, onSelect: () => goDetail(`${detailHref(row.id)}&tab=registrants`) },
       { id: 'planned', label: '配信予定を見る', icon: <CalendarClock size={16} aria-hidden="true" />, onSelect: () => goDetail(`${detailHref(row.id)}&tab=schedule&status=planned`) },
@@ -859,7 +859,7 @@ export default function RemindersListV8() {
         onSelect: () => requestDelete(row),
       },
     ]
-    // 閲覧のみには押せない項目を置かない（2026-10-06 オーナー決定）。見る項目だけ残す。
+    // 閲覧のみ権限には押せない項目を置かず、参照できる項目だけ残す。
     return canEdit ? items : items.filter((item) => VIEW_ONLY_MENU_IDS.has(item.id))
   }
 
@@ -1251,7 +1251,7 @@ export default function RemindersListV8() {
           setDeleteError('')
         }}
         destructive={(
-          <Button variant="danger" widthReserve="idle" onClick={() => void runDelete()} disabled={deleting || !deleteStillListed} busy={deleting} busyLabel="削除しています…">
+          <Button variant="danger" widthReserve="idle" onClick={() => runDelete()} disabled={deleting || !deleteStillListed} busy={deleting} busyLabel="削除しています…">
             削除する
           </Button>
         )}
@@ -1344,7 +1344,7 @@ export default function RemindersListV8() {
             <Notice tone="danger" className={styles.folderNoteNoticePlacement} action={<>
               <Button variant="text" size="inline" data-notice-inline-action
                 type="button"
-                onClick={() => void loadFolders()}
+                onClick={() => loadFolders()}
               >
                 もう一度
               </Button>

@@ -17,6 +17,8 @@ vi.mock('@/contexts/account-context', () => ({
 }))
 
 import HqOpenPage from './page'
+import { rememberStaffIdentity, forgetStaffIdentity } from '@/lib/staff-identity-state'
+import type { StaffMember } from '@line-crm/shared'
 
 /**
  * R608: `/hq/open?target=tags` で `GET /api/line-accounts` が 403 のとき、
@@ -80,6 +82,7 @@ afterEach(() => {
   act(() => root.unmount())
   host.remove()
   globalThis.fetch = originalFetch
+  forgetStaffIdentity()
 })
 
 async function settle() {
@@ -101,6 +104,14 @@ describe('hq/open のアカウント読み込み失敗の案内', () => {
     expect(host.textContent).not.toContain('時間をおいて')
     const retry = host.querySelector('button')
     expect(retry).toBeNull()
+  })
+
+  it.each(['owner', 'admin'] as const)('%sへの403は自分への依頼ではなく範囲の確認を案内する', async role => {
+    rememberStaffIdentity({ role } as StaffMember)
+    lineAccountsHandler = () => jsonResponse({ success: false, error: 'Forbidden' }, 403)
+    await renderPage()
+    expect(host.textContent).toContain('権限や対象範囲を確認してください')
+    expect(host.textContent).not.toContain('オーナーか管理者に追加を依頼')
   })
 
   it('503は通信失敗と再試行を出し、再読み込みで復帰できる', async () => {
@@ -145,4 +156,10 @@ describe('hq/open のアカウント読み込み失敗の案内', () => {
     await renderPage()
     expect(router.replace).toHaveBeenCalledWith('/hq')
   })
+})
+it('閲覧専用のownerには従来の案内を保つ', async () => {
+  rememberStaffIdentity({ role: 'owner', readOnly: true } as StaffMember)
+  lineAccountsHandler = () => jsonResponse({ success: false, error: 'Forbidden' }, 403)
+  await renderPage()
+  expect(host.textContent).toContain('オーナーか管理者に追加を依頼してください')
 })

@@ -8,7 +8,7 @@ import {useUnsavedGuard} from '@/lib/use-unsaved-guard'
 import {UnsavedLeaveDialog} from '@/lib/unsaved-leave-dialog'
 import Notice from './notice'
 import Button from './button'
-import RestaurantFloorMap from './restaurant-floor-map'
+import RestaurantFloorMap, {DEFAULT_FLOOR_ENTRANCE} from './restaurant-floor-map'
 import {SaveErrorField,SaveErrorScope,useSaveFormErrors} from './save-form-errors'
 import EntitySelect from './entity-select'
 import styles from './restaurant-floor-editor.module.css'
@@ -32,9 +32,10 @@ function panFloorViewport(base:Viewport,zoom:number,floor:RestaurantFloor,dx:num
  const moved=clampViewport({...visible,x:visible.x-dx,y:visible.y-dy},floor)
  return {...base,x:moved.x-(base.size-moved.size)/2,y:moved.y-(base.size-moved.size)/2}
 }
-/** 卓を読める大きさで見せ、離れた卓も最初の表示に含める。保存座標は変更しない。 */
+/** 卓と設備を最初の表示に含める。保存座標は変更しない。 */
 export function initialFloorViewport(floor:RestaurantFloor):Viewport {
- const points=floor.tables.filter(t=>t.visibleOnMap!==false).flatMap(floorBoxCorners)
+ const fixtures=floor.fixtures.some(f=>f.kind==='entrance')?floor.fixtures:[...floor.fixtures,DEFAULT_FLOOR_ENTRANCE]
+ const points=[...floor.tables.filter(t=>t.visibleOnMap!==false),...fixtures].flatMap(floorBoxCorners)
  if(!points.length)return clampViewport({x:0,y:0,size:Math.min(600,Math.max(floor.width,floor.height))},floor)
  const xs=points.map(p=>p.x),ys=points.map(p=>p.y)
  const left=Math.min(...xs),right=Math.max(...xs),top=Math.min(...ys),bottom=Math.max(...ys)
@@ -44,7 +45,7 @@ export function initialFloorViewport(floor:RestaurantFloor):Viewport {
  const cy=(top+bottom)/2
  return clampViewport({x:cx-size/2,y:cy-size/2,size},floor)
 }
-export default function RestaurantFloorEditor({accountId,storeId,resources,canEdit,onSelect,onCreate,refreshKey,onCreated,selectedId,duplicateRequest,existingCodes=[]}:{accountId:string;storeId:string;resources:ReservationBoardResource[];canEdit:boolean;onSelect:(id:string)=>void;onCreate?:(floorId:string)=>void;refreshKey?:string;onCreated?:()=>Promise<void>;selectedId?:string;duplicateRequest?:number;existingCodes?:string[]}){
+export default function RestaurantFloorEditor({accountId,storeId,resources,canEdit,onSelect,onCreate,refreshKey,onCreated,selectedId,duplicateRequest,existingCodes=[]}:{accountId:string;storeId:string;resources:(ReservationBoardResource & {code?:string})[];canEdit:boolean;onSelect:(id:string)=>void;onCreate?:(floorId:string)=>void;refreshKey?:string;onCreated?:()=>Promise<void>;selectedId?:string;duplicateRequest?:number;existingCodes?:string[]}){
  const [floors,setFloors]=useState<RestaurantFloor[]>([]),[draft,setDraft]=useState<RestaurantFloor|null>(null),[selected,setSelected]=useState(''),[error,setError]=useState(''),[loading,setLoading]=useState(false),[busy,setBusy]=useState(false),[refreshPending,setRefreshPending]=useState(false)
  const [zoom,setZoom]=useState(100),[viewport,setViewport]=useState<Viewport|null>(null),[modal,setModal]=useState<'add'|'duplicate'|'delete'|null>(null),[newName,setNewName]=useState('')
  const [count,setCount]=useState(1),[source,setSource]=useState(''),[targetFloor,setTargetFloor]=useState('')

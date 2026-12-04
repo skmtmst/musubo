@@ -2,7 +2,7 @@
  * たまる決めごとの画面で共有する選択肢と文言（`new` と `edit`）。
  *
  * きっかけ。実際に awardActivityMileage / enqueueMileageEvent が呼ばれている
- * 行動だけを並べる（N-238: 届かない出来事を選べる見せかけにしない）。
+ * 行動だけを並べる（実際には発火しない出来事を選べる見せかけにしない）。
  * source を指定すると、その経路から来たものだけが対象になる。
  */
 export const EARNING_RULE_EVENT_TYPES = [

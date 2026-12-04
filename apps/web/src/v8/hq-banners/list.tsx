@@ -347,7 +347,7 @@ function ProjectsView({ head, canManage, usage, archivedCount, onCreated }: {
       />
     )
   ) : visible.length === 0 ? (
-    // R605: 検索・絞り込みの結果が0件。条件を外す口を付ける（作る口は出さない）。
+    // 検索・絞り込みの結果が0件のときは条件解除のボタンを出す（新規作成ボタンは出さない）。
     <ListState permissionScope="hq" kind="empty" emptyPreset="filtered" action={<Button onClick={() => { setQuery(''); setView('all') }}>条件を外す</Button>} />
   ) : (
     <ListPageCards>

@@ -149,7 +149,7 @@ describe('開店準備の案内', () => {
 })
 
 describe('8枚のカードと保存',()=>{
- it('状態の応答が欠けた時は画面を壊さず、読み直す理由を出して保存しない',async()=>{f.read.mockResolvedValue({...snapshot,board:{...snapshot.board,engines:undefined}});render(<LineFollowupV8/>);await screen.findByText('送り方の状態を読み込めませんでした。読み直してください');expect(screen.queryByRole('article')).toBeNull();expect(screen.getByRole('button',{name:'読み直す'})).toBeTruthy();expect(f.saveRow).not.toHaveBeenCalled();expect(f.initialize).not.toHaveBeenCalled()})
+ it('状態の応答が欠けた時は画面を壊さず、読み直す理由を出して保存しない',async()=>{f.read.mockResolvedValue({...snapshot,board:{...snapshot.board,engines:undefined}});render(<LineFollowupV8/>);await screen.findByText('送り方の状態を読み込めませんでした。読み直してください');expect(screen.queryByRole('article')).toBeNull();expect(screen.getByRole('button',{name:'もう一度読み込む'})).toBeTruthy();expect(f.saveRow).not.toHaveBeenCalled();expect(f.initialize).not.toHaveBeenCalled()})
  it('予約フォームは切り替え無し、残る7枚は実物の中身と状態を表示する',async()=>{await ready();expect(screen.getAllByRole('article')).toHaveLength(8);expect(screen.getAllByRole('switch')).toHaveLength(7);expect(within(screen.getByRole('article',{name:'予約の回答フォーム'})).queryByRole('switch')).toBeNull();expect(within(card('reservation_created')).getByText('予約したときの本文')).toBeTruthy();expect(screen.getAllByText('準備済み・送信停止中')).toHaveLength(2)})
  it('オンとオフは保存まで送信を変えず、同じ行と実物の版で保存する',async()=>{await ready();fireEvent.click(within(card('reservation_created')).getByRole('switch'));expect(f.saveRow).not.toHaveBeenCalled();await save();expect(f.saveRow).toHaveBeenCalledWith('a','s','reservation_created',expect.objectContaining({expectedRowVersion:1,expectedTargetVersion:1,expectedContentRevision:'revision1',enabled:false}));expect(f.test).not.toHaveBeenCalled();expect(f.start).not.toHaveBeenCalled()})
  it('時刻の選択を分へ勝手に丸めず、日と現地の時刻を保存する',async()=>{await ready();await edit('reservation_24h');expect(screen.getByRole('combobox',{name:'送る時刻'})).toBeTruthy();fireEvent.change(screen.getByRole('spinbutton',{name:'予約の何日前'}),{target:{value:'3'}});await accept();await save();expect(f.saveRow).toHaveBeenCalledWith('a','s','reservation_24h',expect.objectContaining({timing:{mode:'time',offsetDays:-3,sendAtTime:'18:00'}}))})
@@ -170,7 +170,7 @@ describe('フォームと権限',()=>{
  it('権限が未取得なら閲覧のみと断定せず、全ての変更を止める',async()=>{f.role=null;await ready();expect(screen.queryByText(/閲覧のみで見ています/)).toBeNull();fireEvent.click(within(card('reservation_created')).getByRole('button',{name:'変更する'}));expect(screen.queryByRole('dialog')).toBeNull()})
  it('全オフでだけ今は使わないを店ごとの版付きで保存する',async()=>{snapshot.page.rows.forEach(row=>row.enabled=false);snapshot.board.engines.forEach(row=>row.enabled=false);await ready();fireEvent.click(screen.getByRole('button',{name:'今は使わない'}));fireEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name:'今は使わない'}));await waitFor(()=>expect(f.notUsing).toHaveBeenCalledWith('a','s',0))})
  it('オンがある時に今は使わないを保存しない',async()=>{await ready();fireEvent.click(screen.getByRole('button',{name:'今は使わない'}));expect(screen.queryByRole('dialog')).toBeNull();expect(f.notUsing).not.toHaveBeenCalled()})
- it('取得失敗を未保存の見本として扱わず、理由と読み直しを出す',async()=>{f.read.mockRejectedValue(new Error('通信できません'));render(<LineFollowupV8/>);await screen.findByText('通信できません');expect(screen.queryByRole('article')).toBeNull();expect(screen.getByRole('button',{name:'読み直す'})).toBeTruthy()})
+ it('取得失敗を未保存の見本として扱わず、理由と読み直しを出す',async()=>{f.read.mockRejectedValue(new Error('通信できません'));render(<LineFollowupV8/>);await screen.findByText('通信できません');expect(screen.queryByRole('article')).toBeNull();expect(screen.getByRole('button',{name:'もう一度読み込む'})).toBeTruthy()})
 })
 describe('テストと公開・承認',()=>{
  async function open(){await ready();fireEvent.click(within(card('reservation_created')).getByRole('button',{name:'試す・送り始める'}));await screen.findByRole('dialog')}
@@ -304,5 +304,17 @@ describe('時期の入力の保全',()=>{
   expect(within(row).getByText('詳細で中身を確認してから試してください。')).toBeTruthy()
   expect(within(row).getByRole('button',{name:'試す・送り始める'}).hasAttribute('disabled')).toBe(false)
   expect(within(row).getByRole('link',{name:'詳しく設定する →'}).getAttribute('href')).toContain('id=')
+ })
+ it('初回読み込みは共通の読み込み状態を出し、失敗時の再読み込みを連続で押しても1回しか取得しない',async()=>{
+  let resolveRetry!: (value: ReturnType<typeof initial>) => void
+  f.read.mockRejectedValueOnce(new Error('通信できません')).mockImplementationOnce(()=>new Promise(resolve=>{resolveRetry=resolve}))
+  const view=render(<LineFollowupV8/>)
+  const retry=await screen.findByRole('button',{name:'もう一度読み込む'})
+  fireEvent.click(retry)
+  fireEvent.click(retry)
+  expect(f.read).toHaveBeenCalledTimes(2)
+  expect(view.container.querySelector('[data-list-state="loading"]')).not.toBeNull()
+  resolveRetry(snapshot)
+  await screen.findByRole('article',{name:'予約の回答フォーム'})
  })
 })

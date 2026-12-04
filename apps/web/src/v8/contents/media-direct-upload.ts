@@ -35,8 +35,8 @@ function extensionOfFilename(name: string): string {
 export function validateMediaFile(file: Pick<File, 'name' | 'size' | 'type'>): string {
   const spec = MEDIA_SPECS[file.type]
   if (!spec) return 'この形式は登録できません'
-  // 口は拡張子も見る（`spec.ext.includes(ext)`）。中身PNGに `.jpg` など
-  // 食い違う名前は選んだ時点で断り、有効なファイルの足を引っ張らせない。
+  // 口は拡張子も検証するため（`spec.ext.includes(ext)`）、中身PNGに `.jpg` など
+  // 食い違うファイル名は選択時点で断り、有効なファイルのアップロードを妨げない。
   if (!spec.ext.includes(extensionOfFilename(file.name))) {
     return '拡張子が中身の形式と合っていません'
   }

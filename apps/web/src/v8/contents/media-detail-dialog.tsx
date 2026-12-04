@@ -1,5 +1,6 @@
 'use client'
-import { describeApiFailure } from '@/components/shared/api-error-message'
+import { describeApiFailureForRole } from '@/components/shared/role-forbidden-message'
+import { useStaffRole } from '@/lib/staff-role'
 import { requiredText } from '@/lib/form-requirement'
 const changeReasonRequirement = requiredText('変更理由を入力してください。')
 import { useCallback, useContext, useEffect, useId, useRef, useState } from 'react'
@@ -144,6 +145,7 @@ export default function MediaDetailDialog({
   onItemUpdated?: (item: MediaItem) => void
 }) {
   const saveErrors = useSaveFormErrors()
+  const staffRole = useStaffRole()
   const saveContext = useRef({ accountId, itemId: item?.id, active: true })
   if (saveContext.current.accountId !== accountId || saveContext.current.itemId !== item?.id) {
     saveContext.current = { accountId, itemId: item?.id, active: true }
@@ -218,7 +220,7 @@ export default function MediaDetailDialog({
       const fieldFailure = saveErrors.capture(caught)
 
       { if (!fieldFailure)
-      setDownloadError(describeApiFailure(caught, 'ダウンロード')) }
+      setDownloadError(describeApiFailureForRole(caught, 'ダウンロード', staffRole, 'store')) }
     } finally {
       setDownloading(false)
     }
@@ -241,7 +243,7 @@ export default function MediaDetailDialog({
       const fieldFailure = saveErrors.capture(caught)
 
       { if (!fieldFailure)
-      setVersionDownloadError(describeApiFailure(caught, 'ダウンロード')) }
+      setVersionDownloadError(describeApiFailureForRole(caught, 'ダウンロード', staffRole, 'store')) }
     } finally {
       setDownloadingVersion(null)
     }
@@ -288,7 +290,7 @@ export default function MediaDetailDialog({
         setTermsError('')
         setTermsConflict(true)
       } else if (!fieldFailure) {
-        setTermsError(describeApiFailure(caught, '保存'))
+        setTermsError(describeApiFailureForRole(caught, '保存', staffRole, 'store'))
       }
     } finally {
       if (current()) setTermsBusy(false)
@@ -310,7 +312,7 @@ export default function MediaDetailDialog({
       setTermsConsentNote(response.data.item.usageConsentNote ?? '')
       setTermsConflict(false)
     } catch (caught) {
-      setTermsError(describeApiFailure(caught, '最新の内容の読み込み'))
+      setTermsError(describeApiFailureForRole(caught, '最新の内容の読み込み', staffRole, 'store'))
     } finally {
       setTermsBusy(false)
     }
@@ -365,7 +367,7 @@ export default function MediaDetailDialog({
       const fieldFailure = saveErrors.capture(caught)
 
       { if (!fieldFailure)
-      setUsageError(describeApiFailure(caught, '切り替え')) }
+      setUsageError(describeApiFailureForRole(caught, '切り替え', staffRole, 'store')) }
     } finally {
       setUsageSwitching(null)
     }
@@ -456,7 +458,7 @@ export default function MediaDetailDialog({
       const fieldFailure = saveErrors.capture(caught)
       setVersionPhase('error')
       { if (!fieldFailure)
-      setVersionError(describeApiFailure(caught, '読み込み')) }
+      setVersionError(describeApiFailureForRole(caught, '読み込み', staffRole, 'store')) }
     }
   }
 
@@ -483,7 +485,7 @@ export default function MediaDetailDialog({
       const fieldFailure = saveErrors.capture(caught)
       setVersionPhase('preview')
       { if (!fieldFailure)
-      setVersionError(describeApiFailure(caught, '保存')) }
+      setVersionError(describeApiFailureForRole(caught, '保存', staffRole, 'store')) }
     }
   }
 
@@ -529,7 +531,7 @@ export default function MediaDetailDialog({
             ) : item.kind === 'audio' ? (
               <audio src={displaySrc} controls />
             ) : (
-              <TextLink external href={displaySrc}   className="text-action text-sm font-semibold">PDFへ</TextLink>
+              <TextLink external href={displaySrc}>PDFへ</TextLink>
             )}
           </div>
 
@@ -731,7 +733,7 @@ export default function MediaDetailDialog({
                           ) : null}
                         </div>
                       ) : null}
-                      {reference.href ? <a href={reference.href} className="text-action mt-2 inline-flex font-semibold">ここを開く</a> : <p className="text-xs text-ink-faint mt-2">この画面からは開けません</p>}
+                      {reference.href ? <TextLink href={reference.href} className="mt-2">ここを開く</TextLink> : <p className="text-xs text-ink-faint mt-2">この画面からは開けません</p>}
                     </li>
                   )
                 })}

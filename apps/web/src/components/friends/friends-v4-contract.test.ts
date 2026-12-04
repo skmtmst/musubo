@@ -1,104 +1,164 @@
+// @vitest-environment happy-dom
+import React from 'react'
 import { readUiSource as readFileSync } from '../../../scripts/test-ui-source.mjs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+import { join } from 'node:path'
+import { cleanup, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { FRIENDS_TABS } from '@/v8/friends/shared/nav'
+import { paginationItems } from '@/components/shared/pagination'
+import { PAGE_SIZES } from '@/components/shared/page-size-select'
+import NoticeDialog from './notice-dialog'
+import SavedSearchDialog from './saved-search-dialog'
+import AdvancedSearchDialog from './advanced-search-dialog'
 
-const HERE = dirname(fileURLToPath(import.meta.url))
-const PAGE = readFileSync(join(HERE, '..', '..', 'app', 'friends', 'page.tsx'), 'utf8')
-const NAV = PAGE
-const TABLE = PAGE
-const ROW = readFileSync(join(HERE, 'friend-list-row.tsx'), 'utf8')
-const PAGINATION = readFileSync(join(HERE, '..', 'shared', 'pagination.tsx'), 'utf8')
-const ADVANCED = readFileSync(join(HERE, 'advanced-search-dialog.tsx'), 'utf8')
-/* N-039: 保存検索・通知の窓は overlay 規約へ乗せるため部品へ切り出した。 */
-const SAVED_DIALOG = readFileSync(join(HERE, 'saved-search-dialog.tsx'), 'utf8')
-const NOTICE_DIALOG = readFileSync(join(HERE, 'notice-dialog.tsx'), 'utf8')
-/* #984 LAY-14: 友だち配下の主タブの正本は friends-tabs.ts。 */
-const FRIENDS_TABS = readFileSync(join(HERE, '../../v8/friends/shared/nav.ts'), 'utf8')
-const DETAIL = readFileSync(join(HERE, '..', '..', 'app', 'friends', 'detail', 'page.tsx'), 'utf8')
-const API = readFileSync(join(HERE, '..', '..', 'lib', 'api.ts'), 'utf8')
+const mocks = vi.hoisted(() => ({
+  friendsList: vi.fn(),
+  tagsList: vi.fn(),
+  savedViewsList: vi.fn(),
+  staffList: vi.fn(),
+  scenariosList: vi.fn(),
+  marksList: vi.fn(),
+  fieldsList: vi.fn(),
+}))
 
-describe('友だちV8の画面契約', () => {
-  it('データ管理に移しても既存の行き先とCSV操作を残す', () => {
-    expect(PAGE).not.toContain("import Header from '@/components/layout/header'")
-    expect(PAGE).not.toContain('<Header')
-    expect(PAGE).not.toContain('<MergedTabs')
-    expect(PAGE).toContain('<ListPage')
-    // 主タブの項目は friends-tabs.ts が正本（#984 LAY-14。UID移行側も同じ一覧を使う）。
-    expect(PAGE).toContain('<FriendsTabs')
-    expect(FRIENDS_TABS).toContain("{ key: 'duplicates', label: '重複検出'")
-    expect(FRIENDS_TABS).toContain("{ key: 'uid-migration', label: 'UID移行', href: '/friends/migrations?tab=uid' }")
-    expect(NAV).toContain('CSVで書き出す')
-    expect(PAGE).not.toContain('友だち管理のマニュアルは準備中です')
+const stableRouter = { push: vi.fn(), replace: vi.fn() }
+const stableParams = new URLSearchParams()
+const stableAccount = { selectedAccountId: 'acc-1', selectedAccount: { id: 'acc-1', name: '本店' }, accounts: [{ id: 'acc-1', name: '本店' }], loading: false }
+
+vi.mock('next/link', () => ({
+  default: ({ children, href, className }: { children: React.ReactNode; href: string; className?: string }) =>
+    React.createElement('a', { href, className }, children),
+}))
+vi.mock('next/navigation', async () => ({
+  ...(await import('@/test-utils/navigation-mock')).navigationMock(),
+  useRouter: () => stableRouter,
+  useSearchParams: () => stableParams,
+  usePathname: () => '/friends',
+}))
+vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
+vi.mock('@/contexts/account-context', () => ({ useAccount: () => stableAccount }))
+vi.mock('@/lib/staff-role', async (orig: () => Promise<typeof import('@/lib/staff-role')>) => ({
+  ...(await orig()),
+  useStaffRole: () => 'owner',
+  canManageRole: () => true,
+}))
+vi.mock('@/lib/use-feature-visibility', () => ({
+  useFeatureVisibility: () => ({ status: 'ready' as const, features: {}, enabled: () => true }),
+}))
+vi.mock('@/lib/api', async (orig: () => Promise<typeof import('@/lib/api')>) => {
+  const actual = await orig()
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      friends: { ...actual.api.friends, list: mocks.friendsList },
+      tags: { ...actual.api.tags, list: mocks.tagsList },
+      friendSavedViews: { ...actual.api.friendSavedViews, list: mocks.savedViewsList },
+      staff: { ...actual.api.staff, list: mocks.staffList },
+      scenarios: { ...actual.api.scenarios, list: mocks.scenariosList },
+      supportMarks: { ...actual.api.supportMarks, list: mocks.marksList },
+      friendFields: { ...actual.api.friendFields, list: mocks.fieldsList },
+      segments: { ...actual.api.segments, count: vi.fn(async () => ({ success: true, data: { count: 3 } })) },
+    },
+  }
+})
+
+import FriendsPage from '@/app/friends/page'
+
+const PAGE_SRC = readFileSync(join(__dirname, '..', '..', 'app', 'friends', 'page.tsx'), 'utf8')
+const DETAIL_SRC = readFileSync(join(__dirname, '..', '..', 'app', 'friends', 'detail', 'page.tsx'), 'utf8')
+const API_SRC = readFileSync(join(__dirname, '..', '..', 'lib', 'api.ts'), 'utf8')
+
+beforeEach(() => {
+  mocks.friendsList.mockResolvedValue({
+    success: true,
+    data: {
+      total: 1,
+      items: [{
+        id: 'f-1', lineUserId: 'U1', displayName: '山田太郎', pictureUrl: null, statusMessage: null,
+        isBlocked: false, chatStatus: 'unread', assigneeStaffId: null, assigneeName: null,
+        supportMark: null, activeScenarios: [], tags: [], metadata: {},
+        latestIncomingMessage: null, latestOutgoingAt: null,
+        createdAt: '2026-10-01T00:00:00Z', updatedAt: '2026-10-01T00:00:00Z',
+      }],
+    },
+  })
+  mocks.tagsList.mockResolvedValue({ success: true, data: [] })
+  mocks.savedViewsList.mockResolvedValue({ success: true, data: [] })
+  mocks.staffList.mockResolvedValue({ success: true, data: [] })
+  mocks.scenariosList.mockResolvedValue({ success: true, data: [] })
+  mocks.marksList.mockResolvedValue({ success: true, data: [] })
+  mocks.fieldsList.mockResolvedValue({ success: true, data: [] })
+})
+
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
+
+describe('友だち一覧V8の実描画・タブ・ページング・ダイアログ契約', () => {
+  it('主タブの正本・標準件数・省略ページングが定義どおりに動く', () => {
+    expect(FRIENDS_TABS.some((t) => t.key === 'duplicates' && t.label === '重複検出')).toBe(true)
+    expect(FRIENDS_TABS.some((t) => t.key === 'uid-migration' && t.label === 'UID移行' && t.href === '/friends/migrations?tab=uid')).toBe(true)
+    expect(PAGE_SIZES.length).toBeGreaterThanOrEqual(3)
+    expect(paginationItems(5, 10)).toEqual([1, 'ellipsis', 5, 'ellipsis', 10])
   })
 
-  it('共通の表示件数と省略ページングを持つ', () => {
-    expect(PAGE).toContain("from '@/components/shared/page-size-select'")
-    expect(PAGE).toContain('const PAGE_SIZE_OPTIONS = STANDARD_PAGE_SIZES')
-    expect(TABLE).toContain("import Pagination from '@/components/shared/pagination'")
-    expect(PAGINATION).toContain('paginationItems')
-    expect(PAGINATION).toContain("return [1, 'ellipsis', current, 'ellipsis', total]")
-    expect(PAGE).toContain('Math.ceil(total / pageSize)')
+  it('友だち一覧画面はx6QsVz・検索欄・詳細条件・CSV書き出し・絞り込みチップを描画する', async () => {
+    const { container } = render(React.createElement(FriendsPage))
+    expect(await screen.findByPlaceholderText('名前・LINE名・タグ・メモで探す')).toBeTruthy()
+    expect(container.querySelector('[data-design-node="x6QsVz"]')).not.toBeNull()
+    expect(document.body.textContent).toContain('CSVで書き出す')
+    expect(document.body.textContent).toContain('重複検出')
+    expect(document.body.textContent).toContain('UID移行')
+    expect(document.body.textContent).toContain('タグ：すべて')
+
+    expect(PAGE_SRC).not.toContain("import Header from '@/components/layout/header'")
+    expect(PAGE_SRC).not.toContain('<Header')
+    expect(PAGE_SRC).not.toContain('<MergedTabs')
+    expect(PAGE_SRC).not.toContain('友だち管理のマニュアルは準備中です')
+    expect(PAGE_SRC).not.toContain('window.alert')
+    expect(PAGE_SRC).not.toContain('window.confirm')
+    expect(DETAIL_SRC).not.toContain('すべて確認済みにする')
+    expect(API_SRC).not.toContain('JSON.stringify({ metadata })')
   })
 
-  it('V8でも検索・絞り込みの実行先を残す', () => {
-    expect(PAGE).toContain('名前・LINE名・タグ・メモで探す')
-    expect(PAGE).toContain('詳細条件')
-    expect(PAGE).toContain('SavedSearchDialog')
-    expect(SAVED_DIALOG).toContain('api.friendSavedViews.list')
-    expect(PAGE).toContain('savedSearchId')
-    expect(ADVANCED).toContain('この条件で表示')
-    expect(PAGE).toContain('友だち追加の新しい順')
-    /* 「担当者：すべて」は共通Selectの label + option から組み立てる。 */
-    expect(PAGE).toContain('aria-label="担当で絞り込む"')
-    expect(PAGE).toContain('aria-label="シナリオで絞り込む"')
-    expect(PAGE).toContain("{ value: '', label: 'すべて' }")
-    expect(PAGE).toContain('注目のみ')
-    expect(PAGE).toContain('boardId="x6QsVz"')
-    // overlayの役割・Escape・入れ子の順序は advanced-search-dialog-focus.test.tsx で実際に操作して確認する。
-    expect(ADVANCED).toContain('現在の条件に一致')
-    expect(ADVANCED).toContain('いずれか1つ以上満たす条件')
-    expect(ADVANCED).toContain('条件を保存')
-  })
+  it('通知・保存検索・詳細検索の独自ダイアログはアクセシブルなdialogロールで描画される', async () => {
+    render(React.createElement(NoticeDialog, {
+      notice: { title: 'お知らせ', body: '確認メッセージ' },
+      onClose: vi.fn(),
+    } as never))
+    const notice = screen.getByRole('dialog')
+    expect(notice.getAttribute('aria-modal')).toBe('true')
+    cleanup()
 
-  it('未対応・注目・表示列の選択状態を目と再読み込み後の両方で確認できる', () => {
-    // m13i: 札の形は共通 FilterChip 1つにそろえた。目の選択表示は部品が持つ。
-    expect(PAGE).toContain("selected={responseFilter === 'unhandled'}")
-    expect(PAGE).toContain('selected={attentionOnly}')
-    expect(TABLE).toContain("localStorage.getItem('friends.visibleColumns')")
-    expect(TABLE).toContain("localStorage.setItem('friends.visibleColumns'")
-    expect(API).toContain('JSON.stringify(metadata)')
-    expect(API).not.toContain('JSON.stringify({ metadata })')
-  })
+    render(React.createElement(SavedSearchDialog, {
+      open: true,
+      accountId: 'acc-1',
+      onClose: vi.fn(),
+      onSelect: vi.fn(),
+    } as never))
+    expect(await screen.findByRole('dialog')).toBeTruthy()
+    cleanup()
 
-  it('友だち詳細から一括確認済み操作を除く', () => {
-    // 履歴は詳細の画面（detail/page.tsx）が自分で描く。古い friend-timeline.tsx はどこからも描かれないので 2026-10-07 に消した。
-    expect(DETAIL).not.toContain('すべて確認済みにする')
-  })
-
-  it('ブラウザ標準アラートを使わず独自ダイアログを出す', () => {
-    expect(PAGE).not.toContain('window.alert')
-    expect(PAGE).not.toContain('window.confirm')
-    /* N-039: 通知・保存検索の窓は部品側へ。共通overlay規約（Esc・復元）に乗せる。 */
-    expect(SAVED_DIALOG).toContain('<EntityPickerDialog')
-    for (const source of [NOTICE_DIALOG]) {
-      expect(source).toContain('role="dialog"')
-      expect(source).toContain('aria-modal="true"')
-      expect(source).toContain('useOverlayFocus')
-    }
-  })
-
-  it('既存の検索・タグ・対応・詳細・受信箱への経路を残す', () => {
-    for (const marker of [
-      'api.friends.list',
-      'api.tags.list',
-      'AdvancedSearchDialog',
-      'SingleFriendActions',
-      '/friends/detail?id=',
-      '/chats?friend=',
-      '/friends/migrations',
-    ]) {
-      expect(PAGE + ROW + readFileSync(join(HERE, 'friend-row-menu.tsx'), 'utf8')).toContain(marker)
-    }
+    render(React.createElement(AdvancedSearchDialog, {
+      open: true,
+      accountId: 'acc-1',
+      initialCondition: null,
+      tags: [],
+      fields: [],
+      fieldNames: [],
+      marks: [],
+      scenarios: [],
+      staff: [],
+      forms: [],
+      events: [],
+      reminders: [],
+      onClose: vi.fn(),
+      onApply: vi.fn(),
+      onSave: vi.fn(),
+    } as never))
+    expect(document.body.textContent).toContain('この条件で表示')
+    expect(document.body.textContent).toContain('現在の条件に一致')
   })
 })

@@ -50,7 +50,7 @@ describe('統括の選択窓と既存の口', () => {
     expect(screen.getByText('新しい本文')).toBeTruthy()
   })
 
-  it('送信済み・予約中・下書きで絞り、確定時に読み直した配信を写す', async () => {
+  it('送信済み・予約中・下書きで絞り、確定時に再取得した配信を写す', async () => {
     calls.run.mockResolvedValue({ data: { ...source('prepared'), title: '新しく直した配信' } })
     render(<HqBroadcastSourcePicker {...props} mode="duplicate" />)
     await screen.findByRole('radio', { name: 'preparedの配信' })

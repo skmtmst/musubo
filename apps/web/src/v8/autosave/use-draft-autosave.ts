@@ -29,7 +29,7 @@ export const AUTOSAVE_WORDS = {
   saved: (ago: string) => `下書き保存済み・${ago}`,
 } as const
 
-/** 保存した時刻から「n秒前」（1分未満）・それより前は「n分前」などを作る。 */
+/** 保存した時刻から1分未満は「n秒前」、1分以上経過時は「n分前」などの相対表示を作る。 */
 export function savedAgoLabel(savedAt: number, now: number): string {
   if (!Number.isFinite(savedAt) || !Number.isFinite(now)) return emptyValue('unknown')
   const seconds = Math.floor((now - savedAt) / 1000)

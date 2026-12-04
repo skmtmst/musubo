@@ -2510,6 +2510,14 @@
       "column": "line_account_id"
     }
   },
+  "photo_safety_rechecks": {
+    "category": "purge",
+    "scope": { "by": "lineAccount", "column": "line_account_id" }
+  },
+  "photo_safety_recheck_events": {
+    "category": "retain",
+    "scope": { "by": "lineAccount", "column": "line_account_id" }
+  },
   "nen_photo_review_events": {
     "category": "retain",
     "scope": {

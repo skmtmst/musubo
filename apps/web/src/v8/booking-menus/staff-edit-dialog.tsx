@@ -45,7 +45,7 @@ export function StaffEditModal({
   const busySave = saving
   const [err, setErr] = useState<string | null>(null)
   // 保存の途中で窓だけ消えないよう、送信中はEscapeを止める。
-  // N-411 本人勤務: 予約スタッフをログインユーザーへ紐づけるための一覧。
+  // 本人勤務機能のため、予約スタッフをログインユーザーへ紐づける一覧を保持する。
   const [members, setMembers] = useState<StaffMember[]>([])
   const [membersStatus, setMembersStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [membersAttempt, setMembersAttempt] = useState(0)

@@ -29,10 +29,9 @@ export function newBranchStep(): CommonActionStep {
 }
 
 /*
- * 監査 R476: 分岐の編集で画面に出ない条件と後続の子処理を消さない。
- * AND/OR・全条件・両側の全処理を表示し、対象の項目だけを更新する。
- * 対象以外の配列は絶対に切り詰めない。表示できない構造は読み取り専用の
- * 行で残し、単純な選択欄で上書きさせない。削除は明示操作に限る。
+ * 分岐の編集で画面に出ない条件や後続の子処理を欠落させない。
+ * AND/OR・全条件・両側の全処理を表示して対象項目だけを更新し、対象以外の配列は切り詰めない。
+ * 表示できない構造は読み取り専用の行で保ち、単純な選択欄で上書きさせない。削除は明示操作に限る。
  */
 export type BranchPatch =
   | { kind: 'operator'; operator: 'AND' | 'OR' }
@@ -160,7 +159,7 @@ export default function BranchEditors({
   onRemove,
   onlyId,
 }: {
-  /* 全体の実行順の配列。分岐の見出し番号はここでの位置と一致させる（監査 R474）。 */
+  /* 全体の実行順の配列。分岐の見出し番号はここでの位置と一致させる。 */
   steps: CommonActionStep[]
   resources: CommonActionResources
   onUpdate: (id: string, patch: BranchPatch) => void

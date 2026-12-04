@@ -24,6 +24,7 @@ import { TextField } from '@/components/shared/text-field'
 import StepUpPrompt from '@/components/step-up-prompt'
 import { ListPage } from '@/components/templates'
 import { KeyRound,LayoutTemplate,Plus } from 'lucide-react'
+import { classifyApiFailure } from '@/components/shared/api-error-message'
 import { SCOPES } from './api-token-words'
 import { formatDate as polishFormatDate } from '@/lib/format'
 import styles from './api-tokens.module.css'
@@ -67,7 +68,7 @@ export function tokenUsedAt(value: string | null): string {
 
 export default function WebhooksApiTokensV8() {
   const management = useWebhookWriteAccess()
-  const { saveErrors, ownership, canManage, overview, tokens, status, loadError, actionError, createOpen, setCreateOpen, name, setName, nameError, scopesError, scopes, creating, createError, issued, setIssued, rotateTarget, setRotateTarget, revokeTarget, setRevokeTarget, targetAccountId, mutating, dialogError, setDialogError, stepUp, setStepUp, menuId, setMenuId, setCtxId, ctxToken, revokeMenuItemsFor, load, toggleScope, openCreate, handleCreate, handleRotate, handleRevoke } = useApiTokens()
+  const { saveErrors, ownership, canManage, overview, tokens, status, loadError, loadErrorCause, actionError, createOpen, setCreateOpen, name, setName, nameError, scopesError, scopes, creating, createError, issued, setIssued, rotateTarget, setRotateTarget, revokeTarget, setRevokeTarget, targetAccountId, mutating, dialogError, setDialogError, stepUp, setStepUp, menuId, setMenuId, setCtxId, ctxToken, revokeMenuItemsFor, load, toggleScope, openCreate, handleCreate, handleRotate, handleRevoke } = useApiTokens()
   return (
     <SaveErrorScope errors={saveErrors}><ListPage
       help={<>{WEBHOOKS_DESCRIPTION}{"行の「…」から入れ替える・止める。止めても、すでに付けたタグは残ります。"}</>}
@@ -218,9 +219,10 @@ export default function WebhooksApiTokensV8() {
         {status === 'error' ? (
           <ListState
             kind="error"
+            error={loadErrorCause}
             title="鍵を読み込めませんでした"
-            description={loadError}
-            onRetry={() => void load()}
+            description={classifyApiFailure(loadErrorCause) === 'rateLimited' ? undefined : loadError}
+            onRetry={() => load({ userInitiated: true })}
           />
         ) : null}
         {status === 'forbidden' ? (

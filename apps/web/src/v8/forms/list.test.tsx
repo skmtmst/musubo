@@ -293,8 +293,7 @@ describe('V8 回答フォーム一覧', () => {
 });
 
 /*
- * 2026-10-06 点検：表全体を1つの右クリックで包み、押した行を state に入れてから項目を作っていたので、
- * 1回目の右クリックでは空で開かず、2回目は前に押した行の項目が出ていた。
+ * 右クリックメニューは行ごとに組み立て、1回目から対象行の操作項目を開くことを検証する。
  */
 describe('V8 回答フォーム一覧の右クリック', () => {
   beforeEach(() => {
@@ -365,7 +364,7 @@ it('アーカイブの絞り込みと復元は版番号を送り、受付を勝�
 });
 
 
-it('一覧フロー：余白・Enter・Spaceでフォームのパネル、名前は編集、回答件数は別操作', async () => {
+it('一覧フロー：余白・Enter・Spaceでフォームのパネル、フォーム名リンクは編集、回答件数は別操作', async () => {
   await mount()
   const row = host.querySelector<HTMLElement>('tr[data-row-id="f-1"]')!
   const name = row.querySelector<HTMLAnchorElement>('a[data-row-link]')!

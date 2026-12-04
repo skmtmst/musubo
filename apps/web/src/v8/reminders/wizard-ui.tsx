@@ -126,7 +126,7 @@ export function WizardHeadV8({
   )
 }
 
-/** 右欄の「設定内容」。共通部品 CreateSummaryCard に載せる（#1487）。 */
+/** 右欄の「設定内容」。共通部品 CreateSummaryCard に載せる。 */
 export function SummaryCardV8({
   title = '設定内容',
   rows,

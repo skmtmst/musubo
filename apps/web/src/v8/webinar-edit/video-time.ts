@@ -1,7 +1,7 @@
 import { jstCalendar as japanCalendar } from '@/lib/jst-datetime'
 import { datetimeLocalJstToUtcIso } from '@/lib/jst-datetime'
 
-/** datetime-local の字面を JST で（`2026-10-01T10:00`）。 */
+/** datetime-local の字面を JST で返す（`YYYY-MM-DDTHH:mm`）。 */
 export function localJst(value: string | null | undefined): string {
   if (!value) return ''
   const time = Date.parse(value)

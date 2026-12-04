@@ -13,7 +13,7 @@ import AssetTemplatesList from './asset-list'
 import { KIND_CARDS } from './list-model'
 import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import ActionMenu,{ type ActionMenuItem } from '@/components/shared/action-menu'
-import { permissionDeniedMessage } from '@/components/shared/api-error-message'
+import { forbiddenMessageForRole } from '@/components/shared/role-forbidden-message'
 import { useEscapeToClearSelection } from '@/components/shared/bulk-bar'
 import Button from '@/components/shared/button'
 import { type ContextMenuItem } from '@/components/shared/context-menu'
@@ -692,7 +692,7 @@ export default function TemplatesListV8() {
       { if (!fieldFailure)
       setDuplicateError(
         reason instanceof ApiError && reason.status === 403
-          ? permissionDeniedMessage('store')
+          ? forbiddenMessageForRole(staffRole, 'store', { error: reason })
           : '複製できませんでした。状態を読み直してからお試しください。',
       ) }
     } finally {
@@ -728,7 +728,7 @@ export default function TemplatesListV8() {
       { if (!fieldFailure)
       setBulkDeleteError(
         reason instanceof ApiError && reason.status === 403
-          ? permissionDeniedMessage('store')
+          ? forbiddenMessageForRole(staffRole, 'store', { error: reason })
           : '削除できませんでした。状態を読み直してからお試しください。',
       ) }
     } finally {
@@ -753,7 +753,7 @@ export default function TemplatesListV8() {
 
   /* ===== 行の「…」（一斉配信で使う・複製・使っている所・削除） ===== */
   const rowMenuItems = (t: Template): ActionMenuItem[] => {
-    // 閲覧のみには押せない項目を置かない（2026-10-06 オーナー決定）。見るだけの項目（使っている所・一斉配信で使う）は残す。
+    // 閲覧のみ権限には押せない項目を置かず、参照系（使っている所・一斉配信で使う）だけ残す。
     const canMutate = canMutateTemplates
     return [
       ...(canMutate ? [{
@@ -807,7 +807,7 @@ export default function TemplatesListV8() {
   if (currentTemplate) heldTemplate.current = currentTemplate
   else if (!detailGuard.holding || heldTemplate.current?.id !== activeId) heldTemplate.current = null
   const activeTemplate = currentTemplate ?? heldTemplate.current
-  const panelDetail = useTemplatePanelDetail(activeTemplate?.id ?? null, selectedAccountId, canMutateTemplates, load)
+  const panelDetail = useTemplatePanelDetail(activeTemplate?.id ?? null, selectedAccountId, canMutateTemplates, load, staffRole)
   const panelUsageRows = panelDetail.detail?.usedBy ? usageRows(panelDetail.detail.usedBy) : []
   const navItems = activeTemplate && shownItems.some((t) => t.id === activeTemplate.id) ? shownItems : templates
   const activeIndex = activeTemplate ? navItems.findIndex((t) => t.id === activeTemplate.id) : -1

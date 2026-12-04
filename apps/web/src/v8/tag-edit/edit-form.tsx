@@ -80,7 +80,7 @@ export function TagEditForm({
   const [actions, setActions] = useState<LinkedAction[]>(initialActions)
 
   const [retroactiveOpen, setRetroactiveOpen] = useState(retroactiveReference)
-  /* 畳んだ段。競合のときは、直した所が見えるように全部開く。 */
+  /* 畳んだ段。競合のときは、変更箇所が見えるように全部開く。 */
   const [actionsOpen, setActionsOpen] = useState(false)
   const [mileageOpen, setMileageOpen] = useState(retroactiveReference)
   useSaveErrorReveal(['reward', 'rewardMiles', 'mileageReward', 'mileage.self', 'tag.mileage.self', 'definition.tag.mileage.self',
@@ -132,7 +132,7 @@ export function TagEditForm({
     actions: linked ? actions : [],
   }), [name, groupId, isStarred, linked, reward, referralReward, multiplier, priority, applyToExisting, reapplyMode, actions])
 
-  /* N-047：いま付いている人への反映の人数はサーバーで数える。入力中は少し待ってから数え直す。 */
+  /* いま付いている人への反映の人数はサーバーで数える。入力中は少し待ってから数え直す。 */
   const [retroPreview, setRetroPreview] = useState<TagRetroactivePreview | null>(null)
   useEffect(() => {
     if (retroactiveReference || host) return

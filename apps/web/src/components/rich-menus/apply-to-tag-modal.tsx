@@ -2,7 +2,7 @@
 
 import Notice from '@/components/shared/notice'
 import { describeApiFailure } from '@/components/shared/api-error-message'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { api } from '@/lib/api'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
@@ -43,20 +43,24 @@ export function ApplyToTagModal({ groupId, groupName, onClose }: Props) {
   // タグが読めない理由を黙らせない。失敗時は注記と再試しを出す。
   const [tagsLoadError, setTagsLoadError] = useState(false)
   const [tagsLoading, setTagsLoading] = useState(true)
+  const tagsLoadSeq = useRef(0)
   const loadTags = () => {
+    const seq = ++tagsLoadSeq.current
     setTagsLoading(true)
     setTagsLoadError(false)
     api.tags
       .list()
       .then((r) => {
+        if (seq !== tagsLoadSeq.current) return
         if (r.success) setTags(r.data ?? [])
         else setTagsLoadError(true)
       })
       .catch(() => {
+        if (seq !== tagsLoadSeq.current) return
         setTagsLoadError(true)
       })
       .finally(() => {
-        setTagsLoading(false)
+        if (seq === tagsLoadSeq.current) setTagsLoading(false)
       })
   }
   const [phase, setPhase] = useState<'config' | 'running' | 'done' | 'error'>(
@@ -78,6 +82,9 @@ export function ApplyToTagModal({ groupId, groupName, onClose }: Props) {
   // 初回だけ読む。再試しは失敗注記のボタンから loadTags を直接呼ぶ。
   useEffect(() => {
     loadTags()
+    return () => {
+      tagsLoadSeq.current += 1
+    }
   }, [])
 
   /*
@@ -172,8 +179,14 @@ export function ApplyToTagModal({ groupId, groupName, onClose }: Props) {
                     name="apply-mode"
                     value="tag"
                     checked={mode.kind === 'tag'}
-                    disabled={tags.length === 0}
-                    disabledReason={tagsLoading ? 'タグを読み込んでいます' : '使えるタグがありません'}
+                    disabled={tagsLoading || tagsLoadError || tags.length === 0}
+                    disabledReason={
+                      tagsLoading
+                        ? 'タグを読み込んでいます'
+                        : tagsLoadError
+                          ? 'タグを読み込めませんでした'
+                          : '使えるタグがありません'
+                    }
                     onChange={() =>
                       pickMode({
                         kind: 'tag',
@@ -192,6 +205,20 @@ export function ApplyToTagModal({ groupId, groupName, onClose }: Props) {
                     note="LINE 公式アカウントのデフォルトメニューにします。新規友だちも含め全員に自動で表示されます。同じアカウント内の他のメニューのデフォルト設定は解除されます。"
                   />
                 </RadioCardGroup></SaveErrorField>
+                {tagsLoadError && (
+                  <div className="mt-3">
+                    <Notice
+                      tone="warn"
+                      role="alert"
+                      message="タグを読み込めませんでした。タグの絞り込みは使えません。"
+                      action={
+                        <Button variant="text" size="inline" onClick={loadTags} disabled={tagsLoading}>
+                          もう一度読み込む
+                        </Button>
+                      }
+                    />
+                  </div>
+                )}
                 {mode.kind === 'tag' && (
                   <div className="mt-2">
                     <SaveErrorField names={["tagId","mode.tagId","tag_id","mode.tag_id"]}><EntitySelect kind="tag"
@@ -207,18 +234,6 @@ export function ApplyToTagModal({ groupId, groupName, onClose }: Props) {
                       }
                       size="full"
                     /></SaveErrorField>
-                    {tagsLoadError && (
-                      <p className="text-ink-faint mt-2 text-xs">
-                        タグを読み込めませんでした。タグの絞り込みは使えません。
-                        <button
-                          type="button"
-                          onClick={loadTags}
-                          className="text-action ml-1 font-medium underline"
-                        >
-                          もう一度読み込む
-                        </button>
-                      </p>
-                    )}
                   </div>
                 )}
               </div>

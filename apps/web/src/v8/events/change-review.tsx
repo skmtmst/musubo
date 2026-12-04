@@ -200,7 +200,7 @@ function ChangeReview({ eventId }: { eventId: string }) {
     if (reasonMissing) {
       focusTarget.current = 'ev-cr-reason'
       setReasonError('変える理由を入れてください')
-      // 同じ誤りのまま押し直した場合も欄へ移す。
+      // 同じ誤りのまま再度押した場合も対象欄へフォーカスを移す。
       if (reasonError) {
         const field = document.getElementById('ev-cr-reason')
         field?.focus()

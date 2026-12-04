@@ -205,12 +205,23 @@ it('対応一覧の取得失敗は 0 件とせず不明を示す', async () => {
   await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label="カード"]')!.click() })
 })
 
-it('対応件数が権限不足なら管理者への案内を出し再試行しない', async () => {
+it('対応件数が権限不足なら役割に応じた案内を出し再試行しない', async () => {
+  attention.mockRejectedValue({ status: 403 })
+  await render()
+  await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label="表"]')!.click() })
+  expect(container.textContent).toContain('権限や対象範囲を確認してください')
+  expect(container.textContent).not.toContain('統括の管理者に頼んでください')
+  expect([...container.querySelectorAll('button')].some(button => button.textContent === 'もう一度読み込む')).toBe(false)
+  await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label="カード"]')!.click() })
+})
+
+it('staff の対応件数403では統括の管理者への案内を出す', async () => {
+  role.value = 'staff'
+  verifiedStaffRole('staff')
   attention.mockRejectedValue({ status: 403 })
   await render()
   await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label="表"]')!.click() })
   expect(container.textContent).toContain('統括の管理者に頼んでください')
-  expect([...container.querySelectorAll('button')].some(button => button.textContent === 'もう一度読み込む')).toBe(false)
   await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label="カード"]')!.click() })
 })
 

@@ -4,19 +4,16 @@
  * **value は Worker の登録簿(apps/worker/src/services/operator-notification-
  * registry.ts)と1件ずつ一致させる。**登録簿に無い値は、公開できても自動発火
  * しない(dispatch が unknown_event_type で断る)。つまり運用者から見ると
- * 「公開したのに届かない」になる。N-327 (#663) が直したのはそこで、
- * **画面の語彙がずれると同じ穴がそのまま開く。**
+ * 「公開したのに届かない」状態になるため、画面の語彙は必ず登録簿と揃える。
  *
  * ずれたら落ちるように、突き合わせの契約試験を
  * apps/worker/src/services/operator-notification-screen-contract.test.ts
  * に置いてある。片方だけに足すとそこが赤くなる。
  *
- * ここを作る前は、作成画面と一覧画面が同じ語彙を別々に持っていて、
- * 片方だけ直すと一覧のラベルが消える作りだった。**出どころを1つにしてある。**
+ * 作成画面と一覧画面でラベルの食い違いを防ぐため、語彙の定義を1か所に集約している。
  *
- * 以前あった friend_add / cv_fire / incoming_webhook.custom は、登録簿にも
- * 発火する producer にも無かったため外した(選べるのに動かない状態だった)。
- * 動かすには producer を足す必要があり、別票で扱う。
+ * 登録簿と producer の両方に対応するイベントだけを選択肢として並べる
+ * （producer のない種別を並べると選べるのに発火しないため）。
  */
 export type OperatorEventOption = {
   value: string

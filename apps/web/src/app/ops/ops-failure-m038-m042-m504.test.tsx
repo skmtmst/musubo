@@ -1,7 +1,5 @@
 // @vitest-environment happy-dom
 import React, { act } from 'react'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -41,16 +39,13 @@ class MemoryStorage implements Storage {
   setItem(key: string, value: string) { this.values.set(key, String(value)) }
 }
 
-const src = (...parts: string[]) => readFileSync(join(process.cwd(), 'src', ...parts), 'utf8')
-const TFA = src('v8', 'ops', 'two-factor.tsx')
-
 /**
  * M038・M042・M039・M041・M504 の失敗表示の契約。
  * 一覧の読み込み失敗は捕まえた失敗をそのまま ListState へ渡し、
  * 403 で再試行を隠し・429 で待ち案内にする。再読み込みの口は残す。
  */
 
-describe('M039/M041/M504 の契約（ソース）', () => {
+describe('M039/M041/M504 の契約（動作）', () => {
   it.each([503, 404, 410])('招待の確認失敗%sを一時的な失敗と使えない招待に分ける', async status => {
     window.history.replaceState(null, '', '/ops/invite#invite=test-token')
     let calls = 0
@@ -80,8 +75,35 @@ describe('M039/M041/M504 の契約（ソース）', () => {
     }
   })
 
-  it('M504 二段階認証のQR失敗は表示し直しの口を出す', () => {
-    expect(TFA).toContain('もう一度読み込む')
+  it('M504 二段階認証のQR準備失敗は「もう一度読み込む」を出し、押すと再取得して復旧する', async () => {
+    vi.mocked(qrToDataURL).mockResolvedValue('data:image/png;base64,AAA')
+    vi.stubGlobal('localStorage', new MemoryStorage())
+    vi.stubGlobal('sessionStorage', new MemoryStorage())
+    window.history.replaceState(null, '', '/ops/two-factor')
+    let setupCalls = 0
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/api/auth/session')) {
+        return new Response(JSON.stringify({ success: true, data: { id: 's1', name: '運営 太郎', platformAdmin: true }, csrfToken: 'csrf-token' }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }
+      if (url.includes('two-factor/setup')) {
+        setupCalls += 1
+        if (setupCalls === 1) {
+          return new Response(JSON.stringify({ success: false, error: 'temporary' }), { status: 503, headers: { 'Content-Type': 'application/json' } })
+        }
+        return new Response(JSON.stringify({ success: true, data: { provisioningUri: 'otpauth://totp/musubo?secret=OK123', manualKey: 'OK123' } }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }
+      return new Response(JSON.stringify({ success: true, data: null }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+    await act(async () => { root.render(<OpsTwoFactorPage />) })
+    await flush()
+    expect(host.textContent).toContain('QRコードを用意できませんでした')
+    const retry = retryButton()
+    expect(retry).toBeTruthy()
+    await act(async () => { retry!.click() })
+    await flush()
+    expect(setupCalls).toBe(2)
+    expect(host.textContent).toContain('OK123')
   })
 })
 

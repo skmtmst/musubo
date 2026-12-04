@@ -68,6 +68,21 @@ it('丸卓の座席図も椅子を円周に沿って配置する',()=>{
  expect(chairs).toHaveLength(4)
  expect([...chairs].map(chair=>chair.getAttribute('transform'))).toEqual(expect.arrayContaining([expect.stringContaining('rotate(0 '),expect.stringContaining('rotate(90 '),expect.stringContaining('rotate(180 '),expect.stringContaining('rotate(270 ')]))
 })
+it('初期表示は卓と設備の全体を含み、保存した配置を変えない',async()=>{
+ const wide={...floor,width:660,height:420,fixtures:[{id:'toilet',kind:'toilet' as const,x:16,y:16,width:80,height:60},{id:'kitchen',kind:'kitchen' as const,x:470,y:16,width:170,height:90}],tables:[{...floor.tables[0],x:130,y:110},{...floor.tables[0],id:'t2',x:500,y:190}]}
+ const original=JSON.stringify(wide)
+ api.floors.mockResolvedValue({data:[wide]})
+ render(<RestaurantFloorEditor {...props} resources={[...props.resources,{id:'t2',label:'T2',active:true,capacity:2}]}/> )
+ const map=await screen.findByRole('group',{name:'1階の座席表'})
+ const [x,y,width,height]=(map.getAttribute('viewBox')??'').split(' ').map(Number)
+ for(const item of [...wide.fixtures,...wide.tables]){
+  expect(x).toBeLessThanOrEqual(item.x);expect(y).toBeLessThanOrEqual(item.y)
+  expect(x+width).toBeGreaterThanOrEqual(item.x+item.width);expect(y+height).toBeGreaterThanOrEqual(item.y+item.height)
+ }
+ expect(JSON.stringify(wide)).toBe(original)
+ expect(api.saveFloor).not.toHaveBeenCalled()
+})
+
 
 it('小さい円卓・小さい四角い卓の文字を枠内1行に収め、aria-labelとtitleに人数を含め、通常の卓は2行を維持する',()=>{
  const diningFloor={
@@ -304,4 +319,31 @@ it('座席編集で保存済みの入口が無いときも、仮の入口と他�
  const windowLabelBox={x:wx-10,y:wy-9,width:20,height:18,rotation:0}
  const syntheticEntrance={x:16,y:16,width:84,height:32,rotation:0}
  expect(floorBoxesOverlap(windowLabelBox,syntheticEntrance)).toBe(false)
+})
+it('座席編集で小さい丸卓は名前を中央に表示し、人数付きの全文を残す',()=>{
+ const compact={...floor,width:660,height:420,tables:[{...floor.tables[0],id:'c1',x:500,y:140,width:36,height:36,shape:'circle' as const}]}
+ render(<RestaurantFloorMap floor={compact} labels={[{id:'c1',code:'C1',label:'カウンター',capacity:1,active:true}]} onSelect={props.onSelect} viewport="0 -120 660 660" penTableStyle/>)
+ const table=screen.getByRole('button',{name:'C1・カウンター・1人卓'})
+ const label=table.querySelector('foreignObject div')
+ expect(label?.textContent).toBe('C1')
+ expect(label?.getAttribute('title')).toBe('C1・カウンター・1人卓')
+ expect(table.querySelector('title')?.textContent).toBe('C1・カウンター・1人卓')
+ expect(table.querySelectorAll('foreignObject')).toHaveLength(1)
+})
+it('縦長の図は上下の設備を含めて表示し、保存しない',async()=>{
+ const tall={...floor,width:500,height:1800,fixtures:[{id:'top',kind:'toilet' as const,x:20,y:10,width:80,height:60},{id:'bottom',kind:'kitchen' as const,x:300,y:1720,width:100,height:60}],tables:[{...floor.tables[0],x:150,y:850}]}
+ api.floors.mockResolvedValue({data:[tall]});render(<RestaurantFloorEditor {...props}/>)
+ const map=await screen.findByRole('group',{name:'1階の座席表'})
+ const [x,y,w,h]=(map.getAttribute('viewBox')??'').split(' ').map(Number)
+ for(const item of tall.fixtures){expect(x).toBeLessThanOrEqual(item.x);expect(y).toBeLessThanOrEqual(item.y);expect(x+w).toBeGreaterThanOrEqual(item.x+item.width);expect(y+h).toBeGreaterThanOrEqual(item.y+item.height)}
+ expect(api.saveFloor).not.toHaveBeenCalled()
+})
+it('保存済みの入口がない図でも仮の入口を初期表示に含める',async()=>{
+ const far={...floor,width:1200,height:1200,fixtures:[],tables:[{...floor.tables[0],x:900,y:900}]}
+ api.floors.mockResolvedValue({data:[far]});render(<RestaurantFloorEditor {...props}/>)
+ const map=await screen.findByRole('group',{name:'1階の座席表'})
+ const [x,y,w,h]=(map.getAttribute('viewBox')??'').split(' ').map(Number)
+ expect(x).toBeLessThanOrEqual(16);expect(y).toBeLessThanOrEqual(16)
+ expect(x+w).toBeGreaterThanOrEqual(100);expect(y+h).toBeGreaterThanOrEqual(48)
+ expect(api.saveFloor).not.toHaveBeenCalled()
 })

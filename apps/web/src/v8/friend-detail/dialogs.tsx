@@ -17,8 +17,7 @@ import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-s
 import { TextArea } from '@/components/shared/text-field'
 
 /*
- * 個別操作から開く2つの窓：対応状況を編集（N-035）・シナリオに登録する（NEXT-09）。
- * 今の画面では左の欄・下の操作の中に開いていた入力を、V8 では窓にした（中身・送る口は同じ）。
+ * 個別操作から開く2つのダイアログ：対応状況を編集・シナリオに登録する。
  */
 
 export function useSupportEditor(friendId: string, onSaved: (notice: string) => void, onConflict: (message: string) => void, accountId: string | null = null) {
@@ -27,7 +26,7 @@ export function useSupportEditor(friendId: string, onSaved: (notice: string) => 
   const [targetAccount, setTargetAccount] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
   /*
-   * 窓を開いた時の友だち（WEB125）。同じ画面のまま ?id= が変わっても、A の入力・改訂値を B へ送らない。
+   * ダイアログを開いた時の友だちを保持する。同じ画面のまま ?id= が変わっても、A の入力・改訂値を B へ送らない。
    * 対象が変わったら窓は閉じた扱いにし、読込・保存の遅い応答は世代で捨てる。
    */
   const [target, setTarget] = useState<string | null>(null)
@@ -198,11 +197,13 @@ export function useScenarioPicker(
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const reqRef = useRef(0)
+  const pickerInFlight = useRef(false)
   const ownerRef = useRef<string | null>(null)
   const ownerAccountRef = useRef<string | null>(null)
   const scopeRef = useRef({ friendId, accountId })
   if (scopeRef.current.friendId !== friendId || scopeRef.current.accountId !== accountId) {
     reqRef.current += 1
+    pickerInFlight.current = false
     scopeRef.current = { friendId, accountId }
   }
   const scope = scopeRef.current
@@ -212,6 +213,7 @@ export function useScenarioPicker(
     if (ownerRef.current === null || (ownerRef.current === friendId && ownerAccountRef.current === accountId)) return
     ownerRef.current = null
     reqRef.current += 1
+    pickerInFlight.current = false
     setOpen(false)
     setPick('')
     setOptions([])
@@ -222,7 +224,8 @@ export function useScenarioPicker(
 
   /* 選べるのは表示中アカウントのシナリオだけ。選ぶ→確認→登録までここで完結（NEXT-09）。 */
   const openPicker = useCallback(async () => {
-    if (scope !== scopeRef.current) return
+    if (scope !== scopeRef.current || pickerInFlight.current) return
+    pickerInFlight.current = true
     ownerRef.current = friendId
     ownerAccountRef.current = accountId
     setOpen(true)
@@ -242,6 +245,8 @@ export function useScenarioPicker(
     } catch {
       if (req !== reqRef.current) return
       setListStatus('error')
+    } finally {
+      if (req === reqRef.current) pickerInFlight.current = false
     }
   }, [accountId, friendId, scope])
 

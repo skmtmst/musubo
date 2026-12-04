@@ -40,7 +40,9 @@ import DetailPanel, { useDetailPanelUrl } from '@/components/shared/detail-panel
 import ContextMenu, { type ContextMenuItem } from '@/components/shared/context-menu';
 import { withViewTransition } from '@/components/shared/view-transition';
 import { notifyToast } from '@/components/shared/toast';
-import { japaneseDetailOf, describeApiFailure } from '@/components/shared/api-error-message';
+import { japaneseDetailOf } from '@/components/shared/api-error-message';
+import { describeApiFailureForRole, forbiddenMessageForRole } from '@/components/shared/role-forbidden-message';
+import { useStaffRole } from '@/lib/staff-role';
 import Button from '@/components/shared/button'
 import EmptyList from '@/components/shared/empty-list'
 import Select from '@/components/shared/select'
@@ -207,10 +209,12 @@ export default function TagsTab({
   onCsvClose: () => void
 }) {
   const saveErrors = useSaveFormErrors()
+  const staffRole = useStaffRole(); const staffRoleRef = useRef(staffRole); staffRoleRef.current = staffRole
   const router = useRouter()
   const { value: items, setValue: setItems, hasValue: loaded } = useListSnapshot<Tag[]>(accountId ?? '', fixture?.items ?? [])
   const { value: groups, setValue: setGroups } = useListSnapshot<TagGroup[]>(accountId ?? '', fixture?.groups ?? [])
   const [status, setStatus] = useState<LoadStatus>(fixture ? 'ready' : 'loading')
+  const [loadErrorCause, setLoadErrorCause] = useState<unknown>(null)
   // 操作の失敗（並び替え・フォルダ移動）。読み込みの失敗とは別物。
   const { error: actionError, setError: setActionError } = useActionError(accountId ?? '')
   const [stats, setStats] = useState<ListStats | null>(null)
@@ -268,12 +272,17 @@ export default function TagsTab({
   const [activeTagId, setActiveTagId] = useDetailPanelUrl('tag')
   const openTagDetail = (id: string) => withViewTransition(() => setActiveTagId(activeTagId === id ? null : id))
   const loadRequestRef = useRef<TagListRequestKey>({ accountId, generation: 0 })
+  const loadInFlight = useRef(false)
+  const reorderInFlight = useRef(false)
 
-  const load = useCallback(async () => {
+  const load = useCallback(async ({ userInitiated = false } = {}) => {
     if (fixture) return
+    if (userInitiated && loadInFlight.current) return
     const request = { accountId, generation: loadRequestRef.current.generation + 1 }
     loadRequestRef.current = request
+    loadInFlight.current = true
     setStatus('loading')
+    setLoadErrorCause(null)
     try {
       const [tags, folders] = await Promise.all([
         api.tags.list({ withCounts: true, accountId }),
@@ -295,8 +304,10 @@ export default function TagsTab({
     } catch (reason) {
       if (!isCurrentTagListRequest(loadRequestRef.current, request)) return
       saveErrors.capture(reason);
-
+      setLoadErrorCause(reason)
       setStatus(reason instanceof ApiError && reason.status === 403 ? 'forbidden' : 'error')
+    } finally {
+      if (isCurrentTagListRequest(loadRequestRef.current, request)) loadInFlight.current = false
     }
   }, [fixture, accountId, saveErrors, setItems, setGroups])
   useEffect(() => { void load() }, [load])
@@ -370,6 +381,8 @@ export default function TagsTab({
 
   /* 並び替え。絞り込み中は見えている行だけを入れ替え、隠れた行の位置を保つ。失敗は元に戻す。 */
   const applyTagOrder = async (order: string[]) => {
+    if (reorderInFlight.current) return
+    reorderInFlight.current = true
     const previous = items
     /* 返事が失敗でも、通信が例外で落ちても、元の順へ戻して「もう一度」を出す。 */
     let message: string | null = null
@@ -381,6 +394,8 @@ export default function TagsTab({
 
       const detail = japaneseDetailOf(caught)
       message = `並び順を保存できませんでした。${detail ? `${detail}。` : ''} 通信を確かめて、もう一度お試しください。`
+    } finally {
+      reorderInFlight.current = false
     }
     if (message !== null) {
       setItems(previous)
@@ -436,10 +451,8 @@ export default function TagsTab({
     } catch (reason) {
       const fieldFailure = saveErrors.capture(reason)
       setItems((current) => current.map((item) => item.id === tag.id ? { ...item, groupId: previous } : item));
-
-      const message = describeApiFailure(reason, 'フォルダへの移動')
-      { if (!fieldFailure)
-      setActionError(message) }
+      const message = describeApiFailureForRole(reason, 'フォルダへの移動', staffRoleRef.current, 'store')
+      { if (!fieldFailure) setActionError(message) }
       notifyToast(message, {
         tone: 'error',
         actionLabel: 'もう一度',
@@ -472,10 +485,8 @@ export default function TagsTab({
     } catch (reason) {
       const fieldFailure = saveErrors.capture(reason)
       setGroups(previous);
-
-      const message = describeApiFailure(reason, '保存')
-      { if (!fieldFailure)
-      setFolderError(message) }
+      const message = describeApiFailureForRole(reason, '保存', staffRoleRef.current, 'store')
+      { if (!fieldFailure) setFolderError(message) }
       notifyToast(message, {
         tone: 'error',
         actionLabel: 'もう一度',
@@ -503,9 +514,7 @@ export default function TagsTab({
     } catch (reason) {
       if (renderedDeleteTicket !== deleteTicket.current || accountId !== currentAccount.current) return
       const fieldFailure = saveErrors.capture(reason)
-
-      { if (!fieldFailure)
-      setFolderError(describeApiFailure(reason, '削除')) }
+      { if (!fieldFailure) setFolderError(describeApiFailureForRole(reason, '削除', staffRoleRef.current, 'store')) }
     } finally {
       deleteLock.current = false
       setFolderBusy(false)
@@ -514,7 +523,7 @@ export default function TagsTab({
 
   /** 行の「…」。編集・複製・フォルダへ移す・保管する。 */
   const rowMenuItems = (tag: Tag): ActionMenuItem[] => {
-    // 閲覧のみには押せない項目を置かない（2026-10-06 オーナー決定）。この「…」は変える項目だけなので空になる。
+    // 閲覧のみ権限には押せない項目を置かない。この「…」は編集操作だけなので空になる。
     if (!canEdit) return []
     if (menuMoveFor === tag.id) {
       return [
@@ -559,7 +568,7 @@ export default function TagsTab({
       notifyToast(`「${tag.name}」を保管から戻しました`)
       await load()
     } catch (error) {
-      if (loadRequestRef.current.accountId === account) setRestoreError(describeApiFailure(error, '保管から戻す操作', { forbidden: 'この操作はオーナーか管理者に頼んでください。' }))
+      if (loadRequestRef.current.accountId === account) setRestoreError(describeApiFailureForRole(error, '保管から戻す操作', staffRoleRef.current, 'store'))
     } finally { setRestoring(false) }
   }
   useEffect(() => { restoreScopeRef.current = null; setRestoreTarget(null); setRestoreError('') }, [accountId])
@@ -700,7 +709,7 @@ export default function TagsTab({
       <FolderPanelNote>フォルダを消しても、中のタグは未分類に残ります</FolderPanelNote>
       {folderError ? (
         <Notice tone="danger" className={styles.folderNoteNoticePlacement} >{folderError}
-          <Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => void load()}>もう一度</Button></Notice>
+          <Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => load({ userInitiated: true })}>もう一度</Button></Notice>
       ) : null}
     </>
   )
@@ -708,9 +717,9 @@ export default function TagsTab({
   const hasStatusColumn = liveOrder.shown.some(tag => tag.status === 'archived' || tag.cleanupReasons?.includes('duplicate_name'))
 
   const table = status === 'forbidden' ? (
-    <ListState kind="error" title="タグを見る権限がありません" description="タグを見るには権限が要ります。オーナーか管理者に追加を依頼してください。"  />
+    <ListState kind="error" title="タグを見る権限がありません" description={forbiddenMessageForRole(staffRole, 'store', { error: loadErrorCause })} onRetry={() => load({ userInitiated: true })} />
   ) : status === 'error' ? (
-    <ListState kind="error" title="タグを読み込めませんでした" description="再読み込みしても直らない場合はエラー報告へ。" data-design-node="U0aKD" action={<><Button type="button" onClick={() => void load()} busyLabel="処理中…">もう一度読み込む</Button></>} />
+    <ListState kind="error" error={loadErrorCause} title="タグを読み込めませんでした" description={loadErrorCause instanceof ApiError && loadErrorCause.status === 429 ? undefined : '再読み込みしても直らない場合はエラー報告へ。'} data-design-node="U0aKD" onRetry={() => load({ userInitiated: true })} />
   ) : ready && visible.length === 0 ? (
     /* 修正案 D-2：空の一覧。 */
     <EmptyList
@@ -885,7 +894,7 @@ export default function TagsTab({
         </ListToolbarRow></ListToolbarFrame>}
       >
         {actionError ? (
-          <Notice tone="danger" >{actionError}<Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => { setActionError(''); void load() }}>状態を確認する</Button></Notice>
+          <Notice tone="danger" >{actionError}<Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => { setActionError(''); return load({ userInitiated: true }) }}>状態を確認する</Button></Notice>
         ) : null}
         <RefreshCover refreshing={status === 'loading' && loaded}>{table}</RefreshCover>
       </ListPageBody>

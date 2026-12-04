@@ -1,3 +1,4 @@
+import { photoSafetyAllowed } from '../services/photo-safety-state.js';
 import { UnexpectedRouteError } from '../lib/unhandled-error.js';
 import { logger } from '@line-crm/shared/server';
 import { sqlIdSet } from '@line-crm/db/id-queries';
@@ -6,8 +7,6 @@ import { fail } from '../lib/fail.js';
 import { findRewardedAdoptedDuplicate, getEffectivePhotoRewardPolicy, jstNow } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 
-import { getFileScanBySubject, runScanForStoredObject } from '../services/file-scan.js';
-import { ensureFileScanForUpload } from './file-scan.js';
 import { canAccessAllLineAccounts, getVisibleLineAccountScope } from '../services/account-access.js';
 import { installNenRichMenu } from '../services/nen-rich-menu.js';
 import { attemptPhotoRewardForPhoto } from '../services/photo-reward-sync.js';
@@ -80,43 +79,7 @@ export const put__api_nen_members_photos_id_review_1 = async (c: Context<Env, "/
   if (status === 'adopted') {
     // 検査が終わるまで採用しない。失敗時は審査へ流さない（-22 §4）。
     const targetPhotoId = c.req.param('id');
-    let photoScan = await getFileScanBySubject(c.env.DB, 'photo', targetPhotoId);
-    if (!photoScan) {
-      const row = await c.env.DB.prepare(
-        `SELECT r2_key, content_type, image_width, image_height, image_byte_size, line_account_id
-           FROM nen_photo_submissions WHERE id = ?`,
-      ).bind(targetPhotoId).first<{
-        r2_key: string; content_type: string; image_width: number | null;
-        image_height: number | null; image_byte_size: number | null; line_account_id: string;
-      }>();
-      // 大きさが分からない古い行では検査の記録を作れない。作らず門番に
-      // 409 で止めてもらい、500 にしない。
-      if (row && Number.isSafeInteger(row.image_byte_size) && (row.image_byte_size as number) >= 0) {
-        try {
-          const created = await ensureFileScanForUpload({
-            db: c.env.DB,
-            lineAccountId: row.line_account_id,
-            subjectKind: 'photo',
-            subjectId: targetPhotoId,
-            mediaId: null,
-            filename: `photo.${targetPhotoId}`,
-            mimeType: row.content_type,
-            sizeBytes: row.image_byte_size as number,
-          });
-          photoScan = await runScanForStoredObject(c.env.DB, c.env.IMAGES, created, row.r2_key, {
-            width: row.image_width, height: row.image_height,
-          }).catch(() => created);
-        } catch {
-          photoScan = null;
-        }
-      }
-    }
-    if (!photoScan || photoScan.status !== 'clean') {
-      const message = !photoScan || photoScan.status === 'pending'
-        ? '確かめています。確かめ終わるまで採用できません'
-        : '確認のため採用できません。管理者が確かめるまで、どこにも出ません';
-      return c.json({ success: false, code: 'file_scan_blocked', error: message }, 409);
-    }
+    if (!await photoSafetyAllowed(c.env.DB,targetPhotoId,accountId)) return c.json({success:false,code:'file_scan_blocked',error:'写真の安全性を確認中です'},409);
   }
   /*
    * 採用する時点の報酬の決まりを写す。版を変えても過去の付与は

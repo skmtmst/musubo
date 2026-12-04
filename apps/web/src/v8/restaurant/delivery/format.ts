@@ -129,7 +129,7 @@ export function formatElapsed(
 
 /**
  * 急ぎ度の見出し。判定はWorker側だけで行い、画面には結果と理由の文だけを出す。
- * 判定の仕組みの名前は画面に出さない。
+ * 判定の仕組みの名称は画面に出さない。
  */
 export const URGENCY_LABELS: Record<DeliveryUrgency, string> = {
   urgent: '急ぎ',

@@ -24,7 +24,7 @@
 .publishNote { margin: 0; color: var(--color-ink-faint); font-size: var(--text-caption); line-height: var(--tpl-text-sm-lh); overflow-wrap: anywhere; }
 .hint { margin: 0; color: var(--color-ink-faint); font-size: var(--text-micro); line-height: var(--tpl-te-hint-lh); }
 
-/* 名前とフォルダの並び：名前は伸びる・フォルダ 220・間12・下でそろえる。 */
+/* 名前とフォルダの並び：名称欄は伸びる・フォルダ 220・間12・下でそろえる。 */
 .pair { display: flex; align-items: flex-end; gap: var(--tpl-rule-row-gap); width: 100%; }
 .grow { flex: 1 1 0; min-width: 0; }
 .field { display: flex; flex-direction: column; gap: var(--tpl-field-gap-basic); min-width: 0; }

@@ -318,6 +318,12 @@ export default function OverviewTab({
   scenarioNotice: string
 }) {
   const { upcoming, upcomingStatus, mileageStatus, mileageInsights, mileageConnections } = data
+  const upcomingLock = useRef(false)
+  const retryUpcoming = async () => {
+    if (upcomingLock.current) return
+    upcomingLock.current = true
+    try { await data.loadUpcoming() } finally { upcomingLock.current = false }
+  }
   const nextDelivery = upcoming?.nextAutoDelivery ?? null
   const deliveryFailed = upcomingStatus === 'error' || !!upcoming?.nextAutoDeliveryError
   const bookingFailed = upcomingStatus === 'error' || !!upcoming?.nextBookingError
@@ -362,7 +368,7 @@ export default function OverviewTab({
             valueText={upcoming?.nextBooking && !upcoming.nextBookingError ? formatDay(upcoming.nextBooking.startsAt).replace(/（.）$/, '') : undefined}
             detail={bookingFailed ? '読み込めませんでした' : upcoming?.nextBooking ? '' : upcoming ? '予定なし' : ''}
             help={upcoming?.nextBooking && !bookingFailed ? `${upcoming.nextBooking.title}・${formatDay(upcoming.nextBooking.startsAt)}` : undefined}
-            onRetry={bookingFailed ? () => void data.loadUpcoming() : undefined}
+            onRetry={bookingFailed ? () => void retryUpcoming() : undefined}
           />
         </KpiBand>
 
@@ -376,7 +382,7 @@ export default function OverviewTab({
             <DetailLoading />
           ) : deliveryFailed ? (
             <Notice tone="danger" className={styles.secNoteNoticePlacement} >配信予定を読み込めませんでした
-              <Button variant="text" size="inline" type="button" onClick={() => void data.loadUpcoming()} data-notice-inline-action>もう一度読み込む</Button></Notice>
+              <Button variant="text" size="inline" type="button" onClick={retryUpcoming} data-notice-inline-action>もう一度読み込む</Button></Notice>
           ) : nextDelivery ? (
             <IconRow
               surface="card"
