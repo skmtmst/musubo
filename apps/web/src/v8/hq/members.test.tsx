@@ -226,7 +226,7 @@ describe('V8 統括のメンバーの窓', () => {
   })
 })
 
-describe('V8 統括のメンバーの表の列（絵 r4ARpV・2026-10-08）', () => {
+describe('統括のメンバー一覧の列幅', () => {
   it('名前の列は 160 で守り、伸び縮みするのはメールアドレスだけ', async () => {
     const { readFileSync } = await import('node:fs')
     const { resolve } = await import('node:path')

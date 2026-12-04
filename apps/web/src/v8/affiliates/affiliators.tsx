@@ -72,15 +72,9 @@ import { SaveErrorField, useSaveFormErrors, SaveErrorScope } from '@/components/
 
 
 /*
- * ★V8 成果とアフィリエイト「アフィリエイター」（板 ・1152 ・
- * 閲覧のみ 、状態は見本帳 、行を押すと引き出し ）。
- *
- * app/affiliates/v8-affiliates-tab.tsx から動きを写し、見た目を一覧の型
- * （ListPage）で組み直した。データの口・操作は今と同じ（一覧・集計・承認待ち・
- * 今回の締めの見込み・紹介リンクのコピー・紹介を止める・まとめて止める・CSV）。
- *
- * フォルダの列：アフィリエイターを分けて保存する口は無いので、報酬の決め方で
- * 分けた見え方の切り替えとして持つ（保存しない）。
+ * 成果とアフィリエイト「アフィリエイター」タブ。
+ * ListPage を使い、一覧・集計・承認待ち・今回の締め見込み・紹介リンクコピー・
+ * 紹介停止・一括停止・CSV書き出しを提供する。
  */
 
 type FilterKey = 'active' | 'reward'
@@ -99,8 +93,8 @@ const SAVED_VIEWS: Array<{ value: string; label: string; filters: FilterKey[]; s
 ]
 
 /*
- * 報酬の決め方で分けた見え方（保存しない）。作ったフォルダではないので、左のフォルダの列ではなく
- * 上の絞り込み（「報酬の決め方」の選ぶ欄）に置く（ 2026-10-09）。
+ * 報酬の決め方ごとの絞り込み条件（保存しない表示フィルタのため、
+ * 左のフォルダ列ではなくツールバーの選択欄に配置する）。
  */
 const GROUPS: Array<{ key: GroupKey; label: string; match: (row: AffiliateListRow) => boolean }> = [
   { key: 'all', label: '報酬の決め方：すべて', match: () => true },
@@ -211,7 +205,7 @@ export default function AffiliatorsTab() {
   const loadApprovals = useCallback(async (options: { fresh?: boolean } = {}) => {
     setApprovalState('loading')
     try {
-      // 件数用（affiliates.tsx）と同じ条件なので、同時に走れば1本にまとまる（WEB003）。
+      // 件数取得（affiliates.tsx）と同じ条件のため、同時に実行された場合は1本にまとまる。
       const pending = await listAllConversionApprovals('pending', 0, { accountId, fresh: options.fresh })
       if (!mounted.current) return
       setPendingItems(pending.items)

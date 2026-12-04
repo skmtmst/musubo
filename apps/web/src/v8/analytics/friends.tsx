@@ -16,6 +16,8 @@ import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import HelpTip from '@/components/shared/help-tip'
 import ListState from '@/components/shared/list-state'
+import { forbiddenMessageForRole } from '@/components/shared/role-forbidden-message'
+import { useStaffRole } from '@/lib/staff-role'
 import Notice from '@/components/shared/notice'
 import { RangePickerV8 } from './common'
 import { api, type AnalyticsFriendsOverview, type AnalyticsRoutesOverview } from '@/lib/api'
@@ -93,13 +95,14 @@ function DailyBars({ days, campaigns, selected, onSelect }: { days: Day[]; campa
 
 /** 経路の内訳は概要の後に読む（2つの重い集計を同時に走らせない）。 */
 function RouteBreakdown({ accountId, from, to }: { accountId: string; from: string; to: string }) {
+  const staffRole = useStaffRole()
   const state = useOverview<AnalyticsRoutesOverview>(
     () => api.analytics.routesOverview(accountId, { from, to }),
     `${accountId}:${from}:${to}:friends-routes`,
   )
   if (!state.data) {
     if (state.loading) return <ListState kind="loading" title="分析を読み込んでいます" />
-    return <ListState kind="error" description={state.error} onRetry={state.retry} />
+    return <ListState kind="error" error={state.errorCause} forbiddenDescription={forbiddenMessageForRole(staffRole, 'store', { error: state.errorCause })} description={state.errorCause ? undefined : state.error || undefined} onRetry={state.retry} />
   }
   const rawRoutes = state.data.data?.routes
   if (!Array.isArray(rawRoutes) || !rawRoutes.every((route) => route && typeof route === 'object')) {
@@ -116,6 +119,7 @@ function RouteBreakdown({ accountId, from, to }: { accountId: string; from: stri
 }
 
 export default function FriendsV8({ accountId }: { accountId: string }) {
+  const staffRole = useStaffRole()
   const { days, setDays, range, customRange, setRange } = useReportPeriod()
   const periodLabel = reportPeriodLabel(days, Boolean(customRange))
   const [selectedDate, setSelectedDate] = useState('')
@@ -141,7 +145,7 @@ export default function FriendsV8({ accountId }: { accountId: string }) {
   if (!state.data || !overview) {
     return <ListPageSection>
       <div className={styles.periodRow}><RangePickerV8 customRange={customRange} onRangeChange={(next) => { setRange(next); setSelectedDate('') }} size="small" days={days} onChange={(value) => { setDays(value); setSelectedDate('') }} /></div>
-      {state.loading ? <ListState kind="loading" title="分析を読み込んでいます" /> : <ListState kind="error" description={state.error} onRetry={state.retry} />}
+      {state.loading ? <ListState kind="loading" title="分析を読み込んでいます" /> : <ListState kind="error" error={state.errorCause} forbiddenDescription={forbiddenMessageForRole(staffRole, 'store', { error: state.errorCause })} description={state.errorCause ? undefined : state.error || undefined} onRetry={state.retry} />}
     </ListPageSection>
   }
   const addedValue = shownValue(overview.metrics.added)

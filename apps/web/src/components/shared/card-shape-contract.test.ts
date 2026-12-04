@@ -89,7 +89,6 @@ const EXCEPTIONS: [file: string, selector: string, reason: string][] = [
   ["v8/scenario-detail/scenario-step-form.tsx", "className=\"border-hairline rounded-card border p-4\"", "カード内の小箱・入力のまとまり・内容の見本。影を重ねない。"],
   ["v8/settings/staff/staff.tsx", "className=\"rounded-card border border-hairline bg-canvas p-4\"", "カード内の小箱・入力のまとまり・内容の見本。影を重ねない。"],
   ["v8/settings/staff/staff.tsx", "className=\"mt-2 divide-y divide-hairline overflow-hidden rounded-card border border-hairline\"", "表・履歴・一覧の器。内容は行で区切り、影は重ねない。"],
-  ["v8/templates/staff-asset-list.tsx", "className=\"bg-canvas border-hairline text-ink-faint col-span-full rounded-card border border-dashed p-12 text-center text-sm\"", "未取得・未選択・空の状態・警告。線とメッセージで区別する。"],
 ]
 
 function candidates(): Candidate[] {

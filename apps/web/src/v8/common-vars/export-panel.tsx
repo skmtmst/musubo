@@ -18,9 +18,8 @@ import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form
  * ★V8 共通情報の「CSVで書き出す」。
  * 書き出し操作と状況を分け、操作は見出し、通知と履歴は一覧の案内口へ渡す。
  *
- * 共通情報の監査付きCSV出力（N-192）。
+ * 共通情報の監査付きCSV出力パネル。
  *
- * 以前は画面に読み込めた最大200件を端末でCSV化していた。ここでは
  * サーバの台帳へ依頼を残し、全件をページングして書き出した成果物を
  * 期限つきでダウンロードする。状態は読込中・書き出し中・完了・失敗・
  * 期限切れの5つを言い分ける。
@@ -236,7 +235,7 @@ export function useVarsExportPanel({ accountId, folderId, ungrouped = false }: {
   )
   const status = error || historyFailed || statusFailed || (active && active.id !== dismissedJobId) || jobs.length > 1 ? (
     <SaveErrorScope errors={saveErrors}>
-      {historyFailed ? <Notice tone="warn" action={<Button type="button" variant="text" onClick={() => { if (accountId) void refresh(accountId, generationRef.current) }}>もう一度読み込む</Button>}>書き出し履歴を読み込めませんでした。</Notice> : null}
+      {historyFailed ? <Notice tone="warn" action={<Button type="button" variant="text" busyLabel="読み込んでいます…" onClick={() => accountId ? refresh(accountId, generationRef.current) : undefined}>もう一度読み込む</Button>}>書き出し履歴を読み込めませんでした。</Notice> : null}
       {statusFailed ? <Notice tone="warn">書き出しの状態を読み込めませんでした。自動でもう一度確認します。</Notice> : null}
       {error ? <Notice tone="danger" message={error} onClose={() => setError('')} /> : null}
       {!error && active && active.id !== dismissedJobId ? (
@@ -247,10 +246,10 @@ export function useVarsExportPanel({ accountId, folderId, ungrouped = false }: {
           onClose={() => setDismissedJobId(active.id)}
           action={<>
             {active.status === 'completed' && active.downloadUrl ? (
-              <Button type="button" variant="text" disabled={requesting} onClick={() => void download(active)}>CSVをダウンロード</Button>
+              <Button type="button" variant="text" widthReserve="idle" disabled={requesting} busyLabel="処理しています…" onClick={() => download(active)}>CSVをダウンロード</Button>
             ) : null}
             {active.status === 'completed' || active.status === 'failed' || active.status === 'expired' ? (
-              <Button type="button" variant="text" disabled={requesting} onClick={() => void regenerate(active)}>もう一度書き出す</Button>
+              <Button type="button" variant="text" widthReserve="idle" disabled={requesting} busyLabel="書き出しています…" onClick={() => regenerate(active)}>もう一度書き出す</Button>
             ) : null}
           </>}
         >
@@ -275,10 +274,10 @@ export function useVarsExportPanel({ accountId, folderId, ungrouped = false }: {
                     {statusLabel(job.status)}
                   </StatusBadge>
                   {job.status === 'completed' && job.downloadUrl ? (
-                    <Button type="button" variant="text" disabled={requesting} onClick={() => void download(job)}>ダウンロード</Button>
+                    <Button type="button" variant="text" widthReserve="idle" disabled={requesting} busyLabel="処理しています…" onClick={() => download(job)}>ダウンロード</Button>
                   ) : null}
                   {job.status === 'expired' ? (
-                    <Button type="button" variant="text" disabled={requesting || running} onClick={() => void regenerate(job)}>再生成</Button>
+                    <Button type="button" variant="text" widthReserve="idle" disabled={requesting || running} busyLabel="書き出しています…" onClick={() => regenerate(job)}>再生成</Button>
                   ) : null}
                 </span>
               </li>

@@ -23,7 +23,7 @@ import TruncatedText from '@/components/shared/truncated-text'
 import { emptyValue } from '@/components/shared/empty-value'
 
 export function DashboardBoard({ data }: { data: RestaurantSnapshot }) {
-  /* 集計は今日以降の有効予約だけを見る（今の画面と同じ R104）。 */
+  /* 集計は今日以降の有効予約だけを対象にする。 */
   const nowIso = new Date().toISOString()
   const upcoming = data.reservations.filter((r) => r.starts_at >= nowIso && !['cancelled', 'no_show'].includes(r.status))
   const guestCount = upcoming.reduce((sum, r) => sum + r.guest_count, 0)
@@ -104,7 +104,7 @@ export function DashboardBoard({ data }: { data: RestaurantSnapshot }) {
 }
 
 export default function StoresDashboardV8() {
-  /* 今の画面と同じ「今日以降の有効予約」の取り方（R103/R104）。 */
+  /* 「今日以降の有効予約」を取得する条件。 */
   const [todayStartIso] = useState(() => jstDayStartIso())
   const query = useMemo(() => ({ from: todayStartIso, status: 'pending,confirmed,seated,visited', limit: 500, offset: 0 }), [todayStartIso])
   return (

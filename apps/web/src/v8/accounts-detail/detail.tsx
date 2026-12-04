@@ -58,7 +58,7 @@ export default function AccountDetailV8() {
   const [account, setAccount] = useState<AccountDetailView | null>(null)
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [missing, setMissing] = useState(false)
-  // 親の名前用の一覧は補助。取れなくても詳細は出し、その欄だけ取り直せる（R521）。
+  // 親アカウント名の一覧取得は補助情報のため、失敗しても詳細本体は表示し、該当欄だけ再取得できるようにする。
   const [all, setAll] = useState<LineAccount[]>([])
   const [allState, setAllState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [recipients, setRecipients] = useState<string[] | null | 'error'>(null)
@@ -72,7 +72,7 @@ export default function AccountDetailV8() {
   const [recipientsOpen, setRecipientsOpen] = useState(false)
 
   /*
-   * 読込の世代（WEB132）。同じ画面のまま ?id= が A→B と変わったとき、A の遅い応答で B の画面・
+   * 読込の世代管理。同じ画面のまま ?id= が A→B と変わったとき、A の遅い応答で B の画面・
    * 「送らなかった」一覧・テスト送信先を上書きしない。最後に出した要求の応答だけを使う。
    */
   const loadSeq = useRef(0)
@@ -139,7 +139,7 @@ export default function AccountDetailV8() {
   }, [id])
 
   /*
-   * 見るアカウントが変わったら、前のアカウントの表示と開いていた窓を捨てる（WEB132）。
+   * 見るアカウントが変わったら、前のアカウントの表示と開いていた窓を破棄する。
    * A で開いた差し替え・編集・止めるの窓を B の画面に残さない。
    */
   const shownId = useRef(id)

@@ -128,6 +128,7 @@
   "nen_pet_profiles": {"friendColumns":["friend_id"],"lineUserColumn":false,"references":[{"parent":"friends","columns":[{"column":"friend_id","parentColumn":"id"}]}]},
   "nen_photo_asset_jobs": {"friendColumns":[],"lineUserColumn":false,"references":[{"parent":"nen_photo_submissions","columns":[{"column":"photo_id","parentColumn":"id"}]}]},
   "nen_photo_derivatives": {"friendColumns":[],"lineUserColumn":false,"references":[{"parent":"nen_photo_submissions","columns":[{"column":"photo_id","parentColumn":"id"}]}]},
+  "photo_safety_rechecks": {"friendColumns":[],"lineUserColumn":false,"references":[{"parent":"nen_photo_submissions","columns":[{"column":"photo_id","parentColumn":"id"}]}]},
   "nen_photo_publication_daily_views": {"friendColumns":[],"lineUserColumn":false,"references":[{"parent":"nen_photo_publications","columns":[{"column":"publication_id","parentColumn":"id"}]}]},
   "nen_photo_publication_placements": {"friendColumns":[],"lineUserColumn":false,"references":[{"parent":"nen_photo_publications","columns":[{"column":"publication_id","parentColumn":"id"}]}]},
   "nen_photo_publication_reward_outbox": {"friendColumns":["friend_id"],"lineUserColumn":false,"references":[{"parent":"friends","columns":[{"column":"friend_id","parentColumn":"id"}]},{"parent":"nen_photo_submissions","columns":[{"column":"photo_id","parentColumn":"id"}]}]},

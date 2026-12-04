@@ -31,7 +31,7 @@ export function parsePercent(value: string): number {
 }
 
 /**
- * CSV のセル守り（点検 #496-4 と同じ約束）。先頭が `=+-@` のセルには `'` を付け、
+ * CSV のセル保護。先頭が `=+-@` のセルには `'` を付け、
  * Excel で数式として動かないようにする。引用符は常に二重化する。
  */
 export function csvCell(value: string | null | undefined): string {

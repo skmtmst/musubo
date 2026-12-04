@@ -70,7 +70,7 @@ function isValidCompareDetail(detail: IdentityCandidateWithProfiles): boolean {
 
 function CompareInner() {
   usePageTitle('重複候補を比べて決める')
-  /* 板の頭の「← 〇〇へ」は 2026-10-08 に無くした。一覧へは上の帯のパンくずで戻る。 */
+  /* 一覧へは上の帯のパンくずで戻る。 */
   usePageCrumbs([{ label: '友だち', href: '/friends' }, { label: '重複検出', href: '/friends?tab=duplicates' }])
   const canManage = canManageRole(useStaffRole())
   const lockedReason = usePermissionLockReason(canManage, 'manager')

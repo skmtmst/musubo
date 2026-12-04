@@ -72,11 +72,8 @@ import Notice from '@/components/shared/notice'
 import { TextField as SharedTextField } from '@/components/shared/text-field'
 
 /*
- * ★V8 一斉配信の一覧（Pencil ・1152 は ・閲覧のみは ）。
- *
- * 今までの V8 一覧（app/broadcasts/list-v8.tsx）の動きを写し、見た目は
- * 型（ListPage）と共通部品で一から組み直した。データの口・保存先は今と同じ。
- * 動きの一覧は同じ場所の BEHAVIOR.md。
+ * 一斉配信の一覧画面。
+ * ListPage と共通部品で構成する。
  */
 
 /** 未分類を表す印。空文字は「すべて」なので別の値にする。 */
@@ -255,8 +252,8 @@ export default function BroadcastListV8() {
   const setStatusFilter = setStatusParam as (next: StatusChipKey) => void
   const [showCreate, setShowCreate] = useState(false)
   /*
-   * 作る画面は一覧と同じ URL のまま開くので、上の帯のパンくずの「一斉配信」で一覧へ戻す
-   * （板の頭の「← 一斉配信一覧」は 2026-10-08 に無くした）。書きかけなら確かめてから戻る。
+   * 作成画面は一覧と同じ URL のまま開くため、上の帯のパンくず「一斉配信」で一覧へ戻す。
+   * 書きかけがある場合は確認ダイアログを挟む。
    */
   usePageCrumbs(showCreate
     ? [{ label: '一斉配信', href: '/broadcasts', onSelect: () => setShowCreate(false) }]

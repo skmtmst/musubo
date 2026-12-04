@@ -59,14 +59,18 @@ describe('はじめにやることカードの権限別導線', () => {
     forgetStaffIdentity()
   })
 
-  it('担当者には管理者専用（レシピ・アカウント・営業時間・友だち追加時）と権限不足の最初の1通を灰色＋理由で止め、必要権限が揃った段だけ開けて次候補にする', () => {
+  it('担当者には管理者専用（レシピ・アカウント・友だち追加時）と権限不足の最初の1通を灰色＋理由で止め、必要権限が揃った段だけ開けて次候補にする', () => {
     const startAt = vi.fn()
     const summary = summarizeFirstSteps(standardSteps('todo'), 'standard', { style: 'standard', steps: { hours: { complete: true } } })
+    expect(summary.total).toBe(5)
     const guide = { phase: 'idle' as const, stepKey: null, procedureIndex: 1, anchor: null, pausedAnchor: null, start: vi.fn(), pause: vi.fn(), resume: vi.fn(), reset: vi.fn(), advanceProcedure: vi.fn(), startAt }
 
     // '/chats' だけでは '/getting-started' が欠けているため、最初の1通も灰色で止まる
     setIdentity({ role: 'staff', permissionKeys: ['/tags', '/friend-add-settings', '/chats'] })
     const view = render(<FirstStepsCard summary={summary} folded={false} onToggle={() => {}} role="staff" guide={guide} />)
+
+    expect(screen.getAllByRole('listitem')).toHaveLength(5)
+    expect(screen.queryByText(/営業時間/)).toBeNull()
 
     const recipeBtn = expectLocked(rowByLabel('シナリオを作る'), '開く', 'この操作はオーナーか管理者だけができます。')
     fireEvent.click(recipeBtn)
@@ -76,7 +80,6 @@ describe('はじめにやることカードの権限別導線', () => {
     expectLocked(accountRow, '開く', 'この操作はオーナーか管理者だけができます。')
     expect(accountRow.hasAttribute('data-next')).toBe(false)
 
-    expectLocked(rowByLabel('営業時間を決める'), '開く', 'この操作はオーナーか管理者だけができます。')
     expectLocked(rowByLabel('友だち追加時の配信を作る'), '開く', 'この操作はオーナーか管理者だけができます。')
     expectLocked(rowByLabel('最初の1通を受け取る'), '確かめる', 'この機能を変える権限がありません。オーナーか管理者に頼んでください。')
     expect(rowByLabel('最初の1通を受け取る').hasAttribute('data-next')).toBe(false)
@@ -123,7 +126,7 @@ describe('はじめにやることカードの権限別導線', () => {
     expectLocked(rowByLabel('担当者を登録する'), '開く', 'この機能を変える権限がありません。オーナーか管理者に頼んでください。')
     expectLocked(rowByLabel('予約の受付を確認する'), '開く', 'この機能を変える権限がありません。オーナーか管理者に頼んでください。')
 
-    // booking.settings と /booking/bookings が揃えば担当者・受付枠も開ける
+    // booking.settings と /booking/bookings が揃えば担当者・受付枠も開ける。営業時間は引き続き管理者専用
     setIdentity({
       role: 'staff',
       permissionKeys: [BOOKING_MENUS_KEY, '/booking/bookings', BOOKING_SETTINGS_KEY],
@@ -131,6 +134,15 @@ describe('はじめにやることカードの権限別導線', () => {
     view.rerender(<FirstStepsCard summary={summary} folded={false} onToggle={() => {}} role="staff" />)
     expect(within(rowByLabel('担当者を登録する')).getByRole('link').getAttribute('href')).toBe('/booking/menus?tab=staff')
     expect(within(rowByLabel('予約の受付を確認する')).getByRole('link').getAttribute('href')).toBe('/booking/menus?tab=hours')
+    expectLocked(rowByLabel('営業時間を決める'), '開く', 'この操作はオーナーか管理者だけができます。')
+
+    // 営業時間が完了済みでも、担当者には管理者専用として開くボタンを止めたままにする
+    const completedHoursSummary = summarizeFirstSteps(standardSteps('stalled'), 'salon', {
+      ...salonProgress,
+      steps: { ...salonProgress.steps, hours: { complete: true } },
+    })
+    view.rerender(<FirstStepsCard summary={completedHoursSummary} folded={false} onToggle={() => {}} role="staff" />)
+    expectLocked(rowByLabel('営業時間を決める'), '開く', 'この操作はオーナーか管理者だけができます。')
   })
 
   it('全社管理者にはレシピとアカウントの導線をリンクで出し、店舗限定の管理者にはアカウントだけ統括管理者理由で止める', () => {

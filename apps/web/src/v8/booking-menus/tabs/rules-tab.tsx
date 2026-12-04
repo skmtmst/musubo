@@ -3,7 +3,7 @@ import { notifySaved } from '@/components/shared/toast'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Card from '@/components/shared/card'
 import Button from '@/components/shared/button'
-import Link from 'next/link'
+import TextLink from '@/components/shared/text-link'
 import Select from '@/components/shared/select'
 import { TextField } from '@/components/shared/text-field'
 import { TimeField } from '@/components/shared/date-time-field'
@@ -53,7 +53,7 @@ function isUnknownTimeZone(zone: string): boolean {
   }
 }
 
-/** 閲覧のみ：選ぶ部品・つまみの代わりに、選んでいる値を読み取りだけの欄で見せる（2026-10-06 オーナー決定）。 */
+/** 閲覧のみ：選択部品・トグルの代わりに、現在の設定値を読み取り専用の欄で表示する。 */
 function ReadOnlyText({ label, value, spaced = false }: { label: string; value: string; spaced?: boolean }) {
   return <SaveErrorField names={["value"]}><TextField aria-label={label} value={value} readOnly aria-readonly="true" title={value} className={spaced ? 'mt-1' : undefined} /></SaveErrorField>
 }
@@ -451,7 +451,7 @@ export function RulesTabV8({ accountId, settings, status, error, staff, staffRea
                   ]}
                 /></SaveErrorField>
               ) : <ReadOnlyText label="日時を選ぶ画面の最初の形" value={draft.liffDateView === 'calendar' ? 'カレンダー' : '週で見る（日付の横ならび）'} spaced />}</Field>
-            <Notice tone="info">お客さまの画面の色と書体は、すべての画面で共通です。<Link href="/settings/customer-look">お客さまのデザインを開く ↗</Link></Notice>
+            <Notice tone="info">お客さまの画面の色と書体は、すべての画面で共通です。<TextLink inline href="/settings/customer-look">お客さまのデザインを開く</TextLink></Notice>
           </SettingsFormRow>
         </Disclosure>
 

@@ -48,7 +48,7 @@
   width: var(--tpl-op-audit-what-w);
 }
 
-/* 操作の名前は1行。長いと「…」で切り、乗せると全文（絵の「代理ログイン（書き…」）。 */
+/* 操作名称は1行表示。長いときは「…」で省略し、ホバー時に全文を見せる。 */
 .colWhat.colWhat {
   padding-right: var(--tpl-op-audit-what-pad);
   min-width: 0;

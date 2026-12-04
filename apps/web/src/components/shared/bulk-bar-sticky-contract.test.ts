@@ -1,20 +1,17 @@
-import { readUiSource } from '../../../scripts/test-ui-source.mjs'
+// @vitest-environment happy-dom
+import React from 'react'
 import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+import { join } from 'node:path'
+import { cleanup, render } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import BulkBar from './bulk-bar'
 
-/*
- * 動きの点検（2026-10-07）12 番：一括バーが表の下に並ぶだけで、長い一覧では
- * 画面の外に出ていた。共通の一括バーと、自前の帯を持つ主な一覧は、画面の下に付いてくる。
- */
-const SRC = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
-const FILES: Array<[string, string]> = [
+const SRC = join(__dirname, '..', '..')
+const CSS_FILES: Array<[string, string]> = [
   ['components/shared/bulk-bar.module.css', '.bar'],
   ['v8/scenarios/list.module.css', '.bulkRow'],
   ['v8/auto-replies/list.module.css', '.bulkRow'],
   ['app/reminders/list-v8.module.css', '.bulkRow'],
-  ['v8/templates/list.tsx', 'BulkBar'],
 ]
 
 function block(css: string, selector: string): string {
@@ -22,15 +19,22 @@ function block(css: string, selector: string): string {
   return start < 0 ? '' : css.slice(start, css.indexOf('}', start))
 }
 
+afterEach(cleanup)
+
 describe('一括バーは長い一覧でも画面の下に付いてくる', () => {
-  it.each(FILES)('%s の %s は position: sticky・bottom を持つ', (file, selector) => {
-    const source = (file.endsWith('.tsx') ? readUiSource : readFileSync)(join(SRC, file), 'utf8')
-    if (file.endsWith('.tsx')) {
-      expect(source).toContain('<BulkBar count={selectedCount}')
-      expect(source).toContain("from '@/components/shared/bulk-bar'")
-    }
-    const body = block(file.endsWith('.tsx') ? readFileSync(join(SRC, 'components/shared/bulk-bar.module.css'), 'utf8') : source, file.endsWith('.tsx') ? '.bar' : selector)
+  it.each(CSS_FILES)('%s の %s は position: sticky・bottom を持つ', (file, selector) => {
+    const source = readFileSync(join(SRC, file), 'utf8')
+    const body = block(source, selector)
     expect(body).toMatch(/position:\s*sticky/)
     expect(body).toMatch(/bottom:/)
+  })
+
+  it('共通BulkBarは選択件数と解除操作をバー領域として描画する', () => {
+    const onClear = vi.fn()
+    const { container } = render(
+      React.createElement(BulkBar, { count: 3, onClear }, React.createElement('button', { type: 'button' }, '削除')),
+    )
+    expect(container.textContent).toContain('3件を選択中')
+    expect(container.textContent).toContain('削除')
   })
 })

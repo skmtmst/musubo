@@ -1,35 +1,96 @@
-import { readApiSource } from '../../../scripts/test-api-source.mjs'
-import { readFileSync } from 'node:fs'
-import { describe, expect, it } from 'vitest'
+// @vitest-environment happy-dom
+import React from 'react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 
-const PAGE = readFileSync(new URL('./page.tsx', import.meta.url), 'utf8')
-const GALLERY = readFileSync(new URL('../../v8/automations/templates.tsx', import.meta.url), 'utf8')
-const API = readApiSource(new URL('../../lib/api.ts', import.meta.url), 'utf8')
+const fx = vi.hoisted(() => ({
+  tab: 'templates',
+  push: vi.fn(),
+  templates: vi.fn(),
+  createDraftFromTemplate: vi.fn(),
+}))
 
-describe("管理画面 25-1-C 見本から下書きを作る", () => {
-  it('見本タブを実Nodeへ接続し、サーバーから使える見本だけを読む', () => {
-    expect(PAGE).toContain("{ key: 'templates', label: '見本' }")
-    expect(PAGE).toContain("tab === 'templates' ? <AutomationTemplatesV8 /> : <AutomationListV8 />")
+vi.mock('next/navigation', async () => ({
+  ...(await import('@/test-utils/navigation-mock')).navigationMock(),
+  useRouter: () => ({ push: fx.push, replace: vi.fn(), prefetch: vi.fn() }),
+  usePathname: () => '/automations',
+  useSearchParams: () => new URLSearchParams(fx.tab ? `tab=${fx.tab}` : ''),
+}))
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({ selectedAccountId: 'account-a', accounts: [{ id: 'account-a', name: '本店' }], loading: false }),
+}))
+vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
+vi.mock('@/lib/staff-role', async (orig) => ({
+  ...(await orig<typeof import('@/lib/staff-role')>()),
+  useStaffRole: () => verifiedStaffRole('owner'),
+}))
+vi.mock('@/lib/api', async (orig) => {
+  const actual = await orig<typeof import('@/lib/api')>()
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      automations: {
+        ...actual.api.automations,
+        list: vi.fn().mockResolvedValue({ success: true, data: [], summary: { active: 0, stopped: 0, executionCount30d: 0, failureCount30d: 0 } }),
+        templates: fx.templates,
+        createDraftFromTemplate: fx.createDraftFromTemplate,
+      },
+      commonActions: { ...actual.api.commonActions, list: vi.fn().mockResolvedValue({ success: true, data: [] }) },
+    },
+  }
+})
+
+import AutomationsPage from './page'
+
+beforeEach(() => {
+  fx.tab = 'templates'
+  fx.push.mockReset()
+  fx.templates.mockReset()
+  fx.createDraftFromTemplate.mockReset()
+})
+
+afterEach(cleanup)
+
+describe('オートメーション見本タブと下書き作成', () => {
+  it('見本タブを表示し、見本選択で公開せず下書き作成から編集画面へ遷移する', async () => {
+    fx.templates.mockResolvedValue({
+      success: true,
+      data: [{ key: 'welcome', name: '友だち追加のあいさつ', description: '説明', triggerLabel: '友だちになったとき', actionLabel: 'メッセージを送る' }],
+    })
+    fx.createDraftFromTemplate.mockResolvedValue({
+      success: true,
+      data: { id: 'draft-42', draftVersionId: 'ver-1' },
+    })
+
+    render(React.createElement(AutomationsPage))
+    await screen.findByText('友だち追加のあいさつ')
+
+    fireEvent.click(screen.getByRole('button', { name: 'この見本で下書きを作る' }))
+    await waitFor(() => {
+      expect(fx.createDraftFromTemplate).toHaveBeenCalledWith(
+        'welcome',
+        'account-a',
+        expect.stringMatching(/.+/),
+      )
+    })
+    expect(fx.push).toHaveBeenCalledWith('/automations/drafts?id=draft-42')
   })
 
-  it('見本選択は公開せず下書きを作り、その下書きの編集へ進む', () => {
-    /*
-     * DETAIL-13: 「これで作る」1回の操作ごとの冪等鍵を渡す。同じ操作の
-     * 再試行だけが同じ下書きへ戻り、別の新規作成は別の下書きになる。
-     * 鍵なしの呼び出しは Worker が断る（前の下書きへ戻る道を塞ぐ）。
-     */
-    /*
-      **下書きは「ルールを作る」とは別の画面。** 白紙から作る `Rv8Jv` と
-      出発点が違ううえ、同じ画面に混ぜると設計の骨格に下書き側の節が混ざり、
-      どちらの画面を見ているのか読めなくなる（`design-structure.test.ts`）。
-    */
-    expect(API).toContain('/api/automation-templates/')
-    expect(API).toContain('/api/automation-drafts/')
-  })
+  it('見本の取得失敗と空一覧を別々に表示し、失敗時に下書き画面へ移さない', async () => {
+    fx.templates.mockResolvedValue({ success: false, error: 'server failure' })
+    const first = render(React.createElement(AutomationsPage))
+    await waitFor(() => {
+      expect(first.container.textContent).toContain('見本を読み込めませんでした')
+    })
+    expect(fx.push).not.toHaveBeenCalled()
+    first.unmount()
 
-  it('未取得・空・失敗を別にし、失敗時に下書きを作ったように見せない', () => {
-    expect(GALLERY).toContain("'loading' | 'ready' | 'error'")
-    expect(GALLERY).toContain('見本を表示できませんでした')
-    expect(GALLERY).toContain('条件に合う見本はありません')
+    fx.templates.mockResolvedValue({ success: true, data: [] })
+    const second = render(React.createElement(AutomationsPage))
+    await waitFor(() => {
+      expect(second.container.textContent).toContain('使える見本はまだありません')
+    })
   })
 })

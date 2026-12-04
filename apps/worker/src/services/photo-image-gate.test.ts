@@ -39,6 +39,11 @@ it('keeps the legacy custom URL lookup and its scan requirement',async()=>{
  raw.exec("DELETE FROM media_file_scans");expect(await photoImageScanAllowed(db,'nen-photo-public/f/legacy.jpg')).toBe(false);
 });
 
+it('blocks a legacy photo with more than one clean scan',async()=>{
+ raw.prepare('INSERT INTO media_file_scans VALUES (?,?,?,?)').run('photo',id,'a','clean');
+ expect(await photoImageScanAllowed(db,key)).toBe(false);
+});
+
 it('historical custom filenames use exact indexed keys and still require a same-account clean scan',async()=>{
  raw.exec("UPDATE nen_photo_submissions SET public_r2_key='nen-photo-public/f/legacy.jpg',public_image_url='https://worker.test/images/nen-photo-public/f/legacy.jpg'");
  expect(await photoImageScanAllowed(db,'nen-photo-public/f/legacy.jpg')).toBe(true);expect(queries).toHaveLength(1);

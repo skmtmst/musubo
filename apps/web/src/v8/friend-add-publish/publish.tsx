@@ -177,8 +177,10 @@ function FriendAddPublish() {
   }, [ruleId, selectedAccountId, reloadKey, readChecks, saveErrors, canEdit])
 
   /** テストする（送らずに判定）。本番の登録・タグ・マイルは変えない。終わったら確認を読み直す。 */
+  const testingLock = useRef(false)
   const runTest = async () => {
-    if (!canEdit || !selectedAccountId || !detail || testing) return
+    if (!canEdit || !selectedAccountId || !detail || testing || testingLock.current) return
+    testingLock.current = true
     const at = { accountId: selectedAccountId, generation: requestRef.current.generation }
     const stillHere = () => requestRef.current.accountId === at.accountId && requestRef.current.generation === at.generation
     setTesting(true)
@@ -209,6 +211,7 @@ function FriendAddPublish() {
       if (stillHere()) { if (!fieldFailure)
  setError('テストを実行できませんでした。時間をおいて、もう一度お試しください。') }
     } finally {
+      testingLock.current = false
       if (stillHere()) setTesting(false)
     }
   }
@@ -441,7 +444,7 @@ function FriendAddPublish() {
               {canEdit ? (
                 check.href
                   ? <Button href={check.href} variant="text">{check.action}</Button>
-                  : <Button type="button" variant="text" disabled={testing} onClick={() => void runTest()} busyLabel="判定中…">{check.action}</Button>
+                  : <Button type="button" variant="text" disabled={testing} busy={testing} onClick={() => runTest()} busyLabel="判定中…">{check.action}</Button>
               ) : null}
             </li>
           ))}

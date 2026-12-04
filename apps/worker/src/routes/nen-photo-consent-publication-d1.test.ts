@@ -56,10 +56,22 @@ describe('LIFF 写真掲載同意から公式サイト掲載まで', () => {
                'https://review.example/photo-a.jpg', NULL,
                'image/jpeg', 'caption', 'adopted', ?, ?, ?, 'account-a')`,
     ).run(NOW, NOW, NOW);
+    testDb.raw.exec("INSERT INTO media_file_scans(id,line_account_id,subject_kind,subject_id,filename,mime_type,size_bytes,status) VALUES ('scan-a','account-a','photo','photo-a','photo.jpg','image/jpeg',1,'clean')");
     target = app(testDb.db);
   });
 
   afterEach(() => testDb.raw.close());
+
+  it('安全確認が未承認なら掲載同意による公開と報酬を止める', async () => {
+    testDb.raw.exec("INSERT INTO photo_safety_rechecks(photo_id,line_account_id,status,updated_at) VALUES('photo-a','account-a','pending','2026')");
+    const result = await target.request('/api/liff/nen/photos/photo-a/publication-consent', {
+      method:'PUT', headers:{Authorization:'Bearer liff-token','content-type':'application/json'},
+      body:JSON.stringify({consent:true,consentVersion:'photo-public-v1'}),
+    });
+    expect(result.status).toBe(409);
+    expect(testDb.raw.prepare('SELECT count(*) AS n FROM nen_photo_publications').get()).toEqual({n:0});
+    expect(testDb.raw.prepare('SELECT count(*) AS n FROM nen_photo_publication_reward_outbox').get()).toEqual({n:0});
+  });
 
   it('採用済み写真への同意で掲載台帳とサイト掲載先を冪等に作り、公開APIへ出す', async () => {
     const consent = () => target.request('/api/liff/nen/photos/photo-a/publication-consent', {

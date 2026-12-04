@@ -33,7 +33,7 @@ import Card from '@/components/shared/card'
  *
  * データの口は今と同じ（/api/duplicates/stats・/api/identity-candidates・再検出）。
  * 見せ方：頭（← 友だちへ・タブ・表示中をCSVで書き出す）→ 案内の帯 → 数4つ →
- * 探す・状態の札・見直した時刻・もう一度見直す → 重複の候補（比べて決める）→ アカウントごとの重なり。
+ * 探す・状態の札・最終検出時刻・もう一度見直す → 重複の候補（比べて決める）→ アカウントごとの重なり。
  */
 
 function validNonNegInt(value: unknown): value is number {

@@ -4,7 +4,7 @@ import { chipName, choiceKindOptions, inlineActionsText, panelsFromContent } fro
 import { buildCarouselContent, carouselChoiceProblems, choiceFromUri, emptyChoice, type Choice, type Panel } from './carousel-core'
 
 describe('カルーセルを作る（J60utH）の札と動きの1行', () => {
-  it('札の名前はタイトルの書きを外す', () => {
+  it('札のラベルはタイトルの括弧書きを省く', () => {
     expect(chipName('夏の定番セット（送料込み）')).toBe('夏の定番セット')
     expect(chipName('定期便')).toBe('定期便')
   })
@@ -17,7 +17,7 @@ describe('カルーセルを作る（J60utH）の札と動きの1行', () => {
 })
 
 
-/* ボタンの「押したら」（絵 JkLOF・2026-10-08）。 */
+/* ボタンの「押したら」のアクション検証用データ。 */
 const LIFF = '1234567890-AbCdEf'
 const panelWith = (actions: Choice[]): Panel => ({ thumbnailImageUrl: '', title: '', text: '本文', actions })
 const choice = (patch: Partial<Choice>): Choice => ({ ...emptyChoice(), label: 'ボタン', ...patch })

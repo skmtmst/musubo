@@ -12,7 +12,6 @@ import { ApiError, type EventListItem } from '@/lib/api'
 import { fireEvent } from '@testing-library/react'
 
 const v8css = readFileSync(join(process.cwd(), 'src/v8/events/list.module.css'), 'utf8')
-const v8tsx = readFileSync(join(process.cwd(), 'src/v8/events/list.tsx'), 'utf8')
 
 const fetchApi = vi.hoisted(() => vi.fn())
 const deleteEvent = vi.hoisted(() => vi.fn())
@@ -219,13 +218,15 @@ describe('V8-B イベント予約の一覧（e2ekFu）', () => {
     ).toBeGreaterThanOrEqual(5)
   })
 
-  it('V8 の型・色直書きなし・準備中なしを守る', () => {
-    expect(v8tsx).toContain("import { ListPage } from '@/components/templates'")
+  it('V8 の型・色直書きなし・準備中なしを守る', async () => {
+    await renderList()
+    const frame = document.querySelector('[data-design-node="e2ekFu"]')
+    expect(frame).not.toBeNull()
+    expect(frame?.getAttribute('data-page-template')).toBe('list')
+    expect(document.body.textContent).not.toContain('準備中')
+    // happy-domではCSSの色直書きやbox-shadow禁止を実測できないため、CSSの禁止ルールだけ文字で確認を残す。
     expect(v8css).not.toMatch(/#[0-9a-fA-F]{3,8}/)
-    // 影は共通のカードの影だけ（2026-10-09 オーナー採用 ）。ほかの影は直書きしない。
     expect(v8css.replace(/box-shadow:\s*var\(--card-shadow\)/g, '')).not.toMatch(/box-shadow\s*:/)
-    expect(v8tsx).toMatch(/(?:data-design-node|boardId)="e2ekFu"/)
-    expect(v8tsx).not.toContain('準備中')
   })
 
   it('行を押すと右の詳細パネルが開き↑↓で次の行へ移る', async () => {

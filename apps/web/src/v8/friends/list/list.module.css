@@ -124,7 +124,7 @@
 /* 名前の列は顔の丸＋名前（「Kyohei Yamamoto」が切れない幅）を最低限とる。 */
 .colName { width: calc(var(--tpl-fr-avatar) + var(--tpl-fr-avatar-gap) + var(--tpl-fr-name-content-min)); }
 .colSupport { width: var(--tpl-fr-col-support); }
-/* 1152：名前は顔の丸なし、対応・シナリオは中身の幅まで。残りをタグ・最新の列へ回す。 */
+/* 1152：氏名列は顔の丸なし、対応・シナリオは中身の幅まで。残りをタグ・最新の列へ回す。 */
 .colNameNarrow { width: var(--tpl-friend-list-width-1); }
 .colSupportNarrow { width: var(--tpl-friend-list-width-2); }
 .colScenarioNarrow { width: var(--tpl-friend-list-width-3); }

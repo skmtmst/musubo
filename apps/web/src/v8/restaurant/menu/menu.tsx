@@ -55,7 +55,7 @@ function MenuBoard({ ctx }: { ctx: RestaurantV8Context }) {
   if (loadedAccount.current.data !== data) loadedAccount.current = { data, id: selectedAccountId }
   const dataIsCurrent = loadedAccount.current.id === selectedAccountId
   const role = useStaffRole()
-  /* 閲覧のみの人には、追加・変更・停止・再開のボタンを置かない（2026-10-06 オーナー）。 */
+  /* 閲覧のみ権限には、追加・変更・停止・再開のボタンを置かない。 */
   const canEdit = canManageRole(role)
   const lockReason = usePermissionLockReason(canEdit)
   const rows = store ? data.menuItems.filter((row) => row.store_id === store.id) : data.menuItems
@@ -87,7 +87,7 @@ function MenuBoard({ ctx }: { ctx: RestaurantV8Context }) {
   }, [refreshConfirmation, data, dataIsCurrent, currentScope, store?.id])
   const stopping = dataIsCurrent && confirmationScope === currentScope ? rows.find((row) => row.id === stopId) : undefined
   const deleting = dataIsCurrent && confirmationScope === currentScope ? rows.find((row) => row.id === deleteId) : undefined
-  /* 追加・変更は 1 枚の編集ページ（mauOC）。前の窓は消した。 */
+  /* 追加・変更はモーダルではなく専用の1枚の編集ページ（mauOC）で行う。 */
   const router = useRouter()
   const openNew = () => router.push(`/restaurant-test/menu/edit${store ? `?store=${encodeURIComponent(store.id)}` : ''}`)
   const openEdit = (item: RestaurantMenuItem) => router.push(`/restaurant-test/menu/edit?id=${encodeURIComponent(item.id)}`)

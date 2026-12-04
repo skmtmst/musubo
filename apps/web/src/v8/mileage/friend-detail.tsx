@@ -333,7 +333,7 @@ function FriendDetailInner() {
   /*
    * WEB075：明細は新しい順に最新100件だけ読んでいる。全件より少ないときは「一部」。
    * 今月の数は、読めた中のいちばん古い記録が今月より前なら全部入っている（数えてよい）。
-   * そうでなければ数え切れないので「—」にする。友だち別の集計は口に頼んでいる（Codex）。
+   * そうでなければ数え切れないので「—」にする。友だち別の集計は API 側で返す設計とする。
    */
   const historyPartial = v6History !== null && historyTotal !== null && historyTotal > displayedHistory.length
   const oldestLoaded = displayedHistory.length > 0 ? displayedHistory[displayedHistory.length - 1].occurredAt.slice(0, 10) : null
