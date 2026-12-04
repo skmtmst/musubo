@@ -3,6 +3,8 @@
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import { japaneseDetailOf } from '@/components/shared/api-error-message'
+import { forbiddenMessageForRole } from '@/components/shared/role-forbidden-message'
+import { useStaffRole } from '@/lib/staff-role'
 import { FolderCreateError } from '@/components/shared/folder-select'
 import { FileText, Plus } from 'lucide-react'
 import BroadcastAssetManager, { type BroadcastAssetListLayout } from '@/components/broadcasts/broadcast-asset-manager'
@@ -48,10 +50,12 @@ export default function AssetTemplatesList(props: Props) {
 }
 
 function AssetListLayout({ kind, accountId, tabs, canMutate, lockedReason, query, setQuery, items, loadState,
-  reload, onEdit, onDelete, editor, deleteDialog }: Props & BroadcastAssetListLayout) {
+  loadErrorCause, reload, onEdit, onDelete, editor, deleteDialog }: Props & BroadcastAssetListLayout) {
+  const staffRole = useStaffRole()
   const saveErrors = useSaveFormErrors()
   const [folders, setFolders] = useState<AssetFolder[]>([])
   const [folderError, setFolderError] = useState('')
+  const [folderLoading, setFolderLoading] = useState(false)
   const [folderRetry, setFolderRetry] = useState(0)
   const [folderId, setFolderId] = useState('all')
   const [status, setStatus] = useState('all')
@@ -81,11 +85,13 @@ function AssetListLayout({ kind, accountId, tabs, canMutate, lockedReason, query
     let current = true
     setFolders([])
     setFolderError('')
+    setFolderLoading(true)
     void api.broadcastMessageAssets.folders.list(accountId).then(result => {
       if (!current) return
       if (!result.success) throw new Error('folders unavailable')
       setFolders(result.data)
     }).catch(() => { if (current) setFolderError('フォルダを読み込めませんでした。') })
+      .finally(() => { if (current) setFolderLoading(false) })
     return () => { current = false }
   }, [accountId, folderRetry])
   const ready = loadState === 'ready'
@@ -130,7 +136,7 @@ function AssetListLayout({ kind, accountId, tabs, canMutate, lockedReason, query
       onAddFolder={() => { if (canMutate) setFolderOpen(true) }}
       addFolderDisabled={!canMutate} addFolderLockedReason={lockedReason}>
       {folderError ? <Notice tone="danger">{folderError}
-        <Button onClick={() => setFolderRetry(value => value + 1)}>再読み込み</Button></Notice> : null}
+        <Button busy={folderLoading} onClick={() => { if (!folderLoading) setFolderRetry(value => value + 1) }}>再読み込み</Button></Notice> : null}
     </FolderPanel>}
     toolbar={<ListToolbar search={{ value: query, onChange: value => { setQuery(value); setPage(1) },
       placeholder: `${meta.title}を探す` }} filters={
@@ -150,8 +156,10 @@ function AssetListLayout({ kind, accountId, tabs, canMutate, lockedReason, query
     </Dialog><OverlayDepthContext.Provider value={depth + 1}><UnsavedLeaveDialog open={folderOpen && guard.leaveTarget !== null} subject="フォルダ名" onConfirm={discardAndLeave} onCancel={guard.cancelLeave} busy={folderBusy} /></OverlayDepthContext.Provider></>}>
     {editor}
     {loadState !== 'ready' ? <ListState kind={loadState === 'error' ? 'error' : 'loading'}
+      error={loadState === 'error' ? loadErrorCause : undefined}
+      forbiddenDescription={loadState === 'error' ? forbiddenMessageForRole(staffRole, 'store', { error: loadErrorCause }) : undefined}
       title={loadState === 'error' ? `${meta.title}を読み込めませんでした` : undefined}
-      action={loadState === 'error' ? <Button onClick={() => void reload()}>再読み込み</Button> : undefined} />
+      onRetry={loadState === 'error' ? () => reload() : undefined} />
       : filtered.length === 0 ? <EmptyList icon={<FileText />} title={`まだ${meta.title}がありません`}
         description="配信などで使う内容を登録できます。" filtered={items.length > 0 || Boolean(query) || status !== 'all'}
         onClearFilters={clear} canCreate={canMutate} lockedReason={lockedReason ?? null}

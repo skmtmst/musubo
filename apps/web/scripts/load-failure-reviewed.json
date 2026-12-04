@@ -183,7 +183,7 @@
   },
   {
     "filename": "src/v8/friends/list/list.tsx",
-    "fingerprint": "e619653d1d93785d",
+    "fingerprint": "c273daebefd25b42",
     "disposition": "error-visible",
     "count": 1,
     "reason": "revfix-b-load-failures.tsv で確認済み。失敗表示を伴う既存の枝。"
@@ -225,7 +225,7 @@
   },
   {
     "filename": "src/v8/hq/support.tsx",
-    "fingerprint": "42501536277d6ab2",
+    "fingerprint": "0b51b5a6f6659372",
     "disposition": "error-visible",
     "count": 1,
     "reason": "revfix-b-load-failures.tsv で確認済み。失敗表示を伴う既存の枝。"
@@ -274,7 +274,7 @@
   },
   {
     "filename": "src/v8/notifications/list.tsx",
-    "fingerprint": "0e80f6317fa8c1e0",
+    "fingerprint": "5d2aeacc9ebc3478",
     "disposition": "error-visible",
     "count": 1,
     "reason": "revfix-b-load-failures.tsv で確認済み。失敗表示を伴う既存の枝。"
@@ -323,14 +323,14 @@
   },
   {
     "filename": "src/v8/tags/use-fields-tab.tsx",
-    "fingerprint": "fc2f7c2c98d9b5d2",
+    "fingerprint": "8a579409f754bf9c",
     "disposition": "error-visible",
     "count": 1,
     "reason": "revfix-b-load-failures.tsv で確認済み。失敗表示を伴う既存の枝。"
   },
   {
     "filename": "src/v8/webhooks/use-api-tokens.tsx",
-    "fingerprint": "ccb27982baad7592",
+    "fingerprint": "2180bd40789542a5",
     "disposition": "error-visible",
     "count": 1,
     "reason": "revfix-b-load-failures.tsv で確認済み。失敗表示を伴う既存の枝。"
@@ -376,12 +376,5 @@
     "disposition": "error-visible",
     "count": 1,
     "reason": "取得失敗は error 状態にし、配信同意の要約に読み込み失敗を表示する。古い対象の応答は表示しない。"
-  },
-  {
-    "filename": "src/v8/settings/line-notifications/screen.tsx",
-    "fingerprint": "25033ce1da3d49ed",
-    "disposition": "error-visible",
-    "count": 1,
-    "reason": "宛先の取得失敗を確認窓に表示し、送信を許さない。古いアカウントの応答は捨てる。"
   }
 ]

@@ -5,8 +5,6 @@ import { useFeatureAccess } from '@/lib/use-feature-access';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { ChevronDown, CircleAlert, Copy, GitCompare, List, Pencil, RotateCcw, Send, Upload } from 'lucide-react';
-import Link from '@/components/shared/list-navigation'
-
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation';
 import { validateFlexContent } from '@line-crm/shared';
 import { api, ApiError } from '@/lib/api';
@@ -40,7 +38,7 @@ import Notice from '@/components/shared/notice'
 import { ListEmptyMessage } from '@/components/shared/list-state'
 
 /*
- * ★V8 テンプレートの詳細（一から書いた画面・2026-10-07）。
+ * ★V8 テンプレートの詳細。
  * Pencil：詳細（未公開の変更あり）、削除できない窓 、公開の確かめ 、
  * 使っていないときの削除の確認 。
  *
@@ -111,7 +109,7 @@ export default function TemplateDetailV8() {
   const [duplicateError, setDuplicateError] = useState('')
   const usageRef = useRef<HTMLDivElement>(null)
 
-  /* N-144：編集・公開・削除の口は owner/admin だけ。閲覧のみには押せない操作を置かない（隠す）。 */
+  /* 編集・公開・削除の口は owner/admin だけ。閲覧のみには押せない操作を置かない（隠す）。 */
   const canMutate = useFeatureAccess('templates')
   const canMutateRef = useRef(canMutate); canMutateRef.current = canMutate
   usePageTitle(template?.name ?? null)
@@ -430,7 +428,7 @@ export default function TemplateDetailV8() {
       </Card>
       {flexError ? (
         <Notice tone="danger" heading={<> {flexError} </>} >このままでは公開できません。
-            {canMutate ? <Link href={editHref} className={styles.inlineLink}>再編集で直してください。</Link> : 'オーナー・管理者に再編集を依頼してください。'}</Notice>
+            {canMutate ? <TextLink inline href={editHref}>再編集で直してください。</TextLink> : 'オーナー・管理者に再編集を依頼してください。'}</Notice>
       ) : (
         <LinePreview title="届き方" accountName={senderName} note="受け取る人のLINEでの見え方です。{ } の差し込みは、送るときに受け取る人ごとの値に変わります。">
           {template.messageType === 'flex' ? <FlexPreviewComponent content={draftContent} /> : (

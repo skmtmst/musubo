@@ -315,6 +315,7 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
       {firstRunPopup.open && start.summary ? (
         <FirstRunPopup
           summary={start.summary}
+          style={style}
           onStartGuide={() => { firstRunPopup.close(); start.guide.start() }}
           onClose={firstRunPopup.close}
           styleEntry={<StyleChangeInline state={setup.data?.state} error={setup.error} onRetry={setup.reload} />}

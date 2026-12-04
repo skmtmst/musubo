@@ -135,9 +135,9 @@ function needsGuideReview(state: GuideEngineState): boolean {
     (state.stepKey === 'scenario' && state.procedureIndex === 2)
 }
 
-function savedGuideAnchor(summary: GuideSummary | null, state: GuideEngineState): GuideAnchor | null {
+function savedGuideAnchor(summary: GuideSummary | null, state: GuideEngineState, reviewCompleted = true): GuideAnchor | null {
   const step = summary?.steps.find(item => item.key === state.stepKey)
-  return step?.href && (!step.done || needsGuideReview(state)) ? { key: step.key, label: step.label, href: step.href } : null
+  return step?.href && (!step.done || (reviewCompleted && needsGuideReview(state))) ? { key: step.key, label: step.label, href: step.href } : null
 }
 
 /** 見送った段（この案内の間だけ覚える）。済みにはしないので、設定画面のチェックは付かない。 */
@@ -189,7 +189,7 @@ const BLOCK_ON_SAVE_FAILURE: ReadonlySet<GuideEngineAction> = new Set(['advance'
  * 進行状態はサーバーが正本。開いた直後は控えを見せ、読み込めたらサーバーの値に合わせる。
  * 進む操作は保存できた時だけ確定し、保存に失敗した時は元の所に戻す。
  */
-export function useGuideEngine(accountId: string | null, summary: GuideSummary | null, scripted = true, staffId?: string | null) {
+export function useGuideEngine(accountId: string | null, summary: GuideSummary | null, scripted = true, staffId?: string | null, reviewCompletedOnResume = true) {
   const [state, setState] = useState<GuideEngineState>(initialState)
   const scope = accountId ? JSON.stringify([accountId, staffId]) : null
   const [loadedScope, setLoadedScope] = useState<string | null>(null)
@@ -330,7 +330,7 @@ export function useGuideEngine(accountId: string | null, summary: GuideSummary |
     stepKey: loading ? null : state.stepKey,
     procedureIndex: loading ? 1 : state.procedureIndex,
     anchor: state.phase === 'done' ? null : anchor,
-    pausedAnchor: !loading && state.phase === 'paused' ? savedGuideAnchor(summary, state) ?? anchor : null,
+    pausedAnchor: !loading && state.phase === 'paused' ? savedGuideAnchor(summary, state, reviewCompletedOnResume) ?? anchor : null,
     /** 最初から始める時は見送りの記憶も消す（また1段目から案内する）。 */
     start: useCallback(() => { setSkipped(EMPTY_SKIPPED); commit(state.phase === 'active' ? 'advance' : 'start', guideAnchor(summary)?.key ?? null) }, [commit, summary, state.phase]),
     restart: useCallback(() => {
@@ -350,7 +350,7 @@ export function useGuideEngine(accountId: string | null, summary: GuideSummary |
     }, [commit, state.phase]),
     pause: useCallback(() => commit('pause'), [commit]),
     /** 続きから再開する時は見送った段を飛ばしたまま戻る。 */
-    resume: useCallback(() => commit('resume', savedGuideAnchor(summary, state)?.key ?? guideAnchor(summary, skipped)?.key ?? null), [commit, summary, skipped, state]),
+    resume: useCallback(() => commit('resume', savedGuideAnchor(summary, state, reviewCompletedOnResume)?.key ?? guideAnchor(summary, skipped)?.key ?? null), [commit, summary, skipped, state, reviewCompletedOnResume]),
     complete,
     reset: useCallback(() => { setSkipped(EMPTY_SKIPPED); commit('reset') }, [commit]),
     /** 同じ段の次の手順へ。1/3→2/3→3/3。最後の手順では段をまたいで次の案内へ（枠14 の台本）。 */

@@ -49,7 +49,7 @@ import { encodePng } from './v8-png.mjs'
 import { LARGE_ENABLED, largeBody } from './large-mode.mjs'
 import { SNS_CONNECTION_PATHS, snsConnectionBody } from './sns-multi-mode.mjs'
 import { BILLING_INVOICES, BILLING_SUMMARY, BILLING_METRICS } from './billing-fixture.mjs'
-import { opsFirstRunMock } from './ops-first-run-mock.mjs'
+import { opsFirstRunMock } from './ops-first-run-mock.mjs'; import { photoSafetyPreviewMock } from './photo-safety-mock.mjs'
 import { gettingStartedGuideRead, gettingStartedGuideWrite } from './getting-started-guide-mock.mjs'
 import {
   mileageWriteResponse,
@@ -5502,6 +5502,7 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
       pagination: { total: EC_NOTIFICATION_RUNS.items.length, limit, offset },
     }
   }
+  if (pathname === '/api/nen-members/photos/safety') return { success: true, data: { items: [], limit: Number(query.get('limit') || 50), offset: Number(query.get('offset') || 0) } }
   if (pathname === '/api/nen-members/photos') return { success: true, data: NEN_PHOTOS }
   if (pathname === '/api/nen-members/photos/review-metrics') {
     return { success: true, data: NEN_PHOTO_REVIEW_METRICS }
@@ -6496,7 +6497,6 @@ const server = createServer((req, res) => {
     res.writeHead(204).end()
     return
   }
-
   /* ③-2 第2弾（繰り返し・同伴・行き先を分ける）の見本。送られた回数・間隔から返す。保存はしない。 */
   if (/^\/api\/booking\/admin\/(series|bookings\/[^/]+\/group)/.test(url.pathname)) {
     let raw = ''
@@ -6713,7 +6713,7 @@ const server = createServer((req, res) => {
     res.writeHead(200).end(jpeg)
     return
   }
-
+  if (photoSafetyPreviewMock(method, url, res)) return
   // 一覧は配信URLではなく認証付きの内容取得口を読む。同じ見本画像を返す。
   const mediaContent = /^\/api\/media\/([^/]+)\/content$/.exec(url.pathname)
   if (method === 'GET' && mediaContent) {

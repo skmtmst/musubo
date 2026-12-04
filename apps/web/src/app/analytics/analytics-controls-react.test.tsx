@@ -232,7 +232,7 @@ describe('分析の対象者種別・期間選択(#835)', () => {
     await render()
     await select('url-state', 'active')
     expect(host.querySelectorAll('[role="table"][aria-label="URLごとのクリック"] [role="row"][data-h]')).toHaveLength(10)
-    expect(host.textContent).toContain('13 件中')
+    expect(host.textContent).toContain('13件中 1〜10件')
     await click('CSVで書き出す')
     const body = await csv!.text()
     expect(body).toContain('"リンク24",')

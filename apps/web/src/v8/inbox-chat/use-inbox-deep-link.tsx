@@ -28,7 +28,7 @@ export function useInboxDeepLink({ params, setSelectedChatId, setSelectedThreadI
    * URLで指定された会話が開けなかったときの案内。
    *
    * 不正・存在しない・別アカウント・選択中と違うアカウントのIDでも
-   * 別人を開かず、空のまま理由と戻り先を出す(#673)。
+   * 別人を開かず、空のまま理由と戻り先を出す。
    */
   const [deepLinkNotice, setDeepLinkNotice] = useState('')
 
@@ -37,7 +37,7 @@ export function useInboxDeepLink({ params, setSelectedChatId, setSelectedThreadI
 
   /**
    * URL指定の解決の世代。遅い友だち照会が、新しいURLやアカウント切替で
-   * 始まった解決を上書きしないようにする(#673)。
+   * 始まった解決を上書きしないようにする。
    */
   const deepLinkRequestIdRef = useRef(0)
 
@@ -46,7 +46,7 @@ export function useInboxDeepLink({ params, setSelectedChatId, setSelectedThreadI
   // Selecting one side always clears the other so the center panel has
   // exactly one conversation to show. Re-runs on URL change so back/forward
   // and shared URLs keep the target; reload works because the target lives
-  // in the URL (#673). Manual selection never rewrites the URL, so a
+  // in the URL. Manual selection never rewrites the URL, so a
   // state-only change never triggers this.
   //
   // 会話を開く前に、対象の友だちが「いま選んでいるLINEアカウント」の相手か
@@ -54,7 +54,7 @@ export function useInboxDeepLink({ params, setSelectedChatId, setSelectedThreadI
   // 選んでいるアカウントは見ない(apps/worker の requireVisibleChat)。
   // A社とB社の両方を見られる担当者がB選択中にA社の友だちのURLを開くと、
   // 会話はA社なのに送信元の表示はB社になり、そのまま返信すると別アカウント
-  // から送ってしまう。だからここで選択中アカウントへ固定する(#673)。
+  // から送ってしまうため、ここで選択中アカウントへ固定する。
   useEffect(() => {
     const threadId = (params.get('thread') ?? '').trim()
     if (!threadId) return
@@ -141,14 +141,13 @@ export function useInboxDeepLink({ params, setSelectedChatId, setSelectedThreadI
     return () => { cancelled = true }
   }, [params, selectedAccountId, accountsLoading, emailInboxEnabled, setSelectedThreadId, setSelectedChatId])
 
-  // 案内付きの空状態から一覧へ戻る。URLの指定も外す。
-  // 外さないと再読込で同じ指定が復活する(#673)。
+  // 案内付きの空状態から一覧へ戻る。URLの指定も消さないと再読込で同じ指定が復活する。
   const clearDeepLink = () => {
     deepLinkRequestIdRef.current += 1
     deepLinkIdRef.current = null
     setDeepLinkNotice('')
     setSelectedChatId(null)
-    // 会話の指定だけ外す。保存検索は一覧の条件なので残す(N-021)。
+    // 会話の指定だけ消す。保存検索は一覧の条件なので維持する。
     router.replace(buildInboxUrl(channel, savedViewParam || null))
   }
   return { deepLinkNotice, setDeepLinkNotice, deepLinkIdRef, deepLinkRequestIdRef, clearDeepLink }

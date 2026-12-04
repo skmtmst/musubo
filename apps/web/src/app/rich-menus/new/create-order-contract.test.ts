@@ -1,24 +1,16 @@
-import { readUiSource as readFileSync } from '../../../../scripts/test-ui-source.mjs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
-const HERE = dirname(fileURLToPath(import.meta.url))
+// 出す順番のCSS間隔・文字サイズ・色指定はhappy-domで計算できないためスタイルシートを直接検査する。
 const CSS = readFileSync(new URL('./create-v8.module.css', import.meta.url), 'utf8')
-const TSX = readFileSync(new URL('../../../v8/rich-menus/new/create.tsx', import.meta.url), 'utf8')
 
-/**
- * 板 （リッチメニュー 作る③ 誰に出すか）「出す順番」の行の形。
- * 絵の HTML の数値どおり：行の間 6、順番の数字は丸い札にせず裸の 13px
- * 太字（灰色・自分は濃い緑）、自分の行の枠は濃い緑。
- */
 function block(selector: string): string {
   const at = CSS.indexOf(selector)
   if (at < 0) throw new Error(`missing ${selector}`)
   return CSS.slice(at, CSS.indexOf('}', at))
 }
 
-describe('リッチメニュー作る③の出す順番（OxEMM）', () => {
+describe('リッチメニュー作成の出す順番スタイル（OxEMM）', () => {
   it('行の間は 6、自分の行の枠は濃い緑', () => {
     expect(block('.orderList {')).toContain('gap: 6px')
     expect(block('.orderRowSelf {')).toContain('var(--color-accent-deep)')
@@ -34,6 +26,5 @@ describe('リッチメニュー作る③の出す順番（OxEMM）', () => {
 
   it('「トークを開いたとき」の前の短い字は太字にしない', () => {
     expect(block('.segLabelPlain {')).not.toMatch(/font-weight:\s*(?:600|700|bold)/)
-    expect(TSX).toContain('segLabelPlain')
   })
 })

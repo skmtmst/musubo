@@ -5,7 +5,7 @@
   --ap-filter-h: 40px; --ap-filter-radius: 22px; --ap-head-h: 40px; --ap-cell-h: 94px;
   --ap-badge-min-w: 90px; --ap-badge-radius: 9px; --ap-table-min-w: 850px;
   --ap-muted: #4a5565; --ap-wash: #fafafc; --ap-dot: #f6bd58; --ap-line: #eceef1;
-  --ap-chip-line: #dadde2; --ap-brand: #06c755; --ap-ok-bg: #e8f8ee;
+  --ap-chip-line: #dadde2; --ap-brand: var(--color-accent-deep); --ap-ok-bg: #e8f8ee;
   --ap-info-bg: #e7f0ff; --ap-info: #1260b8; --ap-warn-bg: #fdf3e1; --ap-warn: #94600a; --ap-off-bg: #ebedf1;
   --ap-panel-shadow: 0 4px 12px #1d1d1f08; --ap-notice-shadow: 0 2px 10px #1d1d1f06;
 }

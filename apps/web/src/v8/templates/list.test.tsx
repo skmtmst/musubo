@@ -240,7 +240,7 @@ describe('V8 テンプレートの一覧', () => {
     expect(screen.queryByText('0通')).toBeNull()
   })
 
-  // 2026-10-06 オーナー決定：閲覧のみには押せないボタンを置かずに隠す（帯は出す）。
+  // 閲覧のみ権限には押せないボタンを置かずに隠す（閲覧のみの帯は出す）。
   it('サーバの役割が staff なら閲覧のみの帯が出て、選ぶ枠と作るボタンは出さない', async () => {
     role.value = verifiedStaffRole('staff')
     await renderList()

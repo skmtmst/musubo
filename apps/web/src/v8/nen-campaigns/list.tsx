@@ -19,7 +19,7 @@ import { RowNameLink } from '@/components/shared/table';
 import { jstDate } from '@/lib/jst-datetime';
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation';
 
-import Link from '@/components/shared/list-navigation'
+import TextLink from '@/components/shared/text-link'
 import { Eye } from 'lucide-react';
 
 import { ListPage, ListPagePagination } from '@/components/templates';
@@ -519,7 +519,7 @@ function TestRecipientPicker({ friends, value, onChange, accountId, canEdit = tr
     return (
       <span className={styles.muted}>
         テスト送信先が未登録です
-        {accountId ? <> <Link className={styles.link} href={`/accounts/detail?id=${encodeURIComponent(accountId)}`}>テスト送信先を登録する</Link></> : null}
+        {accountId ? <> <TextLink inline href={`/accounts/detail?id=${encodeURIComponent(accountId)}`}>テスト送信先を登録する</TextLink></> : null}
       </span>
     )
   }

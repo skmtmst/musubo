@@ -542,7 +542,7 @@ export default function FormsListV8() {
         form.id === renameTarget.id ? { ...form, name } : form
       )))
       setRenameTarget(null)
-      // 名前は検索・名前順の対象。サーバー側の絞り込み・並びとずれないよう読み直す。
+      // フォーム名は検索・名前順の対象のため、サーバー側の絞り込み・並び順と一致するよう再取得する。
       void loadForms()
     } catch (error) {
       if (renameScope !== accountScope.current) return

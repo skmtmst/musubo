@@ -1,30 +1,84 @@
-import { readFileSync } from 'node:fs'
-import { describe, expect, it } from 'vitest'
+// @vitest-environment happy-dom
+import React from 'react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const PAGE = readFileSync(new URL('./reports/new/page.tsx', import.meta.url), 'utf8')
+vi.mock('next/link', () => ({
+  default: ({ children, href, prefetch: _p, replace: _r, ...props }: React.ComponentProps<'a'> & { href: string; prefetch?: boolean; replace?: boolean }) =>
+    React.createElement('a', { href, ...props }, children),
+}))
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(''),
+  usePathname: () => '/analytics/reports/new',
+}))
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({ selectedAccountId: 'account-a', loading: false }),
+}))
+vi.mock('@/components/shell/page-chrome', () => ({
+  usePageTitle: vi.fn(),
+  usePageCrumbs: vi.fn(),
+  usePageChrome: () => ({ title: null, fullWidth: false }),
+}))
+vi.mock('@/components/shared/select', () => ({
+  default: ({ 'aria-label': label, value, onChange, options, size }: {
+    'aria-label'?: string
+    value: string
+    onChange: (value: string) => void
+    options: Array<{ value: string; label: string }>
+    size?: string
+  }) =>
+    React.createElement(
+      'select',
+      { 'aria-label': label, 'data-select-size': size ?? 'standard', value, onChange: (e: React.ChangeEvent<HTMLSelectElement>) => onChange(e.target.value) },
+      options.map((option) => React.createElement('option', { key: option.value, value: option.value }, option.label)),
+    ),
+}))
 
-/*
- * R229: 「いつ送りますか」の欄は Select の標準幅(176px)固定だと
- * 中間の画面幅(1295px)で隣の欄に重なっていた。列の幅に合わせる
- * size="full" で、どの画面幅でも列の中に収まる。
- */
-describe('定期レポート「いつ送りますか」の幅 (R229)', () => {
-  it('間隔・曜日/日・集計期間は列の幅に合わせる（固定176pxへ戻さない）', () => {
-    expect(PAGE).not.toContain('size="standard"')
-    expect(PAGE).toMatch(/<Field label="集計する期間" required><PeriodPicker days=/)
-    for (const label of ['間かく', '送る曜日', '送る日']) {
-      const line = PAGE.split('\n').find((l) => l.includes(`aria-label="${label}"`))
-      expect(line, label).toBeTruthy()
-      expect(line).toContain('size="full"')
+import NewReportPage from './reports/new/page'
+
+beforeEach(() => {
+  vi.stubGlobal('fetch', async (input: unknown) => {
+    const raw = typeof input === 'string' ? input : String(input)
+    const url = new URL(raw.startsWith('http') ? raw : `https://worker.example.com${raw}`)
+    if (url.pathname === '/api/staff/me') {
+      return new Response(JSON.stringify({ success: true, data: { role: 'owner' } }), { status: 200 })
     }
+    if (url.pathname.startsWith('/api/analytics/report-schedules')) {
+      return new Response(JSON.stringify({
+        success: true,
+        data: { items: [], options: { timeZone: 'Asia/Tokyo', savedAnalyses: [], recipients: [] } },
+      }), { status: 200 })
+    }
+    return new Response(JSON.stringify({ success: true, data: { data: { state: 'unavailable', metrics: {} } } }), { status: 200 })
   })
-
-
 })
 
-/* 板 「知らせの決めごと」：3つ目の札の名まえは絵どおり「続いた日数」。 */
-describe('定期レポート「知らせの決めごと」の札名', () => {
-  it('成果0件の札は「続いた日数」と出す', () => {
-    expect(PAGE).toContain("thresholdLabel: '続いた日数'")
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+describe('定期レポートの入力欄幅と通知ルール表示', () => {
+  it('間隔・送る曜日・送る日はすべてfull幅で描画され、集計する期間と「続いた日数」の条件を持つ', async () => {
+    render(React.createElement(NewReportPage))
+
+    const cadence = await screen.findByLabelText('間かく')
+    expect(cadence.getAttribute('data-select-size')).toBe('full')
+    const weekday = screen.getByLabelText('送る曜日')
+    expect(weekday.getAttribute('data-select-size')).toBe('full')
+
+    fireEvent.change(cadence, { target: { value: 'monthly' } })
+    const monthDay = await screen.findByLabelText('送る日')
+    expect(monthDay.getAttribute('data-select-size')).toBe('full')
+
+    expect(screen.getByText('集計する期間')).toBeTruthy()
+
+    // 成果0件の知らせ条件では「続いた日数」ラベルが出る
+    const zeroConvBtn = screen.getByText(/成果.*0件|コンバージョン.*0件|成果が0/)
+    fireEvent.click(zeroConvBtn)
+    await waitFor(() => {
+      expect(screen.getByText('続いた日数')).toBeTruthy()
+    })
   })
 })

@@ -38,8 +38,8 @@ import { usePermissionLockReason } from '@/components/shared/use-permission-lock
  * ★V8 機能設定（Pencil ・1152 ・競合 ・状態の見本帳 ）。
  *
  * 動き（読み込み・保存・競合・オフ前の影響確認・離脱の番兵・初期値に戻す・並びを変える）は
- * 今までの V8（app/settings/feature-settings-v8.tsx）と同じ。処理は同じ場所の
- * use-feature-settings.ts（写し）に1つだけ置く。見た目だけを型（SettingsPage）と部品で組み直した。
+ * 旧画面（app/settings/feature-settings-v8.tsx）と同じ判定のため、変えるときは両方を同じに変える。
+ * 処理は同じ場所の use-feature-settings.ts に集約し、設定ページの共通テンプレート（SettingsPage）と部品で構成している。
  * 動きの一覧は同じ場所の BEHAVIOR.md。
  */
 

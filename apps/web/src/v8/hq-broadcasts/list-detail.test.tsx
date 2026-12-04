@@ -172,7 +172,7 @@ it('統括のフォルダは色の保存に失敗しても窓を残し、再試�
   fireEvent.click(await screen.findByRole('menuitem', { name: '色を変更する' }))
   const dialog = within(screen.getByRole('dialog', { name: 'フォルダを編集する' }))
   fireEvent.click(dialog.getByRole('button', { name: 'フォルダの色：青' }))
-  expect(screen.getAllByRole('radio')).toHaveLength(9) // 9色だけ。色なしは選べない（2026-10-09 オーナー）
+  expect(screen.getAllByRole('radio')).toHaveLength(9) // フォルダ色は9色のみで、色なしは選べない。
   fireEvent.click(screen.getByRole('radio', { name: 'ピンク' }))
   fireEvent.click(dialog.getByRole('button', { name: '保存する' }))
   await waitFor(() => expect(dialog.getByRole('alert').textContent).toContain('保存できませんでした'))

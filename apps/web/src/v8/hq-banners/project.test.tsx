@@ -16,6 +16,7 @@ const presets = vi.hoisted(() => vi.fn())
 const getProject = vi.hoisted(() => vi.fn())
 const updateProject = vi.hoisted(() => vi.fn())
 const removeImage = vi.hoisted(() => vi.fn())
+const updateImage = vi.hoisted(() => vi.fn())
 const createGeneration = vi.hoisted(() => vi.fn())
 const getGeneration = vi.hoisted(() => vi.fn())
 const runGeneration = vi.hoisted(() => vi.fn())
@@ -41,7 +42,7 @@ vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/a
         presets,
         usage: vi.fn(async () => ({ success: false })),
         projects: { ...actual.api.hqBanners.projects, get: getProject, update: updateProject, list: vi.fn(async () => ({ success: true, data: [] })), createGeneration },
-        images: { ...actual.api.hqBanners.images, remove: removeImage, deliver: deliverImage },
+        images: { ...actual.api.hqBanners.images, remove: removeImage, deliver: deliverImage, update: updateImage },
         generations: { ...actual.api.hqBanners.generations, get: getGeneration, run: runGeneration },
       },
       lineAccountFolders: { ...actual.api.lineAccountFolders, list: listFolders },
@@ -483,4 +484,16 @@ it('AI設定の確認中・確認失敗でも生成できない理由を示す',
   expect(generate.getAttribute('aria-description')).toBe('AI を使うアカウントを確認しています')
   await act(async () => { reject(new Error('failed')); await Promise.resolve() }); await flush()
   expect(generate.getAttribute('aria-description')).toBe('AI を使うアカウントを確認できませんでした。ページを再読み込みしてください')
+})
+
+it('お気に入りの星ボタンを連続で押しても1回しか更新要求を送らない', async () => {
+  let resolveFav!: (value: unknown) => void
+  updateImage.mockReset().mockImplementationOnce(() => new Promise((resolve) => { resolveFav = resolve }))
+  act(() => root.render(<HqBannerProjectV8 />)); await flush()
+  const star = host.querySelector('button[aria-label="お気に入りにする"]') as HTMLButtonElement | null
+  expect(star).toBeTruthy()
+  await act(async () => { star!.click(); star!.click() })
+  expect(updateImage).toHaveBeenCalledTimes(1)
+  expect(star!.disabled).toBe(true)
+  await act(async () => { resolveFav({ success: true, data: image(2, { isFavorite: true }) }) }); await flush()
 })

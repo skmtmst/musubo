@@ -116,7 +116,7 @@ export default function AssignMatrixV8() {
   const [staff, setStaff] = useState<BookingStaff[]>([])
   /** staffId → menuId → 設定。 */
   const [grid, setGrid] = useState<Record<string, Record<string, StaffMenuMatrix>>>({})
-  /* 保存済みの表を控えておき、差分が未保存と分かるようにする（管理画面 #975 U075 と同じ）。 */
+  /* 保存済みの表を控えておき、現在値との差分から未保存状態を判定する。 */
   const [savedGrid, setSavedGrid] = useState<Record<string, Record<string, StaffMenuMatrix>> | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -184,7 +184,7 @@ export default function AssignMatrixV8() {
       setMenus([...menusRes.menus].sort((a, b) => a.sort_order - b.sort_order))
       setStaff(staffRes.staff)
 
-      /* #1060 と同じ：一括口が無い Worker ではスタッフごとの取得へ退く。 */
+      /* 一括取得に対応しない環境ではスタッフごとの取得へフォールバックする。 */
       const matrices = new Map<string, StaffMenuMatrix[]>()
       try {
         const bulk = await bookingApi.listStaffMenusBulk(accountId)
@@ -333,7 +333,7 @@ export default function AssignMatrixV8() {
   }
 
 
-  /* 「いま受付できる人数」（有効の担当だけ）と「割ってある人数」を分ける（管理画面 R308 と同じ）。 */
+  /* 停止中の担当を含めない「受付可能な人数」と「割当済みの人数」を分けて集計する。 */
   const assignedCounts = useMemo(() => {
     const counts = new Map<string, number>()
     for (const m of menus) {

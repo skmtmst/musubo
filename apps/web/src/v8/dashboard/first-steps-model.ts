@@ -129,7 +129,7 @@ export function useFirstSteps(accountId: string | null, role: string | null, opt
     ガイドの持ち主は全画面で1つ（GuideHost）。貸してもらえる時はそれを使い、
     同じ状態を2つの持ち主がサーバーへ書かないように自前の持ち主は動かさない。
   */
-  const ownGuide = useGuideEngine(shared || !canManageRole(role) ? null : accountId, canManageRole(role) ? summary : null, style === 'restaurant', readStaffIdentity()?.id)
+  const ownGuide = useGuideEngine(shared || !canManageRole(role) ? null : accountId, canManageRole(role) ? summary : null, style === 'restaurant', readStaffIdentity()?.id, style !== 'standard')
   const guide = shared?.guide ?? ownGuide
   useEffect(() => { setFolded(readFirstStepsFolded(accountId)) }, [accountId])
   const toggle = useCallback(() => {

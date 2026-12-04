@@ -154,7 +154,7 @@ export default function RestaurantFrame({
   banner?: boolean
   /** 題の下の1行。選んでいる店舗から作る。 */
   subtitle?: (store: RestaurantStore | null) => ReactNode
-  /** 店舗を選ぶ欄の右の操作。読み込み前は null を受け取る。 */
+  /** 店舗を選ぶ欄の右の操作。読み込み完了までは null を受け取る。 */
   actions?: (ctx: RestaurantContext | null) => ReactNode
   readOnly?: ComponentProps<typeof PageHeading>['readOnlyBand']
   readOnlyNeed?: ComponentProps<typeof PageHeading>['readOnlyNeed']

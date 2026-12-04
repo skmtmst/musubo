@@ -65,7 +65,7 @@ import { ConversionDetailDialog, ConversionEditDialog, ConversionReversalDialog,
 import { notifyToast } from '@/components/shared/toast';
 import { focusConversionField, type ConversionFieldIssue } from './field-issue';
 import styles from './list.module.css'
-import { describeApiFailure, withPermissionFailure } from '@/components/shared/api-error-message';
+import { describeApiFailure, isForbiddenOrRateLimited, withPermissionFailure } from '@/components/shared/api-error-message';
 import { csvFileName } from '@/lib/csv-file-name';
 import { emptyValue } from '@/components/shared/empty-value';
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors';
@@ -277,6 +277,7 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
   const folderState = useManagedFolders('conversion', accountId)
   const folders = folderState.folders
   const [loadFailed, setLoadFailed] = useState(false)
+  const [loadError, setLoadError] = useState<unknown>(null)
   const [reportFailed, setReportFailed] = useState(false)
   const [reportLoading, setReportLoading] = useState(true)
   const [exporting, setExporting] = useState(false)
@@ -349,6 +350,7 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
     setLoading(true)
     setReportLoading(true)
     setLoadFailed(false)
+    setLoadError(null)
     setReportFailed(false)
     setDefinitions(null)
     setSummaryReport(null)
@@ -384,6 +386,7 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
       setDefinitions(listResult.value.data)
       setListTruncated(listResult.value.truncated)
     } else {
+      setLoadError(listResult.status === 'rejected' ? listResult.reason : null)
       setLoadFailed(true)
     }
     if (reportResult.status === 'fulfilled' && reportResult.value.success
@@ -1075,7 +1078,7 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
         <Notice
           tone="danger"
           action={!stopImpact && !stopImpactLoading ? (
-            <Button type="button" onClick={() => void openStop(stopTarget, stopAction)}>
+            <Button type="button" busy={stopImpactLoading} busyLabel="読み込んでいます…" onClick={() => openStop(stopTarget, stopAction)}>
               影響を読み直す
             </Button>
           ) : undefined}
@@ -1101,8 +1104,10 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
       <ListState
         kind="error"
         title="成果地点を読み込めませんでした"
-        description="数の帯は「—」です。検索や絞り込みはそのまま使えます（条件を変えてから試し直せます）。"
+        description={loadError && isForbiddenOrRateLimited(loadError) ? undefined : '数の帯は「—」です。検索や絞り込みはそのまま使えます（条件を変えてから試し直せます）。'}
+        error={loadError ?? undefined}
         onRetry={() => void load()}
+        retrying={loading}
       />
     )
   } else if (shown.length === 0) {

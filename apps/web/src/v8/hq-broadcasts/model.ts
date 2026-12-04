@@ -103,7 +103,7 @@ export function sendTotals(list: HqBroadcastPreflight[]): { sendStores: number; 
 }
 
 /**
- * 表に1行ずつ出す店と、「ほか N店」にまとめる店。外す店（問題のある店・外した店）は必ず1行ずつ出し、
+ * 表に1行ずつ出す店と、「ほか N店」にまとめる店。除外対象（問題のある店・手動除外店）は必ず1行ずつ出し、
  * 送る店は合わせて limit 行になるまで出す。並びは口の順のまま。まとめる店が1店だけなら、まとめずに出す。
  */
 export function splitPreflightRows(list: HqBroadcastPreflight[], limit: number): { shown: HqBroadcastPreflight[]; rest: HqBroadcastPreflight[] } {
@@ -140,7 +140,7 @@ export function resultBadge(t: ResultTarget): { label: string; tone: StatusBadge
   return { label: '下書き', tone: 'neutral' }
 }
 
-/** 外した理由（短く）。口の blockedReasons から。 */
+/** 除外理由の短い表現（API の blockedReasons から組み立てる）。 */
 export function excludedReason(t: Pick<HqBroadcastPreflight, 'blockedReasons' | 'paused'>): string {
   const reasons = t.blockedReasons
   if (reasons.length === 0) return ''
@@ -223,7 +223,7 @@ export function failureLines(run: Pick<HqBroadcastRun, 'targets'>): Array<{ acco
 export type HqKind = 'text' | 'image' | 'video' | 'audio' | 'sticker' | 'carousel' | 'rich' | 'location' | 'question' | 'intro' | 'coupon' | 'research' | 'flex'
 export const ASSET_KIND = { coupon: 'coupon', rich: 'rich_message' } as const
 
-/** 送った人数（外したアカウントを除く）。 */
+/** 送信対象人数（除外アカウントを除く）。 */
 export function runPeople(run: HqBroadcastRun): number {
   return run.targets.reduce((sum, t) => sum + (t.excluded ? 0 : t.totalCount || 0), 0)
 }

@@ -35,7 +35,8 @@ import SearchField from '@/components/shared/search-field';
 import SegmentedControl from '@/components/shared/segmented';
 import Select from '@/components/shared/select';
 import FolderEditorDialog from '@/components/shared/folder-editor-dialog';
-import { describeApiFailure, classifyApiFailure, loadFailureNotice } from '@/components/shared/api-error-message';
+import { classifyApiFailure } from '@/components/shared/api-error-message';
+import { describeApiFailureForRole, loadFailureNoticeForRole } from '@/components/shared/role-forbidden-message';
 import { usePageTitle } from '@/components/shell/page-chrome';
 import AccountEditModal from '@/components/accounts/account-edit-modal';
 import PlatformNotices from '@/components/hq/platform-notices';
@@ -45,7 +46,7 @@ import { FOLDER_SELECT_COLORS, type Folder } from '@line-crm/shared';
 import { resolveStoreReturnPath } from '@/lib/hq-navigation'
 import { resolveLineAccountEntry } from '@/lib/line-account-entry';
 import { formatNumber } from '@/lib/format';
-import { useStaffRole, canManageRole } from '@/lib/staff-role';
+import { useStaffRole, canManageRole, useTenantWideAccess } from '@/lib/staff-role';
 import { readSessionSnapshot } from '@/lib/session-snapshot';
 import { useAccount, type AccountWithStats } from '@/contexts/account-context';
 import { AccountArchiveDialogV8, AccountRestoreDialogV8, AccountSettingsDialogV8 } from './account-dialogs';
@@ -72,9 +73,10 @@ export default function HqHomeV8() {
   usePageTitle('アカウント')
   const router = useRouter()
   const role = useStaffRole()
+  const tenantWide = useTenantWideAccess()
   /*
    * 運営が「閲覧のみ」で代理ログインしているあいだは、役割がオーナーでも変える口を出さない。
-   * サーバも書き込みを断る。決まり：閲覧のみには押せないボタンを置かず隠す（2026-10-06）。
+   * サーバも書き込みを断るため、閲覧のみには押せないボタンを置かず隠す。
    */
   const readOnlyImpersonation = readSessionSnapshot()?.impersonation?.mode === 'read'
   const canManage = !readOnlyImpersonation && (canManageRole(role))
@@ -416,7 +418,7 @@ export default function HqHomeV8() {
         setFolderNameError('同じ名前のフォルダがあります')
       } else {
         const fieldFailure = saveErrors.capture(caught)
-        if (!fieldFailure) setFolderError(describeApiFailure(caught, '保存', { scope: 'hq' }))
+        if (!fieldFailure) setFolderError(describeApiFailureForRole(caught, '保存', role, 'hq', { tenantWide }))
       }
     } finally {
       setFolderSaving(false)
@@ -461,7 +463,7 @@ export default function HqHomeV8() {
         setFolderNameError('同じ名前のフォルダがあります')
       } else {
         const fieldFailure = saveErrors.capture(caught)
-        if (!fieldFailure) setFolderError(describeApiFailure(caught, '保存', { scope: 'hq' }))
+        if (!fieldFailure) setFolderError(describeApiFailureForRole(caught, '保存', role, 'hq', { tenantWide }))
       }
     } finally {
       folderDeleteLock.current = false
@@ -579,7 +581,7 @@ export default function HqHomeV8() {
             options={STATUS_FILTERS.map((item) => ({ value: item.value, label: item.label, count: statusCount(item.value) }))}
           />
           <ListToolbarEnd>
-          {<PermissionGatedButton allowed={canManage} type="button" variant="text" onClick={() => void refreshConnectionInfo()} disabled={checkingConnections || accounts.every(isArchived)}>全部を更新</PermissionGatedButton>}
+          {<PermissionGatedButton allowed={canManage} type="button" variant="text" busy={checkingConnections} onClick={() => refreshConnectionInfo()} disabled={checkingConnections || accounts.every(isArchived)}>全部を更新</PermissionGatedButton>}
           <SaveErrorField names={["view"]}><SegmentedControl<View>
             aria-label="表示の切り替え"
             value={view}
@@ -603,7 +605,7 @@ export default function HqHomeV8() {
   const body = loadError ? (
     <Notice
       tone="danger"
-      message={loadFailureNotice(loadError, '統括のアカウント情報', 'hq')}
+      message={loadFailureNoticeForRole(loadError, '統括のアカウント情報', role, 'hq', { tenantWide })}
       action={classifyApiFailure(loadError) === 'forbidden' ? undefined : (
         <Button type="button" onClick={() => { setLoading(true); setReloadKey((key) => key + 1) }}>もう一度読み込む</Button>
       )}
@@ -620,10 +622,10 @@ export default function HqHomeV8() {
     />
   ) : (
     <>
-      {view === 'table' && attentionError ? <Notice tone="danger" message={`対応件数：${loadFailureNotice(attentionError, '対応件数', 'hq')}`} action={classifyApiFailure(attentionError) === 'forbidden' ? undefined : <Button type="button" disabled={attentionRefreshing} onClick={() => setAttentionKey(key => key + 1)}>もう一度読み込む</Button>} /> : null}
+      {view === 'table' && attentionError ? <Notice tone="danger" message={`対応件数：${loadFailureNoticeForRole(attentionError, '対応件数', role, 'hq', { tenantWide })}`} action={classifyApiFailure(attentionError) === 'forbidden' ? undefined : <Button type="button" disabled={attentionRefreshing} onClick={() => setAttentionKey(key => key + 1)}>もう一度読み込む</Button>} /> : null}
       {connectionProgress ? <p className={styles.progress} role="status">{connectionProgress}</p> : null}
       {connectionResult ? <Notice tone={connectionResult.tone} message={connectionResult.message}
-        action={connectionResult.needsReload ? <Button type="button" onClick={() => void reloadConnections()} disabled={checkingConnections}>もう一度読み込む</Button> : undefined}
+        action={connectionResult.needsReload ? <Button type="button" busy={checkingConnections} onClick={() => reloadConnections()} disabled={checkingConnections}>もう一度読み込む</Button> : undefined}
       /> : null}
       {reloadFailed ? (
         <Notice
@@ -682,7 +684,7 @@ export default function HqHomeV8() {
                 {(() => {
                   const notice = connectionNoticeLine(account, warned)
                   return notice ? <Notice tone="warn" compact title={notice.title || undefined} message={notice.text}
-                    action={<Button variant="text" size="inline" data-notice-inline-action type="button" lockedReason={manageLockReason} onClick={() => void refreshConnectionInfo(account)} disabled={!canManage || checkingConnections}>更新する</Button>}
+                    action={<Button variant="text" size="inline" data-notice-inline-action type="button" lockedReason={manageLockReason} busy={checkingConnections} onClick={() => refreshConnectionInfo(account)} disabled={!canManage || checkingConnections}>更新する</Button>}
                   /> : null
                 })()}
               </Card>

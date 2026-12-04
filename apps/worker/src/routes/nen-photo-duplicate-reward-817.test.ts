@@ -29,6 +29,10 @@ vi.mock('../services/file-scan.js', () => ({
   runBuiltinScanAndStore: vi.fn(),
   runScanForStoredObject: vi.fn(),
 }));
+vi.mock('../services/photo-safety-state.js', () => ({
+  photoSafetyAllowed: vi.fn(async () => true),
+  photoSafetySql: () => '1=1',
+}));
 // 投稿者へのLINE通知は外へ出さない。失敗しても審査自体は残る。
 vi.mock('../services/line-proxy-send.js', () => ({ pushViaHarnessProxy: vi.fn(async () => ({ ok: true })) }));
 vi.mock('../services/local-line-proxy.js', () => ({ dispatchLineProxyLocally: vi.fn() }));

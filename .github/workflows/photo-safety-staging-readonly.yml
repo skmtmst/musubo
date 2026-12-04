@@ -1,0 +1,36 @@
+name: Photo safety staging inventory (read only)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inventory:
+    if: github.repository == 'skmtmst/musubo' && github.ref == 'refs/heads/codex/development'
+    environment: staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Test inventory
+        run: node --test scripts/photo-safety/staging-inventory.test.mjs
+      # これらは専用の読み取り権限のみを付けた認証情報。書き込み用を指定しない。
+      - name: Read photo inventory
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.PHOTO_INVENTORY_D1_READ_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          PHOTO_INVENTORY_R2_CONTROL_KEY: ${{ secrets.PHOTO_INVENTORY_R2_CONTROL_KEY }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.PHOTO_INVENTORY_R2_READ_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.PHOTO_INVENTORY_R2_READ_SECRET_ACCESS_KEY }}
+          PHOTO_INVENTORY_ENCRYPTION_KEY: ${{ secrets.PHOTO_INVENTORY_ENCRYPTION_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_EC2_METADATA_DISABLED: 'true'
+        run: node scripts/photo-safety/staging-inventory.mjs
+      - name: Upload encrypted inventory
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: photo-inventory-encrypted
+          path: ${{ runner.temp }}/photo-inventory.enc
+          if-no-files-found: error
+          retention-days: 7

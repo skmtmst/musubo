@@ -100,7 +100,7 @@ export type StyleSetupProgress = {
 /** 業種の3〜5段は、その設定の実測だけで済みを決める。標準の配信判定は流用しない。 */
 export function stepsForStyle(steps: ReadonlyArray<StepResult>, style: AccountStyle | null, progress?: StyleSetupProgress): StepResult[] {
   if (!style || steps.length === 0) return [...steps]
-  if (style === 'standard') return appendGoogleHoursStep([...steps], style, progress).map((step, index) => ({ ...step, ordinal: String(index + 1) }))
+  if (style === 'standard') return [...steps].map((step, index) => ({ ...step, ordinal: String(index + 1) }))
   const copy = steps.filter(step => style !== 'restaurant' || !['hours', 'followup', 'richMenu'].includes(step.key)).map((step): StepResult => ['attributes', 'friendAdd', 'scenario'].includes(step.key) && step.state !== 'forbidden'
     ? { ...step, state: 'unknown', blockedReason: null, next: '業種の設定状況を確認できませんでした。' }
     : { ...step })
@@ -295,7 +295,7 @@ function friendAddStep(input: GettingStartedInput): StepResult {
  *
  * 「友だち追加時の配信のルールから始まる」＝ 友だち追加時の振り分けが指しているシナリオであること。
  * 公開シナリオがあっても、そこから始まらなければ順路としては終わっていない。
- * 段の番号はスタイルで変わる（標準は営業時間の段が前に入る）ので、文に番号を書かない。
+ * 段の番号はスタイルで変わるので、文に番号を書かない。
  */
 function scenarioStep(input: GettingStartedInput): StepResult {
   const active = input.scenarios.filter((s) => s.isActive)

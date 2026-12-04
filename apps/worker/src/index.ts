@@ -1,3 +1,4 @@
+import { photoSafetyRechecks } from './routes/photo-safety-rechecks.js';
 import { bookingStripeWebhook } from './routes/booking-stripe-webhook.js';
 import { escapeHtml as escapeHtmlAttribute } from './lib/html-escape.js';
 import { failureMessage } from './lib/failure-messages.js';
@@ -481,6 +482,7 @@ app.route('/', ecCommerce);
 app.route('/', ecOperations);
 app.route('/', nenCampaigns);
 app.route('/', nenPhotoOperations);
+app.route('/', photoSafetyRechecks);
 app.route('/', nenMembers);
 app.route('/', nenRanks);
 app.route('/', nenPets);

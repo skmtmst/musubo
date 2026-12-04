@@ -25,9 +25,8 @@ import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
 
 /*
- * 案件を作る・編集する窓（OfferFormModal）。app/affiliates/tabs.tsx から写した
- * （src/v8 は @/app を import できない）。決まり（受付期間・上限・数える期間）の欄は
- * offer-terms.tsx（同じく写し）を使う。動きは写し元と同じ。
+ * 案件を作成・編集するモーダル（OfferFormModal）。
+ * 受付期間・上限・数える期間の入力欄は offer-terms.tsx の共通部品を使う。
  */
 
 // ── Offer form modal ─────────────────────────────────────────────────────────
@@ -44,7 +43,7 @@ interface OfferFormProps {
 export default function OfferFormModal({ initial, accounts, tags, scenarios, onClose, onSaved }: OfferFormProps) {
   const saveErrors = useSaveFormErrors()
   const isEdit = Boolean(initial)
-  // R286: 読み上げの項目名。見えている項目名と入力欄を htmlFor・id で結ぶ。
+  // スクリーンリーダー向けに、見えている項目名と入力欄を htmlFor・id で結び付ける。
   const fieldId = useId()
   const nameId = `${fieldId}-name`
   const descriptionId = `${fieldId}-description`
@@ -76,8 +75,8 @@ export default function OfferFormModal({ initial, accounts, tags, scenarios, onC
     })
   }, [])
 
-  // 決まりの欄（#823）。編集では今の版で埋める。読み込めるまでは
-  // 差分に含めない（読み込めないまま保存して上限を消さないため）。
+  // 案件の決まり（受付期間・上限・数える期間）。編集時は現行版で初期化し、
+  // 読み込みが終わるまでは差分に含めない（未取得のまま保存して上限を消さないため）。
   const [terms, setTerms] = useState<OfferTermsFieldValues>(EMPTY_TERMS)
   const initialFields = useRef(JSON.stringify({ name, description, rewardAmount, rewardMiles, lineAccountId, tagId, scenarioId, isActive }))
   const initialTerms = useRef(JSON.stringify(EMPTY_TERMS))
@@ -96,7 +95,7 @@ export default function OfferFormModal({ initial, accounts, tags, scenarios, onC
   }
   const [termsBase, setTermsBase] = useState<ParsedOfferTerms | null>(null)
   const [termsLoaded, setTermsLoaded] = useState(!initial)
-  /* WEB207：決まりの読み込みが失敗したことを黙らない。読み直せる。 */
+  /* 決まりの読み込みに失敗した場合は明示的に通知し、再読込できるようにする。 */
   const [termsFailed, setTermsFailed] = useState(false)
   const [termsAttempt, setTermsAttempt] = useState(0)
 
@@ -145,11 +144,10 @@ export default function OfferFormModal({ initial, accounts, tags, scenarios, onC
     }
   }, [initial, termsAttempt])
 
-  // 選べるタグ・シナリオは「いま選んでいるLINEアカウントの有効なもの」だけに
-  // 絞る（#798）。別アカウントのものを選ばせると保存時にサーバーが止める。
-  // アカウント未選択のときは候補を出さない（先にアカウントを選ばせる）。
-  // 既存案件に古い不正参照が残っているときは、選択中の値だけ別枠で見せて
-  // 直せるようにする（黙って消すと保存のたびに参照が変わる）。
+  // 選べるタグ・シナリオは、選択中のLINEアカウントに属する有効なものだけに絞る
+  // （別アカウントのものを送ると保存時にサーバー側で拒否されるため）。
+  // アカウント未選択のときは候補を出さず先にアカウントを選ばせる。
+  // 既存案件に無効な参照が残っている場合は、勝手に消さず選択中の値だけ別枠で示して修正できるようにする。
   const accountTags = tags.filter(
     (t) => lineAccountId !== '' && t.lineAccountId === lineAccountId && (t.status ?? 'active') === 'active',
   )

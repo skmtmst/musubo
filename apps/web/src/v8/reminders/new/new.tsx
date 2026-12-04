@@ -74,8 +74,8 @@ export default function NewReminderV8() {
   /*
    * 最後に保存した版。続けて保存するときは、この版の上に基本設定を重ね、
    * 版IDと版時刻を送る。別の画面で先に保存されていたら 409 で止まり、
-   * 「違いを比べる／最新を読み込んで続ける」を出す（動きの点検 16 番）。
-   * 以前は保存の直前に最新を読み直して重ねていたので、相手の基本設定を黙って上書きしていた。
+   * 「違いを比べる／最新を読み込んで続ける」を出す。
+   * 保存直前に最新を自動取得して重ねると他者の変更を黙って上書きしてしまうため、この版を基準にする。
    */
   const [savedDraft, setSavedDraft] = useState<ReminderDraftVersion | null>(null)
   const accountScope = useRef({ accountId: selectedAccountId, generation: 0 })
@@ -177,7 +177,7 @@ export default function NewReminderV8() {
     setPendingFieldMatch(template.triggerType === 'friend_field' ? template.fieldNameMatch ?? null : null)
   }
 
-  // 起点カードを手で選び直したら、ひな形の適用を外す。
+  // 起点カードを手で変更したら、ひな形の適用を解除する。
   function handleChange(next: BasicsValue) {
     if (appliedTemplate && appliedTemplate.triggerType !== next.triggerType) setAppliedTemplateId(null)
     if (next.triggerType !== 'friend_field') setPendingFieldMatch(null)

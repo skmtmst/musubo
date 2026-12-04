@@ -358,3 +358,26 @@ it('独立した件数の取得を同時に開始し、進捗を返す', async (
   const body = await (await pending).json() as { data: { steps: Array<{ key: string; state: string }> } };
   expect(body.data.steps.find(step => step.key === 'attributes')?.state).toBe('done');
 });
+
+it('標準スタイルではテストメッセージの受領確認でも最初の1通を完了にする', async () => {
+  Object.assign(accountRows[0], { style: 'standard' });
+  db.hasFirstDeliveredMessage.mockResolvedValue(false);
+  const base = database();
+  const original = base.prepare.bind(base);
+  base.prepare = ((sql: string) => {
+    const statement = original(sql);
+    if (!sql.includes('FROM account_settings') && !sql.includes('WHERE id=? AND channel_id=?')) return statement;
+    const make = () => ({
+      bind: () => make(),
+      all: async () => ({ results: [] }),
+      run: async () => ({ meta: { changes: 0 } }),
+      first: async () => sql.includes('FROM account_settings')
+        ? { key: 'onboarding.first-message:staff-1', value: JSON.stringify({ attempt: { status: 'received', channelId: 'ch-1' } }) }
+        : { 1: 1 },
+    });
+    return make();
+  }) as typeof base.prepare;
+  const response = await makeApp().request('/api/getting-started?account_id=account-1&version=v8', {}, { DB: base });
+  const body = await response.json() as { data: { steps: Array<{ key: string; state: string }> } };
+  expect(body.data.steps.find(step => step.key === 'firstMessage')?.state).toBe('done');
+});

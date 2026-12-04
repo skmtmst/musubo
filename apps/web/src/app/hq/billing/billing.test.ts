@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import { readFileSync } from 'node:fs'
 import { createElement } from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -75,19 +74,12 @@ async function openInterval() {
   return { year, month }
 }
 
-/*
- * 並び・申込・ポータル・失敗の案内は billing-flow-react、いまのプランと「利用中」は v8/hq/billing.test.tsx、
- * 左下のメニューの「請求」は components/hq/sidebar-account-menu-react、上限の帯からの誘導は
- * components/hq/banners/limit-state-react が描いて見る。ここは戻してはいけない形の禁止の見張りだけを文字で残す。
- */
-const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8')
-const page = read('../../../v8/hq/billing.tsx')
-
-/** ★管理画面 36-2 / 36-2-A 課金プランの構造と実際の切り替え。 */
-describe('課金プラン（36-2）', () => {
-  it('カード番号を画面で受け取らず、「相談する」の行き止まりに戻さない', () => {
-    expect(page).not.toMatch(/card_number|cardNumber|cvc/i)
-    expect(page).not.toContain('相談する')
+/** 課金プランの構造と実際の切り替え。 */
+describe('課金プランの実動作', () => {
+  it('カード番号を画面で受け取らず、「相談する」の行き止まりを描画しない', async () => {
+    await openPage()
+    expect(document.body.querySelector('input[name*="card"], input[name*="cvc"], input[autocomplete="cc-number"]')).toBeNull()
+    expect(document.body.textContent).not.toContain('相談する')
   })
 
   it('Checkout から戻ったら4秒待ち、保存済みの表示を使わずに読み直す', async () => {

@@ -65,7 +65,7 @@ type Props = {
   nameError?: string | null
   chatBarTextError?: string | null
   /**
-   * N-161: 「最初に見せるページ・出す相手・全員既定」の入力を出すか。
+   * 「最初に見せるページ・出す相手・全員既定」の入力を出すか。
    * 統括ひな形（HQ）はこの3つを保存できないため、そこでは付けない。
    * 出したまま保存先に無いと、入力が黙って捨てられる。
    */
@@ -109,7 +109,7 @@ export default function RichMenuCreateForm({
   const patch = (next: Partial<RichMenuCreateValue>) => onChange({ ...value, ...next })
 
   /*
-   * N-161: 作成前はページに実IDがない。切替ボタンの行き先と既定ページは
+   * 初回保存まではページに実IDがない。切替ボタンの行き先と既定ページは
    * orderIndex（= ここでは文字列化した番号）で持ち、送信時に
    * actionData.targetPageIndex / defaultPageIndex へ写す。
    */
