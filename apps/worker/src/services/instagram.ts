@@ -1,3 +1,4 @@
+import { DEFAULT_TENANT_ID } from '@line-crm/shared';
 import { tracedFetch as fetch } from '@line-crm/shared/server';
 import { encryptCredential, decryptCredential } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
@@ -487,11 +488,12 @@ export async function instagramRefreshToken(
  *
  * Instagram直接ログイン方式の権限名で、Facebook ページ向けの `pages_*` は使わない。
  * 用途に入っていない権限を混ぜると認可画面そのものが断られるため、
- * 同時投稿に必要な2つだけを要求する。
+ * 同時投稿と DM に必要な権限を要求する。
  */
 export const INSTAGRAM_SCOPES = [
   'instagram_business_basic',
   'instagram_business_content_publish',
+  'instagram_business_manage_messages',
 ] as const;
 /**
  * 戻り先URLへ載せてよい権限名の許可一覧。
@@ -500,13 +502,47 @@ export const INSTAGRAM_SCOPES = [
  */
 export const INSTAGRAM_KNOWN_SCOPES = [
   ...INSTAGRAM_SCOPES,
-  'instagram_business_manage_messages',
   'instagram_business_manage_comments',
 ] as const;
 /** 同時投稿に必要な許可。足りない接続は画面で「認可が切れています」にして再接続へ誘導する。 */
 export const INSTAGRAM_PUBLISH_SCOPE = 'instagram_business_content_publish';
 export function instagramCanPublish(scopes: string): boolean {
   return scopes.split(',').includes(INSTAGRAM_PUBLISH_SCOPE);
+}
+export async function subscribeInstagramMessages(config: InstagramConfig, token: string, metaAppId?: string): Promise<{ echoSubscribed: boolean }> {
+  const path = 'me/subscribed_apps';
+  let fields: string[];
+  try {
+    const current = await instagramGraph<{ data: { id: string; subscribed_fields: string[] }[]; paging?: { next?: string } }>(
+      config, path, token, { fields: 'id,subscribed_fields' });
+    if (!Array.isArray(current.data)) throw new Error('invalid_subscription_list');
+    const own = current.data.find(app => app.id === config.appId || app.id === metaAppId);
+    if (own && !Array.isArray(own.subscribed_fields)) throw new Error('invalid_fields');
+    if (!own && current.paging?.next) throw new Error('subscription_list_incomplete');
+    fields = own?.subscribed_fields ?? [];
+    if (!fields.includes('messages')) {
+      const result = await instagramGraph<{ success: boolean }>(config, path, token, {
+        subscribed_fields: [...new Set([...fields, 'messages'])].join(','),
+      }, 'POST');
+      if (result.success !== true) throw new Error('subscription_rejected');
+      fields = [...fields, 'messages'];
+    }
+  } catch (error) {
+    throw new InstagramError('instagram_webhook_subscription_failed', 502, error instanceof InstagramError ? error.detail : undefined);
+  }
+  if (fields.includes('message_echoes')) return { echoSubscribed: true };
+  try {
+    const result = await instagramGraph<{ success: boolean }>(config, path, token, {
+      subscribed_fields: [...new Set([...fields, 'message_echoes'])].join(','),
+    }, 'POST');
+    return { echoSubscribed: result.success === true };
+  } catch {
+    return { echoSubscribed: false };
+  }
+}
+
+export function instagramCanMessage(scopes: string): boolean {
+  return scopes.split(',').includes('instagram_business_manage_messages');
 }
 /**
  * 写真つき投稿を Instagram へ出す（GB-4 の同時投稿）。
@@ -619,16 +655,87 @@ export async function verifyInstagramSignature(
   );
   return crypto.subtle.verify('HMAC', key, sig, new TextEncoder().encode(raw));
 }
+export const INSTAGRAM_RETENTION_REDACTED_ACTOR = 'redacted';
+export const INSTAGRAM_RETENTION_REDACTED_EVIDENCE = 'redacted_after_retention';
+
+const MINIMIZE_UNRESOLVED_WHERE = `
+  created_at < ?
+  AND status IN ('pending', 'unknown', 'not_sent_confirmed')
+  AND (
+    content <> ''
+    OR staff_id <> ?
+    OR meta_message_id IS NOT NULL
+    OR (status IN ('pending', 'unknown') AND (resolved_by_staff_id IS NOT NULL OR resolution_evidence IS NOT NULL))
+    OR (status = 'not_sent_confirmed' AND (resolved_by_staff_id <> ? OR resolution_evidence <> ?))
+  )
+`;
+
 export async function purgeInstagramTransientData(
   db: D1Database,
   now = new Date(),
 ): Promise<void> {
+  const nowIso = now.toISOString();
+  const cutoff = new Date(now.getTime() - 90 * 86400000).toISOString();
+  const minimizeParams = [
+    cutoff,
+    INSTAGRAM_RETENTION_REDACTED_ACTOR,
+    INSTAGRAM_RETENTION_REDACTED_ACTOR,
+    INSTAGRAM_RETENTION_REDACTED_EVIDENCE,
+  ] as const;
   await db.batch([
+    // 縮小と件数のみの匿名監査を同じ原子的バッチで実行し、監査失敗や途中停止で縮小だけ確定して監査が欠ける状態を防ぐ。
+    db
+      .prepare(
+        `INSERT INTO audit_events (
+           id, source_kind, source_id, tenant_id, line_account_id, category,
+           actor_principal_id, actor_role, action, target_kind, target_id, result,
+           before_json, after_json, reason, request_trace_id, ip_prefix, device_family,
+           risk_level, retention_class, created_at
+         )
+         SELECT
+           ?, NULL, NULL, ?, NULL, 'business',
+           'system:retention', NULL, 'instagram_outbound.retention_minimized', 'instagram_outbound_messages', NULL, 'success',
+           NULL,
+           json_object(
+             'minimizedCount', (SELECT COUNT(*) FROM instagram_outbound_messages WHERE ${MINIMIZE_UNRESOLVED_WHERE}),
+             'deletedSentCount', (SELECT COUNT(*) FROM instagram_outbound_messages WHERE created_at < ? AND status = 'sent')
+           ),
+           NULL, NULL, NULL, NULL,
+           'normal', 'security', ?
+         WHERE (SELECT COUNT(*) FROM instagram_outbound_messages WHERE ${MINIMIZE_UNRESOLVED_WHERE}) > 0`,
+      )
+      .bind(
+        crypto.randomUUID(),
+        DEFAULT_TENANT_ID,
+        ...minimizeParams,
+        cutoff,
+        nowIso,
+        ...minimizeParams,
+      ),
     db
       .prepare('DELETE FROM instagram_oauth_states WHERE expires_at<=?')
-      .bind(now.toISOString()),
+      .bind(nowIso),
     db
       .prepare('DELETE FROM instagram_messages WHERE created_at<?')
-      .bind(new Date(now.getTime() - 90 * 86400000).toISOString()),
+      .bind(cutoff),
+    // 結果不明の記録は再送防止に必要。送信済みだけ削除し、未解決は90日後に本文と自由記述を消して最小限へ縮める。
+    db.prepare("DELETE FROM instagram_outbound_messages WHERE created_at<? AND status='sent'").bind(cutoff),
+    db
+      .prepare(
+        `UPDATE instagram_outbound_messages
+            SET content = '',
+                staff_id = ?,
+                meta_message_id = NULL,
+                resolved_by_staff_id = CASE WHEN status = 'not_sent_confirmed' THEN ? ELSE NULL END,
+                resolution_evidence = CASE WHEN status = 'not_sent_confirmed' THEN ? ELSE NULL END
+          WHERE ${MINIMIZE_UNRESOLVED_WHERE}`,
+      )
+      .bind(
+        INSTAGRAM_RETENTION_REDACTED_ACTOR,
+        INSTAGRAM_RETENTION_REDACTED_ACTOR,
+        INSTAGRAM_RETENTION_REDACTED_EVIDENCE,
+        ...minimizeParams,
+      ),
+    db.prepare('DELETE FROM instagram_inbox_reads WHERE last_read_at<?').bind(cutoff),
   ]);
 }

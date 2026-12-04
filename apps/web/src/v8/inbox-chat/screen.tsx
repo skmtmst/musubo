@@ -12,7 +12,7 @@ import Button from '@/components/shared/button';
 import { SaveErrorScope,useSaveFormErrors } from '@/components/shared/save-form-errors';
 import { InboxPage } from '@/components/templates/inbox-page';
 import { useAccount } from '@/contexts/account-context';
-import { api,fetchApi,type ChatDetailMessage } from '@/lib/api';
+import { api,fetchApi,type ChatDetailMessage,type ChatListItem } from '@/lib/api';
 import { IdempotencyKeyStore } from '@/lib/idempotency-key-store';
 import { useStaffRole } from '@/lib/staff-role';
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog';
@@ -20,17 +20,21 @@ import { useSamePageUrl } from '@/lib/use-same-page-url';
 import { useInsertTokenNames } from '@/lib/use-insert-token-names';
 import { useInboxAi } from '@/v8/ai-reply/public/inbox-ai/index'
 import { useRouter,useSearchParams } from 'next/navigation';
-import { Suspense,useEffect,useRef,useState } from 'react';
+import { Suspense,useCallback,useEffect,useRef,useState } from 'react';
 import { InboxSort,jstDatetimeLocalToIso,MESSAGE_MAX_LENGTH,SAVED_VIEW_URL_KEY,StatusFilter,inboxSortFromParam,resolveInboxChannel,statusFilters,type OldestAttentionTarget } from './inbox-model';
 
 import InboxConversation from './inbox-conversation-view';
+import { EMAIL_SOURCE_URL_KEY, emailKey, type EmailRef } from './email-sources';
 import InboxCustomerPanel from './inbox-customer-panel';
 import InboxList from './inbox-list-view';
+import InstagramConversation from './instagram-conversation';
+import InstagramCustomerInfo from './instagram-customer-info';
 import { useInboxChannelTabs } from './inbox-channel-tabs';
 import { savedViewFailureMessage } from './saved-view-failure';
 import { useInboxActions } from './use-inbox-actions';
 import { useInboxConversation } from './use-inbox-conversation';
 import { useInboxDraft } from './use-inbox-draft';
+import { useInboxEmails } from './use-inbox-emails';
 import { useInboxLists } from './use-inbox-lists';
 import { useInboxSavedViews } from './use-inbox-saved-views';
 import { useInboxSchedule } from './use-inbox-schedule';
@@ -38,6 +42,7 @@ import { useInboxScroll } from './use-inbox-scroll';
 import { useInboxSearch } from './use-inbox-search';
 import { useInboxSend } from './use-inbox-send';
 import { useInboxStats } from './use-inbox-stats';
+import { useInstagramThread } from './use-instagram-thread';
 import { useInboxSubscription } from './use-inbox-subscription';
 
 import { useInboxDeepLink } from './use-inbox-deep-link';
@@ -47,7 +52,7 @@ const CHAT_PAGE_SIZE = 200
 const EMAIL_PAGE_SIZE = 200
 const CHAT_MESSAGE_PAGE_SIZE = 100
 
-function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line' | 'email'; emailInboxEnabled: boolean }) {
+function ChatsPageInner({ channel, emailInboxEnabled, sharedEmailEnabled, storeEmailAccountId }: { channel: 'all' | 'line' | 'email'; emailInboxEnabled: boolean; sharedEmailEnabled: boolean; storeEmailAccountId: string | null }) {
 
   const saveErrors = useSaveFormErrors()
 
@@ -62,13 +67,32 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
   const channelTabs = useInboxChannelTabs()
   const unconfiguredChannel = channelTabs.unconfiguredChannel
 
-  // 中央ペインで開いているメール。LINEのトークと排他。
-  const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null)
-  // 切替直後の1描画でも、前のアカウントで開いたメールを表示しない。
-  const visibleThreadId = !unconfiguredChannel && emailInboxEnabled && channel !== 'line' ? selectedThreadId : null
+  const socialChannel: 'all' | 'line' | 'instagram' = params.get('channel') === 'instagram' ? 'instagram' : channel === 'line' ? 'line' : 'all'
+
+  /*
+   * 中央ペインで開いているメール。LINEのトークと排他。経路（共通／店舗）と会話IDの組で持ち、
+   * 選んだときのアカウントに結ぶ。切替直後の1描画でも、前のアカウントや、つながっていない経路の会話を出さない。
+   */
+  const emailAccountScope = selectedAccountId ?? ''
+  const [selectedEmailState, setSelectedEmailState] = useState<{ ref: EmailRef; scope: string } | null>(null)
+  const selectedEmail = selectedEmailState?.scope === emailAccountScope ? selectedEmailState.ref : null
+  const setSelectedEmail = useCallback((ref: EmailRef | null) => {
+    setSelectedEmailState(ref ? { ref, scope: emailAccountScope } : null)
+  }, [emailAccountScope])
+  const visibleEmail = !unconfiguredChannel && selectedEmail && channel !== 'line' && socialChannel !== 'instagram'
+    && (selectedEmail.source === 'store' ? Boolean(storeEmailAccountId) : sharedEmailEnabled)
+    ? selectedEmail : null
 
   const [selectedChatId, setSelectedChatId] = useState<string | null>(null)
-  const visibleChatId = unconfiguredChannel || channel === 'email' ? null : selectedChatId
+  const visibleChatId = unconfiguredChannel || channel === 'email' || socialChannel === 'instagram' ? null : selectedChatId
+  // 開いている Instagram の会話。LINE のトーク・メールと排他。
+  const [selectedInstagram, setSelectedInstagram] = useState<ChatListItem | null>(null)
+  // 店舗を切り替えた直後の1描画でも、前の店舗の会話を出さない（全店舗を見ている時は店舗を問わない）。
+  const instagramInAccount = selectedInstagram && (!selectedAccountId || selectedInstagram.lineAccountId === selectedAccountId) ? selectedInstagram : null
+  const visibleInstagram = unconfiguredChannel || channel === 'email' || socialChannel === 'line' ? null : instagramInAccount
+  useEffect(() => { setSelectedInstagram(null) }, [selectedAccountId])
+  // URL の指定などで LINE・メールが開いたら、Instagram の会話は閉じる。
+  useEffect(() => { if (selectedChatId || selectedEmail) setSelectedInstagram(null) }, [selectedChatId, selectedEmail])
 
   /*
    * URLの `?status=` で絞り込み済みの受信箱を開けるようにする（IDEA-01）。
@@ -96,6 +120,12 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
   const [quickFilter, setQuickFilter] = useState<'all' | 'reply' | 'overdue'>('all')
 
   const [assigneeFilter, setAssigneeFilter] = useState('all')
+  // Instagram の会話には対応状況・担当が無い。Instagram のタブへ入ったら、その2つの絞り込みは外す（0件に見せない）。
+  useEffect(() => {
+    if (socialChannel !== 'instagram') return
+    setStatusFilter('all')
+    setAssigneeFilter('all')
+  }, [socialChannel])
 
   const [filterOpen, setFilterOpen] = useState(false)
 
@@ -237,10 +267,6 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
   const {
     chats,
     setChats,
-    emailItems,
-    setEmailItems,
-    emailError,
-    emailLoading,
     debouncedNameQuery,
     setDebouncedNameQuery,
     statusFilterRef,
@@ -253,34 +279,66 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
     overdueTotal,
     setSlaReload,
     listFilterKey,
-    emailFilterKey,
     chatListCompletedKey,
-    emailListCompletedKey,
-    loadingMoreEmails,
-    hasMoreEmails,
-    loadEmails,
     loadChats,
     loadMoreChats,
     loadChatsQuietly,
   } = useInboxLists({
     CHAT_PAGE_SIZE,
-    EMAIL_PAGE_SIZE,
     nameQuery,
     selectedAccountId,
-    emailInboxEnabled: emailInboxEnabled && channel !== 'line',
     statusFilter,
     assigneeFilter,
     unreadOnly,
     quickFilter,
+    socialChannel,
     sort: sortOrder,
     setError,
+  })
+
+  /*
+   * 開いている Instagram の会話は、一覧の今の行で見る。選んだ時の写しのままだと、
+   * 一覧の定期更新で届いた新着（最終受信の時刻）が会話へ伝わらず、期限切れのまま読み直さない。
+   */
+  const liveInstagram = visibleInstagram
+    ? chats.find((chat) => chat.id === visibleInstagram.id && chat.channel === 'instagram') ?? visibleInstagram
+    : null
+
+  // 開いている Instagram の会話の読み書き。中央の会話と右の欄が同じ値を見る。
+  const instagramThread = useInstagramThread(liveInstagram, staffRole, () => { void loadChatsQuietly() })
+  /* メールは共通と店舗を、LINE と同じ条件で経路ごとに読む。件数の口も同じ条件で数える。 */
+  const {
+    emailItems,
+    allEmailItems,
+    emailLoaded,
+    emailLoading,
+    hasMoreEmails,
+    loadingMoreEmails,
+    shownEmailSources,
+    failedEmailSources,
+    loadMoreEmails,
+    retryEmails,
+    markEmailRead,
+    findEmail,
+  } = useInboxEmails({
+    selectedAccountId,
+    enabled: channel !== 'line' && socialChannel === 'all',
+    sharedEnabled: sharedEmailEnabled,
+    storeAccountId: storeEmailAccountId,
+    statusFilter,
+    nameQuery: debouncedNameQuery,
+    assigneeFilter,
+    unreadOnly,
+    quickFilter,
+    sort: sortOrder,
+    pageSize: EMAIL_PAGE_SIZE,
   })
 
   // 入力からdebounce反映までを「0件」と断定しない。古い条件の結果が一瞬見えるため。
   const nameQueryPending = nameQuery.trim() !== debouncedNameQuery
 
   const currentFilterNotLoaded = (channel !== 'email' && chatListCompletedKey !== listFilterKey)
-    || (channel !== 'line' && emailListCompletedKey !== emailFilterKey)
+    || (channel !== 'line' && !emailLoaded)
 
   const inboxListLoading = nameQueryPending
     || currentFilterNotLoaded
@@ -288,7 +346,7 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
   const inboxListRefreshing = !inboxListLoading && ((channel !== 'email' && loading) || (channel !== 'line' && emailLoading))
 
   const inboxListFailed = (channel !== 'email' && chatListFailed)
-    || (channel !== 'line' && Boolean(emailError))
+    || (channel !== 'line' && failedEmailSources.length > 0)
 
   const {
     scheduledSends,
@@ -359,6 +417,7 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
     assigneeFilter,
     unreadOnly,
     channel,
+    socialChannel,
   })
 
   const {
@@ -467,17 +526,19 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
   }
   const { inlineInfoPanel, narrowDesktop, panesRef, showFriendInfo, setShowFriendInfo, customerPanelRef } = useInboxPanel()
   const [narrowList, setNarrowList] = useState(true)
-  const previousSelection = useRef({ account: selectedAccountId, chat: selectedChatId, thread: selectedThreadId })
+  const selectedEmailKey = selectedEmail ? emailKey(selectedEmail) : null
+  const previousSelection = useRef({ account: selectedAccountId, chat: selectedChatId, email: selectedEmailKey, instagram: selectedInstagram?.id ?? null })
   const narrowFocus = useRef<'back' | 'row' | null>(null)
   const narrowBackRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     const previous = previousSelection.current
-    previousSelection.current = { account: selectedAccountId, chat: selectedChatId, thread: selectedThreadId }
+    const instagramId = selectedInstagram?.id ?? null
+    previousSelection.current = { account: selectedAccountId, chat: selectedChatId, email: selectedEmailKey, instagram: instagramId }
     if (previous.account !== selectedAccountId) setNarrowList(true)
-    else if (previous.chat !== selectedChatId || previous.thread !== selectedThreadId) {
-      setNarrowList(!(selectedChatId || selectedThreadId))
+    else if (previous.chat !== selectedChatId || previous.email !== selectedEmailKey || previous.instagram !== instagramId) {
+      setNarrowList(!(selectedChatId || selectedEmailKey || instagramId))
     }
-  }, [selectedAccountId, selectedChatId, selectedThreadId])
+  }, [selectedAccountId, selectedChatId, selectedEmailKey, selectedInstagram])
   const {
     deepLinkNotice,
     setDeepLinkNotice,
@@ -487,16 +548,17 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
   } = useInboxDeepLink({
     params,
     setSelectedChatId,
-    setSelectedThreadId,
+    setSelectedEmail,
     accountsLoading,
-    emailInboxEnabled,
+    sharedEmailEnabled,
+    storeEmailEnabled: Boolean(storeEmailAccountId),
     selectedAccountId,
     router,
     channel,
     savedViewParam,
   })
 
-  const narrowMode = narrowDesktop ? (deepLinkNotice ? 'detail' : narrowList || !(visibleChatId || visibleThreadId) ? 'list' : 'detail') : undefined
+  const narrowMode = narrowDesktop ? (deepLinkNotice ? 'detail' : narrowList || !(visibleChatId || visibleEmail || visibleInstagram) ? 'list' : 'detail') : undefined
   useEffect(() => {
     if (!narrowMode) narrowFocus.current = null
     if (narrowMode === 'detail' && narrowFocus.current === 'back') {
@@ -515,6 +577,7 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
     query.delete('friend')
     query.delete('friendId')
     query.delete('thread')
+    query.delete(EMAIL_SOURCE_URL_KEY)
     const suffix = query.toString()
     router.replace(suffix ? `/chats?${suffix}` : '/chats')
   }
@@ -528,6 +591,15 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
     deepLinkRequestIdRef.current += 1
     deepLinkIdRef.current = null
     setDeepLinkNotice('')
+    const selected = chats.find(chat => chat.id === chatId)
+    if (selected?.channel === 'instagram') {
+      setSelectedChatId(null)
+      setSelectedEmail(null)
+      setSelectedInstagram(selected)
+      clearConversationParams()
+      return
+    }
+    setSelectedInstagram(null)
     setSelectedChatId(chatId)
     // friend パラメータは消すが、一覧条件の savedView は維持する。
     clearConversationParams()
@@ -543,12 +615,12 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
      * 右ペインはメール選択を優先して描画するため、LINE会話を選んだときに
      * クリアしないとメール表示が残り続ける（メール側も逆にLINE選択をクリアして対称にする）。
      */
-    setSelectedThreadId(null)
+    setSelectedEmail(null)
     // 下書きは会話ごとの預かりで管理しているため、ここで消さず切替時の退避・復元に任せる。
   }
 
-  // メールの行（一覧）と中央の行き先で共用する開き方。
-  const handleSelectEmail = (threadId: string) => {
+  // メールの行（一覧）と中央の行き先で共用する開き方。既読はそのメールが届いた経路の口へだけ知らせる。
+  const handleSelectEmail = (ref: EmailRef) => {
     setNarrowList(false)
     if (narrowDesktop) { if (narrowMode === 'list') narrowFocus.current = 'back'; setShowFriendInfo(true) }
     // LINEの選択をクリアする。両方開いていると中央に表示対象が定まらないため。
@@ -557,14 +629,19 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
     deepLinkIdRef.current = null
     setDeepLinkNotice('')
     setSelectedChatId(null)
-    setSelectedThreadId(threadId)
+    setSelectedInstagram(null)
+    setSelectedEmail(ref)
     clearConversationParams()
-    setEmailItems((prev) => prev.map((email) => (
-      email.threadId === threadId ? { ...email, isUnread: false } : email
-    )))
-    void fetchApi(`/api/support/email/threads/${encodeURIComponent(threadId)}/read`, {
-      method: 'POST',
-    }).catch(() => undefined)
+    if (staffRole === null || staffRole === 'viewer') return
+    if (ref.source === 'store') {
+      // 店舗のメールは店舗の口だけ。つながっていない間は共通の口へ回さない。
+      if (!storeEmailAccountId) return
+      markEmailRead(ref)
+      void api.accountEmail.markRead(storeEmailAccountId, ref.threadId).catch(() => undefined)
+      return
+    }
+    markEmailRead(ref)
+    void fetchApi(`/api/support/email/threads/${encodeURIComponent(ref.threadId)}/read`, { method: 'POST' }).catch(() => undefined)
   }
 
   // 未選択の中央の「いちばん古い会話を開く」（ID27）。一覧の行を押した時と同じ開き方。
@@ -573,7 +650,7 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
       handleSelectChat(target.id)
       return
     }
-    handleSelectEmail(target.threadId)
+    handleSelectEmail({ source: target.source, threadId: target.threadId })
   }
 
   const {
@@ -767,7 +844,7 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
     detailAccountRef.current = selectedAccountId
     detailRequestIdRef.current += 1
     setSelectedChatId(null)
-    setSelectedThreadId(null)
+    setSelectedEmailState(null)
     setChatDetail(null)
     setDetailLoading(false)
     setAttentionSaving(false)
@@ -816,23 +893,29 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
       {savedViewNotice ? <Notice tone="info" message={savedViewNotice} /> : null}
       <InboxPage elementRef={panesRef} boardId="eovoG" composed narrowMode={narrowMode} narrowBack={<Button ref={narrowBackRef} onClick={() => { narrowFocus.current = 'row'; if (deepLinkNotice) clearDeepLink(); setNarrowList(true) }}>‹ 一覧を表示</Button>}>
         <InboxList {...{
-          unreadOnly, selectedChatId: visibleChatId, selectedThreadId: visibleThreadId, setFilterOpen, filterOpen, setSavedViewsOpen,
+          unreadOnly, selectedChatId: visibleInstagram?.id ?? visibleChatId, selectedEmail: visibleEmail, setFilterOpen, filterOpen, setSavedViewsOpen,
           setSavedViewError, savedViewsOpen, savedViews, applySavedView, operatorNames, setSavedViewMenuId,
           savedViewMenuId, selectedAccountId, loadSavedViews, setSavedViewSuccess, setSaveDialogOpen,
           savedViewError, setSlaReload, slaEnabled, overdueTotal, quickFilter, setQuickFilter,
           dropSavedViewParam, quickCountsNow, saveDialogOpen, statusFilter, assigneeFilter, operators,
           savingView, setSavedViewName, createSavedView, showTemplatePicker, setStatusFilter,
-          setAssigneeFilter, setUnreadOnly, channel, emailInboxEnabled, router, nameQuery, setNameQuery, assigneeUnreadStatus,
+          setAssigneeFilter, setUnreadOnly, channel, socialChannel, emailInboxEnabled, router, nameQuery, setNameQuery, assigneeUnreadStatus,
           assigneeUnread, listScrollRef,
-          emailError, loadEmails, chatListFailed, loadChats, emailItems, chats,
+          shownEmailSources, failedEmailSources, retryEmails, chatListFailed, loadChats, emailItems, chats,
           handleSelectChat, handleSelectEmail, inboxListLoading, inboxListRefreshing, hasMoreChats, hasMoreEmails, inboxListFailed, hasInboxFilters,
-          clearInboxFilters, loadingMore, loadMoreChats, loadingMoreEmails, sortOrder, setSortOrder,
+          clearInboxFilters, loadingMore, loadMoreChats, loadMoreEmails, loadingMoreEmails, sortOrder, setSortOrder,
           channelTabs, unconfiguredChannel, narrowDesktop, staffRole,
         }} />
 
-        <InboxConversation {...{
-          operators, selectedChatId: visibleChatId, selectedThreadId: visibleThreadId, setSelectedThreadId, showFriendInfo, setShowFriendInfo,
-          loadEmails, deepLinkNotice, clearDeepLink, detailLoading, chatDetail, setSelectedChatId,
+        {liveInstagram ? <InstagramConversation
+          key={liveInstagram.id}
+          chat={liveInstagram}
+          thread={instagramThread}
+          panel={{ open: showFriendInfo, onToggle: () => setShowFriendInfo((current) => !current) }}
+          onBack={() => setSelectedInstagram(null)}
+        /> : <InboxConversation {...{
+          operators, selectedChatId: visibleChatId, selectedEmail: visibleEmail, storeEmailAccountId, setSelectedEmail, showFriendInfo, setShowFriendInfo,
+          deepLinkNotice, clearDeepLink, detailLoading, chatDetail, setSelectedChatId,
           attentionSaving, handleAttentionUpdate, handleOperatorUpdate, handleStatusUpdate, chatSearch,
           openChatSearch, inboxAi, selectedAccountId, chatSearchFocusSeq, chatSearchFilling, messagesScrollRef,
           messagesHasMore, loadingOlderMessages, loadOlderMessages, chatSearchTarget, setQuotedMessage,
@@ -847,20 +930,24 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
           showSchedulePanel, scheduledSends, handleSendMessage, scheduleInput, setScheduleInput,
           handleScheduleSend, error, scheduledSendsFailed, loadScheduledSends, handleReschedule,
           handleCancelScheduled, showTemplatePicker, setPendingPack, pendingPack, handleSendPack,
-          imagePreviewOpen, sendError, pendingMessages, quickCountsNow, statusCountsNow, slaEnabled,
-          overdueTotal, chats, emailItems, hasMoreChats, hasMoreEmails, onOpenAttentionTarget: openAttentionTarget,
+          imagePreviewOpen, sendError, pendingMessages, slaEnabled, chats, emailItems: allEmailItems, hasMoreChats, hasMoreEmails, onOpenAttentionTarget: openAttentionTarget,
+          // 未選択の中央の件数は LINE の対応状況・期限の数。Instagram のタブでは出さない（別の媒体の数を混ぜない）。
+          quickCountsNow: socialChannel === 'instagram' ? null : quickCountsNow,
+          statusCountsNow: socialChannel === 'instagram' ? null : statusCountsNow,
+          overdueTotal: socialChannel === 'instagram' ? null : overdueTotal,
           unconfiguredChannel, onOpenChannelSettings: (href: string) => router.push(href),
-        }} />
+        }} />}
 
         <InboxCustomerPanel
+          instagramContent={liveInstagram ? <InstagramCustomerInfo chat={liveInstagram} thread={instagramThread} /> : null}
           lineContent={lineContent}
           showFriendInfo={showFriendInfo}
           selectedChatId={visibleChatId}
-          selectedThreadId={visibleThreadId}
+          selectedEmail={visibleEmail}
+          selectedEmailItem={findEmail(visibleEmail)}
           wideInfoPanel={inlineInfoPanel}
           setShowFriendInfo={setShowFriendInfo}
           customerPanelRef={customerPanelRef}
-          emailItems={emailItems}
 
         />
       </InboxPage>
@@ -871,8 +958,13 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
 function ChatsPageHost() {
   const params = useSearchParams()
   const { selectedAccountId, selectedAccount, loading } = useAccount()
-  // 既存アカウントはこれまでどおり。新規アカウントはメール接続が未設計なのでLINEだけ。
-  const emailInboxEnabled = !loading && (!selectedAccountId || selectedAccount?.emailInboxEnabled === true)
+  /*
+   * 共通（既存の共通窓口）と店舗（このアカウントの転送用アドレス）は別々の設定。両方が有効なら両方を出す。
+   * 共通は共通を出すアカウント（アカウントを選んでいない時は従来どおり）だけ。新規アカウントには出さない。
+   */
+  const sharedEmailEnabled = !loading && (!selectedAccountId || selectedAccount?.emailInboxEnabled === true)
+  const storeEmailAccountId = !loading && selectedAccount?.accountEmailInboxEnabled ? selectedAccountId : null
+  const emailInboxEnabled = sharedEmailEnabled || Boolean(storeEmailAccountId)
   const channel = resolveInboxChannel(params.get('channel'), emailInboxEnabled)
 
   return (
@@ -884,7 +976,7 @@ function ChatsPageHost() {
         2か所で探すことになっていた。設計 `V2 2-1 受信箱` の一覧も
         「✉ 定期便の解約について」のように1本に混ざっている。
       */}
-      <ChatsPageInner channel={channel} emailInboxEnabled={emailInboxEnabled} />
+      <ChatsPageInner channel={channel} emailInboxEnabled={emailInboxEnabled} sharedEmailEnabled={sharedEmailEnabled} storeEmailAccountId={storeEmailAccountId} />
 
     </div>
   )

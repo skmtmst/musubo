@@ -9,16 +9,20 @@ import Notice from './notice'
  * 会話とメールが両方失敗しても、知らせとボタンは1つにまとめる（押せば失敗した物を全部読み直す）。
  * 知らせには「何が読めて何が読めないか」を書く。読めた方の一覧はそのまま使える。
  */
+export type InboxListChannel = 'all' | 'line' | 'instagram' | 'email'
+
 export function InboxListEmpty({
   filtered,
   onClear,
   channel = 'all',
   unconfigured = false,
+  description: suppliedDescription,
 }: {
   filtered: boolean
   onClear: () => void
-  channel?: 'all' | 'line' | 'instagram' | 'email'
+  channel?: InboxListChannel
   unconfigured?: boolean
+  description?: string
 }) {
   const icon = filtered
     ? <MessageCircle aria-hidden="true" size={20} />
@@ -34,7 +38,7 @@ export function InboxListEmpty({
       : unconfigured && channel === 'email'
         ? 'メールはまだ設定されていません'
         : 'まだ会話がありません'
-  const description = filtered
+  const description = suppliedDescription ?? (filtered
     ? '条件を変えるか、絞り込みを外してください。'
     : unconfigured && channel === 'instagram'
       ? 'Instagram をつなぐと、DM がここに届きます。'
@@ -42,7 +46,7 @@ export function InboxListEmpty({
         ? 'メールを設定すると、問い合わせメールがここに届きます。'
         : channel === 'email'
           ? 'メールが届くとここに出ます。'
-          : 'LINE で話しかけられるとここに出ます。'
+          : channel === 'instagram' ? 'Instagram の DM が届くとここに出ます。' : 'LINE で話しかけられるとここに出ます。')
   return (
     <div data-inbox-list-state={filtered ? 'filtered-empty' : 'empty'}>
       <ListState
@@ -57,8 +61,8 @@ export function InboxListEmpty({
   )
 }
 
-export type InboxSource = 'line' | 'email'
-const SOURCE_NAME: Record<InboxSource, string> = { line: 'LINE の会話', email: 'メール' }
+export type InboxSource = 'line' | 'instagram' | 'email' | 'shared-email' | 'store-email'
+const SOURCE_NAME: Record<InboxSource, string> = { line: 'LINE の会話', instagram: 'Instagram の会話', email: 'メール', 'shared-email': '共通メール', 'store-email': '店舗メール' }
 
 /** 読めなかった物と、読めている物を 1 つの文にする。 */
 export function inboxFailureText(failed: readonly InboxSource[], shown: readonly InboxSource[]): string | null {

@@ -3,11 +3,12 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { LIST_REQUEST_TIMEOUT_MS } from '@/lib/request-timeout'
 import { useInboxLists } from './use-inbox-lists'
+import { useInboxEmails } from './use-inbox-emails'
 
 const fx = vi.hoisted(() => ({ list: vi.fn(), routing: vi.fn(), overdue: vi.fn(), fetchApi: vi.fn() }))
 vi.mock('@/lib/api', () => ({ api: { chats: { list: fx.list } }, fetchApi: fx.fetchApi }))
 vi.mock('@/lib/api/helpers/gap1', () => ({ inboxRoutingApi: { get: fx.routing, listByDeadline: fx.overdue } }))
-const options: Parameters<typeof useInboxLists>[0] = { CHAT_PAGE_SIZE: 200, EMAIL_PAGE_SIZE: 30, nameQuery: '', selectedAccountId: 'a', emailInboxEnabled: false, statusFilter: 'all' as const, assigneeFilter: 'all', unreadOnly: false, quickFilter: 'all' as const, sort: 'unread_first' as const, setError: vi.fn() }
+const options: Parameters<typeof useInboxLists>[0] = { CHAT_PAGE_SIZE: 200, nameQuery: '', selectedAccountId: 'a', statusFilter: 'all' as const, assigneeFilter: 'all', unreadOnly: false, quickFilter: 'all' as const, sort: 'unread_first' as const, setError: vi.fn() }
 const sampleChat = { id: 'chat-1' } as never
 const sampleEmail = { id: 'mail-1' } as never
 beforeEach(() => {
@@ -81,11 +82,15 @@ it.each([
 ])('sort=$sort quickFilter=$quickFilter で期限設定が有効になってもメール一覧を二重に取らない', async ({ sort, quickFilter }) => {
   let resolve!: (value: unknown) => void
   fx.routing.mockReturnValue(new Promise(r => { resolve = r }))
-  const { result } = renderHook(() => useInboxLists({ ...options, emailInboxEnabled: true, sort, quickFilter }))
-  await waitFor(() => expect(result.current.emailItems).toHaveLength(1))
+  const { result } = renderHook(() => {
+    const chats = useInboxLists({ ...options, sort, quickFilter })
+    const emails = useInboxEmails({ selectedAccountId: 'a', enabled: true, sharedEnabled: true, storeAccountId: null, statusFilter: 'all', nameQuery: '', assigneeFilter: 'all', unreadOnly: false, quickFilter, sort, pageSize: 30 })
+    return { chats, emails }
+  })
+  await waitFor(() => expect(result.current.emails.allEmailItems).toHaveLength(1))
   expect(fx.fetchApi).toHaveBeenCalledTimes(1)
   await act(async () => resolve({ data: { enabled: true } }))
-  await waitFor(() => expect(result.current.chats).toHaveLength(1))
+  await waitFor(() => expect(result.current.chats.chats).toHaveLength(1))
   expect(fx.fetchApi).toHaveBeenCalledTimes(1)
-  expect(result.current.emailListCompletedKey).toBe(result.current.emailFilterKey)
+  expect(result.current.emails.emailLoaded).toBe(true)
 })

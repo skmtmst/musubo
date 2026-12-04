@@ -43,6 +43,7 @@ const fixture = vi.hoisted(() => {
     igStart: vi.fn(),
     igDisconnect: vi.fn(),
     igRefresh: vi.fn(),
+    pageTitle: vi.fn(),
     snsPorts: vi.fn(),
     snsSetPrimary: vi.fn(),
     ApiError: MockApiError,
@@ -98,10 +99,11 @@ vi.mock('@/lib/line-accounts-cache', () => ({ loadLineAccounts: vi.fn(async () =
 vi.mock('@/lib/staff-role', () => ({
   useStaffRole: () => fixture.role.value,
   canManageRole: (role: string | null) => role === 'owner' || role === 'admin',
+  canAdministerRole: (role: string | null) => role === 'owner' || role === 'admin',
 }))
 
 vi.mock('@/components/shell/page-chrome', () => ({
-  usePageTitle: () => {},
+  usePageTitle: (title: string) => { fixture.pageTitle(title) },
   usePageCrumbs: () => {},
   useHideSettingsNav: () => { throw new Error('SNS連携では設定メニューを隠さない') },
 }))
@@ -242,6 +244,7 @@ it('設定の中のメニューを白い板の中（題の下の左）に置く'
   setup('disconnected')
   await igCard().findByText('未接続')
   expectInlineSettingsNav()
+  expect(fixture.pageTitle).toHaveBeenCalledWith('メール・SNS連携')
 })
 
 describe('Instagram のカード（★v7 F1・F2・F7・F8）', () => {
@@ -451,6 +454,15 @@ describe('Instagram のカード（★v7 F1・F2・F7・F8）', () => {
     returnInstagramResult('failed', ATTEMPT_ID, 'instagram_publish_not_granted')
     expect(await screen.findByText('Instagramで投稿の権限を許可してから、もう一度接続してください。')).toBeTruthy()
     expect(igCard().getByRole('button', { name: '接続する', exact: true }).hasAttribute('disabled')).toBe(false)
+  })
+
+  it('別タブでDM受信設定が失敗すると元の画面に理由を出す', async () => {
+    setup('disconnected')
+    fireEvent.click(await igCard().findByRole('button', { name: '接続する', exact: true }))
+    await confirmInstagramGuide()
+    await waitFor(() => expect(instagramTab.location.replace).toHaveBeenCalled())
+    returnInstagramResult('failed', ATTEMPT_ID, 'instagram_webhook_subscription_failed')
+    expect(await screen.findByText('DM を受け取る設定ができませんでした。少し時間をおいて、もう一度つないでください。')).toBeTruthy()
   })
 
   it('別タブを開けないときは認可を開始せず、理由を示す', async () => {
@@ -1085,31 +1097,19 @@ describe('Instagram のログインから戻ったときの帯', () => {
     fixture.search.value = 'instagram=failed&instagram_code=instagram_business_account_required&instagram_detail=GET+v21.0%2Fme%2Faccounts+status%3D400&instagram_scopes=pages_show_list&instagram_pages=1%2F0%2F1'
     setup('disconnected')
 
-    expect(await screen.findByText('Instagram とつなげませんでした。ビジネスアカウント（またはクリエイターアカウント）でログインして、もう一度お試しください。')).toBeTruthy()
+    expect(await screen.findByText('個人のアカウントはつなげません。Instagram アプリでプロアカウントに切り替えてから、もう一度つないでください。')).toBeTruthy()
     expect(screen.queryByText(/instagram_business_account_required/)).toBeNull()
     expect(screen.queryByText(/status=400/)).toBeNull()
   })
 })
 
 describe('メール・SNS連携の題名とメールの枠', () => {
-  it('題を「メール・SNS連携」にし、メールの枠から準備中の窓を開ける', async () => {
+  it('題を「メール・SNS連携」にし、メール連携の枠を表示する', () => {
     fixture.role.value = 'owner'
     setup('disconnected')
     expect(screen.getByRole('heading', { name: 'メール・SNS連携' })).toBeTruthy()
-    const emailCard = within(screen.getByRole('region', { name: 'メール' }))
-    expect(emailCard.getByText('準備中')).toBeTruthy()
-    fireEvent.click(emailCard.getByRole('button', { name: 'メールをつなぐ' }))
-    expect(await screen.findByRole('dialog', { name: '現在準備中です' })).toBeTruthy()
-    expect(screen.getByText(/「メール連携」は、いま準備をしています/)).toBeTruthy()
-  })
-
-  it('閲覧のみの人はメールをつなぐボタンを隠さず理由を添えて押せない形で出す', async () => {
-    fixture.role.value = 'viewer'
-    setup('disconnected')
-    const emailCard = within(screen.getByRole('region', { name: 'メール' }))
-    const connect = emailCard.getByRole('button', { name: 'メールをつなぐ' })
-    expect(connect.getAttribute('aria-disabled')).toBe('true')
-    expect(emailCard.getByText(LOCKED_REASON)).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'メール' })).toBeTruthy()
+    expect(screen.queryByText('準備中')).toBeNull()
   })
 })
 

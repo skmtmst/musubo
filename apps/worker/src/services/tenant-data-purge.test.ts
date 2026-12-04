@@ -544,4 +544,41 @@ describe('tenant data retention purge', () => {
     expect(count('form_submission_files', 'id = ?', 'doc-t1')).toBe(0);
     expect(IMAGES.delete).toHaveBeenCalledTimes(2);
   });
+
+  test('未解決のInstagram再送防止記録があっても統括削除を止めず全消去し、監査記録に個人情報を残さない', async () => {
+    seedTenant('t1', { requested: jst(-1) });
+    seedTenant('t2', { planStatus: 'active' });
+    for (const id of ['t1', 't2']) {
+      sqlite.raw.prepare(`
+        INSERT INTO instagram_connections
+          (id, line_account_id, page_id, instagram_id, page_name, username, page_token_encrypted, user_token_encrypted, expires_at, refreshed_at, connected_by, version, scopes, sort_order)
+        VALUES (?, ?, ?, ?, '秘密店舗', 'secret_ig', 'enc-page', 'enc-user', ?, ?, 'staff-1', 1, 'instagram_business_basic', 0)
+      `).run(`igc-${id}`, `acc-${id}`, `page-${id}`, `ig-${id}`, jst(30), NOW);
+      sqlite.raw.prepare(`
+        INSERT INTO instagram_messages
+          (id, line_account_id, instagram_id, sender_id, recipient_id, content, received_at, created_at)
+        VALUES (?, ?, ?, ?, ?, '顧客の個人情報本文', ?, ?)
+      `).run(`im-${id}`, `acc-${id}`, `ig-${id}`, `sender-${id}`, `ig-${id}`, NOW, NOW);
+      sqlite.raw.prepare(`
+        INSERT INTO instagram_outbound_messages
+          (idempotency_key, line_account_id, instagram_id, sender_id, staff_id, content, status, created_at, resolution_evidence)
+        VALUES (?, ?, ?, ?, 'staff-secret', '返信本文の個人情報', 'unknown', ?, '自由記述の確認メモ')
+      `).run(`key-${id}`, `acc-${id}`, `ig-${id}`, `sender-${id}`, NOW);
+    }
+    const result = await processTenantDataPurge({ DB: sqlite.db, IMAGES: createR2() }, { now: NOW });
+    expect(result.failedTenants).toBe(0);
+    expect(result.completed).toBe(1);
+    expect(count('instagram_connections', 'line_account_id = ?', 'acc-t1')).toBe(0);
+    expect(count('instagram_messages', 'line_account_id = ?', 'acc-t1')).toBe(0);
+    expect(count('instagram_outbound_messages', 'line_account_id = ?', 'acc-t1')).toBe(0);
+    expect(count('instagram_outbound_messages', 'line_account_id = ?', 'acc-t2')).toBe(1);
+    const audits = sqlite.raw.prepare(`SELECT * FROM tenant_data_purge_audit WHERE tenant_id = 't1'`).all() as Array<{ deleted_rows_by_table: string }>;
+    expect(audits).toHaveLength(1);
+    expect(JSON.parse(audits[0]!.deleted_rows_by_table)).toMatchObject({
+      instagram_connections: 1,
+      instagram_messages: 1,
+      instagram_outbound_messages: 1,
+    });
+    expect(JSON.stringify(audits)).not.toMatch(/顧客|個人情報|自由記述|sender-t1|staff-secret|enc-user|key-t1/);
+  });
 });

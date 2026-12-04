@@ -44,6 +44,7 @@ export function InstagramConnectionGuide({ onCancel, onConfirm }: { onCancel: ()
       <div className={styles.body}>
         <p className={styles.desc}>別タブでInstagramにログインし、接続を許可してください。</p>
         <p className={styles.boxDetail}>ビジネスまたはクリエイターアカウントが必要です。</p>
+        <p className={styles.boxDetail}>Facebook ページは不要です。受信箱で DM を使うには、DM の許可をオンにしてください。</p>
       </div>
     </Dialog>
   )

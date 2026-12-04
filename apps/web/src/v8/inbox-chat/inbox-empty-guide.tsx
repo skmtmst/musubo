@@ -67,7 +67,7 @@ export default function InboxEmptyGuide({ unread, overdue, slaEnabled, chats, em
   overdue: number | null
   slaEnabled: boolean
   chats: Pick<ChatListItem, 'id' | 'status' | 'lastMessageAt'>[]
-  emails: Pick<EmailInboxItem, 'threadId' | 'isUnread' | 'lastMessageAt' | 'lastIncomingAt'>[]
+  emails: Pick<EmailInboxItem, 'threadId' | 'source' | 'isUnread' | 'lastMessageAt' | 'lastIncomingAt'>[]
   /** 左の一覧にまだ読み込んでいない LINE 会話があるか（ボタン名「さらに読み込む」）。 */
   hasMoreChats?: boolean
   /** 左の一覧にまだ読み込んでいないメールがあるか（ボタン名「メールの続きを読み込む」）。 */

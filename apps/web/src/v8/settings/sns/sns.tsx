@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import TextLink from '@/components/shared/text-link'
 import { useSearchParams } from 'next/navigation'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
-import { Check, Mail, Plus, RefreshCw } from 'lucide-react'
+import { Check, Plus, RefreshCw } from 'lucide-react'
 import type { InstagramConnectionStatus, SnsConnectionPorts } from '@line-crm/shared'
 import { SettingsPage } from '@/components/templates'
 import SettingsInnerNav from '@/components/layout/settings-inner-nav'
@@ -15,7 +15,6 @@ import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
 import StatusBadge from '@/components/shared/status-badge'
-import { PREPARING_WORD, usePreparingDialog } from '@/components/shared/preparing-dialog'
 import { GOOGLE_CONNECTION_STATUS, INSTAGRAM_CONNECTION_STATUS } from '@/lib/status-labels'
 import { usePageTitle, usePageCrumbs } from '@/components/shell/page-chrome'
 import { useAccount } from '@/contexts/account-context'
@@ -25,7 +24,9 @@ import { emitGuideSignal } from '@/v8/onboarding/public/guide-signal/index'
 import { GoogleConnectionSettings } from '@/v8/restaurant/google'
 import { api } from '@/lib/api'
 import type { InstagramConnectionList } from '@/lib/api/features/settings'
-import { canManageRole, useStaffRole } from '@/lib/staff-role'
+import { canAdministerRole, canManageRole, useStaffRole } from '@/lib/staff-role'
+import { EmailConnectionCard } from './email-card'
+import { instagramReturnNotice, instagramRowRemedy } from './instagram-guidance'
 import styles from './sns.module.css'
 import { formatDate, formatNumber } from '@/lib/format'
 import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
@@ -72,11 +73,6 @@ const CAPABILITIES: Record<SnsService, string[]> = {
   instagram: ['DM を受信箱で読んで返せます', 'Googleビジネスの投稿を Instagram にも同時に出せます'],
 }
 
-const EMAIL_CAPABILITIES = [
-  'お店のメールアドレスに届いたメールを受信箱で読めます',
-  '添付ファイルを受信箱から保存できます',
-]
-
 /** 権限が足りないときに操作へ添える理由（F8）。 */
 const LOCKED_REASON = 'オーナーか管理者だけが接続を変更できます'
 
@@ -105,6 +101,7 @@ const instagramFailureMessages = new Map(Object.entries({
   instagram_business_account_required: 'Instagramのビジネスアカウントかクリエイターアカウントでログインしてください。',
   instagram_publish_not_granted: 'Instagramで投稿の権限を許可してから、もう一度接続してください。',
   instagram_login_denied: 'Instagramで接続の許可が取り消されました。もう一度お試しください。',
+  instagram_webhook_subscription_failed: 'DM を受け取る設定ができませんでした。少し時間をおいて、もう一度つないでください。',
   invalid_oauth_state: 'Instagramの接続を確認できませんでした。もう一度「接続する」から始めてください。',
 }))
 
@@ -138,7 +135,6 @@ type DisconnectTicket = {
 
 export default function SnsSettingsPage() {
   const saveErrors = useSaveFormErrors()
-  const preparing = usePreparingDialog()
   usePageTitle('メール・SNS連携')
   usePageCrumbs([{ label: '設定', href: '/settings' }])
   const router = useRouter()
@@ -182,9 +178,12 @@ export default function SnsSettingsPage() {
   const renderedAccountScope = accountScope.current
   const visibleInstagramGuide = canManage && instagramGuide?.scope === renderedAccountScope ? instagramGuide : null
   const confirmScope = useRef(accountScope.current)
-  const flash = searchParams.get('instagram') === 'failed' && searchParams.get('instagram_code') === 'instagram_account_other_organization'
-    ? ACCOUNT_OTHER_ORGANIZATION
-    : searchParams.has('instagram') ? knownValue(FLASH, searchParams.get('instagram') ?? '', { tone: 'danger', text: 'Instagramとの接続を確認できませんでした。もう一度お試しください。' }) : null
+  const instagramFailureCode = searchParams.get('instagram_code')
+  const specificInstagramFailure = searchParams.get('instagram') === 'failed' && instagramFailureCode && [
+    'instagram_webhook_subscription_failed', 'instagram_business_account_required', 'instagram_login_denied',
+    'instagram_publish_not_granted', 'instagram_account_already_connected', 'instagram_account_other_organization',
+  ].includes(instagramFailureCode) ? instagramReturnNotice(searchParams) : null
+  const flash = specificInstagramFailure ?? (searchParams.has('instagram') ? knownValue(FLASH, searchParams.get('instagram') ?? '', { tone: 'danger', text: 'Instagramとの接続を確認できませんでした。もう一度お試しください。' }) : null)
   const googleFlash = searchParams.has('google') ? knownValue(GOOGLE_FLASH, searchParams.get('google') ?? '', { tone: 'danger', text: 'Googleとの接続に失敗しました。もう一度お試しください。' }) : null
 
   useEffect(() => {
@@ -603,7 +602,7 @@ export default function SnsSettingsPage() {
         ) : null}
         {searchParams.get('source') === 'hours' ? <Notice tone="info">営業時間は Google ビジネスの店舗情報を基準にします。Googleアカウントを接続し、店舗を選んでください。</Notice> : null}
         {flash ? (
-          <Notice tone={flash.tone} role="status" onClose={() => router.replace('/settings/sns', { scroll: false })}>
+          <Notice tone={flash.tone} role="status" onClose={() => router.replace('/settings/sns', { scroll: false })} action={flash.tone === 'danger' && (specificInstagramFailure?.retry ?? true) && canManage && igState !== 'unconfigured' ? <Button variant="secondary" size="compact" onClick={() => { void beginConnect('instagram') }} disabled={busy}>つなぎ直す</Button> : undefined}>
             {flash.text}
           </Notice>
         ) : null}
@@ -697,12 +696,14 @@ export default function SnsSettingsPage() {
             <>
               <SnsConnectionList
                 slots={slots.instagram}
+                rowRemedy={instagramRowRemedy}
                 canManage={canManage}
                 lockedReason={LOCKED_REASON}
                 busyId={busyId}
                 onReconnect={(connection) => { void beginConnect('instagram', { connection }) }}
                 onDisconnect={(connection) => askDisconnect('instagram', connection)}
               />
+              {visibleInstagram?.echoSubscription === 'unavailable' ? <Notice tone="warn">送信の知らせを受け取れていません。つなぎ直すと受け取れることがあります。</Notice> : null}
               {addNarrow('instagram')}
               {igState === 'connected' ? (
                 /* 前からある［接続を確かめる］。閲覧しかできない人にも消さず、理由を添えて置く（F8）。 */
@@ -750,39 +751,8 @@ export default function SnsSettingsPage() {
           )}
         </Card>
 
-        <Card id="email" appearance="outlined" layout="vertical" padding="default" gap="normal" aria-labelledby="sns-email-title">
-          <div className={styles.cardHead}>
-            <span className={styles.mark} aria-hidden><Mail size={18} /></span>
-            <h2 id="sns-email-title" className={styles.cardTitle}>メール</h2>
-            <StatusBadge tone="neutral" dot={false}>{PREPARING_WORD}</StatusBadge>
-          </div>
-          {!accountId ? (
-            <ListState kind="empty" title="LINEアカウントを選んでください" description="画面右上で接続先のLINEアカウントを選んでください。" />
-          ) : (
-            <>
-              <p className={styles.cardSub}>お店のメールアドレスに届くメールを受信箱で受け取れるようにします。</p>
-              <p className={styles.listTitle}>つなぐとできること</p>
-              <ul className={styles.checks}>
-                {EMAIL_CAPABILITIES.map((text) => <li key={text}><Check size={16} aria-hidden className={styles.checkMark} />{text}</li>)}
-              </ul>
-              <div className={styles.actions}>
-                <Button
-                  variant="secondary"
-                  onClick={() => preparing.open('メール連携')}
-                  lockedReason={canManage ? undefined : LOCKED_REASON}
-                >
-                  <Mail size={16} aria-hidden />
-                  メールをつなぐ
-                </Button>
-              </div>
-              <p className={styles.foot}>お店ごとの転送用アドレスは準備ができ次第ここから設定できます。</p>
-            </>
-          )}
-        </Card>
-
+        <EmailConnectionCard accountId={accountId} canManage={canAdministerRole(role)} lockedReason={LOCKED_REASON} />
       </div>
-
-      {preparing.dialog}
 
       {visibleInstagramGuide ? (
         <InstagramConnectionGuide
