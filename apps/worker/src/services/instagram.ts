@@ -1,5 +1,6 @@
+import { DEFAULT_TENANT_ID } from '@line-crm/shared';
 import { tracedFetch as fetch } from '@line-crm/shared/server';
-import { encryptCredential, decryptCredential, recordAuditEvent } from '@line-crm/db';
+import { encryptCredential, decryptCredential } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 import { detectImageMeta } from '../lib/image-validator.js';
 export class InstagramError extends Error {
@@ -657,15 +658,63 @@ export async function verifyInstagramSignature(
 export const INSTAGRAM_RETENTION_REDACTED_ACTOR = 'redacted';
 export const INSTAGRAM_RETENTION_REDACTED_EVIDENCE = 'redacted_after_retention';
 
+const MINIMIZE_UNRESOLVED_WHERE = `
+  created_at < ?
+  AND status IN ('pending', 'unknown', 'not_sent_confirmed')
+  AND (
+    content <> ''
+    OR staff_id <> ?
+    OR meta_message_id IS NOT NULL
+    OR (status IN ('pending', 'unknown') AND (resolved_by_staff_id IS NOT NULL OR resolution_evidence IS NOT NULL))
+    OR (status = 'not_sent_confirmed' AND (resolved_by_staff_id <> ? OR resolution_evidence <> ?))
+  )
+`;
+
 export async function purgeInstagramTransientData(
   db: D1Database,
   now = new Date(),
 ): Promise<void> {
+  const nowIso = now.toISOString();
   const cutoff = new Date(now.getTime() - 90 * 86400000).toISOString();
-  const results = await db.batch([
+  const minimizeParams = [
+    cutoff,
+    INSTAGRAM_RETENTION_REDACTED_ACTOR,
+    INSTAGRAM_RETENTION_REDACTED_ACTOR,
+    INSTAGRAM_RETENTION_REDACTED_EVIDENCE,
+  ] as const;
+  await db.batch([
+    // 縮小と件数のみの匿名監査を同じ原子的バッチで実行し、監査失敗や途中停止で縮小だけ確定して監査が欠ける状態を防ぐ。
+    db
+      .prepare(
+        `INSERT INTO audit_events (
+           id, source_kind, source_id, tenant_id, line_account_id, category,
+           actor_principal_id, actor_role, action, target_kind, target_id, result,
+           before_json, after_json, reason, request_trace_id, ip_prefix, device_family,
+           risk_level, retention_class, created_at
+         )
+         SELECT
+           ?, NULL, NULL, ?, NULL, 'business',
+           'system:retention', NULL, 'instagram_outbound.retention_minimized', 'instagram_outbound_messages', NULL, 'success',
+           NULL,
+           json_object(
+             'minimizedCount', (SELECT COUNT(*) FROM instagram_outbound_messages WHERE ${MINIMIZE_UNRESOLVED_WHERE}),
+             'deletedSentCount', (SELECT COUNT(*) FROM instagram_outbound_messages WHERE created_at < ? AND status = 'sent')
+           ),
+           NULL, NULL, NULL, NULL,
+           'normal', 'security', ?
+         WHERE (SELECT COUNT(*) FROM instagram_outbound_messages WHERE ${MINIMIZE_UNRESOLVED_WHERE}) > 0`,
+      )
+      .bind(
+        crypto.randomUUID(),
+        DEFAULT_TENANT_ID,
+        ...minimizeParams,
+        cutoff,
+        nowIso,
+        ...minimizeParams,
+      ),
     db
       .prepare('DELETE FROM instagram_oauth_states WHERE expires_at<=?')
-      .bind(now.toISOString()),
+      .bind(nowIso),
     db
       .prepare('DELETE FROM instagram_messages WHERE created_at<?')
       .bind(cutoff),
@@ -679,42 +728,14 @@ export async function purgeInstagramTransientData(
                 meta_message_id = NULL,
                 resolved_by_staff_id = CASE WHEN status = 'not_sent_confirmed' THEN ? ELSE NULL END,
                 resolution_evidence = CASE WHEN status = 'not_sent_confirmed' THEN ? ELSE NULL END
-          WHERE created_at < ?
-            AND status IN ('pending', 'unknown', 'not_sent_confirmed')
-            AND (
-              content <> ''
-              OR staff_id <> ?
-              OR meta_message_id IS NOT NULL
-              OR (status IN ('pending', 'unknown') AND (resolved_by_staff_id IS NOT NULL OR resolution_evidence IS NOT NULL))
-              OR (status = 'not_sent_confirmed' AND (resolved_by_staff_id <> ? OR resolution_evidence <> ?))
-            )`,
+          WHERE ${MINIMIZE_UNRESOLVED_WHERE}`,
       )
       .bind(
         INSTAGRAM_RETENTION_REDACTED_ACTOR,
         INSTAGRAM_RETENTION_REDACTED_ACTOR,
         INSTAGRAM_RETENTION_REDACTED_EVIDENCE,
-        cutoff,
-        INSTAGRAM_RETENTION_REDACTED_ACTOR,
-        INSTAGRAM_RETENTION_REDACTED_ACTOR,
-        INSTAGRAM_RETENTION_REDACTED_EVIDENCE,
+        ...minimizeParams,
       ),
     db.prepare('DELETE FROM instagram_inbox_reads WHERE last_read_at<?').bind(cutoff),
   ]);
-  const deletedSentCount = results[2]?.meta?.changes ?? 0;
-  const minimizedCount = results[3]?.meta?.changes ?? 0;
-  if (minimizedCount > 0) {
-    await recordAuditEvent(db, {
-      category: 'business',
-      action: 'instagram_outbound.retention_minimized',
-      actorPrincipalId: 'system:retention',
-      targetKind: 'instagram_outbound_messages',
-      result: 'success',
-      after: {
-        minimizedCount,
-        deletedSentCount,
-      },
-      retentionClass: 'security',
-      createdAt: now.toISOString(),
-    });
-  }
 }
