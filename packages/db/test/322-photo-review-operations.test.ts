@@ -56,6 +56,13 @@ beforeEach(() => {
   db = asD1(sqlite);
 });
 
+function seedVerifiedPhoto() {
+  sqlite.exec(`UPDATE nen_photo_submissions SET review_image_url='https://cdn.test/images/nen-photo-review/f/safe.jpg',public_image_url='https://cdn.test/images/nen-photo-review/f/safe.jpg',content_hash='safe-hash' WHERE id='photo-safe';
+   INSERT INTO media_file_scans(id,line_account_id,subject_kind,subject_id,filename,mime_type,size_bytes,status) VALUES('scan-safe','account-a','photo','photo-safe','photo.jpg','image/jpeg',1,'clean');
+   INSERT INTO photo_safety_recheck_events(id,photo_id,line_account_id,actor_id,action,outcome,reason,revision,scan_id,scan_revision,original_etag,original_sha256,review_etag,public_etag,created_at)
+    SELECT 'proof-safe',id,line_account_id,'fixture','external_clean_v1','clean',json_object('originalKey',r2_key,'reviewKey',review_r2_key,'publicKey',public_r2_key),0,'scan-safe',1,'original-etag',content_hash,'image-etag','image-etag','2026' FROM nen_photo_submissions WHERE id='photo-safe';`);
+}
+
 describe('migration 322 photo review operations', () => {
   it('アカウント内の実集計だけを返し、不明な平均値はnullにする', async () => {
     await expect(getPhotoReviewMetrics(db, 'account-a')).resolves.toEqual({
@@ -102,6 +109,7 @@ describe('migration 322 photo review operations', () => {
   });
 
   it('低リスクだけを一括承認し、判断履歴と版を一度だけ更新する', async () => {
+    seedVerifiedPhoto();
     const input = {
       id: 'bulk-1', lineAccountId: 'account-a', actorId: 'staff-a', actorName: '担当者',
       idempotencyKey: 'bulk-request-1', requestFingerprint: 'bulk-fingerprint',
@@ -126,6 +134,7 @@ describe('migration 322 photo review operations', () => {
   });
 
   it('一括結果に審査イベントIDを載せ、通知後の結果を受付票へ上書きする', async () => {
+    seedVerifiedPhoto();
     const input = {
       id: 'bulk-notify', lineAccountId: 'account-a', actorId: 'staff-a', actorName: '担当者',
       idempotencyKey: 'bulk-notify-key', requestFingerprint: 'bulk-notify-fingerprint',
@@ -177,6 +186,7 @@ describe('migration 322 photo review operations', () => {
   });
 
   it('原本取得grantを短命・一回限り・同一担当者とアカウントに限定する', async () => {
+    seedVerifiedPhoto();
     const issued = {
       tokenHash: 'token-hash', photoId: 'photo-safe', lineAccountId: 'account-a', actorId: 'staff-a',
       expectedVersion: 1, idempotencyKey: 'download-key-1', requestFingerprint: 'download-fingerprint',
@@ -196,5 +206,32 @@ describe('migration 322 photo review operations', () => {
     })).resolves.toBeNull();
     expect(sqlite.prepare('SELECT event FROM nen_photo_original_download_audit ORDER BY created_at').all())
       .toEqual([{ event: 'issued' }, { event: 'downloaded' }]);
+  });
+
+  it('外部cleanの無い写真と再確認待ち・再送鍵の原本取得grantをDB側で拒否する', async () => {
+    const base = {
+      tokenHash: 'token-unsafe', photoId: 'photo-safe', lineAccountId: 'account-a', actorId: 'staff-a',
+      expectedVersion: 1, idempotencyKey: 'download-unsafe-1', requestFingerprint: 'download-fp-1',
+      expiresAt: '2026-09-02T00:05:00.000Z', now: '2026-09-02T00:00:00.000Z',
+    };
+    // 検査記録なしでは発行できない。
+    await expect(issuePhotoOriginalDownload(db, base)).resolves.toEqual({ kind: 'unsafe' });
+    expect(sqlite.prepare('SELECT COUNT(*) c FROM nen_photo_original_download_grants').get()).toEqual({ c: 0 });
+    // 内蔵cleanのみでも発行できない。
+    seedVerifiedPhoto();
+    sqlite.exec("DELETE FROM photo_safety_recheck_events WHERE action='external_clean_v1'");
+    await expect(issuePhotoOriginalDownload(db, base)).resolves.toEqual({ kind: 'unsafe' });
+    // 外部cleanありなら発行できるが、その後に再確認待ち・隔離になると再送も消費も止める。
+    sqlite.exec("DELETE FROM media_file_scans");
+    seedVerifiedPhoto();
+    await expect(issuePhotoOriginalDownload(db, base)).resolves.toEqual({
+      kind: 'created', expiresAt: base.expiresAt,
+    });
+    sqlite.exec("INSERT INTO photo_safety_rechecks(photo_id,line_account_id,status,updated_at) VALUES('photo-safe','account-a','pending','2026')");
+    await expect(issuePhotoOriginalDownload(db, { ...base, tokenHash: 'token-retry' })).resolves.toEqual({ kind: 'unsafe' });
+    await expect(consumePhotoOriginalDownload(db, {
+      tokenHash: base.tokenHash, lineAccountId: 'account-a', actorId: 'staff-a', now: '2026-09-02T00:01:00.000Z',
+    })).resolves.toEqual({ blocked: true, photoId: 'photo-safe' });
+    expect(sqlite.prepare("SELECT COUNT(*) c FROM nen_photo_original_download_audit WHERE event='downloaded'").get()).toEqual({ c: 0 });
   });
 });

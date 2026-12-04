@@ -1,4 +1,5 @@
-import { photoSafetyAllowed } from '../services/photo-safety-state.js';
+import { filterSafePhotoIds, photoImageUrl, photoSafetyAllowed, verifiedPhotoEvidence } from '../services/photo-safety-state.js';
+import { getPinnedMediaObject } from '../services/media-upload-storage.js';
 import { logger } from '@line-crm/shared/server';
 import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
 import { Hono, type Context, type Next } from 'hono';
@@ -88,6 +89,7 @@ function randomToken(bytes = 32): string {
 
 function queueError(c: Context<Env>, kind: string) {
   if (kind === 'not_found') return c.json({ success: false, error: '写真が見つかりません' }, 404);
+  if (kind === 'unsafe') return c.json({ success: false, code: 'PHOTO_SCAN_PENDING', error: '写真の安全性を確認中です' }, 409);
   if (kind === 'changed') return c.json({ success: false, error: '写真が更新されています', code: 'VERSION_CONFLICT' }, 409);
   return c.json({ success: false, error: '同じ再実行キーが別の入力に使われています', code: 'IDEMPOTENCY_CONFLICT' }, 409);
 }
@@ -350,7 +352,12 @@ nenPhotoOperations.get(
     if (!await accountVisible(c, accountId)) return c.json({ success: false, error: '写真が見つかりません' }, 404);
     try {
       const data = await getPhotoDerivatives(c.env.DB, { photoId, lineAccountId: accountId });
-      return data ? c.json({ success: true, data }) : c.json({ success: false, error: '写真が見つかりません' }, 404);
+      if (!data) return c.json({ success: false, error: '写真が見つかりません' }, 404);
+      const safe = await filterSafePhotoIds(c.env.DB,[photoId],accountId,c.env.IMAGES,'both').catch(()=>null);
+      const keys = safe?.get(photoId);
+      if (!keys) return c.json({success:false,code:'PHOTO_SCAN_PENDING',error:'写真の安全性を確認中です'},409);
+      data.knownUrls = data.knownUrls.map(item=>({...item,url:photoImageUrl(c.env,item.kind==='review' ? keys.reviewKey : keys.publicKey) ?? ''})).filter(item=>item.url);
+      return c.json({ success: true, data });
     } catch (error) {
       throw error;
     }
@@ -400,7 +407,7 @@ nenPhotoOperations.post(
     if (approveTargets.length > 0) {
       for (const target of approveTargets) {
         const scan = await getFileScanBySubject(c.env.DB, 'photo', target.photoId);
-        if (!await photoSafetyAllowed(c.env.DB, target.photoId, lineAccountId)) {
+        if (!await photoSafetyAllowed(c.env.DB, target.photoId, lineAccountId,c.env.IMAGES)) {
           const message = !scan || scan.status === 'pending'
             ? '確かめ終わっていない写真があるため一括採用できません'
             : '確認のため採用できない写真があるため一括採用できません';
@@ -445,7 +452,7 @@ nenPhotoOperations.post(
                 c.env.DB,
                 { photoId: item.photoId, lineAccountId },
                 ecClient,
-                { now: new Date() },
+                { now: new Date(), bucket: c.env.IMAGES },
               );
             } catch (error) {
               logger.error("nen_photo_operations.nen_members_photos_decisions_bulk_create_failed");
@@ -487,6 +494,9 @@ nenPhotoOperations.post(
     })) {
       return c.json({ success: false, error: '原本取得には二段階認証による再認証が必要です', code: 'STEP_UP_REQUIRED' }, 428);
     }
+    if (!await photoSafetyAllowed(c.env.DB, c.req.param('id'), lineAccountId, c.env.IMAGES)) {
+      return c.json({ success: false, code: 'PHOTO_SCAN_PENDING', error: '写真の安全性を確認中です' }, 409);
+    }
     auditLog(c, 'photo.original.issue', { kind: 'nen-photo', id: c.req.param('id') });
     try {
       const token = randomToken();
@@ -526,14 +536,25 @@ nenPhotoOperations.get(
         lineAccountId: accountId, actorId: c.get('staff')!.id,
       });
       if (!download) return c.json({ success: false, error: '取得URLが期限切れか、使用済みです' }, 404);
-      const object = await c.env.IMAGES.get(download.objectKey);
-      if (!object) return c.json({ success: false, error: '原本が見つかりません' }, 404);
+      if (download.blocked) {
+        return c.json({ success: false, code: 'PHOTO_SCAN_PENDING', error: '写真の安全性を確認中です' }, 409);
+      }
+      const evidence = await verifiedPhotoEvidence(c.env.DB, download.photoId, accountId, c.env.IMAGES);
+      if (!evidence || evidence.originalKey !== download.objectKey) {
+        return c.json({ success: false, code: 'PHOTO_SCAN_PENDING', error: '写真の安全性を確認中です' }, 409);
+      }
+      const object = await getPinnedMediaObject(c.env.IMAGES, download.objectKey, evidence.originalEtag);
+      if (!object || (object.etag && object.etag !== evidence.originalEtag)) {
+        return c.json({ success: false, code: 'PHOTO_SCAN_PENDING', error: '写真の安全性を確認中です' }, 409);
+      }
       auditLog(c, 'photo.original.download', { kind: 'nen-photo', id: download.photoId });
       return new Response(object.body, {
         headers: {
           'Content-Type': download.contentType,
           'Content-Disposition': `attachment; filename="photo-${download.photoId}"`,
           'Cache-Control': 'private, no-store',
+          'X-Content-Type-Options': 'nosniff',
+          'Referrer-Policy': 'no-referrer',
         },
       });
     } catch (error) {

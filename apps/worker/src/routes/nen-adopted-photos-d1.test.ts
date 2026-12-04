@@ -1,3 +1,4 @@
+import { insertPhotoExternalEvidence, photoEvidenceBucket } from '../test-utils/photo-external-evidence.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Hono } from 'hono';
 import { createTestD1, insertFriend, type SqliteD1 } from '../test-utils/d1-sqlite.js';
@@ -55,7 +56,7 @@ function insertPhoto(testDb: SqliteD1, input: PhotoFixture): void {
   const placementAccountId = input.placementAccountId ?? publicationAccountId;
   const consentAt = input.consentAt === undefined ? NOW : input.consentAt;
   const publicImageUrl = input.publicImageUrl === undefined
-    ? `https://public.example/${input.id}.jpg`
+    ? `https://public.example/images/nen-photo-public/f/${input.id}.jpg`
     : input.publicImageUrl;
   const publicationStatus = input.publicationStatus ?? 'published';
   const publicationWithdrawnAt = input.publicationWithdrawnAt === undefined
@@ -78,7 +79,7 @@ function insertPhoto(testDb: SqliteD1, input: PhotoFixture): void {
     input.petId ?? 'pet-a',
     `photos/${input.id}/original.jpg`,
     `https://original.example/${input.id}.jpg`,
-    `https://review.example/${input.id}.jpg`,
+    `https://review.example/images/nen-photo-review/f/${input.id}.jpg`,
     publicImageUrl,
     `caption-${input.id}`,
     input.status ?? 'adopted',
@@ -91,6 +92,7 @@ function insertPhoto(testDb: SqliteD1, input: PhotoFixture): void {
     input.consentWithdrawnAt ?? null,
   );
   testDb.raw.prepare("INSERT INTO media_file_scans(id,line_account_id,subject_kind,subject_id,filename,mime_type,size_bytes,status) VALUES (?,?, 'photo',?,'photo.jpg','image/jpeg',1,'clean')").run(`scan-${input.id}`,photoAccountId,input.id);
+  if (publicImageUrl) insertPhotoExternalEvidence(testDb.raw,input.id,photoAccountId,`scan-${input.id}`);
 
   testDb.raw.prepare(
     `INSERT INTO nen_photo_publications
@@ -124,10 +126,10 @@ function insertPhoto(testDb: SqliteD1, input: PhotoFixture): void {
   );
 }
 
-function app(db: D1Database) {
+function app(db: D1Database, raw: SqliteD1['raw']) {
   const target = new Hono<any>();
   target.use('*', async (c, next) => {
-    c.env = { DB: db };
+    c.env = { DB: db, IMAGES: photoEvidenceBucket(raw), WORKER_PUBLIC_URL: 'https://worker.example' };
     await next();
   });
   target.route('/', nenMembers);
@@ -150,7 +152,7 @@ describe('GET /api/public/nen/adopted-photos', () => {
     insertFriend(testDb.raw, 'friend-b', { line_account_id: 'account-b' });
     insertPet(testDb, 'pet-a', 'friend-a');
     insertPet(testDb, 'pet-b', 'friend-b');
-    target = app(testDb.db);
+    target = app(testDb.db, testDb.raw);
   });
 
   afterEach(() => testDb.raw.close());
@@ -169,7 +171,7 @@ describe('GET /api/public/nen/adopted-photos', () => {
     expect(await response.json()).toEqual({
       success: true,
       data: [{
-        id: 'valid-a', imageUrl: 'https://public.example/valid-a.jpg',
+        id: 'valid-a', imageUrl: 'https://worker.example/images/nen-photo-public/f/valid-a.jpg',
         caption: 'caption-valid-a', petName: null,
       }],
     });

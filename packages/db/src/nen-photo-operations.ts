@@ -1,3 +1,4 @@
+import { photoSafetySql } from './photo-safety-sql.js';
 import { sqlIdSet } from './id-queries.js';
 import {
   findRewardedAdoptedDuplicate,
@@ -369,6 +370,7 @@ export async function applyBulkPhotoDecisions(
     })),
   };
   const statements: D1PreparedStatement[] = [];
+  const guardIndexes = new Set<number>();
   for (let index = 0; index < input.decisions.length; index += 1) {
     const decision = input.decisions[index];
     const subject = subjects[index]!;
@@ -380,9 +382,10 @@ export async function applyBulkPhotoDecisions(
       `INSERT INTO nen_photo_review_events
         (id, photo_id, line_account_id, from_status, to_status, reason_code, reason_note,
          awarded_points, reviewed_by, reviewed_by_name, notification_status, created_at, updated_at)
-       SELECT ?, id, line_account_id, 'pending', ?, ?, ?, ?, ?, ?, 'pending', ?, ?
-         FROM nen_photo_submissions
-        WHERE id = ? AND line_account_id = ? AND status = 'pending' AND review_version = ?`,
+       SELECT ?, ps.id, ps.line_account_id, 'pending', ?, ?, ?, ?, ?, ?, 'pending', ?, ?
+         FROM nen_photo_submissions ps
+        WHERE ps.id = ? AND ps.line_account_id = ? AND ps.status = 'pending' AND ps.review_version = ?
+          AND ${decision.decision === 'approve' ? photoSafetySql('ps') : '1=1'}`,
     ).bind(eventId, status, decision.reasonCode, decision.reasonNote,
       awarded, input.actorId, input.actorName,
       now, now, decision.photoId, input.lineAccountId, decision.expectedVersion));
@@ -391,9 +394,12 @@ export async function applyBulkPhotoDecisions(
           SET status = ?, awarded_points = ?, review_reason_code = ?, review_reason_note = ?,
               reviewed_by = ?, reviewed_by_name = ?, review_notification_status = 'pending',
               reviewed_at = ?, review_version = review_version + 1, updated_at = ?
-        WHERE id = ? AND line_account_id = ? AND status = 'pending' AND review_version = ?`,
+        WHERE id = ? AND line_account_id = ? AND status = 'pending' AND review_version = ?
+          AND EXISTS (SELECT 1 FROM nen_photo_review_events e WHERE e.id=? AND e.photo_id=nen_photo_submissions.id)`,
     ).bind(status, awarded, decision.reasonCode, decision.reasonNote,
-      input.actorId, input.actorName, now, now, decision.photoId, input.lineAccountId, decision.expectedVersion));
+      input.actorId, input.actorName, now, now, decision.photoId, input.lineAccountId, decision.expectedVersion, eventId));
+    guardIndexes.add(statements.length);
+    statements.push(db.prepare("SELECT CASE WHEN changes()=1 THEN 1 ELSE json('PHOTO_CONCURRENT_CHANGE') END"));
     if (decision.decision === 'approve' && awarded > 0 && subject.customerId) {
       statements.push(db.prepare(
         `INSERT INTO nen_photo_reward_outbox
@@ -412,11 +418,11 @@ export async function applyBulkPhotoDecisions(
     input.requestFingerprint, JSON.stringify(result), now));
   try {
     const outcomes = await db.batch(statements);
-    if (outcomes.slice(0, -1).some((outcome) => Number(outcome.meta?.changes ?? 0) !== 1)) {
+    if (outcomes.slice(0, -1).some((outcome, index) => !guardIndexes.has(index) && Number(outcome.meta?.changes ?? 0) !== 1)) {
       return { kind: 'changed' };
     }
   } catch (error) {
-    if (String(error).includes('UNIQUE constraint')) return { kind: 'changed' };
+    if (String(error).includes('UNIQUE constraint') || String(error).includes('malformed JSON')) return { kind: 'changed' };
     throw error;
   }
   return { kind: 'created', result };
@@ -675,7 +681,7 @@ export async function issuePhotoOriginalDownload(
     expiresAt: string;
     now?: string;
   },
-): Promise<{ kind: 'created' | 'duplicate'; expiresAt: string } | { kind: 'changed' | 'idempotency_conflict' | 'not_found' }> {
+): Promise<{ kind: 'created' | 'duplicate'; expiresAt: string } | { kind: 'changed' | 'idempotency_conflict' | 'not_found' | 'unsafe' }> {
   const previous = await db.prepare(
     `SELECT request_fingerprint FROM nen_photo_original_download_grants
       WHERE line_account_id = ? AND requested_by = ? AND idempotency_key = ?`,
@@ -683,11 +689,16 @@ export async function issuePhotoOriginalDownload(
   const now = input.now ?? new Date().toISOString();
   if (previous) {
     if (previous.request_fingerprint !== input.requestFingerprint) return { kind: 'idempotency_conflict' };
-    await db.prepare(
+    const updated = await db.prepare(
       `UPDATE nen_photo_original_download_grants
           SET token_hash = ?, expires_at = ?, consumed_at = NULL, created_at = ?
-        WHERE line_account_id = ? AND requested_by = ? AND idempotency_key = ?`,
+        WHERE line_account_id = ? AND requested_by = ? AND idempotency_key = ?
+          AND EXISTS (SELECT 1 FROM nen_photo_submissions ps
+            WHERE ps.id = nen_photo_original_download_grants.photo_id
+              AND ps.line_account_id = nen_photo_original_download_grants.line_account_id
+              AND ${photoSafetySql('ps')})`,
     ).bind(input.tokenHash, input.expiresAt, now, input.lineAccountId, input.actorId, input.idempotencyKey).run();
+    if (Number(updated.meta?.changes ?? 0) !== 1) return { kind: 'unsafe' };
     return { kind: 'duplicate', expiresAt: input.expiresAt };
   }
   const subject = await getPhotoOperationSubject(db, input);
@@ -697,12 +708,17 @@ export async function issuePhotoOriginalDownload(
     `INSERT INTO nen_photo_original_download_grants
       (token_hash, photo_id, line_account_id, requested_by, requested_version,
        idempotency_key, request_fingerprint, expires_at, created_at)
-     SELECT ?, id, line_account_id, ?, review_version, ?, ?, ?, ?
-       FROM nen_photo_submissions
-      WHERE id = ? AND line_account_id = ? AND review_version = ?`,
+     SELECT ?, ps.id, ps.line_account_id, ?, ps.review_version, ?, ?, ?, ?
+       FROM nen_photo_submissions ps
+      WHERE ps.id = ? AND ps.line_account_id = ? AND ps.review_version = ?
+        AND ${photoSafetySql('ps')}`,
   ).bind(input.tokenHash, input.actorId, input.idempotencyKey, input.requestFingerprint,
     input.expiresAt, now, input.photoId, input.lineAccountId, input.expectedVersion).run();
-  if (Number(inserted.meta?.changes ?? 0) !== 1) return { kind: 'changed' };
+  if (Number(inserted.meta?.changes ?? 0) !== 1) {
+    const current = await getPhotoOperationSubject(db, input);
+    if (!current) return { kind: 'not_found' };
+    return current.reviewVersion === input.expectedVersion ? { kind: 'unsafe' } : { kind: 'changed' };
+  }
   await db.prepare(
     `INSERT INTO nen_photo_original_download_audit
       (id, photo_id, line_account_id, requested_by, event, created_at)
@@ -714,20 +730,31 @@ export async function issuePhotoOriginalDownload(
 export async function consumePhotoOriginalDownload(
   db: D1Database,
   input: { tokenHash: string; lineAccountId: string; actorId: string; now?: string },
-): Promise<{ photoId: string; objectKey: string; contentType: string } | null> {
+): Promise<{ photoId: string; objectKey: string; contentType: string; blocked?: false } | { blocked: true; photoId: string } | null> {
   const now = input.now ?? new Date().toISOString();
   const grant = await db.prepare(
     `UPDATE nen_photo_original_download_grants SET consumed_at = ?
       WHERE token_hash = ? AND line_account_id = ? AND requested_by = ?
         AND photo_id IS NOT NULL AND consumed_at IS NULL AND expires_at > ?
+        AND EXISTS (SELECT 1 FROM nen_photo_submissions ps
+          WHERE ps.id = nen_photo_original_download_grants.photo_id
+            AND ps.line_account_id = nen_photo_original_download_grants.line_account_id
+            AND ${photoSafetySql('ps')})
       RETURNING photo_id`,
   ).bind(now, input.tokenHash, input.lineAccountId, input.actorId, now).first<{ photo_id: string }>();
-  if (!grant) return null;
+  if (!grant) {
+    const active = await db.prepare(
+      `SELECT photo_id FROM nen_photo_original_download_grants
+        WHERE token_hash = ? AND line_account_id = ? AND requested_by = ?
+          AND photo_id IS NOT NULL AND consumed_at IS NULL AND expires_at > ?`,
+    ).bind(input.tokenHash, input.lineAccountId, input.actorId, now).first<{ photo_id: string }>();
+    return active ? { blocked: true, photoId: active.photo_id } : null;
+  }
   const photo = await db.prepare(
-    `SELECT r2_key, content_type FROM nen_photo_submissions
-      WHERE id = ? AND line_account_id = ?`,
+    `SELECT ps.r2_key, ps.content_type FROM nen_photo_submissions ps
+      WHERE ps.id = ? AND ps.line_account_id = ? AND ${photoSafetySql('ps')}`,
   ).bind(grant.photo_id, input.lineAccountId).first<{ r2_key: string; content_type: string }>();
-  if (!photo) return null;
+  if (!photo) return { blocked: true, photoId: grant.photo_id };
   await db.prepare(
     `INSERT INTO nen_photo_original_download_audit
       (id, photo_id, line_account_id, requested_by, event, created_at)

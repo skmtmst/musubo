@@ -1,4 +1,4 @@
-import { photoSafetyAllowed } from '../services/photo-safety-state.js';
+import { filterSafePhotoIds, photoImageUrl, photoSafetyAllowed, photoSafetySql } from '../services/photo-safety-state.js';
 import { UnexpectedRouteError } from '../lib/unhandled-error.js';
 import { logger } from '@line-crm/shared/server';
 import { sqlIdSet } from '@line-crm/db/id-queries';
@@ -79,7 +79,7 @@ export const put__api_nen_members_photos_id_review_1 = async (c: Context<Env, "/
   if (status === 'adopted') {
     // 検査が終わるまで採用しない。失敗時は審査へ流さない（-22 §4）。
     const targetPhotoId = c.req.param('id');
-    if (!await photoSafetyAllowed(c.env.DB,targetPhotoId,accountId)) return c.json({success:false,code:'file_scan_blocked',error:'写真の安全性を確認中です'},409);
+    if (!await photoSafetyAllowed(c.env.DB,targetPhotoId,accountId,c.env.IMAGES)) return c.json({success:false,code:'file_scan_blocked',error:'写真の安全性を確認中です'},409);
   }
   /*
    * 採用する時点の報酬の決まりを写す。版を変えても過去の付与は
@@ -115,8 +115,9 @@ export const put__api_nen_members_photos_id_review_1 = async (c: Context<Env, "/
            awarded_points, reviewed_by, reviewed_by_name, notification_status,
            idempotency_key, resubmit_invite, created_at, updated_at)
          SELECT ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?
-           FROM nen_photo_submissions
-          WHERE id = ? AND line_account_id = ? AND status = 'pending' AND review_version = ?`,
+           FROM nen_photo_submissions ps
+          WHERE ps.id = ? AND ps.line_account_id = ? AND ps.status = 'pending' AND ps.review_version = ?
+            AND ${status === 'adopted' ? photoSafetySql('ps') : '1=1'}`,
       ).bind(
         decisionId, c.req.param('id'), accountId, status, reasonCode || null, reasonNote || null,
         awarded, reviewer.id, reviewer.name, key, resubmitInvite ? 1 : 0, now, now,
@@ -130,16 +131,18 @@ export const put__api_nen_members_photos_id_review_1 = async (c: Context<Env, "/
                 public_image_url = CASE WHEN ? = 'adopted'
                   THEN COALESCE(public_image_url, review_image_url) ELSE public_image_url END,
                 review_version = review_version + 1, updated_at = ?
-          WHERE id = ? AND line_account_id = ? AND status = 'pending' AND review_version = ?`,
+          WHERE id = ? AND line_account_id = ? AND status = 'pending' AND review_version = ?
+            AND EXISTS (SELECT 1 FROM nen_photo_review_events e WHERE e.id=? AND e.photo_id=nen_photo_submissions.id)
+            AND ${status === 'adopted' ? `EXISTS (SELECT 1 FROM nen_photo_submissions ps WHERE ps.id=nen_photo_submissions.id AND ps.line_account_id=nen_photo_submissions.line_account_id AND ${photoSafetySql('ps')})` : '1=1'}`,
       ).bind(
         status, awarded, reasonCode || null, reasonNote || null, reviewer.id, reviewer.name,
-        now, status, now, c.req.param('id'), accountId, body!.expectedVersion,
+        now, status, now, c.req.param('id'), accountId, body!.expectedVersion, decisionId,
       ),
       ...(status === 'adopted' && awarded > 0 && photo.customer_id && policy ? [c.env.DB.prepare(
         `INSERT INTO nen_photo_reward_outbox
           (id, photo_id, line_account_id, friend_id, customer_id, provider_award_key,
            policy_version, points, status, next_attempt_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`,
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ? WHERE changes()=1`,
       ).bind(
         crypto.randomUUID(), photo.id, accountId, photo.friend_id, photo.customer_id,
         `nen-photo:${String(photo.id)}`, policy.policyKey, awarded, now, now, now,
@@ -197,7 +200,7 @@ export const put__api_nen_members_photos_id_review_1 = async (c: Context<Env, "/
         c.env.DB,
         { photoId: String(photo.id), lineAccountId: accountId },
         ecClient,
-        { now: new Date() },
+        { now: new Date(), bucket: c.env.IMAGES },
       );
       if (attempt.kind === 'already_synced'
         || (attempt.kind === 'delivered' && attempt.outcome.kind === 'synced')) {
@@ -359,6 +362,9 @@ export const post__api_nen_members_photos_id_notification_retry_5 = async (c: Co
     }
     return c.json({ success: false, error: '再送する通知がありません' }, 409);
   }
+  if (row.to_status === 'adopted' && !await photoSafetyAllowed(c.env.DB, row.id, accountId, c.env.IMAGES)) {
+    return c.json({ success: false, code: 'PHOTO_SCAN_PENDING', error: '写真の安全性を確認中です' }, 409);
+  }
   const delivery = await deliverPhotoReviewNotification(c.env.DB, c, row, {
     lineAccountId: accountId,
     photoId: row.id,
@@ -426,6 +432,9 @@ export const get__api_nen_members_friends_friendId_7 = async (c: Context<Env, "/
     c.env.DB.prepare(`SELECT id, source, external_event_id, event_type, customer_id, status, error_message, received_at, processed_at FROM ec_events WHERE friend_id = ? ORDER BY received_at DESC LIMIT 100`).bind(friendId).all<Record<string, unknown>>(),
   ]);
 
+  const accountId=String(friend.line_account_id ?? '');
+  const safeIds=await filterSafePhotoIds(c.env.DB,photos.results.filter(row=>row.line_account_id===accountId).map(row=>String(row.id)),accountId,c.env.IMAGES,'both').catch(()=>new Map());
+  const safePhotos=photos.results.map(row=>({...row,review_image_url:row.line_account_id===accountId ? photoImageUrl(c.env,safeIds.get(String(row.id))?.reviewKey) : null,public_image_url:row.line_account_id===accountId ? photoImageUrl(c.env,safeIds.get(String(row.id))?.publicKey) : null}));
   return c.json({
     success: true,
     data: {
@@ -433,7 +442,7 @@ export const get__api_nen_members_friends_friendId_7 = async (c: Context<Env, "/
       member: member || null,
       pets: pets.results,
       healthLogs: healthLogs.results,
-      photos: photos.results,
+      photos: safePhotos,
       pointLedger: pointLedger.results,
       ecEvents: ecEvents.results,
     },

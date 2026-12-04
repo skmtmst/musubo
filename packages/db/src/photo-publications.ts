@@ -1,8 +1,8 @@
 import { jstNow } from './utils.js';
 import type { PhotoPublicationOrderInput } from '@line-crm/shared';
 
-// 公開の書き込み時にも検査し、直前の検査から隔離される競合を防ぐ。
-const PHOTO_SAFE_SQL = `NOT EXISTS (SELECT 1 FROM media_file_scans s WHERE s.subject_kind='photo' AND s.subject_id=ps.id AND s.line_account_id=ps.line_account_id AND s.status IN ('pending','rejected','quarantined')) AND (EXISTS (SELECT 1 FROM photo_safety_rechecks r WHERE r.photo_id=ps.id AND r.line_account_id=ps.line_account_id AND r.status='approved' AND r.lock_token IS NULL AND r.original_key=ps.r2_key AND r.review_key IS NOT NULL AND r.public_key IS NOT NULL AND r.review_key=ps.review_r2_key AND r.public_key=ps.public_r2_key AND r.original_sha256=ps.content_hash AND r.original_sha256 IS NOT NULL) OR (NOT EXISTS (SELECT 1 FROM photo_safety_rechecks r WHERE r.photo_id=ps.id AND r.line_account_id=ps.line_account_id) AND (SELECT COUNT(*) FROM media_file_scans s WHERE s.subject_kind='photo' AND s.subject_id=ps.id AND s.line_account_id=ps.line_account_id)=1 AND EXISTS (SELECT 1 FROM media_file_scans s WHERE s.subject_kind='photo' AND s.subject_id=ps.id AND s.line_account_id=ps.line_account_id AND s.status='clean')))`;
+import { photoSafetySql } from './photo-safety-sql.js';
+const PHOTO_SAFE_SQL = photoSafetySql('ps');
 
 /** 全掲載の集合と版を1つのSQLで照合し、1件でも変化したら全件を書き換えない。 */
 export async function savePhotoPublicationOrder(db: D1Database, input: PhotoPublicationOrderInput) {
@@ -12,6 +12,7 @@ export async function savePhotoPublicationOrder(db: D1Database, input: PhotoPubl
       JOIN nen_photo_submissions ps ON ps.id=pub.photo_id AND ps.line_account_id=pub.line_account_id
       WHERE pub.line_account_id=? AND pub.status='published' AND ps.status='adopted'
         AND ps.publication_consent_at IS NOT NULL AND ps.publication_withdrawn_at IS NULL
+        AND ${PHOTO_SAFE_SQL}
     ), requested AS MATERIALIZED (
       SELECT json_extract(value,'$.id') AS id, json_extract(value,'$.expectedVersion') AS version,
              CAST(key AS INTEGER) AS position FROM json_each(?)

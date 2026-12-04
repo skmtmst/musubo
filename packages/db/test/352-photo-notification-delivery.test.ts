@@ -48,6 +48,14 @@ beforeEach(() => {
     VALUES ('risk-a', 'photo-a', 'account-a', 'safe', 0.99, '2026-09-01', '2026-09-01'),
            ('risk-b', 'photo-b', 'account-a', 'safe', 0.98, '2026-09-01', '2026-09-01');
   `);
+  // 通知の試験対象は、現在の画像版が外部検査済みの写真にする。
+  sqlite.exec(`UPDATE nen_photo_submissions SET
+    review_image_url='https://cdn.test/images/nen-photo-review/f/'||id||'.jpg',
+    public_image_url='https://cdn.test/images/nen-photo-review/f/'||id||'.jpg',content_hash='hash-'||id;
+   INSERT INTO media_file_scans(id,line_account_id,subject_kind,subject_id,filename,mime_type,size_bytes,status)
+    SELECT 'scan-'||id,line_account_id,'photo',id,'photo.jpg','image/jpeg',1,'clean' FROM nen_photo_submissions;
+   INSERT INTO photo_safety_recheck_events(id,photo_id,line_account_id,actor_id,action,outcome,reason,revision,scan_id,scan_revision,original_etag,original_sha256,review_etag,public_etag,created_at)
+    SELECT 'proof-'||id,id,line_account_id,'fixture','external_clean_v1','clean',json_object('originalKey',r2_key,'reviewKey',review_r2_key,'publicKey',public_r2_key),0,'scan-'||id,1,'original-etag',content_hash,'image-etag','image-etag','2026' FROM nen_photo_submissions;`);
   db = asD1(sqlite);
 });
 

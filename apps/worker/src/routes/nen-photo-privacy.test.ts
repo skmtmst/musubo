@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   getFriend: vi.fn(),
   jstNow: vi.fn(() => '2026-08-28 02:00:00'),
 }));
+vi.mock('../services/photo-safety-state.js', async original => ({ ...await original<typeof import('../services/photo-safety-state.js')>(), photoSafetyAllowed: async () => true, filterSafePhotoIds: async (_db:unknown,ids:string[]) => new Map(ids.map(id=>[id,{reviewKey:'nen-photo-review/f/1.jpg',publicKey:'nen-photo-public/f/1.jpg'}])) }));
 vi.mock('../services/liff-auth.js', () => ({ verifyCallerLineIdentity: mocks.verifyIdentity }));
 vi.mock('@line-crm/db', async original => ({
   ...await original<typeof import('@line-crm/db')>(),

@@ -1,3 +1,4 @@
+import { insertPhotoExternalEvidence } from '../test-utils/photo-external-evidence.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import type Database from 'better-sqlite3';
@@ -31,6 +32,8 @@ vi.mock('../services/file-scan.js', () => ({
 }));
 vi.mock('../services/photo-safety-state.js', () => ({
   photoSafetyAllowed: vi.fn(async () => true),
+  filterSafePhotoIds: vi.fn(async (_db:unknown,ids:string[]) => new Map(ids.map(id=>[id,{reviewKey:'nen-photo-review/f/1.jpg',publicKey:'nen-photo-public/f/1.jpg'}]))),
+  photoImageUrl: () => null,
   photoSafetySql: () => '1=1',
 }));
 // 投稿者へのLINE通知は外へ出さない。失敗しても審査自体は残る。
@@ -415,12 +418,41 @@ describe('#817 写真の重複と報酬', () => {
     expect(outboxRows(testDb.raw, 'photo-old')).toEqual([{ policy_version: 'default-100', points: 100 }]);
   });
 
+  it('一括採用の直前に検査の版が変わると、全件と報酬を確定しない', async () => {
+    for (const id of ['race-a','race-b']) {
+      insertPhoto(testDb.raw,{id,status:'pending',contentHash:`hash-${id}`,customerId:'12345'});
+      const url=`https://worker.example/images/nen-photo-review/f/${id}.jpg`;
+      testDb.raw.prepare('UPDATE nen_photo_submissions SET review_image_url=?,public_image_url=? WHERE id=?').run(url,url,id);
+      testDb.raw.prepare("INSERT INTO media_file_scans(id,line_account_id,subject_kind,subject_id,filename,mime_type,size_bytes,status) VALUES (?,'account-a','photo',?,'photo.jpg','image/jpeg',1,'clean')").run(`scan-${id}`,id);
+      insertPhotoExternalEvidence(testDb.raw,id,'account-a',`scan-${id}`);
+      insertSafeRisk(testDb.raw,id);
+    }
+    const db = new Proxy(testDb.db,{get(target,prop,receiver){
+      if(prop === 'batch') return async (statements:D1PreparedStatement[]) => {
+        testDb.raw.exec("UPDATE media_file_scans SET confirmation_revision=confirmation_revision+1 WHERE id='scan-race-b'");
+        return target.batch(statements);
+      };
+      return Reflect.get(target,prop,receiver);
+    }});
+    const outcome=await applyBulkPhotoDecisions(db,{id:'race-bulk',lineAccountId:'account-a',actorId:'owner-1',actorName:'管理者',idempotencyKey:'race-key',requestFingerprint:'race-fp',decisions:['race-a','race-b'].map(photoId=>({photoId,decision:'approve' as const,expectedVersion:1,reasonCode:null,reasonNote:null})),now:NOW});
+    expect(outcome.kind).toBe('changed');
+    expect(testDb.raw.prepare("SELECT count(*) n FROM nen_photo_submissions WHERE id IN ('race-a','race-b') AND status='adopted'").get()).toEqual({n:0});
+    expect(testDb.raw.prepare("SELECT count(*) n FROM nen_photo_review_events WHERE photo_id IN ('race-a','race-b')").get()).toEqual({n:0});
+    expect(testDb.raw.prepare("SELECT count(*) n FROM nen_photo_reward_outbox WHERE photo_id IN ('race-a','race-b')").get()).toEqual({n:0});
+  });
+
   it('一括採用も版の点数を使い、重複は報酬なし', async () => {
     insertPhoto(testDb.raw, {
       id: 'photo-old', status: 'adopted', awardedPoints: 5, contentHash: 'hash-same', customerId: '12345',
     });
     insertPhoto(testDb.raw, { id: 'photo-b1', status: 'pending', contentHash: 'hash-same', customerId: '12345' });
     insertPhoto(testDb.raw, { id: 'photo-b2', status: 'pending', contentHash: 'hash-fresh', customerId: '12345' });
+    for (const id of ['photo-b1','photo-b2']) {
+      const url = `https://worker.example/images/nen-photo-review/f/${id}.jpg`;
+      testDb.raw.prepare('UPDATE nen_photo_submissions SET review_image_url=?,public_image_url=? WHERE id=?').run(url,url,id);
+      testDb.raw.prepare("INSERT INTO media_file_scans(id,line_account_id,subject_kind,subject_id,filename,mime_type,size_bytes,status) VALUES (?,'account-a','photo',?,'photo.jpg','image/jpeg',1,'clean')").run(`scan-${id}`,id);
+      insertPhotoExternalEvidence(testDb.raw,id,'account-a',`scan-${id}`);
+    }
     insertSafeRisk(testDb.raw, 'photo-b1');
     insertSafeRisk(testDb.raw, 'photo-b2');
     const decisions: BulkPhotoDecision[] = [

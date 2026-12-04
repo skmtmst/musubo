@@ -1,3 +1,4 @@
+import { insertPhotoExternalEvidence, photoEvidenceBucket } from '../test-utils/photo-external-evidence.js';
 import { seedCleanPhotoScans } from '../test-utils/photo-scans.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
@@ -13,9 +14,10 @@ import { nenMembers } from './nen-members.js';
 const NOW = '2026-09-21T00:00:00.000+09:00';
 const OLD = '2026-08-10T00:00:00.000+09:00';
 const SECRET = 's'.repeat(40);
+let fixtureRaw: Database.Database;
 
 type TestEnv = {
-  Bindings: { DB: D1Database; NEN_EC_BASE_URL?: string; ECCUBE_WEBHOOK_SECRET?: string };
+  Bindings: { DB: D1Database; IMAGES: Pick<R2Bucket,'head'>; NEN_EC_BASE_URL?: string; ECCUBE_WEBHOOK_SECRET?: string };
   Variables: { staff: Record<string, unknown> };
 };
 
@@ -57,7 +59,9 @@ function insertPhoto(
        ON CONFLICT(friend_id) DO UPDATE SET customer_id = excluded.customer_id`,
     ).run(input.friendId ?? 'friend-a', input.customerId, NOW);
   }
+  raw.prepare('UPDATE nen_photo_submissions SET review_image_url=?,public_image_url=? WHERE id=?').run(`https://worker.test/images/nen-photo-review/f/${input.id}.jpg`,`https://worker.test/images/nen-photo-review/f/${input.id}.jpg`,input.id);
   seedCleanPhotoScans(raw);
+  insertPhotoExternalEvidence(raw,input.id,'account-a',`fixture-clean:${input.id}`);
 }
 
 function insertReward(
@@ -82,7 +86,7 @@ function app(db: D1Database, options: { ec?: boolean; staff?: Record<string, unk
   target.use('*', async (c, next) => {
     c.set('staff', options.staff ?? { id: 'owner-1', name: '管理者', role: 'owner', readOnly: false });
     c.env = {
-      DB: db,
+      DB: db, IMAGES: photoEvidenceBucket(fixtureRaw),
       ...(options.ec ? { NEN_EC_BASE_URL: 'https://ec.example', ECCUBE_WEBHOOK_SECRET: SECRET } : {}),
     };
     await next();
@@ -101,7 +105,7 @@ describe('PHOTO-06: ポイント手続きの復旧口（実DB）', () => {
   let testDb: SqliteD1;
 
   beforeEach(() => {
-    testDb = createTestD1();
+    testDb = createTestD1(); fixtureRaw=testDb.raw;
     insertAccount(testDb.raw, 'account-a');
     insertFriend(testDb.raw, 'friend-a', { line_account_id: 'account-a' });
     insertPet(testDb.raw, 'pet-photo-1', 'friend-a');
@@ -204,5 +208,43 @@ describe('PHOTO-06: ポイント手続きの復旧口（実DB）', () => {
     const json = await res.json() as { data: { reward: { state: string; reason_label: string } } };
     expect(json.data.reward.state).toBe('failed_permanent');
     expect(json.data.reward.reason_label).toBe('EC会員との連携が外れています');
+  });
+
+  it.each([
+    ['内蔵cleanのみ', "DELETE FROM photo_safety_recheck_events WHERE action='external_clean_v1'"],
+    ['隔離済み', "UPDATE media_file_scans SET status='quarantined'"],
+    ['再確認待ち', "INSERT INTO photo_safety_rechecks(photo_id,line_account_id,status,updated_at) VALUES('photo-1','account-a','pending','2026')"],
+  ])('外部安全確認が満たない写真（%s）は point-retry・point-reconcile を 409 で止め EC を呼ばない', async (_label, sql) => {
+    insertPhoto(testDb.raw, { id: 'photo-1', customerId: '12345' });
+    insertReward(testDb.raw, { photoId: 'photo-1', updatedAt: OLD });
+    testDb.raw.exec(sql);
+    const fetcher = vi.fn();
+    vi.stubGlobal('fetch', fetcher);
+    const target = app(testDb.db, { ec: true });
+    expect((await target.request('/api/nen-members/photos/photo-1/point-retry', post({ accountId: 'account-a' }))).status).toBe(409);
+    expect((await target.request('/api/nen-members/photos/photo-1/point-reconcile', post({ accountId: 'account-a' }))).status).toBe(409);
+    expect(fetcher).not.toHaveBeenCalled();
+    expect((testDb.raw.prepare(`SELECT status FROM nen_photo_reward_outbox WHERE photo_id = 'photo-1'`).get() as { status: string }).status).toBe('pending');
+  });
+
+  it('R2の実物が差し替わった写真は point-retry・point-reconcile を 409 で止める', async () => {
+    insertPhoto(testDb.raw, { id: 'photo-1', customerId: '12345' });
+    insertReward(testDb.raw, { photoId: 'photo-1', updatedAt: OLD });
+    const fetcher = vi.fn();
+    vi.stubGlobal('fetch', fetcher);
+    const target = new Hono<TestEnv>();
+    target.use('*', async (c, next) => {
+      c.set('staff', { id: 'owner-1', name: '管理者', role: 'owner', readOnly: false });
+      c.env = {
+        DB: testDb.db,
+        IMAGES: { head: async () => ({ etag: 'tampered' } as R2Object) },
+        NEN_EC_BASE_URL: 'https://ec.example', ECCUBE_WEBHOOK_SECRET: SECRET,
+      };
+      await next();
+    });
+    target.route('/', nenMembers);
+    expect((await target.request('/api/nen-members/photos/photo-1/point-retry', post({ accountId: 'account-a' }))).status).toBe(409);
+    expect((await target.request('/api/nen-members/photos/photo-1/point-reconcile', post({ accountId: 'account-a' }))).status).toBe(409);
+    expect(fetcher).not.toHaveBeenCalled();
   });
 });

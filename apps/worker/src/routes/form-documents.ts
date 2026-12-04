@@ -62,7 +62,10 @@ export async function uploadFormDocument(c: Context<Env>, block: FormInputBlock,
   let status = 'clean';
   const config = await getFileScanConfig(c.env.DB, scope.accountId);
   const external = resolveExternalScanner(c.env as unknown as Record<string, string | undefined>, config);
-  if (external) {
+  if (!external && (config?.external_provider || config?.external_endpoint_url || config?.external_secret_ref)) {
+    await markFileScanPendingRetry(c.env.DB, scan.id, scan.attempts, FORM_FILE_SCAN_MAX_ATTEMPTS);
+    status = 'pending';
+  } else if (external) {
     try {
       if (await external.scan(bytes, { filename, mimeType: mime, sizeBytes: size }) !== 'clean') {
         await markFileScanQuarantined(c.env.DB, scan.id, 'external_flagged', '外部の検査で問題が見つかりました'); status = 'quarantined';

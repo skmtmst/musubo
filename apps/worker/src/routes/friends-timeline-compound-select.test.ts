@@ -1,3 +1,4 @@
+import { insertPhotoExternalEvidence, photoEvidenceBucket } from '../test-utils/photo-external-evidence.js';
 /*
  * 友だちタイムライン `GET /api/friends/:id/timeline` の問い合わせ試験。
  *
@@ -95,7 +96,7 @@ function createApp(db: D1Database) {
   const app = new Hono<Env>();
   app.use('*', async (c, next) => {
     c.set('staff', { id: 'staff-1', name: 'テスト', role: 'owner', readOnly: false, tenantId: 'tenant-1' });
-    c.env = { DB: db } as Env['Bindings'];
+    c.env = { DB: db, IMAGES: photoEvidenceBucket(sqlite), WORKER_PUBLIC_URL: 'https://worker.example' } as Env['Bindings'];
     await next();
   });
   app.route('/', friends);
@@ -300,12 +301,14 @@ describe('GET /api/friends/:id/timeline（10ソースを3CTEへ割った問い�
     sqlite
       .prepare(
         `INSERT INTO nen_photo_submissions
-           (id, friend_id, pet_id, r2_key, image_url, content_type, status, created_at, updated_at)
+           (id, friend_id, pet_id, r2_key, image_url, review_image_url, public_image_url, content_type, status, created_at, updated_at, line_account_id)
          VALUES ('photo-1', 'friend-1', 'pet-1', 'photos/1.jpg',
-                 'https://img.example/1.jpg', 'image/jpeg', 'adopted',
-                 '2026-09-06T10:00:00.000', '2026-09-06T10:00:00.000')`,
+                 'https://img.example/images/nen-photo-review/f/1.jpg', 'https://img.example/images/nen-photo-review/f/1.jpg', 'https://img.example/images/nen-photo-review/f/1.jpg', 'image/jpeg', 'adopted',
+                 '2026-09-06T10:00:00.000', '2026-09-06T10:00:00.000','acct-1')`,
       )
       .run();
+    sqlite.exec("INSERT INTO media_file_scans(id,line_account_id,subject_kind,subject_id,filename,mime_type,size_bytes,status) VALUES('scan-photo','acct-1','photo','photo-1','p.jpg','image/jpeg',1,'clean')");
+    insertPhotoExternalEvidence(sqlite,'photo-1','acct-1','scan-photo');
     const app = createApp(asD1(sqlite));
     const body = await fetchTimeline(app);
     const photo = body.data.items.find((i) => i.id === 'photo-1');
@@ -315,8 +318,11 @@ describe('GET /api/friends/:id/timeline（10ソースを3CTEへ割った問い�
       kind: 'nen_photo_submission',
       id: 'photo-1',
       parentId: null,
-      url: 'https://img.example/1.jpg',
+      url: 'https://worker.example/images/nen-photo-review/f/1.jpg',
     });
+    sqlite.exec("UPDATE media_file_scans SET confirmation_revision=confirmation_revision+1 WHERE id='scan-photo'");
+    const blocked = await fetchTimeline(app);
+    expect(blocked.data.items.find(item=>item.id==='photo-1')?.source.url).toBeNull();
   });
 
   test('他の友だちの注文・投稿・メッセージは混ざらない', async () => {

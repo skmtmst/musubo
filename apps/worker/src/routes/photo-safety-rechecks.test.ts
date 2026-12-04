@@ -23,7 +23,7 @@ async function setup(role='owner', permissions:string[] = [], external=true, rea
  d.raw.exec("INSERT INTO photo_safety_rechecks(photo_id,line_account_id,status,updated_at) VALUES('x','a','pending','2026')");
  const content = new Map([[original,photoBytes],[derivative,stripImageMetadata(photoBytes,'image/png')]]); let version='v1'; let reviewVersion:string|null=null; let fail=false;
  const store={ get: async (key:string, opts?:{onlyIf?:{etagMatches?:string}}) => {if(fail) throw Error('storage unavailable'); const data=content.get(key),etag=key===original ? version : reviewVersion ?? version; if (!data || (opts?.onlyIf?.etagMatches && opts.onlyIf.etagMatches!==etag)) return null; return {etag,size:data.length,arrayBuffer:async()=>data.slice().buffer,body:new ReadableStream(),httpMetadata:{contentType:'image/png'}};}, head: async (key:string)=>content.has(key)?{etag:version}:null };
- const env={DB:d.db,IMAGES:store,FILE_SCAN_ALLOWED_PAIRS:'scan.example.com=FILE_SCAN_SECRET_PRIMARY',FILE_SCAN_SECRET_PRIMARY:'test-only'};
+ const env={DB:d.db,IMAGES:store,FILE_SCAN_ALLOWED_PAIRS:'scan.example.com=FILE_SCAN_SECRET_PRIMARY',FILE_SCAN_SECRET_PRIMARY:'test-only-token-long'};
  let staffId='u';
  const app=new Hono(); app.use('*', async(c,next)=>{c.set('staff' as never,{id:staffId,role,readOnly,permissionKeys:permissions} as never); c.env=env as never; await next();}); app.route('/',photoSafetyRechecks); app.route('/',images);
  const post=(path:string,body:object)=>{
@@ -34,6 +34,30 @@ async function setup(role='owner', permissions:string[] = [], external=true, rea
  return {d,app,post,preview,env,asActor:(id:string)=>{staffId=id;},change:()=>{version='v2';},changeReview:()=>{reviewVersion='v2';}, fail:()=>{fail=true;}};
 }
 describe('photo safety',()=>{
+ it.each([undefined,'','short'])('never sends an image when the scanner secret is invalid: %s',async token=>{
+  const t=await setup();
+  t.env.FILE_SCAN_SECRET_PRIMARY=token as string;
+  const fetchMock=vi.mocked(fetch); fetchMock.mockClear();
+  try {
+   expect((await t.post('/api/nen-members/photos/x/safety/recheck',{accountId:'a',revision:1})).status).toBe(409);
+   expect(fetchMock).not.toHaveBeenCalled();
+   expect((await t.app.request('/images/nen-photo-public/f/x.png')).status).toBe(409);
+   expect(t.d.raw.prepare("SELECT status FROM photo_safety_rechecks WHERE photo_id='x'").get()).toEqual({status:'pending'});
+  } finally { t.d.raw.close(); }
+ });
+ it('keeps revision zero and builtin-clean photos blocked when the scanner is unavailable',async()=>{
+  const t=await setup('owner',[],false);
+  t.d.raw.exec("DELETE FROM photo_safety_rechecks WHERE photo_id='x'; INSERT INTO media_file_scans(id,line_account_id,subject_kind,subject_id,filename,mime_type,size_bytes,status) VALUES('builtin','a','photo','x','x.png','image/png',1,'clean')");
+  try {
+   const history=await (await t.app.request('/api/nen-members/photos/x/safety/history?accountId=a')).json() as {data:{revision:number}};
+   expect(history.data.revision).toBe(0);
+   const queue=await (await t.app.request('/api/nen-members/photos/safety?accountId=a')).json() as {data:{items:Array<{id:string;revision:number}>}};
+   expect(queue.data.items).toContainEqual(expect.objectContaining({id:'x',revision:0}));
+   expect((await t.post('/api/nen-members/photos/x/safety/recheck',{accountId:'a',revision:0})).status).toBe(409);
+   expect(t.d.raw.prepare("SELECT status FROM photo_safety_rechecks WHERE photo_id='x'").get()).toEqual({status:'pending'});
+   expect((await t.app.request('/images/nen-photo-public/f/x.png')).status).toBe(409);
+  } finally {t.d.raw.close();}
+ });
  it('never reaches ready when the external scanner is not configured',async()=>{
   const t=await setup('owner',[],false);
   expect((await t.post('/api/nen-members/photos/x/safety/recheck',{accountId:'a',revision:1})).status).toBe(409);
@@ -73,6 +97,52 @@ describe('photo safety',()=>{
   });
   try {expect((await t.post('/api/nen-members/photos/x/safety/recheck',{accountId:'a',revision:1})).status).toBe(200);}
   finally {fetchMock.mockRestore();t.d.raw.close();}
+ });
+ it('does not preview or approve a legacy ready state without proof of authenticated external scanning',async()=>{
+  const t=await setup(); const path='/api/nen-members/photos/x/safety/';
+  try {
+   expect((await t.post(path+'recheck',{accountId:'a',revision:1})).status).toBe(200);
+   t.d.raw.exec("DELETE FROM photo_safety_recheck_events WHERE action='external_ready_v1'");
+   expect((await t.preview(2)).status).toBe(409);
+   const history=await (await t.app.request(path+'history?accountId=a')).json() as {data:{previewAvailable:boolean}};
+   expect(history.data.previewAvailable).toBe(false);
+   expect((await t.post(path+'decision',{accountId:'a',revision:2,decision:'approved'})).status).toBe(409);
+  } finally {t.d.raw.close();}
+ });
+ it('rolls back approval when recording external evidence fails',async()=>{
+  const t=await setup();const path='/api/nen-members/photos/x/safety/';
+  try {
+   expect((await t.post(path+'recheck',{accountId:'a',revision:1})).status).toBe(200);
+   expect((await t.preview(2)).status).toBe(200);
+   t.d.raw.exec("CREATE TRIGGER deny_external_proof BEFORE INSERT ON photo_safety_recheck_events WHEN NEW.action='external_clean_v1' BEGIN SELECT RAISE(ABORT,'proof unavailable'); END");
+   const decision=await t.post(path+'decision',{accountId:'a',revision:2,decision:'approved'});
+   expect(decision.status).toBe(409);expect((await decision.json() as {code:string}).code).toBe('PHOTO_EVIDENCE_RECORD_FAILED');
+   expect(t.d.raw.prepare("SELECT status,revision FROM photo_safety_rechecks WHERE photo_id='x'").get()).toEqual({status:'ready',revision:2});
+   expect((await t.app.request('/images/nen-photo-public/f/x.png')).status).toBe(409);
+   t.d.raw.exec('DROP TRIGGER deny_external_proof');
+   expect((await t.post(path+'decision',{accountId:'a',revision:2,decision:'approved'})).status).toBe(200);
+  } finally {t.d.raw.close();}
+ });
+ it('permits a new external check and human approval with two released scan records',async()=>{
+  const t=await setup();const path='/api/nen-members/photos/x/safety/';
+  t.d.raw.exec("INSERT INTO media_file_scans(id,line_account_id,subject_kind,subject_id,filename,mime_type,size_bytes,status) VALUES('clean1','a','photo','x','x.png','image/png',1,'clean'),('clean2','a','photo','x','x.png','image/png',1,'clean')");
+  try {
+   expect((await t.post(path+'recheck',{accountId:'a',revision:1})).status).toBe(200);
+   expect((await t.preview(2)).status).toBe(200);
+   expect((await t.post(path+'decision',{accountId:'a',revision:2,decision:'approved'})).status).toBe(200);
+   expect((await t.app.request('/images/nen-photo-public/f/x.png')).status).toBe(200);
+  } finally {t.d.raw.close();}
+ });
+ it('approves using the pending scan identity even when an older clean record sorts first',async()=>{
+  const t=await setup();const path='/api/nen-members/photos/x/safety/';
+  t.d.raw.exec("INSERT INTO media_file_scans(id,line_account_id,subject_kind,subject_id,filename,mime_type,size_bytes,status) VALUES('a-clean','a','photo','x','x.png','image/png',1,'clean'),('z-pending','a','photo','x','x.png','image/png',1,'pending')");
+  try {
+   expect((await t.post(path+'recheck',{accountId:'a',revision:1})).status).toBe(200);
+   expect((await t.preview(2)).status).toBe(200);
+   expect((await t.post(path+'decision',{accountId:'a',revision:2,decision:'approved'})).status).toBe(200);
+   expect(t.d.raw.prepare("SELECT scan_id FROM photo_safety_recheck_events WHERE action='external_clean_v1'").get()).toEqual({scan_id:'z-pending'});
+   expect((await t.app.request('/images/nen-photo-public/f/x.png')).status).toBe(200);
+  } finally {t.d.raw.close();}
  });
  it('requires the same actor to preview the same revision before approval',async()=>{
   const t=await setup(); const path='/api/nen-members/photos/x/safety/';
@@ -243,13 +313,13 @@ describe('photo safety',()=>{
   expect((await admin.app.request('/api/nen-members/photos/safety?accountId=other')).status).toBe(403);
   admin.d.raw.close();
  });
- it('includes mixed, pending and blocked scans while excluding a single clean scan',async()=>{
+ it('includes mixed, pending, blocked and builtin-only clean scans',async()=>{
   const t=await setup();
   t.d.raw.exec(`DELETE FROM photo_safety_rechecks WHERE photo_id='x';
    INSERT INTO nen_photo_submissions(id,friend_id,pet_id,line_account_id,r2_key,image_url,content_type,created_at,updated_at) VALUES ('one-clean','f','p','a','p1','u1','image/png','2026','2026'),('pending-only','f','p','a','p2','u2','image/png','2026','2026'),('blocked-only','f','p','a','p3','u3','image/png','2026','2026');
    INSERT INTO media_file_scans(id,line_account_id,subject_kind,subject_id,filename,mime_type,size_bytes,status) VALUES ('s1','a','photo','x','a.png','image/png',1,'clean'),('s2','a','photo','x','b.png','image/png',1,'pending'),('s3','a','photo','one-clean','c.png','image/png',1,'clean'),('s4','a','photo','pending-only','d.png','image/png',1,'pending'),('s5','a','photo','blocked-only','e.png','image/png',1,'quarantined');`);
   const body=await (await t.app.request('/api/nen-members/photos/safety?accountId=a')).json() as {data:{items:Array<{id:string;status:string;scanCounts:{total:number;pending:number;blocked:number}}>}};
-  expect(body.data.items.map(item=>item.id).sort()).toEqual(['blocked-only','pending-only','x']);
+  expect(body.data.items.map(item=>item.id).sort()).toEqual(['blocked-only','one-clean','pending-only','x']);
   expect(body.data.items.find(item=>item.id==='x')).toMatchObject({status:'missing',scanCounts:{total:2,pending:1}});
   expect(body.data.items.find(item=>item.id==='blocked-only')).toMatchObject({scanStatus:'quarantined',scanCounts:{blocked:1}});
   t.d.raw.close();
@@ -321,7 +391,8 @@ describe('photo safety',()=>{
   const result=await t.post('/api/nen-members/photos/x/safety/recheck',{accountId:'a',revision:0});
   expect(result.status).toBe(200);
   expect((await t.app.request('/images/nen-photo-public/f/x.png')).status).toBe(409);
-  expect(t.d.raw.prepare('SELECT COUNT(*) AS n FROM photo_safety_recheck_events').get()).toEqual({n:2}); t.d.raw.close();
+  expect(t.d.raw.prepare('SELECT COUNT(*) AS n FROM photo_safety_recheck_events').get()).toEqual({n:3});
+  expect(t.d.raw.prepare("SELECT outcome FROM photo_safety_recheck_events WHERE action='external_ready_v1'").get()).toEqual({outcome:'clean'}); t.d.raw.close();
  });
  it('does not allow a duplicate revision zero request',async()=>{
   const t=await setup(); t.d.raw.exec("DELETE FROM photo_safety_rechecks WHERE photo_id='x'");

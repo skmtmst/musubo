@@ -1,5 +1,5 @@
 import { truncatedListLimit, truncatedListOffset } from '../lib/list-paging.js';
-import { photoSafetySql } from '../services/photo-safety-state.js';
+import { photoSafetyAllowed, photoSafetySql } from '../services/photo-safety-state.js';
 import { logger } from '@line-crm/shared/server';
 import { petCard } from './nen-pet-card.js';
 import { sqlIdSet } from '@line-crm/db/id-queries';
@@ -619,6 +619,9 @@ async function handlePhotoRewardAction(c: Context<Env>, action: 'retry' | 'recon
   if (!photo.customer_id) {
     return inputError(c, { success: false, error: 'EC会員とつながっていないためポイントを付けられません' }, 400, ["accountId"]);
   }
+  if (!await photoSafetyAllowed(c.env.DB, photo.id, accountId, c.env.IMAGES)) {
+    return c.json({ success: false, code: 'PHOTO_SCAN_PENDING', error: '写真の安全性を確認中です' }, 409);
+  }
   const client = ecPhotoPointClient(c);
   if (!client) {
     return c.json({ success: false, error: 'ECへの接続が設定されていません' }, 503);
@@ -628,8 +631,11 @@ async function handlePhotoRewardAction(c: Context<Env>, action: 'retry' | 'recon
       c.env.DB,
       { photoId: photo.id, lineAccountId: accountId },
       client,
-      { now: new Date() },
+      { now: new Date(), bucket: c.env.IMAGES },
     );
+    if (attempt.kind === 'unsafe') {
+      return c.json({ success: false, code: 'PHOTO_SCAN_PENDING', error: '写真の安全性を確認中です' }, 409);
+    }
     if (attempt.kind === 'no_reward') {
       /*
        * outbox 行が無い古い採用には勝手に手続きを作らない。

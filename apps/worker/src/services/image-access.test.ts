@@ -3,6 +3,9 @@ import { Hono } from 'hono';
 import type { Env } from '../worker-env.js';
 import { privateImageResponseMiddleware, privateImageSignatureValid, signPrivateImageUrl } from './image-access.js';
 import { images } from '../routes/images.js';
+import { createTestD1, insertFriend } from '../test-utils/d1-sqlite.js';
+import { insertPhotoExternalEvidence, photoEvidenceBucket } from '../test-utils/photo-external-evidence.js';
+import { seedCleanPhotoScans } from '../test-utils/photo-scans.js';
 
 const { scope, identity } = vi.hoisted(() => ({ scope: vi.fn(), identity: vi.fn() }));
 vi.mock('./account-access.js', () => ({ getVisibleLineAccountScope: scope }));
@@ -79,6 +82,7 @@ describe('S11 private image capabilities', () => {
     expect(await privateImageSignatureValid(new URL(signed), secret)).toBe(true);
     const result = await images.request(signed, {}, {
       API_KEY: secret,
+      DB: { prepare: () => ({ bind: () => ({ all: async () => ({results:[]}) }) }) },
       IMAGES: { get: async () => ({ body: 'image bytes', httpEtag: '"fixture"', httpMetadata: { contentType: 'image/jpeg' } }) },
     } as unknown as Env['Bindings']);
     expect(result.status).toBe(200);
@@ -108,11 +112,70 @@ describe('S11 private image capabilities', () => {
     const review=image.replace('nen-pet-profiles','nen-photo-review');
     expect(await urlOf(await response(true,'own-account',review,true,'/api/forms/synthetic-form/submissions'))).toBe(review);
   });
-  it('S11 requires photo-view permission for review images in the friend overview', async () => {
-    const review=image.replace('nen-pet-profiles','nen-photo-review');
-    expect(await urlOf(await response(true,'own-account',review))).toBe(review);
-    const granted=await urlOf(await response(true,'own-account',review,true,undefined,undefined,true));
-    expect(await privateImageSignatureValid(new URL(granted),secret)).toBe(true);
+  it('S11 requires photo-view permission and external clean evidence for review images in the friend overview', async () => {
+    const testDb = createTestD1();
+    try {
+      testDb.raw.exec(`
+        INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret) VALUES('own-account','c','A','t','s');
+        INSERT INTO nen_pet_profiles(id,friend_id,name,animal_type,created_at,updated_at) VALUES('pet-1','synthetic-friend','pet','dog','2026','2026');
+      `);
+      insertFriend(testDb.raw, 'synthetic-friend', { line_account_id: 'own-account', line_user_id: 'own-user' });
+      const reviewKey = 'nen-photo-review/synthetic-friend/pet.jpg';
+      const reviewUrl = `${origin}/images/${reviewKey}`;
+      testDb.raw.prepare(`
+        INSERT INTO nen_photo_submissions
+          (id,friend_id,pet_id,line_account_id,r2_key,image_url,review_image_url,public_image_url,content_type,status,created_at,updated_at)
+        VALUES ('p1','synthetic-friend','pet-1','own-account','nen-photo-originals/synthetic-friend/pet.jpg',?,?,?,'image/jpeg','pending','2026','2026')
+      `).run(reviewUrl, reviewUrl, `${origin}/images/nen-photo-public/synthetic-friend/pet.jpg`);
+      seedCleanPhotoScans(testDb.raw);
+      insertPhotoExternalEvidence(testDb.raw, 'p1', 'own-account', 'fixture-clean:p1');
+
+      const baseBucket = photoEvidenceBucket(testDb.raw);
+      let tamperedKey: string | null = null;
+      const runReq = (photoView: boolean) => {
+        const app = new Hono<Env>();
+        app.use('*', async (c, next) => {
+          c.set('staff', {
+            id: 'synthetic-staff', name: 'Synthetic', role: 'staff', readOnly: false,
+            tenantId: 'synthetic-tenant', permissionKeys: photoView ? ['photo.submission.view'] : [],
+          });
+          await next();
+        });
+        app.use('*', privateImageResponseMiddleware);
+        app.get('/api/nen-members/friends/synthetic-friend', c => c.json({ data: [{ photoUrl: reviewUrl }] }));
+        return app.request('/api/nen-members/friends/synthetic-friend', {}, {
+          API_KEY: secret, WORKER_PUBLIC_URL: origin,
+          IMAGES: {
+            head: async (key: string) => {
+              const obj = await baseBucket.head(key);
+              if (!obj) return null;
+              return { ...obj, etag: key === tamperedKey ? 'tampered' : obj.etag, customMetadata: { friendId: 'synthetic-friend' } };
+            },
+          },
+          DB: testDb.db,
+        } as unknown as Env['Bindings']);
+      };
+
+      // 権限なしでは署名されない。
+      expect(await urlOf(await runReq(false))).toBe(reviewUrl);
+      // 権限あり＋外部clean＋3キーのETag一致で署名される。
+      const granted = await urlOf(await runReq(true));
+      expect(await privateImageSignatureValid(new URL(granted), secret)).toBe(true);
+      // R2のoriginal/review/publicのどれかが差し替わると署名されない。
+      for (const k of ['nen-photo-originals/synthetic-friend/pet.jpg', reviewKey, 'nen-photo-public/synthetic-friend/pet.jpg']) {
+        tamperedKey = k;
+        expect(await urlOf(await runReq(true))).toBe(reviewUrl);
+      }
+      tamperedKey = null;
+      // 再確認待ちでは署名されない。
+      testDb.raw.exec("INSERT INTO photo_safety_rechecks(photo_id,line_account_id,status,updated_at) VALUES('p1','own-account','pending','2026')");
+      expect(await urlOf(await runReq(true))).toBe(reviewUrl);
+      // 外部clean欠落（内蔵cleanのみ）でも署名されない。
+      testDb.raw.exec("DELETE FROM photo_safety_rechecks; DELETE FROM photo_safety_recheck_events WHERE action='external_clean_v1'");
+      expect(await urlOf(await runReq(true))).toBe(reviewUrl);
+    } finally {
+      testDb.raw.close();
+    }
   });
   it('S11 signs legacy file answers while leaving the respondent name unchanged', async () => {
     const file=`${origin}/images/form-uploads/synthetic-form/synthetic-friend/photo.jpg`;

@@ -5,6 +5,7 @@ import { Hono } from 'hono';
 const mocks = vi.hoisted(() => ({
   accountAccess: vi.fn(),
   photoSafetyAllowed: vi.fn(),
+  verifiedPhotoEvidence: vi.fn(),
   metrics: vi.fn(),
   assessment: vi.fn(),
   processAsset: vi.fn(),
@@ -46,7 +47,10 @@ vi.mock('@line-crm/db', () => ({
 vi.mock('../services/account-access.js', () => ({ canAccessAllLineAccounts: mocks.accountAccess }));
 vi.mock('../services/line-proxy-send.js', () => ({ pushViaHarnessProxy: mocks.push }));
 vi.mock('../services/file-scan.js', () => ({ getFileScanBySubject: async () => ({ status: 'clean' }) }));
-vi.mock('../services/photo-safety-state.js', () => ({ photoSafetyAllowed: mocks.photoSafetyAllowed }));
+vi.mock('../services/photo-safety-state.js', () => ({
+  photoSafetyAllowed: mocks.photoSafetyAllowed,
+  verifiedPhotoEvidence: mocks.verifiedPhotoEvidence,
+}));
 
 const { nenPhotoOperations } = await import('./nen-photo-operations.js');
 
@@ -139,6 +143,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.accountAccess.mockResolvedValue(true);
   mocks.photoSafetyAllowed.mockResolvedValue(true);
+  mocks.verifiedPhotoEvidence.mockResolvedValue({
+    originalKey: 'original/photo-1.jpg', reviewKey: 'review/photo-1.jpg', publicKey: 'public/photo-1.jpg',
+    originalEtag: 'etag-1', reviewEtag: 'etag-r', publicEtag: 'etag-p',
+  });
   mocks.metrics.mockResolvedValue({
     pendingCount: 2, reviewedCount: 3, averageReviewMinutes: 14.5,
     oldestPendingAt: '2026-09-01T00:00:00.000Z', attentionCount: 1,
@@ -165,7 +173,7 @@ beforeEach(() => {
   mocks.consumeDownload.mockResolvedValue({
     photoId: 'photo-1', objectKey: 'original/photo-1.jpg', contentType: 'image/jpeg',
   });
-  mocks.r2Get.mockResolvedValue({ body: new Uint8Array([1, 2, 3]) });
+  mocks.r2Get.mockResolvedValue({ body: new Uint8Array([1, 2, 3]), etag: 'etag-1' });
 });
 
 describe('photo review operations API', () => {
@@ -677,6 +685,8 @@ describe('photo review operations API', () => {
     );
     expect(downloaded.status).toBe(200);
     expect(downloaded.headers.get('cache-control')).toBe('private, no-store');
+    expect(downloaded.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(downloaded.headers.get('referrer-policy')).toBe('no-referrer');
 
     mocks.consumeDownload.mockResolvedValueOnce(null);
     expect((await harness().request(

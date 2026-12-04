@@ -1,3 +1,4 @@
+import { filterSafePhotoIds, photoImageUrl, type VerifiedPhotoKeys } from '../services/photo-safety-state.js';
 import { UnexpectedRouteError } from '../lib/unhandled-error.js';
 import { buildCursorListResponse, listQueryNumber } from '../lib/list-paging.js';
 import { inputError } from '../lib/input-errors.js';
@@ -140,7 +141,17 @@ export const get__api_friends_id_timeline_1 = async (c: Context<Env, "/api/frien
         line_account_name: string | null;
       }>();
       const hasNextPage = result.results.length > limitRaw;
-      const items = result.results.slice(0, limitRaw).map((row) => ({
+      const page = result.results.slice(0, limitRaw);
+      const photoAccounts = new Map<string,string[]>();
+      for (const row of page) if (row.source_kind === 'nen_photo_submission' && row.source_url && row.line_account_id) {
+        const ids=photoAccounts.get(row.line_account_id) ?? [];ids.push(row.source_id);photoAccounts.set(row.line_account_id,ids);
+      }
+      const verifiedPhotos = new Map<string,Map<string,VerifiedPhotoKeys>>();
+      await Promise.all([...photoAccounts].map(async ([account,ids]) => {
+        const safe=await filterSafePhotoIds(c.env.DB,ids,account,c.env.IMAGES,'both').catch(()=>new Map<string,VerifiedPhotoKeys>());
+        verifiedPhotos.set(account,safe);
+      }));
+      const items = page.map((row) => ({
         id: row.id,
         type: row.event_type,
         summary: row.summary,
@@ -149,7 +160,7 @@ export const get__api_friends_id_timeline_1 = async (c: Context<Env, "/api/frien
           kind: row.source_kind,
           id: row.source_id,
           parentId: row.source_parent_id,
-          url: row.source_url,
+          url: row.source_kind === 'nen_photo_submission' ? photoImageUrl(c.env,row.line_account_id ? verifiedPhotos.get(row.line_account_id)?.get(row.source_id)?.reviewKey : undefined) : row.source_url,
         },
         occurredAt: row.occurred_at,
         lineAccount: row.line_account_id

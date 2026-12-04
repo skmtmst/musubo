@@ -77,7 +77,8 @@ function serializeConfig(config: FileScanConfig, env: Env['Bindings']) {
     externalProvider: config.external_provider,
     externalEndpointUrl: config.external_endpoint_url,
     externalSecretRef: config.external_secret_ref,
-    externalEnabled: resolveExternalScanner(env as unknown as Record<string, string | undefined>, config) !== null,
+    // 設定画面で秘密値の有無を読まない。実行時には別途値を必ず検証する。
+    externalEnabled: !!(config.external_provider && config.external_endpoint_url && isFileScanSecretRef(config.external_secret_ref) && allowedFileScanEndpoint(config.external_endpoint_url, env.FILE_SCAN_ALLOWED_PAIRS, config.external_secret_ref)),
     externalTimeoutMs: config.external_timeout_ms,
     maxBytesOverride: config.max_bytes_override,
     maxPixelsOverride: config.max_pixels_override,
@@ -151,7 +152,7 @@ export async function processDueFileScans(
       const external = resolveExternalScanner(
         env as unknown as Record<string, string | undefined>, config,
       );
-      if (scan.subject_kind === 'photo' && config?.external_provider && !external) throw new ScanRetryableError('external scanner unavailable');
+      if (!external && (config?.external_provider || config?.external_endpoint_url || config?.external_secret_ref)) throw new ScanRetryableError('external scanner unavailable');
       if (external) {
         // 外の検査は設定があれば使う。鍵は設定の secret_ref が指す環境値から。
         const head = await env.IMAGES.get(target.key, { ...(target.key.startsWith('private/form-documents/') ? {} : { range: { offset: 0, length: 256 * 1024 } }), ...(target.etag ? { onlyIf: { etagMatches: target.etag } } : {}) });

@@ -1,4 +1,4 @@
-import { photoSafetyAllowed, photoSafetySql } from '../services/photo-safety-state.js';
+import { filterSafePhotoIds, photoImageUrl, photoSafetyAllowed, photoSafetySql } from '../services/photo-safety-state.js';
 import { jstDate as japanDate, jstDateOffset as japanDateOffset } from '@line-crm/shared';
 import { tracedFetch as fetch, logger } from '@line-crm/shared/server';
 import { sqlIdSet } from '@line-crm/db/id-queries';
@@ -8,7 +8,8 @@ import { jstNow } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 import { currentFriend } from '../services/nen-member-identity.js';
 import { imageDimensions, stripImageMetadata } from '../features/media/media-metadata/index.js';
-import { runBuiltinScanAndStore } from '../services/file-scan.js';
+import { getFileScanConfig, resolveExternalScanner, runBuiltinScanAndStore } from '../services/file-scan.js';
+import { recordPhotoExternalEvidence } from '../services/photo-external-evidence.js';
 import { ensureFileScanForUpload } from './file-scan.js';
 import { ACTIVITY_LABELS, nenProducts, planForPetRow, refreshStoredFeeding } from '../services/nen-feeding.js';
 import { APPETITE_LABELS, STOOL_LABELS, isCareStoolStatus, thirtyDaySummary, type HealthLogRow } from '../services/nen-health-admin.js';
@@ -42,6 +43,9 @@ export const get__api_liff_nen_member_1 = async (c: Context<Env, "/api/liff/nen/
       FROM nen_photo_submissions WHERE friend_id = ?`).bind(friend.id).first<Record<string, unknown>>(),
     c.env.DB.prepare(`SELECT id, pet_id, topic, result_text, tag_name, created_at FROM nen_consultation_logs_v2 WHERE friend_id = ? ORDER BY created_at DESC LIMIT 20`).bind(friend.id).all<Record<string, unknown>>(),
   ]);
+  const safeIds = await filterSafePhotoIds(c.env.DB,photos.results.filter(row=>row.image_url).map(row=>String(row.id)),String(friend.line_account_id),c.env.IMAGES,'both').catch(()=>null);
+  if (!safeIds) return c.json({success:false,error:'写真の安全性を確認できませんでした'},503);
+  const safePhotos: Array<Record<string, unknown>> = photos.results.map(row => ({...row,image_url:photoImageUrl(c.env,safeIds.get(String(row.id))?.reviewKey)}));
   const membership = await buildMembership(c.env.DB, friend.line_account_id, snapshot);
   const catalog = await accountFeedingProducts(c, friend);
   const feedingProducts = catalog.products;
@@ -59,7 +63,7 @@ export const get__api_liff_nen_member_1 = async (c: Context<Env, "/api/liff/nen/
       purchaseCount: snapshot.purchase_count, purchaseAmount: snapshot.purchase_amount,
       points: snapshot.point_balance, rank: membership.rankName, syncedAt: snapshot.synced_at,
     } : { orders: [], subscription: null, purchaseCount: 0, purchaseAmount: 0, points: 0, rank: '未設定', syncedAt: null },
-    photos: photos.results.map((r) => ({
+    photos: safePhotos.map((r) => ({
       id: r.id, petId: r.pet_id, petName: r.pet_name, imageUrl: r.image_url,
       caption: r.caption, status: r.status, awardedPoints: r.awarded_points,
       publicationConsent: Boolean(r.publication_consent_at) && !r.publication_withdrawn_at,
@@ -133,9 +137,12 @@ export const get__api_public_nen_adopted_photos_2 = async (c: Context<Env, "/api
   const allowed = new Set(['https://stg.nen-petfood.com', 'https://nen-petfood.com', 'https://www.nen-petfood.com']);
   if (allowed.has(origin)) c.header('Access-Control-Allow-Origin', origin);
   c.header('Vary', 'Origin');
-  c.header('Cache-Control', 'public, max-age=60, s-maxage=300');
-  return c.json({ success: true, data: rows.results.map((row) => ({
-    id: row.id, imageUrl: row.image_url, caption: row.caption, petName: row.pet_name,
+  c.header('Cache-Control', 'private, no-store');
+  const safeIds = await filterSafePhotoIds(c.env.DB,rows.results.map(row=>String(row.id)),lineAccountId,c.env.IMAGES,'public').catch(()=>null);
+  if (!safeIds) return c.json({success:false,error:'写真の安全性を確認できませんでした'},503);
+  const verifiedRows = rows.results.filter(row=>safeIds.has(String(row.id)));
+  return c.json({ success: true, data: verifiedRows.map((row) => ({
+    id: row.id, imageUrl: photoImageUrl(c.env,safeIds.get(String(row.id))?.publicKey), caption: row.caption, petName: row.pet_name,
   })) });
 };
 
@@ -486,6 +493,8 @@ export const post__api_liff_nen_photos_10 = async (c: Context<Env, "/api/liff/ne
   const extension = IMAGE_TYPES[body.mimeType];
   const key = `nen-photo-originals/${friend.id}/${id}.${extension}`;
   const reviewKey = `nen-photo-review/${friend.id}/${id}-v1.${extension}`;
+  const reviewImageUrl = photoImageUrl(c.env,reviewKey);
+  if (!reviewImageUrl) return c.json({success:false,error:'写真の配信先を確認できませんでした'},503);
   const metadata = { friendId: friend.id, petId: body.petId || '', photoId: id };
   /*
    * 公開配信される審査用画像は付帯メタデータを外して保存する。
@@ -493,11 +502,10 @@ export const post__api_liff_nen_photos_10 = async (c: Context<Env, "/api/liff/ne
    * 原本は二段階認証つきの取得だけに限る証跡として、そのまま残す。
    */
   const reviewBytes = stripImageMetadata(bytes, body.mimeType);
-  await Promise.all([
+  const [originalObject, reviewObject] = await Promise.all([
     c.env.IMAGES.put(key, bytes, { httpMetadata: { contentType: body.mimeType }, customMetadata: metadata }),
     c.env.IMAGES.put(reviewKey, reviewBytes, { httpMetadata: { contentType: body.mimeType }, customMetadata: { ...metadata, derivative: 'review-v1' } }),
   ]);
-  const reviewImageUrl = `${c.env.WORKER_PUBLIC_URL || new URL(c.req.url).origin}/images/${reviewKey}`;
   const now = jstNow();
   await c.env.DB.prepare(`INSERT INTO nen_photo_submissions
     (id, friend_id, pet_id, r2_key, image_url, content_type, caption, status,
@@ -534,9 +542,35 @@ export const post__api_liff_nen_photos_10 = async (c: Context<Env, "/api/liff/ne
       height: dimensions.height,
     }).catch((err) => logger.error("nen_members.liff_nen_photos_post_failed"));
   }
+  // 外部検査は、履歴に記録する版を読む前に内蔵検査が完了していることが必要。
+  // 競合・接続失敗時には証明を記録せず、公開側は閉じたままにする。
+  const scanState = await c.env.DB.prepare("SELECT id,status,confirmation_revision FROM media_file_scans WHERE subject_kind='photo' AND subject_id=? AND line_account_id=?").bind(id, friend.line_account_id).first<{id:string;status:string;confirmation_revision:number}>();
+  if (scanState?.status === 'clean' && originalObject?.etag && reviewObject?.etag) {
+    try {
+      const config = await getFileScanConfig(c.env.DB, String(friend.line_account_id));
+      const scanner = resolveExternalScanner(c.env as unknown as Record<string,string | undefined>, config ? { ...config, external_timeout_ms: Math.min(config.external_timeout_ms || 10000, 30000) } : null);
+      if (scanner) {
+        const verdict = await scanner.scan(reviewBytes, { filename: `photo.${extension}`, mimeType: body.mimeType, sizeBytes: reviewBytes.length });
+        if (verdict === 'clean') {
+          await recordPhotoExternalEvidence(c.env.DB, { photoId:id, accountId:String(friend.line_account_id), scanId:scanState.id,
+            scanRevision:scanState.confirmation_revision, originalKey:key, reviewKey, publicKey:reviewKey,
+            originalEtag:originalObject.etag, reviewEtag:reviewObject.etag, publicEtag:reviewObject.etag,
+            originalHash:contentHash, actorId:'system:photo-upload' });
+        } else {
+          // 別の処理が検査行をロック中でも、外部の危険判定は消さない。
+          await c.env.DB.prepare(`INSERT INTO media_file_scans
+            (id,line_account_id,subject_kind,subject_id,filename,mime_type,size_bytes,status,reason_code,scanned_at,quarantined_at,created_at,updated_at)
+            SELECT ?,?,'photo',?,?,?,?,'quarantined','external_flagged',?,?,?,?
+            WHERE EXISTS (SELECT 1 FROM nen_photo_submissions WHERE id=? AND line_account_id=?)`)
+            .bind(crypto.randomUUID(),friend.line_account_id,id,`photo.${extension}`,body.mimeType,bytes.length,jstNow(),jstNow(),jstNow(),jstNow(),id,friend.line_account_id).run();
+        }
+      }
+    } catch { logger.error('nen_members.photo_external_scan_failed'); }
+  }
   await syncNenPhotoTags(c.env.DB, friend.id);
-  const scanState = await c.env.DB.prepare("SELECT status FROM media_file_scans WHERE subject_kind='photo' AND subject_id=? AND line_account_id=?").bind(id, friend.line_account_id).first<{status: string}>();
-  return c.json({ success: true, data: { id, imageUrl: scanState?.status === 'clean' ? reviewImageUrl : null, scanStatus: scanState?.status ?? 'pending', status: 'pending' } }, 201);
+  const safe = await photoSafetyAllowed(c.env.DB,id,String(friend.line_account_id),c.env.IMAGES).catch(() => false);
+  const blocked = safe ? null : await c.env.DB.prepare("SELECT status FROM media_file_scans WHERE subject_kind='photo' AND subject_id=? AND line_account_id=? AND status IN ('quarantined','rejected') ORDER BY CASE status WHEN 'quarantined' THEN 0 ELSE 1 END LIMIT 1").bind(id,friend.line_account_id).first<{status:string}>().catch(() => null);
+  return c.json({ success: true, data: { id, imageUrl: safe ? reviewImageUrl : null, scanStatus: safe ? 'clean' : blocked?.status ?? 'pending', status: 'pending' } }, 201);
 };
 
 export const put__api_liff_nen_photos_id_publication_consent_11 = async (c: Context<Env, "/api/liff/nen/photos/:id/publication-consent">) => {
@@ -559,8 +593,8 @@ export const put__api_liff_nen_photos_id_publication_consent_11 = async (c: Cont
   if (!photo) return c.json({ success: false, error: 'Not found' }, 404);
   const now = jstNow();
   if (body.consent) {
+    if (!await photoSafetyAllowed(c.env.DB, photo.id, String(friend.line_account_id),c.env.IMAGES)) return c.json({success:false,code:'PHOTO_SCAN_PENDING',error:'写真の安全性を確認中です'},409);
     if (photo.status === 'adopted') {
-      if (!await photoSafetyAllowed(c.env.DB, photo.id, String(friend.line_account_id))) return c.json({success:false,code:'PHOTO_SCAN_PENDING',error:'写真の安全性を確認中です'},409);
       const published = await ensureConsentedPhotoSitePublication(c.env.DB, {
         photoId: photo.id,
         friendId: friend.id,
@@ -572,15 +606,17 @@ export const put__api_liff_nen_photos_id_publication_consent_11 = async (c: Cont
       });
       if (!published) return c.json({success:false,code:'PHOTO_SCAN_PENDING',error:'写真の安全性を確認中です'},409);
     } else {
-      await c.env.DB.prepare(
+      const changed = await c.env.DB.prepare(
         `UPDATE nen_photo_submissions
             SET publication_consent_version = ?, publication_consent_at = ?,
                 publication_withdrawn_at = NULL, public_pet_name = ?, updated_at = ?
-          WHERE id = ? AND friend_id = ? AND line_account_id = ?`,
+          WHERE id = ? AND friend_id = ? AND line_account_id = ?
+            AND EXISTS (SELECT 1 FROM nen_photo_submissions ps WHERE ps.id=nen_photo_submissions.id AND ps.line_account_id=nen_photo_submissions.line_account_id AND ${photoSafetySql('ps')})`,
       ).bind(
         consentVersion, now, body.showPetName === true ? 1 : 0, now,
         photo.id, friend.id, friend.line_account_id,
       ).run();
+      if (changed.meta.changes !== 1) return c.json({success:false,code:'PHOTO_SCAN_PENDING',error:'写真の安全性を確認中です'},409);
     }
   } else {
     await c.env.DB.prepare(

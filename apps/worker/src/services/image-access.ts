@@ -5,6 +5,7 @@ import { verifyCallerLineIdentity } from './liff-auth.js';
 import { hasStaffPermission } from '../middleware/role-guard.js';
 import { getChatById, getFriendById } from '@line-crm/db';
 import { attachmentFromObject, CHAT_ATTACHMENT_ID, CHAT_ATTACHMENT_PREFIX, signedAttachment } from './chat-attachments.js';
+import { photoImageEvidence } from './photo-image-gate.js';
 
 export const PRIVATE_IMAGE_TTL_SECONDS = 300;
 export function privateImageKey(key: string): boolean {
@@ -75,6 +76,15 @@ export async function canSignPrivateImage(c: Context<Env>, key: string): Promise
   if (staff && key.startsWith('nen-photo-review/') && !hasStaffPermission(c, 'photo.submission.view')) return false;
   const object = await c.env.IMAGES.head(key);
   if (!object) return false;
+  if (key.startsWith('nen-photo-review/')) {
+    const evidence = await photoImageEvidence(c.env.DB, key).catch(() => ({ kind: 'blocked' as const }));
+    if (evidence.kind !== 'allowed' || evidence.reviewKey !== key || object.etag !== evidence.reviewEtag) return false;
+    const [original, published] = await Promise.all([
+      c.env.IMAGES.head(evidence.originalKey),
+      c.env.IMAGES.head(evidence.publicKey),
+    ]).catch(() => [null, null] as const);
+    if (!original || original.etag !== evidence.originalEtag || !published || published.etag !== evidence.publicEtag) return false;
+  }
   const friendId = object.customMetadata?.friendId
     ?? (key.startsWith('form-uploads/') ? key.split('/')[2] : key.split('/')[1]);
   if (!friendId) return false;
