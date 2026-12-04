@@ -14,6 +14,7 @@ import {
   recordSkippedDelivery,
   restoreLineAccount,
   setDefaultLineAccount,
+  subscribeLineAccountStop,
   updateLineAccountFields,
 } from '../src/line-accounts.js';
 import { asD1 } from './d1-test-helper.js';
@@ -313,11 +314,36 @@ describe('LINEアカウント削除時のInstagram個人情報と再送防止記
       },
     } as D1Database;
 
-    await expect(archiveLineAccount(racingDb, 'account-b', 'owner-a', 'アカウント削除'))
-      .rejects.toMatchObject<Partial<LineAccountLifecycleError>>({ code: 'ACCOUNT_ACTIVE' });
+    let notified = 0;
+    const unsubscribe = subscribeLineAccountStop('account-b', () => {
+      notified += 1;
+    });
+    try {
+      await expect(archiveLineAccount(racingDb, 'account-b', 'owner-a', 'アカウント削除'))
+        .rejects.toMatchObject<Partial<LineAccountLifecycleError>>({ code: 'ACCOUNT_ACTIVE' });
+      expect(notified).toBe(0);
+    } finally {
+      unsubscribe();
+    }
     expect(sqlite.prepare(`SELECT COUNT(*) AS n FROM instagram_outbound_messages WHERE line_account_id = 'account-b'`).get())
       .toEqual({ n: 1 });
     expect(sqlite.prepare(`SELECT COUNT(*) AS n FROM audit_events WHERE action = 'line_account.instagram_data_purged'`).get())
       .toEqual({ n: 0 });
+  });
+
+  it('停止と削除が確定したときだけ同一プロセス内の中断購読へ通知する', async () => {
+    const { db } = setup();
+    let hits = 0;
+    const unsubscribe = subscribeLineAccountStop('account-b', () => {
+      hits += 1;
+    });
+    try {
+      await deactivateLineAccount(db, 'account-b', { reason: 'manual', detail: '停止' });
+      expect(hits).toBe(1);
+      await archiveLineAccount(db, 'account-b', 'owner-a', '削除');
+      expect(hits).toBe(2);
+    } finally {
+      unsubscribe();
+    }
   });
 });

@@ -3,6 +3,36 @@ import { DEFAULT_TENANT_ID } from '@line-crm/shared';
 import { type LineAccountLifecycleErrorCode, type LineAccount, type LineAccountArchiveBlocker, type LineAccountInactiveReason } from './line-accounts-types.js';
 import { getLineAccountById } from './line-accounts-reads.js';
 
+const stopListeners = new Map<string, Set<() => void>>();
+
+/** アカウント停止または削除が完了した瞬間に同一プロセス内へ通知する購読口。 */
+export function subscribeLineAccountStop(id: string, listener: () => void): () => void {
+  let set = stopListeners.get(id);
+  if (!set) {
+    set = new Set();
+    stopListeners.set(id, set);
+  }
+  set.add(listener);
+  return () => {
+    const current = stopListeners.get(id);
+    if (!current) return;
+    current.delete(listener);
+    if (current.size === 0) stopListeners.delete(id);
+  };
+}
+
+function notifyLineAccountStopped(id: string): void {
+  const listeners = stopListeners.get(id);
+  if (!listeners) return;
+  for (const listener of [...listeners]) {
+    try {
+      listener();
+    } catch {
+      // 通知先の一時失敗で停止・削除自体は止めない。
+    }
+  }
+}
+
 
 export class LineAccountLifecycleError extends Error {
   constructor(public readonly code: LineAccountLifecycleErrorCode) {
@@ -208,6 +238,7 @@ export async function archiveLineAccount(
     if (latest.is_default) throw new LineAccountLifecycleError('ACCOUNT_DEFAULT');
     throw new LineAccountLifecycleError('ACCOUNT_ARCHIVED');
   }
+  notifyLineAccountStopped(id);
   return getLineAccountById(db, id);
 }
 
@@ -251,15 +282,18 @@ export async function deactivateLineAccount(
   if (!current) return null;
   if (current.is_default) throw new LineAccountLifecycleError('ACCOUNT_DEFAULT');
   const now = jstNow();
-  await db
+  const updated = await db
     .prepare(
       `UPDATE line_accounts
           SET is_active = 0, inactive_reason = ?, inactive_reason_detail = ?,
               inactivated_at = ?, updated_at = ?
-        WHERE id = ?`,
+        WHERE id = ? AND archived_at IS NULL AND is_default = 0`,
     )
     .bind(input.reason, input.detail, now, now, id)
     .run();
+  if ((updated.meta?.changes ?? 0) > 0) {
+    notifyLineAccountStopped(id);
+  }
   return getLineAccountById(db, id);
 }
 
