@@ -16,6 +16,8 @@ import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import HelpTip from '@/components/shared/help-tip'
 import ListState from '@/components/shared/list-state'
+import { forbiddenMessageForRole } from '@/components/shared/role-forbidden-message'
+import { useStaffRole } from '@/lib/staff-role'
 import Notice from '@/components/shared/notice'
 import { RangePickerV8 } from './common'
 import { api, type AnalyticsFriendsOverview, type AnalyticsRoutesOverview } from '@/lib/api'
@@ -93,13 +95,14 @@ function DailyBars({ days, campaigns, selected, onSelect }: { days: Day[]; campa
 
 /** 経路の内訳は概要の後に読む（2つの重い集計を同時に走らせない）。 */
 function RouteBreakdown({ accountId, from, to }: { accountId: string; from: string; to: string }) {
+  const staffRole = useStaffRole()
   const state = useOverview<AnalyticsRoutesOverview>(
     () => api.analytics.routesOverview(accountId, { from, to }),
     `${accountId}:${from}:${to}:friends-routes`,
   )
   if (!state.data) {
     if (state.loading) return <ListState kind="loading" title="分析を読み込んでいます" />
-    return <ListState kind="error" description={state.error} onRetry={state.retry} />
+    return <ListState kind="error" error={state.errorCause} forbiddenDescription={forbiddenMessageForRole(staffRole, 'store', { error: state.errorCause })} description={state.errorCause ? undefined : state.error || undefined} onRetry={state.retry} />
   }
   const rawRoutes = state.data.data?.routes
   if (!Array.isArray(rawRoutes) || !rawRoutes.every((route) => route && typeof route === 'object')) {
@@ -116,6 +119,7 @@ function RouteBreakdown({ accountId, from, to }: { accountId: string; from: stri
 }
 
 export default function FriendsV8({ accountId }: { accountId: string }) {
+  const staffRole = useStaffRole()
   const { days, setDays, range, customRange, setRange } = useReportPeriod()
   const periodLabel = reportPeriodLabel(days, Boolean(customRange))
   const [selectedDate, setSelectedDate] = useState('')
@@ -141,7 +145,7 @@ export default function FriendsV8({ accountId }: { accountId: string }) {
   if (!state.data || !overview) {
     return <ListPageSection>
       <div className={styles.periodRow}><RangePickerV8 customRange={customRange} onRangeChange={(next) => { setRange(next); setSelectedDate('') }} size="small" days={days} onChange={(value) => { setDays(value); setSelectedDate('') }} /></div>
-      {state.loading ? <ListState kind="loading" title="分析を読み込んでいます" /> : <ListState kind="error" description={state.error} onRetry={state.retry} />}
+      {state.loading ? <ListState kind="loading" title="分析を読み込んでいます" /> : <ListState kind="error" error={state.errorCause} forbiddenDescription={forbiddenMessageForRole(staffRole, 'store', { error: state.errorCause })} description={state.errorCause ? undefined : state.error || undefined} onRetry={state.retry} />}
     </ListPageSection>
   }
   const addedValue = shownValue(overview.metrics.added)
@@ -189,7 +193,7 @@ export default function FriendsV8({ accountId }: { accountId: string }) {
             ? (daysList === null
               ? <ListState kind="error" description="日ごとの集計データを読み込めませんでした。" onRetry={state.retry} />
               : <DailyBars days={daysList} campaigns={campaignsList} selected={selectedDate} onSelect={setSelectedDate} />)
-            : <div className={styles.emptyChart} role="status"><p>{reasonShownInBanner ? (knownValue(METRIC_STATE_TEXT, overview.state, '未取得') || '未取得') : pendingReason}</p>{overview.state === 'pending' ? <p>日ごとの集計は数分ごとに自動で更新されます。しばらくしても変わらないときは、時間をおいて開き直してください。</p> : null}</div>}
+            : <div className={styles.emptyChart} role="status"><p className="text-caption">{reasonShownInBanner ? (knownValue(METRIC_STATE_TEXT, overview.state, '未取得') || '未取得') : pendingReason}</p>{overview.state === 'pending' ? <p>日ごとの集計は数分ごとに自動で更新されます。しばらくしても変わらないときは、時間をおいて開き直してください。</p> : null}</div>}
           {daysShown && daysList !== null && (selectedDay || campaignsList.length > 0) ? <div className={styles.notes}>
             {selectedDay ? <p className={styles.note}><i data-kind="selected" aria-hidden="true" />{`${shortDate(selectedDay.date)}${selectedWeekday ? `（${selectedWeekday}）` : ''} 増加 ${safeDayNumber(selectedDay.added)} 人・減少 ${safeDayNumber(selectedDay.removed)} 人・差し引き ${safeDayNumber(selectedDay.net)} 人`}</p> : null}
             {campaignsList.map((item) => <p key={item.id} className={styles.note}><BarChartEventMark tone={item.kind} />{`${shortDate(item.date)} ${item.kind === 'scenario' ? 'シナリオを始めた' : '一斉配信'}「${item.name}」`}</p>)}

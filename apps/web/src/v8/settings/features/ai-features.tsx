@@ -131,7 +131,7 @@ export default function AiFeatures({ accountId, canManage, lockedReason }: { acc
     </> : null}
     {pending && settings && !stepUp ? <Dialog open title={`${FEATURES.find(row => row.id === pending.feature)?.label}をオンにする`} onCancel={cancelConsent} footer={<DialogActions><Button onClick={cancelConsent} disabled={saving}>キャンセル</Button><Button variant="primary" disabled={!agreed || saving} onClick={() => void save(pending, true)}>同意してオンにする</Button></DialogActions>}>
       {error ? <Notice tone="danger" action={error !== CONSENT_UPDATED ? <Button size="compact" onClick={() => void load()} disabled={saving}>読み直す</Button> : undefined}>{error}</Notice> : null}
-      <p>{settings.disclosure}</p><SaveErrorField names={["consent", "disclosureVersion"]}><Checkbox checked={agreed} onCheckedChange={setAgreed}>内容に同意します</Checkbox></SaveErrorField>
+      <p className="text-body">{settings.disclosure}</p><SaveErrorField names={["consent", "disclosureVersion"]}><Checkbox checked={agreed} onCheckedChange={setAgreed}>内容に同意します</Checkbox></SaveErrorField>
     </Dialog> : null}
     {stepUp ? <StepUpPrompt request={stepUp} onDone={() => setStepUp(null)} onClose={() => setStepUp(null)} /> : null}
   </Card></SaveErrorScope>

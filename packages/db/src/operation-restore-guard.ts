@@ -398,6 +398,8 @@ export async function holdExpiredBroadcasts(
     const result = await db.prepare(
       `UPDATE broadcasts
           SET status = 'draft', scheduled_at = NULL,
+              common_var_snapshot_at = CASE WHEN common_var_snapshot IS NULL OR (CASE WHEN json_valid(common_var_snapshot) THEN json_extract(common_var_snapshot, '$.fixedAt') END) = 'reservation' THEN NULL ELSE common_var_snapshot_at END,
+              common_var_snapshot = CASE WHEN (CASE WHEN json_valid(common_var_snapshot) THEN json_extract(common_var_snapshot, '$.fixedAt') END) = 'reservation' THEN NULL ELSE common_var_snapshot END,
               stopped_at = ?, stopped_by = ?,
               lock_version = lock_version + 1
         WHERE id = ? AND status = 'scheduled'`,

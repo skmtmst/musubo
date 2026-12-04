@@ -64,7 +64,7 @@ export default function NewStaffPage() {
   fields.define('name', '名前', () => (name.trim() ? null : '名前を入力してください'))
   fields.define('email', 'メールアドレス', () => {
     if (!email.trim()) return 'メールアドレスを入力してください'
-    // #581: サーバー・編集窓と同じ1行正規表現で先に形式を見る。
+    // サーバー・編集窓と同じ1行正規表現で先に形式を見る。
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return '正しいメールアドレスを入力してください'
     if (email.trim().length > 254) return 'メールアドレスは254文字以内で入力してください'
     return null

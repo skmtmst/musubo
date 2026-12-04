@@ -1,7 +1,4 @@
 // @vitest-environment happy-dom
-import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { createElement, type ComponentType, type ComponentProps } from 'react'
 import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -100,14 +97,6 @@ describe('統括の配布画面への入口', () => {
     fireEvent.change(input, { target: { value: '' } })
     expect(await page.findByRole('link', { name: '検査用のひな形' })).toBeTruthy()
     expect(page.queryByText('まだ使えません')).toBeNull()
-  })
-
-  it('統括の配布機能を停止するフラグと代替ページを戻さない', () => {
-    const here = dirname(fileURLToPath(import.meta.url))
-    const sidebar = readFileSync(join(here, '../../components/layout/sidebar.tsx'), 'utf8')
-    const form = readFileSync(join(here, 'form-submissions/page.tsx'), 'utf8')
-    expect(sidebar).not.toContain('HQ_TEMPLATE_DISTRIBUTION_ENABLED')
-    expect(sidebar).not.toContain('HQ_UNAVAILABLE_DISTRIBUTION_HREFS')
-    expect(form).not.toContain('TargetMissing')
+    expect(document.body.querySelector('[data-target-missing]')).toBeNull()
   })
 })

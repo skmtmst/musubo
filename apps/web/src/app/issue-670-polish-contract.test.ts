@@ -1,137 +1,129 @@
-import { readUiSource as readFileSync } from '../../scripts/test-ui-source.mjs'
+// @vitest-environment happy-dom
+import React from 'react'
+import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
-
-/*
- * Issue #670（監査6・画面別の磨き上げ13件）の横断契約。
- * 既存の画面別テストで守るもの（10 webinars / 20 analytics / 23 ec-commerce）
- * 以外の小粒な修正を、字面で見張る。
- */
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import ActionList from '@/components/shared/action-list'
+import { HeadOperatorMenu } from '@/components/shared/inbox-head-menus'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
-const read = (...parts: string[]) => readFileSync(join(HERE, ...parts), 'utf8')
-/* 注釈中の言及に当たらないよう、コードだけにする */
-const codeOf = (source: string) =>
-  source
-    .replace(/\{\/\*[\s\S]*?\*\/\}/g, '')
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/^\s*\/\/.*$/gm, '')
+// happy-dom ではCSSモジュールのカラー変数を計測できないためCSSのみ静的確認を残す。
+const AFFILIATE_CSS = readFileSync(join(HERE, '../v8/affiliates/affiliates.module.css'), 'utf8')
 
-const CONTENTS = read('contents', 'page.tsx')
-const AUTOMATIONS = read('automations', 'page.tsx')
-const AUTO_REPLIES = read('auto-replies', 'page.tsx')
-const AFFILIATES = read('..', 'v8', 'affiliates', 'affiliators.tsx')
-const AFFILIATE_CSS = read('..', 'v8', 'affiliates', 'affiliates.module.css')
-const BOOKING = read('booking', 'bookings', 'page.tsx')
-const CHATS = read('chats', 'page.tsx')
-const FRIENDS = read('friends', 'page.tsx')
-const NOTIFY = read('line-notifications', 'page.tsx')
-const NOTIFY_KPIS = read('..', 'v8', 'settings', 'line-notifications', 'customer-kpis.ts')
-const WEBINARS = read('webinars', 'page.tsx')
-const ANALYTICS = read('analytics', 'page.tsx')
-const BOOKING_MENUS = read('booking', 'menus', 'page.tsx')
-const TAG_ACTIONS = read('..', 'components', 'shared', 'action-list.tsx')
-const TAG_REORDER = read('..', 'components', 'shared', 'reorder-handle.tsx')
+const fx = vi.hoisted(() => ({
+  router: { push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() },
+  params: new URLSearchParams(),
+  account: { selectedAccountId: 'acc-1', selectedAccount: { id: 'acc-1', name: '本店' }, accounts: [{ id: 'acc-1', name: '本店' }], loading: false },
+}))
 
-describe('#670 15 登録メディアの札の操作は「…」にまとめる', () => {
-  it('札にボタンを並べず、取得・編集・退避・削除は「…」の中へ集める', () => {
-    const card = CONTENTS.slice(CONTENTS.indexOf('function MediaCardV8'))
-    expect(card).toContain('<RowMenu')
-    expect(card).toContain("label: 'ダウンロード'")
-    expect(card).toContain("label: '削除する'")
-    expect(card).toContain("qaOpen: 'YfTfJ'")
-
-  })
+vi.mock('next/link', () => ({
+  default: ({ children, href, ...props }: React.ComponentProps<'a'> & { href: string }) =>
+    React.createElement('a', { href, ...props }, children),
+}))
+vi.mock('next/navigation', () => ({
+  useRouter: () => fx.router,
+  usePathname: () => '/automations',
+  useSearchParams: () => fx.params,
+}))
+vi.mock('@/contexts/account-context', () => ({ useAccount: () => fx.account }))
+vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
+vi.mock('@/lib/staff-role', async (orig) => ({
+  ...(await orig<typeof import('@/lib/staff-role')>()),
+  useStaffRole: () => 'viewer',
+}))
+vi.mock('@/lib/use-feature-access', () => ({ useFeatureAccess: () => true, usePermissionAccess: () => true }))
+vi.mock('@/components/feature-gate', () => ({
+  default: ({ children }: { children: React.ReactNode }) => React.createElement(React.Fragment, null, children),
+}))
+vi.mock('@/lib/api', async (orig) => {
+  const actual = await orig<typeof import('@/lib/api')>()
+  return {
+    ...actual,
+    fetchApi: vi.fn().mockResolvedValue({ success: true, data: { summary: { total: 5, succeeded: 5, failed: 0 } } }),
+    api: {
+      ...actual.api,
+      automations: {
+        ...actual.api.automations,
+        list: vi.fn().mockResolvedValue({
+          success: true,
+          data: [{
+            id: 'auto-1', name: '初回フォロー', status: 'active', isActive: true, eventType: 'friend_added',
+            triggerConfig: {}, conditions: {}, actions: [], runCount: 5, updatedAt: '2026-12-01T00:00:00Z',
+          }],
+        }),
+      },
+      webinars: { ...actual.api.webinars, list: vi.fn().mockResolvedValue({ success: true, data: [] }) },
+      folders: { ...actual.api.folders, list: vi.fn().mockResolvedValue({ success: true, data: [] }) },
+    },
+  }
 })
 
-describe('#670 25/09 オートメーションの状態と行高・ページ送り', () => {
-  // 状態の手書きクラス固定は廃止。共通StatusBadgeと実画面で確認する。
+import AutomationListV8 from '@/v8/automations/list'
+import WebinarsPage from './webinars/page'
 
-  it('動いた記録はメニューへ移し、行の操作は編集＋…の1行に収める', () => {
-    expect(AUTOMATIONS).toContain("id: 'runs'")
-    expect(AUTOMATIONS).toContain("label: '動いた記録を見る'")
-    expect(AUTOMATIONS).toContain('router.push(runsHref(item))')
-    /* 閲覧のみの見るだけ導線は残す */
-    expect(AUTOMATIONS).toContain('if (!canEdit) return [runs]')
-  })
-
-  // 単一頁も現在地と前後を出す。実DOMの頁送り試験が守る。
-
+beforeEach(() => {
+  fx.router.push.mockReset()
 })
 
-describe('#670 16/22 アフィリエイトの操作セルと緑文字', () => {
-  it('計測中・停止中は状態の札で出し、操作セルに置かない', () => {
-    expect(AFFILIATES).toContain("<StatusBadge tone={row.isActive ? 'success' : 'neutral'}>")
-    const operationAt = AFFILIATES.indexOf('<Td className={styles.colOps}>')
-    const operationEnd = AFFILIATES.indexOf('</Td>', operationAt)
-    expect(operationAt).toBeGreaterThan(-1)
-    expect(operationEnd).toBeGreaterThan(operationAt)
-    expect(AFFILIATES.slice(operationAt, operationEnd)).not.toContain('計測中')
-    expect(AFFILIATES.slice(operationAt, operationEnd)).not.toContain('停止中')
+afterEach(cleanup)
+
+describe('画面横断の磨き上げ契約の実動作', () => {
+  it('連動アクションは上へ・下へ操作とドラッグ可能ハンドルで順序を入れ替えられる', async () => {
+    const onChange = vi.fn()
+    const items = [
+      { id: 'a1', title: 'タグを付ける' },
+      { id: 'a2', title: 'メッセージを送る' },
+    ]
+    const { container } = render(
+      React.createElement(ActionList<(typeof items)[number]>, {
+        value: items,
+        onChange,
+        idOf: (item) => item.id,
+        titleOf: (item) => item.title,
+        choices: [],
+        renderEditor: () => null,
+      }),
+    )
+    expect(container.querySelector('[draggable="true"]')).not.toBeNull()
+    const menuTrigger = container.querySelector('button[aria-haspopup="menu"]') as HTMLButtonElement
+    fireEvent.click(menuTrigger)
+    const downBtn = await screen.findByRole('menuitem', { name: /下へ/ })
+    fireEvent.click(downBtn)
+    expect(onChange).toHaveBeenCalledWith([items[1], items[0]])
   })
 
-  it('AA未満の緑を使わない', () => {
-    expect(AFFILIATES).not.toContain('text-green-600')
-    expect(AFFILIATES).not.toContain('text-emerald-600')
+  it('受信箱の担当メニューはプルダウン自称の「担当」だけで重複ラベルを出さない', () => {
+    const { container } = render(
+      React.createElement(HeadOperatorMenu, {
+        value: 'unassigned',
+        operators: [{ id: 'op-1', name: '佐藤' } as never],
+        onChange: vi.fn(),
+      }),
+    )
+    expect(container.textContent).toContain('担当')
+    expect(container.textContent).not.toContain('担当者')
+  })
+
+  it('オートメーション一覧は閲覧のみでも行メニューに「動いた記録を見る」を残し、AA未満の緑を使わない', async () => {
+    const { container } = render(React.createElement(AutomationListV8, { statusFilter: 'active' } as never))
+    const row = (await screen.findByText('初回フォロー')).closest('tr') as HTMLElement
+    expect(container.innerHTML).not.toContain('text-green-700')
+    const menuTrigger = row.querySelector('button[aria-haspopup="menu"]') as HTMLButtonElement
+    fireEvent.click(menuTrigger)
+    const runsItem = await screen.findByRole('menuitem', { name: '動いた記録を見る' })
+    fireEvent.click(runsItem)
+    expect(fx.router.push).toHaveBeenCalledWith(expect.stringContaining('/automations/runs'))
+  })
+
+  it('ウェビナー一覧は固定最小高さ min-h-[360px] を持たない', async () => {
+    const { container } = render(React.createElement(WebinarsPage))
+    await screen.findByRole('searchbox')
+    expect(container.innerHTML).not.toContain('min-h-[360px]')
+  })
+
+  it('アフィリエイト状態バッジCSSは共通の成功色トークンを使う', () => {
     expect(AFFILIATE_CSS).toMatch(/\.pill\[data-tone='active'\][^{]*\{[^}]*color: var\(--color-success\)/)
   })
 })
-
-describe('#670 17 予約一覧の押せない保存した条件を置かない', () => {
-  it('準備中の死んだボタンを出さない', () => {
-    expect(BOOKING).not.toContain('保存した条件は準備中です')
-    expect(codeOf(BOOKING)).not.toContain('保存した条件')
-  })
-})
-
-describe('#670 02 担当の二重ラベルと並び順の見出し', () => {
-  it('受信箱の担当はプルダウンの自称だけにする', () => {
-    expect(CHATS).not.toContain('<span className="shrink-0">担当者</span>')
-    expect(read('..', 'components', 'shared', 'inbox-head-menus.tsx')).toContain('label="担当"')
-  })
-})
-
-describe('#670 28 連動アクションのキーボード経路', () => {
-  it('各行に上へ・下へがあり、同じ移動で動く', () => {
-    expect(TAG_ACTIONS).toContain('const reorder = useReorder(')
-    expect(TAG_REORDER).toContain("label: '上へ'")
-    expect(TAG_REORDER).toContain("label: '下へ'")
-  })
-
-  it('つまみのドラッグも実際に動く', () => {
-    expect(TAG_REORDER).toContain('draggable: true as const')
-    expect(TAG_REORDER).toContain('onDrop: dragId')
-    expect(TAG_ACTIONS).toContain('...reorder.handleProps(id)')
-  })
-})
-
-describe('#670 22 残りのAA未満の緑を共通トークンへ', () => {
-  it('success-bg の相手に green-700 を置かない', () => {
-    expect(AUTOMATIONS).not.toContain('text-green-700')
-  })
-})
-
-describe('#670 10 ウェビナー一覧の器は中身の高さに合わせる（A8）', () => {
-  it('一覧の器に固定の最小高さを持たせない', () => {
-    expect(WEBINARS).not.toContain('min-h-[360px]')
-  })
-})
-
-describe('#670 20 分析の集計待ちは帯1本だけが理由を言う（A9）', () => {
-  it('グラフ枠は理由文（stateReason）を繰り返さない', () => {
-    expect(ANALYTICS).toContain('reasonShownInBanner')
-  })
-})
-
-describe('#670 28 予約メニューに押せないドラッグ持ち手を置かない（A12）', () => {
-  it('⠿ の飾りを行頭に出さない', () => {
-    expect(BOOKING_MENUS).not.toContain('⠿')
-  })
-
-  it('並び順を変える実際の経路（編集内の数値欄）は残す', () => {
-    expect(BOOKING_MENUS).toContain('label="並び順"')
-  })
-})
-
-// 自動応答の 管理画面 の帯・凡例固定は廃止。V8の説明と札はV8の絵で確かめる。

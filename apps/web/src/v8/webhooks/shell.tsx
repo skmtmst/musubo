@@ -78,15 +78,20 @@ export function useWebhookOverview() {
   accountRef.current = selectedAccountId
   const generationRef = useRef(0)
   const summaryGenerationRef = useRef(0)
+  const loadInFlight = useRef(false)
+  const summaryInFlight = useRef(false)
   const [outgoing, setOutgoing] = useState<OutgoingWebhookOverview[]>([])
   const [outgoingStatus, setOutgoingStatus] = useState<LoadStatus>('loading')
+  const [outgoingErrorCause, setOutgoingErrorCause] = useState<unknown>(null)
   const [incoming, setIncoming] = useState<IncomingWebhook[]>([])
   const [incomingStatus, setIncomingStatus] = useState<LoadStatus>('loading')
+  const [incomingErrorCause, setIncomingErrorCause] = useState<unknown>(null)
   const [summary, setSummary] = useState<WebhookInteractionSummary | null>(null)
   const [summaryStatus, setSummaryStatus] = useState<LoadStatus>('loading')
   const [loadedAccountId, setLoadedAccountId] = useState<string | null>(null)
 
-  const load = useCallback(async () => {
+  const load = useCallback(async ({ userInitiated = false } = {}) => {
+    if (userInitiated && loadInFlight.current) return
     const generation = ++generationRef.current
     const summaryGeneration = ++summaryGenerationRef.current
     const accountId = selectedAccountId
@@ -94,45 +99,56 @@ export function useWebhookOverview() {
     setOutgoing([])
     setIncoming([])
     setSummary(null)
+    setOutgoingErrorCause(null)
+    setIncomingErrorCause(null)
     if (!accountId) {
+      loadInFlight.current = false
       setOutgoingStatus('ready')
       setIncomingStatus('ready')
       setSummaryStatus('ready')
       return
     }
+    loadInFlight.current = true
     setOutgoingStatus('loading')
     setIncomingStatus('loading')
     setSummaryStatus('loading')
-    const [outgoingResult, incomingResult, interactionsResult] = await Promise.allSettled([
-      api.webhooks.outgoing.list(accountId),
-      api.webhooks.incoming.list(accountId),
-      api.webhooks.interactions.list(accountId, { periodDays: 30, page: 1, limit: 1 }),
-    ])
-    if (generationRef.current !== generation || accountRef.current !== accountId) return
-    if (outgoingResult.status === 'fulfilled' && outgoingResult.value.success) {
-      setOutgoing(outgoingResult.value.data)
-      setOutgoingStatus('ready')
-    } else {
-      setOutgoingStatus('error')
-    }
-    if (incomingResult.status === 'fulfilled' && incomingResult.value.success) {
-      setIncoming(incomingResult.value.data)
-      setIncomingStatus('ready')
-    } else {
-      setIncomingStatus('error')
-    }
-    if (summaryGenerationRef.current === summaryGeneration) {
-      if (interactionsResult.status === 'fulfilled' && interactionsResult.value.success && interactionsResult.value.data?.summary) {
-        setSummary(interactionsResult.value.data.summary)
-        setSummaryStatus('ready')
+    try {
+      const [outgoingResult, incomingResult, interactionsResult] = await Promise.allSettled([
+        api.webhooks.outgoing.list(accountId),
+        api.webhooks.incoming.list(accountId),
+        api.webhooks.interactions.list(accountId, { periodDays: 30, page: 1, limit: 1 }),
+      ])
+      if (generationRef.current !== generation || accountRef.current !== accountId) return
+      if (outgoingResult.status === 'fulfilled' && outgoingResult.value.success) {
+        setOutgoing(outgoingResult.value.data)
+        setOutgoingStatus('ready')
       } else {
-        setSummaryStatus('error')
+        setOutgoingErrorCause(outgoingResult.status === 'rejected' ? outgoingResult.reason : null)
+        setOutgoingStatus('error')
       }
+      if (incomingResult.status === 'fulfilled' && incomingResult.value.success) {
+        setIncoming(incomingResult.value.data)
+        setIncomingStatus('ready')
+      } else {
+        setIncomingErrorCause(incomingResult.status === 'rejected' ? incomingResult.reason : null)
+        setIncomingStatus('error')
+      }
+      if (summaryGenerationRef.current === summaryGeneration) {
+        if (interactionsResult.status === 'fulfilled' && interactionsResult.value.success && interactionsResult.value.data?.summary) {
+          setSummary(interactionsResult.value.data.summary)
+          setSummaryStatus('ready')
+        } else {
+          setSummaryStatus('error')
+        }
+      }
+      setLoadedAccountId(accountId)
+    } finally {
+      if (generationRef.current === generation) loadInFlight.current = false
     }
-    setLoadedAccountId(accountId)
   }, [selectedAccountId])
 
   const reloadSummary = useCallback(async () => {
+    if (summaryInFlight.current) return
     const summaryGeneration = ++summaryGenerationRef.current
     const accountId = selectedAccountId
     setSummary(null)
@@ -140,6 +156,7 @@ export function useWebhookOverview() {
       setSummaryStatus('ready')
       return
     }
+    summaryInFlight.current = true
     setSummaryStatus('loading')
     try {
       const res = await api.webhooks.interactions.list(accountId, { periodDays: 30, page: 1, limit: 1 })
@@ -153,20 +170,24 @@ export function useWebhookOverview() {
     } catch {
       if (summaryGenerationRef.current !== summaryGeneration || accountRef.current !== accountId) return
       setSummaryStatus('error')
+    } finally {
+      if (summaryGenerationRef.current === summaryGeneration) summaryInFlight.current = false
     }
   }, [selectedAccountId])
 
-  useEffect(() => { void load() }, [load])
+  useEffect(() => { loadInFlight.current = false; summaryInFlight.current = false; void load() }, [load])
 
   return {
     outgoing,
     outgoingStatus,
+    outgoingErrorCause,
     incoming,
     incomingStatus,
+    incomingErrorCause,
     summary,
     summaryStatus,
     loadedAccountId,
-    reload: load,
+    reload: () => load({ userInitiated: true }),
     reloadSummary,
     outgoingCount: outgoingStatus === 'ready' && selectedAccountId ? outgoing.length : null,
     incomingCount: incomingStatus === 'ready' && selectedAccountId ? incoming.length : null,

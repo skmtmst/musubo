@@ -170,15 +170,17 @@ export function LinePreviewCard({ imageUrl, title, description, price, time, act
   imageUrl: string; title: string; description: string; price: string; time: string;
   actions: Array<{ label: string; onClick: () => void; secondary?: boolean }>
 }) {
+  const sampleTitle = fillPreviewSample(title).text
+  const sampleDescription = fillPreviewSample(description).text
   return <div className={styles.cardRow}>
     <div className={styles.productCard}>
-      <div className={styles.productImage} role="img" aria-label={title} style={{ backgroundImage: `url(${JSON.stringify(imageUrl)})` }} />
+      <div className={styles.productImage} role="img" aria-label={sampleTitle} style={{ backgroundImage: `url(${JSON.stringify(imageUrl)})` }} />
       <div className={styles.productCopy}>
-        <span className={styles.productTitle}>{title}</span>
-        <span className={styles.productDescription}>{description}</span>
+        <span className={styles.productTitle}>{sampleTitle}</span>
+        <span className={styles.productDescription}>{sampleDescription}</span>
         <span className={styles.priceRow}><span className={styles.price}>{price}</span><span className={styles.tax}>税込</span></span>
       </div>
-      {actions.map(action => <button key={action.label} type="button" className={`${styles.productAction} ${action.secondary ? styles.secondaryAction : ''}`} onClick={action.onClick}>{action.label}</button>)}
+      {actions.map(action => <button key={action.label} type="button" className={`${styles.productAction} ${action.secondary ? styles.secondaryAction : ''}`} onClick={action.onClick}>{fillPreviewSample(action.label).text}</button>)}
     </div>
     <span className={styles.messageTime}>{time}</span>
   </div>

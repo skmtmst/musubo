@@ -38,7 +38,7 @@ import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 /*
  * ★V8 の一覧（src/v8/inflow-links/list.tsx）用の写し。元は
  * app/inflow-links/_components/edit-route-modal.tsx（src/v8 からは import できない）。
- * 中身（保存する口・送る形・失敗の出し方）は元と同じ。元を直したらここも直す。
+ * 中身（保存する口・送る形・失敗の出し方）は元と同じ。元を変えるときはここも揃える。
  */
 
 interface MessageTemplate {
@@ -60,8 +60,8 @@ interface Props {
   /** Pre-filled ref_code for "register an unregistered inflow ref" flow. */
   initialRefCode?: string
   /**
-   * #514-5: 親が一覧表示のために既に引いたプール別の所属名。渡されたら
-   * 取り直さない。編集窓を開くたびの N+1 を無くす。
+   * 親が一覧表示のために既に取得したプール別の所属名。渡されたら
+   * 再取得せず使い、編集窓を開くたびの N+1 リクエストを防ぐ。
    */
   poolMemberNames?: Record<string, string[]>
   /**
@@ -243,7 +243,7 @@ export default function EditRouteModal({
     await doSave()
   }
 
-  // R270: 作成と同じくフォルダは任意。空欄は未分類のまま保存する。
+  // 作成と同じくフォルダは任意。空欄は未分類のまま保存する。
   const saveDisabled = submitting || conflict.conflict !== null
   const latestForm = conflict.latest ? formValues(conflict.latest) : null
   const comparisonLines = latestForm ? Object.entries(form)
@@ -282,8 +282,8 @@ export default function EditRouteModal({
           <SaveErrorField names={["genre","form.genre"]}><TextField
             list={genreLocked ? undefined : 'referral-genre-options'}
             value={form.genre ?? ''}
-            // R270: 空欄は未分類として null で送る。空文字のまま送ると
-            // 口が400ではじくため、ここで null に寄せる。
+            // 空欄は未分類として null で送る。空文字のまま送ると
+            // APIが400ではじくため、ここで null に寄せる。
             onChange={(e) => setForm({ ...form, genre: e.target.value.trim() ? e.target.value : null })}
             readOnly={genreLocked}
             placeholder="例：SNS（空欄なら未分類）"
@@ -308,8 +308,8 @@ export default function EditRouteModal({
           <SaveErrorField names={["refCode","form.refCode","ref_code","form.ref_code"]}><TextField
             value={form.refCode}
             onChange={(e) => { setForm({ ...form, refCode: e.target.value }); setFieldErrors((old) => ({ ...old, 'route-ref': '' })) }}
-            // R271: 作成済みの識別子は口も変更を拒否する。保存時にはじめて
-            // 拒否せず、欄自体を読み取り専用にして理由を近くに出す。
+            // 作成済みの識別子はAPIも変更を拒否するため、保存時に初めて
+            // 拒否するのではなく欄自体を読み取り専用にして理由を近くに出す。
             disabled={refCodeLocked || !isNew}
             aria-describedby={refCodeLocked || !isNew ? 'route-ref-lock-reason' : undefined}
             placeholder="例：youtube"

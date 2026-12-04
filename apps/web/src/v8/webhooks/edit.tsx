@@ -16,7 +16,7 @@ import { TextField as SharedTextField } from '@/components/shared/text-field'
 
 
 /**
- * 送信Webhookの編集（#939 N-363）。
+ * 送信Webhookの編集。
  *
  * 作ったあとに「名前・URL・いつ送るか・送り直す回数」を直せるようにする。
  * 合言葉（シークレット）はここでは触らない。入れ直しは一覧の
@@ -192,7 +192,7 @@ function EditWebhookPageInner() {
         if (loadState !== 'ready' || loadedKey !== currentKey) return '送り先の設定を読み込んでいます。読み込みが終わってから保存してください'
         if (!name.trim()) return '名前を入力してください'
         if (!/^https:\/\//.test(url.trim())) return 'URLは https:// で始めてください'
-        // d23b R416: 口側と登録画面は0〜7を受け付ける。編集画面だけ狭いと、
+        // API側と登録画面は0〜7を受け付ける。編集画面だけ狭いと、
         // 7で登録したものが他の項目の変更ごと弾かれてしまう。
         const retries = Number(maxRetries)
         if (!Number.isInteger(retries) || retries < 0 || retries > 7) {
@@ -224,7 +224,7 @@ function EditWebhookPageInner() {
           throw caught
         }
         /*
-          d23b R422: 保存が返る前にアカウントが切り替わっていたら、切り替え
+          保存が返る前にアカウントが切り替わっていたら、切り替え
           先の画面を一覧へ飛ばさない。保存そのものは済んでいるので、完了と
           場所を確かめる案内だけ残す（例外にすると画面遷移を止められる）。
         */

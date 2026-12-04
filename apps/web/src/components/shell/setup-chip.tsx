@@ -53,6 +53,7 @@ export function SetupChip() {
   const accountId = shared?.setup?.accountId ?? null
   const resumeAfterRetry = useResumeAfterRetry(shared?.refresh?.state ?? null, accountId, guide?.resume, guide?.phase === 'paused')
   if (!summary || shared?.dismissed !== false || summary.total === 0 || summary.done >= summary.total) return null
+  const label = shared?.style === 'standard' ? 'はじめの設定' : '開店準備'
   const refresh = shared?.refresh ?? null
   if (guide?.phase === 'paused' && refresh) {
     const failed = refresh.state === 'failed'
@@ -61,18 +62,18 @@ export function SetupChip() {
         if (resumeAfterRetry.waiting()) return
         if (failed) { resumeAfterRetry.request(); refresh.retry() } else guide.resume()
       }}
-      aria-label={failed ? '開店準備の進み具合を読み込めませんでした。読み直してガイドを再開する' : '開店準備の進み具合を確認しています。ガイドを再開する'}>
-      {failed ? '開店準備 読み込めません' : '開店準備 確認中…'}
+      aria-label={failed ? `${label}の進み具合を読み込めませんでした。読み直してガイドを再開する` : `${label}の進み具合を確認しています。ガイドを再開する`}>
+      {failed ? `${label} 読み込めません` : `${label} 確認中…`}
     </button>
   }
   if (shared?.refresh?.state === 'refreshing') {
-    return <span className={styles.chip} data-setup-chip="refreshing" role="status" aria-busy="true" aria-label="開店準備の進み具合を確認しています">開店準備 確認中…</span>
+    return <span className={styles.chip} data-setup-chip="refreshing" role="status" aria-busy="true" aria-label={`${label}の進み具合を確認しています`}>{`${label} 確認中…`}</span>
   }
   if (shared?.refresh?.state === 'failed') {
     return <button type="button" className={styles.chip} onClick={shared.refresh.retry} data-setup-chip="failed"
-      aria-label="開店準備の進み具合を読み込めませんでした。もう一度読み込む">開店準備 読み込めません</button>
+      aria-label={`${label}の進み具合を読み込めませんでした。もう一度読み込む`}>{`${label} 読み込めません`}</button>
   }
-  const count = `開店準備 ${summary.done}/${summary.total}`
+  const count = `${label} ${summary.done}/${summary.total}`
   if (guide?.phase === 'active') return <span className={styles.chip} data-setup-chip="active">{count}</span>
   const paused = guide?.phase === 'paused'
   if (paused) {
@@ -88,7 +89,7 @@ export function SetupChip() {
         if (accountId) markSetupChipReopenPending(accountId)
       }}
       data-setup-chip="open"
-      aria-label={`${count}。開店準備を開く`}
+      aria-label={`${count}。${label}を開く`}
     >
       {count}
     </Link>

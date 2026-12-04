@@ -49,6 +49,7 @@ export type GuideOverlayProps = {
   /** 帯の「一時停止」・ESC・対象外画面への移動から呼ぶ。 */
   onPause: () => void
   scripted?: boolean
+  guideTitle?: string
   nextLabel?: string
   showProcedure?: boolean
 }
@@ -70,7 +71,7 @@ function readVisibleRect(element: Element, container: Element): Rect | null {
 
 export function GuideOverlay({
   active, showOverlay = true, stepKey, stepLabel, stepOrder, procedureIndex, onTargetScreen = false,
-  segments, onAdvanceProcedure, onPause, scripted = true, nextLabel, showProcedure = true,
+  segments, onAdvanceProcedure, onPause, scripted = true, guideTitle = '開店準備ガイド', nextLabel, showProcedure = true,
 }: GuideOverlayProps) {
   const total = scripted ? guideProcedureTotal(stepKey) : 0
   /*
@@ -284,7 +285,7 @@ export function GuideOverlay({
     ? spotlightRing(target, tableDialog ? 4 : undefined) : null
   const tableRing = desktopTable && tableSaveTarget ? spotlightRing(desktopTable, 4) : null
   const panels = target && !slot ? dimPanels(target, viewport) : []
-  const tablesComplete = stepKey === 'attributes' && safeIndex === 3 && Boolean(stepOrder && segments[stepOrder - 1])
+  const tablesComplete = scripted && stepKey === 'attributes' && safeIndex === 3 && Boolean(stepOrder && segments[stepOrder - 1])
   const courseBasics = courseEditorStep && anchorName !== 'menu.save' && viewport.width >= 1280
   const placement = target
     ? desktopTable
@@ -298,7 +299,7 @@ export function GuideOverlay({
       : { left: Math.max(16, viewport.width - 340 - 24), top: Math.max(16, viewport.height - balloonHeight - 120 - bottomOffset) }
 
   const order = stepOrder ? ORDER_MARKS[stepOrder - 1] : ''
-  const label = order && stepLabel ? `${order} ${stepLabel}` : stepLabel ?? '開店準備'
+  const label = order && stepLabel ? `${order} ${stepLabel}` : stepLabel ?? guideTitle.replace(/ガイド$/, '')
   const caption = total ? `${label}（手順 ${safeIndex}/${total}）` : label
   const receptionCopy = stepKey === 'scenario' ? receptionGuideCopy(receptionMode, receptionSeats) : null
 
@@ -374,7 +375,7 @@ export function GuideOverlay({
         ) : null}
         {!compactCourseGuide && !compactTableGuide ? <div className={styles.bar} data-guide-bar="">
           <div className={styles.barHeader}>
-            <span className={styles.barTitle}>開店準備ガイド</span>
+            <span className={styles.barTitle}>{guideTitle}</span>
             <Button presentation="quiet-text" onClick={onPause}>一時停止</Button>
           </div>
           <div className={styles.progress}>

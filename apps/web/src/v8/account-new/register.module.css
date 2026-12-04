@@ -362,4 +362,4 @@ html:root .precheckVerifyLink[data-shared-button] { align-self: flex-start; widt
   color: var(--color-ink-secondary);
 }
 .connectionHelp { margin: 0; padding-inline-start: var(--space-16); }
-.connectionError { margin: 0; color: var(--color-danger); }
+.connectionError { margin: 0; color: var(--color-danger); font-size: var(--text-caption); }

@@ -3,7 +3,6 @@
 import SegmentedControl from '@/components/shared/segmented'
 import { useListUrlValue } from '@/components/shared/list-url-state';
 import { Fragment } from 'react';
-import Link from '@/components/shared/list-navigation'
 import { CalendarDays, ClipboardList, MailOpen, MessageCircle, Send, ShoppingBag, Tag as TagIcon, Workflow } from 'lucide-react';
 import Button from '@/components/shared/button'
 import { formatTime } from '@/lib/format';
@@ -105,8 +104,8 @@ export default function HistoryTab({ friend, friendId, data }: { friend: FriendD
                     <span role="cell">
                       {source ? (
                         source.external
-                          ? <TextLink external className={styles.srcLink} href={source.href}  >{source.label}</TextLink>
-                          : <Link className={styles.srcLink} href={source.href}>{source.label} ↗</Link>
+                          ? <TextLink external href={source.href}>{source.label}</TextLink>
+                          : <TextLink href={source.href}>{source.label}</TextLink>
                       ) : null}
                     </span>
                   </div>

@@ -1,66 +1,97 @@
-/*
- * #548（点検 #493 の「中」の残り）の再発防止の契約テスト。
- *
- * 7番: `api.chats.get` の型が実応答とずれていた（`senderType`）。
- * 9番: メール取得の失敗が無言で「メール0件」に見えた。
- *
- * 画面の契約テストの流儀に従い、対象の区間だけを切り出して見る。
- */
-import { readUiSource as readFileSync } from '../../../scripts/test-ui-source.mjs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+// @vitest-environment happy-dom
+import ts from 'typescript'
+import { resolve } from 'node:path'
+import React from 'react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
+import type { ChatDetail, ChatDetailMessage } from '@/lib/api'
 
-const HERE = dirname(fileURLToPath(import.meta.url))
-const PAGE = readFileSync(join(HERE, 'page.tsx'), 'utf8')
-const API = readFileSync(join(HERE, '..', '..', 'lib', 'api.ts'), 'utf8')
+vi.mock('next/link', () => ({
+  default: ({ children, href, ...props }: React.ComponentProps<'a'> & { href: string }) =>
+    React.createElement('a', { href, ...props }, children),
+}))
+vi.mock('next/navigation', () => ({
+  useSearchParams: () => new URLSearchParams(),
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), back: vi.fn(), forward: vi.fn(), prefetch: vi.fn() }),
+  usePathname: () => '/chats',
+}))
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({ selectedAccountId: 'account-a', selectedAccount: { id: 'account-a', name: '本店', emailInboxEnabled: true }, loading: false }),
+}))
 
-/**
- * `start` から `end` までを切り出す。**印が無ければ落とす。**
- * 印を消したまま試験が通ると、何も見ていない試験になる。
- */
-function region(source: string, start: string, end: string): string {
-  const from = source.indexOf(start)
-  if (from < 0) throw new Error(`区間の始まりが見つかりません: ${start}`)
-  const to = source.indexOf(end, from + start.length)
-  if (to < 0) throw new Error(`区間の終わりが見つかりません: ${end}`)
-  return source.slice(from, to)
-}
+import ChatsPage from './page'
 
-describe('#548-7 会話詳細の型は口の実応答に従う', () => {
-  const messageType = region(API, 'export interface ChatDetailMessage', '\n}')
-  const chatsGet = region(API, 'get: (id: string, params?', 'create: (data:')
-
-  it('口の項目（向き・種別・職員名・シナリオ名）を持ち、senderType は無い', () => {
-    expect(messageType).toContain("direction: 'incoming' | 'outgoing'")
-    expect(messageType).toContain('messageType: string')
-    expect(messageType).toContain('sentByStaffName: string | null')
-    expect(messageType).toContain('scenarioName: string | null')
-    expect(messageType).not.toContain('senderType')
-  })
-
-  it('chats.get はメッセージの型に ChatDetailMessage を使う', () => {
-    expect(API).toContain('messages: ChatDetailMessage[]')
-    expect(chatsGet).toContain('fetchApi<ApiResponse<ChatDetail>>')
-    expect(chatsGet).not.toContain('senderType')
-  })
-
-  it('画面は独自のメッセージ型を持たず、共通の型に寄せる', () => {
-    expect(PAGE).toContain('type ChatDetail = ApiChatDetail')
-    expect(PAGE).not.toContain('type ChatMessage')
-    expect(PAGE).not.toContain('senderType')
-    expect(PAGE).not.toContain('as unknown as')
-  })
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
 })
 
-describe('#548-9 メール取得の失敗は専用の行で知らせる', () => {
-  const loader = region(PAGE, 'const loadEmails = useCallback', '\n  useEffect(() => {\n    void loadEmails()')
+describe('会話詳細の型契約とメール取得失敗の表示', () => {
+  it('ChatDetailMessage は向き・種別・職員名・シナリオ名を持ち、senderType を含まない', () => {
+    expectTypeOf<ChatDetailMessage['direction']>().toEqualTypeOf<'incoming' | 'outgoing'>()
+    expectTypeOf<ChatDetailMessage['messageType']>().toEqualTypeOf<string>()
+    expectTypeOf<ChatDetailMessage['sentByStaffName']>().toEqualTypeOf<string | null>()
+    expectTypeOf<ChatDetailMessage['scenarioName']>().toEqualTypeOf<string | null>()
+    expectTypeOf<ChatDetail['messages']>().toEqualTypeOf<ChatDetailMessage[]>()
 
-  it('失敗したら専用の文言を出し、成功したら消す', () => {
-    expect(PAGE).toContain('const [emailError, setEmailError]')
-    // 失敗の文そのものは、描いた画面で inbox-empty-state-react.test.tsx が見る。
-    expect(loader).toContain("setEmailError('')")
+    // apps/web/tsconfig.json は *.test.ts を除外するため、型レベル契約を TS コンパイラで直接検証する。
+    const apiEntry = resolve(__dirname, '../../lib/api.ts')
+    const virtualFile = resolve(__dirname, '__chat_detail_type_check__.ts')
+    const source = `
+      import type { ChatDetail, ChatDetailMessage } from './../../lib/api';
+      type AssertEqual<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : never;
+      export const okDirection: AssertEqual<ChatDetailMessage['direction'], 'incoming' | 'outgoing'> = true;
+      export const okType: AssertEqual<ChatDetailMessage['messageType'], string> = true;
+      export const okStaff: AssertEqual<ChatDetailMessage['sentByStaffName'], string | null> = true;
+      export const okScenario: AssertEqual<ChatDetailMessage['scenarioName'], string | null> = true;
+      export const okMessages: AssertEqual<ChatDetail['messages'], ChatDetailMessage[]> = true;
+      export const noSenderType: AssertEqual<'senderType' extends keyof ChatDetailMessage ? true : false, false> = true;
+    `
+    const options: ts.CompilerOptions = {
+      noEmit: true,
+      strict: true,
+      target: ts.ScriptTarget.ES2022,
+      module: ts.ModuleKind.ESNext,
+      moduleResolution: ts.ModuleResolutionKind.Bundler,
+      skipLibCheck: true,
+      baseUrl: resolve(__dirname, '../..'),
+      paths: { '@/*': ['*'] },
+    }
+    const host = ts.createCompilerHost(options)
+    const origGetSourceFile = host.getSourceFile.bind(host)
+    host.getSourceFile = (fileName, langVersion) =>
+      fileName === virtualFile ? ts.createSourceFile(fileName, source, langVersion) : origGetSourceFile(fileName, langVersion)
+    const program = ts.createProgram([virtualFile, apiEntry], options, host)
+    const diags = program.getSemanticDiagnostics(program.getSourceFile(virtualFile))
+    expect(diags.map((d) => ts.flattenDiagnosticMessageText(d.messageText, '\n'))).toEqual([])
   })
 
-  // LINE側の失敗と同じ知らせにまとめても押せばメールも読み直すことは、inbox-list-retry-react.test.tsx が画面を描いて確かめる。
+  it('メール一覧の取得に失敗するとエラー案内を出し、再試行成功でエラーを消す', async () => {
+    let emailFails = true
+    vi.stubGlobal('fetch', async (input: unknown) => {
+      const raw = typeof input === 'string' ? input : String(input)
+      const url = new URL(raw.startsWith('http') ? raw : `https://worker.example.com${raw}`)
+      const json = (body: unknown, status = 200) =>
+        new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+      if (url.pathname === '/api/support/inbox') {
+        if (emailFails) return json({ success: false, error: 'mail failed' }, 500)
+        return json({ success: true, data: { items: [], summary: { total: 0 } } })
+      }
+      if (url.pathname === '/api/chats') return json({ success: true, data: [] })
+      if (url.pathname === '/api/staff/me') return json({ success: true, data: { id: 'staff-1', role: 'owner', name: '担当者' } })
+      return json({ success: true, data: [] })
+    })
+
+    const { container } = render(React.createElement(ChatsPage))
+    await waitFor(() => {
+      expect(container.textContent).toMatch(/メール.*読み込めませんでした|受信箱を読み込めませんでした/)
+    })
+
+    emailFails = false
+    const retry = screen.getByRole('button', { name: /もう一度|再試行/ })
+    fireEvent.click(retry)
+    await waitFor(() => {
+      expect(container.textContent).not.toMatch(/メール.*読み込めませんでした|受信箱を読み込めませんでした/)
+    })
+  })
 })

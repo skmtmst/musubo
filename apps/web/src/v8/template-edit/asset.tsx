@@ -92,7 +92,7 @@ const FORMAT_OPTIONS: Array<{ value: ResearchFormat; label: string }> = [
 ]
 const newQuestion = (): ResearchQuestion => ({ key: crypto.randomUUID(), text: '', format: 'single', required: true, choices: ['', ''] })
 
-/** `2026-08-01T00:00` → `8/1`（見本の札に出す短い日付）。 */
+/** `YYYY-MM-DDTHH:mm` → `M/D`（見本の札に出す短い日付）。 */
 function shortDate(value: string): string {
   const m = /^\d{4}-(\d{2})-(\d{2})/.exec(value)
   return m ? `${Number(m[1])}/${Number(m[2])}` : ''
@@ -588,7 +588,7 @@ function TemplateAssetForm({ kind, visual = false, host, existing }: EditorProps
                   options={[{ value: 'friends' as const, label: '友だちだけ' }, ...(initialPayload?.visibility === 'link' ? [{ value: 'link' as const, label: 'リンクを知っている人（保存済み）' }] : [])]}
                   value={couponVisibility}
                   onChange={setCouponVisibility}
-                /> : <span>友だちだけ</span>}</SaveErrorField>
+                /> : <span className="text-body">友だちだけ</span>}</SaveErrorField>
               </div>
             </Card>
 

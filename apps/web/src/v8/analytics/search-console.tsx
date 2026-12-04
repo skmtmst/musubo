@@ -7,7 +7,7 @@ import { DashboardColumns, ListPage } from '@/components/templates'
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import Button from '@/components/shared/button'
-import ListState from '@/components/shared/list-state'
+import ListState, { ListEmptyMessage } from '@/components/shared/list-state'
 import PeriodPicker from '@/components/shared/period-picker'
 import { DelayedSkeleton, Skeleton } from '@/components/shared/skeleton'
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
@@ -49,7 +49,7 @@ function pagePath(key: string) {
 function Ranking({ title, rows, kind }: { title: string; rows: SearchConsoleMetricRow[]; kind: 'query' | 'page' }) {
   return <Card variant="form" aria-label={title}>
     <CardHeader size="stacked" title={title} />
-    {rows.length === 0 ? <p>データがありません</p> : <DataTable label={title} grid={{
+    {rows.length === 0 ? <ListEmptyMessage>データがありません</ListEmptyMessage> : <DataTable label={title} grid={{
       columns: 'minmax(0, 1fr) var(--tpl-an-col-60) var(--tpl-an-col-70) var(--tpl-an-sc-col-64)',
       gap: 'var(--polish-space-row)', padding: '0 var(--polish-space-field)', headPadding: '0 var(--polish-space-field)',
       rowHeight: 'var(--tpl-list-row-h)',

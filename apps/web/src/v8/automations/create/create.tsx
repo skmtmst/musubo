@@ -67,7 +67,7 @@ export function NewAutomationV8({
   const canManage = useCanManageCommonActions()
   const [name, setName] = useState('')
   const [eventType, setEventType] = useState<string>(EVENTS[0].value)
-  /* #975 U061: 10件を一度に並べない。代表＋絞り込み＋「すべてを見る」。 */
+  /* 選択肢を一度に全件並べず、代表候補＋検索絞り込み＋「すべてを見る」で選ぶ。 */
   const [eventQuery, setEventQuery] = useState('')
   const [showAllEvents, setShowAllEvents] = useState(false)
   const [keyword, setKeyword] = useState('')
@@ -96,7 +96,7 @@ export function NewAutomationV8({
   const [scenarios, setScenarios] = useState<Array<{ id: string; name: string }>>([])
   const [commonActions, setCommonActions] = useState<Array<{ id: string; name: string }>>([])
   const [saving, setSaving] = useState(false)
-  /* #975 U073: 作成（下書き保存）と動かし始めることを分け、動かす前に内容を確認する。 */
+  /* 下書き保存と公開（有効化）を分離し、公開の前に内容を確認する。 */
   const [activateConfirmOpen, setActivateConfirmOpen] = useState(false)
   const [testing, setTesting] = useState(false)
   const [preparingTest, setPreparingTest] = useState(false)
@@ -128,23 +128,21 @@ export function NewAutomationV8({
   /* 下書きを仕上げるの帯に出す、読んだときの名前（入力で名前を変えても帯は動かさない）。 */
   const [sourceName, setSourceName] = useState('')
   /*
-   * R532: 再開の読み込みが失敗した理由。通信断・対象なし・権限なしで
+   * 再開の読み込みが失敗した理由。通信断・対象なし・権限なしで
    * 案内を分け、通信断では同じ下書きの再試行だけを出し、保存は止める。
    */
   const [resumeErrorKind, setResumeErrorKind] = useState<'gone' | 'forbidden' | 'network' | null>(null)
-  /* R532: 「もう一度読み込む」で再開の読み込みを走らせ直す番号。 */
+  /* 再開の読み込みを再実行するためのカウンタ。 */
   const [resumeRetry, setResumeRetry] = useState(0)
   /* このアカウントに前に保存した下書きがある、という案内にだけ使う控え。 */
   const [storedDraftHint, setStoredDraftHint] = useState<StoredDraft | null>(null)
-  /* DETAIL-15: 未保存・保存中・保存済み・保存後の変更・失敗を1つの状態から出す。 */
+  /* 未保存・保存中・保存済み・保存後の変更・失敗を1つの状態から出す。 */
   const [saveOutcome, setSaveOutcome] = useState<'idle' | 'saved' | 'failed' | 'published'>('idle')
-  /* R491: 公開済みで戻ったとき、元のルールへ案内するための番号。 */
+  /* 公開済みで戻ったときに元ルールへ案内するためのID。 */
   const [publishedRuleId, setPublishedRuleId] = useState<string | null>(null)
   /*
-   * 競合（板 ）：保存しようとしたら、ほかの人が先に同じ下書きを
-   * 保存していた。自分の入力は残したまま、帯で知らせる。
-   * 誰が・いつ保存したかは口が返さないため、帯の文言は相手を名指ししない。
-   * 比べる窓は、自分のいまの入力と、取り直した保存済みの内容を並べる。
+   * 保存競合の状態。ほかの人が先に同じ下書きを保存していた場合は入力を残したまま帯で知らせる。
+   * 誰が・いつ保存したかはAPIが返さないため相手を名指しせず、比較ダイアログで自分の入力と再取得した保存済み内容を並べる。
    */
   const [conflict, setConflict] = useState<null | {
     draftId: string
@@ -154,22 +152,22 @@ export function NewAutomationV8({
     serverActionCount: number
   }>(null)
   const [compareOpen, setCompareOpen] = useState(false)
-  /* R488: 受け付けた1人テストの実行。 */
+  /* 受け付けた1人テストの実行記録。 */
   const [testRun, setTestRun] = useState<TestRunRecord | null>(null)
   const [savedAt, setSavedAt] = useState<number | null>(null)
   const [savedFingerprint, setSavedFingerprint] = useState<string | null>(null)
-  // 画面の描き直しを待たずに二重押しを止める鍵（N-357・N-358）。
+  // 再描画を待たずに二重送信を止める同期ロック。
   const saveRunningRef = useRef(false)
   const testRunningRef = useRef(false)
   const prepareRunningRef = useRef(false)
   /*
-   * R485: 送信前の読み取り待ちに取消の番号を持たせる。「やめる」を押すと
+   * 送信前の読み取り待ちに取消世代を持たせる。「やめる」を押すと
    * 番号が進み、遅れて返った読み取りは送信へ進まない。
    */
   const testTicketRef = useRef(0)
   /*
-   * R491: 公開待ちの応答を要求の世代で照合する。アカウントごとに保存の
-   * 番号を振り、切替後に届いた古い応答で画面を戻さない。
+   * 公開待ちの応答を要求の世代で照合する。アカウントごとに保存の
+   * 番号を振り、切替後に届いた古い応答で画面状態を戻さない。
    */
   const saveTicketRef = useRef<Record<string, number>>({})
   const selectedAccountRef = useRef(selectedAccountId)
@@ -222,7 +220,7 @@ const { syncResumeUrl, bindAccountDraft, captureFormSnapshot, resumeBase } = use
   })
   const selectedEvent = EVENTS.find((event) => event.value === eventType) ?? EVENTS[0]
   const usesKeyword = KEYWORD_EVENTS.includes(eventType)
-  /* #975 U061: 検索中は一致したものだけ。それ以外は代表3件、選択中が代表外なら全件を出す。 */
+  /* 検索中は一致したものだけ表示し、それ以外は代表3件（選択中が代表外なら全件）を出す。 */
   const normalizedEventQuery = eventQuery.trim().toLowerCase()
   const matchedEvents = normalizedEventQuery
     ? EVENTS.filter((event) => `${event.label} ${event.note}`.toLowerCase().includes(normalizedEventQuery))
@@ -278,7 +276,7 @@ const { syncResumeUrl, bindAccountDraft, captureFormSnapshot, resumeBase } = use
   const draftActions = (): AutomationDraftAction[] => actions.map(actionDraftToPayload)
 
   /**
-   * 共通アクションの版の中身を、確認画面向けの一文へたたむ（R486）。
+   * 共通アクションの版の中身を、確認画面向けの一文へたたむ。
    * 入れ子の呼び出しは `commonActionVersions` 地図を辿って版番号まで出す。
    * 中身を確かめられない枝があれば `unresolved` を立て、送信へ進めない。
    */
@@ -329,14 +327,9 @@ const { syncResumeUrl, bindAccountDraft, captureFormSnapshot, resumeBase } = use
   }
 
   /**
-   * 確認に出す「実際に送られる中身」（N-358）。
-   *
-   * **画面の入力からは作らない。** サーバーが持っている下書きから作る。
-   * 入力中で未保存の文面が確認へ混ざると、見た内容と送る内容がずれる。
-   *
-   * R486: 共通アクションは名前だけでなく、確認時に固定される版の番号と
-   * その中身（本文）まで出す。版や中身が解決できない処理が1件でも
-   * あれば `unconfirmed` を立て、送信は受け付けない。
+   * 確認画面に出す「実際に送られる中身」をサーバー側の下書きから組み立てる。
+   * 入力中の未保存文面が確認へ混ざらないよう画面状態からは作らない。
+   * 共通アクションは確認時に固定される版番号と本文まで展開し、解決できない処理が1件でもあれば送信を止める。
    */
   const describeDraftActions = (
     list: AutomationDraftAction[],
@@ -382,8 +375,8 @@ const { syncResumeUrl, bindAccountDraft, captureFormSnapshot, resumeBase } = use
 
   useEffect(() => {
     /*
-     * 再開・控えの復元で eventType と詳細設定を一緒に戻したときは、
-     * この切替で詳細設定を空にしない（戻した直後に消えてしまう）。
+     * 再開・控えの復元で eventType と詳細設定を同時に復元するときは、
+     * この切替で詳細設定を空にしない（復元直後に消えるのを防ぐ）。
      */
     if (suppressTriggerResetRef.current) {
       suppressTriggerResetRef.current = false
@@ -393,9 +386,9 @@ const { syncResumeUrl, bindAccountDraft, captureFormSnapshot, resumeBase } = use
   }, [eventType])
 
   /*
-   * R22: 読み込んだ下書きの対象（IDだけ）へ名前を付け直す。
-   * 保存にはIDだけを送り、名前は表示専用（`friendNames`）として持つ。
-   * 指紋・保存の中身には名前を入れないので、付け直しで「変更あり」にはならない。
+   * 読み込んだ下書きの対象IDへ表示名を補完する。
+   * 保存にはIDだけを送り、表示名は表示専用（`friendNames`）として保持するため、
+   * 補完しても保存payloadの指紋が変わらず「変更あり」にはならない。
    */
   useEffect(() => {
     if (!selectedAccountId) return
@@ -426,7 +419,7 @@ const { syncResumeUrl, bindAccountDraft, captureFormSnapshot, resumeBase } = use
     }
   }, [selectedAccountId, triggerConfig.friendIds, triggerConfig.friendNames])
 
-  // #519 軽 + #942 N-355: 共有の選択肢すべてを描く。設定の要約もそれぞれ持つ。
+  // 共有の正本にある全トリガー種別を描画し、設定の要約もそれぞれ生成する。
   const weeklyDays = eventType === 'weekly' ? normalizeWeekdays(triggerConfig.weekdays) : []
   const triggerConfigSummary = eventType === 'datetime'
     ? String(triggerConfig.at ?? '日時を指定')
@@ -476,9 +469,8 @@ const { syncResumeUrl, bindAccountDraft, captureFormSnapshot, resumeBase } = use
     // DETAIL-13: 再開した下書きは、中身を読み終わるまで保存できない。
     if (resumeStatus === 'loading') return '下書きを読み込んでいます'
     /*
-     * R532: 再開の読み込みに失敗したまま保存させない。Aの更新も新規作成も
-     * 実行されない。再試行でAを読めた後だけ保存でき、明示の作り直しでだけ
-     * 白紙に戻る。
+     * 再開の読み込みに失敗したまま保存させない。既存下書きの更新も新規作成も
+     * 実行させず、再試行で読み込めた後だけ保存可能とし、明示の作り直しでだけ白紙へ戻す。
      */
     if (resumeTarget && resumeStatus === 'failed') {
       return resumeErrorKind === 'network'
@@ -489,8 +481,8 @@ const { syncResumeUrl, bindAccountDraft, captureFormSnapshot, resumeBase } = use
   }, [canManage, resumeStatus, resumeTarget, resumeErrorKind])
 
   /*
-   * R532: 失敗した再開の読み込みを、同じ下書きでもう一度だけ走らせる。
-   * 読んだ組み合わせの記録を消して番号を進めるので、効果が取り直される。
+   * 失敗した再開の読み込みを同じ下書きで再実行する。
+   * 読んだ組み合わせの記録を消して番号を進めることで effect を再発火させる。
    */
   const retryResume = () => {
     resumedKeyRef.current = null
@@ -498,8 +490,8 @@ const { syncResumeUrl, bindAccountDraft, captureFormSnapshot, resumeBase } = use
   }
 
   /*
-   * R532: 白紙からの作り直し（明示の選択）。URLの指定を外して再開をやめ、
-   * この後保存したら別の新規下書きとして作る。失敗中の自動的な新規作成はしない。
+   * 白紙からの作り直し（明示操作）。URL指定を外して再開をやめ、
+   * 次の保存で新しい下書きを作成する（失敗中の自動新規作成は行わない）。
    */
   const restartFresh = () => {
     syncResumeUrl(null)
@@ -550,21 +542,16 @@ const { syncResumeUrl, bindAccountDraft, captureFormSnapshot, resumeBase } = use
             : 'まだ保存していません')
 
   /**
-   * 保存した版の見込み人数を数え直す（AUTOMATION-03）。
-   *
-   * **保存とは別の成否を持つ。** 以前は保存と同じ try の中で待っていた
-   * ため、人数の取得が失敗すると「保存できませんでした」と出て、
-   * 保存済みの下書きが失敗扱いになっていた。ここで失敗しても下書きは
-   * 残っているので、「人数をもう一度数える」で保存した版へだけ再び
-   * 問い合わせられる（新しい下書きは作らない）。途中で店が替わっても
-   * 前の店へは書かない。
+   * 保存した版の見込み人数を再計算する。
+   * 保存とは独立した成否として扱い、人数取得だけ失敗しても保存済み下書きを失敗扱いにしない。
+   * 失敗時は「人数をもう一度数える」から保存済みの版に対して再実行できる（新しい下書きは作らない）。
+   * 再計算の途中でアカウント（店舗）が切り替わっても、切り替え元の店舗へは書き込まない。
    */
 const { refreshAudiencePreview } = useAutomationAudience({ formStashRef, selectedAccountRef, setPreviewRefreshing, setPreviewFailed, setPreviewCount, setPreviewTotal, saveErrors })
 
   /**
-   * R490: 下書きが消えていたら、公開済みの定義として残っているか照合する。
-   * 公開の応答が失われたあとの再試行で、新しい下書きを作る前に呼ぶ。
-   * 公開済み（動いている・止めている）が見つかれば true。
+   * 下書きが消えていた場合に公開済みの定義として残っていないか照合する。
+   * 公開応答が失われたあとの再試行で新しい下書きを作る前に確認する。
    */
 const { saveErrors: saveScopeErrors, reloadServerDraft, save } = useAutomationSave({
     saveErrors, selectedAccountRef, setConflict,
@@ -587,11 +574,9 @@ const { saveErrors: saveScopeErrors, reloadServerDraft, save } = useAutomationSa
   })
 
   /**
-   * N-358: 1人テストは2段階にする。
-   *
-   * 以前はIDを入れて押すとすぐ本番送信していた。送り先・送る内容・
-   * 起きることを見せてから送る。**見せる中身はサーバーから取り直す**ので、
-   * 画面に残っている古い記憶や未保存の入力は確認へ混ざらない。
+   * 1人テストは確認ステップを挟む2段階で行う。
+   * 送り先・送る内容・起きることをサーバーから再取得した最新の下書きで表示し、
+   * 画面に残る未保存入力が確認へ混ざらないようにする。
    */
 const { refreshTestRun, askOnePersonTest, runOnePersonTest } = useAutomationTest({
     selectedAccountId, testFriendId, savedDraft,
@@ -624,8 +609,7 @@ const { refreshTestRun, askOnePersonTest, runOnePersonTest } = useAutomationTest
     setNotice('')
   }, [notice])
 
-  // `?draft=` を読み終わるまで描かない。一瞬だけ空の新規画面が出て、
-  // そのまま保存で以前の下書きを上書きする事故を防ぐ。
+  // ?draft= の解決前に空の新規画面から保存して既存の下書きを上書きしないよう、解決まで描画しない。
   if (resumeTarget === undefined) return null
 
   /* つながる先：選んだ処理が指す名前を、読み込んだ選択肢から引く。 */

@@ -53,6 +53,7 @@
 .statusContent ol { display: flex; flex-direction: column; gap: var(--mp-px-10); margin: 0; padding: 0; list-style: none; counter-reset: statusStep; color: var(--mp-color-202428); font-size: var(--mp-px-14); }
 .statusStep { display: flex; align-items: center; min-height: var(--mp-px-30); gap: var(--mp-px-12); line-height: 1.5; counter-increment: statusStep; }
 .statusStep::before { display: grid; place-items: center; flex: 0 0 var(--mp-px-26); height: var(--mp-px-26); border-radius: 50%; background: var(--mp-color-e1f5e8); color: var(--mp-color-087c43); content: counter(statusStep); font-size: var(--mp-px-13); font-weight: 700; }
+.note { font-size: var(--mp-px-14); }
 .statusContent .note { margin-top: var(--mp-px-18); color: var(--mp-color-59687b); }
 @media (max-width: 900px) { .columns { grid-template-columns: 1fr; } }
 @media (max-width: 600px) {

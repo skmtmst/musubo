@@ -470,8 +470,8 @@ function AutoReplyWizardV8Inner() {
   const goToStep = useCallback(
     (next: WizardStep, ruleId?: string) => {
       const query = new URLSearchParams()
-      // 保存直後は state が追いつく前なので、渡された id を優先する。
-      // id が落ちると読み直したときに下書きに戻れない。
+      // 保存直後は state が追いつく前のため、引数で渡された id を優先する。
+      // id を URL に残さないと再読み込み時に下書きへ戻れなくなるため。
       const keepId = ruleId ?? autoReplyId
       if (keepId) query.set('id', keepId)
       query.set('step', next)

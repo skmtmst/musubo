@@ -126,7 +126,7 @@ export default function HqTemplateDetail({
   const text = kind === 'message' && content.trim() ? content : summary ? `［${kindLabel}］${summary}` : `［${kindLabel}］`
   const current = versions?.find((version) => version.is_current) ?? null
   const inUse = inUseVersionOf(versions)
-  /* 直したあと配っていない：いまの版がまだどこにも配られていない（配った先はある）か、古い版のままの先がある。 */
+  /* 更新後の未配布状態：現在の版がまだどこにも配られていない（配布先あり）か、古い版のままの配布先がある。 */
   const outdatedCount = row?.outdated_account_count ?? received?.filter((item) => item.targetVersion.status === 'older').length ?? 0
   const unsentChanges = distributedCount > 0 && (outdatedCount > 0 || Boolean(current?.is_draft))
   const receivedRows = (received ?? []).filter((item) => item.targetVersion.status !== 'undistributed')

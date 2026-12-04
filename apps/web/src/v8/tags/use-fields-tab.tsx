@@ -1,7 +1,8 @@
 'use client'
 
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
-import { describeApiFailure } from '@/components/shared/api-error-message'
+import { describeApiFailureForRole } from '@/components/shared/role-forbidden-message'
+import { useStaffRole } from '@/lib/staff-role'
 import { useListSnapshot } from '@/lib/use-list-snapshot'
 import { useListUrlValue } from '@/components/shared/list-url-state'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -27,6 +28,7 @@ import type { AttributeListHost } from './attribute-host'
 import { LoadStatus, UNFILED } from './fields-list-model'
 
 export function useFieldsTab({ accountId, canEdit, narrow = false, host, explanation = false }: { accountId: string | null; canEdit: boolean; narrow?: boolean; host?: AttributeListHost<FriendField>; explanation?: boolean }) {
+  const staffRole = useStaffRole(); const staffRoleRef = useRef(staffRole); staffRoleRef.current = staffRole
   const router = useRouter()
   const { value: items, setValue: setItems, hasValue: loaded } = useListSnapshot<FriendField[]>(accountId ?? '', [])
   const { value: summary, setValue: setSummary } = useListSnapshot<FriendFieldListSummary | null>(accountId ?? '', null)
@@ -34,6 +36,7 @@ export function useFieldsTab({ accountId, canEdit, narrow = false, host, explana
   /* 集計は一覧とは別の要求（片方だけ落ちてももう片方は出す）。 */
   const [statsStatus, setStatsStatus] = useState<LoadStatus>('loading')
   const [error, setError] = useState('')
+  const [errorCause, setErrorCause] = useState<unknown>(null)
   // 操作の失敗は読み込みの失敗とは別の状態にする（ATTR-02）。
   const [actionError, setActionError] = useState('')
   const [retryOrder, setRetryOrder] = useState<FriendField[] | null>(null)
@@ -62,31 +65,39 @@ export function useFieldsTab({ accountId, canEdit, narrow = false, host, explana
 
   /* アカウント切替のあとに届いた古い応答で一覧を上書きしない（ATTR-01）。 */
   const gateRef = useRef(createResponseGate())
+  const loadInFlight = useRef(false)
+  const foldersInFlight = useRef(false)
+  const reorderInFlight = useRef(false)
   const accountRef = useRef(accountId)
   accountRef.current = accountId
 
   useEffect(() => {
     gateRef.current.invalidate()
+    loadInFlight.current = false
+    foldersInFlight.current = false
     setPendingDelete(null)
     setDeleteError(''); setDeleteNeedsReview(false)
     setDragId(null)
     setFolderFilter('')
     setPage(1)
     setError('')
+    setErrorCause(null)
     setActionError('')
     setRetryOrder(null)
     setOpenMenuId(null)
   }, [accountId])
 
-  const load = useCallback(async () => {
+  const load = useCallback(async ({ userInitiated = false } = {}) => {
     if (host) { host.reload(); return }
+    if (userInitiated && loadInFlight.current) return
     const account = accountId
     const token = gateRef.current.begin()
     if (!account) {
-      setItems([]); setSummary(null); setStatus('error'); setStatsStatus('error'); setError('LINE公式アカウントを選んでください')
+      setItems([]); setSummary(null); setStatus('error'); setStatsStatus('error'); setError('LINE公式アカウントを選んでください'); setErrorCause(null)
       return
     }
-    setStatus('loading'); setStatsStatus('loading'); setError('')
+    loadInFlight.current = true
+    setStatus('loading'); setStatsStatus('loading'); setError(''); setErrorCause(null)
     const stale = () => !gateRef.current.current(token) || accountRef.current !== account
     void api.friendFields.stats(account).then((stats) => {
       if (stale()) return
@@ -106,17 +117,21 @@ export function useFieldsTab({ accountId, canEdit, narrow = false, host, explana
       if (stale()) return
       const forbidden = reason instanceof ApiError && reason.status === 403
       setItems([])
+      setErrorCause(reason)
       setStatus(forbidden ? 'forbidden' : 'error')
       setError(forbidden ? '' : '再読み込みしても直らない場合はエラー報告へ。')
+    } finally {
+      if (gateRef.current.current(token)) loadInFlight.current = false
     }
   }, [accountId, host, setItems, setSummary])
   useEffect(() => { if (!host) void load() }, [load, host])
   useEffect(() => { if (host) { setItems(host.items); setStatus(host.status); setError(host.error ?? ''); setFolders(host.folders ?? []); setFolderError(host.foldersFailed ? 'フォルダを読み込めませんでした。' : '') } }, [host])
 
   /* フォルダは folders 表（kind=friend_field）。件数は一覧の items から数える（同じ母集団）。 */
-  const loadFolders = useCallback(async () => {
+  const loadFolders = useCallback(async ({ userInitiated = false } = {}) => {
     if (host) { host.reload(); return }
-    if (!accountId) return
+    if (!accountId || (userInitiated && foldersInFlight.current)) return
+    foldersInFlight.current = true
     setFolderError('')
     try {
       const res = await api.folders.list('friend_field', accountId)
@@ -124,6 +139,8 @@ export function useFieldsTab({ accountId, canEdit, narrow = false, host, explana
       else setFolderError('フォルダを読み込めませんでした。')
     } catch {
       setFolderError('フォルダを読み込めませんでした。')
+    } finally {
+      foldersInFlight.current = false
     }
   }, [accountId, host])
   useEffect(() => { if (!host) void loadFolders() }, [loadFolders, host])
@@ -153,7 +170,8 @@ export function useFieldsTab({ accountId, canEdit, narrow = false, host, explana
   /* 並び替え：/api/friend-fields/reorder へ「動かせる行だけの新しい順」を1回で渡す。共通項目の位置は保つ。 */
   const applyOrder = async (next: FriendField[]) => {
     if (host) { await host.onOrder(next.map((item) => item.id)); return }
-    if (!accountId) return
+    if (!accountId || reorderInFlight.current) return
+    reorderInFlight.current = true
     const previous = items
     setItems(next)
     setActionError('')
@@ -164,10 +182,12 @@ export function useFieldsTab({ accountId, canEdit, narrow = false, host, explana
       await load()
     } catch (reason) {
       setItems(previous)
-      const message = describeApiFailure(reason, '並び順の保存')
+      const message = describeApiFailureForRole(reason, '並び順の保存', staffRoleRef.current, host ? 'hq' : 'store')
       setActionError(message)
       setRetryOrder(next)
       notifyToast(message, { tone: 'error', actionLabel: 'もう一度', onAction: () => { void applyOrder(next) } })
+    } finally {
+      reorderInFlight.current = false
     }
   }
 
@@ -186,7 +206,7 @@ export function useFieldsTab({ accountId, canEdit, narrow = false, host, explana
     await reorderTo(order)
   }
 
-  /** つまみにフォーカスして ↑/↓（N-049）。 */
+  /** つまみにフォーカスして ↑/↓ で並び替えする。 */
   const keyboardMove = async (id: string, direction: -1 | 1) => {
     const order = visible.map((field) => field.id)
     const from = order.indexOf(id)
@@ -212,7 +232,7 @@ export function useFieldsTab({ accountId, canEdit, narrow = false, host, explana
       return true
     } catch (reason) {
       if (accountRef.current !== accountId) return
-      const message = describeApiFailure(reason, '削除')
+      const message = describeApiFailureForRole(reason, '削除', staffRoleRef.current, host ? 'hq' : 'store')
       const conflict = reason instanceof ApiError && reason.status === 409
       setActionError(message)
       setDeleteNeedsReview(conflict)
@@ -249,7 +269,7 @@ export function useFieldsTab({ accountId, canEdit, narrow = false, host, explana
       setDeletingFolder(null)
       if (folderFilter === targetId) setFolderFilter('')
       await loadFolders()
-      /* フォルダを消した項目は未分類に戻るので一覧も読み直す。 */
+      /* フォルダを削除した項目は未分類に戻るため一覧も再読み込みする。 */
       await load()
     } catch {
       setFolderError('フォルダを削除できませんでした。時間をおいて、もう一度お試しください。')
@@ -337,5 +357,5 @@ export function useFieldsTab({ accountId, canEdit, narrow = false, host, explana
     <PermissionGatedButton allowed={canEdit} need={host ? 'tenantWide' : 'feature'} {...(host ? { onClick: host.onCreate, disabled: host.busy } : { href: '/tags/fields/new' })} variant="primary" className={wide ? styles.createWide : undefined}><Plus size={16} aria-hidden="true" />項目を作る</PermissionGatedButton>
   )
 
-  return { accountId, canEdit, narrow, host, explanation, items, loaded, status, error, actionError, setActionError, retryOrder, setRetryOrder, query, setQuery, type, setType, folderFilter, setFolderFilter, pageSize, setPageSize, page, setPage, dragId, setDragId, pendingDelete, setPendingDelete, deleteError, deleteNeedsReview, leavingId, folders, folderDialog, setFolderDialog, deletingFolder, setDeletingFolder, folderBusy, folderError, openMenuId, setOpenMenuId, setActiveFieldId, openFieldDetail, load, loadFolders, visible, pages, currentPage, pageItems, liveOrder, bodyRef, activeField, activeFieldIndex, applyOrder, move, keyboardMove, remove, removeFolder, rowMenuItems, fieldContextItems, kpis, folderRows, folderDotOf, filterActive, createButton, detailGuard }
+  return { accountId, canEdit, narrow, host, explanation, items, loaded, status, error, errorCause, actionError, setActionError, retryOrder, setRetryOrder, query, setQuery, type, setType, folderFilter, setFolderFilter, pageSize, setPageSize, page, setPage, dragId, setDragId, pendingDelete, setPendingDelete, deleteError, deleteNeedsReview, leavingId, folders, folderDialog, setFolderDialog, deletingFolder, setDeletingFolder, folderBusy, folderError, openMenuId, setOpenMenuId, setActiveFieldId, openFieldDetail, load, loadFolders, visible, pages, currentPage, pageItems, liveOrder, bodyRef, activeField, activeFieldIndex, applyOrder, move, keyboardMove, remove, removeFolder, rowMenuItems, fieldContextItems, kpis, folderRows, folderDotOf, filterActive, createButton, detailGuard }
 }

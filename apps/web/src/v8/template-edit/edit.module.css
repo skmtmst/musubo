@@ -24,7 +24,7 @@
 .publishNote { margin: 0; color: var(--color-ink-faint); font-size: var(--text-caption); line-height: var(--tpl-text-sm-lh); overflow-wrap: anywhere; }
 .hint { margin: 0; color: var(--color-ink-faint); font-size: var(--text-micro); line-height: var(--tpl-te-hint-lh); }
 
-/* 名前とフォルダの並び：名前は伸びる・フォルダ 220・間12・下でそろえる。 */
+/* 名前とフォルダの並び：名称欄は伸びる・フォルダ 220・間12・下でそろえる。 */
 .pair { display: flex; align-items: flex-end; gap: var(--tpl-rule-row-gap); width: 100%; }
 .grow { flex: 1 1 0; min-width: 0; }
 .field { display: flex; flex-direction: column; gap: var(--tpl-field-gap-basic); min-width: 0; }
@@ -212,7 +212,7 @@
 .composerFooterActions { display: flex; gap: var(--tpl-msg-composer-drawer-actions-gap); }
 @media (width < 1152px) { .composerSplit { grid-template-columns: minmax(0, 1fr); } .composerSide { display: none; } }
 
-.composerFooter > :first-child { flex: 1 1 0; min-inline-size: max-content; }
+.composerFooter > :first-child { flex: 1 1 0; min-inline-size: min(max-content, 100%); max-inline-size: 100%; }
 .composerFooter::after { content: ''; flex: 1; }
 
 .composerTitleAccessories { display: flex; align-items: center; gap: var(--tpl-msg-composer-gap-s); }

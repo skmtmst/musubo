@@ -11,7 +11,7 @@
 import { Check } from 'lucide-react'
 import { useAccount } from '@/contexts/account-context'
 import { useFirstRun } from '@/v8/onboarding/public/use-first-run/index'
-import { canManageRole, useStaffRole } from '@/lib/staff-role'
+import { canManageRole, useStaffIdentity, useStaffRole } from '@/lib/staff-role'
 import { useSharedGuide } from '@/v8/onboarding/public/guide-shared/index'
 import { guideProcedureTotal } from '@/v8/onboarding/public/guide-script/index'
 import { useAccountStyle, STALE_STYLE_TEXT } from '@/hooks/use-account-style'
@@ -37,26 +37,23 @@ import {
   stoppedReasons,
   stepsForStyle,
 } from './steps'
+import { stepActionLockKind, stepHrefLockKind, type StepAccessIdentity } from './step-access'
 import frame from '../sa-frame.module.css'
 import styles from './getting-started.module.css'
 
 /** 板の下の「気をつけること」（絵の2行）。 */
 const CARE_LINES = ['・手順は飛ばしても使えます', '・あとからこの画面に戻れます（設定 › はじめの設定）'] as const
 
-/** 管理者以上だけ開ける行き先（`/recipes` は入口の権限門と一致させる）。 */
-function isManagerOnlyHref(href: string | undefined): boolean {
-  return Boolean(href && (href === '/recipes' || href.startsWith('/recipes/')))
-}
-
-function canOpenStep(step: StepResult, role: string | null): boolean {
+function canOpenStep(step: StepResult, role: string | null, identity: StepAccessIdentity): boolean {
   if (!role || role === 'viewer' || !step.action || step.state === 'forbidden') return false
-  return !isManagerOnlyHref(step.action.href) || canManageRole(role)
+  return stepActionLockKind({ key: step.key, state: step.state, href: step.action.href }, role, identity) === null
 }
 
 export default function GettingStartedV8() {
   usePageTitle('はじめの設定')
   const { selectedAccountId, loading: accountLoading } = useAccount()
   const role = useStaffRole()
+  const identity = useStaffIdentity()
   const shared = useSharedGuide()
   const profile = useAccountStyle(selectedAccountId)
   const sharedSetup = selectedAccountId && role !== null && shared?.setup?.accountId === selectedAccountId ? shared.setup : undefined
@@ -82,11 +79,16 @@ export default function GettingStartedV8() {
   const loadError = firstRun.error ?? revalidationError ?? profile.error
   const reload = () => { firstRun.reload(); progress.reload(); profile.reload() }
   const firstMessage = steps.find(step => step.key === 'firstMessage')
-  const sendReason = lockUnless(Boolean(role && role !== 'viewer' && firstMessage?.action), role === 'viewer' ? 'viewer' : 'feature')
+  const qrHref = profile.data?.style === 'restaurant' ? '/?guide=firstMessage' : '/?qr=base'
+  const baseSendAllowed = Boolean(role && role !== 'viewer' && firstMessage?.action)
+  const qrLockKind = !role ? null : !baseSendAllowed ? (role === 'viewer' ? 'viewer' : 'feature') : stepHrefLockKind(qrHref, role, identity)
+  const scenarioLockKind = !role ? null : !baseSendAllowed ? (role === 'viewer' ? 'viewer' : 'feature') : stepHrefLockKind('/scenarios', role, identity)
+  const qrReason = role ? lockUnless(qrLockKind === null, qrLockKind ?? 'feature') : undefined
+  const scenarioReason = role ? lockUnless(scenarioLockKind === null, scenarioLockKind ?? 'feature') : undefined
 
   const reasons = stoppedReasons(steps)
   const done = doneCount(steps)
-  const firstPending = steps.find(step => step.state !== 'done' && canOpenStep(step, role))
+  const firstPending = steps.find(step => step.state !== 'done' && canOpenStep(step, role, identity))
   const nextKey = role && role !== 'viewer' ? firstPending?.key : null
   const guideMatchesAccount = !shared?.setup || shared.setup.accountId === selectedAccountId
   const needsReview = shared?.guide.stepKey === 'richMenu' ||
@@ -103,13 +105,14 @@ export default function GettingStartedV8() {
   const samePausedStep = Boolean(pausedStep && pausedStep.key === shared?.guide.stepKey)
   const pausedTotal = samePausedStep && profile.data?.style === 'restaurant' ? guideProcedureTotal(pausedStep?.key ?? null) : 0
   const ordinal = pausedStep ? (['', '①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨'][Number(pausedStep.ordinal)] ?? pausedStep.ordinal) : ''
+  const guideName = profile.data?.style === 'standard' ? 'はじめの設定ガイド' : '開店準備ガイド'
   const pausedLabel = !pausedStep
-    ? '開店準備ガイドを一時停止しています。'
+    ? `${guideName}を一時停止しています。`
     : samePausedStep
       ? `${ordinal} ${pausedStep.title}${pausedTotal ? `・手順 ${Math.min(Math.max(shared?.guide.procedureIndex ?? 1, 1), pausedTotal)}/${pausedTotal}` : ''}で停止中`
       : shared?.guide.stepKey
         ? `${ordinal} ${pausedStep.title}から再開できます`
-        : '開店準備ガイドを一時停止しています。'
+        : `${guideName}を一時停止しています。`
 
   return (
     <div className={frame.screen}>
@@ -136,7 +139,7 @@ export default function GettingStartedV8() {
 
             <Card padding="rows" overflow="hidden">
               <GridTable label="はじめの設定の順路" framed={false} design={{ columns: "max-content minmax(0, 1fr) max-content", gap: "var(--polish-space-card)", rowPadding: "var(--polish-space-card)", fontSize: "var(--text-body)" }}>
-                {steps.map((step) => <StepRow key={step.key} step={step} role={role} next={step.key === nextKey} />)}
+                {steps.map((step) => <StepRow key={step.key} step={step} role={role} identity={identity} next={step.key === nextKey} />)}
               </GridTable>
             </Card>
 
@@ -147,8 +150,8 @@ export default function GettingStartedV8() {
               />
               <p className={styles.cardLine}>QRから友だち追加するか、シナリオを選んで自分にテスト送信してください。受け取ったらLINEで本文を確かめてください。</p>
               {role ? <div className={styles.messageActions}>
-                <Button href={profile.data?.style === 'restaurant' ? '/?guide=firstMessage' : '/?qr=base'} lockedReason={sendReason}>友だち追加のQRを開く</Button>
-                <Button href="/scenarios" lockedReason={sendReason}>シナリオを選んでテスト送信する</Button>
+                <Button href={qrHref} lockedReason={qrReason}>友だち追加のQRを開く</Button>
+                <Button href="/scenarios" lockedReason={scenarioReason}>シナリオを選んでテスト送信する</Button>
               </div> : null}
             </Card>
 
@@ -176,10 +179,10 @@ export default function GettingStartedV8() {
 }
 
 /** 1段。済みは緑の丸と札、まだは番号の丸と行き先のボタン。権限で押せない段は灰色のボタンと共通の理由。 */
-function StepRow({ step, role, next }: { step: StepResult; role: string | null; next: boolean }) {
-  const managerOnly = isManagerOnlyHref(step.action?.href)
-  const allowed = canOpenStep(step, role)
-  const reason = role ? lockUnless(allowed, role === 'viewer' ? 'viewer' : managerOnly && !canManageRole(role) ? 'manager' : 'feature') : undefined
+function StepRow({ step, role, identity, next }: { step: StepResult; role: string | null; identity: StepAccessIdentity; next: boolean }) {
+  const lockKind = stepActionLockKind({ key: step.key, state: step.state, href: step.action?.href }, role, identity)
+  const allowed = canOpenStep(step, role, identity)
+  const reason = role ? lockUnless(allowed, lockKind ?? 'feature') : undefined
   const done = step.state === 'done'
   return (
     <GridRow className={styles.stepRow} data-step-state={step.state}>

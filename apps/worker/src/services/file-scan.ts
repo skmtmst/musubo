@@ -69,8 +69,10 @@ export const FILE_SCAN_REASON_LABELS: Record<string, string> = {
   office_macro: 'マクロが見つかりました',
   executable_signature: '実行ファイルの印があります',
   external_flagged: '外部の検査で問題が見つかりました',
+  photo_safety_rejected: '担当者が確認して却下しました',
   scan_attempts_exhausted: '検査が終わらなかったため、使えません',
   scan_unavailable: '検査が止まっています',
+  check_interrupted: '確認が途中で止まりました',
 };
 
 export interface BuiltinScanInput {
@@ -377,42 +379,44 @@ export async function isMediaUsable(db: ScanDb, mediaId: string): Promise<boolea
   return row?.status === 'clean';
 }
 
-export async function markFileScanClean(db: ScanDb, id: string): Promise<boolean> {
+export async function markFileScanClean(db: ScanDb, id: string, expectedRevision?: number): Promise<boolean> {
   const now = jstNow();
   const changed = await db.prepare(
     `UPDATE media_file_scans
         SET status = 'clean', confirmation_revision=confirmation_revision+1, reason_code = NULL, reason_detail = NULL,
             scanned_at = ?, next_retry_at = NULL, updated_at = ?
-      WHERE id = ? AND ${UNLOCKED_SCAN_SQL}`,
-  ).bind(now, now, id).run();
+      WHERE id = ? AND ${UNLOCKED_SCAN_SQL} AND (? IS NULL OR (status='pending' AND confirmation_revision=?))`,
+  ).bind(now, now, id, expectedRevision ?? null, expectedRevision ?? null).run();
   return Number(changed.meta.changes ?? 0) === 1;
 }
 
 export async function markFileScanRejected(
-  db: ScanDb, id: string, reasonCode: string, detail: string,
-): Promise<void> {
+  db: ScanDb, id: string, reasonCode: string, detail: string, expectedRevision?: number,
+): Promise<boolean> {
   const now = jstNow();
-  await db.prepare(
+  const changed = await db.prepare(
     `UPDATE media_file_scans
         SET status = 'rejected', confirmation_revision=confirmation_revision+1, reason_code = ?, reason_detail = ?,
             scanned_at = ?, next_retry_at = NULL, updated_at = ?
-      WHERE id = ? AND ${UNLOCKED_SCAN_SQL}`,
-  ).bind(reasonCode, detail, now, now, id).run();
+      WHERE id = ? AND ${UNLOCKED_SCAN_SQL} AND (? IS NULL OR (status='pending' AND confirmation_revision=?))`,
+  ).bind(reasonCode, detail, now, now, id, expectedRevision ?? null, expectedRevision ?? null).run();
+  return Number(changed.meta.changes ?? 0) === 1;
 }
 
 export async function markFileScanQuarantined(
-  db: ScanDb, id: string, reasonCode: string, detail: string,
-): Promise<void> {
+  db: ScanDb, id: string, reasonCode: string, detail: string, expectedRevision?: number,
+): Promise<boolean> {
   const now = jstNow();
-  await db.prepare(
+  const changed = await db.prepare(
     `UPDATE media_file_scans
         SET status = 'quarantined', confirmation_revision=confirmation_revision+1, reason_code = ?, reason_detail = ?,
             scanned_at = ?, quarantined_at = ?, next_retry_at = NULL, updated_at = ?
-      WHERE id = ? AND status != 'quarantined' AND ${UNLOCKED_SCAN_SQL}`,
-  ).bind(reasonCode, detail, now, now, now, id).run();
+      WHERE id = ? AND status != 'quarantined' AND ${UNLOCKED_SCAN_SQL} AND (? IS NULL OR (status='pending' AND confirmation_revision=?))`,
+  ).bind(reasonCode, detail, now, now, now, id, expectedRevision ?? null, expectedRevision ?? null).run();
+  return Number(changed.meta.changes ?? 0) === 1;
 }
 
-export async function markFileScanPendingRetry(db: ScanDb, id: string, attempts: number, maxAttempts?: number): Promise<FileScanStatus> {
+export async function markFileScanPendingRetry(db: ScanDb, id: string, attempts: number, maxAttempts?: number, expectedRevision?: number): Promise<FileScanStatus> {
   const now = jstNow();
   if (maxAttempts !== undefined && attempts + 1 >= maxAttempts) {
     await db.prepare(`UPDATE media_file_scans SET attempts = ?, confirmation_revision=confirmation_revision+1 WHERE id = ? AND ${UNLOCKED_SCAN_SQL}`).bind(attempts + 1, id).run();
@@ -422,8 +426,8 @@ export async function markFileScanPendingRetry(db: ScanDb, id: string, attempts:
   await db.prepare(
     `UPDATE media_file_scans
         SET status = 'pending', confirmation_revision=confirmation_revision+1, attempts = ?, next_retry_at = ?, updated_at = ?
-      WHERE id = ? AND ${UNLOCKED_SCAN_SQL}`,
-  ).bind(attempts + 1, nextFileScanRetryAt(attempts, Date.now()), now, id).run();
+      WHERE id = ? AND ${UNLOCKED_SCAN_SQL} AND (? IS NULL OR (status='pending' AND confirmation_revision=?))`,
+  ).bind(attempts + 1, nextFileScanRetryAt(attempts, Date.now()), now, id, expectedRevision ?? null, expectedRevision ?? null).run();
   return 'pending';
 }
 
@@ -434,19 +438,20 @@ export async function runBuiltinScanAndStore(
   bytes: Uint8Array,
   input: BuiltinScanInput,
   overrides?: { maxBytes?: number | null; maxPixels?: number | null },
+  expectedRevision?: number,
 ): Promise<FileScanRow> {
   const result = builtinFileScan(bytes, input, overrides);
   if (result.verdict === 'clean') {
-    if (!await markFileScanClean(db, scan.id)) {
+    if (!await markFileScanClean(db, scan.id, expectedRevision)) {
       return await db.prepare('SELECT * FROM media_file_scans WHERE id=?').bind(scan.id).first<FileScanRow>() ?? { ...scan, status: 'pending' };
     }
     return { ...scan, status: 'clean', scanned_at: jstNow() };
   }
   if (result.verdict === 'quarantined') {
-    await markFileScanQuarantined(db, scan.id, result.reasonCode, result.detail);
+    if (!await markFileScanQuarantined(db, scan.id, result.reasonCode, result.detail, expectedRevision)) return await db.prepare('SELECT * FROM media_file_scans WHERE id=?').bind(scan.id).first<FileScanRow>() ?? scan;
     return { ...scan, status: 'quarantined', reason_code: result.reasonCode, reason_detail: result.detail };
   }
-  await markFileScanRejected(db, scan.id, result.reasonCode, result.detail);
+  if (!await markFileScanRejected(db, scan.id, result.reasonCode, result.detail, expectedRevision)) return await db.prepare('SELECT * FROM media_file_scans WHERE id=?').bind(scan.id).first<FileScanRow>() ?? scan;
   return { ...scan, status: 'rejected', reason_code: result.reasonCode, reason_detail: result.detail };
 }
 
@@ -485,17 +490,18 @@ export async function runScanForStoredObject(
   dims?: { width?: number | null; height?: number | null },
   overrides?: { maxBytes?: number | null; maxPixels?: number | null },
   etag?: string,
+  expectedRevision?: number,
 ): Promise<FileScanRow> {
   const head = await readSlice(store, r2Key, { offset: 0, length: FILE_SCAN_HEAD_BYTES }, etag);
   if (!head || head.length === 0) {
-    const status = await markFileScanPendingRetry(db, scan.id, scan.attempts, isPrivateFormDocumentScan(scan) ? FORM_FILE_SCAN_MAX_ATTEMPTS : undefined);
+    const status = await markFileScanPendingRetry(db, scan.id, scan.attempts, isPrivateFormDocumentScan(scan) ? FORM_FILE_SCAN_MAX_ATTEMPTS : undefined, expectedRevision);
     return { ...scan, status, attempts: scan.attempts + 1 };
   }
   const tail = scan.size_bytes > head.length
     ? await readSlice(store, r2Key, { suffix: FILE_SCAN_TAIL_BYTES }, etag)
     : null;
   if (scan.size_bytes > head.length && !tail) {
-    const status = await markFileScanPendingRetry(db, scan.id, scan.attempts, isPrivateFormDocumentScan(scan) ? FORM_FILE_SCAN_MAX_ATTEMPTS : undefined);
+    const status = await markFileScanPendingRetry(db, scan.id, scan.attempts, isPrivateFormDocumentScan(scan) ? FORM_FILE_SCAN_MAX_ATTEMPTS : undefined, expectedRevision);
     return { ...scan, status, attempts: scan.attempts + 1 };
   }
   const measured = scan.mime_type.startsWith('image/') ? imageDimensions(head, scan.mime_type) : null;
@@ -506,7 +512,7 @@ export async function runScanForStoredObject(
     width: dims?.width ?? measured?.width ?? null,
     height: dims?.height ?? measured?.height ?? null,
     tail,
-  }, overrides);
+  }, overrides, expectedRevision);
 }
 
 export type MediaGateResult =

@@ -3,15 +3,11 @@ import { MessageSquare, GalleryHorizontalEnd, Image as ImageIcon, HelpCircle, Ti
 import type { TemplateKind } from '@line-crm/shared'
 import type { TemplateType } from '@/lib/hq-templates-api'
 /*
- * ★V8 統括のひな形の一覧を「店の同じ機能の一覧と同じ形」で出す（オーナー 2026-10-08・〜・・）。
- * 絵：テンプレート （V8.pen の行「統括」）・（V8-B 版）、回答フォーム 、タグ 、リッチメニュー 。
+ * 統括のひな形一覧を店の一覧と同じ構成で描画するための設定。
  *
- * 店の一覧（src/v8/templates/list.tsx）と同じ型（ListPage）・同じ共通部品（数の帯・種類のタブ・フォルダの列・表・ページ送り）・
- * 同じ見た目（店の一覧の CSS をそのまま読む）で組む。違いは「配る」口だけ：
- *   - 表の「使っている所」の代わりに「配布先」（N アカウント・まだ配っていない）
- *   - 全種類の行の右端「…」の左に［配る］（共通部品 RowQuickAction。「…」の中にも同じ項目。オーナー 2026-10-08）
- *   - 数の帯は配ったアカウントの数
- * 読み書き（一覧・分類・複製・削除・配る）は呼ぶ側（console.tsx）が今までどおり持つ。ここは見せ方と押した知らせだけ。
+ * 店の一覧（src/v8/templates/list.tsx）と同じ型（ListPage）・共通部品・CSS を使い、
+ * 統括固有の「配布」要素（配布先列・配布アクション・配布済みアカウント数）だけを足す。
+ * 読み書き（一覧・分類・複製・削除・配る）は呼ぶ側（console.tsx）が受け持つ。
  */
 
 /** 店のテンプレートと同じ6種類（上のタブ）。 */

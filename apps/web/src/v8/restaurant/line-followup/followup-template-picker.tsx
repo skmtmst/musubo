@@ -57,7 +57,7 @@ export function FollowupTemplatePicker({accountId,storeName,onCancel,onPick}:{ac
   items={[...assets.filter(item=>!query||item.name.includes(query)).map(item=>({id:`asset:${item.id}`,name:item.name,meta:'配信用の素材'})),...templates.map(item=>({id:item.id,name:item.name,folderId:item.folderId,keywords:item.messageContent,meta:'公開済みのテンプレート'}))]}
   state={effectiveLoading?<p role="status">読み込んでいます…</p>:loadError?<Notice tone="danger" action={<Button variant="text" size="inline" data-notice-inline-action type="button" onClick={()=>setRetry(value=>value+1)}>もう一度読み込む</Button>}>{loadError}</Notice>:undefined}
   error={selectError||undefined} busy={busy||effectiveLoading} confirmDisabled={!!loadError} onSelect={()=>setSelectError('')}
-  listFooter={total>100?<><Button disabled={page<=1||effectiveLoading} onClick={()=>setPage(value=>value-1)}>前の100件</Button><span>{page}ページ目</span><Button disabled={page*100>=total||effectiveLoading} onClick={()=>setPage(value=>value+1)}>次の100件</Button></>:undefined}
+  listFooter={total>100?<><Button disabled={page<=1||effectiveLoading} onClick={()=>setPage(value=>value-1)}>前の100件</Button><span className="text-body">{page}ページ目</span><Button disabled={page*100>=total||effectiveLoading} onClick={()=>setPage(value=>value+1)}>次の100件</Button></>:undefined}
   preview={item=>item?<FollowupMessageSample bubbles={preview(item.id)} storeName={storeName}/>:null}
   createHref="/templates" createLabel="新しく作る →" onCancel={onCancel} onConfirm={id=>void select(id)}/>
 }

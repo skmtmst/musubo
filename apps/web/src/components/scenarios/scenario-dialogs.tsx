@@ -103,7 +103,7 @@ const RULE_TYPE_LABEL: Record<string, string> = {
 
 /** 条件1行の読み取り。軸の名前だけはIDなしで確実に言える。 */
 function describeRule(rule: SegmentRule): string {
-  const label = RULE_TYPE_LABEL[rule.type] ?? rule.type
+  const label = knownValue(RULE_TYPE_LABEL, rule.type, 'この条件の種類は表示できません')
   return isRuleComplete(rule) ? label : `${label}（書きかけ）`
 }
 
@@ -987,8 +987,8 @@ export function TestSendDialog({
             {sending && <Notice tone="info">送信中です。完了までこの画面のまま待ってください。</Notice>}
             {result && (
               <Notice tone={result.ok ? 'success' : 'danger'}>
-                <p className="font-bold">{result.ok ? '送信が完了しました' : result.partial ? '一部だけ届いた可能性があります' : '送信できませんでした'}</p>
-                <p className="mt-1">{result.message}</p>
+                <p className="text-label font-bold">{result.ok ? '送信が完了しました' : result.partial ? '一部だけ届いた可能性があります' : '送信できませんでした'}</p>
+                <p className="text-label mt-1">{result.message}</p>
                 {!result.ok && (
                   <p className="mt-1 text-xs">途中で止まった場合、それまでの通は届いています。同じ送信先への連続した送信は短い間隔では実行できません。原因を解決してから、もう一度実行してください。</p>
                 )}
@@ -1269,7 +1269,7 @@ export function FriendPlanDialog({
               <dt className="text-ink-faint">いまの状態</dt>
               <dd className="text-ink">
                 {plan.subscription?.pauseReason === 'delivery_unconfirmed' ? <DeliveryUnconfirmedBadge /> : plan.subscription
-                  ? FRIEND_PLAN_STATUS[plan.subscription.status] ?? plan.subscription.status
+                  ? knownValue(FRIEND_PLAN_STATUS, plan.subscription.status, '状態を確認できません')
                   : 'まだ開始していません'}
               </dd>
             </div>
@@ -1293,7 +1293,7 @@ export function FriendPlanDialog({
             ) : null}
             <div className="flex flex-wrap justify-between gap-2">
               <dt className="text-ink-faint">予定のもと</dt>
-              <dd className="text-ink">{FRIEND_PLAN_BASIS[plan.basis]}</dd>
+              <dd className="text-ink">{knownValue(FRIEND_PLAN_BASIS, plan.basis, '基準を確認できません')}</dd>
             </div>
             <div className="flex flex-wrap justify-between gap-2">
               <dt className="text-ink-faint">試算した時刻</dt>
@@ -1306,7 +1306,7 @@ export function FriendPlanDialog({
           {plan.subscription?.pauseReason === 'delivery_unconfirmed' ? <DeliveryUnconfirmedNotice action={<Button href={`/chats?friend=${encodeURIComponent(plan.friendId)}`}>トークの送信記録を確認</Button>} /> : null}
           {plan.start.state === 'blocked' ? (
             <Notice tone="warn">
-              <p className="font-semibold">いまはこの友だちへ配信されません</p>
+              <p className="text-label font-semibold">いまはこの友だちへ配信されません</p>
               <ul className="mt-1 list-disc space-y-1 pl-5 text-xs">
                 {plan.start.reasons.map((reason) => (
                   <li key={reason}>{reason}</li>
@@ -1399,7 +1399,7 @@ function FriendPlanStepRow({ step }: { step: ScenarioFriendPlanStep }) {
                   : 'border-hairline text-ink-faint'
           }`}
         >
-          {FRIEND_PLAN_OUTCOME[step.outcome]}
+          {knownValue(FRIEND_PLAN_OUTCOME, step.outcome, '結果を確認できません')}
         </span>
         {step.dynamic ? (
           <span className="text-ink-faint shrink-0 text-xs">未確定</span>

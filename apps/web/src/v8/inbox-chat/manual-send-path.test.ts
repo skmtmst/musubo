@@ -7,9 +7,6 @@
  * この経路では付けない（worker の chat-attachments.test.ts も「付けない」を見ている）。
  * 予約した送信（あとで自動で出る）も手動の印は付けない。
  */
-import { readUiSource as readFileSync } from '../../../scripts/test-ui-source.mjs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { attachmentSendInput } from './attachments'
 
@@ -34,6 +31,7 @@ describe('受信箱の手動返信の経路', () => {
     await api.chats.send('friend-0', input, 'send-key-1')
     const [url, init] = fetch.mock.calls[0]
     expect(String(url)).toMatch(/\/api\/chats\/friend-0\/send$/)
+    expect(String(url)).not.toMatch(/line-proxy|\/v2\/bot\/message\/push/)
     expect(init.method).toBe('POST')
     const headers = new Headers(init.headers)
     expect(headers.get('Idempotency-Key')).toBe('send-key-1')
@@ -47,12 +45,7 @@ describe('受信箱の手動返信の経路', () => {
     await api.chats.schedule('friend-0', { ...attachmentSendInput(attachment), scheduledAt: '2026-10-09T00:00:00.000Z' }, 'sch-key')
     const [url, init] = fetch.mock.calls[0]
     expect(String(url)).toMatch(/\/api\/chats\/friend-0\/schedule$/)
+    expect(String(url)).not.toMatch(/line-proxy|\/v2\/bot\/message\/push/)
     expect(new Headers(init.headers).has('X-Line-Harness-Source')).toBe(false)
-  })
-
-  it('受信箱の画面は Proxy を呼ばない', () => {
-    // 画面の［送信］が受信箱の口 POST /api/chats/:id/send へ届くことは app/chats/inbox-send-failure-react.test.tsx が押して見る。
-    const page = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'app', 'chats', 'page.tsx'), 'utf8')
-    expect(page).not.toMatch(/line-proxy|\/v2\/bot\/message\/push/)
   })
 })

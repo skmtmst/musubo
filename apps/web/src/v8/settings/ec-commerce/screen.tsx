@@ -75,7 +75,7 @@ const ACTION_LABEL: Record<string, string> = {
   'ec.customer.profile_updated': '会員情報を更新',
 }
 
-/* R166: LINE へ何も送らない処理が成功したときは、送ったように見せない。 */
+/* LINE へ何も送らない処理が成功したときは、送ったように見せない。 */
 const NON_SENDING_STATUS_LABEL: Record<string, string> = {
   'ec.customer.profile_updated': '更新完了',
   'ec.order.cancelled': '反映完了',
@@ -119,7 +119,7 @@ type OverviewWithLatency = EcCommerceOverview & { averageDeliverySeconds: number
 type ImportAction = EcActionExecution & { eventLabel: string; order: EcOrder | null }
 type ImportList = Omit<EcActionExecutionList, 'items'> & { items: ImportAction[] }
 type ImportRecords = { items: ImportAction[]; summary: EcActionExecutionList['summary'] | null; total: number }
-/* 取得した値は「どのLINEアカウントで取ったか」と一体で持つ（#685）。 */
+/* 取得した値は「どのLINEアカウントで取ったか」と一体で持つ。 */
 type AccountBound<T> = { accountId: string | null; state: LoadState; data: T }
 
 const EMPTY_RECORDS: ImportRecords = { items: [], summary: null, total: 0 }
@@ -256,7 +256,7 @@ function EventsPanel({ accountId, canEdit }: { accountId: string | null; canEdit
   }, [query, setPage])
 
   const pageCount = Math.max(1, Math.ceil(actionTotal / ACTION_PAGE_SIZE))
-  /* R599: 一覧が取れていない間は、一覧由来の状態別件数を出さない（未取得を 0 に見せない）。 */
+  /* 一覧が取れていない間は、一覧由来の状態別件数を出さない（未取得を 0 に見せない）。 */
   const listedSummary = listState === 'ready' || listState === 'empty' ? actionSummary : null
   const processingCount = listedSummary ? listedSummary.pending + listedSummary.processing : undefined
   const failedCount = listedSummary ? listedSummary.retryable_failed + listedSummary.permanent_failed : undefined

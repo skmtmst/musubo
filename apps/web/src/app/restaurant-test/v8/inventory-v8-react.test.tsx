@@ -136,3 +136,13 @@ it('基本配分は設定全体の版を添えて一回で保存する', async (
     storeId: 'store-1', scope: 'standard', expectedVersion: 4, allocation: { otaCapacity: 2, lineCapacity: 2, walkInCapacity: 2 },
   }))
 })
+
+
+it.each(['toString', 'constructor', '__proto__', 'future_code'])('未知の配分エラー %s は共通の案内を表示する', async (code) => {
+  fixture.saveScopedInventoryAllocation.mockRejectedValueOnce(new ApiError(400, 'failed', code))
+  render(<InventoryV8 />)
+  fireEvent.click(await screen.findByRole('button', { name: '基本配分をまとめて変更' }))
+  const dialog = screen.getByRole('dialog', { name: '営業日の基本配分を変更' })
+  fireEvent.click(within(dialog).getByRole('button', { name: '基本配分を保存' }))
+  await within(dialog).findByText('配分を保存できませんでした。入力内容は残っています。もう一度お試しください。')
+})

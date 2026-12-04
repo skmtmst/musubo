@@ -4,9 +4,12 @@ import { isConflictResponse } from '@/components/shared/save-conflict'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, ApiError, type RichMenuTestApplyItem, type RichMenuTestApplyUserMenuAction } from '@/lib/api'
+import { describeApiFailure } from '@/components/shared/api-error-message'
+import { specificForbiddenDetail } from '@/components/shared/role-forbidden-message'
 import Button from '@/components/shared/button'
 import Dialog from '@/components/shared/dialog'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
+import ListState from '@/components/shared/list-state'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import Notice from '@/components/shared/notice'
 import { formatDateTime, formatNumber } from '@/lib/format'
@@ -55,6 +58,7 @@ export default function RichMenuTestApply({ groupId, accountId }: { groupId: str
   const [actionError, setActionError] = useState('')
   const keyRef = useRef('')
   const busyRef = useRef(false)
+  const loadInFlight = useRef(false)
   const confirmation = useRef<{ expectedConfirmationRevision: number; expectedDestinationToken: string } | null>(null)
   const generation = useRef(0)
   const mounted = useRef(false)
@@ -68,8 +72,10 @@ export default function RichMenuTestApply({ groupId, accountId }: { groupId: str
     return () => { mounted.current = false; confirmTicket.current = null }
   }, [])
 
-  const load = useCallback(async () => {
+  const load = useCallback(async ({ userInitiated = false } = {}) => {
+    if (userInitiated && loadInFlight.current) return
     const request = ++generation.current
+    loadInFlight.current = true
     try {
       const res = await api.richMenuGroups.testApplyState(groupId)
       if (request !== generation.current) return
@@ -80,15 +86,24 @@ export default function RichMenuTestApply({ groupId, accountId }: { groupId: str
       return res.data
     } catch (e) {
       if (request !== generation.current) return
-      const forbidden = e instanceof ApiError && e.status === 403
-      setLoadErrorRetryable(!forbidden)
-      setLoadError(forbidden
-        ? 'テスト適用の状態を見る権限がありません。' : 'テスト適用の状態を確認できませんでした。時間をおいて、もう一度お試しください。')
+      if (e instanceof ApiError && e.status === 403) {
+        setLoadErrorRetryable(false)
+        setLoadError(specificForbiddenDetail(e) || 'テスト適用の状態を見る権限がありません。')
+      } else if (e instanceof ApiError && e.status === 429) {
+        setLoadErrorRetryable(true)
+        setLoadError(describeApiFailure(e, 'テスト適用の状態の読み込み'))
+      } else {
+        setLoadErrorRetryable(true)
+        setLoadError('テスト適用の状態を確認できませんでした。時間をおいて、もう一度お試しください。')
+      }
+    } finally {
+      if (request === generation.current) loadInFlight.current = false
     }
   }, [groupId])
 
   useEffect(() => {
     if (open) {
+      loadInFlight.current = false
       confirmation.current = null
       setState(null)
       setLoadError('')
@@ -97,7 +112,7 @@ export default function RichMenuTestApply({ groupId, accountId }: { groupId: str
       setActionError('')
       void load()
     }
-    return () => { generation.current += 1 }
+    return () => { generation.current += 1; loadInFlight.current = false }
   }, [open, load])
 
   function openConfirm(kind: 'apply' | 'revert') {
@@ -171,9 +186,9 @@ export default function RichMenuTestApply({ groupId, accountId }: { groupId: str
     <Dialog open={open} title="自分のLINEで試す" cancelLabel="閉じる" onCancel={close}>
       <div className={styles.stack}>
         <p className={styles.cardNote}>あなたのLINEアカウントにだけ、このメニューを出して見え方を確かめます。ほかの友だちの表示は変わりません。</p>
-        {loadError ? <Notice tone="danger" message={loadError} action={loadErrorRetryable ? <Button type="button" variant="text" size="inline" onClick={() => { setLoadError(''); setState(null); void load() }}>再試行</Button> : undefined} /> : null}
+        {loadError ? <Notice tone="danger" message={loadError} action={loadErrorRetryable ? <Button type="button" variant="text" size="inline" onClick={() => { setLoadError(''); setState(null); return load({ userInitiated: true }) }}>再試行</Button> : undefined} /> : null}
         {notice ? <Notice tone="success" message={notice} /> : null}
-        {!state && !loadError ? <p className={styles.cardNote} role="status">読み込み中…</p> : null}
+        {!state && !loadError ? <ListState kind="loading" title="テスト適用の状態を読み込んでいます" /> : null}
         {state && !state.linked ? <Notice tone="warn" message={state.linkGuidance ?? 'テスト適用にはLINE連携が必要です。'} /> : null}
         {state?.linked ? <>
           {destination ? <p className={styles.cardNote}>{destination}</p> : null}

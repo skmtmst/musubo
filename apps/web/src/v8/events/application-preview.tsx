@@ -95,7 +95,7 @@ export default function ApplicationPreview({ accountId, draft, date, startTime, 
               : data.venueName}</p> : null}
             {data.venueAddress ? <p>{data.venueAddress}</p> : null}
             {data.description ? <p className={styles.previewText}>{data.description}</p> : null}
-            <p>{capacity.trim() === '' ? '残り — 席' : `残り ${data.capacity} 席`}</p>
+            <p className={styles.previewText}>{capacity.trim() === '' ? '残り — 席' : `残り ${data.capacity} 席`}</p>
             {data.questions.map((question) => (
               <Field key={question.id} label={question.label} required={question.required}><TextField disabled aria-label={question.label} /></Field>
             ))}

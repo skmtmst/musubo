@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 /*
- * 監査 WEB062/063/064：予約メニューを作る・直す。
- * - 062：作れたあと担当の保存だけ失敗したら、やり直しは担当だけ（メニューを「直す」へ進めない・公開を戻さない）
- * - 063：直すときに設備を全部外したら、外した保存も送る
- * - 064：開いただけで「直しかけ」にしない（受付の日数・時間の欄）
+ * 予約メニュー作成・編集の続き処理と未保存判定の検証。
+ * - メニュー作成後に担当保存だけ失敗したら、再試行では担当だけを送る（メニュー更新や公開取り消しをしない）
+ * - 編集時に設備をすべて解除したら、空の設備一覧も保存する
+ * - 画面を開いただけでは未保存状態にしない（受付の日数・時間の欄）
  */
 import React from 'react'
 import { pickEntities } from '@/components/shared/entity-picker-test-helpers'
@@ -81,8 +81,8 @@ afterEach(cleanup)
 
 const settle = async () => { for (let i = 0; i < 8; i += 1) await act(async () => { await Promise.resolve() }) }
 
-describe('予約メニューを作る・直す（WEB062/063/064）', () => {
-  it('062：作れたあと担当だけ失敗したら、やり直しは担当だけ（直す・公開の取り消しをしない）', async () => {
+describe('予約メニューの作成・編集の続き処理と未保存判定', () => {
+  it('メニュー作成後に担当だけ失敗したら、やり直しは担当だけを送る（更新や公開取り消しをしない）', async () => {
     net.createMenu.mockImplementation(async () => { net.menus = [menu({ id: 'new-1', version: 1 })]; return { id: 'new-1' } })
     net.putStaffMenus.mockRejectedValueOnce(new Error('network')).mockResolvedValue({ ok: true })
     render(<MenuFormV8 />)
@@ -102,7 +102,7 @@ describe('予約メニューを作る・直す（WEB062/063/064）', () => {
     await waitFor(() => expect(nav.push).toHaveBeenCalledWith('/booking/menus?highlight=new-1'))
   })
 
-  it('063：直すときに設備を全部外したら、空の設備を保存する', async () => {
+  it('編集時に設備をすべて解除したら、空の設備一覧を保存する', async () => {
     nav.menu = 'm1'
     net.menus = [menu({ assigned_resources: [{ resourceId: 'r1', quantity: 1 }] })]
     net.matrix = [{ menu_id: 'm1', name: 'カット', is_offered: 1, override_duration_minutes: null, override_price: null }]
@@ -116,7 +116,7 @@ describe('予約メニューを作る・直す（WEB062/063/064）', () => {
     expect(net.saveMenuResources).toHaveBeenCalledWith('a', 'm1', expect.objectContaining({ resources: [] }))
   })
 
-  it('064：開いただけでは「直しかけ」にしない（ページを離れるときに止めない）', async () => {
+  it('開いただけでは未保存状態にしない（ページ離脱を止めない）', async () => {
     nav.menu = 'm1'
     net.menus = [menu()]
     net.matrix = [{ menu_id: 'm1', name: 'カット', is_offered: 1, override_duration_minutes: null, override_price: null }]

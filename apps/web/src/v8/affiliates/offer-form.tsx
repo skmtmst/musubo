@@ -1,6 +1,5 @@
 'use client'
 import { describeApiFailure } from '@/components/shared/api-error-message'
-import Toggle from '@/components/shared/toggle';
 
 import { useCallback, useContext, useEffect, useId, useRef, useState } from 'react'
 import { OverlayDepthContext } from '@/components/shared/overlay-utils'
@@ -9,7 +8,7 @@ import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import type { LineAccount, Scenario, Tag } from '@line-crm/shared'
 import { api, type AffiliateOffer } from '@/lib/api'
 import Dialog from '@/components/shared/dialog'
-import Select from '@/components/shared/select'
+import RadioCard, { RadioCardGroup } from '@/components/shared/radio-card'
 import { EntityKindField } from '@/components/shared/entity-picker-sources'
 import { Field } from '@/components/shared/form-controls'
 import { TextField, TextArea } from '@/components/shared/text-field'
@@ -26,9 +25,8 @@ import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
 
 /*
- * 案件を作る・編集する窓（OfferFormModal）。app/affiliates/tabs.tsx から写した
- * （src/v8 は @/app を import できない）。決まり（受付期間・上限・数える期間）の欄は
- * offer-terms.tsx（同じく写し）を使う。動きは写し元と同じ。
+ * 案件を作成・編集するモーダル（OfferFormModal）。
+ * 受付期間・上限・数える期間の入力欄は offer-terms.tsx の共通部品を使う。
  */
 
 // ── Offer form modal ─────────────────────────────────────────────────────────
@@ -45,12 +43,13 @@ interface OfferFormProps {
 export default function OfferFormModal({ initial, accounts, tags, scenarios, onClose, onSaved }: OfferFormProps) {
   const saveErrors = useSaveFormErrors()
   const isEdit = Boolean(initial)
-  // R286: 読み上げの項目名。見えている項目名と入力欄を htmlFor・id で結ぶ。
+  // スクリーンリーダー向けに、見えている項目名と入力欄を htmlFor・id で結び付ける。
   const fieldId = useId()
   const nameId = `${fieldId}-name`
   const descriptionId = `${fieldId}-description`
   const rewardAmountId = `${fieldId}-reward-amount`
   const rewardMilesId = `${fieldId}-reward-miles`
+  const publishName = `${fieldId}-publish`
   const [name, setName] = useState(initial?.name ?? '')
   const [description, setDescription] = useState(initial?.description ?? '')
   const [rewardAmount, setRewardAmount] = useState(
@@ -62,7 +61,7 @@ export default function OfferFormModal({ initial, accounts, tags, scenarios, onC
   const [lineAccountId, setLineAccountId] = useState(initial?.lineAccountId ?? '')
   const [tagId, setTagId] = useState(initial?.tagId ?? '')
   const [scenarioId, setScenarioId] = useState(initial?.scenarioId ?? '')
-  const [isActive, setIsActive] = useState(initial?.isActive ?? true)
+  const [isActive, setIsActive] = useState(initial?.isActive ?? false)
   const [submitting, setSubmitting] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<'name' | 'rewardAmount' | 'rewardMiles' | 'lineAccountId' | keyof OfferTermsFieldValues, string>>>({})
@@ -76,8 +75,8 @@ export default function OfferFormModal({ initial, accounts, tags, scenarios, onC
     })
   }, [])
 
-  // 決まりの欄（#823）。編集では今の版で埋める。読み込めるまでは
-  // 差分に含めない（読み込めないまま保存して上限を消さないため）。
+  // 案件の決まり（受付期間・上限・数える期間）。編集時は現行版で初期化し、
+  // 読み込みが終わるまでは差分に含めない（未取得のまま保存して上限を消さないため）。
   const [terms, setTerms] = useState<OfferTermsFieldValues>(EMPTY_TERMS)
   const initialFields = useRef(JSON.stringify({ name, description, rewardAmount, rewardMiles, lineAccountId, tagId, scenarioId, isActive }))
   const initialTerms = useRef(JSON.stringify(EMPTY_TERMS))
@@ -96,7 +95,7 @@ export default function OfferFormModal({ initial, accounts, tags, scenarios, onC
   }
   const [termsBase, setTermsBase] = useState<ParsedOfferTerms | null>(null)
   const [termsLoaded, setTermsLoaded] = useState(!initial)
-  /* WEB207：決まりの読み込みが失敗したことを黙らない。読み直せる。 */
+  /* 決まりの読み込みに失敗した場合は明示的に通知し、再読込できるようにする。 */
   const [termsFailed, setTermsFailed] = useState(false)
   const [termsAttempt, setTermsAttempt] = useState(0)
 
@@ -145,11 +144,10 @@ export default function OfferFormModal({ initial, accounts, tags, scenarios, onC
     }
   }, [initial, termsAttempt])
 
-  // 選べるタグ・シナリオは「いま選んでいるLINEアカウントの有効なもの」だけに
-  // 絞る（#798）。別アカウントのものを選ばせると保存時にサーバーが止める。
-  // アカウント未選択のときは候補を出さない（先にアカウントを選ばせる）。
-  // 既存案件に古い不正参照が残っているときは、選択中の値だけ別枠で見せて
-  // 直せるようにする（黙って消すと保存のたびに参照が変わる）。
+  // 選べるタグ・シナリオは、選択中のLINEアカウントに属する有効なものだけに絞る
+  // （別アカウントのものを送ると保存時にサーバー側で拒否されるため）。
+  // アカウント未選択のときは候補を出さず先にアカウントを選ばせる。
+  // 既存案件に無効な参照が残っている場合は、勝手に消さず選択中の値だけ別枠で示して修正できるようにする。
   const accountTags = tags.filter(
     (t) => lineAccountId !== '' && t.lineAccountId === lineAccountId && (t.status ?? 'active') === 'active',
   )
@@ -249,6 +247,7 @@ export default function OfferFormModal({ initial, accounts, tags, scenarios, onC
           lineAccountId: lineAccountId || null,
           tagId: tagId || null,
           scenarioId: scenarioId || null,
+          isActive,
         })
         if (!res.success) {
           setFormError((res as { error?: string }).error ?? '作成に失敗しました。通信を確かめて、もう一度お試しください。')
@@ -344,13 +343,30 @@ export default function OfferFormModal({ initial, accounts, tags, scenarios, onC
           /></SaveErrorField>
         </div>
 
-        {isEdit && (
-          <SaveErrorField names={["isActive","is_active"]}><Toggle
-            checked={isActive}
-            onChange={setIsActive}
-            label={isActive ? '有効' : '無効'}
-          /></SaveErrorField>
-        )}
+        <Field label="公開状態">
+          <SaveErrorField names={["isActive","is_active"]}>
+            <RadioCardGroup legend="公開状態" columns={2}>
+              <RadioCard
+                variant="form"
+                name={publishName}
+                value="draft"
+                checked={!isActive}
+                onChange={() => setIsActive(false)}
+                title="下書き"
+                note="紹介リンクには出ません。あとから公開できます"
+              />
+              <RadioCard
+                variant="form"
+                name={publishName}
+                value="active"
+                checked={isActive}
+                onChange={() => setIsActive(true)}
+                title="公開中"
+                note="保存するとすぐに紹介リンクに出ます"
+              />
+            </RadioCardGroup>
+          </SaveErrorField>
+        </Field>
       </div>
     </Dialog><OverlayDepthContext.Provider value={depth + 1}><UnsavedLeaveDialog open={guard.leaveTarget !== null} subject="案件の入力内容" busy={submitting} onConfirm={discardAndLeave} onCancel={guard.cancelLeave} /></OverlayDepthContext.Provider></SaveErrorScope>
   )

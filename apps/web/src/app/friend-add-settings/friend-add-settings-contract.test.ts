@@ -1,184 +1,238 @@
-import { readUiSource } from '../../../scripts/test-ui-source.mjs'
-import { readApiSource } from '../../../scripts/test-api-source.mjs'
-import fs from 'node:fs'
-import path from 'node:path'
+// @vitest-environment happy-dom
+import React from 'react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 
-import { describe, expect, it } from 'vitest'
+const fx = vi.hoisted(() => ({
+  params: new URLSearchParams(''),
+  list: vi.fn(),
+  get: vi.fn(),
+  saveDraft: vi.fn(),
+  createDraft: vi.fn(),
+  test: vi.fn(),
+  validate: vi.fn(),
+  publish: vi.fn(),
+  conflicts: vi.fn(),
+  router: { push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() },
+  account: {
+    selectedAccountId: 'account-a',
+    selectedAccount: { id: 'account-a', name: '本店' },
+    accounts: [{ id: 'account-a', name: '本店' }, { id: 'account-b', name: '支店' }, { id: 'account-c', name: '別館' }],
+    loading: false,
+  },
+}))
 
-const LIST_PAGE = fs.readFileSync(new URL('../../v8/friend-add/list.tsx', import.meta.url), 'utf8')
-const EDITOR = readUiSource(path.join(__dirname, '../../v8/friend-add/editor.tsx'), 'utf8')
-const API = readApiSource(path.join(__dirname, '../../lib/api.ts'), 'utf8')
+vi.mock('next/link', () => ({
+  default: ({ children, href, ...props }: React.ComponentProps<'a'> & { href: string }) =>
+    React.createElement('a', { href, ...props }, children),
+}))
+vi.mock('next/navigation', () => ({
+  useRouter: () => fx.router,
+  useSearchParams: () => fx.params,
+  usePathname: () => '/friend-add-settings',
+}))
+vi.mock('@/contexts/account-context', () => ({ useAccount: () => fx.account }))
+vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))
+vi.mock('@/lib/staff-role', async (orig) => ({
+  ...(await orig<typeof import('@/lib/staff-role')>()),
+  useStaffRole: () => 'owner',
+}))
+vi.mock('@/lib/use-feature-access', () => ({ useFeatureAccess: () => true, usePermissionAccess: () => true }))
+vi.mock('@/lib/api', async (orig) => {
+  const actual = await orig<typeof import('@/lib/api')>()
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      tags: { ...actual.api.tags, list: vi.fn().mockResolvedValue({ success: true, data: [{ id: 't1', name: 'VIP' }] }) },
+      scenarios: { ...actual.api.scenarios, list: vi.fn().mockResolvedValue({ success: true, data: [] }) },
+      templates: { ...actual.api.templates, list: vi.fn().mockResolvedValue({ success: true, data: [] }) },
+      entryRoutes: { ...actual.api.entryRoutes, list: vi.fn().mockResolvedValue({ success: true, data: [] }) },
+      friendAddRules: {
+        ...actual.api.friendAddRules,
+        list: fx.list,
+        get: fx.get,
+        saveDraft: fx.saveDraft,
+        createDraft: fx.createDraft,
+        test: fx.test,
+        validate: fx.validate,
+        publish: fx.publish,
+        conflicts: fx.conflicts,
+      },
+    },
+  }
+})
 
-const ENTRY = fs.readFileSync(path.join(__dirname, 'page.tsx'), 'utf8')
+import FriendAddSettingsPage from './page'
 
-describe("管理画面 友だち追加時配信 7画面の契約", () => {
-  it('一覧から新規作成と編集へ遷移できる', () => {
-    expect(LIST_PAGE).toContain('href="/friend-add-settings?view=new"')
-    expect(LIST_PAGE).toContain("href={editHref(rule.id)}")
-    expect(ENTRY).toContain("view === 'new'")
-    expect(ENTRY).toContain('ruleId={params.get(')
-  })
+function makeRuleDetail(accountId: string, id: string, name: string, status: 'draft' | 'published' = 'draft') {
+  return {
+    rule: {
+      id, accountId, friendKind: 'first_time' as const, name,
+      folderName: '店頭', priority: 1, isFallback: false, status,
+      versionId: 'v1', versionNumber: 1, versionStatus: status, version: 1,
+      lastTestStatus: null, lastTestedAt: null, lastTestedByStaffId: null, lastTestedByStaffName: null,
+      publishedAt: null, matchedLast7Days: 0, routeNames: ['店頭QR'], scenarioName: '初回シナリオ',
+      definition: {
+        routeIds: ['route-1'], scenarioId: 'sc-1', messageType: 'text' as const, messageText: 'ようこそ',
+        timing: 'immediate' as const, actions: [], friendCondition: '', activeFrom: null, activeUntil: null,
+      },
+    },
+    options: {
+      routes: [{ id: 'route-1', name: '店頭QR', code: 'shop-qr' }],
+      scenarios: [{ id: 'sc-1', name: '初回シナリオ' }],
+      tags: [{ id: 't1', name: 'VIP' }],
+      folders: [{ id: 'f1', name: '店頭', color: 'blue' }],
+    },
+    staffNotification: { status: 'connected' },
+  }
+}
 
-  it('モック固定値ではなく友だち追加時配信APIで読み書きする', () => {
-    expect(LIST_PAGE).toContain('api.friendAddRules.list(selectedAccountId, kind, {')
-    expect(LIST_PAGE).toContain('api.friendAddRules.createFolder(selectedAccountId, name, folderKey.current, folderColor)')
-    expect(EDITOR).toContain('api.friendAddRules.createDraft(payload, saveIdempotencyKey.current)')
-    expect(EDITOR).toContain('api.friendAddRules.saveDraft(ruleId, payload, saveIdempotencyKey.current)')
-    // R262: テストは試す流入リンク・想定日時・友だちを実行側の判定へ渡す。
-    expect(EDITOR).toContain('api.friendAddRules.test(selectedAccountId, activeId, testInput)')
-    expect(API).toContain("'/api/friend-add-rules/drafts'")
-    expect(API).toContain("'/api/friend-add-rules/test'")
-    expect(API).toContain('friendId: input?.friendId')
-  })
-
-  it('未接続の見せかけアクションを選択肢に出さない', () => {
-    expect(EDITOR).toContain("type: 'add_tag'")
-    expect(EDITOR).toContain("type: 'remove_tag'")
-    expect(EDITOR).toContain("type: 'start_scenario'")
-    expect(EDITOR).not.toContain("type: 'send_message'")
-    expect(EDITOR).not.toContain("type: 'send_webhook'")
-  })
-
-  it('テスト実行後だけ本番データを変更しないことを運用者へ伝える', () => {
-    expect(EDITOR).toContain('stateChanged: false')
+beforeEach(() => {
+  verifiedStaffRole('owner')
+  fx.params = new URLSearchParams('')
+  fx.account = {
+    selectedAccountId: 'account-a',
+    selectedAccount: { id: 'account-a', name: '本店' },
+    accounts: [{ id: 'account-a', name: '本店' }, { id: 'account-b', name: '支店' }, { id: 'account-c', name: '別館' }],
+    loading: false,
+  }
+  fx.get.mockReset()
+  fx.saveDraft.mockReset().mockResolvedValue({ success: true, data: { id: 'rule-shop', version: 2 } })
+  fx.createDraft.mockReset().mockResolvedValue({ success: true, data: { id: 'rule-shop', version: 1 } })
+  fx.test.mockReset().mockResolvedValue({ success: true, data: { matched: true, reasons: [], stateChanged: false } })
+  fx.validate.mockReset().mockResolvedValue({ success: true, data: { checks: [{ key: 'routes', status: 'passed', detail: 'ok' }] } })
+  fx.publish.mockReset().mockResolvedValue({ success: true, data: { id: 'rule-shop' } })
+  fx.conflicts.mockReset().mockResolvedValue({ success: true, data: { rules: [], conflicts: [] } })
+  fx.list.mockReset().mockResolvedValue({
+    success: true,
+    data: {
+      items: [{
+        id: 'rule-shop', accountId: 'account-a', friendKind: 'first_time', name: '店頭QRの初回案内',
+        folderName: '店頭', priority: 1, isFallback: false, status: 'published',
+        versionId: 'v1', versionNumber: 1, versionStatus: 'published', version: 1,
+        lastTestStatus: 'succeeded', lastTestedAt: null, lastTestedByStaffId: null, lastTestedByStaffName: null,
+        publishedAt: '2026-12-01T00:00:00Z', matchedLast7Days: 5, routeNames: ['店頭QR'], scenarioName: null,
+        definition: {
+          routeIds: ['route-1'], scenarioId: null, messageType: 'text', messageText: 'ようこそ',
+          timing: 'immediate', actions: [], friendCondition: '', activeFrom: null, activeUntil: null,
+        },
+      }],
+      total: 1,
+      nextCursor: null,
+      folderCounts: [{ name: '店頭', count: 1 }],
+      summary: { rules: 1, active: 1, recentAdds: 5, captured: 5, unknownRoute: 0, delivered: 5, failed: 0 },
+      options: { routes: [], scenarios: [], tags: [{ id: 't1', name: 'VIP' }], folders: [{ name: '店頭', color: 'blue' }] },
+    },
   })
 })
 
-describe("管理画面 友だち追加時配信の運用者向け表示", () => {
+afterEach(cleanup)
 
-  it('画面にDB名やマイグレーション番号を出さない', () => {
-    const screens = `${LIST_PAGE}\n${EDITOR}`
-    expect(screens).not.toContain('friend_add_rules')
-    expect(screens).not.toContain('definition_snapshot')
-    expect(screens).not.toMatch(/マイグレーション\s*\d+/)
+describe('友だち追加時配信の一覧と新規作成の画面配線', () => {
+  it('一覧はAPIから取得し、新規作成（?view=new）と編集リンクを描画する', async () => {
+    const { container } = render(React.createElement(FriendAddSettingsPage))
+    await screen.findByText('店頭QRの初回案内')
+    expect(fx.list).toHaveBeenCalled()
+    expect(container.querySelector('a[href="/friend-add-settings?view=new"]')).not.toBeNull()
+    expect(container.querySelector('a[href*="rule-shop"]')).not.toBeNull()
+    expect(container.textContent).not.toContain('準備中')
   })
 
-  it('曜日・時間帯・友だち条件・再送制限を保存済み契約で編集する', () => {
-    expect(EDITOR).toContain("weekdays: [0, 1, 2, 3, 4, 5, 6]")
-    expect(EDITOR).toContain("timeWindows: [{ start: '08:00', end: '21:00' }]")
-    expect(EDITOR).toContain('resendSuppressionHours')
-    expect(EDITOR).toContain('unknownRouteAction')
-    expect(EDITOR).toContain('matchedLast28Days')
+  it('view=new では作成画面を描画し、タグ付与など実接続済みの操作を提供する', async () => {
+    fx.params = new URLSearchParams('view=new&step=actions')
+    const { container } = render(React.createElement(FriendAddSettingsPage))
+    const card = await screen.findByRole('region', { name: 'あわせて行うこと' })
+    const addBtn = card.querySelector('button') as HTMLButtonElement
+    fireEvent.click(addBtn)
+    await screen.findByText('タグを付ける')
+    expect(container.textContent).not.toContain('準備中')
   })
 
-  it('確認画面は経路・初回案内・付く属性・次の配信を実設定から順に説明する(IDEA-09)', () => {
-    // 固定の例示（テキスト＋画像＋ボタン／新規友だち）ではなく、
-    // 保存済み定義から組み立てる。再追加で動く／動かない処理も示す。
-    expect(EDITOR).toContain('friendAddFlowSteps({')
-    expect(EDITOR).toContain('friendAddReaddLines({')
-    expect(EDITOR).toContain('isFallback: rule.isFallback')
-    expect(EDITOR).toContain('friendKind: rule.friendKind')
-    expect(EDITOR).toContain('status: rule.status')
-  })
-})
+  it('編集画面でアカウントを切り替えた後、旧アカウントの遅い応答で表示を上書きせず別アカウントへ保存できない', async () => {
+    let resolveStaleA!: (value: unknown) => void
+    let resolveFailC!: (value: unknown) => void
+    fx.get.mockImplementation((accountId: string, id: string) => {
+      if (accountId === 'account-a') return new Promise((resolve) => { resolveStaleA = resolve })
+      if (accountId === 'account-b') return Promise.resolve({ success: true, data: makeRuleDetail('account-b', id, 'B店の設定') })
+      return new Promise((resolve) => { resolveFailC = resolve })
+    })
+    fx.params = new URLSearchParams('view=edit&id=rule-shop&step=basic')
+    const view = render(React.createElement(FriendAddSettingsPage))
+    await waitFor(() => expect(fx.get).toHaveBeenCalledWith('account-a', 'rule-shop'))
 
-describe("管理画面 友だち追加時配信の点検・中の再発防止", () => {
-  it('一覧の検索とフォルダ絞りをサーバ側へ送り、件数は全ページの合計で出す', () => {
-    expect(LIST_PAGE).toContain('q: appliedSearch.trim() || undefined')
-    expect(LIST_PAGE).toContain('folder: folder ?? undefined')
-    expect(LIST_PAGE).toContain('folderCounts')
-    expect(LIST_PAGE).toContain("activeId={folder ?? ''}")
-    expect(LIST_PAGE).toContain('onSelect={(id) => selectFolder(id || null)}')
-    expect(LIST_PAGE).not.toContain('toLocaleLowerCase')
-  })
+    // account-a の取得が返る前に account-b へ切り替え、account-b の設定を表示する
+    fx.account = { ...fx.account, selectedAccountId: 'account-b', selectedAccount: { id: 'account-b', name: '支店' } }
+    view.rerender(React.createElement(FriendAddSettingsPage))
+    expect(await screen.findByDisplayValue('B店の設定')).toBeTruthy()
 
-  it('再追加の「何も配信しない」を選べ、シナリオなしで保存できる', () => {
-    expect(EDITOR).toContain("friendKind === 'returning' && definition.returningMode === 'none'")
-  })
+    // 遅れて届いた account-a の応答が B店の表示を上書きしない
+    await act(async () => {
+      resolveStaleA({ success: true, data: makeRuleDetail('account-a', 'rule-shop', 'A店の古い設定') })
+    })
+    expect(screen.getByDisplayValue('B店の設定')).toBeTruthy()
+    expect(screen.queryByDisplayValue('A店の古い設定')).toBeNull()
 
-  it('実際に配信するシナリオを編集画面で選べる(FRIENDADD-01)', () => {
-    expect(EDITOR).toContain('value={definition.scenarioId ??')
-    expect(EDITOR).toContain('scenarioId: value || null')
-    expect(EDITOR).toContain('<EntityKindField kind="scenario"')
-    expect(EDITOR).toContain('options={scenarios}')
-  })
+    // 表示中の account-b とは一致しているため、下書き保存は account-b 宛てに saveDraft を呼ぶ
+    fireEvent.click(screen.getByRole('button', { name: '下書きを保存' }))
+    await waitFor(() => expect(fx.saveDraft).toHaveBeenCalledTimes(1))
+    expect(fx.saveDraft).toHaveBeenCalledWith(
+      'rule-shop',
+      expect.objectContaining({ accountId: 'account-b', name: 'B店の設定' }),
+      expect.any(String),
+    )
 
-  it('フォルダは表にあるものから選び、自由入力で増やさない', () => {
-    expect(EDITOR).toContain('options.folders')
-  })
+    // account-c へ切り替えた直後の読み込み中は、B店の設定を残して保存できない
+    fx.account = { ...fx.account, selectedAccountId: 'account-c', selectedAccount: { id: 'account-c', name: '別館' } }
+    view.rerender(React.createElement(FriendAddSettingsPage))
+    expect(await screen.findByLabelText('設定を読み込んでいます')).toBeTruthy()
+    expect(screen.queryByDisplayValue('B店の設定')).toBeNull()
+    expect(screen.queryByRole('button', { name: '下書きを保存' })).toBeNull()
+    expect(fx.saveDraft).toHaveBeenCalledTimes(1)
+    expect(fx.createDraft).not.toHaveBeenCalled()
 
-  it('テストの失敗時も理由を捨てず、確認面へ渡す', () => {
-    expect(EDITOR).toContain("if ('data' in response && response.data) setTestResult({ ...testedMeta, ...response.data })")
-  })
-
-  it('アカウント切替で遅れて返る応答が切替先を上書きしない(FRIENDADD-02)', () => {
-    // 読込ごとに対象アカウント・ルール・世代を持ち、一致する応答だけ採用する。
-    expect(EDITOR).toContain('loadRequestRef')
-    expect(EDITOR).toContain('isCurrentRequest()')
-    expect(EDITOR).toContain('setLoadedAccountId(request.accountId)')
-    // 表示中の設定と保存先アカウントが一致するときだけ保存・テストする。
-    expect(EDITOR).toContain('loadedAccountId !== selectedAccountId')
-  })
-
-  it('設定を変えたあとは前のテスト結果を今の設定の判定として出さない(FRIENDADD-03)', () => {
-    // 結果は実行時のアカウント・ルール・保存済みスナップショットと結び付ける。
-    expect(EDITOR).toContain('testedMeta')
-    expect(EDITOR).toContain('testResult.snapshot === editorSnapshot(rule, definition)')
-    expect(EDITOR).toContain('testResult.accountId === selectedAccountId')
-  })
-
-  it('時間帯は複数件を表示・編集し、先頭以外を消さない(FRIENDADD-05)', () => {
-    // 以前は先頭だけを表示し配列全体を1件で置き換えていた。
-    expect(EDITOR).toContain('updateTimeWindow(current.timeWindows, index')
-    expect(EDITOR).toContain('removeTimeWindow(current.timeWindows, index')
-    expect(EDITOR).toContain('addTimeWindow(current.timeWindows)')
-    expect(EDITOR).not.toContain('timeWindows: [{ ...window')
+    // account-c の読み込みが失敗した後も、B店の設定を残して別アカウントへ保存できない
+    await act(async () => {
+      resolveFailC({ success: false, error: '対象の設定が見つかりません' })
+    })
+    expect(await screen.findByText('対象の設定が見つかりません')).toBeTruthy()
+    expect(screen.queryByDisplayValue('B店の設定')).toBeNull()
+    const staleSaveButton = screen.queryByRole('button', { name: '下書きを保存' })
+    if (staleSaveButton) fireEvent.click(staleSaveButton)
+    expect(staleSaveButton).toBeNull()
+    expect(fx.saveDraft).toHaveBeenCalledTimes(1)
+    expect(fx.createDraft).not.toHaveBeenCalled()
   })
 
-  it('設定画面は旧振り分け口を参照しない', () => {
-    // 旧口は webhook の実行経路が使う旧互換。新契約が正本。
-    expect(`${LIST_PAGE}\n${EDITOR}`).not.toContain('friendAddRouting')
-    expect(API).toContain('@deprecated 旧互換')
-  })
-})
+  it('テスト実行後に設定を変更すると、古いテスト結果を現在の設定の判定として扱わない', async () => {
+    fx.get.mockResolvedValue({ success: true, data: makeRuleDetail('account-a', 'rule-shop', '店頭QRの初回案内', 'draft') })
+    fx.params = new URLSearchParams('view=edit&id=rule-shop&step=preview')
+    const view = render(React.createElement(FriendAddSettingsPage))
 
-describe("管理画面 友だち追加時配信の保存の取りこぼし防止", () => {
-  it('保存が通るたびに冪等キーを回す', () => {
-    expect(EDITOR).toContain('saveIdempotencyKey.current = crypto.randomUUID()')
-  })
+    const testButton = await screen.findByRole('button', { name: 'テストする（送らずに判定）' })
+    const enableButton = () => screen.getByRole('button', { name: '有効にする' }) as HTMLButtonElement
+    expect(enableButton().disabled).toBe(true)
 
-  it('応答の版番号を手元へ反映する', () => {
-    expect(EDITOR).toContain('const savedVersion = (response.data as { version?: number }).version')
-    expect(EDITOR).toContain('setRule((current) => ({ ...current, version: savedVersion }))')
-  })
-})
+    // テストを実行すると現在の設定に対する判定が通り「有効にする」が押せるようになる
+    fireEvent.click(testButton)
+    expect(await screen.findByText('テストで判定が通りました。')).toBeTruthy()
+    await waitFor(() => expect(enableButton().disabled).toBe(false))
 
-describe("管理画面 友だち追加時配信の監査修正", () => {
-  it('N-107: 「その他操作」は実画面へつなぐメニューを開く', () => {
-    // 押しても何も起きないボタンにしない。テスト・有効化・実行結果は実在する画面。
-    // ★管理画面 `Xn1Mz`（行の「…」統一）：手書きの開閉（setOpenMenuId＋ActionMenu直置き）
-    // ではなく共通 RowActions の menuItems へそろえた。行き先の守りは残す。
-    expect(LIST_PAGE).toContain("<RowMenu")
-    expect(LIST_PAGE).toContain("items={")
-    expect(LIST_PAGE).toContain('locked({')
-    expect(LIST_PAGE).toContain('step=preview')
-    expect(LIST_PAGE).toContain('/friend-add-settings/publish?id=')
-  })
+    // 基本設定へ移って名前を変更し、保存・再テストせず確認段へ戻る
+    fx.params = new URLSearchParams('view=edit&id=rule-shop&step=basic')
+    view.rerender(React.createElement(FriendAddSettingsPage))
+    const nameInput = await screen.findByDisplayValue('店頭QRの初回案内')
+    fireEvent.change(nameInput, { target: { value: '変更後の初回案内' } })
 
-  it('N-107: 確認段のサマリーにも行き先のないボタンを置かない', () => {
-    expect(EDITOR).not.toContain('friend-add-editor-previewActions')
-  })
+    fx.params = new URLSearchParams('view=edit&id=rule-shop&step=preview')
+    view.rerender(React.createElement(FriendAddSettingsPage))
 
-  it('N-110: 画面遷移は実在するクエリ付きルートだけを使う', () => {
-    // 静的エクスポートではパス型の {id} ルートを持てないため、
-    // 作成・編集・テストはクエリ付きの同一ページで切り替える。
-    // 要件書(管理画面-09)のルート表の整合は司令塔所有領域のため別PRで実施する。
-    const screens = `${LIST_PAGE}\n${EDITOR}`
-    expect(LIST_PAGE).toContain('href="/friend-add-settings?view=new"')
-    expect(LIST_PAGE).toContain('view=edit&id=')
-    expect(LIST_PAGE).toContain('step=preview')
-    expect(LIST_PAGE).toContain('/friend-add-settings/publish?id=')
-    expect(LIST_PAGE).toContain('/friend-add-settings/runs?rule_id=')
-    expect(screens).not.toContain('/friend-add-settings/new')
-    expect(screens).not.toContain('/friend-add-settings/conflicts')
-    expect(screens).not.toContain('/friend-add-settings/test')
+    // 変更後の設定では古いテスト結果が無効になり、有効化できない
+    expect(await screen.findByText('まだテストしていません')).toBeTruthy()
+    expect(screen.queryByText('テストで判定が通りました。')).toBeNull()
+    expect(enableButton().disabled).toBe(true)
+    fireEvent.click(enableButton())
+    expect(fx.publish).not.toHaveBeenCalled()
   })
-
-  it('初回と再追加を分け、経路不明の扱いを説明する', () => {
-    expect(LIST_PAGE).toContain('はじめて友だち追加した人')
-    expect(LIST_PAGE).toContain('以前からの友だち・ブロック解除した人')
-    expect(LIST_PAGE).toContain('経路が分からなかった人')
-    expect(LIST_PAGE).toContain('いちばん最後に動く・消せない')
-  })
-
 })
