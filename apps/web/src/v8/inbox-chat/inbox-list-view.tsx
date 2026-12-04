@@ -24,7 +24,7 @@ import { SEARCH_QUERY_MAX_LENGTH, clampSearchQuery } from '@/lib/search-query';
 import { formatListRecent, formatListRecentTitle } from '@/lib/format';
 import InboxRulesPopover from '@/v8/inbox-chat/rules-popover';
 import { InboxChannelTabs, type InboxChannelTabsState, type UnconfiguredInboxChannel } from './inbox-channel-tabs';
-import { InboxChannelSetupGuide } from './inbox-empty-guide';
+import { HqMailEntryButton, InboxChannelSetupGuide } from './inbox-empty-guide';
 import { ArrowUpDown, Bookmark, ListFilter } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
@@ -638,7 +638,15 @@ export default function InboxList({ unreadOnly, selectedChatId, selectedThreadId
           }
           // 障害を0件と誤認させない。具体的な理由は各チャネルのエラー表示に任せる。
           if (inboxListFailed) return null
-          return <InboxListEmpty channel={channel} filtered={hasInboxFilters} onClear={clearInboxFilters} />
+          return (
+            <InboxListEmpty
+              channel={channel}
+              filtered={hasInboxFilters}
+              onClear={clearInboxFilters}
+              accountScoped={Boolean(selectedAccountId)}
+              scopedEmailAction={<HqMailEntryButton />}
+            />
+          )
         })()}
 
         {hasMoreChats && (

@@ -19,6 +19,8 @@ export const PERMISSION_LOCK_REASON = {
   owner: 'この操作はオーナーだけができます。',
   /** 統括（全社）の管理者だけの操作。 */
   tenantWide: 'この操作は統括の管理者だけができます。',
+  /** 統括の共有メール受信箱。 */
+  hqMail: '共有メールは統括の権限があるメンバーだけが開けます。',
   /** 外部連携の送り先。 */
   outgoingWebhook: '送り先は統括の担当者だけが作れます。',
   /** 運営コンソールを閲覧の権限で見ている運営の人。 */
@@ -40,6 +42,7 @@ export const PERMISSION_LOCK_SUMMARY: Record<Exclude<PermissionLockKind, 'viewer
   manager: 'この画面の変える操作は、オーナーか管理者だけができます。',
   owner: 'この画面の変える操作は、オーナーだけができます。',
   tenantWide: 'この画面の変える操作は、統括の管理者だけができます。',
+  hqMail: PERMISSION_LOCK_REASON.hqMail,
   outgoingWebhook: '送り先は統括の担当者だけが作れます。',
   impersonation: PERMISSION_LOCK_REASON.impersonation,
   impersonationSend: PERMISSION_LOCK_REASON.impersonationSend,

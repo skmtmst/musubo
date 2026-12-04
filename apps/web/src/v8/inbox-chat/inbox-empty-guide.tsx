@@ -1,17 +1,19 @@
 'use client'
-import { Mail } from 'lucide-react'
 import { InstagramMark } from '@/components/shared/brand-marks'
 import Button from '@/components/shared/button';
 import ListState from '@/components/shared/list-state';
 import { INBOX_EMAIL_LOAD_MORE_LABEL, INBOX_LOAD_MORE_LABEL } from '@/components/shared/inbox-list';
-import { permissionLockReason } from '@/components/shared/permission-lock';
+import { PERMISSION_LOCK_REASON, permissionLockReason } from '@/components/shared/permission-lock';
 import { type ChatListItem } from '@/lib/api';
 import { formatNumber } from '@/lib/format';
-import { canManageRole } from '@/lib/staff-role';
+import { canViewHqMail } from '@/lib/hq-mail-access';
+import { readPermissionSessionSnapshot, SESSION_SNAPSHOT_CHANGED } from '@/lib/session-snapshot';
+import { canManageRole, useStaffIdentity, useStaffRole } from '@/lib/staff-role';
+import { useSyncExternalStore } from 'react';
 import { oldestAttentionTarget, type EmailInboxItem, type OldestAttentionTarget } from './inbox-model';
 
 /**
- * 未設定の受信経路（Instagram・メール）を選んだときの中央案内。
+ * 未設定の受信経路（Instagram）を選んだときの中央案内。
  * 通常の未選択案内と同じ ListState の型で表示し、設定画面へ誘導する。
  * 権限が足りない人にはボタンを隠さず、共通の押せない表示と理由の吹き出しを付ける。
  */
@@ -20,37 +22,78 @@ export function InboxChannelSetupGuide({
   staffRole,
   onOpenSettings,
 }: {
-  channel: 'instagram' | 'email'
+  channel: 'instagram'
   staffRole: string | null
   onOpenSettings: (href: string) => void
 }) {
-  const canManage = canManageRole(staffRole)
-  const lockedReason = staffRole !== null ? permissionLockReason(staffRole, canManage, 'manager') : undefined
-  const isInstagram = channel === 'instagram'
-  const href = isInstagram ? '/settings/sns#instagram' : '/settings/sns'
   return (
     <ListState
       kind="empty"
       emptyPreset="readonly"
-      icon={isInstagram ? <InstagramMark size={20} /> : <Mail aria-hidden="true" size={20} />}
-      title={isInstagram
-        ? 'Instagram をつなぐと、DM をここで読んで返せます'
-        : 'メールを設定すると、問い合わせメールをここで読んで返せます'}
-      description={isInstagram
-        ? '設定の SNS 連携から Instagram アカウントを接続すると、この受信箱で DM を確認・返信できます。'
-        : '設定からメール受信を有効にすると、この受信箱で問い合わせメールを確認・返信できます。'}
-      action={(
-        <Button
-          variant="primary"
-          type="button"
-          disabled={staffRole === null}
-          lockedReason={lockedReason}
-          onClick={() => onOpenSettings(href)}
-        >
-          {isInstagram ? 'Instagram を設定する' : 'メールを設定する'}
-        </Button>
-      )}
+      icon={<InstagramMark size={20} />}
+      title="Instagram をつなぐと、DM をここで読んで返せます"
+      description="設定の SNS 連携から Instagram アカウントを接続すると、この受信箱で DM を確認・返信できます。"
+      action={<InboxChannelSettingsButton channel={channel} staffRole={staffRole} onOpenSettings={onOpenSettings} />}
     />
+  )
+}
+
+const subscribeSession = (listener: () => void) => {
+  window.addEventListener(SESSION_SNAPSHOT_CHANGED, listener)
+  return () => window.removeEventListener(SESSION_SNAPSHOT_CHANGED, listener)
+}
+
+const readsImpersonation = () => readPermissionSessionSnapshot()?.impersonation?.mode === 'read'
+
+/**
+ * 受信経路（Instagram）の設定を開くボタン。管理できない人と閲覧の代理ログイン中には押せない形と理由の吹き出しを出す。
+ */
+export function InboxChannelSettingsButton({
+  channel: _channel,
+  staffRole,
+  onOpenSettings,
+}: {
+  channel: 'instagram'
+  staffRole: string | null
+  onOpenSettings: (href: string) => void
+}) {
+  const readingImpersonation = useSyncExternalStore(subscribeSession, readsImpersonation, () => false)
+  const canManage = canManageRole(staffRole) && !readingImpersonation
+  const lockedReason = readingImpersonation
+    ? PERMISSION_LOCK_REASON.impersonation
+    : staffRole !== null ? permissionLockReason(staffRole, canManage, 'manager') : undefined
+  return (
+    <Button
+      variant="primary"
+      type="button"
+      disabled={staffRole === null}
+      lockedReason={lockedReason}
+      onClick={() => onOpenSettings('/settings/sns#instagram')}
+    >
+      Instagram を設定する
+    </Button>
+  )
+}
+
+/**
+ * 店を選んだ受信箱のメールタブから、統括専用の共有メール画面（/hq/mail）へ案内するボタン。
+ * 統括の閲覧権限がない人には隠さず灰色と理由の吹き出しで表示し、押しても移動しない。
+ */
+export function HqMailEntryButton() {
+  const identity = useStaffIdentity()
+  const staffRole = useStaffRole()
+  if (staffRole === null) {
+    return (
+      <Button variant="primary" type="button" disabled>
+        統括の共有メールを開く
+      </Button>
+    )
+  }
+  const lockedReason = canViewHqMail(identity) ? undefined : PERMISSION_LOCK_REASON.hqMail
+  return (
+    <Button variant="primary" href="/hq/mail" lockedReason={lockedReason}>
+      統括の共有メールを開く
+    </Button>
   )
 }
 

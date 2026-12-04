@@ -1,6 +1,6 @@
 import { pickEntity } from '@/components/shared/entity-picker-test-helpers'
 // @vitest-environment happy-dom
-import { act } from 'react'
+import React, { act } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -12,7 +12,11 @@ const fixture = vi.hoisted(() => ({
   push: vi.fn(),
   emailInboxEnabled: true,
 }))
-vi.mock('next/link', () => ({ default: () => null }))
+vi.mock('next/link', () => ({
+  default: ({ href, children, prefetch: _prefetch, ...props }: { href: string; children?: React.ReactNode; prefetch?: boolean; [key: string]: unknown }) => (
+    <a href={href} {...props}>{children}</a>
+  ),
+}))
 vi.mock('next/navigation', () => ({
   useSearchParams: () => fixture.params,
   usePathname: () => '/chats',
@@ -424,10 +428,17 @@ test('Instagram のURLでも表示できない一覧には切り替えない', a
   await eventually(() => expect(list().textContent).toContain('通常の会話'))
 })
 
-test('メールの一覧が空のときメール向けの案内を表示する', async () => {
+test('店を選んでいてメールの一覧が空のときは、共有のメールを統括の共有メールで見られると案内する', async () => {
   fixture.params = new URLSearchParams('channel=email')
+  handler = (url) => {
+    if (url.pathname === '/api/staff/me') return response({ success: true, data: { id: 's1', role: 'owner', name: '担当者', accountScope: 'all' } })
+    return base(url)
+  }
   await act(async () => root.render(<ChatsPage />))
-  await eventually(() => expect(state('empty')?.textContent).toContain('メールが届くとここに出ます。'))
+  await eventually(() => expect(state('empty')?.textContent).toContain('この店で選べるメールはまだありません'))
+  expect(state('empty')?.textContent).toContain('共有のメールは、統括の共有メールで見られます。')
+  const entryLink = state('empty')?.querySelector<HTMLAnchorElement>('a[href="/hq/mail"]')
+  expect(entryLink?.textContent).toContain('統括の共有メールを開く')
 })
 
 test('未設定のInstagramタブでは右の欄に案内と設定ボタンを出し、一覧は空状態にする', async () => {
@@ -454,7 +465,7 @@ test('未設定のInstagramタブでは右の欄に案内と設定ボタンを�
   expect(fixture.push).toHaveBeenCalledWith('/settings/sns#instagram')
 })
 
-test('未設定のメールタブでも設定画面へ飛ばず右の欄にメール設定の案内を出す', async () => {
+test('未設定の店でメールタブを開いても0件＋統括への案内になり、設定ボタンを出さない', async () => {
   vi.stubGlobal('ResizeObserver', undefined)
   vi.stubGlobal('matchMedia', (query: string) => ({
     matches: query.includes('1440') || query.includes('1024'),
@@ -465,17 +476,19 @@ test('未設定のメールタブでも設定画面へ飛ばず右の欄にメ�
   fixture.params = new URLSearchParams('channel=email')
   fixture.emailInboxEnabled = false
   handler = (url) => {
-    if (url.pathname === '/api/staff/me') return response({ success: true, data: { id: 's1', role: 'owner', name: '担当者' } })
+    if (url.pathname === '/api/staff/me') return response({ success: true, data: { id: 's1', role: 'owner', name: '担当者', accountScope: 'all' } })
     return base(url)
   }
   await act(async () => root.render(<ChatsPage />))
   const talkPane = () => document.querySelector<HTMLElement>('[data-inbox-v4="talk-pane"]')!
-  await eventually(() => expect(talkPane().textContent).toContain('メールを設定すると、問い合わせメールをここで読んで返せます'))
-  expect(list().textContent).toContain('メールはまだ設定されていません')
-  const setupButton = [...talkPane().querySelectorAll('button')].find((b) => b.textContent?.includes('メールを設定する'))
-  expect(setupButton).toBeTruthy()
-  await act(async () => { setupButton!.click() })
-  expect(fixture.push).toHaveBeenCalledWith('/settings/sns')
+  await eventually(() => expect(state('empty')?.textContent).toContain('この店で選べるメールはまだありません'))
+  expect(state('empty')?.textContent).toContain('共有のメールは、統括の共有メールで見られます。')
+  expect(state('empty')?.querySelector<HTMLAnchorElement>('a[href="/hq/mail"]')?.textContent).toContain('統括の共有メールを開く')
+  expect(list().textContent).not.toContain('メールはまだ設定されていません')
+  expect(talkPane().textContent).not.toContain('メールを設定すると、問い合わせメールをここで読んで返せます')
+  const setupButton = [...host.querySelectorAll('button')].find((b) => b.textContent?.includes('メールを設定する'))
+  expect(setupButton).toBeUndefined()
+  expect(fixture.push).not.toHaveBeenCalled()
 })
 
 test('期限なしの一覧に未読込の続きがある時は、読み込み済み一覧から古い未返信を開く範囲を説明する', async () => {

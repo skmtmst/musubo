@@ -9,12 +9,14 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import InboxEmptyGuide, { InboxChannelSetupGuide } from './inbox-empty-guide'
 import { PERMISSION_LOCK_REASON } from '@/components/shared/permission-lock'
+import { forgetSessionSnapshot, rememberSessionSnapshot } from '@/lib/session-snapshot'
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
 })
 afterEach(() => {
   cleanup()
+  forgetSessionSnapshot()
   vi.unstubAllGlobals()
 })
 
@@ -122,18 +124,13 @@ describe('InboxChannelSetupGuide', () => {
     expect(onOpenSettings).not.toHaveBeenCalled()
   })
 
-  test('メール未設定も同じく案内と主ボタンを出し、閲覧のみは押せない表示にする', () => {
+  test('閲覧の代理ログイン中はオーナーでも設定ボタンを押せない形にし、代理ログインの理由を出す', () => {
+    rememberSessionSnapshot({ impersonation: { id: 'proxy', tenantId: 'tenant', mode: 'read', piiRevealed: false, startedAt: '' }, unfamiliarAt: null, stepUpMethod: 'none' })
     const onOpenSettings = vi.fn()
-    const view = render(<InboxChannelSetupGuide channel="email" staffRole="admin" onOpenSettings={onOpenSettings} />)
-    expect(screen.getByText('メールを設定すると、問い合わせメールをここで読んで返せます')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'メールを設定する' }))
-    expect(onOpenSettings).toHaveBeenCalledWith('/settings/sns')
-
-    onOpenSettings.mockClear()
-    view.rerender(<InboxChannelSetupGuide channel="email" staffRole="viewer" onOpenSettings={onOpenSettings} />)
-    const locked = screen.getByRole('button', { name: 'メールを設定する' })
-    expect(locked.getAttribute('aria-disabled')).toBe('true')
+    render(<InboxChannelSetupGuide channel="instagram" staffRole="owner" onOpenSettings={onOpenSettings} />)
+    const locked = screen.getByRole('button', { name: 'Instagram を設定する' })
     expect(locked.hasAttribute('data-permission-locked')).toBe(true)
+    expect(locked.parentElement?.textContent).toContain(PERMISSION_LOCK_REASON.impersonation)
     fireEvent.click(locked)
     expect(onOpenSettings).not.toHaveBeenCalled()
   })

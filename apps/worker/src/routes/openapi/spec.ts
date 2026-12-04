@@ -28,6 +28,7 @@ export const spec = {
     { name: 'Dashboard', description: 'ダッシュボードの予定・数字の出どころ・印刷' },
     { name: 'Friends', description: '友だち管理' },
     { name: 'HQ Templates', description: '統括ひな形の作成・事前検査・店舗配布' },
+    { name: 'HQ Mail', description: '統括専用の共有メール受信箱' },
     { name: 'Tags', description: 'タグ管理' },
     { name: 'Friend Attributes', description: '友だち情報欄・対応マーク・保存した検索' },
     { name: 'Scenarios', description: 'ステップ配信シナリオ' },

@@ -32,6 +32,8 @@ it('選択した店舗の一覧と件数だけを返し、未指定の統括一�
     const selected = await app.request('/api/support/inbox?account_id=visible', {}, env);
     expect(selected.status).toBe(200);
     expect(await selected.json()).toMatchObject({ data: { items: [{ threadId: 'visible' }], summary: { total: 1, line: 1, email: 0 } } });
+    const selectedMail = await app.request('/api/support/inbox?channel=email&account_id=visible', {}, env);
+    expect(await selectedMail.json()).toMatchObject({ data: { items: [], summary: { total: 0, email: 0 } } });
     const empty = await app.request('/api/support/inbox?account_id=empty', {}, env);
     expect(await empty.json()).toMatchObject({ data: { items: [], summary: { total: 0, line: 0, email: 0 } } });
     const all = await app.request('/api/support/inbox', {}, env);

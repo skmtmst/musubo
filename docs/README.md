@@ -623,6 +623,7 @@
 - [時刻で落ちる試験を直した反映履歴](release-log/unreleased/299-kenta-time-flaky.md)
 
 - [#305 の反映履歴](release-log/unreleased/305-kenta-pet-photo.md)
+- [#310 の反映履歴](release-log/unreleased/310-kenta-inbox-store-mail.md)
 - [#306 の反映履歴](release-log/unreleased/306-kenta-analytics-speed.md)
 - [列車1130b の反映履歴](release-log/unreleased/307-kenta-train-1130b.md)
 - [#311 の反映履歴](release-log/unreleased/311-kenta-google-review-reply.md)
@@ -1156,6 +1157,7 @@
 - [hq-banners のコード案内](../apps/web/src/v8/hq-banners/README.md)
 - [hq-broadcasts のコード案内](../apps/web/src/v8/hq-broadcasts/README.md)
 - [hq-deliveries のコード案内](../apps/web/src/v8/hq-deliveries/README.md)
+- [hq-mail のコード案内](../apps/web/src/v8/hq-mail/README.md)
 - [hq-starter-sets のコード案内](../apps/web/src/v8/hq-starter-sets/README.md)
 - [hq-store-compare のコード案内](../apps/web/src/v8/hq-store-compare/README.md)
 - [hq-templates のコード案内](../apps/web/src/v8/hq-templates/README.md)

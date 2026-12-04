@@ -120,7 +120,7 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
 
   // Compare at render time too: an old request can finish before the next effect runs.
   const listFilterKey = JSON.stringify([statusFilter, selectedAccountId, emailInboxEnabled, debouncedNameQuery, assigneeFilter, unreadOnly, quickFilter, effectiveSlaQuery, sort])
-  const emailFilterKey = JSON.stringify([statusFilter, emailInboxEnabled, debouncedNameQuery, assigneeFilter, unreadOnly, quickFilter])
+  const emailFilterKey = JSON.stringify([statusFilter, selectedAccountId, emailInboxEnabled, debouncedNameQuery, assigneeFilter, unreadOnly, quickFilter])
 
   const { value: chats, setValue: setChats } = useListSnapshot<Chat[]>(listFilterKey, [])
   const { value: emailItems, setValue: setEmailItems } = useListSnapshot<EmailInboxItem[]>(emailFilterKey, [])
@@ -198,6 +198,7 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
           assignee: assigneeFilter,
           unreadOnly,
           quickFilter: quickFilter === 'all' ? undefined : quickFilter,
+          accountId: selectedAccountId,
         })}`,
       ))
       if (emailFilterKeyRef.current !== emailFilterKey || emailListRequestRef.current !== requestId) return
@@ -233,7 +234,7 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
         setEmailLoading(false)
       }
     }
-  }, [statusFilter, debouncedNameQuery, assigneeFilter, unreadOnly, quickFilter, emailFilterKey, EMAIL_PAGE_SIZE, emailInboxEnabled, setEmailItems])
+  }, [statusFilter, debouncedNameQuery, assigneeFilter, unreadOnly, quickFilter, selectedAccountId, emailFilterKey, EMAIL_PAGE_SIZE, emailInboxEnabled, setEmailItems])
 
   useEffect(() => {
     void loadEmails()

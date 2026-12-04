@@ -26,7 +26,7 @@ export const get__api_inbox_saved_views_1 = async (c: Context<Env, "/api/inbox/s
     return countInboxSavedViewMatches(c.env.DB, {
       lineAccountId: access.lineAccountId,
       staffId: access.staffId,
-      canSeeUnassigned: access.canSeeUnassigned,
+      canReadSharedEmail: access.canReadSharedEmail,
       // 受信箱より前の `{ all, any }` 行は、画面と同じく「絞りなし」へ倒す。
       conditions: parsed.ok ? parsed.value : EMPTY_INBOX_SAVED_VIEW_CONDITIONS,
     });

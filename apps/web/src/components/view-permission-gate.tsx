@@ -5,6 +5,7 @@ import { usePathname, useSearchParams } from 'next/navigation'
 import { HQ_MENU_SECTIONS, MENU_SECTIONS, isHqShellPath, menuOwnerForScreen, type MenuItem } from '@/lib/menu'
 import { canManageRole, canAdministerRole, effectiveStaffRole, useStaffIdentityLoad } from '@/lib/staff-role'
 import { canEditFeature, canViewFeature } from '@/lib/staff-capability'
+import { canViewHqMail } from '@/lib/hq-mail-access'
 import { readPermissionSessionSnapshot as readSessionSnapshot, SESSION_SNAPSHOT_CHANGED } from '@/lib/session-snapshot'
 import TargetMissing from '@/components/shared/target-missing'
 import { LockedCreatePage } from '@/components/templates'
@@ -77,6 +78,12 @@ function ResolvedViewPermissionGate({ children }: { children: ReactNode }) {
   if ((pathname === '/accounts' || pathname.startsWith('/accounts/')) && staffIdentity?.accountScope !== 'all') return <PageFrame kind="detail">
     <PageHeading title={entryTitleForPath(pathname) || 'LINEアカウント'} />
     <TargetMissing kind="forbidden" title="この画面を見る権限がありません" description="LINEアカウントの管理は統括のメンバーが行います。" backHref="/" backLabel="ダッシュボードへ" />
+  </PageFrame>
+
+  // 共有メールは統括の役割を持つメンバーだけ。URL 直接指定でも権限外は入れない。
+  if ((pathname === '/hq/mail' || pathname.startsWith('/hq/mail/')) && !canViewHqMail(staffIdentity)) return <PageFrame kind="detail">
+    <PageHeading title="共有メール" />
+    <TargetMissing kind="forbidden" title="この画面を見る権限がありません" description="共有メールは統括の権限があるメンバーだけが見られます。" backHref="/" backLabel="ダッシュボードへ" />
   </PageFrame>
 
   const items = menuItemsForPath(pathname, search)

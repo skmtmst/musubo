@@ -116,6 +116,9 @@ export default function EmailThread({
   customerInfoOpen = false,
   onOpenCustomerInfo,
   onCloseCustomerInfo,
+  apiBasePath = '/api/support/email',
+  operatorsPath = '/api/operators?channel=email',
+  lockedReason,
 }: {
   threadId: string
   /** スマホでメール一覧へ戻る。LINEのトークと同じ位置に出す。 */
@@ -126,6 +129,12 @@ export default function EmailThread({
   onOpenCustomerInfo?: () => void
   /** ★V8：会話の頭の「右の列の出し入れ」で閉じる口。 */
   onCloseCustomerInfo?: () => void
+  /** メールスレッド API の基底パス（店舗既定は /api/support/email、統括専用は /api/hq/mail）。 */
+  apiBasePath?: string
+  /** 担当者一覧の取得パス。 */
+  operatorsPath?: string
+  /** 閲覧のみ等で変更操作を止める理由。渡すとボタンを隠さず灰色＋吹き出しにする。 */
+  lockedReason?: string
 }) {
 
   const [detail, setDetail] = useState<EmailDetail | null>(null)
@@ -174,7 +183,7 @@ export default function EmailThread({
   useEffect(() => {
     let cancelled = false
     void fetchApi<{ success: boolean; data: Array<{ id: string; name: string }> }>(
-      '/api/operators?channel=email',
+      operatorsPath,
     )
       .then(res => {
         // 担当を選べないだけ。返信そのものは続けられる。
@@ -184,7 +193,7 @@ export default function EmailThread({
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [operatorsPath])
 
   // 世代で古い応答を捨てる。threadIdが変わった後の遅い応答が
   // 新しい会話を上書きしない(順序逆転防止、#630)。
@@ -244,7 +253,7 @@ export default function EmailThread({
       const query = after ? `?after=${encodeURIComponent(after)}` : ''
       try {
         const res = await fetchApi<{ success: boolean; data: EmailDetail }>(
-          `/api/support/email/threads/${encodeURIComponent(threadId)}${query}`,
+          `${apiBasePath}/threads/${encodeURIComponent(threadId)}${query}`,
         )
         if (isStale()) return true
         if (res.success) {
@@ -276,7 +285,7 @@ export default function EmailThread({
         return false
       }
     },
-    [threadId],
+    [apiBasePath, threadId],
   )
 
   // 相手からの返信が届いたら出したい。未解決の間だけ5秒起点の1本で
@@ -356,12 +365,13 @@ export default function EmailThread({
    * 失敗も画面に出なかった。経路を合わせ、失敗を出すようにした。
    */
   const updateStatus = async (status: ThreadStatus) => {
+    if (lockedReason) return
     // 操作を始めたスレッドを固定する。応答を待つ間に別スレッドへ
     // 切り替わっても、その画面へ結果・失敗を書き込まない(A02-01/04)。
     const myThread = threadId
     try {
       const res = await fetchApi<{ success: boolean; error?: string }>(
-        `/api/support/email/threads/${encodeURIComponent(myThread)}/status`,
+        `${apiBasePath}/threads/${encodeURIComponent(myThread)}/status`,
         { method: 'PATCH', body: JSON.stringify({ status, revision: detail?.thread.revision }) },
       )
       if (latestThreadRef.current !== myThread) return
@@ -379,10 +389,11 @@ export default function EmailThread({
 
   /** 担当を付け替える（LINE のトークと同じ）。 */
   const updateAssignee = async (staffId: string | null) => {
+    if (lockedReason) return
     const myThread = threadId
     try {
       const res = await fetchApi<{ success: boolean; error?: string }>(
-        `/api/support/email/threads/${encodeURIComponent(myThread)}/assignee`,
+        `${apiBasePath}/threads/${encodeURIComponent(myThread)}/assignee`,
         { method: 'PATCH', body: JSON.stringify({ staffId: staffId?.startsWith('staff:') ? staffId.slice(6) : staffId, revision: detail?.thread.revision }) },
       )
       if (latestThreadRef.current !== myThread) return
@@ -399,7 +410,7 @@ export default function EmailThread({
   }
 
   const sendReply = async () => {
-    if (!reply.trim() || sending) return
+    if (lockedReason || !reply.trim() || sending) return
     /*
       F06+A02-01/04: 送信を始めたスレッドと送った版を固定する。
       応答を待つ間に別の会話へ切り替わっても、その画面の入力欄を
@@ -413,7 +424,7 @@ export default function EmailThread({
     setSending(true)
     setError('')
     try {
-      await fetchApi(`/api/support/email/threads/${encodeURIComponent(sendingThreadId)}/reply`, {
+      await fetchApi(`${apiBasePath}/threads/${encodeURIComponent(sendingThreadId)}/reply`, {
         method: 'POST',
         headers: { 'Idempotency-Key': idempotencyKey },
         body: JSON.stringify({ body: content, revision: detail?.thread.revision }),
@@ -458,7 +469,7 @@ export default function EmailThread({
     setOlderLoading(true)
     try {
       const res = await fetchApi<{ success: boolean; data: EmailDetail }>(
-        `/api/support/email/threads/${encodeURIComponent(myThread)}?before=${encodeURIComponent(cursor)}`,
+        `${apiBasePath}/threads/${encodeURIComponent(myThread)}?before=${encodeURIComponent(cursor)}`,
       )
       if (latestThreadRef.current !== myThread || !res.success) return
       const data = res.data
@@ -513,7 +524,7 @@ export default function EmailThread({
    */
   const memoSaveGenRef = useRef(0)
   const saveMemo = async () => {
-    if (!detail || memoSaving) return
+    if (lockedReason || !detail || memoSaving) return
     const myThread = threadId
     const myRevision = detail.thread.revision
     const mySeq = ++memoSaveGenRef.current
@@ -523,7 +534,7 @@ export default function EmailThread({
     setMemoError('')
     try {
       const res = await fetchApi<{ success: boolean; error?: string; data?: { notes: string | null; revision: number } }>(
-        `/api/support/email/threads/${encodeURIComponent(threadId)}/notes`,
+        `${apiBasePath}/threads/${encodeURIComponent(threadId)}/notes`,
         { method: 'PATCH', body: JSON.stringify({ notes: memoDraft, revision: myRevision }) },
       )
       if (isStale()) return
@@ -600,9 +611,10 @@ export default function EmailThread({
           operator={{
             value: detail.thread.assigned_staff_id ? `staff:${detail.thread.assigned_staff_id}` : 'unassigned',
             operators,
+            lockedReason,
             onChange: (next) => { void updateAssignee(next === 'unassigned' ? null : next) },
           }}
-          status={{ value: detail.thread.status, onChange: (next) => void updateStatus(next) }}
+          status={{ value: detail.thread.status, lockedReason, onChange: (next) => void updateStatus(next) }}
           panel={onOpenCustomerInfo ? {
             open: customerInfoOpen,
             onToggle: () => (customerInfoOpen ? onCloseCustomerInfo?.() : onOpenCustomerInfo()),
@@ -664,13 +676,13 @@ export default function EmailThread({
         */}
         <div className="mb-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <Button variant="secondary" className="shrink-0 items-center gap-1.5 whitespace-nowrap px-3 py-2 text-xs text-action h-auto" type="button" onClick={() => setShowTemplatePicker(true)}>
+            <Button variant="secondary" className="shrink-0 items-center gap-1.5 whitespace-nowrap px-3 py-2 text-xs text-action h-auto" type="button" lockedReason={lockedReason} onClick={() => setShowTemplatePicker(true)}>
               ▧ テンプレートを選択
             </Button>
             <Button variant="secondary" className="shrink-0 items-center gap-1.5 whitespace-nowrap px-3 py-2 text-xs text-action h-auto" type="button" onClick={() => setShowComposerOptions(v => !v)}>
               ⚙ {showComposerOptions ? '送信の設定を閉じる' : '送信の設定'}
             </Button>
-            <Button variant="secondary" className="shrink-0 items-center whitespace-nowrap px-3 py-2 text-xs text-ink-secondary h-auto" type="button" onClick={openMemoEditor} aria-expanded={showMemoEditor}>
+            <Button variant="secondary" className="shrink-0 items-center whitespace-nowrap px-3 py-2 text-xs text-ink-secondary h-auto" type="button" lockedReason={lockedReason} onClick={openMemoEditor} aria-expanded={showMemoEditor}>
               内部メモ
             </Button>
           </div>
@@ -741,11 +753,12 @@ export default function EmailThread({
         <InboxInputBox>
           <SharedTextArea
             value={reply}
-            onChange={(e) => setReplyDraft(e.target.value)}
+            readOnly={Boolean(lockedReason)}
+            onChange={(e) => { if (!lockedReason) setReplyDraft(e.target.value) }}
             onCompositionStart={() => { isComposingRef.current = true }}
             onCompositionEnd={() => { isComposingRef.current = false }}
             onKeyDown={(e) => {
-              if (e.key !== 'Enter') return
+              if (lockedReason || e.key !== 'Enter') return
               /*
                * INBOX-24: IME変換中・変換を確定するEnterは送信しない。
                * keyCode 229 は確定キーの押下。これを送信扱いすると
@@ -765,7 +778,7 @@ export default function EmailThread({
                 void sendReply()
               }
             }}
-            placeholder="メールの返信を入力"
+            placeholder={lockedReason ? '閲覧のみのため返信できません' : 'メールの返信を入力'}
             aria-label="メールの返信を入力"
             rows={3}
             className="w-full resize-none border-0 px-1 py-1 text-sm outline-none"
@@ -779,7 +792,7 @@ export default function EmailThread({
             <span className="text-ink-faint min-w-0 truncate text-xs" title="差出人 contact-shed@nen-petfood.com">
               差出人 contact-shed@nen-petfood.com
             </span>
-            <Button variant="primary" className="shrink-0 whitespace-nowrap px-5 py-2 hover:bg-accent-deep/90 disabled:opacity-50 border-0 h-auto" onClick={() => sendReply()} disabled={!reply.trim() || sending} busy={sending} busyLabel="送信中…" widthReserve="idle">
+            <Button variant="primary" className="shrink-0 whitespace-nowrap px-5 py-2 hover:bg-accent-deep/90 disabled:opacity-50 border-0 h-auto" onClick={() => sendReply()} lockedReason={lockedReason} disabled={!lockedReason && (!reply.trim() || sending)} busy={sending} busyLabel="送信中…" widthReserve="idle">
               {'メールで返信'}
             </Button>
           </div>

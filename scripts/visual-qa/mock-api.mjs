@@ -38,7 +38,7 @@ import { mockFingerprint } from './mock-fingerprint.mjs'
 import { gap3Respond } from './mock-gap3.mjs'
 import { gap2Respond } from './mock-gap2.mjs'
 import { eventBookingsPage } from './event-bookings-mock.mjs'
-import { VISUAL_QA_PASSKEYS, conversionReportForPeriod } from './mock-small-responses.mjs'
+import { VISUAL_QA_PASSKEYS, conversionReportForPeriod, hqMailAndSupportThreadResponse } from './mock-small-responses.mjs'
 import { listedFormResponse, listedCommonVarResponse } from './mock-listed-details.mjs'
 /** fixtures・補助処理・API形の入力も含む、起動時の指紋。 */
 const FINGERPRINT = mockFingerprint()
@@ -4865,68 +4865,8 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
     const counts = { all: rows.length, reply, overdue: reply }
     return { success: true, data: { ...counts, line: counts, email: { all: 0, reply: 0, overdue: 0 } } }
   }
-  /*
-    メールの会話の中身。実口（`support-inbox.ts`）と同じ
-    `{thread, messages, …}` の形。無いと既定の `{items,total,…}` に落ち、
-    受信箱でメールを開くと `reading 'id'`（`detail.thread.id`）で落ちる。
-    載っていない ID は実口と同じく失敗にする。
-  */
-  const emailThread = /^\/api\/support\/email\/threads\/([^/]+)$/.exec(pathname)
-  if (emailThread) {
-    const item = SUPPORT_EMAIL_ITEMS.find((mail) => mail.threadId === emailThread[1])
-    if (!item) return { success: false, error: 'Thread not found' }
-    const thread = {
-      id: item.threadId,
-      customer_email: item.customerIdentifier,
-      customer_name: item.customerName,
-      subject: item.subject,
-      status: item.status,
-      assigned_staff_id: item.assignedStaffId,
-      notes: null,
-      last_message_at: item.lastIncomingAt,
-      last_incoming_at: item.lastIncomingAt,
-      last_outgoing_at: null,
-      resolved_at: null,
-      revision: item.revision,
-    }
-    const messages = [
-      {
-        id: `${item.threadId}-msg-1`,
-        direction: 'incoming',
-        sender_email: item.customerIdentifier,
-        sender_name: item.customerName,
-        recipient_email: 'support@example.com',
-        subject: item.subject,
-        body_text: item.preview,
-        sent_by_staff_id: null,
-        sent_by_staff_name: null,
-        created_at: item.lastIncomingAt,
-      },
-      {
-        id: `${item.threadId}-msg-2`,
-        direction: 'outgoing',
-        sender_email: 'support@example.com',
-        sender_name: null,
-        recipient_email: item.customerIdentifier,
-        subject: `Re: ${item.subject}`,
-        body_text: 'ご連絡ありがとうございます。確認してご案内します。',
-        sent_by_staff_id: 'operator-kenta',
-        sent_by_staff_name: 'Kenta',
-        created_at: item.lastIncomingAt,
-      },
-    ]
-    return {
-      success: true,
-      data: {
-        thread,
-        messages,
-        total: messages.length,
-        hasMoreOlder: false,
-        oldestCursor: null,
-        newestCursor: null,
-      },
-    }
-  }
+  const mailResponse = hqMailAndSupportThreadResponse(pathname, query, SUPPORT_EMAIL_ITEMS, OPERATORS)
+  if (mailResponse) return mailResponse
   if (pathname === '/api/support/inbox') {
     /*
       **同じ口を2つの画面が読む。返す形が違う。**
