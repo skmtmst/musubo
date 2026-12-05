@@ -13,11 +13,13 @@ import { Pencil, RotateCcw, Users } from 'lucide-react'
 import Dialog, { DialogActions } from '@/components/shared/dialog'
 import OtpInput, { otpFailureMessage } from '@/components/shared/otp-input'
 import Button from '@/components/shared/button'
+import Notice from '@/components/shared/notice'
 import Select from '@/components/shared/select'
 import FolderSelect, { folderById, folderCreator } from '@/components/shared/folder-select'
 import { TextField } from '@/components/shared/text-field'
 import { api } from '@/lib/api'
-import { describeApiFailure } from '@/components/shared/api-error-message'
+import { describeApiFailureForRole } from '@/components/shared/role-forbidden-message'
+import { useStaffRole } from '@/lib/staff-role'
 import type { Folder } from '@line-crm/shared'
 import type { AccountWithStats } from '@/contexts/account-context'
 import head from './dialog-head.module.css'
@@ -27,10 +29,10 @@ import { Field } from '@/components/shared/form-controls'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 
 /*
- * ★V8 統括のアカウントの3つの窓（板  設定・ アーカイブ・ 戻す）。
+ * 統括アカウント管理の3つのダイアログ（設定・アーカイブ・復元）。
  * 統括ホームのカードの「設定」・「戻す」から開く。
- * 読み書きの口・本人確認は 管理画面（app/hq/account-settings-dialogs.tsx）と同じ（import できないので写した）。
- * 設定の窓だけ、見た目を絵  どおりに組み直した。
+ * 読み書きの口・本人確認の処理は旧画面（app/hq/account-settings-dialogs.tsx）と対応している
+ * （src/v8 からは @/app を import できないため独立実装。変えるときは両方を同じに変える）。
  */
 
 /** 絵  の窓の幅と上からの位置（px）。 */
@@ -52,7 +54,7 @@ export function accountHandle(account: AccountWithStats): string {
   return lineHandle(account)
 }
 
-/* 板 ：アカウントの設定（名前・フォルダ・ほかの設定・アーカイブ）。2026-10-08 タグ→フォルダ（1つだけ・API-17）。 */
+/* アカウントの設定ダイアログ（名前・フォルダ・その他の設定・アーカイブ）。 */
 export function AccountSettingsDialogV8({ account, archived, onClose, onSaved, onArchive, onEditRegistration, canCreateFolder = false, onFolderCreated }: {
   account: AccountWithStats
   archived: boolean
@@ -172,7 +174,7 @@ export function AccountSettingsDialogV8({ account, archived, onClose, onSaved, o
             className={styles.full}
           /></SaveErrorField>
 {nameError ? <p id="hq-account-settings-name-error" className={styles.error} role="alert">{nameError}</p> : null}</Field></div>
-        <div className={styles.field}><Field note={<>アカウントは1つのフォルダに入ります。アカウント一覧の左の列で絞り込みに使います</>} label="フォルダ" htmlFor="hq-account-folder">{folderState === 'loading' ? <p role="status">フォルダを読み込んでいます。</p> : folderState === 'error' ? <><p role="alert">フォルダを読み込めませんでした。</p><Button type="button" onClick={() => setFolderAttempt((n) => n + 1)}>もう一度読み込む</Button></> : <SaveErrorField names={["folderId","folder_id"]}><FolderSelect
+        <div className={styles.field}><Field note={<>アカウントは1つのフォルダに入ります。アカウント一覧の左の列で絞り込みに使います</>} label="フォルダ" htmlFor="hq-account-folder">{folderState === 'loading' ? <p className="text-body" role="status">フォルダを読み込んでいます。</p> : folderState === 'error' ? <Notice tone="danger" action={<Button size="compact" type="button" onClick={() => setFolderAttempt((n) => n + 1)}>もう一度読み込む</Button>}>フォルダを読み込めませんでした。</Notice> : <SaveErrorField names={["folderId","folder_id"]}><FolderSelect
             id="hq-account-folder"
             aria-label="フォルダ"
             size="full"
@@ -220,6 +222,7 @@ export function AccountArchiveDialogV8({ account, onClose, onDone }: {
   onClose: () => void
   onDone: () => void
 }) {
+  const staffRole = useStaffRole()
   const [reason, setReason] = useState('')
   const [typedCode, setCode] = useState('')
   const [busy, setBusy] = useState(false)
@@ -246,7 +249,7 @@ export function AccountArchiveDialogV8({ account, onClose, onDone }: {
       guard.disarm()
       onDone()
     } catch (caught) {
-      setError(otpFailureMessage(describeApiFailure(caught, 'アーカイブ')))
+      setError(otpFailureMessage(describeApiFailureForRole(caught, 'アーカイブ', staffRole, 'owner')))
     } finally {
       setBusy(false)
     }
@@ -295,6 +298,7 @@ export function AccountRestoreDialogV8({ account, onClose, onDone }: {
   onClose: () => void
   onDone: () => void
 }) {
+  const staffRole = useStaffRole()
   const [typedCode, setCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -317,7 +321,7 @@ export function AccountRestoreDialogV8({ account, onClose, onDone }: {
       }
       onDone()
     } catch (caught) {
-      setError(otpFailureMessage(describeApiFailure(caught, '復元')))
+      setError(otpFailureMessage(describeApiFailureForRole(caught, '復元', staffRole, 'owner')))
     } finally {
       setBusy(false)
     }

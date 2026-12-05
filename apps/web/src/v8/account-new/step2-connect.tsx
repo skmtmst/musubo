@@ -72,7 +72,7 @@ function ConfirmSettings({ items, acks, errors, onChange }: {
 }) {
   return <div className={styles.ackList} role="group" aria-label="終わったらチェック">
     <div className={styles.connectionSummary}>
-      <strong>終わったらチェック</strong>
+      <strong className={styles.connectionLabel}>終わったらチェック</strong>
       <StatusBadge dot={false} aria-live="polite">{items.filter(ack => acks[ack.key]).length} / {items.length}</StatusBadge>
     </div>
     {items.map(ack => <div key={ack.key}>
@@ -190,7 +190,7 @@ export default function Step2Connect({
         : (done[index] || index + 1 <= sub) && <Card key={card.short} surface="standard" layout="horizontal"
           contentPadding="var(--tpl-htn-note-pad)" gap="var(--tpl-htn-gap-s)" className={styles.connectionSummary}>
           {done[index] ? <span className={styles.connectionCheck}><Check size={16} aria-hidden="true" /></span> : null}
-          <strong>{card.short}</strong><span className={styles.connectionSummaryValue}>{done[index] ? summaries[index] : '未完了'}</span>
+          <strong className={styles.connectionLabel}>{card.short}</strong><span className={`${styles.connectionSummaryValue} ${styles.connectionValue}`}>{done[index] ? summaries[index] : '未完了'}</span>
           <Button type="button" aria-label={`${card.short}を変更する`} onClick={() => onBackTo(index + 1)}>変更する</Button>
         </Card>)}
       {result}

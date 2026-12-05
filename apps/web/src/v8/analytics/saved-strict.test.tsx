@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 /*
- * 保存した分析の定期レポートを StrictMode の下で読み直す（WEB132 と同じ形の取り残し）。
+ * 保存した分析の定期レポートを StrictMode の下で再取得できることを確かめる。
  *
- * 開発時の StrictMode は Effect を「付ける→外す→付ける」と1回多く回す。
- * 「生きている」印を外すときだけ false にすると、付いているのに false が残り、
- * 「もう一度確認」で読み直した結果を捨てて「確認中」のまま止まる。
+ * 開発時の StrictMode は Effect を「マウント→アンマウント→再マウント」と実行するため、
+ * アンマウント時だけ生存フラグを false にすると再マウント後も false のまま残り、
+ * 「もう一度確認」で再取得した結果が破棄されて「確認中」のまま止まってしまう。
  */
 import React, { StrictMode } from 'react'
 import { act, cleanup, render, screen } from '@testing-library/react'

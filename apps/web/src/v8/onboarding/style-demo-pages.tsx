@@ -11,7 +11,8 @@ import { Check } from 'lucide-react'
 import { styleTerm } from '@/lib/terms'
 import { RestaurantFollowupDemo } from '@/v8/restaurant/line-followup/public/demo'
 import { ConsultAfterDemo, ConsultOperationDemo, EcAfterDemo, EcOperationDemo, LessonAfterDemo, LessonOperationDemo, RestaurantAfterDemo, SalonAfterDemo, SalonOperationDemo, StandardAfterDemo } from './style-operation-demo'
-import { STYLE_EXPERIENCE_SCRIPT, StyleExperiencePlayer } from './style-experience-player'
+import StyleChoiceVideo from './style-choice-video'
+import { STYLE_EXPERIENCE_SCRIPT } from './style-experience-player'
 import StyleSettingDemo from './style-setting-demo'
 import styles from './style-demo-pages.module.css'
 
@@ -51,8 +52,8 @@ function FollowupDemoPlayer() {
   </section>
 }
 
-export default function StyleDemoPages({ accountName, viewing, page, onPage, chosen, onChoose, disabled }: {
-  accountName?: string; viewing: AccountStyle; page: number; onPage: (index: number) => void; chosen: AccountStyle | null
+export default function StyleDemoPages({ accountName, accountLabel, viewing, page, onPage, chosen, onChoose, disabled }: {
+  accountName?: string; accountLabel?: string; viewing: AccountStyle; page: number; onPage: (index: number) => void; chosen: AccountStyle | null
   onChoose: (style: AccountStyle) => void; disabled: boolean
 }) {
   const labels = labelsFor(viewing)
@@ -64,12 +65,16 @@ export default function StyleDemoPages({ accountName, viewing, page, onPage, cho
     <Steps label="デモのページ" currentKey={String(safePage)} steps={labels.map((label, index) => ({
       key: String(index), label, state: index === safePage ? 'current' : index < safePage ? 'done' : 'todo', reachable: !disabled, onSelect: () => { if (disabled) return; onPage(index) },
     }))} />
-    <p className={styles.counter}>{`${safePage + 1} / ${labels.length}`}</p>
-    <div><h3 data-demo-heading tabIndex={-1} className={styles.heading}>{headings[viewing][safePage]}</h3><p className={styles.description}>{safePage === 0 ? 'できることを、見本で紹介します。' : message}</p></div>
-    {safePage === 0 ? <>
-      <ul className={styles.can}>{look.can.map(item => <li key={item.text}><Check aria-hidden="true" className={styles.check} />{item.text}</li>)}</ul>
-      <StyleExperiencePlayer accountName={accountName?.trim() || "店名未取得"} script={STYLE_EXPERIENCE_SCRIPT} style={viewing} switcher="external" variant="minimal" data="sample" />
-    </> : <>
+    {safePage === 0 ? <div className={styles.showcase} data-style-demo-showcase>
+      <div className={styles.showcaseColumn}>
+        <p className={styles.counter}>{`${safePage + 1} / ${labels.length}`}</p>
+        <div><h3 data-demo-heading tabIndex={-1} className={styles.heading}>{headings[viewing][safePage]}</h3><p className={styles.description}>できることを、見本で紹介します。</p></div>
+        <ul className={styles.can}>{look.can.map(item => <li key={item.text}><Check aria-hidden="true" className={styles.check} />{item.text}</li>)}</ul>
+      </div>
+      <StyleChoiceVideo key={viewing} style={viewing} accountName={accountName} accountLabel={accountLabel} />
+    </div> : <>
+      <p className={styles.counter}>{`${safePage + 1} / ${labels.length}`}</p>
+      <div><h3 data-demo-heading tabIndex={-1} className={styles.heading}>{headings[viewing][safePage]}</h3><p className={styles.description}>{message}</p></div>
       {safePage === 1 ? <StyleSettingDemo key={viewing} style={viewing} /> : safePage === 2 && viewing === 'restaurant'
         ? <FollowupDemoPlayer />
         : safePage === 2 && viewing === 'salon' ? <SalonOperationDemo />

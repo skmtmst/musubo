@@ -121,6 +121,7 @@
   flex-wrap: wrap;
   gap: var(--tpl-hb2-op-link-gap);
   margin: 0;
+  font-size: var(--text-micro);
   line-height: var(--tpl-hb2-op-lh);
 }
 
@@ -152,6 +153,7 @@
   display: flex;
   gap: var(--tpl-wa-op-col-gap);
   margin: 0;
+  font-size: var(--text-label);
 }
 
 .confirmLabel {

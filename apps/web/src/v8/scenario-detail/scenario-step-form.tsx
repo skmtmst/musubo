@@ -277,7 +277,7 @@ export function ScenarioStepForm({
                   setStepForm((prev) => ({
                     ...prev,
                     templateId: id || null,
-                    // 控えは実物を入れる。テンプレートを消したときに
+                    // 控えは実物を入れる。テンプレートを削除したときに
                     // これが使われるので、要約では送れなくなる。
                     messageContent: tpl?.messageContent ?? '',
                   }))

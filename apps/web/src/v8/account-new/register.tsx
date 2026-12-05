@@ -49,6 +49,8 @@ import { useRegistrationStyle } from './use-registration-style'
 import { useLineAdditionGate } from './use-line-addition-gate'
 import styles from './register.module.css'
 import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
+import { isForbidden } from '@/components/shared/api-error-message'
+import { forbiddenMessageForRole } from '@/components/shared/role-forbidden-message'
 import { describeActionFailure } from '@/lib/use-action-error'
 
 /*
@@ -103,6 +105,7 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
 }) {
   const router = useRouter()
   const firstLineOnboarding = useOnboardingAccess()
+  const role = useStaffRole()
   const additionalLine = useSearchParams().get('addition') === '1'
   const saveErrors = useSaveFormErrors()
 
@@ -157,7 +160,7 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
   // 前の質問の答えを変えたら、その下の質問は選び直しになる。
   const answerPrecheck = (key: PrecheckKey, value: string) => {
     if (precheck[key] === value && key !== precheckAt) {
-      // 同じ答えを押し直したときは、下の質問を消さない。引き継ぎの選択だけ合わせ直す。
+      // 同じ答えを再選択したときは下の質問を保ち、引き継ぎの選択だけ同期する。
       if (key === 'q2' && !importFriendsExplicitRef.current) setForm(previous => ({ ...previous, importFriends: value === 'yes' }))
       return
     }
@@ -474,7 +477,7 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
     ...(form.liffId.trim() ? { liffId: form.liffId.trim() } : {}),
   })
 
-  /* R523: 同じチャネルIDで作られた行が残っていないか照合する。取れなければ null（未保存と断定しない）。 */
+  /* 同じチャネルIDで登録済みの行がないか照合する。取得できないときは未保存と断定せず null を返す。 */
   const findRegisteredAccountId = async (channelId: string): Promise<string | null> => {
     try {
       const list = await api.lineAccounts.list()
@@ -570,8 +573,12 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
       const fieldFailure = saveErrors.capture(saveFailure)
       /* 「時間をおいて」の一文に畳むと、権限不足の人が待ち続け、混み合いの人が連打する。
          403・404・429・入力の直しは原因どおりに言い分ける（共通の describeActionFailure）。
-         登録・接続確認はオーナーと管理者が行える。 */
-      if (!fieldFailure) setError(describeActionFailure(saveFailure, '接続の確認'))
+         登録・接続確認はオーナーと管理者が行える。403 のみ役割別案内へ差し替える。 */
+      if (!fieldFailure) {
+        setError(isForbidden(saveFailure)
+          ? forbiddenMessageForRole(role, 'store', { error: saveFailure })
+          : describeActionFailure(saveFailure, '接続の確認'))
+      }
     } finally {
       busyLock.current = false
       setBusyAction(null)
@@ -719,7 +726,7 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
               key: String(step.number),
               label: step.label,
               state: Number(currentProgressStep) > step.number ? 'done' as const : 'todo' as const,
-              /* 登録する前は、済んだ段を押すとその段へ戻る（入れた値はそのまま）。登録した後は戻らない。 */
+              /* 登録完了までは、済んだ段を押すと入力値を保ったまま戻れる。登録完了後は戻さない。 */
               onSelect: !createdId && !busy && !checkRunning && Number(currentProgressStep) > step.number ? () => { setCurrentStep(step.number); setSub(1) } : undefined,
             }))]}
           />

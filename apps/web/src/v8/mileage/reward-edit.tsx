@@ -51,7 +51,7 @@ import { SettingsFormRow } from '@/components/shared/settings-form-card'
 /*
  * ★V8 マイル「使い道を作る・編集する」（板 ）。
  *
- * app/mileage/rewards/edit/v8-reward-edit.tsx から動きを写し、作る型（CreatePage）で組み直した。
+ * 作成ページの共通テンプレート（CreatePage）で構成している。
  * 左に「基本・渡すもの・だれが交換できるか・出す数と期間」の段、右にお客さまの画面での
  * 見え方と出す前の交換テスト、下に追従の帯（キャンセル・下書きを保存・保存して出す）。
  * 欄は1つも落とさない。絵に無い欄（説明・交換したときの案内・交換後に使える日数・種類ごとの説明）は
@@ -155,7 +155,7 @@ function RewardEditorInner() {
   const retryPublish = useRef(false)
   const completedDraft = useRef<{ accountId: string; form: string; reward: MileageRewardSummary } | null>(null)
   usePageTitle('使い道を作る')
-  /* 板の頭の「← 〇〇へ」は 2026-10-08 に無くした。一覧へは上の帯のパンくずで戻る。 */
+  /* 一覧へ戻る導線は上の帯のパンくずに統一している。 */
   usePageCrumbs([{ label: 'マイル', href: '/mileage?tab=rewards' }])
   const router = useRouter()
   const rewardId = useSearchParams().get('id')

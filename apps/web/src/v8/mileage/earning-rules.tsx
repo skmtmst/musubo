@@ -51,8 +51,7 @@ import { PAGE_SIZE_SELECT_OPTIONS } from '@/components/shared/page-size-select'
  * ★V8 マイル「たまる決めごと」（板 ・1152 ・閲覧のみ 、
  * 状態は見本帳 ）。
  *
- * app/mileage/v8-earning-rules-tab.tsx から動きを写し、見た目を一覧の型
- * （ListPage）で組み直した。データの口・操作は今と同じ（編集・テスト・
+ * 一覧ページの共通テンプレート（ListPage）で構成している。データの口・操作は既存と同じ（編集・テスト・
  * 止める／再開・公開・複製・削除・並び順の保存・CSV）。
  *
  * フォルダの列に割り当てる API は無いので、きっかけの種類で分けた
@@ -109,7 +108,7 @@ function folderOf(rule: MileageEarningRuleV6): Exclude<FolderKey, 'all'> {
 
 /*
  * きっかけの分け方（購入・配信の反応・紹介・そのほか）。決めごとの種類から決まる固定の分け方で、
- * 作ったフォルダではないので、左のフォルダの列ではなく上の絞り込みに置く（ 2026-10-09）。
+ * ユーザーが作るフォルダではないので、左のフォルダ列ではなく上の絞り込みに置く。
  */
 const FOLDERS: Array<{ key: FolderKey; label: string }> = [
   { key: 'all', label: 'きっかけ：すべて' },
@@ -944,13 +943,13 @@ export default function EarningRulesTab() {
           onCancel={() => setViewTarget(null)}
         >
           {viewTarget ? <>
-            <p>{viewTarget.publishedVersion == null
+            <p className="text-body">{viewTarget.publishedVersion == null
               ? `${viewTarget.draft.name}・${ruleEventLabel(viewTarget.draft.eventType, EVENT_LABELS)}・${formatMileageNumber(viewTarget.draft.amount)}マイル`
               : `${viewTarget.published.name}・${ruleEventLabel(viewTarget.published.eventType, EVENT_LABELS)}・${formatMileageNumber(viewTarget.published.amount)}マイル`}</p>
-            <p>{viewTarget.publishedVersion == null
+            <p className="text-body">{viewTarget.publishedVersion == null
               ? `下書き 第${viewTarget.draftVersion}版・${formatMileageDate(viewTarget.draftUpdatedAt)} に保存・まだ公開版はありません`
               : `公開中の第${viewTarget.publishedVersion}版・${formatMileageDate(viewTarget.published.updatedAt)} に反映`}</p>
-            <p>{viewTarget.draft.targetConditions
+            <p className="text-body">{viewTarget.draft.targetConditions
               ? `利用対象：条件 ${viewTarget.draft.targetConditions.rules.length + (viewTarget.draft.targetConditions.groups?.reduce((sum, group) => sum + group.rules.length, 0) ?? 0)}件・下書き 第${viewTarget.draftVersion}版`
               : `利用対象：すべての友だち・下書き 第${viewTarget.draftVersion}版`}</p>
           </> : null}

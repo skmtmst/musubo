@@ -28,9 +28,8 @@ type Options = {
 export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, selectedAccountId, emailInboxEnabled, statusFilter, assigneeFilter, unreadOnly, quickFilter, sort = 'unread_first', setError }: Options) {
 
   /*
-   * メール一覧だけの失敗表示。LINE側の `error` とは別にする。
-   * 以前は失敗が無言で「メール0件」に見え、未対応の見落としになった。
-   * 成功したら消す。ふだんは何も出ない。
+   * メール一覧だけの失敗表示。LINE側の `error` とは分け、
+   * 失敗が無言で「メール0件」に見えて未対応を見落とすのを防ぐ。成功したらクリアする。
    */
   const [emailError, setEmailError] = useState('')
 
@@ -58,35 +57,37 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
   const nextCursorRef = useRef<ListCursor | null>(null)
 
   /*
-   * 「さらに読み込む」で足したページがあるか。定期の取り直しは1ページ目だけを
-   * 取るので、足したあとにカーソルを1ページ目の末尾へ戻すと、次の「さらに
-   * 読み込む」が読み済みの2ページ目を取り直して何も増えない（2026-10-07 測って
-   * 見つけた。10,000 件の見本で、5秒ごとに押しても 400 件から先へ進まなかった）。
+   * 「さらに読み込む」で追加ページを取得済みかのフラグ。
+   * 定期更新は1ページ目だけを再取得するため、追加ページ取得後にカーソルを
+   * 1ページ目末尾へ戻してしまうと次の追加読み込みが同じ2ページ目を再取得し続けて先へ進めない。
    */
   const extraPagesLoadedRef = useRef(false)
 
   useEffect(() => {
     /*
-     * #625: サーバーへ送る検索語は上限へ切り詰める。入力欄の maxLength に
-     * 頼るだけだと、保存した検索の復元など欄を通らない経路で長い語が
-     * そのまま出ていく。
+     * サーバーへ送る検索語は上限へ切り詰める。入力欄の maxLength だけに頼ると、
+     * 保存した検索の復元など欄を通らない経路で上限超過の語が送られるため。
      */
     const timer = window.setTimeout(() => setDebouncedNameQuery(clampSearchQuery(nameQuery.trim())), 250)
     return () => window.clearTimeout(timer)
   }, [nameQuery])
 
   /* 返事の期限（G3）。店が期限を使っているときだけ、札・期限超過の数・期限が近い順の並びを出す。読めなければ今までの形のまま。 */
-  const [slaEnabled, setSlaEnabled] = useState(false)
-
+  const [slaState, setSlaState] = useState<{ accountId: string; reload: number; enabled: boolean } | null>(null)
   const [overdueTotal, setOverdueTotal] = useState<number | null>(null)
-
   const [slaReload, setSlaReload] = useState(0)
+  const slaReady = !selectedAccountId || (slaState?.accountId === selectedAccountId && slaState.reload === slaReload)
+  const slaEnabled = Boolean(selectedAccountId && slaReady && slaState?.enabled)
+  const slaAffectsQuery = sort === 'latest' || quickFilter === 'overdue'
+  const effectiveSlaQuery = slaAffectsQuery && slaEnabled
+  const chatQueryReady = !slaAffectsQuery || slaReady
 
   useEffect(() => {
-    setSlaEnabled(false); setOverdueTotal(null)
+    setOverdueTotal(null)
     if (!selectedAccountId) return
     let live = true
-    void inboxRoutingApi.get(selectedAccountId).then((res) => { if (live) setSlaEnabled(Boolean(res.data.enabled)) }, () => { })
+    const complete = (enabled: boolean) => { if (live) setSlaState({ accountId: selectedAccountId, reload: slaReload, enabled }) }
+    void withRequestTimeout(inboxRoutingApi.get(selectedAccountId)).then((res) => complete(Boolean(res.data.enabled)), () => complete(false))
     return () => { live = false }
   }, [selectedAccountId, slaReload])
 
@@ -97,7 +98,7 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
       sort?: 'latest';
       limit?: number; beforeUnread?: 0 | 1; beforeAt?: string; beforeId?: string;
     } = {}
-    const latest = sort === 'latest' && !slaEnabled
+    const latest = sort === 'latest' && !effectiveSlaQuery
     if (statusFilter !== 'all') params.status = statusFilter
     if (selectedAccountId) params.accountId = selectedAccountId
     if (debouncedNameQuery) params.q = debouncedNameQuery
@@ -105,7 +106,7 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
     if (unreadOnly) params.unreadOnly = true
     if (quickFilter !== 'all') params.quickFilter = quickFilter
     /* 返事の期限を使う店：「期限超過」は旧い「1時間以上待ち」の絞りを使わない。期限の絞り・並びは読んだ行の slaState・slaDueAt で行う。 */
-    if (slaEnabled && quickFilter === 'overdue') delete params.quickFilter
+    if (effectiveSlaQuery && quickFilter === 'overdue') delete params.quickFilter
     // 新しい順は既定の並びと違うときだけ送る（既定の呼び方は変えない）。続きの位置に未読は使わない。
     if (latest) params.sort = 'latest'
     params.limit = CHAT_PAGE_SIZE
@@ -115,17 +116,22 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
       params.beforeId = cursor.id
     }
     return params
-  }, [statusFilter, selectedAccountId, debouncedNameQuery, assigneeFilter, unreadOnly, quickFilter, slaEnabled, sort, CHAT_PAGE_SIZE])
+  }, [statusFilter, selectedAccountId, debouncedNameQuery, assigneeFilter, unreadOnly, quickFilter, effectiveSlaQuery, sort, CHAT_PAGE_SIZE])
 
   // Compare at render time too: an old request can finish before the next effect runs.
-  const listFilterKey = JSON.stringify([statusFilter, selectedAccountId, emailInboxEnabled, debouncedNameQuery, assigneeFilter, unreadOnly, quickFilter, slaEnabled, sort])
+  const listFilterKey = JSON.stringify([statusFilter, selectedAccountId, emailInboxEnabled, debouncedNameQuery, assigneeFilter, unreadOnly, quickFilter, effectiveSlaQuery, sort])
+  const emailFilterKey = JSON.stringify([statusFilter, emailInboxEnabled, debouncedNameQuery, assigneeFilter, unreadOnly, quickFilter])
 
   const { value: chats, setValue: setChats } = useListSnapshot<Chat[]>(listFilterKey, [])
-  const { value: emailItems, setValue: setEmailItems } = useListSnapshot<EmailInboxItem[]>(listFilterKey, [])
+  const { value: emailItems, setValue: setEmailItems } = useListSnapshot<EmailInboxItem[]>(emailFilterKey, [])
 
   const listFilterKeyRef = useRef(listFilterKey)
 
   listFilterKeyRef.current = listFilterKey
+
+  const emailFilterKeyRef = useRef(emailFilterKey)
+
+  emailFilterKeyRef.current = emailFilterKey
 
   const chatListRequestRef = useRef(0)
 
@@ -139,11 +145,11 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
 
   /* 上の「期限超過 N」。一覧と同じ口（期限超過の絞り込み）の総数を使う。行数とは別に数えさせる。 */
   useEffect(() => {
-    if (!slaEnabled || !selectedAccountId) { setOverdueTotal(null); return }
+    if (!slaEnabled || !selectedAccountId || chatListCompletedKey !== listFilterKey) { setOverdueTotal(null); return }
     let live = true
     void inboxRoutingApi.listByDeadline(selectedAccountId, { overdue: true, limit: 1 }).then((res) => { if (live) setOverdueTotal(res.total) }, () => { if (live) setOverdueTotal(null) })
     return () => { live = false }
-  }, [slaEnabled, selectedAccountId, chatListCompletedKey])
+  }, [slaEnabled, selectedAccountId, chatListCompletedKey, listFilterKey])
 
   const [emailListCompletedKey, setEmailListCompletedKey] = useState<string | null>(null)
 
@@ -163,7 +169,7 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
       setHasMoreEmails(false)
       setLoadingMoreEmails(false)
       setEmailLoading(false)
-      setEmailListCompletedKey(listFilterKey)
+      setEmailListCompletedKey(emailFilterKey)
       return
     }
     const requestId = append ? emailListRequestRef.current : ++emailListRequestRef.current
@@ -179,7 +185,7 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
       setEmailError('')
     }
     try {
-      // #625: 応答なしの要求は時間切れの失敗にし、読み込み中を残さない。
+      // 応答なしの要求は時間切れの失敗にし、読み込み中を残さない。
       const res = await withRequestTimeout(fetchApi<{
         success: boolean
         data: { items: EmailInboxItem[]; summary?: { total: number } }
@@ -194,7 +200,7 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
           quickFilter: quickFilter === 'all' ? undefined : quickFilter,
         })}`,
       ))
-      if (listFilterKeyRef.current !== listFilterKey || emailListRequestRef.current !== requestId) return
+      if (emailFilterKeyRef.current !== emailFilterKey || emailListRequestRef.current !== requestId) return
       if (res.success && res.data && Array.isArray(res.data.items)) {
         setEmailError('')
         if (append) {
@@ -214,26 +220,27 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
         setEmailError('メールの読み込みに失敗しました。時間をおいて、もう一度お試しください。')
       }
     } catch {
-      if (listFilterKeyRef.current !== listFilterKey || emailListRequestRef.current !== requestId) return
+      if (emailFilterKeyRef.current !== emailFilterKey || emailListRequestRef.current !== requestId) return
       // メールが出ないだけ。LINEのトークは使えるが、0件と区別できるよう失敗を出す。
       setEmailError('メールの読み込みに失敗しました。時間をおいて、もう一度お試しください。')
     } finally {
-      if (append && listFilterKeyRef.current === listFilterKey && emailListRequestRef.current === requestId) {
+      if (append && emailFilterKeyRef.current === emailFilterKey && emailListRequestRef.current === requestId) {
         emailMoreLockRef.current = false
         setLoadingMoreEmails(false)
       }
-      if (!append && listFilterKeyRef.current === listFilterKey && emailListRequestRef.current === requestId) {
-        setEmailListCompletedKey(listFilterKey)
+      if (!append && emailFilterKeyRef.current === emailFilterKey && emailListRequestRef.current === requestId) {
+        setEmailListCompletedKey(emailFilterKey)
         setEmailLoading(false)
       }
     }
-  }, [statusFilter, debouncedNameQuery, assigneeFilter, unreadOnly, quickFilter, listFilterKey, EMAIL_PAGE_SIZE, emailInboxEnabled, setEmailItems])
+  }, [statusFilter, debouncedNameQuery, assigneeFilter, unreadOnly, quickFilter, emailFilterKey, EMAIL_PAGE_SIZE, emailInboxEnabled, setEmailItems])
 
   useEffect(() => {
     void loadEmails()
   }, [loadEmails])
 
   const loadChats = useCallback(async () => {
+    if (!chatQueryReady) return
     const requestId = ++chatListRequestRef.current
     nextCursorRef.current = null
     extraPagesLoadedRef.current = false
@@ -243,7 +250,7 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
     setChatListFailed(false)
     setError('')
     try {
-      // #625: 応答なしの要求は時間切れの失敗にし、読み込み中を残さない。
+      // 応答なしの要求は時間切れの失敗にし、読み込み中を残さない。
       const chatRes = await withRequestTimeout(api.chats.list(buildListParams(null)))
       if (listFilterKeyRef.current !== listFilterKey || chatListRequestRef.current !== requestId) return
       if (chatRes.success) {
@@ -256,7 +263,7 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
         setHasMoreChats(rows.length === CHAT_PAGE_SIZE)
       } else {
         // 一覧の失敗は一覧の中の失敗行(再読み込みボタンつき)が伝える。
-        // 上部の汎用 error は送信・詳細など別の操作の失敗に使う(N-030)。
+        // 上部の汎用 error は送信・詳細など別の操作の失敗に使う。
         setChatListFailed(true)
       }
     } catch {
@@ -268,7 +275,7 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
         setLoading(false)
       }
     }
-  }, [buildListParams, listFilterKey, setError, CHAT_PAGE_SIZE, setChats])
+  }, [chatQueryReady, buildListParams, listFilterKey, setError, CHAT_PAGE_SIZE, setChats])
 
   // 「さらに読み込む」— サーバ由来カーソルの続きを取得して末尾に追加する。
   // 楽観更新との競合に備えて既存 id は除外し、重複表示を防ぐ。
@@ -282,7 +289,7 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
     setLoadingMore(true)
     const requestId = chatListRequestRef.current
     try {
-      // #625: 応答なしの要求は時間切れの失敗にし、読み込み中を残さない。
+      // 応答なしの要求は時間切れの失敗にし、読み込み中を残さない。
       const chatRes = await withRequestTimeout(api.chats.list(buildListParams(cursor)))
       if (listFilterKeyRef.current !== listFilterKey || chatListRequestRef.current !== requestId) return
       if (chatRes.success) {
@@ -312,6 +319,7 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
   const listPollRequestRef = useRef(0)
 
   const loadChatsQuietly = useCallback(async (): Promise<boolean> => {
+    if (!chatQueryReady) return true
     const requestId = ++listPollRequestRef.current
     try {
       const res = await api.chats.list(buildListParams(null))
@@ -337,7 +345,7 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
     } catch {
       return false
     }
-  }, [buildListParams, listFilterKey, CHAT_PAGE_SIZE, setChats])
+  }, [chatQueryReady, buildListParams, listFilterKey, CHAT_PAGE_SIZE, setChats])
 
   useEffect(() => {
     loadChats()
@@ -351,5 +359,5 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
     window.addEventListener(UNANSWERED_REFRESH_EVENT, refresh)
     return () => window.removeEventListener(UNANSWERED_REFRESH_EVENT, refresh)
   }, [loadChats, loadEmails])
-  return { chats, setChats, emailItems, setEmailItems, emailError, emailLoading, debouncedNameQuery, setDebouncedNameQuery, statusFilterRef, loading, chatListFailed, loadingMore, hasMoreChats, listScrollRef, slaEnabled, overdueTotal, setSlaReload, listFilterKey, chatListCompletedKey, emailListCompletedKey, loadingMoreEmails, hasMoreEmails, loadEmails, loadChats, loadMoreChats, loadChatsQuietly }
+  return { chats, setChats, emailItems, setEmailItems, emailError, emailLoading, debouncedNameQuery, setDebouncedNameQuery, statusFilterRef, loading, chatListFailed, loadingMore, hasMoreChats, listScrollRef, slaEnabled, overdueTotal, setSlaReload, listFilterKey, emailFilterKey, chatListCompletedKey, emailListCompletedKey, loadingMoreEmails, hasMoreEmails, loadEmails, loadChats, loadMoreChats, loadChatsQuietly }
 }

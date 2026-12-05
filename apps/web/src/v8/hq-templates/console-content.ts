@@ -30,7 +30,7 @@ export function hostContentOf(kind: TemplateKind, name: string, definition: Mess
 }
 
 
-/** 店の作る画面が組み立てた中身を、統括のひな形（メッセージ）の形にする。カード型の部品（card）は本文で書き直したので外す。 */
+/** 店の作成画面が組み立てた中身を統括のひな形（メッセージ）の形式へ変換する。カード部品（card）は本文側へ組み込むため除く。 */
 export function hostDefinition(current: MessageTemplateDefinition, content: TemplateHostContent): MessageTemplateDefinition {
   const base = { ...current, template: { ...current.template, name: content.name } }
   const { card: _card, asset: _asset, ...rest } = base

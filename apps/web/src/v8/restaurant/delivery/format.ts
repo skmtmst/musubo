@@ -1,3 +1,4 @@
+import { knownValue } from '@/lib/known-value'
 import { formatYen } from '@line-crm/shared';
 import { formatDurationMinutes } from '@/lib/format-duration'
 import { formatDateTime } from '@/lib/format'
@@ -128,7 +129,7 @@ export function formatElapsed(
 
 /**
  * 急ぎ度の見出し。判定はWorker側だけで行い、画面には結果と理由の文だけを出す。
- * 判定の仕組みの名前は画面に出さない。
+ * 判定の仕組みの名称は画面に出さない。
  */
 export const URGENCY_LABELS: Record<DeliveryUrgency, string> = {
   urgent: '急ぎ',
@@ -137,7 +138,7 @@ export const URGENCY_LABELS: Record<DeliveryUrgency, string> = {
 }
 
 export function urgencyLabel(value: DeliveryUrgency): string {
-  return URGENCY_LABELS[value] ?? URGENCY_LABELS.normal
+  return knownValue(URGENCY_LABELS, value, '状態を確認できません')
 }
 
 /** D-3のキャンセル理由。自由文は扱わず、選択肢の符号だけを送る。 */

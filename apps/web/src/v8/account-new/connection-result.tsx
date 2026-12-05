@@ -64,7 +64,7 @@ export function ConnectionResult({ rows, connection, checking, passed, onReview 
           </span>
           <div className={styles.checkDetail}>
             <strong className={styles.checkTitle}>{row.title}</strong>
-            {row.phase === 'error' ? <p>{fix?.detail ?? row.detail}</p> : null}
+            {row.phase === 'error' ? <p className="text-caption">{fix?.detail ?? row.detail}</p> : null}
           </div>
           {fix && !checking ? <Button type="button" onClick={() => onReview(fix.input, fix.fields)}>入力{fix.input}を見直す</Button> : null}
           <StatusBadge tone={badge.tone} dot={false}>{badge.title}</StatusBadge>

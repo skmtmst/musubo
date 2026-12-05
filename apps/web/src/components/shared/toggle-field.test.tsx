@@ -46,3 +46,11 @@ test('操作できない設定はラベルからも変更せず、オンを保�
   expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe('true')
   expect(screen.getByRole('switch').getAttribute('aria-description')).toContain('いつもオン')
 })
+
+test('singleLine指定では折り返し禁止クラスと全文titleを付ける', () => {
+  render(<ToggleField singleLine checked={false}>テンプレートとしても保存する</ToggleField>)
+  const label = screen.getByText('テンプレートとしても保存する')
+  expect(label.getAttribute('title')).toBe('テンプレートとしても保存する')
+  const field = label.closest('span[title="テンプレートとしても保存する"]')
+  expect(field?.className).toContain('singleLine')
+})

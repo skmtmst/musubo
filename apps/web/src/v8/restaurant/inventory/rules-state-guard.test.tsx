@@ -47,7 +47,7 @@ describe('RulesState の履歴ラベルと空欄フォールバック', () => {
     expect(historyCells[2].textContent).toBe('変更なし')
     expect(historyCells[2].textContent).not.toBe('停止')
     expect(historyCells[3].textContent).toBe('—')
-    expect(historyCells[4].textContent).toBe('—')
+    expect(historyCells[4].textContent).toBe('理由を確認できません')
   })
 
   it('読み込み中（state=null・error空）は再試行ボタンを出さず、エラー時だけ出す', () => {

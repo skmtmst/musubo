@@ -37,7 +37,7 @@ const qaBankSaves = new Map();
 const QA_EVENT = {
   id: 'qa-event-1',
   name: '秋のわんこ撮影会',
-  venue_name: '然 渋谷店 2F',
+  venue_name: '見本 渋谷店 2F',
   venue_url: null,
   image_url: null,
   description: 'プロのカメラマンが撮影します。おやつ付き。',
@@ -78,7 +78,7 @@ const QA_EVENT_BOOKING = {
   customer_note: null,
   event_name: '秋のわんこ撮影会',
   event_image_url: null,
-  venue_name: '然 渋谷店 2F',
+  venue_name: '見本 渋谷店 2F',
   venue_url: 'https://example.com/qa-hall',
   cancel_deadline_hours_before: 16,
   slot_starts_at: '2026-10-11T10:00:00+09:00',
@@ -105,7 +105,7 @@ const QA_EVENT_WAITLIST_MINE = {
   customer_note: null,
   event_name: '秋のわんこ撮影会',
   event_image_url: null,
-  venue_name: '然 渋谷店 2F',
+  venue_name: '見本 渋谷店 2F',
   venue_address: null,
   venue_url: null,
   cancel_deadline_hours_before: null,
@@ -133,7 +133,7 @@ const QA_LINK = {
 
 // ---- 飲食店の席の予約の見本 ----
 const SEAT_QA_NOW = Date.parse('2026-10-07T00:00:00Z');
-const SEAT_STORE = { id: 'qa-store', name: '然 - NEN - 本店', timezone: 'Asia/Tokyo' };
+const SEAT_STORE = { id: 'qa-store', name: '見本 本店', timezone: 'Asia/Tokyo' };
 const seatBookings = new Map();
 /** 1日の席：17:00〜21:00 を 30 分ごと。19:00 は残り1席、19:30・21:00 は満席。10/12 は臨時休業で全部満席。 */
 function seatSlots(date, durationMinutes = 120) {
@@ -157,7 +157,7 @@ function seatSlots(date, durationMinutes = 120) {
 const SEAT_LATE = { cancelAfterMinutes: 15, message: '15分を過ぎてご連絡がない場合は、取り消しになることがあります' };
 function seatMock(method, pathname, url, body) {
   if (method==='GET' && pathname==='/api/liff/restaurant/courses') return [200,{success:true,timezone:'Asia/Tokyo',data:[{id:'qa-course',name:'秋の鹿肉コース',durationMinutes:90,price:5000,allergens:[],photoUrl:'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120"><rect width="120" height="120" fill="#e7d8bf"/><circle cx="60" cy="60" r="45" fill="#fff8ed"/><ellipse cx="60" cy="60" rx="28" ry="18" fill="#9d5942"/><circle cx="43" cy="47" r="7" fill="#718a52"/></svg>')}]}];
-  if (method==='GET' && pathname==='/api/liff/restaurant/referrals') return [200,{success:true,data:[{storeId:'qa-other-store',storeName:'然 恵比寿店',distanceKm:1.2,startsAt:new Date(`${url.searchParams.get('date')}T19:30:00+09:00`).toISOString(),endsAt:new Date(`${url.searchParams.get('date')}T21:30:00+09:00`).toISOString(),bookingUrl:'https://liff.line.me/qa?page=restaurant&token=qa-other'}]}];
+  if (method==='GET' && pathname==='/api/liff/restaurant/referrals') return [200,{success:true,data:[{storeId:'qa-other-store',storeName:'見本 恵比寿店',distanceKm:1.2,startsAt:new Date(`${url.searchParams.get('date')}T19:30:00+09:00`).toISOString(),endsAt:new Date(`${url.searchParams.get('date')}T21:30:00+09:00`).toISOString(),bookingUrl:'https://liff.line.me/qa?page=restaurant&token=qa-other'}]}];
   if (method === 'GET' && pathname.startsWith('/api/liff/restaurant/link/')) {
     return pathname.endsWith('/qa-seat') ? [200, { success: true, data: SEAT_STORE }] : [404, { success: false, error: 'not_found' }];
   }
@@ -266,7 +266,7 @@ function webinarLive() {
 
 /** 表紙の画像 ( の「画像」：地 #e9e2d4・店名)。外へ取りに行かないよう data URL で持つ。 */
 const QA_FORM_COVER = `data:image/svg+xml,${encodeURIComponent(
-  '<svg xmlns="http://www.w3.org/2000/svg" width="343" height="96" viewBox="0 0 343 96"><rect width="343" height="96" fill="#e9e2d4"/><text x="171.5" y="54" text-anchor="middle" font-family="Noto Sans JP, sans-serif" font-size="16" font-weight="700" fill="#6b5b3e">然 - NEN -</text></svg>',
+  '<svg xmlns="http://www.w3.org/2000/svg" width="343" height="96" viewBox="0 0 343 96"><rect width="343" height="96" fill="#e9e2d4"/><text x="171.5" y="54" text-anchor="middle" font-family="Noto Sans JP, sans-serif" font-size="16" font-weight="700" fill="#6b5b3e">見本 アカウント</text></svg>',
 )}`;
 
 /** 来店アンケート (★V8 の ・・)。2ページ目に予約の欄。 */
@@ -445,7 +445,7 @@ const server = createServer(async (req, res) => {
   if (method === 'GET' && pathname === '/api/liff/config') {
     json(res, 200, {
       success: true,
-      data: { botBasicId: '@qa', accountName: '然 - NEN -', accountId: 'qa-account', style: 'salon' },
+      data: { botBasicId: '@qa', accountName: '見本 アカウント', accountId: 'qa-account', style: 'salon' },
     });
     return;
   }
@@ -454,7 +454,7 @@ const server = createServer(async (req, res) => {
   // カード1枚・6個たまった本人。特典を見せる→店員の暗証番号で使用済み→残り 1個（サーバは特典の個数だけ減らす）。
   {
     const card = {
-      id: 'vs-card-1', name: '然 来店スタンプカード', accountIds: ['qa-account'], active: true, version: 1, expectedVersion: 1,
+      id: 'vs-card-1', name: '見本 来店スタンプカード', accountIds: ['qa-account'], active: true, version: 1, expectedVersion: 1,
       settings: {
         mode: 'visit', amountUnit: 1000, maxPerVisit: 3, firstVisitBonus: 0, expiryMonths: 6, timezone: 'Asia/Tokyo',
         multipliers: [], rankMultipliers: [],
@@ -894,7 +894,7 @@ const server = createServer(async (req, res) => {
         success: true,
         data: {
           waitlistId: 'qa-event-waitlist-1', eventId: 'qa-event-1', slotId: 'qa-slot-2', eventName: '秋のわんこ撮影会',
-          startsAt: '2026-10-11T11:00:00+09:00', endsAt: '2026-10-11T12:00:00+09:00', venueName: '然 渋谷店 2F',
+          startsAt: '2026-10-11T11:00:00+09:00', endsAt: '2026-10-11T12:00:00+09:00', venueName: '見本 渋谷店 2F',
           partySize: 1, status: 'offered', expiresAt: '2026-10-03T08:41:30+09:00', remainingSeconds: 23 * 3600 + 41 * 60 + 30, canAccept: true,
         },
       });

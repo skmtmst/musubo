@@ -255,7 +255,7 @@ test('名前が空の保存は止め、理由を欄に一度だけ出して欄�
   expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false)
 })
 
-test('宛先をすべて外した保存は止め、欄の理由と赤枠を出す', async () => {
+test('宛先をすべて解除した保存は止め、欄の理由と赤枠を出す', async () => {
   await render()
   await pickEntities('受け取るスタッフ', ['見本 18', '見本 139'])
   await act(async () => {

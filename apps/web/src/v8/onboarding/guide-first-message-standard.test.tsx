@@ -13,12 +13,14 @@ const state = vi.hoisted(() => ({
   guide: { phase: 'active' as string, stepKey: 'firstMessage' as string | null, procedureIndex: 1, anchor: null, pausedAnchor: null, start: vi.fn(), startAt: vi.fn(), pause: vi.fn(), resume: vi.fn(), reset: vi.fn(), advanceProcedure: vi.fn() },
   summary: {
     steps: [
-      { key: 'accounts', label: 'LINEアカウント', href: '/accounts', done: true },
-      { key: 'attributes', label: '友だちを分ける', href: '/tags?tab=tags', done: true },
+      { key: 'accounts', label: 'LINEアカウントをつなぐ', href: '/accounts', done: true },
+      { key: 'attributes', label: '友だちの分け方を決める', href: '/tags?tab=tags', done: true },
+      { key: 'friendAdd', label: '友だち追加時の配信を作る', href: '/friend-add-settings', done: true },
+      { key: 'scenario', label: 'シナリオを作る', href: '/scenarios', done: true },
       { key: 'firstMessage', label: '最初の1通を受け取る', href: '/getting-started#first-message', done: false },
     ],
-    done: 2,
-    total: 3,
+    done: 4,
+    total: 5,
   },
   refresh: vi.fn(),
 }))
@@ -69,7 +71,10 @@ afterEach(() => { cleanup(); localStorage.clear() })
 describe('標準の店の最初の1通', () => {
   it('ダッシュボードの上で窓が開き、案内のページへ移らない', async () => {
     render(<Shell />)
-    expect(await screen.findByRole('dialog', { name: /最初の1通を受け取る/ })).toBeTruthy()
+    const dialog = await screen.findByRole('dialog', { name: /最初の1通を受け取る/ })
+    expect(dialog.textContent).toContain('5/5')
+    expect(dialog.textContent).toContain('LINEアカウント')
+    expect(dialog.textContent).not.toContain('お店のLINE')
     expect(screen.queryByTestId('guide-overlay')).toBeNull()
     expect(nav.push).not.toHaveBeenCalled()
     expect(nav.replace).not.toHaveBeenCalled()
@@ -114,7 +119,7 @@ describe('標準の店の最初の1通', () => {
     expect(dialog.isConnected).toBe(false)
     expect(screen.queryByRole('dialog', { name: /最初の1通を受け取る/ })).toBeNull()
 
-    fireEvent.click(screen.getByRole('button', { name: '開店準備 2/3。ガイドを再開する' }))
+    fireEvent.click(screen.getByRole('button', { name: 'はじめの設定 4/5。ガイドを再開する' }))
     expect(state.guide.resume).toHaveBeenCalledOnce()
     view.rerender(<Shell />)
     expect(await screen.findByRole('dialog', { name: /最初の1通を受け取る/ })).toBeTruthy()

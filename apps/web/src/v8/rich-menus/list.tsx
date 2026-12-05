@@ -75,9 +75,8 @@ import ListState from '@/components/shared/list-state'
  * ★V8 リッチメニューの一覧（Pencil「★V8 画面の地図」のリッチメニューの行：
  * 一覧 、1152 、閲覧のみ 、削除できない理由の窓 ）。
  *
- * 2026-10-06 オーナー決定により、古い V8 一覧（app/rich-menus/list-v8.tsx）を
- * 直さず、型（ListPage）と共通部品で一から書いた。データの口・権限・失敗時の
- * 扱いは古い一覧と同じ（BEHAVIOR.md）。
+ * 一覧の型（ListPage）と共通部品で構成している。データの口・権限・失敗時の
+ * 扱いは旧一覧（app/rich-menus/list-v8.tsx）と同じ判定のため、変えるときは両方を同じに変える（BEHAVIOR.md）。
  */
 
 /** フォルダに入れていないものを選ぶための、内部だけの値。 */
@@ -848,7 +847,7 @@ export default function RichMenusListV8() {
       dividerBefore: true,
       onSelect: () => handleDelete(g),
     })
-    // 閲覧のみには押せない項目を置かない（2026-10-06 オーナー決定）。見る項目だけ残す。
+    // 閲覧のみ権限には押せない項目を置かず、参照できる項目だけ残す。
     return canEdit ? items : items.filter((item) => item.id === 'edit' || item.id === 'connections')
   }
 

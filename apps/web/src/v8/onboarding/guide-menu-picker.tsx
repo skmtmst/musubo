@@ -68,7 +68,6 @@ export function GuideMenuPicker({ accountId, version, step, total, onLater, onCl
         <DialogActions>
           <Button size="inline" variant="text" onClick={onLater} disabled={saving !== null}>あとで</Button>
         </DialogActions>
-        <small>クーポン等の強調色も各型のパレット内で統一</small>
       </div>}
     >
       {error ? <Notice tone="danger" role="alert">

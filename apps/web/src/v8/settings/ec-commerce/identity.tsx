@@ -95,7 +95,7 @@ export default function EcIdentityCandidatesScreen() {
   const [view, setView] = useListUrlValue<View>('view', 'all')
   const [sort, setSort] = useListUrlValue<Sort>('sort', 'confidence')
 
-  /* アカウントを切り替えたら、前のアカウントの遅れた応答は採らない（R600）。 */
+  /* アカウントを切り替えたら、切り替え前のアカウントの遅れた応答は採らない。 */
   const operationsReqRef = useRef(0)
   const selectedAccountRef = useRef(selectedAccountId)
   selectedAccountRef.current = selectedAccountId

@@ -21,11 +21,11 @@ import { TextField as SharedTextField, TextArea as SharedTextArea } from '@/comp
 
 
 /*
- * ★V8 マイル「マイルを手で増やす・減らす」（板 ）。
- * app/mileage/friends/detail/v8-mileage-adjust-dialog.tsx から写し、直書きの style を外した。
+ * ★V8 マイル「マイルを手で増やす・減らす」。
+ * 共通のスタイル設計に揃えて実装している。
  *
  * 口と約束（理由必須・追記だけ・再送しても二重反映しない・
- * 境界以上は別のオーナー承認・通知の再送）は 管理画面
+ * 境界以上は別の管理者承認・通知の再送）は管理画面
  * （mileage-adjustment-dialog.tsx）と同じ。見せ方だけ V8——
  * 対象の人・増やす／減らす／0にする・マイル数・有効期限・
  * 理由区分・調整元ID・詳しい理由・知らせる・この変更で起きること・

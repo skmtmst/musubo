@@ -73,12 +73,14 @@ export default function Toggle({
 }
 
 /** 説明のある設定行。文字とスイッチの配置を全画面で共通にする。 */
-export function ToggleField({ id: controlId, children, description, 'aria-label': label, title, className, ...props }: {
+export function ToggleField({ id: controlId, children, description, 'aria-label': label, title, singleLine, className, ...props }: {
   id?: string
   children: ReactNode
   description?: ReactNode
   'aria-label'?: string
   title?: string
+  /** 短いラベルを途中で折り返さず1行で省略し、title で全文を見せる。 */
+  singleLine?: boolean
   className?: string
   checked: boolean
   size?: 'large' | 'restaurant' | 'toolbar'
@@ -92,8 +94,9 @@ export function ToggleField({ id: controlId, children, description, 'aria-label'
   const field = useFieldContext()
   const switchId = controlId ?? field?.controlId ?? `${id}-switch`
   const descriptionId = `${id}-description`
-  return <span className={[styles.field, className].filter(Boolean).join(' ')} data-size={props.size} title={title}>
-    <span className={styles.fieldBody}><label id={id} htmlFor={switchId}>{children}</label>{description ? <span id={descriptionId} className={styles.description}>{description}</span> : null}</span>
+  const resolvedTitle = title ?? (singleLine && typeof children === 'string' ? children : undefined)
+  return <span className={[styles.field, singleLine && styles.singleLine, className].filter(Boolean).join(' ')} data-size={props.size} title={resolvedTitle}>
+    <span className={styles.fieldBody}><label id={id} htmlFor={switchId} title={resolvedTitle}>{children}</label>{description ? <span id={descriptionId} className={styles.description}>{description}</span> : null}</span>
     <Toggle {...props} id={switchId} label={label ?? ''} labelledBy={label ? undefined : id} describedBy={description ? descriptionId : undefined} />
   </span>
 }

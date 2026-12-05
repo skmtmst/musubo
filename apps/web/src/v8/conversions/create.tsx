@@ -167,8 +167,8 @@ function ConversionCreate() {
   const role = useStaffRole()
   const canEdit = canEditFeature('/conversions', role) && canEditFeature('conversion.definition.edit', role)
   /*
-   * 閲覧のみと分かったら、押せない入力の欄は置かず閲覧のみの帯だけを出す（2026-10-06 オーナー決定）。
-   * 作る画面なので、閲覧のみの人に見せる中身は無い。役割を読むまでは今までどおり欄を出す（保存は役割が分かってから）。
+   * 閲覧のみと判定されたら、押せない入力欄は置かず閲覧のみの帯だけを出す。
+   * 作成画面のため閲覧のみのユーザーに見せる既存内容はない。役割の読み込み完了までは通常どおり欄を出す。
    */
   const viewerOnly = role !== null && !canEdit
   const { selectedAccountId, selectedAccount } = useAccount()

@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 */
 
 const nav = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), resolveEntry: vi.fn(), path: '/restaurant-test/tables',
-  query: '', entryReady: true, accountId: 'account-1', staffId: 'staff-1' }))
+  query: '', entryReady: true, accountId: 'account-1', staffId: 'staff-1', role: 'owner' as string | null }))
 const state = vi.hoisted(() => ({
   guide: { phase: 'active' as string, stepKey: 'attributes' as string | null, procedureIndex: 1, anchor: null, pausedAnchor: null, start: vi.fn(), startAt: vi.fn(), pause: vi.fn(), resume: vi.fn(), reset: vi.fn(), advanceProcedure: vi.fn() },
   summary: {
@@ -35,7 +35,7 @@ const state = vi.hoisted(() => ({
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: nav.push, replace: nav.replace }), usePathname: () => nav.path, useSearchParams: () => new URLSearchParams(nav.query) }))
 vi.mock('@/contexts/account-context', () => ({ useOptionalAccount: () => ({ selectedAccountId: nav.accountId }) }))
 vi.mock('@/hooks/use-account-style', () => ({ ACCOUNT_STYLE_UPDATED: 'musubo:account-style-updated', useAccountStyle: () => ({ status: 'ready', data: { style: 'restaurant', styleSelected: true, version: 1 } }) }))
-vi.mock('@/lib/staff-role', () => ({ canManageRole: (role: string | null) => role === 'owner', useStaffRole: () => 'owner' }))
+vi.mock('@/lib/staff-role', () => ({ canManageRole: (role: string | null) => role === 'owner', useStaffRole: () => nav.role }))
 vi.mock('@/lib/staff-identity-state', () => ({ readStaffIdentity: () => ({ id: nav.staffId }) }))
 vi.mock('@/lib/line-account-entry', () => ({ isLineAccountEntryReady: () => nav.entryReady, subscribeLineAccountEntry: () => () => {}, resolveLineAccountEntry: nav.resolveEntry }))
 vi.mock('@/v8/dashboard/public/first-steps-model/index', () => ({
@@ -76,6 +76,7 @@ beforeEach(() => {
   nav.entryReady = true
   nav.accountId = 'account-1'
   nav.staffId = 'staff-1'
+  nav.role = 'owner'
   state.guide = { ...state.guide, phase: 'active', stepKey: 'attributes', procedureIndex: 1 }
   writeGuideEngineState(nav.accountId, { phase: 'active', stepKey: 'attributes', procedureIndex: 1 }, nav.staffId)
 })
@@ -281,6 +282,86 @@ describe('案内の入れ物が段の画面へ移る', () => {
     expect(state.refresh).not.toHaveBeenCalled()
     expect(nav.resolveEntry).toHaveBeenCalledOnce()
     expect(nav.push).not.toHaveBeenCalled()
+  })
+
+  it('確認済みの店から設定・アカウント一覧へ移って再開を押すと案内先へ移り、案内が出る（閲覧のみ・別店舗には引き継がない）', () => {
+    nav.path = '/'
+    nav.entryReady = true
+    state.guide = { ...state.guide, phase: 'paused', stepKey: 'attributes' }
+    writeGuideEngineState(nav.accountId, { phase: 'paused', stepKey: 'attributes', procedureIndex: 1 }, nav.staffId)
+    const view = render(<GuideHost><SetupChip /></GuideHost>)
+    expect(screen.getByRole('button', { name: '開店準備 1/8。ガイドを再開する' })).toBeTruthy()
+
+    // 店に結びつかない設定画面へ移っても札が残り、［再開］を押すと案内先へ移って案内が出る
+    nav.path = '/settings'
+    nav.entryReady = false
+    view.rerender(<GuideHost><SetupChip /></GuideHost>)
+    const settingsResume = screen.getByRole('button', { name: '開店準備 1/8。ガイドを再開する' })
+    expect(nav.resolveEntry).not.toHaveBeenCalled()
+    fireEvent.click(settingsResume)
+    expect(state.guide.resume).toHaveBeenCalledTimes(1)
+    state.guide = { ...state.guide, phase: 'active', stepKey: 'attributes' }
+    writeGuideEngineState(nav.accountId, { phase: 'active', stepKey: 'attributes', procedureIndex: 1 }, nav.staffId)
+    view.rerender(<GuideHost><SetupChip /></GuideHost>)
+    expect(nav.push).toHaveBeenCalledExactlyOnceWith('/restaurant-test/tables')
+
+    // 案内先の画面へ着くと重ね表示が出る
+    nav.path = '/restaurant-test/tables'
+    nav.entryReady = true
+    view.rerender(<GuideHost><SetupChip /></GuideHost>)
+    expect(screen.getByTestId('guide-overlay').textContent).toBe('卓と席を登録する')
+
+    // 一時停止して /accounts へ移ったあとも［再開］から同じように案内先へ進める
+    nav.push.mockClear()
+    state.guide = { ...state.guide, phase: 'paused', stepKey: 'hours' }
+    writeGuideEngineState(nav.accountId, { phase: 'paused', stepKey: 'hours', procedureIndex: 1 }, nav.staffId)
+    nav.path = '/accounts'
+    nav.entryReady = false
+    view.rerender(<GuideHost><SetupChip /></GuideHost>)
+    fireEvent.click(screen.getByRole('button', { name: '開店準備 1/8。ガイドを再開する' }))
+    expect(state.guide.resume).toHaveBeenCalledTimes(2)
+    state.guide = { ...state.guide, phase: 'active', stepKey: 'hours' }
+    writeGuideEngineState(nav.accountId, { phase: 'active', stepKey: 'hours', procedureIndex: 1 }, nav.staffId)
+    view.rerender(<GuideHost><SetupChip /></GuideHost>)
+    expect(nav.push).toHaveBeenCalledExactlyOnceWith('/restaurant-test/google?tab=hours')
+
+    // 別の店へ替えた直後は前の店の確認結果を使わず、案内も札も開かない
+    nav.push.mockClear()
+    nav.accountId = 'account-2'
+    nav.path = '/accounts'
+    nav.entryReady = false
+    view.rerender(<GuideHost><SetupChip /></GuideHost>)
+    expect(screen.queryByRole('button', { name: /開店準備/ })).toBeNull()
+    expect(screen.queryByTestId('guide-overlay')).toBeNull()
+    expect(nav.push).not.toHaveBeenCalled()
+
+    // 閲覧のみの人には確認済みの店でも開かない
+    nav.accountId = 'account-1'
+    nav.role = 'viewer'
+    nav.path = '/restaurant-test/tables'
+    nav.entryReady = true
+    view.rerender(<GuideHost><SetupChip /></GuideHost>)
+    expect(screen.queryByRole('button', { name: /開店準備/ })).toBeNull()
+    expect(screen.queryByTestId('guide-overlay')).toBeNull()
+    expect(nav.push).not.toHaveBeenCalled()
+  })
+
+  it('設定画面を直接開いたあとも［再開］を押したときだけ案内先へ進める', async () => {
+    nav.path = '/settings'
+    nav.entryReady = false
+    state.guide = { ...state.guide, phase: 'paused', stepKey: 'attributes' }
+    writeGuideEngineState(nav.accountId, { phase: 'paused', stepKey: 'attributes', procedureIndex: 1 }, nav.staffId)
+    const view = render(<GuideHost><SetupChip /></GuideHost>)
+    await waitFor(() => expect(nav.resolveEntry).toHaveBeenCalledWith(nav.accountId))
+    const resumeBtn = await screen.findByRole('button', { name: '開店準備 1/8。ガイドを再開する' })
+    expect(nav.push).not.toHaveBeenCalled()
+
+    fireEvent.click(resumeBtn)
+    expect(state.guide.resume).toHaveBeenCalledOnce()
+    state.guide = { ...state.guide, phase: 'active', stepKey: 'attributes' }
+    writeGuideEngineState(nav.accountId, { phase: 'active', stepKey: 'attributes', procedureIndex: 1 }, nav.staffId)
+    view.rerender(<GuideHost><SetupChip /></GuideHost>)
+    expect(nav.push).toHaveBeenCalledExactlyOnceWith('/restaurant-test/tables')
   })
 })
 

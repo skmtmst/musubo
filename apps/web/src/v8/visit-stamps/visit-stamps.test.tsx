@@ -218,7 +218,7 @@ describe('来店スタンプ（管理画面）', () => {
     expect(await screen.findByText('88件中 1〜10件')).toBeTruthy()
   })
 
-  it('古い記録の返事が遅れても、操作後に読み直した記録を上書きしない', async () => {
+  it('古い記録の返事が遅れても、操作後に再取得した記録を上書きしない', async () => {
     window.history.replaceState(null, '', '/visit-stamps?tab=history')
     let finishOld!: (value: unknown) => void
     fx.entries.mockResolvedValueOnce({ success: true, data: { items: [], total: 88, page: 1, pageSize: 20 } })

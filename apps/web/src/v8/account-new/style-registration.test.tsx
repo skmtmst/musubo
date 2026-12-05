@@ -72,10 +72,14 @@ it('選択窓を閉じても下書きを保ち、ページ移動を確認する'
 it('登録を再開したアカウントの店名を見本へ渡す', async () => {
   render(<AccountRegisterV8 />)
   const dialog = await screen.findByRole('dialog', { name: '使い方のスタイルを選ぶ' })
-  /* 見本は動画を先に出す。動画を読めないときのスマホの見本に、店名が入ることを確かめる。 */
+  const frame = within(dialog).getByRole('region', { name: '見本' })
+  await waitFor(() => expect(frame.textContent).toContain('登録した教室'))
+  expect(frame.textContent).not.toContain('店名未取得')
   fireEvent.error(dialog.querySelector('video')!)
-  await waitFor(() => expect(dialog.querySelector('[data-pane="phone"]')?.textContent).toContain('登録した教室'))
-  expect(dialog.querySelector('[data-pane="phone"]')?.textContent).not.toContain('店名未取得')
+  await waitFor(() => expect(within(frame).getByText('動画を読み込めませんでした')).toBeTruthy())
+  expect(frame.textContent).toContain('登録した教室')
+  expect(frame.textContent).not.toContain('店名未取得')
+  expect(frame.querySelector('[data-pane="kpis"]')).toBeNull()
   expect(net.save).not.toHaveBeenCalled()
 })
 

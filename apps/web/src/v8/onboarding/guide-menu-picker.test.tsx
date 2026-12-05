@@ -31,3 +31,8 @@ it.each([
   expect(expected === 'onLater' ? onLater : onClose).toHaveBeenCalledOnce()
   expect(expected === 'onLater' ? onClose : onLater).not.toHaveBeenCalled()
 })
+
+it('画面を作る人向けのパレット統一のメモを出さない', () => {
+  render(<GuideMenuPicker accountId="a" version={1} step={2} total={8} onCreate={vi.fn()} onLater={vi.fn()} onClose={vi.fn()} onSaved={vi.fn()} onReload={vi.fn()} />)
+  expect(screen.queryByText(/パレット内で統一/)).toBeNull()
+})

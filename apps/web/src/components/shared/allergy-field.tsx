@@ -71,7 +71,7 @@ export default function AllergyField({ accountId = null, value, options = [...DE
     {selected.length ? readOnly
       ? <TagOverflow maxVisible={2} label="すべてのアレルギー">{selected.map(name => <Chip key={name}>{name}</Chip>)}</TagOverflow>
       : selected.map(name => <TagPill key={name} name={name} onRemove={() => onChange(JSON.stringify(selected.filter(item => item !== name)))} />)
-      : showEmptyValue ? <span className={styles.note}>未設定</span> : null}
+      : showEmptyValue ? <span className={styles.emptyValue} data-empty-value="">未設定</span> : null}
     {/* 絵 e5uuD0：札の下に全幅の「選んで足す」（押すと選ぶ窓）。 */}
     {!readOnly ? <Button className={styles.allergyAdd} onClick={() => { setAdded([]); setOther(''); setOpen(true) }}><span>選んで足す</span><ChevronDown size={16} aria-hidden="true" /></Button> : null}
     {open ? <EntityMultiPickerDialog title="アレルギーを選ぶ" items={choices.map(name => ({ id: name, name }))} initialIds={selected} maxSelected={32}

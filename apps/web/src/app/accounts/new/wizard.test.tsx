@@ -116,7 +116,7 @@ async function saveAndFinish() {
   calls.registrationReceipt.mockReturnValueOnce(confirmation.promise)
   fireEvent.click(screen.getByRole('button', { name: 'このアカウントを登録する' }))
   const heading = await screen.findByRole('heading', { name: 'スマホで友だち追加してください' })
-  expect(document.activeElement).toBe(heading)
+  await waitFor(() => expect(document.activeElement).toBe(heading))
   await act(async () => confirmation.resolve(confirmedReceipt))
   fireEvent.click(await screen.findByRole('button', { name: '使い方へ進む' }))
   const dialog = await screen.findByRole('dialog', { name: '使い方のスタイルを選ぶ' })

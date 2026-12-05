@@ -101,3 +101,30 @@ test('N-186 公開版だけの参照を見つけ別境界を混ぜない', async
   expect(names.some((n) => n.includes('他店'))).toBe(false);
   t.raw.close();
 });
+
+test('予約中の配信で予約固定の有無が変わったら確認値が一致せず409になる', async () => {
+  const { t, raw, req, J } = setup();
+  raw.prepare(`
+    INSERT INTO broadcasts (id, title, message_type, message_content, target_type, status, scheduled_at, line_account_id)
+    VALUES ('bc-sched', '予約配信', 'text', '営業時間は{{var.shop_hours}}です', 'all', 'scheduled', '2026-12-01T03:00:00.000Z', 'acc-a')
+  `).run();
+  const before = await previewToken(req, J);
+  const pinnedSnapshot = JSON.stringify({
+    executionAt: '2026-12-01T03:00:00.000Z',
+    fixedAt: 'reservation',
+    accounts: { 'acc-a': { values: { shop_hours: '10-19' }, entries: [{ id: 'cv-1', varKey: 'shop_hours', version: 1, value: '10-19', source: 'primary' }] } },
+  });
+  raw.prepare(`
+    UPDATE broadcasts SET common_var_snapshot = ?, common_var_snapshot_at = '2026-12-01T03:00:00.000Z'
+     WHERE id = 'bc-sched'
+  `).run(pinnedSnapshot);
+
+  const res = await req('/api/common-vars/cv-1?accountId=acc-a', 'key-owner', {
+    method: 'PATCH',
+    headers: J,
+    body: JSON.stringify({ expectedVersion: before.version, value: '11-20', impactProof: before.impactProof, changeReason: '営業時間変更' }),
+  });
+  expect(res.status).toBe(409);
+  expect((await res.json() as { code?: string }).code).toBe('impact_usage_changed');
+  t.raw.close();
+});

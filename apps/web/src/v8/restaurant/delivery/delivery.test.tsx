@@ -2,7 +2,7 @@ import { PERMISSION_LOCK_SUMMARY } from '@/components/shared/permission-lock'
 // @vitest-environment happy-dom
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 /*
- * デリバリー受注の見え方（★承認済み デリバリー受注_v02.pen／2026-10-09 利用者承認）。
+ * デリバリー受注の表示仕様。
  * 守るのは BEHAVIOR.md に書いた決めごと：
  *  - 板の印は `?view=` で入れ替わる（注文一覧 kDQHr・注文履歴・売上 OzHLO・品切れ一括設定 h7OeT）。
  *  - 注文番号を押すと `?id=` が付いて注文の詳細（hjdqV）が開く。移動は useSamePageUrl を通す。
@@ -365,7 +365,7 @@ describe('kDQHr デリバリー受注', () => {
     expect(screen.getByLabelText('ロケットナウの受付を再開')).toBeTruthy()
   })
 
-  it('急ぎ度は札だけを出し、理由は添え書きに回して仕組みの名前は出さない', async () => {
+  it('急ぎ度は札だけを出し、理由は添え書きに回して仕組みの名称は出さない', async () => {
     render(<DeliveryPage />)
     await screen.findByText('#UE-1001')
 
@@ -405,7 +405,7 @@ describe('kDQHr デリバリー受注', () => {
     expect(document.querySelector('[data-design-node="hjdqV"]')).toBeTruthy()
     expect(fixture.order).toHaveBeenCalledWith('account-1', 'o1')
 
-    // 急ぎ度の理由の文は注文の詳細（hjdqV）の帯で出す。仕組みの名前は出さない。
+    // 急ぎ度の理由の文は注文の詳細（hjdqV）の帯で出す。内部の仕組みの名称は出さない。
     expect(await screen.findByText('急ぎ対応のおすすめ')).toBeTruthy()
     expect(screen.getByText('受け取り希望まで10分を切っています')).toBeTruthy()
     expect(document.body.textContent).not.toMatch(/Clef/i)

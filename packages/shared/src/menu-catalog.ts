@@ -76,6 +76,8 @@ export const MENU_SECTION_CATALOG: readonly MenuSectionCatalogEntry[] = [
       { id: 'events', featureKey: 'events' },
       // 来店スタンプ。飲食店もサロンも使う。鍵は予約と同じ（専用の鍵は無い）。
       { id: 'visit-stamps', featureKey: 'visit_stamps' },
+      // クーポン。来店スタンプのすぐ下。使える人はテンプレートと同じ。
+      { id: 'coupons', featureKey: 'templates' },
       { id: 'booking-own-shifts', featureKey: 'booking' },
     ],
   },

@@ -346,6 +346,7 @@
   display: flex;
   justify-content: center;
   margin: 0;
+  font-size: var(--text-micro);
 }
 .talkChip > span {
   padding: var(--tpl-wb-pill-pad);
@@ -356,7 +357,7 @@
 }
 
 /* 閲覧のみ：選んでいる流入リンクを、チェックの札ではなく名前の行で見せる。 */
-.readOnlyRoute { display: flex; align-items: baseline; gap: var(--tpl-rule-row-gap); margin: 0; min-width: 0; }
+.readOnlyRoute { display: flex; align-items: baseline; gap: var(--tpl-rule-row-gap); margin: 0; min-width: 0; font-size: var(--text-label); }
 .readOnlyRouteName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--color-ink); }
 
 .pickChip[data-selected] { font-weight: 600; }

@@ -1,3 +1,4 @@
+import { knownValue } from '@/lib/known-value'
 import { reservationBookingState } from '@/components/shared/booking-state'
 import { formatYen as yen } from '@line-crm/shared';
 import { styleTerm, term } from '@/lib/terms'
@@ -35,7 +36,7 @@ const isYen = (m?: StyleMetric) => m?.unit === '円'
 /** 数のマスの値・単位（率は 0〜1 を %、円は ¥）。 */
 export function metricValue(m?: StyleMetric): { value: number | null; valueText?: string; unit: string; reason: string } {
   if (!m) return { value: null, unit: '', reason: '口から返っていません' }
-  const reason = m.value === null ? STATUS_TEXT[m.status] || '取れませんでした' : ''
+  const reason = m.value === null ? knownValue(STATUS_TEXT, m.status, '取れませんでした') || '取れませんでした' : ''
   if (m.value === null) return { value: null, unit: isRate(m) ? '%' : isYen(m) ? '' : m.unit, reason }
   if (isRate(m)) {
     const rounded = Math.round(m.value * 1000) / 10
@@ -126,11 +127,11 @@ export function bookingStatus(b: StyleBooking, style: IndustryStyle = 'restauran
   if (b.status === 'seated' || (b.attendance === 'visited' && !b.visited)) return { label: ACTIVE[style], tone: 'success' }
   if (b.status === 'no_show') return { label: styleTerm(style, 'V17'), tone: 'danger' }
   if (b.visited || b.status === 'completed' || b.status === 'attended') return { label: styleTerm(style, 'V16'), tone: b.status === 'attended' ? 'success' : 'neutral' }
-  return STATE[b.status] ?? { label: b.status, tone: 'neutral' }
+  return knownValue(STATE, b.status, { label: '状態を確認できません', tone: 'neutral' })
 }
 
 const MEET: Record<string, StyleBadge> = { online: { label: 'オンライン', tone: 'info' }, in_person: { label: '対面', tone: 'neutral' }, customer_choice: { label: 'お客さまが選ぶ', tone: 'neutral' } }
-const SOURCE: Record<string, string> = { line: 'LINE', liff: 'LINE', phone: '電話', manual: '電話', walk_in: 'ウォークイン', web: 'Web', hotpepper: 'ホットペッパー', tabelog: '食べログ', restaurant_board: 'レストランボード' }
+const SOURCE: Record<string, string> = { line: 'LINE', liff: 'LINE', phone: '電話', manual: '電話', walk_in: 'ウォークイン', web: 'Web', hotpepper: 'ホットペッパー', tabelog: '食べログ', restaurant_board: 'レストランボード', gurunavi: 'ぐるなび', ikyu: '一休', retty: 'Retty', reszaiko: 'レスザイコ', counter: '店頭', operator: 'スタッフ入力', import: '取り込み', '': '' }
 
 /** 古い応答でも、顧客名や担当名をメニュー・卓の代わりにしない。 */
 function entryMenuTitle(entry: StyleScheduleEntry): string {
@@ -145,7 +146,7 @@ function rowOf(style: IndustryStyle, e: StyleScheduleEntry, sch: StyleSchedule, 
   const b = e.booking
   const tz = sch.timeZone
   const columnNames = e.columnIds.map((id) => sch.columns.find((c) => c.id === id)?.name).filter(Boolean).join('・')
-  const base: StyleRow = { id: e.id, time: hm(e.startsAt, tz), endTime: `〜${hm(e.endsAt, tz)}`, name: b?.name ?? e.title, sub: b ? [b.designation === 'designated' ? '指名' : null, SOURCE[b.source] ?? b.source].filter(Boolean).join('・') : columnNames }
+  const base: StyleRow = { id: e.id, time: hm(e.startsAt, tz), endTime: `〜${hm(e.endsAt, tz)}`, name: b?.name ?? e.title, sub: b ? [b.designation === 'designated' ? '指名' : null, knownValue(SOURCE, b.source, '受付元を確認できません')].filter(Boolean).join('・') : columnNames }
   if (e.kind === 'class' || !b) {
     const slot = sch.availability.slots.find((x) => x.entryId === e.id)
     const remaining = slot ? slot.remaining : undefined
@@ -156,7 +157,7 @@ function rowOf(style: IndustryStyle, e: StyleScheduleEntry, sch: StyleSchedule, 
   const past = Date.parse(b.startsAt) <= now.getTime()
   const extra = { past, live, booking: { id: b.id, friendId: b.friendId, storeId: b.storeId, kind: b.kind, version: b.version, confirmationRevision: b.confirmationRevision, updatedAt: b.updatedAt, price: b.price, partySize: b.partySize, startsAt: b.startsAt, meetingUrl: b.meetingUrl } }
   if (style === 'restaurant') return { ...base, ...extra, reservationId: b.id, people: b.partySize, seat: (e.tableNames ?? e.columnIds.map(id => sch.columns.find(column => column.id === id && column.kind === 'table')?.name).filter(Boolean)).join('・') || '—', course: entryMenuTitle(e), courseNote: b.price ? `1人 ${yen(b.price)}` : '—', state, action: !live ? null : b.visited ? 'undo' : 'visit' }
-  if (style === 'consult') return { ...base, ...extra, sub: entryMenuTitle(e), meet: b.meetingMode ? MEET[b.meetingMode] : undefined, staff: columnNames || '—', state: b.visited && !b.outcome ? { label: '結果待ち', tone: 'warning' } : state, action: b.visited ? (b.outcome ? 'done' : 'result') : !live ? null : b.meetingUrl ? 'meet' : b.location ? 'place' : null, actionHref: b.meetingUrl ?? (b.location ? `https://maps.google.com/?q=${encodeURIComponent(b.location)}` : undefined) }
+  if (style === 'consult') return { ...base, ...extra, sub: entryMenuTitle(e), meet: b.meetingMode ? knownValue(MEET, b.meetingMode, { label: '面談方法を確認できません', tone: 'neutral' }) : undefined, staff: columnNames || '—', state: b.visited && !b.outcome ? { label: '結果待ち', tone: 'warning' } : state, action: b.visited ? (b.outcome ? 'done' : 'result') : !live ? null : b.meetingUrl ? 'meet' : b.location ? 'place' : null, actionHref: b.meetingUrl ?? (b.location ? `https://maps.google.com/?q=${encodeURIComponent(b.location)}` : undefined) }
   return { ...base, ...extra, course: entryMenuTitle(e), courseNote: b.price ? yen(b.price) : undefined, staff: columnNames || '—', state, action: b.visited ? 'done' : !live ? null : ['requested', 'pending'].includes(b.status) ? 'approve' : 'visit' }
 }
 

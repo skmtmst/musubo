@@ -1,4 +1,4 @@
-import { couponPresentation, couponPresentationError, hasCouponPresentation, type CouponPresentationInput } from './coupon-presentation.js';
+import { couponPresentation, couponPresentationError, couponViewUrl, hasCouponPresentation, type CouponPresentationInput } from './coupon-presentation.js';
 import { researchFormLayout } from './research-form.js';
 import { validateTapExtrasTree, type TapExtras } from './tap-extras.js';
 import { validateFlexMessage } from './line-message-limits.js';
@@ -268,31 +268,22 @@ function convertCoupon(name: string, payload: AssetPayloadInput): AssetConversio
   const error = couponPayloadError(payload);
   if (error) return { ok: false, error };
   const title = text(payload.title) || name || 'クーポン';
-  let body: Record<string, unknown>[] = [
+  // 利用条件・コード・利用ガイドはカードに出さず、お客さまの詳細で見せる。押しただけでは使用済みにならない。
+  const view = couponPresentation(payload, name);
+  const open = { type: 'uri', label: 'クーポンを見る', uri: couponViewUrl(assetId) };
+  const badges = hasCouponPresentation(payload) ? [view.kindLabel, view.countLabel].filter(Boolean) : [];
+  const body: Record<string, unknown>[] = [
+    ...(badges.length ? [{ type: 'box', layout: 'horizontal', spacing: 'sm', contents: badges.map(value => ({ type: 'text', text: value, size: 'xs', wrap: true })) }] : []),
     { type: 'text', text: title, weight: 'bold', wrap: true },
-    { type: 'text', text: text(payload.description), wrap: true },
-    { type: 'text', text: `有効期間：${text(payload.startsAt)}〜${text(payload.endsAt)}`, wrap: true, size: 'sm' },
-    { type: 'text', text: text(payload.instructions) || 'お店で確認してから「使う」を押してください', wrap: true, size: 'sm' },
-    { type: 'text', text: payload.oncePerFriend === false && payload.maxUsesPerFriend == null ? '期間中は何回でも使えます' : `1人${Number(payload.maxUsesPerFriend ?? 1)}回まで`, wrap: true, size: 'sm' },
+    ...(view.beforePrice ? [{ type: 'text', text: view.beforePrice, decoration: 'line-through', size: 'sm' }] : []),
+    ...(view.benefit ? [{ type: 'text', text: view.benefit, weight: 'bold', size: 'xxl', wrap: true }] : []),
+    ...(!hasCouponPresentation(payload) ? [{ type: 'text', text: text(payload.description), wrap: true }] : []),
+    { type: 'text', text: view.periodShort, size: 'sm', wrap: true },
   ];
-  if (hasCouponPresentation(payload)) {
-    const view = couponPresentation(payload, name);
-    body = [
-      { type: 'box', layout: 'horizontal', spacing: 'sm', contents: [view.kindLabel, view.countLabel].filter(Boolean).map(value => ({ type: 'text', text: value, size: 'xs', wrap: true })) },
-      { type: 'text', text: view.title, weight: 'bold', wrap: true },
-      ...(view.beforePrice ? [{ type: 'text', text: view.beforePrice, decoration: 'line-through', size: 'sm' }] : []),
-      ...(view.benefit ? [{ type: 'text', text: view.benefit, weight: 'bold', size: 'xxl', wrap: true }] : []),
-      ...(view.conditions ? [{ type: 'text', text: view.conditions, size: 'sm', wrap: true }] : []),
-      ...(view.code ? [{ type: 'text', text: `クーポンコード：${view.code}`, size: 'sm', wrap: true }] : []),
-      { type: 'text', text: `有効期間：${text(payload.startsAt)}〜${text(payload.endsAt)}`, size: 'sm', wrap: true },
-      ...(view.instructions ? [{ type: 'text', text: view.instructions, size: 'sm', wrap: true }] : []),
-      { type: 'text', text: view.timezoneNote, size: 'xs' },
-    ];
-  }
   const bubble = { type: 'bubble',
-    ...(text(payload.imageUrl) ? { hero: { type: 'image', url: text(payload.imageUrl), size: 'full', aspectMode: 'fit' } } : {}),
-    body: { type: 'box', layout: 'vertical', spacing: 'md', contents: body },
-    footer: { type: 'box', layout: 'vertical', contents: [{ type: 'button', style: 'primary', action: { type: 'postback', label: '使う', data: `coupon_use:${assetId}`, ...(payload.tapExtras ? { tapExtras: payload.tapExtras } : {}) } }] },
+    ...(text(payload.imageUrl) ? { hero: { type: 'image', url: text(payload.imageUrl), size: 'full', aspectRatio: '1:1', aspectMode: 'cover', action: open } } : {}),
+    body: { type: 'box', layout: 'vertical', spacing: 'md', contents: body, action: open },
+    footer: { type: 'box', layout: 'vertical', contents: [{ type: 'button', style: 'primary', action: open }] },
   };
   const sizeError = validateFlexMessage(bubble);
   if (sizeError) return {ok:false,error:sizeError};

@@ -334,7 +334,7 @@ describe('V8 流入と計測の一覧', () => {
     expect(host.querySelector('tbody [data-row-menu]')).toBeTruthy()
   })
 
-  // 2026-10-06 オーナー決定：閲覧のみには押せないボタンを置かずに隠す（帯は出す）。
+  // 閲覧のみ権限には押せないボタンを置かずに隠す（閲覧のみの帯は出す）。
   it('閲覧のみ（staff）は選ぶ枠と作る・編集・一括操作を出さない', async () => {
     role.value = 'staff'
     rememberStaffIdentity({ role: 'staff', permissionKeys: [] } as StaffMember)

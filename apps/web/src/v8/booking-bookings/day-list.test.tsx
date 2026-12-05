@@ -7,12 +7,10 @@ import PeopleDayList from './day-list'
 import type { usePeopleVisitMarks } from './use-visit-marks'
 
 /*
- * 予約台帳（日の一覧行）の内側の余白。
- * ここは `--tpl-bkd-row-pad`（中身は `12px 16px`）を変数1語で渡していて、Card が
- * 左右別々の余白だと見抜けず（card.tsx の hasSides）、共通の下限 16 と突き合わされて
- * `max(16px, 12px 16px)` になり、CSS として成り立たないので余白が 0 に落ちていた。
- * ②Step2 の Webhook URL の枠と同じ罠。値を空白で分けて渡して直した。
- * 描いた結果に `data-card-spacing-sides` が付いているかだけを見る。
+ * 予約台帳（日の一覧行）の内側の余白検証。
+ * Card の padding に CSS 変数1語で複合値を渡すと上下・左右を判別できず
+ * `max(16px, ...)` が無効な CSS になるため、値を空白区切りで渡して
+ * `data-card-spacing-sides` が付く状態を保つ。
  */
 
 const ROW = {

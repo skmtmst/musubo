@@ -38,5 +38,5 @@ map.boards.p03ImY.state.api = [
 ]
 map.boards.p03ImY.state.click = [...filled, '4', 'press:Control+Home', '生成する（4枚）', '画像を生成']
 const [testAccount, main, shibuya, archived, event] = LINE_ACCOUNTS
-map.boards.rI5uh.state.api = { match: 'GET /api/line-accounts$', body: { success: true, data: [main, shibuya, { ...shibuya, id: 'visual-qa-account-futako', name: '然-NEN- 二子玉川店', displayName: '然-NEN- 二子玉川店', basicId: 'nen-futako' }, { ...event, displayName: '然-NEN- イベント' }, { ...testAccount, displayName: '然-NEN- テスト' }] } }
+map.boards.rI5uh.state.api = { match: 'GET /api/line-accounts$', body: { success: true, data: [main, shibuya, { ...shibuya, id: 'visual-qa-account-futako', name: '見本 二子玉川店', displayName: '見本 二子玉川店', basicId: 'example-futako' }, { ...event, displayName: '見本 イベント' }, { ...testAccount, displayName: '見本 テスト' }] } }
 process.stdout.write(JSON.stringify(map, null, 2) + '\n')

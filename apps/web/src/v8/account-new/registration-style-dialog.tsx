@@ -67,7 +67,7 @@ export default function RegistrationStyleDialog({ open, accountName, choice, bus
         <span className={styles.progressName}>使い方のスタイル</span>
       </div>
       <StyleChoiceStatus chosen={choice || null} />
-      <StyleChoiceStep videoPreview accountName={accountName} viewing={viewing} onView={setViewing} chosen={choice || null} onChoose={onChoose} disabled={busy} switcher="external" detail={demoOpen} onDetailChange={setDemoOpen} demoPage={demoPage} onDemoPage={setDemoPage} />
+      <StyleChoiceStep accountName={accountName} viewing={viewing} onView={setViewing} chosen={choice || null} onChoose={onChoose} disabled={busy} switcher="external" detail={demoOpen} onDetailChange={setDemoOpen} demoPage={demoPage} onDemoPage={setDemoPage} />
       <p className={styles.where}><Info aria-hidden="true" className={styles.whereIcon} />あとから変えられます（設定 › アカウント）。</p>
     </div>
   </Dialog>

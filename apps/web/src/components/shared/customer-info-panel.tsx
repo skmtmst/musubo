@@ -21,6 +21,10 @@ import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 
 export type CustomerInfoSection = { key: string; label: string; action?: ReactNode; content: ReactNode }
+/** 顧客情報パネルで値が無いときの共通表示（文字の大きさ・色・書体を全段でそろえる）。 */
+export function CustomerInfoEmpty({ children }: { children: ReactNode }) {
+  return <span className={styles.emptyValue} data-empty-value="">{children}</span>
+}
 /** スクロールの送り幅を左右に等しく確保する顧客欄の置き場。 */
 export function CustomerInfoViewport({ children }: { children: ReactNode }) {
   return <div className={styles.viewport}>{children}</div>
@@ -120,7 +124,7 @@ export default function CustomerInfoPanel({
               <dt>{spec.label}</dt>
               <dd>{spec.key === 'allergy' ? <AllergyField accountId={accountId} value={editing ? draft[field.id] : field.value ?? null} options={field.options ?? undefined} readOnly={!editing || saving} onChange={next => setDraft(current => ({ ...current, [field.id]: next }))} />
                 : editing && !derived ? <TextField aria-label={spec.label} readOnly={saving} value={draft[field.id] ?? ''} onChange={event => setDraft(current => ({ ...current, [field.id]: event.target.value }))} />
-                : <span className={value?.trim() ? styles.value : styles.note} title={display?.trim() ? display : undefined}>{display?.trim() ? display : '未設定'}</span>}{source && !editing ? <HelpTip hover label={`${spec.label}の出どころ`} icon={<FileText aria-hidden="true" />}>{source}</HelpTip> : null}</dd>
+                : <span className={value?.trim() ? styles.value : styles.emptyValue} data-empty-value={value?.trim() ? undefined : ''} title={display?.trim() ? display : undefined}>{display?.trim() ? display : '未設定'}</span>}{source && !editing ? <HelpTip hover label={`${spec.label}の出どころ`} icon={<FileText aria-hidden="true" />}>{source}</HelpTip> : null}</dd>
             </div>
           })}
         </dl>}

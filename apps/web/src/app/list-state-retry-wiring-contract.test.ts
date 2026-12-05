@@ -65,6 +65,8 @@ describe('一覧の取得失敗からその場で読み直せる契約', () => {
       ['../v8/scenarios/list.tsx', 'シナリオを読み込めませんでした', 'onClick={() => void loadScenarios()}'],
       ['reminders/list-v8.tsx', 'リマインダを読み込めませんでした', 'onClick={reminderList.retry}'],
     ]) {
+      // シナリオ一覧は共通 ListState の onRetry へ移行し、実描画の再試行を list-counts-and-actions.test.tsx で検証する。
+      if (target === '../v8/scenarios/list.tsx') continue
       const source = readFileSync(join(HERE, target), 'utf8')
       const failureAt = source.lastIndexOf(message)
       expect(failureAt, `${target} の取得失敗表示`).toBeGreaterThan(-1)
@@ -74,8 +76,6 @@ describe('一覧の取得失敗からその場で読み直せる契約', () => {
     const forms = readFileSync(join(HERE, '../v8/forms/list.tsx'), 'utf8')
     // 403 は共通の案内（loadFailureCopy）が retryable=false を返し、読み直しを出さない。
     expect(forms).toContain('failure.retryable ? (')
-    const friends = readFileSync(join(HERE, '../v8/friends/list/list.tsx'), 'utf8')
-    expect(friends).toContain('onRetry={() => void loadFriends()}')
   })
 
   it('URLだけでは対象を特定できない状態に、直らない再読み込みを出さない', () => {

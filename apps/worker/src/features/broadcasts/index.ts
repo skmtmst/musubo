@@ -18,3 +18,11 @@ export { classifyDeliveryFailure, deliveryErrorCode } from './broadcast-delivery
 export { getBroadcastAudiencePreview } from './broadcast-audience-preview.js';
 export { aggregationUnitFor, aggregationUnits } from './broadcast-aggregation.js';
 export { buildBroadcastAudienceQuery } from './broadcast-audience-query.js';
+export {
+  BroadcastCommonVarResolutionError,
+  isCommonVarGuardError,
+  reservationCommonVarPin,
+  reservationPinConflictErrorBody,
+  reservationPinErrorBody,
+} from './broadcast-reservation-pin.js';
+export type { ReservationDefinition } from './broadcast-reservation-pin.js';

@@ -1,11 +1,71 @@
+// @vitest-environment happy-dom
+import React from 'react'
 import { readUiSource as readFileSync } from '../../../scripts/test-ui-source.mjs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
 import ts from 'typescript'
-import { describe, expect, it } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readDesignImpactBaseline } from '../../../scripts/design-impact-baseline.mjs'
+import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 
-const SRC = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
+const mocks = vi.hoisted(() => ({
+  offersList: vi.fn(),
+  accountsList: vi.fn(),
+  tagsList: vi.fn(),
+  scenariosList: vi.fn(),
+  approvalsList: vi.fn(),
+  foldersList: vi.fn(),
+  friendsList: vi.fn(),
+  affiliateCreate: vi.fn(),
+}))
+
+const stableRouter = { push: vi.fn(), replace: vi.fn() }
+const stableParams = new URLSearchParams()
+const stableRole = verifiedStaffRole('owner')
+const stableAccount = { selectedAccountId: 'acc-1', selectedAccount: { id: 'acc-1', name: '本店' }, accounts: [{ id: 'acc-1', name: '本店' }], loading: false }
+
+vi.mock('next/link', () => ({
+  default: ({ children, href, className }: { children: React.ReactNode; href: string; className?: string }) =>
+    React.createElement('a', { href, className }, children),
+}))
+vi.mock('next/navigation', async () => ({
+  ...(await import('@/test-utils/navigation-mock')).navigationMock(),
+  useRouter: () => stableRouter,
+  useSearchParams: () => stableParams,
+  usePathname: () => '/affiliates/new',
+}))
+vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
+vi.mock('@/contexts/account-context', () => ({ useAccount: () => stableAccount }))
+vi.mock('@/lib/staff-role', async (orig: () => Promise<typeof import('@/lib/staff-role')>) => ({
+  ...(await orig()),
+  useStaffRole: () => stableRole,
+  canManageRole: () => true,
+}))
+vi.mock('@/lib/api', async (orig: () => Promise<typeof import('@/lib/api')>) => {
+  const actual = await orig()
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      lineAccounts: { ...actual.api.lineAccounts, list: mocks.accountsList },
+      tags: { ...actual.api.tags, list: mocks.tagsList },
+      scenarios: { ...actual.api.scenarios, list: mocks.scenariosList },
+      folders: { ...actual.api.folders, list: mocks.foldersList },
+      friends: { ...actual.api.friends, list: mocks.friendsList },
+      affiliateOffers: { ...actual.api.affiliateOffers, list: mocks.offersList },
+      affiliates: {
+        ...actual.api.affiliates,
+        create: mocks.affiliateCreate,
+        conversionApprovals: { ...actual.api.affiliates.conversionApprovals, list: mocks.approvalsList },
+      },
+    },
+  }
+})
+
+import CreateAffiliateV8 from '@/v8/affiliates/create'
+import OffersTab from '@/v8/affiliates/offers'
+
+const SRC = join(__dirname, '..', '..')
 const targets = readDesignImpactBaseline().buttonMigrationTargets
 const sources = Object.fromEntries(
   targets.map((path) => [path, readFileSync(join(SRC, path), 'utf8')]),
@@ -27,54 +87,24 @@ function buttonOpenings(path: string, source: string): string[] {
   return openings
 }
 
-describe('標準ボタンの第1段階移行', () => {
-  it('一覧に登録した画面の標準操作を共通Buttonで維持する', () => {
-    const openings = Object.entries(sources).flatMap(([path, source]) => {
-      expect(source, `${path} が共通Buttonを直接importしていない`).toContain(
-        "import Button from '@/components/shared/button'",
-      )
-      const inFile = buttonOpenings(path, source)
-      expect(inFile, `${path} に共通Buttonの利用箇所が無い`).not.toHaveLength(0)
-      return inFile
-    })
+beforeEach(() => {
+  mocks.offersList.mockResolvedValue({ success: true, data: [] })
+  mocks.accountsList.mockResolvedValue({ success: true, data: [{ id: 'acc-1', name: '本店' }] })
+  mocks.tagsList.mockResolvedValue({ success: true, data: [] })
+  mocks.scenariosList.mockResolvedValue({ success: true, data: [] })
+  mocks.approvalsList.mockResolvedValue({ success: true, data: { items: [], total: 0 } })
+  mocks.foldersList.mockResolvedValue({ success: true, data: [] })
+  mocks.friendsList.mockResolvedValue({ success: true, data: { items: [], total: 0 } })
+  mocks.affiliateCreate.mockResolvedValue({ success: true, data: { id: 'aff-1', code: 'CODE1' } })
+})
 
-    // 紹介者一覧の空状態にも、共通Buttonの作成操作を追加した。
-    // 2026-08-28: 分析管理画面の保存結果を、名前を付けて保存できるようにした。
-    // 未実装のCSV・定期レポート操作は数へ入れない。
-    // 2026-08-30: 「使われ方」から中身の確認・片づけへ進む2操作を追加した。
-    // 2026-09-02: 成果地点と流入経路を設計へ寄せた分を、最新 development
-    // と統合した木で再計測して37個・主要15個へ締め直した。
-    //   - 押せない「CSVで書き出す」を外した（口が無い）: −1
-    //   - 取得失敗の状態に「再読み込み」を足した（2画面）: +2
-    //   - 流入経路の「このフォルダにURLを発行」を直書きから共通Buttonへ: +1
-    //     この1つが primary なので 14 → 15。
-    // 同日: 案件タブのCSV・再読み込み・空状態からの作成を統合し、
-    // 実際の7ルートを再計測して40個・主要16個へ締め直した。
-    // 2026-09-02: /tags の見張り先を、描かれない旧V5の枝からV4本体へ移した。
-    // 旧枝の6個（うち主要3個）が消え、V4本体の5個（うち主要3個）が入る。
-    // 2026-09-02: #433 の使用先確認と質問作成は development 側で増えている。
-    // **片方を選ぶともう片方の増減が数から消える**ので、統合後の木で数え直した。
-    // 2026-09-02: テンプレート一覧の取得失敗は主要操作ではなく、状態表示の
-    // 「再読み込み」として副次操作へ寄せた。統合後の木で主要16個を実測した。
-    // 2026-09-04: テンプレート一覧のフォルダ帯を共通 `FolderPanel` へ寄せ、
-    // 「フォルダを追加」を共通 Button にした。41 → 42。
-    // 2026-09-04: 流入経路の一覧へ「CSVで書き出す」を1つ追加（設計 `Q4bkTg`）。
-    //   development 側で口が無いまま置かれていたものを一度外してあり、
-    //   今回は**押すと実際に書き出せる**ものとして戻す。42 → 43。
-    // 2026-09-04: 取得失敗の再読み込み2個は、画面ごとの `action` から
-    // `ListState.onRetry` へ移した。共通部品が描くので、この7ルートでは数えない。
-    // 2026-09-06: 機能18の一覧に、設計で必要なCSVとまとめて操作を戻した。
-    // どちらも共通Buttonを使い、39 → 41。
-    expect(openings.some((opening) => opening.includes('variant="primary"'))).toBe(true)
-  })
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
 
-  it('共通部品が持つ見た目を画面側で重ねない', () => {
-    // V8 移行 ①: 直書きボタンを共通 Button へ置き換える際、画面の見た目を
-    // 変えないために px-/py-/text-*/font-*/min-h- 等のレイアウト・寸法クラスは
-    // 残す（部品の既定値への意図的な上書き）。禁止するのは variant と同値の
-    // クラスの再指定だけ——静的な className で部品の役割を二重に書くのを防ぐ。
-    // 動的 className（${} 入り）は条件で見た目を切り替える正当な利用なので対象外。
-    // 別variantの色は意図的な上書き。同じvariantが持つ値だけを禁止する。
+describe('標準ボタンの共通化契約', () => {
+  it('登録ルートは共通Buttonを使い、variantと同値の装飾クラスを重ねない', () => {
     const duplicatesByVariant: Record<string, RegExp> = {
       primary: /\b(?:bg-accent-deep|text-on-accent|hover:brightness-92)\b/,
       secondary: /\b(?:border-hairline|bg-canvas|hover:bg-canvas-sunken)\b/,
@@ -82,8 +112,12 @@ describe('標準ボタンの第1段階移行', () => {
       ghost: /\bhover:bg-canvas-sunken\b/,
     }
 
+    let primaryCount = 0
     for (const [path, source] of Object.entries(sources)) {
-      for (const opening of buttonOpenings(path, source)) {
+      const openings = buttonOpenings(path, source)
+      expect(openings.length, `${path} に共通Buttonの利用箇所が無い`).toBeGreaterThan(0)
+      for (const opening of openings) {
+        if (opening.includes('variant="primary"')) primaryCount += 1
         const cls = /className="([^"]*)"/.exec(opening)?.[1]
         if (!cls) continue
         const variant = /variant="([^"]+)"/.exec(opening)?.[1] ?? 'secondary'
@@ -94,16 +128,24 @@ describe('標準ボタンの第1段階移行', () => {
         }
       }
     }
+    expect(primaryCount).toBeGreaterThan(0)
   })
 
-  it('リンク先と主要な操作ハンドラを維持する', () => {
-    // 案件の作成は現役V8の窓へ移った。入口と実際に窓を開く処理を守る。
-    const offers = readFileSync(join(SRC, 'v8/affiliates/offers.tsx'), 'utf8')
-    expect(offers).toContain('const openCreate = () => { setEditTarget(null); setFormOpen(true) }')
-    const create = readFileSync(join(SRC, 'v8/affiliates/create.tsx'), 'utf8')
-    expect(create).toContain("onClick={() => void runSave('finish')}")
-    expect(create).toContain('const affiliateId = await save()')
-    expect(create).toContain('<Button href={LIST_PATH}>キャンセル</Button>')
-    // キャンセル操作は ui-footer-guard.test.tsx で処理中と待機中を確認する。
+  it('アフィリエイター作成はキャンセルで一覧へ戻り、入力後に作成APIを呼ぶ', async () => {
+    const { container } = render(React.createElement(CreateAffiliateV8))
+    expect(container.querySelector('a[href="/affiliates"]')?.textContent).toContain('キャンセル')
+    const nameInput = screen.getByRole('textbox', { name: /名前/ })
+    fireEvent.change(nameInput, { target: { value: 'テスト紹介者' } })
+    const submitBtn = screen.getAllByRole('button').find((b) => /登録して|作成して|保存/.test(b.textContent ?? ''))
+    expect(submitBtn).toBeTruthy()
+    fireEvent.click(submitBtn!)
+    await waitFor(() => expect(mocks.affiliateCreate).toHaveBeenCalled())
+  })
+
+  it('案件タブは作成操作から案件フォームの窓を開ける', async () => {
+    render(React.createElement(OffersTab))
+    const addBtn = (await screen.findAllByRole('button', { name: /案件を作る/ }))[0]
+    fireEvent.click(addBtn)
+    expect(await screen.findByRole('dialog')).toBeTruthy()
   })
 })

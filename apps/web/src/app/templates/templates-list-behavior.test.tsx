@@ -16,6 +16,7 @@ const fixture = vi.hoisted(() => ({
   templatesDelete: vi.fn(),
   foldersList: vi.fn(),
   assetsList: vi.fn(),
+  replaced: [] as string[],
 }))
 
 vi.mock('@/contexts/account-context', () => ({
@@ -65,7 +66,7 @@ vi.mock('@/lib/api', () => {
 })
 
 vi.mock('next/navigation', async () => ({ ...(await import('@/test-utils/navigation-mock')).navigationMock(),
-  useRouter: () => ({ push: () => {}, replace: () => {}, refresh: () => {}, back: () => {}, forward: () => {}, prefetch: () => {} }),
+  useRouter: () => ({ push: () => {}, replace: (href: string) => { fixture.replaced.push(href) }, refresh: () => {}, back: () => {}, forward: () => {}, prefetch: () => {} }),
   useSearchParams: () => new URLSearchParams(),
   usePathname: () => '/templates',
 }))
@@ -148,18 +149,23 @@ describe('種類のタブ', () => {
     expect(screen.getByRole('tab', { name: /^リッチビデオ/ }).getAttribute('aria-selected')).toBe('true')
   })
 
-  it('素材の種類を開き直し、不明な種類はメッセージに戻す', async () => {
-    window.history.replaceState(null, '', '/templates?tab=coupon')
+  it('素材の種類を開き直し、不明な種類はメッセージに戻す。クーポンは独立した画面へ送る', async () => {
+    fixture.replaced.length = 0
+    window.history.replaceState(null, '', '/templates?tab=research')
     await renderList()
-    expect(screen.getByRole('tab', { name: /^クーポン/ }).getAttribute('aria-selected')).toBe('true')
-    expect(fixture.assetsList).toHaveBeenCalledWith({ accountId: 'account-a', kind: 'coupon' })
+    expect(screen.getByRole('tab', { name: /^リサーチ/ }).getAttribute('aria-selected')).toBe('true')
+    expect(fixture.assetsList).toHaveBeenCalledWith({ accountId: 'account-a', kind: 'research' })
+    expect(screen.queryByRole('tab', { name: /^クーポン/ })).toBeNull()
+    expect(fixture.replaced).toEqual([])
+    act(() => { window.history.replaceState(null, '', '/templates?tab=coupon&q=%E5%A4%8F'); window.dispatchEvent(new PopStateEvent('popstate')) })
+    expect(fixture.replaced).toEqual(['/coupons?q=%E5%A4%8F'])
     act(() => { window.history.replaceState(null, '', '/templates?tab=unknown'); window.dispatchEvent(new PopStateEvent('popstate')) })
     expect(screen.getByRole('tab', { name: /^メッセージ/ }).getAttribute('aria-selected')).toBe('true')
   })
 
-  it('カルーセル・リッチメッセージ・クーポン・リサーチのタブは、その種類の中身を選んでいるアカウントで読む', async () => {
+  it('カルーセル・リッチメッセージ・リサーチのタブは、その種類の中身を選んでいるアカウントで読む', async () => {
     await renderList()
-    const kinds: Array<[string, string]> = [['カルーセル', 'card_message'], ['リッチメッセージ', 'rich_message'], ['クーポン', 'coupon'], ['リサーチ', 'research']]
+    const kinds: Array<[string, string]> = [['カルーセル', 'card_message'], ['リッチメッセージ', 'rich_message'], ['リサーチ', 'research']]
     for (const [label, kind] of kinds) {
       await act(async () => { fireEvent.click(screen.getByRole('tab', { name: new RegExp(`^${label}`) })) })
       await settle()

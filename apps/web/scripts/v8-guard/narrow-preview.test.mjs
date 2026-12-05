@@ -6,6 +6,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs'
 import { extname, join, resolve } from 'node:path'
 import { connectGuardBrowser } from './browser-session.mjs'
 import { PARITY_INIT } from '../../../../scripts/visual-qa/v8-parity.mjs'
+import { verifyScenarioNarrowContainer, withBuiltAdminServer } from '../../../../scripts/visual-qa/scenario-narrow-container.mjs'
 import { stubApi } from './speed-budget.mjs'
 import { mockFetch } from './mock-local.mjs'
 
@@ -107,4 +108,47 @@ test('狭い作成画面の見え方は1回で開き、二重の入口を出さ�
     await browser.close()
     await new Promise(resolve => server.close(resolve))
   }
+})
+
+test('シナリオ作成と共通型の実画面でコンテナ幅と画面幅に応じた右欄折りたたみ・種類折り返し・縦積みを保つ', async () => {
+  await withBuiltAdminServer(root, verifyScenarioNarrowContainer)
+})
+
+test('静的配信サーバーはブラウザ接続失敗時と終了失敗時でも必ず閉じられる', async () => {
+  await assert.rejects(
+    () => withBuiltAdminServer(root, async () => {}, {
+      connectBrowser: async () => { throw new Error('connect failed') },
+    }),
+    /connect failed/,
+  )
+
+  let leakedUrl = ''
+  await assert.rejects(
+    () => withBuiltAdminServer(root, async (_browser, baseUrl) => {
+      leakedUrl = baseUrl
+      const res = await fetch(`${baseUrl}/version.json`)
+      assert.equal(res.status, 200)
+    }, {
+      connectBrowser: async () => ({
+        close: async () => { throw new Error('close failed') },
+      }),
+    }),
+    /close failed/,
+  )
+  await assert.rejects(() => fetch(`${leakedUrl}/version.json`))
+
+  let leakedUrlOnBothFail = ''
+  await assert.rejects(
+    () => withBuiltAdminServer(root, async (_browser, baseUrl) => {
+      leakedUrlOnBothFail = baseUrl
+      await fetch(`${baseUrl}/version.json`)
+      throw new Error('run failed')
+    }, {
+      connectBrowser: async () => ({
+        close: async () => { throw new Error('close failed') },
+      }),
+    }),
+    /run failed/,
+  )
+  await assert.rejects(() => fetch(`${leakedUrlOnBothFail}/version.json`))
 })

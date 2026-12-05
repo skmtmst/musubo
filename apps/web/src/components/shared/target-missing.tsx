@@ -79,7 +79,7 @@ export function InlineLoadFailure({ title, description, onRetry, retrying, 'data
 }) {
   return <div className={styles.inlineError} role="alert" data-design-node={designNode}>
     <strong>{title}</strong>
-    <p>{description}</p>
+    <p className="text-body">{description}</p>
     <Button busy={retrying} busyLabel="読み込んでいます" onClick={onRetry}>もう一度読み込む</Button>
   </div>
 }

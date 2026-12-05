@@ -42,7 +42,8 @@ import MilesTab from './miles-tab'
 import RichMenuTab from './rich-menu-tab'
 import styles from './detail.module.css'
 import { PageHeading } from '@/components/templates/page-frame'
-import { permissionDeniedMessage } from '@/components/shared/api-error-message'
+import { forbiddenMessageForRole } from '@/components/shared/role-forbidden-message'
+import { useStaffRole } from '@/lib/staff-role'
 import { emptyValue } from '@/components/shared/empty-value'
 import { DetailLoading } from '@/components/templates/detail-page'
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
@@ -74,6 +75,7 @@ type TabKey = (typeof FRIEND_DETAIL_TABS)[number]['key']
 const LINK_ONLY_TABS: readonly TabKey[] = ['scenario', 'reminders', 'actions', 'richmenu']
 
 function FriendDetailV8Inner() {
+  const staffRole = useStaffRole()
   const params = useSearchParams()
   const router = useRouter()
   const friendId = params.get('id') ?? ''
@@ -169,7 +171,7 @@ function FriendDetailV8Inner() {
   }
   if (!data.loading && data.loadForbidden) {
     // 403 は見つからない案内より先に分ける（監査 228-003）。押しても直らないので再試行は出さない。
-    return <TargetMissing kind="error" title="この友だちを見る権限がありません" description={permissionDeniedMessage('store')} backHref="/friends" backLabel="友だち一覧へ戻る" />
+    return <TargetMissing kind="error" title="この友だちを見る権限がありません" description={forbiddenMessageForRole(staffRole, 'store', { error: data.loadForbiddenError })} backHref="/friends" backLabel="友だち一覧へ戻る" />
   }
   if (!data.loading && (data.friendMissing || (!data.error && !friend))) {
     return <TargetMissing kind="not-found" title="この友だちは見つかりません" description="削除されたか、別の LINE アカウントの人です。一覧から選び直してください。" accountName={selectedAccount?.name} backHref="/friends" backLabel="友だち一覧へ戻る" />
