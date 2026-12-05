@@ -3,7 +3,7 @@ import {
   CircleAlert, CircleCheckBig, Clipboard, ClipboardList, Clock, Coins, FileText, Folder, HeartPulse,
   House, Image, Inbox, LayoutDashboard, LayoutGrid, Link, Megaphone, MessageCircle, MessageCircleMore,
   Network, PawPrint, Plug, Search, Send, Settings, ShieldCheck, ShoppingBag, SlidersHorizontal,
-  Stamp, TableProperties, Tag, Target, Ticket, Trophy, Truck, Type, UserPlus, Users, Utensils, Video,
+  Stamp, TableProperties, Tag, Target, Ticket, TicketPercent, Trophy, Truck, Type, UserPlus, Users, Utensils, Video,
   Workflow, Zap, type LucideIcon,
 } from 'lucide-react'
 /*
@@ -32,6 +32,7 @@ export const V8_NAV_ICONS: Record<string, LucideIcon> = {
   events: Ticket,
   'booking-own-shifts': Clock,
   'visit-stamps': Stamp,
+  coupons: TicketPercent,
   affiliates: Trophy,
   mileage: Coins,
   inflow: Link,

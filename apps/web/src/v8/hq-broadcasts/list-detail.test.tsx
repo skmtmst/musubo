@@ -10,7 +10,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const hq = vi.hoisted(() => ({
-  list: vi.fn(), get: vi.fn(), activity: vi.fn(),
+  list: vi.fn(), get: vi.fn(), activity: vi.fn(), recipients: vi.fn(),
   folders: vi.fn(async () => ({ success: true, data: [] })),
   approvalCandidates: vi.fn(async () => ({ success: true, data: [] })),
   approval: vi.fn(), updateFolder: vi.fn(), createFolder: vi.fn(), deleteFolder: vi.fn(async () => ({ success: true })),
@@ -172,7 +172,7 @@ it('統括のフォルダは色の保存に失敗しても窓を残し、再試�
   fireEvent.click(await screen.findByRole('menuitem', { name: '色を変更する' }))
   const dialog = within(screen.getByRole('dialog', { name: 'フォルダを編集する' }))
   fireEvent.click(dialog.getByRole('button', { name: 'フォルダの色：青' }))
-  expect(screen.getAllByRole('radio')).toHaveLength(9) // 9色だけ。色なしは選べない（2026-10-09 オーナー）
+  expect(screen.getAllByRole('radio')).toHaveLength(9) // フォルダ色は9色のみで、色なしは選べない。
   fireEvent.click(screen.getByRole('radio', { name: 'ピンク' }))
   fireEvent.click(dialog.getByRole('button', { name: '保存する' }))
   await waitFor(() => expect(dialog.getByRole('alert').textContent).toContain('保存できませんでした'))
@@ -242,4 +242,71 @@ it('操作記録は未知の種類でも画面を開き、案内と既知の記�
   const section = await screen.findByRole('region', { name: '記録' })
   await within(section).findByText('送信を予約した')
   expect(within(section).getAllByText('操作')).toHaveLength(4)
+})
+
+it('統括の一覧と詳細で結果不明の配信を失敗や送信済みとせず「確認が必要」と案内を出す', async () => {
+  const mediaSpy = vi.spyOn(window, 'matchMedia').mockReturnValue({
+    matches: false,
+    media: '(max-width: 1280px)',
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  } as unknown as MediaQueryList)
+  try {
+    const unknownTarget = {
+      ...target('shop-a', 'needs_confirmation', 0, null),
+      totalCount: 2,
+      unknownCount: 2,
+      failureReasons: [{ code: 'delivery_unknown', label: 'LINEの応答なし（届いたか確認が必要）', count: 2, retryable: false }],
+    }
+    const unknownRun = run('r-unknown', '確認が必要な一括配信', [unknownTarget])
+    hq.list.mockResolvedValue({ data: [unknownRun] })
+    render(<HqBroadcastList />)
+    const listRow = (await screen.findByText('確認が必要な一括配信')).closest('tr')!
+    expect(within(listRow).getByText('確認が必要')).toBeTruthy()
+    expect(within(listRow).getByText('確認が必要なアカウント 1')).toBeTruthy()
+    expect(within(listRow).queryByText(/失敗したアカウント/)).toBeNull()
+    expect(within(listRow).queryByText('送信済み')).toBeNull()
+
+    cleanup()
+    params.value = new URLSearchParams('id=r-unknown')
+    hq.get.mockResolvedValue({ data: unknownRun })
+    render(<HqBroadcastDetail />)
+    await screen.findByText('2件は届いたか確かめられませんでした。LINE の側で確かめてください。')
+    const rail = screen.getByRole('list', { name: '配信の状態' })
+    expect(within(rail).getByText('確認が必要')).toBeTruthy()
+    expect(screen.getByText(/失敗 0 人・確認が必要 2 人/)).toBeTruthy()
+    expect(screen.getByText('確認が必要な理由')).toBeTruthy()
+    const storeRow = screen.getAllByText('shop-a').map((el) => el.closest('tr')).find(Boolean)!
+    expect(within(storeRow).getByText('確認が必要')).toBeTruthy()
+    expect(within(storeRow).queryByText('失敗')).toBeNull()
+
+    cleanup()
+    params.value = new URLSearchParams('id=r-unknown&tab=recipients')
+    hq.recipients.mockResolvedValue({ data: { rows: [{ friendId: 'f1', displayName: '山田花子', state: 'unknown', sentAt: null, errorCode: 'record_failed' }], total: 1, nextCursor: null } })
+    render(<HqBroadcastDetail />)
+    await screen.findByText('山田花子')
+    expect(screen.getByText('確認が必要（送達不明）')).toBeTruthy()
+  } finally {
+    mediaSpy.mockRestore()
+  }
+})
+
+it('統括一覧の上の「届いた人数」には確認が必要な配信の確定分も含め、確認が必要な人数は別に出す', async () => {
+  const needsCheckTarget = {
+    ...target('shop-a', 'needs_confirmation', 100, null),
+    totalCount: 101,
+    unknownCount: 1,
+    failureReasons: [{ code: 'delivery_unknown', label: 'LINEの応答なし（届いたか確認が必要）', count: 1, retryable: false }],
+  }
+  const sentTarget = target('shop-b', 'sent', 50, null)
+  hq.list.mockResolvedValue({
+    data: [
+      run('r-needs-check', '100人確定＋1人不明', [needsCheckTarget]),
+      run('r-sent', '通常の送信済み', [sentTarget]),
+    ],
+  })
+  render(<HqBroadcastList />)
+  await screen.findByText('100人確定＋1人不明')
+  expect(screen.getByText('150人に届いた・確認が必要 1人')).toBeTruthy()
+  expect(screen.getByText('失敗したアカウント 0件・確認が必要 1件')).toBeTruthy()
 })

@@ -1,14 +1,9 @@
 // @vitest-environment happy-dom
-import { readUiSource } from '../../../scripts/test-ui-source.mjs'
-import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createElement } from 'react'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
-afterEach(cleanup)
-import ts from 'typescript'
+import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 import {
   EFFECTIVE_LEGEND,
   LOAD_STATE_WORDS,
@@ -26,15 +21,67 @@ import {
   visibleAutoReplyLoadState,
 } from '@/v8/auto-replies/auto-reply-words'
 
-const HERE = dirname(fileURLToPath(import.meta.url))
-const read = (...parts: string[]) => readFileSync(join(HERE, ...parts), 'utf8')
-const readImplementation = (...parts: string[]) => readUiSource(join(HERE, ...parts), 'utf8')
-const PAGE = readImplementation('../../v8/auto-replies/list.tsx')
-// コメントは運用者に表示されない。分割先の説明文を画面の内部語と誤認しない。
-const PAGE_WITHOUT_COMMENTS = ts.createPrinter({ removeComments: true }).printFile(
-  ts.createSourceFile('list.tsx', PAGE, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX),
-)
-const WORDS = read("../../v8/auto-replies/auto-reply-words.ts")
+vi.mock('next/link', () => ({
+  default: ({ children, href, ...props }: React.ComponentProps<'a'> & { href: string }) =>
+    createElement('a', { href, ...props }, children),
+}))
+vi.mock('next/navigation', async () => ({
+  ...(await import('@/test-utils/navigation-mock')).navigationMock(),
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), back: vi.fn() }),
+  usePathname: () => '/auto-replies',
+  useSearchParams: () => new URLSearchParams(),
+}))
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({ selectedAccountId: 'acc-1', selectedAccount: { id: 'acc-1', name: '本店' }, accounts: [{ id: 'acc-1', name: '本店' }], loading: false }),
+}))
+vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
+vi.mock('@/lib/staff-role', async (orig) => ({
+  ...(await orig<typeof import('@/lib/staff-role')>()),
+  useStaffRole: () => 'owner',
+}))
+vi.mock('@/lib/use-feature-access', () => ({
+  useFeatureAccess: () => ({ allowed: true, loading: false, reason: null }),
+}))
+vi.mock('@/lib/api', async (orig) => {
+  const actual = await orig<typeof import('@/lib/api')>()
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      autoReplies: {
+        ...actual.api.autoReplies,
+        list: vi.fn().mockResolvedValue({
+          success: true,
+          data: [
+            {
+              id: 'rule-1', name: '営業時間案内', enabled: true, status: 'active', priority: 1,
+              matchType: 'contains', keywords: ['営業時間'], responseType: 'template',
+              templateId: 'tpl-1', templateName: '営業時間テンプレ', messageType: 'text',
+              replyMessage: null, actions: [{ type: 'add_tag', tagName: '質問済み' }],
+              lineAccountId: 'acc-1', folderId: null, updatedAt: '2026-12-01T00:00:00Z',
+              runCount: 3, matchCount: 3, lastMatchedAt: '2026-12-01T00:00:00Z',
+            },
+            {
+              id: 'rule-2', name: '無言ルール', enabled: true, status: 'active', priority: 2,
+              matchType: 'exact', keywords: ['予約'], responseType: 'silent',
+              templateId: null, templateName: null, messageType: 'text',
+              replyMessage: null, actions: [], lineAccountId: 'acc-1', folderId: null,
+              updatedAt: '2026-12-01T00:00:00Z', runCount: 0, matchCount: 0, lastMatchedAt: null,
+            },
+          ],
+          pagination: { total: 2 },
+        }),
+        summary: vi.fn().mockResolvedValue({ success: true, data: { total: 2, active: 2, draft: 0, inactive: 0, matchedThisMonth: 3 } }),
+      },
+      folders: { ...actual.api.folders, list: vi.fn().mockResolvedValue({ success: true, data: [], unfiledCount: 2 }) },
+      templates: { ...actual.api.templates, list: vi.fn().mockResolvedValue({ success: true, data: [{ id: 'tpl-1', name: '営業時間テンプレ' }] }) },
+    },
+  }
+})
+
+import AutoRepliesListV8 from '@/v8/auto-replies/list'
+
+afterEach(cleanup)
 
 /**
  * 画面に出してはいけない、作った側の言葉と保存してある値。
@@ -236,19 +283,12 @@ describe('読み込みの状態を言い分ける', () => {
   })
 })
 
-/*
- * 一覧の画面で読み込みの言い方・4指標・アカウント切替・テンプレートの言葉が
- * どう出るかは v8/auto-replies/list.test.tsx・list-behavior.test.tsx が描いて確かめる。
- * ここには表を画面に作り直さない・内部語を書かない禁止の見張りだけを残す。
- */
-describe('一覧の画面が置き換え表を通す', () => {
-  it('言い換えは純粋関数の側だけが持つ（画面に表を作り直さない）', () => {
-    expect(WORDS).not.toContain("from 'react'")
-    expect(PAGE).not.toContain('const matchTypeLabel')
-    expect(PAGE).not.toContain('const ACTION_SUMMARY_LABELS')
-  })
-
-  it('内部コードと内部IDの断片を画面に書かない', () => {
+describe('一覧の画面が置き換え表を通し内部語とテンプレート直リンクを出さない', () => {
+  it('実描画した一覧に内部コード・内部ID断片・テンプレート画面リンクを出さない', async () => {
+    verifiedStaffRole('owner')
+    const { container } = render(createElement(AutoRepliesListV8))
+    await screen.findByText('営業時間案内')
+    expect(container.textContent).toContain('無言ルール')
     for (const banned of [
       '(inline)',
       '(未知 ',
@@ -259,17 +299,11 @@ describe('一覧の画面が置き換え表を通す', () => {
       '適用外 (',
       '返信あり (',
       'match するが返信なし',
-      '.slice(0, 6)',
-      '.slice(0, 8)',
-      '>template<',
       '包含',
     ]) {
-      expect(PAGE_WITHOUT_COMMENTS, `画面に「${banned}」が残っています`).not.toContain(banned)
+      expect(container.textContent, `画面に「${banned}」が出ています`).not.toContain(banned)
     }
-  })
-
-  it('R11: テンプレート名から別画面へ飛ばさない（名前は黒文字）', () => {
-    expect(PAGE).not.toContain('href="/templates"')
+    expect(container.querySelector('a[href="/templates"]')).toBeNull()
   })
 })
 

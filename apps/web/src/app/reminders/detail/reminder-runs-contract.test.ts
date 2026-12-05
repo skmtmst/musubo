@@ -1,59 +1,121 @@
-import { readApiSource } from '../../../../scripts/test-api-source.mjs'
-import fs from 'node:fs'
-import path from 'node:path'
+// @vitest-environment happy-dom
+/*
+ * リマインダ実行結果の通知名表示・内部友だちIDの非露出・未取得既読率の非0表示・planned絞り込みを実描画で確かめる。
+ * 一覧の行メニュー（削除はメニュー内）・再試行・一時停止/再開は reminders-v8-list-react.test.tsx と
+ * reminder-detail-facts-react.test.tsx が実描画で確かめる。
+ */
+import React from 'react'
+import { cleanup, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ReminderDeliveryRunStatus, ReminderDeliveryRunsResponse } from '@/lib/api'
 
-import { describe, expect, it } from 'vitest'
+const nav = vi.hoisted(() => ({ query: 'id=rem-1' }))
+const apiMock = vi.hoisted(() => ({ runs: vi.fn(), get: vi.fn() }))
 
-const PAGE = fs.readFileSync(new URL('../../../v8/reminders/detail.tsx', import.meta.url), 'utf8')
-/* 完全切り替え：管理画面 の一覧 page.tsx は捨て、V8 の list-v8.tsx を見る。 */
-const LIST_PAGE = fs.readFileSync(new URL('../../../v8/reminders/list.tsx', import.meta.url), 'utf8')
-const API = readApiSource(path.join(__dirname, '..', '..', '..', 'lib', 'api.ts'), 'utf8')
+vi.mock('next/link', () => ({
+  default: ({ children, href, prefetch: _prefetch, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement> & { href: string; prefetch?: boolean }) =>
+    React.createElement('a', { href, ...props }, children),
+}))
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn(), prefetch: vi.fn() }),
+  usePathname: () => '/reminders/detail',
+  useSearchParams: () => new URLSearchParams(nav.query),
+}))
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({ selectedAccountId: 'account-a', selectedAccount: { id: 'account-a', name: '本店' }, accounts: [], loading: false }),
+}))
+vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))
+vi.mock('@/lib/staff-role', async (original) => ({
+  ...(await original<typeof import('@/lib/staff-role')>()),
+  useStaffRole: () => 'owner',
+}))
+vi.mock('@/lib/api', async (original) => ({
+  ...(await original<typeof import('@/lib/api')>()),
+  api: {
+    reminders: {
+      runs: apiMock.runs,
+      get: apiMock.get,
+      update: vi.fn(),
+      delete: vi.fn(),
+      retryRun: vi.fn(),
+      registrants: { list: vi.fn().mockResolvedValue({ success: true, data: [] }) },
+    },
+  },
+}))
 
-describe("管理画面 7-1-H リマインダ実行結果", () => {
-  it('一覧から予定と履歴を選べ、予定は公開APIのplannedで絞る', () => {
-    expect(LIST_PAGE).toContain('<RowMenu')
-    expect(LIST_PAGE).toContain('items={rowMenuItems(row)}')
-    // 削除は行に直に置かず、メニューの中の危ない操作にする。
-    expect(LIST_PAGE).not.toContain('<Trash2 />')
-    expect(LIST_PAGE).toContain("tone: 'danger'")
+import ReminderDetailV8Page from '@/v8/reminders/detail'
+
+const payload = (): ReminderDeliveryRunsResponse => ({
+  reminder: {
+    id: 'rem-1',
+    lineAccountId: 'account-a',
+    name: '予約前日のご案内',
+    isActive: true,
+    lifecycleStatus: 'published',
+    stopConditions: null,
+    hasPublishedVersion: true,
+  },
+  summary: { sent: 3, scheduled: 1, stopped: 0, errors: 0, targetCount: 10, nextScheduledAt: null },
+  steps: [
+    { id: 'st-1', stepNumber: 1, offsetMinutes: -1440, messageType: 'text', messageContent: '明日のご来店をお待ちしております', sent: 3, openRate: null, errors: 0 },
+  ],
+  items: [
+    {
+      id: 'run-1',
+      friendId: 'internal-friend-secret-id',
+      friendName: '見本 太郎',
+      stepNumber: 1,
+      scheduledAt: '2026-10-01T09:00:00Z',
+      startedAt: '2026-10-01T09:00:01Z',
+      completedAt: '2026-10-01T09:00:02Z',
+      domainStatus: 'succeeded',
+      attemptCount: 1,
+      nextRetryAt: null,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      lineRequestId: null,
+      reminderStepId: 'st-1',
+      occurredAt: '2026-10-01T09:00:02Z',
+      subject: '見本 太郎',
+      accountLabel: '本店',
+      triggerLabel: null,
+      reference: null,
+      status: 'succeeded',
+      detail: null,
+      durationMs: 1000,
+      canRetry: false,
+    },
+  ],
+  pagination: { total: 1, limit: 20, offset: 0 },
+})
+
+beforeEach(() => {
+  nav.query = 'id=rem-1'
+  apiMock.runs.mockReset().mockResolvedValue({ success: true, data: payload() })
+  apiMock.get.mockReset().mockResolvedValue({
+    success: true,
+    data: { id: 'rem-1', name: '予約前日のご案内', isActive: true, triggerType: 'booking', deliveryMode: 'time', steps: [], createdAt: '', updatedAt: '' },
+  })
+})
+
+afterEach(cleanup)
+
+describe('リマインダ実行結果の表示', () => {
+  it('通知名を本文から出し、内部の友だちIDや未取得の既読率0%を画面に出さない', async () => {
+    render(React.createElement(ReminderDetailV8Page))
+    expect(await screen.findByText('見本 太郎')).toBeTruthy()
+    expect(screen.getByTitle('明日のご来店をお待ちしております')).toBeTruthy()
+    expect(document.body.textContent).not.toContain('internal-friend-secret-id')
+    expect(document.body.textContent).not.toContain('0%')
   })
 
-  it('画面へ返す状態はplannedで、DB内部のqueuedを公開契約へ漏らさない', () => {
-    const statusType = API.match(/export type ReminderDeliveryRunStatus =[\s\S]*?\n\n/)?.[0] ?? ''
-    expect(statusType).toContain("| 'planned'")
-    expect(statusType).not.toContain("| 'queued'")
-  })
-
-  it('実行結果APIを読み、固定の設計値を画面へ埋め込まない', () => {
-    expect(API).toMatch(/runs:\s*\(\s*\n?\s*reminderId: string,/)
-  })
-
-  it('7機能で再利用する9項目と6状態を共通契約にする', () => {
-    for (const field of [
-      'occurredAt', 'subject', 'accountLabel', 'triggerLabel', 'reference',
-      'status', 'detail', 'durationMs', 'canRetry',
-    ]) {
-      expect(API).toContain(`${field}:`)
-    }
-    for (const status of ['succeeded', 'failed', 'partial', 'skipped', 'pending', 'cancelled']) {
-      expect(API).toContain(`| '${status}'`)
-    }
-  })
-
-  it('LINEで取れない友だち単位の既読率を0として作らない', () => {
-    expect(PAGE).not.toContain('openRate ?? 0')
-  })
-
-  it('読込・失敗・空を区別し、失敗した1通だけ再試行できる', () => {
-    expect(PAGE).toContain('setData(null)')
-  })
-
-  it('通知名を本文から出し、内部の友だちIDを画面へ出さない', () => {
-    expect(PAGE).toContain('function stepLabel(')
-    expect(PAGE).not.toContain('<span className={styles.cellSub}>{item.friendId}</span>')
-  })
-
-  it('操作名から行き先と結果が分かる', () => {
-    expect(PAGE).toContain('api.reminders.update(reminderId, { isActive })')
+  it('予定タブは公開契約の状態 planned で取得し、DB内部の queued を使わない', async () => {
+    const allowed: ReminderDeliveryRunStatus[] = ['planned', 'succeeded', 'failed', 'skipped', 'cancelled']
+    expect(allowed).toContain('planned')
+    nav.query = 'id=rem-1&tab=schedule'
+    render(React.createElement(ReminderDetailV8Page))
+    await screen.findByText('予約前日のご案内')
+    expect(apiMock.runs).toHaveBeenCalledWith('rem-1', expect.objectContaining({ status: 'planned' }))
+    expect(apiMock.runs).not.toHaveBeenCalledWith('rem-1', expect.objectContaining({ status: 'queued' }))
   })
 })

@@ -206,6 +206,17 @@ describe('狭い幅でも題を「…」で切らない（1280・1152）', () =>
     const chartCss = readFileSync(join(__dirname, '../../components/shared/bar-chart.module.css'), 'utf8')
     expect(chartCss).toMatch(/\.axisLabel \{[^}]*text-align: center;/)
   })
+
+  it('接続状態の LINE Webhook と自動処理はラベルを縮めない形で出し、確かめるボタンを並べる', () => {
+    const account = { id: 'a1', revision: 1, connection: { status: 'unknown', checkedAt: null } } as never
+    const { container } = render(<ConnectionStatus account={account} canCheck onChecked={() => {}} risk="normal" activeFriends={1} />)
+    const webhookBadge = screen.getByText('LINE Webhook').closest('span[class*="kvKey"]')
+    const autoBadge = screen.getByText('自動処理').closest('span[class*="kvKey"]')
+    expect(webhookBadge?.className).toContain('kvKeyWhole')
+    expect(autoBadge?.className).toContain('kvKeyWhole')
+    expect(container.querySelector('[class*="kvWithAction"]')).not.toBeNull()
+    expect(screen.getByRole('button', { name: 'LINE Webhook の接続を確かめる' })).toBeTruthy()
+  })
 })
 
 describe('概要が取れないとき・やり直しの言葉', () => {

@@ -401,7 +401,8 @@ html:root .button.secondary[data-presentation='row-action']:focus-visible {
  * 緑の主ボタン：薄いグラデと上端の光、乗せると影が少し深く、押すと 0.5px 沈む。
  * 白い副ボタン：白から #fafafc への薄いグラデと、外周 1px の影。
  */
-:root .button.primary { background: var(--gradient-primary-action) var(--color-accent-deep); }
+:root .button.primary:not([data-permission-locked]) { background: var(--gradient-primary-action) var(--color-accent-deep); color: var(--color-on-accent); }
+html:root .button.primary { transition-property: border-color, outline-color, box-shadow, transform, filter, opacity, --polish-overlay-strength; }
 :root .button.primary:hover:not(:disabled) { box-shadow: var(--shadow-primary-action-hover); }
 /* 窓の取消（淡い面）・選んだ札・乗せた時・押した時は、それぞれの規則（詳しさが上）が勝つ。 */
 :root .button.secondary:is(:not([data-presentation]), [data-presentation='restaurant']) { background: var(--gradient-raised-control) var(--color-canvas); }

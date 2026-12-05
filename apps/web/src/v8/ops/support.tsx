@@ -314,17 +314,23 @@ export default function OpsSupportV8() {
     if (selectedId) await loadDetail(selectedId)
   }, [loadSummary, loadList, loadDetail, selectedId])
 
+  const stageLock = useRef(false)
   const changeStage = async (next: OpsSupportStage) => {
-    if (!detail || access !== 'writer') return
+    if (!detail || access !== 'writer' || stageLock.current) return
+    stageLock.current = true
     setBusy(true)
     setError('')
-    const res = await opsCall(api.ops.support.update(detail.ticket.id, { stage: next }))
-    setBusy(false)
-    if (!res.success) { setError(res.error || '変更できませんでした。時間をおいて、もう一度お試しください。'); return }
-    setNotice(`${res.data.ticketLabel} を「${res.data.stageLabel}」にしました`)
-    deepLink.current = res.data.id
-    setStage(next)
-    await Promise.all([loadSummary(), loadDetail(res.data.id)])
+    try {
+      const res = await opsCall(api.ops.support.update(detail.ticket.id, { stage: next }))
+      if (!res.success) { setError(res.error || '変更できませんでした。時間をおいて、もう一度お試しください。'); return }
+      setNotice(`${res.data.ticketLabel} を「${res.data.stageLabel}」にしました`)
+      deepLink.current = res.data.id
+      setStage(next)
+      await Promise.all([loadSummary(), loadDetail(res.data.id)])
+    } finally {
+      stageLock.current = false
+      setBusy(false)
+    }
   }
 
   const changePriority = async (next: OpsSupportPriority) => {
@@ -457,7 +463,7 @@ export default function OpsSupportV8() {
           {loading && tickets.length === 0 ? (
             <ListState permissionScope="hq" kind="loading" title="チケットを読み込んでいます" />
           ) : listFailed && tickets.length === 0 ? (
-            <ListState permissionScope="hq" kind="error" title="チケットを読み込めませんでした" description={listError || '通信が切れたか、サーバが応えませんでした。'} onRetry={retryList} />
+            <ListState permissionScope="hq" kind="error" title="チケットを読み込めませんでした" description={listError || '通信が切れたか、サーバが応えませんでした。'} onRetry={retryList} retrying={loading} />
           ) : tickets.length === 0 ? (
             <ListState permissionScope="hq" kind="empty" title="チケットがありません" description="統括の管理画面「お問い合わせ」から送られると、ここに新規として並びます。" />
           ) : (
@@ -484,7 +490,7 @@ export default function OpsSupportV8() {
         <section aria-label="内容と返信" className={styles.detail}>
           {!ticket ? (
             detailLoading ? <ListState permissionScope="hq" kind="loading" title="内容を読み込んでいます" /> : detailFailed ? (
-              <ListState permissionScope="hq" kind="error" title="内容を読み込めませんでした" description={detailError || '通信が切れたか、サーバが応えませんでした。'} onRetry={selectedId ? retryDetail : undefined} />
+              <ListState permissionScope="hq" kind="error" title="内容を読み込めませんでした" description={detailError || '通信が切れたか、サーバが応えませんでした。'} onRetry={selectedId ? retryDetail : undefined} retrying={detailLoading} />
             ) : <ListState permissionScope="hq" kind="empty" title="チケットを選んでください" description="左の一覧から開きます。" />
           ) : (
             <>
@@ -497,7 +503,7 @@ export default function OpsSupportV8() {
               <div className={styles.detailTitleRow}><CardHeader size="content" title={<TruncatedText value={`${ticket.ticketLabel} ${ticket.subject}`} />} /></div>
               <div className={styles.detailControls}>
                 <div className={styles.statusWrap}><Button variant="text" data-stage={ticket.stage} className={styles.statusButton} aria-label="状態を変更" aria-expanded={stageOpen} disabled={busy || unknown || access !== 'writer'} title={lock} onClick={() => setStageOpen((value) => !value)}><StatusBadge tone={supportStageTone(ticket.stage)}>{stageLabel(ticket.stage, ticket.stageLabel)}</StatusBadge><span aria-hidden="true">⌄</span></Button>
-                  {stageOpen ? <div className={styles.actionMenu}>{(ticket.stage === 'resolved' || ticket.stage === 'closed' ? [{ value: 'in_progress' as const, label: '対応中に戻す' }] : [{ value: 'resolved' as const, label: '解決する' }, { value: 'closed' as const, label: 'クローズする' }]).map((item) => <Button variant="text" textTone="ink" key={item.value} onClick={() => { setStageOpen(false); void changeStage(item.value) }}>{item.label}</Button>)}</div> : null}
+                  {stageOpen ? <div className={styles.actionMenu}>{(ticket.stage === 'resolved' || ticket.stage === 'closed' ? [{ value: 'in_progress' as const, label: '対応中に戻す' }] : [{ value: 'resolved' as const, label: '解決する' }, { value: 'closed' as const, label: 'クローズする' }]).map((item) => <Button variant="text" textTone="ink" key={item.value} disabled={busy} onClick={() => { setStageOpen(false); return changeStage(item.value) }}>{item.label}</Button>)}</div> : null}
                 </div>
                 <span className={styles.prioritySelect}>
                   <SaveErrorField names={["priority","ticket.priority"]}><Select size="page-size" aria-label="優先度を変える" lockedReason={lock} disabled={unknown} value={ticket.priority} onChange={(value) => void changePriority(value as OpsSupportPriority)} options={PRIORITY_OPTIONS} /></SaveErrorField>

@@ -39,7 +39,7 @@ import InlineEdit from '@/components/shared/inline-edit'
 import { DelayedSkeleton, Skeleton } from '@/components/shared/skeleton'
 import { notifyToast } from '@/components/shared/toast'
 import { withViewTransition } from '@/components/shared/view-transition'
-import { describeApiFailure, permissionDeniedMessage } from '@/components/shared/api-error-message'
+import { describeApiFailureForRole, forbiddenMessageForRole } from '@/components/shared/role-forbidden-message'
 import StepUpPrompt, { isStepUpRequired, type StepUpRequest } from '@/components/step-up-prompt'
 import { MANAGE_REASON, ViewerBand, WEBHOOKS_DESCRIPTION, WebhookBand, WebhookTabs, useWebhookOverview } from './shell'
 import { MIN_SECRET_LENGTH, generateSecret } from './secret'
@@ -153,6 +153,7 @@ export default function WebhooksIncomingV8() {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [detail, setDetail] = useState<DetailType | null>(null)
   const [detailStatus, setDetailStatus] = useState<LoadStatus>('loading')
+  const [detailErrorCause, setDetailErrorCause] = useState<unknown>(null)
   const [detailReloadKey, setDetailReloadKey] = useState(0)
 
   const [unmatched, setUnmatched] = useState<IncomingWebhookUnmatchedItem[]>([])
@@ -262,6 +263,7 @@ export default function WebhooksIncomingV8() {
       return () => { cancelled = true }
     }
     setDetailStatus('loading')
+    setDetailErrorCause(null)
     void api.webhooks.incoming.detail(selectedDetailId, selectedAccountId)
       .then((response) => {
         if (cancelled) return
@@ -272,7 +274,12 @@ export default function WebhooksIncomingV8() {
         setDetail(response.data)
         setDetailStatus('ready')
       })
-      .catch(() => { if (!cancelled) setDetailStatus('error') })
+      .catch((caught: unknown) => {
+        if (!cancelled) {
+          setDetailErrorCause(caught)
+          setDetailStatus('error')
+        }
+      })
     return () => { cancelled = true }
   }, [detailReloadKey, selectedAccountId, selectedDetailId])
 
@@ -374,7 +381,7 @@ export default function WebhooksIncomingV8() {
 
       const forbidden = caught instanceof ApiError && caught.status === 403
       fail(forbidden
-        ? permissionDeniedMessage('store')
+        ? forbiddenMessageForRole(staffRole, 'store', { error: caught })
         : `「${item.name}」は切り替えに失敗しました。状態は変わっていません。時間をおいて、もう一度お試しください。`)
     } finally {
       if (isCurrent()) {
@@ -433,7 +440,7 @@ export default function WebhooksIncomingV8() {
       const forbidden = caught instanceof ApiError && caught.status === 403
       { if (!fieldFailure)
       setDeleteError(forbidden
-        ? permissionDeniedMessage('store')
+        ? forbiddenMessageForRole(staffRole, 'owner', { error: caught })
         : 'この受け取り口を削除できませんでした。状態を読み直してから、もう一度お試しください。') }
     } finally {
       if (accountScopeRef.current === deleteTarget.scope) setDeleting(false)
@@ -487,9 +494,7 @@ export default function WebhooksIncomingV8() {
       }
       if (accountRef.current !== accountId) return
       { if (!fieldFailure)
-      setRotateError(describeApiFailure(caught, 'シークレットの更新', {
-        scope: 'store',
-      })) }
+      setRotateError(describeApiFailureForRole(caught, 'シークレットの更新', staffRole, 'owner')) }
     } finally {
       if (accountScopeRef.current === rotateTarget.scope) setRotating(false)
     }
@@ -553,9 +558,7 @@ export default function WebhooksIncomingV8() {
       if (accountRef.current !== accountId) return
       { if (!fieldFailure)
       setCreateFieldError({
-        form: describeApiFailure(caught, '作成', {
-          scope: 'store',
-        }),
+        form: describeApiFailureForRole(caught, '作成', staffRole, 'store'),
       }) }
     } finally {
       if (accountRef.current === accountId) setCreating(false)
@@ -595,9 +598,7 @@ export default function WebhooksIncomingV8() {
         { if (!fieldFailure)
         setUnmatchedActionError({
           id: item.id,
-          message: describeApiFailure(caught, '確認', {
-            scope: 'store',
-          }),
+          message: describeApiFailureForRole(caught, '確認', staffRole, 'store'),
         }) }
         return
       }
@@ -637,7 +638,7 @@ export default function WebhooksIncomingV8() {
       const fieldFailure = saveErrors.capture(caught)
 
       { if (!fieldFailure)
-      setTestError(describeApiFailure(caught, '試し', { scope: 'store' })) }
+      setTestError(describeApiFailureForRole(caught, '試し', staffRole, 'store')) }
       { if (!fieldFailure)
       setTestResult(null) }
     } finally {
@@ -681,7 +682,7 @@ export default function WebhooksIncomingV8() {
         </div>
       ) : null}
       {incomingStatus === 'error' ? (
-        <ListState kind="error" title="受け取り口を読み込めませんでした" onRetry={() => void reload()} />
+        <ListState kind="error" error={overview.incomingErrorCause} forbiddenDescription={forbiddenMessageForRole(staffRole, 'store', { error: overview.incomingErrorCause })} title="受け取り口を読み込めませんでした" onRetry={() => reload()} />
       ) : null}
       {displayed.map((item) => {
         const isSelected = selected?.id === item.id
@@ -797,7 +798,7 @@ export default function WebhooksIncomingV8() {
           {detailStatus === 'loading' ? (
             <p className={styles.cardNote}>保存されている処理を読み込んでいます。</p>
           ) : detailStatus === 'error' ? (
-            <ListState kind="error" title="届いた後の処理を表示できませんでした" onRetry={() => setDetailReloadKey((key) => key + 1)} />
+            <ListState kind="error" error={detailErrorCause} forbiddenDescription={forbiddenMessageForRole(staffRole, 'store', { error: detailErrorCause })} title="届いた後の処理を表示できませんでした" onRetry={() => setDetailReloadKey((key) => key + 1)} />
           ) : detail && selectedAccountId ? (
               <IncomingActions key={`${selectedAccountId}:${detail.id}:${detail.version}`} detail={detail} accountId={selectedAccountId} readOnly={!canManage} onGuardReady={onActionsGuardReady} onSaved={() => setDetailReloadKey(key => key + 1)}/>
             ) :

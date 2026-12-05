@@ -318,3 +318,41 @@ html:root .barHeader button[class][class][class] { height: auto; }
 .root[data-guide-course-basics] {
   --tpl-guideov-balloon-w: 246px;
 }
+
+@media (min-width: 481px) {
+  .root[data-guide-imported-hours] .stack {
+    flex-flow: row wrap;
+    align-items: flex-start;
+    gap: var(--space-12);
+  }
+
+  .root[data-guide-imported-hours] .balloon {
+    flex: 1 1 calc(var(--tpl-guideov-balloon-w) - 3 * var(--space-20));
+    padding: var(--tpl-guideov-balloon-pad);
+    gap: var(--tpl-guideov-gap-10);
+    box-shadow: var(--shadow-card);
+  }
+
+  .root[data-guide-imported-hours] .bar {
+    flex: 0 1 var(--tpl-guideov-bar-w);
+  }
+}
+
+.root[data-guide-hours-rail] {
+  width: var(--tpl-guideov-balloon-w);
+}
+
+.root[data-guide-hours-rail] .stack {
+  flex-flow: column;
+  align-items: stretch;
+  gap: calc(2 * var(--space-20));
+}
+
+.root[data-guide-hours-rail] .balloon,
+.root[data-guide-hours-rail] .bar {
+  flex: none;
+}
+
+.root[data-guide-hours-rail] .bar {
+  width: var(--tpl-guideov-bar-w);
+}

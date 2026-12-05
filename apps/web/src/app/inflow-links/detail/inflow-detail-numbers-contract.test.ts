@@ -1,42 +1,79 @@
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+// @vitest-environment happy-dom
+import React from 'react'
+import { cleanup, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { emptyValue } from '@/components/shared/empty-value'
+import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 
-const PAGE = readFileSync(join(import.meta.dirname, '../../../v8/inflow-links/detail.tsx'), 'utf8')
-// 削除の窓は 管理画面・V8 の両方で使う共用部品へ移した（中身は同じ）。
-// 削除の窓は詳細の画面（detail/page.tsx）の中にある。古い _components/inflow-delete-dialog.tsx はどこからも描かれないので 2026-10-07 に消した。
-const DIALOG = readFileSync(join(import.meta.dirname, '../../../v8/inflow-links/detail.tsx'), 'utf8')
+vi.hoisted(() => {
+  process.env.NEXT_PUBLIC_API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://worker.test'
+})
 
-/**
- * 管理画面 流入リンク詳細の数字の契約（#514 重大3）。
- *
- * 口から取れない数を定数で書いていた（残り78人・ブロック8人・今月240回・
- * 1人あたり¥1,493・既定名・18人）。取れない数は出さない。未取得は「—」。
- */
-describe("管理画面 流入リンク詳細の数字の契約", () => {
-  it('口から取れない定数を書かない', () => {
-    expect(PAGE).not.toContain('value={78}')
-    expect(PAGE).not.toContain('今月 240回')
-    expect(PAGE).not.toContain('1人あたり ¥1,493')
-    expect(PAGE).not.toContain('体験前フォロー')
-    expect(PAGE).not.toContain("'Instagram'")
-    // R269: 口にマイル付与の欄は無い。設計見本の固定値（#531 で残していた）を
-    // 実動作として出さない。管理画面 の文言固定より使いやすさが勝つ（2026-09-25）。
-    expect(PAGE).not.toContain('マイルを 100 付ける')
-    expect(PAGE).not.toContain('18人います')
-    expect(PAGE).not.toContain('ブロック率 9.3%')
-  })
+const fx = vi.hoisted(() => ({
+  calls: [] as string[],
+  router: { push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() },
+  params: new URLSearchParams('id=er-special'),
+  account: { selectedAccountId: 'account-a', selectedAccount: null, loading: false },
+}))
 
-  it('取れない段は「—」+理由か、設定の有無で言い分ける', () => {
-    expect(PAGE).toContain('割合は集計できません')
-    expect(PAGE).toContain('集計を取得できていません')
-    expect(PAGE).toContain("emptyValue('unknown')")
-    expect(readFileSync(join(import.meta.dirname, '../../../components/shared/empty-value.tsx'), 'utf8')).toContain("unknown: '—'")
-    expect(PAGE).toContain('動きが未設定')
-  })
+vi.mock('next/link', () => ({
+  default: ({ children, href, ...props }: React.ComponentProps<'a'> & { href: string }) =>
+    React.createElement('a', { href, ...props }, children),
+}))
+vi.mock('next/navigation', () => ({
+  useRouter: () => fx.router,
+  usePathname: () => '/inflow-links/detail',
+  useSearchParams: () => fx.params,
+}))
+vi.mock('@/contexts/account-context', () => ({ useAccount: () => fx.account }))
+vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))
+vi.mock('@/lib/staff-role', async (orig) => ({
+  ...(await orig<typeof import('@/lib/staff-role')>()),
+  useStaffRole: () => 'owner',
+}))
 
-  it('記号入り ref でも URL を壊さない', () => {
-    expect(PAGE).toContain('encodeURIComponent(route.refCode)')
-    expect(DIALOG).toContain('encodeURIComponent(redirectTarget.refCode)')
+import InflowLinkDetailPage from './page'
+
+beforeEach(() => {
+  verifiedStaffRole('owner')
+  fx.calls = []
+  const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } })
+  vi.stubGlobal('fetch', vi.fn(async (input: unknown) => {
+    const raw = input instanceof Request ? input.url : String(input)
+    fx.calls.push(raw)
+    const url = new URL(raw.startsWith('http') ? raw : `http://worker.test${raw}`)
+    const route = {
+      id: 'er-special', refCode: 'a+b/c', genre: '店頭', name: '店頭チラシ',
+      poolId: null, tagId: null, scenarioId: null, introTemplateId: null, redirectUrl: null,
+      isActive: true, lineAccountId: 'account-a', createdAt: '2026-09-12T10:00:00+09:00',
+    }
+    if (url.pathname === '/api/entry-routes') return json({ success: true, data: [route] })
+    if (url.pathname === '/api/entry-routes/er-special') return json({ success: true, data: route })
+    if (url.pathname === '/api/entry-routes/er-special/funnel') return json({ success: false, error: 'unavailable' }, 500)
+    if (url.pathname === '/api/entry-routes/er-special/friends') return json({ success: true, data: { items: [], total: 0 } })
+    return json({ success: true, data: [] })
+  }))
+})
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+describe('流入リンク詳細の未取得表示とURLエンコード', () => {
+  it('未取得の集計に定数を埋めず「—」と理由を出し、記号入りrefCodeをURLエンコードする', async () => {
+    expect(emptyValue('unknown')).toBe('—')
+    const { container } = render(React.createElement(InflowLinkDetailPage))
+    await screen.findByText('店頭チラシ')
+
+    for (const banned of ['今月 240回', '1人あたり ¥1,493', '体験前フォロー', 'マイルを 100 付ける', '18人います', 'ブロック率 9.3%']) {
+      expect(container.textContent).not.toContain(banned)
+    }
+    expect(container.textContent).toContain('—')
+    expect(container.textContent).toContain('動きが未設定')
+    const qrLink = container.querySelector('a[href*="/api/qr"]') as HTMLAnchorElement
+    expect(qrLink).not.toBeNull()
+    expect(decodeURIComponent(qrLink.href)).toContain('/r/a%2Bb%2Fc')
+    expect(fx.calls.some((u) => u.includes('/api/analytics/ref/a%2Bb%2Fc'))).toBe(true)
   })
 })

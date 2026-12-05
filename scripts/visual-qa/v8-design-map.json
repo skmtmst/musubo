@@ -1614,7 +1614,7 @@
           "fill:LoginチャネルID=2007654321",
           "fill:Loginチャネルシークレット=abcdefghabcdefgh",
           "次へ",
-          "fill:表示名=然 -NEN- 吉祥寺店",
+          "fill:表示名=見本 吉祥寺店",
           "LINEから取得",
           "タグ",
           "渋谷エリア",
@@ -1666,9 +1666,9 @@
                 },
                 "followerTotal": 1284
               },
-              "displayName": "然 NEN",
+              "displayName": "見本 吉祥寺店",
               "pictureUrl": null,
-              "basicId": "@nen-kichijoji",
+              "basicId": "@example-kichijoji",
               "followerImport": {
                 "capability": "available",
                 "phase": "not_started"
@@ -2845,7 +2845,7 @@
           "リッチビデオ",
           "テンプレートを作る",
           "fill:テンプレート名=新メニュー紹介の動画",
-          "fill:リンク先URL=https://nen-petfood.jp/new-menu"
+          "fill:リンク先URL=https://example.com/new-menu"
         ]
       }
     },
@@ -6496,7 +6496,7 @@
                   {
                     "id": "dash-0",
                     "store_id": "store-sby",
-                    "store_name": "然 渋谷店",
+                    "store_name": "見本 渋谷店",
                     "source": "line",
                     "external_id": null,
                     "customer_name": "見本 115",
@@ -6517,7 +6517,7 @@
                   {
                     "id": "dash-1",
                     "store_id": "store-sby",
-                    "store_name": "然 渋谷店",
+                    "store_name": "見本 渋谷店",
                     "source": "phone",
                     "external_id": null,
                     "customer_name": "見本 183",
@@ -6538,7 +6538,7 @@
                   {
                     "id": "dash-2",
                     "store_id": "store-sby",
-                    "store_name": "然 渋谷店",
+                    "store_name": "見本 渋谷店",
                     "source": "line",
                     "external_id": null,
                     "customer_name": "見本 187（初来店）",
@@ -6559,7 +6559,7 @@
                   {
                     "id": "dash-3",
                     "store_id": "store-sby",
-                    "store_name": "然 渋谷店",
+                    "store_name": "見本 渋谷店",
                     "source": "line",
                     "external_id": null,
                     "customer_name": "見本 166",
@@ -6580,7 +6580,7 @@
                   {
                     "id": "dash-4",
                     "store_id": "store-sby",
-                    "store_name": "然 渋谷店",
+                    "store_name": "見本 渋谷店",
                     "source": "phone",
                     "external_id": null,
                     "customer_name": "見本 108",
@@ -6601,7 +6601,7 @@
                   {
                     "id": "dash-5",
                     "store_id": "store-sby",
-                    "store_name": "然 渋谷店",
+                    "store_name": "見本 渋谷店",
                     "source": "hotpepper",
                     "external_id": null,
                     "customer_name": "見本 160",
@@ -6622,7 +6622,7 @@
                   {
                     "id": "dash-6",
                     "store_id": "store-sby",
-                    "store_name": "然 渋谷店",
+                    "store_name": "見本 渋谷店",
                     "source": "line",
                     "external_id": null,
                     "customer_name": "見本 140",
@@ -7344,8 +7344,8 @@
       "state": {
         "click": [
           "秋の新商品のお知らせを配る",
-          "check:然 -NEN- 本店",
-          "check:然 -NEN- 渋谷店",
+          "check:見本 本店",
+          "check:見本 渋谷店",
           "check:2025年イベント",
           "選んだ3アカウントを確かめる",
           "一括の配布方法：選ぶ",
@@ -7365,7 +7365,7 @@
                 "stores": [
                   {
                     "accountId": "visual-qa-account-prod",
-                    "accountName": "然 -NEN- 本店",
+                    "accountName": "見本 本店",
                     "status": "succeeded",
                     "reason": null,
                     "counts": {
@@ -7377,7 +7377,7 @@
                   },
                   {
                     "accountId": "visual-qa-account-store",
-                    "accountName": "然 -NEN- 渋谷店",
+                    "accountName": "見本 渋谷店",
                     "status": "succeeded",
                     "reason": null,
                     "counts": {
@@ -7414,7 +7414,7 @@
                 "stores": [
                   {
                     "accountId": "visual-qa-account-prod",
-                    "accountName": "然 -NEN- 本店",
+                    "accountName": "見本 本店",
                     "status": "succeeded",
                     "reason": null,
                     "counts": {
@@ -7426,7 +7426,7 @@
                   },
                   {
                     "accountId": "visual-qa-account-store",
-                    "accountName": "然 -NEN- 渋谷店",
+                    "accountName": "見本 渋谷店",
                     "status": "succeeded",
                     "reason": null,
                     "counts": {
@@ -8495,7 +8495,7 @@
                   {
                     "id": "dash-0",
                     "store_id": "store-sby",
-                    "store_name": "然 渋谷店",
+                    "store_name": "見本 渋谷店",
                     "source": "line",
                     "external_id": null,
                     "customer_name": "見本 115",
@@ -8516,7 +8516,7 @@
                   {
                     "id": "dash-1",
                     "store_id": "store-sby",
-                    "store_name": "然 渋谷店",
+                    "store_name": "見本 渋谷店",
                     "source": "phone",
                     "external_id": null,
                     "customer_name": "見本 183",
@@ -8537,7 +8537,7 @@
                   {
                     "id": "dash-2",
                     "store_id": "store-sby",
-                    "store_name": "然 渋谷店",
+                    "store_name": "見本 渋谷店",
                     "source": "line",
                     "external_id": null,
                     "customer_name": "見本 187（初来店）",
@@ -8558,7 +8558,7 @@
                   {
                     "id": "dash-3",
                     "store_id": "store-sby",
-                    "store_name": "然 渋谷店",
+                    "store_name": "見本 渋谷店",
                     "source": "line",
                     "external_id": null,
                     "customer_name": "見本 166",
@@ -8579,7 +8579,7 @@
                   {
                     "id": "dash-4",
                     "store_id": "store-sby",
-                    "store_name": "然 渋谷店",
+                    "store_name": "見本 渋谷店",
                     "source": "phone",
                     "external_id": null,
                     "customer_name": "見本 108",
@@ -8600,7 +8600,7 @@
                   {
                     "id": "dash-5",
                     "store_id": "store-sby",
-                    "store_name": "然 渋谷店",
+                    "store_name": "見本 渋谷店",
                     "source": "hotpepper",
                     "external_id": null,
                     "customer_name": "見本 160",
@@ -8621,7 +8621,7 @@
                   {
                     "id": "dash-6",
                     "store_id": "store-sby",
-                    "store_name": "然 渋谷店",
+                    "store_name": "見本 渋谷店",
                     "source": "line",
                     "external_id": null,
                     "customer_name": "見本 140",

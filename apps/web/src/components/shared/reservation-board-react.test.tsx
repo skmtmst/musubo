@@ -143,4 +143,10 @@ describe('操作が1行の台帳の［印の見方］',()=>{
   expect(helps).toHaveLength(1)
   expect(inRow).toBe(true)
  })
+ it('座席表で小さい卓を選ぶと、タッチでも分かる選択中の卓と人数を表示する',()=>{
+  const smallFloor={id:'f1',storeId:'s1',name:'1階',width:660,height:420,version:1,outline:[],fixtures:[],tables:[{id:'c1',x:500,y:140,width:36,height:36,rotation:0,shape:'circle' as const}]}
+  render(<ReservationBoard axis="floor" floor={smallFloor} entries={[]} resources={[{id:'c1',label:'C1',capacity:1,active:true}]} dates={['2027-02-01']} onOpen={()=>{}}/>)
+  fireEvent.click(screen.getByRole('button',{name:'C1・1人卓'}))
+  expect(screen.getByRole('status').textContent).toBe('選択中の卓：C1・1人卓')
+ })
 })

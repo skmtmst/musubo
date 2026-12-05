@@ -13,6 +13,7 @@
 
 import { Clock } from 'lucide-react'
 import LinePreview from '@/components/shared/line-preview'
+import { fillPreviewSample } from '@/components/shared/preview-sample'
 import StickerPreview from '@/components/shared/sticker-preview'
 import Notice from '@/components/shared/notice'
 import styles from './step-preview.module.css'
@@ -256,7 +257,7 @@ export default function StepPreview({
       {/* トーク画面に近い形。実物と同じ見た目にはしない（別物と分かるように）。 */}
       <div className="bg-canvas-sunken rounded-card mt-3 space-y-2 p-3">
         {/* 届く日時の帯（設計 h=26 r=full 11/600 アイコン13）。 */}
-        <p className="flex justify-center">
+        <p className="text-micro flex justify-center">
           <span className={`${styles.band} bg-accent-soft text-accent-deep rounded-pill flex items-center gap-1 px-2.5 text-micro font-semibold`}>
             <Clock aria-hidden size={16} strokeWidth={1.8} />
             {timeMissing ? '時刻が未入力です' : `${words}・${formatJst(at)}`}
@@ -282,10 +283,10 @@ export default function StepPreview({
           )
         ) : kind === 'question' && question ? (
           <>
-            {question.intro?.trim() ? <Bubble>{question.intro}</Bubble> : null}
+            {question.intro?.trim() ? <Bubble>{fillPreviewSample(question.intro).text}</Bubble> : null}
             <Bubble>
               <span className="text-ink block text-label font-medium">
-                {question.text.trim() || '（質問文がまだ空です）'}
+                {question.text.trim() ? fillPreviewSample(question.text.trim()).text : '（質問文がまだ空です）'}
               </span>
               <span className="mt-2 block space-y-1.5">
                 {question.choices.map((choice, i) => (
@@ -297,7 +298,7 @@ export default function StepPreview({
                         : 'border-hairline text-ink-secondary border'
                     }`}
                   >
-                    {choice.label.trim() || `選択肢${i + 1}`}
+                    {choice.label.trim() ? fillPreviewSample(choice.label.trim()).text : `選択肢${i + 1}`}
                   </span>
                 ))}
               </span>

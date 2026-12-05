@@ -24,9 +24,8 @@ import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/
 import { TextField as SharedTextField } from '@/components/shared/text-field'
 
 /*
- * 紹介を止める・アーカイブの確かめ（AffiliateArchiveDialog）と、1人ぶんの支払いの確定
- * （AffiliatePaymentConfirmDialog）。app/affiliates/action-dialogs.tsx から写した
- * （src/v8 は @/app を import できない）。行き先は新しい画面の住所に直した。
+ * 紹介を止める・アーカイブの確認（AffiliateArchiveDialog）と、1人分の支払い確定
+ * （AffiliatePaymentConfirmDialog）ダイアログ。
  */
 
 type LoadPhase = 'loading' | 'ready' | 'empty' | 'error'
@@ -156,9 +155,8 @@ export function AffiliateArchiveDialog({
           <Notice tone="warn" role="alert" heading={<> <h3>アーカイブすると、次の3つが変わります</h3> </>}>
 
             {/*
-              R291: 「ここを開く」は確認中の紹介者の明細へ飛ぶ。案件一覧や
-              成果地点の設定へ迷い込ませない。承認待ちは成果承認タブをこの
-              紹介者で絞ったもの、リンクはこの紹介者の内訳（リンク一覧）を開く。
+              「ここを開く」は確認中の紹介者の明細へ飛ぶ（承認待ちはこの紹介者で絞った成果承認タブ、
+              リンクはこの紹介者の内訳を開く）。
             */}
             <dl className="mt-2 divide-y divide-hairline text-sm">
               <div className="flex items-center gap-3 py-2"><div className="min-w-0 flex-1"><dt className="text-xs font-semibold">発行ずみの紹介リンク</dt><dd className="text-ink mt-0.5 font-semibold">{formatNumber(impact.activeLinks)}本</dd></div><Button variant="danger-outline" size="compact" href={`/affiliates?affiliate=${encodeURIComponent(target?.id ?? '')}`}>ここを開く</Button></div>
@@ -238,10 +236,8 @@ export function AffiliatePaymentConfirmDialog({
   // 確定の実行中は×と同じくEscapeでも閉じない。共通の約束（初期フォーカス・
   // Tabの循環・起点へのフォーカス復帰・背面スクロール停止）もそろえる。
   /*
-    NEXT-23: 振込先の登録・修正は本人が自分のLINEから行うので、運用者に
-    できるのは本人への依頼だけ。依頼の手段（LINEの友だち・連絡先）は
-    紹介者の情報から読む。読めなかったときは null のままにし、
-    押しても何も起きないボタンは置かない。
+    振込先の登録・修正は本人が自分のLINEから行うため、運用者側からは本人への依頼導線のみ提供する。
+    依頼手段（LINE友だち・メール）が取得できないときは null のままにし、動作しないボタンは置かない。
   */
   const [contact, setContact] = useState<{ friendId: string | null; email: string | null } | null>(null)
 
@@ -406,9 +402,8 @@ export function AffiliatePaymentConfirmDialog({
             </table>
           </div>
           {/*
-            NEXT-23: 固定の「却下2件／¥0」の行は消す。このプレビューの口は
-            認めた成果だけを返し、却下・保留中の件数は返さない。取れない数を
-            作り物で足さず、内訳の範囲だけを言葉で示す。
+            プレビューAPIは承認済み成果のみを返し却下・保留件数は含まないため、
+            取得できない件数は推測で出さず、内訳の対象範囲を文章で説明する。
           */}
           <p className="text-ink-faint text-xs">
             この内訳には、認めて保留期間を過ぎた成果だけが入っています。却下した成果と保留期間中の成果は含まれません。
@@ -417,7 +412,7 @@ export function AffiliatePaymentConfirmDialog({
           <div className="flex items-center gap-3 rounded-control border border-hairline bg-canvas-sunken px-4 py-3 text-sm">
             <Landmark size={20} className="shrink-0 text-ink-faint" aria-hidden="true" />
             <div className="min-w-0 flex-1">
-              <p className="font-semibold text-ink">振込先　{settlement?.bankProfileRegistered ? '登録済み' : '登録されていません'}</p>
+              <p className="text-sm font-semibold text-ink">振込先　{settlement?.bankProfileRegistered ? '登録済み' : '登録されていません'}</p>
               <p className="mt-0.5 text-xs text-ink-faint">
                 口座番号は本人だけに表示します。登録と修正は、本人が自分のLINEから行います。
               </p>
@@ -448,10 +443,8 @@ export function AffiliatePaymentConfirmDialog({
           </div>
           <Notice tone="warn" message="確定したあとに成果を却下しても、この支払いからは外れません。次の未確定期間へマイナス調整として残します。" />
           {/*
-            NEXT-22: 明細の作成とLINE通知は `createStatement` 1本の処理で、
-            別々に止められない。連動する2つのチェックを、実際の動作どおり
-            1つのチェックへまとめる。飾りのチェックマークは実状態に連動させる
-            （OFFなのにONに見える見た目を残さない）。
+            明細の作成とLINE通知は createStatement の単一処理で同時に実行されるため、
+            実際の動作に合わせて1つのチェックボックスにまとめている。
           */}
           <div className="space-y-2">
             <SaveErrorField names={["issueStatement","issue_statement"]}><Checkbox

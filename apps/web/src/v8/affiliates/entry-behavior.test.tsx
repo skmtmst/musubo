@@ -4,16 +4,8 @@ import { getPageAction } from '@/test-utils/page-action'
 // @vitest-environment happy-dom
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 /*
- * 成果とアフィリエイトの動きの試験を、今の入口（app/affiliates/page.tsx・new/page.tsx）から通す。
- *
- * 以前の試験（app/affiliates/affiliate-permissions.test.tsx・new/create-v8-design.test.tsx・
- * new/affiliate-create-behavior.test.ts）は、入口から読まれていない旧い写し
- * （app/affiliates/affiliates-v8.tsx・new-affiliate-v8.tsx）を見ていた。写しが緑でも、
- * 実際に出る src/v8/affiliates の画面は何も守られていなかった。ここへ移す。
- *
- * 守る動き：権限（確かめる前・閲覧のみは変えられない／管理者だけ変えられる）・保存・
- * 失敗（紹介コードの重なり・HTTP の失敗で入力を残す）・発行したリンクだけを出す・
- * 割合 0% を空欄と分けて送る・友だち候補を 20 件ずつ読む。
+ * 成果とアフィリエイトの実入口（app/affiliates/page.tsx・new/page.tsx）から
+ * 権限・保存・失敗時の入力保持・紹介リンク表示・0%指定・友だち候補のページングを確かめる。
  */
 import React from 'react'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -132,7 +124,7 @@ describe('権限（今の入口 /affiliates）', () => {
   })
 })
 
-describe('承認待ちの読み込み（WEB003）', () => {
+describe('承認待ちの読み込みの重複抑止', () => {
   it('タブの件数とアフィリエイターの一覧が同時に開いても、承認待ちの全件読みは1本にまとまる', async () => {
     fixture.role = verifiedStaffRole('owner')
     render(<AffiliatesPage />)
@@ -269,7 +261,7 @@ describe('アフィリエイターを作る（今の入口 /affiliates/new）', 
     expect(create).toHaveBeenCalledTimes(1)
   })
 
-  it('WEB208 報酬なしを保存時に明示する', async () => {
+  it('報酬なしを選択して保存するとき rewardMode を明示して送る', async () => {
     render(<NewAffiliatePage />)
     fillName('計測だけ')
     fillCode('measure2026')
@@ -319,7 +311,7 @@ describe('アフィリエイターを作る（今の入口 /affiliates/new）', 
     expect(push).not.toHaveBeenCalled()
   })
 
-  it('登録前はコピーを出さず、発行された紹介リンクだけをコピーできる', async () => {
+  it('登録が完了するまでコピーを出さず、発行された紹介リンクだけをコピーできる', async () => {
     create.mockResolvedValue({ success: true, data: { id: 'a1', isActive: true }, link: { url: 'https://example.com/r/issued', refCode: 'issued' } })
     render(<NewAffiliatePage />)
     expect(screen.queryByRole('button', { name: /リンクをコピー/ })).toBeNull()

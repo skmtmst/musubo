@@ -371,7 +371,7 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
           inventory_closed: 'この日は休業日です。営業時間を確認してから、配分を変更してください。',
           line_account_not_connected: 'LINEアカウントの接続を確認してください。入力した配分は残っています。',
         }
-        setAllocationError((errorCode && messages[errorCode])
+        setAllocationError((errorCode && Object.prototype.hasOwnProperty.call(messages, errorCode) && messages[errorCode])
           || '配分を保存できませんでした。入力内容は残っています。もう一度お試しください。')
         throw new QuietError('allocation')
       }
@@ -629,7 +629,7 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
                               /></SaveErrorField>
                             </span>
                           </> : (
-                            <span aria-label={`${name}曜日 ${index + 1}つ目の時間帯`}>{`${period.opensAt}〜${period.closesAt}`}</span>
+                            <span className="text-body" aria-label={`${name}曜日 ${index + 1}つ目の時間帯`}>{`${period.opensAt}〜${period.closesAt}`}</span>
                           )}
                           <IconButton lockedReason={lockedReason} disabled={!canEdit} variant="plain" size="row" aria-label={`${name}曜日の${index + 1}つ目の時間帯を外す`} onClick={() => setDay(weekday, day.periods.filter((_, i) => i !== index))}>
                               <X size={16} aria-hidden="true" />

@@ -90,7 +90,7 @@ describe('重複検出の言葉', () => {
     expect(STATUS_FILTERS.map((filter) => filter.value)).toEqual(['', 'pending', 'deferred', 'linked', 'different'])
   })
 
-  it('見直した時刻は日本時間の M/D HH:mm', () => {
+  it('最終検出時刻は日本時間の M/D HH:mm で整形する', () => {
     expect(slashDateTime('2026-08-30T10:00:00.000Z')).toBe('08/30 19:00')
   })
 })

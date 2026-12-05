@@ -124,7 +124,7 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
   const bookingStaffAccount = useRef(selectedAccountId)
   const [referencesError,setReferencesError]=useState(false)
   const savedSnapshot = useRef<string | null>(null)
-  /** 読み込んだ時点の編集の版(#723)。読み込みと保存成功のときだけ入れ替える。 */
+  /** 読み込んだ時点の編集版番号。読み込みと保存成功のときだけ更新する。 */
   const [contentRevision, setContentRevision] = useState<number | null>(null)
   /* 保存の直前に読む版。自動保存のあと描き直す前に手の保存が走っても、新しい版で送る。 */
   const contentRevisionRef = useRef<number | null>(null)
@@ -357,6 +357,7 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
   }, [selectedAccountId, bookingMenusAttempt])
 
   const currentBookingMenus = bookingMenusRead?.accountId === selectedAccountId ? bookingMenusRead : null
+  const bookingMenusStatus: 'loading' | 'ready' | 'error' | undefined = host ? undefined : currentBookingMenus?.status ?? (selectedAccountId ? 'loading' : undefined)
   const visibleRefs = host ? refs : { ...refs, bookingMenus: currentBookingMenus?.status === 'ready' ? currentBookingMenus.items : [] }
 
   useEffect(() => {
@@ -1033,6 +1034,8 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
             page={page}
             blocks={blocks}
             refs={visibleRefs}
+            bookingMenusStatus={bookingMenusStatus}
+            onRetryBookingMenus={host ? undefined : () => setBookingMenusAttempt((value) => value + 1)}
             bookingStaffErrors={bookingStaffErrors}
             onRetryBookingStaff={(menuId) => setBookingStaffErrors((prev) => { const next = { ...prev }; delete next[menuId]; return next })}
             selectedBlockId={selectedBlockId}

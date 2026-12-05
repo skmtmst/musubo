@@ -169,7 +169,7 @@ function InflowCreate() {
     // 候補はアカウントごとに違う。切替後に古い候補のまま保存しないよう取り直す（入力は残す）。
   }, [selectedAccountId,candidatesRetry])
 
-  /* 新しい候補にない選択は外し、外したときだけ帯で知らせる。 */
+  /* 新しい候補にない選択は解除し、解除したときだけ帯で知らせる。 */
   useEffect(() => {
     const tagIds = new Set(tags.map((tag) => tag.id))
     const scenarioIds = new Set(scenarios.map((scenario) => scenario.id))

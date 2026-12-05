@@ -225,6 +225,7 @@
   align-items: center;
   gap: var(--tpl-rt-chip-row-gap);
   margin: 0;
+  font-size: var(--text-caption);
 }
 
 .reviewMetaName {
@@ -370,7 +371,7 @@
   width: var(--tpl-slot-w-compact);
 }
 
-/* ★V8-B `U1X7T2`（2026-10-07 承認）Instagram 同時投稿の区画 */
+/* Instagram 同時投稿の区画 */
 .igBand {
   display: flex;
   flex-direction: column;

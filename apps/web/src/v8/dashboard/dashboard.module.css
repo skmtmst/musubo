@@ -40,7 +40,7 @@
 .item { margin: 0; color: var(--color-ink-secondary); font-size: var(--text-caption); line-height: var(--tpl-db-caption-lh); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .strong, .faintStrong { color: var(--color-ink); font-size: var(--polish-text-body); font-weight: 600; line-height: var(--tpl-db-text-lh); white-space: nowrap; }
 .faintStrong { color: var(--color-ink-faint); }
-.alertHead { display: flex; align-items: center; gap: var(--tpl-db-row-gap); margin: 0; }
+.alertHead { display: flex; align-items: center; gap: var(--tpl-db-row-gap); margin: 0; font-size: var(--text-caption); }
 .inlineButton {
   margin-left: var(--tpl-db-row-gap); padding: 0; border: 0; background: transparent; cursor: pointer;
   color: var(--color-action); font: inherit; font-weight: 500;
@@ -72,13 +72,13 @@ a.kv:hover .kvKey { text-decoration: underline; }
 .kvFaint .kvValue { color: var(--color-ink-faint); }
 /* 値の左に差の札を並べる（札は値の太さ・色を引き継がない）。 */
 .kvDelta { display: inline-flex; align-items: center; gap: var(--tpl-db-kv-gap); }
-/* 行の右に小さな操作（接続状態の「確かめる」）。 */
-.kvWithAction { display: flex; align-items: center; gap: var(--tpl-db-kv-gap); min-width: 0; }
-.kvWithAction > .kv { flex: 1; min-width: 0; }
-.inlineAction { flex-shrink: 0; padding: 0; border: 0; background: transparent; cursor: pointer; color: var(--color-action); font-size: var(--text-caption); font-weight: 500; line-height: var(--tpl-db-caption-lh); white-space: nowrap; }
+/* 行の右に小さな操作（接続状態の「確かめる」）。1行に収まらない幅ではラベルを切らず操作だけ次の行の右端へ送る。 */
+.kvWithAction { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tpl-db-kv-gap); min-width: 0; }
+.kvWithAction > .kv { flex: 1 0 auto; max-width: 100%; min-width: 0; }
+.inlineAction { margin-left: auto; flex-shrink: 0; padding: 0; border: 0; background: transparent; cursor: pointer; color: var(--color-action); font-size: var(--text-caption); font-weight: 500; line-height: var(--tpl-db-caption-lh); white-space: nowrap; }
 .inlineAction:hover { text-decoration: underline; }
 .inlineAction:disabled { cursor: not-allowed; text-decoration: none; }
-.quota { display: flex; align-items: flex-end; gap: var(--tpl-db-quota-gap); margin: 0; white-space: nowrap; }
+.quota { display: flex; align-items: flex-end; gap: var(--tpl-db-quota-gap); margin: 0; font-size: var(--text-caption); white-space: nowrap; }
 .quotaPre { color: var(--color-ink-secondary); font-size: var(--text-caption); line-height: var(--tpl-db-caption-lh); }
 /* 数字は絵と同じ比例幅（右の列の等幅の数字を受けない）。 */
 .quotaNum { color: var(--color-ink); font-family: var(--font-inter), Inter, sans-serif; font-size: var(--tpl-db-quota-size); font-weight: 600; line-height: var(--tpl-db-quota-lh); letter-spacing: var(--tpl-db-num-ls); }
@@ -126,7 +126,7 @@ a.kv:hover .kvKey { text-decoration: underline; }
 a.planTitle:hover { text-decoration: underline; }
 .planKind { overflow: hidden; color: var(--color-ink-faint); font-size: var(--text-micro); line-height: var(--tpl-db-small-lh); white-space: nowrap; text-overflow: ellipsis; }
 .planTime { flex-shrink: 0; color: var(--color-ink-secondary); font-size: var(--text-caption); line-height: var(--tpl-db-caption-lh); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.figure { display: flex; align-items: flex-end; gap: var(--tpl-db-tag-gap); margin: 0; white-space: nowrap; }
+.figure { display: flex; align-items: flex-end; gap: var(--tpl-db-tag-gap); margin: 0; font-size: var(--text-label); white-space: nowrap; }
 .bigNum { color: var(--color-ink); font-family: var(--font-inter), Inter, sans-serif; font-size: var(--tpl-db-num-size); font-weight: 600; line-height: var(--tpl-db-num-lh); letter-spacing: var(--tpl-db-num-ls); }
 .midNum { color: var(--color-ink); font-family: var(--font-inter), Inter, sans-serif; font-size: var(--tpl-db-fig-size); font-weight: 600; line-height: var(--tpl-db-fig-glyph-lh); padding-bottom: calc(var(--tpl-db-fig-lh) - var(--tpl-db-fig-glyph-lh)); }
 .unit { color: var(--color-ink-secondary); font-size: var(--text-label); line-height: var(--tpl-db-text-lh); }

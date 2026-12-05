@@ -1,12 +1,12 @@
 /*
- * 友だち情報欄の作る・編集で使う、画面の外の決まり（src/v8 は古い画面ファイルを import できないので写した）。
- * - storedDefaultLabels / sameLabels：app/tags/fields/default-labels.ts（R182）
- * - isSameFieldContent：app/tags/fields/edit/field-edit-conflict.ts（R517）
+ * 友だち情報欄の作る・編集で使う、画面の外の決まり（src/v8 は古い画面ファイルを import できないため同等の判定を持つ。元を変えるときは両方を揃える）。
+ * - storedDefaultLabels / sameLabels：app/tags/fields/default-labels.ts と揃える
+ * - isSameFieldContent：app/tags/fields/edit/field-edit-conflict.ts と揃える
  */
 import type { FriendField } from '@line-crm/shared'
 
 /*
- * R182: 保存済みの既定値はID（複数選択はIDの配列のJSON）で入っている。
+ * 保存済みの既定値はID（複数選択はIDの配列のJSON）で入っている。
  * 画面は選択肢名で持つため、読み込み時と同じ戻し方で「保存済みの
  * 選択肢名」を作り、未保存の判定に使う。IDのまま比べると、単一選択は
  * 開いた瞬間に未保存扱いになり、複数選択は変えても未保存にならない。
@@ -50,7 +50,7 @@ export interface SentFieldContent {
 }
 
 /**
- * R517: 送った内容と最新の保存内容が同じか。
+ * 送った内容と最新の保存内容が同じか。
  *
  * 同じなら、応答を失った1回目の保存が成功している（再試行の409は
  * 自分の保存との衝突）。違うなら、ほかの担当者が変えている。

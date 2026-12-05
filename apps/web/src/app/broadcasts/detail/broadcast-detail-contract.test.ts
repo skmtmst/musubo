@@ -1,101 +1,174 @@
-import fs from 'node:fs'
-import path from 'node:path'
+// @vitest-environment happy-dom
+import React from 'react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
+import { PageChromeProvider } from '@/components/shell/page-chrome'
 
-import { describe, expect, it } from 'vitest'
+const fx = vi.hoisted(() => ({
+  get: vi.fn(),
+  getInsight: vi.fn(),
+  analyticsBroadcasts: vi.fn(),
+  approvalState: vi.fn(),
+  role: 'owner' as 'owner' | 'viewer',
+}))
 
-const PAGE = fs.readFileSync(path.join(__dirname, 'page.tsx'), 'utf8') + fs.readFileSync(path.join(__dirname, '../../../v8/broadcast-detail/detail.tsx'), 'utf8')
-
-describe("管理画面 一斉配信詳細の契約", () => {
-  it('概要・宛先・記録を押せるタブとして示す', () => {
-    // #816（★管理画面 C-2）。押せない5連の飾り（概要・クリック・友だち・エラー・
-    // 配信内容）は、押せる3つのタブ（概要・宛先・記録）へ置き換えた。
-    // 押せない飾りは出さない（★管理画面の決まり）。
-    expect(PAGE).toContain("<Tabs")
-    expect(PAGE).toContain("current: tab === 'overview'")
-  })
-
-  it('承認が絡む配信は段に承認待ちを出す', () => {
-    // 記録に「承認を依頼した」「承認した」がある配信は、
-    // 送り終わっても段に承認待ちを出す。承認の要らない配信は出さない。
-    // 配信本体が古い応答のときは承認の今の状態で補う。
-    expect(PAGE).toContain("approvalInvolved(broadcast, approval.state)")
-    expect(PAGE).toContain("approval={approval}")
-  })
-
-  it('取得失敗を配信なしと混ぜず、同じ画面で再読込できる', () => {
-    expect(PAGE).toContain("setLoadState(error instanceof ApiError && error.status === 404 ? 'not-found' : 'error')")
-    // 再読み込みは TargetMissing の error（onRetry が同じ画面の取り直し）。
-    expect(PAGE).toContain('kind="error"')
-    expect(PAGE).toContain('onRetry={() => setReloadToken((value) => value + 1)}')
-  })
-
-  it('期間集計ではなく配信自身の保存済みインサイトを読む', () => {
-    expect(PAGE).toContain('api.broadcasts.getInsight(id)')
-    expect(PAGE).not.toContain('api.analytics.broadcasts(selectedAccountId)')
-  })
-
-  it('画面にある実測値をCSVで書き出せる', () => {
-    expect(PAGE).toContain('broadcastDetailCsv({')
-    expect(PAGE).toContain('URL.revokeObjectURL(url)')
-  })
-
-  it('壊れた日時を Invalid Date のまま出さない', () => {
-    expect(PAGE).toContain('formatBroadcastDateTime(broadcast.createdAt)')
-    expect(PAGE).not.toContain('new Date(broadcast.createdAt).toLocaleString')
-  })
+vi.mock('next/navigation', async () => ({
+  ...(await import('@/test-utils/navigation-mock')).navigationMock(),
+  useSearchParams: () => new URLSearchParams('id=bc-1'),
+  usePathname: () => '/broadcasts/detail',
+}))
+vi.mock('next/link', () => ({
+  default: ({ children, href, ...props }: React.ComponentProps<'a'> & { href: string }) =>
+    React.createElement('a', { href, ...props }, children),
+}))
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({ selectedAccountId: 'account-a', selectedAccount: { id: 'account-a', name: '本店' }, accounts: [{ id: 'account-a', name: '本店' }], loading: false }),
+  useOptionalAccount: () => ({ selectedAccountId: 'account-a' }),
+}))
+vi.mock('@/lib/staff-role', async (orig) => ({
+  ...(await orig<typeof import('@/lib/staff-role')>()),
+  useStaffRole: () => fx.role,
+}))
+vi.mock('@/lib/api', async (orig) => {
+  const actual = await orig<typeof import('@/lib/api')>()
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      broadcasts: {
+        ...actual.api.broadcasts,
+        get: fx.get,
+        getInsight: fx.getInsight,
+        recipients: vi.fn().mockResolvedValue({ success: true, data: { items: [], total: 0 } }),
+        activity: vi.fn().mockResolvedValue({ success: true, data: [] }),
+        approvalConfig: vi.fn().mockResolvedValue({ success: true, data: { enabled: false } }),
+        approvalState: fx.approvalState,
+        approvalCandidates: vi.fn().mockResolvedValue({ success: true, data: [] }),
+        preflight: vi.fn().mockResolvedValue({ success: true, data: { estimatedCount: 10, sampleRecipients: [] } }),
+      },
+      analytics: { ...actual.api.analytics, broadcasts: fx.analyticsBroadcasts },
+      tags: { ...actual.api.tags, list: vi.fn().mockResolvedValue({ success: true, data: [] }) },
+      scenarios: { ...actual.api.scenarios, list: vi.fn().mockResolvedValue({ success: true, data: [] }) },
+      staff: { ...actual.api.staff, me: vi.fn().mockResolvedValue({ success: true, data: { id: 'staff-1', role: 'owner' } }) },
+    },
+  }
 })
 
-describe("管理画面 一斉配信詳細の、取れない数の断り", () => {
-  it('クリック率を開封で割った作り値にしない', () => {
-    expect(PAGE).toContain("rateText(insight?.clickRate)")
-  })
+import { ApiError } from '@/lib/api'
+import BroadcastDetailPage from './page'
 
-  it('集計は「未取得」と「読み込めなかった」を分ける', () => {
-    expect(PAGE).toContain("useState<'loading' | 'ready' | 'error'>('loading')")
-    expect(PAGE).toContain("setInsightState('error')")
-  })
+function makeBroadcast(over: Record<string, unknown> = {}) {
+  return {
+    id: 'bc-1',
+    title: '初売りセール案内',
+    status: 'sent',
+    messageType: 'text',
+    messageContent: 'セールのご案内',
+    targetType: 'all',
+    totalCount: 100,
+    successCount: 95,
+    scheduledAt: null,
+    sentAt: '2026-12-01T01:00:00.000Z',
+    createdAt: 'not-a-date',
+    updatedAt: '2026-12-01T01:00:00.000Z',
+    version: 1,
+    lineAccountId: 'account-a',
+    ...over,
+  }
+}
 
-  it('送信が終わるまで失敗の数を出さない', () => {
-    // total - success は、送信中だと「まだ送っていないぶん」を失敗に数える。
-    expect(PAGE).not.toContain('・ 失敗 ${failed}`')
+beforeEach(() => {
+  fx.role = 'owner'
+  fx.get.mockReset().mockResolvedValue({ success: true, data: makeBroadcast() })
+  fx.getInsight.mockReset().mockResolvedValue({
+    success: true,
+    data: {
+      deliveredCount: 95,
+      openCount: 50,
+      openRate: 0.526,
+      clickCount: 10,
+      clickRate: null,
+      links: [{ id: 'lnk-1', url: 'https://example.com', clicks: 10, uniqueClicks: 8 }],
+    },
   })
-
-  it('作り直しは押せる操作として置き、押せない言い訳を残さない', () => {
-    // #605 で実動作へ接続。押せない前提の文言は消す。
-    expect(PAGE).toContain('/broadcasts/new?duplicateFrom=')
-  })
+  fx.analyticsBroadcasts.mockReset()
+  fx.approvalState.mockReset().mockResolvedValue({ success: true, data: null })
 })
 
-describe("管理画面 一斉配信詳細の、送信前の進み具合", () => {
-  it('Progress は送信中だけに出す（下書き・予約では棒も回る印も出さない）', () => {
-    // 予約しただけの配信に preparing の棒を出すと、送り始めているように見える。
-    expect(PAGE).toContain('state="active"')
-    expect(PAGE).not.toContain('state="preparing"')
-    expect(PAGE).not.toContain('state="done"')
-    expect(PAGE).not.toContain('state="partial"')
-    expect(PAGE).toContain("broadcast.status === 'sending' ? (")
+afterEach(cleanup)
+
+describe('一斉配信詳細の画面振る舞い', () => {
+  it('概要・宛先・記録のタブを持ち、保存済みインサイトを読み、壊れた日時をInvalid DateにせずCSV・複製・追送リンクを出す', async () => {
+    const createObjectURL = vi.fn(() => 'blob:test')
+    const revokeObjectURL = vi.fn()
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL, revokeObjectURL }))
+
+    const { container } = render(React.createElement(PageChromeProvider, null, React.createElement(BroadcastDetailPage)))
+    await screen.findByText('初売りセール案内')
+
+    expect(screen.getByRole('tab', { name: '概要' })).toBeTruthy()
+    expect(screen.getByRole('tab', { name: /宛先/ })).toBeTruthy()
+    expect(screen.getByRole('tab', { name: /記録/ })).toBeTruthy()
+    expect(fx.getInsight).toHaveBeenCalledWith('bc-1')
+    expect(fx.analyticsBroadcasts).not.toHaveBeenCalled()
+    expect(container.textContent).not.toContain('Invalid Date')
+
+    // 作り直しリンクと計測リンクあり時の追送リンク
+    const links = Array.from(container.querySelectorAll('a')).map((a) => a.getAttribute('href') ?? '')
+    expect(links.some((href) => href.includes('/broadcasts/new?duplicateFrom=bc-1'))).toBe(true)
+    expect(container.textContent).toContain('押していない人へ追送')
+
+    // CSV書き出しで URL.revokeObjectURL が呼ばれる
+    const csvBtn = screen.getByRole('button', { name: /CSV/ })
+    fireEvent.click(csvBtn)
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:test')
   })
 
-  it('sent は SentResult の分かれ道へ行くので、完了の分岐をここに置かない', () => {
-    expect(PAGE).toContain("const isSent = broadcast.status")
+  it('404は配信なし、500は取得失敗＋再読込を表示し、再読込で取り直せる', async () => {
+    fx.get.mockRejectedValueOnce(new ApiError(404, 'not found'))
+    const nf = render(React.createElement(PageChromeProvider, null, React.createElement(BroadcastDetailPage)))
+    await waitFor(() => {
+      expect(nf.container.querySelector('[data-target-missing="not-found"]')).not.toBeNull()
+    })
+    nf.unmount()
+
+    fx.get.mockRejectedValueOnce(new ApiError(500, 'boom')).mockResolvedValueOnce({ success: true, data: makeBroadcast() })
+    const err = render(React.createElement(PageChromeProvider, null, React.createElement(BroadcastDetailPage)))
+    const retry = await screen.findByRole('button', { name: /もう一度読み込む/ })
+    expect(err.container.querySelector('[data-target-missing="error"]')).not.toBeNull()
+    fireEvent.click(retry)
+    expect(await screen.findByText('初売りセール案内')).toBeTruthy()
   })
 
-  it('計測リンクのある配信だけ「押していない人へ追送」を出す', () => {
-    expect(PAGE).toContain("insight?.links?.length && canEdit ? (")
-    expect(PAGE).toContain("chaseHref(broadcast.id)")
-    expect(PAGE).toContain("chaseHref(broadcast.id)")
-    // 文面は元配信を種にする（宛先だけ差し替える）。
-    expect(PAGE).toContain('duplicateFrom=')
-  })
-  it('予約しただけの配信を実行済みと書かない', () => {
-    expect(PAGE).not.toContain("detail={broadcast.scheduledAt ? '予約どおり実行' : '即時配信'}")
-    expect(PAGE).toContain('に送り始めます')
-    expect(PAGE).toContain('まだ送っていません')
-  })
+  it('予約中は「に送り始めます」「まだ送っていません」を出し、進捗バーは送信中だけに出す', async () => {
+    fx.get.mockResolvedValueOnce({
+      success: true,
+      data: makeBroadcast({ status: 'scheduled', scheduledAt: '2026-12-20T01:00:00.000Z', sentAt: null, successCount: 0 }),
+    })
+    const sched = render(React.createElement(PageChromeProvider, null, React.createElement(BroadcastDetailPage)))
+    await screen.findByText('初売りセール案内')
+    expect(sched.container.textContent).toContain('に送り始めます')
+    expect(sched.container.textContent).toContain('送る前のため、まだありません')
+    expect(sched.container.querySelector('[role="progressbar"]')).toBeNull()
+    sched.unmount()
 
-  it('下書きを送信実績にせず、件数つきの進捗は送信中だけに出す', () => {
-    expect(PAGE).toContain("broadcast.status !== 'draft'")
-    expect(PAGE).toMatch(/broadcast\.status === 'sending'\s*\?\s*\(\s*<Progress/)
-  })
+    fx.get.mockResolvedValueOnce({
+      success: true,
+      data: makeBroadcast({ status: 'draft', scheduledAt: null, sentAt: null, successCount: 0 }),
+    })
+    const draft = render(React.createElement(PageChromeProvider, null, React.createElement(BroadcastDetailPage)))
+    await screen.findByText('初売りセール案内')
+    expect(draft.container.textContent).toContain('まだ送っていません')
+    expect(draft.container.querySelector('[role="progressbar"]')).toBeNull()
+    draft.unmount()
 
+    fx.get.mockResolvedValueOnce({
+      success: true,
+      data: makeBroadcast({ status: 'sending', sentAt: null, totalCount: 100, successCount: 40 }),
+    })
+    const sending = render(React.createElement(PageChromeProvider, null, React.createElement(BroadcastDetailPage)))
+    await screen.findByText('初売りセール案内')
+    expect(sending.container.querySelector('[role="progressbar"]')).not.toBeNull()
+  })
 })

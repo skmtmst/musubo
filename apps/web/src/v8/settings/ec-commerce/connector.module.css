@@ -144,11 +144,6 @@
   line-height: var(--tpl-rest3-ec-label-lh);
 }
 
-.links a {
-  color: var(--color-action);
-  font-weight: 600;
-}
-
 .saveBox {
   display: flex;
   align-items: center;

@@ -1,96 +1,118 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
+import { NenColumnQueueConflictError, queueColumnDelivery } from './nen-engagement.js';
 
-const dbMocks = vi.hoisted(() => ({
-  getFriendById: vi.fn(),
-  getLineAccountById: vi.fn(),
-  getNenCampaign: vi.fn(),
-  jstNow: vi.fn(() => '2026-08-28 01:00:00'),
-}));
+let testDb: SqliteD1;
 
-vi.mock('@line-crm/db', () => dbMocks);
-vi.mock('./line-proxy-send.js', () => ({ pushViaHarnessProxy: vi.fn().mockResolvedValue(undefined) }));
-vi.mock('./event-bus.js', () => ({ logOutgoingMessage: vi.fn().mockResolvedValue(undefined) }));
-
-const { queueColumnDelivery } = await import('./nen-engagement.js');
-
-const campaign = {
-  campaign_key: 'column', label: 'NENコラム', category: 'column', trigger_event: 'column.scheduled',
-  delay_days: 0, delivery_time: '10:00', is_enabled: 1, title: '見出し', body_text: '本文',
-  button_label: null, button_url: null, image_url: null,
-};
-
-const column = {
-  id: 'column-1', title: '歯みがきのコツ', excerpt: '概要', article_url: 'https://example.com/a',
-  image_url: null, intro_text: '紹介文', target_mode: 'all', target_tag_id: null,
-};
-
-function createDb(friendCount: number, store = new Set<string>()) {
-  const batchSizes: number[] = [];
-  const friends = Array.from({ length: friendCount }, (_, index) => ({ id: `friend-${index}` }));
-  const db = {
-    prepare(sql: string) {
-      const statement = {
-        values: [] as unknown[],
-        bind(...bound: unknown[]) { statement.values = bound; return statement; },
-        async all() {
-          if (sql.includes('FROM friends f')) return { results: friends };
-          return { results: [] };
-        },
-        async first() {
-          if (sql.includes('FROM nen_columns')) return column;
-          if (sql.includes('FROM nen_campaign_settings')) return campaign;
-          return null;
-        },
-        async run() {
-          // 予約行の INSERT は batch 専用。最後の状態更新(UPDATE)だけ直接書く。
-          if (sql.includes('INSERT OR IGNORE INTO nen_delivery_jobs')) {
-            throw new Error('1件ずつの書き込みは使わない。batch でまとめる');
-          }
-          return { success: true, meta: { changes: 1 } };
-        },
-      };
-      return statement;
-    },
-    async batch(statements: Array<{ values: unknown[] }>) {
-      batchSizes.push(statements.length);
-      return statements.map((statement) => {
-        // INSERT OR IGNORE の再現: 同じ友だちへの2回目は changes 0。
-        const friendId = String(statement.values[1]);
-        if (store.has(friendId)) return { success: true, meta: { changes: 0 } };
-        store.add(friendId);
-        return { success: true, meta: { changes: 1 } };
-      });
-    },
-  } as unknown as D1Database;
-  return { db, batchSizes };
+function seedAccountAndColumn(friendCount: number) {
+  testDb.raw.prepare(
+    `INSERT INTO line_accounts (id, channel_id, name, channel_access_token, channel_secret)
+     VALUES ('account-a', 'ch-a', '本店', 'token', 'secret')`,
+  ).run();
+  testDb.raw.prepare(
+    `INSERT INTO nen_campaign_settings (campaign_key, label, category, title, body_text, is_enabled, created_at, updated_at)
+     VALUES ('column', 'NENコラム', 'column', '見出し', '本文', 1, '2026-01-01', '2026-01-01')`,
+  ).run();
+  testDb.raw.prepare(
+    `INSERT INTO nen_columns (id, slug, title, excerpt, intro_text, article_url, delivery_status, line_account_id, target_mode, created_at, updated_at)
+     VALUES ('column-1', 'column-1', '歯みがきのコツ', '概要', '紹介文', 'https://example.com/a', 'draft', 'account-a', 'all', '2026-08-28 00:00:00', '2026-08-28 00:00:00')`,
+  ).run();
+  const insertFriend = testDb.raw.prepare(
+    `INSERT INTO friends (id, line_user_id, display_name, line_account_id, is_following, created_at, updated_at)
+     VALUES (?, ?, ?, 'account-a', 1, '2026-01-01', '2026-01-01')`,
+  );
+  for (let i = 0; i < friendCount; i += 1) {
+    insertFriend.run(`friend-${i}`, `U-friend-${i}`, `友だち ${i}`);
+  }
 }
 
+beforeEach(() => {
+  testDb = createTestD1();
+});
+
+afterEach(() => {
+  testDb.raw.close();
+});
+
 describe('コラム配信予約のまとめ書き(点検 #512 の中1)', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    dbMocks.getNenCampaign.mockResolvedValue(campaign);
-  });
+  it('250人でも1回の batch（100件ずつ3チャンク）で予約し、件数と状態を更新する', async () => {
+    seedAccountAndColumn(250);
+    const batchSpy = vi.spyOn(testDb.db, 'batch');
+    const prepareSpy = vi.spyOn(testDb.db, 'prepare');
 
-  it('250人でも3回の呼び出しで予約し、件数を返す', async () => {
-    const { db, batchSizes } = createDb(250);
-    const queued = await queueColumnDelivery(db, 'column-1', 'account-a', '2026-09-08 10:00:00');
+    const queued = await queueColumnDelivery(testDb.db, 'column-1', 'account-a', '2026-09-08 10:00:00');
+
     expect(queued).toBe(250);
-    expect(batchSizes).toEqual([100, 100, 50]);
+    expect(batchSpy).toHaveBeenCalledTimes(1);
+    const insertSqls = prepareSpy.mock.calls
+      .map((call) => String(call[0]))
+      .filter((sql) => sql.includes('INSERT OR IGNORE INTO nen_delivery_jobs'));
+    expect(insertSqls).toHaveLength(3);
+    expect(testDb.raw.prepare('SELECT COUNT(*) AS n FROM nen_delivery_jobs').get()).toEqual({ n: 250 });
+    expect(testDb.raw.prepare(`SELECT delivery_status FROM nen_columns WHERE id = 'column-1'`).get()).toEqual({
+      delivery_status: 'queued',
+    });
   });
 
-  it('対象がいなければ書き込まない', async () => {
-    const { db, batchSizes } = createDb(0);
-    const queued = await queueColumnDelivery(db, 'column-1', 'account-a', '2026-09-08 10:00:00');
+  it('対象がいなければ仕事を作らず scheduled に更新する', async () => {
+    seedAccountAndColumn(0);
+    const queued = await queueColumnDelivery(testDb.db, 'column-1', 'account-a', '2026-09-08 10:00:00');
     expect(queued).toBe(0);
-    expect(batchSizes).toEqual([]);
+    expect(testDb.raw.prepare('SELECT COUNT(*) AS n FROM nen_delivery_jobs').get()).toEqual({ n: 0 });
+    expect(testDb.raw.prepare(`SELECT delivery_status FROM nen_columns WHERE id = 'column-1'`).get()).toEqual({
+      delivery_status: 'scheduled',
+    });
   });
 
   it('2回目の予約は重複せず 0 件になる(INSERT OR IGNORE)', async () => {
-    const store = new Set<string>();
-    const first = createDb(3, store);
-    expect(await queueColumnDelivery(first.db, 'column-1', 'account-a', '2026-09-08 10:00:00')).toBe(3);
-    const second = createDb(3, store);
-    expect(await queueColumnDelivery(second.db, 'column-1', 'account-a', '2026-09-08 10:00:00')).toBe(0);
-    expect(second.batchSizes).toEqual([3]);
+    seedAccountAndColumn(3);
+    expect(await queueColumnDelivery(testDb.db, 'column-1', 'account-a', '2026-09-08 10:00:00')).toBe(3);
+    expect(await queueColumnDelivery(testDb.db, 'column-1', 'account-a', '2026-09-08 10:00:00')).toBe(0);
+    expect(testDb.raw.prepare('SELECT COUNT(*) AS n FROM nen_delivery_jobs').get()).toEqual({ n: 3 });
+  });
+
+  it('読み込み後にコラムが削除されたら batch 内で止め、仕事を1件も作らない', async () => {
+    seedAccountAndColumn(3);
+    const originalBatch = testDb.db.batch.bind(testDb.db);
+    let deleted = false;
+    const spy = vi.spyOn(testDb.db, 'batch').mockImplementation(async (statements) => {
+      if (!deleted) {
+        deleted = true;
+        testDb.raw.prepare(`DELETE FROM nen_columns WHERE id = 'column-1'`).run();
+      }
+      return originalBatch(statements);
+    });
+    try {
+      await expect(
+        queueColumnDelivery(testDb.db, 'column-1', 'account-a', '2026-09-08 10:00:00'),
+      ).rejects.toMatchObject({ name: 'NenColumnQueueConflictError', code: 'column_not_found', status: 404 });
+      expect(deleted).toBe(true);
+      expect(testDb.raw.prepare('SELECT COUNT(*) AS n FROM nen_delivery_jobs').get()).toEqual({ n: 0 });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('読み込み後にコラムが編集・状態変更されたら batch 内で止め、仕事を1件も作らない', async () => {
+    seedAccountAndColumn(3);
+    const originalBatch = testDb.db.batch.bind(testDb.db);
+    let updated = false;
+    const spy = vi.spyOn(testDb.db, 'batch').mockImplementation(async (statements) => {
+      if (!updated) {
+        updated = true;
+        testDb.raw.prepare(`UPDATE nen_columns SET title = '別の題', updated_at = '2026-08-28 00:00:01' WHERE id = 'column-1'`).run();
+      }
+      return originalBatch(statements);
+    });
+    try {
+      const error = await queueColumnDelivery(testDb.db, 'column-1', 'account-a', '2026-09-08 10:00:00')
+        .catch((caught) => caught);
+      expect(error).toBeInstanceOf(NenColumnQueueConflictError);
+      expect(error).toMatchObject({ code: 'version_conflict', status: 409 });
+      expect(updated).toBe(true);
+      expect(testDb.raw.prepare('SELECT COUNT(*) AS n FROM nen_delivery_jobs').get()).toEqual({ n: 0 });
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

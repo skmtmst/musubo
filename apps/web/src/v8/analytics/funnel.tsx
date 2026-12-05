@@ -3,7 +3,8 @@
 import { requestUnsavedAction } from '@/lib/unsaved-action'
 import { ListPageStats } from '@/components/templates/list-page'
 
-import { describeApiFailure } from '@/components/shared/api-error-message'
+import { describeApiFailureForRole, forbiddenMessageForRole } from '@/components/shared/role-forbidden-message'
+import { useStaffRole } from '@/lib/staff-role'
 import { FunnelChart } from '@/components/shared/charts'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
@@ -106,6 +107,8 @@ export default function FunnelV8({ accountId, canManage, canRun = canManage, pre
   canRunRef.current = canRun
   const canManageRef = useRef(canManage)
   canManageRef.current = canManage
+  const staffRole = useStaffRole()
+  const staffRoleRef = useRef(staffRole); staffRoleRef.current = staffRole
   const saveErrors = useSaveFormErrors()
   const router = useRouter()
   const [funnels, setFunnels] = useState<FunnelSummary[]>([])
@@ -119,6 +122,7 @@ export default function FunnelV8({ accountId, canManage, canRun = canManage, pre
   const runningScopes = useRef(new Set<string>())
   const [noRun, setNoRun] = useState(false)
   const [listError, setListError] = useState('')
+  const [listErrorCause, setListErrorCause] = useState<unknown>(null)
   const [funnelsReload, setFunnelsReload] = useState(0)
   const [runReload, setRunReload] = useState(0)
   const [creating, setCreating] = useState(false)
@@ -136,7 +140,7 @@ export default function FunnelV8({ accountId, canManage, canRun = canManage, pre
 
   useEffect(() => {
     let active = true
-    setLoading(true); setListError(''); setFunnels([]); setSelected(''); setRun(null); setGroupKey('all'); setPicked(null)
+    setLoading(true); setListError(''); setListErrorCause(null); setFunnels([]); setSelected(''); setRun(null); setGroupKey('all'); setPicked(null)
     void api.analytics.v6Funnels.list(accountId, { includeInactive: true }).then((res) => {
       if (!active) return
       if (res.success) {
@@ -145,7 +149,12 @@ export default function FunnelV8({ accountId, canManage, canRun = canManage, pre
         const firstActive = res.data.find((f) => f.status === 'active')
         if (firstActive) setSelected(firstActive.id)
       } else setListError(res.error || 'ファネルを読み込めませんでした')
-    }).catch(() => { if (active) setListError('ファネルを読み込めませんでした') })
+    }).catch((caught: unknown) => {
+      if (active) {
+        setListErrorCause(caught)
+        setListError('ファネルを読み込めませんでした')
+      }
+    })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
   }, [accountId, funnelsReload])
@@ -185,7 +194,7 @@ export default function FunnelV8({ accountId, canManage, canRun = canManage, pre
 
       const code = error instanceof Error ? error.message : ''
       { if (!fieldFailure)
-      setRunError(explainStartError(code, describeApiFailure(error, '再集計'))) }
+      setRunError(explainStartError(code, describeApiFailureForRole(error, '再集計', staffRoleRef.current, 'store'))) }
     } finally {
       runningScopes.current.delete(scope)
       if (generation === viewGeneration.current) setRunning(false)
@@ -318,7 +327,7 @@ export default function FunnelV8({ accountId, canManage, canRun = canManage, pre
       if (generation !== viewGeneration.current) return
       const fieldFailure = saveErrors.capture(error)
       { if (!fieldFailure)
-      setRunError(explainStartError(error instanceof Error ? error.message : '', describeApiFailure(error, '対象者の準備'))) }
+      setRunError(explainStartError(error instanceof Error ? error.message : '', describeApiFailureForRole(error, '対象者の準備', staffRoleRef.current, 'store'))) }
     } finally { setAudienceBusy(false) }
   }
 
@@ -353,14 +362,14 @@ export default function FunnelV8({ accountId, canManage, canRun = canManage, pre
           void reloadFunnels(id)
         },
       }) : null}
-      {listError ? <ListState kind="error" title="ファネルを読み込めませんでした。" description="通信が切れたか、サーバが応えませんでした。登録した内容は消えていません。" onRetry={() => setFunnelsReload((n) => n + 1)} />
+      {listError ? <ListState kind="error" error={listErrorCause} forbiddenDescription={forbiddenMessageForRole(staffRole, 'store', { error: listErrorCause })} title="ファネルを読み込めませんでした。" description={listErrorCause instanceof ApiError && (listErrorCause.status === 403 || listErrorCause.status === 429) ? undefined : '通信が切れたか、サーバが応えませんでした。登録した内容は消えていません。'} onRetry={() => setFunnelsReload((n) => n + 1)} />
         : funnels.length === 0 ? <ListState kind="empty" title="ファネルがまだありません" description={canManage ? '段を2つ以上つないで、どこで離れているかを見られます。' : '段を2つ以上つないで、どこで離れているかを見られます。作成は統括・管理者へ依頼してください。'} action={<PermissionGatedButton allowed={canManage} need="manager" variant="secondary" onClick={() => requestUnsavedAction(() => setCreating(true))}><Plus size={16} aria-hidden="true" />ファネルを作る</PermissionGatedButton>} />
         : <>
           <div className={styles.controls}>
             <Field label="ファネル"><SaveErrorField names={["selected"]}><EntitySelect id="funnel-select" value={selected} onChange={(value) => { if (value !== selected) requestUnsavedAction(() => setSelected(value)) }} aria-label="ファネル" size="full" options={funnels.some((f) => f.status === 'active' || f.id === selected)
                 ? funnels.filter((f) => f.status === 'active' || f.id === selected).map((f) => ({ ...entityOptionMetadata(f), value: f.id, label: f.status === 'active' ? f.name : `${f.name}（${f.status === 'stopped' ? '停止中' : '保管済み'}）` }))
                 : [{ value: '', label: '使えるファネルがありません' }]} /></SaveErrorField></Field>
-            {canManage ? <Field label="何日以内の通過で数えるか"><SaveErrorField names={["windowDays","selectedFunnel?.windowDays","window_days","selected_funnel?.window_days"]}>{/* 何日以内はファネルの定義。ほかの日数を選ぶと、その日数を入れた「定義を編集」を開き、保存すると新しい版になる。 */}<Select aria-label="何日以内の通過で数えるか" disabled={!selectedFunnel || selectedFunnel.status !== 'active' || !selectedFunnel.currentVersion || editLoading} size="full" onChange={(value) => { if (value !== String(selectedFunnel?.windowDays ?? '')) requestUnsavedAction(() => void startEdit(value)) }} value={String(selectedFunnel?.windowDays ?? '')} options={selectedFunnel ? [...((PERIOD_DAYS as readonly number[]).includes(selectedFunnel.windowDays) ? [] : [{ value: String(selectedFunnel.windowDays), label: `${selectedFunnel.windowDays}日以内` }]), ...PERIOD_DAYS.map((days) => ({ value: String(days), label: `${days}日以内` }))] : [{ value: '', label: '未取得' }]} /></SaveErrorField></Field> : <Field label="何日以内の通過で数えるか"><span>{selectedFunnel ? `${selectedFunnel.windowDays}日以内` : '—'}</span></Field>}
+            {canManage ? <Field label="何日以内の通過で数えるか"><SaveErrorField names={["windowDays","selectedFunnel?.windowDays","window_days","selected_funnel?.window_days"]}>{/* 何日以内はファネルの定義。ほかの日数を選ぶと、その日数を入れた「定義を編集」を開き、保存すると新しい版になる。 */}<Select aria-label="何日以内の通過で数えるか" disabled={!selectedFunnel || selectedFunnel.status !== 'active' || !selectedFunnel.currentVersion || editLoading} size="full" onChange={(value) => { if (value !== String(selectedFunnel?.windowDays ?? '')) requestUnsavedAction(() => void startEdit(value)) }} value={String(selectedFunnel?.windowDays ?? '')} options={selectedFunnel ? [...((PERIOD_DAYS as readonly number[]).includes(selectedFunnel.windowDays) ? [] : [{ value: String(selectedFunnel.windowDays), label: `${selectedFunnel.windowDays}日以内` }]), ...PERIOD_DAYS.map((days) => ({ value: String(days), label: `${days}日以内` }))] : [{ value: '', label: '未取得' }]} /></SaveErrorField></Field> : <Field label="何日以内の通過で数えるか"><span className="text-body">{selectedFunnel ? `${selectedFunnel.windowDays}日以内` : '—'}</span></Field>}
             {run ? <Field label="比較する条件"><SaveErrorField names={["groupKey","group_key"]}><Select id="funnel-group" value={groupKey} onChange={(value) => { setGroupKey(value); setPicked(null) }} aria-label="比較する条件" size="full" options={run.groups.map((group) => ({ value: group.key, label: `${group.label}（入口 ${formatNumber(group.entrants)}人）` }))} /></SaveErrorField></Field> : null}
             <span className={styles.spacer} />
             {<PermissionGatedButton allowed={canManage} variant="secondary" onClick={() => requestUnsavedAction(() => setCreating(true))}><Plus size={16} aria-hidden="true" />ファネルを作る</PermissionGatedButton>}

@@ -1,46 +1,97 @@
-import { readFileSync as readOwnFile } from 'node:fs'
-import { readUiSource as readFileSync } from '../../../scripts/test-ui-source.mjs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+// @vitest-environment happy-dom
+import React from 'react'
+import { cleanup, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 
-const directory = dirname(fileURLToPath(import.meta.url))
-// ★V8 の登録は src/v8 に一から書いた（入口 new/page.tsx は @/v8 から読む）。新しい画面も一緒に読む。
-const setupSource = readFileSync(join(directory, 'new/page.tsx'), 'utf8') + readFileSync(join(directory, '../../v8/account-new/register.tsx'), 'utf8')
-const accountsSource = readFileSync(join(directory, '../../v8/settings/accounts/accounts.tsx'), 'utf8')
+const fx = vi.hoisted(() => ({
+  redirect: vi.fn(),
+  push: vi.fn(),
+  replace: vi.fn(),
+}))
 
-/*
- * D-3 店舗追加・一覧の統括集約。ここは「置かないもの」だけを文字で見張る。
- * 描いて確かめる側：
- *   - 一覧の板 V7vn3・並び替えは窓の中だけ: accounts-row-actions-react.test.tsx
- *   - 登録の5段と正本ノード: new/register-v8-react.test.tsx
- *   - 店舗追加ウィザードの5段・伏せ字の欄: v8/restaurant/store-new/store-new-steps.test.tsx
- *   - 階層編集の窓（a7lUk）: components/accounts/account-ordering-v8.test.tsx
- *   - 編集窓が秘密値を読まない・狭い画面の外枠: components/accounts/account-edit-modal.test.tsx
- */
-describe('D-3 店舗追加・一覧の統括集約', () => {
-  it('LINEアカウントの設定と登録は /accounts に置く（どこへも転送しない）', () => {
-    /*
-      2026-09-04: 転送を2つともやめた。**統括の店舗管理と、LINE公式アカウントの
-      設定は別のもの**。**店舗を作ることと、アカウントを登録することも別**
-      （要件 `管理画面-33-account-settings` §5-3）。
-      `/hq` は統括向けの店舗管理として、店舗ウィザードは飲食店向けの入口として残す。
-    */
-    expect(accountsSource).not.toContain("redirect('/hq')")
-    expect(setupSource).not.toContain("redirect('/restaurant-test/stores/new')")
+vi.mock('next/link', () => ({
+  default: ({ children, href, ...props }: React.ComponentProps<'a'> & { href: string }) =>
+    React.createElement('a', { href, ...props }, children),
+}))
+vi.mock('next/navigation', async () => ({
+  ...(await import('@/test-utils/navigation-mock')).navigationMock(),
+  redirect: fx.redirect,
+  useRouter: () => ({ push: fx.push, replace: fx.replace, refresh: vi.fn(), back: vi.fn(), forward: vi.fn(), prefetch: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+  usePathname: () => '/accounts',
+}))
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({ selectedAccountId: 'a1', loading: false }),
+}))
+vi.mock('@/components/shell/page-chrome', async () => ({
+  ...(await import('@/test-utils/page-chrome-mock')).pageChromeMock(),
+  usePageTitle: () => {},
+  usePageChrome: () => ({}),
+}))
+vi.mock('@/lib/staff-role', async (orig) => ({
+  ...(await orig<typeof import('@/lib/staff-role')>()),
+  useStaffRole: () => 'owner',
+}))
+vi.mock('@/lib/api/helpers/styles', () => ({
+  styleApi: { get: vi.fn(async () => ({ success: true, data: { style: 'standard', styleSelected: true } })) },
+}))
+vi.mock('@/components/accounts/account-ordering', () => ({
+  default: () => React.createElement('div', { 'data-testid': 'account-ordering' }, '階層編集'),
+}))
+vi.mock('@/components/hq/notice-line-register-dialog', () => ({ default: () => null }))
+vi.mock('qrcode', () => ({ default: { toDataURL: async () => 'data:image/png;base64,QR' } }))
+vi.mock('@/lib/api', async (orig) => {
+  const actual = await orig<typeof import('@/lib/api')>()
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      lineAccounts: {
+        ...actual.api.lineAccounts,
+        list: vi.fn().mockResolvedValue({
+          success: true,
+          data: [{ id: 'a1', name: '本店アカウント', channelId: '1234567890', isActive: true, parentLineAccountId: null, archivedAt: null, webhook: { status: 'matched' } }],
+        }),
+      },
+      staff: { ...actual.api.staff, list: vi.fn().mockResolvedValue({ success: true, data: [] }) },
+      lineAccountTags: { ...actual.api.lineAccountTags, list: vi.fn().mockResolvedValue({ success: true, data: [] }) },
+    },
+  }
+})
+
+import AccountsPage from './page'
+import NewAccountPage from './new/page'
+
+beforeEach(() => {
+  verifiedStaffRole('owner')
+  fx.redirect.mockReset()
+  fx.push.mockReset()
+  fx.replace.mockReset()
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('{"success":true,"data":{}}', { status: 200, headers: { 'content-type': 'application/json' } })))
+})
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+describe('LINEアカウント一覧と新規登録の構成', () => {
+  it('一覧は他画面へ転送せず、初期表示に階層編集部品を差し込まない', async () => {
+    render(React.createElement(AccountsPage))
+    await screen.findByText('本店アカウント')
+    expect(fx.redirect).not.toHaveBeenCalled()
+    expect(fx.replace).not.toHaveBeenCalledWith('/hq')
+    expect(screen.queryByTestId('account-ordering')).toBeNull()
   })
 
-  it('登録に古い入力欄（トークン直入力・LIFF ID・タイムゾーン）を戻さない', () => {
-    expect(setupSource).not.toContain('channel-access-token')
-    expect(setupSource).not.toContain('id="liff-id"')
-    expect(setupSource).not.toContain('account-timezone')
-  })
-
-  it('階層編集部品は、管理画面 の一覧（page.tsx 自身）からは開かない', () => {
-    /*
-      板  に並び順の操作は無いので、管理画面 の一覧（page.tsx 自身）からは外した。
-      ★V8 の一覧は頭の「並び順と親子を変える」で窓を開く（描画の試験で押して確かめる）。
-    */
-    expect(readOwnFile(join(directory, 'page.tsx'), 'utf8')).not.toContain('AccountOrdering')
+  it('新規登録は転送せず、古い直入力欄（トークン・LIFF ID・タイムゾーン）を出さない', async () => {
+    const { container } = render(React.createElement(NewAccountPage))
+    await screen.findByRole('heading', { level: 1 })
+    expect(fx.redirect).not.toHaveBeenCalled()
+    expect(fx.replace).not.toHaveBeenCalledWith('/restaurant-test/stores/new')
+    expect(container.querySelector('#channel-access-token')).toBeNull()
+    expect(container.querySelector('#liff-id')).toBeNull()
+    expect(container.querySelector('#account-timezone')).toBeNull()
   })
 })

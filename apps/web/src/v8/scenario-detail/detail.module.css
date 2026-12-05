@@ -208,19 +208,9 @@
   min-width: 0;
 }
 
-.startedLink {
-  flex-shrink: 0;
-  color: var(--color-accent-deep);
-  font-weight: 600;
-  text-decoration: none;
-}
-
-.startedLink:hover {
-  text-decoration: underline;
-}
-
 .remainderDetail {
   color: var(--color-ink-secondary);
+  font-size: var(--tpl-sd-band-size);
 }
 
 .remainderActions {
@@ -259,6 +249,7 @@
   align-items: center;
   gap: var(--tpl-sd-card-head-gap);
   margin: 0;
+  font-size: var(--tpl-sd-card-title-size);
 }
 
 .stageNum {
@@ -623,6 +614,12 @@ button.stepTitle:hover {
   line-height: var(--tpl-sd-talk-lh);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+
+.talkIntro {
+  margin: 0 0 var(--tpl-sd-talk-choice-gap);
+  font-size: var(--tpl-sd-talk-size);
+  line-height: var(--tpl-sd-talk-lh);
 }
 
 .talkChoice {

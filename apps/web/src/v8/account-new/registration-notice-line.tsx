@@ -78,8 +78,8 @@ export default function RegistrationNoticeLine() {
     {open && !linked ? <div id="registration-notice-line" className={styles.connectionStack}>
       {failed ? <Notice tone="danger" role="alert" message="案内を読み込めませんでした。"
         action={<Button type="button" onClick={() => setAttempt(value => value + 1)}>もう一度読み込む</Button>} />
-        : !info ? <p role="status">案内を読み込んでいます…</p>
-          : !info.available ? <p>通知専用LINEはまだ運営側で設定されていません。設定できしだい、この画面からご案内します。</p>
+        : !info ? <p className="text-body" role="status">案内を読み込んでいます…</p>
+          : !info.available ? <p className="text-body">通知専用LINEはまだ運営側で設定されていません。設定できしだい、この画面からご案内します。</p>
             : <div className={styles.qrBlock}>
               {qr ? <div className={styles.qrFrame}>
                 {/* eslint-disable-next-line @next/next/no-img-element -- その場で生成したQR画像。 */}
@@ -92,7 +92,7 @@ export default function RegistrationNoticeLine() {
                 </ol>
                 {!qr && info.addFriendUrl ? <Button external href={info.addFriendUrl}>通知専用LINEを開く</Button> : null}
                 {expired ? <div role="status">期限が切れました <Button type="button" onClick={() => setAttempt(value => value + 1)}>新しいコードを出す</Button></div>
-                  : info.code ? <p><strong aria-label={`確認コード ${info.code}`}>{info.code}</strong> {remainingTime}</p> : null}
+                  : info.code ? <p className="text-body"><strong aria-label={`確認コード ${info.code}`}>{info.code}</strong> {remainingTime}</p> : null}
               </div>
             </div>}
     </div> : null}

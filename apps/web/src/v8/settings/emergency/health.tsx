@@ -99,7 +99,7 @@ const SEVERITY: Record<OperationSeverity, { label: string; tone: 'good' | 'warn'
 
 /** 札（点＋文字）。古い確認は灰。 */
 export function StatusPill({ severity, stale = false }: { severity: OperationSeverity; stale?: boolean }) {
-  const style = stale ? { label: '古い確認', tone: 'muted' as const } : SEVERITY[severity]
+  const style = stale ? { label: '古い確認', tone: 'muted' as const } : knownValue(SEVERITY, severity, { label: '未確認', tone: 'muted' })
   const tones: Record<string, StatusBadgeTone> = { good: 'success', warn: 'warning', danger: 'danger', muted: 'neutral' }
   return <StatusBadge tone={tones[style.tone]}>{style.label}</StatusBadge>
 }
@@ -150,7 +150,7 @@ const ALERT_ACTION_LABEL: Record<OperationAlert['events'][number]['action'], str
   opened: '検知', escalated: '悪化', acknowledged: '受領', resolved: '解消', reopened: '再発',
 }
 
-/* 異常が出たとき、運用者が最初に知りたい3つ（#1050）。可能性として書く（A32-01）。 */
+/* 異常が出たとき、運用者が最初に知りたい3点。断定せず可能性として書く。 */
 const ALERT_RESPONSE_FIRST: Record<OperationHealthCheckKey, { impact: string; recovery: string; href: string }> = {
   line_connection: { impact: 'LINEへの返信や配信が止まっている可能性があります。', recovery: 'アカウント設定でLINE接続を確認し直してください。', href: '/accounts' },
   message_quota: { impact: '配信が途中で止まる可能性があります。', recovery: '配信数を減らすか、月の更新を待ってください。', href: '/broadcasts' },
@@ -189,7 +189,7 @@ export function OpenAlerts({
       <div className={styles.alertRows}>
         {[...alerts].sort((a, b) => {
           const rank = { danger: 0, warning: 1, unknown: 2 }
-          const priority = rank[a.severity] - rank[b.severity]
+          const priority = knownValue(rank, a.severity, 3) - knownValue(rank, b.severity, 3)
           if (priority) return priority
           const time = (value: string) => { const parsed = Date.parse(value); return Number.isFinite(parsed) ? parsed : 0 }
           return time(b.lastDetectedAt) - time(a.lastDetectedAt)
@@ -205,8 +205,8 @@ export function OpenAlerts({
                 : alert.notification.queued + alert.notification.sending > 0
                   ? '通知を送っています。'
                   : `${formatNumber(alert.notification.sent)} 件の通知を送信しました。`
-          const response = ALERT_RESPONSE_FIRST[alert.checkKey]
-          const checkTitle = CHECK_DEFINITIONS.find((item) => HEALTH_CHECK_ID[alert.checkKey] === item.id)?.sub ?? alert.checkKey
+          const response = Object.prototype.hasOwnProperty.call(ALERT_RESPONSE_FIRST, alert.checkKey) ? ALERT_RESPONSE_FIRST[alert.checkKey] : undefined
+          const checkTitle = CHECK_DEFINITIONS.find((item) => (Object.prototype.hasOwnProperty.call(HEALTH_CHECK_ID, alert.checkKey) ? HEALTH_CHECK_ID[alert.checkKey] : undefined) === item.id)?.sub ?? '確認項目を特定できません'
           const detail = [
             lastEvent ? `${knownValue(ALERT_ACTION_LABEL, lastEvent.action, '状態を確認できません')}：${formatOperationDate(lastEvent.createdAt)}` : formatOperationDate(alert.lastDetectedAt),
             notification,
@@ -278,7 +278,7 @@ export function HealthPanelV8({
     stale: false,
   })), [accountCount])
   const [checks, setChecks] = useState<HealthCheckItem[]>(blankChecks)
-  /* 初回だけ読み込み中（#518 中2）。2回目以降は前回の結果のまま。 */
+  /* 初回だけ読み込み中表示にし、2回目以降は前回の結果を維持する。 */
   const [loading, setLoading] = useState(true)
   const hasLoaded = useRef(false)
   const [checkedAt, setCheckedAt] = useState<string | null>(null)
@@ -347,7 +347,7 @@ export function HealthPanelV8({
     const results = snapshot.latestRun?.results ?? []
     const snapshotStale = snapshot.overallStatus === 'stale'
     setChecks(CHECK_DEFINITIONS.map((definition) => {
-      const result = results.find((item) => HEALTH_CHECK_ID[item.checkKey] === definition.id)
+      const result = results.find((item) => Object.prototype.hasOwnProperty.call(HEALTH_CHECK_ID, item.checkKey) && HEALTH_CHECK_ID[item.checkKey] === definition.id)
       const stale = Boolean(result) && (snapshotStale || isOldCheck(result?.observedAt ?? snapshot.lastCheckedAt))
       return {
         ...definition,
@@ -439,7 +439,7 @@ export function HealthPanelV8({
     setAlertNotice(null)
   }, [accountId])
 
-  /* クリック由来の増分だけ手動実行と見なす（N-458）。 */
+  /* クリック由来の増分だけ手動実行と見なす。 */
   const handledManualRequest = useRef(manualRunRequest)
   useEffect(() => {
     const manual = manualRunRequest > handledManualRequest.current

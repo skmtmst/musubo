@@ -55,7 +55,7 @@ import { focusFieldById } from '@/lib/use-form-errors'
 import { useNarrowViewport } from '@/lib/use-narrow-viewport'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import styles from './edit.module.css'
-import { blockingErrors,historicalText,impactBreakdown,impactCsv,impactStateFromError,impactStateText,overLimitCount,placeholderText,reflectionScopeText,reflectionTimingText,scheduleErrorText,urgentImpactCount,type ChangeImpactState } from './impact'
+import { blockingErrors,changingVisibleCount,historicalText,impactBreakdown,impactCsv,impactStateFromError,impactStateText,overLimitCount,placeholderText,reflectionScopeText,reflectionTimingText,reservationFixedCount,reservedText,scheduleErrorText,urgentImpactCount,type ChangeImpactState } from './impact'
 import { TextField as SharedTextField, TextArea as SharedTextArea } from '@/components/shared/text-field'
 
 function EditCommonVarV8Inner() {
@@ -76,7 +76,7 @@ function EditCommonVarV8Inner() {
 
   /*
    * 保存・削除・状態切替の口は `requireRole('owner', 'admin')` で閉じている。
-   * staff には閲覧のみの帯を出し、保存などの押し口は置かない（2026-10-06 オーナー決定）。
+   * staff には閲覧のみの帯を出し、保存などの編集操作は置かず隠す。
    */
   const canWrite = useFeatureAccess('commonVars')
 
@@ -416,8 +416,13 @@ function EditCommonVarV8Inner() {
     }
   }
 
+  const removingScheduleIdsRef = useRef(new Set<string>())
+  const [removingScheduleIds, setRemovingScheduleIds] = useState<string[]>([])
+
   const removeSchedule = async (scheduleId: string) => {
-    if (!item || !selectedAccountId) return
+    if (!item || !selectedAccountId || removingScheduleIdsRef.current.has(scheduleId)) return
+    removingScheduleIdsRef.current.add(scheduleId)
+    setRemovingScheduleIds((current) => (current.includes(scheduleId) ? current : [...current, scheduleId]))
     setError('')
     try {
       await api.commonVars.deleteSchedule(item.id, scheduleId, selectedAccountId)
@@ -428,6 +433,9 @@ function EditCommonVarV8Inner() {
       { if (!fieldFailure)
 
       setError('予約の削除に失敗しました。通信を確かめて、もう一度お試しください。') }
+    } finally {
+      removingScheduleIdsRef.current.delete(scheduleId)
+      setRemovingScheduleIds((current) => current.filter((id) => id !== scheduleId))
     }
   }
 
@@ -612,7 +620,7 @@ function EditCommonVarV8Inner() {
 
   const fieldsGroup = renderValueFields({ canWrite, expiryBehavior, fallbackFieldError, fallbackValue, folderId, folders, foldersError, item, loadFolders, memo, name, nameFieldError, periodFieldError, selectedAccountId, setExpiryBehavior, setFallbackValue, setFolderId, setFolders, setMemo, setName, setNameFieldError, setPeriodFieldError, setSaved, setValidFrom, setValidUntil, validFrom, validUntil })
 
-  const scheduleCard = renderScheduleCard({ canWrite, item, loadSchedules, removeSchedule, schedules, schedulesError, selectedAccountId, setClearSchedulesError, setClearSchedulesOpen: () => { if (!selectedAccountId || !item) return; clearWindow.current = {}; setClearSchedulesNeedsReview(false); setClearScope({ accountId: selectedAccountId, itemId: item.id, scheduleIds: schedules.map(schedule => schedule.id), window: clearWindow.current }); setClearSchedulesOpen(true) }, setDraft, value })
+  const scheduleCard = renderScheduleCard({ canWrite, item, loadSchedules, removeSchedule, removingScheduleIds, schedules, schedulesError, selectedAccountId, setClearSchedulesError, setClearSchedulesOpen: () => { if (!selectedAccountId || !item) return; clearWindow.current = {}; setClearSchedulesNeedsReview(false); setClearScope({ accountId: selectedAccountId, itemId: item.id, scheduleIds: schedules.map(schedule => schedule.id), window: clearWindow.current }); setClearSchedulesOpen(true) }, setDraft, value })
 
   const historyCard = item ? (
     <section className={styles.sideCard} aria-labelledby="cv-edit-history-heading">
@@ -741,8 +749,8 @@ function EditCommonVarV8Inner() {
                 busy={saving}
                 busyLabel="保存中…"
               >
-                {impactState === 'ready' && impact && usageTotal !== null
-                  ? `${formatNumber(usageTotal)}か所に反映して保存`
+                {impactState === 'ready' && impact && impact.unscopedFormTotal === 0
+                  ? `${formatNumber(changingVisibleCount(impact))}か所に反映して保存`
                   : '保存する'}
               </Button>
             )
@@ -822,7 +830,7 @@ function EditCommonVarV8Inner() {
               <h2 id="cv-edit-impact-heading" className={styles.cardTitle}>変える前に影響を見る</h2>
               <p className={styles.cardNote} title={impact ? [reflectionScopeText(impact), reflectionTimingText(impact), historicalText(impact), ...('canSave' in impact ? [impactBreakdown(impact), `予約中・配信中：${urgentImpactCount(impact) ?? NOT_AVAILABLE}か所`, `文字数超過：${overLimitCount(impact)}か所`] : [])].filter(Boolean).join('\n') : undefined}>
                 {impactState === 'ready' && impact
-                  ? `${formatNumber(impact.total)}か所。次に送る・動くときから新しい値が入ります。すでに届いた文は変わりません`
+                  ? `${changingVisibleCount(impact) > 0 ? `${formatNumber(changingVisibleCount(impact))}か所に次に送る・動くときから新しい値が入ります。` : '確認できた使用先に変わる場所はありません。'}${reservationFixedCount(impact) > 0 ? reservedText(reservationFixedCount(impact)) : ''}送信開始時に固定した配信と届いた文は変わりません${impact.unscopedFormTotal > 0 ? '。所属を確認できない使用先があります' : ''}`
                   : '次に送る・動くときから新しい値が入ります。すでに届いた文は変わりません'}
               </p>
             </div>

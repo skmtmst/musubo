@@ -24,7 +24,7 @@ import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import ListState from '@/components/shared/list-state'
 
 /*
- * ★V8 タグ：タグの編集（一から書いた画面・2026-10-07）。
+ * ★V8 タグ：タグの編集。
  * Pencil：タグの編集 、競合 、閲覧のみ 。
  *
  * 型は「作る」（CreatePage）：頭（戻る・タグ名・フォルダと人数）→ 左に「基本」「タグ連動」「マイル」、
@@ -236,7 +236,7 @@ export default function TagEditV8() {
   if (!tag || !definition) {
     return <SaveErrorScope errors={saveErrors}><TargetMissing kind="error" title="タグを読み込めませんでした" description="通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。" onRetry={() => void load()} /></SaveErrorScope>
   }
-  // アーカイブのタグは通常の編集を出さない（#710）。
+  // アーカイブ済みのタグは通常の編集画面を出さない。
   if (tag.status === 'archived') {
     if (!canEdit) return <SaveErrorScope errors={saveErrors}><ReadOnlyNotice>閲覧のみで見ています。変える操作は管理者に頼んでください。</ReadOnlyNotice></SaveErrorScope>
     return <SaveErrorScope errors={saveErrors}><ArchivedTagEditor tag={tag} accountId={selectedAccountId} onCancel={() => router.push('/tags')} onSaved={(updated) => { if (targetRef.current === targetKey && targetGenerationRef.current === targetGeneration) setTag((current) => (current ? { ...current, ...updated } : current)) }} /></SaveErrorScope>

@@ -35,6 +35,7 @@ function harness() {
   app.use('*', async (c, next) => {
     c.env = {
       WORKER_PUBLIC_URL: 'https://worker.example.test',
+      NEN_PHOTO_PUBLIC_PIPELINE_ENABLED: 'true',
       DB: {
         prepare(query: string) {
           const entry = { query, bindings: [] as unknown[] };

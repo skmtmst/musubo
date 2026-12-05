@@ -1,9 +1,12 @@
 'use client'
 
+import type { InsertTokenNames } from '@/components/shared/insert-tokens'
+import { fillPreviewSample } from '@/components/shared/preview-sample'
 import { PAGE_SIZE_SELECT_OPTIONS } from '@/components/shared/page-size-select'
 import { type BroadcastAssetKind,type BroadcastBubble,type TemplateQuestion } from '@/lib/api'
 import { contentExcerpt } from '@/lib/broadcast-summary'
 import { formatNumber } from '@/lib/format'
+import { readTemplateText } from '@/lib/template-message-text'
 import { ClipboardList,GalleryHorizontalEnd,HelpCircle,LayoutGrid,MessageSquare,Ticket,Video } from 'lucide-react'
 
 
@@ -87,7 +90,7 @@ export const KIND_CARDS: Array<{
   { key: 'rich_message', title: 'リッチメッセージ', icon: LayoutGrid, desc: '1枚の画像を面に分けて、押すと動く', useFor: 'キャンペーンの告知に', cannot: 'できない：文字だけの本文（→ メッセージ）', href: '/templates/edit?kind=rich_message' },
   { key: 'rich_video', title: 'リッチビデオ', icon: Video, desc: 'トーク画面で自動で流れる動画。見終わったらボタンで案内', useFor: '新商品・お店の紹介に', cannot: 'できない：画像を面に分ける（→ リッチメッセージ）', href: '/templates/edit?kind=rich_video' },
   { key: 'question', title: '質問', icon: HelpCircle, desc: 'ボタンで答えてもらい、答えでタグなどを付ける', useFor: '好みを聞くときに', cannot: 'できない：何問も続けて聞く（→ リサーチ）', href: '/templates/questions/new' },
-  { key: 'coupon', title: 'クーポン', icon: Ticket, desc: '期間・回数・抽選を決めて配る', useFor: '来店・購入のきっかけに', cannot: 'できない：本文を自由に組む（→ メッセージ）', href: '/templates/edit?kind=coupon' },
+  { key: 'coupon', title: 'クーポン', icon: Ticket, desc: '期間・回数・抽選を決めて配る', useFor: '来店・購入のきっかけに', cannot: 'できない：本文を自由に組む（→ メッセージ）', href: '/coupons/edit' },
   { key: 'research', title: 'リサーチ', icon: ClipboardList, desc: 'いくつかの質問にまとめて答えてもらう', useFor: '満足度の調査に', cannot: 'できない：答えですぐタグを付ける（→ 質問）', href: '/templates/edit?kind=research' },
 ]
 
@@ -101,10 +104,41 @@ export function latestContentOf(t: Template): string {
   return t.draftMessageContent ?? t.messageContent
 }
 
-/** 一覧の本文の抜粋。テキスト以外は中身が JSON なので見て分かる1行にする（画像は「画像 1枚」）。 */
-export function excerptOf(t: Template): string {
+/** 一覧の本文の抜粋。1行に整え、差し込みは見本の値（または登録した項目名）で示す（省略と全文の title は TruncatedText が担う）。 */
+export function excerptOf(t: Template, tokenNames?: InsertTokenNames): string {
+  if (t.question) {
+    const text = (t.question.text || t.question.intro || '').replace(/\s+/g, ' ').trim()
+    return text ? fillPreviewSample(text, tokenNames).text : '質問'
+  }
+  const content = latestContentOf(t)
+  if (t.messageType === 'text') {
+    const oneLine = readTemplateText(content).replace(/\s+/g, ' ').trim()
+    return oneLine ? fillPreviewSample(oneLine, tokenNames).text : ''
+  }
   if (t.messageType === 'image') return '画像 1枚'
-  return contentExcerpt(t.messageType, latestContentOf(t), 60)
+  if (t.messageType === 'imagemap') {
+    const fallback = isRichVideoTemplate(t) ? 'リッチビデオ' : 'リッチメッセージ'
+    try {
+      const parsed = JSON.parse(content) as { altText?: unknown }
+      const alt = typeof parsed?.altText === 'string' ? parsed.altText.replace(/\s+/g, ' ').trim() : ''
+      return alt ? fillPreviewSample(alt, tokenNames).text : fallback
+    } catch {
+      return fallback
+    }
+  }
+  if (t.messageType === 'flex') {
+    try {
+      const parsed = JSON.parse(content) as { altText?: unknown }
+      const alt = typeof parsed?.altText === 'string' ? parsed.altText.replace(/\s+/g, ' ').trim() : ''
+      if (alt) return fillPreviewSample(alt, tokenNames).text
+    } catch {
+      return 'カード型'
+    }
+    const text = contentExcerpt('flex', content, 200)
+    return text && text !== 'Flex' ? fillPreviewSample(text, tokenNames).text : 'カード型'
+  }
+  const fallback = contentExcerpt(t.messageType, content, 200)
+  return typeof fallback === 'string' && fallback ? fillPreviewSample(fallback, tokenNames).text : ''
 }
 
 /** 今月送った数。数えられていないもの・一度も公開していない（送れない）ものは「—」（下書きだけの行）。 */

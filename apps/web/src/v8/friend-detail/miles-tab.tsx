@@ -1,4 +1,5 @@
 'use client'
+import { knownValue } from '@/lib/known-value'
 
 /*
  * マイルタブ。残高と履歴はマイル画面（この人のマイル詳細）で見る。
@@ -55,8 +56,8 @@ export default function MilesTab({ friendId, balanceSource }: { friendId: string
               {history.map((row) => (
                 <Tr key={row.id}>
                   <Td>{md(row.at)}</Td>
-                  <Td>{`${row.from_tier_id ? names[row.from_tier_id] ?? '—' : '—'} → ${names[row.to_tier_id] ?? '—'}`}</Td>
-                  <Td grow>{REASONS[row.reason] ?? row.reason}</Td>
+                  <Td>{`${row.from_tier_id ? knownValue(names, row.from_tier_id, '—') : '—'} → ${knownValue(names, row.to_tier_id, '—')}`}</Td>
+                  <Td grow>{knownValue(REASONS, row.reason, '理由を確認できません')}</Td>
                 </Tr>
               ))}
             </tbody>

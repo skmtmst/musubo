@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { TERMS_DOCUMENT } from '@/content/terms/musubo-terms'
 import { canSubmitTerms, hasReadTerms, initialWizardStep, STEP } from '@/v8/restaurant/store-new/terms-state'
 
-const wizardSource = readFileSync(new URL('../../../../v8/restaurant/store-new/store-new.tsx', import.meta.url), 'utf8')
+// 画面の読み込み失敗時の挙動は terms-consent-rendered-cx6.test.tsx の実描画試験で検証し、ここでは法務原典（Markdown）との一致と状態関数を守る。
 const legalSource = readFileSync(
   new URL('../../../../../../../docs/legal/musubo-terms-v0.1-draft.md', import.meta.url),
   'utf8',
@@ -28,7 +28,6 @@ describe('利用規約への同意ステップ', () => {
     expect(initialWizardStep(TERMS_DOCUMENT.version)).toBe(STEP.BASICS)
     expect(initialWizardStep('v0.0-draft')).toBe(STEP.TERMS)
     expect(initialWizardStep(null)).toBe(STEP.TERMS)
-    expect(wizardSource).toContain('.catch(() => {')
   })
 
   it('画面用データが原典の全26節を保持し、社内向け法務メモだけを表示しない', () => {

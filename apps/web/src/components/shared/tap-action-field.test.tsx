@@ -12,7 +12,7 @@ test('格子指定は印付きの全種類を直接選べ、既存の値変更�
   const props = { name: '面 A', value: emptyTapAction('uri'), onChange: change, hasLiff: true, kindPresentation: 'grid' as const }
   const { rerender } = render(<TapActionField {...props} extraKinds={[{ value: 'action', label: '動きを実行する', icon: Zap }]} />)
   const group = screen.getByRole('group', { name: '面 Aを押したら' })
-  expect(within(group).getAllByRole('radio')).toHaveLength(7)
+  expect(within(group).getAllByRole('radio')).toHaveLength(8)
   expect((within(group).getByRole('radio', { name: 'URLを開く' }) as HTMLInputElement).checked).toBe(true)
   expect(within(group).getByRole('radio', { name: '予約' }).closest('label')?.querySelector('svg')).toBeTruthy()
   fireEvent.click(within(group).getByRole('radio', { name: '予約' }))
@@ -27,7 +27,7 @@ function openKinds() {
   return screen.getByRole('listbox')
 }
 
-test('開いた一覧は6つ（名前＋1行の説明）で、画面が足した種類は後ろに並ぶ', () => {
+test('開いた一覧は7つ（名前＋1行の説明）で、画面が足した種類は後ろに並ぶ', () => {
   render(<TapActionField name="ボタン1" value={emptyTapAction()} onChange={() => {}} hasLiff extraKinds={[{ value: 'action', label: '動きを実行する', icon: Zap }]} />)
   const options = within(openKinds()).getAllByRole('option')
   expect(options.map((option) => option.textContent)).toEqual([
@@ -37,6 +37,7 @@ test('開いた一覧は6つ（名前＋1行の説明）で、画面が足した
     '回答フォーム作ってある回答フォームを開く',
     '予約履歴お客さまの予約の一覧を開く（変更・取り消し）',
     '来店スタンプお客さまのスタンプカードを開く',
+    'クーポンお客さまのクーポンの一覧を開く',
     '動きを実行する',
   ])
 })
@@ -52,8 +53,8 @@ test('LIFF の無い店で LIFF の要る動きを選ぶと、中身の欄に案
   const { rerender } = render(<TapActionField name="ボタン1" value={emptyTapAction('booking_history')} onChange={() => {}} hasLiff={false} liffSettingsHref="/accounts/detail?id=a1" />)
   expect(screen.getByText('この動きは LIFF の設定が要ります')).toBeTruthy()
   expect(screen.getByRole('link', { name: '設定を開く' }).getAttribute('href')).toBe('/accounts/detail?id=a1')
-  // 6つとも選べる（LIFF が無くても隠さない）。
-  expect(within(openKinds()).getAllByRole('option')).toHaveLength(6)
+  // 7つとも選べる（LIFF が無くても隠さない）。
+  expect(within(openKinds()).getAllByRole('option')).toHaveLength(7)
   // 統括は配るときに各店の LIFF に置き換えるので出さない。
   rerender(<TapActionField name="ボタン1" value={emptyTapAction('booking_history')} onChange={() => {}} hasLiff={false} scope="hq" />)
   expect(screen.queryByText('この動きは LIFF の設定が要ります')).toBeNull()

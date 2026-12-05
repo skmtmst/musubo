@@ -71,7 +71,7 @@
 /* 休業日：休みにした日に予約がある人への注意（絵  は帯ではなく字だけ）。 */
 .closedNote {
   margin: 0;
-  /* 注意の色（橙の字・絵  #94600a）。赤（取り消せない操作）ではない。 */
+  /* 警告トーン（橙の文字色）。破壊操作用の赤とは区別する。 */
   color: var(--color-warning);
   font-size: var(--tpl-bm-12);
   line-height: var(--tpl-bm-17);
@@ -83,6 +83,7 @@
   align-items: center;
   gap: var(--tpl-bm-12);
   min-height: var(--tpl-bm-20);
+  font-size: var(--tpl-bm-13);
 }
 
 .ruleLineLabel {
@@ -190,14 +191,13 @@
   }
 }
 
-@container (min-width: 1081px) {
-  .sideLineLink {
-    display: none;
-  }
+.sideLineLink {
+  margin: 0;
+  font-size: var(--tpl-bm-13);
+}
 
-  .sidePhoneButton {
-    display: none;
-  }
+@container (min-width: 1081px) {
+  .sideLineLink, .sidePhoneButton { display: none; }
 }
 
 /* ===== 帯・段 ===== */

@@ -113,7 +113,7 @@ export function useFeatureSettings() {
   const [favorites, setFavorites] = useState<string[]>([])
   const [specializedFeatureKeys, setSpecializedFeatureKeys] = useState<string[]>([])
   const [usageCategories, setUsageCategories] = useState<UsageCategory[]>([])
-  /** 全任意機能の利用状況（N-448）。共有カタログの featureId で照合する。 */
+  /** 全任意機能の利用状況。共有カタログの featureId で照合する。 */
   const [usageFeatures, setUsageFeatures] = useState<FeatureUsage[]>([])
   /** 利用数の取得に失敗したときだけ出す「読み直す」の印。 */
   const [usageFailed, setUsageFailed] = useState(false)
@@ -220,7 +220,7 @@ export function useFeatureSettings() {
   /**
    * 利用数だけ後から読む。設定の表示を重い集計で待たせない。
    *
-   * 集計が8系統の数え直しで重いため、以前は設定と一緒に待っていた。
+   * 集計は8系統の再集計で重いため、設定本体の表示を待たせず非同期に取得する。
    * 先に設定を出して、数は届き次第バッジに足す。失敗しても設定は
    * 触れるままにし、バッジの「読み直す」から取り直せる。
    */

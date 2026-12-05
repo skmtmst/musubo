@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { ApiError } from '@/lib/api'
 import UrlClicksV8 from './url-clicks'
 import { flushListUrlState } from '@/components/shared/list-url-state'
 
@@ -71,4 +72,22 @@ it('未取得と取得失敗のときはCSVを実行できず、期間の入口�
   expect(screen.getByText('読取失敗')).toBeTruthy()
   expect(screen.getByRole('button', { name: 'CSVで書き出す' }).hasAttribute('disabled')).toBe(true)
   expect(screen.getByRole('button', { name: '期間を指定' })).toBeTruthy()
+})
+
+it('11件以上では共通のページ送りで次ページへ移動できる', async () => {
+  const many = Array.from({ length: 12 }, (_, index) => link(`リンク${index + 1}`, true))
+  net.overview.mockResolvedValue({ success: true, data: { period: { from: '2026-09-22', to: '2026-10-21' }, dataCutoffAt: null, data: { stateReason: null, hasMore: false, clickRateDefinition: '中継URL', links: many } } })
+  await act(async () => { render(<UrlClicksV8 accountId="account-1" />) })
+  const nav = screen.getByRole('navigation', { name: 'ページ送り' })
+  expect(screen.getByText('リンク1')).toBeTruthy()
+  expect(screen.queryByText('リンク11')).toBeNull()
+  fireEvent.click(within(nav).getByRole('button', { name: '次のページ' }))
+  expect(screen.getByText('リンク11')).toBeTruthy()
+  expect(screen.queryByText('リンク1')).toBeNull()
+})
+
+it('429の取得失敗では混み合いの案内を表示する', async () => {
+  net.overview.mockRejectedValueOnce(new ApiError(429, 'rate limited', 'RATE_LIMITED', { retryAfterSeconds: 30 }))
+  await act(async () => { render(<UrlClicksV8 accountId="account-1" />) })
+  expect(screen.getByText(/30秒ほど待ってから/)).toBeTruthy()
 })
