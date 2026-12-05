@@ -223,14 +223,13 @@ export function AutomationFields({
         <ActionList<ActionDraft> value={actions} onChange = {setActions} readOnly ={!canEdit} idOf={row => String(row.key)} addId="v8-add-action" editingId={editingActionKey === null ? null : String(editingActionKey)}
           titleOf={actionRowDetail} kindOf={row =>actionRowTitle(row.type)} iconOf={row => actionRowIcon(row.type)} quickAddChoiceId="common_action"
           choices={EDITABLE_ACTIONS.map(kind =>{
-            const target= kind.value === 'add_tag' ? { items: tags,key : 'tagId', title: 'タグ'}
-              : kind.value=== 'start_scenario' ?{ items: scenarios, key: 'scenarioId', title: 'シナリオ' }
-              : kind.value === 'common_action' ? { items: commonActions, key: 'commonActionId', title: '共通アクション' } : null
-            return { id: kind.value, label: kind.label, make: () =>(
-                        { ...newActionDraft(), type: kind.value}), picker: target ? {
-              title: `${target.title}を選ぶ`, items: target.items, apply: (row, ids) =>({ ...row, [target.key]: ids[0
-                      ]}
-                ),} : undefined }
+            const target = kind.value === 'add_tag' ? { items: tags, key: 'tagId', title: 'タグ', kind: 'tag' as const }
+              : kind.value === 'start_scenario' ? { items: scenarios, key: 'scenarioId', title: 'シナリオ', kind: 'scenario' as const }
+              : kind.value === 'common_action' ? { items: commonActions, key: 'commonActionId', title: '共通アクション', kind: 'common_action' as const } : null
+            return { id: kind.value, label: kind.label, make: () => (
+              { ...newActionDraft(), type: kind.value }), picker: target ? {
+              title: `${target.title}を選ぶ`, kind: target.kind, items: target.items, apply: (row, ids) => ({ ...row, [target.key]: ids[0] }),
+            } : undefined }
           })}
           renderEditor={(row) =>
           <div className={styles.dialogBody}>{row.type === 'add_tag' ? (

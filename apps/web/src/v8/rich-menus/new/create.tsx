@@ -197,8 +197,8 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
 
   /* 候補・他メニュー・権限 */
   const [folders, setFolders] = useState<Folder[]>([])
-  const [tags, setTags] = useState<Array<{ id: string; name: string }>>([])
-  const [templates, setTemplates] = useState<Array<{ id: string; name: string }>>([])
+  const [tags, setTags] = useState<Array<{ id: string; name: string; groupId?: string | null }>>([])
+  const [templates, setTemplates] = useState<Array<{ id: string; name: string; folderId?: string | null; messageType?: string | null; updatedAt?: string | null }>>([])
   const [forms, setForms] = useState<Array<{ id: string; name: string; folderId?: string | null; updatedAt?: string | null }>>([])
   const [trackedLinks, setTrackedLinks] = useState<Array<{ id: string; name: string }>>([])
   const [otherMenus, setOtherMenus] = useState<RichMenuGroupListItem[]>([])
@@ -350,7 +350,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
   const publishDirty = JSON.stringify(publishPlan) !== JSON.stringify(publishBaseline)
   const dirty = baselineSignature !== null && (signatureNow() !== baselineSignature || publishDirty)
   const createdDraft = !host && !editGroupId && !done && group?.status === 'draft' ? group : null
-  const { leaveTarget, confirmLeave, cancelLeave, disarm } = useUnsavedGuard({
+  const { leaveTarget, confirmLeave, cancelLeave, disarm, guarded } = useUnsavedGuard({
     dirty: dirty || Boolean(createdDraft),
     busy: saving || publishing || discardingDraft,
   })
@@ -435,10 +435,10 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
     if (folderRes.status === 'fulfilled' && folderRes.value.success) setFolders(folderRes.value.data)
     else noteFailure('フォルダ', folderRes)
     if (tagRes.status === 'fulfilled' && tagRes.value.success)
-      setTags(tagRes.value.data.map(({ id, name }) => ({ id, name })))
+      setTags(tagRes.value.data.map(({ id, name, groupId }) => ({ id, name, groupId: groupId ?? null })))
     else noteFailure('タグ', tagRes)
     if (templateRes.status === 'fulfilled' && templateRes.value.success)
-      setTemplates(templateRes.value.data.map(({ id, name }) => ({ id, name })))
+      setTemplates(templateRes.value.data.map(({ id, name, folderId, messageType, updatedAt }) => ({ id, name, folderId: folderId ?? null, messageType, updatedAt })))
     else noteFailure('テンプレート', templateRes)
     if (formRes.status === 'fulfilled' && formRes.value.success)
       setForms(formRes.value.data.map((row) => {
@@ -1272,7 +1272,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
           </div>
         ) : null} noticeSpacing="band" identity={undefined} steps={<Steps label="リッチメニューを作る手順" steps={stepperSteps} currentKey={step} readOnly={!host && !canOperate} summaries={{ shape: `${name}・${tabCount}タブ`, buttons: `${pages.reduce((total, page) => total + page.areas.length, 0)}個のボタン`, audience: describeMenuAudience(audience, Boolean(host)) }} />}  preview={(inDialog) => renderRail(inDialog)} previewCompactWhenNarrow footerActions={
           !host && !canOperate ? <Button href="/rich-menus">一覧へ戻る</Button> : host ? (
-            <HqRichMenuFooterActions host={host} publishStep={step === 'publish'} busy={busy} saving={saving} sizeKnown={publishSizeKnown}
+            <HqRichMenuFooterActions host={{ ...host, onCancel: () => guarded(host.onCancel) }} publishStep={step === 'publish'} busy={busy} saving={saving} sizeKnown={publishSizeKnown}
               nextText={step === 'publish' ? '' : nextLabel(step)} onSave={(distribute) => void hostSave(distribute)} onNext={() => void goNext()} />
           ) : <>
             <Button href="/rich-menus">キャンセル</Button>

@@ -15,6 +15,8 @@ import TargetMissing from '@/components/shared/target-missing'
 
 import StatusBadge from '@/components/shared/status-badge'
 import StickyBar from '@/components/shared/sticky-bar'
+import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
+import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import { TextField } from '@/components/shared/text-field'
 import { Field, RequiredBadge } from '@/components/shared/form-controls'
 import { CareCard } from '@/components/shared/side-cards'
@@ -53,6 +55,11 @@ function RecipeClone() {
   const [loadError, setLoadError] = useState<unknown>(null)
   const [prefix, setPrefix] = useState('')
   const [cloneState, setCloneState] = useState<'idle' | 'saving' | 'success' | 'error'>('idle')
+  const { leaveTarget, confirmLeave, cancelLeave } = useUnsavedGuard({
+    dirty: cloneState !== 'success' && prefix.trim().length > 0,
+    busy: cloneState === 'saving',
+    subject: 'レシピ作成の入力',
+  })
   /** 同じ作成意図の再送で使い回すキー（監査 R126）。 */
   const cloneKeyRef = useRef<{ intent: string; key: string } | null>(null)
 
@@ -300,6 +307,13 @@ function RecipeClone() {
                 </button>
               </>
             }
+          />
+          <UnsavedLeaveDialog
+            open={leaveTarget !== null}
+            subject="レシピ作成の入力"
+            busy={cloneState === 'saving'}
+            onConfirm={confirmLeave}
+            onCancel={cancelLeave}
           />
         </>
     </div>

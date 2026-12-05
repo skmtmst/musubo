@@ -34,6 +34,7 @@ function EditWebhookPageInner() {
   const [url, setUrl] = useState('')
   const [eventTypes, setEventTypes] = useState('')
   const [maxRetries, setMaxRetries] = useState('0')
+  const [baseline, setBaseline] = useState<string | null>(null)
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error' | 'not-found'>('loading')
   /*
    * W159：いま入力欄に入っている中身が、どの送り先（とアカウント）のものか。
@@ -95,10 +96,13 @@ function EditWebhookPageInner() {
           setLoadState('error')
           return
         }
+        const nextEventTypes = res.data.eventTypes.join(', ')
+        const nextMaxRetries = String(res.data.maxRetries ?? 0)
         setName(res.data.name)
         setUrl(res.data.url)
-        setEventTypes(res.data.eventTypes.join(', '))
-        setMaxRetries(String(res.data.maxRetries ?? 0))
+        setEventTypes(nextEventTypes)
+        setMaxRetries(nextMaxRetries)
+        setBaseline(JSON.stringify({ name: res.data.name, url: res.data.url, eventTypes: nextEventTypes, maxRetries: nextMaxRetries }))
         setLoadedKey(`${selectedAccountId}|${id}`)
         setLoadState('ready')
       })
@@ -180,11 +184,15 @@ function EditWebhookPageInner() {
     )
   }
 
+  const currentSnapshot = JSON.stringify({ name, url, eventTypes, maxRetries })
+  const dirty = loadState === 'ready' && loadedKey === currentKey && baseline !== null && currentSnapshot !== baseline
+
   return (
     <SaveErrorScope errors={saveErrors}><CreatePage
       title="送り先を直す"
       help="送り先の設定を直します。合言葉はこの画面では変わりません。"
       parent={['外部連携', '/webhooks']}
+      dirty={dirty}
       saveLabel="保存する"
       successHref={() => '/webhooks'}
       validate={() => {
@@ -215,6 +223,7 @@ function EditWebhookPageInner() {
             maxRetries: Number(maxRetries) || 0,
           })
           if (!res.success) throw new Error(res.error)
+          setBaseline(currentSnapshot)
         } catch (caught) {
       saveErrors.capture(caught)
           // 保存できない時は、担当者へ依頼する案内を出す。

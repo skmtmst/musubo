@@ -438,8 +438,22 @@ export default function ScenarioCreateV8() {
   const scenarioFailure = scenarioError ? loadFailureCopy(scenarioError, 'シナリオ') : null
   const useCommonReason = scenarioError ? isForbiddenOrRateLimited(scenarioError) : false
 
+  const baselineValue = scenario
+    ? {
+        name: scenario.name,
+        folderId: scenario.folderId ?? '',
+        mode: scenario.deliveryMode === 'elapsed' ? 'elapsed' : 'absolute_time',
+      }
+    : { name: '', folderId: '', mode: 'absolute_time' }
+  const dirty = Boolean(
+    canEdit && !accountLoading && !createdId
+    && (name !== baselineValue.name || folderId !== baselineValue.folderId || selectedMode !== baselineValue.mode),
+  )
+
   return (
     <SaveErrorScope errors={saveErrors}><CreatePage
+      dirty={dirty}
+      busy={saving !== null || detailsSaving}
       stepsSpacing="compact"
       boardId="dnzqC"
       title={pageTitle}

@@ -287,7 +287,8 @@ export function GuideOverlay({
   const ring = target && (!compactTableGuide || tableSaveTarget)
     ? spotlightRing(target, tableDialog ? 4 : undefined) : null
   const tableRing = desktopTable && tableSaveTarget ? spotlightRing(desktopTable, 4) : null
-  const panels = target && !slot ? dimPanels(target, viewport) : []
+  const ringDrawsScrim = Boolean(ring && !slot)
+  const panels = target && !slot && !ringDrawsScrim ? dimPanels(target, viewport) : []
   const tablesComplete = scripted && stepKey === 'attributes' && safeIndex === 3 && Boolean(stepOrder && segments[stepOrder - 1])
   const courseBasics = courseEditorStep && anchorName !== 'menu.save' && viewport.width >= 1280
   const placement = target
@@ -325,6 +326,7 @@ export function GuideOverlay({
         <div
           className={styles.ring}
           data-guide-spotlight={anchorName ?? ''}
+          data-guide-scrim={ringDrawsScrim || undefined}
           style={{ left: ring.left, top: ring.top, width: ring.width, height: ring.height }}
         />
       ) : null}

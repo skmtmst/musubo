@@ -170,7 +170,7 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
   const dirty = !loading && snapshot(editor.draft) !== clean
   const title = id || host?.initialMessage ? 'メッセージを編集' : 'メッセージを作る'
   usePageTitle(host ? 'テンプレート' : title)
-  const { leaveTarget, confirmLeave, cancelLeave, disarm } = useUnsavedGuard({ dirty: dirty || Boolean(!id && !host && autoCreated), busy: saving || publishing || discarding })
+  const { leaveTarget, confirmLeave, cancelLeave, disarm, guarded } = useUnsavedGuard({ dirty: dirty || Boolean(!id && !host && autoCreated), busy: saving || publishing || discarding })
   /* 自動保存と手の保存が同時に新規作成へ流れて2件できないよう、送っている途中の保存を待ってから送る。 */
   const editVersion = useRef<{ expectedVersion: number; expectedDraftRevision: number } | null>(null)
   const inFlightRef = useRef<Promise<unknown> | null>(null)
@@ -593,7 +593,7 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
         footerInfo={host ? undefined : <TemplatePublishNote />}
         footerActions={(
           <>
-            {host ? <Button type="button" onClick={host.onCancel}>キャンセル</Button> : <Button href="/templates">キャンセル</Button>}
+            {host ? <Button type="button" onClick={() => guarded(host.onCancel)}>キャンセル</Button> : <Button href="/templates">キャンセル</Button>}
             <Button
               type="button"
               onClick={() => void onSaveDraft()}

@@ -349,9 +349,9 @@ html:root .card:is(.compact, .form) > .radio:checked { background: radial-gradie
 html:root .card:not(.row) .body { padding-right: calc(var(--choice-size) + var(--space-8)); }
 /* 印の行がある標準カードは、本文が右上の丸より下に来る。横の余白を重ねない。 */
 html:root .card:not(.compact):not(.form):has(> .topIcon) .body { padding-right: 0; }
-/* ：図と本文が丸より下にある箱は、丸の場所を上で確保する。 */
-html:root .card:not(.row)[data-content-placement='below-indicator'] { padding-top: calc(var(--space-16) + var(--choice-size) + var(--space-8)); }
-html:root .card:not(.row)[data-content-placement='below-indicator'] .body { padding-right: 0; }
+/* ：図と本文が丸より下にある箱は、丸の場所を上で確保する。上段の印がある標準カードは印の行が丸と並ぶため上余白を重ねない。 */
+html:root .card:not(.row):not([data-top-icon])[data-content-placement='below-indicator'] { padding-top: calc(var(--space-16) + var(--choice-size) + var(--space-8)); }
+html:root .card:not(.row):not([data-top-icon])[data-content-placement='below-indicator'] .body { padding-right: 0; }
 html:root .title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ：カードのラジオは例外なく右上。行型は左のまま。 */

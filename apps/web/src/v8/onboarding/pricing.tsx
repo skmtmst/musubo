@@ -1,7 +1,8 @@
 'use client'
 
 import Button from '@/components/shared/button'
-import { useMemo, useState } from 'react'
+import { FormLeaveGuard } from '@/components/shared/form-leave-guard'
+import { useMemo, useRef, useState } from 'react'
 import { ArrowRight } from 'lucide-react'
 import {
   DEFAULT_MUSUBO_PRICE_SCHEDULE,
@@ -97,6 +98,22 @@ export default function OnboardingPricing({ condition = DEFAULT_CONDITION, initi
   const [countsOpen, setCountsOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const initialSelectionRef = useRef({
+    lineCount: initialSelection?.lineCount ?? 1,
+    friendCountText: initialSelection?.friendCountExcludingBlocked?.toString() ?? '',
+    googleBusinessCount: initialSelection?.googleBusinessCount ?? 1,
+    instagramCount: initialSelection?.instagramCount ?? 1,
+    interval: initialSelection?.interval ?? 'month',
+  })
+  const [submitted, setSubmitted] = useState(false)
+  const dirty = !submitted && (
+    lineCount !== initialSelectionRef.current.lineCount
+    || friendCountText.replaceAll(',', '') !== initialSelectionRef.current.friendCountText.replaceAll(',', '')
+    || googleBusinessCount !== initialSelectionRef.current.googleBusinessCount
+    || instagramCount !== initialSelectionRef.current.instagramCount
+    || interval !== initialSelectionRef.current.interval
+    || consent
+  )
 
   const friendCount = Number(friendCountText.replaceAll(',', ''))
   const quoteRequired = lineCount > 10 || (lineCount === 1 && (googleBusinessCount > 10 || instagramCount > 10))
@@ -136,9 +153,11 @@ export default function OnboardingPricing({ condition = DEFAULT_CONDITION, initi
     setBusy(true)
     setError('')
     try {
+      setSubmitted(true)
       if (quoteRequired) await onContact(selection)
       else await onContinue(selection)
     } catch {
+      setSubmitted(false)
       setError('手続きを開始できませんでした。入力内容を確認して、もう一度お試しください。')
     } finally {
       setBusy(false)
@@ -155,6 +174,7 @@ export default function OnboardingPricing({ condition = DEFAULT_CONDITION, initi
   const blocked = !friendCountValid ? '友だちの人数を入力してください'
     : !quoteRequired && !consent ? '料金に同意すると進めます' : null
   return <PageFrame kind="wizard" hasFooter>
+    <FormLeaveGuard dirty={dirty} busy={busy} />
     <PageHeading title={quoteRequired ? 'ご利用予定を確認' : '料金を確かめる'}
       steps={<Steps label="利用開始の手順" steps={(quoteRequired ? ['料金', 'お問い合わせ', '料金をご案内']
       : ['料金', 'カード登録', '事前確認', 'LINE接続', '使い方', '完了']).map((label, index) => ({
@@ -259,7 +279,7 @@ export default function OnboardingPricing({ condition = DEFAULT_CONDITION, initi
     </PageContent>
     </div>
       <PageFooter className={styles.pricingFooter} shadowInset status={blocked} leadAction={onSaveAndClose ? <Button type="button" disabled={busy}
-        onClick={() => { try { onSaveAndClose(selection) } catch { setError('下書きを保存できませんでした。もう一度お試しください。') } }}>保存して閉じる</Button> : undefined}
+        onClick={() => { try { setSubmitted(true); onSaveAndClose(selection) } catch { setSubmitted(false); setError('下書きを保存できませんでした。もう一度お試しください。') } }}>保存して閉じる</Button> : undefined}
         actions={<Button type="button" variant="primary" busy={busy} busyLabel="処理中…" disabled={Boolean(blocked)}
           onClick={() => void advance()}>{quoteRequired ? 'お問い合わせフォームへ' : 'カード登録へ進む'}<ArrowRight size={16} aria-hidden="true" /></Button>} />
       <Dialog open={detailsOpen} title="料金の詳しい条件" size="large"

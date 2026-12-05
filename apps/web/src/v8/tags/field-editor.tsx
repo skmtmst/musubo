@@ -474,7 +474,6 @@ export default function FieldEditor({
                   checked={effectiveType === item}
                   disabled={typeLocked}
                   icon={<Icon aria-hidden="true" />}
-                  contentPlacement="below-indicator"
                   title={FIELD_TYPE_WORDS[item]}
                   ariaLabel={FIELD_TYPE_WORDS[item]}
                   note={TYPE_HINTS[item]}

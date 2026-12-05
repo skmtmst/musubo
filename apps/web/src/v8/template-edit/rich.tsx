@@ -475,7 +475,7 @@ export default function TemplateRichEditor({ visual = false, host }: { visual?: 
         footerInfo={host ? undefined : <TemplatePublishNote />}
         footerActions={(
           <>
-            {host ? <Button type="button" onClick={host.onCancel}>キャンセル</Button> : <Button href="/templates">キャンセル</Button>}
+            {host ? <Button type="button" onClick={() => guarded(host.onCancel)}>キャンセル</Button> : <Button href="/templates">キャンセル</Button>}
             <Button type="button" onClick={() => void onSaveDraft()} disabled={busy || Boolean(blocked)} title={blocked ?? undefined} busy={saving && !publishing} busyLabel="保存中…">
               下書きを保存
             </Button>
@@ -536,6 +536,7 @@ export default function TemplateRichEditor({ visual = false, host }: { visual?: 
                 error={fields.error('image') ?? undefined}
                 size="compact"
                 aspectRatio="1 / 1"
+                controlsBelow
                 title="画像を追加"
                 previewAlt="リッチメッセージの画像"
                 value={imageSet ? imageUrl.trim() : null}

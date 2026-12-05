@@ -211,7 +211,7 @@ describe('統括のテンプレートを作る（質問・カルーセル）', (
     const save = screen.getByRole('button', { name: '保存する' }) as HTMLButtonElement
     expect(save.disabled).toBe(true)
     expect(save.getAttribute('aria-description')).toBe('カード 1 の本文を入力してください。')
-    expect(screen.getAllByRole('status').some(status => status.textContent === 'カード 1 の本文を入力してください。')).toBe(true)
+    expect(screen.queryByText('カード 1 の本文を入力してください。')).toBeNull()
     fireEvent.click(save)
     expect(calls.create).not.toHaveBeenCalled()
     /* エラー帯だけにせず、本文の欄を赤くして真下に理由を出しそこへフォーカスを移す。 */
@@ -713,6 +713,9 @@ it('一時下書きは取消で捨てられ別種別・別所属には混ざら�
   fireEvent.change(await screen.findByLabelText('テンプレート名'), { target: { value: '捨てる入力' } })
   await waitFor(() => expect(window.sessionStorage.getItem('lh_hq_create_draft_v1:tenant-a:owner:template:message')).not.toBeNull())
   fireEvent.click(screen.getByRole('button', { name: 'キャンセル' }))
+  const leaveDialog = await screen.findByRole('dialog', { name: '保存していない変更があります' })
+  expect(window.sessionStorage.getItem('lh_hq_create_draft_v1:tenant-a:owner:template:message')).not.toBeNull()
+  fireEvent.click(within(leaveDialog).getByRole('button', { name: '保存せずに移る' }))
   await waitFor(() => expect(window.sessionStorage.getItem('lh_hq_create_draft_v1:tenant-a:owner:template:message')).toBeNull())
   persistEditorDraft(window.sessionStorage, { tenantId: 'tenant-a', actorId: 'owner' }, 'template', 'coupon', { kind: 'coupon', name: '別種の下書き', payload: {} })
   persistEditorDraft(window.sessionStorage, { tenantId: 'tenant-b', actorId: 'owner' }, 'template', 'message', { kind: 'message', name: '別所属の下書き', messageType: 'text', messageContent: 'x' })

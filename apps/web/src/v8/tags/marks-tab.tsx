@@ -542,30 +542,25 @@ export default function MarksTab({ accountId, canEdit, host, explanation = false
     </DelayedSkeleton>
   )
 
+  const kpiBand = host ? (host.kpis ?? undefined) : (
+    <KpiBand data-design="KPIs" className={styles.kpis}>
+      {kpis.map((kpi) => (
+        <KpiCard
+          key={kpi.title}
+          presentation="band"
+          title={kpi.title}
+          icon={<kpi.icon size={16} aria-hidden="true" />}
+          value={kpi.value}
+          unit={kpi.value == null ? '' : kpi.unit}
+          detail={kpi.detail}
+          loading={kpi.loading}
+        />
+      ))}
+    </KpiBand>
+  )
+
   return (
     <>
-      {host?.kpis ?? <KpiBand data-design="KPIs" className={styles.kpis}>
-        {kpis.map((kpi) => (
-          <KpiCard
-            key={kpi.title}
-            presentation="band"
-            title={kpi.title}
-            icon={<kpi.icon size={16} aria-hidden="true" />}
-            value={kpi.value}
-            unit={kpi.value == null ? '' : kpi.unit}
-            detail={kpi.detail}
-            loading={kpi.loading}
-          />
-        ))}
-      </KpiBand>}
-
-      {!explanation ? <div className={styles.infoRow}>
-        <p className={`${styles.readonlyBand} text-label`}>
-          <Info className={styles.readonlyIcon} aria-hidden="true" />
-          対応マークは、受信箱で「未対応・対応中・対応済み・保留」を見分ける印です。新しいメッセージが来たら自動で変える、などのきまりを付けられます。
-        </p>
-      </div> : null}
-
       <ConfirmDialog open={restoreTarget !== null} title={`「${restoreTarget?.name ?? ''}」を保管から戻しますか？`}
         description="同じ対応マークを通常の一覧へ戻します。初期値や自動変更は再開せず、友だちの付け替えはそのまま残ります。"
         confirmLabel="保管から戻す" busy={restoring} error={restoreError}
@@ -573,6 +568,7 @@ export default function MarksTab({ accountId, canEdit, host, explanation = false
         <OperationTargetSummary accounts={[{ id: restoreScope?.accountId ?? '' }]} externalTarget={{ label: '対象件数', name: restoreTarget ? '1件' : null }} />
       </ConfirmDialog>
       <ListPageBody
+        stats={kpiBand}
         pagination={status === 'ready' ? (
           // ページ送りは表の下の安全確認のあと、板の下。
           <Pagination page={currentPage} pageCount={pages} onPageChange={setPage} ariaLabel="対応マークのページ送り"
@@ -580,6 +576,12 @@ export default function MarksTab({ accountId, canEdit, host, explanation = false
         ) : undefined}
         skeleton explanation={explanation ? '対応マークは、受信箱で「未対応・対応中・対応済み・保留」を見分ける印です。新しいメッセージが来たら自動で変える、などのきまりを付けられます。' : undefined}
         toolbar={<>
+          {!explanation ? <div className={styles.infoRow}>
+            <p className={`${styles.readonlyBand} text-label`}>
+              <Info className={styles.readonlyIcon} aria-hidden="true" />
+              対応マークは、受信箱で「未対応・対応中・対応済み・保留」を見分ける印です。新しいメッセージが来たら自動で変える、などのきまりを付けられます。
+            </p>
+          </div> : null}
           <ListToolbarSearchSlot>
             <SearchField
               aria-label="マーク名で探す"

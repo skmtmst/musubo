@@ -181,6 +181,10 @@ describe('V8 バナー生成・プロジェクトの中（src/v8/hq-banners）�
     await flush()
     expect(document.body.textContent).toContain('2 枚の画像をアカウントへ配る')
     expect(document.body.textContent).not.toContain('閉店')
+    const statusBadge = Array.from(document.querySelectorAll('[role="dialog"] [data-design-node="xRvDB"]')).find((node) => node.textContent?.includes('2枚中 0枚を配布済み'))
+    expect(statusBadge).toBeTruthy()
+    expect(statusBadge?.getAttribute('data-size')).toBe('compact')
+    expect(document.querySelector('[data-dialog-content]')?.getAttribute('data-content-layout')).toBe('form')
     expect(deliverImage).not.toHaveBeenCalled()
     act(() => { (document.querySelector('[aria-label="東京をまとめて選ぶ"]') as HTMLInputElement).click() })
     await flush()
@@ -465,7 +469,7 @@ it('複数店舗では選ぶまで機能設定へ移らず、選んだ店舗を�
 })
 
 
-it('利用可能な店舗が複数あり未選択なら生成できない理由を１行表示する', async () => {
+it('利用可能な店舗が複数あり未選択なら生成できない理由をボタン属性で示す', async () => {
   localStorage.removeItem('lh_hq_banner_ai_account')
   listAccounts.mockResolvedValue({ success: true, data: [{ id: 'a1', name: '東京店', isActive: true }, { id: 'a2', name: '大阪店', isActive: true }] })
   getAiFeatures.mockResolvedValue({ success: true, data: { items: [{ feature: 'banner', enabled: true }] } })
@@ -473,7 +477,8 @@ it('利用可能な店舗が複数あり未選択なら生成できない理由�
   const button = buttonNamed('生成する（1 枚）')!
   expect(button.disabled).toBe(true)
   expect(button.getAttribute('aria-description')).toBe('AI を使うアカウントを選んでください')
-  expect(host.textContent).toContain('AI を使うアカウントを選んでください')
+  expect(button.title).toBe('AI を使うアカウントを選んでください')
+  expect(host.querySelector('[data-shared-part="sticky-bar"] [role="status"]')).toBeNull()
 })
 
 it('AI設定の確認中・確認失敗でも生成できない理由を示す', async () => {

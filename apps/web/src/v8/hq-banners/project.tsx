@@ -823,7 +823,7 @@ function ProjectInner() {
         accountState={(id) => {
           const selected = images.filter((image) => selectedImages.includes(image.id))
           const count = selected.filter((image) => image.deliveredAccountIds.includes(id)).length
-          return <span className={styles.hint}>{selected.length > 0 ? `${formatNumber(selected.length)}枚中 ${formatNumber(count)}枚を配布済み` : emptyValue('unknown')}</span>
+          return <StatusBadge size="compact" tone={count > 0 ? 'info' : 'neutral'}>{selected.length > 0 ? `${formatNumber(selected.length)}枚中 ${formatNumber(count)}枚を配布済み` : emptyValue('unknown')}</StatusBadge>
         }}
         notice={distributionProgress ? <p className={styles.distributionProgress} role="status" aria-live="polite">{distributionProgress}</p> : null}
         canDistribute={selectedImages.length > 0}

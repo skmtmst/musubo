@@ -225,3 +225,21 @@ it('統括情報欄フォルダは閉じた確認から削除しない', async (
   await act(async () => { await previous() })
   expect(mocks.deleteFolder).not.toHaveBeenCalled()
 })
+
+it('対応マークと友だち情報欄の数の帯を一覧型の共通枠に置き、タブの下にすき間を保つ', async () => {
+  const { container, rerender } = render(<HqAttributes type="mark" tab="marks" onTab={vi.fn()} />)
+  await waitFor(() => expect(container.querySelector('[data-template-region="stats"] [data-kpi-strip]')).not.toBeNull())
+  expect(container.querySelectorAll('[data-kpi-strip]')).toHaveLength(1)
+  rerender(<HqAttributes type="friend_field" tab="fields" onTab={vi.fn()} />)
+  await waitFor(() => expect(container.querySelector('[data-template-region="stats"] [data-kpi-strip]')).not.toBeNull())
+  expect(container.querySelectorAll('[data-kpi-strip]')).toHaveLength(1)
+})
+
+it('友だち情報欄のひな形作成で種類のカードに上段の余計な空きを付けない', async () => {
+  render(<HqAttributes type="friend_field" tab="fields" onTab={vi.fn()} />)
+  await screen.findByText('愛犬のお名前')
+  fireEvent.click(screen.getAllByRole('button', { name: '項目を作る' })[0])
+  const textCard = screen.getByRole('radio', { name: '1行テキスト' }).closest('label')!
+  expect(textCard.hasAttribute('data-top-icon')).toBe(true)
+  expect(textCard.getAttribute('data-content-placement')).toBe('standard')
+})

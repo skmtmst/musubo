@@ -919,15 +919,17 @@ export default function TemplatesListV8() {
   }
   const filterChips = (
     <div role="group" aria-label="中身で絞り込む" className={styles.chipGroup}>
-      <SegmentedControl aria-label="メッセージの数" value={chips.single ? 'single' : chips.multiple ? 'multiple' : 'all'}
+      <SegmentedControl aria-label="メッセージの数" equalWidth={false} value={chips.single ? 'single' : chips.multiple ? 'multiple' : 'all'}
         onChange={value => setChips(current => ({ ...current, single: value === 'single', multiple: value === 'multiple' }))}
         options={[{ value: 'all', label: 'すべて' }, { value: 'single', label: '1通のみ' }, ...(tabItems.some(hasMultipleMessages) ? [{ value: 'multiple', label: '複数通' }] : [])]} />
-      <FilterChip selected={chips.variables} onChange={() => toggleChip('variables')} title="名前や情報を差し込むテンプレート" icon={<Braces size={16} aria-hidden="true" />}>
-        差し込みあり
-      </FilterChip>
-      <FilterChip selected={chips.unused} onChange={() => toggleChip('unused')} title="どこからも使われていないテンプレート" icon={<Unlink size={16} aria-hidden="true" />}>
-        使っていない
-      </FilterChip>
+      <ListToolbarOptional collapse="overflow" label="条件">
+        <FilterChip selected={chips.variables} onChange={() => toggleChip('variables')} title="名前や情報を差し込むテンプレート" icon={<Braces size={16} aria-hidden="true" />}>
+          差し込みあり
+        </FilterChip>
+        <FilterChip selected={chips.unused} onChange={() => toggleChip('unused')} title="どこからも使われていないテンプレート" icon={<Unlink size={16} aria-hidden="true" />}>
+          使っていない
+        </FilterChip>
+      </ListToolbarOptional>
     </div>
   )
   /* よく使う絞り込み（絵：栞の印＋文字のボタン。押すと選ぶメニュー）。1152 は印だけ。 */

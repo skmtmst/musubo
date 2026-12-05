@@ -39,6 +39,8 @@ import Notice from '@/components/shared/notice'
 import SupportTemplatePicker from '@/components/shared/reply-template-picker'
 import { RowMenu } from '@/components/shared/row-actions'
 import StickyBar from '@/components/shared/sticky-bar'
+import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
+import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 
 /**
  * 運営のお問い合わせ。確定した Pen の一覧・返信・テンプレート引用に対応する。
@@ -117,6 +119,7 @@ export default function OpsSupportV8() {
   const [form, setForm] = useState({ tenantId: '', subject: '', body: '', kind: 'usage', priority: 'medium' as OpsSupportPriority })
   const [busy, setBusy] = useState(false)
   const [reply, setReply] = useState('')
+  const [savedReply, setSavedReply] = useState('')
   const [mobile, setMobile] = useState(false)
   const [replyStage, setReplyStage] = useState<OpsSupportStage>('new')
   const [draftSaving, setDraftSaving] = useState(false)
@@ -262,7 +265,9 @@ export default function OpsSupportV8() {
     if (options?.keepReply) return
     setReplyStage(res.data.ticket.stage)
     replyCaretKnown.current = false
-    setReply(res.data.draft?.body ?? '')
+    const nextDraft = res.data.draft?.body ?? ''
+    setReply(nextDraft)
+    setSavedReply(nextDraft)
   }, [])
 
   const retryDetail = useCallback(() => {
@@ -294,7 +299,7 @@ export default function OpsSupportV8() {
   useEffect(() => { void loadSummary() }, [loadSummary])
   useEffect(() => { void loadList() }, [loadList])
   useEffect(() => {
-    setReply(''); setTemplateOpen(false); setStageOpen(false)
+    setReply(''); setSavedReply(''); setTemplateOpen(false); setStageOpen(false)
     detailRequest.current += 1
     detailLoadingRef.current = false
     setDetail(null)
@@ -348,6 +353,7 @@ export default function OpsSupportV8() {
     const res = await opsCall(api.ops.support.saveDraft(detail.ticket.id, reply))
     setDraftSaving(false)
     if (!res.success) { setError(res.error || '下書きを保存できませんでした。時間をおいて、もう一度お試しください。'); return }
+    setSavedReply(reply)
     notifySaved(res.data ? '下書きを保存しました' : '下書きを消しました')
   }
 
@@ -358,6 +364,7 @@ export default function OpsSupportV8() {
     setBusy(false)
     if (!res.success) { setError(res.error || '下書きを消せませんでした'); return }
     setReply('')
+    setSavedReply('')
     setConfirmReply(false)
   }
 
@@ -370,6 +377,7 @@ export default function OpsSupportV8() {
     setBusy(false)
     if (!res.success) { setError(res.error || '返信できませんでした。時間をおいて、もう一度お試しください。'); return }
     setReply('')
+    setSavedReply('')
     setConfirmReply(false)
     setNotice(res.data.mailSent
       ? `${res.data.ticket.ticketLabel} に返信しました。登録メールにも送りました`
@@ -402,7 +410,17 @@ export default function OpsSupportV8() {
   }
   const ticket = detail?.ticket ?? null
   const closed = ticket?.stage === 'closed'
-  const pick = (id: string) => { deepLink.current = null; setSelectedId(id) }
+  const replyDirty = Boolean(ticket && !closed && access === 'writer' && reply !== savedReply)
+  const leaveGuard = useUnsavedGuard({
+    dirty: replyDirty,
+    busy: busy || draftSaving,
+    subject: '書きかけの返信',
+    onDiscard: () => { setReply(savedReply) },
+  })
+  const pick = (id: string) => {
+    if (id === selectedId) return
+    leaveGuard.guarded(() => { deepLink.current = null; setSelectedId(id) })
+  }
   const openTemplates = () => { insertAt.current = replyCaretKnown.current ? replyRef.current?.selectionStart ?? insertAt.current : reply.length; setTemplateOpen(true) }
   const insertTemplate = (body: string): boolean => {
     const point = Math.min(insertAt.current, reply.length)
@@ -499,7 +517,7 @@ export default function OpsSupportV8() {
                   {detailError ? `最新の内容を読み込めませんでした（${detailError}）。` : '最新の内容を読み込めませんでした。'}
                 </Notice>
               ) : null}
-              <div className={styles.mobileTop}><Button variant="text" textTone="ink" className={styles.mobileBack} onClick={() => setSelectedId(null)}><ChevronLeft aria-hidden="true" />お問い合わせ</Button><RowMenu label="その他の操作" appearance="outlined" className={styles.outlinedMore} items={proxyMenuItems} /></div>
+              <div className={styles.mobileTop}><Button variant="text" textTone="ink" className={styles.mobileBack} onClick={() => leaveGuard.guarded(() => setSelectedId(null))}><ChevronLeft aria-hidden="true" />お問い合わせ</Button><RowMenu label="その他の操作" appearance="outlined" className={styles.outlinedMore} items={proxyMenuItems} /></div>
               <div className={styles.detailTitleRow}><CardHeader size="content" title={<TruncatedText value={`${ticket.ticketLabel} ${ticket.subject}`} />} /></div>
               <div className={styles.detailControls}>
                 <div className={styles.statusWrap}><Button variant="text" data-stage={ticket.stage} className={styles.statusButton} aria-label="状態を変更" aria-expanded={stageOpen} disabled={busy || unknown || access !== 'writer'} title={lock} onClick={() => setStageOpen((value) => !value)}><StatusBadge tone={supportStageTone(ticket.stage)}>{stageLabel(ticket.stage, ticket.stageLabel)}</StatusBadge><span aria-hidden="true">⌄</span></Button>
@@ -633,6 +651,7 @@ export default function OpsSupportV8() {
         </Dialog>
       ) : null}
       <SupportTemplatePicker open={templateOpen} onClose={() => setTemplateOpen(false)} onInsert={insertTemplate} writable={access === 'writer'} />
+      <UnsavedLeaveDialog open={leaveGuard.leaveTarget !== null} subject="書きかけの返信" busy={busy || draftSaving} onConfirm={leaveGuard.confirmLeave} onCancel={leaveGuard.cancelLeave} />
     </PageFrame>
   )
 }

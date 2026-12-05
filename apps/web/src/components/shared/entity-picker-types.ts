@@ -14,6 +14,8 @@ export interface EntityPickerItem {
   color?: string | null
   /** 置き場のフォルダ。null は未分類。undefined はフォルダを持たない種類。 */
   folderId?: string | null
+  /** 複数のフォルダに属する候補（統括の一括配信など）。空配列は未分類。 */
+  folderIds?: string[]
   /** 種類の札（テキスト・カルーセル など）。渡した窓だけ札の列と絞り込みを出す。 */
   category?: string
   categoryLabel?: string

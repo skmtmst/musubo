@@ -26,7 +26,7 @@ export default function SavedDistributionDialog({ accounts, folders, selected, o
   onLater: () => void; onDistribute: () => void
 }) {
   const accountNames = new Map(accounts.map(account => [account.id, account.name]))
-  return <Dialog open title={title ?? "保存しました。アカウントに配りますか？"} designNode="d8CL4g" designWidth={720}
+  return <Dialog open contentLayout="form" title={title ?? "保存しました。アカウントに配りますか？"} designNode="d8CL4g" designWidth={720}
     designHeaderPadding="20px 24px 8px" designContentPadding="0" busy={busy} error={error} onCancel={onLater}
     titleHelp={<HelpTip label="アカウントに配るの説明">{help ?? <>配ると、選んだアカウントのテンプレートに新しい版として届きます。あとで一覧の「…」からも配れます。</>}</HelpTip>}
     footer={<DialogActions leadingAction={<span className={styles.footerInfo} data-distribution-notice>
@@ -41,7 +41,11 @@ export default function SavedDistributionDialog({ accounts, folders, selected, o
       </>
     </DialogActions>}
   >
-    <OperationTargetSummary accounts={selected.map(id => ({ id, name: accountNames.get(id) }))} showAccountCount />
-    <DistributionAccountPicker showCount={false} {...{ accounts, folders, selected, onChange, filter, onFilter, search, onSearch, received, receivedFailed, busy, accountState }} />
+    <div className={styles.summary} data-distribution-summary>
+      <OperationTargetSummary accounts={selected.map(id => ({ id, name: accountNames.get(id) }))} showAccountCount />
+    </div>
+    <div className={styles.pickerFrame}>
+      <DistributionAccountPicker showCount={false} {...{ accounts, folders, selected, onChange, filter, onFilter, search, onSearch, received, receivedFailed, busy, accountState }} />
+    </div>
   </Dialog>
 }
