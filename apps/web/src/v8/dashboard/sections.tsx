@@ -299,7 +299,7 @@ export function ConnectionStatus({ account, canCheck, onChecked, risk, activeFri
     <DashboardAsideSection>
       <SectionHeader title="接続状態" />
       <div className={styles.kvWithAction}>
-        <KeyValue label="LINE Webhook" value={webhookLabel} dot={webhookDot} />
+        <KeyValue label="LINE Webhook" value={webhookLabel} dot={webhookDot} truncate="value" />
         {showCheck ? (
           <button type="button" className={styles.inlineAction} onClick={() => void check()} disabled={checking} aria-label="LINE Webhook の接続を確かめる">
             確かめる
@@ -309,7 +309,7 @@ export function ConnectionStatus({ account, canCheck, onChecked, risk, activeFri
       {state.label === '要確認' && state.reason && !checking ? <p className={`${styles.stale} ${styles.connectionReason}`} title={state.reason.title}>{state.reason.text}</p> : null}
       {checkError ? <p className={styles.alert} role="alert">{checkError}</p> : null}
       {account?.tokenExpiry ? <KeyValue label="トークンの期限" value={TOKEN_EXPIRY_SHORT[account.tokenExpiry.status]} valueTitle={account.tokenExpiry.label} truncate="value" /> : null}
-      <KeyValue label="自動処理" value={autoLabel} dot={dotOf(autoLabel)} tone={autoLabel === '要確認' ? 'danger' : 'default'} />
+      <KeyValue label="自動処理" value={autoLabel} dot={dotOf(autoLabel)} tone={autoLabel === '要確認' ? 'danger' : 'default'} truncate="value" />
       <KeyValue label="有効友だち" value={activeFriends === null ? emptyValue('unknown') : <span className={styles.kvDelta}>
         {activeFriendsCompare ? <KpiDelta current={activeFriendsCompare.current} previous={activeFriendsCompare.previous} better={activeFriendsCompare.better} unit="人" /> : null}
         <span>{`${formatNumber(activeFriends)} 人`}</span>

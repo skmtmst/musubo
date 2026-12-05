@@ -150,4 +150,42 @@ describe('opening guide first-message test', () => {
     const outcome = await sendFirstMessageTest(db, first, { createClient: () => ({ pushMessageWithRequestId: delivered }) });
     expect(outcome.status).toBe('received');
   });
+
+  it('標準スタイルでは「はじめの設定」、飲食店とECでは「開店準備」のテストメッセージを送る', async () => {
+    test.raw.exec("INSERT INTO account_styles(line_account_id,style,updated_at) VALUES('account-a','standard',datetime('now'))");
+    const standardPush = vi.fn<Push>(async () => ({ requestId: 'req-std', data: {} }));
+    await sendFirstMessageTest(db, first, { createClient: () => ({ pushMessageWithRequestId: standardPush }) });
+    expect(standardPush.mock.calls[0]?.[1]).toMatchObject([{
+      type: 'template',
+      altText: 'はじめの設定のテストメッセージです',
+      template: { text: 'はじめの設定のテストメッセージです。届いたら下のボタンを押してください。' },
+    }]);
+
+    test.raw.exec("INSERT INTO account_styles(line_account_id,style,updated_at) VALUES('account-b','restaurant',datetime('now'))");
+    const restaurantPush = vi.fn<Push>(async () => ({ requestId: 'req-rest', data: {} }));
+    await sendFirstMessageTest(db, { accountId: 'account-b', staffId: 'staff-b' }, { createClient: () => ({ pushMessageWithRequestId: restaurantPush }) });
+    expect(restaurantPush.mock.calls[0]?.[1]).toMatchObject([{
+      type: 'template',
+      altText: '開店準備のテストメッセージです',
+      template: { text: '開店準備のテストメッセージです。届いたら下のボタンを押してください。' },
+    }]);
+
+    test.raw.exec(`
+      INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret,line_basic_id)
+        VALUES('account-ec','channel-ec','EC店','test-token-ec','test-secret-ec','@shop-ec');
+      INSERT INTO staff_members(id,name,role,api_key,line_user_id)
+        VALUES('staff-ec','担当 EC','owner','test-api-ec','U-ec-user');
+      INSERT INTO friends(id,line_user_id,line_account_id,is_following)
+        VALUES('friend-ec','U-ec-user','account-ec',1);
+      INSERT INTO account_styles(line_account_id,style,updated_at)
+        VALUES('account-ec','ec',datetime('now'));
+    `);
+    const ecPush = vi.fn<Push>(async () => ({ requestId: 'req-ec', data: {} }));
+    await sendFirstMessageTest(db, { accountId: 'account-ec', staffId: 'staff-ec' }, { createClient: () => ({ pushMessageWithRequestId: ecPush }) });
+    expect(ecPush.mock.calls[0]?.[1]).toMatchObject([{
+      type: 'template',
+      altText: '開店準備のテストメッセージです',
+      template: { text: '開店準備のテストメッセージです。届いたら下のボタンを押してください。' },
+    }]);
+  });
 });

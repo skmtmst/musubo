@@ -313,11 +313,18 @@ export async function styleSnapshot(
   );
   let unconfirmedNewBookingsCount: number | undefined;
   if (style === 'restaurant') {
-    const stores = (await liveDb.prepare('SELECT id,timezone FROM rt_stores WHERE line_account_id=?')
-      .bind(account).all<{id:string;timezone:string}>()).results;
+    // 同じ現地日に入る可能性がない予約だけなら、店舗の時間帯も確認状態も読まない。
+    // 当日の厳密な判定は、候補があるときに各店舗の時間帯で行う。
+    const candidates = raw.filter(r => {
+      const received = instant(r.requestedAt);
+      return r.kind === 'restaurant' && (!query.store_id || r.storeId === query.store_id)
+        && !cancelled(r) && Number.isFinite(received) && received >= now - 2 * DAY && received < now + 2 * DAY;
+    });
+    const stores = candidates.length ? (await liveDb.prepare('SELECT id,timezone FROM rt_stores WHERE line_account_id=?')
+      .bind(account).all<{id:string;timezone:string}>()).results : [];
     const timeZones = new Map(stores.map(store=>[store.id,store.timezone]));
     // 新着欄は担当者やメニューの絞り込みに左右されない店舗共有の一覧。
-    newBookings = raw.filter(r=>{
+    newBookings = candidates.filter(r=>{
       const zone = r.storeId ? timeZones.get(r.storeId) : undefined;
       const received = instant(r.requestedAt);
       return r.kind === 'restaurant' && (!query.store_id || r.storeId === query.store_id) && !!zone && !cancelled(r) && Number.isFinite(received)

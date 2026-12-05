@@ -21,8 +21,9 @@ it.each(['restaurant', 'salon', 'consult', 'lesson', 'standard', 'ec'] as const)
   expect(within(card).getAllByRole('progressbar')).toHaveLength(1)
   const progress = within(card).getByRole('progressbar')
   expect(progress.getAttribute('aria-valuenow')).toBe(String(summary.done))
-  /* 済みの「使う機能」は一覧から外れる（承認済み Pen v09）。飲食は8段、他は6段。 */
-  expect(progress.getAttribute('aria-valuemax')).toBe(style === 'restaurant' ? '8' : '6')
+  /* 済みの「使う機能」は一覧から外れる（承認済み Pen v09）。飲食は8段、標準は営業時間無しの5段、他は6段。 */
+  expect(progress.getAttribute('aria-valuemax')).toBe(style === 'restaurant' ? '8' : style === 'standard' ? '5' : '6')
+  expect(summary.steps.some(step => step.key === 'hours')).toBe(style !== 'standard')
   expect(card.textContent).not.toMatch(/質問 \d|済み \d+件/)
   expect(within(card).queryByText('入ったお知らせを動かす')).toBeNull()
   expect(within(card).queryByRole('button', { name: '中身を見る' })).toBeNull()

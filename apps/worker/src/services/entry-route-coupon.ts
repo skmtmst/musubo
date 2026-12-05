@@ -1,7 +1,8 @@
 import { getBroadcastMessageAsset, getEntryRouteById, toJstString, type EntryRoute, type Friend } from '@line-crm/db';
 
 
-import { couponDate, couponPayloadError, convertBroadcastAsset } from '@line-crm/shared';
+import { couponDate, couponPayloadError, convertBroadcastAsset, liffActionUrl } from '@line-crm/shared';
+import { ensureCouponReceipt } from './coupon-wallet.js';
 import type { Message } from '@line-crm/line-sdk';
 
 export interface EntryCouponReceipt {
@@ -19,8 +20,9 @@ export interface EntryCouponReceipt {
 /** 公開した版だけを使う。下書き・終了・所属違いは受け付けない。 */
 export async function availableEntryCoupon(db: D1Database, assetId: string, accountId: string, now = new Date()) {
   const asset = await getBroadcastMessageAsset(db, assetId);
+  // 公開を止めたクーポンは、QR からも新しく渡さない。
   if (!asset || asset.kind !== 'coupon' || asset.published_version < 1
-    || asset.line_account_id !== accountId) return null;
+    || asset.line_account_id !== accountId || asset.coupon_stopped_at) return null;
   try {
     const payload = JSON.parse(asset.payload_json);
     if (couponPayloadError(payload) || now.getTime() < couponDate(payload.startsAt)
@@ -69,13 +71,14 @@ async function claimReceipt(db: D1Database, route: EntryRoute, friend: Pick<Frie
   return receipt ? { receipt, claimed: Number(result.meta.changes) > 0 } : null;
 }
 
-export function entryCouponMessage(receipt: EntryCouponReceipt): Message {
+/** カードの「クーポンを見る」は、その店のお客さまの画面でこのクーポンを開く。押しただけでは使用済みにならない。 */
+export function entryCouponMessage(receipt: EntryCouponReceipt, liffId: string): Message {
   const converted = convertBroadcastAsset('coupon', receipt.asset_name, {
     ...JSON.parse(receipt.payload_snapshot), assetId: receipt.asset_id,
   });
   if (!converted.ok) throw new Error('entry_coupon_payload_invalid');
-  const contents = JSON.parse(converted.message.messageContent);
-  contents.footer.contents[0].action.data = `coupon_use:${receipt.asset_id}:${receipt.id}`;
+  const uri = liffActionUrl({ kind: 'coupon', liffId, couponId: receipt.asset_id });
+  const contents = JSON.parse(converted.message.messageContent.replaceAll('https://liff.line.me/{{liff_id}}/?page=coupons&couponId=' + encodeURIComponent(receipt.asset_id), uri));
   return { type: 'flex', altText: converted.message.altText ?? receipt.asset_name, contents };
 }
 
@@ -95,7 +98,12 @@ export async function sendEntryRouteCoupon(db: D1Database, route: EntryRoute,
         .bind(claim.receipt.id).run();
       return false;
     }
-    await send(entryCouponMessage(claim.receipt), claim.receipt.id);
+    const account = await db.prepare('SELECT liff_id FROM line_accounts WHERE id = ?').bind(claim.receipt.line_account_id).first<{ liff_id: string | null }>();
+    if (!account?.liff_id) {
+      await db.prepare("UPDATE entry_route_coupon_receipts SET status = 'failed' WHERE id = ? AND status = 'pending'").bind(claim.receipt.id).run();
+      return false;
+    }
+    await send(entryCouponMessage(claim.receipt, account.liff_id), claim.receipt.id);
   } catch (error) {
     const statusCode = Number((error as { status?: number })?.status ?? 0);
     const definite = (statusCode >= 400 && statusCode < 500 && statusCode !== 408 && statusCode !== 429) || (error as { friendAddSendAborted?: boolean })?.friendAddSendAborted;
@@ -105,6 +113,8 @@ export async function sendEntryRouteCoupon(db: D1Database, route: EntryRoute,
   }
   await db.prepare("UPDATE entry_route_coupon_receipts SET status = 'sent', received_at = ? WHERE id = ? AND status = 'pending'")
     .bind(toJstString(now), claim.receipt.id).run();
+  // お客さまのクーポン一覧にも同じ1枚として出す。
+  await ensureCouponReceipt(db, { accountId: claim.receipt.line_account_id, friendId: friend.id, assetId: claim.receipt.asset_id, source: 'qr', allowStopped: true }, now);
   return true;
 }
 
@@ -113,7 +123,8 @@ export async function receiveEntryRouteCoupon(db: D1Database, route: EntryRoute,
   friend: Pick<Friend, 'id' | 'line_account_id'>, now = new Date()) {
   const claim = await claimReceipt(db, route, friend, 'liff', now);
   if (!claim || !['received', 'sent'].includes(claim.receipt.status)) return null;
-  const used = await db.prepare('SELECT COUNT(*) AS n FROM coupon_redemptions WHERE asset_id = ? AND friend_id = ? AND line_account_id = ?')
+  await ensureCouponReceipt(db, { accountId: claim.receipt.line_account_id, friendId: friend.id, assetId: claim.receipt.asset_id, source: 'qr', allowStopped: true }, now);
+  const used = await db.prepare('SELECT COUNT(*) AS n FROM coupon_redemptions WHERE asset_id = ? AND friend_id = ? AND line_account_id = ? AND revoked_at IS NULL')
     .bind(claim.receipt.asset_id, friend.id, claim.receipt.line_account_id).first<{ n: number }>();
   return {
     receiptId: claim.receipt.id, assetId: claim.receipt.asset_id, name: claim.receipt.asset_name,

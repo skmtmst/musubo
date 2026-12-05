@@ -147,9 +147,8 @@ export default function InboxReplyComposer({ dropOver, setDropOver, handlePickAt
                     ここから外した。画像は下の枠のアイコンから選ぶ。 */}
     {showComposerOptions && (
       /*
-       * ★V8（段2「2. 送信の設定（開いた）」）：見出し「送るキー」・切り替え（Enter／Shift+Enter）・
-       * 説明1行の3段。前は選ぶカードの中で文字が切れ、丸が文字に重なっていた（オーナー指摘）。
-       * 保存先（この端末の chat.sendMode）と動きは 管理画面 と同じ。
+       * 送信キー設定ポップオーバー：文字切れや重なりを避けるため、見出し・切り替え・説明の3段で構成する。
+       * 保存先（この端末の chat.sendMode）と挙動はメール側・他画面と揃える。
        */
       <div className={chatStyles.sendKey} data-inbox-v8="send-key">
         <p className={chatStyles.sendKeyTitle}>送るキー</p>

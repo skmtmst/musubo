@@ -24,7 +24,7 @@ import PaymentTab from './payment'
 import ReportTab from './report'
 import { ConversionListV8 } from '@/v8/conversions'
 
-/* 上の帯・タブの題は画面名だけ（タブ名を括弧で足さない。・ と同じ・2026-10-15 判定役）。 */
+/* タブ名を括弧で足さず、画面名だけを共通タイトルとして表示する。 */
 const PAGE_TITLE = '成果とアフィリエイト'
 
 function AffiliatesInner() {
@@ -43,8 +43,8 @@ function AffiliatesInner() {
   const { selectedAccountId } = useAccount()
 
   /*
-   * タブの名の横の件数（アフィリエイター・案件・成果承認）。開いていないタブの数も出す。
-   * 開いているタブが読み直したら、その数で上書きする。
+   * タブ名の横に出す件数（アフィリエイター・案件・成果承認）。開いていないタブの件数も先に取得し、
+   * 開いているタブ側で再取得したときは最新件数で上書きする。
    */
   const [counts, setCounts] = useState<AffiliateTabCounts>({})
   const setCount = useCallback((key: AffiliateTabKey, text: string | null) => {

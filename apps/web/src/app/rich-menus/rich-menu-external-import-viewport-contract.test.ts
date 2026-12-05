@@ -1,25 +1,46 @@
+// @vitest-environment happy-dom
+import React from 'react'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
-
-/*
- * #983 追加監査 LAY-06: 「管理画面の外」の取り込み画面が
- * 狭い幅でも使えることを実DOMと三幅のブラウザで確かめる。
- * このファイルは候補行の列が狭い幅で畳まれることを守る。
- */
+import { cleanup, render } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ExternalImportWorkspace, type LineMenu } from '@/v8/rich-menus/external-import'
 
 const directory = dirname(fileURLToPath(import.meta.url))
-// 取り込み画面の中身は external-import.tsx（★管理画面・★V8 の一覧で共有）。
-const source = readFileSync(join(directory, '../../v8/rich-menus/list.tsx'), 'utf8')
-  + readFileSync(join(directory, '../../v8/rich-menus/external-import.tsx'), 'utf8')
+// 狭い幅のメディアクエリとCSS Grid列幅はhappy-domで計算できないためCSSを直接検査する。
 const importCss = readFileSync(join(directory, '../../v8/rich-menus/external-import.module.css'), 'utf8')
 
+const SAMPLE_MENU: LineMenu = {
+  richMenuId: 'rm-1',
+  name: '外部メニュー',
+  chatBarText: 'メニュー',
+  size: { width: 2500, height: 1686 },
+  areasCount: 2,
+  areas: [
+    { bounds: { x: 0, y: 0, width: 1250, height: 1686 }, action: { type: 'uri', label: 'A', url: 'https://example.com', text: null, displayText: null, richMenuAliasId: null, supported: true, unsupportedReason: null } },
+  ],
+  isCurrentDefault: false,
+  adminManaged: false,
+  adminInfo: null,
+}
+
+afterEach(() => {
+  cleanup()
+})
+
 describe('取り込み候補の狭い行', () => {
-  it('対象メニュー行の固定5列は狭い幅では畳む', () => {
-    // 48+100+110+120pxの固定列は390pxの全画面ビューでも収まらない
+  it('対象メニュー行は狭い幅で補助列を畳み、CSSでも5列固定を避ける', () => {
+    const { container } = render(React.createElement(ExternalImportWorkspace, {
+      external: { currentDefault: null, lineMenus: [SAMPLE_MENU] },
+      loading: false,
+      error: null,
+      onBack: vi.fn(),
+      onReload: vi.fn(),
+      onImport: vi.fn(),
+    }))
+    expect(container.querySelector('.hidden.sm\\:block')).not.toBeNull()
     expect(importCss).toContain('var(--tpl-rml-ext-thumb-w) minmax(0, 1fr) auto')
     expect(importCss).toMatch(/@media \(min-width: 640px\)\s*\{[^}]*\.menuRow[^}]*var\(--tpl-rml-ext-col-a\)/)
-    expect(source).toContain('hidden text-sm font-semibold sm:block')
   })
 })

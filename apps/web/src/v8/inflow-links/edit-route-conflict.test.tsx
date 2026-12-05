@@ -23,7 +23,7 @@ beforeEach(() => {
   net.get.mockResolvedValue({ success: true, data: { ...route, couponEnabled: undefined, couponAssetId: undefined, couponAudience: undefined, tagId: 'tag-missing', name: 'ほかの人の名前', updatedAt: '2026-10-19T00:00:00Z' } })
 })
 afterEach(async () => { await act(async () => root.unmount()); host.remove() })
-it('流入元の名前は必須で、フォルダを選ばなくても名前を直せば保存できる', async () => {
+it('流入元の名称は必須で、フォルダを選ばなくても名称を入力すれば保存できる', async () => {
   net.update.mockReset()
   net.update.mockResolvedValue({ success: true, data: route })
   await act(async () => { root.render(<EditRouteModal surface="inline" route={route} pools={[]} scenarios={[]} templates={[]} tags={[]} existingGenres={[]} poolMemberNames={{}} onClose={() => {}} onSaved={net.saved} />) })

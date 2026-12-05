@@ -9,6 +9,7 @@ vi.hoisted(() => {
 })
 
 const fixture = vi.hoisted(() => ({
+  role: 'owner' as 'owner' | 'admin' | 'staff',
   get: vi.fn(),
   publish: vi.fn(),
   list: vi.fn(),
@@ -17,7 +18,7 @@ const fixture = vi.hoisted(() => ({
 vi.mock('next/navigation', async () => (await import('@/test-utils/navigation-mock')).navigationMock())
 vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
 vi.mock('@/lib/use-narrow-viewport', () => ({ useNarrowViewport: () => false }))
-vi.mock('@/lib/staff-role', () => ({ useStaffRole: () => 'owner', canManageRole: () => true }))
+vi.mock('@/lib/staff-role', () => ({ useStaffRole: () => fixture.role, canManageRole: (role: string | null) => role === 'owner' || role === 'admin' }))
 vi.mock('@/contexts/account-context', () => ({
   useAccount: () => ({ selectedAccountId: 'account-a', accounts: [], loading: false }),
 }))
@@ -88,6 +89,7 @@ async function openPanel() {
 
 describe('TemplatesList 詳細パネル読み込み失敗の分類と再読み込み復旧', () => {
   beforeEach(() => {
+    fixture.role = 'owner'
     flushListUrlState()
     window.history.replaceState(null, '', '/templates')
     document.documentElement.dataset.theme = 'v8'
@@ -117,12 +119,16 @@ describe('TemplatesList 詳細パネル読み込み失敗の分類と再読み�
     })
   })
 
-  it('403 応答ではパネル内に権限案内を表示する', async () => {
+  it.each([
+    ['owner', 'テンプレートの詳細を見る権限がありません。この操作の権限がありません。権限や対象範囲を確認してください。'],
+    ['admin', 'テンプレートの詳細を見る権限がありません。この操作の権限がありません。オーナーに頼んでください。'],
+    ['staff', 'テンプレートの詳細を見る権限がありません。この操作の権限がありません。オーナーか管理者に頼んでください。'],
+  ] as const)('403 応答では %s に役割に合った権限案内をパネル内へ表示する', async (role, expected) => {
+    fixture.role = role
     fixture.get.mockRejectedValueOnce(new ApiError(403, 'forbidden'))
 
     const panel = await openPanel()
 
-    expect(await within(panel).findByText(/テンプレートの詳細を見る権限がありません/)).toBeTruthy()
-    expect(within(panel).getByText(/オーナーか管理者に頼んでください/)).toBeTruthy()
+    expect(await within(panel).findByText(expected)).toBeTruthy()
   })
 })

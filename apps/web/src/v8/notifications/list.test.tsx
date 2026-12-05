@@ -26,24 +26,31 @@ vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => undefined
 const markRead = vi.fn(() => Promise.resolve({ success: true }))
 const markAllRead = vi.fn(() => Promise.resolve({ success: true }))
 let items: NotificationCenterItem[] = []
+let totalOverride: number | null = null
+let listImpl: ((...args: unknown[]) => Promise<unknown>) | null = null
 const list = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/api', () => ({
   api: {
     notifications: {
       center: {
-        list: (...args: unknown[]) => { list(...args); return Promise.resolve({
-          success: true,
-          data: {
-            items,
-            counts: {
-              all: items.length,
-              error: items.filter((x) => x.category === 'error').length,
-              update: items.filter((x) => x.category === 'update').length,
-              unread: items.filter((x) => !x.isRead).length,
+        list: (...args: unknown[]) => {
+          list(...args)
+          if (listImpl) return listImpl(...args)
+          const allCount = totalOverride ?? items.length
+          return Promise.resolve({
+            success: true,
+            data: {
+              items,
+              counts: {
+                all: allCount,
+                error: items.filter((x) => x.category === 'error').length,
+                update: items.filter((x) => x.category === 'update').length,
+                unread: items.filter((x) => !x.isRead).length,
+              },
+              unreadCount: items.filter((x) => !x.isRead).length,
             },
-            unreadCount: items.filter((x) => !x.isRead).length,
-          },
-        }) },
+          })
+        },
         markRead: (...args: unknown[]) => markRead(...(args as [])),
         markAllRead: (...args: unknown[]) => markAllRead(...(args as [])),
       },
@@ -51,6 +58,7 @@ vi.mock('@/lib/api', () => ({
   },
 }))
 
+import { ApiError } from '@/lib/api/transport/errors'
 import NotificationsV8 from './list'
 
 const item = (id: string, eventType: string, category: string, title: string, isRead: boolean, createdAt: string): NotificationCenterItem => ({
@@ -65,6 +73,8 @@ beforeEach(() => {
   list.mockClear()
   fx.query = ''
   fx.role = 'owner'
+  totalOverride = null
+  listImpl = null
   // 口は作成日の新しい順で返す（既読が混ざっていても）。
   items = [
     item('n-read', 'visual_qa.update', 'update', '既読の新しい版', true, '2026-08-25T00:00:00.000Z'),
@@ -106,10 +116,17 @@ describe('V8 通知', () => {
       expect.stringContaining('既読の新しい版'),
       expect.stringContaining('メンテナンス予定'),
     ])
-    expect(within(rows[0]).getByText('運用状態を開く →')).toBeTruthy()
-    expect(within(rows[1]).getByText('EC連携を開く →')).toBeTruthy()
-    expect(within(rows[2]).getByText('更新履歴を見る →')).toBeTruthy()
-    expect(within(rows[3]).getByText('詳細を見る →')).toBeTruthy()
+    expect(within(rows[0]).getByText('運用状態を開く')).toBeTruthy()
+    expect(within(rows[1]).getByText('EC連携を開く')).toBeTruthy()
+    expect(within(rows[2]).getByText('更新履歴を見る')).toBeTruthy()
+    expect(within(rows[3]).getByText('詳細を見る')).toBeTruthy()
+    for (const row of rows) {
+      const link = row.querySelector('a')!
+      expect(link.querySelectorAll('a')).toHaveLength(0)
+      const cue = link.querySelector('[data-text-link-label="true"]')
+      expect(cue).toBeTruthy()
+      expect(cue?.querySelector('svg')).toBeTruthy()
+    }
   })
 
   test('タブは「すべて・未読・システム」で「すべて 4」の1つの文字。アップデートのタブは無い', async () => {
@@ -143,8 +160,8 @@ describe('V8 通知', () => {
   })
 
   test.each([
-    ['owner', 'アカウントを見る →'],
-    ['viewer', 'アカウントを見る →'],
+    ['owner', 'アカウントを見る'],
+    ['viewer', 'アカウントを見る'],
   ])('LINE の鍵の知らせはそのアカウントの設定へ。権限 %s は %s', async (role, label) => {
     fx.role = role
     const body = 'LINE Developersでチャネルシークレットを確かめ、アカウントの資格情報で入れ直してください。'
@@ -179,4 +196,69 @@ test.each(['owner', 'viewer', null])('未読の案内は権限 %s で実際の�
   expect(screen.getByText(/未読は青い点と太字/)).toBeTruthy()
   expect(Boolean(screen.queryByText(/押すと既読になり/))).toBe(role === 'owner')
   if (role !== 'owner') expect(screen.getByText(/押すと関係する画面へ移れます/)).toBeTruthy()
+})
+
+describe('取得失敗時の役割別案内と再読み込み復旧', () => {
+  test('初回取得が403のとき、オーナーには範囲確認の案内を出し、担当者には管理者への依頼を出す', async () => {
+    listImpl = () => Promise.reject(new ApiError(403, 'forbidden'))
+    fx.role = 'owner'
+    const ownerView = render(<NotificationsV8 />)
+    await screen.findByText('この画面を見る権限がありません')
+    expect(screen.getByText('この操作の権限がありません。権限や対象範囲を確認してください。')).toBeTruthy()
+    expect(screen.queryByText(/オーナーか管理者に頼んでください/)).toBeNull()
+    ownerView.unmount()
+
+    fx.role = 'staff'
+    render(<NotificationsV8 />)
+    await screen.findByText('この画面を見る権限がありません')
+    expect(screen.getByText('この操作の権限がありません。オーナーか管理者に頼んでください。')).toBeTruthy()
+  })
+
+  test('初回取得が通信・500で失敗したとき、失敗表示の「もう一度読み込む」で一覧へ復旧する', async () => {
+    let failOnce = true
+    listImpl = async () => {
+      if (failOnce) {
+        failOnce = false
+        throw new ApiError(500, 'server error')
+      }
+      listImpl = null
+      return {
+        success: true,
+        data: {
+          items,
+          counts: { all: items.length, error: 2, update: 2, unread: 2 },
+          unreadCount: 2,
+        },
+      }
+    }
+    render(<NotificationsV8 />)
+    await screen.findByText('読み込めませんでした')
+    fireEvent.click(screen.getByRole('button', { name: 'もう一度読み込む' }))
+    await screen.findByText('Webhook の遅れ')
+    expect(screen.queryByText('読み込めませんでした')).toBeNull()
+  })
+
+  test('追加読み込みが失敗したとき、loadFailureNoticeForRole の役割別案内・再読み込み帯を出し、再試行で解消する', async () => {
+    totalOverride = 6
+    render(<NotificationsV8 />)
+    await screen.findByText('Webhook の遅れ')
+
+    // 1. オーナーで追加取得が 403 → 既存行を残したまま役割別の失敗帯（再試行ボタンなし）を出す
+    listImpl = () => Promise.reject(new ApiError(403, 'forbidden'))
+    fireEvent.click(screen.getByRole('button', { name: /さらに読み込む/ }))
+    const forbiddenAlert = await screen.findByRole('alert')
+    expect(forbiddenAlert.textContent).toContain('通知を見る権限がありません。この操作の権限がありません。権限や対象範囲を確認してください。')
+    expect(within(forbiddenAlert).queryByRole('button', { name: 'もう一度読み込む' })).toBeNull()
+    expect(screen.getByText('Webhook の遅れ')).toBeTruthy()
+
+    // 2. 追加取得が 500 失敗 → 再読み込みボタン付きの失敗帯を出し、押すと一覧を再取得して帯が消える
+    listImpl = () => Promise.reject(new ApiError(500, 'server error'))
+    fireEvent.click(screen.getByRole('button', { name: /さらに読み込む/ }))
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('表示できませんでした。再読み込みしても直らない場合はエラー報告へ。'))
+    const retryBtn = within(screen.getByRole('alert')).getByRole('button', { name: 'もう一度読み込む' })
+    listImpl = null
+    fireEvent.click(retryBtn)
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+    expect(screen.getByText('Webhook の遅れ')).toBeTruthy()
+  })
 })

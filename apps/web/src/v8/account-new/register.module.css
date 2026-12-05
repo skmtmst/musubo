@@ -339,6 +339,11 @@ html:root .precheckVerifyLink[data-shared-button] { align-self: flex-start; widt
 
 .connectionStack { display: grid; gap: var(--tpl-htn-panel-gap); }
 .connectionSummary { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); }
+.connectionLabel,
+.connectionValue {
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
+}
 .connectionSummaryValue { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .connectionCheck { display: inline-flex; color: var(--color-accent-deep); }
 .connectionInstructions {
@@ -347,9 +352,12 @@ html:root .precheckVerifyLink[data-shared-button] { align-self: flex-start; widt
   list-style: none;
   padding: 0;
   margin: 0;
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
+  color: var(--color-ink);
 }
 .connectionInstructions li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); }
-.connectionInstructions li > :nth-child(2) { flex: 1; }
+.connectionInstructions li > :nth-child(2) { flex: 1; min-width: 0; }
 .connectionInstructions .webhookUrlRow { width: 100%; }
 .stepDot {
   flex: none;
@@ -360,6 +368,18 @@ html:root .precheckVerifyLink[data-shared-button] { align-self: flex-start; widt
   border-radius: var(--polish-radius-pill);
   background: var(--color-canvas-sunken);
   color: var(--color-ink-secondary);
+  font-size: var(--text-caption);
+  line-height: var(--tpl-htn-lh-16);
+  font-weight: 600;
 }
-.connectionHelp { margin: 0; padding-inline-start: var(--space-16); }
+.connectionHelp {
+  display: grid;
+  gap: var(--space-6);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
+  color: var(--color-ink-secondary);
+}
 .connectionError { margin: 0; color: var(--color-danger); font-size: var(--text-caption); }

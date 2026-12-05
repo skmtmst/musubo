@@ -1,179 +1,480 @@
+// @vitest-environment happy-dom
+import React from 'react'
 import { readUiSource as readFileSync } from '../../../scripts/test-ui-source.mjs'
-import { describe, expect, it } from 'vitest'
+import { join } from 'node:path'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
+import { forgetStaffIdentity } from '@/lib/staff-identity-state'
+import { forgetSessionSnapshot } from '@/lib/session-snapshot'
 
-/*
- * 監査6 #668: 一覧のフィルターバーを「検索 → 絞り込み → 並び順 → 表示件数」
- * の1形へそろえる。
- *
- * 以前は「並び順」「表示」「絞り込み」の前置きラベルの有無が画面ごとに違い、
- * 「保存した検索」は押せるボタン・選び口・押せない札が混在し、
- * 共通情報の並び順は幅が足りず選択中の語が切れていた。
- *
- * 並び順・表示件数を持つ画面は SortSelect / PageSizeSelect を呼び、
- * ツールバーの並び順をソース上の位置で縛る。
- */
+vi.hoisted(() => {
+  process.env.NEXT_PUBLIC_API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://worker.test'
+})
 
-const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
+const nav = vi.hoisted(() => ({
+  pathname: '/auto-replies',
+  query: '',
+  push: vi.fn(),
+  replace: vi.fn(),
+}))
 
-/*
- * 完全切り替え：リマインダ・シナリオの 管理画面 page.tsx は捨て、V8 を見る。
- * シナリオの入口は src/v8/scenarios/list.tsx（古い app/scenarios/list-v8.tsx はもう描かれない）。
- */
-const REMINDERS_V8 = '../../v8/reminders/list.tsx'
-const SCENARIOS_V8 = '../../v8/scenarios/list.tsx'
+const stableRouter = vi.hoisted(() => ({
+  push: (...args: unknown[]) => nav.push(...args),
+  replace: (...args: unknown[]) => nav.replace(...args),
+  refresh: vi.fn(),
+  back: vi.fn(),
+  forward: vi.fn(),
+  prefetch: vi.fn(),
+}))
 
-/** 並び替えを持つ一覧（SortSelect を呼ぶ画面）。 */
-const SORT_SELECT_USERS: Array<[string, string]> = [
-  ['リマインダ', REMINDERS_V8],
-  ['自動応答', '../../v8/auto-replies/list.tsx'],
-  ['ウェビナー', '../../app/webinars/page.tsx'],
-  ['共通情報', '../../app/contents/vars/page.tsx'],
-]
+const stableAccount = vi.hoisted(() => ({
+  selectedAccountId: 'account-a',
+  selectedAccount: { id: 'account-a', name: '本店' },
+  accounts: [{ id: 'account-a', name: '本店' }],
+  loading: false,
+}))
 
-/** 表示件数を持つ一覧（PageSizeSelect を呼ぶ画面）。 */
-const PAGE_SIZE_SELECT_USERS: Array<[string, string]> = [
-  ['リマインダ', REMINDERS_V8],
-  /*
-   * シナリオは 2026-10-06 に対象から外した：新しい一覧（src/v8/scenarios/list.tsx）は
-   * 表示件数を素の Select（aria-label="1ページに出す件数"）で持ち、PageSizeSelect を呼ばない。
-   * 画面を PageSizeSelect へ直したら戻す（報告済み）。
-   */
-  // 自動応答V8はSelectを使う。上の専用試験で選んだ件数と一覧への反映を守る。
-  ['ウェビナー', '../../app/webinars/page.tsx'],
-  ['共通情報', '../../app/contents/vars/page.tsx'],
-  ['友だち一覧', '../friends/friend-list-table.tsx'],
-]
+const mocks = vi.hoisted(() => ({
+  fetchApi: vi.fn(),
+  autoRepliesList: vi.fn(),
+  autoRepliesSummary: vi.fn(),
+  templatesList: vi.fn(),
+  foldersList: vi.fn(),
+  commonVarsList: vi.fn(),
+  commonVarsExports: vi.fn(),
+  scenariosListPage: vi.fn(),
+  listStatsGet: vi.fn(),
+}))
 
-/**
- * 「検索 → 絞り込み → 並び順 → 表示件数」の順で並ぶ画面。
- *
- * 共通 ListToolbar へそろえた画面は、検索が部品の1行目にあることを
- * `<ListToolbar` の位置で見る（検索 input は部品の中にあり、画面側に
- * `type="search"` の直書きを残さない。統一の契約テストで禁止）。
- * 幅の実数（320・下限240）は ListToolbar の契約テストで守る。
- */
-const TOOLBAR_ORDER: Array<[string, string, string[]]> = [
-  // 板 ：検索 → 札 → 並び → 件数。部品は変数にまとめ（1152 の  と共用）、広い板の道具の段で並べる。
-  ['リマインダ', REMINDERS_V8, ['<ListToolbar', '{statusChips}', '{sortSelect}', '{perPageSelect}']],
-  /*
-   * ウェビナーの入口（page.tsx）は 管理画面 と V8（src/v8/webinars/list.tsx）を出し分ける。readUiSource が
-   * `@/v8/` もたどるようになった（2026-10-06）ので、管理画面 の並びは 管理画面 の本体（list-v8.tsx。名前は v8 だが
-   * 今は 互換経路のときに描かれる）で見て、V8 は部品を変数にまとめて並べる道具の段（wideToolbar）で見る。
-   */
-  ['ウェビナー', '../../app/webinars/page.tsx', ['const wideToolbar', '<ListToolbar', 'search={{', 'filters={filterChips}', 'trailing={<>{sortBox}{savedBox}{perPageBox}</>}']],
-  ['ウェビナー（V8）', '../../v8/webinars/list.tsx', ["search={{ placeholder: 'ウェビナー名で探す'", 'filters={filterChips}', 'trailing={<>{sortBox}', '{perPageBox}</>}']],
-  ['共通情報', '../../app/contents/vars/page.tsx', ['const wideToolbar', '<ListToolbar', 'search={{', 'filters={filterChips}', 'trailing={<>{orderBox}{perPageBox}</>}']],
-]
+vi.mock('next/link', () => ({
+  default: ({ children, href, prefetch: _prefetch, ...rest }: { children: React.ReactNode; href: string; prefetch?: boolean } & Record<string, unknown>) =>
+    React.createElement('a', { href, ...rest }, children),
+}))
 
-/** 固定の絞り込みチップの前置きは「よく使う絞り込み」の1形（DETAIL-20 の語）。 */
-const FILTER_LABEL_USERS: Array<[string, string]> = [
-  // 板 ：札に前置きは無い（絵どおり）。
-  ['シナリオ', SCENARIOS_V8],
-  ['ウェビナー', '../../app/webinars/page.tsx'],
-  ['リッチメニュー', '../../app/rich-menus/page.tsx'],
-  ['共通情報', '../../app/contents/vars/page.tsx'],
-]
+vi.mock('next/navigation', () => ({
+  useRouter: () => stableRouter,
+  usePathname: () => nav.pathname,
+  useSearchParams: () => new URLSearchParams(nav.query),
+}))
 
-describe('フィルターバー統一（監査6 #668）', () => {
-  it('自動応答V8は選択した並び順・表示件数を一覧表示へ反映する', () => {
-    // 入口は V8 のとき src/v8/auto-replies/list.tsx（古い app/auto-replies/list-v8.tsx はもう描かれない）。
-    // 並び順は共通の SortSelect（素の「並び順」Select は置かない）。
-    const source = read('../../v8/auto-replies/list.tsx')
-    expect(source).toMatch(/<SortSelect\s+value=\{sortKey\}/)
-    expect(source).not.toMatch(/<Select[^)]*aria-label="並び順"/)
-    expect(source).toMatch(/<Select\s+(?:className="[^"]*"\s+)?aria-label="1ページに出す件数"[\s\S]*?value=\{String\(pageSize\)\}/)
-    expect(source).toContain('options={SORT_OPTIONS}')
-    expect(source).toContain('options={PAGE_SIZE_OPTIONS}')
-    expect(source).toContain('sort: sortKey')
-    expect(source).toContain('switch (sortKey)')
-    expect(source).toContain('sortedItems.slice((safePage - 1) * pageSize, safePage * pageSize)')
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => stableAccount,
+}))
+
+vi.mock('@/components/shell/page-chrome', () => ({
+  usePageTitle: () => {},
+  usePageCrumbs: () => {},
+}))
+
+vi.mock('@/lib/staff-role', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/staff-role')>()
+  return { ...actual, useStaffRole: () => 'owner', canManageRole: () => true, useStaffIdentity: () => ({ id: 'staff-1' }) }
+})
+
+vi.mock('@/lib/use-feature-access', () => ({
+  useFeatureAccess: () => true,
+  usePermissionAccess: () => true,
+}))
+
+vi.mock('@/lib/use-narrow-viewport', () => ({
+  useNarrowViewport: () => false,
+}))
+
+vi.mock('@/lib/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/api')>()
+  return {
+    ...actual,
+    fetchApi: (...args: unknown[]) => mocks.fetchApi(...args),
+    api: {
+      ...actual.api,
+      autoReplies: {
+        ...actual.api.autoReplies,
+        list: mocks.autoRepliesList,
+        summary: mocks.autoRepliesSummary,
+      },
+      templates: {
+        ...actual.api.templates,
+        list: mocks.templatesList,
+      },
+      folders: {
+        ...actual.api.folders,
+        list: mocks.foldersList,
+      },
+      commonVars: {
+        ...actual.api.commonVars,
+        list: mocks.commonVarsList,
+        listExports: mocks.commonVarsExports,
+      },
+      scenarios: {
+        ...actual.api.scenarios,
+        listPage: mocks.scenariosListPage,
+      },
+      listStats: {
+        ...actual.api.listStats,
+        get: mocks.listStatsGet,
+      },
+    },
+  }
+})
+
+import { flushListUrlState } from '@/components/shared/list-url-state'
+import AutoRepliesListV8 from '@/v8/auto-replies/list'
+import RemindersListV8 from '@/v8/reminders/list'
+import WebinarListV8 from '@/v8/webinars/list'
+import CommonVarsListV8 from '@/v8/common-vars/list'
+import ScenariosListV8 from '@/v8/scenarios/list'
+import FriendListTable from '../friends/friend-list-table'
+import InboxFilterPanel from '../chats/inbox-filter-panel'
+
+const read = (rel: string) => readFileSync(join(__dirname, rel), 'utf8')
+
+function assertFollows(first: Element, second: Element, label: string) {
+  expect(
+    Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING),
+    label,
+  ).toBe(true)
+}
+
+async function chooseListboxOption(trigger: HTMLElement, optionText: RegExp | string) {
+  fireEvent.click(trigger)
+  const listbox = await screen.findByRole('listbox')
+  const options = within(listbox).getAllByRole('option')
+  const target = options.find((opt) =>
+    typeof optionText === 'string'
+      ? opt.textContent?.includes(optionText)
+      : optionText.test(opt.textContent ?? ''),
+  )
+  if (!target) throw new Error(`Option not found: ${String(optionText)}`)
+  const btn = within(target).queryByRole('button') ?? target
+  fireEvent.click(btn)
+}
+
+function makeAutoReply(index: number) {
+  const padded = String(index).padStart(2, '0')
+  return {
+    id: `ar-${padded}`,
+    name: index === 1 ? 'ん末尾ルール' : index === 2 ? 'あ先頭ルール' : `ルール${padded}`,
+    keyword: `kw-${padded}`,
+    matchType: 'contains',
+    keywords: null,
+    respondToAll: false,
+    isActive: true,
+    lifecycleStatus: 'published',
+    priority: index,
+    hits: { period: index === 3 ? 999 : index, total: index === 3 ? 999 : index },
+    responseContent: 'ご案内です',
+    responseType: 'text',
+    keywordMatchMode: 'any',
+    activeFrom: null,
+    activeUntil: null,
+    responseWeekdays: null,
+    responseHolidayRule: null,
+    cooldownMinutes: null,
+    skipWhenOperatorActive: false,
+    oncePerFriend: false,
+    messageKinds: null,
+    friendConditions: null,
+    folderId: null,
+    internalMemo: null,
+    stoppedAt: null,
+    stoppedByStaffId: null,
+    stoppedByStaffName: null,
+    stopReason: null,
+    confirmationRevision: 1,
+    receiveSources: ['line'],
+    actions: null,
+    templateId: null,
+    lineAccountId: 'account-a',
+    createdAt: `2026-09-${String(Math.min(28, index)).padStart(2, '0')}T00:00:00.000Z`,
+    updatedAt: `2026-09-${String(Math.min(28, index)).padStart(2, '0')}T00:00:00.000Z`,
+  }
+}
+
+beforeEach(() => {
+  document.documentElement.dataset.theme = 'v8'
+  verifiedStaffRole('owner')
+  forgetSessionSnapshot()
+  flushListUrlState()
+  nav.pathname = '/auto-replies'
+  nav.query = ''
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    writable: true,
+    value: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
   })
-  it.each(SORT_SELECT_USERS.map(([name, path]) => ({ name, path })))(
-    '$name の並び順は SortSelect',
-    ({ path }) => {
-      const source = read(path)
-      if (path === '../../app/contents/vars/page.tsx') {
-        expect(source).toContain('<ListToolbarSort value={order}')
-        expect(source).toContain('setOrder(value as typeof order)')
-        return
-      }
-      expect(source, `${path} に SortSelect がない`).toContain('SortSelect')
-      // 部品の外で素の Select を「並び順」用に置かない
-      expect(source, `${path} に素の並び順セレクトが残っている`).not.toMatch(
-        /<Select[^)]*aria-label="並び順"/,
-      )
-    },
-  )
+  mocks.templatesList.mockResolvedValue({ success: true, data: [] })
+  mocks.foldersList.mockResolvedValue({ success: true, data: [], unfiledCount: 0 })
+  mocks.autoRepliesSummary.mockResolvedValue({ success: true, data: { conflictCount: 0, dispatchStopped: false } })
+  mocks.listStatsGet.mockResolvedValue({
+    success: true,
+    data: { scenarios: { total: 1, active: 1, subscribers: 5, completed: 2 } },
+  })
+  mocks.commonVarsExports.mockResolvedValue({ success: true, data: [] })
+})
 
-  it.each(PAGE_SIZE_SELECT_USERS.map(([name, path]) => ({ name, path })))(
-    '$name の表示件数は PageSizeSelect',
-    ({ path }) => {
-      const source = read(path)
-      if (path === '../../app/contents/vars/page.tsx') {
-        expect(source).toMatch(/<Select\s+aria-label="1ページに出す件数"[\s\S]*?value=\{String\(pageSize\)\}/)
-        expect(source).toContain('options={PAGE_SIZE_OPTIONS}')
-        expect(source).toContain('setPageSize(Number(value))')
-        return
-      }
-      expect(source, `${path} に PageSizeSelect がない`).toContain('PageSizeSelect')
-      expect(source, `${path} に素の表示件数セレクトが残っている`).not.toMatch(
-        /<Select[^)]*aria-label="表示件数"/,
-      )
-    },
-  )
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+  vi.unstubAllGlobals()
+  forgetStaffIdentity()
+  forgetSessionSnapshot()
+})
 
-  it.each(TOOLBAR_ORDER.map(([name, path, markers]) => ({ name, path, markers })))(
-    '$name は「検索 → 絞り込み → 並び順 → 表示件数」の順',
-    ({ path, markers }) => {
-      const source = read(path)
-      let previous = -1
-      for (const marker of markers) {
-        const index = source.indexOf(marker, ['../../app/contents/vars/page.tsx', '../../app/webinars/page.tsx'].includes(path) ? previous + 1 : 0)
-        expect(index, `${path} に ${marker} がない`).toBeGreaterThan(-1)
-        expect(index, `${path} で ${marker} が前の項目より先にある`).toBeGreaterThan(previous)
-        previous = index
-      }
-    },
-  )
+describe('一覧フィルターバーと並び順・表示件数の実画面配線契約', () => {
+  it('自動応答一覧はツールバー順序を保ち、並び順と表示件数の選択が一覧表示へ反映される', async () => {
+    window.history.replaceState(null, '', '/auto-replies')
+    const rules = Array.from({ length: 25 }, (_, i) => makeAutoReply(i + 1))
+    mocks.autoRepliesList.mockResolvedValue({ success: true, data: rules })
 
-  it.each(FILTER_LABEL_USERS.map(([name, path]) => ({ name, path })))(
-    '$name の絞り込みチップの前置きは「よく使う絞り込み」',
-    ({ path }) => {
-      const source = read(path)
-      if (path === '../../app/rich-menus/page.tsx') {
-        expect(source).toContain('filters={filterChips}')
-        return
+    render(React.createElement(AutoRepliesListV8))
+    const table = await screen.findByRole('table')
+    await waitFor(() => expect(table.querySelectorAll('tbody tr')).toHaveLength(20))
+
+    // ツールバー順：検索 → 絞り込み → 並び順（SortSelect）→ 表示件数
+    const toolbar = document.querySelector<HTMLElement>('[data-template-region="toolbar"]')!
+    expect(toolbar).not.toBeNull()
+    const search = within(toolbar).getByRole('searchbox')
+    const filterChip = within(toolbar).getByRole('button', { name: '停止中のみ' })
+    const sortWrap = toolbar.querySelector<HTMLElement>('[data-sort-select]')!
+    const perPageWrap = toolbar.querySelector<HTMLElement>('[data-per-page-select]')!
+    expect(sortWrap).not.toBeNull()
+    expect(perPageWrap).not.toBeNull()
+    assertFollows(search, filterChip, '自動応答: 検索 → 絞り込み')
+    assertFollows(filterChip, sortWrap, '自動応答: 絞り込み → 並び順')
+    assertFollows(sortWrap, perPageWrap, '自動応答: 並び順 → 表示件数')
+
+    // 初期(評価順 priority 昇順): 1行目は priority=1 の「ん末尾ルール」
+    const firstRowName = () => table.querySelector('tbody tr')?.textContent ?? ''
+    expect(firstRowName()).toContain('ん末尾ルール')
+
+    // 並び順を「ヒットが多い順」へ変更 → hits=999 の「ルール03」が先頭になる
+    const sortBtn = within(sortWrap).getByRole('button')
+    await chooseListboxOption(sortBtn, 'ヒットが多い順')
+    await waitFor(() => expect(firstRowName()).toContain('ルール03'))
+
+    // 並び順を「名前順」へ変更 → 「あ先頭ルール」が先頭になる
+    await chooseListboxOption(sortBtn, '名前順')
+    await waitFor(() => expect(firstRowName()).toContain('あ先頭ルール'))
+
+    // 表示件数を 50 件へ変更 → 20行から全25行へ増える
+    const perPageBtn = within(perPageWrap).getByRole('button', { name: '1ページに出す件数' })
+    await chooseListboxOption(perPageBtn, /50/)
+    await waitFor(() => expect(table.querySelectorAll('tbody tr')).toHaveLength(25))
+  })
+
+  it('リマインダ一覧は「検索 → 絞り込み → 並び順 → 表示件数」で並び、選択変更がAPI要求へ反映される', async () => {
+    window.history.replaceState(null, '', '/reminders')
+    nav.pathname = '/reminders'
+    const requestedUrls: string[] = []
+    mocks.fetchApi.mockImplementation(async (url: string) => {
+      requestedUrls.push(url)
+      return {
+        success: true,
+        data: {
+          items: [
+            {
+              id: 'rem-1', name: '予約前日のご案内', description: null, isActive: true,
+              triggerType: 'booking', deliveryMode: 'time', folderId: null, stepCount: 1,
+              createdAt: '2026-09-01T00:00:00.000Z', updatedAt: '2026-09-01T00:00:00.000Z',
+            },
+          ],
+          total: 1,
+          limit: 20,
+          offset: 0,
+        },
       }
-      if (path === '../../app/contents/vars/page.tsx') {
-        expect(source).toContain('aria-label="状態で絞り込む"')
-        expect(source).toContain('filters={filterChips}')
-        return
+    })
+
+    render(React.createElement(RemindersListV8))
+    await screen.findByText('予約前日のご案内')
+
+    const search = screen.getByRole('searchbox')
+    const filter = screen.getByRole('button', { name: '有効' })
+    const sortBtn = screen.getByRole('button', { name: /並び/ })
+    const pageSizeBtn = screen.getByRole('button', { name: /件数|20件/ })
+
+    assertFollows(search, filter, 'リマインダ: 検索 → 絞り込み')
+    assertFollows(filter, sortBtn, 'リマインダ: 絞り込み → 並び順')
+    assertFollows(sortBtn, pageSizeBtn, 'リマインダ: 並び順 → 表示件数')
+
+    await chooseListboxOption(sortBtn, '名前順')
+    await waitFor(() => expect(requestedUrls.some((u) => u.includes('sort=name'))).toBe(true))
+
+    await chooseListboxOption(pageSizeBtn, /50/)
+    await waitFor(() => expect(requestedUrls.some((u) => u.includes('limit=50'))).toBe(true))
+  })
+
+  it('ウェビナー一覧は「検索 → 絞り込み → 並び順 → 表示件数」で並び、よく使う絞り込みとAPI反映を備える', async () => {
+    window.history.replaceState(null, '', '/webinars')
+    nav.pathname = '/webinars'
+    const requestedUrls: string[] = []
+    const json = (data: unknown) => new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      const url = new URL(String(input))
+      requestedUrls.push(url.toString())
+      if (url.pathname.endsWith('/overview')) return json({ data: { state: 'partial', registrationMode: 'people', metrics: {} } })
+      if (url.pathname.includes('/folders')) return json({ success: true, data: [] })
+      if (url.pathname.endsWith('/api/webinars')) {
+        return json({
+          data: {
+            items: [{
+              id: 'w-1', accountId: 'account-a', title: 'スタートセミナー', slug: 'start', status: 'active',
+              videoPrefix: 'v', durationSeconds: 600, schedule: [], cta: null, tagOnAttend: null, tagOnCtaClick: null,
+              folderId: null, folderName: null, registrationCount: 10, viewerCount: 8,
+              publicationState: 'always', publicationStartsAt: null, publicationEndsAt: null,
+              createdAt: '2026-09-01T00:00:00.000Z', updatedAt: '2026-10-01T00:00:00.000Z',
+            }],
+            total: 1,
+            limit: 20,
+            sort: [],
+          },
+        })
       }
-      expect(source, `${path} に「よく使う絞り込み」の前置きがない`).toContain('よく使う絞り込み')
-      // 旧い前置き（よく使う単体 / 保存した条件 / 保存した検索）は残さない
+      return json({ data: null })
+    })
+
+    render(React.createElement(WebinarListV8))
+    await screen.findByText('スタートセミナー')
+
+    const toolbar = document.querySelector<HTMLElement>('[data-template-region="toolbar"]')!
+    const search = within(toolbar).getByRole('searchbox')
+    const filter = within(toolbar).getByRole('button', { name: /公開中/ })
+    const sortBtn = within(toolbar).getByRole('button', { name: /並び|更新順/ })
+    const savedBtn = within(toolbar).getByRole('button', { name: /よく使う絞り込み/ })
+    const pageSizeBtn = within(toolbar).getByRole('button', { name: /件数|20件/ })
+
+    assertFollows(search, filter, 'ウェビナー: 検索 → 絞り込み')
+    assertFollows(filter, savedBtn, 'ウェビナー: 絞り込み → よく使う絞り込み')
+    assertFollows(savedBtn, sortBtn, 'ウェビナー: よく使う絞り込み → 並び順')
+    assertFollows(sortBtn, pageSizeBtn, 'ウェビナー: 並び順 → 表示件数')
+
+    await chooseListboxOption(pageSizeBtn, /50/)
+    await waitFor(() => expect(requestedUrls.some((u) => u.includes('limit=50'))).toBe(true))
+  })
+
+  it('共通情報一覧は「検索 → 絞り込み → 並び順 → 表示件数」で並び、並び順変更が一覧に反映される', async () => {
+    window.history.replaceState(null, '', '/contents/vars')
+    nav.pathname = '/contents/vars'
+    mocks.commonVarsList.mockResolvedValue({
+      success: true,
+      data: [
+        {
+          id: 'v-1', lineAccountId: 'account-a', folderId: null, name: 'ん末尾情報', varKey: 'z_var',
+          type: 'text', value: 'A', usageCount: 99,
+          createdAt: '2026-08-01T00:00:00.000Z', updatedAt: '2026-10-02T00:00:00.000Z',
+          nextSchedule: null, pendingScheduleCount: 0, validFrom: null, validUntil: null,
+        },
+        {
+          id: 'v-2', lineAccountId: 'account-a', folderId: null, name: 'あ先頭情報', varKey: 'a_var',
+          type: 'text', value: 'B', usageCount: 1,
+          createdAt: '2026-08-01T00:00:00.000Z', updatedAt: '2026-09-01T00:00:00.000Z',
+          nextSchedule: null, pendingScheduleCount: 0, validFrom: null, validUntil: null,
+        },
+      ],
+    })
+
+    render(React.createElement(CommonVarsListV8))
+    const table = await screen.findByRole('table')
+    await screen.findByText('ん末尾情報')
+    expect(table.querySelector('tbody tr')?.textContent).toContain('ん末尾情報')
+
+    const search = screen.getByRole('searchbox')
+    const filterGroup = screen.getByRole('group', { name: '状態で絞り込む' })
+    const sortBtn = screen.getByRole('button', { name: /並び/ })
+    const pageSizeBtn = screen.getByRole('button', { name: '1ページに出す件数' })
+
+    assertFollows(search, filterGroup, '共通情報: 検索 → 絞り込み')
+    assertFollows(filterGroup, sortBtn, '共通情報: 絞り込み → 並び順')
+    assertFollows(sortBtn, pageSizeBtn, '共通情報: 並び順 → 表示件数')
+
+    await chooseListboxOption(sortBtn, /名前順|名前/)
+    await waitFor(() => expect(table.querySelector('tbody tr')?.textContent).toContain('あ先頭情報'))
+  })
+
+  it('シナリオ一覧はよく使う絞り込みと1ページ表示件数を備え、友だち一覧はPageSizeSelectで件数変更を通知する', async () => {
+    window.history.replaceState(null, '', '/scenarios')
+    nav.pathname = '/scenarios'
+    mocks.scenariosListPage.mockResolvedValue({
+      success: true,
+      data: {
+        items: [{
+          id: 'sc-1', name: '初回フォロー', contentRevision: 1, description: null, triggerType: 'friend_add',
+          triggerTagId: null, isActive: true, deliveryMode: 'relative', allowConcurrent: true, displayOrder: 0,
+          folderId: null, lineAccountId: 'account-a', subscriberCount: 5, completedCount: 2, stepCount: 1,
+          createdAt: '2026-08-01T00:00:00.000Z', updatedAt: '2026-08-01T00:00:00.000Z',
+        }],
+        total: 1,
+        limit: 20,
+        offset: 0,
+      },
+    })
+
+    render(React.createElement(ScenariosListV8))
+    await screen.findByText('初回フォロー')
+    expect(screen.getByRole('button', { name: /よく使う絞り込み/ })).toBeTruthy()
+    const scPerPage = screen.getByRole('button', { name: /件数|20件/ })
+    await chooseListboxOption(scPerPage, /50/)
+    await waitFor(() =>
+      expect(mocks.scenariosListPage).toHaveBeenCalledWith(expect.objectContaining({ limit: 50 }), expect.anything()),
+    )
+    cleanup()
+
+    const onPageSizeChange = vi.fn()
+    render(
+      React.createElement(FriendListTable, {
+        friends: [
+          {
+            id: 'f-1', displayName: '山田 花子', realName: null, pictureUrl: null,
+            isFollowing: true, tags: [], createdAt: '2026-09-01T00:00:00.000Z',
+          } as never,
+        ],
+        total: 30,
+        page: 1,
+        pageCount: 2,
+        pageSize: 20,
+        pageSizeOptions: [20, 50, 100],
+        onPageChange: vi.fn(),
+        onPageSizeChange,
+      }),
+    )
+    const friendPageSize = screen.getByRole('button', { name: /件数|20件/ })
+    await chooseListboxOption(friendPageSize, /50/)
+    expect(onPageSizeChange).toHaveBeenCalledWith(50)
+  })
+
+  it('チャットの担当者絞り込みは絞り込みパネル内だけに配置し、一覧上に重複させない', () => {
+    const anchor = document.createElement('button')
+    document.body.appendChild(anchor)
+    render(
+      React.createElement(InboxFilterPanel, {
+        open: true,
+        value: { status: 'all', assignee: 'all', channel: 'all', unreadOnly: false },
+        operators: [{ id: 'op-1', name: '佐藤' }],
+        anchorRef: { current: anchor },
+        onChange: vi.fn(),
+        onReset: vi.fn(),
+        onClose: vi.fn(),
+      }),
+    )
+    expect(screen.getByRole('button', { name: '担当者で絞り込む' })).toBeTruthy()
+    expect(read('../../v8/inbox-chat/inbox-list-view.tsx')).not.toContain('aria-label="担当者で絞り込む"')
+    expect(read('../chats/inbox-filter-panel.tsx')).not.toContain('>担当者</span>')
+    anchor.remove()
+  })
+
+  it('一覧画面に禁止された旧セレクト・旧絞り込み見出し・押せない保存検索札を残さない', () => {
+    for (const rel of ['../../v8/reminders/list.tsx', '../../v8/auto-replies/list.tsx', '../../app/webinars/page.tsx']) {
+      const source = read(rel)
+      expect(source).not.toMatch(/<Select[^)]*aria-label="並び順"/)
+      expect(source).not.toMatch(/<Select[^)]*aria-label="表示件数"/)
+    }
+    for (const rel of ['../../v8/scenarios/list.tsx', '../../app/webinars/page.tsx', '../../app/templates/page.tsx']) {
+      const source = read(rel)
       expect(source).not.toContain('>よく使う<')
       expect(source).not.toContain('>保存した条件<')
       expect(source).not.toMatch(/<span[^>]*>保存した検索<\/span>/)
-    },
-  )
-
-  it('テンプレート一覧に押せない「保存した検索」の札を置かない', () => {
-    const source = read('../../app/templates/page.tsx')
-    expect(source).not.toMatch(/<span[^>]*>保存した検索<\/span>/)
-  })
-
-  it('マイレージのランク別人数は押せるチップの形にしない', () => {
-    const source = read('../../app/mileage/page.tsx')
-    // 内訳は字だけの行。固定の並びは「並び順：」の前置きで固定値だと分かる形。
-    expect(source).toContain('並び順：残高が多い順')
-    expect(source).not.toMatch(/rounded-full[^`]*rank\.rankName/)
-  })
-
-  it('チャットの担当者ラベルは絞り込みパネル内の1つだけ', () => {
-    const list = read('../../v8/inbox-chat/inbox-list-view.tsx')
-    expect(list).not.toContain('aria-label="担当者で絞り込む"')
-    const panel = read('../chats/inbox-filter-panel.tsx')
-    expect(panel).toContain('aria-label="担当者で絞り込む"')
-    expect(panel).not.toContain('>担当者</span>')
+    }
+    expect(read('../../app/mileage/page.tsx')).not.toMatch(/rounded-full[^`]*rank\.rankName/)
   })
 })

@@ -1776,7 +1776,7 @@
     "reason": "見出し・数・プレビューの意図した表示"
   },
   {
-    "route": "/templates/edit?kind=coupon&visual=1",
+    "route": "/coupons/edit?visual=1",
     "node": "S6FEuB",
     "tag": "SPAN",
     "text": "見本 アカウント",
@@ -1784,7 +1784,7 @@
     "reason": "見出し・数・プレビューの意図した表示"
   },
   {
-    "route": "/templates/edit?kind=coupon&visual=1",
+    "route": "/coupons/edit?visual=1",
     "node": "S6FEuB",
     "tag": "P",
     "text": "20%引き",

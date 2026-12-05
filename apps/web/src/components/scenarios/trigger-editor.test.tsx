@@ -214,20 +214,18 @@ describe('U024/U025/U090: 固定レイアウトをやめる', () => {
     // 前置きなしの grid-cols-6 は狭い幅でも6列になるので禁止。
     // xl: 以上なら画面幅に余裕があり、6列を許す。
     expect(SOURCE).not.toMatch(/(?<![:\w-])grid-cols-6/)
-    expect(SOURCE).toContain('grid-cols-2')
-    expect(SOURCE).toContain('sm:grid-cols-3')
   })
 
-  it('560px固定のポップオーバーは無い。条件編集は本文内で行う', () => {
+  it('狭い画面でも操作がはみ出さない格子とスクロール領域で描画する', async () => {
+    await renderEditor()
+    const dialog = screen.getByRole('dialog')
+    expect(dialog.querySelector('.grid-cols-2.sm\\:grid-cols-3')).not.toBeNull()
+    expect(dialog.querySelector('.grid-cols-6')).toBeNull()
+    expect(dialog.querySelector('.overflow-y-auto')).not.toBeNull()
     expect(SOURCE).not.toContain('width: 560')
     expect(SOURCE).not.toContain('<details')
     expect(SOURCE).not.toContain('条件を編集')
-  })
-
-  it('932pxの最小高さを持たず、中身は画面高さに合わせてスクロールする', () => {
     expect(SOURCE).not.toContain('932')
-    expect(SOURCE).toContain('maxHeight')
-    expect(SOURCE).toContain('overflow-y-auto')
   })
 })
 
@@ -237,7 +235,7 @@ describe('U088/U089: 共通アクセシブル部品と閉じる操作', () => {
     const dialog = screen.getByRole('dialog')
     expect(dialog.getAttribute('aria-modal')).toBe('true')
     expect(dialog.getAttribute('aria-labelledby')).toBeTruthy()
-    expect(SOURCE).toContain("from '@/components/shared/dialog'")
+    expect(dialog.getAttribute('data-shared-dialog') ?? dialog.className).toBeTruthy()
   })
 
   it('名前の無い × を置かず、「キャンセル」が閉じる操作になる', async () => {

@@ -55,6 +55,7 @@ export const PERMISSION_LOCK_SUMMARY: Record<Exclude<PermissionLockKind, 'viewer
 export function permissionLockReason(role: string | null | undefined, allowed: boolean, need: Exclude<PermissionLockKind, 'viewer'> = 'feature'): string | undefined {
   if (allowed) return undefined
   if (role === 'viewer') return PERMISSION_LOCK_REASON.viewer
+  if (need === 'feature' && (role === 'owner' || role === 'admin')) return 'この機能を変える権限や対象範囲を確認してください。'
   return PERMISSION_LOCK_REASON[need]
 }
 

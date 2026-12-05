@@ -65,6 +65,16 @@ describe('スタイルを選ぶ画面（共通節 S）', () => {
     expect(calls.save).not.toHaveBeenCalled()
   })
 
+  it('スクロールした状態でスタイルを切り替えると、本文の先頭へ戻る', () => {
+    render(<StyleSetupWizard accountId="a" state={pending} onClose={calls.closed} />)
+    const dialog = screen.getByRole('dialog', { name: '使い方のスタイルを選ぶ' })
+    const body = dialog.querySelector<HTMLElement>('[data-window-body]')!
+    body.scrollTop = 180
+    expect(body.scrollTop).toBe(180)
+    view('consult')
+    expect(body.scrollTop).toBe(0)
+  })
+
   it('見る・選ぶでは保存せず、［次へ］の先の保存で選んだスタイルだけを送る', async () => {
     render(<StyleSetupWizard accountId="a" state={pending} onClose={calls.closed} />)
     expect(viewing()).toBe(styleLabel('restaurant'))
@@ -117,18 +127,96 @@ describe('スタイルを選ぶ画面（共通節 S）', () => {
     expect(viewing()).toBe(styleLabel('ec'))
   })
 
-  it('見本の枠は最小版と全部版で同じ枠のまま中身だけ替わる', () => {
-    const { rerender } = render(<StyleChoiceStep viewing="salon" onView={vi.fn()} chosen={null} onChoose={vi.fn()} variant="minimal" />)
+  it('見本の枠はスタイルを切り替えても同じ枠のまま動画だけ替わり、数のカードを出さない', () => {
+    const { rerender } = render(<StyleChoiceStep viewing="salon" onView={vi.fn()} chosen={null} onChoose={vi.fn()} />)
     const frame = screen.getByRole('region', { name: '見本' })
     const before = frame.className
-    rerender(<StyleChoiceStep viewing="salon" onView={vi.fn()} chosen={null} onChoose={vi.fn()} variant="full" />)
+    expect(frame.querySelector('video')?.getAttribute('src')).toBe('/onboarding/style-demos/salon.mp4')
+    expect(frame.querySelector('[data-pane="kpis"]')).toBeNull()
+    expect(frame.querySelector('[data-pane="phone"]')).toBeNull()
+    rerender(<StyleChoiceStep viewing="restaurant" onView={vi.fn()} chosen={null} onChoose={vi.fn()} />)
     expect(screen.getByRole('region', { name: '見本' })).toBe(frame)
     expect(frame.className).toBe(before)
+    expect(frame.querySelector('video')?.getAttribute('src')).toBe('/onboarding/style-demos/restaurant.mp4')
+    expect(frame.querySelector('[data-pane="kpis"]')).toBeNull()
+    expect(frame.querySelector('[data-pane="phone"]')).toBeNull()
+  })
+
+  it('「できること」と動画の見本を同じ並びの箱に入れ、詳しく見るの1ページ目も同じ構造にする', () => {
+    const { container } = render(<StyleChoiceStep viewing="restaurant" onView={vi.fn()} chosen={null} onChoose={vi.fn()} />)
+    const showcase = container.querySelector('[data-style-choice-showcase]')
+    expect(showcase).not.toBeNull()
+    expect(showcase?.contains(screen.getByRole('heading', { name: '飲食店でできること' }))).toBe(true)
+    expect(showcase?.contains(screen.getByRole('region', { name: '見本' }))).toBe(true)
+    expect(showcase?.querySelector('video')?.getAttribute('src')).toBe('/onboarding/style-demos/restaurant.mp4')
+    expect(showcase?.querySelector('[data-pane="kpis"]')).toBeNull()
+    expect(showcase?.querySelector('[data-pane="phone"]')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: '詳しく見る' }))
+    const demoShowcase = container.querySelector('[data-style-demo-showcase]')
+    expect(demoShowcase).not.toBeNull()
+    expect(demoShowcase?.querySelector('ul')).not.toBeNull()
+    expect(demoShowcase?.querySelector('video')?.getAttribute('src')).toBe('/onboarding/style-demos/restaurant.mp4')
   })
 
   it('帯の 1 行は見ているスタイルではなく選んでいるスタイルを言う', () => {
     render(<StyleChoiceStatus chosen="consult" />)
     expect(screen.getByRole('status').textContent).toBe(`選んでいるスタイル：${styleLabel('consult')}`)
+  })
+
+  it('はじめの質問のスタイル選びではデモ動画を表示し、数のカードを出さない', () => {
+    render(<StyleSetupWizard accountId="a" state={pending} onClose={calls.closed} />)
+    const frame = screen.getByRole('region', { name: '見本' })
+    const expectedFiles: Record<AccountStyle, string> = {
+      restaurant: '/onboarding/style-demos/restaurant.mp4',
+      salon: '/onboarding/style-demos/salon.mp4',
+      consult: '/onboarding/style-demos/consultation.mp4',
+      lesson: '/onboarding/style-demos/lesson.mp4',
+      standard: '/onboarding/style-demos/standard.mp4',
+      ec: '/onboarding/style-demos/ec.mp4',
+    }
+    for (const style of STYLE_EXPERIENCE_SCRIPT.order) {
+      view(style)
+      const video = frame.querySelector('video')
+      expect(video).not.toBeNull()
+      expect(video?.getAttribute('src')).toBe(expectedFiles[style])
+      expect(frame.querySelector('[data-pane="kpis"]')).toBeNull()
+      expect(frame.textContent).not.toMatch(/対応待ち|空席|稼働率|今日の予約/)
+    }
+  })
+
+  it('はじめの質問のスタイル選びで動画の読み込みに失敗しても、数のカードを出さず静止画と再試行を出す', () => {
+    render(<StyleSetupWizard accountId="a" state={pending} onClose={calls.closed} />)
+    const frame = screen.getByRole('region', { name: '見本' })
+    const video = frame.querySelector('video')!
+    expect(video).not.toBeNull()
+    fireEvent.error(video)
+    expect(frame.querySelector('video')).toBeNull()
+    expect(frame.querySelector('[data-pane="kpis"]')).toBeNull()
+    expect(frame.textContent).not.toMatch(/対応待ち|空席|稼働率|今日の予約/)
+    const img = frame.querySelector('img')
+    expect(img).not.toBeNull()
+    expect(img?.getAttribute('src')).toBe('/onboarding/style-demos/restaurant.jpg')
+    expect(within(frame).getByText('動画を読み込めませんでした')).toBeTruthy()
+    fireEvent.click(within(frame).getByRole('button', { name: 'もう一度' }))
+    const retried = frame.querySelector('video')
+    expect(retried).not.toBeNull()
+    expect(retried?.getAttribute('src')).toBe('/onboarding/style-demos/restaurant.mp4')
+  })
+
+  it('詳しく見るの1ページ目でもデモ動画を表示し、数のカードを出さない', () => {
+    render(<StyleSetupWizard accountId="a" state={pending} onClose={calls.closed} />)
+    fireEvent.click(screen.getByRole('button', { name: '詳しく見る' }))
+    const demo = screen.getByRole('region', { name: '飲食店のデモ' })
+    const video = demo.querySelector('video')
+    expect(video).not.toBeNull()
+    expect(video?.getAttribute('src')).toBe('/onboarding/style-demos/restaurant.mp4')
+    expect(demo.querySelector('[data-pane="kpis"]')).toBeNull()
+    expect(demo.textContent).not.toMatch(/対応待ち|今日の予約/)
+    fireEvent.error(video!)
+    expect(demo.querySelector('[data-pane="kpis"]')).toBeNull()
+    expect(demo.querySelector('img')?.getAttribute('src')).toBe('/onboarding/style-demos/restaurant.jpg')
+    expect(within(demo).getByText('動画を読み込めませんでした')).toBeTruthy()
   })
 })
 

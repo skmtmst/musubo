@@ -151,7 +151,7 @@ export function visibleFeatureGroups(options: {
       if ((RESTAURANT_OPTIONAL_ITEM_IDS as readonly string[]).includes(id)) {
         return [{ ...item, keys: [restaurantItemKey(id)], required: false }]
       }
-      return [{ ...item, required: item.required || id === 'visit-stamps' || id === 'restaurant-reservations' }]
+      return [{ ...item, required: item.required || id === 'visit-stamps' || id === 'coupons' || id === 'restaurant-reservations' }]
     }),
   })).filter((group) => group.items.length > 0)
 }

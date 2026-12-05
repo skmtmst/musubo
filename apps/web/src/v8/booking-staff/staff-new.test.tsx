@@ -94,7 +94,7 @@ describe('予約スタッフを登録（V8）', () => {
   })
 })
 
- test('WEB186：割当の再試行前に直した名前も登録済みスタッフに保存する', async () => {
+ test('割当の再試行前に変更した名前も登録済みスタッフに保存する', async () => {
     fixture.assign.mockRejectedValueOnce(new Error('network')).mockResolvedValue({ ok: true })
     render(<StaffNewV8 />)
     await screen.findByRole('button', { name: '予約を受けられるメニュー' })

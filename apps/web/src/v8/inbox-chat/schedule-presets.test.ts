@@ -3,7 +3,7 @@ import { isNightJst, schedulePresets, shortJst } from './schedule-presets'
 
 describe('予約して送るの「すぐ選ぶ」（日本時間で数える）', () => {
   it('木曜 15:30（日本時間）からの候補', () => {
-    // 2026-10-01 は木曜。15:30 JST = 06:30 UTC
+    // 木曜 15:30 JST = 06:30 UTC
     const presets = Object.fromEntries(schedulePresets(new Date('2026-10-01T06:30:00Z')).map((p) => [p.key, p.value]))
     expect(presets['tomorrow-9']).toBe('2026-10-02T09:00')
     expect(presets['tomorrow-13']).toBe('2026-10-02T13:00')
@@ -13,7 +13,7 @@ describe('予約して送るの「すぐ選ぶ」（日本時間で数える）'
   })
 
   it('日本時間の朝（UTC では前の日）でも日本の暦で数える', () => {
-    // 2026-10-05（月）07:00 JST = 2026-10-04 22:00 UTC
+    // 月曜 07:00 JST = UTC 前日 22:00
     const presets = Object.fromEntries(schedulePresets(new Date('2026-10-04T22:00:00Z')).map((p) => [p.key, p.value]))
     expect(presets['tomorrow-9']).toBe('2026-10-06T09:00')
     expect(presets.opening).toBe('2026-10-05T10:00')

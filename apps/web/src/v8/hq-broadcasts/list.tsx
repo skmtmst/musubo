@@ -47,7 +47,7 @@ import { emptyValue } from '@/components/shared/empty-value';
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors';
 
 /*
- * ★V8 統括 一括配信の一覧（絵のV8.pen の行「統括」。2026-10-08 オーナー：店の一斉配信とほぼ同じ画面）。
+ * 統括 一括配信の一覧画面（店の一斉配信一覧と同じ型・部品で構成する）。
  *
  * 店の一斉配信の一覧（src/v8/broadcasts/list.tsx）と同じ型（ListPage）・同じ共通部品（数の帯・札・表・ページ送り）・
  * 同じ見た目（店の一覧の CSS をそのまま読む）で組む。違いは「送るアカウント」だけ：
@@ -262,7 +262,7 @@ export default function HqBroadcastList() {
     ...(folders ? [{ kind: 'unfiled' as const, id: 'none', label: '未分類', count: ready ? countIn('none') : null }] : []),
   ]
   const selectFolder = (id: string) => { setFolderFilter(id); setPage(1) }
-  /* 送る版（revision）はいつも今の一覧から引く。409 で読み直したあとの2回目の保存が新しい版で通る。 */
+  /* 送る版（revision）は常に最新一覧から引き、409 再取得後の再保存が新しい版で通るようにする。 */
   const latestFolder = <F extends { id: string }>(folder: F): F => ((folders ?? []).find((f) => f.id === folder.id) as F | undefined) ?? folder
   const [folderNameError, setFolderNameError] = useState('')
   const saveFolder = async () => {

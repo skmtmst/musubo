@@ -35,7 +35,13 @@ def pages(path, key=None):
 
 def failed_steps(run):
     jobs = pages(f'/repos/{REPO}/actions/runs/{run["id"]}/jobs', 'jobs')
-    guard = [job for job in jobs if job['name'] == 'V8 screen guard' or job['name'].startswith('V8 screen guard (')]
+    guard = [
+        job
+        for job in jobs
+        if job['name'] == 'V8 screen guard'
+        or job['name'].startswith('V8 screen guard (')
+        or job['name'].startswith('V8 screen guard post-merge (')
+    ]
     failures = [job for job in guard if job['conclusion'] == 'failure']
     if not failures:
         return []
@@ -83,6 +89,9 @@ def process_run(run):
     if run.get('name') == 'V8 nightly guard' and run.get('event') in ('schedule', 'workflow_dispatch') and run.get('head_branch') == 'codex/development':
         day = datetime.fromisoformat(run['created_at'].replace('Z', '+00:00')).astimezone(timezone(timedelta(hours=9))).date().isoformat()
         save_entry(f'night-{day}', f'夜間 {day} (日本時間)', failed_steps(run), run)
+    elif run.get('name') == 'V8 post-merge guard' and run.get('event') in ('push', 'workflow_dispatch') and run.get('head_branch') == 'codex/development':
+        sha = (run.get('head_sha') or '')[:10] or str(run['id'])
+        save_entry(f'post-merge-{sha}', f'本線後見張り {sha}', failed_steps(run), run)
     elif run.get('event') == 'pull_request' and run.get('name') == 'Required PR gate':
         for item in run.get('pull_requests', []):
             pr = api(f'/repos/{REPO}/pulls/{int(item["number"])}')

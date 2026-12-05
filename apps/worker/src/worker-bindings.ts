@@ -13,6 +13,8 @@ export type WorkerBindings = {
     BUILD_RELEASED_AT?: string;
     /** 外部ファイル検査の許可組（host=FILE_SCAN_SECRET_X、カンマ区切り）。未設定なら内蔵検査のみ。 */
     FILE_SCAN_ALLOWED_PAIRS?: string;
+    /** 写真の受付・自動処理・公開・画像配信を一括制御する暫定スイッチ。既定（未設定・空・"true" 以外）は停止。"true" を明示した時だけ解除する。 */
+    NEN_PHOTO_PUBLIC_PIPELINE_ENABLED?: string;
     IMAGES: R2Bucket;
     /** 飲食店向けの受信メール原本。本番 wrangler.toml には束縛が無いので任意 */
     RAW_MAIL?: R2Bucket;
@@ -34,6 +36,9 @@ export type WorkerBindings = {
     RESTAURANT_TEST_ENABLED?: string;
     GOOGLE_BUSINESS_ENABLED?: string;
     DEPLOY_ENV?: string;
+    /** 検証環境の固定集計口を明示的に有効化するときだけ 'true' にする。既定は無効。 */
+    STAGING_COUNT_ENABLED?: string;
+    STAGING_COUNT_TOKEN?: string;
     /** 検証環境で明示したときだけランク通知を実送信する。 */
     RANK_NOTICE_STAGING_DELIVERY_ENABLED?: string;
     /** 明示したときだけ A/B の本送信を始める。既定では止める。 */

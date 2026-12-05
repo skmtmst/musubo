@@ -397,12 +397,6 @@
   },
   {
     "file": "apps/web/src/components/shared/restaurant-table-pen-editor.tsx",
-    "fingerprint": "96e7c59a4865ba7660f202416abeb69dd5f41933702630db2757c904557af574",
-    "count": 1,
-    "reason": "styles.previewTable: 11px"
-  },
-  {
-    "file": "apps/web/src/components/shared/restaurant-table-pen-editor.tsx",
     "fingerprint": "a2e287c49095a3b2372582caa915c0e7a46d55768351f47094cc5bcf1daa2eb8",
     "count": 1,
     "reason": "styles.columns: 13px"

@@ -14,6 +14,8 @@ import { CircleHelp, Download, MousePointerClick, Send, Users } from 'lucide-rea
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import ListState from '@/components/shared/list-state'
+import { forbiddenMessageForRole } from '@/components/shared/role-forbidden-message'
+import { useStaffRole } from '@/lib/staff-role'
 import { api, type AnalyticsMetric, type AnalyticsReactionsOverview } from '@/lib/api'
 import { formatNumber } from '@/lib/format'
 import { RangePickerV8, dataRangeCaption, shortDateTime } from './common'
@@ -37,6 +39,7 @@ export function MetricText({ metric, percent, currency }: { metric: AnalyticsMet
 }
 
 export default function ReactionsV8({ accountId }: { accountId: string }) {
+  const staffRole = useStaffRole()
   const { days, setDays, range, customRange, setRange } = useReportPeriod()
   const state = useOverview<AnalyticsReactionsOverview>(
     () => api.analytics.reactionsOverview(accountId, range),
@@ -70,7 +73,7 @@ export default function ReactionsV8({ accountId }: { accountId: string }) {
   if (!state.data || !overview) {
     return <div className={styles.body}>
       <div className={styles.toolbar}><RangePickerV8 customRange={customRange} onRangeChange={setRange} days={days} onChange={setDays} /></div>
-      {state.loading ? <ListState kind="loading" title="分析を読み込んでいます" /> : <ListState kind="error" description={state.error} onRetry={state.retry} />}
+      {state.loading ? <ListState kind="loading" title="分析を読み込んでいます" /> : <ListState kind="error" error={state.errorCause} forbiddenDescription={forbiddenMessageForRole(staffRole, 'store', { error: state.errorCause })} description={state.errorCause ? undefined : state.error || undefined} onRetry={state.retry} />}
     </div>
   }
   const delivered = shownValue(overview.metrics.delivered)

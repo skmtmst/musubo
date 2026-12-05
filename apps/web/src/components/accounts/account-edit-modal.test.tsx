@@ -77,6 +77,36 @@ describe('LINEアカウントの編集窓', () => {
     const grid = document.querySelector('label[for="acc-capacity"]')!.closest('.grid')!
     expect([...grid.classList]).toEqual(expect.arrayContaining(['grid-cols-1', 'sm:grid-cols-2']))
   })
+
+  it('4つの開閉の行は共通の開閉部品で矢印を出し、三角文字を出さずに開閉して保存できる', async () => {
+    render(<AccountEditModal {...props} />)
+    const dialog = screen.getByRole('dialog')
+    const titles = ['Messaging API', 'LINE Login（任意）', 'LIFF（任意）', 'ブランド設定（OGP）']
+    const sections = [...dialog.querySelectorAll<HTMLDetailsElement>('details')]
+    expect(sections).toHaveLength(4)
+    for (const [index, title] of titles.entries()) {
+      const details = sections[index]
+      const summary = details.querySelector('summary')!
+      expect(summary).toBeTruthy()
+      expect(details.getAttribute('data-appearance')).toBe('card')
+      expect(details.getAttribute('data-size')).toBe('body')
+      expect(summary.textContent).toContain(title)
+      expect(summary.textContent).not.toMatch(/[▶▼▸▾]/)
+      expect(summary.querySelector('.text-sm')).toBeNull()
+      expect(summary.querySelector('svg')).toBeTruthy()
+      expect(details.open).toBe(false)
+    }
+
+    const ogSummary = sections[3].querySelector('summary')!
+    fireEvent.click(ogSummary)
+    expect(sections[3].open).toBe(true)
+
+    const ogInput = screen.getByPlaceholderText('空欄なら「然 本店」がフォールバック')
+    fireEvent.change(ogInput, { target: { value: '然 ブランド' } })
+    fireEvent.submit(ogInput.closest('form')!)
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(1))
+    expect(update).toHaveBeenCalledWith('acc-1', { ogSiteName: '然 ブランド' }, undefined)
+  })
 })
 
 it('入力した登録内容は、キャンセル時に捨てる前の確認を出す', async () => {

@@ -4,12 +4,10 @@ import { ActivityTime } from '@/components/shared/activity-item'
 import { useFeatureAccess } from '@/lib/use-feature-access'
 
 /*
- * ★V8 友だち追加時の配信の実行の詳細（Pencil ・失敗あり）。
+ * 友だち追加時の配信の実行詳細画面。
  *
- * 型の頭（戻る・題・説明）→ 線 → 左（失敗の帯・行ったこと）と右の欄（この追加について・トーク・設定）。
+ * 型の頭（パンくず・題・説明）→ 線 → 左（失敗の帯・行ったこと）と右の欄（この追加について・トーク・設定）。
  * 白い板が 1100px を切ったら右の欄を左の下へ畳む。
- * 取得・もう一度実行・戻り先の引き継ぎ（R268・M010・M011）は `app/friend-add-settings/runs/detail/detail-v8.tsx`
- * から写した（import はしない）。動きの一覧は BEHAVIOR.md。
  */
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -127,7 +125,7 @@ function FriendAddRunDetailInner() {
   usePageTitle('友だち追加時配信・実行詳細')
   const searchParams = useSearchParams()
   const runId = searchParams.get('id') ?? ''
-  /* 一覧から受け取った絞り込み・ページ位置を戻り先へ引き継ぐ（R268）。 */
+  /* 一覧から受け取った絞り込み・ページ位置を戻り先 URL へ引き継ぐ。 */
   const listHref = useMemo(() => {
     const params = new URLSearchParams()
     for (const key of ['kind', 'status', 'attribution', 'rule_id', 'pages']) {
@@ -137,7 +135,7 @@ function FriendAddRunDetailInner() {
     const query = params.toString()
     return `/friend-add-settings/runs${query ? `?${query}` : ''}`
   }, [searchParams])
-  /* 板の頭の「← 〇〇へ」は 2026-10-08 に無くした。一覧へは上の帯のパンくずで戻る。 */
+  /* 一覧へは上の帯のパンくずで戻る。 */
   usePageCrumbs([{ label: '友だち追加時の配信', href: '/friend-add-settings' }, { label: '実行結果', href: listHref }])
   const { selectedAccountId, loading: accountLoading } = useAccount()
   const role = useStaffRole()

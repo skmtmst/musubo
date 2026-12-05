@@ -2397,7 +2397,7 @@ CREATE TABLE broadcast_message_assets (
   payload_json    TEXT NOT NULL CHECK (json_valid(payload_json)),
   created_at      TEXT NOT NULL,
   updated_at      TEXT NOT NULL
-, folder_id TEXT REFERENCES broadcast_asset_folders(id) ON DELETE SET NULL, published_version INTEGER NOT NULL DEFAULT 0, published_at TEXT, draft_payload_json TEXT CHECK (draft_payload_json IS NULL OR json_valid(draft_payload_json)), draft_revision INTEGER NOT NULL DEFAULT 0);
+, folder_id TEXT REFERENCES broadcast_asset_folders(id) ON DELETE SET NULL, published_version INTEGER NOT NULL DEFAULT 0, published_at TEXT, draft_payload_json TEXT CHECK (draft_payload_json IS NULL OR json_valid(draft_payload_json)), draft_revision INTEGER NOT NULL DEFAULT 0, coupon_stopped_at TEXT);
 
 CREATE TABLE broadcast_saved_views (
   id               TEXT PRIMARY KEY,
@@ -2797,6 +2797,19 @@ CREATE TABLE "conversion_points" (
   ingest_disabled_at TEXT
 , count_anonymous INTEGER NOT NULL DEFAULT 0, folder_id TEXT REFERENCES folders(id) ON DELETE SET NULL);
 
+CREATE TABLE coupon_receipts (
+  id TEXT PRIMARY KEY,
+  line_account_id TEXT NOT NULL REFERENCES line_accounts(id),
+  asset_id TEXT NOT NULL,
+  friend_id TEXT NOT NULL REFERENCES friends(id),
+  source TEXT NOT NULL,
+  asset_name TEXT NOT NULL,
+  payload_snapshot TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  received_at TEXT NOT NULL,
+  UNIQUE (asset_id, friend_id)
+);
+
 CREATE TABLE coupon_redemptions (
   id TEXT PRIMARY KEY,
   -- 素材を削除しても使用履歴を残す。設定はpayload_snapshotに固定する。
@@ -2807,7 +2820,7 @@ CREATE TABLE coupon_redemptions (
   used_at TEXT NOT NULL,
   use_number INTEGER NOT NULL,
   payload_snapshot TEXT NOT NULL
-, entry_route_coupon_receipt_id TEXT REFERENCES entry_route_coupon_receipts(id));
+, entry_route_coupon_receipt_id TEXT REFERENCES entry_route_coupon_receipts(id), revoked_at TEXT, revoked_by TEXT, coupon_receipt_id TEXT REFERENCES coupon_receipts(id));
 
 CREATE TABLE customer_activity_daily (
  account_id TEXT NOT NULL REFERENCES line_accounts(id),friend_id TEXT NOT NULL REFERENCES friends(id),basis TEXT NOT NULL CHECK(basis IN('visit','purchase','both')),
@@ -6733,6 +6746,34 @@ CREATE TABLE photo_reward_policies (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 , publication_points INTEGER NOT NULL DEFAULT 0 CHECK (publication_points BETWEEN 0 AND 100000));
 
+CREATE TABLE photo_safety_recheck_events (
+  id TEXT PRIMARY KEY,
+  photo_id TEXT REFERENCES nen_photo_submissions(id) ON DELETE SET NULL,
+  photo_id_history TEXT,
+  line_account_id TEXT NOT NULL,
+  actor_id TEXT NOT NULL,
+  action TEXT NOT NULL,
+  outcome TEXT NOT NULL,
+  reason TEXT,
+  interrupted_actor_id TEXT, interrupted_at TEXT,
+  revision INTEGER NOT NULL,
+  scan_id TEXT, scan_revision INTEGER,
+  original_etag TEXT, original_sha256 TEXT, review_etag TEXT, public_etag TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE photo_safety_rechecks (
+  photo_id TEXT PRIMARY KEY REFERENCES nen_photo_submissions(id) ON DELETE CASCADE,
+  line_account_id TEXT NOT NULL,
+  status TEXT NOT NULL CHECK(status IN ('pending','ready','approved','rejected','reupload')),
+  revision INTEGER NOT NULL DEFAULT 1,
+  lock_token TEXT, lock_acquired_at TEXT, lock_actor_id TEXT,
+  scan_id TEXT, scan_revision INTEGER,
+  original_key TEXT, original_etag TEXT, original_sha256 TEXT,
+  review_key TEXT, review_etag TEXT, public_key TEXT, public_etag TEXT,
+  updated_at TEXT NOT NULL
+);
+
 CREATE TABLE pii_reveal_logs (
   id                        TEXT PRIMARY KEY,
   impersonation_session_id  TEXT NOT NULL REFERENCES impersonation_sessions(id) ON DELETE CASCADE,
@@ -10531,6 +10572,10 @@ CREATE INDEX idx_conversion_points_status ON conversion_points(status, created_a
 
 CREATE INDEX idx_conversion_points_tenant ON conversion_points(tenant_id);
 
+CREATE INDEX idx_coupon_receipts_asset ON coupon_receipts(asset_id);
+
+CREATE INDEX idx_coupon_receipts_friend ON coupon_receipts(line_account_id, friend_id);
+
 CREATE INDEX idx_coupon_redemptions_friend ON coupon_redemptions(asset_id, friend_id);
 
 CREATE INDEX idx_coupon_redemptions_receipt ON coupon_redemptions(entry_route_coupon_receipt_id);
@@ -11122,6 +11167,8 @@ CREATE INDEX idx_media_account_created
 CREATE INDEX idx_media_file_scans_account_status
   ON media_file_scans(line_account_id, status, updated_at DESC);
 
+CREATE INDEX idx_media_file_scans_account_subject ON media_file_scans(line_account_id, subject_kind, subject_id);
+
 CREATE INDEX idx_media_file_scans_media
   ON media_file_scans(media_id, status) WHERE media_id IS NOT NULL;
 
@@ -11556,6 +11603,8 @@ CREATE INDEX idx_photo_review_r2_key ON nen_photo_submissions(review_r2_key);
 
 CREATE INDEX idx_photo_reward_policies_version
   ON photo_reward_policies (version_number DESC);
+
+CREATE INDEX idx_photo_safety_events_photo ON photo_safety_recheck_events(photo_id, created_at);
 
 CREATE INDEX idx_photo_submissions_content_hash
   ON nen_photo_submissions (line_account_id, content_hash);
@@ -13197,6 +13246,24 @@ BEGIN UPDATE booking_makeup_credits SET status=CASE WHEN julianday(expires_at)>j
 
 CREATE TRIGGER meet_run_snapshot AFTER INSERT ON meet_consultation_notification_runs WHEN NEW.retry_key='' BEGIN UPDATE meet_consultation_notification_runs SET retry_key=NEW.id,booking_id=(SELECT booking_id FROM meet_consultations WHERE id=NEW.consultation_id),booking_version=(SELECT booking_version FROM meet_consultations WHERE id=NEW.consultation_id),line_account_id=(SELECT f.line_account_id FROM meet_consultations c JOIN friends f ON f.id=c.friend_id WHERE c.id=NEW.consultation_id),friend_id=(SELECT friend_id FROM meet_consultations WHERE id=NEW.consultation_id),recipient_id=(SELECT f.line_platform_user_id FROM meet_consultations c JOIN friends f ON f.id=c.friend_id WHERE c.id=NEW.consultation_id),starts_at=(SELECT starts_at FROM meet_consultations WHERE id=NEW.consultation_id),ends_at=(SELECT ends_at FROM meet_consultations WHERE id=NEW.consultation_id),meet_url=(SELECT meet_url FROM meet_consultations WHERE id=NEW.consultation_id),schedule_revision=(SELECT schedule_revision FROM meet_consultations WHERE id=NEW.consultation_id) WHERE id=NEW.id; END;
 
+CREATE TRIGGER messages_log_coupon_receipt
+AFTER INSERT ON messages_log
+WHEN NEW.direction = 'outgoing' AND NEW.line_account_id IS NOT NULL
+  AND (NEW.delivery_type IS NULL OR NEW.delivery_type <> 'test')
+  AND instr(NEW.content, 'page=coupons&couponId=') > 0
+BEGIN
+  INSERT OR IGNORE INTO coupon_receipts
+    (id, line_account_id, asset_id, friend_id, source, asset_name, payload_snapshot, created_at, received_at)
+  SELECT lower(hex(randomblob(16))), NEW.line_account_id, a.id, NEW.friend_id,
+    CASE WHEN NEW.broadcast_id IS NOT NULL THEN 'broadcast'
+         WHEN NEW.scenario_step_id IS NOT NULL THEN 'scenario'
+         ELSE COALESCE(NEW.source, 'message') END,
+    a.name, a.payload_json, NEW.created_at, NEW.created_at
+  FROM broadcast_message_assets a
+  WHERE a.id = substr(NEW.content, instr(NEW.content, 'page=coupons&couponId=') + 22, 36)
+    AND a.kind = 'coupon' AND a.line_account_id = NEW.line_account_id
+    AND a.published_version >= 1; END;
+
 CREATE TRIGGER messages_search_invalidate AFTER UPDATE OF content,unsent_at,delivery_type ON messages_log
 WHEN OLD.content IS NOT NEW.content OR OLD.unsent_at IS NOT NEW.unsent_at OR OLD.delivery_type IS NOT NEW.delivery_type
 BEGIN UPDATE messages_log SET search_content=NULL WHERE id=NEW.id; END;
@@ -13312,6 +13379,10 @@ CREATE TRIGGER pass_plan_selection BEFORE INSERT ON booking_entitlement_uses WHE
 CREATE TRIGGER photo_derivative_keys_insert AFTER INSERT ON nen_photo_submissions BEGIN UPDATE nen_photo_submissions SET review_r2_key=CASE WHEN (NEW.review_image_url LIKE 'https://%/images/nen-photo-review/%' OR NEW.review_image_url LIKE 'https://%/images/nen-photo-public/%') AND instr(NEW.review_image_url,'?')=0 AND instr(NEW.review_image_url,'#')=0 AND instr(NEW.review_image_url,'%')=0 AND instr(substr(NEW.review_image_url,instr(NEW.review_image_url,'/images/')+8),'..')=0 AND instr(NEW.review_image_url,char(92))=0 THEN substr(NEW.review_image_url,instr(NEW.review_image_url,'/images/')+8) ELSE NULL END,public_r2_key=CASE WHEN (NEW.public_image_url LIKE 'https://%/images/nen-photo-review/%' OR NEW.public_image_url LIKE 'https://%/images/nen-photo-public/%') AND instr(NEW.public_image_url,'?')=0 AND instr(NEW.public_image_url,'#')=0 AND instr(NEW.public_image_url,'%')=0 AND instr(substr(NEW.public_image_url,instr(NEW.public_image_url,'/images/')+8),'..')=0 AND instr(NEW.public_image_url,char(92))=0 THEN substr(NEW.public_image_url,instr(NEW.public_image_url,'/images/')+8) ELSE NULL END WHERE id=NEW.id; END;
 
 CREATE TRIGGER photo_derivative_keys_update AFTER UPDATE OF review_image_url,public_image_url ON nen_photo_submissions BEGIN UPDATE nen_photo_submissions SET review_r2_key=CASE WHEN (NEW.review_image_url LIKE 'https://%/images/nen-photo-review/%' OR NEW.review_image_url LIKE 'https://%/images/nen-photo-public/%') AND instr(NEW.review_image_url,'?')=0 AND instr(NEW.review_image_url,'#')=0 AND instr(NEW.review_image_url,'%')=0 AND instr(substr(NEW.review_image_url,instr(NEW.review_image_url,'/images/')+8),'..')=0 AND instr(NEW.review_image_url,char(92))=0 THEN substr(NEW.review_image_url,instr(NEW.review_image_url,'/images/')+8) ELSE NULL END,public_r2_key=CASE WHEN (NEW.public_image_url LIKE 'https://%/images/nen-photo-review/%' OR NEW.public_image_url LIKE 'https://%/images/nen-photo-public/%') AND instr(NEW.public_image_url,'?')=0 AND instr(NEW.public_image_url,'#')=0 AND instr(NEW.public_image_url,'%')=0 AND instr(substr(NEW.public_image_url,instr(NEW.public_image_url,'/images/')+8),'..')=0 AND instr(NEW.public_image_url,char(92))=0 THEN substr(NEW.public_image_url,instr(NEW.public_image_url,'/images/')+8) ELSE NULL END WHERE id=NEW.id; END;
+
+CREATE TRIGGER photo_safety_events_history_detach AFTER UPDATE OF photo_id ON photo_safety_recheck_events BEGIN UPDATE photo_safety_recheck_events SET photo_id_history = COALESCE(NEW.photo_id, OLD.photo_id, OLD.photo_id_history) WHERE id = NEW.id; END;
+
+CREATE TRIGGER photo_safety_events_history_insert AFTER INSERT ON photo_safety_recheck_events BEGIN UPDATE photo_safety_recheck_events SET photo_id_history = COALESCE(NEW.photo_id, NEW.photo_id_history) WHERE id = NEW.id; END;
 
 CREATE TRIGGER platform_audit_logs_security_time_insert AFTER INSERT ON platform_audit_logs
 BEGIN UPDATE platform_audit_logs SET security_created_at_jd = julianday(CASE WHEN substr(NEW.created_at, 20) NOT GLOB '*[Z+-]*' THEN NEW.created_at || '+09:00' ELSE NEW.created_at END) WHERE rowid = NEW.rowid; END;

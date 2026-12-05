@@ -113,6 +113,7 @@ const ignoredColumns:Record<string,Record<string,string>> = {
     '所有範囲は取得条件で限定する': 'line_account_id',
     '更新・作成・公開の日時と担当者は内容ではない': 'created_at,updated_at,published_at',
     '楽観ロックと作成・配備の実行記録は内容ではない': 'draft_revision',
+    '公開の停止は店ごとの運用の状態で内容ではない': 'coupon_stopped_at',
   },
   common_action_bindings: {
     '確認用の版は内容ではない': 'confirmation_revision',

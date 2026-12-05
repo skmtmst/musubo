@@ -29,7 +29,7 @@ import { hqBroadcastsApi } from '@/lib/hq-broadcasts-api'
 import { type ResultTarget, canRetry, failedCount, failureLines, fromApiContent, jpDateTime, preflightBadge, previewText, resultBadge, runBadge, sendTotals, unknownCount } from './model'
 import styles from './detail.module.css'
 import detailStyles from '../broadcast-detail/detail.module.css'
-import { BroadcastPhone } from '@/v8/broadcast-detail/public/phone/index'
+import MessagePhonePreview from '@/components/shared/message-phone-preview'
 import { japaneseDetailOf, permissionDeniedMessage, withPermissionFailure } from '@/components/shared/api-error-message'
 import { formatNumber as polishFormatNumber } from '@/lib/format'
 import { csvFileName } from '@/lib/csv-file-name'
@@ -326,7 +326,7 @@ function ActivityTab({ run, names }: { run: HqBroadcastRun; names: Map<string, s
 
 /**
  * 送るまでの段（店の配信の詳細と同じ帯・絵 ）。下書き →（承認待ち）→（予約中）→ 送信中 → 送信済み。
- * 承認が絡まない・予約しない一括配信はその段を省く。分かれ道（一部失敗・失敗あり・止めた・取り消した）は札で添える。
+ * 承認が絡まない・予約しない一括配信はその段を省く。分岐状態（一部失敗・失敗あり・停止・取消済み）は札で添える。
  * 承認の状態は下書きのあいだだけ読める（送ったあとは口に無い）ので、送ったあとは承認の段を出さない。
  */
 function HqDeliveryRail({ run, approvalPending }: { run: HqBroadcastRun; approvalPending: boolean }) {
@@ -718,11 +718,16 @@ function HqBroadcastDetailBody() {
             {run ? (
               <>
                 <h3 className={detailStyles.secTitle}>メッセージ</h3>
-                <BroadcastPhone
-                  broadcast={{ messageType: run.input?.messageType ?? 'text', messageContent: previewText(fromApiContent(run.input?.messageContent ?? ''), exampleStore), messageBubbles: bubbles }}
-                  accountName={exampleStore}
-                  chip={run.scheduledAt ? jpDateTime(run.scheduledAt) : '送る前の見本'}
+                <MessagePhonePreview
+                  messageType={run.input?.messageType ?? 'text'}
+                  messageContent={previewText(fromApiContent(run.input?.messageContent ?? ''), exampleStore)}
+                  messageBubbles={bubbles}
+                  accountName={exampleStore.trim() || 'musubo'}
+                  caption={run.scheduledAt ? jpDateTime(run.scheduledAt) : '送る前の見本'}
                   time={run.scheduledAt ? jpDateTime(run.scheduledAt).replace(/^.*）/, '') : emptyValue('unknown')}
+                  compact={false}
+                  title={null}
+                  emptyText="テキストを入力すると表示されます"
                 />
               </>
             ) : null}

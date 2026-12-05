@@ -91,11 +91,11 @@ function asD1(sqlite: Database.Database): D1Database {
   return db as unknown as D1Database;
 }
 
-function createApp(db: D1Database) {
+function createApp(db: D1Database, extraEnv: Partial<Env['Bindings']> = {}) {
   const app = new Hono<Env>();
   app.use('*', async (c, next) => {
     c.set('staff', { id: 'staff-1', name: 'テスト', role: 'owner', readOnly: false, tenantId: 'tenant-1' });
-    c.env = { DB: db } as Env['Bindings'];
+    c.env = { DB: db, ...extraEnv } as Env['Bindings'];
     await next();
   });
   app.route('/', friends);
@@ -306,7 +306,9 @@ describe('GET /api/friends/:id/timeline（10ソースを3CTEへ割った問い�
                  '2026-09-06T10:00:00.000', '2026-09-06T10:00:00.000')`,
       )
       .run();
-    const app = createApp(asD1(sqlite));
+    const pausedBody = await fetchTimeline(createApp(asD1(sqlite)));
+    expect(pausedBody.data.items.find((i) => i.id === 'photo-1')?.source.url).toBeNull();
+    const app = createApp(asD1(sqlite), { NEN_PHOTO_PUBLIC_PIPELINE_ENABLED: 'true' });
     const body = await fetchTimeline(app);
     const photo = body.data.items.find((i) => i.id === 'photo-1');
     expect(photo?.type).toBe('photo_submitted');

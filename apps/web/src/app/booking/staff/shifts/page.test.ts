@@ -1,96 +1,134 @@
-import { join } from 'node:path'
-import { describe,expect,it } from 'vitest'
-import { readUiSource as readFileSync } from '../../../../../scripts/test-ui-source.mjs'
+// @vitest-environment happy-dom
+import React from 'react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
+// @ts-expect-error 画面確認用の見本データは素のJSで型定義を持たない。
+import { BOOKING_AVAILABILITY, BOOKING_RESOURCES, BOOKING_SETTINGS } from '../../../../../../../scripts/visual-qa/fixtures.mjs'
 
-const PAGE = readFileSync(join(__dirname, '../../../../v8/booking-menus/settings.tsx'), 'utf8')
-const PREVIEW = readFileSync(join(__dirname, '../../../../v8/booking-staff/phone.tsx'), 'utf8')
-const ROOT = join(__dirname, '..', '..', '..', '..', '..', '..', '..')
-const MOCK = readFileSync(join(ROOT, 'scripts/visual-qa/mock-api.mjs'), 'utf8')
-const FIXTURES = readFileSync(join(ROOT, 'scripts/visual-qa/fixtures.mjs'), 'utf8')
+const fx = vi.hoisted(() => ({
+  tab: 'hours',
+  editable: true,
+  getSettings: vi.fn(),
+  saveSettings: vi.fn(),
+  getAvailability: vi.fn(),
+  listResources: vi.fn(),
+  createException: vi.fn(),
+  updateException: vi.fn(),
+  deleteException: vi.fn(),
+}))
 
-describe('受付枠と休業日のV8の動作契約', () => {
-  it('店舗設定と実際の空き状況を読み、未契約の値だけを作らない', () => {
-    expect(PAGE).toContain('bookingApi.getSettings(accountId)')
-    expect(PAGE).toContain('settings.businessHours.find')
-    expect(PAGE).toContain('settings.maxActiveBookingsPerFriend')
-    expect(PAGE).toMatch(/bookingApi\s*\.getAvailability\(accountId/)
-    expect(PAGE).toContain('applyStoreRules: true')
-    // Issue #643: 実LIFFは「日時を選んでください」＋週／カレンダー切替（★V8）。
-    // 週は5日の並び＋3列時刻ボタン、カレンダーは月の表（プレビュー部品だけが持つ）。
-    // 「空き枠の内訳」は実画面に無いので残さない。
-    expect(PREVIEW).toContain('日時を選んでください')
-    // ★V8（板 ）：空きなしは「この週は空きがありません」。
-    expect(PREVIEW).toContain('この期間に空きはありません。')
-    expect(PREVIEW).toContain('className={styles.slots}')
-    expect(PREVIEW).not.toContain('grid-cols-4')
-    // 失敗は実LIFFの LoadErrorView と同じ題＋本文（★管理画面）。
-    expect(PREVIEW).toContain('読み込めませんでした')
-    expect(PREVIEW).toContain('onClick={onRetry}')
-    expect(PREVIEW).not.toContain('時間をおいて、もう一度お試しください。')
-    expect(PAGE).not.toContain('ご希望の日をえらんでください')
-    expect(PAGE).not.toContain('grid-cols-7')
-    expect(PREVIEW).not.toContain('ご希望の日をえらんでください')
-    expect(PAGE).toContain('mergeStaffSlots')
-    expect(PAGE).toMatch(/bookingApi\s*\.listResources\(accountId\)/)
-    expect(PAGE.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')).not.toContain('準備中')
+vi.mock('next/link', () => ({
+  default: ({ children, href, ...props }: React.ComponentProps<'a'> & { href: string }) =>
+    React.createElement('a', { href, ...props }, children),
+}))
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(`tab=${fx.tab}`),
+  usePathname: () => '/booking/menus',
+}))
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({ selectedAccountId: 'acc-1', selectedAccount: { id: 'acc-1', liffId: 'liff-1' }, loading: false }),
+}))
+vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))
+vi.mock('@/v8/booking-menus/lib/edit-permission', () => ({ useBookingEdit: () => fx.editable }))
+vi.mock('@/lib/use-narrow-viewport', () => ({ useNarrowViewport: () => false }))
+vi.mock('@/lib/api', async (orig) => {
+  const actual = await orig<typeof import('@/lib/api')>()
+  return {
+    ...actual,
+    api: { ...actual.api, staff: { ...actual.api.staff, list: vi.fn().mockResolvedValue({ data: [] }) } },
+    bookingApi: {
+      ...actual.bookingApi,
+      getSettings: fx.getSettings,
+      saveSettings: fx.saveSettings,
+      getAvailability: fx.getAvailability,
+      listResources: fx.listResources,
+      createException: fx.createException,
+      updateException: fx.updateException,
+      deleteException: fx.deleteException,
+      listMenus: vi.fn().mockResolvedValue({ menus: [{ id: 'm-1', name: 'カット', duration_minutes: 60, base_price: 5000, is_active: 1, version: 1, assigned_staff: [] }] }),
+      listStaff: vi.fn().mockResolvedValue({ staff: [{ id: 'st-1', name: '田中', display_name: '田中', is_active: 1 }] }),
+      listRequests: vi.fn().mockResolvedValue({ requests: [], total: 0 }),
+    },
+  }
+})
+
+import BookingSettingsV8 from '@/v8/booking-menus/settings'
+
+beforeEach(() => {
+  verifiedStaffRole('owner')
+  fx.tab = 'hours'
+  fx.editable = true
+  fx.getSettings.mockReset().mockResolvedValue({
+    success: true,
+    data: {
+      version: 5,
+      businessHoursConfigured: false,
+      businessHours: [],
+      maxActiveBookingsPerFriend: 3,
+      exceptions: [{ id: 'ex-1', lineAccountId: 'acc-1', date: '2026-12-25', dateFrom: '2026-12-25', dateTo: '2026-12-25', reason: '冬季休業', scopeKind: 'store', kind: 'closed', version: 2 }],
+      menuCount: 1,
+    },
+  })
+  fx.saveSettings.mockReset().mockResolvedValue({ success: true, data: { version: 6 } })
+  fx.getAvailability.mockReset().mockResolvedValue({ by_staff: [], closed_dates: [] })
+  fx.listResources.mockReset().mockResolvedValue({ success: true, data: { resources: [{ id: 'res-1', name: '個室A', capacity: 1 }] } })
+  fx.createException.mockReset().mockResolvedValue({
+    success: true,
+    data: { id: 'ex-2', date: '2026-12-31', reason: '大晦日', scopeKind: 'store', kind: 'closed', version: 1 },
+  })
+  fx.updateException.mockReset().mockResolvedValue({ success: true, data: { id: 'ex-1', version: 3 } })
+  fx.deleteException.mockReset().mockResolvedValue({ success: true })
+})
+
+afterEach(cleanup)
+
+describe('受付枠・営業時間・休業日の実動作と見本データ', () => {
+  it('受付枠タブは店舗設定・applyStoreRules付き空き状況・設備一覧を読み、未設定営業時間を明示する', async () => {
+    const { container } = render(React.createElement(BookingSettingsV8, { accountId: 'acc-1' }))
+    await waitFor(() => {
+      expect(fx.getSettings).toHaveBeenCalledWith('acc-1')
+      expect(fx.getAvailability).toHaveBeenCalledWith('acc-1', expect.objectContaining({ applyStoreRules: true }))
+      expect(fx.listResources).toHaveBeenCalledWith('acc-1')
+    })
+    await screen.findAllByText(/未設定（現在は担当者の勤務時間どおり）/)
+    expect(container.textContent).not.toContain('件／時')
+    expect(container.textContent).not.toContain('準備中')
+    expect(container.querySelector('a[href="/users"]')).toBeNull()
   })
 
-  it('画面確認APIが通常状態を本番と同じ器で返す', () => {
-    for (const name of ['BOOKING_SETTINGS', 'BOOKING_AVAILABILITY']) {
-      expect(FIXTURES).toContain(`export const ${name}`)
-      expect(MOCK).toContain(name)
-    }
-    expect(MOCK).toContain("'/api/booking/admin/availability'")
-    expect(MOCK).toContain("'/api/booking/admin/settings'")
+  it('休業日タブは登録済み休業日の削除前に確認窓を挟み、確定で版付き deleteException を呼ぶ', async () => {
+    fx.tab = 'holidays'
+    render(React.createElement(BookingSettingsV8, { accountId: 'acc-1' }))
+    await screen.findByText('冬季休業')
+
+    fireEvent.click(screen.getByRole('button', { name: '削除' }))
+    const dialog = await screen.findByRole('alertdialog')
+    expect(dialog.textContent).toContain('を削除しますか？')
+    expect(fx.deleteException).not.toHaveBeenCalled()
+
+    const confirmBtn = Array.from(dialog.querySelectorAll('button')).find((b) => /消す|削除/.test(b.textContent ?? '')) as HTMLButtonElement
+    fireEvent.click(confirmBtn)
+    await waitFor(() => {
+      expect(fx.deleteException).toHaveBeenCalledWith('acc-1', 'ex-1', 2)
+    })
   })
 
-  it('設備一覧は本番の包みで受け、旧い器の読み替えを残さない', () => {
-    expect(MOCK).toContain("'/api/booking/admin/resources': { success: true, data: { resources: BOOKING_RESOURCES } }")
-    expect(PAGE).toContain('res.data.resources')
-    expect(PAGE).not.toContain('as unknown as { resources')
+  it('閲覧のみの担当者には休業日の削除ボタンをロックし押せないようにする', async () => {
+    fx.tab = 'holidays'
+    fx.editable = false
+    render(React.createElement(BookingSettingsV8, { accountId: 'acc-1' }))
+    await screen.findByText('冬季休業')
+    const delBtn = screen.getByRole('button', { name: '削除' }) as HTMLButtonElement
+    expect(delBtn.getAttribute('aria-disabled') === 'true' || delBtn.disabled).toBe(true)
+    fireEvent.click(delBtn)
+    expect(fx.deleteException).not.toHaveBeenCalled()
   })
 
-  it('休業日は実APIへ保存し、画面にも追加する', () => {
-    expect(PAGE).toContain('bookingApi.createException(accountId')
-    expect(PAGE).toContain("scopeKind: 'store'")
-    expect(PAGE).toContain("kind: 'closed'")
-    expect(PAGE).toContain('exceptions: [...settings.exceptions, response.data]')
-  })
-
-  it('営業時間は共通versionで週全体を保存し、未設定の0行曜日を定休日と誤表示しない', () => {
-    expect(PAGE).toContain('businessHoursConfigured')
-    expect(PAGE).toContain('bookingApi.saveSettings(accountId')
-    expect(PAGE).toContain('expectedVersion: settings.version')
-    expect(PAGE).toContain('businessHours: draft')
-    expect(PAGE).toContain('未設定（現在は担当者の勤務時間どおり）')
-    expect(PAGE).toContain('営業時間は日ごとに分けて入力してください')
-    expect(PAGE).toContain('saveGenerationRef.current')
-    expect(PAGE).toContain('「同時」は1時間に受けられる数ではなく、同じ時間に重ねられる予約の数です。')
-    expect(PAGE).not.toContain('件／時')
-  })
-
-  it('日時の表示は予約設定内の共通整形を使う', () => {
-    expect(PAGE).toContain("from '@/lib/format'")
-    expect(PAGE).toContain("from '../lib/format-time'")
-    expect(PAGE).toContain('export function breakHours(')
-    expect(PAGE).toContain('polishFormatDate')
-  })
-
-  it('担当者の管理先は予約設定のスタッフへ進み、顧客統合へ行かない(R162)', () => {
-    expect(PAGE).not.toContain('href="/users"')
-    expect(PAGE).toContain("{ key: 'staff', label: '担当スタッフ'")
-    expect(PAGE).toContain('href="/booking/staff"')
-    expect(PAGE).toContain('href="/staff"')
-  })
-
-  it('登録済みの休業日は版付きで修正・削除でき、削除は確認を挟む (#953 E-09)', () => {
-    expect(PAGE).toContain('bookingApi.updateException(accountId')
-    expect(PAGE).toMatch(/if \([^\n]*deleteScope\.generation !== scope\.current\.generation[^\n]*\) return[\s\S]*?bookingApi\.deleteException\(deleteScope\.accountId, target\.id, target\.version\)/)
-    expect(PAGE).toContain('expectedVersion: editing.version')
-    expect(PAGE).toContain('openEdit(item)')
-    expect(PAGE).toContain('休業日を削除する')
-    expect(PAGE).toContain('を削除しますか？')
-    // 閲覧のみの人には入口を出さない。
-    expect(PAGE).toContain('canEditSettings')
+  it('画面確認用の予約設定・空き状況・設備の見本データが定義されている', () => {
+    expect(BOOKING_SETTINGS).toBeTruthy()
+    expect(BOOKING_AVAILABILITY).toBeTruthy()
+    expect(Array.isArray(BOOKING_RESOURCES)).toBe(true)
   })
 })

@@ -17,18 +17,28 @@ it('名前とフォルダは共通の2列。通常の横並びと郵便番号の
   expect(css).toMatch(/@container v8-page \(width < 1100px\).*\.nameFolderRow.*grid-template-columns:\s*minmax\(0, 1fr\)/)
   expect(css).toContain('.postalRow > :first-child')
 })
-it('同じ並びの3つの画面は共通の行へ、フォルダは行の全幅へ渡す', () => {
+it('名前とフォルダの共通行はdata-form-row="name-folder"を付け、対象3画面のFolderSelectはsize="full"を使う', () => {
   for (const file of ['src/v8/auto-replies/edit/wizard.tsx', 'src/v8/friend-add/editor.tsx', 'src/v8/reminders/basics-form.tsx']) {
     const source = readUiSource(file, 'utf8')
-    expect(source).toContain('<SettingsFormRow layout="name-folder">')
     expect(source).not.toContain('className={styles.fieldPair}')
     const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
     const folders: ts.JsxAttributes[] = []
+    let hasNameFolderRow = false
     const visit = (node: ts.Node) => {
-      if ((ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) && node.tagName.getText(tree) === 'FolderSelect') folders.push(node.attributes)
+      if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+        const name = node.tagName.getText(tree)
+        if (name === 'FolderSelect') folders.push(node.attributes)
+        if (name === 'SettingsFormRow') {
+          const layout = node.attributes.properties.find(p => ts.isJsxAttribute(p) && p.name.getText(tree) === 'layout') as ts.JsxAttribute | undefined
+          if (layout?.initializer && ts.isStringLiteral(layout.initializer) && layout.initializer.text === 'name-folder') {
+            hasNameFolderRow = true
+          }
+        }
+      }
       ts.forEachChild(node, visit)
     }
     visit(tree)
+    expect(hasNameFolderRow, `${file} に SettingsFormRow layout="name-folder" がない`).toBe(true)
     expect(folders.length).toBeGreaterThan(0)
     for (const attributes of folders) {
       const size = attributes.properties.find(node => ts.isJsxAttribute(node) && node.name.getText(tree) === 'size') as ts.JsxAttribute | undefined

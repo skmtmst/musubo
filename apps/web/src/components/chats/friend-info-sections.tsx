@@ -2,6 +2,8 @@
 import { asArray } from './friend-detail-shape'
 import { PrepayBadgeV8 } from '@/v8/booking/index'
 import Button from '@/components/shared/button'
+import { CustomerInfoEmpty } from '@/components/shared/customer-info-panel'
+import customerPanelStyles from '@/components/shared/customer-info-panel.module.css'
 import { EntityPickerField, type EntityPickerFolder } from '@/components/shared/entity-picker'
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
 import InlineEdit from '@/components/shared/inline-edit'
@@ -237,10 +239,10 @@ export function createFriendInfoSections({ sectionStyle, canEditChat, statusButt
 
   /* 対応の節の「次回予約」「次の自動配信」の値。未取得と「予定なし」は分ける（IDEA-02）。 */
   const upcomingRowValue = (which: 'booking' | 'delivery'): React.ReactNode => {
-    if (upcoming.kind === 'loading') return '読み込み中…'
+    if (upcoming.kind === 'loading') return <CustomerInfoEmpty>読み込み中…</CustomerInfoEmpty>
     const failed = upcoming.kind === 'error' || (which === 'booking' ? upcoming.data.nextBookingError : upcoming.data.nextAutoDeliveryError)
     if (failed) return <span className="text-danger">読み込めませんでした</span>
-    if (upcoming.kind !== 'data') return '予定なし'
+    if (upcoming.kind !== 'data') return <CustomerInfoEmpty>予定なし</CustomerInfoEmpty>
     if (which === 'booking' && upcoming.data.nextBooking) {
       const next = upcoming.data.nextBooking
       return <a href={upcomingBookingHref(next, friendId ?? '')} title={`${next.title} ${formatDate(next.startsAt)}`} className="text-action block min-w-0 truncate hover:underline">{formatDate(next.startsAt)} {next.title}</a>
@@ -249,7 +251,7 @@ export function createFriendInfoSections({ sectionStyle, canEditChat, statusButt
       const next = upcoming.data.nextAutoDelivery
       return <a href={upcomingDeliveryHref(next)} title={`${next.name} ${formatDate(next.scheduledAt)}`} className="text-action block min-w-0 truncate hover:underline">{formatDate(next.scheduledAt)} {next.name}</a>
     }
-    return '予定なし'
+    return <CustomerInfoEmpty>予定なし</CustomerInfoEmpty>
   }
 
   const renderTags = (friend: FriendDetail) => (
@@ -358,7 +360,7 @@ export function createFriendInfoSections({ sectionStyle, canEditChat, statusButt
     <div data-customer-section="richMenu" style={sectionStyle('richMenu')} className={`p-4`}>
       <h4 className="text-micro font-semibold text-ink-faint mb-1.5">リッチメニュー</h4>
       {richMenu.kind === 'loading' ? (
-        <p className="text-micro text-ink-faint italic">読み込み中…</p>
+        <CustomerInfoEmpty>読み込み中…</CustomerInfoEmpty>
       ) : richMenu.kind === 'error' ? (
         /* INBOX-08: 失敗と未設定を分け、その場で再試行できる。 */
         <div className="space-y-1.5">
@@ -372,10 +374,10 @@ export function createFriendInfoSections({ sectionStyle, canEditChat, statusButt
           </button>
         </div>
       ) : richMenu.id === null ? (
-        <p className="text-micro text-ink-faint italic">未設定</p>
+        <CustomerInfoEmpty>未設定</CustomerInfoEmpty>
       ) : (
         <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-xs text-ink-secondary">{richMenu.name ?? '（名前なし）'}</span>
+          <span className={customerPanelStyles.value}>{richMenu.name ?? '（名前なし）'}</span>
           {richMenu.isDefault && (
             <span className="px-1.5 py-0 rounded-mini text-nano font-medium bg-shell text-ink-faint">
               デフォルト

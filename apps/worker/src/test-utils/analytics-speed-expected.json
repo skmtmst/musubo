@@ -362,6 +362,7 @@
       }
     ],
     "newBookings": [],
+    "unconfirmedNewBookingsCount": 0,
     "resultId": "fixed",
     "people": [],
     "analytics": {

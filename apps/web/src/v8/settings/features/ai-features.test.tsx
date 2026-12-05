@@ -199,3 +199,18 @@ it('保存が常にオンで断られたら読み直してオンの表示に戻�
   expect(screen.queryByText('ほかの人が先に変更しました。最新の状態を表示しています。')).toBeNull()
   expect(screen.getByText('AI の機能は常にオンです。')).toBeTruthy()
 })
+
+it('AI の機能のカードも開いた余白を保ち、畳んだときだけ上下余白を外す印を付ける', async () => {
+  api.get.mockResolvedValue({ success: true, data: { items: [item('banner'), item('google_review')], disclosure: '同意文', disclosureVersion: 'v1' } })
+  render(<AiFeatures accountId="a" canManage />)
+  const card = await screen.findByRole('region', { name: 'AI の機能' })
+  expect(card.getAttribute('data-card-padding')).toBe('none')
+  expect(card.hasAttribute('data-card-collapsed')).toBe(false)
+  fireEvent.click(screen.getByRole('button', { name: 'AI の機能を畳む' }))
+  expect(card.querySelector('ul')).toBeNull()
+  expect(card.children).toHaveLength(1)
+  expect(card.hasAttribute('data-card-collapsed')).toBe(true)
+  fireEvent.click(screen.getByRole('button', { name: 'AI の機能を開く' }))
+  expect(card.querySelector('ul')).not.toBeNull()
+  expect(card.hasAttribute('data-card-collapsed')).toBe(false)
+})

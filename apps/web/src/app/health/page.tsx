@@ -4,7 +4,8 @@ import { useStaffRole } from '@/lib/staff-role'
 import { PageHeading } from '@/components/templates/page-frame'
 import { useState, useEffect, useCallback } from 'react'
 import { api } from '@/lib/api'
-import { describeApiFailure, japaneseDetailOf } from '@/components/shared/api-error-message'
+import { japaneseDetailOf } from '@/components/shared/api-error-message'
+import { describeApiFailureForRole } from '@/components/shared/role-forbidden-message'
 import { usePageTitle } from '@/components/shell/page-chrome'
 import ListState from '@/components/shared/list-state'
 import Progress from '@/components/shared/progress'
@@ -235,10 +236,8 @@ export default function HealthPage() {
       setMigrateToId('')
       loadMigrations()
     } catch (caught) {
-      // M019：一律の汎用文にせず、403 は権限不足として区別する。
-      setError(japaneseDetailOf(caught) || describeApiFailure(caught, '移行', {
-        forbidden: '友だちの移行はオーナーだけができます。オーナーの方に操作してもらってください。',
-      }))
+      // M019：一律の汎用文にせず、403 は権限不足として区別する（移行は Worker で owner 専用）。
+      setError(japaneseDetailOf(caught) || describeApiFailureForRole(caught, '移行', role, 'owner'))
     } finally {
       setMigrating(false)
     }

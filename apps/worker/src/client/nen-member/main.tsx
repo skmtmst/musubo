@@ -21,7 +21,7 @@ type CommerceOrder = { id?: string; number?: string; date?: string; orderDate?: 
 type SubscriptionContract = { id?: string; contract_number?: string; status?: string; nextShippingDate?: string | null; next_shipping_date?: string | null; cycle?: string | null; items?: OrderItem[]; manageUrl?: string | null; manage_url?: string | null; mypage_subscription_url?: string | null };
 type MemberPhoto = {
   id: string;
-  imageUrl: string;
+  imageUrl: string | null;
   caption: string;
   status: string;
   awardedPoints: number;
@@ -40,7 +40,7 @@ type Membership = {
   milestones: Array<{ thresholdYen: number; title: string; reached: boolean }>;
   nextMilestone: { thresholdYen: number; title: string; remainingYen: number } | null;
 };
-type MemberData = { owner: { displayName: string | null }; membership?: Membership; pets: Pet[]; feedingProducts?: FeedingProduct[]; nenProducts?: FeedingProduct[]; treatLimitPercent?: number; commerce: { orders: CommerceOrder[]; subscription: any; purchaseCount: number; purchaseAmount: number; points: number; rank: string }; photos: MemberPhoto[]; photoStats: { submittedCount: number; pendingCount: number; adoptedCount: number; earnedPoints: number } };
+type MemberData = { owner: { displayName: string | null }; membership?: Membership; pets: Pet[]; feedingProducts?: FeedingProduct[]; nenProducts?: FeedingProduct[]; treatLimitPercent?: number; commerce: { orders: CommerceOrder[]; subscription: any; purchaseCount: number; purchaseAmount: number; points: number; rank: string }; photos: MemberPhoto[]; photoStats: { submittedCount: number; pendingCount: number; adoptedCount: number; earnedPoints: number }; photoSubmissionPaused?: boolean; photoSubmissionPauseMessage?: string | null };
 type HealthLog = { id: string; pet_id: string; logged_on: string; weight_kg: number | null; heart_rate_bpm: number | null; respiratory_rate_bpm: number | null; stool_status: string; appetite: string; skin_status: string; tear_stain_status: string; note: string };
 type HealthPeriod = 'day' | 'week' | 'month';
 type Tab = 'home' | 'pets' | 'health' | 'orders' | 'photos';
@@ -556,10 +556,14 @@ function HealthDiary({ ctx, pets }: { ctx: Ctx; pets: Pet[] }) {
   </section>;
 }
 
-function PhotoForm({ ctx, pets, onDone }: { ctx: Ctx; pets: Pet[]; onDone: () => void }) {
+function PhotoForm({ ctx, pets, paused = false, pauseMessage = null, onDone }: { ctx: Ctx; pets: Pet[]; paused?: boolean; pauseMessage?: string | null; onDone: () => void }) {
   const [petId, setPetId] = useState(pets[0]?.id || ''); const [caption, setCaption] = useState(''); const [photo, setPhoto] = useState<OptimizedPhoto | null>(null); const [busy, setBusy] = useState(false); const [error, setError] = useState('');
   const choose = async (file?: File) => { if (!file) return; setBusy(true); setError(''); try { setPhoto(await optimizePhoto(file)); } catch (e) { setPhoto(null); setError(e instanceof Error ? e.message : '写真を読み込めませんでした'); } finally { setBusy(false); } };
-  const submit = async () => { if (!photo || !petId) return; setBusy(true); setError(''); try { await call(ctx, '/api/liff/nen/photos', { method: 'POST', body: JSON.stringify({ petId, caption, mimeType: photo.mimeType, data: photo.data }) }); setPhoto(null); setCaption(''); onDone(); } catch (e) { setError(e instanceof Error ? e.message : '投稿できませんでした'); } finally { setBusy(false); } };
+  const submit = async () => { if (paused || !photo || !petId) return; setBusy(true); setError(''); try { await call(ctx, '/api/liff/nen/photos', { method: 'POST', body: JSON.stringify({ petId, caption, mimeType: photo.mimeType, data: photo.data }) }); setPhoto(null); setCaption(''); onDone(); } catch (e) { setError(e instanceof Error ? e.message : '投稿できませんでした'); } finally { setBusy(false); } };
+  if (paused) return <section className="nm-photo-form-card">
+    <div className="nm-photo-section-title"><h2>写真を投稿する</h2><span>受付一時停止中</span></div>
+    <Notice>{pauseMessage || '写真の受付を一時停止しています。しばらくしてからお試しください。'}</Notice>
+  </section>;
   if (!pets.length) return <Notice>先にマイペットを登録してください。</Notice>;
   return <section className="nm-photo-form-card">
     <div className="nm-photo-section-title"><h2>写真を投稿する</h2><span>すべて必須</span></div>
@@ -614,13 +618,13 @@ function PhotoConsent({ ctx, photo, onDone }: { ctx: Ctx; photo: MemberPhoto; on
   </div>;
 }
 
-function PhotoList({ ctx, photos, onDone }: { ctx: Ctx; photos: MemberPhoto[]; onDone: () => void }) {
+function PhotoList({ ctx, photos, paused = false, onDone }: { ctx: Ctx; photos: MemberPhoto[]; paused?: boolean; onDone: () => void }) {
   return <section className="nm-photo-own-list">
     <div className="nm-photo-list-heading"><h2>自分の投稿</h2><span>{photos.length}件</span></div>
     {photos.length === 0 ? <div className="nm-photo-empty"><span aria-hidden="true">▧</span><b>まだ投稿がありません</b><p>お気に入りの一枚を投稿すると、ここに審査状況が表示されます。</p></div> : photos.map(photo => {
       const status = photoViewStatus(photo.status);
       return <article className="nm-photo-entry" key={photo.id}>
-        <div className="nm-photo-entry-main"><div className="nm-photo-entry-image"><img src={photo.imageUrl} alt={`${photoPetLabel(photo)}の投稿写真`} /></div><div className="nm-photo-entry-copy"><div><span className={`nm-photo-status nm-photo-status-${status}`}>{photoStatusLabel[status]}</span><time>{displayDate(photo.createdAt).replace(/^\d{4}\//, '')}</time></div><b>{photoPetLabel(photo)}</b>{status === 'pending' && <p>運営が内容を確認しています。</p>}{status === 'adopted' && <div className="nm-photo-adopted-copy">{photo.publicationConsent && <strong>公式サイトに掲載中</strong>}<em>5マイル付与</em></div>}{status === 'rejected' && <p>この投稿は公開されません。</p>}</div></div>
+        <div className="nm-photo-entry-main"><div className="nm-photo-entry-image">{photo.imageUrl ? <img src={photo.imageUrl} alt={`${photoPetLabel(photo)}の投稿写真`} /> : <span className="nm-photo-entry-placeholder">確認中</span>}</div><div className="nm-photo-entry-copy"><div><span className={`nm-photo-status nm-photo-status-${status}`}>{photoStatusLabel[status]}</span><time>{displayDate(photo.createdAt).replace(/^\d{4}\//, '')}</time></div><b>{photoPetLabel(photo)}</b>{status === 'pending' && <p>運営が内容を確認しています。</p>}{status === 'adopted' && <div className="nm-photo-adopted-copy">{!paused && photo.publicationConsent && <strong>公式サイトに掲載中</strong>}<em>5マイル付与</em></div>}{status === 'rejected' && <p>この投稿は公開されません。</p>}</div></div>
         {status === 'adopted' && <PhotoConsent ctx={ctx} photo={photo} onDone={onDone} />}
       </article>;
     })}
@@ -628,10 +632,11 @@ function PhotoList({ ctx, photos, onDone }: { ctx: Ctx; photos: MemberPhoto[]; o
 }
 
 function PhotosView({ ctx, data, onDone }: { ctx: Ctx; data: MemberData; onDone: () => void }) {
+  const paused = data.photoSubmissionPaused === true;
   return <section className="nm-stack nm-home-stack nm-portal-photo-page" data-design-node="pNuzE">
     <div className="nm-photo-intro"><span aria-hidden="true">▣</span><div><h2>うちの子の一枚を投稿</h2><p>採用された写真には 5マイルをプレゼント</p></div><p>投稿後は運営が内容を確認します。状態はこの画面でいつでも確認できます。</p></div>
-    <PhotoForm ctx={ctx} pets={data.pets} onDone={onDone} />
-    <PhotoList ctx={ctx} photos={data.photos} onDone={onDone} />
+    <PhotoForm ctx={ctx} pets={data.pets} paused={paused} pauseMessage={data.photoSubmissionPauseMessage ?? null} onDone={onDone} />
+    <PhotoList ctx={ctx} photos={data.photos} paused={paused} onDone={onDone} />
   </section>;
 }
 

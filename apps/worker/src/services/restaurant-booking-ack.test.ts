@@ -93,3 +93,13 @@ it('店舗の今日の境界はUTC日付ではなく店舗の時間帯で決め�
  await acknowledgeRestaurantBookings(f.db,action(ids[0],null));
  expect(f.raw.prepare("SELECT booking_id FROM restaurant_booking_acknowledgements WHERE booking_id LIKE 'local-%'").all()).toEqual([{booking_id:'local-today'}]);
 });
+
+it.each([
+ ['Pacific/Kiritimati', '2026-10-31 10:05:00'],
+ ['Etc/GMT+12', '2026-11-01 11:55:00'],
+])('UTCとの日付差が大きい店舗でも当日の新着を残す（%s）',async(timezone,createdAt)=>{
+ f.raw.prepare("UPDATE rt_stores SET timezone=? WHERE id='store'").run(timezone);
+ add('edge-today','store','walk_in',createdAt);
+ const snapshot=await styleSnapshot(f.db,'a','restaurant',{},undefined,now,{kinds:['restaurant']});
+ expect(snapshot.newBookings.map(r=>r.id)).toContain('edge-today');
+});

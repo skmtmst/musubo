@@ -1,6 +1,6 @@
 'use client'
 
-import { useSyncExternalStore, type HTMLAttributes, type ReactNode } from 'react'
+import { Children, isValidElement, useSyncExternalStore, type HTMLAttributes, type ReactNode } from 'react'
 import Notice from './notice'
 import { PERMISSION_LOCK_SUMMARY, type PermissionLockKind } from './permission-lock'
 import { effectiveStaffRole, readStaffIdentity, subscribeStaffIdentity } from '@/lib/staff-identity-state'
@@ -11,6 +11,10 @@ const subscribeSession = (listener: () => void) => {
   return () => window.removeEventListener(SESSION_SNAPSHOT_CHANGED, listener)
 }
 const serverSession = () => null
+
+function noticeText(node: ReactNode): string {
+  return Children.toArray(node).map(child => typeof child === 'string' || typeof child === 'number' ? String(child) : isValidElement<{ children?: ReactNode }>(child) ? noticeText(child.props.children) : '').join('')
+}
 
 /** 店の画面の閲覧のみの帯の言い方。全画面でこの1つだけを使う。 */
 export const READ_ONLY_MESSAGE = '閲覧のみで見ています。変えたい時はオーナーか管理者に頼んでください。'
@@ -36,5 +40,7 @@ export default function ReadOnlyNotice({ scope = 'store', need = 'feature', chil
       : staffRole === 'admin' && scope === 'store' && need === 'feature' ? ADMIN_LOCK_SUMMARY
         : PERMISSION_LOCK_SUMMARY[scope === 'hq' && need === 'feature' ? 'tenantWide' : need]
   // 既存の店向け補足は維持し、代理閲覧の理由と明示された必要権限を優先する。
-  return <Notice {...props} tone="info" role={role} data-read-only-notice>{!readingImpersonation && need === 'feature' && scope === 'store' && children ? children : text}</Notice>
+  const ownRequest = need === 'feature' && scope === 'store' && (staffRole === 'admin' || staffRole === 'owner') && /管理者.{0,10}(依頼|頼んで)/.test(noticeText(children))
+  const safeText = staffRole === 'admin' ? ADMIN_LOCK_SUMMARY : 'この画面を変える権限や対象範囲を確認してください。'
+  return <Notice {...props} tone="info" role={role} data-read-only-notice>{ownRequest && !readingImpersonation ? safeText : !readingImpersonation && need === 'feature' && scope === 'store' && children ? children : text}</Notice>
 }

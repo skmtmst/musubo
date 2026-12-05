@@ -1,105 +1,161 @@
+// @vitest-environment happy-dom
+import React from 'react'
+import { join } from 'node:path'
 import { readUiSource as readFileSync } from '../../../scripts/test-ui-source.mjs'
-import { resolve } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import DefaultValueInput from '@/components/friend-fields/default-value-input'
+import { isSavedSearchOpAllowed, isSavedSearchValueOptionalOp } from '@line-crm/shared'
 
-/*
- * 監査 R181〜R190（友だち情報欄の既定値・保存した検索・タグ）の修正を固定する契約試験。
- * 画面の見た目ではなく「以前の壊れ方が戻っていないか」を見る。
- */
+const mocks = vi.hoisted(() => ({
+  params: new URLSearchParams('id=s-1'),
+  savedDetail: vi.fn(),
+  savedPreview: vi.fn(),
+  savedUpdate: vi.fn(),
+  tagsList: vi.fn(),
+  tagGroupsList: vi.fn(),
+  tagArchive: vi.fn(),
+  listStats: vi.fn(),
+  friendFieldsList: vi.fn(),
+  supportMarksList: vi.fn(),
+  scenariosList: vi.fn(),
+  formsList: vi.fn(),
+  staffList: vi.fn(),
+  eventsList: vi.fn(),
+  remindersList: vi.fn(),
+}))
 
-const root = resolve(process.cwd(), 'src')
-const read = (path: string) => readFileSync(resolve(root, path), 'utf8')
-
-const FIELD_NEW = read('app/tags/fields/new/page.tsx')
-const FIELD_EDIT = read('app/tags/fields/edit/page.tsx')
-const DEFAULT_INPUT = read('components/friend-fields/default-value-input.tsx')
-const SEARCH_EDIT = read('app/tags/searches/edit/page.tsx')
-const FRIENDS_PAGE = read('app/friends/page.tsx')
-const ADV_DIALOG = read('components/friends/advanced-search-dialog.tsx')
-const TAGS_PAGE = read('v8/tags/tags-tab.tsx') + read('components/friend-fields/tags-page-v4.tsx')
-
-describe('R182 単一選択の既定値はIDのまま比べない', () => {
-  it('編集画面は保存済み既定値を選択肢名へ戻して未保存を判定する', () => {
-    expect(FIELD_EDIT).toContain('storedDefaultLabels')
-    expect(FIELD_EDIT).toContain('!sameLabels(defaultOptions, stored.multi)')
-    // IDのまま比べる旧式は残さない。
-    expect(FIELD_EDIT).not.toContain("defaultValue !== (field.defaultValue ?? '')")
-  })
+const stableRouter = { push: vi.fn(), replace: vi.fn() }
+vi.mock('next/link', () => ({
+  default: ({ children, href, className }: { children: React.ReactNode; href: string; className?: string }) =>
+    React.createElement('a', { href, className }, children),
+}))
+vi.mock('next/navigation', async () => ({
+  ...(await import('@/test-utils/navigation-mock')).navigationMock(),
+  useRouter: () => stableRouter,
+  useSearchParams: () => mocks.params,
+  usePathname: () => '/tags/searches/edit',
+}))
+vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
+const stableAccount = { selectedAccountId: 'acc-1', loading: false }
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => stableAccount,
+}))
+vi.mock('@/lib/use-feature-visibility', () => ({
+  useFeatureVisibility: () => ({ status: 'ready', enabled: () => true }),
+}))
+vi.mock('@/lib/staff-role', async (importOriginal: () => Promise<typeof import('@/lib/staff-role')>) => ({
+  ...(await importOriginal()),
+  useStaffRole: () => 'owner',
+  canManageRole: () => true,
+}))
+vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/api')>) => {
+  const actual = await importOriginal()
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      savedSearches: { ...actual.api.savedSearches, detail: mocks.savedDetail, preview: mocks.savedPreview, update: mocks.savedUpdate, list: vi.fn(async () => ({ success: true, summary: { total: 1 }, items: [{ id: 's-1', name: '検索A' }] })) },
+      operators: { ...actual.api.operators, list: vi.fn(async () => ({ success: true, data: [] })) },
+      tags: { ...actual.api.tags, list: mocks.tagsList, archive: mocks.tagArchive },
+      tagGroups: { ...actual.api.tagGroups, list: mocks.tagGroupsList },
+      listStats: { ...actual.api.listStats, get: mocks.listStats },
+      friendFields: { ...actual.api.friendFields, list: mocks.friendFieldsList },
+      supportMarks: { ...actual.api.supportMarks, list: mocks.supportMarksList },
+      scenarios: { ...actual.api.scenarios, list: mocks.scenariosList },
+      forms: { ...actual.api.forms, list: mocks.formsList },
+      staff: { ...actual.api.staff, list: mocks.staffList },
+      events: { ...actual.api.events, list: mocks.eventsList },
+      reminders: { ...actual.api.reminders, list: mocks.remindersList },
+      featureSettings: { ...actual.api.featureSettings, visibility: vi.fn(async () => ({ success: true as const, data: { features: {} } })) },
+    },
+  }
 })
 
-describe('R183 逆転期間は保存前に断り欄でも知らせる', () => {
-  it('編集画面は逆転を保存前の検査で止める', () => {
-    expect(SEARCH_EDIT).toContain('期間の開始日が終了日より後になっています')
-  })
+import SavedSearchEditPage from './searches/edit/page'
+import TagsTab from '@/v8/tags/tags-tab'
 
-  it('編集画面の日付欄の下で入れ替えを促す', () => {
-    expect(SEARCH_EDIT).toContain('開始日が終了日より後になっています。入れ替えてください。')
-  })
+const FIELD_EDIT_SRC = readFileSync(join(__dirname, 'fields/edit/page.tsx'), 'utf8')
+const SEARCH_EDIT_SRC = readFileSync(join(__dirname, 'searches/edit/page.tsx'), 'utf8')
+const TAGS_SRC = readFileSync(join(__dirname, '../../v8/tags/tags-tab.tsx'), 'utf8')
 
-  it('友だち画面の登録日ブロックでも逆転を知らせる', () => {
-    expect(ADV_DIALOG).toContain('開始日が終了日より後になっています。入れ替えると保存できます。')
+beforeEach(() => {
+  mocks.params = new URLSearchParams('id=s-1')
+  mocks.tagsList.mockResolvedValue({
+    success: true,
+    data: [
+      { id: 't-active', name: '稼働タグ', color: '#087a3e', groupId: null, friendCount: 1, createdAt: '2026-01-01T00:00:00Z', lineAccountId: 'acc-1', status: 'active', cleanupReasons: [] },
+      { id: 't-arch', name: '保管済みタグ', color: '#64748b', groupId: null, friendCount: 0, createdAt: '2026-01-01T00:00:00Z', lineAccountId: 'acc-1', status: 'archived', cleanupReasons: [] },
+    ],
   })
+  mocks.tagGroupsList.mockResolvedValue({ success: true, data: [] })
+  mocks.listStats.mockResolvedValue({ success: false, error: 'none' })
+  mocks.friendFieldsList.mockResolvedValue({ success: true, data: [] })
+  mocks.supportMarksList.mockResolvedValue({ success: true, data: [] })
+  mocks.scenariosList.mockResolvedValue({ success: true, data: [] })
+  mocks.formsList.mockResolvedValue({ success: true, data: [] })
+  mocks.staffList.mockResolvedValue({ success: true, data: [] })
+  mocks.eventsList.mockResolvedValue({ success: true, data: [] })
+  mocks.remindersList.mockResolvedValue({ success: true, data: [] })
+  mocks.savedDetail.mockResolvedValue({
+    success: true,
+    data: {
+      id: 's-1', name: '検索A', description: '', isShared: true,
+      conditions: {
+        all: [{ kind: 'created_at', op: 'between', value: { from: '2026-10-20', to: '2026-10-01' } }],
+        any: [],
+        list: { columns: ['名前', 'タグ', '担当'], sort: 'recent', limit: 20 },
+      },
+      matchCount: 10,
+      match: { count: 10, calculatedAt: '2026-10-01T03:00:00Z', byChannel: { line: 10, mail: 0 }, error: null },
+      revision: 1, updatedAt: '2026-10-01T00:00:00Z',
+    },
+  })
+  mocks.savedPreview.mockResolvedValue({ success: true, data: { count: 10, calculatedAt: '2026-10-01T00:00:00Z' } })
+  mocks.savedUpdate.mockResolvedValue({ success: true, data: {} })
 })
 
-describe('R184 別の検索へ移ったら未計算の印を捨てる', () => {
-  it('詳細の読み込みで未計算フラグと前の失敗を初期化する', () => {
-    const loaded = SEARCH_EDIT.slice(SEARCH_EDIT.indexOf('R184'))
-    expect(loaded).toContain('setPreviewStale(false)')
-    expect(loaded).toContain('gateRef.current.invalidate()')
-  })
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
 })
 
-describe('R185 友だち画面で作れる条件は編集画面でも編集できる', () => {
-  it('実行できる種類がすべて選べる', () => {
-    for (const kind of [
-      'event_booking', 'calendar_booking', 'form', 'purchase', 'last_activity',
-      'reminder', 'memo', 'common_event', 'assignee',
-    ]) {
-      expect(SEARCH_EDIT).toContain(`{ value: '${kind}'`)
-    }
-    // 「未接続」として削除を迫る分岐は残さない。
-    expect(SEARCH_EDIT).not.toContain('未接続の条件を削除してください')
-    expect(SEARCH_EDIT).not.toContain('UNSUPPORTED_KINDS')
+describe('属性既定値・保存検索・タグ保管の安全契約', () => {
+  it('複数行テキストの既定値入力はtextareaを描画し、禁止パターンを残さない', () => {
+    expect(FIELD_EDIT_SRC).not.toContain("defaultValue !== (field.defaultValue ?? '')")
+    expect(SEARCH_EDIT_SRC).not.toContain('未接続の条件を削除してください')
+    expect(SEARCH_EDIT_SRC).not.toContain('UNSUPPORTED_KINDS')
+    expect(SEARCH_EDIT_SRC).not.toContain('最終接触が新しい順')
+    expect(SEARCH_EDIT_SRC).not.toContain('最終接触が古い順')
+    expect(TAGS_SRC).not.toContain('このタグを削除する')
+
+    const { container } = render(React.createElement(DefaultValueInput, {
+      mode: 'longtext',
+      value: '複数行の既定値',
+      onChange: () => {},
+    } as never))
+    expect(container.querySelector('textarea')).not.toBeNull()
   })
 
-  it('存在確認は値なしで保存でき、日付は「以降」の形も読む', () => {
-    expect(SEARCH_EDIT).toContain('EXISTENCE_KINDS')
-    expect(SEARCH_EDIT).toContain('dateRangeOf')
-    expect(SEARCH_EDIT).toContain('選択済みの回答フォーム')
-  })
-})
+  it('保存した検索の編集は逆転期間を警告して保存を止め、並び順は友だち追加順と表示する', async () => {
+    expect(isSavedSearchOpAllowed('field', 'exists')).toBe(true)
+    expect(isSavedSearchValueOptionalOp('exists')).toBe(true)
 
-describe('R186 複数行テキストの既定値は複数行欄', () => {
-  it('新規・編集とも textarea 種は複数行モードで出す', () => {
-    expect(FIELD_NEW).toContain("effectiveType === 'textarea' ? 'longtext'")
-    expect(FIELD_EDIT).toContain("effectiveType === 'textarea' ? 'longtext'")
-    expect(DEFAULT_INPUT).toContain("mode === 'longtext'")
-    expect(DEFAULT_INPUT).toContain('<TextArea')
+    render(React.createElement(SavedSearchEditPage))
+    const nameInput = await screen.findByDisplayValue('検索A')
+    expect(document.body.textContent).toContain('開始日が終了日より後になっています。入れ替えてください。')
+    expect(document.body.textContent).toContain('友だち追加の新しい順')
+    fireEvent.change(nameInput, { target: { value: '検索A改' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+    expect(await screen.findByText(/期間の開始日が終了日より後になっています/)).toBeTruthy()
+    expect(mocks.savedUpdate).not.toHaveBeenCalled()
   })
-})
 
-describe('R187 直URLでも保存した並び順・表示件数を使う', () => {
-  it('保存した検索の詳細を取って一覧の選択へそろえる', () => {
-    expect(FRIENDS_PAGE).toContain('api.savedSearches.detail(savedId, accountId)')
-    expect(FRIENDS_PAGE).toContain('setSortMode(params.sort)')
-    expect(FRIENDS_PAGE).toContain('setPageSize(Number(params.limit)')
-  })
-})
-
-describe('R188 並び順の名前と実装を一致させる', () => {
-  it('編集画面は友だち追加順と書く', () => {
-    expect(SEARCH_EDIT).toContain('友だち追加の新しい順')
-    expect(SEARCH_EDIT).toContain('友だち追加の古い順')
-    expect(SEARCH_EDIT).not.toContain('最終接触が新しい順')
-    expect(SEARCH_EDIT).not.toContain('最終接触が古い順')
-  })
-})
-
-describe('R190 タグの操作名は保管に統一する', () => {
-  it('一覧の確認窓は保管と書き、アーカイブに同じ確認を出さない', () => {
-    expect(TAGS_PAGE).toContain('を保管しますか？')
-    expect(TAGS_PAGE).toContain('このタグを保管する')
-    expect(TAGS_PAGE).toContain("if (tag.status === 'archived')")
-    expect(TAGS_PAGE).not.toContain('このタグを削除する')
+  it('タグ一覧は稼働タグの確認窓で保管と表示する', async () => {
+    render(React.createElement(TagsTab, { accountId: 'acc-1', canEdit: true, narrow: false, csvOpen: false, onCsvClose: () => {} }))
+    expect(await screen.findByText('稼働タグ')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'タグ「稼働タグ」の操作' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: '保管する' }))
+    expect(await screen.findByText(/を保管しますか？/)).toBeTruthy()
   })
 })

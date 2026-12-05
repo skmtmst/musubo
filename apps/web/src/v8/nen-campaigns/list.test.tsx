@@ -334,6 +334,118 @@ it.each(['column', 'stop'] as const)('%s の古い確定をアカウント切替
  expect(props.onDeliverColumn).not.toHaveBeenCalled();expect(props.onToggleSetting).not.toHaveBeenCalled()
 })
 
+describe('下書きコラムの編集・削除メニュー', () => {
+  const DRAFT_COLUMN = {
+    ...COLUMNS[0],
+    id: 'c-draft',
+    title: '下書きコラムの見本',
+    category: '食事',
+    excerpt: '最初の抜粋',
+    articleUrl: 'https://example.com/columns/draft-sample',
+    deliveryStatus: 'draft',
+    deliveryAt: null,
+    updatedAt: '2026-10-01T00:00:00.000Z',
+  } as unknown as NenColumn
+
+  it('下書きコラムの「…」に編集すると削除する（赤字）が出て、予約中・送信済みには出ない', async () => {
+    const props = baseProps({ tab: 'columns', columns: [DRAFT_COLUMN, ...COLUMNS] })
+    await render(props)
+
+    // 下書き行
+    await act(async () => { fireEvent.click(button('「下書きコラムの見本」の操作')!) })
+    const draftMenu = screen.getByRole('menu', { name: '「下書きコラムの見本」の操作' })
+    const draftItems = [...draftMenu.querySelectorAll('[role="menuitem"]')]
+    const draftLabels = draftItems.map((item) => item.textContent?.trim())
+    expect(draftLabels).toContain('編集する')
+    expect(draftLabels).toContain('削除する')
+    const deleteItem = draftItems.find((item) => item.textContent?.trim() === '削除する') as HTMLElement
+    expect(deleteItem.closest('[data-menu-group]')?.getAttribute('data-menu-group')).toBe('destructive')
+    expect(deleteItem.className).toMatch(/danger/)
+
+    // 予約中行には出ない
+    await act(async () => { fireEvent.click(button('「秋の食事、量はどれくらい？」の操作')!) })
+    const scheduledMenu = screen.getByRole('menu', { name: '「秋の食事、量はどれくらい？」の操作' })
+    const scheduledLabels = [...scheduledMenu.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent?.trim())
+    expect(scheduledLabels).not.toContain('編集する')
+    expect(scheduledLabels).not.toContain('削除する')
+  })
+
+  it('下書きコラムを編集ダイアログから保存できる', async () => {
+    const onUpdateColumn = vi.fn(async () => true)
+    const props = baseProps({ tab: 'columns', columns: [DRAFT_COLUMN], onUpdateColumn })
+    await render(props)
+
+    await act(async () => { fireEvent.click(button('「下書きコラムの見本」の操作')!) })
+    const editItem = [...document.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent?.trim() === '編集する') as HTMLElement
+    await act(async () => { fireEvent.click(editItem) })
+
+    const dialog = screen.getByRole('dialog', { name: 'コラムを編集' })
+    const titleInput = within(dialog).getByLabelText('題名') as HTMLInputElement
+    expect(titleInput.value).toBe('下書きコラムの見本')
+    await act(async () => { fireEvent.change(titleInput, { target: { value: '編集後のコラム題名' } }) })
+    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: '保存する' })) })
+
+    expect(onUpdateColumn).toHaveBeenCalledTimes(1)
+    expect(onUpdateColumn).toHaveBeenCalledWith(DRAFT_COLUMN, expect.objectContaining({
+      title: '編集後のコラム題名',
+      articleUrl: 'https://example.com/columns/draft-sample',
+      expectedUpdatedAt: '2026-10-01T00:00:00.000Z',
+    }))
+  })
+
+  it('下書きコラムの削除確認で赤い塗りの削除ボタンから削除できる', async () => {
+    const onDeleteColumn = vi.fn(async () => undefined)
+    const props = baseProps({ tab: 'columns', columns: [DRAFT_COLUMN], onDeleteColumn })
+    await render(props)
+
+    await act(async () => { fireEvent.click(button('「下書きコラムの見本」の操作')!) })
+    const deleteItem = [...document.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent?.trim() === '削除する') as HTMLElement
+    await act(async () => { fireEvent.click(deleteItem) })
+
+    expect(onDeleteColumn).not.toHaveBeenCalled()
+    const dialog = screen.getByRole('alertdialog')
+    expect(dialog.textContent).toContain('「下書きコラムの見本」を削除しますか？')
+    const cancelBtn = within(dialog).getByRole('button', { name: 'キャンセル' })
+    const confirmBtn = within(dialog).getByRole('button', { name: '削除する' })
+    expect(cancelBtn).toBeTruthy()
+    expect(confirmBtn.getAttribute('data-dialog-action')).toBe('danger')
+
+    await act(async () => { fireEvent.click(confirmBtn) })
+    expect(onDeleteColumn).toHaveBeenCalledTimes(1)
+    expect(onDeleteColumn).toHaveBeenCalledWith(DRAFT_COLUMN)
+  })
+
+  it('閲覧のみの人には下書きの編集・削除を隠さず灰色＋理由で出し、押しても開かない', async () => {
+    role.value = verifiedStaffRole('viewer')
+    const onUpdateColumn = vi.fn(async () => true)
+    const onDeleteColumn = vi.fn(async () => undefined)
+    const props = baseProps({ tab: 'columns', columns: [DRAFT_COLUMN], onUpdateColumn, onDeleteColumn })
+    await render(props)
+
+    await act(async () => { fireEvent.click(button('「下書きコラムの見本」の操作')!) })
+    const items = [...document.querySelectorAll('[role="menuitem"]')]
+    const editItem = items.find((item) => item.getAttribute('aria-label') === '編集する' || item.textContent?.includes('編集する')) as HTMLElement | undefined
+    const deleteItem = items.find((item) => item.getAttribute('aria-label') === '削除する' || item.textContent?.includes('削除する')) as HTMLElement | undefined
+    expect(editItem).toBeDefined()
+    expect(deleteItem).toBeDefined()
+
+    for (const item of [editItem!, deleteItem!]) {
+      expect(item.getAttribute('aria-disabled')).toBe('true')
+      expect(item.hasAttribute('data-permission-locked')).toBe(true)
+      const reasonId = item.getAttribute('aria-describedby')
+      expect(reasonId).toBeTruthy()
+      const reasonEl = document.getElementById(reasonId!)
+      expect(reasonEl?.textContent).toContain('閲覧のみのため変更できません')
+      await act(async () => { fireEvent.click(item) })
+    }
+
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(onUpdateColumn).not.toHaveBeenCalled()
+    expect(onDeleteColumn).not.toHaveBeenCalled()
+  })
+})
+
 it.each(['toString', 'constructor', '__proto__'])('配信履歴の未知の状態 %s は決まった案内を表示する', async code => {
   const data = { ...DELIVERIES, deliveries: [{ ...DELIVERIES.deliveries[0], status: code }] }
   await render(baseProps({ tab: 'history', deliveryList: data as never }))
