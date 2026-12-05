@@ -9,6 +9,7 @@ import { QA_PREFIX, qaEnabled, type QaRole, type QaRun } from '../services/stagi
 
 import { processBookingWaitlists } from '../services/waitlist-tick.js';
 import { expireRestaurantHolds, applyDueRestaurantMenuPrices } from '../services/restaurant-booking.js';
+import { processInboxSla } from '../services/inbox-sla.js';
 import { issueSession } from '../services/admin-session.js';
 import { resolveAdminAuthConfig } from '../middleware/admin-auth-config.js';
 import { adminSessionTokenHashFromRequest } from '../middleware/auth.js';
@@ -18,7 +19,7 @@ import { sensitiveStepUpSatisfied, stepUpRequiredResponse } from '../lib/step-up
 export const stagingQa = new Hono<Env>();
 const BASE = '/api/ops/staging-qa';
 const ROLES: QaRole[] = ['hq', 'store', 'viewer', 'impersonation'];
-const JOBS: StagingQaJob[] = ['booking_waitlists', 'restaurant_holds', 'restaurant_menu_prices'];
+const JOBS: StagingQaJob[] = ['booking_waitlists', 'restaurant_holds', 'restaurant_menu_prices', 'inbox_sla'];
 function isQaJob(value: unknown): value is StagingQaJob {
   return typeof value === 'string' && JOBS.some(job => job === value);
 }
@@ -225,6 +226,7 @@ stagingQa.post(`${BASE}/runs/:id/cron`, async (c) => {
       .bind(receiptKey, JSON.stringify({ job, status: 'running' }), c.get('staff').id).run();
     try {
       if (job === 'booking_waitlists') await processBookingWaitlists(c.env, run.accountId);
+      else if (job === 'inbox_sla') await processInboxSla(db, new Date(), { accountId: run.accountId });
       else {
         const store = await db.prepare('SELECT id FROM rt_stores WHERE id=? AND organization_id=? AND line_account_id=?')
           .bind(run.storeId, run.organizationId, run.accountId).first<{ id: string }>();
