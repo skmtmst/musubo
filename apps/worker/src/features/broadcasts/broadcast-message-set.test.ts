@@ -100,7 +100,7 @@ describe('一斉配信の複数吹き出し契約', () => {
     for (const part of parts) {
       expect(part.messageContent).not.toContain('assetId');
     }
-    expect(parts[2].messageContent).toContain('coupon_use:a3');
+    expect(parts[2].messageContent).toContain('page=coupons&couponId=a3');
     expect(buildMessages(parts).map((message) => message.type)).toEqual(['template', 'imagemap', 'flex', 'flex']);
   });
 

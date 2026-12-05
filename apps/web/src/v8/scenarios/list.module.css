@@ -315,6 +315,7 @@
 
 .deleteWarn {
   color: var(--color-warning);
+  font-size: var(--text-label);
   font-weight: 500;
 }
 

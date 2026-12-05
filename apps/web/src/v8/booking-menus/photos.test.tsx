@@ -6,7 +6,10 @@ import type { BookingPhotoCatalog, MediaItem } from '@line-crm/shared'
 
 const net = vi.hoisted(() => ({ list: vi.fn(), saveMenu: vi.fn(), saveStaff: vi.fn(), saveStore: vi.fn(), media: vi.fn(), saved: vi.fn() }))
 vi.mock('@/lib/api-booking-photos', () => ({ bookingPhotosApi: net }))
-vi.mock('@/lib/api', () => ({ api: { media: { list: net.media, contentUrl: (id: string, a: string) => `/api/media/${id}/content?accountId=${a}` } } }))
+vi.mock('@/lib/api', async (original) => {
+  const actual = await original<typeof import('@/lib/api')>()
+  return { ...actual, api: { ...actual.api, media: { ...actual.api.media, list: net.media, contentUrl: (id: string, a: string) => `/api/media/${id}/content?accountId=${a}` } } }
+})
 vi.mock('@/components/shared/toast', () => ({ notifySaved: net.saved }))
 const { default: Photos } = await import('./photos')
 const { V8TabEditContext } = await import('./tabs/shared')
@@ -345,4 +348,24 @@ it('持ち上げ中のアカウント切替では旧dragを取消し、新店の
   expect(orderLabels()).toEqual(['外観の写真', '店内の写真', '待合の写真'])
   expect(screen.queryByRole('button', { name: 'お店の写真を保存する' })).toBeNull()
   expect(net.saveStore).not.toHaveBeenCalled()
+})
+
+it('写真一覧の403取得失敗では権限の案内を出し、保存ボタン押下中は処理中表示になる', async () => {
+  const { ApiError } = await import('@/lib/api')
+  net.list.mockRejectedValueOnce(new ApiError(403, 'forbidden', 'FORBIDDEN'))
+  const first = show()
+  expect(await screen.findByText(/権限がありません/)).toBeTruthy()
+  first.unmount()
+
+  let resolveSave!: (value: unknown) => void
+  net.list.mockResolvedValueOnce({ success: true, data: catalog() })
+  net.saveStore.mockImplementationOnce(() => new Promise((resolve) => { resolveSave = resolve }))
+  show()
+  await movePhoto('外観', 'ArrowRight', '店内')
+  const saveButton = screen.getByRole('button', { name: 'お店の写真を保存する' })
+  fireEvent.click(saveButton)
+  fireEvent.click(saveButton)
+  expect(net.saveStore).toHaveBeenCalledTimes(1)
+  expect(saveButton.getAttribute('aria-busy')).toBe('true')
+  await act(async () => { resolveSave({ success: true, data: { version: 6 } }) })
 })

@@ -30,8 +30,8 @@ import { emptyValue } from '@/components/shared/empty-value'
  * 作る欄は別の画面（/ops/announcements/new）に分け、ここは一覧だけ。
  * 右上の［お知らせを作る］→作る画面（下の帯に［下書きを保存］［今すぐ送る］）。
  * 下書き・予約は行の「…」から編集・削除、送ったものは中身を写して新しく作る。
- * 閲覧のみの運営メンバーには、作るボタンも行の「…」も押せない形＋理由で出す
- * （2026-10-26 オーナー決定）。役割が分かるまでは理由なしの押せない形。
+ * 閲覧のみの運営メンバーには、作るボタンも行の「…」も押せない形＋理由で出す。
+ * 役割が分かるまでは理由なしの押せない形にする。
  */
 
 const STATUS_TONE: Record<OpsAnnouncement['status'], StatusBadgeTone> = { draft: 'neutral', scheduled: 'info', sending: 'warning', sent: 'success', failed: 'danger' }

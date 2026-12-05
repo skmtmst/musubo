@@ -60,7 +60,7 @@ for (const width of [1152, 1440]) for (const delay of delays) test(`文書の題
     let failure = null, settled = null
     try {
       await action()
-      await waitForNavigationContent(page, pending)
+      await waitForNavigationContent(page, pending, 5000 + delay * 10)
       if (expectedPath) assert.equal(new URL(page.url()).pathname, expectedPath, '指定した画面へ着いた')
       settled = await page.title()
       assert.ok(settled?.endsWith(' | musubo'), `画面名が確定した: ${settled}`)

@@ -1,5 +1,11 @@
 import { getPinnedMediaObject } from '../services/media-upload-storage.js';
 import { photoImageScanAllowed } from '../services/photo-image-gate.js';
+import {
+  isPhotoSubmissionImageKey,
+  isStoredPhotoImageKey,
+  pausedPhotoImageResponse,
+  photoPublicPipelineEnabled,
+} from '../lib/photo-public-pipeline.js';
 import { inputError, inputJsonBoundary, readBoundedBytes } from '../lib/input-errors.js';
 import { Hono, type Context } from 'hono';
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
@@ -133,6 +139,13 @@ images.post('/api/images', requireRole('owner', 'admin', 'staff'), async (c, nex
 images.get('/api/images/:key', requireRole('owner', 'admin'), async (c) => {
   const key = c.req.param('key');
   if (!await ownedImage(c, key)) return fail(c, 404, 'IMAGE_NOT_FOUND');
+  if (!photoPublicPipelineEnabled(c.env) && c.env.DB) {
+    try {
+      if (await isStoredPhotoImageKey(c.env.DB, key)) return pausedPhotoImageResponse(c);
+    } catch {
+      return pausedPhotoImageResponse(c);
+    }
+  }
   const object = await c.env.IMAGES.get(key);
   if (!object) return fail(c, 404, 'IMAGE_NOT_FOUND');
   return new Response(object.body, { headers: {
@@ -157,11 +170,42 @@ images.get('/images/*', async (c) => {
   if (isPrivate ? !await privateImageSignatureValid(new URL(c.req.url), c.env.API_KEY) : !publicImageKey(key)) {
     return fail(c, 404, 'IMAGE_NOT_FOUND');
   }
+  if (!photoPublicPipelineEnabled(c.env) && isPhotoSubmissionImageKey(key)) {
+    return pausedPhotoImageResponse(c);
+  }
   if (key.startsWith('nen-photo-review/') || key.startsWith('nen-photo-public/')) {
-    if (!await photoImageScanAllowed(c.env.DB,key)) return c.json({ success: false, error: 'ファイルの安全性を確かめています' }, 409);
+    let recovered: {status:string;original_key:string;original_etag:string;original_sha256:string;current_original_key:string;current_hash:string|null;current_review_key:string|null;current_public_key:string|null;blocked:number;lock_token:string|null;review_key:string;review_etag:string;public_key:string;public_etag:string} | null;
+    try {
+      recovered = await c.env.DB.prepare(`SELECT r.status,r.lock_token,r.original_key,r.original_etag,r.original_sha256,p.r2_key AS current_original_key,p.content_hash AS current_hash,p.review_r2_key AS current_review_key,p.public_r2_key AS current_public_key,EXISTS(SELECT 1 FROM media_file_scans s WHERE s.subject_kind='photo' AND s.subject_id=p.id AND s.line_account_id=p.line_account_id AND s.status IN ('pending','rejected','quarantined')) AS blocked,r.review_key,r.review_etag,r.public_key,r.public_etag
+      FROM photo_safety_rechecks r JOIN nen_photo_submissions p ON p.id=r.photo_id AND p.line_account_id=r.line_account_id
+      WHERE p.review_r2_key=? OR p.public_r2_key=? OR substr(p.review_image_url,-length(?))=? OR substr(p.public_image_url,-length(?))=? LIMIT 1`)
+      .bind(key,key,`/images/${key}`,`/images/${key}`,`/images/${key}`,`/images/${key}`)
+      .first<{status:string;original_key:string;original_etag:string;original_sha256:string;current_original_key:string;current_hash:string|null;current_review_key:string|null;current_public_key:string|null;blocked:number;lock_token:string|null;review_key:string;review_etag:string;public_key:string;public_etag:string}>();
+    } catch {
+      return c.json({ success: false, error: 'ファイルの安全性を確かめています' }, 409);
+    }
+    if (recovered) {
+      const etag = key === recovered.review_key ? recovered.review_etag : key === recovered.public_key ? recovered.public_etag : null;
+      const original = recovered.original_key ? await c.env.IMAGES.head(recovered.original_key).catch(() => null) : null;
+      if (recovered.status !== 'approved' || recovered.lock_token || recovered.blocked || !etag || !original || recovered.current_original_key !== recovered.original_key || recovered.current_hash !== recovered.original_sha256 || recovered.current_review_key !== recovered.review_key || recovered.current_public_key !== recovered.public_key || original.etag !== recovered.original_etag) return c.json({ success: false, error: 'ファイルの安全性を確かめています' }, 409);
+      const pinned = await getPinnedMediaObject(c.env.IMAGES, key, etag).catch(() => null);
+      if (!pinned || !publicDeliveryContentType(pinned.httpMetadata?.contentType ?? '')) return c.json({ success: false, error: 'ファイルの安全性を確かめています' }, 409);
+      return new Response(pinned.body, { headers: { 'Content-Type': pinned.httpMetadata?.contentType ?? 'image/png', 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' } });
+    }
+    try {
+      const conflict = await c.env.DB.prepare(`SELECT 1 FROM nen_photo_submissions p JOIN media_file_scans s ON s.subject_kind='photo' AND s.subject_id=p.id AND s.line_account_id=p.line_account_id AND s.status IN ('pending','rejected','quarantined') WHERE p.review_r2_key=? OR p.public_r2_key=? OR substr(p.review_image_url,-length(?))=? OR substr(p.public_image_url,-length(?))=? LIMIT 1`).bind(key,key,`/images/${key}`,`/images/${key}`,`/images/${key}`,`/images/${key}`).first();
+      if (conflict || !await photoImageScanAllowed(c.env.DB,key)) return c.json({ success: false, error: 'ファイルの安全性を確かめています' }, 409);
+    } catch { return c.json({ success: false, error: 'ファイルの安全性を確かめています' }, 409); }
   }
   // ウェビナーが media キーも参照できるため、名前空間だけで公開とせず、元動画は参加者用の再生 API で守る。
   if (!isPrivate && await isWebinarSource(c.env.DB, key)) return fail(c, 404, 'IMAGE_NOT_FOUND');
+  if (!photoPublicPipelineEnabled(c.env) && c.env.DB) {
+    try {
+      if (await isStoredPhotoImageKey(c.env.DB, key)) return pausedPhotoImageResponse(c);
+    } catch {
+      return pausedPhotoImageResponse(c);
+    }
+  }
   let mediaEtag: string | undefined;
   if (key.startsWith('media/')) {
     // 現在または公開履歴が参照する、完全一致のオブジェクトだけを公開する。

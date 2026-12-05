@@ -6,6 +6,7 @@ import { Check, Trash2 } from 'lucide-react'
 import { PageFrame, PageContent } from '@/components/templates/page-frame'
 import Button from '@/components/shared/button'
 import IconButton from '@/components/shared/icon-button'
+import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
 import Disclosure from '@/components/shared/disclosure'
 import { TextArea } from '@/components/shared/text-field'
@@ -207,7 +208,7 @@ export default function CommentsPane({ ctx, chrome, onDirtyChange, registerSave 
               <p className={styles.cardDesc}>{`動画の決まった秒に、用意したコメントを流します。マイナスの秒は開始前（待機ルーム）。最大 ${WEBINAR_SAKURA_COMMENTS_MAX} 件・${state === 'ready' ? `いま ${formatNumber(comments.length)} 件` : 'いま —'}`}</p>
             </div>
             {readOnly ? null : (
-              <Button variant="primary" disabled={state !== 'ready' || saving} busy={saving} busyLabel="保存しています…" onClick={() => void save()}>
+              <Button variant="primary" disabled={state !== 'ready' || saving} busy={saving} busyLabel="保存しています…" onClick={() => save()}>
                 <Check size={16} aria-hidden="true" />保存する
               </Button>
             )}
@@ -218,7 +219,7 @@ export default function CommentsPane({ ctx, chrome, onDirtyChange, registerSave 
           ) : state === 'denied' ? (
             <Notice tone="info">コメントを見る権限がありません。管理者に確認してください。</Notice>
           ) : state === 'loading' ? (
-            <p className={styles.state} role="status">読み込んでいます。</p>
+            <ListState kind="loading" title="コメントを読み込んでいます" />
           ) : (
             <>
               <div className={styles.headRow} role="presentation">

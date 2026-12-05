@@ -76,7 +76,7 @@ export default function RankSettingsV8({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  /** 競合：読み込んだあとにほかの人が保存した形。latest はその時点で取り直した設定。 */
+  /** 競合：読み込んだあとにほかの人が保存した状態。latest はその時点で再取得した設定。 */
   const [conflict, setConflict] = useState<{ latest: NenRankSettingsData } | null>(null)
   const [comparing, setComparing] = useState(false)
   const [removeTarget, setRemoveTarget] = useState<number | null>(null)
@@ -333,7 +333,7 @@ export default function RankSettingsV8({
     }
   }
 
-  /* 競合の帯。保存した人の名前は API に無いので「ほかの人」と時刻で伝える。 */
+  /* 競合の帯。保存した担当者の名称は API に無いので「ほかの人」と時刻で伝える。 */
   const conflictAt = conflict?.latest.rules ? shortTime(conflict.latest.rules.updatedAt) : null
   useEffect(() => {
     onTopBand(conflict ? (

@@ -123,6 +123,7 @@
   gap: var(--tpl-sb-row-badge-gap);
   margin: 0;
   min-width: 0;
+  font-size: var(--tpl-sb-row-name);
 }
 
 .rowLabel {

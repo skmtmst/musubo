@@ -366,7 +366,7 @@ const { saveErrors: copySaveErrors, handleDuplicate, handleDeleteScenario, handl
 
   /*
    * 通の保存は配信の行へ直に入る（下書きの口が無い）。書きかけの通はこのブラウザに
-   * だけ残し、同じ通を開き直したときに「前の入力を戻す」を出す。キャンセルで捨てる。
+   * だけ残し、同じ通を再度開いたときに「前の入力を戻す」を出す。キャンセルで捨てる。
    */
   const stepFormOpen = showStepForm || editingStepId !== null
   const stepFormValue = { stepForm, kindState }

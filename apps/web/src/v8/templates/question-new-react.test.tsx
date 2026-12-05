@@ -321,3 +321,14 @@ it('統括の質問は親のフォルダを使い取得しない', async () => {
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'フォルダ' })) })
   expect(screen.getByText('統括フォルダ')).toBeTruthy()
 })
+it('質問のスマホプレビューでは質問文とボタンの差し込みを見本の値で出す', async () => {
+  await act(async () => {
+    fireEvent.change(screen.getByLabelText('質問文（160文字まで）'), { target: { value: '{{name}}様、{{date}}のご希望を教えてください' } })
+    fireEvent.change(screen.getAllByLabelText('ボタンの文字（20文字まで）')[0], { target: { value: '{{name}}で予約する' } })
+  })
+  const preview = screen.getByLabelText('LINEでの見え方')
+  expect(preview.textContent).toContain('見本 花子様、10月2日のご希望を教えてください')
+  expect(preview.textContent).toContain('見本 花子で予約する')
+  expect(preview.textContent).not.toContain('{{name}}')
+  expect(preview.textContent).not.toContain('{{date}}')
+})

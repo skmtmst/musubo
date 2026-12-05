@@ -22,8 +22,7 @@ import { formatDateTime, formatNumber } from '@/lib/format'
  * だけである。ここからは「どこで使われているか」「いまどう出ているか」
  * 「送信済みで変わらないもの」が読める。
  *
- * **2026-09-04：変更後の文と文字数の検査もつながった。**
- * `POST /api/common-vars/:id/impact-preview`（PR #773）から、保存後の文・
+ * `POST /api/common-vars/:id/impact-preview` から、保存後の文・
  * 文字数・上限超えが返る。値を変えていないあいだは使用先台帳だけを読み、
  * 変えた時点で変更前確認へ切り替える。
  *
@@ -87,10 +86,19 @@ export function changeCounts(impact: CommonVarDeleteImpact | CommonVarChangeImpa
   hidden: number
 } {
   return {
-    immediate: impact.blockingTotal,
+    immediate: impact.blockingTotal - reservationFixedCount(impact),
     historical: impact.historicalTotal,
     hidden: impact.unscopedFormTotal,
   }
+}
+
+/**
+ * 値を変えても文が変わらない、予約したときに値を固定した一斉配信の数。
+ * 件数は「配信予約中」に数えたまま、値を変えたときに「変わる場所」からだけ外す。
+ * ここの言葉は値を変える確認で使う（消す確認は一覧側で、送られなくなる側に残す）。
+ */
+export function reservationFixedCount(impact: CommonVarDeleteImpact | CommonVarChangeImpact): number {
+  return impact.reservationFixedTotal ?? 0
 }
 
 /**
@@ -102,6 +110,11 @@ export function changeCounts(impact: CommonVarDeleteImpact | CommonVarChangeImpa
 export function changeSummaryText(impact: CommonVarDeleteImpact | CommonVarChangeImpact): string {
   const { immediate } = changeCounts(impact)
   if (immediate === 0) {
+    const reserved = reservationFixedCount(impact)
+    if (reserved > 0) {
+      return `${placeholderText(impact.variable.varKey)} を保存しても、いま変わる場所はありません。`
+        + reservedText(reserved)
+    }
     return `${placeholderText(impact.variable.varKey)} はどこにも差し込まれていません。`
       + '保存しても、いま変わる場所はありません。'
   }
@@ -127,7 +140,7 @@ export function hiddenText(impact: CommonVarDeleteImpact | CommonVarChangeImpact
 
 /** すぐ変わる使用先だけを、表に出す順で返す。送信済みは混ぜない。 */
 export function immediateItems(impact: CommonVarDeleteImpact | CommonVarChangeImpact) {
-  return impact.items.filter((item) => item.blocksDeletion)
+  return impact.items.filter((item) => item.blocksDeletion && !item.fixedAtReservation)
 }
 
 /*
@@ -165,8 +178,10 @@ export function reflectionScopeText(
  *
  * 処理の実態（common-var-snapshot.ts・applyDueCommonVarSchedules）と
  * そろえる。
- * - 下書き・公開中・配信予約中のものは、送る・実行するときに値を読む。
+ * - 下書き・公開中のものは、送る・実行するときに値を読む。
  *   次に動くときから新しい値が入る。
+ * - 予約した一斉配信は、予約したときの値の写しを持つ。件数は送り始めるまで
+ *   配信予約中に数え、値を変える確認では「変わる場所」から外して別に言う。
  * - 送信を始めた配信は、開始時点の値の写しを持つので、あとから値を
  *   直してもその配信は変わらない。
  * - 送信済みの文も、そのときの値のまま変わらない。
@@ -176,17 +191,13 @@ export function reflectionTimingText(
 ): string | null {
   const { immediate, historical } = changeCounts(impact)
   const fixed = impact.sendingFixedTotal
-  if (immediate === 0 && historical === 0 && fixed === 0) return null
   const parts: string[] = []
+  const reserved = reservationFixedCount(impact)
+  if (immediate === 0 && historical === 0 && fixed === 0 && reserved === 0) return null
   if (immediate > 0) {
     parts.push('変わる場所は、次に送る・実行されるときから新しい値が入ります。')
-    const hasScheduled = immediateItems(impact).some(
-      (item) => item.status === '配信予約中',
-    )
-    if (hasScheduled) {
-      parts.push('配信予約中のものは、送信を始めるときの新しい値で送られます。')
-    }
   }
+  if (reserved > 0) parts.push(reservedText(reserved))
   const unchanged: string[] = []
   if (fixed > 0) {
     unchanged.push(`送信を始めた配信${formatNumber(fixed)}か所`)
@@ -198,6 +209,16 @@ export function reflectionTimingText(
     parts.push(`${unchanged.join('と')}は、そのときの値のまま変わりません。`)
   }
   return parts.join('')
+}
+
+/** 名前を確かめられた使用先のうち、値を変えると文が変わる数。 */
+export function changingVisibleCount(impact: CommonVarDeleteImpact | CommonVarChangeImpact): number {
+  return Math.max(0, changeCounts(impact).immediate - impact.unscopedFormTotal)
+}
+
+/** 予約したときに値を固定した一斉配信の言い方。画面のどこでも同じ文にする。 */
+export function reservedText(count: number): string {
+  return `予約した配信${formatNumber(count)}か所は、予約したときの値で送ります。`
 }
 
 /**
@@ -364,7 +385,7 @@ export function urgentImpactCount(impact: CommonVarChangeImpact): number | null 
   if (typeof connected.scheduledUsageCount === 'number' && typeof connected.publishedUsageCount === 'number') {
     return connected.scheduledUsageCount + connected.publishedUsageCount
   }
-  const items = impact.items.filter((item) => item.changesOnSave)
+  const items = impact.items.filter((item) => item.changesOnSave || item.fixedAtReservation)
   if (items.some((item) => item.status === '使われています')) return null
   // 状態の語彙は口（commonVarUsageStatus）とそろえる。口が返さない呼び名は使わない。
   return items.filter((item) => /配信予約中|配信中/.test(item.status)).length

@@ -11,7 +11,7 @@ import styles from './dashboard.module.css'
 
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土']
 
-/** `2026-09-24` → `{ md: '9/24', jp: '9月24日', week: '木' }`。日付だけの値なので暦で曜日を出す。 */
+/** `YYYY-MM-DD` 形式の日付文字列から月日・和文日付・曜日を作る（日付のみの値なので UTC 暦で曜日を算出する）。 */
 export function trendDay(date: string): { md: string; jp: string; week: string } {
   const [y, m, d] = date.split('-').map(Number)
   const week = Number.isFinite(y) && Number.isFinite(m) && Number.isFinite(d)

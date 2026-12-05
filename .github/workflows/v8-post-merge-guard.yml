@@ -1,0 +1,266 @@
+name: V8 post-merge guard
+
+# Plan A (`V8_HEAVY_GUARD_MODE=post-merge`) runs the full heavy V8 browser guards
+# right after merge to `codex/development`:
+# - `v8-behavior-guard`: required before staging `apply` under `post-merge` / `affected`,
+#   AND ALSO under `full` whenever the target revision's own PR did not pass full
+#   `V8 behavior guard` (or when PR provenance cannot be verified). Another SHA's PR or
+#   post-merge pass is never substituted. `deploy-cloudflare-staging.yml` verifies ONLY
+#   the target SHA's latest attempt of this job via GitHub API, independent of `v8-screen-guard`.
+# - `v8-screen-guard`: report-only (runs all 4 shards and records failures in the
+#   V8 guard backlog issue via `v8-backlog-report.yml`, without blocking staging deploy).
+# Under the default mode (`full`) or Plan B (`affected`), push triggers are skipped
+# so runners are not duplicated; `workflow_dispatch` always runs on `codex/development`
+# HEAD SHA even while `V8_HEAVY_GUARD_MODE=full` (for pre-switch verification and recovery).
+
+on:
+  push:
+    branches:
+      - codex/development
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v8-post-merge-guard-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  v8-behavior-guard:
+    name: V8 behavior guard (post-merge)
+    if: github.event_name == 'workflow_dispatch' || vars.V8_HEAVY_GUARD_MODE == 'post-merge'
+    runs-on: ubuntu-latest
+    env:
+      NEXT_PUBLIC_API_URL: http://127.0.0.1:8788
+      NEXT_PUBLIC_RESTAURANT_TEST_ENABLED: 'true'
+      NEXT_PUBLIC_GOOGLE_BUSINESS_ENABLED: 'true'
+      V8_SPEED_ENFORCEMENT: ${{ vars.V8_SPEED_ENFORCEMENT }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22.23.4'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build the right-panel fixtures with the conversation AI entry
+        env:
+          NEXT_PUBLIC_CONVERSATION_AI_ENABLED: 'true'
+        run: |
+          pnpm --filter @line-harness/update-engine build
+          pnpm --filter web build
+          cp -a apps/web/out /tmp/detail-out
+      - name: Build the admin against the visual-qa mock API
+        run: |
+          pnpm --filter @line-harness/update-engine build
+          pnpm --filter web build
+          cp -a apps/web/out /tmp/head-out
+      - name: Install Chromium for the V8 behavior guard
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Start the mock API and serve the built admin
+        run: |
+          node scripts/visual-qa/mock-api.mjs > /tmp/mock-api.log 2>&1 &
+          node apps/web/scripts/v8-guard/serve-out.mjs /tmp/head-out 4310 > /tmp/serve-head.log 2>&1 &
+          ready=false
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:4310/friends > /dev/null \
+              && curl -sf 'http://127.0.0.1:8788/api/friends?account_id=visual-qa-account' > /dev/null; then
+              ready=true
+              break
+            fi
+            sleep 1
+          done
+          if [ "$ready" != "true" ]; then
+            cat /tmp/mock-api.log /tmp/serve-head.log
+            echo "::error::速度・画面検査のサーバーが起動しませんでした"
+            exit 1
+          fi
+      - name: Close controls and menu colors stay neutral
+        env:
+          V8_GUARD_URL: http://127.0.0.1:4310
+        run: node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/close-plain.test.mjs apps/web/scripts/v8-guard/menu-color.test.mjs
+      - name: No permission copy flashes during navigation
+        env:
+          V8_GUARD_BASE: http://127.0.0.1:4310
+          V8_GUARD_ARTIFACT_DIR: /tmp/v8-guard/permission-navigation
+        run: node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/permission-flash.test.mjs apps/web/scripts/v8-guard/permission-navigation.test.mjs
+      - name: Navigation request tracking
+        run: node --test apps/web/scripts/v8-guard/navigation-content-ready.test.mjs
+      - name: Behavior and mixed V8 browser fixtures
+        env:
+          V8_GUARD_BASE: http://127.0.0.1:4310
+          V8_GUARD_DETAIL_OUT: /tmp/detail-out
+        run: |
+          node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/layout-defects.test.mjs apps/web/scripts/v8-guard/create-footer-choices.test.mjs apps/web/scripts/v8-guard/shared-recipe-defaults.test.mjs apps/web/scripts/v8-guard/affixed-input-layout.test.mjs apps/web/scripts/v8-guard/list-toolbar-readable.test.mjs apps/web/scripts/v8-guard/button-content-width.test.mjs apps/web/scripts/v8-guard/control-feedback.test.mjs apps/web/scripts/v8-guard/window-focus-clip.test.mjs apps/web/scripts/v8-guard/automation-field-error.test.mjs apps/web/scripts/v8-guard/fix-patterns.test.mjs apps/web/scripts/v8-guard/owner-rules.test.mjs apps/web/scripts/v8-guard/pendec2-rules.test.mjs apps/web/scripts/v8-guard/shared-surface-layout.test.mjs apps/web/scripts/v8-guard/b244-rules.test.mjs apps/web/scripts/v8-guard/dialog-layout.test.mjs apps/web/scripts/v8-guard/visual-state.test.mjs apps/web/scripts/v8-guard/reservation-reading.test.mjs apps/web/scripts/v8-guard/input-retention.test.mjs apps/web/scripts/v8-guard/drawer-layout.test.mjs apps/web/scripts/v8-guard/form-rules.test.mjs apps/web/scripts/v8-guard/active-modal-audit.test.mjs apps/web/scripts/v8-guard/edge-inset.test.mjs apps/web/scripts/v8-guard/inbox-filter-layout.test.mjs apps/web/scripts/v8-guard/list-name-open.test.mjs apps/web/scripts/v8-guard/ui-layout-tabrow.test.mjs
+          node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/viewport-footer.test.mjs
+          node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/store-heading.test.mjs apps/web/scripts/v8-guard/dashboard-content.test.mjs apps/web/scripts/v8-guard/home-pending-heading.test.mjs apps/web/scripts/v8-guard/document-title.test.mjs apps/web/scripts/v8-guard/canonical-route.test.mjs apps/web/scripts/v8-guard/dialog-footer.test.mjs apps/web/scripts/v8-guard/dialog-leading.test.mjs apps/web/scripts/v8-guard/patrol-layout.test.mjs apps/web/scripts/v8-guard/scheduled-message.test.mjs apps/web/scripts/v8-guard/route-pending.test.mjs apps/web/scripts/v8-guard/style-switcher.test.mjs apps/web/scripts/v8-guard/monthly-flow.test.mjs
+      - name: Sidebar, booking and pagination details stay as designed
+        run: node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/nav-detail.test.mjs apps/web/scripts/v8-guard/booking-dialog-layout.test.mjs apps/web/scripts/v8-guard/booking-title.test.mjs
+      - name: Narrow preview opens once and preserves form input
+        run: node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/narrow-preview.test.mjs
+      - name: Train 17 waitlist failure and inflow mouse regressions
+        run: node apps/web/scripts/v8-guard/stgfix17-browser.mjs http://127.0.0.1:4310 /tmp/v8-guard/stgfix17
+      - name: Booking preview date agrees through settings and preview tabs
+        run: node apps/web/scripts/v8-guard/stgfix18-preview.mjs http://127.0.0.1:4310 /tmp/v8-guard/stgfix18-preview
+      - name: List row rules
+        run: |
+          node apps/web/scripts/list-row-audit.mjs
+          node apps/web/scripts/v8-guard/list-row-audit.mjs http://127.0.0.1:4310 /tmp/v8-guard/list-rows.json
+          node apps/web/scripts/v8-guard/list-skeleton-audit.mjs http://127.0.0.1:4310 /tmp/v8-guard/list-skeleton.json
+      - name: Speed measurement and reference policy controls
+        if: ${{ !cancelled() }}
+        run: node --test apps/web/scripts/v8-guard/mock-local.test.mjs apps/web/scripts/v8-guard/speed-budget.test.mjs apps/web/scripts/v8-guard/speed-check.test.mjs apps/web/scripts/v8-guard/perf3-targets.test.mjs apps/web/scripts/v8-guard/stgfix17-targets.test.mjs
+      - name: Common V8 speed checks (11 scenes, five medians)
+        id: speed_budget
+        if: ${{ !cancelled() }}
+        env:
+          V8_SPEED_PROFILE: ci
+        run: pnpm qa:speed http://127.0.0.1:4310 /tmp/v8-guard/speed.json
+      - name: Train 17 absolute targets
+        if: ${{ !cancelled() }}
+        run: node apps/web/scripts/v8-guard/stgfix17-targets.mjs /tmp/v8-guard/speed.json
+      - name: 2000 friends meet absolute speed targets
+        id: stress_speed
+        if: ${{ !cancelled() }}
+        env:
+          V8_SPEED_PROFILE: ci
+        run: node apps/web/scripts/v8-guard/stress-targets.mjs /tmp/v8-guard/speed.json
+      - name: PERF-01 fixed list speed targets
+        id: perf3_targets
+        if: ${{ !cancelled() }}
+        run: node apps/web/scripts/v8-guard/perf3-targets.mjs /tmp/v8-guard/speed.json
+      - name: Report speed reference results (including incomplete measurements)
+        if: ${{ !cancelled() }}
+        env:
+          SPEED_BUDGET_OUTCOME: ${{ steps.speed_budget.outcome }}
+          STRESS_SPEED_OUTCOME: ${{ steps.stress_speed.outcome }}
+          PERF3_TARGETS_OUTCOME: ${{ steps.perf3_targets.outcome }}
+        run: node apps/web/scripts/v8-guard/speed-report.mjs /tmp/v8-guard/speed.json
+      - name: Virtual table selection, keyboard and layout
+        run: |
+          node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 scripts/visual-qa/friends-table-state.test.mjs
+          node scripts/visual-qa/friends-table.browser.mjs http://127.0.0.1:4310 /tmp/v8-guard/stress-table
+      - name: Upload V8 post-merge behavior results
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: v8-post-merge-behavior-guard
+          path: |
+            /tmp/v8-guard/
+            /tmp/mock-api.log
+            /tmp/serve-head.log
+          retention-days: 7
+
+  v8-screen-guard:
+    name: V8 screen guard post-merge (${{ matrix.shard }})
+    if: github.event_name == 'workflow_dispatch' || vars.V8_HEAVY_GUARD_MODE == 'post-merge'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [inventory, defects, comparison, general]
+    env:
+      NEXT_PUBLIC_API_URL: http://127.0.0.1:8788
+      NEXT_PUBLIC_RESTAURANT_TEST_ENABLED: 'true'
+      NEXT_PUBLIC_GOOGLE_BUSINESS_ENABLED: 'true'
+      V8_SPEED_ENFORCEMENT: ${{ vars.V8_SPEED_ENFORCEMENT }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - name: Select comparison baseline on mainline
+        id: scope
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          if [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
+            base_sha="$BEFORE_SHA"
+          else
+            base_sha=$(git rev-parse HEAD~1)
+          fi
+          echo "base_sha=$base_sha" >> "$GITHUB_OUTPUT"
+          echo "run=true" >> "$GITHUB_OUTPUT"
+          echo "compare=true" >> "$GITHUB_OUTPUT"
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22.23.4'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build the right-panel fixtures with the conversation AI entry
+        env:
+          NEXT_PUBLIC_CONVERSATION_AI_ENABLED: 'true'
+        run: |
+          pnpm --filter @line-harness/update-engine build
+          pnpm --filter web build
+          cp -a apps/web/out /tmp/detail-out
+      - name: Build the mainline admin against the visual-qa mock API
+        run: |
+          pnpm --filter @line-harness/update-engine build
+          pnpm --filter web build
+          cp -a apps/web/out /tmp/head-out
+      - name: Build the base admin against the same mock API
+        env:
+          BASE_SHA: ${{ steps.scope.outputs.base_sha }}
+        run: |
+          git worktree add /tmp/base "$BASE_SHA"
+          cd /tmp/base
+          pnpm install --frozen-lockfile
+          pnpm --filter @line-harness/update-engine build
+          pnpm --filter web build
+      - name: Install Chromium for the V8 screen guard
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Start the mock API and serve the built admin
+        run: |
+          node scripts/visual-qa/mock-api.mjs > /tmp/mock-api.log 2>&1 &
+          node apps/web/scripts/v8-guard/serve-out.mjs /tmp/head-out 4310 > /tmp/serve-head.log 2>&1 &
+          node apps/web/scripts/v8-guard/serve-out.mjs /tmp/base/apps/web/out 4311 > /tmp/serve-base.log 2>&1 &
+          ready=false
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:4310/friends > /dev/null \
+              && curl -sf 'http://127.0.0.1:8788/api/friends?account_id=visual-qa-account' > /dev/null \
+              && curl -sf http://127.0.0.1:4311/friends > /dev/null; then
+              ready=true
+              break
+            fi
+            sleep 1
+          done
+          if [ "$ready" != "true" ]; then
+            cat /tmp/mock-api.log /tmp/serve-head.log
+            echo "::error::速度・画面検査のサーバーが起動しませんでした"
+            exit 1
+          fi
+      - name: No V8 layout breaks at 1152, 1440 and 1920
+        if: matrix.shard == 'general'
+        run: node apps/web/scripts/v8-guard/layout-overflow.mjs http://127.0.0.1:4310 /tmp/v8-guard/layout.json
+      - name: Broken fixtures must fail the V8 layout guard
+        if: matrix.shard == 'defects'
+        env:
+          V8_GUARD_BASE: http://127.0.0.1:4310
+          V8_GUARD_DETAIL_OUT: /tmp/detail-out
+        run: |
+          node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/action-row-narrow.test.mjs apps/web/scripts/v8-guard/table-column-alignment.test.mjs apps/web/scripts/v8-guard/bar-chart-layout.test.mjs apps/web/scripts/v8-guard/record-columns.test.mjs apps/web/scripts/v8-guard/layout-overflow.test.mjs apps/web/scripts/v8-guard/scenarios-list-layout.test.mjs apps/web/scripts/v8-guard/salon-filters-row.test.mjs apps/web/scripts/v8-guard/ui-layout-alignment.test.mjs
+          node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/heading-band.test.mjs
+      - name: No new V8 layout or owner-rule defects
+        if: matrix.shard == 'comparison'
+        run: node apps/web/scripts/v8-guard/layout-defects.mjs http://127.0.0.1:4310 /tmp/v8-guard/defects.json --compare-url 'http://127.0.0.1:4311'
+      - name: Store comparison delta labels stay inside their values
+        if: matrix.shard == 'general'
+        run: node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/store-compare-layout.test.mjs
+      - name: Inventory edge insets, folder dots and page actions on all admin screens
+        if: matrix.shard == 'inventory'
+        run: node apps/web/scripts/v8-guard/presentation-audit.mjs http://127.0.0.1:4310 /tmp/v8-guard/presentation --compare-url 'http://127.0.0.1:4311'
+      - name: Upload V8 post-merge screen guard results
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: v8-post-merge-screen-guard-${{ matrix.shard }}
+          path: |
+            /tmp/v8-guard/
+            /tmp/mock-api.log
+            /tmp/serve-head.log
+            /tmp/serve-base.log
+          retention-days: 7

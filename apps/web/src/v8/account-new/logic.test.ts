@@ -17,7 +17,7 @@ const connection = (webhook: 'passed' | 'failed'): LineAccountConnectData => ({
 })
 
 describe('LINEアカウントを登録（★V8）の小さな計算', () => {
-  it('手順1のまま何も入れていない下書きは戻さない（開き直しただけで「下書きから続けます」を出さない）', () => {
+  it('手順1のまま未入力の下書きは復元しない（開き直すたびに再開案内を出さない）', () => {
     expect(readDraft(storage({ step: 1, accountMethod: 'existing', name: '', channelId: '', loginChannelId: '', lineId: '', tagIds: [], parentId: '', staffIds: [], liffId: '', importFriends: true }))).toBeNull()
   })
 
@@ -31,7 +31,7 @@ describe('LINEアカウントを登録（★V8）の小さな計算', () => {
     expect(readDraft(storage({ step: 1, accountMethod: 'new' }))).toBeNull()
   })
 
-  it('④の5行：検査前はすべて「まだ」、Webhook が止まれば4・5行目は「まだ」のまま、全部通れば保存できる', () => {
+  it('④の5行：未検査はすべて「まだ」、Webhook が止まれば4・5行目は「まだ」のまま、全部通れば保存できる', () => {
     expect(toV8CheckRows(null).map((row) => row.state)).toEqual(['todo', 'todo', 'todo', 'todo', 'todo'])
     const stopped = toV8CheckRows(connection('failed'))
     expect(stopped.map((row) => row.state)).toEqual(['passed', 'passed', 'failed', 'todo', 'todo'])
@@ -131,7 +131,7 @@ describe('①事前確認（v07 p6zMkA）の出しわけ', () => {
   })
 })
 
-describe('v07（LINE新規追加_v07.pen・2026-10-18承認）の小さな計算', () => {
+describe('接続設定・接続確認・引き継ぎの小さな計算', () => {
   it('②は4つ、③は2つの小さな段。札は「Step 2 / 4」の形で、段の無い画面では出さない', () => {
     expect([subTotal(1), subTotal(2), subTotal(3), subTotal(4), subTotal(5)]).toEqual([0, 4, 2, 0, 0])
     expect(stepLabel(2, 2)).toBe('Step 2 / 4')
@@ -205,7 +205,7 @@ describe('v07（LINE新規追加_v07.pen・2026-10-18承認）の小さな計算
     expect(developerProviderUrl('2012x')).toBe('')
   })
 
-  it('③Step1の5行は上から順に見せる。手前は本当の合否、今の行は確認中、後ろは待機中', () => {
+  it('③Step1の5行は上から順に見せる。完了済みの行は本当の合否、今の行は確認中、後ろは待機中', () => {
     const waiting = toV06CheckRows(null, { running: false, cursor: 0 })
     expect(waiting.map((row) => row.phase)).toEqual(['waiting', 'waiting', 'waiting', 'waiting', 'waiting'])
     // 返事が来る前：先頭だけが「確認中」。

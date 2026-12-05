@@ -115,6 +115,7 @@
 /* 題の下の補足（titleNote を渡した窓だけ出る）。渡さない窓の並びは変わらない。 */
 .titleNote {
   margin: 0;
+  font-size: var(--text-caption);
 }
 
 /* 見出しの左に絵を置くとき（危険な操作の確認）だけ使う行。 */
@@ -135,6 +136,7 @@
 
 .description {
   margin: 0;
+  font-size: var(--text-label);
 }
 
 /*

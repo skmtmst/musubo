@@ -1,0 +1,209 @@
+{
+  "description": "CI ワークフロー（required-pr-gate.yml / v8-nightly-guard.yml / v8-post-merge-guard.yml）に未登録の apps/web/scripts/v8-guard/*.test.mjs の理由つき一覧。新しい試験を追加して CI 登録もここへの記載も忘れた場合、.github/scripts/test-v8-guard-registry.py が PR の必須検査で検出する。",
+  "entries": [
+    {
+      "path": "apps/web/scripts/v8-guard/style-choice-video-layout.test.mjs",
+      "status": "deferred-timeout",
+      "disposition": "保留（待機条件を調整した後に v8-nightly-guard.yml へ追加）",
+      "reason": "手元実測で 60 秒タイムアウト（6 回遷移＋動画読み込み＋networkidle）。テスト側の待機条件を見直して安定化させた後に夜間見張りへ追加する。"
+    },
+    {
+      "path": "apps/web/scripts/v8-guard/setup-chip-navigation.test.mjs",
+      "status": "deferred-failing",
+      "disposition": "保留（現行仕様へ追従した後に v8-nightly-guard.yml へ追加）",
+      "reason": "手元実測で FAIL（9.2s、reads 期待 1 に対し実測 0）。現行の画面仕様・API 仕様に試験または画面を追従させて合格を確認した後に夜間見張りへ追加する。"
+    },
+    {
+      "path": "apps/web/scripts/v8-guard/auto-reply-runs-head.test.mjs",
+      "status": "unverified-server-guard",
+      "disposition": "未登録（個別実測後に v8-nightly-guard.yml へ段階追加）",
+      "reason": "V8_GUARD_BASE で配信した管理画面（自動応答実行結果見出し）を使う実ブラウザ検証。無検証登録で夜間 CI を壊さないよう、個別動作確認と所要時間計測後に追加する。"
+    },
+    {
+      "path": "apps/web/scripts/v8-guard/booking-card-density.test.mjs",
+      "status": "unverified-esbuild-fixture",
+      "disposition": "未登録（個別実測後に v8-nightly-guard.yml へ段階追加）",
+      "reason": "テスト内で esbuild バンドルと BOOKING_TARGET_OUT / apps/web/out を使う予約カード密度の実ブラウザ検証。CI 環境での実行条件・所要時間を確認後に追加する。"
+    },
+    {
+      "path": "apps/web/scripts/v8-guard/coupon-preview.test.mjs",
+      "status": "unverified-standalone-browser",
+      "disposition": "未登録（個別実測後に速い方または夜間へ段階追加）",
+      "reason": "スタンドアロン実ブラウザによるクーポンプレビュー故障注入検証。所要時間と安定性を個別確認後に登録先を決めて追加する。"
+    },
+    {
+      "path": "apps/web/scripts/v8-guard/date-group.test.mjs",
+      "status": "unverified-standalone-browser",
+      "disposition": "未登録（個別実測後に速い方または夜間へ段階追加）",
+      "reason": "スタンドアロン実ブラウザによる日付区切り行の故障注入検証。所要時間と安定性を個別確認後に登録先を決めて追加する。"
+    },
+    {
+      "path": "apps/web/scripts/v8-guard/detail-surface-pages.test.mjs",
+      "status": "unverified-server-guard",
+      "disposition": "未登録（個別実測後に v8-nightly-guard.yml へ段階追加）",
+      "reason": "V8_GUARD_DETAIL_OUT（会話 AI 入りビルド）を必要とする詳細面実画面の検証。個別動作確認と所要時間計測後に追加する。"
+    },
+    {
+      "path": "apps/web/scripts/v8-guard/detail-surface.test.mjs",
+      "status": "unverified-esbuild-fixture",
+      "disposition": "未登録（個別実測後に v8-nightly-guard.yml へ段階追加）",
+      "reason": "テスト内で esbuild を実行して右面・操作帯を実描画する実ブラウザ検証。CI 環境での実行条件・所要時間を確認後に追加する。"
+    },
+    {
+      "path": "apps/web/scripts/v8-guard/double-focus-ring.test.mjs",
+      "status": "unverified-esbuild-fixture",
+      "disposition": "未登録（個別実測後に v8-nightly-guard.yml へ段階追加）",
+      "reason": "テスト内で esbuild を実行し MUSE_SHOTS 出力にも対応する二重フォーカス輪の実ブラウザ検証。CI 環境での実行条件・所要時間を確認後に追加する。"
+    },
+    {
+      "path": "apps/web/scripts/v8-guard/floating-surface-all.test.mjs",
+      "status": "unverified-esbuild-fixture",
+      "disposition": "未登録（個別実測後に v8-nightly-guard.yml へ段階追加）",
+      "reason": "テスト内で esbuild を実行し MUSE_SHOTS 出力にも対応する開く面全件の不透明性・影の実ブラウザ検証。CI 環境での実行条件・所要時間を確認後に追加する。"
+    },
+    {
+      "path": "apps/web/scripts/v8-guard/floating-surface-components.test.mjs",
+      "status": "unverified-esbuild-fixture",
+      "disposition": "未登録（個別実測後に v8-nightly-guard.yml へ段階追加）",
+      "reason": "テスト内で esbuild を実行し MUSE_SHOTS 出力にも対応する通知・メニュー等の浮く面の実ブラウザ検証。CI 環境での実行条件・所要時間を確認後に追加する。"
+    },
+    {
+      "path": "apps/web/scripts/v8-guard/floating-surface.test.mjs",
+      "status": "unverified-standalone-browser",
+      "disposition": "未登録（個別実測後に速い方または夜間へ段階追加）",
+      "reason": "スタンドアロン実ブラウザによる浮く面の透明・半透明検出検証。所要時間と安定性を個別確認後に登録先を決めて追加する。"
+    },
+    {
+      "path": "apps/web/scripts/v8-guard/hq-token-notice.test.mjs",
+      "status": "unverified-server-guard",
+      "disposition": "未登録（個別実測後に v8-nightly-guard.yml へ段階追加）",
+      "reason": "V8_GUARD_BASE と MUSE_SHOTS に対応する統括アカウント通知の実ブラウザ検証。個別動作確認と所要時間計測後に追加する。"
+    },
+    {
+      "path": "apps/web/scripts/v8-guard/insert-token-fit.test.mjs",
+      "status": "unverified-standalone-browser",
+      "disposition": "未登録（個別実測後に速い方または夜間へ段階追加）",
+      "reason": "スタンドアロン実ブラウザによる差し込みトークン表示幅検証。所要時間と安定性を個別確認後に登録先を決めて追加する。"
+    },
+    {
+      "path": "apps/web/scripts/v8-guard/invalid-focus-ring.test.mjs",
+      "status": "unverified-esbuild-fixture",
+      "disposition": "未登録（個別実測後に v8-nightly-guard.yml へ段階追加）",
+      "reason": "テスト内で esbuild を実行し MUSE_SHOTS 出力にも対応する誤り欄フォーカス輪の実ブラウザ検証。CI 環境での実行条件・所要時間を確認後に追加する。"
+    },
+    {
+      "path": "apps/web/scripts/v8-guard/kpi-delta-row.test.mjs",
+      "status": "unverified-server-guard",
+      "disposition": "未登録（個別実測後に v8-nightly-guard.yml へ段階追加）",
+      "reason": "V8_GUARD_BASE を使うダッシュボード数帯の実ブラウザ検証。個別動作確認と所要時間計測後に追加する。"
+    },
+    {
+      "path": "apps/web/scripts/v8-guard/ledger-band-align.test.mjs",
+      "status": "unverified-server-guard",
+      "disposition": "未登録（個別実測後に v8-nightly-guard.yml へ段階追加）",
+      "reason": "V8_GUARD_BASE を使う予約台帳数帯の左右端揃え実ブラウザ検証。個別動作確認と所要時間計測後に追加する。"
+    },
+    {
+      "path": "apps/web/scripts/v8-guard/ledger-empty.test.mjs",
+      "status": "unverified-server-guard",
+      "disposition": "未登録（個別実測後に v8-nightly-guard.yml へ段階追加）",
+      "reason": "V8_GUARD_BASE と LEDGER_SHOTS に対応する予約台帳の卓なし・空き卓遷移の実ブラウザ検証。個別動作確認と所要時間計測後に追加する。"
+    },
+    {
+      "path": "apps/web/scripts/v8-guard/list-row-tag-first.test.mjs",
+      "status": "unverified-standalone-browser",
+      "disposition": "未登録（個別実測後に速い方または夜間へ段階追加）",
+      "reason": "スタンドアロン実ブラウザによる一覧行先頭タグ欠落の故障注入検証。所要時間と安定性を個別確認後に登録先を決めて追加する。"
+    },
+    {
+      "path": "apps/web/scripts/v8-guard/media-slot-fit.test.mjs",
+      "status": "unverified-standalone-browser",
+      "disposition": "未登録（個別実測後に速い方または夜間へ段階追加）",
+      "reason": "ローカル HTTP サーバー＋実ブラウザによる空画像欄フィット検証。所要時間と安定性を個別確認後に登録先を決めて追加する。"
+    },
+    {
+      "path": "apps/web/scripts/v8-guard/notice-line-break.test.mjs",
+      "status": "unverified-esbuild-fixture",
+      "disposition": "未登録（個別実測後に v8-nightly-guard.yml へ段階追加）",
+      "reason": "テスト内で esbuild を実行し NOTICE_SHOTS 出力にも対応するお知らせ折り返しの実ブラウザ検証。CI 環境での実行条件・所要時間を確認後に追加する。"
+    },
+    {
+      "path": "apps/web/scripts/v8-guard/notice-status-actions.test.mjs",
+      "status": "unverified-standalone-browser",
+      "disposition": "未登録（個別実測後に速い方または夜間へ段階追加）",
+      "reason": "スタンドアロン実ブラウザによる Notice 内操作の共通ボタン検証。所要時間と安定性を個別確認後に登録先を決めて追加する。"
+    },
+    {
+      "path": "apps/web/scripts/v8-guard/pets-age-column.test.mjs",
+      "status": "unverified-esbuild-fixture",
+      "disposition": "未登録（個別実測後に v8-nightly-guard.yml へ段階追加）",
+      "reason": "テスト内で esbuild を実行するペット一覧年齢列の実ブラウザ検証。CI 環境での実行条件・所要時間を確認後に追加する。"
+    },
+    {
+      "path": "apps/web/scripts/v8-guard/pick-field-surface.test.mjs",
+      "status": "unverified-server-guard",
+      "disposition": "未登録（個別実測後に v8-nightly-guard.yml へ段階追加）",
+      "reason": "V8_GUARD_BASE を使う全画面の選択欄・入力欄スタイル実ブラウザ検証。個別動作確認と所要時間計測後に追加する。"
+    },
+    {
+      "path": "apps/web/scripts/v8-guard/primary-button-unlock-contrast.test.mjs",
+      "status": "unverified-esbuild-fixture",
+      "disposition": "未登録（個別実測後に v8-nightly-guard.yml へ段階追加）",
+      "reason": "テスト内で esbuild を実行する主ボタン解放時コントラストの実ブラウザ検証。CI 環境での実行条件・所要時間を確認後に追加する。"
+    },
+    {
+      "path": "apps/web/scripts/v8-guard/restaurant-navigation.test.mjs",
+      "status": "unverified-server-guard",
+      "disposition": "未登録（個別実測後に v8-nightly-guard.yml へ段階追加）",
+      "reason": "V8_GUARD_BASE と LEDGER_SHOTS に対応する飲食店 3 画面遷移の実ブラウザ検証。個別動作確認と所要時間計測後に追加する。"
+    },
+    {
+      "path": "apps/web/scripts/v8-guard/saved-search-label.test.mjs",
+      "status": "unverified-standalone-browser",
+      "disposition": "未登録（個別実測後に速い方または夜間へ段階追加）",
+      "reason": "スタンドアロン実ブラウザによる保存済み検索ラベル重なり検証。所要時間と安定性を個別確認後に登録先を決めて追加する。"
+    },
+    {
+      "path": "apps/web/scripts/v8-guard/screen-ready.test.mjs",
+      "status": "unverified-standalone-browser",
+      "disposition": "未登録（個別実測後に速い方または夜間へ段階追加）",
+      "reason": "スタンドアロン実ブラウザによる画面描画完了判定ヘルパー検証。所要時間と安定性を個別確認後に登録先を決めて追加する。"
+    },
+    {
+      "path": "apps/web/scripts/v8-guard/short-text.test.mjs",
+      "status": "unverified-standalone-browser",
+      "disposition": "未登録（個別実測後に速い方または夜間へ段階追加）",
+      "reason": "スタンドアロン実ブラウザによる短い文字列の切れ検出ロジック検証（15 テスト）。所要時間と安定性を個別確認後に登録先を決めて追加する。"
+    },
+    {
+      "path": "apps/web/scripts/v8-guard/style-experience-player.test.mjs",
+      "status": "unverified-esbuild-fixture",
+      "disposition": "未登録（個別実測後に v8-nightly-guard.yml へ段階追加）",
+      "reason": "テスト内で esbuild を実行し SXP_SHOT_DIR 出力にも対応するスタイル体験見本の実ブラウザ検証。CI 環境での実行条件・所要時間を確認後に追加する。"
+    },
+    {
+      "path": "apps/web/scripts/v8-guard/table-control-sizing.test.mjs",
+      "status": "unverified-standalone-browser",
+      "disposition": "未登録（個別実測後に速い方または夜間へ段階追加）",
+      "reason": "スタンドアロン実ブラウザによる表コントロール列幅検証。所要時間と安定性を個別確認後に登録先を決めて追加する。"
+    },
+    {
+      "path": "apps/web/scripts/v8-guard/text-button-style.test.mjs",
+      "status": "unverified-server-guard",
+      "disposition": "未登録（個別実測後に v8-nightly-guard.yml へ段階追加）",
+      "reason": "V8_GUARD_BASE を使う文字操作ボタンの色・焦点下線の実ブラウザ検証。個別動作確認と所要時間計測後に追加する。"
+    },
+    {
+      "path": "apps/web/scripts/v8-guard/toggle-permission.test.mjs",
+      "status": "unverified-esbuild-fixture",
+      "disposition": "未登録（個別実測後に v8-nightly-guard.yml へ段階追加）",
+      "reason": "テスト内で esbuild を実行し V8_GUARD_ARTIFACT_DIR を使う権限スイッチの実ブラウザ検証。CI 環境での実行条件・所要時間を確認後に追加する。"
+    },
+    {
+      "path": "apps/web/scripts/v8-guard/verification-list.test.mjs",
+      "status": "unverified-standalone-browser",
+      "disposition": "未登録（個別実測後に速い方または夜間へ段階追加）",
+      "reason": "スタンドアロン実ブラウザによる接続チェック行の自然高検証。所要時間と安定性を個別確認後に登録先を決めて追加する。"
+    }
+  ]
+}

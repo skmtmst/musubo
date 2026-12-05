@@ -608,7 +608,7 @@ export default function BroadcastForm({
       api.folders.list('template', requestAccountId),
     ]).then(([assetResult, templateResult, folderResult]) => {
       if (!isCurrent()) return
-      if (assetResult.success) setAssets(assetResult.data)
+      if (assetResult.success) setAssets(assetResult.data.filter(asset => !asset.couponStoppedAt))
       if (folderResult.success) setTemplateFolders(folderResult.data)
       // 候補自体がなくても「0件」として完了扱い。失敗は別の札にする。
       setTemplateCandidatesStatus(

@@ -16,6 +16,7 @@ vi.mock('next/navigation', async () => (await import('@/test-utils/navigation-mo
 import type { MediaItem } from '@line-crm/shared'
 
 const fixture = vi.hoisted(() => ({
+  role: 'owner' as 'owner' | 'admin' | 'staff',
   accountId: 'account-a' as string | null,
   mediaBehavior: 'ok' as 'ok' | 'fail503' | 'failFalse' | 'empty' | 'twoItems',
   countsFailed: false,
@@ -81,7 +82,7 @@ vi.mock('@/lib/api', () => {
         visibility: () => Promise.resolve({ success: true, data: { features: { media: true } } }),
       },
       staff: {
-        me: () => Promise.resolve({ success: true, data: { role: 'owner' } }),
+        me: () => Promise.resolve({ success: true, data: { role: fixture.role } }),
       },
       folders: {
         list: () => {
@@ -220,6 +221,7 @@ function folderPanel(): HTMLElement {
 }
 
 beforeEach(() => {
+  fixture.role = 'owner'
   fixture.accountId = 'account-a'
   fixture.mediaBehavior = 'ok'
   fixture.countsFailed = false
@@ -388,12 +390,18 @@ describe('R588 詳細の失敗は理由で案内を分ける', () => {
     expect(retry).toBeUndefined()
   })
 
-  it('詳細403は権限案内で再読み込みを出す', async () => {
+  it.each([
+    ['owner', '権限や対象範囲を確認してください'],
+    ['admin', 'オーナーに頼んでください'],
+    ['staff', 'オーナーか管理者に頼んでください'],
+  ] as const)('詳細403は %s に役割に合った権限案内で再読み込みを出す', async (role, expected) => {
+    fixture.role = role
     window.history.replaceState({}, '', '/contents?id=media-a')
     fixture.detailBehavior = 'fail403'
     await renderPage()
     await waitForText('権限がありません')
-    expect(host.textContent).toContain('オーナーか管理者に頼んでください')
+    expect(host.textContent).toContain(expected)
+    if (role !== 'staff') expect(host.textContent).not.toContain('オーナーか管理者に頼んでください')
     expect(host.textContent).not.toContain('存在しないか、このLINEアカウントでは表示できません')
     const retry = [...host.querySelectorAll<HTMLButtonElement>('button')]
       .find((button) => button.textContent === 'もう一度読み込む')

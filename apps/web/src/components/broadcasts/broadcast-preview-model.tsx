@@ -4,6 +4,7 @@ import { type MessageKindState } from '@/components/scenarios/message-kind-field
 import Button from '@/components/shared/button'
 import StickerPreview from '@/components/shared/sticker-preview'
 import { LinePreviewFlex } from '@/components/shared/line-preview'
+import { fillPreviewSample } from '@/components/shared/preview-sample'
 import { ComposerCarouselPreview } from '@/components/shared/message-composer'
 import { type BroadcastBubble,type BroadcastMessageButton } from '@/lib/api'
 import { TYPE_LABELS } from './broadcast-form-model'
@@ -24,7 +25,7 @@ export function BubblePreview({ bubble, buttons = [], accountName, composer = fa
   if (bubble.type === 'location') {
     const loc = (bubble.content.state as MessageKindState | undefined)?.location
     return <div className="bg-canvas w-[82%] rounded-card p-3 text-label shadow-card">
-      <p className="text-ink font-bold">{loc?.title || '場所'}</p>
+      <p className="text-label text-ink font-bold">{loc?.title || '場所'}</p>
       <p className="text-ink-faint mt-0.5 text-micro">{loc?.address || '住所を入れると出ます'}</p>
     </div>
   }
@@ -50,7 +51,7 @@ export function BubblePreview({ bubble, buttons = [], accountName, composer = fa
   if (bubble.type === 'video' || bubble.type === 'rich_video') return <div className="relative flex h-40 w-[82%] items-center justify-center overflow-hidden rounded-card bg-ink text-canvas"><span className="text-4xl">▶</span><span className="absolute bottom-2 left-3 text-xs">{bubble.type === 'rich_video' ? 'リッチビデオ' : '動画'}</span></div>
   if (bubble.type === 'card_message') {
     const cards = Array.isArray(bubble.content.cards) ? bubble.content.cards as Array<Record<string, unknown>> : [{ title: bubble.content.assetName ?? 'カード' }]
-    return <div className="flex w-full gap-2 overflow-x-auto pb-1">{cards.map((card, index) => <div key={index} className="w-36 shrink-0 rounded-card bg-canvas p-2 shadow-card">{card.imageUrl ? <img width={320} height={80} src={String(card.imageUrl)} alt="" className="h-20 w-full rounded-control object-cover" /> : <div className="h-20 rounded-control bg-canvas-sunken"/>}<p className="mt-2 truncate text-xs font-semibold">{String(card.title ?? 'カード')}</p><Button variant="primary" className="mt-2 w-full rounded-mini px-0 py-1 text-nano border-0 h-auto whitespace-normal">{String(card.actionLabel ?? '詳しく見る')}</Button></div>)}</div>
+    return <div className="flex w-full gap-2 overflow-x-auto pb-1">{cards.map((card, index) => <div key={index} className="w-36 shrink-0 rounded-card bg-canvas p-2 shadow-card">{card.imageUrl ? <img width={320} height={80} src={String(card.imageUrl)} alt="" className="h-20 w-full rounded-control object-cover" /> : <div className="h-20 rounded-control bg-canvas-sunken"/>}<p className="mt-2 truncate text-xs font-semibold">{fillPreviewSample(String(card.title ?? 'カード')).text}</p><Button variant="primary" className="mt-2 w-full rounded-mini px-0 py-1 text-nano border-0 h-auto whitespace-normal">{fillPreviewSample(String(card.actionLabel ?? '詳しく見る')).text}</Button></div>)}</div>
   }
   return <div className="w-[82%] overflow-hidden rounded-card bg-canvas shadow-card">{imageUrl && <img width={320} height={128} src={imageUrl} alt="素材プレビュー" className="h-32 w-full object-cover" />}<div className="p-3"><p className="text-xs font-medium">{String(bubble.content.assetName ?? TYPE_LABELS[bubble.type])}</p><p className="mt-1 text-micro text-ink-faint">{TYPE_LABELS[bubble.type]}のプレビュー</p></div></div>
 }

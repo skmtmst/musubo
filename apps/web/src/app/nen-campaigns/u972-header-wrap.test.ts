@@ -1,20 +1,32 @@
-import { readUiSource as readFileSync } from '../../../scripts/test-ui-source.mjs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+// @vitest-environment happy-dom
+import React from 'react'
+import { cleanup, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
-const PAGE = readFileSync(
-  join(dirname(fileURLToPath(import.meta.url)), '../../v8/nen-campaigns/column-new.tsx'),
-  'utf8',
-)
+vi.mock('next/navigation', async () => (await import('@/test-utils/navigation-mock')).navigationMock())
+vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: 'account-a', selectedAccount: null }) }))
+vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
+vi.mock('@/lib/staff-role', async (importOriginal: () => Promise<typeof import('@/lib/staff-role')>) => ({
+  ...(await importOriginal()),
+  useStaffRole: () => 'owner',
+}))
+vi.mock('@/lib/api', () => ({
+  ApiError: class extends Error { status?: number; code?: string },
+  api: {
+    tags: { list: vi.fn(async () => ({ success: true, data: [] })) },
+    nenCampaigns: { columnAudience: vi.fn(async () => ({ success: true, data: { count: 0 } })), createColumn: vi.fn() },
+  },
+}))
 
-/*
- * #972 U036: 390pxでは「前のコラムを下敷きにする」が幅を取り、
- * パンくずと見出し・説明が細い列に潰れていた。収まらない幅では
- * 操作を次の行へ下げる。
- */
-describe('コラム作成の補助操作をV8にも残す', () => {
-  it('補助操作そのものは残す', () => {
-    expect(PAGE).toContain('前のコラムを下敷きにする')
+import ColumnNewV8 from '@/v8/nen-campaigns/column-new'
+
+afterEach(() => { cleanup() })
+
+describe('コラム作成の補助操作', () => {
+  it('「前のコラムを下敷きにする」の補助操作と一覧リンクを描画する', () => {
+    render(React.createElement(ColumnNewV8))
+    expect(screen.getByText('前のコラムを下敷きにする')).toBeTruthy()
+    const link = screen.getByRole('link', { name: /一覧で元のコラムを選びます/ })
+    expect(link.getAttribute('href')).toBe('/nen-campaigns?tab=columns')
   })
 })

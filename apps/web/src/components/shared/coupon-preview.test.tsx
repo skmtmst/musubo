@@ -37,7 +37,7 @@ describe('受け取った人のクーポン見本', () => {
     expect(screen.getByText('1回使用しました（あと2回）')).toBeTruthy()
     expect(screen.getByAltText('クーポンの写真')).toBeTruthy()
     expect(screen.getByText('クーポンコード：SALE500')).toBeTruthy()
-    expect(screen.getByRole('button',{name:'クーポンを使用する（見本）'}).getAttribute('aria-disabled')).not.toBe('true')
+    expect(screen.getByRole('button',{name:'使用済みにする（見本）'}).getAttribute('aria-disabled')).not.toBe('true')
   })
   it('旧3回券と説明を保持し、不正な編集中の数をNaNにしない', () => {
     const { rerender } = render(<CouponPreview payload={{ description: '昔の説明', maxUsesPerFriend: 3 }} name="昔の券" />)

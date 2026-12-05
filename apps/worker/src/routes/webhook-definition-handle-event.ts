@@ -9,7 +9,7 @@ import { handleExtraPostback } from '../services/tap-extras.js';
 
 import { stableWebhookStepId } from '../services/incoming-webhook-receipts.js';
 import type { WorkflowExecution } from '../services/workflow-execution.js';
-import { redeemCoupon } from '../services/coupon-redemption.js';
+import { legacyCouponTapReply } from '../services/coupon-legacy-tap.js';
 import { LineClient } from '@line-crm/line-sdk';
 import { parseTapPostbackData } from '../lib/rich-menu-tap.js';
 import { parseCarouselPostbackData } from '../lib/carousel-tap.js';
@@ -118,9 +118,10 @@ export async function handleEvent(
       return;
     }
     if (rawPostbackData.startsWith('coupon_use:')) {
-      const [assetId, receiptId] = rawPostbackData.slice('coupon_use:'.length).split(':');
-      const result = await redeemCoupon(db, friend, lineAccountId ?? null, assetId, event.webhookEventId, new Date(event.timestamp), receiptId, {executorDependencies:{resolveLineAccessToken:async()=> 'existing-client',createLineClient:()=>lineClient}});
-      if (!result.replayed && event.replyToken) await lineClient.replyMessage(event.replyToken, [{ type: 'text', text: result.message }]);
+      // 以前に送ったカードの「使う」。押しただけでは使用済みにせず、お客さまの画面へ案内する。
+      const [assetId] = rawPostbackData.slice('coupon_use:'.length).split(':');
+      const reply = await legacyCouponTapReply(db, friend, lineAccountId ?? null, assetId, new Date(event.timestamp));
+      if (event.replyToken) await lineClient.replyMessage(event.replyToken, [reply]);
       return;
     }
 

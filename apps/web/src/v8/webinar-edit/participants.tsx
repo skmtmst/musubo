@@ -70,6 +70,7 @@ export default function ParticipantsPane({ ctx, chrome }: { ctx: EditContext; ch
   const [items, setItems] = useState<WebinarParticipantPage['items']>([])
   const [nextCursor, setNextCursor] = useState<string | null>(null)
   const [state, setState] = useState<LoadState>('loading')
+  const [errorCause, setErrorCause] = useState<unknown>(null)
   const [loadingMore, setLoadingMore] = useState(false)
   const [moreError, setMoreError] = useState('')
   const [attempt, setAttempt] = useState(0)
@@ -113,6 +114,7 @@ export default function ParticipantsPane({ ctx, chrome }: { ctx: EditContext; ch
     setRule(null)
     setMeasurement(null)
     setCsvError('')
+    setErrorCause(null)
     setState('loading')
     setItems([])
     setNextCursor(null)
@@ -133,6 +135,7 @@ export default function ParticipantsPane({ ctx, chrome }: { ctx: EditContext; ch
       .catch((cause) => {
         if (cancelled) return
         participantsLoadingRef.current = false
+        setErrorCause(cause)
         setState(cause instanceof ApiError && cause.status === 403 ? 'denied' : 'error')
       })
     return () => {
@@ -199,7 +202,7 @@ export default function ParticipantsPane({ ctx, chrome }: { ctx: EditContext; ch
   } else if (state === 'loading') {
     body = <ListState kind="loading" title="参加者を読み込んでいます" />
   } else if (state === 'error') {
-    body = <ListState kind="error" title="参加者の一覧を読み込めませんでした" description="通信を確認して、もう一度読み込んでください。" onRetry={retryParticipants} />
+    body = <ListState kind="error" error={errorCause} title="参加者の一覧を読み込めませんでした" description={errorCause instanceof ApiError && errorCause.status === 429 ? undefined : '通信を確認して、もう一度読み込んでください。'} onRetry={retryParticipants} />
   } else if (pageItems.length === 0) {
     body = <ListState kind="empty" emptyPreset={filter || query.trim() ? 'filtered' : 'readonly'} title={filter || query.trim() !== '' ? 'この条件に当てはまる人はいません' : 'まだ参加者はいません'} action={filter || query.trim() ? <Button onClick={() => { setFilter(''); setQuery(''); setPage(1) }}>条件を外す</Button> : undefined} />
   } else {

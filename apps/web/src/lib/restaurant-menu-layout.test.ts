@@ -10,7 +10,7 @@ describe('飲食店の初期サイドバー', () => {
       'メイン', '予約・来店', '店舗運営', '配信', 'コンテンツ', '成果と分析', '自動化', '専用機能', '設定',
     ])
     expect(sections[0].items.map((item) => item.label)).toEqual([
-      'ダッシュボード', '受信箱', '友だち', 'タグ', '予約台帳', '来店スタンプ',
+      'ダッシュボード', '受信箱', '友だち', 'タグ', '予約台帳', '来店スタンプ', 'クーポン',
     ])
     const groups = visibleFeatureGroups({ specializedFeatureKeys: [], includeRestaurantTest: true, restaurantStyle: true })
     const main = groups.find((group) => group.id === 'basic')!

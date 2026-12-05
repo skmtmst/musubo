@@ -66,8 +66,8 @@ export default function StepReceipt({ status, name, basicId, onRetry }: {
         </div>
         <div className={styles.receiptSummary}>
           <div className={styles.receiptState} role="status" aria-live="polite">
-            <p>{statusTitle}</p>
-            {!confirmed ? <p>{detail}</p> : null}
+            <p className="text-caption">{statusTitle}</p>
+            {!confirmed ? <p className="text-caption">{detail}</p> : null}
           </div>
           {!confirmed && (reminder || interrupted) ? <Button type="button" onClick={onRetry}>もう一度確かめる</Button> : null}
           {!confirmed && !reminder && !interrupted ? <span className={styles.ring} aria-hidden="true" /> : null}
@@ -79,9 +79,9 @@ export default function StepReceipt({ status, name, basicId, onRetry }: {
     </div>
     {confirmed ? <div className={styles.receiptCountdown}>
       <div className={styles.receiptTrack} aria-hidden="true"><span style={{ '--line-receipt-duration': `${RECEIPT_ADVANCE_MS}ms` } as CSSProperties} /></div>
-      <p role="status">3秒後に「使い方」へ進みます</p>
+      <p className="text-body" role="status">3秒後に「使い方」へ進みます</p>
     </div> : <div className={styles.receiptInstructions}>
-      <p>すでに友だちの方は、このアカウントのトークで「接続テスト」と送ってください。</p>
+      <p className="text-body">すでに友だちの方は、このアカウントのトークで「接続テスト」と送ってください。</p>
       {url ? <Card layout="horizontal" surface="muted" corner="control"
         contentPadding="var(--space-8) var(--space-8) var(--space-8) var(--polish-space-card)" gap="var(--tpl-htn-panel-gap)">
         <span className={styles.endpointValue}><TruncatedText value={url} url /></span>

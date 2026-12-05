@@ -53,7 +53,7 @@ export function useInboxSavedViews({ operators, setNameQuery, setStatusFilter, s
 
   /*
    * savedViews が「どのアカウント分」か。アカウント切替で一覧が
-   * 取り直される間、前のアカウントの一覧でURLのIDを誤適用しない(N-021)。
+   * 取り直される間、前のアカウントの一覧でURLのIDを誤適用しない。
    */
   const [savedViewsAccountId, setSavedViewsAccountId] = useState<string | null>(null)
 
@@ -70,7 +70,7 @@ export function useInboxSavedViews({ operators, setNameQuery, setStatusFilter, s
   )
 
   // 保存検索一覧の取得がどのアカウントに向けたものか。切替中に遅れて届いた
-  // 旧アカウントの応答で、新しいアカウントの一覧を上書きしない(N-021)。
+  // 旧アカウントの応答で、新しいアカウントの一覧を上書きしない。
   const savedViewsRequestAccountRef = useRef<string | null>(null)
   const savedViewsRequestSeq = useRef(0)
   const selectedAccountRef = useRef(selectedAccountId)
@@ -80,17 +80,16 @@ export function useInboxSavedViews({ operators, setNameQuery, setStatusFilter, s
   /*
    * 処理済みのURL savedView値。router.replace の反映より描画が先に走る
    * 隙間に、復元効果が同じIDをもう一度適用して手動の条件変更を
-   * 上書きするのを防ぐ(N-021)。
+   * 上書きするのを防ぐ。
    */
   const savedViewConsumedRef = useRef<string | null>(null)
 
   /*
     保存検索の条件を画面の絞り込みへ写す。戻り値は条件が指す channel。
-    ドロップダウンからの適用と、URLからの復元の両方が同じ手順を使う(N-021)。
+    ドロップダウンからの適用と、URLからの復元の両方が同じ手順を使う。
 
-    **形を確かめてから読む。** 受信箱より前に作られた行は
-    `{ all: [], any: [] }` の形で入っていて、`conditions.statuses.length` を
-    そのまま読むと受信箱ごと真っ白になる。
+    **形を確かめてから読む。** 旧形式の行は `{ all: [], any: [] }` の形で入っており、
+    `conditions.statuses.length` をそのまま読むと画面が落ちるため正規化を通す。
   */
   const applySavedViewConditions = useCallback((view: InboxSavedView): 'all' | 'line' | 'email' => {
     const conditions = normalizeSavedViewConditions(view.conditions)
@@ -98,9 +97,8 @@ export function useInboxSavedViews({ operators, setNameQuery, setStatusFilter, s
     setStatusFilter(conditions.statuses.length === 1 ? conditions.statuses[0] : 'all')
     setAssigneeFilter(conditions.assignees.length === 1 ? conditions.assignees[0] : 'all')
     /*
-      N-020: 保存時の絞り込みをそのまま戻す。以前は due だけを見て
-      「要返信」が「すべて」へ潰れ、未読だけ表示も落ちていた。
-      古い行の quickFilter は normalizeSavedViewConditions が due から復元済み。
+      保存時の絞り込み（quickFilter・未読のみ）をそのまま復元する。
+      旧形式の行の quickFilter は normalizeSavedViewConditions が due から復元済み。
     */
     setQuickFilter(conditions.quickFilter)
     setUnreadOnly(conditions.unread === 'mine')
@@ -109,14 +107,14 @@ export function useInboxSavedViews({ operators, setNameQuery, setStatusFilter, s
 
   /*
     手で条件を変えたら、URLの savedView は現在の条件を指さなくなる。
-    残すと再読込・URL共有で古い条件が復活するので外す(N-021)。
+    残すと再読込・URL共有で古い条件が復活するためクリアする。
     channel・friend・thread など他の指定はそのまま残す。
   */
   const dropSavedViewParam = useCallback(() => {
     const current = params.get(SAVED_VIEW_URL_KEY)
     if (!current) return
     // URLの更新が届くまでの間に復元効果が同じIDを再適用しないよう、
-    // 外す時点で処理済みにする(N-021)。
+    // クリア時点で処理済みにする。
     savedViewConsumedRef.current = current
     const next = new URLSearchParams(params.toString())
     next.delete(SAVED_VIEW_URL_KEY)
@@ -158,26 +156,26 @@ export function useInboxSavedViews({ operators, setNameQuery, setStatusFilter, s
   }, [loadSavedViews])
 
   /*
-    URLの `savedView=<id>` を、いま選んでいるアカウントの保存検索へ照合して復元する(N-021)。
+    URLの `savedView=<id>` を、いま選んでいるアカウントの保存検索へ照合して復元する。
 
     - 一覧はアカウントごとに取り直す。現在のアカウント分が届くまでは
       何もしない。届く前に前のアカウントの一覧で探すと、別アカウントの
       IDを誤って適用する。
     - IDが見つからない（削除済み・別アカウント・不正）ときは適用せず、
-      既定条件へ戻して案内し、URLからも外す。残すと再読込のたびに
+      既定条件へ戻して案内し、URLからもクリアする。残すと再読込のたびに
       同じ案内が出る。
     - 見つかったときは条件を写す。保存された channel が今と違えば
       URL側をそろえる（channel はURLが正本）。
-    - 手で条件を変えたときは dropSavedViewParam が先にIDを外すので、
+    - 手で条件を変えたときは dropSavedViewParam が先にIDをクリアするので、
       ここで古い条件が再上書きされることはない。
   */
   useEffect(() => {
     if (!savedViewParam) {
-      // URLから外れたら処理済み印も戻す。同じ検索を選び直せるようにする。
+      // URLから無くなったら処理済み印も戻し、同じ検索を再選択できるようにする。
       savedViewConsumedRef.current = null
       return
     }
-    // 同じ値は一度だけ処理する。手動変更で外した直後の再適用を防ぐ。
+    // 同じ値は一度だけ処理する。手動変更でクリアした直後の再適用を防ぐ。
     if (savedViewConsumedRef.current === savedViewParam) return
     if (accountsLoading) return
     if (selectedAccountId && savedViewsAccountId !== selectedAccountId) return
@@ -207,14 +205,14 @@ export function useInboxSavedViews({ operators, setNameQuery, setStatusFilter, s
 
   const currentSavedViewConditions = (draft?: Omit<SavedViewDraft, 'name' | 'favorite'>): InboxSavedViewConditions => {
     /*
-      N-020: 「未読だけ表示」とクイック絞り込み（要返信／期限超過）も保存する。
-      quickFilter の overdue は旧軸 due にも写して、古いWorkerの件数計算が
+      「未読だけ表示」とクイック絞り込み（要返信／期限超過）も保存する。
+      quickFilter の overdue は旧軸 due にも写して、旧Workerの件数計算でも
       同じ条件で数えられるようにする。
     */
     const savedQuickFilter = draft?.quickFilter ?? quickFilter
     return {
       version: 1,
-      // #625: 保存する検索語も画面と同じ上限へそろえる。
+      // 保存する検索語も画面入力と同じ上限へそろえる。
       query: clampSearchQuery(nameQuery.trim()),
       channels: (draft?.channel ?? channel) === 'all'
         ? ['line', 'email']
@@ -236,7 +234,7 @@ export function useInboxSavedViews({ operators, setNameQuery, setStatusFilter, s
   const applySavedView = (view: InboxSavedView) => {
     const nextChannel = applySavedViewConditions(view)
     setSavedViewNotice('')
-    // savedView=<id> をURLへ残す。残さないと再読込・共有で条件が消える(N-021)。
+    // savedView=<id> をURLへ残し、再読込・URL共有でも同じ条件を維持する。
     savedViewConsumedRef.current = view.id
     router.push(buildInboxUrl(nextChannel, view.id))
     setSavedViewsOpen(false)

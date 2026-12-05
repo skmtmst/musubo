@@ -3,12 +3,11 @@ import type { RichMenuDeleteImpact } from '@/lib/api'
 import { formatNumber } from '@/lib/format'
 
 /**
- * リッチメニューを消したときの影響（設計 `szXsT`／契約 #608）。
+ * リッチメニューを削除したときの影響。
  *
- * **消したあとに何が起きるかを、押す前に言う。** これまでは
- * 「消えるもの・残るもの・戻せない」までは書けていたが、
- * **表示中の人数・次に出るメニュー・切替元・自動応答の参照**は
- * 読み口が無くて出せなかった。
+ * **削除したあとに何が起きるかを、押す前に示す。**
+ * 「消えるもの・残るもの・戻せない」に加えて、
+ * **表示中の人数・次に出るメニュー・切替元・自動応答の参照**も合わせて伝える。
  */
 
 /** 取得元が無い値。実値の0とは別。 */
@@ -107,7 +106,7 @@ export const UNKNOWN_BLOCKER_TEXT = '確認が必要な項目があります。�
  *
  * **内部の記号をそのまま出さない。** `blockers` は `published` のような
  * 英語の合図なので、何をすればよいかの日本語へ置き換える。
- * 知らない種が来たら予備の文言にする (#502中)。
+ * 知らない種が来たら予備の文言にする。
  */
 export function blockerTexts(blockers: RichMenuDeleteImpact['blockers']): string[] {
   return blockers.map((key) => knownValue<string>(BLOCKER_TEXT, key, UNKNOWN_BLOCKER_TEXT))

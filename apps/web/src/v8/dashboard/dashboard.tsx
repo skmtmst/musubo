@@ -374,7 +374,7 @@ export default function DashboardV8({ usageStyle, accountStyle = usageStyle ?? '
       {starterRetry}
       {showOnboarding ? <FirstStepsCard
         styleEntry={<StyleChangeInline state={setup.data?.state} error={setup.error} onRetry={setup.reload} />}
-        onRetry={start.reload} summary={onboardingSummary} keepVisible={keepOnboarding} readOnly={role === 'viewer'} folded={start.folded} onToggle={start.toggle} guide={start.guide}
+        onRetry={start.reload} summary={onboardingSummary} keepVisible={keepOnboarding} readOnly={role === 'viewer'} role={role} folded={start.folded} onToggle={start.toggle} guide={start.guide}
         firstMessageInline={(setup.data?.state.style ?? accountStyle) === 'standard'}
         onRecheck={start.watchExpired ? start.rewatch : undefined}
         feedback={<>
@@ -450,6 +450,7 @@ export default function DashboardV8({ usageStyle, accountStyle = usageStyle ?? '
       {firstRunPopup.open && onboardingSummary ? (
         <FirstRunPopup
           summary={onboardingSummary}
+          style={setup.data?.state.style ?? accountStyle}
           onStartGuide={() => { firstRunPopup.close(); start.guide.start() }}
           onClose={firstRunPopup.close}
           styleEntry={<StyleChangeInline state={setup.data?.state} error={setup.error} onRetry={setup.reload} />}

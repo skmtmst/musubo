@@ -1,6 +1,7 @@
 'use client'
 
-import { useState, type ReactNode } from 'react'
+import { type ReactNode } from 'react'
+import Disclosure from '@/components/shared/disclosure'
 import OgEditor from '@/components/shared/og-editor'
 import { TextField as SharedTextField } from '@/components/shared/text-field'
 
@@ -48,22 +49,15 @@ export function FormSection({
   defaultOpen?: boolean
   children: ReactNode
 }) {
-  const [open, setOpen] = useState(defaultOpen)
   return (
-    <div className="border border-hairline rounded-control overflow-hidden">
-      <button
-        type="button"
-        onClick={() => setOpen(!open)}
-        className="w-full flex items-center justify-between px-4 py-3 bg-surface-pearl hover:bg-shell text-left"
-      >
-        <div className="min-w-0 pr-3">
-          <p className="text-sm font-semibold text-ink">{title}</p>
-          {description && <p className="text-xs text-ink-faint mt-0.5">{description}</p>}
-        </div>
-        <span className="shrink-0 text-xs text-ink-faint">{open ? '▼' : '▶'}</span>
-      </button>
-      {open && <div className="p-4 space-y-3 bg-canvas">{children}</div>}
-    </div>
+    <Disclosure
+      size="body"
+      defaultOpen={defaultOpen}
+      title={title}
+      description={description}
+    >
+      <div className="space-y-3">{children}</div>
+    </Disclosure>
   )
 }
 

@@ -110,14 +110,7 @@ it.each([
   expect(screen.queryByText(used.name)).toBeNull()
 })
 
-it('クーポンの一覧は URL の検索語を表示し、入力を URL に保存する', async () => {
-  window.history.replaceState(null, '', '/templates?q=予約&tab=coupon')
-  await renderList()
-  const search = await screen.findByPlaceholderText('クーポンを探す')
-  expect(search).toHaveProperty('value', '予約')
-  fireEvent.change(search, { target: { value: '誕生日' } })
-  await waitFor(() => expect(new URLSearchParams(currentListLocation().search).get('q')).toBe('誕生日'))
-})
+/* クーポンの一覧は独立した画面へ移した。検索語を URL に持つ試験は src/v8/coupons/list.test.tsx。 */
 
 function openMenuAndDelete(name: string) {
   fireEvent.click(screen.getByRole('button', { name: `テンプレート「${name}」の操作` }))
@@ -189,12 +182,27 @@ describe('V8 テンプレートの一覧', () => {
     }
   })
 
-  it('差し込みのキーを実名へ置き換えて見せ、一覧の本文は保存値のままにする', async () => {
+  it('右の欄では差し込みを見本の値に置き換えてスマホ枠に出し、表の抜粋にも記号を残さない', async () => {
+    listTemplates.mockResolvedValue({ success: true, data: [{ ...used, messageContent: '{{name}}さま {{reservation_datetime}}' }] })
+    await renderList()
+    const excerpt = document.querySelector('tr[data-row-id="t-used"] [data-list-name-description]')!
+    expect(excerpt.textContent).toBe('見本 花子さま 10月2日 18:00')
+    fireEvent.click(document.querySelector('tr[data-row-id="t-used"]')!)
+    const panel = await screen.findByRole('dialog')
+    expect(panel.querySelector('[data-line-preview-part="device-frame"]')).toBeTruthy()
+    expect(panel.querySelector('[data-line-preview-part="talk"]')?.textContent).toContain('見本 花子さま 10月2日 18:00')
+  })
+
+  it('アカウントごとの差し込みキー（共通情報・友だち情報）を抜粋と右のスマホで実名に置き換えて見せる', async () => {
     listTemplates.mockResolvedValue({ success: true, data: [{ ...used, messageContent: '{{account.name}} {{var.business_hours}} {{field.pet_name}}' }] })
     await renderList()
-    const thumb = document.querySelector('[data-line-bubble-thumb="text"]')!
-    expect(thumb.textContent).toBe('LINE公式アカウント名 営業時間 ペットの名前')
-    expect(thumb.querySelector('[data-token="{{var.business_hours}}"]')).toBeTruthy()
+    await waitFor(() => {
+      const excerpt = document.querySelector('tr[data-row-id="t-used"] [data-list-name-description]')
+      expect(excerpt?.textContent).toBe('お店の名前 営業時間 ペットの名前')
+    })
+    fireEvent.click(document.querySelector('tr[data-row-id="t-used"]')!)
+    const panel = await screen.findByRole('dialog')
+    expect(panel.querySelector('[data-line-preview-part="talk"]')?.textContent).toContain('お店の名前 営業時間 ペットの名前')
   })
 
   it('行と公開の札（未公開の変更・下書きだけ）が出る', async () => {
@@ -240,7 +248,7 @@ describe('V8 テンプレートの一覧', () => {
     expect(screen.queryByText('0通')).toBeNull()
   })
 
-  // 2026-10-06 オーナー決定：閲覧のみには押せないボタンを置かずに隠す（帯は出す）。
+  // 閲覧のみ権限には押せないボタンを置かずに隠す（閲覧のみの帯は出す）。
   it('サーバの役割が staff なら閲覧のみの帯が出て、選ぶ枠と作るボタンは出さない', async () => {
     role.value = verifiedStaffRole('staff')
     await renderList()
@@ -578,7 +586,7 @@ it.each([false, true])('テンプレートの一覧行に未分類の丸を出�
   } finally { viewport.narrow = false }
 })
 
-it('広い幅の一覧は名前の列に幅を回す（見え方 160・数の2列 96）', async () => {
+it('広い幅の一覧は「LINEでの見え方」の列を置かず、名前の列に幅を回す（数の2列 96）', async () => {
   const { Window } = await import('happy-dom')
   const postcss = (await import('postcss')).default
   await renderList()
@@ -594,10 +602,10 @@ it('広い幅の一覧は名前の列に幅を回す（見え方 160・数の2�
     window.document.head.append(sheet)
     window.document.body.innerHTML = `<table><colgroup>${cols.map(name => `<col class="${name}">`).join('')}</colgroup></table>`
     const widths = [...window.document.querySelectorAll('col')].map(col => window.getComputedStyle(col).width)
-    /* 並び：選択・名前・見え方・公開・使っている所・今月送った数・更新・操作。 */
-    expect(widths[2]).toBe('160px')
+    /* 並び：選択・名前・公開・使っている所・今月送った数・更新・操作。 */
+    expect(widths).toHaveLength(7)
+    expect(widths[3]).toBe('96px')
     expect(widths[4]).toBe('96px')
-    expect(widths[5]).toBe('96px')
   } finally {
     await window.happyDOM.close()
   }

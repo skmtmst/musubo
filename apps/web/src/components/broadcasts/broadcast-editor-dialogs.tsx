@@ -166,7 +166,7 @@ export function renderBroadcastEditorDialogs({ confirmationBlocked, confirmation
         */}
         {concurrentBroadcasts.length > 0 && (
           <Notice tone="warn" className="mt-3">
-            <p className="font-semibold">同じ時刻の前後1時間に別の予約配信があります</p>
+            <p className="text-label font-semibold">同じ時刻の前後1時間に別の予約配信があります</p>
             <ul className="mt-1 list-disc pl-4">
               {concurrentBroadcasts.map((item) => (
                 <li key={item.id}>{formatScheduleTime(item.scheduledAt)}　{item.title}</li>

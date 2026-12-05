@@ -84,3 +84,11 @@ it('closes the first message guide from the close button', async () => {
   fireEvent.click(screen.getByRole('button', { name: '閉じる' }))
   expect(callbacks.onLater).toHaveBeenCalledOnce()
 })
+
+it('ECスタイルではお店のLINEの言葉を保つ', async () => {
+  api.status.mockResolvedValue(state('ready'))
+  render(<GuideFirstMessage {...props()} style="ec" step={6} total={6} />)
+  const dialog = await screen.findByRole('dialog', { name: /最初の1通を受け取る/ })
+  expect(dialog.textContent).toContain('お店のLINE')
+  expect(dialog.textContent).toContain('6/6')
+})

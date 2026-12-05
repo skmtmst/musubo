@@ -7,6 +7,7 @@ import type { MusuboLineResumptionState } from '@/lib/api/features/musubo-line-r
 import type { LineResumeCompleteView } from '@/lib/musubo-line-resumption-types'
 import ListState from '@/components/shared/list-state'
 import Button from '@/components/shared/button'
+import TextLink from '@/components/shared/text-link'
 import Notice from '@/components/shared/notice'
 import { PageHeading } from '@/components/templates/page-frame'
 import StepUpPrompt, { isStepUpRequired, type StepUpRequest } from '@/components/step-up-prompt'
@@ -98,7 +99,7 @@ export function MusuboLineResumptionCardPage() {
   if (!state || cardReady === null) return <MusuboBillingLoadState screen="resume-card" error={loadError} onRetry={runLoad} />
   if (!state.consented) return <ListState kind="error" title="料金の確認が必要です"
     description="再開時の料金が変わったか、未払いが発生しました。料金を読み直してください。"
-    action={<a href={reviewPath}>料金を確認する</a>} />
+    action={<TextLink href={reviewPath}>料金を確認する</TextLink>} />
   const updateCard = async () => {
     const result = await api.hqBilling.cardSetup(undefined, true)
     if (!result.success) throw new Error(result.error)

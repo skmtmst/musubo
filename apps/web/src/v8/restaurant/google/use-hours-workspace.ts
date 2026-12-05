@@ -21,10 +21,11 @@ export function useHoursWorkspace(accountId:string, retainDraft = false) {
  const version=useRef(0),current=useRef(workspace),savedRef=useRef(''),scopeGen=useRef(0),loadGen=useRef(0),prevAccount=useRef(accountId),queue=useRef<Promise<unknown>>(Promise.resolve()),blocked=useRef(false)
  const scope=useRef<string|null>(null)
  const editedHere=useRef(false)
- const load=useCallback(async(force=false)=>{
+ const load=useCallback(async(force=false, onRefreshError?: (message: string) => void)=>{
   const myScope=scopeGen.current,myLoad=++loadGen.current
   const isCurrent=()=>scopeGen.current===myScope&&loadGen.current===myLoad
-  setLoading(true);setError('');setSaveError('');blocked.current=false
+  if (!onRefreshError) setLoading(true)
+  setError('');setSaveError('');blocked.current=false
   try{const profile=await (force ? restaurantGoogleApi.syncProfile(accountId) : restaurantGoogleApi.profile(accountId));const setting=await restaurantGoogleApi.hoursWorkspace(accountId);if(!isCurrent())return
     if(profile.store.lineAccountId!==accountId)throw new Error('選択した店舗の営業時間を読み込めませんでした。')
     const w=structuredClone(setting.data)
@@ -35,7 +36,14 @@ export function useHoursWorkspace(accountId:string, retainDraft = false) {
     if(draft&&restored===w)writeGuideDraft(scope.current,null)
     editedHere.current=false
     setData(profile);setConfig(setting);version.current=setting.version;current.current=restored;setWorkspace(restored);setChanges([]);const serial=JSON.stringify(w);savedRef.current=serial;setSaved(serial)
-  }catch(e){if(isCurrent())setError(errorMessage(e,'営業時間を読み込めませんでした。'))}finally{if(isCurrent())setLoading(false)}
+  } catch (error) {
+   if (!isCurrent()) return
+   const message = errorMessage(error, '営業時間を読み込めませんでした。')
+   if (onRefreshError) onRefreshError(message)
+   else setError(message)
+  } finally {
+   if (isCurrent()) setLoading(false)
+  }
  },[accountId,retainDraft])
  useEffect(()=>{
   const switched=prevAccount.current!==accountId

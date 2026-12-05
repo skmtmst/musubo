@@ -190,7 +190,8 @@ for (const width of [1152, 1440]) for (const role of ['owner', 'viewer']) {
       const rich = page.locator('[data-friend-profile-panel] section[aria-label="リッチメニュー"]')
       const action = rich.getByRole(role === 'owner' ? 'link' : 'button', { name: '変更する', exact: true })
       await action.waitFor()
-      assert.equal(await action.getAttribute('data-variant'), 'text')
+      if (role === 'owner') assert.equal(await action.getAttribute('data-inline'), 'true')
+      else assert.equal(await action.getAttribute('data-variant'), 'text')
       const color = await action.evaluate(el => {
         const probe = document.createElement('span')
         probe.style.color = `var(${el.getAttribute('aria-disabled') === 'true' ? '--color-ink-secondary' : '--color-accent-deep'})`

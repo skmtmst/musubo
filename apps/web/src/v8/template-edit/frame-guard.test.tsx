@@ -69,4 +69,23 @@ describe('吹き出し編集枠のテンプレート同時保存トグル初期�
     fireEvent.click(screen.getByRole('button', { name: 'この吹き出しに入れる' }))
     expect(insert).toHaveBeenLastCalledWith(false)
   })
+
+  it('入力不足と入力充足の両方で「テンプレートとしても保存する」に折り返さないクラスとtitleを保つ', () => {
+    const baseProps = {
+      boardId: 'test',
+      title: 'リッチメッセージを作る',
+      description: '',
+      side: null,
+      onComposerInsert: vi.fn(),
+      children: <p>入力</p>,
+      composerHost: makeHost({ index: 0, canSaveTemplate: true }),
+    }
+    const view = render(<TemplateEditFrame {...baseProps} inputReason="画像を選んでください。" />)
+    for (const reason of ['画像を選んでください。', null]) {
+      view.rerender(<TemplateEditFrame {...baseProps} inputReason={reason} />)
+      const label = screen.getByText('テンプレートとしても保存する')
+      expect(label.getAttribute('title')).toBe('テンプレートとしても保存する')
+      expect(label.closest('span[title="テンプレートとしても保存する"]')?.className).toContain('singleLine')
+    }
+  })
 })

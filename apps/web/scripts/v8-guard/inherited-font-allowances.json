@@ -259,7 +259,7 @@
     "route": "/restaurant-test/google?tab=settings",
     "node": "y3GGTs",
     "tag": "SPAN",
-    "text": "然 渋谷店",
+    "text": "見本 渋谷店",
     "px": "16px",
     "reason": "見出し・名前・プレビュー・指定された強調文字"
   },
@@ -267,7 +267,7 @@
     "route": "/inflow-links/new",
     "node": "KMaMk",
     "tag": "SPAN",
-    "text": "然-NEN-TEST",
+    "text": "見本 アカウント",
     "px": "14px",
     "reason": "見出し・名前・プレビュー・指定された強調文字"
   },
@@ -323,7 +323,7 @@
     "route": "/templates/edit",
     "node": "u5YC6",
     "tag": "SPAN",
-    "text": "然-NEN-TEST",
+    "text": "見本 アカウント",
     "px": "14px",
     "reason": "見出し・名前・プレビュー・指定された強調文字"
   },
@@ -347,7 +347,7 @@
     "route": "/rich-menus/new",
     "node": "JeINq",
     "tag": "SPAN",
-    "text": "然-NEN-TEST",
+    "text": "見本 アカウント",
     "px": "14px",
     "reason": "見出し・名前・プレビュー・指定された強調文字"
   },
@@ -387,7 +387,7 @@
     "route": "/hq",
     "node": "JKjsE",
     "tag": "SPAN",
-    "text": "然",
+    "text": "見",
     "px": "14px",
     "reason": "見出し・名前・プレビュー・指定された強調文字"
   },
@@ -459,7 +459,7 @@
     "route": "/templates/carousel",
     "node": "J60utH",
     "tag": "SPAN",
-    "text": "然-NEN-TEST",
+    "text": "見本 アカウント",
     "px": "14px",
     "reason": "見出し・名前・プレビュー・指定された強調文字"
   },
@@ -507,7 +507,7 @@
     "route": "/webinars/new",
     "node": "j7PP04",
     "tag": "SPAN",
-    "text": "然-NEN-TEST",
+    "text": "見本 アカウント",
     "px": "14px",
     "reason": "見出し・名前・プレビュー・指定された強調文字"
   },
@@ -595,7 +595,7 @@
     "route": "/scenarios/detail?id=scenario-0",
     "node": "PMLkX",
     "tag": "SPAN",
-    "text": "然-NEN-TEST",
+    "text": "見本 アカウント",
     "px": "14px",
     "reason": "見出し・名前・プレビュー・指定された強調文字"
   },
@@ -691,7 +691,7 @@
     "route": "/reminders/edit?id=reminder-new&stage=schedule",
     "node": "T0nis",
     "tag": "SPAN",
-    "text": "然-NEN-TEST",
+    "text": "見本 アカウント",
     "px": "14px",
     "reason": "見出し・名前・プレビュー・指定された強調文字"
   },
@@ -811,7 +811,7 @@
     "route": "/broadcasts/new?step=message",
     "node": "FU2aU",
     "tag": "SPAN",
-    "text": "然-NEN-TEST",
+    "text": "見本 アカウント",
     "px": "14px",
     "reason": "見出し・名前・プレビュー・指定された強調文字"
   },
@@ -835,7 +835,7 @@
     "route": "/templates/questions/new",
     "node": "l87p1J",
     "tag": "SPAN",
-    "text": "然-NEN-TEST",
+    "text": "見本 アカウント",
     "px": "14px",
     "reason": "見出し・名前・プレビュー・指定された強調文字"
   },
@@ -875,7 +875,7 @@
     "route": "/contents/vars/new",
     "node": "p82v9",
     "tag": "SPAN",
-    "text": "然-NEN-TEST",
+    "text": "見本 アカウント",
     "px": "14px",
     "reason": "見出し・名前・プレビュー・指定された強調文字"
   },
@@ -931,7 +931,7 @@
     "route": "/restaurant-test/line-followup",
     "node": "n9vvGx",
     "tag": "SPAN",
-    "text": "然 渋谷店",
+    "text": "見本 渋谷店",
     "px": "14px",
     "reason": "見出し・名前・プレビュー・指定された強調文字"
   },
@@ -955,7 +955,7 @@
     "route": "/settings/sns",
     "node": "y3GGTs",
     "tag": "SPAN",
-    "text": "然 渋谷店",
+    "text": "見本 渋谷店",
     "px": "16px",
     "reason": "見出し・名前・プレビュー・指定された強調文字"
   },
@@ -971,7 +971,7 @@
     "route": "/nen-campaigns/columns/new",
     "node": "yRDwW",
     "tag": "SPAN",
-    "text": "然-NEN-TEST",
+    "text": "見本 アカウント",
     "px": "14px",
     "reason": "見出し・名前・プレビュー・指定された強調文字"
   },
@@ -1035,7 +1035,7 @@
     "route": "/auto-replies/publish",
     "node": "Guoye",
     "tag": "SPAN",
-    "text": "然-NEN-TEST",
+    "text": "見本 アカウント",
     "px": "14px",
     "reason": "見出し・名前・プレビュー・指定された強調文字"
   },
@@ -1059,7 +1059,7 @@
     "route": "/restaurant-test",
     "node": "JKjsE",
     "tag": "SPAN",
-    "text": "然",
+    "text": "見",
     "px": "14px",
     "reason": "見出し・名前・プレビュー・指定された強調文字"
   },
@@ -1355,7 +1355,7 @@
     "route": "/restaurant-test/stores",
     "node": "JKjsE",
     "tag": "SPAN",
-    "text": "然",
+    "text": "見",
     "px": "14px",
     "reason": "見出し・名前・プレビュー・指定された強調文字"
   },
@@ -1363,7 +1363,7 @@
     "route": "/hq/open",
     "node": "JKjsE",
     "tag": "SPAN",
-    "text": "然",
+    "text": "見",
     "px": "14px",
     "reason": "見出し・名前・プレビュー・指定された強調文字"
   },
@@ -1547,7 +1547,7 @@
     "route": "/scenarios/detail?id=scenario-0-paused",
     "node": "ARuZ4",
     "tag": "SPAN",
-    "text": "然-NEN-TEST",
+    "text": "見本 アカウント",
     "px": "14px",
     "reason": "見出し・数・プレビューの意図した表示"
   },
@@ -1555,7 +1555,7 @@
     "route": "/broadcasts/new?step=schedule",
     "node": "FU2aU",
     "tag": "SPAN",
-    "text": "然-NEN-TEST",
+    "text": "見本 アカウント",
     "px": "14px",
     "reason": "見出し・数・プレビューの意図した表示"
   },
@@ -1563,7 +1563,7 @@
     "route": "/broadcasts/new?step=confirm",
     "node": "FU2aU",
     "tag": "SPAN",
-    "text": "然-NEN-TEST",
+    "text": "見本 アカウント",
     "px": "14px",
     "reason": "見出し・数・プレビューの意図した表示"
   },
@@ -1587,7 +1587,7 @@
     "route": "/auto-replies/edit?id=ar-new&step=confirm",
     "node": "XJUqs",
     "tag": "SPAN",
-    "text": "然-NEN-TEST",
+    "text": "見本 アカウント",
     "px": "14px",
     "reason": "見出し・数・プレビューの意図した表示"
   },
@@ -1603,7 +1603,7 @@
     "route": "/auto-replies/edit?id=ar-new&step=priority",
     "node": "Guoye",
     "tag": "SPAN",
-    "text": "然-NEN-TEST",
+    "text": "見本 アカウント",
     "px": "14px",
     "reason": "見出し・数・プレビューの意図した表示"
   },
@@ -1619,7 +1619,7 @@
     "route": "/auto-replies/edit?id=ar-new&step=trigger",
     "node": "A0pDt",
     "tag": "SPAN",
-    "text": "然-NEN-TEST",
+    "text": "見本 アカウント",
     "px": "14px",
     "reason": "見出し・数・プレビューの意図した表示"
   },
@@ -1659,7 +1659,7 @@
     "route": "/friend-add-settings/publish?id=rule-shop",
     "node": "U8Xm3X",
     "tag": "SPAN",
-    "text": "然-NEN-TEST",
+    "text": "見本 アカウント",
     "px": "14px",
     "reason": "見出し・数・プレビューの意図した表示"
   },
@@ -1675,7 +1675,7 @@
     "route": "/friend-add-settings?view=edit&id=rule-autumn&step=message",
     "node": "al47K",
     "tag": "SPAN",
-    "text": "然-NEN-TEST",
+    "text": "見本 アカウント",
     "px": "14px",
     "reason": "見出し・数・プレビューの意図した表示"
   },
@@ -1691,7 +1691,7 @@
     "route": "/rich-menus/edit?id=rmg-1&step=publish",
     "node": "F4gELj",
     "tag": "SPAN",
-    "text": "然-NEN-TEST",
+    "text": "見本 アカウント",
     "px": "14px",
     "reason": "見出し・数・プレビューの意図した表示"
   },
@@ -1707,7 +1707,7 @@
     "route": "/rich-menus/edit?id=rmg-1&step=targeting",
     "node": "OxEMM",
     "tag": "SPAN",
-    "text": "然-NEN-TEST",
+    "text": "見本 アカウント",
     "px": "14px",
     "reason": "見出し・数・プレビューの意図した表示"
   },
@@ -1723,7 +1723,7 @@
     "route": "/rich-menus/new?id=rmg-draft&step=buttons",
     "node": "Z0uO6",
     "tag": "SPAN",
-    "text": "然-NEN-TEST",
+    "text": "見本 アカウント",
     "px": "14px",
     "reason": "見出し・数・プレビューの意図した表示"
   },
@@ -1739,7 +1739,7 @@
     "route": "/scenarios/first-step?id=scenario-0",
     "node": "V6xAo",
     "tag": "SPAN",
-    "text": "然-NEN-TEST",
+    "text": "見本 アカウント",
     "px": "14px",
     "reason": "見出し・数・プレビューの意図した表示"
   },
@@ -1747,7 +1747,7 @@
     "route": "/templates/carousel?visual=1",
     "node": "J60utH",
     "tag": "SPAN",
-    "text": "然-NEN-TEST",
+    "text": "見本 アカウント",
     "px": "14px",
     "reason": "見出し・数・プレビューの意図した表示"
   },
@@ -1763,7 +1763,7 @@
     "route": "/templates/detail?id=template-1",
     "node": "UTbi1",
     "tag": "SPAN",
-    "text": "然-NEN-TEST",
+    "text": "見本 アカウント",
     "px": "14px",
     "reason": "見出し・数・プレビューの意図した表示"
   },
@@ -1771,20 +1771,20 @@
     "route": "/templates/edit?id=template-80",
     "node": "u5YC6",
     "tag": "SPAN",
-    "text": "然-NEN-TEST",
+    "text": "見本 アカウント",
     "px": "14px",
     "reason": "見出し・数・プレビューの意図した表示"
   },
   {
-    "route": "/templates/edit?kind=coupon&visual=1",
+    "route": "/coupons/edit?visual=1",
     "node": "S6FEuB",
     "tag": "SPAN",
-    "text": "然-NEN-TEST",
+    "text": "見本 アカウント",
     "px": "14px",
     "reason": "見出し・数・プレビューの意図した表示"
   },
   {
-    "route": "/templates/edit?kind=coupon&visual=1",
+    "route": "/coupons/edit?visual=1",
     "node": "S6FEuB",
     "tag": "P",
     "text": "20%引き",
@@ -1803,7 +1803,7 @@
     "route": "/templates/edit?kind=rich_message&visual=1",
     "node": "EFV8l",
     "tag": "SPAN",
-    "text": "然-NEN-TEST",
+    "text": "見本 アカウント",
     "px": "14px",
     "reason": "見出し・数・プレビューの意図した表示"
   },

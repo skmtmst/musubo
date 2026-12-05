@@ -345,7 +345,7 @@ function FriendAddList() {
     resetCursor()
   }
   const selectStatus = (next: FriendAddRuleStatus | '') => {
-    // 複製直後だけ先頭に出す。利用者が絞り直したら通常の一覧へ戻す。
+    // 複製直後だけ先頭に出す。利用者が絞り込みを変更したら通常の一覧へ戻す。
     clearHighlight()
     setStatusFilter(next)
     resetCursor()
@@ -644,7 +644,7 @@ function FriendAddList() {
   ]
 
   /* ===== 道具 ===== */
-  /* 閲覧のみの人には、作る・追加・編集・削除の操作を置かない（押せない形でも出さない。オーナー 2026-10-06）。 */
+  /* 閲覧のみの人には、作成・追加・編集・削除の操作を置かず隠す。 */
   const folderCountsReady = Boolean(data) && !loading && !error
   const folderRows = [
     { kind: 'all' as const, id: '', label: 'すべて', count: folderCountsReady ? (data?.total ?? items.length) : null },

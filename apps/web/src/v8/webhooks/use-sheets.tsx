@@ -222,7 +222,7 @@ export function useSheets() {
       if (accountRef.current !== accountId) return
       /*
        * WEB233：同期の失敗は、HTTP 200 のまま data.status / results で返ることがある。
-       * 読み直し（load）は帯の文を消すので、読み直したあとに理由を出す。
+       * 再読み込み（load）は帯の文をクリアするため、再読み込み完了後に理由を出す。
        */
       const problem = res.success ? syncResultProblem(res.data) : res.error
       await load()

@@ -145,7 +145,7 @@ function MusuboLineAdditionPage({ target }: { target?: MusuboLineAdditionTarget 
       footer={<PageFooter actions={<Button href={termination ? '/hq/billing' : '/hq/support'} variant="primary">
         {termination ? '請求の画面を開く' : 'サポートに質問する'}</Button>} />}>
       <Card as="section" layout="vertical" padding="default" gap="normal">
-        <p>{termination ? '追加するには、先に終了の予約を取り消してください。' : 'サポートへご連絡ください。'}</p>
+        <p className="text-body">{termination ? '追加するには、先に終了の予約を取り消してください。' : 'サポートへご連絡ください。'}</p>
       </Card>
     </AdditionFrame>
   }
@@ -226,8 +226,8 @@ function MusuboLineAdditionPage({ target }: { target?: MusuboLineAdditionTarget 
       <Button type="button" variant="text" textTone="accent" onClick={() => setDetailsOpen(true)}>料金の条件を見る</Button>
     </div>
     <Dialog open={detailsOpen} title="料金の条件" onCancel={() => setDetailsOpen(false)}>
-      <p>基本料金と統括の料金は、表示されている請求周期でお支払いいただきます。</p>
-      {pending ? <p>追加の保留期限は{dateTime(pending.expiresAt)}です。</p> : null}
+      <p className="text-body">基本料金と統括の料金は、表示されている請求周期でお支払いいただきます。</p>
+      {pending ? <p className="text-body">追加の保留期限は{dateTime(pending.expiresAt)}です。</p> : null}
     </Dialog>
     {confirm}
   </AdditionFrame>

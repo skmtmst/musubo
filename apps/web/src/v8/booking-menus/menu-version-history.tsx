@@ -51,8 +51,8 @@ export default function MenuVersionHistory({
   const { error: revertError, setError: setRevertError } = useActionError(`${accountId}:${menuId}`)
 
   /*
-   * WEB051：戻すときに送る「いまの版」。開いたときの版（親の値）から始め、
-   * 読み直したら最新の版へ進める。409 のあと古い版のまま送り直して黙って失敗しない。
+   * 復元時に送る期待版番号。開いた時点の版から始め、
+   * 再取得したら最新の版へ更新して 409 後の古い版での再送を防ぐ。
    */
   const [expectedVersion, setExpectedVersion] = useState(currentVersion)
   useEffect(() => { setExpectedVersion(currentVersion) }, [currentVersion])
@@ -60,7 +60,7 @@ export default function MenuVersionHistory({
   const load = useCallback(async () => {
     const sequence = ++loadSequence.current
     setLoadState('loading')
-    // WEB051：競合の知らせは読み直しで消さない。
+    // 競合の知らせは再読み込み時に消さず残す。
     try {
       const response = await bookingApi.listMenuVersions(accountId, menuId)
       if (sequence !== loadSequence.current) return
