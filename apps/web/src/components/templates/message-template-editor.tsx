@@ -108,7 +108,7 @@ export function TemplatePreviewMessage({ preview }: { preview: TemplatePreviewRe
       <p className="text-ink rounded-card bg-canvas px-4 py-3 text-sm leading-6 whitespace-pre-wrap">{preview.content || '（本文がまだありません）'}</p>
       {preview.unresolved.length > 0 && (
         <div role="alert" className="mt-2 rounded-control bg-canvas px-3 py-2 text-xs text-danger">
-          <p className="font-semibold">値を確認できない差し込みがあります</p>
+          <p className="text-xs font-semibold">値を確認できない差し込みがあります</p>
           <ul className="mt-1 list-disc pl-4">{preview.unresolved.map((name) => <li key={name}>{`{{${name}}}`}</li>)}</ul>
         </div>
       )}
@@ -244,7 +244,7 @@ export function MessageTemplateEditor({
           <div className="flex items-center justify-between gap-3"><p className="text-ink text-sm font-semibold">本文に入れたURLの扱い</p><span className="text-ink-faint text-xs font-semibold">短縮して、クリックを数える</span></div>
           <div className="border-hairline mt-3 overflow-hidden rounded-control border text-xs">
             <div className="bg-canvas-sunken grid grid-cols-3 gap-3 px-3 py-2 font-semibold text-ink-secondary"><span>本文の中のURL</span><span>リンク名（計測に出る名前）</span><span>流入リンクにする</span></div>
-            {messageUrls.length === 0 ? <p className="text-ink-faint px-3 py-3">本文にURLはありません。</p> : messageUrls.map((url) => <div key={url} className="grid grid-cols-3 gap-3 px-3 py-3 text-ink"><span className="truncate" title={url}>{url}</span><span className="text-ink-faint">配信時に自動作成</span><span className="text-ink-faint">配信時に自動発行</span></div>)}
+            {messageUrls.length === 0 ? <p className="text-xs text-ink-faint px-3 py-3">本文にURLはありません。</p> : messageUrls.map((url) => <div key={url} className="grid grid-cols-3 gap-3 px-3 py-3 text-ink"><span className="truncate" title={url}>{url}</span><span className="text-ink-faint">配信時に自動作成</span><span className="text-ink-faint">配信時に自動発行</span></div>)}
           </div>
         </section>
         <section className="border-hairline rounded-card border p-4"><p className="text-ink text-sm font-semibold">送信時のアイコン・表示名</p><p className="text-ink-faint mt-1 text-xs leading-relaxed">公式アイコンと表示名で送信します。担当者名義で送ることはできません。</p></section>

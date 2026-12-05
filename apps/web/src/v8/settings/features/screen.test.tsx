@@ -415,3 +415,26 @@ it.each(['owner', 'viewer'])('変更できない機能の並替案内は %s の�
   expect(main.textContent).toContain('消せません')
   expect(main.textContent?.includes('並びだけ変えられる')).toBe(role === 'owner')
 })
+
+it('開いた区分のカードは既定の余白を保ち、畳んだ組だけ上下余白を外す印を付ける', async () => {
+  fixture.role = 'owner'
+  await act(async () => { root.render(<FeatureSettingsScreen />) })
+  await flush()
+  const cards = [...host.querySelectorAll<HTMLElement>('[data-design="機能の一覧"] > [data-design-part="card"]')]
+  expect(cards.length).toBeGreaterThan(2)
+  for (const card of cards) {
+    expect(card.getAttribute('data-card-padding')).toBe('none')
+    const expanded = card.querySelector('button[aria-expanded]')?.getAttribute('aria-expanded') === 'true'
+    expect(card.hasAttribute('data-card-collapsed')).toBe(!expanded)
+  }
+  const delivery = within(host).getByRole('region', { name: '配信' })
+  expect(delivery.querySelector('ul')).not.toBeNull()
+  expect(delivery.hasAttribute('data-card-collapsed')).toBe(false)
+  await act(async () => { fireEvent.click(within(delivery).getByRole('button', { name: '配信を畳む' })) })
+  expect(delivery.querySelector('ul')).toBeNull()
+  expect(delivery.children).toHaveLength(1)
+  expect(delivery.hasAttribute('data-card-collapsed')).toBe(true)
+  await act(async () => { fireEvent.click(within(delivery).getByRole('button', { name: '配信を開く' })) })
+  expect(delivery.querySelector('ul')).not.toBeNull()
+  expect(delivery.hasAttribute('data-card-collapsed')).toBe(false)
+})

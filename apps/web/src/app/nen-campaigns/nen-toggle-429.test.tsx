@@ -24,7 +24,7 @@ const net = vi.hoisted(() => ({
 }))
 
 const SETTING = {
-  campaignKey: 'birthday',
+  campaignKey: 'birthday_coupon',
   label: 'お誕生日配信',
   category: 'birthday' as const,
   triggerEvent: null,
@@ -175,14 +175,14 @@ it('自動配信の表で内容・状態・操作を確認できる', async () =
   for (const name of ['配信', 'きっかけ', '対象', '注文', '状態']) expect(headers).toContain(name)
   expect(headers.some(name => name?.includes('送信'))).toBe(true)
   expect(headers).not.toContain('開封')
-  const active = table.querySelector('[data-row-id="birthday"]')!
+  const active = table.querySelector('[data-row-id="birthday_coupon"]')!
   const stopped = table.querySelector('[data-row-id="arrival_check"]')!
   expect(active.textContent).toContain('有効')
-  expect(active.textContent).toContain('ペットを登録した会員')
+  expect(active.textContent).toContain('誕生日を登録したペットの飼い主')
   expect(stopped.textContent).toContain('発送から3日後 09:00')
   expect(stopped.textContent).toContain('注文した会員')
   expect(stopped.textContent).toContain('停止中')
-  expect(active.querySelector('a')?.getAttribute('href')).toBe('/nen-campaigns/edit?key=birthday')
+  expect(active.querySelector('a')?.getAttribute('href')).toBe('/nen-campaigns/edit?key=birthday_coupon')
   expect(container.textContent).toContain('自動配信は開封を取れません')
   await act(async () => { openRowMenu().click() })
   expect(findButtonByLabel('配信の文面を見る')).toBeTruthy()
@@ -211,7 +211,7 @@ describe('M501 停止・再開の混雑時の案内', () => {
     await act(async () => { confirm!.click() })
     await flush()
 
-    expect(net.calls).toHaveBeenCalledWith('account-1', 'birthday', false, SETTING.updatedAt)
+    expect(net.calls).toHaveBeenCalledWith('account-1', 'birthday_coupon', false, SETTING.updatedAt)
     // 待って再試行する案内。汎用の「切り替えられませんでした」だけではない。
     expect(container.textContent).toContain('少し待ってから')
     expect(container.textContent).toContain('もう一度お試しください')

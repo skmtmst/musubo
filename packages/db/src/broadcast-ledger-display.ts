@@ -13,6 +13,7 @@ export type BroadcastDisplayStatus =
   | 'preparing'
   | 'sending'
   | 'sent'
+  | 'needs_confirmation'
   | 'partial_failed'
   | 'failed'
   | 'stopped'
@@ -25,6 +26,7 @@ export const BROADCAST_DISPLAY_STATUS_LABELS: Record<BroadcastDisplayStatus, str
   preparing: '送信準備',
   sending: '送信中',
   sent: '送信済み',
+  needs_confirmation: '確認が必要',
   partial_failed: '一部失敗',
   failed: '失敗',
   stopped: '停止',
@@ -155,8 +157,10 @@ export function deriveBroadcastDisplayStatus(input: BroadcastDisplayStatusInput)
     case 'sending':
       return input.ledgerRows > 0 ? 'sending' : 'preparing';
     case 'sent': {
+      // 結果不明（unknown）が1件でもある配信は、届いている可能性があるため
+      // 「送信済み」とも「失敗」とも言い切らず「確認が必要」へ分ける。
+      if (input.unknown > 0) return 'needs_confirmation';
       if (input.failed > 0) return input.sent > 0 ? 'partial_failed' : 'failed';
-      if (input.sent === 0 && input.unknown > 0) return 'failed';
       return 'sent';
     }
     default:

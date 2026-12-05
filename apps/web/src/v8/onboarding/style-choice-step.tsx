@@ -13,7 +13,7 @@ import { PREPARING_WORD } from '@/components/shared/preparing-dialog'
 import StyleDemoPages from './style-demo-pages'
 import StyleChooseAction from './style-choose-action'
 import StyleChoiceVideo from './style-choice-video'
-import { STYLE_EXPERIENCE_SCRIPT, StyleExperiencePlayer } from './style-experience-player'
+import { STYLE_EXPERIENCE_SCRIPT } from './style-experience-player'
 import styles from './style-choice-step.module.css'
 
 /*
@@ -53,16 +53,15 @@ export function initialViewingStyle(saved: { style: AccountStyle; styleSelected:
 
 export type StyleChoiceStepProps = {
   accountName?: string
+  accountLabel?: string
   viewing: AccountStyle
   onView: (style: AccountStyle) => void
   chosen: AccountStyle | null
   onChoose: (style: AccountStyle) => void
   disabled?: boolean
-  variant?: 'minimal' | 'full'
   switcher?: 'inline' | 'external'
   detail?: boolean
   onDetailChange?: (detail: boolean) => void
-  videoPreview?: boolean
   demoPage?: number
   onDemoPage?: (page: number) => void
   /** 選べるスタイル。渡さないときは全部選べる。 */
@@ -99,7 +98,7 @@ export function StyleChoiceSwitcher({ viewing, onView, chosen, disabled = false,
   </div>
 }
 
-export default function StyleChoiceStep({ accountName, viewing, onView, chosen, onChoose, disabled = false, variant = 'minimal', switcher = 'inline', detail: controlledDetail, onDetailChange, demoPage, onDemoPage, videoPreview = false, choosable, current = null }: StyleChoiceStepProps) {
+export default function StyleChoiceStep({ accountName, accountLabel, viewing, onView, chosen, onChoose, disabled = false, switcher = 'inline', detail: controlledDetail, onDetailChange, demoPage, onDemoPage, choosable, current = null }: StyleChoiceStepProps) {
   const script = STYLE_EXPERIENCE_SCRIPT
   const viewed = script.styles[viewing]
   const notReady = choosable ? !choosable.includes(viewing) : false
@@ -113,6 +112,13 @@ export default function StyleChoiceStep({ accountName, viewing, onView, chosen, 
   const openRef = useRef<HTMLButtonElement>(null)
   const restoreFocus = useRef(false)
   const rootRef = useRef<HTMLDivElement>(null)
+  const previousViewing = useRef(viewing)
+  useEffect(() => {
+    if (previousViewing.current === viewing) return
+    previousViewing.current = viewing
+    const scrollBody = rootRef.current?.closest<HTMLElement>('[data-window-body]')
+    if (scrollBody) scrollBody.scrollTop = 0
+  }, [viewing])
   const previousDetail = useRef(detail)
   useEffect(() => {
     if (previousDetail.current === detail) return
@@ -128,22 +134,26 @@ export default function StyleChoiceStep({ accountName, viewing, onView, chosen, 
   return (
     <div ref={rootRef} className={styles.root}>
       {switcher === 'inline' ? <div className={styles.demoSwitcher}><StyleChoiceSwitcher viewing={viewing} onView={onView} chosen={chosen} disabled={disabled} choosable={choosable} /></div> : null}
-      {detail ? <StyleDemoPages accountName={accountName} viewing={viewing} page={page} onPage={setPage} chosen={chosen} onChoose={onChoose} disabled={disabled} /> : <>
-      <section className={styles.can} aria-labelledby={STYLE_CHOICE_START_ID}>
-        <div className={styles.canHead}>
-          <h3 id={STYLE_CHOICE_START_ID} tabIndex={-1} className={styles.canTitle}>{`${viewed.label}でできること`}</h3>
-          {current === viewing ? <StatusBadge tone="info" dot>今のスタイル</StatusBadge> : null}
-          {notReady ? <StatusBadge tone="neutral" dot>{PREPARING_WORD}</StatusBadge> : null}
+      {detail ? <StyleDemoPages accountName={accountName} accountLabel={accountLabel} viewing={viewing} page={page} onPage={setPage} chosen={chosen} onChoose={onChoose} disabled={disabled} /> : <>
+      <div className={styles.showcase} data-style-choice-showcase>
+        <section className={styles.can} aria-labelledby={STYLE_CHOICE_START_ID}>
+          <div className={styles.canHead}>
+            <h3 id={STYLE_CHOICE_START_ID} tabIndex={-1} className={styles.canTitle}>{`${viewed.label}でできること`}</h3>
+            {current === viewing ? <StatusBadge tone="info" dot>今のスタイル</StatusBadge> : null}
+            {notReady ? <StatusBadge tone="neutral" dot>{PREPARING_WORD}</StatusBadge> : null}
+          </div>
+          <ul className={styles.canList}>
+            {viewed.can.map((item) => <li key={item.text} className={styles.canItem}><Check aria-hidden="true" className={styles.canIcon} />{item.text}</li>)}
+          </ul>
+        </section>
+        <Card surface="muted" layout="block" contentPadding="var(--polish-space-card)" className={styles.frame} aria-label="見本">
+          <StyleChoiceVideo key={viewing} style={viewing} accountName={accountName} accountLabel={accountLabel} />
+        </Card>
+        <div className={styles.actions}>
+          <DialogActions align="center" layout="inline" padding="none" note={styleNotReadyNote(notReady)}><StyleChooseAction viewing={viewing} chosen={chosen} onChoose={onChoose} disabled={disabled} unavailableReason={notReady ? STYLE_NOT_READY_REASON : null} reasonId={STYLE_NOT_READY_REASON_ID} />
+          <Button ref={openRef} onClick={() => { setPage(0); setDetail(true) }} disabled={disabled}>詳しく見る</Button></DialogActions>
         </div>
-        <ul className={styles.canList}>
-          {viewed.can.map((item) => <li key={item.text} className={styles.canItem}><Check aria-hidden="true" className={styles.canIcon} />{item.text}</li>)}
-        </ul>
-      </section>
-      <Card surface="muted" layout="block" contentPadding="var(--polish-space-card)" className={styles.frame} aria-label="見本">
-        {videoPreview ? <StyleChoiceVideo key={viewing} style={viewing} accountName={accountName} fallback={<StyleExperiencePlayer accountName={accountName?.trim() || "店名未取得"} script={script} style={viewing} switcher="external" variant={variant} data="sample" />} /> : <StyleExperiencePlayer accountName={accountName?.trim() || "店名未取得"} script={script} style={viewing} switcher="external" variant={variant} data="sample" />}
-      </Card>
-      <DialogActions align="center" layout="inline" padding="none" note={styleNotReadyNote(notReady)}><StyleChooseAction viewing={viewing} chosen={chosen} onChoose={onChoose} disabled={disabled} unavailableReason={notReady ? STYLE_NOT_READY_REASON : null} reasonId={STYLE_NOT_READY_REASON_ID} />
-      <Button ref={openRef} onClick={() => { setPage(0); setDetail(true) }} disabled={disabled}>詳しく見る</Button></DialogActions>
+      </div>
       </>}
     </div>
   )

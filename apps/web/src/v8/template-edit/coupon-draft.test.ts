@@ -3,12 +3,35 @@ import { couponDraftPayload, couponDraftProblems, initialCouponDraft } from './c
 import { defaultCouponInstructions } from '@line-crm/shared'
 
 describe('クーポン編集の保存値', () => {
-  it('新規は種類の表示なしで、割引を選んだ場合だけ金額が必要', () => {
+  it('新規は割引・円引きで始まり、金額が入るまで公開できない。無料・プレゼント・その他は金額が要らない', () => {
     const draft = initialCouponDraft()
+    expect(draft).toMatchObject({ couponType: 'discount', mode: 'amount', cashbackMode: 'amount' })
+    expect(couponDraftProblems(draft).benefit).toBeTruthy()
+    expect(couponDraftPayload({ ...draft, amount: '500' })).toMatchObject({ couponType: 'discount', discount: { mode: 'amount', amountYen: 500 } })
+    expect(couponDraftPayload({ ...draft, amount: '500' })).not.toHaveProperty('cashback')
+    for (const couponType of ['free', 'present', 'other'] as const) {
+      expect(couponDraftProblems({ ...draft, couponType }).benefit).toBeNull()
+      expect(couponDraftPayload({ ...draft, couponType, amount: '500' })).toMatchObject({ couponType, discount: { mode: 'none' } })
+    }
+  })
+  it.each([
+    [{ cashbackMode: 'amount' as const, cashbackAmount: '1000' }, { mode: 'amount', amountYen: 1000 }, false],
+    [{ cashbackMode: 'percent' as const, cashbackPercent: '100' }, { mode: 'percent', percent: 100 }, false],
+    [{ cashbackMode: 'none' as const, cashbackAmount: '1000' }, { mode: 'none' }, false],
+    [{ cashbackMode: 'amount' as const, cashbackAmount: '0' }, { mode: 'amount', amountYen: 0 }, true],
+    [{ cashbackMode: 'percent' as const, cashbackPercent: '101' }, { mode: 'percent', percent: 101 }, true],
+    [{ cashbackMode: 'amount' as const }, { mode: 'amount', amountYen: NaN }, true],
+  ])('キャッシュバックは選んでいる行だけを保存し、範囲は保存と同じ基準: %j', (patch, cashback, invalid) => {
+    const draft = { ...initialCouponDraft(), couponType: 'cashback' as const, amount: '500', ...patch }
+    expect(couponDraftPayload(draft)).toMatchObject({ couponType: 'cashback', discount: { mode: 'none' }, cashback })
+    expect(Boolean(couponDraftProblems(draft).benefit)).toBe(invalid)
+  })
+  it('以前の「種類の表示なし」は札なしのまま開き、保存できる', () => {
+    const old = { couponType: 'none', discount: { mode: 'none' }, instructions: '案内' }
+    const draft = initialCouponDraft(old)
     expect(draft.couponType).toBe('none')
-    expect(couponDraftProblems(draft).benefit).toBeNull()
-    expect(couponDraftPayload(draft)).toMatchObject({ couponType: 'none', discount: { mode: 'none' } })
-    expect(couponDraftProblems({ ...draft, couponType: 'discount' }).benefit).toBeTruthy()
+    expect(couponDraftProblems({ ...draft, conditions: '平日のみ' }, old).benefit).toBeNull()
+    expect(couponDraftPayload({ ...draft, conditions: '平日のみ' }, old)).toMatchObject({ couponType: 'none', discount: { mode: 'none' } })
   })
   it('旧データを開いただけでは種類・割引・ガイドを補完しない', () => {
     const old = { description: 'あ'.repeat(600), title: 'あ'.repeat(61), maxUsesPerFriend: 3, useActions: [{ type: 'tag_add', tagId: 'tag-1' }], imageMediaId: 'media-1' }

@@ -1,7 +1,16 @@
 import { assertLimitedAudienceNames, LimitedBroadcastError, storedDeliveryLimit, limitedDeliveryPlan, optionsWithDeliveryConfirmation } from '../features/broadcasts/broadcast-delivery-limit/index.js';
+import { isReservationPinnedSnapshot, RELEASE_RESERVATION_PIN_SQL } from '../services/common-var-snapshot.js';
 import { scopeSegmentQuery, scopedFriendIds } from '../services/segment-query-scope.js';
 import { getVisibleLineAccountScope } from '../services/account-access.js';
-import { BROADCAST_DEFINITION_GUARD_SQL, broadcastDefinitionGuardArgs } from '../features/broadcasts/index.js';
+import {
+  BROADCAST_DEFINITION_GUARD_SQL,
+  BroadcastCommonVarResolutionError,
+  broadcastDefinitionGuardArgs,
+  isCommonVarGuardError,
+  reservationCommonVarPin,
+  reservationPinConflictErrorBody,
+  reservationPinErrorBody,
+} from '../features/broadcasts/index.js';
 import { logger } from '@line-crm/shared/server';
 import { simulationContext, scheduleSimulation, processBroadcastSimulation, simulationPreview } from '../features/broadcasts/broadcast-simulation/index.js';
 import { maybeStartAb, maybeReplayAbStart } from './broadcast-ab.js';
@@ -128,7 +137,26 @@ export const post__api_broadcasts_id_send_2 = async (c: Context<Env, "/api/broad
       const shifted=await broadcastQuietHoursShift(c.env.DB,existing.line_account_id,at),scheduled=shifted??(sendBody.scheduledAt as string|undefined);
       if(scheduled){
         const scheduledOptions=approvedLimitCount===undefined?existing.message_options_json:optionsWithDeliveryConfirmation(existing,approvedLimitCount,(existing.lock_version??1)+1);
-        const result=await c.env.DB.prepare("UPDATE broadcasts SET status='scheduled',scheduled_at=?,message_options_json=?,lock_version=lock_version+1 WHERE id=? AND status='draft' AND lock_version=? AND COALESCE(approval_status,'none')=?").bind(scheduled,scheduledOptions,id,sendBody.expectedVersion,broadcastDefinitionGuardArgs(existing)[1]).run();
+        // 共通情報の版は予約したときに固定する。送り始めた試行の固定が残っていれば、それを使い続ける。
+        const canRepin = !existing.common_var_snapshot || isReservationPinnedSnapshot(existing.common_var_snapshot);
+        let pin: Awaited<ReturnType<typeof reservationCommonVarPin>> = null;
+        if(canRepin){
+          try { pin=await reservationCommonVarPin(c.env.DB,{...existing,message_options_json:scheduledOptions??null},scheduled); }
+          catch(pinError){ if(pinError instanceof BroadcastCommonVarResolutionError)return c.json(reservationPinErrorBody(pinError),409); throw pinError; }
+        }
+        const pinSql = pin
+          ? ',common_var_snapshot=?,common_var_snapshot_at=?'
+          : canRepin
+            ? ',common_var_snapshot=NULL,common_var_snapshot_at=NULL'
+            : '';
+        const schedule=c.env.DB.prepare(`UPDATE broadcasts SET status='scheduled',scheduled_at=?,message_options_json=?,lock_version=lock_version+1${pinSql} WHERE id=? AND status='draft' AND lock_version=? AND COALESCE(approval_status,'none')=?`).bind(scheduled,scheduledOptions,...(pin?[pin.snapshot,pin.executionAt]:[]),id,sendBody.expectedVersion,broadcastDefinitionGuardArgs(existing)[1]);
+        let result: D1Result;
+        try {
+          result=pin?(await c.env.DB.batch([pin.guard,schedule]))[1]:await schedule.run();
+        } catch(scheduleError) {
+          if(pin&&isCommonVarGuardError(scheduleError))return c.json(reservationPinConflictErrorBody(),409);
+          throw scheduleError;
+        }
         if(!result.meta.changes)return c.json({success:false,error:'version_conflict'},409);
         return c.json({success:true,data:{scheduled:true,scheduledAt:scheduled,quietHoursShiftTo:shifted}});
       }
@@ -226,7 +254,7 @@ export const post__api_broadcasts_id_send_2 = async (c: Context<Env, "/api/broad
     const total = Number(audience?.total ?? 0);
     const lockResult = await c.env.DB.prepare(
       `UPDATE broadcasts
-            SET status = 'sending', batch_offset = 0, total_count = ?
+            SET status = 'sending', batch_offset = 0, total_count = ?, ${RELEASE_RESERVATION_PIN_SQL}
           WHERE id = ? AND status IN ('draft','scheduled') ${BROADCAST_DEFINITION_GUARD_SQL}`,
     ).bind(total, id, ...broadcastDefinitionGuardArgs(existing)).run();
     if (!lockResult.meta.changes) {
@@ -300,7 +328,7 @@ export const post__api_broadcasts_id_send_2 = async (c: Context<Env, "/api/broad
       : { operator: 'AND', rules: [{ type: 'is_following', value: true }] };
     const lockResult = await c.env.DB.prepare(
       `UPDATE broadcasts
-            SET status = 'sending', batch_offset = 0, total_count = ?, segment_conditions = ?
+            SET status = 'sending', batch_offset = 0, total_count = ?, segment_conditions = ?, ${RELEASE_RESERVATION_PIN_SQL}
           WHERE id = ? AND status IN ('draft','scheduled') ${BROADCAST_DEFINITION_GUARD_SQL}`,
     ).bind(total, JSON.stringify(conditions), id, ...broadcastDefinitionGuardArgs(existing)).run();
     if (!lockResult.meta.changes) {
@@ -362,7 +390,7 @@ export const post__api_broadcasts_id_send_2 = async (c: Context<Env, "/api/broad
     }
 
     const lockResult = await c.env.DB.prepare(
-      `UPDATE broadcasts SET status = 'sending', batch_offset = 0, total_count = ? WHERE id = ? AND status IN ('draft','scheduled') ${BROADCAST_DEFINITION_GUARD_SQL}`
+      `UPDATE broadcasts SET status = 'sending', batch_offset = 0, total_count = ?, ${RELEASE_RESERVATION_PIN_SQL} WHERE id = ? AND status IN ('draft','scheduled') ${BROADCAST_DEFINITION_GUARD_SQL}`
     ).bind(projectedTotal, id, ...broadcastDefinitionGuardArgs(existing)).run();
     if (!lockResult.meta.changes) {
       return c.json({ success: false, error: 'Broadcast is already sent or sending' }, 409);
@@ -408,7 +436,7 @@ export const post__api_broadcasts_id_send_2 = async (c: Context<Env, "/api/broad
       // Atomic lock: status='draft'|'scheduled' のときだけ status='sending' に遷移
       const tagMarker = JSON.stringify({ operator: 'AND', rules: [{ type: 'tag_exists', value: existing.target_tag_id }] });
       const lockResult = await c.env.DB.prepare(
-        `UPDATE broadcasts SET status = 'sending', batch_offset = 0, segment_conditions = ? WHERE id = ? AND status IN ('draft','scheduled') ${BROADCAST_DEFINITION_GUARD_SQL}`
+        `UPDATE broadcasts SET status = 'sending', batch_offset = 0, segment_conditions = ?, ${RELEASE_RESERVATION_PIN_SQL} WHERE id = ? AND status IN ('draft','scheduled') ${BROADCAST_DEFINITION_GUARD_SQL}`
       ).bind(tagMarker, id, ...broadcastDefinitionGuardArgs(existing)).run();
       if (!lockResult.meta.changes) {
         return c.json({ success: false, error: 'Broadcast is already sent or sending' }, 409);
@@ -472,13 +500,13 @@ export const post__api_broadcasts_id_send_2 = async (c: Context<Env, "/api/broad
   // 一意に確定する (rollback 時の status 復元に使用)。
   let claimedStatus: 'draft' | 'scheduled' | null = null;
   const draftClaim = await c.env.DB.prepare(
-    `UPDATE broadcasts SET status = 'sending', message_options_json = ? WHERE id = ? AND status = 'draft' ${BROADCAST_DEFINITION_GUARD_SQL}`
+    `UPDATE broadcasts SET status = 'sending', message_options_json = ?, ${RELEASE_RESERVATION_PIN_SQL} WHERE id = ? AND status = 'draft' ${BROADCAST_DEFINITION_GUARD_SQL}`
   ).bind(confirmedOptions ?? existing.message_options_json ?? null, id, ...broadcastDefinitionGuardArgs(existing)).run();
   if (draftClaim.meta.changes) {
     claimedStatus = 'draft';
   } else {
     const schedClaim = await c.env.DB.prepare(
-      `UPDATE broadcasts SET status = 'sending', message_options_json = ? WHERE id = ? AND status = 'scheduled' ${BROADCAST_DEFINITION_GUARD_SQL}`
+      `UPDATE broadcasts SET status = 'sending', message_options_json = ?, ${RELEASE_RESERVATION_PIN_SQL} WHERE id = ? AND status = 'scheduled' ${BROADCAST_DEFINITION_GUARD_SQL}`
     ).bind(confirmedOptions ?? existing.message_options_json ?? null, id, ...broadcastDefinitionGuardArgs(existing)).run();
     if (schedClaim.meta.changes) {
       claimedStatus = 'scheduled';
@@ -492,12 +520,27 @@ export const post__api_broadcasts_id_send_2 = async (c: Context<Env, "/api/broad
   // processBroadcastSend は内部の try/catch で multicast 失敗を 'draft' に戻すが、
   // 冒頭 (updateBroadcastStatus / getBroadcastById / autoTrackContent / buildMessage) で
   // 失敗した場合は内部 catch の対象外。lock を外側で必ず rollback する。
+  // ただし停止や別更新が先に入った場合は上書きせず、現在の状態を優先する。
+  const claimedLockVersion = existing.lock_version ?? 1;
   try {
     await processBroadcastSend(c.env.DB, lineClient, id, c.env.WORKER_URL, quotaCheck.recipientLimitCount === undefined ? undefined : {recipientLimitCount:quotaCheck.recipientLimitCount});
   } catch (err) {
-    await c.env.DB.prepare(
-      `UPDATE broadcasts SET status = ? WHERE id = ? AND status = 'sending'`
-    ).bind(claimedStatus, id).run();
+    if (claimedStatus === 'scheduled') {
+      await c.env.DB.prepare(
+        `UPDATE broadcasts
+            SET status = 'scheduled', common_var_snapshot = ?, common_var_snapshot_at = ?
+          WHERE id = ? AND status = 'sending' AND stopped_at IS NULL AND scheduled_at IS NOT NULL AND lock_version = ?`,
+      ).bind(existing.common_var_snapshot ?? null, existing.common_var_snapshot_at ?? null, id, claimedLockVersion).run();
+    } else {
+      const clearUnstartedPin = !existing.common_var_snapshot || isReservationPinnedSnapshot(existing.common_var_snapshot) ? 1 : 0;
+      await c.env.DB.prepare(
+        `UPDATE broadcasts
+            SET status = 'draft',
+                common_var_snapshot = CASE WHEN ? THEN NULL ELSE common_var_snapshot END,
+                common_var_snapshot_at = CASE WHEN ? THEN NULL ELSE common_var_snapshot_at END
+          WHERE id = ? AND status = 'sending' AND stopped_at IS NULL AND lock_version = ?`,
+      ).bind(clearUnstartedPin, clearUnstartedPin, id, claimedLockVersion).run();
+    }
     throw err;
   }
 
@@ -626,7 +669,7 @@ export const post__api_broadcasts_id_send_segment_3 = async (c: Context<Env, "/a
 
   // Atomic lock: status='draft'|'scheduled' のときだけ status='sending' に遷移
   const lockResult = await c.env.DB.prepare(
-    `UPDATE broadcasts SET status = 'sending', batch_offset = 0, target_type = 'segment', segment_conditions = ?, approval_status = CASE WHEN ? THEN 'none' ELSE approval_status END, lock_version = lock_version + ? WHERE id = ? AND status IN ('draft','scheduled') ${BROADCAST_DEFINITION_GUARD_SQL}`
+    `UPDATE broadcasts SET status = 'sending', batch_offset = 0, target_type = 'segment', segment_conditions = ?, ${RELEASE_RESERVATION_PIN_SQL}, approval_status = CASE WHEN ? THEN 'none' ELSE approval_status END, lock_version = lock_version + ? WHERE id = ? AND status IN ('draft','scheduled') ${BROADCAST_DEFINITION_GUARD_SQL}`
   ).bind(JSON.stringify(body.conditions), segmentAudienceChanged ? 1 : 0, segmentAudienceChanged ? 1 : 0, id, ...broadcastDefinitionGuardArgs(existing)).run();
   if (!lockResult.meta.changes) {
     return c.json({ success: false, error: 'Broadcast is already sent or sending' }, 409);

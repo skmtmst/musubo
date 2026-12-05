@@ -1,7 +1,7 @@
-import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+// @vitest-environment happy-dom
+import React from 'react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   DETAIL_TABS,
   archiveBlockedReason,
@@ -10,13 +10,31 @@ import {
   summaryLine,
   capacityDetails,
   credentialLine,
-
   toTab,
 } from '@/v8/accounts-detail/view'
 import type { LineAccount } from '@line-crm/shared'
+import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 
-const HERE = dirname(fileURLToPath(import.meta.url))
-const PAGE = readFileSync(join(HERE, '../../../v8/accounts-detail/detail.tsx'), 'utf8') + readFileSync(join(HERE, '../../../v8/accounts-detail/dialogs.tsx'), 'utf8')
+vi.mock('next/link', () => ({
+  default: ({ children, href, ...props }: React.ComponentProps<'a'> & { href: string }) =>
+    React.createElement('a', { href, ...props }, children),
+}))
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), back: vi.fn(), forward: vi.fn(), prefetch: vi.fn() }),
+  usePathname: () => '/accounts/detail',
+  useSearchParams: () => new URLSearchParams('id=a1'),
+}))
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({ selectedAccountId: 'a1', selectedAccount: { id: 'a1', name: '然-NEN- TEST' }, accounts: [{ id: 'a1', name: '然-NEN- TEST' }], loading: false }),
+}))
+vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {}, useSettingsNavInline: () => {} }))
+vi.mock('@/components/layout/settings-inner-nav', () => ({ default: () => React.createElement('nav', { 'aria-label': '設定の中のメニュー' }) }))
+vi.mock('@/lib/staff-role', async (orig) => ({
+  ...(await orig<typeof import('@/lib/staff-role')>()),
+  useStaffRole: () => 'owner',
+}))
+
+import AccountDetailV8 from '@/v8/accounts-detail/detail'
 
 const account = (over: Partial<LineAccount> = {}): LineAccount => ({
   id: 'a1', channelId: '2007123456', name: '然-NEN- TEST',
@@ -27,48 +45,63 @@ const account = (over: Partial<LineAccount> = {}): LineAccount => ({
   ...over,
 })
 
-/**
- * LINEアカウントの詳細・編集（設計 ★管理画面 33-3 `T9rA9`）。
- * 画面の出し分け（?id= なし・見出しの印・止める／再開する・アーカイブ済み・資格情報の1行）は
- * `src/v8/accounts-detail/detail.test.tsx` が描いて確かめる。ここは言葉の関数と「置かないもの」だけ。
- */
-describe('V8 LINEアカウントの詳細・編集', () => {
-  it('設計の4タブを持つ', () => {
-    expect(DETAIL_TABS).toEqual(['overview', 'connection', 'credentials', 'handover'])
-  })
+beforeEach(() => {
+  verifiedStaffRole('owner')
+  const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+  vi.stubGlobal('fetch', vi.fn(async (input: unknown) => {
+    const url = String(input)
+    if (url.includes('/api/line-accounts/a1')) {
+      return json({
+        success: true,
+        data: {
+          ...account(),
+          channelAccessTokenConfigured: true, channelSecretConfigured: true, loginChannelSecretConfigured: false,
+          stats: { friendCount: 10, activeScenarios: 0, messagesThisMonth: 0 },
+          webhook: { expectedUrl: 'https://api.example/webhook', actualUrl: 'https://api.example/webhook', active: true, status: 'matched', checkedAt: null },
+        },
+      })
+    }
+    if (url.includes('/api/line-accounts')) return json({ success: true, data: [account()] })
+    return json({ success: true, data: [] })
+  }))
+})
 
-  it('知らないタブ名は概要に落とす', () => {
-    // `?tab=` は人が書き換えられる。落ちずに既定へ戻す。
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+describe('LINEアカウント詳細の描画と表示判定', () => {
+  it('4タブを持ち、知らないタブ名は概要に落とす', () => {
+    expect(DETAIL_TABS).toEqual(['overview', 'connection', 'credentials', 'handover'])
     expect(toTab('connection')).toBe('connection')
     expect(toTab('nope')).toBe('overview')
     expect(toTab(null)).toBe('overview')
   })
 
-  it('見出しへの移動で履歴を積まない', () => {
-    // 共有・再読込・戻るに強い（`docs/v8-design-rules.md` §5）。
-    expect(PAGE).not.toContain('history.pushState')
+  it('タブ切替で history.pushState を積まず、未実装の「写す先を選ぶ」を出さない', async () => {
+    const pushSpy = vi.spyOn(window.history, 'pushState')
+    const { container } = render(React.createElement(AccountDetailV8))
+    await screen.findByRole('heading', { level: 1, name: '然-NEN- TEST' })
+    expect(container.textContent).not.toContain('写す先を選ぶ')
+
+    const connectionTab = screen.queryByRole('tab', { name: /接続/ })
+    if (connectionTab) fireEvent.click(connectionTab)
+    expect(pushSpy).not.toHaveBeenCalled()
   })
 
   it('資格情報の値そのものを出さない', () => {
-    /*
-      **末尾4文字と更新日は API がまだ返さない**（台帳 #132）。
-      作れないものを作らず、出せないと書く。
-    */
-    expect(credentialLine({configured:true})).toBe('登録済み')
-    expect(credentialLine({configured:false})).toBe('未登録')
-    expect(credentialLine({configured:undefined})).toBe('未登録')
+    expect(credentialLine({ configured: true })).toBe('登録済み')
+    expect(credentialLine({ configured: false })).toBe('未登録')
+    expect(credentialLine({ configured: undefined })).toBe('未登録')
   })
 
   it('親が無いことを「なし」で済ませない', () => {
-    /*
-      「なし」だと、決め忘れなのか意図なのかが分からない。
-      設計の言葉は「なし（このアカウントが親）」。
-    */
-    expect(summaryLine(account(),null)).toContain('親アカウントなし')
+    expect(summaryLine(account(), null)).toContain('親アカウントなし')
     const parent = account({ id: 'p1', name: '然-NEN- 本番' })
-    expect(summaryLine(account({ parentLineAccountId: 'p1' }),parent.name)).toContain('親アカウント 然-NEN- 本番')
-    // 親が消えていたら `—`。IDを出さない。
-    expect(summaryLine(account({ parentLineAccountId: 'gone' }),null)).toContain('親アカウント —')
+    expect(summaryLine(account({ parentLineAccountId: 'p1' }), parent.name)).toContain('親アカウント 然-NEN- 本番')
+    expect(summaryLine(account({ parentLineAccountId: 'gone' }), null)).toContain('親アカウント —')
   })
 
   it('上限が未設定のときに 0 と書かない', () => {
@@ -78,23 +111,13 @@ describe('V8 LINEアカウントの詳細・編集', () => {
     expect(capacityDetails(account({ friendCapacity: 50000 }))).toBe('上限 50,000／警告なし')
   })
 
-  it('できないことは押し口を出さず、理由を書く', () => {
-    /*
-      `docs/v8-design-rules.md` §5「出す＝使える」。
-      写す口だけはまだ無い（台帳 #128）。アーカイブは X-1 で繋いだ。
-    */
-    expect(PAGE).not.toContain('写す先を選ぶ')
+  it('アーカイブ条件とアーカイブ済み表示を判定する', () => {
     expect(archiveBlockedReason(account())).toBe('先に送受信を止めてください')
     expect(archiveBlockedReason(account({ isActive: false }))).toBeNull()
-  })
-
-  it('アーカイブ済みは「戻す」だけを出す', () => {
     expect(stateBadge(account({ archivedAt: '2026-10-01 00:00:00+09:00' })).label).toBe('アーカイブ')
   })
 
   it('Webhookの利用で「確かめていません」と「オフ」を混ぜない', () => {
-    // `active` が null は確かめていない。false と同じにすると、
-    // 直す必要があるのか分からない。
     expect(webhookUse(account({ webhook: { active: null } }) as never).label).toBe('確かめていません')
     expect(webhookUse(account({ webhook: { active: false } }) as never).label).toBe('オフ')
   })

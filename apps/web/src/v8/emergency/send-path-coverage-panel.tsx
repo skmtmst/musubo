@@ -19,7 +19,7 @@ export const SEND_PATH_KIND_LABEL: Record<OperationSendPath['kind'], string> = {
 
 /*
  * 台帳（Worker）の言葉には作り手向けの語（cron・manual 指定・ヘッダ名・claim など）が混じる。
- * 運用者が読む画面では運用の言葉に置き換え、置き換えられない補足は出さない（ 2026-10-15）。
+ * 運用者が読む画面では運用の言葉に置き換え、置き換えられない補足は表示しない。
  */
 const DEV_WORDS = /cron|claim|tick|pending|queued|failed|outbox|sweep|retry_wait|requested|active|replyToken|push|multicast|broadcast|send_|process[A-Z]|nen-|\bjob\b|\btoken\b|#\d|\b\d{3}\b/
 export function operatorPathLabel(label: string): string {
@@ -35,13 +35,11 @@ export function operatorPathNote(text: string | null | undefined): string | null
 }
 
 /*
- * 停止ボタンが届く経路の一覧 (#1050)。管理画面 の control タブと V8 の
- * control-v8 で同じ台帳を見せるため、page.tsx から切り出した共通部品。
- * 見た目・文言は 管理画面 のまま変えない。
+ * 停止ボタンが届く経路の一覧パネル。
  *
- * 「止める」と押したとき実際にどの送信経路が止まるか、口が返す台帳
+ * 「止める」を押したとき実際にどの送信経路が止まるか、API が返す台帳
  * (`GET /api/operations/send-paths`) をそのまま見せる。対象外の経路も
- * 理由付きで出し、「表示されているのに止まらない」事故を防ぐ。
+ * 理由付きで出し、「表示されているのに止まらない」食い違いを防ぐ。
  * 台帳と実装がずれているとき(problems)は警告として先頭に出す。
  */
 export function SendPathCoveragePanel({ accountId, revision }: { accountId: string | null; revision: number }) {
@@ -61,8 +59,7 @@ export function SendPathCoveragePanel({ accountId, revision }: { accountId: stri
           return
         }
         /*
-         * 形の違う応答は置かない。そのまま回すと `capabilities` で
-         * 画面ごと落ちる（全ルート監査 A1、2026-09-25）。
+         * 想定と異なる形の応答は受け入れない（そのまま描画すると `capabilities` 参照で画面が落ちるため）。
          */
         const data = response.data as unknown as { capabilities?: unknown; paths?: unknown } | null
         if (data && Array.isArray(data.capabilities) && Array.isArray(data.paths)) {

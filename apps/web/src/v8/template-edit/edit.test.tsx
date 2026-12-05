@@ -92,9 +92,13 @@ const detail = (patch: Record<string, unknown> = {}) => ({
 async function flush() {
   for (let i = 0; i < 8; i += 1) await act(async () => { await Promise.resolve() })
 }
+/* クーポンは独立した画面（/coupons/edit）へ移した。同じ編集部品を、新しい入口と同じ形で開く。 */
 async function mount(query = '') {
   search.value = query
-  await act(async () => { root.render(<TemplateEditV8 />) })
+  const params = new URLSearchParams(query)
+  await act(async () => { root.render(params.get('kind') === 'coupon'
+    ? <TemplateAssetEditor key={`coupon:${params.get('id') ?? 'new'}`} id={params.get('id')} kind="coupon" visual={params.get('visual') === '1'} />
+    : <TemplateEditV8 />) })
   await flush()
 }
 const type = (el: Element, value: string) => fireEvent.change(el, { target: { value } })
@@ -475,22 +479,32 @@ describe('V8 テンプレートの下書き自動保存（一斉配信と同じ�
 })
 
 describe('V8 クーポン・リサーチを作る', () => {
-  it('新規の種類は表示なしで、割引を選ぶと金額を入力できる', async () => {
+  it('新規のタイプは割引・円引きで始まり、選んでいない行の欄は入力できない。無料などは欄を出さない', async () => {
     await mount('kind=coupon')
-    expect(screen.getByLabelText('クーポンタイプ').textContent).toContain('種類の表示なし')
-    expect(screen.queryByLabelText('割引額')).toBeNull()
+    expect(screen.getByLabelText('クーポンタイプ').textContent).toContain('割引')
+    expect(screen.queryByLabelText('テンプレート名')).toBeNull()
+    expect(screen.queryByLabelText('獲得条件')).toBeNull()
+    expect((screen.getByLabelText('円引きの金額') as HTMLInputElement).disabled).toBe(false)
+    for (const label of ['割引率', '割引前の金額', '割引後の金額']) expect((screen.getByLabelText(label) as HTMLInputElement).disabled).toBe(true)
+    type(screen.getByLabelText('円引きの金額'), '500')
+    fireEvent.click(screen.getByRole('radio', { name: '%引き' }))
+    expect((screen.getByLabelText('割引率') as HTMLInputElement).disabled).toBe(false)
+    expect((screen.getByLabelText('円引きの金額') as HTMLInputElement).value).toBe('500')
     fireEvent.click(screen.getByLabelText('クーポンタイプ'))
-    fireEvent.click(screen.getByRole('button', { name: '割引', exact: true }))
-    expect(screen.getByLabelText('割引額')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '種類の表示なし' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'キャッシュバック', exact: true }))
+    expect(screen.queryByLabelText('円引きの金額')).toBeNull()
+    expect((screen.getByLabelText('キャッシュバックの金額') as HTMLInputElement).disabled).toBe(false)
+    expect((screen.getByLabelText('キャッシュバック率') as HTMLInputElement).disabled).toBe(true)
+    fireEvent.click(screen.getByLabelText('クーポンタイプ'))
+    fireEvent.click(screen.getByRole('button', { name: 'プレゼント', exact: true }))
+    expect(screen.queryByRole('radio')).toBeNull()
   })
   it('クーポン：期間が無ければ保存の口を呼ばない', async () => {
     await mount('kind=coupon')
     expect(document.querySelector('[data-design-node="S6FEuB"]')).toBeTruthy()
-    type(screen.getByLabelText('テンプレート名'), '夏の20%オフ')
     type(screen.getByLabelText('クーポン名'), '夏の20%オフ')
-    fireEvent.click(screen.getByLabelText('クーポンタイプ'))
-    fireEvent.click(screen.getByRole('button', { name: '割引', exact: true }))
-    type(screen.getByLabelText('割引額'), '500')
+    type(screen.getByLabelText('円引きの金額'), '500')
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '下書きを保存' })) })
     await flush()
     expect(assetsCreate).not.toHaveBeenCalled()
@@ -515,7 +529,14 @@ describe('V8 クーポン・リサーチを作る', () => {
     }))
     expect(assetsCreate.mock.calls[0][0].payload.description).toBe(assetsCreate.mock.calls[0][0].payload.instructions)
     expect(assetsPublish).toHaveBeenCalledWith('asset-1', { expectedVersion: 0, expectedDraftRevision: 1 }, expect.any(String))
-    expect(push).toHaveBeenCalledWith('/templates?highlight=asset-1')
+    /* 初めて公開した直後は、渡し方を選ぶ案内を出す。あとで決めると一覧へ戻る。 */
+    expect(push).not.toHaveBeenCalled()
+    const guide = screen.getByRole('dialog', { name: 'クーポンを公開しました' })
+    expect(guide.textContent).toContain('公開しただけでは、まだ誰にも届いていません。')
+    expect(within(guide).getByRole('link', { name: '配信で送る' }).getAttribute('href')).toBe('/broadcasts/new?contentTemplateId=asset-1')
+    expect(within(guide).getByRole('link', { name: 'リッチメニューに置く' }).getAttribute('href')).toBe('/rich-menus')
+    fireEvent.click(within(guide).getByRole('button', { name: 'あとで決める' }))
+    expect(push).toHaveBeenCalledWith('/coupons?highlight=asset-1')
   })
 
   it('リサーチ：質問を足す・消すと問の数が変わり、選択肢の無い質問は保存を断る', async () => {
@@ -779,7 +800,7 @@ describe('V8 クーポン・リサーチ：保存のあと', () => {
       await flush()
       expect(toastHost.textContent).toContain('下書きを保存しました')
       expect(assetsPublish).not.toHaveBeenCalled()
-      expect(push).toHaveBeenCalledWith('/templates?highlight=asset-1')
+      expect(push).toHaveBeenCalledWith('/coupons?highlight=asset-1')
       expect(assetsCreate).toHaveBeenCalledTimes(1)
     } finally {
       act(() => toastRoot.unmount())
@@ -802,9 +823,12 @@ describe('クーポンの同じ編集画面と公開の失敗', () => {
     expect(screen.getByRole('heading', { name: 'クーポンを編集する' })).toBeTruthy()
     expect((screen.getByLabelText('使うときの説明') as HTMLTextAreaElement).value).toBe('元のガイド')
     expect(screen.getByRole('button', { name: '1人3回' })).toBeTruthy()
-    type(screen.getByLabelText('テンプレート名'), '管理名だけ変更')
+    /* 「クーポン名」1つだけを出す。管理名が別のクーポンは、お客さま向けの名前を出し、保存するとそろう。 */
+    expect(screen.queryByLabelText('テンプレート名')).toBeNull()
+    expect((screen.getByLabelText('クーポン名') as HTMLInputElement).value).toBe('昔の券')
+    type(screen.getByLabelText('クーポン名'), '名前だけ変更')
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '下書きを保存' })) })
-    expect(assetsUpdate).toHaveBeenCalledWith('coupon-old', expect.objectContaining({ folderId: 'asset-folder-1', payload: expect.objectContaining(payload) }))
+    expect(assetsUpdate).toHaveBeenCalledWith('coupon-old', expect.objectContaining({ name: '名前だけ変更', folderId: 'asset-folder-1', payload: expect.objectContaining({ ...payload, title: '名前だけ変更' }) }))
     expect(assetsUpdate.mock.calls[0][1].payload).not.toHaveProperty('couponType')
     expect(assetsCreate).not.toHaveBeenCalled(); expect(assetsPublish).not.toHaveBeenCalled()
   })
@@ -813,7 +837,13 @@ describe('クーポンの同じ編集画面と公開の失敗', () => {
     assetsUpdate.mockResolvedValue({ success: true, data: { ...asset, draftRevision: 1 } })
     await mount('kind=coupon&id=coupon-old')
     type(screen.getByLabelText('使うときの説明'), '3,000円以上で利用可')
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '保存して公開' })) })
+    /* 公開済みのクーポンは「変更を保存する」。受け取り済みの人の内容は変わらないことを確かめてから保存する。 */
+    expect(screen.queryByRole('button', { name: '保存して公開' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '変更を保存する' }))
+    const confirm = screen.getByRole('dialog', { name: '変更を保存しますか？' })
+    expect(confirm.textContent).toContain('受け取り済みの人の内容は変わりません。')
+    expect(assetsUpdate).not.toHaveBeenCalled()
+    await act(async () => { fireEvent.click(within(confirm).getByRole('button', { name: '変更を保存する' })) })
     expect(assetsUpdate).toHaveBeenCalledWith('coupon-old', expect.objectContaining({payload:expect.objectContaining({description:'3,000円以上で利用可',instructions:'3,000円以上で利用可',maxUsesPerFriend:3,legacyNote:'保持'})}))
     expect(assetsPublish).toHaveBeenCalledWith('coupon-old', {expectedVersion:2,expectedDraftRevision:1}, expect.any(String))
   })
@@ -855,7 +885,9 @@ describe('クーポンの同じ編集画面と公開の失敗', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '保存して公開' })) })
     expect(assetsCreate).toHaveBeenCalledTimes(1)
     expect(assetsPublish.mock.calls[1]).toEqual(first)
-    expect(push).toHaveBeenCalledWith('/templates?highlight=asset-1')
+    expect(push).not.toHaveBeenCalled()
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'クーポンを公開しました' })).getByRole('button', { name: 'あとで決める' }))
+    expect(push).toHaveBeenCalledWith('/coupons?highlight=asset-1')
   })
   it('閲覧のみでは欄と公開操作を残して灰色にし、保存の口を呼ばない', async () => {
     role.value = verifiedStaffRole('viewer')
@@ -903,7 +935,7 @@ it.each(['', 'kind=coupon', 'kind=research'])('必須が空の主保存は押せ
   const save = screen.getByRole('button', { name: '保存して公開' }) as HTMLButtonElement;
   expect(save.disabled).toBe(true);
   expect(screen.getByRole('button', { name: '下書きを保存' }).hasAttribute('disabled')).toBe(false);
-  expect(screen.getByText('テンプレート名を入力してください。')).toBeTruthy();
+  expect(screen.getByText(query === 'kind=coupon' ? 'クーポン名を入力してください。' : 'テンプレート名を入力してください。')).toBeTruthy();
   fireEvent.click(save);await flush();expect(templatesApi.create).not.toHaveBeenCalled();expect(assetsCreate).not.toHaveBeenCalled();
 })
 

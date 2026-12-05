@@ -323,8 +323,8 @@ function FlexUnavailable({ raw, parsed }: { raw: string; parsed?: unknown }) {
       data-flex-preview="unavailable"
       className="border-hairline bg-canvas text-ink w-full max-w-xs rounded-control border p-3 text-left text-xs"
     >
-      <p className="font-semibold">このメッセージはプレビューできません</p>
-      <p className="text-ink-secondary mt-1 whitespace-pre-wrap break-words">
+      <p className="text-xs font-semibold">このメッセージはプレビューできません</p>
+      <p className="text-xs text-ink-secondary mt-1 whitespace-pre-wrap break-words">
         {altText ?? 'カード形式のメッセージです。LINEアプリで内容を確認してください。'}
       </p>
       <details className="mt-2">

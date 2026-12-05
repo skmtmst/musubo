@@ -168,7 +168,7 @@ describe('テンプレート作成で登録メディアから選択する', () =
     })
   })
 
-  it('クーポン: 「登録メディアから選択する」が同じ選択窓へ繋がる', async () => {
+  it('クーポン: 「登録メディアから選択する」が同じ選択窓へ繋がり、正方形の切り取りへ進む', async () => {
     await renderEditor('coupon')
     await act(async () => { buttonByText('登録メディアから選択する').click(); await settle() })
     expect(fixture.listCalls).toHaveLength(1)
@@ -177,7 +177,8 @@ describe('テンプレート作成で登録メディアから選択する', () =
       ;[...dialog().querySelectorAll<HTMLButtonElement>('[role="option"]')].find((b) => b.textContent?.includes('キャンペーン画像.png'))!.click()
       await settle()
     })
-    expect(host.textContent).toContain('選択中：キャンペーン画像.png')
+    // 選んだ画像は、正方形に切り取る窓へ進む（クーポンの画像は正方形で出す）。
+    expect(document.body.textContent).toContain('画像を正方形に切り取る')
   })
 
   it('アカウントを切り替えると、前のアカウントで選んだ候補は保存対象から外れる', async () => {

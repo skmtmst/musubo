@@ -64,7 +64,7 @@ import { PAGE_SIZES as STANDARD_PAGE_SIZES } from '@/components/shared/page-size
  * 型（ListPage）に、数の帯（これからの回・申込・あと少しで満席・申し込みが少ない）、
  * 左のフォルダの列（上に「イベントを作る」）、案内の帯と道具の段、表、ページ送りをはめる。
  * データの口は取得・絞り込み・並び・ページ送り・名前の変更・削除・フォルダ。
- * 行の名前の前にフォルダの色の丸（2026-10-07 オーナー）。
+ * 行の名前の前にフォルダの色の丸を表示する。
  */
 
 type LoadStatus = 'loading' | 'ready' | 'error' | 'forbidden'

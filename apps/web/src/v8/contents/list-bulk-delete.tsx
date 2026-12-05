@@ -42,8 +42,8 @@ export async function deleteMediaSelection({ items, latestAccountRef, load, load
         if (!isCurrent()) return
         saveErrors.capture(saveFailure)
         /*
-          409（読み直したら使われ始めていた）も通信失敗も、ここでは
-          名前だけ残して次へ進む。件ごとに文を出すと最後の1件しか残らない。
+          409（再取得時に使用中となっていた場合）も通信失敗も、ここでは
+          名前だけ控えて次へ進む。件ごとに文を出すと最後の1件しか残らないため。
         */
         failedNames.push(name)
         setBulkProgress({ done: deleted + failedNames.length, total: ids.length })

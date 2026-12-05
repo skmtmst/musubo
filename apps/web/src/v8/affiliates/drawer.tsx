@@ -47,13 +47,9 @@ import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/
 import { affiliateEditValues, type AffiliateEditSource } from './create-conflict'
 
 /*
- * ★V8 アフィリエイターの詳細の引き出し（板 。右から出る 620px）。
- * 「成果を見る」・名前・`?affiliate=` で開く。上のタブで 概要・内訳・友だち・支払い。
- *
- * 動きは app/affiliates/v8-drawer.tsx から写した（集計・紹介リンク・紹介で増えた友だち・
- * 今回の締めの見込み・報酬の約束の保存）。絵にある「認めるのを待っている成果」
- * （断る・認める）と「支払いを確定する」は、成果承認・支払いのタブと同じ口を使う。
- * 世代番号で、別の人へ開き直した途中に届いた古い応答を捨てる。
+ * アフィリエイター詳細の引き出し（右スライド 620px）。
+ * 概要・内訳・友だち・支払いの4タブを切り替え、未承認の成果判断と支払い確定も行う。
+ * 世代番号で、別の対象へ切り替えたあとに届いた古い応答を破棄する。
  */
 
 const JOURNEY_PAGE_SIZE = 30
@@ -97,7 +93,7 @@ export default function AffiliateDrawer({
   const [links, setLinks] = useState<AffiliateLink[]>([])
   const [pending, setPending] = useState<ConversionApprovalItem[]>([])
   const [pendingError, setPendingError] = useState(false)
-  /* WEB209：5000件で読むのを止めたときは、一部だけと書く。 */
+  /* 上限（5000件）で読み込みを打ち切ったときは、一部表示であることを案内する。 */
   const [pendingTruncated, setPendingTruncated] = useState(false)
   const [deciding, setDeciding] = useState<string | null>(null)
   const [journeys, setJourneys] = useState<JourneySummary[]>([])
@@ -106,6 +102,9 @@ export default function AffiliateDrawer({
   const [journeyLoadingMore, setJourneyLoadingMore] = useState(false)
   const [settlement, setSettlement] = useState<SettlementLine | null>(null)
   const [settlementState, setSettlementState] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [settlementErrorCause, setSettlementErrorCause] = useState<unknown>(null)
+  const decidingLock = useRef(false)
+  const journeyLoadingMoreLock = useRef(false)
   const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null)
   const settlementFormId = useId()
   const [savingSettlement, setSavingSettlement] = useState(false)
@@ -128,7 +127,7 @@ export default function AffiliateDrawer({
   const [paymentOpen, setPaymentOpen] = useState(false)
   const journeyCursor = useRef<{ beforeAt: string; beforeId: string } | null>(null)
 
-  /* 世代番号。引き出しを開き直したら古い応答を捨てる。 */
+  /* 世代番号。別の対象へ切り替えたあとに届いた古い応答を破棄する。 */
   const genRef = useRef(0)
   const idRef = useRef<string | null>(null)
   const isCurrent = useCallback((id: string, gen: number) => genRef.current === gen && idRef.current === id, [])
@@ -183,7 +182,8 @@ export default function AffiliateDrawer({
 
   const loadMoreJourneys = useCallback(async (id: string, gen: number) => {
     const cursor = journeyCursor.current
-    if (journeyLoadingMore || !cursor) return
+    if (journeyLoadingMoreLock.current || journeyLoadingMore || !cursor) return
+    journeyLoadingMoreLock.current = true
     setJourneyLoadingMore(true)
     try {
       const res = await api.affiliates.journeys(id, { limit: JOURNEY_PAGE_SIZE, beforeAt: cursor.beforeAt, beforeId: cursor.beforeId })
@@ -198,8 +198,10 @@ export default function AffiliateDrawer({
       }
     } catch {
       /* 続きが読めないときは「さらに読み込む」を残す */
+    } finally {
+      journeyLoadingMoreLock.current = false
+      setJourneyLoadingMore(false)
     }
-    setJourneyLoadingMore(false)
   }, [isCurrent, journeyLoadingMore])
 
   /* 支払い：この人の今回の締め対象（無ければ無いと書く）。 */
@@ -210,6 +212,7 @@ export default function AffiliateDrawer({
       return
     }
     setSettlementState('loading')
+    setSettlementErrorCause(null)
     try {
       const res = await api.affiliates.settlementPreview(accountId, period)
       if (!isCurrent(id, gen)) return
@@ -223,7 +226,10 @@ export default function AffiliateDrawer({
     } catch (saveFailure) {
       saveErrors.capture(saveFailure);
 
-      if (isCurrent(id, gen)) setSettlementState('error')
+      if (isCurrent(id, gen)) {
+        setSettlementErrorCause(saveFailure)
+        setSettlementState('error')
+      }
     }
   }, [accountId, isCurrent, period, saveErrors]);
 
@@ -241,6 +247,8 @@ export default function AffiliateDrawer({
   useEffect(() => { reloadAll() }, [reloadAll])
 
   const decide = useCallback(async (item: ConversionApprovalItem, status: 'approved' | 'rejected') => {
+    if (decidingLock.current) return
+    decidingLock.current = true
     setDeciding(item.eventId)
     try {
       const res = status === 'approved'
@@ -257,6 +265,7 @@ export default function AffiliateDrawer({
     } catch {
       notifyToast('決められませんでした。もう一度お試しください。')
     } finally {
+      decidingLock.current = false
       setDeciding(null)
       reloadAll()
     }
@@ -336,8 +345,8 @@ export default function AffiliateDrawer({
                 </span>
                 {readonly ? null : (
                   <span className={styles.listActions}>
-                    <Button type="button" disabled={deciding !== null} onClick={() => { void decide(item, 'rejected') }}>断る</Button>
-                    <Button type="button" disabled={deciding !== null} onClick={() => { void decide(item, 'approved') }}>
+                    <Button type="button" disabled={deciding !== null} busy={deciding === item.eventId} busyLabel="処理しています…" onClick={() => decide(item, 'rejected')}>断る</Button>
+                    <Button type="button" disabled={deciding !== null} busy={deciding === item.eventId} busyLabel="処理しています…" onClick={() => decide(item, 'approved')}>
                       <Check size={16} aria-hidden="true" /> 認める
                     </Button>
                   </span>
@@ -446,9 +455,9 @@ export default function AffiliateDrawer({
       <section className={styles.section} aria-label="今回の締め">
         <DetailSectionTitle>今回の締め</DetailSectionTitle>
         {settlementState === 'loading' ? (
-          <p className={styles.empty}>読み込んでいます。</p>
+          <ListState kind="loading" title="今回の締めを読み込んでいます" />
         ) : settlementState === 'error' ? (
-          <p className={styles.empty}>今回の締めを読み込めませんでした。</p>
+          <ListState kind="error" title="今回の締めを読み込めませんでした" error={settlementErrorCause ?? undefined} onRetry={() => loadSettlement(affiliate.id, genRef.current)} />
         ) : settlement ? (
           <DetailSection>
             <DetailField label="今回の金額" note={null}><DetailNumber value={null} text={formatYen(settlement.amount)} unit="" /></DetailField>
@@ -524,7 +533,7 @@ export default function AffiliateDrawer({
   )
 }
 
-/** 報酬の約束（連絡先・保留日数・支払いサイクル・知らせる）。写し元：tabs.tsx の SettlementEditor。 */
+/** 報酬の取り決め（連絡先・保留日数・支払いサイクル・通知設定）の編集フォーム。 */
 function SettlementEditor({
   formId,
   onDirtyChange,

@@ -65,8 +65,8 @@ export function useAutomationTest({
         detail.data.actions, refs, detail.data.commonActionVersions ?? {},
       )
       /*
-       * R486: 使う版・中身が確かめられない共通アクションがあるときは
-       * 確認画面を開かない。「見ていないものを送る」を防ぐ。
+       * 利用版や中身を確認できない共通アクションがある場合は確認画面を開かず、
+       * 未確認の内容が送信されるのを防ぐ。
        */
       if (described.unconfirmed || refs.some((ref) => !ref.versionId)) {
         setError('共通アクションの内容を確認できませんでした。編集を開き直して確かめてから、もう一度試してください')
@@ -81,13 +81,13 @@ export function useAutomationTest({
         friendId,
         contents: described.contents,
         effects: described.effects,
-        // R487: 確認時に見せた版の一式。実行前の照合へそのまま渡す。
+        // 確認時に表示した共通アクションの版一覧を実行前の照合用に引き継ぐ。
         commonActionExpectations: refs.map((ref) => ({
           stepId: ref.stepId,
           commonActionId: ref.commonActionId,
           versionId: ref.versionId ?? '',
         })),
-        // R484: 確認を開くたびに新しい鍵。同じ確認の再試行だけが同じ鍵。
+        // 確認ダイアログを開くたびに新しい冪等キーを発行し、同一確認の再試行だけをまとめる。
         operationKey: newOperationKey(),
       })
     } catch (caught) {
@@ -105,20 +105,12 @@ export function useAutomationTest({
   }
 
   /**
-   * 確認した中身だけを送る（N-358）。
-   *
-   * 送る直前にサーバーのいまの中身を取り直し、確認したときの指紋と
-   * **1文字でも違えば送らない**。
-   *
-   * ここでの突き合わせは、利用者へ先に知らせるためのもの。**最後の砦は
-   * Worker 側**にある。`api.automations.test` へ渡す `versionId` は
-   * `getDraft` が返した札（`<版の行のid>.<中身の指紋>`）そのままで、Worker は
-   * 実行記録を作る前にこの指紋と DB の中身を突き合わせ、違えば 409 で返す。
-   * 画面側の突き合わせを外しても実送信は起きない（逆変異で確認済み）。
+   * 確認した内容と最新の下書きが一致するときだけ1人テストを送信する。
+   * 送信直前に画面側でも指紋照合して早期通知しつつ、最終防御として Worker 側でも
+   * versionId（版ID＋中身指紋）を DB の最新状態と照合し不一致なら 409 で止める。
    */
   /**
-   * R488: 受け付けた実行の状態を読み直す。待機が終わっていれば終わった
-   * 状態に変わる。店が替わっていたら書かない。
+   * 受け付けた1人テスト実行の状態を再取得する。店舗が切り替わっていたら上書きしない。
    */
   const refreshTestRun = async (record: TestRunRecord, accountId: string): Promise<void> => {
     try {
@@ -139,8 +131,7 @@ export function useAutomationTest({
     const pending = testConfirmation
     if (!pending || testRunningRef.current) return
     testRunningRef.current = true
-    // R485: 送信前の読み取りに番号を付ける。「やめる」で番号が進んだら、
-    // 遅れて返っても送信へ進まない。
+    // 送信前の読み取りに取消世代を付け、「やめる」で世代が進んだ場合は送信へ進まない。
     const ticket = testTicketRef.current + 1
     testTicketRef.current = ticket
     setTesting(true)
@@ -150,9 +141,8 @@ export function useAutomationTest({
       const latest = await api.automations.getDraft(pending.draftId, pending.accountId)
       if (!latest.success) throw new Error(latest.error)
       /*
-       * R487: 下書きの版と中身に加え、確認した共通アクションの版も
-       * いま解決されるものと照合する。束の切り替えは版の札を変えないので、
-       * ここで先に気づけば Worker へ送る前に止められる（最後の砦は Worker）。
+       * 下書きの版と中身に加え、確認した共通アクションの利用版も最新と照合する。
+       * 共通アクション側の版切替は下書きの版IDを変えないため、送信前にここで検知する（最終照合は Worker）。
        */
       const latestRefs = latest.data.commonActionRefs ?? []
       const commonActionsUnchanged = latestRefs.length === pending.commonActionExpectations.length
@@ -172,7 +162,7 @@ export function useAutomationTest({
         }
         return
       }
-      // R485: 読み取り待ちに「やめる」を押されていたら送らない。
+      // 読み取り待ちの間に取り消されていた場合は送信しない。
       if (ticket !== testTicketRef.current) return
       const result = await api.automations.test(
         pending.draftId, pending.accountId, pending.friendId, pending.draftVersionId,
@@ -181,8 +171,8 @@ export function useAutomationTest({
       if (!result.success) throw new Error(result.error)
       if (!sameAccount()) {
         /*
-         * 第145回: 待っている間に店を替えたら、前の店の成否をこの画面へ
-         * 書かない。ただし実行は要求IDで読み直せるよう控える。
+         * 待機中に店舗が切り替わった場合は現在の画面に成否を出さず、
+         * 元の店舗の控えへ実行IDを保存して戻った際に状態を確認できるようにする。
          */
         const stashed = formStashRef.current[pending.accountId]
         if (stashed) {
@@ -206,7 +196,7 @@ export function useAutomationTest({
       // 待っている間に店を替えたら、前の店の成否をこの画面へ書かない。
       if (!sameAccount()) return
       const fieldFailure = saveErrors.capture(caught)
-      // R485: 取りやめた後の失敗は出さない。送っていないので黙って閉じる。
+      // 取り消し後の失敗は送信していないためエラーを出さずに閉じる。
       if (ticket !== testTicketRef.current) {
         setTestConfirmation(null);
 

@@ -36,7 +36,7 @@ export interface BasicsValue {
   triggerFieldId: string
   triggerEventId: string
   repeatYearly: boolean
-  /** N-068: 2月29日が基準日のときの平年の扱い。 */
+  /** 2月29日が基準日のときの平年の扱い。 */
   leapYearPolicy: 'feb28' | 'mar1' | 'skip'
 }
 
@@ -92,7 +92,7 @@ export function basicsBaseSummary(value: BasicsValue, fields: FriendField[], eve
 }
 
 /*
- * #996 DEEP-06/07: ひな形。選んだときだけ用途に合う基準日・タイミング・
+ * ひな形。選んだときだけ用途に合う基準日・タイミング・
  * 本文をまとめて入れる。fieldNameMatch は friend_field 起点のとき、
  * 候補の名前に含まれていればその情報欄を自動で選ぶ目印（例：「誕生日」）。
  */
@@ -164,7 +164,7 @@ export function ReminderBasicsFormV8({
   value: BasicsValue
   fieldError?: { key: 'name' | 'triggerFieldId' | 'triggerEventId'; message: string } | null
   onChange: (next: BasicsValue) => void
-  /** 適用中のひな形。手で起点を選び直したら外れる。 */
+  /** 適用中のひな形。手で起点を変更したら解除される。 */
   appliedTemplateId: string | null
   /** ひな形のカードを押したとき。置き換え確認は呼び出し側が持つ。 */
   onRequestTemplate: (template: ReminderTemplateV8) => void

@@ -1,3 +1,9 @@
+import { photoSafetyAllowed, photoSafetySql } from '../services/photo-safety-state.js';
+import {
+  pausedPhotoImageResponse,
+  pausedPhotoOperationResponse,
+  photoPublicPipelineEnabled,
+} from '../lib/photo-public-pipeline.js';
 import { parseOffsetPaging, buildOffsetListResponse } from '../lib/list-paging.js';
 import { sqlIdSet } from '@line-crm/db/id-queries';
 import { inputError } from '../lib/input-errors.js';
@@ -6,7 +12,6 @@ import { fail } from '../lib/fail.js';
 import { findRewardedAdoptedDuplicate, getEffectivePhotoRewardPolicy, jstNow, publishPhoto, savePhotoPublicationOrder, nextVersionToken, toJstString } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 
-import { getFileScanBySubject } from '../services/file-scan.js';
 import { canAccessAllLineAccounts } from '../services/account-access.js';
 import { photoRewardDisplayState, PHOTO_REWARD_REASON_LABELS, PHOTO_REWARD_STALE_MS } from '../services/photo-reward-sync.js';
 import { petCallName } from '../services/nen-pet-name.js';
@@ -87,13 +92,14 @@ export const get__api_nen_members_photos_2 = async (c: Context<Env, "/api/nen-me
        JOIN nen_pet_profiles p ON p.id = ps.pet_id
        JOIN friends f ON f.id = ps.friend_id
       WHERE ps.line_account_id = ? AND f.line_account_id = ?
-        AND EXISTS (SELECT 1 FROM media_file_scans scan WHERE scan.subject_kind='photo'
-          AND scan.subject_id=ps.id AND scan.line_account_id=ps.line_account_id AND scan.status='clean')
+        AND ${photoSafetySql('ps')}
         ${q ? `AND (ps.caption LIKE ? ESCAPE '\\' OR p.name LIKE ? ESCAPE '\\' OR f.display_name LIKE ? ESCAPE '\\')` : ''}
       ORDER BY ps.created_at DESC, ps.id DESC LIMIT ? OFFSET ?`,
   ).bind(staleCutoff, ...(q ? [accountId, accountId, like, like, like] : [accountId, accountId]), limit, offset).all<Record<string, unknown>>();
+  const photoEnabled = photoPublicPipelineEnabled(c.env);
   const responseItems = rows.results.map((row) => ({
       ...row,
+      image_url: photoEnabled ? row.image_url : null,
       pet_call_name: petCallName(String(row.pet_name ?? ''), row.pet_gender),
     }));
   return c.json(buildOffsetListResponse({ success: true,
@@ -105,6 +111,22 @@ export const get__api_nen_members_photos_publications_3 = async (c: Context<Env,
     if (!accountId) return fail(c, 400, 'ACCOUNT_ID_REQUIRED');
     if (!await canAccessAllLineAccounts(c.env.DB, c.get('staff'), [accountId])) {
       return c.json({ success: false, error: 'このLINEアカウントを表示する権限がありません' }, 403);
+    }
+    if (!photoPublicPipelineEnabled(c.env)) {
+      return c.json({ success: true, data: {
+        summary: {
+          publishedCount: 0,
+          placementCount: 0,
+          topPhoto30Days: null,
+          topPhoto: null,
+          consentedCount: 0,
+          attentionCount: 0,
+          withdrawnCount: 0,
+        },
+        items: [],
+        pendingWithdrawals: [],
+        withdrawnItems: [],
+      } });
     }
     const staleCutoff = toJstString(new Date(Date.now() - PHOTO_REWARD_STALE_MS));
     const rows = await c.env.DB.prepare(
@@ -125,6 +147,7 @@ export const get__api_nen_members_photos_publications_3 = async (c: Context<Env,
         WHERE pub.line_account_id = ? AND pub.status = 'published'
           AND ps.status = 'adopted' AND ps.publication_consent_at IS NOT NULL
           AND ps.publication_withdrawn_at IS NULL
+          AND ${photoSafetySql('ps')}
         ORDER BY pub.sort_order, pub.published_at DESC, pub.id LIMIT 200`,
     ).bind(staleCutoff, accountId).all<Record<string, unknown>>();
     /*
@@ -152,6 +175,7 @@ export const get__api_nen_members_photos_publications_3 = async (c: Context<Env,
          JOIN friends f ON f.id = ps.friend_id AND f.line_account_id = pub.line_account_id
          LEFT JOIN staff_members sm ON sm.id = pub.withdrawn_by
         WHERE pub.line_account_id = ?
+          AND ${photoSafetySql('ps')}
           AND NOT (pub.status = 'published' AND ps.status = 'adopted'
                    AND ps.publication_consent_at IS NOT NULL
                    AND ps.publication_withdrawn_at IS NULL)
@@ -221,6 +245,7 @@ export const get__api_nen_members_photos_publications_order_4 = async (c: Contex
   const accountId = c.req.query('accountId')?.trim();
   if (!accountId) return fail(c, 400, 'ACCOUNT_ID_REQUIRED');
   if (!await canAccessAllLineAccounts(c.env.DB, c.get('staff'), [accountId])) return c.json({ success: false, error: 'このLINEアカウントを表示する権限がありません' }, 403);
+  if (!photoPublicPipelineEnabled(c.env)) return c.json({ success: true, data: { items: [] } });
   const rows = await c.env.DB.prepare(`SELECT pub.id,pub.version,p.name AS pet_name
     FROM nen_photo_publications pub JOIN nen_photo_submissions ps ON ps.id=pub.photo_id AND ps.line_account_id=pub.line_account_id
     JOIN nen_pet_profiles p ON p.id=ps.pet_id
@@ -244,6 +269,7 @@ export const put__api_nen_members_photos_publications_order_5 = async (c: Contex
   if (!await canAccessAllLineAccounts(c.env.DB, c.get('staff'), [body.accountId])) {
     return c.json({ success: false, error: 'このLINEアカウントを操作する権限がありません' }, 403);
   }
+  if (!photoPublicPipelineEnabled(c.env)) return pausedPhotoOperationResponse(c);
   if (!await savePhotoPublicationOrder(c.env.DB, body)) {
     return c.json({ success: false, error: '掲載の集合か版が変わりました。全件を読み直してください' }, 409);
   }
@@ -262,6 +288,7 @@ export const post__api_nen_members_photos_id_publish_6 = async (c: Context<Env, 
   if (!await canAccessAllLineAccounts(c.env.DB, c.get('staff'), [body.accountId.trim()])) {
     return c.json({ success: false, error: 'このLINEアカウントを操作する権限がありません' }, 403);
   }
+  if (!photoPublicPipelineEnabled(c.env)) return pausedPhotoOperationResponse(c);
   const result = await publishPhoto(c.env.DB, { photoId: c.req.param('id'), accountId: body.accountId.trim(), expectedVersion: body.expectedVersion, idempotencyKey: key });
   if (result.kind === 'missing') return c.json({ success: false, error: '写真が見つかりません' }, 404);
   if (result.kind === 'ineligible') return inputError(c, { success: false, error: '採用・現在の公開同意・公開用画像を確認してください' }, 422, ["accountId","expectedVersion"]);
@@ -338,6 +365,7 @@ export const put__api_nen_members_photos_publications_id_placements_8 = async (c
   if (!await canAccessAllLineAccounts(c.env.DB, c.get('staff'), [accountId])) {
     return c.json({ success: false, error: 'このLINEアカウントを操作する権限がありません' }, 403);
   }
+  if (!photoPublicPipelineEnabled(c.env)) return pausedPhotoOperationResponse(c);
   const publication = await c.env.DB.prepare(
     `SELECT id, status, version, last_idempotency_key
        FROM nen_photo_publications WHERE id = ? AND line_account_id = ?`,
@@ -381,6 +409,7 @@ export const get__api_nen_members_photos_id_9 = async (c: Context<Env, "/api/nen
   if (!await canAccessAllLineAccounts(c.env.DB, c.get('staff'), [accountId])) {
     return c.json({ success: false, error: 'このLINEアカウントを表示する権限がありません' }, 403);
   }
+  if (!photoPublicPipelineEnabled(c.env)) return pausedPhotoImageResponse(c);
   const photo = await c.env.DB.prepare(
     `SELECT ps.id, ps.review_image_url AS image_url, ps.caption, ps.status,
             ps.image_width, ps.image_height, ps.image_byte_size, ps.captured_device,
@@ -400,8 +429,7 @@ export const get__api_nen_members_photos_id_9 = async (c: Context<Env, "/api/nen
       WHERE ps.id = ? AND ps.line_account_id = ? AND f.line_account_id = ?`,
   ).bind(c.req.param('id'), accountId, accountId).first<Record<string, unknown>>();
   if (!photo) return c.json({ success: false, error: 'Not found' }, 404);
-  const scan = await getFileScanBySubject(c.env.DB,'photo',c.req.param('id')!);
-  if(scan?.status!=='clean') return c.json({success:false,code:'PHOTO_SCAN_PENDING',error:'写真の安全性を確認中です'},409);
+  if (!await photoSafetyAllowed(c.env.DB,c.req.param('id')!,accountId)) return c.json({success:false,code:'PHOTO_SCAN_PENDING',error:'写真の安全性を確認中です'},409);
 
   /*
    * 採用履歴・報酬・公開先を一緒に返す。

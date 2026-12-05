@@ -1,7 +1,4 @@
 // @vitest-environment happy-dom
-import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { createElement, act } from 'react'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -92,10 +89,12 @@ describe('監視の状態と個別の読み直し', () => {
     await waitFor(() => expect(within(accountButton()).getByText('正常')).toBeTruthy())
   })
 
-  it('取得していない状態を正常で穴埋めしない', () => {
-    const PAGE = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'page.tsx'), 'utf8')
-    expect(PAGE).not.toContain("risks[account.id] = 'normal'")
-    expect(PAGE).not.toContain("latestRisk[account.id] || 'normal'")
+  it('取得失敗や未取得の状態を「正常」で穴埋めしない', async () => {
+    calls.health.mockRejectedValueOnce(new Error('timeout'))
+    render(createElement(HealthPage))
+    await screen.findByRole('button', { name: /アカウントa/ })
+    expect(within(accountButton()).queryByText('正常')).toBeNull()
+    expect(within(accountButton()).getByText('取得失敗')).toBeTruthy()
   })
 })
 

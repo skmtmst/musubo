@@ -19,6 +19,7 @@ import type { HqBroadcastInput, HqBroadcastDraftInput } from '@line-crm/shared';
 import { dbFor } from '../services/db-router.js';
 import { requireRole, requireIrreversibleConfirmation } from '../middleware/role-guard.js';
 import { StampError } from '../services/visit-stamps.js';
+import { BroadcastCommonVarResolutionError, reservationPinErrorBody } from '../features/broadcasts/index.js';
 import { hqBroadcastAuthority, prepareHqBroadcast, getHqBroadcastRun, readHqBroadcastResult, preflightHqBroadcast,
   excludeHqBroadcastTargets, dispatchHqBroadcast, stopHqBroadcast, retryHqBroadcastTarget, previewHqRetry, HqRetryConflict } from '../services/hq-broadcasts.js';
 export const hqBroadcasts=new Hono<Env>();
@@ -27,6 +28,7 @@ hqBroadcasts.onError((e, c) => {
   if (e instanceof HqAudienceConflict) return c.json({success:false,code:'HQ_AUDIENCE_CHANGED',error:e.message,data:e.current},409);
   if (e instanceof HqTestRecipientConflict) return c.json({success:false,code:'HQ_TEST_RECIPIENT_CHANGED',error:e.message,data:e.current},409);
   if (e instanceof HqRetryConflict) return c.json({success:false,error:e.message,currentCount:e.currentCount,data:{currentCount:e.currentCount}},409);
+  if (e instanceof BroadcastCommonVarResolutionError) return c.json(reservationPinErrorBody(e), 409);
   if (!(e instanceof StampError)) throw new UnexpectedRouteError(c, { success: false, error: '統括配信を確認できません' });
   return inputError(c, { success: false, ...((e.status === 400 || e.status === 422) ? { fields: e.fields } : {}), error: e.message }, e.status);
 });

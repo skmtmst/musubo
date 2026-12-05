@@ -488,7 +488,7 @@ describe('回答フォームの編集（V8）', () => {
 
   it('ほかの人が先に保存していたら（409）帯を出し、主のボタンは「比べてから保存」になる', async () => {
     formsUpdate.mockImplementation(async () => { throw new ApiError(409, 'conflict', 'VERSION_CONFLICT', { updatedAt: '' }) })
-    // 再送の見分けで読み直したとき、中身が違う＝ほかの人の保存。
+    // 再送の判別で再取得したとき、中身が異なれば他者の保存とみなす。
     formsGet.mockImplementationOnce(async () => ({ success: true, data: structuredClone(formData) }))
       .mockImplementation(async () => ({ success: true, data: { ...structuredClone(formData), name: '来店アンケート（マサト）' } }))
     await render('id=form-1')

@@ -142,3 +142,35 @@ it('予約メニューの取得失敗を知らせ、入力を保って読み直�
   expect(menusLoad).toHaveBeenCalledTimes(2)
   expect(formsGet).toHaveBeenCalledTimes(1)
 })
+
+it('予約を入れる欄のメニュー文言を読み込み中・失敗・本当に無いの3状態で出し分ける', async () => {
+  const emptyBookingForm = structuredClone(formData)
+  const bookingBlock = emptyBookingForm.layout.sections[1].blocks[0]
+  if (bookingBlock.kind === 'input') bookingBlock.booking = { menuId: '', staffId: null, daysAhead: 14 }
+  formsGet.mockImplementation(async () => ({ success: true, data: structuredClone(emptyBookingForm) }))
+
+  // 1. 読み込み中
+  let resolveFirst!: (value: { menus: Array<{ id: string; name: string; duration_minutes: number; is_active: number }> }) => void
+  let rejectFirst!: (reason?: unknown) => void
+  menusLoad
+    .mockImplementationOnce(() => new Promise((resolve, reject) => { resolveFirst = resolve; rejectFirst = reject }))
+    .mockResolvedValueOnce({ menus: [] })
+
+  await render('id=form-1&page=2')
+  expect(screen.getByText('（メニューを読み込み中…）')).toBeTruthy()
+  expect(screen.queryByText('（メニューがありません）')).toBeNull()
+
+  // 2. 取得失敗
+  await act(async () => {
+    rejectFirst(new Error('offline'))
+    await Promise.resolve()
+  })
+  await screen.findByText('（メニューを読み込めませんでした）')
+  expect(screen.queryByText('（メニューがありません）')).toBeNull()
+
+  // 3. 再読み込みで0件（本当に無い）
+  fireEvent.click(screen.getByRole('button', { name: 'もう一度読み込む' }))
+  await screen.findByText('（メニューがありません）')
+  expect(screen.queryByText('（メニューを読み込めませんでした）')).toBeNull()
+  expect(resolveFirst).toBeTypeOf('function')
+})

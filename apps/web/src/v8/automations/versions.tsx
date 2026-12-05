@@ -5,12 +5,9 @@ import { automationWaitLabel } from '@line-crm/shared'
 import { CONSUMER_LABELS } from './version-consumer-labels'
 
 /*
- * ★V8 共通アクションの版と使われている場所（Pencil ）。
+ * 共通アクションの版履歴と利用箇所の詳細画面。
  *
- * 2026-10-06 オーナー決定で src/v8 に一から書いた。データの口・動きは今までの V8
- * （共通アクションの既存API）と同じ（版の履歴・公開・前の版から新版・
- * 利用先の版切り替え・月次集計・読めないときの扱い）。違いは見せ方だけ——
- * 型（DetailPage）に、戻る道・題・説明・右上の操作・4つの数のマス・版の履歴・呼び出し元の表を渡す。
+ * DetailPage に戻る道・題・説明・右上の操作・4つの数のマス・版の履歴・呼び出し元の表を渡して構成する。
  */
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'

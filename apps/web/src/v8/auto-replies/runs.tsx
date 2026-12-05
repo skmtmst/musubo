@@ -66,7 +66,7 @@ import { TextField as SharedTextField } from '@/components/shared/text-field'
  * から写した（import はしない）。動きの一覧は BEHAVIOR.md の「実行結果」。
  */
 
-/* 再実行・一時停止は owner/admin だけ（R530・再実行POST・停止口の requireRole と同じ境目）。 */
+/* 再実行・一時停止は API の requireRole と同じく owner/admin のみに限定する。 */
 const NO_RETRY_PERMISSION = permissionDeniedMessage('store')
 
 function canManageRunsNow(): boolean {

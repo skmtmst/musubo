@@ -370,7 +370,7 @@ export function renderPublishStep({ accountId, aggregateOnly, areaActionSummary,
               value="now"
               checked={publishPlan.mode === 'now'}
               onChange={() => {
-                // 「すぐ出す」に終わりは関係しない。選び直したら期間の設定も外す。
+                // 「すぐ出す」に終わりは関係しない。切り替えたら期間の設定も解除する。
                 setEndEnabled(false)
                 updatePublishPlan({ ...publishPlan, mode: 'now' })
               }}

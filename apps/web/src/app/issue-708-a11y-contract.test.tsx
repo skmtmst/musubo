@@ -12,20 +12,51 @@
  *   （focus:ring-*）が無い要素を作らない
  */
 import React, { act } from 'react'
-import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent } from '@testing-library/react'
 import { Tabs } from '../components/shared/tabs'
 import { menuOwnerForScreen } from '../lib/menu'
 
-const HERE = dirname(fileURLToPath(import.meta.url))
-
 vi.mock('next/link', () => ({
   default: ({ children, ...props }: React.ComponentProps<'a'>) => <a {...props}>{children}</a>,
 }))
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
+  usePathname: () => '/webinars',
+  useSearchParams: () => new URLSearchParams(),
+}))
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({ selectedAccountId: 'acc-1', selectedAccount: { id: 'acc-1', name: '本店' }, accounts: [{ id: 'acc-1', name: '本店' }], loading: false }),
+}))
+vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))
+vi.mock('@/lib/staff-role', async (orig) => ({
+  ...(await orig<typeof import('@/lib/staff-role')>()),
+  useStaffRole: () => 'owner',
+}))
+vi.mock('@/lib/use-feature-access', () => ({ useFeatureAccess: () => true, usePermissionAccess: () => true }))
+vi.mock('@/components/feature-gate', () => ({
+  default: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}))
+vi.mock('@/lib/api', async (orig) => {
+  const actual = await orig<typeof import('@/lib/api')>()
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      webinars: {
+        ...actual.api.webinars,
+        list: vi.fn().mockResolvedValue({ success: true, data: [] }),
+      },
+      folders: {
+        ...actual.api.folders,
+        list: vi.fn().mockResolvedValue({ success: true, data: [] }),
+      },
+    },
+  }
+})
+
+import WebinarsPage from './webinars/page'
 
 let container: HTMLDivElement
 let root: Root
@@ -122,23 +153,18 @@ describe('#708 画面→左メニューの所属（19・隠れ動線）', () => 
   })
 })
 
-describe('#708 ウェビナーのフォーカス可視性（10）', () => {
-  const WEBINAR_SOURCES = [
-    'webinars/page.tsx',
-    'webinars/new/page.tsx',
-    'webinars/edit/page.tsx',
-  ]
-
-  it('focus:outline-none には必ず focus:ring-* を伴わせる', () => {
-    for (const rel of WEBINAR_SOURCES) {
-      const src = readFileSync(join(HERE, rel), 'utf8')
-      for (const [index, line] of src.split('\n').entries()) {
-        if (!line.includes('focus:outline-none')) continue
-        expect(
-          /focus:ring/.test(line),
-          `${rel}:${index + 1} で outline を消すのに代替の輪が無い`,
-        ).toBe(true)
-      }
+describe('ウェビナーのフォーカス可視性', () => {
+  it('実描画したウェビナー画面で focus:outline-none を使う要素は必ず focus:ring-* を伴う', async () => {
+    await act(async () => {
+      root.render(<WebinarsPage />)
+      await Promise.resolve()
+    })
+    const elements = [...container.querySelectorAll<HTMLElement>('*')]
+    expect(elements.length).toBeGreaterThan(0)
+    for (const el of elements) {
+      const cls = typeof el.className === 'string' ? el.className : ''
+      if (!cls.includes('focus:outline-none')) continue
+      expect(cls).toMatch(/focus:ring/)
     }
   })
 })

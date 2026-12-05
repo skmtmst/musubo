@@ -135,6 +135,7 @@
 
 .noteInvalid {
   color: var(--color-danger);
+  font-size: var(--text-micro);
   font-weight: 600;
 }
 

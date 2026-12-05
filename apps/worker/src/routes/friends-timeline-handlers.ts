@@ -6,6 +6,7 @@ import { getFriendById, jstNow } from '@line-crm/db';
 import { buildMessage } from '../services/step-delivery.js';
 import type { Env } from '../worker-env.js';
 import { resolveLineToken } from '../services/line-token.js';
+import { photoPublicPipelineEnabled } from '../lib/photo-public-pipeline.js';
 
 import { classifyLineOutboundFailure, completeOutboundSendStatement, failOutboundSend, hashOutboundPayload, isValidIdempotencyKey, reserveOutboundSend } from '../services/outbound-idempotency.js';
 
@@ -139,6 +140,7 @@ export const get__api_friends_id_timeline_1 = async (c: Context<Env, "/api/frien
         line_account_id: string | null;
         line_account_name: string | null;
       }>();
+      const photoEnabled = photoPublicPipelineEnabled(c.env);
       const hasNextPage = result.results.length > limitRaw;
       const items = result.results.slice(0, limitRaw).map((row) => ({
         id: row.id,
@@ -149,7 +151,7 @@ export const get__api_friends_id_timeline_1 = async (c: Context<Env, "/api/frien
           kind: row.source_kind,
           id: row.source_id,
           parentId: row.source_parent_id,
-          url: row.source_url,
+          url: row.source_kind === 'nen_photo_submission' && !photoEnabled ? null : row.source_url,
         },
         occurredAt: row.occurred_at,
         lineAccount: row.line_account_id

@@ -62,3 +62,47 @@ test('注文の詳細と再購入へのリンクを表示する', async () => {
   for (const label of ['もう一度購入', '注文内容を見る']) expect([...document.querySelectorAll('a')].some(a => a.textContent?.includes(label) && a.href.startsWith('https://example.test/'))).toBe(true);
   expect(document.querySelector('.nm-portal-orders-page')?.textContent).not.toContain('ポイント');
 });
+
+test('写真受付の一時停止中は案内を表示し、公開中表示と壊れた画像を出さない', async () => {
+  await mount('photos', {
+    pets: [{ id: 'pet-1', name: 'まめ', animalType: 'dog', breed: '柴犬', birthday: '2023-05-01', weightKg: 8, concerns: [], recommendedDailyMinGrams: 100, recommendedDailyMaxGrams: 150, venisonDailyGrams: 10, foodCycleDays: 10 }],
+    photos: [{ id: '1', status: 'adopted', imageUrl: null, caption: '', awardedPoints: 5, publicationConsent: true }],
+    photoSubmissionPaused: true,
+    photoSubmissionPauseMessage: '写真の受付を一時停止しています。しばらくしてからお試しください。',
+  });
+  expect(text()).toContain('受付一時停止中');
+  expect(text()).toContain('写真の受付を一時停止しています。しばらくしてからお試しください。');
+  expect(text()).not.toContain('公式サイトに掲載中');
+  expect(document.querySelector('.nm-photo-submit')).toBeNull();
+  expect(document.querySelector('.nm-photo-entry-image img')).toBeNull();
+  expect(document.querySelector('.nm-photo-entry-placeholder')?.textContent).toBe('確認中');
+});
+
+test('写真投稿APIが503の停止案内を返したとき、LIFFのエラー表示に案内文が出る', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  window.history.replaceState(null, '', '/?tab=photos');
+  document.body.innerHTML = '<div id="app"></div>';
+  const member = {
+    owner: { displayName: '利用者' },
+    pets: [{ id: 'pet-1', name: 'まめ', animalType: 'dog', breed: '柴犬', birthday: '2023-05-01', weightKg: 8, concerns: [], recommendedDailyMinGrams: 100, recommendedDailyMaxGrams: 150, venisonDailyGrams: 10, foodCycleDays: 10 }],
+    photos: [{ id: '1', status: 'adopted', imageUrl: null, caption: '', awardedPoints: 5, publicationConsent: false }],
+    photoStats: { submittedCount: 1, pendingCount: 0, adoptedCount: 1, earnedPoints: 5 },
+    commerce: { orders: [], subscription: null, purchaseAmount: 0, points: 0, rank: '会員' },
+  };
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.includes('/publication-consent') && init?.method === 'PUT') {
+      return new Response(
+        JSON.stringify({ success: false, code: 'PHOTO_PUBLICATION_PAUSED', error: '写真の公開・掲載機能を一時停止しています。しばらくしてからお試しください。' }),
+        { status: 503, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    return new Response(JSON.stringify({ data: member }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  }));
+  const { mountNenMember } = await import('./main.js');
+  await act(async () => { unmount = mountNenMember(document.getElementById('app')!, { liffId: 'fixture', lineUserId: 'friend', idToken: 'fixture' }); });
+  const checkbox = document.querySelector<HTMLInputElement>('.nm-photo-consent-check input[type="checkbox"]');
+  expect(checkbox).not.toBeNull();
+  await act(async () => { checkbox!.click(); });
+  expect(document.querySelector('[role="alert"]')?.textContent).toBe('写真の公開・掲載機能を一時停止しています。しばらくしてからお試しください。');
+});

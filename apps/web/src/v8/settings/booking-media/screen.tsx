@@ -125,7 +125,7 @@ function sameRow(a: MediaRow, b: MediaRow): boolean {
 }
 
 /**
- * WEB005：読み直した行に、まだ保存していない入力を重ねる。入力中の行は
+ * WEB005：再取得した行に、まだ保存していない入力を重ねる。入力中の行は
  * 自分の入力と（読み込んだときの）版を残し、ほかの行はサーバーの値にする。
  */
 export function mergeReloadedRows(server: MediaRow[], current: MediaRow[], saved: MediaRow[] | null): MediaRow[] {
@@ -367,7 +367,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
         if (!mounted.current) return
         /*
          * WEB004：1行ずつ保存できた分は、その場で新しい版と保存済みの値にする。
-         * 途中の行で失敗してやり直したとき、保存できた行を古い版で送り直して 409 にしない。
+         * 途中の行で失敗して再試行したとき、保存できた行を古い版で再送して 409 にしない。
          * 入力（rows）は消さず、版だけ進める。
          */
         const version = res.data?.version
@@ -431,7 +431,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
   ) : null
   if (!storeId) {
     const desired = stores.find(store => store.id === storeSelection.id)
-    return <><SettingsPage layout="narrow-nav" boardId="aSmph" headingSize="compact" title="予約サイト・グルメ媒体" actions={storePicker} navigation={<SettingsInnerNav inline />}>
+    return <><SettingsPage layout="narrow-nav" boardId="aSmph" title="予約サイト・グルメ媒体" actions={storePicker} navigation={<SettingsInnerNav inline />}>
       {storeSelection.status === 'loading' ? <ListState kind="loading" title="店舗を確認しています" />
         : storeSelection.status === 'error' ? <ListState kind="error" title="店舗を読み込めませんでした" error={storeSelection.error} onRetry={storeSelection.refresh} />
         : <>
@@ -524,7 +524,6 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
           navigation={<SettingsInnerNav inline />}
           saveActions={showSaveBar ? saveBarActions : undefined}
           saveStatus={showSaveBar ? saveBarStatus : undefined}
-          headingSize="compact"
           title="予約サイト・グルメ媒体"
           help="店ごとに、予約サイト・グルメ媒体の店舗ページと管理画面（ログイン）の URL を持ちます。管理画面の URL は「今日のお店」と「枠を閉じる知らせ」の［管理画面を開く］に使います。"
       explanation="他の予約サイトの空き枠は自動で変更しません。LINE や電話で予約が入ったら、他のサイトの同じ時刻の枠を閉じる知らせを出します。"

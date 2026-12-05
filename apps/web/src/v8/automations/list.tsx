@@ -81,12 +81,10 @@ import { SaveErrorField, useSaveFormErrors, SaveErrorScope } from '@/components/
 import FriendPickerField from '@/components/shared/friend-picker-field'
 
 /*
- * ★V8 オートメーションのルール一覧（Pencil：一覧 ・1152 ・閲覧のみ ）。
+ * オートメーションのルール一覧画面。
  *
- * 2026-10-06 オーナー決定で src/v8 に一から書いた。データの口・保存・権限・失敗時の扱いは
- * 今までの V8 一覧（app/automations/list-v8.tsx）と同じ（BEHAVIOR.md）。違いは見せ方だけ——
- * 型（ListPage）に、タブ・数の帯・左のフォルダの列（上に「ルールを作る」）・案内の帯・
- * 道具の段・表（列の並び）を渡す。行の右端は「編集する」と「…」。
+ * ListPage にタブ・数の帯・左のフォルダ列（上に「ルールを作る」）・案内の帯・
+ * 道具の段・表を渡して構成する。行の右端は「編集する」と「…」。
  */
 
 type ApiResponse<T> = { success: true; data: T } | { success: false; error: string }
@@ -165,7 +163,7 @@ export default function AutomationListV8() {
   const narrow = useNarrowViewport()
   /*
    * 閲覧のみ（変える権限が無い人）：作る・編集・複製・1人で試す・止める・削除・フォルダを追加は
-   * 置かずに隠す（場所だけ空ける。2026-10-06 オーナー決定）。役割が読めるまで（null）は今までどおり出す。
+   * 押せないボタンにせず隠す（場所だけ空ける）。役割が読めるまで（null）は通常どおり出す。
    */
   const canManage = useAutomationManage()
   const canEdit = canManage === true

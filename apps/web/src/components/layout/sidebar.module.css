@@ -336,6 +336,7 @@
   align-items: flex-end;
   justify-content: space-between;
   color: var(--color-ink-faint);
+  font-size: var(--text-micro);
   cursor: pointer;
 }
 

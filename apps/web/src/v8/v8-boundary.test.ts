@@ -3,7 +3,7 @@ import { dirname, join, relative, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 /*
- * V8 の画面（src/v8）を一から書く決まりの見張り（2026-10-06 オーナー決定）。
+ * V8 の画面（src/v8）の独立性を守る見張り試験。
  * 古い画面ファイルを持ち込まない・管理画面 と分けない・CSS に数字を直書きしない。
  */
 const ROOT = __dirname

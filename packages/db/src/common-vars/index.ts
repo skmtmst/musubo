@@ -10,7 +10,11 @@ export {
   normalizeCommonVarValue,
   isSecretLikeValue,
   normalizeCommonVarValidityAt,
+  evaluateCommonVarRowAt,
+  evaluatePinnedCommonVarEntryAt,
   resolveCommonVarValuesAt,
+  type CommonVarRowForEvaluation,
+  type CommonVarRowEvaluation,
 } from './values.js';
 export {
   type CommonVar,

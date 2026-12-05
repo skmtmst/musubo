@@ -1,8 +1,8 @@
 'use client'
 
 /*
- * G-1 成果の付け方（#823）。候補になった紹介を並べ、どの決まりで
- * 付けたかを1件ずつ出す。付けなかった紹介には、その理由を残す。
+ * 成果の付け方パネル。候補になった紹介を並べ、どの決まりで採用したかを
+ * 1件ずつ表示し、採用しなかった紹介にはその理由を添える。
  */
 import { formatDate as polishFormatDate } from '@/lib/format'
 import { useCallback, useEffect, useState } from 'react'

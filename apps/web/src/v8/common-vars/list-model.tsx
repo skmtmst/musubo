@@ -71,7 +71,7 @@ export function formatMonthDay(value: string): string {
 }
 
 /*
- * 種別が年月日・日時の値は、保存形（2027-10-01 や 2027-10-01T10:00）を
+ * 種別が年月日・日時の値は、ISO 形式（YYYY-MM-DD や YYYY-MM-DDTHH:mm）を
  * そのまま出すと一覧のほかの日付と区切りが違って見える。
  * `formatStamp` の「/」区切り（曜日付き）にそろえる。
  */

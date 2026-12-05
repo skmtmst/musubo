@@ -30,7 +30,7 @@ import { SaveErrorField } from '@/components/shared/save-form-errors'
  *
  * 数4 → 承認カード（種類・状態・店舗・申請者・変更内容・差戻しコメント・差戻し／承認する）→ 公開境界。
  * 閲覧のみ（変える権限が無い人）には案内の帯を出し、差戻し・承認するのボタンは置かない
- * （2026-10-06 オーナー決定。場所だけ空けて、下の並びを動かさない）。
+ * （場所だけ空けて、下の並びを動かさない）。
  * 承認待ちは共通の状態札で知らせる。動きは BEHAVIOR.md。
  */
 
@@ -65,7 +65,7 @@ function approvalSummary(item: RestaurantApproval): string {
   return item.title
 }
 
-/** R105: 承認する中身（投稿文・配信文・改定前後）を見せてから判断できるようにする（今の画面と同じ）。 */
+/** 承認する中身（投稿文・配信文・改定前後）を見せてから判断できるようにする。 */
 function ApprovalContent({ item, data }: { item: RestaurantApproval; data: RestaurantSnapshot }) {
   const payload = approvalPayload(item)
   if (item.kind === 'gbp_post') {
