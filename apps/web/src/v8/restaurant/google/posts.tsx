@@ -102,7 +102,7 @@ function postWhen(post: GooglePost): string {
 }
 
 /*
- * Instagram 同時投稿の札（★V8-B `HEEN9`／2026-10-07 承認）。
+ * Instagram 同時投稿の状態札。
  * 絵のことばは3つだけなので、送る前（出す設定だがまだ結果が無い）は札を出さない。
  * `post.instagram` が `null` のとき＝この口が同時投稿に未対応。札も操作も出さない。
  */
@@ -350,7 +350,7 @@ interface PostForm {
   igMediaFilename: string | null
   igMediaSourceUrl: string | null
   igOriginalId: string | null
-  /** Instagram にも出すか（★V8-B `U1X7T2`／2026-10-07 承認。新しい投稿は既定でオン）。 */
+  /** Instagram にも同時投稿するか（新しい投稿は既定でオン）。 */
   igEnabled: boolean
   /** Instagram 用の文章。空なら本文をそのまま使う。 */
   igCaption: string
@@ -620,7 +620,7 @@ export function PostEditor({ accountId, kind: kindFromUrl, postId, go, mediaUplo
       field?.scrollIntoView({ block: 'center' })
       return false
     }
-    // Instagram にも投稿するときの決まり（★V8-B `U1X7T2`、2026-10-07 利用者承認）。
+    // Instagram にも投稿するときの入力検証。
     // 画像は欄ではなく「選ぶ」操作なので、欄の下ではなく帯で知らせる。
     if (igAvailable && form.igEnabled) {
       if (!form.igMediaId) {

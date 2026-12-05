@@ -136,6 +136,8 @@ export const MENU_SECTIONS: MenuSection[] = [
       { href: '/events', label: 'イベント予約', icon: 'M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2H7a2 2 0 00-2 2v2m5-7v3m4-3v3' , id: 'events', note: '日時と定員を決めた申込の受付', featureKey: 'events' },
       // 提案 E-7（オーナー 2026-10-07）: 来店スタンプは飲食店もサロンも使うので「予約」の組に置く。マイルとは別のカード。
       { href: '/visit-stamps', label: '来店スタンプ', icon: 'M5 22h14M19.27 13.73A2.5 2.5 0 0 0 17.5 13h-11A2.5 2.5 0 0 0 4 15.5V17a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-1.5c0-.66-.26-1.3-.73-1.77zM14 13V8.5C14 7 15 7 15 5a3 3 0 0 0-6 0c0 2 1 2 1 3.5V13', id: 'visit-stamps', note: '来店で押すスタンプカード・特典・紙のカードの移行', featureKey: 'visit_stamps' },
+      // クーポン（クーポン独立_v01.pen）: 独立した画面。来店スタンプのすぐ下に置く。使える人はテンプレートと同じ。印は lucide の ticket-percent。
+      { href: '/coupons', label: 'クーポン', icon: 'M2 9a3 3 0 1 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 1 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2ZM9 9h.01M15 9l-6 6M15 15h.01', id: 'coupons', note: 'クーポンを作って配り、使われた数を確かめます', featureKey: 'templates' },
       // N-411 本人勤務: 予約スタッフと紐づいたログインユーザーだけの入口。
       // owner/admin は担当スタッフ一覧から開くため出さない。
       { href: '/booking/staff/shifts', label: '自分の勤務', icon: 'M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z', id: 'booking-own-shifts', note: '自分のシフト・休憩・外部カレンダー連携', featureKey: 'booking', permissionKey: 'booking.staff.own', staffOnly: true },

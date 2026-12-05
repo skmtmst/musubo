@@ -299,27 +299,6 @@ a.railStep:hover .railLabel {
   gap: var(--tpl-bd-sec-gap);
 }
 
-.secLink {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--tpl-bd-stat-gap);
-  color: var(--color-action);
-  font-size: var(--tpl-bd-link-size);
-  font-weight: 500;
-  line-height: var(--tpl-bd-link-lh);
-  text-decoration: none;
-  white-space: nowrap;
-}
-
-.secLink:hover {
-  text-decoration: underline;
-}
-
-.secLink svg {
-  width: var(--tpl-bd-link-size);
-  height: var(--tpl-bd-link-size);
-}
-
 .softBox {
   display: flex;
   align-items: center;

@@ -82,7 +82,7 @@ export function StorefrontQr({card,accountId,shop,canManage}: {card:VisitStampCa
           :null}
       </div>
     </div>
-    {loadError?<Notice tone="danger" message={loadError} action={<Button variant="secondary" size="compact" onClick={()=>void loadQr()}>もう一度読み込む</Button>}/>:error||image.error?<Notice tone="danger" message={error||image.error}/>:null}
+    {loadError?<Notice tone="danger" message={loadError} action={<Button variant="secondary" size="compact" busyLabel="読み込んでいます…" onClick={()=>loadQr()}>もう一度読み込む</Button>}/>:error||image.error?<Notice tone="danger" message={error||image.error}/>:null}
     <Dialog open={confirm && confirmScope===scope && renderedTicket!==null} designNode="PYDUP" designWidth={560} tone="destructive" confirmation confirmIcon={<RefreshCw size={16} aria-hidden="true"/>} title="店頭の QR を作り直しますか？" confirmLabel="作り直す" busy={busy} error={error||undefined} onCancel={()=>{confirmTicket.current=null;setConfirm(false)}} onConfirm={()=>{if(renderedTicket && renderedTicket===confirmTicket.current && confirmScope===currentScope.current && canManage)return issue()}}>
       <OperationTargetSummary accounts={[{id:accountId}]} externalTarget={{label:'カード',name:card.name}} />
       <div className={styles.dialogBody}><p>今の店頭の QR は使えなくなります。印刷した紙を貼り替えてください。</p><p className={styles.sub}>新しい QR は、作り直したあとに［保存・印刷］から出せます。</p></div>

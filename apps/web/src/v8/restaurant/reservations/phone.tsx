@@ -372,7 +372,7 @@ export default function PhoneReservation({ accountStyle, staffRole, canUseAltern
                     aria-label="名前・電話番号で探す"
                     placeholder="名前・電話番号で探す"
                     value={search}
-                    /* 選んだあとに打ち直したら、選び直しとして扱う。 */
+                    /* 選んだあとに再入力したら、選択を解除して選び直しとして扱う。 */
                     onChange={(value) => { setSearch(value); if (person) choosePerson(null) }}
                     onClear={() => { setSearch(''); choosePerson(null) }}
                   />

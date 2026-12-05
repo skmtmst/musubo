@@ -9,12 +9,12 @@ afterEach(cleanup)
 const base = () => buildStepsFromApi(['accounts', 'featureSet', 'attributes', 'friendAdd', 'scenario', 'firstMessage'].map(key => ({ key, state: key === 'accounts' || key === 'featureSet' ? 'done' : 'todo', href: '/getting-started', reason: null })) as Parameters<typeof buildStepsFromApi>[0])
 const restaurant: StyleSetupProgress = { style: 'restaurant', steps: { attributes: { complete: false }, hours: { complete: false }, friendAdd: { complete: true }, scenario: { complete: false }, followup: { complete: false } } }
 
-it.each(ACCOUNT_STYLES)('%sも同じカードの段・数・直接リンクを使い、営業時間の段を含める', style => {
+it.each(ACCOUNT_STYLES)('%sも同じカードの段・数・直接リンクを使う', style => {
   const summary = summarizeFirstSteps(base(), style, style === 'restaurant' ? restaurant : undefined)
   render(<FirstStepsCard summary={summary} folded={false} onToggle={() => {}} />)
   const list = screen.getByRole('list')
-  /* 済みの「使う機能」は一覧から外れる（承認済み Pen v09）。飲食は8段、他は6段。 */
-  expect(within(list).getAllByRole('listitem')).toHaveLength(style === 'restaurant' ? 8 : 6)
+  /* 済みの「使う機能」は一覧から外れる（承認済み Pen v09）。飲食は8段、標準は営業時間無しの5段、他は6段。 */
+  expect(within(list).getAllByRole('listitem')).toHaveLength(style === 'restaurant' ? 8 : style === 'standard' ? 5 : 6)
   const progress = screen.getByRole('progressbar')
   expect(progress.getAttribute('aria-valuemax')).toBe(String(summary.total))
   expect(progress.getAttribute('aria-valuenow')).toBe(String(summary.done))

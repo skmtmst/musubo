@@ -35,15 +35,12 @@ import { emptyValue } from '@/components/shared/empty-value'
 import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 
 /*
- * ★V8 成果とアフィリエイト「支払い」（板 、期間を締めるの確かめは ）。
- *
- * app/affiliates/v8-payment-tab.tsx から動きを写し、見た目を一覧の型（ListPage）で組み直した。
- * 決まりは今と同じ：
- * - 締めは日本時間の暦月で固定する
- * - 締め済みの台帳があれば settlementCurrent で再開する
- * - アカウント切替の遅い応答は世代番号で捨てる
- * - 明細発行・銀行用CSVは合言葉（冪等キー）つき、CSV 書き出しは本人確認を通してから
- * - 0円で外れた成果・持ち越し・取消の差し引きは案内に出す
+ * 成果とアフィリエイト「支払い」タブ。
+ * - 締め期間は日本時間の暦月で固定する
+ * - 締め済み台帳がある場合は settlementCurrent で続きから再開する
+ * - アカウント切替時の遅い応答は世代番号で破棄する
+ * - 明細発行・銀行用CSVは冪等キー付きで実行し、CSV書き出しは本人確認後に許可する
+ * - 0円除外・持ち越し・取消差し引きの明細を案内帯に表示する
  */
 
 type PaymentFilter = 'all' | 'bank_missing' | 'bank_ok'
@@ -409,7 +406,7 @@ export default function PaymentTab() {
                   </span>
                 </Td>
                 <ActionCell className={styles.colPayOps}>
-                  {/* 行の右端は「…」1つ（B-253・絵 aINnz）。明細はその中から開く。 */}
+                  {/* 行の右端は「…」メニューに統一し、明細確認はその中から開く。 */}
                   <RowMenu
                     label={`${item.affiliateName}の支払いの操作`}
                     items={[{ id: 'detail', label: '明細を見る', onSelect: () => setConfirmTarget({ id: item.affiliateId, name: item.affiliateName }) }]}

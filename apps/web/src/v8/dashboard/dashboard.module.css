@@ -72,10 +72,10 @@ a.kv:hover .kvKey { text-decoration: underline; }
 .kvFaint .kvValue { color: var(--color-ink-faint); }
 /* 値の左に差の札を並べる（札は値の太さ・色を引き継がない）。 */
 .kvDelta { display: inline-flex; align-items: center; gap: var(--tpl-db-kv-gap); }
-/* 行の右に小さな操作（接続状態の「確かめる」）。 */
-.kvWithAction { display: flex; align-items: center; gap: var(--tpl-db-kv-gap); min-width: 0; }
-.kvWithAction > .kv { flex: 1; min-width: 0; }
-.inlineAction { flex-shrink: 0; padding: 0; border: 0; background: transparent; cursor: pointer; color: var(--color-action); font-size: var(--text-caption); font-weight: 500; line-height: var(--tpl-db-caption-lh); white-space: nowrap; }
+/* 行の右に小さな操作（接続状態の「確かめる」）。1行に収まらない幅ではラベルを切らず操作だけ次の行の右端へ送る。 */
+.kvWithAction { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tpl-db-kv-gap); min-width: 0; }
+.kvWithAction > .kv { flex: 1 0 auto; max-width: 100%; min-width: 0; }
+.inlineAction { margin-left: auto; flex-shrink: 0; padding: 0; border: 0; background: transparent; cursor: pointer; color: var(--color-action); font-size: var(--text-caption); font-weight: 500; line-height: var(--tpl-db-caption-lh); white-space: nowrap; }
 .inlineAction:hover { text-decoration: underline; }
 .inlineAction:disabled { cursor: not-allowed; text-decoration: none; }
 .quota { display: flex; align-items: flex-end; gap: var(--tpl-db-quota-gap); margin: 0; font-size: var(--text-caption); white-space: nowrap; }

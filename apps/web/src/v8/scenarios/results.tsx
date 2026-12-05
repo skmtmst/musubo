@@ -109,7 +109,7 @@ export default function ScenarioResultsV8() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [resultsMissing, setResultsMissing] = useState(false)
-  /* 友だち単位の操作（N-054）。busy は「購読ID:操作」で持ち、押した行だけを止める。 */
+  /* 友だち単位の操作。busy は「購読ID:操作」で持ち、押した行だけを止める。 */
   const [opBusy, setOpBusy] = useState<string | null>(null)
   const [opError, setOpError] = useState('')
   const [moveTarget, setMoveTarget] = useState<{ subscriptionId: string; friendName: string; revision: number | undefined; status: string; ticket: object } | null>(null)
@@ -292,7 +292,7 @@ export default function ScenarioResultsV8() {
 
   const exportCsv = () => {
     if (!scenario || !stats) return
-    /* 到達率の分母は集計（stats）の参加人数で統一する（#495 軽19）。 */
+    /* 到達率の分母は集計（stats）の参加人数で統一する。 */
     const rows = [
       ['ステップ', '配信時期', '到達人数', '到達率', '開封率', 'クリック率'],
       ...sortedSteps.map((step, index) => {

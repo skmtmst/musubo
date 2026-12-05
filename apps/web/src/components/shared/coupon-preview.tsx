@@ -39,7 +39,7 @@ export default function CouponPreview({ payload, name, accountName }: { payload:
           <p className={styles.label}>利用ガイド</p>
           <p className={styles.guide}>{view.instructions || '未設定'}</p>
           <p className={styles.note}>{view.timezoneNote}</p>
-          <Button type="button" variant="primary" fullWidth lockedReason={ready ? undefined : reason} aria-label="クーポンを使用する（見本）">クーポンを使用する</Button>
+          <Button type="button" variant="primary" fullWidth lockedReason={ready ? undefined : reason} aria-label="使用済みにする（見本）">使用済みにする</Button>
         </div>
       </article>
     </LinePreview>

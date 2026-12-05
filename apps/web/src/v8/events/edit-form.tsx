@@ -43,7 +43,7 @@ import { eventOperationAccounts } from '@/components/events/event-draft-shared';
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select';
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors';
 import { AddSlotDialog, EditSlotDialog } from "./edit-form-gap-parts"
-// #740: 下書きの初期値と字数上限は作成画面と共有する。片方だけ変えないこと。
+// 下書きの初期値と字数上限は作成画面と共有して食い違いを防ぐ。
 
 import { formatJpDateTime, formatJpSlotRange, toEventDraft } from './edit-format'
 import { formatNumber } from '@/lib/format'
@@ -254,14 +254,14 @@ export default function EventForm({ accountId, eventId }: EventFormProps) {
         account_ids: targetType === 'multi-account-dedup'
           ? (accountIdsArr as unknown as EventDetail['account_ids'])
           : null,
-        // 申込時の質問 (#841)。配列のまま送り、Worker が questions_json に
+        // 申込時の質問。配列のまま送り、Worker が questions_json に
         // 正規化して保存する。null を送ると定義ごと消える。
         questions: draft.questions ?? null,
       }
       if (eventId) {
         const updated = await eventsApi.updateEvent(accountId, eventId, payload, draft.version ?? 1)
-        // 応答は questions_json の文字列で返る。ほぐさず載せると次の保存で
-        // questions:null を送り、質問を消してしまう（R82）。
+        // 応答は questions_json の文字列で返るため、toEventDraft で展開してから保持し
+        // 次の保存で questions:null が送られて質問定義が消えるのを防ぐ。
         // 保存後は書きかけを解くので写しも揃える。
         setDraft(toEventDraft(updated))
         setSavedDraft(toEventDraft(updated))
@@ -550,10 +550,9 @@ export function SlotsTab({
   */
   const [editSlotTarget, setEditSlotTarget] = useState<EventSlot | null>(null)
   /*
-    まとめて作る枠の下見。作る前に件数と最初・最後を読ませる。
-    #1000 DETAIL-11: 下見の時点で操作IDと枠ごとの再送防止キー
-    (client_key)を確定し、失敗後は残りだけを同じキーで再送する。
-    bulkDone はこの下見のうち作成が確認できた件数。
+    まとめて作る枠の下見。作成前に件数と最初・最後を確認できるようにする。
+    下見の時点で操作IDと枠ごとの再送防止キー(client_key)を確定し、
+    失敗後は残りだけを同じキーで再送する。bulkDone は作成確認済み件数。
   */
   const [bulkPreview, setBulkPreview] = useState<
     { operationId: string; slots: Array<EventSlotInput & { client_key: string }> } | null
@@ -602,9 +601,8 @@ export function SlotsTab({
     setBulkError('')
     try {
       /*
-        確定済みの分は送り直さない(DETAIL-11)。残りは同じ client_key を
-        持つので、応答喪失で画面の件数と実際がずれていても
-        サーバー側が既存枠へ解決し、総数は増えない。
+        確定済みの分は再送しない。残りは同じ client_key を持つため、
+        応答喪失で画面の件数と実際がずれていてもサーバー側が既存枠へ解決し重複しない。
       */
       const remaining = bulkPreview.slots.slice(bulkDone)
       if (remaining.length === 0) {
@@ -638,8 +636,8 @@ export function SlotsTab({
   }
 
   /*
-    m26g R577: 枠の切替・編集は期待版つきで送る。古い画面からの操作は
-    409 になり、敗者側は一覧を読み直して最新の差分を見せる。
+    枠の切替・編集は期待版つきで送り、古い画面からの操作は 409 で検知して
+    一覧を再読み込みしたうえで最新の差分を見せる。
   */
   function slotConflictMessage(e: ApiError): string {
     const current = (e.data as { current?: EventSlot } | undefined)?.current
@@ -831,10 +829,8 @@ export function SlotsTab({
 
 
 /*
- * R84: 予約枠の一括追加の窓は共通 Dialog を使う。
- * 以前は手作りの fixed  overlay で、入力欄が増えると窓が画面より高くなり、
- * 閉じる・生成・キャンセルが画面外へ出た。Escape でも閉じなかった。
- * 共通 Dialog は overlay のスクロール・Escape・フォーカス閉じ込めを持つ。
+ * 予約枠の一括追加ダイアログは共通 Dialog を使い、
+ * 入力欄が増えてもオーバーレイ内のスクロール・Escape 閉じ・フォーカス閉じ込めを保つ。
  */
 export function BulkSlotDialog({
   onClose,

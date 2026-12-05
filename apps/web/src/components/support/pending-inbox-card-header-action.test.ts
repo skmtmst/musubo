@@ -1,48 +1,67 @@
-/*
- * 対応が必要な受信の更新時刻と表の右端。行き先リンク（「受信箱へ」）の
- * 置き場所と形は pending-inbox-identity.test.tsx で描いて確かめる。
- */
+// @vitest-environment happy-dom
+import React from 'react'
+import { cleanup, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+const net = vi.hoisted(() => ({
+  fetchApi: vi.fn(),
+}))
 
-const HERE = dirname(fileURLToPath(import.meta.url))
-const CARD = readFileSync(join(HERE, 'pending-inbox-card.tsx'), 'utf8')
+vi.mock('next/link', () => ({
+  default: ({ href, children, ...rest }: { href: string; children?: React.ReactNode }) =>
+    React.createElement('a', { href, ...rest }, children),
+}))
+vi.mock('@/lib/staff-role', async (original) => ({
+  ...await original<typeof import('@/lib/staff-role')>(),
+  loadStaffIdentity: async () => ({ success: false, error: 'none' }),
+}))
+vi.mock('@/lib/api', async (original) => {
+  const actual = await original<typeof import('@/lib/api')>()
+  return { ...actual, fetchApi: net.fetchApi }
+})
 
-/** 説明の文だけで通ってしまわないよう、判定の前にコメントを落とす。 */
-function code(source: string): string {
-  return source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
-}
+import PendingInboxCard from './pending-inbox-card'
 
-describe('対応が必要な受信の行き先リンク', () => {
-  it('更新時刻はリンクと同じ行に押し込まない', () => {
-    const body = code(CARD)
-    // 更新時刻の行は右寄せの1行で、リンクを含まない。
-    expect(body).toContain('justify-end')
-    const updateRow = body.slice(body.indexOf('justify-end'))
-    expect(updateRow.slice(0, 400)).not.toContain('/chats')
+beforeEach(() => {
+  net.fetchApi.mockReset().mockResolvedValue({
+    success: true,
+    data: {
+      summary: { total: 1, line: 1, email: 0, emailUnread: 0, oldestWaitMinutes: 5 },
+      items: [
+        {
+          id: 'line:f1',
+          channel: 'line',
+          customerName: '山田花子',
+          preview: '配送日について確認させてください',
+          lastIncomingAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+        },
+      ],
+    },
   })
 })
 
-describe('対応が必要な受信の表の右端', () => {
-  it('状態の列は札の幅に合わせた固定幅にし、残りは内容の列で吸収する', () => {
-    const body = code(CARD)
-    // 10% の割合指定では狭い幅で札が右の余白へ食い込む。
-    expect(body).not.toContain('w-[10%]')
-    expect(body).not.toContain('w-[40%]')
-    // 共通の表へ寄せたため、幅は Th の style で持つ。
-    // 96px では右に 35px 空くため、札（約52px＋余白）に合わせた 80px。
-    expect(body).toMatch(/<Th[^>]*width:\s*80[^>]*>状態/)
-  })
+afterEach(cleanup)
 
-  it('見出しと中身の余白は共通部品に任せ、両端をそろえる', () => {
-    const body = code(CARD)
-    // 手書きの th/td をやめ、共通の表（DataTable/Th/Td）で余白を持つ。
-    expect(body).toContain("from '@/components/shared/table'")
-    expect(body).toContain('<DataTable')
-    expect(body).not.toContain('<th ')
-    expect(body).not.toContain('<td ')
+describe('対応が必要な受信カードの構造と列幅', () => {
+  it('更新時刻の行には受信箱へのリンクを入れず、共通表で状態列を80px固定幅にする', async () => {
+    const { container } = render(React.createElement(PendingInboxCard))
+    expect((await screen.findAllByText('山田花子')).length).toBeGreaterThan(0)
+
+    // 行き先リンクはカード見出し側にあり、更新時刻の行には含まない
+    const inboxLink = screen.getByRole('link', { name: /受信箱へ/ })
+    expect(inboxLink.getAttribute('href')).toBe('/chats')
+    const updateRow = container.querySelector('.justify-end') as HTMLElement | null
+    expect(updateRow).not.toBeNull()
+    expect(updateRow!.querySelector('a[href="/chats"]')).toBeNull()
+
+    // 共通表（DataTable）で描画し、状態列は80px固定幅・割合指定は使わない
+    const table = screen.getByRole('table')
+    expect(table.closest('[data-shared-table], [class*="table"]')).not.toBeNull()
+    const statusHeader = screen.getByRole('columnheader', { name: '状態' })
+    expect(statusHeader.style.width).toBe('80px')
+    for (const cell of Array.from(table.querySelectorAll('th, td'))) {
+      expect(cell.className).not.toContain('w-[10%]')
+      expect(cell.className).not.toContain('w-[40%]')
+    }
   })
 })

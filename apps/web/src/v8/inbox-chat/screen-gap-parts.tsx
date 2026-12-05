@@ -16,8 +16,7 @@ function StickerImage({ content }: { content: string }) {
   const fallback = stickerFallback(content)
 
   // 本文由来のURLをそのまま読みに行く。https 以外(意図しない scheme・
-  // 空文字など)は画像にせず、文字の代替表示に倒す。共通側の許可リスト
-  // 検証(#493-C1)が入るまでの間の最低限の guard。
+  // 空文字など)は画像にせず、文字の代替表示に倒す最低限のガード。
   if (!sticker || failed || !sticker.stickerUrl.startsWith('https://')) {
     return (
       <span className="inline-flex flex-col items-center gap-1">
@@ -49,11 +48,10 @@ function StickerImage({ content }: { content: string }) {
 
 
 /**
- * 履歴の画像メッセージ(INBOX-30)。
+ * 履歴の画像メッセージ表示。
  *
- * 以前は alt 空・onError なしの `<img>` だけで、404・期限切れ・回線断で
- * 何も出ない空白になっていた。スタンプと同じく、失敗は代替表示と
- * 再読み込みに倒す。画像の内容は推測して書かない。
+ * 404・期限切れ・回線断で空白にならないよう、スタンプと同じく失敗時は
+ * 代替表示と再読み込みに倒す。画像の内容は推測して書かない。
  */
 function ChatImageMessage({ content }: { content: string }) {
   return <ChatImage key={content} content={content} />

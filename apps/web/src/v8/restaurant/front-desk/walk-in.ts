@@ -2,7 +2,7 @@ import type { RestaurantReservationAllergy } from '@line-crm/shared'
 /*
  * ウォークイン（予約なしの来店）を入れる口。ここ1か所にまとめる。
  *
- * いまは「予約なしの来店」の口が無い（Codex が作り中）ので、今ある手動予約の口
+ * 専用の「予約なしの来店」API が揃うまでは、手動予約の口
  * （POST /api/restaurant-test/reservations/manual）でその場の時刻から2時間の予約を作り、
  * すぐ来店の印（POST /api/restaurant-test/reservations/:id/visit kind=visited）を付ける。
  * 口ができたら seatWalkIn の中身だけを差し替える（画面は変えない）。

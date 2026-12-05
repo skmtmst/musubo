@@ -12,7 +12,7 @@ import { HQ_KIND_LABEL, fromApiBubble, newHqBubble, type HqBubble } from './bubb
 import { permissionDeniedMessage } from '@/components/shared/api-error-message';
 import { withPermissionFailure } from '@/components/shared/api-error-message';
 
-/** 配信対象（店の一斉配信と同じ4つ。名前は店の口と同じ：詳細条件は advanced）。 */
+/** 配信対象（店の一斉配信と同じ4種類。キー名は店APIと同じく詳細条件が advanced）。 */
 type Audience = 'all' | 'scenario' | 'tag' | 'advanced'
 
 /** 吹き出し1つ（店の一斉配信と同じく5つまで）。種類と口への形は bubbles.ts。 */

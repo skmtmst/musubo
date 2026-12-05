@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Download, Link2, MousePointerClick, Unlink, Users } from 'lucide-react'
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
-import Button from '@/components/shared/button'
+import ListPagination from '@/components/shared/list-pagination'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
 import SearchField from '@/components/shared/search-field'
@@ -21,7 +21,6 @@ import { useReportPeriod } from '@/components/shared/period-picker'
 import { csvFileName } from '@/lib/csv-file-name'
 import { emptyValue } from '@/components/shared/empty-value'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
-import { formatNumber } from '@/lib/format'
 
 /*
  * ★V8 分析「URLクリック」（Pencil ）。
@@ -85,7 +84,7 @@ export default function UrlClicksV8({ accountId }: { accountId: string }) {
   </ListToolbarRow></ListToolbarFrame>
 
   if (!state.data) {
-    return <div className={styles.body} data-gap="tab">{toolbar}{state.loading ? <ListState kind="loading" title="分析を読み込んでいます" /> : <ListState kind="error" description={state.error} onRetry={state.retry} />}</div>
+    return <div className={styles.body} data-gap="tab">{toolbar}{state.loading ? <ListState kind="loading" title="分析を読み込んでいます" /> : <ListState kind="error" description={state.errorCause ? undefined : state.error || undefined} error={state.errorCause ?? undefined} onRetry={state.retry} />}</div>
   }
   const overview = state.data.data
   const clicks = metricSum(links.map((item) => item.clicks))
@@ -133,11 +132,9 @@ export default function UrlClicksV8({ accountId }: { accountId: string }) {
           })}
       </div>
       {links.length > 10 ? <div className={styles.pager}>
-        <span>{`${formatNumber(links.length)} 件中 ${links.length ? currentPage * pageSize + 1 : 0}〜${Math.min((currentPage + 1) * pageSize, links.length)} 件（取得した範囲）`}</span>
-        <span className={styles.spacer} />
         <SaveErrorField names={["pageSize","page_size"]}><Select aria-label="表示件数" value={String(pageSize)} options={[10, 20, 50].map((value) => ({ value: String(value), label: `${value} 件` }))} onChange={(value) => { setPageSize(Number(value)); setPage(0) }} /></SaveErrorField>
-        <Button variant="secondary" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>前へ</Button>
-        <Button variant="secondary" disabled={currentPage === lastPage} onClick={() => setPage(currentPage + 1)}>次へ</Button>
+        <span className={styles.spacer} />
+        <ListPagination total={links.length} page={currentPage + 1} pageSize={pageSize} unit="件" onPageChange={(next) => setPage(next - 1)} />
       </div> : null}
       <p className={styles.noteBox} title={`${periodCaption(state.data.period.from, state.data.period.to, state.data.dataCutoffAt)}。${overview.clickRateDefinition}`}>数えているのは、こちらで作った中継URLだけです。直接貼ったURLは数えられません。同じURLを同じ人が何度押しても「押した人」は1人と数えます。</p>
     </div>

@@ -49,7 +49,7 @@ import { PageFrame, PageHeading } from '@/components/templates/page-frame'
 import { Steps } from '@/components/templates'
 import { messageTypeLabel } from '@/lib/broadcast-summary'
 import { formatNumber } from '@/lib/format'
-import BroadcastPhone from './phone'
+import MessagePhonePreview from '@/components/shared/message-phone-preview'
 import {
   CREATION_STEPS,
   chaseHref,
@@ -131,7 +131,7 @@ export interface BroadcastDetailProps {
    */
   conflict?: boolean
   onConflictReload?: () => void
-  /** 閲覧のみ：変える操作は置かずに隠す（2026-10-06 オーナー決定）。 */
+  /** 閲覧のみ：変更系の操作は置かず隠す。 */
   canEdit: boolean
   contentRef: RefObject<HTMLElement | null>
   approval: {
@@ -392,10 +392,13 @@ export default function BroadcastDetail({
           </dl>
           <h3 className={styles.secTitle} id="broadcast-phone">メッセージ</h3>
           <div ref={contentRef as RefObject<HTMLDivElement>}>
-            <BroadcastPhone
-              broadcast={broadcast}
-              accountName={accountName}
-              chip={
+            <MessagePhonePreview
+              messageType={broadcast.messageType}
+              messageContent={broadcast.messageContent}
+              messageBubbles={broadcast.messageBubbles}
+              buttons={broadcast.messageOptions?.buttons}
+              accountName={accountName.trim() || 'musubo'}
+              caption={
                 isDraft
                   ? '送る前の見本'
                   : isSent
@@ -403,6 +406,9 @@ export default function BroadcastDetail({
                     : broadcast.scheduledAt ? `${formatShortDateTime(broadcast.scheduledAt)} に届く予定` : '届く予定'
               }
               time={timeOf(isSent ? broadcast.sentAt : broadcast.scheduledAt)}
+              compact={false}
+              title={null}
+              emptyText="テキストを入力すると表示されます"
             />
           </div>
 

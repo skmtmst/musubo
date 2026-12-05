@@ -108,7 +108,7 @@ export default function AiFeatures({ accountId, canManage, lockedReason }: { acc
   const allAlwaysOn = FEATURES.every(feature => settings?.items.find(row => row.feature === feature.id)?.alwaysOn === true)
   const Chevron = open ? ChevronDown : ChevronRight
   const cancelConsent = () => { if (!saving) { setPending(null); setAgreed(false); setError(current => current === CONSENT_UPDATED ? '' : current) } }
-  return <SaveErrorScope errors={saveErrors}><Card as="section" id="ai-features" overflow="hidden" aria-label="AI の機能">
+  return <SaveErrorScope errors={saveErrors}><Card as="section" id="ai-features" collapsed={!open} overflow="hidden" aria-label="AI の機能">
     <div className={styles.groupHead}>
       <IconButton variant="plain" size="small" aria-expanded={open} aria-label={`AI の機能を${open ? '畳む' : '開く'}`} onClick={() => setOpen(!open)}><Chevron className={styles.chevron} aria-hidden="true" /></IconButton>
       <h2 className={styles.groupTitle}>AI の機能</h2><span className={styles.spacer} />

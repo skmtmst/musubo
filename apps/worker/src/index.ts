@@ -1,3 +1,4 @@
+import { photoSafetyRechecks } from './routes/photo-safety-rechecks.js';
 import { bookingStripeWebhook } from './routes/booking-stripe-webhook.js';
 import { escapeHtml as escapeHtmlAttribute } from './lib/html-escape.js';
 import { failureMessage } from './lib/failure-messages.js';
@@ -101,6 +102,8 @@ import { usersGrouped } from './routes/users-grouped.js';
 import { inbox } from './routes/inbox.js';
 import { openapi } from './routes/openapi.js';
 import { liffRoutes } from './routes/liff.js';
+import { liffCouponRoutes } from './routes/liff-coupons.js';
+import { couponRoutes } from './routes/coupons.js';
 import { affiliateSelfRoutes } from './routes/affiliate-self.js';
 import { affiliatePayouts } from './routes/affiliate-payouts.js';
 import { webhooks } from './routes/webhooks.js';
@@ -232,7 +235,11 @@ import { createQrImage, isQrDataAllowed, normalizeQrFormat, normalizeQrSize, qrR
 import { storedRedirectTarget } from './lib/safe-redirect.js';
 import { isLinkPreviewBot } from './lib/og-bot.js';
 
+import { assertStagingCountStartupConfig, readonlyCount } from './routes/readonly-count.js';
+
 export const app = new Hono<Env>();
+// Isolated before staff authentication, audit and application middleware.
+app.route('/', readonlyCount);
 
 /**
  * 管理画面から送られてくるヘッダ。
@@ -381,6 +388,8 @@ app.route('/', usersGrouped);
 app.route('/', inbox);
 app.route('/', openapi);
 app.route('/', liffRoutes);
+app.route('/', liffCouponRoutes);
+app.route('/', couponRoutes);
 app.route('/', liffNotificationPreferences);
 app.route('/', affiliateSelfRoutes);
 app.route('/', affiliatePayouts);
@@ -480,6 +489,7 @@ app.route('/', ecCommerce);
 app.route('/', ecOperations);
 app.route('/', nenCampaigns);
 app.route('/', nenPhotoOperations);
+app.route('/', photoSafetyRechecks);
 app.route('/', nenMembers);
 app.route('/', nenRanks);
 app.route('/', nenPets);
@@ -670,7 +680,7 @@ app.get('/r/:ref', async (c) => {
   const igan = c.req.query('igan');
   if (igan) liffParams.set('igan', igan);
   // OpenChat 内でも友だち追加と流入計測を保つため、page/id の転送は友だち追加判定を持つ salon-booking と event-booking に限る。判定を通らない book/form は許可しない。
-  const PAGE_PASSTHROUGH_ALLOWED = new Set(['salon-book', 'event', 'event-me', 'webinar', 'research', 'visit-stamps']);
+  const PAGE_PASSTHROUGH_ALLOWED = new Set(['salon-book', 'event', 'event-me', 'webinar', 'research', 'visit-stamps', 'coupons']);
   const page = c.req.query('page');
   if (page && PAGE_PASSTHROUGH_ALLOWED.has(page)) liffParams.set('page', page);
   if (page === 'research' && c.req.query('researchId')) liffParams.set('researchId', c.req.query('researchId')!);
@@ -686,6 +696,10 @@ app.get('/r/:ref', async (c) => {
   if (page === 'visit-stamps') {
     const card = c.req.query('card');
     if (card && /^[A-Za-z0-9_-]{1,128}$/.test(card)) liffParams.set('card', card);
+  }
+  if (page === 'coupons') {
+    const couponId = c.req.query('couponId');
+    if (couponId && /^[A-Za-z0-9_-]{1,128}$/.test(couponId)) liffParams.set('couponId', couponId);
   }
 
   // モバイル経路でも広告の帰属を落とさないよう、auth/line が扱うクリック ID と UTM を LIFF のクエリへ引き継ぐ。
@@ -956,7 +970,7 @@ app.get('/o', async (c) => {
 
   const liffParams = new URLSearchParams();
   liffParams.set('liffId', liffId);
-  const PAGE_PASSTHROUGH_ALLOWED = new Set(['salon-book', 'event', 'event-me', 'webinar', 'research', 'visit-stamps']);
+  const PAGE_PASSTHROUGH_ALLOWED = new Set(['salon-book', 'event', 'event-me', 'webinar', 'research', 'visit-stamps', 'coupons']);
   const page = c.req.query('page');
   if (page && PAGE_PASSTHROUGH_ALLOWED.has(page)) liffParams.set('page', page);
   if (page === 'research' && c.req.query('researchId')) liffParams.set('researchId', c.req.query('researchId')!);
@@ -971,6 +985,10 @@ app.get('/o', async (c) => {
   if (page === 'visit-stamps') {
     const card = c.req.query('card');
     if (card && /^[A-Za-z0-9_-]{1,128}$/.test(card)) liffParams.set('card', card);
+  }
+  if (page === 'coupons') {
+    const couponId = c.req.query('couponId');
+    if (couponId && /^[A-Za-z0-9_-]{1,128}$/.test(couponId)) liffParams.set('couponId', couponId);
   }
   // 管理画面が発行する「予約履歴URL」は salon-book の view=history を
   // 指す。任意の view を通すと未定義画面へ誘導できてしまうので、履歴だけを通す。
@@ -1102,7 +1120,10 @@ app.notFound(notFoundHandler);
 export { BannerGenerationWorkflow } from './services/banner-generation-workflow.js';
 
 export default {
-  fetch: (...args: Parameters<typeof app.fetch>) => withInvocation('http', () => app.fetch(...args)),
+  fetch: (...args: Parameters<typeof app.fetch>) => {
+    assertStagingCountStartupConfig((args[1] ?? {}) as Env['Bindings']);
+    return withInvocation('http', () => app.fetch(...args));
+  },
   async scheduled(event: ScheduledEvent, env: Env['Bindings'], ctx: ExecutionContext): Promise<void> {
     if (qaOutboundStopped(env)) return;
     return withInvocation('cron', () => scheduled(event, env, ctx));

@@ -1,26 +1,59 @@
-import { readFileSync } from 'node:fs'
-import { describe, expect, it } from 'vitest'
-
-const PAGE = readFileSync(new URL('../../../v8/inflow-links/new/create.tsx', import.meta.url), 'utf8')
-
-/**
- * #975 U065: 未入力でも「/r/summer-ig」のURLとQRが出て発行済みに見えた。
- * 未入力は例示、入力中は未発行の見本、と分ける。
- * 板  の URL カードに QR は無い。見本の QR を出さないことで、
- * 保存前の QR を配る事故自体を無くす。
+// @vitest-environment happy-dom
+/*
+ * 流入URLの保存前表示（未入力は例示、入力中は見本URL、見本QRは出さない）を実描画で確かめる。
  */
-describe('流入URLの保存前表示（#975 U065）', () => {
-  it('REFが未入力のときは例のURLだけを出し、見本URLは作らない', () => {
-    expect(PAGE).toContain("const previewUrl = validRef ? `${workerBase}/r/${refCode}` : ''")
-    expect(PAGE).not.toContain("refCode || 'summer-ig'")
-    expect(PAGE).toContain('例：${workerBase}/r/summer-ig')
-    expect(PAGE).toContain('まだ発行されていません')
-  })
+import React from 'react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-  it('見本URLには発行の案内を付け、見本のQRは出さない', () => {
-    expect(PAGE).toContain('発行するとできます')
-    expect(PAGE).not.toContain('見本のQR')
-    // 未入力のときは例のURLだけ。
-    expect(PAGE).toContain('まだ発行されていません')
+vi.hoisted(() => {
+  process.env.NEXT_PUBLIC_API_URL = 'http://worker.test'
+})
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: () => {}, back: () => {}, forward: () => {}, prefetch: () => {} }),
+  usePathname: () => '/inflow-links/new',
+  useSearchParams: () => new URLSearchParams(),
+}))
+vi.mock('next/link', () => ({
+  default: ({ children, href, prefetch: _prefetch, ...rest }: React.AnchorHTMLAttributes<HTMLAnchorElement> & { href: string; prefetch?: boolean }) =>
+    React.createElement('a', { href, ...rest }, children),
+}))
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({ selectedAccountId: 'account-a', selectedAccount: { id: 'account-a', name: '本店' }, accounts: [], loading: false }),
+}))
+vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))
+vi.mock('@/lib/pools-availability', () => ({ isPoolsFeatureAvailable: async () => false }))
+
+import InflowCreateV8 from '@/v8/inflow-links/new/create'
+
+const json = (data: unknown) => new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } })
+
+beforeEach(() => {
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const url = new URL(String(input))
+    if (url.pathname === '/api/scenarios') return json({ success: true, data: { items: [], total: 0, limit: 200, sort: [] } })
+    return json({ success: true, data: [] })
+  }))
+})
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+describe('流入URLの保存前表示', () => {
+  it('REF未入力では例示URLと未発行案内を出し、REF入力後は見本URLと発行案内を出し、見本QRは出さない', async () => {
+    render(React.createElement(InflowCreateV8))
+    expect(await screen.findByText('例：http://worker.test/r/summer-ig')).toBeTruthy()
+    expect(screen.getByText('まだ発行されていません')).toBeTruthy()
+    expect(document.body.textContent).not.toContain('見本のQR')
+
+    const refInput = document.getElementById('ir-ref') as HTMLInputElement
+    fireEvent.change(refInput, { target: { value: 'autumn-pop' } })
+    expect(screen.getByText('http://worker.test/r/autumn-pop')).toBeTruthy()
+    expect(screen.getByText('発行するとできます')).toBeTruthy()
+    expect(screen.queryByText('まだ発行されていません')).toBeNull()
+    expect(document.body.textContent).not.toContain('見本のQR')
   })
 })

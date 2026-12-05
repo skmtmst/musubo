@@ -1,10 +1,10 @@
 'use client'
 import { knownValue } from '@/lib/known-value'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import Link from 'next/link'
+import TextLink from '@/components/shared/text-link'
 import { useSearchParams } from 'next/navigation'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
-import { ArrowRight, Check, Plus, RefreshCw } from 'lucide-react'
+import { Check, Mail, Plus, RefreshCw } from 'lucide-react'
 import type { InstagramConnectionStatus, SnsConnectionPorts } from '@line-crm/shared'
 import { SettingsPage } from '@/components/templates'
 import SettingsInnerNav from '@/components/layout/settings-inner-nav'
@@ -15,6 +15,7 @@ import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
 import StatusBadge from '@/components/shared/status-badge'
+import { PREPARING_WORD, usePreparingDialog } from '@/components/shared/preparing-dialog'
 import { GOOGLE_CONNECTION_STATUS, INSTAGRAM_CONNECTION_STATUS } from '@/lib/status-labels'
 import { usePageTitle, usePageCrumbs } from '@/components/shell/page-chrome'
 import { useAccount } from '@/contexts/account-context'
@@ -70,6 +71,11 @@ const CAPABILITIES: Record<SnsService, string[]> = {
   googleBusiness: ['口コミに返信できます', 'お知らせやキャンペーンを投稿できます', '営業時間やプロフィールを取り込めます'],
   instagram: ['DM を受信箱で読んで返せます', 'Googleビジネスの投稿を Instagram にも同時に出せます'],
 }
+
+const EMAIL_CAPABILITIES = [
+  'お店のメールアドレスに届いたメールを受信箱で読めます',
+  '添付ファイルを受信箱から保存できます',
+]
 
 /** 権限が足りないときに操作へ添える理由（F8）。 */
 const LOCKED_REASON = 'オーナーか管理者だけが接続を変更できます'
@@ -132,7 +138,8 @@ type DisconnectTicket = {
 
 export default function SnsSettingsPage() {
   const saveErrors = useSaveFormErrors()
-  usePageTitle('SNS 連携')
+  const preparing = usePreparingDialog()
+  usePageTitle('メール・SNS連携')
   usePageCrumbs([{ label: '設定', href: '/settings' }])
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -585,9 +592,8 @@ export default function SnsSettingsPage() {
     <SaveErrorScope errors={saveErrors}><SettingsPage
       layout="narrow-nav"
       boardId="y3GGTs"
-      headingSize="compact"
-      title="SNS 連携"
-      help="Googleビジネスや Instagram とつないで、お店の情報をまとめて発信します。"
+      title="メール・SNS連携"
+      help="メール・Googleビジネス・Instagram とつないで、受信箱での対応やお店の情報をまとめて扱います。"
       navigation={<SettingsInnerNav inline />}
     >
       <div className={styles.body}>
@@ -642,9 +648,9 @@ export default function SnsSettingsPage() {
                     ]}
                   />
                   <div className={styles.btnRow}>
-                    <Link className={styles.link} href="/restaurant-test/google?tab=reviews">口コミへ<ArrowRight size={16} aria-hidden /></Link>
-                    <Link className={styles.link} href="/restaurant-test/google?tab=posts">投稿へ<ArrowRight size={16} aria-hidden /></Link>
-                    <Link className={styles.link} href="/restaurant-test/google?tab=profile">プロフィールへ<ArrowRight size={16} aria-hidden /></Link>
+                    <TextLink href="/restaurant-test/google?tab=reviews">口コミへ</TextLink>
+                    <TextLink href="/restaurant-test/google?tab=posts">投稿へ</TextLink>
+                    <TextLink href="/restaurant-test/google?tab=profile">プロフィールへ</TextLink>
                   </div>
                 </>
               ) : null}
@@ -743,7 +749,39 @@ export default function SnsSettingsPage() {
           )}
         </Card>
 
+        <Card id="email" appearance="outlined" layout="vertical" padding="default" gap="normal" aria-labelledby="sns-email-title">
+          <div className={styles.cardHead}>
+            <span className={styles.mark} aria-hidden><Mail size={18} /></span>
+            <h2 id="sns-email-title" className={styles.cardTitle}>メール</h2>
+            <StatusBadge tone="neutral" dot={false}>{PREPARING_WORD}</StatusBadge>
+          </div>
+          {!accountId ? (
+            <ListState kind="empty" title="LINEアカウントを選んでください" description="画面右上で接続先のLINEアカウントを選んでください。" />
+          ) : (
+            <>
+              <p className={styles.cardSub}>お店のメールアドレスに届くメールを受信箱で受け取れるようにします。</p>
+              <p className={styles.listTitle}>つなぐとできること</p>
+              <ul className={styles.checks}>
+                {EMAIL_CAPABILITIES.map((text) => <li key={text}><Check size={16} aria-hidden className={styles.checkMark} />{text}</li>)}
+              </ul>
+              <div className={styles.actions}>
+                <Button
+                  variant="secondary"
+                  onClick={() => preparing.open('メール連携')}
+                  lockedReason={canManage ? undefined : LOCKED_REASON}
+                >
+                  <Mail size={16} aria-hidden />
+                  メールをつなぐ
+                </Button>
+              </div>
+              <p className={styles.foot}>お店ごとの転送用アドレスは準備ができ次第ここから設定できます。</p>
+            </>
+          )}
+        </Card>
+
       </div>
+
+      {preparing.dialog}
 
       {visibleInstagramGuide ? (
         <InstagramConnectionGuide

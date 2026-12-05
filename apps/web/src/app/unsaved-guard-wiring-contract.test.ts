@@ -92,6 +92,7 @@ const GUARDED = [
   'v8/affiliate-offer-new/create.tsx',
   'v8/affiliates/create.tsx',
   'v8/affiliates/offer-form.tsx',
+  'v8/nen-campaigns/column-edit-dialog.tsx',
   // 支払いの取り決めと紹介者名を一つの確認で保護する。
   'v8/affiliates/drawer.tsx',
   'app/analytics/reports/new/page.tsx',
@@ -315,6 +316,7 @@ const EXEMPTIONS: Record<string, string> = {
   'v8/restaurant/booking-kit/parts.tsx': '共通の予約窓の部品。入力状態は共通Dialogへ渡し、共通の破棄確認が閉じる操作を守る。',
   'v8/restaurant/front-desk/walk-in-dialog.tsx': 'ウォークインの窓内だけの入力。共通Dialogのdirtyと破棄確認が閉じる操作を守る。',
   'v8/restaurant/reservations/dialogs.tsx': '予約の編集窓。選択状態はRsDialogを通じて共通Dialogの破棄確認へ渡す。',
+  'v8/coupons/history-drawer.tsx': '使用の履歴を読む面と、取り消しの確認窓だけ。入力欄を持たず、Drawer へは dirty={false} を渡す。取り消しは確認窓の確定でその場で保存する。',
   'v8/hq/musubo-line-removal-dialog.tsx': '終了方法のラジオ選択はサーバーへ保存しない確認中の選択。閉じてもLINEの終了予約や利用状態は変更されず、確定ボタンでのみ操作する。',
   'components/shared/managed-folder-panel.tsx': '共通フォルダ列は追加窓を開く操作を既存の未保存確認へ委ねる。名前・色の入力は子窓が持ち、各呼び出し元での画面離脱は別途確認する。',
   'components/shared/inline-edit.tsx': '共有入力部品であり独立した画面ではない。保存前の値を保持するオプションは呼び出し側へ状態を通知し、紹介者画面では同画面の番兵が守る。他の利用箇所は別途点検する。',

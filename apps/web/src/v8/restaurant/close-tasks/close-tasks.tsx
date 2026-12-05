@@ -177,7 +177,7 @@ export default function CloseTasksPage() {
             const target = remaining[0] ?? null
             /*
              * 「もう開けてよい」の行は、閉じた媒体の管理画面で枠を開け直す。
-             * 開け直した印を付ける口（［開けた］）はまだ無い（BEHAVIOR.md の「今の口で出せないもの」）。
+             * 再開済みの印を付ける口（［開けた］）はまだ無い（BEHAVIOR.md の「今の口で出せないもの」）。
              */
             const linkItem = target ?? (group.state === 'reopen' ? group.items[0] ?? null : null)
             const targetMedium = linkItem ? media.find((m) => m.code === linkItem.channel) ?? null : null

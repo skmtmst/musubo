@@ -56,6 +56,7 @@ export default function HoursPage({ accountId, tabs, initialMode, initialDate, s
  const failureRef=useRef<HTMLDivElement>(null)
  useEffect(()=>{if(!sendFailed)return;const frame=requestAnimationFrame(()=>failureRef.current?.scrollIntoView?.({block:'nearest'}));return()=>cancelAnimationFrame(frame)},[sendFailed])
  const [editorUnsaved,setEditorUnsaved]=useState(false)
+ const [reloadingImported, setReloadingImported] = useState(false)
  const operation=useRef(false)
  const mounted = useRef(false)
  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
@@ -129,14 +130,26 @@ export default function HoursPage({ accountId, tabs, initialMode, initialDate, s
    setBusy(false)
   }
  }
+ const reloadImported = async () => {
+  if (disabled || operation.current) return
+  operation.current = true
+  setReloadingImported(true)
+  setActionError('')
+  try {
+   await m.load(true, setActionError)
+  } finally {
+   operation.current = false
+   setReloadingImported(false)
+  }
+ }
  const importedContent = (
   <>
     {tabs}
     {data.stale ? <Notice tone="warn">Googleから最新の営業時間を読み込めませんでした。接続を確認して再読み込みしてください。</Notice>
       : hasImportedHours ? <Notice tone="success">Googleビジネスと接続しました。営業時間を取り込みました。</Notice>
       : <Notice tone="warn">Googleビジネスに通常の営業時間がありません。Googleビジネスで設定してから再読み込みしてください。</Notice>}
-    {actionError ? <Notice tone="danger">{actionError}</Notice> : null}
     <div className={styles.importedHours}>
+    <div className={styles.importedCard}>
      <Card contentPadding="var(--space-20)" layout="vertical" gap="tight">
       <h2>取り込んだ営業時間</h2>
       <div className={styles.importedWeek}>{importedWeek.map(({ days, hours }) => (
@@ -147,15 +160,18 @@ export default function HoursPage({ accountId, tabs, initialMode, initialDate, s
       ))}</div>
       <p className={styles.muted}>Googleビジネスの通常営業時間を表示しています。</p>
       <Notice tone="warn">取り込んだ営業時間が違うときは、Googleビジネスで修正してから「Googleから再読み込み」を押してください。</Notice>
-      <div data-guide-slot="hours.confirm" data-guide-narrow style={{ display: 'contents' }} />
+      <div data-guide-slot="hours.confirm" data-guide-imported-hours style={{ display: 'contents' }} />
+      {actionError ? <Notice tone="danger">{actionError}</Notice> : null}
       <div className={styles.actions}>
        <Button data-guide-anchor="hours.confirm" presentation="hours" variant="primary" size="field"
-         disabled={disabled || data.stale || !hasImportedHours} lockedReason={lockedReason}
+         disabled={disabled || reloadingImported || data.stale || !hasImportedHours} lockedReason={lockedReason}
          onClick={() => void confirmImported()} busy={busy}>この営業時間で確定</Button>
        <Button presentation="hours" size="field" disabled={disabled} lockedReason={lockedReason}
-         onClick={() => void m.load(true)}>Googleから再読み込み</Button>
+         onClick={() => void reloadImported()} busy={reloadingImported}>Googleから再読み込み</Button>
       </div>
      </Card>
+    </div>
+     <div className={styles.importedGuideRail} data-guide-slot="hours.confirm" data-guide-imported-hours data-guide-hours-rail />
     </div>
   </>
  )

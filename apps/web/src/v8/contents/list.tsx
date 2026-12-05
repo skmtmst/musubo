@@ -12,7 +12,8 @@ import { deleteMediaItem } from './list-delete-action'
 import { MediaCardV8 } from './list-media-card'
 import { isKnownUnused,KINDS,MediaDetailFailure,mediaDetailIdFromLocation,mediaDetailPath,MediaDetailPhase,MediaKpis,MediaManagementPermission,MediaSort,MediaView,PAGE_SIZE_OPTIONS,SORT_OPTIONS,UNGROUPED,usableMediaCounts } from './list-model'
 
-import { describeApiFailure, classifyApiFailure,permissionDeniedMessage } from '@/components/shared/api-error-message'
+import { describeApiFailure, classifyApiFailure } from '@/components/shared/api-error-message'
+import { forbiddenMessageForRole } from '@/components/shared/role-forbidden-message'
 import BulkBar from '@/components/shared/bulk-bar'
 import Button from '@/components/shared/button'
 import TextLink from '@/components/shared/text-link'
@@ -104,8 +105,8 @@ export default function MediaLibraryListV8() {
   const [kpis, setKpis] = useState<MediaKpis>(EMPTY_KPIS)
   const [error, setError] = useState('')
   const [folders, setFolders] = useState<Folder[]>([])
-  // #721: 未分類の件数は GET /api/folders の unfiledCount をそのまま出す。
-  // kind=media は件数未対応のため来ない。来ないときは null（「—」表示）。
+  // 未分類の件数は GET /api/folders の unfiledCount をそのまま表示する。
+  // kind=media は件数未対応のため返らず、未返却時は null（「—」表示）。
   const [unfiledCount, setUnfiledCount] = useState<number | null>(null)
   /* カードの名前の前の丸は、左のフォルダの列と同じフォルダ（同じ色）を引く。無ければ未分類の輪。 */
   const folderDotOf = (folderId: string | null | undefined): FolderDotFolder | null => {
@@ -113,15 +114,14 @@ export default function MediaLibraryListV8() {
     return folder ? { name: folder.name, color: folder.color } : null
   }
   /*
-    R587: フォルダの取得失敗は一覧・容量と切り分ける。フォルダだけ503でも
+    フォルダの取得失敗は一覧・容量と切り分ける。フォルダだけ503でも
     取得済みのメディアと容量は見せ、フォルダ欄だけ失敗と再試行を示す。
   */
   const [folderFailure, setFolderFailure] = useState<unknown>(null)
   const [folderReloading, setFolderReloading] = useState(false)
   const [folderFilter, setFolderFilter] = useListUrlValue('folderFilter', '')
   /*
-    R37: フォルダの名前・色・並べ替え・削除は共通のフォルダの列（ManagedFolderPanel）の「…」から。
-    追加だけあって直し・消しが無いと、整理し直す手段が無い。
+    フォルダの名前・色・並べ替え・削除は共通のフォルダ列（ManagedFolderPanel）の「…」から行う。
   */
   const [uploadOpen, setUploadOpen] = useState(false)
   /* 札の操作は「…」へ集める。行末にボタンは1つも置かない。 */
@@ -181,6 +181,7 @@ export default function MediaLibraryListV8() {
   const [detailFolderName, setDetailFolderName] = useState<string | null>(null)
   const [detailPhase, setDetailPhase] = useState<MediaDetailPhase>('idle')
   const [detailFailure, setDetailFailure] = useState<MediaDetailFailure | null>(null)
+  const [detailForbiddenError, setDetailForbiddenError] = useState<unknown>(null)
   const [detailRetry, setDetailRetry] = useState(0)
   const detailRequestRef = useRef(0)
   const detailAccountRef = useRef<string | null | undefined>(undefined)
@@ -194,8 +195,8 @@ export default function MediaLibraryListV8() {
   /*
     いま影響を読んでいる対象。遅れて返った別の結果を捨てるために持つ。
 
-    **メディアIDだけでは足りない。** 同じメディアを開き直したときや、
-    アカウントを変えたあとに前の要求の返事が届いたときを止められない。
+    **メディアIDだけでは足りない。** 同じメディアを再度開いたときや、
+    アカウントを切り替えたあとに旧要求の返事が届いたときを止められない。
     アカウント・メディア・読み込み回数の3つで照合する。
   */
   const impactRequestRef = useRef<{ accountId: string | null; mediaId: string | null; generation: number }>({
@@ -299,17 +300,19 @@ export default function MediaLibraryListV8() {
       if (detailRequestRef.current !== request || latestAccountRef.current !== accountAtRequest) return
       if (!response.success) {
         setDetailPhase('unavailable')
-        // R588: 原因不明の失敗を「存在しない」と断定しない。読み直せる側に倒す。
+        // 原因不明の失敗を「存在しない」と断定せず、再読み込みできる側へ倒す。
         setDetailFailure('retryable')
         return
       }
       setDetailsFor(response.data.item)
       setDetailFolderName(response.data.folderName)
+      setDetailForbiddenError(null)
       setDetailPhase('ready')
     }).catch((caught) => {
       if (detailRequestRef.current === request && latestAccountRef.current === accountAtRequest) {
         setDetailPhase('unavailable')
-        // R588: 404は対象なし、403は権限案内、それ以外は通信失敗として再試行させる。
+        setDetailForbiddenError(caught instanceof ApiError && caught.status === 403 ? caught : null)
+        // 404は対象なし、403は権限案内、それ以外は通信失敗として再試行させる。
         setDetailFailure(
           caught instanceof ApiError && caught.status === 404
             ? 'missing'
@@ -324,7 +327,7 @@ export default function MediaLibraryListV8() {
     }
   }, [accountLoading, detailId, detailRetry, selectedAccountId, setDetailUrl, urlReady])
 
-  /** R588: 通信失敗の詳細は同じIDで読み直す。URLは変えない。 */
+  /** 通信失敗の詳細は URL を変えず同じ ID で再取得する。 */
   const retryDetail = useCallback(() => {
     if (!detailId) return
     setDetailFailure(null)
@@ -367,13 +370,13 @@ export default function MediaLibraryListV8() {
   }, [selectedAccountId])
 
   /*
-    R587: フォルダは一覧・容量と独立して読む。フォルダだけ503でも
+    フォルダは一覧・容量と独立して読む。フォルダだけ503でも
     取得済みのメディアと容量は見せたままにする。
   */
   const loadFolders = useCallback(() => loadMediaFolders({ latestAccountRef, saveErrors, selectedAccountId, setFolderFailure, setFolderReloading, setFolders, setUnfiledCount }), [selectedAccountId, saveErrors])
 
   /*
-    WEB097: 同じアカウントの中でも、検索・絞り込み・ページを変えるたびに新しい要求を出す。
+    同じアカウントの中でも、検索・絞り込み・ページを変えるたびに新しい要求を出す。
     遅い検索 A の返事が速い検索 B の結果を上書きしないよう、最後に出した要求の世代だけを反映する。
     失敗の表示と「読み込み中」の解除も最新の要求だけが行う。
   */
@@ -383,9 +386,9 @@ export default function MediaLibraryListV8() {
   const loadList = useCallback(() => loadMediaList({ folderFilter, kinds, latestAccountRef, listSeqRef, page, pageSize, query, saveErrors, selectedAccountId, setError, setItems, setListKnown, setLoadFailed, setLoading, setTotal, showArchivedOnly, showNearLimitOnly, showUnusedOnly, sort }), [folderFilter, kinds, page, pageSize, query, selectedAccountId, showArchivedOnly, showNearLimitOnly, showUnusedOnly, sort, saveErrors])
 
   /*
-    WEB098: 容量と「すべて」の総数は検索・ページ送り・種別では変わらない。
-    アカウントとアーカイブの表示を変えたとき、または変えた後（load）だけ読み直す。
-    R587: 一覧の失敗で容量まで隠さない（別々に成否を決める）。
+    容量と「すべて」の総数は検索・ページ送り・種別では変わらないため、
+    アカウントとアーカイブ表示の切替時・更新後だけ再取得する。
+    一覧の失敗で容量まで隠さないよう、成否は独立して扱う。
   */
   const loadSummary = useCallback(() => loadMediaSummary({ latestAccountRef, selectedAccountId, setOverallTotal, setQuota, setQuotaFailed, showArchivedOnly, summarySeqRef }), [selectedAccountId, showArchivedOnly])
 
@@ -432,15 +435,15 @@ export default function MediaLibraryListV8() {
     setDetailsFor(null)
     setPreview(null)
     setPage(1)
-    // m26m: 別アカウントの総数を残さない。読み直すまで「すべて」は未知。
+    // 別アカウントの総数を残さないため、再取得完了まで「すべて」は未知扱いに戻す。
     setListKnown(false)
     setOverallTotal(null)
     setKpis(EMPTY_KPIS)
   }, [accountLoading, selectedAccountId])
 
   /*
-    WEB098: 一覧・容量と総数・フォルダは変わる時が違うので、別々に読む。
-    検索・ページ送りで読み直すのは一覧だけ。
+    一覧・容量と総数・フォルダは更新タイミングが異なるため独立して取得する。
+    検索・ページ送りで再取得するのは一覧だけ。
   */
   useEffect(() => {
     if (!accountLoading && urlReady && !detailId) void loadList()
@@ -451,7 +454,7 @@ export default function MediaLibraryListV8() {
   }, [accountLoading, detailId, loadSummary, urlReady])
 
   useEffect(() => {
-    // R587: フォルダの成否は一覧・容量と切り分ける。
+    // フォルダの成否は一覧・容量と切り分ける。
     if (!accountLoading && urlReady && !detailId) void loadFolders()
   }, [accountLoading, detailId, loadFolders, urlReady])
 
@@ -810,7 +813,7 @@ export default function MediaLibraryListV8() {
   }
   const removable = items.filter((item) => isKnownUnused(item) && !item.archivedAt)
   const allSelected = removable.length > 0 && removable.every((item) => selected.has(item.id))
-  /** R587: フォルダ欄の失敗は403（権限）とそれ以外（通信）で案内を分ける。 */
+  /** フォルダ欄の失敗は403（権限）とそれ以外（通信）で案内を分ける。 */
   const folderForbidden = folderFailure != null && classifyApiFailure(folderFailure) === 'forbidden'
 
   /* 数の帯の文言。失敗・未取得は「—」で出し、偽ゼロを置かない。 */
@@ -830,19 +833,19 @@ export default function MediaLibraryListV8() {
   }
 
   if (detailId && (detailPhase === 'unavailable' || !detailsFor)) {
-    // R588: 403は権限案内を残し、権限変更後に同じIDを読み直せる。
+    // 403は権限案内を残し、権限変更後に同じIDを再読み込みできる。
     if (detailFailure === 'denied') {
       return (
         <SaveErrorScope errors={saveErrors}><ListState
           kind="forbidden"
           onRetry={retryDetail}
           title="メディアの詳細を見る権限がありません"
-          description={permissionDeniedMessage('store')}
+          description={forbiddenMessageForRole(staffRole, 'store', { error: detailForbiddenError })}
           action={<Button type="button" onClick={() => setDetailUrl(null)}>登録メディア一覧へ戻る</Button>}
         /></SaveErrorScope>
       )
     }
-    // R588: 503などの通信失敗は通信失敗と言い、同じIDで読み直せるようにする。
+    // 503などの通信失敗は通信エラーとして案内し、同じIDで再試行できるようにする。
     if (detailFailure === 'retryable') {
       return (
         <SaveErrorScope errors={saveErrors}><ListState
@@ -917,18 +920,15 @@ export default function MediaLibraryListV8() {
     setPage(1)
   }
   const mediaFolderRows = [
-    // R38: 「すべて」は絞り込み前の総数。絞り込み後の件数を
-    // 入れると「すべて0・未分類2」のように母集団が混ざる。
-    // m26m: 一覧が読めていない（初回・失敗・別アカウント切替直後）の
-    // total=0 は偽ゼロなので数えない（null は数を出さない約束）。
+    // 「すべて」は絞り込み前の総数を使う（絞り込み後の件数だと母集団が混ざる）。
+    // 一覧が読めていない（初回・失敗・別アカウント切替直後）の total=0 は偽ゼロなので null とする。
     { kind: 'all' as const, id: '', label: 'すべて', count: listKnown && !loadFailed ? overallTotal : null },
     ...folders.map((folder) => ({
       kind: 'folder' as const,
       id: folder.id,
       label: folder.name,
-      // #721: フォルダ件数はAPI(itemCount)をそのまま出す。kind=media
-      // は件数未対応で来ないため「—」になる。読み込み済み範囲だけを
-      // 数える計算は、黙って別の母集団にすり替わるため廃止。
+      // フォルダ件数は API(itemCount) をそのまま出す。kind=media は件数未対応で来ないため「—」になる。
+      // 読み込み済み範囲だけを数える計算は母集団がずれるため行わない。
       count: folder.itemCount ?? null,
       color: folder.color,
     })),
@@ -996,7 +996,7 @@ export default function MediaLibraryListV8() {
                     {folderReloading ? '読み込んでいます' : 'もう一度読み込む'}
                   </Button>
                 )} </>} >{folderForbidden
-                    ? permissionDeniedMessage('store')
+                    ? forbiddenMessageForRole(staffRole, 'store', { error: folderFailure })
                     : 'フォルダを読み込めませんでした。登録したメディアは消えていません。'}</Notice>
             ) : null}
           </ManagedFolderPanel>

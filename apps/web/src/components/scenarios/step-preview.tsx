@@ -13,6 +13,7 @@
 
 import { Clock } from 'lucide-react'
 import LinePreview from '@/components/shared/line-preview'
+import { fillPreviewSample } from '@/components/shared/preview-sample'
 import StickerPreview from '@/components/shared/sticker-preview'
 import Notice from '@/components/shared/notice'
 import styles from './step-preview.module.css'
@@ -282,10 +283,10 @@ export default function StepPreview({
           )
         ) : kind === 'question' && question ? (
           <>
-            {question.intro?.trim() ? <Bubble>{question.intro}</Bubble> : null}
+            {question.intro?.trim() ? <Bubble>{fillPreviewSample(question.intro).text}</Bubble> : null}
             <Bubble>
               <span className="text-ink block text-label font-medium">
-                {question.text.trim() || '（質問文がまだ空です）'}
+                {question.text.trim() ? fillPreviewSample(question.text.trim()).text : '（質問文がまだ空です）'}
               </span>
               <span className="mt-2 block space-y-1.5">
                 {question.choices.map((choice, i) => (
@@ -297,7 +298,7 @@ export default function StepPreview({
                         : 'border-hairline text-ink-secondary border'
                     }`}
                   >
-                    {choice.label.trim() || `選択肢${i + 1}`}
+                    {choice.label.trim() ? fillPreviewSample(choice.label.trim()).text : `選択肢${i + 1}`}
                   </span>
                 ))}
               </span>

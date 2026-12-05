@@ -24,7 +24,7 @@ describe('作成応答を失った最初の枠', () => {
     expect(api.updateSlot).toHaveBeenCalledOnce()
     expect(api.listSlots).toHaveBeenCalledOnce()
   })
-  it('更新失敗後に入力を変えても、読み直した新しい版で残りだけ送る', async () => {
+  it('更新失敗後に入力を変えても、再取得した新しい版で残りだけ送る', async () => {
     const api = { createSlots: vi.fn(), listSlots: vi.fn().mockResolvedValue({ items: [{ ...original, version: 7 }] }), updateSlot: vi.fn().mockResolvedValue({ ...original, ...input, version: 8 }) }
     await saveInitialSlot({ api, accountId: 'account-1', eventId: 'event-1', input, cached: { slot: original, needsRefresh: true }, capture: vi.fn() })
     expect(api.createSlots).not.toHaveBeenCalled()

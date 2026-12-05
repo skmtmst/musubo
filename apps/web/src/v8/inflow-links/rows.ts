@@ -1,7 +1,7 @@
 /*
  * ★V8 流入と計測の一覧の行づくり（データの形と並べ方だけ。見た目は持たない）。
  * 今の一覧（app/inflow-links/page.tsx の InflowLinksPageInner）と同じ判断を写した。
- * src/v8 からは @/app を import できないので、元を直したらここも直す。
+ * src/v8 からは @/app を import できないため、元を変えるときはここも揃える。
  */
 import type { EntryRoute, Scenario, Tag } from '@line-crm/shared'
 import { formatDate as polishFormatDate } from '@/lib/format'

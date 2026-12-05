@@ -1,22 +1,47 @@
-import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { petsToCsv } from '@/v8/nen-pets/parts'
+import type { NenPetRow } from '@/lib/nen-pets-api'
 
-const PAGE = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../../../v8/nen-pets/parts.tsx'), 'utf8')
+function makePet(overrides: Partial<NenPetRow> = {}): NenPetRow {
+  return {
+    id: 'pet-1',
+    name: '=SUM(A1:A2)',
+    callName: '+evil',
+    gender: 'female',
+    animalType: 'other',
+    breed: '-danger',
+    birthday: '2022-04-03',
+    ageLabel: '4歳',
+    weightKg: 9.2,
+    neutered: 'yes',
+    activityLevel: 'normal',
+    activityLabel: 'ふつう',
+    productName: '@formula',
+    feeding: { dailyKcal: 560, dailyGrams: 128, factorLabel: '避妊・去勢済み', stageLabel: '成犬', venisonGrams: 12, venisonKcal: 56, treatName: null },
+    imageUrl: null,
+    updatedAt: '2026-09-28T10:00:00+09:00',
+    weightUpdatedAt: '2026-09-28T10:00:00+09:00',
+    weightStale: false,
+    owner: { friendId: 'friend-1', name: '=HYPERLINK("https://evil.test")', pictureUrl: null, customerId: '10234' },
+    ...overrides,
+  }
+}
 
-/**
- * #999 DEEP-25: ペットCSVの数式インジェクション対策は共通 csvCell へ統合。
- * 画面ローカルの csvCell（引用符エスケープのみ、先頭 = が残る）は置かない。
- * #999 DEEP-24: 種類は共通の動物種別ラベル。「その他」を犬へ変換しない。
- */
-describe('マイペットCSVの安全性（#999 DEEP-25）', () => {
-  it('セルの整形は共通 csvCell（@/lib/presentation）を使う', () => {
-    expect(PAGE).toContain("import { csvCell } from '@/lib/presentation'")
-    expect(PAGE).not.toContain('function csvCell')
+describe('マイペットCSVの安全性と種別表示', () => {
+  it('数式で始まるセルを共通 csvCell で無害化し、先頭記号をそのまま出力しない', () => {
+    const csv = petsToCsv([makePet()])
+    const [, dataLine] = csv.replace(/^\uFEFF/, '').split('\n')
+    expect(dataLine).toContain("'=SUM(A1:A2)")
+    expect(dataLine).toContain("'+evil")
+    expect(dataLine).toContain("'-danger")
+    expect(dataLine).toContain("'@formula")
+    expect(dataLine).toContain(`"'=HYPERLINK(""https://evil.test"")"`)
   })
 
-  it('種類は共通の動物種別ラベルを使う', () => {
-    expect(PAGE).toContain('petAnimalTypeLabel')
+  it('種類が other のペットを犬へ変換せず共通ラベルの「その他」で出力する', () => {
+    const csv = petsToCsv([makePet({ animalType: 'other' })])
+    const [, dataLine] = csv.replace(/^\uFEFF/, '').split('\n')
+    const cols = dataLine.split(',')
+    expect(cols[3]).toBe('"その他"')
   })
 })

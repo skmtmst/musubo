@@ -27,7 +27,7 @@ export function FollowupTemplatePicker({accountId,storeName,onCancel,onPick}:{ac
   Promise.all([api.templates.listPage({accountId:requestAccount,q:query,page,limit:100}),api.broadcastMessageAssets.list({accountId:requestAccount})]).then(([messages,media])=>{
    if(!live||accountRef.current!==requestAccount)return
    if(!messages.success||!media.success||!Array.isArray(messages.data?.items)||!Array.isArray(media.data)){setLoadError('テンプレートを読み込めませんでした。もう一度お試しください。');return}
-   setLoaded({accountId:requestAccount,templates:filterSendableTemplates(messages.data.items,requestAccount),assets:media.data.filter(item=>item.lineAccountId===requestAccount),total:messages.data.total})
+   setLoaded({accountId:requestAccount,templates:filterSendableTemplates(messages.data.items,requestAccount),assets:media.data.filter(item=>item.lineAccountId===requestAccount&&!item.couponStoppedAt),total:messages.data.total})
   }).catch(()=>{if(live&&accountRef.current===requestAccount)setLoadError('テンプレートを読み込めませんでした。もう一度お試しください。')}).finally(()=>{if(live&&accountRef.current===requestAccount)setLoading(false)})
  },200);return()=>{live=false;clearTimeout(timer)}},[accountId,query,page,retry])
  const inScope=loaded.accountId===accountId

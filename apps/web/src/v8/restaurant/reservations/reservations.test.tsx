@@ -247,7 +247,7 @@ describe('l9NlC0 予約台帳（今日・時間×卓）', () => {
     await waitFor(() => expect(fixture.updateReservation).toHaveBeenCalledWith('account-1', 'r1', expect.objectContaining({ customerName: '見本 116', expectedVersion: 1 })))
   })
 
-  it('取消した行はメニューから復活し、取消操作を同時に出さない', async () => {
+  it('キャンセル済みの行はメニューから復活し、取消操作を同時に出さない', async () => {
     today[0].status = 'cancelled'
     fixture.snapshot.mockResolvedValue({ success: true, data: snapshotOf({ reservations: today, reservationTotal: 3 }) })
     render(<ReservationsPage />)

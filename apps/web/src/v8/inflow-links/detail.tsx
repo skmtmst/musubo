@@ -75,7 +75,7 @@ interface AttributedFriend {
   id: string
   displayName: string
   trackedAt: string | null
-  // #514-8: 口が返すのは currentStatus(いまの状態)だけ。無い欄は「—」にする。
+  // APIが返すのは currentStatus(いまの状態)だけ。無い欄は「—」にする。
   firstPage?: string
   currentStatus?: string
   conversion?: string
@@ -148,7 +148,7 @@ function InflowDetailContent() {
   const [deleteConfirmationName, setDeleteConfirmationName] = useState('')
   const [deleteChoice, setDeleteChoice] = useState<DeleteChoice>('stop')
   const canPermanentlyDelete = canManageRole(useStaffRole())
-  // 「別の流入リンクへ送る」の転送先。先頭を自動採用しない（#514 重大4）。
+  // 「別の流入リンクへ送る」の転送先。誤操作を防ぐため先頭候補を自動選択しない。
   const [redirectTargetId, setRedirectTargetId] = useState('')
   const [qrOpen, setQrOpen] = useState(false)
   const [showOrders, setShowOrders] = useState(false)
@@ -169,7 +169,7 @@ function InflowDetailContent() {
   // リンク一覧（ref 指定の解決と転送先の候補）・プール・自分の役割。
   useEffect(() => {
     let cancelled = false
-    // プールは補助データ。有効と分からない限り口を発行しない（#703）。
+    // プールは補助データのため、機能が有効と確認できたときだけ取得する。
     const poolsRequest: Promise<ApiResponse<TrafficPool[]>> = isPoolsFeatureAvailable().then((ok) =>
       ok
         ? api.pools.list({ suppressFeatureDisabledEvent: true })

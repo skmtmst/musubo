@@ -42,8 +42,8 @@ import Notice from '@/components/shared/notice'
  *
  * 絵の列「配信に使うアカウント」「結び付けた日」の値は一覧の API に無い。
  * 出せる分だけ出す：配信に使うアカウントは、友だちが1つだけの人はその名前、
- * 2つ以上の人は決め方が詳細にあるので「—」。結び付けた日は一覧の API に無いので「—」
- * （友だちの登録日は結び付けた日ではないので代わりに出さない。詳細の linkedAt を一覧にも足す依頼は Codex へ）。
+ * 2つ以上の人は決め方が詳細にあるので「—」。結び付けた日は一覧 API に含まれないため「—」とする
+ * （友だちの登録日は結び付けた日ではないため代用しない）。
  * 「複数アカウントのみ」の絞り込みは絵に口が無いので、所属アカウントの選びの末尾に入れた。
  */
 
@@ -68,8 +68,8 @@ export default function MergedUsersV8() {
   const [openedPersonId, setOpenedPersonId] = useDetailPanelUrl('person', () => editingRef.current)
   const close = () => setOpenedPersonId(null)
   /*
-   * 人の詳細は一覧と同じ URL のまま開くことがあるので、上の帯のパンくずの「統合ユーザー」で
-   * 一覧へ戻す（板の頭の「← 統合ユーザーへ」は 2026-10-08 に無くした）。最新の close を呼ぶ。
+   * 人の詳細は一覧と同じ URL のまま開くことがあるため、上の帯のパンくず「統合ユーザー」から
+   * 最新の close を呼んで一覧へ戻す。
    */
   const closeRef = useRef(close)
   closeRef.current = close

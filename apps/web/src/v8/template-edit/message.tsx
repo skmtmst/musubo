@@ -7,6 +7,7 @@ import { notifySaved, notifyToast } from '@/components/shared/toast'
 import { useFeatureAccess } from '@/lib/use-feature-access'
 import { useEffect, useRef, useState } from 'react'
 import Link from '@/components/shared/list-navigation'
+import TextLink from '@/components/shared/text-link'
 import {  } from 'next/navigation'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
 import { SaveConflictBand } from '@/components/shared/save-conflict'
@@ -676,7 +677,7 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
               ) : null}
               <p className={styles.hint}>
                 {messageType === 'flex'
-                  ? <>バブルかカルーセルの形のJSONで書きます。カルーセルは <Link href="/templates/carousel">カルーセルの編集</Link> で作れます。</>
+                  ? <>バブルかカルーセルの形のJSONで書きます。カルーセルは <TextLink inline href="/templates/carousel">カルーセルの編集</TextLink> で作れます。</>
                   : '名前と友だち情報は受け取る人ごと、共通情報と配信日は送る時点の値に置き換わります。回答フォームの答えは、答えを保存した友だち情報から差し込みます。'}
                 {textCount > 4500 ? ' 約4,500文字を超えると複数のメッセージに分かれて届きます。' : ''}
               </p>

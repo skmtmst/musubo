@@ -1,5 +1,7 @@
 'use client'
 import { useGooglePermission } from './use-google-permission'
+import { forbiddenMessageForRole } from '@/components/shared/role-forbidden-message'
+import { useStaffRole } from '@/lib/staff-role'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { GitCompare, History, Pencil, RefreshCw } from 'lucide-react'
 import Card from '@/components/shared/card'
@@ -26,6 +28,7 @@ function addressText(a: GoogleProfileAddress | null | undefined): string {
 const COMPARABLE = ['regularHours', 'specialHours', 'storefrontAddress', 'phoneNumbers', 'profile', 'title', 'websiteUri']
 
 export default function ProfileBoard({ accountId, go }: { accountId: string; go: GoogleNav }) {
+  const staffRole = useStaffRole()
   const { allowed: canEdit, lockedReason } = useGooglePermission('manager')
   const { allowed: canSync, lockedReason: syncReason } = useGooglePermission()
   const [data, setData] = useState<GoogleProfileData | null>(null)
@@ -72,7 +75,7 @@ export default function ProfileBoard({ accountId, go }: { accountId: string; go:
 
   if (loading && !data) return <div className={styles.stateBox}><ListState kind="loading" title="プロフィールを読み込んでいます" /></div>
   if (!data) {
-    return <ListState kind="error" title="プロフィールを表示できませんでした" error={loadFailure} description={error} onRetry={() => void load()} action={<TextLink inline href="/settings/sns">SNS連携で接続を確認する</TextLink>} />
+    return <ListState kind="error" title="プロフィールを表示できませんでした" error={loadFailure} description={error} forbiddenDescription={forbiddenMessageForRole(staffRole, 'store', { error: loadFailure })} onRetry={() => void load()} action={<TextLink inline href="/settings/sns">SNS連携で接続を確認する</TextLink>} />
   }
 
   const { profile } = data

@@ -29,4 +29,13 @@ describe('Card の内側の余白（変わり形）', () => {
     expect(plain).not.toContain('paddingSpacious')
     expect(plain).not.toContain('paddingDefault')
   })
+
+  it('collapsed で左右の余白を保ちつつ上下の外側余白だけ外す印が付く', () => {
+    const collapsed = renderToStaticMarkup(<Card collapsed>見出し</Card>)
+    expect(collapsed).toContain('data-card-collapsed=""')
+    expect(collapsed).toContain('data-card-padding="none"')
+    const expanded = renderToStaticMarkup(<Card collapsed={false}>見出し</Card>)
+    expect(expanded).not.toContain('data-card-collapsed')
+    expect(expanded).toContain('data-card-padding="none"')
+  })
 })
