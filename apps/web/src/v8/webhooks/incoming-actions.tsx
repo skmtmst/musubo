@@ -7,6 +7,7 @@ import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import ActionList from '@/components/shared/action-list'
 import { EntityPickerField } from '@/components/shared/entity-picker'
+import { EntityKindPickerField, type EntityKind } from '@/components/shared/entity-picker-sources'
 import { useWebhookWriteAccess, canManageWebhooksNow } from './write-access'
 import Button from '@/components/shared/button'
 import Notice from '@/components/shared/notice'
@@ -15,12 +16,12 @@ import { Bookmark, FileText, Play, Send, Tag, Workflow, Zap, Target, type Lucide
 
 type Ref = IncomingWebhookDetail['actions'][number]
 const KINDS = [
-  { id: 'tag', label: 'タグを付ける', resource: 'tags' },
-  { id: 'support_mark', label: '対応マークを付ける', resource: 'supportMarks' },
-  { id: 'template', label: 'テンプレートを送る', resource: 'templates' },
-  { id: 'scenario', label: 'シナリオを始める', resource: 'scenarios' },
-  { id: 'outgoing_webhook', label: '別のサービスへ知らせる', resource: 'webhooks' },
-  { id: 'common_action', label: '共通アクションを動かす', resource: 'commonActions' },
+  { id: 'tag', label: 'タグを付ける', resource: 'tags', entityKind: 'tag' as EntityKind },
+  { id: 'support_mark', label: '対応マークを付ける', resource: 'supportMarks', entityKind: undefined },
+  { id: 'template', label: 'テンプレートを送る', resource: 'templates', entityKind: 'template' as EntityKind },
+  { id: 'scenario', label: 'シナリオを始める', resource: 'scenarios', entityKind: 'scenario' as EntityKind },
+  { id: 'outgoing_webhook', label: '別のサービスへ知らせる', resource: 'webhooks', entityKind: 'webhook' as EntityKind },
+  { id: 'common_action', label: '共通アクションを動かす', resource: 'commonActions', entityKind: 'common_action' as EntityKind },
 ] as const
 /* 行の印は種類ごとに変える（全部同じ印だと見分けられない）。 */
 const KIND_ICONS: Record<string, LucideIcon> = Object.assign(Object.create(null), { tag: Tag, support_mark: Bookmark, template: FileText, scenario: Play, outgoing_webhook: Send, common_action: Workflow, automation: Zap, conversion: Target })
@@ -76,8 +77,13 @@ export default function IncomingActions({ detail, accountId, readOnly, onSaved, 
     {loadError ? <Notice tone="danger" message="動きの対象を読み込めませんでした。" action={<Button onClick={() => setAttempt(n => n + 1)}>もう一度読み込む</Button>} /> : null}
     <ActionList<Ref> value={draft} onChange={setDraft} disabled={busy || (!access.allowed && !access.reason)} lockedReason={access.reason} canChangeNow={canChangeNow} idOf={(_, index) => String(index)} titleOf={action => action.displayName} iconOf={action => KIND_ICONS[action.refKind]} kindOf={action => KINDS.find(kind => kind.id === action.refKind)?.label ?? (LEGACY_KIND_LABELS[action.refKind] ?? '登録済みの操作')}
       choices={draft.length >= 20 ? [] : KINDS.map(kind => ({ id: kind.id, label: kind.label, disabled: !resources, disabledReason: loadError ? '候補を読み直してください' : '候補を読み込んでいます', make: () => ({ refKind: kind.id, refId: '', refVersionId: null, displayName: kind.label }),
-        picker: { title: `${kind.label}対象を選ぶ`, items: items(kind.id), apply: targetFromIds } }))}
-      renderEditor={(action, update, index) => <SaveErrorField names={[`actions.${index}.refId`, "refId", "actions"]}><EntityPickerField label="操作の対象" noun="対象" disabled={!access.allowed && !access.reason} lockedReason={access.reason} canChangeNow={canChangeNow} items={items(action.refKind)} value={action.refId} onChange={id => update(target(action, id))} /></SaveErrorField>} />
+        picker: { title: `${kind.label}対象を選ぶ`, kind: kind.entityKind, accountId, items: items(kind.id), apply: targetFromIds } }))}
+      renderEditor={(action, update, index) => {
+        const entityKind = KINDS.find(item => item.id === action.refKind)?.entityKind
+        return <SaveErrorField names={[`actions.${index}.refId`, "refId", "actions"]}>{entityKind
+          ? <EntityKindPickerField kind={entityKind} label="操作の対象" accountId={accountId} disabled={!access.allowed && !access.reason} lockedReason={access.reason} canChangeNow={canChangeNow} options={items(action.refKind)} value={action.refId} onChange={id => update(target(action, id))} />
+          : <EntityPickerField label="操作の対象" noun="対象" disabled={!access.allowed && !access.reason} lockedReason={access.reason} canChangeNow={canChangeNow} items={items(action.refKind)} value={action.refId} onChange={id => update(target(action, id))} />}</SaveErrorField>
+      }} />
     {error ? <Notice tone="danger" action={<Button onClick={() => guard.guarded(onSaved)}>最新の内容を読み込む</Button>}>{error}</Notice> : null}
     {/* 保存は変えたときだけ出す（変えていない間は絵どおり、行と［行うことを足す］だけ）。 */}
     {!dirty ? null : <Button disabled={busy || !access.allowed} lockedReason={access.reason} busy={busy} onClick={() => void save()}>行うことを保存する</Button>}

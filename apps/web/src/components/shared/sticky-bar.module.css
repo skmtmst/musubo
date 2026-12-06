@@ -2,7 +2,7 @@
 @layer components {
 .inlineBar { display: flex; align-items: center; gap: var(--tpl-acd-actions-gap); }
 .inlineBar[data-presentation='account-registration'] {
-  position: sticky; bottom: 0; z-index: 2; justify-content: center;
+  position: static; justify-content: center;
   gap: var(--tpl-htn-gap-s); padding: var(--tpl-htn-footer-pad); background: var(--color-canvas); box-shadow: var(--tpl-htn-line-top);
 }
 /*
@@ -18,8 +18,7 @@
  */
 
 .bar {
-  position: sticky;
-  z-index: 20;
+  position: static;
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center; /* alignItems: center */
@@ -30,15 +29,13 @@
 }
 
 /*
- * ★A の下の帯（M10）：V8 は下から 12px 浮かせ、枠線をやめて
- * ふんわり影にする。角丸と並び（削除は左端・操作は中央）はそのまま。
- * 互換経路は今までどおり。
+ * 作成・編集画面の下の帯は画面に浮かせず、ページ末尾へ通常配置する。
+ * 角丸と並び（削除は左端・操作は中央）は保ち、枠線だけで板の地と区切る。
  */
 :root .bar {
-  bottom: 12px;
-  min-height: 60px; /* 絵  ほか：padding 12・ボタン36 で高さ60 */
-  border: 0;
-  box-shadow: var(--shadow-bar-float);
+  min-height: 60px;
+  border: 1px solid var(--color-hairline);
+  box-shadow: none;
 }
 
 /*
@@ -168,7 +165,7 @@
 }
 
 .inlineBar[data-presentation='distribution'] { justify-content: center; gap: var(--tpl-wh-check-gap); padding: var(--tpl-htn-footer-pad); background: var(--color-canvas); box-shadow: var(--tpl-htn-line-top); }
-.inlineBar[data-presentation='support-reply'] { position: sticky; bottom: 0; z-index: 2; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-12); background: var(--color-board-tint); }
+.inlineBar[data-presentation='support-reply'] { position: static; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-12); background: var(--color-board-tint); }
 .inlineBar[data-presentation='support-reply'] > :first-child { margin-right: auto; }
 .inlineBar[data-presentation='support-reply'] :global([data-choice-field][aria-label='送信後の状態']) { min-height: 32px; border: 0 !important; background: transparent !important; box-shadow: none !important; }
 .inlineBar[data-presentation='support-reply'] > :last-child { min-width: 146px; height: var(--support-send-height, var(--tpl-button-h)); justify-content: center; box-shadow: none; }
@@ -176,11 +173,8 @@
   .inlineBar[data-presentation='support-reply'] > :last-child { width: 100%; }
 }
 @media (max-width: 640px) {
-  .inlineBar[data-presentation='support-reply'] { position: fixed; right: 0; left: 0; gap: 6px; background: var(--color-canvas); margin: 0; padding: var(--space-8) var(--space-18, 18px) calc(30px + env(safe-area-inset-bottom, 0px)); }
+  .inlineBar[data-presentation='support-reply'] { position: static; gap: 6px; background: var(--color-canvas); margin: 0; padding: var(--space-8) var(--space-18, 18px) calc(30px + env(safe-area-inset-bottom, 0px)); }
   .inlineBar[data-presentation='support-reply'] > :last-child { width: 100%; height: 48px; }
 }
 
-.region { position: sticky; bottom: 0; z-index: 2; margin-top: auto; display: flex; flex-direction: column; gap: var(--sticky-region-gap); }
-
-.inputReasons { grid-column: 1 / -1; flex-basis: 100%; min-width: 0; text-align: center; color: var(--color-ink-secondary); font-size: var(--text-caption); overflow-wrap: anywhere; }
-.inlineBar:has(> .inputReasons), .splitTrailing:has(> .inputReasons) { flex-wrap: wrap; }
+.region { margin-top: auto; display: flex; flex-direction: column; gap: var(--sticky-region-gap); }

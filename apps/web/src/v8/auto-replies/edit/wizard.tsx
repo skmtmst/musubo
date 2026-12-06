@@ -843,7 +843,7 @@ function AutoReplyWizardV8Inner() {
   const renderPreview = (withPhone: boolean) => renderWizardPreview({ acknowledged, autoReplyId, conflicts, dryRun, form, imageContent, isActive, matchedLast28Days, myIndex, myPositionLabel, orderedRules, previewAccountName, replyPreviewText, selectedTemplate, setAcknowledged: editAcknowledged, step, testMessage, triggerSamples, conflictsReadable }, withPhone)
 
   return (
-    <SaveErrorScope errors={saveErrors}><CreatePage dirty={false} step={STEP_ORDER.indexOf(step)} footerPlacement="floating" boardId={step === 'trigger' && narrow ? 'Z2LIUx' : STEP_DESIGN_NODES[step]} title={pageTitle} help={<>
+    <SaveErrorScope errors={saveErrors}><CreatePage dirty={false} step={STEP_ORDER.indexOf(step)} boardId={step === 'trigger' && narrow ? 'Z2LIUx' : STEP_DESIGN_NODES[step]} title={pageTitle} help={<>
           {step === 'basic' ? (
             'いまは停止中として作ります。最後の「確認」で有効にします。'
           ) : (

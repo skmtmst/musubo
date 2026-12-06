@@ -4,6 +4,7 @@ import { Bell } from 'lucide-react'
 import { ActionConfigEditor, ACTION_KINDS } from '@/components/scenarios/action-editor'
 import ActionList, { type ActionChoice } from '@/components/shared/action-list'
 import { EntityPickerField } from '@/components/shared/entity-picker'
+import type { EntityKind } from '@/components/shared/entity-picker-sources'
 import Notice from '@/components/shared/notice'
 import Select from '@/components/shared/select'
 import Button from '@/components/shared/button'
@@ -61,17 +62,17 @@ export default function InlineActionRowsV8({ actions, onChange, disabled, locked
     { id: 'notify_staff', label: '担当者へ知らせる', disabled: options.targetsLoading, disabledReason: '候補を読み込んでいます', make: () => ({ key: newActionKey(), actionType: 'notify_staff', config: {}, onFailure: 'continue' }),
       picker: { title: '担当者通知を選ぶ', items: options.notificationRules ?? [], apply: (action, ids) => ({ ...action, config: { notificationRuleId: ids[0], notificationRuleVersion: options.notificationRules?.find(r => r.id === ids[0])?.version ?? 0 } }) } },
     ...ACTION_KINDS.filter(kind => !kind.feature || visibility.enabled(kind.feature)).map(kind => {
-      const target = kind.type === 'tag' ? { items: options.tags, key: 'tagIds', label: 'タグ', multiple: true }
-        : kind.type === 'support_mark' ? { items: options.marks, key: 'markId', label: '対応マーク' }
-        : kind.type === 'common_var' ? { items: options.vars.map(row => ({ ...row, id: row.varKey })), key: 'varKey', label: '共通情報' }
-        : kind.type === 'friend_field' ? { items: options.fields, key: 'fieldId', label: '友だち情報欄' }
-        : kind.type === 'scenario' ? { items: options.scenarios, key: 'scenarioId', label: 'シナリオ' }
-        : kind.type === 'send_template' ? { items: options.templates ?? [], key: 'templateId', label: 'テンプレート' }
-        : kind.type === 'reminder' ? { items: options.reminders ?? [], key: 'reminderId', label: 'リマインダ' }
-        : kind.type === 'event_booking' ? { items: options.events ?? [], key: 'eventId', label: 'イベント' } : null
+      const target = kind.type === 'tag' ? { items: options.tags, key: 'tagIds', label: 'タグ', kind: 'tag' as EntityKind, multiple: true }
+        : kind.type === 'support_mark' ? { items: options.marks, key: 'markId', label: '対応マーク', kind: undefined }
+        : kind.type === 'common_var' ? { items: options.vars.map(row => ({ ...row, id: row.varKey })), key: 'varKey', label: '共通情報', kind: undefined }
+        : kind.type === 'friend_field' ? { items: options.fields, key: 'fieldId', label: '友だち情報欄', kind: undefined }
+        : kind.type === 'scenario' ? { items: options.scenarios, key: 'scenarioId', label: 'シナリオ', kind: 'scenario' as EntityKind }
+        : kind.type === 'send_template' ? { items: options.templates ?? [], key: 'templateId', label: 'テンプレート', kind: 'template' as EntityKind }
+        : kind.type === 'reminder' ? { items: options.reminders ?? [], key: 'reminderId', label: 'リマインダ', kind: 'reminder' as EntityKind }
+        : kind.type === 'event_booking' ? { items: options.events ?? [], key: 'eventId', label: 'イベント', kind: 'event' as EntityKind } : null
       return { id: kind.type, label: kind.label, icon: kind.icon, disabled: Boolean(target && options.targetsLoading), disabledReason: '候補を読み込んでいます',
         make: (): InlineAction => ({ key: newActionKey(), actionType: kind.type, config: kind.make(), onFailure: 'continue' }),
-        picker: target ? { title: `${target.label}を選ぶ`, items: target.items, multiple: target.multiple,
+        picker: target ? { title: `${target.label}を選ぶ`, kind: target.kind, accountId: selectedAccountId, items: target.items, multiple: target.multiple,
           apply: (action: InlineAction, ids: string[]) => ({ ...action, config: { ...cfg(action), [target.key]: target.multiple ? ids : ids[0] } }) } : undefined,
       }
     }),

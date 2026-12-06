@@ -5,6 +5,7 @@ import { Bell, FileText, MessageSquare, Tag, User, Workflow } from 'lucide-react
 import type { FormAction } from '@line-crm/shared'
 import ActionList, { type ActionChoice } from '@/components/shared/action-list'
 import { EntityPickerField } from '@/components/shared/entity-picker'
+import { EntityKindPickerField, type EntityKind } from '@/components/shared/entity-picker-sources'
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
 import Select from '@/components/shared/select'
 import { TextField } from '@/components/shared/text-field'
@@ -50,9 +51,19 @@ function applyTarget(action: FormAction, ids: string[]): FormAction {
     default: return action
   }
 }
+function entityKindOf(kind: FormAction['kind']): EntityKind | undefined {
+  switch (kind) {
+    case 'send_template': return 'template'
+    case 'tag': return 'tag'
+    case 'scenario': return 'scenario'
+    case 'reminder': return 'reminder'
+    default: return undefined
+  }
+}
 export function formActionChoices(refs: FormRefs): ActionChoice<FormAction>[] {
   return KINDS.map(kind => ({ ...kind, make: () => emptyFormAction(kind.id), picker: kind.id === 'send_text' ? undefined : {
     title: `${kind.id === 'send_template' ? 'テンプレート' : kind.id === 'tag' ? 'タグ' : kind.id === 'friend_field' ? '友だち情報欄' : kind.id === 'scenario' ? 'シナリオ' : 'リマインダ'}を選ぶ`,
+    kind: entityKindOf(kind.id),
     items: targets(kind.id, refs), multiple: kind.id === 'tag', apply: applyTarget,
   } }))
 }
@@ -87,8 +98,9 @@ export function FormActionConfig({ action, refs, onChange, index = 0 }: { index?
   const label = KINDS.find(kind => kind.id === action.kind)!.label
   return <>
     {action.kind === 'send_text' ? <SaveErrorField names={[`value.${index}.text`,"text","action.text"]}><TextField aria-label="送る文面" value={action.text} onChange={event => onChange({ ...action, text: event.target.value })} /></SaveErrorField>
-      : action.kind === 'tag' ? <EntityPickerField label="タグ" noun="タグ" items={targets(action.kind, refs)} multiple value={action.tagIds} onChange={ids => onChange(applyTarget(action, ids))} />
-      : <EntityPickerField label={label} noun={label} items={targets(action.kind, refs)} value={action.kind === 'send_template' ? action.templateId : action.kind === 'friend_field' ? action.fieldId : action.kind === 'scenario' ? action.scenarioId : action.reminderId} onChange={id => onChange(applyTarget(action, [id]))} />}
+      : action.kind === 'tag' ? <EntityKindPickerField kind="tag" label="タグ" options={targets(action.kind, refs)} multiple value={action.tagIds} onChange={ids => onChange(applyTarget(action, ids))} />
+      : action.kind === 'friend_field' ? <EntityPickerField label={label} noun={label} items={targets(action.kind, refs)} value={action.fieldId} onChange={id => onChange(applyTarget(action, [id]))} />
+      : <EntityKindPickerField kind={entityKindOf(action.kind)!} label={label} options={targets(action.kind, refs)} value={action.kind === 'send_template' ? action.templateId : action.kind === 'scenario' ? action.scenarioId : action.reminderId} onChange={id => onChange(applyTarget(action, [id]))} />}
     {action.kind === 'tag' ? <SaveErrorField names={[`value.${index}.op`,"op","action.op"]}><Select aria-label="タグの付け外し" value={action.op} onChange={op => onChange({ ...action, op: op as 'add' | 'remove' })} options={[{ value: 'add', label: '付ける' }, { value: 'remove', label: '外す' }]} /></SaveErrorField> : null}
     {action.kind === 'scenario' ? <SaveErrorField names={[`value.${index}.op`,"op","action.op"]}><Select aria-label="シナリオの操作" value={action.op} onChange={op => onChange({ ...action, op: op as 'start' | 'stop' })} options={[{ value: 'start', label: '開始する' }, { value: 'stop', label: '停止する' }]} /></SaveErrorField> : null}
     {action.kind === 'friend_field' ? <SaveErrorField names={[`value.${index}.value`,"value","action.value"]}><TextField aria-label="書き込む値" value={action.value} onChange={event => onChange({ ...action, value: event.target.value })} /></SaveErrorField> : null}

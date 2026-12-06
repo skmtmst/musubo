@@ -33,7 +33,7 @@ import HelpTip from '@/components/shared/help-tip'
 import LinePreview, { LinePreviewMessage } from '@/components/shared/line-preview'
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import Select from '@/components/shared/select'
-import { EntityKindDialog } from '@/components/shared/entity-picker-sources'
+import { EntityKindDialog, EntityKindPickerField } from '@/components/shared/entity-picker-sources'
 import { TextField } from '@/components/shared/text-field'
 import { focusField } from '../focus-field'
 import { groupTagsByFolder } from './tag-options'
@@ -519,13 +519,13 @@ function InflowCreate() {
         ]} idOf={action => action.kind} kindOf={action => action.kind === 'tag' ? 'タグを付ける' : action.kind === 'template' ? 'メッセージを送る' : 'シナリオ配信を始める'} titleOf={action => (action.kind === 'tag' ? tags : action.kind === 'template' ? templates : scenarios).find(item => item.id === action.id)?.name ?? '未設定'}
               onChange={next => { setTagId(next.find(action => action.kind === 'tag')?.id ?? ''); setIntroTemplateId(next.find(action => action.kind === 'template')?.id ?? ''); setScenarioId(next.find(action => action.kind === 'scenario')?.id ?? '') }}
           choices={([
-                { id: 'tag', label: 'タグを付ける', items: tags, selected: tagId },
-            { id: 'template', label: 'メッセージを送る', items: templates, selected: introTemplateId },
-            { id: 'scenario', label: 'シナリオ配信を始める', items: scenarios, selected: scenarioId },
+                { id: 'tag' as const, label: 'タグを付ける', items: tags, selected: tagId },
+            { id: 'template' as const, label: 'メッセージを送る', items: templates, selected: introTemplateId },
+            { id: 'scenario' as const, label: 'シナリオ配信を始める', items: scenarios, selected: scenarioId },
           ]).filter(kind => !kind.selected).map(kind => ({ id: kind.id, label: kind.label, make: () =>({ kind: kind.id, id: '' }),
-          picker:{ title: `${kind.label}対象を選ぶ`, items: kind.items, apply:(action, ids) =>({ ...action, id: ids[0] }) }}))}
+          picker:{ title: `${kind.label}対象を選ぶ`, kind: kind.id, accountId: selectedAccountId, items: kind.items, apply:(action, ids) =>({ ...action, id: ids[0] }) }}))}
           reorderable={false}
-          renderEditor={(action, update) => <EntityPickerField label="操作の対象" noun="対象" value={action.id} items={action.kind === 'tag' ? tags : action.kind === 'template' ? templates : scenarios} onChange={id => update({ ...action, id })}
+          renderEditor={(action, update) => <EntityKindPickerField kind={action.kind as 'tag' | 'template' | 'scenario'} label="操作の対象" accountId={selectedAccountId} value={action.id} options={action.kind === 'tag' ? tags : action.kind === 'template' ? templates : scenarios} onChange={id => update({ ...action, id })}
             />}
             /></SaveErrorField>
       </Card>

@@ -72,9 +72,11 @@ test('単一選択の欄は2つ目を選ぶと置き換え、閲覧のみは操�
   rerender(<TapExtrasField name="ボタン1" value={{ tagIds: ['t1'], scoreChange: 10 }} tags={tags} readOnly onChange={() => {}} />)
   expect(screen.queryByRole('button')).toBeNull()
   expect(screen.getByText('予約に興味')).toBeTruthy()
-  expect(screen.getByText('スコア +10点')).toBeTruthy()
+  expect(screen.getByText('保存済みのスコア')).toBeTruthy()
+  expect(screen.getByText('+10 点（新しく足せません）')).toBeTruthy()
+  expect(screen.queryByRole('spinbutton')).toBeNull()
 })
-test('閉じた追加処理を開いて整数を入力でき、外すとタグも点数も外す', async () => {
+test('閉じた追加処理を開いてタグを選び、スコア欄は出さず外すとタグを外す', async () => {
   const change = vi.fn()
   function Harness() {
     const [value, setValue] = useState({ scoreChange: null as number | null, tagIds: [] as string[] })
@@ -82,10 +84,14 @@ test('閉じた追加処理を開いて整数を入力でき、外すとタグ�
   }
   render(<Harness />)
   fireEvent.click(screen.getByRole('button', { name: '押されたときにあわせて行うことを足す' }))
-  fireEvent.change(screen.getByRole('spinbutton', { name: 'ボタン1の足すスコア' }), { target: { value: '1.5' } })
-  await waitFor(() => expect(screen.getByText('足すスコアは整数で入力してください')).toBeTruthy())
-  fireEvent.change(screen.getByRole('spinbutton', { name: 'ボタン1の足すスコア' }), { target: { value: '10' } })
-  expect(screen.queryByText('足すスコアは整数で入力してください')).toBeNull()
+  expect(screen.queryByRole('spinbutton', { name: /スコア/ })).toBeNull()
+  expect(screen.queryByText('スコアを足す')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'ボタン1の付けるタグ：選択する' }))
+  await screen.findByRole('checkbox', { name: '予約に興味', exact: true })
+  const dialog = within(screen.getByRole('dialog'))
+  fireEvent.click(dialog.getByRole('checkbox', { name: '来店', exact: true }))
+  fireEvent.click(dialog.getByRole('button', { name: '選択する（1件）' }))
+  expect(change).toHaveBeenLastCalledWith({ tagIds: ['t2'], scoreChange: null })
   fireEvent.click(screen.getByRole('button', { name: 'ボタン1の追加処理を外す' }))
   expect(change).toHaveBeenLastCalledWith({ tagIds: [], scoreChange: null })
 })

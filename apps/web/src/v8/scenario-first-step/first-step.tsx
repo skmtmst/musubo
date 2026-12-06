@@ -28,7 +28,8 @@ import InsertToolbar from '@/components/scenarios/insert-toolbar'
 import { LINE_TEXT_LIMIT, isOverCharLimit } from '@/components/scenarios/char-counter';
 import type { SegmentCondition } from '@/components/shared/condition-builder';
 import { pruneCondition } from '@/lib/segment-condition';
-import { CreatePage } from '@/components/templates';
+import { CreatePage } from '@/components/templates'
+import { requestUnsavedAction } from '@/lib/unsaved-action';
 import { Steps } from '@/components/templates/steps';
 import Select from '@/components/shared/select'
 import { EntityKindField } from '@/components/shared/entity-picker-sources';
@@ -490,6 +491,7 @@ export default function ScenarioFirstStepV8() {
       }
       scenarioReferenceData.invalidateScenario(id)
       browserDraft.clear()
+      setFormBaseline(formValue)
       notifySaved('1通目を保存しました')
       goDetail()
     } catch (submitError) {
@@ -619,8 +621,12 @@ export default function ScenarioFirstStepV8() {
   ]
   const dayOptions = DAY_OPTIONS.includes(String(offsetDays)) ? DAY_OPTIONS : [...DAY_OPTIONS, String(offsetDays)]
 
+  const dirty = Boolean(canEdit && loadState === 'ready' && formBaseline !== null && JSON.stringify(formValue) !== JSON.stringify(formBaseline))
+
   return (
     <SaveErrorScope errors={saveErrors}><CreatePage
+      dirty={dirty}
+      busy={saving}
       boardId={narrow ? 'U5rxyH' : 'V6xAo'}
       title="1通目を設定"
 
@@ -629,7 +635,7 @@ export default function ScenarioFirstStepV8() {
           label="シナリオ作成の進み方" readOnly={!canEdit} summaries={{ 'シナリオ情報・配信方式': [scenario?.name, modeLabel[mode]].filter(Boolean).join('・') }}
           steps={[
             /* 済みの段を押すと、同じ下書きのシナリオ情報・配信方式（/scenarios/new?id=…）へ戻る。 */
-            { label: 'シナリオ情報・配信方式', state: 'done', onSelect: id ? () => router.push(`/scenarios/new?id=${encodeURIComponent(id)}`) : undefined },
+            { label: 'シナリオ情報・配信方式', state: 'done', onSelect: id ? () => requestUnsavedAction(() => router.push(`/scenarios/new?id=${encodeURIComponent(id)}`)) : undefined },
             { label: '1通目を設定', state: 'current' },
           ]}
         />
@@ -641,7 +647,7 @@ export default function ScenarioFirstStepV8() {
       footerActions={(
         <>
           <Button type="button" onClick={cancel}>キャンセル</Button>
-          <Button type="button" onClick={goDetail} disabled={saving}>1通目はあとで書く</Button>
+          <Button type="button" onClick={() => requestUnsavedAction(goDetail)} disabled={saving}>1通目はあとで書く</Button>
           {canEdit ? (
             <Button
               variant="primary"

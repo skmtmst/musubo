@@ -77,9 +77,11 @@ describe('MJoJR メニュー管理のV8', () => {
   it('変更のない編集は保存せず理由を知らせる', async () => {
     render(<MenuEditV8 />)
     await screen.findByDisplayValue('秋の鹿肉コース')
-    const save = screen.getByRole('button', { name: '保存する' })
-    expect(save.hasAttribute('disabled')).toBe(true)
-    expect(screen.getByText('変更していません')).toBeTruthy()
+    const save = screen.getByRole('button', { name: '保存する' }) as HTMLButtonElement
+    expect(save.disabled).toBe(true)
+    expect(save.getAttribute('aria-description')).toBe('変更していません')
+    expect(save.title).toBe('変更していません')
+    expect(screen.queryByText('変更していません')).toBeNull()
     fireEvent.click(save)
     expect(fixture.updateMenu).not.toHaveBeenCalled()
   })
@@ -110,8 +112,12 @@ describe('MJoJR メニュー管理のV8', () => {
       expect(screen.getByRole('button', { name: '提供時間', exact: true }).textContent).toContain('提供時間帯を選ぶ')
       fireEvent.change(screen.getByLabelText('メニュー名'), { target: { value: '新コース' } })
       fireEvent.change(screen.getByLabelText('価格（税込）'), { target: { value: '5000' } })
-      fireEvent.click(screen.getByRole('button', { name: '保存して追加する' }))
-      expect(screen.getByText('所要時間を入力してください。')).toBeTruthy()
+      const submit = screen.getByRole('button', { name: '保存して追加する' }) as HTMLButtonElement
+      expect(submit.disabled).toBe(true)
+      expect(submit.getAttribute('aria-description')).toBe('所要時間を入力してください。')
+      expect(submit.title).toBe('所要時間を入力してください。')
+      expect(screen.queryByText('所要時間を入力してください。')).toBeNull()
+      fireEvent.click(submit)
       expect(fixture.createMenu).not.toHaveBeenCalled()
       expect((screen.getByLabelText('メニュー名') as HTMLInputElement).value).toBe('新コース')
       fireEvent.click(duration)
@@ -192,8 +198,11 @@ describe('MJoJR メニュー管理のV8', () => {
     nav.params = new URLSearchParams('store=store-1')
     try {
       render(<MenuEditV8 />)
-      expect(await screen.findByText('名前と値段を入力してください。')).toBeTruthy()
-      expect((screen.getByRole('button', { name:'保存して追加する' }) as HTMLButtonElement).disabled).toBe(true)
+      const submit = await screen.findByRole('button', { name: '保存して追加する' }) as HTMLButtonElement
+      await waitFor(() => expect(submit.disabled).toBe(true))
+      expect(submit.getAttribute('aria-description')).toBe('名前と値段を入力してください。')
+      expect(submit.title).toBe('名前と値段を入力してください。')
+      expect(screen.queryByText('名前と値段を入力してください。')).toBeNull()
     } finally { nav.params = new URLSearchParams('id=m1') }
   })
 

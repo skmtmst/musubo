@@ -570,7 +570,7 @@ jobs:
       - name: Fast V8 static and standalone browser guards
         run: |
           node --test apps/web/scripts/v8-guard/blank-gap.test.mjs apps/web/scripts/v8-guard/code-size.test.mjs apps/web/scripts/v8-guard/fix-pattern-counts.test.mjs apps/web/scripts/v8-guard/single-choice-filters.test.mjs
-          node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/customer-info-panel-align.test.mjs apps/web/scripts/v8-guard/inherited-font-patrol.test.mjs apps/web/scripts/v8-guard/emergency-alert-wrap.test.mjs apps/web/scripts/v8-guard/folder-panel-hit-area.test.mjs apps/web/scripts/v8-guard/manuals-link-wrap.test.mjs
+          node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/customer-info-panel-align.test.mjs apps/web/scripts/v8-guard/inherited-font-patrol.test.mjs apps/web/scripts/v8-guard/emergency-alert-wrap.test.mjs apps/web/scripts/v8-guard/folder-panel-hit-area.test.mjs apps/web/scripts/v8-guard/manuals-link-wrap.test.mjs apps/web/scripts/v8-guard/ui-polish-geometry.test.mjs
 
       # 管理画面のビルド・サーバーを使わない故障対照だけを速い必須へ置く。
       - name: Additional fast V8 standalone guards
@@ -869,6 +869,9 @@ jobs:
       - name: Narrow preview opens once and preserves form input
         if: steps.scope.outputs.run == 'true'
         run: node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/narrow-preview.test.mjs
+      - name: Create and edit footers stay at the page bottom
+        if: steps.scope.outputs.run == 'true'
+        run: node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/create-footer-bottom.test.mjs
       - name: Train 17 waitlist failure and inflow mouse regressions
         if: steps.scope.outputs.run == 'true'
         run: node apps/web/scripts/v8-guard/stgfix17-browser.mjs http://127.0.0.1:4310 /tmp/v8-guard/stgfix17

@@ -200,7 +200,7 @@ export default function BroadcastForm({
   const [targetMode, setTargetMode] = useState<TargetMode>(initialCondition ? 'advanced' : 'unselected')
   /** シナリオ購読で絞るときの相手。空なら「どれか1つでも購読している人」。 */
   const [scenarioId, setScenarioId] = useState('')
-  const [scenarios, setScenarios] = useState<Array<{ id: string; name: string }>>([])
+  const [scenarios, setScenarios] = useState<Array<{ id: string; name: string; folderId?: string | null }>>([])
   /** PERF-06: シナリオ候補は対象者の節で「シナリオ購読中」を選んでから取る。 */
   const [scenariosStatus, setScenariosStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle')
   const [tagId, setTagId] = useState('')
@@ -564,7 +564,7 @@ export default function BroadcastForm({
       .then((res) => {
         if (cancelled) return
         if (res.success) {
-          setScenarios(res.data.map((item) => ({ id: item.id, name: item.name })))
+          setScenarios(res.data.map((item) => ({ id: item.id, name: item.name, folderId: item.folderId ?? null })))
           setScenariosStatus('ready')
           scenariosLoadedForRef.current = accountId
         } else {

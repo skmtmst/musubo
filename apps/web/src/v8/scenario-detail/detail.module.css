@@ -594,11 +594,9 @@ button.stepTitle:hover {
   gap: var(--tpl-sd-add-gap);
 }
 
-/* ── 下の帯（追従・常に画面の下） ─────────────── */
+/* ── 下の帯（ページ末尾） ─────────────── */
 .footer {
-  position: sticky;
-  bottom: var(--tpl-sd-footer-margin);
-  z-index: 20;
+  position: static;
   flex-shrink: 0;
   margin: var(--tpl-sd-footer-margin);
 }

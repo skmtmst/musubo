@@ -199,4 +199,13 @@ describe('手順別ガイドの重ね表示', () => {
     expect(segments.length).toBe(5)
     expect(Array.from(segments).filter(node => node.className.includes('segmentDone')).length).toBe(2)
   })
+
+  it('スポットライトの暗幕は緑の枠の外側だけに描き、枠の内側へ暗幕パネルを重ねない', () => {
+    mountTarget('menu.name')
+    renderOverlay({ stepKey: 'friendAdd', stepLabel: 'コースとメニューを登録する', stepOrder: 5, procedureIndex: 3 })
+    const ring = document.querySelector('[data-guide-spotlight="menu.name"]')
+    expect(ring).not.toBeNull()
+    expect(ring?.hasAttribute('data-guide-scrim')).toBe(true)
+    expect(document.querySelectorAll('[class*="dim"]').length).toBe(0)
+  })
 })

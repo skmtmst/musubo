@@ -459,3 +459,14 @@ it('一覧の取得失敗で403は統括の管理者への案内を出し、通�
   await act(async () => { retry!.click() })
   expect(onRetry).toHaveBeenCalledTimes(1)
 })
+
+it('テンプレート一覧の操作行は均等幅を強制せず、補助チップを折り返し防止の組に収める', async () => {
+  await render({ type: 'template' })
+  const segmented = host.querySelector('[aria-label="メッセージの数"]')
+  expect(segmented).not.toBeNull()
+  expect(segmented!.hasAttribute('data-equal-width')).toBe(false)
+  const overflow = host.querySelector('[data-toolbar-overflow-group]')
+  expect(overflow).not.toBeNull()
+  expect(overflow!.textContent).toContain('差し込みあり')
+  expect(overflow!.textContent).toContain('未配布')
+})

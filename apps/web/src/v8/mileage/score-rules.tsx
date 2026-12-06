@@ -156,6 +156,7 @@ export default function ActionScoreRulesPage() {
   }, [selectedAccountId])
   const [configuration, setConfiguration] = useState<ActionScoreRuleConfiguration | null>(null)
   const [bundle, setBundle] = useState<ActionScoreRuleBundle | null>(null)
+  const [savedBundleSnapshot, setSavedBundleSnapshot] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [forbidden, setForbidden] = useState(false)
   const [loadError, setLoadError] = useState('')
@@ -222,7 +223,9 @@ export default function ActionScoreRulesPage() {
       if (!response.success) throw new Error(response.error)
       setConfiguration(response.data)
       loadedScope.current = requestScope
-      setBundle(cloneBundle(response.data))
+      const nextBundle = cloneBundle(response.data)
+      setBundle(nextBundle)
+      setSavedBundleSnapshot(JSON.stringify(nextBundle))
       setTestScore(String(response.data.editableVersion.bands.normalMin))
     } catch (error) {
       if (accountAtRequest !== latestAccountRef.current) return
@@ -362,7 +365,9 @@ export default function ActionScoreRulesPage() {
       if (accountAtRequest !== latestAccountRef.current || requestScope !== scope.current.generation || !alive.current) return null
       if (!response.success) throw new Error(response.error)
       setConfiguration(response.data)
-      setBundle(cloneBundle(response.data))
+      const nextBundle = cloneBundle(response.data)
+      setBundle(nextBundle)
+      setSavedBundleSnapshot(JSON.stringify(nextBundle))
       if (response.replayed) {
         notifyToast('直前の保存が通っていました。保存済みの内容を読み込みました。')
       } else {
@@ -397,7 +402,9 @@ export default function ActionScoreRulesPage() {
       if (accountAtRequest !== latestAccountRef.current) return
       if (!response.success) throw new Error(response.error)
       setConfiguration(response.data)
-      setBundle(cloneBundle(response.data))
+      const nextBundle = cloneBundle(response.data)
+      setBundle(nextBundle)
+      setSavedBundleSnapshot(JSON.stringify(nextBundle))
       setConfirmAction(null)
       notifyToast(`第${response.data.publishedVersion?.versionNumber ?? '—'}版を公開しました。利用先は公開した版に固定されます。`)
     } catch (error) {
@@ -418,7 +425,9 @@ export default function ActionScoreRulesPage() {
       if (accountAtRequest !== latestAccountRef.current) return
       if (!response.success) throw new Error(response.error)
       setConfiguration(response.data)
-      setBundle(cloneBundle(response.data))
+      const nextBundle = cloneBundle(response.data)
+      setBundle(nextBundle)
+      setSavedBundleSnapshot(JSON.stringify(nextBundle))
       setConfirmAction(null)
       notifyToast('公開中のルールを止めました。過去の点数と履歴は残ります。')
     } catch (error) {
@@ -478,8 +487,11 @@ export default function ActionScoreRulesPage() {
   }, [configuration])
   const RuleName = canEdit ? 'button' : 'span'
 
+  const dirty = Boolean(canEdit && bundle && savedBundleSnapshot !== null && JSON.stringify(bundle) !== savedBundleSnapshot)
+
   return (
     <SaveErrorScope errors={saveErrors}><CreatePage title="スコアのルール"
+      dirty={dirty}
       busy={busy}
       readOnly={configuration !== null && !canEdit}
       actions={<Button onClick={() => setTestOpen(true)}>1人で試す</Button>}

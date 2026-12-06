@@ -46,6 +46,17 @@ describe('保存後に配る窓の配るもの（タグの札）', () => {
     })
   }
 
+  it('対象確認に左右の余白を持ち、アカウント一覧が窓の幅いっぱいに広がる', () => {
+    render(<SavedDistributionDialog {...props} />)
+    const content = document.querySelector('[data-dialog-content]')
+    expect(content?.getAttribute('data-content-layout')).toBe('form')
+    const summary = document.querySelector('[data-distribution-summary]')
+    expect(summary).toBeTruthy()
+    expect(summary?.textContent).toContain('対象アカウント数')
+    expect(summary?.textContent).toContain('環境')
+    expect(summary?.closest('[data-dialog-content]')?.getAttribute('data-content-layout')).toBe('form')
+  })
+
   it('窓・選ぶ部分の CSS に負の余白・絶対位置を置かない', () => {
     for (const file of ['saved-distribution-dialog.module.css', '../../components/shared/entity-picker.module.css']) {
       // 欄全体のクリック層と視覚非表示radioは一覧の重なりとは無関係。

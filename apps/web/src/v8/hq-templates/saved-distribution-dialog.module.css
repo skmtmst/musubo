@@ -9,5 +9,7 @@
 .meta { flex-shrink: 0; font-size: var(--tpl-htn-text-13); color: var(--color-ink-secondary); white-space: nowrap; }
 
 /* dJZ7Q：共通のまとめて選ぶ中身を窓の中に入れる高さ。 */
-.picker { display: flex; flex-direction: column; }
+.summary { width: 100%; min-width: 0; padding: var(--space-8) var(--space-24) 0; }
+.pickerFrame { width: 100%; min-width: 0; border-top: 1px solid var(--color-hairline); }
+.picker { display: flex; flex-direction: column; width: 100%; min-width: 0; }
 .selectAll { display: flex; align-items: center; min-height: var(--tpl-hq-save-row-h); padding: var(--tpl-hq-save-row-pad); box-shadow: var(--tpl-htn-line-bottom); font-size: var(--text-caption); }

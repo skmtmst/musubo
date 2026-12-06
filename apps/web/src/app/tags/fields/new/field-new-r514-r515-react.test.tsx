@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import React from 'react'
 vi.mock('@/lib/staff-role', () => ({ useStaffRole: () => 'admin', canManageRole: () => true }))
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const fixture = vi.hoisted(() => ({
@@ -178,8 +178,12 @@ it('フォルダ作成中は情報欄の保存を止め、理由を表示する'
   fireEvent.click(screen.getByRole('button', { name: '新しいフォルダを作る' }))
   fireEvent.change(screen.getByRole('textbox', { name: '新しいフォルダの名前' }), { target: { value: '作成途中' } })
   fireEvent.click(screen.getByRole('button', { name: '作って選択する' }))
-  expect(createButton().disabled).toBe(true)
-  expect(screen.getByText('フォルダを作成中です。完了するまでお待ちください。')).toBeTruthy()
+  const button = createButton()
+  expect(button.disabled).toBe(true)
+  expect(button.getAttribute('aria-description')).toBe('フォルダを作成中です。完了するまでお待ちください。')
+  expect(button.title).toBe('フォルダを作成中です。完了するまでお待ちください。')
+  expect(screen.queryByText('フォルダを作成中です。完了するまでお待ちください。')).toBeNull()
+  expect(within(document.querySelector('[data-shared-part="sticky-bar"]') as HTMLElement).queryByRole('status')).toBeNull()
   expect(fixture.fieldsCreate).not.toHaveBeenCalled()
 })
 

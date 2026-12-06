@@ -8,7 +8,7 @@ import { useAccount } from '@/contexts/account-context'
 import Checkbox from '@/components/shared/checkbox'
 import RadioCard, { RadioCardGroup } from '@/components/shared/radio-card'
 import Select from '@/components/shared/select'
-import { EntityKindField } from '@/components/shared/entity-picker-sources'
+import { EntityKindField, EntityKindPickerField } from '@/components/shared/entity-picker-sources'
 import { scenarioReferenceData } from './scenario-reference-data'
 import Button from '@/components/shared/button'
 import Disclosure from '@/components/shared/disclosure'
@@ -692,7 +692,7 @@ function QuestionChoiceEffects({ choice,
   tags, fields, loading,
   onChange
 }: { choice: QuestionChoice;
-  tags: { id: string; name: string }[]; fields: { id: string; name: string }[]; loading: boolean;
+  tags: { id: string; name: string; groupId?: string | null }[]; fields: { id: string; name: string }[]; loading: boolean;
   onChange: (patch: Partial<QuestionChoice>) => void
 }) {
   type Effect = { kind: string; ids: string[]; value?: string }
@@ -706,10 +706,10 @@ function QuestionChoiceEffects({ choice,
     titleOf={item => item.ids.map(id => (item.kind === 'field' ? fields: tags).find(row => row.id === id)?.name ?? '設定済みの項目').join ('・')}
             onChange={next => onChange({ addTagIds: next.find(item => item.kind === 'add')?.ids ?? [], removeTagIds: next.find(item => item.kind === 'remove')?.ids ?? [], field: next.find(item => item.kind === 'field') ? { fieldId: next.find(item => item.kind === 'field')!.ids[0], value: next.find(item => item.kind === 'field')!.value ?? '' } : undefined })}
     choices={[{ id: 'add', label: 'タグを付ける' }, { id: 'remove', label: 'タグを外す' }, { id: 'field', label: '友だち情報に書く' }].filter(kind => !value.some(item => item.kind === kind.id)).map(kind => ({ ...kind, disabled: loading, disabledReason: '候補を読み込んでいます', make: () => ({ kind: kind.id, ids: [], value: '' }), picker: {
-      title: kind.id === 'field' ? '友だち情報欄を選ぶ' : 'タグを選ぶ', items: kind.id === 'field' ? fields : tags, multiple: kind.id !== 'field', apply: (item, ids) => ({ ...item, ids }),
+      title: kind.id === 'field' ? '友だち情報欄を選ぶ' : 'タグを選ぶ', kind: kind.id === 'field' ? undefined : 'tag', items: kind.id === 'field' ? fields : tags, multiple: kind.id !== 'field', apply: (item, ids) => ({ ...item, ids }),
     } }))}
     renderEditor={(item, update) => <>
       {item.kind === 'field' ? <EntityPickerField label="友だち情報欄" noun="友だち情報欄" items={fields} value={item.ids[0]} onChange={id => update({ ...item, ids : [id] })} />
-        : <EntityPickerField label="タグ" noun="タグ" items={tags} multiple value={item.ids} onChange={ids => update({ ...item, ids })} />}
+        : <EntityKindPickerField kind="tag" label="タグ" options={tags} multiple value={item.ids} onChange={ids => update({ ...item, ids })} />}
       {item.kind === 'field' ? <TextField aria-label="友だち情報欄に書き込む値" value={item.value ?? ''} onChange={event => update({ ...item, value: event.target.value })} /> : null}</>}/>
 }

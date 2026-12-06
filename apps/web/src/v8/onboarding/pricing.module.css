@@ -74,9 +74,6 @@ html:root .pricingFooter[data-shadow-inset] {
   margin-inline: var(--space-24);
   margin-bottom: var(--space-24);
 }
-@media (min-width: 1024px) {
-  :global(#main-content):has(.pricingFooter) { overflow: visible; }
-}
 .pricingStack { display: grid; gap: var(--space-16); min-width: 0; }
 .questionNumber { margin: 0; color: var(--color-ink-faint); font-size: var(--text-caption); }
 .pricingHeading { margin: 0; font-size: var(--text-heading); }

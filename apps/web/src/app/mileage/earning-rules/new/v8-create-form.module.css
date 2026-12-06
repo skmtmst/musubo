@@ -268,10 +268,9 @@
   line-height: 1.8;
 }
 
-/* 下の帯：画面の下に追従。 */
+/* 下の帯：ページ末尾に置く。 */
 .stickyBar {
-  position: sticky;
-  bottom: 0;
+  position: static;
   display: flex;
   align-items: center;
   justify-content: center;

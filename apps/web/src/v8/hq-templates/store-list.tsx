@@ -36,7 +36,7 @@ import ListDateTime from '@/components/shared/list-date-time'
 import ListState from '@/components/shared/list-state'
 import { forbiddenMessageForRole } from '@/components/shared/role-forbidden-message'
 import { useStaffRole } from '@/lib/staff-role'
-import ListToolbar from '@/components/shared/list-toolbar'
+import ListToolbar, { ListToolbarOptional } from '@/components/shared/list-toolbar'
 import { useListUrlValue } from '@/components/shared/list-url-state'
 import Notice from '@/components/shared/notice'
 import { PAGE_SIZE_SELECT_OPTIONS } from '@/components/shared/page-size-select'
@@ -318,17 +318,23 @@ export default function HqStoreList(props: HqStoreListProps) {
           <div role="group" aria-label="配ったかで絞り込む" className={storeStyles.chipGroup}>
             {type === 'template' ? (
               <>
-                <SegmentedControl aria-label="メッセージの数" fit="content" value={tplCount ?? 'all'} onClear={() => { setTplCount(null); setPage(1) }} onChange={(value) => { setTplCount(value === 'all' ? null : value); setPage(1) }} options={[
+                <SegmentedControl aria-label="メッセージの数" fit="content" equalWidth={false} value={tplCount ?? 'all'} onClear={() => { setTplCount(null); setPage(1) }} onChange={(value) => { setTplCount(value === 'all' ? null : value); setPage(1) }} options={[
                   { value: 'all', label: 'すべて' }, { value: 'single', label: '1通のみ', title: '1通だけのテンプレート' }, { value: 'multiple', label: '複数通', title: '複数通に分かれるテンプレート' },
                 ]} />
-                <FilterChip selected={tplVars} onChange={() => { setTplVars((value) => !value); setPage(1) }} title="名前や情報を差し込むテンプレート" icon={<Braces size={16} aria-hidden="true" />}>
-                  差し込みあり
-                </FilterChip>
+                <ListToolbarOptional collapse="overflow" label="条件">
+                  <FilterChip selected={tplVars} onChange={() => { setTplVars((value) => !value); setPage(1) }} title="名前や情報を差し込むテンプレート" icon={<Braces size={16} aria-hidden="true" />}>
+                    差し込みあり
+                  </FilterChip>
+                  <FilterChip selected={undistributedOnly} onChange={() => { setUndistributedOnly((value) => !value); setPage(1) }} title="まだどのアカウントへも配っていないひな形" icon={<Unlink size={16} aria-hidden="true" />}>
+                    未配布
+                  </FilterChip>
+                </ListToolbarOptional>
               </>
-            ) : null}
-            <FilterChip selected={undistributedOnly} onChange={() => { setUndistributedOnly((value) => !value); setPage(1) }} title="まだどのアカウントへも配っていないひな形" icon={<Unlink size={16} aria-hidden="true" />}>
-              未配布
-            </FilterChip>
+            ) : (
+              <FilterChip selected={undistributedOnly} onChange={() => { setUndistributedOnly((value) => !value); setPage(1) }} title="まだどのアカウントへも配っていないひな形" icon={<Unlink size={16} aria-hidden="true" />}>
+                未配布
+              </FilterChip>
+            )}
           </div>
           </>
         )}
