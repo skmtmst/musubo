@@ -1,5 +1,6 @@
 'use client'
 import { FirstStepsCard, FirstStepsFeedback, shouldKeepFirstStepsVisible, useFirstSteps, FirstRunDoneDialog, FirstRunPopup, useFirstRunPopup } from '@/v8/dashboard/public/first-steps/index'
+import { usePermissionAccess } from '@/lib/use-feature-access'
 import { canManageRole } from '@/lib/staff-role'
 import { ReservationFormRepairNotices, setupSummary } from '@/v8/onboarding/public/setup-card/index'
 import { useStyleSetup } from '@/v8/onboarding/public/use-style-setup/index'
@@ -119,6 +120,8 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
   })
   const emptyBookingState = today ? bookingEmptyState(style, today) : null
   const hasEmptyBookingAction = tab === 'main' && range === 'today' && today && !search && (emptyBookingState === 'no-bookings' || emptyBookingState === 'no-classes')
+  const canAcknowledge = usePermissionAccess('/restaurant-test/reservations')
+  const ackLockedReason = role === null ? undefined : lockUnless(canAcknowledge)
   const writeLock = role === null ? undefined : lockUnless(canWrite)
   const viewErrors = useSaveFormErrors()
   const restaurantStoreReady = Boolean(accountId && !store.loading && !store.error && store.tableDefinition?.accountId === accountId && store.tableDefinition.snapshot === store.snapshot && store.store && store.snapshot?.stores.includes(store.store))
@@ -171,7 +174,7 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
 
   /* 右の列は「今日の確認」1枚。項目ごとに開け閉めし、開き方は本人・アカウント・スタイルごとに覚える。書く操作は書ける人だけ（今までの右の列と同じ）。 */
   const sideCards = today?.side ?? []
-  const side = sideCards.length ? <TodayCheck key={`${accountId}:${style}`} cards={sideCards} accountId={accountId || null} style={style} canWrite={canWrite} roleKnown={role !== null} lockedReason={writeLock} refresh={load} extra={{ pay: testMode ? <TestModeNote /> : null }}
+  const side = sideCards.length ? <TodayCheck key={`${accountId}:${style}`} cards={sideCards} accountId={accountId || null} style={style} canWrite={canWrite} canAcknowledge={canAcknowledge} roleKnown={role !== null} ackLockedReason={ackLockedReason} refresh={load} extra={{ pay: testMode ? <TestModeNote /> : null }}
     onAction={(card) => (card.id === 'pay' ? openPayment() : ['care', 'waitlist', 'rebook'].includes(card.id) ? preparing.open(card.title) : router.push('/broadcasts'))} /> : null
 
   const shownRoster = style === 'lesson' && (rosterId === undefined ? view !== 'calendar' : rosterId !== null && roster?.rowId === rosterId) ? roster : null

@@ -8,7 +8,7 @@ import TextLink from '@/components/shared/text-link'
 import { DisclosureItem, DisclosureToggle } from '@/components/shared/disclosure'
 import StatusBadge from '@/components/shared/status-badge'
 import { ReservationSource } from '@/components/shared/booking-presentation'
-import { formatCount } from '@/lib/format'
+import { formatCount, formatNumber } from '@/lib/format'
 import type { IndustryStyle, StyleSideCard } from './model'
 import { useNewBookingAck } from './use-new-booking-ack'
 import { useTodayCheckFolded, useTodayCheckOpen } from './use-today-check-open'
@@ -20,14 +20,15 @@ import styles from './style-dashboard.module.css'
  * 行き先（一覧・準備中の窓）は開閉とは別の押し口。通常の書く操作と確認済みの操作は書ける人だけに出す。
  * 開き方は useTodayCheckOpen が本人・アカウント・スタイルごとに覚える。
  */
-export function TodayCheck({ cards, accountId, style, canWrite, onAction, extra, refresh, lockedReason, roleKnown = true }: {
+export function TodayCheck({ cards, accountId, style, canWrite, canAcknowledge, ackLockedReason, onAction, extra, refresh, roleKnown = true }: {
   cards: StyleSideCard[]
   accountId: string | null
   style: IndustryStyle
   /** 書ける人か。役割が分からない間も false にする（書く操作を出さない）。 */
   canWrite: boolean
+  canAcknowledge: boolean
+  ackLockedReason?: string
   refresh?: () => Promise<void>
-  lockedReason?: string
   roleKnown?: boolean
   onAction: (card: StyleSideCard) => void
   /** 項目の中身の下に添える物（お支払いの試験モードの印など）。 */
@@ -64,13 +65,14 @@ export function TodayCheck({ cards, accountId, style, canWrite, onAction, extra,
           const count = Math.max(0, (original.count ?? 0) - (original.bookings?.length ?? 0) + (visibleBookings?.length ?? 0))
           const latest = visibleBookings?.[0]
           const card = style === 'restaurant' && original.id === 'new' && ack.pending.length ? { ...original, bookings: visibleBookings, count, summary: latest ? { text: `${formatCount(count, '件')}・最新 ${latest.when} ${latest.name}` } : count ? { text: formatCount(count, '件') } : { text: 'なし', empty: true } } : original
-          const showAck = style === 'restaurant' && card.id === 'new' && canWrite && roleKnown
+          const showAck = style === 'restaurant' && card.id === 'new' && canAcknowledge && roleKnown
           return (
           <DisclosureItem key={card.id} id={`today-check-${card.id}`} title={style === 'restaurant' && card.id === 'new' ? '新着予約（今日）' : card.title}
             summary={card.summary?.text} tone={card.summary?.tone} empty={card.summary?.empty}
             help={card.help ? <HelpTip label={`${card.title}の説明`}>{card.help}</HelpTip> : undefined}
-            action={actionOf(card)} headerAction={showAck && isOpen(card.id) ? <Button variant="text" size="inline" disabled={!roleKnown || ack.busy || !card.bookings?.length} lockedReason={lockedReason} onClick={() => { if (canWrite) void ack.acknowledge(card.bookings ?? []) }}>すべて確認済み</Button> : undefined} open={isOpen(card.id)} onOpenChange={(next) => setOpen(card.id, next)}>
-            {card.bookings ? <BookingRows card={card} showAck={showAck} canWrite={canWrite} roleKnown={roleKnown} lockedReason={lockedReason} busy={ack.busy} onAck={ack.acknowledge} /> : <ValueRows card={card} />}
+            action={actionOf(card)} open={isOpen(card.id)} onOpenChange={(next) => setOpen(card.id, next)}>
+            {showAck ? <Button variant="text" size="inline" disabled={!roleKnown || ack.busy || !card.bookings?.length} lockedReason={ackLockedReason} onClick={() => { if (canAcknowledge) void ack.acknowledge(card.bookings ?? []) }}>表示中の{formatNumber(card.bookings?.length ?? 0)}件を確認済みにする</Button> : null}
+            {card.bookings ? <BookingRows card={card} showAck={showAck} canWrite={canAcknowledge} roleKnown={roleKnown} lockedReason={ackLockedReason} busy={ack.busy} onAck={ack.acknowledge} /> : <ValueRows card={card} />}
             {extra?.[card.id] ?? null}
           </DisclosureItem>
         )})}

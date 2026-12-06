@@ -49,7 +49,7 @@ const WITH_NEW = [
 function Check({ cards, accountId = 'account-1', style = 'restaurant', canWrite = true, onAction = () => {} }: {
   cards: StyleSideCard[]; accountId?: string | null; style?: IndustryStyle; canWrite?: boolean; onAction?: (card: StyleSideCard) => void
 }) {
-  return <TodayCheck cards={cards} accountId={accountId} style={style} canWrite={canWrite} onAction={onAction} />
+  return <TodayCheck cards={cards} accountId={accountId} style={style} canWrite={canWrite} canAcknowledge={canWrite} onAction={onAction} />
 }
 
 const NEW = '新着予約（今日）'
@@ -231,15 +231,15 @@ describe('今日の確認：予約元の札', () => {
 
 describe('新着予約の確認ボタン', () => {
   it('閲覧のみの人には確認操作を表示しない', () => {
-    render(<TodayCheck cards={sideOf('restaurant', WITH_NEW)} accountId="account-1" style="restaurant" canWrite={false} lockedReason="閲覧のみのため操作できません" onAction={() => {}} />)
-    expect(screen.queryByRole('button', { name: 'すべて確認済み' })).toBeNull()
+    render(<TodayCheck cards={sideOf('restaurant', WITH_NEW)} accountId="account-1" style="restaurant" canWrite={false} canAcknowledge={false} ackLockedReason="閲覧のみのため操作できません" onAction={() => {}} />)
+    expect(screen.queryByRole('button', { name: '表示中の3件を確認済みにする' })).toBeNull()
     expect(screen.queryByRole('button', { name: /を確認済みにする/ })).toBeNull()
   })
-  it('すべて確認済みは画面に見える3件だけを送る', async () => {
+  it('表示中の3件を確認済みにするは画面に見える3件だけを送る', async () => {
     const spy = vi.spyOn(styleApi, 'acknowledgeNewBookings').mockResolvedValue({ success: true, data: { operationId: 'op', acknowledgedCount: 1, state: 'active', replayed: false } })
     const records = WITH_NEW.map(row => ({ ...row, storeId: 'store-1' }))
-    render(<TodayCheck cards={sideOf('restaurant', records)} accountId="account-1" style="restaurant" canWrite onAction={() => {}} />)
-    fireEvent.click(screen.getByRole('button', { name: 'すべて確認済み' }))
+    render(<TodayCheck cards={sideOf('restaurant', records)} accountId="account-1" style="restaurant" canWrite canAcknowledge onAction={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: '表示中の3件を確認済みにする' }))
     expect(spy).toHaveBeenCalledTimes(3)
     expect(spy.mock.calls.map(call => call[1].bookingId).sort()).toEqual(['1', '2', '3'])
     spy.mockRestore()
@@ -247,11 +247,11 @@ describe('新着予約の確認ボタン', () => {
   it('閉じている間は見えない行を一括確認できない', () => {
     render(<Check cards={sideOf('restaurant', WITH_NEW)} />)
     fireEvent.click(item(NEW))
-    expect(screen.queryByRole('button', { name: 'すべて確認済み' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '表示中の3件を確認済みにする' })).toBeNull()
   })
   it('ほかのスタイルには確認操作を出さない', () => {
     render(<Check cards={sideOf('salon', WITH_NEW)} style="salon" />)
-    expect(screen.queryByRole('button', { name: 'すべて確認済み' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '表示中の3件を確認済みにする' })).toBeNull()
     expect(screen.queryByRole('button', { name: /を確認済みにする/ })).toBeNull()
   })
 })
@@ -323,12 +323,30 @@ it('確認後の再取得中も未表示の予約が残ることを案内する'
  const refresh = vi.fn(() => new Promise<void>(resolve => { finish = resolve }))
  const records = WITH_NEW.map(row => ({ ...row, storeId: 'store-1' }))
  const cards = sideOf('restaurant', records).map(card => card.id === 'new' ? {...card,count:12} : card)
- const view = render(<TodayCheck cards={cards} accountId="account-1" style="restaurant" canWrite onAction={() => {}} refresh={refresh} />)
- fireEvent.click(screen.getByRole('button', {name:'すべて確認済み'}))
+ const view = render(<TodayCheck cards={cards} accountId="account-1" style="restaurant" canWrite canAcknowledge onAction={() => {}} refresh={refresh} />)
+ fireEvent.click(screen.getByRole('button', {name:'表示中の3件を確認済みにする'}))
  await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
  expect(screen.getByText('ほか 9 件は一覧で見られます')).toBeTruthy()
  const fresh = item(NEW).closest('section')!
  expect(within(fresh).queryByText('まだありません')).toBeNull()
  await act(async () => { finish(); await Promise.resolve() })
  view.unmount();spy.mockRestore()
+})
+
+it.each([1, 2, 3])('表示中の%d件とボタン名・送信対象が一致し、残りは送らない', async count => {
+  const spy = vi.spyOn(styleApi, 'acknowledgeNewBookings').mockResolvedValue({ success: true, data: { operationId: 'op', acknowledgedCount: 1, state: 'active', replayed: false } })
+  const records = WITH_NEW.slice(0, count).map(row => ({ ...row, storeId: 'store-1' }))
+  const cards = sideOf('restaurant', records).map(card => card.id === 'new' ? { ...card, count: 12 } : card)
+  render(<TodayCheck cards={cards} accountId="account-1" style="restaurant" canWrite={false} canAcknowledge onAction={() => {}} />)
+  const button = screen.getByRole('button', { name: `表示中の${count}件を確認済みにする` })
+  expect(button.getAttribute('aria-disabled')).not.toBe('true')
+  fireEvent.click(button)
+  await waitFor(() => expect(spy).toHaveBeenCalledTimes(count))
+  expect(spy.mock.calls.map(call => call[1].bookingId).sort()).toEqual(records.map(row => row.id).sort())
+  expect(spy.mock.calls.every(call => call[1].bookingId !== null)).toBe(true)
+  spy.mockRestore()
+})
+it('ホームを書けても予約編集がなければ確認操作を出さない', () => {
+  render(<TodayCheck cards={sideOf('restaurant', WITH_NEW)} accountId="account-1" style="restaurant" canWrite canAcknowledge={false} onAction={() => {}} />)
+  expect(screen.queryByRole('button', { name: /確認済み/ })).toBeNull()
 })
