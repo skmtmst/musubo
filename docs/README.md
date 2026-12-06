@@ -1628,3 +1628,4 @@
 - [統括のアカウント一覧で未分類のカードに「未分類」を表示する修正の反映履歴](release-log/unreleased/347-kenta-hq-unfiled.md) — 反映履歴、確認 2026-12-04。
 - [受信箱の右の欄の配置と文字の統一の反映履歴](release-log/unreleased/347-kenta-inbox-panel-align.md) — 反映履歴、確認 2026-12-04。
 - [統合前の検査の切り替えの準備と毎晩の見張りの直しの反映履歴](release-log/unreleased/352-kenta-ci-split.md) — 反映履歴、確認 2026-12-05。
+- [画面の自動チェック追加と設定変更時の実行を保証する反映履歴](release-log/unreleased/354-kenta-v8-guard-registration.md) — 反映履歴、確認 2026-12-05。
