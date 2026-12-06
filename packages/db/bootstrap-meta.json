@@ -684,10 +684,11 @@
     "773_sns_multi_connections_drop_compat.sql",
     "786_restaurant_course_gallery.sql",
     "789_limit_legacy_folder_update_triggers.sql",
+    "795_restaurant_reservation_allergies.sql",
     "797_scope_friend_line_user_ids.sql",
     "801_account_style_preferences.sql",
     "802_photo_safety_rechecks.sql",
     "803_coupon_receipts.sql"
   ],
-  "migrationCount": 688
+  "migrationCount": 689
 }

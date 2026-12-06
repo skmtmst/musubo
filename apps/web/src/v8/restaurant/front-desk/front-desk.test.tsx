@@ -15,8 +15,11 @@ const api = vi.hoisted(() => ({
 const floorApi = vi.hoisted(() => ({ floors: vi.fn(async () => ({ data: [] })) }))
 vi.mock('@/lib/api/helpers/reservation-board', () => ({ reservationBoardApi: floorApi }))
 vi.mock('@/lib/restaurant-test-api', () => ({ restaurantTestApi: api }))
+vi.mock('@/lib/staff-role', async original => ({ ...await original<typeof import('@/lib/staff-role')>(), useStaffRole: () => 'staff' }))
+vi.mock('@/lib/api', async (original) => { const actual = await original<typeof import('@/lib/api')>(); return { ...actual, api: { ...actual.api, accountSettings: { ...actual.api.accountSettings, getAllergyOptions: vi.fn(async () => ({ success: true, data: { version: 1, options: ['卵', '乳'] } })) } } } })
 
 import type { RestaurantReservation, RestaurantTable } from '@/lib/restaurant-test-api'
+import { api as commonApi } from '@/lib/api'
 import { reservation, tables } from '../booking-kit/test-data'
 import PhoneReservationDrawer from './phone-drawer'
 import WalkInDialog, { nextFreeAt } from './walk-in-dialog'
@@ -24,6 +27,15 @@ import { freeTables, openTimes, toYmd } from './slots'
 import { WALK_IN_NOTE, isWalkIn, seatWalkIn } from './walk-in'
 
 const T = tables as unknown as RestaurantTable[]
+
+it.each(['phone', 'walk-in'])('%s は選択中ではなく店舗のアカウントの候補を読む', async kind => {
+  const read = vi.mocked(commonApi.accountSettings.getAllergyOptions)
+  read.mockClear()
+  if (kind === 'phone') render(<PhoneReservationDrawer staffRole="owner" open accountId="account-a" allergyAccountId="account-b" storeId="store-1" tables={T} onClose={vi.fn()} onSaved={vi.fn()} />)
+  else render(<WalkInDialog open accountId="account-a" allergyAccountId="account-b" storeId="store-1" tables={T} onClose={vi.fn()} onSaved={vi.fn()} />)
+  await waitFor(() => expect(read).toHaveBeenCalledWith('account-b'))
+  expect(read).not.toHaveBeenCalledWith('account-a')
+})
 const today = (hour: number, minute = 0) => new Date(`${toYmd(new Date())}T${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:00+09:00`)
 
 beforeEach(() => {
@@ -84,6 +96,29 @@ describe('ウォークイン（E-3）', () => {
     expect(await seatWalkIn('acc', { storeId: 's', guestCount: 2, tableId: 't1' })).toEqual({ id: 'new-1', seated: false })
   })
 
+  it('ウォークインで選んだアレルギーを保存する', async () => {
+    render(<WalkInDialog open accountId="acc" storeId="store-1" tables={T} onClose={() => {}} onSaved={vi.fn()} />)
+    const field = screen.getByRole('combobox', { name:'アレルギー' }) as HTMLInputElement
+    await waitFor(() => expect(field.disabled).toBe(false))
+    fireEvent.focus(field)
+    fireEvent.click(screen.getByRole('option', { name:'乳' }))
+    await waitFor(() => expect((screen.getByRole('button', { name:/入店にする/ }) as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(screen.getByRole('button', { name:/入店にする/ }))
+    await waitFor(() => expect(api.createReservation).toHaveBeenCalledWith('acc', expect.objectContaining({ allergies:[{kind:'option',value:'乳'}] })))
+  })
+
+  it('ウォークインでアレルギーを選んで閉じると破棄を確認する', async () => {
+    const onClose = vi.fn()
+    render(<WalkInDialog open accountId="acc" storeId="store-1" tables={T} onClose={onClose} onSaved={vi.fn()} />)
+    const field = screen.getByRole('combobox', { name:'アレルギー' }) as HTMLInputElement
+    await waitFor(() => expect(field.disabled).toBe(false))
+    fireEvent.focus(field)
+    fireEvent.click(screen.getByRole('option', { name:'乳' }))
+    fireEvent.click(screen.getByRole('button', { name:'キャンセル' }))
+    expect(await screen.findByText('入力を破棄しますか？')).toBeTruthy()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
   it('人数の −/＋ で座れる卓を絞り直し、［入店にする］の2手で入る', async () => {
     const onSaved = vi.fn()
     render(<WalkInDialog open accountId="acc" storeId="store-1" tables={T} onClose={() => {}} onSaved={onSaved} />)
@@ -120,6 +155,21 @@ describe('電話予約（E-2）', () => {
     expect(api.createReservation).toHaveBeenCalledWith('acc', expect.objectContaining({
       source: 'phone', customerName: '見本 183', customerPhone: '09000005678', lineUid: 'U-1', guestCount: 2, tableId: 't1', notifyLine: true,
     }))
+  })
+
+  it('アレルギーを選んだ予約を保存する', async () => {
+    render(<PhoneReservationDrawer staffRole="owner" open accountId="acc" storeId="store-1" tables={T} onClose={() => {}} onSaved={vi.fn()} />)
+    fireEvent.change(screen.getByRole('textbox', { name: 'お名前' }), { target: { value: '田中' } })
+    fireEvent.click(screen.getByText(/明日/))
+    fireEvent.click(await screen.findByRole('button', { name: '19:00' }))
+    const box = screen.getByRole('combobox', { name: 'アレルギー' }) as HTMLInputElement
+    await waitFor(() => expect(box.disabled).toBe(false))
+    fireEvent.focus(box)
+    fireEvent.click(screen.getByRole('option', { name: '卵' }))
+    const submit = screen.getByRole('button', { name: /予約を入れる/ }) as HTMLButtonElement
+    expect(submit.disabled).toBe(false)
+    fireEvent.click(submit)
+    await waitFor(() => expect(api.createReservation).toHaveBeenCalledWith('acc', expect.objectContaining({ allergies: [{ kind: 'option', value: '卵' }] })))
   })
 
   it('お名前も時刻も無い間は保存を止め、欄を離れた時の2つの理由も保つ', async () => {
@@ -270,4 +320,33 @@ it('閲覧のみでは予約ボタンに権限が必要な理由を付けて保�
   expect(submit.hasAttribute('data-permission-locked')).toBe(true)
   fireEvent.click(submit)
   expect(api.createReservation).not.toHaveBeenCalled()
+})
+
+it('来店登録もアレルギーの保存エラーを選択欄につなぎ、選び直せる', async () => {
+  api.createReservation.mockRejectedValueOnce({ status: 422, message: '入力を確認してください', fields: { allergies: '候補を選び直してください。' } })
+  render(<WalkInDialog open accountId="acc" allergyAccountId={null} storeId="store-1" tables={T} onClose={vi.fn()} onSaved={vi.fn()} />)
+  const submit = screen.getByRole('button', { name: '入店にする' })
+  await waitFor(() => expect(submit).toHaveProperty('disabled', false))
+  fireEvent.click(submit)
+  const reason = await screen.findByText('候補を選び直してください。')
+  const box = screen.getByRole('combobox', { name: 'アレルギー' })
+  expect(box.getAttribute('aria-invalid')).toBe('true')
+  expect(box.getAttribute('aria-describedby')?.split(' ')).toContain(reason.id)
+  fireEvent.focus(box); fireEvent.click(screen.getByRole('option', { name: '卵', exact: true }))
+  expect(screen.queryByText('候補を選び直してください。')).toBeNull()
+  fireEvent.click(submit)
+  await waitFor(() => expect(api.createReservation).toHaveBeenCalledTimes(2))
+  expect(api.createReservation.mock.calls[1][1].allergies).toEqual([{ kind: 'option', value: '卵' }])
+})
+
+it('LINE未連携の来店登録で予約固有のその他を予約へ保存する', async () => {
+  render(<WalkInDialog open accountId="acc" allergyAccountId={null} storeId="store-1" tables={T} onClose={vi.fn()} onSaved={vi.fn()} />)
+  const box = screen.getByRole('combobox', { name: 'アレルギー' })
+  fireEvent.focus(box); fireEvent.change(box, { target: { value: 'キウイ' } })
+  fireEvent.click(screen.getByRole('button', { name: '「その他：キウイ」として追加' }))
+  const submit = screen.getByRole('button', { name: '入店にする' })
+  await waitFor(() => expect(submit).toHaveProperty('disabled', false))
+  fireEvent.click(submit)
+  await waitFor(() => expect(api.createReservation).toHaveBeenCalledOnce())
+  expect(api.createReservation.mock.calls[0][1].allergies).toEqual([{ kind: 'other', value: 'キウイ' }])
 })

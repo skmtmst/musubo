@@ -16,7 +16,9 @@ import { LogIn, Minus, Plus } from 'lucide-react'
 import Dialog from '@/components/shared/dialog'
 import IconButton from '@/components/shared/icon-button'
 import Notice from '@/components/shared/notice'
-import type { RestaurantFloor } from '@line-crm/shared'
+import ReservationAllergySelect from '@/components/shared/reservation-allergy-select'
+import { useStaffRole } from '@/lib/staff-role'
+import type { RestaurantFloor, RestaurantReservationAllergy } from '@line-crm/shared'
 import { reservationBoardApi } from '@/lib/api/helpers/reservation-board'
 import AvailableTables, { tableGroups } from './available-tables'
 import { restaurantTestApi, type RestaurantReservation, type RestaurantTable } from '@/lib/restaurant-test-api'
@@ -45,9 +47,10 @@ export function nextFreeAt(tables: RestaurantTable[], guests: number, rows: Rest
   return best
 }
 
-export default function WalkInDialog({ tableDefinition, open, accountId, storeId, tables, onClose, onSaved }: {
+export default function WalkInDialog({ tableDefinition, open, accountId, allergyAccountId, storeId, tables, onClose, onSaved }: {
   open: boolean
   accountId: string
+  allergyAccountId?: string | null
   tableDefinition?: RestaurantTableDefinition
   storeId: string
   tables: RestaurantTable[]
@@ -55,6 +58,8 @@ export default function WalkInDialog({ tableDefinition, open, accountId, storeId
   onSaved: (result: { seated: boolean }) => void
 }) {
   const saveErrors = useSaveFormErrors()
+  const role = useStaffRole()
+  const [allergies, setAllergies] = useState<RestaurantReservationAllergy[]>([])
 
   const [now, setNow] = useState(() => new Date())
   const [guests, setGuests] = useState(2)
@@ -73,7 +78,7 @@ export default function WalkInDialog({ tableDefinition, open, accountId, storeId
 
   useEffect(() => {
     if (!open) return
-    setNow(new Date()); setGuests(2); setTableId(''); setFloorId('all'); setFloors([]); initialized.current = false; setError(''); setRows(null)
+    setNow(new Date()); setGuests(2); setTableId(''); setFloorId('all'); setFloors([]); setAllergies([]); initialized.current = false; setError(''); setRows(null)
   }, [open])
 
   useEffect(() => {
@@ -115,7 +120,7 @@ export default function WalkInDialog({ tableDefinition, open, accountId, storeId
     if (!tableId) { setError('座る卓を選んでください。'); return }
     setBusy(true); setError('')
     try {
-      const result = await seatWalkIn(accountId, { storeId, guestCount: guests, tableId, now: new Date() })
+      const result = await seatWalkIn(accountId, { storeId, guestCount: guests, tableId, now: new Date(), allergies })
       onSaved({ seated: result.seated })
     } catch (caught) {
       const fieldFailure = saveErrors.capture(caught)
@@ -137,6 +142,7 @@ export default function WalkInDialog({ tableDefinition, open, accountId, storeId
       title="ウォークインを入れる"
       description={currentRows === null && error ? '空き状況を確認できません' : `いま ${hm(now)}・空いている卓 ${freeAll}`}
       busy={busy}
+      dirty={allergies.length ? true : undefined}
       error={error || undefined}
       confirmLabel="入店にする"
       confirmIcon={<LogIn size={16} aria-hidden="true" />}
@@ -154,6 +160,7 @@ export default function WalkInDialog({ tableDefinition, open, accountId, storeId
             <IconButton aria-label="人数を増やす" disabled={guests >= MAX_GUESTS || busy} onClick={() => setGuests((n) => Math.min(MAX_GUESTS, n + 1))}><Plus size={16} aria-hidden="true" /></IconButton>
           </div>
         </div>
+        <ReservationAllergySelect accountId={open ? (allergyAccountId === undefined ? accountId : allergyAccountId) : null} role={role} values={allergies} onChange={setAllergies} disabled={busy} />
         {floorStatus === 'error' && <Notice tone="warn" message="階・エリアを読み込めませんでした。卓はすべて表示しています。" />}
         {currentRows === null ? (error ? null : <p className={styles.hint}>空いている卓を調べています。</p>) : <>
           <AvailableTables tables={free} floors={floors} floorId={floorId} onFloorChange={setFloorId} selected={tableId} onSelect={setTableId} guests={guests} disabled={busy} />

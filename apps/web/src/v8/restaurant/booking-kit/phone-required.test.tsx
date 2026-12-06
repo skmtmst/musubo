@@ -7,6 +7,7 @@ import PhoneReservationDrawer from '../front-desk/phone-drawer'
 import { tables } from './test-data'
 
 const api = vi.hoisted(() => ({ openingHours: vi.fn(), reservationsDay: vi.fn(), customerSearch: vi.fn(), customerHistory: vi.fn(), createReservation: vi.fn() }))
+vi.mock('@/lib/api', async original => { const actual = await original<typeof import('@/lib/api')>(); return { ...actual, api: { ...actual.api, accountSettings: { ...actual.api.accountSettings, getAllergyOptions: vi.fn(async () => ({success:true,data:{version:1,options:['卵','乳']}})) } } } })
 vi.mock('@/lib/restaurant-test-api', () => ({ restaurantTestApi: api }))
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: 'account-1' }) }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), usePathname: () => '/restaurant-test/reservations', useSearchParams: () => new URLSearchParams() }))
@@ -128,4 +129,27 @@ it('通常画面: 人数の空と非空の不正値を分け、日付を消す�
   expect(submit('page').disabled).toBe(true)
   expect(submit('page').getAttribute('aria-description')).toBe('日付・時刻を入れてください。')
   expect(onSave).not.toHaveBeenCalled()
+})
+
+it.each<Entry>(['page', 'drawer'])('%s: allergiesとnoteの保存エラーを各欄へつなぎ、入力を直すと消す', async entry => {
+  const error = { status: 422, message: '入力を確認してください', fields: { allergies: '候補を選び直してください。', note: 'メモを短くしてください。' } }
+  if (entry === 'page') onSave.mockRejectedValueOnce(error)
+  else api.createReservation.mockRejectedValueOnce(error)
+  open(entry); await complete(entry)
+  const memo = screen.getByRole('textbox', { name: 'メモ' })
+  fireEvent.change(memo, { target: { value: '記念日' } })
+  fireEvent.click(submit(entry))
+  const reason = await screen.findByText('候補を選び直してください。')
+  const allergy = screen.getByRole('combobox', { name: 'アレルギー' })
+  expect(allergy.getAttribute('aria-invalid')).toBe('true')
+  expect(allergy.getAttribute('aria-describedby')?.split(' ')).toContain(reason.id)
+  expect(memo.getAttribute('aria-invalid')).toBe('true')
+  expect(memo).toHaveProperty('value', '記念日')
+  expect(memo.getAttribute('aria-describedby')?.split(' ')).toContain(screen.getByText('メモを短くしてください。').id)
+  fireEvent.change(memo, { target: { value: '短いメモ' } })
+  expect(screen.queryByText('メモを短くしてください。')).toBeNull()
+  fireEvent.focus(allergy)
+  fireEvent.click(screen.getByRole('option', { name: '卵', exact: true }))
+  expect(screen.queryByText('候補を選び直してください。')).toBeNull()
+  expect((screen.getByRole('textbox', { name: 'お名前' }) as HTMLInputElement).value).toBe('模擬の予約者')
 })

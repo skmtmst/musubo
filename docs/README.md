@@ -512,6 +512,7 @@
 
 ## 反映履歴
 
+- [予約のアレルギー情報の追加](release-log/unreleased/215-kenta-reservation-allergy-api.md) — 反映履歴。
 - [写真の受付・公開経路の一時停止の反映履歴](release-log/unreleased/348-kenta-photo-interim-stop.md)
 
 - [画面の内部説明と確認項目の整理（第1束）の反映履歴](release-log/unreleased/335-kenta-q04-v8-a.md)
@@ -1577,6 +1578,7 @@
 - 更新履歴：ダッシュボードの案内と期間操作の並びの変更（運用者向け・2026-11-25確認） [反映履歴](release-log/unreleased/236-kenta-dashboard-order.md)
 - [画面の直しの列車（登録・Instagram・ダッシュボード）](release-log/unreleased/237-kenta-train-screens.md) — 反映履歴、確認 2026-11-25。
 
+- [予約のアレルギー選択](release-log/unreleased/216-kenta-reservation-allergy-select.md)
 
 
 

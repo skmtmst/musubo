@@ -1,6 +1,8 @@
 'use client'
 import { tableCapacityReason, type RestaurantTableDefinition } from '../booking-kit/table-definition'
 import { DialogNote } from '../booking-kit/parts'
+import ReservationAllergySelect from '@/components/shared/reservation-allergy-select'
+import type { RestaurantReservationAllergy } from '@line-crm/shared'
 import { normalizePhone, phoneProblem } from '@line-crm/shared';
 
 import { jstCalendar } from '@/lib/jst-datetime'
@@ -39,7 +41,8 @@ import { formatYen as polishFormatYen, formatNumber } from '@/lib/format'
 import { emptyValue } from '@/components/shared/empty-value'
 import { phoneReservationInputReason } from '../booking-kit/phone-required'
 import NumberInput from '@/components/shared/number-field'
-import { SaveErrorField } from '@/components/shared/save-form-errors'
+import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
+import { describeApiFailure } from '@/components/shared/api-error-message'
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
 import { SettingsFormRow } from '@/components/shared/settings-form-card'
 import FriendMatchRow from '@/components/shared/friend-match-row'
@@ -83,11 +86,12 @@ function recommendTable(tables: RestaurantTable[], count: number, free: (table: 
     .sort((a, b) => (a.max_capacity - count) - (b.max_capacity - count) || a.code.localeCompare(b.code, 'ja', { numeric: true }))[0] ?? null
 }
 
-export default function PhoneReservation({ accountStyle, staffRole, canUseAlternateBooking = false, tableDefinition, storeId, storeName, tables, menuItems, busy, preset, onBack, onSave }: {
+export default function PhoneReservation({ accountStyle, staffRole, canUseAlternateBooking = false, tableDefinition, allergyAccountId, storeId, storeName, tables, menuItems, busy, preset, onBack, onSave }: {
   accountStyle?: import('@line-crm/shared').AccountStyle | null
   staffRole?: string | null
   canUseAlternateBooking?: boolean
   tableDefinition?: RestaurantTableDefinition
+  allergyAccountId?: string | null
   storeId: string
   storeName: string
   tables: RestaurantTable[]
@@ -122,7 +126,8 @@ export default function PhoneReservation({ accountStyle, staffRole, canUseAltern
   const [time, setTime] = useState(preset.time || '')
   const [tableMode, setTableMode] = useState(preset.tableId || 'auto')
   const [courseId, setCourseId] = useState('')
-  const [allergy, setAllergy] = useState('')
+  const [selectedAllergies, setAllergies] = useState<RestaurantReservationAllergy[]>([])
+  const [memo, setMemo] = useState('')
   const [notifyTarget, setNotifyTarget] = useState<string | null>(null)
   const canNotify = kind === 'customer' && whoTab === 'line' && Boolean(person?.lineUid)
   const notifyKey = JSON.stringify([selectedAccountId, storeId, person?.lineUid])
@@ -148,6 +153,7 @@ export default function PhoneReservation({ accountStyle, staffRole, canUseAltern
   const guests = Number(count)
   const capacityReason = tableCapacityReason(tableDefinition, selectedAccountId, storeId, tables, guests)
   const fields = useFormErrors()
+  const saveErrors = useSaveFormErrors()
   fields.define('person', 'お客さま', () => kind !== 'customer' || whoTab !== 'line' || person ? null : '名前・電話番号で探して、お客さまを選んでください。', { required: true })
   fields.define('name', 'お名前', () => kind !== 'customer' || whoTab !== 'phone' || manualName.trim() ? null : 'お名前を入れてください。', { required: true })
   fields.define('phone', '電話番号', () => kind !== 'customer' ? null : phoneProblem(person?.phone || manualPhone) || null)
@@ -162,7 +168,7 @@ export default function PhoneReservation({ accountStyle, staffRole, canUseAltern
 
   const dirty = kind !== (preset.hold ? 'hold' : 'customer') || search !== '' || person !== null || manualPhone !== '' || manualName !== ''
     || date !== (preset.date ? toYmd(preset.date) : todayInput) || count !== '2' || time !== (preset.time || '')
-    || tableMode !== (preset.tableId || 'auto') || courseId !== '' || allergy !== '' || notify
+    || tableMode !== (preset.tableId || 'auto') || courseId !== '' || selectedAllergies.length > 0 || memo !== '' || notify
   const { leaveTarget, confirmLeave, cancelLeave } = useUnsavedGuard({ dirty, busy })
 
   useEffect(() => {
@@ -247,7 +253,7 @@ export default function PhoneReservation({ accountStyle, staffRole, canUseAltern
     { label: '仮押さえの期限', value: kind !== 'hold' || holdMinutes },
   ])
 
-  const save = (event?: FormEvent<HTMLFormElement>) => {
+  const save = async (event?: FormEvent<HTMLFormElement>) => {
     event?.preventDefault()
     setError(null)
     if (accountStyle !== 'restaurant' || !canWrite) return
@@ -263,13 +269,15 @@ export default function PhoneReservation({ accountStyle, staffRole, canUseAltern
     if (!dayReady || !hours) { setError('営業時間と予約を確認できていません。'); return }
     const startsAt = new Date(`${date}T${time.padStart(5, '0')}:00+09:00`).toISOString()
     const endsAtIso = new Date(new Date(startsAt).getTime() + STAY_MINUTES * 60_000).toISOString()
-    void onSave({
+    try { await onSave({
       kind, holdMinutes: Number(holdMinutes), source: 'phone', storeId, customerName: name, customerPhone: normalizePhone(phone) || null, lineUid: lineUid || null,
       guestCount: guests, startsAt, endsAt: endsAtIso,
       tableId: tableMode === 'auto' ? null : tableMode,
       courseId: courseId || null,
-      allergyNote: allergy.trim() || null, notifyLine: notify,
-    })
+      allergies: selectedAllergies, note: memo.trim() || null, notifyLine: notify,
+    }) } catch (caught) {
+      if (!saveErrors.capture(caught, fields)) setError(describeApiFailure(caught, '保存'))
+    }
   }
 
   const preview = (
@@ -322,7 +330,7 @@ export default function PhoneReservation({ accountStyle, staffRole, canUseAltern
   )
 
   return (
-    <>
+    <SaveErrorScope errors={saveErrors}>
       <CreatePage
         boardId="rm92Y"
         title="電話の予約を入れる"
@@ -447,9 +455,8 @@ export default function PhoneReservation({ accountStyle, staffRole, canUseAltern
           </Card>
           <Card frame="raised" padding="spacious" layout="vertical" className={styles.phoneCard} aria-labelledby="rs-phone-allergy">
             <h2 id="rs-phone-allergy" className={styles.phoneCardTitle}>要望・アレルギー</h2>
-            <Field label="アレルギー・特記事項" htmlFor="rs-phone-allergy-input">
-              <SaveErrorField names={["allergy","allergyNote"]}><TextField id="rs-phone-allergy-input" value={allergy} onChange={(event) => setAllergy(event.target.value)} /></SaveErrorField>
-            </Field>
+            <ReservationAllergySelect accountId={allergyAccountId === undefined ? selectedAccountId : allergyAccountId} role={staffRole} values={selectedAllergies} onChange={setAllergies} disabled={busy || !canWrite} />
+            <Field label="メモ"><SaveErrorField names={["memo", "note"]}><TextField value={memo} onChange={event => setMemo(event.target.value)} placeholder="記念日など" /></SaveErrorField></Field>
           </Card>
           {canNotify ? (
             <Card frame="raised" padding="spacious" layout="vertical" className={styles.phoneCard} aria-labelledby="rs-phone-send">
@@ -468,6 +475,6 @@ export default function PhoneReservation({ accountStyle, staffRole, canUseAltern
         </form>
       </CreatePage>
       <UnsavedLeaveDialog open={leaveTarget !== null} onConfirm={confirmLeave} onCancel={cancelLeave} />
-    </>
+    </SaveErrorScope>
   )
 }
