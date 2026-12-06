@@ -201,6 +201,13 @@ export const SCOPE_ITEMS: readonly ScopeItem[] = [
     keys: ['/booking/bookings', '/events'],
   },
   {
+    id: 'restaurant_reservations',
+    label: '飲食店の予約',
+    note: '予約台帳・新着予約の確認',
+    kind: 'feature',
+    keys: ['/restaurant-test/reservations'],
+  },
+  {
     id: 'booking_menus',
     label: '予約メニュー',
     note: 'メニューと担当の編集',

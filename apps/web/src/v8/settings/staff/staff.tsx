@@ -255,24 +255,25 @@ function SessionsCard() {
  *   - 出さない(none):   メニューにも出さない（URL直打ちも拒否）
  * 「個人情報」だけは機能のON/OFFではなくメール等の見せ方を選ぶ行なので、
  * 選択肢の見出しを「そのまま見せる／伏せて見せる／見せない」に変える（例外）。
- * 並びは SCOPE_ITEMS と同じ順で、index で対応させる。
+ * 並びと権限は SCOPE_ITEMS、表示文は id で対応させる。
  */
 const SCOPE_LEVEL_LABELS = ['変えられる', '見えるだけ', '出さない'] as const
 const SCOPE_MASK_LEVEL_LABELS = ['そのまま見せる', '伏せて見せる', '見せない'] as const
-const SCOPE_ROWS = [
-  ['友だち', '名前・タグ・対応状況', '追加・変更できる', '閲覧のみ', '見せない'],
-  ['個人情報', '電話番号・住所・メール', 'すべて表示', '一部を伏せて表示', '見せない'],
-  ['配信', '一斉配信・シナリオ・リマインダ', '作成・配信できる', '閲覧のみ', '見せない'],
-  ['受信箱', '友だちとのやりとり', '返信できる', '閲覧のみ', '見せない'],
-  ['予約', '予約・イベントの受付', '受付・変更できる', '閲覧のみ', '見せない'],
-  ['予約メニュー', 'メニューと担当の編集', '変更できる', '閲覧のみ', '見せない'],
-  ['予約設定', '受付枠・資源・予約スタッフ', '変更できる', '閲覧のみ', '見せない'],
-  ['本人の勤務', '自分のシフト・休憩・連携', '変更できる', '閲覧のみ', '見せない'],
-  ['分析', '成果・流入・レポート', '承認・変更できる', '閲覧のみ', '見せない'],
-  ['設定', 'LINE・外部連携・ユーザー', '変更できる', '閲覧のみ', '見せない'],
-  ['運用状態', '健全性・緊急停止・更新履歴', '操作できる', '閲覧のみ', '見せない'],
-  ['来店スタンプ', 'カード・押印・紙の移行', '押印・変更できる', '閲覧のみ', '見せない'],
-] as const
+const SCOPE_ROWS: Record<string, readonly [string, string, string, string, string]> = {
+  friends: ['友だち', '名前・タグ・対応状況', '追加・変更できる', '閲覧のみ', '見せない'],
+  pii: ['個人情報', '電話番号・住所・メール', 'すべて表示', '一部を伏せて表示', '見せない'],
+  delivery: ['配信', '一斉配信・シナリオ・リマインダ', '作成・配信できる', '閲覧のみ', '見せない'],
+  inbox: ['受信箱', '友だちとのやりとり', '返信できる', '閲覧のみ', '見せない'],
+  booking: ['予約', '予約・イベントの受付', '受付・変更できる', '閲覧のみ', '見せない'],
+  restaurant_reservations: ['飲食店の予約', '予約台帳・新着予約の確認', '確認・取消できる', '閲覧のみ', '見せない'],
+  booking_menus: ['予約メニュー', 'メニューと担当の編集', '変更できる', '閲覧のみ', '見せない'],
+  booking_settings: ['予約設定', '受付枠・資源・予約スタッフ', '変更できる', '閲覧のみ', '見せない'],
+  booking_own: ['本人の勤務', '自分のシフト・休憩・連携', '変更できる', '閲覧のみ', '見せない'],
+  analytics: ['分析', '成果・流入・レポート', '承認・変更できる', '閲覧のみ', '見せない'],
+  settings: ['設定', 'LINE・外部連携・ユーザー', '変更できる', '閲覧のみ', '見せない'],
+  operations: ['運用状態', '健全性・緊急停止・更新履歴', '操作できる', '閲覧のみ', '見せない'],
+  visit_stamps: ['来店スタンプ', 'カード・押印・紙の移行', '押印・変更できる', '閲覧のみ', '見せない'],
+}
 
 /*
  * 見せる範囲の表が管理するキーの集合。表にない既存キー
@@ -569,7 +570,7 @@ function PermissionScopeView({ user, memberId, canSave, copyCandidates, roleCoun
           以前の3列140px固定の表形式は狭い幅で潰れていた。
           各選択肢は触れる高さ（min-h-11）を確保する。
         */}
-        <section className="overflow-hidden rounded-card border content-card bg-canvas"><div className="px-4 py-4"><h2 className="text-base font-bold text-ink">項目ごとに決める</h2><p className="mt-1 text-xs text-ink-faint">「変えられる」「見えるだけ」「出さない」の3つから選びます。「変えられる」は閲覧・編集に加えて配信や返信などの実行も許し、「見えるだけ」は読み取り専用、「出さない」はメニューにも出しません。ただし「個人情報」は機能ではなくメールなどの見せ方を選ぶので、「そのまま見せる」「伏せて見せる」「見せない」の3つになります。行を選び直すとその行だけ置き換わり、触っていない行の一部だけ許可はそのまま残ります。</p></div><div className="divide-y divide-hairline border-t border-hairline">{SCOPE_ROWS.map(([label, note, full, partial, none], index) => { const item = SCOPE_ITEMS[index]; const partialHere = isPartialUntouched(item.id); const level = partialHere ? undefined : (levels[item.id] ?? 'none'); const optionLabels = item.kind === 'email_mask' ? SCOPE_MASK_LEVEL_LABELS : SCOPE_LEVEL_LABELS; return <div key={label} className="px-4 py-3"><div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1"><div className="min-w-0"><p className="text-xs font-bold text-ink">{label}{partialHere ? '（一部だけ許可）' : ''}</p><p className="mt-0.5 text-xs text-ink-faint">{note}</p></div>{item.hint ? <p className="text-xs font-semibold text-warning">{item.hint}</p> : null}</div><SegmentedControl aria-label={`${label}の見せ方`} disabled={!writable} value={level ?? 'custom'} onChange={next=>setLevel(item.id,next as FeatureAccessLevel)} options={([full,partial,none] as const).map((text,option)=>({value:option===0?'edit':option===1?'view':'none',label:<><span>{optionLabels[option]}</span><span>（{text}）</span></>,ariaLabel:`${label}：${optionLabels[option]}（${text}）`}))} />{partialHere ? <p className="mt-2 text-xs font-medium text-ink-secondary">一部だけ許可されています（3つの選択肢では表せません）。許可中のもの：{partialLabelOf(item.id)}。このまま保存すれば残ります。この行を選び直すと、その行は選んだ内容に置き換わります。</p> : null}</div> })}</div></section>
+        <section className="overflow-hidden rounded-card border content-card bg-canvas"><div className="px-4 py-4"><h2 className="text-base font-bold text-ink">項目ごとに決める</h2><p className="mt-1 text-xs text-ink-faint">「変えられる」「見えるだけ」「出さない」の3つから選びます。「変えられる」は閲覧・編集に加えて配信や返信などの実行も許し、「見えるだけ」は読み取り専用、「出さない」はメニューにも出しません。ただし「個人情報」は機能ではなくメールなどの見せ方を選ぶので、「そのまま見せる」「伏せて見せる」「見せない」の3つになります。行を選び直すとその行だけ置き換わり、触っていない行の一部だけ許可はそのまま残ります。</p></div><div className="divide-y divide-hairline border-t border-hairline">{SCOPE_ITEMS.map(item => { const [label, note, full, partial, none] = SCOPE_ROWS[item.id]; const partialHere = isPartialUntouched(item.id); const level = partialHere ? undefined : (levels[item.id] ?? 'none'); const optionLabels = item.kind === 'email_mask' ? SCOPE_MASK_LEVEL_LABELS : SCOPE_LEVEL_LABELS; return <div key={label} className="px-4 py-3"><div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1"><div className="min-w-0"><p className="text-xs font-bold text-ink">{label}{partialHere ? '（一部だけ許可）' : ''}</p><p className="mt-0.5 text-xs text-ink-faint">{note}</p></div>{item.hint ? <p className="text-xs font-semibold text-warning">{item.hint}</p> : null}</div><SegmentedControl aria-label={`${label}の見せ方`} disabled={!writable} value={level ?? 'custom'} onChange={next=>setLevel(item.id,next as FeatureAccessLevel)} options={([full,partial,none] as const).map((text,option)=>({value:option===0?'edit':option===1?'view':'none',label:<><span>{optionLabels[option]}</span><span>（{text}）</span></>,ariaLabel:`${label}：${optionLabels[option]}（${text}）`}))} />{partialHere ? <p className="mt-2 text-xs font-medium text-ink-secondary">一部だけ許可されています（3つの選択肢では表せません）。許可中のもの：{partialLabelOf(item.id)}。このまま保存すれば残ります。この行を選び直すと、その行は選んだ内容に置き換わります。</p> : null}</div> })}</div></section>
       </div>
       <aside className="flex flex-col gap-4"><section className="rounded-card border content-card bg-canvas p-4"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-sm font-bold text-ink">この決め方で、この人にはこう見えます</h2>{dirty ? <span className="rounded-pill bg-accent-soft px-2 py-0.5 text-xs font-semibold text-accent-deep">変更後の予定</span> : null}</div><div className="mt-3 space-y-3 text-xs text-ink-secondary"><p><b className="text-ink">◉　メニューに出るのは{visibleItems.length}項目</b><br />　　{visibleItems.length > 0 ? visibleItems.map((item) => item.label).join('・') : '出る項目はありません'}</p><p><b className="text-ink">◉　出さないのは{hiddenItems.length}項目</b><br />　　{hiddenItems.length > 0 ? `${hiddenItems.map((item) => item.label).join('・')}。URLを直に打っても「見る権限がありません」と出ます` : '出さない項目はありません'}</p><p><b className="text-ink">◉　{piiNote}</b></p>{changedItems === null ? <p><b className="text-ink">◉　いまの設定は個別に決められているため、ここから変わる項目の内訳は未確認です</b></p> : changedItems.length > 0 ? <p><b className="text-ink">◉　いまの設定から変わるのは{changedItems.length}項目</b><br />　　{changedItems.map((item) => item.label).join('・')}</p> : <p><b className="text-ink">◉　いまの設定と同じ内容です</b></p>}{partialUntouchedRows.length > 0 ? <p><b className="text-ink">◉　一部だけ許可が{formatNumber(partialUntouchedRows.length)} 行あります</b><br />　　{partialUntouchedRows.map((row) => `${SCOPE_ITEMS.find((item) => item.id === row.itemId)?.label ?? row.itemId}（許可中のもの：${row.allowedKeys.map((key) => permissionLabel(key) || key).join('・')}）`).join('、')}。行を触らず保存すれば残ります。かたまり・コピーを選ぶと置き換わります</p> : null}{extraLabels.length > 0 ? <p><b className="text-ink">◉　この表にない権限{formatNumber(extraLabels.length)} 件（{extraLabels.join('・')}）は保存してもそのまま残します</b></p> : null}</div></section><section className="rounded-card border content-card bg-canvas p-4"><h2 className="text-sm font-bold text-ink">つながる先</h2>{/* 移動前の確認で止められたときは、権限の下書きを閉じない。 */}<div className="mt-3 flex flex-col items-start gap-3 text-xs"><TextLink inline href="/settings" onClick={closeLinkedView}>→ 機能設定</TextLink><TextLink inline href="/staff?tab=audit" onClick={closeLinkedView}>→ 入った記録</TextLink><TextLink inline href="/emergency" onClick={closeLinkedView}>→ 運用状態</TextLink><TextLink inline href="/booking/menus" onClick={closeLinkedView}>→ 予約設定</TextLink></div></section><Notice tone="warn" heading={<> <h2>気をつけること</h2> </>}><p className="mt-2 text-xs font-bold">配信を出さないと、受信箱からの返信もできません</p><p className="mt-2 text-xs">保存すると、対象者はもう一度ログインする必要があります。</p></Notice></aside>
     </div>

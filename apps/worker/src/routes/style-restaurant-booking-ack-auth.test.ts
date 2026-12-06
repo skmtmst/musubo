@@ -21,27 +21,30 @@ beforeEach(()=>{
  app=new Hono<Env>();app.use('*',authMiddleware);app.route('/',styles);
 });
 afterEach(()=>{fixture.raw.close();vi.useRealTimers()});
-it('予約編集だけでは共通認証が確認と取消を拒否する',async()=>{
- for(const suffix of ['',`/${operationId}/undo`]) {
-  const response=await post(suffix,['/restaurant-test/reservations']);
-  expect(response.status).toBe(403);
-  expect(await response.json()).toMatchObject({error:'この機能を操作する権限がありません'});
- }
- expect(fixture.raw.prepare('SELECT COUNT(*) n FROM restaurant_booking_ack_operations').get()).toEqual({n:0});
-});
-it('ホームの編集だけでは予約の操作を拒否する',async()=>{
- for(const suffix of ['',`/${operationId}/undo`]) expect((await post(suffix,['/'])).status).toBe(403);
- expect(fixture.raw.prepare('SELECT COUNT(*) n FROM restaurant_booking_ack_operations').get()).toEqual({n:0});
-});
-it('予約とホームの編集を両方持つ担当者は実認証を通して確認と取消ができる',async()=>{
- const permissions=['/','/restaurant-test/reservations'];
- const response=await post('',permissions);
+it('予約の編集だけで実認証を通して確認と取消ができる',async()=>{
+ const response=await post('',['/restaurant-test/reservations']);
  expect(response.status,await response.clone().text()).toBe(200);
  expect(await response.json()).toMatchObject({data:{acknowledgedCount:1}});
- const undone=await post(`/${operationId}/undo`,permissions);
+ const undone=await post(`/${operationId}/undo`,['/restaurant-test/reservations']);
  expect(undone.status).toBe(200);
  expect(await undone.json()).toMatchObject({data:{undoneCount:1}});
 });
-it('ホームの閲覧権限を足しても確認操作の編集権限にはならない',async()=>{
- expect((await post('',['/restaurant-test/reservations'],['/'])).status).toBe(403);
+it.each([
+ ['ホームの編集だけ',['/'],[]],
+ ['権限なし',[],[]],
+ ['予約は閲覧のみ',[],['/restaurant-test/reservations','/']],
+] as const)('%sでは実認証が確認と取消を拒否する',async(_label,permissions,view)=>{
+ for(const suffix of ['',`/${operationId}/undo`]) expect((await post(suffix,[...permissions],[...view])).status).toBe(403);
+ expect(fixture.raw.prepare('SELECT COUNT(*) n FROM restaurant_booking_ack_operations').get()).toEqual({n:0});
+});
+it('閲覧専用の担当者は編集の鍵が保存されていても確認と取消を拒否する',async()=>{
+ fixture.raw.prepare("UPDATE staff_members SET access_level='read_only' WHERE id='ack-staff'").run();
+ for(const suffix of ['',`/${operationId}/undo`])expect((await post(suffix,['/restaurant-test/reservations'])).status).toBe(403);
+});
+it('予約の編集の鍵ではほかのdashboard書き込みはできない',async()=>{
+ fixture.raw.prepare("UPDATE staff_members SET permission_keys=? WHERE id='ack-staff'").run(JSON.stringify(['/restaurant-test/reservations']));
+ for(const target of ['/api/dashboard/style','/api/dashboard/style/presentation','/api/dashboard/style/new-bookings/acknowledgements-extra']) {
+  const response=await app.request(target+'?account_id=a',{method:'POST',headers:{Authorization:'Bearer ack-test-key','Content-Type':'application/json'},body:'{}'},{DB:fixture.db,DEPLOY_ENV:'test'} as Env['Bindings']);
+  expect(response.status).toBe(403);
+ }
 });
