@@ -103,3 +103,25 @@ it.each([
  const snapshot=await styleSnapshot(f.db,'a','restaurant',{},undefined,now,{kinds:['restaurant']});
  expect(snapshot.newBookings.map(r=>r.id)).toContain('edge-today');
 });
+
+it.each(['2026-10-30 00:00:00', 'cancelled'])('対象外の予約には空の確認操作を残さない（%s）',async(value)=>{
+ if(value==='cancelled')f.raw.exec("UPDATE rt_reservations SET status='cancelled' WHERE id='r'");
+ else f.raw.prepare("UPDATE rt_reservations SET created_at=? WHERE id='r'").run(value);
+ await expect(acknowledgeRestaurantBookings(f.db,action(ids[0],'r'))).rejects.toMatchObject({status:404});
+ expect(f.raw.prepare('SELECT COUNT(*) n FROM restaurant_booking_ack_operations').get()).toEqual({n:0});
+});
+it('確認済み以外の予約がなければ一括操作を残さない',async()=>{
+ await acknowledgeRestaurantBookings(f.db,action(ids[0],'r'));
+ await expect(acknowledgeRestaurantBookings(f.db,action(ids[1],null))).rejects.toMatchObject({status:404});
+ expect(f.raw.prepare('SELECT COUNT(*) n FROM restaurant_booking_ack_operations').get()).toEqual({n:1});
+});
+it('保管済みの店舗では確認も取消も行わない',async()=>{
+ await acknowledgeRestaurantBookings(f.db,action(ids[0],'r'));
+ f.raw.exec("UPDATE rt_stores SET status='archived' WHERE id='store'");
+ await expect(acknowledgeRestaurantBookings(f.db,action(ids[1],'r'))).rejects.toMatchObject({status:404});
+ await expect(undoRestaurantBookingAcknowledgement(f.db,action(ids[0],'r'))).rejects.toMatchObject({status:404});
+ expect(f.raw.prepare('SELECT state FROM restaurant_booking_ack_operations').get()).toEqual({state:'active'});
+});
+it('アカウントから操作履歴を探す索引がある',()=>{
+ expect(f.raw.prepare("EXPLAIN QUERY PLAN SELECT id FROM restaurant_booking_ack_operations WHERE line_account_id='a'").all().some((row:any)=>row.detail.includes('idx_restaurant_booking_ack_operations_account'))).toBe(true);
+});

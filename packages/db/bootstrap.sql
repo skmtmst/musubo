@@ -11715,6 +11715,8 @@ CREATE INDEX idx_reminders_visible_order
 
 CREATE INDEX idx_restaurant_booking_ack_operation ON restaurant_booking_acknowledgements(operation_id);
 
+CREATE INDEX idx_restaurant_booking_ack_operations_account ON restaurant_booking_ack_operations(line_account_id);
+
 CREATE INDEX idx_rich_menu_area_taps_area  ON rich_menu_area_taps(area_id, tapped_at);
 
 CREATE INDEX idx_rich_menu_area_taps_group ON rich_menu_area_taps(group_id, tapped_at);

@@ -2,6 +2,7 @@ import {Hono} from 'hono';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {createStyleScheduleFixture} from '../test-utils/style-schedule-fixture.js';
 import type {Env} from '../worker-env.js';
+import {sha256Hex} from '../middleware/auth.js';
 import {styles} from './styles.js';
 vi.mock('../services/account-access.js',()=>({canAccessAllLineAccounts:async(_db:unknown,_staff:unknown,ids:string[])=>ids.every(id=>id==='a')}));
 vi.mock('../services/tenant-features.js',async original=>({...await original<Record<string,unknown>>(),restaurantEffectivelyEnabledForAccount:async()=>true}));
@@ -35,4 +36,19 @@ it('担当者は予約の書き込み権限がある場合だけ操作できる'
  expect((await post(root+'?account_id=a',{storeId:'store',operationId:id,bookingId:'r'})).status).toBe(403);
  actor.permissionKeys=['/restaurant-test/reservations'];
  expect((await post(root+'?account_id=a',{storeId:'store',operationId:id,bookingId:'r'})).status).toBe(200);
+});
+
+it('選択中の店舗と違う店舗は同じ組織でも確認と取消を拒む',async()=>{
+ await post(root+'?account_id=a',{storeId:'store',operationId:id,bookingId:'r'});
+ f.raw.prepare("INSERT INTO admin_sessions(token_hash,staff_id,expires_at,selected_restaurant_store_id) VALUES(?,'owner','2099-01-01','other-store')").run(await sha256Hex('store-session'));
+ for(const [path,body] of [[root,{storeId:'store',operationId:id,bookingId:'r'}],[root+'/'+id+'/undo',{storeId:'store'}]] as const){
+  const response=await app.request(path+'?account_id=a',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer lh_session:store-session'},body:JSON.stringify(body)},{DB:f.db} as Env['Bindings']);
+  expect(response.status).toBe(404);
+ }
+ expect(f.raw.prepare('SELECT state FROM restaurant_booking_ack_operations').get()).toEqual({state:'active'});
+});
+it('保管済み店舗の確認を拒む',async()=>{
+ f.raw.exec("UPDATE rt_stores SET status='archived' WHERE id='store'");
+ expect((await post(root+'?account_id=a',{storeId:'store',operationId:id,bookingId:'r'})).status).toBe(404);
+ expect(f.raw.prepare('SELECT COUNT(*) n FROM restaurant_booking_ack_operations').get()).toEqual({n:0});
 });

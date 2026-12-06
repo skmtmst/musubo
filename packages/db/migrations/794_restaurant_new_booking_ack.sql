@@ -29,3 +29,4 @@ CREATE TABLE restaurant_booking_acknowledgements (
   PRIMARY KEY(line_account_id,store_id,booking_kind,booking_id)
 );
 CREATE INDEX idx_restaurant_booking_ack_operation ON restaurant_booking_acknowledgements(operation_id);
+CREATE INDEX idx_restaurant_booking_ack_operations_account ON restaurant_booking_ack_operations(line_account_id);
