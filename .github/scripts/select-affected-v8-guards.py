@@ -24,7 +24,8 @@ VALID_MODES = ("full", "affected", "post-merge")
 MAX_TARGETED_ROUTES = 10
 
 UI_GUARD_PATTERN = re.compile(
-    r"^(apps/web/|packages/shared/|scripts/visual-qa/|pnpm-lock\.yaml$)"
+    r"^(apps/web/|packages/shared/|scripts/visual-qa/|pnpm-lock\.yaml$|"
+    r"\.github/(workflows/(required-pr-gate|v8-[^/]+)\.yml$|scripts/))"
 )
 
 HIGH_RISK_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
