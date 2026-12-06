@@ -21,6 +21,8 @@ export interface MultiSelectProps {
   className?: string
   /** 候補なしのときの「＋ 新しく作る」の文。渡したときだけ出す。 */
   createLabel?: (query: string) => string
+  /** 候補は選べるまま、新規追加だけを止める理由。 */
+  createDisabledReason?: string
   defaultOpen?: boolean
   disabled?: boolean
   /** 候補なしの文。既定は「『○○』に合う候補はありません」。 */
@@ -59,6 +61,7 @@ export default function MultiSelect({
   'aria-label': ariaLabel,
   className,
   createLabel,
+  createDisabledReason,
   defaultOpen = false,
   disabled = false,
   emptyText,
@@ -118,7 +121,7 @@ export default function MultiSelect({
   }
 
   const create = () => {
-    if (!canCreate) return
+    if (!canCreate || disabled || createDisabledReason) return
     onCreate?.(trimmed)
     // 作った後は全体を見せる。打った文字は消す（作る対象が済んだため）。
     setQuery('')
@@ -341,6 +344,8 @@ export default function MultiSelect({
                   type="button"
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={create}
+                  disabled={Boolean(createDisabledReason)}
+                  title={createDisabledReason}
                   className={styles.create}
                 >
                   <Plus aria-hidden="true" />

@@ -41,7 +41,8 @@ import { formatYen as polishFormatYen, formatNumber } from '@/lib/format'
 import { emptyValue } from '@/components/shared/empty-value'
 import { phoneReservationInputReason } from '../booking-kit/phone-required'
 import NumberInput from '@/components/shared/number-field'
-import { SaveErrorField } from '@/components/shared/save-form-errors'
+import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
+import { describeApiFailure } from '@/components/shared/api-error-message'
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
 import { SettingsFormRow } from '@/components/shared/settings-form-card'
 import FriendMatchRow from '@/components/shared/friend-match-row'
@@ -152,6 +153,7 @@ export default function PhoneReservation({ accountStyle, staffRole, canUseAltern
   const guests = Number(count)
   const capacityReason = tableCapacityReason(tableDefinition, selectedAccountId, storeId, tables, guests)
   const fields = useFormErrors()
+  const saveErrors = useSaveFormErrors()
   fields.define('person', 'お客さま', () => kind !== 'customer' || whoTab !== 'line' || person ? null : '名前・電話番号で探して、お客さまを選んでください。', { required: true })
   fields.define('name', 'お名前', () => kind !== 'customer' || whoTab !== 'phone' || manualName.trim() ? null : 'お名前を入れてください。', { required: true })
   fields.define('phone', '電話番号', () => kind !== 'customer' ? null : phoneProblem(person?.phone || manualPhone) || null)
@@ -251,7 +253,7 @@ export default function PhoneReservation({ accountStyle, staffRole, canUseAltern
     { label: '仮押さえの期限', value: kind !== 'hold' || holdMinutes },
   ])
 
-  const save = (event?: FormEvent<HTMLFormElement>) => {
+  const save = async (event?: FormEvent<HTMLFormElement>) => {
     event?.preventDefault()
     setError(null)
     if (accountStyle !== 'restaurant' || !canWrite) return
@@ -267,13 +269,15 @@ export default function PhoneReservation({ accountStyle, staffRole, canUseAltern
     if (!dayReady || !hours) { setError('営業時間と予約を確認できていません。'); return }
     const startsAt = new Date(`${date}T${time.padStart(5, '0')}:00+09:00`).toISOString()
     const endsAtIso = new Date(new Date(startsAt).getTime() + STAY_MINUTES * 60_000).toISOString()
-    void onSave({
+    try { await onSave({
       kind, holdMinutes: Number(holdMinutes), source: 'phone', storeId, customerName: name, customerPhone: normalizePhone(phone) || null, lineUid: lineUid || null,
       guestCount: guests, startsAt, endsAt: endsAtIso,
       tableId: tableMode === 'auto' ? null : tableMode,
       courseId: courseId || null,
       allergies: selectedAllergies, note: memo.trim() || null, notifyLine: notify,
-    })
+    }) } catch (caught) {
+      if (!saveErrors.capture(caught, fields)) setError(describeApiFailure(caught, '保存'))
+    }
   }
 
   const preview = (
@@ -326,7 +330,7 @@ export default function PhoneReservation({ accountStyle, staffRole, canUseAltern
   )
 
   return (
-    <>
+    <SaveErrorScope errors={saveErrors}>
       <CreatePage
         boardId="rm92Y"
         title="電話の予約を入れる"
@@ -452,7 +456,7 @@ export default function PhoneReservation({ accountStyle, staffRole, canUseAltern
           <Card frame="raised" padding="spacious" layout="vertical" className={styles.phoneCard} aria-labelledby="rs-phone-allergy">
             <h2 id="rs-phone-allergy" className={styles.phoneCardTitle}>要望・アレルギー</h2>
             <ReservationAllergySelect accountId={allergyAccountId === undefined ? selectedAccountId : allergyAccountId} role={staffRole} values={selectedAllergies} onChange={setAllergies} disabled={busy || !canWrite} />
-            <Field label="メモ"><TextField value={memo} onChange={event => setMemo(event.target.value)} placeholder="記念日など" /></Field>
+            <Field label="メモ"><SaveErrorField names={["memo", "note"]}><TextField value={memo} onChange={event => setMemo(event.target.value)} placeholder="記念日など" /></SaveErrorField></Field>
           </Card>
           {canNotify ? (
             <Card frame="raised" padding="spacious" layout="vertical" className={styles.phoneCard} aria-labelledby="rs-phone-send">
@@ -471,6 +475,6 @@ export default function PhoneReservation({ accountStyle, staffRole, canUseAltern
         </form>
       </CreatePage>
       <UnsavedLeaveDialog open={leaveTarget !== null} onConfirm={confirmLeave} onCancel={cancelLeave} />
-    </>
+    </SaveErrorScope>
   )
 }
