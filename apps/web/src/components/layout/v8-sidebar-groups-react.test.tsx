@@ -49,6 +49,7 @@ vi.mock('@/lib/use-brand', () => ({ useBrand: () => ({ name: '会社', iconUrl: 
 vi.mock('@/components/layout/sidebar-identity', () => ({ default: () => <div>identity</div> }))
 vi.mock('@/components/layout/sidebar-version', () => ({ default: () => <div>version</div> }))
 vi.mock('@/components/hq/account-menu', () => ({ default: () => <div>hq</div>, SidebarAccountMenu: ({ hq }: { hq: boolean }) => <div data-testid="sidebar-account">{hq ? 'me-hq' : 'me-store'}</div> }))
+vi.mock('@/lib/use-inbox-presence-heartbeat', () => ({ useInboxPresenceHeartbeat: vi.fn() }))
 vi.mock('@/lib/api', () => ({
   api: {
     featureSettings: {

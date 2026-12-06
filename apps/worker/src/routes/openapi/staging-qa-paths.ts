@@ -1,6 +1,6 @@
 // QA の環境判定は認証・DB より先に実行する。
 const roles = ['hq', 'store', 'viewer', 'impersonation'];
-const jobs = ['booking_waitlists', 'restaurant_holds', 'restaurant_menu_prices'];
+const jobs = ['booking_waitlists', 'restaurant_holds', 'restaurant_menu_prices', 'inbox_sla'];
 const uuid = { type: 'string', format: 'uuid' };
 const id = { name: 'id', in: 'path', required: true, schema: uuid };
 const run = {

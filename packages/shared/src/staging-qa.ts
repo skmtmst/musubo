@@ -1,6 +1,6 @@
 /** Staging-only QA preparation. Synthetic identities never grant platform administration. */
 export type StagingQaRole = 'hq' | 'store' | 'viewer' | 'impersonation';
-export type StagingQaJob = 'booking_waitlists' | 'restaurant_holds' | 'restaurant_menu_prices';
+export type StagingQaJob = 'booking_waitlists' | 'restaurant_holds' | 'restaurant_menu_prices' | 'inbox_sla';
 export type StagingQaRun = {
   id: string;
   tenantId: string;

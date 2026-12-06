@@ -264,3 +264,27 @@ test('承認済み価格の期限処理は試験店だけに適用し、別店�
   expect(fixture.raw.prepare('SELECT status FROM rt_menu_change_requests WHERE id=?').get('qa-price')).toEqual({ status: 'applied' });
   expect(network).not.toHaveBeenCalled();
 });
+
+test('期限通知の単独実行はQA対象アカウントの画面内お知らせだけを作り、外部送信しない', async () => {
+  const run = await create();
+  const created = await request(`/runs/${run.id}/friends`, 'POST', { count: 1 });
+  const { data } = await created.json() as { data: { friends: Array<{ id: string }> } };
+  const due = new Date(Date.now() - 10 * 60_000).toISOString();
+  const pendingSince = new Date(Date.now() - 40 * 60_000).toISOString();
+  fixture.raw.prepare('INSERT INTO friends(id,line_user_id,line_account_id,display_name) VALUES (?,?,?,?)')
+    .run('outside-sla-friend', 'outside-sla-line-user', 'unrelated-account', 'Synthetic outside friend');
+  for (const [prefix, accountId, friendId] of [['qa-sla', run.accountId, data.friends[0]!.id], ['outside-sla', 'unrelated-account', 'outside-sla-friend']]) {
+    fixture.raw.prepare(`INSERT INTO inbox_routing_settings(account_id,sla_enabled,sla_first_response_minutes,sla_business_hours_only,version,updated_at)
+      VALUES (?,1,30,0,1,?)`).run(accountId, pendingSince);
+    fixture.raw.prepare(`INSERT INTO chats(id,friend_id,status,pending_since,sla_due_at,sla_notified_stage,created_at,updated_at)
+      VALUES (?,?,'unread',?,?,0,?,?)`).run(`${prefix}-chat`, friendId, pendingSince, due, pendingSince, pendingSince);
+  }
+  const res = await request(`/runs/${run.id}/cron`, 'POST', { job: 'inbox_sla', requestId: 'sla-1' });
+  expect(res.status).toBe(200);
+  expect(await res.json()).toMatchObject({ success: true, replayed: false, data: { job: 'inbox_sla', accountId: run.accountId, outboundStopped: true } });
+  expect(fixture.raw.prepare("SELECT line_account_id,channel FROM notifications WHERE event_type='inbox_sla'").all()).toEqual([
+    { line_account_id: run.accountId, channel: 'dashboard' },
+  ]);
+  expect(fixture.raw.prepare("SELECT COUNT(*) AS n FROM operator_push_deliveries WHERE kind='inbox_sla'").get()).toEqual({ n: 0 });
+  expect(network).not.toHaveBeenCalled();
+});

@@ -3,10 +3,12 @@ import type { Env } from '../worker-env.js';
 import {toAuthenticatedStaff} from '../middleware/auth.js';
 import {canAccessAllLineAccounts} from './account-access.js';
 import {sendWebPush} from './web-push.js';
+import {qaOutboundStopped} from './staging-qa-safety.js';
 export function pushIsQuiet(start:string,end:string,now=new Date(),tz='Asia/Tokyo'){const p=new Intl.DateTimeFormat('en-GB',{timeZone:tz,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(now);return start===end?false:start<end?start<=p&&p<end:p>=start||p<end;}
 export type PushSender=(s:{endpoint:string;p256dh:string;auth:string},payload:{title:string;body:string;url:string})=>Promise<{status:number;ok:boolean}>;
 export function pushPayload(kind:string,friendId:string){return {title:kind==='test'?'通知のテスト':kind==='assigned_reply'?'担当の会話に返事が来ました':'新しい問い合わせ',body:'会話を開いて確認してください',url:kind==='test'?'/chats':`/chats?friend=${encodeURIComponent(friendId)}`};}
 export async function deliverOperatorPush(db:D1Database,env:Partial<Env['Bindings']>,input:{staffId:string;account:string;kind:'new_inquiry'|'assigned_reply'|'test';refId:string;chatId:string},send?:PushSender){
+ if(qaOutboundStopped(env as Env['Bindings']))return {sent:0,failed:0};
  const staff=await db.prepare('SELECT * FROM staff_members WHERE id=? AND is_active=1').bind(input.staffId).first<Record<string,unknown>>();if(!staff)return {sent:0,failed:0};
  // SQLから取った本人の権限を使う。通知のルールが古くても外の店へ漏らさない。
  const auth=toAuthenticatedStaff(staff as never);
@@ -24,6 +26,7 @@ export async function deliverOperatorPush(db:D1Database,env:Partial<Env['Binding
   // 本文を受け取る引数を作らない。名前・電話・メール・質問の文は載せない。
   const payload=pushPayload(input.kind,conversation?.friend_id??'');
   try{
+   if(qaOutboundStopped(env as Env['Bindings'])){failed++;await db.prepare("UPDATE operator_push_deliveries SET status='failed',error_code='push_qa_outbound_stopped' WHERE id=? AND status='pending'").bind(id).run();continue;}
    if(!send&&(!env.OPERATOR_PUSH_VAPID_PUBLIC_KEY||!env.OPERATOR_PUSH_VAPID_PRIVATE_KEY||!env.OPERATOR_PUSH_VAPID_SUBJECT))throw new Error('vapid_not_configured');
    const result=send?await send(row,payload):await sendWebPush({...row,payload,publicKey:env.OPERATOR_PUSH_VAPID_PUBLIC_KEY!,privateKey:env.OPERATOR_PUSH_VAPID_PRIVATE_KEY!,subject:env.OPERATOR_PUSH_VAPID_SUBJECT!});
    const gone=[404,410].includes(result.status),state=gone?'gone':result.ok?'sent':'failed';
@@ -36,7 +39,8 @@ export async function deliverOperatorPush(db:D1Database,env:Partial<Env['Binding
 
 /** 静かな時間の後に、同じ端末・種類を1通へまとめる。本文は台帳にも残さない。 */
 export async function sweepOperatorPush(db:D1Database,env:Partial<Env['Bindings']>,now=new Date(),send?:PushSender){
- const groups=(await db.prepare("SELECT d.subscription_id,d.kind,s.staff_id,MIN(d.line_account_id) account FROM operator_push_deliveries d JOIN operator_push_subscriptions s ON s.id=d.subscription_id WHERE d.status='suppressed_quiet' AND s.revoked_at IS NULL GROUP BY d.subscription_id,d.kind LIMIT 100").all<{subscription_id:string;kind:string;staff_id:string;account:string}>()).results;
+ if(qaOutboundStopped(env as Env['Bindings']))return;
+ const groups=(await db.prepare("SELECT d.subscription_id,d.kind,s.staff_id,MIN(d.line_account_id) account FROM operator_push_deliveries d JOIN operator_push_subscriptions s ON s.id=d.subscription_id WHERE d.status='suppressed_quiet' AND d.kind!='inbox_sla' AND s.revoked_at IS NULL GROUP BY d.subscription_id,d.kind LIMIT 100").all<{subscription_id:string;kind:string;staff_id:string;account:string}>()).results;
  for(const group of groups){
   const pref=await db.prepare('SELECT quiet_start,quiet_end,kinds_json FROM operator_push_preferences WHERE staff_id=?').bind(group.staff_id).first<{quiet_start:string;quiet_end:string;kinds_json:string}>();if(pushIsQuiet(pref?.quiet_start??'22:00',pref?.quiet_end??'08:00',now))continue;
   const staff=await db.prepare('SELECT * FROM staff_members WHERE id=? AND is_active=1').bind(group.staff_id).first();if(!staff)continue;
@@ -53,7 +57,7 @@ export async function sweepOperatorPush(db:D1Database,env:Partial<Env['Bindings'
   const claim=await db.prepare("UPDATE operator_push_deliveries SET status='pending' WHERE id IN(SELECT value FROM json_each(?)) AND status='suppressed_quiet'").bind(JSON.stringify(ids)).run();if(claim.meta.changes!==ids.length)continue;
   const sub=await db.prepare('SELECT endpoint,p256dh,auth FROM operator_push_subscriptions WHERE id=? AND revoked_at IS NULL').bind(group.subscription_id).first<{endpoint:string;p256dh:string;auth:string}>();
   let ok=false;
-  try{if(sub){const payload={title:`夜の間に${ids.length}件のお知らせ`,body:'受信箱を開いて確認してください',url:'/chats'};
+  try{if(sub&&!qaOutboundStopped(env as Env['Bindings'])){const payload={title:`夜の間に${ids.length}件のお知らせ`,body:'受信箱を開いて確認してください',url:'/chats'};
    const r=send?await send(sub,payload):await sendWebPush({...sub,payload,publicKey:env.OPERATOR_PUSH_VAPID_PUBLIC_KEY!,privateKey:env.OPERATOR_PUSH_VAPID_PRIVATE_KEY!,subject:env.OPERATOR_PUSH_VAPID_SUBJECT!});ok=r.ok;}}
   catch{/* 不明な送達は自動再送せず通知センターに残す。 */}
   await db.prepare("UPDATE operator_push_deliveries SET status=?,attempts=attempts+1 WHERE id IN(SELECT value FROM json_each(?)) AND status='pending'").bind(ok?'batched':'failed',JSON.stringify(ids)).run();
@@ -62,7 +66,8 @@ export async function sweepOperatorPush(db:D1Database,env:Partial<Env['Bindings'
 
 /** 明示的な429/5xx応答だけを再試行し、送達不明は送り直さない。 */
 export async function retryOperatorPush(db:D1Database,env:Partial<Env['Bindings']>,now=new Date(),send?:PushSender){
- const due=(await db.prepare(`SELECT d.*,s.endpoint,s.p256dh,s.auth,s.staff_id FROM operator_push_deliveries d JOIN operator_push_subscriptions s ON s.id=d.subscription_id WHERE s.revoked_at IS NULL AND d.status='failed' AND d.attempts<4 AND d.next_attempt_at IS NOT NULL AND julianday(d.next_attempt_at)<=julianday(?) LIMIT 100`).bind(now.toISOString()).all<{id:string;subscription_id:string;kind:string;ref_id:string;line_account_id:string|null;staff_id:string;endpoint:string;p256dh:string;auth:string;attempts:number}>()).results;
+ if(qaOutboundStopped(env as Env['Bindings']))return;
+ const due=(await db.prepare(`SELECT d.*,s.endpoint,s.p256dh,s.auth,s.staff_id FROM operator_push_deliveries d JOIN operator_push_subscriptions s ON s.id=d.subscription_id WHERE s.revoked_at IS NULL AND d.kind!='inbox_sla' AND d.status='failed' AND d.attempts<4 AND d.next_attempt_at IS NOT NULL AND julianday(d.next_attempt_at)<=julianday(?) LIMIT 100`).bind(now.toISOString()).all<{id:string;subscription_id:string;kind:string;ref_id:string;line_account_id:string|null;staff_id:string;endpoint:string;p256dh:string;auth:string;attempts:number}>()).results;
  for(const row of due){
   const member=await db.prepare('SELECT * FROM staff_members WHERE id=? AND is_active=1').bind(row.staff_id).first();if(!member)continue;
   const staff=toAuthenticatedStaff(member as never);if(row.kind!=='test'&&(!row.line_account_id||!await canAccessAllLineAccounts(db,staff,[row.line_account_id])||!(['owner','admin'].includes(staff.role)||staff.permissionKeys?.includes('/chats')||staff.viewPermissionKeys?.includes('/chats'))))continue;
@@ -73,6 +78,7 @@ export async function retryOperatorPush(db:D1Database,env:Partial<Env['Bindings'
   if(row.kind!=='test'&&(!conversation||row.kind==='assigned_reply'&&conversation.operator_id!==row.staff_id))continue;
   const claim=await db.prepare("UPDATE operator_push_deliveries SET status='pending',attempts=attempts+1,next_attempt_at=NULL WHERE id=? AND status='failed' AND attempts=?").bind(row.id,row.attempts).run();if(!claim.meta.changes)continue;
   try{
+   if(qaOutboundStopped(env as Env['Bindings'])){await db.prepare("UPDATE operator_push_deliveries SET status='failed',error_code='push_qa_outbound_stopped' WHERE id=? AND status='pending'").bind(row.id).run();continue;}
    const payload=pushPayload(row.kind,conversation?.friend_id??''),r=send?await send(row,payload):await sendWebPush({...row,payload,publicKey:env.OPERATOR_PUSH_VAPID_PUBLIC_KEY!,privateKey:env.OPERATOR_PUSH_VAPID_PRIVATE_KEY!,subject:env.OPERATOR_PUSH_VAPID_SUBJECT!});
    const gone=r.status===404||r.status===410,retry=!r.ok&&!gone&&(r.status===429||r.status>=500)&&row.attempts+1<4,next=retry?new Date(now.getTime()+[60000,300000,1800000][Math.min(2,row.attempts)]).toISOString():null;
    await db.prepare('UPDATE operator_push_deliveries SET status=?,error_code=?,next_attempt_at=? WHERE id=?').bind(gone?'gone':r.ok?'sent':'failed',r.ok?null:`push_http_${r.status}`,next,row.id).run();if(gone)await db.prepare('UPDATE operator_push_subscriptions SET revoked_at=? WHERE id=?').bind(now.toISOString(),row.subscription_id).run();
