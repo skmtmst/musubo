@@ -54,6 +54,6 @@ export default function ReservationAllergySelect({ accountId, role, values, onCh
     <MultiSelect aria-label="アレルギー" options={options} values={values.map(key)} onChange={keys => onChange(keys.map(item => JSON.parse(item) as RestaurantReservationAllergy))} disabled={disabled || !role || !current || saving} loading={Boolean(accountId && !current && !error)} placeholder="アレルギーを選ぶ" maxChips={32}
       createLabel={query => canAdministerRole(role) ? `「${query}」を候補に追加` : `「その他：${query}」として追加`}
       onCreate={query => { void create(query) }} />
-    {error && <p role="status">{error} <Button variant="text" size="inline" onClick={() => setRetry(value => value + 1)}>読み直す</Button></p>}
+    {error && <p className="text-caption" role="status">{error} <Button variant="text" size="inline" onClick={() => setRetry(value => value + 1)}>読み直す</Button></p>}
   </Field>
 }
