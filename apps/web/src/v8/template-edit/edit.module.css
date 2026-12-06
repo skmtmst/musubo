@@ -83,7 +83,7 @@
 
 /* 右の列（作る型の右の列と同じ寸法）：幅380・余白24・左の線。左右は別々に縦へ送る。 */
 .side {
-  align-self: flex-start; position: sticky; top: 0; max-height: 100%;
+  align-self: flex-start; position: sticky; top: 0; max-height: var(--tpl-preview-max-h);
   display: flex; flex-direction: column; align-items: center; flex-shrink: 0;
   width: var(--tpl-te-side-w); min-height: 0; overflow-x: hidden; overflow-y: auto;
   padding: var(--tpl-preview-pad);
@@ -130,7 +130,7 @@
 
 /* スマホ幅：左右を縦に積む（作る型と同じ切り替え）。 */
 @media (max-width: 1023px) {
-  .side { width: 100%; border-left: 0; border-top: 1px solid var(--color-hairline); }
+  .side { position: static; max-height: none; overflow: visible; width: 100%; border-left: 0; border-top: 1px solid var(--color-hairline); }
 }
 
 /* ── クーポン・リサーチ（・） ── */

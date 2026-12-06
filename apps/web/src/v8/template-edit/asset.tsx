@@ -219,7 +219,7 @@ function TemplateAssetForm({ kind, visual = false, host, existing }: EditorProps
   }), [tapExtras, name, folder, folderTouched, countTouched, description, couponTitle, imageUrl, pickedMedia, couponOnce, couponVisibility, lottery, lotteryRate, winnerLimit, couponDraft, couponStartsAt, couponEndsAt, couponUseActions, researchStartsAt, researchEndsAt, targetTagId, questions, answerActions])
   const [clean, setClean] = useState(() => snapshot)
   const dirty = snapshot !== clean && !saved
-  const { leaveTarget, confirmLeave, cancelLeave, disarm } = useUnsavedGuard({ dirty, busy: saving || publishing })
+  const { leaveTarget, confirmLeave, cancelLeave, disarm, guarded } = useUnsavedGuard({ dirty, busy: saving || publishing })
 
   const [pickedChoice, setPickedChoice] = useState<Record<string, number>>({})
   const activeChoice = (question: ResearchQuestion) => {
@@ -557,7 +557,7 @@ function TemplateAssetForm({ kind, visual = false, host, existing }: EditorProps
         footerInfo={host ? undefined : <TemplatePublishNote />}
         footerActions={(
           <>
-            {host ? <Button type="button" onClick={host.onCancel}>キャンセル</Button> : <Button href={home}>キャンセル</Button>}
+            {host ? <Button type="button" onClick={() => guarded(host.onCancel)}>キャンセル</Button> : <Button href={home}>キャンセル</Button>}
             <Button type="button" onClick={() => void onSaveDraft()} disabled={busy || Boolean(blocked) || !canMutate && !permissionReason} lockedReason={permissionReason} title={blocked ?? undefined} busy={saving && !publishing} busyLabel="保存中…">
               下書きを保存
             </Button>
@@ -641,7 +641,7 @@ function TemplateAssetForm({ kind, visual = false, host, existing }: EditorProps
 
             <Card variant="form" gap="normal">
               <CardHeader size="stacked" titleId="coupon-use-actions" title="クーポンを使ったときに行うこと" />
-              <Field label="タグ・スコア"><div {...fields.bind("tapExtras")}><TapExtrasField actionLabel="タグ・スコア" addButtonVariant="secondary" error={fields.error("tapExtras")} name="クーポンのボタン" value={tapExtras} onChange={extra => { fields.clear("tapExtras"); setTapExtras(extra) }} accountId={host ? null : selectedAccountId} /></div></Field>
+              <Field label="タグ"><div {...fields.bind("tapExtras")}><TapExtrasField actionLabel="タグ" addButtonVariant="secondary" error={fields.error("tapExtras")} name="クーポンのボタン" value={tapExtras} onChange={extra => { fields.clear("tapExtras"); setTapExtras(extra) }} accountId={host ? null : selectedAccountId} /></div></Field>
               {host ? null : <Field label="そのほかの処理"><InlineActionRowsV8 actions={couponUseActions} onChange={setCouponUseActions} {...actionOptions} /></Field>}
             </Card></fieldset>
           </>

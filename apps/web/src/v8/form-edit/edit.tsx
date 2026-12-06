@@ -300,7 +300,7 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
         const tagPath = selectedAccountId ? `/api/tags?lineAccountId=${encodeURIComponent(selectedAccountId)}` : '/api/tags'
         const accountFilter = selectedAccountId ? { accountId: selectedAccountId } : undefined
         const [tagRes, ffRes, scenarioRes, reminderRes, templateRes] = await Promise.all([
-          fetchApi<{ success: boolean; data: Array<{ id: string; name: string }> }>(tagPath),
+          fetchApi<{ success: boolean; data: Array<{ id: string; name: string; groupId?: string | null }> }>(tagPath),
           selectedAccountId ? api.friendFields.list(selectedAccountId, undefined, { suppressFeatureDisabledEvent: true }) : Promise.resolve({ success: true as const, data: [] }),
           api.scenarios.list(accountFilter),
           api.reminders.list(accountFilter),
@@ -308,11 +308,11 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
         ])
         if(!tagRes.success || !ffRes.success || !scenarioRes.success || !reminderRes.success || !templateRes.success){setReferencesError(true);throw new Error('references unavailable')}
         setRefs({
-          tags: tagRes.data.map((t) => ({ id: t.id, name: t.name })),
+          tags: tagRes.data.map((t) => ({ id: t.id, name: t.name, groupId: t.groupId ?? null })),
           friendFields: ffRes.data.map((f) => ({ id: f.id, name: f.name, ecIsMaster: f.ecIsMaster })),
-          scenarios: scenarioRes.data.map((s) => ({ id: s.id, name: s.name })),
-          reminders: reminderRes.data.map((r) => ({ id: r.id, name: r.name })),
-          templates: templateRes.data.map((t) => ({ id: t.id, name: t.name, type: t.messageType })),
+          scenarios: scenarioRes.data.map((s) => ({ id: s.id, name: s.name, folderId: s.folderId ?? null })),
+          reminders: reminderRes.data.map((r) => ({ id: r.id, name: r.name, folderId: (r as { folderId?: string | null }).folderId ?? null })),
+          templates: templateRes.data.map((t) => ({ id: t.id, name: t.name, type: t.messageType, folderId: t.folderId ?? null, updatedAt: t.updatedAt })),
           bookingMenus: [],
           bookingMenuStaff: {},
         })

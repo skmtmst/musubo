@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useAccount } from '@/contexts/account-context';
-import { EntityPickerDialog } from './entity-picker';
+import { EntityPickerDialog, type EntityPickerFolder } from './entity-picker';
 import { Plus } from 'lucide-react';
 import Select from './select';
 import { type SegmentRule } from '@/lib/segment-condition';
@@ -26,6 +26,8 @@ interface Option {
   color?: string | null
   groupId?: string | null
   folderId?: string | null
+  folderIds?: string[]
+  folders?: EntityPickerFolder[]
 }
 
 

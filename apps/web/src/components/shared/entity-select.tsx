@@ -17,20 +17,26 @@ export type EntitySelectOption = SelectOption & {
   hint?: string
   locked?: boolean
   folderId?: string | null
+  folderIds?: string[]
   folderName?: string
   folderColor?: string | null
+  folders?: EntityPickerFolder[]
   content?: string
 }
 
 /** 呼び出し元の一覧が持っているフォルダと本文を、選ぶ窓へ落とさず渡す。 */
-export function entityOptionMetadata(row: object): Pick<EntitySelectOption, 'folderId' | 'folderName' | 'folderColor' | 'content'> {
+export function entityOptionMetadata(row: object): Pick<EntitySelectOption, 'folderId' | 'folderIds' | 'folderName' | 'folderColor' | 'folders' | 'content'> {
   const data = row as Record<string, unknown>
   const folder = data.folderId ?? data.folder_id ?? data.groupId
   const hasFolder = 'folderId' in data || 'folder_id' in data || 'groupId' in data
+  const folderIds = Array.isArray(data.folderIds) ? data.folderIds.filter((value): value is string => typeof value === 'string') : undefined
+  const folders = Array.isArray(data.folders) ? data.folders as EntityPickerFolder[] : undefined
   return {
     ...(hasFolder ? { folderId: typeof folder === 'string' ? folder : null } : {}),
+    ...(folderIds !== undefined ? { folderIds } : {}),
     folderName: typeof data.folderName === 'string' ? data.folderName : typeof data.groupName === 'string' ? data.groupName : undefined,
     folderColor: typeof data.folderColor === 'string' ? data.folderColor : typeof data.groupColor === 'string' ? data.groupColor : undefined,
+    ...(folders ? { folders } : {}),
     content: typeof data.messageContent === 'string' && (data.messageType === 'text' || data.type === 'text') ? data.messageContent : undefined,
   }
 }
@@ -93,14 +99,17 @@ export default function EntitySelect(props: EntitySelectProps) {
   const { folders: loadedFolders, failed, load } = useEntityFolders(kind ?? 'staff', account?.selectedAccountId)
   const heads = splitOptionHeads(options, props.label)
   const items = options.map((option) => ({ id: option.value, name: heads.labelOf(option), color: option.color, disabled: option.disabled, locked: option.locked,
-    folderId: option.folderId, content: option.content, meta: option.description ?? option.hint }))
-  const localFolders: EntityPickerFolder[] = [...new Map(options.filter((option) => option.folderId && option.folderName)
-    .map((option) => [option.folderId!, { id: option.folderId!, name: option.folderName!, color: option.folderColor }])).values()]
-  const hasFolderInfo = items.some((item) => item.folderId !== undefined)
+    folderId: option.folderId, ...(option.folderIds !== undefined ? { folderIds: option.folderIds } : {}), content: option.content, meta: option.description ?? option.hint }))
+  const localFolders: EntityPickerFolder[] = [...new Map([
+    ...options.flatMap((option) => option.folders ?? []),
+    ...options.filter((option) => option.folderId && option.folderName)
+      .map((option) => ({ id: option.folderId!, name: option.folderName!, color: option.folderColor })),
+  ].map((folder) => [folder.id, folder])).values()]
+  const hasFolderInfo = localFolders.length > 0 || items.some((item) => item.folderId !== undefined || item.folderIds !== undefined)
   const noun = props.noun ?? (kind ? ENTITY_KINDS[kind].noun : props.label ?? label.replace(/で絞り込む.*$|(?:を変更する|を変える)$|を選ぶ$/, ''))
   const common = {
-    compact: props.compact, label, ariaLabel: label, noun, items, candidatesStatus: props.candidatesStatus, createHref: kind ? ENTITY_KINDS[kind].createHref : undefined, createLabel: kind ? ENTITY_KINDS[kind].createLabel : undefined, folders: loadedFolders ?? localFolders, foldersFailed: failed,
-    onOpen: hasFolderInfo && kind ? load : undefined, disabled, disabledReason: props.disabledReason, lockedReason: props.lockedReason, readOnly, invalid: Boolean(error) || invalid, id,
+    compact: props.compact, label, ariaLabel: label, noun, items, candidatesStatus: props.candidatesStatus, createHref: kind ? ENTITY_KINDS[kind].createHref : undefined, createLabel: kind ? ENTITY_KINDS[kind].createLabel : undefined, folders: loadedFolders ?? localFolders, foldersFailed: localFolders.length === 0 && failed,
+    onOpen: hasFolderInfo && kind && localFolders.length === 0 ? load : undefined, disabled, disabledReason: props.disabledReason, lockedReason: props.lockedReason, readOnly, invalid: Boolean(error) || invalid, id,
     placeholder: props.placeholder ?? options.find((option) => option.value === '')?.label ?? `${noun}を選ぶ`,
     state: loading ? <p role="status">読み込んでいます。</p> : undefined,
     describedBy: [props['aria-describedby'], error ? errorId : undefined].filter(Boolean).join(' ') || undefined, defaultOpen: props.defaultOpen, valuePrefix: props.valuePrefix, hideSelectedMeta: props.hideSelectedMeta, actionHidden: props.actionHidden,

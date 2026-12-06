@@ -344,9 +344,16 @@ const { saveErrors: copySaveErrors, handleDuplicate, handleDeleteScenario, handl
     setStopOpen: closeStopConfirmation, setDuplicateName, setDuplicateOpen,
     setEditForm,
   })
-  const { leaveTarget, confirmLeave, cancelLeave } = useUnsavedGuard({ dirty: editDirty, busy: saving })
+  const stepFormOpen = showStepForm || editingStepId !== null
+  const stepFormValue = { stepForm, kindState }
+  const stepFormDirty = Boolean(
+    stepFormOpen
+    && stepFormBaseline?.nonce === stepFormNonce
+    && JSON.stringify(stepFormValue) !== JSON.stringify(stepFormBaseline.value),
+  )
+  const { leaveTarget, confirmLeave, cancelLeave, guarded } = useUnsavedGuard({ dirty: editDirty || stepFormDirty, busy: saving || stepSaving })
 
-  /** 追従バーの「キャンセル」。未保存があれば戻し、なければ一覧へ。 */
+  /** 下の帯の「キャンセル」。未保存があれば戻し、なければ一覧へ。 */
   const handleCancel = () => {
     if (scenario && editDirty) {
       setEditForm({
@@ -359,7 +366,7 @@ const { saveErrors: copySaveErrors, handleDuplicate, handleDeleteScenario, handl
       })
       return
     }
-    router.push('/scenarios')
+    guarded(() => router.push('/scenarios'))
   }
 
   const stepFormPreview = previewOffsets(deliveryMode, stepForm.schedule)
@@ -368,8 +375,6 @@ const { saveErrors: copySaveErrors, handleDuplicate, handleDeleteScenario, handl
    * 通の保存は配信の行へ直に入る（下書きの口が無い）。書きかけの通はこのブラウザに
    * だけ残し、同じ通を再度開いたときに「前の入力を戻す」を出す。キャンセルで捨てる。
    */
-  const stepFormOpen = showStepForm || editingStepId !== null
-  const stepFormValue = { stepForm, kindState }
   useEffect(() => {
     if (!stepFormOpen) {
       if (stepFormBaseline !== null) setStepFormBaseline(null)

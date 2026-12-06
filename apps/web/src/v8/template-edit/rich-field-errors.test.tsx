@@ -46,7 +46,8 @@ it('空の画像と名前では主保存を止め、名前を入れると画像�
   expect(save.disabled).toBe(true)
   fireEvent.change(screen.getByLabelText('テンプレート名'), { target: { value: '告知' } })
   expect(save.disabled).toBe(true)
-  expect(screen.getByText('画像を選んでください。')).toBeTruthy()
+  expect(save.getAttribute('aria-description')).toBe('画像を選んでください。')
+  expect(screen.queryByText('画像を選んでください。')).toBeNull()
   fireEvent.click(save);expect(create).not.toHaveBeenCalled()
 })
 

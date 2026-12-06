@@ -25,7 +25,7 @@ import { TextField as SharedTextField } from '@/components/shared/text-field'
 import { useAccountStyle } from '@/hooks/use-account-style'
 import RestaurantMenuAction, { RESTAURANT_MENU_DRAFT_URL } from './restaurant-menu-action'
 
-type Option = { id: string; name: string; folderId?: string | null; updatedAt?: string | null }
+type Option = { id: string; name: string; folderId?: string | null; groupId?: string | null; messageType?: string | null; updatedAt?: string | null }
 
 type Props = {
   area: Area
@@ -491,6 +491,7 @@ export function AreaProperties({
             <SaveErrorField names={["templateId","area.templateId"]}><EntityKindField
               kind="template"
               label="送るテンプレート"
+              accountId={accountId}
               options={templates}
               value={area.templateId ?? ''}
               onChange={(value) => onUpdate({ templateId: value || null })}
@@ -612,7 +613,7 @@ export function AreaProperties({
           <p className="text-ink-faint text-micro">
             {intent === 'url'
               ? 'URLを開くボタンでタグを付けたいときは、上の「計測リンクを使う」を選んでください。計測リンク側でタグを設定できます。'
-              : 'この動きは LINE の中で完結するため、押されたことがこちらに届きません。タグ付けやスコアは設定できません。'}
+              : 'この動きは LINE の中で完結するため、押されたことがこちらに届きません。タグ付けは設定できません。'}
           </p>
         ) : (
           <>
@@ -621,9 +622,11 @@ export function AreaProperties({
                   onUpdate}
               />
 
-            {intent === 'text' && (area.tagIds?.length || area.scoreChange) ? (
+            {intent === 'text' && (area.tagIds?.length || (typeof area.scoreChange === 'number' && area.scoreChange !== 0)) ? (
               <p className="text-ink-faint text-micro">
-                タグかスコアを設定すると、押されたことを受け取るしくみに切り替わります。
+                {typeof area.scoreChange === 'number' && area.scoreChange !== 0
+                  ? 'タグや保存済みのスコアが設定されていると、押されたことを受け取るしくみに切り替わります。'
+                  : 'タグを設定すると、押されたことを受け取るしくみに切り替わります。'}
                 トークの見え方は変わりません。
               </p>
             ) : null}

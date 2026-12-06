@@ -404,7 +404,7 @@ function MenuEditBody() {
     <SaveErrorScope errors={saveErrors}>
       <CreatePage
         boardId="mauOC"
-        dirty={dirty && !busy}
+        dirty={dirty}
         busy={busy}
         readOnly={!canEdit}
         title={title}

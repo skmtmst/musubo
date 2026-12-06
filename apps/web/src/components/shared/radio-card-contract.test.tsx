@@ -230,6 +230,4 @@ describe('ラジオカードの高さ 90 の口（★V8 E-3 ウォークイン�
     expect(screen.getByRole('radio', { name: 'アイコンあり' }).closest('label')?.hasAttribute('data-top-icon')).toBe(true)
     expect(screen.getByRole('radio', { name: 'アイコンなし' }).closest('label')?.hasAttribute('data-top-icon')).toBe(false)
   })
-
-
 })

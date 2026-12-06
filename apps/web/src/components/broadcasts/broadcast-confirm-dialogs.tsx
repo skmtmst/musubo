@@ -105,6 +105,7 @@ export function renderBroadcastConfirmDialogs({ bDraftUnsupported, canConfirm, c
 
     <ConfirmDialog
       open={conditionDialogOpen}
+      contentLayout="form"
       title="配信対象の条件を設定"
       description="条件を組み合わせて、この配信を届ける友だちを決めます。"
       confirmLabel="この条件を反映"

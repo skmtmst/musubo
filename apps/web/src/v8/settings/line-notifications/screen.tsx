@@ -29,6 +29,8 @@ import { Tabs } from '@/components/shared/tabs'
 import Button from '@/components/shared/button'
 import { DialogActions } from '@/components/shared/dialog'
 import { PageFooter } from '@/components/templates/page-footer'
+import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
+import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import ListState from '@/components/shared/list-state'
@@ -1081,13 +1083,25 @@ function LineNotificationsPage() {
     setCloseConfirmOpen(false)
     setExpanded(null)
   }
-  // 未保存のまま再読込・タブを閉じるときは警告する。
-  useEffect(() => {
-    if (dirtyEvents.length === 0) return
-    const handler = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = '' }
-    window.addEventListener('beforeunload', handler)
-    return () => window.removeEventListener('beforeunload', handler)
-  }, [dirtyEvents.length])
+  const discardAllDirty = () => {
+    for (const eventType of dirtyEvents) {
+      const saved = lastSavedRef.current.get(eventType)
+      if (saved) {
+        update(eventType, { ...saved })
+        editFingerprintRef.current.set(eventType, customerDraftFingerprint(pickCustomerDraft(saved)))
+      }
+      if (selectedAccountId) clearCustomerDraft(selectedAccountId, eventType)
+    }
+    setDirtyEvents([])
+    setCloseConfirmOpen(false)
+    setExpanded(null)
+  }
+  const { leaveTarget, confirmLeave, cancelLeave } = useUnsavedGuard({
+    dirty: dirtyEvents.length > 0,
+    busy: busy !== null,
+    subject: '通知文面の変更',
+    onDiscard: discardAllDirty,
+  })
 
   /*
    * 応答が返った時点で、まだ同じアカウントを見ているときだけ画面へ書く。
@@ -1304,6 +1318,13 @@ function LineNotificationsPage() {
         destructive
         onConfirm={() => discardEditorChanges(expandedSetting)}
         onCancel={() => setCloseConfirmOpen(false)}
+      />
+      <UnsavedLeaveDialog
+        open={leaveTarget !== null}
+        subject="通知文面の変更"
+        busy={busy !== null}
+        onConfirm={confirmLeave}
+        onCancel={cancelLeave}
       />
       {/*
         * #988 NEXT-05: 送信前に「どのアカウントの・何を・誰に・何人へ」送るかを

@@ -45,7 +45,12 @@ it.each<Entry>(['page', 'drawer'])('%s: 空欄では主ボタンを止め、不�
   expect(submit(entry).disabled).toBe(true)
   const reason = submit(entry).getAttribute('aria-description')
   expect(reason).toBe('お名前・時刻を入れてください。')
-  expect(screen.getAllByText(reason!)).toHaveLength(1)
+  if (entry === 'page') {
+    expect(submit(entry).title).toBe(reason)
+    expect(screen.queryByText(reason!)).toBeNull()
+  } else {
+    expect(screen.getAllByText(reason!)).toHaveLength(1)
+  }
   expect(submit(entry).hasAttribute('data-permission-locked')).toBe(false)
   fireEvent.click(submit(entry))
   expect(api.createReservation).not.toHaveBeenCalled()

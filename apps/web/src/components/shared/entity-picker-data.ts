@@ -53,6 +53,7 @@ export type EntityLike = {
   label?: string | null
   folderId?: string | null
   folder_id?: string | null
+  folderIds?: string[]
   groupId?: string | null
   updatedAt?: string | null
   updated_at?: string | null
@@ -84,6 +85,7 @@ export function toPickerItems(kind: EntityKind, rows: ReadonlyArray<EntityLike>,
       disabled: row.disabled,
       name: row.name ?? row.title ?? row.label ?? '（名前なし）',
       folderId,
+      ...(row.folderIds !== undefined ? { folderIds: row.folderIds } : {}),
       category,
       categoryLabel: category ? TEMPLATE_CATEGORIES.find((c) => c.id === category)?.label ?? 'そのほか' : undefined,
       meta: meta ? meta(row) : row.isActive === false ? '停止中' : updatedLabel(row.updatedAt ?? row.updated_at),

@@ -1,13 +1,22 @@
 'use client'
 import { useLayoutEffect, useRef, useState, type SyntheticEvent } from 'react'
 
+const FORM_CONTROL_SELECTOR = 'input,textarea,select,[contenteditable="true"],[role="combobox"],[role="switch"],[role="checkbox"],[role="radio"],[role="tab"][aria-selected],button[aria-pressed],[aria-haspopup="listbox"]'
+const NON_FORM_REGION_SELECTOR = '[role="dialog"],[role="alertdialog"],[data-template-region="tabs"],[data-template-region="heading-tabs"],[data-template-region="heading"]'
+
 /** 共通の入力を持つ窓の初期値と現在値を比べる。値は画面のメモリーだけに置く。 */
 export function formInputSnapshot(root: HTMLElement): string {
-  const controls = root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | HTMLElement>('input,textarea,select,[contenteditable="true"],[role="combobox"],[role="switch"],[role="checkbox"],[role="radio"],[aria-haspopup="listbox"]')
-  return JSON.stringify(Array.from(controls, (control) => {
+  const insideOverlay = Boolean(root.closest('[role="dialog"],[role="alertdialog"]'))
+  const controls = Array.from(root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | HTMLElement>(FORM_CONTROL_SELECTOR))
+    .filter((control) => {
+      const excluded = control.closest(NON_FORM_REGION_SELECTOR)
+      if (!excluded) return true
+      return insideOverlay && excluded === root.closest('[role="dialog"],[role="alertdialog"]')
+    })
+  return JSON.stringify(controls.map((control) => {
     if (control instanceof HTMLInputElement) return [control.name || control.id, control.type, control.type === 'checkbox' || control.type === 'radio' ? control.checked : control.value]
     if (control instanceof HTMLTextAreaElement || control instanceof HTMLSelectElement) return [control.name || control.id, control.value]
-    return [control.getAttribute('aria-label'), control.getAttribute('aria-checked'), control.getAttribute('aria-selected'), control.textContent]
+    return [control.getAttribute('aria-label'), control.getAttribute('aria-checked'), control.getAttribute('aria-selected'), control.getAttribute('aria-pressed'), control.textContent]
   }))
 }
 export function useFormInputDirty(open: boolean) {

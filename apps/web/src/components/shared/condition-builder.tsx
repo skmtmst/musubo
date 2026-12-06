@@ -294,7 +294,7 @@ export default function ConditionBuilder({ value, onChange, label, showCount = t
    * まとまり名（友だちの情報・タグ・行動など）を確かめてから足す。
    */
   const kindButtons = (groupIndex: number | null) => (
-    <div className="mt-2 max-w-md">
+    <div className="mt-1">
       <KindPicker
         disabled={disabled} lockedReason={lockedReason}
         kinds={RULE_KINDS.filter((kind) => (options?.kinds ? options.kinds.includes(kind.type) : !kind.feature || featureVisibility.enabled(kind.feature)))}
@@ -304,7 +304,7 @@ export default function ConditionBuilder({ value, onChange, label, showCount = t
   )
 
   return (
-    <div className="space-y-4">
+    <div className="w-full min-w-0 space-y-4">
       {optionsFailed ? (
         <p className="text-ink-secondary text-xs" role="status">
           タグ・シナリオなどの候補を読み込めませんでした。{' '}
@@ -313,8 +313,8 @@ export default function ConditionBuilder({ value, onChange, label, showCount = t
       ) : null}
       <Card surface="muted" corner="control" padding="compact" layout="vertical" gap="var(--polish-space-field)">
         <CardHeader size="stacked" headingLevel={3} title="すべて満たす条件" meta={label} />
-        <div className="mt-3">{renderRules(condition.rules, null)}</div>
-        <p className="text-ink-faint mt-3 text-center text-xs">絞り込む項目を更に追加できます</p>
+        {condition.rules.length > 0 ? renderRules(condition.rules, null) : null}
+        <p className="text-ink-faint text-xs">絞り込む項目を更に追加できます</p>
         {kindButtons(null)}
       </Card>
 
@@ -328,12 +328,12 @@ export default function ConditionBuilder({ value, onChange, label, showCount = t
               このかたまりを外す
             </Button>
           </div>
-          <div className="mt-3">{renderRules(group.rules, gi)}</div>
+          {group.rules.length > 0 ? renderRules(group.rules, gi) : null}
           {kindButtons(gi)}
         </Card>
       ))}
 
-      <Button variant="secondary" disabled={disabled} lockedReason={lockedReason} aria-label="いずれか条件のかたまりを足す" className="text-ink-secondary rounded-card w-full px-0 border-dashed whitespace-normal" type="button" onClick={() =>
+      <Button variant="secondary" fullWidth disabled={disabled} lockedReason={lockedReason} aria-label="いずれか条件のかたまりを足す" className="text-ink-secondary whitespace-normal" type="button" onClick={() =>
           update({
             ...condition,
             groups: [...(condition.groups ?? []), { operator: 'OR', rules: [] }],

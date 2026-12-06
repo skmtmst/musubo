@@ -15,6 +15,8 @@ import MenuPortal from '@/components/shared/menu-portal';
 import Notice from '@/components/shared/notice';
 import Select from '@/components/shared/select';
 import StickyBar from '@/components/shared/sticky-bar';
+import { useUnsavedGuard } from '@/lib/use-unsaved-guard';
+import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog';
 import LinePreview from '@/components/shared/line-preview';
 import { api, ApiError, bookingApi, type BookingAvailabilitySlot, type BookingConflictAlternatives, type BookingCustomerContext, type BookingMenu, type BookingMenuStaff, type BookingCustomerSummary, type FriendListItem, type ProxyBookingResult } from '@/lib/api';
 import { describeApiFailure, isForbidden, isForbiddenOrRateLimited, loadFailureNotice } from '@/components/shared/api-error-message';
@@ -241,6 +243,25 @@ export default function NewProxyBookingPage() {
   // N-390: LINEと結びついているか。友だち選択か、台帳上で連携済みの顧客か。
   // 新しく作る電話客（customer 未保存）は必ず未連携。
   const isLineLinked = friend != null || customer?.is_line_linked === true
+  const hasUnsavedBooking = step !== 'done' && draftHasContent({
+    phoneCustomer,
+    customerName,
+    customerPhone,
+    petName,
+    friend: friend ? { id: friend.id } : null,
+    customer: customer ? { id: customer.id } : null,
+    menuId,
+    staffId,
+    date,
+    time,
+    customerNote,
+    notification,
+  })
+  const { leaveTarget, confirmLeave, cancelLeave } = useUnsavedGuard({
+    dirty: hasUnsavedBooking,
+    busy: loading,
+    subject: '入力中の予約内容',
+  })
 
   function resetForm() {
     setStep('input')
@@ -1150,6 +1171,13 @@ export default function NewProxyBookingPage() {
           )}
         />
       )}
+      <UnsavedLeaveDialog
+        open={leaveTarget !== null}
+        subject="入力中の予約内容"
+        busy={loading}
+        onConfirm={confirmLeave}
+        onCancel={cancelLeave}
+      />
     </div>
   )
 }

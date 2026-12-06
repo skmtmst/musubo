@@ -556,9 +556,7 @@
 /* ===== 下の帯（保存） ===== */
 
 .saveBarWrap {
-  position: sticky;
-  bottom: var(--tpl-bm-12);
-  z-index: 20;
+  position: static;
   margin: 0 var(--tpl-bm-12) var(--tpl-bm-12);
 }
 
@@ -648,7 +646,7 @@
 }
 
 .numInput {
-  width: var(--tpl-bm-48);
+  width: max-content; min-width: var(--tpl-bm-72); max-width: 100%;
   height: var(--tpl-bm-32);
   padding: 0 var(--tpl-bm-10);
   border: 1px solid var(--color-control-border);
