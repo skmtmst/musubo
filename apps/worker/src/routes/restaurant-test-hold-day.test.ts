@@ -181,6 +181,16 @@ describe('V8 仮押さえ・日付・来店履歴', () => {
     const row = testDb.raw.prepare('SELECT allergies_json FROM rt_reservations WHERE id=?').get(id) as {allergies_json:string};
     expect(JSON.parse(row.allergies_json)).toEqual([{kind:'option',value:'卵'},{kind:'option',value:'乳'}]);
   });
+  it('LINE未連携の店舗でも標準アレルギーを電話予約へ保存できる', async () => {
+    seedRestaurantFixture();
+    testDb.raw.exec("UPDATE rt_stores SET line_account_id=NULL WHERE id='store-ginza'; INSERT INTO rt_opening_hours_settings(store_id,hours_json,updated_by) VALUES('store-ginza','[]','test')");
+    const allergies=[{kind:'option',value:'卵'},{kind:'other',value:'キウイ'}];
+    const response=await request('/api/restaurant-test/reservations/manual?account_id=account-1',{storeId:'store-ginza',customerName:'見本',guestCount:2,startsAt:'2099-10-10T10:00:00Z',endsAt:'2099-10-10T12:00:00Z',source:'phone',allergies});
+    expect(response.status,await response.clone().text()).toBe(201);
+    const id=(await response.json() as {data:{id:string}}).data.id;
+    const saved=testDb.raw.prepare('SELECT allergies_json FROM rt_reservations WHERE id=?').get(id) as {allergies_json:string};
+    expect(JSON.parse(saved.allergies_json)).toEqual(allergies);
+  });
   it('閲覧のみの担当者はアレルギーを保存できない', async () => {
     seedRestaurantFixture();
     testDb.raw.exec("INSERT INTO staff_members(id,name,role,api_key,access_level,account_scope,tenant_id) VALUES('viewer','閲覧','staff','viewer-key','read_only','accounts','00000000-0000-4000-8000-000000000001'); INSERT INTO staff_account_scopes(staff_id,line_account_id,created_at) VALUES('viewer','account-2',datetime('now'));");
