@@ -193,7 +193,7 @@ jobs:
         run: pnpm exec playwright test --reporter=line apps/web/src/v8/settings/features/collapsed-height.spec.mjs apps/web/src/v8/settings/sns/settings-title-alignment.spec.mjs
       - name: Upload V8 screen guard results
         if: always() && steps.scope.outputs.run == 'true'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: v8-screen-guard-${{ matrix.shard }}
           path: |
@@ -205,7 +205,7 @@ jobs:
 
       - name: Upload separate speed diagnosis traces
         if: always() && steps.scope.outputs.run == 'true'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: v8-speed-diagnosis-${{ matrix.shard }}
           path: /tmp/v8-guard/speed.json.diagnosis/
