@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /* 業種ダッシュボードの右の列「今日の確認」：初回の開き方・本人／アカウント／スタイルごとの開き方の保存・権限・予約元の札。 */
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StyleBooking, StyleSchedule, StyleSnapshot } from '@line-crm/shared'
 import type { IndustryStyle, StyleSideCard } from './model'
@@ -315,4 +315,20 @@ it('0件・欠測・数え方を特定できない要約には札を出さない
   fireEvent.click(within(panel).getByRole('button', { name: '今日の確認を畳む' }))
   expect(panel.querySelectorAll('[data-tone="danger"]')).toHaveLength(0)
 
+})
+
+it('確認後の再取得中も未表示の予約が残ることを案内する', async () => {
+ const spy = vi.spyOn(styleApi, 'acknowledgeNewBookings').mockResolvedValue({success:true,data:{operationId:'op',acknowledgedCount:1,state:'active',replayed:false}})
+ let finish!: () => void
+ const refresh = vi.fn(() => new Promise<void>(resolve => { finish = resolve }))
+ const records = WITH_NEW.map(row => ({ ...row, storeId: 'store-1' }))
+ const cards = sideOf('restaurant', records).map(card => card.id === 'new' ? {...card,count:12} : card)
+ const view = render(<TodayCheck cards={cards} accountId="account-1" style="restaurant" canWrite onAction={() => {}} refresh={refresh} />)
+ fireEvent.click(screen.getByRole('button', {name:'すべて確認済み'}))
+ await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
+ expect(screen.getByText('ほか 9 件は一覧で見られます')).toBeTruthy()
+ const fresh = item(NEW).closest('section')!
+ expect(within(fresh).queryByText('まだありません')).toBeNull()
+ await act(async () => { finish(); await Promise.resolve() })
+ view.unmount();spy.mockRestore()
 })

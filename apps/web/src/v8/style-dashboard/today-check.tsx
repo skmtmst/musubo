@@ -98,7 +98,7 @@ export function todayCheckBadgeText(card: StyleSideCard): string | null {
 /** 新着予約の代表の行（入った新しい順）。名前と人数・予約の経路の札・来店の日時。総数より少なければ残りの件数を添える。 */
 function BookingRows({ card, showAck, canWrite, roleKnown, lockedReason, busy, onAck }: { card: StyleSideCard; showAck: boolean; canWrite: boolean; roleKnown: boolean; lockedReason?: string; busy: boolean; onAck: (rows: NonNullable<StyleSideCard['bookings']>) => Promise<void> }) {
   const bookings = card.bookings ?? []
-  if (!bookings.length) return <p className={styles.todayNote}>まだありません</p>
+  if (!bookings.length) return <p className={styles.todayNote}>{card.count ? `ほか ${formatCount(card.count, '件')}は一覧で見られます` : busy ? '確認しています…' : 'まだありません'}</p>
   const rest = (card.count ?? bookings.length) - bookings.length
   return (
     <>
