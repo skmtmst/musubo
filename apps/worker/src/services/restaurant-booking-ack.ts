@@ -17,7 +17,7 @@ export async function acknowledgeRestaurantBookings(db:D1Database, input:{accoun
   // changes() binds the snapshot to the first successful insertion; a repeated operation never captures newer bookings.
   const results=await db.batch([
     db.prepare(`INSERT INTO restaurant_booking_ack_operations(id,line_account_id,store_id,actor_id,operation_kind,requested_booking_id,state,created_at)
-      SELECT ?,?,?,?,?,?,'active',? WHERE EXISTS(SELECT 1 FROM rt_stores WHERE id=? AND line_account_id=?)
+      SELECT ?,?,?,?,?,?,'active',? WHERE EXISTS(SELECT 1 FROM rt_stores WHERE id=? AND line_account_id=? AND status!='archived')
       AND (? IS NULL OR EXISTS(SELECT 1 FROM rt_reservations WHERE id=? AND store_id=?)) AND (SELECT COUNT(*) FROM (SELECT r.id FROM rt_reservations r WHERE ${eligible}
       AND (?='single' OR NOT EXISTS(SELECT 1 FROM restaurant_booking_acknowledgements a WHERE a.line_account_id=? AND a.store_id=r.store_id AND a.booking_kind='restaurant' AND a.booking_id=r.id)) LIMIT 1001)) BETWEEN 1 AND ?
       ON CONFLICT(id) DO NOTHING`).bind(input.operationId,input.accountId,input.storeId,input.actorId,kind,input.bookingId,new Date(now).toISOString(),input.storeId,input.accountId,input.bookingId,input.bookingId,input.storeId,input.storeId,window.from,window.to,input.bookingId,input.bookingId,kind,input.accountId,MAX_ACK),
@@ -53,8 +53,12 @@ export async function undoRestaurantBookingAcknowledgement(db:D1Database,input:{
   const op=await db.prepare('SELECT state FROM restaurant_booking_ack_operations WHERE id=? AND line_account_id=? AND store_id=? AND actor_id=?').bind(input.operationId,input.accountId,input.storeId,input.actorId).first<{state:string}>();
   if(!op)throw new StyleError('not_found',404);
   const result=await db.batch([
-    db.prepare("UPDATE restaurant_booking_ack_operations SET state='undone' WHERE id=? AND line_account_id=? AND store_id=? AND actor_id=? AND state='active'").bind(input.operationId,input.accountId,input.storeId,input.actorId),
+    db.prepare("UPDATE restaurant_booking_ack_operations SET state='undone' WHERE id=? AND line_account_id=? AND store_id=? AND actor_id=? AND state='active' AND EXISTS(SELECT 1 FROM rt_stores WHERE id=store_id AND line_account_id=restaurant_booking_ack_operations.line_account_id AND status!='archived')").bind(input.operationId,input.accountId,input.storeId,input.actorId),
     db.prepare('DELETE FROM restaurant_booking_acknowledgements WHERE operation_id=? AND line_account_id=? AND store_id=? AND actor_id=? AND changes()=1').bind(input.operationId,input.accountId,input.storeId,input.actorId),
   ]);
+  if(!result[0].meta.changes && op.state==='active') {
+    const persisted=await db.prepare('SELECT state FROM restaurant_booking_ack_operations WHERE id=?').bind(input.operationId).first<{state:string}>();
+    if(persisted?.state==='active')throw new StyleError('not_found',404);
+  }
   return {operationId:input.operationId,undoneCount:result[1].meta.changes??0,state:'undone' as const,replayed:result[0].meta.changes===0};
 }
