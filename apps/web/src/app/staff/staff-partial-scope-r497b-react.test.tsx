@@ -160,7 +160,7 @@ describe('R497b 一部だけ許可の表示と保存', () => {
     await openScopeView()
     // 機能11行（来店スタンプを含む）のうち出るのは受信箱だけ、一部（分析）はどちらにも数えない。
     expect(screen.getByText(/メニューに出るのは1項目/)).toBeTruthy()
-    expect(screen.getByText(/出さないのは9項目/)).toBeTruthy()
+    expect(screen.getByText(/出さないのは10項目/)).toBeTruthy()
     expect(screen.getByText(/一部だけ許可が1\s*行あります/)).toBeTruthy()
   })
 

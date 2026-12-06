@@ -1,6 +1,6 @@
 'use client'
 import { useId, type ReactNode } from 'react'
-import { MessageCircle, Send } from 'lucide-react'
+import { Check, MessageCircle, Send } from 'lucide-react'
 import Card from '@/components/shared/card'
 import Button from '@/components/shared/button'
 import HelpTip from '@/components/shared/help-tip'
@@ -8,28 +8,34 @@ import TextLink from '@/components/shared/text-link'
 import { DisclosureItem, DisclosureToggle } from '@/components/shared/disclosure'
 import StatusBadge from '@/components/shared/status-badge'
 import { ReservationSource } from '@/components/shared/booking-presentation'
-import { formatCount } from '@/lib/format'
+import { formatCount, formatNumber } from '@/lib/format'
 import type { IndustryStyle, StyleSideCard } from './model'
+import { useNewBookingAck } from './use-new-booking-ack'
 import { useTodayCheckFolded, useTodayCheckOpen } from './use-today-check-open'
 import styles from './style-dashboard.module.css'
 
 /*
  * 業種ダッシュボードの右の列「今日の確認」。1枚の白いカードに項目（新着予約・お支払い・業種の項目）を並べ、項目ごとに開け閉めする。
  * 閉じていても見出しの下に件数・最新の予約・要点を出す（中身が無い時は灰色の「なし」「—」）。取れない値は「—」のまま（見本の値で埋めない）。
- * 行き先（一覧・準備中の窓）は開閉とは別の押し口。書く操作は今までの右の列と同じく書ける人だけに出し、閲覧のみ・役割の確認中は出さない。
+ * 行き先（一覧・準備中の窓）は開閉とは別の押し口。通常の書く操作と確認済みの操作は書ける人だけに出す。
  * 開き方は useTodayCheckOpen が本人・アカウント・スタイルごとに覚える。
  */
-export function TodayCheck({ cards, accountId, style, canWrite, onAction, extra }: {
+export function TodayCheck({ cards, accountId, style, canWrite, canAcknowledge, ackLockedReason, onAction, extra, refresh, roleKnown = true }: {
   cards: StyleSideCard[]
   accountId: string | null
   style: IndustryStyle
   /** 書ける人か。役割が分からない間も false にする（書く操作を出さない）。 */
   canWrite: boolean
+  canAcknowledge: boolean
+  ackLockedReason?: string
+  refresh?: () => Promise<void>
+  roleKnown?: boolean
   onAction: (card: StyleSideCard) => void
   /** 項目の中身の下に添える物（お支払いの試験モードの印など）。 */
   extra?: Partial<Record<string, ReactNode>>
 }) {
   const titleId = useId()
+  const ack = useNewBookingAck(accountId, refresh)
   const contentId = useId()
   const { folded, toggle } = useTodayCheckFolded(accountId, style)
   const { isOpen, setOpen } = useTodayCheckOpen(accountId, style, cards)
@@ -54,15 +60,22 @@ export function TodayCheck({ cards, accountId, style, canWrite, onAction, extra 
         <DisclosureToggle open={!folded} controls={contentId} onToggle={toggle} subject="今日の確認" />
       </div>
       <div id={contentId} hidden={folded}>
-        {cards.map((card) => (
-          <DisclosureItem key={card.id} id={`today-check-${card.id}`} title={card.title}
+        {cards.map((original) => {
+          const visibleBookings = original.bookings?.filter(b => !ack.pending.includes(b.id))
+          const count = Math.max(0, (original.count ?? 0) - (original.bookings?.length ?? 0) + (visibleBookings?.length ?? 0))
+          const latest = visibleBookings?.[0]
+          const card = style === 'restaurant' && original.id === 'new' && ack.pending.length ? { ...original, bookings: visibleBookings, count, summary: latest ? { text: `${formatCount(count, '件')}・最新 ${latest.when} ${latest.name}` } : count ? { text: formatCount(count, '件') } : { text: 'なし', empty: true } } : original
+          const showAck = style === 'restaurant' && card.id === 'new' && canAcknowledge && roleKnown
+          return (
+          <DisclosureItem key={card.id} id={`today-check-${card.id}`} title={style === 'restaurant' && card.id === 'new' ? '新着予約（今日）' : card.title}
             summary={card.summary?.text} tone={card.summary?.tone} empty={card.summary?.empty}
             help={card.help ? <HelpTip label={`${card.title}の説明`}>{card.help}</HelpTip> : undefined}
             action={actionOf(card)} open={isOpen(card.id)} onOpenChange={(next) => setOpen(card.id, next)}>
-            {card.bookings ? <BookingRows card={card} /> : <ValueRows card={card} />}
+            {showAck ? <Button variant="text" size="inline" disabled={!roleKnown || ack.busy || !card.bookings?.length} lockedReason={ackLockedReason} onClick={() => { if (canAcknowledge) void ack.acknowledge(card.bookings ?? []) }}>表示中の{formatNumber(card.bookings?.length ?? 0)}件を確認済みにする</Button> : null}
+            {card.bookings ? <BookingRows card={card} showAck={showAck} canWrite={canAcknowledge} roleKnown={roleKnown} lockedReason={ackLockedReason} busy={ack.busy} onAck={ack.acknowledge} /> : <ValueRows card={card} />}
             {extra?.[card.id] ?? null}
           </DisclosureItem>
-        ))}
+        )})}
       </div>
     </Card>
   )
@@ -85,9 +98,9 @@ export function todayCheckBadgeText(card: StyleSideCard): string | null {
 }
 
 /** 新着予約の代表の行（入った新しい順）。名前と人数・予約の経路の札・来店の日時。総数より少なければ残りの件数を添える。 */
-function BookingRows({ card }: { card: StyleSideCard }) {
+function BookingRows({ card, showAck, canWrite, roleKnown, lockedReason, busy, onAck }: { card: StyleSideCard; showAck: boolean; canWrite: boolean; roleKnown: boolean; lockedReason?: string; busy: boolean; onAck: (rows: NonNullable<StyleSideCard['bookings']>) => Promise<void> }) {
   const bookings = card.bookings ?? []
-  if (!bookings.length) return <p className={styles.todayNote}>まだありません</p>
+  if (!bookings.length) return <p className={styles.todayNote}>{card.count ? `ほか ${formatCount(card.count, '件')}は一覧で見られます` : busy ? '確認しています…' : 'まだありません'}</p>
   const rest = (card.count ?? bookings.length) - bookings.length
   return (
     <>
@@ -100,6 +113,7 @@ function BookingRows({ card }: { card: StyleSideCard }) {
               {/* 経路を返さない口（教室の申込など）の予約には札を出さない。「経路不明」を全部の行に並べない。 */}
               {booking.source ? <span className={styles.todayBookingSource}><ReservationSource value={booking.source} label={booking.sourceName} /></span> : null}
               <span className={styles.todayBookingWhen}>{booking.when}</span>
+              {showAck ? <span className={styles.todayBookingAck}><Button variant="text" size="inline" disabled={!roleKnown || busy} lockedReason={lockedReason} aria-label={`${booking.name}を確認済みにする`} onClick={() => { if (canWrite) void onAck([booking]) }}><Check size={14} aria-hidden="true" />確認済み</Button></span> : null}
             </li>
           )
         })}

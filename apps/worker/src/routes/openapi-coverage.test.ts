@@ -7,6 +7,7 @@ import { routeClassification } from '../middleware/feature-enforcement.js';
 import { ALLOWLIST } from './openapi-coverage-allowlist.js';
 import { ONBOARDING_BASELINE } from './openapi-coverage-onboarding-baseline.js';
 import { COUPONS_BASELINE } from './openapi-coverage-coupons-baseline.js';
+import { STYLE_BASELINE } from './openapi-coverage-style-baseline.js';
 
 /**
  * OpenAPI（GET /openapi.json）と実装の同期ゲート。
@@ -144,6 +145,7 @@ const ALLOWLIST_MAX = 769;
  * 後続票で記載を増やしたら、同じ PR でここへ追加する。
  */
 const BASELINE_DOCUMENTED = new Set<string>([
+  ...STYLE_BASELINE,
   ...ONBOARDING_BASELINE,
   ...COUPONS_BASELINE,
   'GET /api/hq/onboarding/pricing',
@@ -237,8 +239,6 @@ const BASELINE_DOCUMENTED = new Set<string>([
   "POST /api/broadcasts/simulation-drafts",
   "POST /api/broadcasts/{id}/simulate-send",
   "POST /api/chats/{id}/ai/typing",
-  "POST /api/dashboard/style/starter-items/{key}/accept-update",
-  "POST /api/dashboard/style/starter-items/ensure",
   "POST /api/delivery-purposes/preview",
   "POST /api/ec/auto-line/cap/unknown/{id}/release",
   "POST /api/ec/auto-line/attribution/simulate",
@@ -350,24 +350,6 @@ const BASELINE_DOCUMENTED = new Set<string>([
   'POST /api/operations/security-alerts/{id}/resolve',
   'POST /api/ops/security-alerts/{id}/acknowledge',
   'POST /api/ops/security-alerts/{id}/resolve',
-  'DELETE /api/dashboard/style/cards',
-  'GET /api/dashboard/style',
-  'GET /api/dashboard/style/analytics',
-  'GET /api/dashboard/style/analytics-settings',
-  'GET /api/dashboard/style/bookings',
-  'GET /api/dashboard/style/bookings/{id}',
-  'GET /api/dashboard/style/classes/{id}',
-  'GET /api/dashboard/style/ec-summary',
-  'GET /api/dashboard/style/members',
-  'GET /api/dashboard/style/menus/{id}',
-  'GET /api/dashboard/style/people',
-  'GET /api/dashboard/style/resources',
-  'GET /api/dashboard/style/schedule',
-  'GET /api/dashboard/style/starter-items',
-  'GET /api/dashboard/style/starter-set',
-  'GET /api/dashboard/style/summary',
-  'GET /api/dashboard/style/template-samples',
-  'GET /api/dashboard/style/warnings',
   'GET /api/hq/style-attention',
   'GET /api/hq/style-starter-sets',
   'GET /api/hq/style-starter-sets/catalog',
@@ -375,25 +357,7 @@ const BASELINE_DOCUMENTED = new Set<string>([
   'GET /api/hq/style-starter-sets/{style}/default',
   'GET /api/hq/style-template-samples',
   'GET /api/liff/booking/style-readiness',
-  'PATCH /api/dashboard/style/bookings/{id}',
-  'PATCH /api/dashboard/style/classes/{id}',
-  'PATCH /api/dashboard/style/event-bookings/{id}',
-  'PATCH /api/dashboard/style/event-waitlist/{id}',
-  'PATCH /api/dashboard/style/events/{id}',
-  'PATCH /api/dashboard/style/meet/{id}',
-  'PATCH /api/dashboard/style/menus/{id}',
-  'PATCH /api/dashboard/style/restaurant-reservations/{id}',
-  'POST /api/dashboard/style/activate',
-  'POST /api/dashboard/style/closures',
-  'POST /api/dashboard/style/closures/confirmation',
-  'POST /api/dashboard/style/closures/confirmed',
-  'POST /api/dashboard/style/results/{id}/audiences',
   'POST /api/liff/booking/page-views',
-  'PUT /api/dashboard/style',
-  'PUT /api/dashboard/style/cards',
-  'PUT /api/dashboard/style/holidays/{date}',
-  'PUT /api/dashboard/style/members/{friendId}',
-  'PUT /api/dashboard/style/targets',
   'PUT /api/hq/style-starter-sets/{style}',
   'GET /api/hq/templates/{id}/distribution-targets',
   'GET /api/hq/templates/resources',

@@ -21,6 +21,8 @@ vi.mock('@/lib/api', async importOriginal => { const actual = await importOrigin
 vi.mock('@/components/dashboard/qr-dialog', () => ({ default: ({ open }: { open: boolean }) => open ? <div role="dialog" aria-label="友だち追加のQRコード" /> : null }))
 
 import StyleDashboard from './style-dashboard'
+import { readStaffIdentity, rememberStaffIdentity } from '@/lib/staff-identity-state'
+import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 import { buildStepsFromApi } from '@/v8/settings/getting-started/steps'
 import { firstRunPopupDismissedKey } from '@/v8/dashboard/first-run-popup'
 
@@ -46,7 +48,7 @@ beforeEach(() => {
   state.summary.mockResolvedValue({ data: snapshot })
   state.schedule.mockResolvedValue({ success: true, data: schedule })
 })
-afterEach(() => { cleanup(); localStorage.clear() })
+afterEach(() => { cleanup(); localStorage.clear(); verifiedStaffRole(null) })
 
 it('上の段を軽くするため読み直しは文字の押し口にする', async () => {
   render(<StyleDashboard style="restaurant" />)
@@ -286,4 +288,24 @@ it.each(['bookings', 'people'])('飲食の %s タブは開く先を示し、空�
   expect(screen.getByText(`確認と操作は［${label}を開く］から行えます。`)).toBeTruthy()
   expect(document.body.textContent).not.toContain('条件を変えるか、新しく作成してください。')
   expect(document.body.textContent).not.toContain('今の画面で見られます')
+})
+
+it.each([
+  ['ホーム閲覧＋予約編集', ['/restaurant-test/reservations'], ['/'], true],
+  ['予約編集だけ', ['/restaurant-test/reservations'], [], true],
+  ['ホーム編集だけ', ['/'], [], false],
+  ['権限なし', [], [], false],
+  ['予約は閲覧のみ', [], ['/restaurant-test/reservations'], false],
+] as const)('%sの担当者の確認ボタンを予約編集の鍵で出し分ける', async (_label, keys, viewKeys, allowed) => {
+  state.role = verifiedStaffRole('staff')!
+  rememberStaffIdentity({ ...readStaffIdentity()!, permissionKeys: [...keys], permissionViewKeys: [...viewKeys] })
+  state.summary.mockResolvedValue({ data: { ...snapshot, unconfirmedNewBookingsCount: 12, newBookings: [{ id: 'new-booking', storeId: 'store-a', name: '見本 予約', partySize: 2, source: 'phone', status: 'confirmed', kind: 'restaurant', startsAt: snapshot.from, requestedAt: snapshot.from, endsAt: snapshot.to }] } })
+  render(<StyleDashboard style="restaurant" />)
+  await screen.findByRole('button', { name: '新着予約（今日）' })
+  const panel = screen.getByRole('region', { name: '今日の確認' })
+  await waitFor(() => expect(panel.textContent).toContain('見本 予約'))
+  if (allowed) {
+    expect(within(panel).getByRole('button', { name: '表示中の1件を確認済みにする' }).getAttribute('aria-disabled')).not.toBe('true')
+    expect(within(panel).getByRole('button', { name: '見本 予約さまを確認済みにする' })).toBeTruthy()
+  } else expect(within(panel).queryByRole('button', { name: /確認済み/ })).toBeNull()
 })

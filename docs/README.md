@@ -514,6 +514,9 @@
 
 ## 反映履歴
 
+- [新着予約を確認済みにする操作](release-log/unreleased/217-kenta-today-card-ack-buttons.md) — 反映履歴。
+
+- [飲食店の新着予約の確認](release-log/unreleased/214-kenta-new-booking-ack.md) — 反映履歴。
 - [写真の受付・公開経路の一時停止の反映履歴](release-log/unreleased/348-kenta-photo-interim-stop.md)
 
 - [画面の内部説明と確認項目の整理（第1束）の反映履歴](release-log/unreleased/335-kenta-q04-v8-a.md)
