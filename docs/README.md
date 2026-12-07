@@ -1633,6 +1633,7 @@
 - [受信箱の右の欄の配置と文字の統一の反映履歴](release-log/unreleased/347-kenta-inbox-panel-align.md) — 反映履歴、確認 2026-12-04。
 - [バナー生成の月間上限をLINEアカウント数で決める変更の反映履歴](release-log/unreleased/367-claude-banner-monthly-limit.md) — 反映履歴、確認 2026-12-07。
 - [バナー生成の「アカウントへ配る」を画面と確かめの窓に変える変更の反映履歴](release-log/unreleased/368-claude-banner-distribute-page.md) — 反映履歴、確認 2026-12-07。
+- [バナー生成の配る画面の表の列幅と枚数表示の直しの反映履歴](release-log/unreleased/369-claude-banner-distribute-polish.md) — 反映履歴、確認 2026-12-07。
 - [左メニューの友だち追加URL・デリバリー受注・運用状態の整理の反映履歴](release-log/unreleased/362-claude-sidebar-friend-url-ops.md) — 反映履歴、確認 2026-12-06。
 - [統合前の検査の切り替えの準備と毎晩の見張りの直しの反映履歴](release-log/unreleased/352-kenta-ci-split.md) — 反映履歴、確認 2026-12-05。
 - [回答フォームで予約の行き先を分ける設定の反映履歴](release-log/unreleased/358-kenta-form-routing-rebuild.md) — 反映履歴、確認 2026-12-06。
