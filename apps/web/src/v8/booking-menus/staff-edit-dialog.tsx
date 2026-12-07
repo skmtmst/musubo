@@ -45,7 +45,7 @@ export function StaffEditModal({
   const busySave = saving
   const [err, setErr] = useState<string | null>(null)
   // 保存の途中で窓だけ消えないよう、送信中はEscapeを止める。
-  // N-411 本人勤務: 予約スタッフをログインユーザーへ紐づけるための一覧。
+  // 本人勤務機能のため、予約スタッフをログインユーザーへ紐づける一覧を保持する。
   const [members, setMembers] = useState<StaffMember[]>([])
   const [membersStatus, setMembersStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [membersAttempt, setMembersAttempt] = useState(0)
@@ -186,8 +186,8 @@ export function StaffEditModal({
                 ...members.map((m) => ({ ...entityOptionMetadata(m), value: m.id, label: `${m.name}${m.email ? `（${m.email}）` : ''}` })),
               ]}
             /></SaveErrorField>
-            {membersStatus === 'loading' ? <p role="status">ログインユーザーを読み込んでいます。</p> : null}
-            {membersStatus === 'error' ? <><p role="status">ログインユーザーを読み込めませんでした。ほかの項目は編集できます。</p><Button type="button" variant="secondary" onClick={() => setMembersAttempt(value => value + 1)}>ログインユーザーを読み直す</Button></> : null}
+            {membersStatus === 'loading' ? <p className="text-caption" role="status">ログインユーザーを読み込んでいます。</p> : null}
+            {membersStatus === 'error' ? <><p className="text-caption" role="status">ログインユーザーを読み込めませんでした。ほかの項目は編集できます。</p><Button type="button" variant="secondary" onClick={() => setMembersAttempt(value => value + 1)}>ログインユーザーを読み直す</Button></> : null}
           </Field>
           {err && <p className="text-xs text-danger">{err}</p>}
         </div>

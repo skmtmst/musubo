@@ -1,7 +1,6 @@
 /*
- * src/v8/rich-menus/delete-impact.ts の試験。元の app/rich-menus/delete-impact.test.ts と同じ中身
- * （2026-10-06 に写した。元の試験は切り替えの日まで残す）。切り替えの日に 管理画面 の試験を消しても、
- * この計算の見張りが残るようにする。中身を変えるときは両方を直す。
+ * src/v8/rich-menus/delete-impact.ts の試験。app/rich-menus/delete-impact.test.ts と同じ計算仕様を検証する。
+ * 管理画面側の試験を整理したあとも計算の監視が残るように置く。中身を変えるときは両方を揃える。
  */
 import { describe, expect, it } from 'vitest'
 import {
@@ -83,7 +82,7 @@ describe('消せない理由', () => {
     expect(recommendedActionText('delete')).toBe('消せます。')
   })
 
-  it('知らない種が増えても文言を空白にしない(#502中)', () => {
+  it('知らない種が増えても文言を空白にしない', () => {
     // サーバが新しいブロック種を増やすと、旧画面の文言が undefined になる。
     const texts = blockerTexts(['published', 'future_new_kind' as never])
     expect(texts[0]).toContain('先に取り下げてください')

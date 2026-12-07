@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { confirmConnectionInput } from '@/test-utils/line-connection-input'
 import { precheckChoice } from '@/test-utils/precheck-choice'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -65,12 +66,7 @@ beforeEach(() => {
 const fill = (id: string, value: string) => fireEvent.change(document.getElementById(id)!, { target: { value } })
 const next = () => fireEvent.click(screen.getByRole('button', { name: 'LINE接続へ進む' }))
 /** ②の中だけ進むボタンの名前が違う（v07 Fqy29）。 */
-const nextStep = () => {
-  fireEvent.click(screen.getByRole('button', { name: '次のステップへ' }))
-  if (screen.queryAllByText(/正しければ「次のステップへ」をもう一度押して進めます。/).length) {
-    fireEvent.click(screen.getByRole('button', { name: '次のステップへ' }))
-  }
-}
+const nextStep = confirmConnectionInput
 const ack = (name: string) => fireEvent.click(screen.getByRole('checkbox', { name }))
 const pick = (name: string) => fireEvent.click(screen.getByRole('radio', { name }))
 
@@ -97,26 +93,26 @@ function enterCheckStep() {
   nextStep()
   fill('v8-provider-id', '2005648758')
   nextStep()
-  ack('Webhook URL を貼り付けて「更新」を押した')
-  ack('Webhookの利用をONにした')
-  ack('Webhookの再送をONにした')
-  ack('エラーの統計情報をONにした')
+  ack('URLを貼り付けて「更新」を押した')
+  ack('「Webhookの利用」をONにした')
+  ack('「Webhookの再送」をONにした')
+  ack('「エラーの統計情報」をONにした')
   nextStep()
   fill('v8-login-channel-id', '2007123456')
   fill('v8-login-channel-secret', 'synthetic-login-secret')
-  ack('友だち追加オプションで、この公式アカウントをリンクした')
-  ack('チャネルを「開発中」から「公開済み」にした')
+  ack('このLINE公式アカウントをリンクした')
+  ack('チャネルを「公開済み」にした')
   nextStep()
 }
 
 async function enterSaveStep() {
   enterCheckStep()
   fireEvent.click(screen.getByRole('button', { name: '接続を確かめる' }))
-  await waitFor(() => expect(screen.getByRole('button', { name: '登録する' })).toBeTruthy(), { timeout: 5000 })
+  await waitFor(() => expect(screen.getByRole('button', { name: 'このアカウントを登録する' })).toBeTruthy(), { timeout: 5000 })
 }
 
 async function save() {
-  fireEvent.click(screen.getByRole('button', { name: '登録する' }))
+  fireEvent.click(screen.getByRole('button', { name: 'このアカウントを登録する' }))
 }
 
 describe('R523 保存の応答消失と重複（本物のReact）', () => {
@@ -140,12 +136,13 @@ describe('R523 保存の応答消失と重複（本物のReact）', () => {
       expect(calls.get).not.toHaveBeenCalled()
 
       await act(async () => waiting.resolve({ success: true, data: { status: 'waiting', receivedAt: null } }))
-      expect(screen.getByRole('heading', { name: '友だち追加できるか確かめます' })).toBeTruthy()
-      expect(screen.getByText('接続を待っています…')).toBeTruthy()
+      expect(screen.getByRole('heading', { name: 'スマホで友だち追加してください' })).toBeTruthy()
+      expect(screen.getByText('受信を待っています')).toBeTruthy()
       expect(screen.queryByRole('dialog', { name: '使い方のスタイルを選ぶ' })).toBeNull()
       expect(calls.get).toHaveBeenCalledExactlyOnceWith('acc-resume')
 
       await act(async () => vi.advanceTimersByTimeAsync(5000))
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: '使い方へ進む' })) })
       expect(screen.getByRole('dialog', { name: '使い方のスタイルを選ぶ' })).toBeTruthy()
       expect(calls.registrationReceipt.mock.calls).toEqual([['acc-resume'], ['acc-resume']])
       expect(calls.styleGet).toHaveBeenCalledExactlyOnceWith('acc-resume', true)
@@ -167,7 +164,7 @@ describe('R523 保存の応答消失と重複（本物のReact）', () => {
 
     await screen.findByText('保存は終わっている可能性があります。登録済みのアカウントを開いて確認してください。')
     expect(screen.queryByText(/DBには保存していません/)).toBeNull()
-    const back = screen.getByRole('link', { name: '登録したアカウントを見る' })
+    const back = screen.getByRole('link', { name: '登録済みのアカウントを開く' })
     expect(back.getAttribute('href')).toBe('/accounts/detail?id=acc-9')
     expect(calls.registrationResume).toHaveBeenCalledExactlyOnceWith('123456789')
     expect(calls.registrationReceipt).not.toHaveBeenCalled()
@@ -185,7 +182,7 @@ describe('R523 保存の応答消失と重複（本物のReact）', () => {
     await save()
 
     await screen.findByText('このチャネルIDは登録済みです。登録済みのアカウントを開いて確認してください。')
-    expect(screen.getByRole('link', { name: '登録したアカウントを見る' }).getAttribute('href')).toBe('/accounts/detail?id=acc-9')
+    expect(screen.getByRole('link', { name: '登録済みのアカウントを開く' }).getAttribute('href')).toBe('/accounts/detail?id=acc-9')
     expect(calls.registrationResume).toHaveBeenCalledExactlyOnceWith('123456789')
     expect(calls.registrationReceipt).not.toHaveBeenCalled()
   })
@@ -206,7 +203,7 @@ describe('R523 保存の応答消失と重複（本物のReact）', () => {
 
 describe('接続確認の失敗後も入力と権限の案内を保つ', () => {
   it.each([
-    [403, 'この操作の権限がありません。オーナーか管理者に頼んでください。'],
+    [403, 'この操作の権限がありません。権限や対象範囲を確認してください。'],
     [429, '混み合っています。60秒ほど待ってから、もう一度お試しください。'],
   ])('%iでは原因を案内し、登録せず入力を残す', async (status, message) => {
     enterCheckStep()
@@ -215,15 +212,24 @@ describe('接続確認の失敗後も入力と権限の案内を保つ', () => {
     await screen.findByText(message)
     expect(calls.connectCheck).toHaveBeenCalledOnce()
     expect(calls.connect).not.toHaveBeenCalled()
-    expect(screen.queryByRole('button', { name: '登録する' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'このアカウントを登録する' })).toBeNull()
     expect(screen.getByRole('button', { name: 'もう一度確かめる' })).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'LINEログインへ戻る' }))
+    fireEvent.click(screen.getByRole('button', { name: '戻る' }))
     expect((document.getElementById('v8-login-channel-id') as HTMLInputElement).value).toBe('2007123456')
     expect((document.getElementById('v8-login-channel-secret') as HTMLInputElement).value).toBe('synthetic-login-secret')
-    fireEvent.click(screen.getByRole('button', { name: 'Webhook の設定へ戻る' }))
-    fireEvent.click(screen.getByRole('button', { name: 'プロバイダーIDへ戻る' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Messaging API へ戻る' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Webhookの設定を変更する' }))
+    fireEvent.click(screen.getByRole('button', { name: 'プロバイダーIDを変更する' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Messaging APIを変更する' }))
     expect((document.getElementById('v8-channel-id') as HTMLInputElement).value).toBe('123456789')
     expect((document.getElementById('v8-channel-secret') as HTMLInputElement).value).toBe('synthetic-secret')
+  })
+
+  it('403 以外の通信失敗では、結果を確認できなかった案内と最新一覧の確認を保つ', async () => {
+    enterCheckStep()
+    calls.connectCheck.mockRejectedValue(new TypeError('Failed to fetch'))
+    fireEvent.click(screen.getByRole('button', { name: '接続を確かめる' }))
+    await screen.findByText('通信に失敗したため接続の確認結果を確認できませんでした。最新の一覧を確かめてから、もう一度お試しください。')
+    expect(calls.connectCheck).toHaveBeenCalledOnce()
+    expect(calls.connect).not.toHaveBeenCalled()
   })
 })

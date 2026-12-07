@@ -44,7 +44,7 @@ import Notice from '@/components/shared/notice'
 
 type Attachment = { name: string; mimeType: string; data: string; size: number; previewUrl: string }
 
-/** 状態の札の横の一言（メールが無い人にメール到着を言わない：R609）。 */
+/** 状態の札の横の一言（メールアドレスが無い人にメール到着と案内しないため hasEmail で出し分ける）。 */
 function statusNote(status: HqSupportRequest['status'], hasEmail: boolean): string {
   if (status === 'open') return hasEmail ? '運営が確認しています。返事は登録メールにも届きます' : '運営が確認しています。返事はこの画面に届きます'
   if (status === 'answered') return hasEmail ? '運営から返事が届いています。登録メールにも同じ内容が届きます' : '運営から返事が届いています'
@@ -62,8 +62,8 @@ function sentNotice(hasEmail: boolean): string {
 }
 
 /*
- * WEB212：同じ画面のまま別の問い合わせ（?id=）へ移ったら、画面を作り直す。
- * 初めに1回だけ URL を読むと、前の問い合わせ・入力が残り、前の id へ送ってしまう。
+ * 同じ画面のまま別の問い合わせ（?id=）へ遷移したときに、前回の問い合わせ内容や入力が残って
+ * 誤った id へ送信されるのを防ぐため key で内部コンポーネントを再マウントする。
  */
 export default function HqSupportDetailV8() {
   return (
@@ -81,7 +81,7 @@ function HqSupportDetailByQuery() {
 function HqSupportDetailInner({ queryId }: { queryId: string | null }) {
   const settingsNav = useHqSettingsFolderNav('contact')
   const uid = useId()
-  /* U099: `undefined` はまだ URL を読んでいない、`null` は URL に id が無い。 */
+  /* `undefined` は URL 未読込、`null` は URL に id 指定なしを表す。 */
   const [id, setId] = useState<string | null | undefined>(undefined)
   const [detail, setDetail] = useState<HqSupportDetail | null>(null)
   const [loadError, setLoadError] = useState('')
@@ -352,7 +352,7 @@ function HqSupportDetailInner({ queryId }: { queryId: string | null }) {
                 <Button onClick={() => void loadAux()} disabled={auxLoading} busy={auxLoading} busyLabel="読み込み中…">もう一度読み込む</Button>
               </div>
             ) : Array.isArray(history) && history.length === 0 ? (
-              <p>まだ問い合わせはありません。</p>
+              <p className="text-body">まだ問い合わせはありません。</p>
             ) : null}
           </CreateSummaryCard>
         </aside> : null}

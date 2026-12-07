@@ -109,6 +109,7 @@ interface ReminderRow {
   followupManagement?:import('@line-crm/shared').RestaurantFollowupManagement
   id: string
   lineAccountId?: string | null
+  lineAccount?: { id: string; name: string | null } | null
   name: string
   description: string | null
   isActive: boolean
@@ -131,6 +132,12 @@ interface ReminderRow {
   baseDateSummary?: string | null
   createdAt: string
   updatedAt: string
+}
+
+function accountTarget(row: Pick<ReminderRow, 'lineAccount' | 'lineAccountId'> | null | undefined) {
+  if (row?.lineAccount === null) return { id: '', name: '所属なし' }
+  if (row?.lineAccount) return { id: row.lineAccount.id, name: row.lineAccount.name?.trim() || '不明' }
+  return { id: row?.lineAccountId ?? '', name: row?.lineAccountId ? undefined : '不明' }
 }
 
 type StatusKey = 'draft' | 'stopped' | 'active'
@@ -680,7 +687,7 @@ export default function RemindersListV8() {
   /*
    * 動かせるのは「自分で並べた順」で、絞り込みが無く、全件が500件以内のときだけ
    * （リッチメニュー・自動応答と同じ決まり）。保存は渡した行に 0 からの番号を振り直すため、
-   * 別の順・一部の行のまま保存すると、読み直したときに並べた順が崩れる。全順位を読んで送り、ページ外の位置を保つ。
+   * 別の順・一部の行のまま保存すると、再読み込みしたときに並べた順が崩れる。全順位を読んで送り、ページ外の位置を保つ。
    */
   const reorderDisabledReason = reorderBusy ? '並び順を保存しています' : !canEdit
     ? '閲覧のみのため並び替えできません'
@@ -790,8 +797,8 @@ export default function RemindersListV8() {
       { id: 'detail', label: "リマインダの詳細を見る", icon: <ArrowRight size={16} aria-hidden="true" />, onSelect: () => goDetail(detailHref(row.id)) },
       /*
        * 詳細のタブは ?tab=（registrants・schedule・runs）で開く（src/v8/reminders/BEHAVIOR.md）。
-       * 前は tab を付けず・status=planned だけで、どれを押しても概要が開いていた（監査 WEB-013）。
-       * status=planned は 管理画面 の詳細（実行結果の画面）が読む名前なので残す。
+       * tab を付けないと概要タブが開いてしまうため、各メニューで対応する tab を明示する。
+       * status=planned は管理画面の詳細（実行結果の画面）が読むクエリ名なので併せて残す。
        */
       { id: 'registrants', label: '登録者を管理', icon: <Users size={16} aria-hidden="true" />, onSelect: () => goDetail(`${detailHref(row.id)}&tab=registrants`) },
       { id: 'planned', label: '配信予定を見る', icon: <CalendarClock size={16} aria-hidden="true" />, onSelect: () => goDetail(`${detailHref(row.id)}&tab=schedule&status=planned`) },
@@ -859,7 +866,7 @@ export default function RemindersListV8() {
         onSelect: () => requestDelete(row),
       },
     ]
-    // 閲覧のみには押せない項目を置かない（2026-10-06 オーナー決定）。見る項目だけ残す。
+    // 閲覧のみ権限には押せない項目を置かず、参照できる項目だけ残す。
     return canEdit ? items : items.filter((item) => VIEW_ONLY_MENU_IDS.has(item.id))
   }
 
@@ -1131,7 +1138,7 @@ export default function RemindersListV8() {
               variant="secondary"
               disabled={stoppableIds.length === 0}
               title={stoppableIds.length === 0 ? '有効なリマインダが選ばれていません' : undefined}
-              onClick={() => { setBulkPauseAccountId(selectedAccountId); setBulkPauseGeneration(pauseContext.current.generation); setBulkPauseAccounts([...new Set(selectedRows.filter(row => stoppableIds.includes(row.id)).map(row => row.lineAccountId ?? ''))].map(id => ({ id, name: id ? undefined : '不明' }))); setBulkPauseIds(stoppableIds) }}
+              onClick={() => { setBulkPauseAccountId(selectedAccountId); setBulkPauseGeneration(pauseContext.current.generation); setBulkPauseAccounts(Array.from(new Map(selectedRows.filter(row => stoppableIds.includes(row.id)).map(row => { const target = accountTarget(row); return [`${target.id}:${target.name}`, target] })).values())); setBulkPauseIds(stoppableIds) }}
             >
               <Square size={16} aria-hidden="true" style={{ marginRight: 4, verticalAlign: -1 }} />
               止める
@@ -1224,7 +1231,7 @@ export default function RemindersListV8() {
           pauseRef.current = null; setPauseTarget(null)
               }}
       >
-        <OperationTargetSummary accounts={[{ id: pauseTarget?.lineAccountId ?? '', name: pauseTarget?.lineAccountId ? undefined : '不明' }]} externalTarget={{ label: '対象件数', name: '1件' }} />
+        <OperationTargetSummary accounts={[accountTarget(pauseTarget)]} externalTarget={{ label: '対象件数', name: '1件' }} />
         {pauseTarget && (
           <Notice tone="warn" icon={<TriangleAlert size={16} aria-hidden="true" />}>
             {pauseTarget.plannedDeliveries != null && pauseTarget.plannedDeliveries > 0
@@ -1251,7 +1258,7 @@ export default function RemindersListV8() {
           setDeleteError('')
         }}
         destructive={(
-          <Button variant="danger" widthReserve="idle" onClick={() => void runDelete()} disabled={deleting || !deleteStillListed} busy={deleting} busyLabel="削除しています…">
+          <Button variant="danger" widthReserve="idle" onClick={() => runDelete()} disabled={deleting || !deleteStillListed} busy={deleting} busyLabel="削除しています…">
             削除する
           </Button>
         )}
@@ -1281,7 +1288,7 @@ export default function RemindersListV8() {
             ) : null}
           </>
         )}
-      ><OperationTargetSummary accounts={[{ id: deleteTarget?.lineAccountId ?? '', name: deleteTarget?.lineAccountId ? undefined : '不明' }]} /></SheetDialog>
+      ><OperationTargetSummary accounts={[accountTarget(deleteTarget)]} /></SheetDialog>
 
       {/* 複製の窓。下書きとして写し、確認してから有効にする。 */}
       <></>
@@ -1344,7 +1351,7 @@ export default function RemindersListV8() {
             <Notice tone="danger" className={styles.folderNoteNoticePlacement} action={<>
               <Button variant="text" size="inline" data-notice-inline-action
                 type="button"
-                onClick={() => void loadFolders()}
+                onClick={() => loadFolders()}
               >
                 もう一度
               </Button>

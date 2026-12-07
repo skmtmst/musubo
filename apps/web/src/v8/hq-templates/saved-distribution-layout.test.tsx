@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 /*
- * 10-09 オーナー指摘：保存後の「アカウントに配りますか？」で、配るもの（タグの札）が一覧の枠の下にかぶっていた。
- * 配るものは下の帯（選んだ数の横）に置き、一覧の中・外へ負の余白や絶対位置で重ねない。
- * 幅（1152・1440）に依らず重ならないよう、置き場所と CSS の両方を見張る。
+ * 保存後の「アカウントに配りますか？」ダイアログのレイアウト検証。
+ * 配布対象タグは下の帯（選択件数の横）に配置し、一覧枠へ負の余白や絶対位置で重ねない。
+ * 幅（1152・1440）に依らず重ならないよう、配置場所と CSS の両方を検証する。
  */
 
 import { readFileSync } from 'node:fs'
@@ -45,6 +45,17 @@ describe('保存後に配る窓の配るもの（タグの札）', () => {
       expect(screen.getAllByText('未配布').length).toBe(2)
     })
   }
+
+  it('対象確認に左右の余白を持ち、アカウント一覧が窓の幅いっぱいに広がる', () => {
+    render(<SavedDistributionDialog {...props} />)
+    const content = document.querySelector('[data-dialog-content]')
+    expect(content?.getAttribute('data-content-layout')).toBe('form')
+    const summary = document.querySelector('[data-distribution-summary]')
+    expect(summary).toBeTruthy()
+    expect(summary?.textContent).toContain('対象アカウント数')
+    expect(summary?.textContent).toContain('環境')
+    expect(summary?.closest('[data-dialog-content]')?.getAttribute('data-content-layout')).toBe('form')
+  })
 
   it('窓・選ぶ部分の CSS に負の余白・絶対位置を置かない', () => {
     for (const file of ['saved-distribution-dialog.module.css', '../../components/shared/entity-picker.module.css']) {

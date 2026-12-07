@@ -63,6 +63,37 @@ describe('InboxEmptyGuide', () => {
     expect(screen.getByText('未対応 1 件・期限超過 0 件')).not.toBeNull()
     expect(screen.queryByRole('button', { name: 'いちばん古い会話を開く' })).toBeNull()
   })
+
+  test('期限なしの一覧でLINEだけに続きがある時は「さらに読み込む」を案内する', () => {
+    render(<InboxEmptyGuide {...base} slaEnabled={false} unread={3} overdue={1} hasMoreChats />)
+    const text = screen.getByText(/未対応 3 件・1時間以上待ち 1 件/).textContent ?? ''
+    expect(text).toContain('読み込み済みの会話の中でいちばん古い未返信を開きます。さらに古い未返信は左の一覧で「さらに読み込む」から確認できます。')
+    expect(text).not.toContain('メールの続きを読み込む')
+    expect(screen.getByRole('button', { name: 'いちばん古い会話を開く' })).not.toBeNull()
+  })
+
+  test('期限なしの一覧でメールだけに続きがある時は「メールの続きを読み込む」を案内する', () => {
+    const view = render(<InboxEmptyGuide {...base} slaEnabled={false} unread={3} overdue={1} hasMoreEmails />)
+    const withTarget = screen.getByText(/未対応 3 件・1時間以上待ち 1 件/).textContent ?? ''
+    expect(withTarget).toContain('読み込み済みの会話の中でいちばん古い未返信を開きます。さらに古い未返信は左の一覧で「メールの続きを読み込む」から確認できます。')
+    expect(withTarget).not.toContain('「さらに読み込む」')
+
+    view.rerender(<InboxEmptyGuide {...base} slaEnabled={false} chats={[]} unread={3} overdue={0} hasMoreEmails />)
+    const withoutTarget = screen.getByText(/読み込み済みの会話に未返信がありません/).textContent ?? ''
+    expect(withoutTarget).toContain('左の一覧で「メールの続きを読み込む」を押して確認してください。')
+    expect(withoutTarget).not.toContain('「さらに読み込む」')
+    expect(screen.queryByRole('button', { name: 'いちばん古い会話を開く' })).toBeNull()
+  })
+
+  test('期限なしの一覧でLINEとメールの両方に続きがある時は両方のボタン名を案内する', () => {
+    const view = render(<InboxEmptyGuide {...base} slaEnabled={false} unread={3} overdue={1} hasMoreChats hasMoreEmails />)
+    const withTarget = screen.getByText(/未対応 3 件・1時間以上待ち 1 件/).textContent ?? ''
+    expect(withTarget).toContain('左の一覧で「さらに読み込む」や「メールの続きを読み込む」から確認できます。')
+
+    view.rerender(<InboxEmptyGuide {...base} slaEnabled={false} chats={[]} unread={3} overdue={0} hasMoreChats hasMoreEmails />)
+    const withoutTarget = screen.getByText(/読み込み済みの会話に未返信がありません/).textContent ?? ''
+    expect(withoutTarget).toContain('左の一覧で「さらに読み込む」や「メールの続きを読み込む」を押して確認してください。')
+  })
 })
 
 describe('InboxChannelSetupGuide', () => {

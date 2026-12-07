@@ -5,12 +5,12 @@ import { parseActions } from '../features/automations/automation-plan/index.js';
 import { parseBroadcastMessageParts } from '../features/broadcasts/broadcast-message-set/index.js';
 
 /** かんたんな1回の送信に戻せない構成は、消さずに詳細画面へ案内する。 */
-export function reminderFollowupEditorContent(version:ReminderVersionRow,trigger:RestaurantFollowupTrigger,anniversaryFieldId?:string):RestaurantFollowupEditorContent|null{
+export function reminderFollowupEditorContent(version:ReminderVersionRow,trigger:RestaurantFollowupTrigger,dateFieldIds:readonly string[]=[]):RestaurantFollowupEditorContent|null{
  try{
   const settings=parseReminderVersionSettings(version);
   const anniversary=trigger==='anniversary_before';
   if(settings.triggerType!==(anniversary?'friend_field':'manual')||!!settings.repeatYearly!==anniversary||settings.leapYearPolicy!=='feb28'
-   ||(settings.triggerFieldId??null)!==(anniversary?anniversaryFieldId??null:null)||anniversary&&!anniversaryFieldId
+   ||(anniversary?!settings.triggerFieldId||!dateFieldIds.includes(settings.triggerFieldId):settings.triggerFieldId!=null)
    ||settings.triggerEventId!=null||settings.triggerOffsetMinutes!=null||settings.sendAtTime!=null||settings.targetTagId!=null||settings.targetCondition!=null
    ||settings.description!=null||settings.folderId!=null
    ||settings.stopConditions?.bookingCancelled!==true||settings.stopConditions?.friendBlocked!==true

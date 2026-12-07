@@ -1,6 +1,6 @@
 /*
- * スタイルを選ぶ画面（共通節 S）。見本の枠の大きさはプレイヤーが持つ（並べた時は最小版・全部版とも同じ高さ、
- * 狭い時は縦に積む）。枠で縦横比を決めて切ると、積んだ時に中が欠けるため。
+ * スタイルを選ぶ画面（共通節 S）。広い幅（1100px 以上）では「できること」とデモ動画を左右に並べて動画を大きく見せ、
+ * 狭い幅（1100px 未満）では縦に積む。
  */
 .root {
   --sc-check: 14px;
@@ -40,19 +40,55 @@
   white-space: nowrap;
 }
 
-.optionCheck,
 .canIcon {
+  width: var(--sc-check);
+  height: var(--sc-check);
+  flex: none;
+  margin-top: calc((var(--sc-caption-lh) - var(--sc-check)) / 2);
+  color: var(--color-accent-deep);
+}
+
+.optionCheck {
   width: var(--sc-check);
   height: var(--sc-check);
   flex: none;
   color: var(--color-accent-deep);
 }
 
+.showcase {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas:
+    'can'
+    'frame'
+    'actions';
+  gap: var(--polish-space-card);
+  min-width: 0;
+}
+
 .can {
+  grid-area: can;
   display: flex;
   min-width: 0;
   flex-direction: column;
   gap: var(--polish-space-row);
+}
+
+.actions {
+  grid-area: actions;
+  min-width: 0;
+}
+
+@media (min-width: 1100px) {
+  .showcase {
+    grid-template-columns: var(--tpl-style-choice-can-width) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas:
+      'can frame'
+      'actions frame';
+    align-items: start;
+    --tpl-style-choice-video-max-h: var(--tpl-style-choice-video-max-h-wide);
+  }
 }
 
 .canHead {
@@ -82,7 +118,7 @@
 
 .canItem {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--polish-space-row);
   color: var(--color-ink-secondary);
   font-size: var(--text-caption);
@@ -90,6 +126,7 @@
 }
 
 .frame {
+  grid-area: frame;
   width: 100%;
   min-width: 0;
 }

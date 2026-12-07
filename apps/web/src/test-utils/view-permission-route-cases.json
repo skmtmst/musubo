@@ -45,6 +45,8 @@
   {"route":"/conversions/edit","boundary":null,"expected":{"staff-none":false,"staff-view":true,"staff-edit":true,"viewer-staff":true,"viewer-owner":true,"owner":true,"admin":true}},
   {"route":"/conversions/new","boundary":null,"expected":{"staff-none":false,"staff-view":false,"staff-edit":true,"viewer-staff":false,"viewer-owner":false,"owner":true,"admin":true}},
   {"route":"/conversions","boundary":null,"expected":{"staff-none":false,"staff-view":true,"staff-edit":true,"viewer-staff":true,"viewer-owner":true,"owner":true,"admin":true}},
+  {"route":"/coupons/edit","boundary":null,"expected":{"staff-none":false,"staff-view":true,"staff-edit":true,"viewer-staff":true,"viewer-owner":true,"owner":true,"admin":true}},
+  {"route":"/coupons","boundary":null,"expected":{"staff-none":false,"staff-view":true,"staff-edit":true,"viewer-staff":true,"viewer-owner":true,"owner":true,"admin":true}},
   {"route":"/duplicates","boundary":null,"expected":{"staff-none":true,"staff-view":true,"staff-edit":true,"viewer-staff":true,"viewer-owner":true,"owner":true,"admin":true}},
   {"route":"/ec-commerce/identity-candidates","boundary":null,"expected":{"staff-none":false,"staff-view":true,"staff-edit":true,"viewer-staff":true,"viewer-owner":true,"owner":true,"admin":true}},
   {"route":"/ec-commerce","boundary":null,"expected":{"staff-none":false,"staff-view":true,"staff-edit":true,"viewer-staff":true,"viewer-owner":true,"owner":true,"admin":true}},

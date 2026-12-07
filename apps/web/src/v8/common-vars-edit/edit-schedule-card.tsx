@@ -14,6 +14,7 @@ type RenderScheduleCardContext = {
   item: CommonVarDetail | null
   loadSchedules: (varId: string, accountId: string) => Promise<void>
   removeSchedule: (scheduleId: string) => Promise<void>
+  removingScheduleIds?: string[]
   schedules: CommonVarSchedule[]
   schedulesError: boolean
   selectedAccountId: string | null
@@ -23,7 +24,7 @@ type RenderScheduleCardContext = {
   value: string
 }
 
-export function renderScheduleCard({ canWrite, item, loadSchedules, removeSchedule, schedules, schedulesError, selectedAccountId, setClearSchedulesError, setClearSchedulesOpen, setDraft, value }: RenderScheduleCardContext) {
+export function renderScheduleCard({ canWrite, item, loadSchedules, removeSchedule, removingScheduleIds = [], schedules, schedulesError, selectedAccountId, setClearSchedulesError, setClearSchedulesOpen, setDraft, value }: RenderScheduleCardContext) {
   return (item ? (
     <section className={styles.schedCard} aria-labelledby="cv-edit-schedule-heading">
       <h2 id="cv-edit-schedule-heading" className={styles.schedTitle}>決めた日に変える</h2>
@@ -49,7 +50,7 @@ export function renderScheduleCard({ canWrite, item, loadSchedules, removeSchedu
                   <dt>{`${scheduleStamp(schedule.effectiveFrom)} から`}</dt>
                   <dd title={schedule.value || '（空）'}>{schedule.value || '（空）'}</dd>
                   {canWrite && schedules.length > 1 ? (
-                    <button type="button" className={styles.kvRemove} onClick={() => void removeSchedule(schedule.id)} aria-label={`${scheduleStamp(schedule.effectiveFrom)} からの予定を消す`}>
+                    <button type="button" className={styles.kvRemove} disabled={removingScheduleIds.includes(schedule.id)} onClick={() => void removeSchedule(schedule.id)} aria-label={`${scheduleStamp(schedule.effectiveFrom)} からの予定を消す`}>
                       <X size={16} aria-hidden="true" />
                     </button>
                   ) : null}

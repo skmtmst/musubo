@@ -3,6 +3,7 @@ import { DetailContent, DetailField } from '@/components/shared/detail-content'
 import ListDateTime from '@/components/shared/list-date-time'
 import { canChangeBroadcastNow, canEditBroadcastNow, canManageBroadcastListNow, captureBroadcastWriteAccess, isFromHeadquarters, useBroadcastEditAccess, useBroadcastManagementAccess } from './write-access'
 import DetailPanel, { useDetailPanelUrl } from '@/components/shared/detail-panel';
+import MessagePhonePreview from '@/components/shared/message-phone-preview';
 import { canManageRole, useStaffRole } from '@/lib/staff-role';
 import { ListToolbarFrame, ListToolbarRow, ListToolbarSearchSlot, ListToolbarSort, ListToolbarEnd, ListToolbarOptional } from '@/components/shared/list-toolbar';
 import { RowNameLink } from '@/components/shared/table';
@@ -72,11 +73,8 @@ import Notice from '@/components/shared/notice'
 import { TextField as SharedTextField } from '@/components/shared/text-field'
 
 /*
- * ★V8 一斉配信の一覧（Pencil ・1152 は ・閲覧のみは ）。
- *
- * 今までの V8 一覧（app/broadcasts/list-v8.tsx）の動きを写し、見た目は
- * 型（ListPage）と共通部品で一から組み直した。データの口・保存先は今と同じ。
- * 動きの一覧は同じ場所の BEHAVIOR.md。
+ * 一斉配信の一覧画面。
+ * ListPage と共通部品で構成する。
  */
 
 /** 未分類を表す印。空文字は「すべて」なので別の値にする。 */
@@ -111,17 +109,17 @@ const STATUS_CHIPS: Array<{ key: StatusChipKey; label: string; icon: typeof Cale
   { key: 'draft', label: '下書き', icon: FileText, query: 'draft' },
   { key: 'pending_approval', label: '承認待ち', icon: UserCheck, query: 'pending_approval' },
   { key: 'sent', label: '送信済み', icon: SendHorizontal, query: 'sent' },
-  { key: 'error', label: 'エラー', icon: AlertCircle, query: 'failed,partial_failed' },
+  { key: 'error', label: 'エラー', icon: AlertCircle, query: 'failed,partial_failed,needs_confirmation' },
 ]
 
 function chipCount(statusCounts: Record<string, number> | null, key: StatusChipKey): number | null {
   if (!statusCounts) return null
   if (key === 'all') return statusCounts.all ?? null
-  if (key === 'error') return (statusCounts.failed ?? 0) + (statusCounts.partial_failed ?? 0)
+  if (key === 'error') return (statusCounts.failed ?? 0) + (statusCounts.partial_failed ?? 0) + (statusCounts.needs_confirmation ?? 0)
   return statusCounts[key] ?? null
 }
 
-/** 状態の札の色。10 の状態を5色に畳む（色は CSS の data-tone）。 */
+/** 状態の札の色。状態を5色に畳む（色は CSS の data-tone）。 */
 const BADGE_TONE: Record<string, 'neutral' | 'info' | 'warning' | 'caution' | 'success' | 'danger'> = {
   draft: 'neutral',
   pending_approval: 'caution',
@@ -129,6 +127,7 @@ const BADGE_TONE: Record<string, 'neutral' | 'info' | 'warning' | 'caution' | 's
   preparing: 'info',
   sending: 'warning',
   sent: 'success',
+  needs_confirmation: 'warning',
   partial_failed: 'warning',
   failed: 'danger',
   stopped: 'neutral',
@@ -227,7 +226,8 @@ export default function BroadcastListV8() {
   const saveErrors = useSaveFormErrors()
   usePageTitle('一斉配信')
   const router = useRouter()
-  const { selectedAccountId } = useAccount()
+  const { selectedAccountId, accounts } = useAccount()
+  const activeAccountName = accounts?.find((account) => account.id === selectedAccountId)?.name ?? null
   const accountScope = useRef({ id: selectedAccountId, generation: 0 })
   if (accountScope.current.id !== selectedAccountId) accountScope.current = { id: selectedAccountId, generation: accountScope.current.generation + 1 }
   /* かんたんに送る（板 ）の窓。 */
@@ -254,8 +254,8 @@ export default function BroadcastListV8() {
   const setStatusFilter = setStatusParam as (next: StatusChipKey) => void
   const [showCreate, setShowCreate] = useState(false)
   /*
-   * 作る画面は一覧と同じ URL のまま開くので、上の帯のパンくずの「一斉配信」で一覧へ戻す
-   * （板の頭の「← 一斉配信一覧」は 2026-10-08 に無くした）。書きかけなら確かめてから戻る。
+   * 作成画面は一覧と同じ URL のまま開くため、上の帯のパンくず「一斉配信」で一覧へ戻す。
+   * 書きかけがある場合は確認ダイアログを挟む。
    */
   usePageCrumbs(showCreate
     ? [{ label: '一斉配信', href: '/broadcasts', onSelect: () => setShowCreate(false) }]
@@ -540,7 +540,7 @@ export default function BroadcastListV8() {
     const filters = view.filters
     const legacyStatuses = Array.isArray(filters.statuses) ? filters.statuses : []
     const legacyStatus = STATUS_CHIPS.find(chip => legacyStatuses.includes(chip.key)
-      || (chip.key === 'error' && legacyStatuses.some(status => status === 'failed' || status === 'partial_failed')))?.key
+      || (chip.key === 'error' && legacyStatuses.some(status => status === 'failed' || status === 'partial_failed' || status === 'needs_confirmation')))?.key
     setTitleQuery(typeof filters.titleQuery === 'string' ? filters.titleQuery : '')
     setStatusFilter(STATUS_CHIPS.some(chip => chip.key === filters.statusFilter)
       ? filters.statusFilter as StatusChipKey : legacyStatus ?? 'all')
@@ -1304,6 +1304,17 @@ menuItems: [{id: 'detail-0', label: "複製する", disabled: !canEdit, "lockedR
 <DetailContent>
 <DetailField label={panelRow.status === 'sent' ? '送信日時' : '送る日時'}>{panelRow.status === 'sent' ? (panelRow.sentAt ? formatDateTime(panelRow.sentAt) : '送信済み') : (panelRow.scheduledAt ? formatDateTime(panelRow.scheduledAt) : '下書き')}</DetailField>
 {panelRow.status === 'sent' ? <DetailField label="届いた人数">{insight?.delivered != null ? formatNumber(insight.delivered) + ' 人に届いた' : acceptedCountText(panelRow.successCount)}</DetailField> : null}
+<DetailField label="LINEでの見え方">
+  <MessagePhonePreview
+    compact
+    title={null}
+    accountName={activeAccountName}
+    messageType={panelRow.messageType}
+    messageContent={panelRow.messageContent}
+    messageBubbles={panelRow.messageBubbles}
+    buttons={panelRow.messageOptions?.buttons}
+  />
+</DetailField>
 </DetailContent>
 </DetailPanel>
           )

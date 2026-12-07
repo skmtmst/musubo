@@ -3,7 +3,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import type { HqBroadcastPreflight, HqBroadcastRun } from '@line-crm/shared'
-import { canRetry, excludedReason, failureLines, fromApiContent, preflightBadge, previewText, resultBadge, runTitle, scheduledIso, sendTotals, splitPreflightRows, toApiContent } from './model'
+import { canRetry, excludedReason, failedCount, failureLines, fromApiContent, preflightBadge, previewText, resultBadge, runBadge, runTitle, scheduledIso, sendTotals, splitPreflightRows, toApiContent, unknownCount } from './model'
 
 const check = (id: string, people: number, remaining: number | null, reasons: string[] = [], excluded = false): HqBroadcastPreflight => ({
   accountId: id, accountName: id, audienceCount: people, remaining, connected: true, paused: reasons.some((r) => r.includes('停止')), blockedReasons: reasons, excluded, broadcastId: null,
@@ -23,7 +23,7 @@ describe('一括配信の計算', () => {
     expect(previewText('{店名}より：ご予約は LINE から → {予約ページ}', '銀座店')).toBe('銀座店より：ご予約は LINE から')
   })
 
-  it('配信の名前は本文の1行目から作る（差し込みは除く・40字まで）', () => {
+  it('配信タイトルは本文の1行目から作る（差し込みは除く・40字まで）', () => {
     expect(runTitle('{店名}より：1月の限定メニュー\n2行目')).toBe('より：1月の限定メニュー')
     expect(runTitle('')).toBe('統括の一括配信')
     expect(runTitle('あ'.repeat(50))).toHaveLength(40)
@@ -48,7 +48,7 @@ describe('一括配信の計算', () => {
     expect(preflightBadge(check('f', 0, 10, ['友だちが0人です'])).label).toBe('友だちが0人')
   })
 
-  it('失敗の理由は外した店を除き、人数とやり直せるかを添える', () => {
+  it('失敗の理由は除外対象を除き、人数とやり直せるかを添える', () => {
     const lines = failureLines({ targets: [
       target(check('銀座店', 10, 10), 'sent', 0, 0, { failureReasons: [{ code: 'no_friends', label: '友だちが0人です', count: 0, retryable: false }] }),
       target(check('梅田店', 10, 10, [], true), 'excluded', 0, 0, { failureReasons: [{ code: 'x', label: '出さない', count: 1, retryable: false }] }),
@@ -57,7 +57,7 @@ describe('一括配信の計算', () => {
     expect(lines.map((l) => `${l.store}:${l.text}`)).toEqual(['銀座店:友だちが0人です', '名古屋店:LINEが混雑しています（3 人）・やり直せます'])
   })
 
-  it('送る店と外す店の数と人数（外した店・問題のある店は外す側）', () => {
+  it('送る店と除外する店の数と人数（除外済み・問題のある店は除外側）', () => {
     const totals = sendTotals([check('a', 100, 500), check('b', 50, 10, ['今月の送信枠が足りません']), check('c', 30, 500, [], true)])
     expect(totals).toEqual({ sendStores: 1, sendPeople: 100, skipStores: 2, skipPeople: 80 })
   })
@@ -70,7 +70,7 @@ describe('一括配信の計算', () => {
     expect(splitPreflightRows(list.slice(0, 5), 4).rest).toEqual([])
   })
 
-  it('結果の札：送れた・失敗・外した理由・取り消した', () => {
+  it('結果の札：送れた・失敗・除外理由・取消済み', () => {
     expect(resultBadge(target(check('a', 10, 9), 'sent', 10, 8)).label).toBe('送れた')
     expect(resultBadge(target(check('b', 10, 9), 'failed', 10, 0)).label).toBe('失敗')
     expect(resultBadge(target(check('c', 10, 1, ['今月の送信枠が足りません'], true), 'excluded', 0, 0)).label).toBe('外した（枠が足りない）')
@@ -78,7 +78,7 @@ describe('一括配信の計算', () => {
     expect(excludedReason(check('e', 1, 1))).toBe('')
   })
 
-  it('やり直せるのは一時的な失敗が残る店か失敗した店だけ。取り消した配信・外した店はやり直せない', () => {
+  it('やり直せるのは一時的な失敗が残る店か失敗した店だけ。取消済み配信・除外済み店舗はやり直せない', () => {
     const failed = target(check('a', 10, 9), 'failed', 10, 0, { broadcastId: 'b-1' })
     const sent = target(check('b', 10, 9), 'sent', 10, 10, { broadcastId: 'b-2' })
     expect(canRetry({ status: 'scheduled' }, failed)).toBe(true)
@@ -90,5 +90,19 @@ describe('一括配信の計算', () => {
   it('予約の日時は日付と時刻から作る。形が違えば null', () => {
     expect(scheduledIso('2027-01-15', '11:00')).toBe('2027-01-15T02:00:00.000Z')
     expect(scheduledIso('2027/01/15', '11:00')).toBeNull()
+  })
+
+  it('結果不明がある店舗と配信は失敗や送信済みにせず「確認が必要」にし、失敗数から分ける', () => {
+    const t = target(check('a', 10, 9), 'needs_confirmation', 3, 0, {
+      broadcastId: 'b-unknown',
+      unknownCount: 3,
+      failureReasons: [{ code: 'delivery_unknown', label: 'LINEの応答なし（届いたか確認が必要）', count: 3, retryable: false }],
+    })
+    expect(unknownCount(t)).toBe(3)
+    expect(failedCount(t)).toBe(0)
+    expect(resultBadge(t)).toEqual({ label: '確認が必要', tone: 'warning' })
+    expect(runBadge({ status: 'scheduled', targets: [t] })).toEqual({ label: '確認が必要', tone: 'warning' })
+    expect(canRetry({ status: 'scheduled' }, t)).toBe(false)
+    expect(canRetry({ status: 'scheduled' }, { ...t, retryableCount: 1 })).toBe(true)
   })
 })

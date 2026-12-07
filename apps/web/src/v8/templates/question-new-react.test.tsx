@@ -213,10 +213,11 @@ it('20文字を超す既存のボタン名は消さずその欄へ案内し、�
   expect(templatesApi.create.mock.calls[0][0].question.choices[1].label).toBe('あ'.repeat(20))
 })
 
-it('必須不足は主保存を押せない形と理由にし、欄の検証入口を残す', () => {
+it('必須不足は主保存を押せない形と読み上げ理由にし、下の帯に余計な行を増やさない', () => {
   const save = screen.getByRole('button', { name: '保存して公開' }) as HTMLButtonElement
   expect(save.disabled).toBe(true)
-  expect(screen.getByText('テンプレート名を入力してください。')).toBeTruthy()
+  expect(save.getAttribute('aria-description')).toBe('テンプレート名を入力してください。')
+  expect(screen.queryByText('テンプレート名を入力してください。')).toBeNull()
   expect(screen.getByRole('button', { name: '下書きを保存' }).hasAttribute('disabled')).toBe(false)
   fireEvent.click(save);expect(templatesApi.create).not.toHaveBeenCalled()
 })
@@ -320,4 +321,15 @@ it('統括の質問は親のフォルダを使い取得しない', async () => {
   expect(screen.getByRole<HTMLButtonElement>('button', { name: 'フォルダ' }).disabled).toBe(false)
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'フォルダ' })) })
   expect(screen.getByText('統括フォルダ')).toBeTruthy()
+})
+it('質問のスマホプレビューでは質問文とボタンの差し込みを見本の値で出す', async () => {
+  await act(async () => {
+    fireEvent.change(screen.getByLabelText('質問文（160文字まで）'), { target: { value: '{{name}}様、{{date}}のご希望を教えてください' } })
+    fireEvent.change(screen.getAllByLabelText('ボタンの文字（20文字まで）')[0], { target: { value: '{{name}}で予約する' } })
+  })
+  const preview = screen.getByLabelText('LINEでの見え方')
+  expect(preview.textContent).toContain('見本 花子様、10月2日のご希望を教えてください')
+  expect(preview.textContent).toContain('見本 花子で予約する')
+  expect(preview.textContent).not.toContain('{{name}}')
+  expect(preview.textContent).not.toContain('{{date}}')
 })

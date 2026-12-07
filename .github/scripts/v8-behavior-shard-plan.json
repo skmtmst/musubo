@@ -1,0 +1,205 @@
+{
+  "baseline_run": 47622232029,
+  "baseline_sha": "e141dc2ca61677def497707c650742e210eaac82",
+  "assignments": [
+    {
+      "original": "Close controls and menu colors stay neutral",
+      "name": "Close controls and menu colors stay neutral",
+      "shard": 7
+    },
+    {
+      "original": "No permission copy flashes during navigation",
+      "name": "No permission copy flashes during navigation (1152)",
+      "shard": 1
+    },
+    {
+      "original": "No permission copy flashes during navigation",
+      "name": "No permission copy flashes during navigation (remaining cases)",
+      "shard": 2
+    },
+    {
+      "original": "No permission copy flashes during navigation",
+      "name": "No permission copy flashes during navigation (common gates)",
+      "shard": 7
+    },
+    {
+      "original": "Navigation request tracking",
+      "name": "Navigation request tracking",
+      "shard": 7
+    },
+    {
+      "original": "Additional V8 component browser fixtures",
+      "name": "Additional V8 component browser fixtures",
+      "shard": 8
+    },
+    {
+      "original": "Additional V8 page browser fixtures",
+      "name": "Additional V8 page browser fixtures",
+      "shard": 7
+    },
+    {
+      "original": "Sidebar, booking and pagination details stay as designed",
+      "name": "Sidebar, booking and pagination details stay as designed",
+      "shard": 7
+    },
+    {
+      "original": "Narrow preview opens once and preserves form input",
+      "name": "Narrow preview opens once and preserves form input",
+      "shard": 7
+    },
+    {
+      "original": "Create and edit footers stay at the page bottom",
+      "name": "Create and edit footers stay at the page bottom",
+      "shard": 7
+    },
+    {
+      "original": "Train 17 waitlist failure and inflow mouse regressions",
+      "name": "Train 17 waitlist failure and inflow mouse regressions",
+      "shard": 7
+    },
+    {
+      "original": "Booking preview date agrees through settings and preview tabs",
+      "name": "Booking preview date agrees through settings and preview tabs",
+      "shard": 7
+    },
+    {
+      "original": "List row rules",
+      "name": "List row rules",
+      "shard": 6
+    },
+    {
+      "original": "Speed measurement and reference policy controls",
+      "name": "Speed measurement and reference policy controls",
+      "shard": 8
+    },
+    {
+      "original": "Common V8 speed checks (11 scenes, five medians)",
+      "name": "Common V8 speed checks (11 scenes, five medians)",
+      "shard": 8
+    },
+    {
+      "original": "Train 17 absolute targets",
+      "name": "Train 17 absolute targets",
+      "shard": 8
+    },
+    {
+      "original": "2000 friends meet absolute speed targets",
+      "name": "2000 friends meet absolute speed targets",
+      "shard": 8
+    },
+    {
+      "original": "PERF-01 fixed list speed targets",
+      "name": "PERF-01 fixed list speed targets",
+      "shard": 8
+    },
+    {
+      "original": "Report speed reference results (including incomplete measurements)",
+      "name": "Report speed reference results (including incomplete measurements)",
+      "shard": 8
+    },
+    {
+      "original": "Virtual table selection, keyboard and layout",
+      "name": "Virtual table selection, keyboard and layout",
+      "shard": 6
+    },
+    {
+      "original": "Targeted V8 behavior checks for affected screens",
+      "name": "Targeted V8 behavior checks for affected screens",
+      "shard": 1
+    },
+    {
+      "original": "Behavior and mixed V8 browser fixtures",
+      "name": "Behavior and mixed V8 browser fixtures (shard 3)",
+      "shard": 3
+    },
+    {
+      "original": "Behavior and mixed V8 browser fixtures",
+      "name": "Behavior and mixed V8 browser fixtures (shard 4)",
+      "shard": 4
+    },
+    {
+      "original": "Behavior and mixed V8 browser fixtures",
+      "name": "Behavior and mixed V8 browser fixtures (shard 5)",
+      "shard": 5
+    },
+    {
+      "original": "Behavior and mixed V8 browser fixtures",
+      "name": "Behavior and mixed V8 browser fixtures (shard 7)",
+      "shard": 7
+    },
+    {
+      "original": "Behavior and mixed V8 browser fixtures",
+      "name": "Behavior and mixed V8 browser fixtures (shard 8)",
+      "shard": 8
+    },
+    {
+      "original": "Setup chip navigation and style choice video layout",
+      "name": "Setup chip navigation and style choice video layout",
+      "shard": 5,
+      "added_after_baseline": true
+    }
+  ],
+  "mixed_timing": {
+    "method": "Longest processing time first; node duration_ms matched to source test-title prefixes, unmatched residual distributed across files without a matched title. The original step total is 2819s. Final placement also accounts for other measured steps on shards 6, 7 and 8.",
+    "estimated_seconds": {
+      "apps/web/scripts/v8-guard/layout-defects.test.mjs": 4.253,
+      "apps/web/scripts/v8-guard/create-footer-choices.test.mjs": 1.551,
+      "apps/web/scripts/v8-guard/shared-recipe-defaults.test.mjs": 10.456,
+      "apps/web/scripts/v8-guard/affixed-input-layout.test.mjs": 0.506,
+      "apps/web/scripts/v8-guard/list-toolbar-readable.test.mjs": 4.104,
+      "apps/web/scripts/v8-guard/button-content-width.test.mjs": 5.562,
+      "apps/web/scripts/v8-guard/control-feedback.test.mjs": 8.809,
+      "apps/web/scripts/v8-guard/window-focus-clip.test.mjs": 32.557,
+      "apps/web/scripts/v8-guard/automation-field-error.test.mjs": 4.356,
+      "apps/web/scripts/v8-guard/fix-patterns.test.mjs": 1.363,
+      "apps/web/scripts/v8-guard/owner-rules.test.mjs": 4.111,
+      "apps/web/scripts/v8-guard/pendec2-rules.test.mjs": 0.412,
+      "apps/web/scripts/v8-guard/shared-surface-layout.test.mjs": 177.732,
+      "apps/web/scripts/v8-guard/b244-rules.test.mjs": 0.134,
+      "apps/web/scripts/v8-guard/dialog-layout.test.mjs": 3.122,
+      "apps/web/scripts/v8-guard/visual-state.test.mjs": 0.16,
+      "apps/web/scripts/v8-guard/reservation-reading.test.mjs": 0.003,
+      "apps/web/scripts/v8-guard/input-retention.test.mjs": 223.292,
+      "apps/web/scripts/v8-guard/drawer-layout.test.mjs": 1.698,
+      "apps/web/scripts/v8-guard/form-rules.test.mjs": 0.158,
+      "apps/web/scripts/v8-guard/active-modal-audit.test.mjs": 1.191,
+      "apps/web/scripts/v8-guard/edge-inset.test.mjs": 9.495,
+      "apps/web/scripts/v8-guard/inbox-filter-layout.test.mjs": 3.949,
+      "apps/web/scripts/v8-guard/list-name-open.test.mjs": 65.597,
+      "apps/web/scripts/v8-guard/ui-layout-tabrow.test.mjs": 0.685,
+      "apps/web/scripts/v8-guard/viewport-footer.test.mjs": 12.907,
+      "apps/web/scripts/v8-guard/store-heading.test.mjs": 87.227,
+      "apps/web/scripts/v8-guard/dashboard-content.test.mjs": 223.292,
+      "apps/web/scripts/v8-guard/home-pending-heading.test.mjs": 223.292,
+      "apps/web/scripts/v8-guard/document-title.test.mjs": 745.684,
+      "apps/web/scripts/v8-guard/canonical-route.test.mjs": 417.043,
+      "apps/web/scripts/v8-guard/dialog-footer.test.mjs": 19.342,
+      "apps/web/scripts/v8-guard/dialog-leading.test.mjs": 112.397,
+      "apps/web/scripts/v8-guard/patrol-layout.test.mjs": 67.982,
+      "apps/web/scripts/v8-guard/scheduled-message.test.mjs": 20.397,
+      "apps/web/scripts/v8-guard/route-pending.test.mjs": 260.531,
+      "apps/web/scripts/v8-guard/style-switcher.test.mjs": 26.941,
+      "apps/web/scripts/v8-guard/monthly-flow.test.mjs": 36.709
+    },
+    "partition_estimates": {
+      "3": 794.14,
+      "4": 794.1619999999999,
+      "5": 794.257,
+      "6": 894.0,
+      "7": 794.1340000000001,
+      "8": 794.3070000000001
+    }
+  },
+  "additional_timing": {
+    "shard": 5,
+    "reason": "The successful sharded run 47639022584 measured shard 5 at 566s versus the longest shard at 1096s. Preserve the original two-file invocation as a separate step, with approximately 530s of measured headroom.",
+    "source_run": 47639022584,
+    "measured_shard_seconds": 566,
+    "measured_longest_shard_seconds": 1096,
+    "local_test_seconds": {
+      "setup-chip-navigation": 24.852,
+      "style-choice-video-layout": 8.891
+    },
+    "local_timing_note": "Maximum of three successful local runs per test; about 34s combined. This supports placement only and is not a new CI timing measurement."
+  }
+}

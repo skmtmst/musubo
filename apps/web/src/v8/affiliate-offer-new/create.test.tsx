@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 /*
- * ★V8-B 案件を作る。閲覧のみ（owner・admin 以外）には保存のボタンを置かずに帯を出す
- * （2026-10-06 オーナー決定）。成果地点の欄は口が無いので押せない形で置く（F-23 待ち）。
+ * 案件を作る画面の権限制御と未対応の成果地点案内を確かめる。
+ * 閲覧のみ（owner・admin 以外）には保存ボタンを出さず案内帯を表示し、
+ * 成果地点の紐付けはAPI未対応のため理由と既存設定への導線を表示する。
  */
 import React, { act } from 'react'
 import { queryPageAction, querySupplementaryPageAction } from '@/test-utils/page-action'

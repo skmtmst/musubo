@@ -1,6 +1,6 @@
 /*
- * ★V8 友だち一覧の言葉と日付の書き方。
- * 状態の名前は受信箱・詳細と同じ（管理画面 の friend-list-row と同じ4つ）。
+ * 友だち一覧の文言と日付フォーマット。
+ * 状態のラベルは受信箱・詳細と共通の4種類にそろえる。
  */
 import { knownValue } from '@/lib/known-value'
 import { formatDate as polishFormatDate } from '@/lib/format'
@@ -15,7 +15,7 @@ export function statusOf(status: FriendListItem['chatStatus']): { label: string;
   return { label: '対応済み', tone: 'ok' }
 }
 
-/** 最終接触は受信・送信の新しい方（R112・管理画面 と同じ式）。 */
+/** 最終接触は受信・送信のうち新しい方を使う。 */
 export function lastContactOf(friend: FriendListItem): string {
   const incomingAt = friend.latestIncomingMessage?.createdAt
   const outgoingAt = friend.latestOutgoingAt
@@ -57,7 +57,7 @@ export function monthDayTime(iso: string): string {
 
 /**
  * タグの列は幅 160。短いタグなら2つ、長いタグは1つだけ札にして残りを「+N」。
- * 全部の名前は列の title で読める。
+ * すべてのタグ名は列の title で読める。
  */
 export function splitTags<T extends { name: string }>(tags: T[]): { shown: T[]; rest: number } {
   if (tags.length === 0) return { shown: [], rest: 0 }

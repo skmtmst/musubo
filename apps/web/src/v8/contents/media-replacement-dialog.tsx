@@ -38,7 +38,7 @@ export default function MediaReplacementDialog({
   const [candidates, setCandidates] = useState<MediaItem[]>([])
   const [candidateTotal, setCandidateTotal] = useState(0)
   const [candidatePage, setCandidatePage] = useState(1)
-  /** 候補の読み込み状態。読込中・0件・失敗を分けて出す（N-205）。 */
+  /** 候補の読み込み状態。読込中・0件・失敗を分けて表示する。 */
   const [candidatePhase, setCandidatePhase] = useState<'loading' | 'ready' | 'empty' | 'error'>('loading')
   /** 名前検索。確定した語だけをAPIへ送る（入力中の1文字ごとには呼ばない）。 */
   const [candidateQueryInput, setCandidateQueryInput] = useState('')
@@ -123,7 +123,7 @@ export default function MediaReplacementDialog({
 
   /**
    * 差し替えの実行。'all' は全使用先、'partial' は影響確認で
-   * 「差し替えられます」と出た箇所だけ（#918）。
+   * 「差し替えられます」と判定された箇所だけを対象にする。
    * 部分実行は専用ボタンの文言で明示確認してから呼ばれる。
    */
   async function replace(mode: 'all' | 'partial') {
@@ -265,8 +265,8 @@ export default function MediaReplacementDialog({
             <ul className="max-h-64 space-y-2 overflow-y-auto">
               {impact.references.map((reference, index) => (
                 <li key={`${reference.kind}-${index}`} className="border-hairline rounded-control border p-3 text-xs">
-                  <p className="text-ink font-semibold">{referenceKindText(reference.kind)}「{referenceNameText(reference)}」</p>
-                  <p className={reference.replaceable ? 'text-success mt-1' : 'text-danger mt-1'}>
+                  <p className="text-xs text-ink font-semibold">{referenceKindText(reference.kind)}「{referenceNameText(reference)}」</p>
+                  <p className={reference.replaceable ? 'text-xs text-success mt-1' : 'text-xs text-danger mt-1'}>
                     {reference.replaceable ? '差し替えられます' : reference.reason || 'この画面からは差し替えられません'}
                   </p>
                 </li>

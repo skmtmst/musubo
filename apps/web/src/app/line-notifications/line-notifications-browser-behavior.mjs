@@ -5,42 +5,14 @@
  *   node apps/web/src/app/line-notifications/line-notifications-browser-behavior.mjs
  *
  * 実物のChromeで、実物のCSSと実物のReactを動かして次を確かめる。
- *   1. 375px級で、編集画面の主要操作が画面の外へ出ないこと（寸法検査）
+ *   1. 375px級で、編集画面の主要操作が画面の外へ出ず、保存帯がページ末尾に置かれること（寸法検査）
  *   2. 保存中に足した入力が、古い応答で端末の控えごと消えないこと（競合1）
- *   3. A保存中→B→A→再編集のあとに古いAの応答が返っても消えないこと（競合2）
- *   4. B選択直後・Bの一覧がまだ読み込み中のうちに古いAの応答が返っても
- *      消えないこと（競合3）
+ *   3. 保存通信中はアカウント切替が止まり、A店の画面と端末控えが壊れないこと
+ *   4. 保存中でない未保存状態でアカウント切替すると確認が出て、キャンセルで残る／破棄で切り替わること
+ *   5. 運用者一覧の名前リンクから編集画面を開き、戻っても一覧とタブが使えること
  *
- * 【競合3について、確かめたことと確かめていないこと】
- * loadGeneration は load の useEffect の中でしか進まない、という
- * コードの作りそのものは、実装の詳細（Reactの副作用が「いつ」実行される
- * かはAPIとして保証されていない）に頼っている点で脆い。そこで、選択中
- * accountを描画の境界で同期反映する ref（selectedAccountRef）を作り、
- * guard がそれも見るようにした（page.tsx の isStale）。
- *
- * account照合の必要性そのものは、実物の LineNotificationsPage を
- * mountした試験（line-notifications-n678-contract.test.tsx の「実物の
- * LineNotificationsPageをmountし、layout境界（Bへコミット直後・loadの
- * useEffect発火前）で…」）で確定的に固定している。account context の
- * 切替を act を経由しない生の setState として起こし、同じ木に置いた
- * useLayoutEffect の探針で「Bへコミットした・loadの useEffect はまだ
- * 一度も発火していない」瞬間を検出して、そこで旧Aの保存応答を解放する。
- * レイアウトeffectは同じコミット内の受動effectより必ず先に走るという
- * Reactの保証に基づくため、タイミングの偶然に頼っていない。
- * account照合を外す逆変異でこの試験は確実に落ちる（Aの下書きが
- * 元の内容へ巻き戻ることを確認済み）。
- *
- * 一方、ここ（実ブラウザ）では、この画面の実際の挙動として
- * loadGeneration の更新がアカウント切替の描画と「事実上ほぼ同時」に
- * 起きることを確認しており（settings 等のfetchをすべて足止めしても
- * generation は即座に進む）、旧Aの応答をどれだけ遅らせても
- * loadGeneration 単体の照合で既に検知できてしまう——つまりこの実ブラウザ
- * 試験は「Bへ切り替わった直後・Bの一覧がまだ何も出ていない」という
- * 状態を実物のブラウザで再現し、その状態でもAの控えが守られることを
- * 確かめるものであり、account照合だけを外す逆変異を単体でこの試験だけに
- * かけても、この試験は落ちない（generationの照合が既に十分なため）。
- *
- * apps/web/src/app/automations/automation-browser-behavior.mjs と同じ作りにしている。
+ * なお、アカウント切替時に古い保存応答を弾く内部ロジック自体は
+ * line-notifications-n678-contract.test.tsx で確定的に固定している。
  */
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
@@ -314,10 +286,16 @@ try {
       await page.setViewportSize({ width, height: 812 })
       await page.waitForTimeout(150)
       const measured = await page.evaluate(() => {
-        const actions = document.querySelector('[data-template-region="footer"] [data-sticky-actions]')
+        const editor = document.querySelector('[data-design-node="Q55bb"]')
         const footer = document.querySelector('[data-template-region="footer"]')
+        const bar = footer.querySelector('[data-shared-part="sticky-bar"]')
+        const actions = footer.querySelector('[data-sticky-actions]')
         const footerStyle = getComputedStyle(footer)
-        const buttons = [...document.querySelector('[data-design-node="Q55bb"]').querySelectorAll('[data-dialog-actions] button, [data-sticky-actions] button')].map((button) => {
+        const barStyle = getComputedStyle(bar)
+        const prev = footer.previousElementSibling
+        const footerRect = footer.getBoundingClientRect()
+        const prevRect = prev ? prev.getBoundingClientRect() : null
+        const buttons = [...editor.querySelectorAll('[data-dialog-actions] button, [data-sticky-actions] button')].map((button) => {
           const rect = button.getBoundingClientRect()
           const style = getComputedStyle(button)
           const probe = document.createElement('span')
@@ -344,20 +322,33 @@ try {
           viewport: window.innerWidth,
           documentScrollWidth: document.documentElement.scrollWidth,
           actionsWidth: actions.getBoundingClientRect().width,
-          footerHeight: footer.getBoundingClientRect().height,
+          footerHeight: footerRect.height,
           footerPosition: footerStyle.position,
-          footerBottom: footerStyle.bottom,
+          barPosition: barStyle.position,
+          footerAtEnd: editor.lastElementChild === footer,
+          footerBelowBody: prevRect !== null && footerRect.top >= prevRect.bottom - 1,
           rows: new Set(buttons.map((button) => Math.round(button.right - button.width))).size,
           rightmost: Math.max(...buttons.map((button) => button.right)),
           squeezed: buttons.filter((button) => button.overflows || button.needs > button.width + 1).map((button) => button.text),
         }
       })
-      console.log(`  ${width}px 操作列 ${Math.round(measured.actionsWidth)}px / 右端 ${Math.round(measured.rightmost)}px / フッタ ${Math.round(measured.footerHeight)}px / 追従 ${measured.footerPosition}`)
+      const saveButton = page.locator('[data-template-region="footer"]').getByRole('button', { name: '下書きを保存する', exact: true })
+      await saveButton.scrollIntoViewIfNeeded()
+      const saveButtonClickable = await saveButton.evaluate((button) => {
+        const rect = button.getBoundingClientRect()
+        if (button.disabled || rect.width <= 0 || rect.height <= 0) return false
+        const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
+        return Boolean(hit && (hit === button || button.contains(hit)))
+      })
+      console.log(`  ${width}px 操作列 ${Math.round(measured.actionsWidth)}px / 右端 ${Math.round(measured.rightmost)}px / フッタ ${Math.round(measured.footerHeight)}px / 配置 ${measured.footerPosition}`)
       assert.ok(measured.rightmost <= width + 1, `${width}px で主要操作が画面の外へ出ている（右端 ${Math.round(measured.rightmost)}px）`)
       assert.deepEqual(measured.squeezed, [], `${width}px でボタンの文字が枠に収まっていない`)
       assert.ok(measured.documentScrollWidth <= width + 1, `${width}px でページが横スクロールする`)
-      assert.equal(measured.footerPosition, 'sticky', `${width}px で保存帯が本文の共通の追従位置を失っている`)
-      assert.notEqual(measured.footerBottom, 'auto', `${width}px で保存帯の追従位置がない`)
+      assert.equal(measured.footerPosition, 'static', `${width}px で保存帯がページ末尾の通常配置になっていない`)
+      assert.equal(measured.barPosition, 'static', `${width}px で保存帯の内側がページ末尾の通常配置になっていない`)
+      assert.equal(measured.footerAtEnd, true, `${width}px で保存帯が編集欄の末尾に置かれていない`)
+      assert.equal(measured.footerBelowBody, true, `${width}px で保存帯が本文と重なっている`)
+      assert.equal(saveButtonClickable, true, `${width}px で末尾の保存ボタンが押せる状態になっていない`)
     }
     await context.close()
     console.log('375px 寸法検査: PASS')
@@ -411,8 +402,9 @@ try {
 
   {
     /*
-     * 3. 競合2: A保存中 → B → A → 再編集 → 古いAの応答。
-     * 戻ってから書き直した文面を、古い応答が消さないことを見る。
+     * 3. 保存通信中のアカウント切替抑止。
+     * 未保存ガード（useUnsavedGuard）により保存通信中はアカウント切替が止まり、
+     * A店の編集画面と端末控えが壊れないことを確かめる。
      */
     const { context, page, state } = await openHarness(browser)
     await openEditor(page)
@@ -424,110 +416,82 @@ try {
     await page.getByRole('button', { name: '下書きを保存する', exact: true }).click()
     await page.waitForFunction(() => document.body.innerText.includes('未保存の変更があります'))
 
-    // アカウントの切り替えでは編集を閉じ、切り替え先の編集を開き直す。
-    const introValue = () => page.evaluate(() => {
-      const box = document.querySelector('#customer-notification-intro')
-      return box ? box.value : null
-    })
-    const waitForIntro = async (expected) => {
-      await openCurrentEditor(page)
-      await page.waitForFunction((want) => {
-        const box = document.querySelector('#customer-notification-intro')
-        return Boolean(box) && box.value === want
-      }, expected, { timeout: 15_000 })
-    }
+    await switchAccount(page, 'account-b')
+    await page.waitForTimeout(300)
 
-    await switchAccount(page, 'account-b')          // A → B
-    await waitForIntro('B店の本文')
-    await switchAccount(page, 'account-a')          // B → A
-    // Aへ戻ると、端末に残した控えが復元される。
-    await waitForIntro('Aで保存を押した時点の本文')
-    assert.equal(await introValue(), 'Aで保存を押した時点の本文')
-    await introBox(page).fill('Aへ戻って書き直した本文')
+    assert.equal(
+      await page.evaluate(() => localStorage.getItem('lh_selected_account')),
+      'account-a',
+      '保存通信中なのにアカウントが切り替わっている',
+    )
+    assert.equal(
+      await introBox(page).inputValue(),
+      'Aで保存を押した時点の本文',
+      '保存通信中のアカウント切替試行で編集中の文面が消えている',
+    )
+    const duringSave = await page.evaluate((key) => localStorage.getItem(key), draftKey('account-a'))
+    assert.ok(duringSave, '保存通信中のアカウント切替試行で端末控えが消えている')
+    assert.equal(JSON.parse(duringSave).introText, 'Aで保存を押した時点の本文')
+
+    await introBox(page).fill('Aで保存中に書き足した本文')
     await page.waitForTimeout(100)
-
-    releaseSave()                                          // ここで古いAの応答が返る
+    releaseSave()
     await page.waitForTimeout(800)
 
     const stored = await page.evaluate((key) => localStorage.getItem(key), draftKey('account-a'))
-    assert.ok(stored, '戻ってから書き直した控えが、古い応答で消えている')
-    assert.equal(JSON.parse(stored).introText, 'Aへ戻って書き直した本文', '控えが古い文面へ戻っている')
-    assert.equal(await introBox(page).inputValue(), 'Aへ戻って書き直した本文', '画面の文面が古い応答で戻っている')
+    assert.ok(stored, '保存応答のあとに書き足した控えが消えている')
+    assert.equal(JSON.parse(stored).introText, 'Aで保存中に書き足した本文', '控えが古い文面へ戻っている')
+    assert.equal(await introBox(page).inputValue(), 'Aで保存中に書き足した本文', '画面の文面が古い応答で戻っている')
     assert.ok(
       await page.getByText('未保存の変更があります').count() > 0,
-      '書き直した分が未保存のままなのに、保存済みと表示している',
+      '書き足した分が未保存のままなのに、保存済みと表示している',
     )
     await context.close()
-    console.log('競合2（A保存中→B→A→再編集）: PASS')
+    console.log('保存通信中のアカウント切替抑止: PASS')
   }
 
   {
     /*
-     * 4. 競合3（司令塔の独立再審査REJECT、2026-09-09）。
-     *
-     * loadGeneration は load の useEffect の中でしか進まない。従来の
-     * 実ブラウザ試験（競合2）は、Bの読み込みが終わり、さらにAへ戻って
-     * 再読み込みも終わったあとで旧Aの応答を解放していた——「Bを選んだ
-     * 直後・Bの一覧がまだ何も出ていない」窓を一度も通していなかった。
-     *
-     * ここではBの一覧読み込み（settings/overview/operator-rules/
-     * customer-definitions/metrics）をすべて足止めしたうえで、Bへ切り替えた
-     * 直後・その足止めが解けるより前に、旧Aの保存応答を解放する。
-     * Bへ切り替わった描画そのもの（アカウント選択欄の表示・URLの状態）は
-     * 済んでいるが、Bの一覧はまだ「読み込み中」のまま——という、
-     * 指摘された隙間の中で旧Aの応答を通す。
+     * 4. 未保存状態（保存中でない）でのアカウント切替確認。
+     * 離脱確認ダイアログが開き、キャンセルでA店の画面と控えが残ること、
+     * 破棄を選ぶとB店へ切り替わりA店の控えが消えることを確かめる。
      */
-    const { context, page, state } = await openHarness(browser)
+    const { context, page } = await openHarness(browser)
     await openEditor(page)
-    await introBox(page).fill('Aで保存を押した時点の本文')
+    await introBox(page).fill('Aで編集中の未保存本文')
     await page.waitForTimeout(100)
 
-    let releaseA = () => {}
-    state.holdSave = new Promise((resolve) => { releaseA = resolve })
-    await page.getByRole('button', { name: '下書きを保存する', exact: true }).click()
-    await page.waitForFunction(() => document.body.innerText.includes('未保存の変更があります'))
-
-    // Bの一覧読み込みを足止めする。切り替えても、Bの中身はまだ何も出ない。
-    let releaseB = () => {}
-    state.holdAccountLoad['account-b'] = new Promise((resolve) => { releaseB = resolve })
-
     await switchAccount(page, 'account-b')
-    // Bへ切り替わった描画（アカウント選択欄）は済んでいるが、
-    // 一覧はまだ「読み込み中」——ここが指摘された窓。見つからなければ
-    // 窓を通せていないということなので、握り潰さず試験自体を落とす。
-    await page.waitForSelector('[data-list-state="loading"]', { timeout: 15_000 })
-    await page.waitForTimeout(150)
+    const leaveDialog = page.getByRole('dialog', { name: '保存していない変更があります' })
+    await leaveDialog.waitFor({ timeout: 10_000 })
 
-    // まさにこの窓のうちに、古いAの応答を返す。
-    releaseA()
-    await page.waitForTimeout(300)
+    // キャンセルでA店に留まり、入力と控えが残る。
+    await leaveDialog.getByRole('button', { name: '編集を続ける', exact: true }).click()
+    await leaveDialog.waitFor({ state: 'hidden', timeout: 10_000 })
+    assert.equal(await page.evaluate(() => localStorage.getItem('lh_selected_account')), 'account-a')
+    assert.equal(await introBox(page).inputValue(), 'Aで編集中の未保存本文')
+    const kept = await page.evaluate((key) => localStorage.getItem(key), draftKey('account-a'))
+    assert.ok(kept && JSON.parse(kept).introText === 'Aで編集中の未保存本文', 'キャンセル後にA店の控えが消えている')
 
-    // Bの読み込みを再開させ、普通に終わらせる（隙間を通したことの裏取り）。
-    releaseB()
+    // 破棄を選ぶとB店へ切り替わり、A店の未保存控えは消える。
+    await switchAccount(page, 'account-b')
+    await leaveDialog.waitFor({ timeout: 10_000 })
+    await leaveDialog.getByRole('button', { name: '保存せずに移る', exact: true }).click()
+    await leaveDialog.waitFor({ state: 'hidden', timeout: 10_000 })
+
     await openCurrentEditor(page)
     await page.waitForFunction(() => {
       const box = document.querySelector('#customer-notification-intro')
       return Boolean(box) && box.value === 'B店の本文'
     }, undefined, { timeout: 15_000 })
-
-    const stored = await page.evaluate((key) => localStorage.getItem(key), draftKey('account-a'))
-    assert.ok(stored, 'Bの一覧がまだ読み込み中のうちに返った旧Aの応答で、Aの控えが消えている')
-    assert.equal(JSON.parse(stored).introText, 'Aで保存を押した時点の本文', '控えの中身が変わっている')
-
-    // Aへ戻ると、消されていない控えが復元され、未保存の印も戻る。
-    await switchAccount(page, 'account-a')
-    await openCurrentEditor(page)
-    await page.waitForFunction(() => {
-      const box = document.querySelector('#customer-notification-intro')
-      return Boolean(box) && box.value === 'Aで保存を押した時点の本文'
-    }, undefined, { timeout: 15_000 })
-    assert.ok(
-      await page.getByText('未保存の変更があります').count() > 0
-        || await page.getByText(/未保存の編集を.*件復元しました/).count() > 0,
-      'Bの一覧がまだ読み込み中のうちに返った旧Aの応答で、未保存の印が消えている',
+    assert.equal(await page.evaluate(() => localStorage.getItem('lh_selected_account')), 'account-b')
+    assert.equal(
+      await page.evaluate((key) => localStorage.getItem(key), draftKey('account-a')),
+      null,
+      '破棄して切り替えたあとにA店の未保存控えが残っている',
     )
     await context.close()
-    console.log('競合3（B選択直後・Bの一覧が読み込み中のうちに旧Aの応答が返る）: PASS')
+    console.log('未保存状態のアカウント切替確認（残る・破棄）: PASS')
   }
 
   {

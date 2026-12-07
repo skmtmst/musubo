@@ -1,7 +1,7 @@
 'use client'
 
 /*
- * ★V8 一斉配信を予約したあと（絵の再撮 ）。2026-10-06 一から書き直し。
+ * 一斉配信の予約完了画面。
  *
  * 白い板いっぱいに 板の頭（← 一覧へ・題＋札・1行の説明）→
  * 左（「できた」の箱：5行の内容・Slack の帯・真ん中のボタン → 送る前に確かめること）と
@@ -19,7 +19,7 @@ import TruncatedText from '@/components/shared/truncated-text'
 import type { ApiBroadcast } from '@/lib/api'
 import { messageTypeLabel } from '@/lib/broadcast-summary'
 import { formatNumber } from '@/lib/format'
-import BroadcastPhone from './phone'
+import MessagePhonePreview from '@/components/shared/message-phone-preview'
 import { broadcastOperationAccounts, CancelReservationDialog } from './detail'
 import { formatBroadcastDateTime, formatShortDateTime } from './display'
 import styles from './reserved.module.css'
@@ -41,7 +41,7 @@ export interface ReservedProps {
   approverName: string | null
   accountName: string
   notificationText: string
-  /** 閲覧のみ：変える操作は置かずに隠す（2026-10-06 オーナー決定）。 */
+  /** 閲覧のみ：変更系の操作は置かず隠す。 */
   canEdit: boolean
   testSend: () => void
   duplicate: () => void
@@ -112,9 +112,18 @@ export default function Reserved({
       {actionError ? <Notice tone="danger" message={actionError} onClose={clearActionError} /> : null}
     </> : null}
     <SectionHeader title="メッセージ" />
-    <BroadcastPhone broadcast={broadcast} accountName={accountName}
-      chip={shortTime ? `${shortTime} に届きます` : undefined}
-      time={shortTime ? shortTime.slice(shortTime.indexOf('）') + 1) : emptyValue('unknown')} />
+    <MessagePhonePreview
+      messageType={broadcast.messageType}
+      messageContent={broadcast.messageContent}
+      messageBubbles={broadcast.messageBubbles}
+      buttons={broadcast.messageOptions?.buttons}
+      accountName={accountName.trim() || 'musubo'}
+      caption={shortTime ? `${shortTime} に届きます` : null}
+      time={shortTime ? shortTime.slice(shortTime.indexOf('）') + 1) : emptyValue('unknown')}
+      compact={false}
+      title={null}
+      emptyText="テキストを入力すると表示されます"
+    />
   </div>
   const rows = [
     { label: '管理名', value: broadcast.title },

@@ -92,7 +92,7 @@ function InflowLinksPageHost() {
   const v8List = tab === 'links' && !tabBlocked
   if (v8List) return <InflowListV8 onRouteCountChange={setLinksCount} />
   /*
-    ★V8 のサイトスクリプト・広告連携の絵にもタブは無い。見出しの「流入と計測へ」で戻る。
+    ★V8 のサイトスクリプト・広告連携の絵にもタブは無い。見出しの「友だち追加URLへ」で戻る。
   */
   const v8NoTabs = !tabBlocked
   return (

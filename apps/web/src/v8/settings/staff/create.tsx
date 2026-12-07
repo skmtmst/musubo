@@ -33,7 +33,7 @@ const PERMISSION_GROUPS = [
   { label: '基本', items: [['/', 'ダッシュボード'], ['/chats', '受信箱'], ['/friends', '友だち'], ['/tags', 'タグ']] },
   { label: '配信', items: [['/scenarios', 'シナリオ配信'], ['/broadcasts', '一斉配信'], ['/reminders', 'リマインダ'], ['/auto-replies', '自動応答'], ['/friend-add-settings', '友だち追加時の配信'], ['/webinars', 'ウェビナー']] },
   { label: 'コンテンツ', items: [['/templates', 'テンプレート'], ['/rich-menus', 'リッチメニュー'], ['/form-submissions', '回答フォーム'], ['/contents/vars', '共通情報'], ['/contents', '登録メディア一覧']] },
-  { label: '成果と分析', items: [['/conversions', '成果とアフィリエイト'], [CONVERSION_APPROVAL_EDIT_KEY, '成果を承認・却下する'], ['/mileage', 'マイル'], ['/inflow-links', '流入と計測'], ['/analytics', '分析']] },
+  { label: '成果と分析', items: [['/conversions', '成果とアフィリエイト'], [CONVERSION_APPROVAL_EDIT_KEY, '成果を承認・却下する'], ['/mileage', 'マイル'], ['/inflow-links', '友だち追加URL'], ['/analytics', '分析']] },
   { label: '自動化・予約', items: [['/automations', 'オートメーション'], ['/webhooks', '外部連携'], ['/booking/bookings', '予約管理'], ['/booking/menus', '予約設定'], ['/events', 'イベント予約']] },
 ] as const
 
@@ -64,7 +64,7 @@ export default function NewStaffPage() {
   fields.define('name', '名前', () => (name.trim() ? null : '名前を入力してください'))
   fields.define('email', 'メールアドレス', () => {
     if (!email.trim()) return 'メールアドレスを入力してください'
-    // #581: サーバー・編集窓と同じ1行正規表現で先に形式を見る。
+    // サーバー・編集窓と同じ1行正規表現で先に形式を見る。
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return '正しいメールアドレスを入力してください'
     if (email.trim().length > 254) return 'メールアドレスは254文字以内で入力してください'
     return null

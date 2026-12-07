@@ -13,7 +13,7 @@ import AssetTemplatesList from './asset-list'
 import { KIND_CARDS } from './list-model'
 import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import ActionMenu,{ type ActionMenuItem } from '@/components/shared/action-menu'
-import { permissionDeniedMessage } from '@/components/shared/api-error-message'
+import { forbiddenMessageForRole } from '@/components/shared/role-forbidden-message'
 import { useEscapeToClearSelection } from '@/components/shared/bulk-bar'
 import Button from '@/components/shared/button'
 import { type ContextMenuItem } from '@/components/shared/context-menu'
@@ -23,14 +23,12 @@ import { OverlayDepthContext } from '@/components/shared/overlay-utils'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import { emptyValue } from '@/components/shared/empty-value'
-import SegmentedControl from '@/components/shared/segmented'
-import FilterChip from '@/components/shared/filter-chip'
 import { type FolderDotFolder } from '@/components/shared/folder-dot'
 import FolderPanel,{ FOLDER_RAIL_WIDTH,FolderPanelNote,type FolderPanelRow } from '@/components/shared/folder-panel'
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
-import ListToolbar,{ ListToolbarFrame,ListToolbarOptional } from '@/components/shared/list-toolbar'
+import ListToolbar from '@/components/shared/list-toolbar'
 import { useListScrollMemory,useListUrlState,useOnAccountSwitch } from '@/components/shared/list-url-state'
 import Notice from '@/components/shared/notice'
 import Pagination from '@/components/shared/pagination'
@@ -51,7 +49,7 @@ import { runOptimistic } from '@/lib/undoable'
 import { useFeatureAccess } from '@/lib/use-feature-access'
 import { useNarrowViewport } from '@/lib/use-narrow-viewport'
 import type { Folder } from '@line-crm/shared'
-import { Bookmark,Braces,Copy,FileText,Folder as FolderIcon,Link2,Mail,Plus,Send,Unlink } from 'lucide-react'
+import { Bookmark,Check,Copy,FileText,Folder as FolderIcon,Link2,Mail,Plus,Send } from 'lucide-react'
 import { Fragment,useCallback,useContext,useEffect,useMemo,useRef,useState } from 'react'
 import { loadTemplateExamples,type TemplateExample } from './examples'
 import styles from './list.module.css'
@@ -114,7 +112,10 @@ export default function TemplatesListV8() {
    * テンプレートを開いて「戻る」と同じ一覧に戻る。
    */
   const [urlView, setUrlView] = useListUrlState({ q: '', folder: 'all', chips: '', view: '', size: '20', page: '1', tab: 'message' })
-  const knownSections: Section[] = ['message', 'question', 'rich_video', 'card_message', 'rich_message', 'coupon', 'research']
+  /* クーポンは独立した画面（/coupons）へ移した。今までの住所で開いたら、同じ検索語のまま送る。 */
+  const couponMoved = urlView.tab === 'coupon'
+  useEffect(() => { if (couponMoved) router.replace(`/coupons${urlView.q ? `?q=${encodeURIComponent(urlView.q)}` : ''}`) }, [couponMoved, router, urlView.q])
+  const knownSections: Section[] = ['message', 'question', 'rich_video', 'card_message', 'rich_message', 'research']
   const requestedSection: Section = knownSections.includes(urlView.tab as Section) ? urlView.tab as Section : 'message'
   const heldSection = useRef(requestedSection)
   if (!detailGuard.holding && !folderHolding) heldSection.current = requestedSection
@@ -503,7 +504,9 @@ export default function TemplatesListV8() {
   const editHref = (t: Template) =>
     t.question
       ? `/templates/questions/new?id=${encodeURIComponent(t.id)}`
-      : `/templates/edit?id=${encodeURIComponent(t.id)}${isRichVideoTemplate(t) ? '&kind=rich_video' : ''}`
+      : t.messageType === 'carousel'
+        ? `/templates/carousel?id=${encodeURIComponent(t.id)}`
+        : `/templates/edit?id=${encodeURIComponent(t.id)}${isRichVideoTemplate(t) ? '&kind=rich_video' : ''}`
   const detailHref = (t: Template) => `/templates/detail?id=${encodeURIComponent(t.id)}`
 
   /** フォルダの並び順を入れ替える（隣と番号を交換）。 */
@@ -692,7 +695,7 @@ export default function TemplatesListV8() {
       { if (!fieldFailure)
       setDuplicateError(
         reason instanceof ApiError && reason.status === 403
-          ? permissionDeniedMessage('store')
+          ? forbiddenMessageForRole(staffRole, 'store', { error: reason })
           : '複製できませんでした。状態を読み直してからお試しください。',
       ) }
     } finally {
@@ -728,7 +731,7 @@ export default function TemplatesListV8() {
       { if (!fieldFailure)
       setBulkDeleteError(
         reason instanceof ApiError && reason.status === 403
-          ? permissionDeniedMessage('store')
+          ? forbiddenMessageForRole(staffRole, 'store', { error: reason })
           : '削除できませんでした。状態を読み直してからお試しください。',
       ) }
     } finally {
@@ -753,7 +756,7 @@ export default function TemplatesListV8() {
 
   /* ===== 行の「…」（一斉配信で使う・複製・使っている所・削除） ===== */
   const rowMenuItems = (t: Template): ActionMenuItem[] => {
-    // 閲覧のみには押せない項目を置かない（2026-10-06 オーナー決定）。見るだけの項目（使っている所・一斉配信で使う）は残す。
+    // 閲覧のみ権限には押せない項目を置かず、参照系（使っている所・一斉配信で使う）だけ残す。
     const canMutate = canMutateTemplates
     return [
       ...(canMutate ? [{
@@ -807,7 +810,7 @@ export default function TemplatesListV8() {
   if (currentTemplate) heldTemplate.current = currentTemplate
   else if (!detailGuard.holding || heldTemplate.current?.id !== activeId) heldTemplate.current = null
   const activeTemplate = currentTemplate ?? heldTemplate.current
-  const panelDetail = useTemplatePanelDetail(activeTemplate?.id ?? null, selectedAccountId, canMutateTemplates, load)
+  const panelDetail = useTemplatePanelDetail(activeTemplate?.id ?? null, selectedAccountId, canMutateTemplates, load, staffRole)
   const panelUsageRows = panelDetail.detail?.usedBy ? usageRows(panelDetail.detail.usedBy) : []
   const navItems = activeTemplate && shownItems.some((t) => t.id === activeTemplate.id) ? shownItems : templates
   const activeIndex = activeTemplate ? navItems.findIndex((t) => t.id === activeTemplate.id) : -1
@@ -912,54 +915,98 @@ export default function TemplatesListV8() {
     setTemplateQuery(clampSearchQuery(value))
     setPage(1)
   }
-  const filterChips = (
-    <div role="group" aria-label="中身で絞り込む" className={styles.chipGroup}>
-      <SegmentedControl aria-label="メッセージの数" value={chips.single ? 'single' : chips.multiple ? 'multiple' : 'all'}
-        onChange={value => setChips(current => ({ ...current, single: value === 'single', multiple: value === 'multiple' }))}
-        options={[{ value: 'all', label: 'すべて' }, { value: 'single', label: '1通のみ' }, ...(tabItems.some(hasMultipleMessages) ? [{ value: 'multiple', label: '複数通' }] : [])]} />
-      <FilterChip selected={chips.variables} onChange={() => toggleChip('variables')} title="名前や情報を差し込むテンプレート" icon={<Braces size={16} aria-hidden="true" />}>
-        差し込みあり
-      </FilterChip>
-      <FilterChip selected={chips.unused} onChange={() => toggleChip('unused')} title="どこからも使われていないテンプレート" icon={<Unlink size={16} aria-hidden="true" />}>
-        使っていない
-      </FilterChip>
-    </div>
-  )
-  /* よく使う絞り込み（絵：栞の印＋文字のボタン。押すと選ぶメニュー）。1152 は印だけ。 */
+  /* メッセージの数（すべて・1通のみ・複数通）も「よく使う絞り込み」の中で選ぶ（12-07 オーナー：店と統括で3つにそろえる）。 */
+  const countLabel = chips.single ? '1通のみ' : chips.multiple ? '複数通' : undefined
+  const setCount = (value: 'all' | 'single' | 'multiple') => {
+    setSavedMenuOpen(false)
+    setChips(current => ({ ...current, single: value === 'single', multiple: value === 'multiple' }))
+  }
+  /* よく使う絞り込み（栞の印＋文字のボタン。差し込みあり・使っていないもこの中で組み合わせて選べる）。 */
   const savedLabel = SAVED_FILTER_OPTIONS.find((o) => o.value === savedFilter && o.value !== '')?.label
-  const savedBox = (iconOnly: boolean) => (
+  const savedActiveLabels = [
+    ...(countLabel ? [countLabel] : []),
+    ...(savedLabel ? [savedLabel] : []),
+    ...(chips.variables ? ['差し込みあり'] : []),
+    ...(chips.unused ? ['使っていない'] : []),
+  ]
+  const savedActiveCount = savedActiveLabels.length
+  const savedButtonText = savedActiveCount === 0
+    ? 'よく使う絞り込み'
+    : savedActiveCount === 1
+      ? savedActiveLabels[0]
+      : `絞り込み（${formatNumber(savedActiveCount)}件）`
+  const savedBox = (
     <Button
       type="button"
       variant="secondary"
-      aria-label={iconOnly ? `よく使う絞り込み${savedLabel ? `：${savedLabel}` : ''}` : undefined}
-      title={iconOnly ? (savedLabel ?? 'よく使う絞り込み') : undefined}
+      filterActive={savedActiveCount > 0}
+      aria-label={savedActiveCount > 0 ? `よく使う絞り込み：${savedActiveLabels.join('・')}` : undefined}
+      title={savedActiveCount > 0 ? savedActiveLabels.join('・') : 'よく使う絞り込み'}
       aria-haspopup="menu"
       aria-expanded={savedMenuOpen}
-      aria-pressed={savedFilter !== ''}
       onClick={(event) => {
         savedAnchorRef.current = event.currentTarget
         setSavedMenuOpen((current) => !current)
       }}
     >
       <Bookmark size={16} aria-hidden="true" />
-      {iconOnly ? null : (savedLabel ?? 'よく使う絞り込み')}
+      {savedButtonText}
     </Button>
   )
+  const checkMark = (active: boolean) => active
+    ? <Check size={16} aria-hidden="true" />
+    : <span className={styles.checkSpace} aria-hidden="true" />
   const savedMenu = (
     <ActionMenu
       open={savedMenuOpen}
       onClose={() => setSavedMenuOpen(false)}
       anchorRef={savedAnchorRef}
+      matchAnchorWidth
       ariaLabel="よく使う絞り込み"
-      items={SAVED_FILTER_OPTIONS.filter((o) => o.value !== '').map((o) => ({
-        id: o.value,
-        label: savedFilter === o.value ? `${o.label}（選択中・押すと外す）` : o.label,
-        onSelect: () => {
-          setSavedMenuOpen(false)
-          setSavedFilter((current) => (current === o.value ? '' : o.value))
-          setPage(1)
+      choiceHeading="メッセージの数"
+      items={[
+        { id: 'count-all', label: 'すべて', icon: checkMark(!countLabel), onSelect: () => setCount('all') },
+        { id: 'count-single', label: '1通のみ', icon: checkMark(chips.single), onSelect: () => setCount('single') },
+        { id: 'count-multiple', label: '複数通', icon: checkMark(chips.multiple), onSelect: () => setCount('multiple') },
+        ...SAVED_FILTER_OPTIONS.filter((o) => o.value !== '').map((o, index) => ({
+          ...(index === 0 ? { dividerBefore: true, sectionBefore: 'よく使う絞り込み' } : {}),
+          id: o.value,
+          label: o.label,
+          icon: checkMark(savedFilter === o.value),
+          onSelect: () => {
+            setSavedMenuOpen(false)
+            setSavedFilter((current) => (current === o.value ? '' : o.value))
+            setPage(1)
+          },
+        })),
+        {
+          id: 'chip-variables',
+          label: '差し込みあり',
+          icon: checkMark(chips.variables),
+          onSelect: () => {
+            setSavedMenuOpen(false)
+            toggleChip('variables')
+          },
         },
-      }))}
+        {
+          id: 'chip-unused',
+          label: '使っていない',
+          icon: checkMark(chips.unused),
+          onSelect: () => {
+            setSavedMenuOpen(false)
+            toggleChip('unused')
+          },
+        },
+        ...(savedActiveCount > 0 ? [{
+          id: 'saved-clear',
+          label: 'すべて外す',
+          dividerBefore: true,
+          onSelect: () => {
+            setSavedMenuOpen(false)
+            setUrlView({ view: '', chips: '', page: '1' })
+          },
+        }] : []),
+      ]}
     />
   )
   const perPageBox = (
@@ -981,23 +1028,21 @@ export default function TemplatesListV8() {
 
 
   const wideToolbar = (
-    <ListToolbarFrame>
-      <ListToolbar
-        search={{
-          placeholder: '名前・本文・差し込みで探す',
-          label: 'テンプレートを検索',
-          value: templateQuery,
-          onChange: onSearch,
-        }}
-        filters={filterChips}
-        trailing={<><ListToolbarOptional label="よく使う絞り込み">{savedBox(false)}</ListToolbarOptional>{perPageBox}</>}
-      />
-    </ListToolbarFrame>
+    <ListToolbar
+      singleRow
+      search={{
+        placeholder: '名前・本文・差し込みで探す',
+        label: 'テンプレートを検索',
+        value: templateQuery,
+        onChange: onSearch,
+      }}
+      trailing={<>{savedBox}{perPageBox}</>}
+    />
   )
 
   /* ===== 一覧の中身（：読込中・読み込めない・空・0件を分ける） ===== */
   const sectionWord = activeSection === 'rich_video' ? 'リッチビデオのテンプレート' : activeSection === 'question' ? '質問のテンプレート' : 'メッセージのテンプレート'
-  const listBody = renderTemplateList({ tokenNames, accountLoading, accounts, activeId, allOnPageSelected, bulkDeleting, canMutateTemplates, createHref: createKind.href, createLabel: createKind.title, lockedReason, clearFilters, clearSelection, contextMenuItems, contextTemplate, detailHref, duplicateFeedback, failure, filterActive, filteredTemplates, folderDotOf, load, moving, narrow, openMenuId, openMove: ids => requestUnsavedAction(() => detailGuard.protect(() => openMove(ids))), removableSelected, rowMenuItems, sectionWord, selectedAccountId, selectedCount, selectedIds, setActiveId: changeActiveId, setBulkDeleteError, setContextId, setOpenMenuId, setPendingBulkDelete: changeBulkDelete, setSelectedIds, shownItems, templates, toggleAllOnPage, toggleOne, usedSelectedCount, view })
+  const listBody = renderTemplateList({ accountLoading, accounts, activeId, allOnPageSelected, bulkDeleting, canMutateTemplates, createHref: createKind.href, createLabel: createKind.title, lockedReason, clearFilters, clearSelection, contextMenuItems, contextTemplate, detailHref, editHref, duplicateFeedback, failure, filterActive, filteredTemplates, folderDotOf, load, moving, narrow, openMenuId, openMove: ids => requestUnsavedAction(() => detailGuard.protect(() => openMove(ids))), removableSelected, rowMenuItems, sectionWord, selectedAccountId, selectedCount, selectedIds, setActiveId: changeActiveId, setBulkDeleteError, setContextId, setOpenMenuId, setPendingBulkDelete: changeBulkDelete, setSelectedIds, shownItems, templates, tokenNames, toggleAllOnPage, toggleOne, usedSelectedCount, view })
 
   /* ページ送りは型の pagination 枠へ。件数は部品の summary に入れる（絵：左に「26件中 1〜20件」、右に頁。帯の内側は部品の 10・20）。 */
   const showPager = view === 'ready' && filteredTemplates.length > 0
@@ -1033,7 +1078,6 @@ export default function TemplatesListV8() {
           { label: 'リッチメッセージ', count: assetCounts.rich_message, current: activeSection === 'rich_message', onClick: () => switchSection('rich_message') },
           { label: 'リッチビデオ', count: loading ? undefined : templates.filter(isRichVideoTemplate).length, current: activeSection === 'rich_video', onClick: () => switchSection('rich_video') },
           { label: '質問', count: loading ? undefined : templates.filter((t) => Boolean(t.question)).length, current: activeSection === 'question', onClick: () => switchSection('question') },
-          { label: 'クーポン', count: assetCounts.coupon, current: activeSection === 'coupon', onClick: () => switchSection('coupon') },
           { label: 'リサーチ', count: assetCounts.research, current: activeSection === 'research', onClick: () => switchSection('research') },
         ]}
       />
@@ -1043,7 +1087,8 @@ export default function TemplatesListV8() {
   const blockedRows = blockedUsage ? usageRows(blockedUsage) : []
   const blockedTotal = blockedDelete ? Math.max(blockedDelete.item.usageCount, blockedRows.length) : 0
 
-  const overlays = <Fragment key={renderedScope.generation}><InlineDetailHoldingContext.Provider value={setFolderHolding}>{renderTemplateDialogs({ moveGuard, folderDeleteAccounts: deletingFolder?.accountId === null ? [] : [{ id: deletingFolder?.accountId ?? '', name: accounts.find(account => account.id === deletingFolder?.accountId)?.name }], cancelFolderDelete, deleteAccounts: targetAccounts(pendingDelete ? [pendingDelete.item] : []), bulkDeleteAccounts: targetAccounts(pendingBulkDelete ?? []), activeFolderName, activeIndex, activeTemplate, blockedDelete, blockedLoadError, blockedLoading, blockedRows, blockedTotal, blockedUsage, bulkDeleteError, bulkDeleting, canMutateTemplates, confirmDelete, deleteError, deleting, deletingFolder, detailHref, editHref, editingFolder, examples, examplesError, folderBusy, folderDialogOpen, folderError, folders, handleDelete, isTemplateSection, loadFolders, moveDraft, moveError, moveIds, moving, navItems, openMove, panelDetail, panelMove, panelUsageRows, pendingBulkDelete: bulkScope?.scope === accountScope.current ? pendingBulkDelete : null, pendingDelete: deleteScope?.scope === accountScope.current ? pendingDelete : null, pickerOpen, removeFolder, renameTemplate, router, runBulkDelete, runDuplicate, runMove, savedMenu, selectedAccountId, setActiveId: changeActiveId, setBlockedDelete, setBlockedUsage, setBulkDeleteError, setDeleteError, setDuplicateError, setEditingFolder, setExamplesRetry, setFolderDialogOpen, setFolderError, setMoveDraft, setMoveError, setMoveIds, setPanelMove, setPendingBulkDelete: changeBulkDelete, setPendingDelete: changePendingDelete, setPickerOpen, templates, detailGuard })}</InlineDetailHoldingContext.Provider>{detailGuard.dialog}<OverlayDepthContext.Provider value={overlayDepth + 2}><UnsavedLeaveDialog open={moveGuard.leaveTarget !== null} busy={moving && moveIds !== null} onConfirm={moveGuard.confirmLeave} onCancel={moveGuard.cancelLeave} /></OverlayDepthContext.Provider></Fragment>
+  const activeAccountName = accounts?.find((account) => account.id === selectedAccountId)?.name ?? null
+  const overlays = <Fragment key={renderedScope.generation}><InlineDetailHoldingContext.Provider value={setFolderHolding}>{renderTemplateDialogs({ moveGuard, folderDeleteAccounts: deletingFolder?.accountId === null ? [] : [{ id: deletingFolder?.accountId ?? '', name: accounts.find(account => account.id === deletingFolder?.accountId)?.name }], cancelFolderDelete, deleteAccounts: targetAccounts(pendingDelete ? [pendingDelete.item] : []), bulkDeleteAccounts: targetAccounts(pendingBulkDelete ?? []), activeAccountName, activeFolderName, activeIndex, activeTemplate, blockedDelete, blockedLoadError, blockedLoading, blockedRows, blockedTotal, blockedUsage, bulkDeleteError, bulkDeleting, canMutateTemplates, confirmDelete, deleteError, deleting, deletingFolder, detailHref, editHref, editingFolder, examples, examplesError, folderBusy, folderDialogOpen, folderError, folders, handleDelete, isTemplateSection, loadFolders, moveDraft, moveError, moveIds, moving, navItems, openMove, panelDetail, panelMove, panelUsageRows, pendingBulkDelete: bulkScope?.scope === accountScope.current ? pendingBulkDelete : null, pendingDelete: deleteScope?.scope === accountScope.current ? pendingDelete : null, pickerOpen, removeFolder, renameTemplate, router, runBulkDelete, runDuplicate, runMove, savedMenu, selectedAccountId, setActiveId: changeActiveId, setBlockedDelete, setBlockedUsage, setBulkDeleteError, setDeleteError, setDuplicateError, setEditingFolder, setExamplesRetry, setFolderDialogOpen, setFolderError, setMoveDraft, setMoveError, setMoveIds, setPanelMove, setPendingBulkDelete: changeBulkDelete, setPendingDelete: changePendingDelete, setPickerOpen, templates, tokenNames, detailGuard })}</InlineDetailHoldingContext.Provider>{detailGuard.dialog}<OverlayDepthContext.Provider value={overlayDepth + 2}><UnsavedLeaveDialog open={moveGuard.leaveTarget !== null} busy={moving && moveIds !== null} onConfirm={moveGuard.confirmLeave} onCancel={moveGuard.cancelLeave} /></OverlayDepthContext.Provider></Fragment>
 
   const heading = {
     title: 'テンプレート',
@@ -1060,6 +1105,7 @@ export default function TemplatesListV8() {
   return (
     <SaveErrorScope errors={saveErrors}><ListPage heightMode="content" tableInset folderWidth={FOLDER_RAIL_WIDTH}
       skeleton
+      createPlacement="narrow-heading"
       boardId={narrow ? 'L7zA7C' : 'v19Ivv'}
       headingSize="regular"
       {...heading}

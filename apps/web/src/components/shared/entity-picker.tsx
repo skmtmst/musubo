@@ -33,12 +33,26 @@ const ALL = PICKER_ALL
 const UNFILED = PICKER_UNFILED
 
 function folderOf(item: EntityPickerItem, folders: EntityPickerFolder[]) {
-  return item.folderId ? folders.find((folder) => folder.id === item.folderId) ?? null : null
+  if (item.folderId) return folders.find((folder) => folder.id === item.folderId) ?? null
+  if (item.folderIds?.length) {
+    for (const id of item.folderIds) {
+      const found = folders.find((folder) => folder.id === id)
+      if (found) return found
+    }
+  }
+  return null
 }
 const FREQUENT = '__frequent__'
 function inFolder(item: EntityPickerItem, folder: string) {
   if (folder === FREQUENT) return Boolean(item.frequent)
-  return !folder || (folder === UNFILED ? !item.folderId : item.folderId === folder)
+  if (!folder) return true
+  if (item.folderIds !== undefined) {
+    return folder === UNFILED ? item.folderIds.length === 0 : item.folderIds.includes(folder)
+  }
+  return folder === UNFILED ? !item.folderId : item.folderId === folder
+}
+function itemHasFolderInfo(item: EntityPickerItem) {
+  return item.folderId !== undefined || item.folderIds !== undefined
 }
 function matches(item: EntityPickerItem, query: string) {
   const q = query.trim().toLocaleLowerCase()
@@ -122,7 +136,7 @@ function SingleEntityPickerDialog({
   const [limit, setLimit] = useState(20)
   useEffect(() => { setLimit(20) }, [query, folder, category])
 
-  const hasFolders = folders.length > 0 || items.some((item) => item.folderId !== undefined)
+  const hasFolders = folders.length > 0 || items.some(itemHasFolderInfo)
   const listState = Boolean(state)
   const folderItems = items.filter((item) => folder === '__frequent__' ? item.frequent : inFolder(item, folder))
   const rows = folderItems.filter((item) => (!category || item.category === category) && (controlledQuery !== undefined || matches(item, query)))
@@ -154,6 +168,7 @@ function SingleEntityPickerDialog({
         {categories.length ? <div className={shell.categories} aria-label="候補の絞り込み">
           <Select aria-label="候補の絞り込み" value={category} onChange={setCategory} disabled={busy || listState} options={[{ id: '', label: 'すべて' }, ...categories].map((c) => ({ value: c.id, label: listState ? c.label : `${c.label} ${formatNumber(folderItems.filter((item) => !c.id || item.category === c.id).length)}` }))} />
         </div> : null}</div>
+        {hasFolders && narrow ? <Select disabled={busy || listState} aria-label="候補のフォルダ" value={folder} onChange={setFolder} options={folderRows.map((row) => ({ value: row.id, label: `${row.label}（${row.count ?? '—'}）` }))} /> : null}
         {foldersFailed ? <p className={styles.note}>フォルダを読み込めませんでした。すべての候補から選べます。</p> : null}
         <div className={styles.tpCards}>
           {state || (rows.length ? rows.slice(0, visibleLimit).map((item) => <label key={item.id} className={styles.tpCard} data-selected={selected === item.id || undefined} data-disabled={busy || item.disabled || undefined}>
@@ -176,7 +191,7 @@ function SingleEntityPickerDialog({
 export function pickerFolderRows(items: EntityPickerItem[], folders: EntityPickerFolder[], hideCounts = false, leading?: (ids: string[], label: string) => ReactNode): FolderPanelRow[] {
   const count = (folder: string) => (hideCounts ? null : items.filter((item) => inFolder(item, folder)).length)
   const ids = (folder: string) => items.filter((item) => inFolder(item, folder) && !item.disabled && !item.locked).map((item) => item.id)
-  const showUnfiled = folders.length > 0 || items.some((item) => item.folderId === null)
+  const showUnfiled = folders.length > 0 || items.some((item) => item.folderId === null || (item.folderIds !== undefined && item.folderIds.length === 0))
   const rows: FolderPanelRow[] = [
     { id: ALL, label: 'すべて', kind: 'all', count: count(ALL) },
     ...folders.map((folder) => ({ id: folder.id, label: folder.name, kind: 'folder' as const, color: folder.color ?? null, count: count(folder.id) })),
@@ -197,7 +212,7 @@ export function EntityMultiSelect({ items, folders = [], foldersFailed = false, 
   const folder = controlledFolder ?? ownFolder
   const setFolder = (value: string) => { setOwnFolder(value); onFolder?.(value) }
   const [panelRef, narrow] = useNarrow(560)
-  const hasFolders = folders.length > 0 || items.some((item) => item.folderId !== undefined)
+  const hasFolders = folders.length > 0 || items.some(itemHasFolderInfo)
   const set = useMemo(() => new Set(selected), [selected])
   const toggleMany = (ids: string[], on: boolean) => { if (canSelectNow()) onChange(on ? [...new Set([...selected, ...ids])] : selected.filter((value) => !ids.includes(value))) }
   const groupCheck = (ids: string[], label: string) => {

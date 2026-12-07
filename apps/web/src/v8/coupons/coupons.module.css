@@ -1,0 +1,10 @@
+/* クーポン一覧（Pen クーポン独立_v01 1A-2・1C-3〜1C-6）。寸法と色は globals.css の値だけを使う。 */
+.nameLink { display: block; min-width: 0; color: var(--color-ink); font-weight: 600; text-decoration: none; }
+.nameLink:hover { text-decoration: underline; }
+.dialogText { margin: 0 0 var(--space-12); font-size: var(--text-label); line-height: 1.7; color: var(--color-ink); }
+.dialogFacts { margin: 0 0 var(--space-12); padding: 0; list-style: none; display: grid; gap: var(--space-8); font-size: var(--text-label); color: var(--color-ink-secondary); }
+.history { margin: 0; padding: 0; list-style: none; }
+.historyRow { display: flex; align-items: center; gap: var(--space-12); padding: var(--space-8) 0; border-bottom: 1px solid var(--color-border-soft); }
+.historyWho { display: grid; gap: var(--space-2); min-width: 0; flex: 1; }
+.historyWhen { font-size: var(--text-caption); color: var(--color-ink-secondary); }
+.historyEmpty { margin: var(--space-24) 0; text-align: center; font-size: var(--text-label); color: var(--color-ink-secondary); }

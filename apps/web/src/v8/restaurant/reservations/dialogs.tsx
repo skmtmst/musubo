@@ -55,7 +55,7 @@ async function availableTables(accountId: string, query: Parameters<typeof resta
   catch { return null }
 }
 
-/** 閲覧のみ：選ぶ部品は置かず、選んでいる値を読み取りだけの欄で見せる（2026-10-06 オーナー決定）。 */
+/** 閲覧のみ：選ぶ部品は置かず、選んでいる値を読み取り専用の欄で見せる。 */
 function ReadOnlyChoice({ label, value, options }: { label: string; value: string; options: Array<{ value: string; label: string }> }) {
   const shown = options.find((option) => option.value === value)?.label ?? value
   return <SaveErrorField names={["shown"]}><TextField aria-label={label} value={shown} readOnly aria-readonly="true" title={shown} /></SaveErrorField>

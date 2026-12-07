@@ -12,7 +12,7 @@ vi.mock('next/link', () => ({ default: ({ children, href }: { children: React.Re
 import LimitState from './limit-state'
 
 const usage = (over: Partial<BannerUsage>): BannerUsage => ({
-  month: { used: 10, limit: 150, remaining: 140 }, today: { used: 1, limit: 30, remaining: 29 },
+  month: { used: 10, limit: 150, remaining: 140 }, today: { used: 1 },
   paused: false, pausedReason: null, blocked: false, ...over,
 })
 
@@ -27,11 +27,8 @@ describe('上限・停止の帯', () => {
     expect(screen.getByRole('link', { name: '課金プランを見る' }).getAttribute('href')).toBe('/hq/billing')
   })
 
-  it.each([
-    ['1日の上限', usage({ today: { used: 30, limit: 30, remaining: 0 } })],
-    ['一時停止', usage({ paused: true })],
-  ])('%sは待てば戻るので、課金プランへは誘わない', (_label, value) => {
-    render(<LimitState usage={value} />)
+  it('一時停止は待てば戻るので、課金プランへは誘わない', () => {
+    render(<LimitState usage={usage({ paused: true })} />)
     expect(screen.getByRole('status')).toBeTruthy()
     expect(screen.queryByRole('link', { name: '課金プランを見る' })).toBeNull()
   })

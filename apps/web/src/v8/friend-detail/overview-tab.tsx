@@ -237,7 +237,7 @@ export function FriendSummaryRail({ friend, friendId, data, perms, fields, value
         </div>
       )}{mileageStatus === 'ready' && mileage?.balanceSource === 'ec' ? <p className={styles.memo}>会員ランク：{mileage.ecRank ?? '未設定'}（ECと同期）</p> : mileageStatus === 'ready' && mileage?.balanceSource !== 'ec' && selectedAccountId ? visibleRank?.status === 'error' ? <p className={`${styles.memo} ${styles.faint}`}>会員ランクを読み込めませんでした <Button variant="text" size="inline" onClick={() => setRankRetry(value => value + 1)}>もう一度読み込む</Button></p> : visibleRank?.status === 'ready' && visibleRank.name ? <p className={styles.memo}>{`会員ランク：${visibleRank.name}`}</p> : null : null}</> },
         { key: 'delivery', label: '配信の受け取り', action: <Button variant="text" size="inline" actionWording onClick={() => setConsentOpen(true)} disabled={consents.status !== 'ready'} disabledReason={consents.status === 'error' ? '読み直してから開いてください。' : '読み込み中です。'}>{perms.manage ? '変更する' : '見る'}</Button>, content: <DeliveryConsentSummary status={consents.status} rows={consents.rows} onRetry={() => void consents.reload()} /> },
-        { key: 'richMenu', label: 'リッチメニュー', action: perms.manage ? <Button variant="text" size="inline" href="/rich-menus">変更する</Button> : <Button variant="text" size="inline" disabled lockedReason={manageLockReason}>変更する</Button>, content: <>{richMenuStatus === 'error' ? (
+        { key: 'richMenu', label: 'リッチメニュー', action: perms.manage ? <TextLink inline href="/rich-menus">変更する</TextLink> : <Button variant="text" size="inline" disabled lockedReason={manageLockReason}>変更する</Button>, content: <>{richMenuStatus === 'error' ? (
         <p className={`${styles.memo} ${styles.faint}`}>
           読み込めませんでした
           <button type="button" className={styles.retry} onClick={() => void data.loadRichMenu()}>もう一度読み込む</button>
@@ -318,6 +318,12 @@ export default function OverviewTab({
   scenarioNotice: string
 }) {
   const { upcoming, upcomingStatus, mileageStatus, mileageInsights, mileageConnections } = data
+  const upcomingLock = useRef(false)
+  const retryUpcoming = async () => {
+    if (upcomingLock.current) return
+    upcomingLock.current = true
+    try { await data.loadUpcoming() } finally { upcomingLock.current = false }
+  }
   const nextDelivery = upcoming?.nextAutoDelivery ?? null
   const deliveryFailed = upcomingStatus === 'error' || !!upcoming?.nextAutoDeliveryError
   const bookingFailed = upcomingStatus === 'error' || !!upcoming?.nextBookingError
@@ -362,7 +368,7 @@ export default function OverviewTab({
             valueText={upcoming?.nextBooking && !upcoming.nextBookingError ? formatDay(upcoming.nextBooking.startsAt).replace(/（.）$/, '') : undefined}
             detail={bookingFailed ? '読み込めませんでした' : upcoming?.nextBooking ? '' : upcoming ? '予定なし' : ''}
             help={upcoming?.nextBooking && !bookingFailed ? `${upcoming.nextBooking.title}・${formatDay(upcoming.nextBooking.startsAt)}` : undefined}
-            onRetry={bookingFailed ? () => void data.loadUpcoming() : undefined}
+            onRetry={bookingFailed ? () => void retryUpcoming() : undefined}
           />
         </KpiBand>
 
@@ -376,7 +382,7 @@ export default function OverviewTab({
             <DetailLoading />
           ) : deliveryFailed ? (
             <Notice tone="danger" className={styles.secNoteNoticePlacement} >配信予定を読み込めませんでした
-              <Button variant="text" size="inline" type="button" onClick={() => void data.loadUpcoming()} data-notice-inline-action>もう一度読み込む</Button></Notice>
+              <Button variant="text" size="inline" type="button" onClick={retryUpcoming} data-notice-inline-action>もう一度読み込む</Button></Notice>
           ) : nextDelivery ? (
             <IconRow
               surface="card"

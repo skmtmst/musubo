@@ -253,7 +253,6 @@ hqBilling.get('/api/hq/billing/summary', async (c) => {
           yearlyYen: prices[index].year ?? plan.fallbackYearlyYen,
           priceFromStripe: prices[index].month !== null,
           yearlyPriceFromStripe: prices[index].year !== null,
-          monthlyImages: plan.monthlyImages,
           maxStaff: plan.maxStaff,
           features: plan.features,
           recommended: Boolean(plan.recommended),

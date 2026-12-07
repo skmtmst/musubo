@@ -15,7 +15,7 @@ const OLD = '2026-08-10T00:00:00.000+09:00';
 const SECRET = 's'.repeat(40);
 
 type TestEnv = {
-  Bindings: { DB: D1Database; NEN_EC_BASE_URL?: string; ECCUBE_WEBHOOK_SECRET?: string };
+  Bindings: { DB: D1Database; NEN_EC_BASE_URL?: string; ECCUBE_WEBHOOK_SECRET?: string; NEN_PHOTO_PUBLIC_PIPELINE_ENABLED?: string };
   Variables: { staff: Record<string, unknown> };
 };
 
@@ -83,6 +83,7 @@ function app(db: D1Database, options: { ec?: boolean; staff?: Record<string, unk
     c.set('staff', options.staff ?? { id: 'owner-1', name: '管理者', role: 'owner', readOnly: false });
     c.env = {
       DB: db,
+      NEN_PHOTO_PUBLIC_PIPELINE_ENABLED: 'true',
       ...(options.ec ? { NEN_EC_BASE_URL: 'https://ec.example', ECCUBE_WEBHOOK_SECRET: SECRET } : {}),
     };
     await next();

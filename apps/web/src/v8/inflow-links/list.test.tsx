@@ -1,7 +1,7 @@
 import { querySupplementaryPageAction } from '@/test-utils/page-action'
 // @vitest-environment happy-dom
 /*
- * V8 流入と計測の一覧（src/v8）の動きの試験。BEHAVIOR.md の主な動きを守る。
+ * V8 友だち追加URLの一覧（src/v8）の動きの試験。BEHAVIOR.md の主な動きを守る。
  * 行の「…」から QR コードの小窓が開く・停止中の行は URL を出さない・
  * 閲覧のみは作る／編集を出さない・未登録 ref は「登録する」・数の帯の未設定の数。
  */
@@ -111,7 +111,7 @@ const buttonByLabel = (label: string) =>
   [...document.querySelectorAll('button')].find((button) => button.getAttribute('aria-label') === label) as HTMLButtonElement | undefined
 const rowOf = (refCode: string) => host.querySelector(`[data-row-id="${ROUTES.find(row => row.refCode === refCode)?.id ?? refCode}"]`)
 
-describe('V8 流入と計測の一覧', () => {
+describe('V8 友だち追加URLの一覧', () => {
   it('集計に記録がない経路は追加なしの件数と一覧に含まれる', async () => {
     await render()
     const presets = [...host.querySelectorAll('button')].find(button => button.textContent?.includes('よく使う絞り込み'))!
@@ -334,13 +334,13 @@ describe('V8 流入と計測の一覧', () => {
     expect(host.querySelector('tbody [data-row-menu]')).toBeTruthy()
   })
 
-  // 2026-10-06 オーナー決定：閲覧のみには押せないボタンを置かずに隠す（帯は出す）。
+  // 閲覧のみ権限には押せないボタンを置かずに隠す（閲覧のみの帯は出す）。
   it('閲覧のみ（staff）は選ぶ枠と作る・編集・一括操作を出さない', async () => {
     role.value = 'staff'
     rememberStaffIdentity({ role: 'staff', permissionKeys: [] } as StaffMember)
     await render()
     expect(host.textContent).toContain('この画面を変える権限がありません。変えたい時はオーナーか管理者に頼んでください。')
-    const create = [...host.querySelectorAll('button')].filter((button) => button.textContent?.includes('流入リンクを作る'))
+    const create = [...host.querySelectorAll('button')].filter((button) => button.textContent?.includes('URLを作る'))
     expect(create.length).toBeGreaterThan(0)
     expect(create.every(button => button.getAttribute('aria-disabled') === 'true')).toBe(true)
     await act(async () => { create[0].click() })
@@ -386,7 +386,7 @@ describe('V8 流入と計測の一覧', () => {
     vi.stubGlobal('fetch', requests)
     await render()
     expect([...host.querySelectorAll('button')].some((el) => (el.textContent ?? '').includes('フォルダを追加'))).toBe(true)
-    const createLinks = [...host.querySelectorAll('a')].filter(link => link.textContent?.trim() === '流入リンクを作る')
+    const createLinks = [...host.querySelectorAll('a')].filter(link => link.textContent?.trim() === 'URLを作る')
     expect(createLinks.length).toBeGreaterThan(0)
     expect(createLinks.map(link => link.getAttribute('href'))).toEqual(createLinks.map(() => '/inflow-links/new'))
     const addFolder = [...host.querySelectorAll('button')].find(button => button.textContent?.trim() === 'フォルダを追加')!
@@ -408,7 +408,7 @@ describe('V8 流入と計測の一覧', () => {
     })
     await render()
     expect(host.textContent).not.toContain('閲覧のみで見ています')
-    expect([...host.querySelectorAll('a, button')].some((el) => el.textContent?.includes('流入リンクを作る'))).toBe(true)
+    expect([...host.querySelectorAll('a, button')].some((el) => el.textContent?.includes('URLを作る'))).toBe(true)
     expect(buttonByLabel('夏のInstagram投稿のリンクを編集')).toBeFalsy()
     await act(async () => { host.querySelector<HTMLButtonElement>('[aria-label="「夏のInstagram投稿」の操作"]')!.click() })
     expect(document.querySelector('[role="menu"]')?.textContent).toContain('リンクを編集')

@@ -88,7 +88,7 @@ const SCRIPT: readonly GuideStepScript[] = [
       {
         index: 2,
         title: '営業時間を確認して確定',
-        body: '取り込んだ営業時間を確かめて「この営業時間で確定」を押します。違うときはGoogleビジネスで直してから「Googleから再読み込み」を押してください。確定すると最初の予約枠が作られます。',
+        body: '取り込んだ営業時間を確認して「この営業時間で確定」を押します。',
         anchor: 'hours.confirm',
         trigger: 'event',
       },

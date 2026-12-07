@@ -113,4 +113,22 @@ describe('絞り込み札 FilterChip（m13i）', () => {
     fireEvent.click(container.querySelector('button')!)
     expect(change).not.toHaveBeenCalled()
   })
+
+  it('先頭アイコンを専用の箱で包み、選択時はチェック印に切り替える', () => {
+    const icon = <svg data-testid="custom-icon" width="14" height="14" />
+    const { container, rerender } = render(
+      <FilterChip selected={false} onChange={vi.fn()} icon={icon}>
+        差し込みあり
+      </FilterChip>,
+    )
+    const iconBox = container.querySelector('.v6-filter-chip__icon')
+    expect(iconBox?.querySelector('[data-testid="custom-icon"]')).not.toBeNull()
+    rerender(
+      <FilterChip selected onChange={vi.fn()} icon={icon}>
+        差し込みあり
+      </FilterChip>,
+    )
+    expect(container.querySelector('[data-testid="custom-icon"]')).toBeNull()
+    expect(container.querySelector('svg.v6-filter-chip__icon')).not.toBeNull()
+  })
 })

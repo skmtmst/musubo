@@ -39,6 +39,8 @@ import Notice from '@/components/shared/notice'
 import SupportTemplatePicker from '@/components/shared/reply-template-picker'
 import { RowMenu } from '@/components/shared/row-actions'
 import StickyBar from '@/components/shared/sticky-bar'
+import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
+import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 
 /**
  * 運営のお問い合わせ。確定した Pen の一覧・返信・テンプレート引用に対応する。
@@ -117,6 +119,7 @@ export default function OpsSupportV8() {
   const [form, setForm] = useState({ tenantId: '', subject: '', body: '', kind: 'usage', priority: 'medium' as OpsSupportPriority })
   const [busy, setBusy] = useState(false)
   const [reply, setReply] = useState('')
+  const [savedReply, setSavedReply] = useState('')
   const [mobile, setMobile] = useState(false)
   const [replyStage, setReplyStage] = useState<OpsSupportStage>('new')
   const [draftSaving, setDraftSaving] = useState(false)
@@ -262,7 +265,9 @@ export default function OpsSupportV8() {
     if (options?.keepReply) return
     setReplyStage(res.data.ticket.stage)
     replyCaretKnown.current = false
-    setReply(res.data.draft?.body ?? '')
+    const nextDraft = res.data.draft?.body ?? ''
+    setReply(nextDraft)
+    setSavedReply(nextDraft)
   }, [])
 
   const retryDetail = useCallback(() => {
@@ -294,7 +299,7 @@ export default function OpsSupportV8() {
   useEffect(() => { void loadSummary() }, [loadSummary])
   useEffect(() => { void loadList() }, [loadList])
   useEffect(() => {
-    setReply(''); setTemplateOpen(false); setStageOpen(false)
+    setReply(''); setSavedReply(''); setTemplateOpen(false); setStageOpen(false)
     detailRequest.current += 1
     detailLoadingRef.current = false
     setDetail(null)
@@ -314,17 +319,23 @@ export default function OpsSupportV8() {
     if (selectedId) await loadDetail(selectedId)
   }, [loadSummary, loadList, loadDetail, selectedId])
 
+  const stageLock = useRef(false)
   const changeStage = async (next: OpsSupportStage) => {
-    if (!detail || access !== 'writer') return
+    if (!detail || access !== 'writer' || stageLock.current) return
+    stageLock.current = true
     setBusy(true)
     setError('')
-    const res = await opsCall(api.ops.support.update(detail.ticket.id, { stage: next }))
-    setBusy(false)
-    if (!res.success) { setError(res.error || '変更できませんでした。時間をおいて、もう一度お試しください。'); return }
-    setNotice(`${res.data.ticketLabel} を「${res.data.stageLabel}」にしました`)
-    deepLink.current = res.data.id
-    setStage(next)
-    await Promise.all([loadSummary(), loadDetail(res.data.id)])
+    try {
+      const res = await opsCall(api.ops.support.update(detail.ticket.id, { stage: next }))
+      if (!res.success) { setError(res.error || '変更できませんでした。時間をおいて、もう一度お試しください。'); return }
+      setNotice(`${res.data.ticketLabel} を「${res.data.stageLabel}」にしました`)
+      deepLink.current = res.data.id
+      setStage(next)
+      await Promise.all([loadSummary(), loadDetail(res.data.id)])
+    } finally {
+      stageLock.current = false
+      setBusy(false)
+    }
   }
 
   const changePriority = async (next: OpsSupportPriority) => {
@@ -342,6 +353,7 @@ export default function OpsSupportV8() {
     const res = await opsCall(api.ops.support.saveDraft(detail.ticket.id, reply))
     setDraftSaving(false)
     if (!res.success) { setError(res.error || '下書きを保存できませんでした。時間をおいて、もう一度お試しください。'); return }
+    setSavedReply(reply)
     notifySaved(res.data ? '下書きを保存しました' : '下書きを消しました')
   }
 
@@ -352,6 +364,7 @@ export default function OpsSupportV8() {
     setBusy(false)
     if (!res.success) { setError(res.error || '下書きを消せませんでした'); return }
     setReply('')
+    setSavedReply('')
     setConfirmReply(false)
   }
 
@@ -364,6 +377,7 @@ export default function OpsSupportV8() {
     setBusy(false)
     if (!res.success) { setError(res.error || '返信できませんでした。時間をおいて、もう一度お試しください。'); return }
     setReply('')
+    setSavedReply('')
     setConfirmReply(false)
     setNotice(res.data.mailSent
       ? `${res.data.ticket.ticketLabel} に返信しました。登録メールにも送りました`
@@ -396,7 +410,17 @@ export default function OpsSupportV8() {
   }
   const ticket = detail?.ticket ?? null
   const closed = ticket?.stage === 'closed'
-  const pick = (id: string) => { deepLink.current = null; setSelectedId(id) }
+  const replyDirty = Boolean(ticket && !closed && access === 'writer' && reply !== savedReply)
+  const leaveGuard = useUnsavedGuard({
+    dirty: replyDirty,
+    busy: busy || draftSaving,
+    subject: '書きかけの返信',
+    onDiscard: () => { setReply(savedReply) },
+  })
+  const pick = (id: string) => {
+    if (id === selectedId) return
+    leaveGuard.guarded(() => { deepLink.current = null; setSelectedId(id) })
+  }
   const openTemplates = () => { insertAt.current = replyCaretKnown.current ? replyRef.current?.selectionStart ?? insertAt.current : reply.length; setTemplateOpen(true) }
   const insertTemplate = (body: string): boolean => {
     const point = Math.min(insertAt.current, reply.length)
@@ -457,7 +481,7 @@ export default function OpsSupportV8() {
           {loading && tickets.length === 0 ? (
             <ListState permissionScope="hq" kind="loading" title="チケットを読み込んでいます" />
           ) : listFailed && tickets.length === 0 ? (
-            <ListState permissionScope="hq" kind="error" title="チケットを読み込めませんでした" description={listError || '通信が切れたか、サーバが応えませんでした。'} onRetry={retryList} />
+            <ListState permissionScope="hq" kind="error" title="チケットを読み込めませんでした" description={listError || '通信が切れたか、サーバが応えませんでした。'} onRetry={retryList} retrying={loading} />
           ) : tickets.length === 0 ? (
             <ListState permissionScope="hq" kind="empty" title="チケットがありません" description="統括の管理画面「お問い合わせ」から送られると、ここに新規として並びます。" />
           ) : (
@@ -484,7 +508,7 @@ export default function OpsSupportV8() {
         <section aria-label="内容と返信" className={styles.detail}>
           {!ticket ? (
             detailLoading ? <ListState permissionScope="hq" kind="loading" title="内容を読み込んでいます" /> : detailFailed ? (
-              <ListState permissionScope="hq" kind="error" title="内容を読み込めませんでした" description={detailError || '通信が切れたか、サーバが応えませんでした。'} onRetry={selectedId ? retryDetail : undefined} />
+              <ListState permissionScope="hq" kind="error" title="内容を読み込めませんでした" description={detailError || '通信が切れたか、サーバが応えませんでした。'} onRetry={selectedId ? retryDetail : undefined} retrying={detailLoading} />
             ) : <ListState permissionScope="hq" kind="empty" title="チケットを選んでください" description="左の一覧から開きます。" />
           ) : (
             <>
@@ -493,11 +517,11 @@ export default function OpsSupportV8() {
                   {detailError ? `最新の内容を読み込めませんでした（${detailError}）。` : '最新の内容を読み込めませんでした。'}
                 </Notice>
               ) : null}
-              <div className={styles.mobileTop}><Button variant="text" textTone="ink" className={styles.mobileBack} onClick={() => setSelectedId(null)}><ChevronLeft aria-hidden="true" />お問い合わせ</Button><RowMenu label="その他の操作" appearance="outlined" className={styles.outlinedMore} items={proxyMenuItems} /></div>
+              <div className={styles.mobileTop}><Button variant="text" textTone="ink" className={styles.mobileBack} onClick={() => leaveGuard.guarded(() => setSelectedId(null))}><ChevronLeft aria-hidden="true" />お問い合わせ</Button><RowMenu label="その他の操作" appearance="outlined" className={styles.outlinedMore} items={proxyMenuItems} /></div>
               <div className={styles.detailTitleRow}><CardHeader size="content" title={<TruncatedText value={`${ticket.ticketLabel} ${ticket.subject}`} />} /></div>
               <div className={styles.detailControls}>
                 <div className={styles.statusWrap}><Button variant="text" data-stage={ticket.stage} className={styles.statusButton} aria-label="状態を変更" aria-expanded={stageOpen} disabled={busy || unknown || access !== 'writer'} title={lock} onClick={() => setStageOpen((value) => !value)}><StatusBadge tone={supportStageTone(ticket.stage)}>{stageLabel(ticket.stage, ticket.stageLabel)}</StatusBadge><span aria-hidden="true">⌄</span></Button>
-                  {stageOpen ? <div className={styles.actionMenu}>{(ticket.stage === 'resolved' || ticket.stage === 'closed' ? [{ value: 'in_progress' as const, label: '対応中に戻す' }] : [{ value: 'resolved' as const, label: '解決する' }, { value: 'closed' as const, label: 'クローズする' }]).map((item) => <Button variant="text" textTone="ink" key={item.value} onClick={() => { setStageOpen(false); void changeStage(item.value) }}>{item.label}</Button>)}</div> : null}
+                  {stageOpen ? <div className={styles.actionMenu}>{(ticket.stage === 'resolved' || ticket.stage === 'closed' ? [{ value: 'in_progress' as const, label: '対応中に戻す' }] : [{ value: 'resolved' as const, label: '解決する' }, { value: 'closed' as const, label: 'クローズする' }]).map((item) => <Button variant="text" textTone="ink" key={item.value} disabled={busy} onClick={() => { setStageOpen(false); return changeStage(item.value) }}>{item.label}</Button>)}</div> : null}
                 </div>
                 <span className={styles.prioritySelect}>
                   <SaveErrorField names={["priority","ticket.priority"]}><Select size="page-size" aria-label="優先度を変える" lockedReason={lock} disabled={unknown} value={ticket.priority} onChange={(value) => void changePriority(value as OpsSupportPriority)} options={PRIORITY_OPTIONS} /></SaveErrorField>
@@ -627,6 +651,7 @@ export default function OpsSupportV8() {
         </Dialog>
       ) : null}
       <SupportTemplatePicker open={templateOpen} onClose={() => setTemplateOpen(false)} onInsert={insertTemplate} writable={access === 'writer'} />
+      <UnsavedLeaveDialog open={leaveGuard.leaveTarget !== null} subject="書きかけの返信" busy={busy || draftSaving} onConfirm={leaveGuard.confirmLeave} onCancel={leaveGuard.cancelLeave} />
     </PageFrame>
   )
 }

@@ -138,7 +138,7 @@ function legacyMonthlyCost(platform: AdPlatform | undefined, rows: AdCostRow[]):
 export default function AdsV8() {
   const saveErrors = useSaveFormErrors()
   usePageTitle('広告連携')
-  usePageCrumbs([{ label: 'ホーム', href: '/' }, { label: '流入と計測', href: '/inflow-links' }])
+  usePageCrumbs([{ label: 'ホーム', href: '/' }, { label: '友だち追加URL', href: '/inflow-links' }])
   const role = useStaffRole()
   const readonly = !canManageRole(role)
   const { selectedAccountId } = useAccount()

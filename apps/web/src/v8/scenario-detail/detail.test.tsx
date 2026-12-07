@@ -278,7 +278,7 @@ describe('V8 シナリオ配信の編集', () => {
     expect(screen.getByRole('button', { name: '比べてから保存' }).querySelector('svg.lucide-git-compare-arrows')).not.toBeNull()
   })
 
-  it('下の帯の「複製する」で複製の窓（Al4Ek）が開き、名前は「〇〇 のコピー」', async () => {
+  it('下の帯の「複製する」で複製の窓（Al4Ek）が開き、初期名称は「〇〇 のコピー」になる', async () => {
     await render()
     fireEvent.click(screen.getByRole('button', { name: '複製する' }))
     const dialog = await screen.findByRole('dialog')
@@ -394,7 +394,7 @@ describe('整理後も保存・開始・停止と通の状態を保つ', () => {
     expect(screen.getAllByText('ご登録ありがとうございます。').length).toBeGreaterThan(1)
   })
 
-  it('停止前は送らず、確認した時だけ停止を保存し、窓を閉じる', async () => {
+  it('停止の確定まではAPIを送らず、確認した時だけ停止を保存して窓を閉じる', async () => {
     const { scenarioReferenceData } = await import('@/components/scenarios/scenario-reference-data')
     vi.mocked(scenarioReferenceData.scenario).mockResolvedValue({ success: true, data: scenario } as never)
     await render()

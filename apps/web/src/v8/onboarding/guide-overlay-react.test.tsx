@@ -180,4 +180,32 @@ describe('手順別ガイドの重ね表示', () => {
     expect(segments.length).toBe(9)
     expect(Array.from(segments).filter(node => node.className.includes('segmentDone')).length).toBe(3)
   })
+
+  it('標準スタイルでは「はじめの設定ガイド」と5本の進み線を出し、飲食店向け完了表示を出さない', () => {
+    renderOverlay({
+      stepKey: 'attributes',
+      stepLabel: '友だちの分け方を決める',
+      stepOrder: 2,
+      procedureIndex: 3,
+      scripted: false,
+      guideTitle: 'はじめの設定ガイド',
+      segments: [true, true, false, false, false],
+    })
+    expect(screen.getByText('はじめの設定ガイド')).toBeTruthy()
+    expect(screen.getByText('② 友だちの分け方を決める')).toBeTruthy()
+    expect(screen.queryByText(/開店準備/)).toBeNull()
+    expect(screen.queryByText(/卓と席/)).toBeNull()
+    const segments = document.querySelectorAll('[class*="segment"]')
+    expect(segments.length).toBe(5)
+    expect(Array.from(segments).filter(node => node.className.includes('segmentDone')).length).toBe(2)
+  })
+
+  it('スポットライトの暗幕は緑の枠の外側だけに描き、枠の内側へ暗幕パネルを重ねない', () => {
+    mountTarget('menu.name')
+    renderOverlay({ stepKey: 'friendAdd', stepLabel: 'コースとメニューを登録する', stepOrder: 5, procedureIndex: 3 })
+    const ring = document.querySelector('[data-guide-spotlight="menu.name"]')
+    expect(ring).not.toBeNull()
+    expect(ring?.hasAttribute('data-guide-scrim')).toBe(true)
+    expect(document.querySelectorAll('[class*="dim"]').length).toBe(0)
+  })
 })

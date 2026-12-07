@@ -173,10 +173,12 @@ gettingStarted.get('/api/getting-started', requireRole('owner', 'admin', 'staff'
       scenarioFromFriendAdd = hit !== null;
     }
 
-    const firstMessage = accountId && staff?.id && c.req.query('version') === 'v8'
-      && rows.some(row => row.id === accountId && row.style === 'restaurant')
+    const selectedStyle = accountId ? rows.find(row => row.id === accountId)?.style ?? null : null;
+    const firstMessage = accountId && staff?.id && c.req.query('version') === 'v8' && selectedStyle === 'restaurant'
       ? await restaurantFirstMessageDone(c.env.DB, { accountId, staffId: staff.id })
-      : accountId ? await hasFirstDeliveredMessage(c.env.DB, accountId) : false;
+      : accountId && staff?.id && c.req.query('version') === 'v8' && selectedStyle === 'standard'
+        ? (await hasFirstDeliveredMessage(c.env.DB, accountId)) || (await hasReceivedFirstMessageTest(c.env.DB, { accountId, staffId: staff.id }))
+        : accountId ? await hasFirstDeliveredMessage(c.env.DB, accountId) : false;
 
     const hasPublishedRule = ruleRows.results.length > 0;
     const hasFallbackRule = ruleRows.results.some((row) => row.is_unknown_route_fallback === 1);

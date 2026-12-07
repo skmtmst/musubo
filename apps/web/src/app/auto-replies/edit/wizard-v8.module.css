@@ -362,6 +362,7 @@
 .testResultNote {
   margin: 0;
   color: var(--color-ink-secondary);
+  font-size: var(--text-caption);
   line-height: 1.6;
 }
 
@@ -681,7 +682,7 @@
 .labelRow { display: flex; align-items: center; justify-content: space-between; gap: var(--tpl-rule-row-gap); }
 .sourceInline { margin-left: auto; display: inline-flex; align-items: center; gap: var(--tpl-rule-row-gap); color: var(--color-ink-faint); font-size: var(--text-caption); }
 .moreKinds { height: var(--tpl-chip-h); padding: var(--tpl-chip-pad); border: 0; background: transparent; color: var(--color-action); font-size: var(--text-caption); cursor: pointer; }
-.countRow { display: flex; align-items: baseline; gap: var(--tpl-chip-row-gap); margin: 0; padding: var(--tpl-chip-row-gap) 0; }
+.countRow { display: flex; align-items: baseline; gap: var(--tpl-chip-row-gap); margin: 0; padding: var(--tpl-chip-row-gap) 0; font-size: var(--text-caption); }
 .countNum { display: block; color: var(--color-ink-faint); font-size: var(--tpl-count-num-size); font-weight: 700; line-height: var(--tpl-count-num-lh); }
 .countUnit { color: var(--color-ink-secondary); font-size: var(--text-caption); line-height: var(--tpl-text-sm-lh); }
 .sideHint { margin: 0; color: var(--color-ink-faint); font-size: var(--text-micro); line-height: var(--tpl-rule-note-lh); }

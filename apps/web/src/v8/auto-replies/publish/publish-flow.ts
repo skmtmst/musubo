@@ -18,9 +18,8 @@ export type PublishGate = {
 /**
  * 公開までの4段（設計 `U9hzqH` → `g46ja` → `Yj6CQ` → `e6iJG`）。
  *
- * **本番のルールを書き換える手前の画面なので、押せる条件を明示する。**
- * 契約（#595）は「競合を全件確認し、試験で下書き自身が勝つまで公開しない」。
- * 画面もそれをそのまま出す。
+ * 本番のルールを書き換える直前の確認画面のため、公開を許可する条件を明示する。
+ * 競合を全件確認し、テストで下書き自身が勝つまで公開を許可しない。
  */
 function isValidConflictItem(value: unknown): value is AutoReplyConflict {
   return Boolean(

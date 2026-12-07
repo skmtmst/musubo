@@ -272,7 +272,7 @@ describe('送る・止める前に確かめる', () => {
     expect(calls.filter((c) => c.method === 'POST' && c.url.endsWith('/api/ops/announcements'))).toHaveLength(0)
   })
 
-  it('契約先の停止：名前と理由がそろう前はボタンがあっても口を呼ばず、足りないものを知らせる', async () => {
+  it('契約先の停止：名称と理由がそろうまではボタンがあっても口を呼ばず、足りないものを知らせる', async () => {
     search = 'id=t1'
     await act(async () => { root.render(<OpsTenantDetailV8 />) })
     await settle()

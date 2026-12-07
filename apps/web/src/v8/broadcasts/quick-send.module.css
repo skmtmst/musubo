@@ -201,25 +201,6 @@
   padding-top: var(--tpl-ms-key-row-gap);
 }
 
-.detailLink {
-  display: inline-flex;
-  height: var(--tpl-ms-key-btn-h);
-  align-items: center;
-  gap: var(--tpl-ms-fn-field-gap);
-  padding: var(--tpl-ms-qc-text-btn-pad);
-  border-radius: var(--radius-control);
-  color: var(--color-ink-secondary);
-  font-size: var(--text-label);
-  font-weight: 600;
-  line-height: var(--tpl-ms-key-info-lh);
-  text-decoration: none;
-  white-space: nowrap;
-}
-
-.detailLink:hover {
-  color: var(--color-ink);
-}
-
 .balance {
   flex: 0 0 var(--tpl-ms-qc-balance-w);
 }

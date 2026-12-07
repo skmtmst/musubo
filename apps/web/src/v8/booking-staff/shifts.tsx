@@ -35,6 +35,7 @@ import { canViewFeature } from '@/lib/staff-capability'
 import { useStaffRole } from '@/lib/staff-role'
 import { usePermissionAccess } from '@/lib/use-feature-access'
 import { useSamePageUrl } from '@/lib/use-same-page-url'
+import { requestUnsavedAction } from '@/lib/unsaved-action'
 import { CalendarPlus,Plus,Smartphone,Trash2,UserX } from 'lucide-react'
 import { useCallback,useEffect,useMemo,useRef,useState,type ReactNode } from 'react'
 import { bookingChannelsApi } from '@/v8/booking-menus/public/lib-booking-channels/index'
@@ -170,8 +171,8 @@ export default function StaffShiftsV8({ staffId }: { staffId: string }) {
   const role = useServerStaffRole()
   // 本人は左メニューの「自分の勤務」から来るので、上の帯の画面名もそれにそろえる。
   /*
-   * 管理者がほかの人の勤務を開いたときは、上の帯のパンくずの「予約設定」で担当スタッフへ戻る
-   * （板の頭の「← 担当スタッフへ」は 2026-10-08 に無くした）。題は板の題と同じ「勤務とシフト」。
+   * 管理者がほかの人の勤務を開いたときは、上の帯のパンくず「予約設定」で担当スタッフ一覧へ戻る。
+   * 見出しは「勤務とシフト」にそろえる。
    */
   usePageTitle(role === 'staff' ? '自分の勤務' : staffId ? '勤務とシフト' : '予約設定')
   usePageCrumbs(role !== null && role !== 'staff' && staffId ? [{ label: '予約設定', href: '/booking/menus?tab=staff' }] : null)
@@ -224,7 +225,7 @@ function PageState({ node, self, title, desc, icon, actions, head }: {
 
 /**
  * 本人が staff_id なしで来たとき、ひも付く予約スタッフを /staff/me で探して本人の勤務へ送る。
- * ひも付けが無ければ板  の案内。R579：2経路とも通信失敗なら「無い」と言わず再試行の口。
+ * ひも付けが無ければ案内を出し、2経路とも通信失敗なら「無い」と断定せず再試行ボタンを出す。
  */
 function OwnShiftEntry() {
   const role = useStaffRole()
@@ -321,7 +322,7 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
   const [staffList, setStaffList] = useState<BookingStaff[]>([])
   const [staffMissing, setStaffMissing] = useState(false)
   const [ownStaffId, setOwnStaffId] = useState<string | null>(null)
-  // N-411 本人勤務：変える権限が無い人は入力を止め、押せないボタンは置かない。
+  // 本人勤務の編集権限が無い人は入力を止め、押せないボタンは置かず隠す。
   const canEdit = usePermissionAccess('booking.staff.own')
   // 「この日だけの休み」は例外日の口（booking.settings 権限）。権限が無い人には選ばせない。
   const canEditExceptions = usePermissionAccess('booking.settings')
@@ -351,7 +352,7 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
   const [ruleError, setRuleError] = useState<string | null>(null)
   /*
    * 保存で落ちた時刻の欄。囲みの理由の文に加えて、その行の時刻の欄を赤くし、終わりの欄へ移る。
-   * 欄は aria-label（「月曜の終わり」など）で見分ける。直したら消える。
+   * 欄は aria-label（「月曜の終わり」など）で識別し、入力を訂正すると解除する。
    */
   const [badTimes, setBadTimes] = useState<string[]>([])
   const markBadTimes = (labels: string[]) => {
@@ -366,6 +367,7 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
   const [savingRules, setSavingRules] = useState(false)
   const [rulesSavedAt, setRulesSavedAt] = useState<string | null>(null)
   const [breakGroups, setBreakGroups] = useState<BreakGroup[]>([])
+  const [savedBreakSnapshot, setSavedBreakSnapshot] = useState('[]')
   const [breaksVersion, setBreaksVersion] = useState('')
   const [breakError, setBreakError] = useState<string | null>(null)
   const conflictContext = JSON.stringify([selectedAccountId, staffId])
@@ -383,6 +385,9 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
   const [breaksSavedAt, setBreaksSavedAt] = useState<string | null>(null)
   const [openDaysFor, setOpenDaysFor] = useState<string | null>(null)
   const [dateRows, setDateRows] = useState<Array<{ key: string; id: string | null; date: string; start: string; end: string }>>([])
+  const snapshotDateRows = (rows: Array<{ id: string | null; date: string; start: string; end: string }>) =>
+    JSON.stringify(rows.map(({ id, date, start, end }) => ({ id, date, start, end })))
+  const [savedDateRowsSnapshot, setSavedDateRowsSnapshot] = useState('[]')
   const [breakDatesVersion, setBreakDatesVersion] = useState('')
   const [shiftError, setShiftError] = useState<string | null>(null)
   const [savingShift, setSavingShift] = useState(false)
@@ -522,11 +527,15 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
       if (requestId !== requestRef.current) return
       applyRules(rulesRes.rules)
       setRulesSavedAt(null)
-      setBreakGroups(groupBreaks(breaksRes.breaks))
+      const initialBreaks = groupBreaks(breaksRes.breaks)
+      setBreakGroups(initialBreaks)
+      setSavedBreakSnapshot(JSON.stringify(initialBreaks.map(({ weekdays, start, end }) => ({ weekdays, start, end }))))
       setBreaksVersion(breaksRes.version)
       setBreaksSavedAt(null)
       setBreakError(null)
-      setDateRows(breakDatesRes.breaks.map((item) => ({ key: item.id, id: item.id, date: item.work_date, start: item.start_time, end: item.end_time })))
+      const initialDateRows = breakDatesRes.breaks.map((item) => ({ key: item.id, id: item.id, date: item.work_date, start: item.start_time, end: item.end_time }))
+      setDateRows(initialDateRows)
+      setSavedDateRowsSnapshot(snapshotDateRows(initialDateRows))
       setBreakDatesVersion(breakDatesRes.version)
       applyShifts(shiftsRes.shifts)
       setGeneratedCount(null)
@@ -686,7 +695,9 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
         }))),
       )
       if (saveGeneration !== requestRef.current) return
-      setBreakGroups(groupBreaks(result.breaks))
+      const savedBreaks = groupBreaks(result.breaks)
+      setBreakGroups(savedBreaks)
+      setSavedBreakSnapshot(JSON.stringify(savedBreaks.map(({ weekdays, start, end }) => ({ weekdays, start, end }))))
       setBreaksVersion(result.version)
       setBreaksSavedAt(new Date().toISOString())
       setOpenDaysFor(null)
@@ -715,7 +726,9 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
       if (weekly) {
         const latest = await bookingApi.getBreaks(selectedAccountId, staffId)
         if (generation !== requestRef.current) return
-        setBreakGroups(groupBreaks(latest.breaks))
+        const latestBreaks = groupBreaks(latest.breaks)
+        setBreakGroups(latestBreaks)
+        setSavedBreakSnapshot(JSON.stringify(latestBreaks.map(({ weekdays, start, end }) => ({ weekdays, start, end }))))
         setBreaksVersion(latest.version)
         setOpenDaysFor(null)
         breakSaveConflict.clear()
@@ -723,7 +736,9 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
       } else {
         const latest = await bookingApi.getBreakDates(selectedAccountId, staffId)
         if (generation !== requestRef.current) return
-        setDateRows(latest.breaks.map((item) => ({ key: item.id, id: item.id, date: item.work_date, start: item.start_time, end: item.end_time })))
+        const reloadedDateRows = latest.breaks.map((item) => ({ key: item.id, id: item.id, date: item.work_date, start: item.start_time, end: item.end_time }))
+        setDateRows(reloadedDateRows)
+        setSavedDateRowsSnapshot(snapshotDateRows(reloadedDateRows))
         setBreakDatesVersion(latest.version)
         setEditingDayRow(null)
         dateSaveConflict.clear()
@@ -767,7 +782,9 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
         nextRows.map((row) => ({ ...(row.id ? { id: row.id } : {}), work_date: row.date, start_time: row.start, end_time: row.end })),
       )
       if (saveGeneration !== requestRef.current) return false
-      setDateRows(result.breaks.map((item) => ({ key: item.id, id: item.id, date: item.work_date, start: item.start_time, end: item.end_time })))
+      const savedDateRows = result.breaks.map((item) => ({ key: item.id, id: item.id, date: item.work_date, start: item.start_time, end: item.end_time }))
+      setDateRows(savedDateRows)
+      setSavedDateRowsSnapshot(snapshotDateRows(savedDateRows))
       setBreakDatesVersion(result.version)
       dateSaveConflict.clear()
       if (menuId) await loadAvailability(selectedAccountId, menuId, timeZone, saveGeneration)
@@ -932,7 +949,7 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
     setGenerating(true)
     setGenError(null)
     try {
-      // すでにある日は残す（上書きしない）ので、直したシフトが消えない。
+      // すでにある日は残す（上書きしない）ため、個別調整済みのシフトを失わない。
       const result = await bookingApi.generateShifts(selectedAccountId, staffId, { from_date: genFrom, weeks, weekly_template: template })
       if (saveGeneration !== requestRef.current) return
       setGeneratedCount(result.inserted)
@@ -1096,7 +1113,7 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
   }
 
   const staffLabel = (item: BookingStaff) => `${item.name}${item.role ? `（${item.role}）` : ''}`
-  // 閲覧のみ：時刻を選ぶ部品は置かず、いまの時刻を文字で見せる（2026-10-06 オーナー決定）。
+  // 閲覧のみ：時刻入力部品は置かず現在の時刻をテキストで表示する。
   const timeBox = (label: string, value: string, onChange: (v: string) => void) => (canEdit
     ? <SaveErrorField names={["value","badTimes","bad_times"]}><TimeField aria-label={label} value={value} invalid={badTimes.includes(label)} onChange={(v) => { if (badTimes.includes(label)) setBadTimes([]); onChange(v) }} className={styles.time} /></SaveErrorField>
     : <span aria-label={label} className={`${styles.time} ${styles.timeText}`}>{value || emptyValue('unknown')}</span>
@@ -1135,8 +1152,23 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
           </div>
 </>
 
+  const rulesDirty = STAFF_DAYS.some(({ weekday }) => {
+    const saved = rules[weekday]
+    const current = draft[weekday] ?? EMPTY_RULE_DRAFT
+    return saved ? (!current.active || current.start !== saved.start || current.end !== saved.end) : current.active
+  })
+  const breaksDirty = JSON.stringify(breakGroups.map(({ weekdays, start, end }) => ({ weekdays, start, end }))) !== savedBreakSnapshot
+  const dateRowsDirty = snapshotDateRows(dateRows) !== savedDateRowsSnapshot
+  const shiftsDirty = shifts.some((shift) => {
+    const row = shiftRows[shift.id]
+    return Boolean(row && (row.start !== shift.start_time || row.end !== shift.end_time))
+  }) || dateRowsDirty || (dayAddOpen && Boolean(dayAddDate || dayAddMemo.trim()))
+  const calendarDirty = calendarInput.trim() !== '' && calendarInput.trim() !== (calendarId ?? '')
+  const dirty = canEdit && loadStatus === 'ready' && (rulesDirty || breaksDirty || shiftsDirty || calendarDirty)
+  const anyBusy = savingRules || savingBreaks || savingShift || savingCalendar
+
   return (
-    <SaveErrorScope errors={saveErrors}><CreatePage boardId={node} dirty={false} footerActions={null}
+    <SaveErrorScope errors={saveErrors}><CreatePage boardId={node} dirty={dirty} busy={anyBusy} footerActions={null}
         title={isSelf ? '自分の勤務' : '勤務とシフト'}
         help={isSelf ? 'あなたの出勤・休憩・この日だけのシフトと、Google カレンダーのつながりを決めます。ほかの人の勤務は管理者だけが開けます。' : '担当スタッフの出勤・休憩・この日だけのシフトと、Google カレンダーのつながりを決めます。'}
         preview={previewContent}
@@ -1153,7 +1185,7 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
                     aria-label="担当者を切り替える"
                     size="full"
                     value={staffId}
-                    onChange={(value) => router.push(`/booking/staff/shifts?staff_id=${value}`)}
+                    onChange={(value) => requestUnsavedAction(() => router.push(`/booking/staff/shifts?staff_id=${value}`))}
                     options={staffList.map((item) => ({ ...entityOptionMetadata(item), value: item.id, label: staffLabel(item) }))}
                   /></SaveErrorField>
                 </span>

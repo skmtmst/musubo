@@ -3,12 +3,14 @@
 import { firstQuestionChoiceLabelProblem } from '@/components/scenarios/question-choice-label-validation'
 import { useInsertTokenNames } from '@/lib/use-insert-token-names'
 import { describeApiFailure, isForbiddenOrRateLimited } from '@/components/shared/api-error-message'
+import { describeApiFailureForRole, forbiddenMessageForRole } from '@/components/shared/role-forbidden-message'
+import { useStaffRole } from '@/lib/staff-role'
 import { jstDate } from '@/lib/jst-datetime';
 import { formatNumber } from '@/lib/format';
 import { notifySaved } from '@/components/shared/toast';
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import Link from '@/components/shared/list-navigation'
+import TextLink from '@/components/shared/text-link'
 
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation';
 import { Filter, PencilLine, Tag as TagIcon, Users } from 'lucide-react';
@@ -26,7 +28,8 @@ import InsertToolbar from '@/components/scenarios/insert-toolbar'
 import { LINE_TEXT_LIMIT, isOverCharLimit } from '@/components/scenarios/char-counter';
 import type { SegmentCondition } from '@/components/shared/condition-builder';
 import { pruneCondition } from '@/lib/segment-condition';
-import { CreatePage } from '@/components/templates';
+import { CreatePage } from '@/components/templates'
+import { requestUnsavedAction } from '@/lib/unsaved-action';
 import { Steps } from '@/components/templates/steps';
 import Select from '@/components/shared/select'
 import { EntityKindField } from '@/components/shared/entity-picker-sources';
@@ -57,10 +60,10 @@ import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select';
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
 
-export function firstStepFailureMessage(reason: unknown, phase: 'load' | 'save'): string {
-  if (phase === 'load') return describeApiFailure(reason, '読み込み')
+export function firstStepFailureMessage(reason: unknown, phase: 'load' | 'save', role?: string | null): string {
+  if (phase === 'load') return describeApiFailureForRole(reason, '読み込み', role, 'store')
   if (!(reason instanceof ApiError) || reason.status >= 500) return '保存できませんでした。入力内容は残っています。通信状態を確認して、もう一度お試しください。'
-  return `${describeApiFailure(reason, '保存')}入力内容は残っています。`
+  return `${describeApiFailureForRole(reason, '保存', role, 'store')}入力内容は残っています。`
 }
 
 /*
@@ -104,6 +107,8 @@ export default function ScenarioFirstStepV8() {
   const narrow = useNarrowViewport()
   const access = useScenarioWriteAccess()
   const canEdit = access.allowed
+  const staffRole = useStaffRole()
+  const staffRoleRef = useRef(staffRole); staffRoleRef.current = staffRole
   const { accounts, selectedAccountId, loading: accountLoading } = useAccount()
 
   const [scenario, setScenario] = useState<(Scenario & { steps: ScenarioStep[] }) | null>(null)
@@ -214,7 +219,7 @@ export default function ScenarioFirstStepV8() {
           scenarioReferenceData.invalidateScenario(id)
           const loadFailure = new Error(res.error)
           setLoadError(loadFailure)
-          setError(firstStepFailureMessage(loadFailure, 'load'))
+          setError(firstStepFailureMessage(loadFailure, 'load', staffRoleRef.current))
           setLoadState('error')
           return
         }
@@ -267,7 +272,7 @@ export default function ScenarioFirstStepV8() {
         } else {
           { if (!fieldFailure) {
           setLoadError(caught)
-          setError(firstStepFailureMessage(caught, 'load'))
+          setError(firstStepFailureMessage(caught, 'load', staffRoleRef.current))
         } }
         }
         { if (!fieldFailure)
@@ -280,7 +285,7 @@ export default function ScenarioFirstStepV8() {
 
   /*
    * 1通目の保存は配信の行へ直に入る。書きかけはシナリオの下書きの口（本物とは別の行・
-   * 配信に使わない）へ残し、開き直したときに「前の入力を戻す」を出す。比べる元は読み込み直後の形。
+   * 配信に使わない）へ残し、再度開いたときに「前の入力を戻す」を出す。比べる元は読み込み直後の形。
    */
   const formValue = {
     body, targetMode, targetTagId, targetCondition, contentMode, kind, question, kindState,
@@ -410,7 +415,7 @@ export default function ScenarioFirstStepV8() {
                   ? templateId !== ''
                   : serializeMessageKind(kind as MessageKind, kindState) !== null)
       if (!hasContent) {
-        // 書かずに進む道は「1通目はあとで書く」に寄せ、保存は空なら理由を出して止める（点検 #495 中7）。
+        // 書かずに進む道は「1通目はあとで書く」に寄せ、保存は空なら理由を出して止める。
         setContentError('内容を入力してください。あとで書く場合は「1通目はあとで書く」を押してください。')
         const field = editorRef.current?.querySelector<HTMLElement>('[contenteditable="true"], textarea, input:not([type="file"]):not([disabled])') ?? editorRef.current?.querySelector<HTMLElement>('button:not([disabled])')
         field?.focus()
@@ -486,6 +491,7 @@ export default function ScenarioFirstStepV8() {
       }
       scenarioReferenceData.invalidateScenario(id)
       browserDraft.clear()
+      setFormBaseline(formValue)
       notifySaved('1通目を保存しました')
       goDetail()
     } catch (submitError) {
@@ -494,7 +500,7 @@ export default function ScenarioFirstStepV8() {
       // 例外でも「保存中」のままにしない（SCENARIO-05）。入力は残し、同じ場所からやり直せる。
       { if (!fieldFailure)
 
-      setError(firstStepFailureMessage(submitError, 'save')) }
+      setError(firstStepFailureMessage(submitError, 'save', staffRoleRef.current)) }
     } finally {
       if (saveOperation.current === ticket) saveOperation.current = null
       if (currentScope()) setSaving(false)
@@ -526,6 +532,7 @@ export default function ScenarioFirstStepV8() {
         kind="error"
         title={isForbiddenOrRateLimited(loadError) ? undefined : 'シナリオを読み込めませんでした'}
         description={isForbiddenOrRateLimited(loadError) ? undefined : '1通目の作成・保存はできません。通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。'}
+        forbiddenDescription={forbiddenMessageForRole(staffRole, 'store', { error: loadError })}
         error={loadError ?? undefined}
         onRetry={() => setReloadKey((k) => k + 1)}
       /></SaveErrorScope>
@@ -614,8 +621,12 @@ export default function ScenarioFirstStepV8() {
   ]
   const dayOptions = DAY_OPTIONS.includes(String(offsetDays)) ? DAY_OPTIONS : [...DAY_OPTIONS, String(offsetDays)]
 
+  const dirty = Boolean(canEdit && loadState === 'ready' && formBaseline !== null && JSON.stringify(formValue) !== JSON.stringify(formBaseline))
+
   return (
     <SaveErrorScope errors={saveErrors}><CreatePage
+      dirty={dirty}
+      busy={saving}
       boardId={narrow ? 'U5rxyH' : 'V6xAo'}
       title="1通目を設定"
 
@@ -624,7 +635,7 @@ export default function ScenarioFirstStepV8() {
           label="シナリオ作成の進み方" readOnly={!canEdit} summaries={{ 'シナリオ情報・配信方式': [scenario?.name, modeLabel[mode]].filter(Boolean).join('・') }}
           steps={[
             /* 済みの段を押すと、同じ下書きのシナリオ情報・配信方式（/scenarios/new?id=…）へ戻る。 */
-            { label: 'シナリオ情報・配信方式', state: 'done', onSelect: id ? () => router.push(`/scenarios/new?id=${encodeURIComponent(id)}`) : undefined },
+            { label: 'シナリオ情報・配信方式', state: 'done', onSelect: id ? () => requestUnsavedAction(() => router.push(`/scenarios/new?id=${encodeURIComponent(id)}`)) : undefined },
             { label: '1通目を設定', state: 'current' },
           ]}
         />
@@ -636,7 +647,7 @@ export default function ScenarioFirstStepV8() {
       footerActions={(
         <>
           <Button type="button" onClick={cancel}>キャンセル</Button>
-          <Button type="button" onClick={goDetail} disabled={saving}>1通目はあとで書く</Button>
+          <Button type="button" onClick={() => requestUnsavedAction(goDetail)} disabled={saving}>1通目はあとで書く</Button>
           {canEdit ? (
             <Button
               variant="primary"
@@ -654,7 +665,7 @@ export default function ScenarioFirstStepV8() {
     >
 
       {error ? <Notice tone="danger" message={error} onClose={() => setError('')} /> : null}
-      {savedWhileBlocked ? <Notice tone="info">1通目は保存されています。確認状態が変わったため、続く操作を中止しました。<Link href={`/scenarios/detail?id=${encodeURIComponent(id)}`}>保存したシナリオを見る</Link></Notice> : null}
+      {savedWhileBlocked ? <Notice tone="info">1通目は保存されています。確認状態が変わったため、続く操作を中止しました。<TextLink inline href={`/scenarios/detail?id=${encodeURIComponent(id)}`}>保存したシナリオを見る</TextLink></Notice> : null}
       <ScenarioDraftLoadNotice failed={browserDraft.loadFailed} onRetry={browserDraft.retryLoad} />
       <BrowserDraftNotice ago={browserDraft.pendingAgo} onRestore={restoreBrowserDraft} onDiscard={browserDraft.clear} />
       <ScenarioDraftConflictNotice ago={browserDraft.conflictAgo} onLoadLatest={loadLatestDraft} onOverwrite={browserDraft.overwrite} />

@@ -110,14 +110,7 @@ it.each([
   expect(screen.queryByText(used.name)).toBeNull()
 })
 
-it('クーポンの一覧は URL の検索語を表示し、入力を URL に保存する', async () => {
-  window.history.replaceState(null, '', '/templates?q=予約&tab=coupon')
-  await renderList()
-  const search = await screen.findByPlaceholderText('クーポンを探す')
-  expect(search).toHaveProperty('value', '予約')
-  fireEvent.change(search, { target: { value: '誕生日' } })
-  await waitFor(() => expect(new URLSearchParams(currentListLocation().search).get('q')).toBe('誕生日'))
-})
+/* クーポンの一覧は独立した画面へ移した。検索語を URL に持つ試験は src/v8/coupons/list.test.tsx。 */
 
 function openMenuAndDelete(name: string) {
   fireEvent.click(screen.getByRole('button', { name: `テンプレート「${name}」の操作` }))
@@ -189,12 +182,27 @@ describe('V8 テンプレートの一覧', () => {
     }
   })
 
-  it('差し込みのキーを実名へ置き換えて見せ、一覧の本文は保存値のままにする', async () => {
+  it('右の欄では差し込みを見本の値に置き換えてスマホ枠に出し、表の抜粋にも記号を残さない', async () => {
+    listTemplates.mockResolvedValue({ success: true, data: [{ ...used, messageContent: '{{name}}さま {{reservation_datetime}}' }] })
+    await renderList()
+    const excerpt = document.querySelector('tr[data-row-id="t-used"] [data-list-name-description]')!
+    expect(excerpt.textContent).toBe('見本 花子さま 10月2日 18:00')
+    fireEvent.click(document.querySelector('tr[data-row-id="t-used"]')!)
+    const panel = await screen.findByRole('dialog')
+    expect(panel.querySelector('[data-line-preview-part="device-frame"]')).toBeTruthy()
+    expect(panel.querySelector('[data-line-preview-part="talk"]')?.textContent).toContain('見本 花子さま 10月2日 18:00')
+  })
+
+  it('アカウントごとの差し込みキー（共通情報・友だち情報）を抜粋と右のスマホで実名に置き換えて見せる', async () => {
     listTemplates.mockResolvedValue({ success: true, data: [{ ...used, messageContent: '{{account.name}} {{var.business_hours}} {{field.pet_name}}' }] })
     await renderList()
-    const thumb = document.querySelector('[data-line-bubble-thumb="text"]')!
-    expect(thumb.textContent).toBe('LINE公式アカウント名 営業時間 ペットの名前')
-    expect(thumb.querySelector('[data-token="{{var.business_hours}}"]')).toBeTruthy()
+    await waitFor(() => {
+      const excerpt = document.querySelector('tr[data-row-id="t-used"] [data-list-name-description]')
+      expect(excerpt?.textContent).toBe('お店の名前 営業時間 ペットの名前')
+    })
+    fireEvent.click(document.querySelector('tr[data-row-id="t-used"]')!)
+    const panel = await screen.findByRole('dialog')
+    expect(panel.querySelector('[data-line-preview-part="talk"]')?.textContent).toContain('お店の名前 営業時間 ペットの名前')
   })
 
   it('行と公開の札（未公開の変更・下書きだけ）が出る', async () => {
@@ -240,7 +248,7 @@ describe('V8 テンプレートの一覧', () => {
     expect(screen.queryByText('0通')).toBeNull()
   })
 
-  // 2026-10-06 オーナー決定：閲覧のみには押せないボタンを置かずに隠す（帯は出す）。
+  // 閲覧のみ権限には押せないボタンを置かずに隠す（閲覧のみの帯は出す）。
   it('サーバの役割が staff なら閲覧のみの帯が出て、選ぶ枠と作るボタンは出さない', async () => {
     role.value = verifiedStaffRole('staff')
     await renderList()
@@ -434,26 +442,60 @@ it('U2：題の共通説明を開いて閉じ、一覧の操作を保つ', async
 
 afterEach(() => { verifiedStaffRole(null) })
 
-it('通数は排他的な切り替えで、差し込みと未使用は併用し、矢印でも条件を保つ', async () => {
-  listTemplates.mockResolvedValue({ success: true, data: [used, unused, { ...used, id: 'multi', name: '複数', hasDraft: false, messageBubbles: [{ id: '1', type: 'text', text: 'a' }, { id: '2', type: 'text', text: 'b' }] }] })
+it('通数・差し込み・未使用はよく使う絞り込みの中で、保存済み絞り込みと組み合わせて使える', async () => {
+  const usedWithVars = { ...used, id: 'used-vars', name: '使用中・差し込みあり', messageContent: '{{name}}様へご案内', usageCount: 2, hasDraft: false, publishedAt: '2026-09-01T00:00:00Z' }
+  const unusedWithVars = { ...unused, id: 'unused-vars', name: '未使用・差し込みあり・下書き', messageContent: '{{name}}様向け下書き', usageCount: 0, hasDraft: false, publishedAt: null }
+  const unusedNoVars = { ...unused, id: 'unused-plain', name: '未使用・差し込みなし・下書き', messageContent: '差し込みのない本文', usageCount: 0, hasDraft: false, publishedAt: null }
+  const multi = { ...used, id: 'multi', name: '複数', messageContent: '{{name}}様へ複数通', usageCount: 0, hasDraft: false, publishedAt: '2026-09-01T00:00:00Z', messageBubbles: [{ id: '1', type: 'text', text: '{{name}}a' }, { id: '2', type: 'text', text: 'b' }] }
+  listTemplates.mockResolvedValue({ success: true, data: [usedWithVars, unusedWithVars, unusedNoVars, multi] })
   await renderList()
-  const group = screen.getByRole('group', { name: 'メッセージの数' })
-  const single = within(group).getByRole('button', { name: '1通のみ' })
-  const multiple = within(group).getByRole('button', { name: '複数通' })
-  fireEvent.click(single)
-  fireEvent.click(screen.getByRole('button', { name: '差し込みあり' }))
-  fireEvent.click(screen.getByRole('button', { name: '使っていない' }))
-  expect(single.getAttribute('aria-pressed')).toBe('true')
-  fireEvent.keyDown(single, { key: 'ArrowRight' })
-  expect(multiple.getAttribute('aria-pressed')).toBe('true')
-  expect(single.getAttribute('aria-pressed')).toBe('false')
-  expect(document.activeElement).toBe(multiple)
-  expect(screen.getByRole('button', { name: '差し込みあり' }).getAttribute('aria-pressed')).toBe('true')
-  expect(screen.getByRole('button', { name: '使っていない' }).getAttribute('aria-pressed')).toBe('true')
-  fireEvent.click(within(group).getByRole('button', { name: 'すべて', exact: true }))
-  expect(single.getAttribute('aria-pressed')).toBe('false')
-  expect(multiple.getAttribute('aria-pressed')).toBe('false')
-  expect(screen.getByRole('button', { name: '使っていない' }).getAttribute('aria-pressed')).toBe('true')
+
+  // 通数・差し込みあり・使っていないは操作の行に直接置かず、よく使う絞り込みの中に収める（12-07 オーナー）。
+  expect(screen.queryByRole('group', { name: 'メッセージの数' })).toBeNull()
+  expect(screen.queryByRole('button', { name: '差し込みあり' })).toBeNull()
+  expect(screen.queryByRole('button', { name: '使っていない' })).toBeNull()
+
+  const quickTrigger = () => screen.getByRole('button', { name: /よく使う絞り込み|1通のみ|複数通|絞り込み（/ })
+  const pick = (name: string) => { fireEvent.click(quickTrigger()); fireEvent.click(screen.getByRole('menuitem', { name })) }
+  // 店と統括で同じ3つ（すべて・1通のみ・複数通）を出す。
+  fireEvent.click(quickTrigger())
+  expect(screen.getAllByRole('menuitem').map((el) => el.textContent?.trim()).slice(0, 3)).toEqual(['すべて', '1通のみ', '複数通'])
+  fireEvent.click(quickTrigger())
+
+  pick('1通のみ')
+  expect(quickTrigger().textContent).toContain('1通のみ')
+  pick('差し込みあり')
+  pick('使っていない')
+  expect(screen.getByText('未使用・差し込みあり・下書き')).toBeTruthy()
+  expect(screen.queryByText('使用中・差し込みあり')).toBeNull()
+  expect(screen.queryByText('未使用・差し込みなし・下書き')).toBeNull()
+  expect(screen.queryByText('複数')).toBeNull()
+
+  // 保存した絞り込み（下書きだけ）と組み合わせても効く。
+  pick('下書きだけ')
+  expect(screen.getByText('未使用・差し込みあり・下書き')).toBeTruthy()
+  expect(screen.queryByText('複数')).toBeNull()
+
+  // 通数を変えても、よく使う絞り込みの条件を保つ。
+  pick('複数通')
+  expect(quickTrigger().getAttribute('aria-label')).toMatch(/^よく使う絞り込み：/)
+  expect(screen.queryByText('未使用・差し込みあり・下書き')).toBeNull()
+
+  // 「下書きだけ」を外して「すべて」に戻すと、差し込みあり＋使っていないの複数通も一致する。
+  pick('下書きだけ')
+  pick('すべて')
+  expect(screen.getByText('未使用・差し込みあり・下書き')).toBeTruthy()
+  expect(screen.getByText('複数')).toBeTruthy()
+  expect(screen.queryByText('使用中・差し込みあり')).toBeNull()
+
+  // 「すべて外す」でよく使う絞り込みをまとめて解除できる（通数も「すべて」に戻る）。
+  pick('1通のみ')
+  pick('すべて外す')
+  expect(quickTrigger().textContent).toContain('よく使う絞り込み')
+  expect(quickTrigger().getAttribute('aria-label')).toBeNull()
+  expect(screen.getByText('使用中・差し込みあり')).toBeTruthy()
+  expect(screen.getByText('未使用・差し込みなし・下書き')).toBeTruthy()
+  expect(screen.getByText('複数')).toBeTruthy()
 })
 
 
@@ -461,7 +503,10 @@ it('C-10: 単一メッセージの改行やカルーセルを複数通と誤認�
   window.history.replaceState(null, '', '/templates')
   listTemplates.mockResolvedValue({ success: true, data: [{ ...used, messageContent: '一行目\n\n二行目' }, { ...unused, messageType: 'carousel' }] })
   await renderList()
-  expect(within(screen.getByRole('group', { name: 'メッセージの数' })).queryByRole('button', { name: '複数通' })).toBeNull()
+  // 通数の項目は店と統括でそろえて常に3つ出す。1通の改行・カルーセルは複数通に入らない。
+  fireEvent.click(screen.getByRole('button', { name: /よく使う絞り込み/ }))
+  fireEvent.click(screen.getByRole('menuitem', { name: '複数通' }))
+  expect(screen.queryByText('予約前日のご案内')).toBeNull()
   fireEvent.click(screen.getAllByRole('button', { name: '種類を選んで作る' })[0])
   expect(screen.queryByText('テキスト・カード型・画像。差し込みも使える')).toBeNull()
   expect(screen.getByText('テキスト。差し込みも使える')).toBeTruthy()
@@ -471,7 +516,8 @@ it('C-10: 保存された複数通だけを絞り込み、複数通の下書き�
   window.history.replaceState(null, '', '/templates')
   listTemplates.mockResolvedValue({ success: true, data: [used, { ...used, id: 'multi', name: '複数通の下書き', draftMessageBubbles: [{ id: '1', type: 'text', text: 'a' }, { id: '2', type: 'text', text: 'b' }] }] })
   await renderList()
-  fireEvent.click(within(screen.getByRole('group', { name: 'メッセージの数' })).getByRole('button', { name: '複数通' }))
+  fireEvent.click(screen.getByRole('button', { name: /よく使う絞り込み/ }))
+  fireEvent.click(screen.getByRole('menuitem', { name: '複数通' }))
   expect(screen.getByText('複数通の下書き')).toBeTruthy()
   expect(screen.queryByText('予約前日のご案内')).toBeNull()
 })
@@ -513,8 +559,8 @@ it('E-20: 質問タブのURLから開き、タブ切替もURLに残す', async (
 it('C-10: 下書きが1通でも公開中の複数通を見失わない', async () => {
   listTemplates.mockResolvedValue({ success: true, data: [{ ...used, id: 'published-multi', name: '公開中は複数通', messageBubbles: [{ id:'1',type:'text',content:{text:'a'} },{ id:'2',type:'text',content:{text:'b'} }], draftMessageBubbles: null }] })
   await renderList()
-  const multiple = within(screen.getByRole('group', { name: 'メッセージの数' })).getByRole('button', { name: '複数通' })
-  fireEvent.click(multiple)
+  fireEvent.click(screen.getByRole('button', { name: /よく使う絞り込み/ }))
+  fireEvent.click(screen.getByRole('menuitem', { name: '複数通' }))
   expect(screen.getByText('公開中は複数通')).toBeTruthy()
 })
 
@@ -578,7 +624,7 @@ it.each([false, true])('テンプレートの一覧行に未分類の丸を出�
   } finally { viewport.narrow = false }
 })
 
-it('広い幅の一覧は名前の列に幅を回す（見え方 160・数の2列 96）', async () => {
+it('広い幅の一覧は「LINEでの見え方」の列を置かず、名前の列に幅を回す（数の2列 96）', async () => {
   const { Window } = await import('happy-dom')
   const postcss = (await import('postcss')).default
   await renderList()
@@ -594,10 +640,10 @@ it('広い幅の一覧は名前の列に幅を回す（見え方 160・数の2�
     window.document.head.append(sheet)
     window.document.body.innerHTML = `<table><colgroup>${cols.map(name => `<col class="${name}">`).join('')}</colgroup></table>`
     const widths = [...window.document.querySelectorAll('col')].map(col => window.getComputedStyle(col).width)
-    /* 並び：選択・名前・見え方・公開・使っている所・今月送った数・更新・操作。 */
-    expect(widths[2]).toBe('160px')
+    /* 並び：選択・名前・公開・使っている所・今月送った数・更新・操作。 */
+    expect(widths).toHaveLength(7)
+    expect(widths[3]).toBe('96px')
     expect(widths[4]).toBe('96px')
-    expect(widths[5]).toBe('96px')
   } finally {
     await window.happyDOM.close()
   }

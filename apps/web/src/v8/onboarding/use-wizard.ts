@@ -44,7 +44,7 @@ export function useWizard({ accountId, state, initialStep = 0, styleOnly = false
   const current = (() => {
     /* 1 問目は本人が選ぶまで空（保存済みのスタイルがあればそれ）。見ているだけのスタイルは入れない。 */
     if (step === 0) return styleChosen ? style : ''
-    /* 「あとで」「手動」にした質問を開き直したときは、答えに来たのでおすすめを選んでおく。 */
+    /* 「あとで」「手動」にした質問を再度開いたときは、回答できるようおすすめを初期選択にしておく。 */
     const picked = (key: string) => (answers[key]?.mode === 'configured' ? selectedValue(answers[key], questions.find((q) => q.key === key)) : null)
     if (step === 1) return picked('image')==='existing'?'existing':'simple'
     if (question) return picked(question.key) ?? recommendedValue(question, style)

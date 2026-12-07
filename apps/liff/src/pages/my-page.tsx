@@ -108,6 +108,8 @@ export default function MyPage() {
   const [ticketsOpen, setTicketsOpen] = useState(false);
   const [stamps, setStamps] = useState<RowState>(LOADING);
   const [miles, setMiles] = useState<RowState>(LOADING);
+  /** 使えるクーポンの枚数。0 枚・数が取れないときは丸を出さない。 */
+  const [couponCount, setCouponCount] = useState(0);
   const [accountId, setAccountId] = useState<string | null>(null);
   const [prefs, setPrefs] = useState<NotificationPreferences | 'soon' | 'failed' | null>(null);
   const [prefBusy, setPrefBusy] = useState(false);
@@ -157,6 +159,13 @@ export default function MyPage() {
       logFailure('mypage-entitlements', e);
       setTickets({ kind: 'error' });
     });
+  }, [reloadKey]);
+
+  useEffect(() => {
+    let current = true;
+    Promise.resolve().then(() => api.coupons.count()).then((r) => { if (current) setCouponCount(Number.isSafeInteger(r.usable) && r.usable > 0 ? r.usable : 0); })
+      .catch((e) => { logFailure('mypage-coupons', e); if (current) setCouponCount(0); });
+    return () => { current = false; };
   }, [reloadKey]);
 
   // マイル。制度の無い店は出さない。
@@ -293,7 +302,7 @@ export default function MyPage() {
                 )}
                 <MenuRow icon="stamp" label="スタンプ" state={stamps} onPress={() => stamps.kind === 'error' ? setReloadKey((k) => k + 1) : go('/visit-stamps')} />
                 <MenuRow icon="gem" label="マイル" state={miles} onPress={() => miles.kind === 'error' ? setReloadKey((k) => k + 1) : go('/affiliate')} />
-                <MenuRow icon="tag" label="クーポン" state={{ kind: 'soon' }} onPress={() => setNotice(`クーポンの一覧は${COMING_SOON}。`)} />
+                <MenuRow icon="tag" label="クーポン" state={{ kind: 'value', text: '' }} badge={couponCount} onPress={() => go('/coupons')} />
               </ul>
             </Card>
             {notice && <p role="status" className="text-[13px] leading-5 text-ink-secondary">{notice}</p>}
@@ -381,12 +390,14 @@ function NextBookingCard({ booking, payment, onChange, onDetail }: {
   );
 }
 
-function MenuRow({ icon, label, state, onPress, expanded }: {
+function MenuRow({ icon, label, state, onPress, expanded, badge = 0 }: {
   icon: IconName;
   label: string;
   state: RowState;
   onPress: () => void;
   expanded?: boolean;
+  /** 赤い丸の数。0 は出さない。 */
+  badge?: number;
 }) {
   if (state.kind === 'hidden') return null;
   const value = state.kind === 'value' ? state.text : state.kind === 'soon' ? '準備中' : state.kind === 'error' ? 'もう一度読み込む' : '…';
@@ -395,6 +406,7 @@ function MenuRow({ icon, label, state, onPress, expanded }: {
       <Button variant="menuRow" onClick={onPress} disabled={state.kind === 'loading'} aria-expanded={expanded}>
         <Icon name={icon} className="h-5 w-5 shrink-0 text-liff-primary" />
         <span className="min-w-0 flex-1 truncate">{label}</span>
+        {badge > 0 ? <span className="liff-num flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-danger px-1.5 text-xs font-bold text-white" aria-label={`使えるクーポン ${badge}枚`}>{badge > 99 ? '99+' : badge}</span> : null}
         <span className={`liff-num shrink-0 whitespace-nowrap text-[13px] ${state.kind === 'soon' ? 'text-liff-idle' : 'text-liff-sub'}`}>{value}</span>
         <Icon name="chevron-right" className="h-4 w-4 shrink-0 text-liff-idle" />
       </Button>

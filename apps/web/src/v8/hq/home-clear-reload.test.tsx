@@ -100,7 +100,7 @@ test('フォルダの「色を変える」から既存色を変えて保存し�
   fireEvent.click(screen.getByRole('button', { name: 'フォルダ「関西」の操作' }))
   fireEvent.click(screen.getByRole('menuitem', { name: '色を変更する' }))
   expect(screen.getByRole('textbox', { name: 'フォルダの名前' }).getAttribute('value')).toBe('関西')
-  /* 色の無いフォルダは自動の色から始まる（色なしは選べない・2026-10-09 オーナー） */
+  /* 色の無いフォルダは既定色から始まり、「色なし」は選べない。 */
   fireEvent.click(screen.getByRole('button', { name: /^フォルダの色：/ }))
   expect(screen.queryByRole('radio', { name: '色なし' })).toBeNull()
   fireEvent.click(screen.getByRole('radio', { name: '赤' }))

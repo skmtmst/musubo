@@ -48,9 +48,10 @@ export function stepSummary(step: CommonActionStep, resources: CommonActionResou
           : []
       return keys.length ? `友だち情報「${keys.join('・')}」` : '友だち情報を選ぶ'
     }
+    case 'remove_rich_menu': return 'リッチメニューを外す'
     case 'branch':
       return '条件に合うとき・合わないときで分ける'
     default:
-      return ''
+      return 'この手順の種類は表示できません'
   }
 }

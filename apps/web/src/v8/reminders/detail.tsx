@@ -466,7 +466,7 @@ function ReminderDetailV8() {
     /*
      * WEB084：予定は新しい順で最大100件しか読めない。読めていない予定があるときは、
      * 近い予定が抜けていることがあるので、数を言い切らない（0 と言わない）。
-     * 近い順・件数の集計は口に頼んでいる（Codex）。
+     * 近い順・件数の集計は API 側で返す設計とする。
      */
     const truncated = plannedTotal > planned.length
     return { count: within, truncated }
@@ -504,7 +504,7 @@ function ReminderDetailV8() {
       <PageHeading title={data.reminder.name}
         help="登録した友だちごとに、基準日から決めた日時に通知を送ります。"
         explanationToggle={tab === 'registrants' ? <PageExplanationToggle /> : undefined}
-        crumbs={<><p>{meta}</p></>}
+        crumbs={<><p className="text-body">{meta}</p></>}
         tabs={<><Tabs
           label="リマインダの詳細"
           items={[
@@ -624,7 +624,7 @@ function ReminderDetailV8() {
             </Button>
           </>
         )}
-      ><OperationTargetSummary accounts={[{ id: data.reminder.lineAccountId ?? '', name: data.reminder.lineAccountId ? undefined : '不明' }]} externalTarget={{ label: '対象件数', name: '1件' }} /></SheetDialog>
+      ><OperationTargetSummary accounts={[{ id: reminder?.lineAccount?.id ?? reminder?.lineAccountId ?? data.reminder.lineAccountId ?? '', name: reminder?.lineAccount === null ? '所属なし' : reminder?.lineAccount ? reminder.lineAccount.name?.trim() || '不明' : (reminder?.lineAccountId ?? data.reminder.lineAccountId) ? undefined : '不明' }]} externalTarget={{ label: '対象件数', name: '1件' }} /></SheetDialog>
 
       <ConfirmDialog
         open={confirmDelete && confirmedDeleteScope === deleteScope && confirmedDeleteGeneration === pauseContext.current.generation}
@@ -636,7 +636,7 @@ function ReminderDetailV8() {
         error={deleteError}
         onConfirm={() => runDelete()}
         onCancel={() => setConfirmDelete(false)}
-      ><OperationTargetSummary accounts={[{ id: data.reminder.lineAccountId ?? '', name: data.reminder.lineAccountId ? undefined : '不明' }]} /></ConfirmDialog>
+      ><OperationTargetSummary accounts={[{ id: reminder?.lineAccount?.id ?? reminder?.lineAccountId ?? data.reminder.lineAccountId ?? '', name: reminder?.lineAccount === null ? '所属なし' : reminder?.lineAccount ? reminder.lineAccount.name?.trim() || '不明' : (reminder?.lineAccountId ?? data.reminder.lineAccountId) ? undefined : '不明' }]} /></ConfirmDialog>
     </PageFrame></PageExplanationProvider></SaveErrorScope>
   )
 }

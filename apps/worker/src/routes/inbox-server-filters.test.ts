@@ -7,7 +7,7 @@ import { supportInbox } from './support-inbox.js';
 
 const NOW = Date.parse('2026-09-13T12:00:00.000Z');
 type Channel = 'line' | 'email';
-type Item = { id: string; lastMessageAt: string; operatorId?: string; assignedStaffId?: string; isUnread: boolean };
+type Item = { id: string; lastMessageAt: string; operatorId?: string; assignedStaffId?: string; isUnread: boolean; unreadCount?: number };
 let db: SqliteD1;
 beforeEach(() => {
   vi.spyOn(Date, 'now').mockReturnValue(NOW);
@@ -145,3 +145,26 @@ describe.each(['line', 'email'] as const)('N-016 %s の実SQLite・実ルート'
     }
   });
 });
+
+test('LINEの未読数は担当者ごとの実際の受信だけを数え、テスト送信・他担当者の既読を混ぜない（通常・未対応一覧とも）', async () => {
+ seed('line','counted')
+ db.raw.prepare("UPDATE chats SET last_customer_message_at='2026-09-13T11:00:00.000Z' WHERE id='counted'").run()
+ db.raw.prepare("INSERT INTO messages_log(id,friend_id,direction,message_type,content,created_at) VALUES ('out','counted','outgoing','text','x','2026-09-13T10:30:00.000Z'),('m2','counted','incoming','text','2','2026-09-13T11:00:00.000Z'),('test','counted','incoming','text','x','2026-09-13T11:20:00.000Z')").run()
+ db.raw.prepare("UPDATE messages_log SET delivery_type='test' WHERE id='test'").run()
+ expect((await rows('line')).find(row=>row.id==='counted')).toMatchObject({isUnread:true,unreadCount:2})
+ expect((await rows('line',{unansweredOnly:'1'})).find(row=>row.id==='counted')).toMatchObject({isUnread:true,unreadCount:2})
+ expect((await app('reader-a').request('/api/chats/counted/read',{method:'POST'},{DB:db.db})).status).toBe(200)
+ expect((await rows('line')).find(row=>row.id==='counted')).toMatchObject({isUnread:false,unreadCount:0})
+ expect((await rows('line',{unansweredOnly:'1'})).find(row=>row.id==='counted')).toMatchObject({isUnread:false,unreadCount:0})
+ // 別担当者 reader-b には reader-a の既読が混ざらない
+ expect((await rows('line',{},'reader-b')).find(row=>row.id==='counted')).toMatchObject({isUnread:true,unreadCount:2})
+ expect((await rows('line',{unansweredOnly:'1'},'reader-b')).find(row=>row.id==='counted')).toMatchObject({isUnread:true,unreadCount:2})
+ // 既読後のテスト送信は未読に数えず、実際の受信だけを数える
+ db.raw.prepare("INSERT INTO messages_log(id,friend_id,direction,message_type,content,delivery_type,created_at) VALUES ('test2','counted','incoming','text','t','test','2026-09-13T11:25:00.000Z'),('m3','counted','incoming','text','3',NULL,'2026-09-13T11:30:00.000Z')").run()
+ expect((await rows('line')).find(row=>row.id==='counted')).toMatchObject({isUnread:true,unreadCount:1})
+ expect((await rows('line',{unansweredOnly:'1'})).find(row=>row.id==='counted')).toMatchObject({isUnread:true,unreadCount:1})
+ // reader-b が既読にしても reader-a の未読1件は減らない
+ expect((await app('reader-b').request('/api/chats/counted/read',{method:'POST'},{DB:db.db})).status).toBe(200)
+ expect((await rows('line',{},'reader-b')).find(row=>row.id==='counted')).toMatchObject({isUnread:false,unreadCount:0})
+ expect((await rows('line',{},'reader-a')).find(row=>row.id==='counted')).toMatchObject({isUnread:true,unreadCount:1})
+})

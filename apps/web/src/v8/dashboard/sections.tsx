@@ -5,12 +5,14 @@ import { lineAccountConnectionState, TOKEN_EXPIRY_SHORT } from '@/lib/line-accou
 import Card from '@/components/shared/card'
 import { ProgressBar } from '@/components/shared/progress'
 import StatusBadge from '@/components/shared/status-badge'
+import { SUPPORT_STATUS_LABELS, SUPPORT_STATUS_TONES } from '@/components/shared/status-pill'
 import Link from '@/components/shared/list-navigation'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Bell, Send, TriangleAlert, UserPlus } from 'lucide-react'
 import type { NotificationCenterItem } from '@line-crm/shared'
 import { api, fetchApi, type BookingRequest, type DashboardOverview, type DashboardUpcoming, type DeliveryFailureOrigins } from '@/lib/api'
 import SectionHeader from './head'
+import { OPS_STATUS_PATH, useOpsStatusVisible } from '@/lib/ops-status-access'
 import { DashboardAsideSection } from '@/components/templates/dashboard-page'
 import ActivityItem from '@/components/shared/activity-item'
 import { DelayedSkeleton, Skeleton } from '@/components/shared/skeleton'
@@ -173,12 +175,16 @@ export function OperationalAlerts({ risk, healthIssues, oldestWaitMinutes, twoFa
   failed?: boolean
   updatedAt?: Date | null
 }) {
+  const opsStatusShown = useOpsStatusVisible()
   const currentHealthIssue = risk === 'warning' || risk === 'danger'
   const count = referenceCount ?? (risk === null ? null : currentHealthIssue ? Math.max(1, healthIssues ?? 1) : 0)
   const twoFactorText = `・組織全体の二段階認証：${twoFactor === null ? emptyValue('unknown') : `${twoFactor.enabled} / ${formatNumber(twoFactor.total)}人`}`
   return (
     <DashboardAsideSection>
-      <SectionHeader title="運用アラート" href="/emergency" linkLabel="運用状態へ" />
+      {/* 「運用状態へ」は、運営が代理で入っている時だけ出す（店の人には入口を出さない）。 */}
+      {opsStatusShown
+        ? <SectionHeader title="運用アラート" href={OPS_STATUS_PATH} linkLabel="運用状態へ" />
+        : <SectionHeader title="運用アラート" />}
       <p className={styles.alertHead}>
         <span className={failed || count === null ? styles.faintStrong : styles.strong}>
           {failed ? '未取得' : count === null ? emptyValue('unknown') : `接続・自動処理 ${formatNumber(count)}件`}
@@ -195,10 +201,10 @@ export function OperationalAlerts({ risk, healthIssues, oldestWaitMinutes, twoFa
 /* ── 右の列：現在の対応状況 ───────────────────────── */
 export function SupportStatus({ inbox, autoOnInbound }: { inbox: DashboardOverview['inbox'] | null; autoOnInbound: boolean | null }) {
   const rows = [
-    { label: '未対応', value: inbox?.unanswered ?? null, href: '/chats?status=unread', dot: 'danger' },
-    { label: '対応中', value: inbox?.inProgress ?? null, href: '/chats?status=in_progress', dot: 'warning' },
-    { label: '保留', value: inbox?.onHold ?? null, href: '/chats?status=on_hold', dot: 'faint' },
-    { label: '対応済み', value: inbox?.resolved ?? null, href: '/chats?status=resolved', dot: 'success' },
+    { label: SUPPORT_STATUS_LABELS.unread, value: inbox?.unanswered ?? null, href: '/chats?status=unread', dot: SUPPORT_STATUS_TONES.unread },
+    { label: SUPPORT_STATUS_LABELS.in_progress, value: inbox?.inProgress ?? null, href: '/chats?status=in_progress', dot: SUPPORT_STATUS_TONES.in_progress },
+    { label: SUPPORT_STATUS_LABELS.on_hold, value: inbox?.onHold ?? null, href: '/chats?status=on_hold', dot: SUPPORT_STATUS_TONES.on_hold },
+    { label: SUPPORT_STATUS_LABELS.resolved, value: inbox?.resolved ?? null, href: '/chats?status=resolved', dot: SUPPORT_STATUS_TONES.resolved },
   ] as const
   const autoText = `メッセージ受信時の自動変更：${autoOnInbound === null ? emptyValue('unknown') : autoOnInbound ? '有効' : '無効'}`
   return (
@@ -213,7 +219,7 @@ export function SupportStatus({ inbox, autoOnInbound }: { inbox: DashboardOvervi
       {rows.map((row) => (
         <KeyValue
           key={row.label}
-          label={<StatusBadge tone={row.dot === 'faint' ? 'neutral' : row.dot}>{row.label}</StatusBadge>}
+          label={<StatusBadge tone={row.dot}>{row.label}</StatusBadge>}
           value={row.value === null ? emptyValue('unknown') : `${formatNumber(row.value)} 件`}
           tone={row.label === '未対応' && (row.value ?? 0) > 0 ? 'danger' : 'default'}
           href={row.href}
@@ -299,7 +305,7 @@ export function ConnectionStatus({ account, canCheck, onChecked, risk, activeFri
     <DashboardAsideSection>
       <SectionHeader title="接続状態" />
       <div className={styles.kvWithAction}>
-        <KeyValue label="LINE Webhook" value={webhookLabel} dot={webhookDot} />
+        <KeyValue label="LINE Webhook" value={webhookLabel} dot={webhookDot} truncate="value" />
         {showCheck ? (
           <button type="button" className={styles.inlineAction} onClick={() => void check()} disabled={checking} aria-label="LINE Webhook の接続を確かめる">
             確かめる
@@ -309,7 +315,7 @@ export function ConnectionStatus({ account, canCheck, onChecked, risk, activeFri
       {state.label === '要確認' && state.reason && !checking ? <p className={`${styles.stale} ${styles.connectionReason}`} title={state.reason.title}>{state.reason.text}</p> : null}
       {checkError ? <p className={styles.alert} role="alert">{checkError}</p> : null}
       {account?.tokenExpiry ? <KeyValue label="トークンの期限" value={TOKEN_EXPIRY_SHORT[account.tokenExpiry.status]} valueTitle={account.tokenExpiry.label} truncate="value" /> : null}
-      <KeyValue label="自動処理" value={autoLabel} dot={dotOf(autoLabel)} tone={autoLabel === '要確認' ? 'danger' : 'default'} />
+      <KeyValue label="自動処理" value={autoLabel} dot={dotOf(autoLabel)} tone={autoLabel === '要確認' ? 'danger' : 'default'} truncate="value" />
       <KeyValue label="有効友だち" value={activeFriends === null ? emptyValue('unknown') : <span className={styles.kvDelta}>
         {activeFriendsCompare ? <KpiDelta current={activeFriendsCompare.current} previous={activeFriendsCompare.previous} better={activeFriendsCompare.better} unit="人" /> : null}
         <span>{`${formatNumber(activeFriends)} 人`}</span>

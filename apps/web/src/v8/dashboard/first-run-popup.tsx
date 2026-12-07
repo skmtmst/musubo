@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode, type TouchEvent as ReactTouchEvent } from 'react'
 import { createPortal } from 'react-dom'
+import type { AccountStyle } from '@line-crm/shared'
 import Button from '@/components/shared/button'
 import SheetDialog from '@/components/shared/sheet-dialog'
 import { useSetupChipReopen } from '@/v8/onboarding/public/setup-chip/index'
@@ -85,12 +86,32 @@ export type FirstRunPopupProps = {
   onClose: () => void
   /** 題の下の説明の、さらに下の1行に置くスタイルの入口。 */
   styleEntry?: ReactNode
+  /** 店の使い方。標準では飲食店向けの言葉を出さない。 */
+  style?: AccountStyle | null
+}
+
+function firstRunCopy(style: AccountStyle | null | undefined) {
+  if (style === 'standard') {
+    return {
+      chipLabel: 'はじめの設定',
+      title: 'はじめの設定を始めましょう',
+      leadPc: '上から順に進めると、LINEで配信やお問い合わせ対応を始められるようになります。',
+      leadSp: '順番に進めるとLINE配信を始められます',
+    }
+  }
+  return {
+    chipLabel: '開店準備',
+    title: '開店準備を始めましょう',
+    leadPc: '上から順に進めると、LINEで予約を受け付けられるようになります。',
+    leadSp: '順番に進めるとLINE予約を受け付けられます',
+  }
 }
 
 /** 掴み手を下に引いて閉じる距離（枠 02b の足「あとで（下にスワイプで閉じる）」）。 */
 const SWIPE_CLOSE_PX = 80
 
-export function FirstRunPopup({ summary, onStartGuide, onClose, styleEntry }: FirstRunPopupProps) {
+export function FirstRunPopup({ summary, onStartGuide, onClose, styleEntry, style }: FirstRunPopupProps) {
+  const copy = firstRunCopy(style)
   const titleId = useId()
   const currentKey = useMemo(() => nextFirstStepKey(summary), [summary])
 
@@ -148,7 +169,7 @@ export function FirstRunPopup({ summary, onStartGuide, onClose, styleEntry }: Fi
       <SheetDialog
         className={styles.card}
         titleId={titleId}
-        title="開店準備を始めましょう"
+        title={copy.title}
         /* 枠 02 の輪 cohVt（スマホは K4fHC）。印は画面が作って持ち主に渡す。 */
         mark={<span className={styles.ring}><span className={styles.ringText}>{position}</span></span>}
         /*
@@ -157,8 +178,8 @@ export function FirstRunPopup({ summary, onStartGuide, onClose, styleEntry }: Fi
         */
         description={(
           <>
-            <span className={styles.leadPc}>上から順に進めると、LINEで予約を受け付けられるようになります。</span>
-            <span className={styles.leadSp}>順番に進めるとLINE予約を受け付けられます</span>
+            <span className={styles.leadPc}>{copy.leadPc}</span>
+            <span className={styles.leadSp}>{copy.leadSp}</span>
             {styleEntry ? <span className={styles.styleLine}>{styleEntry}</span> : null}
           </>
         )}
@@ -224,7 +245,7 @@ export function FirstRunPopup({ summary, onStartGuide, onClose, styleEntry }: Fi
           </Button>
           <span className={styles.footerSpacer} />
           <span className={styles.note}>
-            {`閉じたあとは右上の「開店準備 ${summary.done}/${summary.total}」からいつでも再開できます`}
+            {`閉じたあとは右上の「${copy.chipLabel} ${summary.done}/${summary.total}」からいつでも再開できます`}
           </span>
         </div>
       </SheetDialog>

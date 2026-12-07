@@ -231,6 +231,9 @@ html:root .vertical { gap: max(var(--space-8), var(--card-content-gap, var(--spa
 
 /* ：余白の口を持たない既存の箱にも、枠から16を確保する。表の器は平らなまま。 */
 html:root .card[data-card-padding='none'][data-card-variant='default']:not([data-card-unframed]):not([data-spacing]):not([data-card-spacing]):not(:has([data-shared-part='list-table'], table)) { padding: var(--space-16); }
+/* 畳んだカードは見出し行の左右位置を保ったまま、上下の外側余白だけ外して見出し行の高さにそろえる。 */
+html:root .card[data-card-collapsed],
+html:root .card[data-card-padding='none'][data-card-variant='default'][data-card-collapsed]:not([data-card-unframed]):not([data-spacing]):not([data-card-spacing]):not(:has([data-shared-part='list-table'], table)) { padding-block: 0; }
 
 /* 失敗した処理の箱。形と余白はCardのまま、状態だけ共通の赤。 */
 html:root .card[data-card-surface='danger'] { border: 0; outline-color: transparent; box-shadow: none; background: var(--color-danger-bg); }

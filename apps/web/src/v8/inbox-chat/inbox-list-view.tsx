@@ -9,10 +9,11 @@ import Avatar from '@/components/shared/avatar';
 import Button from '@/components/shared/button';
 import IconButton from '@/components/shared/icon-button';
 import MenuPortal, { SavedSearchMenuSurface } from '@/components/shared/menu-portal';
-import { InboxHistoryButton, InboxListAttention, InboxListHeader, InboxListHeadline, InboxListRow, InboxListSearch } from '@/components/shared/inbox-list';
+import { INBOX_EMAIL_LOAD_MORE_LABEL, INBOX_LOAD_MORE_LABEL, InboxHistoryButton, InboxListAttention, InboxListHeader, InboxListHeadline, InboxListRow, InboxListSearch } from '@/components/shared/inbox-list';
 import { InboxListEmpty, InboxListFailure } from '@/components/shared/inbox-list-states';
 import { RowMenu } from '@/components/shared/row-actions';
 import SearchField from '@/components/shared/search-field';
+import UnreadCountBadge from '@/components/shared/unread-count-badge';
 import { SUPPORT_STATUS_TONES } from '@/components/shared/status-pill';
 import StatusBadge from '@/components/shared/status-badge';
 import { STATUS_WORD } from '@/components/chats/friend-info-status';
@@ -269,8 +270,7 @@ export default function InboxList({ unreadOnly, selectedChatId, selectedThreadId
         {/* m22c: 左の札と同じ高さ32にそろえる（行の上端を1つに保つ）。v8 では札が 36 なので同じく 36。 */}
         {(
           /*
-           * ★V8：絵（XqSvX）の「対応ルール」は settings-2 の印。押してもページを移らず、
-           * その場で小窓を開く（オーナー指摘：別のページへ飛ぶのはおかしい）。
+           * 「対応ルール」は会話確認を中断させないよう別ページへ遷移せず、その場で小窓を開く。
            */
           <InboxRulesPopover accountId={selectedAccountId ?? null} onRoutingSaved={() => setSlaReload((n) => n + 1)} />
         )}
@@ -342,7 +342,7 @@ export default function InboxList({ unreadOnly, selectedChatId, selectedThreadId
           setUnreadOnly(next.unreadOnly)
           setQuickFilter(next.quickFilter ?? 'all')
           if (next.channel !== channel) {
-            // 手動の条件変更なので savedView は残さない(N-021)。
+            // 手動の条件変更のため、保存検索の savedView は引き継がない。
             router.push(buildInboxUrl(next.channel, null))
           } else {
             dropSavedViewParam()
@@ -528,7 +528,7 @@ export default function InboxList({ unreadOnly, selectedChatId, selectedThreadId
                   <div key={chat.id} className="border-b border-hairline">
                     <InboxListRow selected={isSelected}
                       onClick={() => handleSelectChat(chat.id)}
-                      /* 名前は相手の名前だけ、未読と本文は説明に回す（読み上げで名前から入れる）。 */
+                      /* 読み上げ時に相手の氏名から入れるよう、見出しは氏名のみとし未読と本文は説明へ回す。 */
                       aria-labelledby={(`chat-row-name-${chat.id}`)}
                       aria-describedby={[chat.isUnread ? `chat-row-unread-${chat.id}` : null, chat.isAttention ? `chat-row-attention-${chat.id}` : null, `chat-row-preview-${chat.id}`].filter(Boolean).join(' ')}
                     >
@@ -537,7 +537,7 @@ export default function InboxList({ unreadOnly, selectedChatId, selectedThreadId
                           {/* ★V7 友だちの顔：画像が読めない時も色つきの頭文字。 */}
                           <Avatar name={chat.friendName} src={chat.friendPictureUrl} size={34} />
                           {chat.isUnread && (
-                            <span id={`chat-row-unread-${chat.id}`} className={`border-canvas bg-danger absolute -top-0.5 -right-0.5 h-3 w-3 rounded-pill border-2 ${styles.unreadDot}`} aria-label="未読" />
+                            <UnreadCountBadge id={`chat-row-unread-${chat.id}`} count={chat.unreadCount} className={styles.unreadCount} />
                           )}
                         </div>
                         <div className={styles.rowColumns}>
@@ -646,7 +646,7 @@ export default function InboxList({ unreadOnly, selectedChatId, selectedThreadId
           <InboxHistoryButton context="list" busy={loadingMore}
             onClick={() => { void loadMoreChats() }}
           >
-            さらに読み込む
+            {INBOX_LOAD_MORE_LABEL}
           </InboxHistoryButton>
         )}
         {/*
@@ -657,7 +657,7 @@ export default function InboxList({ unreadOnly, selectedChatId, selectedThreadId
           <InboxHistoryButton context="list" busy={loadingMoreEmails}
             onClick={() => { void loadEmails(emailItems.length, true) }}
           >
-            メールの続きを読み込む
+            {INBOX_EMAIL_LOAD_MORE_LABEL}
           </InboxHistoryButton>
         )}
         </>)}

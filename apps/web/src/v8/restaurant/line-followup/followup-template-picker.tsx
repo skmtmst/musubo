@@ -6,6 +6,7 @@ import { api } from '@/lib/api'
 import { contentTemplateToBubble,messageTemplateToBubble,type BroadcastTemplateOption } from '@/lib/broadcast-template'
 import { filterSendableTemplates } from '@/components/scenarios/carousel-picker'
 import { EntityPickerDialog } from '@/components/shared/entity-picker'
+import { useEntityFolders } from '@/components/shared/entity-picker-data'
 import Button from '@/components/shared/button'
 import Notice from '@/components/shared/notice'
 import { FollowupMessageSample } from './message-sample'
@@ -13,6 +14,8 @@ export function FollowupTemplatePicker({accountId,storeName,onCancel,onPick}:{ac
  const accountRef=useRef(accountId),selectSeq=useRef(0),selectionLock=useRef(false)
  accountRef.current=accountId
  const [query,setQuery]=useState(''),[page,setPage]=useState(1),[loaded,setLoaded]=useState<{accountId:string;templates:BroadcastTemplateOption[];assets:BroadcastMessageAsset[];total:number}>({accountId,templates:[],assets:[],total:0}),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[loadError,setLoadError]=useState(''),[selectError,setSelectError]=useState(''),[retry,setRetry]=useState(0)
+ const { folders: templateFolders, failed: templateFoldersFailed, load: loadTemplateFolders } = useEntityFolders('template', accountId)
+ useEffect(()=>{ loadTemplateFolders() },[loadTemplateFolders])
  useEffect(()=>{
   selectSeq.current+=1
   selectionLock.current=false
@@ -27,7 +30,7 @@ export function FollowupTemplatePicker({accountId,storeName,onCancel,onPick}:{ac
   Promise.all([api.templates.listPage({accountId:requestAccount,q:query,page,limit:100}),api.broadcastMessageAssets.list({accountId:requestAccount})]).then(([messages,media])=>{
    if(!live||accountRef.current!==requestAccount)return
    if(!messages.success||!media.success||!Array.isArray(messages.data?.items)||!Array.isArray(media.data)){setLoadError('テンプレートを読み込めませんでした。もう一度お試しください。');return}
-   setLoaded({accountId:requestAccount,templates:filterSendableTemplates(messages.data.items,requestAccount),assets:media.data.filter(item=>item.lineAccountId===requestAccount),total:messages.data.total})
+   setLoaded({accountId:requestAccount,templates:filterSendableTemplates(messages.data.items,requestAccount),assets:media.data.filter(item=>item.lineAccountId===requestAccount&&!item.couponStoppedAt),total:messages.data.total})
   }).catch(()=>{if(live&&accountRef.current===requestAccount)setLoadError('テンプレートを読み込めませんでした。もう一度お試しください。')}).finally(()=>{if(live&&accountRef.current===requestAccount)setLoading(false)})
  },200);return()=>{live=false;clearTimeout(timer)}},[accountId,query,page,retry])
  const inScope=loaded.accountId===accountId
@@ -54,10 +57,11 @@ export function FollowupTemplatePicker({accountId,storeName,onCancel,onPick}:{ac
   }catch{if(selectSeq.current===seq&&accountRef.current===requestAccount)setSelectError('このテンプレートを読み込めませんでした。もう一度選んでください')}finally{if(selectSeq.current===seq&&accountRef.current===requestAccount){selectionLock.current=false;setBusy(false)}}
  }
  return <EntityPickerDialog title="テンプレートから選ぶ" searchPlaceholder="テンプレート名・本文で探す" query={query} onQueryChange={value=>{setQuery(value);setPage(1)}}
-  items={[...assets.filter(item=>!query||item.name.includes(query)).map(item=>({id:`asset:${item.id}`,name:item.name,meta:'配信用の素材'})),...templates.map(item=>({id:item.id,name:item.name,folderId:item.folderId,keywords:item.messageContent,meta:'公開済みのテンプレート'}))]}
+  folders={templateFolders} foldersFailed={templateFoldersFailed}
+  items={[...assets.filter(item=>!query||item.name.includes(query)).map(item=>({id:`asset:${item.id}`,name:item.name,folderId:null,meta:'配信用の素材'})),...templates.map(item=>({id:item.id,name:item.name,folderId:item.folderId??null,keywords:item.messageContent,meta:'公開済みのテンプレート'}))]}
   state={effectiveLoading?<p role="status">読み込んでいます…</p>:loadError?<Notice tone="danger" action={<Button variant="text" size="inline" data-notice-inline-action type="button" onClick={()=>setRetry(value=>value+1)}>もう一度読み込む</Button>}>{loadError}</Notice>:undefined}
   error={selectError||undefined} busy={busy||effectiveLoading} confirmDisabled={!!loadError} onSelect={()=>setSelectError('')}
-  listFooter={total>100?<><Button disabled={page<=1||effectiveLoading} onClick={()=>setPage(value=>value-1)}>前の100件</Button><span>{page}ページ目</span><Button disabled={page*100>=total||effectiveLoading} onClick={()=>setPage(value=>value+1)}>次の100件</Button></>:undefined}
+  listFooter={total>100?<><Button disabled={page<=1||effectiveLoading} onClick={()=>setPage(value=>value-1)}>前の100件</Button><span className="text-body">{page}ページ目</span><Button disabled={page*100>=total||effectiveLoading} onClick={()=>setPage(value=>value+1)}>次の100件</Button></>:undefined}
   preview={item=>item?<FollowupMessageSample bubbles={preview(item.id)} storeName={storeName}/>:null}
   createHref="/templates" createLabel="新しく作る →" onCancel={onCancel} onConfirm={id=>void select(id)}/>
 }

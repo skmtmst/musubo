@@ -183,7 +183,7 @@ export default function NewCommonVarV8() {
   const [error, setError] = useState('')
   const [valueFieldError, setValueFieldError] = useState('')
   const [fallbackFieldError, setFallbackFieldError] = useState('')
-  /* 名前・差し込み名は欄から離れたとき（blur）に確かめ、直したらその場で消す。 */
+  /* 名称・差し込みキーは欄から離れたとき（blur）に検証し、修正入力したらその場でエラーを解除する。 */
   const [nameFieldError, setNameFieldError] = useState('')
   const [keyFieldError, setKeyFieldError] = useState('')
   const [periodFieldError, setPeriodFieldError] = useState('')

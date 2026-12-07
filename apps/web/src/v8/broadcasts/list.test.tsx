@@ -1418,7 +1418,24 @@ it('状態の切り替えは件数とAPI条件を保ち、矢印で1つだけ選
   expect(document.activeElement).toBe(options[1])
   fireEvent.keyDown(options[1], { key: 'End' }); await flush()
   expect(options[5].getAttribute('aria-pressed')).toBe('true')
-  expect(listBroadcasts).toHaveBeenLastCalledWith(expect.objectContaining({ displayStatus: 'failed,partial_failed', cursor: 0 }))
+  expect(listBroadcasts).toHaveBeenLastCalledWith(expect.objectContaining({ displayStatus: 'failed,partial_failed,needs_confirmation', cursor: 0 }))
+})
+
+it('結果不明の配信は一覧で確認が必要の札を出し、失敗や送信済みに混ぜない', async () => {
+  resetUrl()
+  listBroadcasts.mockImplementation(async () => ({
+    success: true,
+    data: [{ ...base, id: 'unknown-row', title: '確認が必要な配信', status: 'sent', displayStatus: 'needs_confirmation', displayStatusLabel: '確認が必要', totalCount: 3, successCount: 0 }],
+    kpis: {},
+    statusCounts: { all: 1, needs_confirmation: 1, failed: 0, sent: 0 },
+    pagination: { total: 1, limit: 20, cursor: 0, nextCursor: null },
+  }))
+  act(() => root.render(<BroadcastListV8 />)); await flush()
+  const row = host.querySelector<HTMLElement>('tr[data-row-id="unknown-row"]')!
+  expect(row.textContent).toContain('確認が必要')
+  expect(row.textContent).not.toContain('送信済み')
+  expect(row.querySelector('[data-tone="warning"]')?.textContent).toContain('確認が必要')
+  expect(buttonByText('エラー 1')).toBeTruthy()
 })
 
 describe('配信状態ごとの削除入口', () => {

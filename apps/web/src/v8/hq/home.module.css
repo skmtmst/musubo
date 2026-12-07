@@ -96,6 +96,15 @@
   line-height: var(--tpl-hq-small-lh);
 }
 
+.folderPlaceholder {
+  display: inline-flex;
+  align-items: center;
+  font-size: var(--text-caption);
+  line-height: var(--text-caption--line-height);
+  visibility: hidden;
+  user-select: none;
+}
+
 .stats {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

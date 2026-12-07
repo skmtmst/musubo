@@ -2,19 +2,19 @@
 import { FEATURE_CATALOG, type FeatureId } from './feature-catalog.js';
 import { MENU_SECTION_CATALOG } from './menu-catalog.js';
 export const RESTAURANT_MENU_LAYOUT = [
-  { id: 'basic', label: 'メイン', itemIds: ['dashboard', 'inbox', 'friends', 'friend-attributes', 'restaurant-reservations', 'visit-stamps'] },
+  { id: 'basic', label: 'メイン', itemIds: ['dashboard', 'inbox', 'friends', 'friend-attributes', 'restaurant-reservations', 'visit-stamps', 'coupons'] },
   { id: 'restaurant-booking', label: '予約・来店', itemIds: ['restaurant-tables', 'restaurant-inventory', 'restaurant-menu', 'events'] },
   { id: 'restaurant-operations', label: '店舗運営', itemIds: ['restaurant-delivery', 'restaurant-google', 'restaurant-line-followup'] },
-  { id: 'delivery', label: '配信', itemIds: ['scenarios', 'broadcasts', 'reminders', 'auto-replies', 'friend-add-settings', 'webinars'] },
+  { id: 'delivery', label: '配信', itemIds: ['scenarios', 'broadcasts', 'reminders', 'auto-replies', 'friend-add-settings', 'inflow', 'webinars'] },
   { id: 'contents', label: 'コンテンツ', itemIds: ['templates', 'rich-menus', 'forms', 'common-vars', 'contents'] },
-  { id: 'results', label: '成果と分析', itemIds: ['affiliates', 'mileage', 'inflow', 'conversions', 'analytics'] },
+  { id: 'results', label: '成果と分析', itemIds: ['affiliates', 'mileage', 'conversions', 'analytics'] },
   { id: 'automation', label: '自動化', itemIds: ['automations', 'webhooks'] },
   { id: 'specialized', label: '専用機能', itemIds: ['nen-members', 'nen-pets', 'nen-health', 'photo-review', 'nen-campaigns'] },
   { id: 'settings', label: '設定', itemIds: ['getting-started', 'pools', 'staff', 'settings', 'emergency', 'ec-commerce'] },
 ] as const;
 
 export const RESTAURANT_DEFAULT_OFF_FEATURES = [
-  'mileage', 'inflow_tracking', 'site_tracking', 'analytics',
+  'mileage', 'site_tracking', 'analytics',
   'automations', 'external_integrations', 'webinars', 'events',
 ] as const;
 

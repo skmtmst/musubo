@@ -126,9 +126,20 @@ it.each(['新規', '編集'])('%s：フォルダ作成の通信中は親の保�
     fireEvent.click(screen.getByRole('button', { name: '作成・編集のその他の操作' }))
     expect(screen.getByRole('menuitem', { name: 'フォルダ作成中' }).getAttribute('disabled')).not.toBeNull()
   }
-  expect(screen.getAllByText('フォルダを作成中です。')).toHaveLength(mode === '編集' ? 2 : 1)
-  expect((screen.getByRole('button', { name: 'キャンセル' }) as HTMLButtonElement).disabled).toBe(true)
-  if (mode === '編集') expect((screen.getByRole('button', { name: 'タグを削除する' }) as HTMLButtonElement).disabled).toBe(true)
+  const stickyBar = document.querySelector('[data-shared-part="sticky-bar"]') as HTMLElement
+  expect(within(stickyBar).queryByRole('status')).toBeNull()
+  const cancel = screen.getByRole('button', { name: 'キャンセル' }) as HTMLButtonElement
+  expect(cancel.disabled).toBe(true)
+  expect(cancel.getAttribute('aria-description')).toBe('フォルダを作成中です。')
+  expect(cancel.title).toBe('フォルダを作成中です。')
+  if (mode === '編集') {
+    const remove = screen.getByRole('button', { name: 'タグを削除する' }) as HTMLButtonElement
+    expect(remove.disabled).toBe(true)
+    expect(remove.getAttribute('aria-description')).toBe('フォルダを作成中です。')
+    expect(screen.getAllByText('フォルダを作成中です。')).toHaveLength(1)
+  } else {
+    expect(screen.queryByText('フォルダを作成中です。')).toBeNull()
+  }
   expect(fx.create).not.toHaveBeenCalled()
   expect(fx.save).not.toHaveBeenCalled()
 })

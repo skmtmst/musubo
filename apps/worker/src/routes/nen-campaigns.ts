@@ -24,6 +24,7 @@ import {
   getNenBirthdayCouponSetting,
   getNenCampaign,
   nenCampaignFormIssue,
+  NenColumnQueueConflictError,
   queueColumnDelivery,
   saveNenBirthdayCouponSetting,
   saveNenCampaignAccountSetting,
@@ -38,13 +39,17 @@ import {
   normalizeHttpsUrl,
   readBoundedJsonObject,
   validateNenColumnCreateBody,
+  validateNenColumnUpdateBody,
 } from '../services/nen-column-contract.js';
 import {
+  deleteDraftNenColumn,
   duplicateNenColumn,
+  NEN_COLUMN_DELETABLE_EXISTS_SQL,
   NenColumnOperationError,
   previewNenColumnAudience,
   recordNenColumnReadEvent,
   sendPendingNenDeliveriesNow,
+  updateDraftNenColumn,
 } from '../services/nen-column-operations.js';
 import {
   getNenColumnMetrics,
@@ -58,7 +63,7 @@ import {
   normalizeDeliveryStatus,
   retryNenDelivery,
 } from '../services/nen-campaign-metrics.js';
-import { auditLog } from '../lib/audit-log.js';
+import { auditLog, buildAuditLogStatement, markAuditRecorded } from '../lib/audit-log.js';
 import { normalizeNenPetBirthday } from '../lib/nen-pet-birthday.js';
 import { buildOffsetListResponse, listLimit, parseOffsetPaging, listQueryNumber } from '../lib/list-paging.js';
 import { fail } from '../lib/fail.js';
@@ -739,6 +744,59 @@ nenCampaigns.post('/api/nen-campaigns/columns', requireDeliveryAccess('nenCampai
   return c.json({ success: true, data: { id, queued: 0 } }, 201);
 });
 
+nenCampaigns.put('/api/nen-campaigns/columns/:id', requireDeliveryAccess('nenCampaigns'), inputJsonBoundary(), async (c) => {
+  const accountId = await requireAccount(c);
+  if (typeof accountId !== 'string') return accountId;
+  const parsed = await readBoundedJsonObject(c.req.raw);
+  if (!parsed.ok) return inputError(c, { success: false, error: parsed.error }, parsed.status, []);
+  const validated = validateNenColumnUpdateBody(parsed.value);
+  if (!validated.ok) return inputError(c, { success: false, error: validated.error }, 400, ['conditions']);
+  try {
+    const row = await updateDraftNenColumn(c.env.DB, { id: c.req.param('id'), lineAccountId: accountId, patch: validated.value });
+    auditLog(c, 'nen.column.update', { kind: 'nen_column', id: c.req.param('id') }, { lineAccountId: accountId });
+    return c.json({ success: true, data: {
+      id: row.id, externalId: row.external_id, slug: row.slug, title: row.title, category: row.category,
+      excerpt: row.excerpt, introText: typeof row.intro_text === 'string' && row.intro_text.trim() ? row.intro_text : buildDefaultColumnIntro(String(row.title || ''), String(row.excerpt || '')),
+      articleUrl: row.article_url, imageUrl: row.image_url, publishedAt: row.published_at, deliveryStatus: row.delivery_status,
+      deliveryAt: row.delivery_at, lineAccountId: row.line_account_id, updatedAt: row.updated_at,
+      targetMode: row.target_mode === 'tag' ? 'tag' : 'all', targetTagId: row.target_tag_id ?? null,
+      completionEventName: row.completion_event_name ?? null, completionTagId: row.completion_tag_id ?? null, sourceColumnId: row.source_column_id ?? null,
+    } });
+  } catch (error) {
+    return columnOperationError(c, error);
+  }
+});
+
+nenCampaigns.delete('/api/nen-campaigns/columns/:id', requireDeliveryAccess('nenCampaigns'), async (c) => {
+  const accountId = await requireAccount(c);
+  if (typeof accountId !== 'string') return accountId;
+  const columnId = c.req.param('id');
+  try {
+    const auditStatement = buildAuditLogStatement(
+      c,
+      'nen.column.delete',
+      { kind: 'nen_column', id: columnId },
+      {
+        lineAccountId: accountId,
+        guard: { sql: NEN_COLUMN_DELETABLE_EXISTS_SQL, params: [columnId, accountId] },
+      },
+    );
+    const data = await deleteDraftNenColumn(c.env.DB, { id: columnId, lineAccountId: accountId, auditStatement });
+    if (auditStatement) {
+      markAuditRecorded(c);
+    } else {
+      auditLog(c, 'nen.column.delete', { kind: 'nen_column', id: columnId }, { lineAccountId: accountId });
+    }
+    return c.json({ success: true, data });
+  } catch (error) {
+    if (!(error instanceof NenColumnOperationError)) {
+      // ロールバック後の失敗監査はできる限り残し、書き込み失敗時は固定コードのログだけを残す。
+      auditLog(c, 'nen.column.delete', { kind: 'nen_column', id: columnId }, { result: 'failed', lineAccountId: accountId });
+    }
+    return columnOperationError(c, error);
+  }
+});
+
 nenCampaigns.post('/api/nen-campaigns/columns/:id/duplicate', requireDeliveryAccess('nenCampaigns'), inputJsonBoundary({"accountId":["string"]}), async (c) => {
   const body = await c.req.json<{ accountId?: string }>().catch(() => null);
   if (!body?.accountId || !await canAccessAllLineAccounts(c.env.DB, c.get('staff'), [body.accountId])) {
@@ -909,6 +967,7 @@ nenCampaigns.post('/api/nen-campaigns/columns/:id/deliver', requireDeliveryAcces
       : await queueColumnDelivery(c.env.DB, c.req.param('id'), body.accountId, when);
   } catch (error) {
     if (error instanceof NenColumnConfirmationConflict) return c.json({ success: false, code: 'COLUMN_CONFIRMATION_CHANGED', error: error.message, data: { recipientCount: error.current?.recipientCount ?? null } }, 409);
+    if (error instanceof NenColumnQueueConflictError) return c.json({ success: false, code: error.code, error: error.message }, error.status);
     if (error instanceof NenColumnOperationError) return columnOperationError(c, error);
     throw error;
   }

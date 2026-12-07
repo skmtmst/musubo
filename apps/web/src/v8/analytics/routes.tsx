@@ -14,6 +14,8 @@ import { Download, Target, TrendingUp, UserPlus, Wallet } from 'lucide-react'
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import ListState from '@/components/shared/list-state'
+import { forbiddenMessageForRole } from '@/components/shared/role-forbidden-message'
+import { useStaffRole } from '@/lib/staff-role'
 import { DataTable, TableHeadRow, Th, Tr, Td } from '@/components/shared/table'
 import TruncatedText from '@/components/shared/truncated-text'
 import { api, type AnalyticsMetric, type AnalyticsRoutesOverview } from '@/lib/api'
@@ -87,6 +89,7 @@ export function RoutesFrame({ accountId, children, exportCsv, exportDisabled, ex
   exportDisabled?: boolean
   exportDisabledReason?: string
 }) {
+  const staffRole = useStaffRole()
   const { days, setDays, customRange, setRange, state } = useRoutesOverview(accountId, controlledDays !== undefined && onDaysChange ? { days: controlledDays, setDays: onDaysChange, customRange: controlledRange, setRange: onRangeChange } : undefined)
   const overview = state.data?.data ?? null
   const exportRoutes = () => {
@@ -104,7 +107,7 @@ export function RoutesFrame({ accountId, children, exportCsv, exportDisabled, ex
   if (!state.data || !overview) {
     return <div className={styles.body} data-gap="tab">
       <div className={styles.toolbar}><RangePickerV8 customRange={customRange} onRangeChange={setRange} days={days} onChange={setDays} /></div>
-      {state.loading ? <ListState kind="loading" title="分析を読み込んでいます" /> : <ListState kind="error" description={state.error} onRetry={state.retry} />}
+      {state.loading ? <ListState kind="loading" title="分析を読み込んでいます" /> : <ListState kind="error" error={state.errorCause} forbiddenDescription={forbiddenMessageForRole(staffRole, 'store', { error: state.errorCause })} description={state.errorCause ? undefined : state.error || undefined} onRetry={state.retry} />}
       {/* 成果地点のレポートは経路の集計とは別の口。経路が読めなくても下は出す。 */}
       {children ? children(null) : null}
     </div>
@@ -185,7 +188,7 @@ function RoutesTable({ overview, clicks }: { overview: AnalyticsRoutesOverview['
         {overview.routes.length === 0
           ? <Tr><Td colSpan={7}>この期間に集計できる経路はありません</Td></Tr>
           : overview.routes.map((item) => <Tr key={item.id}>
-            <Td grow title={`${item.refCode ? `流入と計測 ／ ref=${item.refCode}` : '参照コードなし'} ／ クリック ${metricText(item.clicks)}`}><TruncatedText value={item.name} /></Td>
+            <Td grow title={`${item.refCode ? `友だち追加URL ／ ref=${item.refCode}` : '参照コードなし'} ／ クリック ${metricText(item.clicks)}`}><TruncatedText value={item.name} /></Td>
             <Td align="right" data-list-number title={`現在 ${metricText(item.currentFriends)}`}><MetricText metric={item.friendAdds} /></Td>
             <Td align="right" data-list-number><MetricText metric={item.reactionPeople} /></Td>
             <Td align="right" data-list-number title={`保留 ${metricText(item.conversions.pending)}・却下 ${metricText(item.conversions.rejected)}`}><MetricText metric={item.conversions.approved} /></Td>

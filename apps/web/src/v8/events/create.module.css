@@ -136,6 +136,7 @@
   font-size: var(--text-label);
 }
 .previewText {
+  font-size: var(--text-label);
   white-space: pre-wrap;
 }
 .previewQuestion {

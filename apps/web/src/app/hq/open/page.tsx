@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { useRouter } from 'next/navigation'
 import HqAccountList from '@/components/hq/account-list'
 import Button from '@/components/shared/button'
@@ -11,12 +11,15 @@ import { useAccount, type AccountWithStats } from '@/contexts/account-context'
 import { isForbidden } from '@/components/shared/api-error-message'
 import { api } from '@/lib/api'
 import { resolveHqOpenTarget, type HqOpenTarget } from '@/lib/hq-navigation'
+import { effectiveStaffRole, readStaffIdentity, subscribeStaffIdentity } from '@/lib/staff-identity-state'
 
 export default function HqOpenPage() {
   // 左のメニューと同じ名前を見出しにする（/hq と同じ）。
   usePageTitle('アカウント')
   const router = useRouter()
   const { setSelectedAccountId } = useAccount()
+  const identity = useSyncExternalStore(subscribeStaffIdentity, readStaffIdentity, () => null)
+  const role = effectiveStaffRole(identity)
   const [target, setTarget] = useState<HqOpenTarget | null>(null)
   const [accounts, setAccounts] = useState<AccountWithStats[]>([])
   const [loading, setLoading] = useState(true)
@@ -82,7 +85,7 @@ export default function HqOpenPage() {
         isForbidden(failure) ? (
           <Notice
             tone="warn"
-            message="このアカウント一覧を見る権限がありません。見るには権限が要ります。オーナーか管理者に追加を依頼してください。"
+            message={role === 'owner' || role === 'admin' ? 'このアカウント一覧を見る権限がありません。権限や対象範囲を確認してください。' : 'このアカウント一覧を見る権限がありません。見るには権限が要ります。オーナーか管理者に追加を依頼してください。'}
           />
         ) : (
           <Notice

@@ -16,7 +16,7 @@ const TAGS = [
   { id: 'tag-4', name: 'ギフト' },
 ]
 
-function Harness({ initial = [] as string[] }: { initial?: string[] }) {
+function Harness({ initial = [] as string[], initialScore = null as number | null }: { initial?: string[]; initialScore?: number | null }) {
   const [area, setArea] = useState<Area>({
     id: 'area-a',
     boundsX: 0,
@@ -28,6 +28,7 @@ function Harness({ initial = [] as string[] }: { initial?: string[] }) {
     intent: 'text',
     label: '予約する',
     tagIds: initial,
+    scoreChange: initialScore,
   })
   const onUpdate = vi.fn((patch: Partial<Area>) => setArea((prev) => ({ ...prev, ...patch })))
   return (
@@ -44,6 +45,7 @@ function Harness({ initial = [] as string[] }: { initial?: string[] }) {
         showManagementDetails={false}
       />
       <span data-testid="tag-ids">{(area.tagIds ?? []).join(',')}</span>
+      <span data-testid="score-change">{area.scoreChange ?? ''}</span>
     </>
   )
 }
@@ -90,6 +92,22 @@ describe('ボタンのタグ選び（・R19/R20）', () => {
     fireEvent.click(within(dialog).getByRole('checkbox', { name: 'ギフト' }))
     fireEvent.click(within(dialog).getByRole('button', { name: '選択する（1件）' }))
     expect(screen.getByTestId('tag-ids').textContent).toBe('tag-4')
+  })
+  it('保存済みのスコアだけがある面は案内と読むだけの行を出し、タグ変更で消さず外せる', () => {
+    render(<Harness initialScore={10} />)
+    expect(screen.getByText(/タグや保存済みのスコアが設定されていると/)).toBeTruthy()
+    expect(screen.getByText('+10 点（新しく足せません）')).toBeTruthy()
+    expect(screen.queryByRole('spinbutton')).toBeNull()
+    const dialog = openTags()
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'ギフト' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: '選択する（1件）' }))
+    expect(screen.getByTestId('tag-ids').textContent).toBe('tag-4')
+    expect(screen.getByTestId('score-change').textContent).toBe('10')
+    fireEvent.click(screen.getByRole('button', { name: '保存済みスコアを外す' }))
+    expect(screen.getByTestId('tag-ids').textContent).toBe('tag-4')
+    expect(screen.getByTestId('score-change').textContent).toBe('')
+    expect(screen.queryByText('+10 点（新しく足せません）')).toBeNull()
+    expect(screen.getByText(/タグを設定すると、押されたことを受け取るしくみに切り替わります。/)).toBeTruthy()
   })
 })
 

@@ -7,7 +7,7 @@ import Button from './button'
 import IconButton from './icon-button'
 import ReorderHandle, { type ReorderDirection } from './reorder-handle'
 export { default as ReorderHandle, useReorder } from './reorder-handle'
-import { usePermissionLockTip } from './permission-lock-tip'
+import { permissionLockControlClass, usePermissionLockTip } from './permission-lock-tip'
 import styles from './row-actions.module.css'
 
 type Base = { className?: string } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'className' | 'children'>
@@ -21,6 +21,7 @@ function RowIconButton({
   children,
   ...rest
 }: Base & { label: string; tone?: 'danger'; grip?: boolean; buttonRef?: RefObject<HTMLButtonElement | null>; children: ReactNode }) {
+  const locked = (rest as Record<string, unknown>)['data-permission-locked'] !== undefined
   return (
     <button
       ref={buttonRef}
@@ -28,7 +29,7 @@ function RowIconButton({
       aria-label={label}
       title={label}
       data-hit-area={grip ? '' : undefined}
-      className={[styles.action, tone === 'danger' && styles.danger, grip && styles.grip, className]
+      className={[styles.action, tone === 'danger' && styles.danger, grip && styles.grip, locked && permissionLockControlClass, className]
         .filter(Boolean)
         .join(' ')}
       {...rest}
@@ -228,7 +229,7 @@ export function RowQuickAction({ label, ariaLabel, icon, onClick, title, lockedR
     <button
       type="button"
       aria-label={ariaLabel}
-      className={styles.quickAction}
+      className={[styles.quickAction, lockedReason && permissionLockControlClass].filter(Boolean).join(' ')}
       ref={lock.ref}
       data-row-quick-action=""
       onClick={(event) => {

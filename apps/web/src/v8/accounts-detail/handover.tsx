@@ -58,7 +58,7 @@ type HandoverView = AccountHandover & {
   unresolvedReviews: number | null
 }
 
-/** 見るだけの担当者（staff）には変更の入口を出さない（R522）。口側も owner/admin だけ。 */
+/** 閲覧のみの担当者には変更の入口を出さない（API側も owner/admin に限定）。 */
 const NO_MANAGE_NOTE = '閲覧のみで見ています。引き継ぎの変更はオーナーと管理者だけができます。引き継ぎの状態はこのまま見られます。'
 
 /** サーバの言葉があればそれを、無ければ決まった文を出す。 */
@@ -75,7 +75,7 @@ export default function AccountHandoverV8() {
   const canManage = canManageRole(staffRole)
   const [account, setAccount] = useState<LineAccount | null>(null)
   const [accounts, setAccounts] = useState<LineAccount[]>([])
-  /** 補助の一覧（受け取り先の名前）だけの失敗。本体は隠さず、ここだけ読み直す（R521）。 */
+  /** 受け取り先のアカウント一覧は補助情報のため、取得に失敗しても本体は表示し、一覧だけ再取得できるようにする。 */
   const [accountsFailed, setAccountsFailed] = useState(false)
   const [accountsRetrying, setAccountsRetrying] = useState(false)
   const [handover, setHandover] = useState<HandoverView | null>(null)
@@ -190,7 +190,7 @@ export default function AccountHandoverV8() {
 
   useEffect(() => { void load() }, [load])
   usePageTitle('乗り換え')
-  /* 板の頭の［アカウントの詳細へ戻る］は 2026-10-08 に無くした。詳細へは上の帯のパンくずで戻る。 */
+  /* 詳細画面へは上部のパンくずから戻るため、ヘッダーに個別の戻るボタンは置かない。 */
   usePageCrumbs(account
     ? [{ label: '設定' }, { label: 'LINEアカウント', href: '/accounts' }, { label: account.name, href: `/accounts/detail?id=${account.id}` }]
     : [{ label: '設定' }, { label: 'LINEアカウント', href: '/accounts' }])

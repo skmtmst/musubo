@@ -255,8 +255,8 @@ export default function BookingDetailScreen({ model }: { model: BookingDetailMod
                   <EditField label="予約メニュー">
                     <EntitySelect kind="booking_menu" disabled={saving} size="full" aria-label="予約メニュー" value={editMenuId} onChange={(value) => { setEditMenuId(value); setEditTime('') }} options={editMenus.map((item) => ({ ...entityOptionMetadata(item), value: item.id, label: item.name }))} />
                   </EditField>
-                  <EditField label="スタッフ">
-                    <EntitySelect disabled={saving} size="full" aria-label="スタッフ" value={editStaffId} onChange={(value) => { setEditStaffId(value); setEditTime('') }} options={editStaff.map((item) => ({ ...entityOptionMetadata(item), value: item.id, label: item.display_name }))} />
+                  <EditField label="担当">
+                    <EntitySelect disabled={saving} size="full" aria-label="担当" value={editStaffId} onChange={(value) => { setEditStaffId(value); setEditTime('') }} options={editStaff.map((item) => ({ ...entityOptionMetadata(item), value: item.id, label: item.display_name }))} />
                   </EditField>
                   <EditField label="日付">
                     <DateField

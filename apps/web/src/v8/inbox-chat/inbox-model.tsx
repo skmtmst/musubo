@@ -1,4 +1,6 @@
 'use client'
+
+import { SUPPORT_STATUS_ORDER, SUPPORT_STATUS_LABELS } from '@/components/shared/status-pill'
 import { type ChatDetail as ApiChatDetail,type ChatListItem } from '@/lib/api';
 import { formatDateTime } from '@/lib/format';
 import { jstCalendar,jstDate } from '@/lib/jst-datetime';
@@ -54,11 +56,7 @@ export function inboxSortFromParam(value: string | null | undefined): InboxSort 
 }
 
 export const statusFilters: { key: StatusFilter; label: string }[] = [
-  { key: 'all', label: 'すべて' },
-  { key: 'unread', label: '未対応' },
-  { key: 'in_progress', label: '対応中' },
-  { key: 'on_hold', label: '保留' },
-  { key: 'resolved', label: '対応済み' },
+  { key: 'all', label: 'すべて' }, ...SUPPORT_STATUS_ORDER.map(key => ({key,label:SUPPORT_STATUS_LABELS[key]})),
 ]
 
 /*
@@ -247,7 +245,7 @@ export function formatYmdSlash(iso: string): string {
  * URL状態の友だちIDが口へ渡せる形か。
  *
  * `api.chats.get` はIDを素のまま path へ入れるため、`/ ? #`
- * 空白を含む値はここで弾く。弾いた値は口を呼ばず、別人も開かない(#673)。
+ * 空白を含む値はここで弾く。弾いた値はAPIを呼ばず、別人も開かない。
  */
 export function isSafeFriendIdForInbox(value: string): boolean {
   if (!value || value.length > 128) return false
@@ -258,7 +256,7 @@ export function isSafeFriendIdForInbox(value: string): boolean {
  * URLで会話を開けなかった理由ごとの案内文。
  *
  * どれも「別人を開かない」で揃える。理由を混ぜると、権限が無いのか
- * 選んでいるアカウントが違うのかが読み手に伝わらない(#673)。
+ * 選んでいるアカウントが違うのかが読み手に伝わらない。
  */
 export const DEEP_LINK_NOTICE = {
   /** IDの形が壊れている。口は呼ばない。 */
@@ -269,14 +267,14 @@ export const DEEP_LINK_NOTICE = {
   otherAccount: '指定の会話は、いま選んでいるLINEアカウントの相手ではありません。返信の送信元が変わって別のアカウントから送ってしまうため、開きません。上のアカウント切替で相手のアカウントに変えてから開き直してください。',
 } as const
 
-/** URLに残す保存検索IDの名前。再読込・共有で同じ条件を復元する足場(N-021)。 */
+/** URLに残す保存検索IDのクエリキー名。再読込・共有で同じ条件を復元するために使う。 */
 export const SAVED_VIEW_URL_KEY = 'savedView'
 
 /**
  * 受信箱のURLを組み立てる。
  *
  * 保存検索を選んだあとは `savedView=<id>` を channel と一緒に残す。
- * URLが条件を持たないと、再読込・共有のたびに絞り込みが消える(N-021)。
+ * URLが条件を持たないと、再読込・共有のたびに絞り込みが失われるため。
  */
 export function buildInboxUrl(channel: 'all' | 'line' | 'email', savedViewId: string | null): string {
   const query = new URLSearchParams()
@@ -287,7 +285,7 @@ export function buildInboxUrl(channel: 'all' | 'line' | 'email', savedViewId: st
 }
 
 /*
- * 下書きの保管キー(#962 F06)。同じ会話IDが別アカウントにもあり得るので、
+ * 下書きの保管キー。同じ会話IDが別アカウントにもあり得るため、
  * アカウントと会話の両方で区切る。`\u001f` はIDに出ない区切り。
  */
 export function draftKeyOf(accountId: string | null | undefined, chatId: string | null | undefined): string {

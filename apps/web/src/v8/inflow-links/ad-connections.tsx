@@ -24,11 +24,11 @@ import Notice from '@/components/shared/notice'
 import AdMappingDialog from './ad-mapping-dialog'
 
 /*
- * ★V8 広告とのつなぎ（Pencil ・`/inflow-links?tab=connections`）。
+ * ★V8 広告とのつなぎ（`/inflow-links?tab=connections`）。
  *
- * 2026-10-07 src/v8 に一から書いた（今の V8 は 13%）。頭は広告連携と同じ形。
- * 本文（間14）：返すしくみの3枚 → 数の4枚（共通の数の帯）→ 成果地点と広告に返す名前の対応（F-21）→ 注。
- * 呼ぶ口：送信記録の30日の集計（今と同じ）・対応表 `GET /api/ad-platforms/mappings`（F-21）・
+ * 頭は広告連携と同じ構成。
+ * 本文（間14）：返すしくみの3枚 → 数の4枚（共通の数の帯）→ 成果地点と広告に返す名称の対応 → 注。
+ * 呼ぶ口：送信記録の30日の集計・対応表 `GET /api/ad-platforms/mappings`・
  * 結びつける `PUT /api/ad-platforms/mappings/:pointId`（owner・admin）。BEHAVIOR.md の「広告とのつなぎ」。
  */
 
@@ -45,7 +45,7 @@ export default function AdConnectionsV8() {
   usePageTitle('広告とのつなぎ')
   usePageCrumbs([
     { label: 'ホーム', href: '/' },
-    { label: '流入と計測', href: '/inflow-links' },
+    { label: '友だち追加URL', href: '/inflow-links' },
   ])
   const role = useStaffRole()
   /* 結びつけ（PUT）は owner・admin。役割が読めるまでは出さない（押すと 403 になるため）。 */

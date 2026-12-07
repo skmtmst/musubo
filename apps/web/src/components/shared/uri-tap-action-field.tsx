@@ -10,7 +10,7 @@ import TapActionField from './tap-action-field'
 import { tapLiffIdOf, useTapActionAccount, useTapActionSources } from './use-tap-action-sources'
 import { tapActionFromSavedUri, tapActionLiffUrl, tapActionNeedsLiff, type TapActionKind } from '@/lib/tap-actions'
 
-export const URI_TAP_KINDS: readonly TapActionKind[] = ['uri', 'booking', 'form', 'booking_history', 'visit_stamp']
+export const URI_TAP_KINDS: readonly TapActionKind[] = ['uri', 'booking', 'form', 'booking_history', 'visit_stamp', 'coupon']
 
 export default function UriTapActionField({ name, url, onChange, accountId, kinds = URI_TAP_KINDS, kindLabel, uriPlaceholder, readOnly }: {
   name: string

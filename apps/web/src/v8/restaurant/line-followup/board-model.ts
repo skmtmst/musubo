@@ -25,7 +25,7 @@ export function rowContentKey(row:FollowupCardModel){return JSON.stringify([row.
 export function rowVersionKey(row:FollowupCardModel){return JSON.stringify([row.rowVersion,row.targetVersion,row.contentRevision])}
 function span(minutes:number){return minutes%1440===0?`${minutes/1440}日`:minutes%60===0?`${minutes/60}時間`:`${minutes}分`}
 export function followupTimingLabel(trigger:RestaurantFollowupTrigger,timing:RestaurantFollowupTiming){
- const origin=trigger==='anniversary_before'?'記念日':'予約'
+ const origin=trigger==='anniversary_before'?'誕生日':'予約'
  if(timing.mode==='next_day'){
   const sendAt=timing.sendAtTime?.trim()
   return sendAt?`退店の翌日 ${sendAt} に送る`:'退店の翌日に送る'
@@ -50,6 +50,6 @@ export function followupTimingError(trigger:RestaurantFollowupTrigger,timing:Res
  if(timing.mode==='time')return !reminder||!Number.isInteger(timing.offsetDays)||timing.offsetDays< -365||timing.offsetDays>(trigger==='anniversary_before'?-1:0)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(timing.sendAtTime)?'送る日と時刻を確認してください':null
  const count=timing.offsetMinutes
  if(!Number.isSafeInteger(count)||Math.abs(count)>525600)return '待つ時間は365日以内で入れてください'
- if(reminder)return count>=0||trigger==='anniversary_before'?'予約前の日と時刻を選んでください':null
+ if(reminder)return trigger==='anniversary_before'?'誕生日の何日前かと時刻を選んでください':count>=0?'予約前の日と時刻を選んでください':null
  return count<0||count>0&&count%5!==0?'待つ時間は0以上・5分単位で入れてください':null
 }

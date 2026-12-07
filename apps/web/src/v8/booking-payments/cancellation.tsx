@@ -37,7 +37,7 @@ import settings from '../booking-menus/settings.module.css'
 import styles from './cancellation.module.css'
 
 /*
- * 予約設定 › お支払いの「キャンセル料」と「デポジット（一部前払い）」（B1・絵 FcGmv／つなぐ前は i2iv4g）。
+ * 予約設定 › お支払いの「キャンセル料」と「デポジット（一部前払い）」設定画面。
  * キャンセル料の段・無断の率は gap1 の口（bookingCancellationApi・版つき）。
  * カード条件・請求方法・デポジットは版付きの実APIで読み書きする。
  * 物差しは「予約の開始の何時間前か」1 つだけ（時刻の物差しは使わない）。段の穴・重なり・100% 超は Worker が断る。

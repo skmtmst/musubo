@@ -1,0 +1,28 @@
+# actionlint 設定（v1.7.7 / v1.7.12 共通）
+#
+# GitHub Actions が受け付ける `concurrency.queue: max` を、現行の actionlint
+# （v1.7.7 および v1.7.12）の syntax-check がまだスキーマ上認識せず
+# `unexpected key "queue" for "concurrency" section.` として終了コード 1 を返す。
+#
+# 下の 4 ワークフローは直列実行とキュー保持のために `queue: max` を意図的に使っており、
+# 別の契約テストで値・組み合わせを厳密に検査している:
+# - deploy-cloudflare-production.yml: scripts/security/check_production_workflows.py
+# - deploy-cloudflare-staging.yml: scripts/deploy/staging-actions-workflow.test.ts
+# - migrate-d1.yml: scripts/security/lint-production-workflows.sh（既存と同じ理由）
+# - v8-backlog-report.yml: 積み残し Issue 更新の直列キュー保持
+#
+# そのため、この 4 ファイルの該当メッセージだけを対象限定で無視する。
+# 他のワークフローや他のエラー種別は従来どおりすべて厳格に検査する。
+paths:
+  .github/workflows/deploy-cloudflare-production.yml:
+    ignore:
+      - '^unexpected key "queue" for "concurrency" section\.'
+  .github/workflows/deploy-cloudflare-staging.yml:
+    ignore:
+      - '^unexpected key "queue" for "concurrency" section\.'
+  .github/workflows/migrate-d1.yml:
+    ignore:
+      - '^unexpected key "queue" for "concurrency" section\.'
+  .github/workflows/v8-backlog-report.yml:
+    ignore:
+      - '^unexpected key "queue" for "concurrency" section\.'

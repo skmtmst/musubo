@@ -108,7 +108,7 @@ export default function AiFeatures({ accountId, canManage, lockedReason }: { acc
   const allAlwaysOn = FEATURES.every(feature => settings?.items.find(row => row.feature === feature.id)?.alwaysOn === true)
   const Chevron = open ? ChevronDown : ChevronRight
   const cancelConsent = () => { if (!saving) { setPending(null); setAgreed(false); setError(current => current === CONSENT_UPDATED ? '' : current) } }
-  return <SaveErrorScope errors={saveErrors}><Card as="section" id="ai-features" overflow="hidden" aria-label="AI の機能">
+  return <SaveErrorScope errors={saveErrors}><Card as="section" id="ai-features" collapsed={!open} overflow="hidden" aria-label="AI の機能">
     <div className={styles.groupHead}>
       <IconButton variant="plain" size="small" aria-expanded={open} aria-label={`AI の機能を${open ? '畳む' : '開く'}`} onClick={() => setOpen(!open)}><Chevron className={styles.chevron} aria-hidden="true" /></IconButton>
       <h2 className={styles.groupTitle}>AI の機能</h2><span className={styles.spacer} />
@@ -131,7 +131,7 @@ export default function AiFeatures({ accountId, canManage, lockedReason }: { acc
     </> : null}
     {pending && settings && !stepUp ? <Dialog open title={`${FEATURES.find(row => row.id === pending.feature)?.label}をオンにする`} onCancel={cancelConsent} footer={<DialogActions><Button onClick={cancelConsent} disabled={saving}>キャンセル</Button><Button variant="primary" disabled={!agreed || saving} onClick={() => void save(pending, true)}>同意してオンにする</Button></DialogActions>}>
       {error ? <Notice tone="danger" action={error !== CONSENT_UPDATED ? <Button size="compact" onClick={() => void load()} disabled={saving}>読み直す</Button> : undefined}>{error}</Notice> : null}
-      <p>{settings.disclosure}</p><SaveErrorField names={["consent", "disclosureVersion"]}><Checkbox checked={agreed} onCheckedChange={setAgreed}>内容に同意します</Checkbox></SaveErrorField>
+      <p className="text-body">{settings.disclosure}</p><SaveErrorField names={["consent", "disclosureVersion"]}><Checkbox checked={agreed} onCheckedChange={setAgreed}>内容に同意します</Checkbox></SaveErrorField>
     </Dialog> : null}
     {stepUp ? <StepUpPrompt request={stepUp} onDone={() => setStepUp(null)} onClose={() => setStepUp(null)} /> : null}
   </Card></SaveErrorScope>

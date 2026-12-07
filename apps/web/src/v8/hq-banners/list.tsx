@@ -34,7 +34,7 @@ import { api, ApiError } from '@/lib/api'
 import { canManageRole, useStaffRole } from '@/lib/staff-role'
 import {
   SHAPE_FILTERS,
-  nextMonthResetLabel,
+  monthLimitDetail,
   type BannerImage,
   type BannerPreset,
   type BannerProject,
@@ -138,8 +138,8 @@ function BannersInner() {
   const kpis = (
     <KpiBand data-design="KPIs">
       <KpiCard presentation="band" title="プロジェクト" icon={<Folder aria-hidden="true" />} value={stats ? stats.projects.active : null} unit="件" detail={summaryLoading ? '読み込んでいます' : stats ? `アーカイブ ${stats.projects.archived}` : '—'} loading={summaryLoading} />
-      <KpiCard presentation="band" title="今月の生成" icon={<Sparkles aria-hidden="true" />} value={usage ? usage.month.used : null} unit="枚" detail={summaryLoading ? '読み込んでいます' : usage ? `今日 ${usage.today.used}枚・1日の上限 ${usage.today.limit}枚` : '—'} loading={summaryLoading} />
-      <KpiCard presentation="band" title="今月の残り" icon={<Gauge aria-hidden="true" />} value={usage ? usage.month.remaining : null} unit="枚" detail={summaryLoading ? '読み込んでいます' : usage ? `上限 ${usage.month.limit}枚・${nextMonthResetLabel()} に戻る` : '—'} loading={summaryLoading} />
+      <KpiCard presentation="band" title="今月の生成" icon={<Sparkles aria-hidden="true" />} value={usage ? usage.month.used : null} unit="枚" detail={summaryLoading ? '読み込んでいます' : usage ? `今日 ${usage.today.used}枚` : '—'} loading={summaryLoading} />
+      <KpiCard presentation="band" title="今月の残り" icon={<Gauge aria-hidden="true" />} value={usage ? usage.month.remaining : null} unit="枚" detail={summaryLoading ? '読み込んでいます' : usage ? monthLimitDetail(usage) : '—'} loading={summaryLoading} />
       <KpiCard presentation="band" title="アカウントへ配った画像" icon={<Send aria-hidden="true" />} value={stats ? stats.deliveredImages : null} unit="枚" detail={summaryLoading ? '読み込んでいます' : stats ? `${stats.deliveredAccounts}アカウント` : '—'} loading={summaryLoading} />
     </KpiBand>
   )
@@ -347,7 +347,7 @@ function ProjectsView({ head, canManage, usage, archivedCount, onCreated }: {
       />
     )
   ) : visible.length === 0 ? (
-    // R605: 検索・絞り込みの結果が0件。条件を外す口を付ける（作る口は出さない）。
+    // 検索・絞り込みの結果が0件のときは条件解除のボタンを出す（新規作成ボタンは出さない）。
     <ListState permissionScope="hq" kind="empty" emptyPreset="filtered" action={<Button onClick={() => { setQuery(''); setView('all') }}>条件を外す</Button>} />
   ) : (
     <ListPageCards>

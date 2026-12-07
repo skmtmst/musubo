@@ -336,6 +336,7 @@
   align-items: flex-end;
   justify-content: space-between;
   color: var(--color-ink-faint);
+  font-size: var(--text-micro);
   cursor: pointer;
 }
 
@@ -575,10 +576,6 @@
 }
 
 .nav[aria-busy='true'] a { color: var(--color-ink-faint); }
-:root .deliveryItem { gap: 7px; }
-:root .deliveryItem .itemLabel { flex: 0 1 auto; font-size: 13px; }
-.preparingTag { flex: none; margin-left: auto; font-size: 9px; line-height: 18px; color: #64748b; white-space: nowrap; }
-:root .desktop[data-collapsed] .preparingTag { display: none; }
 
 @media(min-width:1024px){
  :global(body:has([data-google-hours-page])) .desktop:not([data-collapsed]){width:256px;flex-basis:256px;}

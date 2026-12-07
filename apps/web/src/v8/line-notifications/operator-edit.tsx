@@ -70,7 +70,7 @@ function OperatorEditInner() {
 
   /*
    * お知らせの口はすべて owner・admin だけ。staff には閲覧のみの帯を出し、
-   * 変える操作のボタンは置かずに隠す（2026-10-06 オーナー決定）。
+   * 変える操作のボタンは置かずに隠す。
    */
   const canWrite = useFeatureAccess('lineNotifications')
 
@@ -394,7 +394,7 @@ function OperatorEditInner() {
     }
   }
 
-  /* 公開の前に  の確認の窓を出す。保存後に直した分も出すので、古い内容のまま出さない。 */
+  /* 公開前の確認ダイアログを出す。保存後の変更分も反映し、古い内容のまま出さない。 */
   const openPublishConfirm = async () => {
     if (!selectedAccountId || saving || ruleLoading || publishing) return
     const accountId = selectedAccountId
@@ -746,7 +746,7 @@ function recipientRole(recipient: OperatorRecipientPreview['items'][number], sta
 }
 
 /** 題（12px・太字）＋選ぶ欄。2つ並べるときは .pair に入れる。 */
-/** 選ぶ欄。閲覧のみ（readOnly）は選ぶ部品を置かず、選んでいる値を読み取りだけの欄で見せる（2026-10-06 オーナー決定）。 */
+/** 選ぶ欄。閲覧のみ（readOnly）は選ぶ部品を置かず、選んでいる値を読み取り専用の欄で見せる。 */
 function Field({ id, label, value, onChange, options, readOnly = false, error }: {
   id: string
   label: string

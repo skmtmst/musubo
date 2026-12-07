@@ -12,7 +12,7 @@ import { HQ_KIND_LABEL, fromApiBubble, newHqBubble, type HqBubble } from './bubb
 import { permissionDeniedMessage } from '@/components/shared/api-error-message';
 import { withPermissionFailure } from '@/components/shared/api-error-message';
 
-/** 配信対象（店の一斉配信と同じ4つ。名前は店の口と同じ：詳細条件は advanced）。 */
+/** 配信対象（店の一斉配信と同じ4種類。キー名は店APIと同じく詳細条件が advanced）。 */
 type Audience = 'all' | 'scenario' | 'tag' | 'advanced'
 
 /** 吹き出し1つ（店の一斉配信と同じく5つまで）。種類と口への形は bubbles.ts。 */
@@ -94,4 +94,58 @@ function audienceFromInput(saved: HqBroadcastInput): { audience: Audience; tagNa
   }
   return { ...empty, audience: 'all' }
 }
-export { type Audience, type Bubble, MAX_BUBBLES, newBubble, errorText, runKinds, jstIso, splitJst, assetContent, bubblesFromInput, hasUnsupportedBubbles, audienceFromInput }
+export interface NamedCandidateOption {
+  name: string
+  accounts: number
+  folderIds: string[]
+}
+
+export interface NamedCandidateFolder {
+  id: string
+  name: string
+  color?: string | null
+}
+
+/** 複数アカウントの同名候補をまとめ、各アカウントのフォルダをフォルダ名でそろえる。 */
+function groupNamedCandidates(
+  perAccountItems: Array<Array<{ name: string; folderId?: string | null }>>,
+  perAccountFolders?: Array<Array<{ id: string; name: string; color?: string | null }> | null>,
+): { options: NamedCandidateOption[]; folders: NamedCandidateFolder[] } {
+  const folderMap = new Map<string, NamedCandidateFolder>()
+  const perAccountLookup = perAccountItems.map((_, index) => {
+    const byId = new Map<string, string>()
+    for (const folder of perAccountFolders?.[index] ?? []) {
+      const folderName = folder.name.trim()
+      if (!folderName) continue
+      byId.set(folder.id, folderName)
+      const existing = folderMap.get(folderName)
+      if (!existing) folderMap.set(folderName, { id: folderName, name: folderName, color: folder.color ?? null })
+      else if (!existing.color && folder.color) existing.color = folder.color
+    }
+    return byId
+  })
+  const counts = new Map<string, { accounts: number; folders: Set<string> }>()
+  perAccountItems.forEach((items, index) => {
+    const lookup = perAccountLookup[index]
+    const seen = new Set<string>()
+    for (const item of items) {
+      const entry = counts.get(item.name) ?? { accounts: 0, folders: new Set<string>() }
+      if (!seen.has(item.name)) {
+        seen.add(item.name)
+        entry.accounts += 1
+      }
+      if (item.folderId) {
+        const folderName = lookup.get(item.folderId)
+        if (folderName) entry.folders.add(folderName)
+      }
+      counts.set(item.name, entry)
+    }
+  })
+  const options = [...counts]
+    .map(([name, entry]) => ({ name, accounts: entry.accounts, folderIds: [...entry.folders] }))
+    .sort((a, b) => b.accounts - a.accounts || a.name.localeCompare(b.name, 'ja'))
+  const folders = [...folderMap.values()].sort((a, b) => a.name.localeCompare(b.name, 'ja'))
+  return { options, folders }
+}
+
+export { type Audience, type Bubble, MAX_BUBBLES, newBubble, errorText, runKinds, jstIso, splitJst, assetContent, bubblesFromInput, hasUnsupportedBubbles, audienceFromInput, groupNamedCandidates }

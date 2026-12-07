@@ -70,7 +70,7 @@
 .radioColumn{display:flex;flex-direction:column;gap:0;}
 .editorSections h3.questionTitle,.editorSections h3.proposalTitle{font-size:var(--hours-service-title-size);}
 .editorSections h3.previewTitle{font-size:var(--hours-editor-body-size);}
-.storeCaption{margin:0;font-size:var(--hours-editor-body-size);font-weight:600;}
+.storeCaption{margin:0;font-size:var(--text-body);font-weight:600;}
 .proposalSection{display:flex;flex-direction:column;gap:var(--space-20);padding-top:var(--space-20);border-top:1px solid var(--color-hairline);}
 .proposalTitle{display:flex;align-items:center;gap:var(--space-8);}
 .proposalDate{font-size:var(--hours-editor-body-size);font-weight:600;}
@@ -84,7 +84,7 @@
 .serviceHours{font-weight:500;}
 .todayContext{font-size:var(--polish-text-body);color:var(--color-ink-secondary);}
 
-.editorIntro{margin:0;font-size:var(--hours-editor-body-size);color:var(--color-ink-secondary);}
+.editorIntro{margin:0;font-size:var(--text-body);color:var(--color-ink-secondary);}
 .specialClosed{color:var(--color-ink-secondary);font-size:var(--polish-text-body);}
 .rangeLabel{margin:0;font-size:var(--text-micro);font-weight:600;color:var(--color-ink-secondary);}
 .groupCaption{font-size:var(--text-micro);font-weight:500;}
@@ -101,9 +101,25 @@
 .calendarSummary{font-size:var(--hours-confirm-time-size);font-weight:600;}
 .dateChip{padding:var(--hours-date-chip-padding);border-radius:var(--radius-pill);background:var(--hours-date-chip-background);color:var(--color-success);}
 
-.confirmCaption{font-size:var(--hours-editor-body-size);margin:0;}
+.confirmCaption{font-size:var(--text-body);margin:0;}
 
-.importedHours { max-width: var(--tpl-guide-imported-hours-w); --tpl-guide-imported-hours-w: 640px; }
+.importedHours {
+  --tpl-guide-imported-hours-w: 640px;
+  container: imported-hours / inline-size;
+  position: relative;
+}
+.importedCard { max-width: var(--tpl-guide-imported-hours-w); }
+.importedGuideRail { display: none; }
+
+/* Leave room for the 640px card, 24px gap, and 340px guide. */
+@container imported-hours (min-width: 1004px) {
+  .importedGuideRail {
+    display: block;
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: calc(var(--tpl-guide-imported-hours-w) + var(--space-24));
+  }
+}
 
 .importedHours h2 { margin: 0; font-size: var(--hours-card-title-size); font-weight: 600; }
 .importedWeek { display: grid; gap: var(--space-8); }

@@ -8,7 +8,7 @@ describe('時期の言い方と検査', () => {
     expect(timingLabel('post_visit', 180)).toBe('退店から 3時間後')
     expect(timingLabel('review_request', 1440)).toBe('退店から 1日後')
     expect(timingLabel('waitlist_invited', 0)).toBe('空きが出たらすぐ')
-    expect(timingLabel('anniversary_before', -10080)).toBe('記念日の7日前')
+    expect(timingLabel('anniversary_before', -10080)).toBe('誕生日の7日前')
     expect(timingLabel('post_visit', null)).toBe('時期がまだありません')
   })
   it('鯖と同じ時期の規則（前なら負・後なら0以上）', () => {

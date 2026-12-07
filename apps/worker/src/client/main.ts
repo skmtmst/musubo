@@ -347,7 +347,7 @@ async function linkAndAddFlow() {
 
 export async function initRestaurantForm(): Promise<void> { await initSalonBooking('form'); }
 
-async function initSalonBooking(page: 'salon-book' | 'visit-stamps' | 'entry-coupon' | 'restaurant' | 'restaurant-menu' | 'form' = 'salon-book'): Promise<void> {
+async function initSalonBooking(page: 'salon-book' | 'visit-stamps' | 'coupons' | 'entry-coupon' | 'restaurant' | 'restaurant-menu' | 'form' = 'salon-book'): Promise<void> {
   // 既存 linkAndAddFlow と同じ初期化シーケンスを踏む:
   //   ① profile + idToken + friendFlag を並列取得
   //   ② /api/liff/link で UUID 確定 (ref/ig 含む) — booking エンドポイントが
@@ -430,6 +430,12 @@ async function initSalonBooking(page: 'salon-book' | 'visit-stamps' | 'entry-cou
     if (!await linked) { showError('クーポンを開けませんでした。時間をおいて、もう一度開いてください。'); return; }
     const { mountEntryRouteCoupon } = await import('./entry-route-coupon/main.js');
     mountEntryRouteCoupon(container, { liffId: LIFF_ID, lineUserId: profile.userId, idToken });
+    return;
+  }
+  if (page === 'coupons') {
+    if (!await linked) { showError('クーポンを開けませんでした。時間をおいて、もう一度開いてください。'); return; }
+    const { mountCoupons } = await import('./coupons/main.js');
+    mountCoupons(container, { liffId: LIFF_ID, lineUserId: profile.userId, idToken });
     return;
   }
   if (page === 'visit-stamps') {
@@ -733,6 +739,8 @@ async function openPage(): Promise<void> {
       await initSalonBooking();
     } else if (page === 'visit-stamps') {
       await initSalonBooking('visit-stamps');
+    } else if (page === 'coupons') {
+      await initSalonBooking('coupons');
     } else if (page === 'event') {
       await initEventBooking('detail');
     } else if (page === 'event-me') {

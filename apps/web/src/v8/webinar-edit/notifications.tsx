@@ -46,6 +46,7 @@ import { emptyValue } from '@/components/shared/empty-value'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import ActionList from '@/components/shared/action-list'
 import { EntityPickerField } from '@/components/shared/entity-picker'
+import { EntityKindPickerField, type EntityKind } from '@/components/shared/entity-picker-sources'
 import EntityRemoteField, { type RemoteEntityKind } from '@/components/shared/entity-remote-field'
 
 /*
@@ -85,6 +86,15 @@ const ACTION_LABEL: Record<WebinarAction['actionType'], string> = {
   resume_scenario: 'シナリオを再開する', send_message: 'メッセージを送る', send_webhook: 'Webhookを送る',
   switch_rich_menu: 'リッチメニューを変える', remove_rich_menu: 'リッチメニューを外す',
 }
+function referenceKind(type: WebinarAction['actionType']): EntityKind | undefined {
+  if (type === 'add_tag' || type === 'remove_tag') return 'tag'
+  if (type === 'start_scenario' || type === 'stop_scenario' || type === 'resume_scenario') return 'scenario'
+  if (type === 'send_message') return 'template'
+  if (type === 'send_webhook') return 'webhook'
+  if (type === 'switch_rich_menu') return 'rich_menu'
+  return undefined
+}
+
 function referenceKey(type: WebinarAction['actionType']): string | null {
   if (type === 'add_tag' || type === 'remove_tag') return 'tagId'
   if (type === 'start_scenario' || type === 'stop_scenario' || type === 'resume_scenario') return 'scenarioId'
@@ -421,13 +431,16 @@ export default function NotificationsPane({ ctx, chrome, onDirtyChange, register
                   const type = id as WebinarAction['actionType']
                   const key = referenceKey(type)
                   return { id, label, disabled: Boolean(key && !actionResources), disabledReason: resourcesError ? '候補を読み直してください' : '候補を読み込んでいます', make: () =>({ trigger:trigger.key, actionType: type, config: { } }), picker: key ? {
-                    title: `${label}対象を選ぶ`, items: webinarActionItems(type, actionResources), apply: (action, ids) => ({ ...action, config: { [key]: ids[0] } }),
+                    title: `${label}対象を選ぶ`, kind: referenceKind(type), accountId: webinar.accountId, items: webinarActionItems(type, actionResources), apply: (action, ids) => ({ ...action, config: { [key]: ids[0] } }),
                   } : undefined }
                 })}
                 renderEditor={(action, update) => {
                   const key = referenceKey(action.actionType)
-                  return key ? <EntityPickerField label="操作の対象" noun="対象" items={webinarActionItems(action.actionType, actionResources)} value={String(action.config[key] ?? '')} onChange={id => update({ ...action, config: { ...action.config, [key]: id } })}
-                      /> : <p>ほかに決めることはありません</p>
+                  const entityKind = referenceKind(action.actionType)
+                  return key ? entityKind
+                    ? <EntityKindPickerField kind={entityKind} label="操作の対象" accountId={webinar.accountId} options={webinarActionItems(action.actionType, actionResources)} value={String(action.config[key] ?? '')} onChange={id => update({ ...action, config: { ...action.config, [key]: id } })} />
+                    : <EntityPickerField label="操作の対象" noun="対象" items={webinarActionItems(action.actionType, actionResources)} value={String(action.config[key] ?? '')} onChange={id => update({ ...action, config: { ...action.config, [key]: id } })} />
+                    : <p className="text-body">ほかに決めることはありません</p>
                 }} />}
                     </div>
                   )}
@@ -446,7 +459,7 @@ export default function NotificationsPane({ ctx, chrome, onDirtyChange, register
 
       <ConfirmDialog open={testOpen} title="通知をテスト送信しますか？" description="アカウント設定で登録したテスト受信者へ、実際のLINEメッセージを送ります。申込者全員には届きません。" confirmLabel="テストを送る" confirmDisabled={!testRecipients.preview || testRecipients.preview.count === 0} busy={testing} onCancel={() => { if (!testing) setTestOpen(false) }} error={testResult || undefined} onSuccess={() => setTestOpen(false)} onConfirm={() => runTest()}>
         <OperationTargetSummary accounts={[{ id: webinar.accountId ?? '' }]} />
-        <p>{testRecipients.preview ? `テスト受信者 ${testRecipients.preview.count} 人：${testRecipients.preview.recipients.map(person => person.displayName || '名前未設定').join('、')}` : testRecipients.error ? 'テスト受信者を確認できません。設定を確かめて開き直してください。' : 'テスト受信者を確認しています。'}</p>
+        <p className="text-body">{testRecipients.preview ? `テスト受信者 ${testRecipients.preview.count} 人：${testRecipients.preview.recipients.map(person => person.displayName || '名前未設定').join('、')}` : testRecipients.error ? 'テスト受信者を確認できません。設定を確かめて開き直してください。' : 'テスト受信者を確認しています。'}</p>
         <p className={form.cardNote}>{dirty ? '保存していない設定を保存してから送ります。' : ''}{`対象：「${webinar.title}」の入っている通知。本文は設定済みのものを送ります。`}</p>
       </ConfirmDialog>
     </CreatePage></SaveErrorScope>
