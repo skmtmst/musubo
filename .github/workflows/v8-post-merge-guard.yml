@@ -60,11 +60,13 @@ jobs:
         pnpm --filter @line-harness/update-engine build
         pnpm --filter web build
         cp -a apps/web/out /tmp/detail-out
+        python3 .github/scripts/screen-builds.py record --variant detail --base-sha unused
     - name: Build the admin against the visual-qa mock API
       run: |
         pnpm --filter @line-harness/update-engine build
         pnpm --filter web build
         cp -a apps/web/out /tmp/head-out
+        python3 .github/scripts/screen-builds.py record --variant head --base-sha unused
     - name: Pack the unchanged behavior builds
       if: steps.scope.outputs.run == 'true' || steps.scope.outputs.targeted == 'true'
       run: python3 .github/scripts/package-behavior-builds.py pack
@@ -222,111 +224,216 @@ jobs:
 
   v8-screen-guard:
     name: V8 screen guard post-merge (${{ matrix.shard }})
-    if: github.event_name == 'workflow_dispatch' || vars.V8_HEAVY_GUARD_MODE == 'post-merge'
+    needs:
+    - v8-screen-prepare
+    - v8-screen-workers
+    if: always() && (github.event_name == 'workflow_dispatch' || vars.V8_HEAVY_GUARD_MODE == 'post-merge')
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [inventory, defects, comparison, general]
+        shard:
+        - inventory
+        - defects
+        - comparison
+        - general
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        fetch-depth: 0
+    - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: 22.23.4
+        cache: pnpm
+    - run: pnpm install --frozen-lockfile
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        pattern: v8-screen-worker-*-${{ github.run_attempt }}
+        path: /tmp/screen-results
+    - name: Require complete screen evidence
+      env:
+        NEEDS_JSON: ${{ toJSON(needs) }}
+        KIND: ${{ matrix.shard }}
+        BASE_SHA: ${{ needs.v8-screen-prepare.outputs.base_sha }}
+      run: python3 .github/scripts/screen-receipt.py --aggregate
+  v8-screen-prepare:
+    name: Prepare verified V8 screen builds
+    needs:
+    - v8-behavior-prepare
+    if: github.event_name == 'workflow_dispatch' || vars.V8_HEAVY_GUARD_MODE == 'post-merge'
+    runs-on: ubuntu-latest
     env:
       NEXT_PUBLIC_API_URL: http://127.0.0.1:8788
       NEXT_PUBLIC_RESTAURANT_TEST_ENABLED: 'true'
       NEXT_PUBLIC_GOOGLE_BUSINESS_ENABLED: 'true'
       V8_SPEED_ENFORCEMENT: ${{ vars.V8_SPEED_ENFORCEMENT }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          fetch-depth: 0
-      - name: Select comparison baseline on mainline
-        id: scope
-        env:
-          BEFORE_SHA: ${{ github.event.before }}
-        run: |
-          if [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
-            base_sha="$BEFORE_SHA"
-          else
-            base_sha=$(git rev-parse HEAD~1)
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        fetch-depth: 0
+    - name: Select comparison baseline on mainline
+      id: scope
+      env:
+        BEFORE_SHA: ${{ github.event.before }}
+      run: |
+        if [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
+          base_sha="$BEFORE_SHA"
+        else
+          base_sha=$(git rev-parse HEAD~1)
+        fi
+        echo "base_sha=$base_sha" >> "$GITHUB_OUTPUT"
+        echo "run=true" >> "$GITHUB_OUTPUT"
+        echo "compare=true" >> "$GITHUB_OUTPUT"
+    - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: 22.23.4
+        cache: pnpm
+    - run: pnpm install --frozen-lockfile
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        name: ${{ needs.v8-behavior-prepare.outputs.artifact }}
+        path: /tmp
+    - name: Restore head builds without delaying behavior shards
+      env:
+        HEAD_SHA: ${{ needs.v8-behavior-prepare.outputs.checkout_sha }}
+        BASE_SHA: ${{ steps.scope.outputs.base_sha }}
+      run: |-
+        python3 .github/scripts/package-behavior-builds.py unpack --expected-sha "$HEAD_SHA"
+        python3 .github/scripts/screen-builds.py validate --heads-only --base-sha "$BASE_SHA"
+    - name: Build the base admin against the same mock API
+      env:
+        BASE_SHA: ${{ steps.scope.outputs.base_sha }}
+      run: |-
+        git worktree add /tmp/base "$BASE_SHA"
+        cd /tmp/base
+        pnpm install --frozen-lockfile
+        pnpm --filter @line-harness/update-engine build
+        pnpm --filter web build
+
+        cd "$GITHUB_WORKSPACE"
+        python3 .github/scripts/screen-builds.py record --variant base --base-sha "$BASE_SHA"
+        python3 .github/scripts/screen-builds.py pack --base-sha "$BASE_SHA"
+    - name: Share verified V8 screen builds
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      with:
+        name: v8-post-merge-screen-builds-${{ github.run_attempt }}
+        path: /tmp/v8-screen-builds.tar
+        retention-days: 1
+        compression-level: 0
+    outputs:
+      base_sha: ${{ steps.scope.outputs.base_sha }}
+  v8-screen-workers:
+    name: V8 screen guard post-merge (${{ matrix.kind }} part ${{ matrix.part }})
+    if: github.event_name == 'workflow_dispatch' || vars.V8_HEAVY_GUARD_MODE == 'post-merge'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - kind: inventory
+          part: 0
+        - kind: inventory
+          part: 1
+        - kind: inventory
+          part: 2
+        - kind: inventory
+          part: 3
+        - kind: comparison
+          part: 0
+        - kind: comparison
+          part: 1
+        - kind: general
+          part: 0
+        - kind: defects
+          part: 0
+    env:
+      NEXT_PUBLIC_API_URL: http://127.0.0.1:8788
+      NEXT_PUBLIC_RESTAURANT_TEST_ENABLED: 'true'
+      NEXT_PUBLIC_GOOGLE_BUSINESS_ENABLED: 'true'
+      V8_SPEED_ENFORCEMENT: ${{ vars.V8_SPEED_ENFORCEMENT }}
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        fetch-depth: 0
+    - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: 22.23.4
+        cache: pnpm
+    - run: pnpm install --frozen-lockfile
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        name: v8-post-merge-screen-builds-${{ github.run_attempt }}
+        path: /tmp
+    - name: Verify and restore shared screen builds
+      env:
+        BASE_SHA: ${{ needs.v8-screen-prepare.outputs.base_sha }}
+      run: python3 .github/scripts/screen-builds.py unpack --base-sha "$BASE_SHA"
+    - name: Install Chromium for the V8 screen guard
+      run: pnpm exec playwright install --with-deps chromium
+    - name: Start the mock API and serve the built admin
+      run: |
+        node scripts/visual-qa/mock-api.mjs > /tmp/mock-api.log 2>&1 &
+        node apps/web/scripts/v8-guard/serve-out.mjs /tmp/head-out 4310 > /tmp/serve-head.log 2>&1 &
+        node apps/web/scripts/v8-guard/serve-out.mjs /tmp/base/apps/web/out 4311 > /tmp/serve-base.log 2>&1 &
+        ready=false
+        for i in $(seq 1 30); do
+          if curl -sf http://127.0.0.1:4310/friends > /dev/null \
+            && curl -sf 'http://127.0.0.1:8788/api/friends?account_id=visual-qa-account' > /dev/null \
+            && curl -sf http://127.0.0.1:4311/friends > /dev/null; then
+            ready=true
+            break
           fi
-          echo "base_sha=$base_sha" >> "$GITHUB_OUTPUT"
-          echo "run=true" >> "$GITHUB_OUTPUT"
-          echo "compare=true" >> "$GITHUB_OUTPUT"
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: '22.23.4'
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - name: Build the right-panel fixtures with the conversation AI entry
-        env:
-          NEXT_PUBLIC_CONVERSATION_AI_ENABLED: 'true'
-        run: |
-          pnpm --filter @line-harness/update-engine build
-          pnpm --filter web build
-          cp -a apps/web/out /tmp/detail-out
-      - name: Build the mainline admin against the visual-qa mock API
-        run: |
-          pnpm --filter @line-harness/update-engine build
-          pnpm --filter web build
-          cp -a apps/web/out /tmp/head-out
-      - name: Build the base admin against the same mock API
-        env:
-          BASE_SHA: ${{ steps.scope.outputs.base_sha }}
-        run: |
-          git worktree add /tmp/base "$BASE_SHA"
-          cd /tmp/base
-          pnpm install --frozen-lockfile
-          pnpm --filter @line-harness/update-engine build
-          pnpm --filter web build
-      - name: Install Chromium for the V8 screen guard
-        run: pnpm exec playwright install --with-deps chromium
-      - name: Start the mock API and serve the built admin
-        run: |
-          node scripts/visual-qa/mock-api.mjs > /tmp/mock-api.log 2>&1 &
-          node apps/web/scripts/v8-guard/serve-out.mjs /tmp/head-out 4310 > /tmp/serve-head.log 2>&1 &
-          node apps/web/scripts/v8-guard/serve-out.mjs /tmp/base/apps/web/out 4311 > /tmp/serve-base.log 2>&1 &
-          ready=false
-          for i in $(seq 1 30); do
-            if curl -sf http://127.0.0.1:4310/friends > /dev/null \
-              && curl -sf 'http://127.0.0.1:8788/api/friends?account_id=visual-qa-account' > /dev/null \
-              && curl -sf http://127.0.0.1:4311/friends > /dev/null; then
-              ready=true
-              break
-            fi
-            sleep 1
-          done
-          if [ "$ready" != "true" ]; then
-            cat /tmp/mock-api.log /tmp/serve-head.log
-            echo "::error::速度・画面検査のサーバーが起動しませんでした"
-            exit 1
-          fi
-      - name: No V8 layout breaks at 1152, 1440 and 1920
-        if: matrix.shard == 'general'
-        run: node apps/web/scripts/v8-guard/layout-overflow.mjs http://127.0.0.1:4310 /tmp/v8-guard/layout.json
-      - name: Broken fixtures must fail the V8 layout guard
-        if: matrix.shard == 'defects'
-        env:
-          V8_GUARD_BASE: http://127.0.0.1:4310
-          V8_GUARD_DETAIL_OUT: /tmp/detail-out
-        run: |
-          node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/action-row-narrow.test.mjs apps/web/scripts/v8-guard/table-column-alignment.test.mjs apps/web/scripts/v8-guard/bar-chart-layout.test.mjs apps/web/scripts/v8-guard/record-columns.test.mjs apps/web/scripts/v8-guard/layout-overflow.test.mjs apps/web/scripts/v8-guard/scenarios-list-layout.test.mjs apps/web/scripts/v8-guard/salon-filters-row.test.mjs apps/web/scripts/v8-guard/ui-layout-alignment.test.mjs
-          node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/heading-band.test.mjs
-      - name: No new V8 layout or owner-rule defects
-        if: matrix.shard == 'comparison'
-        run: node apps/web/scripts/v8-guard/layout-defects.mjs http://127.0.0.1:4310 /tmp/v8-guard/defects.json --compare-url 'http://127.0.0.1:4311'
-      - name: Store comparison delta labels stay inside their values
-        if: matrix.shard == 'general'
-        run: node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/store-compare-layout.test.mjs
-      - name: Inventory edge insets, folder dots and page actions on all admin screens
-        if: matrix.shard == 'inventory'
-        run: node apps/web/scripts/v8-guard/presentation-audit.mjs http://127.0.0.1:4310 /tmp/v8-guard/presentation --compare-url 'http://127.0.0.1:4311'
-      - name: Upload V8 post-merge screen guard results
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: v8-post-merge-screen-guard-${{ matrix.shard }}
-          path: |
-            /tmp/v8-guard/
-            /tmp/mock-api.log
-            /tmp/serve-head.log
-            /tmp/serve-base.log
-          retention-days: 7
+          sleep 1
+        done
+        if [ "$ready" != "true" ]; then
+          cat /tmp/mock-api.log /tmp/serve-head.log
+          echo "::error::速度・画面検査のサーバーが起動しませんでした"
+          exit 1
+        fi
+    - name: No V8 layout breaks at 1152, 1440 and 1920
+      if: matrix.kind == 'general'
+      run: node apps/web/scripts/v8-guard/layout-overflow.mjs http://127.0.0.1:4310 /tmp/v8-guard/layout.json
+    - name: Broken fixtures must fail the V8 layout guard
+      if: matrix.kind == 'defects'
+      env:
+        V8_GUARD_BASE: http://127.0.0.1:4310
+        V8_GUARD_DETAIL_OUT: /tmp/detail-out
+      run: |
+        node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/action-row-narrow.test.mjs apps/web/scripts/v8-guard/table-column-alignment.test.mjs apps/web/scripts/v8-guard/bar-chart-layout.test.mjs apps/web/scripts/v8-guard/record-columns.test.mjs apps/web/scripts/v8-guard/layout-overflow.test.mjs apps/web/scripts/v8-guard/scenarios-list-layout.test.mjs apps/web/scripts/v8-guard/salon-filters-row.test.mjs apps/web/scripts/v8-guard/ui-layout-alignment.test.mjs
+        node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/heading-band.test.mjs
+    - name: Store comparison delta labels stay inside their values
+      if: matrix.kind == 'general'
+      run: node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/store-compare-layout.test.mjs
+    - name: ${{ matrix.kind == 'inventory' && 'Inventory edge insets, folder dots and page actions on all admin screens' || 'No new V8 layout or owner-rule defects' }}
+      if: matrix.kind == 'inventory' || matrix.kind == 'comparison'
+      env:
+        KIND: ${{ matrix.kind }}
+        PART: ${{ matrix.part }}
+        BASE_SHA: ${{ needs.v8-screen-prepare.outputs.base_sha }}
+      run: python3 .github/scripts/screen-shards.py run --kind "$KIND" --shard "$PART" --base "$BASE_SHA" --head "$(git rev-parse HEAD)" --directory
+        /tmp/v8-screen-shards
+    - name: Record screen worker conclusion
+      if: always()
+      env:
+        JOB_STATUS: ${{ job.status }}
+        KIND: ${{ matrix.kind }}
+        PART: ${{ matrix.part }}
+        BASE_SHA: ${{ needs.v8-screen-prepare.outputs.base_sha }}
+      run: python3 .github/scripts/screen-receipt.py
+    - name: Upload V8 post-merge screen guard results
+      if: always()
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      with:
+        name: v8-screen-worker-${{ matrix.kind }}-${{ matrix.part }}-${{ github.run_attempt }}
+        path: |
+          /tmp/v8-guard/
+          /tmp/mock-api.log
+          /tmp/serve-head.log
+          /tmp/serve-base.log
+          /tmp/v8-screen-shards/
+        retention-days: 7
+    needs:
+    - v8-screen-prepare
