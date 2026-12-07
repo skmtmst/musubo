@@ -249,7 +249,7 @@ describe('飲食3・承認した共通版と予約ごとの送り方',()=>{
 it('組5: 記念日の7日前の行は停止で作られ、承認済みの固定版だけを年に1回送る',async()=>{
  const row=t.raw.prepare("SELECT step_id,offset_minutes,enabled FROM rt_store_followup_step_bindings WHERE trigger='anniversary_before'").get() as {step_id:string;offset_minutes:number;enabled:number};
  expect(row).toMatchObject({offset_minutes:-10080,enabled:0});
- t.raw.prepare("INSERT INTO friend_field_values(friend_id,field_id,value) VALUES('f','fixed-anniversary','2000-10-18')").run();
+ t.raw.prepare("INSERT INTO friend_field_values(friend_id,field_id,value) VALUES('f','fixed-birthday','2000-10-18')").run();
  t.raw.exec("UPDATE rt_store_followup_step_bindings SET enabled=1 WHERE trigger='anniversary_before'");
  // 18時 JSTには10時の送信予定が到達済みで、既存の24時間の再試行期間内になる。
  expect(await processScenarioSourceJobs(env,sender)).toBe(0);
@@ -259,14 +259,23 @@ it('組5: 記念日の7日前の行は停止で作られ、承認済みの固定
  const jobs=t.raw.prepare("SELECT * FROM scenario_source_jobs WHERE source_kind='restaurant_anniversary'").all();expect(jobs).toHaveLength(1);
 });
 
+it('誕生日前のご案内は生年月日の欄だけを見る。記念日だけ登録した人には送らない',async()=>{
+ t.raw.prepare("INSERT INTO friend_field_values(friend_id,field_id,value) VALUES('f','fixed-anniversary','2000-10-18')").run();
+ t.raw.exec("UPDATE rt_store_followup_step_bindings SET enabled=1 WHERE trigger='anniversary_before'");
+ await activate();
+ expect(await processScenarioSourceJobs(env,sender)).toBe(0);
+ expect(t.raw.prepare("SELECT * FROM scenario_source_jobs WHERE source_kind='restaurant_anniversary'").all()).toHaveLength(0);
+ expect(sender).not.toHaveBeenCalled();
+});
+
 it('組5: 予約した記念日が変わった場合は送信直前に再確認して古い案内を止める',async()=>{
- t.raw.exec("UPDATE rt_store_followup_step_bindings SET enabled=1 WHERE trigger='anniversary_before';INSERT INTO friend_field_values(friend_id,field_id,value) VALUES('f','fixed-anniversary','2000-10-18')");
+ t.raw.exec("UPDATE rt_store_followup_step_bindings SET enabled=1 WHERE trigger='anniversary_before';INSERT INTO friend_field_values(friend_id,field_id,value) VALUES('f','fixed-birthday','2000-10-18')");
  await activate();
  const {scheduleRestaurantAnniversaries,restaurantAnniversaryState}=await import('./restaurant-anniversary-followup.js');
  await scheduleRestaurantAnniversaries(t.db);
  const job=t.raw.prepare("SELECT * FROM scenario_source_jobs WHERE source_kind='restaurant_anniversary'").get() as import('../features/scenarios/scenario-source-jobs.js').ScenarioSourceJob;
  expect(await restaurantAnniversaryState(t.db,job)).not.toBeNull();
- t.raw.exec("UPDATE friend_field_values SET value='2000-11-18' WHERE friend_id='f' AND field_id='fixed-anniversary'");
+ t.raw.exec("UPDATE friend_field_values SET value='2000-11-18' WHERE friend_id='f' AND field_id='fixed-birthday'");
  expect(await restaurantAnniversaryState(t.db,job)).toBeNull();expect(await processScenarioSourceJobs(env,sender)).toBe(0);
  expect(t.raw.prepare('SELECT status FROM scenario_source_jobs WHERE id=?').get(job.id)).toEqual({status:'cancelled'});
 });

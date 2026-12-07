@@ -17,6 +17,7 @@ test('読込失敗は残高0と区別し、同じ顧客の再試行を呼ぶ', (
 test('店でマイルを使っていないときは取得失敗にせず、再試行も残高も出さない', () => {
   render(<CustomerInfoMileage state={{ kind: 'disabled' }} onRetry={() => undefined} />)
   expect(screen.getByText('マイルは使っていません')).toBeTruthy()
+  expect(screen.getByText('マイルは使っていません').hasAttribute('data-empty-value')).toBe(true)
   expect(screen.queryByText('マイルを読み込めませんでした')).toBeNull()
   expect(screen.queryByRole('button', { name: '再試行する' })).toBeNull()
   expect(screen.queryByText('0')).toBeNull()

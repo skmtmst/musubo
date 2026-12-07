@@ -10,16 +10,13 @@
 .fieldMeta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-micro, var(--text-caption)); color: var(--color-ink-secondary); }
 .fieldPlaceholder { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-caption); color: var(--color-placeholder); }
 
-/* 窓の下の文字リンク（作る画面へ）。 */
-.createLink { display: inline-flex; align-items: center; gap: var(--tpl-picker-tiny-gap); min-width: 0; white-space: nowrap; font-size: var(--text-caption); color: var(--color-ink-secondary); text-decoration: none; }
-.createLink:hover { color: var(--color-action); text-decoration: underline; }
-.createLink:focus-visible, .textButton:focus-visible { outline: var(--tpl-bcpick-focus) solid var(--color-focus-ring); outline-offset: var(--tpl-bcpick-focus); border-radius: var(--radius-control); }
+.textButton:focus-visible { outline: var(--tpl-bcpick-focus) solid var(--color-focus-ring); outline-offset: var(--tpl-bcpick-focus); border-radius: var(--radius-control); }
 .note { margin: 0; font-size: var(--text-caption); color: var(--color-warning); }
 
 /* まとめて選ぶ一覧。 */
-.embedded { flex: none; height: var(--tpl-picker-embed-h); }
+.embedded { flex: none; width: 100%; min-width: 0; height: var(--tpl-picker-embed-h); }
 .multiList { gap: var(--tpl-picker-gap); padding: var(--tpl-picker-list-pad); }
-.multiRows { display: flex; flex-direction: column; gap: var(--tpl-picker-row-gap); min-height: 0; overflow-y: auto; }
+.multiRows { display: flex; flex-direction: column; gap: var(--tpl-picker-row-gap); min-height: 0; overflow-y: auto; font-size: var(--text-body); }
 /* S2Vgi（正の形）：行は薄い枠の箱、選んだ行は緑の地と緑の枠。 */
 .multiRow { display: flex; flex: none; align-items: center; gap: var(--tpl-picker-gap); min-height: var(--tpl-picker-row-h); padding: var(--tpl-picker-row-pad); border-radius: var(--radius-control); box-shadow: var(--tpl-bd-ring); }
 .multiRow[data-selected] { background: var(--polish-selection-bg); box-shadow: var(--tpl-bd-ring); }
@@ -92,7 +89,7 @@
 .tpNote { color: var(--color-ink-faint); font-size: var(--text-caption); }
 .tpError { width: 100%; padding: var(--tpl-inbox-tp-band-pad); color: var(--color-danger); font-size: var(--text-caption); }
 .tpList .tpError { padding: 0; }
-.tpCards { display: flex; flex-direction: column; gap: var(--tpl-inbox-composer-gap); }
+.tpCards { display: flex; flex-direction: column; gap: var(--tpl-inbox-composer-gap); font-size: var(--text-body); }
 .tpCard {
   display: flex;
   align-items: center;
@@ -265,6 +262,24 @@ html:root .cardRadio:focus-visible { outline: var(--focus-ring); outline-offset:
 
 /* 同じ操作の段では、部品の小型指定より共通の高さを優先する。 */
 html:root :is([data-toolbar-row], [data-control-row]) .field { height: var(--control-h); min-height: var(--control-h); }
+
+/* 複数選択でチップが並んでいる時は、開くボタンをチップに重ねず右側の空き領域へ置く。 */
+html:root .field[data-choice-field][data-multiple] > [data-choice-selection] {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  pointer-events: auto;
+}
+html:root .field[data-choice-field][data-multiple] > .fieldTrigger {
+  position: static;
+  inset: auto;
+  order: 2;
+  flex: 1 0 var(--space-24);
+  width: auto;
+  min-width: var(--space-24);
+  height: 100%;
+  margin-inline-end: calc(-1 * (var(--polish-space-field) + var(--polish-icon-control) + var(--tpl-toolbar-gap)));
+}
 
 /* 権限で使えない入口は、触れても色を変えず押せないカーソルを保つ。 */
 :root .field:has(.fieldTrigger[data-permission-locked]):hover {

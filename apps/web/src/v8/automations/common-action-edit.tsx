@@ -43,7 +43,7 @@ function EditCommonActionInner() {
   const [baseline, setBaseline] = useState<string | null>(null)
   const dirty = baseline !== null && JSON.stringify({ name, description, actions }) !== baseline
   const [draftVersionId, setDraftVersionId] = useState('')
-  /* 監査 R473: 読み取り時の改訂番号。保存時に照合し、先行保存があれば409で止まる。 */
+  /* 読み取り時の改訂番号。保存時に照合し、先行保存があれば409で止める。 */
   const [draftRevision, setDraftRevision] = useState(1)
   const [saveConflict, setSaveConflict] = useState(false)
   const [resources, setResources] = useState<CommonActionResources>(EMPTY_RESOURCES)
@@ -64,8 +64,7 @@ function EditCommonActionInner() {
   }, [selectedAccountId, id])
 
   useEffect(() => {
-    // U096: 対象が無いURLでは取りに行かない。無いまま叩くと
-    // 「API error: 404」のような技術の言葉がそのまま画面に出る。
+    // 対象IDが無いURLではAPIを叩かない（404の技術エラーが画面に出るのを防ぐため）。
     if (!id) {
       setLoading(false)
       return
@@ -76,7 +75,7 @@ function EditCommonActionInner() {
     }
     let cancelled = false
     setLoading(true)
-    /* 監査 R584: 再読込を始めたら古い取得失敗文を消す。残ると復旧が分からない。 */
+    /* 再読込の開始時に古い取得失敗メッセージをクリアし、復旧状態が分かるようにする。 */
     setError('')
     setLoadFailure(null)
     Promise.all([
@@ -88,8 +87,8 @@ function EditCommonActionInner() {
       const detail = detailResponse.data
       const draft = detail.versions.find((version) => version.id === detail.currentDraftVersionId)
       /*
-       * 監査 R583: 下書きなしは通信の失敗ではない。再読込では直らないので
-       * 通信障害の1枚にせず、版の画面で新版を作る案内にする。
+       * 下書き不在は通信失敗ではなく再読込では解決しないため、
+       * 通信障害表示にせず版の画面で新版を作る案内へ切り替える。
        */
       if (!draft) {
         setError('編集中の下書きがありません。公開済みの版はそのままです。')
@@ -103,13 +102,13 @@ function EditCommonActionInner() {
       setDraftVersionId(draft.id)
       setDraftRevision(draft.draftRevision ?? 1)
       setSaveConflict(false)
-      /* 監査 R584: 復旧後は古い取得失敗文を残さない。編集欄の下に出し直さない。 */
+      /* 復旧後は古い取得失敗メッセージを残さない。 */
       setError('')
       setResources(resourceResponse.data)
     }).catch((caught) => {
       /*
-        U096: 生の `API error: 404` を主文にしない。消えた・権限が無い・
-        通信の失敗を言い分け、直し方を文に入れる。
+        生の HTTP ステータス文字列を主文にせず、存在しない・権限がない・
+        通信失敗を切り分けて対処方法を案内する。
       */
       if (cancelled) return
       if (caught instanceof ApiError && caught.status === 404) {
@@ -158,7 +157,7 @@ function EditCommonActionInner() {
       if (!current()) return
       saveErrors.capture(caught)
       setError(describeApiFailure(caught, '保存'))
-      // 監査 R473: 先行保存との競合は入力を保持したまま、読み直しへ導く。
+      // 先行保存との競合時は入力内容を保持したまま再読み込みへ導く。
       if (isSaveConflict(caught)) setSaveConflict(true)
     } finally {
       if (current()) setSaving(false)
@@ -170,7 +169,7 @@ function EditCommonActionInner() {
     setActions((current) => current.map((step) => step.id === branchId ? updateBranchStep(step, patch) : step))
   }
 
-  // U096: 対象未指定を専用の案内にする。取得に行かず、一覧へ戻す。
+  // 対象未指定は API を呼ばず専用の案内を出して一覧へ戻す。
   if (!id) {
     return (
       <TargetMissing
@@ -183,8 +182,7 @@ function EditCommonActionInner() {
     )
   }
   /*
-    U096: アカウント未選択と「対象が無い」を分ける。未選択のまま描くと
-    空っぽの編集画面が出て、何が足りないか分からない。
+    アカウント未選択と「対象が無い」を切り分ける（未選択のまま空の編集画面を出さないため）。
   */
   if (!accountLoading && !selectedAccountId) return (
     <ListState kind="empty" title="共通アクションを編集するLINEアカウントを選んでください"
@@ -224,8 +222,8 @@ function EditCommonActionInner() {
     )
   }
   /*
-   * 監査 R583: 下書きなしは通信障害ではない。再読込の口ではなく、
-   * ★管理画面 TargetMissing で版の画面（前の版から新版を作る入口）へ戻す。
+   * 下書き不在は通信障害ではないため再読込ボタンではなく、
+   * 版の画面（前の版から新版を作る入口）へ戻す案内を表示する。
    */
   if (error && !draftVersionId && loadFailure === 'no-draft') {
     return (

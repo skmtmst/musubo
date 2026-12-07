@@ -775,15 +775,15 @@ export default function ActionEditor({
   const actionChoices: ActionChoice<{ kind: (typeof ACTION_KINDS)[number]; config: unknown }>[] = ACTION_KINDS
     .filter(kind => kind.type !== 'common_var' && (!kind.feature || actionFeatureVisibility.enabled(kind.feature)))
     .map(kind => {
-      const target = kind.type === 'tag' ? { items: tags, key: 'tagIds', title: 'タグ', multiple: true }
-        : kind.type === 'support_mark' ? { items: marks, key: 'markId', title: '対応マーク' }
-        : kind.type === 'friend_field' ? { items: fields, key: 'fieldId', title: '友だち情報欄' }
-        : kind.type === 'scenario' ? { items: scenarioOpts, key: 'scenarioId', title: 'シナリオ' }
-        : kind.type === 'send_template' ? { items: templates, key: 'templateId', title: 'テンプレート' }
-        : kind.type === 'reminder' ? { items: reminders, key: 'reminderId', title: 'リマインダ' }
-        : kind.type === 'event_booking' ? { items: events, key: 'eventId', title: 'イベント' } : null
+      const target = kind.type === 'tag' ? { items: tags, key: 'tagIds', title: 'タグ', kind: 'tag' as EntityKind, multiple: true }
+        : kind.type === 'support_mark' ? { items: marks, key: 'markId', title: '対応マーク', kind: undefined }
+        : kind.type === 'friend_field' ? { items: fields, key: 'fieldId', title: '友だち情報欄', kind: undefined }
+        : kind.type === 'scenario' ? { items: scenarioOpts, key: 'scenarioId', title: 'シナリオ', kind: 'scenario' as EntityKind }
+        : kind.type === 'send_template' ? { items: templates, key: 'templateId', title: 'テンプレート', kind: 'template' as EntityKind }
+        : kind.type === 'reminder' ? { items: reminders, key: 'reminderId', title: 'リマインダ', kind: 'reminder' as EntityKind }
+        : kind.type === 'event_booking' ? { items: events, key: 'eventId', title: 'イベント', kind: 'event' as EntityKind } : null
       return { id: kind.type, label: kind.label, icon: kind.icon, make: () => ({ kind, config: kind.make() }),
-        picker: target ? { title: `${target.title}を選ぶ`, items: target.items, multiple: target.multiple,
+        picker: target ? { title: `${target.title}を選ぶ`, kind: target.kind, accountId: selectedAccountId, items: target.items, multiple: target.multiple,
           apply: (item, ids) => ({ ...item, config: { ...(item.config as object), [target.key]: target.multiple ? ids : ids[0] } }) } : undefined }
     })
   const reorder = useReorder({ items: actions, idOf: action => action.id, onReorder: ({ ids }) => {
@@ -817,7 +817,7 @@ export default function ActionEditor({
           <CloseButton onClick={closeWhenSaved} />
         </div>
 
-        {pendingCount > 0 && <p role="status">保存しています…</p>}
+        {pendingCount > 0 && <p role="status" className="text-body">保存しています…</p>}
         {error && <Button onClick={() => { const retry = retryRef.current; setError(''); if (retry) void enqueue(retry, true); else setReload(value => value + 1) }}>もう一度試す</Button>}
         {editing ? (
           <div className="flex-1 px-6 pb-5 pt-0">

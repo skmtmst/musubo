@@ -60,7 +60,7 @@ export default function BroadcastMessagePreview({
             </p>
           ) : item.type === 'flex' ? <LinePreviewFlex content={item.text} /> : item.location ? (
             <div className="rounded-card bg-canvas p-3 text-sm shadow-card">
-              <p className="flex items-center gap-1 font-bold text-ink">
+              <p className="text-sm flex items-center gap-1 font-bold text-ink">
                 <MapPin size={16} aria-hidden />
                 {item.location.title}
               </p>

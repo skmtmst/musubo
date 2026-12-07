@@ -22,7 +22,7 @@ import PageSizeSelect from '@/components/shared/page-size-select'
 import { pastPeriod } from '@/components/shared/period-picker'
 import Select from '@/components/shared/select'
 import { DataTable, SortTh, TableHeadRow, Td, Th, Tr, type SortDirection } from '@/components/shared/table'
-import Toggle from '@/components/shared/toggle'
+import { ToggleField } from '@/components/shared/toggle'
 import TruncatedText from '@/components/shared/truncated-text'
 import { useAccount } from '@/contexts/account-context'
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
@@ -315,12 +315,7 @@ export default function StoreComparisonList() {
 }
 
 function DiffOnlyToggle({ checked, onChange }: { checked: boolean; onChange: (next: boolean) => void }) {
-  return (
-    <span className={styles.diffToggle}>
-      <Toggle size="toolbar" checked={checked} label="違いだけ表示" onChange={onChange} />
-      <span aria-hidden="true">違いだけ表示</span>
-    </span>
-  )
+  return <ToggleField size="toolbar" checked={checked} onChange={onChange}>違いだけ表示</ToggleField>
 }
 
 /** 店の名前の下の「7 項目中 5 つが違う」。集計前・比べられる数が無い店には出さない（「差が無い」と読ませない）。 */

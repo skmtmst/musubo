@@ -63,7 +63,7 @@ it('画像の上の面か右の一覧で選んだ面だけ、下で動きを決�
   expect(within(screen.getByRole('list', { name: '面の一覧' })).getAllByRole('button')[0].textContent).toContain('https://nen.example/autumn')
 })
 
-it.each(['shop', 'hq'] as const)('%sでもテキストの追加処理を開き、加点を入力して面を替えても保つ', scope => {
+it.each(['shop', 'hq'] as const)('%sでもテキストの追加処理を開け、スコア欄は出さずタグ欄を出す', scope => {
   const host: TemplateEditHost | undefined = scope === 'hq' ? {
     description: '', folders: [], folder: '', onFolderChange: vi.fn(),
     busy: false, onSave: vi.fn(), onCancel: vi.fn(),
@@ -71,9 +71,7 @@ it.each(['shop', 'hq'] as const)('%sでもテキストの追加処理を開き�
   render(<TemplateRichEditor visual host={host} />)
   fireEvent.click(screen.getByRole('button', { name: '面 B「下」を選択する' }))
   fireEvent.click(screen.getByRole('button', { name: '押されたときにあわせて行うことを足す' }))
-  const score = screen.getByRole('spinbutton', { name: /面 B.*の足すスコア/ }) as HTMLInputElement
-  fireEvent.change(score, { target: { value: '10' } })
-  fireEvent.click(screen.getByRole('button', { name: '面 A「上」を選択する' }))
-  fireEvent.click(screen.getByRole('button', { name: '面 B「下」を選択する' }))
-  expect((screen.getByRole('spinbutton', { name: /面 B.*の足すスコア/ }) as HTMLInputElement).value).toBe('10')
+  expect(screen.queryByRole('spinbutton', { name: /スコア/ })).toBeNull()
+  expect(screen.queryByText('スコアを足す')).toBeNull()
+  expect(screen.getByText('タグを付ける')).toBeTruthy()
 })

@@ -131,7 +131,7 @@ export function BroadcastScheduleStep({ limitToQuota, setLimitToQuota, recipient
             <div className={styles.quotaTrack}><div style={{ width: quota?.monthlyLimit ? `${Math.min(100, ((quota.monthlyUsed ?? 0) + quota.planned) / quota.monthlyLimit * 100)}%` : '0%' }} /></div>
             <p>{quota?.monthlyUsed == null || quota.monthlyLimit == null ? '送信枠は配信前チェックで確認します' : `使った ${formatNumber(quota.monthlyUsed)} + 今回 ${formatNumber(quota.planned)} / 上限 ${formatNumber(quota.monthlyLimit)}通`}</p>
             {quota?.state === 'unavailable' && <Notice tone="warn">{quota.reason ?? 'LINEから送信枠を確認できませんでした。'}{' '}<TextLink inline href={selectedAccountId ? `/accounts/detail?id=${encodeURIComponent(selectedAccountId)}` : '/accounts'}>LINEの接続設定を見る</TextLink>{' '}<Button variant="text" onClick={onRetryQuota}>もう一度確認する</Button></Notice>}
-            {quotaInsufficient && <p className="text-danger">送信枠が不足しています。配信する人数を減らしてください</p>}
+            {quotaInsufficient && <p className="text-caption text-danger">送信枠が不足しています。配信する人数を減らしてください</p>}
           </div>
           <SaveErrorField names={["deliveryLimit","messageOptions"]}>
             <section className="mt-4 space-y-3">
@@ -152,7 +152,7 @@ export function BroadcastScheduleStep({ limitToQuota, setLimitToQuota, recipient
                   if (base) base.setDate(base.getDate() + offset)
                   const ymd = base ? formatDay(base) : '日付未設定'
                   const concurrent = offset === 0 ? concurrentBroadcasts : []
-                  return <div key={offset} className={`rounded-control border p-3 text-xs ${offset === 0 ? 'border-accent bg-accent-soft' : 'border-hairline'}`}><p className="font-semibold text-ink">{ymd}{offset === 0 ? ' 今回' : ''}</p>{concurrent.length ? concurrent.map((item) => <p key={item.id} className="mt-2 truncate text-ink-secondary" title={item.title}>{formatScheduleTime(item.scheduledAt)}　{item.title}</p>) : <p className="mt-2 text-ink-faint">予定なし</p>}</div>
+                  return <div key={offset} className={`rounded-control border p-3 text-xs ${offset === 0 ? 'border-accent bg-accent-soft' : 'border-hairline'}`}><p className="text-xs font-semibold text-ink">{ymd}{offset === 0 ? ' 今回' : ''}</p>{concurrent.length ? concurrent.map((item) => <p key={item.id} className="mt-2 truncate text-xs text-ink-secondary" title={item.title}>{formatScheduleTime(item.scheduledAt)}　{item.title}</p>) : <p className="mt-2 text-xs text-ink-faint">予定なし</p>}</div>
                 })}
               </div>
               {concurrentBroadcasts.length > 0 && <Notice tone="warn">同じ時刻の前後1時間に別の配信があります。対象が重なる場合は、間隔を空けてください。</Notice>}

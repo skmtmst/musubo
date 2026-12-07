@@ -28,8 +28,6 @@ export interface BillingPlan {
   fallbackMonthlyYen: number;
   /** 仮の年額（税込）。月あたりは年額を12で割って切り捨てる。 */
   fallbackYearlyYen: number;
-  /** バナー生成の月間枚数。 */
-  monthlyImages: number;
   /** 配信の月間通数（features の「配信 月 N通」と同じ値。運営ダッシュボードの使用量に使う）。 */
   monthlyMessages: number;
   /** 登録メディアの容量（バイト）。features の「登録メディア NGB」と同じ値。 */
@@ -50,11 +48,10 @@ export const BILLING_PLANS: BillingPlan[] = [
     description: '1店舗で始める',
     fallbackMonthlyYen: 9800,
     fallbackYearlyYen: 99000,
-    monthlyImages: 50,
     monthlyMessages: 5_000,
     mediaBytes: 5 * 1024 ** 3,
     maxStaff: 3,
-    features: ['LINE公式アカウント 1', '権限者 3人', '配信 月 5,000通', 'バナー生成 月 50枚', '登録メディア 5GB'],
+    features: ['LINE公式アカウント 1', '権限者 3人', '配信 月 5,000通', 'バナー生成 1アカウント 月 30枚', '登録メディア 5GB'],
     cta: 'checkout',
   },
   {
@@ -63,11 +60,10 @@ export const BILLING_PLANS: BillingPlan[] = [
     description: '複数店舗をまとめて運用',
     fallbackMonthlyYen: 29800,
     fallbackYearlyYen: 303000,
-    monthlyImages: 150,
     monthlyMessages: 30_000,
     mediaBytes: 30 * 1024 ** 3,
     maxStaff: 10,
-    features: ['LINE公式アカウント 5', '権限者 10人', '配信 月 30,000通', 'バナー生成 月 150枚', '登録メディア 30GB', '統括ひな形の配布'],
+    features: ['LINE公式アカウント 5', '権限者 10人', '配信 月 30,000通', 'バナー生成 1アカウント 月 30枚', '登録メディア 30GB', '統括ひな形の配布'],
     recommended: true,
     cta: 'checkout',
   },
@@ -77,17 +73,19 @@ export const BILLING_PLANS: BillingPlan[] = [
     description: '本部主導で大きく回す',
     fallbackMonthlyYen: 59800,
     fallbackYearlyYen: 609000,
-    monthlyImages: 500,
     monthlyMessages: 100_000,
     mediaBytes: 200 * 1024 ** 3,
     maxStaff: null,
-    features: ['LINE公式アカウント 無制限', '権限者 無制限', '配信 月 100,000通', 'バナー生成 月 500枚', '登録メディア 200GB', '優先サポート・API'],
+    features: ['LINE公式アカウント 無制限', '権限者 無制限', '配信 月 100,000通', 'バナー生成 1アカウント 月 30枚', '登録メディア 200GB', '優先サポート・API'],
     cta: 'checkout',
   },
 ];
 
 export const TRIAL_DAYS = 30;
-export const TRIAL_MONTHLY_IMAGES = 20;
+/** トライアル中のバナー生成の月間枚数。LINEアカウント数に関係なく統括全体で数える。 */
+export const TRIAL_MONTHLY_IMAGES = 10;
+/** 契約中のバナー生成の月間枚数（LINEアカウント1個ぶん）。統括の上限は banner-monthly-limit で出す。 */
+export const BANNER_IMAGES_PER_LINE_ACCOUNT = 30;
 /** トライアル終了・解約後にデータを残す日数（画面の案内に使う）。 */
 export const DATA_RETENTION_DAYS = 90;
 /** 課金対象外（運営）のときの生成上限の既定。`BANNER_MONTHLY_IMAGES` で上書きできる。 */
@@ -127,14 +125,21 @@ export function priceIdForPlan(
 
 export type EntitlementState = 'exempt' | 'trialing' | 'active' | 'past_due' | 'payment_suspended' | 'trial_expired' | 'canceled';
 
+export type ImageLimitBasis = 'exempt' | 'trial' | 'accounts';
+
 export interface Entitlements {
   state: EntitlementState;
   /** 配信（一斉配信・シナリオ・リマインダ・自動応答）ができるか。 */
   canSend: boolean;
   /** バナー生成ができるか。 */
   canGenerate: boolean;
-  /** バナー生成の月間枚数。 */
+  /**
+   * バナー生成の月間枚数。`imageLimitBasis` が 'accounts' のときはLINEアカウント1個ぶんで、
+   * 統括の上限は `resolveBannerMonthlyLimit` がアカウント数を掛けて出す。
+   */
   monthlyImages: number;
+  /** 月間枚数の決め方。運営用・トライアル中は統括全体の固定値、契約中はLINEアカウント数に比例する。 */
+  imageLimitBasis: ImageLimitBasis;
   /** 止まっているときの理由。運用者に出す文。 */
   blockedReason: string | null;
   /** トライアルの残り日数（トライアル中だけ）。 */
@@ -147,6 +152,20 @@ function parseDate(value: string | null): Date | null {
   const normalized = value.replace(' ', 'T');
   const date = new Date(/(?:Z|[+-]\d{2}:?\d{2})$/.test(normalized) ? normalized : `${normalized}+09:00`);
   return Number.isNaN(date.getTime()) ? null : date;
+}
+
+/** 課金状態ごとのバナー生成の枚数と決め方。止まっているときは 0 枚。 */
+function imageAllowance(
+  state: EntitlementState,
+  exemptImages: number,
+  blocked = false,
+): Pick<Entitlements, 'monthlyImages' | 'imageLimitBasis'> {
+  const imageLimitBasis: ImageLimitBasis = state === 'exempt' ? 'exempt'
+    : state === 'trialing' || state === 'trial_expired' ? 'trial' : 'accounts';
+  if (blocked) return { monthlyImages: 0, imageLimitBasis };
+  const monthlyImages = imageLimitBasis === 'exempt' ? exemptImages
+    : imageLimitBasis === 'trial' ? TRIAL_MONTHLY_IMAGES : BANNER_IMAGES_PER_LINE_ACCOUNT;
+  return { monthlyImages, imageLimitBasis };
 }
 
 /**
@@ -165,11 +184,11 @@ export function resolveEntitlements(
   const now = options.now ?? new Date();
   const exemptImages = options.exemptMonthlyImages ?? EXEMPT_MONTHLY_IMAGES;
   const plan = findPlan(billing?.plan_key);
-  const allowed = (state: EntitlementState, monthlyImages: number, trialDaysLeft: number | null = null): Entitlements => ({
+  const allowed = (state: EntitlementState, trialDaysLeft: number | null = null): Entitlements => ({
     state,
     canSend: true,
     canGenerate: true,
-    monthlyImages,
+    ...imageAllowance(state, exemptImages),
     blockedReason: null,
     trialDaysLeft,
     plan,
@@ -178,17 +197,17 @@ export function resolveEntitlements(
     state,
     canSend: false,
     canGenerate: false,
-    monthlyImages: 0,
+    ...imageAllowance(state, exemptImages, true),
     blockedReason: reason,
     trialDaysLeft: null,
     plan,
   });
 
-  if (!billing || billing.plan_status === 'exempt') return allowed('exempt', exemptImages);
-  if (billing.plan_status === 'active') return allowed('active', plan?.monthlyImages ?? exemptImages);
+  if (!billing || billing.plan_status === 'exempt') return allowed('exempt');
+  if (billing.plan_status === 'active') return allowed('active');
   if (billing.plan_status === 'past_due') return options.paymentSuspended
     ? blocked('payment_suspended', '未払いのお支払いから7日が経過したため、配信とバナー生成を一時停止しています。請求画面からお支払いを完了すると再開します')
-    : allowed('past_due', plan?.monthlyImages ?? exemptImages);
+    : allowed('past_due');
   if (billing.plan_status === 'canceled') {
     return blocked('canceled', '契約が終了しているため、配信とバナー生成は止まっています。課金プランからプランを選ぶと再開します');
   }
@@ -196,7 +215,7 @@ export function resolveEntitlements(
   const ends = parseDate(billing.trial_ends_at);
   if (ends && ends.getTime() > now.getTime()) {
     const daysLeft = Math.max(Math.ceil((ends.getTime() - now.getTime()) / (24 * 60 * 60 * 1000)), 0);
-    return allowed('trialing', TRIAL_MONTHLY_IMAGES, daysLeft);
+    return allowed('trialing', daysLeft);
   }
   return blocked('trial_expired', '無料トライアルが終了したため、配信とバナー生成は止まっています。課金プランからプランを選ぶと再開します');
 }
@@ -213,7 +232,7 @@ export async function resolveTenantEntitlements(
     if (musubo) return resolveMusuboEntitlements(db, musubo, options);
     // マーカーと新契約行が不整合なら旧exemptへ落として無料利用を許さない。
     return {
-      state: 'trial_expired', canSend: false, canGenerate: false, monthlyImages: 0,
+      state: 'trial_expired', canSend: false, canGenerate: false, monthlyImages: 0, imageLimitBasis: 'trial',
       blockedReason: '請求の状態を確認できません。運営にお問い合わせください',
       trialDaysLeft: null, plan: null,
     };
@@ -231,13 +250,13 @@ export async function resolveTenantEntitlements(
 async function resolveMusuboEntitlements(db: D1Database, billing: MusuboTenantBillingRecord,
   options: { exemptMonthlyImages?: number; now?: Date }): Promise<Entitlements> {
   const now = options.now ?? new Date();
+  const exemptImages = options.exemptMonthlyImages ?? EXEMPT_MONTHLY_IMAGES;
   const blocked = (state: EntitlementState, reason: string): Entitlements => ({
-    state, canSend: false, canGenerate: false, monthlyImages: 0,
+    state, canSend: false, canGenerate: false, ...imageAllowance(state, exemptImages, true),
     blockedReason: reason, trialDaysLeft: null, plan: null,
   });
   const allowed = (state: EntitlementState, trialDaysLeft: number | null = null): Entitlements => ({
-    state, canSend: true, canGenerate: true,
-    monthlyImages: options.exemptMonthlyImages ?? EXEMPT_MONTHLY_IMAGES,
+    state, canSend: true, canGenerate: true, ...imageAllowance(state, exemptImages),
     blockedReason: null, trialDaysLeft, plan: null,
   });
   if (billing.status === 'awaiting_first_line') {

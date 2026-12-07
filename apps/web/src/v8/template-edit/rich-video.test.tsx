@@ -95,7 +95,7 @@ describe('リッチビデオ編集',()=>{
   expect(mocks.create).not.toHaveBeenCalled();expect(mocks.update).not.toHaveBeenCalled();expect(mocks.disarm).not.toHaveBeenCalled()
   fireEvent.click(screen.getByRole('button',{name:'キャンセル',exact:true}));expect(mocks.guarded).toHaveBeenCalledWith(cancel)
  })
- it('読み直した値を表示し、ボタンを外して通知文を更新して保存する',async()=>{
+ it('再取得した値を表示し、ボタンをオフにして通知文を更新して保存する',async()=>{
   render(<Editor id="r"/>);await screen.findByDisplayValue('新しい動画です');
   fireEvent.click(screen.getByRole('switch',{name:'見終わったあとのボタンを出す'}));
   expect(screen.queryByLabelText('リンク先URL')).toBeNull();
@@ -116,15 +116,16 @@ describe('リッチビデオ編集',()=>{
   mocks.get.mockRejectedValue(new Error('failed'));const {unmount}=render(<Editor id="r"/>);await screen.findByRole('alert');expect((screen.getByRole('button',{name:'保存する'}) as HTMLButtonElement).disabled).toBe(true);unmount();
   mocks.account='b';mocks.get.mockResolvedValue({success:true,data:{id:'r',accountId:'a',name:'動画',messageType:'imagemap',messageContent:JSON.stringify(stored())}});render(<Editor id="r"/>);await screen.findByDisplayValue('新しい動画です');expect((screen.getByRole('button',{name:'保存する'}) as HTMLButtonElement).disabled).toBe(true);
  });
- it('必須が空なら主保存を止め、入力に応じて不足理由を切り替える',async()=>{
+ it('必須が空なら主保存を止め、入力に応じて不足理由を属性で切り替える',async()=>{
   render(<Editor/>);
   const save=screen.getByRole('button',{name:'保存する'}) as HTMLButtonElement;
   expect(save.disabled).toBe(true);
-  expect(screen.getByText('テンプレート名を入力してください。')).toBeTruthy();
+  expect(save.getAttribute('aria-description')).toBe('テンプレート名を入力してください。');
+  expect(screen.queryByText('テンプレート名を入力してください。')).toBeNull();
   fireEvent.click(save);expect(mocks.create).not.toHaveBeenCalled();
   fireEvent.change(screen.getByLabelText('テンプレート名'),{target:{value:'動画'}});
-  expect(save.disabled).toBe(true);expect(screen.getByText('動画を選んでください。')).toBeTruthy();
-  expect(screen.queryByText('テンプレート名を入力してください。')).toBeNull();
+  expect(save.disabled).toBe(true);expect(save.getAttribute('aria-description')).toBe('動画を選んでください。');
+  expect(screen.queryByText('動画を選んでください。')).toBeNull();
   expect(screen.queryByRole('alert')).toBeNull();
  });
  it('値のあるURLの形式誤りは保存時にその欄へ知らせる',async()=>{

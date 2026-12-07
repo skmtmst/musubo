@@ -1,14 +1,26 @@
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it } from 'vitest'
-import BroadcastPhone from './phone'
+import MessagePhonePreview from '@/components/shared/message-phone-preview'
 
 const buttons = [{ label: '予約する', type: 'url' as const, value: 'https://example.com' }]
 it.each([
   ['image', JSON.stringify({ originalContentUrl: 'https://example.com/photo.png' })],
   ['carousel', JSON.stringify([{ title: '店の案内', text: '本文', actions: [{ label: '詳細' }] }])],
 ])('%s の後に別のボタンメッセージを出す', (messageType, messageContent) => {
-  const html = renderToStaticMarkup(<BroadcastPhone accountName="お店" time="10:00" broadcast={{ messageType, messageContent, messageOptions: { buttons } }} />)
+  const html = renderToStaticMarkup(
+    <MessagePhonePreview
+      messageType={messageType}
+      messageContent={messageContent}
+      buttons={buttons}
+      accountName="お店"
+      caption={null}
+      time="10:00"
+      compact={false}
+      title={null}
+      emptyText="テキストを入力すると表示されます"
+    />,
+  )
   expect(html).toContain('予約する')
   expect(html).toContain('お店')
   expect(html).toContain('10:00')
@@ -16,7 +28,19 @@ it.each([
 })
 
 it('テキストとボタンを送る場合も送信元と時刻を表示する', () => {
-  const html = renderToStaticMarkup(<BroadcastPhone accountName="お店" time="10:00" broadcast={{ messageType: 'text', messageContent: 'こんにちは', messageOptions: { buttons } }} />)
+  const html = renderToStaticMarkup(
+    <MessagePhonePreview
+      messageType="text"
+      messageContent="こんにちは"
+      buttons={buttons}
+      accountName="お店"
+      caption={null}
+      time="10:00"
+      compact={false}
+      title={null}
+      emptyText="テキストを入力すると表示されます"
+    />,
+  )
   expect(html).toContain('こんにちは')
   expect(html).toContain('お店')
   expect(html.match(/10:00/g)).toHaveLength(2)

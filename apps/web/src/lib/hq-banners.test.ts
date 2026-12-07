@@ -10,6 +10,7 @@ import {
   imageMatchesQuery,
   inputFromGeneration,
   isBannerCropPosition,
+  monthLimitDetail,
   parseJstDateTime,
   presetKeysForShape,
   relativeUpdated,
@@ -35,7 +36,7 @@ const presets: BannerPreset[] = [
 
 const usage: BannerUsage = {
   month: { used: 42, limit: 150, remaining: 108 },
-  today: { used: 8, limit: 30, remaining: 22 },
+  today: { used: 8 },
   paused: false,
   pausedReason: null,
 }
@@ -158,13 +159,20 @@ describe('下の帯に出す書き出す大きさ（★BG-B `GcuH5`）', () => {
 describe('利用量の見せかた', () => {
   it('残りが足りないときは API と同じ言い方で断る', () => {
     expect(usageRefusal(usage, 2)).toBeNull()
-    expect(usageRefusal({ ...usage, today: { used: 29, limit: 30, remaining: 1 } }, 2)).toContain('今日の生成上限')
+    expect(usageRefusal({ ...usage, today: { used: 500 } }, 2)).toBeNull()
     expect(usageRefusal({ ...usage, month: { used: 150, limit: 150, remaining: 0 } }, 1)).toContain('今月の生成上限')
     expect(usageRefusal({ ...usage, paused: true, pausedReason: '失敗が続いたため一時停止しています' }, 1)).toContain('失敗が続いた')
   })
 
+  it('今月の残りの下の文は、上限の決め方に合わせて数えたアカウント数かトライアル中を添える', () => {
+    const month = { used: 0, limit: 90, remaining: 90 }
+    expect(monthLimitDetail({ ...usage, month: { ...month, basis: 'accounts', accountCount: 3 } })).toMatch(/^上限 90枚（3アカウント）・\d+\/1 に戻る$/)
+    expect(monthLimitDetail({ ...usage, month: { used: 0, limit: 10, remaining: 10, basis: 'trial', accountCount: null } })).toMatch(/^上限 10枚（トライアル中）・\d+\/1 に戻る$/)
+    expect(monthLimitDetail({ ...usage, month: { used: 0, limit: 150, remaining: 150, basis: 'exempt', accountCount: null } })).toMatch(/^上限 150枚・\d+\/1 に戻る$/)
+  })
+
   it('下部追従バーの文と、残りの割合', () => {
-    expect(usageStatusText(usage, 2)).toBe('今月の残り 108枚・今日の残り 22枚。この生成で 2枚使います')
+    expect(usageStatusText(usage, 2)).toBe('今月の残り 108枚。この生成で 2枚使います')
     expect(usageStatusText(null, 2)).toContain('確認して')
     expect(remainingPercent(usage)).toBe(72)
     expect(remainingPercent(null)).toBeNull()

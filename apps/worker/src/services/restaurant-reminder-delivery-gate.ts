@@ -2,6 +2,7 @@ import { nextAnniversary, toJstParts, reservationInstant } from '@line-crm/share
 import type { V6WriteGuard } from '@line-crm/db';
 import { readFollowupEngineGate, type FollowupApprovalScope, type FollowupEngineGate } from './restaurant-followup-engine-approval.js';
 import { readRestaurantBookingContext, type RestaurantBookingContext } from './restaurant-booking-context.js';
+import { FOLLOWUP_DATE_FIELD_IDS_SQL } from './restaurant-followup-date-field.js';
 
 export type RestaurantReminderDeliveryGate = { allowed:false; reason:string } | {
   allowed:true; approval:Extract<FollowupEngineGate,{allowed:true}>;
@@ -54,7 +55,7 @@ export async function readRestaurantReminderDeliveryGate(db:D1Database,enrollmen
     const field=await db.prepare(`SELECT r.trigger_field_id,v.value,r.leap_year_policy FROM reminders r
       JOIN friend_field_values v ON v.field_id=r.trigger_field_id AND v.friend_id=?
       WHERE r.id=? AND r.trigger_type='friend_field' AND r.repeat_yearly=1
-      AND r.trigger_field_id=(SELECT field_id FROM friend_fixed_fields WHERE fixed_key='anniversary')`)
+      AND r.trigger_field_id IN (${FOLLOWUP_DATE_FIELD_IDS_SQL})`)
       .bind(row.friend_id,row.reminder_id).first<{trigger_field_id:string;value:string;leap_year_policy:'feb28'|'mar1'|'skip'}>();
     const baseline=new Date(row.target_date);
     if(!field||!Number.isFinite(baseline.getTime())||nextAnniversary(field.value,baseline,field.leap_year_policy)!==toJstParts(baseline).date)

@@ -79,7 +79,7 @@ const parseDomains = (text: string) => text.split(/[\s,]+/).map((d) => d.trim())
 export default function SiteScriptV8() {
   const saveErrors = useSaveFormErrors()
   usePageTitle('サイトスクリプト')
-  usePageCrumbs([{ label: 'ホーム', href: '/' }, { label: '流入と計測', href: '/inflow-links' }])
+  usePageCrumbs([{ label: 'ホーム', href: '/' }, { label: '友だち追加URL', href: '/inflow-links' }])
   const role = useStaffRole()
   const readonly = !canManageRole(role)
   const { selectedAccountId } = useAccount()
@@ -556,7 +556,7 @@ export default function SiteScriptV8() {
                   <Link href="/conversions" className={styles.goLink}>→ コンバージョン</Link>
                   <Link href="/analytics" className={styles.goLink}>→ 分析</Link>
                   <Link href="/friends" className={styles.goLink}>→ 友だち</Link>
-                  <Link href="/inflow-links" className={styles.goLink}>→ 流入と計測</Link>
+                  <Link href="/inflow-links" className={styles.goLink}>→ 友だち追加URL</Link>
                 </nav>
               </Card>
             </div>

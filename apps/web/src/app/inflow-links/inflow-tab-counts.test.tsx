@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /*
- * #980: 流入と計測のタブ件数が、一覧と同じ集計に連動することを
+ * #980: 友だち追加URLのタブ件数が、一覧と同じ集計に連動することを
  * 本物のReactで動かして見る。
  *
  * 以前は「流入経路 24」「広告連携 3」「広告とのつなぎ 5」が設計の写しの
@@ -102,7 +102,7 @@ async function settle() {
   })
 }
 
-describe('#980 流入と計測のタブ件数は一覧の集計に連動する', () => {
+describe('#980 友だち追加URLのタブ件数は一覧の集計に連動する', () => {
   beforeEach(() => {
     currentParams = ''
     handler = baseHandler([])

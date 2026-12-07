@@ -119,11 +119,11 @@ test('HQT-07: 統括からのメニューは担当が決まるまで受付開始
  f.raw.prepare('INSERT INTO staff_menus(staff_id,menu_id,is_offered) VALUES(?,?,1)').run('staff',menu.id);
  const enabled=await enable();expect(enabled.status).toBe(200);expect(f.raw.prepare('SELECT is_active FROM menus WHERE id=?').get(menu.id)).toEqual({is_active:1});expect(fetch).not.toHaveBeenCalled();
 });
-test.each(['booking_menu','mileage_reward'] as const)('HQT-18: %s の配布前確認は30分有効',async type=>{
+test.each([['booking_menu',30],['mileage_reward',15]] as const)('HQT-18: %s の配布前確認は%d分有効',async(type,minutes)=>{
  const id=await create(type),before=Date.now();
  const result=await call<Preflight & {expiresAt:string}>(`/${id}/preflight`,'POST',{accountIds:['a']});
  const after=Date.now(),expires=Date.parse(result.body.data.expiresAt);
- expect(result.status).toBe(200);expect(expires).toBeGreaterThanOrEqual(before+30*60_000);expect(expires).toBeLessThanOrEqual(after+30*60_000);
+ expect(result.status).toBe(200);expect(expires).toBeGreaterThanOrEqual(before+minutes*60_000);expect(expires).toBeLessThanOrEqual(after+minutes*60_000);
 });
 
 test('HQT-09: 配られたクーポン景品はコードがなければ公開できない',async()=>{

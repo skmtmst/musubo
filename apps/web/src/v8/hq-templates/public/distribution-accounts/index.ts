@@ -2,3 +2,4 @@
 export { accountsInFolder } from '../../distribution-accounts'
 export { distributionFolderRows } from '../../distribution-accounts'
 export { useDistributionFolders } from '../../distribution-accounts'
+export { DistributionFolderPanel } from '../../distribution-accounts'

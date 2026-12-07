@@ -123,7 +123,7 @@ export default function FieldEditor({
   onCreateFolder?: FolderSelectCreate
   /** 同名・同じ差し込み名の確認に使う既存の項目（IDEA-04）。 */
   siblings: FriendField[]
-  /** 既存項目を読めていない間の保存は送らない（R514）。 */
+  /** 既存項目を読めていない間の保存は送らない。 */
   siblingsReady: boolean
   saving: boolean
   error?: string
@@ -131,14 +131,14 @@ export default function FieldEditor({
   notices?: ReactNode
   backHref: string
   onCancel: () => void
-  /** 作成は第2引数に冪等キーが入る（R515）。編集では使わない。 */
+  /** 作成は第2引数に冪等キーが入る。編集では使わない。 */
   onDraftChange?: (values: FieldEditorValues) => void
   onSubmit: (values: FieldEditorValues, requestKey: string) => void
 }) {
   usePageTitle(host?.title ?? (mode === 'create' ? '項目を作る' : '項目を編集'))
   usePageCrumbs([{ label: 'ホーム', href: '/' }, { label: 'タグ', href: host ? '/hq/friend-attributes?tab=fields' : '/tags?tab=fields', onSelect: host ? () => requestUnsavedAction(onCancel) : undefined }])
 
-  /* 編集では保存済みの既定値を選択肢名へ戻して持つ（R139・R182）。 */
+  /* 編集では保存済みの既定値を選択肢名へ戻して持つ。 */
   const stored = field ? storedDefaultLabels(field) : { single: '', multi: [] }
   const [name, setName] = useState(field?.name ?? '')
   const [fieldKey, setFieldKey] = useState(host && field ? field.fieldKey : '')
@@ -194,7 +194,7 @@ export default function FieldEditor({
   const folderDraftGuard = useRef<FolderDraftGuard | null>(null)
   const [folderCreating, setFolderCreating] = useState(false)
 
-  /* 入力を変えたら次の作成は別の要求として新しいキーにする（R515）。 */
+  /* 入力を変えたら次の作成は別の要求として新しいキーにする。 */
   const idempotencyKeyRef = useRef<string>(crypto.randomUUID())
   useEffect(() => {
     idempotencyKeyRef.current = crypto.randomUUID()
@@ -230,7 +230,7 @@ export default function FieldEditor({
   const selectType = (next: FriendFieldType) => {
     if (typeLocked) return
     setType(next)
-    /* 種類を変えたら既定値は捨てる（見えない古い値が 422 で弾かれる。ATTR-07・R139）。 */
+    /* 種類を変えたら既定値は捨てる（見えない古い値が 422 で弾かれるのを防ぐため）。 */
     setDefaultValue('')
     setDefaultOptions([])
   }
@@ -242,7 +242,7 @@ export default function FieldEditor({
     if (mode === 'create' && keyRequirement.check(fieldKey)) return failField('key', keyRequirement.check(fieldKey)!)
     if (NEEDS_OPTIONS.has(effectiveType) && optionList.length === 0) return failField('options', '選択肢を1つ以上入力してください')
     if (ecIsMaster && ecPathRequirement.check(ecFieldPath)) return failField('ec', ecPathRequirement.check(ecFieldPath)!)
-    /* 選択肢から外れた既定値は送る前に止める（R139）。 */
+    /* 選択肢から外れた既定値は送る前に止める。 */
     if (effectiveType === 'multi_select') {
       const missing = defaultOptions.filter((item) => !optionList.includes(item))
       if (missing.length > 0) return failField('default', `既定値の「${missing[0]}」は選択肢にありません。選択肢か既定値を直してください`)
@@ -474,7 +474,6 @@ export default function FieldEditor({
                   checked={effectiveType === item}
                   disabled={typeLocked}
                   icon={<Icon aria-hidden="true" />}
-                  contentPlacement="below-indicator"
                   title={FIELD_TYPE_WORDS[item]}
                   ariaLabel={FIELD_TYPE_WORDS[item]}
                   note={TYPE_HINTS[item]}

@@ -14,7 +14,10 @@ vi.mock('next/navigation', () => ({
 }))
 vi.mock('@/lib/api', async () => ({
   ApiError: (await import('@/lib/api/transport/errors')).ApiError,
-  api: { musuboLineAddition: calls },
+  api: {
+    musuboLineAddition: calls,
+    lineAccounts: { get: async () => ({ success: true, data: { displayName: '追加する店舗' } }) },
+  },
 }))
 vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: vi.fn(), usePageCrumbs: vi.fn() }))
 vi.mock('@/components/step-up-prompt', () => ({
@@ -30,6 +33,7 @@ const pending: MusuboLineAdditionPending = {
 }
 const paid: MusuboLineAdditionPending = { ...pending, status: 'paid', activationPending: true, paymentUrl: null }
 const activated: MusuboLineAdditionPending = { ...pending, status: 'activated', paymentUrl: null }
+const resumedRegistration = '/accounts/new?resume=line-one&addition=1'
 const quote: MusuboLineAdditionState = {
   activeLineCount: 1,
   price: {
@@ -66,29 +70,32 @@ describe('決済後に同じLINEの登録を再開', () => {
     calls.reconcile.mockResolvedValue({ success: true, data: activated })
     await render()
     expect(calls.get).toHaveBeenCalledWith({ accountId: 'line-one' })
-    expect(host.textContent).toContain('LINE追加のお支払いが未完了です')
-    expect(link('Stripeでお支払いを確認')?.getAttribute('href')).toBe(pending.paymentUrl)
+    expect(host.textContent).toContain('お支払い待ち')
+    expect(host.textContent).toContain('追加する店舗')
+    expect(link('お支払いへ進む')?.getAttribute('href')).toBe(pending.paymentUrl)
+    expect(link('お支払いへ進む')?.target).toBe('_blank')
     expect(link('LINE登録を続ける')).toBeUndefined()
-    await act(async () => { button('決済状況を更新')!.click() })
+    await act(async () => { button('状態を再確認')!.click() })
     expect(calls.reconcile).toHaveBeenCalledExactlyOnceWith({ additionId: 'addition-one' })
     expect(calls.accept).not.toHaveBeenCalled()
     expect(host.textContent).toContain('追加したLINEを利用できます')
-    expect(link('LINE登録を続ける')?.getAttribute('href')).toBe('/accounts/new?resume=line-one')
-    expect(link('Stripeでお支払いを確認')).toBeUndefined()
+    expect(link('LINE登録を続ける')?.getAttribute('href')).toBe(resumedRegistration)
+    expect(nav.replace).toHaveBeenCalledWith(resumedRegistration)
+    expect(link('お支払いへ進む')).toBeUndefined()
   })
 
   it('決済反映待ちの更新に失敗しても同じ対象で再試行できる', async () => {
     calls.get.mockResolvedValue({ success: true, data: { ...quote, addition: paid } })
     calls.reconcile.mockRejectedValueOnce(new ApiError(409)).mockResolvedValueOnce({ success: true, data: activated })
     await render()
-    expect(host.textContent).toContain('追加分のお支払いを確認しています')
-    expect(link('Stripeでお支払いを確認')).toBeUndefined()
-    await act(async () => { button('決済状況を更新')!.click() })
-    expect(host.querySelector('[role="alert"]')?.textContent).toContain('決済状況を確認できませんでした')
-    await act(async () => { button('決済状況を更新')!.click() })
+    expect(host.textContent).toContain('お支払いを確認しています')
+    expect(link('お支払いへ進む')).toBeUndefined()
+    await act(async () => { button('状態を再確認')!.click() })
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain('お支払いを確認できませんでした')
+    await act(async () => { button('状態を再確認')!.click() })
     expect(calls.reconcile.mock.calls).toEqual([[{ additionId: 'addition-one' }], [{ additionId: 'addition-one' }]])
     expect(calls.accept).not.toHaveBeenCalled()
-    expect(link('LINE登録を続ける')?.getAttribute('href')).toBe('/accounts/new?resume=line-one')
+    expect(link('LINE登録を続ける')?.getAttribute('href')).toBe(resumedRegistration)
   })
 
   it('決済済みでページを再読込しても次の追加へ進まず、保存済みの対象を再開する', async () => {
@@ -96,8 +103,9 @@ describe('決済後に同じLINEの登録を再開', () => {
     calls.get.mockResolvedValue({ success: true, data: { ...quote, activeLineCount: 2, addition: activated } })
     await render()
     expect(calls.get).toHaveBeenCalledExactlyOnceWith({ additionId: 'addition-one' })
-    expect(link('LINE登録を続ける')?.getAttribute('href')).toBe('/accounts/new?resume=line-one')
-    expect(button('確認してLINE接続へ')).toBeUndefined()
+    expect(link('LINE登録を続ける')?.getAttribute('href')).toBe(resumedRegistration)
+    expect(nav.replace).toHaveBeenCalledWith(resumedRegistration)
+    expect(button('事前確認へ進む')).toBeUndefined()
     expect(calls.reconcile).not.toHaveBeenCalled()
     expect(calls.accept).not.toHaveBeenCalled()
   })
@@ -116,7 +124,7 @@ describe('決済後に同じLINEの登録を再開', () => {
     calls.get.mockResolvedValue({ success: true, data: { ...quote, pending } })
     await render()
     expect(nav.replace).toHaveBeenCalledWith('/hq/billing/line-addition?additionId=addition-one')
-    expect(button('決済状況を更新')).toBeDefined()
+    expect(button('状態を再確認')).toBeDefined()
   })
 
   it('追加の新規申し込みは同意のチェックを入れてから進め、従来の本人確認を使う', async () => {
@@ -125,17 +133,17 @@ describe('決済後に同じLINEの登録を再開', () => {
     calls.accept.mockRejectedValueOnce(new ApiError(401, undefined, 'STEP_UP_REQUIRED'))
       .mockResolvedValueOnce({ success: true, data: { ...pending, lineAccountId: null, canConnect: true } })
     await render()
-    expect(button('確認してLINE接続へ')!.disabled).toBe(true)
-    await act(async () => { button('確認してLINE接続へ')!.click() })
+    expect(button('事前確認へ進む')!.disabled).toBe(true)
+    await act(async () => { button('事前確認へ進む')!.click() })
     expect(calls.accept).not.toHaveBeenCalled()
     await act(async () => { (host.querySelector('input[type="checkbox"]') as HTMLInputElement).click() })
-    await act(async () => { button('確認してLINE接続へ')!.click() })
+    await act(async () => { button('事前確認へ進む')!.click() })
     await act(async () => { button('本人確認を完了する')!.click() })
     expect(calls.accept.mock.calls).toEqual([
       [{ activeLineCount: 1, amountDueYen: 6700 }, undefined],
       [{ activeLineCount: 1, amountDueYen: 6700 }, 'test-step-up'],
     ])
-    expect(nav.push).toHaveBeenCalledWith('/accounts/new')
+    expect(nav.push).toHaveBeenCalledWith('/accounts/new?addition=1')
     expect(calls.reconcile).not.toHaveBeenCalled()
   })
 
@@ -145,8 +153,8 @@ describe('決済後に同じLINEの登録を再開', () => {
     calls.accept.mockResolvedValue({ success: true, data: { ...pending, lineAccountId: null, canConnect: true } })
     await render()
     expect(host.querySelector('input[type="checkbox"]')).toBeNull()
-    await act(async () => { button('料金を再確認する')!.click() })
+    await act(async () => { button('追加料金を確認する')!.click() })
     expect(calls.accept).toHaveBeenCalledTimes(1)
-    expect(nav.push).toHaveBeenCalledWith('/accounts/new')
+    expect(nav.push).toHaveBeenCalledWith('/accounts/new?addition=1')
   })
 })

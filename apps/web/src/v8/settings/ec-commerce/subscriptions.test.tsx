@@ -1,15 +1,14 @@
 // @vitest-environment happy-dom
 /*
- * 定期便のページ送りと、タブの件数(#731)。**本物の React でマウントする。**
+ * 定期便のページ送りと、タブの件数。**本物の React でマウントする。**
  *
- * 直す前はこうだった。
- *   - パネルは `limit=100` を送るだけで `offset` を送らず、**101件目から先へ
- *     行く手立てが無かった。**
- *   - 「N件中M件」の N は取ってきた行を数えたものだったので、**501人目以降の
- *     契約は N にも入らなかった。**
- *   - タブは `subscriptions?limit=1` を別に叩いていた(同じ数を2回取っていた)。
+ * 検証する仕様：
+ *   - 2ページ目以降は `offset` を送って 101 件目以降も取得できること。
+ *   - 「N件中M件」の N にはサーバが数えた全件総数を出し、取得済み件数だけに丸めないこと。
+ *   - タブ件数のために別リクエストを二重発行しないこと。
  */
 import React from 'react'
+import { resetListUrlState } from '@/components/shared/list-url-state'
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 import { PERMISSION_LOCK_REASON } from '@/components/shared/permission-lock'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -71,6 +70,8 @@ function page(offset: number, limit: number, total = 900) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  resetListUrlState()
+  window.history.replaceState(null, '', '/ec-commerce')
   verifiedStaffRole('owner')
   /* 完全切り替え：V8 だけ。1ページ10件が既定。 */
   fixture.subscriptions.mockImplementation(async (params: { offset?: number; limit?: number }) =>
@@ -79,9 +80,14 @@ beforeEach(() => {
   fixture.identities.mockResolvedValue({ success: true, data: { summary: { unmatched: 3 } } })
 })
 
-afterEach(() => { cleanup(); verifiedStaffRole(null) })
+afterEach(() => {
+  cleanup()
+  resetListUrlState()
+  window.history.replaceState(null, '', '/ec-commerce')
+  verifiedStaffRole(null)
+})
 
-describe('#731 定期便のページ送りとタブの件数', () => {
+describe('定期便のページ送りとタブの件数', () => {
   test('総数はサーバが数えた数を出し、2ページ目は offset を送って取りに行く', async () => {
     render(<SubscriptionsPanel accountId="account-a" />)
     await screen.findByText(/900件中/)

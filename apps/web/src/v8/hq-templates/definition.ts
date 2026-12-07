@@ -1,9 +1,9 @@
 import { describeApiFailure } from '@/components/shared/api-error-message'
 /*
- * ★V8 統括のテンプレート（・・）の、画面に依らない小さな計算。
- * src/v8 からは @/app を読めないので、今の画面（app/hq/templates/template-console.tsx・
- * template-definition-editor.tsx・image-size.ts）から写した。中身・判定は同じ。
- * 片方を直したらもう片方も同じに直す。
+ * 統括テンプレートの画面に依らない定義検証・集計ユーティリティ。
+ * src/v8 からは @/app を import できないため、旧画面（app/hq/templates/template-console.tsx・
+ * template-definition-editor.tsx・image-size.ts）と同じ判定を持つ。
+ * 片方を変えるときはもう片方も同じに変える。
  */
 import { parseHqMessageCard } from '@line-crm/shared'
 import { freshDefinition } from '@/lib/hq-template-authoring'
@@ -69,7 +69,7 @@ export function referenceCount(type: TemplateType, definition: TemplateDefinitio
   return 0
 }
 
-/** R568: ひな形が指している画像の保存先だけを集める。 */
+/** ひな形が参照している画像の保存先キーだけを抽出する。 */
 export function uploadedKeysIn(definition: TemplateDefinition): string[] {
   if ('media' in definition && Array.isArray(definition.media)) return definition.media.map((item) => item.r2Key).filter((key) => key.trim() !== '')
   if ('richMenu' in definition) return definition.richMenu.pages.map((page) => page.imageR2Key).filter((key) => key.trim() !== '')
@@ -105,7 +105,7 @@ export function contentSummary(type: TemplateType, definition: TemplateDefinitio
 
 export type TemplateMedia = MessageTemplateDefinition['media'][number]
 
-/** R568: 手元の画像の縦横を、送る前に読む。読めないときは null（サーバ側で止める）。 */
+/** アップロード前に画像の縦横サイズを取得する。読めないときは null を返しサーバ側検証へ委ねる。 */
 export async function decodeImageSize(file: File): Promise<{ width: number; height: number } | null> {
   try {
     const factory = (globalThis as { createImageBitmap?: unknown }).createImageBitmap as

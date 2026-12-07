@@ -114,8 +114,10 @@ describe('権限詳細の説明欄は選択中の権限から生成する (#983)
   it('「スタッフ」の説明はプリセットから項目数と名前を組み立て、人数は実集計を使う', async () => {
     await openPermissionView()
 
-    // 運用プリセット: settings だけ none。feature行11件（来店スタンプを含む）のうち出るのは10項目。
-    expect(screen.getByText(/メニューに出るのは10項目/)).toBeTruthy()
+    // 運用プリセット: settings だけ none。feature行11件（来店スタンプを含む）のうち、
+    // 店の人には出さない「運用状態」（1204-1205 A34）を除いた10件で数え、出るのは9項目。
+    expect(screen.getByText(/メニューに出るのは9項目/)).toBeTruthy()
+    expect(screen.queryByText(/運用状態/)).toBeNull()
     expect(screen.getByText(/出さないのは1項目/)).toBeTruthy()
     expect(screen.queryByText(/サイドメニューに出るのは4項目/)).toBeNull()
 
@@ -169,7 +171,8 @@ describe('権限詳細の説明欄は選択中の権限から生成する (#983)
 
     expect(screen.getByRole('link', { name: '→ 機能設定' }).getAttribute('href')).toBe('/settings')
     expect(screen.getByRole('link', { name: '→ 入った記録' }).getAttribute('href')).toBe('/staff?tab=audit')
-    expect(screen.getByRole('link', { name: '→ 運用状態' }).getAttribute('href')).toBe('/emergency')
+    // 運用状態は、運営が代理で入っている時だけ出す（1204-1205 A34）。
+    expect(screen.queryByRole('link', { name: '→ 運用状態' })).toBeNull()
     expect(screen.getByRole('link', { name: '→ 予約設定' }).getAttribute('href')).toBe('/booking/menus')
   })
 })

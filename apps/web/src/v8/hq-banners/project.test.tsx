@@ -16,6 +16,7 @@ const presets = vi.hoisted(() => vi.fn())
 const getProject = vi.hoisted(() => vi.fn())
 const updateProject = vi.hoisted(() => vi.fn())
 const removeImage = vi.hoisted(() => vi.fn())
+const updateImage = vi.hoisted(() => vi.fn())
 const createGeneration = vi.hoisted(() => vi.fn())
 const getGeneration = vi.hoisted(() => vi.fn())
 const runGeneration = vi.hoisted(() => vi.fn())
@@ -41,7 +42,7 @@ vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/a
         presets,
         usage: vi.fn(async () => ({ success: false })),
         projects: { ...actual.api.hqBanners.projects, get: getProject, update: updateProject, list: vi.fn(async () => ({ success: true, data: [] })), createGeneration },
-        images: { ...actual.api.hqBanners.images, remove: removeImage, deliver: deliverImage },
+        images: { ...actual.api.hqBanners.images, remove: removeImage, deliver: deliverImage, update: updateImage },
         generations: { ...actual.api.hqBanners.generations, get: getGeneration, run: runGeneration },
       },
       lineAccountFolders: { ...actual.api.lineAccountFolders, list: listFolders },
@@ -91,7 +92,7 @@ beforeEach(() => {
   document.documentElement.dataset.theme = 'v8'
   roleBox.role = 'owner'
   getGeneration.mockReset();runGeneration.mockReset();createGeneration.mockReset()
-  presets.mockResolvedValue({ success: true, data: { presets: [PRESET], maxCount: 4, engineReady: true, usage: { month: { used: 40, limit: 150, remaining: 110 }, today: { used: 6, limit: 30, remaining: 24 }, paused: false, pausedReason: null } } })
+  presets.mockResolvedValue({ success: true, data: { presets: [PRESET], maxCount: 4, engineReady: true, usage: { month: { used: 40, limit: 150, remaining: 110 }, today: { used: 6 }, paused: false, pausedReason: null } } })
   getProject.mockResolvedValue({
     success: true,
     data: {
@@ -119,6 +120,12 @@ afterEach(() => {
   document.body.innerHTML = ''
   delete document.documentElement.dataset.theme
 })
+
+/** どの画像もまだ配っていないプロジェクト。 */
+const undeliveredProject = async () => {
+  const current = await getProject()
+  getProject.mockResolvedValue({ ...current, data: { ...current.data, images: [image(1), image(2)] } })
+}
 
 async function flush() {
   for (let i = 0; i < 10; i++) await act(async () => { await Promise.resolve() })
@@ -162,7 +169,8 @@ describe('V8 バナー生成・プロジェクトの中（src/v8/hq-banners）�
     expect(document.body.textContent).toContain('画像の詳細')
   })
 
-  it('共通の配る窓でフォルダを選び、途中の失敗があっても残りを配り、失敗分だけ再試行する', async () => {
+  it('配る画面でフォルダを選び、確かめの窓を通してから配る。途中の失敗があっても残りを配り、失敗分だけやり直す', async () => {
+    await undeliveredProject()
     listAccounts.mockResolvedValue({ success: true, data: [
       { id: 'a1', name: '銀座店', folderId: 'f1' },
       { id: 'a2', name: '新宿店', folderId: null },
@@ -178,27 +186,64 @@ describe('V8 バナー生成・プロジェクトの中（src/v8/hq-banners）�
     await flush()
     act(() => { buttonNamed('2 枚をアカウントへ配る')!.click() })
     await flush()
-    expect(document.body.textContent).toContain('2 枚の画像をアカウントへ配る')
+    expect(host.querySelector('h1')?.textContent).toContain('アカウントへ配る：秋のキャンペーン（2枚）')
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
     expect(document.body.textContent).not.toContain('閉店')
-    expect(deliverImage).not.toHaveBeenCalled()
+    const statusBadge = Array.from(host.querySelectorAll('[data-design-node="xRvDB"]')).find((node) => node.textContent?.includes('2枚中 0枚を配布済み'))
+    expect(statusBadge?.getAttribute('data-size')).toBe('compact')
+    expect((buttonNamed('選んだ 0 アカウントを確かめる') as HTMLButtonElement).disabled).toBe(true)
     act(() => { (document.querySelector('[aria-label="東京をまとめて選ぶ"]') as HTMLInputElement).click() })
     await flush()
+    act(() => { buttonNamed('選んだ 1 アカウントを確かめる')!.click() })
+    await flush()
+    const dialog = () => document.querySelector('[role="dialog"]')
+    expect(dialog()?.textContent).toContain('次のアカウントに、バナーを配ります。配り済みの画像は、もう一度は送りません。')
+    expect(dialog()?.textContent).toContain('銀座店')
+    expect(dialog()?.textContent).toContain('2枚を配る')
+    expect(deliverImage).not.toHaveBeenCalled()
     act(() => { buttonNamed('1 アカウントへ配る')!.click() })
     await flush()
     expect(deliverImage.mock.calls).toEqual([['img-1', ['a1']], ['img-2', ['a1']]])
-    expect(document.body.textContent).toContain('2 枚中 1 枚を1アカウントへ配りました')
-    expect(document.body.textContent).toContain('失敗 1 枚')
-    expect((host.querySelector('[aria-label="画像 1 を選ぶ"]') as HTMLInputElement).checked).toBe(true)
-    expect((host.querySelector('[aria-label="画像 2 を選ぶ"]') as HTMLInputElement).checked).toBe(false)
+    expect(dialog()?.textContent).toContain('1枚を配りました。1枚を配れませんでした')
+    expect(dialog()?.textContent).toContain('失敗')
     deliverImage.mockResolvedValue({ success: true, data: { image: image(1, { deliveredAccountIds: ['a1'] }), deliveries: [] } })
-    act(() => { buttonNamed('1 アカウントへ配る')!.click() })
+    act(() => { buttonNamed('失敗した 1 アカウントをやり直す')!.click() })
     await flush()
     expect(deliverImage.mock.calls).toEqual([['img-1', ['a1']], ['img-2', ['a1']], ['img-1', ['a1']]])
-    expect(document.body.textContent).toContain('1 枚中 1 枚を1アカウントへ配りました')
-    expect((buttonNamed('1 アカウントへ配る') as HTMLButtonElement).disabled).toBe(true)
+    expect(dialog()?.textContent).toContain('1 アカウントへ配りました。成功 1・失敗 0。')
+    expect(buttonNamed('失敗した 1 アカウントをやり直す')).toBeUndefined()
+    act(() => { (document.querySelector('[role="dialog"] button[aria-label="閉じる"]') as HTMLButtonElement).click() })
+    await flush()
+    expect(dialog()).toBeNull()
+    expect((host.querySelector('[aria-label="画像 1 を選ぶ"]') as HTMLInputElement).checked).toBe(false)
+    expect((host.querySelector('[aria-label="画像 2 を選ぶ"]') as HTMLInputElement).checked).toBe(false)
   })
 
-  it('配布中は二重送信と閉じる操作を止め、あとではAPIを呼ばず選択を保つ', async () => {
+  it('失敗した画像は、閉じたあとも選んだままにする', async () => {
+    await undeliveredProject()
+    listAccounts.mockResolvedValue({ success: true, data: [{ id: 'a1', name: '銀座店', folderId: null }] })
+    deliverImage.mockImplementation(async (id: string) => id === 'img-1'
+      ? { success: false, error: '通信できませんでした' }
+      : { success: true, data: { image: image(2, { deliveredAccountIds: ['a1'] }), deliveries: [] } })
+    act(() => { root.render(<HqBannerProjectV8 />) })
+    await flush()
+    act(() => { (host.querySelector('input[type="checkbox"]') as HTMLInputElement).click() })
+    await flush()
+    act(() => { buttonNamed('2 枚をアカウントへ配る')!.click() })
+    await flush()
+    act(() => { (host.querySelector('[aria-label="銀座店"]') as HTMLInputElement).click() })
+    await flush()
+    act(() => { buttonNamed('選んだ 1 アカウントを確かめる')!.click() })
+    await flush()
+    act(() => { buttonNamed('1 アカウントへ配る')!.click() })
+    await flush()
+    act(() => { buttonNamed('閉じる')!.click() })
+    await flush()
+    expect((host.querySelector('[aria-label="画像 1 を選ぶ"]') as HTMLInputElement).checked).toBe(true)
+    expect((host.querySelector('[aria-label="画像 2 を選ぶ"]') as HTMLInputElement).checked).toBe(false)
+  })
+
+  it('配布中は二重送信と閉じる操作を止め、キャンセルと戻るはAPIを呼ばず選択を保つ', async () => {
     listAccounts.mockResolvedValue({ success: true, data: [{ id: 'a1', name: '銀座店', folderId: null }] })
     let finish!: (result: unknown) => void
     deliverImage.mockImplementation(() => new Promise((resolve) => { finish = resolve }))
@@ -208,33 +253,63 @@ describe('V8 バナー生成・プロジェクトの中（src/v8/hq-banners）�
     await flush()
     act(() => { buttonNamed('1 枚をアカウントへ配る')!.click() })
     await flush()
-    act(() => { buttonNamed('あとで')!.click() })
+    act(() => { buttonNamed('キャンセル')!.click() })
+    await flush()
+    expect(host.querySelector('h1')?.textContent).not.toContain('アカウントへ配る')
+    expect(deliverImage).not.toHaveBeenCalled()
+    expect((host.querySelector('[aria-label="画像 2 を選ぶ"]') as HTMLInputElement).checked).toBe(true)
+    act(() => { buttonNamed('1 枚をアカウントへ配る')!.click() })
+    await flush()
+    act(() => { (host.querySelector('[aria-label="銀座店"]') as HTMLInputElement).click() })
+    await flush()
+    act(() => { buttonNamed('選んだ 1 アカウントを確かめる')!.click() })
+    await flush()
+    act(() => { buttonNamed('戻る')!.click() })
     await flush()
     expect(document.querySelector('[role="dialog"]')).toBeNull()
     expect(deliverImage).not.toHaveBeenCalled()
-    act(() => { buttonNamed('1 枚をアカウントへ配る')!.click() })
-    await flush()
-    act(() => { (document.querySelector('[aria-label="銀座店"]') as HTMLInputElement).click() })
+    expect((host.querySelector('[aria-label="銀座店"]') as HTMLInputElement).checked).toBe(true)
+    act(() => { buttonNamed('選んだ 1 アカウントを確かめる')!.click() })
     await flush()
     const send = buttonNamed('1 アカウントへ配る') as HTMLButtonElement
     act(() => { send.click(); send.click() })
     await flush()
     expect(deliverImage).toHaveBeenCalledTimes(1)
-    expect((buttonNamed('あとで') as HTMLButtonElement).disabled).toBe(true)
+    expect((buttonNamed('戻る') as HTMLButtonElement).disabled).toBe(true)
     expect(document.body.textContent).toContain('1 枚中 1 枚目を配っています')
     await act(async () => finish({ success: true, data: { image: image(2, { deliveredAccountIds: ['a1'] }), deliveries: [] } }))
     await flush()
-    expect(document.body.textContent).toContain('1 枚中 1 枚を1アカウントへ配りました')
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('1枚を配りました')
   })
 
-  it('G-7：プロジェクトの操作から全画像を選んで既存の配布窓を開く', async () => {
+  it('配り済みの画像は送らず、確かめの窓に枚数の内訳を出す', async () => {
+    listAccounts.mockResolvedValue({ success: true, data: [{ id: 'a1', name: '銀座店', folderId: null }] })
+    deliverImage.mockResolvedValue({ success: true, data: { image: image(2, { deliveredAccountIds: ['a1'] }), deliveries: [] } })
+    act(() => { root.render(<HqBannerProjectV8 />) })
+    await flush()
+    act(() => { (host.querySelector('input[type="checkbox"]') as HTMLInputElement).click() })
+    await flush()
+    act(() => { buttonNamed('2 枚をアカウントへ配る')!.click() })
+    await flush()
+    expect(host.textContent).toContain('2枚中 1枚を配布済み')
+    act(() => { (host.querySelector('[aria-label="銀座店"]') as HTMLInputElement).click() })
+    await flush()
+    act(() => { buttonNamed('選んだ 1 アカウントを確かめる')!.click() })
+    await flush()
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('1枚を配る（1枚は配り済み）')
+    act(() => { buttonNamed('1 アカウントへ配る')!.click() })
+    await flush()
+    expect(deliverImage.mock.calls).toEqual([['img-2', ['a1']]])
+  })
+
+  it('G-7：プロジェクトの操作から全画像を選んで配る画面を開く', async () => {
     act(() => { root.render(<HqBannerProjectV8 />) })
     await flush()
     act(() => { (host.querySelector('[aria-label="プロジェクト「秋のキャンペーン」の操作"]') as HTMLButtonElement).click() })
     await flush()
     act(() => { (Array.from(document.querySelectorAll('[role="menuitem"]')).find((item) => item.textContent === 'このプロジェクトの画像を配る') as HTMLElement).click() })
     await flush()
-    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('2 枚の画像をアカウントへ配る')
+    expect(host.querySelector('h1')?.textContent).toContain('アカウントへ配る：秋のキャンペーン（2枚）')
     expect(deliverImage).not.toHaveBeenCalled()
   })
 
@@ -464,7 +539,7 @@ it('複数店舗では選ぶまで機能設定へ移らず、選んだ店舗を�
 })
 
 
-it('利用可能な店舗が複数あり未選択なら生成できない理由を１行表示する', async () => {
+it('利用可能な店舗が複数あり未選択なら生成できない理由をボタン属性で示す', async () => {
   localStorage.removeItem('lh_hq_banner_ai_account')
   listAccounts.mockResolvedValue({ success: true, data: [{ id: 'a1', name: '東京店', isActive: true }, { id: 'a2', name: '大阪店', isActive: true }] })
   getAiFeatures.mockResolvedValue({ success: true, data: { items: [{ feature: 'banner', enabled: true }] } })
@@ -472,7 +547,8 @@ it('利用可能な店舗が複数あり未選択なら生成できない理由�
   const button = buttonNamed('生成する（1 枚）')!
   expect(button.disabled).toBe(true)
   expect(button.getAttribute('aria-description')).toBe('AI を使うアカウントを選んでください')
-  expect(host.textContent).toContain('AI を使うアカウントを選んでください')
+  expect(button.title).toBe('AI を使うアカウントを選んでください')
+  expect(host.querySelector('[data-shared-part="sticky-bar"] [role="status"]')).toBeNull()
 })
 
 it('AI設定の確認中・確認失敗でも生成できない理由を示す', async () => {
@@ -483,4 +559,16 @@ it('AI設定の確認中・確認失敗でも生成できない理由を示す',
   expect(generate.getAttribute('aria-description')).toBe('AI を使うアカウントを確認しています')
   await act(async () => { reject(new Error('failed')); await Promise.resolve() }); await flush()
   expect(generate.getAttribute('aria-description')).toBe('AI を使うアカウントを確認できませんでした。ページを再読み込みしてください')
+})
+
+it('お気に入りの星ボタンを連続で押しても1回しか更新要求を送らない', async () => {
+  let resolveFav!: (value: unknown) => void
+  updateImage.mockReset().mockImplementationOnce(() => new Promise((resolve) => { resolveFav = resolve }))
+  act(() => root.render(<HqBannerProjectV8 />)); await flush()
+  const star = host.querySelector('button[aria-label="お気に入りにする"]') as HTMLButtonElement | null
+  expect(star).toBeTruthy()
+  await act(async () => { star!.click(); star!.click() })
+  expect(updateImage).toHaveBeenCalledTimes(1)
+  expect(star!.disabled).toBe(true)
+  await act(async () => { resolveFav({ success: true, data: image(2, { isFavorite: true }) }) }); await flush()
 })

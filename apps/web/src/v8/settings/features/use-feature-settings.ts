@@ -113,10 +113,12 @@ export function useFeatureSettings() {
   const [favorites, setFavorites] = useState<string[]>([])
   const [specializedFeatureKeys, setSpecializedFeatureKeys] = useState<string[]>([])
   const [usageCategories, setUsageCategories] = useState<UsageCategory[]>([])
-  /** 全任意機能の利用状況（N-448）。共有カタログの featureId で照合する。 */
+  /** 全任意機能の利用状況。共有カタログの featureId で照合する。 */
   const [usageFeatures, setUsageFeatures] = useState<FeatureUsage[]>([])
   /** 利用数の取得に失敗したときだけ出す「読み直す」の印。 */
   const [usageFailed, setUsageFailed] = useState(false)
+  const [loadedAccountId, setLoadedAccountId] = useState<string | null>(null)
+  const usageRequestId = useRef(0)
   const [ordering, setOrdering] = useState(false)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -220,18 +222,25 @@ export function useFeatureSettings() {
   /**
    * 利用数だけ後から読む。設定の表示を重い集計で待たせない。
    *
-   * 集計が8系統の数え直しで重いため、以前は設定と一緒に待っていた。
+   * 集計は8系統の再集計で重いため、設定本体の表示を待たせず非同期に取得する。
    * 先に設定を出して、数は届き次第バッジに足す。失敗しても設定は
    * 触れるままにし、バッジの「読み直す」から取り直せる。
    */
+  const usageEnabled = loadedAccountId === selectedAccountId && !loading && !loadFailed && savedFeatures.analytics === true
   const loadUsage = useCallback(async () => {
-    if (!selectedAccountId) return
+    const request = ++usageRequestId.current
+    setUsageFailed(false)
+    if (!selectedAccountId || !usageEnabled) {
+      setUsageCategories([])
+      setUsageFeatures([])
+      return
+    }
     const ticket = accountGuard.issue(selectedAccountId)
     setUsageFailed(false)
     try {
-      // 利用数は任意の補助情報。分析がオフでも機能設定本体を閉じない。
+      // 保存済みの分析設定がオンのときだけ補助集計を読む。権限不足や取得失敗は知らせる。
       const usageResponse = await api.analytics.usageOverview(selectedAccountId, undefined, { suppressFeatureDisabledEvent: true })
-      if (!accountGuard.isCurrent(ticket, selectedAccountId)) return
+      if (request !== usageRequestId.current || !accountGuard.isCurrent(ticket, selectedAccountId)) return
       if (usageResponse?.success) {
         setUsageCategories(usageResponse.data.data.categories)
         setUsageFeatures(usageResponse.data.data.features ?? [])
@@ -239,10 +248,15 @@ export function useFeatureSettings() {
         setUsageFailed(true)
       }
     } catch {
-      if (!accountGuard.isCurrent(ticket, selectedAccountId)) return
+      if (request !== usageRequestId.current || !accountGuard.isCurrent(ticket, selectedAccountId)) return
       setUsageFailed(true)
     }
-  }, [selectedAccountId, accountGuard])
+  }, [selectedAccountId, accountGuard, usageEnabled])
+
+  useEffect(() => {
+    void loadUsage()
+    return () => { usageRequestId.current += 1 }
+  }, [loadUsage])
 
   const load = useCallback(async () => {
     if (!selectedAccountId) {
@@ -280,6 +294,7 @@ export function useFeatureSettings() {
       const next = restaurantStyle
         ? withRestaurantMenuFeatures(normalizeFeatureSettings(response.data.features), response.data.restaurantHiddenItemIds)
         : normalizeFeatureSettings(response.data.features)
+      setLoadedAccountId(selectedAccountId)
       setSavedFeatures(next)
       setFeatures(next)
       setSavedItemOrder(nextOrder)
@@ -288,8 +303,7 @@ export function useFeatureSettings() {
       setSavedFavorites(response.data.favoriteItemIds ?? [])
       setFavorites(response.data.favoriteItemIds ?? [])
       setSpecializedFeatureKeys(response.data.specializedFeatureKeys ?? [])
-      // 設定を先に出し、利用数は後から足す（表示を集計で待たせない）。
-      void loadUsage()
+      // 利用数は保存済み設定の確定後に別のeffectで読む。
     } catch (error) {
       if (!accountGuard.isCurrent(ticket, selectedAccountId)) return
       clearFeatureSettingsCache(selectedAccountId)
@@ -300,7 +314,7 @@ export function useFeatureSettings() {
     } finally {
       if (accountGuard.isCurrent(ticket, selectedAccountId)) setLoading(false)
     }
-  }, [selectedAccountId, loadUsage, accountGuard, cancelLeave, restaurantStyle])
+  }, [selectedAccountId, accountGuard, cancelLeave, restaurantStyle])
 
   useEffect(() => { void load() }, [load])
 
@@ -335,7 +349,7 @@ export function useFeatureSettings() {
    */
   const toggleItem = (item: FeatureItem, next: boolean) => {
     if (saving) return
-    if (item.required || item.keys.length === 0) return
+    if (item.required || item.preparing || item.keys.length === 0) return
     setFeatures((current) => {
       const changed = { ...current }
       for (const key of item.keys) changed[key] = next
@@ -355,7 +369,7 @@ export function useFeatureSettings() {
     setFeatures((current) => {
       const changed = { ...current }
       for (const item of group.items) {
-        if (item.required) continue
+        if (item.required || item.preparing) continue
         for (const key of item.keys) changed[key] = next
       }
       return changed

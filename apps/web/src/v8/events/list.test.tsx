@@ -188,7 +188,7 @@ describe('V8 イベント予約の一覧', () => {
     expect(host.textContent).not.toContain('閲覧のみで見ています')
   })
 
-  it('見るだけの人には「イベントを作る」を置かず、閲覧のみの帯を出す（2026-10-06 オーナー決定）', async () => {
+  it('閲覧のみの人には「イベントを作る」を置かず、閲覧のみの帯を出す', async () => {
     role.value = verifiedStaffRole('staff')
     await render()
     expect(createLink()).toBeUndefined()

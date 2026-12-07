@@ -1,4 +1,4 @@
-import { jstCalendar as japanCalendar, expectedRestaurantMenuItemOrder, RESTAURANT_OPTIONAL_ITEM_IDS } from '@line-crm/shared';
+import { jstCalendar as japanCalendar, expectedRestaurantMenuItemOrder, REQUIRED_FEATURE_IDS, RESTAURANT_OPTIONAL_ITEM_IDS } from '@line-crm/shared';
 import { logger } from '@line-crm/shared/server';
 import { inputError } from '../lib/input-errors.js';
 import { cleanStringArray } from './feature-settings-definition-collect-feature-impact.js';
@@ -438,6 +438,10 @@ export const put__api_settings_features_4 = async (c: Context<Env, "/api/setting
       const incomingFeatures = { ...(body.features ?? {}) } as Record<string, boolean>;
       if (!restaurantEnabled && 'restaurant_test' in incomingFeatures) {
         incomingFeatures.restaurant_test = false;
+      }
+      // 消せない機能は、オフが届いてもオンで保存する（古い画面からの保存でも止めない）。
+      for (const featureId of REQUIRED_FEATURE_IDS) {
+        if (featureId in incomingFeatures) incomingFeatures[featureId] = true;
       }
       const nextVersion = current.version + 1;
       const bundleValue = JSON.stringify({

@@ -1,13 +1,11 @@
 import type { MergedTab } from '@/components/layout/merged-tabs'
 
 /**
- * 友だち配下の主タブ（#984 LAY-14）。
+ * 友だち配下の主タブ定義。
  *
- * 友だち一覧・重複検出・統合ユーザー・UID移行を、同じ定義・同じ順・
- * 同じタブ部品（MergedTabs）・同じ選択色で出す。友だち側とUID移行側で
- * 別々のタブ実装を持っていた頃は、選択の色と項目が画面ごとにずれていた。
+ * 友だち一覧・重複検出・統合ユーザー・UID移行を同じ順・同じ MergedTabs でそろえて表示する。
  *
- * UID移行だけ実体のURLが /accounts 配下にあるため href で飛ばす。
+ * UID移行だけ実体のURLが /accounts 配下にあるため href で遷移させる。
  * 左メニューの所属（UID移行では「友だち」を選ぶ）は
  * lib/menu.ts の SCREEN_MENU_OWNER が持つ。
  */

@@ -15,6 +15,8 @@ const fixture = vi.hoisted(() => ({ accountId: 'account-a' }))
 const network = vi.hoisted(() => ({
   usageResponse: null as unknown,
   usageFails: false,
+  usageStatus: 500,
+  analyticsEnabled: true,
   usageRequests: [] as string[],
   deferredUsage: false,
   resolveUsage: null as null | (() => void),
@@ -77,8 +79,9 @@ function usageBody() {
             activity: metric(null, 'failed', '利用状況の集計に失敗しました'),
             lastUsedAt: metric(null, 'failed', '利用状況の集計に失敗しました'),
           }),
-          featureUsage('inflow_tracking', {
-            activityUnit: 'クリック',
+          // 友だち追加URL（inflow_tracking）は消せない項目になりスイッチが無いので、切り替えられるマイルで確かめる。
+          featureUsage('mileage', {
+            activityUnit: '付与',
             activity: metric(0),
             lastUsedAt: metric('2026-03-05T00:00:00.000Z'),
           }),
@@ -98,7 +101,7 @@ function featureResponse() {
   return {
     success: true,
     data: {
-      features: { scenarios: true, broadcasts: true, templates: true, forms: true },
+      features: { analytics: network.analyticsEnabled, scenarios: true, broadcasts: true, templates: true, forms: true },
       sidebarItemOrder: {}, specializedFeatureKeys: [], version: 3,
     },
   }
@@ -108,6 +111,8 @@ beforeEach(() => {
   fixture.accountId = 'account-a'
   network.usageResponse = usageBody()
   network.usageFails = false
+  network.usageStatus = 500
+  network.analyticsEnabled = true
   network.usageRequests = []
   network.deferredUsage = false
   network.resolveUsage = null
@@ -127,7 +132,7 @@ beforeEach(() => {
         await new Promise<void>((resolve) => { network.resolveUsage = resolve })
       }
       return network.usageFails
-        ? response({ success: false, error: 'unavailable' }, 500)
+        ? response({ success: false, error: network.usageStatus === 403 ? 'forbidden' : 'unavailable' }, network.usageStatus)
         : response(network.usageResponse)
     }
     return response({ success: false, error: 'not found' }, 404)
@@ -176,6 +181,48 @@ function rowText(row: Element): string {
 }
 
 describe('N-448 全任意機能の利用状況バッジ', () => {
+  it('分析がオフなら補助集計を呼ばず、取得失敗の警告も出さず設定を操作できる', async () => {
+    network.analyticsEnabled = false
+    network.usageFails = true
+    await render()
+    await act(settle)
+    expect(network.usageRequests).toHaveLength(0)
+    expect(host.textContent).not.toContain('機能の利用状況を読めませんでした')
+    expect(toggleableRows().length).toBeGreaterThan(0)
+    const analytics = toggleableRows().find(row => rowText(row).includes('分析'))!
+    const toggle = analytics.querySelector<HTMLButtonElement>('[role="switch"]')!
+    expect(toggle.getAttribute('aria-checked')).toBe('false')
+    await act(async () => { toggle.click(); await settle() })
+    expect(toggle.getAttribute('aria-checked')).toBe('true')
+    expect(network.usageRequests).toHaveLength(0)
+  })
+
+  it('分析オンの店の遅い失敗を、切替先の分析オフの店へ表示しない', async () => {
+    network.deferredUsage = true
+    network.usageFails = true
+    await render()
+    await act(settle)
+    expect(network.usageRequests).toHaveLength(1)
+    fixture.accountId = 'account-b'
+    network.analyticsEnabled = false
+    await act(async () => { root.render(<SettingsPage />); await settle() })
+    expect(network.usageRequests).toHaveLength(1)
+    await act(async () => { network.resolveUsage?.(); await settle() })
+    expect(host.textContent).not.toContain('機能の利用状況を読めませんでした')
+    expect(toggleableRows().length).toBeGreaterThan(0)
+  })
+
+  it('分析がオンでも403なら警告を出し、機能設定の操作は維持する', async () => {
+    network.usageFails = true
+    network.usageStatus = 403
+    await render()
+    await act(settle)
+    expect(network.usageRequests).toHaveLength(1)
+    expect(host.textContent).toContain('機能の利用状況を読めませんでした')
+    expect(host.textContent).toContain('利用状況を読み直す')
+    expect(toggleableRows().length).toBeGreaterThan(0)
+  })
+
   it('切り替えられる全行へ、回数・最終利用・未計測理由のどれかを出す', async () => {
     await render()
     await act(settle)
@@ -191,8 +238,10 @@ describe('N-448 全任意機能の利用状況バッジ', () => {
     const broadcasts = rows.find((row) => rowText(row).includes('一斉配信'))
     expect(broadcasts && rowText(broadcasts)).toContain('90日で 7配信')
     // 90日の利用は無いが過去の最終利用はある。
-    const inflow = rows.find((row) => rowText(row).includes('流入と計測'))
-    expect(inflow && rowText(inflow)).toContain('最終利用 03/05')
+    const mileage = rows.find((row) => rowText(row).includes('マイル'))
+    expect(mileage && rowText(mileage)).toContain('最終利用 03/05')
+    // 友だち追加URLは切り替えられる行に入らない（消せない項目）。
+    expect(rows.some((row) => rowText(row).includes('友だち追加URL'))).toBe(false)
     // 計測できない機能は 0 にせず未計測＋理由。
     const analytics = rows.find((row) => rowText(row).includes('分析'))
     expect(analytics && rowText(analytics)).toContain('未計測')

@@ -35,7 +35,7 @@ export default function CouponSettings({ accountId, value, onChange, onOptionsLo
       const now = Date.now()
       const eligible = response.data.filter((item) => {
         const payload = item.publishedPayload ?? item.payload
-        return item.lineAccountId === accountId && (item.publishedVersion ?? 0) > 0
+        return item.lineAccountId === accountId && !item.couponStoppedAt && (item.publishedVersion ?? 0) > 0
           && !couponPayloadError(payload) && now >= couponDate(payload.startsAt as string) && now < couponDate(payload.endsAt as string)
       })
       setItems(eligible)

@@ -2,6 +2,7 @@
 
 import ActionList from '@/components/shared/action-list';
 import Button from '@/components/shared/button';
+import TextLink from '@/components/shared/text-link';
 import Card,{ CardHeader } from '@/components/shared/card';
 import Dialog from '@/components/shared/dialog';
 import { emptyValue } from '@/components/shared/empty-value';
@@ -46,7 +47,7 @@ export function ActionsStep({ definition, setDefinition, options, canEdit }: {
       {definition.actions} onChange={setActions} readOnly={!canEdit} idOf=
           {(_, index) => String (index)} titleOf={action=>action.label}
       choices={ACTION_KINDS.map(kind=> ({ id: kind.type, label: kind.label, make:() =>({ type: kind.type, label: '', targetId: '' }),
-        picker: { title: `${kind.source === 'tag' ? 'タグ' : 'シナリオ'}を選ぶ`, items: kind.source === 'tag' ? options.tags : options.scenarios,
+        picker: { title: `${kind.source === 'tag' ? 'タグ' : 'シナリオ'}を選ぶ`, kind: kind.source === 'tag' ? 'tag' : 'scenario', items: kind.source === 'tag' ? options.tags : options.scenarios,
           apply:(action, ids) => ({ ...action, targetId: ids[0], label: title(action.type, ids[0]) }) } }))}
       renderEditor={(action, update) =>
             <SaveErrorField names={["target"]}><EntityKindField kind={action.type === 'start_scenario' ? 'scenario' : 'tag'} label="操作の対象" options={action.type === 'start_scenario' ? options.scenarios : options.tags} value={action.targetId} onChange={targetId => update({ ...action, targetId, label: title(action.type, targetId) })} /></SaveErrorField>} />
@@ -122,7 +123,7 @@ export function PreviewStep({ rule, definition, routeNames, runTest, onTestCondi
             <div key={row.label} className={styles.confirmRow}>
               <dt>{row.label}</dt>
               <dd title={row.value}>{row.value}</dd>
-              <dd>{canEdit ? <Button variant="text" size="inline" href={row.href}>変更する</Button> : <Button variant="text" size="inline" disabled lockedReason={editLockReason}>変更する</Button>}</dd>
+              <dd>{canEdit ? <TextLink inline href={row.href}>変更する</TextLink> : <Button variant="text" size="inline" disabled lockedReason={editLockReason}>変更する</Button>}</dd>
             </div>
           ))}
         </dl>
@@ -131,7 +132,7 @@ export function PreviewStep({ rule, definition, routeNames, runTest, onTestCondi
       <Dialog open={detailsOpen} title="追加された人に起きること" onCancel={() => setDetailsOpen(false)} >
         <dl>{flowSteps.map((item) => <div key={item.key}><dt>{item.title}</dt><dd>{item.detail}</dd></div>)}</dl>
         <Field label="再追加・ブロック解除のとき"><ul>{readdLines.map((line) => <li key={line}>{line}</li>)}</ul></Field>
-        <Field label="過去28日の該当"><span>{matchedLast28Days === null ? '未取得' : `${formatNumber(matchedLast28Days)}人`}</span></Field>
+        <Field label="過去28日の該当"><span className="text-body">{matchedLast28Days === null ? '未取得' : `${formatNumber(matchedLast28Days)}人`}</span></Field>
         {metricsError ? <Notice tone="danger" message="該当数を読み込めませんでした。" action={<Button type="button" onClick={() => setMetricsAttempt((current) => current + 1)}>再試行</Button>} /> : null}
       </Dialog>
       <Card variant="form" gap="normal" className={styles.card} aria-label="テストする（送らずに判定）">

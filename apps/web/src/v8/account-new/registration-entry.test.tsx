@@ -128,10 +128,15 @@ it('受信待ちで読み直しても同じLINEを確認し、受信できたと
   expect(calls.receipt).toHaveBeenCalledExactlyOnceWith('own-account')
 
   await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
-  expect(screen.getByText('受信の確認に問題があります')).toBeTruthy()
+  expect(screen.getByText('受信を確認できませんでした')).toBeTruthy()
   expect(screen.queryByRole('dialog', { name: '使い方のスタイルを選ぶ' })).toBeNull()
 
   await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
+  expect(screen.getByText('受信できました')).toBeTruthy()
+  expect(screen.queryByRole('dialog', { name: '使い方のスタイルを選ぶ' })).toBeNull()
+  await act(async () => { await vi.advanceTimersByTimeAsync(2999) })
+  expect(screen.queryByRole('dialog', { name: '使い方のスタイルを選ぶ' })).toBeNull()
+  await act(async () => { await vi.advanceTimersByTimeAsync(1) })
   expect(screen.getByRole('dialog', { name: '使い方のスタイルを選ぶ' })).toBeTruthy()
   expect(sessionStorage.getItem(key)).toBe('own-account')
   expect(calls.connect).not.toHaveBeenCalled()

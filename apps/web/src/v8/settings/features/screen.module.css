@@ -123,6 +123,7 @@
   gap: var(--tpl-sb-row-badge-gap);
   margin: 0;
   min-width: 0;
+  font-size: var(--tpl-sb-row-name);
 }
 
 .rowLabel {
@@ -151,6 +152,12 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* 準備中の行：名前・札・説明を薄くして「まだ使えない」ことを示す（スイッチは共通の押せない灰色）。 */
+.row[data-preparing] .rowText {
+  opacity: var(--polish-disabled-opacity);
+}
+
 
 .usage {
   display: inline-flex;

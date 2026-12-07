@@ -38,7 +38,19 @@ export function applyItemOrder(groups: FeatureGroup[], itemOrder: MenuItemOrder)
       const item = byId.get(id)
       if (item && !sorted.includes(item)) sorted.push(item)
     }
-    return { ...group, items: [...sorted, ...group.items.filter((item) => !sorted.includes(item))] }
+    /*
+     * 保存に無い項目（あとから足した・別の組から移した項目）は、末尾ではなく
+     * 定義で前にいた項目のうしろへ入れる。左メニュー（lib/menu の applyItemOrder）と同じ決まりにして、
+     * 並びを保存したことがある店でも「友だち追加URL」が「友だち追加時」のすぐ下に出るようにする。
+     */
+    const saved = new Set(sorted)
+    const result = [...sorted]
+    let previous: FeatureItem | null = null
+    for (const item of group.items) {
+      if (!saved.has(item)) result.splice(previous ? result.indexOf(previous) + 1 : 0, 0, item)
+      previous = item
+    }
+    return { ...group, items: result }
   })
 }
 

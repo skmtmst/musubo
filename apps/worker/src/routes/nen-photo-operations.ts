@@ -1,3 +1,9 @@
+import { photoSafetyAllowed } from '../services/photo-safety-state.js';
+import {
+  pausedPhotoImageResponse,
+  pausedPhotoOperationResponse,
+  photoPublicPipelineEnabled,
+} from '../lib/photo-public-pipeline.js';
 import { logger } from '@line-crm/shared/server';
 import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
 import { Hono, type Context, type Next } from 'hono';
@@ -265,6 +271,7 @@ nenPhotoOperations.post(
     }
     const lineAccountId = body.lineAccountId.trim();
     if (!await accountVisible(c, lineAccountId)) return c.json({ success: false, error: '写真が見つかりません' }, 404);
+    if (!photoPublicPipelineEnabled(c.env)) return pausedPhotoOperationResponse(c);
     auditLog(c, 'photo.assessment.request', { kind: 'nen-photo', id: c.req.param('id') });
     try {
       const result = await requestPhotoAssessment(c.env.DB, {
@@ -301,6 +308,7 @@ nenPhotoOperations.post(
     }
     const lineAccountId = body.lineAccountId.trim();
     if (!await accountVisible(c, lineAccountId)) return c.json({ success: false, error: '写真が見つかりません' }, 404);
+    if (!photoPublicPipelineEnabled(c.env)) return pausedPhotoOperationResponse(c);
     auditLog(c, 'photo.asset.request', { kind: 'nen-photo', id: c.req.param('id') });
     try {
       const result = await requestPhotoAssetProcessing(c.env.DB, {
@@ -347,6 +355,7 @@ nenPhotoOperations.get(
     const accountId = accountIdFromQuery(c);
     if (!photoId || !accountId) return fail(c, 400, 'ACCOUNT_ID_REQUIRED');
     if (!await accountVisible(c, accountId)) return c.json({ success: false, error: '写真が見つかりません' }, 404);
+    if (!photoPublicPipelineEnabled(c.env)) return pausedPhotoImageResponse(c);
     try {
       const data = await getPhotoDerivatives(c.env.DB, { photoId, lineAccountId: accountId });
       return data ? c.json({ success: true, data }) : c.json({ success: false, error: '写真が見つかりません' }, 404);
@@ -394,12 +403,13 @@ nenPhotoOperations.post(
     }
     const lineAccountId = body.lineAccountId.trim();
     if (!await accountVisible(c, lineAccountId)) return c.json({ success: false, error: '写真が見つかりません' }, 404);
+    if (!photoPublicPipelineEnabled(c.env)) return pausedPhotoOperationResponse(c);
     // 検査が終わっていない写真は一括採用の対象にできない（-22 §4）。
     const approveTargets = decisions.filter((decision) => decision.decision === 'approve');
     if (approveTargets.length > 0) {
       for (const target of approveTargets) {
         const scan = await getFileScanBySubject(c.env.DB, 'photo', target.photoId);
-        if (!scan || scan.status !== 'clean') {
+        if (!await photoSafetyAllowed(c.env.DB, target.photoId, lineAccountId)) {
           const message = !scan || scan.status === 'pending'
             ? '確かめ終わっていない写真があるため一括採用できません'
             : '確認のため採用できない写真があるため一括採用できません';
@@ -478,6 +488,7 @@ nenPhotoOperations.post(
     }
     const lineAccountId = body.lineAccountId.trim();
     if (!await accountVisible(c, lineAccountId)) return c.json({ success: false, error: '写真が見つかりません' }, 404);
+    if (!photoPublicPipelineEnabled(c.env)) return pausedPhotoOperationResponse(c);
     const stepUpToken = c.req.header('X-Step-Up-Token')?.trim();
     if (!stepUpToken || !await consumeStepUpGrant(c.env.DB, {
       tokenHash: await sha256Hex(stepUpToken), staffId: c.get('staff')!.id,
@@ -519,6 +530,7 @@ nenPhotoOperations.get(
     if (!token || !accountId || !await accountVisible(c, accountId)) {
       return c.json({ success: false, error: '原本が見つかりません' }, 404);
     }
+    if (!photoPublicPipelineEnabled(c.env)) return pausedPhotoImageResponse(c);
     try {
       const download = await consumePhotoOriginalDownload(c.env.DB, {
         tokenHash: await sha256Hex(token),

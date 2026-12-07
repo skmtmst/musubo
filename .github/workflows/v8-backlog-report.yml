@@ -5,12 +5,12 @@ on:
     types: [closed]
     branches: [codex/development]
   workflow_run:
-    workflows: [Required PR gate, V8 nightly guard]
+    workflows: [Required PR gate, V8 nightly guard, V8 post-merge guard]
     types: [completed]
   workflow_dispatch:
     inputs:
       run_id:
-        description: '完了済みの Required PR gate または V8 nightly guard の run ID'
+        description: '完了済みの Required PR gate / V8 nightly guard / V8 post-merge guard の run ID'
         required: true
         type: string
 

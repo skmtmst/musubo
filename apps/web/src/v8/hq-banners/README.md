@@ -9,7 +9,7 @@
 - `/hq/banners` → [app/hq/banners/page.tsx](../../app/hq/banners/page.tsx)
 - `/hq/banners/project` → [app/hq/banners/project/page.tsx](../../app/hq/banners/project/page.tsx)
 
-本体：[list.tsx](list.tsx)、[project.tsx](project.tsx)
+本体：[list.tsx](list.tsx)、[project.tsx](project.tsx)、[distribution.tsx](distribution.tsx)
 
 ## 外に見せる名前（index.ts）
 

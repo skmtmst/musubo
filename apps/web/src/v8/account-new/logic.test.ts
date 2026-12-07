@@ -17,7 +17,7 @@ const connection = (webhook: 'passed' | 'failed'): LineAccountConnectData => ({
 })
 
 describe('LINEアカウントを登録（★V8）の小さな計算', () => {
-  it('手順1のまま何も入れていない下書きは戻さない（開き直しただけで「下書きから続けます」を出さない）', () => {
+  it('手順1のまま未入力の下書きは復元しない（開き直すたびに再開案内を出さない）', () => {
     expect(readDraft(storage({ step: 1, accountMethod: 'existing', name: '', channelId: '', loginChannelId: '', lineId: '', tagIds: [], parentId: '', staffIds: [], liffId: '', importFriends: true }))).toBeNull()
   })
 
@@ -31,7 +31,7 @@ describe('LINEアカウントを登録（★V8）の小さな計算', () => {
     expect(readDraft(storage({ step: 1, accountMethod: 'new' }))).toBeNull()
   })
 
-  it('④の5行：検査前はすべて「まだ」、Webhook が止まれば4・5行目は「まだ」のまま、全部通れば保存できる', () => {
+  it('④の5行：未検査はすべて「まだ」、Webhook が止まれば4・5行目は「まだ」のまま、全部通れば保存できる', () => {
     expect(toV8CheckRows(null).map((row) => row.state)).toEqual(['todo', 'todo', 'todo', 'todo', 'todo'])
     const stopped = toV8CheckRows(connection('failed'))
     expect(stopped.map((row) => row.state)).toEqual(['passed', 'passed', 'failed', 'todo', 'todo'])
@@ -131,7 +131,7 @@ describe('①事前確認（v07 p6zMkA）の出しわけ', () => {
   })
 })
 
-describe('v07（LINE新規追加_v07.pen・2026-10-18承認）の小さな計算', () => {
+describe('接続設定・接続確認・引き継ぎの小さな計算', () => {
   it('②は4つ、③は2つの小さな段。札は「Step 2 / 4」の形で、段の無い画面では出さない', () => {
     expect([subTotal(1), subTotal(2), subTotal(3), subTotal(4), subTotal(5)]).toEqual([0, 4, 2, 0, 0])
     expect(stepLabel(2, 2)).toBe('Step 2 / 4')
@@ -179,14 +179,14 @@ describe('v07（LINE新規追加_v07.pen・2026-10-18承認）の小さな計算
 
   it('②のチェックの文は承認した v07 のまま。どの行にも下の一文（理由）が付く', () => {
     expect(WEBHOOK_ACKS.map((ack) => ack.label)).toEqual([
-      'Webhook URL を貼り付けて「更新」を押した',
-      'Webhookの利用をONにした',
-      'Webhookの再送をONにした',
-      'エラーの統計情報をONにした',
+      'URLを貼り付けて「更新」を押した',
+      '「Webhookの利用」をONにした',
+      '「Webhookの再送」をONにした',
+      '「エラーの統計情報」をONにした',
     ])
     expect(LOGIN_ACKS.map((ack) => ack.label)).toEqual([
-      '友だち追加オプションで、この公式アカウントをリンクした',
-      'チャネルを「開発中」から「公開済み」にした',
+      'このLINE公式アカウントをリンクした',
+      'チャネルを「公開済み」にした',
     ])
     expect(WEBHOOK_ACKS[0].note).toBe('貼り付けて更新しないと、下の3つのスイッチが表示されません。')
     expect(LOGIN_ACKS[1].note).toBe('開発中のままだと、お客さま側でログインの画面が開きません。')
@@ -205,7 +205,7 @@ describe('v07（LINE新規追加_v07.pen・2026-10-18承認）の小さな計算
     expect(developerProviderUrl('2012x')).toBe('')
   })
 
-  it('③Step1の5行は上から順に見せる。手前は本当の合否、今の行は確認中、後ろは待機中', () => {
+  it('③Step1の5行は上から順に見せる。完了済みの行は本当の合否、今の行は確認中、後ろは待機中', () => {
     const waiting = toV06CheckRows(null, { running: false, cursor: 0 })
     expect(waiting.map((row) => row.phase)).toEqual(['waiting', 'waiting', 'waiting', 'waiting', 'waiting'])
     // 返事が来る前：先頭だけが「確認中」。
@@ -223,7 +223,7 @@ describe('v07（LINE新規追加_v07.pen・2026-10-18承認）の小さな計算
   })
 
   it('接続確認の5行は、認証の事実とWebhook等の状態を表示する', () => {
-    const titles = ['LINEとつながるかの確認', '2つのチャネルの認証', 'Webhook URL の登録', 'アカウント名・@ID・アイコンの取り込み', '友だち追加の窓口（LIFF）の用意']
+    const titles = ['LINEにつながる', '入力した情報が正しい', 'メッセージを受け取れる', 'アカウント名とアイコンを読み込む', '友だち追加の入口を作る']
     // 押す前（EKLKb）：5行とも「これから何をするか」の文。
     const idle = toV06CheckRows(null, { running: false, cursor: 0 })
     expect(idle.map((row) => row.title)).toEqual(titles)
@@ -245,7 +245,7 @@ describe('v07（LINE新規追加_v07.pen・2026-10-18承認）の小さな計算
     ])
     // Webhook が OFF（eqJbD）：後ろの2行は Webhook 待ちの言い方。
     const off = toV06CheckRows(connection('failed'), { running: false, cursor: 5 })
-    expect(off[2].detail).toBe('URLは登録できましたが、「Webhookの利用」がOFFのままです。下の案内のとおりONにしてください。')
+    expect(off[2].detail).toBe('LINE Developers で「Webhook の利用」がオフです。オンにしてから押し直してください')
     expect(off[3].detail).toBe('Webhookの確認が終わってから取り込みます。')
     expect(off[4].detail).toBe('Webhookの確認が終わってから作ります。')
   })
@@ -288,7 +288,7 @@ describe('v07（LINE新規追加_v07.pen・2026-10-18承認）の小さな計算
     // ほかの行で止まったときは、その行の文を添えた赤い箱。
     const other = checkErrorText('error', rows)
     expect(other?.tone).toBe('danger')
-    expect(other?.title).toContain('Webhook URL の登録')
+    expect(other?.title).toContain('メッセージを受け取れる')
     expect(other?.body).toContain('もう一度確かめて')
   })
 

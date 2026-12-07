@@ -4,6 +4,8 @@ import { knownValue } from '@/lib/known-value'
 import { asArray } from './friend-detail-shape'
 
 import { STATUS_WORD } from './friend-info-status'
+import StatusBadge from '@/components/shared/status-badge'
+import { SUPPORT_STATUS_TONES } from '@/components/shared/status-pill'
 
 import { type ChatStatusInfo,type Props } from './friend-info-types'
 
@@ -13,7 +15,7 @@ import PermissionGatedButton from '@/components/shared/permission-gated-button'
 import Checkbox from '@/components/shared/checkbox'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import CustomerInfoMileage from '@/components/shared/customer-info-mileage'
-import CustomerInfoPanel, { CustomerInfoViewport } from '@/components/shared/customer-info-panel'
+import CustomerInfoPanel, { CustomerInfoEmpty, CustomerInfoViewport } from '@/components/shared/customer-info-panel'
 import { CustomerInfoRows } from '@/components/shared/customer-info-rows'
 import { DragHandle } from '@/components/shared/row-actions'
 import { DelayedSkeleton } from '@/components/shared/skeleton'
@@ -465,13 +467,19 @@ export default function FriendInfoSidebar({ friendId, chatStatus, operatorName, 
                         {editingSupport ? sectionBody(renderSupport(friend)).filter(child => !(isValidElement<{ 'data-customer-memo'?: boolean }>(child) && child.props['data-customer-memo'])) : <>
                           {/* 絵 eovoG：次回予約・次の自動配信も 状況・担当 と同じ行の形（見出し＋値）で続ける。 */}
                           <CustomerInfoRows
-                            rows={[{ label: '状況', value: effectiveStatus ? knownValue(STATUS_WORD, effectiveStatus, '状態を確認できません') : '未設定' }, { label: '担当', value: operators?.find(item => item.id === effectiveOperatorId)?.name ?? operatorName ?? '未割り当て' }, { label: '最後の連絡', value: lastContactAt ? formatDateTime(lastContactAt) : '—' }, { label: '次回予約', value: upcomingRowValue('booking') }, { label: '次の自動配信', value: upcomingRowValue('delivery') }]}
+                            rows={[
+                              { label: '状況', value: effectiveStatus ? knownValue(STATUS_WORD, effectiveStatus, '状態を確認できません') === '状態を確認できません' ? '状態を確認できません' : <StatusBadge tone={SUPPORT_STATUS_TONES[effectiveStatus]}>{knownValue(STATUS_WORD, effectiveStatus, '状態を確認できません')}</StatusBadge> : '未設定', empty: !effectiveStatus },
+                              { label: '担当', value: operators?.find(item => item.id === effectiveOperatorId)?.name ?? operatorName ?? '未割り当て', empty: !(operators?.find(item => item.id === effectiveOperatorId)?.name ?? operatorName) },
+                              { label: '最後の連絡', value: lastContactAt ? formatDateTime(lastContactAt) : '—', empty: !lastContactAt },
+                              { label: '次回予約', value: upcomingRowValue('booking') },
+                              { label: '次の自動配信', value: upcomingRowValue('delivery') },
+                            ]}
                           />
                           {(upcoming.kind === 'error' || (upcoming.kind === 'data' && (upcoming.data.nextBookingError || upcoming.data.nextAutoDeliveryError))) ? (
                             <Button variant="text" size="inline" onClick={() => setUpcomingRetry((key) => key + 1)}>再試行する</Button>
                           ) : null}
                         </>}
-                        {editingSupport ? <CustomerInfoRows rows={[{ label: '最後の連絡', value: lastContactAt ? formatDateTime(lastContactAt) : '—' }]} /> : null}
+                        {editingSupport ? <CustomerInfoRows rows={[{ label: '最後の連絡', value: lastContactAt ? formatDateTime(lastContactAt) : '—', empty: !lastContactAt }]} /> : null}
                       </>
                     },
                     {
@@ -483,13 +491,13 @@ export default function FriendInfoSidebar({ friendId, chatStatus, operatorName, 
                                                                                         size="xs"
                                                                                         onRemove={canEditFriend && tagPickerOpen && friendId ? () => setTagToRemove({ id: tag.id, name: tag.name, friendId }) : undefined}
                                                                                       />)}</TagOverflow>
-                        {(effectiveTags ?? []).length === 0 ? 'なし' : null}
+                        {(effectiveTags ?? []).length === 0 ? <CustomerInfoEmpty>なし</CustomerInfoEmpty> : null}
                         {sectionBody(renderTags(friend)).filter(child => isValidElement<{ id?: string }>(child) && child.props.id === 'inbox-panel-tag-picker')}
                       </>
                     },
                     { key: 'mileage', label: 'マイル', action: mileage.kind === 'data' && isOwnerOrAdmin(staffRole) ? <Button href={`/mileage/friends/detail?id=${encodeURIComponent(friend.id)}`} variant="text" size="inline">編集</Button> : null, content: <CustomerInfoMileage state={mileage} onRetry={() => setMileageRetry(key => key + 1)} /> },
                     { key: 'richMenu', label: 'リッチメニュー', action: canEditFeature('/rich-menus', staffRole) ? <Button href="/rich-menus" variant="text" size="inline">編集</Button> : null, content: sectionBody(renderRichMenu()) },
-                    { key: 'memo', label: 'メモ', action: <PermissionGatedButton allowed={canEditChat} variant="text" size="inline" aria-label="メモを編集" aria-expanded={editingMemo} onClick={() => setEditingMemo(value => !value)}>{editingMemo ? '閉じる' : '編集'}</PermissionGatedButton>, content: editingMemo ? sectionBody(renderSupport(friend)).filter(child => isValidElement<{ 'data-customer-memo'?: boolean }>(child) && child.props['data-customer-memo']) : effectiveNotes || '未設定' },
+                    { key: 'memo', label: 'メモ', action: <PermissionGatedButton allowed={canEditChat} variant="text" size="inline" aria-label="メモを編集" aria-expanded={editingMemo} onClick={() => setEditingMemo(value => !value)}>{editingMemo ? '閉じる' : '編集'}</PermissionGatedButton>, content: editingMemo ? sectionBody(renderSupport(friend)).filter(child => isValidElement<{ 'data-customer-memo'?: boolean }>(child) && child.props['data-customer-memo']) : effectiveNotes || <CustomerInfoEmpty>未設定</CustomerInfoEmpty> },
                   ]}
                   extraSections={Children.toArray(renderDetailSections(friend).props.children).flatMap(child => {
                     if (!isValidElement<{ 'data-customer-section'?: string; children?: React.ReactNode }>(child)) return []

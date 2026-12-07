@@ -1,7 +1,7 @@
 'use client'
 
 /*
- * ★V8 流入と計測のフォルダ（ジャンル）を作る・名前を変える窓。
+ * ★V8 友だち追加URLのフォルダ（ジャンル）を作る・名前を変える窓。
  * 口と送る形は今の窓（app/inflow-links/_components/create-genre-modal.tsx）と同じ：
  * 作る `api.entryRouteGenres.create(name)`、変える `api.entryRouteGenres.update(id, name)`。
  * 409 は「同じ名前がある」。見た目だけ共通の窓（Dialog）にした。
@@ -81,7 +81,7 @@ export default function GenreDialog({
     <Dialog
       open
       title={genre ? 'フォルダ名を変更' : 'フォルダを追加'}
-      description="協力会社名や媒体のまとまりなど、流入リンクをまとめる名前を入れてください。消しても、中の経路は未分類に残ります。"
+      description="協力会社名や媒体のまとまりなど、友だち追加URLをまとめる名前を入れてください。消しても、中の経路は未分類に残ります。"
       busy={submitting}
       initialFocusId={nameError ? inputId : undefined}
       error={error || undefined}

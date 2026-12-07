@@ -8,6 +8,7 @@ vi.hoisted(() => {
 })
 
 const mocks = vi.hoisted(() => ({
+  role: 'owner' as 'owner' | 'admin' | 'staff',
   loadStaffIdentity: vi.fn(),
   list: vi.fn(),
   getConfig: vi.fn(),
@@ -44,7 +45,7 @@ vi.mock('@/lib/staff-role', async (original) => {
   const actual = await original<typeof import('@/lib/staff-role')>()
   return {
     ...actual,
-    useStaffRole: () => 'owner',
+    useStaffRole: () => mocks.role,
     loadStaffIdentity: mocks.loadStaffIdentity,
   }
 })
@@ -52,7 +53,7 @@ vi.mock('@/lib/staff-identity-state', async (original) => {
   const actual = await original<typeof import('@/lib/staff-identity-state')>()
   return {
     ...actual,
-    readStaffIdentity: () => ({ id: 'staff-1', name: '見本 オーナー', role: 'owner' }),
+    readStaffIdentity: () => ({ id: 'staff-1', name: '見本 オーナー', role: mocks.role }),
   }
 })
 vi.mock('@/lib/api', async (original) => {
@@ -101,8 +102,9 @@ const sampleItem = {
 describe('FileScanScreen 読み込み失敗の分類と再読み込み復旧', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mocks.role = 'owner'
     window.history.replaceState(null, '', '/settings/file-scan')
-    mocks.loadStaffIdentity.mockResolvedValue({ success: true, data: { role: 'owner' } })
+    mocks.loadStaffIdentity.mockImplementation(async () => ({ success: true, data: { role: mocks.role } }))
     mocks.getConfig.mockResolvedValue(emptyConfig)
   })
 
@@ -126,12 +128,17 @@ describe('FileScanScreen 読み込み失敗の分類と再読み込み復旧', (
     })
   })
 
-  it('403 応答では通信エラーに丸めず権限の案内を表示する', async () => {
+  it.each([
+    ['owner', 'この操作の権限がありません。権限や対象範囲を確認してください。'],
+    ['admin', 'この操作の権限がありません。オーナーに頼んでください。'],
+    ['staff', 'この操作の権限がありません。オーナーか管理者に頼んでください。'],
+  ] as const)('403 応答では %s に役割に合った権限の案内を表示する', async (role, expected) => {
+    mocks.role = role
     mocks.list.mockRejectedValueOnce(new ApiError(403, 'forbidden'))
 
     render(<FileScanScreen />)
 
     expect(await screen.findByText('この画面を見る権限がありません')).toBeTruthy()
-    expect(screen.getByText('この操作の権限がありません。オーナーか管理者に頼んでください。')).toBeTruthy()
+    expect(screen.getByText(expected)).toBeTruthy()
   })
 })

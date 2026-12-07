@@ -109,7 +109,7 @@ describe('FriendsV8 ガード', () => {
     rerender(<FriendsV8 accountId="acc-2" />)
 
     await waitFor(() => {
-      expect(screen.getByText('この期間に流入リンクから増えた友だちはいません')).toBeTruthy()
+      expect(screen.getByText('この期間に友だち追加URLから増えた友だちはいません')).toBeTruthy()
       expect(screen.getByText('日ごとの集計データを読み込めませんでした。')).toBeTruthy()
     })
     expect(screen.queryByText(/NaN/)).toBeNull()

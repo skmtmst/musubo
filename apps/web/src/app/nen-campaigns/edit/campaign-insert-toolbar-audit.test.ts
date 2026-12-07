@@ -1,25 +1,103 @@
-import { readUiSource as readFileSync } from '../../../../scripts/test-ui-source.mjs'
-import { resolve } from 'node:path'
-import { describe, expect, it } from 'vitest'
+// @vitest-environment happy-dom
+import React, { useState } from 'react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const ROOT = resolve(import.meta.dirname, '../../..')
-const read = (path: string) => readFileSync(resolve(ROOT, path), 'utf8')
+const apiMock = vi.hoisted(() => ({
+  settings: vi.fn(),
+  forms: vi.fn(),
+  overview: vi.fn(),
+  loginUsers: vi.fn(),
+  friends: vi.fn(),
+  tags: vi.fn(),
+}))
 
-describe('NEN配信の差し込み欄監査', () => {
-  it('NEN専用品を増やさず、シナリオ・一斉配信と同じInsertToolbarを使う', () => {
-    const campaign = read('v8/nen-campaigns/edit.tsx')
-    const scenario = read('app/scenarios/first-step/page.tsx')
-    const broadcast = read('components/broadcasts/broadcast-form.tsx')
-    const composer = read('components/shared/message-composer.tsx')
-    const toolbar = read('components/scenarios/insert-toolbar.tsx')
+vi.mock('next/link', () => ({
+  default: ({ children, href, className }: { children: React.ReactNode; href: string; className?: string }) =>
+    React.createElement('a', { href, className }, children),
+}))
+vi.mock('next/navigation', async () => ({
+  ...(await import('@/test-utils/navigation-mock')).navigationMock(),
+  useSearchParams: () => new URLSearchParams('key=order_thanks'),
+}))
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({ selectedAccountId: 'account-a', selectedAccount: { id: 'account-a', name: '公式A' } }),
+}))
+vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
+vi.mock('@/lib/staff-role', async (importOriginal: () => Promise<typeof import('@/lib/staff-role')>) => ({
+  ...(await importOriginal()),
+  useStaffRole: () => 'owner',
+  canManageRole: () => true,
+}))
+vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/api')>) => {
+  const actual = await importOriginal()
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      nenCampaigns: { ...actual.api.nenCampaigns, settings: apiMock.settings, overview: apiMock.overview },
+      forms: { ...actual.api.forms, list: apiMock.forms },
+      friends: { ...actual.api.friends, list: apiMock.friends },
+      accountSettings: { ...actual.api.accountSettings, getTestRecipientLoginUsers: apiMock.loginUsers },
+      tags: { ...actual.api.tags, list: apiMock.tags },
+    },
+  }
+})
 
-    expect(campaign).toContain("import InsertToolbar from '@/components/scenarios/insert-toolbar'")
-    expect(campaign).toContain('<InsertToolbar targetRef={bodyRef}')
-    expect(scenario).toContain('<InsertToolbar targetRef={bodyRef}')
-    // 一斉配信は共通のメッセージ作成（G-9）を通して同じ InsertToolbar を使う。
-    expect(broadcast).toContain('<MessageComposer')
-    expect(composer).toContain('<InsertToolbar')
-    expect(toolbar).toContain('export interface InsertToolbarProps')
-    expect(toolbar).not.toContain('nenCampaign')
+import NenCampaignEditV8 from '@/v8/nen-campaigns/edit'
+import MessageComposer from '@/components/shared/message-composer'
+
+beforeEach(() => {
+  apiMock.settings.mockResolvedValue({
+    success: true,
+    data: [{
+      campaignKey: 'order_thanks', label: '注文ありがとうございます', category: 'transactional',
+      triggerEvent: 'ec.order.arrived', delayDays: 3, deliveryTime: '10:00', isEnabled: true,
+      title: '注文御礼', bodyText: 'こんにちは', buttonLabel: null, buttonUrl: null, imageUrl: null,
+      dedupWindowDays: 30, excludeFormRespondents: false, afterActions: [], formIssue: null, updatedAt: '2026-08-25T10:00:00+09:00',
+    }],
+  })
+  apiMock.forms.mockResolvedValue({ success: true, data: [] })
+  apiMock.overview.mockResolvedValue({ success: true, data: { jobs: { pendingByCampaign: { order_thanks: 0 } } } })
+  apiMock.loginUsers.mockResolvedValue({ success: true, data: [] })
+  apiMock.friends.mockResolvedValue({ success: true, data: [] })
+  apiMock.tags.mockResolvedValue({ success: true, data: [] })
+})
+
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
+
+describe('NEN配信の差し込み欄の共通利用', () => {
+  it('NEN配信編集と共通MessageComposerの両方で共通のInsertToolbarが描画され本文へ差し込める', async () => {
+    render(React.createElement(NenCampaignEditV8, { campaignKey: 'order_thanks' }))
+    const body = await screen.findByLabelText('配信本文')
+    await waitFor(() => expect(body.textContent).toContain('こんにちは'))
+    const insertRow = document.querySelector('[data-message-insert-row]')
+    expect(insertRow).not.toBeNull()
+    const insertBtn = insertRow!.querySelector('button') as HTMLButtonElement
+    expect(insertBtn).not.toBeNull()
+    fireEvent.click(insertBtn)
+    await waitFor(() => expect((body.textContent ?? '').length).toBeGreaterThan('こんにちは'.length))
+    cleanup()
+
+    function ComposerHost() {
+      const [bubbles, setBubbles] = useState([{ id: 'b-1', type: 'text', content: { text: '' } }])
+      return React.createElement(MessageComposer, {
+        bubbles,
+        accountId: 'account-a',
+        onChange: (index: number, next: { id: string; type: string; content: Record<string, unknown> }) =>
+          setBubbles((cur) => cur.map((b, i) => (i === index ? next : b))),
+        onMove: vi.fn(),
+        onDelete: vi.fn(),
+        onAdd: vi.fn(),
+        onPickTemplate: vi.fn(),
+        onSaveTemplate: vi.fn(),
+        onCompose: vi.fn(),
+      } as never)
+    }
+    render(React.createElement(ComposerHost))
+    expect(document.querySelector('[data-message-insert-row]')).not.toBeNull()
   })
 })

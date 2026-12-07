@@ -208,7 +208,7 @@
   border-top: 1px solid var(--color-hairline);
   font-size: var(--text-caption);
 }
-.impactDanger { color: var(--color-danger); font-weight: 600; }
+.impactDanger { color: var(--color-danger); font-size: var(--text-label); font-weight: 600; }
 .impactFaint { color: var(--color-ink-faint); font-size: var(--text-caption); }
 
 /* 閲覧のみ：作るボタンを隠したあとも、その高さだけ空けてフォルダの列の並びを保つ。 */

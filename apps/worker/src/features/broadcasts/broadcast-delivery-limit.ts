@@ -1,3 +1,4 @@
+import { RELEASE_RESERVATION_PIN_SQL } from '../../services/common-var-snapshot.js';
 import type { Broadcast } from '@line-crm/db';
 import type { BroadcastDeliveryLimit, SegmentCondition } from '@line-crm/shared';
 import { parseBroadcastDeliveryLimit } from '@line-crm/shared';
@@ -137,7 +138,7 @@ export async function holdLimitedBroadcast(db: D1Database, broadcast: Broadcast,
   const dispatched = await db.prepare('SELECT 1 FROM broadcast_send_claims WHERE broadcast_id=? AND dispatched_at IS NOT NULL LIMIT 1').bind(broadcast.id).first();
   const result = dispatched
     ? await db.prepare(`UPDATE broadcasts SET stopped_at=?,batch_lock_at=NULL,batch_offset=0 WHERE id=? AND status='sending' AND stopped_at IS NULL AND lock_version=?`).bind(jstNow(),broadcast.id,broadcast.lock_version ?? 1).run()
-    : await db.prepare(`UPDATE broadcasts SET status='draft',scheduled_at=NULL,batch_lock_at=NULL WHERE id=? AND status IN ('scheduled','sending') AND lock_version=?`).bind(broadcast.id,broadcast.lock_version ?? 1).run();
+    : await db.prepare(`UPDATE broadcasts SET status='draft',scheduled_at=NULL,${RELEASE_RESERVATION_PIN_SQL},batch_lock_at=NULL WHERE id=? AND status IN ('scheduled','sending') AND lock_version=?`).bind(broadcast.id,broadcast.lock_version ?? 1).run();
   if (!result.meta.changes) return;
   if (broadcast.line_account_id) await releaseQuotaSlot(db,broadcast.line_account_id,broadcast.id,{ expectedLockVersion: broadcast.lock_version ?? 1 });
   await createNotification(db, { eventType: 'broadcast.quota_short', title: `「${broadcast.title}」を送れませんでした`,

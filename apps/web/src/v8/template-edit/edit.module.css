@@ -24,7 +24,7 @@
 .publishNote { margin: 0; color: var(--color-ink-faint); font-size: var(--text-caption); line-height: var(--tpl-text-sm-lh); overflow-wrap: anywhere; }
 .hint { margin: 0; color: var(--color-ink-faint); font-size: var(--text-micro); line-height: var(--tpl-te-hint-lh); }
 
-/* 名前とフォルダの並び：名前は伸びる・フォルダ 220・間12・下でそろえる。 */
+/* 名前とフォルダの並び：名称欄は伸びる・フォルダ 220・間12・下でそろえる。 */
 .pair { display: flex; align-items: flex-end; gap: var(--tpl-rule-row-gap); width: 100%; }
 .grow { flex: 1 1 0; min-width: 0; }
 .field { display: flex; flex-direction: column; gap: var(--tpl-field-gap-basic); min-width: 0; }
@@ -83,7 +83,7 @@
 
 /* 右の列（作る型の右の列と同じ寸法）：幅380・余白24・左の線。左右は別々に縦へ送る。 */
 .side {
-  align-self: flex-start; position: sticky; top: 0; max-height: 100%;
+  align-self: flex-start; position: sticky; top: 0; max-height: var(--tpl-preview-max-h);
   display: flex; flex-direction: column; align-items: center; flex-shrink: 0;
   width: var(--tpl-te-side-w); min-height: 0; overflow-x: hidden; overflow-y: auto;
   padding: var(--tpl-preview-pad);
@@ -130,7 +130,7 @@
 
 /* スマホ幅：左右を縦に積む（作る型と同じ切り替え）。 */
 @media (max-width: 1023px) {
-  .side { width: 100%; border-left: 0; border-top: 1px solid var(--color-hairline); }
+  .side { position: static; max-height: none; overflow: visible; width: 100%; border-left: 0; border-top: 1px solid var(--color-hairline); }
 }
 
 /* ── クーポン・リサーチ（・） ── */
@@ -212,7 +212,7 @@
 .composerFooterActions { display: flex; gap: var(--tpl-msg-composer-drawer-actions-gap); }
 @media (width < 1152px) { .composerSplit { grid-template-columns: minmax(0, 1fr); } .composerSide { display: none; } }
 
-.composerFooter > :first-child { flex: 1 1 0; min-inline-size: max-content; }
+.composerFooter > :first-child { flex: 1 1 0; min-inline-size: min(max-content, 100%); max-inline-size: 100%; }
 .composerFooter::after { content: ''; flex: 1; }
 
 .composerTitleAccessories { display: flex; align-items: center; gap: var(--tpl-msg-composer-gap-s); }
@@ -221,3 +221,10 @@
 
 .composerFooterActions[data-incomplete] { display: grid; grid-template-columns: auto auto; justify-content: center; max-width: 100%; }
 .composerFooterActions[data-incomplete] > [role='status'] { inline-size: 0; min-inline-size: 100%; grid-column: 1 / -1; text-align: center; }
+
+/* クーポンタイプの行（Pen クーポン独立_v01 1B-2・1B-3）。ラジオと数字の欄を 1 行に並べる。値は globals.css。 */
+.couponChoices { display: flex; flex-direction: column; gap: var(--space-12); }
+.couponChoice { display: flex; align-items: flex-start; gap: var(--space-16); }
+.couponChoice > label { min-width: var(--tpl-te-coupon-img-w); min-height: var(--tpl-hq-control-h); align-items: center; }
+.couponChoiceSub { display: flex; align-items: flex-start; gap: var(--space-16); padding-left: var(--space-24); }
+.couponChoiceSubLabel { display: flex; align-items: center; min-height: var(--tpl-hq-control-h); min-width: calc(var(--tpl-te-coupon-img-w) - var(--space-24)); font-size: var(--text-label); color: var(--color-ink-secondary); }

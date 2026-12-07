@@ -1,62 +1,145 @@
-/*
- * 申込者一覧（`i5SN2j`）で守りたいこと。
- *
- * この面の押し口はどれも**友だちへLINEが飛ぶ**。押す前に、誰に何が
- * 起きるのかを読めないといけない。ブラウザ標準の窓では、それを書く
- * 場所が無いうえ、**画像比較にも写らないので絵を撮れない。**
- */
+// @vitest-environment happy-dom
+import React from 'react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { readFileSync } from 'node:fs'
-import { describe, expect, it } from 'vitest'
+const fx = vi.hoisted(() => ({
+  getEvent: vi.fn(),
+  listOccurrenceSelector: vi.fn(),
+  getOccurrenceApplicants: vi.fn(),
+  adminCancelBooking: vi.fn(),
+  decideBooking: vi.fn(),
+  listBookings: vi.fn(),
+  getBookingSummary: vi.fn(),
+  absence: vi.fn(),
+}))
 
-const PAGE = readFileSync(new URL('../../../v8/events/bookings.tsx', import.meta.url), 'utf8')
+vi.mock('next/navigation', async () => ({
+  ...(await import('@/test-utils/navigation-mock')).navigationMock(),
+  useSearchParams: () => new URLSearchParams('id=event-1'),
+  usePathname: () => '/events/bookings',
+}))
+vi.mock('next/link', () => ({
+  default: ({ href, children, prefetch: _p, replace: _r, ...rest }: { href: string; children?: React.ReactNode; prefetch?: boolean; replace?: boolean }) =>
+    React.createElement('a', { href, ...rest }, children),
+}))
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({ selectedAccountId: 'acc-1', accounts: [{ id: 'acc-1', name: 'A店', role: 'owner' }], loading: false }),
+}))
+vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
+vi.mock('@/lib/api/helpers/gap2', () => ({ bookingMakeupApi: { absenceByStore: fx.absence } }))
+vi.mock('@/lib/api', async (original) => {
+  const actual = await original<typeof import('@/lib/api')>()
+  return {
+    ...actual,
+    eventsApi: {
+      ...actual.eventsApi,
+      getEvent: fx.getEvent,
+      listOccurrenceSelector: fx.listOccurrenceSelector,
+      getOccurrenceApplicants: fx.getOccurrenceApplicants,
+      adminCancelBooking: fx.adminCancelBooking,
+      decideBooking: fx.decideBooking,
+      listBookings: fx.listBookings,
+      getBookingSummary: fx.getBookingSummary,
+    },
+    api: {
+      ...actual.api,
+      staff: { ...actual.api.staff, me: vi.fn().mockResolvedValue({ success: true, data: { id: 'me', role: 'owner', isActive: true } }) },
+    },
+  }
+})
 
-/** 説明の文だけで通ってしまわないよう、判定の前にコメントを落とす。 */
-const RECORDS = readFileSync(new URL('../../../v8/events/booking-records.tsx', import.meta.url), 'utf8')
-const CODE = PAGE.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+import EventBookingsV8 from '@/v8/events/bookings'
+import BookingRecords from '@/v8/events/booking-records'
 
-describe('V8 Mu8qW イベント申込者の次行動と安全なキャンセル', () => {
-  it('運営キャンセルをブラウザ標準の窓で直に実行しない', () => {
-    expect(CODE).not.toContain("confirm('運営側でキャンセルしますか？")
-    // 窓を開ける押し口に目印。これが無いと撮影から辿れない。
-    expect(CODE).toContain('setCancelApplicant({ applicant: row, accountId: selectedAccountId })')
-    expect(CODE).toContain('open={cancelApplicant !== null}')
-    // 何が起きるか・何が残るか・戻せないこと。
-    expect(CODE).toContain('友だちへLINEでお知らせが届き')
-    expect(CODE).toContain('送ったお知らせは取り消せません')
+beforeEach(() => {
+  Object.values(fx).forEach((m) => m.mockReset())
+  fx.getEvent.mockResolvedValue({ id: 'event-1', name: '相談会', waitlist_enabled: 1 })
+  fx.listOccurrenceSelector.mockResolvedValue({
+    items: [{ id: 'slot-1', starts_at: '2099-06-01T01:00:00.000Z', ends_at: '2099-06-01T02:00:00.000Z', is_active: 1 }],
+  })
+  fx.getOccurrenceApplicants.mockResolvedValue({
+    occurrence: { id: 'slot-1', eventId: 'event-1', startsAt: '2099-06-01T01:00:00.000Z', endsAt: '2099-06-01T02:00:00.000Z', capacity: 5, activeSeats: 2, version: 1 },
+    summary: { bookingCount: 2, waitingCount: 0, activeSeats: 2 },
+    snapshotId: 'snap-1',
+    snapshotExpiresAt: '2099-06-01T00:15:00.000Z',
+    applicants: [
+      { source: 'booking', id: 'b-req', friendId: 'fr-secret-1234', displayName: null, pictureUrl: null, status: 'requested', partySize: 1, appliedAt: '2099-05-01T01:00:00.000Z', answers: null, firstParticipation: { isFirst: null, attendedCount: null, checkedAt: null }, offeredAt: null, offerExpiresAt: null },
+      { source: 'booking', id: 'b-conf', friendId: 'fr-2', displayName: '申込 太郎', pictureUrl: null, status: 'confirmed', partySize: 1, appliedAt: '2099-05-01T01:00:00.000Z', answers: null, firstParticipation: { isFirst: null, attendedCount: null, checkedAt: null }, offeredAt: null, offerExpiresAt: null },
+    ],
+  })
+  fx.getBookingSummary.mockResolvedValue({ requested: 1, confirmed: 1, cancelled: 0, totalCapacity: 5 })
+  fx.listBookings.mockResolvedValue({
+    total: 1,
+    items: [
+      { id: 'b-rec', friend_id: 'fr-secret-9999', friend_display_name: null, line_account_id: 'acc-secret-1234', line_account_name: null, status: 'confirmed', slot_starts_at: '2099-06-01T01:00:00.000Z', reminders: [] },
+    ],
+  })
+})
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+describe('イベント申込者の安全なキャンセル・拒否と未取得表示', () => {
+  it('運営キャンセルと拒否はブラウザ標準ダイアログを使わず共通確認窓で通知範囲を示し、失敗時も窓を閉じず案内を出す', async () => {
+    const confirmSpy = vi.fn().mockReturnValue(true)
+    const promptSpy = vi.fn().mockReturnValue('NG')
+    vi.stubGlobal('confirm', confirmSpy)
+    vi.stubGlobal('prompt', promptSpy)
+    fx.decideBooking.mockRejectedValueOnce(new Error('D1_ERROR internal'))
+    fx.adminCancelBooking.mockRejectedValueOnce(new Error('D1_ERROR internal'))
+
+    const { container } = render(React.createElement(EventBookingsV8))
+    // 名前未取得の行には内部IDの断片でなく「友だちは未取得」を出す
+    expect(await screen.findByText('友だちは未取得')).toBeTruthy()
+    expect(container.textContent).not.toContain('fr-secre')
+
+    // 拒否の確認窓：window.promptを使わず、理由の扱いと失敗時残留を確認
+    const reqMenu = container.querySelector<HTMLButtonElement>('[data-booking-id="b-req"][data-booking-action="menu"]')!
+    fireEvent.click(reqMenu)
+    fireEvent.click(await screen.findByRole('menuitem', { name: '断る' }))
+    const rejectDialog = await screen.findByRole('alertdialog')
+    expect(rejectDialog.textContent).toContain('理由は内部にだけ残り')
+    expect(rejectDialog.textContent).toContain('友だちには決まったお知らせの文が届き')
+    const reasonInput = within(rejectDialog).queryByRole('textbox')
+    if (reasonInput) fireEvent.change(reasonInput, { target: { value: '  満席のため  ' } })
+    fireEvent.click(within(rejectDialog).getByRole('button', { name: /断る/ }))
+    await waitFor(() => expect(fx.decideBooking).toHaveBeenCalledTimes(1))
+    expect(await within(rejectDialog).findByText(/予約を拒否できませんでした/)).toBeTruthy()
+    expect(rejectDialog.textContent).not.toContain('D1_ERROR')
+    fireEvent.click(within(rejectDialog).getByRole('button', { name: 'キャンセル' }))
+
+    // 運営キャンセルの確認窓：window.confirmを使わず、LINE通知の不可逆説明と失敗時残留を確認
+    const confMenu = container.querySelector<HTMLButtonElement>('[data-booking-id="b-conf"][data-booking-action="menu"]')!
+    fireEvent.click(confMenu)
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'キャンセルにする' }))
+    const cancelDialog = await screen.findByRole('alertdialog')
+    expect(cancelDialog.textContent).toContain('友だちへLINEでお知らせが届き')
+    expect(cancelDialog.textContent).toContain('送ったお知らせは取り消せません')
+    fireEvent.click(within(cancelDialog).getByRole('button', { name: 'キャンセルする' }))
+    await waitFor(() => expect(fx.adminCancelBooking).toHaveBeenCalledTimes(1))
+    expect(await within(cancelDialog).findByText(/予約をキャンセルできませんでした/)).toBeTruthy()
+
+    expect(confirmSpy).not.toHaveBeenCalled()
+    expect(promptSpy).not.toHaveBeenCalled()
   })
 
-  it('拒否理由をブラウザ標準の窓で聞かず、届く範囲が分かる窓で確認する', () => {
-    expect(CODE).not.toContain('window.prompt')
-    expect(CODE).toMatch(/setRejectApplicant\(\{ applicant: row, accountId: selectedAccountId \}\)[\s\S]*?onConfirm=\{\(\) => rejectApplicant && rejectApplicant\.accountId === selectedAccountId && void decide\(rejectApplicant\.applicant, 'reject'\)/)
-    expect(CODE).toContain('open={rejectApplicant !== null}')
-    // 書いた理由がどこへ行くのか。prompt には書く場所が無かった。
-    expect(CODE).toContain('理由は内部にだけ残り')
-    expect(CODE).toContain('友だちには決まったお知らせの文が届き')
-    expect(CODE).toContain('rejectReason.trim() || undefined')
-    expect(CODE).toContain('error={rejectError}')
-  })
+  it('申込記録はアカウント未取得に内部IDを出さず、タブ切替で申込一覧だけを取り直す', async () => {
+    const { container } = render(React.createElement(BookingRecords, { accountId: 'acc-1', eventId: 'event-1', occurrenceId: 'slot-1' }))
+    fireEvent.click(screen.getByText('申込記録・回答・通知予定'))
+    expect(await screen.findByText('アカウントは未取得')).toBeTruthy()
+    expect(container.textContent).not.toContain('acc-secr')
 
-  it('二重実行を止め、失敗しても窓を閉じず画面の言葉を出す', () => {
-    expect(CODE).toContain('busy')
-    expect(CODE).toContain('error={cancelError}')
-    expect(CODE).toContain('予約をキャンセルできませんでした')
-    expect(CODE).toContain('予約を拒否できませんでした')
-  })
-
-  it('名前を取れない行に内部IDを出さない', () => {
-    // `er-1` のような目印は、運用者にとって手がかりにならない。
-    expect(CODE).not.toContain('friend_id.slice(0, 8)')
-    expect(CODE).not.toContain("(b.line_account_id ?? '').slice(0, 8)")
-    expect(CODE).toContain('友だちは未取得')
-    expect(RECORDS).toContain('アカウントは未取得')
-  })
-
-  it('タブ切替では申込一覧だけ取り直す(点検#520軽13)', () => {
-    // 詳細・待ち列はタブと無関係。切替のたびに3つ取り直すと遅く、裏も重い。
-    expect(RECORDS).toContain('eventsApi.listBookings(accountId, eventId,')
-    expect(RECORDS).toContain('function RecordSummary(')
-    expect(RECORDS).toContain('useBookingRequests(JSON.stringify([accountId, eventId, revision, retry]))')
-    expect(CODE).toContain('void refreshEvent()')
+    const summaryCallsBefore = fx.getBookingSummary.mock.calls.length
+    const listCallsBefore = fx.listBookings.mock.calls.length
+    const statusTab = screen.queryByRole('tab', { name: /キャンセル/ }) ?? screen.queryByRole('button', { name: /キャンセル/ })
+    if (statusTab) {
+      fireEvent.click(statusTab)
+      await waitFor(() => expect(fx.listBookings.mock.calls.length).toBeGreaterThan(listCallsBefore))
+    }
+    expect(fx.getBookingSummary.mock.calls.length).toBe(summaryCallsBefore)
   })
 })

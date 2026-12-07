@@ -203,8 +203,8 @@ export async function getBroadcastListPage(db:D1Database, accountId:string|undef
     WHEN status='scheduled' THEN 'scheduled'
     WHEN status='sending' THEN CASE WHEN EXISTS(SELECT 1 FROM broadcast_send_claims c WHERE c.broadcast_id=b.id AND c.state IN('sent','failed','unknown','claimed')) THEN 'sending' ELSE 'preparing' END
     WHEN status='sent' THEN CASE
+      WHEN EXISTS(SELECT 1 FROM broadcast_send_claims c WHERE c.broadcast_id=b.id AND c.state='unknown') THEN 'needs_confirmation'
       WHEN EXISTS(SELECT 1 FROM broadcast_send_claims c WHERE c.broadcast_id=b.id AND c.state='failed') THEN CASE WHEN EXISTS(SELECT 1 FROM broadcast_send_claims c WHERE c.broadcast_id=b.id AND c.state='sent') THEN 'partial_failed' ELSE 'failed' END
-      WHEN NOT EXISTS(SELECT 1 FROM broadcast_send_claims c WHERE c.broadcast_id=b.id AND c.state='sent') AND EXISTS(SELECT 1 FROM broadcast_send_claims c WHERE c.broadcast_id=b.id AND c.state='unknown') THEN 'failed'
       ELSE 'sent' END
     ELSE 'draft' END AS display_status FROM (${base.sql}) b${folder}`;
   const binds=[opts.now??new Date().toISOString(),...base.params,...folderBinds];
@@ -283,6 +283,18 @@ export interface CreateBroadcastInput {
   afterActionVersionId?: string | null;
   /** 予定日時が入力済みでも、途中保存なら実行待ちにしない。 */
   saveAsDraft?: boolean;
+  /** 予約したときに固定する共通情報の版。予約の保存と同じ batch で書く。 */
+  commonVarPin?: BroadcastCommonVarPin | null;
+}
+
+/**
+ * 予約と一緒に保存する共通情報の版。guard は保存の瞬間に版が変わっていないかを
+ * 確かめる文で、失敗すると同じ batch の保存ごと取り消す。
+ */
+export interface BroadcastCommonVarPin {
+  snapshot: string;
+  executionAt: string;
+  guard: D1PreparedStatement;
 }
 
 export async function createBroadcast(
@@ -296,11 +308,12 @@ export async function createBroadcast(
     ? 'draft'
     : input.scheduledAt ? 'scheduled' : 'draft';
 
-  await db
+  const pin = initialStatus === 'scheduled' ? input.commonVarPin ?? null : null;
+  const insert = db
     .prepare(
       `INSERT INTO broadcasts
-         (id, title, message_type, message_content, message_bubbles_json, target_type, target_tag_id, status, scheduled_at, sent_at, total_count, success_count, account_ids, dedup_priority, track_links, line_account_id, alt_text, stealth_spread_minutes, segment_conditions, folder_id, measure_opens, internal_memo, draft_step, draft_payload_json, message_options_json, after_action_version_id, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (id, title, message_type, message_content, message_bubbles_json, target_type, target_tag_id, status, scheduled_at, sent_at, total_count, success_count, account_ids, dedup_priority, track_links, line_account_id, alt_text, stealth_spread_minutes, segment_conditions, folder_id, measure_opens, internal_memo, draft_step, draft_payload_json, message_options_json, after_action_version_id, common_var_snapshot, common_var_snapshot_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       id,
@@ -327,9 +340,12 @@ export async function createBroadcast(
       input.draftPayloadJson ?? null,
       input.messageOptionsJson ?? null,
       input.afterActionVersionId ?? null,
+      pin?.snapshot ?? null,
+      pin?.executionAt ?? null,
       now,
-    )
-    .run();
+    );
+  if (pin) await db.batch([pin.guard, insert]);
+  else await insert.run();
 
   // 467: 保存で参照表を書き換える。吹き出しの templateId を読む。
   await refreshBroadcastReferences(db, id, input.messageBubblesJson ?? null);
@@ -366,6 +382,8 @@ export type UpdateBroadcastInput = Partial<
   /** 新しい予約で本人が確認した人数。古い人数を引き継がない。 */
   approvalConfirmedCount?: number;
   resetDeliveryAttempt?: boolean;
+  /** 予約したときに固定する共通情報の版。resetCommonVarSnapshot より優先する。 */
+  commonVarPin?: BroadcastCommonVarPin | null;
 };
 
 // 版を必須にし、版なし迂回を残さない。呼び元は PUT 経路だけ。
@@ -466,7 +484,11 @@ export async function updateBroadcast(
       fields.push('dedup_progress = NULL', 'batch_lock_at = NULL', 'success_count = 0',
         'failed_account_ids = NULL', 'sent_at = NULL', 'aggregation_unit = NULL', 'line_request_id = NULL');
     }
-    if (updates.resetCommonVarSnapshot) {
+    if (updates.commonVarPin) {
+      // 予約の保存と同じCAS更新で版を固定する。guard が落ちれば両方残らない。
+      fields.push('common_var_snapshot = ?', 'common_var_snapshot_at = ?');
+      values.push(updates.commonVarPin.snapshot, updates.commonVarPin.executionAt);
+    } else if (updates.resetCommonVarSnapshot) {
       // 新しい試行だけ判定時刻・値を同じCAS更新内で捨てる。provider失敗後に
       // 日時だけ入れ直す同一試行はfalseとして、固定済みsnapshotを維持する。
       fields.push('common_var_snapshot = NULL', 'common_var_snapshot_at = NULL');
@@ -474,8 +496,15 @@ export async function updateBroadcast(
     fields.push('lock_version = lock_version + 1');
     const statement = db.prepare(`UPDATE broadcasts SET ${fields.join(', ')} WHERE id = ? AND lock_version = ? AND status IN ('draft','scheduled')`)
       .bind(...values, id, expectedVersion);
-    const result = updates.resetDeliveryAttempt
-      ? (await db.batch([statement, db.prepare('DELETE FROM broadcast_insights WHERE broadcast_id = ? AND changes() > 0').bind(id)]))[0]
+    const guards = updates.commonVarPin ? [updates.commonVarPin.guard] : [];
+    const result = updates.resetDeliveryAttempt || guards.length > 0
+      ? (await db.batch([
+        ...guards,
+        statement,
+        ...(updates.resetDeliveryAttempt
+          ? [db.prepare('DELETE FROM broadcast_insights WHERE broadcast_id = ? AND changes() > 0').bind(id)]
+          : []),
+      ]))[guards.length]
       : await statement.run();
     if (!result.meta.changes) return null;
   } else {

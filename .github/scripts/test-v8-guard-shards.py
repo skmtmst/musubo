@@ -31,9 +31,18 @@ class GuardShardsTest(unittest.TestCase):
             self.assertEqual(restored, expected.pop('if'), original['name'])
             self.assertEqual(actual, expected, original['name'])
         expected_names = {s['name'] for s in self.original}
+        targeted_names = {
+            'Targeted V8 layout defects on affected routes',
+            'Targeted V8 screen inventory on affected routes',
+        }
         assigned = [s for s in steps if 'matrix.shard ==' in s.get('if', '')]
-        self.assertEqual({s['name'] for s in assigned}, expected_names)
-        self.assertEqual(len(assigned), len(expected_names))
+        targeted = [s for s in assigned if s.get('name') in targeted_names]
+        self.assertEqual({s['name'] for s in targeted}, targeted_names)
+        for step in targeted:
+            self.assertIn("steps.scope.outputs.targeted == 'true'", step['if'])
+        full_assigned = [s for s in assigned if s.get('name') not in targeted_names]
+        self.assertEqual({s['name'] for s in full_assigned}, expected_names)
+        self.assertEqual(len(full_assigned), len(expected_names))
         self.assertIn('v8-behavior-guard', self.workflow['jobs']['required-pr-gate']['needs'])
         self.assertNotIn('strategy', self.workflow['jobs']['v8-behavior-guard'])
 

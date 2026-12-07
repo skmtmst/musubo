@@ -26,10 +26,10 @@ import { DataTable, TableHeadRow, Td, Th, Tr } from '@/components/shared/table'
 import { notifyToast } from '@/components/shared/toast'
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
 import { hqBroadcastsApi } from '@/lib/hq-broadcasts-api'
-import { type ResultTarget, canRetry, failedCount, failureLines, fromApiContent, jpDateTime, preflightBadge, previewText, resultBadge, runBadge, sendTotals } from './model'
+import { type ResultTarget, canRetry, failedCount, failureLines, fromApiContent, jpDateTime, preflightBadge, previewText, resultBadge, runBadge, sendTotals, unknownCount } from './model'
 import styles from './detail.module.css'
 import detailStyles from '../broadcast-detail/detail.module.css'
-import { BroadcastPhone } from '@/v8/broadcast-detail/public/phone/index'
+import MessagePhonePreview from '@/components/shared/message-phone-preview'
 import { japaneseDetailOf, permissionDeniedMessage, withPermissionFailure } from '@/components/shared/api-error-message'
 import { formatNumber as polishFormatNumber } from '@/lib/format'
 import { csvFileName } from '@/lib/csv-file-name'
@@ -84,6 +84,7 @@ export function ResultCard({ run, canManage, onRetry, onRetryAll }: {
 }) {
   const sentTo = run.targets.filter((t) => !t.excluded)
   const success = sentTo.reduce((sum, t) => sum + (t.successCount ?? 0), 0)
+  const unknown = sentTo.reduce((sum, t) => sum + unknownCount(t), 0)
   const failed = sentTo.reduce((sum, t) => sum + failedCount(t), 0)
   const retryable = run.targets.filter((t) => canRetry(run, t))
   return (
@@ -91,12 +92,19 @@ export function ResultCard({ run, canManage, onRetry, onRetryAll }: {
       <div className={styles.cardHead}>
         <div className={styles.cardText}>
           <h2 id="hq-bc-result" className={styles.cardTitle}>アカウントごとの送った結果</h2>
-          <p className={styles.cardSub}>{`${jpDateTime(run.scheduledAt)}・${n(sentTo.length)}店に送信・成功 ${n(success)} 人・失敗 ${n(failed)} 人`}</p>
+          <p className={styles.cardSub}>
+            {`${jpDateTime(run.scheduledAt)}・${n(sentTo.length)}店に送信・成功 ${n(success)} 人・失敗 ${n(failed)} 人${unknown > 0 ? `・確認が必要 ${n(unknown)} 人` : ''}`}
+          </p>
         </div>
         {canManage && retryable.length > 0 ? (
           <Button onClick={onRetryAll}><RotateCcw size={16} aria-hidden="true" />失敗した店にやり直す</Button>
         ) : null}
       </div>
+      {unknown > 0 ? (
+        <Notice tone="warn" appearance="soft">
+          {`${n(unknown)}件は届いたか確かめられませんでした。LINE の側で確かめてください。`}
+        </Notice>
+      ) : null}
       <DataTable className={styles.table} data-design="hq-broadcast-result">
         <thead>
           <TableHeadRow className={styles.headRow}>
@@ -143,9 +151,13 @@ export function ResultCard({ run, canManage, onRetry, onRetryAll }: {
 function FailureReasons({ run }: { run: HqBroadcastRun }) {
   const lines = failureLines(run)
   if (lines.length === 0) return null
+  const hasUnknown = run.targets.some((t) => !t.excluded && (t.failureReasons ?? []).some((f) => f.code === 'delivery_unknown'))
+  const hasOther = run.targets.some((t) => !t.excluded && (t.failureReasons ?? []).some((f) => f.code !== 'delivery_unknown'))
   return (
     <div className={styles.reasons} data-failure-reasons="">
-      <p className={styles.reasonsTitle}>失敗・送れなかった理由</p>
+      <p className={styles.reasonsTitle}>
+        {hasUnknown && !hasOther ? '確認が必要な理由' : hasUnknown ? '確認が必要・送れなかった理由' : '失敗・送れなかった理由'}
+      </p>
       <ul className={styles.reasonList}>
         {lines.map((line, i) => (
           <li key={`${line.accountId}-${i}`} className={styles.reason}>
@@ -218,7 +230,13 @@ function RecipientsTab({ run }: { run: HqBroadcastRun }) {
     }
   }, [run.id, accountId])
   useEffect(() => { void load(0, false) }, [load])
-  const stateLabel = (value: string) => (value === 'sent' ? '届いた' : value === 'failed' ? '失敗' : value === 'pending' || value === 'claimed' ? '送る前' : value)
+  const stateLabel = (value: string) => (
+    value === 'sent' ? '届いた'
+      : value === 'failed' ? '失敗'
+      : value === 'unknown' ? '確認が必要（送達不明）'
+      : value === 'pending' || value === 'claimed' ? '送る前'
+      : value
+  )
   if (sentTo.length === 0) return <p className={detailStyles.note}>まだどのアカウントにも送っていません。送ると、ここに宛先が並びます。</p>
   return (
     <section className={detailStyles.section} aria-label="宛先">
@@ -244,7 +262,7 @@ function RecipientsTab({ run }: { run: HqBroadcastRun }) {
             {rows.map((row) => (
               <Tr key={row.friendId} className={styles.row} data-row-id={row.friendId}>
                 <Td className={styles.colStore}><span className={styles.store} title={row.displayName ?? undefined}>{row.displayName ?? emptyValue('unknown')}</span></Td>
-                <Td className={styles.colState}><StatusBadge tone={row.state === 'sent' ? 'success' : row.state === 'failed' ? 'danger' : 'neutral'} title={row.errorCode ?? undefined}>{stateLabel(row.state)}</StatusBadge></Td>
+                <Td className={styles.colState}><StatusBadge tone={row.state === 'sent' ? 'success' : row.state === 'failed' ? 'danger' : row.state === 'unknown' ? 'warning' : 'neutral'} title={row.errorCode ?? undefined}>{stateLabel(row.state)}</StatusBadge></Td>
                 <Td className={styles.colState}><span className={styles.faint}>{row.sentAt ? jpDateTime(row.sentAt) : emptyValue('unknown')}</span></Td>
               </Tr>
             ))}
@@ -308,7 +326,7 @@ function ActivityTab({ run, names }: { run: HqBroadcastRun; names: Map<string, s
 
 /**
  * 送るまでの段（店の配信の詳細と同じ帯・絵 ）。下書き →（承認待ち）→（予約中）→ 送信中 → 送信済み。
- * 承認が絡まない・予約しない一括配信はその段を省く。分かれ道（一部失敗・失敗あり・止めた・取り消した）は札で添える。
+ * 承認が絡まない・予約しない一括配信はその段を省く。分岐状態（一部失敗・失敗あり・停止・取消済み）は札で添える。
  * 承認の状態は下書きのあいだだけ読める（送ったあとは口に無い）ので、送ったあとは承認の段を出さない。
  */
 function HqDeliveryRail({ run, approvalPending }: { run: HqBroadcastRun; approvalPending: boolean }) {
@@ -324,11 +342,12 @@ function HqDeliveryRail({ run, approvalPending }: { run: HqBroadcastRun; approva
   const badge = runBadge(run)
   const current = run.status === 'prepared' ? (approvalPending ? 'approval' : 'draft')
     : run.status === 'cancelled' ? 'draft'
-    : live.length > 0 && live.every((t) => t.status === 'sent' || t.status === 'failed') ? 'sent'
-    : live.some((t) => t.status === 'sending' || t.status === 'sent') || run.status === 'stopped' ? 'sending'
+    : live.length > 0 && live.every((t) => t.status === 'sent' || t.status === 'failed' || t.status === 'needs_confirmation')
+      ? (badge.label === '確認が必要' ? 'sending' : 'sent')
+    : live.some((t) => t.status === 'sending' || t.status === 'sent' || t.status === 'needs_confirmation') || run.status === 'stopped' ? 'sending'
     : scheduled ? 'scheduled' : 'sending'
   const currentIndex = Math.max(0, steps.findIndex((step) => step.key === current))
-  const branch = ['一部失敗', '失敗あり', '止めた', '取り消した'].includes(badge.label) ? badge : null
+  const branch = ['一部失敗', '失敗あり', '確認が必要', '止めた', '取り消した'].includes(badge.label) ? badge : null
   return (
     <ol className={detailStyles.rail} aria-label="配信の状態">
       {steps.map((step, index) => {
@@ -353,11 +372,11 @@ function HqDeliveryRail({ run, approvalPending }: { run: HqBroadcastRun; approva
   )
 }
 
-/** 送り方（店の配信の詳細と同じ言葉）。分けて送る分数が入っていれば、その分数。 */
-export function deliveryWayText(input: Pick<HqBroadcastRun['input'], 'stealthSpreadMinutes'> | null | undefined, sent: boolean): string {
+/** 送り方と分割の時間。未送信以外は、これから送る約束に見えない名詞で示す。 */
+export function deliveryWayText(input: Pick<HqBroadcastRun['input'], 'stealthSpreadMinutes'> | null | undefined, neutral: boolean): string {
   const minutes = input?.stealthSpreadMinutes ?? 0
-  if (minutes > 0) return `${minutes}分かけて分けて送る`
-  return sent ? 'すぐに全員へ（分けて送らない）' : 'すぐに全員へ'
+  if (minutes > 0) return neutral ? `${minutes}分で分割` : `${minutes}分かけて分けて送る`
+  return neutral ? '一斉配信（分割なし）' : 'すぐに全員へ'
 }
 
 export default function HqBroadcastDetail() {
@@ -561,6 +580,14 @@ function HqBroadcastDetailBody() {
 
   /* 店の配信の詳細と同じ頭・数の帯・右の「配信した設定」とスマホ。統括だけの口はアカウント別の内訳（表）とやり直し。 */
   const sentTo = run ? run.targets.filter((t) => !t.excluded) : []
+  // 送信中や停止後を、まだ送っていない予約と同じ未来形で案内しない。
+  const isBeforeSending = Boolean(run && (run.status === 'prepared' || run.status === 'scheduled')
+    && sentTo.every(t => !t.stopped && !(t.successCount > 0) && ['draft', 'prepared', 'scheduled'].includes(t.status)))
+  const isSent = Boolean(run && run.status !== 'prepared' && run.status !== 'cancelled' && run.status !== 'stopped'
+    && sentTo.length > 0 && sentTo.every(t => !t.stopped && ['sent', 'failed', 'partial_failed', 'needs_confirmation'].includes(t.status)))
+  const deliveryTimeText = run?.scheduledAt
+    ? isBeforeSending ? `${jpDateTime(run.scheduledAt)} に送る予定` : isSent ? `${jpDateTime(run.scheduledAt)} に送信` : `配信日時：${jpDateTime(run.scheduledAt)}`
+    : isBeforeSending ? 'すぐ送る' : isSent ? 'すぐに送信' : '即時配信'
   const delivered = sentTo.reduce((sum, t) => sum + (t.successCount ?? 0), 0)
   const failedPeople = sentTo.reduce((sum, t) => sum + failedCount(t), 0)
   const skipped = run ? run.targets.filter((t) => t.excluded || t.status === 'excluded').length : 0
@@ -598,7 +625,7 @@ function HqBroadcastDetailBody() {
         steps={<>{run ? <HqDeliveryRail run={run} approvalPending={approval.state?.approval.status === 'pending'} /> : null}</>}
         /* 店の詳細と同じ形：題の右に状態の札、題の下に1行の要約。 */
         titleAccessory={badge ? <StatusBadge tone={tone}>{badge.label}</StatusBadge> : undefined}
-        crumbs={run ? <p className={detailStyles.meta}>{`${messageText.replace(' 1通', '')}・${audience}・${run.scheduledAt ? `${jpDateTime(run.scheduledAt)} に${run.status === 'prepared' ? '送る予定' : '送信'}` : 'すぐ送る'}・${n(sentTo.length)}アカウント`}</p> : undefined}
+        crumbs={run ? <p className={detailStyles.meta}>{`${messageText.replace(' 1通', '')}・${audience}・${deliveryTimeText}・${n(sentTo.length)}アカウント`}</p> : undefined}
         actions={<>{run ? (
             <div className={detailStyles.actions}>
               {/* CSV は見るだけの操作。閲覧のみにも出す。 */}
@@ -683,14 +710,14 @@ function HqBroadcastDetailBody() {
             ) : null}
             </ListPageSection>
           </div>
-          {run ? <aside className={detailStyles.side} aria-label="配信した設定とメッセージ">
-            <h3 className={detailStyles.secTitle}>配信した設定</h3>
+          {run ? <aside className={detailStyles.side} aria-label={isSent ? '配信した設定とメッセージ' : '配信の設定とメッセージ'}>
+            <h3 className={detailStyles.secTitle}>{isSent ? '配信した設定' : '配信の設定'}</h3>
             <dl className={detailStyles.rows}>
               {[
                 ['送るアカウント', `${n(sentTo.length)}アカウント${skipped ? `（外した ${n(skipped)}）` : ''}`],
                 ['対象', `${audience} ${n(people)} 人`],
-                [run?.status === 'prepared' ? '送る日時' : '送った日時', run?.scheduledAt ? jpDateTime(run.scheduledAt) : 'すぐ送る'],
-                ['送り方', deliveryWayText(run?.input, run?.status !== 'prepared')],
+                [isBeforeSending ? '送る日時' : isSent ? '送った日時' : '配信日時', run?.scheduledAt ? jpDateTime(run.scheduledAt) : isBeforeSending ? 'すぐ送る' : isSent ? 'すぐに送信' : '即時配信'],
+                ['送り方', deliveryWayText(run?.input, !isBeforeSending)],
                 ['メッセージ', messageText],
               ].map(([label, value]) => (
                 <div key={label} className={detailStyles.row}><dt>{label}</dt><dd title={value}>{value}</dd></div>
@@ -699,11 +726,16 @@ function HqBroadcastDetailBody() {
             {run ? (
               <>
                 <h3 className={detailStyles.secTitle}>メッセージ</h3>
-                <BroadcastPhone
-                  broadcast={{ messageType: run.input?.messageType ?? 'text', messageContent: previewText(fromApiContent(run.input?.messageContent ?? ''), exampleStore), messageBubbles: bubbles }}
-                  accountName={exampleStore}
-                  chip={run.scheduledAt ? jpDateTime(run.scheduledAt) : '送る前の見本'}
+                <MessagePhonePreview
+                  messageType={run.input?.messageType ?? 'text'}
+                  messageContent={previewText(fromApiContent(run.input?.messageContent ?? ''), exampleStore)}
+                  messageBubbles={bubbles}
+                  accountName={exampleStore.trim() || 'musubo'}
+                  caption={run.scheduledAt ? jpDateTime(run.scheduledAt) : '送る前の見本'}
                   time={run.scheduledAt ? jpDateTime(run.scheduledAt).replace(/^.*）/, '') : emptyValue('unknown')}
+                  compact={false}
+                  title={null}
+                  emptyText="テキストを入力すると表示されます"
                 />
               </>
             ) : null}
@@ -727,7 +759,7 @@ function HqBroadcastDetailBody() {
           onCancel={() => { setAsk(null); setError(''); if (actConflict) void load() }}
         >
           {ask.kind === 'send' && run ? <OperationTargetSummary accounts={run.targets.filter((target) => !target.excluded && target.blockedReasons.length === 0).map((target) => ({ id: target.accountId, name: target.accountName }))} showAccountCount /> : null}
-          {ask.kind === 'retry' || ask.kind === 'retry-all' ? <><OperationTargetSummary accounts={remainingRetryTargets.map(target => ({ id: target.accountId, name: target.accountName }))} compactAccounts /><p>{ask.kind === 'retry-all' ? `${n(remainingRetryTargets.length)}店・${retryCountText}` : retryCountText}</p></> : null}
+          {ask.kind === 'retry' || ask.kind === 'retry-all' ? <><OperationTargetSummary accounts={remainingRetryTargets.map(target => ({ id: target.accountId, name: target.accountName }))} compactAccounts /><p className="text-body">{ask.kind === 'retry-all' ? `${n(remainingRetryTargets.length)}店・${retryCountText}` : retryCountText}</p></> : null}
           {ask.kind === 'send' && gate === 'single' && approval.state ? <SingleOperatorFields recipientCount={approval.state.gate.recipientCount} value={confirmCount} onChange={setConfirmCount} /> : null}
         </ConfirmDialog>
       ) : null}

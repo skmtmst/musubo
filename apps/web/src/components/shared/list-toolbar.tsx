@@ -176,6 +176,7 @@ export default function ListToolbar({
   secondary,
   sort,
   layout = 'band',
+  singleRow = false,
   preserveFilterChips = false,
 }: {
   sort?: ListToolbarSortProps
@@ -198,11 +199,13 @@ export default function ListToolbar({
    * 2段目＝札）。段の間10・段の中の間6。
    */
   layout?: 'band' | 'stacked'
+  /** 狭い板（1100px未満）でも収まる幅なら 1 行を保つ。収まらない幅では実寸判定で折り返す。 */
+  singleRow?: boolean
 }) {
   const ref = useToolbarFit()
   const { leading, persistent, trailingAccessory } = useContext(LeadingContext)
   return (
-    <div ref={ref} className={styles.toolbar} data-shared-part="list-toolbar" data-list-toolbar data-toolbar-layout={layout} style={search?.width ? ({ '--list-search-width': `${search.width}px` } as React.CSSProperties) : undefined}>
+    <div ref={ref} className={styles.toolbar} data-shared-part="list-toolbar" data-list-toolbar data-toolbar-layout={layout} data-toolbar-single-row={singleRow || undefined} style={search?.width ? ({ '--list-search-width': `${search.width}px` } as React.CSSProperties) : undefined}>
       <div className={styles.row1} data-toolbar-tools data-toolbar-row>
         {leading ? <span className={styles.leading} data-toolbar-leading data-toolbar-persistent={persistent || undefined}>{leading}</span> : null}
         {search ? <div className={styles.search} data-toolbar-search><SearchField

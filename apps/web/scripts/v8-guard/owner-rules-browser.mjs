@@ -291,7 +291,9 @@ export default function scanOwnerRules() {
       if (!/作る|つくる|新規|追加/.test(el.textContent) || el.closest('table,[role="dialog"],[data-shared-part="sticky-bar"],[data-design-part="card"]')) continue
       const correct = frame.dataset.listCreatePlacement === 'heading' || !folders
         ? el.closest('[data-template-region="heading"]')
-        : rail ? rail.contains(el) : el.closest('[data-template-region="toolbar"]')
+        : frame.dataset.listCreatePlacement === 'narrow-heading'
+          ? rail ? rail.contains(el) : el.closest('[data-template-region="heading"]')
+          : rail ? rail.contains(el) : el.closest('[data-template-region="toolbar"]')
       if (!correct) add('create-action-placement', el, { folders: Number(folders), rail: Number(Boolean(rail)) })
     }
   }

@@ -93,7 +93,7 @@ export function areaPlace(area: RichArea, all: RichArea[]): string {
 /*
  * 面を押したら（共通の欄 TapActionField・YPzmo）：未設定＋6つ。LINE のリッチメッセージ（イメージマップ）は
  * URL とメッセージしか持てない（postback は保存で断られる：packages/shared の richMessageActions
- * 「イメージマップはpostbackに対応していません」）ので、前の「動きを実行する」は外した。
+ * 「イメージマップはpostbackに対応していません」）ため、postback を使う「動きを実行する」は対象から除外している。
  * 予約・回答フォーム・予約履歴・来店スタンプはアカウントの LIFF の URL（uri）で保存する。
  */
 export type AreaActionKind = 'none' | TapActionKind
@@ -475,7 +475,7 @@ export default function TemplateRichEditor({ visual = false, host }: { visual?: 
         footerInfo={host ? undefined : <TemplatePublishNote />}
         footerActions={(
           <>
-            {host ? <Button type="button" onClick={host.onCancel}>キャンセル</Button> : <Button href="/templates">キャンセル</Button>}
+            {host ? <Button type="button" onClick={() => guarded(host.onCancel)}>キャンセル</Button> : <Button href="/templates">キャンセル</Button>}
             <Button type="button" onClick={() => void onSaveDraft()} disabled={busy || Boolean(blocked)} title={blocked ?? undefined} busy={saving && !publishing} busyLabel="保存中…">
               下書きを保存
             </Button>
@@ -536,6 +536,7 @@ export default function TemplateRichEditor({ visual = false, host }: { visual?: 
                 error={fields.error('image') ?? undefined}
                 size="compact"
                 aspectRatio="1 / 1"
+                controlsBelow
                 title="画像を追加"
                 previewAlt="リッチメッセージの画像"
                 value={imageSet ? imageUrl.trim() : null}

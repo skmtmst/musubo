@@ -150,7 +150,7 @@ describe('site_tracking の画面ゲート(#859)', () => {
     await settle(200)
 
     expect(host.textContent).not.toContain('サイトスクリプト')
-    expect(host.textContent).toContain('流入と計測')
+    expect(host.textContent).toContain('友だち追加URL')
     expect(host.textContent).toContain('広告とのつなぎ')
   })
 

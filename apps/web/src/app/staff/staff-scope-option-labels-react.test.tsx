@@ -103,6 +103,7 @@ vi.mock('@/lib/api', async (importOriginal) => {
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const { default: StaffPage } = await import('./page')
+const { forgetSessionSnapshot, rememberSessionSnapshot } = await import('@/lib/session-snapshot')
 
 /* [機能名, edit の説明, view の説明, none の説明] の期待表。SCOPE_ROWS の正本と同じ順。 */
 const EXPECTED_ROWS = [
@@ -138,15 +139,28 @@ async function openPermissionView() {
   await waitFor(() => expect(screen.getByText('項目ごとに決める')).toBeTruthy())
 }
 
+/** 運営が代理（書き込み）で入っている状態。「運用状態」の行はこの時だけ出る（1204-1205 A34）。 */
+function enterAsOps() {
+  rememberSessionSnapshot({ impersonation: { id: 'imp-1', tenantId: 't-1', mode: 'write' } as never, unfamiliarAt: null, stepUpMethod: 'none' })
+}
+
 beforeEach(() => {
   fixture.updateStaff.mockReset().mockResolvedValue({ success: true, data: state.members[0] })
   state.users[0] = accessUser({})
+  forgetSessionSnapshot()
 })
 
 afterEach(() => cleanup())
 
 describe('「項目ごとに決める」の説明文と読み上げ名 (STAFF-01)', () => {
+  it('店の人には「運用状態」の行を出さず、ほかの行はそのまま出す', async () => {
+    await openPermissionView()
+    expect(screen.queryByRole('group', { name: '運用状態の見せ方' })).toBeNull()
+    for (const [label] of EXPECTED_ROWS.filter(([name]) => name !== '運用状態')) expect(scopeGroup(label)).toBeTruthy()
+  })
+
   it('全行・3段階の見た目の説明と読み上げ名が権限の実態と一致する', async () => {
+    enterAsOps()
     await openPermissionView()
 
     for (const [label, edit, view, none] of EXPECTED_ROWS) {
@@ -167,6 +181,7 @@ describe('「項目ごとに決める」の説明文と読み上げ名 (STAFF-01
   })
 
   it('「見えるだけ」は配信・返信・変更を許さない説明になり、「出さない」は見せないと書く', async () => {
+    enterAsOps()
     await openPermissionView()
 
     // 監査で指摘された組み合わせ: 配信の閲覧に「作成・配信」、受信箱に「返信できる」、

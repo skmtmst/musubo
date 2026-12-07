@@ -1,0 +1,83 @@
+// @vitest-environment happy-dom
+import React from 'react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { requestUnsavedAction } from '@/lib/unsaved-action'
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), replace: () => {} }),
+  usePathname: () => '/ops/support',
+  useSearchParams: () => new URLSearchParams(''),
+}))
+vi.mock('next/link', () => ({ default: ({ children, ...props }: React.ComponentProps<'a'>) => <a {...props}>{children}</a> }))
+
+const net = vi.hoisted(() => ({ tickets: vi.fn(), ticket: vi.fn(), saveDraft: vi.fn() }))
+const mkTicket = (i: number) => ({
+  id: `t${i}`, ticketNo: i, ticketLabel: `#${i}`, tenantId: 'ten', tenantName: `契約先${i}`, tenantPlanKey: null, tenantPlanStatus: 'active',
+  tenantStatus: 'active', staffId: null, staffName: '担当', staffRole: null, staffEmailRegistered: true, kind: 'usage', kindLabel: '使い方',
+  subject: `件名${i}`, subjectAuto: false, body: '本文', attachments: [], stage: 'new', stageLabel: '新規', priority: 'medium',
+  priorityLabel: '中', channel: 'admin', channelLabel: '管理画面', assigneeStaffId: null, replyCount: 0, firstRepliedAt: null,
+  lastMessageAt: '2026-10-01T00:00:00Z', resolvedAt: null, closedAt: null, createdAt: '2026-10-01T00:00:00Z', updatedAt: '2026-10-01T00:00:00Z',
+})
+
+vi.mock('@/lib/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/api')>()
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      ops: {
+        ...actual.api.ops,
+        support: {
+          ...actual.api.ops.support,
+          summary: async () => ({ success: true, data: { byStage: { all: 2, new: 2, in_progress: 0, waiting: 0, resolved: 0, closed: 0 }, kpis: null } }),
+          tickets: (...args: unknown[]) => net.tickets(...args),
+          ticket: (...args: unknown[]) => net.ticket(...args),
+          saveDraft: (...args: unknown[]) => net.saveDraft(...args),
+        },
+      },
+    },
+  }
+})
+vi.mock('./use-ops-read-only', () => ({ useOpsReadOnly: () => false, useOpsReadOnlyState: () => 'writer' as const }))
+
+import OpsSupportV8 from './support'
+
+beforeEach(() => {
+  net.tickets.mockResolvedValue({ success: true, data: [mkTicket(1), mkTicket(2)], total: 2 })
+  net.ticket.mockImplementation(async (id: string) => ({
+    success: true,
+    data: { ticket: mkTicket(Number(id.slice(1))), messages: [], draft: null, tenant: {} },
+  }))
+  net.saveDraft.mockResolvedValue({ success: true, data: { body: '書きかけの返事', updatedAt: '2026-10-01T00:01:00Z' } })
+})
+afterEach(() => { cleanup(); vi.clearAllMocks() })
+
+test('返信の入力途中に別チケットへ移る・画面を離れるときは未保存の確認を出し、下書き保存後は確認を出さない', async () => {
+  render(<OpsSupportV8 />)
+  const box = await screen.findByLabelText('返信') as HTMLTextAreaElement
+  fireEvent.change(box, { target: { value: '書きかけの返事' } })
+
+  // 別チケットをクリックすると確認ダイアログが出る。
+  fireEvent.click(screen.getByRole('button', { name: /件名2/ }))
+  const dialog = await screen.findByRole('dialog', { name: '保存していない変更があります' })
+  expect(dialog).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: '編集を続ける' }))
+  expect(screen.queryByRole('dialog', { name: '保存していない変更があります' })).toBeNull()
+  expect((screen.getByLabelText('返信') as HTMLTextAreaElement).value).toBe('書きかけの返事')
+
+  // 画面外への移動要求でも確認ダイアログが出る。
+  const leaveAction = vi.fn()
+  await act(async () => { requestUnsavedAction(leaveAction) })
+  await screen.findByRole('dialog', { name: '保存していない変更があります' })
+  expect(leaveAction).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: '編集を続ける' }))
+
+  // 下書き保存した後は未保存の確認を出さずに移動できる。
+  const saveButton = screen.getByRole('button', { name: '下書き保存' }) as HTMLButtonElement
+  fireEvent.click(saveButton)
+  await waitFor(() => expect(net.saveDraft).toHaveBeenCalledWith('t1', '書きかけの返事'))
+  await waitFor(() => expect(saveButton.disabled).toBe(false))
+  await act(async () => { requestUnsavedAction(leaveAction) })
+  expect(leaveAction).toHaveBeenCalledTimes(1)
+})

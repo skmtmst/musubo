@@ -68,7 +68,14 @@
 .tile[data-selected] .tileImage { outline: var(--tpl-hb-selection-outline); outline-offset: var(--tpl-hb-selection-inset); }
 .selectionCount { white-space: nowrap; font-size: var(--text-caption); font-weight: 600; color: var(--color-ink); }
 .generationInfo { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--text-micro); color: var(--color-ink-secondary); line-height: var(--tpl-hb-small-lh); white-space: nowrap; }
-.distributionProgress { margin-top: var(--tpl-hb-tool-gap); font-size: var(--text-caption); line-height: var(--tpl-hb-small-lh); color: var(--color-ink-secondary); }
+/* アカウントへ配る画面：道具の並びと、確かめの窓の行。 */
+.distributionSelected { flex-shrink: 0; white-space: nowrap; font-size: var(--text-caption); font-weight: 700; color: var(--color-ink); }
+.distributionSearch { width: var(--tpl-htn-search-w); flex-shrink: 0; }
+.distributionNone { margin: 0; padding: var(--tpl-htn-empty-pad); text-align: center; font-size: var(--text-caption); line-height: var(--tpl-hb-dialog-desc-lh); color: var(--color-ink-secondary); }
+.distributionRows { display: flex; flex-direction: column; align-self: stretch; }
+.distributionRow { display: flex; align-items: center; gap: var(--tpl-htn-gap-s); padding: var(--tpl-htn-result-row-pad); box-shadow: var(--tpl-htn-line-bottom); font-size: var(--text-caption); line-height: var(--tpl-hb-dialog-desc-lh); }
+.distributionRowName { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--color-ink); }
+.distributionRowText { flex: 0 1 auto; min-width: 0; color: var(--color-ink-secondary); text-align: right; }
 .tileImage:focus-visible, .star:focus-visible { outline: var(--tpl-hb-selection-outline); outline-offset: var(--tpl-hb-selection-outset); }
 
 .footer { margin-inline: var(--tpl-hb-footer-margin); }

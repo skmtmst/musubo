@@ -1,7 +1,7 @@
 'use client'
 
 import React, { type ButtonHTMLAttributes, type ReactNode, type Ref } from 'react'
-import { usePermissionLockTip } from './permission-lock-tip'
+import { permissionLockControlClass, usePermissionLockTip } from './permission-lock-tip'
 import styles from './icon-button.module.css'
 
 /** アイコンだけの操作。見える名前の代わりにaria-labelを必須にする。 */
@@ -41,11 +41,12 @@ export default function IconButton({
     if (typeof ref === 'function') ref(element)
     else if (ref) ref.current = element
   }
+  const locked = Boolean(lockedReason || (props as Record<string, unknown>)['data-permission-locked'] !== undefined)
   return (<>
     <button
       ref={setRef}
       type={type}
-      className={[styles.button, className].filter(Boolean).join(' ')}
+      className={[styles.button, locked && permissionLockControlClass, className].filter(Boolean).join(' ')}
       aria-label={ariaLabel}
       data-design-node="H0V8EK"
       data-size={size}

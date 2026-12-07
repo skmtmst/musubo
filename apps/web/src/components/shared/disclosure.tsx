@@ -20,6 +20,7 @@ export function DisclosureToggle({ open, controls, onToggle, subject }: { open: 
  */
 export default function Disclosure({
   title,
+  description,
   hint,
   defaultOpen = false,
   size = 'standard',
@@ -33,6 +34,8 @@ export default function Disclosure({
   children,
 }: {
   title: ReactNode
+  /** 見出しの下に添える短い説明文。 */
+  description?: ReactNode
   /** 閉じている時に右へ出す要約。開くと消える。 */
   hint?: ReactNode
   defaultOpen?: boolean
@@ -61,7 +64,14 @@ export default function Disclosure({
       className={[styles.root, size === 'compact' ? styles.compact : '', className].filter(Boolean).join(' ')}
     >
       <summary className={styles.summary} data-selected={selected || undefined}>
-        <span className={styles.title}>{title}</span>
+        {description ? (
+          <span className={styles.titleBlock}>
+            <span className={styles.title}>{title}</span>
+            <span className={styles.description}>{description}</span>
+          </span>
+        ) : (
+          <span className={styles.title}>{title}</span>
+        )}
         {hint ? <span className={styles.hint}>{hint}</span> : null}
         <ChevronDown aria-hidden="true" className={styles.chevron} />
       </summary>

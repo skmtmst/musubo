@@ -186,7 +186,7 @@ describe('V8 リッチメニュー一覧', () => {
     expect(unfiledRow.querySelector('[data-folder-dot]')?.getAttribute('aria-label')).toBe('フォルダ：未分類')
   })
 
-  // 2026-10-06 オーナー決定：閲覧のみには押せないボタンを置かずに隠す（帯は出す）。
+  // 閲覧のみ権限には押せないボタンを置かずに隠す（閲覧のみの帯は出す）。
   test('見るだけの人には閲覧のみの帯が出て、メニューを作るは出さない', async () => {
     fixture.role = 'staff'
     const view = render(<RichMenusListV8 />)

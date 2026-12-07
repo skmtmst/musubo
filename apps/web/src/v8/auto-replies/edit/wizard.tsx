@@ -470,8 +470,8 @@ function AutoReplyWizardV8Inner() {
   const goToStep = useCallback(
     (next: WizardStep, ruleId?: string) => {
       const query = new URLSearchParams()
-      // 保存直後は state が追いつく前なので、渡された id を優先する。
-      // id が落ちると読み直したときに下書きに戻れない。
+      // 保存直後は state が追いつく前のため、引数で渡された id を優先する。
+      // id を URL に残さないと再読み込み時に下書きへ戻れなくなるため。
       const keepId = ruleId ?? autoReplyId
       if (keepId) query.set('id', keepId)
       query.set('step', next)
@@ -843,7 +843,7 @@ function AutoReplyWizardV8Inner() {
   const renderPreview = (withPhone: boolean) => renderWizardPreview({ acknowledged, autoReplyId, conflicts, dryRun, form, imageContent, isActive, matchedLast28Days, myIndex, myPositionLabel, orderedRules, previewAccountName, replyPreviewText, selectedTemplate, setAcknowledged: editAcknowledged, step, testMessage, triggerSamples, conflictsReadable }, withPhone)
 
   return (
-    <SaveErrorScope errors={saveErrors}><CreatePage dirty={false} step={STEP_ORDER.indexOf(step)} footerPlacement="floating" boardId={step === 'trigger' && narrow ? 'Z2LIUx' : STEP_DESIGN_NODES[step]} title={pageTitle} help={<>
+    <SaveErrorScope errors={saveErrors}><CreatePage dirty={false} step={STEP_ORDER.indexOf(step)} boardId={step === 'trigger' && narrow ? 'Z2LIUx' : STEP_DESIGN_NODES[step]} title={pageTitle} help={<>
           {step === 'basic' ? (
             'いまは停止中として作ります。最後の「確認」で有効にします。'
           ) : (

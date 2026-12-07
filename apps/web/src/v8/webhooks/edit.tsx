@@ -16,7 +16,7 @@ import { TextField as SharedTextField } from '@/components/shared/text-field'
 
 
 /**
- * 送信Webhookの編集（#939 N-363）。
+ * 送信Webhookの編集。
  *
  * 作ったあとに「名前・URL・いつ送るか・送り直す回数」を直せるようにする。
  * 合言葉（シークレット）はここでは触らない。入れ直しは一覧の
@@ -34,6 +34,7 @@ function EditWebhookPageInner() {
   const [url, setUrl] = useState('')
   const [eventTypes, setEventTypes] = useState('')
   const [maxRetries, setMaxRetries] = useState('0')
+  const [baseline, setBaseline] = useState<string | null>(null)
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error' | 'not-found'>('loading')
   /*
    * W159：いま入力欄に入っている中身が、どの送り先（とアカウント）のものか。
@@ -95,10 +96,13 @@ function EditWebhookPageInner() {
           setLoadState('error')
           return
         }
+        const nextEventTypes = res.data.eventTypes.join(', ')
+        const nextMaxRetries = String(res.data.maxRetries ?? 0)
         setName(res.data.name)
         setUrl(res.data.url)
-        setEventTypes(res.data.eventTypes.join(', '))
-        setMaxRetries(String(res.data.maxRetries ?? 0))
+        setEventTypes(nextEventTypes)
+        setMaxRetries(nextMaxRetries)
+        setBaseline(JSON.stringify({ name: res.data.name, url: res.data.url, eventTypes: nextEventTypes, maxRetries: nextMaxRetries }))
         setLoadedKey(`${selectedAccountId}|${id}`)
         setLoadState('ready')
       })
@@ -180,11 +184,15 @@ function EditWebhookPageInner() {
     )
   }
 
+  const currentSnapshot = JSON.stringify({ name, url, eventTypes, maxRetries })
+  const dirty = loadState === 'ready' && loadedKey === currentKey && baseline !== null && currentSnapshot !== baseline
+
   return (
     <SaveErrorScope errors={saveErrors}><CreatePage
       title="送り先を直す"
       help="送り先の設定を直します。合言葉はこの画面では変わりません。"
       parent={['外部連携', '/webhooks']}
+      dirty={dirty}
       saveLabel="保存する"
       successHref={() => '/webhooks'}
       validate={() => {
@@ -192,7 +200,7 @@ function EditWebhookPageInner() {
         if (loadState !== 'ready' || loadedKey !== currentKey) return '送り先の設定を読み込んでいます。読み込みが終わってから保存してください'
         if (!name.trim()) return '名前を入力してください'
         if (!/^https:\/\//.test(url.trim())) return 'URLは https:// で始めてください'
-        // d23b R416: 口側と登録画面は0〜7を受け付ける。編集画面だけ狭いと、
+        // API側と登録画面は0〜7を受け付ける。編集画面だけ狭いと、
         // 7で登録したものが他の項目の変更ごと弾かれてしまう。
         const retries = Number(maxRetries)
         if (!Number.isInteger(retries) || retries < 0 || retries > 7) {
@@ -215,6 +223,7 @@ function EditWebhookPageInner() {
             maxRetries: Number(maxRetries) || 0,
           })
           if (!res.success) throw new Error(res.error)
+          setBaseline(currentSnapshot)
         } catch (caught) {
       saveErrors.capture(caught)
           // 保存できない時は、担当者へ依頼する案内を出す。
@@ -224,7 +233,7 @@ function EditWebhookPageInner() {
           throw caught
         }
         /*
-          d23b R422: 保存が返る前にアカウントが切り替わっていたら、切り替え
+          保存が返る前にアカウントが切り替わっていたら、切り替え
           先の画面を一覧へ飛ばさない。保存そのものは済んでいるので、完了と
           場所を確かめる案内だけ残す（例外にすると画面遷移を止められる）。
         */

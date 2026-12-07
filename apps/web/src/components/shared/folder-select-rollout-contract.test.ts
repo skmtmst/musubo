@@ -1,16 +1,15 @@
-/*
- * ★V8 物を作る・直す画面の「どのフォルダに入れるか」は FolderSelect（dLffh・その場で作れる）。
- * 画面ごとに作り方を書かず、各画面は自分の種類のフォルダの口を onCreate に渡すだけ（オーナー 2026-10-08）。
- * 閲覧のみ・権限なしでは onCreate を渡さない（「＋ 新しいフォルダを作る」を出さない）ことを、
- * 各画面が onCreate を権限の値で切り替えているかで見張る。
- */
+// @vitest-environment happy-dom
+import React from 'react'
 import { readUiSource } from '../../../scripts/test-ui-source.mjs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+import { join } from 'node:path'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import FolderSelect from './folder-select'
 
-const SRC = join(dirname(fileURLToPath(import.meta.url)), '../..')
+const SRC = join(__dirname, '../..')
 const read = (path: string) => readUiSource(join(SRC, path), 'utf8')
+
+afterEach(cleanup)
 
 /** 画面 → onCreate を決める権限の値（その値が偽なら作らせない）。 */
 const SOURCE_GUARD_SCREENS: Array<[string, RegExp]> = [
@@ -60,10 +59,21 @@ describe('物のフォルダを選ぶ欄は FolderSelect（dLffh）', () => {
     expect(source).not.toMatch(/<Select[^>]*aria-label="(?:フォルダ|所属フォルダ|入れるフォルダ|置き場（フォルダ）|シナリオのフォルダ|友だち情報欄のフォルダ)"/s)
   })
 
-  it('作る受け口は画面に書かず、共通部品の板（iBuZH）が持つ', () => {
+  it('作る受け口は画面に書かず、共通部品の板で「作って選ぶ」を描画する', () => {
     for (const [path] of SCREENS) {
       expect(read(path)).not.toContain('作って選ぶ')
     }
-    expect(read('components/shared/folder-select.tsx')).toContain('作って選ぶ')
+    render(
+      React.createElement(FolderSelect, {
+        'aria-label': 'フォルダ',
+        folders: [{ value: 'f-1', label: '通常' }],
+        value: '',
+        onChange: vi.fn(),
+        onCreate: vi.fn(async (name: string) => ({ value: 'f-2', label: name })),
+      }),
+    )
+    fireEvent.click(screen.getByRole('button', { name: /フォルダ/ }))
+    fireEvent.click(screen.getByRole('button', { name: /新しいフォルダを作る/ }))
+    expect(screen.getByRole('button', { name: '作って選択する' })).toBeTruthy()
   })
 })

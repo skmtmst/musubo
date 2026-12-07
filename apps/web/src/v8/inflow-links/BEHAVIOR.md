@@ -1,13 +1,13 @@
-> 文書：流入と計測の一覧（V8）の動き｜区分：今の説明｜最終確認：2026-10-20（日本時間）
+> 文書：友だち追加URLの一覧（V8）の動き｜区分：今の説明｜最終確認：2026-12-06（日本時間）
 
-# 流入と計測の一覧（V8）の動き
+# 友だち追加URLの一覧（V8）の動き
 
 入口：`app/inflow-links/page.tsx`（`?tab` なし／`?tab=links` は `src/v8/inflow-links/list.tsx`。全経路をV8に固定）。
 絵：一覧 `xbHxg`・1152 `y1ztx`・閲覧のみ `EMUl9`・QR コードの小窓 `GtI4Y`。
 
 ## 受け付ける URL と指定
 - `/inflow-links`・`/inflow-links?tab=links`：この一覧。
-- `?tab=script`・`?tab=ads`・`?tab=connections`（`&view=history`）：この一覧は出ない。★V8 ではタブを出さない（絵 XjOte・qSTVR にタブが無い。戻るは見出しの「流入と計測へ」）。`script` は `site-script.tsx`、`ads` は `ads.tsx`、`connections` は今の [現役の入口・本体](README.md)。
+- `?tab=script`・`?tab=ads`・`?tab=connections`（`&view=history`）：この一覧は出ない。★V8 ではタブを出さない（絵 XjOte・qSTVR にタブが無い。戻るは見出しの「友だち追加URLへ」）。`script` は `site-script.tsx`、`ads` は `ads.tsx`、`connections` は今の [現役の入口・本体](README.md)。
 - 一覧そのものは URL の指定を読まない（今の一覧と同じ）。
 
 ## 呼ぶ口（今の一覧と同じ）
@@ -37,7 +37,7 @@
 - フォルダの名前の変更は、選んだフォルダの行の「…」から
 - QR の小窓は、題「〇〇 の QR コード」→ QR → URL とコピー → 注 → 「印刷用 PDF」「PNG を保存」（停止中も QR・コピー・ダウンロードを残し「停止中」と出す）
 
-# 流入と計測の詳細（V8・detail.tsx・板 Q5le3）
+# 友だち追加URLの詳細（V8・detail.tsx・板 Q5le3）
 
 入口：`app/inflow-links/detail/page.tsx`（`src/v8/inflow-links/detail.tsx` に固定）。
 

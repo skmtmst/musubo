@@ -86,7 +86,7 @@ beforeEach(() => {
   document.documentElement.dataset.theme = 'v8'
   nav.query = ''
   roleBox.role = 'owner'
-  presets.mockResolvedValue({ success: true, data: { presets: [], maxCount: 4, engineReady: true, usage: { month: { used: 40, limit: 150, remaining: 110 }, today: { used: 6, limit: 30, remaining: 24 }, paused: false, pausedReason: null } } })
+  presets.mockResolvedValue({ success: true, data: { presets: [], maxCount: 4, engineReady: true, usage: { month: { used: 40, limit: 150, remaining: 110 }, today: { used: 6 }, paused: false, pausedReason: null } } })
   stats.mockResolvedValue({ success: true, data: { projects: { active: 2, archived: 1 }, deliveredImages: 9, deliveredAccounts: 3 } })
   listProjects.mockResolvedValue({ success: true, data: [project('p1', '秋のキャンペーン', { isFavorite: true }), project('p2', '2周年 春の感謝祭', { imageCount: 0, runningCount: 1 })] })
   createProject.mockResolvedValue({ success: true, data: project('p9', '新しい案件') })
@@ -120,6 +120,8 @@ describe('V8 バナー生成・一覧（src/v8/hq-banners）の動き', () => {
     await flush()
     expect(host.textContent).toContain('今月の残り')
     expect(host.textContent).toContain('上限 150枚')
+    expect(host.textContent).toContain('今日 6枚')
+    expect(host.textContent).not.toContain('1日の上限')
     expect(host.textContent).toContain('秋のキャンペーン')
     expect(host.textContent).toContain('3 枚・09/30 更新')
     expect(host.textContent).toContain('—・いま作成中')

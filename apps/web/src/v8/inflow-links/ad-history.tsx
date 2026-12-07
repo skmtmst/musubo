@@ -27,11 +27,11 @@ import { SaveErrorField } from '@/components/shared/save-form-errors'
 import Notice from '@/components/shared/notice'
 
 /*
- * ★V8 広告への送信履歴（Pencil ・`/inflow-links?tab=connections&view=history`）。
+ * ★V8 広告への送信履歴（`/inflow-links?tab=connections&view=history`）。
  *
- * 2026-10-07 src/v8 に一から書いた（今の V8 は 18%）。頭は広告連携と同じ形。
+ * 頭は広告連携と同じ構成。
  * 本文（間14）：道具の段（探す・状態・媒体・件数）→ 表（いつ・何の成果／媒体／流入元／状態／次の予定／操作）→ 注。
- * 呼ぶ口：媒体の一覧・送信記録のページ（今と同じ）、断られた1件のやり直し `POST /api/ad-platforms/logs/:id/retry`（F-22・owner）。
+ * 呼ぶ口：媒体の一覧・送信記録のページ、断られた1件のやり直し `POST /api/ad-platforms/logs/:id/retry`（owner）。
  * BEHAVIOR.md の「広告への送信履歴」。
  */
 
@@ -58,7 +58,7 @@ export default function AdHistoryV8() {
   usePageTitle('広告への送信履歴')
   usePageCrumbs([
     { label: 'ホーム', href: '/' },
-    { label: '流入と計測', href: '/inflow-links' },
+    { label: '友だち追加URL', href: '/inflow-links' },
     { label: '広告とのつなぎ', href: '/inflow-links?tab=connections' },
   ])
   const role = useStaffRole()

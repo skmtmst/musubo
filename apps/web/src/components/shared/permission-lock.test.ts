@@ -70,3 +70,6 @@ it('本人が未知でも拒否側の値とメニューロックを消さない'
   expect(lockReason(false)).toBe(PERMISSION_LOCK_REASON.feature)
   expect(lockMenuItems(false, [{ id: 'edit', label: '編集する' }])[0].lockedReason).toBe(PERMISSION_LOCK_REASON.feature)
 })
+it.each(['owner', 'admin'])('%sが操作を拒否された場合は自分への依頼を出さない', role => {
+  expect(permissionLockReason(role, false, 'feature')).toBe('この機能を変える権限や対象範囲を確認してください。')
+})

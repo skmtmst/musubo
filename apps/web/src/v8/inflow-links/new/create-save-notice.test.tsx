@@ -19,13 +19,13 @@ import InflowCreate from './create'
 beforeEach(() => { fixture.account = 'account-a'; fixture.create.mockReset(); fixture.push.mockReset() })
 afterEach(() => { cleanup(); clearToastsForTest() })
 
-it('流入リンクを発行できたら完了を知らせる', async () => {
+it('友だち追加URLを発行できたら完了を知らせる', async () => {
   fixture.create.mockResolvedValueOnce({ success: true, data: { id: 'sample-id' } })
   render(<><InflowCreate /><ToastHost /></>)
   const save = await screen.findByRole('button', { name: /発行して URL を受け取る/ })
   await waitFor(() => expect((save as HTMLButtonElement).disabled).toBe(false))
   await act(async () => { fireEvent.click(save) })
-  expect(await screen.findByText('流入リンクを発行しました。')).toBeTruthy()
+  expect(await screen.findByText('友だち追加URLを発行しました。')).toBeTruthy()
   expect(fixture.push).toHaveBeenCalledWith('/inflow-links?highlight=sample-id')
 })
 
@@ -35,7 +35,7 @@ it('発行に失敗したら完了を知らせず画面に残る', async () => {
   const save = await screen.findByRole('button', { name: /発行して URL を受け取る/ })
   await waitFor(() => expect((save as HTMLButtonElement).disabled).toBe(false))
   await act(async () => { fireEvent.click(save) })
-  expect(screen.queryByText('流入リンクを発行しました。')).toBeNull()
+  expect(screen.queryByText('友だち追加URLを発行しました。')).toBeNull()
   expect(fixture.push).not.toHaveBeenCalled()
   expect(screen.getByDisplayValue('見本')).toBeTruthy()
 })
@@ -51,6 +51,6 @@ it('アカウント切替後は前の発行結果で知らせたり移動した�
   fixture.account = 'account-b'
   view.rerender(<><InflowCreate /><ToastHost /></>)
   await act(async () => { complete({ success: true, data: { id: 'sample-id' } }) })
-  expect(screen.queryByText('流入リンクを発行しました。')).toBeNull()
+  expect(screen.queryByText('友だち追加URLを発行しました。')).toBeNull()
   expect(fixture.push).not.toHaveBeenCalled()
 })

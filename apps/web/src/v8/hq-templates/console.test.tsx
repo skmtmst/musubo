@@ -118,7 +118,7 @@ describe('統括のテンプレートを作る（店の作る画面＋保存後�
     fireEvent.click((await screen.findAllByRole('button', { name: /テンプレートを作る/ }))[0])
     fireEvent.click(await screen.findByRole('button', { name: "メッセージを作るの説明" }))
     expect(await screen.findByText('保存後に、配るアカウントを選べます。一覧の「…」からも配れます。')).toBeTruthy()
-    // 板の頭の「← テンプレートへ」は無くした（2026-10-08）。一覧へは上の帯のパンくずで戻る。
+    // 一覧へは上の帯のパンくずで戻る（画面内リンクは置かない）。
     expect(screen.queryByText('← テンプレートへ')).toBeNull()
     expect(screen.queryByText('形')).toBeNull()
     expect(screen.queryByText(/この形は新しく作れません/)).toBeNull()
@@ -211,10 +211,10 @@ describe('統括のテンプレートを作る（質問・カルーセル）', (
     const save = screen.getByRole('button', { name: '保存する' }) as HTMLButtonElement
     expect(save.disabled).toBe(true)
     expect(save.getAttribute('aria-description')).toBe('カード 1 の本文を入力してください。')
-    expect(screen.getAllByRole('status').some(status => status.textContent === 'カード 1 の本文を入力してください。')).toBe(true)
+    expect(screen.queryByText('カード 1 の本文を入力してください。')).toBeNull()
     fireEvent.click(save)
     expect(calls.create).not.toHaveBeenCalled()
-    /* （オーナーの写真の指摘）：帯だけにせず、本文の欄を赤くして真下に理由を出し、そこへ移る。 */
+    /* エラー帯だけにせず、本文の欄を赤くして真下に理由を出しそこへフォーカスを移す。 */
     const body = document.getElementById('cr-text') as HTMLInputElement
     fireEvent.change(body, { target: { value: 'あ'.repeat(301) } })
     expect(save.disabled).toBe(false)
@@ -713,6 +713,9 @@ it('一時下書きは取消で捨てられ別種別・別所属には混ざら�
   fireEvent.change(await screen.findByLabelText('テンプレート名'), { target: { value: '捨てる入力' } })
   await waitFor(() => expect(window.sessionStorage.getItem('lh_hq_create_draft_v1:tenant-a:owner:template:message')).not.toBeNull())
   fireEvent.click(screen.getByRole('button', { name: 'キャンセル' }))
+  const leaveDialog = await screen.findByRole('dialog', { name: '保存していない変更があります' })
+  expect(window.sessionStorage.getItem('lh_hq_create_draft_v1:tenant-a:owner:template:message')).not.toBeNull()
+  fireEvent.click(within(leaveDialog).getByRole('button', { name: '保存せずに移る' }))
   await waitFor(() => expect(window.sessionStorage.getItem('lh_hq_create_draft_v1:tenant-a:owner:template:message')).toBeNull())
   persistEditorDraft(window.sessionStorage, { tenantId: 'tenant-a', actorId: 'owner' }, 'template', 'coupon', { kind: 'coupon', name: '別種の下書き', payload: {} })
   persistEditorDraft(window.sessionStorage, { tenantId: 'tenant-b', actorId: 'owner' }, 'template', 'message', { kind: 'message', name: '別所属の下書き', messageType: 'text', messageContent: 'x' })
@@ -1215,15 +1218,14 @@ it('クーポンの空の割引額と未完成期間をそのまま復元し、�
   fireEvent.click((await screen.findAllByRole('button', { name: /テンプレートを作る/ }))[0])
   fireEvent.change(await screen.findByLabelText('テンプレート名'), { target: { value: '架空の未完成特典' } })
   fireEvent.change(screen.getByLabelText('クーポン名'), { target: { value: '架空の特典' } })
-  fireEvent.click(screen.getByLabelText('クーポンタイプ'))
-  fireEvent.click(screen.getByRole('button', { name: '割引', exact: true }))
-  fireEvent.change(screen.getByLabelText('割引額'), { target: { value: '500' } })
-  fireEvent.change(screen.getByLabelText('割引額'), { target: { value: '' } })
+  /* 新しく作るクーポンは「割引・円引き」で始まる（Pen クーポン独立_v01 1B-2）。 */
+  fireEvent.change(screen.getByLabelText('円引きの金額'), { target: { value: '500' } })
+  fireEvent.change(screen.getByLabelText('円引きの金額'), { target: { value: '' } })
   view.unmount()
   window.history.replaceState(null, '', '/hq/templates?mode=create')
   render(<HqTemplatesV8 type="template" />)
   await screen.findByDisplayValue('架空の未完成特典')
-  expect((screen.getByLabelText('割引額') as HTMLInputElement).value).toBe('')
+  expect((screen.getByLabelText('円引きの金額') as HTMLInputElement).value).toBe('')
   fireEvent.click(await findPageAction({ name: '下書きを保存' }))
   expect(calls.create).not.toHaveBeenCalled()
 })

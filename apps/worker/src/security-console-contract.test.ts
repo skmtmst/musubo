@@ -144,8 +144,8 @@ function unsafeConsoleCalls(source: string, readDependency: (specifier: string) 
   }
   // 共通serializerだけは、自由な文を含まない厳密な構造と採番元を検査する。
   function safeIntegerMetric(text:string):boolean {
-    const match=/^Number\.isInteger\(metrics\.(failedCount|upstreamCode|upstreamSubcode)\)&&metrics\.\1!>=0(?:&&metrics\.\1!<=999999999)?\?\{\1:metrics\.\1\}:\{\}$/.exec(text);
-    return !!match && (match[1]==='failedCount' || text.includes('<=999999999'));
+    const match=/^Number\.isInteger\(metrics\.(count|failedCount|upstreamCode|upstreamSubcode)\)&&metrics\.\1!>=0(?:&&metrics\.\1!<=999999999)?\?\{\1:metrics\.\1\}:\{\}$/.exec(text);
+    return !!match && (['count','failedCount'].includes(match[1]) || text.includes('<=999999999'));
   }
   function safeEnvelope(node:ts.Expression,at:ts.Node):boolean {
     if(ts.isIdentifier(node)){const value=binding(node.text,at);return !!value&&safeEnvelope(value,at);}
@@ -317,4 +317,15 @@ it('integer diagnostic metrics retain bounds and cannot copy arbitrary input',()
     expect(unsafeConsoleCalls(envelope(bounded.replace(`metrics.${field}! >= 0 && `,'')))).toHaveLength(1);
     expect(unsafeConsoleCalls(envelope(bounded.replace(`{${field}:metrics.${field}}`,`{${field}:body.value}`)))).toHaveLength(1);
   }
+});
+
+it('count log metadata is accepted only after a nonnegative integer check', () => {
+  const envelope = (spread: string) => `function write(level,code,metrics){const context=currentInvocation();const event={timestamp:new Date().toISOString(),level:level==='log'?'info':level,code:/^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$/.test(code)?code:'invalid_log_event',requestId:context?.requestId??null,invocationId:context?.invocationId??null,source:context?.source??'background',...(${spread})};console.info(JSON.stringify(event));}`;
+  const valid = 'Number.isInteger(metrics.count) && metrics.count! >= 0 ? {count:metrics.count} : {}';
+  expect(unsafeConsoleCalls(envelope(valid))).toEqual([]);
+  for (const invalid of [
+    'metrics.count ? {count:metrics.count} : {}',
+    'Number.isInteger(metrics.count) ? {count:metrics.count} : {}',
+    'Number.isInteger(metrics.count) && metrics.count! >= 0 ? {count:body.secret} : {}',
+  ]) expect(unsafeConsoleCalls(envelope(invalid))).toHaveLength(1);
 });

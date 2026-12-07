@@ -199,6 +199,10 @@ export default function FriendsListV8() {
   const [notice, setNotice] = useState<Notice>(null)
   const attentionSavingRef = useRef(new Map<string, object>())
   const loadRequestRef = useRef(0)
+  const friendsInFlight = useRef(false)
+  const optionsInFlight = useRef(false)
+  const [loadErrorCause, setLoadErrorCause] = useState<unknown>(null)
+  const [optionsRetrying, setOptionsRetrying] = useState(false)
 
   useEffect(() => { setRowAction(null) }, [selectedAccountId])
 
@@ -439,10 +443,13 @@ export default function FriendsListV8() {
     setSelectedIds(new Set(all.map(friend => friend.id)))
   }
 
-  const loadFriends = useCallback(async () => {
+  const loadFriends = useCallback(async ({ userInitiated = false } = {}) => {
     if (loadContextRef.current.readIdentity !== readIdentity) return
+    if (userInitiated && friendsInFlight.current) return
     const requestId = ++loadRequestRef.current
     const requestedScope = listScope
+    friendsInFlight.current = true
+    setLoadErrorCause(null)
     if (hasRowsRef.current) {
       setRefreshing(true)
     } else {
@@ -491,15 +498,30 @@ export default function FriendsListV8() {
       }
       setRefreshing(false)
       return response.success
-    } catch {
+    } catch (caught) {
       if (stale()) return
+      setLoadErrorCause(caught)
       setFriends([])
       setTotal(0)
       setLoadStatus('error')
       setRefreshing(false)
+    } finally {
+      if (requestId === loadRequestRef.current) friendsInFlight.current = false
     }
     return false
   }, [advanced, attentionOnly, audienceId, operatorId, page, pageSize, responseFilter, scenarioId, scoreMax, scoreMin, scoredOnly, searchSubmitted, selectedAccountId, selectedTagId, sortMode, requestedFieldColumns, listScope, readIdentity, setFriends, setTotal, setLoadStatus])
+
+  const retryOptions = useCallback(async () => {
+    if (optionsInFlight.current) return
+    optionsInFlight.current = true
+    setOptionsRetrying(true)
+    try {
+      await Promise.all([loadOptions(), loadMarks()])
+    } finally {
+      optionsInFlight.current = false
+      setOptionsRetrying(false)
+    }
+  }, [loadOptions, loadMarks])
 
   useEffect(() => void loadOptions(), [loadOptions])
   useEffect(() => void loadMarks(), [loadMarks])
@@ -809,7 +831,7 @@ export default function FriendsListV8() {
       {optionsFailed ? (
         <p className={styles.optionsFailed}>
           絞り込みの選択肢を読み込めませんでした。タグが空なのは、取れなかっただけかもしれません。
-          <button type="button" onClick={() => { void loadOptions(); void loadMarks() }} className={styles.linkButton}>もう一度読み込む</button>
+          <button type="button" disabled={optionsRetrying} onClick={() => void retryOptions()} className={styles.linkButton}>もう一度読み込む</button>
         </p>
       ) : null}
     </ListToolbarFrame>
@@ -836,6 +858,7 @@ export default function FriendsListV8() {
             <IconButton
               variant="attention"
               size="row"
+              className={styles.starButton}
               data-part="attention-star"
               data-hit-area=""
               pressed={attention}
@@ -981,7 +1004,7 @@ export default function FriendsListV8() {
           ) : loadStatus === 'error' ? (
             <tr>
               <td colSpan={colCount} className={styles.stateCell}>
-                <ListState kind="error" title="友だちを読み込めませんでした" description="通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度試してください。" onRetry={() => void loadFriends()} />
+                <ListState kind="error" error={loadErrorCause} title="友だちを読み込めませんでした" description={loadErrorCause instanceof ApiError && (loadErrorCause.status === 403 || loadErrorCause.status === 429) ? undefined : '通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度試してください。'} onRetry={() => loadFriends({ userInitiated: true })} />
               </td>
             </tr>
           ) : friends.length === 0 ? (
