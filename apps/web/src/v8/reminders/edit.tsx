@@ -12,7 +12,8 @@ export { ScheduleStageV8 } from './edit-schedule'
 import { testSendConfirmDescription } from '@/components/reminders/test-recipient-guidance'
 import { useReminderTestRecipient } from '@/components/reminders/use-reminder-test-recipient'
 import { useReminderTestSend } from '@/components/reminders/use-reminder-test-send'
-import { isForbiddenOrRateLimited,loadFailureCopy } from '@/components/shared/api-error-message'
+import { isForbiddenOrRateLimited } from '@/components/shared/api-error-message'
+import { forbiddenMessageForRole, loadFailureCopyForRole } from '@/components/shared/role-forbidden-message'
 import Button from '@/components/shared/button'
 import ConditionBuilder, { findConditionDraftIssue, pruneCondition, type SegmentCondition } from '@/components/shared/condition-builder';
 import ConfirmDialog from '@/components/shared/confirm-dialog'
@@ -366,8 +367,8 @@ export default function ReminderEditV8({ reminderId, stage }: { reminderId: stri
     )
   }
   if (!subjectDraft || !subjectSettings) {
-    const failure = isForbiddenOrRateLimited(loadError) ? loadFailureCopy(loadError, 'リマインダ') : null
-    return <SaveErrorScope errors={saveErrors}><ListState kind="error" title={failure?.title ?? '下書きを表示できませんでした'} description={failure?.description ?? (error || '下書きを読み込めませんでした。')} error={loadError ?? undefined} onRetry={() => void loadDraft()} /></SaveErrorScope>
+    const failure = isForbiddenOrRateLimited(loadError) ? loadFailureCopyForRole(loadError, 'リマインダ', role, 'store') : null
+    return <SaveErrorScope errors={saveErrors}><ListState kind="error" title={failure?.title ?? '下書きを表示できませんでした'} description={failure?.description ?? (error || '下書きを読み込めませんでした。')} forbiddenDescription={forbiddenMessageForRole(role, 'store', { error: loadError })} error={loadError ?? undefined} onRetry={() => void loadDraft()} /></SaveErrorScope>
   }
 
   const testIssue = testSend.phase.kind === 'failed' || testSend.phase.kind === 'unknown' ? testSend.phase.message : ''
@@ -598,7 +599,7 @@ export function TargetStageV8({
   const condition = (settings.targetCondition ?? null) as SegmentCondition | null
   const mode = condition !== null ? 'condition' : 'all'
 
-  // 保存前の条件で数え直した人数。条件が空なら保存済みの検査結果を出す。
+  // 保存前の条件で再集計した人数。条件が空なら保存済みの検査結果を出す。
   const [recount, setRecount] = useState<{ matched: number; excluded: number; sample: Array<{ id: string; displayName: string }> } | null>(null)
   const [counting, setCounting] = useState(false)
   const [recountError, setRecountError] = useState('')
@@ -641,15 +642,23 @@ export function TargetStageV8({
   const total = recount ? recount.matched + recount.excluded : savedAudience.total
   const excluded = recount ? recount.excluded : savedAudience.excluded
 
+  const facesLoadingRef = useRef(false)
+  useEffect(() => () => {
+    facesLoadingRef.current = false
+  }, [reminderId])
+
   function openFaces() {
     if (recount) {
+      facesLoadingRef.current = false
       setFaces({ loading: false, error: '', sample: recount.sample, matched: recount.matched })
-    } else {
+    } else if (!facesLoadingRef.current) {
+      facesLoadingRef.current = true
       setFaces({ loading: true, error: '', sample: [], matched: null })
       void api.reminders.audience(reminderId).then((response) => {
         if (response.success) setFaces({ loading: false, error: '', sample: response.data.sample, matched: response.data.matched })
         else setFaces({ loading: false, error: response.error, sample: [], matched: null })
       }).catch(() => setFaces({ loading: false, error: '対象者を確認できませんでした。', sample: [], matched: null }))
+        .finally(() => { facesLoadingRef.current = false })
     }
     setFacesOpen(true)
   }
@@ -794,12 +803,15 @@ export function TargetStageV8({
         open={facesOpen}
         title="対象者を確認"
         description={faces?.matched != null ? `送る予定 ${countLabel(faces.matched, '人')}の先頭${formatNumber(faces.sample.length)} 人です。` : undefined}
-        onCancel={() => setFacesOpen(false)}
+        onCancel={() => {
+          facesLoadingRef.current = false
+          setFacesOpen(false)
+        }}
       >
         {!faces || faces.loading
           ? <p className={styles.fieldNote}>数えています…</p>
           : faces.error
-            ? <p className={styles.fieldNote}>{faces.error}</p>
+            ? <Notice tone="danger" action={<Button variant="text" size="inline" onClick={openFaces} disabled={faces.loading} busy={faces.loading}>もう一度読み込む</Button>}>{faces.error}</Notice>
             : faces.sample.length === 0
               ? <p className={styles.fieldNote}>条件に当てはまる人がまだいません。条件をゆるめるとここに出ます。</p>
               : <ul className={styles.diffList}>{faces.sample.map((friend) => <li key={friend.id}>{friend.displayName}</li>)}</ul>}

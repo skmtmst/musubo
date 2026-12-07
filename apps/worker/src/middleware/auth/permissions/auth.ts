@@ -75,6 +75,8 @@ const STAFF_API_PERMISSION_OVERRIDES: Array<[RegExp, string]> = [
   // /api/accounts 全体ではなくこの配下だけを対象にする。
   [/^\/api\/accounts\/health-summary(?:\/|$)/, '/health'],
   [/^\/api\/accounts\/[^/]+\/health(?:\/|$)/, '/health'],
+  [/^\/api\/nen-members\/photos\/[^/]+\/safety\/(?:recheck|decision|history|interrupt|preview)(?:\/|$)/, 'photo.publication.manage'],
+  [/^\/api\/nen-members\/photos\/safety$/, 'photo.publication.manage'],
   [/^\/api\/nen-members\/photos\/decisions\/bulk(?:\/|$)/, 'photo.submission.bulk_review'],
   [/^\/api\/nen-members\/photos\/(?:original-download\/[^/]+|[^/]+\/original-download)(?:\/|$)/, 'photo.original.download'],
   [/^\/api\/nen-members\/photos\/[^/]+\/(?:assessments\/re-evaluate|assets\/process|review|notification\/retry)(?:\/|$)/, 'photo.submission.review'],
@@ -284,6 +286,8 @@ const STAFF_EXPLICIT_ALLOW: Array<[method: string, path: string]> = [
   ['GET', '/api/restaurant-test/channel-close-tasks'],
   // Googleビジネス（★GB-2/GB-3）：担当者も口コミを読み、同期し、下書きを作れる。公開・接続は店舗管理者以上。
   ['GET', '/api/restaurant-test/google/connection'],
+  // 一覧は1件版と同じ内容を全行返すだけなので、読める範囲も同じにする。
+  ['GET', '/api/restaurant-test/google/connections'],
   ['GET', '/api/restaurant-test/google/reviews'],
   ['POST', '/api/restaurant-test/google/reviews/sync'],
   // Googleビジネス第2段（GB-10〜GB-19）：担当者もプロフィールを読み、変更案を作れる。Googleへの送信は店舗管理者以上。

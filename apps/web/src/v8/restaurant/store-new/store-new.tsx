@@ -46,7 +46,7 @@ const PROVIDER_NOTE = '店舗ごとに、新しいプロバイダーを作って
 
 type FieldErrors = Partial<Record<'name' | 'channelId' | 'channelSecret', string>>
 
-/** 見出しと入力を結ぶ（R174：読み上げの項目名・補足・エラーを結ぶのは今の画面と同じ）。 */
+/** 見出しと入力を結ぶ（読み上げの項目名・補足・エラーを関連付ける）。 */
 function Field({ label, required, help, error, children }: { label: string; required: boolean; help?: string; error?: string; children: ReactNode }) {
   const baseId = useId()
   const inputId = `${baseId}-input`
@@ -141,7 +141,7 @@ export default function StoreNewV8() {
   const [agreeError, setAgreeError] = useState('')
   const { scrollRef, readToEnd, evaluate } = useTermsReading()
 
-  /* R161：入力が残っている間は未保存として、離れる操作では確認を出す（今の画面と同じ）。 */
+  /* 入力が残っている間は未保存として扱い、離れる操作では確認を出す。 */
   const dirty = created === null && (name !== '' || alias !== '' || officialAccountReady || channelId !== '' || channelSecret !== '')
   const { leaveTarget, confirmLeave, cancelLeave } = useUnsavedGuard({ dirty, busy: saving })
 
@@ -235,7 +235,7 @@ export default function StoreNewV8() {
       </>
     }
     if (step === STEP.BASICS) return <><Button href="/hq">キャンセル</Button><Button variant="primary" onClick={nextFromBasics}>次へ<ArrowRight aria-hidden className={styles.icon15} /></Button></>
-    if (step === STEP.OFFICIAL_ACCOUNT) return <><Button onClick={() => setStep(STEP.BASICS)}>戻る</Button><Button variant="primary" disabled={!officialAccountReady} onClick={() => setStep(STEP.CREDENTIALS)}>次へ<ArrowRight aria-hidden className={styles.icon15} /></Button></>
+    if (step === STEP.OFFICIAL_ACCOUNT) return <><Button onClick={() => setStep(STEP.BASICS)}>戻る</Button><Button variant="primary" disabled={!officialAccountReady} disabledReason={!officialAccountReady ? 'LINE公式アカウントの作成を確認してください。' : undefined} onClick={() => setStep(STEP.CREDENTIALS)}>次へ<ArrowRight aria-hidden className={styles.icon15} /></Button></>
     if (step === STEP.CREDENTIALS) return <><Button onClick={() => setStep(STEP.OFFICIAL_ACCOUNT)}>戻る</Button><Button variant="primary" onClick={nextFromCredentials}>次へ<ArrowRight aria-hidden className={styles.icon15} /></Button></>
     if (created) {
       return selectedAccountId

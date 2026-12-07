@@ -14,7 +14,7 @@ import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import { useFormErrors } from '@/lib/use-form-errors'
 import { readSaveFieldErrors } from '@/lib/api/helpers/field-errors'
 
-/** 一覧の1ページの件数。先頭50件固定だった監査 R132 の名残を残さない。 */
+/** 一覧の1ページの件数（先頭50件固定ではなくページ送りで全件を辿る）。 */
 export const FILE_SCAN_PAGE_SIZE = 50
 
 export type FileScanPhase = 'loading' | 'ready' | 'error' | 'forbidden'
@@ -35,6 +35,7 @@ export function useFileScan() {
   const canEditRef = useRef(canEdit); canEditRef.current = canEdit
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   const [phase, setPhase] = useState<FileScanPhase>('loading')
+  const [loadError, setLoadError] = useState<unknown>(null)
   const [items, setItems] = useState<FileScanItem[]>([])
   const [total, setTotal] = useState(0)
   const [statusFilter, setStatusFilter] = useListUrlValue('statusFilter', 'quarantined')
@@ -98,12 +99,14 @@ export function useFileScan() {
     const sequence = ++loadSequence.current
     const current = () => mounted.current && renderedScope === scope.current && sequence === loadSequence.current
     if (!selectedAccountId) {
+      setLoadError(null)
       setPhase('ready')
       setItems([])
       setTotal(0)
       setCounts({ quarantined: 0, pending: 0, released: 0 })
       return
     }
+    setLoadError(null)
     setPhase('loading')
     setActionError('')
     try {
@@ -123,6 +126,8 @@ export function useFileScan() {
       ])
       if (!current()) return
       if (!me.success || !list.success || !configRes.success) {
+        const failed = !me.success ? me : !list.success ? list : configRes
+        setLoadError('error' in failed && failed.error ? new Error(failed.error) : null)
         setPhase('error')
         return
       }
@@ -138,7 +143,7 @@ export function useFileScan() {
       setItems(list.data.items)
       loadedScope.current = renderedScope
       setTotal(list.data.total)
-      /* 消す・戻すで今のページが空になったら1ページ目へ戻す（監査 R132）。 */
+      /* 削除や復元で現在のページが空になったら1ページ目へ戻す。 */
       if (list.data.items.length === 0 && page > 1) setPage(1)
       const latestItems = list.data.items
       setConfig(configRes.data.config)
@@ -147,8 +152,11 @@ export function useFileScan() {
       setSecretRef(configRes.data.config?.externalSecretRef ?? '')
       setPhase('ready')
       return latestItems
-    } catch {
-      if (current()) setPhase('error')
+    } catch (caught) {
+      if (current()) {
+        setLoadError(caught)
+        setPhase('error')
+      }
     }
   }, [selectedAccountId, statusFilter, deferredQuery, page, renderedScope])
 
@@ -267,7 +275,7 @@ export function useFileScan() {
   }
 
   /*
-   * 監査 R133: 「止める」は表示を畳むのではなく、保存済みの設定を
+   * 「止める」は表示を畳むのではなく、保存済みの設定を
    * 実際に消す。空に保存すると送信は止まる（部分だけの空はAPIが弾く）。
    */
   async function stopExternalConfig() {
@@ -349,6 +357,7 @@ export function useFileScan() {
     canEdit,
     selectedAccountId,
     phase,
+    loadError,
     items,
     total,
     counts,

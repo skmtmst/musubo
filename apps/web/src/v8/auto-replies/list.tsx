@@ -103,7 +103,8 @@ export default function AutoRepliesListV8() {
   usePageTitle('自動応答')
   usePageCrumbs([{ label: 'ホーム', href: '/' }])
   const router = useRouter()
-  const { selectedAccountId } = useAccount()
+  const { selectedAccountId, accounts } = useAccount()
+  const activeAccountName = accounts?.find((account) => account.id === selectedAccountId)?.name ?? null
   const staffRole = useStaffRole()
   const featureAccess = useFeatureAccess('autoReplies')
   const resolvedReason = usePermissionLockReason(featureAccess)
@@ -120,6 +121,8 @@ export default function AutoRepliesListV8() {
   const [templateListAvailable, setTemplateListAvailable] = useState(true)
   const [conflictCount, setConflictCount] = useState<number | null>(null)
   const [dispatchStopped, setDispatchStopped] = useState<boolean | null>(null)
+  const [summaryFailed, setSummaryFailed] = useState(false)
+  const [summaryLoading, setSummaryLoading] = useState(false)
   const [loadState, setLoadState] = useState<LoadState>('loading')
   const [loadError, setLoadError] = useState<unknown>(null)
   const { folders, reload: loadFolders } = useManagedFolders('auto_reply', selectedAccountId)
@@ -174,28 +177,40 @@ export default function AutoRepliesListV8() {
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   selectedAccountIdRef.current = selectedAccountId
   const canRunList = () => mounted.current && canEditAutoReplyListNow() && renderedScope === accountScope.current && loadedScope.current === renderedScope && selectedAccountIdRef.current === selectedAccountId
+  const loadGenerationRef = useRef(0)
+  const summaryGenerationRef = useRef(0)
+  const loadInFlightGen = useRef<number | null>(null)
+  const summaryInFlightGen = useRef<number | null>(null)
   useEffect(() => {
+    summaryGenerationRef.current += 1
+    loadInFlightGen.current = null; summaryInFlightGen.current = null
     setSelectedIds(new Set()); setOpenMenuId(null); setCreateMenuOpen(false); setDragId(null)
   }, [selectedAccountId])
-  const loadGenerationRef = useRef(0)
   const [loadedAccountId, setLoadedAccountId] = useState<string | null | undefined>(undefined)
 
-  const load = useCallback(async () => {
+  const load = useCallback(async ({ userInitiated = false } = {}) => {
+    if (userInitiated && loadInFlightGen.current !== null) return
     const requestAccountId = selectedAccountId
     const requestScope = renderedScope
     const requestGeneration = ++loadGenerationRef.current
+    loadInFlightGen.current = requestGeneration
+    summaryGenerationRef.current += 1; summaryInFlightGen.current = null
     setLoadState('loading')
     setLoadError(null)
     setConflictCount(null)
     setDispatchStopped(null)
+    setSummaryFailed(false)
+    setSummaryLoading(Boolean(selectedAccountId))
     try {
-      const [arRes, tplRes, summaryRes] = await Promise.all([
+      const [arSettled, tplSettled, summarySettled] = await Promise.allSettled([
         api.autoReplies.list({ accountId: selectedAccountId || undefined }),
         api.templates.list(undefined, selectedAccountId || undefined),
         selectedAccountId
-          ? api.autoReplies.summary(selectedAccountId).catch(() => null)
+          ? api.autoReplies.summary(selectedAccountId)
           : Promise.resolve(null),
       ])
+      if (arSettled.status === 'rejected') throw arSettled.reason
+      const arRes = arSettled.value
       if (!isCurrentAutoReplyLoad(
         requestAccountId,
         selectedAccountIdRef.current,
@@ -217,8 +232,22 @@ export default function AutoRepliesListV8() {
         } : current)
         savedReorder.current = null
       }
-      setConflictCount(summaryRes?.success ? summaryRes.data.conflictCount : null)
-      setDispatchStopped(summaryRes?.success ? summaryRes.data.dispatchStopped ?? null : null)
+      if (!selectedAccountId) {
+        setConflictCount(null)
+        setDispatchStopped(null)
+        setSummaryFailed(false)
+      } else if (summarySettled.status === 'fulfilled' && summarySettled.value?.success) {
+        setConflictCount(summarySettled.value.data.conflictCount)
+        setDispatchStopped(summarySettled.value.data.dispatchStopped ?? null)
+        setSummaryFailed(false)
+      } else {
+        setConflictCount(null)
+        setDispatchStopped(null)
+        setSummaryFailed(true)
+      }
+      const tplRes = tplSettled.status === 'fulfilled'
+        ? tplSettled.value
+        : { success: false as const, error: 'templates_failed' }
       setTemplateListAvailable(tplRes.success)
       setTemplates(tplRes.success
         ? tplRes.data.map((t) => ({
@@ -244,12 +273,52 @@ export default function AutoRepliesListV8() {
       { if (!fieldFailure)
       setLoadState(reason instanceof ApiError && reason.status === 403 ? 'forbidden' : 'error')
     }
-  }
+  } finally {
+      if (loadInFlightGen.current === requestGeneration) loadInFlightGen.current = null
+      if (isCurrentAutoReplyLoad(
+        requestAccountId,
+        selectedAccountIdRef.current,
+        requestGeneration,
+        loadGenerationRef.current,
+      )) {
+        setSummaryLoading(false)
+      }
+    }
   }, [selectedAccountId, saveErrors])
 
+  const reloadSummary = useCallback(async () => {
+    if (!selectedAccountId || summaryInFlightGen.current !== null) return
+    const requestAccountId = selectedAccountId
+    const requestGeneration = ++summaryGenerationRef.current
+    summaryInFlightGen.current = requestGeneration
+    setSummaryLoading(true)
+    setSummaryFailed(false)
+    try {
+      const summaryRes = await api.autoReplies.summary(requestAccountId)
+      if (summaryGenerationRef.current !== requestGeneration || selectedAccountIdRef.current !== requestAccountId) return
+      if (summaryRes.success) {
+        setConflictCount(summaryRes.data.conflictCount)
+        setDispatchStopped(summaryRes.data.dispatchStopped ?? null)
+        setSummaryFailed(false)
+      } else {
+        setConflictCount(null)
+        setDispatchStopped(null)
+        setSummaryFailed(true)
+      }
+    } catch {
+      if (summaryGenerationRef.current !== requestGeneration || selectedAccountIdRef.current !== requestAccountId) return
+      setConflictCount(null)
+      setDispatchStopped(null)
+      setSummaryFailed(true)
+    } finally {
+      if (summaryInFlightGen.current === requestGeneration) summaryInFlightGen.current = null
+      if (summaryGenerationRef.current === requestGeneration && selectedAccountIdRef.current === requestAccountId) {
+        setSummaryLoading(false)
+      }
+    }
+  }, [selectedAccountId])
+
   useEffect(() => { load() }, [load])
-
-
   const templateById = useMemo(() => new Map(templates.map((t) => [t.id, t])), [templates])
 
   /*
@@ -361,7 +430,7 @@ export default function AutoRepliesListV8() {
   const shownItems = sortedItems.slice((safePage - 1) * pageSize, safePage * pageSize)
 
   // 絞り込みや件数の変更でページが溢れたら先頭へ戻す。
-  // 読み込みが終わる前は件数が 0 なので戻さない（URL のページを先頭へ潰さない）。
+  // 読み込み完了までは件数が 0 のため先頭ページへ丸めない（URL 指定のページ番号を潰さないため）。
   useEffect(() => {
     if (loadState !== 'ready') return
     if (page > pageCount) setPage(pageCount)
@@ -813,7 +882,7 @@ export default function AutoRepliesListV8() {
     </>
   )
 
-  const listBody = renderAutoReplyList({ allOnPageSelected, canEdit, canRunList, lockedReason, reorderBusy, clearFilters, clearSelection, dragId, dropOn, duplicateFeedback, filterActive, folderDotOf, goEdit, items, keyboardMove, liveOrder, load, loadError, moveNotice, narrow, openMenuId, openMove, panelId, panelIndex, panelRow, requestDelete, resumableIds, router, rowContextItems, rowMenuItems, runDuplicate, runToggle, selectedAccountId, selectedCount, selectedIds, setConflictOnly, setDragId, setDuplicateError, setOpenMenuId, setPage, setPanelId, setPendingToggle: setPendingToggleFromList, setSelectedIds, setToggleError, setToggleReason, sortedItems, sortKey, stoppableIds, tableHeadCells, templateById, templateListAvailable, toggleAllOnPage, toggleFromPanel, toggleOne, visibleLoadState })
+  const listBody = renderAutoReplyList({ activeAccountName, allOnPageSelected, canEdit, canRunList, lockedReason, reorderBusy, clearFilters, clearSelection, dragId, dropOn, duplicateFeedback, filterActive, folderDotOf, goEdit, items, keyboardMove, liveOrder, load, loadError, moveNotice, narrow, openMenuId, openMove, panelId, panelIndex, panelRow, requestDelete, resumableIds, router, rowContextItems, rowMenuItems, runDuplicate, runToggle, selectedAccountId, selectedCount, selectedIds, setConflictOnly, setDragId, setDuplicateError, setOpenMenuId, setPage, setPanelId, setPendingToggle: setPendingToggleFromList, setSelectedIds, setToggleError, setToggleReason, sortedItems, sortKey, stoppableIds, tableHeadCells, templateById, templateListAvailable, toggleAllOnPage, toggleFromPanel, toggleOne, visibleLoadState })
 
   /* ページ送りは型の pagination 枠へ（余白は型）。 */
   const listPager = ready ? (
@@ -951,16 +1020,43 @@ export default function AutoRepliesListV8() {
         {lockedReason && (
           <div className={styles.viewerBand}><ReadOnlyNotice need="feature" role="status" data-design-node="Q5lOCc"></ReadOnlyNotice></div>
         )}
-        {ready ? <Notice tone={dispatchStopped ? 'warn' : 'info'} role="status" message={dispatchStopped === true
-          ? '停止中です。いま自動応答は送られません。'
-          : selectedAccountId && dispatchStopped === null ? '自動応答全体の送信状態を確認できません。'
-          : rules.some((rule) => rule.isActive)
-          ? '確認できる自動応答に、有効なルールがあります。'
-          : '確認できる自動応答に、有効なルールはありません。'} /> : null}
+        {ready ? <Notice
+          tone={dispatchStopped ? 'warn' : 'info'}
+          role="status"
+          action={selectedAccountId && (summaryFailed || dispatchStopped === null) ? (
+            <Button
+              type="button"
+              onClick={() => reloadSummary()}
+              disabled={summaryLoading}
+              busy={summaryLoading}
+              busyLabel="確認中…"
+            >
+              状態を確認し直す
+            </Button>
+          ) : undefined}
+          message={dispatchStopped === true
+            ? '停止中です。いま自動応答は送られません。'
+            : selectedAccountId && dispatchStopped === null ? '自動応答全体の送信状態を確認できません。'
+            : rules.some((rule) => rule.isActive)
+            ? '確認できる自動応答に、有効なルールがあります。'
+            : '確認できる自動応答に、有効なルールはありません。'}
+        /> : null}
         {/* 数の帯 4つ。並びと間は共有の帯（KpiStrip）に任せ、画面CSSで書かない。 */}
         <KpiBand data-design="KPIs">
           {kpis.map((kpi) => (
-            <KpiCard key={kpi.key} presentation="band" title={kpi.title} icon={<kpi.icon size={16} aria-hidden="true" />} value={kpi.value} unit={kpi.value == null ? '' : kpi.unit} detail={kpi.detail} detailLayout={kpi.key === 'actions' ? 'single' : undefined} action={kpi.key === 'conflict' && ready && (conflictCount ?? 0) > 0 ? { label: '重なりを見る', onClick: () => { setConflictOnly(true); setPage(1) } } : undefined} />
+            <KpiCard
+              key={kpi.key}
+              presentation="band"
+              title={kpi.title}
+              icon={<kpi.icon size={16} aria-hidden="true" />}
+              value={kpi.value}
+              unit={kpi.value == null ? '' : kpi.unit}
+              detail={kpi.detail}
+              detailLayout={kpi.key === 'actions' ? 'single' : undefined}
+              loading={visibleLoadState === 'loading' || (kpi.key === 'conflict' && summaryLoading)}
+              onRetry={kpi.key === 'conflict' && ready && selectedAccountId && summaryFailed && !summaryLoading ? () => void reloadSummary() : undefined}
+              action={kpi.key === 'conflict' && ready && (conflictCount ?? 0) > 0 ? { label: '重なりを見る', onClick: () => { setConflictOnly(true); setPage(1) } } : undefined}
+            />
           ))}
         </KpiBand>
       </>}
@@ -1088,7 +1184,7 @@ export default function AutoRepliesListV8() {
               busyLabel="削除中…"
               /* 絵 ：幅は「削除する」の文字で決める（結果の文字の分を控えない）。 */
               widthReserve="idle"
-              onClick={() => void runDelete()}
+              onClick={() => runDelete()}
             >
               削除する
             </Button>
@@ -1189,7 +1285,7 @@ export default function AutoRepliesListV8() {
           pagination={listPager}
       >
         {actionError ? (
-          <Notice tone="danger" >{actionError}<Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => { setActionError(''); void load() }}>状態を確認する</Button></Notice>
+          <Notice tone="danger" >{actionError}<Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => { setActionError(''); return load({ userInitiated: true }) }}>状態を確認する</Button></Notice>
         ) : null}
         {listBody}
       </ListPage></SaveErrorScope>

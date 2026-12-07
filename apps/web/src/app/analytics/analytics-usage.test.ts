@@ -32,7 +32,8 @@ describe('分析・使われ方', () => {
     })
     expect(all.total).toBeGreaterThan(0)
     expect(hidden.total).toBe(all.total)
-    expect(hidden.enabled).toBe(all.enabled - 2)
+    // テンプレートを止めると、同じ機能のクーポンも隠れる。
+    expect(hidden.enabled).toBe(all.enabled - 3)
   })
 
   it('staff向けbooleanだけでも、非表示の専用項目を総数へ混ぜない', () => {

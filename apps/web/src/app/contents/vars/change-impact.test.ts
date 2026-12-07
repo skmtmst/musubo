@@ -1,9 +1,5 @@
-import type { CommonVarChangeImpact } from '@line-crm/shared'
-import { readFileSync } from 'node:fs'
-import { readUiSource } from '../../../../scripts/test-ui-source.mjs'
+import type { CommonVarChangeImpact, CommonVarDeleteImpact, CommonVarDeleteImpactItem } from '@line-crm/shared'
 import { describe, expect, it } from 'vitest'
-import ts from 'typescript'
-import type { CommonVarDeleteImpact, CommonVarDeleteImpactItem } from '@line-crm/shared'
 import { ApiError } from '@/lib/api'
 import {
   CHANGE_PREVIEW_SOURCE,
@@ -24,18 +20,6 @@ import {
   saveErrorText,
   scheduleErrorText,
 } from './change-impact'
-
-const EDIT = readUiSource(new URL('./edit/page.tsx', import.meta.url), 'utf8')
-
-// 分割後も対象の処理だけを検査し、別の関数の同じ語で通さない。
-function implementationBody(file: URL, name: string): string {
-  const source = readFileSync(file, 'utf8')
-  const tree = ts.createSourceFile(file.pathname, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
-  const declaration = tree.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === name)
-  if (!declaration || !ts.isFunctionDeclaration(declaration) || !declaration.body) throw new Error(`${name} が見つかりません`)
-  return declaration.body.getText(tree)
-}
-const SAVE_FN = implementationBody(new URL('../../../v8/common-vars-edit/edit-save.tsx', import.meta.url), 'saveCommonVar')
 
 function usage(over: Partial<CommonVarDeleteImpactItem> = {}): CommonVarDeleteImpactItem {
   return {
@@ -198,13 +182,13 @@ describe('反映範囲は状態ごとに分け、いつ効くかを保存前に�
     expect(reflectionScopeText(impact())).toBeNull()
   })
 
-  it('予約中があるときは「送信を始めるときの新しい値」と言う', () => {
+  it('予約中があるときは「予約したときの値で送る」と言う', () => {
     const text = reflectionTimingText(impact({
       blockingTotal: 1,
       items: [usage({ status: '配信予約中' })],
     }))
-    expect(text).toContain('配信予約中')
-    expect(text).toContain('送信を始めるとき')
+    expect(text).toContain('配信予約中の一斉配信は、予約したときの値で送られます。')
+    expect(text).not.toContain('送信を始めるときの新しい値')
   })
 
   it('予約中が無ければ、次に送る・実行されるときからとだけ言う', () => {
@@ -263,15 +247,19 @@ describe('取れないものは、取れないと書く', () => {
  * 一覧の権限なし／通信障害の言い分けは `vars-load-failure-react.test.tsx`。
  * ここは一言で片付ける文・断言の文へ戻さない禁止の見張りだけを残す。
  */
-describe('共通情報編集（V8）の画面を古い形へ戻さない', () => {
-  it('保存・予約の失敗を一言の文や生の文言で片付けない', () => {
-    expect(SAVE_FN).not.toContain("setError('保存に失敗しました。通信を確かめて、もう一度お試しください。')")
-    expect(EDIT).not.toContain("e.message : '予約に失敗しました'")
+describe('共通情報編集の失敗言い分けと反映範囲の文言', () => {
+  it('保存・予約の失敗を汎用文や生エラー文字列で上書きしない', () => {
+    const save409 = saveErrorText(new ApiError(409, 'RAW_CONFLICT_CODE'))
+    expect(save409).not.toContain('RAW_CONFLICT_CODE')
+    expect(save409).not.toBe('保存に失敗しました。通信を確かめて、もう一度お試しください。')
+
+    const sched500 = scheduleErrorText(new ApiError(500, 'RAW_SCHED_ERR'))
+    expect(sched500).not.toContain('RAW_SCHED_ERR')
   })
 
-  it('古い「保存しました。」の出し方や、配信中にも反映と断言する文へ戻さない', () => {
-    expect(EDIT).not.toContain('{saved &&')
-    expect(EDIT).not.toContain('配信中の設定にも反映されます')
+  it('反映範囲の文言で配信中にも反映されると断言しない', () => {
+    const scopeText = reflectionScopeText(impact({ items: [usage()] }))
+    expect(scopeText).not.toContain('配信中の設定にも反映されます')
   })
 })
 

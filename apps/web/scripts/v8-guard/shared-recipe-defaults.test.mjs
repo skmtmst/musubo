@@ -142,7 +142,7 @@ test('選択窓をキャンセルしても、別の入力欄に入れた内容�
       await page.setViewportSize({width,height:1128})
       await page.setContent(`<html data-theme="v8"><style>${css}*{box-sizing:border-box}body{margin:0}main{width:80vw;margin:1em auto}input{width:100%}</style><div id="root"></div></html>`)
       await page.addScriptTag({content:compiled.outputFiles[0].text})
-      await page.getByRole('button',{name:'使うテンプレート：変える'}).click()
+      await page.getByRole('button',{name:'使うテンプレート：変更する'}).click()
       const dialog=page.getByRole('dialog',{name:'テンプレートを選ぶ'})
       await dialog.waitFor();await dialog.getByRole('button',{name:'キャンセル',exact:true}).click()
       for(const input of await page.locator('#controls input').all())assert.equal(await input.inputValue(),'保存前の内容')
@@ -238,7 +238,7 @@ for (const width of [1440, 1152]) test(`共通の面と10画面の型は${width}
       const style = getComputedStyle(el)
       return { size: style.fontSize, weight: style.fontWeight }
     })
-    assert.deepEqual(heading, { size: '32px', weight: '600' })
+    assert.deepEqual(heading, { size: '24px', weight: '600' })
     const iconColor = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--color-ink-secondary').trim())
     // 色の表記（hex/rgb）を同じ実CSSの計算結果へそろえて比較する。
     const neutral = await page.evaluate(color => { const el = document.createElement('span'); el.style.color = color; document.body.append(el); const result = getComputedStyle(el).color; el.remove(); return result }, iconColor)

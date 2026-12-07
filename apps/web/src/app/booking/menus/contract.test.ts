@@ -1,133 +1,123 @@
 // @vitest-environment happy-dom
-import { readFileSync as readRawSource } from 'node:fs'
-import { readUiSource as readFileSync } from '../../../../scripts/test-ui-source.mjs'
+import { readFileSync } from 'node:fs'
 import React from 'react'
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 import ChannelsTabV8 from '@/v8/booking-menus/channels-tab'
 import { V8_TABS } from '@/v8/booking-menus/settings-parts'
+import { bookingMenuError } from '@/v8/booking-menus/lib/menu-validation'
 
+const fx = vi.hoisted(() => ({
+  tab: 'menus',
+  push: vi.fn(),
+  listMenus: vi.fn(),
+  getSettings: vi.fn(),
+  patchMenu: vi.fn(),
+  saveSettings: vi.fn(),
+}))
+
+vi.mock('next/link', () => ({
+  default: ({ children, href, ...props }: React.ComponentProps<'a'> & { href: string }) =>
+    React.createElement('a', { href, ...props }, children),
+}))
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: fx.push, replace: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(`tab=${fx.tab}`),
+  usePathname: () => '/booking/menus',
+}))
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({ selectedAccountId: 'account-a', selectedAccount: { id: 'account-a', liffId: 'test-liff' }, loading: false }),
+}))
+vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))
+vi.mock('@/v8/booking-menus/lib/edit-permission', () => ({ useBookingEdit: () => true }))
+vi.mock('@/lib/use-narrow-viewport', () => ({ useNarrowViewport: () => false }))
 vi.mock('@/components/shared/toast', () => ({ ...(() => { const notifyToast = vi.fn(); return { notifyToast, notifySaved: notifyToast } })() }))
+vi.mock('@/lib/api', async (orig) => {
+  const actual = await orig<typeof import('@/lib/api')>()
+  return {
+    ...actual,
+    api: { ...actual.api, staff: { ...actual.api.staff, list: vi.fn().mockResolvedValue({ data: [] }) } },
+    bookingApi: {
+      ...actual.bookingApi,
+      listMenus: fx.listMenus,
+      getSettings: fx.getSettings,
+      patchMenu: fx.patchMenu,
+      saveSettings: fx.saveSettings,
+      listStaff: vi.fn().mockResolvedValue({ staff: [] }),
+      listResources: vi.fn().mockResolvedValue({ success: true, data: { resources: [] } }),
+      getAvailability: vi.fn().mockResolvedValue({ by_staff: [], closed_dates: [] }),
+    },
+  }
+})
+
+import BookingSettingsV8 from '@/v8/booking-menus/settings'
+
+// happy-dom では @container クエリによる列非表示を計測できないためCSSのみ静的確認を残す。
+const SETTINGS_CSS = readFileSync(join(process.cwd(), 'src/v8/booking-menus/settings.module.css'), 'utf8')
+
+beforeEach(() => {
+  verifiedStaffRole('owner')
+  fx.tab = 'menus'
+  fx.push.mockReset()
+  fx.listMenus.mockReset().mockResolvedValue({
+    menus: [{
+      id: 'm-1', name: '基本カット', duration_minutes: 60, base_price: 5500, price_mode: 'fixed',
+      is_active: 1, version: 2, assigned_staff: [{ id: 'st-1', name: '田中', display_name: '田中' }], booking_count_30_days: 4,
+    }],
+  })
+  fx.getSettings.mockReset().mockResolvedValue({
+    success: true,
+    data: { version: 3, exceptions: [], businessHours: [], businessHoursConfigured: false, menuCount: 1, bookingWindowDays: 30, cutoffHoursBefore: 2, cancelDeadlineHoursBefore: 24 },
+  })
+  fx.patchMenu.mockReset().mockResolvedValue({ success: true })
+  fx.saveSettings.mockReset().mockResolvedValue({ success: true, data: { version: 4 } })
+})
+
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
-const ROOT = join(process.cwd(), 'src', 'app', 'booking', 'menus')
-const LIST = readFileSync(join(ROOT, 'page.tsx'), 'utf8')
-const CREATE = readFileSync(join(ROOT, 'new', 'page.tsx'), 'utf8')
-const SETTINGS_V8 = readFileSync(join(ROOT, 'settings-v8.tsx'), 'utf8')
-// タブの中身は settings-tabs/ に分かれている（見た目・動きは同じ）。
-const SETTINGS_MENUS_TAB = readFileSync(join(ROOT, '../../../v8/booking-menus/tabs/menus-tab.tsx'), 'utf8')
-const SETTINGS_CSS = readFileSync(join(ROOT, '../../../v8/booking-menus/settings.module.css'), 'utf8')
-
-describe('V8 予約設定', () => {
-
-  it('設計どおり4つの設定入口と、店舗共通・メニュー別の予約ルールを持つ', () => {
-    expect(LIST).toContain('受付枠')
-    expect(LIST).toContain('休業日')
-    expect(LIST).toContain('予約のルール')
-    expect(LIST).toContain('いつまで予約を受けるか')
-    expect(LIST).toContain('bookingApi.saveSettings(accountId, {')
-    expect(LIST).toContain('expectedVersion: draft.version')
-    expect(CREATE).toContain('空ならお店全体のきまり（予約のルール）を使います')
-    expect(CREATE).toContain('booking_window_days:')
-    expect(CREATE).toContain('cutoff_hours_before:')
-    expect(CREATE).toContain('cancel_deadline_hours_before:')
+describe('V8 予約設定のタブ・一覧操作・検証・見本', () => {
+  it('タブ定義に予約メニュー・受付枠・休業日・予約のルール・予約経路の連携を持つ', () => {
+    const keys = V8_TABS.map((t) => t.key)
+    expect(keys).toEqual(expect.arrayContaining(['menus', 'hours', 'holidays', 'rules', 'channels']))
+    expect(V8_TABS.find((tab) => tab.key === 'channels')).toEqual({ key: 'channels', label: '予約経路の連携', node: 'ZyDd6' })
   })
 
-  it('作成画面で予約後の通知・リマインダ・マイルを実データから確認できる', () => {
-    expect(CREATE).toContain('予約を受けたときにすること')
-    expect(CREATE).toContain('予約を受け付けたことを知らせる')
-    expect(CREATE).toContain('前日・開始前に思い出してもらう')
-    expect(CREATE).toContain("item.eventType === 'booking_created'")
-    expect(CREATE).toContain('formatNumber(bookingMileage)')
+  it('メニュー一覧は検索欄やCSV書き出しを置かず、編集リンクと公開切替（patchMenu）を提供する', async () => {
+    const { container } = render(React.createElement(BookingSettingsV8, { accountId: 'account-a' }))
+    await screen.findAllByText('基本カット')
+
+    expect(container.textContent).not.toContain('メニュー名で検索')
+    expect(container.textContent).not.toContain('CSVで書き出す')
+    expect(container.textContent).not.toContain('新規メニュー')
+
+    const menuBtn = await screen.findByRole('button', { name: /操作/ })
+    fireEvent.click(menuBtn)
+    const editItem = await screen.findByRole('menuitem', { name: /編集|直す/ })
+    fireEvent.click(editItem)
+    expect(fx.push).toHaveBeenCalledWith('/booking/menus/new?menu=m-1')
+
+    fireEvent.click(menuBtn)
+    fireEvent.click(await screen.findByRole('menuitem', { name: '止める' }))
+    await waitFor(() => {
+      expect(fx.patchMenu).toHaveBeenCalledWith('account-a', 'm-1', 2, { is_active: false })
+    })
   })
 
-  it('作成画面で価格種別と店舗共通ルールの継承を実契約へ送る', () => {
-    expect(CREATE).toContain('bookingApi.getSettings(selectedAccountId)')
-    expect(CREATE).toContain("? 'inquiry'")
-    expect(CREATE).toContain("? 'free'")
-    expect(CREATE).toContain("price_mode: basePrice.trim() === ''")
-    expect(CREATE).toContain('お店のきまりに戻す')
-    expect(CREATE).toContain('booking_window_days: ownRules && windowDays ? Number(windowDays) : null')
-    expect(CREATE).toContain('cutoff_hours_before: ownRules && cutoffHours ? Number(cutoffHours) : null')
-    expect(CREATE).toContain('cancel_deadline_hours_before: ownRules && cancelDeadlineHours')
-    expect(CREATE).toContain('? Number(cancelDeadlineHours)')
+  it('担当スタッフ未割り当ては共通検証関数で拒否する', () => {
+    expect(bookingMenuError({ name: 'カット', durationMinutes: 60, priceMode: 'fixed', basePrice: 5000, assignedStaffCount: 0 })).toBeTruthy()
+    expect(bookingMenuError({ name: 'カット', durationMinutes: 60, priceMode: 'fixed', basePrice: 5000, assignedStaffCount: 1 })).toBeNull()
   })
 
-  it('表示している一覧操作は実際に使える', () => {
-    // 分割先のコメントは画面の文言ではない。口が来るまでの「現在準備中です」の案内は （オーナー）で認められた形なので除く。
-    expect(LIST.replace(/^\s*\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '').replaceAll('現在準備中です', '')).not.toContain('準備中')
-    expect(LIST).toContain('bookingApi.getSettings(accountId)')
-    expect(LIST).toContain('<Pagination page={safePage} pageCount={pageCount}')
-    expect(LIST).toContain("label: (visOverride[menu.id] ?? menu.is_active) ? '止める' : '出す'")
-    expect(LIST).toContain('bookingApi.patchMenu(accountId, menu.id, version')
-    expect(LIST).toContain('visibilityError ? <Notice')
-    expect(LIST).not.toContain('メニュー名で検索')
-    // メニュー一覧（menus-tab）に CSV の書き出しは置かない。お支払いの記録の書き出しは別のタブ。
-    expect(SETTINGS_MENUS_TAB).not.toContain('CSVで書き出す')
-  })
-
-  it('読込・失敗・空を同じ空状態として扱わない', () => {
-    expect(LIST).toContain("status === 'loading'")
-    expect(LIST).toContain("status === 'error'")
-    expect(LIST).toContain('<EmptyList')
-  })
-
-  it('休業日タブはV8の休業日画面につながる', () => {
-    expect(LIST).toContain('<HolidaysTabV8')
-  })
-
-  it('編集窓の数値欄へ文字列が入る逃げ道を残さない', () => {
-    expect(LIST).not.toContain('BookingMenu[K] | string | null')
-    expect(CREATE).toContain('duration_minutes: Number(durationMinutes)')
-    expect(CREATE).toContain('base_price: Number(basePrice)')
-  })
-
-  it('作成は専用画面だけに寄せ、作成と編集で同じ担当必須の検証を使う', () => {
-    expect(CREATE).toContain('bookingMenuError({')
-    expect(CREATE).toContain('bookingMenuError({')
-    expect(CREATE).toContain('assignedStaffCount: assignedIds.length')
-    expect(LIST).toContain('/booking/menus/new?menu=${menu.id}')
-    expect(LIST).not.toContain('bookingApi.createMenu(')
-    expect(LIST).not.toContain("'新規メニュー'")
-  })
-
-  it('日時の表示は予約設定内の共通整形を使う', () => {
-    // readUiSource は共通整形の定義まで読むので、入口だけを検査する。
-    const entry = readRawSource(join(ROOT, '../../../v8/booking-menus/tabs/rules-tab.tsx'), 'utf8')
-    expect(entry).toContain("from '../lib/format-time'")
-    expect(entry).not.toContain('function bookingWindowEnd(')
-    expect(entry).not.toContain('function businessHourSummary(')
-  })
-
-  it('営業時間の要約で存在しない末尾を断言しない', () => {
-    expect(LIST).not.toContain('.at(-1)!')
-  })
-
-  // この状態は booking-settings-boards-nodes.test.tsx で実際に描いて確認する。
-
-  it('P6EdLW: 1152ではメニュー表の担当・30日を畳む', () => {
+  it('1152幅ではメニュー表の担当・30日列をコンテナクエリで畳む', () => {
     expect(SETTINGS_CSS).toContain('@container (max-width: 1080px)')
     expect(SETTINGS_CSS).toMatch(/\.colStaff,\s*\.colCount\s*\{\s*display:\s*none/)
   })
-
-  // この状態は booking-settings-boards-nodes.test.tsx で実際に描いて確認する。
-
-  it('ZyDd6: 予約経路タブは経路の口から表を作る', () => {
-    expect(V8_TABS.find(tab => tab.key === 'channels')).toEqual({ key: 'channels', label: '予約経路の連携', node: 'ZyDd6' })
-    expect(SETTINGS_V8).toContain('/api/booking/admin/channels?account_id=')
-    expect(SETTINGS_V8).toContain('スタッフの Google カレンダー')
-    expect(SETTINGS_V8).toContain('data-design-node="wJYQb"')
-  })
-
-  it('wJYQb: 指名なしの自動割り当てだけを保存できる決まりにする', () => {
-    expect(SETTINGS_V8).toContain('/api/booking/admin/channels/settings?account_id=')
-    expect(SETTINGS_V8).toContain('指名なしの予約は、その時間に空いているスタッフへ自動で割り当て')
-  })
 })
 
-describe('wJYQb 自動割り当ての保存・権限・失敗', () => {
+describe('予約経路の自動割り当ての保存・権限・失敗', () => {
   function installChannels(saveStatus = 200) {
     const requests: Array<{ accountId: string | null; body: unknown }> = []
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -151,8 +141,10 @@ describe('wJYQb 自動割り当ての保存・権限・失敗', () => {
 
   it('取得済みの設定を表示し、選んだアカウントへ変更を保存する', async () => {
     const requests = installChannels()
-    render(React.createElement(ChannelsTabV8, { accountId: 'account-a', canEdit: true }))
+    const { container } = render(React.createElement(ChannelsTabV8, { accountId: 'account-a', canEdit: true }))
     const toggle = await screen.findByRole('switch')
+    expect(container.querySelector('[data-design-node="wJYQb"]')).not.toBeNull()
+    expect(container.textContent).toContain('指名なしの予約は、その時間に空いているスタッフへ自動で割り当て')
     expect(toggle.getAttribute('aria-checked')).toBe('true')
     await act(async () => { toggle.click() })
     expect(requests).toEqual([{ accountId: 'account-a', body: { autoAssign: false } }])

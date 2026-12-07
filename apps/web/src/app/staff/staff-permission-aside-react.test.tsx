@@ -114,8 +114,10 @@ describe('権限詳細の説明欄は選択中の権限から生成する (#983)
   it('「スタッフ」の説明はプリセットから項目数と名前を組み立て、人数は実集計を使う', async () => {
     await openPermissionView()
 
-    // 運用プリセット: settings だけ none。feature行11件（来店スタンプを含む）のうち出るのは10項目。
-    expect(screen.getByText(/メニューに出るのは10項目/)).toBeTruthy()
+    // 運用プリセット: settings だけ none。feature行11件（来店スタンプを含む）のうち、
+    // 店の人には出さない「運用状態」（1204-1205 A34）を除いた10件で数え、出るのは9項目。
+    expect(screen.getByText(/メニューに出るのは9項目/)).toBeTruthy()
+    expect(screen.queryByText(/運用状態/)).toBeNull()
     expect(screen.getByText(/出さないのは1項目/)).toBeTruthy()
     expect(screen.queryByText(/サイドメニューに出るのは4項目/)).toBeNull()
 
@@ -136,6 +138,8 @@ describe('権限詳細の説明欄は選択中の権限から生成する (#983)
     fireEvent.click(screen.getByRole('button', { name: '設定：変えられる（変更できる）' }))
 
     await waitFor(() => expect(screen.getByText('変更後の予定')).toBeTruthy())
+    expect(screen.getByRole('button', { name: '見せる範囲を保存する' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'キャンセル' })).toBeTruthy()
     expect(screen.getByText(/いまの設定から変わるのは1項目/)).toBeTruthy()
     expect(screen.getAllByText(/出さない項目はありません/).length).toBeGreaterThan(0)
   })
@@ -152,12 +156,23 @@ describe('権限詳細の説明欄は選択中の権限から生成する (#983)
     expect(screen.queryByText('変更後の予定')).toBeNull()
   })
 
+  it('保存済みの内訳が不明な個別設定は未確認と伝える', async () => {
+    const originalMembers = state.members
+    state.users[0] = accessUser({ roleBundle: 'custom' })
+    state.members = originalMembers.filter((member) => member.id === 'me')
+    try {
+      await openPermissionView()
+      expect(screen.getByText(/項目ごとの内訳は取得できていません（未確認）/)).toBeTruthy()
+    } finally { state.members = originalMembers }
+  })
+
   it('「つながる先」は実リンクで遷移先を持つ', async () => {
     await openPermissionView()
 
     expect(screen.getByRole('link', { name: '→ 機能設定' }).getAttribute('href')).toBe('/settings')
     expect(screen.getByRole('link', { name: '→ 入った記録' }).getAttribute('href')).toBe('/staff?tab=audit')
-    expect(screen.getByRole('link', { name: '→ 運用状態' }).getAttribute('href')).toBe('/emergency')
+    // 運用状態は、運営が代理で入っている時だけ出す（1204-1205 A34）。
+    expect(screen.queryByRole('link', { name: '→ 運用状態' })).toBeNull()
     expect(screen.getByRole('link', { name: '→ 予約設定' }).getAttribute('href')).toBe('/booking/menus')
   })
 })

@@ -86,7 +86,7 @@ function ResolvedViewPermissionGate({ children }: { children: ReactNode }) {
     if (item.href === '/accounts' && signedInRole === 'staff' && !canManageRole(signedInRole)) return false
     if (item.staffOnly && signedInRole !== 'staff') return false
     const key = item.permissionKey ?? item.href
-    return item.required || canEditFeature(key, role) || canViewFeature(key, role)
+    return (item.required && !item.staffPermissionApplies) || canEditFeature(key, role) || canViewFeature(key, role)
   }
   const restricted = role === 'staff' || role === 'viewer'
   const allowed = restricted ? items.find(canRead) : items[0]

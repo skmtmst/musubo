@@ -816,7 +816,7 @@ describe('保持した書込操作の実行直前の判定', () => {
   test('開いたフォルダの編集窓はread代理への切替でも残り、名前を保ち保存0で理由を出す', async () => {
     await mount()
     fireEvent.click(screen.getByRole('button', { name: 'フォルダ「初回案内」の操作', exact: true }))
-    fireEvent.click(screen.getByRole('menuitem', { name: '名前を変える', exact: true }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '名前を変更する', exact: true }))
     const dialog = await screen.findByRole('dialog', { name: 'フォルダを編集する', exact: true })
     const name = within(dialog).getByRole('textbox', { name: 'フォルダ名', exact: true }) as HTMLInputElement
     fireEvent.change(name, { target: { value: '書きかけの箱' } })
@@ -915,4 +915,24 @@ test('表示件数は10・20・50から選び、選んだ件数で一覧を取�
   expect(options.map(option => option.textContent?.trim())).toEqual(['10件表示', '20件表示', '50件表示'])
   fireEvent.click(options[2].querySelector('button') ?? options[2])
   await waitFor(() => expect(listPage).toHaveBeenCalledWith(expect.objectContaining({ limit: 50 }), expect.any(AbortSignal)))
+})
+
+test('一覧の取得に失敗したときは再読み込みボタンからその場で取り直せる', async () => {
+  let failOnce = true
+  listPage.mockImplementation(async (input: { limit?: number; folderId?: string }) => {
+    if (input.limit !== 1 && failOnce) {
+      failOnce = false
+      throw new Error('network failed')
+    }
+    return {
+      success: true,
+      data: input.limit === 1
+        ? { items: [], total: state.overall, limit: 1, sort: [] }
+        : { items: input.folderId ? rows.filter((r) => r.folderId === input.folderId) : rows, total: input.folderId ? 1 : rows.length, limit: input.limit ?? 20, sort: [] },
+    }
+  })
+  render(<><ScenariosListV8 /><ToastHost /></>)
+  await screen.findByText('シナリオを読み込めませんでした')
+  fireEvent.click(screen.getByRole('button', { name: 'もう一度読み込む' }))
+  await screen.findByText('新規登録7日間フォロー')
 })

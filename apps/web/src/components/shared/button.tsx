@@ -2,10 +2,10 @@
 import Link from '@/components/shared/list-navigation'
 import type { LinkProps } from 'next/link'
 import { Check, LoaderCircle, ArrowUpRight, LogIn, Settings, RotateCcw } from 'lucide-react'
-import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import React, { useEffect, useLayoutEffect, useRef, useState, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import styles from './button.module.css'
 import { normalizeActionLabel, normalizeActionNode } from './action-words'
-import TooltipBubble from './tooltip-bubble'
+import { usePermissionLockTip } from './permission-lock-tip'
 
 type CommonProps = {
   /**
@@ -19,7 +19,7 @@ type CommonProps = {
    * そろえるときだけ使う（★管理画面：行内の操作は32）。本文の操作は
    * `standard` のままにする。
    */
-  size?: 'standard' | 'field' | 'compact' | 'inline' | 'slot' | 'thumbnail' | 'composer' | 'composer-small' | 'inbox-tool' | 'booking'
+  size?: 'standard' | 'field' | 'large' | 'compact' | 'inline' | 'slot' | 'thumbnail' | 'composer' | 'composer-small' | 'inbox-tool' | 'booking'
   fullWidth?: boolean
   align?: 'start'
   /**
@@ -93,6 +93,14 @@ type LinkButtonProps = CommonProps &
   }
 
 export type ButtonProps = NativeButtonProps | LinkButtonProps
+
+/** Reserve an external tab during the click when the destination comes from an asynchronous request. */
+export function openPendingExternalTab(): Window | null {
+  const tab = window.open('about:blank', '_blank')
+  // Keep the handle for navigation without letting the destination control the admin tab.
+  if (tab) tab.opener = null
+  return tab
+}
 
 /** 「完了」の見せ時間（★管理画面 仕上げ §2: 1.2秒）。 */
 const DONE_FLASH_MS = 1200
@@ -188,6 +196,7 @@ function NativeButton(props: NativeButtonProps & { classes: string }) {
     onPointerDown: onPointerDownProp,
     onFocus: onFocusProp,
     onBlur: onBlurProp,
+    onDoubleClick: onDoubleClickProp,
     onKeyDown: onKeyDownProp,
     ref,
     onClick,
@@ -196,35 +205,7 @@ function NativeButton(props: NativeButtonProps & { classes: string }) {
   const children = props.actionWording ? normalizeActionNode(rawChildren) : rawChildren
   const permissionLocked = Boolean(lockedReason)
   const ariaLocked = buttonProps['aria-disabled'] === true || buttonProps['aria-disabled'] === 'true'
-  const reasonId = useId()
-  const tipId = useId()
-  const focusFrame = useRef(0)
-  const [tip, setTip] = useState<{ left: number; top: number; below: boolean } | null>(null)
-  const showReason = useCallback(() => {
-    const element = elementRef.current
-    if (!element) return
-    const css = getComputedStyle(document.documentElement)
-    const edge = Number.parseFloat(css.getPropertyValue('--polish-space-row')) || 8
-    const width = Number.parseFloat(css.getPropertyValue('--polish-tooltip-width')) || 288
-    const gap = Number.parseFloat(css.getPropertyValue('--polish-tooltip-gap')) || 8
-    const rect = element.getBoundingClientRect()
-    const below = rect.top < 48
-    setTip({ left: Math.max(edge, Math.min(rect.left, window.innerWidth - width - edge)), top: below ? rect.bottom + gap : rect.top - gap, below })
-  }, [])
-  const hideReason = useCallback(() => setTip(null), [])
-  useEffect(() => () => cancelAnimationFrame(focusFrame.current), [])
-  useEffect(() => {
-    if (!tip) return
-    const key = (event: KeyboardEvent) => { if (event.key === 'Escape') { cancelAnimationFrame(focusFrame.current); hideReason() } }
-    document.addEventListener('keydown', key)
-    window.addEventListener('scroll', hideReason, true)
-    window.addEventListener('resize', hideReason)
-    return () => {
-      document.removeEventListener('keydown', key)
-      window.removeEventListener('scroll', hideReason, true)
-      window.removeEventListener('resize', hideReason)
-    }
-  }, [tip, hideReason])
+  const lock = usePermissionLockTip<HTMLButtonElement>(lockedReason, buttonProps['aria-describedby'])
 
   /*
    * ★管理画面 仕上げ §2「保存中・完了」。DOM に出す文字は常に今のラベル1つだけ
@@ -307,12 +288,17 @@ function NativeButton(props: NativeButtonProps & { classes: string }) {
 
   const setRefs = (el: HTMLButtonElement | null) => {
     elementRef.current = el
+    lock.ref.current = el
     if (typeof ref === 'function') ref(el)
     else if (ref) ref.current = el
   }
 
   const handleClick = (event: React.MouseEvent<HTMLButtonElement>) => {
-    if (permissionLocked || ariaLocked) { event.preventDefault(); event.stopPropagation(); return }
+    if (permissionLocked || ariaLocked) {
+      if (lock.handlers) lock.handlers.onClick(event)
+      else { event.preventDefault(); event.stopPropagation() }
+      return
+    }
     if (busyNow || disabled || automaticLock.current) return
     // Reactがbusyを描き直す前と、onClick内からの再入も共通の門で止める。
     automaticLock.current = true
@@ -351,30 +337,30 @@ function NativeButton(props: NativeButtonProps & { classes: string }) {
       aria-busy={busyNow ? true : undefined}
       {...buttonProps}
       aria-disabled={permissionLocked || ariaLocked ? true : undefined}
-      aria-describedby={[buttonProps['aria-describedby'], permissionLocked ? reasonId : null].filter(Boolean).join(' ') || undefined}
+      aria-describedby={lock.handlers?.['aria-describedby'] ?? buttonProps['aria-describedby']}
       data-text-content={hasButtonText(busyNow ? busyLabel : shownDone ? doneLabel : children) || undefined}
       data-permission-locked={permissionLocked ? '' : undefined}
+      data-no-name-tip={lock.handlers?.['data-no-name-tip']}
       title={buttonProps.title}
       aria-description={permissionLocked ? undefined : disabled && disabledReason ? disabledReason : buttonProps['aria-description']}
       aria-label={iconButtonLabel(props)}
-      onPointerEnter={(event) => { onPointerEnterProp?.(event); if (permissionLocked && event.pointerType !== 'touch') showReason() }}
-      onPointerLeave={(event) => {
-        onPointerLeaveProp?.(event)
-        if (permissionLocked && event.pointerType !== 'touch' && document.activeElement !== event.currentTarget) hideReason()
-      }}
-      onPointerDown={(event) => { if (permissionLocked) { if (event.pointerType === 'touch') showReason() } else if (!ariaLocked) onPointerDownProp?.(event) }}
-      onFocus={(event) => {
-        onFocusProp?.(event)
+      onPointerEnter={(event) => { onPointerEnterProp?.(event); lock.handlers?.onPointerEnter(event) }}
+      onPointerLeave={(event) => { onPointerLeaveProp?.(event); lock.handlers?.onPointerLeave(event) }}
+      onPointerDown={(event) => { if (permissionLocked) lock.handlers?.onPointerDown(event); else if (!ariaLocked) onPointerDownProp?.(event) }}
+      onFocus={(event) => { onFocusProp?.(event); lock.handlers?.onFocus() }}
+      onBlur={(event) => { onBlurProp?.(event); lock.handlers?.onBlur() }}
+      onDoubleClick={(event) => {
         if (permissionLocked) {
-          showReason()
-          // Tabの自動スクロールが終わった位置で描き直す。最初のscrollで理由を消したままにしない。
-          cancelAnimationFrame(focusFrame.current)
-          focusFrame.current = requestAnimationFrame(() => { if (document.activeElement === elementRef.current) showReason() })
-        }
+          if (lock.handlers) lock.handlers.onDoubleClick(event)
+          else { event.preventDefault(); event.stopPropagation() }
+        } else if (!ariaLocked) onDoubleClickProp?.(event)
       }}
-      onBlur={(event) => { onBlurProp?.(event); cancelAnimationFrame(focusFrame.current); if (permissionLocked) hideReason() }}
       onKeyDown={(event) => {
-        if ((permissionLocked || ariaLocked) && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); event.stopPropagation(); return }
+        if ((permissionLocked || ariaLocked) && (event.key === 'Enter' || event.key === ' ')) {
+          if (lock.handlers) lock.handlers.onKeyDown(event)
+          else { event.preventDefault(); event.stopPropagation() }
+          return
+        }
         onKeyDownProp?.(event)
       }}
       onClick={handleClick}
@@ -385,9 +371,9 @@ function NativeButton(props: NativeButtonProps & { classes: string }) {
       {busyNow ? busyLabel : shownDone ? doneLabel : children}
       <ConditionCount count={count} />
     </button>
-    {permissionLocked ? <><span id={reasonId} hidden>{lockedReason}</span>{tip ? <TooltipBubble id={tipId} text={lockedReason!} left={tip.left} top={tip.top} below={tip.below} /> : null}</> : null}
+    {lock.node}
     {disabled && !buttonProps.hidden && !permissionLocked && !busyNow && disabledReason ? <span className={styles.disabledReason} role="status">{disabledReason}</span> : null}
-    {automaticError ? <span role="alert" data-button-error>{automaticError}</span> : null}
+    {automaticError ? <span className="text-caption" role="alert" data-button-error>{automaticError}</span> : null}
   </>)
 }
 

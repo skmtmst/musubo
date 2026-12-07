@@ -65,6 +65,8 @@ on:
 
 permissions:
   contents: write
+  actions: read
+  pull-requests: read
 
 concurrency:
   group: cloudflare-staging
@@ -101,6 +103,8 @@ jobs:
       STAGING_PAGES_PROJECT: nen-line-stg-admin-git
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
 
       - name: Require retired legacy staging paths before this run
         run: node scripts/deploy/verify-legacy-staging-retired.mjs
@@ -141,10 +145,21 @@ jobs:
           fi
           grep -q '^name = "nen-line-stg"$' apps/worker/wrangler.staging.toml
           grep -q 'database_name = "nen-line-stg"' apps/worker/wrangler.staging.toml
-          if grep -q '^\[triggers\]' apps/worker/wrangler.staging.toml; then
-            echo "::error::検証Workerでcronが有効です。通知事故を防ぐため中止します。"
-            exit 1
-          fi
+          node scripts/deploy/staging-cron-policy.mjs apps/worker/wrangler.staging.toml
+
+      - name: Require V8 behavior guard pass before staging apply
+        if: env.DELIVERY_MODE == 'apply' && env.WORKER_CONFIG_REPLAY != 'true' && env.PAGES_CONFIG_REPLAY != 'true'
+        env:
+          V8_HEAVY_GUARD_MODE: ${{ vars.V8_HEAVY_GUARD_MODE }}
+          GH_REPO: ${{ github.repository }}
+        run: PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/check-post-merge-guard.py
+
+      - name: Preview V8 behavior guard gate before staging (dry-run)
+        if: env.DELIVERY_MODE == 'dry-run' && env.WORKER_CONFIG_REPLAY != 'true' && env.PAGES_CONFIG_REPLAY != 'true'
+        env:
+          V8_HEAVY_GUARD_MODE: ${{ vars.V8_HEAVY_GUARD_MODE }}
+          GH_REPO: ${{ github.repository }}
+        run: PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/check-post-merge-guard.py --preview
 
       - name: Count pending staging D1 migrations
         id: pending_migrations
@@ -346,6 +361,43 @@ jobs:
             --var "BUILD_VERSION:${{ steps.build_metadata.outputs.worker_version }}" \
             --var "BUILD_RELEASED_AT:${{ steps.build_metadata.outputs.released_at }}"
 
+      - name: Build Admin Panel dependencies
+        if: env.DELIVERY_TARGET != 'worker'
+        run: |
+          cd "${{ steps.admin_source.outputs.root }}"
+          pnpm --filter @line-harness/update-engine build
+
+      - name: Build Admin Panel for staging
+        if: env.DELIVERY_TARGET != 'worker'
+        run: |
+          admin_root="${{ steps.admin_source.outputs.root }}"
+          cd "$admin_root"
+          pnpm --filter web build
+          if [ ! -f "$admin_root/apps/web/out/_headers" ]; then
+            echo "::error::ビルド出力に _headers が無いため配備を停止しました: $admin_root/apps/web/out/_headers"
+            exit 1
+          fi
+          csp_script="$admin_root/scripts/security/apply-staging-csp.mjs"
+          if [ ! -f "$csp_script" ]; then
+            echo "::error::検証用CSPスクリプトが見つからないため配備を停止しました: $csp_script"
+            exit 1
+          fi
+          node "$csp_script" "$admin_root/apps/web/out"
+        env:
+          APP_COMMIT_SHA: ${{ steps.build_metadata.outputs.admin_sha }}
+          APP_BUILD_TIME: ${{ steps.build_metadata.outputs.released_at }}
+          NEXT_PUBLIC_API_URL: ${{ env.STAGING_API_URL }}
+          NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${{ vars.NEXT_PUBLIC_TURNSTILE_SITE_KEY }}
+          NEXT_PUBLIC_HQ_TEMPLATE_DISTRIBUTION_ENABLED: '1'
+          NEXT_PUBLIC_RESTAURANT_TEST_ENABLED: 'true'
+          NEXT_PUBLIC_GOOGLE_BUSINESS_ENABLED: 'true'
+          # リリース前点検：ログイン前の規約・方針・表記・お問い合わせの公開先（秘密ではない）。
+          # 本番の配備（deploy-cloudflare-admin.yml）には切り替えのときに同じ4つを足す。
+          NEXT_PUBLIC_TERMS_URL: 'https://musubo.jp/terms/'
+          NEXT_PUBLIC_PRIVACY_URL: 'https://musubo.jp/privacy/'
+          NEXT_PUBLIC_COMMERCE_LAW_URL: 'https://musubo.jp/legal/'
+          NEXT_PUBLIC_CONTACT_URL: 'https://musubo.jp/contact/'
+
       - name: Recheck forward revisions before Worker publish
         if: env.DELIVERY_MODE == 'apply' && env.DELIVERY_TARGET != 'admin'
         run: node scripts/deploy/verify-staging-forward.mjs
@@ -417,32 +469,6 @@ jobs:
             test "$actual" = "$EXPECTED_GOOGLE_BUSINESS_WRITE_ENABLED"
             echo "GOOGLE_BUSINESS_WRITE_ENABLED=$actual" >> "$GITHUB_STEP_SUMMARY"
           fi
-
-      - name: Build Admin Panel dependencies
-        if: env.DELIVERY_TARGET != 'worker'
-        run: |
-          cd "${{ steps.admin_source.outputs.root }}"
-          pnpm --filter @line-harness/update-engine build
-
-      - name: Build Admin Panel for staging
-        if: env.DELIVERY_TARGET != 'worker'
-        run: |
-          cd "${{ steps.admin_source.outputs.root }}"
-          pnpm --filter web build
-        env:
-          APP_COMMIT_SHA: ${{ steps.build_metadata.outputs.admin_sha }}
-          APP_BUILD_TIME: ${{ steps.build_metadata.outputs.released_at }}
-          NEXT_PUBLIC_API_URL: ${{ env.STAGING_API_URL }}
-          NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${{ vars.NEXT_PUBLIC_TURNSTILE_SITE_KEY }}
-          NEXT_PUBLIC_HQ_TEMPLATE_DISTRIBUTION_ENABLED: '1'
-          NEXT_PUBLIC_RESTAURANT_TEST_ENABLED: 'true'
-          NEXT_PUBLIC_GOOGLE_BUSINESS_ENABLED: 'true'
-          # リリース前点検：ログイン前の規約・方針・表記・お問い合わせの公開先（秘密ではない）。
-          # 本番の配備（deploy-cloudflare-admin.yml）には切り替えのときに同じ4つを足す。
-          NEXT_PUBLIC_TERMS_URL: 'https://musubo.jp/terms/'
-          NEXT_PUBLIC_PRIVACY_URL: 'https://musubo.jp/privacy/'
-          NEXT_PUBLIC_COMMERCE_LAW_URL: 'https://musubo.jp/legal/'
-          NEXT_PUBLIC_CONTACT_URL: 'https://musubo.jp/contact/'
 
       - name: Recheck forward revisions before Admin publish
         if: env.DELIVERY_MODE == 'apply' && env.DELIVERY_TARGET != 'worker'

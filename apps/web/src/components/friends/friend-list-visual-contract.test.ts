@@ -1,25 +1,71 @@
-import fs from 'node:fs'
-import path from 'node:path'
+// @vitest-environment happy-dom
+import React from 'react'
+import { cleanup, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import FriendListRow from './friend-list-row'
+import FriendListTable from './friend-list-table'
+import type { FriendListItem } from '@/lib/api'
 
-import { describe, expect, it } from 'vitest'
+const stableRouter = { push: vi.fn(), replace: vi.fn() }
+vi.mock('next/navigation', () => ({ useRouter: () => stableRouter }))
+vi.mock('next/link', () => ({
+  default: ({ children, href, className }: { children: React.ReactNode; href: string; className?: string }) =>
+    React.createElement('a', { href, className }, children),
+}))
 
-const ROW = fs.readFileSync(path.join(__dirname, 'friend-list-row.tsx'), 'utf8')
-const TABLE = fs.readFileSync(path.join(__dirname, 'friend-list-table.tsx'), 'utf8')
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
 
-describe("友だち一覧の管理画面表示契約", () => {
-  it('日時を日付欄と同じスラッシュ区切りにする', () => {
-    expect(ROW).toContain("slice(0, 16).replace(/-/g, '/')")
+const FRIEND: FriendListItem = {
+  id: 'f-1',
+  lineUserId: 'U001',
+  displayName: '山田太郎',
+  pictureUrl: null,
+  statusMessage: null,
+  isBlocked: false,
+  chatStatus: 'unread',
+  assigneeStaffId: null,
+  assigneeName: null,
+  supportMark: null,
+  activeScenarios: [],
+  tags: [],
+  metadata: {},
+  latestIncomingMessage: {
+    id: 'm-1',
+    messageType: 'sticker',
+    content: null,
+    createdAt: '2026-10-15T01:30:00Z',
+  },
+  latestOutgoingAt: null,
+  createdAt: '2026-10-01T00:00:00Z',
+  updatedAt: '2026-10-15T01:30:00Z',
+} as unknown as FriendListItem
+
+describe('友だち一覧の表示契約', () => {
+  it('日時はスラッシュ区切りで表示し、内部メッセージ種別stickerを「スタンプ」で表示する', () => {
+    render(React.createElement(FriendListRow, {
+      friend: FRIEND,
+      visibleColumns: new Set(['support', 'scenario', 'latest', 'tags', 'source', 'last']),
+    }))
+    expect(document.body.textContent).toContain('スタンプ')
+    expect(document.body.textContent).not.toContain('[sticker]')
+    expect(document.body.textContent).toMatch(/2026\/10\/15/)
   })
 
-  it('内部のメッセージ種別を運用者向けの名前にする', () => {
-    expect(ROW).toContain("sticker: 'スタンプ'")
-    expect(ROW).not.toContain('`[${latest.messageType}]`')
-  })
-
-  it('表示件数メニューに安定した撮影の押し口がある', () => {
-    // #668: 件数の選び口は共通部品 PageSizeSelect。撮影の押し口は
-    // data-qa-open を select へ引き継いでいる。
-    expect(TABLE).toContain('PageSizeSelect')
-    expect(TABLE).toContain('data-qa-open="LT8RS"')
+  it('表示件数メニューに共通PageSizeSelectを備える', () => {
+    render(React.createElement(FriendListTable, {
+      friends: [FRIEND],
+      total: 1,
+      page: 1,
+      pageCount: 1,
+      pageSize: 20,
+      pageSizeOptions: [20, 50, 100],
+      onPageChange: vi.fn(),
+      onPageSizeChange: vi.fn(),
+    }))
+    expect(screen.getByRole('button', { name: '表示件数' })).toBeTruthy()
+    expect(screen.getAllByText('山田太郎').length).toBeGreaterThan(0)
   })
 })

@@ -9,8 +9,8 @@ import { notifySaved } from '@/components/shared/toast'
 import CopyTextButton from '@/components/shared/copy-text-button'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Check, Copy, Link2, MessageCircle, Plus } from 'lucide-react'
-import { PageFrame, PageHeading } from '@/components/templates/page-frame'
-import { PageFooter } from '@/components/templates/page-footer'
+import { SettingsPage } from '@/components/templates'
+import SettingsInnerNav from '@/components/layout/settings-inner-nav'
 import Card from '@/components/shared/card'
 import Button from '@/components/shared/button'
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
@@ -125,7 +125,7 @@ function sameRow(a: MediaRow, b: MediaRow): boolean {
 }
 
 /**
- * WEB005：読み直した行に、まだ保存していない入力を重ねる。入力中の行は
+ * WEB005：再取得した行に、まだ保存していない入力を重ねる。入力中の行は
  * 自分の入力と（読み込んだときの）版を残し、ほかの行はサーバーの値にする。
  */
 export function mergeReloadedRows(server: MediaRow[], current: MediaRow[], saved: MediaRow[] | null): MediaRow[] {
@@ -164,7 +164,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
   const saveErrors = useSaveFormErrors()
   usePageTitle('予約サイト・グルメ媒体')
   usePageCrumbs([{ label: '設定', href: '/settings' }])
-  /* 絵（aSmph）には設定の中のメニューが無い。この画面だけ出さない（SNS 連携と同じ）。 */
+  /* 設定の中のメニューは型の SettingsPage が白い板の中に置く（ほかの設定の画面と同じ）。 */
   const { selectedAccountId } = useAccount()
   const role = useStaffRole()
   const canManage = canManageRole(role)
@@ -367,7 +367,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
         if (!mounted.current) return
         /*
          * WEB004：1行ずつ保存できた分は、その場で新しい版と保存済みの値にする。
-         * 途中の行で失敗してやり直したとき、保存できた行を古い版で送り直して 409 にしない。
+         * 途中の行で失敗して再試行したとき、保存できた行を古い版で再送して 409 にしない。
          * 入力（rows）は消さず、版だけ進める。
          */
         const version = res.data?.version
@@ -427,11 +427,11 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
         onConfirm={() => { if (pendingStoreId) setStoreId(pendingStoreId); setPendingStoreId(null) }}
       />)
   const storePicker = stores.length > 1 || (!storeSelection.id && stores.length > 0) ? (
-    <EntitySelect aria-label="店舗" noun="店舗" placeholder="店舗を選んでください" valuePrefix="店舗：" value={storeSelection.id} disabled={storeSelection.switching} onChange={(value) => { if (value === storeSelection.id) return; if (changes > 0) setPendingStoreId(value); else setStoreId(value) }} options={[...stores.map(store => ({ ...entityOptionMetadata(store), value: store.id, label: store.name, hint: `${store.status === 'paused' ? '一時停止' : '現役'} · ID: ${store.id}` }))]} />
+    <EntitySelect aria-label="店舗" noun="店舗" placeholder="店舗を選んでください" valuePrefix="店舗：" hideSelectedMeta width={240} value={storeSelection.id} disabled={storeSelection.switching} onChange={(value) => { if (value === storeSelection.id) return; if (changes > 0) setPendingStoreId(value); else setStoreId(value) }} options={[...stores.map(store => ({ ...entityOptionMetadata(store), value: store.id, label: store.name, hint: `${store.status === 'paused' ? '一時停止' : '現役'} · ID: ${store.id}` }))]} />
   ) : null
   if (!storeId) {
     const desired = stores.find(store => store.id === storeSelection.id)
-    return <><PageFrame kind="settings" boardId="aSmph"><PageHeading headingSize="compact" title="予約サイト・グルメ媒体" actions={storePicker} />
+    return <><SettingsPage layout="narrow-nav" boardId="aSmph" title="予約サイト・グルメ媒体" actions={storePicker} navigation={<SettingsInnerNav inline />}>
       {storeSelection.status === 'loading' ? <ListState kind="loading" title="店舗を確認しています" />
         : storeSelection.status === 'error' ? <ListState kind="error" title="店舗を読み込めませんでした" error={storeSelection.error} onRetry={storeSelection.refresh} />
         : <>
@@ -440,7 +440,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
             {storeSelection.changedElsewhere ? '別の画面で表示中の店舗が変わりました。' : 'ログイン中の表示店舗と、このアカウントの店舗が違います。'}「{desired.name}」を表示すると、管理画面全体の表示店舗も切り替わります。保存していない入力は残しています。
           </Notice> : !desired ? <ListState kind="empty" title={stores.length ? '店舗を選んでください' : 'このアカウントに関連する店舗がありません'} description={stores.length ? '保管済みを除いた、このアカウントの店舗から選べます。' : '店舗の設定で、現在のLINE公式アカウントとの関連付けを確認してください。'} /> : null}
         </>}
-    </PageFrame>{navigationLeaveDialog}{storeLeaveDialog}</>
+    </SettingsPage>{navigationLeaveDialog}{storeLeaveDialog}</>
   }
 
   let table
@@ -481,7 +481,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
                     <RowActions
                       subjectName={row.name}
                       menuItems={[
-                        { id: 'edit', label: 'URL を変える', onSelect: () => openEdit(row) },
+                        { id: 'edit', label: 'URL を変更する', onSelect: () => openEdit(row) },
                         ...(row.acceptsReservations ? [{
                           id: 'close',
                           label: row.closeOnBooking ? '枠を閉じる知らせの対象から外す' : '枠を閉じる知らせの対象にする',
@@ -502,25 +502,40 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
     )
   }
 
+  const showSaveBar = canManage && (changes > 0 || saving)
+  const saveBarActions = (
+    <>
+      <Button onClick={() => { if (saved) setRows(saved); if (noticeSaved) setNotice(noticeSaved); setSaveError('') }} disabled={saving}>キャンセル</Button>
+      <Button variant="primary" onClick={() => void save()} busy={saving} busyLabel="保存中…" disabled={changes === 0 || saving} title={changes === 0 ? '変えた所がありません' : undefined}>
+        <Check size={16} aria-hidden="true" />保存する
+      </Button>
+    </>
+  )
+  const saveBarStatus = changes > 0 ? <span aria-live="polite">{dirty.length > 0 ? `変えた媒体 ${formatNumber(dirty.length)} 件${noticeDirty ? '・知らせの設定' : ''}（まだ保存していません）` : '知らせの設定を変えました（まだ保存していません）'}</span> : undefined
+
   const closeTargets = bookable.filter((row) => row.closeOnBooking).map((row) => row.name)
 
   return (
     <SaveErrorScope errors={saveErrors}><>
       {membersError?<ListState kind="error" title="知らせるスタッフを読み込めませんでした" onRetry={()=>setMembersRetry(n=>n+1)}/>:null}
-      <PageFrame kind="settings" boardId="aSmph" hasFooter={canManage}>
-        <PageHeading
-          headingSize="compact"
+      <SettingsPage
+          layout="narrow-nav"
+          boardId="aSmph"
+          navigation={<SettingsInnerNav inline />}
+          saveActions={showSaveBar ? saveBarActions : undefined}
+          saveStatus={showSaveBar ? saveBarStatus : undefined}
           title="予約サイト・グルメ媒体"
           help="店ごとに、予約サイト・グルメ媒体の店舗ページと管理画面（ログイン）の URL を持ちます。管理画面の URL は「今日のお店」と「枠を閉じる知らせ」の［管理画面を開く］に使います。"
       explanation="他の予約サイトの空き枠は自動で変更しません。LINE や電話で予約が入ったら、他のサイトの同じ時刻の枠を閉じる知らせを出します。"
           actions={(
             <span className={styles.headActions}>
               {storePicker}
-              {<PermissionGatedButton allowed={canManage} onClick={() => { setAdding(true); setAddName(''); setAddError(''); setAddNameError('') }}><Plus size={16} aria-hidden="true" />媒体を足す</PermissionGatedButton>}
+              {<PermissionGatedButton variant="primary" allowed={canManage} onClick={() => { setAdding(true); setAddName(''); setAddError(''); setAddNameError('') }}><Plus size={16} aria-hidden="true" />媒体を足す</PermissionGatedButton>}
             </span>
           )}
-        />
+        >
         <div className={styles.body}>
+          {storeSelection.contextId === null && storeSelection.id && (role === 'owner' || role === 'admin' || role === 'staff') ? <Notice tone="info" action={<Button onClick={() => void storeSelection.switchContext(true)} busy={storeSelection.switching}>この店舗を表示店舗にする</Button>}>管理画面の表示店舗はまだ選ばれていません。必要なら、この店舗を表示店舗にできます。</Notice> : null}
           {conflict ? (
             <Notice tone="warn" role="alert" action={<Button size="compact" onClick={() => load()} busyLabel="処理中…">もう一度読み込む</Button>}>
               ほかの人が先にこの店の媒体の設定を変えました。読み直してから、もう一度変えてください。
@@ -629,20 +644,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
             </div>
           </section>
         </div>
-        {canManage && (changes > 0 || saving) ? (
-          <PageFooter
-              actions={(
-                <>
-                  <Button onClick={() => { if (saved) setRows(saved); if (noticeSaved) setNotice(noticeSaved); setSaveError('') }} disabled={saving}>キャンセル</Button>
-                  <Button variant="primary" onClick={() => void save()} busy={saving} busyLabel="保存中…" disabled={changes === 0 || saving} title={changes === 0 ? '変えた所がありません' : undefined}>
-                    <Check size={16} aria-hidden="true" />保存する
-                  </Button>
-                </>
-              )}
-              status={changes > 0 ? <span aria-live="polite">{dirty.length > 0 ? `変えた媒体 ${formatNumber(dirty.length)} 件${noticeDirty ? '・知らせの設定' : ''}（まだ保存していません）` : '知らせの設定を変えました（まだ保存していません）'}</span> : undefined}
-          />
-        ) : null}
-      </PageFrame>
+      </SettingsPage>
 
       {navigationLeaveDialog}
       {storeLeaveDialog}
@@ -652,7 +654,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
         title={editing ? `${editing.name}の URL` : 'URL'}
         headerIcon={<Link2 />}
         description="https:// で始まる URL を入れます。空にすると消えます。保存は画面の下の［保存する］で行います。"
-        confirmLabel="変える"
+        confirmLabel="変更する"
         onConfirm={applyEdit}
         onCancel={() => setEditing(null)}
       >

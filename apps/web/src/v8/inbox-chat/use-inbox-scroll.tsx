@@ -1,18 +1,14 @@
 'use client'
 import { type ChatDetail as ApiChatDetail, type ChatDetailMessage } from '@/lib/api';
-import type { RefObject } from 'react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { TEXTAREA_MAX_HEIGHT_PX } from './inbox-model';
 
 type Options = {
   selectedChatId: string | null
   chatDetail: ApiChatDetail | null
-  textareaRef: RefObject<HTMLTextAreaElement | null>
   pendingMessages?: ChatDetailMessage[]
-  messageContent: string
 }
 
-export function useInboxScroll({ selectedChatId, chatDetail, textareaRef, messageContent, pendingMessages }: Options) {
+export function useInboxScroll({ selectedChatId, chatDetail, pendingMessages }: Options) {
 
   const messages = useMemo(() => pendingMessages?.length ? [...(chatDetail?.messages ?? []), ...pendingMessages] : chatDetail?.messages, [chatDetail?.messages, pendingMessages])
 
@@ -30,9 +26,7 @@ export function useInboxScroll({ selectedChatId, chatDetail, textareaRef, messag
 
   const [unseenIncoming, setUnseenIncoming] = useState(0)
 
-  // U008: 狭い幅で切れた宛先名を、その場で全文に広げるための状態。
-
-  // 会話を変えたら広げた表示も元へ戻す。
+  // 会話を変えたら未読新着カウントと下端追従状態を初期化する。
   useEffect(() => {
     setUnseenIncoming(0)
     stickToBottomRef.current = true
@@ -76,9 +70,8 @@ export function useInboxScroll({ selectedChatId, chatDetail, textareaRef, messag
     if (appended) el.scrollTop = el.scrollHeight
   }, [messages, chatDetail?.id])
 
-  // 画像などの遅れての読み込みで高さが伸びても、読み返し中の位置を崩さない。
-  // 2026-10-07：窓分け（ChatThreadWindow）が行の高さの変化を見張って直す。
-  // 下端にいる時だけ下端へ寄せ直す。失敗→代替表示で高さが縮む場合も同じ。
+  // 画像などの遅延読み込みで高さが変わっても、読み返し中の位置を崩さない。
+  // ChatThreadWindow が行の高さ変化を監視して位置を補正する（下端にいるときだけ下端へ追従）。
 
   // スクロール位置を追い続ける。下端にいる間だけ新着へ追従する(INBOX-27)。
   useEffect(() => {
@@ -100,12 +93,5 @@ export function useInboxScroll({ selectedChatId, chatDetail, textareaRef, messag
      */
   }, [selectedChatId, chatDetail?.id])
 
-  // Auto-resize textarea as messageContent grows (INBOX-20: 3行〜8行で伸ばす)
-  useEffect(() => {
-    const el = textareaRef.current
-    if (!el) return
-    el.style.height = 'auto'
-    el.style.height = `${Math.min(el.scrollHeight, TEXTAREA_MAX_HEIGHT_PX)}px`
-  }, [messageContent, textareaRef])
   return { messagesScrollRef, unseenIncoming, setUnseenIncoming }
 }

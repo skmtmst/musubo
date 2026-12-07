@@ -154,11 +154,9 @@
   line-height: var(--tpl-bks-note-lh);
 }
 
-/* 下の操作（キャンセル・保存）。中身が短いときはカードのすぐ下、長いときは画面の下に追従する。 */
+/* 下の操作（キャンセル・保存）。ページ末尾に置く。 */
 .actions {
-  position: sticky;
-  bottom: 0;
-  z-index: 2;
+  position: static;
   display: flex;
   justify-content: center;
   gap: var(--tpl-bks-actions-gap);

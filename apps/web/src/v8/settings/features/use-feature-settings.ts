@@ -31,6 +31,7 @@ import {
   featureSettingsErrorMessage,
   featureSettingsSaveConflictMessage,
   normalizeFeatureSettings,
+  normalizeItemOrder,
   splitFeatureGroups,
 } from './feature-settings-view'
 import { formatDay, formatNumber } from '@/lib/format'
@@ -112,10 +113,12 @@ export function useFeatureSettings() {
   const [favorites, setFavorites] = useState<string[]>([])
   const [specializedFeatureKeys, setSpecializedFeatureKeys] = useState<string[]>([])
   const [usageCategories, setUsageCategories] = useState<UsageCategory[]>([])
-  /** 全任意機能の利用状況（N-448）。共有カタログの featureId で照合する。 */
+  /** 全任意機能の利用状況。共有カタログの featureId で照合する。 */
   const [usageFeatures, setUsageFeatures] = useState<FeatureUsage[]>([])
   /** 利用数の取得に失敗したときだけ出す「読み直す」の印。 */
   const [usageFailed, setUsageFailed] = useState(false)
+  const [loadedAccountId, setLoadedAccountId] = useState<string | null>(null)
+  const usageRequestId = useRef(0)
   const [ordering, setOrdering] = useState(false)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -151,6 +154,8 @@ export function useFeatureSettings() {
    */
   const accountGuard = useMemo(() => createAccountRequestGuard(), [])
   const accountRef = useRef(selectedAccountId)
+  const savingRef = useRef(false)
+  const impactBusyRef = useRef(false)
 
   /** 並び順を当てたあとの区分。画面も見え方の欄もこれを見る。 */
   const groups = useMemo(() => {
@@ -184,6 +189,8 @@ export function useFeatureSettings() {
     if (accountRef.current !== selectedAccountId) {
       accountRef.current = selectedAccountId
       accountGuard.advance()
+      savingRef.current = false
+      impactBusyRef.current = false
       // Aの未保存状態をBへ持ち込まない。Bの値は load が改めて確定する。
       setSavedFeatures(CATALOG_DEFAULT_FEATURES)
       setFeatures(CATALOG_DEFAULT_FEATURES)
@@ -197,11 +204,14 @@ export function useFeatureSettings() {
       setUsageFeatures([])
       setUsageFailed(false)
       setOrdering(false)
+      setSaving(false)
+      setConflict(false)
       setError('')
       setLoadFailed(false)
       setLoadErrorStatus(undefined)
       setImpactOpen(false)
       setImpactGroups([])
+      setImpactBusy(false)
       setImpactError('')
       setResetToDefaultsOpen(false)
       cancelLeave()
@@ -212,18 +222,25 @@ export function useFeatureSettings() {
   /**
    * 利用数だけ後から読む。設定の表示を重い集計で待たせない。
    *
-   * 集計が8系統の数え直しで重いため、以前は設定と一緒に待っていた。
+   * 集計は8系統の再集計で重いため、設定本体の表示を待たせず非同期に取得する。
    * 先に設定を出して、数は届き次第バッジに足す。失敗しても設定は
    * 触れるままにし、バッジの「読み直す」から取り直せる。
    */
+  const usageEnabled = loadedAccountId === selectedAccountId && !loading && !loadFailed && savedFeatures.analytics === true
   const loadUsage = useCallback(async () => {
-    if (!selectedAccountId) return
+    const request = ++usageRequestId.current
+    setUsageFailed(false)
+    if (!selectedAccountId || !usageEnabled) {
+      setUsageCategories([])
+      setUsageFeatures([])
+      return
+    }
     const ticket = accountGuard.issue(selectedAccountId)
     setUsageFailed(false)
     try {
-      // 利用数は任意の補助情報。分析がオフでも機能設定本体を閉じない。
+      // 保存済みの分析設定がオンのときだけ補助集計を読む。権限不足や取得失敗は知らせる。
       const usageResponse = await api.analytics.usageOverview(selectedAccountId, undefined, { suppressFeatureDisabledEvent: true })
-      if (!accountGuard.isCurrent(ticket, selectedAccountId)) return
+      if (request !== usageRequestId.current || !accountGuard.isCurrent(ticket, selectedAccountId)) return
       if (usageResponse?.success) {
         setUsageCategories(usageResponse.data.data.categories)
         setUsageFeatures(usageResponse.data.data.features ?? [])
@@ -231,10 +248,15 @@ export function useFeatureSettings() {
         setUsageFailed(true)
       }
     } catch {
-      if (!accountGuard.isCurrent(ticket, selectedAccountId)) return
+      if (request !== usageRequestId.current || !accountGuard.isCurrent(ticket, selectedAccountId)) return
       setUsageFailed(true)
     }
-  }, [selectedAccountId, accountGuard])
+  }, [selectedAccountId, accountGuard, usageEnabled])
+
+  useEffect(() => {
+    void loadUsage()
+    return () => { usageRequestId.current += 1 }
+  }, [loadUsage])
 
   const load = useCallback(async () => {
     if (!selectedAccountId) {
@@ -268,22 +290,23 @@ export function useFeatureSettings() {
         setLoadFailed(true)
         return
       }
+      const nextOrder = normalizeItemOrder(response.data.sidebarItemOrder)
       const next = restaurantStyle
         ? withRestaurantMenuFeatures(normalizeFeatureSettings(response.data.features), response.data.restaurantHiddenItemIds)
         : normalizeFeatureSettings(response.data.features)
+      setLoadedAccountId(selectedAccountId)
       setSavedFeatures(next)
       setFeatures(next)
-      const nextOrder = response.data.sidebarItemOrder ?? {}
       setSavedItemOrder(nextOrder)
       setSettingsVersion(response.data.version ?? 0)
       setItemOrder(nextOrder)
       setSavedFavorites(response.data.favoriteItemIds ?? [])
       setFavorites(response.data.favoriteItemIds ?? [])
       setSpecializedFeatureKeys(response.data.specializedFeatureKeys ?? [])
-      // 設定を先に出し、利用数は後から足す（表示を集計で待たせない）。
-      void loadUsage()
+      // 利用数は保存済み設定の確定後に別のeffectで読む。
     } catch (error) {
       if (!accountGuard.isCurrent(ticket, selectedAccountId)) return
+      clearFeatureSettingsCache(selectedAccountId)
       const status = error instanceof ApiError ? error.status : undefined
       setError(featureSettingsErrorMessage(status, 'load'))
       setLoadFailed(true)
@@ -291,7 +314,7 @@ export function useFeatureSettings() {
     } finally {
       if (accountGuard.isCurrent(ticket, selectedAccountId)) setLoading(false)
     }
-  }, [selectedAccountId, loadUsage, accountGuard, cancelLeave, restaurantStyle])
+  }, [selectedAccountId, accountGuard, cancelLeave, restaurantStyle])
 
   useEffect(() => { void load() }, [load])
 
@@ -326,7 +349,7 @@ export function useFeatureSettings() {
    */
   const toggleItem = (item: FeatureItem, next: boolean) => {
     if (saving) return
-    if (item.required || item.keys.length === 0) return
+    if (item.required || item.preparing || item.keys.length === 0) return
     setFeatures((current) => {
       const changed = { ...current }
       for (const key of item.keys) changed[key] = next
@@ -346,7 +369,7 @@ export function useFeatureSettings() {
     setFeatures((current) => {
       const changed = { ...current }
       for (const item of group.items) {
-        if (item.required) continue
+        if (item.required || item.preparing) continue
         for (const key of item.keys) changed[key] = next
       }
       return changed
@@ -417,10 +440,11 @@ export function useFeatureSettings() {
       const latest = await api.featureSettings.get(selectedAccountId)
       if (!accountGuard.isCurrent(ticket, selectedAccountId)) return
       if (latest.success) {
+        const latestOrder = normalizeItemOrder(latest.data.sidebarItemOrder)
         setSavedFeatures(restaurantStyle
           ? withRestaurantMenuFeatures(normalizeFeatureSettings(latest.data.features), latest.data.restaurantHiddenItemIds)
           : normalizeFeatureSettings(latest.data.features))
-        setSavedItemOrder(latest.data.sidebarItemOrder ?? {})
+        setSavedItemOrder(latestOrder)
         setSavedFavorites(latest.data.favoriteItemIds ?? [])
         setSettingsVersion(latest.data.version ?? 0)
       }
@@ -458,6 +482,7 @@ export function useFeatureSettings() {
       // 読み込めていないときの409は競合ではなく本当の理由にする（D019）。
       if (error instanceof ApiError && error.status === 409) {
         await reloadSaved()
+        if (!accountGuard.isCurrent(ticket, selectedAccountId)) return null
         setError(loadFailed
           ? featureSettingsSaveConflictMessage({ loadFailed, loadForbidden: loadErrorStatus === 403 })
           : FEATURE_SETTINGS_CONFLICT_MESSAGE)
@@ -506,12 +531,12 @@ export function useFeatureSettings() {
         const latest = await loadFeatureSettings(selectedAccountId)
         if (!accountGuard.isCurrent(ticket, selectedAccountId)) return false
         if (latest.success) {
+          const serverOrder = normalizeItemOrder(latest.data.sidebarItemOrder)
           const serverFeatures = restaurantStyle
             ? withRestaurantMenuFeatures(normalizeFeatureSettings(latest.data.features), latest.data.restaurantHiddenItemIds)
             : normalizeFeatureSettings(latest.data.features)
           setSavedFeatures(serverFeatures)
           setFeatures(serverFeatures)
-          const serverOrder = latest.data.sidebarItemOrder ?? {}
           setSavedItemOrder(serverOrder)
           setItemOrder(serverOrder)
           setSavedFavorites(latest.data.favoriteItemIds ?? [])
@@ -562,6 +587,7 @@ export function useFeatureSettings() {
       // 読み込めていないときの409は競合ではなく本当の理由にする（D019）。
       if (error instanceof ApiError && error.status === 409) {
         await reloadSaved()
+        if (!accountGuard.isCurrent(ticket, selectedAccountId)) return false
         setConflict(true)
         setError(loadFailed
           ? featureSettingsSaveConflictMessage({ loadFailed, loadForbidden: loadErrorStatus === 403 })
@@ -571,7 +597,7 @@ export function useFeatureSettings() {
       setError(featureSettingsErrorMessage(error instanceof ApiError ? error.status : undefined, 'save'))
       return false
     } finally {
-      setSaving(false)
+      if (accountGuard.isCurrent(ticket, selectedAccountId)) setSaving(false)
     }
   }
 
@@ -580,22 +606,32 @@ export function useFeatureSettings() {
    * 止まる仕事があるときは確認ダイアログを開いて止める。
    */
   const save = async () => {
-    if (!selectedAccountId || !dirty) return
+    if (!selectedAccountId || !dirty || saving || savingRef.current) return
     // サーバーが理由なしの保存を400にする。往復させる前にここで止める。
     if (!reason.trim()) {
       setError('変更理由を入力してください')
       return
     }
+    const ticket = accountGuard.issue(selectedAccountId)
     const offKeys = Object.keys(features).filter(
       (key) => savedFeatures[key] === true && features[key] === false,
     )
     if (offKeys.length === 0) {
-      return persist()
+      savingRef.current = true
+      try {
+        return await persist()
+      } finally {
+        if (accountGuard.isCurrent(ticket, selectedAccountId)) {
+          savingRef.current = false
+        }
+      }
     }
+    savingRef.current = true
     setSaving(true)
     setError('')
     try {
       const data = await checkImpact()
+      if (!accountGuard.isCurrent(ticket, selectedAccountId)) return false
       if (!data) return false
       if (data.requiresConfirmation) {
         setImpactGroups(data.impacts)
@@ -605,7 +641,10 @@ export function useFeatureSettings() {
       }
       return await persist()
     } finally {
-      setSaving(false)
+      if (accountGuard.isCurrent(ticket, selectedAccountId)) {
+        savingRef.current = false
+        setSaving(false)
+      }
     }
   }
 
@@ -614,11 +653,14 @@ export function useFeatureSettings() {
    * その場のトークンで保存する。トークンの持ち回しはしない。
    */
   const confirmImpactSave = async () => {
-    if (impactBusy || !selectedAccountId) return
+    if (impactBusy || impactBusyRef.current || !selectedAccountId) return
+    const ticket = accountGuard.issue(selectedAccountId)
+    impactBusyRef.current = true
     setImpactBusy(true)
     setImpactError('')
     try {
       const data = await checkImpact()
+      if (!accountGuard.isCurrent(ticket, selectedAccountId)) return
       if (!data) {
         setImpactError('確認を取り直せませんでした。閉じてもう一度保存してください。')
         return
@@ -631,9 +673,13 @@ export function useFeatureSettings() {
       setImpactGroups(data.impacts)
       setImpactOpen(true)
       const ok = await persist(data.impactToken)
+      if (!accountGuard.isCurrent(ticket, selectedAccountId)) return
       if (ok) setImpactOpen(false)
     } finally {
-      setImpactBusy(false)
+      if (accountGuard.isCurrent(ticket, selectedAccountId)) {
+        impactBusyRef.current = false
+        setImpactBusy(false)
+      }
     }
   }
 

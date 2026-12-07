@@ -6,8 +6,9 @@ import { Tabs } from '@/components/shared/tabs'
 import StatusBadge from '@/components/shared/status-badge'
 import { CheckCircle2, MessageCircleQuestion, Plus, X } from 'lucide-react'
 import EmptyList from '@/components/shared/empty-list'
+import ListState from '@/components/shared/list-state'
 import Link from '@/components/shared/list-navigation'
-import { useEffect, useId, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ListPage } from '@/components/templates'
 import Button from '@/components/shared/button'
 import { describeApiFailure, japaneseDetailOf } from '@/components/shared/api-error-message'
@@ -24,7 +25,7 @@ import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import { EMPTY_SUPPORT_INPUT, SUPPORT_ATTACHMENT_MAX, SUPPORT_BODY_MAX, SUPPORT_SUBJECT_MAX, validateSupportAttachment, validateSupportInput, type HqSupportContext, type HqSupportInput, type HqSupportKind, type HqSupportRequest } from '@/lib/hq-support'
 import HqSettingsNavV8, { useHqSettingsFolderNav } from './settings-nav'
 import NoticeLineDialogV8 from './notice-line-dialog'
-import { SUPPORT_STATUS_WORDS, supportKindWord, supportTime } from './support-words'
+import { supportStatusWord, supportStatusTone, supportKindWord, supportTime } from './support-words'
 import styles from './support.module.css'
 import ImageFrame from '@/components/shared/image-frame'
 import { emptyValue } from '@/components/shared/empty-value'
@@ -58,6 +59,9 @@ export default function HqSupportV8() {
   const [history, setHistory] = useState<HqSupportRequest[] | null>(null)
   const [chosenTab, setChosenTab] = useState<'history' | 'send' | null>(null)
   const [historyError, setHistoryError] = useState(false)
+  const [historyErrorCause, setHistoryErrorCause] = useState<unknown>(null)
+  const [historyLoading, setHistoryLoading] = useState(false)
+  const historyLock = useRef(false)
   const [input, setInput] = useState<HqSupportInput>(EMPTY_SUPPORT_INPUT)
   const [attachments, setAttachments] = useState<Attachment[]>([])
   const [sending, setSending] = useState(false)
@@ -68,8 +72,12 @@ export default function HqSupportV8() {
   const tab = chosenTab ?? (history?.length || historyError || history === null ? 'history' : 'send')
 
   const loadHistory = async () => {
+    if (historyLock.current) return
+    historyLock.current = true
+    setHistoryLoading(true)
     setHistory(null)
     setHistoryError(false)
+    setHistoryErrorCause(null)
     try {
       const res = await api.hqSupport.list()
       if (!res.success) throw new Error(res.error)
@@ -78,8 +86,13 @@ export default function HqSupportV8() {
     } catch (saveFailure) {
       const fieldFailure = saveErrors.capture(saveFailure)
       setHistory([])
-      { if (!fieldFailure)
-      setHistoryError(true) }
+      { if (!fieldFailure) {
+        setHistoryErrorCause(saveFailure)
+        setHistoryError(true)
+      } }
+    } finally {
+      historyLock.current = false
+      setHistoryLoading(false)
     }
   }
 
@@ -87,7 +100,7 @@ export default function HqSupportV8() {
     let cancelled = false
     void api.hqSupport.context().then((res) => {
       if (cancelled || !res.success) return
-      // 形が違っても入力欄は出す（偽APIの既定の器で `kinds.map` が落ちた 2026-09-25 の守り）。
+      // 想定外の応答形式でも `kinds.map` で画面が落ちないよう配列であることを確認する。
       const data = res.data as Partial<HqSupportContext> | undefined
       setKinds(Array.isArray(data?.kinds) ? data.kinds : [])
       setAccounts(Array.isArray(data?.accounts) ? data.accounts : [])
@@ -346,12 +359,9 @@ export default function HqSupportV8() {
         <section id={`${uid}-history`} role="tabpanel" aria-labelledby={`${uid}-history-tab`} hidden={tab !== 'history'} className={styles.history}>
           <h2 className={styles.historyTitle}>これまでの問い合わせ</h2>
           {history === null ? (
-            <p className={styles.empty}>読み込んでいます…</p>
+            <ListState kind="loading" title="問い合わせ履歴を読み込んでいます" />
           ) : historyError ? (
-            <p className={styles.empty}>
-              履歴を読み込めませんでした。
-              <button type="button" onClick={() => void loadHistory()} className={styles.linkButton}>もう一度読み込む</button>
-            </p>
+            <ListState kind="error" permissionScope="hq" title="履歴を読み込めませんでした。" error={historyErrorCause ?? undefined} onRetry={() => void loadHistory()} retrying={historyLoading} />
           ) : history.length === 0 ? (
             <EmptyList icon={<MessageCircleQuestion aria-hidden="true" />} title="まだ問い合わせはありません" description="「問い合わせを送る」から送った問い合わせと、運営からの返事がここに並びます。" canCreate={false} />
           ) : (
@@ -376,7 +386,7 @@ export default function HqSupportV8() {
                   </GridCell>
                   <GridCell>{supportKindWord(item.kind, item.kindLabel)}</GridCell>
                   <GridCell>
-                    <StatusBadge tone={item.status === 'open' ? 'warning' : 'success'}>{SUPPORT_STATUS_WORDS[item.status]}</StatusBadge>
+                    <StatusBadge tone={supportStatusTone(item.status)}>{supportStatusWord(item.status)}</StatusBadge>
                   </GridCell>
                   <GridCell><span className={styles.shortText}>{supportTime(latestReply?.createdAt ?? item.createdAt)}</span></GridCell>
                 </GridRow>

@@ -19,6 +19,8 @@ vi.mock('next/navigation', async original => ({ ...await original<typeof import(
 const mocks = vi.hoisted(() => ({
   role: 'owner',
   metadata: {} as Record<string, unknown>,
+  friendTags: [{ id: 'tag-a', name: '未契約', color: '#8B938D' }] as Array<{ id: string; name: string; color: string }>,
+  mileageDisabled: false,
   tags: [] as Array<{ id: string; name: string; color: string }>,
   update: vi.fn(),
   addTag: vi.fn(),
@@ -40,9 +42,11 @@ vi.mock('@/lib/api', async () => {
           id, originalId: id, displayName: 'Kyohei Yamamoto', pictureUrl: null, isFollowing: true, metadata: mocks.metadata,
           realName: '山本 恭平', systemDisplayName: null, refCode: null, firstTrackedLinkName: null,
           createdAt: '2025-08-13T15:00:00.000Z', formSubmissions: [], formSubmissionTotal: 0,
-          tags: [{ id: 'tag-a', name: '未契約', color: '#8B938D' }],
+          tags: mocks.friendTags,
         }),
-        mileage: () => ok({ summary: { programName: 'm', available: 0, pending: 0 }, history: [] }),
+        mileage: () => mocks.mileageDisabled
+          ? Promise.reject(Object.assign(new actual.ApiError('disabled', 403), { status: 403, code: 'FEATURE_DISABLED', featureId: 'mileage' }))
+          : ok({ summary: { programName: 'm', available: 0, pending: 0 }, history: [] }),
         richMenu: () => ok({ id: null, name: null, isDefault: true }),
         upcoming: () => ok({ nextBooking: null, nextAutoDelivery: null }),
         addTag: mocks.addTag,
@@ -73,6 +77,7 @@ vi.mock('@/components/shared/entity-select', () => import('@/test-utils/entity-s
 
 import ToastHost, { clearToastsForTest } from '@/components/shared/toast'
 import FriendInfoSidebar from './friend-info-sidebar'
+import CommandPalette from '@/components/shared/command-palette'
 
 let host: HTMLDivElement
 let root: Root
@@ -89,7 +94,7 @@ const button = (text: string) => Array.from(document.querySelectorAll('button'))
 const memoArea = () => document.getElementById('inbox-panel-memo') as HTMLTextAreaElement | null
 const tagPicker = () => document.getElementById('inbox-panel-tag-picker')!
 
-async function renderPanel(accountId: string | undefined = 'account-a') {
+async function renderPanel(accountId: string | undefined = 'account-a', withPalette = false) {
   await act(async () => {
     root.render(
       <>
@@ -103,6 +108,7 @@ async function renderPanel(accountId: string | undefined = 'account-a') {
           operatorId="op-k"
         />
         <ToastHost />
+        {withPalette ? <CommandPalette items={[{ href: '/friends', label: '友だち' }]} /> : null}
       </>,
     )
   })
@@ -126,6 +132,8 @@ async function press(key: string, target: EventTarget = document) {
 beforeEach(() => {
   mocks.role = 'owner'
   mocks.metadata = {}
+  mocks.friendTags = [{ id: 'tag-a', name: '未契約', color: '#8B938D' }]
+  mocks.mileageDisabled = false
   mocks.tags = [{ id: 'tag-b', name: 'VIP', color: '#8B938D' }]
   clearToastsForTest()
   for (const mock of [mocks.update, mocks.addTag, mocks.removeTag, mocks.orders, mocks.updateMetadata, mocks.createTag]) mock.mockReset()
@@ -154,6 +162,12 @@ afterEach(async () => {
 })
 
 describe('受信箱A-2 右の欄でその場で直す', () => {
+  it('対応状況を共通バッジで表示する', async () => {
+    await renderPanel()
+    const badge = host.querySelector('[data-customer-info-panel] [data-design-node="xRvDB"][data-tone="danger"]')
+    expect(badge?.textContent).toContain('未対応')
+  })
+
   it('タグは選ぶ窓で選んだ物だけを付け、今あるタグは送り直さない', async () => {
     await renderPanel()
     await act(async () => { host.querySelector<HTMLButtonElement>('section[aria-label="タグ"] button[aria-controls="inbox-panel-tag-picker"]')!.click() })
@@ -161,7 +175,7 @@ describe('受信箱A-2 右の欄でその場で直す', () => {
     const dialog = await screen.findByRole('dialog', { name: 'タグを選ぶ' })
     await eventually(() => { expect(within(dialog).getByRole('checkbox', { name: 'VIP' })).toBeTruthy() })
     fireEvent.click(within(dialog).getByRole('checkbox', { name: 'VIP' }))
-    fireEvent.click(within(dialog).getByRole('button', { name: /^選ぶ（\d+件）$/ }))
+    fireEvent.click(within(dialog).getByRole('button', { name: /^選択する（\d+件）$/ }))
     await eventually(() => { expect(mocks.addTag).toHaveBeenCalledWith('friend-0', 'tag-b') })
     expect(mocks.addTag).toHaveBeenCalledTimes(1)
     expect(mocks.removeTag).not.toHaveBeenCalled()
@@ -181,7 +195,7 @@ describe('受信箱A-2 右の欄でその場で直す', () => {
     fireEvent.change(within(dialog).getByRole('textbox', { name: '新しいタグの名前' }), { target: { value: '新規客' } })
     await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: '作る' })) })
     expect(mocks.createTag).toHaveBeenCalledExactlyOnceWith({ name: '新規客' })
-    fireEvent.click(within(dialog).getByRole('button', { name: /^選ぶ（\d+件）$/ }))
+    fireEvent.click(within(dialog).getByRole('button', { name: /^選択する（\d+件）$/ }))
     await eventually(() => { expect(mocks.addTag).toHaveBeenCalledWith('friend-0', 'tag-new') })
   })
 
@@ -246,6 +260,18 @@ describe('受信箱A-2 右の欄でその場で直す', () => {
     expect(tagPicker().hidden).toBe(false)
   })
 
+  it('⌘K の候補で S を押しても受信箱の対応状況を開かず、閉じると S が使える', async () => {
+    await renderPanel('account-a', true)
+    await act(async () => { fireEvent.keyDown(document, { key: 'k', metaKey: true }) })
+    const option = screen.getByRole('option', { name: '友だち' })
+    option.focus()
+    await press('s', option)
+    expect(document.querySelector('[aria-label="対応状況を変える"]')).toBeNull()
+    await press('Escape', option)
+    await press('s')
+    expect(document.querySelector('[aria-label="対応状況を変える"]')).toBeTruthy()
+  })
+
   it('前払いのみの印へアカウントと相手を渡し、解除できるのは管理者だけ', async () => {
     await renderPanel()
     await eventually(() => { expect(screen.getByTestId('prepay')).toBeTruthy() })
@@ -263,5 +289,47 @@ describe('受信箱A-2 右の欄でその場で直す', () => {
   it('アカウントが分からないときは前払いのみの印を出さない', async () => {
     await renderPanel('')
     expect(screen.queryByTestId('prepay')).toBeNull()
+  })
+
+  it('タグ・マイル・リッチメニュー・メモ・対応の空の値に共通の空値印を付け、斜体にしない', async () => {
+    mocks.friendTags = []
+    mocks.mileageDisabled = true
+    await act(async () => {
+      root.render(
+        <>
+          <FriendInfoSidebar
+            friendId="friend-empty"
+            chatId="friend-empty"
+            accountId="account-a"
+            revision={1}
+            chatStatus={{ status: 'unread', notes: '' }}
+            operators={[{ id: 'op-k', name: 'Kenta' }]}
+            operatorId={null}
+          />
+          <ToastHost />
+        </>,
+      )
+    })
+    await eventually(() => {
+      expect(host.querySelector('[data-customer-info-panel] section[aria-label="リッチメニュー"] [data-empty-value]')?.textContent).toBe('未設定')
+      expect(host.querySelector('[data-customer-info-panel] section[aria-label="マイル"] [data-empty-value]')?.textContent).toBe('マイルは使っていません')
+    })
+
+    const panel = host.querySelector('[data-customer-info-panel]')!
+    const tagEmpty = panel.querySelector('section[aria-label="タグ"] [data-empty-value]')
+    expect(tagEmpty?.textContent).toBe('なし')
+
+    const mileageEmpty = panel.querySelector('section[aria-label="マイル"] [data-empty-value]')
+    expect(mileageEmpty?.textContent).toBe('マイルは使っていません')
+
+    const richMenuEmpty = panel.querySelector('section[aria-label="リッチメニュー"] [data-empty-value]')
+    expect(richMenuEmpty?.textContent).toBe('未設定')
+    expect(richMenuEmpty?.className).not.toContain('italic')
+
+    const memoEmpty = panel.querySelector('section[aria-label="メモ"] [data-empty-value]')
+    expect(memoEmpty?.textContent).toBe('未設定')
+
+    const supportEmpties = [...panel.querySelectorAll('section[aria-label="対応"] [data-empty-value]')].map(el => el.textContent?.trim())
+    expect(supportEmpties).toEqual(['未割り当て', '—', '予定なし', '予定なし'])
   })
 })

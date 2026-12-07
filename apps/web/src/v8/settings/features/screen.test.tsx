@@ -172,7 +172,8 @@ describe('★V8 機能設定の閲覧のみ', () => {
         success: true,
         data: {
           features: { ...CATALOG_DEFAULT_FEATURES, scenarios: !CATALOG_DEFAULT_FEATURES.scenarios },
-          sidebarItemOrder: { delivery: ['broadcasts', 'scenarios'] }, specializedFeatureKeys: [], version: 3,
+          // 保存される並びは区分の全項目（サーバーが完全な顔ぶれだけを受け付ける）。先頭2つを入れ替えた形。
+          sidebarItemOrder: { delivery: ['broadcasts', 'scenarios', 'reminders', 'auto-replies', 'friend-add-settings', 'inflow', 'webinars'] }, specializedFeatureKeys: [], version: 3,
         },
       })
       return originalFetch(input, init)
@@ -284,7 +285,7 @@ describe('★V8 機能設定の閲覧のみ', () => {
     await act(async () => { root.render(<FeatureSettingsScreen />) })
     await flush()
     expect(host.querySelectorAll('[role="switch"]:not([aria-label*="まとめて"])').length).toBeGreaterThan(0)
-    expect(buttonNames()).toContain('並びを変える')
+    expect(buttonNames()).toContain('並びを変更する')
     expect(host.querySelector('[role="switch"][aria-label*="まとめて"]')).toBeNull()
     expect(buttonNames()).toContain('すべてオン')
     expect(buttonNames()).toContain('すべてオフ')
@@ -308,7 +309,7 @@ describe('★V8 機能設定の閲覧のみ', () => {
       expect(controls.length).toBeGreaterThan(0)
       const before = controls.map(button => button.getAttribute('aria-checked'))
       const actions = within(host)
-      const locked = [...controls, actions.getByRole('button', { name: '並びを変える' }) as HTMLButtonElement,
+      const locked = [...controls, actions.getByRole('button', { name: '並びを変更する' }) as HTMLButtonElement,
         ...actions.getAllByRole('button', { name: /をすべて(?:オン|オフ)$/ }) as HTMLButtonElement[]]
       const reason = role === 'viewer' ? PERMISSION_LOCK_REASON.viewer : PERMISSION_LOCK_REASON.manager
       for (const button of locked) {
@@ -341,7 +342,7 @@ describe('★V8 機能設定の閲覧のみ', () => {
         expect(button.hasAttribute('data-permission-locked')).toBe(false)
         await act(async () => { fireEvent.click(button) })
       }
-      expect((within(host).getByRole('button', { name: '並びを変える' }) as HTMLButtonElement).disabled).toBe(true)
+      expect((within(host).getByRole('button', { name: '並びを変更する' }) as HTMLButtonElement).disabled).toBe(true)
       expect(host.querySelector('[data-read-only-notice]')).toBeNull()
       expect(within(document.body).queryByRole('tooltip')).toBeNull()
       const writes = fetchSpy.mock.calls.filter(([, init]) => !['GET', 'HEAD'].includes((init?.method ?? 'GET').toUpperCase()))
@@ -414,4 +415,27 @@ it.each(['owner', 'viewer'])('変更できない機能の並替案内は %s の�
   const main = within(host).getByRole('region', { name: 'メイン' })
   expect(main.textContent).toContain('消せません')
   expect(main.textContent?.includes('並びだけ変えられる')).toBe(role === 'owner')
+})
+
+it('開いた区分のカードは既定の余白を保ち、畳んだ組だけ上下余白を外す印を付ける', async () => {
+  fixture.role = 'owner'
+  await act(async () => { root.render(<FeatureSettingsScreen />) })
+  await flush()
+  const cards = [...host.querySelectorAll<HTMLElement>('[data-design="機能の一覧"] > [data-design-part="card"]')]
+  expect(cards.length).toBeGreaterThan(2)
+  for (const card of cards) {
+    expect(card.getAttribute('data-card-padding')).toBe('none')
+    const expanded = card.querySelector('button[aria-expanded]')?.getAttribute('aria-expanded') === 'true'
+    expect(card.hasAttribute('data-card-collapsed')).toBe(!expanded)
+  }
+  const delivery = within(host).getByRole('region', { name: '配信' })
+  expect(delivery.querySelector('ul')).not.toBeNull()
+  expect(delivery.hasAttribute('data-card-collapsed')).toBe(false)
+  await act(async () => { fireEvent.click(within(delivery).getByRole('button', { name: '配信を畳む' })) })
+  expect(delivery.querySelector('ul')).toBeNull()
+  expect(delivery.children).toHaveLength(1)
+  expect(delivery.hasAttribute('data-card-collapsed')).toBe(true)
+  await act(async () => { fireEvent.click(within(delivery).getByRole('button', { name: '配信を開く' })) })
+  expect(delivery.querySelector('ul')).not.toBeNull()
+  expect(delivery.hasAttribute('data-card-collapsed')).toBe(false)
 })

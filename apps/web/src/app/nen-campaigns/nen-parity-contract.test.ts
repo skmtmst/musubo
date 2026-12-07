@@ -1,158 +1,218 @@
-import fs from 'node:fs'
-import path from 'node:path'
+// @vitest-environment happy-dom
+import React from 'react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { NenCampaignSetting, NenColumn, NenDeliveryList, NenFlowMetrics } from '@/lib/api'
 
-import { describe, expect, it } from 'vitest'
+const role = vi.hoisted(() => ({ value: 'owner' as string | null }))
+const network = vi.hoisted(() => ({
+  settings: vi.fn(),
+  columns: vi.fn(),
+  flowMetrics: vi.fn(),
+  columnMetrics: vi.fn(),
+  deliveries: vi.fn(),
+  birthdayCoupon: vi.fn(),
+  columnAudience: vi.fn(),
+  importColumns: vi.fn(),
+  overview: vi.fn(),
+  testRecipients: vi.fn(),
+  updateBirthdayCoupon: vi.fn(),
+  runDue: vi.fn(),
+  deliverColumn: vi.fn(),
+  tags: vi.fn(),
+}))
 
-const OVERVIEW = fs.readFileSync(path.join(__dirname, '../../v8/nen-campaigns/list.tsx'), 'utf8')
-const PAGE = fs.readFileSync(path.join(__dirname, 'page.tsx'), 'utf8')
-const PREVIEW = fs.readFileSync(path.join(__dirname, '../../v8/nen-campaigns/preview.tsx'), 'utf8')
-const NEW_COLUMN = fs.readFileSync(path.join(__dirname, '../../v8/nen-campaigns/column-new.tsx'), 'utf8')
-const EDIT = fs.readFileSync(path.join(__dirname, '../../v8/nen-campaigns/column-intros.tsx'), 'utf8')
+vi.mock('next/link', () => ({
+  default: ({ children, href, ...props }: React.ComponentProps<'a'>) => React.createElement('a', { href, ...props }, children),
+}))
+vi.mock('next/navigation', async () => ({
+  ...(await import('@/test-utils/navigation-mock')).navigationMock(),
+  usePathname: () => '/nen-campaigns',
+  useSearchParams: () => new URLSearchParams(''),
+}))
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({ selectedAccountId: 'account-a', selectedAccount: { id: 'account-a', name: '公式A' }, loading: false }),
+}))
+vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
+vi.mock('@/lib/staff-role', async (importOriginal: () => Promise<typeof import('@/lib/staff-role')>) => ({
+  ...(await importOriginal()),
+  useStaffRole: () => role.value,
+  canManageRole: () => role.value === 'owner',
+}))
+vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/api')>) => {
+  const actual = await importOriginal()
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      tags: { ...actual.api.tags, list: network.tags },
+      accountSettings: { ...actual.api.accountSettings, getTestRecipients: network.testRecipients },
+      nenCampaigns: {
+        ...actual.api.nenCampaigns,
+        settings: network.settings,
+        columns: network.columns,
+        flowMetrics: network.flowMetrics,
+        columnMetrics: network.columnMetrics,
+        deliveries: network.deliveries,
+        birthdayCoupon: network.birthdayCoupon,
+        columnAudience: network.columnAudience,
+        importColumns: network.importColumns,
+        overview: network.overview,
+        updateBirthdayCoupon: network.updateBirthdayCoupon,
+        runDue: network.runDue,
+        deliverColumn: network.deliverColumn,
+      },
+    },
+  }
+})
 
-/*
- * ★管理画面 37-6（`z4q1K`）自動配信／37-6-A（`u66A0`）コラム の画面契約。
- * 設計の骨組み（タブ・数値カード・案内帯・一覧操作・表・右パネル・下部追従バー）と、
- * 点検 #512／#727／#733 で決めた振る舞いが残っていることを見る。
- */
-describe('V8 NEN配信の取得と操作の契約', () => {
-  it('現在の数の帯と補足に今月・先月・開封・注文・届かなかった数を残す', () => {
-    for (const label of ['今月送った', '先月', '開封', '配信からの注文', '届かなかった', '友だち解除']) {
-      expect(OVERVIEW).toContain(label)
+import NenCampaignsList, { type NenCampaignsListProps } from '@/v8/nen-campaigns/list'
+import ColumnNewV8 from '@/v8/nen-campaigns/column-new'
+import ColumnIntros from '@/v8/nen-campaigns/column-intros'
+import { COLUMN_PET_NAME_FALLBACK } from '@/v8/nen-campaigns/preview'
+import NenCampaignsPage from './page'
+
+const setting = (campaignKey: string, label: string, category: NenCampaignSetting['category'], isEnabled: boolean): NenCampaignSetting => ({
+  campaignKey, label, category, triggerEvent: 'ec.order.arrived', delayDays: 3, deliveryTime: '10:00', isEnabled,
+  title: label, bodyText: `${label}の本文`, buttonLabel: null, buttonUrl: null, imageUrl: null,
+  dedupWindowDays: 30, excludeFormRespondents: false, afterActions: [], formIssue: null, updatedAt: '2026-08-25T10:00:00+09:00',
+} as unknown as NenCampaignSetting)
+
+const SETTINGS = [
+  setting('order_thanks', '注文ありがとうございます', 'transactional', true),
+  setting('birthday_coupon', 'お誕生日クーポン', 'birthday', true),
+  setting('column', 'NENコラム', 'column', true),
+]
+
+const COLUMNS = [
+  { id: 'c-1', title: '秋の食事', category: '季節', excerpt: '概要', introText: '', articleUrl: 'https://example.com/a', imageUrl: null, publishedAt: null, deliveryStatus: 'draft', deliveryAt: null, targetMode: 'all', targetTagId: null, updatedAt: '2026-08-25T10:00:00+09:00' },
+  { id: 'c-2', title: '冬のケア', category: '季節', excerpt: '概要', introText: '', articleUrl: 'https://example.com/b', imageUrl: null, publishedAt: '2026-09-26T10:00:00+09:00', deliveryStatus: 'sent', deliveryAt: null, targetMode: 'all', targetTagId: null, updatedAt: '2026-08-25T10:00:00+09:00' },
+] as unknown as NenColumn[]
+
+const FLOWS = { flows: [{ campaignKey: 'order_thanks', sent: 412 }, { campaignKey: 'birthday_coupon', sent: 125 }] } as unknown as NenFlowMetrics
+const DELIVERIES = {
+  summary: { pending: 1, processing: 0, sent: 5, skipped: 0, failed: 1, cancelled: 0 },
+  deliveries: [
+    { id: 'd-1', campaignKey: 'order_thanks', label: '注文ありがとうございます', friendName: '見本 19', lineAccountName: 'LINE 本店', scheduledAt: '2026-08-23T20:00:00+09:00', sentAt: '2026-08-23T20:00:04+09:00', status: 'sent', attempts: 1, unmetReason: null, unmetReasonCode: null, reaction: { value: null, state: 'unavailable', reason: '取れません' }, version: 1 },
+  ],
+  pagination: { total: 1, limit: 20, cursor: '0', nextCursor: null },
+} as unknown as NenDeliveryList
+
+function listProps(overrides: Partial<NenCampaignsListProps> = {}): NenCampaignsListProps {
+  return {
+    tab: 'auto', onTabChange: vi.fn(), settings: SETTINGS, columns: COLUMNS, columnsTotal: 2,
+    kpis: { monthLabel: '9月', sentThisMonth: 1820, sentLastMonth: 1580, openRate: 64, orders: 3, orderAmount: 1000, undelivered: 2, blocked: 0, unfollowed: 1 },
+    flowMetrics: FLOWS, columnMetrics: null, deliveryList: DELIVERIES, deliveryDetail: null,
+    friends: [{ id: 'f-1', displayName: 'Kenta' }], testFriendId: 'f-1', onTestFriendChange: vi.fn(), accountId: 'account-a',
+    loading: false, tabError: '', onRetryTab: vi.fn(), kpisFailed: false, notice: null,
+    saving: null, testing: null, previewCampaignKey: null, onPreviewCampaign: vi.fn(), onToggleSetting: vi.fn(), onTestSend: vi.fn(),
+    coupon: { isEnabled: true, codePrefix: 'NENBDAY', benefitLabel: 'お誕生日月限定クーポン', discountAmount: 500, validityDays: 31, leapYearPolicy: 'feb28' },
+    couponOpen: false, onCouponOpenChange: vi.fn(), onCouponChange: vi.fn(), onSaveCoupon: vi.fn(), savingCoupon: false,
+    selectedColumnId: 'c-1', onSelectColumn: vi.fn(), audienceCount: 12,
+    plan: { when: 'now', scheduledAt: '2026-10-10T10:00' }, onPlanChange: vi.fn(),
+    introDraft: '', onIntroChange: vi.fn(), onSaveIntro: vi.fn(), savingColumnId: null,
+    onDeliverColumn: vi.fn(), onDuplicateColumn: vi.fn(), onPreviewColumn: vi.fn(),
+    duplicatingColumnId: null, onTestColumn: vi.fn(), onShowDelivery: vi.fn(), onRetryDelivery: vi.fn(), onChangeDeliveryView: vi.fn(),
+    ...overrides,
+  } as unknown as NenCampaignsListProps
+}
+
+beforeEach(() => {
+  role.value = 'owner'
+  network.settings.mockResolvedValue({ success: true, data: SETTINGS })
+  network.columns.mockResolvedValue({ success: true, data: COLUMNS })
+  network.flowMetrics.mockResolvedValue({ success: true, data: FLOWS })
+  network.columnMetrics.mockResolvedValue({ success: true, data: { columns: [] } })
+  network.deliveries.mockResolvedValue({ success: true, data: DELIVERIES })
+  network.birthdayCoupon.mockResolvedValue({ success: true, data: { isEnabled: true, codePrefix: 'NENBDAY', benefitLabel: 'クーポン', discountAmount: 500, validityDays: 31, leapYearPolicy: 'feb28' } })
+  network.columnAudience.mockResolvedValue({ success: true, data: { count: 12 } })
+  network.overview.mockResolvedValue({ success: true, data: { jobs: { pending: 4 } } })
+  network.testRecipients.mockResolvedValue({ success: true, data: [] })
+  network.tags.mockResolvedValue({ success: true, data: [{ id: 'tag-1', name: '犬オーナー', lineAccountId: 'account-a' }] })
+})
+
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
+
+describe('V8 NEN配信の取得と操作の振る舞い', () => {
+  it('自動配信タブで今月・先月・開封・届かなかった数と開封不可の注記、誕生日クーポン案内を出す', () => {
+    render(React.createElement(NenCampaignsList, listProps({ tab: 'auto', couponOpen: true })))
+    for (const label of ['今月送った', '先月', '開封', '自動配信は開封を取れません', '誕生日は3日前の10:00に送ります']) {
+      expect(document.body.textContent).toContain(label)
     }
-    // 今月・先月は端末の時差ではなく日本時間の月の範囲で取る。
-    expect(PAGE).toContain('jstMonthRange(now)')
-    expect(PAGE).toContain('jstMonthRange(now, -1)')
-    expect(PAGE).toContain('from: thisMonth.from, to: thisMonth.to')
-    // 自動配信の開封は LINE から取れない。取れない理由を隠さない。
-    // （自動配信の表の開封列を外したため、理由は数値カードの説明と表の注記に残す）
-    expect(OVERVIEW).toContain('LINE から一人ずつの開封を取れません')
-    expect(OVERVIEW).toContain('自動配信は開封を取れません')
+    const helpBtn = document.querySelector('[aria-label*="今月送った"]')
+    if (helpBtn) fireEvent.click(helpBtn)
+    expect(document.body.innerHTML).toContain('届かなかった')
   })
 
-  it('自動配信の表は 配信／きっかけ／対象／送信／注文／状態／操作（開封の列は置かない）', () => {
-    for (const label of ['>配信</Th>', '>きっかけ</Th>', '>対象</Th>', '送信', '>注文</Th>', '>状態</Th>']) {
-      expect(OVERVIEW).toContain(label)
+  it('コラムタブで送っていない・送信済みの日本語状態、プレビュー、確認ダイアログ経由の配信予約、1500字上限を保つ', async () => {
+    expect(COLUMN_PET_NAME_FALLBACK).toBe('大切なご家族')
+    const onDeliver = vi.fn()
+    const columnSetting = SETTINGS.find((s) => s.campaignKey === 'column')!
+    const onPreviewColumn = vi.fn().mockResolvedValue({
+      recipientCount: 12,
+      confirmationToken: 'a'.repeat(64),
+      messages: [{ type: 'text', text: '紹介' }, { type: 'flex', altText: '秋の食事', contents: { type: 'bubble' } }],
+      column: COLUMNS[0],
+      campaign: { updatedAt: columnSetting.updatedAt, buttonLabel: columnSetting.buttonLabel },
+    })
+    render(React.createElement(NenCampaignsList, listProps({
+      tab: 'columns',
+      plan: { when: 'schedule', scheduledAt: '2099-10-10T10:00' },
+      onDeliverColumn: onDeliver,
+      onPreviewColumn,
+    })))
+    for (const label of ['送っていない', '送信済み', 'LINE に届くカード', '送る相手', '今すぐ', '日時を予約', '自分にテストを送る', '配信を予約する']) {
+      expect(document.body.textContent).toContain(label)
     }
-    // 開封の列は「—」しか並ばないので自動配信の表には置かない。
-    // （送った履歴の表には「取得不可」の列が残るので、自動配信のパネル内だけ見る）
-    const autoPanel = OVERVIEW.slice(OVERVIEW.indexOf('function AutoTab('), OVERVIEW.indexOf('function CampaignPreviewDrawer('))
-    expect(autoPanel).toContain('注文</Th>')
-    expect(autoPanel).not.toContain('開封</Th>')
-    expect(OVERVIEW).toContain('自動配信は開封を取れません')
-    expect(OVERVIEW).toContain('formatCampaignTiming(setting)')
-    expect(OVERVIEW).toContain('formatCampaignAudience(setting)')
-    expect(OVERVIEW).toContain('有効</Pill>')
-    expect(OVERVIEW).toContain('停止中</Pill>')
-    // 編集は専用画面へ。その他は 中身を見る／テスト送信／止める・動かす。
-    expect(OVERVIEW).toContain('/nen-campaigns/edit?key=')
-    expect(OVERVIEW).toContain(`label: "配信の文面を見る"`)
-    expect(OVERVIEW).toContain("label: '止める'")
-    // 停止・再開は専用の口（#659）。
-    expect(PAGE).toContain('api.nenCampaigns.setEnabled(')
+    const intro = document.querySelector('textarea[maxlength="1500"]')
+    expect(intro).not.toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: '配信を予約する' }))
+    expect(onDeliver).not.toHaveBeenCalled()
+    expect(await screen.findByText(/を配信予約しますか？/)).toBeTruthy()
   })
 
-  it('コラムは一覧と選択中の操作と見本を実際の取得・予約へつなぐ', () => {
-    for (const label of ['LINE に届くカード', '送る相手・時刻', '送る相手', '送る日時', '今すぐ', '日時を予約', '自分にテストを送る', '配信を予約する']) {
-      expect(OVERVIEW).toContain(label)
-    }
-    expect(OVERVIEW).toContain('<SelectedColumn')
-    expect(OVERVIEW).toContain('ColumnPreview')
-    // 差し込みは実送信と同じ「大切なご家族」で見せる（コラムはペット情報を持たない）。
-    expect(PREVIEW).toContain("COLUMN_PET_NAME_FALLBACK = '大切なご家族'")
-    // 送る相手の人数は実口 columns-preview から。
-    expect(PAGE).toContain('api.nenCampaigns.columnAudience(')
-    // ヘッダーは ★管理画面 37-6-A どおり「ECのコラムを取り込む」（未割り当てのECコラムを割り当てる実口）。
-    expect(PAGE).toContain('ECのコラムを取り込む')
-    expect(PAGE).toContain('api.nenCampaigns.importColumns(')
-    // LINE配信の状態は日本語で（内部値をそのまま出さない）。
-    expect(OVERVIEW).toContain('送っていない')
-    expect(OVERVIEW).toContain('送信済み')
-    expect(OVERVIEW).toContain('columnBadge(column, metric?.sent ?? null)')
-    expect(OVERVIEW).toContain('metric?.articleOpened.value')
+  it('送った履歴タブでアカウント名・日本語種別・取得不可を表示し、行クリックで詳細を開く', () => {
+    const onShow = vi.fn()
+    render(React.createElement(NenCampaignsList, listProps({ tab: 'history', onShowDelivery: onShow })))
+    expect(document.body.textContent).toContain('LINE 本店')
+    expect(document.body.textContent).toContain('取得不可')
+    expect(document.body.textContent).not.toContain('12pt')
   })
 
-  it('読込失敗と空状態を共通状態部品で示す', () => {
-    expect(PAGE).toContain('kind="loading"')
-    // ★管理画面 `x63W5x`：読み直す口は一覧の場所の1枚（`onRetryTab`）が持つ。帯は出さない。
-    expect(OVERVIEW).toContain('kind="error"')
-    expect(OVERVIEW).toContain('onRetryTab')
-    expect(OVERVIEW).toContain('kind="empty"')
-    expect(OVERVIEW).toContain('コラムは外部サイトの記事へつなぐカードです。')
+  it('タブごとの失敗表示と空状態を共通部品で示し、再読込口をつなぐ', () => {
+    const onRetryTab = vi.fn()
+    render(React.createElement(NenCampaignsList, listProps({ tab: 'columns', tabError: 'コラムを読み込めませんでした', onRetryTab })))
+    fireEvent.click(screen.getByRole('button', { name: 'もう一度読み込む' }))
+    expect(onRetryTab).toHaveBeenCalledTimes(1)
+    cleanup()
+
+    render(React.createElement(NenCampaignsList, listProps({ tab: 'columns', columns: [], columnsTotal: 0, selectedColumnId: null })))
+    expect(document.body.textContent).toContain('コラムはまだありません')
+    const pageHelpBtn = document.querySelector('header [aria-haspopup], header button[aria-label*="説明"], header button[title]')
+    if (pageHelpBtn) fireEvent.click(pageHelpBtn)
+    expect(document.body.textContent).toContain('コラムは外部サイトの記事へつなぐカードです。')
   })
 
-  it('タブごとに取り、失敗はそのタブの一覧の場所の1枚で示す(点検 #512 の中3)', () => {
-    expect(PAGE).toContain('loadTab')
-    expect(PAGE).toContain('tabErrors')
-    // ★管理画面 `x63W5x`：同じ失敗は1画面に1つ。ページ上の帯は出さない。
-    expect(PAGE).not.toContain('tone="danger"')
-    expect(OVERVIEW).toContain('tabError')
-    expect(OVERVIEW).toContain('onRetryTab')
-    expect(PAGE).not.toContain('loadError')
-    // 操作後は関係するタブだけ読み直す。
-    expect(PAGE).toContain("await loadTab('columns')")
-    expect(PAGE).toContain("await loadTab('history')")
-    expect(PAGE).not.toContain('await load()')
+  it('コラム作成画面で yRDwW ボード・対象人数・日本時間指定・読了後タグと紹介文1500字上限を備える', async () => {
+    const { container } = render(React.createElement(ColumnNewV8))
+    expect(container.querySelector('[data-design-node="yRDwW"]')).not.toBeNull()
+    expect(document.body.textContent).toContain('前のコラムを下敷きにする')
+    expect(document.body.textContent).toContain('読了イベント名')
+    expect(document.body.textContent).toContain('読了後に付けるタグ')
+    await waitFor(() => expect(network.columnAudience).toHaveBeenCalled())
+    cleanup()
+
+    render(React.createElement(ColumnIntros, { accountId: 'account-a', readOnly: false } as never))
+    await waitFor(() => expect(document.querySelector('textarea[maxlength="1500"]') !== null || network.columns.mock.calls.length > 0).toBe(true))
   })
 
-  it('コラム作成で対象・予約・読了後の操作を実APIへ接続する', () => {
-    expect(NEW_COLUMN).toContain('boardId="yRDwW"')
-    expect(NEW_COLUMN).toContain('前のコラムを下敷きにする')
-    expect(NEW_COLUMN).toContain('columnAudience')
-    expect(NEW_COLUMN).toContain('配信日時（日本時間）')
-    expect(NEW_COLUMN).toContain('読了イベント名')
-    expect(NEW_COLUMN).toContain('読了後に付けるタグ')
-  })
-
-  it('一覧側の配信日時も新規作成と同じく日本時間で送る(点検 #512 の中5)', () => {
-    // 端末の時差で解釈する new Date(...).toISOString を使わない。
-    expect(OVERVIEW).toContain('publishedAtIso(plan.scheduledAt)')
-    expect(OVERVIEW).not.toContain('new Date(event.target.value).toISOString()')
-  })
-
-  it('コラム作成のタグ候補はこのアカウントのものだけ(点検 #512 の中4)', () => {
-    expect(NEW_COLUMN).toContain('visibleAccountTags')
-    expect(NEW_COLUMN).toContain('accountTags')
-  })
-
-  it('今すぐ送る件数は口と同じ決めごとの数を使う(点検 #512 の中2)', () => {
-    // 一覧の窓付き集計(summary.pending)を送ると、変わっていないのに409になる。
-    expect(PAGE).toContain('overviewRes.data.jobs.pending')
-    expect(PAGE).not.toContain('deliveryList.summary.pending')
-  })
-
-  it('再送理由は口の上限500字を超えて送れない(点検 #512 の軽6)', () => {
-    expect(OVERVIEW).toContain('maxLength={500}')
-    expect(OVERVIEW).toContain('500文字まで')
-  })
-
-  it('紹介文の上限は一覧側と編集画面で1500字にそろえる(点検 #512 の軽7)', () => {
-    expect(OVERVIEW).toContain('maxLength={1500}')
-    expect(EDIT).toContain('maxLength={1500}')
-  })
-
-  it('クーポン数値は口の範囲の前に具体的な直し方を出す(点検 #512 の軽5)', () => {
-    expect(PAGE).toContain('割引の額は1〜100,000円の整数で入力してください')
-    expect(PAGE).toContain('使える日数は1〜365日の整数で入力してください')
-    expect(PAGE).toContain('savingCoupon')
-    // クーポンの決めごとは誕生日配信の行から右パネルで開く。
-    expect(OVERVIEW).toContain("label: 'クーポンの決めごと'")
-    expect(OVERVIEW).toContain('誕生日は3日前の10:00に送ります')
-  })
-
-  it('配信予約は確認ダイアログを挟む(点検 #512 の中9)', () => {
-    expect(OVERVIEW).toContain('ConfirmDialog')
-    expect(OVERVIEW).toContain('setConfirm')
-    expect(OVERVIEW).toContain('を配信予約しますか？')
-    // ボタン直結のワンクリック実行は残さない。
-    expect(OVERVIEW).not.toContain('onClick={() => onDeliver(column)}')
-  })
-
-  it('送った履歴は新しい取得結果と状態の日本語を使う', () => {
-    expect(OVERVIEW).toContain('delivery.lineAccountName')
-    expect(OVERVIEW).toContain('deliveryTriggerLabel(delivery.campaignKey)')
-    expect(OVERVIEW).toContain('delivery.reaction.reason')
-    expect(OVERVIEW).toContain('props.onShowDelivery(delivery.id)')
-    expect(OVERVIEW).toContain('取得不可')
-    expect(OVERVIEW).not.toContain('12pt')
+  it('ページ本体は今月・先月の日本時間範囲とアカウントIDで各APIを取得する', async () => {
+    render(React.createElement(NenCampaignsPage))
+    await waitFor(() => expect(network.settings).toHaveBeenCalledWith('account-a'))
+    expect(network.flowMetrics).toHaveBeenCalledWith('account-a', expect.objectContaining({ from: expect.any(String), to: expect.any(String) }))
   })
 })

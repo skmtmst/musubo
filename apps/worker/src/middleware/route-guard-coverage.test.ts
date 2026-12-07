@@ -93,6 +93,12 @@ function collectUnguarded(fixtures?: Record<string, string>): Finding[] {
 }
 
 describe('更新系の権限ガードの網羅', () => {
+  it('registers the photo safety list before the photo detail route', () => {
+    const list = app.routes.findIndex(route => route.method === 'GET' && route.path === '/api/nen-members/photos/safety');
+    const detail = app.routes.findIndex(route => route.method === 'GET' && route.path === '/api/nen-members/photos/:id');
+    expect(list).toBeGreaterThanOrEqual(0);
+    expect(detail).toBeGreaterThan(list);
+  });
   it('S07 read-only exports are denied except the aggregate comparison CSV for owner/admin', async () => {
     const aggregate=new Hono();aggregate.use('*',authMiddleware as never);
     aggregate.get('/api/hq/store-comparison/exports/:id/download',requireRole('owner','admin') as never,c=>c.json({success:true}));
@@ -458,6 +464,8 @@ const STAFF_FAIL_CLOSED_SNAPSHOT: string[] = [
     'GET /api/broadcast-message-assets/:id/versions',
     'GET /api/broadcast-message-assets/counts',
     'GET /api/broadcast-message-assets/folders',
+    'GET /api/coupons/:id/redemptions',
+    'GET /api/coupons/stats',
     'GET /api/duplicates/stats',
     'GET /api/field-migrations/:runId',
     'GET /api/friend-fields-stats',
@@ -532,6 +540,7 @@ const STAFF_FAIL_CLOSED_SNAPSHOT: string[] = [
     // 登録の接続確認は owner/admin のウィザードでのみ使う。
     'GET /api/line-accounts/:id/registration-receipt',
     'GET /api/line-accounts/:id/skipped-deliveries',
+    'GET /api/line-accounts/registration-resume',
     'GET /api/line-webhook-events',
     'GET /api/list-stats',
     'GET /api/login-audit',
@@ -590,6 +599,7 @@ const STAFF_FAIL_CLOSED_SNAPSHOT: string[] = [
     'GET /api/restaurant-test/login-members',
     'GET /api/search-console/performance',
     'GET /api/settings/features',
+    'GET /api/settings/sns/connections',
     'GET /api/site/pages',
     'GET /api/site/summary',
     'GET /api/site/tracking-key',
@@ -665,6 +675,9 @@ const STAFF_FAIL_CLOSED_SNAPSHOT: string[] = [
     'POST /api/broadcast-message-assets/:id/publish',
     'POST /api/broadcast-message-assets/folders',
     'POST /api/broadcast-message-assets/upload',
+    'POST /api/coupons/:id/redemptions/:redemptionId/revoke',
+    'POST /api/coupons/:id/resume',
+    'POST /api/coupons/:id/stop',
     'POST /api/hq/banners/folders',
     'POST /api/hq/banners/folders/:id/swap-order',
     'POST /api/hq/banners/generations/:id/cancel',
@@ -858,6 +871,7 @@ const STAFF_FAIL_CLOSED_SNAPSHOT: string[] = [
     'PUT /api/restaurant-test/tables/layout',
     'PUT /api/settings/company',
     'PUT /api/settings/features',
+    'PUT /api/settings/sns/google-primary',
     'PUT /api/traffic-pools/:id',
     'PUT /api/traffic-pools/:id/accounts/:accountId',
     'PUT /api/users/:id',

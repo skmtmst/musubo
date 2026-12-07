@@ -81,7 +81,7 @@ try {
       results.push({ board: 'kxmnZ', previousBoard: 'sAnyy', width, course, measured, defects: faults });
       assert.deepEqual(faults, []);
       assert.equal(measured.rows.find(row => row.label === '状態').value, '確定');
-      assert.equal(measured.rows.find(row => row.label === 'お店').value, '然 - NEN - 本店');
+      assert.equal(measured.rows.find(row => row.label === 'お店').value, '見本 本店');
       if (course) assert.equal(measured.rows.find(row => row.label === 'コース').value, '秋の鹿肉コース');
       const broken = await page.addStyleTag({ content: '[data-design-node="kxmnZ"] dd { min-width: 500px !important; }' });
       assert.ok(defects(await page.evaluate(measure, width), course).includes('値が枠外'));

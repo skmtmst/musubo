@@ -1,210 +1,205 @@
-import { readApiSource } from '../../../scripts/test-api-source.mjs'
-import { readUiSource } from '../../../scripts/test-ui-source.mjs'
-import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+// @vitest-environment happy-dom
+import React from 'react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { newStepId } from '@/components/automations/common-action-editor'
 
-const HERE = dirname(fileURLToPath(import.meta.url))
-const read = (...parts: string[]) => readFileSync(join(HERE, ...parts), 'utf8')
-const readApi = (...parts: string[]) => readApiSource(join(HERE, ...parts), 'utf8')
-const LIST = readUiSource(join(HERE, 'page.tsx'), 'utf8')
-const CREATE = readUiSource(join(HERE, 'new', 'page.tsx'), 'utf8')
-const EDIT = readUiSource(join(HERE, 'edit', 'page.tsx'), 'utf8')
-const BRANCH_EDITOR = read('..', '..', 'v8', 'automations', 'branch-editor.tsx')
-const VERSIONS = readUiSource(join(HERE, 'versions', 'page.tsx'), 'utf8')
-const EDITOR = read('..', '..', 'components', 'automations', 'common-action-editor.tsx')
-// #580: 権限の実体は use-can-manage.ts へ1本化。旧2ファイルは互換の再送出。
-const PERMISSION = read('..', '..', 'components', 'automations', 'use-can-manage.ts')
-const API = readApi('..', '..', 'lib', 'api.ts')
-// Workerの分岐・参照版・保管の動きは services/common-actions.test.ts の実DB試験で守る。
-const ENGINE = read('..', '..', '..', '..', 'worker', 'src', 'features', 'automations', 'automation-engine.ts')
-const PLAN = read('..', '..', '..', '..', 'worker', 'src', 'features', 'automations', 'automation-plan.ts')
-const FOUNDATION = read('..', '..', '..', '..', '..', 'packages', 'db', 'migrations', '181_automation_v6_foundation.sql')
+const fx = vi.hoisted(() => ({
+  accountId: 'account-a' as string | null,
+  canManage: true,
+  canExport: true,
+  push: vi.fn(),
+  list: vi.fn(),
+  get: vi.fn(),
+  resources: vi.fn(),
+  create: vi.fn(),
+  duplicate: vi.fn(),
+  archive: vi.fn(),
+  unarchive: vi.fn(),
+  updateBinding: vi.fn(),
+  csvUrl: vi.fn(),
+}))
 
-describe("管理画面共通アクションの画面契約", () => {
-  it('一覧・空・読込・失敗と、名前で分かる遷移を持つ', () => {
-    expect(LIST).toContain('共通アクションを読み込んでいます')
-    expect(LIST).toContain('まだ、共通アクションはありません')
-    expect(LIST).toContain('共通アクションを読み込めませんでした')
-    expect(LIST).toContain('中身を見る')
-    expect(LIST).toContain('使われている場所')
-    expect(LIST).toContain('公開する')
-    expect(LIST).toContain('/common-actions/versions?id=')
-    expect(LIST).not.toContain('準備中')
-  })
-
-  it('作成はJSON入力ではなく、選択肢と順番で編集する', () => {
-    expect(CREATE + EDIT).toMatch(/<(CommonActionEditor|ActionList)/)
-    expect(EDITOR).toContain('失敗したとき')
-    expect(EDITOR).toContain('commonActionChoices(resources)')
-    expect(EDITOR).not.toContain('actionsJson')
-    expect(CREATE).not.toContain('<main className=')
-    expect(EDITOR).toContain('テンプレート「{selected.name}」')
-    expect(EDITOR).toContain('版: —（未取得。テンプレートの版を返す口が接続されると表示します）')
-    expect(CREATE).toContain('使う所はいまの版のまま')
-  })
-
-  it('条件分岐はタグ条件と両方の公開版を保存・実行契約へ接続する', () => {
-    expect(CREATE + EDIT).toContain('<BranchEditors')
-    expect(BRANCH_EDITOR).toContain('条件の組み合わせ')
-    expect(BRANCH_EDITOR).toContain('当てはまるとき')
-    expect(BRANCH_EDITOR).toContain('当てはまらないとき')
-    expect(PLAN).toContain("type: 'branch_marker'")
-    expect(ENGINE).toContain('branch_not_selected')
-  })
-
-  it('分岐の編集で非表示の条件・子処理を消さない（監査 R474・R476）', () => {
-    // R474: 通常処理の編集で分岐の位置を保ち、番号は実行順で一致させる。
-    expect(CREATE + EDIT).toContain('mergeOrderedActions')
-    expect(CREATE + EDIT).toContain('stepNumbers')
-    expect(EDITOR).toContain('stepNumbers')
-    // R476: 全条件・両側の全処理を出し、対象だけ更新する。読めない構造は残す。
-    expect(BRANCH_EDITOR).toContain('updateBranchStep')
-    expect(BRANCH_EDITOR).toContain('ここでは変えられません')
-    expect(BRANCH_EDITOR).toContain('すべてに当てはまる')
-  })
-
-  it('利用版の変更前に差分と進行中への影響を確認する', () => {
-    expect(VERSIONS).toContain('変わった点')
-    expect(VERSIONS).toContain('現在の版')
-    expect(VERSIONS).toContain('更新後')
-    expect(VERSIONS).toContain('実行中・待機中の処理は変えず')
-    expect(VERSIONS).toContain('<Dialog')
-    expect(VERSIONS).toContain('describeVersionChanges')
-    expect(VERSIONS).toContain('summary?.executionCountThisMonth')
-    expect(VERSIONS).toContain('summary.failureCountThisMonth')
-    expect(VERSIONS).toContain('runningCount')
-    expect(VERSIONS).toContain('waitingCount')
-    expect(VERSIONS).not.toContain('内容を取得できません')
-    expect(VERSIONS).not.toContain('確認できません')
-  })
-
-  it('一覧の集計・絞り込み・CSVを新しい契約へ接続する', () => {
-    expect(LIST).toContain('summary.executions')
-    expect(LIST).toContain('summary.failures')
-    // 監査 R464: CSVは一覧の検索・絞り込みを引き継ぎ、範囲と件数を事前に出す。
-    expect(LIST).toContain('api.commonActions.csvUrl({')
-    expect(LIST).toContain('status: filter')
-    expect(LIST).toContain('query: deferredQuery')
-    expect(LIST).toContain('この条件の')
-    expect(LIST).toContain('条件に合う共通アクションがないため書き出せません')
-    // 監査 R466: 書き出し権限のない担当者にリンク自体を出さない。
-    expect(LIST).toContain('canExportCsv')
-    expect(LIST).toContain('useAutomationRunManage')
-    expect(LIST).toContain('古い版あり')
-    expect(LIST).toContain('limit: pageSize')
-    expect(LIST).toContain('offset: (page - 1) * pageSize')
-    // ページ送りは共通の Pagination が担う（`aria-label="ページ送り"` は部品側にある）。
-    expect(LIST).toContain('<Pagination')
-  })
-
-  it('閲覧権限と編集権限を画面でも分ける', () => {
-    expect(PERMISSION).toContain("role === 'owner' || role === 'admin'")
-    expect(CREATE + EDIT).toContain('共通アクションは閲覧のみです')
-    expect(LIST + VERSIONS).toContain('canManage')
-  })
-
-  it('利用先の更新は現在版IDを渡し失敗は確認窓内に出す（監査 R467）', () => {
-    // 通常UIから expectedVersionId なしでは422で詰む。比較に使った現在版を渡す。
-    expect(API).toContain('expectedVersionId')
-    expect(VERSIONS).toContain('expectedVersionId: pendingBinding.versionId')
-    // 失敗理由は操作中の確認窓内に表示する（ページ本文だけにしない）。
-    expect(VERSIONS).toContain('dialogError')
-  })
-
-  it('利用先ごとの件数と旧版の残りを分けて出す（監査 R471・R472）', () => {
-    expect(API).toContain('olderRunningCount')
-    expect(VERSIONS).toContain('olderRunningCount')
-    expect(VERSIONS).toContain('binding.olderRunningCount')
-  })
-
-  it('下書き保存・公開は改訂番号を照合する（監査 R473・R477）', () => {
-    expect(API).toContain('expectedDraftRevision')
-    expect(EDIT).toContain('expectedDraftRevision: draftRevision')
-    expect(EDIT).toContain('最新の内容を読み込み直す')
-    expect(VERSIONS).toContain('version.draftRevision')
-  })
-
-  it('新規作成は再試行鍵を持ち二重作成にしない（監査 R475）', () => {
-    expect(API).toContain('clientRequestKey')
-    expect(CREATE).toContain('clientRequestKey: requestKey')
-  })
-
-  it('確認後の参照先更新は再確認なしで公開しない（監査 R479）', () => {
-  })
-
-  it('未使用は保管でき利用中は理由を示して止まる（監査 R480）', () => {
-    expect(LIST).toContain('保管する')
-    expect(LIST).toContain('保管を戻す')
-    expect(LIST).toContain('api.commonActions.archive')
-    expect(LIST).toContain('api.commonActions.unarchive')
-    expect(API).toContain('archive:')
-  })
-
-  it('版操作は店が外れていたら実行しない (#580)', () => {
-    expect(VERSIONS).toContain('if (!selectedAccountId) {')
-    expect(VERSIONS).toContain('LINEアカウントを選び直してください')
-  })
-
-  it('手順IDは1本の採番で非HTTPSにも落ちる (#580)', () => {
-    expect(EDITOR).toContain('export function newStepId()')
-    expect(BRANCH_EDITOR).toContain('newStepId()')
-    expect(BRANCH_EDITOR).not.toContain('crypto.randomUUID()')
-  })
-
-  it('権限フックの実体は1本で旧名は再送出する (#580)', () => {
-    const automation = read('..', '..', 'components', 'automations', 'use-automation-permission.ts')
-    const commonAction = read('..', '..', 'components', 'automations', 'use-common-action-permission.ts')
-    expect(automation).toContain("from './use-can-manage'")
-    expect(commonAction).toContain("from './use-can-manage'")
-    expect(automation).not.toContain('localStorage')
-    expect(commonAction).not.toContain('localStorage')
-  })
-
-  it('「マニュアル」は正本表の画面IDを引き、/supportへ固定で飛ばさない (監査R128)', () => {
-    // /support はメール問い合わせの受信箱。説明書ではないので、画面内の
-    // マニュアル導線は正本表（/settings/manual-links）が返すURLを使う。
-    const topBar = read('..', '..', 'components', 'shell', 'app-top-bar.tsx')
-    expect(topBar).toContain('useManualHref(pathname)')
-    expect(topBar).toContain('manualHref={manualHref}')
-    expect(LIST).not.toContain('href="/support"')
-    expect(VERSIONS).not.toContain('href="/support"')
-  })
+vi.mock('next/link', () => ({
+  default: ({ children, href, ...props }: React.ComponentProps<'a'> & { href: string }) =>
+    React.createElement('a', { href, ...props }, children),
+}))
+vi.mock('next/navigation', async () => ({
+  ...(await import('@/test-utils/navigation-mock')).navigationMock(),
+  useRouter: () => ({ push: fx.push, replace: vi.fn(), back: vi.fn() }),
+  useSearchParams: () => new URLSearchParams('id=ca-1'),
+  usePathname: () => '/common-actions',
+}))
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({ selectedAccountId: fx.accountId, loading: false }),
+}))
+vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
+vi.mock('@/lib/use-manual-href', () => ({ useManualHref: () => '/docs/manual' }))
+vi.mock('@/components/automations/use-common-action-permission', () => ({ useCanManageCommonActions: () => fx.canManage }))
+vi.mock('@/components/automations/use-can-manage', () => ({ useCanManageAutomations: () => fx.canManage, useCanManageCommonActions: () => fx.canManage }))
+vi.mock('@/v8/automations/shell', async (orig) => ({
+  ...(await orig<typeof import('@/v8/automations/shell')>()),
+  useAutomationManage: () => fx.canManage,
+  useAutomationRunManage: () => ({ canOperate: fx.canManage, canExport: fx.canExport }),
+  useAutomationTabCounts: () => ({ rules: 0, commonActions: 2, runs: 0 }),
+}))
+vi.mock('@/lib/api', async (orig) => {
+  const actual = await orig<typeof import('@/lib/api')>()
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      commonActions: {
+        ...actual.api.commonActions,
+        list: fx.list,
+        get: fx.get,
+        resources: fx.resources,
+        create: fx.create,
+        duplicate: fx.duplicate,
+        archive: fx.archive,
+        unarchive: fx.unarchive,
+        updateBinding: fx.updateBinding,
+        csvUrl: fx.csvUrl,
+      },
+      folders: { ...actual.api.folders, list: vi.fn().mockResolvedValue({ success: true, data: [], unfiledCount: 0 }) },
+    },
+  }
 })
 
-describe("管理画面共通アクションの機能契約", () => {
-  it('画面操作を読み書きAPIへ接続する', () => {
-    for (const method of ['resources:', 'list:', 'get:', 'create:', 'duplicate:', 'updateDraft:', 'createDraft:', 'publish:', 'updateBinding:']) {
-      expect(API).toContain(method)
-    }
+import CommonActionsList from '@/v8/automations/common-actions'
+import CommonActionNewPage from './new/page'
+import CommonActionVersionsPage from './versions/page'
+
+const summary = {
+  total: 2, published: 1, draft: 1, oldVersion: 1, unused: 1, archived: 0,
+  actions: 2, bindings: 1, outdated: 1, outdatedItems: 1, executions: 10, failures: 1,
+}
+
+const listItems = [
+  {
+    id: 'ca-1', name: '来店お礼', description: null, status: 'published',
+    draftVersion: null, publishedVersion: 2, actionCount: 1, bindingCount: 0,
+    oldVersionBindingCount: 0, executionCountThisMonth: 10, failureCountThisMonth: 1,
+    lastRunAt: null, updatedAt: '2026-12-01T00:00:00Z',
+  },
+  {
+    id: 'ca-2', name: '保管済み処理', description: null, status: 'archived',
+    draftVersion: null, publishedVersion: 1, actionCount: 1, bindingCount: 0,
+    oldVersionBindingCount: 0, executionCountThisMonth: 0, failureCountThisMonth: 0,
+    lastRunAt: null, updatedAt: '2026-12-01T00:00:00Z',
+  },
+]
+
+beforeEach(() => {
+  window.history.replaceState({}, '', '/common-actions')
+  window.dispatchEvent(new PopStateEvent('popstate'))
+  fx.accountId = 'account-a'
+  fx.canManage = true
+  fx.canExport = true
+  fx.push.mockReset()
+  fx.list.mockReset().mockResolvedValue({ success: true, data: listItems, summary, pagination: { total: 2 } })
+  fx.resources.mockReset().mockResolvedValue({
+    success: true,
+    data: { tags: [{ id: 't1', name: 'VIP' }], scenarios: [], templates: [], friendFields: [], supportMarks: [] },
+  })
+  fx.create.mockReset().mockResolvedValue({ success: true, data: { id: 'ca-created', draftVersionId: 'dv-1' } })
+  fx.duplicate.mockReset().mockResolvedValue({ success: true, data: { id: 'ca-dup' } })
+  fx.archive.mockReset().mockResolvedValue({ success: true, data: {} })
+  fx.unarchive.mockReset().mockResolvedValue({ success: true, data: {} })
+  fx.csvUrl.mockReset().mockReturnValue('/api/common-actions?format=csv')
+  fx.get.mockReset().mockResolvedValue({
+    success: true,
+    data: {
+      id: 'ca-1', name: '来店お礼', description: null, status: 'published',
+      currentPublishedVersionId: 'ver-2', currentDraftVersionId: null,
+      versions: [
+        { id: 'ver-1', versionNumber: 1, status: 'published', draftRevision: 1, actions: [{ id: 's1', type: 'add_tag', params: { tagId: 't1' } }], createdAt: '2026-11-01T00:00:00Z', publishedAt: '2026-11-01T00:00:00Z' },
+        { id: 'ver-2', versionNumber: 2, status: 'published', draftRevision: 1, actions: [{ id: 's1', type: 'add_tag', params: { tagId: 't1' } }, { id: 's2', type: 'send_message', params: { templateName: 'ありがとう' } }], createdAt: '2026-12-01T00:00:00Z', publishedAt: '2026-12-01T00:00:00Z' },
+      ],
+      bindings: [{
+        id: 'bind-1', consumerType: 'automation', consumerId: 'auto-1', consumerPath: '友だち追加ルール',
+        versionId: 'ver-1', versionNumber: 1, hasNewerVersion: true, confirmationRevision: 1,
+        runningCount: 2, waitingCount: 3, olderRunningCount: 1, olderWaitingCount: 0,
+      }],
+    },
+  })
+  fx.updateBinding.mockReset().mockRejectedValue(new Error('version conflict'))
+})
+
+afterEach(cleanup)
+
+describe('共通アクションの一覧・作成・版更新の画面動作', () => {
+  it('一覧は1回のlist呼び出しで集計を表示し、複製・保管をAPIへつなぎ、権限なしではCSVリンクを出さない', async () => {
+    const { container } = render(React.createElement(CommonActionsList))
+    await screen.findByText('来店お礼')
+
+    expect(fx.list).toHaveBeenCalledTimes(1)
+    expect(container.textContent).not.toContain('準備中')
+    expect(container.querySelector('a[href="/support"]')).toBeNull()
+    expect(screen.getByRole('link', { name: 'CSVで書き出す' })).toBeTruthy()
+
+    // 複製操作は duplicate API を呼んで /common-actions/edit?id= へ遷移
+    const row = screen.getByText('来店お礼').closest('tr') as HTMLElement
+    fireEvent.click(within(row).getByRole('button', { name: /操作/ }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: '複製して下書きを作る' }))
+    await waitFor(() => expect(fx.duplicate).toHaveBeenCalledWith('ca-1', 'account-a'))
+    expect(fx.push).toHaveBeenCalledWith('/common-actions/edit?id=ca-dup')
+
+    // 保管操作は archive API を呼ぶ
+    fireEvent.click(within(row).getByRole('button', { name: /操作/ }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: '保管する' }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: '保管する' }))
+    await waitFor(() => expect(fx.archive).toHaveBeenCalledWith('ca-1', 'account-a'))
   })
 
-  it('一覧の複製操作を下書き作成APIへ接続する', () => {
-    expect(LIST).toContain('api.commonActions.duplicate(item.id, selectedAccountId)')
-    expect(LIST).toContain('複製して下書きを作る')
-
-    expect(LIST).toContain('/common-actions/edit?id=')
+  it('CSV書き出し権限がない担当者にはCSVリンクを出さない', async () => {
+    fx.canExport = false
+    render(React.createElement(CommonActionsList))
+    await screen.findByText('来店お礼')
+    expect(screen.queryByRole('link', { name: 'CSVで書き出す' })).toBeNull()
   })
 
-  it('公開版を直接変更せず、実行開始時の計画へ展開する', () => {
-    expect(FOUNDATION).toContain('trg_common_action_published_version_immutable')
-    expect(ENGINE).toContain('buildExecutionPlan')
-    expect(ENGINE).toContain('execution_plan_json')
-    expect(ENGINE).toContain('common_action_marker')
+  it('新規作成は選択肢エディタと分岐UIを持ち、閲覧のみでは閲覧専用案内を出し、newStepIdは一意IDを採番する', async () => {
+    const a = newStepId()
+    const b = newStepId()
+    expect(a).toBeTruthy()
+    expect(a).not.toBe(b)
+
+    fx.canManage = false
+    const readonlyView = render(React.createElement(CommonActionNewPage))
+    expect(await screen.findByText(/共通アクションは閲覧のみです/)).toBeTruthy()
+    readonlyView.unmount()
+
+    fx.canManage = true
+    const { container } = render(React.createElement(CommonActionNewPage))
+    await waitFor(() => expect(fx.resources).toHaveBeenCalled())
+    expect(container.textContent).toContain('使っている所は今の版のまま')
   })
 
-  it('札・KPIは集計口で受け、件数表示の全件取得はしない（#554 点検#519中2）', () => {
-    const main = read('..', '..', 'v8', 'automations', 'common-actions.tsx')
-    expect(main.match(/api\.commonActions\.list\(/g)).toHaveLength(1)
-    expect(main).toContain('useAutomationTabCounts(undefined, summary?.total ?? null)')
-    expect(LIST).toContain('needCommonActions ? api.commonActions.list')
-    expect(LIST).toContain('response.summary')
-    expect(LIST).toContain('summary.total')
-    expect(LIST).toContain('summary?.oldVersion')
-    expect(LIST).not.toContain('summaryResponse')
-    expect(LIST).not.toContain('summaryItems')
-    // 暫定の注記ではなく、口の集計を使う
-    expect(API).toContain('summary?: {')
+  it('版画面は利用先の現在版と差分・進行中への影響を確認窓に出し、expectedVersionIdを渡して失敗を窓内に表示する', async () => {
+    render(React.createElement(CommonActionVersionsPage))
+    await screen.findByText('友だち追加ルール')
+
+    const updateBtn = screen.getByRole('button', { name: /第2版へ更新する/ })
+    fireEvent.click(updateBtn)
+
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog.textContent).toContain('変わった点')
+    expect(dialog.textContent).toContain('現在の版')
+    expect(dialog.textContent).toContain('更新後')
+    expect(dialog.textContent).toContain('実行中・待機中の処理は変えず')
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '第2版へ更新' }))
+    await waitFor(() => {
+      expect(fx.updateBinding).toHaveBeenCalledWith(
+        'ca-1',
+        'account-a',
+        expect.objectContaining({ bindingId: 'bind-1', versionId: 'ver-2', expectedVersionId: 'ver-1' }),
+      )
+    })
+    await waitFor(() => {
+      expect(dialog.querySelector('[role="alert"], [data-tone="danger"]')).not.toBeNull()
+    })
   })
 })

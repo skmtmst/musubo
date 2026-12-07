@@ -175,7 +175,7 @@ describe('HQひな形の配布フロー', () => {
     await list(); fireEvent.click(screen.getAllByRole('button', { name: 'タグを作る' })[0])
     fireEvent.change(await editableControl(), { target: { value: '同じ依頼' } }); fireEvent.click(getPageAction({ name: '下書きを保存' }))
     await screen.findByRole('button', { name: '前回の保存を再確認' }); fireEvent.click(screen.getByRole('button', { name: '前回の保存を再確認' }))
-    await screen.findByText('この操作の権限がありません。統括の管理者に頼んでください。')
+    await screen.findByText('この操作の権限がありません。権限や対象範囲を確認してください。')
     expect((await screen.findByLabelText('ひな形の名前') as HTMLInputElement).disabled).toBe(true)
     fireEvent.click(screen.getByRole('button', { name: '前回の保存を再確認' }))
     await screen.findByText('ひな形を保存しました。')
@@ -262,8 +262,31 @@ describe('HQひな形の配布フロー', () => {
     expect(calls.create).toHaveBeenCalledWith(expect.objectContaining({ type, name, definition: expect.objectContaining(type === 'form' ? { form: expect.objectContaining({ name }) } : type === 'template' ? { template: expect.objectContaining({ name, messageContent: fieldValue }) } : { richMenu: expect.objectContaining({ name }) }) }), expect.any(String))
   })
   it('権限不足のAPI応答後に作成・配布を許可しない', async () => {
-    calls.accounts.mockRejectedValue(new Error('操作する権限がありません。')); render(<><TemplateConsole type="tag" /><ToastHost /></>); await screen.findByRole('alert')
+    calls.accounts.mockRejectedValue(new Error('操作する権限がありません。')); render(<><TemplateConsole type="tag" /><ToastHost /></>); await screen.findAllByRole('alert')
     expect((screen.getAllByRole('button', { name: 'タグを作る' })[0] as HTMLButtonElement).disabled).toBe(true); expect(calls.create).not.toHaveBeenCalled()
+  })
+  it('一覧の取得失敗後に再読み込みすると、読み込み中も成功後も古い失敗案内を残さない', async () => {
+    let resolveReload: ((rows: Array<typeof template>) => void) | null = null
+    let tagCalls = 0
+    calls.list.mockImplementation((arg?: TemplateType) => {
+      if (arg !== 'tag') return Promise.resolve([template])
+      tagCalls += 1
+      if (tagCalls === 1) return Promise.reject(new Error('一時的な通信エラー'))
+      return new Promise<Array<typeof template>>((resolve) => { resolveReload = resolve })
+    })
+    render(<><TemplateConsole type="tag" /><ToastHost /></>)
+    await screen.findByText('ひな形を読み込めませんでした')
+    expect(screen.queryByText('一時的な通信エラー')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'もう一度読み込む' }))
+    await waitFor(() => expect(tagCalls).toBe(2))
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByText('一時的な通信エラー')).toBeNull()
+
+    await act(async () => { resolveReload?.([template]) })
+    await screen.findByLabelText('タグ「来店済み」の操作')
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByText('一時的な通信エラー')).toBeNull()
   })
   it('競合した編集は入力を保持し、自動で期待版を更新・再送しない', async () => {
     calls.update.mockRejectedValueOnce(Object.assign(new Error('別の担当者が更新しました。'), { status: 409, responseReceived: true })); await list(); fireEvent.click(screen.getByRole('menuitem', { name: '編集する' }))
@@ -295,7 +318,7 @@ describe('HQひな形の配布フロー', () => {
     expect((await screen.findByLabelText('ひな形の名前') as HTMLInputElement).disabled).toBe(true)
     expect(calls.create).toHaveBeenCalledTimes(1)
     calls.create.mockRejectedValueOnce(Object.assign(new Error('権限確認'), { requestNotApplied: true, status: 403 }))
-    fireEvent.click(screen.getByRole('button', { name: '前回の保存を再確認' })); await screen.findByText('この操作の権限がありません。統括の管理者に頼んでください。')
+    fireEvent.click(screen.getByRole('button', { name: '前回の保存を再確認' })); await screen.findByText('この操作の権限がありません。権限や対象範囲を確認してください。')
     expect(window.sessionStorage.length).toBe(1)
     fireEvent.click(screen.getByRole('button', { name: '前回の保存を再確認' }))
     await screen.findByRole('checkbox', { name: '銀座本店' })

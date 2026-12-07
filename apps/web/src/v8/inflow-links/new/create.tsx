@@ -7,13 +7,14 @@ const FIELD_REQUIREMENTS = {
 }
 
 
+import { notifySaved } from '@/components/shared/toast'
 import Toggle, { ToggleField } from '@/components/shared/toggle'
 import { formatDate as polishFormatDate } from '@/lib/format'
 import { createPageReturnHref } from '@/components/shared/create-page'
 import { SaveConflictBand, SaveConflictCompareTable } from '@/components/shared/save-conflict'
 import { useSearchParams } from 'next/navigation'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
-import { Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeftRight, Link2, RefreshCw, TriangleAlert } from 'lucide-react'
 import type { ApiResponse, EntryRoute, EntryRouteGenre, Scenario, Tag, TagGroup, TrafficPool, Template } from '@line-crm/shared'
 import { ApiError, api, type BroadcastMessageAsset } from '@/lib/api'
@@ -32,7 +33,7 @@ import HelpTip from '@/components/shared/help-tip'
 import LinePreview, { LinePreviewMessage } from '@/components/shared/line-preview'
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import Select from '@/components/shared/select'
-import { EntityKindDialog } from '@/components/shared/entity-picker-sources'
+import { EntityKindDialog, EntityKindPickerField } from '@/components/shared/entity-picker-sources'
 import { TextField } from '@/components/shared/text-field'
 import { focusField } from '../focus-field'
 import { groupTagsByFolder } from './tag-options'
@@ -46,7 +47,7 @@ import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-s
 import { SettingsFormRow } from '@/components/shared/settings-form-card'
 
 /*
- * ★V8 流入リンクを作る（Pencil：作る ・競合 ・競合の比べ ）。
+ * ★V8 友だち追加URLを作る（Pencil：作る ・競合 ・競合の比べ ）。
  *
  * 型（CreatePage）に、4つの段（どこに置くか・どのアカウントか・友だちになったとき・発行される URL）と、
  * 右の列（お客さまの進む順・スマホの見え方）、下の帯を渡す。
@@ -85,14 +86,21 @@ export default function InflowCreateV8() {
 
 function InflowCreate() {
   const saveErrors = useSaveFormErrors()
-  usePageTitle('流入リンクを作る')
-  usePageCrumbs([{ label: 'ホーム', href: '/' }, { label: '流入と計測', href: '/inflow-links' }])
+  usePageTitle('友だち追加URLを作る')
+  usePageCrumbs([{ label: 'ホーム', href: '/' }, { label: '友だち追加URL', href: '/inflow-links' }])
   const router = useRouter()
   /* `?name=`・`?ref=` で名前と見分けるための文字を入れて開ける（ほかの画面から「この名前で作る」）。 */
   const params = useSearchParams()
   const initialName = params.get('name') ?? ''
   const initialRef = params.get('ref') ?? ''
   const { selectedAccountId, selectedAccount } = useAccount()
+  const saveScope = useRef({ accountId: selectedAccountId, active: true })
+  if (saveScope.current.accountId !== selectedAccountId) saveScope.current = { accountId: selectedAccountId, active: true }
+  useEffect(() => {
+    const scope = saveScope.current
+    scope.active = true
+    return () => { scope.active = false }
+  }, [selectedAccountId])
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [name, setName] = useState(initialName)
@@ -123,6 +131,7 @@ function InflowCreate() {
   const [showCompare, setShowCompare] = useState(false)
 
   useEffect(() => {
+    setSaving(false)
     clearConflict()
     setCoupon({ couponEnabled: false, couponAssetId: null, couponAudience: 'new_friends' })
     setCouponOptions([])
@@ -160,7 +169,7 @@ function InflowCreate() {
     // 候補はアカウントごとに違う。切替後に古い候補のまま保存しないよう取り直す（入力は残す）。
   }, [selectedAccountId,candidatesRetry])
 
-  /* 新しい候補にない選択は外し、外したときだけ帯で知らせる。 */
+  /* 新しい候補にない選択は解除し、解除したときだけ帯で知らせる。 */
   useEffect(() => {
     const tagIds = new Set(tags.map((tag) => tag.id))
     const scenarioIds = new Set(scenarios.map((scenario) => scenario.id))
@@ -211,6 +220,8 @@ function InflowCreate() {
       setSaveError('LINEアカウントを選んでください（画面上部で選べます）')
       return
     }
+    const scope = saveScope.current
+    const current = () => scope.active && saveScope.current === scope
     setSaving(true)
     setSaveError(null)
     try {
@@ -228,14 +239,18 @@ function InflowCreate() {
         lineAccountId: selectedAccountId,
         ...coupon,
       })
+      if (!current()) return
       if (!res.success) throw new Error(res.error)
+      notifySaved('友だち追加URLを発行しました。')
       router.push(createPageReturnHref('/inflow-links', res.data.id))
     } catch (error) {
+      if (!current()) return
       const fieldFailure = saveErrors.capture(error);
 
       if (error instanceof ApiError && error.status === 409) {
         /* 見分けるための文字が使用中。同じ文字の発行済みリンクを探して比べられるようにする。 */
         const existing = await findRouteByRef(refCode.trim(), selectedAccountId)
+        if (!current()) return
         if (existing) {
           setConflict(existing)
           setShowCompare(false)
@@ -249,7 +264,7 @@ function InflowCreate() {
         scope: 'store',
       })) }
     } finally {
-      setSaving(false)
+      if (current()) setSaving(false)
     }
   }
 
@@ -382,7 +397,7 @@ function InflowCreate() {
     <SaveErrorScope errors={saveErrors}><CreatePage
       hidePreviewWhenNarrow
       boardId="KMaMk"
-      title="流入リンクを作る"
+      title="友だち追加URLを作る"
       help="友だち追加の入口を作り、どこから来たかと、追加後に行うことを決めます。"
       /* 競合の帯は板の頭の下・左右の列の上に、板いっぱいで出す（型の頭と本文の間の段）。 */
       notice={conflictBand}
@@ -504,13 +519,13 @@ function InflowCreate() {
         ]} idOf={action => action.kind} kindOf={action => action.kind === 'tag' ? 'タグを付ける' : action.kind === 'template' ? 'メッセージを送る' : 'シナリオ配信を始める'} titleOf={action => (action.kind === 'tag' ? tags : action.kind === 'template' ? templates : scenarios).find(item => item.id === action.id)?.name ?? '未設定'}
               onChange={next => { setTagId(next.find(action => action.kind === 'tag')?.id ?? ''); setIntroTemplateId(next.find(action => action.kind === 'template')?.id ?? ''); setScenarioId(next.find(action => action.kind === 'scenario')?.id ?? '') }}
           choices={([
-                { id: 'tag', label: 'タグを付ける', items: tags, selected: tagId },
-            { id: 'template', label: 'メッセージを送る', items: templates, selected: introTemplateId },
-            { id: 'scenario', label: 'シナリオ配信を始める', items: scenarios, selected: scenarioId },
+                { id: 'tag' as const, label: 'タグを付ける', items: tags, selected: tagId },
+            { id: 'template' as const, label: 'メッセージを送る', items: templates, selected: introTemplateId },
+            { id: 'scenario' as const, label: 'シナリオ配信を始める', items: scenarios, selected: scenarioId },
           ]).filter(kind => !kind.selected).map(kind => ({ id: kind.id, label: kind.label, make: () =>({ kind: kind.id, id: '' }),
-          picker:{ title: `${kind.label}対象を選ぶ`, items: kind.items, apply:(action, ids) =>({ ...action, id: ids[0] }) }}))}
+          picker:{ title: `${kind.label}対象を選ぶ`, kind: kind.id, accountId: selectedAccountId, items: kind.items, apply:(action, ids) =>({ ...action, id: ids[0] }) }}))}
           reorderable={false}
-          renderEditor={(action, update) => <EntityPickerField label="操作の対象" noun="対象" value={action.id} items={action.kind === 'tag' ? tags : action.kind === 'template' ? templates : scenarios} onChange={id => update({ ...action, id })}
+          renderEditor={(action, update) => <EntityKindPickerField kind={action.kind as 'tag' | 'template' | 'scenario'} label="操作の対象" accountId={selectedAccountId} value={action.id} options={action.kind === 'tag' ? tags : action.kind === 'template' ? templates : scenarios} onChange={id => update({ ...action, id })}
             />}
             /></SaveErrorField>
       </Card>
@@ -552,7 +567,7 @@ function InflowCreate() {
           {`上書きはできません（見分けるための文字「${conflict?.refCode ?? ''}」はもう使われています）。「最新を取り込んで直す」を選ぶと、保存されている内容を入力に写します。文字を変えてから発行してください。`}
         </p>
       </Dialog>
-      <UnsavedLeaveDialog open={leaveTarget !== null} subject="入力した流入リンク" onConfirm={confirmLeave} onCancel={cancelLeave} />
+      <UnsavedLeaveDialog open={leaveTarget !== null} subject="入力した友だち追加URL" onConfirm={confirmLeave} onCancel={cancelLeave} />
     </CreatePage></SaveErrorScope>
   )
 }

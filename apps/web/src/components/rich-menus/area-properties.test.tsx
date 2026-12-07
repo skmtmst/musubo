@@ -16,7 +16,7 @@ const TAGS = [
   { id: 'tag-4', name: 'ギフト' },
 ]
 
-function Harness({ initial = [] as string[] }: { initial?: string[] }) {
+function Harness({ initial = [] as string[], initialScore = null as number | null }: { initial?: string[]; initialScore?: number | null }) {
   const [area, setArea] = useState<Area>({
     id: 'area-a',
     boundsX: 0,
@@ -28,6 +28,7 @@ function Harness({ initial = [] as string[] }: { initial?: string[] }) {
     intent: 'text',
     label: '予約する',
     tagIds: initial,
+    scoreChange: initialScore,
   })
   const onUpdate = vi.fn((patch: Partial<Area>) => setArea((prev) => ({ ...prev, ...patch })))
   return (
@@ -44,6 +45,7 @@ function Harness({ initial = [] as string[] }: { initial?: string[] }) {
         showManagementDetails={false}
       />
       <span data-testid="tag-ids">{(area.tagIds ?? []).join(',')}</span>
+      <span data-testid="score-change">{area.scoreChange ?? ''}</span>
     </>
   )
 }
@@ -73,10 +75,10 @@ describe('ボタンのタグ選び（・R19/R20）', () => {
   it('設定済みの行からタグを外せる', () => {
     render(<Harness initial={['tag-1']} />)
     fireEvent.click(screen.getByRole('button', { name: 'NEN会員' }))
-    fireEvent.click(screen.getByRole('button', { name: 'タグを付ける：変える' }))
+    fireEvent.click(screen.getByRole('button', { name: 'タグを付ける：変更する' }))
     const dialog = screen.getByRole('dialog', { name: 'タグを選ぶ' })
     fireEvent.click(within(dialog).getByRole('checkbox', { name: 'NEN会員' }))
-    fireEvent.click(within(dialog).getByRole('button', { name: '選ぶ（0件）' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: '選択する（0件）' }))
     expect(screen.getByTestId('tag-ids').textContent).toBe('')
   })
   it('確定まで保存値を変えず、取消しても空の行を作らない', () => {
@@ -88,8 +90,24 @@ describe('ボタンのタグ選び（・R19/R20）', () => {
     expect(screen.queryByRole('button', { name: 'ギフト' })).toBeNull()
     dialog = openTags()
     fireEvent.click(within(dialog).getByRole('checkbox', { name: 'ギフト' }))
-    fireEvent.click(within(dialog).getByRole('button', { name: '選ぶ（1件）' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: '選択する（1件）' }))
     expect(screen.getByTestId('tag-ids').textContent).toBe('tag-4')
+  })
+  it('保存済みのスコアだけがある面は案内と読むだけの行を出し、タグ変更で消さず外せる', () => {
+    render(<Harness initialScore={10} />)
+    expect(screen.getByText(/タグや保存済みのスコアが設定されていると/)).toBeTruthy()
+    expect(screen.getByText('+10 点（新しく足せません）')).toBeTruthy()
+    expect(screen.queryByRole('spinbutton')).toBeNull()
+    const dialog = openTags()
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'ギフト' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: '選択する（1件）' }))
+    expect(screen.getByTestId('tag-ids').textContent).toBe('tag-4')
+    expect(screen.getByTestId('score-change').textContent).toBe('10')
+    fireEvent.click(screen.getByRole('button', { name: '保存済みスコアを外す' }))
+    expect(screen.getByTestId('tag-ids').textContent).toBe('tag-4')
+    expect(screen.getByTestId('score-change').textContent).toBe('')
+    expect(screen.queryByText('+10 点（新しく足せません）')).toBeNull()
+    expect(screen.getByText(/タグを設定すると、押されたことを受け取るしくみに切り替わります。/)).toBeTruthy()
   })
 })
 

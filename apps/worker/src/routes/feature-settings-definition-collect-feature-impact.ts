@@ -1,6 +1,6 @@
 import type { Context } from 'hono';
 import { getAccountSetting } from '@line-crm/db';
-import { type FeatureId } from '@line-crm/shared';
+import { featureIsRequired, type FeatureId } from '@line-crm/shared';
 import type { Env } from '../worker-env.js';
 import { type FeatureImpactCoverageEntry, BROADCAST_ACCOUNT_SCOPE, FORM_ACCOUNT_SCOPE, type ToggleableFeature, type FeatureImpactItemWithIds, IMPACT_IDS_LIMIT, isToggleable, type OffConfirmation, OFF_CONFIRM_KEY, type FeatureImpact } from './feature-settings-definition-is-toggleable.js';
 
@@ -475,7 +475,8 @@ function effectiveFeatures(
 ): Record<string, boolean> {
   const next = { ...current };
   for (const [key, value] of Object.entries(incoming ?? {})) {
-    next[key] = key === 'restaurant_test' && !restaurantEnabled ? false : (value as boolean);
+    // 消せない機能は、オフが届いてもオンのままにする。
+    next[key] = featureIsRequired(key) ? true : key === 'restaurant_test' && !restaurantEnabled ? false : (value as boolean);
   }
   return next;
 }

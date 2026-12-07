@@ -1,4 +1,5 @@
 'use client'
+import { knownValue } from '@/lib/known-value'
 import { DetailContent, DetailFields, DetailField } from '@/components/shared/detail-content'
 import { useListUrlValue } from '@/components/shared/list-url-state'
 import { useSamePageUrl } from '@/lib/use-same-page-url'
@@ -49,13 +50,11 @@ import { canOperateAutomationRun, canExportAutomationRuns } from '@/components/a
 
 
 /*
- * ★V8 オートメーションの動いた記録（Pencil ）。
+ * オートメーションの実行履歴一覧画面。
  *
- * 2026-10-06 オーナー決定で src/v8 に一から書いた。データの口・動きは今までの V8
- * （app/automations/runs-v8.tsx）と同じ（一覧・検索・結果の絞り込み・テスト実行の出し分け・CSV・
- * 中身・もう一度やる・取りやめ・?run= の直リンク）。違いは見せ方だけ——
- * 型（ListPage）に、タブ・数の帯・案内の帯・道具の段・表（列の並び）を渡す。
- * 中身は右の詳細パネルで開く。
+ * ListPage にタブ・数の帯・案内の帯・道具の段・表を渡して構成し、
+ * 一覧・検索・結果の絞り込み・テスト実行の出し分け・CSV・再実行・取りやめ・?run= 直リンクを扱う。
+ * 詳細は右のパネルで開く。
  */
 
 /** 保持された操作も、実行時の本人・専用鍵・代理モードで確かめる。 */
@@ -126,6 +125,14 @@ const STEP_STATUS_LABEL: Record<AutomationRunDetail['steps'][number]['status'], 
   failed: '失敗',
   skipped: '見送り',
   cancelled: '取りやめ',
+}
+
+export function runStatusLabel(status: string): string {
+  return knownValue(STATUS_LABEL, status, '状態を確認できません')
+}
+
+export function stepStatusLabel(status: string): string {
+  return knownValue(STEP_STATUS_LABEL, status, '状態を確認できません')
 }
 
 function statusTone(status: RunStatus): 'success' | 'danger' | 'warning' | 'neutral' {
@@ -465,10 +472,10 @@ export default function AutomationRunsV8() {
   /* ===== 数の帯 ===== */
   const summary = data?.summary ?? null
   const cells: BandCell[] = [
-    { key: 'executed', title: 'この30日に動いた', icon: <Activity size={16} aria-hidden="true" />, value: summary?.executed ?? null, unit: '回', detail: summary?.mostRunName ? `いちばん動いた：${summary.mostRunName}` : '実行結果を集計' },
+    { key: 'executed', title: '過去30日に動いた', icon: <Activity size={16} aria-hidden="true" />, value: summary?.executed ?? null, unit: '回', detail: summary?.mostRunName ? `いちばん動いた：${summary.mostRunName}` : '実行結果を集計' },
     { key: 'skipped', title: '条件に外れた', icon: <Filter size={16} aria-hidden="true" />, value: summary?.skipped ?? null, unit: '回', detail: '条件が厳しすぎないか見てください' },
     { key: 'failed', title: '失敗', icon: <TriangleAlert size={16} aria-hidden="true" />, value: summary?.failed ?? null, unit: '件', detail: '「中身を見る」から理由を確かめられます' },
-    { key: 'total', title: 'すべて', icon: <Layers size={16} aria-hidden="true" />, value: summary?.total ?? null, unit: '回', detail: 'この30日' },
+    { key: 'total', title: 'すべて', icon: <Layers size={16} aria-hidden="true" />, value: summary?.total ?? null, unit: '回', detail: '過去30日' },
   ]
 
   /* ===== 道具の段 ===== */
@@ -549,7 +556,7 @@ export default function AutomationRunsV8() {
                       <span className={styles.sub}>{versionLine}</span>
                     </Td>
                     <Td className={styles.colResult}>
-                      <StatusBadge tone={statusTone(run.status)}>{STATUS_LABEL[run.status]}</StatusBadge>
+                      <StatusBadge tone={statusTone(run.status)}>{runStatusLabel(run.status)}</StatusBadge>
                       {reason ? <span className={styles.sub} title={reason}>{reason}</span> : null}
                     </Td>
                     <Td className={styles.colDone}>
@@ -617,11 +624,11 @@ primary: confirmCancel && run.canCancel && canOperate && !operateReason ? <Butto
 menuItems: confirmCancel && run.canRetry ? [{ id: 'retry-run', label: '失敗した処理をもう一度やる', allowed: canOperate, disabled: retryingId !== null, lockedReason: operateReason, onSelect: () => void retryRun(run) }] : [],
 secondary: run.canCancel ? confirmCancel && canOperate && !operateReason ? <Button variant="secondary" onClick={() => setConfirmCancel(false)} disabled={cancellingId !== null}>キャンセル</Button> : <Button variant="secondary" onClick={() => { if (canUseRunActionNow('operate')) setConfirmCancel(true) }} lockedReason={operateReason} disabled={!canOperate || cancellingId !== null}>この実行を取りやめる</Button> : null,
 } : undefined}
-         status={run ? <StatusBadge tone={statusTone(run.status)}>{STATUS_LABEL[run.status]}</StatusBadge> : null}>
+         status={run ? <StatusBadge tone={statusTone(run.status)}>{runStatusLabel(run.status)}</StatusBadge> : null}>
 <DetailContent>
           {run ? (
             <div className={styles.panel}>
-              <LogEntryCopy canCopy={permissions?.canExport === true} entry={{ occurredAt: run.occurredAt, target: run.subject ?? '友だち名なし', status: STATUS_LABEL[run.status], reason: resultReason(run) ?? STATUS_LABEL[run.status] }} />
+              <LogEntryCopy canCopy={permissions?.canExport === true} entry={{ occurredAt: run.occurredAt, target: run.subject ?? '友だち名なし', status: runStatusLabel(run.status), reason: resultReason(run) ?? runStatusLabel(run.status) }} />
               <DetailField label="版">
                 {`第${(runDetail ?? run).versionNumber}版`}
                 {(runDetail ?? run).isTest ? '・テスト実行' : ''}
@@ -629,7 +636,7 @@ secondary: run.canCancel ? confirmCancel && canOperate && !operateReason ? <Butt
               </DetailField>
               <DetailFields>
                 <div><dt>きっかけ</dt><dd>{run.triggerLabel}</dd></div>
-                <div><dt>結果</dt><dd>{STATUS_LABEL[run.status]}</dd></div>
+                <div><dt>結果</dt><dd>{runStatusLabel(run.status)}</dd></div>
                 <div><dt>したこと・失敗理由</dt><dd>{run.detail ?? '何もしていません'}</dd></div>
                 <div><dt>かかった時間</dt><dd>{durationText(run.durationMs)}</dd></div>
                 {runDetail?.holdReason ? <><div><dt>止まっている理由</dt><dd>{runDetail.holdReason}</dd></div></> : null}
@@ -648,7 +655,7 @@ secondary: run.canCancel ? confirmCancel && canOperate && !operateReason ? <Butt
                   {runDetail.steps.map((step) => (
                     <li key={step.stepKey} className={styles.step}>
                       <span>{step.actionLabel}{step.commonActionVersionId ? '（共通アクション）' : ''}</span>
-                      <span className={styles.stepMeta}>{`${step.attemptNumber} 回目・${STEP_STATUS_LABEL[step.status]}`}</span>
+                      <span className={styles.stepMeta}>{`${step.attemptNumber} 回目・${stepStatusLabel(step.status)}`}</span>
                       {step.errorMessage ? <span className={styles.stepError}>{step.errorMessage}</span> : null}
                     </li>
                   ))}

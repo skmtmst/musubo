@@ -80,6 +80,7 @@ export default function ScenarioDetailV8({
   const [editForm, setEditForm] = useState({ name: '', description: '', triggerType: 'friend_add' as ScenarioTriggerType, isActive: true, allowConcurrent: true, folderId: '' })
   const [folders, setFolders] = useState<Folder[]>([])
   const [folderState, setFolderState] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [folderRetry, setFolderRetry] = useState(0)
   const { selectedAccountId, accounts } = useAccount()
 
   /*
@@ -133,7 +134,7 @@ export default function ScenarioDetailV8({
     void api.folders.list('scenario', folderAccountId ?? undefined)
       .then((res) => {
         if (cancelled) return
-        if (res.success) {
+        if (res.success && Array.isArray(res.data)) {
           setFolders(res.data)
           setFolderState('ready')
         } else {
@@ -146,7 +147,7 @@ export default function ScenarioDetailV8({
     return () => {
       cancelled = true
     }
-  }, [folderAccountId])
+  }, [folderAccountId, folderRetry])
 
   /*
    * 保存済みのフォルダが、このアカウントの候補に無いか（SCENARIO-20）。
@@ -154,7 +155,7 @@ export default function ScenarioDetailV8({
    * 候補に無い保存値は、理由を示したうえで値そのものは保持する。
    */
   const editFolderMissing = Boolean(
-    editForm.folderId && !folders.some((f) => f.id === editForm.folderId),
+    folderState === 'ready' && editForm.folderId && !folders.some((f) => f.id === editForm.folderId),
   )
   const scenarioFolderName = !scenario?.folderId
     ? '未分類'
@@ -343,9 +344,16 @@ const { saveErrors: copySaveErrors, handleDuplicate, handleDeleteScenario, handl
     setStopOpen: closeStopConfirmation, setDuplicateName, setDuplicateOpen,
     setEditForm,
   })
-  const { leaveTarget, confirmLeave, cancelLeave } = useUnsavedGuard({ dirty: editDirty, busy: saving })
+  const stepFormOpen = showStepForm || editingStepId !== null
+  const stepFormValue = { stepForm, kindState }
+  const stepFormDirty = Boolean(
+    stepFormOpen
+    && stepFormBaseline?.nonce === stepFormNonce
+    && JSON.stringify(stepFormValue) !== JSON.stringify(stepFormBaseline.value),
+  )
+  const { leaveTarget, confirmLeave, cancelLeave, guarded } = useUnsavedGuard({ dirty: editDirty || stepFormDirty, busy: saving || stepSaving })
 
-  /** 追従バーの「キャンセル」。未保存があれば戻し、なければ一覧へ。 */
+  /** 下の帯の「キャンセル」。未保存があれば戻し、なければ一覧へ。 */
   const handleCancel = () => {
     if (scenario && editDirty) {
       setEditForm({
@@ -358,17 +366,15 @@ const { saveErrors: copySaveErrors, handleDuplicate, handleDeleteScenario, handl
       })
       return
     }
-    router.push('/scenarios')
+    guarded(() => router.push('/scenarios'))
   }
 
   const stepFormPreview = previewOffsets(deliveryMode, stepForm.schedule)
 
   /*
    * 通の保存は配信の行へ直に入る（下書きの口が無い）。書きかけの通はこのブラウザに
-   * だけ残し、同じ通を開き直したときに「前の入力を戻す」を出す。キャンセルで捨てる。
+   * だけ残し、同じ通を再度開いたときに「前の入力を戻す」を出す。キャンセルで捨てる。
    */
-  const stepFormOpen = showStepForm || editingStepId !== null
-  const stepFormValue = { stepForm, kindState }
   useEffect(() => {
     if (!stepFormOpen) {
       if (stepFormBaseline !== null) setStepFormBaseline(null)
@@ -611,7 +617,7 @@ const { saveErrors: copySaveErrors, handleDuplicate, handleDeleteScenario, handl
                 className={styles.iconButton}
                 onClick={openRenameDialog}
                 title="名前・説明・置き場を変える"
-                aria-label="名前・説明・置き場を変える"
+                aria-label="名前・説明・置き場を変更する"
               >
                 <Pencil aria-hidden />
               </button>
@@ -799,6 +805,7 @@ const { saveErrors: copySaveErrors, handleDuplicate, handleDeleteScenario, handl
         handleSaveScenario={handleSaveScenario}
         editForm={editForm}
         folderState={folderState}
+        onReloadFolders={() => setFolderRetry((value) => value + 1)}
         folders={folders}
         canEdit={canEdit}
         setFolders={setFolders}

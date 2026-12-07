@@ -51,9 +51,9 @@ export function emergencySafetyTransition(event: EmergencySafetyEvent): {
     message: { tone: 'warning', text: '別の管理者が先に変更しました。最新の状態を読み直してから、もう一度確認してください。' },
   }
   /*
-   * N-453: 403は「押した本人に権限が無い」。本人確認の窓を開けたままだと、
-   * 理由と次の行動が窓の裏へ回って見えず、同じ要求をもう一度送れてしまう。
-   * 窓と入力と要求鍵を閉じて、理由を前面に出し、送り直せなくする。
+   * 403は押した本人に権限が無い状態。本人確認ダイアログを開いたままだと、
+   * 理由と次の行動が覆いの裏へ回って見えず同じ要求を再送できてしまうため、
+   * ダイアログと入力・要求鍵を閉じて理由を前面に出す。
    */
   if (event === 'forbidden') return {
     clearPreview: false,
@@ -63,9 +63,9 @@ export function emergencySafetyTransition(event: EmergencySafetyEvent): {
     message: null,
   }
   /*
-   * N-453(3回目の差し戻し): 403・409(版競合)以外の失敗(400/429/5xx等)は
-   * 本人確認の窓が `fixed inset-0` の覆いつきで開いたままだと、帯(理由)が
-   * 覆いの裏へ回って運用者から見えない。403と同じく窓を閉じて理由を前面へ出す。
+   * 403・409(版競合)以外の失敗(400/429/5xx等)でも、本人確認ダイアログが
+   * `fixed inset-0` の覆いつきで開いたままだと帯(理由)が覆いの裏へ回って
+   * 運用者から見えない。403と同じく閉じて理由を前面へ出す。
    */
   if (event === 'operation-failed') return {
     clearPreview: false,

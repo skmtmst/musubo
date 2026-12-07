@@ -1,5 +1,7 @@
 'use client'
 
+import { notifySaved } from '@/components/shared/toast'
+
 import { scrollMotion } from '@/components/shared/overlay-utils'
 import { useFeatureAccess } from '@/lib/use-feature-access';
 import { createPageReturnHref } from '@/components/shared/create-page';
@@ -181,7 +183,7 @@ export default function NewCommonVarV8() {
   const [error, setError] = useState('')
   const [valueFieldError, setValueFieldError] = useState('')
   const [fallbackFieldError, setFallbackFieldError] = useState('')
-  /* 名前・差し込み名は欄から離れたとき（blur）に確かめ、直したらその場で消す。 */
+  /* 名称・差し込みキーは欄から離れたとき（blur）に検証し、修正入力したらその場でエラーを解除する。 */
   const [nameFieldError, setNameFieldError] = useState('')
   const [keyFieldError, setKeyFieldError] = useState('')
   const [periodFieldError, setPeriodFieldError] = useState('')
@@ -365,6 +367,7 @@ export default function NewCommonVarV8() {
         }
         return
       }
+      notifySaved(asDraft ? '共通情報の下書きを保存しました。' : '共通情報を作成しました。')
       router.push(createPageReturnHref('/contents/vars', res.data.id))
     } catch (e) {
       const fieldFailure = saveErrors.capture(e);

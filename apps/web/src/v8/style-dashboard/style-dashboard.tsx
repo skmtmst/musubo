@@ -1,9 +1,10 @@
 'use client'
-import { FirstStepsCard, FirstStepsFeedback, useFirstSteps, FirstRunDoneDialog, FirstRunPopup, FirstRunWelcome, useFirstRunPopup } from '@/v8/dashboard/public/first-steps/index'
+import { FirstStepsCard, FirstStepsFeedback, shouldKeepFirstStepsVisible, useFirstSteps, FirstRunDoneDialog, FirstRunPopup, useFirstRunPopup } from '@/v8/dashboard/public/first-steps/index'
 import { canManageRole } from '@/lib/staff-role'
 import { ReservationFormRepairNotices, setupSummary } from '@/v8/onboarding/public/setup-card/index'
 import { useStyleSetup } from '@/v8/onboarding/public/use-style-setup/index'
 import { useSetupWizard } from '@/v8/onboarding/public/setup-wizard/index'
+import { StyleChangeInline } from '@/v8/onboarding/public/style-entry/index'
 import { FriendAddLink } from '@/v8/dashboard/public/friend-add/index'
 import CalendarPeriod from '@/components/shared/calendar-period'
 import { formatYen } from '@line-crm/shared';
@@ -33,7 +34,7 @@ import SegmentedControl from '@/components/shared/segmented'
 import { Tabs } from '@/components/shared/tabs'
 import TestModeNote from '@/components/shared/test-mode-note'
 import { notifyToast } from '@/components/shared/toast'
-import { DashboardPage } from '@/components/templates/dashboard-page'
+import { DashboardPage, DashboardTop, DashboardSubtitle } from '@/components/templates/dashboard-page'
 import { styleApi } from '@/lib/api/helpers/styles'
 import { formatDate, formatNumber } from '@/lib/format'
 import { restaurantTestApi } from '@/lib/restaurant-test-api'
@@ -50,7 +51,7 @@ import { ANALYTICS_DAYS,COMPARE } from './dashboard-options'
 import { jstToday,shiftDate } from './date-range'
 import { LessonRoster } from './lesson-roster'
 import type { IndustryStyle,StyleAlertAction,StyleKpi,StyleRow } from './model'
-import { SideCard } from './parts'
+import { TodayCheck } from './today-check'
 import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import { ClosureDialog,ViewDrawer } from './settings-panels'
 import { StaffBoard } from './staff-board'
@@ -112,11 +113,9 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
   const wizard = useSetupWizard(accountId || null, setup.data?.state, role, setup.reload)
   const { qrRequested } = wizard
   const start = useFirstSteps(accountId || null, role, { style, qrOpen: qrRequested })
-  const lineConnected = start.summary?.steps.some(step => step.key === 'accounts' && step.done)
-  const restaurantWelcome = style === 'restaurant' && !qrRequested && lineConnected ? start.guide.welcome : undefined
   /* 初回ポップアップ（枠 02 ＝ PC / 枠 02b ＝ スマホ下部固定）と、上の帯の「開店準備 N/9」の札。 */
   const firstRunPopup = useFirstRunPopup({
-    accountId: accountId || null, canManage: canManageRole(role), summary: start.summary, guidePhase: start.guide.phase,
+    accountId: accountId || null, canManage: canManageRole(role), summary: start.summary, guidePhase: wizard.dialog || start.guide.loading ? 'loading' : start.guide.phase,
   })
   const emptyBookingState = today ? bookingEmptyState(style, today) : null
   const hasEmptyBookingAction = tab === 'main' && range === 'today' && today && !search && (emptyBookingState === 'no-bookings' || emptyBookingState === 'no-classes')
@@ -124,14 +123,14 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
   const viewErrors = useSaveFormErrors()
   const restaurantStoreReady = Boolean(accountId && !store.loading && !store.error && store.tableDefinition?.accountId === accountId && store.tableDefinition.snapshot === store.snapshot && store.store && store.snapshot?.stores.includes(store.store))
   const cancelStoreId = cancelRow?.booking?.storeId ?? store.today?.find(row => row.id === cancelRow?.reservationId)?.store_id
-  const storeLock = restaurantStoreReady ? undefined : !store.loading || store.error ? '店舗情報を確認できません。読み直してからお試しください。' : '店舗情報を読み込んでいます。確認が終わるまでお待ちください。'
+  const storeLock = restaurantStoreReady ? undefined : !store.loading || store.error ? '店舗情報を確認できません。店舗の選択を確認するか、読み直してください。' : '店舗情報を読み込んでいます。確認が終わるまでお待ちください。'
   const reservationLock = cfg.walkIn ? storeLock ?? (!today ? failed ? '予約情報を確認できません。読み直してからお試しください。' : '予約情報を読み込んでいます。確認が終わるまでお待ちください。' : undefined) : undefined
   const headActions = (
     <>
       {cfg.walkIn ? <Button disabled={role === null} lockedReason={writeLock || storeLock} onClick={() => { if (canWrite && restaurantStoreReady) setWalkInOpen(true) }}><UserPlus size={16} aria-hidden="true" />{restaurantWalkIn}</Button> : null}
       <Button lockedReason={writeLock} {...(canWrite ? { href: '/broadcasts' } : { disabled: role === null })}><MessageCircle size={16} aria-hidden="true" />LINE を送る</Button>
       <Button disabled={role === null} lockedReason={writeLock} onClick={() => { if (canWrite) setClosureOpen(true) }}><CalendarX2 size={16} aria-hidden="true" />休みを入れる</Button>
-      <Button disabled={role === null} lockedReason={writeLock} onClick={() => { if (canWrite) setViewOpen(true) }}><SlidersHorizontal size={16} aria-hidden="true" />表示を変える</Button>
+      <Button disabled={role === null} lockedReason={writeLock} onClick={() => { if (canWrite) setViewOpen(true) }}><SlidersHorizontal size={16} aria-hidden="true" />表示を変更する</Button>
       {cfg.walkIn || (today && !hasEmptyBookingAction) ? <Button variant="primary" disabled={role === null} lockedReason={writeLock || reservationLock} onClick={() => { if (canWrite && (!cfg.walkIn || (restaurantStoreReady && today))) addNew() }}><Plus size={16} aria-hidden="true" />{cfg.primary}</Button> : null}
     </>
   )
@@ -170,7 +169,10 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
     <SegmentedControl aria-label="表示" appearance="track" size="small" fit="content" value={view} onChange={(v: DashboardView) => setParam({ view: v === cfg.defaultView ? null : v })} options={cfg.views} />
   ) : null
 
-  const side = (today?.side ?? []).map((card) => <SideCard key={card.id} card={card} canWrite={canWrite} onAction={(card) => (card.id === 'pay' ? openPayment() : ['care', 'waitlist', 'rebook'].includes(card.id) ? preparing.open(card.title) : router.push('/broadcasts'))}>{card.id === 'pay' && testMode ? <TestModeNote /> : null}</SideCard>)
+  /* 右の列は「今日の確認」1枚。項目ごとに開け閉めし、開き方は本人・アカウント・スタイルごとに覚える。書く操作は書ける人だけ（今までの右の列と同じ）。 */
+  const sideCards = today?.side ?? []
+  const side = sideCards.length ? <TodayCheck cards={sideCards} accountId={accountId || null} style={style} canWrite={canWrite} extra={{ pay: testMode ? <TestModeNote /> : null }}
+    onAction={(card) => (card.id === 'pay' ? openPayment() : ['care', 'waitlist', 'rebook'].includes(card.id) ? preparing.open(card.title) : router.push('/broadcasts'))} /> : null
 
   const shownRoster = style === 'lesson' && (rosterId === undefined ? view !== 'calendar' : rosterId !== null && roster?.rowId === rosterId) ? roster : null
   let body: ReactNode
@@ -180,21 +182,22 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
     body = <StyleAnalyticsView data={analytics} error={analyticsFailed} onTab={(t) => setParam({ sub: t })} onRetry={() => void loadAnalytics()} onRowOpen={() => router.push(cfg.links.bookings)} />
   } else if (style === 'consult' && tab === 'bookings') {
     // 結果待ち（OJ4Vu）：実施した面談のうち、結果をまだ付けていない物。押すと結果を付ける窓。
+    // 右の列は1枚目と同じ開閉（狭い板ではタブの段の［今日の確認を見る］で開く）。
     body = (
-      <DetailColumns variant="style-dashboard" asideLabel="今日の動き" expanded={false} onExpandedChange={() => {}} showToggle={false} aside={side.length ? side : null}>
+      <DetailColumns variant="style-dashboard" asideLabel="今日の動き" expanded={asideOpen} onExpandedChange={setAsideOpen} showToggle={false} aside={side}>
           <TodayList style={style} rows={resultRows} note={`${formatNumber(resultRows.length)}件中 1〜${formatNumber(resultRows.length)}件・結果を付けると、分析の成約率に入ります`} canWrite={canWrite} busyId={busy} menuFor={menuFor}
             onVisit={(r) => void markVisit(r)} onUndo={() => {}} onResult={(r) => setResultRow(r)}
             empty={<ListState kind="empty" title="結果待ちの面談はありません" description="実施した面談に結果を付けると、ここから消えます。" />} />
       </DetailColumns>
     )
   } else if (tab !== 'main') {
-    body = <ListState kind="empty" title={`${cfg.tabs[tab]}は今の画面で見られます`} action={<Button href={tab === 'bookings' ? cfg.links.bookings : cfg.links.people}>{`${cfg.tabs[tab]}を開く`}</Button>} />
+    body = <ListState kind="empty" title={`${cfg.tabs[tab]}の一覧は専用の画面にあります`} description={`確認と操作は［${cfg.tabs[tab]}を開く］から行えます。`} action={<Button href={tab === 'bookings' ? cfg.links.bookings : cfg.links.people}>{`${cfg.tabs[tab]}を開く`}</Button>} />
   } else {
     const rows = today.rows.filter((r) => !search || r.name.includes(search) || (r.sub ?? '').includes(search) || (r.course ?? '').includes(search))
     const emptyBookings = hasEmptyBookingAction ? <EmptyBookings style={style} day={date === jstToday() ? '今日' : 'この日'} today={today} canWrite={canWrite} role={role} onBook={() => addNew()} onCreateClass={() => router.push('/events/new')} /> : null
     const filteredEmpty = <ListState kind="empty" emptyPreset="filtered" action={<Button onClick={() => setSearch('')}>検索を外す</Button>} />
     let main: ReactNode
-    let aside: ReactNode = side.length ? side : null
+    let aside: ReactNode = side
     if (view === 'calendar') {
       if (range === 'month' && today.month) {
         main = <MonthCalendar month={today.month} onMove={(s) => setDate(s === 0 ? jstToday() : shiftDate(date, 'month', s))} onDay={(d) => setDate(d)} />
@@ -229,15 +232,18 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
     )
   }
   /* 追加決まり1: 右の列の開閉はタブの段の右端へ。タブの下に1つだけの段を作らない。 */
-  const asideLabel = asideOpen ? '右の列を畳む' : roster ? '名簿を見る' : '新着・お支払いを見る'
+  const monthDayList = tab === 'main' && view === 'calendar' && range === 'month' && !!today?.month && !shownRoster
+  const asideLabel = asideOpen ? '右の列を畳む' : roster ? '名簿を見る' : monthDayList ? '選んだ日の予約を見る' : '今日の確認を見る'
   const mainAside = tab === 'main' && !!today && (shownRoster ? true : view === 'calendar'
-    ? (range === 'month' && !!today.month) || (!today.week && side.length > 0)
-    : side.length > 0)
+    ? (range === 'month' && !!today.month) || (!today.week && sideCards.length > 0)
+    : sideCards.length > 0)
+  const resultAside = style === 'consult' && tab === 'bookings' && !!today && sideCards.length > 0
+  const asideToggle = mainAside || resultAside
   /* タブの段の右端の操作。狭い幅ではタブの下へ折り返す（タブに重ねない）。 */
-  const tabRowActions = viewSwitch || mainAside ? (
+  const tabRowActions = viewSwitch || asideToggle ? (
     <div className={styles.tabRowActions}>
       {viewSwitch}
-      {mainAside ? <span className={styles.tabAsideToggle}><Button size="compact" aria-expanded={asideOpen} onClick={() => setAsideOpen(!asideOpen)}>{asideLabel}</Button></span> : null}
+      {asideToggle ? <span className={styles.tabAsideToggle}><Button size="compact" aria-expanded={asideOpen} onClick={() => setAsideOpen(!asideOpen)}>{asideLabel}</Button></span> : null}
     </div>
   ) : null
 
@@ -245,22 +251,25 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
 
   return (
     <KpiValueMotionProvider scope={accountId ? JSON.stringify([accountId, style, date, range, days, staff, compare, tab, subTab, view]) : null}>
-    <DashboardPage boardId={`style-${style}`} initialContent={{ scope: JSON.stringify([accountId, style]), pending: start.status === 'loading' || setup.status === 'loading' || (!today && !failed) }} title={cfg.title} help={cfg.help} subtitle={subtitle} actions={headActions}>
-      <div className={styles.head}>{filters}</div>
+    <DashboardPage boardId={`style-${style}`} initialContent={{ scope: JSON.stringify([accountId, style]), pending: start.status === 'loading' || setup.status === 'loading' || (!today && !failed) }} title={cfg.title} help={cfg.help} actions={headActions}>
       <div className={styles.inset}>
+        <DashboardTop intro={<>
         {absence.notice}
         {absence.dialog}
         {!canWrite && role !== null ? <ReadOnlyNotice /> : null}
+        {style === 'restaurant' && store.error ? <Notice tone="warn" action={<>{canWrite ? <Button href="/settings/booking-media">店舗の選択を確認する</Button> : null}<Button onClick={() => void store.reload()}>店舗情報を読み直す</Button></>}>{canWrite ? '店舗情報を確認できませんでした。店舗の選択を確認するか、読み直してください。' : '店舗情報を確認できませんでした。読み直しても解決しない場合は管理者にお問い合わせください。'}</Notice> : null}
         {/* 未設定のボタンの警告の帯は出さない（承認済み Pen「はじめにやること08d_v04」でこの帯を削除）。 */}
         <ReservationFormRepairNotices notices={start.progress?.notices} role={role}/>
-        {role !== null && (start.summary || start.error || setupRest || setup.error || !canManageRole(role)) ? <FirstStepsCard onRetry={start.reload} summary={start.summary} folded={start.folded} onToggle={start.toggle} readOnly={role === 'viewer'} guide={start.guide}
+        {role !== null && (start.summary || start.error || setupRest || setup.error || !canManageRole(role)) ? <FirstStepsCard styleEntry={<StyleChangeInline state={setup.data?.state} error={setup.error} onRetry={setup.reload} />} onRetry={start.reload} summary={start.summary} keepVisible={shouldKeepFirstStepsVisible(start, setup)} folded={start.folded} onToggle={start.toggle} readOnly={role === 'viewer'} role={role} guide={start.guide} firstMessageInline={style === 'restaurant'}
           onRecheck={start.watchExpired ? start.rewatch : undefined}
           feedback={<>{start.error ? <FirstStepsFeedback error={start.error} onRetry={start.reload} /> : null}
             {setup.error && canManageRole(role) ? <ListState kind="error" title="使い方の設定を確認できませんでした" error={setup.error} onRetry={setup.reload} /> : null}</>} /> : null}
         {metricSelectionFallback ? <Notice tone="info" action={<Button onClick={reloadPresentation}>表示設定を読み直す</Button>}>保存した表示設定を確認できないため、業種の初期表示にしています。</Notice> : null}
+        </>} controls={<div className={styles.head}>{subtitle ? <DashboardSubtitle>{subtitle}</DashboardSubtitle> : null}{filters}</div>}>
         {today && today.kpis.length === 0 ? null : <KpiBand layout="link-row" maxColumns={5} data-style-dashboard={style}>
           {(today?.kpis ?? []).map((kpi) => <Kpi key={kpi.id} kpi={kpi} onPreparing={openPayment} />)}
         </KpiBand>}
+        </DashboardTop>
         {alert ? (
           <Notice tone="warn" role="status" heading={alert.title} className={styles.alert}
             action={alert.actions.some((a) => canWrite || a.icon === 'external') ? <div className={styles.alertActions}>{alert.actions.filter((a) => canWrite || a.icon === 'external').map((a) => (
@@ -303,13 +312,13 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
         }}
         mediaNote={style === 'restaurant' ? '他の予約サイトの同じ時間の枠は、それぞれの管理画面で閉じてください。' : null} />
       {/* 「開店準備を始めましょう」（承認済み Pen 枠 02 / 02b）。 */}
-      {firstRunPopup.open && restaurantWelcome === 'pending' && start.guide.acknowledgeWelcome
-        ? <FirstRunWelcome onDone={start.guide.acknowledgeWelcome} /> : null}
-      {firstRunPopup.open && start.summary && restaurantWelcome !== 'pending' && restaurantWelcome !== 'loading' ? (
+      {firstRunPopup.open && start.summary ? (
         <FirstRunPopup
           summary={start.summary}
+          style={style}
           onStartGuide={() => { firstRunPopup.close(); start.guide.start() }}
           onClose={firstRunPopup.close}
+          styleEntry={<StyleChangeInline state={setup.data?.state} error={setup.error} onRetry={setup.reload} />}
         />
       ) : null}
       {start.arrived && style !== 'restaurant' && accountId && canManageRole(role) ? <FirstRunDoneDialog accountId={accountId} style={style} minutes={start.firstRun?.minutes ?? null} steps={start.steps} progress={start.progress} onClose={start.dismissArrived} /> : null}
@@ -323,13 +332,13 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
       ) : null}
       {refundRow ? (
         <Dialog open title="返金について" description={`${withHonorific(refundRow.name, 'さま')}・${refundRow.time}`} onCancel={() => setRefundRow(null)}>
-          <p>この画面から返金はできません。</p>
+          <p className="text-body">この画面から返金はできません。</p>
         </Dialog>
       ) : null}
       {classRow ? (
         <Dialog open title="休講について" description={`${classRow.name}・${classRow.time}${classRow.endTime ?? ''}・${classRow.sub ?? ''}`} onCancel={() => setClassRow(null)}>
-          <p>この画面から休講にはできません。</p>
-          <p>予約の変更や返金、LINE での連絡は行われません。</p>
+          <p className="text-body">この画面から休講にはできません。</p>
+          <p className="text-body">予約の変更や返金、LINE での連絡は行われません。</p>
         </Dialog>
       ) : null}
       {resultRow ? <ResultDialog row={resultRow} busy={busy === 'result'} onClose={() => setResultRow(null)} onSave={(outcome) => void saveResult(resultRow, outcome)} /> : null}

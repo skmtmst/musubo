@@ -364,7 +364,9 @@ describe('UID移行の本実行（FRIEND-33）', () => {
     const entry = buttonByText('本移行を実行')
     expect(entry.disabled).toBe(true)
     expect(entry.hasAttribute('data-permission-locked')).toBe(false)
-    expect(document.body.textContent).toContain('別のownerが実行してください')
+    expect(entry.getAttribute('aria-description')).toContain('別のownerが実行してください')
+    expect(entry.title).toContain('別のownerが実行してください')
+    expect(document.querySelector('[data-shared-part="sticky-bar"] [role="status"]')).toBeNull()
     fireEvent.click(entry)
     await flush()
     expect(document.body.querySelector('[role="dialog"], [role="alertdialog"]')).toBeNull()
@@ -808,7 +810,7 @@ it.each(['legacy', 'v8'])('移行先を未選択で開き、候補の状態とID
   expect(text).toContain('現役 · ID: active-id')
   expect(text.indexOf('現役 · ID: active-id')).toBeLessThan(text.indexOf('保管済み · ID: archive-id'))
   expect(within(dialog).queryByRole('radio', { name: '移行先アカウントを選択' })).toBeNull()
-  const choose = within(dialog).getByRole('button', { name: '選ぶ', exact: true }) as HTMLButtonElement
+  const choose = within(dialog).getByRole('button', { name: '選択する', exact: true }) as HTMLButtonElement
   expect(choose.disabled).toBe(true)
   const candidates = within(dialog).getAllByRole('radio')
   expect(candidates).toHaveLength(2)

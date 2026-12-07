@@ -14,6 +14,7 @@ import type {
   ScenarioTriggerItem,
 } from '../types/scenarios'
 import { fetchApi } from '../transport/request'
+import { ApiError } from '../transport/errors'
 import type {
   ApiResponse,
   QuestionAnswerRecovery,
@@ -421,7 +422,15 @@ export const scenariosMethods = {
       ),
   },
   scenarioDrafts: {
-    get: (accountId:string,key:string) => fetchApi<ApiResponse<import('@line-crm/shared').ScenarioDraft>>(`/api/scenario-drafts/${encodeURIComponent(key)}?${new URLSearchParams({lineAccountId:accountId})}`),
+    get: async (accountId: string, key: string) => {
+      const response = await fetchApi<ApiResponse<import('@line-crm/shared').ScenarioDraft | null>>(
+        `/api/scenario-drafts/${encodeURIComponent(key)}?${new URLSearchParams({ lineAccountId: accountId, allowMissing: '1' })}`,
+      )
+      // 未保存はHTTPの失敗にせず、既存の下書きなし判定へ渡す。
+      // 復元・競合後の再作成も同じ判定を使うため、呼び出し側の契約を保つ。
+      if (response.success && response.data === null) throw new ApiError(404, 'not_found', 'not_found')
+      return response as ApiResponse<import('@line-crm/shared').ScenarioDraft>
+    },
     save: (accountId:string,key:string,body:import('@line-crm/shared').ScenarioDraftInput) => fetchApi<ApiResponse<import('@line-crm/shared').ScenarioDraft>>(`/api/scenario-drafts/${encodeURIComponent(key)}?${new URLSearchParams({lineAccountId:accountId})}`,{method:'PUT',body:JSON.stringify(body)}),
     delete: (accountId:string,key:string,expectedVersion:string) => fetchApi<ApiResponse<unknown>>(`/api/scenario-drafts/${encodeURIComponent(key)}?${new URLSearchParams({lineAccountId:accountId})}`,{method:'DELETE',body:JSON.stringify({expectedVersion})}),
   },

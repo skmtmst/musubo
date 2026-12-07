@@ -32,7 +32,7 @@ import { completeReorder } from '@/lib/complete-reorder';
 import { useAccount } from '@/contexts/account-context';
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome';
 import { ROLE_LABELS } from '@/lib/hq-members';
-import { describeApiFailure, isForbidden } from '@/components/shared/api-error-message';
+import { describeApiFailure, isForbidden, isForbiddenOrRateLimited } from '@/components/shared/api-error-message';
 import { NoPermissionBoard } from '@/v8/no-permission/index'
 import { useNarrowViewport } from '@/lib/use-narrow-viewport';
 import { formatNumber } from '@/lib/format';
@@ -87,9 +87,8 @@ import ListState from '@/components/shared/list-state'
  * ★V8 シナリオ配信の一覧（Pencil「★V8 画面の地図」のシナリオ配信の行：
  * 一覧 ・狭い板 ・閲覧のみ ・複製の窓 、状態の板は ）。
  *
- * 2026-10-06 オーナー決定で src/v8 に一から書いた。データの口・保存・権限・
- * 失敗時の扱いは今までの一覧（app/scenarios/list-v8.tsx）と同じ。違いは見せ方だけ——
- * 型（ListPage）の枠に、数の帯・フォルダの列・案内の帯・道具の段・表を渡す。
+ * データの口・保存・権限・失敗時の扱いは旧一覧（app/scenarios/list-v8.tsx）と同じ判定のため、
+ * 変えるときは両方を同じに変える。型（ListPage）の枠に、数の帯・フォルダの列・案内の帯・道具の段・表を渡す。
  * 「シナリオを作る」は左のフォルダの列の上、行の右端は「…」（複製・配信結果・削除）、
  * 行の左の □ を選ぶと表の下にまとめての帯（止める・再開・フォルダへ移す）。
  */
@@ -601,6 +600,7 @@ export default function ScenariosListV8() {
   const [stopError, setStopError] = useState('')
   useEffect(() => { setStopError('') }, [pendingStop])
   const openConfirmedStop = async (ids: string[], rows: ScenarioRow[]) => {
+    if (stopLoading) return
     const ticket = {}; stopWindow.current = ticket; stopWindowScope.current = renderedScope
     confirmedStops.current = null; setStopPeople(null); setStopLoading(true); setStopError('')
     setStopAccountTargets(scenarioAccountTargets(ids, rows)); setPendingStop(ids)
@@ -1053,9 +1053,9 @@ export default function ScenariosListV8() {
       </div>
     ) : scenarioList.error ? (
       /* 板 「読み込めなかった」。数の帯は「—」のまま。 */
-      <ListState kind="error" title="シナリオを読み込めませんでした" description="作ったシナリオは消えていません。通信を確かめて、もう一度試してください。" data-design-node="BxGhV" action={<><Button type="button" onClick={() => void loadScenarios()}>もう一度読み込む</Button></>} />
+      <ListState kind="error" error={scenarioList.error} title="シナリオを読み込めませんでした" description={isForbiddenOrRateLimited(scenarioList.error) ? undefined : '作ったシナリオは消えていません。通信を確かめて、もう一度試してください。'} data-design-node="BxGhV" onRetry={() => scenarioList.retryAndWait()} />
     ) : scenarios.length === 0 ? (
-      /* 修正案 D-2（2026-10-07 採用）：空の一覧は次の一歩へ導く。 */
+      /* 空の一覧は次の一歩へ導く案内を出す。 */
       <EmptyList
         data-design-node="BxGhV"
         icon={<ListVideo aria-hidden="true" />}
@@ -1220,7 +1220,7 @@ export default function ScenariosListV8() {
               disabled={!publishAccess.allowed || !scenarioList.loaded || stoppableIds.length === 0}
               lockedReason={publishAccess.reason}
               disabledReason={publishAccess.allowed && stoppableIds.length === 0 ? '有効のシナリオが選ばれていません' : undefined}
-              onClick={() => { if (requireWrite('publish')) void openConfirmedStop(stoppableIds, [...scenarios, ...selectionRows]) }}
+              onClick={() => { if (requireWrite('publish')) return openConfirmedStop(stoppableIds, [...scenarios, ...selectionRows]) }}
             >
               <Square size={16} aria-hidden="true" />
               止める
@@ -1348,7 +1348,7 @@ export default function ScenariosListV8() {
     return (
       <SaveErrorScope errors={saveErrors}><NoPermissionBoard
         featureName="シナリオ配信"
-        roleLabel={staffRole && staffRole in ROLE_LABELS ? ROLE_LABELS[staffRole as keyof typeof ROLE_LABELS] : null}
+        roleLabel={staffRole && Object.prototype.hasOwnProperty.call(ROLE_LABELS, staffRole) ? ROLE_LABELS[staffRole as keyof typeof ROLE_LABELS] : null}
         capabilitiesHref="/staff"
       /></SaveErrorScope>
     )
@@ -1480,7 +1480,7 @@ menuItems: [...(rowMenuItems(panelRow).filter(item => item.id !== 'results').map
         <></>
       </>}
       folders={<>
-        <ConfirmDialog open={pendingStop !== null && stopWindowScope.current === renderedScope} title="選んだシナリオを停止しますか？" description="これから送る予定のシナリオ配信が止まります。" confirmLabel="停止する" confirmDisabled={!publishAccess.allowed || !scenarioList.loaded || stopLoading || stopPeople === null} confirmLockedReason={publishAccess.reason} onCancel={() => { stopWindow.current = {}; setPendingStop(null) }} busy={stopBusy} error={stopError || undefined} onSuccess={() => { stopWindow.current = {}; setPendingStop(null) }} onConfirm={() => runConfirmedStop()} ><OperationTargetSummary accounts={stopAccountTargets.accounts} allAccounts={stopAccountTargets.allAccounts} /><p>{stopLoading ? '対象を確認しています。' : stopPeople === null ? '対象を確認できません。' : `配信中・配信処理中の購読 ${formatNumber(stopPeople)} 件`}</p></ConfirmDialog>
+        <ConfirmDialog open={pendingStop !== null && stopWindowScope.current === renderedScope} title="選んだシナリオを停止しますか？" description="これから送る予定のシナリオ配信が止まります。" confirmLabel="停止する" confirmDisabled={!publishAccess.allowed || !scenarioList.loaded || stopLoading || stopPeople === null} confirmLockedReason={publishAccess.reason} onCancel={() => { stopWindow.current = {}; setPendingStop(null) }} busy={stopBusy} error={stopError || undefined} onSuccess={() => { stopWindow.current = {}; setPendingStop(null) }} onConfirm={() => runConfirmedStop()} ><OperationTargetSummary accounts={stopAccountTargets.accounts} allAccounts={stopAccountTargets.allAccounts} /><p className="text-body">{stopLoading ? '対象を確認しています。' : stopPeople === null ? '対象を確認できません。' : `配信中・配信処理中の購読 ${formatNumber(stopPeople)} 件`}</p></ConfirmDialog>
         {folderPanel}
       </>}
       collapsedFolders={<>{createButton(false)}{folderSelect}</>}

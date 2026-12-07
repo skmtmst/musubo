@@ -1,10 +1,11 @@
 'use client'
+import { knownValue } from '@/lib/known-value'
 
 /*
  * ★V8 デリバリー受注・注文一覧（板 `kDQHr`）。
  *
  * 画面は受け取った数と状態を出すだけにする。送信・状態の進みは親（delivery.tsx）が持つ。
- * 急ぎ度の判定はWorker側だけで行い、ここには結果と理由の文しか来ない（仕組みの名前は出さない）。
+ * 急ぎ度の判定はWorker側だけで行い、ここには結果と理由の文しか来ない（内部の仕組みの名称は出さない）。
  */
 
 import { Banknote, Clock, History, ShoppingBag, Timer, Zap, type LucideIcon } from 'lucide-react'
@@ -107,9 +108,9 @@ const URGENCY_ICONS: Record<DeliveryUrgency, LucideIcon | null> = {
  * 読み違えない名前にしている。
  */
 export function UrgencyMark({ urgency }: { urgency: DeliveryUrgency }) {
-  const Icon = URGENCY_ICONS[urgency]
+  const Icon = knownValue<LucideIcon | null>(URGENCY_ICONS, urgency, null)
   return (
-    <StatusBadge tone={URGENCY_TONES[urgency]} size="delivery" dot={false}>
+    <StatusBadge tone={knownValue(URGENCY_TONES, urgency, 'neutral')} size="delivery" dot={false}>
       {Icon ? <Icon size={16} aria-hidden="true" /> : null}
       {urgencyLabel(urgency)}
     </StatusBadge>
@@ -125,9 +126,14 @@ const TAB_LABELS: Record<DeliveryOrderTab, string> = {
 
 const TAB_ORDER: DeliveryOrderTab[] = ['new', 'cooking', 'handed_over', 'all']
 
+export function OrderStateTabs({ tab, onTab }: { tab: DeliveryOrderTab; onTab: (tab: DeliveryOrderTab) => void }) {
+  return <Tabs label="注文の状態" items={TAB_ORDER.map(value => ({ label: TAB_LABELS[value], current: tab === value, onClick: () => onTab(value) }))} />
+}
+
+
 /** 表の列数（選ぶ・注文番号・サービス・注文内容・金額・経過・急ぎ度・状態・操作）。 */
 const COLUMN_COUNT = 9
-/** 閲覧のみの人には「選ぶ」の列を出さないので1つ少ない（★V8 2026-10-06）。 */
+/** 閲覧のみ権限では「選ぶ」の列を出さないため1つ少ない。 */
 const COLUMN_COUNT_VIEW_ONLY = COLUMN_COUNT - 1
 
 /** 数を推測しない。取れないときは「—」にする（D021/D024）。0 は 0 のまま出す。 */
@@ -169,7 +175,9 @@ function ServiceCard({
   onResume,
   uberConnectionStatus,
   intakeDisabledReason,
+  unavailable = false,
 }: {
+  unavailable?: boolean
   state: DeliveryServiceState
   uberConnectionStatus: DeliveryConnectionStatus | null
   intakeDisabledReason?: string
@@ -178,21 +186,22 @@ function ServiceCard({
   onStop: (service: DeliveryService) => void
   onResume: (service: DeliveryService) => void
 }) {
-  const label = state.label || DELIVERY_SERVICE_LABELS[state.service]
+  const label = state.label || knownValue(DELIVERY_SERVICE_LABELS, state.service, 'サービスを確認できません')
   const preparing = state.service === 'ubereats'
-  const connectionStatus = preparing ? uberConnectionStatus : state.connectionStatus
+  const connectionStatus = unavailable ? null : preparing ? uberConnectionStatus : state.connectionStatus
   const stopped = state.intakeStatus === 'stopped'
-  const actionReason = intakeDisabledReason ?? intakeActionReason(state, stopped ? 'resume' : 'stop')
+  const actionReason = unavailable ? '読み込み中です' : intakeDisabledReason ?? intakeActionReason(state, stopped ? 'resume' : 'stop')
   /* 絵（kDQHr）の札は1行。いつまで止めているかは札の説明に入れ、行を増やさない。 */
-  const stopNote = stopped && state.stopUntil ? `${formatClock(state.stopUntil)} まで停止` : undefined
+  const stopClock = stopped && state.stopUntil ? formatClock(state.stopUntil) : DASH
+  const stopNote = stopClock !== DASH ? `${stopClock} まで停止` : undefined
   /* 数は推測しない。取れないときは「—」で、単位も出さない（D021/D024）。 */
-  const hasCount = typeof state.todayCount === 'number' && Number.isFinite(state.todayCount)
+  const hasCount = typeof state.todayCount === 'number' && Number.isFinite(state.todayCount) && state.todayCount >= 0
   return (
-    <Card appearance="outlined" layout="vertical" gap="tight" className={styles.serviceCard} aria-label={label}>
+    <Card appearance="outlined" layout="vertical" gap="tight" className={styles.serviceCard} aria-label={unavailable ? undefined : label}>
       {/* 1段目：印・名前・操作。2段目：札・数。狭い幅でも札と数が重ならないよう、2段に分ける。 */}
       <div className={styles.serviceTop}>
         <span className={styles.serviceMark} aria-hidden="true">
-          {SERVICE_MARKS[state.service]}
+          {knownValue(SERVICE_MARKS, state.service, '')}
         </span>
         <span className={styles.serviceName}>{label}</span>
         <span className={styles.spacer} />
@@ -227,12 +236,12 @@ function ServiceCard({
       </div>
       <div className={styles.serviceBottom}>
         <span className={styles.serviceBadges}>
-          <StatusBadge tone={connectionStatus ? CONNECTION_TONES[connectionStatus] : 'neutral'} size="delivery">
-            {connectionStatus ? CONNECTION_LABELS[connectionStatus] : '接続未確認'}
+          <StatusBadge tone={connectionStatus ? knownValue(CONNECTION_TONES, connectionStatus, 'neutral') : 'neutral'} size="delivery">
+            {connectionStatus ? knownValue(CONNECTION_LABELS, connectionStatus, '接続を確認できません') : '接続未確認'}
           </StatusBadge>
-          {preparing || connectionStatus === 'connected' ? <span title={preparing ? undefined : stopNote}>
-            <StatusBadge tone={preparing ? 'neutral' : INTAKE_TONES[state.intakeStatus]} size="delivery">
-              {preparing ? PREPARING_WORD : INTAKE_LABELS[state.intakeStatus]}
+          {!unavailable && (preparing || connectionStatus === 'connected') ? <span title={preparing ? undefined : stopNote}>
+            <StatusBadge tone={preparing ? 'neutral' : knownValue(INTAKE_TONES, state.intakeStatus, 'neutral')} size="delivery">
+              {preparing ? PREPARING_WORD : knownValue(INTAKE_LABELS, state.intakeStatus, '受付状態を確認できません')}
             </StatusBadge>
           </span> : null}
         </span>
@@ -282,7 +291,7 @@ function OrderRow({
 }) {
   const preparing = order.service === 'ubereats' && !uberOrderActionsEnabled
   const [menuOpen, setMenuOpen] = useState(false)
-  /* 行の右端：主な操作は1つだけボタン、残りは「…」（共通の ActionCell。オーナー決定 ）。 */
+  /* 行の右端：主な操作は1つだけボタン、残りは「…」（共通の ActionCell）。 */
   const openItem = { id: 'open', label: '詳細を見る', onSelect: () => onOpen(order.id) }
   return (
     <Tr selected={canManage && checked} data-table-layout="columns">
@@ -310,8 +319,8 @@ function OrderRow({
       </Td>
       <Td>
         {/* サービス札（kDQHr `jrPce` ほか）は点なしの丸い札。状態札とは違い点を出さない。 */}
-        <StatusBadge tone={SERVICE_TONES[order.service]} size="compact" dot={false}>
-          {order.serviceLabel || DELIVERY_SERVICE_LABELS[order.service]}
+        <StatusBadge tone={knownValue(SERVICE_TONES, order.service, 'neutral')} size="compact" dot={false}>
+          {order.serviceLabel || knownValue(DELIVERY_SERVICE_LABELS, order.service, 'サービスを確認できません')}
         </StatusBadge>
       </Td>
       <Td grow>
@@ -331,7 +340,7 @@ function OrderRow({
         </span>
       </Td>
       <Td>
-        <StatusBadge tone={STATUS_TONES[order.status]} size="delivery">
+        <StatusBadge tone={knownValue(STATUS_TONES, order.status, 'neutral')} size="delivery">
           {order.statusLabel || DASH}
         </StatusBadge>
       </Td>
@@ -436,6 +445,69 @@ export interface OrdersBoardProps {
   onPerPage: (perPage: number) => void
 }
 
+export function DeliveryOverview({ data, uberConnectionStatus, intakeDisabledReason, canManage, busyService, onStopService, onResumeService }: Pick<OrdersBoardProps, 'uberConnectionStatus' | 'intakeDisabledReason' | 'canManage' | 'busyService' | 'onStopService' | 'onResumeService'> & { data: DeliveryOrdersData | null }) {
+  const kpis = data?.kpis
+  const services = data?.services ?? (['ubereats', 'demaecan', 'rocketnow'] as DeliveryService[]).map(service => ({ service, label: DELIVERY_SERVICE_LABELS[service], connectionStatus: 'disconnected' as const, intakeStatus: 'open' as const, stopUntil: null, todayCount: Number.NaN, todayAmount: Number.NaN }))
+  return <>
+      <div className={styles.serviceRow}>
+        {services.map((state) => (
+          <ServiceCard
+            unavailable={!data}
+            key={state.service}
+            intakeDisabledReason={intakeDisabledReason}
+            state={state}
+            uberConnectionStatus={uberConnectionStatus}
+            canManage={canManage}
+            busy={busyService === state.service}
+            onStop={onStopService}
+            onResume={onResumeService}
+          />
+        ))}
+      </div>
+
+      <KpiBand>
+        <KpiCard
+          presentation="cell"
+          title="本日の注文"
+          icon={<ShoppingBag size={16} />}
+          value={kpis?.todayCount ?? null}
+          unit="件"
+          delta={deltaMark(signedCount(kpis?.todayCountDelta, '件'), 'success')}
+          detail={`受け渡し済み ${countText(kpis?.handedOverCount)}`}
+        />
+        <KpiCard
+          presentation="cell"
+          title="本日の売上"
+          icon={<Banknote size={16} />}
+          value={kpis?.todaySales ?? null}
+          unit=""
+          valueText={formatYen(kpis?.todaySales)}
+          delta={deltaMark(signedPercent(kpis?.todaySalesDeltaPercent), 'success')}
+          detail={`平均単価 ${formatYen(kpis?.averageAmount)}`}
+        />
+        <KpiCard
+          presentation="cell"
+          title="急ぎ対応"
+          icon={<Zap size={16} />}
+          value={kpis?.urgentCount ?? null}
+          unit="件"
+          delta={deltaMark((kpis?.urgentCount ?? 0) > 0 ? '要対応' : undefined, 'danger')}
+          detail="待ち時間と注文内容から自動判定"
+        />
+        <KpiCard
+          presentation="cell"
+          title="平均準備時間"
+          icon={<Timer size={16} />}
+          value={kpis?.averagePrepMinutes ?? null}
+          unit="分"
+          delta={deltaMark(signedCount(kpis?.averagePrepMinutesDelta, '分'), 'success')}
+          detail="目標 15分以内"
+        />
+      </KpiBand>
+
+  </>
+}
+
 export default function OrdersBoard({
   data,
   uberConnectionStatus,
@@ -464,12 +536,13 @@ export default function OrdersBoard({
   onPage,
   onPerPage,
 }: OrdersBoardProps) {
-  const kpis = data.kpis
   const total = data.tabCounts[data.tab]
-  const pageCount = Math.max(1, Math.ceil(data.orders.length / perPage))
-  const currentPage = Math.min(page, pageCount)
-  const firstIndex = (currentPage - 1) * perPage
-  const visible = data.orders.slice(firstIndex, firstIndex + perPage)
+  const safePerPage = Number.isFinite(perPage) && perPage >= 1 ? Math.trunc(perPage) : 20
+  const pageCount = Math.max(1, Math.ceil(data.orders.length / safePerPage))
+  const safePage = Number.isFinite(page) ? Math.trunc(page) : 1
+  const currentPage = Math.max(1, Math.min(safePage, pageCount))
+  const firstIndex = (currentPage - 1) * safePerPage
+  const visible = data.orders.slice(firstIndex, firstIndex + safePerPage)
   /*
    * 「まとめて受け付ける」は新着だけを相手にする。
    * まとめ送りの口はWorkerに無いので、親が1件ずつ順に送る（絵の操作は変えない）。
@@ -490,60 +563,7 @@ export default function OrdersBoard({
 
   return (
     <>
-      <div className={styles.serviceRow}>
-        {data.services.map((state) => (
-          <ServiceCard
-            key={state.service}
-            intakeDisabledReason={intakeDisabledReason}
-            state={state}
-            uberConnectionStatus={uberConnectionStatus}
-            canManage={canManage}
-            busy={busyService === state.service}
-            onStop={onStopService}
-            onResume={onResumeService}
-          />
-        ))}
-      </div>
-
-      <KpiBand>
-        <KpiCard
-          presentation="cell"
-          title="本日の注文"
-          icon={<ShoppingBag size={16} />}
-          value={kpis.todayCount}
-          unit="件"
-          delta={deltaMark(signedCount(kpis.todayCountDelta, '件'), 'success')}
-          detail={`受け渡し済み ${countText(kpis.handedOverCount)}`}
-        />
-        <KpiCard
-          presentation="cell"
-          title="本日の売上"
-          icon={<Banknote size={16} />}
-          value={kpis.todaySales}
-          unit=""
-          valueText={formatYen(kpis.todaySales)}
-          delta={deltaMark(signedPercent(kpis.todaySalesDeltaPercent), 'success')}
-          detail={`平均単価 ${formatYen(kpis.averageAmount)}`}
-        />
-        <KpiCard
-          presentation="cell"
-          title="急ぎ対応"
-          icon={<Zap size={16} />}
-          value={kpis.urgentCount}
-          unit="件"
-          delta={deltaMark(kpis.urgentCount > 0 ? '要対応' : undefined, 'danger')}
-          detail="待ち時間と注文内容から自動判定"
-        />
-        <KpiCard
-          presentation="cell"
-          title="平均準備時間"
-          icon={<Timer size={16} />}
-          value={kpis.averagePrepMinutes}
-          unit="分"
-          delta={deltaMark(signedCount(kpis.averagePrepMinutesDelta, '分'), 'success')}
-          detail="目標 15分以内"
-        />
-      </KpiBand>
+      <DeliveryOverview data={data} uberConnectionStatus={uberConnectionStatus} intakeDisabledReason={intakeDisabledReason} canManage={canManage} busyService={busyService} onStopService={onStopService} onResumeService={onResumeService} />
 
       <Tabs items={tabs} label="注文の状態" />
 

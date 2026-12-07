@@ -2,8 +2,8 @@ import { describeApiFailure } from '@/components/shared/api-error-message'
 import type { TapExtras } from '@line-crm/shared'
 /*
  * 現役の画面と動作試験で使う組み立て/保存の正本。
- * 見本（?visual=1）は絵  の3枚。ボタンの「押したら」（絵 JkLOF・2026-10-08 オーナー）：
- * URL を開く・動きを実行するに、テキストを送る・回答フォーム・予約ページ・予約履歴を開くを足した。
+ * 見本（?visual=1）は3枚。ボタンの「押したら」の動作一覧：
+ * URL を開く・動きを実行する・テキストを送る・回答フォーム・予約ページ・予約履歴を開く。
  */
 import { api } from '@/lib/api'
 import { toActionPayload, type InlineAction } from '@/components/auto-replies/draft-fields'
@@ -16,7 +16,7 @@ export const TEXT_MAX_WITH_IMAGE = 60
 export const TEXT_MAX_WITHOUT_IMAGE = 120
 
 /** ボタン1つの「押したら」。6つ（lib/tap-actions.ts）と、店だけの「動きを実行する」（action）。 */
-export type ChoiceKind = 'uri' | 'message' | 'form' | 'booking' | 'booking_history' | 'visit_stamp' | 'action'
+export type ChoiceKind = 'uri' | 'message' | 'form' | 'booking' | 'booking_history' | 'visit_stamp' | 'coupon' | 'action'
 
 /*
  * LINE のテンプレートのボタン（message アクション）で送れる文の長さ。
@@ -48,7 +48,7 @@ export interface Choice {
 }
 
 /*
- * LIFF のページの URL・読み戻しは lib/tap-actions.ts の1か所（Codex の packages/shared の関数ができたらそこで差し替える）。
+ * LIFF のページの URL・読み戻しは lib/tap-actions.ts の1か所に集約する（共有関数が揃い次第差し替える）。
  * 店のカルーセルは、保存するときにそのアカウントの LIFF ID を入れて作る
  * （{{liff_id}} は一斉配信でしか置き換わらず、シナリオ・自動応答・受信箱などでは置き換わらないため）。
  */
@@ -221,7 +221,7 @@ export type CarouselSaveResult =
       ok: false
       error: string
       /**
-       * N-149: 作成だけ済んで後段が失敗したとき、その id を返す。
+       * 作成だけ済んで後段が失敗したとき、その id を返す。
        * 画面はこれを覚えて、再試行を「作成し直し」ではなく「更新」にする。
        */
       createdId?: string
@@ -237,7 +237,7 @@ export interface CarouselSaveOps {
 
 /**
  * カルーセルを保存する。**失敗しても入力を捨てない、途中で止まっても
- * 同じ内容で再試行できる**ことが N-149 の要件。
+ * 同じ内容で再試行できる**ように保つ。
  *
  * 新規は2段階。1段階目（作成）だけ済んで2段階目（postback の data に
  * id を埋めて保存し直し）が失敗したら、作成済みの id を `createdId` で
@@ -277,11 +277,14 @@ export async function saveCarousel(
         folderId: input.folderId,
         ...carouselOptions,
       })
-      return res.success ? { ok: true, id: input.templateId, expectedVersion: res.data.publishedVersion, expectedDraftRevision: res.data.draftRevision } : fail(res.error)
+      if (!res?.success) return fail(res?.error || '保存できませんでした')
+      if (!res.data) return fail('保存結果を確認できませんでした')
+      return { ok: true, id: input.templateId, expectedVersion: res.data.publishedVersion, expectedDraftRevision: res.data.draftRevision }
     }
 
+    if (!input.selectedAccountId) return fail('LINE公式アカウントを選んでください')
     const created = await ops.create({
-      accountId: input.selectedAccountId!,
+      accountId: input.selectedAccountId,
       name: input.name.trim(),
       category: 'カルーセル',
       messageType: 'carousel',
@@ -289,7 +292,8 @@ export async function saveCarousel(
       folderId: input.folderId,
       ...carouselOptions,
     })
-    if (!created.success) return fail(created.error)
+    if (!created?.success) return fail(created?.error || '保存できませんでした')
+    if (!created.data?.id) return fail('保存結果を確認できませんでした')
     createdId = created.data.id
     version = { expectedVersion: created.data.publishedVersion, expectedDraftRevision: created.data.draftRevision }
 
@@ -301,7 +305,8 @@ export async function saveCarousel(
         ...version,
         messageContent: buildCarouselContent(input.panels, createdId, input.liffId ?? null),
       })
-      if (!fixed.success) return fail(fixed.error)
+      if (!fixed?.success) return fail(fixed?.error || '保存できませんでした')
+      if (!fixed.data) return fail('保存結果を確認できませんでした')
       version = { expectedVersion: fixed.data.publishedVersion, expectedDraftRevision: fixed.data.draftRevision }
     }
     return { ok: true, id: createdId, expectedVersion: version.expectedVersion!, expectedDraftRevision: version.expectedDraftRevision! }

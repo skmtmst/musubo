@@ -17,15 +17,17 @@ import DialogChoiceCards from '@/components/shared/dialog-choice-cards'
 import { emptyValue } from '@/components/shared/empty-value'
 import FolderAddDialog from '@/components/shared/folder-add-dialog'
 import FolderSelect from '@/components/shared/folder-select'
+import type { InsertTokenNames } from '@/components/shared/insert-tokens'
 import InlineEdit from '@/components/shared/inline-edit'
-import Link from '@/components/shared/list-navigation'
+import TextLink from '@/components/shared/text-link'
+import MessagePhonePreview from '@/components/shared/message-phone-preview'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
 import { withViewTransition } from '@/components/shared/view-transition'
 import { type TemplateQuestion } from '@/lib/api'
 import type { Folder } from '@line-crm/shared'
-import { List,SquareArrowOutUpRight } from 'lucide-react'
+import { List } from 'lucide-react'
 import type { Dispatch,JSX,SetStateAction } from 'react'
 import TemplateDeleteDialog from './delete-dialog'
 import { exampleHref,type TemplateExample } from './examples'
@@ -43,6 +45,7 @@ type RenderTemplateDialogsContext = {
   cancelFolderDelete: () => void
   deleteAccounts: OperationAccountTarget[]
   bulkDeleteAccounts: OperationAccountTarget[]
+  activeAccountName: string | null
   activeFolderName: string | null
   activeIndex: number
   activeTemplate: Template | null
@@ -77,7 +80,7 @@ type RenderTemplateDialogsContext = {
   moving: boolean
   navItems: Template[]
   openMove: (ids: string[]) => void
-  panelDetail: { detail: { id: string; accountId: string | null; name: string; category: string; messageType: string; messageContent: string; messageBubbles?: BroadcastBubble[] | null; question: TemplateQuestion | null; questionStatus: "draft" | "published"; folderId: string | null; carouselActions: unknown | null; carouselTapLimitMode: string; carouselTapLimitText: string | null; usedBy: { autoReplies: Array<{ id: string; keyword: string; matchType: "exact" | "contains"; lineAccountId: string | null; templateVersion: number | null; }>; automations: Array<{ id: string; name: string; eventType: string; }>; scenarioSteps: Array<{ scenarioId: string; scenarioName: string; stepId: string; stepOrder: number; displayOrder?: number; templateVersion: number | null; }>; reminderSteps: Array<{ reminderId: string; reminderName: string; stepId: string; }>; richMenuAreas: Array<{ groupId: string; groupName: string; pageName: string; areaId: string; label: string | null; }>; trackedLinks: Array<{ id: string; name: string; }>; broadcasts: Array<{ broadcastId: string; title: string; status: string; scheduledAt: string | null; templateVersionNumber: number | null; referenceMode: "fixed" | "latest"; }>; reminderEnrollments?: Array<{ enrollmentId: string; reminderId: string; reminderName: string; versionNumber: number; enrollmentStatus: string; targetDate: string; }>; }; createdAt: string; updatedAt: string; hasDraft: boolean; publishedVersion: number; publishedAt: string | null; draftRevision: number; } | null; error: string; publishing: boolean; publish: () => Promise<void>; }
+  panelDetail: { detail: { id: string; accountId: string | null; name: string; category: string; messageType: string; messageContent: string; messageBubbles?: BroadcastBubble[] | null; question: TemplateQuestion | null; questionStatus: "draft" | "published"; folderId: string | null; carouselActions: unknown | null; carouselTapLimitMode: string; carouselTapLimitText: string | null; usedBy: { autoReplies: Array<{ id: string; keyword: string; matchType: "exact" | "contains"; lineAccountId: string | null; templateVersion: number | null; }>; automations: Array<{ id: string; name: string; eventType: string; }>; scenarioSteps: Array<{ scenarioId: string; scenarioName: string; stepId: string; stepOrder: number; displayOrder?: number; templateVersion: number | null; }>; reminderSteps: Array<{ reminderId: string; reminderName: string; stepId: string; }>; richMenuAreas: Array<{ groupId: string; groupName: string; pageName: string; areaId: string; label: string | null; }>; trackedLinks: Array<{ id: string; name: string; }>; broadcasts: Array<{ broadcastId: string; title: string; status: string; scheduledAt: string | null; templateVersionNumber: number | null; referenceMode: "fixed" | "latest"; }>; reminderEnrollments?: Array<{ enrollmentId: string; reminderId: string; reminderName: string; versionNumber: number; enrollmentStatus: string; targetDate: string; }>; }; createdAt: string; updatedAt: string; hasDraft: boolean; publishedVersion: number; publishedAt: string | null; draftRevision: number; } | null; error: string; loading?: boolean; publishing: boolean; publish: () => Promise<void>; reload?: () => Promise<void>; }
   panelMove: boolean
   panelUsageRows: UsageRow[]
   pendingBulkDelete: Template[] | null
@@ -109,9 +112,10 @@ type RenderTemplateDialogsContext = {
   setPendingDelete: Dispatch<SetStateAction<PendingDelete | null>>
   setPickerOpen: Dispatch<SetStateAction<boolean>>
   templates: Template[]
+  tokenNames: InsertTokenNames
 }
 
-export function renderTemplateDialogs({ moveGuard, folderDeleteAccounts, cancelFolderDelete, deleteAccounts, bulkDeleteAccounts, activeFolderName, activeIndex, activeTemplate, blockedDelete, blockedLoadError, blockedLoading, blockedRows, blockedTotal, blockedUsage, bulkDeleteError, bulkDeleting, canMutateTemplates, confirmDelete, deleteError, deleting, deletingFolder, detailHref, editHref, editingFolder, examples, examplesError, folderBusy, folderDialogOpen, folderError, folders, handleDelete, isTemplateSection, loadFolders, moveDraft, moveError, moveIds, moving, navItems, openMove, panelDetail, panelMove, panelUsageRows, pendingBulkDelete, pendingDelete, pickerOpen, removeFolder, renameTemplate, router, runBulkDelete, runDuplicate, runMove, savedMenu, selectedAccountId, setActiveId, setBlockedDelete, setBlockedUsage, setBulkDeleteError, setDeleteError, setDuplicateError, setEditingFolder, setExamplesRetry, setFolderDialogOpen, setFolderError, setMoveDraft, setMoveError, setMoveIds, setPanelMove, setPendingBulkDelete, setPendingDelete, setPickerOpen, templates, detailGuard }: RenderTemplateDialogsContext) {
+export function renderTemplateDialogs({ moveGuard, folderDeleteAccounts, cancelFolderDelete, deleteAccounts, bulkDeleteAccounts, activeAccountName, activeFolderName, activeIndex, activeTemplate, blockedDelete, blockedLoadError, blockedLoading, blockedRows, blockedTotal, blockedUsage, bulkDeleteError, bulkDeleting, canMutateTemplates, confirmDelete, deleteError, deleting, deletingFolder, detailHref, editHref, editingFolder, examples, examplesError, folderBusy, folderDialogOpen, folderError, folders, handleDelete, isTemplateSection, loadFolders, moveDraft, moveError, moveIds, moving, navItems, openMove, panelDetail, panelMove, panelUsageRows, pendingBulkDelete, pendingDelete, pickerOpen, removeFolder, renameTemplate, router, runBulkDelete, runDuplicate, runMove, savedMenu, selectedAccountId, setActiveId, setBlockedDelete, setBlockedUsage, setBulkDeleteError, setDeleteError, setDuplicateError, setEditingFolder, setExamplesRetry, setFolderDialogOpen, setFolderError, setMoveDraft, setMoveError, setMoveIds, setPanelMove, setPendingBulkDelete, setPendingDelete, setPickerOpen, templates, tokenNames, detailGuard }: RenderTemplateDialogsContext) {
   return ((
     <>
       {savedMenu}
@@ -127,7 +131,7 @@ export function renderTemplateDialogs({ moveGuard, folderDeleteAccounts, cancelF
         footer={<></>}
       >
         <div className={styles.picker}>
-          <DialogChoiceCards choices={KIND_CARDS.map(card => ({
+          <DialogChoiceCards choices={KIND_CARDS.filter(card => card.key !== 'coupon').map(card => ({
             key: card.key, title: card.title, icon: <card.icon size={16} />,
             description: card.desc, notes: [card.useFor, card.cannot], href: card.href,
           }))} columns={4} onChoose={href => { setPickerOpen(false); router.push(href) }} />
@@ -253,10 +257,7 @@ export function renderTemplateDialogs({ moveGuard, folderDeleteAccounts, cancelF
                   <span className={styles.usageKind}>{row.kind}</span>
                   <span className={styles.usageName} title={row.status ? `${row.name}（${row.status}）` : row.name}>{row.name}</span>
                   {row.href ? (
-                    <Link href={row.href} className={styles.usageOpen}>
-                      <SquareArrowOutUpRight size={16} aria-hidden="true" />
-                      開いて差し替える
-                    </Link>
+                    <TextLink inline href={row.href}>開いて差し替える</TextLink>
                   ) : null}
                 </li>
               ))}
@@ -376,10 +377,22 @@ export function renderTemplateDialogs({ moveGuard, folderDeleteAccounts, cancelF
                 maxLength={100}
                 onSave={(next) => renameTemplate(activeTemplate, next)}
               /> </DetailField>
-            <DetailField label="中身の抜粋">
-              {latestContentOf(activeTemplate).slice(0, 120)}
-              {latestContentOf(activeTemplate).length > 120 ? '…' : ''}
-             </DetailField>
+            <DetailField label="LINEでの見え方">
+              <MessagePhonePreview
+                compact
+                title={null}
+                accountName={activeAccountName}
+                messageType={activeTemplate.messageType}
+                messageContent={latestContentOf(activeTemplate)}
+                messageBubbles={
+                  activeTemplate.hasDraft
+                    ? (activeTemplate.draftMessageBubbles?.length ? activeTemplate.draftMessageBubbles : null)
+                    : (activeTemplate.messageBubbles ?? panelDetail.detail?.messageBubbles)
+                }
+                question={activeTemplate.question}
+                tokenNames={tokenNames}
+              />
+            </DetailField>
 
             <DetailField label="使っている所">
               {typeof activeTemplate.usageCount !== 'number'
@@ -388,12 +401,23 @@ export function renderTemplateDialogs({ moveGuard, folderDeleteAccounts, cancelF
                   ? emptyValue('none')
                   : `${activeTemplate.usageCount}か所`}
              </DetailField>
-            {panelDetail.error ? <Notice tone="danger">{panelDetail.error}</Notice> : null}
+            {panelDetail.error ? (
+              <Notice
+                tone="danger"
+                action={panelDetail.reload ? (
+                  <Button type="button" variant="secondary" size="compact" busy={panelDetail.loading} busyLabel="読み込み中…" onClick={() => void panelDetail.reload?.()}>
+                    もう一度読み込む
+                  </Button>
+                ) : undefined}
+              >
+                {panelDetail.error}
+              </Notice>
+            ) : null}
             {panelUsageRows.length > 0 ? <div className={styles.usageList}><ul>
               {panelUsageRows.map((row) => <li key={row.key} className={styles.usageRow}>
                 <span className={styles.usageKind}>{row.kind}</span>
                 <span className={styles.usageName}>{row.name}</span>
-                {row.href ? <Link href={row.href} className={styles.usageOpen}>開いて差し替える</Link> : null}
+                {row.href ? <TextLink inline href={row.href}>開いて差し替える</TextLink> : null}
               </li>)}
             </ul></div> : null}
             {panelMove ? (

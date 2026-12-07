@@ -1,4 +1,6 @@
 'use client'
+
+import { knownValue } from '@/lib/known-value'
 import { DetailContent, DetailField, DetailNumber, DetailSection, DetailSectionTitle } from '@/components/shared/detail-content'
 
 import { jstDateOffset } from '@/lib/jst-datetime'
@@ -36,13 +38,25 @@ const TEAR_SHORT: Record<string, string> = { normal: 'なし', mild: '少し', c
 const STOOL_OK = new Set(['normal'])
 const APPETITE_OK = new Set(['normal', 'good'])
 
+function parseHealthDate(value: string): Date {
+  const trimmed = typeof value === 'string' ? value.trim() : ''
+  if (!trimmed) return new Date(Number.NaN)
+  const normalized = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(trimmed) && !/Z$|[+-]\d{2}:?\d{2}$/i.test(trimmed)
+    ? `${trimmed.replace(' ', 'T')}Z`
+    : trimmed
+  return new Date(normalized)
+}
+
 /** 「こむぎ（犬・柴・4歳）・見本 太郎さん・9/1〜9/30」。 */
 function petLine(summary: NenHealthSummaryData): string {
   const kind = petAnimalTypeLabel(summary.pet.animalType)
   const parts = [kind, summary.pet.breed, summary.pet.ageLabel === '—' ? '' : summary.pet.ageLabel].filter(Boolean).join('・')
-  const end = new Date(summary.generatedAt)
-  const start = new Date(end.getTime() - (summary.summary.days - 1) * 86_400_000)
-  const range = Number.isNaN(end.getTime()) ? '' : `・${polishFormatDate(start, { style: 'list-day' })}〜${polishFormatDate(end, { style: 'list-day' })}`
+  const end = parseHealthDate(summary.generatedAt)
+  const validDays = Number.isFinite(summary.summary.days) && summary.summary.days >= 1
+  const start = validDays ? new Date(end.getTime() - (summary.summary.days - 1) * 86_400_000) : null
+  const range = !Number.isNaN(end.getTime()) && start && !Number.isNaN(start.getTime())
+    ? `・${polishFormatDate(start, { style: 'list-day' })}〜${polishFormatDate(end, { style: 'list-day' })}`
+    : ''
   return `${summary.pet.name || summary.pet.callName}（${parts}）・${withHonorific(summary.owner.name)}${range}`
 }
 
@@ -70,8 +84,11 @@ export default function SummaryDrawerV8({
   onPrint: () => void
 }) {
   const s = summary?.summary
-  const weightDelta = s?.weight ? s.weight.last - s.weight.first : null
-  const weightPercent = s?.weight && s.weight.first !== 0 && weightDelta !== null ? Math.round((weightDelta / s.weight.first) * 100) : null
+  const hasValidWeight = Boolean(s?.weight && Number.isFinite(s.weight.first) && Number.isFinite(s.weight.last))
+  const weightDelta = hasValidWeight && s?.weight ? s.weight.last - s.weight.first : null
+  const weightPercent = hasValidWeight && s?.weight && s.weight.first > 0 && weightDelta !== null
+    ? Math.round((weightDelta / s.weight.first) * 100)
+    : null
   const notes = new Map((s?.notes ?? []).map((note) => [note.loggedOn, note.note]))
 
   return (
@@ -128,17 +145,17 @@ export default function SummaryDrawerV8({
                 <tbody>{s.logs.map(log => (
                   <Tr key={log.loggedOn}>
                     <Td><TruncatedText value={md(log.loggedOn)} /></Td>
-                    <Td><TruncatedText value={log.weightKg == null ? emptyValue('unknown') : `${log.weightKg}kg`} /></Td>
+                    <Td><TruncatedText value={log.weightKg == null || !Number.isFinite(log.weightKg) ? emptyValue('unknown') : `${log.weightKg}kg`} /></Td>
                     <Td><TruncatedText tone={STOOL_OK.has(log.stool) ? undefined : 'warning'} value={summary.labels.stool[log.stool] ?? log.stool} /></Td>
                     <Td><TruncatedText tone={APPETITE_OK.has(log.appetite) ? undefined : 'warning'} value={summary.labels.appetite[log.appetite] ?? log.appetite} /></Td>
-                    <Td><TruncatedText value={log.skin ? SKIN_LABELS[log.skin] ?? log.skin : emptyValue('unknown')} /></Td>
+                    <Td><TruncatedText value={log.skin ? knownValue(SKIN_LABELS, log.skin, log.skin) : emptyValue('unknown')} /></Td>
                     <Td><TruncatedText value={log.tearStain ? TEAR_SHORT[log.tearStain] ?? log.tearStain : emptyValue('unknown')} /></Td>
                     <Td><TruncatedText value={notes.get(log.loggedOn) ?? emptyValue('unknown')} /></Td>
                   </Tr>
                 ))}</tbody>
               </DataTable>
             ) : (
-              <p className={styles.summaryEmpty}>この30日の記録はありません。</p>
+              <p className={styles.summaryEmpty}>過去30日の記録はありません。</p>
             )}
 
           </>
@@ -157,9 +174,11 @@ export default function SummaryDrawerV8({
 function WeightChart30d({ logs, generatedAt }: { logs: Logs; generatedAt: string }) {
   const byDay = new Map<string, number>()
   for (const log of logs) {
-    if (log.weightKg != null && !byDay.has(log.loggedOn)) byDay.set(log.loggedOn, log.weightKg)
+    if (typeof log.weightKg === 'number' && Number.isFinite(log.weightKg) && log.weightKg >= 0 && !byDay.has(log.loggedOn)) {
+      byDay.set(log.loggedOn, log.weightKg)
+    }
   }
-  const base = new Date(generatedAt)
+  const base = parseHealthDate(generatedAt)
   const end = Number.isNaN(base.getTime()) ? new Date() : base
   const days: Array<{ key: string; value: number | null }> = []
   for (let i = 29; i >= 0; i--) {
@@ -170,7 +189,7 @@ function WeightChart30d({ logs, generatedAt }: { logs: Logs; generatedAt: string
   const label = known.length >= 2 ? `${known[0]}kg → ${known[known.length - 1]}kg` : known.length === 1 ? `${known[0]}kg` : '記録なし'
   const top = Math.max(5, Math.ceil(Math.max(0, ...known) / 5) * 5)
   const points = days.flatMap((day, index) => day.value == null ? [] : [{ x: index, value: day.value, label: md(day.key) }])
-  // 軸の名前は4日ごと＋最後の日。最後の日に近すぎる名前は重なるので出さない（絵の 9/1・9/5 … 9/25・9/30）。
+  // 軸のラベルは4日ごと＋最後の日。最後の日に近すぎるラベルは重なるので出さない（9/1・9/5 … 9/25・9/30）。
   const axisLabels = days.flatMap((day, index) => (index % 4 === 0 && days.length - 1 - index >= 3) || index === days.length - 1 ? [{ x: index, label: md(day.key) }] : [])
   return <TrendLineChart label={`体重の推移（30日）：${label}`} unit="kg" maxX={days.length - 1} maxY={top} points={points} axisLabels={axisLabels} />
 }
@@ -184,7 +203,7 @@ export function SummarySheet({ summary }: { summary: NenHealthSummaryData }) {
   useEffect(() => { setMounted(true) }, [])
   if (!mounted) return null
   const s = summary.summary
-  // #999 DEEP-24: 「その他」を犬へ変換して印刷しない（共通の動物種別ラベル）。
+  // 「その他」を犬へ変換して印刷しないよう、共通の動物種別ラベルを使う。
   const kind = petAnimalTypeLabel(summary.pet.animalType)
   return createPortal(
     <div data-print-sheet="" className={styles.printSheet} aria-hidden="true">
@@ -207,8 +226,8 @@ export function SummarySheet({ summary }: { summary: NenHealthSummaryData }) {
               <td>{log.respiratoryRateBpm ?? ''}</td>
               <td>{summary.labels.stool[log.stool] ?? log.stool}</td>
               <td>{summary.labels.appetite[log.appetite] ?? log.appetite}</td>
-              <td>{log.skin ? SKIN_LABELS[log.skin] ?? log.skin : ''}</td>
-              <td>{log.tearStain ? TEAR_LABELS[log.tearStain] ?? log.tearStain : ''}</td>
+              <td>{log.skin ? knownValue(SKIN_LABELS, log.skin, log.skin) : ''}</td>
+              <td>{log.tearStain ? knownValue(TEAR_LABELS, log.tearStain, log.tearStain) : ''}</td>
             </tr>
           ))}
         </tbody>

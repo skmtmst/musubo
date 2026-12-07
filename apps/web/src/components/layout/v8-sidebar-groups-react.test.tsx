@@ -14,10 +14,11 @@ import type { AccountStyle, StaffMember } from '@line-crm/shared'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
-import { act } from 'react'
+import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/react'
+import { act, useInsertionEffect } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MENU_SECTIONS, SCREEN_MENU_OWNER } from '@/lib/menu'
+import { PREPARING_MENU_ITEM_ID } from '@/lib/feature-settings'
 import { UNANSWERED_REFRESH_EVENT } from '@/lib/events'
 
 const fixture = vi.hoisted(() => ({
@@ -122,12 +123,76 @@ describe('★V8 左メニューの組の開閉と「設定」の入口', () => {
     delete document.documentElement.dataset.theme
   })
 
+  /*
+   * 1204-1205 A35・A38：「友だち追加URL」（旧 流入と計測）は消せない項目。
+   * 飲食店で inflow_tracking がオフの保存・「配信」の機能が全部オフでも、
+   * 「配信」の「友だち追加時」のすぐ下（友だち追加時が出ていなければ配信の中）にいつも出る。
+   */
+  it.each(['restaurant', 'standard'] as const)('友だち追加URLは機能がオフの店でも配信の中に出て、成果と分析には出ない（%s）', async (style) => {
+    fixture.style = style
+    fixture.pathname = '/inflow-links'
+    fixture.visibility.mockResolvedValue({ success: true, data: { features: { ...ALL_FEATURES_ON, inflow_tracking: false } } })
+    const view = await renderSidebar()
+    // 左メニューは PC 用と引き出し用の2つが描かれるので、PC 用（最初の nav）で確かめる。
+    const links = [...view.container.querySelector('nav')!.querySelectorAll('a')]
+    const hrefs = links.map((link) => link.getAttribute('href'))
+    expect(hrefs.filter((href) => href === '/inflow-links')).toHaveLength(1)
+    expect(hrefs.indexOf('/inflow-links')).toBe(hrefs.indexOf('/friend-add-settings') + 1)
+    const link = links.find((candidate) => candidate.getAttribute('href') === '/inflow-links')!
+    expect(link.textContent).toBe('友だち追加URL')
+    expect(link.getAttribute('aria-current')).toBe('page')
+    expect(view.container.textContent).not.toContain('流入と計測')
+    // 属している組は「配信」。
+    const group = link.closest('[data-group-open]')!.parentElement!
+    expect(within(group as HTMLElement).getByRole('button', { name: '配信' })).toBeTruthy()
+  })
+
+  it('友だち追加URLは「配信」の機能を全部オフにしても残る', async () => {
+    const off = Object.fromEntries(Object.keys(ALL_FEATURES_ON).map((key) => [key, ['scenarios', 'broadcasts', 'reminders', 'auto_replies', 'friend_add_routing', 'webinars', 'inflow_tracking'].includes(key) ? false : true]))
+    fixture.visibility.mockResolvedValue({ success: true, data: { features: off } })
+    const view = await renderSidebar()
+    const hrefs = [...view.container.querySelectorAll('a')].map((link) => link.getAttribute('href'))
+    expect(hrefs).toContain('/inflow-links')
+    expect(hrefs).not.toContain('/friend-add-settings')
+    expect(hrefs).not.toContain('/broadcasts')
+  })
+
+  it('担当者には、友だち追加URLも画面の権限で出し分ける（消せない項目でも権限は残す）', async () => {
+    window.localStorage.setItem('lh_staff_role', 'staff')
+    rememberStaffIdentity({ role: 'staff' } as StaffMember)
+    window.localStorage.setItem('lh_staff_permissions', JSON.stringify(['/broadcasts']))
+    const hidden = await renderSidebar()
+    expect(hidden.container.querySelector('a[href="/inflow-links"]')).toBeNull()
+    hidden.unmount()
+    window.localStorage.setItem('lh_staff_view_permissions', JSON.stringify(['/inflow-links']))
+    const shown = await renderSidebar()
+    await waitFor(() => expect(shown.container.querySelector('a[href="/inflow-links"]')).toBeTruthy())
+  })
+
   it('全部の組の見出しが出る（畳んだ組も見出しだけ残る＝組が丸ごと消えない）', async () => {
     const view = await renderSidebar()
     for (const label of VISIBLE_GROUP_LABELS) {
       expect(view.getAllByRole('button', { name: label }).length, `組「${label}」の見出しが無い`).toBeGreaterThan(0)
     }
     expect(view.queryAllByRole('button', { name: '設定', exact: true })).toHaveLength(0)
+  })
+
+  it('履歴が挿入エフェクト中に変わっても、警告を出さず所属を更新する', async () => {
+    fixture.pathname = '/accounts'
+    window.history.replaceState({}, '', '/accounts')
+    const view = await renderSidebar()
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    function Navigate() {
+      useInsertionEffect(() => { window.history.replaceState({}, '', '/accounts?tab=migration') }, [])
+      return null
+    }
+    try {
+      render(<Navigate />)
+      await waitFor(() => expect(view.container.querySelector('aside[data-design-node="J33xq"] a[href="/friends"]')?.getAttribute('aria-current')).toBe('page'))
+      expect(errors.mock.calls.flat().join(' ')).not.toContain('useInsertionEffect must not schedule updates')
+    } finally {
+      errors.mockRestore()
+    }
   })
 
   it('受信箱の札は全アカウント合計でなく選択中のアカウントの要返信件数を出す', async () => {
@@ -243,7 +308,7 @@ describe('★V8 左メニューの組の開閉と「設定」の入口', () => {
     expect(view.getAllByRole('link', { name: '分析' }).length).toBeGreaterThan(0)
   })
 
-  it.each([...new Set([...MENU_SECTIONS.flatMap(section => section.items).filter(item => !item.staffOnly).map(item => item.href), ...Object.keys(SCREEN_MENU_OWNER), '/nen-members/detail'])])('%s を開くと選択が1つで、その組が開く', async (href) => {
+  it.each([...new Set([...MENU_SECTIONS.flatMap(section => section.items).filter(item => !item.staffOnly && item.id !== PREPARING_MENU_ITEM_ID).map(item => item.href), ...Object.keys(SCREEN_MENU_OWNER), '/nen-members/detail'])])('%s を開くと選択が1つで、その組が開く', async (href) => {
     vi.stubEnv('NEXT_PUBLIC_RESTAURANT_TEST_ENABLED', 'true')
     vi.stubEnv('NEXT_PUBLIC_GOOGLE_BUSINESS_ENABLED', 'true')
     fixture.get.mockResolvedValue({ success: true, data: { features: ALL_FEATURES_ON, sidebarOrder: null, sidebarItemOrder: null, specializedFeatureKeys: Object.keys(ALL_FEATURES_ON) } })
@@ -417,18 +482,18 @@ describe('統括の左メニューを出す住所', () => {
 
 describe("本番の入口", () => {
   afterEach(() => vi.unstubAllEnvs())
-  it('Google の入口を残し、デリバリー受注は本番で案内表示だけにする', async () => {
+  it.each(['false', 'true'])('Google の入口を残し、準備中のデリバリー受注は左メニューに出さない（飲食店の試験の旗 %s）', async (flag) => {
     vi.stubEnv('NEXT_PUBLIC_GOOGLE_BUSINESS_ENABLED', 'true')
-    vi.stubEnv('NEXT_PUBLIC_RESTAURANT_TEST_ENABLED', 'false')
+    vi.stubEnv('NEXT_PUBLIC_RESTAURANT_TEST_ENABLED', flag)
     fixture.pathname = '/restaurant-test/google'
     clearFeatureVisibilityCache()
     rememberStaffIdentity({ role: 'owner' } as StaffMember)
-    fixture.visibility.mockResolvedValue({ success: true, data: { features: { ...ALL_FEATURES_ON, restaurant_test: false } } })
+    fixture.visibility.mockResolvedValue({ success: true, data: { features: { ...ALL_FEATURES_ON, restaurant_test: flag === 'true' } } })
     fixture.get.mockResolvedValue({ success: true, data: { sidebarOrder: [], sidebarItemOrder: {} } })
     const view = await renderSidebar()
     expect(view.getAllByRole('link', { name: 'Googleビジネス' })[0].getAttribute('href')).toBe('/restaurant-test/google')
-    const delivery = view.getAllByRole('link', { name: /デリバリー受注/ })[0]
-    expect(fireEvent.click(delivery)).toBe(false)
-    expect(view.queryByRole('dialog')).toBeNull()
+    // 1204-1205 A37：デリバリー受注は機能設定に「準備中」で残すだけで、左メニューには出さない。
+    expect(view.queryByRole('link', { name: /デリバリー受注/ })).toBeNull()
+    expect(view.container.textContent).not.toContain('準備中')
   })
 })

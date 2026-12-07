@@ -46,6 +46,7 @@ describe('停止行とオン時の原子的な作成',()=>{
  });
  it('飲食の選択で7行を用意し、他業種と後で選ぶ状態には配線しない',async()=>{
   t.raw.exec('DELETE FROM rt_store_followup_rows');
+  t.raw.exec("INSERT INTO account_styles(line_account_id,style,version,updated_at) VALUES('a','salon',0,'now')");
   await saveProfile(t.db,'a',null,'owner',{expectedVersion:0,style:'salon'});
   expect(count('rt_store_followup_rows')).toBe(0);
   await saveProfile(t.db,'a',null,'owner',{expectedVersion:1,style:'restaurant',styleMode:'later'});
@@ -103,7 +104,7 @@ describe('記念日の現地時刻と承認',()=>{
   await enable('anniversary_before');
   t.raw.prepare('UPDATE rt_stores SET timezone=?').run(timezone);
   t.raw.prepare('UPDATE rt_store_followup_step_bindings SET offset_minutes=?,anniversary_time=?').run(offset,time);
-  t.raw.prepare("INSERT INTO friend_field_values(friend_id,field_id,value) VALUES('f','fixed-anniversary',?)").run(date);
+  t.raw.prepare("INSERT INTO friend_field_values(friend_id,field_id,value) VALUES('f','fixed-birthday',?)").run(date);
   const now=new Date(at);await scheduleRestaurantAnniversaries(t.db,now);expect(count('scenario_source_jobs')).toBe(0);
   await approve();await scheduleRestaurantAnniversaries(t.db,now);await scheduleRestaurantAnniversaries(t.db,now);
   expect(count('scenario_source_jobs')).toBe(1);
@@ -115,7 +116,7 @@ describe('記念日の現地時刻と承認',()=>{
 
 it('オンと公開・承認申請まででは送信0、承認した版だけを使う', async()=>{
  await enable('anniversary_before');
- t.raw.exec("INSERT INTO friend_field_values(friend_id,field_id,value) VALUES('f','fixed-anniversary','2000-10-18')");
+ t.raw.exec("INSERT INTO friend_field_values(friend_id,field_id,value) VALUES('f','fixed-birthday','2000-10-18')");
  const template=t.raw.prepare('SELECT * FROM rt_store_followup_templates').get() as any;
  expect(template.sending_status).toBe('stopped');
  expect(await requestRestaurantFollowupApproval(t.db,'s',template.template_version,'owner')).toBeNull();
@@ -159,7 +160,7 @@ it('本体のない管理対象も旧予約通知と旧待ち通知を送らず�
 it('日単位でない古い結びがあっても、ほかの記念日の予定は作る',async()=>{
  const first=await enable('anniversary_before');
  t.raw.prepare("INSERT INTO scenario_steps(id,scenario_id,step_order,message_type,message_content,is_draft) SELECT 'bad-step',scenario_id,step_order+1,'text','古い結び',0 FROM scenario_steps WHERE id=?").run(first.step_id);
- t.raw.exec("INSERT INTO rt_store_followup_step_bindings(store_id,trigger,step_id,offset_minutes,enabled,anniversary_time) VALUES('s','anniversary_before','bad-step',-10079,1,'10:00');INSERT INTO friend_field_values(friend_id,field_id,value) VALUES('f','fixed-anniversary','2000-10-18')");
+ t.raw.exec("INSERT INTO rt_store_followup_step_bindings(store_id,trigger,step_id,offset_minutes,enabled,anniversary_time) VALUES('s','anniversary_before','bad-step',-10079,1,'10:00');INSERT INTO friend_field_values(friend_id,field_id,value) VALUES('f','fixed-birthday','2000-10-18')");
  await approve();const now=new Date('2026-10-11T01:00:00Z');
  await scheduleRestaurantAnniversaries(t.db,now);expect(count('scenario_source_jobs')).toBe(1);
  const job=t.raw.prepare('SELECT * FROM scenario_source_jobs').get() as ScenarioSourceJob;

@@ -1,13 +1,13 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { StyleSchedule, StyleSnapshot } from '@line-crm/shared'
 
 const state = vi.hoisted(() => ({ account: 'a', role: 'admin', search: '', replace: vi.fn(), push: vi.fn(), get: vi.fn(), save: vi.fn(), reset: vi.fn(), summary: vi.fn(), schedule: vi.fn(), warnings: vi.fn(), items: vi.fn() }))
-const firstRun = vi.hoisted(() => ({ status: 'ready' as 'ready' | 'loading', steps: [] as unknown[], watch: vi.fn(), notices: undefined as {message:string;href:string}[]|undefined }))
-vi.mock('@/v8/onboarding/public/use-first-run/index', () => ({ useFirstRun: (_account: string, _enabled: boolean, watch: boolean) => { firstRun.watch(watch); return { status: firstRun.status, steps: firstRun.steps, firstRun: null, starter: null, error: null, reload: vi.fn(), watchExpired: false, rewatch: vi.fn() } } }))
-vi.mock('@/v8/onboarding/public/style-setup-progress/index', () => ({ useStyleSetupProgress: (_id: string, style: string) => ({ progress: { style, steps: {}, notices: firstRun.notices }, reload: vi.fn() }) }))
+const firstRun = vi.hoisted(() => ({ status: 'ready' as 'ready' | 'loading', steps: [] as unknown[], watch: vi.fn(), enabled: [] as boolean[], notices: undefined as {message:string;href:string}[]|undefined, progressSteps: {} as Record<string, {complete: boolean | null}> }))
+vi.mock('@/v8/onboarding/public/use-first-run/index', () => ({ useFirstRun: (_account: string, enabled: boolean, watch: boolean) => { firstRun.watch(watch); firstRun.enabled.push(enabled); return { status: firstRun.status, steps: firstRun.steps, firstRun: null, starter: null, error: null, reload: vi.fn(), watchExpired: false, rewatch: vi.fn() } } }))
+vi.mock('@/v8/onboarding/public/style-setup-progress/index', () => ({ useStyleSetupProgress: (_id: string, style: string) => ({ progress: { style, steps: firstRun.progressSteps, notices: firstRun.notices }, reload: vi.fn() }) }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: state.push, replace: state.replace }), usePathname: () => '/', useSearchParams: () => new URLSearchParams(state.search) }))
 vi.mock('next/link', () => ({ default: ({ children, href }: { children: React.ReactNode; href: string }) => <a href={href}>{children}</a> }))
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: state.account, selectedAccount: { channelId: state.account, basicId: '@same-store', displayName: '同じ店' } }) }))
@@ -16,7 +16,7 @@ vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePa
 vi.mock('@/v8/restaurant/dashboard/public/use-store-today/index', () => ({ useStoreToday: () => ({}) }))
 vi.mock('@/components/shared/preparing-dialog', () => ({ PREPARING_TITLE: 'preparing', PREPARING_WORD: '準備中', usePreparingDialog: () => ({ open: vi.fn(), dialog: null }) }))
 vi.mock('@/lib/api/helpers/styles', () => ({ styleApi: { summary: state.summary, schedule: state.schedule, get: state.get, saveCards: state.save, resetCards: state.reset, warnings: state.warnings, starterItems: state.items, starterSet: vi.fn().mockResolvedValue({ success: true, data: { definition: { items: [] } } }) } }))
-vi.mock('@/lib/api', async importOriginal => { const actual = await importOriginal<typeof import('@/lib/api')>(); return { ...actual, api: { ...actual.api, entryRoutes: { ...actual.api.entryRoutes, list: vi.fn().mockResolvedValue({ success: true, data: [] }) } }, bookingApi: { ...actual.bookingApi, getPaymentConfig: vi.fn().mockResolvedValue({ data: {} }) } } })
+vi.mock('@/lib/api', async importOriginal => { const actual = await importOriginal<typeof import('@/lib/api')>(); return { ...actual, api: { ...actual.api, gettingStarted: { ...actual.api.gettingStarted, guide: { get: vi.fn(async () => ({ success: true, data: { phase: 'idle', stepKey: null, procedureIndex: 1 } })), save: vi.fn(async () => ({ success: true })) } }, entryRoutes: { ...actual.api.entryRoutes, list: vi.fn().mockResolvedValue({ success: true, data: [] }) } }, bookingApi: { ...actual.bookingApi, getPaymentConfig: vi.fn().mockResolvedValue({ data: {} }) } } })
 
 vi.mock('@/components/dashboard/qr-dialog', () => ({ default: ({ open }: { open: boolean }) => open ? <div role="dialog" aria-label="友だち追加のQRコード" /> : null }))
 
@@ -29,12 +29,14 @@ const snapshot: StyleSnapshot = { style: 'restaurant', from: '2026-10-29T15:00:0
 const schedule: StyleSchedule = { style: 'restaurant', from: snapshot.from, to: snapshot.to, timeZone: snapshot.timeZone, asOf: snapshot.asOf, range: 'today', display: 'list', calendarView: 'day', entries: [], columns: [], days: [], closures: [], availability: { status: 'available', reason: null, resources: [], slots: [], closedDates: [] } }
 
 beforeEach(() => {
+  firstRun.enabled.length = 0
   vi.clearAllMocks()
   /* ここは上の段と使い方の窓だけを見る。初回ポップアップ（枠02）は閉じた後の状態にして重ねない。 */
   for (const id of ['a', 'b']) localStorage.setItem(firstRunPopupDismissedKey(id), '1')
   state.role = 'admin'
   state.search = ''
   firstRun.notices = undefined
+  firstRun.progressSteps = {}
   firstRun.status = 'ready'
   firstRun.steps = buildStepsFromApi(['accounts', 'featureSet', 'attributes', 'friendAdd', 'scenario', 'firstMessage'].map(key => ({ key, state: 'todo', href: '/getting-started', reason: null })) as Parameters<typeof buildStepsFromApi>[0])
   state.account = 'a'
@@ -50,6 +52,29 @@ it('上の段を軽くするため読み直しは文字の押し口にする', a
   render(<StyleDashboard style="restaurant" />)
   const reload = await screen.findByRole('button', { name: '読み直す' })
   expect(reload.getAttribute('data-variant')).toBe('text')
+})
+
+it('二つのカードは何を畳むかを読み上げで区別でき、それぞれ独立して開閉する', async () => {
+  render(<StyleDashboard style="restaurant" />)
+  const first = await screen.findByRole('button', { name: 'はじめにやることを畳む' })
+  const today = await screen.findByRole('button', { name: '今日の確認を畳む' })
+  expect(first.textContent).toContain('畳む')
+  expect(today.textContent).toContain('畳む')
+  fireEvent.click(first)
+  expect(screen.getByRole('button', { name: 'はじめにやることを開く' }).getAttribute('aria-expanded')).toBe('false')
+  expect(today.getAttribute('aria-expanded')).toBe('true')
+  fireEvent.click(today)
+  expect(screen.getByRole('button', { name: '今日の確認を開く' }).getAttribute('aria-expanded')).toBe('false')
+})
+
+it('飲食のカードとポップアップの両方に、今のスタイルとスタイルの入口を出す', async () => {
+  localStorage.removeItem(firstRunPopupDismissedKey('a'))
+  render(<StyleDashboard style="restaurant" />)
+  const popup = await screen.findByRole('dialog', { name: '開店準備を始めましょう' })
+  expect((await within(popup).findByRole('link', { name: 'スタイルを変更する' })).getAttribute('href')).toBe('/?setup=0&setupReturn=dashboard')
+  const card = (await screen.findByRole('heading', { name: 'はじめにやること' })).closest('section') as HTMLElement
+  const link = within(card).getByRole('link', { name: 'スタイルを変更する' })
+  expect(link.closest('[data-style-change-entry]')?.textContent).toBe('使い方：飲食店スタイルを変更する')
 })
 
 it('探す欄は正の包みで220pxの幅を保つ', async () => {
@@ -107,12 +132,22 @@ it.each(['restaurant', 'salon', 'consult', 'lesson'] as const)('%sの専用画�
   const band = view.container.querySelector('[data-style-dashboard]')!
   expect(card.compareDocumentPosition(band) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 })
-it('専用画面の閲覧のみでもカードを隠さず、設定の操作を灰色で残す', async () => {
+it('飲食の案内、期間の操作、数の帯はこの順に並ぶ', async () => {
+  const view = render(<StyleDashboard style="restaurant" />)
+  const card = (await screen.findByRole('heading', { name: 'はじめにやること' })).closest('section')!
+  const controls = screen.getByLabelText('期間')
+  const band = view.container.querySelector('[data-style-dashboard]')!
+  expect(card.compareDocumentPosition(controls) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(controls.compareDocumentPosition(band) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+})
+
+it('専用画面の閲覧のみでもカードを隠さず、進み具合は読まずに権限がないことを出す', async () => {
   state.role = 'viewer'
   render(<StyleDashboard style="restaurant" />)
   const card = (await screen.findByRole('heading', { name: 'はじめにやること' })).closest('section')!
   expect(card.querySelectorAll('a')).toHaveLength(0)
-  expect(card.querySelectorAll('button[aria-disabled="true"]').length).toBeGreaterThan(0)
+  expect(card.textContent).toContain('この操作の権限がありません')
+  expect(firstRun.enabled.filter(Boolean)).toHaveLength(0)
 })
 
 /*
@@ -142,13 +177,7 @@ it.each(['viewer', 'staff'])('%sにも使い方の設定の入口を出さず、
   /* 「確かめる」は9項目の最終確認の行だけ。使い方の設定の入口（設定を確認する・中身を見る）は出さない。 */
   expect(screen.queryByRole('button', { name: '設定を確認する' })).toBeNull()
   expect(screen.queryByRole('button', { name: '中身を見る' })).toBeNull()
-  if (role === 'viewer') {
-    /* 閲覧のみは行の入口も灰色の「開く」で残す。 */
-    const locked = screen.getAllByRole('button', { name: '開く' })
-    expect(locked.length).toBeGreaterThan(0)
-    for (const button of locked) expect(button.getAttribute('aria-disabled')).toBe('true')
-    fireEvent.click(locked[0])
-  }
+  if (role === 'viewer') expect(screen.queryAllByRole('button', { name: '開く' })).toHaveLength(0)
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(state.push).not.toHaveBeenCalled()
   expect(state.save).not.toHaveBeenCalled()
@@ -176,16 +205,13 @@ it('使い方の状態が遅れたときは案内と数字を一緒に出す', a
   expect(await screen.findByText('未配席 1・枠閉じ 2')).toBeTruthy()
 })
 
-it.each(['restaurant', 'salon', 'consult', 'lesson'].flatMap(style => ['0', 'summary'].map(step => [style, step])))('%sはsetup=%sを同じ専用画面で開き、閉じても期間を残す', async (style, step) => {
+it.each(['restaurant', 'salon', 'consult', 'lesson'].flatMap(style => ['0', 'summary'].map(step => [style, step])))('%sは旧setup=%sでも同じ専用画面を保つ', async (style, step) => {
   state.search = `setup=${step}&range=week`
   state.get.mockResolvedValue({ success: true, data: { style, styleSelected: true, version: 2, answers: {} } })
   const view = render(<StyleDashboard style={style as 'restaurant' | 'salon' | 'consult' | 'lesson'} />)
-  await screen.findByRole('dialog', { name: step === 'summary' ? '準備ができました' : '使い方のスタイルを選ぶ' })
-  if (step === 'summary') await screen.findByRole('heading', { name: '入った物', exact: true })
+  await waitFor(() => expect(state.replace).toHaveBeenLastCalledWith('/?range=week'))
   expect(view.container.querySelector('[data-style-dashboard]')?.getAttribute('data-style-dashboard')).toBe(style)
-  fireEvent.click(screen.getByRole('button', { name: '閉じる', exact: true }))
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-  expect(state.replace).toHaveBeenLastCalledWith('/?range=week')
+  expect(screen.queryByRole('dialog', { name: /使い方のスタイル|準備ができました/ })).toBeNull()
   expect(state.save).not.toHaveBeenCalled()
 })
 
@@ -198,7 +224,7 @@ it.each(['restaurant', 'salon', 'consult', 'lesson'] as const)('%sはQRを1つ�
 })
 
 it.each(['viewer', 'staff'])('役割%sでは専用画面のURLでも質問を開かない', async role => {
-  state.search = 'setup=0'
+  state.search = 'setup=0&setupReturn=accounts'
   const view = render(<StyleDashboard style="restaurant" />)
   await screen.findByRole('dialog', { name: '使い方のスタイルを選ぶ' })
   state.role = role
@@ -221,4 +247,43 @@ it.each(['admin','staff','viewer'])('飲食のホームでも復旧案内を出�
     expect(reasonId).toBeTruthy()
     expect(document.getElementById(reasonId!)?.textContent).toBe(role==='viewer'?'閲覧のみのため変更できません。オーナーか管理者に頼んでください。':'この操作はオーナーか管理者だけができます。')
   }
+})
+
+it('飲食の手順が全部済むとカードを隠し、未確認があれば出す', async () => {
+  firstRun.steps = buildStepsFromApi(['accounts', 'featureSet', 'attributes', 'friendAdd', 'scenario', 'firstMessage'].map(key => ({ key, state: 'done', href: '/getting-started', reason: null })) as Parameters<typeof buildStepsFromApi>[0])
+  firstRun.progressSteps = Object.fromEntries(['attributes', 'friendAdd', 'scenario', 'hours', 'followup', 'richMenu'].map(key => [key, { complete: true }]))
+  const view = render(<StyleDashboard style="restaurant" />)
+  await screen.findByText('未配席 1・枠閉じ 2')
+  expect(screen.queryByRole('heading', { name: 'はじめにやること' })).toBeNull()
+  firstRun.progressSteps = { ...firstRun.progressSteps, hours: { complete: null } }
+  view.rerender(<StyleDashboard style="restaurant" />)
+  expect(await screen.findByRole('heading', { name: 'はじめにやること' })).toBeTruthy()
+})
+
+it('飲食は全手順が完了していても設定の取得中と失敗時は案内を残し、復旧後に隠す', async () => {
+  firstRun.steps = buildStepsFromApi(['accounts', 'featureSet', 'attributes', 'friendAdd', 'scenario', 'firstMessage'].map(key => ({ key, state: 'done', href: '/getting-started', reason: null })) as Parameters<typeof buildStepsFromApi>[0])
+  firstRun.progressSteps = Object.fromEntries(['attributes', 'friendAdd', 'scenario', 'hours', 'followup', 'richMenu'].map(key => [key, { complete: true }]))
+  let reject!: (reason: Error) => void
+  state.warnings.mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail }))
+  render(<StyleDashboard style="restaurant" />)
+  await waitFor(() => expect(state.warnings).toHaveBeenCalled())
+  expect(await screen.findByRole('region', { name: 'はじめにやること', hidden: true })).toBeTruthy()
+  await act(async () => reject(new Error('offline')))
+  expect(await screen.findByText('使い方の設定を確認できませんでした')).toBeTruthy()
+  expect(screen.getByRole('region', { name: 'はじめにやること' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'もう一度読み込む' }))
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'はじめにやること', hidden: true })).toBeNull())
+  expect(state.warnings).toHaveBeenCalledTimes(2)
+})
+
+it.each(['bookings', 'people'])('飲食の %s タブは開く先を示し、空の一覧の決まり文句を出さない', async (tab) => {
+  state.search = `tab=${tab}`
+  render(<StyleDashboard style="restaurant" />)
+  const label = tab === 'bookings' ? '予約' : 'お客さま'
+  const open = await screen.findByRole('link', { name: `${label}を開く` })
+  expect(open.getAttribute('href')).toBe(tab === 'bookings' ? '/restaurant-test/reservations' : '/friends')
+  expect(screen.getByText(`${label}の一覧は専用の画面にあります`)).toBeTruthy()
+  expect(screen.getByText(`確認と操作は［${label}を開く］から行えます。`)).toBeTruthy()
+  expect(document.body.textContent).not.toContain('条件を変えるか、新しく作成してください。')
+  expect(document.body.textContent).not.toContain('今の画面で見られます')
 })

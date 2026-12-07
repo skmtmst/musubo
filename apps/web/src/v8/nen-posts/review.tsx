@@ -1,6 +1,6 @@
 'use client'
 
-import { canManageRole, useStaffRole } from '@/lib/staff-role'
+import { canAdministerRole, canManageRole, useStaffRole } from '@/lib/staff-role'
 import { DetailV8 } from './review-detail'
 import { RejectDialogV8,ReviewListV8 } from './review-list'
 import { PHOTO_PAGE_SIZE,PhotoPageResponse,PhotoStatus,PhotoView,REVIEW_REASONS,ReviewReasonCode,boardNode,photoPagePath } from './review-model'
@@ -45,7 +45,9 @@ import StatusBadge from '@/components/shared/status-badge';
 import { ActionCell, DataTable, TableHeadRow, Td, Th, Tr } from '@/components/shared/table';
 import { DetailColumns } from '@/components/templates/detail-columns';
 import { safePhotoSrc } from './src';
+import MediaThumbnail from '@/components/shared/media-thumbnail';
 import { formatPhotoReceivedAt } from './time';
+import PhotoSafetyQueue from './safety-queue';
 
 /** 確認を閉じた後やアカウント・権限が変わった後の確定を無効にする。 */
 function usePhotoConfirmWindow(accountId: string | null, canEdit: boolean) {
@@ -96,7 +98,10 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
   const [allPhotosLoading, setAllPhotosLoading] = useState(false)
   const [reviewing, setReviewing] = useState<string | null>(null)
   // 審査・見送りの口は owner/admin だけ。staff は見るだけ。
-  const canEdit = canManageRole(useStaffRole())
+  const staffRole = useStaffRole()
+  const canEdit = canManageRole(staffRole)
+  /** 安全確認の判断はオーナーと管理者だけ（閲覧のみは effective role で viewer になる）。null は確かめている間。 */
+  const canDecideSafety = staffRole === null ? null : canAdministerRole(staffRole)
   const [historyOpen, setHistoryOpen] = useState(false)
   const loadSequence = useRef(0)
   const accountGeneration = useRef(0)
@@ -330,7 +335,7 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
       /*
        * マイルの手続きは EC 会員とつながっている採用だけで始まる。
        * つながっていない採用に「手続きを始めました」と伝えるのは、
-       * できていない約束をすることになる（#931 N-307）。
+       * できていない約束をすることになるため、未接続時は表現を分ける。
        */
       const adoptedNote = response.data.rewardSkipped === 'duplicate'
         ? '同じ写真はすでに報酬付きで採用されているため、点数は付けずに採用しました。'
@@ -506,8 +511,10 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
     }
   }
 
+  const retryNotificationLock = useRef(false)
   const retryNotification = async (id: string) => {
-    if (!accountId || !canEdit) return
+    if (!accountId || !canEdit || retryNotificationLock.current) return
+    retryNotificationLock.current = true
     const generation = accountGeneration.current
     const idempotencyKey = retryKeys.current.get(id) ?? crypto.randomUUID()
     retryKeys.current.set(id, idempotencyKey)
@@ -528,6 +535,7 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
         setNotice(describeApiFailure(error, '保存')) }
       }
     } finally {
+      retryNotificationLock.current = false
       setReviewing(null)
     }
   }
@@ -575,6 +583,7 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
               <ReadOnlyNotice role="status" data-design-node="photo-viewer-band">閲覧のみで見ています。変える操作は管理者に頼んでください。</ReadOnlyNotice>
             </div>
           ) : null}
+          <PhotoSafetyQueue accountId={accountId} canDecide={canDecideSafety} bandClassName={styles.viewerRow} />
           <div className={styles.stats}>
             <KpiBand data-design="KPIs" aria-label="投稿の数の帯">
               <KpiCard presentation="band" title="審査待ち" icon={<History size={16} aria-hidden="true" />}
@@ -656,7 +665,7 @@ export default function PhotoReviewV8({ accountId }: { accountId: string | null 
         </>
       }
     >
-      {bulkFailed.length > 0 ? <section className={styles.deliveryFailures} aria-label="LINE通知を送れなかった写真"><p>LINE通知を送れなかった写真（{formatNumber(bulkFailed.length)} 枚）・通知だけ再送できます</p>{bulkFailed.map((item) => <div key={item.photoId}><span>{item.petName}</span>{canEdit ? <Button variant="secondary" disabled={reviewing !== null} onClick={() => void retryNotification(item.photoId)}>LINE通知を再送</Button> : null}</div>)}</section> : null}
+      {bulkFailed.length > 0 ? <section className={styles.deliveryFailures} aria-label="LINE通知を送れなかった写真"><p>LINE通知を送れなかった写真（{formatNumber(bulkFailed.length)} 枚）・通知だけ再送できます</p>{bulkFailed.map((item) => <div key={item.photoId}><span>{item.petName}</span>{canEdit ? <Button variant="secondary" disabled={reviewing !== null} busy={reviewing === item.photoId} busyLabel="再送しています…" onClick={() => retryNotification(item.photoId)}>LINE通知を再送</Button> : null}</div>)}</section> : null}
       {!accountId ? (
         <div className={styles.stateBox}>
           <ListState
@@ -752,7 +761,7 @@ function viewsText(value: unknown): string {
 /**
  * 公式サイト掲載。列：写真・ペット・どこで使っているか・
  * 過去30日に見た・公開の同意・掲載先から外す。右に出すときの決めごと。
- * 30日集計は日別の記録から表示し、記録がなければ「—」。掲載先の編集・撤回の整理・外した履歴を保つ。
+ * 30日集計は日別の記録から表示し、記録がなければ「—」。掲載先の編集・撤回の整理・解除した履歴を保つ。
  */
 function PublicationsV8({
   accountId,
@@ -956,8 +965,10 @@ function PublicationsV8({
                       <Tr key={text(item.id)} data-table-layout="columns">
                         <Td>
                           {imageSrc ? (
-                            // eslint-disable-next-line @next/next/no-img-element -- 掲載中の公開写真
-                            <img width={56} height={56} src={imageSrc} alt={`${name}の公開写真`} loading="lazy" className={styles.pubThumb} />
+                            /* 掲載中の公開写真。読み込めない時は壊れた絵を出さず、欠けた印にする。 */
+                            <span className={styles.pubThumb} data-pub-photo="">
+                              <MediaThumbnail kind="image" size="compact" src={imageSrc} alt={`${name}の公開写真`} failedLabel={`${name}の写真を読み込めません`} />
+                            </span>
                           ) : (
                             <span aria-hidden="true" className={styles.pubThumb} />
                           )}

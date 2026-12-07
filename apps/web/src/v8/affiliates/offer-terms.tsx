@@ -1,9 +1,8 @@
 'use client'
 
 /*
- * G-2 案件の決まり（#823）。報酬・数える期間・上限・受付の期間を、
- * 今の版と上限の残り・版の履歴と一緒に出す。保存するたびに版が増え、
- * 前の版は変わらない。
+ * 案件の決まり（報酬・数える期間・上限・受付期間）を、現行版・上限の残り・版の履歴と
+ * 合わせて表示・編集する。保存するたびに新しい版が追加され、過去版は不変として残る。
  */
 import { useCallback, useEffect, useId, useState } from 'react'
 import { api, type AffiliateOffer, type OfferCapStatus, type OfferVersion } from '@/lib/api'

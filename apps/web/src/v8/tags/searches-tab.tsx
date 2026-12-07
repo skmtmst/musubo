@@ -1,4 +1,5 @@
 'use client'
+import { knownValue } from '@/lib/known-value'
 import { DetailContent, DetailFields, DetailInlineEdit } from '@/components/shared/detail-content'
 
 import { notifySaved, notifyToast } from '@/components/shared/toast';
@@ -44,7 +45,8 @@ import { filterSavedSearches, savedSearchKpiValues, type SavedSearchUsageFilter 
 import { formatDay, formatNumber } from '@/lib/format';
 import styles from './list.module.css'
 import TruncatedText from '@/components/shared/truncated-text'
-import { permissionDeniedMessage, describeApiFailure } from '@/components/shared/api-error-message';
+import { describeApiFailureForRole, forbiddenMessageForRole } from '@/components/shared/role-forbidden-message';
+import { useStaffRole } from '@/lib/staff-role';
 import { emptyValue } from '@/components/shared/empty-value';
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors';
 import { ListToolbarEnd, ListToolbarSearchSlot } from '@/components/shared/list-toolbar';
@@ -88,10 +90,10 @@ export function conditionSummary(split: { all: string[]; any: string[]; note: st
 export function usageSummary(usedIn: SavedSearch['usedIn']): string {
   if (usedIn === undefined) return '—'
   if (usedIn.length === 0) return 'なし'
-  if (usedIn.length === 1) return `${USAGE_WORDS[usedIn[0].kind] ?? 'そのほか'}「${usedIn[0].name}」`
+  if (usedIn.length === 1) return `${knownValue(USAGE_WORDS, usedIn[0].kind, 'そのほか')}「${usedIn[0].name}」`
   const counts = new Map<string, number>()
   for (const usage of usedIn) {
-    const word = USAGE_WORDS[usage.kind] ?? 'そのほか'
+    const word = knownValue(USAGE_WORDS, usage.kind, 'そのほか')
     counts.set(word, (counts.get(word) ?? 0) + 1)
   }
   return [...counts].map(([word, count]) => `${word} ${count}`).join('・')
@@ -105,13 +107,18 @@ function updatedText(search: SavedSearch): string {
 }
 
 export default function SearchesTab({ accountId, canEdit, explanation = false }: { accountId: string | null; canEdit: boolean; explanation?: boolean }) {
+  const staffRole = useStaffRole()
+  const staffRoleRef = useRef(staffRole); staffRoleRef.current = staffRole
   const saveErrors = useSaveFormErrors()
   const router = useRouter()
   const { value: items, setValue: setItems, hasValue: loaded } = useListSnapshot<SavedSearch[]>(accountId ?? '', [])
   const { value: summary, setValue: setSummary } = useListSnapshot<SavedSearchSummary | null>(accountId ?? '', null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
+  const [loadErrorCause, setLoadErrorCause] = useState<unknown>(null)
   const [forbidden, setForbidden] = useState(false)
+  const [labelsLoading, setLabelsLoading] = useState(false)
+  const [labelsFailed, setLabelsFailed] = useState(false)
   // 並び替え・削除・複製の失敗。読み込みの失敗は loadError。
   const [error, setError] = useState('')
   const [retryOrder, setRetryOrder] = useState<SavedSearch[] | null>(null)
@@ -134,24 +141,34 @@ export default function SearchesTab({ accountId, canEdit, explanation = false }:
   const { id: activeSearchId, setId: setActiveSearchId } = detailGuard
   const openSearchDetail = (id: string) => withViewTransition(() => setActiveSearchId(current => current === id ? null : id))
   const loadSequence = useRef(0)
+  const loadInFlight = useRef(false)
+  const labelsSequence = useRef(0)
+  const labelsInFlight = useRef(false)
+  const reorderInFlight = useRef(false)
+  const duplicateInFlight = useRef(false)
 
-  const load = useCallback(async () => {
-    const sequence = ++loadSequence.current
-    setLoading(true)
-    setLoadError('')
-    setForbidden(false)
-    if (!accountId) {
-      setLoading(false)
-      return
-    }
-    /* 補助取得（タグ名・マーク名・シナリオ名・項目名）は一覧とは別に待つ（PERF-14）。 */
-    void Promise.allSettled([
-      api.tags.list({ accountId }),
-      api.supportMarks.list(accountId, { suppressFeatureDisabledEvent: true }),
-      api.scenarios.list({ accountId }),
-      api.friendFields.list(accountId, undefined, { suppressFeatureDisabledEvent: true }),
-    ]).then(([tagResult, markResult, scenarioResult, fieldResult]) => {
-      if (sequence !== loadSequence.current) return
+  const fetchLabels = useCallback(async (targetAccountId: string, { userInitiated = false } = {}) => {
+    if (userInitiated && labelsInFlight.current) return
+    const seq = ++labelsSequence.current
+    labelsInFlight.current = true
+    setLabelsLoading(true)
+    try {
+      /* 補助取得（タグ名・マーク名・シナリオ名・項目名）は一覧とは別に待つ（PERF-14）。 */
+      const [tagResult, markResult, scenarioResult, fieldResult] = await Promise.allSettled([
+        api.tags.list({ accountId: targetAccountId }),
+        api.supportMarks.list(targetAccountId, { suppressFeatureDisabledEvent: true }),
+        api.scenarios.list({ accountId: targetAccountId }),
+        api.friendFields.list(targetAccountId, undefined, { suppressFeatureDisabledEvent: true }),
+      ])
+      if (seq !== labelsSequence.current || currentAccount.current !== targetAccountId) return
+      const isOptionalDisabled = (result: PromiseSettledResult<unknown>) =>
+        result.status === 'rejected' && result.reason instanceof ApiError && (result.reason.status === 403 || result.reason.status === 404)
+      const ok = (result: PromiseSettledResult<{ success: boolean }>) => result.status === 'fulfilled' && result.value.success
+      const anyFailed =
+        !ok(tagResult) ||
+        (!ok(markResult) && !isOptionalDisabled(markResult)) ||
+        !ok(scenarioResult) ||
+        (!ok(fieldResult) && !isOptionalDisabled(fieldResult))
       if (tagResult.status === 'fulfilled' && tagResult.value.success) setTags(tagResult.value.data)
       setConditionLabels({
         marks: markResult.status === 'fulfilled' && markResult.value.success
@@ -164,7 +181,35 @@ export default function SearchesTab({ accountId, canEdit, explanation = false }:
           ? Object.fromEntries(fieldResult.value.data.map((field) => [field.fieldKey, field.name]))
           : {},
       })
-    })
+      setLabelsFailed(anyFailed)
+    } finally {
+      if (seq === labelsSequence.current) {
+        labelsInFlight.current = false
+        setLabelsLoading(false)
+      }
+    }
+  }, [setTags, setConditionLabels])
+
+  const reloadLabels = useCallback(async () => {
+    if (!accountId) return
+    await fetchLabels(accountId, { userInitiated: true })
+  }, [accountId, fetchLabels])
+
+  const load = useCallback(async ({ userInitiated = false } = {}) => {
+    if (userInitiated && loadInFlight.current) return
+    const sequence = ++loadSequence.current
+    loadInFlight.current = true
+    setLoading(true)
+    setLoadError('')
+    setLoadErrorCause(null)
+    setForbidden(false)
+    setLabelsFailed(false)
+    if (!accountId) {
+      loadInFlight.current = false
+      setLoading(false)
+      return
+    }
+    void fetchLabels(accountId)
     try {
       const savedSearches = await api.savedSearches.list(accountId, { limit: MAX_SAVED })
       if (sequence !== loadSequence.current) return
@@ -175,13 +220,17 @@ export default function SearchesTab({ accountId, canEdit, explanation = false }:
       const fieldFailure = saveErrors.capture(reason);
 
       if (sequence === loadSequence.current) {
+        setLoadErrorCause(reason)
         if (reason instanceof ApiError && reason.status === 403) setForbidden(true)
-        else { if (!fieldFailure) setLoadError(describeApiFailure(reason, '保存した検索の読み込み')) }
+        else { if (!fieldFailure) setLoadError(describeApiFailureForRole(reason, '保存した検索の読み込み', staffRoleRef.current, 'store')) }
       }
     } finally {
-      if (sequence === loadSequence.current) setLoading(false)
+      if (sequence === loadSequence.current) {
+        loadInFlight.current = false
+        setLoading(false)
+      }
     }
-  }, [accountId, saveErrors, setItems, setSummary, setTags, setConditionLabels])
+  }, [accountId, fetchLabels, saveErrors, setItems, setSummary])
   useEffect(() => { void load() }, [load])
 
   /* アカウントが変わったら、前のアカウントの削除確認を閉じる。 */
@@ -192,6 +241,10 @@ export default function SearchesTab({ accountId, canEdit, explanation = false }:
     setRetryOrder(null)
     setPage(1)
     setOpenMenuId(null)
+    return () => {
+      labelsSequence.current += 1
+      labelsInFlight.current = false
+    }
   }, [accountId])
 
   const confirmRemove = async (search: SavedSearch) => {
@@ -210,7 +263,7 @@ export default function SearchesTab({ accountId, canEdit, explanation = false }:
     } catch (reason) {
       if (renderedDeleteTicket !== deleteTicket.current || accountId !== currentAccount.current) return false
       saveErrors.capture(reason)
-      setError(describeApiFailure(reason, '削除'))
+      setError(describeApiFailureForRole(reason, '削除', staffRoleRef.current, 'store'))
       return false
     } finally {
       deleteLock.current = false
@@ -219,7 +272,8 @@ export default function SearchesTab({ accountId, canEdit, explanation = false }:
 
   /* 複製して保存：同じ条件・共有範囲で、名前に「のコピー」を付けて新しく保存する。 */
   const duplicate = async (search: SavedSearch) => {
-    if (!search.lineAccountId) return
+    if (!search.lineAccountId || duplicateInFlight.current) return
+    duplicateInFlight.current = true
     setError('')
     try {
       const res = await api.savedSearches.create({
@@ -236,13 +290,16 @@ export default function SearchesTab({ accountId, canEdit, explanation = false }:
 
       { if (!fieldFailure)
 
-      setError(describeApiFailure(reason, '複製')) }
+      setError(describeApiFailureForRole(reason, '複製', staffRoleRef.current, 'store')) }
+    } finally {
+      duplicateInFlight.current = false
     }
   }
 
   /* 並び替えは /api/saved-searches/reorder へ1回で渡す（ATTR-02/03）。 */
   const applyOrder = async (next: SavedSearch[]) => {
-    if (!accountId) return
+    if (!accountId || reorderInFlight.current) return
+    reorderInFlight.current = true
     const previous = items
     setItems(next)
     setError('')
@@ -255,12 +312,14 @@ export default function SearchesTab({ accountId, canEdit, explanation = false }:
       const fieldFailure = saveErrors.capture(reason)
       setItems(previous);
 
-      const message = describeApiFailure(reason, '並び順の保存')
+      const message = describeApiFailureForRole(reason, '並び順の保存', staffRoleRef.current, 'store')
       { if (!fieldFailure)
 
       setError(message) }
       setRetryOrder(next)
       notifyToast(message, { tone: 'error', actionLabel: 'もう一度', onAction: () => { void applyOrder(next) } })
+    } finally {
+      reorderInFlight.current = false
     }
   }
 
@@ -294,7 +353,7 @@ export default function SearchesTab({ accountId, canEdit, explanation = false }:
     await applyOrder(mergeVisibleOrder(items, visibleNext))
   }
 
-  /* 行の「…」と右クリックは同じ中身。閲覧のみは変える操作を出さない（2026-10-06 オーナー）。 */
+  /* 行の「…」と右クリックは同じ中身。閲覧のみ権限には変える操作を出さない。 */
   const rowMenuItemsRaw = (search: SavedSearch): ActionMenuItem[] => {
     const list: ActionMenuItem[] = []
     const index = filteredList.findIndex((item) => item.id === search.id)
@@ -345,11 +404,14 @@ export default function SearchesTab({ accountId, canEdit, explanation = false }:
     }))
 
   const sharedCount = items.filter((item) => item.isShared).length
+  const kpiLoading = Boolean(accountId) && !loaded && !loadError && !forbidden
+  const kpiError = Boolean(loadError)
+  const kpiUnavailableDetail = forbidden ? '権限がありません' : kpiError ? '読み込めませんでした' : kpiLoading ? '読み込んでいます' : null
   const kpiCards = [
-    { title: '保存した条件', icon: Bookmark, value: kpis.total, unit: '件', detail: ready ? `自分 ${items.length - sharedCount}・共有 ${sharedCount}` : emptyValue('unknown') },
-    { title: '配信で使っている', icon: Send, value: kpis.usedInBroadcasts, unit: '件', detail: '一斉配信・自動処理' },
-    { title: '該当なし', icon: CircleDashed, value: kpis.zeroMatches, unit: '件', detail: '条件が古いかも' },
-    { title: '今月の利用', icon: MousePointerClick, value: kpis.callsThisMonth, unit: '回', detail: kpis.callsThisMonth === null ? '利用の記録は未接続' : '友だち一覧で開いた回数' },
+    { title: '保存した条件', icon: Bookmark, value: forbidden || kpiError ? null : kpis.total, unit: '件', detail: kpiUnavailableDetail ?? (ready ? `自分 ${items.length - sharedCount}・共有 ${sharedCount}` : emptyValue('unknown')) },
+    { title: '配信で使っている', icon: Send, value: forbidden || kpiError ? null : kpis.usedInBroadcasts, unit: '件', detail: kpiUnavailableDetail ?? '一斉配信・自動処理' },
+    { title: '該当なし', icon: CircleDashed, value: forbidden || kpiError ? null : kpis.zeroMatches, unit: '件', detail: kpiUnavailableDetail ?? '条件が古いかも' },
+    { title: '今月の利用', icon: MousePointerClick, value: forbidden || kpiError ? null : kpis.callsThisMonth, unit: '回', detail: kpiUnavailableDetail ?? (kpis.callsThisMonth === null ? '利用の記録は未接続' : '友だち一覧で開いた回数') },
   ]
 
   const filterActive = Boolean(query || usageFilter !== 'all' || matchFilter !== 'all')
@@ -357,9 +419,9 @@ export default function SearchesTab({ accountId, canEdit, explanation = false }:
   const table = !accountId ? (
     <ListState kind="empty" title="上部でLINE公式アカウントを選んでください"   />
   ) : forbidden ? (
-    <ListState kind="error" title="保存した検索を見る権限がありません" description={permissionDeniedMessage('store')}  />
+    <ListState kind="error" title="保存した検索を見る権限がありません" description={forbiddenMessageForRole(staffRole, 'store', { error: loadErrorCause })} onRetry={() => load({ userInitiated: true })} />
   ) : loadError ? (
-    <ListState kind="error" title="保存した検索を読み込めませんでした" description={loadError}  action={<><Button type="button" onClick={() => load()} busyLabel="処理中…">もう一度読み込む</Button></>} />
+    <ListState kind="error" error={loadErrorCause} title="保存した検索を読み込めませんでした" description={loadErrorCause instanceof ApiError && loadErrorCause.status === 429 ? undefined : loadError} onRetry={() => load({ userInitiated: true })} />
   ) : ready && items.length === 0 ? (
     <ListState kind="empty" title="まだ保存した検索はありません" description="友だち一覧で条件を絞り、「この条件を保存」を押すとここに追加されます。"  icon={<Filter className={styles.stateIcon} aria-hidden="true" />} action={<>{canEdit ? <Button href="/friends" variant="primary">友だち一覧で条件を作る</Button> : null}</>} />
   ) : ready && visible.length === 0 ? (
@@ -448,23 +510,24 @@ export default function SearchesTab({ accountId, canEdit, explanation = false }:
 
   return (
     <SaveErrorScope errors={saveErrors}><>
-      <KpiBand data-design="KPIs" className={styles.kpis}>
-        {kpiCards.map((kpi) => (
-          <KpiCard
-            key={kpi.title}
-            presentation="band"
-            title={kpi.title}
-            icon={<kpi.icon size={16} aria-hidden="true" />}
-            value={kpi.value}
-            unit={kpi.value == null ? '' : kpi.unit}
-            detail={kpi.detail}
-            loading={Boolean(accountId) && !loaded && !loadError && !forbidden}
-          />
-        ))}
-      </KpiBand>
-
       <ListPageBody
         skeleton
+        stats={
+          <KpiBand data-design="KPIs" className={styles.kpis}>
+            {kpiCards.map((kpi) => (
+              <KpiCard
+                key={kpi.title}
+                presentation="band"
+                title={kpi.title}
+                icon={<kpi.icon size={16} aria-hidden="true" />}
+                value={kpi.value}
+                unit={kpi.value == null ? '' : kpi.unit}
+                detail={kpi.detail}
+                loading={kpiLoading}
+              />
+            ))}
+          </KpiBand>
+        }
         explanation={explanation ? '友だち一覧で絞り込みを作り「この条件を保存」で保存します。配信や自動処理の宛先にも使えます。' : undefined}
         listHelp={canEdit ? `保存は最大 ${MAX_SAVED} 件。行の「…」に：編集・複製して保存・削除。` : `保存は最大 ${MAX_SAVED} 件。`}
         toolbar={<>
@@ -504,11 +567,23 @@ export default function SearchesTab({ accountId, canEdit, explanation = false }:
           </ListPager>
         ) : undefined}
       >
+        {ready && labelsFailed ? (
+          <Notice
+            tone="warn"
+            action={
+              <Button variant="secondary" type="button" onClick={() => reloadLabels()} disabled={labelsLoading} busy={labelsLoading} busyLabel="読み込んでいます…">
+                条件名を読み直す
+              </Button>
+            }
+          >
+            条件に使うタグやシナリオなどの名前の一部を読み込めませんでした。一覧の確認や操作は続けられます。
+          </Notice>
+        ) : null}
         {error ? (
           <Notice tone="danger" >{error}{retryOrder ? (
-              <Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => { const next = retryOrder; setRetryOrder(null); if (next) void applyOrder(next) }}>再試行</Button>
+              <Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => { const next = retryOrder; setRetryOrder(null); return next ? applyOrder(next) : undefined }}>再試行</Button>
             ) : (
-              <Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => { setError(''); void load() }}>状態を確認する</Button>
+              <Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => { setError(''); return load({ userInitiated: true }) }}>状態を確認する</Button>
             )}</Notice>
         ) : null}
         <RefreshCover refreshing={loading && loaded}>{table}</RefreshCover>

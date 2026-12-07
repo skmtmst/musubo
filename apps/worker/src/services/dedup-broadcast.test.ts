@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { computeDedupBroadcastPreview } from './dedup-broadcast.js';
 import { createTestD1, insertFriend } from '../test-utils/d1-sqlite.js';
 
@@ -334,8 +334,10 @@ class MockLineClient {
   }
 }
 
-// 失敗アカウントの更新、履歴 batch、プレビュー取得の SQL に対応し、渡した対象に合う結果を返す試験 DB を使う。
+// プレビュー取得だけ決めた結果を返し、台帳・進捗・失敗アカウントの読み書きは実 SQLite へ通して列名で観測する。
+const openedSendDbs: Array<ReturnType<typeof createTestD1>> = [];
 function makeSendDb(opts: {
+  broadcastId: string;
   selectedCounts?: Array<{ line_account_id: string; cnt: number }>;
   rankedRows?: Array<{
     friend_id: string;
@@ -346,49 +348,71 @@ function makeSendDb(opts: {
   }>;
   accountMeta?: Array<{ id: string; name: string; country: string | null }>;
 }) {
+  const seed = createTestD1();
+  openedSendDbs.push(seed);
+  seed.raw.prepare(
+    `INSERT INTO broadcasts
+       (id, title, message_type, message_content, target_type, status, send_attempt_no, lock_version)
+     VALUES (?, '試験', 'text', 'hello', 'multi-account-dedup', 'sending', 1, 1)`,
+  ).run(opts.broadcastId);
   const updates: Record<string, unknown> = {};
-  // Per-batch progress UPDATE 履歴。resume テスト用に full snapshot を取る。
-  // bind タイミングで capture することで、run/batch どちらの実行経路でも
-  // 拾えるようにする (現在の実装は db.batch 経由のため、run フックだと取れない)。
   const progressUpdates: Array<{ progress: unknown; successCount: unknown }> = [];
   const batches: unknown[][] = [];
+  const readBroadcast = () =>
+    seed.raw.prepare(
+      'SELECT dedup_progress, success_count, failed_account_ids FROM broadcasts WHERE id = ?',
+    ).get(opts.broadcastId) as {
+      dedup_progress: string | null;
+      success_count: number;
+      failed_account_ids: string | null;
+    };
   const db = {
     prepare(sql: string) {
       const isSelectedCount = sql.includes('SELECT line_account_id, COUNT(*) AS cnt');
       const isRanked = sql.includes('ROW_NUMBER() OVER');
       const isAccountMetaList = sql.includes('FROM line_accounts WHERE id IN');
+      if (isSelectedCount || isRanked || isAccountMetaList) {
+        return {
+          bind(..._params: unknown[]) {
+            return {
+              __sql: sql,
+              async first<T>(): Promise<T | null> { return null; },
+              async all<T>(): Promise<{ results: T[] }> {
+                if (isSelectedCount) return { results: (opts.selectedCounts ?? []) as unknown as T[] };
+                if (isRanked) return { results: withIdentKey(opts.rankedRows ?? []) as unknown as T[] };
+                return { results: (opts.accountMeta ?? []) as unknown as T[] };
+              },
+              async run() { return { success: true, meta: { changes: 0 } } as D1Response; },
+            };
+          },
+        };
+      }
       const isFailedUpdate = sql.includes('UPDATE broadcasts SET failed_account_ids');
       const isProgressUpdate =
         sql.includes('UPDATE broadcasts SET dedup_progress') &&
         sql.includes('success_count');
-      return {
-        bind(...params: unknown[]) {
-          if (isProgressUpdate) {
-            progressUpdates.push({ progress: params[0], successCount: params[1] });
-          }
-          return {
-            // batch に載った文を後から見分けるための印。どの文が
-            // どの batch に入ったか（= 何と何が同時に確定するか）を
-            // 試験が読めるようにする。
-            __sql: sql,
-            async first<T>(): Promise<T | null> { return null; },
-            async all<T>(): Promise<{ results: T[] }> {
-              if (isSelectedCount) return { results: (opts.selectedCounts ?? []) as unknown as T[] };
-              if (isRanked) return { results: withIdentKey(opts.rankedRows ?? []) as unknown as T[] };
-              if (isAccountMetaList) return { results: (opts.accountMeta ?? []) as unknown as T[] };
-              return { results: [] };
-            },
-            async run() {
-              if (isFailedUpdate) updates.failed_account_ids = params[0];
-              return { success: true } as D1Response;
-            },
-          };
+      const realStmt = seed.db.prepare(sql);
+      const wrapStmt = (st: D1PreparedStatement): D1PreparedStatement => ({
+        ...st,
+        __sql: sql,
+        __isProgressUpdate: isProgressUpdate,
+        bind: (...params: unknown[]) => wrapStmt(st.bind(...params)),
+        run: async () => {
+          const result = await st.run();
+          if (isFailedUpdate) updates.failed_account_ids = readBroadcast().failed_account_ids;
+          return result;
         },
-      };
+      } as unknown as D1PreparedStatement);
+      return wrapStmt(realStmt);
     },
     async batch(stmts: D1PreparedStatement[]) {
       batches.push(stmts as unknown as unknown[]);
-      return Array(stmts.length).fill({ success: true });
+      const results = await seed.db.batch(stmts);
+      if ((stmts as unknown as Array<{ __isProgressUpdate?: boolean }>).some((st) => st.__isProgressUpdate)) {
+        const row = readBroadcast();
+        progressUpdates.push({ progress: row.dedup_progress, successCount: row.success_count });
+      }
+      return results;
     },
   } as unknown as D1Database;
   return { db, updates, batches, progressUpdates };
@@ -400,9 +424,13 @@ describe('processMultiAccountDedupBroadcast', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
+  afterEach(() => {
+    for (const seed of openedSendDbs.splice(0)) seed.raw.close();
+  });
 
   it('all accounts succeed: failedAccountIds is empty', async () => {
     const { db } = makeSendDb({
+      broadcastId: 'b1',
       selectedCounts: [
         { line_account_id: 'acc1', cnt: 2 },
         { line_account_id: 'acc2', cnt: 2 },
@@ -454,6 +482,7 @@ describe('processMultiAccountDedupBroadcast', () => {
 
   it('sends every stored bubble while counting one logical recipient once', async () => {
     const { db, batches } = makeSendDb({
+      broadcastId: 'b-multi',
       selectedCounts: [{ line_account_id: 'acc1', cnt: 1 }],
       rankedRows: [{ friend_id: 'f1', line_user_id: 'u1', line_account_id: 'acc1' }],
       accountMeta: [{ id: 'acc1', name: 'A1', country: null }],
@@ -499,6 +528,7 @@ describe('processMultiAccountDedupBroadcast', () => {
 
   it('one account multicast throws: other succeeds, failedAccountIds = [thrower]', async () => {
     const { db, updates } = makeSendDb({
+      broadcastId: 'b2',
       selectedCounts: [
         { line_account_id: 'acc1', cnt: 1 },
         { line_account_id: 'acc2', cnt: 1 },
@@ -544,6 +574,7 @@ describe('processMultiAccountDedupBroadcast', () => {
 
   it('inactive account skipped, not in failedAccountIds', async () => {
     const { db, updates } = makeSendDb({
+      broadcastId: 'b3',
       selectedCounts: [
         { line_account_id: 'acc1', cnt: 1 },
         { line_account_id: 'acc2', cnt: 1 },
@@ -589,6 +620,7 @@ describe('processMultiAccountDedupBroadcast', () => {
     // 1 アカ × 1 batch (1 recipient) — 各 multicast 後に progress UPDATE が走り
     // 再送にも使う宛先と既送IDが残ることを確認する。
     const { db, progressUpdates } = makeSendDb({
+      broadcastId: 'b-progress',
       selectedCounts: [{ line_account_id: 'acc1', cnt: 1 }],
       rankedRows: [{ friend_id: 'f1', line_user_id: 'u1', line_account_id: 'acc1' }],
       accountMeta: [{ id: 'acc1', name: 'A1', country: null }],
@@ -629,6 +661,7 @@ describe('processMultiAccountDedupBroadcast', () => {
     // acc2 はゼロ — 今回1件送る
     // よって multicast は acc2 のみで呼ばれ、result.successCount=2 (累計)
     const { db, progressUpdates } = makeSendDb({
+      broadcastId: 'b-resume',
       selectedCounts: [
         { line_account_id: 'acc1', cnt: 1 },
         { line_account_id: 'acc2', cnt: 1 },
@@ -701,6 +734,7 @@ describe('processMultiAccountDedupBroadcast', () => {
       line_account_id: 'acc1',
     }));
     const { db, progressUpdates } = makeSendDb({
+      broadcastId: 'b-mid-crash',
       selectedCounts: [{ line_account_id: 'acc1', cnt: 501 }],
       rankedRows: recipients501,
       accountMeta: [{ id: 'acc1', name: 'A1', country: null }],
@@ -752,6 +786,7 @@ describe('processMultiAccountDedupBroadcast', () => {
 
   it('renders {{name}} per recipient and uses individual push requests', async () => {
     const { db } = makeSendDb({
+      broadcastId: 'b-personalized',
       selectedCounts: [{ line_account_id: 'acc1', cnt: 2 }],
       rankedRows: [
         { friend_id: 'f1', line_user_id: 'u1', line_account_id: 'acc1', display_name: 'Alice' },
@@ -794,6 +829,7 @@ describe('processMultiAccountDedupBroadcast', () => {
   it('time budget exceeded mid-send: yields with complete=false, persists only sent batches', async () => {
     const N = 1000; // 2 batches (500 + 500)
     const { db, progressUpdates } = makeSendDb({
+      broadcastId: 'b-yield',
       selectedCounts: [{ line_account_id: 'acc1', cnt: N }],
       rankedRows: Array.from({ length: N }, (_, i) => ({
         friend_id: `f${i}`, line_user_id: `u${i}`, line_account_id: 'acc1',
@@ -836,6 +872,7 @@ describe('processMultiAccountDedupBroadcast', () => {
   it('within time budget: sends all batches and reports complete=true', async () => {
     const N = 1000; // 20 batches
     const { db } = makeSendDb({
+      broadcastId: 'b-complete',
       selectedCounts: [{ line_account_id: 'acc1', cnt: N }],
       rankedRows: Array.from({ length: N }, (_, i) => ({
         friend_id: `f${i}`, line_user_id: `u${i}`, line_account_id: 'acc1',

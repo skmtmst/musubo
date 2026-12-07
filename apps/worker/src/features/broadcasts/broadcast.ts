@@ -1,3 +1,7 @@
+import { finishDedupBroadcast, recoverDispatchedDedupClaims } from './broadcast-dedup-progress.js';
+import { countPreLedgerDedupSent } from '../../services/dedup-broadcast-progress.js';
+import { parseStoredConditions, stealthChunkSize } from './broadcast-queue-planning.js';
+export { stealthChunkSize } from './broadcast-queue-planning.js';
 import { assertLimitedAudienceNames, storedDeliveryLimit, limitedDeliveryPlan, freezeLimitedAudience, holdLimitedBroadcast, renewLimitedReservation, LimitedBroadcastError } from './broadcast-delivery-limit.js';
 import { scopeStoredBroadcastSegmentQuery, restrictSegmentInput, scopedFriendIds, storedBroadcastFriendScope } from '../../services/segment-query-scope.js';
 import { BROADCAST_DEFINITION_GUARD_SQL, broadcastDefinitionGuardArgs } from './broadcast-definition-guard.js';
@@ -15,6 +19,7 @@ import {
   updateBroadcastStatus,
   updateBroadcastBatchProgress,
   getFriendsByTag,
+  normalizeFriendLineUserId,
   jstNow,
   updateBroadcastLineRequestId,
   createBroadcastInsight,
@@ -60,6 +65,7 @@ import {
   varyTextMessages,
 } from './broadcast-message-set.js';
 import {
+  RELEASE_RESERVATION_PIN_SQL,
   commonVarValuesForAccount,
   prepareBroadcastCommonVarSnapshot,
 } from '../../services/common-var-snapshot.js';
@@ -102,31 +108,24 @@ export async function processBroadcastSend(
   }
 
   const storedParts = parseBroadcastMessageParts({
-    messageType: broadcast.message_type,
-    messageContent: broadcast.message_content,
-    messageBubblesJson: broadcast.message_bubbles_json,
-    messageOptionsJson: broadcast.message_options_json,
-    altText: broadcast.alt_text,
+    messageType: broadcast.message_type, messageContent: broadcast.message_content,
+    messageBubblesJson: broadcast.message_bubbles_json, messageOptionsJson: broadcast.message_options_json, altText: broadcast.alt_text,
   });
-  const commonVarSnapshot = await prepareBroadcastCommonVarSnapshot(
-    db,
-    broadcast,
-    combinedMessageContent(storedParts),
-  );
-
   const unsupportedVariables = unsupportedMessageVariables(storedParts);
   if (unsupportedVariables.length > 0) {
-    throw new Error(
-      `Unsupported broadcast variables: ${unsupportedVariables.map((v) => `{{${v}}}`).join(', ')}`,
-    );
+    throw new Error(`Unsupported broadcast variables: ${unsupportedVariables.map((v) => `{{${v}}}`).join(', ')}`);
   }
-
+  // 下書きへ戻す事前検査（一時対象者の期限・上限配信の枠）は、予約の固定を外す前に済ませる。
+  const storedSegment = broadcast.target_type === 'segment' ? parseStoredConditions(broadcast.segment_conditions) : null;
+  if (storedSegment) await assertAnalyticsAudiencesUsable(db, storedSegment, broadcast.line_account_id ?? null);
   if (storedDeliveryLimit(broadcast)) {
     const plan = await limitedDeliveryPlan(db, broadcast);
     if (hasRecipientVariablesInParts(storedParts)) await assertLimitedAudienceNames(db, plan!.query);
+    await prepareBroadcastCommonVarSnapshot(db, broadcast, combinedMessageContent(storedParts));
     await freezeLimitedAudience(db, broadcast, Math.min(plan!.recipientCount, delivery?.recipientLimitCount ?? plan!.recipientCount));
     return (await getBroadcastById(db, broadcastId))!;
   }
+  const commonVarSnapshot = await prepareBroadcastCommonVarSnapshot(db, broadcast, combinedMessageContent(storedParts));
 
   let fixedHqAudience: ReturnType<typeof confirmedHqAudience>;
   try { fixedHqAudience=confirmedHqAudience(broadcast); }
@@ -397,18 +396,23 @@ export async function processBroadcastSend(
       let followingFriends: Awaited<ReturnType<typeof getFriendsByTag>>;
       if (known > 0) {
         await db.prepare(`UPDATE broadcast_send_claims SET state='unknown',error_code='interrupted_dispatch'
-          WHERE broadcast_id=? AND state='claimed' AND dispatched_at IS NOT NULL`).bind(broadcastId).run();
+          WHERE broadcast_id=? AND state='claimed' AND dispatched_at IS NOT NULL
+            AND EXISTS (SELECT 1 FROM broadcasts WHERE id=? AND status='sending' AND stopped_at IS NULL AND lock_version=?)`)
+          .bind(broadcastId,broadcastId,broadcast.lock_version ?? 1).run();
         // 最初の台帳の宛先を保ち、現在の所属・ブロック・非表示だけを確認する。
         const ids = scopedFriendIds(await storedBroadcastFriendScope(db, broadcastAccountId));
         await db.prepare(`UPDATE broadcast_send_claims SET state='failed',error_code='recipient_unavailable'
           WHERE broadcast_id=? AND ((state='claimed' AND dispatched_at IS NULL)
             OR (state='failed' AND error_code IN ('line_http_429','stopped_before_dispatch') AND attempt_no=?))
-            AND friend_id NOT IN (${ids.sql})`).bind(broadcastId,Number(broadcast.send_attempt_no ?? 1),...ids.bindings).run();
+            AND friend_id NOT IN (${ids.sql})
+            AND EXISTS (SELECT 1 FROM broadcasts WHERE id=? AND status='sending' AND stopped_at IS NULL AND lock_version=?)`)
+          .bind(broadcastId,Number(broadcast.send_attempt_no ?? 1),...ids.bindings,broadcastId,broadcast.lock_version ?? 1).run();
         followingFriends = (await db.prepare(`SELECT f.* FROM friends f JOIN broadcast_send_claims c ON c.friend_id=f.id
           WHERE c.broadcast_id=? AND ((c.state='claimed' AND c.dispatched_at IS NULL)
             OR (c.state='failed' AND c.error_code IN ('line_http_429','stopped_before_dispatch') AND c.attempt_no=?))
             AND f.is_following=1 AND COALESCE(f.is_hidden,0)=0 AND f.id IN (${ids.sql}) ORDER BY c.friend_id`)
-          .bind(broadcastId,Number(broadcast.send_attempt_no ?? 1),...ids.bindings).all<import('@line-crm/db').Friend>()).results;
+          .bind(broadcastId,Number(broadcast.send_attempt_no ?? 1),...ids.bindings).all<import('@line-crm/db').Friend>()).results
+          .map(normalizeFriendLineUserId);
         totalCount = broadcast.total_count || known;
         successCount = Number(ledger?.sent ?? 0);
       } else {
@@ -420,9 +424,10 @@ export async function processBroadcastSend(
         await db.batch([
           db.prepare(`INSERT INTO broadcast_send_claims(broadcast_id,friend_id,line_account_id,attempt_no,state)
             SELECT ?,value,?,?,'claimed' FROM json_each(?)
-            WHERE NOT EXISTS(SELECT 1 FROM broadcast_send_claims WHERE broadcast_id=?)`)
-            .bind(broadcastId,broadcastAccountId,Number(broadcast.send_attempt_no ?? 1),JSON.stringify(followingFriends.map(f=>f.id)),broadcastId),
-          db.prepare('UPDATE broadcasts SET total_count=? WHERE id=?').bind(totalCount,broadcastId),
+            WHERE NOT EXISTS(SELECT 1 FROM broadcast_send_claims WHERE broadcast_id=?)
+              AND EXISTS(SELECT 1 FROM broadcasts WHERE id=? AND status='sending' AND stopped_at IS NULL AND lock_version=?)`)
+            .bind(broadcastId,broadcastAccountId,Number(broadcast.send_attempt_no ?? 1),JSON.stringify(followingFriends.map(f=>f.id)),broadcastId,broadcastId,broadcast.lock_version ?? 1),
+          db.prepare("UPDATE broadcasts SET total_count=? WHERE id=? AND status='sending' AND stopped_at IS NULL AND lock_version=?").bind(totalCount,broadcastId,broadcast.lock_version ?? 1),
         ]);
       }
 
@@ -449,10 +454,9 @@ export async function processBroadcastSend(
         const batch = followingFriends.slice(i, i + MULTICAST_BATCH_SIZE);
         const suppressed = await suppressedFriendIds(db,batch.map(f=>f.id));
         await recordSuppressedBroadcastRecipients(db,broadcast.id,[...suppressed]);
-        const sendable = batch.filter((f) => !blocked.has(f.id)&&!suppressed.has(f.id));
+        let sendable = batch.filter((f) => !blocked.has(f.id)&&!suppressed.has(f.id));
         if (sendable.length === 0) continue;
-        const sendableIds = sendable.map((f) => f.id);
-        const lineUserIds = sendable.map((f) => f.line_user_id);
+
 
 
         if (batchIndex > 0) {
@@ -463,12 +467,24 @@ export async function processBroadcastSend(
 
         const batchMessages = varyTextMessages(messages, batchIndex, totalBatches);
 
-        await markBroadcastRecipientsDispatched(db, {
+        const marked = await markBroadcastRecipientsDispatched(db, {
           broadcastId,
           attemptNo,
           lineAccountId: broadcastAccountId,
-          friendIds: sendableIds,
+          friendIds: sendable.map(f => f.id),
+          expectedLockVersion: broadcast.lock_version ?? 1,
+          requireBatchLock: false,
         });
+        // 停止・再送で版が変わった古い実行は外へ出さずに終える。
+        if (!marked.length) {
+          const current = await getBroadcastById(db,broadcastId);
+          if (!current || current.status !== 'sending' || current.stopped_at || current.lock_version !== broadcast.lock_version) return current!;
+          continue;
+        }
+        const markedIds = new Set(marked);
+        sendable = sendable.filter(f => markedIds.has(f.id));
+        const sendableIds = sendable.map(f => f.id);
+        const lineUserIds = sendable.map(f => f.line_user_id);
         try {
           const retryKey = await createBroadcastRetryKey(
             broadcast.id,
@@ -490,13 +506,15 @@ export async function processBroadcastSend(
           ));
           await db.batch([
             ...logStmts,
-            db.prepare('UPDATE broadcasts SET success_count=success_count+? WHERE id=?').bind(sendable.length,broadcastId),
             ...buildBroadcastSettleStatements(db, {
               broadcastId,
               friendIds: sendableIds,
               state: 'sent',
               lineRequestId: requestId,
             }),
+            db.prepare(`UPDATE broadcasts SET success_count=
+              (SELECT COUNT(*) FROM broadcast_send_claims WHERE broadcast_id=? AND state='sent') WHERE id=?`)
+              .bind(broadcastId,broadcastId),
           ]);
           for (const id of sendableIds) blocked.add(id);
         } catch (err) {
@@ -523,11 +541,15 @@ export async function processBroadcastSend(
         await isOperationCapabilityStopped(db, broadcastAccountId, 'broadcast_dispatch')) {
       return (await getBroadcastById(db, broadcastId))!;
     }
-    await createBroadcastInsight(db, broadcast.id);
-    await updateBroadcastStatus(db, broadcastId, 'sent', { totalCount, successCount });
+    const completed = await db.prepare(`UPDATE broadcasts SET status='sent', sent_at=?,batch_lock_at=NULL,total_count=?,
+      success_count=CASE WHEN target_type='tag' THEN (SELECT COUNT(*) FROM broadcast_send_claims WHERE broadcast_id=? AND state='sent') ELSE ? END
+      WHERE id=? AND status='sending' AND stopped_at IS NULL AND lock_version=?`)
+      .bind(jstNow(),totalCount,broadcastId,successCount,broadcastId,broadcast.lock_version ?? 1).run();
+    if (completed.meta.changes) await createBroadcastInsight(db, broadcast.id);
   } catch (err) {
-    // 再試行できるよう、失敗時は下書きへ戻す。
-    await updateBroadcastStatus(db, broadcastId, 'draft');
+    // 古い実行は新しい試行を下書きに戻さない。
+    await db.prepare(`UPDATE broadcasts SET status='draft' WHERE id=? AND status='sending' AND stopped_at IS NULL AND lock_version=?`)
+      .bind(broadcastId,broadcast.lock_version ?? 1).run();
     throw err;
   }
 
@@ -691,7 +713,7 @@ export async function processScheduledBroadcasts(
       if (ownerAccountId && isStoppedTenantStatus(tenantStatusByAccount.get(ownerAccountId))) {
         // 統括の復旧時に停止中の期限切れ配信が届かないよう、内容は残して自動予約だけを解除する。
         await db.prepare(
-          `UPDATE broadcasts SET status = 'draft', scheduled_at = NULL WHERE id = ? AND status = 'scheduled'`,
+          `UPDATE broadcasts SET status = 'draft', scheduled_at = NULL, ${RELEASE_RESERVATION_PIN_SQL} WHERE id = ? AND status = 'scheduled'`,
         ).bind(broadcast.id).run();
         continue;
       }
@@ -712,7 +734,7 @@ export async function processScheduledBroadcasts(
           logger.error("services_broadcast_failed");
         }
         await db.prepare(
-          `UPDATE broadcasts SET status = 'draft', scheduled_at = NULL WHERE id = ? AND status = 'scheduled'`,
+          `UPDATE broadcasts SET status = 'draft', scheduled_at = NULL, ${RELEASE_RESERVATION_PIN_SQL} WHERE id = ? AND status = 'scheduled'`,
         ).bind(broadcast.id).run();
         continue;
       }
@@ -787,7 +809,7 @@ export async function processScheduledBroadcasts(
       if (!permission.allowed) {
         logger.warn("services_broadcast_warn");
         await db.prepare(
-          `UPDATE broadcasts SET status = 'draft', scheduled_at = NULL WHERE id = ? AND status = 'sending' AND stopped_at IS NULL AND lock_version=?`,
+          `UPDATE broadcasts SET status = 'draft', scheduled_at = NULL, ${RELEASE_RESERVATION_PIN_SQL} WHERE id = ? AND status = 'sending' AND stopped_at IS NULL AND lock_version=?`,
         ).bind(broadcast.id,broadcast.lock_version ?? 1).run();
         continue;
       }
@@ -797,7 +819,7 @@ export async function processScheduledBroadcasts(
         if (storedDeliveryLimit(broadcast)) await holdLimitedBroadcast(db, broadcast, guard.message ?? '送る人数と送信枠を確かめ直してください。');
         // 下書きへ戻す。**内容は消さない**ので、相手を減らして予約し直せる。
         await db.prepare(
-          `UPDATE broadcasts SET status = 'draft', scheduled_at = NULL WHERE id = ? AND status = 'sending' AND stopped_at IS NULL AND lock_version=?`,
+          `UPDATE broadcasts SET status = 'draft', scheduled_at = NULL, ${RELEASE_RESERVATION_PIN_SQL} WHERE id = ? AND status = 'sending' AND stopped_at IS NULL AND lock_version=?`,
         ).bind(broadcast.id,broadcast.lock_version ?? 1).run();
         continue;
       }
@@ -814,7 +836,7 @@ export async function processScheduledBroadcasts(
         logger.warn("services_broadcast_warn");
         try {
           await db.prepare(
-            `UPDATE broadcasts SET status = 'draft', scheduled_at = NULL WHERE id = ? AND status = 'sending' AND stopped_at IS NULL AND lock_version=?`,
+            `UPDATE broadcasts SET status = 'draft', scheduled_at = NULL, ${RELEASE_RESERVATION_PIN_SQL} WHERE id = ? AND status = 'sending' AND stopped_at IS NULL AND lock_version=?`,
           ).bind(broadcast.id,broadcast.lock_version ?? 1).run();
         } catch (demoteErr) {
           logger.error("services_broadcast_failed");
@@ -834,42 +856,7 @@ export async function processScheduledBroadcasts(
 }
 
 
-/**
- * 1回のCron実行で送る人数の上限。
- *
- * stealth_spread_minutes は「何分かけて配りきるか」。既定の 0 は
- * 一気に送る（従来どおり）。
- *
- * Cron は1分ごとなので、全体を分数で割った人数を1回ぶんにする。
- * 途中で止めても batch_offset がそこに残り、次の tick が続きから送る。
- * この再開のしくみは元からあるもので、新しく二重送信の危険は増えない。
- *
- * 下限を1バッチにしているのは、0人になると永久に進まなくなるため。
- */
-export function stealthChunkSize(
-  total: number,
-  spreadMinutes: number,
-  batchSize: number,
-): number {
-  if (spreadMinutes <= 0) return total;
-  const perMinute = Math.ceil(total / spreadMinutes);
-  return Math.max(batchSize, perMinute);
-}
-
-/**
- * Cronから呼ばれるキュー処理。status='queued' のブロードキャストを
- * batch_offset から500人ずつ処理する。1回のCron実行で全バッチを処理可能。
- */
-function parseStoredConditions(stored: unknown): SegmentCondition | null {
-  if (typeof stored !== 'string' || stored === '') return null;
-  try {
-    const parsed = JSON.parse(stored) as SegmentCondition;
-    return parsed && Array.isArray(parsed.rules) ? parsed : null;
-  } catch {
-    return null;
-  }
-}
-
+/** Cron でキュー内の一斉配信を処理する。 */
 export async function processQueuedBroadcasts(
   db: D1Database,
   lineClient: LineClient,
@@ -886,7 +873,7 @@ export async function processQueuedBroadcasts(
     const ownerAccountId = (broadcast as unknown as Record<string, unknown>).line_account_id as string | null;
     if (ownerAccountId && isStoppedTenantStatus(tenantStatusByAccount.get(ownerAccountId))) {
       await db.prepare(
-        `UPDATE broadcasts SET status = 'draft', scheduled_at = NULL, batch_lock_at = NULL
+        `UPDATE broadcasts SET status = 'draft', scheduled_at = NULL, ${RELEASE_RESERVATION_PIN_SQL}, batch_lock_at = NULL
           WHERE id = ? AND status IN ('sending', 'scheduled') AND lock_version=?`,
       ).bind(broadcast.id,broadcast.lock_version ?? 1).run();
       continue;
@@ -923,7 +910,7 @@ export async function processQueuedBroadcasts(
           if (!(audienceError instanceof BroadcastAudienceError)) throw audienceError;
           logger.warn("services_broadcast_warn");
           await db.prepare(
-            `UPDATE broadcasts SET status = 'draft', scheduled_at = NULL WHERE id = ? AND status = 'sending' AND batch_offset = 0 AND stopped_at IS NULL AND lock_version=?`,
+            `UPDATE broadcasts SET status = 'draft', scheduled_at = NULL, ${RELEASE_RESERVATION_PIN_SQL} WHERE id = ? AND status = 'sending' AND batch_offset = 0 AND stopped_at IS NULL AND lock_version=?`,
           ).bind(broadcast.id,broadcast.lock_version ?? 1).run();
           continue;
         }
@@ -993,14 +980,24 @@ async function processQueuedBroadcastBatches(
     return;
   }
   const releaseStopped = async (offset=0) => {
+    const preLedgerSent = broadcast.target_type === 'multi-account-dedup'
+      ? await countPreLedgerDedupSent(db, broadcast.id)
+      : 0;
     await db.prepare(`UPDATE broadcasts SET batch_offset=?,batch_lock_at=NULL,
-      success_count=MAX(success_count,(SELECT COUNT(*) FROM broadcast_send_claims WHERE broadcast_id=? AND state='sent'))
+      success_count=? + (SELECT COUNT(*) FROM broadcast_send_claims WHERE broadcast_id=? AND state='sent')
       WHERE id=? AND stopped_at IS NOT NULL AND batch_offset=-1 AND lock_version=?`)
-      .bind(offset,broadcast.id,broadcast.id,lockVersion+1).run();
+      .bind(offset,preLedgerSent,broadcast.id,broadcast.id,lockVersion+1).run();
   };
-  const releaseProgress = async (offset:number) => {
-    const result=await db.prepare(`UPDATE broadcasts SET batch_offset=?,batch_lock_at=NULL
-      WHERE id=? AND lock_version=? AND batch_offset=-1`).bind(offset,broadcast.id,lockVersion).run();
+  const syncLedgerSuccessCountStmt = () => db.prepare(
+    `UPDATE broadcasts SET success_count = (SELECT COUNT(*) FROM broadcast_send_claims WHERE broadcast_id = ? AND state = 'sent') WHERE id = ? AND status IN ('sending', 'sent')`,
+  ).bind(broadcast.id, broadcast.id);
+  const incrementSuccessCountStmt = () => db.prepare(
+    `UPDATE broadcasts SET success_count = success_count + changes() WHERE id = ? AND status IN ('sending', 'sent')`,
+  ).bind(broadcast.id);
+  const releaseProgress = async (offset:number, recount=false) => {
+    const result=recount
+      ? await db.prepare(`UPDATE broadcasts SET batch_offset=?,batch_lock_at=NULL,success_count=(SELECT COUNT(*) FROM broadcast_send_claims WHERE broadcast_id=? AND state='sent') WHERE id=? AND lock_version=? AND batch_offset=-1`).bind(offset,broadcast.id,broadcast.id,lockVersion).run()
+      : await db.prepare(`UPDATE broadcasts SET batch_offset=?,batch_lock_at=NULL WHERE id=? AND lock_version=? AND batch_offset=-1`).bind(offset,broadcast.id,lockVersion).run();
     if(!result.meta.changes)await releaseStopped(offset);
   };
 
@@ -1044,6 +1041,7 @@ async function processQueuedBroadcastBatches(
 
   // 複数アカウントの重複除外は専用処理へ委ねる。内部でアカウント別に LIFF ID と本文を組み立てるため、計測リンク化済みの message_type/message_content を渡して変換結果を失わないようにする。
   if (broadcast.target_type === 'multi-account-dedup') {
+    await recoverDispatchedDedupClaims(db, broadcast.id, lockVersion);
     const { processMultiAccountDedupBroadcast } = await import('../../services/dedup-broadcast.js');
     const broadcastForDedup = {
       ...broadcast,
@@ -1057,14 +1055,11 @@ async function processQueuedBroadcastBatches(
       // 進捗 (dedup_progress / success_count) は batch ごとに永続化済みなので、
       // success_count は加算しない (第4引数 0)。これで 5000 人配信でも 1 実行が短く終わり、
       // Worker 時間制限に当たって stall することが無くなる (= 分割送信)。
-      await updateBroadcastBatchProgress(db, broadcast.id, 0, 0);
+      await releaseProgress(0);
       return;
     }
-    await createBroadcastInsight(db, broadcast.id);
-    await updateBroadcastStatus(db, broadcast.id, 'sent', {
-      totalCount: result.totalCount,
-      successCount: result.successCount,
-    });
+    const finished = await finishDedupBroadcast(db, broadcast.id, lockVersion, Number(raw.send_attempt_no ?? 1), result);
+    if (!finished) await releaseProgress(0);
     return;
   }
 
@@ -1127,7 +1122,7 @@ async function processQueuedBroadcastBatches(
       AND EXISTS(SELECT 1 FROM broadcasts WHERE id=? AND lock_version=? AND batch_offset=-1 AND stopped_at IS NULL)`).bind(broadcast.id,broadcast.id,lockVersion).run();
   // 固定済みの宛先も、現在の所属・表示状態だけは送信直前に確認する。元の条件は再評価しない。
   const currentRecipients = await scopeStoredBroadcastSegmentQuery(db, {
-    sql: `SELECT f.id, f.line_user_id, f.display_name FROM friends f WHERE f.is_following = 1 AND COALESCE(f.is_hidden,0)=0${fixedHqAudience ? ` AND (${DELIVERY_CONSENT_ALLOWED_SQL})` : ''}`,
+    sql: `SELECT f.id, f.line_platform_user_id AS line_user_id, f.display_name FROM friends f WHERE f.is_following = 1 AND COALESCE(f.is_hidden,0)=0${fixedHqAudience ? ` AND (${DELIVERY_CONSENT_ALLOWED_SQL})` : ''}`,
     bindings: [],
   }, accountId);
   const unavailable=await db.prepare(`UPDATE broadcast_send_claims SET state='failed',error_code='recipient_unavailable'
@@ -1293,6 +1288,7 @@ async function processQueuedBroadcastBatches(
               state: 'sent',
               lineRequestId: pushRequestId,
             }),
+            incrementSuccessCountStmt(),
           ]);
           blocked.add(friend.id);
           currentOffset++;
@@ -1320,9 +1316,7 @@ async function processQueuedBroadcastBatches(
             `UPDATE broadcasts
                 SET batch_offset = ?, batch_lock_at = NULL,
                     success_count = (
-                      SELECT COUNT(DISTINCT friend_id) FROM messages_log
-                       WHERE broadcast_id = ? AND direction = 'outgoing'
-                         AND COALESCE(delivery_type, '') != 'test'
+                      SELECT COUNT(*) FROM broadcast_send_claims WHERE broadcast_id = ? AND state = 'sent'
                     )
               WHERE id = ? AND lock_version = ? AND batch_offset = -1`,
           ).bind(progressBase + currentOffset, broadcast.id, broadcast.id,lockVersion).run();
@@ -1331,20 +1325,14 @@ async function processQueuedBroadcastBatches(
         }
       }
 
-      const progressUpdate=await db.prepare(
-        `UPDATE broadcasts
-            SET success_count = (
-                  SELECT COUNT(DISTINCT friend_id) FROM messages_log
-                   WHERE broadcast_id = ? AND direction = 'outgoing'
-                     AND COALESCE(delivery_type, '') != 'test'
-                )
-          WHERE id = ? AND lock_version = ? AND batch_offset = -1`,
-      ).bind(broadcast.id, broadcast.id,lockVersion).run();
-      if(!progressUpdate.meta.changes){await releaseStopped(progressBase+currentOffset);return;}
+      const stillLocked=await db.prepare(
+        `SELECT 1 FROM broadcasts WHERE id = ? AND lock_version = ? AND batch_offset = -1`,
+      ).bind(broadcast.id, lockVersion).first();
+      if(!stillLocked){await releaseStopped(progressBase+currentOffset);return;}
       if (currentOffset >= friends.length) break;
       // subrequest を使い切る手前で切り上げる。次の cron が続きから再開する。
       if (currentOffset - tickStartOffset >= PERSONALIZED_PUSH_PER_TICK) {
-        await releaseProgress(progressBase + currentOffset);
+        await releaseProgress(progressBase + currentOffset, true);
         return;
       }
       continue;
@@ -1434,18 +1422,18 @@ async function processQueuedBroadcastBatches(
              VALUES (?, ?, 'outgoing', ?, ?, ?, NULL, 'broadcast', ?, ?)`,
           ).bind(crypto.randomUUID(), friend.id, part.messageType, part.messageContent, broadcast.id, queuedBroadcastAccount, now),
         )),
-        // 送達の記録と台帳の決着を**同じ batch** に載せる。分けて流すと、
-        // 記録だけ残って台帳が押さえたままの窓ができ、その相手が
-        // 「届いたのに送達不明」になる。
+        // 送達の記録・台帳の決着・成功数の数え直しを**同じ batch** に載せる。
+        // 分けて流すと、送達確定の直後に古い Worker が止まったときに台帳だけ
+        // sent で success_count が少ないまま残る。
         ...settleSent(),
+        syncLedgerSuccessCountStmt(),
       ];
       await db.batch(stmts);
     } catch (logErr) {
       logger.error("services_broadcast_failed");
-      // 記録に失敗しても、外の口は受け取っている。台帳だけは必ず閉じる。
-      // 閉じ損ねると次の試行がこの相手を送り直して2通目が出る。
+      // 記録に失敗しても、外の口は受け取っている。台帳の確定と成功数の同期だけは必ず同じ batch で閉じる。
       try {
-        await db.batch(settleSent());
+        await db.batch([...settleSent(), syncLedgerSuccessCountStmt()]);
       } catch (settleErr) {
         logger.error("services_broadcast_failed");
       }
@@ -1460,11 +1448,11 @@ async function processQueuedBroadcastBatches(
     }
 
     currentOffset += batch.length;
-    // 処理中に別実行が取得しないよう、成功数を更新しても batch_offset=-1 のロックは保つ。
-    const progressUpdate=await db.prepare(
-      `UPDATE broadcasts SET success_count = success_count + ? WHERE id = ? AND lock_version = ? AND batch_offset = -1`,
-    ).bind(sendable.length, broadcast.id,lockVersion).run();
-    if(!progressUpdate.meta.changes){await releaseStopped(progressBase+currentOffset);return;}
+    // 処理中に別実行が取得しないよう、ロックが残っているかだけを確認する（成功数は上の batch で同期済み）。
+    const stillLocked=await db.prepare(
+      `SELECT 1 FROM broadcasts WHERE id = ? AND lock_version = ? AND batch_offset = -1`,
+    ).bind(broadcast.id,lockVersion).first();
+    if(!stillLocked){await releaseStopped(progressBase+currentOffset);return;}
   }
 
   // まだ残っている（時間をかけて配る設定で途中まで送った）。
@@ -1481,9 +1469,10 @@ async function processQueuedBroadcastBatches(
     await releaseQuotaSlot(db,broadcast.line_account_id,broadcast.id,{ expectedLockVersion: lockVersion });
   }
   await createBroadcastInsight(db, broadcast.id);
-  const finished=await db.prepare(`UPDATE broadcasts SET status='sent',sent_at=?,batch_lock_at=NULL,batch_offset=?
+  const finished=await db.prepare(`UPDATE broadcasts SET status='sent',sent_at=?,batch_lock_at=NULL,batch_offset=?,
+    success_count=(SELECT COUNT(*) FROM broadcast_send_claims WHERE broadcast_id=? AND state='sent')
     WHERE id=? AND lock_version=? AND batch_offset=-1 AND stopped_at IS NULL`)
-    .bind(jstNow(),progressBase+currentOffset,broadcast.id,lockVersion).run();
+    .bind(jstNow(),progressBase+currentOffset,broadcast.id,broadcast.id,lockVersion).run();
   if(!finished.meta.changes)await releaseStopped(progressBase+currentOffset);
 }
 

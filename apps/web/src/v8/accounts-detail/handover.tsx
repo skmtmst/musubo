@@ -58,7 +58,7 @@ type HandoverView = AccountHandover & {
   unresolvedReviews: number | null
 }
 
-/** 見るだけの担当者（staff）には変更の入口を出さない（R522）。口側も owner/admin だけ。 */
+/** 閲覧のみの担当者には変更の入口を出さない（API側も owner/admin に限定）。 */
 const NO_MANAGE_NOTE = '閲覧のみで見ています。引き継ぎの変更はオーナーと管理者だけができます。引き継ぎの状態はこのまま見られます。'
 
 /** サーバの言葉があればそれを、無ければ決まった文を出す。 */
@@ -75,7 +75,7 @@ export default function AccountHandoverV8() {
   const canManage = canManageRole(staffRole)
   const [account, setAccount] = useState<LineAccount | null>(null)
   const [accounts, setAccounts] = useState<LineAccount[]>([])
-  /** 補助の一覧（受け取り先の名前）だけの失敗。本体は隠さず、ここだけ読み直す（R521）。 */
+  /** 受け取り先のアカウント一覧は補助情報のため、取得に失敗しても本体は表示し、一覧だけ再取得できるようにする。 */
   const [accountsFailed, setAccountsFailed] = useState(false)
   const [accountsRetrying, setAccountsRetrying] = useState(false)
   const [handover, setHandover] = useState<HandoverView | null>(null)
@@ -83,6 +83,7 @@ export default function AccountHandoverV8() {
   const [missing, setMissing] = useState(false)
   const [copyState, setCopyState] = useState<'idle' | 'copied'>('idle')
   const [refreshing, setRefreshing] = useState(false)
+  const refreshingRef = useRef(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [executeConfirmation, setExecuteConfirmation] = useState<{ id: string; revision: number | undefined } | null>(null)
   const [executing, setExecuting] = useState(false)
@@ -189,7 +190,7 @@ export default function AccountHandoverV8() {
 
   useEffect(() => { void load() }, [load])
   usePageTitle('乗り換え')
-  /* 板の頭の［アカウントの詳細へ戻る］は 2026-10-08 に無くした。詳細へは上の帯のパンくずで戻る。 */
+  /* 詳細画面へは上部のパンくずから戻るため、ヘッダーに個別の戻るボタンは置かない。 */
   usePageCrumbs(account
     ? [{ label: '設定' }, { label: 'LINEアカウント', href: '/accounts' }, { label: account.name, href: `/accounts/detail?id=${account.id}` }]
     : [{ label: '設定' }, { label: 'LINEアカウント', href: '/accounts' }])
@@ -199,20 +200,40 @@ export default function AccountHandoverV8() {
 
   /** 事前確認をやり直す。申告の数も一緒に送る。 */
   const rerunPreview = async () => {
-    if (!handover?.counts || !countsAreComplete) return
+    if (!handover?.counts || !countsAreComplete || refreshing || refreshingRef.current) return
+    const declared = declaredTotalInput.trim()
+    let declaredFriendTotal: number | null = null
+    if (declared !== '') {
+      const parsed = Number(declared)
+      if (!Number.isSafeInteger(parsed) || parsed < 0) {
+        setDecisionError('申告の数は 0 以上の整数で入力してください。')
+        return
+      }
+      declaredFriendTotal = parsed
+    }
+    refreshingRef.current = true
     setRefreshing(true)
+    setDecisionError('')
     try {
       const { sourceTotal, auto, review, unmatched, lookalike } = handover.counts
-      const declared = declaredTotalInput.trim()
       const result = await api.accountHandovers.preview(handover.id, {
         sourceFriendTotal: sourceTotal,
         counts: { auto, review, unmatched, lookalike },
-        declaredFriendTotal: declared === '' ? null : Number(declared),
+        declaredFriendTotal,
       })
-      if (!result.success) return
+      if (!result.success) {
+        setDecisionError(result.error || '事前確認をやり直せませんでした。しばらくおいてから、もう一度お試しください。')
+        return
+      }
       const detail = await api.accountHandovers.get(handover.id)
       if (detail.success) setHandover(detail.data as HandoverView)
+    } catch (caught) {
+      const fieldFailure = saveErrors.capture(caught)
+      if (!fieldFailure) {
+        setDecisionError(apiMessage(caught, '事前確認をやり直せませんでした。しばらくおいてから、もう一度お試しください。'))
+      }
     } finally {
+      refreshingRef.current = false
       setRefreshing(false)
     }
   }
@@ -247,7 +268,7 @@ export default function AccountHandoverV8() {
       setLinkCode('')
       const detail = await api.accountHandovers.get(res.data.id)
       if (detail.success && detail.data.fromAccountId) {
-        window.location.href = `/accounts/handover?id=${detail.data.fromAccountId}`
+        window.location.href = `/accounts/handover?id=${encodeURIComponent(detail.data.fromAccountId)}`
         return
       }
       await load()

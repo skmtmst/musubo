@@ -24,6 +24,22 @@ import { originInfoOf } from './origin-labels'
 import { readExclusionView, type ExclusionCondition } from './exclusion'
 import NumberInput from '@/components/shared/number-field'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
+import { emptyValue } from '@/components/shared/empty-value'
+
+function validNonNegInt(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0
+}
+
+function validFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value)
+}
+
+function formatEventTime(raw: unknown): string {
+  if (typeof raw !== 'string' || raw.length < 16 || !Number.isFinite(Date.parse(raw))) {
+    return emptyValue('unknown')
+  }
+  return raw.slice(0, 16).replace('T', ' ')
+}
 
 
 /*
@@ -36,7 +52,7 @@ import { SaveErrorField } from '@/components/shared/save-form-errors'
  */
 
 /**
- * 編集の入力（N-252）。
+ * 編集フォームの入力状態。
  *
  * 数値は入力途中で空になるので文字列で持ち、送るときだけ数へ直す。
  * 途中を数値に強制すると「消して打ち直す」ができない。
@@ -51,11 +67,12 @@ export type EditForm = {
   reversalPolicy: 'source_cancelled' | 'manual' | 'none'
   attributionDays: string
   targetUrl: string
-  /** R40: 数えない条件とメモも版上げで直せる。 */
+  /** 除外条件とメモも版上げで更新できる。 */
   exclusion: ExclusionCondition | null
+  unreadableExclusion?: boolean
   exclusionMemo: string
 }
-/** R40: 詳細の「数えない条件」行の1行。条件・メモ・壊れを言い分ける。 */
+/** 詳細の「数えない条件」行の1行表示。条件・メモ・破損状態を区別する。 */
 function exclusionLine(sourceConfig: Record<string, unknown>): string {
   const view = readExclusionView(sourceConfig)
   if (view.invalid) return '条件が読み取れません（全件数えています）'
@@ -66,10 +83,11 @@ function exclusionLine(sourceConfig: Record<string, unknown>): string {
   if (view.memo) return `メモ：${view.memo}（記録に影響しません）`
   return '除外なし'
 }
-/** R41: 詳細の「金額」行の1行。起点の対応表と同じ言葉を使う。 */
+/** 詳細の「金額」行の1行表示。起点の対応表と同じ文言を使う。 */
 function valueModeLine(item: Pick<ConversionDefinitionListItem, 'sourceType' | 'valueMode' | 'value'>): string {
   if (item.valueMode === 'fixed') {
-    return item.value == null ? '決まった額（金額なし）' : `決まった額（1件 ${formatYen(item.value)}）`
+    if (item.value == null) return '決まった額（金額なし）'
+    return validFiniteNumber(item.value) ? `決まった額（1件 ${formatYen(item.value)}）` : `決まった額（${emptyValue('unknown')}）`
   }
   if (item.valueMode === 'source') return `起点の金額を使う（${originInfoOf(item.sourceType).amount}）`
   return '金額を集計しない'
@@ -94,9 +112,9 @@ const REVERSAL_OPTIONS = [
   { value: 'none', label: '取り消さない' },
 ]
 /**
- * N-268: 導出状態を運用者の言葉にする。status 列だけでは
+ * 導出状態を運用者向けの言葉に変換する。status 列だけでは
  * 「まだ公開していない」「設定が足りない」「受け口を止めている」が
- * 全部「動いている」に潰れてしまうので、口が導出した `state` を見る。
+ * 全部「動いている」に潰れてしまうので、API が導出した `state` を見る。
  */
 export const STATE_LABELS: Record<ConversionDefinitionState, string> = {
   active: '有効',
@@ -106,7 +124,7 @@ export const STATE_LABELS: Record<ConversionDefinitionState, string> = {
   sourceStopped: '起点停止',
 }
 /**
- * IDEA-19: 外部受信の失敗理由を業務の言葉にする。
+ * 外部受信の失敗理由を運用者向けの言葉に変換する。
  * 口が返す理由コードをそのまま出すと運用者が読めないため、ここで訳す。
  * 辞書に無い理由はコードを出さず、判別用に title へ残す。
  */
@@ -129,7 +147,9 @@ const INGEST_REASON_LABELS: Record<string, string> = {
 /** 受信履歴1件を運用者の言葉にする。検証の受信は本番実績と区別して出す。 */
 function ingestionEventLabel(event: ConversionIngestionEvent): string {
   const reason = event.reason
-    ? INGEST_REASON_LABELS[event.reason] ?? '受け取れませんでした。理由は管理側の記録を確認してください'
+    ? Object.prototype.hasOwnProperty.call(INGEST_REASON_LABELS, event.reason)
+      ? INGEST_REASON_LABELS[event.reason]
+      : '受け取れませんでした。理由は管理側の記録を確認してください'
     : null
   const base = event.isTest
     ? event.result === 'rejected' ? '検証の受信（受け取れなかった）' : '検証の受信（実績には数えません）'
@@ -151,7 +171,8 @@ export function sourceTriggerLabel(point: Pick<ConversionDefinitionListItem, 'me
 }
 export function usageLabel(point: ConversionDefinitionListItem): string {
   if (point.usageCount === 0) return 'どこからも使われていません'
-  if (point.usageNames?.length) return point.usageNames.join('・')
+  if (Array.isArray(point.usageNames) && point.usageNames.length > 0) return point.usageNames.join('・')
+  if (!validNonNegInt(point.usageCount)) return emptyValue('unknown')
   return `${formatNumber(point.usageCount)}か所で使用中`
 }
 
@@ -209,22 +230,26 @@ export function ConversionDetailDialog(props: ConversionDetailDialogProps) {
     canReverse,
     openReversal,
   } = props
+  const detailBusy = publishing || ingestBusy !== ''
+  const safeDefinitionEvents = Array.isArray(definitionEvents) ? definitionEvents : []
+  const safeIngestEvents = Array.isArray(ingestEvents) ? ingestEvents : []
   return (
     <Dialog
       open={detailTarget !== null}
+      busy={detailBusy}
       title={detailTarget?.name ?? ''}
       description="この成果地点の数え方と利用状況です。"
-      onCancel={() => setDetailTarget(null)}
+      onCancel={() => { if (!detailBusy) setDetailTarget(null) }}
       footer={detailTarget ? (<DialogActions>
           {canReverse && detailTarget.state === 'draft' ? (<Button
               variant="primary"
-              disabled={publishing}
-              onClick={() => void publishDraft(detailTarget)} busy={publishing} busyLabel="公開しています">計測をはじめる（公開）
+              disabled={detailBusy}
+              onClick={() => { if (!detailBusy) void publishDraft(detailTarget) }} busy={publishing} busyLabel="公開しています">計測をはじめる（公開）
             </Button>) : null}
-          {canReverse && detailTarget.status !== 'stopped' ? (<Button onClick={() => openEdit(detailTarget)}>
+          {canReverse && detailTarget.status !== 'stopped' ? (<Button disabled={detailBusy} onClick={() => { if (!detailBusy) openEdit(detailTarget) }}>
               編集
             </Button>) : null}
-          {canReverse && detailTarget.status !== 'stopped' ? (<Button onClick={() => void openStop(detailTarget)}>
+          {canReverse && detailTarget.status !== 'stopped' ? (<Button disabled={detailBusy} onClick={() => { if (!detailBusy) void openStop(detailTarget) }}>
               停止・削除する
             </Button>) : null}
         </DialogActions>) : null}
@@ -232,7 +257,7 @@ export function ConversionDetailDialog(props: ConversionDetailDialogProps) {
       {detailTarget ? (
         <div className="space-y-4">
           <dl className="grid grid-cols-2 gap-3 text-sm">
-            <div><dt className="text-ink-faint">状態</dt><dd className="text-ink mt-1 font-semibold">{STATE_LABELS[detailTarget.state]}</dd></div>
+            <div><dt className="text-ink-faint">状態</dt><dd className="text-ink mt-1 font-semibold">{STATE_LABELS[detailTarget.state] ?? emptyValue('unknown')}</dd></div>
             <div><dt className="text-ink-faint">何が起きたら数えるか</dt><dd className="text-ink mt-1 font-semibold">{sourceTriggerLabel(detailTarget)}</dd></div>
             {/* R41: 対象・金額の説明も対応表と同じものを使う。 */}
             <div><dt className="text-ink-faint">対象</dt><dd className="text-ink mt-1 font-semibold">{originInfoOf(detailTarget.sourceType).target}</dd></div>
@@ -255,7 +280,11 @@ export function ConversionDetailDialog(props: ConversionDetailDialogProps) {
                 </HelpTip>
               </dt>
               <dd className="text-ink mt-1 font-semibold">
-                {detailTarget.attributionDays == null ? '90日（既定）' : `${detailTarget.attributionDays}日`}
+                {detailTarget.attributionDays == null
+                  ? '90日（既定）'
+                  : validNonNegInt(detailTarget.attributionDays) && detailTarget.attributionDays > 0
+                    ? `${formatNumber(detailTarget.attributionDays)}日`
+                    : emptyValue('unknown')}
               </dd>
             </div>
             <div>
@@ -267,9 +296,13 @@ export function ConversionDetailDialog(props: ConversionDetailDialogProps) {
             {/* R40: 数えない条件とメモを詳細でも確認できる。 */}
             <div className="col-span-2"><dt className="text-ink-faint">数えない条件</dt><dd className="text-ink mt-1 font-semibold">{exclusionLine(detailTarget.sourceConfig)}</dd></div>
             <div><dt className="text-ink-faint">数え方</dt><dd className="text-ink mt-1 font-semibold">{deduplicationLabel(detailTarget.deduplicationMode, detailTarget.deduplicationWindowDays)}</dd></div>
-            <div><dt className="text-ink-faint">この30日</dt><dd className="text-ink mt-1 font-semibold">{formatNumber(detailTarget.metrics.netCount)} 件</dd></div>
+            <div><dt className="text-ink-faint">過去30日</dt><dd className="text-ink mt-1 font-semibold">{validNonNegInt(detailTarget.metrics?.netCount) ? `${formatNumber(detailTarget.metrics.netCount)} 件` : emptyValue('unknown')}</dd></div>
             <div><dt className="text-ink-faint">利用先</dt><dd className="text-ink mt-1 font-semibold">{usageLabel(detailTarget)}</dd></div>
-            <div><dt className="text-ink-faint">取消内訳</dt><dd className="text-ink mt-1 font-semibold">{detailTarget.metrics.reversedCount == null ? '取消台帳は未接続' : `${formatNumber(detailTarget.metrics.reversedCount)} 件・${formatYen((detailTarget.metrics.reversedValue ?? 0))}`}</dd></div>
+            <div><dt className="text-ink-faint">取消内訳</dt><dd className="text-ink mt-1 font-semibold">{detailTarget.metrics?.reversedCount == null
+              ? '取消台帳は未接続'
+              : validNonNegInt(detailTarget.metrics.reversedCount)
+                ? `${formatNumber(detailTarget.metrics.reversedCount)} 件・${detailTarget.metrics.reversedValue == null ? formatYen(0) : validFiniteNumber(detailTarget.metrics.reversedValue) ? formatYen(detailTarget.metrics.reversedValue) : emptyValue('unknown')}`
+                : emptyValue('unknown')}</dd></div>
           </dl>
           {detailTarget.stateReason ? (
             <Notice tone="warn" message={detailTarget.stateReason} />
@@ -279,22 +312,22 @@ export function ConversionDetailDialog(props: ConversionDetailDialogProps) {
            * IDEA-19: 「購入」「相談完了」など成果1件ずつの記録。
            * 検知は受信履歴、ここは数えた成果の状態(確定・確認待ち・却下・取消)
            * を業務の言葉で出す。重複通知・再送は冪等で1件に潰れているので、
-           * この一覧の件数と「この30日」の確定数は同じ台帳から数えて一致する。
+           * この一覧の件数と「過去30日」の確定数は同じ台帳から数えて一致する。
            * 検証の受信は成果表へ書かないため、ここには本番実績だけが並ぶ。
            */}
           <section className="border-hairline rounded-control border p-4">
             <h3 className="text-ink text-sm font-bold">最近の成果</h3>
             {eventsFailed ? (
               <p className="text-ink-faint mt-2 text-xs leading-5" role="status">
-                成果の記録を読み込めませんでした。一覧の件数は上の「この30日」を確認してください。
+                成果の記録を読み込めませんでした。一覧の件数は上の「過去30日」を確認してください。
               </p>
-            ) : definitionEvents.length === 0 ? (
+            ) : safeDefinitionEvents.length === 0 ? (
               <p className="text-ink-faint mt-2 text-xs leading-5">
                 まだ成果がありません。検知した成果がここに新しい順で並びます。
               </p>
             ) : (
               <ul className="mt-3 space-y-1 text-xs">
-                {definitionEvents.map((event) => (
+                {safeDefinitionEvents.map((event) => (
                   <li key={event.id} className="text-ink-secondary flex items-baseline justify-between gap-2">
                     <span className="text-ink min-w-0">
                       <span className="font-semibold">{event.friendName ?? '名前のない友だち'}</span>
@@ -306,13 +339,15 @@ export function ConversionDetailDialog(props: ConversionDetailDialogProps) {
                             : 'bg-success-bg text-success'
                         }`}
                       >
-                        {EVENT_STATUS_LABELS[event.status]}
+                        {EVENT_STATUS_LABELS[event.status] ?? emptyValue('unknown')}
                       </span>
                       {/* R42: 金額なしは0円と区別して出す。 */}
-                      {event.value !== null ? (
+                      {event.value == null ? (
+                        <span className="text-ink-faint ml-2">金額なし</span>
+                      ) : validFiniteNumber(event.value) ? (
                         <span className="text-ink-faint ml-2 tabular-nums">{formatYen(event.value)}</span>
                       ) : (
-                        <span className="text-ink-faint ml-2">金額なし</span>
+                        <span className="text-ink-faint ml-2 tabular-nums">{emptyValue('unknown')}</span>
                       )}
                     </span>
                     <span className="text-ink-faint flex shrink-0 items-baseline gap-3 tabular-nums">
@@ -326,7 +361,8 @@ export function ConversionDetailDialog(props: ConversionDetailDialogProps) {
                         <button
                           type="button"
                           className="text-action underline"
-                          onClick={() => openReversal(event, 'restore')}
+                          disabled={detailBusy}
+                          onClick={() => { if (!detailBusy) openReversal(event, 'restore') }}
                         >
                           取消を戻す
                         </button>
@@ -334,12 +370,13 @@ export function ConversionDetailDialog(props: ConversionDetailDialogProps) {
                         <button
                           type="button"
                           className="text-action underline"
-                          onClick={() => openReversal(event, 'reverse')}
+                          disabled={detailBusy}
+                          onClick={() => { if (!detailBusy) openReversal(event, 'reverse') }}
                         >
                           取り消す
                         </button>
                       ) : null}
-                      {event.createdAt.slice(0, 16).replace('T', ' ')}
+                      {formatEventTime(event.createdAt)}
                     </span>
                   </li>
                 ))}
@@ -351,11 +388,11 @@ export function ConversionDetailDialog(props: ConversionDetailDialogProps) {
               <h3 className="text-ink text-sm font-bold">外部からの受信</h3>
               <p className="text-ink-faint mt-1 text-xs leading-5">
                 連携先システムがこの成果地点へ成果を送るときの受け口です。
-                送り側は `POST {detailTarget.id ? `/api/conversions/ingest/${detailTarget.id}` : ''}` に
+                送り側は `POST {detailTarget.id ? `/api/conversions/ingest/${encodeURIComponent(detailTarget.id)}` : ''}` に
                 `X-Conversion-Signature` 署名を付けて送ります。
               </p>
               <p className="text-ink-secondary mt-2 text-sm">
-                {detailTarget.ingest.configured
+                {detailTarget.ingest?.configured
                   ? detailTarget.ingest.disabledAt
                     ? '受け口は止まっています（起点停止）。'
                     : '受け口は動いています。鍵は発行済みです。'
@@ -363,15 +400,15 @@ export function ConversionDetailDialog(props: ConversionDetailDialogProps) {
               </p>
               {canReverse ? <div className="mt-2 flex flex-wrap gap-2">
                 <Button
-                  disabled={ingestBusy !== '' || detailTarget.state !== 'active'}
-                  onClick={() => void issueIngest(detailTarget)}
+                  disabled={detailBusy || detailTarget.state !== 'active'}
+                  onClick={() => { if (!detailBusy && detailTarget.state === 'active') void issueIngest(detailTarget) }}
                 >
-                  {detailTarget.ingest.configured ? '鍵を出し直す' : '鍵を発行する'}
+                  {detailTarget.ingest?.configured ? '鍵を出し直す' : '鍵を発行する'}
                 </Button>
-                {detailTarget.ingest.configured ? (
+                {detailTarget.ingest?.configured ? (
                   <Button
-                    disabled={ingestBusy !== ''}
-                    onClick={() => void toggleIngest(detailTarget)}
+                    disabled={detailBusy}
+                    onClick={() => { if (!detailBusy) void toggleIngest(detailTarget) }}
                   >
                     {detailTarget.ingest.disabledAt ? '受け口を再開する' : '受け口を止める'}
                   </Button>
@@ -383,9 +420,9 @@ export function ConversionDetailDialog(props: ConversionDetailDialogProps) {
                   この表示は一度だけです。連携先へ渡して保管してください。
                 </Notice>
               ) : null}
-              {ingestEvents.length > 0 ? (
+              {safeIngestEvents.length > 0 ? (
                 <ul className="mt-3 space-y-1 text-xs">
-                  {ingestEvents.slice(0, 5).map((event) => (
+                  {safeIngestEvents.slice(0, 5).map((event) => (
                     <li key={event.id} className="text-ink-secondary flex justify-between gap-2">
                       <span
                         className={event.result === 'rejected' ? 'text-danger' : event.isTest ? 'text-info' : 'text-ink'}
@@ -393,7 +430,7 @@ export function ConversionDetailDialog(props: ConversionDetailDialogProps) {
                       >
                         {ingestionEventLabel(event)}
                       </span>
-                      <span className="text-ink-faint tabular-nums">{event.createdAt.slice(0, 16).replace('T', ' ')}</span>
+                      <span className="text-ink-faint tabular-nums">{formatEventTime(event.createdAt)}</span>
                     </li>
                   ))}
                 </ul>
@@ -449,14 +486,15 @@ export function ConversionReversalDialog(props: ConversionReversalDialogProps) {
       busy={reversalBusy}
       error={reversalError || undefined}
       confirmLabel={reversalKind === 'restore' ? '取消を戻す' : '取り消す'}
-      onConfirm={() => submitReversal()}
-      onCancel={() => setReversalTarget(null)}
+      onConfirm={() => { if (!reversalBusy) submitReversal() }}
+      onCancel={() => { if (!reversalBusy) setReversalTarget(null) }}
     >
       <OperationTargetSummary accounts={[account]} externalTarget={{ label: '友だち', name: reversalTarget?.friendName }} />
       <Field label="理由" required><SaveErrorField names={["reversalReason","reversal_reason"]}><TextField
           className="mt-1 w-full"
           value={reversalReason}
           maxLength={500}
+          disabled={reversalBusy}
           placeholder="例：重複のため"
           onChange={(e) => setReversalReason(e.target.value)}
         /></SaveErrorField></Field>
@@ -469,6 +507,8 @@ export interface ConversionEditDialogProps {
   editTarget: ConversionDefinitionListItem | null
   setEditTarget: (target: ConversionDefinitionListItem | null) => void
   editForm: EditForm | null
+  invalidExclusion?: boolean
+  canEdit?: boolean
   setEditForm: Dispatch<SetStateAction<EditForm | null>>
   editValueModeNotice: string | null
   setEditValueModeNotice: (notice: string | null) => void
@@ -484,6 +524,8 @@ export function ConversionEditDialog(props: ConversionEditDialogProps & { surfac
     editTarget,
     setEditTarget,
     editForm,
+    invalidExclusion,
+    canEdit = true,
     setEditForm,
     editValueModeNotice,
     setEditValueModeNotice,
@@ -498,11 +540,11 @@ export function ConversionEditDialog(props: ConversionEditDialogProps & { surfac
       busy={editSaving}
       title={editTarget ? `「${editTarget.name}」を編集` : ''}
       description="直すと次の版になります。過去に数えた成果と金額は、そのまま残ります。"
-      onCancel={() => { setEditTarget(null); setEditForm(null); setEditValueModeNotice(null) }}
+      onCancel={() => { if (!editSaving) { setEditTarget(null); setEditForm(null); setEditValueModeNotice(null) } }}
       footer={(
         <div className="flex justify-end gap-2">
-          <Button disabled={editSaving} onClick={() => { setEditTarget(null); setEditForm(null); setEditValueModeNotice(null) }}>キャンセル</Button>
-          <Button variant="primary" disabled={editSaving} onClick={() => void submitEdit()} busy={editSaving} busyLabel="保存中…">この内容にする
+          <Button disabled={editSaving} onClick={() => { if (!editSaving) { setEditTarget(null); setEditForm(null); setEditValueModeNotice(null) } }}>キャンセル</Button>
+          <Button variant="primary" disabled={editSaving} onClick={() => { if (!editSaving) void submitEdit() }} busy={editSaving} busyLabel="保存中…">この内容にする
           </Button>
         </div>
       )}
@@ -536,6 +578,7 @@ export function ConversionEditDialog(props: ConversionEditDialogProps & { surfac
           ) : null}
           {/* 起点に金額が無いものは注文の金額を出さない。選択肢は対応表が持つ(作成と同じ)。 */}
           <Field label="金額の決め方"><SaveErrorField names={["valueMode","editForm.valueMode","value_mode","edit_form.value_mode","edit_form"]}><Select
+              size="full"
               id="cv-edit-value-mode"
               error={editFieldIssue?.field === 'cv-edit-value-mode' ? editFieldIssue.message : undefined}
               aria-label="金額の決め方"
@@ -565,6 +608,7 @@ export function ConversionEditDialog(props: ConversionEditDialogProps & { surfac
             </Field>
           ) : null}
           <Field label="同じ人を何回数えるか"><SaveErrorField names={["deduplicationMode","editForm.deduplicationMode","deduplication_mode","edit_form.deduplication_mode","edit_form"]}><Select
+              size="full"
               aria-label="同じ人を何回数えるか"
               value={editForm.deduplicationMode}
               options={DEDUP_OPTIONS}
@@ -581,6 +625,7 @@ export function ConversionEditDialog(props: ConversionEditDialogProps & { surfac
             </Field>
           ) : null}
           <Field label="取り消しの扱い"><SaveErrorField names={["reversalPolicy","editForm.reversalPolicy","reversal_policy","edit_form.reversal_policy","edit_form"]}><Select
+              size="full"
               aria-label="取り消しの扱い"
               value={editForm.reversalPolicy}
               options={REVERSAL_OPTIONS}
@@ -606,12 +651,16 @@ export function ConversionEditDialog(props: ConversionEditDialogProps & { surfac
           {/* R40: 数えない条件とメモも編集できる。条件は作成と同じ共通部品。 */}
           <div id="cv-edit-exclusion" aria-invalid={editFieldIssue?.field === 'cv-edit-exclusion' || undefined}>
             <Field label="数えない条件" error={editFieldIssue?.field === 'cv-edit-exclusion' ? editFieldIssue.message : undefined}>
-              <ConditionBuilder
+              {invalidExclusion ? <Notice
+                tone="warn"
+                message="保存された数えない条件の形が読めません。外してから、もう一度作ってください。"
+                action={<Button type="button" variant="secondary" disabled={editSaving} lockedReason={canEdit ? undefined : 'この操作にはオーナーか管理者の権限が要ります'} onClick={() => { if (canEdit) setEditForm({ ...editForm, exclusion: null, unreadableExclusion: false }) }}>この条件を外す</Button>}
+              /> : <ConditionBuilder
                 value={editForm.exclusion}
                 onChange={(next) => setEditForm({ ...editForm, exclusion: next })}
                 label="数えない条件"
                 showCount={false}
-              />
+              />}
             </Field>
           </div>
           <Field note={<>

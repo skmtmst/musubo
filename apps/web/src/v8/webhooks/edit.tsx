@@ -5,6 +5,7 @@ import { Suspense, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { api, ApiError } from '@/lib/api'
 import Button from '@/components/shared/button'
+import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
 import CreatePage, { Field, inputClass } from '@/components/shared/create-page'
 import { canManageWebhooksNow } from './write-access'
@@ -15,7 +16,7 @@ import { TextField as SharedTextField } from '@/components/shared/text-field'
 
 
 /**
- * 送信Webhookの編集（#939 N-363）。
+ * 送信Webhookの編集。
  *
  * 作ったあとに「名前・URL・いつ送るか・送り直す回数」を直せるようにする。
  * 合言葉（シークレット）はここでは触らない。入れ直しは一覧の
@@ -23,7 +24,7 @@ import { TextField as SharedTextField } from '@/components/shared/text-field'
  */
 function EditWebhookPageInner() {
   const saveErrors = useSaveFormErrors()
-  const { selectedAccountId } = useAccount()
+  const { selectedAccountId, loading: accountLoading = false } = useAccount()
   const selectedAccountIdRef = useRef(selectedAccountId)
   selectedAccountIdRef.current = selectedAccountId
   const searchParams = useSearchParams()
@@ -33,6 +34,7 @@ function EditWebhookPageInner() {
   const [url, setUrl] = useState('')
   const [eventTypes, setEventTypes] = useState('')
   const [maxRetries, setMaxRetries] = useState('0')
+  const [baseline, setBaseline] = useState<string | null>(null)
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error' | 'not-found'>('loading')
   /*
    * W159：いま入力欄に入っている中身が、どの送り先（とアカウント）のものか。
@@ -43,6 +45,41 @@ function EditWebhookPageInner() {
   /** 失敗したあとの「もう一度読み込む」で取り直すための番号。 */
   const [reloadKey, setReloadKey] = useState(0)
   const staffRole = useStaffRole()
+  const [roleRetrying, setRoleRetrying] = useState(false)
+  const [roleRetryError, setRoleRetryError] = useState('')
+  const roleRetryInFlightRef = useRef(false)
+  const mountedRef = useRef(true)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      roleRetryInFlightRef.current = false
+    }
+  }, [])
+  useEffect(() => {
+    if (staffRole !== null) setRoleRetryError('')
+  }, [staffRole])
+
+  const retryStaffRole = async () => {
+    if (roleRetryInFlightRef.current) return
+    roleRetryInFlightRef.current = true
+    setRoleRetrying(true)
+    setRoleRetryError('')
+    try {
+      const res = await loadStaffIdentity()
+      if (!mountedRef.current) return
+      if (!res?.success) {
+        setRoleRetryError('権限を確認できませんでした。通信状態を確認して、もう一度お試しください。')
+      }
+    } catch {
+      if (mountedRef.current) {
+        setRoleRetryError('権限を確認できませんでした。通信状態を確認して、もう一度お試しください。')
+      }
+    } finally {
+      roleRetryInFlightRef.current = false
+      if (mountedRef.current) setRoleRetrying(false)
+    }
+  }
 
 
   useEffect(() => {
@@ -59,10 +96,13 @@ function EditWebhookPageInner() {
           setLoadState('error')
           return
         }
+        const nextEventTypes = res.data.eventTypes.join(', ')
+        const nextMaxRetries = String(res.data.maxRetries ?? 0)
         setName(res.data.name)
         setUrl(res.data.url)
-        setEventTypes(res.data.eventTypes.join(', '))
-        setMaxRetries(String(res.data.maxRetries ?? 0))
+        setEventTypes(nextEventTypes)
+        setMaxRetries(nextMaxRetries)
+        setBaseline(JSON.stringify({ name: res.data.name, url: res.data.url, eventTypes: nextEventTypes, maxRetries: nextMaxRetries }))
         setLoadedKey(`${selectedAccountId}|${id}`)
         setLoadState('ready')
       })
@@ -107,25 +147,52 @@ function EditWebhookPageInner() {
     )
   }
 
+  if (!selectedAccountId && !accountLoading) {
+    return (
+      <ListState
+        kind="empty"
+        title="LINEアカウントを選択してください"
+        description="画面上部でLINEアカウントを選ぶと、送り先の設定を確認できます。"
+      />
+    )
+  }
+
   if (!canManageRole(staffRole)) {
     return (
       <div className="flex flex-col gap-4">
         <Notice tone="info">
           {staffRole === null ? '権限の確認が終わるまで編集できません。確認できないときは、もう一度読み込んでください。' : '送り先の変更はオーナーか管理者だけができます。必要なときは依頼してください。'}
         </Notice>
-        <div>
-          {staffRole === null ? <Button variant="secondary" onClick={() => { void loadStaffIdentity().catch(() => {}) }}>もう一度読み込む</Button> : null}
+        {staffRole === null && roleRetryError ? (
+          <Notice tone="danger" message={roleRetryError} />
+        ) : null}
+        <div className="flex flex-wrap items-center gap-3">
+          {staffRole === null ? (
+            <Button
+              variant="secondary"
+              onClick={() => void retryStaffRole()}
+              disabled={roleRetrying}
+              busy={roleRetrying}
+              busyLabel="確認しています"
+            >
+              もう一度読み込む
+            </Button>
+          ) : null}
           <Button variant="secondary" href="/webhooks">外部連携の一覧へ戻る</Button>
         </div>
       </div>
     )
   }
 
+  const currentSnapshot = JSON.stringify({ name, url, eventTypes, maxRetries })
+  const dirty = loadState === 'ready' && loadedKey === currentKey && baseline !== null && currentSnapshot !== baseline
+
   return (
     <SaveErrorScope errors={saveErrors}><CreatePage
       title="送り先を直す"
       help="送り先の設定を直します。合言葉はこの画面では変わりません。"
       parent={['外部連携', '/webhooks']}
+      dirty={dirty}
       saveLabel="保存する"
       successHref={() => '/webhooks'}
       validate={() => {
@@ -133,7 +200,7 @@ function EditWebhookPageInner() {
         if (loadState !== 'ready' || loadedKey !== currentKey) return '送り先の設定を読み込んでいます。読み込みが終わってから保存してください'
         if (!name.trim()) return '名前を入力してください'
         if (!/^https:\/\//.test(url.trim())) return 'URLは https:// で始めてください'
-        // d23b R416: 口側と登録画面は0〜7を受け付ける。編集画面だけ狭いと、
+        // API側と登録画面は0〜7を受け付ける。編集画面だけ狭いと、
         // 7で登録したものが他の項目の変更ごと弾かれてしまう。
         const retries = Number(maxRetries)
         if (!Number.isInteger(retries) || retries < 0 || retries > 7) {
@@ -156,6 +223,7 @@ function EditWebhookPageInner() {
             maxRetries: Number(maxRetries) || 0,
           })
           if (!res.success) throw new Error(res.error)
+          setBaseline(currentSnapshot)
         } catch (caught) {
       saveErrors.capture(caught)
           // 保存できない時は、担当者へ依頼する案内を出す。
@@ -165,7 +233,7 @@ function EditWebhookPageInner() {
           throw caught
         }
         /*
-          d23b R422: 保存が返る前にアカウントが切り替わっていたら、切り替え
+          保存が返る前にアカウントが切り替わっていたら、切り替え
           先の画面を一覧へ飛ばさない。保存そのものは済んでいるので、完了と
           場所を確かめる案内だけ残す（例外にすると画面遷移を止められる）。
         */
@@ -175,7 +243,7 @@ function EditWebhookPageInner() {
       }}
     >
       {loadState === 'loading' ? (
-        <p className="text-ink-faint text-sm">現在の設定を読み込んでいます…</p>
+        <ListState kind="loading" title="送り先の設定を読み込んでいます" />
       ) : (
         <>
           <p className="text-ink text-sm font-semibold">基本の設定</p>

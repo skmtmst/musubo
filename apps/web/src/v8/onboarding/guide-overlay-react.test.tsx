@@ -47,7 +47,7 @@ describe('手順別ガイドの重ね表示', () => {
     renderOverlay()
     expect(screen.getByText('手順 1/3')).toBeTruthy()
     expect(screen.getByText('まず卓を作りましょう')).toBeTruthy()
-    expect(screen.getByText(/「卓を作る」を押すと、卓の名前と席数を入れるフォームが開きます/)).toBeTruthy()
+    expect(screen.getByText(/「卓を作る」を押すと、卓番・表示名や席の条件を設定できます/)).toBeTruthy()
     expect(screen.getByText('④ 卓と席を登録する（手順 1/3）')).toBeTruthy()
     expect(screen.getByText('開店準備ガイド')).toBeTruthy()
   })
@@ -76,9 +76,29 @@ describe('手順別ガイドの重ね表示', () => {
 
   it('保存で進む手順では、対象を押しただけでは進めない', () => {
     const element = mountTarget('menu.save')
-    const props = renderOverlay({ stepKey: 'friendAdd', stepOrder: 6, procedureIndex: 3 })
+    const props = renderOverlay({ stepKey: 'friendAdd', stepOrder: 6, procedureIndex: 6 })
     fireEvent.click(element)
     expect(props.onAdvanceProcedure).not.toHaveBeenCalled()
+  })
+
+  it('コース下書きのガイドには編集画面の保存名を使う', () => {
+    const element = mountTarget('menu.save')
+    element.textContent = '保存する'
+    renderOverlay({ stepKey: 'friendAdd', stepOrder: 5, procedureIndex: 6 })
+    expect(screen.getByText('「保存する」を押すと、次の設定へ進みます。')).toBeTruthy()
+  })
+
+  it('コースは欄の入力を済ませてから「次へ」で進める', async () => {
+    const element = mountTarget('menu.name')
+    const props = renderOverlay({ stepKey: 'friendAdd', stepOrder: 5, procedureIndex: 3 })
+    const next = screen.getByRole('button', { name: '次へ' })
+    expect(next).toHaveProperty('disabled', true)
+    element.setAttribute('data-guide-ready', '')
+    await waitFor(() => expect(next).toHaveProperty('disabled', false))
+    fireEvent.click(element)
+    expect(props.onAdvanceProcedure).not.toHaveBeenCalled()
+    fireEvent.click(next)
+    expect(props.onAdvanceProcedure).toHaveBeenCalledOnce()
   })
 
   it('ESCと帯の「一時停止」でその場で止める', () => {
@@ -159,5 +179,33 @@ describe('手順別ガイドの重ね表示', () => {
     const segments = document.querySelectorAll('[class*="segment"]')
     expect(segments.length).toBe(9)
     expect(Array.from(segments).filter(node => node.className.includes('segmentDone')).length).toBe(3)
+  })
+
+  it('標準スタイルでは「はじめの設定ガイド」と5本の進み線を出し、飲食店向け完了表示を出さない', () => {
+    renderOverlay({
+      stepKey: 'attributes',
+      stepLabel: '友だちの分け方を決める',
+      stepOrder: 2,
+      procedureIndex: 3,
+      scripted: false,
+      guideTitle: 'はじめの設定ガイド',
+      segments: [true, true, false, false, false],
+    })
+    expect(screen.getByText('はじめの設定ガイド')).toBeTruthy()
+    expect(screen.getByText('② 友だちの分け方を決める')).toBeTruthy()
+    expect(screen.queryByText(/開店準備/)).toBeNull()
+    expect(screen.queryByText(/卓と席/)).toBeNull()
+    const segments = document.querySelectorAll('[class*="segment"]')
+    expect(segments.length).toBe(5)
+    expect(Array.from(segments).filter(node => node.className.includes('segmentDone')).length).toBe(2)
+  })
+
+  it('スポットライトの暗幕は緑の枠の外側だけに描き、枠の内側へ暗幕パネルを重ねない', () => {
+    mountTarget('menu.name')
+    renderOverlay({ stepKey: 'friendAdd', stepLabel: 'コースとメニューを登録する', stepOrder: 5, procedureIndex: 3 })
+    const ring = document.querySelector('[data-guide-spotlight="menu.name"]')
+    expect(ring).not.toBeNull()
+    expect(ring?.hasAttribute('data-guide-scrim')).toBe(true)
+    expect(document.querySelectorAll('[class*="dim"]').length).toBe(0)
   })
 })

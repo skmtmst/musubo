@@ -16,6 +16,7 @@ import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
 import { ListPage, CreatePage } from '@/components/templates'
 import Card from '@/components/shared/card'
 import Button from '@/components/shared/button'
+import { notifySaved } from '@/components/shared/toast'
 import Notice from '@/components/shared/notice'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
@@ -178,10 +179,13 @@ export default function HqAttributes({ type, tab, onTab }: { type: HqFriendAttri
   const saveFolder = async () => {
     if (!folderDialog || !folderName.trim() || busy || lock.current || !canEdit) return
     lock.current = true
+    const request = sequence.current
     setBusy(true); setFolderError('')
     try {
       if (folderDialog === 'new') await api.folders.create(folderName.trim(), folderColor)
       else await api.folders.update(folderDialog.id, folderName.trim(), folderDialog.revision, folderColor)
+      if (!alive.current || request !== sequence.current) return
+      notifySaved(folderDialog === 'new' ? 'フォルダを作りました。' : 'フォルダを保存しました。')
       setFolderDialog(null); await loadFolders()
     } catch (cause) {
       const fieldFailure = saveErrors.capture(cause)
@@ -208,7 +212,7 @@ export default function HqAttributes({ type, tab, onTab }: { type: HqFriendAttri
   const band = <KpiBand data-design="KPIs" className={listStyles.kpis}>{kpis.map((kpi) => <KpiCard key={kpi.title} presentation="band" title={kpi.title} icon={<kpi.icon size={16} />} value={kpi.value} unit={kpi.value == null ? '' : kpi.unit} detail={kpi.detail} />)}</KpiBand>
   const hostBase: Omit<AttributeListHost<FriendField>, 'items'> = {
     status, busy, error, reload: () => { void load(); void loadFolders() }, onCreate: () => { if (!busy && canEdit) { setEditor('new'); setRestored(null); setError('') } },
-    onEdit: (id) => open(id), onRemove: (id) => setDeleting(entries.find((entry) => entry.row.id === id) ?? null), onDistribute: (id) => open(id, true), onOrder: order, kpis: band,
+    onEdit: (id) => open(id), onRemove: (id) => setDeleting(entries.find((entry) => entry.row.id === id) ?? null), onDistribute: (id) => open(id, true), onOrder: order, kpis: null,
     folders: folderRows, foldersFailed, onAddFolder: () => { setFolderName(''); setFolderColor(FOLDER_SELECT_COLORS[0].value); setFolderError(''); setFolderDialog('new') },
     onEditFolder: (id) => { const folder = folders.find((row) => row.id === id); if (folder) { setFolderName(folder.name); setFolderColor(folderDisplayColor(folder)); setFolderError(''); setFolderDialog(folder) } },
     onRemoveFolder: (id) => { const folder = folders.find((row) => row.id === id) ?? null; folderDeleteTicket.current = folder ? {} : null; setDeletingFolder(folder) },
@@ -234,7 +238,7 @@ export default function HqAttributes({ type, tab, onTab }: { type: HqFriendAttri
   }
   const page = <SaveErrorScope errors={saveErrors}> <ListPage boardId={tab === 'fields' ? 'y0sapC' : 'Qgjmc'} headingSize="regular" title={title} help={description} explanationToggle={<PageExplanationToggle />}
     actions={type === 'mark' && canEdit ? <Button variant="primary" disabled={busy || status !== 'ready'} onClick={hostBase.onCreate}><Plus size={16} aria-hidden="true" />マークを作る</Button> : undefined}
-    tabs={<AttributeTabs tab={tab} onSelect={onTab} />} overlays={<>
+    tabs={<AttributeTabs tab={tab} onSelect={onTab} />} stats={band} overlays={<>
       {distribution?.saved ? <AttributeDistribution key={distribution.detail.template.id} detail={distribution.detail} canEdit={canEdit} saved onClose={() => { setDistribution(null); void load() }} /> : null}
       <ConfirmDialog open={!!deleting} title="ひな形を削除" deleteName={deleting?.row.name ?? ''} description={`「${deleting?.row.name ?? ''}」を削除します。配布済みのアカウントの情報と履歴は残ります。`} destructive confirmLabel="削除する" busy={busy} error={error || undefined} onCancel={() => { if (!busy) setDeleting(null) }} onConfirm={() => perform(async () => { if (!deleting) return; await api.remove(deleting.row.id, deleting.row.revision); setDeleting(null); await load() })}><OperationTargetSummary accounts={[]} externalTarget={{ label: '統括ひな形', name: deleting?.row.name }} /></ConfirmDialog>
       <OverlayDepthContext.Provider value={depth + 2}><UnsavedLeaveDialog open={folderGuard.leaveTarget !== null} busy={busy} onConfirm={folderGuard.confirmLeave} onCancel={folderGuard.cancelLeave} /></OverlayDepthContext.Provider>

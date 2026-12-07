@@ -2,7 +2,7 @@
    寸法は app/globals.css の [data-theme="v8"] の --tpl-htn-* に1か所。ここには数字を書かない。 */
 
 .body {
-  display: flex; flex-direction: column; gap: var(--tpl-htn-gap);
+  display: flex; flex: 1; flex-direction: column; gap: var(--tpl-htn-gap);
   padding: var(--tpl-acct-register-body-pad); min-width: 0; color: var(--color-ink);
 }
 
@@ -95,23 +95,71 @@
   font-size: var(--tpl-htn-text-12); line-height: var(--tpl-htn-lh-18); font-weight: 700; color: var(--color-ink-secondary);
 }
 
-/* ① 事前確認（p6zMkA）。カードの頭は 題・？・のび・札 の順（B2SpuV）。 */
-/* 字の塊の初期余白はここで一度だけ消す。段ごとに margin: 0 を書くと
-   画面側の余白の数が増える（apps/web/scripts/screen-css-budget.mjs）。 */
+/* ① 事前確認。答えた質問を残しながら、次のカードを同じ列に足す。 */
 .precheckLead,
-.precheckSummaryText,
+.precheckQuestionNumber,
 .precheckQuestionTitle,
-.precheckNote p,
-.precheckNoteTitle,
-.precheckResultHeading,
-.precheckResultTitle,
-.precheckResultBody,
+.precheckNoteBody,
 .outlineTitle,
 .outlineCount,
 .outlineText p,
 .outlineAuto p,
 .webhookUrlTitle,
 .ackNote { margin: 0; }
+.precheckColumn {
+  width: min(var(--tpl-htn7-pre-col), 100%);
+  margin-inline: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+  min-width: 0;
+}
+.lineResumeCard { --line-resume-card-padding: var(--space-24); align-items: center; }
+.precheckQuestionNumber {
+  display: flex; align-items: center; gap: var(--tpl-htn-gap-xs);
+  font-size: var(--tpl-htn-text-12); line-height: var(--tpl-htn-lh-18);
+  font-weight: 600; color: var(--color-ink-secondary);
+}
+.precheckQuestionTitle {
+  width: fit-content; max-width: 100%;
+  font-size: var(--polish-text-section); line-height: var(--tpl-htn7-pre-title-lh);
+  font-weight: 700; color: var(--color-ink);
+}
+.precheckNoteBody {
+  min-width: 0;
+  font-size: var(--tpl-htn-text-13); line-height: var(--tpl-htn-lh-20);
+  font-weight: 500; color: var(--color-ink);
+}
+.precheckCreateNote > p { flex: 1; }
+.precheckCreateLink { flex-shrink: 0; }
+html:root .precheckVerifyLink[data-shared-button] { align-self: flex-start; width: max-content; margin-inline-start: var(--space-24); }
+.precheckResultItem { display: flex; align-items: flex-start; gap: var(--space-8); }
+.precheckMark { flex: none; color: var(--color-accent-deep); }
+.precheckResultItem .precheckMark { margin-block-start: var(--space-2); }
+
+@media (max-width: 640px) {
+  header:has(+ .body[data-precheck-page]) h1,
+  .precheckQuestionTitle,
+  .precheckNoteBody { word-break: normal; text-wrap: wrap; }
+  .precheckColumn { --tpl-htn7-pre-card-pad: var(--space-16); }
+  .lineResumeCard { --line-resume-card-padding: var(--space-12); }
+  html:root .lineResumeButton[data-shared-button] { width: 100%; min-height: var(--tpl-htn7-pre-mobile-cta-h); }
+  html:root .precheckChoices[data-choice-columns='3'] { grid-template-columns: minmax(0, 1fr); }
+  .precheckQuestionNumber .precheckMark { display: none; }
+  .precheckVerifiedNote { --tpl-htn7-pre-note-pad: 0; --color-surface-pearl: transparent; }
+  html:root .precheckVerifyLink[data-shared-button] { margin-inline-start: 0; }
+  .precheckCreateNote { flex-direction: column; align-items: flex-start; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .precheckReveal { animation: revealPrecheckQuestion var(--motion-base) var(--motion-ease-out) both; }
+}
+@keyframes revealPrecheckQuestion {
+  from { transform: translateY(var(--space-8)); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+/* ② 接続の案内と題。 */
 .precheckHead { display: flex; align-items: center; gap: var(--tpl-htn6-pre-head-gap); }
 .precheckHead .subBadge { margin-inline-start: auto; }
 .precheckHelpMark { flex-shrink: 0; display: inline-flex; align-items: center; color: var(--color-ink-faint); }
@@ -125,47 +173,6 @@
 }
 .webhookUrlRow { display: flex; align-items: center; gap: var(--tpl-htn6-pre-head-gap); min-width: 0; }
 .webhookUrlRow > :first-child { flex: 1 1 0; min-width: 0; }
-
-/* 答えた質問の一覧。1行ずつ「ラベル　→　答え」と「変更」。 */
-.precheckSummary { display: flex; flex-direction: column; gap: var(--tpl-htn6-pre-row-gap); }
-.precheckSummaryRow {
-  display: flex; align-items: center; justify-content: space-between; gap: var(--tpl-htn-gap-s);
-  padding: var(--tpl-htn6-pre-row-pad); border-radius: var(--tpl-htn-radius-m);
-  background: var(--color-surface-pearl);
-}
-.precheckSummaryText { min-width: 0; font-size: var(--tpl-htn-text-12); line-height: var(--tpl-htn-lh-18); color: var(--color-ink); }
-
-/* いまの質問。題・補足・選択肢・案内・チェックを縦に積む。 */
-.precheckQuestion { display: flex; flex-direction: column; gap: var(--tpl-htn6-pre-group-gap); }
-.precheckQuestionTitle { width: fit-content; max-width: 100%; font-size: var(--tpl-htn-text-13); line-height: var(--tpl-htn-lh-20); font-weight: 700; color: var(--color-ink); }
-
-/* 選択肢の下の案内。v07 は白地の案内（SwjOv・細枠あり）と砂色の注意（Z0v3c・枠なし）で地が違う。 */
-.precheckNote {
-  display: flex; flex-direction: column; border-radius: var(--radius-control);
-  font-size: var(--tpl-htn-text-12); line-height: var(--tpl-htn-lh-18); color: var(--color-ink);
-}
-.precheckNote p { min-width: 0; }
-.precheckNoteInfo {
-  padding: var(--tpl-htn-note-pad); gap: var(--tpl-htn6-pre-note-gap);
-  background: var(--color-canvas); border: 1px solid var(--color-hairline);
-}
-.precheckNoteInfo .precheckNoteTitle { color: var(--color-accent-deep); }
-.precheckNoteTitle { font-weight: 700; }
-.precheckNoteLink { display: flex; flex-direction: column; align-items: flex-start; gap: var(--tpl-htn6-pre-link-gap); }
-.precheckAck { padding: var(--tpl-htn-ack-pad); }
-
-/* チェック結果（eOQAo）。印の箱と文を横に並べる。字と色は行ごとに持つ。 */
-.precheckResultHeading { font-size: var(--tpl-htn-text-13); line-height: var(--tpl-htn-lh-19); font-weight: 700; color: var(--color-ink); }
-.precheckResultItem { display: flex; align-items: flex-start; gap: var(--tpl-htn6-pre-mark-gap); }
-.precheckResultMark {
-  flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center;
-  width: var(--tpl-htn6-pre-mark); height: var(--tpl-htn6-pre-mark);
-  border-radius: var(--tpl-htn-radius-pill); background: var(--color-canvas);
-  box-shadow: var(--tpl-htn-ring); color: var(--color-accent-deep);
-}
-.precheckResultText { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: var(--tpl-htn-gap-xs); }
-.precheckResultTitle { font-size: var(--tpl-htn-text-12); line-height: var(--tpl-htn-lh-18); font-weight: 700; color: var(--color-ink); }
-.precheckResultBody { font-size: var(--tpl-htn-text-12); line-height: var(--tpl-htn-lh-18); color: var(--color-ink-secondary); }
 
 /* ② 確認のチェック。印の下に理由の一文を置く。 */
 .ackList { display: flex; flex-direction: column; gap: var(--tpl-htn6-ack-gap); }
@@ -214,11 +221,10 @@
   border-radius: var(--tpl-htn-radius-m); background: var(--color-canvas); box-shadow: var(--tpl-htn-ring);
 }
 .qrFrame img { display: block; width: 100%; height: 100%; }
-.qrSide { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: var(--tpl-htn-gap-s); }
+.qrSide { flex: 1 1 var(--tpl-htn6-qr); min-width: 0; display: flex; flex-direction: column; gap: var(--tpl-htn-gap-s); }
 .receiptState { display: flex; flex-direction: column; gap: var(--tpl-htn-gap-xs); }
 .receiptState p { margin: 0; font-size: var(--tpl-htn-text-12); line-height: var(--tpl-htn-lh-18); color: var(--color-ink-secondary); }
 .receiptState p:first-child { font-weight: 700; color: var(--color-accent-deep); }
-.receiptSuccess p:first-child { color: var(--color-success); }
 .receiptError p:first-child { color: var(--color-danger); }
 .receiptAccount {
   display: flex; align-items: center; gap: var(--tpl-htn-gap-s); padding: var(--tpl-htn6-err-pad);
@@ -243,40 +249,6 @@
 
 /* ④ 使い方のひな型は共通の RadioCardGroup／RadioCard・StatusBadge が持つ（★V8 §24）。
    画面CSSは持たない。 */
-
-/* ⑤-0 引き継ぎ中。地と角は共通の Card（surface="muted" corner="control"）が持つ（★V8 §24）。 */
-.handoverBox {
-  display: flex; flex-direction: column; gap: 0;
-  margin-top: var(--tpl-htn6-handover-intro-to-stages);
-}
-.handoverHeading { display: flex; align-items: center; gap: var(--tpl-htn-gap-s); }
-.handoverHeading > :last-child { margin-left: auto; }
-.handoverHeading .panelTitle { font-size: var(--tpl-htn6-handover-title-size); line-height: var(--tpl-htn6-handover-title-lh); }
-.handoverIcon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: var(--tpl-htn6-handover-icon-size); height: var(--tpl-htn6-handover-icon-size); border-radius: var(--radius-pill); background: var(--color-selection-bg); color: var(--color-accent-deep); }
-.handoverSpinner { flex: none; animation: handover-turn var(--tpl-htn6-handover-spin-time) linear infinite; }
-.handoverStages { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--tpl-htn-gap-s); }
-.handoverStage { display: flex; align-items: center; gap: var(--tpl-htn-gap-s); min-height: var(--tpl-htn6-handover-stage-h); padding: var(--tpl-htn-gap-s); border-radius: var(--tpl-htn-radius-m); background: var(--color-canvas-sunken); color: var(--color-ink-secondary); font-size: var(--tpl-htn-text-14); font-weight: 600; }
-.handoverStage[data-state='current'] { color: var(--color-ink); background: var(--color-selection-bg); }
-.handoverStage[data-state='done'] { color: var(--color-accent-deep); }
-.handoverStageNumber { display: inline-flex; flex: none; align-items: center; justify-content: center; width: var(--tpl-htn6-handover-step-size); height: var(--tpl-htn6-handover-step-size); border-radius: var(--radius-pill); background: var(--color-canvas); line-height: 1; }
-.handoverStage[data-state='current'] .handoverStageNumber, .handoverStage[data-state='done'] .handoverStageNumber { background: var(--color-selection-bg); color: var(--color-accent-deep); }
-.handoverMetrics { display: grid; grid-template-columns: 1fr 1fr 1.3fr; align-items: center; gap: var(--tpl-htn-gap-s); margin-top: var(--tpl-htn6-handover-stage-to-metrics); }
-.handoverMetrics > div { display: flex; flex-direction: column; gap: var(--tpl-htn-gap-xs); color: var(--color-ink-secondary); font-size: var(--tpl-htn-text-14); font-weight: 600; }
-.handoverMetrics strong { color: var(--color-ink); font-size: var(--tpl-htn6-handover-count-size); line-height: var(--tpl-htn6-handover-count-lh); font-variant-numeric: var(--font-numeric); }
-.handoverMetrics p { margin: 0; padding: var(--tpl-htn-gap-s); border-radius: var(--tpl-htn-radius-m); background: var(--color-canvas-sunken); color: var(--color-ink-secondary); }
-.handoverProgressHead { display: flex; justify-content: space-between; gap: var(--tpl-htn-gap-s); margin-top: var(--tpl-htn6-handover-metrics-to-progress); color: var(--color-ink-secondary); font-size: var(--tpl-htn-text-14); font-weight: 700; }
-.handoverProgressHead strong { color: var(--color-accent-deep); font-variant-numeric: var(--font-numeric); }
-.handoverProgressBar { margin-top: var(--tpl-htn6-handover-label-to-bar); }
-:root .handoverProgressBar { height: var(--tpl-htn6-handover-bar-h); }
-.handoverCurrent { margin: var(--tpl-htn6-handover-bar-to-status) 0 0; color: var(--color-ink); font-size: var(--tpl-htn6-handover-status-size); font-weight: 700; }
-.handoverCurrent[data-attention] { color: var(--color-warning); }
-.handoverCurrent + .progressNote { margin-top: var(--tpl-htn-gap-xs); }
-.handoverBreakdown { display: flex; flex-wrap: wrap; gap: var(--tpl-htn6-stat-gap); font-size: var(--tpl-htn-text-12); line-height: var(--tpl-htn-lh-18); color: var(--color-ink-secondary); }
-.handoverBreakdown strong { color: var(--color-ink); }
-.handoverFooter { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--tpl-htn-gap-s); margin-top: var(--tpl-htn-gap-xs); }
-@keyframes handover-turn { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .handoverSpinner { animation: none; } }
-@media (max-width: 700px) { .handoverStages { grid-template-columns: 1fr; } .handoverMetrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } .handoverMetrics p { grid-column: 1 / -1; } .handoverProgressHead { flex-wrap: wrap; } }
 
 /* ⑤ 完了 */
 .doneHero { display: flex; flex-direction: column; align-items: center; gap: var(--tpl-htn-gap-s); padding: var(--tpl-htn6-done-pad); text-align: center; }
@@ -303,7 +275,7 @@
 /* 段より下を押し下げて、自動の説明をいちばん下に置く（t8JqzS）。 */
 .outlineSpacer { flex: 1 1 auto; }
 .outlineRow {
-  display: flex; align-items: flex-start; gap: var(--tpl-htn6-ac-row-gap);
+  display: flex; width: 100%; align-items: flex-start; gap: var(--tpl-htn6-ac-row-gap);
   padding: var(--tpl-htn6-ac-row-pad); border-radius: var(--tpl-htn6-ac-radius); background: transparent;
 }
 .outlineNum {
@@ -311,7 +283,7 @@
   width: var(--tpl-htn6-ac-num); height: var(--tpl-htn6-ac-num); border-radius: var(--tpl-htn-radius-pill);
   font-size: var(--tpl-htn-text-12); line-height: var(--tpl-htn-lh-16); font-weight: 700;
 }
-.outlineText { display: flex; flex-direction: column; gap: var(--tpl-htn6-ac-text-gap); min-width: 0; }
+.outlineText { display: flex; text-align: left; flex-direction: column; gap: var(--tpl-htn6-ac-text-gap); min-width: 0; }
 .outlineRowTitle { font-size: var(--tpl-htn-text-12); line-height: var(--tpl-htn-lh-18); font-weight: 700; }
 .outlineRowNote { font-size: var(--tpl-htn-text-12); line-height: var(--tpl-htn-lh-16); color: var(--color-ink-faint); }
 /* 済んだ段。 */
@@ -334,3 +306,80 @@
 /* ②の入力は縦に積む（正本 v07 の AC入力）。横2列にしない。 */
 .acInputs { display: flex; flex-direction: column; gap: var(--tpl-htn6-ac-input-gap); min-width: 0; }
 .acField { display: flex; flex-direction: column; gap: var(--tpl-htn6-ac-field-gap); min-width: 0; }
+
+.receiptPanel {
+  width: min(100%, var(--tpl-htn7-pre-col));
+  margin-inline: auto;
+}
+.receiptSummary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--tpl-htn-gap-s);
+}
+.receiptSummary .receiptState { flex: 1 1 auto; }
+.receiptCheck { color: var(--color-accent-deep); width: var(--space-32); height: var(--space-32); }
+.receiptCountdown { display: grid; gap: var(--tpl-htn-gap-xs); }
+.receiptCountdown p { margin: 0; color: var(--color-ink-secondary); }
+.receiptTrack {
+  height: var(--space-4);
+  background: var(--color-canvas-sunken);
+  overflow: hidden;
+  border-radius: var(--polish-radius-pill);
+}
+.receiptTrack > span {
+  display: block;
+  height: 100%;
+  background: var(--color-accent-deep);
+  transform-origin: left;
+  animation: lineReceiptProgress var(--line-receipt-duration) linear both;
+}
+@keyframes lineReceiptProgress { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@media (prefers-reduced-motion: reduce) { .receiptTrack > span { animation: none; } }
+
+.connectionStack { display: grid; gap: var(--tpl-htn-panel-gap); }
+.connectionSummary { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); }
+.connectionLabel,
+.connectionValue {
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
+}
+.connectionSummaryValue { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.connectionCheck { display: inline-flex; color: var(--color-accent-deep); }
+.connectionInstructions {
+  display: grid;
+  gap: var(--space-8);
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
+  color: var(--color-ink);
+}
+.connectionInstructions li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); }
+.connectionInstructions li > :nth-child(2) { flex: 1; min-width: 0; }
+.connectionInstructions .webhookUrlRow { width: 100%; }
+.stepDot {
+  flex: none;
+  display: grid;
+  place-items: center;
+  min-width: var(--space-24);
+  height: var(--space-24);
+  border-radius: var(--polish-radius-pill);
+  background: var(--color-canvas-sunken);
+  color: var(--color-ink-secondary);
+  font-size: var(--text-caption);
+  line-height: var(--tpl-htn-lh-16);
+  font-weight: 600;
+}
+.connectionHelp {
+  display: grid;
+  gap: var(--space-6);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
+  color: var(--color-ink-secondary);
+}
+.connectionError { margin: 0; color: var(--color-danger); font-size: var(--text-caption); }

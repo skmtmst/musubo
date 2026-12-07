@@ -160,7 +160,7 @@ it('統括の情報欄のフォルダも保存色を読み、色の保存に失�
   mocks.updateFolder.mockRejectedValueOnce(new Error('保存できませんでした')).mockResolvedValueOnce({ id: 'f1', name: '基本情報', revision: 3, color: '#ec4899' })
   render(<HqAttributes type="friend_field" tab="fields" onTab={vi.fn()} />)
   fireEvent.click(await screen.findByRole('button', { name: 'フォルダ「基本情報」の操作' }))
-  fireEvent.click(await screen.findByRole('menuitem', { name: '色を変える' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '色を変更する' }))
   const dialog = within(screen.getByRole('dialog', { name: 'フォルダを編集する' }))
   fireEvent.click(dialog.getByRole('button', { name: 'フォルダの色：紫' }))
   fireEvent.click(screen.getByRole('radio', { name: 'ピンク' }))
@@ -187,7 +187,7 @@ it('情報欄のフォルダをその場で作ると、選んだ色を統括のA
   fireEvent.change(screen.getByRole('textbox', { name: '新しいフォルダの名前' }), { target: { value: folder.name } })
   fireEvent.click(screen.getByRole('button', { name: 'フォルダの色：青' }))
   fireEvent.click(screen.getByRole('radio', { name: '赤' }))
-  fireEvent.click(screen.getByRole('button', { name: '作って選ぶ' }))
+  fireEvent.click(screen.getByRole('button', { name: '作って選択する' }))
   await waitFor(() => expect(mocks.createFolder).toHaveBeenCalledWith(folder.name, folder.color))
   await waitFor(() => expect(trigger.textContent).toBe(folder.name))
   const expected = document.createElement('span')
@@ -224,4 +224,22 @@ it('統括情報欄フォルダは閉じた確認から削除しない', async (
   fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'キャンセル' }))
   await act(async () => { await previous() })
   expect(mocks.deleteFolder).not.toHaveBeenCalled()
+})
+
+it('対応マークと友だち情報欄の数の帯を一覧型の共通枠に置き、タブの下にすき間を保つ', async () => {
+  const { container, rerender } = render(<HqAttributes type="mark" tab="marks" onTab={vi.fn()} />)
+  await waitFor(() => expect(container.querySelector('[data-template-region="stats"] [data-kpi-strip]')).not.toBeNull())
+  expect(container.querySelectorAll('[data-kpi-strip]')).toHaveLength(1)
+  rerender(<HqAttributes type="friend_field" tab="fields" onTab={vi.fn()} />)
+  await waitFor(() => expect(container.querySelector('[data-template-region="stats"] [data-kpi-strip]')).not.toBeNull())
+  expect(container.querySelectorAll('[data-kpi-strip]')).toHaveLength(1)
+})
+
+it('友だち情報欄のひな形作成で種類のカードに上段の余計な空きを付けない', async () => {
+  render(<HqAttributes type="friend_field" tab="fields" onTab={vi.fn()} />)
+  await screen.findByText('愛犬のお名前')
+  fireEvent.click(screen.getAllByRole('button', { name: '項目を作る' })[0])
+  const textCard = screen.getByRole('radio', { name: '1行テキスト' }).closest('label')!
+  expect(textCard.hasAttribute('data-top-icon')).toBe(true)
+  expect(textCard.getAttribute('data-content-placement')).toBe('standard')
 })

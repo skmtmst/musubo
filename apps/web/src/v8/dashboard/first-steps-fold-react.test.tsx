@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /*
- * はじめにやることは「閉じる」ではなく畳める（オーナー 2026-10-08・絵 r3X34 の「畳む ⌃」、畳んだ形は DIHFx A9uRGq）。
- * 畳む→頭の1行だけ・開く→手順が戻る・アカウントごとに覚える・前の「閉じる」は畳んだ形で出す、を見張る。
+ * はじめにやることは「閉じる」ではなく畳める仕様の検証。
+ * 畳む→頭の1行だけ・開く→手順が戻る・アカウントごとに覚える・旧「閉じる」保存値は畳んだ形で出す、を確かめる。
  */
 import { act, useState } from 'react'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
@@ -38,6 +38,14 @@ function Host({ initial = false }: { initial?: boolean }) {
   return <FirstStepsCard summary={summary} folded={folded} onToggle={() => setFolded((current) => !current)} />
 }
 
+it('見出し横の説明を押すとチェックの付き方が分かる', () => {
+  render(<Host />)
+  const help = screen.getByRole('button', { name: 'はじめにやることのチェックについて' })
+  expect(screen.queryByText('チェックは設定の実データで自動判定。ガイドを使わなくても付きます')).toBeNull()
+  fireEvent.click(help)
+  expect(screen.getByRole('note').textContent).toContain('チェックは設定の実データで自動判定。ガイドを使わなくても付きます')
+})
+
 describe('はじめにやることを畳む', () => {
   it('設定画面と同じスタイル別の3〜5段目を表示し、状態を保つ', () => {
     const steps: StepResult[] = ['attributes', 'friendAdd', 'scenario'].map((key, index) => ({
@@ -52,12 +60,12 @@ describe('はじめにやることを畳む', () => {
       ['consult', ['面談の枠を作る', '営業時間を決める', '面談の URL を用意する', '面談の受付を確認する']],
       ['lesson', ['クラスを作る', '営業時間を決める', '会員を登録する', 'クラスの予約を受け付ける']],
       ['ec', ['ストアをつなぐ', '営業時間を決める', 'ストアの商品を確認する', '注文の受付を確認する']],
-      ['standard', ['友だちの分け方を決める', '営業時間を決める', '友だち追加時の配信を作る', 'シナリオを作る']],
+      ['standard', ['友だちの分け方を決める', '友だち追加時の配信を作る', 'シナリオを作る']],
     ] as const
     for (const [style, labels] of cases) {
       const result = summarizeFirstSteps(steps, style)
       expect(result.steps.map((step) => step.label)).toEqual(labels)
-      expect(result.steps.map((step) => step.state)).toEqual(labels.map(label => style === 'standard' && label !== '営業時間を決める' ? 'stalled' : 'unknown'))
+      expect(result.steps.map((step) => step.state)).toEqual(labels.map(() => style === 'standard' ? 'stalled' : 'unknown'))
     }
   })
 
@@ -65,14 +73,14 @@ describe('はじめにやることを畳む', () => {
   it('「畳む」で手順が隠れて「開く」に替わり、もう一度押すと戻る。閉じるの文字は無い', async () => {
     await act(async () => { render(<Host />) })
     expect(screen.queryByRole('button', { name: '閉じる' })).toBeNull()
-    const fold = screen.getByRole('button', { name: '畳む' })
+    const fold = screen.getByRole('button', { name: 'はじめにやることを畳む' })
     expect(fold.getAttribute('aria-expanded')).toBe('true')
     expect(screen.getByText('LINEアカウントをつなぐ')).toBeTruthy()
     const actions = summary.steps.filter(step => !step.done && step.href)
     expect(screen.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(actions.map(step => step.href))
     expect(screen.getByRole('button', { name: '友だちの分け方を決めるの未確認の理由' })).toBeTruthy()
     await act(async () => { fireEvent.click(fold) })
-    const open = screen.getByRole('button', { name: '開く' })
+    const open = screen.getByRole('button', { name: 'はじめにやることを開く' })
     expect(open.getAttribute('aria-expanded')).toBe('false')
     expect((document.getElementById('first-steps-list') as HTMLElement).hidden).toBe(true)
     // 畳んでも頭の1行（題・数・進み）は残る。
@@ -114,18 +122,23 @@ it('基本の手順が未取得でも、頭の1行と再試行だけは残す', 
   expect(screen.queryByRole('progressbar', { name: 'はじめにやることの進み' })).toBeNull()
   expect(screen.queryByRole('progressbar')).toBeNull()
   expect(screen.queryByRole('heading', { name: '選んだ機能の設定' })).toBeNull()
-  expect(screen.queryByRole('button', { name: '畳む', exact: true })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'はじめにやることを畳む', exact: true })).toBeNull()
   expect(screen.getByRole('heading', { name: 'はじめにやること' })).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'もう一度読み込む', exact: true }))
   expect(retry).toHaveBeenCalledTimes(1)
 })
 
-it('全部済んだら一覧を出さず、進みの1本だけを残す', async () => {
+it('全部済んだらカードごと隠し、未完了・未確認・取得失敗は残す', () => {
   const allDone = { ...summary, done: summary.total, steps: summary.steps.map(step => ({ ...step, done: true, state: 'done' as const })) }
-  await act(async () => { render(<FirstStepsCard summary={allDone} folded={false} onToggle={() => {}} />) })
-  expect(screen.getAllByRole('progressbar')).toHaveLength(1)
-  expect(document.getElementById('first-steps-list')).toBeNull()
-  expect(screen.queryByRole('button', { name: '畳む', exact: true })).toBeNull()
+  const view = render(<FirstStepsCard summary={allDone} folded={false} onToggle={() => {}} />)
+  expect(screen.queryByRole('heading', { name: 'はじめにやること' })).toBeNull()
+  view.rerender(<FirstStepsCard summary={{ ...allDone, done: allDone.total - 1, steps: allDone.steps.map((step, i) => i === 0 ? { ...step, state: 'todo', done: false } : step) }} folded={false} onToggle={() => {}} />)
+  expect(screen.getByRole('heading', { name: 'はじめにやること' })).toBeTruthy()
+  view.rerender(<FirstStepsCard summary={{ ...allDone, steps: allDone.steps.map((step, i) => i === 0 ? { ...step, state: 'unknown', done: false } : step) }} folded={false} onToggle={() => {}} />)
+  expect(screen.getByRole('heading', { name: 'はじめにやること' })).toBeTruthy()
+  expect(screen.getByRole('list').textContent).toContain('未確認')
+  view.rerender(<FirstStepsCard summary={allDone} keepVisible feedback={<p>読み直してください</p>} folded={false} onToggle={() => {}} />)
+  expect(screen.getByText('読み直してください')).toBeTruthy()
 })
 
 

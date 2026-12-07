@@ -186,13 +186,13 @@ export default function RefOrdersPanel({
                   <td className="px-3 py-2 text-ink-secondary">
                     <Link
                       href={`/friends/detail?id=${encodeURIComponent(order.friend.id)}`}
-                      className="text-action hover:underline"
+                      className="text-ink hover:underline"
                     >
                       {order.friend.displayName ?? '名前なし'}
                     </Link>
                   </td>
                   <td className="px-3 py-2 text-ink-secondary">
-                    {ORDER_STATUS_TEXT[order.status] ?? order.status}
+                    {Object.prototype.hasOwnProperty.call(ORDER_STATUS_TEXT, order.status) ? ORDER_STATUS_TEXT[order.status] : order.status}
                     {order.status === 'refunded' && order.refundedAmount !== null
                       ? `（−${formatMoney(order.currency, order.refundedAmount)}）`
                       : ''}

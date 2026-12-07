@@ -2,7 +2,7 @@
 import { japaneseDetailOf, describeApiFailure } from '@/components/shared/api-error-message'
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import Link from '@/components/shared/list-navigation'
+import TextLink from '@/components/shared/text-link'
 
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation';
 import { CalendarClock, Check, Timer } from 'lucide-react';
@@ -17,6 +17,7 @@ import HelpTip from '@/components/shared/help-tip'
 import Notice from '@/components/shared/notice'
 import { browserDraftKey } from '@/v8/autosave/public/use-browser-draft/index'
 import { scenarioDraftStatus, BrowserDraftNotice, ScenarioDraftConflictNotice } from '@/v8/autosave/public/browser-draft-notice/index'
+import { ScenarioDraftLoadNotice } from '@/v8/autosave/public/scenario-draft-load-notice/index'
 import { forgetNewScenarioDraftKey, newScenarioDraftKey, scenarioDraftKey, useScenarioDraft } from '@/v8/autosave/public/use-scenario-draft/index'
 import RadioCard, { RadioCardGroup } from '@/components/shared/radio-card';
 import { TextField } from '@/components/shared/text-field';
@@ -39,10 +40,10 @@ import ReadOnlyNotice from '@/components/shared/read-only-notice'
  * 型（CreatePage）に、戻る・題・手順の輪と、左の段（シナリオ情報・配信方式）、
  * 下の帯（キャンセル・あとで決める・この方式で保存する）を渡す。右の列は無い。
  *
- * 動き（読み込み・保存・失敗時）は今までの V8（app/scenarios/mode-v8.tsx）と
- * 管理画面（app/scenarios/mode/page.tsx）と同じ。写して型に載せ直した。
+ * 動き（読み込み・保存・失敗時）は旧画面（app/scenarios/mode-v8.tsx・app/scenarios/mode/page.tsx）と
+ * 同じ判定のため、変えるときは両方を同じに変える。作成ページの共通テンプレートで構成している。
  * `id` なしで開いたときはまだ行を作らない。方式の確定か
- * 「あとで決める」ではじめて作成する（N-055）。
+ * 「あとで決める」ではじめて作成する。
  */
 
 export default function ScenarioCreateV8() {
@@ -74,6 +75,8 @@ export default function ScenarioCreateV8() {
   const [folders, setFolders] = useState<Folder[]>([])
   const [folderId, setFolderId] = useState('')
   const [folderState, setFolderState] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [folderReloadKey, setFolderReloadKey] = useState(0)
+  const loadedFolderAccountRef = useRef<string | null | undefined>(undefined)
   const [detailsSaving, setDetailsSaving] = useState(false)
   const detailsSavePromise = useRef<Promise<boolean> | null>(null)
   const scope = useRef({ id, accountId: selectedAccountId, loading: accountLoading })
@@ -205,11 +208,16 @@ export default function ScenarioCreateV8() {
   const folderAccountId = scenario?.lineAccountId ?? selectedAccountId
   useEffect(() => {
     let active = true
+    if (loadedFolderAccountRef.current !== folderAccountId) {
+      loadedFolderAccountRef.current = undefined
+      setFolders([])
+    }
     setFolderState('loading')
     void api.folders.list('scenario', folderAccountId ?? undefined)
       .then((res) => {
         if (!active) return
         if (res.success) {
+          loadedFolderAccountRef.current = folderAccountId
           setFolders(res.data)
           setFolderState('ready')
         } else {
@@ -220,12 +228,12 @@ export default function ScenarioCreateV8() {
         if (active) setFolderState('error')
       })
     return () => { active = false }
-  }, [folderAccountId])
+  }, [folderAccountId, folderReloadKey])
 
-  /** 名前が空のまま押したら、欄の下にも理由を出して欄へ移す（R172）。止めたとき真。 */
+  /** 名前が空のまま押したら、欄の下に理由を出して入力欄へフォーカスを移す。止めたとき真。 */
   const rejectEmptyName = (): boolean => {
     if (name.trim()) return false
-    // 上の帯には出さない：欄を赤くして欄の下に理由を出し、欄へ移す（2026-10-08 オーナー「重複している」）。
+    // 上の帯と重複させないため、入力欄の赤枠と直下の理由表示だけで知らせてフォーカスを移す。
     setNameError('シナリオ名を入力してください')
     const input = nameWrapRef.current?.querySelector('input')
     if (input) {
@@ -235,7 +243,7 @@ export default function ScenarioCreateV8() {
     return true
   }
 
-  /** 行をまだ作っていない（id なし）ときの作成。方式を確定したこの瞬間に初めて作る（N-055）。 */
+  /** 行をまだ作っていない（id なし）ときの作成。方式を確定したこの瞬間に初めて作る。 */
   const createNew = async (mode: DeliveryMode): Promise<string | null> => {
     if (!requireWrite()) return null
     if (created.current?.scope === renderedScope) {
@@ -367,7 +375,7 @@ export default function ScenarioCreateV8() {
 
   /*
    * 書きかけはシナリオの下書きの口（本物とは別の行・配信に使わない・30日で消える）へ残す。
-   * 名前と方式を決めるまで本物のシナリオの行は作らない（N-055）。新規のキーは画面が作る UUID。
+   * 名前と方式を決めるまで本物のシナリオの行は作らない。新規のキーは画面が作る UUID。
    */
   const draftAccountId = scenario?.lineAccountId ?? selectedAccountId
   const [newDraftKey, setNewDraftKey] = useState<string | null>(null)
@@ -430,8 +438,22 @@ export default function ScenarioCreateV8() {
   const scenarioFailure = scenarioError ? loadFailureCopy(scenarioError, 'シナリオ') : null
   const useCommonReason = scenarioError ? isForbiddenOrRateLimited(scenarioError) : false
 
+  const baselineValue = scenario
+    ? {
+        name: scenario.name,
+        folderId: scenario.folderId ?? '',
+        mode: scenario.deliveryMode === 'elapsed' ? 'elapsed' : 'absolute_time',
+      }
+    : { name: '', folderId: '', mode: 'absolute_time' }
+  const dirty = Boolean(
+    canEdit && !accountLoading && !createdId
+    && (name !== baselineValue.name || folderId !== baselineValue.folderId || selectedMode !== baselineValue.mode),
+  )
+
   return (
     <SaveErrorScope errors={saveErrors}><CreatePage
+      dirty={dirty}
+      busy={saving !== null || detailsSaving}
       stepsSpacing="compact"
       boardId="dnzqC"
       title={pageTitle}
@@ -495,11 +517,15 @@ export default function ScenarioCreateV8() {
                 : '配信方式の選択・保存はできません。通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。'
             }
             error={scenarioError ?? undefined}
-            onRetry={() => setScenarioReloadKey((key) => key + 1)}
+            onRetry={() => {
+              setScenarioReloadKey((key) => key + 1)
+              if (folderState === 'error') setFolderReloadKey((key) => key + 1)
+            }}
           />
         ) : null}
         {error ? <Notice tone="danger" message={error} onClose={() => setError('')} /> : null}
-        {createdId ? <Notice tone="info">作成したシナリオは保存されています。<Link href={`/scenarios/detail?id=${encodeURIComponent(createdId)}`}>作成済みのシナリオを見る</Link></Notice> : null}
+        {createdId ? <Notice tone="info">作成したシナリオは保存されています。<TextLink inline href={`/scenarios/detail?id=${encodeURIComponent(createdId)}`}>作成済みのシナリオを見る</TextLink></Notice> : null}
+        <ScenarioDraftLoadNotice failed={browserDraft.loadFailed} onRetry={browserDraft.retryLoad} />
         <BrowserDraftNotice ago={browserDraft.pendingAgo} onRestore={restoreBrowserDraft} onDiscard={browserDraft.clear} />
         <ScenarioDraftConflictNotice ago={browserDraft.conflictAgo} onLoadLatest={loadLatestDraft} onOverwrite={browserDraft.overwrite} />
       </div>
@@ -522,9 +548,11 @@ export default function ScenarioCreateV8() {
             /></SaveErrorField>
             </Field>
           </div>
-          <Field label="フォルダ" optional note={folderState !== 'ready' || detailsSaving
-            ? folderState === 'loading' ? 'フォルダを読み込んでいます。' : folderState === 'error' ? 'フォルダを確認できないため、いまは変更できません。' : 'フォルダを保存しています。'
-            : undefined}>
+          <Field label="フォルダ" optional note={folderState === 'loading'
+            ? 'フォルダを読み込んでいます。'
+            : detailsSaving
+              ? 'フォルダを保存しています。'
+              : undefined}>
             <span title={selectedFolderName}>
               <SaveErrorField names={["folderId","folder_id"]}><FolderSelect
                 value={folderId}
@@ -552,6 +580,14 @@ export default function ScenarioCreateV8() {
                   }, folderById, (created) => setFolders((current) => [...current, created]))}
               /></SaveErrorField>
             </span>
+            {folderState === 'error' ? (
+              <Notice tone="danger">
+                フォルダを確認できないため、いまは変更できません。
+                <Button variant="text" size="inline" data-notice-inline-action type="button" onPointerDown={(event) => event.preventDefault()} onClick={() => setFolderReloadKey((key) => key + 1)}>
+                  もう一度読み込む
+                </Button>
+              </Notice>
+            ) : null}
             {/* 保存済みのフォルダがこのアカウントの候補に無いときは理由を出す（黙って未分類に見せない）。 */}
             {folderState === 'ready' && selectedFolderMissing ? (
               <Notice tone="warn">選択中のフォルダはこのアカウントの候補にありません（別アカウントまたは削除済み）。このまま保存すると外れます。</Notice>

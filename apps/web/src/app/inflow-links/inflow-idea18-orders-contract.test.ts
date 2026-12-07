@@ -1,61 +1,118 @@
-import fs from 'node:fs'
-import path from 'node:path'
-
-import { describe, expect, it } from 'vitest'
-
-const PAGE = fs.readFileSync(path.join(__dirname, '../../v8/inflow-links/rows.ts'), 'utf8')
-const DETAIL = fs.readFileSync(path.join(__dirname, '../../v8/inflow-links/detail.tsx'), 'utf8')
-const PANEL = fs.readFileSync(path.join(__dirname, '../../v8/inflow-links/ref-orders.tsx'), 'utf8')
-
-/**
- * IDEA-18「流入と計測」: 経路→友だち→注文・返金を同じ条件で結び、
- * 集計と明細がつき合わせられること、未計測を0件と見せないことを
- * 画面側の契約として固定する。
+// @vitest-environment happy-dom
+/*
+ * 友だち追加URL詳細の購入・返金カードが注文明細の集計と一致すること、
+ * 未取得・取得失敗時に0件と誤認させず「—」と取得不能案内を出すことを実描画で確かめる。
  */
-describe('IDEA-18: 経路別の購入・返金は集計と明細で同じ口から出す', () => {
-  it('経路別集計の購入・返金・取消をAPIの型に持つ', () => {
-    expect(PAGE).toContain('orderCount?:')
-    expect(PAGE).toContain('refundedOrderCount?:')
-    expect(PAGE).toContain('cancelledOrderCount?:')
-  })
+import React from 'react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-  it('詳細ページにも同じ明細を置き、購入・返金カードは明細の集計と同じ値を使う', () => {
-    expect(DETAIL).toContain('import RefOrdersPanel')
-    expect(DETAIL).toContain('注文の明細')
-    expect(DETAIL).toContain('返金・取消')
-    // カードの数はパネルが取った集計(onSummaryChange)と同じ口
-    expect(DETAIL).toContain('onSummaryChange={setOrdersSummary}')
-    expect(DETAIL).toContain('ordersSummary ? formatNumber(ordersSummary.total)')
-  })
+vi.hoisted(() => {
+  process.env.NEXT_PUBLIC_API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://worker.test'
 })
 
-describe('IDEA-18: 期間・帰属・計測範囲を画面で説明する', () => {
-  it('注文パネルも帰属ルールと未計測の範囲を説明する', () => {
-    expect(PANEL).toContain('はじめて来た友だち')
-    expect(PANEL).toContain('計測できない')
-    expect(PANEL).toContain('二重には数えません')
-  })
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
+  usePathname: () => '/inflow-links/detail',
+  useSearchParams: () => new URLSearchParams('id=er-1'),
+}))
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({ selectedAccountId: 'account-a', selectedAccount: null, accounts: [], loading: false }),
+}))
+vi.mock('@/lib/staff-role', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/staff-role')>()),
+  useStaffRole: () => 'admin',
+}))
+vi.mock('@/lib/pools-availability', () => ({ isPoolsFeatureAvailable: async () => false }))
+
+import InflowLinkDetailPage from './detail/page'
+
+const json = (data: unknown, status = 200) =>
+  new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } })
+
+const route = {
+  id: 'er-1',
+  refCode: 'summer-ig',
+  genre: 'SNS',
+  name: '夏のInstagram投稿',
+  poolId: null,
+  tagId: null,
+  scenarioId: null,
+  introTemplateId: null,
+  redirectUrl: null,
+  isActive: true,
+  lineAccountId: 'account-a',
+  createdAt: '2026-09-12T10:00:00+09:00',
+}
+
+let ordersMode: 'ok' | 'fail' = 'ok'
+
+beforeEach(() => {
+  ordersMode = 'ok'
+  document.documentElement.dataset.theme = 'v8'
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
+    if (url.pathname === '/api/entry-routes') return json({ success: true, data: [route] })
+    if (url.pathname === '/api/entry-routes/er-1') return json({ success: true, data: route })
+    if (url.pathname === '/api/entry-routes/er-1/funnel') {
+      return json({ success: true, data: { click_count: 100, friend_add_count: 20, form_submission_count: 5, cv_count: 4 } })
+    }
+    if (url.pathname === '/api/analytics/ref/summer-ig') return json({ success: true, data: { friends: [] } })
+    if (url.pathname === '/api/analytics/ref/summer-ig/orders') {
+      if (ordersMode === 'fail') return json({ success: false, error: 'orders down' }, 500)
+      return json({
+        success: true,
+        data: {
+          refCode: 'summer-ig',
+          total: 7,
+          summary: { refunded: 2, cancelled: 1, totalAmount: 32000, refundedAmount: 5000 },
+          items: [{
+            id: 'ord-1',
+            orderNumber: 'ORD-777',
+            status: 'refunded',
+            providerStatus: 'refunded',
+            currency: 'JPY',
+            totalAmount: 10000,
+            refundedAmount: 5000,
+            orderedAt: '2026-09-15T10:00:00Z',
+            detailUrl: null,
+            friend: { id: 'f-1', displayName: '購入 花子' },
+          }],
+        },
+      })
+    }
+    if (url.pathname === '/api/staff/me') return json({ success: true, data: { role: 'admin' } })
+    if (url.pathname === '/api/scenarios') return json({ success: true, data: { items: [], total: 0, limit: 200, sort: [] } })
+    return json({ success: true, data: [] })
+  }))
 })
 
-describe('IDEA-18: 読めていない注文を0件と見せない', () => {
-  it('注文パネルは読込中・失敗・空を言い分ける部品を使う', () => {
-    expect(PANEL).toContain("import ListState from '@/components/shared/list-state'")
-    expect(PANEL).toContain('kind="loading"')
-    expect(PANEL).toContain('kind="error"')
-    expect(PANEL).toContain('kind="empty"')
-    // 失敗時は再読み込みの口を出す(0件と見せない)
-    expect(PANEL).toContain('onRetry=')
-    expect(PANEL).toContain('計測できる注文はまだありません')
+afterEach(() => {
+  cleanup()
+  delete document.documentElement.dataset.theme
+  vi.unstubAllGlobals()
+})
+
+describe('経路別の購入・返金集計と未取得表示', () => {
+  it('詳細の注文明細を開くと取得した購入・返金件数が明細見出しとカードにも反映される', async () => {
+    render(React.createElement(InflowLinkDetailPage))
+    expect(await screen.findByText('夏のInstagram投稿')).toBeTruthy()
+    expect(document.body.textContent).toContain('注文の明細 —件')
+    fireEvent.click(screen.getByRole('button', { name: '注文を見る' }))
+    await waitFor(() => expect(document.body.textContent).toContain('ORD-777'))
+    expect(document.body.textContent).toContain('注文の明細 7件')
+    expect(document.body.textContent).toContain('全7 件')
+    expect(document.body.textContent).toContain('返金済み')
   })
 
-  it('注文パネルは /api/analytics/ref/:refCode/orders を叩く', () => {
-    expect(PANEL).toContain('/api/analytics/ref/')
-    expect(PANEL).toContain('/orders?')
-  })
-
-  it('詳細の購入カードは集計を取れていないとき数を出さない', () => {
-    // ordersSummary が null のままなら「—」表示
-    expect(DETAIL).toContain('ordersSummary ? formatNumber(ordersSummary.total)')
-    expect(DETAIL).toContain('集計を取得できていません')
+  it('注文集計を取得できないときは0件と見せず取得不能を示す', async () => {
+    ordersMode = 'fail'
+    render(React.createElement(InflowLinkDetailPage))
+    expect(await screen.findByText('夏のInstagram投稿')).toBeTruthy()
+    expect(document.body.textContent).toContain('注文の明細 —件')
+    fireEvent.click(screen.getByRole('button', { name: '注文を見る' }))
+    await waitFor(() => expect(document.body.textContent).toContain('注文を読み込めませんでした'))
+    expect(document.body.textContent).toContain('注文の明細 —件')
+    expect(document.body.textContent).toContain('集計を取得できていません')
   })
 })

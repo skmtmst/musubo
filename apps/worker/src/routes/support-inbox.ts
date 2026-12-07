@@ -173,6 +173,13 @@ supportInbox.get('/api/support/inbox', requireRole('owner', 'admin', 'staff'), a
   try {
     const scope = await getVisibleLineAccountScope(c.env.DB, c.get('staff'));
     const channel = c.req.query('channel') || 'all';
+    const suppliedAccounts = ['account_id', 'accountId', 'lineAccountId', 'line_account_id']
+      .map(key => c.req.query(key)).filter((value): value is string => value !== undefined);
+    if (suppliedAccounts.some(value => !value.trim()) || new Set(suppliedAccounts.map(value => value.trim())).size > 1) {
+      return c.json({ success: false, error: 'LINEアカウントを確認してください' }, 400);
+    }
+    const accountId = suppliedAccounts[0]?.trim();
+    if (accountId && !scope.allowedAccountIds.includes(accountId)) return fail(c, 404, 'LINE_ACCOUNT_NOT_FOUND');
     const assignee = c.req.query('assignee');
     const unreadOnly = c.req.query('unreadOnly') === '1' || c.req.query('unreadOnly') === 'true';
     const quickFilter = c.req.query('quickFilter');
@@ -194,8 +201,8 @@ supportInbox.get('/api/support/inbox', requireRole('owner', 'admin', 'staff'), a
     let emailUnread = 0;
     let lineTotal = 0;
 
-    // 所属列のないメール履歴は、明示帰属するまで既定統括だけへ許可する。LINE アカウントには属さないため、選択中のアカウントでは除かず、件数と一致させる。
-    if (channel !== 'line' && scope.canSeeUnassigned) {
+    // 所属のない共有メールは、店舗を選んだ一覧には含めない。
+    if (channel !== 'line' && !accountId && scope.canSeeUnassigned) {
       const statusSql = status === 'all'
         ? '1=1'
         : status === 'resolved'
@@ -291,8 +298,8 @@ supportInbox.get('/api/support/inbox', requireRole('owner', 'admin', 'staff'), a
         q: query || undefined,
         page: 1,
         pageSize: fetchLimit,
-        allowedAccountIds: scope.allowedAccountIds,
-        canSeeUnassigned: scope.canSeeUnassigned,
+        allowedAccountIds: accountId ? [accountId] : scope.allowedAccountIds,
+        canSeeUnassigned: accountId ? false : scope.canSeeUnassigned,
       });
       lineTotal = line.total;
       for (const row of line.rows) {

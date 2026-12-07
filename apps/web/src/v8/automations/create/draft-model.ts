@@ -40,33 +40,39 @@ export const newOperationKey = (): string =>
     : `op-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 18)}`
 
 /**
- * 中身をそのまま表す文字列（N-358）。
+ * 中身をそのまま表す正規化 JSON 文字列。
  *
- * 鍵の並び順を固定するので、**同じ中身なら必ず同じ文字列**になる。
+ * キーの並び順を固定するので、同じ中身なら必ず同じ文字列になる。
  */
-export const canonicalJson = (value: unknown): string => {
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`
+export const canonicalJson = (value: unknown, seen = new WeakSet<object>()): string => {
+  if (typeof value === 'bigint') return JSON.stringify(value.toString())
+  if (Array.isArray(value)) {
+    if (seen.has(value)) return '"[Circular]"'
+    seen.add(value)
+    const out = `[${value.map((item) => canonicalJson(item, seen)).join(',')}]`
+    seen.delete(value)
+    return out
+  }
   if (value && typeof value === 'object') {
-    return `{${Object.entries(value as Record<string, unknown>)
+    if (seen.has(value)) return '"[Circular]"'
+    seen.add(value)
+    const out = `{${Object.entries(value as Record<string, unknown>)
       .filter(([, item]) => item !== undefined)
       .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
-      .map(([key, item]) => `${JSON.stringify(key)}:${canonicalJson(item)}`)
+      .map(([key, item]) => `${JSON.stringify(key)}:${canonicalJson(item, seen)}`)
       .join(',')}}`
+    seen.delete(value)
+    return out
   }
   return JSON.stringify(value === undefined ? null : value)
 }
 
 /**
- * 1人テストで実際に動く部分の指紋（N-358）。
+ * 1人テストで実際に実行される部分の指紋。
  *
- * **版の番号だけでは「確認したときと同じ中身か」を判定できない。**
- * `apps/worker/src/services/automation-drafts.ts` の `updateAutomationDraft` は
- * `automation_versions` の**同じ行を書き換える**ので、下書きを何度更新しても
- * `draftVersionId` は変わらない。別のタブで書き換えられた後でも、古い確認画面が
- * 持っている版の番号はそのまま通ってしまい、`runAutomationTest` はそのとき
- * DBにある新しい中身を送る。だから中身そのものを指紋にして確認へ結びつける。
- *
- * 名前と説明は送信結果を変えないので入れない。
+ * `updateAutomationDraft` は同一の下書き行を更新するため `draftVersionId` だけでは
+ * 確認後に別タブ等で書き換えられた差分を検知できない。実行対象の中身そのものを指紋として照合する。
+ * 名前と説明は送信結果を変えないため含めない。
  */
 export const draftFingerprint = (
   draft: Pick<AutomationDraftDetail, 'eventType' | 'triggerConfig' | 'conditions' | 'actions'>,
@@ -105,16 +111,16 @@ export interface FormSnapshot {
   savedAt: number | null
   savedFingerprint: string | null
   /*
-   * R491: 公開まで済んだら 'published' で控える。戻ったときに未公開の
-   * 下書きと受け取って作り直し、稼働ルールを2件にしないため。
+   * 公開完了時は 'published' として控えておき、戻った際に未公開下書き扱いにして
+   * 稼働ルールを二重作成しないようにする。
    */
   saveOutcome: 'idle' | 'saved' | 'failed' | 'published'
   /** 公開済みのときだけ、元のルールの番号。 */
   publishedDefinitionId: string | null
   previewCount: number | null
-  /* AUTOMATION-03: 人数の確認は保存とは別の成否。失敗したことだけ控える。 */
+  /* 人数の確認は保存とは別の成否。失敗したことだけ控える。 */
   previewFailed: boolean
-  /** R488: 受け付けた1人テストの実行。戻ったときは要求IDで読み直す。 */
+  /** 受け付けた1人テストの実行。戻ったときは要求IDで状態を再取得する。 */
   testRun: TestRunRecord | null
 }
 
@@ -138,20 +144,25 @@ export const blankFormSnapshot = (): FormSnapshot => ({
 })
 
 /** 何か入力されているか。空のまま切り替えただけなら控えを残さない。 */
-export const formSnapshotHasContent = (snapshot: FormSnapshot): boolean =>
-  Boolean(
-    snapshot.name.trim()
-      || snapshot.keyword.trim()
+export const formSnapshotHasContent = (snapshot: FormSnapshot): boolean => {
+  const triggerConfig = snapshot.triggerConfig && typeof snapshot.triggerConfig === 'object' && !Array.isArray(snapshot.triggerConfig)
+    ? snapshot.triggerConfig
+    : {}
+  const actions = Array.isArray(snapshot.actions) ? snapshot.actions : []
+  return Boolean(
+    (snapshot.name ?? '').trim()
+      || (snapshot.keyword ?? '').trim()
       || !isEmptyCondition(snapshot.condition)
       || snapshot.conditionUnreadable
-      || snapshot.testFriendId.trim()
+      || (snapshot.testFriendId ?? '').trim()
       || snapshot.eventType !== EVENTS[0].value
-      || Object.keys(snapshot.triggerConfig).length > 0
-      || snapshot.actions.length > 1
-      || snapshot.actions.some(
-        (row) => row.type !== 'add_tag' || row.tagId || row.message.trim() || row.scenarioId || row.commonActionId,
+      || Object.keys(triggerConfig).length > 0
+      || actions.length > 1
+      || actions.some(
+        (row) => row.type !== 'add_tag' || row.tagId || (row.message ?? '').trim() || row.scenarioId || row.commonActionId,
       ),
   )
+}
 
 /** 「すること」1行を、保存で送る形へ直す。指紋とも同じ形を使う。 */
 export const actionDraftToPayload = (row: ActionDraft, index: number, rows?: ActionDraft[]): AutomationDraftAction => {
@@ -204,8 +215,10 @@ export const normalizeTriggerConfigFor = (
     action: triggerConfig.action === 'remove' ? 'remove' : 'add',
   }
   if (eventType === 'datetime') {
-    const local = String(triggerConfig.at ?? '')
-    return { ...kept, at: local ? new Date(`${local}:00+09:00`).toISOString() : '', friendIds: normalizeFriendIds(triggerConfig.friendIds) }
+    const local = String(triggerConfig.at ?? '').trim()
+    const parsedMs = local ? Date.parse(`${local}:00+09:00`) : Number.NaN
+    const at = !local ? '' : Number.isFinite(parsedMs) ? new Date(parsedMs).toISOString() : local
+    return { ...kept, at, friendIds: normalizeFriendIds(triggerConfig.friendIds) }
   }
   if (eventType === 'daily' || eventType === 'weekly') return {
     ...kept,
@@ -255,14 +268,12 @@ export const draftPayloadFingerprint = (form: {
   actions: form.actions.map(actionDraftToPayload),
 })
 
-/** ISOの日時を、画面の datetime-local（日本時間）の文字へ戻す。実体は共有（R482）。 */
+/** ISOの日時を、画面の datetime-local（日本時間）の文字へ変換する（共通関数を利用）。 */
 export const isoToDatetimeLocal = isoToJstDatetimeLocal
 
 /**
- * 保存済みの下書きを、この画面の入力の形へ戻す（DETAIL-13の再開）。
- *
- * 番号だけを戻すのは**しない**。以前はそれで空の画面から上書きしていた。
- * 再開では名前・きっかけ・条件・することまで全部戻し、保存は読み終わってから。
+ * 保存済みの下書きを、この画面の入力フォーム形式へ変換する。
+ * IDだけ復元すると空フォームで上書きする恐れがあるため、名前・きっかけ・条件・処理まで一式を復元する。
  */
 export const draftDetailToForm = (detail: AutomationDraftDetail): {
   name: string
@@ -273,6 +284,15 @@ export const draftDetailToForm = (detail: AutomationDraftDetail): {
   triggerConfig: Record<string, unknown>
   actions: ActionDraft[]
 } => {
+  if (detail.triggerConfig !== null && detail.triggerConfig !== undefined && (typeof detail.triggerConfig !== 'object' || Array.isArray(detail.triggerConfig))) {
+    throw new Error('保存された下書きのきっかけ設定を読み込めませんでした。')
+  }
+  if (!Array.isArray(detail.actions)) {
+    throw new Error('保存された下書きの「すること」を読み込めませんでした。')
+  }
+  if (detail.actions.some((step) => !step || typeof step !== 'object' || !step.params || typeof step.params !== 'object' || Array.isArray(step.params))) {
+    throw new Error('保存された下書きの「すること」の内容を読み込めませんでした。')
+  }
   const storedCondition = storedConditionToForm(detail.conditions)
   const config = detail.triggerConfig ?? {}
   /* R21・R22: 曜日と対象の友だちは配列で持つ。古い文字列の控えも正規化する。 */
@@ -325,7 +345,7 @@ export const draftDetailToForm = (detail: AutomationDraftDetail): {
         kept: step.type === 'notify_staff' || step.type === 'wait' ? { ...step.params } : undefined,
       }))
   return {
-    name: detail.name,
+    name: typeof detail.name === 'string' ? detail.name : '',
     eventType: detail.eventType,
     keyword: detail.eventType === 'message_received' ? String(config.keyword ?? '') : '',
     condition: storedCondition.condition,
@@ -337,13 +357,13 @@ export const draftDetailToForm = (detail: AutomationDraftDetail): {
 
 /** 保存した時刻の表示（DETAIL-15）。分まであれば「いつ保存したか」は読める。 */
 export const formatClock = (time: number): string =>
-  formatTime(time)
+  Number.isFinite(time) ? formatTime(time) : '—'
 
 /**
- * 「この内容で送る」と押したときに送る中身を、押す前に固めた控え（N-358）。
+ * 「この内容で送る」実行前に確定した送信内容の控え。
  *
- * 画面の状態ではなく**この控えだけ**を送信に使う。送る直前にサーバーの
- * いまの中身と突き合わせ、1文字でも違えば送らずに 409 として扱う。
+ * 画面の状態ではなくこの控えだけを送信に使い、送る直前にサーバー側の最新状態と照合して
+ * 差分があれば送信せず 409 として扱う。
  */
 export interface TestConfirmation {
   accountId: string
@@ -356,20 +376,19 @@ export interface TestConfirmation {
   contents: string[]
   effects: string[]
   /**
-   * R487: 確認画面で出した共通アクションの版の一式。実行要求に添え、
-   * Worker が確認後の利用版切り替えを 409 で止める照合に使う。
+   * 確認画面で表示した共通アクションの版一覧。実行要求に添え、
+   * 確認後に利用版が切り替わっていた場合に Worker 側で 409 停止させる。
    */
   commonActionExpectations: Array<{ stepId: string; commonActionId: string; versionId: string }>
   /**
-   * R484: この確認だけの要求キー。応答が失われたあとの再試行も同じ鍵で
-   * 呼び、Worker は2件目の実行を作らず初回を返す。確認を開くたびに振る。
+   * この確認セッション専用の冪等キー。応答紛失後の再試行でも同じキーを送り、
+   * 重複実行を防ぐ。確認ダイアログを開くたびに新しく発行する。
    */
   operationKey: string
 }
 
 /**
- * R488: 受け付けた1人テストの実行。状態は日本語で出し、同じ実行の
- * 結果へ飛べるように実行IDを持つ。新規実行と結果確認を混同させない。
+ * 受け付けた1人テストの実行記録。状態を日本語表示しつつ結果詳細へ遷移できるよう実行IDを保持する。
  */
 export interface TestRunRecord {
   runId: string
@@ -379,7 +398,7 @@ export interface TestRunRecord {
   at: number
 }
 
-/** 1人テストの実行状態を日本語で出す（R488：生の `waiting` は出さない）。 */
+/** 1人テストの実行状態を日本語へ変換する（生の英語ステータスは画面に出さない）。 */
 export const TEST_RUN_STATUS_LABEL: Record<string, string> = {
   queued: '受け付け済み',
   running: '動いています',
@@ -393,4 +412,5 @@ export const TEST_RUN_STATUS_LABEL: Record<string, string> = {
   busy: '混み合っています',
 }
 
-export const testRunStatusLabel = (status: string): string => TEST_RUN_STATUS_LABEL[status] ?? '確認中'
+export const testRunStatusLabel = (status: string): string =>
+  Object.prototype.hasOwnProperty.call(TEST_RUN_STATUS_LABEL, status) ? TEST_RUN_STATUS_LABEL[status] : '確認中'

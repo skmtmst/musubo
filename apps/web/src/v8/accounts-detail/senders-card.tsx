@@ -10,8 +10,8 @@ import { OptionalBadge } from '@/components/shared/form-controls'
 
 /*
  * 送り手（板 Asa6v・G8）：メッセージの送り主として、お客さまの LINE に出る名前と顔。
- * 一覧（アイコン・名前・使える人）と［送り手を追加］。口は lineSenderApi（Codex・GAP1）。
- * 名前は 20 文字まで・「LINE」「ライン」は使えない（サーバーが拒否し、理由をそのまま出す）。
+ * 一覧（アイコン・名前・使える人）と［送り手を追加］を表示し、API は lineSenderApi を使う。
+ * 送り手名は 20 文字までで「LINE」「ライン」は不可（サーバー側の検証エラーをそのまま表示する）。
  * 閲覧のみには追加・使わないを出さない。スタッフは自分用だけ、オーナー・管理者は全員用も作れる。
  */
 import { useCallback, useContext, useEffect, useRef, useState } from 'react'
@@ -167,11 +167,11 @@ export default function SendersCard({ accountId, accountName }: { accountId: str
         onCancel={() => { if (!busy) clearDraft() }}
       >
         <div className={styles.iconRow}>
-          <button type="button" className={styles.iconTile} onClick={() => setIconPickerOpen(true)} aria-label={icon ? '画像を変える' : '画像を選ぶ'}>
+          <button type="button" className={styles.iconTile} onClick={() => setIconPickerOpen(true)} aria-label={icon ? '画像を変更する' : '画像を選択する'}>
             {icon?.url
               // eslint-disable-next-line @next/next/no-img-element -- 登録メディアの画像
               ? <img width={88} height={88} src={icon.url} alt="" className={styles.iconTileImage} />
-              : <><ImagePlus size={20} aria-hidden="true" /><span>画像を選ぶ</span></>}
+              : <><ImagePlus size={20} aria-hidden="true" /><span>画像を選択する</span></>}
           </button>
           <div className={styles.iconText}>
             <strong>アイコン<OptionalBadge /></strong>
