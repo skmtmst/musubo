@@ -378,7 +378,7 @@ export default function HqBroadcastCreate() {
       const resolvedTagFolders = tagFolderLists ? tagFolderLists.map((res) => (res?.success ? res.data : null)) : undefined
       const resolvedScenarioFolders = scenarioFolderLists ? scenarioFolderLists.map((res) => (res?.success ? res.data : null)) : undefined
       const groupedTags = groupNamedCandidates(
-        tagLists.map((res) => { if (!res.success) throw new Error(res.error); return res.data.map((t) => ({ name: t.name, folderId: t.groupId ?? null })) }),
+        tagLists.map((res) => { if (!res.success) throw new Error(res.error); return res.data.map((t) => ({ name: t.name, folderId: t.groupId ?? null, starred: Boolean(t.isStarred) })) }),
         resolvedTagFolders,
       )
       const groupedScenarios = groupNamedCandidates(
@@ -744,6 +744,7 @@ export default function HqBroadcastCreate() {
     name: t.name,
     meta: `${t.accounts}/${chosen.length}アカウント`,
     ...(withFolders ? { folderId: t.folderIds[0] ?? null, folderIds: t.folderIds } : {}),
+    ...(t.starred !== undefined ? { frequent: t.starred } : {}),
   }))
   const closeAccountPicker = () => { setAccountPickerOpen(false); requestAnimationFrame(() => accountPickerTrigger.current?.focus()) }
   const totals = checks && !stale ? sendTotals(checks) : null
