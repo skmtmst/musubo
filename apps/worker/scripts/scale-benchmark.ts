@@ -34,7 +34,7 @@ import { dashboard } from '../src/routes/dashboard.js';
 
 type Options = {
   runs: number; thresholdMs: number; seed: number; scale: number;
-  summary?: string; json?: string; slowControl: boolean;
+  summary?: string; json?: string; slowControl: boolean; releaseGate?: boolean;
 };
 
 export function readOptions(env: Record<string, string | undefined>): Options {
@@ -53,6 +53,7 @@ export function readOptions(env: Record<string, string | undefined>): Options {
     summary: env.SCALE_SUMMARY || undefined,
     json: env.SCALE_JSON || undefined,
     slowControl: env.SCALE_SLOW_CONTROL === '1',
+    releaseGate: env.SCALE_RELEASE_GATE === '1',
   };
 }
 
@@ -366,10 +367,10 @@ async function scansFor(db: D1Database, statements: Recorded[]): Promise<string[
   return [...found];
 }
 
-function table(results: ProbeResult[], counts: Record<string, number>, seedMs: number): string {
+function table(results: ProbeResult[], counts: Record<string, number>, seedMs: number, releaseGate = false): string {
   const over = results.filter(result => result.overThreshold);
   const lines = [
-    '## 大きいデータの速度（報告だけ）',
+    `## 大きいデータの速度（${releaseGate ? '本番前の関門' : '報告だけ'}）`,
     '',
     `ローカル D1（Miniflare）に作り物のデータを入れて測った。種 ${options.seed}・各口 ${options.runs} 回の中央値・目安 ${options.thresholdMs.toLocaleString()}ms。${options.slowControl ? '**対照（わざと遅くした回）**。' : ''}`,
     '',
@@ -423,7 +424,7 @@ export async function runScaleBenchmark(input: Options): Promise<ScaleBenchmarkR
       results.push(result);
       console.error(`${result.label}: ${result.medianMs}ms (${result.status})`);
     }
-    const markdown = table(results, counts, seedMs);
+    const markdown = table(results, counts, seedMs, options.releaseGate);
     if (options.summary) appendFileSync(options.summary, markdown);
     if (options.json) {
       writeFileSync(options.json, `${JSON.stringify({

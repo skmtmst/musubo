@@ -9,11 +9,12 @@ import { readOptions, runScaleBenchmark } from './scale-benchmark.js';
 test('大きいデータの速度を測って表にする', async () => {
   const options = readOptions(process.env);
   const report = await runScaleBenchmark(options);
-  process.stdout.write(`\n${process.env.SCALE_RELEASE_GATE === '1' ? report.markdown.replace('（報告だけ）', '（本番前の関門）') : report.markdown}\n`);
+  process.stdout.write(`\n${report.markdown}\n`);
   expect(report.counts.friends).toBeGreaterThan(0);
   expect(report.results.filter(result => result.status >= 500).map(result => result.key)).toEqual([]);
   if (process.env.SCALE_RELEASE_GATE === '1') {
     expect(report.counts.friends).toBe(50_000);
+    expect(report.results).toHaveLength(9);
     expect(report.results.filter(result => result.status !== 200 || result.runsMs.some(ms => ms > 3000))
       .map(result => ({ key: result.key, status: result.status, runsMs: result.runsMs }))).toEqual([]);
   }
