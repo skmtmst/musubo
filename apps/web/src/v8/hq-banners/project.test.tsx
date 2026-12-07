@@ -277,6 +277,7 @@ describe('V8 バナー生成・プロジェクトの中（src/v8/hq-banners）�
     expect(deliverImage).toHaveBeenCalledTimes(1)
     expect((buttonNamed('戻る') as HTMLButtonElement).disabled).toBe(true)
     expect(document.body.textContent).toContain('1 枚中 1 枚目を配っています')
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('1枚を配る')
     await act(async () => finish({ success: true, data: { image: image(2, { deliveredAccountIds: ['a1'] }), deliveries: [] } }))
     await flush()
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain('1枚を配りました')

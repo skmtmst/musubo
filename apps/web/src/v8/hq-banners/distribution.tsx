@@ -58,6 +58,8 @@ export function BannerDistributionV8({ projectName, images, accounts, accountsFa
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState('')
   const [results, setResults] = useState<AccountResult[] | null>(null)
+  /** 配り始めた時点の枚数。配っている間は、窓の行をこの数のまま出す。 */
+  const [planned, setPlanned] = useState<Record<string, number> | null>(null)
   const lock = useRef(false)
   const delivered = useRef(new Set<string>())
 
@@ -78,6 +80,7 @@ export function BannerDistributionV8({ projectName, images, accounts, accountsFa
   const run = async (accountIds: string[]) => {
     if (lock.current || accountIds.length === 0) return
     lock.current = true
+    setPlanned(Object.fromEntries(accountIds.map((accountId) => [accountId, imagesToDeliver(images, accountId).length])))
     setBusy(true)
     const rows = new Map<string, AccountResult>(accountIds.map((accountId) => [accountId, { accountId, sent: 0, failed: 0, reason: '' }]))
     const batch = images.map((image) => ({ image, ids: accountIds.filter((accountId) => !image.deliveredAccountIds.includes(accountId)) })).filter((item) => item.ids.length > 0)
@@ -97,6 +100,7 @@ export function BannerDistributionV8({ projectName, images, accounts, accountsFa
       setResults((current) => [...(current ?? []).filter((row) => !rows.has(row.accountId)), ...rows.values()])
     } finally {
       setProgress('')
+      setPlanned(null)
       lock.current = false
       setBusy(false)
     }
@@ -146,13 +150,13 @@ export function BannerDistributionV8({ projectName, images, accounts, accountsFa
           )) : chosen.map((account) => (
             <div key={account.id} className={styles.distributionRow}>
               <span className={styles.distributionRowName}>{account.name}</span>
-              <span className={styles.distributionRowText}>{deliverPlanText(total, pendingCount(account.id))}</span>
+              <span className={styles.distributionRowText}>{deliverPlanText(total, planned?.[account.id] ?? pendingCount(account.id))}</span>
             </div>
           ))}
         </div>
       </Dialog>}
     >
-      <DataTable aria-label="配るアカウント">
+      <DataTable aria-label="配るアカウント" columnWeights={[0.4, 4, 2.4, 1.6]}>
         <thead><TableHeadRow>
           <Th><Checkbox aria-label="表示中のアカウントをすべて選ぶ" checked={allShownOn} indeterminate={!allShownOn && shown.some((account) => selected.includes(account.id))} disabled={busy || shown.length === 0}
             onCheckedChange={(checked) => setSelected((current) => checked ? [...new Set([...current, ...shown.map((account) => account.id)])] : current.filter((id) => !shown.some((account) => account.id === id)))} /></Th>
