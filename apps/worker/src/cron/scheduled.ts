@@ -40,8 +40,9 @@ import { processOperationAlertNotificationOutbox } from '../services/operation-a
 import { sweepBillingFailureNotices, sweepBillingRecoveryNotices } from '../services/billing-invoice-notifications.js';
 import { OPERATOR_NOTIFICATION_SWEEP_LIMIT, sweepOperatorNotifications } from '../services/operator-notification-dispatch.js';
 
-import { runIsolatedScheduledJobs, scheduledLane, STAGING_LINE_TOKEN_REFRESH_CRON } from '../services/scheduled-job-isolation.js';
-import { qaEnvironment } from '../services/staging-qa-safety.js';
+import { runIsolatedScheduledJobs, scheduledLane, STAGING_BANNER_GENERATION_CRON, STAGING_LINE_TOKEN_REFRESH_CRON } from '../services/scheduled-job-isolation.js';
+import { qaEnvironment, qaOutboundStopped } from '../services/staging-qa-safety.js';
+import { photoPublicPipelineEnabled } from '../lib/photo-public-pipeline.js';
 
 import { runFrequentHeavyJobs } from './frequent.js';
 import { runSixHourlyHeavyJobs } from './six-hourly.js';
@@ -60,6 +61,13 @@ export async function scheduled(
         credentialEncryptionKey: env.LINE_CREDENTIAL_ENCRYPTION_KEY,
         syncProfiles: false,
       });
+    }
+    return;
+  }
+  if (event.cron === STAGING_BANNER_GENERATION_CRON) {
+    if (qaEnvironment(env) && !qaOutboundStopped(env)) {
+      const { processDueBannerGenerations } = await import('../services/banner-jobs.js');
+      await processDueBannerGenerations(env, { stagingOnly: true });
     }
     return;
   }
@@ -498,17 +506,21 @@ export async function scheduled(
       /*
        * 採用写真のポイント付与outboxの日次回収。
        * 採用直後・手動の再試行で届かなかった分を、期限の来た順に届け直す。
-       * EC接続が未設定の環境では何もしない（行は「要対応」として一覧に残る）。
+       * EC接続が未設定の環境、または写真の公開経路の一時停止中は何もしない。
        */
-      const { processDuePhotoRewards, processDuePhotoPublicationRewards, ecPhotoPointClientFromEnv } = await import('../services/photo-reward-sync.js');
-      const photoRewards = await processDuePhotoRewards(
-        env.DB,
-        ecPhotoPointClientFromEnv(env),
-        { now: new Date() },
-      );
-      const publicationRewards = await processDuePhotoPublicationRewards(
-        env.DB, ecPhotoPointClientFromEnv(env), { now: new Date() },
-      );
+      let photoRewards = { claimed: 0, synced: 0, failed: 0, skipped: 0 };
+      let publicationRewards = { claimed: 0, synced: 0, failed: 0, skipped: 0 };
+      if (photoPublicPipelineEnabled(env)) {
+        const { processDuePhotoRewards, processDuePhotoPublicationRewards, ecPhotoPointClientFromEnv } = await import('../services/photo-reward-sync.js');
+        photoRewards = await processDuePhotoRewards(
+          env.DB,
+          ecPhotoPointClientFromEnv(env),
+          { now: new Date() },
+        );
+        publicationRewards = await processDuePhotoPublicationRewards(
+          env.DB, ecPhotoPointClientFromEnv(env), { now: new Date() },
+        );
+      }
       if (birthday.queued + birthday.failed + result.sent + result.failed + result.skipped
         + result.deferred + photoRewards.synced + photoRewards.failed + photoRewards.skipped
         + publicationRewards.synced + publicationRewards.failed > 0) {

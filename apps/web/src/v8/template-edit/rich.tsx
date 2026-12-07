@@ -93,7 +93,7 @@ export function areaPlace(area: RichArea, all: RichArea[]): string {
 /*
  * 面を押したら（共通の欄 TapActionField・YPzmo）：未設定＋6つ。LINE のリッチメッセージ（イメージマップ）は
  * URL とメッセージしか持てない（postback は保存で断られる：packages/shared の richMessageActions
- * 「イメージマップはpostbackに対応していません」）ので、前の「動きを実行する」は外した。
+ * 「イメージマップはpostbackに対応していません」）ため、postback を使う「動きを実行する」は対象から除外している。
  * 予約・回答フォーム・予約履歴・来店スタンプはアカウントの LIFF の URL（uri）で保存する。
  */
 export type AreaActionKind = 'none' | TapActionKind
@@ -212,6 +212,9 @@ export default function TemplateRichEditor({ visual = false, host }: { visual?: 
   const [name, setName] = useState(hostInitial ? hostInitial.name : host?.composer ? 'リッチメッセージ' : visual ? '夏のキャンペーン告知' : '')
   const [folder, setFolder] = useState('')
   const [folders, setFolders] = useState<Folder[]>([])
+  const [folderState, setFolderState] = useState<{ account: string; status: 'loading' | 'ready' | 'error' } | null>(null)
+  const [folderRetry, setFolderRetry] = useState(0)
+  const foldersReady = Boolean(host) || (folderState?.account === selectedAccountId && folderState.status === 'ready')
   const [imageUrl, setImageUrl] = useState(hostInitial?.imageUrl ?? '')
   const [pickedMedia, setPickedMedia] = useState<MediaItem | null>(hostInitial && 'pickedMedia' in hostInitial ? hostInitial.pickedMedia : null)
   const [pickerOpen, setPickerOpen] = useState(false)
@@ -242,6 +245,7 @@ export default function TemplateRichEditor({ visual = false, host }: { visual?: 
     if (host) return
     setPickedMedia(null)
     setImageUrl('')
+    setFolder('')
     // 統括では上のバーのアカウントに結びつかない。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedAccountId])
@@ -253,16 +257,20 @@ export default function TemplateRichEditor({ visual = false, host }: { visual?: 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [richDraftSnapshot])
 
-  /* フォルダはアカウントの置き場一覧から選ぶ（保存値はフォルダ名のまま。今と同じ）。 */
+  /* フォルダはアカウントの置き場一覧から選ぶ。保存値はフォルダ名。 */
   useEffect(() => {
     setFolders([])
     if (!selectedAccountId || host) return
     let cancelled = false
-    void api.folders.list('template', selectedAccountId)
-      .then((res) => { if (!cancelled && res.success) setFolders(res.data) })
-      .catch(() => undefined)
+    setFolderState({ account: selectedAccountId, status: 'loading' })
+    void api.folders.list('template', selectedAccountId).then(res => {
+      if (cancelled) return
+      if (!res.success || !Array.isArray(res.data)) throw new Error('folders unavailable')
+      setFolders(res.data)
+      setFolderState({ account: selectedAccountId, status: 'ready' })
+    }).catch(() => { if (!cancelled) setFolderState({ account: selectedAccountId, status: 'error' }) })
     return () => { cancelled = true }
-  }, [selectedAccountId])
+  }, [selectedAccountId, Boolean(host), folderRetry])
 
   const snapshot = useMemo(() => JSON.stringify({ name, folder, imageUrl, pickedMedia, shapeValue, areas }), [name, folder, imageUrl, pickedMedia, shapeValue, areas])
   const [clean, setClean] = useState(() => snapshot)
@@ -467,7 +475,7 @@ export default function TemplateRichEditor({ visual = false, host }: { visual?: 
         footerInfo={host ? undefined : <TemplatePublishNote />}
         footerActions={(
           <>
-            {host ? <Button type="button" onClick={host.onCancel}>キャンセル</Button> : <Button href="/templates">キャンセル</Button>}
+            {host ? <Button type="button" onClick={() => guarded(host.onCancel)}>キャンセル</Button> : <Button href="/templates">キャンセル</Button>}
             <Button type="button" onClick={() => void onSaveDraft()} disabled={busy || Boolean(blocked)} title={blocked ?? undefined} busy={saving && !publishing} busyLabel="保存中…">
               下書きを保存
             </Button>
@@ -494,14 +502,15 @@ export default function TemplateRichEditor({ visual = false, host }: { visual?: 
                 aria-label="フォルダ"
                 value={host ? host.folder : folder}
                 onChange={host ? host.onFolderChange : setFolder}
-                folders={host ? host.folders : folders.map(folderByName)}
+                folders={host ? host.folders : foldersReady ? folders.map(folderByName) : []}
+                disabled={!foldersReady}
                 colors
                 onCreate={host
                   ? hostFolderCreate(host)
                   : canMutate && selectedAccountId
                     ? folderCreator((name, color) => api.folders.create({ kind: 'template', name, color, accountId: selectedAccountId }), folderByName, (created) => setFolders((current) => [...current, created]))
                     : undefined}
-              /></SaveErrorField></Field></div>
+              /></SaveErrorField>{!host && folderState?.account === selectedAccountId && folderState.status === 'error' ? <Notice tone="danger">フォルダを読み込めませんでした。 <Button variant="text" size="inline" onClick={() => setFolderRetry(value => value + 1)}>もう一度読み込む</Button></Notice> : null}</Field></div>
           </SettingsFormRow>
         </Card>}
 
@@ -527,6 +536,7 @@ export default function TemplateRichEditor({ visual = false, host }: { visual?: 
                 error={fields.error('image') ?? undefined}
                 size="compact"
                 aspectRatio="1 / 1"
+                controlsBelow
                 title="画像を追加"
                 previewAlt="リッチメッセージの画像"
                 value={imageSet ? imageUrl.trim() : null}
@@ -633,7 +643,7 @@ export default function TemplateRichEditor({ visual = false, host }: { visual?: 
         open={pendingShape !== null}
         title="面の分け方を変えますか？"
         description={`${droppingLabels.map((label) => `面 ${label}`).join('・')}の動きは消えます。`}
-        confirmLabel="変える"
+        confirmLabel="変更する"
         onConfirm={confirmShapeChange}
         onCancel={() => setPendingShape(null)}
       />

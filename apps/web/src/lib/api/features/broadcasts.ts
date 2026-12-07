@@ -13,6 +13,8 @@ import type {
   BroadcastAssetKind,
   BroadcastMessageAsset,
   BroadcastAssetFolder,
+  CouponRedemption,
+  CouponStats,
 } from '../types/broadcasts'
 import type { BroadcastListKpis } from '../types/statistics'
 import type { SegmentCondition } from '../../segment-condition'
@@ -349,6 +351,16 @@ export const broadcastsMethods = {
         { method: 'POST', body: JSON.stringify(data) },
       ),
     },
+  },
+  /** クーポンの数・使用の履歴・取り消し・公開の停止。作る・直す・公開・削除は broadcastMessageAssets のまま。 */
+  coupons: {
+    stats: (ids: string[]) => fetchApi<ApiResponse<Record<string, CouponStats>>>(`/api/coupons/stats?ids=${ids.map(encodeURIComponent).join(',')}`),
+    redemptions: (id: string, offset = 0) => fetchApi<ApiResponse<{ items: CouponRedemption[]; nextOffset: number | null }>>(
+      `/api/coupons/${encodeURIComponent(id)}/redemptions?offset=${offset}`),
+    revoke: (id: string, redemptionId: string) => fetchApi<ApiResponse<{ id: string; expired: boolean }>>(
+      `/api/coupons/${encodeURIComponent(id)}/redemptions/${encodeURIComponent(redemptionId)}/revoke`, { method: 'POST' }),
+    stop: (id: string) => fetchApi<ApiResponse<{ stoppedAt: string | null }>>(`/api/coupons/${encodeURIComponent(id)}/stop`, { method: 'POST' }),
+    resume: (id: string) => fetchApi<ApiResponse<{ stoppedAt: string | null }>>(`/api/coupons/${encodeURIComponent(id)}/resume`, { method: 'POST' }),
   },
   broadcastMessageAssets: {
     folders: {

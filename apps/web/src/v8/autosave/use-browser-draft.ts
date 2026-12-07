@@ -5,8 +5,8 @@
  *
  * サーバへは送らず、このブラウザ（localStorage）にだけ書きかけを残す。
  * - 入力が止まってから AUTOSAVE_DELAY_MS（一斉配信の自動保存と同じ2秒）で書く
- * - 開き直したとき、保存済みの形と違う書きかけが残っていれば「前の入力を戻す」を出す
- * - 保存できた・元の形に戻した・「捨てる」を押したら消す
+ * - 再度開いたとき、保存済みの形と違う書きかけが残っていれば「前の入力を戻す」を出す
+ * - 保存できた・初期状態へ戻った・「捨てる」を押したら消去する
  * - 閲覧のみ（active=false）は読みも書きもしない
  * - localStorage が使えない（シークレット・容量・拒否）ときは黙って何もしない
  *
@@ -34,12 +34,28 @@ export function browserDraftKey(parts: Array<string | null | undefined>): string
   return PREFIX + parts.map((part) => part || '-').join(':')
 }
 
+function safeJsonStringify(value: unknown): string | null {
+  try {
+    return JSON.stringify(value) ?? null
+  } catch {
+    return null
+  }
+}
+
 export function readBrowserDraft<T>(key: string): Stored<T> | null {
   try {
     const raw = globalThis.localStorage.getItem(key)
     if (!raw) return null
     const parsed = JSON.parse(raw) as Partial<Stored<T>> | null
-    if (!parsed || typeof parsed.savedAt !== 'number' || !('value' in parsed)) return null
+    if (
+      !parsed
+      || typeof parsed !== 'object'
+      || Array.isArray(parsed)
+      || typeof parsed.savedAt !== 'number'
+      || !Number.isFinite(parsed.savedAt)
+      || parsed.savedAt <= 0
+      || !('value' in parsed)
+    ) return null
     return { savedAt: parsed.savedAt, value: parsed.value as T }
   } catch {
     return null
@@ -76,9 +92,9 @@ export interface BrowserDraftOptions<T> {
 }
 
 export function useBrowserDraft<T>({ storageKey, value, baseline, active = true }: BrowserDraftOptions<T>) {
-  const valueJson = JSON.stringify(value)
-  const baselineJson = JSON.stringify(baseline)
-  const dirty = valueJson !== baselineJson
+  const valueJson = safeJsonStringify(value)
+  const baselineJson = safeJsonStringify(baseline)
+  const dirty = valueJson !== null && baselineJson !== null && valueJson !== baselineJson
   const [pending, setPending] = useState<Stored<T> | null>(null)
   const [savedAt, setSavedAt] = useState<number | null>(null)
   const [now, setNow] = useState(() => Date.now())
@@ -91,6 +107,7 @@ export function useBrowserDraft<T>({ storageKey, value, baseline, active = true 
     if (!active || !storageKey) {
       checkedKeyRef.current = null
       setPending(null)
+      setSavedAt(null)
       return
     }
     if (checkedKeyRef.current === storageKey) return
@@ -101,7 +118,7 @@ export function useBrowserDraft<T>({ storageKey, value, baseline, active = true 
       setPending(null)
       return
     }
-    if (JSON.stringify(stored.value) === baselineRef.current) {
+    if (baselineRef.current !== null && safeJsonStringify(stored.value) === baselineRef.current) {
       // 保存済みと同じなら戻すものは無い。
       removeBrowserDraft(storageKey)
       setPending(null)
@@ -110,9 +127,9 @@ export function useBrowserDraft<T>({ storageKey, value, baseline, active = true 
     setPending(stored)
   }, [active, storageKey])
 
-  // 入力が止まって2秒で書く。戻すか捨てるかを決める前は上書きしない（前の入力を消さない）。
+  // 入力が止まって2秒で保存する。復元か破棄かを選ぶまでは上書きせず既存の下書きを守る。
   useEffect(() => {
-    if (!active || !storageKey || pending || checkedKeyRef.current !== storageKey) return
+    if (!active || !storageKey || pending || checkedKeyRef.current !== storageKey || valueJson === null) return
     if (!dirty) {
       if (savedAt !== null) {
         removeBrowserDraft(storageKey)
@@ -138,10 +155,11 @@ export function useBrowserDraft<T>({ storageKey, value, baseline, active = true 
 
   /** 「前の入力を戻す」。戻した値を返す（画面が自分の state へ入れる）。 */
   const restore = useCallback((): T | null => {
+    if (!active) return null
     const stored = pending
     setPending(null)
     return stored ? stored.value : null
-  }, [pending])
+  }, [active, pending])
 
   /** 「捨てる」・保存できたあと。残っている書きかけを消す。 */
   const clear = useCallback(() => {

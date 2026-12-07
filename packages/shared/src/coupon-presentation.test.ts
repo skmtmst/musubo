@@ -13,31 +13,72 @@ function flex(payload: typeof legacy & Record<string, unknown>) {
 }
 
 describe('クーポンの追加情報', () => {
-  it('旧クーポンは現在の内容・順序・postbackのままで、新しい値を補完しない', () => {
+  const open = { type: 'uri', label: 'クーポンを見る', uri: 'https://liff.line.me/{{liff_id}}/?page=coupons&couponId=coupon-1' };
+
+  it('旧クーポンは新しい値を補完せず、名前・説明・期限だけを出す。押しても使用済みにしない', () => {
     const snapshot = JSON.stringify(legacy), card = flex(legacy);
-    expect(card.body.contents.map((item: { text: string }) => item.text)).toEqual([
-      '以前の券', 'お店で見せてください', '有効期間：2026-10-01T00:00〜2026-11-30T23:59',
-      'お店で確認してから「使う」を押してください', '1人1回まで',
-    ]);
-    expect(card.footer.contents[0].action).toEqual({ type: 'postback', label: '使う', data: 'coupon_use:coupon-1' });
     expect(card).toEqual({ type: 'bubble', body: { type: 'box', layout: 'vertical', spacing: 'md', contents: [
       { type: 'text', text: '以前の券', weight: 'bold', wrap: true },
       { type: 'text', text: 'お店で見せてください', wrap: true },
-      { type: 'text', text: '有効期間：2026-10-01T00:00〜2026-11-30T23:59', wrap: true, size: 'sm' },
-      { type: 'text', text: 'お店で確認してから「使う」を押してください', wrap: true, size: 'sm' },
-      { type: 'text', text: '1人1回まで', wrap: true, size: 'sm' },
-    ] }, footer: { type: 'box', layout: 'vertical', contents: [{ type: 'button', style: 'primary', action: { type: 'postback', label: '使う', data: 'coupon_use:coupon-1' } }] } });
+      { type: 'text', text: '11/30 23:59 まで', size: 'sm', wrap: true },
+    ], action: open }, footer: { type: 'box', layout: 'vertical', contents: [{ type: 'button', style: 'primary', action: open }] } });
+    expect(JSON.stringify(card)).not.toContain('postback');
     expect(JSON.stringify(legacy)).toBe(snapshot);
     expect(validateAssetPayload('coupon', { ...legacy, title: 'あ'.repeat(61), instructions: 'あ'.repeat(501) })).toBeNull();
   });
 
-  it('保存された割引・条件・コード・ガイドを実際のLINEカードへ渡す', () => {
+  it('カードは札・名前・金額・期限だけ。条件・コード・ガイドは詳細で見せる', () => {
     expect(validateAssetPayload('coupon', extended)).toBeNull();
     const card = flex(extended), texts = JSON.stringify(card.body.contents);
     expect(card.body.contents[0].contents.map((item: { text: string }) => item.text)).toEqual(['割引', '1回のみ使用可能']);
-    for (const value of ['500 円引き', extended.conditions, 'クーポンコード：AUTUMN500', extended.instructions, '日本時間（UTC+09:00）']) expect(texts).toContain(value.replaceAll('\n', '\\n'));
-    expect(texts).not.toContain('お店で見せてください');
-    expect(card.footer.contents[0].action.data).toBe('coupon_use:coupon-1');
+    expect(card.body.contents.slice(1).map((item: { text: string }) => item.text)).toEqual(['以前の券', '500 円引き', '11/30 23:59 まで']);
+    for (const hidden of [extended.conditions, 'AUTUMN500', 'お会計の際', 'お店で見せてください']) expect(texts).not.toContain(hidden);
+    expect(card.footer.contents[0].action).toEqual(open);
+    expect(couponPresentation(extended, '名前')).toMatchObject({ conditions: extended.conditions, code: 'AUTUMN500', instructions: extended.instructions, periodLong: '2026年10月1日 0:00 〜 2026年11月30日 23:59' });
+  });
+
+  it('画像は正方形で出し、押すとクーポンが開く。使ったときのタグはボタンへ付けない', () => {
+    const card = flex({ ...extended, imageUrl: 'https://example.com/a.png', tapExtras: { tagIds: ['t1'] } });
+    expect(card.hero).toEqual({ type: 'image', url: 'https://example.com/a.png', size: 'full', aspectRatio: '1:1', aspectMode: 'cover', action: open });
+    expect(JSON.stringify(card)).not.toContain('tapExtras');
+  });
+
+  it.each([
+    ['free', undefined, '無料', ''],
+    ['present', undefined, 'プレゼント', ''],
+    ['other', undefined, 'その他', ''],
+    ['cashback', { mode: 'amount', amountYen: 1000 }, 'キャッシュバック', '1,000 円キャッシュバック'],
+    ['cashback', { mode: 'percent', percent: 100 }, 'キャッシュバック', '100%キャッシュバック'],
+    ['cashback', { mode: 'none' }, 'キャッシュバック', ''],
+  ])('クーポンタイプ %s %j の札と金額', (couponType, cashback, kindLabel, benefit) => {
+    const payload = { ...extended, couponType, discount: { mode: 'none' }, ...(cashback ? { cashback } : {}) };
+    expect(validateAssetPayload('coupon', payload)).toBeNull();
+    expect(couponPresentation(payload, '名前')).toMatchObject({ kindLabel, benefit, beforePrice: '' });
+    expect(flex(payload).body.contents[0].contents[0].text).toBe(kindLabel);
+  });
+
+  it.each([
+    { cashback: { mode: 'amount', amountYen: 0 } }, { cashback: { mode: 'amount', amountYen: 10_000_000 } },
+    { cashback: { mode: 'percent', percent: 0 } }, { cashback: { mode: 'percent', percent: 101 } },
+    { cashback: { mode: 'percent', percent: 1.5 } }, { cashback: { mode: 'other' } }, { cashback: 'amount' },
+    { couponType: 'free', cashback: { mode: 'amount', amountYen: 100 } }, { couponType: 'gift' },
+  ])('キャッシュバックとタイプの誤りを保存と配信の両方で止める: %j', (patch) => {
+    const payload = { ...extended, couponType: 'cashback', discount: { mode: 'none' }, ...patch };
+    expect(validateAssetPayload('coupon', payload)).not.toBeNull();
+    expect(convertBroadcastAsset('coupon', '名前', payload).ok).toBe(false);
+  });
+
+  it.each([
+    [{ discount: { mode: 'amount', amountYen: NaN } }, '—', ''],
+    [{ discount: { mode: 'percent', percent: NaN } }, '—', ''],
+    [{ discount: { mode: 'price', beforeYen: NaN, afterYen: NaN } }, '—', ''],
+    [{ discount: { mode: 'price', beforeYen: 1000, afterYen: NaN } }, '—', '1,000 円'],
+    [{ couponType: 'cashback', discount: { mode: 'none' }, cashback: { mode: 'amount', amountYen: NaN } }, '—', ''],
+    [{ couponType: 'cashback', discount: { mode: 'none' }, cashback: { mode: 'percent', percent: undefined } }, '—', ''],
+  ])('作成中の見本は、数が未入力の時に NaN ではなく「—」を出す: %j', (patch, benefit, beforePrice) => {
+    const view = couponPresentation({ ...extended, ...patch }, '名前');
+    expect(view).toMatchObject({ benefit, beforePrice });
+    expect(JSON.stringify(view)).not.toContain('NaN');
   });
 
   it.each([

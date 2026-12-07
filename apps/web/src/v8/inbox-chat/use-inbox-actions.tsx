@@ -79,14 +79,16 @@ export function useInboxActions({ chatDetail, selectedChatId, loadChatDetail, lo
     setAttentionSaving(true)
     apply(next)
     try {
-      // N-040(#808): 友だちの現行改訂値を読んでから送り、競合は上書きしない。
+      // 友だちの現行改訂値を読んでから送り、他者との競合を上書きしない。
       const detail = await fetchApi<{ success: boolean; data: { updatedAt: string } }>(
         `/api/friends/${chatDetail.friendId}`,
       )
-      await fetchApi<{ success: boolean; data: unknown }>(
+      if (!detail?.success || typeof detail.data?.updatedAt !== 'string' || !detail.data.updatedAt.trim()) throw new Error('friend_version_unavailable')
+      const saved = await fetchApi<{ success: boolean; data: unknown }>(
         `/api/friends/${chatDetail.friendId}/metadata?expectedUpdatedAt=${encodeURIComponent(detail.data.updatedAt)}`,
         { method: 'PUT', body: JSON.stringify({ __attention: next ? '1' : null }) },
       )
+      if (!saved?.success) throw new Error('attention_update_failed')
       apply(next)
     } catch (error) {
       apply(!next)
@@ -101,8 +103,7 @@ export function useInboxActions({ chatDetail, selectedChatId, loadChatDetail, lo
   }
 
   /*
-   * 内部メモの紙を閉じる。Escape・キャンセル・フォーカス戻しで
-   * 共通なので1か所にする(N-031)。
+   * 内部メモの紙を閉じる。Escape・キャンセル・フォーカス戻しで共通利用するため1か所に集約する。
    */
   const closeMemoEditor = useCallback(() => {
     setMemoDraft(chatDetail?.notes ?? '')
@@ -111,10 +112,8 @@ export function useInboxActions({ chatDetail, selectedChatId, loadChatDetail, lo
   }, [chatDetail?.notes])
 
   /*
-   * role="dialog" の紙なのに Tab が裏の送信欄へ抜け、閉じても
-   * フォーカスがボタンへ戻らなかった(N-031)。共通部品と同じ
-   * useOverlayFocus で、Tabを紙の中に留め・Escapeで閉じ・
-   * 閉じたら開いたボタンへフォーカスを戻す。
+   * role="dialog" として Tab が裏の送信欄へ抜けないよう、共通部品と同じ
+   * useOverlayFocus で Tab を紙の中に留め・Escape で閉じ・閉じたら開いたボタンへフォーカスを戻す。
    */
   const memoPopoverRef = useOverlayFocus(showMemoEditor, closeMemoEditor, memoSaving)
 

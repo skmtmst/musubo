@@ -47,7 +47,7 @@ export function ratingAverageText(average: number | null): string {
 }
 
 /*
- * N-168: 回答の後処理(タグ付け・シナリオ登録・確認メッセージ等)は予約の
+ * 回答の後処理(タグ付け・シナリオ登録・確認メッセージ等)は予約の
  * 工程記録に沿って進む。未完=失敗か中断した工程で、運用者へ見せて
  * 失敗分だけを再実行する口につなぐ。
  */
@@ -56,7 +56,7 @@ export type SubmissionPostActions = {
   pending: string[]
 }
 
-/** 工程名を運用者向けの言葉にする。知らない名前はそのまま出す。 */
+/** 工程名を運用者向けの言葉に変換する。未知の工程名はそのまま返す。 */
 export function postActionStepLabel(step: string): string {
   if (step.startsWith('layout:')) {
     const inner = step.slice('layout:'.length)

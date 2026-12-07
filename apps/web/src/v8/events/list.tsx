@@ -64,7 +64,7 @@ import { PAGE_SIZES as STANDARD_PAGE_SIZES } from '@/components/shared/page-size
  * 型（ListPage）に、数の帯（これからの回・申込・あと少しで満席・申し込みが少ない）、
  * 左のフォルダの列（上に「イベントを作る」）、案内の帯と道具の段、表、ページ送りをはめる。
  * データの口は取得・絞り込み・並び・ページ送り・名前の変更・削除・フォルダ。
- * 行の名前の前にフォルダの色の丸（2026-10-07 オーナー）。
+ * 行の名前の前にフォルダの色の丸を表示する。
  */
 
 type LoadStatus = 'loading' | 'ready' | 'error' | 'forbidden'
@@ -325,7 +325,7 @@ export default function EventsListV8() {
   const rowMenuItems = (e: EventListItem): ActionMenuItem[] => [
     { id: 'detail', label: "イベントの設定を見る", onSelect: () => detailGuard.protect(() => router.push(`/events/edit?id=${e.id}`)) },
     { id: 'applicants', label: '申込者を見る', onSelect: () => detailGuard.protect(() => router.push(`/events/bookings?id=${e.id}`)) },
-    { id: 'change', label: '日時・定員を変える', onSelect: () => detailGuard.protect(() => router.push(`/events/change-review?id=${e.id}`)) },
+    { id: 'change', label: '日時・定員を変更する', onSelect: () => detailGuard.protect(() => router.push(`/events/change-review?id=${e.id}`)) },
     { id: 'preview', label: 'プレビュー', onSelect: () => detailGuard.protect(() => router.push(`/events/preview?id=${e.id}`)) },
     ...(canEdit ? [{ id: 'duplicate', label: '複製する', disabled: duplicatingId !== null, onSelect: () => detailGuard.protect(() => { void duplicateEvent(e) }) }, { id: 'move', label: 'フォルダへ移す', onSelect: () => detailGuard.protect(() => folderMove.open(e)) }, { id: 'delete-event', label: '削除する', tone: 'danger' as const, dividerBefore: true, onSelect: () => detailGuard.protect(() => requestDelete(e)) }] : []),
   ]

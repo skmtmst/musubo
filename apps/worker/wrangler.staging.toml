@@ -2,7 +2,7 @@
 #
 # Safety invariants:
 # - Uses dedicated D1/R2 resources.
-# - The only cron renews LINE credentials. The Worker rejects staging delivery ticks.
+# - Dedicated crons renew LINE credentials and process newly requested banners. The Worker rejects staging delivery ticks.
 # - LINE credentials must come from a dedicated validation LINE channel.
 #   Never copy the production LINE secrets into this Worker.
 name = "nen-line-stg"
@@ -63,8 +63,13 @@ max_batch_timeout = 5
 max_retries = 5
 retry_delay = 60
 
+[[workflows]]
+binding = "BANNER_GENERATION_WORKFLOW"
+name = "musubo-banner-generation-stg"
+class_name = "BannerGenerationWorkflow"
+
 [triggers]
-crons = ["2-57/5 * * * *"]
+crons = ["2-57/5 * * * *", "*/2 * * * *"]
 
 [vars]
 DEPLOY_ENV = "staging"
@@ -73,6 +78,10 @@ STRIPE_PRODUCT_MUSUBO_OPTIONS = "prod_VazxwxtpbbwBs8"
 # Q-75 is opened deliberately by the staging operator; enabling it forces the outbound stop.
 STAGING_QA_ENABLED = "false"
 STAGING_QA_OUTBOUND_DISABLED = "false"
+STAGING_COUNT_ENABLED = "false"
+# 写真の安全確認の恒久修正が入るまで、写真の受付・自動処理・公開・画像配信をサーバー側で止める。
+# 既定（未設定・空・"true" 以外）は停止。"true" を明示した時だけ通常動作へ戻す。
+NEN_PHOTO_PUBLIC_PIPELINE_ENABLED = "false"
 RESTAURANT_TEST_ENABLED = "true"
 GOOGLE_BUSINESS_ENABLED = "true"
 RT_DELIVERY_UBEREATS_ENVIRONMENT = "sandbox"

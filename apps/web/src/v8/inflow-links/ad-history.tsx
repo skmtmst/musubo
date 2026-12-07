@@ -27,11 +27,11 @@ import { SaveErrorField } from '@/components/shared/save-form-errors'
 import Notice from '@/components/shared/notice'
 
 /*
- * ★V8 広告への送信履歴（Pencil ・`/inflow-links?tab=connections&view=history`）。
+ * ★V8 広告への送信履歴（`/inflow-links?tab=connections&view=history`）。
  *
- * 2026-10-07 src/v8 に一から書いた（今の V8 は 18%）。頭は広告連携と同じ形。
+ * 頭は広告連携と同じ構成。
  * 本文（間14）：道具の段（探す・状態・媒体・件数）→ 表（いつ・何の成果／媒体／流入元／状態／次の予定／操作）→ 注。
- * 呼ぶ口：媒体の一覧・送信記録のページ（今と同じ）、断られた1件のやり直し `POST /api/ad-platforms/logs/:id/retry`（F-22・owner）。
+ * 呼ぶ口：媒体の一覧・送信記録のページ、断られた1件のやり直し `POST /api/ad-platforms/logs/:id/retry`（owner）。
  * BEHAVIOR.md の「広告への送信履歴」。
  */
 
@@ -58,7 +58,7 @@ export default function AdHistoryV8() {
   usePageTitle('広告への送信履歴')
   usePageCrumbs([
     { label: 'ホーム', href: '/' },
-    { label: '流入と計測', href: '/inflow-links' },
+    { label: '友だち追加URL', href: '/inflow-links' },
     { label: '広告とのつなぎ', href: '/inflow-links?tab=connections' },
   ])
   const role = useStaffRole()
@@ -175,7 +175,7 @@ export default function AdHistoryV8() {
   return (
     <DetailPage boardId="p0kA3" contentPadding="0 var(--tpl-head-pad-side)" title={<>広告への送信履歴</>}
         help={<>成果と広告のクリックが結びつき、送信処理が始まるとここに並びます。</>}
-        actions={<><Button onClick={exportLogs} disabled={visible.length === 0}><Download size={16} aria-hidden="true" />CSVで書き出す</Button></>}>
+        actions={<><Button onClick={exportLogs} disabled={model.loading || model.failed || visible.length === 0} disabledReason={model.loading ? '送信履歴を読み込んでいます。' : model.failed ? '送信履歴を読み直してください。' : visible.length === 0 ? '書き出す送信履歴がありません。' : undefined}><Download size={16} aria-hidden="true" />CSVで書き出す</Button></>}>
       <div className={adsStyles.body}>
         <ListToolbar
           search={{ value: query, onChange: (value) => { setQuery(value); setPage(1) }, placeholder: '成果・クリックの種類で探す' }}

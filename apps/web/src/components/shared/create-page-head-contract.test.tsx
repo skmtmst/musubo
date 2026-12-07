@@ -1,6 +1,3 @@
-import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
@@ -9,38 +6,37 @@ vi.mock('next/link', () => ({ default: ({ children, ...props }: React.ComponentP
 vi.mock('next/navigation', async () => (await import('@/test-utils/navigation-mock')).navigationMock())
 import CreatePage from './create-page'
 
-const HERE = dirname(fileURLToPath(import.meta.url))
-const source = readFileSync(join(HERE, 'create-page.tsx'), 'utf8')
-const paint = () => renderToStaticMarkup(<CreatePage title="試しの作成" parent={['一覧', '/items']} onSave={async () => {}}><p>中身</p></CreatePage>)
+const paint = (aside?: React.ReactNode) =>
+  renderToStaticMarkup(
+    <CreatePage title="試しの作成" parent={['一覧', '/items']} onSave={async () => {}} aside={aside}>
+      <p>中身</p>
+    </CreatePage>,
+  )
 
-describe('保存の共通処理はV8の作成型を使う', () => {
-  it('題と本文は作成型が持つ', () => {
-    expect(paint()).toContain('data-page-template="create"')
-    expect(paint()).toContain('data-template-region="heading"')
-    expect(paint()).toContain('中身')
+describe('保存の共通処理は作成型を使う', () => {
+  it('題と本文・フッターは作成型が持ち、頭の寸法を上書きしない', () => {
+    const html = paint()
+    expect(html).toContain('data-page-template="create"')
+    expect(html).toContain('data-template-region="heading"')
+    expect(html).toContain('data-template-region="footer"')
+    expect(html).toContain('中身')
+    expect(html).toContain('保存する')
+    expect(html).not.toContain('data-design="Head"')
+    expect(html).not.toContain('data-design="Crumb"')
+    expect(html).not.toContain('data-create-variant')
   })
+
   it('キャンセルの行き先を残す', () => {
-    expect(paint()).toContain('href="/items"')
-    expect(paint()).toContain('キャンセル')
+    const html = paint()
+    expect(html).toContain('href="/items"')
+    expect(html).toContain('キャンセル')
   })
-  it('作成型を使い、頭の寸法を上書きしない', () => {
-    expect(source).toContain('<CreateTemplate')
-    expect(source).not.toContain('styles.head')
-    expect(source).not.toContain('data-design="Head"')
-  })
-  it('入力と右欄の配置は作成型へ渡す', () => {
-    expect(source).toContain('preview={aside}')
-    expect(source).toContain('hidePreviewWhenNarrow')
-    expect(source).not.toContain('xl:w-[390px]')
-  })
-  it('戻る行を本文へ重ねず、下の帯に保存を置く', () => {
-    expect(paint()).not.toContain('data-design="Crumb"')
-    expect(paint()).toContain('data-template-region="footer"')
-    expect(paint()).toContain('保存する')
-  })
-  it('旧版の寸法選択を持たない', () => {
-    expect(source).not.toContain('VariantContext')
-    expect(source).not.toContain('CreatePageVariant')
-    expect(paint()).not.toContain('data-create-variant')
+
+  it('右欄の配置は作成型へ渡し、狭幅では自動で畳む', () => {
+    const html = paint(<div>プレビュー内容</div>)
+    expect(html).toContain('data-template-region="preview"')
+    expect(html).toContain('data-preview-narrow="hidden"')
+    expect(html).toContain('プレビュー内容')
+    expect(html).not.toContain('xl:w-[390px]')
   })
 })

@@ -14,6 +14,8 @@ import { CircleHelp, Download, MousePointerClick, Send, Users } from 'lucide-rea
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import ListState from '@/components/shared/list-state'
+import { forbiddenMessageForRole } from '@/components/shared/role-forbidden-message'
+import { useStaffRole } from '@/lib/staff-role'
 import { api, type AnalyticsMetric, type AnalyticsReactionsOverview } from '@/lib/api'
 import { formatNumber } from '@/lib/format'
 import { RangePickerV8, dataRangeCaption, shortDateTime } from './common'
@@ -25,12 +27,19 @@ import { csvFileName } from '@/lib/csv-file-name'
 import { emptyValue } from '@/components/shared/empty-value'
 
 /** 表の数。集計待ち・取得できない数は 0 にせず「—」と理由（title）。 */
+function metricStateLabel(state: string): string {
+  return Object.prototype.hasOwnProperty.call(METRIC_STATE_TEXT, state)
+    ? METRIC_STATE_TEXT[state as keyof typeof METRIC_STATE_TEXT]
+    : '未取得'
+}
+
 export function MetricText({ metric, percent, currency }: { metric: AnalyticsMetric<number | string>; percent?: boolean; currency?: boolean }) {
   const shown = metric.state === 'available' || metric.state === 'partial'
   return <span className={shown && metric.value !== null ? undefined : styles.faint} title={metric.reason ?? undefined}>{shown ? metricText(metric, { percent, currency }) : emptyValue('unknown')}</span>
 }
 
 export default function ReactionsV8({ accountId }: { accountId: string }) {
+  const staffRole = useStaffRole()
   const { days, setDays, range, customRange, setRange } = useReportPeriod()
   const state = useOverview<AnalyticsReactionsOverview>(
     () => api.analytics.reactionsOverview(accountId, range),
@@ -64,7 +73,7 @@ export default function ReactionsV8({ accountId }: { accountId: string }) {
   if (!state.data || !overview) {
     return <div className={styles.body}>
       <div className={styles.toolbar}><RangePickerV8 customRange={customRange} onRangeChange={setRange} days={days} onChange={setDays} /></div>
-      {state.loading ? <ListState kind="loading" title="分析を読み込んでいます" /> : <ListState kind="error" description={state.error} onRetry={state.retry} />}
+      {state.loading ? <ListState kind="loading" title="分析を読み込んでいます" /> : <ListState kind="error" error={state.errorCause} forbiddenDescription={forbiddenMessageForRole(staffRole, 'store', { error: state.errorCause })} description={state.errorCause ? undefined : state.error || undefined} onRetry={state.retry} />}
     </div>
   }
   const delivered = shownValue(overview.metrics.delivered)
@@ -78,9 +87,9 @@ export default function ReactionsV8({ accountId }: { accountId: string }) {
   return <>
     <ListPageStats><KpiBand className={styles.band}>
       <KpiCard presentation="band" title="配信" icon={<Send size={16} aria-hidden="true" />} value={overview.campaigns.length} unit="件" detail={`一斉配信 ${broadcastShown}・シナリオ ${scenarioShown}`} />
-      <KpiCard presentation="band" title="届いた人" icon={<Users size={16} aria-hidden="true" />} value={delivered} unit="人" detail={delivered === null ? (METRIC_STATE_TEXT[overview.metrics.delivered.state] || '未取得') : `対象 ${formatNumber(targets)} 人のうち`} />
+      <KpiCard presentation="band" title="届いた人" icon={<Users size={16} aria-hidden="true" />} value={delivered} unit="人" detail={delivered === null ? (metricStateLabel(overview.metrics.delivered.state)) : `対象 ${formatNumber(targets)} 人のうち`} />
       <KpiCard presentation="band" title="押された割合" icon={<MousePointerClick size={16} aria-hidden="true" />} value={clickRate} unit="%" detail="LINEクリック ÷ 届いた人" />
-      <KpiCard presentation="band" title="取得できない配信" icon={<CircleHelp size={16} aria-hidden="true" />} value={shownValue(unavailable)} unit="件" detail={shownValue(unavailable) === null ? (METRIC_STATE_TEXT[unavailable.state] || '未取得') : '20人未満で数が出ない'} />
+      <KpiCard presentation="band" title="取得できない配信" icon={<CircleHelp size={16} aria-hidden="true" />} value={shownValue(unavailable)} unit="件" detail={shownValue(unavailable) === null ? (metricStateLabel(unavailable.state)) : '20人未満で数が出ない'} />
     </KpiBand></ListPageStats>
     <div className={styles.body} data-gap="tab">
       <div className={styles.toolbar}>

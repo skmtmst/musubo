@@ -1,5 +1,7 @@
 'use client'
 
+import { knownValue } from '@/lib/known-value'
+
 import { PAGE_SIZE_SELECT_OPTIONS } from '@/components/shared/page-size-select'
 import { formatStamp } from '@/lib/common-vars'
 import { formatListTimestamp,formatDate as polishFormatDate } from '@/lib/format'
@@ -69,7 +71,7 @@ export function formatMonthDay(value: string): string {
 }
 
 /*
- * 種別が年月日・日時の値は、保存形（2027-10-01 や 2027-10-01T10:00）を
+ * 種別が年月日・日時の値は、ISO 形式（YYYY-MM-DD や YYYY-MM-DDTHH:mm）を
  * そのまま出すと一覧のほかの日付と区切りが違って見える。
  * `formatStamp` の「/」区切り（曜日付き）にそろえる。
  */
@@ -88,7 +90,7 @@ export function stateBadge(item: CommonVar): { label: string; tone: 'success' | 
     return { label: formatMonthDay(item.validUntil), tone: 'info' }
   }
   return {
-    label: COMMON_VAR_STATE_LABELS[state] ?? '使用中',
+    label: knownValue(COMMON_VAR_STATE_LABELS, state, '状態を確認できません'),
     tone: state === 'active' ? 'success' : state === 'expired' ? 'warning' : 'neutral',
   }
 }

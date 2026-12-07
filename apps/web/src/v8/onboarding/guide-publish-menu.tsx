@@ -46,7 +46,7 @@ export function GuidePublishMenu({ accountId, onLater, onReview }: {
         <span>{title}</span>
       </span>}
       description="あとはリッチメニューを公開するだけ。公開すると、LINEの友だちのトーク画面にメニューが表示され、予約の入口ができます。"
-      onCancel={onLater} footerDivider={false}
+      onCancel={onLater} showCloseButton plainCloseButton footerDivider={false}
       footer={<div className={styles.footer}>
         <DialogActions align="center">
           <Button onClick={onLater}>あとで</Button>
@@ -66,8 +66,8 @@ export function GuidePublishMenu({ accountId, onLater, onReview }: {
             alt={preview.name} data-size={preview.size} width={2500} height={preview.size === 'compact' ? 843 : 1686} />
             : <figcaption>{preview.name}</figcaption>}
         </figure> : null}
-        {preview.state === 'multiple' ? <p>一覧から公開する下書きを選べます。</p> : null}
-        {preview.state === 'empty' ? <p>リッチメニューの一覧から状況を確認できます。</p> : null}
+        {preview.state === 'multiple' ? <p className="text-body">一覧から公開する下書きを選べます。</p> : null}
+        {preview.state === 'empty' ? <p className="text-body">リッチメニューの一覧から状況を確認できます。</p> : null}
       </div>
     </Dialog>
   )

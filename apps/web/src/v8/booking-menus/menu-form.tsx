@@ -400,7 +400,7 @@ export default function MenuFormV8() {
     return () => { alive = false }
   }, [])
 
-  /* アカウントを変えたら別の作成試行にする（R535）。前アカウントの選択も残さない。 */
+  /* アカウントを切り替えたら別の作成試行として冪等キーを更新し、前アカウントの選択状態もクリアする。 */
   useEffect(() => {
     setIdempotencyKey(crypto.randomUUID())
     setCreatedMenuNeedingFollowUp(null)
@@ -427,8 +427,8 @@ export default function MenuFormV8() {
     ]
   }, [menus])
 
-  /* 一覧の口はアカウントで絞って返し、lineAccountId は定義詳細でしか返らない。
-     値が無いタグはこのアカウントのものとして扱う（以前は全部はじいて「タグがありません」になっていた）。 */
+  /* 一覧の口はアカウントで絞って返し、lineAccountId は定義詳細でしか返らないため、
+     値が無いタグもこのアカウント所属として候補に含める。 */
   const tagCandidates = tags.filter(
     (tag) => (tag.lineAccountId == null || tag.lineAccountId === selectedAccountId) && tag.status !== 'archived',
   )
@@ -520,7 +520,7 @@ export default function MenuFormV8() {
     })
   }
 
-  /** 設備の欄（札＋変える）で選び直した結果。足した設備は必要数 1 から。 */
+  /** 設備の欄（札＋変える）で再選択した結果。新しく追加した設備は必要数 1 から始める。 */
   function pickResources(ids: string[]) {
     if (editTarget && (!canManageResources || resourceSaving || saving)) return
     setResourceMessage(null)
@@ -602,7 +602,7 @@ export default function MenuFormV8() {
     return failed
   }
 
-  /** 編集時: いままで付いていた担当でチェックを外した人の is_offered を落とす。 */
+  /** 編集時: 既存の担当からチェックを解除した人の is_offered を落とす。 */
   async function removeStaffAssignments(menuId: string): Promise<string[]> {
     const removed = [...(editTarget?.assigned_staff ?? []).map((person) => person.id)]
       .filter((id) => !assigned.has(id) && staff.some((person) => person.id === id))
@@ -717,7 +717,7 @@ export default function MenuFormV8() {
     if (conflict) conflictRef.current?.scrollIntoView?.({ block: 'center' })
   }, [conflict])
 
-  /** 409のとき：最新の版と直した人を読み、帯に出す。 */
+  /** 409 のとき：最新の版と更新者を取得して競合帯に表示する。 */
   async function openConflict(menuId: string) {
     try {
       const [menusNow, versionsNow] = await Promise.all([
@@ -769,12 +769,12 @@ export default function MenuFormV8() {
         setCreatedMenuNeedingFollowUp({ menuId, remainingStaffIds: assignedIds, resourcesPending: resourceIds.size > 0 })
       } else if (createdMenuNeedingFollowUp && !editTarget) {
         /*
-         * WEB062：作れたメニューの続き（担当・設備）だけをやり直す。メニューそのものは
-         * 作ったとき（公開・下書きの選択も）のまま。版の無い「直す」へ進めて 409 にしたり、
-         * 公開を黙って下書きへ戻したりしない。版は下でいまの版を取り直す。
+         * 作成済みメニューの続き（担当・設備）だけをやり直す。メニュー本体は
+         * 作成時（公開・下書きの選択を含む）のまま保ち、更新へ進めて 409 にしたり
+         * 公開を下書きへ変更したりしない。版は下で最新を取得する。
          */
       } else {
-        /* 編集。競合からの上書きのときは読み直した最新版を使う。 */
+        /* 編集。競合からの上書きのときは再取得した最新版を使う。 */
         const expectedVersion = overwrite && conflict ? conflict.version : editTarget?.version
         if (typeof expectedVersion !== 'number' || expectedVersion < 1) {
           throw new ApiError(409, 'version_conflict', 'version_conflict')
@@ -810,8 +810,7 @@ export default function MenuFormV8() {
         failedStaff.push(...await removeStaffAssignments(menuId))
       }
 
-      /* 設備（選んだときだけ）。 */
-      // WEB063：設備は「選んだときだけ」ではなく、前と変わったときに保存する（全部外したときも）。
+      /* 設備は追加時だけでなく、全件解除を含めて変更があったときに保存する。 */
       const resourcesChanged = editTarget
         ? resourceSignature((editTarget.assigned_resources ?? []).map((item) => item.resourceId), Object.fromEntries((editTarget.assigned_resources ?? []).map((item) => [item.resourceId, String(item.quantity)]))) !== resourceSignature(resourceIds, resourceQuantities)
         : resourceIds.size > 0
@@ -1200,7 +1199,7 @@ export default function MenuFormV8() {
             )}
             <div className={styles.changeRow}>
               <Button variant="text" textTone="ink" onClick={() => setOwnRules((v) => !v)}>
-                {ownRules ? 'お店のきまりに戻す' : <><Pencil aria-hidden="true" />このメニューだけ変える</>}
+                {ownRules ? 'お店のきまりに戻す' : <><Pencil aria-hidden="true" />このメニューだけ変更する</>}
               </Button>
             </div>
           </Card>

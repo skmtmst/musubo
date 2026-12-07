@@ -10,6 +10,7 @@ import { automationRevisionToken,createAutomationDraftFromDefinition,updateAutom
 import { parseBroadcastMessageParts,buildMessages } from '../features/broadcasts/broadcast-message-set/index.js';
 import { validateTemplateMessage } from './template-message-validation.js';
 import { readRestaurantFollowupRows } from './restaurant-followup-rows.js';
+import { readFollowupDateFields } from './restaurant-followup-date-field.js';
 
 type Timing=RestaurantFollowupTiming;
 export type FollowupDraftInput=RestaurantFollowupEngineDraftInput;
@@ -28,7 +29,7 @@ function validateTiming(trigger:RestaurantFollowupTrigger,timing:Timing){
  }else if(timing.mode==='countdown'&&timing.offsetMinutes===0)return;
  else if((timing.mode==='next_day'&&['post_visit','review_request'].includes(trigger)||timing.mode==='countdown')&&parseAutomationWait(timing.mode==='countdown'?{durationMinutes:timing.offsetMinutes}:timing))return;
  const reason=reminder
-  ?trigger==='anniversary_before'?'記念日の1〜365日前の日数と、00:00〜23:59の時刻を指定してください。'
+  ?trigger==='anniversary_before'?'誕生日の1〜365日前の日数と、00:00〜23:59の時刻を指定してください。'
    :timing.mode!=='time'&&timing.mode!=='countdown'?'この送り方は日時か、予約の前の時間で指定してください。'
    :timing.mode==='countdown'?'予約前の時間は1分〜365日で指定してください。'
    :'送る日は予約の365日前〜当日、時刻は00:00〜23:59で指定してください。'
@@ -105,9 +106,11 @@ async function saveEngineDraft(db:D1Database,storeId:string,trigger:RestaurantFo
    if(target?.reminder_id&&input.expectedContentRevision!==(current?`${current.id}:${current.updated_at}`:null))throw conflict();
    if(target?.reminder_id)before.push(db.prepare(`SELECT json(CASE WHEN EXISTS(SELECT 1 FROM reminders WHERE id=? AND current_published_version_id IS ? AND current_draft_version_id IS ?) THEN '{}' ELSE 'FOLLOWUP_VERSION_CONFLICT' END)`).bind(target.reminder_id,published?.id??null,existing?.id??null));
    const timing=input.timing as Exclude<Timing,{mode:'next_day'}>;
-   const field=trigger==='anniversary_before'?await db.prepare("SELECT field_id FROM friend_fixed_fields WHERE fixed_key='anniversary'").first<{field_id:string}>():null;
+   // 誕生日前のご案内は「生年月日」の欄で作る。記念日の欄のまま保存されている内容も読めて、保存し直すと生年月日に置き換わる。
+   const dateFields=trigger==='anniversary_before'?await readFollowupDateFields(db):null;
+   const field=dateFields?.current?{field_id:dateFields.current}:null;
    if(trigger==='anniversary_before'&&!field)throw invalid();
-   if(current&&!reminderFollowupEditorContent(current,trigger,field?.field_id))throw new FollowupDraftError('invalid_followup','この内容は詳しい設定で変更してください');
+   if(current&&!reminderFollowupEditorContent(current,trigger,dateFields?.accepted))throw new FollowupDraftError('invalid_followup','この内容は詳しい設定で変更してください');
    const settings:ReminderDraftSettings={name,lineAccountId:account,triggerType:field?'friend_field':'manual',triggerFieldId:field?.field_id??null,repeatYearly:!!field,leapYearPolicy:'feb28',deliveryMode:timing.mode,
     stopConditions:{bookingCancelled:true,friendBlocked:true,supportMarkCompleted:false,daysAfterTarget:0},
     steps:[{stableStepId:current?parseReminderVersionSettings(current).steps[0]?.stableStepId??crypto.randomUUID():crypto.randomUUID(),offsetMinutes:timing.mode==='countdown'?timing.offsetMinutes:0,offsetDays:timing.mode==='time'?timing.offsetDays:null,sendAtTime:timing.mode==='time'?timing.sendAtTime:null,messageType:parts[0].messageType,messageContent:parts[0].messageContent,messageParts:parts.map(part=>({messageType:part.messageType,messageContent:part.messageContent}))}]};

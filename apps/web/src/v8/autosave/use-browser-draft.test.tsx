@@ -82,7 +82,7 @@ describe('ブラウザ下書き', () => {
     expect(api?.pendingAgo).toBeNull()
   })
 
-  it('戻すか決める前は上書きしない（前の入力を消さない）', async () => {
+  it('復元するか決めるまでは上書きせず既存の書きかけを守る', async () => {
     await render({ value: '前の入力', baseline: '' })
     await advance(2100)
     await remount({ value: '', baseline: '' })

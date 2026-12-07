@@ -3,11 +3,12 @@
 import { tokenExpiryBadge, tokenExpirySummary } from '@/lib/line-account-state'
 
 import { KpiValueMotionProvider } from '@/components/shared/kpi-value-motion'
+import { RegistrationWelcome } from './first-run-welcome'
 import { jstDate } from '@/lib/jst-datetime'
 import { DataTable, Tr, Th, Td, PersonCell, TableHeadRow } from '@/components/shared/table';
 import { useListUrlValue } from '@/components/shared/list-url-state';
 import Link from 'next/link';
-import { Folder as FolderIcon, Inbox, LayoutGrid, List, LogIn, Pencil, Plus, RotateCcw, Settings, MessageCircle } from 'lucide-react';
+import { Folder as FolderIcon, FolderOpen, Inbox, LayoutGrid, List, LogIn, Pencil, Plus, RotateCcw, Settings, MessageCircle } from 'lucide-react';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
@@ -34,20 +35,22 @@ import SearchField from '@/components/shared/search-field';
 import SegmentedControl from '@/components/shared/segmented';
 import Select from '@/components/shared/select';
 import FolderEditorDialog from '@/components/shared/folder-editor-dialog';
-import { describeApiFailure, classifyApiFailure, loadFailureNotice } from '@/components/shared/api-error-message';
+import { classifyApiFailure } from '@/components/shared/api-error-message';
+import { describeApiFailureForRole, loadFailureNoticeForRole } from '@/components/shared/role-forbidden-message';
 import { usePageTitle } from '@/components/shell/page-chrome';
 import AccountEditModal from '@/components/accounts/account-edit-modal';
 import PlatformNotices from '@/components/hq/platform-notices';
 import { accountIconUrl } from '@/components/hq/account-list';
 import { api, ApiError, bookingApi, fetchApi } from '@/lib/api';
 import { FOLDER_SELECT_COLORS, type Folder } from '@line-crm/shared';
-import { resolveStoreReturnPath } from '@/lib/hq-navigation';
+import { resolveStoreReturnPath } from '@/lib/hq-navigation'
+import { resolveLineAccountEntry } from '@/lib/line-account-entry';
 import { formatNumber } from '@/lib/format';
-import { useStaffRole, canManageRole } from '@/lib/staff-role';
+import { useStaffRole, canManageRole, useTenantWideAccess } from '@/lib/staff-role';
 import { readSessionSnapshot } from '@/lib/session-snapshot';
 import { useAccount, type AccountWithStats } from '@/contexts/account-context';
 import { AccountArchiveDialogV8, AccountRestoreDialogV8, AccountSettingsDialogV8 } from './account-dialogs';
-import { connectionNoticeLine } from './connection-reasons';
+import { connectionNoticeLine } from '@/lib/line-account-connection-reasons';
 import styles from './home.module.css';
 import { DEFAULT_TAG_FOLDER_COLOR } from '@/v8/tags/public/folder-colors/index'
 import StatusBadge from '@/components/shared/status-badge';
@@ -70,9 +73,10 @@ export default function HqHomeV8() {
   usePageTitle('アカウント')
   const router = useRouter()
   const role = useStaffRole()
+  const tenantWide = useTenantWideAccess()
   /*
    * 運営が「閲覧のみ」で代理ログインしているあいだは、役割がオーナーでも変える口を出さない。
-   * サーバも書き込みを断る。決まり：閲覧のみには押せないボタンを置かず隠す（2026-10-06）。
+   * サーバも書き込みを断るため、閲覧のみには押せないボタンを置かず隠す。
    */
   const readOnlyImpersonation = readSessionSnapshot()?.impersonation?.mode === 'read'
   const canManage = !readOnlyImpersonation && (canManageRole(role))
@@ -99,7 +103,6 @@ export default function HqHomeV8() {
   // M021：捕まえた失敗を持ち、共通部品へ渡す（403 は権限の案内になる）。
   const [loadError, setLoadError] = useState<unknown>(null)
   const [reloadKey, setReloadKey] = useState(0)
-  const [attentionCounts, setAttentionCounts] = useState<Record<string, number> | null>(null)
   const [attentionTotals, setAttentionTotals] = useState<Record<string, number> | null>(null)
   const [attentionKey, setAttentionKey] = useState(0)
   const [attentionError, setAttentionError] = useState<unknown>(null)
@@ -121,6 +124,7 @@ export default function HqHomeV8() {
   const [size, setSize] = useState(20)
   const [page, setPage] = useListUrlValue('page', 1)
   const [folders, setFolders] = useState<(Folder & { itemCount?: number })[]>([])
+  const [foldersLoaded, setFoldersLoaded] = useState(false)
   /* フォルダの追加・名前と色を変える窓（同じ窓。editing があれば変える）。 */
   const [folderDialog, setFolderDialog] = useState<{ editing: Folder | null } | null>(null)
   const [folderName, setFolderName] = useState('')
@@ -151,6 +155,7 @@ export default function HqHomeV8() {
       const res = await api.lineAccountFolders.list()
       if (res.success && Array.isArray(res.data?.folders)) {
         setFolders([...res.data.folders].sort((a, b) => a.displayOrder - b.displayOrder))
+        setFoldersLoaded(true)
       }
     } catch (saveFailure) {
       saveErrors.capture(saveFailure)
@@ -169,21 +174,16 @@ export default function HqHomeV8() {
   useEffect(() => {
     let cancelled = false
     const epoch = attentionEpoch.current
-    setAttentionCounts(null)
     setAttentionTotals(null)
     setAttentionError(null)
     void import('@/lib/api/helpers/styles').then(({ hqStyleApi }) => hqStyleApi.attention(attentionKey || reloadKey ? { cache: 'reload' } : undefined)).then((result) => {
       if (cancelled || epoch !== attentionEpoch.current) return
       if (!result.success) { setAttentionError(new Error('attention failed')); return }
-      const counts: Record<string, number> = {}
       const totals: Record<string, number> = {}
       for (const item of result.data.items) {
-        const value = item.counts.connections
-        if (typeof value === 'number' && Number.isFinite(value) && value >= 0) counts[item.accountId] = value
-        const parts = [item.counts.unhandledChats, item.counts.pendingBookings, item.counts.unpaid, item.counts.connections, item.counts.stoppedDeliveries]
+        const parts = [item.counts.unhandledChats, item.counts.pendingBookings, item.counts.unpaid, item.counts.stoppedDeliveries]
         if (parts.every(part => typeof part === 'number' && Number.isFinite(part) && part >= 0)) totals[item.accountId] = parts.reduce((sum, part) => sum + part, 0)
       }
-      setAttentionCounts(counts)
       setAttentionTotals(totals)
     }).catch((error: unknown) => { if (!cancelled && epoch === attentionEpoch.current) setAttentionError(error ?? new Error('attention failed')) })
     return () => { cancelled = true }
@@ -206,7 +206,6 @@ export default function HqHomeV8() {
   const reloadAfterSave = async () => {
     setReloadFailed(false)
     attentionEpoch.current += 1
-    setAttentionCounts(null)
     setAttentionTotals(null)
     setAttentionError(null)
     setAttentionRefreshing(true)
@@ -226,7 +225,6 @@ export default function HqHomeV8() {
     connectionUpdateInFlight.current = true
     setCheckingConnections(true)
     attentionEpoch.current += 1
-    setAttentionCounts(null)
     setAttentionTotals(null)
     setAttentionError(null)
     setAttentionRefreshing(true)
@@ -250,7 +248,6 @@ export default function HqHomeV8() {
     connectionUpdateInFlight.current = true
     setCheckingConnections(true)
     attentionEpoch.current += 1
-    setAttentionCounts(null)
     setAttentionTotals(null)
     setAttentionError(null)
     setAttentionRefreshing(true)
@@ -297,27 +294,27 @@ export default function HqHomeV8() {
     }
   }
 
-  const [enteringAccountId, setEnteringAccountId] = useState<string | null>(null)
+  const enteringAccount = useRef<string | null>(null)
+  useEffect(() => () => { enteringAccount.current = null }, [])
   const login = async (accountId: string) => {
-    if (enteringAccountId) return
-    setEnteringAccountId(accountId)
+    if (enteringAccount.current) return
+    enteringAccount.current = accountId
     try {
-      // 保存済みの引き継ぎ状態を毎回確認する。未完了・確認失敗時に店舗へ入れない。
-      const response = await api.lineAccounts.followerImportState(accountId)
-      if (!response.success) throw new Error(response.error || '引き継ぎの状態を確認できませんでした')
-      if (response.data.phase === 'importing_ids' || response.data.phase === 'hydrating_profiles') {
-        router.push(`/accounts/new/handover?accountId=${encodeURIComponent(accountId)}`)
+      const entry = await resolveLineAccountEntry(accountId)
+      if (enteringAccount.current !== accountId) return
+      if ('href' in entry || entry.destination === 'unavailable') {
+        router.push('href' in entry ? entry.href : `/accounts/new?resume=${encodeURIComponent(accountId)}`)
         return
       }
     } catch (failure) {
+      if (enteringAccount.current !== accountId) return
       saveErrors.capture(failure)
       router.push(`/accounts/new/handover?accountId=${encodeURIComponent(accountId)}`)
       return
     } finally {
-      setEnteringAccountId(null)
+      enteringAccount.current = null
     }
     setSelectedAccountId(accountId)
-    // 店舗未選択ゲートから来たときは、元いた画面へ戻す（`return` はアプリ内の店舗画面パスだけ：NEXT-07）。
     const back = resolveStoreReturnPath(new URLSearchParams(window.location.search).get('return'))
     router.push(back ?? '/')
   }
@@ -330,19 +327,17 @@ export default function HqHomeV8() {
     unconfirmed: sum.unconfirmed + (statusOf(account).label === '未確認' ? 1 : 0),
   }), { friends: 0, messages: 0, warnings: 0, unconfirmed: 0 }), [currentAccounts])
 
-  const connectionUnconfirmed = attentionCounts ? currentAccounts.filter(account => {
-    const state = statusOf(account).label
-    return state !== '停止中' && (state === '未確認' || attentionCounts[account.id] === undefined)
-  }).length : 0
-  const knownConnectionTotal = attentionCounts
-    ? currentAccounts.reduce((sum, account) => sum + (attentionCounts[account.id] ?? 0), 0) : null
-  const connectionTotal = knownConnectionTotal === 0 && connectionUnconfirmed > 0 ? null : knownConnectionTotal
-  const connectionDetail = loadError || attentionError ? '読み込めませんでした'
-    : connectionUnconfirmed ? `${knownConnectionTotal ? 'ほかに' : ''}未確認 ${formatNumber(connectionUnconfirmed)} 件`
-      : connectionTotal === null ? '接続の問題を確認できません' : null
+  const connectionTotal = accountsReadable ? totals.warnings + totals.unconfirmed : null
+  const connectionDetail = loadError ? '読み込めませんでした' : null
+  const connectionBadgeText = connectionTotal ? [totals.warnings && `要確認 ${formatNumber(totals.warnings)}`, totals.unconfirmed && `未確認 ${formatNumber(totals.unconfirmed)}`].filter(Boolean).join('・') : undefined
 
   /* 所属は1つ。アーカイブを除く同じ一覧で、すべて・フォルダ・未分類を数える。 */
-  const folderOf = useCallback((account: AccountWithStats) => (account as { folderId?: string | null }).folderId ?? null, [])
+  const folderOf = useCallback((account: AccountWithStats) => {
+    const id = (account as { folderId?: string | null }).folderId ?? null
+    if (!id) return null
+    if (foldersLoaded && !folders.some((item) => item.id === id) && !(account as { folder?: Folder | null }).folder) return null
+    return id
+  }, [folders, foldersLoaded])
   const folderCounts = useMemo(() => {
     const counts = new Map<string, number>()
     for (const account of currentAccounts) {
@@ -430,7 +425,7 @@ export default function HqHomeV8() {
         setFolderNameError('同じ名前のフォルダがあります')
       } else {
         const fieldFailure = saveErrors.capture(caught)
-        if (!fieldFailure) setFolderError(describeApiFailure(caught, '保存', { scope: 'hq' }))
+        if (!fieldFailure) setFolderError(describeApiFailureForRole(caught, '保存', role, 'hq', { tenantWide }))
       }
     } finally {
       setFolderSaving(false)
@@ -475,7 +470,7 @@ export default function HqHomeV8() {
         setFolderNameError('同じ名前のフォルダがあります')
       } else {
         const fieldFailure = saveErrors.capture(caught)
-        if (!fieldFailure) setFolderError(describeApiFailure(caught, '保存', { scope: 'hq' }))
+        if (!fieldFailure) setFolderError(describeApiFailureForRole(caught, '保存', role, 'hq', { tenantWide }))
       }
     } finally {
       folderDeleteLock.current = false
@@ -571,7 +566,7 @@ export default function HqHomeV8() {
         <KpiCard title="アカウント" value={accountsReadable ? currentAccounts.length : null} loading={loading} unit="件" detail={loadError ? '読み込めませんでした' : null} />
         <KpiCard title="友だち合計" value={accountsReadable ? totals.friends : null} loading={loading} unit="人" detail={loadError ? '読み込めませんでした' : totals.friends === null ? '件数は分かりません' : null} help="アーカイブを除くアカウントの合計" />
         <KpiCard title="今月の配信" value={accountsReadable ? totals.messages : null} loading={loading} unit="通" detail={loadError ? '読み込めませんでした' : totals.messages === null ? '件数は分かりません' : null} />
-        <KpiCard title="接続に問題" value={accountsReadable ? connectionTotal : null} loading={loading} unit="件" detail={connectionDetail} valueTone={connectionTotal !== null && connectionTotal > 0 ? 'warning' : 'default'} actionPlacement="value-row" action={{ label: '対応が要るものへ', href: '/hq/attention?kind=connections' }} />
+        <KpiCard title="接続に問題" value={accountsReadable ? connectionTotal : null} loading={loading} unit="件" detail={connectionDetail} badge={connectionBadgeText} badgeTone="warning" badgeAction={() => router.push('/hq/attention?kind=connections')} valueAction={{ label: '接続に問題のあるアカウントを開く', expanded: false, onClick: () => router.push('/hq/attention?kind=connections') }} valueTone={connectionTotal !== null && connectionTotal > 0 ? 'warning' : 'default'} badgePlacement="value-row" />
       </KpiBand>
 
       {accountsReadable && accounts.length > 0 ? <ListToolbarFrame layout="stacked">
@@ -593,7 +588,7 @@ export default function HqHomeV8() {
             options={STATUS_FILTERS.map((item) => ({ value: item.value, label: item.label, count: statusCount(item.value) }))}
           />
           <ListToolbarEnd>
-          {<PermissionGatedButton allowed={canManage} type="button" variant="text" onClick={() => void refreshConnectionInfo()} disabled={checkingConnections || accounts.every(isArchived)}>全部を更新</PermissionGatedButton>}
+          {<PermissionGatedButton allowed={canManage} type="button" variant="text" busy={checkingConnections} onClick={() => refreshConnectionInfo()} disabled={checkingConnections || accounts.every(isArchived)}>全部を更新</PermissionGatedButton>}
           <SaveErrorField names={["view"]}><SegmentedControl<View>
             aria-label="表示の切り替え"
             value={view}
@@ -617,7 +612,7 @@ export default function HqHomeV8() {
   const body = loadError ? (
     <Notice
       tone="danger"
-      message={loadFailureNotice(loadError, '統括のアカウント情報', 'hq')}
+      message={loadFailureNoticeForRole(loadError, '統括のアカウント情報', role, 'hq', { tenantWide })}
       action={classifyApiFailure(loadError) === 'forbidden' ? undefined : (
         <Button type="button" onClick={() => { setLoading(true); setReloadKey((key) => key + 1) }}>もう一度読み込む</Button>
       )}
@@ -634,10 +629,10 @@ export default function HqHomeV8() {
     />
   ) : (
     <>
-      {view === 'table' && attentionError ? <Notice tone="danger" message={`対応件数：${loadFailureNotice(attentionError, '対応件数', 'hq')}`} action={classifyApiFailure(attentionError) === 'forbidden' ? undefined : <Button type="button" disabled={attentionRefreshing} onClick={() => setAttentionKey(key => key + 1)}>もう一度読み込む</Button>} /> : null}
+      {view === 'table' && attentionError ? <Notice tone="danger" message={`対応件数：${loadFailureNoticeForRole(attentionError, '対応件数', role, 'hq', { tenantWide })}`} action={classifyApiFailure(attentionError) === 'forbidden' ? undefined : <Button type="button" disabled={attentionRefreshing} onClick={() => setAttentionKey(key => key + 1)}>もう一度読み込む</Button>} /> : null}
       {connectionProgress ? <p className={styles.progress} role="status">{connectionProgress}</p> : null}
       {connectionResult ? <Notice tone={connectionResult.tone} message={connectionResult.message}
-        action={connectionResult.needsReload ? <Button type="button" onClick={() => void reloadConnections()} disabled={checkingConnections}>もう一度読み込む</Button> : undefined}
+        action={connectionResult.needsReload ? <Button type="button" busy={checkingConnections} onClick={() => reloadConnections()} disabled={checkingConnections}>もう一度読み込む</Button> : undefined}
       /> : null}
       {reloadFailed ? (
         <Notice
@@ -665,6 +660,10 @@ export default function HqHomeV8() {
             const nameCharacters = Array.from(name)
             const namePrefix = nameCharacters.slice(0, -6).join('')
             const nameSuffix = nameCharacters.slice(-6).join('')
+            const accountFolderId = folderOf(account)
+            const accountFolder = folderDotOf(account)
+            const folderPending = !accountFolder && accountFolderId !== null
+            const visibleTags = (account.tags ?? []).filter((tag, index, tags) => tag.name.trim() !== accountFolder?.name.trim() && tags.findIndex(other => other.name.trim() === tag.name.trim()) === index)
             return (
               <Card key={account.id} as="article" layout="vertical" padding="default" gap="var(--polish-space-field)" aria-label={name} actions={cardActions(account)}>
                 <div className={styles.cardHead}>
@@ -672,17 +671,25 @@ export default function HqHomeV8() {
                   <div className={styles.cardName}>
                     {/* 絵 `JKjsE`：名前の前に左の列（フォルダ）の色の丸。未分類は色の無い輪。 */}
                     <p className={styles.name} title={name}>
-                      <FolderDotName folder={folderDotOf(account)}>{nameCharacters.length > 6 ? <span className={styles.middleName} title={name}><span className="sr-only">{name}</span><span aria-hidden="true" className={styles.middleNamePrefix}>{namePrefix}</span><span aria-hidden="true" data-hq-name-suffix="">{nameSuffix}</span></span> : <span title={name}>{name}</span>}</FolderDotName>
+                      <FolderDotName folder={accountFolder}>{nameCharacters.length > 6 ? <span className={styles.middleName} title={name}><span className="sr-only">{name}</span><span aria-hidden="true" className={styles.middleNamePrefix}>{namePrefix}</span><span aria-hidden="true" data-hq-name-suffix="">{nameSuffix}</span></span> : <span title={name}>{name}</span>}</FolderDotName>
                     </p>
                     {/* B-31：名前の下は1行で省略し、全文は title。 */}
                     <TruncatedText className={styles.meta} value={accountMeta(account, nameOf((account as { parentLineAccountId?: string | null }).parentLineAccountId))} />
                   </div>
                   <StatusBadge tone={state.tone === 'ok' ? 'success' : state.tone === 'warn' ? 'caution' : 'neutral'}>{state.label}</StatusBadge>
                 </div>
-                <TagOverflow label={`${name}の分類`}>
-                  {folderDotOf(account) ? <IconLabel icon={FolderIcon} aria-label={`フォルダ：${folderDotOf(account)!.name}`}>{folderDotOf(account)!.name}</IconLabel> : null}
-                  {(account.tags ?? []).filter((tag, index, tags) => tag.name.trim() !== folderDotOf(account)?.name.trim() && tags.findIndex(other => other.name.trim() === tag.name.trim()) === index).map(tag => <TagPill key={tag.id} name={tag.name} color={tag.color} />)}
-                </TagOverflow>
+                {folderPending && visibleTags.length === 0 ? (
+                  <span className={styles.folderPlaceholder} aria-hidden="true" data-folder-placeholder="">{'\u00a0'}</span>
+                ) : (
+                  <TagOverflow label={`${name}の分類`}>
+                    {accountFolder ? (
+                      <IconLabel icon={FolderIcon} aria-label={`フォルダ：${accountFolder.name}`}>{accountFolder.name}</IconLabel>
+                    ) : !folderPending ? (
+                      <IconLabel icon={FolderOpen} aria-label="フォルダ：未分類">未分類</IconLabel>
+                    ) : null}
+                    {visibleTags.map(tag => <TagPill key={tag.id} name={tag.name} color={tag.color} />)}
+                  </TagOverflow>
+                )}
                 <dl className={styles.stats}>
                   <div className={styles.stat}>
                     <dt>友だち</dt>
@@ -696,7 +703,7 @@ export default function HqHomeV8() {
                 {(() => {
                   const notice = connectionNoticeLine(account, warned)
                   return notice ? <Notice tone="warn" compact title={notice.title || undefined} message={notice.text}
-                    action={<Button variant="text" size="inline" data-notice-inline-action type="button" lockedReason={manageLockReason} onClick={() => void refreshConnectionInfo(account)} disabled={!canManage || checkingConnections}>更新する</Button>}
+                    action={<Button variant="text" size="inline" data-notice-inline-action type="button" lockedReason={manageLockReason} busy={checkingConnections} onClick={() => refreshConnectionInfo(account)} disabled={!canManage || checkingConnections}>更新する</Button>}
                   /> : null
                 })()}
               </Card>
@@ -738,7 +745,7 @@ export default function HqHomeV8() {
                   if (!pay || pay === 'unknown') return emptyValue('unknown')
                   return <StatusBadge tone={pay === 'live' ? 'success' : pay === 'test' ? 'warning' : 'neutral'}>{pay === 'live' ? 'つながっている' : pay === 'test' ? '試験モード' : 'つなぐ前'}</StatusBadge>
                 })()}</Td>
-                <Td>{attentionTotals?.[account.id] !== undefined ? `${formatNumber(attentionTotals[account.id])} 件` : emptyValue('unknown')}</Td>
+                <Td>{attentionTotals?.[account.id] !== undefined ? `${formatNumber(attentionTotals[account.id] + (['要確認', '未確認'].includes(statusOf(account).label) ? 1 : 0))} 件` : emptyValue('unknown')}</Td>
                 <Td>{accountFriendCount(account)}</Td>
                 <Td>{typeof account.stats?.messagesThisMonth === 'number' ? formatNumber(account.stats.messagesThisMonth) : emptyValue('unknown')}</Td>
                 <Td>{tableMenu(account)}</Td>
@@ -760,6 +767,7 @@ export default function HqHomeV8() {
 
   return (
     <KpiValueMotionProvider scope={`hq-accounts:${jstDate().slice(0, 7)}`}>
+    <RegistrationWelcome />
     <SaveErrorScope errors={saveErrors}><ListPage
       tableInset={view === 'table'}
       boardId="JKjsE"

@@ -39,7 +39,7 @@
 .colState { width: var(--tpl-am-col-state); flex-shrink: 0; }
 .colOps { width: var(--tpl-icon-btn-row-hit); flex-shrink: 0; }
 
-/* 短い名前は途中で折らず、全文は title で確かめる。 */
+/* 短い名称は途中で折り返さず、全文は title で確認する。 */
 .name {
   display: block;
   overflow: hidden;
@@ -72,7 +72,7 @@
   white-space: nowrap;
 }
 
-/* この30日（右寄せ）。2行目は小さく。 */
+/* 過去30日（右寄せ）。2行目は小さく。 */
 .numMain {
   display: block;
   color: var(--color-ink);

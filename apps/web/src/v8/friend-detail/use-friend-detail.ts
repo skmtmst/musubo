@@ -1,12 +1,13 @@
 'use client'
 
 /*
- * 友だち詳細のデータの読み書き。今の画面（app/friends/detail/page.tsx）と
- * 同じ口・同じ順番・同じ失敗の扱いを写した（src/v8 からは @/app を読めない）。
+ * 友だち詳細データの読み書きフック。
+ * 旧画面（app/friends/detail/page.tsx）と API・処理の順番・失敗時の扱いを揃えている
+ * （src/v8 からは @/app を import できないため独立実装。変えるときは両方を同じに変える）。
  *
- * - 本体・情報欄・分類・マイル・リッチメニュー・次の予定は別々に読む（NEXT-11）
- * - 履歴は概要・履歴タブ、回答は回答フォームタブを開いたときだけ読む（PERF-13）
- * - 友だち・アカウントを切り替えたあとに届いた遅い返事は捨てる（#496-20・#964）
+ * - 本体・情報欄・分類・マイル・リッチメニュー・次の予定は個別に取得する
+ * - 履歴は概要・履歴タブ、回答は回答フォームタブを開いたときだけ取得する
+ * - 友だち・アカウントを切り替えたあとに届いた古い応答は破棄する
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ApiResponse, FriendField, Folder } from '@line-crm/shared'
@@ -38,6 +39,7 @@ export function useFriendDetail(friendId: string, selectedAccountId: string | nu
   const [error, setError] = useState('')
   const [friendMissing, setFriendMissing] = useState(false)
   const [loadForbidden, setLoadForbidden] = useState(false)
+  const [loadForbiddenError, setLoadForbiddenError] = useState<unknown>(null)
 
   const [upcoming, setUpcoming] = useState<FriendUpcoming | null>(null)
   const [upcomingStatus, setUpcomingStatus] = useState<PanelStatus>('idle')
@@ -112,6 +114,7 @@ export function useFriendDetail(friendId: string, selectedAccountId: string | nu
     setError('')
     setFriendMissing(false)
     setLoadForbidden(false)
+    setLoadForbiddenError(null)
     try {
       // PERF-13: 回答本文は初期応答に載せない。総数だけ返る。
       const res = await api.friends.get(friendId, { includeSubmissions: false })
@@ -125,6 +128,7 @@ export function useFriendDetail(friendId: string, selectedAccountId: string | nu
         setFriendMissing(true)
       } else if (loadFailureKind(err) === 'forbidden') {
         setLoadForbidden(true)
+        setLoadForbiddenError(err)
       } else {
         setError('読み込みに失敗しました。もう一度読み込んでください。')
       }
@@ -240,7 +244,7 @@ export function useFriendDetail(friendId: string, selectedAccountId: string | nu
     try {
       const res = await api.friends.richMenu(friendId)
       if (req !== richMenuReqRef.current || isStale(generation, requestedAccountId)) return
-      // 失敗と「未設定」は出し分ける（#496-13）。
+      // 取得失敗と「未設定」を区別して表示する。
       if (res.success) {
         setRichMenu(res.data)
         setRichMenuStatus('ready')
@@ -271,6 +275,7 @@ export function useFriendDetail(friendId: string, selectedAccountId: string | nu
       )
       if (req !== historyReqRef.current || isStale(generation, requestedAccountId)) return
       if (res.success) {
+        if (!Array.isArray(res.data?.items) || res.data.items.some(item => !item || typeof item.id !== 'string' || typeof item.type !== 'string' || typeof item.occurredAt !== 'string' || typeof item.summary !== 'string')) throw new Error('invalid history')
         setHistoryItems((prev) => {
           if (!cursor) return res.data.items
           // IDEA-03「重複なし」: 同じ元の行は足さない。
@@ -307,6 +312,7 @@ export function useFriendDetail(friendId: string, selectedAccountId: string | nu
       const res = await api.friends.formSubmissions(friendId, { cursor: cursor ?? null, limit: 10 })
       if (req !== submissionsReqRef.current || isStale(generation, requestedAccountId)) return
       if (res.success) {
+        if (!Array.isArray(res.data?.items) || res.data.items.some(item => !item || typeof item.id !== 'string' || typeof item.formName !== 'string' || typeof item.createdAt !== 'string' || (item.fields != null && !Array.isArray(item.fields)) || (item.data != null && (typeof item.data !== 'object' || Array.isArray(item.data))))) throw new Error('invalid submissions')
         setSubmissions((prev) => {
           if (!cursor) return res.data.items
           const seen = new Set(prev.map((item) => item.id))
@@ -378,6 +384,7 @@ export function useFriendDetail(friendId: string, selectedAccountId: string | nu
     setRenderedScope(scopeRef.current)
     setFriendMissing(false)
     setLoadForbidden(false)
+    setLoadForbiddenError(null)
     setFriend(null)
     setError('')
     setLoading(!!friendId)
@@ -435,7 +442,7 @@ export function useFriendDetail(friendId: string, selectedAccountId: string | nu
   }, [tab, submissionsStatus, loadSubmissions])
 
   return {
-    friend, loading, error, setError, friendMissing, loadForbidden, loadFriend,
+    friend, loading, error, setError, friendMissing, loadForbidden, loadForbiddenError, loadFriend,
     upcoming, upcomingStatus, loadUpcoming,
     fields, hiddenPersonalCount, values, setValues, fieldsStatus, loadFields,
     fieldFolders, fieldFoldersStatus,

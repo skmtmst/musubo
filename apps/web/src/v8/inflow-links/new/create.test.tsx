@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /*
- * V8 流入リンクを作る（src/v8/inflow-links/new/create.tsx）の動きの試験。BEHAVIOR.md の主な動きを守る。
+ * V8 友だち追加URLを作る（src/v8/inflow-links/new/create.tsx）の動きの試験。BEHAVIOR.md の主な動きを守る。
  * ?name=・?ref= で入れて開ける・発行が 409 で返ると競合の帯・「違いを比べる」は違う項目だけの窓・
  * 「最新を取り込んで直す」で保存されている値を入力へ写す・発行の送る形。
  */
@@ -104,7 +104,7 @@ afterEach(() => {
   delete document.documentElement.dataset.theme
 })
 
-describe('V8 流入リンクを作る', () => {
+describe('V8 友だち追加URLを作る', () => {
   it('新しいフォルダは選ぶ窓で名前を決め、リンクを発行する時だけ同じ口へ保存する', async () => {
     query.value = 'name=店頭POP&ref=shop-pop'
     await mount()
@@ -113,7 +113,7 @@ describe('V8 流入リンクを作る', () => {
     fireEvent.click(screen.getByRole('button', { name: /新しいフォルダを作る/ }))
     await flush()
     fireEvent.change(screen.getByRole('textbox', { name: '新しいフォルダの名前' }), { target: { value: '店頭' } })
-    fireEvent.click(screen.getByRole('button', { name: /作って選ぶ/ }))
+    fireEvent.click(screen.getByRole('button', { name: /作って選択する/ }))
     await flush()
     expect(posted).toHaveLength(0)
     fireEvent.click(screen.getByRole('button', { name: /発行して URL を受け取る/ }))
@@ -125,7 +125,7 @@ describe('V8 流入リンクを作る', () => {
   it('題の説明を開閉しても、入力を保ち発行しない', async () => {
     await mount()
     fireEvent.change(screen.getByLabelText('名前'), { target: { value: '説明を読んでいる途中の入口' } })
-    const help = screen.getByRole('button', { name: '流入リンクを作るの説明' })
+    const help = screen.getByRole('button', { name: '友だち追加URLを作るの説明' })
     await act(async () => { help.click() })
     expect(document.getElementById(help.getAttribute('aria-describedby')!)?.textContent).toContain('友だち追加の入口')
     await act(async () => { help.click() })
@@ -204,14 +204,14 @@ describe('V8 流入リンクを作る', () => {
     await flush()
     expect(posted).toHaveLength(0)
     expect(screen.getByText('渡すクーポンを選んでください')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'クーポンを選ぶ' }))
+    fireEvent.click(screen.getByRole('button', { name: 'クーポンを選択する' }))
     await flush()
     const dialog = screen.getByRole('dialog', { name: 'クーポンを選ぶ' })
     expect(dialog.textContent).not.toContain('未公開のクーポン')
     expect(dialog.textContent).not.toContain('別のお店')
     fireEvent.click(within(dialog).getByText('店頭10%オフ'))
     await flush()
-    fireEvent.click(within(dialog).getByRole('button', { name: '選ぶ', exact: true }))
+    fireEvent.click(within(dialog).getByRole('button', { name: '選択する', exact: true }))
     await flush()
     await flush()
     fireEvent.click(screen.getByRole('radio', { name: 'すでに友だちの人にも' }))

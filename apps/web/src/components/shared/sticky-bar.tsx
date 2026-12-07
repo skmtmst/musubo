@@ -25,6 +25,7 @@ export { default as StickyBarAction } from './sticky-bar-action'
  */
 export default function StickyBar({
   destructive,
+  leadAction,
   status,
   info,
   actions,
@@ -38,6 +39,7 @@ export default function StickyBar({
    * 無ければ左端は空く（中央の位置は変わらない）。
    */
   destructive?: ReactNode
+  leadAction?: ReactNode
   /**
    * いまの状態。「下書き・最終保存 10:24」など。
    * 設計の2画面には無いので、**無い画面を作ってよい。**
@@ -76,12 +78,10 @@ export default function StickyBar({
 }) {
   const separated = separateStickyInputReasons(presentation ? actions : normalizeStickySaveActions(actions))
   const sharedActions = separated.actions
-  const inputReasons = separated.reasons.length ? <div className={styles.inputReasons} role="status">{separated.reasons.join(' ')}</div> : null
   if (presentation) return (
     <div data-shared-part="sticky-bar" className={[styles.inlineBar, className].filter(Boolean).join(' ')} data-presentation={presentation}>
       {status}
       {sharedActions}
-      {inputReasons}
     </div>
   )
   if (split) return (
@@ -91,7 +91,6 @@ export default function StickyBar({
       <div className={styles.splitTrailing}>
         {info ? <div className={styles.info}>{info}</div> : null}
         <div className={styles.actions} data-sticky-actions>{sharedActions}</div>
-        {inputReasons}
       </div>
     </div>
   )
@@ -111,12 +110,12 @@ export default function StickyBar({
       <div className={styles.lead} data-sticky-lead>
         {normalizeStickyDestructiveActions(destructive)}
         {status ? <p className={styles.status} title={typeof status === 'string' ? status : undefined}>{status}</p> : null}
+        {leadAction}
         {info ? <div className={styles.info}>{info}</div> : null}
       </div>
       <div className={styles.actions} data-sticky-actions>{sharedActions}</div>
       {/* 左の補足の有無によらず、真ん中の操作のために右側も同じ幅を持つ。 */}
       <div aria-hidden="true" />
-      {inputReasons}
     </div>
   )
 }

@@ -40,7 +40,7 @@ export function inputError<T extends Record<string, unknown>>(
 }
 
 /** パーサー例外が各ルートの500に飲み込まれる前に、壊れたJSONを400にする。 */
-export function inputJsonBoundary(shape: InputShape = {}, options: { maxBytes?: number; tooLarge?: { error: string; code?: string } } = {}): MiddlewareHandler {
+export function inputJsonBoundary(shape: InputShape = {}, options: { maxBytes?: number; tooLarge?: { error: string; code?: string }; allowEmpty?: boolean } = {}): MiddlewareHandler {
   return async (c, next) => {
     if (['POST', 'PUT', 'PATCH'].includes(c.req.method)
       && (c.req.raw.body !== null || options.maxBytes !== undefined)
@@ -56,7 +56,8 @@ export function inputJsonBoundary(shape: InputShape = {}, options: { maxBytes?: 
           c.req.raw = new Request(c.req.raw, { body: text || '{}' });
           body = text === '' ? {} : JSON.parse(text);
         } else {
-          body = await c.req.raw.clone().json();
+          const text = await c.req.raw.clone().text();
+          body = options.allowEmpty && text === '' ? {} : JSON.parse(text);
         }
         if (!body || typeof body !== 'object' || Array.isArray(body)) {
           return inputError(c, { success: false, error: '入力内容はJSONのオブジェクトで指定してください' }, 400);
@@ -194,12 +195,18 @@ export function inputErrorMessage(code: string, fallback = '入力内容を確�
   return Object.hasOwn(messages, code) ? messages[code]! : fallback;
 }
 
+export function folderNameConflict(c: Context, code = 'FOLDER_NAME_CONFLICT') {
+  const message = '同じ名前のフォルダがあります';
+  return c.json({ success: false, code, error: message, fields: { name: message } }, 409);
+}
+
 /** フォルダの口で使うJSONの鍵を、DB側の共通エラーへ対応させる。 */
 export function folderInputError(
   c: Context,
   failure: { code: string; status: ContentfulStatusCode },
   versionKeys: readonly [string, string] = ['expectedRevision', 'withExpectedRevision'],
 ) {
+  if (failure.code === 'FOLDER_NAME_CONFLICT') return folderNameConflict(c);
   const keys: Record<string, string[]> = {
     INVALID_INPUT: [], INVALID_FOLDER_KIND: ['kind'], INVALID_FOLDER_NAME: ['name'],
     INVALID_FOLDER_COLOR: ['color'], INVALID_REVISION: [versionKeys[0]], INVALID_FOLDER: ['folderId'],

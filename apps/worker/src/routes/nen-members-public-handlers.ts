@@ -1,3 +1,10 @@
+import { photoSafetyAllowed, photoSafetySql } from '../services/photo-safety-state.js';
+import {
+  PHOTO_SUBMISSION_PAUSED_MESSAGE,
+  pausedPhotoPublicationResponse,
+  pausedPhotoSubmissionResponse,
+  photoPublicPipelineEnabled,
+} from '../lib/photo-public-pipeline.js';
 import { jstDate as japanDate, jstDateOffset as japanDateOffset } from '@line-crm/shared';
 import { tracedFetch as fetch, logger } from '@line-crm/shared/server';
 import { sqlIdSet } from '@line-crm/db/id-queries';
@@ -24,7 +31,7 @@ export const get__api_liff_nen_member_1 = async (c: Context<Env, "/api/liff/nen/
   const [pets, snapshot, photos, photoStats, consultations] = await Promise.all([
     c.env.DB.prepare(`SELECT * FROM nen_pet_profiles WHERE archived_at IS NULL AND friend_id = ? ORDER BY created_at`).bind(friend.id).all<Record<string, unknown>>(),
     c.env.DB.prepare(`SELECT * FROM nen_ec_member_snapshots WHERE friend_id = ?`).bind(friend.id).first<Record<string, unknown>>(),
-    c.env.DB.prepare(`SELECT ps.id, ps.pet_id, CASE WHEN EXISTS(SELECT 1 FROM media_file_scans scan WHERE scan.subject_kind='photo' AND scan.subject_id=ps.id AND scan.line_account_id=ps.line_account_id AND scan.status='clean') THEN ps.image_url ELSE NULL END AS image_url, ps.caption, ps.status, ps.awarded_points,
+    c.env.DB.prepare(`SELECT ps.id, ps.pet_id, CASE WHEN ${photoSafetySql('ps')} THEN ps.image_url ELSE NULL END AS image_url, ps.caption, ps.status, ps.awarded_points,
       ps.publication_consent_at, ps.publication_withdrawn_at, ps.public_pet_name,
       ps.created_at, p.name pet_name,
       COALESCE((SELECT pub.status FROM nen_photo_publications pub WHERE pub.photo_id=ps.id AND pub.line_account_id=ps.line_account_id),'unpublished') AS publication_status,
@@ -44,6 +51,7 @@ export const get__api_liff_nen_member_1 = async (c: Context<Env, "/api/liff/nen/
   const membership = await buildMembership(c.env.DB, friend.line_account_id, snapshot);
   const catalog = await accountFeedingProducts(c, friend);
   const feedingProducts = catalog.products;
+  const photoEnabled = photoPublicPipelineEnabled(c.env);
   return c.json({ success: true, data: {
     owner: { displayName: friend.display_name, customerId: snapshot?.customer_id || null },
     membership,
@@ -59,11 +67,11 @@ export const get__api_liff_nen_member_1 = async (c: Context<Env, "/api/liff/nen/
       points: snapshot.point_balance, rank: membership.rankName, syncedAt: snapshot.synced_at,
     } : { orders: [], subscription: null, purchaseCount: 0, purchaseAmount: 0, points: 0, rank: '未設定', syncedAt: null },
     photos: photos.results.map((r) => ({
-      id: r.id, petId: r.pet_id, petName: r.pet_name, imageUrl: r.image_url,
+      id: r.id, petId: r.pet_id, petName: r.pet_name, imageUrl: photoEnabled ? r.image_url : null,
       caption: r.caption, status: r.status, awardedPoints: r.awarded_points,
       publicationConsent: Boolean(r.publication_consent_at) && !r.publication_withdrawn_at,
       publicationStatus: String(r.publication_status ?? 'unpublished'),
-      sitePublished: r.site_published === 1,
+      sitePublished: photoEnabled && r.site_published === 1,
       publicPetName: r.public_pet_name === 1,
       createdAt: r.created_at,
     })),
@@ -73,6 +81,8 @@ export const get__api_liff_nen_member_1 = async (c: Context<Env, "/api/liff/nen/
       adoptedCount: Number(photoStats?.adopted_count || 0),
       earnedPoints: Number(photoStats?.earned_points || 0),
     },
+    photoSubmissionPaused: !photoEnabled,
+    photoSubmissionPauseMessage: photoEnabled ? null : PHOTO_SUBMISSION_PAUSED_MESSAGE,
     consultations: consultations.results,
   } });
 };
@@ -101,12 +111,22 @@ export const get__api_public_nen_adopted_photos_2 = async (c: Context<Env, "/api
     lineAccountId = resolvedLineAccountId;
   }
 
+  const origin = c.req.header('Origin') || '';
+  const allowed = new Set(['https://stg.nen-petfood.com', 'https://nen-petfood.com', 'https://www.nen-petfood.com']);
+  if (allowed.has(origin)) c.header('Access-Control-Allow-Origin', origin);
+  c.header('Vary', 'Origin');
+  if (!photoPublicPipelineEnabled(c.env)) {
+    c.header('Cache-Control', 'no-store');
+    return c.json({ success: true, data: [] });
+  }
+
   const rows = await c.env.DB.prepare(`SELECT ps.id, ps.public_image_url AS image_url, ps.caption, ps.reviewed_at,
       CASE WHEN ps.public_pet_name = 1 THEN p.name ELSE NULL END pet_name
     FROM nen_photo_submissions ps
     JOIN nen_pet_profiles p ON p.id = ps.pet_id
     JOIN friends f ON f.id = ps.friend_id
     WHERE ps.status = 'adopted'
+      AND ${photoSafetySql('ps')}
       AND ps.line_account_id = ? AND f.line_account_id = ?
       AND ps.publication_consent_at IS NOT NULL
       AND ps.publication_withdrawn_at IS NULL
@@ -127,10 +147,6 @@ export const get__api_public_nen_adopted_photos_2 = async (c: Context<Env, "/api
       )
     ORDER BY (SELECT sort_order FROM nen_photo_publications WHERE photo_id=ps.id), ps.reviewed_at DESC, ps.created_at DESC LIMIT 24`)
     .bind(lineAccountId, lineAccountId).all<Record<string, unknown>>();
-  const origin = c.req.header('Origin') || '';
-  const allowed = new Set(['https://stg.nen-petfood.com', 'https://nen-petfood.com', 'https://www.nen-petfood.com']);
-  if (allowed.has(origin)) c.header('Access-Control-Allow-Origin', origin);
-  c.header('Vary', 'Origin');
   c.header('Cache-Control', 'public, max-age=60, s-maxage=300');
   return c.json({ success: true, data: rows.results.map((row) => ({
     id: row.id, imageUrl: row.image_url, caption: row.caption, petName: row.pet_name,
@@ -170,7 +186,7 @@ export const post__api_liff_nen_pets_4 = async (c: Context<Env, "/api/liff/nen/p
   if (!friend) return c.json({ success: false, error: 'Unauthorized' }, 401);
   const body = await c.req.json<Record<string, unknown>>().catch(() => null);
   const name = typeof body?.name === 'string' ? body.name.trim() : '';
-  // DEEP-24: 「その他」も登録できる。犬・猫専用の目安計算は feedingGuide が
+  // 「その他」も登録できる。犬・猫専用の目安計算は feedingGuide が
   // 対象外として null を返し、犬の係数で作った数値を保存しない。
   const animalType = body?.animalType === 'cat' || body?.animalType === 'dog' || body?.animalType === 'other' ? body.animalType : '';
   const breed = typeof body?.breed === 'string' ? body.breed.trim().slice(0, 80) : '';
@@ -208,7 +224,7 @@ export const post__api_liff_nen_pets_4 = async (c: Context<Env, "/api/liff/nen/p
     gender,
     birthday, breed, weightKg, JSON.stringify(concerns), guide?.daily ?? null, guide?.min ?? null, guide?.max ?? null,
     guide?.venison ?? null, guide?.cycleDays ?? null, photoKey, imageUrl, now, now,
-    // 登録時に体重を入れているので、測った日＝登録日として記録する（監査 R57）。
+    // 登録時に体重を入れているので、測った日＝登録日として記録する。
     now,
     feeding.neutered === undefined || feeding.neutered === null ? null : feeding.neutered ? 1 : 0,
     feeding.activityLevel ?? 'normal',
@@ -261,7 +277,7 @@ export const put__api_liff_nen_pets_id_5 = async (c: Context<Env, "/api/liff/nen
     const weightKg = Number(body.weightKg);
     if (!Number.isFinite(weightKg) || weightKg < 0.2 || weightKg > 150) return inputError(c, { success: false, error: '体重は 0.2〜150kg で入力してください' }, 400, ["weightKg"]);
     sets.push('weight_kg = ?'); values.push(Math.round(weightKg * 10) / 10);
-    // 監査 R57: 体重が変わったときだけ「体重の更新」を動かす。同じ値の再送や
+    // 体重が変わったときだけ「体重の更新」を動かす。同じ値の再送や
     // 名前だけの編集では日付を維持する。
     const rounded = Math.round(weightKg * 10) / 10;
     if (rounded !== Number(current.weight_kg)) {
@@ -368,7 +384,7 @@ export const post__api_liff_nen_health_logs_7 = async (c: Context<Env, "/api/lif
        appetite=excluded.appetite, skin_status=excluded.skin_status, tear_stain_status=excluded.tear_stain_status, note=excluded.note`,
   ).bind(id, body!.petId, friend.id, loggedOn, weightKg, heartRateBpm, respiratoryRateBpm, stool, appetite, skin, tear, String(body?.note || '').slice(0, 500), jstNow()).run();
 
-  // 監査 R59: 日記につけた体重が「今日の目安」に反映されない穴を塞ぐ。
+  // 日記につけた体重を「今日の目安」に反映する。
   // この記録が体重を持つ記録の中でいちばん新しい日付なら、プロフィールの体重を
   // その値に揃えて給餌目安も計算し直す（過去日の記録で今の体重を戻さない）。
   if (weightKg != null) {
@@ -383,7 +399,7 @@ export const post__api_liff_nen_health_logs_7 = async (c: Context<Env, "/api/lif
         accountFeedingProducts(c, friend),
       ]);
       const now = jstNow();
-      // 監査 R57: 「体重の更新」には同期した瞬間ではなく日記の記録日（測った日）を入れる。
+      // 「体重の更新」には同期した瞬間ではなく日記の記録日（測った日）を入れる。
       await c.env.DB.prepare(`UPDATE nen_pet_profiles SET weight_kg = ?, weight_updated_at = ?, updated_at = ? WHERE id = ?`).bind(weightKg, loggedOn, now, body!.petId).run();
       if (current) {
         const plan = planForPetRow({
@@ -449,6 +465,7 @@ export const get__api_liff_nen_health_logs_summary_9 = async (c: Context<Env, "/
 export const post__api_liff_nen_photos_10 = async (c: Context<Env, "/api/liff/nen/photos">) => {
   const friend = await currentFriend(c);
   if (!friend) return c.json({ success: false, error: 'Unauthorized' }, 401);
+  if (!photoPublicPipelineEnabled(c.env)) return pausedPhotoSubmissionResponse(c);
   const body = await c.req.json<{ petId?: string; data?: string; mimeType?: string; caption?: string }>().catch(() => null);
   const pet = await c.env.DB.prepare(`SELECT id FROM nen_pet_profiles WHERE archived_at IS NULL AND id = ? AND friend_id = ?`).bind(body?.petId || '', friend.id).first();
   if (!pet || !body?.data || !body.mimeType || !IMAGE_TYPES[body.mimeType]) return inputError(c, { success: false, error: '画像またはペットを確認してください' }, 400, ["petId","data","mimeType"]);
@@ -551,6 +568,9 @@ export const put__api_liff_nen_photos_id_publication_consent_11 = async (c: Cont
   if (typeof body?.consent !== 'boolean' || (body.consent && !consentVersion)) {
     return inputError(c, { success: false, error: '公開同意の内容を確認してください' }, 400, ["consent","consentVersion"]);
   }
+  if (body.consent && !photoPublicPipelineEnabled(c.env)) {
+    return pausedPhotoPublicationResponse(c);
+  }
   const photo = await c.env.DB.prepare(
     `SELECT id, status FROM nen_photo_submissions WHERE id = ? AND friend_id = ? AND line_account_id = ?`,
   ).bind(c.req.param('id'), friend.id, friend.line_account_id).first<{ id: string; status: string }>();
@@ -558,7 +578,8 @@ export const put__api_liff_nen_photos_id_publication_consent_11 = async (c: Cont
   const now = jstNow();
   if (body.consent) {
     if (photo.status === 'adopted') {
-      await ensureConsentedPhotoSitePublication(c.env.DB, {
+      if (!await photoSafetyAllowed(c.env.DB, photo.id, String(friend.line_account_id))) return c.json({success:false,code:'PHOTO_SCAN_PENDING',error:'写真の安全性を確認中です'},409);
+      const published = await ensureConsentedPhotoSitePublication(c.env.DB, {
         photoId: photo.id,
         friendId: friend.id,
         lineAccountId: String(friend.line_account_id),
@@ -567,6 +588,7 @@ export const put__api_liff_nen_photos_id_publication_consent_11 = async (c: Cont
         siteUrl: c.env.NEN_EC_BASE_URL || 'https://nen-petfood.com',
         now,
       });
+      if (!published) return c.json({success:false,code:'PHOTO_SCAN_PENDING',error:'写真の安全性を確認中です'},409);
     } else {
       await c.env.DB.prepare(
         `UPDATE nen_photo_submissions

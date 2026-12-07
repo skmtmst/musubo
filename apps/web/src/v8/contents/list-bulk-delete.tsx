@@ -36,13 +36,14 @@ export async function deleteMediaSelection({ items, latestAccountRef, load, load
       if (!isCurrent()) return
       const name = [...items, ...selectionItems].find((m) => m.id === id)?.filename ?? id
       try {
-        await api.media.delete(id, accountAtRequest)
+        const result = await api.media.delete(id, accountAtRequest)
+        if (!result.success) throw new Error('delete_failed')
       } catch (saveFailure) {
         if (!isCurrent()) return
         saveErrors.capture(saveFailure)
         /*
-          409（読み直したら使われ始めていた）も通信失敗も、ここでは
-          名前だけ残して次へ進む。件ごとに文を出すと最後の1件しか残らない。
+          409（再取得時に使用中となっていた場合）も通信失敗も、ここでは
+          名前だけ控えて次へ進む。件ごとに文を出すと最後の1件しか残らないため。
         */
         failedNames.push(name)
         setBulkProgress({ done: deleted + failedNames.length, total: ids.length })
@@ -67,8 +68,8 @@ export async function deleteMediaSelection({ items, latestAccountRef, load, load
     setBulkConfirm(null)
     setBulkBusy(false)
     setBulkProgress(null)
-    if (result.tone === 'success') notifyToast(result.message)
-    else setError(result.message)
     void load()
     void loadKpis()
+    if (result.tone === 'success') notifyToast(result.message)
+    else setError(result.message)
   }

@@ -100,7 +100,8 @@ describe('D015 リマインダ編集の取得失敗（実描画）', () => {
     render(<ReminderEditV8 stage="messages" reminderId="r-1" />)
     const alert = (await screen.findByText(/リマインダを見る権限がありません|混み合っています/)).closest('[data-list-state="error"]') as HTMLElement
     expect(within(alert).getByText('リマインダを見る権限がありません')).not.toBeNull()
-    expect(within(alert).getByText(/オーナーか管理者に頼んでください/)).not.toBeNull()
+    expect(within(alert).getByText(/権限や対象範囲を確認してください/)).not.toBeNull()
+    expect(within(alert).queryByText(/オーナーか管理者に頼んでください/)).toBeNull()
     // 権限の案内を保ち、権限変更後に読み直せる。保存の口はない。
     expect(within(alert).queryByRole('button')).toBeTruthy()
     expect(screen.queryByText('リマインダを読み込めませんでした')).toBeNull()

@@ -138,6 +138,12 @@
       ]
     }
   ],
+  "photo_safety_recheck_events": [
+    {
+      "parent": "nen_photo_submissions",
+      "columns": [{ "column": "photo_id", "parentColumn": "id" }]
+    }
+  ],
   "nen_photo_review_events": [
     {
       "parent": "nen_photo_submissions",

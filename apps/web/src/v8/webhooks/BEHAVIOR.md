@@ -29,7 +29,7 @@ API 接続のタブ（`ralAc`）も `src/v8/webhooks/api-tokens.tsx`（今まで
 - やり取り：`api.webhooks.interactions.list（periodDays・direction・status・search・page・limit）/ retry / retryFailed`
 - Google Sheets：`api.webhooks.googleSheets.connection / runs / connectStart / setTarget / sync / disconnect`
 - フォルダの箱：`api.folders.list('webhook', accountId)`・列は共通の `ManagedFolderPanel`（kind=`webhook`。追加・「…」の名前・色・並べ替え・消す）
-- 帯の数：送り先の一覧・受け取り口の一覧・やり取りの集計（この30日・`limit: 1`）を1回ずつ読む（どのタブも同じ）
+- 帯の数：送り先の一覧・受け取り口の一覧・やり取りの集計（過去30日・`limit: 1`）を1回ずつ読む（どのタブも同じ）
 
 ## 権限（今と同じ R32）
 - 作る・直す・止める・合言葉・削除は統括だけ。試しに送る・失敗のやり直し・届物の結び付けは管理者も。

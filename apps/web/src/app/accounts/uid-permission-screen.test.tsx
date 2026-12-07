@@ -171,7 +171,9 @@ for (const [entry, Page] of [['旧入口', Legacy], ['友だち入口', () => <C
       const execute = await screen.findByRole('button', { name: '本移行へ進む' }) as HTMLButtonElement
       expect(execute.disabled).toBe(true)
       expect(execute.hasAttribute('data-permission-locked')).toBe(false)
-      expect(screen.getAllByRole('status').some(note => note.textContent?.includes('別のowner'))).toBe(true)
+      expect(execute.getAttribute('aria-description')).toContain('別のowner')
+      expect(execute.title).toContain('別のowner')
+      expect(document.querySelector('[data-shared-part="sticky-bar"] [role="status"]')).toBeNull()
       fireEvent.click(execute)
       expect(screen.queryByRole('alertdialog')).toBeNull(); expect(screen.queryByRole('dialog')).toBeNull()
       expect(fixture.write).not.toHaveBeenCalled()

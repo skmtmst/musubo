@@ -5,12 +5,9 @@ import { automationWaitLabel } from '@line-crm/shared'
 import { CONSUMER_LABELS } from './version-consumer-labels'
 
 /*
- * ★V8 共通アクションの版と使われている場所（Pencil ）。
+ * 共通アクションの版履歴と利用箇所の詳細画面。
  *
- * 2026-10-06 オーナー決定で src/v8 に一から書いた。データの口・動きは今までの V8
- * （共通アクションの既存API）と同じ（版の履歴・公開・前の版から新版・
- * 利用先の版切り替え・月次集計・読めないときの扱い）。違いは見せ方だけ——
- * 型（DetailPage）に、戻る道・題・説明・右上の操作・4つの数のマス・版の履歴・呼び出し元の表を渡す。
+ * DetailPage に戻る道・題・説明・右上の操作・4つの数のマス・版の履歴・呼び出し元の表を渡して構成する。
  */
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
@@ -33,7 +30,7 @@ import StatusBadge from '@/components/shared/status-badge'
 import TruncatedText from '@/components/shared/truncated-text'
 import { DataTable, TableHeadRow, Th, Tr, Td, ActionCell } from '@/components/shared/table'
 import { useAutomationManage } from './shell'
-import { describeVersionChanges } from './version-diff'
+import { describeVersionChanges, validVersionActions } from './version-diff'
 import styles from './versions.module.css'
 import { formatDate as polishFormatDate } from '@/lib/format'
 import { describeApiFailure, permissionDeniedMessage } from '@/components/shared/api-error-message'
@@ -52,13 +49,18 @@ const STEP_SHORT: Record<string, string> = {
 
 /** 版の処理の並びを1行にする。 */
 export function stepChain(actions: CommonActionStep[]): string {
+  if (!validVersionActions(actions)) return '処理の内容を読み取れません'
   if (actions.length === 0) return '処理はありません'
   return actions.map((step) => {
     if (step.type === 'wait') return automationWaitLabel(step.params)
-    const base = STEP_SHORT[step.type] ?? '処理'
+    const base = Object.prototype.hasOwnProperty.call(STEP_SHORT, step.type) ? STEP_SHORT[step.type] : '処理'
     const name = typeof step.params.templateName === 'string' ? step.params.templateName : ''
     return step.type === 'send_message' && name ? `${base}「${name}」` : base
   }).join(' → ')
+}
+
+function consumerLabel(kind: string): string {
+  return Object.prototype.hasOwnProperty.call(CONSUMER_LABELS, kind) ? CONSUMER_LABELS[kind] : 'ほか'
 }
 
 /** 「オートメーション 3・シナリオ 1」。 */
@@ -66,7 +68,7 @@ export function consumerBreakdown(bindings: Array<{ consumerType: string }>): st
   if (bindings.length === 0) return 'まだどこからも呼ばれていません'
   const counts = new Map<string, number>()
   for (const binding of bindings) counts.set(binding.consumerType, (counts.get(binding.consumerType) ?? 0) + 1)
-  return [...counts].map(([kind, count]) => `${CONSUMER_LABELS[kind] ?? 'ほか'} ${count}`).join('・')
+  return [...counts].map(([kind, count]) => `${consumerLabel(kind)} ${count}`).join('・')
 }
 
 /** 「9/24」（日本時間）。 */
@@ -319,7 +321,8 @@ function VersionsInner() {
                   <Tr key={binding.id} data-table-layout="columns" data-row-id={binding.id}>
                     <Td grow>
                       <TruncatedText value={binding.consumerPath || '全体'} />
-                      <span className={styles.whereSub}>{CONSUMER_LABELS[binding.consumerType] ?? binding.consumerType}</span>
+                      <span className={styles.whereSub}>{consumerLabel(binding.consumerType)}</span>
+                      {!Object.prototype.hasOwnProperty.call(CONSUMER_LABELS, binding.consumerType) ? <span className={styles.whereSub}>{binding.consumerType}</span> : null}
                     </Td>
                     <Td className={styles.colPinned}><span className={styles.cell}>{`第${binding.versionNumber}版`}</span></Td>
                     <Td className={styles.colNum}>
@@ -391,7 +394,7 @@ function VersionsInner() {
           <section>
             <p className={styles.compareLabel}>変わった点</p>
             <ul className={styles.changeList}>
-              {describeVersionChanges(pendingVersion.actions, published.actions).map((line) => <li key={line}>{line}</li>)}
+              {(validVersionActions(pendingVersion.actions) && validVersionActions(published.actions) ? describeVersionChanges(pendingVersion.actions, published.actions) : ['変更内容を読み取れません']).map((line) => <li key={line}>{line}</li>)}
             </ul>
           </section>
         ) : null}

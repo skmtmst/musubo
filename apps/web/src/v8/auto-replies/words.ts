@@ -1,3 +1,4 @@
+import { knownValue } from '@/lib/known-value'
 /**
  * 自動応答の一覧に出す言葉を、1か所にまとめる。
  *
@@ -169,8 +170,8 @@ export const EFFECTIVE_LEGEND: ReadonlyArray<{
 /**
  * 応答したときに行うこと。設定を開かずに何をするルールか読めるようにする。
  *
- * R256: 対応済み9種は編集画面（シナリオの終了後の処理 #961・`ACTION_KINDS`）
- * と同じ名称にする。未知の将来種別だけが「その他の処理」になる。
+ * 対応済み9種は編集画面（シナリオの終了後の処理 `ACTION_KINDS`）と同じ名称に揃え、
+ * 未知の将来種別だけを「その他の処理」として扱う。
  */
 const ACTION_WORDS: Record<string, string> = {
   tag: 'タグ操作',
@@ -199,12 +200,12 @@ const ACTION_SHORT_WORDS: Record<string, string> = {
 }
 
 export function actionShortWord(actionType: string): string {
-  return ACTION_SHORT_WORDS[actionType] ?? 'その他の処理'
+  return knownValue(ACTION_SHORT_WORDS, actionType, 'その他の処理')
 }
 
 export function actionWord(actionType: string): string {
   // 知らない値をそのまま出すと、画面に内部の値が復活する。
-  return ACTION_WORDS[actionType] ?? 'その他の処理'
+  return knownValue(ACTION_WORDS, actionType, 'その他の処理')
 }
 
 /**
@@ -381,11 +382,9 @@ export function conditionChips(r: {
 }
 
 /**
- * 一覧の検索（機能08 点検 N-087）。
+ * 一覧の検索。
  *
- * 大文字小文字を区別しない。名前・先頭の言葉・返す本文に加えて、
- * 複数言葉の中身も探す——複数言葉だけを設定したルールが、
- * その言葉で探しても出なかった。
+ * 大文字小文字を区別せず、名前・先頭の言葉・返す本文に加えて複数キーワードの中身も検索対象にする。
  */
 export function autoReplyMatchesQuery(
   rule: {

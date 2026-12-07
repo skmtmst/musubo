@@ -5,7 +5,7 @@ import { canManageRole, useStaffRole } from '@/lib/staff-role'
 import { CreatePage } from '@/components/templates/create-page'
 import Card from '@/components/shared/card'
 
-import Link from 'next/link'
+import TextLink from '@/components/shared/text-link'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Ban, CalendarCheck, Clock3, ClipboardList, EyeOff, MailX, MessageCircle, MousePointerClick, Pencil, Plus, RefreshCw, ShoppingBag, UserPlus, WalletCards } from 'lucide-react'
 import { EC_EVENT_LABELS, EC_EVENT_TYPES } from '@line-crm/shared'
@@ -44,7 +44,7 @@ import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/
 type ConfirmAction = ({ kind: 'publish'; draftVersionId: string } | { kind: 'stop' }) & { accountId: string; generation: number } | null
 
 /*
- * N-239: ここに出せるきっかけは、実際にスコアへ届く出来事だけ。
+ * ここに出せるきっかけは、実際にスコアへ届く出来事だけにする。
  * `イベントの種類|発生元` の値は発火側（LINE webhook・予約・決済・EC連携・
  * 受信箱）と1つずつ対応させた。発生元が複数ある出来事（予約）や、スコアへ
  * 届かない出来事（タグ付与・ウェビナー視聴などマイル専用）は出さない。
@@ -125,7 +125,7 @@ function cloneBundle(config: ActionScoreRuleConfiguration): ActionScoreRuleBundl
  */
 function fieldError(error: unknown) {
   if (error instanceof ApiError) {
-    // R130: 422の本文はWorkerが付けた日本語の検証文だけ（`lib/api.ts`の
+    // 422の本文はWorkerが付けた日本語の検証文だけ（`lib/api.ts`の
     // BODY_MESSAGE_STATUSESで監査済み）。400と同じくそのまま出す。
     // 落とすと入力ミスが「時間をおいてもう一度」に化けて直し方が分からない。
     if (error.status === 400 || error.status === 422) return japaneseDetailOf(error) || describeApiFailure(error, '入力内容の確認')
@@ -156,6 +156,7 @@ export default function ActionScoreRulesPage() {
   }, [selectedAccountId])
   const [configuration, setConfiguration] = useState<ActionScoreRuleConfiguration | null>(null)
   const [bundle, setBundle] = useState<ActionScoreRuleBundle | null>(null)
+  const [savedBundleSnapshot, setSavedBundleSnapshot] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [forbidden, setForbidden] = useState(false)
   const [loadError, setLoadError] = useState('')
@@ -169,9 +170,9 @@ export default function ActionScoreRulesPage() {
   // ほかの一覧と同じく、削除は「…」の中へ入れ、押した先で確認を出す。
   const [deleteRuleIndex, setDeleteRuleIndex] = useState<number | null>(null)
   /*
-   * R129: 編集窓の入力は仮状態（`editDraft`）にだけ書き、「設定を反映」で
-   * 親の一覧へ渡す。閉じる・Escapeは仮状態を捨てるだけ。入力のたび親を
-   * 変えていたため、反映せず閉じたつもりの変更が残ってしまっていた。
+   * 編集窓の入力は仮状態（`editDraft`）にだけ書き、「設定を反映」で
+   * 親の一覧へ渡す。閉じる・Escapeは仮状態を破棄するだけにし、
+   * 反映せず閉じた変更が親に残らないようにする。
    */
   const [editDraft, setEditDraft] = useState<ActionScoreRule | null>(null)
   const [testOpen, setTestOpen] = useState(false)
@@ -179,7 +180,7 @@ export default function ActionScoreRulesPage() {
   const [testEvent, setTestEvent] = useState<string>(EVENT_OPTIONS[0].value)
   const [testResult, setTestResult] = useState<ActionScoreRuleTestResult | null>(null)
   /*
-   * R301: 試算後に点数・行動を変えたら古い成功結果を残さない。入力のたび
+   * 試算後に点数・行動を変えたら古い成功結果を残さない。入力のたび
    * 結果を消し、要求ごとの番号で遅れて届いた古い応答も新しい入力へ
    * 表示しない（入力を変えると番号が進み、古い応答は捨てられる）。
    */
@@ -189,13 +190,13 @@ export default function ActionScoreRulesPage() {
    * 応答消失後の再送は保存済みの結果として復帰する。内容を変えたら別のキー。
    */
   const saveKeyRef = useRef<{ fingerprint: string; key: string } | null>(null)
-  // R303: 空の表示名で「設定を反映」したときの理由。欄の下で見せる。
+  // 空の表示名で「設定を反映」したときの理由。欄の下で見せる。
   const [editError, setEditError] = useState('')
-  // R130: 試算の入力ミスは窓の外ではなく窓の中・欄の下で見せる。
+  // 試算の入力ミスは窓の外ではなく窓の中・欄の下で見せる。
   const [testError, setTestError] = useState('')
   const [testScoreError, setTestScoreError] = useState('')
   /*
-   * N-235: 帯の分けかたを変えたとき「何人がどの帯へ入るか」を先に数える
+   * 帯の分けかたを変えたとき「何人がどの帯へ入るか」を先に数える
    * 読み取り専用の試算。公開版も友だちの点数も動かさない。
    * 分けかたを編集したら古い結果は捨てる（`updateBands` で null）。
    */
@@ -222,7 +223,9 @@ export default function ActionScoreRulesPage() {
       if (!response.success) throw new Error(response.error)
       setConfiguration(response.data)
       loadedScope.current = requestScope
-      setBundle(cloneBundle(response.data))
+      const nextBundle = cloneBundle(response.data)
+      setBundle(nextBundle)
+      setSavedBundleSnapshot(JSON.stringify(nextBundle))
       setTestScore(String(response.data.editableVersion.bands.normalMin))
     } catch (error) {
       if (accountAtRequest !== latestAccountRef.current) return
@@ -268,7 +271,7 @@ export default function ActionScoreRulesPage() {
   }
 
   /*
-   * R303: 空・空白の表示名では一覧へ追加せず、編集窓を維持して欄の下に
+   * 空・空白の表示名では一覧へ追加せず、編集窓を維持して欄の下に
    * 理由を出す。新規追加も既存の編集も同じ条件で検証し、直してから反映する。
    */
   const applyEditor = () => {
@@ -362,7 +365,9 @@ export default function ActionScoreRulesPage() {
       if (accountAtRequest !== latestAccountRef.current || requestScope !== scope.current.generation || !alive.current) return null
       if (!response.success) throw new Error(response.error)
       setConfiguration(response.data)
-      setBundle(cloneBundle(response.data))
+      const nextBundle = cloneBundle(response.data)
+      setBundle(nextBundle)
+      setSavedBundleSnapshot(JSON.stringify(nextBundle))
       if (response.replayed) {
         notifyToast('直前の保存が通っていました。保存済みの内容を読み込みました。')
       } else {
@@ -397,7 +402,9 @@ export default function ActionScoreRulesPage() {
       if (accountAtRequest !== latestAccountRef.current) return
       if (!response.success) throw new Error(response.error)
       setConfiguration(response.data)
-      setBundle(cloneBundle(response.data))
+      const nextBundle = cloneBundle(response.data)
+      setBundle(nextBundle)
+      setSavedBundleSnapshot(JSON.stringify(nextBundle))
       setConfirmAction(null)
       notifyToast(`第${response.data.publishedVersion?.versionNumber ?? '—'}版を公開しました。利用先は公開した版に固定されます。`)
     } catch (error) {
@@ -418,7 +425,9 @@ export default function ActionScoreRulesPage() {
       if (accountAtRequest !== latestAccountRef.current) return
       if (!response.success) throw new Error(response.error)
       setConfiguration(response.data)
-      setBundle(cloneBundle(response.data))
+      const nextBundle = cloneBundle(response.data)
+      setBundle(nextBundle)
+      setSavedBundleSnapshot(JSON.stringify(nextBundle))
       setConfirmAction(null)
       notifyToast('公開中のルールを止めました。過去の点数と履歴は残ります。')
     } catch (error) {
@@ -432,7 +441,7 @@ export default function ActionScoreRulesPage() {
     if (!selectedAccountId || !bundle) return
     const accountAtRequest = selectedAccountId
     const [eventType, source] = testEvent.split('|')
-    // R302: 空欄・空白だけは必須エラーにし、0として送らない。
+    // 空欄・空白だけは必須エラーにし、0として送らない。
     const checked = validateTestScore(testScore, bundle.bands)
     if (!checked.ok) {
       setTestScoreError(checked.error)
@@ -452,12 +461,12 @@ export default function ActionScoreRulesPage() {
         source: source || null,
       })
       if (accountAtRequest !== latestAccountRef.current) return
-      // R301: 待っている間に点数・行動が変わったら、この応答は古いので捨てる。
+      // 待っている間に点数・行動が変わったら、古い応答は捨てる。
       if (testRunRef.current !== runId) return
       if (!response.success) throw new Error(response.error)
       setTestResult(response.data)
     } catch (error) {
-      // R130: 点数の範囲ミスは欄の下で上限とともに説明し、窓の中に留める。
+      // 点数の範囲ミスは欄の下で上限とともに説明し、窓の中に留める。
       // 窓の外の帯へ出すと通信障害に見えて直し方が分からない。
       if (error instanceof ApiError && (error.status === 400 || error.status === 422)) {
         setTestScoreError(`テストする点数は${bundle.bands.min}〜${bundle.bands.max}の整数で入力してください`)
@@ -478,8 +487,11 @@ export default function ActionScoreRulesPage() {
   }, [configuration])
   const RuleName = canEdit ? 'button' : 'span'
 
+  const dirty = Boolean(canEdit && bundle && savedBundleSnapshot !== null && JSON.stringify(bundle) !== savedBundleSnapshot)
+
   return (
     <SaveErrorScope errors={saveErrors}><CreatePage title="スコアのルール"
+      dirty={dirty}
       busy={busy}
       readOnly={configuration !== null && !canEdit}
       actions={<Button onClick={() => setTestOpen(true)}>1人で試す</Button>}
@@ -498,11 +510,11 @@ export default function ActionScoreRulesPage() {
             <Card spacing="normal">
               <p className="text-sm font-semibold text-ink">つながる先</p>
               <div className="mt-3 grid gap-2 text-xs">
-                <Link href="/broadcasts/new" className="text-action hover:underline">一斉配信 <span className="text-ink-faint">— 帯で相手を選ぶ</span></Link>
-                <Link href="/scenarios" className="text-action hover:underline">シナリオ配信 <span className="text-ink-faint">— 帯を条件にする</span></Link>
-                <Link href="/automations" className="text-action hover:underline">オートメーション <span className="text-ink-faint">— 点が下がったときに動かす</span></Link>
-                <Link href="/analytics" className="text-action hover:underline">分析 <span className="text-ink-faint">— 帯ごとの成果を見る</span></Link>
-                <Link href="/mileage" className="text-action hover:underline">マイル <span className="text-ink-faint">— お客様の残高を見る</span></Link>
+                <div><TextLink inline href="/broadcasts/new">一斉配信</TextLink> <span className="text-ink-faint">— 帯で相手を選択する</span></div>
+                <div><TextLink inline href="/scenarios">シナリオ配信</TextLink> <span className="text-ink-faint">— 帯を条件にする</span></div>
+                <div><TextLink inline href="/automations">オートメーション</TextLink> <span className="text-ink-faint">— 点が下がったときに動かす</span></div>
+                <div><TextLink inline href="/analytics">分析</TextLink> <span className="text-ink-faint">— 帯ごとの成果を見る</span></div>
+                <div><TextLink inline href="/mileage">マイル</TextLink> <span className="text-ink-faint">— お客様の残高を見る</span></div>
               </div>
             </Card>
 </> : null}
@@ -533,10 +545,9 @@ export default function ActionScoreRulesPage() {
                 <div className="grid gap-2">
                   {bundle.rules.map((rule, index) => (
                     /*
-                     * #975 U047: 390pxでは名前が4文字程度で省略され、頻度の
-                     * 折れと編集・削除が密集していた。狭い幅では名前を1段目の
-                     * 全幅に、点数・頻度・削除を2段目へ下げる。640px以上は
-                     * 従来の1行のまま。点数の向き（増やす・減らす・0にする）は
+                     * 狭い幅では表示名の省略や頻度・編集・削除の密集を防ぐため、
+                     * 390px前後では名称を1段目の全幅にし、点数・頻度・削除を2段目へ下げる。
+                     * 640px以上は従来の1行のまま。点数の向き（増やす・減らす・0にする）は
                      * 色ではなく「＋」「−」「0にする」の文字で持つ。
                      *
                      * 無効の行は地の色だけ変える。行全体を 72% に薄めると

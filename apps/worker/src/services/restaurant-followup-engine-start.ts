@@ -1,4 +1,5 @@
-import { getReminderDraftVersion,prepareReminderDraftPublication } from '@line-crm/db';
+import { getReminderDraftVersion,parseReminderVersionSettings,prepareReminderDraftPublication } from '@line-crm/db';
+import { readFollowupDateFields } from './restaurant-followup-date-field.js';
 import type { RestaurantFollowupTrigger } from '@line-crm/shared';
 import { getAutomationDraft,publishAutomationDraft } from '../features/automations/automation-drafts/index.js';
 import { readFollowupEngineSnapshot,type FollowupEngineSnapshot } from './restaurant-followup-engine-approval.js';
@@ -44,6 +45,11 @@ export async function startRestaurantFollowupEngine(db:D1Database,input:{storeId
   if(target.engine==='reminder'){
    const publish=await prepareReminderDraftPublication(db,targetId,input.staffId);
    if(publish.draft.id!==snapshot.versionId)throw new FollowupDraftError('version_conflict','公開する版が変わりました');
+   // 誕生日前のご案内は、生年月日の欄で作った内容だけ送り始める。記念日の欄のままの下書きは保存し直してもらう。
+   if(input.trigger==='anniversary_before'){
+    const dateField=(await readFollowupDateFields(db)).current;
+    if(!dateField||parseReminderVersionSettings(publish.draft).triggerFieldId!==dateField)throw new FollowupDraftError('version_conflict','送り方を保存してから、読み直してください');
+   }
    await db.batch([...before,...publish.statements,...after]);
   }else{
    const draft=await getAutomationDraft(db,{id:targetId,lineAccountId:target.line_account_id});

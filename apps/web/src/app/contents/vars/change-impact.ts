@@ -159,8 +159,10 @@ export function reflectionScopeText(
  *
  * 処理の実態（common-var-snapshot.ts・applyDueCommonVarSchedules）と
  * そろえる。
- * - 下書き・公開中・配信予約中のものは、送る・実行するときに値を読む。
+ * - 下書き・公開中のものは、送る・実行するときに値を読む。
  *   次に動くときから新しい値が入る。
+ * - 予約した一斉配信は、予約したときの値の写しを持つ。件数は送り始めるまで
+ *   配信予約中に数える。
  * - 送信を始めた配信は、開始時点の値の写しを持つので、あとから値を
  *   直してもその配信は変わらない。
  * - 送信済みの文も、そのときの値のまま変わらない。
@@ -178,7 +180,7 @@ export function reflectionTimingText(
       (item) => item.status === '配信予約中',
     )
     if (hasScheduled) {
-      parts.push('配信予約中のものは、送信を始めるときの新しい値で送られます。')
+      parts.push('配信予約中の一斉配信は、予約したときの値で送られます。')
     }
   }
   const unchanged: string[] = []

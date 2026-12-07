@@ -11,6 +11,7 @@ import { ListPage, ListPageCards, ListPageSection } from '@/components/templates
 import Card from '@/components/shared/card'
 import TruncatedText from '@/components/shared/truncated-text'
 import Button from '@/components/shared/button'
+import { notifySaved } from '@/components/shared/toast'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
 import {
@@ -26,11 +27,9 @@ import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form
 
 
 /*
- * ★V8 オートメーションの見本（Pencil ・`/automations?tab=templates`）。
+ * オートメーションのテンプレート一覧画面（`/automations?tab=templates`）。
  *
- * 2026-10-07 src/v8 に一から書いた（今の V8 は 8%）。データの口・下書きを作る動き・権限・失敗時の扱いは
- * 今までの V8（app/automations/templates-v8.tsx）と同じ（BEHAVIOR.md）。違いは見せ方だけ——
- * 型（ListPage）に、タブ・きっかけの札の段・4列のカード・注記を渡す。
+ * ListPage にタブ・きっかけの札の段・4列のカード・注記を渡して構成する。
  */
 
 type LoadStatus = 'loading' | 'ready' | 'error'
@@ -45,7 +44,7 @@ export function templateTriggerText(label: string): string {
   return label.replace(/とき(?=（|$)/, '')
 }
 
-/** 札の分け方：かっこの補足を外したきっかけ（「注文が確定した（初回）」→「注文が確定した」）。 */
+/** 札の分け方：かっこの補足を取り除いたきっかけ（「注文が確定した（初回）」→「注文が確定した」）。 */
 export function templateTriggerGroup(label: string): string {
   return templateTriggerText(label).replace(/（[^）]*）$/, '').trim()
 }
@@ -66,7 +65,7 @@ export default function AutomationTemplatesV8() {
   usePageCrumbs([{ label: 'ホーム', href: '/' }])
   const router = useRouter()
   const { selectedAccountId, loading: accountLoading } = useAccount()
-  /* 閲覧のみには「この見本で下書きを作る」「見本から作る」を置かない（2026-10-06 オーナー決定）。 */
+  /* 閲覧のみには作成系のボタンを置かず隠す。 */
   const canManage = useAutomationManage()
   const canEdit = canManage === true
   const viewerOnly = canManage === false
@@ -79,6 +78,10 @@ export default function AutomationTemplatesV8() {
   const [actionError, setActionError] = useState('')
   const operationKeysRef = useRef<Record<string, string>>({})
   const requestRef = useRef(0)
+  const saveScope = useRef({ accountId: selectedAccountId, generation: 0, mounted: true })
+  if (saveScope.current.accountId !== selectedAccountId) saveScope.current = { ...saveScope.current, accountId: selectedAccountId, generation: saveScope.current.generation + 1 }
+  useEffect(() => { saveScope.current.mounted = true; return () => { saveScope.current.mounted = false } }, [])
+  useEffect(() => { setCreating(null) }, [selectedAccountId])
 
   const load = useCallback(async () => {
     const requestId = ++requestRef.current
@@ -132,6 +135,8 @@ export default function AutomationTemplatesV8() {
 
   const create = async (item: AutomationTemplateSummary) => {
     if (!selectedAccountId || creating || !canEdit) return
+    const generation = saveScope.current.generation
+    const current = () => saveScope.current.mounted && saveScope.current.generation === generation
     setCreating(item.key)
     setActionError('')
     // 同じ操作のやり直しだけが同じ鍵を使う（別の新規作成は別の鍵）。
@@ -139,10 +144,13 @@ export default function AutomationTemplatesV8() {
     const operationKey = operationKeysRef.current[slot] ?? (operationKeysRef.current[slot] = crypto.randomUUID())
     try {
       const response = await api.automations.createDraftFromTemplate(item.key, selectedAccountId, operationKey)
+      if (!current()) return
       if (!response.success) throw new Error(response.error)
       delete operationKeysRef.current[slot]
+      notifySaved('見本から下書きを作りました。')
       router.push(`/automations/drafts?id=${encodeURIComponent(response.data.id)}`)
     } catch (saveFailure) {
+      if (!current()) return
       const fieldFailure = saveErrors.capture(saveFailure)
 
       { if (!fieldFailure)

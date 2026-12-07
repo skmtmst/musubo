@@ -238,7 +238,6 @@ describe('種類ごとの作成入口', () => {
     ['リッチメッセージ', '/templates/edit?kind=rich_message'],
     ['リッチビデオ', '/templates/edit?kind=rich_video'],
     ['質問', '/templates/questions/new'],
-    ['クーポン', '/templates/edit?kind=coupon'],
     ['リサーチ', '/templates/edit?kind=research'],
   ])('%sはフォルダ上から当該V8の作成画面へ直接進む', async (label, href) => {
     stubRole('owner')
@@ -376,7 +375,8 @@ describe('資産フォルダ保存の失敗', () => {
   async function openFolder() {
     stubRole('owner')
     await renderListAndWait()
-    fireEvent.click(screen.getByText('クーポン'))
+    /* クーポンは独立した画面へ移した。同じ素材の部品を使うリサーチのタブで確かめる。 */
+    fireEvent.click(screen.getByText('リサーチ'))
     await screen.findByText('秋キャンペーン')
     const column = document.querySelector('[data-template-region="folders"]')!
     fireEvent.click(within(column as HTMLElement).getByRole('button', { name: 'フォルダを追加する' }))

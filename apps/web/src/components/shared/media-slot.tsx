@@ -461,7 +461,7 @@ export default function MediaSlot({
     !readOnly && !busy && (onUrl || urlEntry || onMediaPick) ? (
       <span className={styles.links}>
         {onUrl || urlEntry ? (
-          <Button lockedReason={lockedReason} variant="text" size="inline" textTone="accent"
+          <Button lockedReason={lockedReason} variant="text" size={controlsBelow ? "compact" : "inline"} textTone="accent"
             type="button"
             disabled={disabled || permissionBlocked}
             aria-expanded={urlEntry ? urlOpen : undefined}
@@ -471,8 +471,8 @@ export default function MediaSlot({
           </Button>
         ) : null}
         {onMediaPick ? (
-          <Button lockedReason={lockedReason} variant="text" size="inline" textTone="accent" type="button" disabled={disabled || permissionBlocked} onClick={(event) => { stop(event); if (canChange()) onMediaPick() }}>
-            <Images size={14} aria-hidden="true" />登録メディアから選ぶ
+          <Button lockedReason={lockedReason} variant="text" size={controlsBelow ? "compact" : "inline"} textTone="accent" type="button" disabled={disabled || permissionBlocked} onClick={(event) => { stop(event); if (canChange()) onMediaPick() }}>
+            <Images size={14} aria-hidden="true" />登録メディアから選択する
           </Button>
         ) : null}
       </span>
@@ -583,7 +583,7 @@ export default function MediaSlot({
           }}
         />
   )
-  if (renderTrigger) return <>{renderTrigger(openPicker)}{picker}{error ? <p role="alert">{error}</p> : null}</>
+  if (renderTrigger) return <>{renderTrigger(openPicker)}{picker}{error ? <p className="text-caption" role="alert">{error}</p> : null}</>
 
   return (
     <div id={id} className={styles.root} data-has-help={extraHelp ? true : undefined} data-controls-below={controlsBelow || undefined} data-preview-actions-below={previewActionsBelow || undefined} data-testid={testId} aria-invalid={invalid || undefined} aria-describedby={saveDescription}>

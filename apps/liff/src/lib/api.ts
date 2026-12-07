@@ -130,6 +130,14 @@ export const api = {
     receive: async (ref: string) => unwrapSuccessData<EntryRouteCouponReceived>(await post<unknown>('/api/liff/entry-route-coupon', { ref }), '/api/liff/entry-route-coupon'),
     use: async (receiptId: string, requestId: string) => unwrapSuccessData<{ message: string; replayed: boolean }>(await post<unknown>('/api/liff/entry-route-coupon/use', { receiptId, requestId }), '/api/liff/entry-route-coupon/use'),
   },
+  /** お客さまのクーポン。本人と店はサーバが LINE の ID トークンから決める。 */
+  coupons: {
+    list: () => getData<import('@line-crm/shared').CustomerCouponList>('/api/liff/coupons'),
+    count: () => getData<{ usable: number }>('/api/liff/coupons/count'),
+    detail: (id: string) => getData<import('@line-crm/shared').CustomerCoupon>(`/api/liff/coupons/${encodeURIComponent(id)}`),
+    use: async (id: string, requestId: string) => unwrapSuccessData<{ message: string; replayed: boolean; usedAt: string | null; coupon: import('@line-crm/shared').CustomerCoupon | null }>(
+      await post<unknown>(`/api/liff/coupons/${encodeURIComponent(id)}/use`, { requestId }), '/api/liff/coupons/use'),
+  },
   /** 上の帯に出す店名など。liffId から店を決める公開口 (Worker は {success,data} で返す)。 */
   liffConfig: () =>
     get<{ success: boolean; data: { botBasicId: string; accountName: string; accountId: string; style?: unknown } }>(
@@ -455,7 +463,28 @@ export const visitStampsApi = {
 };
 
 /** 飲食店の席予約。既存get/postと同じくliffIdと本人のIDトークンを送る。 */
+export type RestaurantMenuPhoto = { id: string; url: string; x: number; y: number };
+export type RestaurantMenuItem = {
+  id: string;
+  kind: 'course' | 'a_la_carte';
+  name: string;
+  price: number;
+  description: string | null;
+  durationMinutes: number | null;
+  servicePeriods: string[];
+  photos: RestaurantMenuPhoto[];
+};
+export type RestaurantMenuData = {
+  storeId: string;
+  storeName: string;
+  bookingUrl: string | null;
+  items: RestaurantMenuItem[];
+};
+export type RestaurantMenuScope = { storeId: string } | { token: string };
+
 export const restaurantBookingApi = {
+  menu: (scope: RestaurantMenuScope) =>
+    getData<RestaurantMenuData>(`/api/liff/restaurant/menu?${new URLSearchParams(scope)}`),
   courses: (storeId:string)=>get<{success:true;timezone?:string;data:import('@line-crm/shared').RestaurantCustomerCourse[]}>(`/api/liff/restaurant/courses?${new URLSearchParams({storeId})}`),
   referrals: (storeId:string,date:string,guestCount:number,startsAt?:string,courseId?:string|null)=>get<{success:true;data:import('@line-crm/shared').RestaurantReferralCandidate[]}>(`/api/liff/restaurant/referrals?${new URLSearchParams({storeId,date,guestCount:String(guestCount),...(startsAt ? {startsAt}: {}),...(courseId ? {courseId}: {})})}`),
   referral: (body:{storeId:string;targetStoreId:string;date:string;startsAt:string;guestCount:number;courseId?:string|null})=>post<{success:true;data:{bookingUrl:string}}>('/api/liff/restaurant/referrals',body),

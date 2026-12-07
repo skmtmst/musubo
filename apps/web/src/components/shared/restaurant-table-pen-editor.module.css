@@ -32,26 +32,27 @@
 :root .switchControl::after{width:19px;height:19px;top:3px;left:3px;border-radius:50%;background:#fff;transition:transform var(--motion-base) var(--motion-ease-out)}
 :root .switchControl[aria-checked=true]::after{transform:translateX(17px)}
 .preview{box-sizing:border-box;border-radius:9px;background:#f5f6f7;padding:14px;min-height:165px}
-.preview strong{font-size:12px}.preview p{margin:5px 0 0;color:#65717d;font-size:11px}
+.preview strong{font-size:12px}.previewSummary{margin:5px 0 0;color:#65717d;font-size:var(--text-caption)}
 .previewCanvas{height:112px;display:flex;align-items:center;justify-content:center}
 .preview .footnote{margin-top:2px}
 .previewTable{position:relative;width:72px;height:72px;border:1px solid #00833f;border-radius:8px;background:#fff;display:flex;align-items:center;justify-content:center;color:#00833f;font-size:11px;font-weight:700}
 .previewTable[data-shape=circle]{width:72px;height:72px;border-radius:50%}
 .previewTable[data-shape=long]{width:125px;height:43px}
 .previewTable[data-shape=long][data-orientation=vertical]{width:43px;height:85px}
-.previewChair{position:absolute;width:16px;height:6px;border-radius:4px;background:#9da3a7}
-.previewChair[data-side=top]{top:-10px;left:calc(var(--offset)*100% - 8px)}
-.previewChair[data-side=bottom]{bottom:-10px;left:calc(var(--offset)*100% - 8px)}
-.previewChair[data-side=left]{left:-10px;top:calc(var(--offset)*100% - 8px);width:6px;height:16px}
-.previewChair[data-side=right]{right:-10px;top:calc(var(--offset)*100% - 8px);width:6px;height:16px}
+.previewChair{position:absolute;width:var(--chair-len,16px);height:6px;border-radius:4px;background:#9da3a7}
+.previewChair[data-side=top]{top:-10px;left:calc(var(--offset)*100% - var(--chair-len,16px)/2)}
+.previewChair[data-side=bottom]{bottom:-10px;left:calc(var(--offset)*100% - var(--chair-len,16px)/2)}
+.previewChair[data-side=left]{left:-10px;top:calc(var(--offset)*100% - var(--chair-len,16px)/2);width:6px;height:var(--chair-len,16px)}
+.previewChair[data-side=right]{right:-10px;top:calc(var(--offset)*100% - var(--chair-len,16px)/2);width:6px;height:var(--chair-len,16px)}
 .stepper{display:inline-flex;align-items:center;align-self:flex-start;height:41px;width:160px;border:1px solid #d7dce1;border-radius:8px;overflow:hidden}.stepper button{width:50px;height:41px;border:0;background:#fff;font-size:20px;cursor:pointer}.stepper output{flex:1;text-align:center;font-size:13px;font-weight:700}.conditionSummary,.conditionSummaryExpanded{position:relative;box-sizing:border-box;border:1px solid #dce5de;background:#f7f9f8;padding:15px 124px 15px 14px}.conditionSummary{min-height:118px;border-radius:8px}.conditionSummaryExpanded{height:48px;border-bottom:0;border-radius:8px 8px 0 0}.conditionSummary strong,.conditionSummaryExpanded strong{font-size:13px}.conditionSummary p{margin:7px 0 0;color:#65717d;font-size:12px;line-height:1.6}.conditionSummary button,.conditionSummaryExpanded button{position:absolute;right:10px;top:14px;border:0;background:none;color:#00833f;font-size:12px;font-weight:700;cursor:pointer}.col:nth-child(2):has(.conditionFields){gap:0}.conditionFields{display:flex;flex-direction:column;gap:18px;padding:4px 14px 14px;border:1px solid #dce5de;border-top:0;border-radius:0 0 8px 8px;background:#f7f9f8}.countField{margin-top:55px}.columns .label{font-size:12px}.columns .required{font-size:10px}
 @media(max-width:760px){.columns{grid-template-columns:1fr;width:auto;margin-left:0}.col{gap:14px}.col:nth-child(2){padding-top:0;gap:20px}.countField{margin-top:0}.conditionSummary{height:auto;min-height:118px}}
 
 
 .columns :is(button, input, [role='switch']):focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; }
+.field+.countField{margin-top:0}
+.previewChair[data-round] { left: var(--chair-x); top: var(--chair-y); right: auto; bottom: auto; width: calc(16px * var(--chair-scale)); height: 6px; transform: translate(-50%, -50%) rotate(var(--chair-angle)); }
 
-.guidedFields { display: grid; gap: var(--space-12); }
-.guidedSeats { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-16); }
-.guidedSeats .stepper { width: 100%; }
-.guidedFields :is(button, input):focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: -2px; }
+}
+@media (max-width: 480px) {
+  .columns[data-guided-conditions] > .col:first-child { display: none; }
 }

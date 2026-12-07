@@ -1,4 +1,6 @@
 'use client'
+
+import { knownValue } from '@/lib/known-value'
 import Card, { CardHeader } from '@/components/shared/card'
 import IconButton from '@/components/shared/icon-button'
 import { markNameRequirement } from '@/v8/tags/mark-requirement'
@@ -32,7 +34,8 @@ import { ArchiveMarkDialog } from '@/components/friend-fields/mark-list';
 import MarkBasicFields from './mark-basic-fields'
 import styles from './create.module.css'
 import { formatNumber } from '@/lib/format'
-import { permissionDeniedMessage, withPermissionFailure } from '@/components/shared/api-error-message';
+import { forbiddenMessageForRole, withPermissionFailureForRole } from '@/components/shared/role-forbidden-message';
+import { useStaffRole } from '@/lib/staff-role';
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors';
 import { ToggleField } from '@/components/shared/toggle'
 
@@ -41,8 +44,7 @@ import { ToggleField } from '@/components/shared/toggle'
  *
  * 型（CreatePage）の左に段「基本」（マーク名・色）と段「自動で変えるきまり」、右の列に「出す場所と数」と案内の帯。
  * 下の帯は「保管する」が左端、キャンセル・保存が真ん中。
- * 読み込み・保存・版の衝突（R513）・冪等キー（R512）・権限（R511）・保管の影響確認は
- * 今の部品（src/v8/tags/mark-editor.tsx）から写した。
+ * 読み込み・保存・版の衝突・冪等キー・権限・保管の影響確認を備える。
  * 絵に無い「新しい友だちに最初から付ける」は右の列の下の空きに置く。並び順は一覧で並べ替える（ここでは今の値を保つ）。
  * きまりの中身を変える・作るは、今の自動変更ルールの部品（SupportMarkRulesPanel）を窓で開く。
  */
@@ -96,6 +98,7 @@ export default function MarkEditor({ markId }: { markId?: string }) {
 }
 
 function MarkEditorBody({ markId }: { markId?: string }) {
+  const staffRole = useStaffRole()
   const saveErrors = useSaveFormErrors()
   const router = useRouter()
   const { selectedAccountId } = useAccount()
@@ -109,8 +112,9 @@ function MarkEditorBody({ markId }: { markId?: string }) {
   usePageCrumbs([{ label: 'ホーム', href: '/' }, { label: 'タグ', href: '/tags' }, { label: '対応マーク', href: '/tags?tab=marks' }])
 
   const [items, setItems] = useState<MarkRow[]>([])
-  /* 一覧の読み込み具合。ready になるまで保存は押せない（R510・R511）。 */
+  /* 一覧の読み込み具合。ready になるまで保存は押せない。 */
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error' | 'forbidden'>('loading')
+  const [loadForbiddenError, setLoadForbiddenError] = useState<unknown>(null)
   const [loadMessage, setLoadMessage] = useState('')
   const [reloading, setReloading] = useState(false)
   const [name, setName] = useState('要確認')
@@ -125,10 +129,11 @@ function MarkEditorBody({ markId }: { markId?: string }) {
   const [ruleActive, setRuleActive] = useState(true)
   const [ruleProtectionMinutes, setRuleProtectionMinutes] = useState(0)
   const [saving, setSaving] = useState(false)
+  const saveLock = useRef(false)
   const [error, setError] = useState('')
-  /* 保存で権限不足（403）が返ってきた。以後は押させず、理由だけ見せる（R511）。 */
+  /* 保存で権限不足（403）が返ってきた。以後は押させず、理由だけ見せる。 */
   const [saveForbidden, setSaveForbidden] = useState(false)
-  /* 同じ作成のやり直しは同じ要求キー。入力を変えたら新しいキー（R512）。 */
+  /* 同じ作成のやり直しは同じ要求キー。入力を変えたら新しいキー。 */
   const idempotencyKeyRef = useRef<{ signature: string; key: string } | null>(null)
   const attemptSignature = JSON.stringify([name, color, displayOrder, isDefault, createRule, ruleEvent, ruleActive, ruleProtectionMinutes])
   function attemptKey(): string {
@@ -138,7 +143,7 @@ function MarkEditorBody({ markId }: { markId?: string }) {
     idempotencyKeyRef.current = { signature: attemptSignature, key }
     return key
   }
-  /* ほかの担当者が先に変えていたときの最新の内容（R513）。 */
+  /* ほかの担当者が先に変えていたときの最新の内容。 */
   const [conflict, setConflict] = useState<{ name: string; color: string; displayOrder: number; version: number } | null>(null)
   const [baseline, setBaseline] = useState<{ name: string; color: string; displayOrder: number; isDefault: boolean } | null>(null)
   const [archiveOpen, setArchiveOpen] = useState(false)
@@ -151,6 +156,7 @@ function MarkEditorBody({ markId }: { markId?: string }) {
   /* 編集のときのきまり（読むだけ。変える・作るは窓の部品）。 */
   const [rules, setRules] = useState<SupportMarkAutomationRule[]>([])
   const [rulesState, setRulesState] = useState<'loading' | 'ready' | 'error' | 'forbidden' | 'not-connected'>('loading')
+  const [rulesForbiddenError, setRulesForbiddenError] = useState<unknown>(null)
   const [rulesOpen, setRulesOpen] = useState(false)
   const [stoppingRule, setStoppingRule] = useState<SupportMarkAutomationRule | null>(null)
   const stopScopeRef = useRef<{ accountId: string | null; generation: number } | null>(null)
@@ -181,7 +187,7 @@ function MarkEditorBody({ markId }: { markId?: string }) {
   const canManageByRole = useCanManageSupportMark()
   const roleBlocked = canManageByRole === false
   const initialLoadRef = useRef(true)
-  /* アカウント切替より前の要求の応答は捨てる（R540）。 */
+  /* アカウント切替より前の要求の応答は捨てる。 */
   const loadSeqRef = useRef(0)
   const loadedAccountRef = useRef<string | null>(null)
   const load = useCallback(async () => {
@@ -199,6 +205,7 @@ function MarkEditorBody({ markId }: { markId?: string }) {
       const res = await api.supportMarks.list(account)
       if (loadSeqRef.current !== seq) return
       if (!res.success) throw new Error(res.error)
+      if (!Array.isArray(res.data)) throw new Error('一覧の応答を確認できません')
       const rows = res.data
       loadedAccountRef.current = account
       setItems(rows)
@@ -233,10 +240,14 @@ function MarkEditorBody({ markId }: { markId?: string }) {
       if (status === 403) {
         { if (!fieldFailure)
         setLoadMessage('') }
-        { if (!fieldFailure)
+        { if (!fieldFailure) {
+        setLoadForbiddenError(reason)
         setLoadState('forbidden')
+        }
       }
       } else {
+        { if (!fieldFailure)
+        setLoadForbiddenError(null) }
         { if (!fieldFailure)
         setLoadMessage('対応マークを読み込めませんでした。入力内容はそのままです。') }
         { if (!fieldFailure)
@@ -266,13 +277,16 @@ function MarkEditorBody({ markId }: { markId?: string }) {
       const res = await api.supportMarks.automationRules(markId, selectedAccountId)
       if (!res.success) throw new Error('failed')
       setRules(inExecutionOrder(res.data))
+      setRulesForbiddenError(null)
       setRulesState('ready')
     } catch (reason) {
       const fieldFailure = saveErrors.capture(reason);
 
-      if (!(reason instanceof ApiError)) { { if (!fieldFailure) setRulesState('error'); } return }
-      { if (!fieldFailure)
+      if (!(reason instanceof ApiError)) { { if (!fieldFailure) { setRulesForbiddenError(null); setRulesState('error') } } return }
+      { if (!fieldFailure) {
+      setRulesForbiddenError(reason.status === 403 ? reason : null)
       setRulesState(reason.status === 403 ? 'forbidden' : reason.status === 404 ? 'not-connected' : 'error')
+      }
     }
   }
   }, [editing, markId, selectedAccountId, saveErrors])
@@ -301,11 +315,13 @@ function MarkEditorBody({ markId }: { markId?: string }) {
   }
 
   const save = async () => {
+    if (saveLock.current) return
     if (markNameRequirement.check(name)) { setNameError('マーク名を入力してください'); setError(''); nameRef.current?.focus(); nameRef.current?.scrollIntoView({ block: 'center' }); return }
     setNameError('')
     if (!selectedAccountId) return setError('LINE公式アカウントを選んでください')
     if (loadState !== 'ready' || canManageByRole !== true || saveForbidden) return
     if (loadedAccountRef.current !== selectedAccountId) return
+    saveLock.current = true
     setSaving(true)
     setError('')
     setConflict(null)
@@ -314,7 +330,7 @@ function MarkEditorBody({ markId }: { markId?: string }) {
         ? await api.supportMarks.update(markId, selectedAccountId, {
           name: name.trim(), color, displayOrder, isDefault,
           autoOnInbound: selected?.autoOnInbound ?? false,
-          // 読んだときの版を送る。ほかの担当者が先に変えていたら 409 で止める（R513）。
+          // 読んだときの版を送る。ほかの担当者が先に変えていたら 409 で止める。
           ...(selected ? { expectedVersion: selected.version } : {}),
         })
         : await api.supportMarks.create(selectedAccountId, {
@@ -335,7 +351,7 @@ function MarkEditorBody({ markId }: { markId?: string }) {
       if (status === 403) {
         setSaveForbidden(true)
         { if (!fieldFailure)
-        setError(withPermissionFailure(reason, describeSaveFailure(reason), 'store')) }
+        setError(withPermissionFailureForRole(reason, describeSaveFailure(reason), staffRole, 'store')) }
         return
       }
       if (status === 409 && code === 'SUPPORT_MARK_VERSION_CONFLICT') {
@@ -355,8 +371,9 @@ function MarkEditorBody({ markId }: { markId?: string }) {
         return
       }
       { if (!fieldFailure)
-      setError(withPermissionFailure(reason, describeSaveFailure(reason), 'store')) }
+      setError(withPermissionFailureForRole(reason, describeSaveFailure(reason), staffRole, 'store')) }
     } finally {
+      saveLock.current = false
       setSaving(false)
     }
   }
@@ -420,7 +437,7 @@ function MarkEditorBody({ markId }: { markId?: string }) {
 
   const blockedReason =
     loadState === 'error' ? '一覧を読み込めませんでした。再読み込みしてください'
-      : loadState === 'forbidden' ? permissionDeniedMessage('store')
+      : loadState === 'forbidden' ? forbiddenMessageForRole(staffRole, 'store', { error: loadForbiddenError })
         : roleBlocked ? '対応マークを作る権限がありません'
           : saveForbidden ? '対応マークを保存する権限がありません'
             : loadState === 'ready' && loadedAccountRef.current !== selectedAccountId ? 'アカウントを切り替えています。一覧を読み込むまでお待ちください'
@@ -448,7 +465,7 @@ function MarkEditorBody({ markId }: { markId?: string }) {
 
   const back = null
   const description = editing && selected
-    ? `${formatNumber(selected.friendCount)} 人に付いている・${shownTargets.map((target) => PLACE_LABELS[target]).filter(Boolean).join('・')}に出る`
+    ? `${formatNumber(selected.friendCount)} 人に付いている・${shownTargets.map((target) => knownValue(PLACE_LABELS, target, '表示先を確認できません')).filter(Boolean).join('・')}に出る`
     : '対応の状態を、色つきの印で管理します。'
 
   const aside = hideForm ? null : (
@@ -497,7 +514,7 @@ function MarkEditorBody({ markId }: { markId?: string }) {
         {hideForm ? (
           <ListState
             kind="forbidden"
-            description={editing ? permissionDeniedMessage('store') : permissionDeniedMessage('store')}
+            description={forbiddenMessageForRole(staffRole, 'store', { error: loadForbiddenError })}
           />
         ) : null}
         {!hideForm && loadState === 'error' ? (
@@ -517,7 +534,7 @@ function MarkEditorBody({ markId }: { markId?: string }) {
               {editing ? (
                 <>
                   {rulesState === 'not-connected' ? <p className={styles.fieldNote}>自動で変えるきまりは、まだこの環境で使えません。</p> : null}
-                  {rulesState === 'forbidden' ? <p className={styles.fieldNote}>{permissionDeniedMessage('store')}</p> : null}
+                  {rulesState === 'forbidden' ? <p className={styles.fieldNote}>{forbiddenMessageForRole(staffRole, 'store', { error: rulesForbiddenError })}</p> : null}
                   {rulesState === 'error' ? (
                     <div className={styles.inlineRetry}>
                       <Notice tone="danger" className={styles.fieldErrorNoticePlacement} >きまりを読み込めませんでした。</Notice>
@@ -529,7 +546,7 @@ function MarkEditorBody({ markId }: { markId?: string }) {
                   {rules.map((rule) => (
                     <div key={rule.id} className={styles.ruleRow} data-off={rule.isActive ? undefined : ''}>
                       <Zap className={styles.ruleIcon} aria-hidden="true" />
-                      <span className={styles.ruleWhen} title={rule.name}>{`${WHEN_WORDS[rule.event] ?? eventLabel(rule.event)}${rule.isActive ? '' : '（止めています）'}`}</span>
+                      <span className={styles.ruleWhen} title={rule.name}>{`${knownValue(WHEN_WORDS, rule.event, eventLabel(rule.event))}${rule.isActive ? '' : '（止めています）'}`}</span>
                       <span className={styles.ruleThen}>{`→ ${name.trim() || 'このマーク'}にする`}</span>
                       <IconButton size="small" aria-label={`きまり「${rule.name}」を直す`} title="直す" onClick={() => setRulesOpen(true)}>
                         <Pencil className={styles.wayIcon} aria-hidden="true" />

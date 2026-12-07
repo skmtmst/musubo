@@ -133,25 +133,25 @@ describe('BERxg 座席・卓管理', () => {
       return {success:true,data:{id:second.id}}
     })
     render(<TablesPage />)
-    fireEvent.keyDown(await screen.findByRole('button',{name:first.label}),{key:'ArrowRight'})
+    fireEvent.keyDown(await screen.findByRole('button',{name:`${first.label}・${first.max_capacity}人卓`}),{key:'ArrowRight'})
     if(operation==='追加'){
       fireEvent.click(screen.getByRole('button',{name:'卓を作る'}))
       fireEvent.change(screen.getByLabelText('卓番'),{target:{value:'T9'}})
       fireEvent.change(screen.getByLabelText('表示名'),{target:{value:'新しい卓'}})
       fireEvent.click(within(screen.getByRole('dialog',{name:'卓を作る'})).getByRole('button',{name:'卓を作る'}))
       expect(await screen.findByText('T9 · 新しい卓')).toBeTruthy()
-      expect(await screen.findByRole('button',{name:'新しい卓'})).toBeTruthy()
+      expect(await screen.findByRole('button',{name:`新しい卓・${first.max_capacity}人卓`})).toBeTruthy()
     }else{
       const row=screen.getByText('T2 · 奥の卓').closest('li')!
       fireEvent.click(within(row).getByRole('button',{name:'T2・奥の卓のその他操作'}))
       fireEvent.click(screen.getByRole('menuitem',{name:'削除'}))
       fireEvent.click(screen.getByRole('button',{name:'削除する'}))
       await waitFor(()=>expect(screen.queryByText('T2 · 奥の卓')).toBeNull())
-      expect(screen.queryByRole('button',{name:second.label})).toBeNull()
+      expect(screen.queryByRole('button',{name:new RegExp(`^${second.label}`)})).toBeNull()
       expect(screen.queryByRole('button',{name:second.id})).toBeNull()
     }
     await waitFor(()=>expect(screen.queryByText('座席図を読み込み中です。')).toBeNull())
-    expect(screen.getByRole('button',{name:first.label}).getAttribute('transform')).toContain('translate(60 50)')
+    expect(screen.getByRole('button',{name:`${first.label}・${first.max_capacity}人卓`}).getAttribute('transform')).toContain('translate(60 50)')
     expect(screen.getByText('未保存の変更があります')).toBeTruthy()
   })
   it('卓一覧の横から単一スイッチの窓を開き、版付きで保存できる', async () => {
@@ -250,10 +250,55 @@ describe('BERxg 座席・卓管理', () => {
     expect(icons).toHaveLength(4)
     for (const icon of icons) expect(icon.classList.contains('lucide-inbox')).toBe(true)
     for (const label of ['卓数', '受付中の卓', '受付中の定員', '個室', '卓一覧']) expect(board.textContent).toContain(label)
-    expect(screen.getByRole('button', { name: '卓の表示' }).textContent).toContain('すべて')
+    expect(within(screen.getByRole('tablist', { name: '卓一覧の階・エリア' })).getByRole('tab', { name: 'すべて' }).getAttribute('aria-selected')).toBe('true')
     expect(board.textContent).toContain('受付中')
     expect(screen.queryByText('結合のルール')).toBeNull()
     expect(screen.getByText('T3 · 窓側4人卓')).not.toBeNull()
+  })
+
+  it('長方形とカウンターの椅子配置をプレビューしながら変更できる', async () => {
+    render(<TablesPage />)
+    fireEvent.click(await screen.findByRole('button', { name: '卓を作る' }))
+    const dialog = screen.getByRole('dialog', { name: '卓を作る' })
+    fireEvent.click(within(dialog).getByRole('button', { name: '長方形' }))
+    const arrangement = within(dialog).getByRole('group', { name: '椅子の配置' })
+    fireEvent.click(within(arrangement).getByRole('button', { name: '片側' }))
+    const side = within(dialog).getByRole('group', { name: '椅子を置く側' })
+    fireEvent.click(within(side).getByRole('button', { name: '右' }))
+    const chairs = dialog.querySelectorAll('[class*="previewChair"]')
+    expect(chairs.length).toBeGreaterThan(0)
+    expect([...chairs].every(chair => chair.getAttribute('data-side') === 'right')).toBe(true)
+    fireEvent.click(within(dialog).getByRole('button', { name: '四角' }))
+    expect(within(dialog).getByRole('group', { name: '椅子の配置' })).toBeTruthy()
+    expect(within(dialog).getByRole('group', { name: '椅子を置く側' })).toBeTruthy()
+    expect(new Set([...dialog.querySelectorAll('[class*="previewChair"]')].map(chair => chair.getAttribute('data-side'))).size).toBe(2)
+    fireEvent.click(within(within(dialog).getByRole('group', { name: '椅子の配置' })).getByRole('button', { name: '四方' }))
+    expect(within(dialog).queryByRole('group', { name: '椅子を置く側' })).toBeNull()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'カウンター' }))
+    expect(within(dialog).queryByRole('group', { name: '椅子の配置' })).toBeNull()
+    expect(within(dialog).getByRole('group', { name: '椅子を置く側' })).toBeTruthy()
+  })
+
+  it('卓一覧の階タブは座席図と別に一覧を絞る', async () => {
+    const base = { storeId:'store-1', width:500, height:500, version:1, outline:[], fixtures:[], tables:[] }
+    floorApi.floors.mockResolvedValue({ success:true, data:[{...base,id:'floor-a',name:'1階'},{...base,id:'floor-b',name:'テラス'}] })
+    fixture.snapshot.mockResolvedValue({ data: snapshotOf({ tables: tables.map((t, i) => ({ ...t, floor_id: i === 0 ? 'floor-a' : 'floor-b' })) }) })
+    render(<TablesPage />)
+    const tabs = await screen.findByRole('tablist', { name:'卓一覧の階・エリア' })
+    const terrace = await within(tabs).findByRole('tab', { name:'テラス' })
+    const first = `${tables[0].code} · ${tables[0].label}`
+    const second = `${tables[1].code} · ${tables[1].label}`
+    await screen.findByText(first)
+    fireEvent.click(terrace)
+    expect(screen.queryByText(first)).toBeNull()
+    expect(screen.getByText(second)).toBeTruthy()
+    const statuses = screen.getByRole('group', { name:'卓の状態' })
+    fireEvent.click(within(statuses).getByRole('button', { name:'停止中' }))
+    expect(screen.queryByText(second)).toBeNull()
+    fireEvent.click(within(statuses).getByRole('button', { name:'全状態' }))
+    expect(screen.getByText(second)).toBeTruthy()
+    fireEvent.click(within(tabs).getByRole('tab', { name:'すべて' }))
+    expect(screen.getByText(first)).toBeTruthy()
   })
 
   it('卓の行にはメニュー1個だけを出し、停止の確認を開くまで更新しない', async () => {
@@ -539,7 +584,7 @@ describe('BERxg 座席・卓管理', () => {
     fireEvent.click(within(screen.getByRole('dialog', { name: '卓を作る' })).getByRole('button', { name: '階・エリア' }))
     const floorPicker = screen.getByRole('dialog', { name: '階・エリアを選ぶ' })
     fireEvent.click(within(floorPicker).getByRole('radio', { name: '2階' }))
-    fireEvent.click(within(floorPicker).getByRole('button', { name: '選ぶ' }))
+    fireEvent.click(within(floorPicker).getByRole('button', { name: '選択する' }))
     fireEvent.click(within(screen.getByRole('dialog', { name: '卓を作る' })).getByRole('button', { name: /^卓を作る$/ }))
     await waitFor(() => expect(fixture.createTable).toHaveBeenCalledWith('account-1', expect.objectContaining({ floorId: 'floor-2', expectedTargetVersion: 7 })))
     expect(fixture.createTable.mock.calls[0][1]).toMatchObject({floorX:30,floorY:168,width:80,height:80})
@@ -749,4 +794,115 @@ it('最新Penでは旧自動配席の説明カードを表示しない', async (
   await screen.findByText('卓一覧')
   expect(screen.queryByText('自動配席ルール')).toBeNull()
   expect(screen.queryByText(/直接来店も同じ候補を使います/)).toBeNull()
+})
+
+it('丸い卓の向かい合わせと方向を保存する', async () => {
+  render(<TablesPage />)
+  fireEvent.click(await screen.findByRole('button', { name: '卓を作る' }))
+  const dialog = screen.getByRole('dialog', { name: '卓を作る' })
+  fireEvent.change(within(dialog).getByLabelText('卓番'), { target: { value: 'T5' } })
+  fireEvent.change(within(dialog).getByLabelText('表示名'), { target: { value: '丸い卓' } })
+  fireEvent.click(within(dialog).getByRole('button', { name: '丸' }))
+  fireEvent.click(within(within(dialog).getByRole('group', { name: '椅子の配置' })).getByRole('button', { name: '向かい合わせ' }))
+  fireEvent.click(within(within(dialog).getByRole('group', { name: '椅子を置く側' })).getByRole('button', { name: '右' }))
+  fireEvent.click(within(dialog).getByRole('button', { name: '卓を作る' }))
+  await waitFor(() => expect(fixture.createTable).toHaveBeenCalledWith('account-1', expect.objectContaining({ shape: 'circle', chairArrangement: 'both', chairSide: 'right' })))
+})
+
+it('以前の方向がない丸卓は全周の均等配置として編集する', async () => {
+  fixture.snapshot.mockResolvedValue({ data: snapshotOf({ tables: tables.map(t => t.id === 't3' ? { ...t, shape: 'circle', chair_arrangement: 'both', chair_side: null } : t) }) })
+  render(<TablesPage />)
+  const row = (await screen.findByText('T3 · 窓側4人卓')).closest('li')!
+  fireEvent.click(within(row).getByRole('button', { name: 'T3・窓側4人卓のその他操作' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: '変更' }))
+  const dialog = screen.getByRole('dialog', { name: '卓を変更する' })
+  expect(within(within(dialog).getByRole('group', { name: '椅子の配置' })).getByRole('button', { name: 'まわりに均等' }).getAttribute('aria-pressed')).toBe('true')
+})
+
+it('四角の卓で選んだ椅子の配置と置く側を保存し、四方では側を空にして保存する', async () => {
+  render(<TablesPage />)
+  fireEvent.click(await screen.findByRole('button', { name: '卓を作る' }))
+  const dialog = screen.getByRole('dialog', { name: '卓を作る' })
+  fireEvent.change(within(dialog).getByLabelText('卓番'), { target: { value: 'T6' } })
+  fireEvent.change(within(dialog).getByLabelText('表示名'), { target: { value: '四角片側卓' } })
+  fireEvent.click(within(within(dialog).getByRole('group', { name: '椅子の配置' })).getByRole('button', { name: '片側' }))
+  fireEvent.click(within(within(dialog).getByRole('group', { name: '椅子を置く側' })).getByRole('button', { name: '右' }))
+  const chairs = [...dialog.querySelectorAll('[class*="previewChair"]')]
+  expect(chairs.length).toBe(2)
+  expect(chairs.every(chair => chair.getAttribute('data-side') === 'right')).toBe(true)
+  fireEvent.click(within(dialog).getByRole('button', { name: '卓を作る' }))
+  await waitFor(() => expect(fixture.createTable).toHaveBeenCalledWith('account-1', expect.objectContaining({ shape: 'rectangle', chairArrangement: 'one', chairSide: 'right' })))
+
+  fireEvent.click(await screen.findByRole('button', { name: '卓を作る' }))
+  const second = screen.getByRole('dialog', { name: '卓を作る' })
+  fireEvent.change(within(second).getByLabelText('卓番'), { target: { value: 'T7' } })
+  fireEvent.change(within(second).getByLabelText('表示名'), { target: { value: '四角四方卓' } })
+  fireEvent.click(within(within(second).getByRole('group', { name: '椅子の配置' })).getByRole('button', { name: '四方' }))
+  expect(within(second).queryByRole('group', { name: '椅子を置く側' })).toBeNull()
+  fireEvent.click(within(second).getByRole('button', { name: '卓を作る' }))
+  await waitFor(() => expect(fixture.createTable).toHaveBeenLastCalledWith('account-1', expect.objectContaining({ shape: 'rectangle', chairArrangement: 'all', chairSide: null })))
+})
+
+it('保存した四角卓の椅子配置を編集で復元し、従来の方向未保存4人卓は上下配置を保つ', async () => {
+  fixture.snapshot.mockResolvedValue({
+    data: snapshotOf({
+      tables: tables.map(t => t.id === 't1'
+        ? { ...t, shape: 'rectangle', chair_arrangement: 'one', chair_side: 'right' }
+        : t.id === 't3'
+          ? { ...t, shape: 'rectangle', max_capacity: 4, chair_arrangement: 'both', chair_side: null }
+          : t),
+    }),
+  })
+  render(<TablesPage />)
+  const savedRow = (await screen.findByText('T1 · 2人卓')).closest('li')!
+  fireEvent.click(within(savedRow).getByRole('button', { name: 'T1・2人卓のその他操作' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: '変更' }))
+  const savedDialog = screen.getByRole('dialog', { name: '卓を変更する' })
+  expect(within(within(savedDialog).getByRole('group', { name: '椅子の配置' })).getByRole('button', { name: '片側' }).getAttribute('aria-pressed')).toBe('true')
+  expect(within(within(savedDialog).getByRole('group', { name: '椅子を置く側' })).getByRole('button', { name: '右' }).getAttribute('aria-pressed')).toBe('true')
+  expect([...savedDialog.querySelectorAll('[class*="previewChair"]')].every(chair => chair.getAttribute('data-side') === 'right')).toBe(true)
+  fireEvent.click(within(savedDialog).getByRole('button', { name: 'キャンセル' }))
+
+  const legacyRow = (await screen.findByText('T3 · 窓側4人卓')).closest('li')!
+  fireEvent.click(within(legacyRow).getByRole('button', { name: 'T3・窓側4人卓のその他操作' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: '変更' }))
+  const legacyDialog = screen.getByRole('dialog', { name: '卓を変更する' })
+  expect(within(within(legacyDialog).getByRole('group', { name: '椅子の配置' })).getByRole('button', { name: '両側' }).getAttribute('aria-pressed')).toBe('true')
+  expect(within(within(legacyDialog).getByRole('group', { name: '椅子を置く側' })).getByRole('button', { name: '上下' }).getAttribute('aria-pressed')).toBe('true')
+  expect([...legacyDialog.querySelectorAll('[class*="previewChair"]')].map(chair => chair.getAttribute('data-side'))).toEqual(['top', 'top', 'bottom', 'bottom'])
+})
+
+it('新規作成や従来の方向未保存卓で最大人数を2から4へ上げても、側を触らなければ上下に並び chairSide は null で保存する', async () => {
+  fixture.snapshot.mockResolvedValue({
+    data: snapshotOf({
+      tables: tables.map(t => t.id === 't1'
+        ? { ...t, shape: 'rectangle', max_capacity: 2, chair_arrangement: 'both', chair_side: null }
+        : t),
+    }),
+  })
+  render(<TablesPage />)
+  fireEvent.click(await screen.findByRole('button', { name: '卓を作る' }))
+  const createDialog = screen.getByRole('dialog', { name: '卓を作る' })
+  expect(within(within(createDialog).getByRole('group', { name: '椅子を置く側' })).getByRole('button', { name: '左右' }).getAttribute('aria-pressed')).toBe('true')
+  expect([...createDialog.querySelectorAll('[class*="previewChair"]')].map(chair => chair.getAttribute('data-side'))).toEqual(['left', 'right'])
+
+  fireEvent.change(within(createDialog).getByLabelText('卓番'), { target: { value: 'T8' } })
+  fireEvent.change(within(createDialog).getByLabelText('表示名'), { target: { value: '自動4人卓' } })
+  fireEvent.change(within(createDialog).getByLabelText('最大人数'), { target: { value: '4' } })
+  expect(within(within(createDialog).getByRole('group', { name: '椅子を置く側' })).getByRole('button', { name: '上下' }).getAttribute('aria-pressed')).toBe('true')
+  expect([...createDialog.querySelectorAll('[class*="previewChair"]')].map(chair => chair.getAttribute('data-side'))).toEqual(['top', 'top', 'bottom', 'bottom'])
+  expect(createDialog.textContent).toContain('椅子4席を自動配置')
+  fireEvent.click(within(createDialog).getByRole('button', { name: '卓を作る' }))
+  await waitFor(() => expect(fixture.createTable).toHaveBeenLastCalledWith('account-1', expect.objectContaining({ shape: 'rectangle', maxCapacity: 4, chairArrangement: 'both', chairSide: null })))
+
+  const row = (await screen.findByText('T1 · 2人卓')).closest('li')!
+  fireEvent.click(within(row).getByRole('button', { name: 'T1・2人卓のその他操作' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: '変更' }))
+  const editDialog = screen.getByRole('dialog', { name: '卓を変更する' })
+  expect([...editDialog.querySelectorAll('[class*="previewChair"]')].map(chair => chair.getAttribute('data-side'))).toEqual(['left', 'right'])
+  fireEvent.change(within(editDialog).getByLabelText('最大人数'), { target: { value: '4' } })
+  expect(within(within(editDialog).getByRole('group', { name: '椅子を置く側' })).getByRole('button', { name: '上下' }).getAttribute('aria-pressed')).toBe('true')
+  expect([...editDialog.querySelectorAll('[class*="previewChair"]')].map(chair => chair.getAttribute('data-side'))).toEqual(['top', 'top', 'bottom', 'bottom'])
+  fireEvent.click(within(editDialog).getByRole('button', { name: '変更を保存' }))
+  await waitFor(() => expect(fixture.updateTable).toHaveBeenLastCalledWith('account-1', 't1', expect.objectContaining({ shape: 'rectangle', maxCapacity: 4, chairArrangement: 'both', chairSide: null })))
 })

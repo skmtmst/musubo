@@ -97,7 +97,28 @@ afterEach(async () => {
   vi.useRealTimers()
 })
 
+describe('統括の設定の配置', () => {
+  it('題と設定メニューを共通の一覧の型へ置く', () => {
+    const frame = host.querySelector('[data-page-template="list"]')!
+    expect(frame).toBeTruthy()
+    expect(frame.querySelector('[data-template-region="heading"]')?.textContent).toContain('メンバー')
+    expect(frame.querySelector('[data-template-region="heading"] button')).toBeTruthy()
+    expect(frame.querySelector('[data-content-surface="board"]')).toBeTruthy()
+    const menu = screen.getByRole('navigation', { name: '統括の設定' })
+    expect(menu.closest('[data-template-region="folders"]')).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'メンバー' }).getAttribute('aria-current')).toBe('page')
+  })
+})
+
 describe('V8 統括のメンバーの窓', () => {
+  it('未設定の有効メンバーを一覧より前の知らせと行の札で示す', () => {
+    const table = screen.getByRole('table', { name: '権限者の一覧' })
+    const notice = screen.getByText(/二段階認証が未設定の人が 1人/)
+    expect(notice.textContent).toContain('要確認')
+    expect(notice.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(table.textContent).toContain('二段階認証なし')
+  })
+
   it('本人の二段階認証設定を一覧の下に表示する', () => {
     expect(screen.getByText('統括の設定')).toBeTruthy()
     expect(screen.getByRole('link', { name: 'メンバー' }).getAttribute('aria-current')).toBe('page')
@@ -166,7 +187,7 @@ describe('V8 統括のメンバーの窓', () => {
 
     await act(async () => { buttonByText('変更を保存する')!.click() })
     await flush()
-    await act(async () => { buttonByText('変える')!.click() })
+    await act(async () => { buttonByText('変更する')!.click() })
     await flush()
     expect(update).toHaveBeenCalledTimes(1)
     const body = update.mock.calls[0][1] as Record<string, unknown>
@@ -196,7 +217,7 @@ describe('V8 統括のメンバーの窓', () => {
     await flush()
     expect(dialogTitles()).toEqual(['本部 太郎 さんの権限を変えますか？'])
     // 管理者を止めるので本人確認つきの確定になる。
-    await act(async () => { buttonByText('確認コードを入れて変える')!.click() })
+    await act(async () => { buttonByText('確認コードを入れて変更する')!.click() })
     await flush()
     expect(update).toHaveBeenCalled()
     const body = update.mock.calls.at(-1)![1] as Record<string, unknown>
@@ -205,7 +226,7 @@ describe('V8 統括のメンバーの窓', () => {
   })
 })
 
-describe('V8 統括のメンバーの表の列（絵 r4ARpV・2026-10-08）', () => {
+describe('統括のメンバー一覧の列幅', () => {
   it('名前の列は 160 で守り、伸び縮みするのはメールアドレスだけ', async () => {
     const { readFileSync } = await import('node:fs')
     const { resolve } = await import('node:path')

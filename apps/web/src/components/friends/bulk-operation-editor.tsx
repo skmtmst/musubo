@@ -1,6 +1,7 @@
 'use client'
 
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
+import type { EntityKind } from '@/components/shared/entity-picker-sources'
 import { useEffect, useState } from 'react'
 import type { FriendBulkOperation } from '@line-crm/shared'
 import { api, ApiError } from '@/lib/api'
@@ -10,7 +11,11 @@ import { Field, TextArea } from '@/components/shared/form-controls'
 import ListState from '@/components/shared/list-state'
 import type { BulkOperationInput } from './bulk-operation-input'
 
-type Choice = { id: string; name: string; versionId?: string }
+type Choice = { id: string; name: string; versionId?: string; folderId?: string | null; groupId?: string | null }
+const ENTITY_KIND_BY_OP: Partial<Record<FriendBulkOperation['kind'], EntityKind>> = {
+  add_tag: 'tag', remove_tag: 'tag', start_scenario: 'scenario', stop_scenario: 'scenario',
+  set_reminder: 'reminder', run_common_action: 'common_action',
+}
 const LABELS: Partial<Record<FriendBulkOperation['kind'], string>> = {
   add_tag: 'どのタグ', remove_tag: 'どのタグ', assign_operator: '担当者',
   start_scenario: 'シナリオ', stop_scenario: 'シナリオ', set_support: '対応マーク',
@@ -50,7 +55,7 @@ export default function BulkOperationEditor({ kind, accountId, tags, input, onCh
             const res = await api.scenarios.listPage({ accountId: accountId!, page, limit: 200 })
             if (!current) return
             if (!res.success) throw new Error('failed')
-            items.push(...res.data.items.map(({ id, name }) => ({ id, name })))
+            items.push(...res.data.items.map(({ id, name, folderId }) => ({ id, name, folderId: folderId ?? null })))
             if (items.length >= res.data.total || res.data.items.length === 0) break
           }
         } else if (kind === 'set_support') {
@@ -90,7 +95,7 @@ export default function BulkOperationEditor({ kind, accountId, tags, input, onCh
   return (
     <>
       <Field label={label} required>
-        <EntitySelect clearable size="full" aria-label={label} placeholder="選んでください" value={input.resourceId} disabled={disabled}
+        <EntitySelect kind={ENTITY_KIND_BY_OP[kind]} clearable size="full" aria-label={label} placeholder="選んでください" value={input.resourceId} disabled={disabled}
           options={items.map((item) => ({ ...entityOptionMetadata(item), value: item.id, label: item.name }))}
           onChange={(value) => {
             const choice = items.find((item) => item.id === value)

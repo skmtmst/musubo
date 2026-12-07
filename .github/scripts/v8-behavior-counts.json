@@ -1,0 +1,273 @@
+{
+  "baseline": {
+    "run": 47639022584,
+    "head_sha": "97523434c3c7ba91387467e8ea770abceefdc04f",
+    "node_pass": 636,
+    "note": "Minimums from successful logs; raise when coverage grows. Never lower to bypass a failure. Targeted selection is dynamic and requires at least one actual case."
+  },
+  "steps": {
+    "setup-video": {
+      "tap": [
+        2
+      ],
+      "name": "Setup chip navigation and style choice video layout",
+      "source_run": 47685972276,
+      "source_job": 146207725800
+    },
+    "close-menu": {
+      "tap": [
+        4
+      ],
+      "name": "Close controls and menu colors stay neutral"
+    },
+    "navigation-1152": {
+      "tap": [
+        2
+      ],
+      "name": "No permission copy flashes during navigation (1152)"
+    },
+    "navigation-remaining": {
+      "tap": [
+        2
+      ],
+      "name": "No permission copy flashes during navigation (remaining cases)"
+    },
+    "permission-flash": {
+      "tap": [
+        6
+      ],
+      "name": "No permission copy flashes during navigation (common gates)"
+    },
+    "navigation-tracking": {
+      "tap": [
+        16
+      ],
+      "name": "Navigation request tracking"
+    },
+    "mixed-3": {
+      "tap": [
+        6,
+        10
+      ],
+      "name": "Behavior and mixed V8 browser fixtures (shard 3)"
+    },
+    "mixed-4": {
+      "tap": [
+        7,
+        30
+      ],
+      "name": "Behavior and mixed V8 browser fixtures (shard 4)"
+    },
+    "mixed-5": {
+      "tap": [
+        90,
+        1,
+        17
+      ],
+      "name": "Behavior and mixed V8 browser fixtures (shard 5)"
+    },
+    "mixed-7": {
+      "tap": [
+        174,
+        6
+      ],
+      "name": "Behavior and mixed V8 browser fixtures (shard 7)"
+    },
+    "mixed-8": {
+      "tap": [
+        103,
+        47
+      ],
+      "name": "Behavior and mixed V8 browser fixtures (shard 8)"
+    },
+    "components": {
+      "tap": [
+        42
+      ],
+      "name": "Additional V8 component browser fixtures"
+    },
+    "pages": {
+      "tap": [
+        2,
+        2,
+        2,
+        2,
+        1,
+        1,
+        2,
+        5,
+        1,
+        9
+      ],
+      "name": "Additional V8 page browser fixtures"
+    },
+    "sidebar": {
+      "tap": [
+        11
+      ],
+      "name": "Sidebar, booking and pagination details stay as designed"
+    },
+    "narrow": {
+      "tap": [
+        3
+      ],
+      "name": "Narrow preview opens once and preserves form input"
+    },
+    "footer": {
+      "tap": [
+        2
+      ],
+      "name": "Create and edit footers stay at the page bottom"
+    },
+    "speed-controls": {
+      "tap": [
+        27
+      ],
+      "name": "Speed measurement and reference policy controls"
+    },
+    "targeted": {
+      "tap": [
+        1
+      ],
+      "name": "Targeted V8 behavior checks for affected screens",
+      "per_selected_file": true
+    },
+    "train17": {
+      "reports": [
+        {
+          "path": "/tmp/v8-guard/stgfix17/results.json",
+          "minimum": 5,
+          "fresh": true,
+          "keys": [
+            "results"
+          ],
+          "complete": true
+        }
+      ],
+      "name": "Train 17 waitlist failure and inflow mouse regressions"
+    },
+    "preview": {
+      "reports": [
+        {
+          "path": "/tmp/v8-guard/stgfix18-preview/results.json",
+          "minimum": 4,
+          "fresh": true,
+          "keys": [
+            "results"
+          ],
+          "complete": true
+        }
+      ],
+      "name": "Booking preview date agrees through settings and preview tabs"
+    },
+    "list-rows": {
+      "reports": [
+        {
+          "path": "/tmp/v8-guard/list-rows.json",
+          "minimum": 176,
+          "fresh": true
+        },
+        {
+          "path": "/tmp/v8-guard/list-skeleton.json",
+          "minimum": 124,
+          "fresh": true
+        }
+      ],
+      "name": "List row rules",
+      "lines": [
+        {
+          "pattern": "^\u4e00\u89a7\u306e\u884c\u306e\u898b\u5f35\u308a: \u5408\u683c$",
+          "minimum": 1
+        }
+      ]
+    },
+    "virtual": {
+      "tap": [
+        3
+      ],
+      "reports": [
+        {
+          "path": "/tmp/v8-guard/stress-table/results.json",
+          "minimum": 3,
+          "fresh": true
+        }
+      ],
+      "name": "Virtual table selection, keyboard and layout"
+    },
+    "speed-measurement": {
+      "reports": [
+        {
+          "path": "/tmp/v8-guard/speed.json",
+          "minimum": 11,
+          "fresh": true,
+          "keys": [
+            "measured"
+          ],
+          "complete": true,
+          "samples": 5
+        }
+      ],
+      "name": "Common V8 speed checks (11 scenes, five medians)"
+    },
+    "train17-targets": {
+      "reports": [
+        {
+          "path": "/tmp/v8-guard/speed.json",
+          "minimum": 11,
+          "fresh": false,
+          "keys": [
+            "measured"
+          ],
+          "complete": true,
+          "samples": 5
+        }
+      ],
+      "name": "Train 17 absolute targets"
+    },
+    "stress-targets": {
+      "reports": [
+        {
+          "path": "/tmp/v8-guard/speed.json",
+          "minimum": 11,
+          "fresh": false,
+          "keys": [
+            "measured"
+          ],
+          "complete": true,
+          "samples": 5
+        }
+      ],
+      "name": "2000 friends meet absolute speed targets"
+    },
+    "perf-targets": {
+      "reports": [
+        {
+          "path": "/tmp/v8-guard/speed.json",
+          "minimum": 11,
+          "fresh": false,
+          "keys": [
+            "measured"
+          ],
+          "complete": true,
+          "samples": 5
+        }
+      ],
+      "name": "PERF-01 fixed list speed targets"
+    },
+    "speed-report": {
+      "reports": [
+        {
+          "path": "/tmp/v8-guard/speed.json",
+          "minimum": 11,
+          "fresh": false,
+          "keys": [
+            "measured"
+          ],
+          "complete": true,
+          "samples": 5
+        }
+      ],
+      "name": "Report speed reference results (including incomplete measurements)"
+    }
+  }
+}

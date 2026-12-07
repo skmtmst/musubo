@@ -1,6 +1,7 @@
 'use client'
 
 import { automationWaitLabel } from '@line-crm/shared'
+import { knownValue } from '@/lib/known-value'
 
 import type { CommonActionResources, CommonActionStep } from '@/lib/api'
 import { newCommonActionStep, newStepId } from '@/components/automations/common-action-editor'
@@ -28,10 +29,9 @@ export function newBranchStep(): CommonActionStep {
 }
 
 /*
- * 監査 R476: 分岐の編集で画面に出ない条件と後続の子処理を消さない。
- * AND/OR・全条件・両側の全処理を表示し、対象の項目だけを更新する。
- * 対象以外の配列は絶対に切り詰めない。表示できない構造は読み取り専用の
- * 行で残し、単純な選択欄で上書きさせない。削除は明示操作に限る。
+ * 分岐の編集で画面に出ない条件や後続の子処理を欠落させない。
+ * AND/OR・全条件・両側の全処理を表示して対象項目だけを更新し、対象以外の配列は切り詰めない。
+ * 表示できない構造は読み取り専用の行で保ち、単純な選択欄で上書きさせない。削除は明示操作に限る。
  */
 export type BranchPatch =
   | { kind: 'operator'; operator: 'AND' | 'OR' }
@@ -138,14 +138,14 @@ const OPERATOR_LABEL: Record<'AND' | 'OR', string> = {
   OR: 'どれかに当てはまる',
 }
 
-const RULE_TYPE_LABEL: Record<string, string> = {
+const RULE_TYPE_LABEL: Record<string, string> = Object.assign(Object.create(null), {
   tag_exists: 'タグがある',
   tag_not_exists: 'タグがない',
-}
+})
 
 /* 編集画面で扱えない子処理は読み取り専用で残す。消さない。 */
 function readonlyStepSummary(step: CommonActionStep): string {
-  const label = ACTION_LABELS[step.type] ?? step.type
+  const label = knownValue(ACTION_LABELS, step.type, 'この手順の種類は表示できません')
   if (step.type === 'wait') {
     return automationWaitLabel(step.params)
   }
@@ -159,7 +159,7 @@ export default function BranchEditors({
   onRemove,
   onlyId,
 }: {
-  /* 全体の実行順の配列。分岐の見出し番号はここでの位置と一致させる（監査 R474）。 */
+  /* 全体の実行順の配列。分岐の見出し番号はここでの位置と一致させる。 */
   steps: CommonActionStep[]
   resources: CommonActionResources
   onUpdate: (id: string, patch: BranchPatch) => void
@@ -230,7 +230,7 @@ export default function BranchEditors({
                 </div>
               ) : (
                 <p key={`${step.id}-rule-${ruleIndex}`} className="text-ink-secondary text-sm">
-                  条件{ruleIndex + 1}（{RULE_TYPE_LABEL[rule.type] ?? rule.type}。ここでは変えられません）
+                  条件{ruleIndex + 1}（{knownValue(RULE_TYPE_LABEL, rule.type, 'この条件の種類は表示できません')}。ここでは変えられません）
                 </p>
               ))}
               <Button onClick={() => onUpdate(step.id, { kind: 'ruleAdd' })}>条件を足す</Button>

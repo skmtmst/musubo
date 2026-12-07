@@ -367,7 +367,7 @@ function CommonVarsListInner() {
   const [replacementId, setReplacementId] = useState('')
   const [replacementImpact, setReplacementImpact] = useState<CommonVarReplacementImpact | null>(null)
   const [replacementPhase, setReplacementPhase] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle')
-  /** 消した理由・止める理由。差し替え・削除・止めるのどれにも必須。 */
+  /** 削除理由・停止理由。差し替え・削除・停止のどれにも必須。 */
   const [deleteReason, setDeleteReason] = useState('')
   /** 削除の確認のために打ってもらう差し込みキー。 */
   const [typedKey, setTypedKey] = useState('')
@@ -696,7 +696,7 @@ function CommonVarsListInner() {
   const selectedUserFolder = folders.find((folder) => folder.id === folderFilter) ?? null
   const folderRows = managedFolderNavRows('common_var', folders, { allId: '', unfiledId: UNGROUPED }).map(row => ({ ...row,
     leadingActions: canWrite && selectedUserFolder?.id === row.id ? [
-      { id: 'edit-folder', label: 'フォルダ名を変える', onSelect: () => folderControlRef.current?.startEdit(selectedUserFolder) },
+      { id: 'edit-folder', label: 'フォルダ名を変更する', onSelect: () => folderControlRef.current?.startEdit(selectedUserFolder) },
       { id: 'delete-folder', label: 'フォルダを削除する', tone: 'danger' as const, onSelect: () => folderControlRef.current?.startDelete(selectedUserFolder) },
     ] : [],
   }))

@@ -123,7 +123,7 @@ function insertPlacement(
 }
 
 type TestEnv = {
-  Bindings: { DB: D1Database };
+  Bindings: { DB: D1Database; NEN_PHOTO_PUBLIC_PIPELINE_ENABLED?: string };
   Variables: { staff: { id: string; name: string; role: string; readOnly: boolean } };
 };
 
@@ -132,7 +132,7 @@ function app(db: D1Database) {
   target.use('*', async (c, next) => {
     // owner は閲覧・操作どちらの権限確認も通る。
     c.set('staff', { id: 'env-owner', name: '管理者', role: 'owner', readOnly: false });
-    c.env = { DB: db };
+    c.env = { DB: db, NEN_PHOTO_PUBLIC_PIPELINE_ENABLED: 'true' };
     await next();
   });
   target.route('/', nenMembers);

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AccountStyle } from '@line-crm/shared'
 import { setTestReducedMotion } from '@/test-utils/reduced-motion'
 import StyleSetupWizard from './wizard'
-import StyleChoiceStep, { StyleChoiceStatus } from './style-choice-step'
+import StyleChoiceStep, { STYLE_NOT_READY_REASON, STYLE_READY, StyleChoiceStatus } from './style-choice-step'
 import { STYLE_EXPERIENCE_SCRIPT } from './style-experience-player'
 import { STYLE_CHOICES, styleLabel, type StyleState } from './model'
 
@@ -65,13 +65,23 @@ describe('スタイルを選ぶ画面（共通節 S）', () => {
     expect(calls.save).not.toHaveBeenCalled()
   })
 
+  it('スクロールした状態でスタイルを切り替えると、本文の先頭へ戻る', () => {
+    render(<StyleSetupWizard accountId="a" state={pending} onClose={calls.closed} />)
+    const dialog = screen.getByRole('dialog', { name: '使い方のスタイルを選ぶ' })
+    const body = dialog.querySelector<HTMLElement>('[data-window-body]')!
+    body.scrollTop = 180
+    expect(body.scrollTop).toBe(180)
+    view('consult')
+    expect(body.scrollTop).toBe(0)
+  })
+
   it('見る・選ぶでは保存せず、［次へ］の先の保存で選んだスタイルだけを送る', async () => {
     render(<StyleSetupWizard accountId="a" state={pending} onClose={calls.closed} />)
     expect(viewing()).toBe(styleLabel('restaurant'))
-    view('salon')
+    view('standard')
     fireEvent.click(screen.getByRole('button', { name: 'このスタイルにする' }))
-    view('lesson')
-    expect(screen.getByText(`選んでいるスタイル：${styleLabel('salon')}`).getAttribute('role')).toBe('status')
+    view('restaurant')
+    expect(screen.getByText(`選んでいるスタイル：${styleLabel('standard')}`).getAttribute('role')).toBe('status')
     expect(screen.getByRole('button', { name: 'このスタイルにする' })).toBeTruthy()
     expect(calls.save).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: '次へ' }))
@@ -79,7 +89,7 @@ describe('スタイルを選ぶ画面（共通節 S）', () => {
     expect(calls.save).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: '途中保存して閉じる' }))
     await waitFor(() => expect(calls.save).toHaveBeenCalledTimes(1))
-    expect(calls.save.mock.calls[0][1]).toMatchObject({ expectedVersion: 3, style: 'salon' })
+    expect(calls.save.mock.calls[0][1]).toMatchObject({ expectedVersion: 3, style: 'standard' })
   })
 
   it('選ぶまで［次へ］は押せず、帯は「まだ選んでいません」', () => {
@@ -117,25 +127,103 @@ describe('スタイルを選ぶ画面（共通節 S）', () => {
     expect(viewing()).toBe(styleLabel('ec'))
   })
 
-  it('見本の枠は最小版と全部版で同じ枠のまま中身だけ替わる', () => {
-    const { rerender } = render(<StyleChoiceStep viewing="salon" onView={vi.fn()} chosen={null} onChoose={vi.fn()} variant="minimal" />)
+  it('見本の枠はスタイルを切り替えても同じ枠のまま動画だけ替わり、数のカードを出さない', () => {
+    const { rerender } = render(<StyleChoiceStep viewing="salon" onView={vi.fn()} chosen={null} onChoose={vi.fn()} />)
     const frame = screen.getByRole('region', { name: '見本' })
     const before = frame.className
-    rerender(<StyleChoiceStep viewing="salon" onView={vi.fn()} chosen={null} onChoose={vi.fn()} variant="full" />)
+    expect(frame.querySelector('video')?.getAttribute('src')).toBe('/onboarding/style-demos/salon.mp4')
+    expect(frame.querySelector('[data-pane="kpis"]')).toBeNull()
+    expect(frame.querySelector('[data-pane="phone"]')).toBeNull()
+    rerender(<StyleChoiceStep viewing="restaurant" onView={vi.fn()} chosen={null} onChoose={vi.fn()} />)
     expect(screen.getByRole('region', { name: '見本' })).toBe(frame)
     expect(frame.className).toBe(before)
+    expect(frame.querySelector('video')?.getAttribute('src')).toBe('/onboarding/style-demos/restaurant.mp4')
+    expect(frame.querySelector('[data-pane="kpis"]')).toBeNull()
+    expect(frame.querySelector('[data-pane="phone"]')).toBeNull()
+  })
+
+  it('「できること」と動画の見本を同じ並びの箱に入れ、詳しく見るの1ページ目も同じ構造にする', () => {
+    const { container } = render(<StyleChoiceStep viewing="restaurant" onView={vi.fn()} chosen={null} onChoose={vi.fn()} />)
+    const showcase = container.querySelector('[data-style-choice-showcase]')
+    expect(showcase).not.toBeNull()
+    expect(showcase?.contains(screen.getByRole('heading', { name: '飲食店でできること' }))).toBe(true)
+    expect(showcase?.contains(screen.getByRole('region', { name: '見本' }))).toBe(true)
+    expect(showcase?.querySelector('video')?.getAttribute('src')).toBe('/onboarding/style-demos/restaurant.mp4')
+    expect(showcase?.querySelector('[data-pane="kpis"]')).toBeNull()
+    expect(showcase?.querySelector('[data-pane="phone"]')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: '詳しく見る' }))
+    const demoShowcase = container.querySelector('[data-style-demo-showcase]')
+    expect(demoShowcase).not.toBeNull()
+    expect(demoShowcase?.querySelector('ul')).not.toBeNull()
+    expect(demoShowcase?.querySelector('video')?.getAttribute('src')).toBe('/onboarding/style-demos/restaurant.mp4')
   })
 
   it('帯の 1 行は見ているスタイルではなく選んでいるスタイルを言う', () => {
     render(<StyleChoiceStatus chosen="consult" />)
     expect(screen.getByRole('status').textContent).toBe(`選んでいるスタイル：${styleLabel('consult')}`)
   })
+
+  it('はじめの質問のスタイル選びではデモ動画を表示し、数のカードを出さない', () => {
+    render(<StyleSetupWizard accountId="a" state={pending} onClose={calls.closed} />)
+    const frame = screen.getByRole('region', { name: '見本' })
+    const expectedFiles: Record<AccountStyle, string> = {
+      restaurant: '/onboarding/style-demos/restaurant.mp4',
+      salon: '/onboarding/style-demos/salon.mp4',
+      consult: '/onboarding/style-demos/consultation.mp4',
+      lesson: '/onboarding/style-demos/lesson.mp4',
+      standard: '/onboarding/style-demos/standard.mp4',
+      ec: '/onboarding/style-demos/ec.mp4',
+    }
+    for (const style of STYLE_EXPERIENCE_SCRIPT.order) {
+      view(style)
+      const video = frame.querySelector('video')
+      expect(video).not.toBeNull()
+      expect(video?.getAttribute('src')).toBe(expectedFiles[style])
+      expect(frame.querySelector('[data-pane="kpis"]')).toBeNull()
+      expect(frame.textContent).not.toMatch(/対応待ち|空席|稼働率|今日の予約/)
+    }
+  })
+
+  it('はじめの質問のスタイル選びで動画の読み込みに失敗しても、数のカードを出さず静止画と再試行を出す', () => {
+    render(<StyleSetupWizard accountId="a" state={pending} onClose={calls.closed} />)
+    const frame = screen.getByRole('region', { name: '見本' })
+    const video = frame.querySelector('video')!
+    expect(video).not.toBeNull()
+    fireEvent.error(video)
+    expect(frame.querySelector('video')).toBeNull()
+    expect(frame.querySelector('[data-pane="kpis"]')).toBeNull()
+    expect(frame.textContent).not.toMatch(/対応待ち|空席|稼働率|今日の予約/)
+    const img = frame.querySelector('img')
+    expect(img).not.toBeNull()
+    expect(img?.getAttribute('src')).toBe('/onboarding/style-demos/restaurant.jpg')
+    expect(within(frame).getByText('動画を読み込めませんでした')).toBeTruthy()
+    fireEvent.click(within(frame).getByRole('button', { name: 'もう一度' }))
+    const retried = frame.querySelector('video')
+    expect(retried).not.toBeNull()
+    expect(retried?.getAttribute('src')).toBe('/onboarding/style-demos/restaurant.mp4')
+  })
+
+  it('詳しく見るの1ページ目でもデモ動画を表示し、数のカードを出さない', () => {
+    render(<StyleSetupWizard accountId="a" state={pending} onClose={calls.closed} />)
+    fireEvent.click(screen.getByRole('button', { name: '詳しく見る' }))
+    const demo = screen.getByRole('region', { name: '飲食店のデモ' })
+    const video = demo.querySelector('video')
+    expect(video).not.toBeNull()
+    expect(video?.getAttribute('src')).toBe('/onboarding/style-demos/restaurant.mp4')
+    expect(demo.querySelector('[data-pane="kpis"]')).toBeNull()
+    expect(demo.textContent).not.toMatch(/対応待ち|今日の予約/)
+    fireEvent.error(video!)
+    expect(demo.querySelector('[data-pane="kpis"]')).toBeNull()
+    expect(demo.querySelector('img')?.getAttribute('src')).toBe('/onboarding/style-demos/restaurant.jpg')
+    expect(within(demo).getByText('動画を読み込めませんでした')).toBeTruthy()
+  })
 })
 
 it('窓上部のスタイル切り替えから Escape を押すとデモだけ閉じる', async () => {
   render(<StyleSetupWizard accountId="a" state={pending} onClose={calls.closed} />)
   fireEvent.click(screen.getByRole('button', { name: '詳しく見る' }))
-  const styleButton = within(group()).getByRole('button', { name: 'サロン' })
+  const styleButton = within(group()).getByRole('button', { name: '標準' })
   styleButton.focus()
   fireEvent.keyDown(styleButton, { key: 'Escape' })
   expect(screen.getByRole('button', { name: '詳しく見る' })).toBeTruthy()
@@ -175,7 +263,7 @@ it('はじめの質問のデモで選ぶと、選択を渡し選択済みボタ�
   expect(within(dialog).getByText('選んでいるスタイル：飲食店')).toBeTruthy()
 })
 
-it.each(STYLE_EXPERIENCE_SCRIPT.order.flatMap(style => [0, 1, 2, 3, 4].map(page => ({ style, page }))))('$style の $page ページからスタイルを選べる', ({ style, page }) => {
+it.each(STYLE_READY.flatMap(style => [0, 1, 2, 3, 4].map(page => ({ style, page }))))('$style の $page ページからスタイルを選べる', ({ style, page }) => {
   render(<StyleSetupWizard accountId="a" state={pending} onClose={calls.closed} />)
   view(style)
   fireEvent.click(screen.getByRole('button', { name: '詳しく見る' }))
@@ -232,4 +320,76 @@ it.each(['standard', 'ec'] as const)('%s のデモに予約の言葉を出さな
     expect(dialog.textContent).not.toContain('予約')
     if (index < 4) fireEvent.click(within(dialog).getByRole('button', { name: '次のページ' }))
   }
+})
+
+const NOT_READY = STYLE_EXPERIENCE_SCRIPT.order.filter(style => !STYLE_READY.includes(style))
+const chooseButton = () => screen.getByRole('button', { name: 'このスタイルにする' }) as HTMLButtonElement
+
+describe('作り込んであるスタイルだけを選べる', () => {
+  it('選べるのは標準と飲食店で、見る切り替えの 6 つはどれも見られる', () => {
+    expect([...STYLE_READY].sort()).toEqual(['restaurant', 'standard'])
+    expect(NOT_READY).toEqual(['salon', 'consult', 'lesson', 'ec'])
+    render(<StyleSetupWizard accountId="a" state={pending} onClose={calls.closed} />)
+    for (const button of within(group()).getAllByRole('button')) expect((button as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it.each(NOT_READY)('%s は見本を見られるが、［このスタイルにする］は押せず理由を添える', async style => {
+    render(<StyleSetupWizard accountId="a" state={pending} onClose={calls.closed} />)
+    view(style)
+    expect(viewing()).toContain(styleLabel(style))
+    expect(screen.getByRole('heading', { name: `${styleLabel(style)}でできること` }).parentElement?.textContent).toContain('準備中')
+    expect(chooseButton().disabled).toBe(true)
+    expect(document.getElementById(chooseButton().getAttribute('aria-describedby') ?? '')?.textContent).toBe(STYLE_NOT_READY_REASON)
+    fireEvent.click(chooseButton())
+    fireEvent.click(screen.getByRole('button', { name: '詳しく見る' }))
+    expect(screen.getByRole('region', { name: `${styleLabel(style)}のデモ` })).toBeTruthy()
+    expect(chooseButton().disabled).toBe(true)
+    expect(document.getElementById(chooseButton().getAttribute('aria-describedby') ?? '')?.textContent).toBe(STYLE_NOT_READY_REASON)
+    fireEvent.click(chooseButton())
+    expect(calls.choose).not.toHaveBeenCalled()
+    fireEvent.click(within(screen.getByRole('dialog', { name: '使い方のスタイルを選ぶ' })).getByRole('button', { name: '閉じる' }))
+    expect((screen.getByRole('button', { name: '次へ' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(calls.save).not.toHaveBeenCalled()
+  })
+
+  it.each(STYLE_READY)('%s は選べ、準備中の札も理由も出さない', style => {
+    render(<StyleSetupWizard accountId="a" state={pending} onClose={calls.closed} />)
+    view(style)
+    expect(screen.getByRole('heading', { name: `${styleLabel(style)}でできること` }).parentElement?.textContent).not.toContain('準備中')
+    expect(screen.queryByText(STYLE_NOT_READY_REASON)).toBeNull()
+    fireEvent.click(chooseButton())
+    expect(calls.choose).toHaveBeenCalledExactlyOnceWith(style)
+    expect((screen.getByRole('button', { name: '次へ' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+})
+
+describe('今のスタイルが準備中のスタイルのとき', () => {
+  const ecStore: StyleState = { ...pending, style: 'ec', styleSelected: true, styleMode: 'configured' }
+
+  it('今のスタイルを最初に見せて「今のスタイル」と分かり、何も変えずに保存すると保存せず閉じる', async () => {
+    render(<StyleSetupWizard accountId="a" state={ecStore} styleOnly onClose={calls.closed} />)
+    expect(viewing()).toContain(styleLabel('ec'))
+    const head = screen.getByRole('heading', { name: `${styleLabel('ec')}でできること` }).parentElement!
+    expect(head.textContent).toContain('今のスタイル')
+    expect(screen.getByText(`選んでいるスタイル：${styleLabel('ec')}`)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+    await waitFor(() => expect(calls.closed).toHaveBeenCalledExactlyOnceWith(false))
+    expect(calls.save).not.toHaveBeenCalled()
+  })
+
+  it('選び直せるのは標準と飲食店と今のスタイルで、ほかの準備中のスタイルは選べない', async () => {
+    render(<StyleSetupWizard accountId="a" state={ecStore} styleOnly onClose={calls.closed} />)
+    view('salon')
+    expect(chooseButton().disabled).toBe(true)
+    view('restaurant')
+    fireEvent.click(chooseButton())
+    view('ec')
+    expect(chooseButton().disabled).toBe(false)
+    fireEvent.click(chooseButton())
+    view('standard')
+    fireEvent.click(chooseButton())
+    expect(calls.choose.mock.calls.map(([style]) => style)).toEqual(['restaurant', 'ec', 'standard'])
+    fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+    await waitFor(() => expect(calls.save).toHaveBeenCalledExactlyOnceWith('a', { expectedVersion: 3, style: 'standard' }))
+  })
 })

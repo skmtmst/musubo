@@ -1,6 +1,7 @@
 @layer properties, theme, base, components, utilities;
 @layer components {
 .summary { display: flex; flex-direction: column; gap: var(--space-8); min-width: 0; }
+.empty { margin: 0; color: var(--color-ink-faint); font-size: var(--customer-info-value-size, var(--text-callout)); line-height: var(--tpl-inbox-row-preview-lh); font-style: normal; }
 .caption { margin: 0; color: var(--color-ink-faint); font-size: var(--text-micro); line-height: var(--tpl-fdt-small-lh); }
 .available { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--tpl-fdt-title-gap); min-width: 0; }
 .number { color: var(--color-ink); font-size: var(--tpl-fdt-mile-size); font-weight: 700; line-height: var(--tpl-fdt-mile-lh); font-variant-numeric: var(--font-numeric); }

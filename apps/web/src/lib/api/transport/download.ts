@@ -7,11 +7,16 @@ import type { ApiAccountEventDetail } from '../types/transport'
 import { SESSION_LOST_EVENT } from '../../session-events'
 import { csvFileName } from '../../csv-file-name'
 
-export async function fetchApiBlob(path: string, init?: { method?: string; accountId?: string | null; body?: string }): Promise<Blob> {
+export async function fetchApiBlob(
+  path: string,
+  init?: { method?: string; accountId?: string | null; body?: string; cache?: RequestCache; signal?: AbortSignal },
+): Promise<Blob> {
   const context = apiAccountContext(path, init)
   const res = await fetchWithNetworkMessage(`${API_URL}${path}`, {
     method: init?.method ?? 'GET',
     credentials: 'include',
+    cache: init?.cache,
+    signal: init?.signal,
     headers: { ...adminSessionHeaders(), ...(init?.body ? { 'Content-Type': 'application/json' } : {}) },
     body: init?.body,
   })

@@ -1,115 +1,168 @@
-import { readUiSource as readFileSync } from '../../../scripts/test-ui-source.mjs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+// @vitest-environment happy-dom
+/*
+ * プールの削除確認とアカウント外し確認の動作を実描画で確かめる。
+ */
+import React from 'react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const HERE = dirname(fileURLToPath(import.meta.url))
-const PAGE = readFileSync(join(HERE, 'page.tsx'), 'utf8')
+const fx = vi.hoisted(() => ({
+  poolsList: vi.fn(),
+  deletePool: vi.fn(),
+  accountsList: vi.fn(),
+  removeAccount: vi.fn(),
+  lineAccountsList: vi.fn(),
+}))
 
-/** 名前で見つけた関数の本体だけを切り出す。ファイル全体を見ると素通しになる。 */
-function fnBody(src: string, decl: string): string {
-  const start = src.indexOf(decl)
-  if (start < 0) throw new Error(`${decl} が見つかりません`)
-  const open = src.indexOf('{', start)
-  let depth = 0
-  for (let i = open; i < src.length; i++) {
-    if (src[i] === '{') depth += 1
-    else if (src[i] === '}') {
-      depth -= 1
-      if (depth === 0) return src.slice(open, i + 1)
-    }
+vi.mock('@/lib/staff-role', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/staff-role')>()),
+  useStaffRole: () => 'owner',
+}))
+vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
+vi.mock('next/navigation', async () => (await import('@/test-utils/navigation-mock')).navigationMock())
+vi.mock('@/lib/pools-availability', () => ({ isPoolsFeatureAvailable: async () => true }))
+vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: 'acc-1' }) }))
+vi.mock('@/components/layout/settings-inner-nav', () => ({ default: () => null }))
+vi.mock('@/lib/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/api')>()
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      pools: {
+        ...actual.api.pools,
+        list: fx.poolsList,
+        delete: fx.deletePool,
+        accounts: {
+          ...actual.api.pools.accounts,
+          list: fx.accountsList,
+          remove: fx.removeAccount,
+        },
+      },
+      lineAccounts: {
+        ...actual.api.lineAccounts,
+        list: fx.lineAccountsList,
+      },
+    },
   }
-  throw new Error(`${decl} の本体が閉じていません`)
-}
+})
 
-/** n番目（0始まり）の `<ConfirmDialog ... />` を切り出す。 */
-function dialog(src: string, index: number): string {
-  let from = -1
-  for (let i = 0; i <= index; i++) from = src.indexOf('<ConfirmDialog', from + 1)
-  if (from < 0) throw new Error(`${index + 1}つ目の <ConfirmDialog が見つかりません`)
-  const to = src.indexOf('/>', from)
-  if (to < 0) throw new Error('確認窓が閉じていません')
-  return src.slice(from, to + 2)
-}
+import PoolsV8 from '@/v8/settings/pools/pools'
+
+const POOLS = [
+  { id: 'p-main', name: '既定プール', slug: 'main', isMain: true, updatedAt: '2026-10-01T00:00:00Z', confirmationRevision: 1 },
+  { id: 'p-sub', name: '渋谷プール', slug: 'shibuya', isMain: false, updatedAt: '2026-10-01T00:00:00Z', confirmationRevision: 4 },
+]
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  fx.poolsList.mockResolvedValue({ success: true, data: POOLS })
+  fx.lineAccountsList.mockResolvedValue({ success: true, data: [{ id: 'acc-1', name: '本店' }, { id: 'acc-2', name: '渋谷店' }] })
+  fx.accountsList.mockImplementation(async (poolId: string) => ({
+    success: true,
+    data: poolId === 'p-sub' ? [{ id: 'm-2', lineAccountId: 'acc-2' }] : [{ id: 'm-1', lineAccountId: 'acc-1' }],
+  }))
+  fx.deletePool.mockResolvedValue({ success: true })
+  fx.removeAccount.mockResolvedValue({ success: true })
+})
+
+afterEach(cleanup)
 
 describe('プールの削除確認', () => {
-  it('ブラウザのconfirmもalertも使わず、共通の確認窓へ移す', () => {
-    expect(PAGE).toContain("import ConfirmDialog from '@/components/shared/confirm-dialog'")
-    const code = PAGE.replace(/^\s*\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '')
-    expect(code).not.toMatch(/[^.\w]confirm\(/)
-    expect(code, 'alertで生のAPIエラーを出している').not.toMatch(/[^.\w]alert\(/)
+  it('既定のプールには削除メニューを出さない', async () => {
+    render(React.createElement(PoolsV8))
+    fireEvent.click(await screen.findByRole('button', { name: '既定プールの操作' }))
+    expect(screen.getByRole('menuitem', { name: '編集する' })).toBeTruthy()
+    expect(screen.queryByRole('menuitem', { name: '削除する' })).toBeNull()
   })
 
-  it('プール削除が二度押しを受け付けず、既定のプールは消せない', () => {
-    const body = fnBody(PAGE, 'const onDelete = async ()')
-    expect(body, '既定のプールを止めていない').toContain('if (isMain || deleting || deleteLock.current || !deleteContext || !deleteContext.accounts || !alive.current || !canManageRef.current || deleteContext.ticket !== deleteTicket.current || deleteContext.poolId !== poolRef.current.id || deleteContext.updatedAt !== poolRef.current.updatedAt) return')
-    expect(body).toContain('setDeleting(true)')
-    expect(body, '処理中の印を必ず戻していない').toMatch(/finally\s*\{[\s\S]*setDeleting\(false\)/)
+  it('確認窓で止まる公開URLと残る記録を示し、ブラウザのconfirmやalertを使わない', async () => {
+    const confirmSpy = vi.fn()
+    const alertSpy = vi.fn()
+    vi.stubGlobal('confirm', confirmSpy)
+    vi.stubGlobal('alert', alertSpy)
+    try {
+      render(React.createElement(PoolsV8))
+      fireEvent.click(await screen.findByRole('button', { name: '渋谷プールの操作' }))
+      fireEvent.click(screen.getByRole('menuitem', { name: '削除する' }))
+      const dialog = await screen.findByRole('alertdialog')
+      await waitFor(() => expect(dialog.textContent).toContain('渋谷店'))
+      expect(dialog.textContent).toContain('「渋谷プール」を削除しますか？')
+      expect(dialog.textContent).toContain('公開URL')
+      expect(dialog.textContent).toContain('/pool/shibuya は使えなくなり')
+      expect(dialog.textContent).toContain('所属していたLINEアカウントと、これまでの流入の記録は残ります。')
+      expect(dialog.textContent).toContain('この操作は取り消せません。')
+      expect(within(dialog).getByRole('button', { name: '削除する' })).toBeTruthy()
+      expect(confirmSpy).not.toHaveBeenCalled()
+      expect(alertSpy).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
-  it('プール削除の失敗を握りつぶさず、窓の中に運用の言葉で出す', () => {
-    const body = fnBody(PAGE, 'const onDelete = async ()')
-    expect(body, '返事を確かめていない').toContain('if (!res.success) throw new Error(res.error)')
-    expect(body, '失敗を窓に出していない').toContain(
-      "setDeleteError('このプールを削除できませんでした。状態を読み直してから、もう一度お試しください。')",
-    )
-    expect(body, '生のAPIエラーをそのまま出している').not.toMatch(/setDeleteError\(\s*(res\.error|String\(|e\b)/)
-    expect(body, '成功していないのに一覧を作り直している').toMatch(
-      /throw new Error\(res\.error\)[\s\S]*onChange\(\)/,
-    )
+  it('プール削除の失敗時は窓を閉じず運用の言葉で示し、一覧を作り直さない', async () => {
+    fx.deletePool.mockResolvedValueOnce({ success: false, error: 'raw_db_error_500' })
+    render(React.createElement(PoolsV8))
+    fireEvent.click(await screen.findByRole('button', { name: '渋谷プールの操作' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '削除する' }))
+    const dialog = await screen.findByRole('alertdialog')
+    await waitFor(() => expect(dialog.textContent).toContain('渋谷店'))
+    const beforeListCalls = fx.poolsList.mock.calls.length
+    fireEvent.click(within(dialog).getByRole('button', { name: '削除する' }))
+    await waitFor(() => expect(dialog.textContent).toContain('このプールを削除できませんでした。状態を読み直してから、もう一度お試しください。'))
+    expect(dialog.textContent).not.toContain('raw_db_error_500')
+    expect(screen.getByRole('alertdialog')).toBe(dialog)
+    expect(fx.poolsList).toHaveBeenCalledTimes(beforeListCalls)
   })
 
-  it('プール削除の窓が、止まる口と残る記録を読ませる', () => {
-    const jsx = dialog(PAGE, 0)
-    expect(jsx, 'プール名を読ませていない').toContain('pool.name')
-    expect(jsx, 'どのURLが止まるのか読ませていない').toContain('公開URL ${publicUrl} は使えなくなり')
-    expect(jsx, '残るものを言っていない').toContain(
-      '所属していたLINEアカウントと、これまでの流入の記録は残ります。',
-    )
-    expect(jsx).toContain('この操作は取り消せません。')
-    expect(jsx).toContain('destructive')
-    expect(jsx).toContain('confirmLabel="削除する"')
-    expect(jsx, '処理中でも押せてしまう').toContain('busy={deleting}')
-    expect(jsx, '失敗が窓の中に出ない').toContain('error={deleteError}')
-    expect(jsx, '処理中に閉じられてしまう').toContain('if (deleting || !deleteContext || deleteContext.ticket !== deleteTicket.current) return')
+  it('プール削除の処理中は二度押しを受け付けず、窓を閉じられない', async () => {
+    let finish!: (value: unknown) => void
+    fx.deletePool.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+    render(React.createElement(PoolsV8))
+    fireEvent.click(await screen.findByRole('button', { name: '渋谷プールの操作' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '削除する' }))
+    const dialog = await screen.findByRole('alertdialog')
+    await waitFor(() => expect(dialog.textContent).toContain('渋谷店'))
+    const submit = within(dialog).getByRole('button', { name: '削除する' }) as HTMLButtonElement
+    fireEvent.click(submit)
+    await waitFor(() => expect(fx.deletePool).toHaveBeenCalledTimes(1))
+    fireEvent.click(submit)
+    expect(fx.deletePool).toHaveBeenCalledTimes(1)
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.getByRole('alertdialog')).toBe(dialog)
+    await act(async () => { finish({ success: true }); await Promise.resolve() })
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
   })
 })
 
 describe('プールからアカウントを外す確認', () => {
-  it('外す処理が二度押しを受け付けない', () => {
-    const body = fnBody(PAGE, 'const onRemove = async ()')
-    expect(body, '押している間の二度押しを止めていない').toContain('if (!removeTarget || removing || lock.current || !alive.current || !manageRef.current || removeTarget.scope !== poolScope.current || loadedScope.current !== removeTarget.scope || removeTarget.ticket !== ticketRef.current || !membersRef.current.some(member => member.id === removeTarget.id && member.lineAccountId === removeTarget.lineAccountId)) return')
-    expect(body).toContain('setRemoving(true)')
-    expect(body, '処理中の印を必ず戻していない').toMatch(/finally\s*\{[\s\S]*setRemoving\(false\)/)
+  it('外すボタンは非破壊の確認窓を開くだけで、その場では外さない', async () => {
+    render(React.createElement(PoolsV8))
+    fireEvent.click((await screen.findAllByRole('button', { name: '外す' }))[0])
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    const dialog = screen.getByRole('dialog')
+    expect(dialog.textContent).toContain('同じアカウントを入れ直せます。')
+    expect(dialog.textContent).toContain('アカウント自体と、これまでの流入の記録は残ります。')
+    expect(within(dialog).getByRole('button', { name: '外す' })).toBeTruthy()
+    expect(fx.removeAccount).not.toHaveBeenCalled()
   })
 
-  it('外すのに失敗したら、外れた顔をせず窓の中に理由を出す', () => {
-    const body = fnBody(PAGE, 'const onRemove = async ()')
-    expect(body, '返事を確かめていない').toContain('if (!res.success) throw new Error(res.error)')
-    expect(body, '失敗を窓に出していない').toContain(
-      "setRemoveError('このアカウントをプールから外せませんでした。状態を読み直してから、もう一度お試しください。')",
-    )
-    expect(body, '生のAPIエラーをそのまま出している').not.toMatch(/setRemoveError\(\s*(res\.error|String\(|e\b)/)
-    expect(body, '成功していないのに一覧を作り直している').toMatch(
-      /throw new Error\(res\.error\)[\s\S]*await reload\(\)/,
-    )
-  })
-
-  it('入れ直せる操作なので、取り消せない操作の赤は付けない', () => {
-    const jsx = dialog(PAGE, 1)
-    expect(jsx, '入れ直せる操作まで赤くすると、本当に消える操作の赤が効かない')
-      .not.toContain('destructive')
-    expect(jsx).toContain('confirmLabel="外す"')
-    expect(jsx, '入れ直せることを言っていない').toContain('同じアカウントを入れ直せます。')
-    expect(jsx, 'アカウント自体が残ることを言っていない').toContain(
-      'アカウント自体と、これまでの流入の記録は残ります。',
-    )
-    expect(jsx, '処理中でも押せてしまう').toContain('busy={removing}')
-    expect(jsx, '失敗が窓の中に出ない').toContain('error={removeError}')
-    expect(jsx, '処理中に閉じられてしまう').toContain('if (removing || !removeTarget || removeTarget.ticket !== ticketRef.current) return')
-  })
-
-  it('外すボタンは窓を開くだけで、押した時点では外さない', () => {
-    expect(PAGE).toContain("setRemoveTarget({ id: m.id, lineAccountId: m.lineAccountId, name, accountName: acc?.name ?? null, poolName, scope: renderedScope, ticket })")
+  it('外す処理中は二度押しを受け付けず、失敗時は窓内に運用の言葉を出して一覧を読み直さない', async () => {
+    let finish!: (value: unknown) => void
+    fx.removeAccount.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+    render(React.createElement(PoolsV8))
+    fireEvent.click((await screen.findAllByRole('button', { name: '外す' }))[0])
+    const dialog = screen.getByRole('dialog')
+    const beforeAccountsCalls = fx.accountsList.mock.calls.length
+    const confirm = within(dialog).getByRole('button', { name: '外す' }) as HTMLButtonElement
+    fireEvent.click(confirm)
+    fireEvent.click(confirm)
+    expect(fx.removeAccount).toHaveBeenCalledTimes(1)
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.getByRole('dialog')).toBe(dialog)
+    await act(async () => { finish({ success: false, error: 'internal_remove_err' }); await Promise.resolve() })
+    await waitFor(() => expect(dialog.textContent).toContain('このアカウントをプールから外せませんでした。状態を読み直してから、もう一度お試しください。'))
+    expect(dialog.textContent).not.toContain('internal_remove_err')
+    expect(fx.accountsList).toHaveBeenCalledTimes(beforeAccountsCalls)
   })
 })

@@ -1,6 +1,7 @@
 'use client'
 
 import { useRef, useState } from 'react'
+import { Plus } from 'lucide-react'
 import { RESTAURANT_GUIDE_MENU_IDS, RESTAURANT_GUIDE_MENUS, type RestaurantGuideMenu } from '@line-crm/shared'
 import Button from '@/components/shared/button'
 import Card from '@/components/shared/card'
@@ -13,12 +14,15 @@ import { ApiError } from '@/lib/api'
 import { styleApi } from '@/lib/api/helpers/styles'
 import styles from './guide-menu-picker.module.css'
 
-export function GuideMenuPicker({ accountId, version, step, total, onLater, onSaved, onCreate, onReload }: {
+export function GuideMenuPicker({ accountId, version, step, total, onLater, onClose, onSaved, onCreate, onReload }: {
   accountId: string
   version: number
   step: number
   total: number
+  /** ［あとで］：この手順を飛ばして次の手順へ進む。 */
   onLater: () => void
+  /** ×・Esc：ガイドを一時停止し、同じ手順から再開できる。 */
+  onClose: () => void
   onSaved: () => void
   onCreate: () => void
   onReload: () => void
@@ -59,13 +63,11 @@ export function GuideMenuPicker({ accountId, version, step, total, onLater, onSa
       <span className={styles.step}>{step}/{total}</span>
       <span><strong>{title}</strong><span className={styles.description}>管理画面の「デザインの型」と同じ5つの型から。行き先URLは自動設定、あとからいつでも変更できます。</span></span>
     </span>} designNode="U1JI3i" designLayout="stacked-picker" designWidth={860} exactDesignWidth
-      designMinHeight={726} headerIcon={false} busy={saving !== null} onCancel={onLater} footerDivider={false}
+      designMinHeight={726} headerIcon={false} showCloseButton plainCloseButton busy={saving !== null} onCancel={onClose} footerDivider={false}
       footer={<div className={styles.footer}>
         <DialogActions>
           <Button size="inline" variant="text" onClick={onLater} disabled={saving !== null}>あとで</Button>
-          <Button presentation="step-action" onClick={onCreate} disabled={saving !== null}>0から自分で作る</Button>
         </DialogActions>
-        <small>クーポン等の強調色も各型のパレット内で統一</small>
       </div>}
     >
       {error ? <Notice tone="danger" role="alert">
@@ -89,6 +91,11 @@ export function GuideMenuPicker({ accountId, version, step, total, onLater, onSa
                   busy={saving === id} disabled={versionConflict || (saving !== null && saving !== id)}>これにする</Button>
               </Card>
             })}
+            <Card as="article" aria-label="0から自分で作る" edge="hairline" contentPadding="var(--space-8) var(--space-8)" className={styles.preset}>
+              <div className={styles.scratchArtwork}><Plus aria-hidden="true" /></div>
+              <div className={styles.details}><span><strong>0から自分で作る</strong><small>空のメニューから自分でボタンを決めます</small></span></div>
+              <Button fullWidth size="compact" onClick={onCreate} disabled={saving !== null}>自分で作る</Button>
+            </Card>
           </div>
         </SaveErrorField>
       </SaveErrorScope>

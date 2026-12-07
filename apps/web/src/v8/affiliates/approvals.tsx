@@ -55,13 +55,9 @@ import { emptyValue } from '@/components/shared/empty-value'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
 
 /*
- * ★V8 成果とアフィリエイト「成果承認」（板 、まとめて操作は ）。
- *
- * app/affiliates/v8-approvals-tab.tsx から動きを写し、見た目を一覧の型（ListPage）で
- * 組み直した。データの口・操作は今と同じ（承認の全件読み・続きの読み込み・認める・
- * 却下・まとめて判断・付帯動作のやり直し・成果の詳細と成果の付け方・CSV）。
- * 行の右端は「認める」と「…」（認める・認めない・付帯動作をやり直す・詳細を見る）。
- * 左のチェックで選ぶと下から一括バー →「操作を選ぶ」→ 確かめる → 結果。
+ * 成果とアフィリエイト「成果承認」タブ。
+ * 承認待ち・承認済み・却下済みの読み込み、個別・一括の承認／却下、
+ * 付帯動作の再実行、成果の詳細・成果の付け方表示、CSV書き出しを提供する。
  */
 
 type ApprovalStatus = 'pending' | 'approved' | 'rejected'
@@ -128,7 +124,7 @@ export default function ApprovalsTab() {
     return () => { mounted.current = false }
   }, [])
 
-  /* 承認・却下の後は fresh：操作より前に始まった読み込み（件数用など）を使い回さない（WEB003）。 */
+  /* 承認・却下の直後は fresh を指定し、操作より先に走っていた読み込み結果を使い回さない。 */
   const loadItems = useCallback(async (options: { fresh?: boolean; preserveSelection?: boolean } = {}) => {
     if (accountScope.current.id !== accountId) return
     const scope = accountScope.current
@@ -192,8 +188,10 @@ export default function ApprovalsTab() {
     }
   }, [accountId, items, loadingMore, truncatedStatuses])
 
+  const actioningLock = useRef(false)
   const decideOne = useCallback(async (eventId: string, expectedStatus: ApprovalStatus, action: BulkOutcome) => {
-    if (actioning) return
+    if (actioningLock.current || actioning) return
+    actioningLock.current = true
     setActioning(eventId)
     setActionError(null)
     try {
@@ -210,8 +208,10 @@ export default function ApprovalsTab() {
       }
     } catch (e) {
       setActionError(describeApiFailure(e, '承認・却下'))
+    } finally {
+      actioningLock.current = false
+      setActioning(null)
     }
-    setActioning(null)
   }, [actioning, loadItems])
 
   const nameOf = useCallback((eventId: string) => {
@@ -529,7 +529,7 @@ export default function ApprovalsTab() {
                 <Td className={styles.colApOps}>
                   <span className={styles.rowActions}>
                     {pending && !readonly ? (
-                      <Button type="button" disabled={actioning !== null} onClick={() => { void decideOne(item.eventId, item.approvalStatus, 'approved') }}>認める</Button>
+                      <Button type="button" disabled={actioning !== null} busy={actioning === item.eventId} busyLabel="処理しています…" onClick={() => decideOne(item.eventId, item.approvalStatus, 'approved')}>認める</Button>
                     ) : null}
                     <RowMenu
                       label={`${personName(item.friendName)}の成果の操作`}
@@ -605,7 +605,7 @@ export default function ApprovalsTab() {
         </div>
       ) : null}
       <BulkBar count={canSelect ? selected.size : 0} onClear={clearSelections} total={shownItems.filter(item => item.approvalStatus === 'pending' && approvalReviewReasons(item).length === 0).length} onSelectAll={() => setSelected(new Set(shownItems.filter(item => item.approvalStatus === 'pending' && approvalReviewReasons(item).length === 0).map(item => item.eventId)))} hint="対象を確認してから操作を選んでください">
-        <Button type="button" onClick={openBulkWizard}><ListChecks size={16} aria-hidden="true" /> 操作を選ぶ</Button>
+        <Button type="button" onClick={openBulkWizard}><ListChecks size={16} aria-hidden="true" /> 操作を選択する</Button>
       </BulkBar>
     </>
   )

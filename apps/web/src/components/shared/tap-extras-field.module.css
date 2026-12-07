@@ -6,6 +6,7 @@
 .row > input { flex: 1; min-width: 0; width: 0; }
 .label { flex: none;  font-size: var(--text-caption); color: var(--color-ink-secondary); }
 .unit, .note { font-size: var(--text-caption); color: var(--color-ink-secondary); }
+.readonlyValue { flex: 1; min-width: 0; font-size: var(--text-caption); color: var(--color-ink); }
 @container tap-extras (max-width: 399px) { .row { flex-wrap: wrap; }
 .label { width: 100%; } .row > label { width: 100%; } .row > button { flex: 1 1 100%; } }
 }

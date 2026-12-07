@@ -91,6 +91,7 @@ export const api9Paths: Record<string, unknown> = {
   '/api/scenario-drafts/{key}': {
     get: operation('配信に使わないシナリオ下書きを読む', ['key'], undefined, {
       lineAccountId: string,
+      allowMissing: { type: 'string', enum: ['1'], description: '指定時は未保存・期限切れを200とdata:nullで返す。権限・アカウントの拒否は維持する' },
     }),
     put: operation(
       '下書きを30日保存。新規expectedVersion=0、更新は読んだ版を指定',
@@ -274,6 +275,14 @@ Object.assign(api9Paths, {
       'トークンと保存したDMを消して接続を切る。owner/adminのみ',
       [],
       versionBody,
+      { lineAccountId: string },
+    ),
+  },
+  '/api/instagram/connections': {
+    get: operation(
+      '同じLINEアカウントのInstagram接続を全件、画面に出す順で読む。合鍵は返さない',
+      [],
+      undefined,
       { lineAccountId: string },
     ),
   },
@@ -550,10 +559,12 @@ function documentResponse(
     },
   };
 }
-for (const method of ['get', 'put'])
-  documentResponse('/api/scenario-drafts/{key}', method, {
-    $ref: '#/components/schemas/ScenarioEditDraft',
-  });
+documentResponse('/api/scenario-drafts/{key}', 'get', {
+  anyOf: [{ $ref: '#/components/schemas/ScenarioEditDraft' }, { type: 'null' }],
+});
+documentResponse('/api/scenario-drafts/{key}', 'put', {
+  $ref: '#/components/schemas/ScenarioEditDraft',
+});
 documentResponse(
   '/api/scenario-drafts/{key}',
   'put',

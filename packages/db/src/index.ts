@@ -5,6 +5,7 @@
  */
 export { jstNow, toJstString, isTimeBefore, jstDateString, nextDateString, nextVersionToken, MAX_LIST_LIMIT } from './utils';
 export { DEFAULT_TENANT_ID } from '@line-crm/shared';
+export { encodeScopedFriendLineUserId, normalizeFriendLineUserId } from './friend-account-identity';
 export {
   CredentialEncryptionKeyError, decryptCredential, encryptCredential,
 } from './credential-crypto';
@@ -84,12 +85,12 @@ export {
   updateBroadcastStatus, updateInsightResult,
 } from './broadcasts/index';
 export type {
-  Broadcast, BroadcastMessageType, BroadcastRetryAttemptInput, BroadcastStatus, BroadcastStatusCounts, BroadcastStopInput,
+  Broadcast, BroadcastCommonVarPin, BroadcastMessageType, BroadcastRetryAttemptInput, BroadcastStatus, BroadcastStatusCounts, BroadcastStopInput,
   BroadcastTargetType, CreateBroadcastInput, UpdateBroadcastInput,
 } from './broadcasts/index';
 export {
-  buildBroadcastSettleStatements, closeClaimsForStop, countBroadcastLedger, getBlockedRecipientIds, getRetryableRecipientIds, markBroadcastRecipientsDispatched,
-  reopenFailedClaims, settleBroadcastRecipients,
+  RETRYABLE_UNSENT_CLAIM_SQL, buildBroadcastSettleStatements, closeClaimsForStop, countBroadcastLedger, countRetryableRecipients, getBlockedRecipientIds, getRetryableRecipientIds, markBroadcastRecipientsDispatched,
+  reopenFailedClaims, reopenUnsentClaims, settleBroadcastRecipients,
 } from './broadcast-send-claims';
 export type {
   BroadcastLedgerCounts, BroadcastSendClaimState, MarkDispatchedInput, SettleInput,
@@ -747,7 +748,7 @@ export function createDb(d1: D1Database): D1Database {
   return d1;
 }
 export {
-  FOLDER_ITEM_COUNT_TABLES, FOLDER_KINDS, FolderConflictError, countFoldersByKind, createFolder, deleteFolder,
+  FOLDER_ITEM_COUNT_TABLES, FOLDER_KINDS, FolderConflictError, FolderNameConflictError, countFoldersByKind, createFolder, deleteFolder,
   folderBatch, folderRevisionGuard, getFolderById, getFolderItemCounts, getFolders, isFolderKind,
   swapFolderOrder, updateFolder,
 } from './folders';
@@ -868,15 +869,15 @@ export type {
 export {
   COMMON_VARS_LIST_LIMIT, COMMON_VAR_TYPES, CommonVarFolderError, CommonVarKeyConflictError, CommonVarReasonRequiredError, CommonVarStatusTransitionError,
   CommonVarVersionConflictError, applyCommonVarReplacementPlan, applyDueCommonVarSchedules, countCommonVars, createCommonVar, createCommonVarSchedule,
-  deleteCommonVar, deleteCommonVarSchedule, getCommonVarById, getCommonVarByIdIncludingArchived, getCommonVarMap, getCommonVarReplacementCandidates,
-  getCommonVarReplacementPlan, getCommonVarSchedules, getCommonVarUsageCounts, getCommonVarUsageImpact, getCommonVarUsageSummaries, getCommonVarVersions,
-  getCommonVars, isCommonVarsEnabled, isSecretLikeValue, listCommonVarExpiryCandidates, markCommonVarExpiryNotice, normalizeCommonVarValidityAt,
-  normalizeCommonVarValue, resolveCommonVarValuesAt, setCommonVarStatus, updateCommonVar,
+  deleteCommonVar, deleteCommonVarSchedule, evaluateCommonVarRowAt, evaluatePinnedCommonVarEntryAt, getCommonVarById, getCommonVarByIdIncludingArchived,
+  getCommonVarMap, getCommonVarReplacementCandidates, getCommonVarReplacementPlan, getCommonVarSchedules, getCommonVarUsageCounts, getCommonVarUsageImpact,
+  getCommonVarUsageSummaries, getCommonVarVersions, getCommonVars, isCommonVarsEnabled, isSecretLikeValue, listCommonVarExpiryCandidates,
+  markCommonVarExpiryNotice, normalizeCommonVarValidityAt, normalizeCommonVarValue, resolveCommonVarValuesAt, setCommonVarStatus, updateCommonVar,
 } from './common-vars/index';
 export type {
   CommonVar, CommonVarExpiryBehavior, CommonVarExpiryCandidate, CommonVarReplacementPlan, CommonVarReplacementTarget, CommonVarResolution,
-  CommonVarResolutionEntry, CommonVarResolutionFailureReason, CommonVarSchedule, CommonVarStatus, CommonVarType, CommonVarUsageImpact,
-  CommonVarUsageItem, CommonVarUsageKind, CommonVarUsageSummary, CommonVarVersion,
+  CommonVarResolutionEntry, CommonVarResolutionFailureReason, CommonVarRowEvaluation, CommonVarRowForEvaluation, CommonVarSchedule, CommonVarStatus,
+  CommonVarType, CommonVarUsageImpact, CommonVarUsageItem, CommonVarUsageKind, CommonVarUsageSummary, CommonVarVersion,
 } from './common-vars/index';
 export {
   COMMON_VAR_EXPORT_MAX_BYTES, COMMON_VAR_EXPORT_PAGE_SIZE, COMMON_VAR_EXPORT_TTL_MS, completeCommonVarExport, createCommonVarExportJob, failCommonVarExport,
@@ -1096,9 +1097,9 @@ export type {
 } from './friend-bulk-runs';
 export {
   BANNER_GENERATION_STATUSES, BANNER_IMAGE_SOURCES, BANNER_MAX_REFERENCE_IMAGES, BANNER_MODES, BANNER_PERSON_OPTIONS, BANNER_QUALITIES,
-  BANNER_REFERENCE_MODES, bannerReferencesFromRow, countBannerImages, countRecentFailedBannerGenerations, createBannerGeneration, createBannerImage,
+  BANNER_REFERENCE_MODES, bannerGenerationWorkflowRef, bannerReferencesFromRow, countBannerImages, countRecentFailedBannerGenerations, createBannerGeneration, createBannerImage,
   createBannerImageDelivery, createBannerProject, getBannerGeneration, getBannerImage, getBannerImageDelivery, getBannerImageWithDetail,
-  getBannerProject, getBannerStats, getBannerUsageThisMonth, getBannerUsageToday, isBannerReferenceMode, listBannerGenerations,
+  getBannerProject, getBannerStats, getBannerUsageThisMonth, getBannerUsageToday, countBannerLineAccounts, isBannerReferenceMode, listBannerGenerations,
   listBannerImages, listBannerProjects, recordBannerUsage, touchBannerProject, updateBannerGenerationProgress, updateBannerImage,
   updateBannerProject,
 } from './banner-generation';

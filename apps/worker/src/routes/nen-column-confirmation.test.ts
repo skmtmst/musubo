@@ -97,18 +97,18 @@ describe('コラム配信の確認', () => {
     testDb.raw.prepare("UPDATE friends SET line_user_id='U-new' WHERE id='a'").run();
     const original=testDb.db.prepare.bind(testDb.db);let restored=false;
     const spy=vi.spyOn(testDb.db,'prepare').mockImplementation((sql: string)=>{
-      if (!restored && sql.includes('SELECT f.line_user_id,f.line_account_id')) { restored=true;testDb.raw.prepare("UPDATE friends SET line_user_id='U-a' WHERE id='a'").run(); }
+      if (!restored && sql.includes('JOIN nen_delivery_jobs j ON j.friend_id=f.id')) { restored=true;testDb.raw.prepare("UPDATE friends SET line_user_id='U-a' WHERE id='a'").run(); }
       return original(sql);
     });
     const recipients:string[]=[];
     try { await processNenDeliveries(testDb.db,{proxyBaseUrl:'https://proxy.invalid',defaultAccessToken:'fake',now:new Date('2030-01-01T03:00:00Z'),proxyDispatch:async(request:Request)=>{recipients.push((await request.json() as {to:string}).to);return new Response('{}',{status:200});}}); } finally { spy.mockRestore(); }
     expect(restored).toBe(true);expect(recipients).toEqual(['U-a']);
   });
-  it('確認後にコラムが消えたら409で止める', async () => {
+  it('確認後にコラムが消えたら404で止める', async () => {
     const data = await (await preview()).json() as { data: { recipientCount: number; confirmationToken: string } };
     testDb.raw.prepare("DELETE FROM nen_columns WHERE id='column-1'").run();
     const response=await deliver({accountId:'account-a',...data.data});
-    expect(response.status).toBe(409);expect(await response.json()).toMatchObject({data:{recipientCount:null}});
+    expect(response.status).toBe(404);expect(await response.json()).toMatchObject({success:false,code:'column_not_found'});
     expect(testDb.raw.prepare('SELECT COUNT(*) AS n FROM nen_delivery_jobs').get()).toEqual({n:0});
   });
   it('確認後に配信が停止されたら現在人数を返す', async () => {

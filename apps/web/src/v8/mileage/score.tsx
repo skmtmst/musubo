@@ -1,4 +1,5 @@
 'use client'
+import { knownValue } from '@/lib/known-value'
 
 import StatusBadge from '@/components/shared/status-badge'
 import ScoreValue from './score-value'
@@ -70,7 +71,7 @@ import { TextArea as SharedTextArea } from '@/components/shared/text-field'
  * ★V8 マイル「行動スコア」（板 、点数を手で直す 、
  * 点数の変化の明細 、状態は見本帳 ）。
  *
- * app/mileage/v8-score-tab.tsx から動きを写し、見た目を一覧の型で組み直した。
+ * 一覧ページの共通テンプレート（ListPage）で構成している。
  * 絵  の並び：数の帯 → 案内 → 道具（探す・札 … 何人入るか・件数・送る・作る）→
  * 友だちの表（友だち・いまの点数・帯・30日間の変化・最後の反応・操作）。
  * できごとの決めごと（探す・足す点／引く点・止める・外す・足す）は表の下に
@@ -90,6 +91,11 @@ const FRIEND_BAND_LABELS: Record<ActionScoreBand, string> = {
   normal: 'ふつう',
   low: '低い',
 }
+
+export const scoreBandCsvWord = (band: string) => knownValue(BAND_LABELS, band, '状態を確認できません')
+
+export const friendBandWord = (band: string) => knownValue(FRIEND_BAND_LABELS, band, '状態を確認できません')
+
 
 function bandName(band: ActionScoreBand, highMin: number, normalMin: number) {
   if (band === 'high') return `点が高い（${formatMileageNumber(highMin)} 点〜）`
@@ -251,7 +257,7 @@ export default function ScoreTab() {
     const rows = overview.items.map((item) => [
       item.displayName,
       item.currentScore ?? '',
-      BAND_LABELS[item.band],
+      scoreBandCsvWord(item.band),
       item.change30d ?? '',
       actionScoreReasonLabel(item.lastReason),
       formatMileageDate(item.lastChangedAt),
@@ -568,7 +574,7 @@ export default function ScoreTab() {
                 <Td grow><FolderDotName><span  title={item.displayName}>{item.displayName}</span></FolderDotName></Td>
                 <Td align="right" className={styles.colScore}><span className={styles.scoreNum}>{formatMileageNumber(item.currentScore)}</span></Td>
                 <Td className={styles.colBand}>
-                  <StatusBadge tone={item.band === 'high' ? 'success' : item.band === 'low' ? 'warning' : 'neutral'}>{FRIEND_BAND_LABELS[item.band]}</StatusBadge>
+                  <StatusBadge tone={item.band === 'high' ? 'success' : item.band === 'low' ? 'warning' : 'neutral'}>{friendBandWord(item.band)}</StatusBadge>
                 </Td>
                 <Td align="right" className={styles.colTrend}>
                   <span className={styles.scoreNum}><ScoreValue change={change} negativeTone="danger">{change === null ? emptyValue('unknown') : formatMileageChange(change)}</ScoreValue></span>

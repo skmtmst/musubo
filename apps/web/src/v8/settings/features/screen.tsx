@@ -9,6 +9,7 @@ import Button from '@/components/shared/button'
 import { DelayedSkeleton, Skeleton } from '@/components/shared/skeleton'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import { ReorderDialog } from './reorder-dialog'
+import AiFeatures from './ai-features'
 export { ReorderDialog } from './reorder-dialog'
 import ListState from '@/components/shared/list-state'
 import Toggle, { ToggleGroupActions } from '@/components/shared/toggle'
@@ -22,7 +23,7 @@ import { TextField } from '@/components/shared/text-field'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import { canManageRole, useStaffRole } from '@/lib/staff-role'
 import { useAccountStyle } from '@/hooks/use-account-style'
-import { groupEnabledCount, groupFeatureCount, itemIsEnabled, type FeatureGroup, type FeatureItem } from '@/lib/feature-settings'
+import { PREPARING_FEATURE_REASON, groupEnabledCount, groupFeatureCount, itemIsEnabled, type FeatureGroup, type FeatureItem } from '@/lib/feature-settings'
 import { SbSettingsScreen } from '../sb-frame/settings-screen'
 import { FEATURE_SETTINGS_CONFLICT_MESSAGE } from './feature-settings-view'
 import { groupSummary, shortUsageDate, useFeatureSettings, type FeatureUsage, type UsageCategory } from './use-feature-settings'
@@ -37,8 +38,8 @@ import { usePermissionLockReason } from '@/components/shared/use-permission-lock
  * ★V8 機能設定（Pencil ・1152 ・競合 ・状態の見本帳 ）。
  *
  * 動き（読み込み・保存・競合・オフ前の影響確認・離脱の番兵・初期値に戻す・並びを変える）は
- * 今までの V8（app/settings/feature-settings-v8.tsx）と同じ。処理は同じ場所の
- * use-feature-settings.ts（写し）に1つだけ置く。見た目だけを型（SettingsPage）と部品で組み直した。
+ * 旧画面（app/settings/feature-settings-v8.tsx）と同じ判定のため、変えるときは両方を同じに変える。
+ * 処理は同じ場所の use-feature-settings.ts に集約し、設定ページの共通テンプレート（SettingsPage）と部品で構成している。
  * 動きの一覧は同じ場所の BEHAVIOR.md。
  */
 
@@ -111,7 +112,7 @@ function FeatureRow({ item, features, usage, featureUsage, usageRetry, sharedSwi
 }) {
   const enabled = itemIsEnabled(item, features)
   return (
-    <li className={styles.row}>
+    <li className={styles.row} data-preparing={item.preparing ? '' : undefined}>
       <div className={styles.rowText}>
         <p className={styles.rowName}>
           <span className={styles.rowLabel} title={item.label}>{item.label}</span>
@@ -132,6 +133,9 @@ function FeatureRow({ item, features, usage, featureUsage, usageRetry, sharedSwi
           <Lock className={styles.requiredIcon} aria-hidden="true" />
           消せない
         </span>
+      ) : item.preparing ? (
+        /* 準備中：オフのまま押せない。理由は焦点・マウスで出す。 */
+        <Toggle checked={false} label={`${item.label}のスイッチ`} lockedReason={PREPARING_FEATURE_REASON} />
       ) : (
         <SaveErrorField names={["enabled"]}><Toggle
           checked={enabled}
@@ -180,7 +184,7 @@ function FeatureGroupCard({ group, features, usageByItemId, usageByFeatureId, us
   }
   const Chevron = open ? ChevronDown : ChevronRight
   return (
-    <Card overflow="hidden" aria-label={group.label}>
+    <Card collapsed={!open} overflow="hidden" aria-label={group.label}>
       <div className={styles.groupHead}>
         <button
           type="button"
@@ -214,9 +218,10 @@ function FeatureGroupCard({ group, features, usageByItemId, usageByFeatureId, us
               sharedSwitch={Boolean(item.keys[0]) && (switchCount.get(item.keys[0]) ?? 0) > 1}
               canManage={canManage}
               lockedReason={lockedReason}
-              busy={busy}
+              /* 準備中の行は、お気に入りの星も押せない形にする（保存中と同じ止め方）。 */
+              busy={busy || item.preparing}
               onToggle={onItemToggle}
-              favorite={favorites?.includes(item.id)}
+              favorite={!item.preparing && favorites?.includes(item.id)}
               showFavorite={showFavorites}
               onFavoriteToggle={onFavoriteToggle}
             />
@@ -451,7 +456,7 @@ export default function FeatureSettingsScreen() {
             <span className={styles.spacer} />
             <Button variant="secondary" lockedReason={permissionReason} onClick={() => { if (canManage) setReorderOpen(true) }} disabled={saving || !canManage}>
                   <ArrowUpDown className={styles.btnIcon} aria-hidden="true" />
-                  並びを変える
+                  並びを変更する
                 </Button>
             <RowMenu appearance="box" label="機能設定のほかの操作" triggerProps={{ disabled: saving || staffRole === null }}
                   items={[{ id: 'reset', label: '初期値に戻す', tone: 'danger', icon: null, disabled: saving || !canManage, lockedReason: permissionReason, onSelect: () => { if (canManage) setResetToDefaultsOpen(true) } }]} />
@@ -498,6 +503,8 @@ export default function FeatureSettingsScreen() {
               ))}
             </div>
           )}
+
+          <AiFeatures key={selectedAccountId} accountId={selectedAccountId} canManage={canManage} lockedReason={permissionReason} />
 
           {/* N-444：変更があるときだけ理由の欄を出す。 */}
           {canManage && dirty && (

@@ -7,6 +7,7 @@ import { DetailContent, DetailField, DetailInlineEdit } from '@/components/share
 import type { CommonVarDeleteImpactItem } from '@line-crm/shared'
 
 import Button from '@/components/shared/button'
+import TextLink from '@/components/shared/text-link'
 import ConfirmDialog, { deleteConfirmationTitle } from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import DetailPanel from '@/components/shared/detail-panel'
@@ -190,6 +191,7 @@ export function renderCommonVarDialogs({ activeIndex, activeItem, activeStopped,
                 variant="danger"
                 onClick={() => void confirmReplacement()}
                 disabled={deleteBusy || replacementPhase !== 'ready' || !replacementImpact?.canReplace || !deleteReason.trim()}
+                disabledReason={replacementPhase !== 'ready' ? '差し替え後の影響を確認してください。' : !replacementImpact?.canReplace ? '差し替えられない箇所を確認してください。' : !deleteReason.trim() ? '消した理由・止める理由を入力してください。' : undefined}
                 title={deleteBusy ? '差し替えています' : replacementPhase !== 'ready' ? '差し替え後の影響を確認してください' : !replacementImpact?.canReplace ? '差し替えられない箇所を確認してください' : !deleteReason.trim() ? '消した理由・止める理由を入力してください' : undefined}
                 busy={deleteBusy}
                 busyLabel="差し替え中…"
@@ -201,6 +203,7 @@ export function renderCommonVarDialogs({ activeIndex, activeItem, activeStopped,
                 variant="primary"
                 onClick={() => void confirmStopInstead()}
                 disabled={deleteBusy || !deleteReason.trim()}
+                disabledReason={!deleteReason.trim() ? '消した理由・止める理由を入力してください。' : undefined}
                 title={deleteBusy ? '止めています' : !deleteReason.trim() ? '消した理由・止める理由を入力してください' : undefined}
                 busy={deleteBusy}
                 busyLabel="止めています…"
@@ -263,7 +266,7 @@ export function renderCommonVarDialogs({ activeIndex, activeItem, activeStopped,
                             <span className={styles.usageItemName}>
                               {`${usageItem.kindLabel}「${usageItem.name}」`}
                             </span>
-                            <a href={usageItem.href} className={styles.usageItemLink}>開いて外す</a>
+                            <TextLink inline href={usageItem.href}>開いて外す</TextLink>
                           </li>
                         ))}
                       </ul>

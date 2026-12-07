@@ -266,3 +266,33 @@ it('ほかの操作のメニューは、並び順・件数の右に置いて操�
   fireEvent.click(screen.getByRole('menuitem', { name: '書き出す' }))
   expect(run).toHaveBeenCalledOnce()
 })
+
+it('ListToolbar の singleRow と ListPage の narrow-heading で1行帯と狭い幅の見出し作成口をつなぐ', () => {
+  const create = vi.fn()
+  const { container } = render(
+    <ListPage
+      title="テンプレート"
+      createPlacement="narrow-heading"
+      folders={<nav>左のフォルダ</nav>}
+      folderNav={{
+        rows: [{ id: 'all', label: 'すべて' }, { id: 'faq', label: 'お問い合わせ' }],
+        activeId: 'all',
+        onSelect: () => {},
+        createAction: <button onClick={create}>メッセージを作る</button>,
+      }}
+      toolbar={<ListToolbar singleRow search={{ placeholder: '名前で探す', value: '', onChange: () => {} }} />}
+    >
+      本文
+    </ListPage>,
+  )
+  expect(container.querySelector('[data-list-toolbar][data-toolbar-single-row]')).not.toBeNull()
+  const heading = container.querySelector('[data-template-region="heading"]')!
+  const narrowCreate = heading.querySelector('[data-narrow-heading-create]')!
+  expect(narrowCreate).not.toBeNull()
+  expect(narrowCreate.textContent).toContain('メッセージを作る')
+  const toolbar = container.querySelector('[data-template-region="toolbar"]')!
+  expect(toolbar.textContent).not.toContain('メッセージを作る')
+  expect(toolbar.textContent).toContain('フォルダ：すべて')
+  fireEvent.click(screen.getByRole('button', { name: 'メッセージを作る' }))
+  expect(create).toHaveBeenCalledOnce()
+})

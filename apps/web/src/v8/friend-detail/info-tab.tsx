@@ -1,9 +1,10 @@
 'use client'
+
+import { knownValue } from '@/lib/known-value'
 import TextLink from '@/components/shared/text-link'
 import FilterLink from '@/components/shared/filter-link'
 import HelpTip from '@/components/shared/help-tip'
-import Link from '@/components/shared/list-navigation'
-import { ArrowUpRight, Lock } from 'lucide-react'
+import { Lock } from 'lucide-react'
 import { BASIC_FRIEND_FIELDS, ageFromBirthday, type FriendField } from '@line-crm/shared'
 import Button from '@/components/shared/button'
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
@@ -27,19 +28,20 @@ import Notice from '@/components/shared/notice'
 import { formatNumber } from '@/lib/format'
 
 /*
- * 情報欄タブ（ の 4.）。その人について決めた項目を2列に並べ、最後に1回保存する。
- * 分類（すべて・基本・フォルダ）は URL の group で選ぶ（FRIEND-21・今と同じ指定）。
- * 権限が無い人は欄を読み取りだけにし、保存ボタンを置かずに理由だけ出す（N-045）。
+ * 情報欄タブ。友だちの属性項目を2列に並べてまとめて保存する。
+ * 分類（すべて・基本・フォルダ）は URL の group で選ぶ。
+ * 権限が無い人は欄を読み取り専用にし、保存ボタンを置かず理由だけを示す。
  */
 
-/** 種類の名前は絵では出さない。ラベルの title で読めるようにする。 */
+/** 種類の名称は画面上では省き、ラベルの title で確認できるようにする。 */
 export const BASIC_GROUP = 'basic'
 export const ALL_GROUP = 'all'
 export const DINING_GROUP = '__dining__'
 export const UNFILED_GROUP = '__unfiled__'
 
-function FieldInput({ field, value, onChange, disabled, computed = false, id }: {
+function FieldInput({ field, value, onChange, disabled, computed = false, id, accountId }: {
   field: FriendField
+  accountId: string | null
   value: string
   onChange: (v: string) => void
   disabled: boolean
@@ -47,14 +49,14 @@ function FieldInput({ field, value, onChange, disabled, computed = false, id }: 
   computed?: boolean
   id: string
 }) {
-  // 変えられないとき（権限が無い・ECが正本の項目）は、押せない部品を置かずに読み取りだけの欄で見せる（2026-10-06 オーナー決定）。
+  // 編集できないとき（権限不足やEC正本項目）は、押せない部品を置かず読み取り専用の欄で表示する。
   const readOnly = disabled || !!field.ecIsMaster
-  if (field.fixedKey === 'allergy') return <AllergyField showEmptyValue={readOnly} value={value} options={field.options ?? undefined} readOnly={readOnly} onChange={onChange} />
+  if (field.fixedKey === 'allergy') return <AllergyField accountId={accountId} showEmptyValue={readOnly} value={value} options={field.options ?? undefined} readOnly={readOnly} onChange={onChange} />
   if (field.type === 'textarea') {
     return <SaveErrorField names={["value"]}><TextArea id={id} rows={3} value={value} readOnly={readOnly} aria-readonly={readOnly || undefined} onChange={(e) => onChange(e.target.value)} /></SaveErrorField>
   }
   if (field.type === 'multi_select') {
-    // 複数選択を単一選択で保存すると既存の複数値が黙って上書きされる（#496-16）。読むだけ。
+    // 複数選択を単一選択として保存すると既存の複数値が黙って上書きされるため読み取り専用にする。
     const parts = value ? value.split(/[,、]\s*/).filter(Boolean) : []
     return (
       <div className={styles.multi} aria-labelledby={`${id}-label`}>
@@ -195,7 +197,7 @@ export default function InfoTab({ friendId, group, data, perms }: {
           return <section key={groupKey} className={styles.infoGroup} aria-label={groupAria(groupKey)}>
           <div className={styles.infoGroupHead}>
             <h3 className={styles.infoGroupTitle}>{groupName(groupKey)}<HelpTip label={`${groupName(groupKey)}の説明`}>{groupNote(groupKey)}</HelpTip>{hasPersonal ? <span className={styles.faint}>個人情報を含む</span> : null}</h3>
-            {groupKey === manageGroup ? <Link className={styles.manageLink} href="/tags?tab=fields">情報欄を管理<ArrowUpRight size={16} aria-hidden="true" /></Link> : null}
+            {groupKey === manageGroup ? <TextLink href="/tags?tab=fields">情報欄を管理</TextLink> : null}
           </div>
           <div className={styles.fieldGrid}>
             {groupFields.map((field) => {
@@ -207,13 +209,14 @@ export default function InfoTab({ friendId, group, data, perms }: {
               const changed = (field.value ?? '') !== (values[field.id] ?? '')
               return (
                 <div key={field.id} className={styles.field} data-changed={changed || undefined}>
-                  <label htmlFor={id} id={`${id}-label`} className={styles.fieldLabel} title={`${label}（${FIELD_TYPE_LABELS[field.type] ?? field.type}）`}>
+                  <label htmlFor={id} id={`${id}-label`} className={styles.fieldLabel} title={`${label}（${knownValue(FIELD_TYPE_LABELS, field.type, field.type)}）`}>
                     {field.isStarred ? <span aria-label="★つき">★</span> : null}
                     <span className={styles.fieldLabelText}>{label}</span>
                     {/* 値の出どころ（手で入れた・回答フォーム…）は題の横に1行で（vX3wQ）。全文は title。 */}
                     {fixed?.label ? <span className={styles.fieldSource} title={fixed.source ?? undefined}>{fixed.label}</span> : null}
                   </label>
                   <FieldInput
+                    accountId={data.friend?.lineAccountId ?? null}
                     id={id}
                     field={field}
                     value={fixed?.derived ? fixed.value ?? '' : values[field.id] ?? ''}

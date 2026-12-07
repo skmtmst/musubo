@@ -1,4 +1,6 @@
 'use client'
+
+import { notifySaved } from '@/components/shared/toast'
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import ListState from '@/components/shared/list-state'
 
@@ -43,7 +45,7 @@ import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-s
 import { SettingsFormRow } from '@/components/shared/settings-form-card'
 
 /*
- * ★V8 タグ：保存した検索の編集（一から書いた画面・2026-10-07）。Pencil 。
+ * ★V8 タグ：保存した検索の編集。
  *
  * 型は「作る」（CreatePage）：頭（戻る・条件名・人数と共有と使っている所）→ 左に「名前と共有」「条件」
  * 「友だち一覧での見せ方」、右に「当てはまる人」「使っている所」、下の帯（削除は左端・中央にキャンセル／複製して保存する／保存する）。
@@ -52,7 +54,7 @@ import { SettingsFormRow } from '@/components/shared/settings-form-card'
  */
 
 /*
- * R185: 友だち画面で作れる条件はここでも編集できるようにする。実行側
+ * 友だち画面で作れる条件はここでも編集できるようにする。実行側
  * （saved-search-filter）が解釈できる種類はすべて並べ、知らない種類を
  * 先頭の「タグ」へ置換表示しない。回答フォーム・購入履歴は実行できる
  * ので「未接続」として削除を迫らない。
@@ -87,7 +89,7 @@ const EXISTENCE_KINDS = new Set<SavedSearchConditionKind>([
 const DATE_RANGE_KINDS = new Set<SavedSearchConditionKind>(['created_at', 'last_activity'])
 
 /*
- * R185: 保存済みの旧表記（has/eq 等）を画面の主表記へ寄せる。
+ * 保存済みの旧表記（has/eq 等）を画面の主表記へ寄せる。
  * 実行側は両方を同じ意味で解釈するため、付け替えで意味は変わらない。
  */
 function canonicalExistenceOp(op: string): 'exists' | 'not_exists' {
@@ -121,7 +123,7 @@ function conditionProblem(condition: SavedSearchCondition): string | null {
     const label = condition.kind === 'last_activity' ? '最終反応日' : '友だち追加日'
     const { from, to } = dateRangeOf(condition)
     if (!from && !to) return `${label}を入力してください`
-    /* R183: 逆転期間は0人として扱わず、保存の前に断る。片側だけは許す。 */
+    /* 逆転期間は0人として扱わず、保存の前に断る。片側だけは許す。 */
     if (from && to && from > to) return '期間の開始日が終了日より後になっています'
     return null
   }
@@ -129,7 +131,7 @@ function conditionProblem(condition: SavedSearchCondition): string | null {
   /*
     「登録あり／なし」は値を取らない。値の必須チェックへ落とさない。
     友だち画面で作った存在確認（予約・回答・リマインダ等）は値なしで
-    保存されるため、実行側が値を要らない種類だけ値なしを許す（R185）。
+    保存されるため、実行側が値を要らない種類だけ値なしを許す。
     タグ等の値は引き続き必須（空で保存すると実行時に止まる）。
   */
   if ((condition.kind === 'field' || condition.kind === 'memo' || EXISTENCE_KINDS.has(condition.kind))
@@ -160,9 +162,9 @@ function normalizeForEdit(search: SavedSearch): SavedSearchConditions {
 }
 
 /*
- * R185: 日付の範囲・前後を1つの編集欄で扱う。友だち画面は「以降」
+ * 日付の範囲・前後を1つの編集欄で扱う。友だち画面は「以降」
  * （after＋日付1つ）で保存するため、文字列の値も範囲へ読み替える。
- * R183: 逆転期間は欄の下で知らせる（保存前の検査でも断る）。
+ * 逆転期間は欄の下で知らせる（保存前の検査でも断る）。
  */
 function DateRangeEditor({
   condition,
@@ -485,7 +487,7 @@ export default function SavedSearchEditV8() {
   const [marks, setMarks] = useState<SupportMark[]>([])
   const [scenarios, setScenarios] = useState<Scenario[]>([])
   const [fields, setFields] = useState<FriendField[]>([])
-  /* R185: 回答フォーム・担当者の条件も名前で選ぶための候補。 */
+  /* 回答フォーム・担当者の条件も名前で選ぶための候補。 */
   const [forms, setForms] = useState<Array<{ id: string; name: string }>>([])
   const [operators, setOperators] = useState<Array<{ id: string; name: string }>>([])
   const [referenceErrors, setReferenceErrors] = useState({ marks: false, scenarios: false, fields: false, forms: false, operators: false })
@@ -535,17 +537,18 @@ export default function SavedSearchEditV8() {
   const accountRef = useRef(selectedAccountId)
   accountRef.current = selectedAccountId
   /*
-   * R518: アカウントまたは検索IDの切替で飛んだ読み直しの世代。
+   * アカウントまたは検索IDの切替で飛んだ読み直しの世代。
    * 古い応答が届いても今の対象のものでなければ捨て、前のアカウントの
    * 内容を表示しない。
    */
   const loadGenerationRef = useRef(0)
+  const mountedRef = useRef(false)
+  useEffect(() => { mountedRef.current = true; return () => { mountedRef.current = false } }, [])
 
   /*
-   * R179: 保存直後の再計算は、保存応答の新しい版と正規化済み条件を
-   * 明示的に渡す。以前は `setOriginal` の直後に保存前の `recount` を
-   * 呼んでおり、クロージャの古い版で計算して409になり、人数が
-   * 「未計算・人数を計算できませんでした」になっていた。
+   * 保存直後の再計算には、保存応答の新しい版と正規化済み条件を
+   * 明示的に渡す（クロージャに残った古い版で計算すると409になり
+   * 人数が「未計算」になってしまうため）。
    */
   const recount = useCallback(async (next?: { revision?: number; conditions?: SavedSearchConditions }) => {
     if (!selectedAccountId || !id) return
@@ -580,7 +583,7 @@ export default function SavedSearchEditV8() {
     loadGenerationRef.current = generation
     let cancelled = false
     /*
-     * R518: アカウントまたは検索IDの切替時点で、前対象の表示・操作を
+     * アカウントまたは検索IDの切替時点で、前対象の表示・操作を
      * 無効にする。読み直しが終わるまで `original` を空にし、取得に失敗
      * しても前の名前・条件と複製・保存・削除が残らないようにする。
      * 飛んでいる人数の再計算も今の対象のものではないので無効にする。
@@ -623,7 +626,7 @@ export default function SavedSearchEditV8() {
       api.forms.list(selectedAccountId).catch(() => null),
       api.operators.list(selectedAccountId).catch(() => null),
     ]).then(([detail, searches, tagResult, markResult, scenarioResult, fieldResult, formResult, operatorResult]) => {
-      // R518: 切替後に届いた古い応答は捨てる。今の対象の再試行だけを描く。
+      // 切替後に届いた古い応答は捨てる。今の対象の再試行だけを描く。
       if (cancelled || generation !== loadGenerationRef.current) return
       if(!searches.success || !tagResult.success)throw new Error('references unavailable')
       setTags(tagResult.data)
@@ -648,10 +651,9 @@ export default function SavedSearchEditV8() {
         return
       }
       /*
-       * R184: 別の検索へ移ったときは未計算の印と前の検索の失敗を捨てる。
-       * 以前は残り続け、保存済みのコピーにも「変更後は未計算」と出て
-       * 不要な再読込を要求していた。飛んでいる再計算も今の検索の
-       * ものではないので無効にする。
+       * 別の検索へ移ったときは未計算の印と前の検索の失敗をクリアする
+       * （保存済みのコピーへ「変更後は未計算」が残るのを防ぐため）。
+       * 飛んでいる再計算も今の検索のものではないので無効にする。
        */
       gateRef.current.invalidate()
       setPreviewStale(false)
@@ -664,7 +666,7 @@ export default function SavedSearchEditV8() {
       /* IDEA-04: 計算に失敗している保存値を「計算済み」の時点付きで見せない。 */
       setPreviewError(found.match.error ?? '')
     }).catch((caught: unknown) => {
-      // R518: 古い対象の失敗で今の画面を上書きしない。前の内容は既に消してある。
+      // 古い対象の失敗で今の画面を上書きしない。前の内容は既に消してある。
       if (cancelled || generation !== loadGenerationRef.current) return
       if (caught instanceof ApiError && caught.status === 404) {
         setError('保存した検索が見つかりません')
@@ -738,6 +740,8 @@ export default function SavedSearchEditV8() {
       setError('')
       return
     }
+    const accountAtSave = selectedAccountId
+    const generationAtSave = loadGenerationRef.current
     setSaving(true)
     setError('')
     try {
@@ -749,8 +753,9 @@ export default function SavedSearchEditV8() {
       const normalized = normalizeForEdit(refreshed.data)
       setConditions(normalized)
       setPreviewStale(false)
-      /* R179: 保存応答の新しい版と正規化済み条件で数え直す。古い版では409になる。 */
+      /* 保存応答の新しい版と正規化済み条件で数え直す。古い版では409になる。 */
       await recount({ revision: refreshed.data.revision, conditions: normalized })
+      if (mountedRef.current && accountRef.current === accountAtSave && loadGenerationRef.current === generationAtSave) notifySaved('検索条件を保存しました。')
     } catch (saveError) {
       const fieldFailure = saveErrors.capture(saveError)
 
@@ -824,7 +829,7 @@ export default function SavedSearchEditV8() {
     )
   }
   if (!selectedAccountId) return <SaveErrorScope errors={saveErrors}><Notice tone="warn">上部でLINE公式アカウントを選んでください。</Notice></SaveErrorScope>
-  /* #975 U069: 見つからないときも行き止まりにしない。一覧へ戻る道を出す。 */
+  /* 見つからないときも行き止まりにしない。一覧へ戻る道を出す。 */
   if (!original && (searchMissing || !error)) {
     return (
       <SaveErrorScope errors={saveErrors}><TargetMissing

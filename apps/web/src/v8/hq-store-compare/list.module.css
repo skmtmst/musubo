@@ -47,8 +47,7 @@
 .coverage { color: var(--color-ink-secondary); font-size: var(--text-caption); font-weight: 500; white-space: nowrap; }
 .chipSlot { display: inline-flex; justify-content: flex-end; inline-size: calc(var(--space-32) * 2); }
 
-/* 「違いだけ表示」と「7 項目中 5 つが違う」（全店の平均と比べる） */
-.diffToggle { display: inline-flex; align-items: center; gap: var(--space-8); color: var(--color-ink); font-size: var(--text-body); white-space: nowrap; }
+/* 「7 項目中 5 つが違う」（全店の平均と比べる） */
 .storeCell { display: flex; flex-direction: column; min-width: 0; }
 .diffCount { color: var(--color-ink-secondary); font-size: var(--text-caption); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .descriptionLine { display: block; }

@@ -5,7 +5,7 @@
  * メニューを変えた後にだけ、写しが出る。
  */
 import React from 'react'
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const m = vi.hoisted(() => ({ account: 'A', id: 'one', get: vi.fn() }))
@@ -112,5 +112,15 @@ describe('予約した時の内容', () => {
     await flush()
     expect(screen.getByText('予約した時の内容')).toBeTruthy()
     expect(screen.getByText('カット（第1版の内容）')).toBeTruthy()
+  })
+
+  it('予約内容の編集フォームで受け持ち欄は「スタッフ」ではなく「担当」を表示する', async () => {
+    m.get.mockResolvedValue({ booking: booking() })
+    render(<Page />)
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: '内容を変更する' }))
+    await flush()
+    expect(screen.getByLabelText('担当')).toBeTruthy()
+    expect(screen.queryByLabelText('スタッフ')).toBeNull()
   })
 })

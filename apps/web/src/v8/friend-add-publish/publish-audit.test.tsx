@@ -16,7 +16,7 @@ it('WEB154: doneのURLでも停止中を有効化完了と表示しない',async
  expect(view.container.querySelector('[data-design-node="e0FD1J"]')).toBeNull()
  expect(view.container.textContent).toContain('停止中')
  expect(screen.getByRole('list',{name:'設定済みの内容'}).textContent).toContain('案内')
- expect(screen.getByRole('button',{name:'初回案内を変える'})).toBeTruthy()
+ expect(screen.getByRole('button',{name:'初回案内を変更する'})).toBeTruthy()
 })
 it('WEB156: テスト待ちで切り替えても新しいアカウントを処理中にしない',async()=>{
  net.query='id=r';let resolve!: (value:unknown)=>void
@@ -60,4 +60,16 @@ it('固定の自己宛先は文字で表示し、選ぶ操作を置かず明示�
  expect(net.test).not.toHaveBeenCalled()
  await act(async()=>screen.getByRole('button',{name:'テストする（送らずに判定）',exact:true}).click())
  expect(net.test).toHaveBeenCalledWith('a','r',{routeId:null,expectedAt:null,friendId:null})
+})
+
+it('確認行のテストボタンを連続で押しても1回しか判定せず処理中表示になる',async()=>{
+ net.query='id=r'
+ let resolveTest!:(value:unknown)=>void
+ net.test.mockImplementationOnce(()=>new Promise(done=>{resolveTest=done}))
+ render(<Page/>);await act(async()=>{})
+ const button=screen.getByRole('button',{name:'テストする',exact:true})
+ await act(async()=>{button.click();button.click()})
+ expect(net.test).toHaveBeenCalledTimes(1)
+ expect(button.getAttribute('aria-busy')).toBe('true')
+ await act(async()=>{resolveTest({success:true,data:{matched:true}})})
 })

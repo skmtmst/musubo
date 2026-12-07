@@ -370,7 +370,7 @@ export function CredentialsDialog({ account, kind, onClose, onSaved }: {
   onSaved: () => void
 }) {
   /*
-   * 対象のアカウント・種類ごとに中身を作り直す（WEB132）。A で入れかけた値を B へ持ち越して保存しない。
+   * 対象のアカウント・種類ごとに中身を作り直す。A で入れかけた値を B へ持ち越して保存しない。
    * 登録の編集（EditDialog）と同じ形。
    */
   if (!account) return null
@@ -384,7 +384,7 @@ function CredentialsDialogBody({ account, kind, onClose, onSaved }: {
   onSaved: () => void
 }) {
   const saveErrors = useSaveFormErrors()
-  // 保存中に対象が変わって中身が消えたら、A の結果で B の窓を閉じたり読み直したりしない。
+  // 保存中に対象が切り替わってアンマウントされた場合、古い応答で新しい対象の窓を閉じたり再読込したりしない。
   // 付くたびに true へ戻す。開発時の StrictMode は付ける→外す→付けるを1回ずつ多く回すので、
   // 外すときだけ false にすると、付いているのに false が残って保存の結果と「保存中」の解除を捨てる。
   const alive = useRef(true)
@@ -547,7 +547,7 @@ function EditDialogBody({ account, canEditTimezone, onClose, onSaved }: {
     const loginNext = loginChannelId.trim() || null
     if (loginNext !== (account.loginChannelId ?? null)) {
       payload.loginChannelId = loginNext
-      // Login の ID を消したら、組になる秘密も一緒に消す（片方だけ残すとサーバが断る）。
+      // Login の ID を空にするときは、組になる秘密も一緒にクリアする（片方だけ残すとサーバが拒否するため）。
       if (loginNext === null && account.loginChannelId) payload.loginChannelSecret = null
     }
     if ((liffId.trim() || null) !== (account.liffId ?? null)) payload.liffId = liffId.trim() || null
@@ -625,7 +625,7 @@ function EditDialogBody({ account, canEditTimezone, onClose, onSaved }: {
           <div className={styles.labelRow}>
 
             <Button type="button" variant="text" presentation="account-inline" aria-expanded={showOgMore} onClick={() => setShowOgMore((value) => !value)}>
-              {showOgMore ? '説明と画像を閉じる' : '説明と画像も変える'}
+              {showOgMore ? '説明と画像を閉じる' : '説明と画像も変更する'}
             </Button>
           </div>
           <SaveErrorField names={["ogSiteName","og_site_name"]}><Field label="ブランド設定（OGP）" htmlFor={ids.og}><TextField id={ids.og} placeholder="共有したときに出る名前" value={ogSiteName} onChange={(event) => setOgSiteName(event.target.value)} disabled={busy} /></Field></SaveErrorField>

@@ -366,12 +366,6 @@
   border-radius: var(--tpl-an-bar-radius);
   background: var(--color-accent);
 }
-.more {
-  color: var(--color-action);
-  font-size: var(--text-caption);
-  font-weight: 600;
-  line-height: var(--tpl-an-text-lh);
-}
 .sideNote {
   margin: 0;
   color: var(--color-ink-faint);

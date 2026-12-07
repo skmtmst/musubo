@@ -1,5 +1,7 @@
 'use client'
 
+import { knownValue } from '@/lib/known-value'
+
 import { requestUnsavedAction } from '@/lib/unsaved-action'
 import { ListPageStats } from '@/components/templates/list-page'
 
@@ -124,7 +126,7 @@ export default function CrossV8({ accountId, canManage, renderSave }: { accountI
   const [error, setError] = useState('')
   const [audienceBusy, setAudienceBusy] = useState(false)
   const [pickedKey, setPickedKey] = useState<{ rowKey: string; columnKey: string } | null>(null)
-  // 結果を出した時の軸の名前（表の題・CSV）。選ぶ欄を変えても、出ている表の名前は変えない。
+  // 結果を出した時の軸ラベル（表の題・CSV）。選ぶ欄を変えても、出ている表の軸ラベルは変えない。
   const [resultAxes, setResultAxes] = useState<{ row: string; column: string; unit: string } | null>(null)
   const viewGeneration = useRef(0)
   const crossStartInFlight = useRef(false)
@@ -242,7 +244,7 @@ export default function CrossV8({ accountId, canManage, renderSave }: { accountI
     setCrossAutoStopped(false); setError(''); setLoading(true); setCrossRecheck((n) => n + 1)
   }
 
-  const axisLabel = (value: string) => value.startsWith('field:') ? `友だち情報 / ${fields.find((field) => `field:${field.id}` === value)?.name ?? '項目'}` : AXIS_LABELS[value] ?? value
+  const axisLabel = (value: string) => value.startsWith('field:') ? `友だち情報 / ${fields.find((field) => `field:${field.id}` === value)?.name ?? '項目'}` : knownValue(AXIS_LABELS, value, value)
   const sameAxis = rowAxis === columnAxis
 
   const runCross = async () => {

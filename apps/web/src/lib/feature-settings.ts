@@ -2,6 +2,7 @@ import type { FeatureKey } from './feature-key'
 export type { FeatureKey } from './feature-key'
 import { MENU_SECTIONS, type MenuItem } from './menu'
 import { RESTAURANT_MENU_LAYOUT, RESTAURANT_OPTIONAL_ITEM_IDS } from '@line-crm/shared'
+import { PREPARING_WORD } from '@/components/shared/preparing-dialog'
 
 export interface FeatureItem {
   id: string
@@ -9,8 +10,10 @@ export interface FeatureItem {
   note: string
   /** オン／オフに使うキー。空なら常に有効。 */
   keys: string[]
-  badge?: '専用' | 'Coming soon'
+  badge?: '専用' | typeof PREPARING_WORD
   required?: boolean
+  /** 準備中の項目。機能設定には灰色で残すが、オンにはできず、数にも入れない。左メニューにも出さない。 */
+  preparing?: boolean
 }
 
 export interface FeatureGroup {
@@ -21,6 +24,10 @@ export interface FeatureGroup {
 
 export { FEATURE_SETTINGS_UPDATED_EVENT } from './feature-settings-event'
 export const SPECIALIZED_FEATURE_KEYS: FeatureKey[] = ['nen_campaigns', 'photo_review', 'ec_commerce', 'line_notifications']
+/** 準備中の項目（デリバリー受注）。再開する時は、この目印を外す。 */
+export const PREPARING_MENU_ITEM_ID = 'restaurant-delivery'
+/** 準備中の項目のスイッチに乗せた時の理由。 */
+export const PREPARING_FEATURE_REASON = `${PREPARING_WORD}のため、まだ使えません`
 export const restaurantItemKey = (id: string) => `restaurant_menu_${id}`
 export function withRestaurantMenuFeatures(features: Record<string, boolean>, hiddenIds: string[] = []) {
   const hidden = new Set(hiddenIds)
@@ -76,8 +83,9 @@ function toFeatureItem(item: MenuItem): FeatureItem {
     note: item.note,
     keys: item.featureKey ? [item.featureKey] : [],
     required: item.required,
-    badge: item.id === 'restaurant-delivery'
-      ? 'Coming soon'
+    preparing: item.id === PREPARING_MENU_ITEM_ID || undefined,
+    badge: item.id === PREPARING_MENU_ITEM_ID
+      ? PREPARING_WORD
       : item.featureKey && SPECIALIZED_FEATURE_KEYS.includes(item.featureKey) ? '専用' : undefined,
   }
 }
@@ -102,19 +110,21 @@ export const SIDEBAR_FEATURE_BY_HREF: Partial<Record<string, FeatureKey>> = Obje
 )
 
 export function itemIsEnabled(item: FeatureItem, features: Record<string, boolean>): boolean {
+  // 準備中の項目は、保存がオンのままでもオフとして見せる（保存値は書き換えない）。
+  if (item.preparing) return false
   if (item.required || item.keys.length === 0) return true
   return item.keys.every((key) => features[key] !== false)
 }
 
 /** 区分の中で、切り替えられる項目の数。 */
 export function groupFeatureCount(group: FeatureGroup): number {
-  return group.items.filter((item) => !item.required && item.keys.length > 0).length
+  return group.items.filter((item) => !item.required && !item.preparing && item.keys.length > 0).length
 }
 
 /** 区分の中で、いま有効な項目の数。 */
 export function groupEnabledCount(group: FeatureGroup, features: Record<string, boolean>): number {
   return group.items.filter(
-    (item) => !item.required && item.keys.length > 0 && itemIsEnabled(item, features),
+    (item) => !item.required && !item.preparing && item.keys.length > 0 && itemIsEnabled(item, features),
   ).length
 }
 
@@ -150,7 +160,7 @@ export function visibleFeatureGroups(options: {
       if ((RESTAURANT_OPTIONAL_ITEM_IDS as readonly string[]).includes(id)) {
         return [{ ...item, keys: [restaurantItemKey(id)], required: false }]
       }
-      return [{ ...item, required: item.required || id === 'visit-stamps' || id === 'restaurant-reservations' }]
+      return [{ ...item, required: item.required || id === 'visit-stamps' || id === 'coupons' || id === 'restaurant-reservations' }]
     }),
   })).filter((group) => group.items.length > 0)
 }

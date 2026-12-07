@@ -167,8 +167,8 @@ export function useUidMigration(initialRunId: string | null = null) {
    * 対応表を1ページずつ読む。**全件は読まない。**
    * 数千行の対応表でも応答が重くならない。
    *
-   * FRIEND-16: 応答が遅れて届いても、最新の要求（ticket）の結果だけを
-   * 反映する。履歴A→Bと選び直したあとにAの応答で対応表が戻らない。
+   * 応答が遅れて届いても最新の要求（ticket）の結果だけを反映し、
+   * 履歴 A→B と切り替えたあとに A の応答で対応表が巻き戻らないようにする。
    */
   const loadDetail = useCallback(async (
     runId: string,
@@ -188,8 +188,20 @@ export function useUidMigration(initialRunId: string | null = null) {
         setMessage(response.error)
         return null
       }
-      setActive(response.data)
-      return response.data
+      const detail = response.data
+      if (!detail || detail.id !== runId || !detail.counts || typeof detail.counts !== 'object'
+        || !(['total', 'auto', 'review', 'unmatched', 'conflict', 'applied', 'failed'] as const)
+          .every((key) => Number.isInteger(detail.counts[key]) && detail.counts[key] >= 0)
+        || (detail.items !== undefined && !Array.isArray(detail.items))
+        || (detail.items?.some((item) => !item || typeof item !== 'object' || typeof item.id !== 'string'
+          || typeof item.oldUid !== 'string' || (item.newUid !== null && typeof item.newUid !== 'string')
+          || !ITEM_CLASSIFICATIONS.includes(item.classification)
+          || !(['pending', 'link', 'create', 'exclude'] as const).includes(item.decision)) ?? false)) {
+        setMessage('対応表を読み直せませんでした。移行履歴からもう一度選んでください。')
+        return null
+      }
+      setActive(detail)
+      return detail
     } catch {
       if (ticket === detailTicket.current) setMessage('対応表を読み直せませんでした。')
       return null
@@ -236,7 +248,15 @@ export function useUidMigration(initialRunId: string | null = null) {
     setMappingsFile(null)
     setFile(selected)
     if (!selected) { setMappings([]); return }
-    const text = await selected.text()
+    let text: string
+    try {
+      text = await selected.text()
+    } catch {
+      if (mounted.current && seq === fileSeq.current && permissionEpoch === accessEpoch.current && canWriteMigrationNow()) {
+        setMessage('CSVを読み込めませんでした。ファイルを確認して、もう一度選んでください。')
+      }
+      return
+    }
     if (!mounted.current) return
     if (seq !== fileSeq.current) return
     if (permissionEpoch !== accessEpoch.current || !canWriteMigrationNow()) {
@@ -404,17 +424,14 @@ export function useUidMigration(initialRunId: string | null = null) {
       setConfirmExecute(false)
     } catch (error) {
       /*
-        TECH-07/FRIEND-33: 通信断・タイムアウトは「応答だけ失われた」
-        可能性がある（サーバーでは実行が完了していることがある）。
-        確定失敗（サーバーの拒否応答）と分け、結果不明では履歴を
-        読み直して実際の状態を見せる。再実行はサーバー側が
-        executing/completed で止めるので二重反映にはならない。
+        通信断・タイムアウトは「応答だけ失われた」可能性がある（サーバーでは実行が完了していることがある）。
+        確定失敗（サーバーの拒否応答）と分け、結果不明では履歴を再取得して実際の状態を見せる。
+        再実行はサーバー側が executing/completed で止めるため二重反映にはならない。
       */
       if (error instanceof ApiError) {
         /*
-         * R398: 500でも「実データはまだ変更していません」と残さない。
-         * 一部反映のまま失敗することがあるので、必ず履歴を読み直して
-         * 実際の反映件数を見せる。再取得できなければ結果未確認にする。
+         * 500応答でも一部反映のまま失敗することがあるため「実データはまだ変更していません」とは断定せず、
+         * 必ず履歴を再取得して実際の反映件数を見せる。再取得できなければ結果未確認とする。
          * POSTの再送はしない（loadDetailはGETだけ）。
          */
         const detail = await loadDetail(active.id, page, classification, pendingOnly)

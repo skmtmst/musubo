@@ -58,12 +58,8 @@ import { emptyValue } from '@/components/shared/empty-value'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
 
 /*
- * ★V8 オートメーションの共通アクション（Pencil ）。
- *
- * 2026-10-06 オーナー決定で src/v8 に一から書いた。データの口・動きは今までの V8
- * （共通アクションの既存API）と同じ（一覧・検索・状態の絞り込み・複製・保管・CSV）。
- * 違いは見せ方だけ——型（ListPage）に、タブ・数の帯・左のフォルダの列（上に「共通アクションを作る」）・
- * 案内の帯・道具の段・表（列の並び）を渡す。行の右端は「中身を見る」と「…」。
+ * オートメーション「共通アクション」一覧画面。
+ * ListPage を使い、一覧・検索・状態絞り込み・複製・保管・CSV書き出しを提供する。
  */
 
 type Filter = 'all' | 'published' | 'draft' | 'old_version' | 'unused' | 'archived'
@@ -315,7 +311,7 @@ export default function CommonActionsV8() {
   } else if (items.length === 0) {
     listBody = query || filter !== 'all' || folderFilter
       ? <ListState kind="empty" title="条件に合う共通アクションはありません" description="検索や絞り込みを外すと、すべて出ます。" action={<Button variant="secondary" onClick={() => { setQuery(''); setFilter('all'); setFolderFilter('') }}>条件を外す</Button>} />
-      : <ListState kind="empty" title="まだ、共通アクションはありません" description="よく使う処理をまとめると、設定の重複を減らせます。" action={canEdit ? <Button variant="primary" href="/common-actions/new"><Plus size={16} aria-hidden="true" />共通アクションを作る</Button> : undefined} />
+      : <ListState kind="empty" title="まだ、共通アクションはありません" description="よく使う処理をまとめると、設定の重複を減らせます。" action={<PermissionGatedButton allowed={canEdit} variant="primary" href="/common-actions/new"><Plus size={16} aria-hidden="true" />共通アクションを作る</PermissionGatedButton>} />
   } else {
     listBody = (
       <>

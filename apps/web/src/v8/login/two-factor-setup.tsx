@@ -28,7 +28,7 @@ async function resolveHomePath(): Promise<string> {
 }
 
 /**
- * 二段階認証の初回設定（N-426）。
+ * 二段階認証の初回設定。
  *
  * Onの統括でTOTP未登録の人は、ログインの直後に
  * 設定専用の合言葉付きでここへ回される。通常セッションはまだ無いため、
@@ -47,7 +47,7 @@ export default function TwoFactorSetupPage() {
   /** M033: 開始の読み込み失敗。その場で再試行できるよう捕まえた失敗を残す。 */
   const [setupError, setSetupError] = useState<unknown>(null)
   const [retrying, setRetrying] = useState(false)
-  /** R508: 合言葉が使えなくなった（期限切れ・回数制限）。入力は終わらせる。 */
+  /** 合言葉が使えなくなった状態（期限切れ・回数制限）。入力を終了する。 */
   const [expired, setExpired] = useState(false)
 
   // M033: 開始の失敗は合言葉が生きていればその場で再試行する。
@@ -153,7 +153,7 @@ export default function TwoFactorSetupPage() {
       const path = adminSessionHandoffPath(nextPath, body.data?.sessionToken, body.csrfToken)
       window.location.assign(path)
     } catch (caught) {
-      // R506のついで: 通信断の技術文言をそのまま出さない。
+      // 通信断の技術文言をそのまま画面に出さない。
       if (!saveErrors.capture(caught)) setError(otpFailureMessage(twoFactorFailureMessage(caught, '登録を完了できませんでした')))
       setCode('')
     } finally { setBusy(false) }

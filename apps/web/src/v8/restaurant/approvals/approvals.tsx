@@ -1,7 +1,8 @@
 'use client'
+import { knownValue } from '@/lib/known-value'
 
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import KpiCard from '@/components/shared/kpi-card'
 import Card, { CardHeader } from '@/components/shared/card'
 import StatusBadge from '@/components/shared/status-badge'
@@ -29,7 +30,7 @@ import { SaveErrorField } from '@/components/shared/save-form-errors'
  *
  * 数4 → 承認カード（種類・状態・店舗・申請者・変更内容・差戻しコメント・差戻し／承認する）→ 公開境界。
  * 閲覧のみ（変える権限が無い人）には案内の帯を出し、差戻し・承認するのボタンは置かない
- * （2026-10-06 オーナー決定。場所だけ空けて、下の並びを動かさない）。
+ * （場所だけ空けて、下の並びを動かさない）。
  * 承認待ちは共通の状態札で知らせる。動きは BEHAVIOR.md。
  */
 
@@ -38,6 +39,15 @@ const kindLabel: Record<RestaurantApproval['kind'], string> = {
   line_message: 'LINE配信',
   menu_change: 'メニュー改定',
 }
+
+const POST_TYPE_LABEL: Record<string, string> = {
+  standard: '通常の投稿',
+  event: 'イベント',
+  offer: 'クーポン',
+}
+
+export const approvalKindWord = (kind: string) => knownValue(kindLabel, kind, '種類を確認できません')
+
 
 function approvalPayload(item: RestaurantApproval): Record<string, unknown> {
   try {
@@ -55,14 +65,14 @@ function approvalSummary(item: RestaurantApproval): string {
   return item.title
 }
 
-/** R105: 承認する中身（投稿文・配信文・改定前後）を見せてから判断できるようにする（今の画面と同じ）。 */
+/** 承認する中身（投稿文・配信文・改定前後）を見せてから判断できるようにする。 */
 function ApprovalContent({ item, data }: { item: RestaurantApproval; data: RestaurantSnapshot }) {
   const payload = approvalPayload(item)
   if (item.kind === 'gbp_post') {
     const post = typeof payload.postId === 'string' ? data.posts.find((p) => p.id === payload.postId) : null
     const typeLabel = typeof payload.typeLabel === 'string'
       ? payload.typeLabel
-      : post ? ({ standard: '通常の投稿', event: 'イベント', offer: 'クーポン' }[post.post_type] || post.post_type) : null
+      : post ? knownValue(POST_TYPE_LABEL, post.post_type, '種別を確認できません') : null
     const title = typeof payload.title === 'string' ? payload.title : post?.title
     const body = typeof payload.body === 'string' ? payload.body : post?.body
     if (!typeLabel && !title && !body) return <p className={styles.muted}>投稿の内容を読み込めませんでした。</p>
@@ -115,7 +125,7 @@ function ApprovalCard({ item, data, store, busy, readOnly, onApprove, onReturn }
   return (
     <Card variant="form">
       <div className={styles.cardHead}>
-        <StatusBadge dot={false} tone="success">{kindLabel[item.kind]}</StatusBadge>
+        <StatusBadge dot={false} tone={Object.prototype.hasOwnProperty.call(kindLabel, item.kind) ? 'success' : 'neutral'}>{approvalKindWord(item.kind)}</StatusBadge>
         <Status value={item.status} />
         <span className={styles.store}>{store?.name || '全店舗'}</span>
         <span className={styles.spacer} aria-hidden="true" />
@@ -150,6 +160,9 @@ function ReturnDialog({ item, store, busy, onCancel, onSubmit }: {
   onSubmit: (reason: string) => void
 }) {
   const [reason, setReason] = useState('')
+  useEffect(() => {
+    setReason('')
+  }, [item?.id])
   return (
     <Dialog
       open={item !== null}
@@ -168,7 +181,7 @@ function ReturnDialog({ item, store, busy, onCancel, onSubmit }: {
         <div className={styles.dialogBody}>
           <div className={styles.dialogSummary}>
             <p className={styles.dialogSummaryMeta}>
-              {`${kindLabel[item.kind]}・${store?.name || '全店舗'}・申請 ${item.requested_by || emptyValue('unknown')}（${formatStamp(item.created_at)}）`}
+              {`${approvalKindWord(item.kind)}・${store?.name || '全店舗'}・申請 ${item.requested_by || emptyValue('unknown')}（${formatStamp(item.created_at)}）`}
             </p>
             <p className={styles.dialogSummaryMain}>{approvalSummary(item)}</p>
           </div>
@@ -195,7 +208,7 @@ function ApprovalsBoard({ ctx }: { ctx: RestaurantContext }) {
   const rows = data.approvals.filter((item) => !selectedStoreId || item.store_id === selectedStoreId || item.store_id === null)
   const pending = rows.filter((item) => item.status === 'pending')
   const decide = (id: string, action: 'approve' | 'return', comment?: string) => {
-    if (!selectedAccountId || readOnly) return
+    if (!selectedAccountId || readOnly || busy) return
     void mutate(
       async () => {
         const result = await restaurantTestApi.decideApproval(selectedAccountId, id, action, comment)
@@ -243,10 +256,10 @@ function ApprovalsBoard({ ctx }: { ctx: RestaurantContext }) {
         item={returnTarget}
         store={data.stores.find((s) => s.id === returnTarget?.store_id)}
         busy={busy}
-        onCancel={() => setReturnTarget(null)}
+        onCancel={() => { if (!busy) setReturnTarget(null) }}
         onSubmit={(reason) => {
           const target = returnTarget
-          if (!target) return
+          if (!target || busy) return
           setReturnTarget(null)
           decide(target.id, 'return', reason)
         }}
