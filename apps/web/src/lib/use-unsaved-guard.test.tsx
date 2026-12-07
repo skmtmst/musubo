@@ -112,6 +112,44 @@ describe('useUnsavedGuard', () => {
     } finally { go.mockRestore(); back.mockRestore() }
   })
 
+  it('履歴の復元中に親子の入力を破棄しても、確定した移動を取り消さない', async () => {
+    const descriptor = Object.getOwnPropertyDescriptor(window, 'navigation')
+    const navigation = Object.assign(new EventTarget(), {
+      currentEntry: { key: 'edit' },
+      traverseTo: vi.fn(() => ({ committed: Promise.resolve(), finished: Promise.resolve() })),
+    })
+    Object.defineProperty(window, 'navigation', { configurable: true, value: navigation })
+    const parentDiscard = vi.fn(), childDiscard = vi.fn()
+    function Cohort() {
+      const [parentDirty, setParentDirty] = useState(true), [childDirty, setChildDirty] = useState(true)
+      const parent = useUnsavedGuard({ dirty: parentDirty, onDiscard: () => { parentDiscard(); setParentDirty(false) } })
+      useUnsavedGuard({ dirty: childDirty, onDiscard: () => { childDiscard(); setChildDirty(false) } })
+      return parent.leaveTarget ? <button data-action="confirm" onClick={parent.confirmLeave}>保存せずに移る</button> : null
+    }
+    try {
+      await render(<Cohort />)
+      await act(async () => {
+        navigation.currentEntry.key = 'list'
+        window.history.replaceState(null, '', '/form-submissions')
+        window.dispatchEvent(new PopStateEvent('popstate'))
+      })
+      expect(navigation.traverseTo.mock.calls).toEqual([['edit']])
+      await clickDialogButton('confirm')
+      expect(parentDiscard).toHaveBeenCalledTimes(1)
+      expect(childDiscard).toHaveBeenCalledTimes(1)
+      await act(async () => {
+        navigation.currentEntry.key = 'edit'
+        window.history.replaceState(null, '', '/form-submissions/edit?id=form-1&tab=basic')
+        window.dispatchEvent(new PopStateEvent('popstate'))
+      })
+      expect(navigation.traverseTo.mock.calls).toEqual([['edit'], ['list']])
+    } finally {
+      await render(<></>)
+      if (descriptor) Object.defineProperty(window, 'navigation', descriptor)
+      else Reflect.deleteProperty(window, 'navigation')
+    }
+  })
+
   it('親子とも未保存の画面内切替も1つの確認で両方を破棄する', async () => {
     const parentDiscard = vi.fn(), childDiscard = vi.fn(), run = vi.fn()
     await render(<><Harness dirty onDiscard={parentDiscard} /><Harness dirty onDiscard={childDiscard} /></>)
