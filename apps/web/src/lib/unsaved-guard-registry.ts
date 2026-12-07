@@ -1,3 +1,5 @@
+/** ブラウザの履歴の位置。鍵の無いブラウザでは状態に書いた番号を使う。 */
+type HistoryPlace = { key: string | null; index: number | null; href: string }
 type HistoryGuard = {
   active: () => boolean
   busy: () => boolean
@@ -6,8 +8,9 @@ type HistoryGuard = {
   handlesLink: (destination: URL, current: URL, anchor: HTMLAnchorElement) => boolean
   discard: () => void
   disarm: () => void
+  askHistoryLeave: (to: HistoryPlace, cohort: HistoryGuard[], destination: URL) => void
 }
-export type { HistoryGuard }
+export type { HistoryGuard, HistoryPlace }
 export const historyGuards = new Set<HistoryGuard>()
 let selectedGuard: HistoryGuard | null = null
 let selectedCohort: HistoryGuard[] = []
