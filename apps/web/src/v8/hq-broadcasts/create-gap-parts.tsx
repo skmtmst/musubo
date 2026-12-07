@@ -98,6 +98,8 @@ export interface NamedCandidateOption {
   name: string
   accounts: number
   folderIds: string[]
+  /** どれかのアカウントで星が付いている。星の情報を持たない種類は付けない。 */
+  starred?: boolean
 }
 
 export interface NamedCandidateFolder {
@@ -108,7 +110,7 @@ export interface NamedCandidateFolder {
 
 /** 複数アカウントの同名候補をまとめ、各アカウントのフォルダをフォルダ名でそろえる。 */
 function groupNamedCandidates(
-  perAccountItems: Array<Array<{ name: string; folderId?: string | null }>>,
+  perAccountItems: Array<Array<{ name: string; folderId?: string | null; starred?: boolean }>>,
   perAccountFolders?: Array<Array<{ id: string; name: string; color?: string | null }> | null>,
 ): { options: NamedCandidateOption[]; folders: NamedCandidateFolder[] } {
   const folderMap = new Map<string, NamedCandidateFolder>()
@@ -124,7 +126,7 @@ function groupNamedCandidates(
     }
     return byId
   })
-  const counts = new Map<string, { accounts: number; folders: Set<string> }>()
+  const counts = new Map<string, { accounts: number; folders: Set<string>; starred?: boolean }>()
   perAccountItems.forEach((items, index) => {
     const lookup = perAccountLookup[index]
     const seen = new Set<string>()
@@ -138,11 +140,12 @@ function groupNamedCandidates(
         const folderName = lookup.get(item.folderId)
         if (folderName) entry.folders.add(folderName)
       }
+      if (item.starred !== undefined) entry.starred = Boolean(entry.starred) || item.starred
       counts.set(item.name, entry)
     }
   })
   const options = [...counts]
-    .map(([name, entry]) => ({ name, accounts: entry.accounts, folderIds: [...entry.folders] }))
+    .map(([name, entry]) => ({ name, accounts: entry.accounts, folderIds: [...entry.folders], ...(entry.starred !== undefined ? { starred: entry.starred } : {}) }))
     .sort((a, b) => b.accounts - a.accounts || a.name.localeCompare(b.name, 'ja'))
   const folders = [...folderMap.values()].sort((a, b) => a.name.localeCompare(b.name, 'ja'))
   return { options, folders }

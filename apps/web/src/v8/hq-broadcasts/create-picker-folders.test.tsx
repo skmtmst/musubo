@@ -138,6 +138,45 @@ describe('一括配信のシナリオ・タグを選ぶ窓のフォルダ選択'
     ])
   })
 
+  it('どれかのアカウントで星が付いたタグを、まとめたあとも星付きとして残す', () => {
+    const grouped = groupNamedCandidates([
+      [{ name: 'VIP', starred: false }, { name: '通常', starred: false }],
+      [{ name: 'VIP', starred: true }],
+    ])
+    expect(grouped.options).toEqual([
+      { name: 'VIP', accounts: 2, folderIds: [], starred: true },
+      { name: '通常', accounts: 1, folderIds: [], starred: false },
+    ])
+  })
+
+  it('タグを選ぶ窓の「よく使う」で、星の付いたタグだけに絞れる。シナリオの窓には出さない', async () => {
+    mocks.tags.mockImplementation(async () => ({
+      success: true,
+      data: [
+        { id: 't1', name: 'VIP会員', groupId: 'g-rank', isStarred: true },
+        { id: 't2', name: 'LINE経由', groupId: 'g-source', isStarred: false },
+      ],
+    }))
+    render(<HqBroadcastCreate />)
+    await chooseFirstAccount()
+    fireEvent.click(screen.getByRole('radio', { name: /タグで絞り込んで配信/ }))
+    const openTagButton = await screen.findByRole('button', { name: '含めるタグ：選択する' })
+    await waitFor(() => expect((openTagButton as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(openTagButton)
+    const dialog = await screen.findByRole('dialog', { name: 'タグを選ぶ' })
+    const nav = within(dialog).getByRole('navigation', { name: 'フォルダ' })
+    fireEvent.click(within(nav).getByRole('button', { name: /よく使う/ }))
+    expect(within(dialog).getByRole('radio', { name: 'VIP会員' })).toBeTruthy()
+    expect(within(dialog).queryByRole('radio', { name: 'LINE経由' })).toBeNull()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'キャンセル' }))
+
+    fireEvent.click(screen.getByRole('radio', { name: /シナリオ購読中の全員に配信/ }))
+    const openScenario = await screen.findByRole('button', { name: 'どのシナリオ：選択する' })
+    fireEvent.click(openScenario)
+    const scenarioDialog = await screen.findByRole('dialog', { name: 'シナリオを選ぶ' })
+    expect(within(within(scenarioDialog).getByRole('navigation', { name: 'フォルダ' })).queryByRole('button', { name: /よく使う/ })).toBeNull()
+  })
+
   it('シナリオを選ぶ窓でフォルダから絞り込んで選べる', async () => {
     render(<HqBroadcastCreate />)
     await chooseFirstAccount()
