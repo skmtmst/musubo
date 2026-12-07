@@ -4,7 +4,7 @@
  * - 検索は「メニュー名・ボタン名」で探し、道具の段は検索→絞り込み→並び順・件数の順
  * - 読み込み・並び替え・削除・取り下げ・LINEからの削除・取り込みの失敗は、内部の文を出さず操作ごとの文にする
  * - 並び替えは隠れている行も含めて1回で送る
- * - 複製は二重に送らず、取り直した一覧で元の行のすぐ下に出す
+ * - 複製は二重に送らず、再取得した一覧で元の行のすぐ下に出す
  * - 板の印（広い・狭い・閲覧のみ）と、狭い板でフォルダの列を畳む
  * - 消せない窓は「閉じる」だけで、外す順の番号つきの並び
  */
@@ -60,7 +60,7 @@ vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/a
         duplicate: (...args: unknown[]) => mocks.duplicate(...args),
         external: () => Promise.resolve({
           success: true,
-          data: { currentDefault: null, lineMenus: [{ richMenuId: 'line-only', name: '外部メニュー', areasCount: 1, size: { width: 2500, height: 843 }, adminManaged: false }] },
+          data: { currentDefault: null, lineMenus: [{ richMenuId: 'line-only', name: '外部メニュー', areasCount: 1, areas: [{ bounds: { x: 0, y: 0, width: 2500, height: 843 }, action: { type: 'uri', label: null, url: 'https://example.com', text: null, displayText: null, richMenuAliasId: null, supported: true, unsupportedReason: null } }], size: { width: 2500, height: 843 }, adminManaged: false }] },
         }),
         tapStats: () => Promise.resolve({ success: true, data: { from: '2026-10-01', to: '2026-11-01', total: 0, byGroup: [], byArea: [] } }),
         deleteImpact: (...args: unknown[]) => mocks.deleteImpact(...args),
@@ -322,7 +322,7 @@ describe('並び替えと複製', () => {
     expect(mocks.reorder).toHaveBeenCalledWith('account-a', ['g-2', 'g-1', 'g-pub'])
   })
 
-  test('複製は待っている間に押し直しても1回だけ送り、取り直した一覧で元の行のすぐ下に出す', async () => {
+  test('複製は待っている間に再度押しても1回だけ送り、再取得した一覧で元の行のすぐ下に出す', async () => {
     let finish!: (value: unknown) => void
     mocks.duplicate.mockImplementation(() => new Promise((resolve) => { finish = resolve }))
     const view = renderList()

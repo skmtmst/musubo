@@ -3,12 +3,12 @@
  *
  * ダッシュボードは `/nen-members?tab=photos&status=pending_review` へ送る。
  * ここで読まないと、押しても全部の写真が出るだけで「審査待ちだけ見たい」
- * という押した理由が消える（#666 N-004）。
+ * という押した理由が失われるため、ここで読み取る。
  *
  * 画面の中の呼び名（pending/adopted/rejected）と、URLに書く呼び名は別。
  * URL側は API と同じ `pending_review` などの言い方も受ける。
  *
- * #931 N-314: 開いている札・詳細の写真・検索語もURLへ写す。
+ * 開いている札・詳細の写真・検索語もURLへ写す。
  * ブラウザの戻る・再読込で「どこを見ていたか」が残るようにする。
  */
 
@@ -19,11 +19,11 @@ export interface PhotoReviewEntry {
   status: PhotoReviewStatus
   /** view が detail のときだけ。開く写真のID。 */
   photoId?: string
-  /** 一覧の絞り込み語。未指定は undefined（#931 N-308）。 */
+  /** 一覧の絞り込み語。未指定は undefined。 */
   q?: string
 }
 
-const STATUS_ALIASES: Record<string, PhotoReviewStatus> = {
+const STATUS_ALIASES: Record<string, PhotoReviewStatus> = Object.assign(Object.create(null), {
   pending: 'pending',
   pending_review: 'pending',
   'pending-review': 'pending',
@@ -32,7 +32,7 @@ const STATUS_ALIASES: Record<string, PhotoReviewStatus> = {
   approved: 'adopted',
   rejected: 'rejected',
   returned: 'rejected',
-}
+})
 
 const DEFAULT_ENTRY: PhotoReviewEntry = { view: 'list', status: 'pending' }
 

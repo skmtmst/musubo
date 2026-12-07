@@ -13,6 +13,7 @@
 /* 見出しと「？」は、ほかの見出しと同じく間 6・行の真ん中。 */
 :root .heading > p { display: inline-flex; align-items: center; gap: 6px; }
 /* S2Vgi：「すべて」の下に置くフォルダの見出し。 */
+.inlineHeading { font-size: 12px; }
 :root .inlineHeading { margin: 0; padding: 4px 0 0; font-size: 12px; font-weight: 600; line-height: normal; color: var(--color-ink-faint); }
 :root .rows { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 0; }
 :root .select:focus-visible,
@@ -60,7 +61,10 @@
  */
 :root .row:not([data-active]) .menu {
   position: absolute; right: 10px; top: 50%; translate: 0 -50%;
-  opacity: 0; pointer-events: none;
+  /* 見た目は乗せるまで出さないが、当たり判定は残す。外すと触らずに
+     押す操作（自動試験・ホバーなしの当たり判定）が件数の札に遮られて
+     押せない。マウスの動きは変わらない（乗せた時点で出ている）。 */
+  opacity: 0; pointer-events: auto;
 }
 :root .row:not([data-active]):hover .menu,
 :root .row:not([data-active]):focus-within .menu,
@@ -79,7 +83,7 @@
 :root .row[data-has-actions]:not([data-active]):is(:hover, :focus-within, [data-menu-open]) .count { visibility: hidden; }
 /* 選んだ行の場所取り（操作なしの行用。絵では選んだ行に「…」がある）。互換経路では出さない。 */
 :root .menuSlot { display: block; width: 14px; height: 14px; flex-shrink: 0; }
-:root .menuButton { position: absolute; left: -9px; top: -9px; width: 32px; height: 32px; opacity: 1; font-size: 16px; display: flex; align-items: center; justify-content: center; }
+:root .menuButton { position: absolute; left: -8px; top: -9px; width: 32px; height: 32px; opacity: 1; font-size: 16px; display: flex; align-items: center; justify-content: center; }
 /* 絵（・・）：「…」の場所を取るのは選んでいる行だけ。ほかの行は件数が右端に来る。
    乗せたとき・キーボードで中へ入ったときだけ場所を取って出す（押せなくはしない）。 */
 :root .row:not([data-active]) .menuButton { opacity: 0; }
@@ -102,5 +106,3 @@
 :root .create { width: fit-content; max-width: 100%; align-self: flex-start; margin-bottom: 16px; }
 :root .create > * { width: fit-content; max-width: 100%; height: var(--tpl-folder-create-h); min-height: 0; padding: var(--tpl-folder-create-pad); }
 :root .createPlaceholder { height: var(--tpl-folder-create-h); }
-
-html:root .add[data-permission-locked] { background: var(--color-canvas-sunken); color: var(--color-ink-faint); opacity: var(--polish-disabled-opacity); cursor: not-allowed; }

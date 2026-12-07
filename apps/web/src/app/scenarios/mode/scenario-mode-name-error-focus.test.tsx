@@ -85,8 +85,10 @@ describe('名前空欄の下書き保存', () => {
     expect(draft).toBeTruthy()
     expect(draft.getAttribute('aria-disabled') === 'true' || draft.disabled).toBe(true)
     expect(draft.hasAttribute('data-permission-locked')).toBe(false)
+    expect(draft.getAttribute('aria-description')).toBe('シナリオ名を入力してください')
+    expect(draft.title).toBe('シナリオ名を入力してください')
+    expect(host.querySelector('[data-shared-part="sticky-bar"] [role="status"]')).toBeNull()
     await act(async () => { draft.click() })
-    expect(document.body.textContent).toContain('シナリオ名を入力してください')
     expect(api.scenarios.create).not.toHaveBeenCalled()
   })
 

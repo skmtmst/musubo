@@ -155,6 +155,7 @@ test('同じ行を続けて操作しても更新は1回だけ送る', async ({ p
   pending[0].respond({ success: true, data: {} })
   await reloaded
   await expect(page.getByRole('row').filter({ hasText: name })).not.toContainText('切り替え中')
+  await expect(page.getByRole('status', { name: '知らせ', exact: true }).getByRole('button', { name: '元に戻す' })).toHaveCount(0)
 })
 
 for (const order of ['failure-first', 'success-first'] as const) {
@@ -244,7 +245,7 @@ test('権限不足で切替が断られたら、元の状態と理由を出す',
   const name = 'Googleスプレッドシート ／ 顧客台帳'
   await toggleRow(page, name)
   await expect(page.getByRole('status', { name: '知らせ', exact: true }))
-    .toContainText('この操作の権限がありません。オーナーか管理者に頼んでください。')
+    .toContainText('この操作の権限がありません。権限や対象範囲を確認してください。')
   // 広い幅では状態の同じセルに最終日時も出る。
   await expect(page.getByRole('row').filter({ hasText: name }).getByRole('cell', { name: /^有効(?:\s|$)/ })).toBeVisible()
   await expect(page.getByRole('row').filter({ hasText: name })).not.toContainText('切り替え中')

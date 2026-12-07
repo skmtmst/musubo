@@ -28,6 +28,7 @@
   justify-content: space-between;
   gap: var(--tpl-acd-inline-gap);
   margin: 0;
+  font-size: var(--tpl-acd-label-size);
 }
 .boxLabel {
   margin: 0;

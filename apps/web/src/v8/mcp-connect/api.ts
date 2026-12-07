@@ -1,6 +1,6 @@
 /*
  * G9 AI とつなぐ（MCP）の管理画面の口（要件 G9 §3）。
- * Worker の口は Codex が作る途中のため、画面側にだけ置く（lib/api* は Codex の持ち物）。Worker ができたら lib へ移す。
+ * Worker 側の API が `lib/api` に揃うまで、画面専用のクライアントとしてここに置く。
  */
 import { fetchApi, type StepUpPurpose } from '@/lib/api'
 
@@ -26,7 +26,7 @@ export interface McpConnection {
   version: number
 }
 
-/** 作った直後・作り直した直後だけ返る（鍵は 1 回だけ）。 */
+/** 初回発行および再発行の直後だけ返る（秘密鍵は 1 回だけ表示する）。 */
 export interface McpIssued { connection: McpConnection; url: string; key: string }
 
 export type McpCallResult = 'ok' | 'refused' | 'error' | 'rate_limited'
@@ -45,7 +45,7 @@ export interface McpCallLog {
 }
 export interface McpLogPage { items: McpCallLog[]; total: number; connection: McpConnection | null }
 
-/** 本人確認の目的。lib/api の StepUpPurpose に Codex が足すまで、画面側で名前だけ決める。 */
+/** 本人確認の目的。`lib/api` の `StepUpPurpose` に追加されるまで画面側で定数定義する。 */
 export const MCP_STEP_UP = 'mcp.connection' as StepUpPurpose
 
 export const mcpApi = {
@@ -54,8 +54,9 @@ export const mcpApi = {
     fetchApi<Result<McpIssued>>('/api/mcp-connections', json('POST', input, stepUpToken)),
   stop: (id: string, expectedVersion: number, reason?: string) => fetchApi<Result<McpConnection>>(`/api/mcp-connections/${e(id)}/stop`, json('POST', { expectedVersion, ...(reason ? { reason } : {}) })),
   rotate: (id: string, expectedVersion: number, stepUpToken?: string) => fetchApi<Result<McpIssued>>(`/api/mcp-connections/${e(id)}/rotate`, json('POST', { expectedVersion }, stepUpToken)),
-  logs: (query: { connectionId?: string; result?: string; kind?: string; days: number; page: number; limit: number }) => {
-    const q = new URLSearchParams({ days: String(query.days), page: String(query.page), limit: String(query.limit) })
+  /** Worker は選んでいるアカウントを account_id で受け、無いと 400 account_id_required で断る。 */
+  logs: (accountId: string, query: { connectionId?: string; result?: string; kind?: string; days: number; page: number; limit: number }) => {
+    const q = new URLSearchParams({ account_id: accountId, days: String(query.days), page: String(query.page), limit: String(query.limit) })
     if (query.connectionId) q.set('connectionId', query.connectionId)
     if (query.result) q.set('result', query.result)
     if (query.kind) q.set('kind', query.kind)

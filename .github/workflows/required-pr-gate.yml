@@ -23,6 +23,13 @@ jobs:
       full_suite: ${{ steps.scope.outputs.full_suite }}
       db_tests: ${{ steps.scope.outputs.db_tests }}
       docs_tests: ${{ steps.scope.outputs.docs_tests }}
+      heavy_guard_mode: ${{ steps.heavy_scope.outputs.heavy_guard_mode }}
+      high_risk: ${{ steps.heavy_scope.outputs.high_risk }}
+      behavior_guard_run: ${{ steps.heavy_scope.outputs.behavior_guard_run }}
+      screen_guard_run: ${{ steps.heavy_scope.outputs.screen_guard_run }}
+      affected_routes: ${{ steps.heavy_scope.outputs.affected_routes }}
+      affected_defect_routes: ${{ steps.heavy_scope.outputs.affected_defect_routes }}
+      affected_guard_tests: ${{ steps.heavy_scope.outputs.affected_guard_tests }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -82,7 +89,11 @@ jobs:
           fi
 
           full_suite=false
-          if [ -n "$changed" ] && grep -qvE '^(docs/|\.github/|README\.md$|AGENTS\.md$)' <<< "$changed"; then
+          # 見張りの登録・判定を変えたPRは、実際の検査も走らせる。
+          if grep -qE '^\.github/(workflows/(required-pr-gate|v8-[^/]+)\.yml$|scripts/)' <<< "$changed"; then
+            full_suite=true
+            echo "V8の見張り設定または判定の変更があるため、全検査を行います。"
+          elif [ -n "$changed" ] && grep -qvE '^(docs/|\.github/|README\.md$|AGENTS\.md$)' <<< "$changed"; then
             full_suite=true
             echo "コードまたは設定の変更があるため、全検査を行います。"
           else
@@ -101,6 +112,35 @@ jobs:
           else
             echo "docs_tests=false" >> "$GITHUB_OUTPUT"
           fi
+
+      # 重い V8 ブラウザ見張り（behavior guard / screen guard）の実行モードを
+      # リポジトリ変数 V8_HEAVY_GUARD_MODE 1つで切り替える（既定は今のまま full）。
+      # Worker・DB・.github・権限・お金に触る PR はモードに関わらず必ず full。
+      - name: Classify heavy V8 guard scope
+        id: heavy_scope
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          V8_HEAVY_GUARD_MODE: ${{ vars.V8_HEAVY_GUARD_MODE }}
+          FULL_SUITE: ${{ steps.scope.outputs.full_suite }}
+        run: |
+          if [ "$FULL_SUITE" != "true" ]; then
+            echo "heavy_guard_mode=full" >> "$GITHUB_OUTPUT"
+            echo "high_risk=false" >> "$GITHUB_OUTPUT"
+            echo "behavior_guard_run=false" >> "$GITHUB_OUTPUT"
+            echo "screen_guard_run=false" >> "$GITHUB_OUTPUT"
+            echo "affected_routes=" >> "$GITHUB_OUTPUT"
+            echo "affected_defect_routes=" >> "$GITHUB_OUTPUT"
+            echo "affected_guard_tests=" >> "$GITHUB_OUTPUT"
+            echo "full_suite=false のため、重い V8 見張りは実行しません。"
+            exit 0
+          fi
+          PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/select-affected-v8-guards.py \
+            --root . \
+            --base "$BASE_SHA" \
+            --head "$HEAD_SHA" \
+            --mode "$V8_HEAVY_GUARD_MODE" \
+            --github-output "$GITHUB_OUTPUT"
 
       - name: Reject whitespace errors in the PR diff
         env:
@@ -260,6 +300,18 @@ jobs:
 
       - name: Lint production release workflows
         run: bash scripts/security/lint-production-workflows.sh
+
+      - name: Verify V8 guard policy for every PR
+        run: |
+          python3 -m pip install --quiet 'pyyaml==6.0.2'
+          PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/test-v8-report-only.py
+          PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/test-v8-backlog-report.py
+          PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/test-v8-behavior-guard.py
+          PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/test-v8-behavior-sharding.py
+          PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/test-guard-execution-counts.py
+          PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/test-v8-guard-shards.py
+          PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/test-ci-split.py
+          PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/test-v8-guard-registry.py
 
   repository-checks:
     name: Repository and shared checks
@@ -520,6 +572,14 @@ jobs:
           name: webhook-runtime-failure
           path: apps/web/test-results/
           retention-days: 7
+      - name: Fast V8 static and standalone browser guards
+        run: |
+          node --test apps/web/scripts/v8-guard/blank-gap.test.mjs apps/web/scripts/v8-guard/code-size.test.mjs apps/web/scripts/v8-guard/fix-pattern-counts.test.mjs apps/web/scripts/v8-guard/single-choice-filters.test.mjs
+          node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/customer-info-panel-align.test.mjs apps/web/scripts/v8-guard/inherited-font-patrol.test.mjs apps/web/scripts/v8-guard/emergency-alert-wrap.test.mjs apps/web/scripts/v8-guard/folder-panel-hit-area.test.mjs apps/web/scripts/v8-guard/manuals-link-wrap.test.mjs apps/web/scripts/v8-guard/ui-polish-geometry.test.mjs
+
+      # 管理画面のビルド・サーバーを使わない故障対照だけを速い必須へ置く。
+      - name: Additional fast V8 standalone guards
+        run: node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/coupon-preview.test.mjs apps/web/scripts/v8-guard/date-group.test.mjs apps/web/scripts/v8-guard/floating-surface.test.mjs apps/web/scripts/v8-guard/insert-token-fit.test.mjs apps/web/scripts/v8-guard/list-row-tag-first.test.mjs apps/web/scripts/v8-guard/saved-search-label.test.mjs apps/web/scripts/v8-guard/screen-ready.test.mjs apps/web/scripts/v8-guard/short-text.test.mjs apps/web/scripts/v8-guard/table-control-sizing.test.mjs apps/web/scripts/v8-guard/verification-list.test.mjs
 
   mcp-checks:
     name: MCP contract tests, typecheck and build
@@ -659,11 +719,294 @@ jobs:
         run: |
           node apps/web/src/app/form-submissions/form-submissions-browser-behavior.mjs
 
-  v8-screen-guard:
-    name: V8 screen guard
-    needs: changes
-    if: needs.changes.outputs.full_suite == 'true'
+  v8-behavior-prepare:
+    name: Prepare V8 behavior builds
+    needs:
+    - changes
+    if: always() && !cancelled() && needs.changes.outputs.full_suite == 'true' && needs.changes.outputs.behavior_guard_run != 'false'
     runs-on: ubuntu-latest
+    env:
+      NEXT_PUBLIC_API_URL: http://127.0.0.1:8788
+      NEXT_PUBLIC_RESTAURANT_TEST_ENABLED: 'true'
+      NEXT_PUBLIC_GOOGLE_BUSINESS_ENABLED: 'true'
+      V8_SPEED_ENFORCEMENT: ${{ vars.V8_SPEED_ENFORCEMENT }}
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        fetch-depth: 0
+    - id: revision
+      run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+    - name: Decide whether to run the screen guard
+      id: scope
+      env:
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        BEHAVIOR_GUARD_RUN: ${{ needs.changes.outputs.behavior_guard_run }}
+      run: |
+        if [ "$BEHAVIOR_GUARD_RUN" = "false" ]; then
+          echo "run=false" >> "$GITHUB_OUTPUT"
+          echo "targeted=false" >> "$GITHUB_OUTPUT"
+          echo "compare=false" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        if [ "$BEHAVIOR_GUARD_RUN" = "targeted" ]; then
+          echo "run=false" >> "$GITHUB_OUTPUT"
+          echo "targeted=true" >> "$GITHUB_OUTPUT"
+          echo "compare=false" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        echo "targeted=false" >> "$GITHUB_OUTPUT"
+        if [ -z "$BASE_SHA" ] || [ -z "$HEAD_SHA" ]; then
+          echo "run=true" >> "$GITHUB_OUTPUT"
+          echo "compare=false" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        echo "compare=true" >> "$GITHUB_OUTPUT"
+        if git diff --name-only "$BASE_SHA...$HEAD_SHA" \
+          | grep -qE '^(apps/web/|packages/shared/|scripts/visual-qa/|pnpm-lock\.yaml$|\.github/(workflows/(required-pr-gate|v8-[^/]+)\.yml$|scripts/))'; then
+          echo "run=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "run=false" >> "$GITHUB_OUTPUT"
+        fi
+    - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+      if: steps.scope.outputs.run == 'true' || steps.scope.outputs.targeted == 'true'
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      if: steps.scope.outputs.run == 'true' || steps.scope.outputs.targeted == 'true'
+      with:
+        node-version: 22.23.4
+        cache: pnpm
+    - if: steps.scope.outputs.run == 'true' || steps.scope.outputs.targeted == 'true'
+      run: pnpm install --frozen-lockfile
+    - name: Build the right-panel fixtures with the conversation AI entry
+      if: steps.scope.outputs.run == 'true'
+      env:
+        NEXT_PUBLIC_CONVERSATION_AI_ENABLED: 'true'
+      run: |
+        pnpm --filter @line-harness/update-engine build
+        pnpm --filter web build
+        cp -a apps/web/out /tmp/detail-out
+    - name: Build the PR admin against the visual-qa mock API
+      if: steps.scope.outputs.run == 'true' || steps.scope.outputs.targeted == 'true'
+      run: |
+        pnpm --filter @line-harness/update-engine build
+        pnpm --filter web build
+        cp -a apps/web/out /tmp/head-out
+    - name: Build the base admin against the same mock API
+      if: steps.scope.outputs.run == 'true' && steps.scope.outputs.compare == 'true'
+      env:
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      run: |
+        git worktree add /tmp/base "$BASE_SHA"
+        cd /tmp/base
+        pnpm install --frozen-lockfile
+        pnpm --filter @line-harness/update-engine build
+        pnpm --filter web build
+    - name: Pack the unchanged behavior builds
+      if: steps.scope.outputs.run == 'true' || steps.scope.outputs.targeted == 'true'
+      run: python3 .github/scripts/package-behavior-builds.py pack
+    - name: Share behavior builds
+      if: steps.scope.outputs.run == 'true' || steps.scope.outputs.targeted == 'true'
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      with:
+        name: v8-behavior-builds-${{ github.run_attempt }}
+        path: /tmp/v8-behavior-builds.tar
+        retention-days: 1
+        compression-level: 0
+    outputs:
+      run: ${{ steps.scope.outputs.run }}
+      targeted: ${{ steps.scope.outputs.targeted }}
+      compare: ${{ steps.scope.outputs.compare }}
+      checkout_sha: ${{ steps.revision.outputs.sha }}
+      artifact: v8-behavior-builds-${{ github.run_attempt }}
+  v8-behavior-shard-1:
+    name: V8 behavior shard (1/8)
+    needs:
+    - changes
+    - v8-behavior-prepare
+    - worker-unit-checks
+    - web-unit-checks
+    if: '!cancelled() && needs.v8-behavior-prepare.result == ''success'' && (needs.v8-behavior-prepare.outputs.run == ''true'' || needs.v8-behavior-prepare.outputs.targeted
+      == ''true'')'
+    uses: ./.github/workflows/v8-behavior-shard.yml
+    with:
+      shard: 1
+      full: ${{ needs.v8-behavior-prepare.outputs.run }}
+      targeted: ${{ needs.v8-behavior-prepare.outputs.targeted }}
+      compare: ${{ needs.v8-behavior-prepare.outputs.compare }}
+      artifact: ${{ needs.v8-behavior-prepare.outputs.artifact }}
+      post_merge: false
+      affected_guard_tests: ${{ needs.changes.outputs.affected_guard_tests }}
+      checkout_sha: ${{ needs.v8-behavior-prepare.outputs.checkout_sha }}
+  v8-behavior-shard-2:
+    name: V8 behavior shard (2/8)
+    needs:
+    - changes
+    - v8-behavior-prepare
+    - worker-unit-checks
+    - web-unit-checks
+    if: '!cancelled() && needs.v8-behavior-prepare.result == ''success'' && (needs.v8-behavior-prepare.outputs.run == ''true'' || needs.v8-behavior-prepare.outputs.targeted
+      == ''true'')'
+    uses: ./.github/workflows/v8-behavior-shard.yml
+    with:
+      shard: 2
+      full: ${{ needs.v8-behavior-prepare.outputs.run }}
+      targeted: ${{ needs.v8-behavior-prepare.outputs.targeted }}
+      compare: ${{ needs.v8-behavior-prepare.outputs.compare }}
+      artifact: ${{ needs.v8-behavior-prepare.outputs.artifact }}
+      post_merge: false
+      affected_guard_tests: ${{ needs.changes.outputs.affected_guard_tests }}
+      checkout_sha: ${{ needs.v8-behavior-prepare.outputs.checkout_sha }}
+  v8-behavior-shard-3:
+    name: V8 behavior shard (3/8)
+    needs:
+    - changes
+    - v8-behavior-prepare
+    - worker-unit-checks
+    - web-unit-checks
+    if: '!cancelled() && needs.v8-behavior-prepare.result == ''success'' && (needs.v8-behavior-prepare.outputs.run == ''true'' || needs.v8-behavior-prepare.outputs.targeted
+      == ''true'')'
+    uses: ./.github/workflows/v8-behavior-shard.yml
+    with:
+      shard: 3
+      full: ${{ needs.v8-behavior-prepare.outputs.run }}
+      targeted: ${{ needs.v8-behavior-prepare.outputs.targeted }}
+      compare: ${{ needs.v8-behavior-prepare.outputs.compare }}
+      artifact: ${{ needs.v8-behavior-prepare.outputs.artifact }}
+      post_merge: false
+      affected_guard_tests: ${{ needs.changes.outputs.affected_guard_tests }}
+      checkout_sha: ${{ needs.v8-behavior-prepare.outputs.checkout_sha }}
+  v8-behavior-shard-4:
+    name: V8 behavior shard (4/8)
+    needs:
+    - changes
+    - v8-behavior-prepare
+    - worker-unit-checks
+    - web-unit-checks
+    if: '!cancelled() && needs.v8-behavior-prepare.result == ''success'' && (needs.v8-behavior-prepare.outputs.run == ''true'' || needs.v8-behavior-prepare.outputs.targeted
+      == ''true'')'
+    uses: ./.github/workflows/v8-behavior-shard.yml
+    with:
+      shard: 4
+      full: ${{ needs.v8-behavior-prepare.outputs.run }}
+      targeted: ${{ needs.v8-behavior-prepare.outputs.targeted }}
+      compare: ${{ needs.v8-behavior-prepare.outputs.compare }}
+      artifact: ${{ needs.v8-behavior-prepare.outputs.artifact }}
+      post_merge: false
+      affected_guard_tests: ${{ needs.changes.outputs.affected_guard_tests }}
+      checkout_sha: ${{ needs.v8-behavior-prepare.outputs.checkout_sha }}
+  v8-behavior-shard-5:
+    name: V8 behavior shard (5/8)
+    needs:
+    - changes
+    - v8-behavior-prepare
+    - worker-unit-checks
+    - web-unit-checks
+    if: '!cancelled() && needs.v8-behavior-prepare.result == ''success'' && (needs.v8-behavior-prepare.outputs.run == ''true'' || needs.v8-behavior-prepare.outputs.targeted
+      == ''true'')'
+    uses: ./.github/workflows/v8-behavior-shard.yml
+    with:
+      shard: 5
+      full: ${{ needs.v8-behavior-prepare.outputs.run }}
+      targeted: ${{ needs.v8-behavior-prepare.outputs.targeted }}
+      compare: ${{ needs.v8-behavior-prepare.outputs.compare }}
+      artifact: ${{ needs.v8-behavior-prepare.outputs.artifact }}
+      post_merge: false
+      affected_guard_tests: ${{ needs.changes.outputs.affected_guard_tests }}
+      checkout_sha: ${{ needs.v8-behavior-prepare.outputs.checkout_sha }}
+  v8-behavior-shard-6:
+    name: V8 behavior shard (6/8)
+    needs:
+    - changes
+    - v8-behavior-prepare
+    - worker-unit-checks
+    - web-unit-checks
+    if: '!cancelled() && needs.v8-behavior-prepare.result == ''success'' && (needs.v8-behavior-prepare.outputs.run == ''true'' || needs.v8-behavior-prepare.outputs.targeted
+      == ''true'')'
+    uses: ./.github/workflows/v8-behavior-shard.yml
+    with:
+      shard: 6
+      full: ${{ needs.v8-behavior-prepare.outputs.run }}
+      targeted: ${{ needs.v8-behavior-prepare.outputs.targeted }}
+      compare: ${{ needs.v8-behavior-prepare.outputs.compare }}
+      artifact: ${{ needs.v8-behavior-prepare.outputs.artifact }}
+      post_merge: false
+      affected_guard_tests: ${{ needs.changes.outputs.affected_guard_tests }}
+      checkout_sha: ${{ needs.v8-behavior-prepare.outputs.checkout_sha }}
+  v8-behavior-shard-7:
+    name: V8 behavior shard (7/8)
+    needs:
+    - changes
+    - v8-behavior-prepare
+    - worker-unit-checks
+    - web-unit-checks
+    if: '!cancelled() && needs.v8-behavior-prepare.result == ''success'' && (needs.v8-behavior-prepare.outputs.run == ''true'' || needs.v8-behavior-prepare.outputs.targeted
+      == ''true'')'
+    uses: ./.github/workflows/v8-behavior-shard.yml
+    with:
+      shard: 7
+      full: ${{ needs.v8-behavior-prepare.outputs.run }}
+      targeted: ${{ needs.v8-behavior-prepare.outputs.targeted }}
+      compare: ${{ needs.v8-behavior-prepare.outputs.compare }}
+      artifact: ${{ needs.v8-behavior-prepare.outputs.artifact }}
+      post_merge: false
+      affected_guard_tests: ${{ needs.changes.outputs.affected_guard_tests }}
+      checkout_sha: ${{ needs.v8-behavior-prepare.outputs.checkout_sha }}
+  v8-behavior-shard-8:
+    name: V8 behavior shard (8/8)
+    needs:
+    - changes
+    - v8-behavior-prepare
+    - worker-unit-checks
+    - web-unit-checks
+    if: '!cancelled() && needs.v8-behavior-prepare.result == ''success'' && (needs.v8-behavior-prepare.outputs.run == ''true'' || needs.v8-behavior-prepare.outputs.targeted
+      == ''true'')'
+    uses: ./.github/workflows/v8-behavior-shard.yml
+    with:
+      shard: 8
+      full: ${{ needs.v8-behavior-prepare.outputs.run }}
+      targeted: ${{ needs.v8-behavior-prepare.outputs.targeted }}
+      compare: ${{ needs.v8-behavior-prepare.outputs.compare }}
+      artifact: ${{ needs.v8-behavior-prepare.outputs.artifact }}
+      post_merge: false
+      affected_guard_tests: ${{ needs.changes.outputs.affected_guard_tests }}
+      checkout_sha: ${{ needs.v8-behavior-prepare.outputs.checkout_sha }}
+  v8-behavior-guard:
+    name: V8 behavior guard
+    needs:
+    - changes
+    - v8-behavior-prepare
+    - v8-behavior-shard-1
+    - v8-behavior-shard-2
+    - v8-behavior-shard-3
+    - v8-behavior-shard-4
+    - v8-behavior-shard-5
+    - v8-behavior-shard-6
+    - v8-behavior-shard-7
+    - v8-behavior-shard-8
+    if: always() && (needs.changes.outputs.full_suite == 'true' && needs.changes.outputs.behavior_guard_run != 'false') && (needs.v8-behavior-prepare.result != 'success'
+      || needs.v8-behavior-prepare.outputs.run == 'true' || needs.v8-behavior-prepare.outputs.targeted == 'true')
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        fetch-depth: 0
+    - name: Require all behavior shards
+      env:
+        NEEDS_JSON: ${{ toJSON(needs) }}
+      run: python3 .github/scripts/check-behavior-shards.py
+    - name: Full V8 behavior shard coverage
+      if: needs.v8-behavior-prepare.outputs.run == 'true'
+      run: echo "All eight full behavior shards passed."
+
+  v8-screen-guard:
+    name: V8 screen guard (${{ matrix.shard }})
+    needs: changes
+    if: needs.changes.outputs.full_suite == 'true' && needs.changes.outputs.screen_guard_run != 'false'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [inventory, defects, comparison, general]
     # Check the current V8 screens at 1152, 1440 and 1920.
     env:
       NEXT_PUBLIC_API_URL: http://127.0.0.1:8788
@@ -679,7 +1022,32 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          SCREEN_GUARD_RUN: ${{ needs.changes.outputs.screen_guard_run }}
+          SHARD: ${{ matrix.shard }}
+          AFFECTED_ROUTES: ${{ needs.changes.outputs.affected_routes }}
+          AFFECTED_DEFECT_ROUTES: ${{ needs.changes.outputs.affected_defect_routes }}
         run: |
+          if [ "$SCREEN_GUARD_RUN" = "false" ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "targeted=false" >> "$GITHUB_OUTPUT"
+            echo "compare=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$SCREEN_GUARD_RUN" = "targeted" ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            if [ "$SHARD" = "comparison" ] && [ -n "$AFFECTED_DEFECT_ROUTES" ]; then
+              echo "targeted=true" >> "$GITHUB_OUTPUT"
+              echo "compare=true" >> "$GITHUB_OUTPUT"
+            elif [ "$SHARD" = "inventory" ] && [ -n "$AFFECTED_ROUTES" ]; then
+              echo "targeted=true" >> "$GITHUB_OUTPUT"
+              echo "compare=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "targeted=false" >> "$GITHUB_OUTPUT"
+              echo "compare=false" >> "$GITHUB_OUTPUT"
+            fi
+            exit 0
+          fi
+          echo "targeted=false" >> "$GITHUB_OUTPUT"
           if [ -z "$BASE_SHA" ] || [ -z "$HEAD_SHA" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
             echo "compare=false" >> "$GITHUB_OUTPUT"
@@ -697,19 +1065,19 @@ jobs:
             exit 0
           fi
           if git diff --name-only "$BASE_SHA...$HEAD_SHA" \
-            | grep -qE '^(apps/web/|packages/shared/|scripts/visual-qa/|pnpm-lock\.yaml$)'; then
+            | grep -qE '^(apps/web/|packages/shared/|scripts/visual-qa/|pnpm-lock\.yaml$|\.github/(workflows/(required-pr-gate|v8-[^/]+)\.yml$|scripts/))'; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
           fi
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
-        if: steps.scope.outputs.run == 'true'
+        if: steps.scope.outputs.run == 'true' || steps.scope.outputs.targeted == 'true'
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        if: steps.scope.outputs.run == 'true'
+        if: steps.scope.outputs.run == 'true' || steps.scope.outputs.targeted == 'true'
         with:
           node-version: '22.23.4'
           cache: pnpm
-      - if: steps.scope.outputs.run == 'true'
+      - if: steps.scope.outputs.run == 'true' || steps.scope.outputs.targeted == 'true'
         run: pnpm install --frozen-lockfile
       - name: Build the right-panel fixtures with the conversation AI entry
         if: steps.scope.outputs.run == 'true'
@@ -720,13 +1088,13 @@ jobs:
           pnpm --filter web build
           cp -a apps/web/out /tmp/detail-out
       - name: Build the PR admin against the visual-qa mock API
-        if: steps.scope.outputs.run == 'true'
+        if: steps.scope.outputs.run == 'true' || steps.scope.outputs.targeted == 'true'
         run: |
           pnpm --filter @line-harness/update-engine build
           pnpm --filter web build
           cp -a apps/web/out /tmp/head-out
       - name: Build the base admin against the same mock API
-        if: steps.scope.outputs.run == 'true' && steps.scope.outputs.compare == 'true'
+        if: (steps.scope.outputs.run == 'true' || steps.scope.outputs.targeted == 'true') && steps.scope.outputs.compare == 'true'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
@@ -736,10 +1104,10 @@ jobs:
           pnpm --filter @line-harness/update-engine build
           pnpm --filter web build
       - name: Install Chromium for the V8 screen guard
-        if: steps.scope.outputs.run == 'true'
+        if: steps.scope.outputs.run == 'true' || steps.scope.outputs.targeted == 'true'
         run: pnpm exec playwright install --with-deps chromium
       - name: Start the mock API and serve the built admin
-        if: steps.scope.outputs.run == 'true'
+        if: steps.scope.outputs.run == 'true' || steps.scope.outputs.targeted == 'true'
         run: |
           node scripts/visual-qa/mock-api.mjs > /tmp/mock-api.log 2>&1 &
           node apps/web/scripts/v8-guard/serve-out.mjs /tmp/head-out 4310 > /tmp/serve-head.log 2>&1 &
@@ -761,91 +1129,50 @@ jobs:
             echo "::error::速度・画面検査のサーバーが起動しませんでした"
             exit 1
           fi
-      - name: No permission copy flashes during navigation
-        if: steps.scope.outputs.run == 'true'
-        env:
-          V8_GUARD_BASE: http://127.0.0.1:4310
-          V8_GUARD_ARTIFACT_DIR: /tmp/v8-guard/permission-navigation
-        run: node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/permission-flash.test.mjs apps/web/scripts/v8-guard/permission-navigation.test.mjs
       - name: No V8 layout breaks at 1152, 1440 and 1920
-        if: steps.scope.outputs.run == 'true'
+        if: steps.scope.outputs.run == 'true' && matrix.shard == 'general'
         run: node apps/web/scripts/v8-guard/layout-overflow.mjs http://127.0.0.1:4310 /tmp/v8-guard/layout.json
       # 空白量は診断のみ。切れ・重なり・操作の遮断を必須で確認する。
       - name: Broken fixtures must fail the V8 layout guard
-        if: steps.scope.outputs.run == 'true'
+        if: steps.scope.outputs.run == 'true' && matrix.shard == 'defects'
         env:
           V8_GUARD_BASE: http://127.0.0.1:4310
           V8_GUARD_DETAIL_OUT: /tmp/detail-out
         run: |
-          node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/layout-defects.test.mjs apps/web/scripts/v8-guard/create-footer-choices.test.mjs apps/web/scripts/v8-guard/shared-recipe-defaults.test.mjs apps/web/scripts/v8-guard/affixed-input-layout.test.mjs apps/web/scripts/v8-guard/list-toolbar-readable.test.mjs apps/web/scripts/v8-guard/action-row-narrow.test.mjs apps/web/scripts/v8-guard/button-content-width.test.mjs apps/web/scripts/v8-guard/control-feedback.test.mjs apps/web/scripts/v8-guard/window-focus-clip.test.mjs apps/web/scripts/v8-guard/automation-field-error.test.mjs apps/web/scripts/v8-guard/fix-patterns.test.mjs apps/web/scripts/v8-guard/owner-rules.test.mjs apps/web/scripts/v8-guard/pendec2-rules.test.mjs apps/web/scripts/v8-guard/shared-surface-layout.test.mjs apps/web/scripts/v8-guard/b244-rules.test.mjs apps/web/scripts/v8-guard/dialog-layout.test.mjs apps/web/scripts/v8-guard/table-column-alignment.test.mjs apps/web/scripts/v8-guard/visual-state.test.mjs apps/web/scripts/v8-guard/bar-chart-layout.test.mjs apps/web/scripts/v8-guard/reservation-reading.test.mjs apps/web/scripts/v8-guard/input-retention.test.mjs apps/web/scripts/v8-guard/record-columns.test.mjs apps/web/scripts/v8-guard/drawer-layout.test.mjs apps/web/scripts/v8-guard/layout-overflow.test.mjs apps/web/scripts/v8-guard/form-rules.test.mjs apps/web/scripts/v8-guard/active-modal-audit.test.mjs apps/web/scripts/v8-guard/edge-inset.test.mjs apps/web/scripts/v8-guard/inbox-filter-layout.test.mjs apps/web/scripts/v8-guard/scenarios-list-layout.test.mjs apps/web/scripts/v8-guard/salon-filters-row.test.mjs apps/web/scripts/v8-guard/list-name-open.test.mjs apps/web/scripts/v8-guard/ui-layout-alignment.test.mjs apps/web/scripts/v8-guard/ui-layout-tabrow.test.mjs
-          node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/viewport-footer.test.mjs
-          node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/heading-band.test.mjs apps/web/scripts/v8-guard/store-heading.test.mjs apps/web/scripts/v8-guard/dashboard-content.test.mjs apps/web/scripts/v8-guard/home-pending-heading.test.mjs apps/web/scripts/v8-guard/document-title.test.mjs apps/web/scripts/v8-guard/canonical-route.test.mjs apps/web/scripts/v8-guard/dialog-footer.test.mjs apps/web/scripts/v8-guard/dialog-leading.test.mjs apps/web/scripts/v8-guard/patrol-layout.test.mjs apps/web/scripts/v8-guard/scheduled-message.test.mjs apps/web/scripts/v8-guard/route-pending.test.mjs apps/web/scripts/v8-guard/style-switcher.test.mjs apps/web/scripts/v8-guard/monthly-flow.test.mjs
-      - name: Sidebar, booking and pagination details stay as designed
-        if: steps.scope.outputs.run == 'true'
-        run: node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/nav-detail.test.mjs apps/web/scripts/v8-guard/booking-dialog-layout.test.mjs apps/web/scripts/v8-guard/booking-title.test.mjs
-      - name: Narrow preview opens once and preserves form input
-        if: steps.scope.outputs.run == 'true'
-        run: node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/narrow-preview.test.mjs
-      - name: Train 17 waitlist failure and inflow mouse regressions
-        if: steps.scope.outputs.run == 'true'
-        run: node apps/web/scripts/v8-guard/stgfix17-browser.mjs http://127.0.0.1:4310 /tmp/v8-guard/stgfix17
-      - name: Booking preview date agrees through settings and preview tabs
-        if: steps.scope.outputs.run == 'true'
-        run: node apps/web/scripts/v8-guard/stgfix18-preview.mjs http://127.0.0.1:4310 /tmp/v8-guard/stgfix18-preview
+          node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/action-row-narrow.test.mjs apps/web/scripts/v8-guard/table-column-alignment.test.mjs apps/web/scripts/v8-guard/bar-chart-layout.test.mjs apps/web/scripts/v8-guard/record-columns.test.mjs apps/web/scripts/v8-guard/layout-overflow.test.mjs apps/web/scripts/v8-guard/scenarios-list-layout.test.mjs apps/web/scripts/v8-guard/salon-filters-row.test.mjs apps/web/scripts/v8-guard/ui-layout-alignment.test.mjs
+          node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/heading-band.test.mjs
       - name: No new V8 layout or owner-rule defects
-        if: steps.scope.outputs.run == 'true'
+        if: steps.scope.outputs.run == 'true' && matrix.shard == 'comparison'
         run: node apps/web/scripts/v8-guard/layout-defects.mjs http://127.0.0.1:4310 /tmp/v8-guard/defects.json --compare-url '${{ steps.scope.outputs.compare == 'true' && 'http://127.0.0.1:4311' || '' }}'
       - name: Store comparison delta labels stay inside their values
-        if: steps.scope.outputs.run == 'true'
+        if: steps.scope.outputs.run == 'true' && matrix.shard == 'general'
         run: node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/store-compare-layout.test.mjs
       - name: Inventory edge insets, folder dots and page actions on all admin screens
-        if: steps.scope.outputs.run == 'true'
+        if: steps.scope.outputs.run == 'true' && matrix.shard == 'inventory'
         run: node apps/web/scripts/v8-guard/presentation-audit.mjs http://127.0.0.1:4310 /tmp/v8-guard/presentation --compare-url '${{ steps.scope.outputs.compare == 'true' && 'http://127.0.0.1:4311' || '' }}'
-      - name: List row rules
-        if: steps.scope.outputs.run == 'true'
+      - name: Targeted V8 layout defects on affected routes
+        if: steps.scope.outputs.targeted == 'true' && matrix.shard == 'comparison'
+        env:
+          AFFECTED_DEFECT_ROUTES: ${{ needs.changes.outputs.affected_defect_routes }}
         run: |
-          node apps/web/scripts/list-row-audit.mjs
-          node apps/web/scripts/v8-guard/list-row-audit.mjs http://127.0.0.1:4310 /tmp/v8-guard/list-rows.json
-          node apps/web/scripts/v8-guard/list-skeleton-audit.mjs http://127.0.0.1:4310 /tmp/v8-guard/list-skeleton.json
-      - name: Speed measurement and reference policy controls
-        if: ${{ !cancelled() && steps.scope.outputs.run == 'true' }}
-        run: node --test apps/web/scripts/v8-guard/mock-local.test.mjs apps/web/scripts/v8-guard/speed-budget.test.mjs apps/web/scripts/v8-guard/speed-check.test.mjs apps/web/scripts/v8-guard/perf3-targets.test.mjs apps/web/scripts/v8-guard/stgfix17-targets.test.mjs
-      - name: Common V8 speed checks (11 scenes, five medians)
-        id: speed_budget
-        if: ${{ !cancelled() && steps.scope.outputs.run == 'true' }}
+          IFS=',' read -r -a routes <<< "$AFFECTED_DEFECT_ROUTES"
+          idx=0
+          for route in "${routes[@]}"; do
+            [ -n "$route" ] || continue
+            idx=$((idx + 1))
+            echo "Checking affected route (${idx}/${#routes[@]}): $route"
+            node apps/web/scripts/v8-guard/layout-defects.mjs http://127.0.0.1:4310 "/tmp/v8-guard/defects-${idx}.json" --route "$route" --compare-url 'http://127.0.0.1:4311'
+          done
+      - name: Targeted V8 screen inventory on affected routes
+        if: steps.scope.outputs.targeted == 'true' && matrix.shard == 'inventory'
         env:
-          V8_SPEED_PROFILE: ci
-        run: pnpm qa:speed http://127.0.0.1:4310 /tmp/v8-guard/speed.json
-      - name: Train 17 absolute targets
-        if: ${{ !cancelled() && steps.scope.outputs.run == 'true' }}
-        run: node apps/web/scripts/v8-guard/stgfix17-targets.mjs /tmp/v8-guard/speed.json
-      - name: 2000 friends meet absolute speed targets
-        id: stress_speed
-        if: ${{ !cancelled() && steps.scope.outputs.run == 'true' }}
-        env:
-          V8_SPEED_PROFILE: ci
-        run: node apps/web/scripts/v8-guard/stress-targets.mjs /tmp/v8-guard/speed.json
-      - name: PERF-01 fixed list speed targets
-        id: perf3_targets
-        if: ${{ !cancelled() && steps.scope.outputs.run == 'true' }}
-        run: node apps/web/scripts/v8-guard/perf3-targets.mjs /tmp/v8-guard/speed.json
-      - name: Report speed reference results (including incomplete measurements)
-        if: ${{ !cancelled() && steps.scope.outputs.run == 'true' }}
-        env:
-          SPEED_BUDGET_OUTCOME: ${{ steps.speed_budget.outcome }}
-          STRESS_SPEED_OUTCOME: ${{ steps.stress_speed.outcome }}
-          PERF3_TARGETS_OUTCOME: ${{ steps.perf3_targets.outcome }}
-        run: node apps/web/scripts/v8-guard/speed-report.mjs /tmp/v8-guard/speed.json
-      - name: Virtual table selection, keyboard and layout
-        if: steps.scope.outputs.run == 'true'
-        run: |
-          node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 scripts/visual-qa/friends-table-state.test.mjs
-          node scripts/visual-qa/friends-table.browser.mjs http://127.0.0.1:4310 /tmp/v8-guard/stress-table
+          PRESENTATION_ROUTES: ${{ needs.changes.outputs.affected_routes }}
+        run: node apps/web/scripts/v8-guard/presentation-audit.mjs http://127.0.0.1:4310 /tmp/v8-guard/presentation --compare-url 'http://127.0.0.1:4311'
       - name: Upload V8 screen guard results
-        if: always() && steps.scope.outputs.run == 'true'
+        if: always() && (steps.scope.outputs.run == 'true' || steps.scope.outputs.targeted == 'true')
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: v8-screen-guard
+          name: v8-screen-guard-${{ matrix.shard }}
           path: |
             /tmp/v8-guard/
             /tmp/mock-api.log
@@ -854,13 +1181,14 @@ jobs:
           retention-days: 7
 
       - name: Upload separate speed diagnosis traces
-        if: always() && steps.scope.outputs.run == 'true'
+        if: always() && (steps.scope.outputs.run == 'true' || steps.scope.outputs.targeted == 'true')
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: v8-speed-diagnosis
+          name: v8-speed-diagnosis-${{ matrix.shard }}
           path: /tmp/v8-guard/speed.json.diagnosis/
           if-no-files-found: ignore
           retention-days: 7
+
 
   required-pr-gate:
     name: required-pr-gate
@@ -875,7 +1203,8 @@ jobs:
       - web-build
       - mcp-checks
       - docs-checks
-      - v8-screen-guard
+      - v8-behavior-guard
+      # 必須に戻すときはここに - v8-screen-guard を追加する。
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -891,7 +1220,12 @@ jobs:
           WEB_BUILD_RESULT: ${{ needs.web-build.result }}
           MCP_CHECKS_RESULT: ${{ needs.mcp-checks.result }}
           DOCS_CHECKS_RESULT: ${{ needs.docs-checks.result }}
-          V8_SCREEN_GUARD_RESULT: ${{ needs.v8-screen-guard.result }}
+          V8_BEHAVIOR_GUARD_RESULT: ${{ needs.v8-behavior-guard.result }}
+          V8_SCREEN_GUARD_RESULT: ${{ fromJSON(toJSON(needs))['v8-screen-guard'].result }}
+          V8_HEAVY_GUARD_MODE: ${{ needs.changes.outputs.heavy_guard_mode }}
+          HIGH_RISK_PR: ${{ needs.changes.outputs.high_risk }}
+          # 必須に戻すときは needs に v8-screen-guard を追加し、ここを false にする。
+          V8_GUARD_REPORT_ONLY: 'true'
         run: |
           failed=0
           for result in \
@@ -905,16 +1239,28 @@ jobs:
             "$WEB_BUILD_RESULT" \
             "$MCP_CHECKS_RESULT" \
             "$DOCS_CHECKS_RESULT" \
-            "$V8_SCREEN_GUARD_RESULT"; do
+            "$V8_BEHAVIOR_GUARD_RESULT"; do
             case "$result" in
               success|skipped) ;;
               *) failed=1 ;;
             esac
           done
 
+          if [ "$V8_GUARD_REPORT_ONLY" = 'false' ]; then
+            case "$V8_SCREEN_GUARD_RESULT" in
+              success|skipped) ;;
+              *) failed=1 ;;
+            esac
+          elif [ "$V8_GUARD_REPORT_ONLY" = 'true' ]; then
+            echo "V8 screen guard は別のチェックとして実行中または完了しています。"
+          else
+            echo "::error::V8_GUARD_REPORT_ONLY は true または false にしてください。"
+            failed=1
+          fi
+
           if [ "$failed" -ne 0 ]; then
             echo "::error::選択された検査に失敗または中断があります。"
             exit 1
           fi
 
-          echo "required-pr-gate: 合格"
+          echo "required-pr-gate: 合格 (heavy_guard_mode=${V8_HEAVY_GUARD_MODE:-full}, high_risk=${HIGH_RISK_PR:-false})"

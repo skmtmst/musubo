@@ -91,6 +91,106 @@ export function normalizeCommonVarValidityAt(value: unknown): string | null {
   return Number.isFinite(at.getTime()) ? at.toISOString() : null;
 }
 
+export type CommonVarRowForEvaluation = Pick<
+  CommonVar,
+  'id' | 'var_key' | 'value' | 'fallback_value' | 'valid_from' | 'valid_until' | 'expiry_behavior' | 'version' | 'status'
+>;
+
+export type CommonVarRowEvaluation =
+  | { ok: true; entry: CommonVarResolutionEntry }
+  | { ok: false; reason: CommonVarResolutionFailureReason };
+
+/**
+ * 共通情報1行について、指定時刻に使える値（本体または代替値）か、失敗理由かを判定する正本。
+ * 通常の解決処理と、予約固定の送り始め再確認のどちらもこの判定を使う。
+ */
+export function evaluateCommonVarRowAt(
+  row: CommonVarRowForEvaluation | null | undefined,
+  varKey: string,
+  executionAt: string,
+): CommonVarRowEvaluation {
+  const executionMs = Date.parse(executionAt);
+  if (!Number.isFinite(executionMs)) return { ok: false, reason: 'invalid_window' };
+  if (!row) return { ok: false, reason: 'missing' };
+  // 止めた・下書きは差し込みに答えられない。代替値も使わず、
+  // 配信を止めて運用者へ知らせる失敗にする（Q）。
+  if (row.status === 'stopped' || row.status === 'draft') {
+    return { ok: false, reason: row.status };
+  }
+  const fromMs = row.valid_from === null ? null : Date.parse(row.valid_from);
+  const untilMs = row.valid_until === null ? null : Date.parse(row.valid_until);
+  const invalidWindow = (fromMs !== null && !Number.isFinite(fromMs))
+    || (untilMs !== null && !Number.isFinite(untilMs))
+    || (fromMs !== null && untilMs !== null && fromMs >= untilMs);
+  const before = !invalidWindow && fromMs !== null && executionMs < fromMs;
+  const expired = !invalidWindow && untilMs !== null && executionMs >= untilMs;
+  if (!invalidWindow && !before && !expired) {
+    // 制約導入前の旧行は value が NULL で残り得る。NULL を値として返すと
+    // 呼出し側の `vars[key] ?? ''` で空文字化して送られるため、
+    // 文字列でない値は missing 相当の失敗に倒す。
+    if (typeof row.value !== 'string' || (['store_phone', 'reservation_url'].includes(varKey) && !row.value.trim())) {
+      return { ok: false, reason: 'missing' };
+    }
+    return {
+      ok: true,
+      entry: {
+        id: row.id,
+        varKey,
+        version: Number(row.version),
+        value: row.value,
+        source: 'primary',
+      },
+    };
+  }
+  if (
+    row.expiry_behavior === 'fallback'
+    && typeof row.fallback_value === 'string'
+    && (!['store_phone', 'reservation_url'].includes(varKey) || !!row.fallback_value.trim())
+  ) {
+    return {
+      ok: true,
+      entry: {
+        id: row.id,
+        varKey,
+        version: Number(row.version),
+        value: row.fallback_value,
+        source: 'fallback',
+      },
+    };
+  }
+  return {
+    ok: false,
+    reason: invalidWindow
+      ? 'invalid_window'
+      : row.expiry_behavior === 'fallback'
+        ? 'fallback_missing'
+        : before ? 'not_started' : 'expired',
+  };
+}
+
+/**
+ * 予約時に固定したエントリが、送り始めの時刻でも使えるかを {@link evaluateCommonVarRowAt}
+ * と同じ規則で確かめる。予約時に本体値で固定した項目が送り始めでは期間外（代替値への切替対象）に
+ * なっていれば、期限切れの本体値を送らないよう停止理由を返す。
+ */
+export function evaluatePinnedCommonVarEntryAt(
+  row: CommonVarRowForEvaluation | null | undefined,
+  pinned: Pick<CommonVarResolutionEntry, 'varKey' | 'source'>,
+  sendAt: string,
+): CommonVarResolutionFailureReason | null {
+  const evaluated = evaluateCommonVarRowAt(row, pinned.varKey, sendAt);
+  if (!evaluated.ok) return evaluated.reason;
+  if (pinned.source === 'primary' && evaluated.entry.source === 'fallback') {
+    const withoutFallback = evaluateCommonVarRowAt(
+      row ? { ...row, expiry_behavior: 'stop' } : row,
+      pinned.varKey,
+      sendAt,
+    );
+    return withoutFallback.ok ? 'expired' : withoutFallback.reason;
+  }
+  return null;
+}
+
 /**
  * 実行時刻を1つに固定して、本文が参照する共通情報だけを解決する。
  *
@@ -118,71 +218,20 @@ export async function resolveCommonVarValuesAt(
             expiry_behavior, version, status
        FROM common_vars
       WHERE line_account_id = ? AND archived_at IS NULL`,
-  ).bind(lineAccountId).all<Pick<
-    CommonVar,
-    'id' | 'var_key' | 'value' | 'fallback_value' | 'valid_from' | 'valid_until' | 'expiry_behavior' | 'version' | 'status'
-  >>();
+  ).bind(lineAccountId).all<CommonVarRowForEvaluation>();
   const byKey = new Map(rows.results.map((row) => [row.var_key, row]));
   const values: Record<string, string> = {};
   const entries: CommonVarResolutionEntry[] = [];
   const failures: Array<{ varKey: string; reason: CommonVarResolutionFailureReason }> = [];
 
   for (const varKey of uniqueKeys) {
-    const row = byKey.get(varKey);
-    if (!row) {
-      failures.push({ varKey, reason: 'missing' });
+    const evaluated = evaluateCommonVarRowAt(byKey.get(varKey), varKey, executionAt);
+    if (!evaluated.ok) {
+      failures.push({ varKey, reason: evaluated.reason });
       continue;
     }
-    // 止めた・下書きは差し込みに答えられない。代替値も使わず、
-    // 配信を止めて運用者へ知らせる失敗にする（Q）。
-    if (row.status === 'stopped' || row.status === 'draft') {
-      failures.push({ varKey, reason: row.status });
-      continue;
-    }
-    const fromMs = row.valid_from === null ? null : Date.parse(row.valid_from);
-    const untilMs = row.valid_until === null ? null : Date.parse(row.valid_until);
-    const invalidWindow = (fromMs !== null && !Number.isFinite(fromMs))
-      || (untilMs !== null && !Number.isFinite(untilMs))
-      || (fromMs !== null && untilMs !== null && fromMs >= untilMs);
-    const before = !invalidWindow && fromMs !== null && executionMs < fromMs;
-    const expired = !invalidWindow && untilMs !== null && executionMs >= untilMs;
-    if (!invalidWindow && !before && !expired) {
-      // 制約導入前の旧行は value が NULL で残り得る。NULL を値として返すと
-      // 呼出し側の `vars[key] ?? ''` で空文字化して送られるため、
-      // 文字列でない値は missing 相当の失敗に倒す。
-      if (typeof row.value !== 'string' || (['store_phone','reservation_url'].includes(varKey) && !row.value.trim())) {
-        failures.push({ varKey, reason: 'missing' });
-        continue;
-      }
-      values[varKey] = row.value;
-      entries.push({
-        id: row.id,
-        varKey,
-        version: Number(row.version),
-        value: row.value,
-        source: 'primary',
-      });
-      continue;
-    }
-    if (row.expiry_behavior === 'fallback' && typeof row.fallback_value === 'string' && (!['store_phone','reservation_url'].includes(varKey) || !!row.fallback_value.trim())) {
-      values[varKey] = row.fallback_value;
-      entries.push({
-        id: row.id,
-        varKey,
-        version: Number(row.version),
-        value: row.fallback_value,
-        source: 'fallback',
-      });
-      continue;
-    }
-    failures.push({
-      varKey,
-      reason: invalidWindow
-        ? 'invalid_window'
-        : row.expiry_behavior === 'fallback'
-          ? 'fallback_missing'
-          : before ? 'not_started' : 'expired',
-    });
+    values[varKey] = evaluated.entry.value;
+    entries.push(evaluated.entry);
   }
   return failures.length > 0 ? { ok: false, failures } : { ok: true, values, entries };
 }

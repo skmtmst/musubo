@@ -1,5 +1,7 @@
 'use client'
 
+import PermissionGatedButton from '@/components/shared/permission-gated-button'
+
 import StatusBadge from '@/components/shared/status-badge'
 import { mileageStatusTone } from './parts'
 
@@ -53,7 +55,7 @@ import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form
 /*
  * ★V8 マイル「使い道」（板 、状態は見本帳 ）。
  *
- * app/mileage/v8-rewards-tab.tsx から動きを写し、見た目を一覧の型で組み直した。
+ * 一覧ページの共通テンプレート（ListPage）で構成している。
  * 表は「使い道・必要なマイル・交換すると渡るもの・今月交換された・状態・
  * 操作（中身を見る・…）」。止める／出すは行の「…」。頭の CSV は見えている
  * 表の中身を出す。要対応の交換（届かなかった分のやり直し）は表の下に残す。
@@ -81,7 +83,7 @@ const KIND_FOLDER: Record<MileageRewardKind, 'クーポン' | 'タグ・メッ�
 
 /*
  * 使い道の種類で分けた見え方（保存しない）。作ったフォルダではないので、左のフォルダの列ではなく
- * 上の絞り込み（「種類」の選ぶ欄）に置く（ 2026-10-09）。
+ * 上の絞り込み（「種類」の選ぶ欄）に置く。
  */
 const FOLDERS = ['すべて', 'クーポン', 'タグ・メッセージ', 'シナリオ', '先行・ランク', '未分類'] as const
 type Folder = (typeof FOLDERS)[number]
@@ -564,7 +566,7 @@ export default function RewardsTab() {
         presentation="band"
         title="いちばん人気"
         icon={<Star size={16} aria-hidden="true" />}
-        /* 大きい数字の場所には今月の交換の件数、名前は下の段（：数の場所に名前を入れない）。 */
+        /* 大きい数字の場所には今月の交換件数を出し、名称は下の段に置く（数の場所に名称を入れない）。 */
         value={ready && popularName && popularCount != null ? popularCount : null}
         unit="件"
         detail={ready ? (popularCount == null ? '交換の回数は未取得' : popularCount === 0 ? 'まだ交換されていません' : popularName ? `今月いちばん：${popularName}` : '使い道の名前は未取得') : emptyValue('unknown')}
@@ -582,12 +584,10 @@ export default function RewardsTab() {
   )
 
   /* 主ボタンは素の Button で渡し、題の右の自動整列（副→主）に載せる。 */
-  const createButton = (full: boolean) => (
-    readonly ? null : (
-      <Button variant="primary" className={full ? 'v8-folder-create w-full' : undefined} href="/mileage/rewards/edit">
+  const createButton = (full: boolean) => balanceSource === 'ec' ? null : (
+    <PermissionGatedButton allowed={!roleReadonly} variant="primary" className={full ? 'v8-folder-create w-full' : undefined} href="/mileage/rewards/edit">
         <Plus size={16} aria-hidden="true" /> 使い道を作る
-      </Button>
-    )
+      </PermissionGatedButton>
   )
 
   const chooseFolder = (id: string) => { setPage(1); setFolderId(id) }
@@ -862,6 +862,7 @@ export default function RewardsTab() {
       description="たまったマイルと交換できる特典を出します。"
       create={{ label: '最初の使い道を作る', href: '/mileage/rewards/edit' }}
       canCreate={!readonly}
+      lockedReason={balanceSource === 'ec' ? 'マイルは EC で管理しています。' : undefined}
       filtered={rewards.length > 0}
       onClearFilters={resetAll}
       filteredDescription="名前の検索や絞り込みを外すと、すべて出ます"
@@ -891,7 +892,7 @@ export default function RewardsTab() {
       }
       stats={stats}
       folders={folderPanel}
-      folderNav={{ rows: managedFolderNavRows('mileage_reward', folders), activeId: folderId, onSelect: chooseFolder, createAction: readonly ? undefined : createButton(false) }}
+      folderNav={{ rows: managedFolderNavRows('mileage_reward', folders), activeId: folderId, onSelect: chooseFolder, createAction: createButton(false) }}
       toolbar={toolbar}
       pagination={pager}
     >

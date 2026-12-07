@@ -1,6 +1,9 @@
 'use client'
 
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
+import { isForbiddenOrRateLimited } from '@/components/shared/api-error-message'
+import { forbiddenMessageForRole } from '@/components/shared/role-forbidden-message'
+import { useStaffRole } from '@/lib/staff-role'
 import type { ActionMenuItem } from '@/components/shared/action-menu'
 import Button from '@/components/shared/button'
 import Card,{ CardHeader } from '@/components/shared/card'
@@ -53,9 +56,11 @@ function reasonTone(item: FileScanItem): 'warn' | 'danger' | 'none' {
 }
 
 export default function FileScanScreen() {
+  const staffRole = useStaffRole()
   const {
     selectedAccountId,
     phase,
+    loadError,
     canEdit,
     items,
     total,
@@ -206,8 +211,10 @@ export default function FileScanScreen() {
         ) : phase === 'error' ? (
           <ListState
             kind="error"
-            title="ファイルの安全確認を読み込めませんでした"
-            description="通信状態を確認して、もう一度読み込んでください。"
+            title={isForbiddenOrRateLimited(loadError) ? undefined : 'ファイルの安全確認を読み込めませんでした'}
+            description={isForbiddenOrRateLimited(loadError) ? undefined : '通信状態を確認して、もう一度読み込んでください。'}
+            forbiddenDescription={forbiddenMessageForRole(staffRole, 'store', { error: loadError })}
+            error={loadError ?? undefined}
             onRetry={() => void load()}
           />
         ) : phase === 'forbidden' ? (

@@ -1,21 +1,18 @@
 /** ローカルの表示確認だけに使う料金。鍵・価格ID・外部決済は持たない。 */
 export const BILLING_SUMMARY = {
-  /* 絵 `JB8V1`：スタンダードを月払いで契約中（2026-10-06 絵に合わせた。使うのは請求の画面と左下の札だけ）。 */
+  /* 絵 `JB8V1`：スタンダードを月払いで契約中（使うのは請求の画面と左下の札だけ）。 */
   state: 'active', planKey: 'standard', planInterval: 'month', planName: 'スタンダード', planStatus: 'active',
   trialEndsAt: null, trialEndsLabel: null, trialDaysLeft: null,
-  trialMonthlyImages: 20, currentPeriodEndsAt: '2026-11-01T00:00:00.000Z', currentPeriodEndsLabel: '11/1（日）',
+  trialMonthlyImages: 10, currentPeriodEndsAt: '2026-11-01T00:00:00.000Z', currentPeriodEndsLabel: '11/1（日）',
   canSend: true, canGenerate: true, blockedReason: null, dataRetentionDays: 90,
   stripeReady: true, portalAvailable: true,
   plans: [
-    { key: 'light', name: 'ライト', description: '1店舗で始める', monthlyYen: 9800, yearlyYen: 99000,
-      monthlyImages: 50, maxStaff: 3, recommended: false,
-      features: ['LINE公式アカウント 1', '権限者 3人', '配信 月 5,000通', 'バナー生成 月 50枚', '登録メディア 5GB'] },
-    { key: 'standard', name: 'スタンダード', description: '複数店舗をまとめて運用', monthlyYen: 29800, yearlyYen: 303000,
-      monthlyImages: 150, maxStaff: 10, recommended: true,
-      features: ['LINE公式アカウント 5', '権限者 10人', '配信 月 30,000通', 'バナー生成 月 150枚', '登録メディア 30GB', '統括ひな形の配布'] },
-    { key: 'pro', name: 'プロ', description: '本部主導で大きく回す', monthlyYen: 59800, yearlyYen: 609000,
-      monthlyImages: 500, maxStaff: null, recommended: false,
-      features: ['LINE公式アカウント 無制限', '権限者 無制限', '配信 月 100,000通', 'バナー生成 月 500枚', '登録メディア 200GB', '優先サポート・API'] },
+    { key: 'light', name: 'ライト', description: '1店舗で始める', monthlyYen: 9800, yearlyYen: 99000, maxStaff: 3, recommended: false,
+      features: ['LINE公式アカウント 1', '権限者 3人', '配信 月 5,000通', 'バナー生成 1アカウント 月 30枚', '登録メディア 5GB'] },
+    { key: 'standard', name: 'スタンダード', description: '複数店舗をまとめて運用', monthlyYen: 29800, yearlyYen: 303000, maxStaff: 10, recommended: true,
+      features: ['LINE公式アカウント 5', '権限者 10人', '配信 月 30,000通', 'バナー生成 1アカウント 月 30枚', '登録メディア 30GB', '統括ひな形の配布'] },
+    { key: 'pro', name: 'プロ', description: '本部主導で大きく回す', monthlyYen: 59800, yearlyYen: 609000, maxStaff: null, recommended: false,
+      features: ['LINE公式アカウント 無制限', '権限者 無制限', '配信 月 100,000通', 'バナー生成 1アカウント 月 30枚', '登録メディア 200GB', '優先サポート・API'] },
   ].map((plan) => ({ ...plan, cta: 'checkout', available: true, yearlyAvailable: true, priceFromStripe: true, yearlyPriceFromStripe: true, current: plan.key === 'standard' })),
 }
 

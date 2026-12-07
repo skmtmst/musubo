@@ -12,7 +12,6 @@ import { ApiError, type EventListItem } from '@/lib/api'
 import { fireEvent } from '@testing-library/react'
 
 const v8css = readFileSync(join(process.cwd(), 'src/v8/events/list.module.css'), 'utf8')
-const v8tsx = readFileSync(join(process.cwd(), 'src/v8/events/list.tsx'), 'utf8')
 
 const fetchApi = vi.hoisted(() => vi.fn())
 const deleteEvent = vi.hoisted(() => vi.fn())
@@ -219,13 +218,15 @@ describe('V8-B イベント予約の一覧（e2ekFu）', () => {
     ).toBeGreaterThanOrEqual(5)
   })
 
-  it('V8 の型・色直書きなし・準備中なしを守る', () => {
-    expect(v8tsx).toContain("import { ListPage } from '@/components/templates'")
+  it('V8 の型・色直書きなし・準備中なしを守る', async () => {
+    await renderList()
+    const frame = document.querySelector('[data-design-node="e2ekFu"]')
+    expect(frame).not.toBeNull()
+    expect(frame?.getAttribute('data-page-template')).toBe('list')
+    expect(document.body.textContent).not.toContain('準備中')
+    // happy-domではCSSの色直書きやbox-shadow禁止を実測できないため、CSSの禁止ルールだけ文字で確認を残す。
     expect(v8css).not.toMatch(/#[0-9a-fA-F]{3,8}/)
-    // 影は共通のカードの影だけ（2026-10-09 オーナー採用 ）。ほかの影は直書きしない。
     expect(v8css.replace(/box-shadow:\s*var\(--card-shadow\)/g, '')).not.toMatch(/box-shadow\s*:/)
-    expect(v8tsx).toMatch(/(?:data-design-node|boardId)="e2ekFu"/)
-    expect(v8tsx).not.toContain('準備中')
   })
 
   it('行を押すと右の詳細パネルが開き↑↓で次の行へ移る', async () => {
@@ -298,5 +299,58 @@ describe('V8-B イベント予約の一覧（e2ekFu）', () => {
     await act(async () => { submit.click() })
     await flush()
     expect(foldersCreate).toHaveBeenCalledWith(expect.objectContaining({ kind: 'event', accountId: 'acc-1', name: '新しい教室' }))
+  })
+})
+
+describe('イベント一覧の件数と読み込み状態', () => {
+  const card = (label: string) => {
+    const element = [...document.querySelectorAll<HTMLElement>('[data-kpi-label]')].find(e => e.textContent?.trim() === label)
+    const result = element?.closest('[data-kpi-presentation]') as HTMLElement | null
+    expect(result).toBeTruthy()
+    return result!
+  }
+
+  it('読込中と失敗では数を0とせず、失敗時はページ送りを出さない', async () => {
+    fetchApi.mockImplementation(() => new Promise(() => {}))
+    await renderList()
+    expect(card('これからの回').textContent).toContain('—')
+    expect(card('これからの回').textContent).not.toContain('読み込めませんでした')
+    fetchApi.mockImplementation(async (url: string) => {
+      if (url.includes('filter=pending')) return { items: [], total: 0 }
+      throw new Error('failure')
+    })
+    await act(async () => root.unmount())
+    root = createRoot(host)
+    await renderList()
+    expect(card('これからの回').textContent).toContain('—')
+    expect(card('これからの回').textContent).toContain('読み込めませんでした')
+    expect(document.body.textContent).not.toContain('件中')
+    expect(document.body.textContent).not.toContain('まだイベントがありません')
+  })
+
+  it('取得に成功した0は実数で表示し、空一覧と区別する', async () => {
+    fetchApi.mockImplementation(async (url: string) => {
+      if (url.includes('filter=pending')) return { items: [], total: 0 }
+      return { items: [], total: 0, summary: { upcoming_slots: 0, upcoming_active: 0, upcoming_capacity: 0, fill_rate: 0, nearly_full: 0, low_applications: 0, nearest_upcoming_starts_at: null, nearest_low_starts_at: null } }
+    })
+    await renderList()
+    expect(card('これからの回').textContent).toContain('0')
+    expect(card('申込').textContent).toContain('0')
+    expect(document.body.textContent).toContain('まだイベントがありません')
+    expect(document.body.textContent).not.toContain('件中')
+  })
+
+  it('集計帯に全体の件数と、申し込みの少ない回の案内を表示する', async () => {
+    fetchApi.mockImplementation(async (url: string) => {
+      if (url.includes('filter=pending')) return { items: [], total: 0 }
+      return { ...listPayload(), summary: { ...listPayload().summary, nearest_low_starts_at: '2099-10-12T05:00:00.000Z' } }
+    })
+    await renderList()
+    expect(card('これからの回').textContent).toContain('9')
+    expect(card('申込').textContent).toContain('29')
+    expect(document.body.textContent).toContain('1件中 1〜1件')
+    expect(card('あと少しで満席').textContent).toContain('1')
+    expect(card('申し込みが少ない').textContent).toContain('声をかけると埋まります')
+    expect(document.body.textContent).not.toContain('定員の充足')
   })
 })

@@ -52,7 +52,7 @@ import { SettingsFormRow } from '@/components/shared/settings-form-card'
  * ★V8 成果地点を作る（Pencil：作る ・競合 ）。
  *
  * 型（CreatePage）に、4つの段（何が起きたら・何回まで・金額・数えない条件）と
- * 下書き・詳細設定の段、右の列（この30日にあてはめると・使う場所）、下の帯を渡す。
+ * 下書き・詳細設定の段、右の列（過去30日にあてはめると・使う場所）、下の帯を渡す。
  *
  * 聞く項目・保存の口・送る形は今の作る画面（app/conversions/new/conversion-create-v8.tsx）と同じ
  * （BEHAVIOR.md）。違うのは見せ方だけ：
@@ -167,8 +167,8 @@ function ConversionCreate() {
   const role = useStaffRole()
   const canEdit = canEditFeature('/conversions', role) && canEditFeature('conversion.definition.edit', role)
   /*
-   * 閲覧のみと分かったら、押せない入力の欄は置かず閲覧のみの帯だけを出す（2026-10-06 オーナー決定）。
-   * 作る画面なので、閲覧のみの人に見せる中身は無い。役割を読むまでは今までどおり欄を出す（保存は役割が分かってから）。
+   * 閲覧のみと判定されたら、押せない入力欄は置かず閲覧のみの帯だけを出す。
+   * 作成画面のため閲覧のみのユーザーに見せる既存内容はない。役割の読み込み完了までは通常どおり欄を出す。
    */
   const viewerOnly = role !== null && !canEdit
   const { selectedAccountId, selectedAccount } = useAccount()
@@ -194,6 +194,7 @@ function ConversionCreate() {
   const [preview, setPreview] = useState<ConversionDefinitionPreview | null>(null)
   const [previewLoading, setPreviewLoading] = useState(false)
   const [previewFailed, setPreviewFailed] = useState(false)
+  const [previewReloadKey, setPreviewReloadKey] = useState(0)
   const previewRequests = useRef(createLatestPreviewRequestGate())
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
@@ -263,12 +264,18 @@ function ConversionCreate() {
   const yen = value ? Number(value) : null
   const origin = originInfoOf(eventType)
 
-  /* 入力中の条件で、この30日にあてはめた見込みを出す（保存しない）。古い試算は捨てる。 */
+  /* 入力中の条件で、過去30日にあてはめた見込みを出す（保存しない）。古い試算は捨てる。 */
   useEffect(() => {
-    if (!lineAccountId) return
+    if (!lineAccountId) {
+      setPreview(null)
+      setPreviewFailed(false)
+      setPreviewLoading(false)
+      return
+    }
     let request: LatestPreviewRequest | null = null
     const timer = window.setTimeout(() => {
       request = previewRequests.current.start()
+      setPreview(null)
       setPreviewLoading(true)
       setPreviewFailed(false)
       void api.conversions.previewDefinition({
@@ -295,7 +302,7 @@ function ConversionCreate() {
       window.clearTimeout(timer)
       request?.abort()
     }
-  }, [deduplicationMode, eventType, exclusion, exclusionMemo, lineAccountId, measureMethod, reversalPolicy, targetUrl, triggerKind, valueMode, yen])
+  }, [deduplicationMode, eventType, exclusion, exclusionMemo, lineAccountId, measureMethod, previewReloadKey, reversalPolicy, targetUrl, triggerKind, valueMode, yen])
 
   const toggleUsage = (target: UsageTarget) => {
     setSelectedUsageKeys((current) => {
@@ -459,12 +466,20 @@ function ConversionCreate() {
     <div className={styles.side}>
       <Card variant="aside" aria-labelledby="cv-new-preview">
         <div className={styles.sideHead}>
-          <h2 className={styles.sideTitle} id="cv-new-preview">この決めごとを この30日に あてはめると</h2>
+          <h2 className={styles.sideTitle} id="cv-new-preview">この決めごとを 過去30日に あてはめると</h2>
           <p className={styles.sideNote} aria-busy={previewLoading}>
-            {previewFailed ? '試算を読み込めませんでした（入力は保存されていません）' : '前の日にさかのぼっては数えません（見込みです）'}
+            前の日にさかのぼっては数えません（見込みです）
             <HelpTip label="この試算の説明">{previewNote}</HelpTip>
           </p>
         </div>
+        {previewFailed ? (
+          <Notice tone="danger">
+            試算を読み込めませんでした（入力は保存されていません）。
+            <Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => setPreviewReloadKey((key) => key + 1)} disabled={!lineAccountId || previewLoading}>
+              もう一度読み込む
+            </Button>
+          </Notice>
+        ) : null}
         <dl className={styles.previewRows}>
           <div className={styles.previewRow}><dt>成果</dt><dd>{preview ? `${formatNumber(preview.estimatedCount)}件` : emptyValue('unknown')}</dd></div>
           <div className={styles.previewRow}><dt>金額</dt><dd>{preview ? `${formatYen(preview.estimatedValue)}` : emptyValue('unknown')}</dd></div>
@@ -780,12 +795,18 @@ function ConversionCreate() {
                       </li>
                     ))}
                   </ul>
+                ) : result.state === 'error' ? (
+                  <Notice tone="danger">
+                    {`使える${group.label}を読み込めませんでした。`}
+                    <Button variant="text" size="inline" data-notice-inline-action type="button" onClick={() => requestUsageKind(group.kind, lineAccountId)} disabled={!lineAccountId}>
+                      もう一度読み込む
+                    </Button>
+                  </Notice>
                 ) : (
                   <p className={styles.fieldNote}>
                     {result.state === 'ok' ? `使える${group.label}がまだありません`
                       : result.state === 'forbidden' ? permissionDeniedMessage('store')
-                        : result.state === 'error' ? `使える${group.label}を読み込めませんでした`
-                          : '候補を読み込んでいます'}
+                        : '候補を読み込んでいます'}
                   </p>
                 )}
               </div>

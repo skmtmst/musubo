@@ -43,6 +43,11 @@
   flex-shrink: 0;
 }
 
+.checkSpace {
+  display: inline-block;
+  width: var(--tpl-tag-grip);
+}
+
 /* 1152 の板：1段目と2段目。 */
 .narrowTools {
   display: flex;
@@ -87,11 +92,10 @@
 .colPublish { width: var(--tpl-tl-col-publish); }
 .colUsage { width: var(--tpl-tl-col-usage); }
 .colMonthly { width: var(--tpl-tl-col-monthly); }
+/* 店のテンプレート一覧の数の2列。見出しが切れない 96 にして、残りを名前へ回す。 */
+.colCountFit { --count-col-w: 96px; width: var(--count-col-w); }
 .colUpdated { width: var(--tpl-tl-col-updated); }
 .colMenu { width: var(--tpl-tl-col-menu); }
-/* LINEでの見え方の列。広い幅では種類の列の場所に置き、狭い幅（1280 以下）では種類の列に戻す。 */
-.colPreview { --preview-col-w: 216px; width: var(--preview-col-w); }
-.previewCell { min-width: 0; }
 
 .headCell {
   text-align: left;
@@ -383,23 +387,6 @@
   font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.usageOpen {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--tpl-tl-pill-gap);
-  height: var(--tpl-tl-control-h);
-  padding: var(--tpl-tl-ghost-pad);
-  border-radius: var(--radius-control);
-  color: var(--color-ink-secondary);
-  font-size: var(--text-label);
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.usageOpen:hover {
-  background: var(--color-canvas-sunken);
 }
 
 .usageMore {

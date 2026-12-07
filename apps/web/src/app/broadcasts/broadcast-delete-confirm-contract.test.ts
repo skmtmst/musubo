@@ -1,114 +1,136 @@
-import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+// @vitest-environment happy-dom
+import React from 'react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
+import { PageChromeProvider } from '@/components/shell/page-chrome'
 
-const HERE = dirname(fileURLToPath(import.meta.url))
-const PAGE = readFileSync(new URL('../../v8/broadcasts/list.tsx', import.meta.url), 'utf8')
+const fx = vi.hoisted(() => ({
+  list: vi.fn(),
+  del: vi.fn(),
+}))
 
-/** 名前で見つけた関数の本体だけを切り出す。ファイル全体を見ると素通しになる。 */
-function fnBody(src: string, decl: string): string {
-  const start = src.indexOf(decl)
-  if (start < 0) throw new Error(`${decl} が見つかりません`)
-  const open = src.indexOf('{', start)
-  let depth = 0
-  for (let i = open; i < src.length; i++) {
-    if (src[i] === '{') depth += 1
-    else if (src[i] === '}') {
-      depth -= 1
-      if (depth === 0) return src.slice(open, i + 1)
-    }
+vi.mock('next/navigation', async () => ({
+  ...(await import('@/test-utils/navigation-mock')).navigationMock(),
+  useSearchParams: () => new URLSearchParams(),
+  usePathname: () => '/broadcasts',
+}))
+vi.mock('next/link', () => ({
+  default: ({ children, href, ...props }: React.ComponentProps<'a'> & { href: string }) =>
+    React.createElement('a', { href, ...props }, children),
+}))
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({ selectedAccountId: 'account-a', selectedAccount: { id: 'account-a', name: '本店' }, accounts: [{ id: 'account-a', name: '本店' }] }),
+  useOptionalAccount: () => ({ selectedAccountId: 'account-a' }),
+}))
+vi.mock('@/lib/staff-role', async (orig) => ({
+  ...(await orig<typeof import('@/lib/staff-role')>()),
+  useStaffRole: () => 'owner',
+}))
+vi.mock('@/components/broadcasts/broadcast-form', () => ({ default: () => null }))
+vi.mock('@/lib/api', async (orig) => {
+  const actual = await orig<typeof import('@/lib/api')>()
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      broadcasts: {
+        ...actual.api.broadcasts,
+        list: fx.list,
+        delete: fx.del,
+        savedViews: { ...actual.api.broadcasts.savedViews, list: vi.fn().mockResolvedValue({ success: true, data: [] }) },
+      },
+      folders: { ...actual.api.folders, list: vi.fn().mockResolvedValue({ success: true, data: [], unfiledCount: 0 }) },
+      tags: { ...actual.api.tags, list: vi.fn().mockResolvedValue({ success: true, data: [] }) },
+      scenarios: { ...actual.api.scenarios, list: vi.fn().mockResolvedValue({ success: true, data: [] }) },
+      dashboard: { ...actual.api.dashboard, overview: vi.fn().mockResolvedValue({ success: true, data: { delivery: { quotaLimit: 100, quotaUsed: 0 } } }) },
+    },
   }
-  throw new Error(`${decl} の本体が閉じていません`)
+})
+
+import BroadcastListV8 from '@/v8/broadcasts/list'
+
+const scheduledItem = {
+  id: 'bc-sched',
+  title: '週末キャンペーン告知',
+  status: 'scheduled',
+  displayStatus: 'scheduled',
+  messageType: 'text',
+  messageContent: '週末セールのお知らせ',
+  targetType: 'all',
+  totalCount: 120,
+  successCount: 0,
+  scheduledAt: '2026-12-20T01:00:00.000Z',
+  sentAt: null,
+  createdAt: '2026-12-01T00:00:00.000Z',
+  lineAccountId: 'account-a',
 }
 
-function dialog(src: string): string {
-  const open = src.indexOf('open={deleteTarget !== null && renderedDeleteScope?.generation === accountScope.current.generation}')
-  const from = src.lastIndexOf('<ConfirmDialog', open)
-  if (from < 0) throw new Error('<ConfirmDialog が見つかりません')
-  const pairedTo = src.indexOf('</ConfirmDialog>', from)
-  const selfClosingTo = src.indexOf('/>', from)
-  const to = pairedTo >= 0 && pairedTo < selfClosingTo ? pairedTo : selfClosingTo
-  if (to < 0) throw new Error('ConfirmDialog の終わりが見つかりません')
-  return src.slice(from, to)
+const sentItem = {
+  ...scheduledItem,
+  id: 'bc-sent',
+  title: '配信済みニュース',
+  status: 'sent',
+  displayStatus: 'sent',
+  sentAt: '2026-11-20T01:00:00.000Z',
+  scheduledAt: null,
 }
+
+beforeEach(() => {
+  verifiedStaffRole('owner')
+  fx.list.mockReset().mockResolvedValue({
+    success: true,
+    data: [scheduledItem, sentItem],
+    pagination: { total: 2, limit: 20, cursor: 0, nextCursor: null },
+  })
+  fx.del.mockReset().mockResolvedValue({ success: true, data: null })
+  vi.stubGlobal('confirm', vi.fn(() => { throw new Error('browser confirm must not be used') }))
+})
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
 
 describe('一斉配信一覧の削除確認', () => {
-  it('ブラウザのconfirmを使わず、共通の確認窓へ移す', () => {
-    expect(PAGE).toContain("import ConfirmDialog from '@/components/shared/confirm-dialog'")
-    expect(PAGE.replace(/^\s*\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, ''))
-      .not.toMatch(/[^.\w]confirm\(/)
-  })
+  it('送信済みには削除を出さず、予約中の削除確認は共通確認窓で影響と二度押し防止・失敗時の運用文言を示す', async () => {
+    let finishDelete!: (value: { success: boolean; error?: string }) => void
+    fx.del.mockReturnValueOnce(new Promise((resolve) => { finishDelete = resolve }))
 
-  it('削除の処理が二度押しを受け付けない', () => {
-    const body = fnBody(PAGE, 'const handleDelete = async ()')
-    expect(body, '押している間の二度押しを止めていない').toContain('if (!deleteTarget || deleting || !renderedDeleteScope || renderedDeleteScope !== deleteScope.current || renderedDeleteScope.generation !== accountScope.current.generation) return')
-    expect(body).toContain('setDeleting(true)')
-    expect(body, '処理中の印を必ず戻していない').toMatch(/finally\s*\{[\s\S]*setDeleting\(false\)/)
-  })
+    render(React.createElement(PageChromeProvider, null, React.createElement(BroadcastListV8)))
+    await screen.findByText('週末キャンペーン告知')
 
-  it('削除の失敗を握りつぶさず、窓の中に運用の言葉で出す', () => {
-    const body = fnBody(PAGE, 'const handleDelete = async ()')
-    expect(body, '返事を確かめていない').toContain('if (!res.success) throw new Error(res.error)')
-    expect(body, '失敗を窓に出していない').toContain(
-      "setDeleteError('この配信を削除できませんでした。状態を読み直してから、もう一度お試しください。')",
-    )
-    expect(body, '生のAPIエラーをそのまま出している').not.toMatch(/setDeleteError\(\s*(res\.error|String\(|e\b)/)
-    expect(body, '成功していないのに窓を閉じている').toMatch(
-      /throw new Error\(res\.error\)[\s\S]*setDeleteTarget\(null\)/,
-    )
-  })
+    // 送信済み行の操作メニューには「削除する」を出さない
+    fireEvent.click(screen.getByRole('button', { name: /配信済みニュース.*操作/ }))
+    expect(screen.queryByRole('menuitem', { name: '削除する' })).toBeNull()
 
-  it('予約の中止と、取り消せない操作であることを一文で伝える', () => {
-    const jsx = dialog(PAGE)
-    expect(jsx, '予約中の配信が止まることを書いていない').toContain('予約中の配信は中止され')
-    expect(jsx).toContain('この操作は取り消せません。')
-  })
+    // 予約中行から確認窓を開く（ブラウザ confirm は呼ばれない）
+    fireEvent.click(screen.getByRole('button', { name: /週末キャンペーン告知.*操作/ }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: '削除する' }))
 
-  it('題は設計どおり、配信名だけを出す', () => {
-    /*
-     * 設計 `EGMb1` は「「8月キャンペーンのお知らせ」を削除しますか？」。
-     * 「配信「…」」と種類を足すと、**何を消すのかは名前で分かるのに
-     * 読む語だけが増える。**
-     */
-    const jsx = dialog(PAGE)
-    expect(jsx).toContain("title={`「${deleteTarget?.title ?? ''}」を削除しますか？`}")
-    expect(jsx, '設計に無い接頭辞が付いている').not.toContain('title={`配信「')
-  })
+    const dialog = await screen.findByRole('alertdialog')
+    expect(dialog.textContent).toContain('週末キャンペーン告知')
+    expect(dialog.textContent).toContain('予約中の配信は中止され')
+    expect(dialog.textContent).toContain('配信設定と確認画面から消えます')
+    expect(dialog.textContent).toContain('この操作は取り消せません。')
 
-  it('送信済みの配信に、下書きの言い方を出さない', () => {
-    /*
-     * 窓の本文は「予約中かどうか」で分岐する。**送信済みにも削除を出すと、
-     * else の枝が「まだ送っていないので、友だちには何も届きません。」という
-     * 嘘の文を出す。** 削除の口（…メニューの中の危ない操作）は下書きと
-     * 予約中だけに置く（★管理画面 Xn1Mz：行にゴミ箱ボタンは置かない）。
-     */
-    expect(PAGE).toContain("broadcast.status === 'draft' || broadcast.status === 'scheduled'")
-  })
+    const confirmBtn = within(dialog).getByRole('button', { name: '削除する' }) as HTMLButtonElement
+    expect(confirmBtn.getAttribute('data-variant')).toBe('danger')
 
-  it('何を消すのかを、配信名と影響で読み合わせる', () => {
-    const jsx = dialog(PAGE)
-    expect(jsx, '配信名を読ませていない').toContain('deleteTarget?.title')
-    expect(jsx, '配信設定と確認画面から消えることを書いていない').toContain('配信設定と確認画面から消えます')
-  })
+    // 二度押ししても1回しか削除APIを呼ばず、処理中はボタンを無効化
+    fireEvent.click(confirmBtn)
+    fireEvent.click(confirmBtn)
+    expect(fx.del).toHaveBeenCalledTimes(1)
+    expect(fx.del).toHaveBeenCalledWith('bc-sched')
+    expect(confirmBtn.disabled).toBe(true)
 
-  it('確認窓が取り消せない操作として出て、処理中は閉じられない', () => {
-    const jsx = dialog(PAGE)
-    expect(jsx).toContain('destructive')
-    expect(jsx).toContain("busy={deleting}")
-    expect(jsx).toContain("destructive")
-    expect(jsx).toContain('confirmLabel="削除する"')
-    expect(jsx, '処理中でも押せてしまう').toContain('busy={deleting}')
-    expect(jsx, '失敗が窓の中に出ない').toContain('error={deleteError}')
-    expect(jsx, '処理中に閉じられてしまう').toContain('if (deleting) return')
-  })
-
-  it('削除ボタンは窓を開くだけで、押した時点では消さない', () => {
-    // 行内操作の独立は共通Trの動きの試験で守る。削除の入口は確認だけ。
-    expect(PAGE).toContain("onSelect: () => requestDelete(broadcast)")
-    const body = fnBody(PAGE, 'const requestDelete = (broadcast: ApiBroadcast) =>')
-    expect(body).toContain('deleteScope.current = { generation: accountScope.current.generation }')
-    expect(body).toContain('setDeleteTarget({ ...broadcast })')
-    expect(body).not.toContain('api.broadcasts.delete')
+    // 失敗時は生のAPIエラーを出さず運用向け文言を窓の中に残す
+    await act(async () => { finishDelete({ success: false, error: 'SQLITE_BUSY internal trace' }) })
+    await waitFor(() => {
+      expect(dialog.textContent).toContain('この配信を削除できませんでした。状態を読み直してから、もう一度お試しください。')
+    })
+    expect(dialog.textContent).not.toContain('SQLITE_BUSY')
+    expect(screen.getByRole('alertdialog')).toBeTruthy()
+    expect(confirmBtn.disabled).toBe(false)
   })
 })

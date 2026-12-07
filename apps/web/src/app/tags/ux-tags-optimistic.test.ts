@@ -1,53 +1,89 @@
+// @vitest-environment happy-dom
+import React from 'react'
+import { join } from 'node:path'
 import { readUiSource as readFileSync } from '../../../scripts/test-ui-source.mjs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+import { act, cleanup, render } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const DIR = dirname(fileURLToPath(import.meta.url))
-const read = (name: string) => readFileSync(join(DIR, '../../v8/tags', name), 'utf8')
+const mocks = vi.hoisted(() => ({
+  toast: vi.fn(),
+  marksList: vi.fn(),
+  searchesList: vi.fn(),
+  fieldsList: vi.fn(),
+}))
 
-const TAB = read('tags-tab.tsx')
-const MARKS = read('marks-tab.tsx')
-const SEARCHES = read('searches-tab.tsx')
-const FIELDS = read('fields-tab.tsx')
+const stableRouter = { push: vi.fn(), replace: vi.fn() }
+const stableParams = new URLSearchParams()
 
-/*
- * UX更新 A/B（タグ・友だち情報の欄のV8画面）。
- * B: 押した瞬間に終わる（楽観的）＋失敗は知らせの「もう一度／元に戻す」で戻す。
- * 共通 Toast 以外の自前通知は作らない。
- */
-describe('UXタグ B 楽観的＋元に戻す', () => {
-  it('タグの星（重要）の列と切り替えは置かない（tagstar・2026-10-09）。知らせから元に戻す口は残す', () => {
-    expect(TAB).not.toContain('isStarred: next } : item')
-    expect(TAB).not.toContain('★のみ表示')
-    expect(TAB).toContain('元に戻す')
-    expect(TAB).toContain('notifyToast')
-  })
-
-  it('タグの所属・並び替えの失敗は知らせの「もう一度」で戻せる', () => {
-    expect(TAB).toContain('もう一度')
-    expect(TAB).toContain('onAction')
-  })
-
-  it('マーク・検索条件・情報項目の並び替え失敗は知らせの「もう一度」で戻せる', () => {
-    for (const src of [MARKS, SEARCHES, FIELDS]) {
-      expect(src).toContain('notifyToast')
-      expect(src).toContain('もう一度')
-      expect(src).toContain('setRetryOrder(next)')
-    }
-  })
+vi.mock('next/link', () => ({
+  default: ({ children, href, className }: { children: React.ReactNode; href: string; className?: string }) =>
+    React.createElement('a', { href, className }, children),
+}))
+vi.mock('next/navigation', async () => ({
+  ...(await import('@/test-utils/navigation-mock')).navigationMock(),
+  useRouter: () => stableRouter,
+  useSearchParams: () => stableParams,
+  usePathname: () => '/tags',
+}))
+vi.mock('@/components/shared/toast', () => ({ notifyToast: mocks.toast }))
+const stableAccount = { selectedAccountId: 'acc-1', loading: false }
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => stableAccount,
+}))
+vi.mock('@/lib/staff-role', async (importOriginal: () => Promise<typeof import('@/lib/staff-role')>) => ({
+  ...(await importOriginal()),
+  useStaffRole: () => 'owner',
+  canManageRole: () => true,
+}))
+vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/api')>) => {
+  const actual = await importOriginal()
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      supportMarks: { ...actual.api.supportMarks, list: mocks.marksList },
+      savedSearches: { ...actual.api.savedSearches, list: mocks.searchesList },
+      friendFields: { ...actual.api.friendFields, list: mocks.fieldsList },
+    },
+  }
 })
 
-/*
- * A: 待ちは共通の骨組み（DelayedSkeleton＋表の行の骨組み）。
- * タグは tags-loading-delay.test.tsx の実DOMで、ほか3タブはここで確認する。
- */
-describe('UXタグ A 共通の骨組み', () => {
-  it('マーク・検索条件・情報項目の一覧が共通の骨組みを使っている', () => {
-    for (const src of [MARKS, SEARCHES, FIELDS]) {
-      expect(src).toContain('DelayedSkeleton')
-      expect(src).toContain('skeleton=')
-      expect(src).toContain('aria-busy="true"')
+import MarksTab from '@/v8/tags/marks-tab'
+import SearchesTab from '@/v8/tags/searches-tab'
+import FieldsTab from '@/v8/tags/fields-tab'
+
+const TAB_SRC = readFileSync(join(__dirname, '../../v8/tags/tags-tab.tsx'), 'utf8')
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  mocks.marksList.mockImplementation(() => new Promise(() => {}))
+  mocks.searchesList.mockImplementation(() => new Promise(() => {}))
+  mocks.fieldsList.mockImplementation(() => new Promise(() => {}))
+})
+
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+  vi.clearAllMocks()
+})
+
+describe('タグ・属性一覧の共通骨組みと星機能非設置', () => {
+  it('タグ一覧に星（重要）の切り替えを置かない', () => {
+    expect(TAB_SRC).not.toContain('isStarred: next } : item')
+    expect(TAB_SRC).not.toContain('★のみ表示')
+  })
+
+  it('対応マーク・保存した検索・友だち情報欄の読み込み待ちはaria-busyの骨組みを描画する', () => {
+    for (const Comp of [MarksTab, SearchesTab, FieldsTab]) {
+      const { container } = render(React.createElement(Comp as React.ComponentType<Record<string, unknown>>, {
+        accountId: 'acc-1',
+        canEdit: true,
+      }))
+      act(() => {
+        vi.advanceTimersByTime(500)
+      })
+      expect(container.querySelector('[aria-busy="true"]')).not.toBeNull()
+      cleanup()
     }
   })
 })

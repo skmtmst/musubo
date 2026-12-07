@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /*
- * V8 統括の請求（src/v8/hq/billing.tsx・板 ）の動きの試験（2026-10-08 オーナー）。
+ * 統括の請求画面（src/v8/hq/billing.tsx）の動作検証。
  * いま契約しているプランに「利用中」と押せない［いまのプラン］、ほかのカードに［このプランに変える］。
  * 課金の対象外でも API がプランを返せばそれを「利用中」にする。変えるボタンはオーナーだけ。
  * 押すと確認の窓を出し、確定は今ある口（支払いの管理＝Stripe の画面／運営へのお問い合わせ）へ渡す。
@@ -49,7 +49,7 @@ import HqBillingV8 from './billing'
 
 const plan = (key: BillingPlanView['key'], name: string, current = false): BillingPlanView => ({
   key, name, description: `${name}の説明`, cta: 'checkout', monthlyYen: 9800, yearlyYen: 99000,
-  priceFromStripe: true, yearlyPriceFromStripe: true, monthlyImages: 50, maxStaff: 3, features: ['LINE公式アカウント 1'],
+  priceFromStripe: true, yearlyPriceFromStripe: true, maxStaff: 3, features: ['LINE公式アカウント 1'],
   recommended: key === 'standard', available: true, yearlyAvailable: true, current,
 })
 
@@ -152,7 +152,7 @@ describe('V8 統括の請求：いまのプランと変えるボタン', () => {
     expect(buttonsIn(current)).toEqual([{ text: 'いまのプラン', disabled: true }])
     for (const name of ['ライト', 'プロ']) {
       expect(card(name).textContent).not.toContain('利用中')
-      expect(buttonsIn(card(name))).toEqual([{ text: 'このプランに変える', disabled: false }])
+      expect(buttonsIn(card(name))).toEqual([{ text: 'このプランに変更する', disabled: false }])
     }
     expect(document.body.textContent).toContain('いまのプラン：スタンダード（月払い ¥9,800）・次回の更新日 11/1（日）')
   })
@@ -178,7 +178,7 @@ describe('V8 統括の請求：いまのプランと変えるボタン', () => {
     }))
     expect(card('スタンダード').textContent).toContain('利用中')
     expect(buttonsIn(card('スタンダード'))).toEqual([{ text: 'いまのプラン', disabled: true }])
-    expect(buttonsIn(card('ライト'))).toEqual([{ text: 'このプランに変える', disabled: false }])
+    expect(buttonsIn(card('ライト'))).toEqual([{ text: 'このプランに変更する', disabled: false }])
     expect(document.body.textContent).toContain('いまのプラン：スタンダード（課金の対象外）')
     await act(async () => { card('ライト').querySelector('button')!.click() })
     await flush()
@@ -206,6 +206,6 @@ describe('V8 統括の請求：いまのプランと変えるボタン', () => {
     expect(card('スタンダード').textContent).toContain('利用中')
     expect(buttonsIn(card('ライト'))).toEqual([])
     expect(buttonsIn(card('プロ'))).toEqual([])
-    expect(buttonByText('このプランに変える')).toBeUndefined()
+    expect(buttonByText('このプランに変更する')).toBeUndefined()
   })
 })

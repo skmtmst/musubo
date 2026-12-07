@@ -7,6 +7,7 @@ import { Plus } from 'lucide-react'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
 import Button from '@/components/shared/button'
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
+import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import Notice from '@/components/shared/notice'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import { japaneseDetailOf } from '@/components/shared/api-error-message'
@@ -54,8 +55,9 @@ function MenuBoard({ ctx }: { ctx: RestaurantV8Context }) {
   if (loadedAccount.current.data !== data) loadedAccount.current = { data, id: selectedAccountId }
   const dataIsCurrent = loadedAccount.current.id === selectedAccountId
   const role = useStaffRole()
-  /* 閲覧のみの人には、追加・変更・停止・再開のボタンを置かない（2026-10-06 オーナー）。 */
+  /* 閲覧のみ権限には、追加・変更・停止・再開のボタンを置かない。 */
   const canEdit = canManageRole(role)
+  const lockReason = usePermissionLockReason(canEdit)
   const rows = store ? data.menuItems.filter((row) => row.store_id === store.id) : data.menuItems
   const legacyPending = rows.some((item) => item.priceChangeStatus === 'pending')
   const scheduledPrices = rows.filter((item) => item.status === 'active' && item.pendingPrice != null && item.priceChangeStatus === 'approved')
@@ -85,38 +87,62 @@ function MenuBoard({ ctx }: { ctx: RestaurantV8Context }) {
   }, [refreshConfirmation, data, dataIsCurrent, currentScope, store?.id])
   const stopping = dataIsCurrent && confirmationScope === currentScope ? rows.find((row) => row.id === stopId) : undefined
   const deleting = dataIsCurrent && confirmationScope === currentScope ? rows.find((row) => row.id === deleteId) : undefined
-  /* 追加・変更は 1 枚の編集ページ（mauOC）。前の窓は消した。 */
+  /* 追加・変更はモーダルではなく専用の1枚の編集ページ（mauOC）で行う。 */
   const router = useRouter()
   const openNew = () => router.push(`/restaurant-test/menu/edit${store ? `?store=${encodeURIComponent(store.id)}` : ''}`)
   const openEdit = (item: RestaurantMenuItem) => router.push(`/restaurant-test/menu/edit?id=${encodeURIComponent(item.id)}`)
 
+  const isSameScope = (capturedScope: string) => JSON.stringify([scopeVersion.current.key, scopeVersion.current.generation]) === capturedScope
+
   const stop = (item: RestaurantMenuItem) => {
-    if (!selectedAccountId || !dataIsCurrent || !confirmedRevision || confirmationScope !== JSON.stringify([scopeVersion.current.key, scopeVersion.current.generation])) return
+    if (busy || !selectedAccountId || !dataIsCurrent || !confirmedRevision || !isSameScope(confirmationScope)) return
+    const capturedScope = currentScope
     void mutate(
       async () => {
         try { await restaurantTestApi.updateMenu(selectedAccountId, item.id, { status: 'archived', expectedVersion: confirmedRevision }) }
-        catch (error) { if (error instanceof ApiError && error.code === 'menu_confirmation_conflict') { setStopId(''); setConfirmedRevision(null); setRefreshConfirmation({kind:'stop',id:item.id,scope:currentScope,previous:data}); await reload(); throw new QuietError() }; throw error }
+        catch (error) {
+          if (error instanceof ApiError && error.code === 'menu_confirmation_conflict') {
+            if (isSameScope(capturedScope)) { setStopId(''); setConfirmedRevision(null); setRefreshConfirmation({kind:'stop',id:item.id,scope:capturedScope,previous:data}); await reload() }
+            throw new QuietError()
+          }
+          throw error
+        }
       },
       'メニューを保管しました。予約履歴の参照は残ります。',
-    ).then((ok) => { if (ok) setStopId('') })
+    ).then((ok) => { if (ok && isSameScope(capturedScope)) setStopId('') })
   }
 
   /* 参照の有無は削除時にサーバで判定する。 */
   const remove = (item: RestaurantMenuItem) => {
-    if (!selectedAccountId || !dataIsCurrent || !confirmedRevision || confirmationScope !== JSON.stringify([scopeVersion.current.key, scopeVersion.current.generation])) return
+    if (busy || !selectedAccountId || !dataIsCurrent || !confirmedRevision || !isSameScope(confirmationScope)) return
+    const capturedScope = currentScope
     void mutate(
       async () => {
         try { await fetchApi(`/api/restaurant-test/menus/${encodeURIComponent(item.id)}?account_id=${encodeURIComponent(selectedAccountId)}`, { method: 'DELETE', body: JSON.stringify({ expectedVersion: confirmedRevision }) }) }
-        catch (error) { if (error instanceof ApiError && error.code === 'menu_confirmation_conflict') { setDeleteId(''); setConfirmedRevision(null); setRefreshConfirmation({kind:'delete',id:item.id,scope:currentScope,previous:data}); await reload(); throw new QuietError() }; setDeleteError(japaneseDetailOf(error) || '削除できませんでした。'); throw new QuietError() }
+        catch (error) {
+          if (error instanceof ApiError && error.code === 'menu_confirmation_conflict') {
+            if (isSameScope(capturedScope)) { setDeleteId(''); setConfirmedRevision(null); setRefreshConfirmation({kind:'delete',id:item.id,scope:capturedScope,previous:data}); await reload() }
+            throw new QuietError()
+          }
+          if (isSameScope(capturedScope)) setDeleteError(japaneseDetailOf(error) || '削除できませんでした。')
+          throw new QuietError()
+        }
       },
       'メニューを削除しました。',
-    ).then((ok) => { if (ok) setDeleteId('') })
+    ).then((ok) => { if (ok && isSameScope(capturedScope)) setDeleteId('') })
   }
 
   const resume = (item: RestaurantMenuItem) => {
-    if (!selectedAccountId || !Number.isSafeInteger(item.confirmation_revision) || item.confirmation_revision < 1) return
+    if (busy || !selectedAccountId || !dataIsCurrent || !Number.isSafeInteger(item.confirmation_revision) || item.confirmation_revision < 1) return
+    const capturedScope = currentScope
     void mutate(
-      async () => { try { await restaurantTestApi.updateMenu(selectedAccountId, item.id, { status: 'active', expectedVersion: item.confirmation_revision }) } catch (error) { if (error instanceof ApiError && error.code === 'menu_confirmation_conflict') await reload(); throw error } },
+      async () => {
+        try { await restaurantTestApi.updateMenu(selectedAccountId, item.id, { status: 'active', expectedVersion: item.confirmation_revision }) }
+        catch (error) {
+          if (error instanceof ApiError && error.code === 'menu_confirmation_conflict' && isSameScope(capturedScope)) await reload()
+          throw error
+        }
+      },
       'メニューを再開しました。',
     )
   }
@@ -135,7 +161,8 @@ function MenuBoard({ ctx }: { ctx: RestaurantV8Context }) {
       <Panel
         title="メニュー一覧"
         description="予約台帳・Google投稿・LINEカードで同じマスターを参照します。価格変更は保存時に確定し、指定した開始日時から新価格になります。"
-        aside={<PermissionGatedButton allowed={canEdit} variant="primary" onClick={openNew}><Plus size={16} aria-hidden="true" />メニューを作る</PermissionGatedButton>}
+        /* 開店準備ガイド⑥の手順1/3（枠14 sIFft）の光らせる先。 */
+        aside={<PermissionGatedButton data-guide-anchor="menu.create" allowed={canEdit} variant="primary" onClick={openNew}><Plus size={16} aria-hidden="true" />メニューを作る</PermissionGatedButton>}
         flush
         help={<HelpTip label="メニュー一覧の説明">{canEdit ? '「…」から変更・停止・再開・削除ができます。参照中のメニューは削除できません。' : 'メニューの内容と価格を確認できます。'}</HelpTip>}
       >
@@ -175,11 +202,12 @@ function MenuBoard({ ctx }: { ctx: RestaurantV8Context }) {
                     ) : <Status value={archived ? 'archived' : draftItem ? 'draft' : item.status === 'paused' ? 'paused' : 'active'} label={archived ? '停止中' : undefined} />}
                   </Td>
                   <ActionCell className={styles.colOps}>
-                    {canEdit ? (
+                    {canEdit || lockReason ? (
                       <span className={styles.rowActions}>
-                        {archived ? <Button disabled={busy} onClick={() => resume(item)}>再開</Button> : null}
+                        {archived ? <PermissionGatedButton allowed={canEdit} disabled={busy || !dataIsCurrent} onClick={() => resume(item)}>再開</PermissionGatedButton> : null}
                         <RowMore
                           subject={`メニュー「${item.name}」`}
+                          lockedReason={canEdit ? undefined : lockReason}
                           items={[
                             { id: 'edit', label: '変更', onSelect: () => openEdit(item) },
                             ...(archived

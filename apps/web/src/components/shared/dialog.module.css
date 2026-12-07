@@ -115,6 +115,7 @@
 /* 題の下の補足（titleNote を渡した窓だけ出る）。渡さない窓の並びは変わらない。 */
 .titleNote {
   margin: 0;
+  font-size: var(--text-caption);
 }
 
 /* 見出しの左に絵を置くとき（危険な操作の確認）だけ使う行。 */
@@ -135,6 +136,7 @@
 
 .description {
   margin: 0;
+  font-size: var(--text-label);
 }
 
 /*
@@ -342,8 +344,8 @@
   padding: 0 var(--polish-space-section);
   margin: var(--polish-space-field) 0 var(--polish-space-card);
 }
-:root .panel[data-design-layout='stacked'] > .descriptionBand { padding: 0; margin: 0; }
-:root .close { border: 0; outline: 1px solid var(--color-hairline); outline-offset: -1px; }
+:root .panel[data-design-layout^='stacked'] > .descriptionBand { padding: 0; margin: 0; }
+:root .close { border: 0; }
 :root .close svg { width: 16px; height: 16px; }
 :root .content { width: 100%; padding: 24px; }
 :root .panel[data-design-content-padding] > .content { padding: var(--dialog-design-content-padding); }
@@ -373,7 +375,7 @@ html:root .actions[data-padding='none'] { padding: 0; border: 0; }
 .stepDone { background: var(--color-accent-deep); color: var(--color-canvas); }
 .stepCurrent { background: var(--color-ink); color: var(--color-canvas); }
 .stepLine { width: 28px; height: 1.5px; background: var(--color-accent-deep); }
-:root .panel[style*='--dialog-design-footer-padding'] .actions { padding: var(--dialog-design-footer-padding); }
+:root .panel[style*='--dialog-design-footer-padding'] .footer > .actions { padding: var(--dialog-design-footer-padding); }
 :root .panel[data-footer-align='start'] .actions[data-dialog-action-pair] { grid-template-columns: auto minmax(0, 1fr); }
 :root .panel[data-footer-align='start'] .buttonPair { grid-column: 2; justify-self: start; }
 :root .panel[data-confirm-placement='start'] .buttonPair { display: contents; }
@@ -389,15 +391,52 @@ html:root .actions[data-padding='none'] { padding: 0; border: 0; }
 /* 正本HTMLと同じ文字の描画。管理画面 の描画には触れない。 */
 
 /* 個別の板が指定した短い確認窓。既定の段の余白は変えない。 */
-:root .panel[data-design-layout='stacked'] { --dialog-stack-gap: 14px; padding: 24px; gap: var(--dialog-stack-gap); }
-:root .panel[data-design-layout='stacked'] > .headerRow { padding: 0; align-items: center; }
-:root .panel[data-design-layout='stacked'] .title { font-size: 17px; line-height: 26px; font-weight: 700; }
-:root .panel[data-design-layout='stacked'] > .description { margin: 0; width: 100%; line-height: 22px; }
-:root .panel[data-design-layout='stacked'] > .content { padding: 0; align-items: stretch; }
-:root .panel[data-design-layout='stacked'] .actions { padding: 0; border: 0; }
+:root .panel[data-design-layout^='stacked'] { --dialog-stack-gap: 14px; padding: 24px; gap: var(--dialog-stack-gap); }
+:root .panel[data-design-layout^='stacked'] > .headerRow { padding: 0; align-items: center; }
+:root .panel[data-design-layout^='stacked'] .title { font-size: 17px; line-height: 26px; font-weight: 700; }
+:root .panel[data-design-layout^='stacked'] > .description { margin: 0; width: 100%; line-height: 22px; }
+:root .panel[data-design-layout^='stacked'] > .content { padding: 0; align-items: stretch; }
+:root .panel[data-design-layout^='stacked'] .actions { padding: 0; border: 0; }
+
+:root .panel[data-design-layout='stacked-centered'] { padding: calc(var(--space-24) + var(--space-4)); }
+:root .panel[data-design-layout='stacked-centered'] .headerContent { align-items: center; }
+:root .panel[data-design-layout='stacked-centered'] .title { font-size: var(--text-title); line-height: var(--space-24); }
+:root .panel[data-design-layout='stacked-centered'] > .description { text-align: center; font-weight: var(--font-weight-reading); }
+:root .panel:is([data-design-layout='stacked-centered'], [data-design-layout='stacked-guided'], [data-design-layout='stacked-picker']) > .content::after { content: none; }
+:root .panel[data-design-layout='stacked-guided'] {
+  padding: var(--space-24) 23px var(--space-14);
+  gap: var(--space-12);
+}
+:root .panel[data-design-layout='stacked-picker'] { gap: var(--space-10); }
+:root .panel:is([data-design-layout='stacked-guided'], [data-design-layout='stacked-picker']) .title { width: 100%; }
+:root .panel[data-design-layout='stacked-guided'] .actions { justify-content: center; gap: var(--space-12); }
+:root .panel[data-design-layout='stacked-picker'] .actions { justify-content: flex-start; }
+:root .panel[data-design-layout='stacked-centered'] .buttonPair { gap: var(--space-12); }
+:root .panel[data-design-layout='stacked-centered'] .buttonPair > button {
+  min-height: calc(var(--control-h) + var(--space-4));
+  padding-inline: var(--space-24);
+  border-radius: var(--radius-control);
+}
+html:root .panel[data-design-layout='stacked-centered'] .actions [data-variant='secondary'] {
+  background: var(--color-canvas);
+  padding-inline: var(--space-16);
+}
+html:root .panel[data-design-layout='stacked-centered'] .actions [data-variant='secondary']:not(:focus-visible) {
+  outline: 1px solid var(--color-control-border);
+  outline-offset: -1px;
+}
+html:root .panel[data-design-layout='stacked-centered'] .actions [data-variant='secondary']:hover:not(:disabled) {
+  background: var(--polish-hover);
+}
+:root .overlay:is([data-design-layout='stacked-centered'], [data-design-layout='stacked-guided'], [data-design-layout='stacked-picker']) {
+  background: color-mix(in srgb, var(--color-ink-secondary) 42%, transparent);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
 :root .panel[data-confirm-first] .actions .buttonPair > button:last-of-type { order: -1; }
 
-:root .panel[data-design-layout='stacked'] .close { width: var(--control-icon-size); height: var(--control-icon-size); min-height: 0; padding: 0; }
+:root .panel[data-design-layout^='stacked'] .close { width: var(--control-icon-size); height: var(--control-icon-size); min-height: 0; padding: 0; }
 
 :root .panel[data-footer-align='start'] .actions[data-dialog-action-pair] { grid-template-columns: auto minmax(0, 1fr); }
 :root .panel[data-design-footer-gap] .actions { gap: var(--dialog-footer-gap); }
@@ -470,7 +509,7 @@ html:root .panel[data-confirm-placement='start'] .actions .buttonPair > button:l
 html:root .panel:not([data-design-header-padding]):not([data-design-header-height]):not([data-layout]):not([data-design-layout]) > .headerRow {
   padding: var(--polish-space-section) var(--polish-space-section) 0;
 }
-html:root .panel:not([data-layout]):not([data-design-layout]):not([style*='--dialog-design-footer-padding']) > .footer > .actions:not([data-padding='none']) {
+html:root .panel:not([data-layout]):not([data-design-layout]):not([style*='--dialog-design-footer-padding']) > .footer > .actions:not([data-padding='none'], [data-dialog-action-summary]) {
   padding: var(--polish-window-divider-space) var(--polish-space-section) var(--polish-space-section);
 }
 .headerIcon {
@@ -494,6 +533,14 @@ html:root .panel .close {
   padding: 0;
   border-radius: var(--radius-pill);
   box-shadow: none;
+}
+html:root .panel[data-plain-close] .close:not(:hover):not(:focus-visible) {
+  outline-color: transparent;
+  background: transparent;
+}
+html:root .panel[data-plain-close] .close:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
 }
 html:root .headerContent { gap: var(--space-4); }
 /* 題の実際の行高を継ぎ、説明の行数に関係なく最初の行へそろえる。 */
@@ -546,7 +593,7 @@ html:root .panel:not([data-confirmation='compact']):not([data-layout]):not([data
 }
 
 /* 個別の左右・下の余白を保ち、線から操作までの上だけ共通化する。 */
-html:root .panel:not([data-layout]):not([data-design-layout]) > .footer > .actions:not([data-padding='none']) {
+html:root .panel:not([data-layout]):not([data-design-layout]) > .footer > .actions:not([data-padding='none'], [data-dialog-action-summary]) {
   padding-block-start: var(--polish-window-divider-space);
 }
 
@@ -554,7 +601,7 @@ html:root .panel:not([data-layout]):not([data-design-layout]) > .footer > .actio
 html:root .panel[data-confirmation='compact']:not([data-layout]):not([data-design-layout]) > .headerRow {
   padding-block-end: 0;
 }
-html:root .panel[data-confirmation='compact'][data-design-layout='stacked'] > .footer {
+html:root .panel[data-confirmation='compact'][data-design-layout^='stacked'] > .footer {
   margin-block-start: calc(var(--polish-window-divider-space) - var(--dialog-stack-gap));
 }
 
@@ -566,6 +613,15 @@ html:root .panel[data-confirmation='compact'][data-design-layout='stacked'] > .f
   :root .panel[data-footer-align='start'] .actions[data-dialog-action-pair] .buttonPair { grid-column: 1; justify-self: stretch; }
 }
 
+html:root .actions[data-dialog-action-pair][data-action-layout='inline'] { grid-template-columns: minmax(0, 1fr); }
+html:root .actions[data-action-layout='inline'] > .buttonPair {
+  grid-column: 1;
+  width: 100%;
+  flex-direction: row;
+  align-items: center;
+}
+html:root .actions[data-action-layout='inline'] > .buttonPair > :is(button, a) { align-self: center; }
+
 .confirmReason { grid-column: 1 / -1; margin: 0; min-width: 0; text-align: center; color: var(--color-ink-secondary); font-size: var(--text-caption); overflow-wrap: anywhere; }
 
 /* 表示を指定した題だけ、親の内容幅を使わず省略できる幅へ縮める。 */
@@ -574,3 +630,91 @@ html:root .panel[data-title-content] .title { min-width: 0; }
 html:root .panel[data-title-content] .title > span:last-child { min-width: 0; flex: 1; }
 
 .actionNote { grid-column: 1 / -1; flex-basis: 100%; min-height: var(--space-24); color: var(--color-ink-secondary); font-size: var(--text-caption); line-height: var(--space-20); text-align: center; }
+
+/* 選択数などを上の段に置く窓。幅が狭くても2つの操作を横に並べる。 */
+:root .actions[data-dialog-action-summary] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: calc(var(--space-24) + var(--space-12));
+  padding: var(--space-16) var(--space-24) var(--space-24);
+}
+:root .actions[data-dialog-action-summary] > .buttonPair {
+  grid-column: 1;
+  flex-direction: row;
+  justify-content: flex-end;
+  gap: var(--space-10);
+}
+@media (max-width: 640px) {
+  :root .actions[data-dialog-action-summary] {
+    gap: var(--space-12);
+    padding: var(--space-12) var(--space-16) var(--space-16);
+  }
+}
+
+/* 画面全体を使う案内では、パネルを縮めず本文で動きを指定する。 */
+:root .overlay[data-design-layout='fullscreen'] {
+  padding: 0;
+  background: transparent;
+  backdrop-filter: none;
+  transition: none;
+}
+:root .panel[data-design-layout='fullscreen'] {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  transition: none;
+}
+:root .panel[data-design-layout='fullscreen']:not(:focus-visible) { outline-color: transparent; }
+:root .panel[data-design-layout='fullscreen']:focus-visible {
+  outline: var(--polish-focus-width) solid var(--color-focus-ring);
+  outline-offset: calc(-1 * var(--polish-focus-width));
+}
+:root .panel[data-design-layout='fullscreen'] > .content { flex: 1; padding: 0; }
+:root .panel[data-design-layout='fullscreen'] > .content::after { content: none; }
+
+@media (max-width: 680px), (max-height: 560px) {
+  :root .overlay[data-viewport-fit][data-design-top]:has(> .panel > [data-guide-slot]) {
+    padding-top: var(--space-16);
+  }
+
+  :root .overlay[data-viewport-fit][data-design-top] > .panel:has(> [data-guide-slot]) {
+    max-height: calc(100dvh - 2 * var(--space-16));
+  }
+}
+
+:root .overlay:has(> .panel > [data-guide-slot="tables.form"] :is([data-guide-table-editor], [data-guide-table-compact])) {
+  background: var(--color-guide-scrim);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+@media (min-width: 1424px) and (min-height: 800px) {
+  :root .overlay:has(> .panel > [data-guide-slot="tables.form"]) {
+    justify-content: flex-start;
+    padding-inline-start: calc(50% - 471px);
+  }
+}
+
+:root .panel:has(> [data-guide-slot="tables.form"] [data-inline-guide]) > .content { order: 1; }
+:root .panel:has(> [data-guide-slot="tables.form"] [data-inline-guide]) > .footer { order: 2; }
+
+@media (max-width: 480px) and (min-height: 800px) {
+  :root .overlay[data-viewport-fit][data-design-top]:has(> .panel > [data-guide-slot="tables.form"]) {
+    padding-top: var(--polish-guided-table-mobile-top);
+  }
+
+  :root .overlay[data-viewport-fit][data-design-top] > .panel:has(> [data-guide-slot="tables.form"]) {
+    max-height: calc(100dvh - var(--polish-guided-table-mobile-top) - var(--space-24));
+  }
+}
+
+/* 中身の余白が 0 の窓でも、入力欄の周りの影の線がスクロールする箱の左右で切れないよう、左右に逃げを取る。見た目の位置は変えない。 */
+html:root .panel:is([data-layout='inset'], [data-layout='account-inset'], [data-design-layout^='stacked']) > .content {
+  padding-inline: var(--space-4);
+  margin-inline: calc(-1 * var(--space-4));
+  width: calc(100% + var(--space-8));
+}

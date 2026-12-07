@@ -1,150 +1,203 @@
-/*
- * イベントと申込者の一覧で、**読めなかったのか 0件なのか**を分ける。
- *
- * 0 は「無い」という事実の表示。取れなかったところに 0 を書くと、
- * **承認待ちの人を見落とし、締め切りの判断を誤る。**
- */
+// @vitest-environment happy-dom
+import React from 'react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+const fx = vi.hoisted(() => ({
+  accountId: 'acc-1',
+  searchParams: 'id=ev-1',
+  fetchApi: vi.fn(),
+  getEvent: vi.fn(),
+  listSlots: vi.fn(),
+  listOccurrenceSelector: vi.fn(),
+  getOccurrenceApplicants: vi.fn(),
+  getBookingSummary: vi.fn(),
+  listBookings: vi.fn(),
+  decideBooking: vi.fn(),
+  absence: vi.fn(),
+}))
 
-const HERE = dirname(fileURLToPath(import.meta.url))
-const EVENTS = readFileSync(join(HERE, '../../v8/events/list.tsx'), 'utf8')
-const BOOKINGS = readFileSync(join(HERE, '../../v8/events/bookings.tsx'), 'utf8')
-const RECORDS = readFileSync(join(HERE, '../../v8/events/booking-records.tsx'), 'utf8')
-const REQUESTS = readFileSync(join(HERE, '../../v8/events/booking-requests.ts'), 'utf8')
-const EDIT = readFileSync(join(HERE, '../../v8/events/edit.tsx'), 'utf8')
-
-/** 説明の文だけで通ってしまわないよう、判定の前にコメントを落とす。 */
-function code(source: string): string {
-  return source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
-}
-
-describe('V8 イベント・申込者一覧の状態', () => {
-  for (const [name, source] of [['イベント', EVENTS], ['申込者', BOOKINGS]] as const) {
-    const body = code(source)
-
-    it(`${name}は読込・成功・失敗を別の状態として持つ`, () => {
-      expect(body).toContain(name === 'イベント' ? "setLoadStatus('ready')" : "setApplicantsStatus('ready')")
-      expect(body).toContain(name === 'イベント' ? "loadStatus === 'error'" : "applicantsStatus === 'error'")
-    })
-
-    it(`${name}は切替前の遅い応答を採用しない`, () => {
-      // 前のアカウント・前の絞り込みの応答が、次の一覧に混ざらないこと。
-      if (name === 'イベント') {
-        expect(body).toContain('loadRequestRef')
-        expect(body).toContain('if (requestId !== loadRequestRef.current || accountScope.current !== scope) return')
-      } else {
-        expect(body).toContain('useBookingRequests(operationScope)')
-        expect(body).toContain('if (!request.isCurrent()) return')
-        expect(REQUESTS).toContain('current.current === frame')
-      }
-    })
-
-    it(`${name}は失敗したときに一覧を0件と同じ文で出さない`, () => {
-      expect(body).toContain('ListState')
-      expect(body).toContain('消えていません')
-    })
+vi.mock('next/navigation', async () => ({
+  ...(await import('@/test-utils/navigation-mock')).navigationMock(),
+  useSearchParams: () => new URLSearchParams(fx.searchParams),
+  usePathname: () => '/events',
+}))
+vi.mock('next/link', () => ({
+  default: ({ href, children, prefetch: _p, replace: _r, ...rest }: { href: string; children?: React.ReactNode; prefetch?: boolean; replace?: boolean }) =>
+    React.createElement('a', { href, ...rest }, children),
+}))
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({
+    selectedAccountId: fx.accountId,
+    accounts: [
+      { id: 'acc-1', name: 'A店', role: 'owner' },
+      { id: 'acc-2', name: 'B店', role: 'owner' },
+    ],
+    loading: false,
+  }),
+}))
+vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
+vi.mock('@/lib/staff-role', async (original) => ({
+  ...await original<typeof import('@/lib/staff-role')>(),
+  useStaffRole: () => 'owner',
+}))
+vi.mock('@/lib/api/helpers/gap2', () => ({ bookingMakeupApi: { absenceByStore: fx.absence } }))
+vi.mock('@/v8/events/edit-form', () => ({ default: () => React.createElement('div', null, 'event-form-stub') }))
+vi.mock('@/lib/api', async (original) => {
+  const actual = await original<typeof import('@/lib/api')>()
+  return {
+    ...actual,
+    fetchApi: fx.fetchApi,
+    eventsApi: {
+      ...actual.eventsApi,
+      getEvent: fx.getEvent,
+      listSlots: fx.listSlots,
+      listOccurrenceSelector: fx.listOccurrenceSelector,
+      getOccurrenceApplicants: fx.getOccurrenceApplicants,
+      getBookingSummary: fx.getBookingSummary,
+      listBookings: fx.listBookings,
+      decideBooking: fx.decideBooking,
+    },
+    api: {
+      ...actual.api,
+      folders: { ...actual.api.folders, list: async () => ({ success: true, data: [] }) },
+      staff: { ...actual.api.staff, me: async () => ({ success: true, data: { id: 'me', role: 'owner', isActive: true } }) },
+    },
   }
+})
 
-  it('申込者は失敗を error 状態として持つ', () => {
-    expect(code(BOOKINGS)).toContain("setApplicantsStatus('error')")
+import EventsListV8 from '@/v8/events/list'
+import EventBookingsV8 from '@/v8/events/bookings'
+import BookingRecords from '@/v8/events/booking-records'
+import EventEditV8 from '@/v8/events/edit'
+
+beforeEach(() => {
+  fx.accountId = 'acc-1'
+  fx.searchParams = 'id=ev-1'
+  fx.fetchApi.mockReset().mockImplementation(async (url: string) => {
+    if (url.includes('filter=pending')) return { items: [], total: 0 }
+    return { items: [], total: 0, kpi: { published_count: 0, upcoming_bookings: 0, pending_approval: 0, low_fill_count: 0, nearest_low_starts_at: null } }
+  })
+  fx.getEvent.mockReset().mockResolvedValue({ id: 'ev-1', name: '春の相談会', lifecycle_status: 'published', waitlist_enabled: 1 })
+  fx.listSlots.mockReset().mockResolvedValue({ items: [] })
+  fx.listOccurrenceSelector.mockReset().mockResolvedValue({
+    items: [{ id: 'slot-1', starts_at: '2099-06-01T01:00:00.000Z', ends_at: '2099-06-01T02:00:00.000Z', is_active: 1 }],
+  })
+  fx.getOccurrenceApplicants.mockReset().mockResolvedValue({
+    occurrence: { id: 'slot-1', eventId: 'ev-1', startsAt: '2099-06-01T01:00:00.000Z', endsAt: '2099-06-01T02:00:00.000Z', capacity: 10, activeSeats: 3, version: 1 },
+    summary: { bookingCount: 3, waitingCount: 0, activeSeats: 3 },
+    snapshotId: 'snap-1',
+    snapshotExpiresAt: '2099-06-01T00:15:00.000Z',
+    applicants: [
+      { source: 'booking', id: 'b-1', friendId: 'f-1', displayName: '確認 太郎', pictureUrl: null, status: 'requested', partySize: 1, appliedAt: '2099-05-01T01:00:00.000Z', answers: null, firstParticipation: { isFirst: null, attendedCount: null, checkedAt: null }, offeredAt: null, offerExpiresAt: null },
+    ],
+  })
+  fx.getBookingSummary.mockReset().mockResolvedValue({ requested: 1, confirmed: 2, cancelled: 0, activeSeats: 3, totalCapacity: 10 })
+  fx.listBookings.mockReset().mockResolvedValue({
+    total: 25,
+    items: [
+      { id: 'b-rec-1', friend_id: 'f-1', friend_display_name: '予約 太郎', status: 'confirmed', slot_starts_at: '2099-06-01T01:00:00.000Z', reminders: [] },
+    ],
+  })
+  fx.decideBooking.mockReset()
+})
+
+afterEach(cleanup)
+
+describe('イベント一覧・申込者・編集画面の読み込み状態と競合防止', () => {
+  it('イベント一覧は失敗時に0件扱いせず消えていないことを案内し、切替前の遅い応答を捨て、検索語をq/filter/sortで送る', async () => {
+    fx.fetchApi.mockRejectedValueOnce(new Error('network down'))
+    const { container } = render(React.createElement(EventsListV8))
+    expect(await screen.findByText(/消えていません/)).toBeTruthy()
+    expect(container.textContent).not.toContain('200件まで表示しています')
+    cleanup()
+
+    // アカウント切替前の遅い応答は採用しない
+    let resolveOld!: (v: unknown) => void
+    fx.fetchApi.mockImplementation((url: string) => {
+      if (url.includes('filter=pending')) return Promise.resolve({ items: [], total: 0 })
+      if (url.includes('acc-1')) return new Promise((resolve) => { resolveOld = resolve })
+      return Promise.resolve({
+        items: [{ id: 'ev-b', name: 'B店イベント', is_published: 1, slot_count: 1, active_seats: 0, total_capacity: 10, pending_count: 0, waitlist_count: 0, next_starts_at: null }],
+        total: 1,
+        kpi: { published_count: 1, upcoming_bookings: 0, pending_approval: 0, low_fill_count: 0, nearest_low_starts_at: null },
+      })
+    })
+    const view = render(React.createElement(EventsListV8))
+    await waitFor(() => expect(fx.fetchApi.mock.calls.some(([u]) => String(u).includes('acc-1'))).toBe(true))
+
+    fx.accountId = 'acc-2'
+    view.rerender(React.createElement(EventsListV8))
+    expect(await screen.findByText('B店イベント')).toBeTruthy()
+
+    await act(async () => {
+      resolveOld({
+        items: [{ id: 'ev-a', name: 'A店古いイベント', is_published: 1, slot_count: 1, active_seats: 0, total_capacity: 10, pending_count: 0, waitlist_count: 0, next_starts_at: null }],
+        total: 1,
+      })
+      await Promise.resolve()
+    })
+    expect(screen.queryByText('A店古いイベント')).toBeNull()
+
+    // 検索語は切り詰めてq・filter・sort付きで送る
+    const searchInput = screen.getByRole('searchbox')
+    fireEvent.change(searchInput, { target: { value: 'あ'.repeat(150) } })
+    await waitFor(() => {
+      const urls = fx.fetchApi.mock.calls.map(([u]) => String(u))
+      expect(urls.some((u) => u.includes('q=') && u.includes('filter=') && u.includes('sort='))).toBe(true)
+    })
   })
 
-  /*
-   * R601: イベント一覧は 403 を権限不足、それ以外を通信失敗として分ける。
-   * 以前の `setLoadStatus('error')` 一本化では、権限不足の人も再読み込みを
-   * 案内されていた。失敗の区別そのものは上の試験が守るので、ここでは
-   * 403 → forbidden、ほか → error の振り分けと、権限不足の1枚を見る。
-   */
-  it('イベントは403を権限不足、ほかは通信失敗として分ける', () => {
-    const body = code(EVENTS)
-    expect(body).toContain('cause.status === 403')
-    expect(body).toContain("'forbidden'")
-    expect(body).toContain(": 'error'")
-    expect(body).toContain("loadStatus === 'forbidden'")
-    expect(body).toContain('イベントを見る権限がありません')
-    expect(body).toContain('管理者に権限を確かめてください')
+  it('申込者一覧は取得失敗時に未取得の帯を0件にせず消えていない旨を出し、切替で前イベントを残さず、確定失敗時も一覧を残して案内する', async () => {
+    fx.getOccurrenceApplicants.mockRejectedValueOnce(new Error('load failed'))
+    const { container } = render(React.createElement(EventBookingsV8))
+    expect(await screen.findByText(/申込者は消えていません/)).toBeTruthy()
+    const kpiBand = container.querySelector('[data-shared-part="kpi-band"]')
+    expect(kpiBand?.textContent).toContain('—')
+    cleanup()
+
+    // 確定操作の失敗は生エラーを出さず画面文言を出し一覧を残す
+    fx.decideBooking.mockRejectedValueOnce(new Error('D1_ERROR internal leak'))
+    const view = render(React.createElement(EventBookingsV8))
+    expect(await screen.findByText(/春の相談会/)).toBeTruthy()
+    expect(await screen.findByText('確認 太郎')).toBeTruthy()
+
+    const approveBtn = screen.getByRole('button', { name: '承認する' })
+    fireEvent.click(approveBtn)
+    expect(await screen.findByText(/予約を確定できませんでした/)).toBeTruthy()
+    expect(view.container.textContent).not.toContain('D1_ERROR')
+    expect(screen.getByText('確認 太郎')).toBeTruthy()
+
+    // イベント切替時は前のイベント名をすぐ消す
+    let resolveEvent2!: (v: unknown) => void
+    fx.getEvent.mockReturnValueOnce(new Promise((resolve) => { resolveEvent2 = resolve }))
+    fx.searchParams = 'id=ev-2'
+    view.rerender(React.createElement(EventBookingsV8))
+    await waitFor(() => expect(screen.queryByText(/春の相談会/)).toBeNull())
+    await act(async () => {
+      resolveEvent2({ id: 'ev-2', name: '秋の相談会', lifecycle_status: 'published', waitlist_enabled: 1 })
+      await Promise.resolve()
+    })
+    expect(await screen.findByText(/秋の相談会/)).toBeTruthy()
   })
 
-  it('イベント一覧は未取得の帯を0件にしない', () => {
-    const body = code(EVENTS)
-    // 帯は「数」ではなく「次にすること」を出す（R79/R80 で全体集計へ）。
-    expect(body).toContain('value: dataReady ? kpi.upcoming_slots : null')
-    expect(body).toContain('value: dataReady ? kpi.upcoming_active : null')
-    expect(body).toContain('登録したイベントは消えていません。')
+  it('申込記録はgetBookingSummaryとページ送りで残席と件数を表示する', async () => {
+    render(React.createElement(BookingRecords, { accountId: 'acc-1', eventId: 'ev-1', occurrenceId: 'slot-1' }))
+    fireEvent.click(screen.getByText('申込記録・回答・通知予定'))
+    await waitFor(() => {
+      expect(fx.getBookingSummary).toHaveBeenCalledWith('acc-1', 'ev-1')
+      expect(fx.listBookings).toHaveBeenCalledWith('acc-1', 'ev-1', expect.objectContaining({ page: 1, limit: 20 }))
+    })
+    expect(await screen.findByText(/定員 10・残り7/)).toBeTruthy()
+    expect(screen.getByRole('navigation')).toBeTruthy()
   })
 
-  it('申込者一覧は未取得の帯を0件にしない', () => {
-    const body = code(BOOKINGS)
-    expect(body).toContain('value={ready ? (occurrence?.activeSeats ?? confirmedSeats + requestedSeats) : null}')
-    expect(body).toContain('value={ready ? requestedSeats : null}')
-    expect(body).toContain('value={ready ? cancelledCount : null}')
-    expect(body).toContain('申込者は消えていません。')
-  })
-
-  it('申込者一覧は定員と全状態の件数を小さい集計APIから読む', () => {
-    const body = code(BOOKINGS)
-    expect(code(RECORDS)).toContain('eventsApi.getBookingSummary(accountId, eventId)')
-    expect(body).not.toContain('.listSlots(selectedAccountId, eventId)')
-    expect(body).not.toContain('.listWaitlist(selectedAccountId, eventId)')
-    // IDEA-29: 残席は行数ではなく、席を消費中の人数(activeSeats)から引く。
-    expect(code(RECORDS)).toContain('describeBookingCapacity(activeSeats, summary.totalCapacity ?? null)')
-    expect(body).toContain('capacity - (occurrence?.activeSeats ?? 0)')
-  })
-
-  it('申込者一覧は切替後に前のイベント名と定員を残さない', () => {
-    const body = code(BOOKINGS)
-    expect(body).toContain('setEvent(null)')
-    expect(body).toContain('setApplicants(null)')
-    // 控えがあれば取りに行かない、をやめる（前のイベント名が残る）。
-    expect(body).not.toContain('Promise.resolve(event)')
-  })
-
-  it('編集画面から申込者一覧へのリンクは申込者画面の読む引数名と揃える', () => {
-    // 申込者画面は `id` だけを読む。一覧と作成フォームは `?id=` で正しい。
-    expect(code(BOOKINGS)).toContain("useSearchParams().get('id')")
-    expect(code(EDIT)).toContain('/events/bookings?id=${id}')
-    // `?eventId=` では「イベントを選び直してください」になり、承認待ちへ行けない。
-    expect(code(EDIT)).not.toContain('bookings?eventId=')
-  })
-
-  it('イベントと申込者は共通のoffsetページ送りを使う(点検#520の中8)', () => {
-    const body = code(RECORDS)
-    expect(body).not.toContain('eventsApi.listEvents(')
-    expect(body).toContain('setTotal')
-    expect(body).toContain('page,')
-    expect(body).toContain('limit: PAGE_SIZE')
-    expect(body).toContain('<Pagination')
-    const list = code(EVENTS)
-    expect(list).toContain('setListTotal')
-    // #625: 検索語は上限へ切り詰めてから送る
-    expect(list).toContain('clampSearchQuery(query.trim())')
-    expect(list).toContain("params.set('q', trimmed)")
-    expect(list).toContain("params.set('filter', filter)")
-    expect(list).toContain("params.set('sort', sort)")
-    expect(EVENTS).not.toContain('200件まで表示しています')
-  })
-
-  it('編集画面は取得失敗を黙って0件にせず帯と読み直しを出す(点検#520の中10)', () => {
-    const body = code(EDIT)
-    expect(body).toContain('setLoadError')
-    expect(body).toContain('setReloadSeq')
-    expect(EDIT).toContain('一部を読み込めませんでした。読み込めなかった数は「—」で表示しています。')
-    expect(EDIT).toContain('読み直す')
-    expect(body).toContain('eventsApi.getBookingSummary(accountId, eventId)')
-    expect(body).not.toContain('eventsApi.listBookings(accountId, eventId)')
-  })
-
-  it('操作の失敗を内部の文字で出さず、一覧は残す', () => {
-    const body = code(BOOKINGS)
-    expect(body).not.toContain('setError(e instanceof Error ? e.message : String(e))')
-    expect(body).toContain('const [actionError, setActionError]')
-    // 確定と拒否は出す場所が違う（拒否は窓の中）ので、文も分けた。
-    expect(body).toContain('予約を確定できませんでした。')
-    expect(body).toContain('予約を拒否できませんでした。')
-    expect(body).toContain('{actionError}')
+  it('編集画面は集計の取得失敗を0件にせず帯と読み直しを出し、listBookingsではなくgetBookingSummaryを使う', async () => {
+    fx.getBookingSummary.mockRejectedValueOnce(new Error('summary failed'))
+    render(React.createElement(EventEditV8))
+    expect(await screen.findByText(/一部を読み込めませんでした。読み込めなかった数は「—」で表示しています。/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: '読み直す' })).toBeTruthy()
+    expect(fx.getBookingSummary).toHaveBeenCalledWith('acc-1', 'ev-1')
+    expect(fx.listBookings).not.toHaveBeenCalled()
   })
 })

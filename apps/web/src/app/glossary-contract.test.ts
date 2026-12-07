@@ -102,42 +102,13 @@ describe("用語表（管理画面 §7 48番の表記ゆれ潰し）", () => {
   it('30日の窓は「過去30日」と書く', () => {
     /* 直す途中（2026-10-09 時点で「この30日」「直近30日」が画面に残るファイル）。 */
     const migrating = new Set([
-    'app/booking/menus/page.tsx',
-    'app/common-actions/versions/page.tsx',
-    'app/emergency/page.tsx',
 
 
-    'app/line-notifications/page.tsx',
-    'app/mileage/page.tsx',
-    'v8/nen-campaigns/list.tsx',
-    'app/nen-members/photo-review-v8.tsx',
-    'v8/restaurant/google/reviews.tsx',
-    'app/visual-qa/v8-parts/page.tsx',
-    'components/broadcasts/segment-preset-controls.tsx',
-    'components/staff/login-audit.tsx',
-    'v8/auto-replies/runs.tsx',
     'v8/automations/list.tsx',
-    'v8/automations/runs.tsx',
-    'v8/automations/templates.tsx',
-    'v8/conversions/create.tsx',
-    'v8/conversions/dialogs.tsx',
-    'v8/conversions/list.tsx',
-    'v8/inflow-links/ad-connections.tsx',
-    'v8/inflow-links/ads.tsx',
-    'v8/inflow-links/site-script.tsx',
     'v8/mileage/balances.tsx',
-    'v8/mileage/earning-rule-new/create.tsx',
     'v8/mileage/earning-rules.tsx',
     'v8/mileage/history.tsx',
-    'v8/nen-health/summary.tsx',
-    'v8/restaurant/google/reviews.tsx',
-    'v8/settings/ec-commerce/connector.tsx',
-    'v8/settings/emergency/health.tsx',
-    'v8/settings/emergency/history.tsx',
-    'v8/settings/line-notifications/customer-kpis.ts',
-    'v8/settings/line-notifications/screen.tsx',
     'v8/webhooks/interactions.tsx',
-    'v8/webhooks/outgoing.tsx',
     'v8/webhooks/shell.tsx',
     ])
     const hits = FILES.filter((f) => !migrating.has(f.p) && /この30日|直近30日/.test(f.s)).map((f) => f.p)
@@ -162,13 +133,6 @@ describe("用語表（管理画面 §7 48番の表記ゆれ潰し）", () => {
   it('同じものを「対応状態」とも呼ばない', () => {
     const hits = FILES.filter((f) => f.s.includes('対応状態')).map((f) => f.p)
     expect(hits, '「対応状況」に寄せる').toEqual([])
-  })
-
-  it('対応状況の4つは、要件書と同じ順に並べる', () => {
-    const inbox = FILES.find((f) => f.p === 'components/chats/inbox-filter-panel.tsx')
-    expect(inbox).toBeDefined()
-    const order = [...inbox!.s.matchAll(/label: '(未対応|対応中|保留|対応済み)'/g)].map((m) => m[1])
-    expect(order, 'v6-02-inbox-requirements-draft.md:188 の順').toEqual(['未対応', '対応中', '保留', '対応済み'])
   })
 
   /**

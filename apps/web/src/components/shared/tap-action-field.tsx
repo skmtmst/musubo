@@ -22,7 +22,7 @@ export type { TapActionSourceItem, TapActionSources } from './tap-action-source-
  * 作ってあるものを選ぶ窓は共通の選ぶ窓（EntityPicker・Pen dJZ7Q）。下の `TapTargetPicker` で呼ぶ。
  */
 import { useId, useMemo, useState, type ReactNode } from 'react'
-import { CalendarCheck, ClipboardList, ExternalLink, History, Info, MessageSquare, Stamp, type LucideIcon } from 'lucide-react'
+import { CalendarCheck, ClipboardList, ExternalLink, History, Info, MessageSquare, Stamp, TicketPercent, type LucideIcon } from 'lucide-react'
 import { TAP_ACTION_DEFS, TAP_ACTION_KINDS, tapActionDef, type TapActionKind, type TapActionValue } from '@/lib/tap-actions'
 import TapExtrasField from './tap-extras-field'
 import { EntityPickerSummary, EntityPickerDialog, type EntityPickerItem } from './entity-picker'
@@ -40,6 +40,7 @@ export const TAP_ACTION_ICONS: Record<TapActionKind, LucideIcon> = {
   form: ClipboardList,
   booking_history: History,
   visit_stamp: Stamp,
+  coupon: TicketPercent,
 }
 
 /** 画面が足す種類（リッチメニューの「テンプレートを送る」・カルーセルの「動きを実行する」など）。 */
@@ -63,6 +64,8 @@ export interface TapActionFieldProps {
   kinds?: readonly TapActionKind[]
   /** 6つの後ろに足す種類。中身は renderBody で描く。 */
   extraKinds?: readonly TapActionExtraKind[]
+  /** 専用画面で種類の並びを指定する。候補にない種類は飛ばす。 */
+  kindOrder?: readonly string[]
   /**
    * 中身を画面が描く（足した種類の中身・リッチメニューの計測リンクなど）。undefined を返した種類は部品の既定の中身。
    * LIFF の案内が出る場合は案内が先。
@@ -95,23 +98,29 @@ export interface TapActionFieldProps {
   extrasError?: string | null
 }
 
-function kindOptionsOf(kinds: readonly TapActionKind[], extras: readonly TapActionExtraKind[], current: string) {
+function kindOptionsOf(kinds: readonly TapActionKind[], extras: readonly TapActionExtraKind[], current: string, order?: readonly string[]) {
   const base = TAP_ACTION_DEFS.filter((def) => kinds.includes(def.kind) || def.kind === current).map((def) => ({
     value: def.kind as string,
     label: def.label,
     description: def.description,
     icon: TAP_ACTION_ICONS[def.kind],
   }))
-  return [...base, ...extras.map((extra) => ({ value: extra.value, label: extra.label, description: extra.description, icon: extra.icon }))]
+  const options = [...base, ...extras.map((extra) => ({ value: extra.value, label: extra.label, description: extra.description, icon: extra.icon }))]
+  if (!order) return options
+  const rank = (value: string) => {
+    const index = order.indexOf(value)
+    return index === -1 ? order.length : index
+  }
+  return options.sort((a, b) => rank(a.value) - rank(b.value))
 }
 
 export default function TapActionField({
   id, invalid, 'aria-describedby': saveDescription,
-  name, value, onChange, kinds = TAP_ACTION_KINDS, extraKinds = [], renderBody,
+  name, value, onChange, kinds = TAP_ACTION_KINDS, extraKinds = [], kindOrder, renderBody,
   scope = 'shop', hasLiff, liffSettingsHref = '/accounts', readOnly = false, sources,
   layout = 'row', labelControl, kindPresentation = 'select', textMax, kindLabel, allowExtras = false, accountId, extrasUnavailable, extrasError, uriPlaceholder = 'https://example.com',
 }: TapActionFieldProps) {
-  const options = useMemo(() => kindOptionsOf(kinds, extraKinds, value.kind), [kinds, extraKinds, value.kind])
+  const options = useMemo(() => kindOptionsOf(kinds, extraKinds, value.kind, kindOrder), [kinds, extraKinds, value.kind, kindOrder])
   const current = options.find((option) => option.value === value.kind)
   const CurrentIcon = current?.icon
   const def = tapActionDef(value.kind)
@@ -125,7 +134,7 @@ export default function TapActionField({
       <span className={styles.readText}>{current?.label?.trim() ? current.label : '—'}</span>
     </span>
   ) : kindPresentation === 'grid' ? (
-    <fieldset className={styles.choices} data-shared-part="tap-action-choices">
+    <fieldset className={styles.choices} data-shared-part="tap-action-choices" data-wrap-choice={kindOrder ? true : undefined}>
       <legend className="sr-only">{kindLabel ?? `${name}を押したら`}</legend>
       <div className={styles.choiceGrid}>{options.map(({ value: optionValue, label, description, icon: Icon }) => (
         <label key={optionValue} className={styles.choice} title={description}>
@@ -178,6 +187,8 @@ export default function TapActionField({
       : <TextField value={value.text} placeholder={textMax ? `押した人が送る文（${textMax}文字まで）` : '押した人が送る文'} aria-label={`${name}の送る文`} aria-invalid={over || undefined} title={value.text || undefined} onChange={(event) => onChange({ text: event.target.value })} />
   } else if (def.kind === 'booking_history') {
     body = <span className={styles.fixed}>中身は要りません。押した人の予約の一覧（変更・取り消し）が開きます</span>
+  } else if (def.kind === 'coupon') {
+    body = <span className={styles.fixed}>中身は要りません。押した人が受け取ったクーポンの一覧が開きます</span>
   } else {
     const target = def.target!
     const items = sources?.[def.kind as 'form' | 'booking' | 'visit_stamp']
@@ -192,7 +203,7 @@ export default function TapActionField({
           label={`${name}の${target.noun}`} noun={target.noun} icon={Icon}
           name={value.refId ? picked?.name ?? `保存してある${target.noun}` : undefined}
           meta={picked?.note} placeholder={emptyText}
-          id={id} invalid={invalid} describedBy={saveDescription} ariaLabel={`${name}の${target.noun}を${value.refId ? '変える' : '選ぶ'}`} onOpen={() => setPicking(true)} />}
+          id={id} invalid={invalid} describedBy={saveDescription} ariaLabel={`${name}の${target.noun}を${value.refId ? '変更する' : '選択する'}`} onOpen={() => setPicking(true)} />}
         {picking ? (
           <TapTargetPicker
             tapKind={def.kind}

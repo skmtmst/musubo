@@ -5,8 +5,6 @@ import { useFeatureAccess } from '@/lib/use-feature-access';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { ChevronDown, CircleAlert, Copy, GitCompare, List, Pencil, RotateCcw, Send, Upload } from 'lucide-react';
-import Link from '@/components/shared/list-navigation'
-
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation';
 import { validateFlexContent } from '@line-crm/shared';
 import { api, ApiError } from '@/lib/api';
@@ -40,7 +38,7 @@ import Notice from '@/components/shared/notice'
 import { ListEmptyMessage } from '@/components/shared/list-state'
 
 /*
- * ★V8 テンプレートの詳細（一から書いた画面・2026-10-07）。
+ * ★V8 テンプレートの詳細。
  * Pencil：詳細（未公開の変更あり）、削除できない窓 、公開の確かめ 、
  * 使っていないときの削除の確認 。
  *
@@ -78,6 +76,8 @@ export default function TemplateDetailV8() {
   const [error, setError] = useState('')
   const [missing, setMissing] = useState(false)
   const [folderName, setFolderName] = useState<string | null>(null)
+  const [folderStatus, setFolderStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [folderAttempt, setFolderAttempt] = useState(0)
   const [monthlySends, setMonthlySends] = useState<number | null | undefined>(undefined)
 
   const [showAllUsages, setShowAllUsages] = useState(false)
@@ -109,7 +109,7 @@ export default function TemplateDetailV8() {
   const [duplicateError, setDuplicateError] = useState('')
   const usageRef = useRef<HTMLDivElement>(null)
 
-  /* N-144：編集・公開・削除の口は owner/admin だけ。閲覧のみには押せない操作を置かない（隠す）。 */
+  /* 編集・公開・削除の口は owner/admin だけ。閲覧のみには押せない操作を置かない（隠す）。 */
   const canMutate = useFeatureAccess('templates')
   const canMutateRef = useRef(canMutate); canMutateRef.current = canMutate
   usePageTitle(template?.name ?? null)
@@ -120,8 +120,8 @@ export default function TemplateDetailV8() {
     try {
       const res = await api.templates.versions(id)
       if (!mounted.current || renderedScope !== scope.current) return
-      if (res.success) setVersions(res.data)
-      else setVersionsError('版の履歴を読み込めませんでした。もう一度お試しください。')
+      if (res.success && Array.isArray(res.data)) setVersions(res.data)
+      else { setVersions(null); setVersionsError('版の履歴を読み込めませんでした。もう一度お試しください。') }
     } catch (saveFailure) {
       if (!mounted.current || renderedScope !== scope.current) return
       const fieldFailure = saveErrors.capture(saveFailure)
@@ -148,8 +148,7 @@ export default function TemplateDetailV8() {
       const detail = await api.templates.get(id)
       if (!current()) return
       if (detail.success && isTemplateDetailData(detail.data)) { loadedScope.current = renderedScope; setTemplate(detail.data) }
-      else if (!detail.success) setError('テンプレートを読み込めませんでした。もう一度お試しください。')
-      else setMissing(true)
+      else setError('テンプレートを読み込めませんでした。もう一度お試しください。')
     } catch (caught) {
       if (!current()) return
       const fieldFailure = saveErrors.capture(caught);
@@ -173,14 +172,18 @@ export default function TemplateDetailV8() {
 
   /* フォルダ名と今月送った数は詳細口に無いので、持っている口で拾う。 */
   useEffect(() => {
-    if (!selectedAccountId) return
+    setFolderName(null)
+    if (!selectedAccountId) { setFolderStatus('loading'); return }
     let cancelled = false
+    setFolderStatus('loading')
     api.folders.list('template', selectedAccountId).then((res) => {
-      if (cancelled || !res.success) return
+      if (cancelled) return
+      if (!res.success) { setFolderStatus('error'); return }
       setFolderName(res.data.find((folder) => folder.id === template?.folderId)?.name ?? null)
-    }).catch(() => {})
+      setFolderStatus('ready')
+    }).catch(() => { if (!cancelled) setFolderStatus('error') })
     return () => { cancelled = true }
-  }, [selectedAccountId, template?.folderId])
+  }, [selectedAccountId, template?.folderId, folderAttempt])
 
   useEffect(() => {
     if (!selectedAccountId || !template) return
@@ -355,7 +358,7 @@ export default function TemplateDetailV8() {
   const editHref = template.question
     ? `/templates/questions/new?id=${encodeURIComponent(id)}`
     : `/templates/edit?id=${encodeURIComponent(id)}${template.messageType === 'imagemap' && /"video"\s*:/.test(draftContent) ? '&kind=rich_video' : ''}`
-  const folderLabel = folderName ?? (template.folderId ? template.category : '未分類')
+  const folderLabel = !template.folderId ? '未分類' : folderStatus === 'loading' ? '読み込み中…' : folderStatus === 'error' ? 'フォルダを確認できません' : folderName ?? template.category
   const insertions = insertionNames(draftContent)
   const visibleUsages = showAllUsages ? usageRows : usageRows.slice(0, USAGE_VISIBLE)
   const compareBefore = compareTarget === 'draft' ? inUseVersion?.messageContent ?? null : (versions ?? []).find((v) => v.versionNumber === compareTarget)?.messageContent ?? null
@@ -418,14 +421,14 @@ export default function TemplateDetailV8() {
         <CardHeader size="content" title="このテンプレートについて" />
         <dl className={styles.aboutList}>
           <div className={styles.aboutRow}><dt>種類</dt><dd>{messageTypeText(template.messageType)}</dd></div>
-          <div className={styles.aboutRow}><dt>フォルダ</dt><dd>{folderLabel}</dd></div>
+          <div className={styles.aboutRow}><dt>フォルダ</dt><dd>{folderLabel}{template.folderId && folderStatus === 'error' ? <Button type="button" variant="secondary" onClick={() => setFolderAttempt(value => value + 1)}>フォルダを読み直す</Button> : null}</dd></div>
           <div className={styles.aboutRow}><dt>今月送った数</dt><dd>{monthlySends === undefined ? '読み込み中…' : monthlySends === null ? '—' : `${polishFormatNumber(monthlySends)} 通`}</dd></div>
           <div className={styles.aboutRow}><dt>差し込み</dt><dd title={insertions.join('・')}>{insertions.length > 0 ? insertions.join('・') : 'なし'}</dd></div>
         </dl>
       </Card>
       {flexError ? (
         <Notice tone="danger" heading={<> {flexError} </>} >このままでは公開できません。
-            {canMutate ? <Link href={editHref} className={styles.inlineLink}>再編集で直してください。</Link> : 'オーナー・管理者に再編集を依頼してください。'}</Notice>
+            {canMutate ? <TextLink inline href={editHref}>再編集で直してください。</TextLink> : 'オーナー・管理者に再編集を依頼してください。'}</Notice>
       ) : (
         <LinePreview title="届き方" accountName={senderName} note="受け取る人のLINEでの見え方です。{ } の差し込みは、送るときに受け取る人ごとの値に変わります。">
           {template.messageType === 'flex' ? <FlexPreviewComponent content={draftContent} /> : (

@@ -340,10 +340,11 @@ export function DeleteTagDialog({ tag, accountId, onCancel, onArchived }: { tag:
               const requestGeneration = scope.current.generation
               setSaving(true); setSaveError('')
               try {
-                await api.tags.archive(tag.id, accountId, {
+                const result = await api.tags.archive(tag.id, accountId, {
                   expectedVersion: impact.tag.version,
                   impactRevision: impact.revision,
                 }, crypto.randomUUID())
+                if (!result.success) throw new Error(result.error)
                 if (!active.current || requestGeneration !== scope.current.generation) return
                 onArchived(`「${tag.name}」を保管しました`)
               } catch (reason) {
@@ -388,9 +389,9 @@ export function DeleteTagDialog({ tag, accountId, onCancel, onArchived }: { tag:
         {impactStatus === 'ready' && impact && !impact.canDelete && (
           <Notice tone="danger" data-qa="tag-delete-blocked-warning">
             {impact.referenceCounts.affiliateOffers > 0 ? (
-              <><p className="font-bold">アフィリエイトのオファーで使用中のタグは保管できません</p><p className="mt-1">その場合は、先にオファー側の設定からこのタグを外してください。</p></>
+              <><p className="text-label font-bold">アフィリエイトのオファーで使用中のタグは保管できません</p><p className="text-label mt-1">その場合は、先にオファー側の設定からこのタグを外してください。</p></>
             ) : (
-              <><p className="font-bold">有効な参照があるタグは保管できません</p><p className="mt-1">参照中の設定を確認してから操作してください。</p></>
+              <><p className="text-label font-bold">有効な参照があるタグは保管できません</p><p className="text-label mt-1">参照中の設定を確認してから操作してください。</p></>
             )}
           </Notice>
         )}

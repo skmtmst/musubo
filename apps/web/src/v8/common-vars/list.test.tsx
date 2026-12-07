@@ -337,14 +337,17 @@ describe('V8 共通情報の一覧（src/v8）の動き', () => {
     expect(document.querySelector('a[href="/broadcasts/edit?id=b1"]')).not.toBeNull()
   })
 
-  // 2026-10-06 オーナー決定：閲覧のみには押せないボタンを置かずに隠す（帯は出す）。
+  // 閲覧のみには押せないボタンを置かずに隠す（帯は出す）。
   it('閲覧のみ（staff）では帯が出て、作成・変更は隠しコピーだけを使える', async () => {
     staffRole.value = verifiedStaffRole('staff')
     act(() => { root.render(<CommonVarsListV8 />) })
     await flush()
     expect(host.textContent).toContain(PERMISSION_LOCK_SUMMARY.feature)
     const create = [...host.querySelectorAll('button, a')].filter((b) => b.textContent?.includes('共通情報を作る'))
-    expect(create).toHaveLength(0)
+    expect(create.length).toBeGreaterThan(0)
+    expect(create.every(button => button.getAttribute('aria-disabled') === 'true')).toBe(true)
+    act(() => { (create[0] as HTMLButtonElement).click() })
+    expect(host.querySelector('a[href="/contents/vars/new"]')).toBeNull()
     act(() => { buttonByLabel('共通情報「会社名」の操作').click() })
     await flush()
     const menu = document.querySelector('[role="menu"]')!

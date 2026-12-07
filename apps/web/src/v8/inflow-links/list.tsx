@@ -1,5 +1,7 @@
 'use client'
 
+import PermissionGatedButton from '@/components/shared/permission-gated-button'
+
 import ListDateTime from '@/components/shared/list-date-time'
 
 import ListToolbar, { ListToolbarFrame, ListToolbarOptional, ListToolbarSort } from '@/components/shared/list-toolbar';
@@ -61,10 +63,10 @@ import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
 
 /*
- * ★V8-B 流入と計測の一覧（Pencil「★V8-B 画面の地図」：
+ * ★V8-B 友だち追加URLの一覧（Pencil「★V8-B 画面の地図」：
  * 一覧 、1152 、閲覧のみ 、QR コードの小窓 ）。
  *
- * 型（ListPage）に、数の帯・左のフォルダの列（上に「流入リンクを作る」）・
+ * 型（ListPage）に、数の帯・左のフォルダの列（上に「友だち追加URLを作る」）・
  * 案内の帯・道具の段・表を置く。行は「コピー」「…」「編集」。
  * データの口と判断は今の一覧（app/inflow-links/page.tsx の InflowLinksPageInner）と同じ。
  * 動きの一覧は同じ場所の BEHAVIOR.md。
@@ -99,7 +101,7 @@ export default function InflowListV8({
   onRouteCountChange?: (count: number | null) => void
 }) {
   const saveErrors = useSaveFormErrors()
-  usePageTitle('流入と計測')
+  usePageTitle('友だち追加URL')
   usePageCrumbs([{ label: 'ホーム', href: '/' }])
   const router = useRouter()
   const { selectedAccountId } = useAccount()
@@ -175,7 +177,7 @@ export default function InflowListV8({
     try {
       // ref-summary は lineAccountId でそのアカウントに実流入があった ref だけに絞れる。
       const summaryQuery = accountAtRequest ? `?lineAccountId=${accountAtRequest}` : ''
-      // N-011: 経路一覧も選んでいるアカウントで絞る。
+      // 経路一覧も選択中のアカウントで絞る。
       const routeQuery = accountAtRequest ? `?account_id=${encodeURIComponent(accountAtRequest)}` : ''
       const [r, genreRes, sum, tl] = await Promise.all([
         fetchApi<{ success: boolean; data: EntryRoute[] }>(`/api/entry-routes${routeQuery}`),
@@ -300,7 +302,7 @@ export default function InflowListV8({
      */
     const isCurrent = () => !cancelled && accountAtRequest === latestAccountRef.current
     const loadAuxiliary = async () => {
-      // プールは multi_store_hierarchy が有効と分かるときだけ呼ぶ（403 を出さない、#703）。
+      // プールは multi_store_hierarchy が有効と確認できたときだけ呼ぶ（403 を防ぐため）。
       const poolsDisabled = { success: false as const, error: 'feature_disabled' }
       const fetchPools = () => api.pools.list({ suppressFeatureDisabledEvent: true })
       const poolsPromise: Promise<ApiResponse<TrafficPool[]>> = visibility.features != null
@@ -455,7 +457,7 @@ export default function InflowListV8({
       : adConnected.names.slice(0, 2).join('・') + (adConnected.names.length > 2 ? 'など' : '')
   const loadFailure = loadError ? loadFailureCopy(loadError, '流入経路') : null
 
-  // #980: 入口へ「この一覧に見えている経路の数」を渡す（読み込み前・失敗は null）。
+  // 入口へ「この一覧に見えている経路の数」を渡す（読み込み前・失敗は null）。
   useEffect(() => {
     onRouteCountChange?.(routeCountAvailable ? accountRows.length : null)
   }, [onRouteCountChange, routeCountAvailable, accountRows.length])
@@ -475,7 +477,7 @@ export default function InflowListV8({
       items.push({ id: 'qr', label: 'QRコードを見る', onSelect: () => { setOpenMenuRefCode(null); setQrRoute(qrFor(row)) } })
       items.push({ id: 'copy', label: 'URLをコピー', content: <CopyTextButton role="menuitem" value={referralUrl(row.refCode)} aria-label={`${row.name}のURLをコピー`} />, onSelect: () => {} })
     }
-    // 閲覧のみには押せない項目を置かない（2026-10-06 オーナー決定）。見る項目（QR・コピー）だけ残す。
+    // 閲覧のみ権限には押せない項目を置かず、参照系（QR・コピー）だけ残す。
     if (row.entryRouteId && !readonly) {
       const target = routes.find((entry) => entry.id === row.entryRouteId) ?? null
       if (target) {
@@ -536,10 +538,7 @@ export default function InflowListV8({
       ]}
     /></SaveErrorField>
   )
-  // 閲覧のみには押せない作るボタンを置かない（2026-10-06 オーナー決定）。
-  const createButton = readonly
-    ? null
-    : <Button variant="primary" href="/inflow-links/new"><Plus size={16} aria-hidden="true" />流入リンクを作る</Button>
+  const createButton = <PermissionGatedButton allowed={!readonly} variant="primary" href="/inflow-links/new"><Plus size={16} aria-hidden="true" />URLを作る</PermissionGatedButton>
 
   /* ===== 道具の段 ===== */
   const filterChips = (
@@ -620,21 +619,21 @@ export default function InflowListV8({
     listBody = (
       <ListState
         kind="error"
-        /* ：分からない失敗のときだけ「流入リンクを読み込めませんでした」と言う（権限・混雑は言い分けたまま）。 */
-        title={loadFailure && loadFailure.title !== '表示できませんでした' ? loadFailure.title : '流入リンクを読み込めませんでした'}
+        /* ：分からない失敗のときだけ「友だち追加URLを読み込めませんでした」と言う（権限・混雑は言い分けたまま）。 */
+        title={loadFailure && loadFailure.title !== '表示できませんでした' ? loadFailure.title : '友だち追加URLを読み込めませんでした'}
         description={loadFailure?.description}
         error={loadError ?? undefined}
         onRetry={loadFailure === null || loadFailure.retryable ? () => void load() : undefined}
       />
     )
   } else if (sortedRows.length === 0) {
-    // 絞り込み・検索で0件のときは「まだ無い」と言わない（R173）。修正案 D-2：空の一覧。
+    // 絞り込み・検索で0件のときは、データ自体が未登録だと誤解させない文言にする。
     listBody = (
       <EmptyList
         icon={<Link2 aria-hidden="true" />}
-        title={selectedGenre && accountRows.length === 0 ? `「${selectedGenreLabel}」にはまだ流入リンクがありません` : 'まだ流入リンクがありません'}
+        title={selectedGenre && accountRows.length === 0 ? `「${selectedGenreLabel}」にはまだ友だち追加URLがありません` : 'まだ友だち追加URLがありません'}
         description="QR コードや URL ごとに、どこから友だちになったかを数えます。"
-        create={{ label: '最初の流入リンクを作る', href: '/inflow-links/new' }}
+        create={{ label: '最初のURLを作る', href: '/inflow-links/new' }}
         canCreate={!readonly}
         filtered={accountRows.length > 0 && (normalizedSearch !== '' || filter !== 'all' || selectedGenre !== '')}
         onClearFilters={() => { setSearch(''); setFilter('all'); setSelectedGenre(''); setPage(1) }}
@@ -832,7 +831,7 @@ export default function InflowListV8({
             : '行の「…」から QRコードを表示・URLをコピー・リンクを編集・止める。左のチェックで、まとめて操作できます。'}
       boardId="xbHxg"
       headingSize="regular"
-      title="流入と計測"
+      title="友だち追加URL"
 
       actions={<div className={styles.headActions}>
         <Button href="/inflow-links?tab=connections"><Megaphone size={16} aria-hidden="true" />広告とのつなぎ</Button>
@@ -859,7 +858,7 @@ export default function InflowListV8({
             presentation="band"
             title="友だち追加"
             icon={<Users size={16} aria-hidden="true" />}
-            help="集計は累計です（月ごとの内訳は出せません）。経路が分かる人は、流入リンクから友だちになった人です。"
+            help="集計は累計です（月ごとの内訳は出せません）。経路が分かる人は、友だち追加URLから友だちになった人です。"
             value={summaryAvailable && summary ? summary.totalFriends : null}
             unit={summaryAvailable && summary ? '人' : ''}
             loading={loading}
@@ -921,7 +920,7 @@ export default function InflowListV8({
           }}
         >
           <OperationTargetSummary accounts={[{ id: stopTarget?.routeAccountId ?? '', label: '経路の所属LINEアカウント' }]} externalTarget={{ label: '対象件数', name: stopTarget ? '1件' : null }} />
-          <p>受付先のすべてのアカウントは確認できません。リンクの設定や利用時の指定によって変わります。</p>
+          <p className="text-body">受付先のすべてのアカウントは確認できません。リンクの設定や利用時の指定によって変わります。</p>
         </ConfirmDialog>
         <ConfirmDialog
           open={deleteTarget !== null}
@@ -944,7 +943,7 @@ export default function InflowListV8({
           }}
         >
           <OperationTargetSummary accounts={[{ id: deleteTarget?.routeAccountId ?? '', label: '経路の所属LINEアカウント' }]} externalTarget={{ label: '対象件数', name: deleteTarget ? '1件' : null }} />
-          <p>受付先のすべてのアカウントは確認できません。リンクの設定や利用時の指定によって変わります。</p>
+          <p className="text-body">受付先のすべてのアカウントは確認できません。リンクの設定や利用時の指定によって変わります。</p>
           <Field required label={`完全削除するには「${deleteTarget?.name ?? ''}」と入力`}>
             <TextField required value={deleteName} onChange={event => setDeleteName(event.target.value)} autoComplete="off" />
           </Field>

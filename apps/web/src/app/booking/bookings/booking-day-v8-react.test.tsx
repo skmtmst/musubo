@@ -44,7 +44,7 @@ test('来店したを押すと人の予約に印が付き、取消で戻して�
   expect(fixture.post).toHaveBeenCalledWith('account-a', row.id, { kind: 'visited' })
   expect(fixture.changed).toHaveBeenCalledTimes(1)
   expect(fixture.getToday).toHaveBeenCalledWith('account-a', { date: '2026-10-04', mode: 'staff' })
-  expect(fixture.toast).toHaveBeenCalledWith('来店しました', expect.objectContaining({ actionLabel: '元に戻す' }))
+  expect(fixture.toast).toHaveBeenCalledWith('来店しました')
   fireEvent.click(screen.getByRole('button', { name: '取り消す' }))
   await waitFor(() => expect(screen.queryByRole('button', { name: '取り消す' })).toBeNull())
   expect(fixture.unmark).toHaveBeenCalledWith('account-a', row.id)
@@ -72,15 +72,6 @@ test('遅刻の分数を選べて、印を取り消せる', async () => {
   expect(fixture.unmark).toHaveBeenCalledWith('account-a', row.id)
 })
 
-test('成功通知の元に戻すも人の印を取り消す', async () => {
-  await mount()
-  fireEvent.click(screen.getByRole('button', { name: '来店した' }))
-  await waitFor(() => expect(fixture.toast).toHaveBeenCalled())
-  const options = fixture.toast.mock.calls[0][1]
-  await act(async () => options.onAction())
-  expect(fixture.unmark).toHaveBeenCalledWith('account-a', row.id)
-})
-
 test('送信中の連打は1回だけ、失敗は印を変えず再試行できる', async () => {
   let reject!: (reason: unknown) => void
   fixture.post.mockImplementation(() => new Promise((_resolve, rejectRequest) => { reject = rejectRequest }))
@@ -91,7 +82,7 @@ test('送信中の連打は1回だけ、失敗は印を変えず再試行でき�
   await act(async () => reject(new Error('failed')))
   expect(fixture.mark).toBeNull()
   expect(fixture.changed).not.toHaveBeenCalled()
-  expect(fixture.toast).toHaveBeenCalledWith(expect.stringContaining('変更できません'), expect.objectContaining({ tone: 'error' }))
+  expect(fixture.toast).toHaveBeenCalledWith(expect.stringContaining('確認できません'), expect.objectContaining({ tone: 'error' }))
   expect((screen.getByRole('button', { name: '来店した' }) as HTMLButtonElement).disabled).toBe(false)
 })
 

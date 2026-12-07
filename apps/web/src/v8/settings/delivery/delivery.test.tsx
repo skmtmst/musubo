@@ -11,7 +11,7 @@ import { forgetSessionSnapshot, rememberSessionSnapshot } from '@/lib/session-sn
 import DeliverySettingsPage, { SERVICES, type DeliveryService } from './delivery'
 
 /**
- * 設定 › デリバリー連携（`dF4Ov` ／ `OIY4Z` ／ `kJLks` ／ `X5d8UF`、2026-10-12 利用者承認）の退行試験。
+ * 設定 › デリバリー連携（`dF4Ov` ／ `OIY4Z` ／ `kJLks` ／ `X5d8UF`）の画面動作試験。
  *
  * Uber Eats は受け口がつながったので押せる。出前館・ロケットナウは返事待ちで押せないまま。
  * 接続後の段（`OIY4Z`）と2つの窓（`kJLks` ／ `X5d8UF`）は各社の返事が来てから動く経路なので、
@@ -34,6 +34,7 @@ const fixture = vi.hoisted(() => ({
   selectStore: vi.fn(),
 }))
 
+vi.mock('@/components/layout/settings-inner-nav', () => ({ default: ({ inline }: { inline?: boolean }) => <div data-testid="settings-inner-nav" data-inline={inline ? 'true' : 'false'} /> }))
 vi.mock('@/lib/staff-role', () => ({
   useStaffRole: () => fixture.role.value,
   canManageRole: (role: string | null) => role === 'owner' || role === 'admin',
@@ -137,7 +138,18 @@ afterEach(() => {
   vi.resetAllMocks()
 })
 
+function expectInlineSettingsNav() {
+  const nav = screen.getByTestId('settings-inner-nav')
+  expect(nav.dataset.inline).toBe('true')
+  expect(nav.closest('[data-template-region="navigation"]')).not.toBeNull()
+}
+
 describe('設定 › デリバリー連携', () => {
+  it('設定の中のメニューを白い板の中（題の下の左）に置く', () => {
+    render(<DeliverySettingsPage />)
+    expectInlineSettingsNav()
+  })
+
   it('DL-1：3社が承認どおりの順で出て、Uber Eats だけ押せる', () => {
     render(<DeliverySettingsPage />)
 

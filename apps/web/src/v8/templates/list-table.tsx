@@ -1,6 +1,5 @@
 'use client'
 
-import type { InsertTokenNames } from '@/components/shared/insert-tokens'
 import type { AccountWithStats } from '@/contexts/account-context'
 import type { TemplatesListView } from '@/v8/templates/words'
 import { isRichVideoTemplate } from './list-model'
@@ -13,6 +12,7 @@ import Button from '@/components/shared/button'
 import Checkbox,{ UnavailableSelection } from '@/components/shared/checkbox'
 import ContextMenu,{ type ContextMenuItem } from '@/components/shared/context-menu'
 import EmptyList from '@/components/shared/empty-list'
+import type { InsertTokenNames } from '@/components/shared/insert-tokens'
 import IconLabel from '@/components/shared/icon-label'
 import { emptyValue } from '@/components/shared/empty-value'
 import { type FolderDotFolder } from '@/components/shared/folder-dot'
@@ -28,14 +28,11 @@ import TruncatedText from '@/components/shared/truncated-text'
 import { formatListTimestamp,formatNumber } from '@/lib/format'
 import { FileText,Folder as FolderIcon,GalleryHorizontal,HelpCircle,Image as ImageIcon,LayoutTemplate,Trash2,Video } from 'lucide-react'
 import type { Dispatch,SetStateAction } from 'react'
-import LineBubbleThumb from './line-bubble-thumb'
-import { bubbleThumbOf } from './line-bubble-thumb-model'
-import { Template,excerptOf,latestContentOf,publishStateOf,sendCountText } from './list-model'
+import { Template,excerptOf,publishStateOf,sendCountText } from './list-model'
 import styles from './list.module.css'
 import { messageTypeText,type TemplatesFailure } from './words'
 
 type RenderTemplateListContext = {
-  tokenNames?: InsertTokenNames
   accountLoading: boolean
   accounts: AccountWithStats[]
   activeId: string | null
@@ -50,6 +47,7 @@ type RenderTemplateListContext = {
   contextMenuItems: ContextMenuItem[]
   contextTemplate: Template | null
   detailHref: (t: Template) => string
+  editHref: (t: Template) => string
   duplicateFeedback: { highlightedId: string | null; clear(): void; mark(sourceId: string, copyId: string): void; order<T extends { id: string; }>(rows: readonly T[], allRows?: readonly T[]): readonly T[]; }
   failure: TemplatesFailure | null
   filterActive: boolean
@@ -74,6 +72,7 @@ type RenderTemplateListContext = {
   setSelectedIds: Dispatch<SetStateAction<Set<string>>>
   shownItems: Template[]
   templates: Template[]
+  tokenNames: InsertTokenNames
   toggleAllOnPage: () => void
   toggleOne: (id: string) => void
   usedSelectedCount: number
@@ -82,9 +81,9 @@ type RenderTemplateListContext = {
 
 /** 種類の小さな印（色なし）。1行の色の点はフォルダだけにする。 */
 const KIND_ICONS = { image: ImageIcon, flex: LayoutTemplate, carousel: GalleryHorizontal, question: HelpCircle, video: Video } as const
-const kindIcon = (kind: string) => KIND_ICONS[kind as keyof typeof KIND_ICONS] ?? FileText
+const kindIcon = (kind: string) => Object.prototype.hasOwnProperty.call(KIND_ICONS, kind) ? KIND_ICONS[kind as keyof typeof KIND_ICONS] : FileText
 
-export function renderTemplateList({ tokenNames, accountLoading, accounts, activeId, allOnPageSelected, bulkDeleting, canMutateTemplates, createHref, createLabel, lockedReason, clearFilters, clearSelection, contextMenuItems, contextTemplate, detailHref, duplicateFeedback, failure, filterActive, filteredTemplates, folderDotOf, load, moving, narrow, openMenuId, openMove, removableSelected, rowMenuItems, sectionWord, selectedAccountId, selectedCount, selectedIds, setActiveId, setBulkDeleteError, setContextId, setOpenMenuId, setPendingBulkDelete, setSelectedIds, shownItems, templates, toggleAllOnPage, toggleOne, usedSelectedCount, view }: RenderTemplateListContext) {
+export function renderTemplateList({ accountLoading, accounts, activeId, allOnPageSelected, bulkDeleting, canMutateTemplates, createHref, createLabel, lockedReason, clearFilters, clearSelection, contextMenuItems, contextTemplate, detailHref, editHref, duplicateFeedback, failure, filterActive, filteredTemplates, folderDotOf, load, moving, narrow, openMenuId, openMove, removableSelected, rowMenuItems, sectionWord, selectedAccountId, selectedCount, selectedIds, setActiveId, setBulkDeleteError, setContextId, setOpenMenuId, setPendingBulkDelete, setSelectedIds, shownItems, templates, tokenNames, toggleAllOnPage, toggleOne, usedSelectedCount, view }: RenderTemplateListContext) {
   return (accountLoading || view === 'loading' ? (
     <div className={styles.skeletonRows} aria-label="読み込み中" data-design-node="susGP">
       {[0, 1, 2, 3].map((i) => (
@@ -130,10 +129,10 @@ export function renderTemplateList({ tokenNames, accountLoading, accounts, activ
             <colgroup>
               <col className={styles.colSelect} />
               <col />
-              {narrow ? <col className={styles.colKind} /> : <col className={styles.colPreview} />}
+              {narrow && <col className={styles.colKind} />}
               <col className={styles.colPublish} />
-              {!narrow && <col className={styles.colUsage} />}
-              {!narrow && <col className={styles.colMonthly} />}
+              {!narrow && <col className={styles.colCountFit} />}
+              {!narrow && <col className={styles.colCountFit} />}
               {!narrow && <col className={styles.colUpdated} />}
               <col className={styles.colMenu} />
             </colgroup>
@@ -149,8 +148,7 @@ export function renderTemplateList({ tokenNames, accountLoading, accounts, activ
                     /></SaveErrorField>) : <UnavailableSelection label="このページのテンプレートをすべて選択" />}
                 </Th>
                 <Th className={styles.headCell}>テンプレート</Th>
-                {/* 広い幅では種類の列の場所に見え方を出す（列を1本増やすと名前が数文字まで縮むため）。種類は吹き出しの印・title・読み上げで伝える。 */}
-                <Th className={styles.headCell}>{narrow ? '種類' : 'LINEでの見え方'}</Th>
+                {narrow && <Th className={styles.headCell}>種類</Th>}
                 <Th className={styles.headCell}>公開</Th>
                 {!narrow && <Th className={styles.headCell}>使っている所</Th>}
                 {!narrow && <Th className={styles.headCell}>今月送った数</Th>}
@@ -162,9 +160,11 @@ export function renderTemplateList({ tokenNames, accountLoading, accounts, activ
               {duplicateFeedback.order(shownItems, templates).map((t, saveFieldIndex) => {
                 const publish = publishStateOf(t)
                 const kindLabel = t.question ? 'question' : t.messageType
-                const kindText = isRichVideoTemplate(t) ? 'リッチビデオ' : messageTypeText(kindLabel)
+                const resolvedKindText = messageTypeText(kindLabel)
+                const kindText = isRichVideoTemplate(t) ? 'リッチビデオ' : typeof resolvedKindText === 'string' ? resolvedKindText : 'その他'
                 const folder = folderDotOf(t)
-                const excerpt = excerptOf(t)
+                const excerpt = excerptOf(t, tokenNames)
+                const wideTitle = `${t.name}（種類：${kindText}）`
                 return (
                   <Tr
                     interactive
@@ -184,25 +184,33 @@ export function renderTemplateList({ tokenNames, accountLoading, accounts, activ
                           aria-label={`「${t.name}」を選択`}
                         /></SaveErrorField>) : <UnavailableSelection label={`「${t.name}」を選択`} />}
                     </Td>
-                    <NameCell weight={narrow ? undefined : 1} name={
+                    <NameCell
+                      name={
                         <div className={styles.dotLine}>
                           <>
-                            <RowNameLink href={detailHref(t)} title={t.name} className={styles.cellTitle} onClick={(event) => event.stopPropagation()}>
-                              <TruncatedText value={String(t.name ?? '')} />
+                            <RowNameLink
+                              href={canMutateTemplates ? editHref(t) : detailHref(t)}
+                              title={narrow ? t.name : wideTitle}
+                              aria-description={narrow ? undefined : `種類：${kindText}`}
+                              className={styles.cellTitle}
+                              onClick={(event) => event.stopPropagation()}
+                            >
+                              <TruncatedText
+                                value={String(t.name ?? '')}
+                                fullText={narrow ? undefined : wideTitle}
+                                aria-label={String(t.name ?? '')}
+                              />
                             </RowNameLink>
                           </>
                         </div>
-                      } folder={folder}
+                      }
+                      description={excerpt || undefined}
+                      folder={folder}
                       annotation={String(t.name ?? '').startsWith('【見本】') ? <StatusBadge tone="neutral" dot>見本</StatusBadge> : undefined}
                     />
-                    {narrow ? (
+                    {narrow && (
                       <Td>
                         <IconLabel icon={kindIcon(isRichVideoTemplate(t) ? 'video' : kindLabel)} aria-label={`種類：${kindText}`}>{kindText}</IconLabel>
-                      </Td>
-                    ) : (
-                      <Td weight={1} className={styles.previewCell} title={`種類：${kindText}`}>
-                        <span className="sr-only">{`種類：${kindText}`}</span>
-                        <LineBubbleThumb tokenNames={tokenNames} thumb={bubbleThumbOf({ messageType: t.messageType, content: latestContentOf(t), question: t.question })} />
                       </Td>
                     )}
                     <Td>

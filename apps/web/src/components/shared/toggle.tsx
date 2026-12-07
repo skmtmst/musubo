@@ -29,7 +29,7 @@ export default function Toggle({
   id?: string
   invalid?: boolean
   checked: boolean
-  size?: 'large' | 'restaurant'
+  size?: 'large' | 'restaurant' | 'toolbar'
   /** 消せない項目。オンのまま押せない。 */
   locked?: boolean
   /** 一時的に押せない（保存中など）。見た目のオン・オフはそのまま。 */
@@ -72,16 +72,64 @@ export default function Toggle({
   </>)
 }
 
+/** 道具の段のラベル付きスイッチ。見た目の軌道は共通スイッチのまま、全体の高さを操作高さへそろえる。 */
+function ToolbarToggleField({ id: controlId, children, 'aria-label': label, title, singleLine, className, invalid, checked, locked, disabled, lockedReason, describedBy, onChange }: {
+  id?: string
+  children: ReactNode
+  'aria-label'?: string
+  title?: string
+  singleLine?: boolean
+  className?: string
+  checked: boolean
+  disabled?: boolean
+  locked?: boolean
+  lockedReason?: string
+  invalid?: boolean
+  describedBy?: string
+  onChange?: (next: boolean) => void
+}) {
+  const field = useFieldContext()
+  const bad = invalid || field?.invalid
+  const on = Boolean(locked || checked)
+  const lock = usePermissionLockTip<HTMLButtonElement>(lockedReason, joinDescribedBy(describedBy, field?.describedBy))
+  const resolvedTitle = title ?? (singleLine && typeof children === 'string' ? children : undefined)
+  return (<>
+    <button
+      ref={lock.ref}
+      id={controlId ?? field?.controlId}
+      type="button"
+      role="switch"
+      data-size="toolbar"
+      aria-invalid={bad || undefined}
+      aria-describedby={joinDescribedBy(describedBy, field?.describedBy)}
+      aria-checked={on}
+      aria-label={label}
+      aria-description={locked ? 'この設定はいつもオンで変更できません' : undefined}
+      disabled={locked || disabled}
+      title={resolvedTitle}
+      onClick={onChange ? () => onChange(!checked) : undefined}
+      {...lock.handlers}
+      className={[styles.toolbarSwitch, singleLine && styles.singleLine, className].filter(Boolean).join(' ')}
+    >
+      <span className={[styles.toggle, on && !locked && styles.on, locked && styles.locked].filter(Boolean).join(' ')} data-size="toolbar" aria-hidden="true" />
+      <span className={styles.toolbarLabel}>{children}</span>
+    </button>
+    {lock.node}
+  </>)
+}
+
 /** 説明のある設定行。文字とスイッチの配置を全画面で共通にする。 */
-export function ToggleField({ id: controlId, children, description, 'aria-label': label, title, className, ...props }: {
+export function ToggleField({ id: controlId, children, description, 'aria-label': label, title, singleLine, className, ...props }: {
   id?: string
   children: ReactNode
   description?: ReactNode
   'aria-label'?: string
   title?: string
+  /** 短いラベルを途中で折り返さず1行で省略し、title で全文を見せる。 */
+  singleLine?: boolean
   className?: string
   checked: boolean
-  size?: 'large' | 'restaurant'
+  size?: 'large' | 'restaurant' | 'toolbar'
   disabled?: boolean
   locked?: boolean
   lockedReason?: string
@@ -90,10 +138,14 @@ export function ToggleField({ id: controlId, children, description, 'aria-label'
 }) {
   const id = useId()
   const field = useFieldContext()
+  if (props.size === 'toolbar' && !description) {
+    return <ToolbarToggleField id={controlId} aria-label={label} title={title} singleLine={singleLine} className={className} {...props}>{children}</ToolbarToggleField>
+  }
   const switchId = controlId ?? field?.controlId ?? `${id}-switch`
   const descriptionId = `${id}-description`
-  return <span className={[styles.field, className].filter(Boolean).join(' ')} data-size={props.size} title={title}>
-    <span className={styles.fieldBody}><label id={id} htmlFor={switchId}>{children}</label>{description ? <span id={descriptionId} className={styles.description}>{description}</span> : null}</span>
+  const resolvedTitle = title ?? (singleLine && typeof children === 'string' ? children : undefined)
+  return <span className={[styles.field, singleLine && styles.singleLine, className].filter(Boolean).join(' ')} data-size={props.size} title={resolvedTitle}>
+    <span className={styles.fieldBody}><label id={id} htmlFor={switchId} title={resolvedTitle}>{children}</label>{description ? <span id={descriptionId} className={styles.description}>{description}</span> : null}</span>
     <Toggle {...props} id={switchId} label={label ?? ''} labelledBy={label ? undefined : id} describedBy={description ? descriptionId : undefined} />
   </span>
 }

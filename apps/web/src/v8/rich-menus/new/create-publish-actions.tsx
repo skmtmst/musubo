@@ -1,12 +1,13 @@
 'use client'
 
-import { describeApiFailure } from '@/components/shared/api-error-message'
+import { describeApiFailure, isForbiddenOrRateLimited } from '@/components/shared/api-error-message'
 import { ManualPublishAttempt } from '@/v8/rich-menus/edit/manual-publish-attempt'
 import {
 clearPublishPlanDraft
 } from '@/v8/rich-menus/edit/publish-plan-draft'
 import { useSaveFormErrors } from '@/components/shared/save-form-errors'
 import { notifyToast } from '@/components/shared/toast'
+import { emitGuideSignal } from '@/v8/onboarding/public/guide-signal/index'
 import { api, ApiError } from '@/lib/api'
 import type { Dispatch,RefObject,SetStateAction } from 'react'
 import { type Group } from './create-types'
@@ -40,7 +41,7 @@ export async function publishMenuNow({ audience, group, confirmedImages, loadChe
     try {
       await persistDraft()
       draftSaved = true
-      // 保存で内容が変わると実機確認の fingerprint が変わる。保存し直した状態で再確認する。
+      // 保存で内容が変わると実機確認の fingerprint が変わる。再保存した状態で再確認する。
       await loadChecks()
       await reloadGroup(group.id)
       const res = await api.richMenuGroups.publish(group.id, idempotencyKey,{expectedVersion:group.version+1,expectedPublishGeneration:group.publishingGeneration,expectedImages:confirmedImages})
@@ -60,6 +61,7 @@ export async function publishMenuNow({ audience, group, confirmedImages, loadChe
           : 'LINEへの登録が終わりました',
       )
       clearPublishPlanDraft(group.id)
+      emitGuideSignal('reception.menuPublished', group.accountId)
       void reloadGroup(group.id).catch(cause => setError(describeApiFailure(cause, '読み込み')))
       return true
     } catch (e) {
@@ -73,13 +75,15 @@ export async function publishMenuNow({ audience, group, confirmedImages, loadChe
       setError(
         targetingPriorityInvalid
           ? '出す順番は1以上の整数で入力してください。小数は使えません。'
-          : isValidationMessage
-            ? describeApiFailure(e, '公開')
-            : draftSaved
-              ? 'LINEへ登録できませんでした。下書きは保存済みです。LINEへの登録だけもう一度お試しください。'
-              : 'LINEへ登録できませんでした。下書きは保存されていません。しばらくおいてから、もう一度お試しください。',
+          : isForbiddenOrRateLimited(e)
+            ? describeApiFailure(e, '公開', { scope: 'store' })
+            : isValidationMessage
+              ? describeApiFailure(e, '公開')
+              : draftSaved
+                ? 'LINEへ登録できませんでした。下書きは保存済みです。LINEへの登録だけもう一度お試しください。'
+                : 'LINEへ登録できませんでした。下書きは保存されていません。しばらくおいてから、もう一度お試しください。',
       ) }
-      void loadChecks()
+      void loadChecks().catch(() => undefined)
       return false
     } finally {
       setPublishing(false)

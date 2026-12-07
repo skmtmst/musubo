@@ -1,67 +1,130 @@
-import { readUiSource as readFileSync } from '../../../../scripts/test-ui-source.mjs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+// @vitest-environment happy-dom
+import React from 'react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const HERE = dirname(fileURLToPath(import.meta.url))
-const PAGE = readFileSync(join(HERE, 'page.tsx'), 'utf8')
+const state = vi.hoisted(() => ({
+  rules: vi.fn(),
+  saveDraft: vi.fn(),
+  testRules: vi.fn(),
+}))
+vi.mock('next/navigation', async () => (await import('@/test-utils/navigation-mock')).navigationMock())
+vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
+vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: 'account-a', loading: false }) }))
+vi.mock('@/lib/staff-role', async (original) => ({
+  ...await original<typeof import('@/lib/staff-role')>(),
+  useStaffRole: () => 'owner',
+}))
+vi.mock('@/lib/api', async (original) => {
+  const actual = await original<typeof import('@/lib/api')>()
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      actionScores: {
+        ...actual.api.actionScores,
+        rules: state.rules,
+        saveDraft: state.saveDraft,
+        testRules: state.testRules,
+      },
+    },
+  }
+})
 
-/*
- * R129〜R131（行動スコアの共同編集・反映・試算）の約束だけを見る。
- * 口の振る舞いは `packages/db` の同時保存試験と worker の試験が見ている。
- */
-describe('R129：編集窓の入力は「設定を反映」まで一覧に残さない', () => {
-  it('窓の中の入力は仮状態へだけ書き、親の一覧を直接変えない', () => {
-    expect(PAGE).toContain('updateEditDraft')
-    // 窓の中の入力欄が親直書き（updateRule）を使っていない。
-    const dialogStart = PAGE.indexOf('title="できごとの設定を直す"')
-    expect(dialogStart).toBeGreaterThan(-1)
-    const dialogBody = PAGE.slice(dialogStart, dialogStart + 4500)
-    expect(dialogBody).not.toContain('updateRule(')
-    expect(dialogBody).toContain('updateEditDraft(')
+import { ApiError } from '@/lib/api'
+import ActionScoreRulesPage from '@/v8/mileage/score-rules'
+
+const version = {
+  id: 'draft-42',
+  versionNumber: 3,
+  status: 'draft',
+  createdAt: '2026-01-01',
+  publishedAt: null,
+  bands: { min: 0, max: 100, normalMin: 10, highMin: 30 },
+  rules: [
+    {
+      id: 'rule-1',
+      name: '来店',
+      eventType: 'booking_created',
+      source: 'booking',
+      operation: 'delta',
+      value: 1,
+      frequency: { kind: 'per_day', limit: 1 },
+      enabled: true,
+    },
+  ],
+}
+
+beforeEach(() => {
+  state.rules.mockResolvedValue({
+    success: true,
+    data: {
+      configured: true,
+      status: 'published',
+      currentDraftVersionId: 'draft-42',
+      currentPublishedVersionId: 'published-1',
+      editableVersion: version,
+      publishedVersion: version,
+    },
   })
-
-  it('「設定を反映」でだけ親へ渡し、閉じる・Escapeは仮状態を捨てる', () => {
-    expect(PAGE).toContain('applyEditor')
-    expect(PAGE).toContain('closeEditor')
-    expect(PAGE).toContain('onCancel={() => closeEditor()}')
-    expect(PAGE).toContain('onClick={() => applyEditor()}')
+  state.saveDraft.mockResolvedValue({
+    success: true,
+    data: {
+      configured: true,
+      status: 'published',
+      currentDraftVersionId: 'draft-43',
+      currentPublishedVersionId: 'published-1',
+      editableVersion: { ...version, id: 'draft-43', versionNumber: 4 },
+      publishedVersion: version,
+    },
   })
-
-  it('閉じただけでは残らないことが窓の説明で分かる', () => {
-    expect(PAGE).toContain('「設定を反映」を押すまで、一覧の内容は変わりません')
+  state.testRules.mockResolvedValue({
+    success: true,
+    data: { scoreBefore: 10, scoreAfter: 11, matched: [{ ruleName: '来店' }] },
   })
 })
 
-describe('R130：試算の入力ミスは窓の中・欄の下で直せる', () => {
-  it('試算の失敗は窓の外の帯ではなく窓の中に出す', () => {
-    // 試算の窓が共通ダイアログの error 口を持ち、失敗時に窓を開いたままにする。
-    expect(PAGE).toContain('title="1人でスコアのルールを試す"')
-    expect(PAGE).toContain('error={testError || undefined}')
-    expect(PAGE).toContain('setTestError(fieldError(error))')
-  })
-
-  it('点数の範囲ミスは点数欄の下で上限とともに説明する', () => {
-    expect(PAGE).toContain('testScoreError')
-    expect(PAGE).toContain('error={testScoreError || undefined}')
-    // 範囲は動く上限（bands）から作り、欄の下にいつも出す。
-    expect(PAGE).toContain('の整数で入力')
-    expect(PAGE).toContain('bands.min')
-    expect(PAGE).toContain('bands.max')
-  })
-
-  it('422の検証文を一般エラーに化けさせない', () => {
-    expect(PAGE).toMatch(/error\.status === 400 \|\| error\.status === 422/)
-  })
-
-  it('直したら欄の文言が消える', () => {
-    expect(PAGE).toContain("setTestScoreError('')")
-  })
+afterEach(() => {
+  cleanup()
+  vi.resetAllMocks()
 })
 
-describe('R131：古い下書きでの保存は競合になり先の変更が残る', () => {
-  it('保存時に読んだ版を送り、競合は読み直しを促す', () => {
-    expect(PAGE).toContain('expectedDraftVersionId')
-    expect(PAGE).toContain('ほかの人が先に保存しています')
+describe('行動スコアの編集反映・試算検証・競合保存', () => {
+  it('編集窓の変更は閉じるで破棄し、設定を反映でだけ一覧へ出す', async () => {
+    render(React.createElement(ActionScoreRulesPage))
+    fireEvent.click(await screen.findByRole('button', { name: '来店を編集' }))
+    const dialog = await screen.findByRole('dialog', { name: 'できごとの設定を直す' })
+    fireEvent.change(within(dialog).getByLabelText('表示名'), { target: { value: '仮の変更' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: '閉じる' }))
+    expect(screen.queryByRole('button', { name: '仮の変更を編集' })).toBeNull()
+    expect(screen.getByRole('button', { name: '来店を編集' })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: '来店を編集' }))
+    const reopened = await screen.findByRole('dialog', { name: 'できごとの設定を直す' })
+    fireEvent.change(within(reopened).getByLabelText('表示名'), { target: { value: '反映後の名前' } })
+    fireEvent.click(within(reopened).getByRole('button', { name: '設定を反映' }))
+    expect(screen.getByRole('button', { name: '反映後の名前を編集' })).toBeTruthy()
+  })
+
+  it('試算で422が返ったら窓の中で範囲の案内を出し、通信障害の文へ化けさせない', async () => {
+    state.testRules.mockRejectedValueOnce(new ApiError(422, '点数が範囲外です'))
+    render(React.createElement(ActionScoreRulesPage))
+    fireEvent.click(await screen.findByRole('button', { name: '1人で試す' }))
+    const dialog = await screen.findByRole('dialog', { name: '1人でスコアのルールを試す' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'この条件をテスト' }))
+    expect(await within(dialog).findByText('テストする点数は0〜100の整数で入力してください')).toBeTruthy()
+    expect(within(dialog).queryByText(/時間をおいてもう一度/)).toBeNull()
+  })
+
+  it('下書き保存時は読んだ版のIDを送り、409競合では読み直しを促す', async () => {
+    state.saveDraft.mockRejectedValueOnce(new ApiError(409, 'conflict'))
+    render(React.createElement(ActionScoreRulesPage))
+    fireEvent.click(await screen.findByRole('button', { name: '下書きを保存する' }))
+    await waitFor(() => expect(state.saveDraft).toHaveBeenCalledTimes(1))
+    expect(state.saveDraft.mock.calls[0][0]).toMatchObject({
+      accountId: 'account-a',
+      expectedDraftVersionId: 'draft-42',
+    })
+    expect(await screen.findByText(/ほかの人が先に保存しています/)).toBeTruthy()
   })
 })

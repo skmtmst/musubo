@@ -1,10 +1,38 @@
 export function trackPendingApiRequests(page) {
   const pending = new Set()
+  const navigations = new Set()
+  const withoutHash = url => { const parsed = new URL(url); parsed.hash = ''; return parsed.href }
   page.on('request', request => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) navigations.add(request)
     if (new URL(request.url()).pathname.startsWith('/api/')) pending.add(request)
   })
-  page.on('requestfinished', request => pending.delete(request))
-  page.on('requestfailed', request => pending.delete(request))
+  const readyToCommit = new Set()
+  page.on('response', response => {
+    const request = response.request()
+    if (!navigations.has(request)) return
+    const status = response.status()
+    const disposition = response.headers()['content-disposition'] ?? ''
+    if (status !== 204 && status !== 205 && (status < 300 || status === 304 || status >= 400) && !/^\s*attachment(?:\s*;|\s*$)/i.test(disposition)) {
+      readyToCommit.add(request)
+    }
+  })
+  page.on('framenavigated', frame => {
+    if (frame !== page.mainFrame()) return
+    for (const request of readyToCommit) {
+      if (withoutHash(frame.url()) !== withoutHash(request.url())) continue
+      pending.clear()
+      navigations.delete(request)
+      readyToCommit.delete(request)
+      break
+    }
+  })
+  const finish = request => {
+    pending.delete(request)
+    navigations.delete(request)
+    readyToCommit.delete(request)
+  }
+  page.on('requestfinished', finish)
+  page.on('requestfailed', finish)
   return pending
 }
 

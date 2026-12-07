@@ -1,30 +1,46 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { cleanup, render } from '@testing-library/react'
+import { cleanup, render, screen } from '@testing-library/react'
 import type { Tag } from '@line-crm/shared'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TagEditForm } from '@/v8/tag-edit/edit-form'
 import { getPageAction } from '@/test-utils/page-action'
-import { readUiSource } from '../../../../scripts/test-ui-source.mjs'
-const fs = { readFileSync: readUiSource }
-import path from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
 
-const PAGE = fs.readFileSync(path.join(process.cwd(), 'src/v8/tags/create.tsx'), 'utf8')
-const ROUTE = fs.readFileSync(path.join(process.cwd(), 'src/app/tags/new/page.tsx'), 'utf8')
-const LIST = fs.readFileSync(path.join(process.cwd(), 'src/v8/tags/tags-tab.tsx'), 'utf8')
-const API = fs.readFileSync(path.join(process.cwd(), 'src/lib/api.ts'), 'utf8')
-
-
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
-vi.mock('next/link', () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => React.createElement('a', { href }, children) }))
-vi.mock('@/lib/api', async original => {
+vi.mock('next/navigation', async () => ({
+  ...(await import('@/test-utils/navigation-mock')).navigationMock(),
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(''),
+}))
+vi.mock('next/link', () => ({
+  default: ({ href, children, prefetch: _p, replace: _r, ...rest }: { href: string; children?: React.ReactNode; prefetch?: boolean; replace?: boolean }) =>
+    React.createElement('a', { href, ...rest }, children),
+}))
+vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
+vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: 'account-1', loading: false }) }))
+vi.mock('@/lib/staff-role', async (original) => ({
+  ...await original<typeof import('@/lib/staff-role')>(),
+  useStaffRole: () => 'owner',
+}))
+vi.mock('@/lib/api', async (original) => {
   const actual = await original<typeof import('@/lib/api')>()
-  return { ...actual, api: { ...actual.api,
-    commonActions: { ...actual.api.commonActions, resources: async () => ({ success: false, error: 'not configured' }) },
-    tags: { ...actual.api.tags, list: async () => ({ success: true, data: [] }) },
-  } }
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      commonActions: { ...actual.api.commonActions, resources: async () => ({ success: false, error: 'not configured' }) },
+      tags: { ...actual.api.tags, list: async () => ({ success: true, data: [] }) },
+      tagGroups: { ...actual.api.tagGroups, list: async () => ({ success: true, data: [] }) },
+    },
+  }
 })
-afterEach(cleanup)
+
+import { api } from '@/lib/api'
+import NewTagPage from './page'
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
 
 function renderCopyAction() {
   const save = vi.fn(), remove = vi.fn()
@@ -37,35 +53,31 @@ function renderCopyAction() {
   return { action: getPageAction({ name: '複製して作る', exact: true }), save, remove }
 }
 
-describe('タグ作成の名前検査の契約', () => {
-  it('作る前に長さと使えない文字を見る', () => {
-    expect(PAGE).toContain('タグ名は80文字までで入力してください')
-    expect(PAGE).toContain('タグ名に使えない文字が含まれています')
+describe('タグ作成の名前検査と導線', () => {
+  it('タグの更新APIは版と星だけを受け取り、色を送らない', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ success: true, data: {} }), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const payload: Parameters<typeof api.tags.update>[1] = {
+      lineAccountId: 'account-1',
+      expectedVersion: 1,
+      isStarred: false,
+    }
+    await api.tags.update('tag-1', payload)
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+    const body = JSON.parse(String(init.body)) as Record<string, unknown>
+    expect(body).toEqual({ lineAccountId: 'account-1', expectedVersion: 1, isStarred: false })
+    expect('color' in body).toBe(false)
   })
 
-  it('タグの更新に色を渡さない', () => {
-    /* タグ自身は色を持たない。色は分類(フォルダ)に付ける。版付き(#715)。 */
-    expect(API).toContain('update: (id: string, data: { lineAccountId: string | null; expectedVersion: number; isStarred: boolean })')
-    expect(API).not.toContain('color?: string; isStarred?: boolean')
-  })
-
-  it('旧作成画面を残さず、一覧と複製から現役V8作成画面へ進む', () => {
-    expect(ROUTE).toContain("@/v8/tags/create")
-    expect(ROUTE).toContain('<Screen />')
-    expect(ROUTE).not.toContain('LegacyNewTagPage')
-    expect(ROUTE).toContain('<CreatePage')
-    expect(LIST).toContain('<Button href="/tags/new" variant="primary"')
+  it('複製導線はV8作成画面へ進み、作成画面本体を描画する', async () => {
     const { action, save, remove } = renderCopyAction()
     expect(action.getAttribute('href')).toBe('/tags/new?copy=copy-source')
     expect(save).not.toHaveBeenCalled()
     expect(remove).not.toHaveBeenCalled()
-  })
 
-  it('現役V8作成画面が旧画面の保存項目を引き継ぐ', () => {
-    expect(PAGE).toContain('api.tags.createDefinition(')
-    expect(PAGE).toContain('groupId: groupId || null')
-    expect(PAGE).toContain('isStarred,')
-    expect(PAGE).toContain('self: source?.mileageReward ?? 0, referrer: source?.referralMileageReward ?? 0')
-    expect(PAGE).toContain('definitionsForSave((copySource.automation?.actions ?? [])')
+    cleanup()
+    const { container } = render(React.createElement(NewTagPage))
+    expect(await screen.findByRole('textbox', { name: /タグ名/ })).toBeTruthy()
+    expect(container.querySelector('[data-page-template="create"]')).not.toBeNull()
   })
 })

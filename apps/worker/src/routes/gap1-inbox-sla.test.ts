@@ -60,3 +60,21 @@ test('SLA-17 SLA-18: スタッフ・閲覧のみの設定変更と他店の読�
  expect((await gapCall(gapApp(d,[inboxSla],gapOwner,true),'/api/inbox/routing-settings?account_id=a','PUT',body)).status).toBe(200);
  expect((await gapCall(a(),'/api/inbox/routing-settings?account_id=b')).status).toBe(404);
 });
+test('期限順の一覧は担当者ごとの既読位置から実際の受信だけを数え、テスト送信と他担当者の既読を混ぜない',async()=>{
+ await gapCall(a(),'/api/inbox/routing-settings?account_id=a','PUT',body);await upsertChatOnMessage(d.db,'f');await refreshInboxSla(d.db,'a');
+ d.raw.exec(`INSERT INTO messages_log(id,friend_id,direction,message_type,content,delivery_type,line_account_id,created_at) VALUES
+ ('old','f','incoming','text','古い',NULL,'a','2026-10-16T00:00:00.000Z'),
+ ('new1','f','incoming','text','新着1',NULL,'a','2026-10-16T00:30:00.000Z'),
+ ('out1','f','outgoing','text','返信',NULL,'a','2026-10-16T00:35:00.000Z'),
+ ('test1','f','incoming','text','テスト','test','a','2026-10-16T00:36:00.000Z'),
+ ('new2','f','incoming','text','新着2',NULL,'a','2026-10-16T00:40:00.000Z');
+ INSERT INTO inbox_staff_reads(staff_id,channel,conversation_id,last_read_at,updated_at) VALUES
+ ('o','line','f','2026-10-16T00:00:00.000Z','2026-10-16T01:00:00.000Z'),
+ ('other-staff','line','f','2026-10-16T00:50:00.000Z','2026-10-16T01:00:00.000Z');`);
+ const r=new Hono<Env>();r.get('/api/chats',c=>slaChatList(c));const app=gapApp(d,[r]);
+ const result=await (await gapCall(app,'/api/chats?sort=sla_due&lineAccountId=a')).json() as any;
+ expect(result.data.find((row:any)=>row.friendId==='f')).toMatchObject({isUnread:true,unreadCount:2});
+ const otherApp=gapApp(d,[r],{...gapOwner,id:'other-staff'});
+ const otherResult=await (await gapCall(otherApp,'/api/chats?sort=sla_due&lineAccountId=a')).json() as any;
+ expect(otherResult.data.find((row:any)=>row.friendId==='f')).toMatchObject({isUnread:false,unreadCount:0});
+});

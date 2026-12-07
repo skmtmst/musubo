@@ -107,6 +107,7 @@ export const api = {
   scenarios: scenariosMethods.scenarios,
   broadcasts: broadcastsMethods.broadcasts,
   broadcastMessageAssets: broadcastsMethods.broadcastMessageAssets,
+  coupons: broadcastsMethods.coupons,
   segments: broadcastsMethods.segments,
   accountSettings: settingsMethods.accountSettings,
   users: accessMethods.users,
@@ -146,6 +147,7 @@ export const api = {
   nenCampaigns: nenCampaignsMethods.nenCampaigns,
   nenMembers: nenMembersMethods.nenMembers,
   instagram: settingsMethods.instagram,
+  snsConnections: settingsMethods.snsConnections,
   autoReplyUnmatched: autoRepliesMethods.autoReplyUnmatched,
   scenarioDrafts: scenariosMethods.scenarioDrafts,
   chats: chatsMethods.chats,
@@ -339,6 +341,8 @@ export type {
   BroadcastSavedView,
   BroadcastAssetKind,
   BroadcastMessageAsset,
+  CouponRedemption,
+  CouponStats,
   BroadcastInsight,
 } from './types/broadcasts'
 export type {
@@ -543,6 +547,7 @@ export type {
   NenCampaignAfterAction,
   NenColumn,
   NenColumnCreateInput,
+  NenColumnUpdateInput,
   NenColumnDeliveryPreview,
   NenPetProfile,
   NenUnavailableMetric,
@@ -574,6 +579,13 @@ export type {
   PhotoDerivatives,
   PhotoBulkDecision,
   PhotoBulkReviewResult,
+  PhotoSafetyStatus,
+  PhotoSafetyEvent,
+  PhotoSafetyHistory,
+  PhotoSafetyQueue,
+  PhotoSafetyQueueItem,
+  PhotoSafetyScanStatus,
+  PhotoSafetyResult,
 } from './types/nen-photos'
 export type { AdPlatform, AdConversionLog } from './types/ads'
 export type {
@@ -582,7 +594,7 @@ export type {
   SearchConsolePerformance,
   SearchConsoleSetup,
 } from './types/search-console'
-export type { GettingStartedFirstRun, GettingStartedStarter, GettingStartedStep, Recipe, ManualLink } from './types/onboarding'
+export type { GettingStartedFirstRun, GettingStartedGuidePhase, GettingStartedGuideState, GettingStartedStarter, GettingStartedStep, Recipe, ManualLink } from './types/onboarding'
 export type {
   FriendAddRuleKind,
   FriendAddRuleStatus,

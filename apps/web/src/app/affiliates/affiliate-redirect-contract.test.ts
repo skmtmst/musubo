@@ -1,18 +1,70 @@
-import { readFileSync } from 'node:fs'
-import { describe, expect, it } from 'vitest'
+// @vitest-environment happy-dom
+import React from 'react'
+import { cleanup, render, screen, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const DIALOGS = readFileSync(new URL('../../v8/affiliates/dialogs.tsx', import.meta.url), 'utf8')
+const fx = vi.hoisted(() => ({
+  archiveImpact: vi.fn(),
+  get: vi.fn(),
+}))
 
-describe('アーカイブ確認の「ここを開く」 (#1058・R291)', () => {
-  it('対象紹介者の明細へ直接つなぐ（案件一覧・成果地点へ迷い込ませない）', () => {
-    // R291: 発行ずみの紹介リンクは対象紹介者の内訳、承認待ちは対象紹介者で
-    // 絞った成果承認タブへ向く。行き先は直接書く。
-    expect(DIALOGS).toContain('/affiliates?affiliate=')
-    expect(DIALOGS).toContain('tab=approvals&affiliate=')
-    expect(DIALOGS).not.toContain('href="/conversions?tab=offers">ここを開く')
-    expect(DIALOGS).not.toContain('href="/conversions">ここを開く')
-    // 旧URL経由にすると /affiliate-offers → /affiliates → /conversions と
-    // 2回リダイレクトを踏む。行き先は直接書く。
-    expect(DIALOGS).not.toContain('href="/affiliate-offers"')
+vi.mock('next/link', () => ({
+  default: ({ href, children, prefetch: _p, replace: _r, ...rest }: { href: string; children?: React.ReactNode; prefetch?: boolean; replace?: boolean }) =>
+    React.createElement('a', { href, ...rest }, children),
+}))
+vi.mock('@/lib/api', async (original) => {
+  const actual = await original<typeof import('@/lib/api')>()
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      affiliates: {
+        ...actual.api.affiliates,
+        archiveImpact: fx.archiveImpact,
+        get: fx.get,
+      },
+    },
+  }
+})
+
+import { AffiliateArchiveDialog } from '@/v8/affiliates/dialogs'
+
+beforeEach(() => {
+  fx.get.mockReset().mockResolvedValue({ success: true, data: { id: 'aff-1', name: '紹介太郎', lineAccountId: 'acc-1' } })
+  fx.archiveImpact.mockReset().mockResolvedValue({
+    success: true,
+    data: {
+      affiliateId: 'aff-1',
+      activeLinkCount: 2,
+      pendingApprovalCount: 3,
+      pendingPayoutAmount: 0,
+      hasOpenSettlement: false,
+    },
+  })
+})
+
+afterEach(cleanup)
+
+describe('アーカイブ確認の「ここを開く」遷移先', () => {
+  it('対象紹介者の明細と承認待ちタブへ直接つなぎ、旧URLや成果地点へ飛ばさない', async () => {
+    render(
+      React.createElement(AffiliateArchiveDialog, {
+        target: { id: 'aff-1', name: '紹介太郎' },
+        accountId: 'acc-1',
+        onClose: vi.fn(),
+        onChanged: vi.fn(),
+      }),
+    )
+
+    const dialog = await screen.findByRole('dialog')
+    const links = await within(dialog).findAllByRole('link', { name: /ここを開く/ })
+    const hrefs = links.map((link) => link.getAttribute('href') ?? '')
+    expect(hrefs.some((h) => h.includes('/affiliates?affiliate=aff-1'))).toBe(true)
+    expect(hrefs.some((h) => h.includes('tab=approvals&affiliate=aff-1'))).toBe(true)
+    for (const h of hrefs) {
+      expect(h).not.toBe('/conversions?tab=offers')
+      expect(h).not.toBe('/conversions')
+      expect(h).not.toBe('/affiliate-offers')
+    }
   })
 })

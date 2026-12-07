@@ -1,9 +1,11 @@
 // @vitest-environment happy-dom
 /*
- * 統括のひな形の一覧（店と同じ形＋配る口・〜・）の動き。
- * 6種類のタブで種類を替える・配布先の列・全種類の行の［配る］（「…」の左。オーナー 2026-10-08）・閲覧のみには配る／作る口を置かない・フォルダで絞る。
+ * 統括のひな形一覧の動作検証。
+ * 種別タブ切替・配布先列・行メニューの［配る］・閲覧のみのボタン非表示・フォルダ絞り込みを確かめる。
  */
 import { waitFor } from '@testing-library/react'
+vi.mock('@/components/shared/use-permission-lock-reason', () => ({ usePermissionLockReason: (allowed: boolean) => allowed ? undefined : '統括の管理権限が必要です' }))
+
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -27,6 +29,7 @@ vi.mock('@/components/shared/confirm-dialog', async original => {
 })
 import HqStoreList, { type HqStoreListProps } from './store-list'
 import { folderDisplayColor } from '@/components/shared/folder-dot'
+import { ApiError } from '@/lib/api'
 import type { HqTemplate } from '@/lib/hq-templates-api'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -114,8 +117,9 @@ describe('統括のひな形の一覧（店と同じ形）', () => {
       await act(async () => create!.click())
       expect(h.onCreate).toHaveBeenCalledOnce()
     } else {
-      expect(create).toBeNull()
-      expect(panel.querySelectorAll(':scope > div[aria-hidden="true"]')).toHaveLength(1)
+      expect(create?.getAttribute('aria-disabled')).toBe('true')
+      await act(async () => create!.click())
+      expect(h.onCreate).not.toHaveBeenCalled()
     }
   })
 
@@ -163,7 +167,7 @@ describe('統括のひな形の一覧（店と同じ形）', () => {
     expect(host.textContent).toContain('まだ配っていない')
   })
 
-  /* （オーナー決定）：行の右端は「…」1つ。［配る］は「…」の中にあり、押すとその行を配る。 */
+  /* 行の右端は「…」1つにまとめ、［配る］はそのメニュー内に置く。 */
   const rowMenuButton = (name: string) => {
     const tr = [...document.querySelectorAll('tr')].find((row) => row.querySelector('[data-list-name]')?.textContent?.includes(name))
     return tr?.querySelector('[aria-haspopup="menu"]') as HTMLButtonElement | null
@@ -232,7 +236,11 @@ describe('統括のひな形の一覧（店と同じ形）', () => {
   it.each([true, false])('一覧未取得中は配布済みの行を出さない（読込中=%s）', async busy => {
     await render({ ready: false, busy })
     expect(host.querySelector('tbody')).toBeNull()
-    expect(host.textContent).toContain(busy ? 'ひな形を読み込み中…' : '読み込めませんでした。権限や接続を確認し、ページを再読み込みしてください。')
+    if (busy) expect(host.querySelector('[data-list-state="loading"]')).not.toBeNull()
+    else {
+      expect(host.querySelector('[data-list-state="error"]')).not.toBeNull()
+      expect(host.textContent).toContain('ひな形を読み込めませんでした')
+    }
   })
 
   it('タグは人数・付け方、リッチメニューは順・誰に出すか・今月押されたを出す（DzdC3・noVq4）', async () => {
@@ -277,18 +285,47 @@ describe('統括のひな形の一覧（店と同じ形）', () => {
     expect(h.onKindChange).toHaveBeenCalledWith('carousel')
   })
 
-  it('「未配布」の札で配っていない行だけにする', async () => {
-    await render()
-    const chip = buttons().find((b) => b.textContent?.includes('未配布'))
-    await act(async () => { chip!.click() })
-    expect(host.textContent).not.toContain('秋の新商品')
-    expect(host.textContent).toContain('定休日')
+  it('よく使う絞り込みから「未配布」と「差し込みあり」を組み合わせて絞り込める', async () => {
+    await render({
+      rows: [
+        { ...ROWS[0], id: 'dist-vars', name: '配布済み・差し込みあり', message_count: 1, has_interpolations: true, distributed_account_count: 2 },
+        { ...ROWS[2], id: 'undist-vars', name: '未配布・差し込みあり', message_count: 2, has_interpolations: true, distributed_account_count: 0 },
+        { ...ROWS[2], id: 'undist-plain', name: '未配布・差し込みなし', message_count: 1, has_interpolations: false, distributed_account_count: 0 },
+      ],
+    })
+    const openQuick = async () => {
+      const trigger = buttons().find((b) => b.getAttribute('aria-label')?.startsWith('よく使う絞り込み'))
+      expect(trigger).toBeTruthy()
+      await act(async () => { trigger!.click() })
+    }
+    await openQuick()
+    const undistItem = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent?.includes('未配布'))
+    await act(async () => { undistItem!.click() })
+    expect(host.textContent).not.toContain('配布済み・差し込みあり')
+    expect(host.textContent).toContain('未配布・差し込みあり')
+    expect(host.textContent).toContain('未配布・差し込みなし')
+
+    await openQuick()
+    const varsItem = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent?.includes('差し込みあり'))
+    await act(async () => { varsItem!.click() })
+    expect(host.textContent).toContain('未配布・差し込みあり')
+    expect(host.textContent).not.toContain('未配布・差し込みなし')
+
+    // メッセージの数（複数通）とも組み合わせて効く。
+    await openQuick()
+    const multi = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent?.trim() === '複数通')
+    await act(async () => { multi!.click() })
+    expect(host.textContent).toContain('未配布・差し込みあり')
   })
 
   for (const type of ['template', 'tag', 'rich_menu', 'form'] as const) {
     it(`閲覧のみには作る・配る口を置かない（${type}）`, async () => {
       await render({ type, kind: type === 'template' ? 'message' : undefined, canEdit: false })
-      expect(buttons().some((b) => b.textContent?.includes('を作る'))).toBe(false)
+      const create = buttons().filter((b) => b.textContent?.includes('を作る'))
+      expect(create.length).toBeGreaterThan(0)
+      expect(create.every((b) => b.getAttribute('aria-disabled') === 'true')).toBe(true)
+      await act(async () => create[0].click())
+      expect(document.querySelector('[role="dialog"]')).toBeNull()
       expect(buttons().some((b) => b.getAttribute('aria-label')?.endsWith('を配る'))).toBe(false)
       expect(buttons().some((b) => b.textContent?.trim() === '配る')).toBe(false)
       expect(document.querySelector('th[aria-label="配る"]')).toBeNull()
@@ -330,7 +367,7 @@ describe('フォルダの配布口を出す範囲（G-7）', () => {
 it.each(['template', 'rich_menu', 'form', 'tag', 'scenario'] as const)('%s のひな形も色を変えて保存できる', async (type) => {
   const h = await render({ type })
   await act(async () => (host.querySelector('[aria-label="フォルダ「お問い合わせ」の操作"]') as HTMLButtonElement).click())
-  await act(async () => ([...document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent === '色を変える') as HTMLElement).click())
+  await act(async () => ([...document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent === '色を変更する') as HTMLElement).click())
   await act(async () => (document.querySelector('[aria-label^="フォルダの色："]') as HTMLButtonElement).click())
   await act(async () => (document.querySelector('[role="radio"][aria-label="ピンク"]') as HTMLButtonElement).click())
   await act(async () => (buttons().find((el) => el.textContent === '保存する') as HTMLButtonElement).click())
@@ -338,7 +375,7 @@ it.each(['template', 'rich_menu', 'form', 'tag', 'scenario'] as const)('%s の�
   await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull())
 })
 
-it('フォルダの保存が 409（ほかの人が先に直した）なら理由を出して一覧を読み直し、入力は残したまま2回目は新しい版で通る（2026-10-09）', async () => {
+it('フォルダの保存が 409（他者の先行更新）なら理由を出して一覧を再取得し、入力は残したまま2回目は新しい版で通る', async () => {
   const { HqTemplatesApiError } = await import('@/lib/hq-templates-api')
   const onRenameFolder = vi.fn()
     .mockRejectedValueOnce(new HqTemplatesApiError('内容が更新されました。', 409, true, true, 'VERSION_CONFLICT'))
@@ -354,7 +391,7 @@ it('フォルダの保存が 409（ほかの人が先に直した）なら理由
   }
   await act(async () => { root.render(<Harness />) })
   await act(async () => (host.querySelector('[aria-label="フォルダ「お問い合わせ」の操作"]') as HTMLButtonElement).click())
-  await act(async () => ([...document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent === '名前を変える') as HTMLElement).click())
+  await act(async () => ([...document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent === '名前を変更する') as HTMLElement).click())
   const input = document.querySelector('[role="dialog"] input') as HTMLInputElement
   await act(async () => {
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
@@ -434,4 +471,33 @@ it('統括ひな形フォルダは閉じた確認から削除しない', async (
   await act(async () => ([...document.querySelectorAll('[role="alertdialog"] button')].find(el => el.textContent === 'キャンセル') as HTMLElement).click())
   await act(async () => { await previous() })
   expect(h.onDeleteFolder).not.toHaveBeenCalled()
+})
+
+it('一覧の取得失敗で403は統括の管理者への案内を出し、通常失敗では再読み込みを呼べる', async () => {
+  const onRetry = vi.fn()
+  await render({ ready: false, busy: false, loadError: new ApiError(403, 'forbidden', 'FORBIDDEN'), onRetry })
+  expect(host.textContent).toContain('統括の管理者に頼んでください')
+
+  await render({ ready: false, busy: false, loadError: new Error('unavailable'), onRetry })
+  const retry = [...host.querySelectorAll('button')].find((el) => el.textContent?.includes('もう一度読み込む')) as HTMLButtonElement | undefined
+  expect(retry).toBeTruthy()
+  await act(async () => { retry!.click() })
+  expect(onRetry).toHaveBeenCalledTimes(1)
+})
+
+it('テンプレート一覧の操作行は1行で、通数・差し込みあり・未配布をよく使う絞り込みの中へ収める', async () => {
+  await render({ type: 'template' })
+  expect(host.querySelector('[aria-label="メッセージの数"]')).toBeNull()
+  expect(buttons().some((b) => b.textContent?.trim() === '1通のみ')).toBe(false)
+  expect(host.querySelector('[data-toolbar-single-row]')).not.toBeNull()
+  expect(host.querySelector('[data-toolbar-overflow-group]')).toBeNull()
+  expect(buttons().some((b) => b.textContent?.trim() === '差し込みあり')).toBe(false)
+  expect(buttons().some((b) => b.textContent?.trim() === '未配布')).toBe(false)
+  const trigger = buttons().find((b) => b.getAttribute('aria-label') === 'よく使う絞り込み')
+  expect(trigger).toBeTruthy()
+  await act(async () => { trigger!.click() })
+  const items = [...document.querySelectorAll('[role="menuitem"]')].map((el) => el.textContent?.trim())
+  expect(items).toContain('差し込みあり')
+  expect(items.slice(0, 3)).toEqual(['すべて', '1通のみ', '複数通'])
+  expect(items).toContain('未配布')
 })

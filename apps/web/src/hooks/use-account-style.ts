@@ -3,17 +3,21 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ACCOUNT_STYLES } from '@line-crm/shared'
 import { invalidateApiReads } from '@/lib/api/transport/read-cache'
+import { FEATURE_SETTINGS_UPDATED_EVENT, type FeatureSettingsUpdate } from '@/lib/feature-settings-event'
 import type { styleApi } from '@/lib/api/helpers/styles'
 
 export const ACCOUNT_STYLE_UPDATED = 'musubo:account-style-updated'
 export function accountStyleUpdated(accountId: string) {
   invalidateApiReads('/api/dashboard/style', accountId)
+  invalidateApiReads('/api/settings/features', accountId)
   window.dispatchEvent(new CustomEvent(ACCOUNT_STYLE_UPDATED, { detail: { accountId } }))
+  window.dispatchEvent(new CustomEvent<FeatureSettingsUpdate>(FEATURE_SETTINGS_UPDATED_EVENT, { detail: { accountId, source: 'account-style' } }))
 }
 
 type Data = Awaited<ReturnType<typeof styleApi.get>>['data']
+let stylesModule: Promise<typeof import('@/lib/api/helpers/styles')> | null = null
 function load(accountId: string): Promise<Data> {
-  return import('@/lib/api/helpers/styles').then(module => module.styleApi.get(accountId)).then(res => {
+  return (stylesModule ??= import('@/lib/api/helpers/styles').catch((error: unknown) => { stylesModule = null; throw error })).then(module => module.styleApi.get(accountId)).then(res => {
     if (!res.success || !ACCOUNT_STYLES.includes(res.data?.style)) throw new Error('使い方のスタイルを読み込めませんでした')
     return res.data
   })

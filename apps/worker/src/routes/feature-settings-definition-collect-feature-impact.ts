@@ -1,6 +1,6 @@
 import type { Context } from 'hono';
 import { getAccountSetting } from '@line-crm/db';
-import { type FeatureId } from '@line-crm/shared';
+import { featureIsRequired, type FeatureId } from '@line-crm/shared';
 import type { Env } from '../worker-env.js';
 import { type FeatureImpactCoverageEntry, BROADCAST_ACCOUNT_SCOPE, FORM_ACCOUNT_SCOPE, type ToggleableFeature, type FeatureImpactItemWithIds, IMPACT_IDS_LIMIT, isToggleable, type OffConfirmation, OFF_CONFIRM_KEY, type FeatureImpact } from './feature-settings-definition-is-toggleable.js';
 
@@ -217,7 +217,10 @@ export const FEATURE_IMPACT_COVERAGE: Readonly<Record<FeatureId, FeatureImpactCo
       {
         kind: 'dependent',
         targetType: '素材への利用参照',
-        fromWhere: `FROM media m WHERE m.line_account_id = ? AND (EXISTS (SELECT 1 FROM media_usages u WHERE u.media_id = m.id) OR m.id IN (SELECT image_media_id FROM rt_menu_items WHERE image_media_id IS NOT NULL))`,
+        fromWhere: `FROM media m WHERE m.line_account_id = ? AND (EXISTS (SELECT 1 FROM media_usages u WHERE u.media_id = m.id) OR m.id IN (
+          SELECT image_media_id FROM rt_menu_items WHERE image_media_id IS NOT NULL
+          UNION SELECT json_extract(photo.value, '$.mediaId') FROM rt_menu_items menu, json_each(menu.photo_gallery_json) photo
+        ))`,
         idColumn: 'm.id',
         params: 1,
       },
@@ -472,7 +475,8 @@ function effectiveFeatures(
 ): Record<string, boolean> {
   const next = { ...current };
   for (const [key, value] of Object.entries(incoming ?? {})) {
-    next[key] = key === 'restaurant_test' && !restaurantEnabled ? false : (value as boolean);
+    // 消せない機能は、オフが届いてもオンのままにする。
+    next[key] = featureIsRequired(key) ? true : key === 'restaurant_test' && !restaurantEnabled ? false : (value as boolean);
   }
   return next;
 }

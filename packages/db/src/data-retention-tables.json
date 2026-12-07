@@ -2510,6 +2510,14 @@
       "column": "line_account_id"
     }
   },
+  "photo_safety_rechecks": {
+    "category": "purge",
+    "scope": { "by": "lineAccount", "column": "line_account_id" }
+  },
+  "photo_safety_recheck_events": {
+    "category": "retain",
+    "scope": { "by": "lineAccount", "column": "line_account_id" }
+  },
   "nen_photo_review_events": {
     "category": "retain",
     "scope": {
@@ -2823,9 +2831,6 @@
       "by": "lineAccount",
       "column": "line_account_id"
     }
-  },
-  "registration_applications": {
-    "category": "global"
   },
   "reminder_delivery_runs": {
     "category": "purge",
@@ -3998,6 +4003,13 @@
       "column": "line_account_id"
     }
   },
+  "coupon_receipts": {
+    "category": "purge",
+    "scope": {
+      "by": "lineAccount",
+      "column": "line_account_id"
+    }
+  },
   "coupon_redemptions": {
     "category": "purge",
     "scope": {
@@ -4690,6 +4702,13 @@
       "column": "line_account_id"
     }
   },
+  "account_style_preferences": {
+    "category": "purge",
+    "scope": {
+      "by": "lineAccount",
+      "column": "line_account_id"
+    }
+  },
   "booking_page_views": {
     "category": "purge",
     "scope": {
@@ -5192,5 +5211,6 @@
   "musubo_final_line_notices": {"category":"purge","scope":{"by":"tenant","column":"tenant_id"}},
   "registration_applications": {"category":"retain","scope":{"by":"tenant","column":"tenant_id"}},
   "staff_passkey_challenges": {"category":"purge","scope":{"by":"parent","column":"staff_id","parent":"staff_members","parentColumn":"id"}},
-  "staff_passkeys": {"category":"purge","scope":{"by":"parent","column":"staff_id","parent":"staff_members","parentColumn":"id"}}
+  "staff_passkeys": {"category":"purge","scope":{"by":"parent","column":"staff_id","parent":"staff_members","parentColumn":"id"}},
+  "onboarding_guide_progress": {"category":"purge","scope":{"by":"lineAccount","column":"line_account_id"}}
 }

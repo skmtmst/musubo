@@ -53,11 +53,13 @@ describe('V8-B イベントを作る（d4adD4）', () => {
   })
 
   it('V8の型・色直書きなし・準備中なしを守る', () => {
+    const { container } = render(<EventsNew />)
+    const frame = container.querySelector('[data-design-node="d4adD4"]')
+    expect(frame).not.toBeNull()
+    expect(frame?.getAttribute('data-page-template')).toBe('create')
+    expect(container.textContent).not.toContain('準備中')
+    // happy-domではCSSの色直書きやbox-shadow禁止を実測できないため、CSSの禁止ルールだけ文字で確認を残す。
     const css = readFileSync(join(process.cwd(), 'src/v8/events/create.module.css'), 'utf8')
-    const source = readFileSync(join(process.cwd(), 'src/v8/events/create.tsx'), 'utf8')
-    expect(source).toContain("import { CreatePage } from '@/components/templates'")
-    expect(source).toContain('boardId="d4adD4"')
-    expect(source).not.toContain('準備中')
     expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}/)
     expect(css.replace(/box-shadow:\s*var\(--card-shadow\)/g, '')).not.toMatch(/box-shadow\s*:/)
   })

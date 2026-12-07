@@ -134,7 +134,7 @@ export const get__api_mileage_rules_export_4 = async (c: Context<Env, "/api/mile
       if (items.length >= data.pagination.total || data.items.length === 0) break;
       offset += data.items.length;
     }
-    const headers = ['決めごと', '対象の行動', 'たまるマイル', 'この30日の付与回数', '失効', '状態'];
+    const headers = ['決めごと', '対象の行動', 'たまるマイル', '過去30日の付与回数', '失効', '状態'];
     const rows = items.map((item) => [
       item.draft.name,
       mileageRuleEventLabel(item.draft.eventType),

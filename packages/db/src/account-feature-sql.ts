@@ -5,7 +5,7 @@
  * scripts など)から辿られても壊れない。判定の正本は worker の
  * `accountFeatureIsEnabled`、db 層の写しは `isAccountFeatureEnabled`。
  */
-import { featureCatalogEntry, type FeatureId } from '@line-crm/shared';
+import { featureCatalogEntry, featureIsRequired, type FeatureId } from '@line-crm/shared';
 
 
 /**
@@ -31,6 +31,8 @@ export function accountFeatureOffExclusionSql(
   if (!accountColumn.includes('.')) {
     throw new Error(`accountFeatureOffExclusionSql requires a qualified column: ${accountColumn}`);
   }
+  // 消せない機能は、保存値がオフでも止めない（「オフの店」は1つも無い）。
+  if (featureIsRequired(feature)) return '(0)';
   // 内側の別名は外側と衝突しない名前にする。`s` などの短い別名を使うと、
   // 外側が同じ別名のときに相関条件が自分自身との比較になり常に真になる。
   const bundleRow = `FROM account_settings feature_off_row

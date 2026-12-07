@@ -86,6 +86,13 @@ describe('ウェビナー一覧の検索操作', () => {
   })
 })
 describe('ウェビナー一覧の表示状態と操作', () => {
+  it('行のある一覧でも作る操作に古い名前を使わない', async () => {
+    await start()
+    expect(row()).toBeTruthy()
+    expect(screen.queryByText('ウェビナーを作成')).toBeNull()
+    expect(screen.queryByText('ウェビナーをつくる')).toBeNull()
+    for (const link of screen.getAllByRole('link', { name: 'ウェビナーを作る' })) expect(link.getAttribute('href')).toBe('/webinars/new')
+  })
   it('検索中も直前の一覧を残す', async () => {
     await start()
     const pending = deferred<ReturnType<typeof response>>()
@@ -118,7 +125,7 @@ describe('ウェビナー一覧の表示状態と操作', () => {
     expect(view.container.querySelectorAll('[data-list-state]')).toHaveLength(1)
     expect(view.container.querySelector('[data-row-id]')).toBeNull()
     mocks.grand = 0; mocks.list.mockResolvedValue(response([]))
-    fireEvent.click(screen.getByRole('button', { name: 'もう一度読み込む' }))
+    fireEvent.click(within(view.container.querySelector('[data-list-state="error"]') as HTMLElement).getByRole('button', { name: 'もう一度読み込む' }))
     // 全体件数の補助取得も失敗している。未知の件数を0件にしない。
     await screen.findByText('条件に合うものがありません')
     expect(view.container.querySelectorAll('[data-empty-list]')).toHaveLength(1)
@@ -127,6 +134,8 @@ describe('ウェビナー一覧の表示状態と操作', () => {
   it('新規作成の操作名は現在の入口と空の一覧へつながる(DETAIL-02)', async () => {
     mocks.grand = 0; mocks.list.mockResolvedValue(response([])); render(<WebinarList />)
     await screen.findByText('まだウェビナーがありません')
+    expect(screen.queryByText('ウェビナーを作成')).toBeNull()
+    expect(screen.queryByText('ウェビナーをつくる')).toBeNull()
     const links = screen.getAllByRole('link', { name: 'ウェビナーを作る' })
     expect(links.length).toBeGreaterThan(0)
     for (const link of [...links, screen.getByRole('link', { name: '最初のウェビナーを作る' })]) expect(link.getAttribute('href')).toBe('/webinars/new')
@@ -136,7 +145,8 @@ describe('ウェビナー一覧の表示状態と操作', () => {
     await screen.findByText('ウェビナーを表示できませんでした')
     expect(row()).toBeTruthy()
     mocks.list.mockResolvedValue(response([webinar({ title: '再取得した結果' })]))
-    fireEvent.click(screen.getByRole('button', { name: 'もう一度読み込む' }))
+    const notice = screen.getByText('ウェビナーを表示できませんでした').closest('[data-design-part="notice"]') as HTMLElement
+    fireEvent.click(within(notice).getByRole('button', { name: 'もう一度読み込む' }))
     await screen.findByRole('link', { name: '「再取得した結果」の詳細を見る' })
     expect(screen.queryByText('ウェビナーを表示できませんでした')).toBeNull()
   })

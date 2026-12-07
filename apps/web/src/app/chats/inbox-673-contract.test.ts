@@ -1,131 +1,112 @@
-/*
- * #673（点検 #617 N-033）の再発防止の契約テスト（受け側）。
- *
- * これは**書き方の見張り**で、動きの証拠ではない。実際の動きは
- *   - inbox-673-behavior.spec.mjs（Chromiumで描画して操作する）
- *   - inbox-673-account-boundary.test.ts（apps/worker の本物のルート）
- * が受け持つ。ここは、後から手を入れたときに約束の骨組みが黙って
- * 消えていないかだけを見る。
- *
- * 受信箱は `?friend=` を読むが、送り側が `?friendId=` で渡していた
- * ため対象が引き継がれなかった。受け側の約束をここで固定する。
- * 正常: URLの対象を選び、再読込・共有URL・戻るでも維持する。
- * 不正: 口へ渡さず別人も開かず、案内を出す。
- * 別物: 存在しない・別アカウント・選択中と違うアカウントは別人を開かず案内。
- */
-import { readUiSource as readFileSync } from '../../../scripts/test-ui-source.mjs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+// @vitest-environment happy-dom
+import React from 'react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const HERE = dirname(fileURLToPath(import.meta.url))
-const PAGE = readFileSync(join(HERE, 'page.tsx'), 'utf8')
+const fx = vi.hoisted(() => ({
+  params: new URLSearchParams(),
+  replace: vi.fn(),
+  calls: [] as string[],
+}))
 
-/**
- * `start` から `end` までを切り出す。**印が無ければ落とす。**
- * 印を消したまま試験が通ると、何も見ていない試験になる。
- */
-function region(source: string, start: string, end: string): string {
-  const from = source.indexOf(start)
-  if (from < 0) throw new Error(`区間の始まりが見つかりません: ${start}`)
-  const to = source.indexOf(end, from + start.length)
-  if (to < 0) throw new Error(`区間の終わりが見つかりません: ${end}`)
-  return source.slice(from, to)
+vi.mock('next/link', () => ({
+  default: ({ children, href, ...props }: React.ComponentProps<'a'> & { href: string }) =>
+    React.createElement('a', { href, ...props }, children),
+}))
+vi.mock('next/navigation', () => ({
+  useSearchParams: () => fx.params,
+  useRouter: () => ({ push: vi.fn(), replace: fx.replace, refresh: vi.fn(), back: vi.fn(), forward: vi.fn(), prefetch: vi.fn() }),
+  usePathname: () => '/chats',
+}))
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({ selectedAccountId: 'account-a', selectedAccount: { id: 'account-a', name: '本店' }, loading: false }),
+}))
+
+import ChatsPage from './page'
+
+function installFetch(chatGetStatus = 404) {
+  vi.stubGlobal('fetch', async (input: unknown) => {
+    const raw = typeof input === 'string' ? input : String(input)
+    const url = new URL(raw.startsWith('http') ? raw : `https://worker.example.com${raw}`)
+    fx.calls.push(url.pathname)
+    const json = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+    if (url.pathname === '/api/chats') {
+      return json({
+        success: true,
+        data: [{
+          id: 'friend-other', friendId: 'friend-other', friendName: '別の顧客', status: 'unread',
+          lastMessage: 'こんにちは', lastMessageAt: '2026-12-01T00:00:00Z', unreadCount: 1,
+          lineAccountId: 'account-a',
+        }],
+      })
+    }
+    if (url.pathname.startsWith('/api/chats/')) {
+      const id = url.pathname.split('/').pop()
+      if (id === 'friend-other') {
+        return json({
+          success: true,
+          data: {
+            id: 'friend-other', friendId: 'friend-other', friendName: '別の顧客',
+            friendRealName: null, friendPictureUrl: null, operatorId: null, status: 'unread',
+            messages: [], hasMore: false, nextCursor: null, tags: [], support: null,
+          },
+        })
+      }
+      return json({ success: false, error: 'Not found' }, chatGetStatus)
+    }
+    if (url.pathname.startsWith('/api/friends/')) {
+      return json({ success: false, error: 'Not found' }, chatGetStatus)
+    }
+    if (url.pathname === '/api/support-emails') return json({ success: true, data: { items: [], total: 0 } })
+    if (url.pathname === '/api/staff/me') return json({ success: true, data: { id: 'staff-1', role: 'owner', name: '担当者' } })
+    return json({ success: true, data: [] })
+  })
 }
 
-describe('#673-受け URLから対象者を読み、会話を選ぶ', () => {
-  const deepLink = region(PAGE, '// Deep-link from other pages.', 'const clearDeepLink =')
-
-  it('`?friend=` を読み、旧い `?friendId=` の共有URLも受ける', () => {
-    expect(deepLink).toContain("params.get('friend')")
-    expect(deepLink).toContain("params.get('friendId')")
-    // メールの `?thread=` 読みも保つ（app-shell-管理画面 の契約）。
-    expect(deepLink).toContain("params.get('thread')")
-  })
-
-  it('URLの変化（戻る・進む）で選び直す。再読込はURLに残る対象で復元する', () => {
-    // 依存配列は区間の終わり印に含まれるため、PAGE全体で見る。
-    expect(deepLink).toContain('setSelectedChatId(rawFriend)')
-  })
-
-  it('URLに対象が無いときは手選びを消さない', () => {
-    expect(deepLink).toContain('if (!rawFriend) return')
-  })
+beforeEach(() => {
+  fx.params = new URLSearchParams()
+  fx.replace.mockReset()
+  fx.calls.length = 0
 })
 
-describe('#673-受け 不正IDは口へ渡さず別人も開かない', () => {
-  const deepLink = region(PAGE, '// Deep-link from other pages.', 'const clearDeepLink =')
-
-  it('IDの形を見て、素のまま path へ入らない値を弾く', () => {
-    expect(PAGE).toContain('function isSafeFriendIdForInbox(value: string): boolean')
-    expect(PAGE).toContain('/^[A-Za-z0-9_-]+$/')
-    expect(deepLink).toContain('isSafeFriendIdForInbox(rawFriend)')
-  })
-
-  it('不正IDでは選択を作らず、案内だけ出す', () => {
-    const invalid = region(deepLink, 'if (!isSafeFriendIdForInbox(rawFriend))', 'return\n    }')
-    expect(invalid).toContain('setSelectedChatId(null)')
-    expect(invalid).toContain('setDeepLinkNotice(')
-    expect(invalid).not.toContain('loadChatDetail')
-    expect(invalid).not.toContain('api.chats.get')
-  })
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
 })
 
-describe('#673-受け 存在しない・別アカウントは案内の空状態にする', () => {
-  const loader = region(PAGE, 'const res = await api.chats.get(chatId, { limit: CHAT_MESSAGE_PAGE_SIZE })', '} finally {')
+describe('受信箱のURL対象指定と異常系ガード', () => {
+  it('不正な文字を含むfriend指定はAPIを呼ばず別人を開かず案内を出し、一覧へ戻るとURL指定を外す', async () => {
+    fx.params = new URLSearchParams('friend=../bad/path')
+    installFetch()
 
-  it('URL指定の読み込み失敗では別人を開かず案内を出す', () => {
-    expect(loader).toContain('deepLinkIdRef.current === chatId')
-    expect(loader).toContain('setDeepLinkNotice(')
-    // 落ちても他の会話へは倒さない。先頭行の自動選択は無い。
-    expect(PAGE).not.toContain('setSelectedChatId(chats[0]')
-    expect(PAGE).not.toContain('setSelectedChatId(prev')
+    const { container } = render(React.createElement(ChatsPage))
+    await waitFor(() => {
+      expect(container.textContent).toContain('URLの指定が正しくありません')
+    })
+    expect(container.textContent).toContain('会話を開けませんでした')
+    expect(fx.calls.some((p) => p.includes('bad'))).toBe(false)
+
+    fireEvent.click(screen.getByRole('button', { name: '受信箱の一覧へ戻る' }))
+    expect(fx.replace).toHaveBeenCalled()
   })
 
-  it('開けたら案内を消す', () => {
-    expect(loader).toContain("if (deepLinkIdRef.current === chatId) setDeepLinkNotice('')")
-  })
+  it('存在しないfriend指定では別の会話を自動選択せず案内を出し、別の会話を選ぶと案内を消す', async () => {
+    fx.params = new URLSearchParams('friend=missing_friend_99')
+    installFetch(404)
 
-  it('中央に理由と戻り先を出す空状態がある', () => {
-    expect(PAGE).toContain('会話を開けませんでした')
-    expect(PAGE).toContain('受信箱の一覧へ戻る')
-  })
+    const { container } = render(React.createElement(ChatsPage))
+    await waitFor(() => {
+      expect(container.textContent).toContain('存在しないか、見る権限がありません')
+    })
+    expect(container.textContent).toContain('会話を開けませんでした')
+    expect(screen.getByRole('button', { name: '受信箱の一覧へ戻る' })).toBeTruthy()
 
-  it('一覧へ戻るとURLの指定も外し、再読込で復活させない', () => {
-    const clearer = region(PAGE, 'const clearDeepLink =', 'return { deepLinkNotice')
-    expect(clearer).toContain('router.replace(')
-    expect(clearer).toContain('setSelectedChatId(null)')
-  })
-
-  it('手選び・メール選びでは古いURL指定と案内を外す', () => {
-    const manual = region(PAGE, 'const handleSelectChat = (chatId: string) => {', 'void api.chats.markRead')
-    expect(manual).toContain('deepLinkIdRef.current = null')
-    expect(manual).toContain("setDeepLinkNotice('')")
-  })
-})
-
-describe('#673-受け 選択中のLINEアカウントへ固定する', () => {
-  const deepLink = region(PAGE, '// Deep-link from other pages.', 'const clearDeepLink =')
-
-  it('会話を選ぶ前に、友だちの所属アカウントを口で確かめる', () => {
-    expect(deepLink).toContain('await api.friends.get(rawFriend)')
-    expect(deepLink).toContain('lineAccountId')
-  })
-
-  it('選択中と違うアカウントの相手は選ばず、専用の案内を出す', () => {
-    expect(deepLink).toContain('friendAccountId !== selectedAccountId')
-    expect(deepLink).toContain('DEEP_LINK_NOTICE.otherAccount')
-    expect(PAGE).toContain('いま選んでいるLINEアカウントの相手ではありません')
-  })
-
-
-  it('アカウントの切替と一覧の読み込み待ちでやり直す', () => {
-    expect(deepLink).toContain('if (accountsLoading) return')
-  })
-
-  it('遅い照会が新しい選択を上書きしない', () => {
-    expect(deepLink).toContain('deepLinkRequestIdRef.current !== requestId')
-    const manual = region(PAGE, 'const handleSelectChat = (chatId: string) => {', 'void api.chats.markRead')
-    expect(manual).toContain('deepLinkRequestIdRef.current += 1')
+    // 手動で別の会話を選ぶと古い案内が消える
+    const otherChat = await screen.findByText('別の顧客')
+    fireEvent.click(otherChat)
+    await waitFor(() => {
+      expect(container.textContent).not.toContain('会話を開けませんでした')
+    })
   })
 })

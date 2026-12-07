@@ -12,7 +12,7 @@ export default function BroadcastCheckAcknowledgement({ issues, checked, onCheck
   if (issues.length === 0) return null
   return <div className="space-y-3">
     <Notice tone="warn">
-      <p className="font-semibold">配信前チェックに {formatNumber(issues.length)}件 の未確認があります</p>
+      <p className="text-label font-semibold">配信前チェックに {formatNumber(issues.length)}件 の未確認があります</p>
       <ul className="mt-1 list-disc pl-4">{issues.map(issue => <li key={issue}>{issue}</li>)}</ul>
     </Notice>
     <Checkbox checked={checked} onCheckedChange={onCheckedChange} disabled={disabled}

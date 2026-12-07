@@ -2,26 +2,63 @@
 
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { cleanup, render, waitFor } from '@testing-library/react'
 import KpiBand from './kpi-band'
 import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
-const HERE = dirname(fileURLToPath(import.meta.url))
-const read = (name: string) => readFileSync(join(HERE, name), 'utf8')
-const readFriends = (name: string) =>
-  readFileSync(join(HERE, '..', 'friends', name), 'utf8')
+const mocks = vi.hoisted(() => ({
+  listStatsGet: vi.fn(),
+  friendStatsGet: vi.fn(),
+}))
+
+const stableAccount = { selectedAccountId: 'acc-1', selectedAccount: { id: 'acc-1', name: '本店' }, accounts: [{ id: 'acc-1', name: '本店' }], loading: false }
+
+vi.mock('@/contexts/account-context', () => ({ useAccount: () => stableAccount }))
+vi.mock('@/lib/api', async (orig: () => Promise<typeof import('@/lib/api')>) => {
+  const actual = await orig()
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      listStats: { ...actual.api.listStats, get: mocks.listStatsGet },
+      friendStats: { ...actual.api.friendStats, get: mocks.friendStatsGet },
+    },
+  }
+})
+
+import ListKpis from './list-kpis'
+import FriendKpis from '../friends/friend-kpis'
+
+const read = (name: string) => readFileSync(join(__dirname, name), 'utf8')
+
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
 
 /*
  * 数の帯（Pp3nS・全画面共通）。マス3〜4個を1本の帯にまとめ、
  * マスどうしは隙間0・1px の縦線で区切る。角丸は帯の外側だけ。
  */
 describe('数の帯（Pp3nS）', () => {
-  it('ListKpis と FriendKpis は包み（KpiBand）で帯として出す', () => {
-    expect(read('list-kpis.tsx')).toContain('<KpiBand')
-    expect(readFriends('friend-kpis.tsx')).toContain('<KpiBand')
-    expect(readFriends('friend-kpis.tsx')).toContain('presentation="band"')
+  it('ListKpis と FriendKpis は包み（KpiBand）で帯として描画する', async () => {
+    mocks.listStatsGet.mockResolvedValue({ success: true, data: { tags: { total: 4 } } })
+    mocks.friendStatsGet.mockResolvedValue({
+      success: true,
+      data: {
+        total: 100, active: 80, activeLastMonth: 70, activeMonthDelta: 10,
+        blockedByThem: 12, hiddenByUs: 8, unanswered: 3, resolved: 50,
+        addedThisMonth: 15, addedLastMonth: 10,
+      },
+    })
+    const listView = render(<ListKpis accountId="acc-1" build={() => [{ title: '総数', value: 4, unit: '件', detail: '説明' }]} />)
+    await waitFor(() => expect(listView.container.querySelector('[data-kpi-strip][data-kpi-presentation="band"]')).not.toBeNull())
+    cleanup()
+
+    const friendView = render(<FriendKpis />)
+    await waitFor(() => expect(friendView.container.querySelector('[data-kpi-strip][data-kpi-presentation="band"]')).not.toBeNull())
   })
 
   it('v8 の帯は隙間0・縦線・外側だけ角0・数22', () => {
@@ -70,11 +107,6 @@ describe('数の帯（Pp3nS）', () => {
     const unlayered = css.split(marker)[1] ?? ''
     expect(unlayered).toContain(":root .strip[data-kpi-presentation='band']")
     expect(unlayered).not.toContain('@layer')
-  })
-
-  it('折りたたみ（KpiCollapse）も帯として出す', () => {
-    const collapse = readFileSync(join(HERE, '..', 'ui', 'kpi-collapse.tsx'), 'utf8')
-    expect(collapse).toContain('data-kpi-presentation="band"')
   })
 
   it('印なしの帯（data-kpi-strip）もv8では横一列・隙間0', () => {

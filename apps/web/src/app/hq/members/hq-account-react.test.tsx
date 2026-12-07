@@ -103,7 +103,8 @@ describe('メンバー（36-5）', () => {
     await waitFor(() => expect(self.textContent).toContain(lastLoginShort('2026-10-20T09:15:00+09:00')))
     expect(within(table).queryByText('見本 30（あなた）')).toBeNull()
     expect(mocks.title).toHaveBeenCalledWith('メンバー')
-    expect(document.querySelectorAll('h1')).toHaveLength(0)
+    // 統括の情報・請求と同じ型で、題「メンバー」を1つ出す。
+    expect(Array.from(document.querySelectorAll('h1')).map((h) => h.textContent)).toEqual(['メンバー'])
   })
 
   it('招待で管理者・担当者・閲覧のみを選べ、送る口は統括の扱いにする', async () => {
@@ -129,7 +130,7 @@ describe('メンバー（36-5）', () => {
     expect(screen.getByRole('button', { name: '役割' }).textContent).toContain('担当者（業務を操作できる）')
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '変更を保存する' })) })
     const confirm = document.querySelector('[data-design-node="M4jS9"]')!
-    const go = [...confirm.querySelectorAll('button')].find((button) => (button.textContent ?? '').trim().endsWith('変える'))!
+    const go = [...confirm.querySelectorAll('button')].find((button) => (button.textContent ?? '').trim().endsWith('変更する'))!
     await act(async () => { fireEvent.click(go) })
     await waitFor(() => expect(mocks.update).toHaveBeenCalledTimes(1))
     expect(mocks.update.mock.calls[0][0]).toBe('stf-staff')

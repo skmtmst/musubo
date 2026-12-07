@@ -14,15 +14,16 @@ import Notice from '@/components/shared/notice'
 import PeriodPicker from '@/components/shared/period-picker'
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import { RetryLabel } from '@/components/shared/retry-label'
-import { DashboardAsideSection,DashboardColumns,DashboardPage,DashboardRow } from '@/components/templates/dashboard-page'
+import { DashboardAsideSection,DashboardColumns,DashboardPage,DashboardRow,DashboardTop } from '@/components/templates/dashboard-page'
 import { useAccount } from '@/contexts/account-context'
 import { formatNumber,formatTime } from '@/lib/format'
 import { formatWaitRough } from '@/lib/format-duration'
 import { canManageRole,useStaffRole } from '@/lib/staff-role'
-import { SetupTasks, SetupTasksUnavailable, SetupWarningBands, ReservationFormRepairNotices, setupSummary } from '@/v8/onboarding/public/setup-card/index'
+import { ReservationFormRepairNotices, setupSummary } from '@/v8/onboarding/public/setup-card/index'
 import ListState from '@/components/shared/list-state'
 import { useStyleSetup } from '@/v8/onboarding/public/use-style-setup/index'
 import { useSetupWizard } from '@/v8/onboarding/public/setup-wizard/index'
+import { StyleChangeInline } from '@/v8/onboarding/public/style-entry/index'
 import type { AccountStyle, DashboardCardId } from '@line-crm/shared'
 import { Calendar,Image as ImageIcon,Inbox,Package,Plus,SlidersHorizontal } from 'lucide-react'
 import dynamic from 'next/dynamic'
@@ -30,7 +31,9 @@ import { Fragment,useState,type ReactNode } from 'react'
 import { canEditDashboardLayout,greeting,headline } from './dashboard-heading'
 import styles from './dashboard.module.css'
 import { FirstStepsCard,FirstStepsFeedback,summarizeFirstSteps,useFirstSteps } from './first-steps'
+import { isFirstStepsComplete, shouldKeepFirstStepsVisible } from './first-steps-model'
 import { FirstRunDoneDialog } from './first-run-done'
+import { FirstRunPopup, useFirstRunPopup } from './first-run-popup'
 import { StarterRetryNotice, starterRetryVisible, useStarterRetryResult } from './starter-retry'
 import { FriendAddLink } from './friend-add'
 import SectionHeader from './head'
@@ -82,7 +85,7 @@ export default function DashboardV8({ usageStyle, accountStyle = usageStyle ?? '
   /* 〜：はじめの質問の答え・警告の帯・はじめにやること（スタイルの口が読めたときだけ）。 */
   const setup = useStyleSetup(d.selectedAccountId, role)
   const wizard = useSetupWizard(d.selectedAccountId, setup.data?.state, role, setup.reload)
-  const { openStep: openSetupStep, qrRequested } = wizard
+  const { qrRequested } = wizard
   const start = useFirstSteps(d.selectedAccountId, role, { qrOpen: qrRequested, style: setup.data?.state.style ?? accountStyle })
   const starterResult = useStarterRetryResult(d.selectedAccountId)
   const setupRest = setupSummary(setup.data, !canManage)
@@ -349,27 +352,31 @@ export default function DashboardV8({ usageStyle, accountStyle = usageStyle ?? '
     ...d.visibleRight.map((item) => item.id),
   ])
   const looseFailures = partialFailuresWithoutCard(data?.partialFailures ?? [], shownCardIds)
-  const setupBands = setup.data ? <SetupWarningBands data={setup.data} configureAllowed={canManage} role={role} /> : null
   /* 初期セットが入っていない時の［入れ直す］。版は使い方の設定が読めてから渡す（閲覧のみには出さない）。 */
   const starterRetry = canManage && d.selectedAccountId && starterRetryVisible(start.starter, starterResult.inserted) ? (
     <StarterRetryNotice key={d.selectedAccountId} accountId={d.selectedAccountId} starter={start.starter} version={setup.data?.state.version ?? null}
       inserted={starterResult.inserted} onInserted={starterResult.record} onDismiss={starterResult.clear}
       onChanged={() => { start.reload(); setup.reload() }} />
   ) : null
-  const onboardingSummary = start.summary ?? (canManage && setupRest && start.steps.length > 0 ? summarizeFirstSteps(start.steps) : null)
-  const showOnboarding = role !== null && Boolean(onboardingSummary || setupRest || start.error || setup.error || !canManage)
-  const notice = start.error || setup.error || start.progress?.notices?.length || start.summary || starterRetry || setupRest || setup.data?.warnings.length || viewer || d.error || d.periodNotice || looseFailures.length ? (
+  const onboardingSummary = start.summary ?? (start.status === 'ready' && canManage && setupRest && start.steps.length > 0 ? summarizeFirstSteps(start.steps) : null)
+  const keepOnboarding = shouldKeepFirstStepsVisible(start, setup)
+  const showOnboarding = role !== null && Boolean(onboardingSummary || setupRest || start.error || setup.error || !canManage) && (keepOnboarding || !isFirstStepsComplete(onboardingSummary))
+  /* 初回ポップアップ（枠 02 / 02b）と、上の帯の「開店準備 N/9」の札。 */
+  const firstRunPopup = useFirstRunPopup({
+    accountId: d.selectedAccountId, canManage, summary: onboardingSummary, guidePhase: wizard.dialog || start.guide.loading ? 'loading' : start.guide.phase,
+  })
+  const notice = start.error || setup.error || start.progress?.notices?.length || showOnboarding || starterRetry || viewer || d.error || d.periodNotice || looseFailures.length ? (
     <div className={styles.notices}>
       {viewer ? (
         <ReadOnlyNotice />
       ) : null}
-      {setupBands}
+      {/* 未設定のボタンの警告の帯は出さない（承認済み Pen「はじめにやること08d_v04」でこの帯を削除）。 */}
       {starterRetry}
       {showOnboarding ? <FirstStepsCard
-        onRetry={start.reload} summary={onboardingSummary} readOnly={role === 'viewer'} folded={start.folded} onToggle={start.toggle}
+        styleEntry={<StyleChangeInline state={setup.data?.state} error={setup.error} onRetry={setup.reload} />}
+        onRetry={start.reload} summary={onboardingSummary} keepVisible={keepOnboarding} readOnly={role === 'viewer'} role={role} folded={start.folded} onToggle={start.toggle} guide={start.guide}
+        firstMessageInline={(setup.data?.state.style ?? accountStyle) === 'standard'}
         onRecheck={start.watchExpired ? start.rewatch : undefined}
-        onConfigure={setupRest ? () => openSetupStep(setupRest.nextStep) : role !== null && !canManage ? () => openSetupStep('style') : undefined} configureAllowed={canManage}
-        setupTasks={setupRest ? <SetupTasks heading summary={setupRest} onOpenStep={openSetupStep} configureAllowed={canManage} role={role} /> : role !== null && !canManage ? <SetupTasksUnavailable error={setup.error} onRetry={setup.reload} /> : undefined}
         feedback={<>
           {start.error ? <FirstStepsFeedback error={start.error} onRetry={start.reload} /> : null}
           {setup.error && canManage ? <ListState kind="error" title="使い方の設定を確認できませんでした" error={setup.error} onRetry={setup.reload} /> : null}
@@ -401,9 +408,8 @@ export default function DashboardV8({ usageStyle, accountStyle = usageStyle ?? '
       title={usageStyle ? 'ダッシュボード' : greeting(d.staffName)}
       help={headline(data?.asOf, d.displayedHealthRisk)}
       actions={<>
-        <PeriodPicker days={d.period === 'today' ? 1 : d.period === 'last7' ? 7 : 30} supportedDays={[1,7,30]} choices={PERIODS.map((item) => ({ days: item.key === 'today' ? 1 : item.key === 'last7' ? 7 : 30, label: item.label }))} onChange={(value) => d.selectPeriod(value === 1 ? 'today' : value === 7 ? 'last7' : 'last30')} />
         {/* 閲覧のみでも隠さず、灰色＋理由の吹き出し。 */}
-        {canEditLayout ? <Button type="button" onClick={d.openEditor}><SlidersHorizontal size={16} aria-hidden="true" />表示を変える</Button> : <Button type="button" lockedReason={layoutLockReason} disabled={!layoutLockReason}><SlidersHorizontal size={16} aria-hidden="true" />表示を変える</Button>}
+        {canEditLayout ? <Button type="button" onClick={d.openEditor}><SlidersHorizontal size={16} aria-hidden="true" />表示を変更する</Button> : <Button type="button" lockedReason={layoutLockReason} disabled={!layoutLockReason}><SlidersHorizontal size={16} aria-hidden="true" />表示を変更する</Button>}
         {canManage ? <Button variant="primary" href="/broadcasts/new"><Plus size={16} aria-hidden="true" />配信を作る</Button> : <Button variant="primary" lockedReason={manageLockReason} disabled={!manageLockReason}><Plus size={16} aria-hidden="true" />配信を作る</Button>}
       </>}
       notice={notice}
@@ -421,10 +427,11 @@ export default function DashboardV8({ usageStyle, accountStyle = usageStyle ?? '
         onReset={d.resetPreferences}
       /> : null}
     >
-      {todayAsOf ? <p className={styles.asOf} title={todayAsOf}>{todayAsOf}</p> : null}
+      <DashboardTop controls={<div className={styles.periodRow}>{todayAsOf ? <p className={styles.asOf} title={todayAsOf}>{todayAsOf}</p> : null}<PeriodPicker days={d.period === 'today' ? 1 : d.period === 'last7' ? 7 : 30} supportedDays={[1,7,30]} choices={PERIODS.map((item) => ({ days: item.key === 'today' ? 1 : item.key === 'last7' ? 7 : 30, label: item.label }))} onChange={(value) => d.selectPeriod(value === 1 ? 'today' : value === 7 ? 'last7' : 'last30')} /></div>}>
       <KpiBand className={styles.todayBand} appearance="cards" data-design="TodayTasks">
         {bandCells.map((entry) => <Fragment key={entry.id}>{entry.node}</Fragment>)}
       </KpiBand>
+      </DashboardTop>
       {openCell?.cell ? (
         <div className={styles.cellDetail} role="region" aria-label="内訳">
           {openCell.cell.detail}
@@ -436,9 +443,19 @@ export default function DashboardV8({ usageStyle, accountStyle = usageStyle ?? '
         {rows}
         <RecentActivity items={d.notifications} failed={d.notificationFailed} />
       </div>
-      {/* はじめの質問の窓（B-313）。`?setup=0〜|summary` かスタイル未選択の最初の訪問で開く。 */}
+      {/* 設定 › アカウントから操作した場合だけ開く。 */}
       {/* 最初の1通が、この画面で見ている間に届いた時だけ（SPEC-11 ③）。 */}
       {start.arrived && setup.data && d.selectedAccountId && canManage ? <FirstRunDoneDialog accountId={d.selectedAccountId} style={setup.data.state.style} minutes={start.firstRun?.minutes ?? null} steps={start.steps} progress={start.progress} onClose={start.dismissArrived} /> : null}
+      {/* 「開店準備を始めましょう」（枠 02 ＝ PC / 枠 02b ＝ スマホ下部固定）。 */}
+      {firstRunPopup.open && onboardingSummary ? (
+        <FirstRunPopup
+          summary={onboardingSummary}
+          style={setup.data?.state.style ?? accountStyle}
+          onStartGuide={() => { firstRunPopup.close(); start.guide.start() }}
+          onClose={firstRunPopup.close}
+          styleEntry={<StyleChangeInline state={setup.data?.state} error={setup.error} onRetry={setup.reload} />}
+        />
+      ) : null}
       {wizard.dialog}
       {qrRequested && !d.preferences.main.some(item => item.id === 'friend-add' && item.visible) ? <FriendAddLink dialogOnly officialProfileUrl={data?.metrics?.officialProfileUrl.value} visualQa={data?.visualQa} canManage={canManage} /> : null}
     </DashboardPage>

@@ -4,12 +4,10 @@ import { ActivityTime } from '@/components/shared/activity-item'
 import { useFeatureAccess } from '@/lib/use-feature-access'
 
 /*
- * ★V8 友だち追加時の配信の実行の詳細（Pencil ・失敗あり）。
+ * 友だち追加時の配信の実行詳細画面。
  *
- * 型の頭（戻る・題・説明）→ 線 → 左（失敗の帯・行ったこと）と右の欄（この追加について・トーク・設定）。
+ * 型の頭（パンくず・題・説明）→ 線 → 左（失敗の帯・行ったこと）と右の欄（この追加について・トーク・設定）。
  * 白い板が 1100px を切ったら右の欄を左の下へ畳む。
- * 取得・もう一度実行・戻り先の引き継ぎ（R268・M010・M011）は `app/friend-add-settings/runs/detail/detail-v8.tsx`
- * から写した（import はしない）。動きの一覧は BEHAVIOR.md。
  */
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -40,24 +38,24 @@ import { withHonorific } from '@line-crm/shared'
 type ActionRun = FriendAddRunDetail['actionRuns'][number]
 
 /** 処理の種類の名前（設定の言葉が読めないとき）。 */
-const ACTION_LABELS: Record<string, string> = {
+const ACTION_LABELS: Record<string, string> = Object.assign(Object.create(null), {
   tag: 'タグ操作',
   friend_field: '友だち情報の更新',
   support_mark: '対応マークの更新',
   scenario: 'シナリオ操作',
   common_var: '共通情報の更新',
   mile: 'マイル付与',
-}
+})
 
 /** 失敗の帯の「〇〇ところで止まりました」。 */
-const ACTION_STOPPED_AT: Record<string, string> = {
+const ACTION_STOPPED_AT: Record<string, string> = Object.assign(Object.create(null), {
   tag: 'タグを付けるところ',
   friend_field: '友だち情報を更新するところ',
   support_mark: '対応マークを付けるところ',
   scenario: 'シナリオを始めるところ',
   common_var: '共通情報を更新するところ',
   mile: 'マイルを付けるところ',
-}
+})
 
 /** 設定の処理（`add_tag` など）と、実行した処理の種類（`tag` など）が同じ仲間か。 */
 const CONFIGURED_KIND: Record<string, string> = { add_tag: 'tag', remove_tag: 'tag', start_scenario: 'scenario' }
@@ -82,7 +80,7 @@ export function pastTense(label: string): string {
 export function actionTitle(action: ActionRun, configured: unknown[] | undefined): string {
   const index = Number(action.stableId.split(':').pop())
   const config = Number.isInteger(index) ? configured?.[index] : undefined
-  const fallback = ACTION_LABELS[action.type] ?? '処理'
+  const fallback = Object.prototype.hasOwnProperty.call(ACTION_LABELS, action.type) ? ACTION_LABELS[action.type] : '処理'
   if (!config || typeof config !== 'object') return fallback
   const { type, label } = config as { type?: unknown; label?: unknown }
   if (typeof label !== 'string' || !label || typeof type !== 'string' || CONFIGURED_KIND[type] !== action.type) return fallback
@@ -127,7 +125,7 @@ function FriendAddRunDetailInner() {
   usePageTitle('友だち追加時配信・実行詳細')
   const searchParams = useSearchParams()
   const runId = searchParams.get('id') ?? ''
-  /* 一覧から受け取った絞り込み・ページ位置を戻り先へ引き継ぐ（R268）。 */
+  /* 一覧から受け取った絞り込み・ページ位置を戻り先 URL へ引き継ぐ。 */
   const listHref = useMemo(() => {
     const params = new URLSearchParams()
     for (const key of ['kind', 'status', 'attribution', 'rule_id', 'pages']) {
@@ -137,7 +135,7 @@ function FriendAddRunDetailInner() {
     const query = params.toString()
     return `/friend-add-settings/runs${query ? `?${query}` : ''}`
   }, [searchParams])
-  /* 板の頭の「← 〇〇へ」は 2026-10-08 に無くした。一覧へは上の帯のパンくずで戻る。 */
+  /* 一覧へは上の帯のパンくずで戻る。 */
   usePageCrumbs([{ label: '友だち追加時の配信', href: '/friend-add-settings' }, { label: '実行結果', href: listHref }])
   const { selectedAccountId, loading: accountLoading } = useAccount()
   const role = useStaffRole()
@@ -277,7 +275,7 @@ function FriendAddRunDetailInner() {
     : '経路が分からない'
   const ruleLabel = detail.rule ? `${detail.rule.name ?? '名前は未取得'}（第${detail.rule.versionNumber ?? emptyValue('unknown')}版）` : '使用ルールは未取得'
   const messageType = detail.rule?.definition?.messageType
-  const messageLabel = messageType ? MESSAGE_TYPE_LABEL[messageType] ?? '案内' : '案内'
+  const messageLabel = messageType && Object.prototype.hasOwnProperty.call(MESSAGE_TYPE_LABEL, messageType) ? MESSAGE_TYPE_LABEL[messageType] : '案内'
   const deliveryUnknown = detail.errorCode === DELIVERY_UNKNOWN_CODE
   /* 案内を送らなかった記録（再追加で案内なし・送れなかった）は「案内を送った」を出さない。 */
   const messageSent = detail.status !== 'suppressed' && !deliveryUnknown && !(detail.status === 'failed' && failedActions.length === 0)
@@ -289,7 +287,7 @@ function FriendAddRunDetailInner() {
     ? `${firstFailed + (messageSent ? 2 : 1)}つ目の処理を完了できませんでした`
     : routingAction(detail.status, detail.errorCode)
   const bandNote = failedActions.length > 0
-    ? `${messageSent ? '案内は届いています。' : ''}${ACTION_STOPPED_AT[actionRuns[firstFailed]?.type ?? ''] ?? '処理のところ'}で止まりました。`
+    ? `${messageSent ? '案内は届いています。' : ''}${Object.prototype.hasOwnProperty.call(ACTION_STOPPED_AT, actionRuns[firstFailed]?.type ?? '') ? ACTION_STOPPED_AT[actionRuns[firstFailed].type] : '処理のところ'}で止まりました。`
     : deliveryUnknown
       ? '届いたか分かりません。二重に届かないよう、自動では送り直しません。トークで確かめてください。'
       : '案内を送れませんでした。理由を確かめて、もう一度実行できます。'

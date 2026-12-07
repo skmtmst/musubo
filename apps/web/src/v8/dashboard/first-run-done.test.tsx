@@ -2,8 +2,12 @@
 import React from 'react'
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-const net = vi.hoisted(() => ({ progress: vi.fn(), dismiss: vi.fn(), starterSet: vi.fn(), starterItems: vi.fn() }))
-vi.mock('@/lib/api', () => ({ api: { gettingStarted: { get: net.progress, dismiss: net.dismiss } } }))
+const net = vi.hoisted(() => ({
+  progress: vi.fn(), dismiss: vi.fn(), starterSet: vi.fn(), starterItems: vi.fn(),
+  /* ガイドの進み具合はサーバーが正本。この窓の試験では読み書きさせない。 */
+  guideGet: vi.fn(() => Promise.resolve({ data: null })), guidePut: vi.fn(() => Promise.resolve({ data: null })),
+}))
+vi.mock('@/lib/api', () => ({ api: { gettingStarted: { get: net.progress, dismiss: net.dismiss, guide: { get: net.guideGet, put: net.guidePut } } } }))
 vi.mock('@/lib/api/helpers/styles', () => ({ styleApi: { starterSet: net.starterSet, starterItems: net.starterItems } }))
 vi.mock('@/components/shared/list-navigation', async importOriginal => ({
   ...await importOriginal<typeof import('@/components/shared/list-navigation')>(),
@@ -53,12 +57,15 @@ describe('最初の1通が届いた時の窓', () => {
     expect(waitingForFirstMessage(steps({}))).toBe(false)
   })
 
-  it('閲覧のみは状態を1回読み、自動の読み直しと窓を出さない', async () => {
+  it('閲覧のみは状態を読まず（サーバーが断るため）、権限がない形で返し、自動の読み直しと窓を出さない', async () => {
     net.progress.mockResolvedValue({success:true,data:{steps:KEYS.map(key=>({key,state:key==='firstMessage'?'todo':'done',href:'/getting-started',reason:null})),firstRun:null,starter:null}})
     const timer = vi.spyOn(window,'setInterval')
     const { result } = renderHook(() => useFirstSteps('a', 'viewer', { qrOpen: true }))
-    await waitFor(() => expect(result.current.summary).not.toBeNull())
-    expect(net.progress).toHaveBeenCalledTimes(1)
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)) })
+    expect(result.current.summary).toBeNull()
+    expect(result.current.status).toBe('error')
+    expect((result.current.error as { status?: number } | null)?.status).toBe(403)
+    expect(net.progress).not.toHaveBeenCalled()
     expect(timer.mock.calls.filter(([, delay]) => delay === 10_000)).toHaveLength(0)
     timer.mockRestore()
     expect(result.current.arrived).toBe(false)
@@ -98,11 +105,30 @@ describe('最初の1通が届いた時の窓', () => {
     await waitFor(() => expect(screen.getByText('止めています')).toBeTruthy())
     expect(screen.queryByText(/読まれ/)).toBeNull()
     const next = screen.getAllByRole('link', { name: '開く' }).map((link) => link.getAttribute('href'))
-    expect(next).toEqual(['/restaurant-test/tables', '/restaurant-test/google?tab=hours', '/restaurant-test/inventory', '/restaurant-test/line-followup'])
+    expect(next).toEqual(['/?guide=richMenu', '/restaurant-test/tables', '/restaurant-test/google?tab=hours', '/restaurant-test/inventory', '/restaurant-test/line-followup'])
     expect(screen.queryByText('コースとメニューを登録する')).toBeNull()
-    expect(next).toHaveLength(4)
+    expect(next).toHaveLength(5)
     for (const button of screen.getAllByRole('button', { name: '閉じる' })) fireEvent.click(button)
     expect(onClose).toHaveBeenCalled()
     expect(net.dismiss).not.toHaveBeenCalled()
   })
+})
+
+it('共通の進捗を使いながら最初の1通を監視し、完了後も同じ結果を表示する', async () => {
+  const { GuideSharedProvider } = await import('@/v8/onboarding/public/guide-shared/index')
+  const setWatch = vi.fn()
+  const run = { status: 'ready', steps: steps({ firstMessage: 'todo' }), refresh: vi.fn(), reload: vi.fn(), watchExpired: false, rewatch: vi.fn() }
+  const progress = { status: 'ready', progress: null, reload: vi.fn() }
+  const makeValue = () => ({ guide: null, summary: null, setup: { accountId: 'a', run, progress, setWatch } })
+  const { result, rerender } = renderHook(({ value }) => useFirstSteps('a', 'owner', { style: 'standard' }), {
+    initialProps: { value: makeValue() },
+    wrapper: ({ children }) => <GuideSharedProvider value={makeValue() as never}>{children}</GuideSharedProvider>,
+  })
+  await waitFor(() => expect(setWatch).toHaveBeenCalledWith(expect.any(Symbol), true))
+  expect(result.current.summary).not.toBeNull()
+  expect(net.progress).not.toHaveBeenCalled()
+  run.steps = steps({})
+  rerender({ value: makeValue() })
+  await waitFor(() => expect(result.current.summary?.steps.find(step => step.key === 'firstMessage')?.done).toBe(true))
+  expect(net.progress).not.toHaveBeenCalled()
 })

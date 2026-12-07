@@ -1,21 +1,24 @@
+// @vitest-environment happy-dom
+import React from 'react'
 import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+import { join } from 'node:path'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it } from 'vitest'
+import DateTimeField from './date-time-field'
 
-const DIR = dirname(fileURLToPath(import.meta.url))
-const source = readFileSync(join(DIR, 'date-time-field.tsx'), 'utf8')
-const styles = readFileSync(join(DIR, 'time-field-v8.module.css'), 'utf8')
+const styles = readFileSync(join(__dirname, 'time-field-v8.module.css'), 'utf8')
 
-/**
- * 監査 R156：390px 幅で日時選択の「分」欄がポップアップと画面の右へ
- * はみ出していた。時・分の選択は固定幅（standard=176px）ではなく
- * 箱の内幅へ追従する（size="full"）ことが約束。
- */
-describe('日時選択の時・分欄は幅に追従する（R156）', () => {
-  it('時刻の入力は親の幅へ追従する（固定176pxにしない）', () => {
-    expect(source).toMatch(/<TimeFieldV8[\s\S]*?size="field"/)
-    expect(source).not.toContain('<Select')
+afterEach(cleanup)
+
+describe('日時選択の時・分欄の幅追従契約', () => {
+  it('時刻の入力は素のselectを使わずTimeFieldV8を幅追従で描画する', () => {
+    render(React.createElement(DateTimeField, { value: '2026-10-01T10:30', onChange: () => {}, 'aria-label': '配信日時' }))
+    fireEvent.click(screen.getByRole('button', { name: /配信日時/ }))
+    const dialog = screen.getByRole('dialog')
+    expect(dialog.querySelector('select')).toBeNull()
+    const timeField = dialog.querySelector('[data-choice-time][data-size="field"]')
+    expect(timeField).not.toBeNull()
+    expect(timeField?.querySelector('input[role="combobox"]')).not.toBeNull()
     expect(styles).toMatch(/\.root\s*\{[^}]*width:\s*100%/)
   })
 

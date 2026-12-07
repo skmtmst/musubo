@@ -40,7 +40,8 @@ import { type ActionMenuItem } from '@/components/shared/action-menu'
 import ContextMenu from '@/components/shared/context-menu'
 import { DelayedSkeleton, Skeleton } from '@/components/shared/skeleton'
 import { notifyToast } from '@/components/shared/toast'
-import { describeApiFailure, permissionDeniedMessage } from '@/components/shared/api-error-message'
+import { describeApiFailureForRole, forbiddenMessageForRole } from '@/components/shared/role-forbidden-message'
+import { useStaffRole } from '@/lib/staff-role'
 import StepUpPrompt, { isStepUpRequired, type StepUpRequest } from '@/components/step-up-prompt'
 import {
   MANAGE_REASON,
@@ -80,7 +81,7 @@ function matchesQuery(item: OutgoingWebhookOverview, query: string): boolean {
   // 管理画面 と同じ探し方：名前・URL・出来事の種類（大文字小文字を区別しない）。
   const q = query.trim().toLocaleLowerCase('ja-JP')
   if (!q) return true
-  return [item.name, item.url, ...item.eventTypes].some((value) => value.toLocaleLowerCase('ja-JP').includes(q))
+  return [item.name, item.url, ...item.eventTypes].some((value) => typeof value === 'string' && value.toLocaleLowerCase('ja-JP').includes(q))
 }
 
 function isFailing(item: OutgoingWebhookOverview): boolean {
@@ -97,9 +98,12 @@ export default function WebhooksOutgoingV8() {
   const accountRef = useRef(selectedAccountId)
   accountRef.current = selectedAccountId
   // 同じ店へ戻った場合も、切替前の要求は別の世代として扱う。
+  const mountedRef = useRef(false)
+  useEffect(() => { mountedRef.current = true; return () => { mountedRef.current = false } }, [])
   const accountScopeRef = useRef({ accountId: selectedAccountId })
   if (accountScopeRef.current.accountId !== selectedAccountId) accountScopeRef.current = { accountId: selectedAccountId }
   const narrow = useNarrowViewport()
+  const staffRole = useStaffRole()
   const management = useWebhookWriteAccess()
   const ownership = useWebhookWriteAccess(true)
   const canManage = management.allowed
@@ -220,7 +224,7 @@ export default function WebhooksOutgoingV8() {
     if (!canManageWebhooksNow()) { setError(management.reason ?? '担当者の確認が終わるまでお待ちください。'); return }
     const accountId = selectedAccountId
     const scope = accountScopeRef.current
-    const isCurrent = () => accountScopeRef.current === scope
+    const isCurrent = () => mountedRef.current && accountScopeRef.current === scope
     if (!accountId || accountRef.current !== accountId || loadedAccountId !== accountId) {
       setError('LINEアカウントの一覧を読み直してください')
       return
@@ -251,10 +255,7 @@ export default function WebhooksOutgoingV8() {
       await reload()
       if (!isCurrent()) return
       clear()
-      notifyToast(`「${item.name}」を${!currentActive ? '動かしました' : '止めました'}。`, {
-        actionLabel: '元に戻す',
-        onAction: () => { if (isCurrent()) void handleToggle(item, !currentActive) },
-      })
+      notifyToast(`「${item.name}」を${!currentActive ? '動かしました' : '止めました'}。`)
     } catch (caught) {
       if (!isCurrent()) return
       saveErrors.capture(caught);
@@ -266,7 +267,7 @@ export default function WebhooksOutgoingV8() {
 
  return
       fail(forbidden
-        ? permissionDeniedMessage('store')
+        ? forbiddenMessageForRole(staffRole, 'store', { error: caught })
         : `「${item.name}」は切り替えの応答を受け取れませんでした。一覧の表示を確かめてください。変わっている可能性があります。`)
     } finally {
       if (isCurrent()) {
@@ -340,7 +341,7 @@ export default function WebhooksOutgoingV8() {
       const forbidden = caught instanceof ApiError && caught.status === 403
       { if (!fieldFailure)
       setDeleteError(forbidden
-        ? permissionDeniedMessage('store')
+        ? forbiddenMessageForRole(staffRole, 'owner', { error: caught })
         : 'この送り先を削除できませんでした。状態を読み直してから、もう一度お試しください。') }
     } finally {
       if (accountScopeRef.current === deleteTarget.scope) setDeleting(false)
@@ -392,9 +393,7 @@ export default function WebhooksOutgoingV8() {
       }
       if (accountRef.current !== accountId) return
       { if (!fieldFailure)
-      setRotateError(describeApiFailure(caught, 'シークレットの更新', {
-        scope: 'store',
-      })) }
+      setRotateError(describeApiFailureForRole(caught, 'シークレットの更新', staffRole, 'owner')) }
     } finally {
       if (accountScopeRef.current === rotateTarget.scope) setRotating(false)
     }
@@ -550,9 +549,10 @@ export default function WebhooksOutgoingV8() {
     listBody = (
       <ListState
         kind="error"
+        error={overview.outgoingErrorCause} forbiddenDescription={forbiddenMessageForRole(staffRole, 'store', { error: overview.outgoingErrorCause })}
         title="送り先を読み込めませんでした"
-        description="登録内容は消えていません。通信の状態を確認して、もう一度お試しください。"
-        onRetry={() => void reload()}
+        description={overview.outgoingErrorCause instanceof ApiError && (overview.outgoingErrorCause.status === 403 || overview.outgoingErrorCause.status === 429) ? undefined : '登録内容は消えていません。通信の状態を確認して、もう一度お試しください。'}
+        onRetry={() => reload()}
       />
     )
   } else if (visible.length === 0) {
@@ -608,7 +608,7 @@ export default function WebhooksOutgoingV8() {
                 <Th grow className={styles.colName}>{folderMove.pageCheckbox}つなぎ先</Th>
                 <Th className={styles.colWhen}>いつ送るか</Th>
                 <Th className={styles.colPayload}>送るもの</Th>
-                <Th align="right" className={styles.colCount}>この30日</Th>
+                <Th align="right" className={styles.colCount}>過去30日</Th>
                 <Th className={styles.colState}>ようす</Th>
                 <Th className={styles.colOps}>操作</Th>
               </TableHeadRow>
@@ -755,7 +755,12 @@ export default function WebhooksOutgoingV8() {
             outgoing: ready ? displayed : null,
             incomingCount: overview.incomingCount,
             summary,
+            outgoingLoading: outgoingStatus === 'loading' && Boolean(selectedAccountId),
+            incomingLoading: overview.incomingStatus === 'loading' && Boolean(selectedAccountId),
+            summaryLoading: overview.summaryStatus === 'loading' && Boolean(selectedAccountId),
           })}
+          summaryError={ready && overview.summaryStatus === 'error'}
+          onRetrySummary={() => void overview.reloadSummary()}
         />
       </>}
       folders={<>

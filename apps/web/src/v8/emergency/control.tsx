@@ -1,5 +1,7 @@
 'use client'
-import { japaneseDetailOf } from '@/components/shared/api-error-message'
+
+import { knownValue } from '@/lib/known-value'
+import { isForbiddenOrRateLimited, japaneseDetailOf } from '@/components/shared/api-error-message'
 import { useEmergencyTarget } from './control-target'
 import { useRunningVersion } from '@/lib/use-running-version'
 
@@ -100,7 +102,7 @@ const CAPABILITY_SHORT: Partial<Record<keyof typeof CAPABILITY_LABEL, string>> =
   // 上の「何を止めますか」のチェックと同じ短い言い方。
   automation_actions: '自動処理',
 }
-const capabilityShort = (capability: keyof typeof CAPABILITY_LABEL) => CAPABILITY_SHORT[capability] ?? CAPABILITY_LABEL[capability]
+const capabilityShort = (capability: keyof typeof CAPABILITY_LABEL) => knownValue(CAPABILITY_SHORT, capability, knownValue(CAPABILITY_LABEL, capability, '対象を確認できません'))
 /** 記録の表に出す件数。全部は更新履歴のタブで見る。 */
 const RECORD_LIMIT = 10
 
@@ -145,6 +147,8 @@ const EmergencyControlV8 = (
   const [recordEntry, setRecordEntry] = useState<LogEntryFacts | null>(null)
   const [entries, setEntries] = useState<OperationHistoryEntry[]>([])
   const [historyState, setHistoryState] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [historyErrorCause, setHistoryErrorCause] = useState<unknown>(null)
+  const [historySeq, setHistorySeq] = useState(0)
 
   const [feedback, setFeedback] = useState<Feedback>(null)
   const [needsReload, setNeedsReload] = useState(false)
@@ -274,6 +278,7 @@ const EmergencyControlV8 = (
   useEffect(() => {
     let cancelled = false
     setHistoryState('loading')
+    setHistoryErrorCause(null)
     api.operations.history(HISTORY_FETCH_LIMIT)
       .then((response) => {
         if (cancelled) return
@@ -284,11 +289,14 @@ const EmergencyControlV8 = (
           setHistoryState('error')
         }
       })
-      .catch(() => {
-        if (!cancelled) setHistoryState('error')
+      .catch((caught: unknown) => {
+        if (!cancelled) {
+          setHistoryErrorCause(caught)
+          setHistoryState('error')
+        }
       })
     return () => { cancelled = true }
-  }, [])
+  }, [historySeq])
 
   /* 停止中の incident が確定したら復旧前検査を取り、確認画面へ出す。 */
   const activeIncidentId = control?.activeIncidentId ?? null
@@ -635,7 +643,7 @@ const EmergencyControlV8 = (
               <p className={styles.stoppedText}>
                 <span className={styles.stoppedDot}>● </span>
                 止めている　{formatStopRange(control.stoppedAt, null)}から・{control.actorId ?? '担当者不明'}・
-                {(stopIncident?.capabilities ?? selectedCapabilities).map((capability) => CAPABILITY_LABEL[capability]).join('・')}
+                {(stopIncident?.capabilities ?? selectedCapabilities).map((capability) => knownValue(CAPABILITY_LABEL, capability, '対象を確認できません')).join('・')}
               </p>
               <Button
                 type="button"
@@ -731,7 +739,13 @@ const EmergencyControlV8 = (
           </div>
         ) : historyState === 'error' ? (
           <div className={styles.card} style={{ marginTop: 12 }}>
-            <ListState kind="error" title="記録を読み込めませんでした" description="履歴なしとは扱いません。" />
+            <ListState
+              kind="error"
+              title="記録を読み込めませんでした"
+              description={historyErrorCause && isForbiddenOrRateLimited(historyErrorCause) ? undefined : '履歴なしとは扱いません。'}
+              error={historyErrorCause ?? undefined}
+              onRetry={() => setHistorySeq((n) => n + 1)}
+            />
           </div>
         ) : recordRows.length === 0 ? (
           <div className={styles.card} style={{ marginTop: 12 }}>
@@ -760,7 +774,7 @@ const EmergencyControlV8 = (
                       </td>
                       {/* 「名前（役割・所属）」は名前だけを出し、全文は title（絵 OHwbU は名前だけ）。 */}
                       <td title={entry.actorId} className={styles.cellTruncate}>{entry.actorId.split('（')[0].trim() || entry.actorId}</td>
-                      <td title={entry.capabilities.map((capability) => CAPABILITY_LABEL[capability]).join('・')} className={styles.cellTruncate}>
+                      <td title={entry.capabilities.map((capability) => knownValue(CAPABILITY_LABEL, capability, '対象を確認できません')).join('・')} className={styles.cellTruncate}>
                         {entry.capabilities.length > 3 ? `${entry.capabilities.slice(0, 3).map(capabilityShort).join('・')} ほか${entry.capabilities.length - 3}` : entry.capabilities.map(capabilityShort).join('・')}
                       </td>
                       <td title={entry.detail ? `${entry.reason}（${entry.detail}）` : entry.reason} className={styles.cellTruncate}>
@@ -806,7 +820,9 @@ const EmergencyControlV8 = (
             <Button
               type="button"
               variant="danger"
-              onClick={() => void runStop(stepUpMethod === 'password' ? stopPassword : stopCode)}
+              onClick={() => runStop(stepUpMethod === 'password' ? stopPassword : stopCode)}
+              busy={running}
+              busyLabel="緊急停止しています…"
               lockedReason={lockedReason}
               disabled={!canRunStop} title={mutationLocked || running ? '処理中です。' : !canRunStop ? '止める理由、確認の言葉、本人確認を入力してください。' : undefined}
             >
@@ -835,7 +851,7 @@ const EmergencyControlV8 = (
           {confirmMode === 'stop' ? (
             <>
               <Card surface="muted" corner="control" contentPadding="var(--polish-space-field)" gap="tight">
-                <p>止める対象：{selectedTargets.map((key) => `${targetLabels[key].label} ${impactText(key)}`).join('・')}</p>
+                <p className="text-body">止める対象：{selectedTargets.map((key) => `${targetLabels[key].label} ${impactText(key)}`).join('・')}</p>
               </Card>
               <DialogFormRow><Field label="止める理由" htmlFor="emergency-reason-v8" required><SaveErrorField names={["reason"]}><TextField
                 id="emergency-reason-v8"
@@ -873,7 +889,7 @@ const EmergencyControlV8 = (
             </>
           )}
           <DialogFormRow>
-            <p>確認のため「{confirmMode === 'stop' ? '停止' : '復旧'}」と入力してください</p>
+            <p className="text-body">確認のため「{confirmMode === 'stop' ? '停止' : '復旧'}」と入力してください</p>
             <Field label="確認の文字" required><SaveErrorField names={["confirmWord","confirm_word"]}><TextField
               value={confirmWord}
               onChange={(event) => setConfirmWord(event.target.value)}

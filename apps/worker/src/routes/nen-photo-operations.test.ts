@@ -4,6 +4,7 @@ import { Hono } from 'hono';
 
 const mocks = vi.hoisted(() => ({
   accountAccess: vi.fn(),
+  photoSafetyAllowed: vi.fn(),
   metrics: vi.fn(),
   assessment: vi.fn(),
   processAsset: vi.fn(),
@@ -45,6 +46,7 @@ vi.mock('@line-crm/db', () => ({
 vi.mock('../services/account-access.js', () => ({ canAccessAllLineAccounts: mocks.accountAccess }));
 vi.mock('../services/line-proxy-send.js', () => ({ pushViaHarnessProxy: mocks.push }));
 vi.mock('../services/file-scan.js', () => ({ getFileScanBySubject: async () => ({ status: 'clean' }) }));
+vi.mock('../services/photo-safety-state.js', () => ({ photoSafetyAllowed: mocks.photoSafetyAllowed }));
 
 const { nenPhotoOperations } = await import('./nen-photo-operations.js');
 
@@ -66,7 +68,7 @@ function harness(options: {
         viewPermissionKeys: options.viewPermissions ?? [],
       });
     }
-    c.env = { DB: {}, IMAGES: { get: mocks.r2Get } };
+    c.env = { DB: {}, IMAGES: { get: mocks.r2Get }, NEN_PHOTO_PUBLIC_PIPELINE_ENABLED: 'true' };
     await next();
   });
   app.route('/', nenPhotoOperations);
@@ -125,7 +127,7 @@ function bulkHarness(options: {
       id: 'staff-a', name: '担当者', role: 'staff', readOnly: false,
       permissionKeys: ['photo.submission.view', 'photo.submission.review', 'photo.submission.bulk_review'],
     });
-    c.env = { DB: db, WORKER_PUBLIC_URL: 'https://worker.example' };
+    c.env = { DB: db, WORKER_PUBLIC_URL: 'https://worker.example', NEN_PHOTO_PUBLIC_PIPELINE_ENABLED: 'true' };
     await next();
   });
   app.route('/', nenPhotoOperations);
@@ -136,6 +138,7 @@ function bulkHarness(options: {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.accountAccess.mockResolvedValue(true);
+  mocks.photoSafetyAllowed.mockResolvedValue(true);
   mocks.metrics.mockResolvedValue({
     pendingCount: 2, reviewedCount: 3, averageReviewMinutes: 14.5,
     oldestPendingAt: '2026-09-01T00:00:00.000Z', attentionCount: 1,
@@ -300,6 +303,11 @@ describe('photo review operations API', () => {
       .request('/api/nen-members/photos/decisions/bulk', request)).status).toBe(403);
     const success = await harness().request('/api/nen-members/photos/decisions/bulk', request);
     expect(success.status).toBe(201);
+
+    mocks.photoSafetyAllowed.mockResolvedValueOnce(false);
+    const blocked = await harness().request('/api/nen-members/photos/decisions/bulk', request);
+    expect(blocked.status).toBe(409);
+    expect(await blocked.json()).toMatchObject({ code: 'file_scan_blocked', photoId: 'photo-1' });
 
     mocks.bulk.mockResolvedValueOnce({ kind: 'risk_not_low', photoId: 'photo-1' });
     const risk = await harness().request('/api/nen-members/photos/decisions/bulk', request);

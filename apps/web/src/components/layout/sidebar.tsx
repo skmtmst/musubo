@@ -1,5 +1,6 @@
 'use client'
 
+import { SetupChip } from '@/components/shell/setup-chip'
 import SharedButton from '@/components/shared/button'
 import { useRememberedSidebar } from './use-remembered-sidebar'
 import { revealInScroller } from './sidebar-current-item'
@@ -15,12 +16,12 @@ import { defaultTitleForPath } from '@/components/shell/app-top-bar'
 import { usePageChrome } from '@/components/shell/page-chrome'
 import { useAccount } from '@/contexts/account-context'
 import { useAccountStyle } from '@/hooks/use-account-style'
-import { restaurantTestUiEnabled } from '@/lib/environment-features'
 import { styleMenuItemVisible, styleMenuLabel } from './style-menu'
 import { allowFeatureNavigation, featureGateVisibility, usePreparingDialog } from './sidebar-feature-gate'
 import { SIDEBAR_TOGGLE_EVENT,UNANSWERED_REFRESH_EVENT } from '@/lib/events'
 import {
 FEATURE_SETTINGS_UPDATED_EVENT,
+PREPARING_MENU_ITEM_ID,
 SIDEBAR_FEATURE_BY_HREF,
 SPECIALIZED_FEATURE_KEYS,
 } from '@/lib/feature-settings'
@@ -242,7 +243,9 @@ export default function Sidebar({
   // 同じ画面の別タブをメニューへ出す項目（コンバージョン、データ移行）が
   // あるため、pathnameだけでなくクエリも選択状態へ反映する。
   useEffect(() => {
+    let active = true
     const sync = () => setCurrentSearch(window.location.search)
+    const scheduleSync = () => queueMicrotask(() => { if (active) sync() })
     sync()
     window.addEventListener('popstate', sync)
     /*
@@ -255,15 +258,16 @@ export default function Sidebar({
     const originalReplaceState = history.replaceState
     history.pushState = function (...args) {
       const result = originalPushState.apply(this, args)
-      sync()
+      scheduleSync()
       return result
     }
     history.replaceState = function (...args) {
       const result = originalReplaceState.apply(this, args)
-      sync()
+      scheduleSync()
       return result
     }
     return () => {
+      active = false
       window.removeEventListener('popstate', sync)
       history.pushState = originalPushState
       history.replaceState = originalReplaceState
@@ -375,6 +379,8 @@ export default function Sidebar({
          */
 
         if (isHq) return true
+        // デリバリー受注は準備中。左メニューには出さない（機能設定には「準備中」で残す）。
+        if (item.id === PREPARING_MENU_ITEM_ID) return false
         if (restaurantStyle && restaurantHiddenItemIds.includes(item.id)) return false
         const savedSettings = explicitSettings?.accountId === selectedAccountId ? explicitSettings.value : canManageRole(staffRole) ? false : null
         if (!styleMenuItemVisible(item, accountStyle.data?.style ?? null, savedSettings, accountStyle.data?.styleSelected === true)) return false
@@ -387,7 +393,7 @@ export default function Sidebar({
         // 失敗時にも必須ナビは残す。任意機能だけを権限・可視性で絞る。
         // 変えられる権限でも見えるだけ権限でも、メニューには出す（N-424）。
         const permissionKey = item.permissionKey ?? item.href
-        if (staffReadRole === 'staff' && !canManageRole(staffReadRole) && !item.required && !staffPermissions.includes(permissionKey) && !staffViewPermissions.includes(permissionKey)) return false
+        if (staffReadRole === 'staff' && !canManageRole(staffReadRole) && (!item.required || item.staffPermissionApplies) && !staffPermissions.includes(permissionKey) && !staffViewPermissions.includes(permissionKey)) return false
         const gated = featureGateVisibility(item); if (gated !== undefined) return gated
         const featureKey = SIDEBAR_FEATURE_BY_HREF[item.href]
         if (!featureKey) return true
@@ -825,7 +831,6 @@ export default function Sidebar({
                   // V8は多数の別画面を先読みせず、選んだ画面だけ読み込む。
                   prefetch={false}
                   onClick={(event) => {
-                    if (item.id === 'restaurant-delivery' && !restaurantTestUiEnabled()) { event.preventDefault(); return }
                     if (allowFeatureNavigation(event, item.href, item.label, preparing)) setCurrentSearch(item.href.includes('?') ? `?${item.href.split('?')[1]}` : '')
                   }}
                   title={collapsed && !drawer ? undefined : visibleLabel}
@@ -841,7 +846,7 @@ export default function Sidebar({
                     なって一覧の中でそこだけ浮き、目が先にそこへ行く。
                     印は「いまここ」を示せれば足りる。
                   */
-                  className={`${styles.item} ${item.id === 'restaurant-delivery' ? styles.deliveryItem : ''} ${
+                  className={`${styles.item} ${
                     active
                       ? isDanger
                         ? `${styles.active} ${styles.danger}`
@@ -856,7 +861,6 @@ export default function Sidebar({
                     return V8Icon ? <V8Icon className={styles.v8NavIcon} aria-hidden="true" /> : <NavIcon className={styles.v8NavIcon} d={item.iconV8 ? item.iconV8 : item.icon} />
                   })()}</span>
                   <span className={`${styles.itemLabel} min-w-0 flex-1 truncate`}>{visibleLabel}</span>
-                  {item.id === 'restaurant-delivery' && <span className={styles.comingSoon}>Coming soon</span>}
                   {badgeCount(item) > 0 && (
                     <>
                       {/* レール幅では数字が入らないので点だけ。件数は名前と一緒に出す。 */}
@@ -991,6 +995,7 @@ export default function Sidebar({
         <h1 className={styles.mobileTitle} title={mobileTitle || brand.name || undefined}>
           {mobileTitle || brand.name || 'musubo LINE管理システム'}
         </h1>
+        <SetupChip />
         {/* 公式アカウントの印。名前は画面名が持つので、ここはアイコンだけ。 */}
         <div className={styles.mobileBrand}>
           {brand.iconUrl ? (

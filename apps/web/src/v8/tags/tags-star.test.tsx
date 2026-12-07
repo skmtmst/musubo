@@ -13,7 +13,7 @@ import { FRIEND_ATTRIBUTES_QA_TAGS } from '@/components/friend-fields/tags-page-
 import { flushListUrlState } from '@/components/shared/list-url-state'
 afterEach(() => { cleanup(); update.mockReset() })
 
-// オーナー 2026-10-09：星の切り替え・取り消しを廃止し、星が出ないことを守る。
+// タグ一覧では星の切り替え・取り消し機能を持たず、星の列・印・操作を出さない仕様を守る。
 for (const canEdit of [true, false]) {
   for (const narrow of [true, false]) {
     it(`星の値によらず列・印・操作を出さない（編集=${canEdit}・狭い幅=${narrow}）`, () => {

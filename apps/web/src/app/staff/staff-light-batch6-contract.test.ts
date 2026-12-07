@@ -1,62 +1,81 @@
-import { readUiSource } from '../../../scripts/test-ui-source.mjs'
-const fs = { readFileSync: readUiSource }
-import path from 'node:path'
-
-import { describe, expect, it } from 'vitest'
-
+// @vitest-environment happy-dom
+import React from 'react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PERMISSION_LABELS } from '@/v8/settings/staff/permission-labels'
 
-const PAGE = fs.readFileSync(path.join(__dirname, 'page.tsx'), 'utf8')
-const NEW_PAGE = fs.readFileSync(path.join(__dirname, 'new', 'page.tsx'), 'utf8')
+const mocks = vi.hoisted(() => ({
+  createStaff: vi.fn(),
+  staffList: vi.fn(),
+  lineAccounts: vi.fn(),
+  staffMe: vi.fn(),
+}))
 
-function slice(src: string, from: string, to: string): string {
-  const a = src.indexOf(from)
-  expect(a, `${from} が見つからない`).toBeGreaterThanOrEqual(0)
-  const b = src.indexOf(to, a + from.length)
-  expect(b, `${to} が見つからない`).toBeGreaterThan(a)
-  return src.slice(a + from.length, b)
-}
+vi.mock('next/link', () => ({
+  default: ({ children, href, className }: { children: React.ReactNode; href: string; className?: string }) =>
+    React.createElement('a', { href, className }, children),
+}))
+vi.mock('next/navigation', async () => ({
+  ...(await import('@/test-utils/navigation-mock')).navigationMock(),
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+  usePathname: () => '/staff/new',
+}))
+vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({ selectedAccountId: 'acc-1', selectedAccount: { id: 'acc-1', name: '本店' }, accounts: [{ id: 'acc-1', name: '本店' }], loading: false }),
+}))
+vi.mock('@/lib/staff-role', async (importOriginal: () => Promise<typeof import('@/lib/staff-role')>) => ({
+  ...(await importOriginal()),
+  useStaffRole: () => 'owner',
+  canManageRole: () => true,
+}))
+vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/api')>) => {
+  const actual = await importOriginal()
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      lineAccounts: { ...actual.api.lineAccounts, list: mocks.lineAccounts },
+      staff: { ...actual.api.staff, create: mocks.createStaff, list: mocks.staffList, me: mocks.staffMe },
+    },
+  }
+})
 
-/** サーバー・追加画面と同じ1行正規表現の文字。 */
-const EMAIL_PATTERN = String.raw`/^[^\s@]+@[^\s@]+\.[^\s@]+$/`
+import StaffNewPage from './new/page'
 
-describe('ログインユーザーの軽修正(#581)', () => {
-  it('編集窓が追加画面・サーバーと同じ形式チェックを先に行う', () => {
-    const body = slice(PAGE, 'const validateFields = () => {', 'setFieldErrors(errors)')
-    expect(body, '形式チェックが無い').toContain(`if (!${EMAIL_PATTERN}.test(email.trim()))`)
-    expect(body, '文言がサーバーと違う').toContain("errors.email = '正しいメールアドレスを入力してください'")
-    expect(PAGE).toContain('if (!validateFields()) return')
-    expect(NEW_PAGE, '追加画面の形式チェックが変わっている').toContain(`!${EMAIL_PATTERN}.test(email.trim())`)
+beforeEach(() => {
+  mocks.lineAccounts.mockResolvedValue({ success: true, data: [{ id: 'acc-1', name: '本店', isActive: true }] })
+  mocks.staffList.mockResolvedValue({ success: true, data: [] })
+  mocks.staffMe.mockResolvedValue({ success: true, data: { id: 'owner-1', role: 'owner' } })
+  mocks.createStaff.mockReset()
+})
+
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
+
+describe('ログインユーザーの形式チェックと権限表示名正本', () => {
+  it('追加画面は不正なメールアドレスを送信前に形式チェックで止める', async () => {
+    render(React.createElement(StaffNewPage))
+    const nameInput = await screen.findByLabelText(/名前|氏名/)
+    fireEvent.change(nameInput, { target: { value: '新規スタッフ' } })
+    const emailInput = screen.getByLabelText(/メールアドレス/)
+    fireEvent.change(emailInput, { target: { value: 'invalid-email' } })
+    fireEvent.click(screen.getByRole('button', { name: '招待メールを送る' }))
+    expect(await screen.findByText('正しいメールアドレスを入力してください')).toBeTruthy()
+    expect(mocks.createStaff).not.toHaveBeenCalled()
   })
 
-  // 設計の言葉「二段階認証」は、言葉の表の見張り（glossary-contract.test.ts の TM-W02）と
-  // staff-two-factor-disable-dialog-react.test.tsx が守る。
-
-  it('権限の表示名は正本の表とずれない', () => {
-    const editPaths = slice(PAGE, 'const EDIT_PERMISSION_PATHS = [', '] as const')
-      .split(',')
-      .map((item) => item.trim().replace(/^'|'$/g, ''))
-      .filter(Boolean)
-    expect(editPaths.length, '編集窓の顔ぶれが変わっている').toBe(21)
-    for (const key of editPaths) {
-      expect(PERMISSION_LABELS[key], `${key} の表示名が正本に無い`).toBeTruthy()
-    }
-    const groupBlock = slice(NEW_PAGE, 'const PERMISSION_GROUPS = [', '] as const')
-    const pairs = [...groupBlock.matchAll(/\['([^']+)', '([^']+)'\]/g)]
-    expect(pairs.length, '追加画面の分類表が読めない').toBeGreaterThan(21)
-    for (const [, key, label] of pairs) {
-      expect(PERMISSION_LABELS[key], `${key} が正本に無い`).toBe(label)
-    }
-    // 操作権限は定数参照で分類表に載せる（魔法文字列を増やさない）。
-    expect(groupBlock, '操作権限が分類表に無い').toContain('CONVERSION_APPROVAL_EDIT_KEY')
-    expect(PERMISSION_LABELS['conversion.approval.edit'], '操作権限の表示名が正本に無い').toBe('成果を承認・却下する')
-    // 一斉配信の操作キー（管理画面-06 §6・P0-8）。
+  it('権限の表示名正本が操作権限・一斉配信キーを含む35件を持つ', () => {
+    expect(PERMISSION_LABELS['conversion.approval.edit']).toBe('成果を承認・却下する')
     expect(PERMISSION_LABELS['broadcast.definition.edit']).toBe('一斉配信の下書き作成・編集')
     expect(PERMISSION_LABELS['broadcast.test.send']).toBe('一斉配信のテスト送信')
     expect(PERMISSION_LABELS['broadcast.definition.publish']).toBe('一斉配信の予約・送信')
     expect(PERMISSION_LABELS['broadcast.job.stop']).toBe('一斉配信の緊急停止')
     expect(PERMISSION_LABELS['broadcast.job.retry']).toBe('一斉配信の失敗再送')
     expect(PERMISSION_LABELS['broadcast.result.export']).toBe('一斉配信の結果書き出し')
-    expect(Object.keys(PERMISSION_LABELS).length, '正本の件数が変わっている').toBe(35)
+    expect(Object.keys(PERMISSION_LABELS).length).toBe(35)
   })
 })

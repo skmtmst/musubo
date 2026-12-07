@@ -40,7 +40,7 @@ mcpRpc.post('/mcp',async c=>{
  if(b.method!=='tools/call')return c.json({jsonrpc:'2.0',id,error:{code:-32601,message:'Method not found'}});
  const tool=typeof params?.name==='string'?params.name:'',args=params?.arguments&&typeof params.arguments==='object'&&!Array.isArray(params.arguments)?params.arguments:{},account=String(args.accountId??''),allowed=JSON.parse(row.account_ids_json) as string[];
  if(!tools.some(t=>t.name===tool)||(tool.endsWith('_draft')&&row.level==='read')||(tool==='request_broadcast_send'&&row.level!=='send_request')||!allowed.includes(account)||!await canAccessAllLineAccounts(c.env.DB,{id:row.created_by,tenantId:row.organization_id,role:'owner',name:'',readOnly:true},[account])||!await c.env.DB.prepare('SELECT id FROM line_accounts WHERE id=? AND tenant_id=? AND is_active=1 AND archived_at IS NULL').bind(account,row.organization_id).first()){
- await log('refused',tool);return finish({isError:true,content:[{type:'text',text:'この操作は許可されていません'}]});}
+ await log('refused',tool,allowed.includes(account)?account:null);return finish({isError:true,content:[{type:'text',text:'この操作は許可されていません'}]});}
  try{
  let data:unknown;
  if(tool==='request_broadcast_send'){data=await requestMcpBroadcast(c.env.DB,{connectionId:row.id,account,actor:row.created_by,args,now});return finish({content:[{type:'text',text:JSON.stringify(data)}]});}

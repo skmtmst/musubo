@@ -8,7 +8,7 @@ import React from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 
-const net = vi.hoisted(() => ({ capStatus: vi.fn(), create: vi.fn(), folders: vi.fn(async (_kind?: string, _accountId?: string) => ({ success: true, data: [
+const net = vi.hoisted(() => ({ capStatus: vi.fn(), create: vi.fn(), update: vi.fn(), folders: vi.fn(async (_kind?: string, _accountId?: string) => ({ success: true, data: [
   { id: 'folder-a', kind: 'affiliate_offer', name: '紹介', color: '#16a34a', parentId: null, displayOrder: 0 },
   { id: 'folder-b', kind: 'affiliate_offer', name: '資料', color: '#2563eb', parentId: null, displayOrder: 1 },
 ], unfiledCount: 0 })), approvalsFull: false }))
@@ -22,6 +22,7 @@ vi.mock('@/lib/api', async (importOriginal) => {
         ...actual.api.affiliateOffers,
         capStatus: (...args: unknown[]) => net.capStatus(...args),
         create: (...args: unknown[]) => net.create(...args),
+        update: (...args: unknown[]) => net.update(...args),
         list: async () => ({ success: true, data: [{ id: 'of-1', name: '紹介A', folderId: 'folder-a', description: null, rewardAmount: 1000, rewardMiles: 0, lineAccountId: null, tagId: null, scenarioId: null, isActive: true, createdAt: '2026-10-01T00:00:00Z' }] }),
       },
       folders: { ...actual.api.folders, list: (kind?: string, accountId?: string) => net.folders(kind, accountId) },
@@ -126,4 +127,78 @@ test('案件の所属フォルダで絞り、成果のときの動きの絞り�
   fireEvent.click(within(folders).getByTitle('紹介'))
   expect(await screen.findByRole('button', { name: '紹介Aの操作' })).toBeTruthy()
   expect(screen.getAllByLabelText('よく使う絞り込み').length).toBeGreaterThan(0)
+})
+
+test('誘導 LINE アカウントは必須の印を付け、選ばずに作ると欄に理由を出して送らない', async () => {
+  const accounts = [{ id: 'acc-1', name: '本店' }, { id: 'acc-2', name: '2号店' }] as unknown as React.ComponentProps<typeof OfferFormModal>['accounts']
+  render(<OfferFormModal accounts={accounts} tags={[]} scenarios={[]} onClose={() => undefined} onSaved={() => undefined} />)
+  const field = [...document.querySelectorAll<HTMLElement>('[data-form-requirement]')].find((el) => el.textContent?.includes('誘導 LINE アカウント'))!
+  expect(field.getAttribute('data-form-requirement')).toBe('required')
+  expect(within(field).getByText('必須')).toBeTruthy()
+  expect(within(field).queryByText(/任意/)).toBeNull()
+
+  fireEvent.input(screen.getByLabelText(/案件名/), { target: { value: '紹介B' } })
+  fireEvent.click(screen.getByRole('button', { name: '作成' }))
+  await waitFor(() => expect(within(field).getByText('誘導する LINE アカウントを選んでください')).toBeTruthy())
+  expect(screen.getAllByText('誘導する LINE アカウントを選んでください')).toHaveLength(1)
+  expect(net.create).not.toHaveBeenCalled()
+})
+
+test('案件作成時に公開状態を選べ、既定は下書きで作成し、公開中を選ぶと公開で作成する', async () => {
+  const accounts = [{ id: 'acc-1', name: '本店' }] as unknown as React.ComponentProps<typeof OfferFormModal>['accounts']
+  net.create.mockResolvedValue({ success: true, data: { id: 'of-new' } })
+  const onSaved = vi.fn()
+  const onClose = vi.fn()
+  render(<OfferFormModal accounts={accounts} tags={[]} scenarios={[]} onClose={onClose} onSaved={onSaved} />)
+
+  const draftRadio = screen.getByRole('radio', { name: /下書き/ }) as HTMLInputElement
+  const activeRadio = screen.getByRole('radio', { name: /公開中/ }) as HTMLInputElement
+  expect(draftRadio.checked).toBe(true)
+  expect(activeRadio.checked).toBe(false)
+
+  fireEvent.input(screen.getByLabelText(/案件名/), { target: { value: '下書き案件' } })
+  fireEvent.click(screen.getByRole('button', { name: /誘導 LINE アカウント/ }))
+  fireEvent.click(await screen.findByRole('radio', { name: '本店' }))
+  fireEvent.click(screen.getByRole('button', { name: '選択する' }))
+  fireEvent.click(screen.getByRole('button', { name: '作成' }))
+
+  await waitFor(() => expect(net.create).toHaveBeenCalledWith(expect.objectContaining({
+    name: '下書き案件',
+    lineAccountId: 'acc-1',
+    isActive: false,
+  })))
+  expect(onSaved).toHaveBeenCalledTimes(1)
+  expect(onClose).toHaveBeenCalledTimes(1)
+
+  cleanup()
+  net.create.mockClear()
+  render(<OfferFormModal accounts={accounts} tags={[]} scenarios={[]} onClose={() => undefined} onSaved={() => undefined} />)
+  fireEvent.input(screen.getByLabelText(/案件名/), { target: { value: '公開案件' } })
+  fireEvent.click(screen.getByRole('button', { name: /誘導 LINE アカウント/ }))
+  fireEvent.click(await screen.findByRole('radio', { name: '本店' }))
+  fireEvent.click(screen.getByRole('button', { name: '選択する' }))
+  fireEvent.click(screen.getByRole('radio', { name: /公開中/ }))
+  expect((screen.getByRole('radio', { name: /公開中/ }) as HTMLInputElement).checked).toBe(true)
+  fireEvent.click(screen.getByRole('button', { name: '作成' }))
+
+  await waitFor(() => expect(net.create).toHaveBeenCalledWith(expect.objectContaining({
+    name: '公開案件',
+    lineAccountId: 'acc-1',
+    isActive: true,
+  })))
+})
+
+test('案件編集時は元の公開状態を表示し、切り替えて保存できる', async () => {
+  const accounts = [{ id: 'acc-1', name: '本店' }] as unknown as React.ComponentProps<typeof OfferFormModal>['accounts']
+  net.capStatus.mockResolvedValue({ success: true, data: { version: { windowDays: 30, capTotal: null, capMonthlyPerAffiliate: null, receptionFrom: null, receptionTo: null } } })
+  net.update.mockResolvedValue({ success: true, data: { ...offer, lineAccountId: 'acc-1', isActive: false } })
+  render(<OfferFormModal initial={{ ...offer, lineAccountId: 'acc-1', isActive: true } as never} accounts={accounts} tags={[]} scenarios={[]} onClose={() => undefined} onSaved={() => undefined} />)
+
+  await waitFor(() => expect((screen.getByRole('radio', { name: /公開中/ }) as HTMLInputElement).checked).toBe(true))
+  fireEvent.click(screen.getByRole('radio', { name: /下書き/ }))
+  fireEvent.click(screen.getByRole('button', { name: '更新' }))
+
+  await waitFor(() => expect(net.update).toHaveBeenCalledWith('of-1', expect.objectContaining({
+    isActive: false,
+  })))
 })

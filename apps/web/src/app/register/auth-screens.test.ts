@@ -1,116 +1,221 @@
-import { existsSync, readFileSync } from 'node:fs'
+// @vitest-environment happy-dom
+import React from 'react'
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
-import { CONTACT_URL, LEGAL_LINKS, PUBLIC_AUTH_PATHS } from '@/lib/auth-email'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { CONTACT_URL, isPublicAuthPath, LEGAL_LINKS, PUBLIC_AUTH_PATHS } from '@/lib/auth-email'
+
+const nav = vi.hoisted(() => ({
+  pathname: '/register',
+  token: 'tok-valid',
+  replace: vi.fn(),
+  push: vi.fn(),
+}))
+
+const authMocks = vi.hoisted(() => ({
+  authRequest: vi.fn(),
+  rememberSignupEmail: vi.fn(),
+  readDeviceMarker: vi.fn(() => 'dev-marker-1'),
+  storeDeviceMarker: vi.fn(),
+  turnstileSiteKey: 'site-key-test' as string,
+  legalLinks: { terms: 'https://musubo.jp/terms/', privacy: 'https://musubo.jp/privacy/', commerce: 'https://musubo.jp/legal/' },
+}))
+
+vi.mock('next/link', () => ({
+  default: ({ children, href, className }: { children: React.ReactNode; href: string; className?: string }) =>
+    React.createElement('a', { href, className }, children),
+}))
+vi.mock('next/navigation', async () => ({
+  ...(await import('@/test-utils/navigation-mock')).navigationMock(),
+  useRouter: () => ({ push: nav.push, replace: nav.replace, prefetch: vi.fn() }),
+  usePathname: () => nav.pathname,
+  useSearchParams: () => new URLSearchParams(nav.token ? `token=${nav.token}` : ''),
+}))
+vi.mock('@/lib/auth-email', async (importOriginal: () => Promise<typeof import('@/lib/auth-email')>) => {
+  const actual = await importOriginal()
+  return {
+    ...actual,
+    authRequest: authMocks.authRequest,
+    rememberSignupEmail: authMocks.rememberSignupEmail,
+    readDeviceMarker: authMocks.readDeviceMarker,
+    storeDeviceMarker: authMocks.storeDeviceMarker,
+    get TURNSTILE_SITE_KEY() { return authMocks.turnstileSiteKey },
+    get LEGAL_LINKS() { return authMocks.legalLinks },
+  }
+})
+vi.mock('@/components/auth/turnstile', () => ({
+  default: ({ onToken }: { onToken: (token: string | null) => void }) =>
+    React.createElement('button', { type: 'button', 'data-testid': 'turnstile-verify', onClick: () => onToken('ts-token-ok') }, '確認する'),
+}))
+
+import AppShell from '@/components/app-shell'
+import AuthGuard from '@/components/auth-guard'
+import AuthCard from '@/components/auth/auth-card'
+import LoginPage from '@/app/login/page'
+import RegisterPage from '@/app/register/page'
+import RegisterCompletePage from '@/app/register/complete/page'
+import PasswordForgotPage from '@/app/password/forgot/page'
+import PasswordResetPage from '@/app/password/reset/page'
 
 const SRC = join(__dirname, '..', '..')
-const read = (p: string) => readFileSync(join(SRC, p), 'utf8')
 
-/**
- * ログイン（0-1）・会員登録（36-4）・パスワード再設定（36-6）の見張り。
- * 動きの正本は `docs/hq-signup-and-password-login.md`、見た目の正本は Pencil ★V8（`docs/v8-design-rules.md`）。
- * 当時の下書き 管理画面-36 は本線に入らなかった（原本なし）。
- */
-describe('ログイン前の画面（0-1／36-4／36-6）', () => {
-  it('ログイン前に開ける画面はすべて page.tsx があり、shell と guard の両方が同じ一覧を見る', () => {
+beforeEach(() => {
+  nav.pathname = '/register'
+  nav.token = 'tok-valid'
+  authMocks.turnstileSiteKey = 'site-key-test'
+  authMocks.legalLinks = {
+    terms: 'https://musubo.jp/terms/',
+    privacy: 'https://musubo.jp/privacy/',
+    commerce: 'https://musubo.jp/legal/',
+  }
+  authMocks.authRequest.mockReset()
+  authMocks.rememberSignupEmail.mockReset()
+  authMocks.storeDeviceMarker.mockReset()
+  nav.replace.mockReset()
+  nav.push.mockReset()
+})
+
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
+
+describe('ログイン前の画面（ログイン・利用申込・本登録・パスワード再設定）', () => {
+  it('公開認証パスにはすべて page.tsx があり、AppShell と AuthGuard は未認証のまま中身を描画する', () => {
     for (const path of PUBLIC_AUTH_PATHS) {
       expect(existsSync(join(SRC, 'app', path, 'page.tsx')), `${path} の page.tsx`).toBe(true)
+      expect(isPublicAuthPath(path)).toBe(true)
     }
-    expect(read('components/app-shell.tsx')).toContain('isPublicAuthPath(pathname)')
-    expect(read('components/auth-guard.tsx')).toContain('isPublicAuthPath(pathname)')
+    nav.pathname = '/register'
+    render(React.createElement(AuthGuard, null, React.createElement(AppShell, null, React.createElement('div', null, '公開中身'))))
+    expect(screen.getByText('公開中身')).toBeTruthy()
+    expect(nav.replace).not.toHaveBeenCalled()
   })
 
-  it('ログインはメール＋パスワードが主で、LINE ログインが副。登録と再設定への導線がある', () => {
-    const login = read('app/login/page.tsx')
-    expect(login).toContain("node=\"UufG8\"")
-    expect(login).toContain('/api/auth/password/login')
-    expect(login).toContain('/api/auth/line')
-    expect(login).toContain('href="/register"')
-    expect(login).toContain('href="/password/forgot"')
-    expect(login).toContain('autoComplete="current-password"')
-    // 認証後の画面とnonceの受け渡しは login-remember-setup-react.test.tsx で実操作する。
+  it('ログイン画面はメール＋パスワードが主で、LINEログイン・申込・再設定への導線を持つ', async () => {
+    authMocks.authRequest.mockResolvedValue({ ok: false, error: '認証失敗' })
+    const { container } = render(React.createElement(LoginPage))
+    expect(container.querySelector('[data-design-node="UufG8"]')).not.toBeNull()
+    expect(container.querySelector('input[autocomplete="current-password"]')).not.toBeNull()
+    expect(container.querySelector('a[href="/register"]')).not.toBeNull()
+    expect(container.querySelector('a[href="/password/forgot"]')).not.toBeNull()
+    expect(document.body.textContent).toContain('LINE')
+
+    fireEvent.change(screen.getByLabelText(/メールアドレス/), { target: { value: 'user@example.com' } })
+    fireEvent.change(container.querySelector('input[autocomplete="current-password"]')!, { target: { value: 'Secret1234!' } })
+    fireEvent.click(screen.getByTestId('turnstile-verify'))
+    fireEvent.click(screen.getByRole('button', { name: 'ログイン' }))
+    await waitFor(() => expect(authMocks.authRequest).toHaveBeenCalledWith('/api/auth/password/login', expect.objectContaining({ email: 'user@example.com' })))
   })
 
-  it('登録の 1 歩目は会社・担当者・連絡先・きっかけを送る。Turnstile と同意がある', () => {
-    const page = read('app/register/page.tsx')
-    expect(page).toContain("node=\"Bo15C\"")
-    expect(page).toContain('/api/auth/register/request')
-    expect(page).toContain('<Turnstile')
-    expect(page).toContain('readDeviceMarker()')
-    expect(page).toContain('agreed: true')
-    expect(page).toContain('companyName: companyName.trim()')
-    expect(page).toContain('contactName: contactName.trim()')
-    expect(page).toContain('phone: phone.trim()')
-    expect(page).toContain('referralSource')
-    expect(page).not.toContain('autoComplete="new-password"')
-    // 入れたメールは URL に載せない
-    expect(page).toContain('rememberSignupEmail(')
-    expect(page).not.toContain('?email=')
+  it('利用申込画面は会社・担当者・連絡先・きっかけ・同意・端末印を送り、メールをURLに載せない', async () => {
+    authMocks.authRequest.mockResolvedValue({ ok: true, data: { sent: true } })
+    const { container } = render(React.createElement(RegisterPage))
+    expect(container.querySelector('[data-design-node="Bo15C"]')).not.toBeNull()
+    expect(container.querySelector('input[autocomplete="new-password"]')).toBeNull()
+
+    fireEvent.change(screen.getByLabelText(/会社名/), { target: { value: 'テスト株式会社' } })
+    fireEvent.change(screen.getByLabelText(/担当者名/), { target: { value: '山田太郎' } })
+    fireEvent.change(screen.getByLabelText(/メールアドレス/), { target: { value: 'apply@example.com' } })
+    fireEvent.change(screen.getByLabelText(/電話番号/), { target: { value: '03-1234-5678' } })
+    const selectTrigger = screen.getByRole('button', { name: 'musuboを知ったきっかけ' })
+    fireEvent.click(selectTrigger)
+    fireEvent.click(await screen.findByText('SNS'))
+    fireEvent.click(screen.getByRole('checkbox'))
+    fireEvent.click(screen.getByTestId('turnstile-verify'))
+    fireEvent.click(screen.getByRole('button', { name: /申し込む|送信/ }))
+
+    await waitFor(() => expect(authMocks.authRequest).toHaveBeenCalledWith('/api/auth/register/request', expect.objectContaining({
+      companyName: 'テスト株式会社',
+      contactName: '山田太郎',
+      email: 'apply@example.com',
+      phone: '03-1234-5678',
+      referralSource: 'SNS',
+      agreed: true,
+      deviceMarker: 'dev-marker-1',
+    })))
+    expect(authMocks.rememberSignupEmail).toHaveBeenCalledWith('apply@example.com')
+    expect(nav.replace).toHaveBeenCalledWith('/register/sent')
   })
 
-  it('本登録は URL の token を確かめてから出し、終わったら印を残して統括の画面へ', () => {
-    const page = read('app/register/complete/page.tsx')
-    expect(page).toContain('/api/auth/register/check?token=')
-    expect(page).toContain('/api/auth/register/complete')
-    expect(page).toContain('storeDeviceMarker(')
-    expect(page).toContain('autoComplete="new-password"')
+  it('本登録画面はtoken確認後にnew-password欄を出し、完了時に端末印を保存する', async () => {
+    authMocks.authRequest
+      .mockResolvedValueOnce({ ok: true, data: { email: 'new@example.com', trialDays: 30, companyName: 'テスト社', contactName: '山田' } })
+      .mockResolvedValueOnce({ ok: true, data: { apiKey: 'k', deviceMarker: 'dev-new', twoFactorSetupRequired: false } })
+    const { container } = render(React.createElement(RegisterCompletePage))
+    await waitFor(() => expect(authMocks.authRequest).toHaveBeenCalledWith('/api/auth/register/check?token=tok-valid'))
+    expect(await screen.findByText('テスト社')).toBeTruthy()
+    const pwInputs = container.querySelectorAll('input[autocomplete="new-password"]')
+    expect(pwInputs.length).toBeGreaterThanOrEqual(2)
+    fireEvent.change(pwInputs[0]!, { target: { value: 'Str0ngPass!2026' } })
+    fireEvent.change(pwInputs[1]!, { target: { value: 'Str0ngPass!2026' } })
+    fireEvent.click(screen.getByRole('button', { name: /登録|設定|作成/ }))
+    await waitFor(() => expect(authMocks.authRequest).toHaveBeenCalledWith('/api/auth/register/complete', expect.objectContaining({ token: 'tok-valid' })))
+    expect(authMocks.storeDeviceMarker).toHaveBeenCalled()
   })
 
-  it('再設定は Turnstile 付きで依頼し、URL の token で新しいパスワードを設定する', () => {
-    const forgot = read('app/password/forgot/page.tsx')
-    expect(forgot).toContain('<Turnstile')
-    expect(forgot).toContain('/api/auth/password/forgot')
-    const reset = read('app/password/reset/page.tsx')
-    expect(reset).toContain('/api/auth/password/reset/check?token=')
-    expect(reset).toContain('/api/auth/password/reset')
-    expect(reset).toContain('autoComplete="new-password"')
+  it('パスワード再設定はTurnstile付きで依頼し、token確認後にnew-passwordで更新する', async () => {
+    authMocks.authRequest.mockResolvedValueOnce({ ok: true, data: { sent: true } })
+    render(React.createElement(PasswordForgotPage))
+    fireEvent.change(screen.getByLabelText(/メールアドレス/), { target: { value: 'forgot@example.com' } })
+    fireEvent.click(screen.getByTestId('turnstile-verify'))
+    fireEvent.click(screen.getByRole('button', { name: /送る|送信/ }))
+    await waitFor(() => expect(authMocks.authRequest).toHaveBeenCalledWith('/api/auth/password/forgot', expect.objectContaining({
+      email: 'forgot@example.com',
+      turnstileToken: 'ts-token-ok',
+    })))
+    cleanup()
+
+    authMocks.authRequest
+      .mockResolvedValueOnce({ ok: true, data: { email: 'forgot@example.com' } })
+      .mockResolvedValueOnce({ ok: true, data: { email: 'forgot@example.com' } })
+    const { container } = render(React.createElement(PasswordResetPage))
+    await waitFor(() => expect(authMocks.authRequest).toHaveBeenCalledWith('/api/auth/password/reset/check?token=tok-valid'))
+    const pwInputs = await waitFor(() => {
+      const nodes = container.querySelectorAll('input[autocomplete="new-password"]')
+      expect(nodes.length).toBeGreaterThanOrEqual(2)
+      return nodes
+    })
+    fireEvent.change(pwInputs[0]!, { target: { value: 'NewPass!2026aa' } })
+    fireEvent.change(pwInputs[1]!, { target: { value: 'NewPass!2026aa' } })
+    fireEvent.click(screen.getByRole('button', { name: /設定|変更/ }))
+    await waitFor(() => expect(authMocks.authRequest).toHaveBeenCalledWith('/api/auth/password/reset', expect.objectContaining({ token: 'tok-valid' })))
   })
 
-  it('Turnstile はサイト用の鍵が無いと枠を出さず、親のボタンも押せない', () => {
-    const turnstile = read('components/auth/turnstile.tsx')
-    expect(turnstile).toContain('NEXT_PUBLIC_TURNSTILE_SITE_KEY')
-    expect(turnstile).toContain('challenges.cloudflare.com/turnstile/v0/api.js')
-    for (const p of ['app/register/page.tsx', 'app/password/forgot/page.tsx']) {
-      expect(read(p)).toContain('disabled={busy || !TURNSTILE_SITE_KEY}')
-    }
+  it('Turnstile鍵が無いときは申込・再設定の送信ボタンを無効にし、文書未公開時は案内とお問い合わせ先を出す', () => {
+    authMocks.turnstileSiteKey = ''
+    authMocks.legalLinks = { terms: '', privacy: '', commerce: '' }
+    const { container } = render(React.createElement(RegisterPage))
+    const submitBtn = container.querySelector('button[type="submit"]') as HTMLButtonElement
+    expect(submitBtn.disabled).toBe(true)
+    expect(document.body.textContent).toContain('文書のページはまだ公開されていません')
+    expect(container.querySelector(`a[href="${CONTACT_URL}"]`)).not.toBeNull()
+    cleanup()
+
+    const forgot = render(React.createElement(PasswordForgotPage))
+    const forgotBtn = forgot.container.querySelector('button[type="submit"]') as HTMLButtonElement
+    expect(forgotBtn.disabled).toBe(true)
   })
 
-  it('同意欄の規約リンクは、ページができるまで文字だけで出す（URL は環境変数）', () => {
-    const lib = read('lib/auth-email.ts')
-    expect(lib).toContain('NEXT_PUBLIC_TERMS_URL')
-    expect(lib).toContain('NEXT_PUBLIC_PRIVACY_URL')
-    expect(read('components/auth/auth-card.tsx')).toContain('if (!href) return <span>')
-  })
-
-  it('文書の公開先が未設定のときは、説明なしに同意だけを求めない（R169）', () => {
-    const page = read('app/register/page.tsx')
-    // 開けない文書への同意を求める代わりに、まだ公開されていないことと
-    // ログイン不要の確認口（お問い合わせ）を添える。
-    expect(page).toContain('!LEGAL_LINKS.terms || !LEGAL_LINKS.privacy')
-    expect(page).toContain('文書のページはまだ公開されていません')
-    expect(page).toContain('href={CONTACT_URL}')
-  })
-
-  it('ログイン前のお問い合わせはサービスサイトの /contact/ へ（監査 m18e）', () => {
-    // /hq/support はログインが要り、未ログインではログイン画面へ戻される。
-    // 新しい公開フォームは作らない。URL は環境変数で変えられる。
-    const lib = read('lib/auth-email.ts')
-    expect(lib).toContain('NEXT_PUBLIC_CONTACT_URL')
-    expect(lib).toContain('/contact/')
-    const card = read('components/auth/auth-card.tsx')
-    expect(card).toContain('CONTACT_URL')
-    expect(card).toContain('target="_blank"')
-    expect(card).not.toContain('href="/hq/support"')
+  it('認証カードのお問い合わせリンクは別タブの外部公開窓口を向き、未公開規約はリンクにしない', () => {
+    authMocks.legalLinks = { terms: '', privacy: 'https://musubo.jp/privacy/', commerce: '' }
+    const { container } = render(React.createElement(AuthCard, { title: 'テスト', description: '説明' }, '本文'))
+    const contactLink = container.querySelector(`a[href="${CONTACT_URL}"]`)
+    expect(contactLink?.getAttribute('target')).toBe('_blank')
+    expect(container.querySelector('a[href="/hq/support"]')).toBeNull()
+    const termsSpan = Array.from(container.querySelectorAll('footer span')).find((el) => el.textContent === '利用規約')
+    expect(termsSpan).toBeTruthy()
   })
 })
 
-describe('ログイン前のリンク先の既定（リリース前点検 2026-10-07）', () => {
-  it('配備の変数が無くても、規約・方針・表記・お問い合わせは musubo.jp の公開ページへ向く', () => {
-    // 変数の無い試験の環境で読む＝既定値。別事業（ペットフード店）の窓口へ落とさない。
+describe('ログイン前のリンク先の既定', () => {
+  it('環境変数が無くても規約・方針・表記・お問い合わせは musubo.jp の公開ページへ向く', () => {
     expect(LEGAL_LINKS.terms).toBe('https://musubo.jp/terms/')
     expect(LEGAL_LINKS.privacy).toBe('https://musubo.jp/privacy/')
     expect(LEGAL_LINKS.commerce).toBe('https://musubo.jp/legal/')
     expect(CONTACT_URL).toBe('https://musubo.jp/contact/')
-    expect(read('lib/auth-email.ts')).not.toContain('nen-petfood.com')
+    expect(LEGAL_LINKS.terms).not.toContain('nen-petfood.com')
+    expect(CONTACT_URL).not.toContain('nen-petfood.com')
   })
 })

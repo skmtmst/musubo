@@ -4,7 +4,7 @@
  * ★V8 デリバリー受注・注文の詳細（窓 `hjdqV`）とキャンセルの確認（窓 `dgeTy`）。
  *
  * 画面は受け取った内容を出すだけにする。送信は親（delivery.tsx）が持つ。
- * 急ぎ度の判定はWorker側だけで行い、ここには結果と理由の文しか来ない（仕組みの名前は出さない）。
+ * 急ぎ度の判定はWorker側だけで行い、ここには結果と理由の文しか来ない（内部の仕組みの名称は出さない）。
  * 窓の頭は絵のとおり「注文の詳細」で固定し、注文番号は中の段へ置く
  * （番号を頭に入れると長さで頭が崩れるため）。
  * キャンセルは取り消せないので、別の窓で理由を選んでから送る。自由文は扱わず符号だけを送る。
@@ -12,6 +12,7 @@
  */
 
 import { AlertTriangle, Ban, Check, X } from 'lucide-react'
+import { knownValue } from '@/lib/known-value'
 import Button from '@/components/shared/button'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import ListState from '@/components/shared/list-state'
@@ -66,8 +67,7 @@ const DETAIL_TOP = 100
 /*
  * 中身の余白。共通の中身（RsDialog の .dialogBody）は上に -14 引いてから 14 の間で並べるので、
  * 1つめの段は「題の段のあと＋この上の余白－14」に来る。
- * 2026-10-10 に 1440 で測ったら、12 では番号の段が y175（絵 179）・「注文内容」が y302（絵 305）
- * と上にずれていた。共通の注意書き（Notice）の高さが絵より 5 低いぶんを 15 で吸収する。
+ * 共通の注意書き（Notice）の高さが設計値より 5 低いぶんを 15 で吸収し、番号の段と「注文内容」の縦位置を揃える。
  * 下は絵のボタンの下 20（y690→710）。
  */
 const DETAIL_CONTENT_PAD = '15px 24px 20px'
@@ -140,7 +140,7 @@ export function OrderDetailDialog({
   const preparing = uberOrder && !uberOrderActionsEnabled
   const items = detail?.items ?? []
   const serviceLabel = order
-    ? order.serviceLabel || DELIVERY_SERVICE_LABELS[order.service]
+    ? order.serviceLabel || knownValue(DELIVERY_SERVICE_LABELS, order.service, DASH)
     : DASH
 
   /* 頭の下の一文（「12:02 受信・受け取り希望 12:15」）。取れない時刻は書かない。 */
@@ -154,7 +154,7 @@ export function OrderDetailDialog({
     return parts.length > 0 ? parts.join('・') : null
   })()
 
-  const urgencyTone = order ? URGENCY_NOTICE_TONES[order.urgency] : null
+  const urgencyTone = order ? knownValue(URGENCY_NOTICE_TONES, order.urgency, null) : null
 
   /*
    * 下のボタンは状態で変える。
@@ -257,8 +257,8 @@ export function OrderDetailDialog({
               * 絵（hjdqV）を 1440 で測った結果（2026-10-11）：サービス札は点なし、状態札は点あり、
               * 急ぎ札は点ではなく12pxの印＋字（一覧 kDQHr と同じ形）。印の札は一覧と共用する。
               */}
-            <StatusBadge tone={SERVICE_TONES[order.service]} size="delivery" dot={false}>{serviceLabel}</StatusBadge>
-            <StatusBadge tone={STATUS_TONES[order.status]} size="delivery">
+            <StatusBadge tone={knownValue(SERVICE_TONES, order.service, 'neutral')} size="delivery" dot={false}>{serviceLabel}</StatusBadge>
+            <StatusBadge tone={knownValue(STATUS_TONES, order.status, 'neutral')} size="delivery">
               {order.statusLabel || DASH}
             </StatusBadge>
             <UrgencyMark urgency={order.urgency} />
@@ -288,7 +288,7 @@ export function OrderDetailDialog({
                       {item.name || DASH}
                       {item.note ? <span className={styles.itemNote}>{item.note}</span> : null}
                     </span>
-                    <span className={styles.itemQty}>×{item.quantity}</span>
+                    <span className={styles.itemQty}>{typeof item.quantity === 'number' && Number.isFinite(item.quantity) && item.quantity >= 0 ? `×${Math.trunc(item.quantity)}` : `×${DASH}`}</span>
                     <span className={styles.itemAmount}>{formatYen(item.amount)}</span>
                   </li>
                 ))
@@ -408,6 +408,7 @@ export function CancelOrderDialog({
         <Select
           aria-label="キャンセルの理由"
           size="full"
+          disabled={busy}
           value={reasonCode}
           onChange={(value) => onReasonChange(value as DeliveryCancelReasonCode)}
           options={CANCEL_REASON_OPTIONS.map((option) => ({

@@ -1,5 +1,7 @@
 'use client'
 
+import { knownValue } from '@/lib/known-value'
+
 import Card, { CardHeader } from '@/components/shared/card'
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import Link from '@/components/shared/list-navigation'
@@ -37,7 +39,7 @@ import { CreateSummaryCard } from '@/components/templates/create-parts'
 /*
  * ★V8 友だち情報欄の移行（種類を変える。Pencil ）。
  *
- * 読み込み・移行先の作成（R519）・事前確認・実行・結果の見守り（R547・R548）・アカウント切替の扱いは
+ * 読み込み・移行先の作成・事前確認・実行・結果の監視・アカウント切替の扱いを備える。
  * 今の画面（src/v8/tags/field-migrate.tsx）から写した。見せ方を絵に合わせた：
  * 頭は「「〇〇」の種類を変える」と今の種類・人数、注意の帯、段「移行の先」に移行後の種類と見本の表
  * （今の値 → 移したあと・人数。種類だけで読む事前確認＝何も書き込まない）、その下に移行先の名前など。
@@ -110,7 +112,7 @@ function FieldMigrate() {
   const [idempotencyKey, setIdempotencyKey] = useState<string | null>(null)
   const [run, setRun] = useState<FriendFieldMigrationRun | null>(null)
   /*
-   * R548: 実行POSTを受け付けたrun。結果がまだ無くても「移行を実行する」
+   * 実行POSTを受け付けたrun。結果がまだ無くても「移行を実行する」
    * には戻さない（同じ実行の再取得・再開で続ける）。
    */
   const [executedRunId, setExecutedRunId] = useState<string | null>(null)
@@ -182,7 +184,7 @@ function FieldMigrate() {
     アカウントで起きていない移行が「完了」と見える。
   */
   /*
-   * R519: 同じ移行先の作り直しは同じ要求キーで送る。入力を変えたら
+   * 同じ移行先の再試行は同じ要求キーで送る。入力を変えたら
    * 新しいキーにする（同じキーに異なる内容はサーバが409で止める）。
    */
   const createKeyRef = useRef<string>(crypto.randomUUID())
@@ -227,7 +229,7 @@ function FieldMigrate() {
   }
 
   /*
-   * R519: 移行先を作るか、作り済みを取り直す。
+   * 移行先を作るか、作成済みを取り直す。
    *
    * 応答だけ失った再試行は同じ要求キーで送るため、サーバは保存済みを
    * 返す。要求キーが変わった後の差し込み名の重複では、作成済みを
@@ -316,9 +318,9 @@ function FieldMigrate() {
   }
 
   /*
-   * R548: 結果の取得失敗は黙殺しない。実行そのものは壊さないが、
+   * 結果の取得失敗は黙殺しない。実行そのものは壊さないが、
    * 失敗をはっきり出し、同じrunの再取得・再開へつなげる。
-   * R547: 上限で止まったまま「実行中」にしない。理由と入口を出す。
+   * 上限で止まったまま「実行中」にせず、理由と入口を出す。
    */
   const pollRun = (runId: string, account: string, token: number, attempt: number) => {
     if (pollTimerRef.current) clearTimeout(pollTimerRef.current)
@@ -368,7 +370,7 @@ function FieldMigrate() {
     }
   }
 
-  /** R548: 同じrunの結果を取り直す。完了していれば結果へ戻れる。 */
+  /** 同じrunの結果を取り直す。完了していれば結果へ戻れる。 */
   const refetchRun = () => {
     if (!selectedAccountId || !executedRunId || executing) return
     setPollProblem('')
@@ -376,7 +378,7 @@ function FieldMigrate() {
   }
 
   /*
-   * R547: 止まった実行を続きから再開する。新しい要求キーで送るため、
+   * 止まった実行を続きから再開する。新しい要求キーで送るため、
    * サーバは受け付け済みの実行を再開する（D036）。終わっている実行の
    * 再開は409になるので、そのときは結果を取り直して見せる。
    */
@@ -496,11 +498,11 @@ function FieldMigrate() {
 
   const confirmed = Boolean(preview?.previewToken)
   const running = executing || (run ? RUN_RUNNING.has(run.status) : false)
-  /* 取得の失敗・停滞で人の手が必要なときだけ、同じ実行の再取得・再開を出す（R547・R548）。 */
+  /* 取得の失敗・停滞で人の手が必要なときだけ、同じ実行の再取得・再開を出す。 */
   const needsPollAction = executedRunId !== null && !executing && pollProblem !== ''
     && (!run || RUN_RUNNING.has(run.status))
   const pollAttention = pollProblem !== '' && (!run || RUN_RUNNING.has(run.status))
-  const status = pollAttention ? pollProblem : run ? RUN_STATUS_LABELS[run.status] : executedRunId ? '実行を受け付けました。結果を確認しています' : confirmed ? `事前確認済み：${preview?.summary.total ?? 0} 人` : undefined
+  const status = pollAttention ? pollProblem : run ? knownValue(RUN_STATUS_LABELS, run.status, '状態を確認できません') : executedRunId ? '実行を受け付けました。結果を確認しています' : confirmed ? `事前確認済み：${preview?.summary.total ?? 0} 人` : undefined
   const usage = typeof source.usageCount === 'number' ? `${formatNumber(source.usageCount)} 人に値が入っている` : '値が入っている人数は未集計'
   const back = <></>
   const rows = sample ? sampleRows(sample) : []
@@ -511,7 +513,7 @@ function FieldMigrate() {
     <SaveErrorScope errors={saveErrors}><CreatePage
       boardId="GobMd"
       title={`「${source.name}」の種類を変える`}
-      help={`今の種類：${FIELD_TYPE_WORDS[source.type]}・${usage}`}
+      help={`今の種類：${knownValue(FIELD_TYPE_WORDS, source.type, '種類を確認できません')}・${usage}`}
       identity={back}
       status={status}
       footerActions={<>
@@ -581,7 +583,7 @@ function FieldMigrate() {
         {target ? (
           <div ><Field label={<span>移行先の項目</span>}>
 
-            <p className={styles.cardNote}>{`${target.name}（{{field.${target.fieldKey}}}・${FIELD_TYPE_WORDS[target.type]}）`}</p>
+            <p className={styles.cardNote}>{`${target.name}（{{field.${target.fieldKey}}}・${knownValue(FIELD_TYPE_WORDS, target.type, '種類を確認できません')}）`}</p>
             <span>
               <Button type="button" variant="text" onClick={() => { setCreatedTarget(null); setExistingTargetId(''); resetConfirmation() }}>別の項目を選び直す</Button>
             </span>
@@ -610,7 +612,7 @@ function FieldMigrate() {
                     size="full"
                     options={[
                       { value: '', label: '項目を選ぶ' },
-                      ...fields.filter((field) => field.id !== source.id).map((field) => ({ ...entityOptionMetadata(field), value: field.id, label: `${field.name}（${FIELD_TYPE_WORDS[field.type]}）` })),
+                      ...fields.filter((field) => field.id !== source.id).map((field) => ({ ...entityOptionMetadata(field), value: field.id, label: `${field.name}（${knownValue(FIELD_TYPE_WORDS, field.type, '種類を確認できません')}）` })),
                     ]}
                   /></SaveErrorField>
                 </span>
@@ -649,7 +651,7 @@ function FieldMigrate() {
       ) : null}
       {run ? (
         <Card variant="form" gap="normal" aria-live="polite">
-          <CreateSummaryCard title="移行の結果" description={RUN_STATUS_LABELS[run.status]} rows={[
+          <CreateSummaryCard title="移行の結果" description={knownValue(RUN_STATUS_LABELS, run.status, '状態を確認できません')} rows={[
             { label: '移行できた', value: `${formatNumber(run.summary.succeeded)} 人` },
             { label: '移行できなかった', value: `${formatNumber(run.summary.failed)} 人` },
             { label: '確認が必要なまま', value: `${run.summary.review + run.summary.invalid} 人` },

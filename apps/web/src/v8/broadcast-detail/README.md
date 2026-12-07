@@ -13,8 +13,7 @@
 
 ## 外に見せる名前（index.ts）
 
-- [index.ts](index.ts)：`BroadcastDetail`・`Reserved`・`BroadcastPhone`
-- [public/phone/index.ts](public/phone/index.ts)：`BroadcastPhone`
+- [index.ts](index.ts)：`BroadcastDetail`・`Reserved`
 
 機能の内部は宣言元を直接読み、外部は明示された公開入口を使います。Nextのpage・layoutとWorkerのroute登録は直接接続します。決まりは [コードの構成と名前](../../../../../docs/code-structure.md)。
 

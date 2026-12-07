@@ -35,7 +35,14 @@
   min-width: 0;
   flex: 1;
   overflow: auto;
+  scroll-padding-block-end: var(--guide-scroll-clearance, 0px);
   background: var(--color-board-tint);
+}
+
+.main[data-guide-scroll-reserved]::after {
+  content: '';
+  display: block;
+  block-size: var(--guide-scroll-clearance, 0px);
 }
 
 .content {
@@ -315,26 +322,7 @@
   }
 }
 
-/* 明示した画面の高さだけ、外枠とお知らせを除いた残りを親から受け取る。
-   対象条件は templates/page-templates.module.css の親収容・保存帯の規則と対で保つ。 */
-@media (min-width: 1024px) {
-  :root .main[id='main-content']:has(> .content[data-design-shell] > :global([data-page-template][data-standalone][data-has-footer][data-frame-height='viewport']:not([data-page-template='settings'], [data-page-template='create']))) {
-    display: flex;
-    flex-direction: column;
-    flex: 1;
-  }
-
-  :root .main[id='main-content']:has(> .content[data-design-shell] > :global([data-page-template][data-standalone][data-has-footer][data-frame-height='viewport']:not([data-page-template='settings'], [data-page-template='create']))) > .securityNotice {
-    flex-shrink: 0;
-  }
-
-  :root .main[id='main-content'] > .content[data-design-shell]:has(> :global([data-page-template][data-standalone][data-has-footer][data-frame-height='viewport']:not([data-page-template='settings'], [data-page-template='create']))) {
-    display: flex;
-    flex-direction: column;
-    flex: 1;
-    min-height: 0;
-  }
-}
+/* 保存帯付きの板も main 全体で自然に送り、操作帯はページ末尾に置く。 */
 
 @media(min-width:1024px){
  :root .main:has([data-google-hours-page]){margin:0;border:0;border-radius:0;background:var(--color-shell);box-shadow:none;}

@@ -1,64 +1,140 @@
-import { readApiSource } from '../../../scripts/test-api-source.mjs'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+// @vitest-environment happy-dom
+import React from 'react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 
-/*
- * IDEA-23「この注文の状況」の配線契約。
- *
- * 決めたこと:
- *  - 新しい画面・タブは増やさない。取り込みの記録の行から既存の Drawer で
- *    開く説明パネルだけを足す（親ECの注文台帳の複製はしない）。
- *  - パネルは注文IDとアカウントを束ねて GET /api/ec-commerce/orders/:id
- *    を読み、権限なし・読み込み失敗を別々に出す。
- *  - 「もう一度やる」は一覧と同じ retry を使い、成功済みの処理は重ねない。
- */
-const page = readFileSync(join(import.meta.dirname, '../../v8/settings/ec-commerce/screen.tsx'), 'utf8')
-const drawer = readFileSync(join(import.meta.dirname, '../../v8/settings/ec-commerce/order-drawer.tsx'), 'utf8')
-const api = readApiSource(join(import.meta.dirname, '..', '..', 'lib', 'api.ts'), 'utf8')
+const fx = vi.hoisted(() => ({
+  accountId: 'account-a',
+  fetchApi: vi.fn(),
+  overview: vi.fn(),
+  orderDetail: vi.fn(),
+  retry: vi.fn(),
+  identities: vi.fn(),
+}))
 
-describe('IDEA-23 注文の状況パネルの配線', () => {
-  it('新しいページやタブを増やさず、行からDrawerを開く', () => {
-    expect(page).toContain("import OrderDrawer from './order-drawer'")
-    // #670 23: 隣の「中身を見る」と繋がって読めないよう動詞付きにする
-    expect(page).toContain("label: '注文の状況を見る'")
-    expect(page).not.toContain("label: '注文の状況'")
-    expect(page).toContain('setDetailSlot({ accountId, orderId: order.id })')
-    // 詳細は既存の共有Drawerで開く（新しい画面骨組みは作らない）
-    expect(drawer).toContain("import Drawer from '@/components/shared/drawer'")
+vi.mock('next/link', () => ({
+  default: ({ children, href, ...props }: React.ComponentProps<'a'> & { href: string }) =>
+    React.createElement('a', { href, ...props }, children),
+}))
+vi.mock('next/navigation', async () => ({
+  ...(await import('@/test-utils/navigation-mock')).navigationMock(),
+  usePathname: () => '/ec-commerce',
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+}))
+vi.mock('@/contexts/account-context', () => ({
+  useAccount: () => ({ selectedAccountId: fx.accountId, loading: false }),
+}))
+vi.mock('@/components/shell/page-chrome', async () => ({
+  ...(await import('@/test-utils/page-chrome-mock')).pageChromeMock(),
+  usePageTitle: () => {},
+  useSettingsNavInline: () => {},
+}))
+vi.mock('@/lib/staff-role', async (orig) => ({
+  ...(await orig<typeof import('@/lib/staff-role')>()),
+  useStaffRole: () => 'owner',
+}))
+vi.mock('@/lib/api', async (orig) => {
+  const actual = await orig<typeof import('@/lib/api')>()
+  return {
+    ...actual,
+    fetchApi: fx.fetchApi,
+    api: {
+      ...actual.api,
+      staff: { ...actual.api.staff, me: vi.fn().mockResolvedValue({ success: true, data: { role: 'owner' } }) },
+      featureSettings: { ...actual.api.featureSettings, visibility: vi.fn().mockResolvedValue({ success: true, data: {} }) },
+      ecCommerce: {
+        ...actual.api.ecCommerce,
+        overview: fx.overview,
+        orderDetail: fx.orderDetail,
+        retryActionExecution: fx.retry,
+        operationIdentityCandidates: fx.identities,
+      },
+    },
+  }
+})
+
+import EcCommerceScreen from '@/v8/settings/ec-commerce/screen'
+
+beforeEach(() => {
+  verifiedStaffRole('owner')
+  fx.accountId = 'account-a'
+  fx.overview.mockReset().mockResolvedValue({
+    success: true,
+    data: { total: 1, processed: 1, identityPending: 0, failed: 0, skipped: 0, last24h: 1, lastReceivedAt: null, averageDeliverySeconds: null, latencySampleCount: 0, byType: [] },
   })
-
-  it('詳細APIは注文IDとアカウントを束ねて渡す', () => {
-    expect(api).toContain('/api/ec-commerce/orders/${encodeURIComponent(id)}?lineAccountId=')
-    expect(drawer).toContain('api.ecCommerce.orderDetail(orderId, accountId)')
-  })
-
-  it('アカウント切替で別アカウントの注文を残さない', () => {
-    expect(page).toContain('detailSlot.accountId === accountId')
-    expect(page).toContain('onClose={() => setDetailSlot({ accountId, orderId: null })}')
-  })
-
-  it('権限なし・読み込み失敗・読み込み中を別の状態で出す', () => {
-    for (const state of ["'loading'", "'forbidden'", "'error'", "'ready'"]) {
-      expect(drawer).toContain(state)
+  fx.identities.mockReset().mockResolvedValue({ success: true, data: { summary: { unmatched: 0 } } })
+  fx.fetchApi.mockReset().mockImplementation(async (url: string) => {
+    if (url.includes('/api/ec-commerce/events')) {
+      return {
+        success: true,
+        data: {
+          items: [{
+            id: 'act-1', eventId: 'ev-1', eventType: 'ec.order.confirmed', eventLabel: '注文完了',
+            actionType: 'line_notification', ruleVersion: 'v1', status: 'succeeded', attemptCount: 1, maxAttempts: 3,
+            errorCode: null, errorMessage: null, lastAttemptedAt: null, nextRetryAt: null, version: 1,
+            receivedAt: '2026-12-01T00:00:00Z', orderNumber: 'NEN-9001', customerName: '注文太郎', friendId: 'f1',
+            retryAvailable: false,
+            order: {
+              id: 'ord-1', externalOrderId: 'ext-9001', orderNumber: 'NEN-9001', customerName: '注文太郎',
+              friendId: 'f1', status: 'current', providerStatus: '新規受付', currency: 'JPY', totalAmount: 3000,
+              refundedAmount: null, orderedAt: '2026-12-01T00:00:00Z',
+              orderLines: [{ productName: '鹿肉', quantity: 1, unitAmount: 3000 }],
+            },
+          }],
+          total: 1,
+          summary: { succeeded: 1, pending: 0, processing: 0, skipped: 0, retryable_failed: 0, permanent_failed: 0 },
+        },
+      }
     }
-    expect(drawer).toContain('この注文の状況を見る権限がありません')
-    expect(drawer).toContain('注文の状況を読み込めませんでした')
-    // 古い返事で上書きしない（アカウント切替・連続オープンの両方で効く）
-    expect(drawer).toContain('loadSeq.current')
+    return { success: true, data: { items: [], total: 0, summary: { succeeded: 0, pending: 0, processing: 0, skipped: 0, retryable_failed: 0, permanent_failed: 0 } } }
   })
-
-  it('再実行は一覧の retry を引き継ぎ、終わったら詳細を読み直す', () => {
-    expect(page).toContain('onRetryAction={retry}')
-    expect(drawer).toContain('await onRetryAction(action)')
-    expect(drawer).toContain('await loadRef.current(false)')
-    // 二重実行しない約束を操作の隣に書く
-    expect(drawer).toContain('重ねません')
+  fx.orderDetail.mockReset().mockResolvedValue({
+    success: true,
+    data: {
+      order: {
+        id: 'ord-1', lineAccountId: 'account-a', externalOrderId: 'ext-9001', orderNumber: 'NEN-9001',
+        customerId: 'c1', friendId: null, customerName: '注文太郎', status: 'current', providerStatus: '新規受付',
+        currency: 'JPY', totalAmount: 3000, refundedAmount: null, orderedAt: '2026-12-01T00:00:00Z',
+        detailUrl: null, version: 1, orderLines: [{ productName: '鹿肉', quantity: 1, unitAmount: 3000, imageUrl: null, detailUrl: null }],
+      },
+      events: [{
+        id: 'ev-1', externalEventId: 'e1', eventType: 'ec.order.confirmed', status: 'failed',
+        failureKind: 'delivery', receivedAt: '2026-12-01T00:00:00Z', processedAt: null,
+        actions: [], dispatches: [{ subscriber: 'v6', status: 'failed', attemptCount: 1, updatedAt: '2026-12-01T00:00:00Z', failureKind: 'delivery', lastError: 'SECRET_RAW_SOCKET_ERR' }],
+        deliveries: [],
+      }],
+      followUps: [],
+      outcomes: { conversions: [], mileage: [], scores: [] },
+    },
   })
+  fx.retry.mockReset().mockResolvedValue({ success: true, data: {} })
+})
 
-  it('生の配送エラーを出さず、台帳の分類を運用の言葉で出す', () => {
-    expect(drawer).not.toContain('lastError')
-    expect(drawer).toContain('FAILURE_KIND_TEXT')
-    expect(drawer).toContain('止まった段階：')
+afterEach(cleanup)
+
+describe('注文の状況パネルの引き出し配線とアカウント切替', () => {
+  it('行の操作から「注文の状況を見る」でDrawerを開いて詳細APIを呼び、生エラーを出さずアカウント切替で閉じる', async () => {
+    const view = render(React.createElement(EcCommerceScreen, { tab: 'events' }))
+    await screen.findByText('注文太郎')
+
+    const row = screen.getByText('注文太郎').closest('tr') as HTMLElement
+    fireEvent.click(row.querySelector('button') as HTMLButtonElement)
+    const openItem = await screen.findByRole('menuitem', { name: '注文の状況を見る' })
+    fireEvent.click(openItem)
+
+    await waitFor(() => {
+      expect(fx.orderDetail).toHaveBeenCalledWith('ord-1', 'account-a')
+    })
+    expect(document.body.querySelector('[role="dialog"]')).not.toBeNull()
+    expect(document.body.textContent).not.toContain('SECRET_RAW_SOCKET_ERR')
+
+    // アカウント切替で前のアカウントの注文引き出しを閉じる
+    fx.accountId = 'account-b'
+    view.rerender(React.createElement(EcCommerceScreen, { tab: 'events' }))
+    await waitFor(() => {
+      expect(document.body.querySelector('[role="dialog"]')).toBeNull()
+    })
   })
 })

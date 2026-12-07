@@ -1,9 +1,12 @@
 'use client'
 
+import { knownValue } from '@/lib/known-value'
+
+import PermissionGatedButton from '@/components/shared/permission-gated-button'
+
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import { OverlayDepthContext } from '@/components/shared/overlay-utils'
-import SegmentedControl from '@/components/shared/segmented'
 import { FOLDER_SELECT_COLORS } from '@/components/shared/folder-select'
 
 import { KIND_LABEL,KIND_TABS,STARTER_SET_TAB,TAG_QUICK_FILTERS,WORDS,type TagQuickFilter } from './store-list-options'
@@ -29,6 +32,9 @@ import { deleteFolderDescription } from '@/components/shared/folder-row-actions'
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import ListDateTime from '@/components/shared/list-date-time'
+import ListState from '@/components/shared/list-state'
+import { forbiddenMessageForRole } from '@/components/shared/role-forbidden-message'
+import { useStaffRole } from '@/lib/staff-role'
 import ListToolbar from '@/components/shared/list-toolbar'
 import { useListUrlValue } from '@/components/shared/list-url-state'
 import Notice from '@/components/shared/notice'
@@ -48,7 +54,7 @@ import { formatNumber } from '@/lib/format'
 import type { HqTemplate } from '@/lib/hq-templates-api'
 import { useNarrowViewport } from '@/lib/use-narrow-viewport'
 import type { HqTemplateFolder,TemplateKind } from '@line-crm/shared'
-import { Archive,Bookmark,Braces,Check,CircleDashed,Copy,FileText,Inbox,Link,Pencil,Plus,Send,Sparkles,Trash2,Unlink,Users } from 'lucide-react'
+import { Archive,Bookmark,Check,CircleDashed,Copy,FileText,Inbox,Link,Pencil,Plus,Send,Sparkles,Trash2,Unlink,Users } from 'lucide-react'
 import { useContext,useMemo,useRef,useState,type ReactNode } from 'react'
 import storeStyles from '../templates/list.module.css'
 import { AttributeTabs,OtherTabPanel,assignmentMethods,cleanupTagCount,cleanupTagIds,matchesTagFilters,unusedTagCount,useAttributeTab,type TagUsageFilter } from './attribute-tabs'
@@ -62,8 +68,9 @@ const PAGE_SIZE_OPTIONS = PAGE_SIZE_SELECT_OPTIONS
 
 export default function HqStoreList(props: HqStoreListProps) {
   const saveErrors = useSaveFormErrors()
+  const staffRole = useStaffRole()
   const {
-    type, rows, ready, busy, canEdit, accountTotal, stats, kind, kindCounts, onKindChange, folders, folderLoadFailed, folderFilter, onFolderFilter,
+    type, rows, ready, busy, loadError, onRetry, canEdit, accountTotal, stats, kind, kindCounts, onKindChange, folders, folderLoadFailed, folderFilter, onFolderFilter,
     onAddFolder, onRenameFolder, onDeleteFolder, onReloadFolders, onCreate, onEdit, onOpen, itemHref, onDistribute, onDistributeFolder, folderContents, onDuplicate, onRemove, notices, overlays,
   } = props
   const words = WORDS[type]
@@ -101,7 +108,7 @@ export default function HqStoreList(props: HqStoreListProps) {
   })
   const [folderError, setFolderError] = useState('')
   const [folderNameError, setFolderNameError] = useState('')
-  /* 送る版（revision）はいつも今の一覧から引く。409 で読み直したあとの2回目の保存が新しい版で通る。 */
+  /* 送る版（revision）は常に最新一覧から引き、409 再取得後の再保存が新しい版で通るようにする。 */
   const latestFolder = (folder: HqTemplateFolder) => folders.find((f) => f.id === folder.id) ?? folder
 
   const folderOf = (id: string | null | undefined) => folders.find((folder) => folder.id === id) ?? null
@@ -129,7 +136,7 @@ export default function HqStoreList(props: HqStoreListProps) {
 
   /*
    * 数の帯：ひな形（下書き N件＝まだ配っていない）・配ったアカウント・今月送った数（テンプレートだけ。
-   * ほかの種類は配ったひな形）・新しい版を未配布（API-18。直したあと配っていない先があるひな形の数）。
+   * ほかの種類は配ったひな形）・新しい版を未配布（更新後に未配布の先があるひな形の数）。
    */
   const distributed = rows.filter((row) => (row.distributed_account_count ?? 0) > 0).length
   const accountNames = new Set(rows.flatMap((row) => row.distributed_account_names ?? []))
@@ -173,10 +180,10 @@ export default function HqStoreList(props: HqStoreListProps) {
       />
   ) : undefined
 
-  const createButton = (full: boolean) => !canEdit ? null : (
-    <Button type="button" variant="primary" className={full ? 'v8-folder-create w-full' : undefined} disabled={!ready || busy} onClick={onCreate}>
+  const createButton = (full: boolean) => (
+    <PermissionGatedButton allowed={canEdit} need="tenantWide" type="button" variant="primary" className={full ? 'v8-folder-create w-full' : undefined} disabled={!ready || busy} onClick={onCreate}>
       <Plus size={16} aria-hidden="true" />{words.create}
-    </Button>
+    </PermissionGatedButton>
   )
 
   const leadingActions = (id: string, name: string): ActionMenuItem[] | undefined => {
@@ -288,9 +295,22 @@ export default function HqStoreList(props: HqStoreListProps) {
 
   /* タグの名前の札。フォルダの色は札の中の丸。 */
 
+  const tplQuickLabels = [
+    ...(tplCount === 'single' ? ['1通のみ'] : tplCount === 'multiple' ? ['複数通'] : []),
+    ...(tplVars ? ['差し込みあり'] : []),
+    ...(undistributedOnly ? ['未配布'] : []),
+  ]
+  const tplQuickCount = tplQuickLabels.length
+  const tplQuickText = tplQuickCount === 0
+    ? 'よく使う絞り込み'
+    : tplQuickCount === 1
+      ? tplQuickLabels[0]
+      : `絞り込み（${formatNumber(tplQuickCount)}件）`
+
   const toolbar = (
     <div className={type === 'tag' ? `${storeStyles.wideTools} ${attributeStyles.tagTools}` : storeStyles.wideTools}>
       <ListToolbar
+        singleRow={type === 'template'}
         search={{ placeholder: words.search, label: `${words.title}のひな形を検索`, value: query, onChange: (value) => { setQuery(value); setPage(1) } }}
         filters={(
           <>
@@ -308,19 +328,11 @@ export default function HqStoreList(props: HqStoreListProps) {
             </>
           ) : null}
           <div role="group" aria-label="配ったかで絞り込む" className={storeStyles.chipGroup}>
-            {type === 'template' ? (
-              <>
-                <SegmentedControl aria-label="メッセージの数" fit="content" value={tplCount ?? 'all'} onClear={() => { setTplCount(null); setPage(1) }} onChange={(value) => { setTplCount(value === 'all' ? null : value); setPage(1) }} options={[
-                  { value: 'all', label: 'すべて' }, { value: 'single', label: '1通のみ', title: '1通だけのテンプレート' }, { value: 'multiple', label: '複数通', title: '複数通に分かれるテンプレート' },
-                ]} />
-                <FilterChip selected={tplVars} onChange={() => { setTplVars((value) => !value); setPage(1) }} title="名前や情報を差し込むテンプレート" icon={<Braces size={16} aria-hidden="true" />}>
-                  差し込みあり
-                </FilterChip>
-              </>
-            ) : null}
-            <FilterChip selected={undistributedOnly} onChange={() => { setUndistributedOnly((value) => !value); setPage(1) }} title="まだどのアカウントへも配っていないひな形" icon={<Unlink size={16} aria-hidden="true" />}>
-              未配布
-            </FilterChip>
+            {type === 'template' ? null : (
+              <FilterChip selected={undistributedOnly} onChange={() => { setUndistributedOnly((value) => !value); setPage(1) }} title="まだどのアカウントへも配っていないひな形" icon={<Unlink size={16} aria-hidden="true" />}>
+                未配布
+              </FilterChip>
+            )}
           </div>
           </>
         )}
@@ -341,7 +353,7 @@ export default function HqStoreList(props: HqStoreListProps) {
                 <Bookmark size={16} aria-hidden="true" />
                 {narrow ? null : <span>よく使う絞り込み</span>}
               </Button>
-              <ActionMenu open={tagQuickOpen} onClose={() => setTagQuickOpen(false)} ariaLabel="よく使う絞り込み" items={[
+              <ActionMenu open={tagQuickOpen} onClose={() => setTagQuickOpen(false)} matchAnchorWidth ariaLabel="よく使う絞り込み" items={[
                 ...TAG_QUICK_FILTERS.map(([value, label]) => ({
                   id: `quick-${value}`,
                   label,
@@ -357,20 +369,23 @@ export default function HqStoreList(props: HqStoreListProps) {
               <Button
                 type="button"
                 variant="secondary"
+                filterActive={tplQuickCount > 0}
                 aria-haspopup="menu"
                 aria-expanded={tagQuickOpen}
-                aria-label="よく使う絞り込み"
-                title="よく使う絞り込み"
+                aria-label={tplQuickCount > 0 ? `よく使う絞り込み：${tplQuickLabels.join('・')}` : 'よく使う絞り込み'}
+                title={tplQuickCount > 0 ? tplQuickLabels.join('・') : 'よく使う絞り込み'}
                 onClick={() => setTagQuickOpen((open) => !open)}
               >
                 <Bookmark size={16} aria-hidden="true" />
-                {narrow ? null : <span>絞り込み</span>}
+                <span>{tplQuickText}</span>
               </Button>
-              <ActionMenu open={tagQuickOpen} onClose={() => setTagQuickOpen(false)} ariaLabel="よく使う絞り込み" items={[
-                { id: 'quick-undistributed', label: 'まだ配っていない', icon: undistributedOnly ? <Check size={16} aria-hidden="true" /> : <span className={hqStyles.checkSpace} aria-hidden="true" />, onSelect: () => { setUndistributedOnly((value) => !value); setPage(1) } },
-                { id: 'quick-vars', label: '差し込みがある', icon: tplVars ? <Check size={16} aria-hidden="true" /> : <span className={hqStyles.checkSpace} aria-hidden="true" />, onSelect: () => { setTplVars((value) => !value); setPage(1) } },
-                { id: 'quick-multiple', label: '複数通に分かれている', icon: tplCount === 'multiple' ? <Check size={16} aria-hidden="true" /> : <span className={hqStyles.checkSpace} aria-hidden="true" />, onSelect: () => { setTplCount((value) => (value === 'multiple' ? null : 'multiple')); setPage(1) } },
-                ...(undistributedOnly || tplVars || tplCount ? [{ id: 'quick-clear', label: 'すべて外す', dividerBefore: true, onSelect: () => { setUndistributedOnly(false); setTplVars(false); setTplCount(null); setPage(1) } }] : []),
+              <ActionMenu open={tagQuickOpen} onClose={() => setTagQuickOpen(false)} matchAnchorWidth ariaLabel="よく使う絞り込み" choiceHeading="メッセージの数" items={[
+                { id: 'count-all', label: 'すべて', icon: tplCount === null ? <Check size={16} aria-hidden="true" /> : <span className={hqStyles.checkSpace} aria-hidden="true" />, onSelect: () => { setTplCount(null); setPage(1) } },
+                { id: 'count-single', label: '1通のみ', icon: tplCount === 'single' ? <Check size={16} aria-hidden="true" /> : <span className={hqStyles.checkSpace} aria-hidden="true" />, onSelect: () => { setTplCount('single'); setPage(1) } },
+                { id: 'count-multiple', label: '複数通', icon: tplCount === 'multiple' ? <Check size={16} aria-hidden="true" /> : <span className={hqStyles.checkSpace} aria-hidden="true" />, onSelect: () => { setTplCount('multiple'); setPage(1) } },
+                { id: 'quick-vars', dividerBefore: true, sectionBefore: 'よく使う絞り込み', label: '差し込みあり', icon: tplVars ? <Check size={16} aria-hidden="true" /> : <span className={hqStyles.checkSpace} aria-hidden="true" />, onSelect: () => { setTplVars((value) => !value); setPage(1) } },
+                { id: 'quick-undistributed', label: '未配布', icon: undistributedOnly ? <Check size={16} aria-hidden="true" /> : <span className={hqStyles.checkSpace} aria-hidden="true" />, onSelect: () => { setUndistributedOnly((value) => !value); setPage(1) } },
+                ...(tplQuickCount > 0 ? [{ id: 'quick-clear', label: 'すべて外す', dividerBefore: true, onSelect: () => { setUndistributedOnly(false); setTplVars(false); setTplCount(null); setPage(1) } }] : []),
               ]} />
             </span>
           ) : null}
@@ -422,7 +437,7 @@ export default function HqStoreList(props: HqStoreListProps) {
   const boxedTd = (key: string, inner: ReactNode) => <Td key={key}>{inner}</Td>
   const columns: Column[] = type === 'template' ? [
     { key: 'kind', head: '種類', col: <col key="kind" className={storeStyles.colKind} />, cell: (row) => {
-      const label = !row.kind || row.kind === 'message' ? hqMessageTypeLabel(row) : KIND_LABEL[row.kind] ?? emptyValue('unknown')
+      const label = !row.kind || row.kind === 'message' ? hqMessageTypeLabel(row) : knownValue(KIND_LABEL, row.kind, emptyValue('unknown'))
       return boxedTd('kind', label === emptyValue('unknown') ? label : <TagPill name={label} />)
     } },
     { key: 'state', head: '配布状況', col: <col key="state" className={storeStyles.colPublish} />, cell: (row) => boxedTd('state', stateCell(row)) },
@@ -448,9 +463,19 @@ export default function HqStoreList(props: HqStoreListProps) {
     { key: 'updated', head: '更新', col: <col key="updated" className={storeStyles.colUpdated} />, cell: (row) => plainTd('updated', <ListDateTime value={row.updated_at} />, row.updated_at) },
   ]
   const body = !ready ? (
-    <div className={storeStyles.stateCard} role="status">
-      <p className={storeStyles.stateTitle}>{busy ? 'ひな形を読み込み中…' : '読み込めませんでした。権限や接続を確認し、ページを再読み込みしてください。'}</p>
-    </div>
+    busy ? (
+      <ListState kind="loading" title="ひな形を読み込んでいます" />
+    ) : (
+      <ListState
+        kind="error"
+        permissionScope="hq"
+        title="ひな形を読み込めませんでした"
+        error={loadError ?? undefined}
+        forbiddenDescription={forbiddenMessageForRole(staffRole, 'hq', { tenantWide: canEdit, error: loadError })}
+        onRetry={onRetry}
+        retrying={busy}
+      />
+    )
   ) : filtered.length === 0 ? (
     <EmptyList
       icon={<FileText aria-hidden="true" />}
@@ -458,8 +483,8 @@ export default function HqStoreList(props: HqStoreListProps) {
       description="ひな形を作ると、ここから各 LINE アカウントへ配れます。"
       create={{ label: `最初の${words.item}を作る`, onClick: onCreate }}
       canCreate={canEdit}
-      filtered={Boolean(query || undistributedOnly || folderFilter !== 'all' || tagUsage !== 'all' || tagMethod !== 'all')}
-      onClearFilters={() => { setQuery(''); setUndistributedOnly(false); setTagUsage('all'); setTagMethod('all'); onFolderFilter('all'); setPage(1) }}
+      filtered={Boolean(query || undistributedOnly || folderFilter !== 'all' || tagUsage !== 'all' || tagMethod !== 'all' || tagQuick.length > 0 || tplCount !== null || tplVars)}
+      onClearFilters={() => { setQuery(''); setUndistributedOnly(false); setTagUsage('all'); setTagMethod('all'); setTagQuick([]); setTplCount(null); setTplVars(false); onFolderFilter('all'); setPage(1) }}
       filteredDescription="検索や「未配布」・フォルダを外すと、すべて出ます"
     />
   ) : (
@@ -483,7 +508,7 @@ export default function HqStoreList(props: HqStoreListProps) {
         <tbody>
           {ordered.map((row) => {
             const folder = folderOf(row.folder_id)
-            const sub = templateSubLine(row, KIND_LABEL[(row.kind ?? 'message') as TemplateKind] ?? words.item)
+            const sub = templateSubLine(row, knownValue(KIND_LABEL, (row.kind ?? 'message') as TemplateKind, words.item))
             return (
               <Tr selected={selectedIds.includes(row.id)} key={row.id} data-row-id={row.id} density="template" onOpen={() => (onOpen ?? onEdit)(row)}>
                 {type === 'rich_menu' ? <Td presentation="template-plain">{rankOf.get(row.id) ?? emptyValue('unknown')}</Td> : null}
@@ -534,6 +559,7 @@ export default function HqStoreList(props: HqStoreListProps) {
       skeleton
       boardId={type === 'template' ? 'i0Ao0R' : type === 'form' ? 'wZPua' : type === 'tag' ? 'DzdC3' : type === 'rich_menu' ? 'noVq4' : 'LRc93'}
       headingSize="regular"
+      createPlacement={type === 'template' ? 'narrow-heading' : undefined}
       title={words.title}
       help={words.description}
       tabs={type === 'tag' ? <AttributeTabs tab={attribute.tab} onSelect={(key) => { attribute.select(key); setPage(1) }} /> : tabs}

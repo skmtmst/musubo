@@ -4,8 +4,8 @@
  * ★V8 マニュアルの対応表（Pencil 、状態は ）。
  *
  * 動き（読み込み・権限・いま全部を確かめる・直す／決める・競合の読み直し）は
- * 今までの V8（app/settings/manual-links/manual-links-v8.tsx）と同じ。処理は同じ場所の
- * use-manual-links.ts（写し）に置く。見た目だけを型（SettingsPage）と部品で組み直した。
+ * 旧画面（app/settings/manual-links/manual-links-v8.tsx）と同じ判定のため、変えるときは両方を同じに変える。
+ * 処理は同じ場所の use-manual-links.ts に集約し、設定ページの共通テンプレート（SettingsPage）と部品で構成している。
  */
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import { RefreshCw } from 'lucide-react'
@@ -21,7 +21,7 @@ import Notice from '@/components/shared/notice'
 import { TextField } from '@/components/shared/text-field'
 import ListState from '@/components/shared/list-state'
 import { SbSettingsScreen } from '../sb-frame/settings-screen'
-import { LINK_STATUS_LABEL, checkedLabel, urlLabel } from './manual-link-view'
+import { manualLinkStatusLabel, checkedLabel, urlLabel } from './manual-link-view'
 import { useManualLinks } from './use-manual-links'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import styles from './screen.module.css'
@@ -52,7 +52,7 @@ export default function ManualLinksScreen() {
     canView,
     staff,
     permissionReason,
-    loadInitial,
+    reloadTable,
     checkAll,
     startEdit,
     cancelEdit,
@@ -61,10 +61,11 @@ export default function ManualLinksScreen() {
     dirty,
   } = useManualLinks()
 
+  const editingName = rows.find(row => (row.taskId ?? row.screenId) === editingKey)?.name
   const frame = (children: React.ReactNode) => (
     <SbSettingsScreen boardId="cIdA2" title={TITLE} help={DESCRIPTION} explanation="この表を直せるのは運営だけです。お客さまの組織からは見えません。"
       notice={status === 'ready' && canView && !canEdit ? <ReadOnlyNotice need="ops" /> : undefined}
-      saveStatus={canEdit && editingKey ? `${rows.find(row => (row.taskId ?? row.screenId) === editingKey)?.name ?? ''}の行き先を編集中` : undefined}
+      saveStatus={canEdit && editingKey ? `${typeof editingName === 'string' ? editingName : '画面名を確認できません'}の行き先を編集中` : undefined}
       saveActions={canEdit && editingKey && (dirty || saving) ? <>
         <Button variant="secondary" disabled={saving} onClick={cancelEdit}>キャンセル</Button>
         <Button variant="primary" actionWording disabled={saving} onClick={() => void saveEdit()} busy={saving} busyLabel="保存しています…">決める</Button>
@@ -75,23 +76,28 @@ export default function ManualLinksScreen() {
     </SbSettingsScreen>
   )
 
+  /*
+   * 画面側は表を見てよい人を広めに通し、最終の可否はサーバーが決める。サーバーが 403 で断ったときは
+   * 通信の失敗と言わず、見られない理由（運営だけの表）と頼む先を出す。
+   */
+  if (status === 'forbidden' || (status === 'ready' && !canView)) {
+    return frame(
+      <ListState
+        kind="forbidden"
+        title="この表は運営だけが見られます"
+        permissionScope="ops"
+        onRetry={() => void reloadTable()}
+      />,
+    )
+  }
+
   if (status !== 'ready') {
     return frame(
       <ListState
         kind={status === 'error' ? 'error' : 'loading'}
         title={status === 'error' ? '対応表を読み込めませんでした' : undefined}
         description={status === 'error' ? '通信状態を確認して、もう一度読み込んでください。' : undefined}
-        onRetry={status === 'error' ? () => void loadInitial(() => true) : undefined}
-      />,
-    )
-  }
-
-  if (!canView) {
-    return frame(
-      <ListState
-        kind="forbidden"
-        title="この表は運営だけが見られます"
-        description="画面のトップバーにある「マニュアル」の行き先を決める表です。変えたいときは運営に頼んでください。"
+        onRetry={status === 'error' ? () => void reloadTable() : undefined}
       />,
     )
   }
@@ -156,28 +162,32 @@ export default function ManualLinksScreen() {
               const key = row.taskId ?? row.screenId
               const editing = canEdit && editingKey === key
               const checked = row.checkedAt ? formatDate(row.checkedAt, { style: 'list', fallback: checkedLabel(row.checkedAt) }) : emptyValue('unknown')
+              const name = typeof row.name === 'string' ? row.name : '画面名を確認できません'
+              const validUrl = typeof row.url === 'string'
+              const url = validUrl ? urlLabel(row.url) : 'URLを確認できません'
+              const status = validUrl ? manualLinkStatusLabel(row.status) : '状態を確認できません'
               // 114: 開けない行も白のまま。赤は状態の札だけ。
               return (
                 <GridRow key={key}>
                   <GridCell role="cell" className={styles.cell}>{row.screenId}</GridCell>
-                  <GridCell role="cell" className={`${styles.cell} ${styles.name}`} title={row.name}>{row.name}</GridCell>
-                  <GridCell role="cell" className={styles.cell} title={urlLabel(row.url)}>
+                  <GridCell role="cell" className={`${styles.cell} ${styles.name}`} title={name}>{name}</GridCell>
+                  <GridCell role="cell" className={styles.cell} title={url}>
                     {editing ? (
                       <SaveErrorField names={["editingUrl","editing_url"]}><TextField
-                        aria-label={`${row.name}のマニュアルのURL`}
+                        aria-label={`${name}のマニュアルのURL`}
                         value={editingUrl}
                         onChange={(event) => setEditingUrl(event.target.value)}
                       /></SaveErrorField>
                     ) : (
-                      <span className={row.url ? styles.url : styles.urlEmpty} title={row.url || undefined}>{row.url ? urlLabel(row.url) : emptyValue('unconfigured')}</span>
+                      <span className={row.url ? styles.url : styles.urlEmpty} title={validUrl ? row.url || undefined : undefined}>{!validUrl || row.url ? url : emptyValue('unconfigured')}</span>
                     )}
                   </GridCell>
                   <GridCell role="cell" className={styles.cell} title={checkedLabel(row.checkedAt)}><span data-list-date-time>{checked}</span></GridCell>
-                  <GridCell role="cell" className={styles.cell} title={LINK_STATUS_LABEL[row.status]}>
-                    <StatusBadge tone={row.status === 'ok' ? 'success' : row.status === 'broken' ? 'danger' : 'neutral'}>{row.status === 'unset' ? emptyValue('unconfigured') : LINK_STATUS_LABEL[row.status]}</StatusBadge>
+                  <GridCell role="cell" className={styles.cell} title={status}>
+                    <StatusBadge tone={!validUrl ? 'neutral' : row.status === 'ok' ? 'success' : row.status === 'broken' ? 'danger' : 'neutral'}>{validUrl && row.status === 'unset' ? emptyValue('unconfigured') : status}</StatusBadge>
                   </GridCell>
                   <GridCell role="cell" className={styles.actions}>
-                    {editing ? null : <RowActions subjectName={row.name} menuItems={[{ id: 'edit', label: row.url ? '行き先を編集する' : '行き先を決める', lockedReason: permissionReason, disabled: staff === null, onSelect: () => startEdit(key) }]} />}
+                    {editing ? null : <RowActions subjectName={name} menuItems={[{ id: 'edit', label: row.url ? '行き先を編集する' : '行き先を決める', lockedReason: permissionReason ?? (validUrl ? undefined : 'URLを確認できません。読み直してください。'), disabled: staff === null, onSelect: () => startEdit(key) }]} />}
                   </GridCell>
                 </GridRow>
               )

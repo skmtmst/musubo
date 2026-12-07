@@ -41,6 +41,22 @@ beforeEach(() => {
 })
 afterEach(() => { cleanup(); vi.resetAllMocks() })
 
+it('変更がない場合は保存できない理由を表示し、変更後は確認に進める', async () => {
+  render(<RulesBoard {...props} />)
+  await screen.findByRole('spinbutton')
+  const save = screen.getByRole('button', { name: 'ルールを保存する' }) as HTMLButtonElement
+  expect(save.disabled).toBe(true)
+  expect(save.getAttribute('aria-description')).toBe('変更すると保存できます。')
+  expect(save.title).toBe('変更すると保存できます。')
+  expect(screen.queryByText('変更すると保存できます。')).toBeNull()
+  fireEvent.change(threshold(), { target: { value: '4' } })
+  expect(save.disabled).toBe(false)
+  expect(save.getAttribute('aria-description')).toBeNull()
+  expect(save.title).toBe('')
+  fireEvent.click(save)
+  expect(await screen.findByRole('dialog', { name: '自動調整のルールを保存しますか？' })).toBeTruthy()
+})
+
 it('未設定の両停止はオフのまま読み、保存前に確認し、読み込んだ版で一度だけ保存する', async () => {
   render(<RulesBoard {...props} />)
   await screen.findByRole('spinbutton')

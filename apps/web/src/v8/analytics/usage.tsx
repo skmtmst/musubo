@@ -18,6 +18,8 @@ import TruncatedText from '@/components/shared/truncated-text'
 import { DetailColumns } from '@/components/templates/detail-columns'
 import Disclosure from '@/components/shared/disclosure'
 import ListState from '@/components/shared/list-state'
+import { forbiddenMessageForRole } from '@/components/shared/role-forbidden-message'
+import { useStaffRole } from '@/lib/staff-role'
 import Notice from '@/components/shared/notice'
 import { api, type AnalyticsMetric, type AnalyticsUsageOverview } from '@/lib/api'
 import { DEFAULT_FEATURES, SPECIALIZED_FEATURE_KEYS, itemIsEnabled, visibleFeatureGroups } from '@/lib/feature-settings'
@@ -62,6 +64,7 @@ function referenceHealthText(metric: AnalyticsMetric<number>): string {
 const canTidyUsage = (item: Category) => item.unused.value !== null && item.unused.value > 0
 
 export default function UsageV8({ accountId }: { accountId: string }) {
+  const staffRole = useStaffRole()
   const { days, setDays, range, customRange, setRange } = useReportPeriod()
   const periodLabel = reportPeriodLabel(days, Boolean(customRange))
   const [observationsExpanded, setObservationsExpanded] = useState(false)
@@ -101,7 +104,7 @@ export default function UsageV8({ accountId }: { accountId: string }) {
   if (!state.data || !overview) {
     return <div className={styles.body} data-gap="tab">
       <div className={styles.toolbar}><RangePickerV8 customRange={customRange} onRangeChange={setRange} days={days} onChange={setDays} /></div>
-      {state.loading ? <ListState kind="loading" title="分析を読み込んでいます" /> : <ListState kind="error" description={state.error} onRetry={state.retry} />}
+      {state.loading ? <ListState kind="loading" title="分析を読み込んでいます" /> : <ListState kind="error" error={state.errorCause} forbiddenDescription={forbiddenMessageForRole(staffRole, 'store', { error: state.errorCause })} description={state.errorCause ? undefined : state.error || undefined} onRetry={state.retry} />}
     </div>
   }
   const hours = overview.summary.estimatedHoursSaved
@@ -153,7 +156,7 @@ export default function UsageV8({ accountId }: { accountId: string }) {
             </tbody>
           </DataTable>
           <p className={styles.caption}>{`${periodCaption(state.data.period.from, state.data.period.to, state.data.dataCutoffAt)} ／ 利用関係を最後に確認: ${formatAnalyticsDateTime(overview.checkedAt)}`}</p>
-          <Disclosure title="集計期間を変える" hint={periodLabel} size="compact"><RangePickerV8 customRange={customRange} onRangeChange={setRange} days={days} onChange={setDays} /></Disclosure>
+          <Disclosure title="集計期間を変更する" hint={periodLabel} size="compact"><RangePickerV8 customRange={customRange} onRangeChange={setRange} days={days} onChange={setDays} /></Disclosure>
         </div>
       </DetailColumns>
     </div>

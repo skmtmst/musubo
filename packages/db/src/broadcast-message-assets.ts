@@ -15,6 +15,8 @@ export interface BroadcastMessageAsset {
   published_at: string | null;
   draft_payload_json: string | null;
   draft_revision: number;
+  /** 公開を止めた日時（クーポンだけ）。止めている間は新しく配れない。 */
+  coupon_stopped_at: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -55,6 +57,7 @@ function rowFromUnknown(row: Record<string, unknown>): BroadcastMessageAsset {
     published_at: (row.published_at as string | null) ?? null,
     draft_payload_json: (row.draft_payload_json as string | null) ?? null,
     draft_revision: Number(row.draft_revision ?? 0),
+    coupon_stopped_at: (row.coupon_stopped_at as string | null) ?? null,
     created_at: String(row.created_at),
     updated_at: String(row.updated_at),
   };

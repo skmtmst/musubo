@@ -19,7 +19,10 @@ export type EmptyFilters = {
 }
 
 export function hasAnyFilter(filters: EmptyFilters): boolean {
-  return filters.search.trim() !== '' || filters.tagId !== '' || filters.advanced || filters.others
+  if (!filters || typeof filters !== 'object') return false
+  const search = typeof filters.search === 'string' ? filters.search.trim() : ''
+  const tagId = typeof filters.tagId === 'string' ? filters.tagId.trim() : ''
+  return search !== '' || tagId !== '' || Boolean(filters.advanced) || Boolean(filters.others)
 }
 
 export type EmptyMessage = { title: string; description: string }
@@ -34,10 +37,10 @@ export function emptyMessageOf(filters: EmptyFilters): EmptyMessage {
   /*
     **外すべき条件が無いときに「条件を外せ」と言わない。**
     ここでは次にやることを書く。友だちは管理画面からは増やせないので、
-    増やし方（流入リンク・友だち追加時の配信）を指す。
+    増やし方（友だち追加URL・友だち追加時の配信）を指す。
   */
   return {
     title: 'まだ友だちがいません',
-    description: 'LINEで友だちになった人がここに並びます。流入と計測でURLを発行して配ると、どこから来たのかも分かります。',
+    description: 'LINEで友だちになった人がここに並びます。友だち追加URLを発行して配ると、どこから来たのかも分かります。',
   }
 }

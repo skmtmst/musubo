@@ -7,7 +7,7 @@ import Button from './button'
 import IconButton from './icon-button'
 import ReorderHandle, { type ReorderDirection } from './reorder-handle'
 export { default as ReorderHandle, useReorder } from './reorder-handle'
-import { usePermissionLockTip } from './permission-lock-tip'
+import { permissionLockControlClass, usePermissionLockTip } from './permission-lock-tip'
 import styles from './row-actions.module.css'
 
 type Base = { className?: string } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'className' | 'children'>
@@ -21,6 +21,7 @@ function RowIconButton({
   children,
   ...rest
 }: Base & { label: string; tone?: 'danger'; grip?: boolean; buttonRef?: RefObject<HTMLButtonElement | null>; children: ReactNode }) {
+  const locked = (rest as Record<string, unknown>)['data-permission-locked'] !== undefined
   return (
     <button
       ref={buttonRef}
@@ -28,7 +29,7 @@ function RowIconButton({
       aria-label={label}
       title={label}
       data-hit-area={grip ? '' : undefined}
-      className={[styles.action, tone === 'danger' && styles.danger, grip && styles.grip, className]
+      className={[styles.action, tone === 'danger' && styles.danger, grip && styles.grip, locked && permissionLockControlClass, className]
         .filter(Boolean)
         .join(' ')}
       {...rest}
@@ -228,7 +229,7 @@ export function RowQuickAction({ label, ariaLabel, icon, onClick, title, lockedR
     <button
       type="button"
       aria-label={ariaLabel}
-      className={styles.quickAction}
+      className={[styles.quickAction, lockedReason && permissionLockControlClass].filter(Boolean).join(' ')}
       ref={lock.ref}
       data-row-quick-action=""
       onClick={(event) => {
@@ -292,6 +293,8 @@ export type RowActionsProps = {
   menuNote?: string
   /** aria名に使う行の名前（例：テンプレート名）。 */
   subjectName?: string
+  /** 権限で「⋯」を開けない理由。渡すと灰色で出し、押すと理由を見せる。 */
+  menuLockedReason?: string
   /** 「⋯」ボタンへ渡す追加属性（撮影入口の data-qa-open など）。 */
   menuButtonProps?: Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'aria-expanded' | 'aria-label' | 'children' | 'className' | 'onClick' | 'type'> & {
     [key: `data-${string}`]: string | undefined
@@ -326,6 +329,7 @@ export function RowActions({
   destructiveItem,
   menuNote,
   subjectName,
+  menuLockedReason,
   menuButtonProps,
   className,
 }: RowActionsProps) {
@@ -349,7 +353,7 @@ export function RowActions({
   return (
     <span data-row-actions="" className={[styles.rowActions, className].filter(Boolean).join(' ')}>
       {primary ? <RowActionButton action={primary} defaultLabel="承認する" primary /> : detail ? <RowActionButton action={detail} defaultLabel="詳細" /> : null}
-      <RowMenu appearance={menuAppearance} size={menuSize} items={items}
+      <RowMenu appearance={menuAppearance} size={menuSize} items={items} lockedReason={menuLockedReason}
         label={subjectName ? `${subjectName}のその他操作` : 'そのほかの操作'}
         menuLabel={subjectName ? `${subjectName}の操作` : '操作'}
         note={menuNote ?? (items.length ? undefined : 'この行に使える操作はありません')}

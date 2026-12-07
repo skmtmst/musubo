@@ -66,7 +66,7 @@ export function ViewDrawer({ open, layout, industry, defaultMetrics = [], busy, 
             <Scissors size={16} aria-hidden="true" />
             <span className={styles.drawerBaseText}><strong>いまの型：{layout.base}</strong><span className={styles.cellMuted}>{layout.changed + metricChanges}か所を変えています</span></span>
             <span className={styles.grow} />
-            <Button size="compact" onClick={() => setPicking(!picking)} aria-expanded={picking}><Shapes size={16} aria-hidden="true" />型を変える</Button>
+            <Button size="compact" onClick={() => setPicking(!picking)} aria-expanded={picking}><Shapes size={16} aria-hidden="true" />型を変更する</Button>
             <Button size="compact" onClick={onReset} disabled={busy}><RotateCcw size={16} aria-hidden="true" />型に戻す</Button>
           </div>
           {picking ? (
@@ -168,6 +168,7 @@ export function ClosureDialog({ open, date, targets, seatNoun, busy, error, affe
       if (generation !== previewGeneration.current || JSON.stringify(currentRef.current) !== JSON.stringify(input)) return
       const rows = Array.isArray(result) ? result : result.rows
       if (!Array.isArray(result) && (typeof result.snapshot !== 'string' || !result.snapshot)) throw new Error('invalid_confirmation')
+      if (!Array.isArray(rows) || !rows.every(row => row && typeof row.time === 'string' && typeof row.name === 'string' && typeof row.sub === 'string')) throw new Error('invalid_confirmation')
       const fixed = Array.isArray(result) ? input : { ...input, expectedSnapshot: result.snapshot }
       if (rows.length) { setOverlap(rows); setConfirmedInput(fixed); setStep(2) } else await save(fixed)
     } catch { if (generation === previewGeneration.current) setPreviewError('予約を確認できませんでした。読み直してから、もう一度お試しください。') }

@@ -1,0 +1,300 @@
+name: V8 behavior shard
+'on':
+  workflow_call:
+    inputs:
+      shard:
+        required: true
+        type: number
+      full:
+        required: true
+        type: string
+      targeted:
+        default: 'false'
+        type: string
+      compare:
+        default: 'false'
+        type: string
+      artifact:
+        required: true
+        type: string
+      affected_guard_tests:
+        default: ''
+        type: string
+      post_merge:
+        default: false
+        type: boolean
+      checkout_sha:
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  checks:
+    name: Run behavior checks
+    runs-on: ubuntu-latest
+    env:
+      NEXT_PUBLIC_API_URL: http://127.0.0.1:8788
+      NEXT_PUBLIC_RESTAURANT_TEST_ENABLED: 'true'
+      NEXT_PUBLIC_GOOGLE_BUSINESS_ENABLED: 'true'
+      V8_SPEED_ENFORCEMENT: ${{ vars.V8_SPEED_ENFORCEMENT }}
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        fetch-depth: 0
+        ref: ${{ inputs.checkout_sha }}
+    - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: 22.23.4
+        cache: pnpm
+    - run: pnpm install --frozen-lockfile
+    - id: scope
+      env:
+        FULL: ${{ inputs.full }}
+        TARGETED: ${{ inputs.targeted }}
+        COMPARE: ${{ inputs.compare }}
+      run: |
+        echo "run=$FULL" >> "$GITHUB_OUTPUT"
+        echo "targeted=$TARGETED" >> "$GITHUB_OUTPUT"
+        echo "compare=$COMPARE" >> "$GITHUB_OUTPUT"
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        name: ${{ inputs.artifact }}
+        path: /tmp
+    - run: python3 .github/scripts/package-behavior-builds.py unpack --expected-sha "$PREPARED_SHA"
+      name: Restore and verify the exact prepared outputs
+      env:
+        PREPARED_SHA: ${{ inputs.checkout_sha }}
+    - name: Install Chromium for the V8 behavior guard
+      run: pnpm exec playwright install --with-deps chromium
+    - name: Start the mock API and serve the built admin
+      run: |
+        node scripts/visual-qa/mock-api.mjs > /tmp/mock-api.log 2>&1 &
+        node apps/web/scripts/v8-guard/serve-out.mjs /tmp/head-out 4310 > /tmp/serve-head.log 2>&1 &
+        if [ "${{ steps.scope.outputs.compare }}" = "true" ]; then
+          node apps/web/scripts/v8-guard/serve-out.mjs /tmp/base/apps/web/out 4311 > /tmp/serve-base.log 2>&1 &
+        fi
+        ready=false
+        for i in $(seq 1 30); do
+          if curl -sf http://127.0.0.1:4310/friends > /dev/null \
+            && curl -sf 'http://127.0.0.1:8788/api/friends?account_id=visual-qa-account' > /dev/null \
+            && { [ "${{ steps.scope.outputs.compare }}" != "true" ] || curl -sf http://127.0.0.1:4311/friends > /dev/null; }; then
+            ready=true
+            break
+          fi
+          sleep 1
+        done
+        if [ "$ready" != "true" ]; then
+          cat /tmp/mock-api.log /tmp/serve-head.log
+          echo "::error::速度・画面検査のサーバーが起動しませんでした"
+          exit 1
+        fi
+    - name: Close controls and menu colors stay neutral
+      shell: python3 .github/scripts/run-counted-guard.py --step close-menu {0}
+      if: ${{ (steps.scope.outputs.run == 'true') && inputs.shard == 7 }}
+      env:
+        V8_GUARD_URL: http://127.0.0.1:4310
+      run: node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/close-plain.test.mjs apps/web/scripts/v8-guard/menu-color.test.mjs
+    - name: No permission copy flashes during navigation (1152)
+      shell: python3 .github/scripts/run-counted-guard.py --step navigation-1152 {0}
+      if: ${{ (steps.scope.outputs.run == 'true') && inputs.shard == 1 }}
+      env:
+        V8_GUARD_BASE: http://127.0.0.1:4310
+        V8_GUARD_ARTIFACT_DIR: /tmp/v8-guard/permission-navigation
+      run: node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 --test-name-pattern=' 1152 API' apps/web/scripts/v8-guard/permission-navigation.test.mjs
+    - name: No permission copy flashes during navigation (remaining cases)
+      shell: python3 .github/scripts/run-counted-guard.py --step navigation-remaining {0}
+      if: ${{ (steps.scope.outputs.run == 'true') && inputs.shard == 2 }}
+      env:
+        V8_GUARD_BASE: http://127.0.0.1:4310
+        V8_GUARD_ARTIFACT_DIR: /tmp/v8-guard/permission-navigation
+      run: node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 --test-skip-pattern=' 1152 API' apps/web/scripts/v8-guard/permission-navigation.test.mjs
+    - name: No permission copy flashes during navigation (common gates)
+      shell: python3 .github/scripts/run-counted-guard.py --step permission-flash {0}
+      if: ${{ (steps.scope.outputs.run == 'true') && inputs.shard == 7 }}
+      env:
+        V8_GUARD_BASE: http://127.0.0.1:4310
+        V8_GUARD_ARTIFACT_DIR: /tmp/v8-guard/permission-navigation
+      run: node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/permission-flash.test.mjs
+    - name: Navigation request tracking
+      shell: python3 .github/scripts/run-counted-guard.py --step navigation-tracking {0}
+      if: ${{ (steps.scope.outputs.run == 'true') && inputs.shard == 7 }}
+      run: node --test apps/web/scripts/v8-guard/navigation-content-ready.test.mjs
+    - name: Behavior and mixed V8 browser fixtures (shard 3)
+      shell: python3 .github/scripts/run-counted-guard.py --step mixed-3 {0}
+      if: ${{ (steps.scope.outputs.run == 'true') && inputs.shard == 3 }}
+      env:
+        V8_GUARD_BASE: http://127.0.0.1:4310
+        V8_GUARD_DETAIL_OUT: /tmp/detail-out
+      run: |
+        node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/automation-field-error.test.mjs apps/web/scripts/v8-guard/pendec2-rules.test.mjs apps/web/scripts/v8-guard/inbox-filter-layout.test.mjs
+        node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/document-title.test.mjs apps/web/scripts/v8-guard/dialog-footer.test.mjs apps/web/scripts/v8-guard/scheduled-message.test.mjs
+    - name: Behavior and mixed V8 browser fixtures (shard 4)
+      shell: python3 .github/scripts/run-counted-guard.py --step mixed-4 {0}
+      if: ${{ (steps.scope.outputs.run == 'true') && inputs.shard == 4 }}
+      env:
+        V8_GUARD_BASE: http://127.0.0.1:4310
+        V8_GUARD_DETAIL_OUT: /tmp/detail-out
+      run: |
+        node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/visual-state.test.mjs apps/web/scripts/v8-guard/form-rules.test.mjs apps/web/scripts/v8-guard/list-name-open.test.mjs apps/web/scripts/v8-guard/ui-layout-tabrow.test.mjs
+        node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/store-heading.test.mjs apps/web/scripts/v8-guard/home-pending-heading.test.mjs apps/web/scripts/v8-guard/canonical-route.test.mjs
+    - name: Behavior and mixed V8 browser fixtures (shard 5)
+      shell: python3 .github/scripts/run-counted-guard.py --step mixed-5 {0}
+      if: ${{ (steps.scope.outputs.run == 'true') && inputs.shard == 5 }}
+      env:
+        V8_GUARD_BASE: http://127.0.0.1:4310
+        V8_GUARD_DETAIL_OUT: /tmp/detail-out
+      run: |
+        node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/create-footer-choices.test.mjs apps/web/scripts/v8-guard/affixed-input-layout.test.mjs apps/web/scripts/v8-guard/list-toolbar-readable.test.mjs apps/web/scripts/v8-guard/control-feedback.test.mjs apps/web/scripts/v8-guard/shared-surface-layout.test.mjs apps/web/scripts/v8-guard/b244-rules.test.mjs apps/web/scripts/v8-guard/input-retention.test.mjs
+        node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/viewport-footer.test.mjs
+        node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/patrol-layout.test.mjs apps/web/scripts/v8-guard/route-pending.test.mjs apps/web/scripts/v8-guard/monthly-flow.test.mjs
+    - name: Behavior and mixed V8 browser fixtures (shard 7)
+      shell: python3 .github/scripts/run-counted-guard.py --step mixed-7 {0}
+      if: ${{ (steps.scope.outputs.run == 'true') && inputs.shard == 7 }}
+      env:
+        V8_GUARD_BASE: http://127.0.0.1:4310
+        V8_GUARD_DETAIL_OUT: /tmp/detail-out
+      run: |
+        node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/shared-recipe-defaults.test.mjs apps/web/scripts/v8-guard/button-content-width.test.mjs apps/web/scripts/v8-guard/fix-patterns.test.mjs apps/web/scripts/v8-guard/owner-rules.test.mjs apps/web/scripts/v8-guard/reservation-reading.test.mjs apps/web/scripts/v8-guard/drawer-layout.test.mjs
+        node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/style-switcher.test.mjs
+    - name: Behavior and mixed V8 browser fixtures (shard 8)
+      shell: python3 .github/scripts/run-counted-guard.py --step mixed-8 {0}
+      if: ${{ (steps.scope.outputs.run == 'true') && inputs.shard == 8 }}
+      env:
+        V8_GUARD_BASE: http://127.0.0.1:4310
+        V8_GUARD_DETAIL_OUT: /tmp/detail-out
+      run: |
+        node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/layout-defects.test.mjs apps/web/scripts/v8-guard/window-focus-clip.test.mjs apps/web/scripts/v8-guard/dialog-layout.test.mjs apps/web/scripts/v8-guard/active-modal-audit.test.mjs apps/web/scripts/v8-guard/edge-inset.test.mjs
+        node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/dashboard-content.test.mjs apps/web/scripts/v8-guard/dialog-leading.test.mjs
+    - name: Additional V8 component browser fixtures
+      shell: python3 .github/scripts/run-counted-guard.py --step components {0}
+      if: ${{ (steps.scope.outputs.run == 'true') && inputs.shard == 8 }}
+      run: node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/booking-card-density.test.mjs apps/web/scripts/v8-guard/detail-surface.test.mjs
+        apps/web/scripts/v8-guard/double-focus-ring.test.mjs apps/web/scripts/v8-guard/floating-surface-all.test.mjs apps/web/scripts/v8-guard/floating-surface-components.test.mjs
+        apps/web/scripts/v8-guard/invalid-focus-ring.test.mjs apps/web/scripts/v8-guard/notice-line-break.test.mjs apps/web/scripts/v8-guard/notice-status-actions.test.mjs
+        apps/web/scripts/v8-guard/pets-age-column.test.mjs apps/web/scripts/v8-guard/primary-button-unlock-contrast.test.mjs apps/web/scripts/v8-guard/style-experience-player.test.mjs
+        apps/web/scripts/v8-guard/toggle-permission.test.mjs
+    - name: Additional V8 page browser fixtures
+      shell: python3 .github/scripts/run-counted-guard.py --step pages {0}
+      if: ${{ (steps.scope.outputs.run == 'true') && inputs.shard == 7 }}
+      env:
+        V8_GUARD_BASE: http://127.0.0.1:4310
+        V8_GUARD_DETAIL_OUT: /tmp/detail-out
+      run: |
+        node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/auto-reply-runs-head.test.mjs
+        node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/detail-surface-pages.test.mjs
+        node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/hq-token-notice.test.mjs
+        node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/kpi-delta-row.test.mjs
+        node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/ledger-band-align.test.mjs
+        node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/ledger-empty.test.mjs
+        node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/media-slot-fit.test.mjs
+        node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/pick-field-surface.test.mjs
+        node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/restaurant-navigation.test.mjs
+        node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/text-button-style.test.mjs
+    - name: Sidebar, booking and pagination details stay as designed
+      shell: python3 .github/scripts/run-counted-guard.py --step sidebar {0}
+      if: ${{ (steps.scope.outputs.run == 'true') && inputs.shard == 7 }}
+      run: node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/nav-detail.test.mjs apps/web/scripts/v8-guard/booking-dialog-layout.test.mjs
+        apps/web/scripts/v8-guard/booking-title.test.mjs
+    - name: Narrow preview opens once and preserves form input
+      shell: python3 .github/scripts/run-counted-guard.py --step narrow {0}
+      if: ${{ (steps.scope.outputs.run == 'true') && inputs.shard == 7 }}
+      run: node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/narrow-preview.test.mjs
+    - name: Create and edit footers stay at the page bottom
+      shell: python3 .github/scripts/run-counted-guard.py --step footer {0}
+      if: ${{ (steps.scope.outputs.run == 'true') && inputs.shard == 7 }}
+      run: node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/create-footer-bottom.test.mjs
+    - name: Train 17 waitlist failure and inflow mouse regressions
+      shell: python3 .github/scripts/run-counted-guard.py --step train17 {0}
+      if: ${{ (steps.scope.outputs.run == 'true') && inputs.shard == 7 }}
+      run: node apps/web/scripts/v8-guard/stgfix17-browser.mjs http://127.0.0.1:4310 /tmp/v8-guard/stgfix17
+    - name: Booking preview date agrees through settings and preview tabs
+      shell: python3 .github/scripts/run-counted-guard.py --step preview {0}
+      if: ${{ (steps.scope.outputs.run == 'true') && inputs.shard == 7 }}
+      run: node apps/web/scripts/v8-guard/stgfix18-preview.mjs http://127.0.0.1:4310 /tmp/v8-guard/stgfix18-preview
+    - name: List row rules
+      shell: python3 .github/scripts/run-counted-guard.py --step list-rows {0}
+      if: ${{ (steps.scope.outputs.run == 'true') && inputs.shard == 6 }}
+      run: |
+        node apps/web/scripts/list-row-audit.mjs
+        node apps/web/scripts/v8-guard/list-row-audit.mjs http://127.0.0.1:4310 /tmp/v8-guard/list-rows.json
+        node apps/web/scripts/v8-guard/list-skeleton-audit.mjs http://127.0.0.1:4310 /tmp/v8-guard/list-skeleton.json
+    - name: Speed measurement and reference policy controls
+      shell: python3 .github/scripts/run-counted-guard.py --step speed-controls {0}
+      if: ${{ (!cancelled() && steps.scope.outputs.run == 'true') && inputs.shard == 8 }}
+      run: node --test apps/web/scripts/v8-guard/mock-local.test.mjs apps/web/scripts/v8-guard/speed-budget.test.mjs apps/web/scripts/v8-guard/speed-check.test.mjs
+        apps/web/scripts/v8-guard/perf3-targets.test.mjs apps/web/scripts/v8-guard/stgfix17-targets.test.mjs
+    - name: Common V8 speed checks (11 scenes, five medians)
+      shell: python3 .github/scripts/run-counted-guard.py --step speed-measurement {0}
+      id: speed_budget
+      if: ${{ (!cancelled() && steps.scope.outputs.run == 'true') && inputs.shard == 8 }}
+      env:
+        V8_SPEED_PROFILE: ci
+      run: pnpm qa:speed http://127.0.0.1:4310 /tmp/v8-guard/speed.json
+    - name: Train 17 absolute targets
+      shell: python3 .github/scripts/run-counted-guard.py --step train17-targets {0}
+      if: ${{ (!cancelled() && steps.scope.outputs.run == 'true') && inputs.shard == 8 }}
+      run: node apps/web/scripts/v8-guard/stgfix17-targets.mjs /tmp/v8-guard/speed.json
+    - name: 2000 friends meet absolute speed targets
+      shell: python3 .github/scripts/run-counted-guard.py --step stress-targets {0}
+      id: stress_speed
+      if: ${{ (!cancelled() && steps.scope.outputs.run == 'true') && inputs.shard == 8 }}
+      env:
+        V8_SPEED_PROFILE: ci
+      run: node apps/web/scripts/v8-guard/stress-targets.mjs /tmp/v8-guard/speed.json
+    - name: PERF-01 fixed list speed targets
+      shell: python3 .github/scripts/run-counted-guard.py --step perf-targets {0}
+      id: perf3_targets
+      if: ${{ (!cancelled() && steps.scope.outputs.run == 'true') && inputs.shard == 8 }}
+      run: node apps/web/scripts/v8-guard/perf3-targets.mjs /tmp/v8-guard/speed.json
+    - name: Report speed reference results (including incomplete measurements)
+      shell: python3 .github/scripts/run-counted-guard.py --step speed-report {0}
+      if: ${{ (!cancelled() && steps.scope.outputs.run == 'true') && inputs.shard == 8 }}
+      env:
+        SPEED_BUDGET_OUTCOME: ${{ steps.speed_budget.outcome }}
+        STRESS_SPEED_OUTCOME: ${{ steps.stress_speed.outcome }}
+        PERF3_TARGETS_OUTCOME: ${{ steps.perf3_targets.outcome }}
+      run: node apps/web/scripts/v8-guard/speed-report.mjs /tmp/v8-guard/speed.json
+    - name: Virtual table selection, keyboard and layout
+      shell: python3 .github/scripts/run-counted-guard.py --step virtual {0}
+      if: ${{ (steps.scope.outputs.run == 'true') && inputs.shard == 6 }}
+      run: |
+        node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 scripts/visual-qa/friends-table-state.test.mjs
+        node scripts/visual-qa/friends-table.browser.mjs http://127.0.0.1:4310 /tmp/v8-guard/stress-table
+    - name: Targeted V8 behavior checks for affected screens
+      shell: python3 .github/scripts/run-counted-guard.py --step targeted {0}
+      if: ${{ (steps.scope.outputs.targeted == 'true') && inputs.shard == 1 }}
+      env:
+        V8_GUARD_URL: http://127.0.0.1:4310
+        V8_GUARD_BASE: http://127.0.0.1:4310
+        V8_GUARD_ARTIFACT_DIR: /tmp/v8-guard/targeted-behavior
+        AFFECTED_GUARD_TESTS: ${{ inputs.affected_guard_tests }}
+      run: |
+        read -r -a guard_tests <<< "$AFFECTED_GUARD_TESTS"
+        if [ "${#guard_tests[@]}" -eq 0 ]; then
+          echo "::error::affected モードで対象テストが空でした。"
+          exit 1
+        fi
+        echo "Running targeted V8 behavior checks (${#guard_tests[@]} files): ${guard_tests[*]}"
+        node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 "${guard_tests[@]}"
+    - name: Setup chip navigation and style choice video layout
+      shell: python3 .github/scripts/run-counted-guard.py --step setup-video {0}
+      if: ${{ (steps.scope.outputs.run == 'true') && inputs.shard == 5 }}
+      env:
+        V8_GUARD_BASE: http://127.0.0.1:4310
+        V8_GUARD_DETAIL_OUT: /tmp/detail-out
+      run: node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/setup-chip-navigation.test.mjs apps/web/scripts/v8-guard/style-choice-video-layout.test.mjs
+    - name: Full V8 behavior shard coverage
+      if: steps.scope.outputs.run == 'true'
+      run: echo "All full behavior checks assigned to this shard passed."
+    - name: Upload V8 behavior guard results
+      if: always()
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      with:
+        name: ${{ inputs.post_merge && 'v8-post-merge-behavior-guard' || 'v8-behavior-guard' }}-${{ inputs.shard }}-${{ github.run_attempt }}
+        path: |
+          /tmp/v8-guard/
+          /tmp/mock-api.log
+          /tmp/serve-head.log
+          /tmp/serve-base.log
+        retention-days: 7

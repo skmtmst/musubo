@@ -1,4 +1,5 @@
 'use client'
+import { notifySaved } from '@/components/shared/toast'
 import { useEffect, useRef, useState } from 'react'
 import { HelpCircle, ListOrdered, Send, X } from 'lucide-react'
 import Dialog, { DialogActions } from '@/components/shared/dialog'
@@ -25,13 +26,9 @@ import { SESSION_SNAPSHOT_CHANGED } from '@/lib/session-snapshot'
 import { canEditAutoReplyNow } from './write-access'
 
 /*
- * ★V8 自動応答 かんたんに作る（板 、小窓 560）。
- *
- * 言葉（どれか1つを含む）と返す文だけ聞いて、その場で有効にする。
- * 重なりは作った下書きで確かめ、あるときは相手の名前を帯に出してから
- * 有効にする（確かめた分だけ承認する）。並び替えは詳しく作るで行う。
- * 見た目は絵どおりに組み直した（2026-10-07）：× は題の行に重ねる、キャンセル・保存は窓の真ん中、
- * 言葉は札（緑の地・青の字）、重なりは琥珀の帯。インラインの style は使わない。
+ * 自動応答のかんたん作成ダイアログ（幅 560px）。
+ * 言葉（どれか1つを含む）と返す文だけ入力してその場で有効化する。
+ * 重なりがある場合は確認帯を表示し、承認された分だけ有効にする（並び替えは詳細作成画面で行う）。
  */
 
 /* 1欄ぶんの確かめ。文は「何をすれば直るか」を1文で書く。 */
@@ -250,6 +247,7 @@ export default function QuickCreateV8({
       completed = true
       publishKeyRef.current = crypto.randomUUID()
       guard.disarm()
+      notifySaved('自動応答を有効にしました。')
       onCreated()
       onClose()
     } catch (cause) {

@@ -10,6 +10,9 @@ import type {
   PhotoBulkReviewResult,
   NenPhotoPublicationList,
   PhotoRewardPolicyVersion,
+  PhotoSafetyHistory,
+  PhotoSafetyQueue,
+  PhotoSafetyResult,
 } from '../types/nen-photos'
 import type { PhotoAssetRun } from '../types/publication-types'
 import { fetchApiBlob } from '../transport/download'
@@ -192,6 +195,35 @@ export const nenMembersMethods = {
       headers: { 'Idempotency-Key': idempotencyKey },
       body: JSON.stringify(data),
     }),
+    /** 安全確認が要る写真の一覧。判断できる人（オーナー・掲載の管理者）だけが読める。 */
+    photoSafetyQueue: (accountId: string, page: { limit?: number; offset?: number } = {}) => fetchApi<ApiResponse<PhotoSafetyQueue>>(
+      `/api/nen-members/photos/safety?accountId=${encodeURIComponent(accountId)}&limit=${page.limit ?? 100}&offset=${page.offset ?? 0}`,
+      { cache: 'no-store' },
+    ),
+    /** 安全確認の状態と履歴。判断できる人（オーナー・掲載の管理者）だけが読める。 */
+    photoSafetyHistory: (id: string, accountId: string) => fetchApi<ApiResponse<PhotoSafetyHistory>>(
+      `/api/nen-members/photos/${encodeURIComponent(id)}/safety/history?accountId=${encodeURIComponent(accountId)}`,
+      { cache: 'no-store' },
+    ),
+    /** 判断待ち写真の審査用画像を認証つきで取得する。公開 URL は使わない。 */
+    photoSafetyPreview: (id: string, accountId: string, revision: number, init?: { signal?: AbortSignal }) => fetchApiBlob(
+      `/api/nen-members/photos/${encodeURIComponent(id)}/safety/preview?accountId=${encodeURIComponent(accountId)}&revision=${encodeURIComponent(String(revision))}`,
+      { accountId, cache: 'no-store', signal: init?.signal },
+    ),
+    /** 再確認。結果が良くても掲載はせず、人の判断を待つ。 */
+    recheckPhotoSafety: (id: string, data: { accountId: string; revision: number }) => fetchApi<ApiResponse<PhotoSafetyResult>>(
+      `/api/nen-members/photos/${encodeURIComponent(id)}/safety/recheck`,
+      { method: 'POST', body: JSON.stringify(data) },
+    ),
+    decidePhotoSafety: (id: string, data: { accountId: string; revision: number; decision: 'approved' | 'rejected' }) => fetchApi<ApiResponse<PhotoSafetyResult>>(
+      `/api/nen-members/photos/${encodeURIComponent(id)}/safety/decision`,
+      { method: 'POST', body: JSON.stringify(data) },
+    ),
+    /** 11分を過ぎて止まった確認を隔離する。 */
+    interruptPhotoSafety: (id: string, data: { accountId: string; revision: number; reason: string }) => fetchApi<ApiResponse<PhotoSafetyResult>>(
+      `/api/nen-members/photos/${encodeURIComponent(id)}/safety/interrupt`,
+      { method: 'POST', body: JSON.stringify(data) },
+    ),
     friendOverview: (friendId: string) => fetchApi<ApiResponse<NenFriendOverview>>(`/api/nen-members/friends/${encodeURIComponent(friendId)}`),
     ranks: () => fetchApi<ApiResponse<Array<Record<string, unknown>>>>('/api/nen-members/ranks'),
     installRichMenu: (accountId: string) => fetchApi<ApiResponse<{ richMenuId: string; liffId: string }>>('/api/nen-members/rich-menu/install', { method: 'POST', body: JSON.stringify({ accountId }) }),

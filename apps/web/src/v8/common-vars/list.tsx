@@ -1,4 +1,6 @@
 'use client'
+
+import PermissionGatedButton from '@/components/shared/permission-gated-button'
 import SegmentedControl from '@/components/shared/segmented'
 
 import { openCommonVarDelete,prepareCommonVarRemoval,removeCommonVars } from './list-delete-actions'
@@ -365,7 +367,7 @@ function CommonVarsListInner() {
   const [replacementId, setReplacementId] = useState('')
   const [replacementImpact, setReplacementImpact] = useState<CommonVarReplacementImpact | null>(null)
   const [replacementPhase, setReplacementPhase] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle')
-  /** 消した理由・止める理由。差し替え・削除・止めるのどれにも必須。 */
+  /** 削除理由・停止理由。差し替え・削除・停止のどれにも必須。 */
   const [deleteReason, setDeleteReason] = useState('')
   /** 削除の確認のために打ってもらう差し込みキー。 */
   const [typedKey, setTypedKey] = useState('')
@@ -694,7 +696,7 @@ function CommonVarsListInner() {
   const selectedUserFolder = folders.find((folder) => folder.id === folderFilter) ?? null
   const folderRows = managedFolderNavRows('common_var', folders, { allId: '', unfiledId: UNGROUPED }).map(row => ({ ...row,
     leadingActions: canWrite && selectedUserFolder?.id === row.id ? [
-      { id: 'edit-folder', label: 'フォルダ名を変える', onSelect: () => folderControlRef.current?.startEdit(selectedUserFolder) },
+      { id: 'edit-folder', label: 'フォルダ名を変更する', onSelect: () => folderControlRef.current?.startEdit(selectedUserFolder) },
       { id: 'delete-folder', label: 'フォルダを削除する', tone: 'danger' as const, onSelect: () => folderControlRef.current?.startDelete(selectedUserFolder) },
     ] : [],
   }))
@@ -704,12 +706,11 @@ function CommonVarsListInner() {
     { value: UNGROUPED, label: '未分類' },
   ]
 
-  /* 閲覧のみには押せない作るボタンを置かない（2026-10-06 オーナー決定）。 */
-  const createButton = (full: boolean) => canWrite ? (
-    <Button href="/contents/vars/new" variant="primary" className={full ? 'v8-folder-create w-full' : undefined}>
+  const createButton = (full: boolean) => (
+    <PermissionGatedButton allowed={canWrite} href="/contents/vars/new" variant="primary" className={full ? 'v8-folder-create w-full' : undefined}>
       <Plus size={16} aria-hidden="true" />共通情報を作る
-    </Button>
-  ) : null
+    </PermissionGatedButton>
+  )
 
   const folderPanel = (
     /* 共通のフォルダの列（種類 common_var・）。名前・色・並べ替え・消すは「…」から。消すと中身は未分類へ移るので一覧も読み直す。 */

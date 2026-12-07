@@ -29,7 +29,7 @@ import Notice from '@/components/shared/notice'
 import { formatNumber } from '@/lib/format'
 
 /*
- * ★V8 予約枠・在庫 ›「休業日・貸切」タブ（提案 E-10 。採用 2026-10-07）。
+ * ★V8 予約枠・在庫 ›「休業日・貸切」タブ。
  *
  * 上：他の予約サイトの枠を閉じる知らせ（休業・貸切の分）→ 左：月のカレンダー（臨時休業・貸切・定休）
  * ｜右：これからの休業・貸切（「…」から変える・消す）と Google の営業時間。
@@ -56,6 +56,11 @@ function deleteMessage(error: unknown): string {
   if (error instanceof ApiError && error.code === 'version_conflict') return 'ほかの人が先に変えました。読み直したので、もう一度確かめてください。'
   if (error instanceof ApiError && error.status === 403) return permissionDeniedMessage('store')
   return withPermissionFailure(error, describeSaveFailure(error), 'store')
+}
+
+function isGoogleUnconnected(error: unknown): boolean {
+  return error instanceof ApiError
+    && (error.code === 'not_connected' || error.code === 'connection_not_found' || error.status === 404)
 }
 
 export default function ClosuresBoard({ ctx, accountId, today, canWrite, canGoogle, dialog, onDialog }: {
@@ -85,19 +90,33 @@ export default function ClosuresBoard({ ctx, accountId, today, canWrite, canGoog
   const [month, setMonth] = useState(today.slice(0, 7))
   const [closures, setClosures] = useState<RestaurantClosure[] | null>(null)
   const [loadError, setLoadError] = useState<unknown>(null)
-  const [hours, setHours] = useState<RestaurantOpeningDay[] | null>(null)
-  const [tasksError,setTasksError]=useState(false)
-  const [mediaError,setMediaError]=useState(false)
-  const [mediaRetry,setMediaRetry]=useState(0)
+  const [hoursState, setHoursState] = useState<{ gen: number; value: RestaurantOpeningDay[] | null }>({ gen: 0, value: null })
+  const [hoursError, setHoursError] = useState<unknown>(null)
+  const [tasksError, setTasksError] = useState(false)
+  const [mediaError, setMediaError] = useState<unknown>(null)
+  const [googleError, setGoogleError] = useState<unknown>(null)
+  const hoursRequest = useRef(0)
+  const mediaRequest = useRef(0)
+  const googleRequest = useRef(0)
   const [tasks, setTasks] = useState<RestaurantChannelCloseTask[]>([])
-  const [media, setMedia] = useState<MediaLink[]>([])
+  const [mediaState, setMediaState] = useState<{ gen: number; value: MediaLink[] | null }>({ gen: 0, value: null })
   const [reservations, setReservations] = useState<RestaurantReservation[] | null>(null)
-  const [special, setSpecial] = useState<GoogleSpecialDay[] | null | 'none'>(null)
+  const [specialState, setSpecialState] = useState<{ gen: number; value: GoogleSpecialDay[] | null | 'none' | 'error' }>({ gen: 0, value: null })
   const [madeGoogle, setMadeGoogle] = useState<string[]>([])
   const [removing, setRemoving] = useState<RestaurantClosure | null>(null)
   const [busy, setBusy] = useState('')
   const [removeError, setRemoveError] = useState('')
-  useEffect(() => { setRemoving(null); setRemoveError(''); setBusy('') }, [currentGeneration])
+  const hours = hoursState.gen === currentGeneration ? hoursState.value : null
+  const media = mediaState.gen === currentGeneration ? mediaState.value : null
+  const mediaList = useMemo(() => media ?? [], [media])
+  const special = specialState.gen === currentGeneration ? specialState.value : null
+  useEffect(() => {
+    setRemoving(null); setRemoveError(''); setBusy(''); setMadeGoogle([])
+    setHoursState({ gen: currentGeneration, value: null })
+    setMediaState({ gen: currentGeneration, value: null })
+    setSpecialState({ gen: currentGeneration, value: null })
+    setHoursError(null); setMediaError(null); setGoogleError(null); setTasksError(false)
+  }, [currentGeneration])
   /* 記録ごとの重なる予約の数と連絡済みの数（contact-status。閲覧のみも読める）。 */
   const [contacts, setContacts] = useState<Record<string, { reservations: number; contacted: number }>>({})
 
@@ -128,23 +147,80 @@ export default function ClosuresBoard({ ctx, accountId, today, canWrite, canGoog
 
   const loadTasks = useCallback(async () => {
     if (!accountId || !storeId) return
-    await restaurantTestApi.channelCloseTasks(accountId, storeId).then((res) => {if(!Array.isArray(res.data))throw new Error('invalid_tasks');setTasks(res.data);setTasksError(false)}).catch(() => setTasksError(true))
+    const generation = scope.current.generation
+    await restaurantTestApi.channelCloseTasks(accountId, storeId)
+      .then((res) => {
+        if (scope.current.generation !== generation) return
+        if (!Array.isArray(res.data)) throw new Error('invalid_tasks')
+        setTasks(res.data)
+        setTasksError(false)
+      })
+      .catch(() => {
+        if (scope.current.generation === generation) setTasksError(true)
+      })
   }, [accountId, storeId])
 
-  useEffect(() => { void loadClosures(); void loadTasks() }, [loadClosures, loadTasks])
-
-  useEffect(() => {
+  const loadOpeningHours = useCallback(async () => {
     if (!accountId || !storeId) return
-    let current = true
-    void restaurantTestApi.openingHours(accountId, storeId).then((res) => { if (current) setHours(res.data.hours ?? []) }).catch(() => { if (current) setHours(null) })
-    void restaurantTestApi.mediaLinks(accountId, storeId)
-      .then((res) => { if (current) {setMediaError(false);setMedia(res.data.map((m) => ({ code: m.code, name: m.name, loginUrl: m.loginUrl, closeOnBooking: Boolean(m.closeOnBooking) })));} })
-      .catch(() => { if (current) setMediaError(true) })
-    void restaurantGoogleApi.profile(accountId)
-      .then((res) => { if (current) setSpecial(res.profile.specialHours ?? []) })
-      .catch(() => { if (current) setSpecial('none') })
-    return () => { current = false }
-  }, [accountId, storeId, mediaRetry])
+    const generation = scope.current.generation
+    const request = ++hoursRequest.current
+    try {
+      const res = await restaurantTestApi.openingHours(accountId, storeId)
+      if (scope.current.generation !== generation || hoursRequest.current !== request) return
+      setHoursState({ gen: generation, value: res.data.hours ?? [] })
+      setHoursError(null)
+    } catch (caught) {
+      if (scope.current.generation !== generation || hoursRequest.current !== request) return
+      setHoursState({ gen: generation, value: null })
+      setHoursError(caught)
+    }
+  }, [accountId, storeId])
+
+  const loadMedia = useCallback(async () => {
+    if (!accountId || !storeId) return
+    const generation = scope.current.generation
+    const request = ++mediaRequest.current
+    try {
+      const res = await restaurantTestApi.mediaLinks(accountId, storeId)
+      if (scope.current.generation !== generation || mediaRequest.current !== request) return
+      setMediaError(null)
+      setMediaState({
+        gen: generation,
+        value: res.data.map((m) => ({ code: m.code, name: m.name, loginUrl: m.loginUrl, closeOnBooking: Boolean(m.closeOnBooking) })),
+      })
+    } catch (caught) {
+      if (scope.current.generation !== generation || mediaRequest.current !== request) return
+      setMediaState({ gen: generation, value: null })
+      setMediaError(caught)
+    }
+  }, [accountId, storeId])
+
+  const loadGoogleProfile = useCallback(async () => {
+    if (!accountId || !storeId) return
+    const generation = scope.current.generation
+    const request = ++googleRequest.current
+    try {
+      const res = await restaurantGoogleApi.profile(accountId)
+      if (scope.current.generation !== generation || googleRequest.current !== request) return
+      setSpecialState({ gen: generation, value: res.profile.specialHours ?? [] })
+      setGoogleError(null)
+    } catch (caught) {
+      if (scope.current.generation !== generation || googleRequest.current !== request) return
+      if (isGoogleUnconnected(caught)) {
+        setSpecialState({ gen: generation, value: 'none' })
+        setGoogleError(null)
+      } else {
+        setSpecialState({ gen: generation, value: 'error' })
+        setGoogleError(caught)
+      }
+    }
+  }, [accountId, storeId])
+
+  useEffect(() => { void loadClosures() }, [loadClosures])
+  useEffect(() => { void loadTasks() }, [loadTasks])
+  useEffect(() => { void loadOpeningHours() }, [loadOpeningHours])
+  useEffect(() => { void loadMedia() }, [loadMedia])
+  useEffect(() => { void loadGoogleProfile() }, [loadGoogleProfile])
 
   useEffect(() => {
     if (!accountId) return
@@ -182,13 +258,13 @@ export default function ClosuresBoard({ ctx, accountId, today, canWrite, canGoog
     if (!reservations || closure.startDate < range.from || closure.endDate >= range.to) return null
     return overlapping(closure, reservations, timezone).length
   }, [reservations, range, timezone])
-  const nameOf = useCallback((code: string) => media.find((m) => m.code === code)?.name ?? code, [media])
+  const nameOf = useCallback((code: string) => mediaList.find((m) => m.code === code)?.name ?? code, [mediaList])
 
   /* 上の知らせ：まだ閉じていない媒体がある、いちばん近い休業・貸切。 */
   const pending = useMemo(() => list.map((c) => ({ closure: c, t: tasksFor(c, tasks) })).filter((x) => x.t.open.length > 0), [list, tasks])
   const first = pending[0] ?? null
   const firstItem = first?.t.open[0] ?? null
-  const firstMedium = firstItem ? media.find((m) => m.code === firstItem.channel) ?? null : null
+  const firstMedium = firstItem ? mediaList.find((m) => m.code === firstItem.channel) ?? null : null
 
   /* Google：まだ Google の営業時間に入っていない、いちばん近い店全体の休み（貸切は既定で作らない）。 */
   const googleTarget = useMemo(() => {
@@ -266,12 +342,15 @@ export default function ClosuresBoard({ ctx, accountId, today, canWrite, canGoog
   }
 
   const weeks = monthWeeks(month)
-  const closeMedia = media.filter((m) => m.closeOnBooking)
+  const closeMedia = mediaList.filter((m) => m.closeOnBooking)
+  const mediaStatus: 'loading' | 'error' | 'ready' = mediaError ? 'error' : media === null ? 'loading' : 'ready'
+  const googleStatus: 'loading' | 'error' | 'none' | 'ready' = special === null ? 'loading' : special === 'error' ? 'error' : special === 'none' ? 'none' : 'ready'
 
   return (
     <SaveErrorScope errors={saveErrors}><>
-      {tasksError?<ListState kind="error" title="枠を閉じる知らせを読み込めませんでした" onRetry={()=>void loadTasks()}/>:null}
-      {mediaError?<ListState kind="error" title="予約サイトを読み込めませんでした" onRetry={()=>setMediaRetry(n=>n+1)}/>:null}
+      {tasksError ? <ListState kind="error" title="枠を閉じる知らせを読み込めませんでした" onRetry={() => void loadTasks()} /> : null}
+      {hoursError ? <ListState kind="error" title="営業時間を読み込めませんでした" error={hoursError} onRetry={() => void loadOpeningHours()} /> : null}
+      {mediaError ? <ListState kind="error" title="予約サイトを読み込めませんでした" error={mediaError} onRetry={() => void loadMedia()} /> : null}
       {first && firstItem ? (
         <div className={styles.bandRow}>
           <Notice tone="warn" role="status" data-closure-band="" action={<>
@@ -342,18 +421,18 @@ export default function ClosuresBoard({ ctx, accountId, today, canWrite, canGoog
                     </>
                   )
                   return clickable ? (
-                    <button key={day} type="button" role="gridcell" className={`${styles.cell} ${styles.cellButton} ${tone === 'closed' ? styles.cellClosed : tone === 'private' ? styles.cellPrivate : ''}`} aria-label={`${label}${hit ? 'を変える' : 'を閉じる'}`} onClick={() => openDay(day)}>
+                    <button key={day} type="button" role="gridcell" className={`${styles.cell} ${styles.cellButton} ${tone === 'closed' ? styles.cellClosed : tone === 'private' ? styles.cellPrivate : ''}`} aria-label={`${label}${hit ? 'を変更する' : 'を閉じる'}`} onClick={() => openDay(day)}>
                       {content}
                     </button>
                   ) : (
-                    <span key={day} role="gridcell" className={`${styles.cell} ${tone === 'closed' ? styles.cellClosed : tone === 'private' ? styles.cellPrivate : ''}`} aria-label={label}>{content}</span>
+                    <span key={day} role="gridcell" className={`${styles.cell} ${past ? styles.cellPast : ''} ${tone === 'closed' ? styles.cellClosed : tone === 'private' ? styles.cellPrivate : ''}`} aria-label={label}>{content}</span>
                   )
                 })}
               </div>
             ))}
           </div>
           <p className={styles.note}>
-            {canWrite ? '日を押すと、その日を閉じる窓が開きます。' : ''}定休は「時間帯ごとの在庫」の営業時間で決まります。
+            {canWrite ? '今日から先の日を押すと、その日を閉じる窓が開きます。' : ''}定休は「時間帯ごとの在庫」の営業時間で決まります。
           </p>
         </section>
 
@@ -376,7 +455,7 @@ export default function ClosuresBoard({ ctx, accountId, today, canWrite, canGoog
                 const warn = t.open.length > 0
                 const items = [
                   ...(canWrite ? [
-                    { id: 'edit', label: '変える', onSelect: () => onDialog({ mode: 'edit', closure }) },
+                    { id: 'edit', label: '変更する', onSelect: () => onDialog({ mode: 'edit', closure }) },
                   ] : []),
                   { id: 'ledger', label: '予約台帳でこの日を見る', onSelect: () => { router.push(`/restaurant-test/reservations?date=${closure.startDate}`) } },
                   ...(canWrite ? [
@@ -407,6 +486,8 @@ export default function ClosuresBoard({ ctx, accountId, today, canWrite, canGoog
           </div>
           {special === null ? (
             <p className={styles.sideText}>Google の営業時間を読み込んでいます。</p>
+          ) : special === 'error' ? (
+            <ListState kind="error" title="Google の営業時間を読み込めませんでした" error={googleError} onRetry={() => void loadGoogleProfile()} />
           ) : special === 'none' ? (
             <p className={styles.sideText}>
               Google ビジネスとつないでいないため、営業時間を確かめられません。<TextLink href="/settings/sns">つなぐ</TextLink>
@@ -442,7 +523,9 @@ export default function ClosuresBoard({ ctx, accountId, today, canWrite, canGoog
           tables={tables}
           reservations={reservations ?? []}
           media={closeMedia}
+          mediaStatus={mediaStatus}
           canGoogle={canGoogle && special !== 'none'}
+          googleStatus={googleStatus}
           onClose={() => onDialog(null)}
           onSaved={saved}
         />

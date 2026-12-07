@@ -29,14 +29,15 @@ import TruncatedText from '@/components/shared/truncated-text'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
 import Notice from '@/components/shared/notice'
+import { notifySaved } from '@/components/shared/toast'
 
 /*
  * ★V8-B プール管理「プールを作る」（Pencil ・/pools/new）。
  *
  * 設定の板（中のメニューつき）の中に、左に「1. どのプールか」「2. いまの受け入れ先」の2枚、
  * 右に「プレビュー」。保存の帯は画面の下（キャンセル・保存してURLを発行）。
- * 動きは前の V8（app/pools/new/pool-new-v8.tsx。この画面に置き換えて消した）と同じ：LINEアカウントの一覧を読み（失敗は読み直しの口）、
- * 受け入れ先は複数・1件以上、URLに使う名前は半角英小文字・数字・ハイフンの2〜32文字、
+ * 動作仕様：LINEアカウントの一覧を読み（失敗時は再読み込み導線を出す）、
+ * 受け入れ先は複数・1件以上、URLに使う識別名は半角英小文字・数字・ハイフンの2〜32文字、
  * 全部の受け入れ先を1回の保存で登録（落ちたらプールも所属も作られない・入力は残す）、作れたら一覧へ（作った行を目立たせる）。
  */
 
@@ -135,6 +136,7 @@ function PoolCreateBody() {
       const res = await api.pools.create({ name: name.trim(), slug: slug.trim(), activeAccountId: accountIds[0], accountIds })
       if (!res.success) throw new Error(res.error)
       guard.disarm()
+      notifySaved('プールを作成しました。')
       router.push(createPageReturnHref(LIST_HREF, res.data.id))
     } catch (e) {
       const fieldFailure = saveErrors.capture(e)

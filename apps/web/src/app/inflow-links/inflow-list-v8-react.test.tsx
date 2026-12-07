@@ -13,7 +13,7 @@ import InflowLinksPage from './page'
 import { clearFeatureVisibilityCache } from '@/lib/feature-visibility-cache'
 
 /*
- * ★V8-B 流入と計測の一覧（Pencil ）の契約。
+ * ★V8-B 友だち追加URLの一覧（Pencil ）の契約。
  * `<html data-theme="v8">` の下でだけ新しい一覧に切り替わり、
  * 見本が決めた見出し・数の帯・フォルダの列・表の列が出ることを
  * 実DOMで固定する。互換経路では従来の一覧が出ることも固定する。
@@ -137,7 +137,7 @@ test('v8 の下では Pencil xbHxg の新しい一覧に切り替わる', async 
     expect(host.querySelector('[data-design-node="xbHxg"]')).toBeTruthy()
   })
   // 見出しと右のボタン
-  expect(host.textContent).toContain('流入と計測')
+  expect(host.textContent).toContain('友だち追加URL')
   expect(host.textContent).toContain('広告とのつなぎ')
   expect(host.textContent).toContain('サイトスクリプト')
   // 数の帯の4マス

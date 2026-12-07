@@ -1,13 +1,13 @@
+import { knownValue } from '@/lib/known-value'
 import type { RichMenuDeleteImpact } from '@/lib/api'
 import { formatNumber } from '@/lib/format'
 
 /**
- * リッチメニューを消したときの影響（設計 `szXsT`／契約 #608）。
+ * リッチメニューを削除したときの影響。
  *
- * **消したあとに何が起きるかを、押す前に言う。** これまでは
- * 「消えるもの・残るもの・戻せない」までは書けていたが、
- * **表示中の人数・次に出るメニュー・切替元・自動応答の参照**は
- * 読み口が無くて出せなかった。
+ * **削除したあとに何が起きるかを、押す前に示す。**
+ * 「消えるもの・残るもの・戻せない」に加えて、
+ * **表示中の人数・次に出るメニュー・切替元・自動応答の参照**も合わせて伝える。
  */
 
 /** 取得元が無い値。実値の0とは別。 */
@@ -37,6 +37,11 @@ export function impactMatchesRequest(
   return impact.group.accountId === request.accountId && impact.group.id === request.groupId
 }
 
+function validAudienceCount(audience: RichMenuDeleteImpact['currentAudience'] | null | undefined): number | null {
+  const value = audience?.value
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null
+}
+
 /**
  * いま表示している人数。
  *
@@ -44,15 +49,17 @@ export function impactMatchesRequest(
  * 割り当て台帳の記録開始前を含まないことを理由として添える。
  */
 export function audienceText(audience: RichMenuDeleteImpact['currentAudience']): string {
-  if (audience.value === null) return NOT_AVAILABLE
-  return `${formatNumber(audience.value)} 人`
+  const count = validAudienceCount(audience)
+  if (count === null) return NOT_AVAILABLE
+  return `${formatNumber(count)} 人`
 }
 
 export function audienceReason(audience: RichMenuDeleteImpact['currentAudience']): string | null {
-  if (audience.value !== null && audience.state === 'partial') {
+  const count = validAudienceCount(audience)
+  if (count !== null && audience.state === 'partial') {
     return '記録開始後に確認できた人数です。開始前の割り当ては含みません。'
   }
-  if (audience.value !== null) return null
+  if (count !== null) return null
   return '誰に出ているかの記録がまだ無いため、人数は数えられません。'
 }
 
@@ -79,7 +86,7 @@ const REFERENCE_KIND = {
 } as const
 
 export function referenceKindText(kind: RichMenuDeleteImpact['operationalReferences'][number]['kind']): string {
-  return REFERENCE_KIND[kind]
+  return knownValue<string>(REFERENCE_KIND, kind, '使われている場所')
 }
 
 const BLOCKER_TEXT = {
@@ -99,10 +106,10 @@ export const UNKNOWN_BLOCKER_TEXT = '確認が必要な項目があります。�
  *
  * **内部の記号をそのまま出さない。** `blockers` は `published` のような
  * 英語の合図なので、何をすればよいかの日本語へ置き換える。
- * 知らない種が来たら予備の文言にする (#502中)。
+ * 知らない種が来たら予備の文言にする。
  */
 export function blockerTexts(blockers: RichMenuDeleteImpact['blockers']): string[] {
-  return blockers.map((key) => BLOCKER_TEXT[key as keyof typeof BLOCKER_TEXT] ?? UNKNOWN_BLOCKER_TEXT)
+  return blockers.map((key) => knownValue<string>(BLOCKER_TEXT, key, UNKNOWN_BLOCKER_TEXT))
 }
 
 const ACTION_TEXT = {
@@ -112,7 +119,7 @@ const ACTION_TEXT = {
 } as const
 
 export function recommendedActionText(action: RichMenuDeleteImpact['recommendedAction']): string {
-  return ACTION_TEXT[action]
+  return knownValue<string>(ACTION_TEXT, action, '操作を確認できません。')
 }
 
 /**
@@ -145,7 +152,12 @@ export function impactFromError(data: unknown): RichMenuDeleteImpact | null {
   if (typeof body.canDelete !== 'boolean') return null
   if (!Array.isArray(body.blockers)) return null
   if (typeof body.group !== 'object' || body.group === null) return null
+  const group = body.group as Record<string, unknown>
+  if (typeof group.id !== 'string' || typeof group.accountId !== 'string') return null
+  if (typeof body.currentAudience !== 'object' || body.currentAudience === null) return null
   if (typeof body.nextDisplay !== 'object' || body.nextDisplay === null) return null
+  const nextDisplay = body.nextDisplay as Record<string, unknown>
+  if (!Array.isArray(nextDisplay.candidates)) return null
   if (!Array.isArray(body.incomingSwitches) || !Array.isArray(body.operationalReferences)) return null
   return body as unknown as RichMenuDeleteImpact
 }

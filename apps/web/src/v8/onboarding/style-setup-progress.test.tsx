@@ -4,9 +4,9 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ACCOUNT_STYLES } from '@line-crm/shared'
 import { loadStyleSetupProgress } from './style-setup-progress'
 import { useStyleSetupProgress } from './use-style-setup-progress'
-const net = vi.hoisted(() => ({ menus: vi.fn(), staff: vi.fn(), settings: vi.fn(), account: vi.fn(), events: vi.fn(), members: vi.fn(), snapshot: vi.fn(), context: vi.fn(), restaurantProgress: vi.fn(), hours: vi.fn(), connector: vi.fn(), googleProfile: vi.fn(), googleConnection: vi.fn() }))
+const net = vi.hoisted(() => ({ menus: vi.fn(), staff: vi.fn(), settings: vi.fn(), account: vi.fn(), events: vi.fn(), members: vi.fn(), snapshot: vi.fn(), context: vi.fn(), restaurantProgress: vi.fn(), hours: vi.fn(), connector: vi.fn(), googleProfile: vi.fn(), googleConnection: vi.fn(), richMenus: vi.fn() }))
 vi.mock('@/lib/api', () => ({
-  api: { lineAccounts: { get: net.account }, ecCommerce: { connector: net.connector } },
+  api: { lineAccounts: { get: net.account }, ecCommerce: { connector: net.connector }, richMenuGroups: { listPage: net.richMenus } },
   bookingApi: { listMenus: net.menus, listStaff: net.staff, getSettings: net.settings }, eventsApi: { listEvents: net.events },
 }))
 vi.mock('@/lib/api/helpers/styles', () => ({ styleApi: { members: net.members } }))
@@ -32,23 +32,58 @@ beforeEach(() => {
   net.context.mockResolvedValue({ success: true, data: { selectedStore: { id: 'store' } } })
   net.restaurantProgress.mockResolvedValue({ success: true, data: { storeId: 'store', tables: true, hours: true, menus: true, reception: true, followup: true, followupRequired: true } })
   net.hours.mockResolvedValue({ success: true, data: { hours: [{ periods: [{ opensAt: '09:00', closesAt: '18:00' }] }] } })
+  net.richMenus.mockResolvedValue({ success: true, data: { items: [{ id: 'group' }] } })
   net.connector.mockResolvedValue({ success: true, data: { configured: true, connector: { status: 'connected', secretConfigured: true, eventTypes: ['ec.order.confirmed'] }, health: { lastSucceededAt: '2026-10-28T00:00:00Z' } } })
 })
 afterEach(cleanup)
 const values = (progress: Awaited<ReturnType<typeof loadStyleSetupProgress>>) => Object.values(progress.steps).map(step => step?.complete)
 
+it('入口の確認中は飲食店の進捗を隠し、確認後は取得済みの値を使う', async () => {
+  const view = renderHook(({ enabled }) => useStyleSetupProgress('a', 'restaurant', enabled, 'store'), { initialProps: { enabled: true } })
+  await waitFor(() => expect(view.result.current.status).toBe('ready'))
+  view.rerender({ enabled: false })
+  expect(view.result.current.status).toBe('idle')
+  expect(view.result.current.progress?.steps.attributes?.complete).toBeNull()
+  view.rerender({ enabled: true })
+  await waitFor(() => expect(view.result.current.status).toBe('ready'))
+  expect(net.restaurantProgress).toHaveBeenCalledTimes(1)
+})
+
+it('担当者や権限が変わった直後は飲食店の前の進捗を表示しない', async () => {
+  const view = renderHook(({ identity }) => useStyleSetupProgress('a', 'restaurant', true, 'store', identity), { initialProps: { identity: 'staff-owner' } })
+  await waitFor(() => expect(view.result.current.status).toBe('ready'))
+  view.rerender({ identity: 'staff-viewer' })
+  expect(view.result.current.status).toBe('loading')
+  expect(view.result.current.progress?.steps.attributes?.complete).toBeNull()
+  await waitFor(() => expect(view.result.current.status).toBe('ready'))
+  expect(net.restaurantProgress).toHaveBeenCalledTimes(2)
+})
+
+it('保存後に入口の確認が入った場合は飲食店の古い進捗を隠して再取得する', async () => {
+  const view = renderHook(({ enabled }) => useStyleSetupProgress('a', 'restaurant', enabled, 'store'), { initialProps: { enabled: true } })
+  await waitFor(() => expect(view.result.current.status).toBe('ready'))
+  act(() => view.result.current.markStale())
+  view.rerender({ enabled: false })
+  net.restaurantProgress.mockResolvedValueOnce({ success: true, data: { storeId: 'store', tables: false, hours: true, menus: true, reception: true, followup: true, followupRequired: true } })
+  act(() => view.result.current.refresh())
+  view.rerender({ enabled: true })
+  expect(view.result.current.status).toBe('loading')
+  await waitFor(() => expect(view.result.current.progress?.steps.attributes?.complete).toBe(false))
+  expect(net.restaurantProgress).toHaveBeenCalledTimes(2)
+})
+
 it.each(ACCOUNT_STYLES)('%sはその段の既存APIの実設定だけを使う', async style => {
   const progress = await loadStyleSetupProgress('a', style)
   expect(progress.style).toBe(style)
-  expect(values(progress)).toEqual(style === 'standard' ? [true] : style === 'ec' ? [true, true, null, true] : style === 'restaurant' ? [true, true, true, true, true] : [true, true, true, true])
-  if (style === 'standard') for (const [name, method] of Object.entries(net)) if (!['googleProfile', 'googleConnection'].includes(name)) expect(method).not.toHaveBeenCalled()
+  expect(values(progress)).toEqual(style === 'standard' ? [] : style === 'ec' ? [true, true, null, true] : style === 'restaurant' ? [true, true, true, true, true, true] : [true, true, true, true])
+  if (style === 'standard') for (const method of Object.values(net)) expect(method).not.toHaveBeenCalled()
   if (style === 'ec') expect(progress.steps.friendAdd?.reason).toContain('商品を確認できる情報がまだありません')
 })
 
 it.each(['restaurant', 'salon', 'consult', 'lesson', 'ec'] as const)('%sの取得失敗を設定済みにせず、未確認の理由を渡す', async style => {
   for (const method of Object.values(net)) method.mockRejectedValue(new Error('offline'))
   const progress = await loadStyleSetupProgress('a', style)
-  expect(values(progress)).toEqual(style === 'restaurant' ? [null, null, null, null, null] : [null, null, null, null])
+  expect(values(progress)).toEqual(style === 'restaurant' ? [null, null, null, null, null, null] : [null, null, null, null])
   for (const step of Object.values(progress.steps)) expect(step?.reason).toBeTruthy()
 })
 
@@ -59,7 +94,8 @@ it('読めた未登録はfalse、開催日時や商品の情報が足りない�
   net.events.mockResolvedValue({ items: [{ id: 'draft', is_published: 0, next_slot_starts_at: null }], total: 1 })
   expect(values(await loadStyleSetupProgress('a', 'lesson'))).toEqual([true, null, false, false])
   net.snapshot.mockResolvedValue({ success: true, data: { stores: [], tables: [], menuItems: [], inventory: [] } })
-  expect(values(await loadStyleSetupProgress('a', 'restaurant'))).toEqual([null, null, null, null, null])
+  /* リッチメニューは店舗の集計とは別に読むので、店が読めなくても下書きの有無で決まる。 */
+  expect(values(await loadStyleSetupProgress('a', 'restaurant'))).toEqual([null, null, null, null, null, true])
 })
 
 it('担当者がいてもメニューとの対応や営業時間を確かめないまま受付済みにしない', async () => {
@@ -78,12 +114,96 @@ it('別の店の店舗・会員・予約ページを済みの根拠にしない'
   net.account.mockResolvedValue({ success: true, data: { id: 'other', liffId: '123-other' } })
   expect((await loadStyleSetupProgress('a', 'consult')).steps.friendAdd?.complete).toBeNull()
   net.googleProfile.mockResolvedValue({ success: true, store: { lineAccountId: 'other' }, closed: false, profile: { regularHours: { MONDAY: [{ open: '09:00', close: '18:00' }] } } })
-  expect((await loadStyleSetupProgress('a', 'standard')).steps.hours?.complete).toBeNull()
+  expect((await loadStyleSetupProgress('a', 'ec')).steps.hours?.complete).toBeNull()
 })
 
-it('予約機能が無い標準業種もGoogle接続だけで営業時間の未設定を判定する', async () => {
-  net.googleConnection.mockResolvedValue({ success: true, store: { lineAccountId: 'a' }, connection: { status: 'disconnected', locationName: null } })
-  expect((await loadStyleSetupProgress('a', 'standard')).steps.hours?.complete).toBe(false)
+it('Googleの応答の形が欠けている時は止まらずに営業時間を未確認にする', async () => {
+  net.googleConnection.mockResolvedValueOnce({ success: true, store: { lineAccountId: 'a' } })
+  expect((await loadStyleSetupProgress('a', 'ec')).steps.hours?.complete).toBeNull()
+  net.googleConnection.mockResolvedValueOnce({ success: true, connection: { status: 'connected', locationName: 'locations/1' } })
+  expect((await loadStyleSetupProgress('a', 'ec')).steps.hours?.complete).toBeNull()
+  net.googleProfile.mockResolvedValueOnce({ success: true, store: { lineAccountId: 'a' }, closed: false, profile: {} })
+  expect((await loadStyleSetupProgress('a', 'ec')).steps.hours?.complete).toBeNull()
+  net.googleProfile.mockResolvedValueOnce({ success: true, store: { lineAccountId: 'a' }, closed: false, profile: { regularHours: { MONDAY: null, TUESDAY: [{ open: '09:00', close: '18:00' }] } } })
+  expect((await loadStyleSetupProgress('a', 'ec')).steps.hours?.complete).toBe(true)
+})
+
+it.each([
+  ['Google の接続', () => net.googleConnection.mockResolvedValueOnce({ success: false, error: '処理できませんでした' }), 'ec'],
+  ['LINE アカウント', () => net.account.mockResolvedValueOnce({ success: false, error: '処理できませんでした' }), 'consult'],
+  ['会員', () => net.members.mockResolvedValueOnce({ success: false, error: '処理できませんでした' }), 'lesson'],
+  ['EC 連携', () => net.connector.mockResolvedValueOnce({ success: false, error: '処理できませんでした' }), 'ec'],
+  ['リッチメニュー', () => net.richMenus.mockResolvedValueOnce({ success: false, error: '処理できませんでした' }), 'restaurant'],
+  ['店舗の進み具合', () => net.restaurantProgress.mockResolvedValueOnce({ success: false, error: '処理できませんでした' }), 'restaurant'],
+] as const)('%s が処理できなかった応答（success: false）の時も読めなかった印を付ける', async (_name, fail, style) => {
+  fail()
+  expect((await loadStyleSetupProgress('a', style, style === 'restaurant' ? 'store' : undefined)).readFailed).toBe(true)
+})
+
+it('店舗一覧・選んでいる店舗が処理できなかった応答の時も読めなかった印を付ける', async () => {
+  net.snapshot.mockResolvedValueOnce({ success: false, error: '処理できませんでした' })
+  expect((await loadStyleSetupProgress('a', 'restaurant')).readFailed).toBe(true)
+  net.context.mockResolvedValueOnce({ success: false, error: '処理できませんでした' })
+  expect((await loadStyleSetupProgress('a', 'restaurant')).readFailed).toBe(true)
+})
+
+it('店舗の進み具合が権限で断られても、同時にリッチメニューが通信で失敗していたら読めなかった印を付ける', async () => {
+  const { ApiError } = await import('@/lib/api/transport/errors')
+  net.restaurantProgress.mockRejectedValueOnce(new ApiError(403, '権限がありません'))
+  net.richMenus.mockRejectedValueOnce(new ApiError(503, '一時的に使えません'))
+  expect((await loadStyleSetupProgress('a', 'restaurant', 'store')).readFailed).toBe(true)
+  net.restaurantProgress.mockRejectedValueOnce(new ApiError(503, '一時的に使えません'))
+  net.richMenus.mockRejectedValueOnce(new ApiError(403, '権限がありません'))
+  expect((await loadStyleSetupProgress('a', 'restaurant', 'store')).readFailed).toBe(true)
+  net.restaurantProgress.mockRejectedValueOnce(new ApiError(403, '権限がありません'))
+  net.richMenus.mockRejectedValueOnce(new ApiError(403, '権限がありません'))
+  expect((await loadStyleSetupProgress('a', 'restaurant', 'store')).readFailed).toBeUndefined()
+})
+
+it.each([
+  ['店舗一覧が 403・選んでいる店舗が 503', 403, 503],
+  ['店舗一覧が 503・選んでいる店舗が 403', 503, 403],
+] as const)('%s の時も読めなかった印を付ける（先に返った方で判定しない）', async (_name, storesStatus, contextStatus) => {
+  const { ApiError } = await import('@/lib/api/transport/errors')
+  net.snapshot.mockImplementationOnce(() => new Promise((_, reject) => setTimeout(() => reject(new ApiError(storesStatus, '失敗')), storesStatus === 403 ? 0 : 10)))
+  net.context.mockImplementationOnce(() => new Promise((_, reject) => setTimeout(() => reject(new ApiError(contextStatus, '失敗')), contextStatus === 403 ? 0 : 10)))
+  const progress = await loadStyleSetupProgress('a', 'restaurant')
+  expect(progress.readFailed).toBe(true)
+  expect(progress.steps.attributes?.complete).toBeNull()
+})
+
+it('権限で断られた・対象が無い時は読めなかった印を付けず、未確認として数える', async () => {
+  const { ApiError } = await import('@/lib/api/transport/errors')
+  net.googleConnection.mockRejectedValueOnce(new ApiError(403, '権限がありません'))
+  const forbidden = await loadStyleSetupProgress('a', 'ec')
+  expect(forbidden.readFailed).toBeUndefined()
+  expect(forbidden.steps.hours?.complete).toBeNull()
+  net.googleConnection.mockRejectedValueOnce(new ApiError(404, 'Not found'))
+  expect((await loadStyleSetupProgress('a', 'ec')).readFailed).toBeUndefined()
+  net.richMenus.mockRejectedValueOnce(new ApiError(403, '権限がありません'))
+  expect((await loadStyleSetupProgress('a', 'restaurant', 'store')).readFailed).toBeUndefined()
+  net.googleConnection.mockRejectedValueOnce(new ApiError(503, '一時的に使えません'))
+  expect((await loadStyleSetupProgress('a', 'ec')).readFailed).toBe(true)
+})
+
+it('通信の失敗で確かめられなかった時だけ、読めなかった印を付ける（未設定とは分ける）', async () => {
+  net.googleConnection.mockResolvedValueOnce({ success: true, store: { lineAccountId: 'a' }, connection: { status: 'disconnected', locationName: null } })
+  expect((await loadStyleSetupProgress('a', 'ec')).readFailed).toBeUndefined()
+  net.googleConnection.mockRejectedValueOnce(new Error('offline'))
+  const failed = await loadStyleSetupProgress('a', 'ec')
+  expect(failed.readFailed).toBe(true)
+  expect(failed.steps.hours?.complete).toBeNull()
+  net.richMenus.mockRejectedValueOnce(new Error('offline'))
+  expect((await loadStyleSetupProgress('a', 'restaurant', 'store')).readFailed).toBe(true)
+  net.restaurantProgress.mockRejectedValueOnce(new Error('offline'))
+  expect((await loadStyleSetupProgress('a', 'restaurant', 'store')).readFailed).toBe(true)
+  expect((await loadStyleSetupProgress('a', 'restaurant', 'store')).readFailed).toBeUndefined()
+})
+
+it('標準スタイルではGoogle接続や営業時間を読みに行かない', async () => {
+  const progress = await loadStyleSetupProgress('a', 'standard')
+  expect(progress).toEqual({ style: 'standard', steps: {} })
+  expect(net.googleConnection).not.toHaveBeenCalled()
   expect(net.googleProfile).not.toHaveBeenCalled()
   expect(net.settings).not.toHaveBeenCalled()
 })
@@ -151,3 +271,127 @@ it('破損した予約フォームの修復案内を、選んだ店舗のダッ�
  net.restaurantProgress.mockResolvedValue({success:true,data:{storeId:'another',tables:true,hours:true,menus:true,reception:true,followup:true,reservationForm:{available:false,message,repairPath:'/other'}}});
  expect((await loadStyleSetupProgress('a','restaurant','store')).notices).toBeUndefined();
 });
+
+it('保存後の再確認中は古い済みを消し、先に始まった遅い応答も戻さない', async () => {
+  const view = renderHook(() => useStyleSetupProgress('a', 'salon'))
+  await waitFor(() => expect(view.result.current.progress?.steps.attributes?.complete).toBe(true))
+  let resolveOld!: (value: unknown) => void
+  net.menus.mockImplementationOnce(() => new Promise(resolve => { resolveOld = resolve }))
+  act(() => view.result.current.reload())
+  await waitFor(() => expect(net.menus).toHaveBeenCalledTimes(2))
+  act(() => view.result.current.invalidate())
+  expect(view.result.current.status).toBe('loading')
+  expect(view.result.current.progress?.steps.attributes?.complete).toBeNull()
+  await act(async () => { resolveOld({ menus: [{ id: 'menu', is_active: 1, assigned_staff: [{ id: 'staff' }] }] }) })
+  expect(view.result.current.status).toBe('loading')
+  expect(view.result.current.progress?.steps.attributes?.complete).toBeNull()
+})
+
+it('別アカウントや未確定スタイルを挟んで元のアカウントへ戻した時、再取得完了前に古い済みを表示しない', async () => {
+  const view = renderHook(({ id, style }) => useStyleSetupProgress(id, style), {
+    initialProps: { id: 'a' as string | null, style: 'salon' as 'salon' | null },
+  })
+  await waitFor(() => expect(view.result.current.status).toBe('ready'))
+  expect(view.result.current.progress?.steps.attributes?.complete).toBe(true)
+
+  let resolveB!: (value: unknown) => void
+  let resolveA!: (value: unknown) => void
+  net.menus
+    .mockImplementationOnce(() => new Promise(resolve => { resolveB = resolve }))
+    .mockImplementationOnce(() => new Promise(resolve => { resolveA = resolve }))
+
+  view.rerender({ id: 'b', style: 'salon' })
+  expect(view.result.current.status).toBe('loading')
+  view.rerender({ id: 'a', style: 'salon' })
+  expect(view.result.current.status).toBe('loading')
+  expect(view.result.current.progress?.steps.attributes?.complete).toBeNull()
+
+  await act(async () => {
+    resolveB({ menus: [] })
+    resolveA({ menus: [] })
+  })
+  await waitFor(() => expect(view.result.current.status).toBe('ready'))
+  expect(view.result.current.progress?.steps.attributes?.complete).toBe(false)
+
+  let resolveStyleReload!: (value: unknown) => void
+  net.menus.mockImplementationOnce(() => new Promise(resolve => { resolveStyleReload = resolve }))
+  view.rerender({ id: 'a', style: null })
+  expect(view.result.current.status).toBe('idle')
+  view.rerender({ id: 'a', style: 'salon' })
+  expect(view.result.current.status).toBe('loading')
+  await act(async () => { resolveStyleReload({ menus: [{ id: 'menu', is_active: 1, assigned_staff: [{ id: 'staff' }] }] }) })
+  await waitFor(() => expect(view.result.current.status).toBe('ready'))
+  expect(view.result.current.progress?.steps.attributes?.complete).toBe(true)
+})
+
+it('裏でのrefreshは直前の済みを保ったまま新しい値へ更新する', async () => {
+  const view = renderHook(() => useStyleSetupProgress('a', 'salon'))
+  await waitFor(() => expect(view.result.current.status).toBe('ready'))
+  expect(view.result.current.progress?.steps.attributes?.complete).toBe(true)
+
+  let resolveRefresh!: (value: unknown) => void
+  net.menus.mockImplementationOnce(() => new Promise(resolve => { resolveRefresh = resolve }))
+  act(() => {
+    view.result.current.markStale()
+    view.result.current.refresh()
+  })
+  expect(view.result.current.status).toBe('ready')
+  expect(view.result.current.revalidating).toBe(true)
+  expect(view.result.current.progress?.steps.attributes?.complete).toBe(true)
+
+  await act(async () => { resolveRefresh({ menus: [] }) })
+  await waitFor(() => expect(view.result.current.revalidating).toBe(false))
+  expect(view.result.current.status).toBe('ready')
+  expect(view.result.current.progress?.steps.attributes?.complete).toBe(false)
+})
+
+it('業種進捗でも保存より前に始まったrefreshの応答では結果も確認中の印も変えず、再確認失敗を記録する', async () => {
+  const view = renderHook(() => useStyleSetupProgress('a', 'salon'))
+  await waitFor(() => expect(view.result.current.status).toBe('ready'))
+  expect(view.result.current.progress?.steps.attributes?.complete).toBe(true)
+
+  let resolveEarlier!: (value: unknown) => void
+  let resolveNext!: (value: unknown) => void
+  net.menus
+    .mockImplementationOnce(() => new Promise(resolve => { resolveEarlier = resolve }))
+    .mockImplementationOnce(() => new Promise(resolve => { resolveNext = resolve }))
+
+  act(() => view.result.current.refresh())
+  act(() => view.result.current.markStale())
+  expect(view.result.current.revalidating).toBe(true)
+
+  await act(async () => { resolveEarlier({ menus: [] }) })
+  expect(view.result.current.revalidating).toBe(true)
+  expect(view.result.current.progress?.steps.attributes?.complete).toBe(true)
+
+  act(() => view.result.current.refresh())
+  await act(async () => { resolveNext({ menus: [] }) })
+  await waitFor(() => expect(view.result.current.revalidating).toBe(false))
+  expect(view.result.current.revalidationStatus).toBe('idle')
+  expect(view.result.current.progress?.steps.attributes?.complete).toBe(false)
+})
+
+it('他のLINEに紐づく唯一の現役店や古い応答から飲食店の進捗を読まない', async () => {
+  net.snapshot.mockResolvedValue({ success: true, data: { stores: [{ id: 'other-store', line_account_id: 'b', status: 'active' }] } });
+  net.context.mockResolvedValue({ success: true, data: { selectedStore: null } });
+  expect((await loadStyleSetupProgress('a', 'restaurant')).steps.attributes?.complete).toBeNull();
+  expect(net.restaurantProgress).not.toHaveBeenCalled();
+
+  net.restaurantProgress.mockResolvedValue({ success: true, data: { storeId: 'store', lineAccountId: 'b', tables: true, hours: true, menus: true, reception: true, followup: true } });
+  expect((await loadStyleSetupProgress('a', 'restaurant', 'store')).steps.attributes?.complete).toBeNull();
+});
+
+it('ECの進捗確認ではストア接続の応答を待たずにGoogleの接続確認を並列で始める', async () => {
+  let resolveConnector!: (value: unknown) => void
+  net.connector.mockImplementationOnce(() => new Promise(resolve => { resolveConnector = resolve }))
+  const pending = loadStyleSetupProgress('a', 'ec')
+  expect(net.connector).toHaveBeenCalledWith('a')
+  expect(net.googleConnection).toHaveBeenCalledWith('a')
+  resolveConnector({
+    success: true,
+    data: { configured: true, connector: { status: 'connected', secretConfigured: true, eventTypes: ['ec.order.confirmed'] }, health: { lastSucceededAt: '2026-10-28T00:00:00Z' } },
+  })
+  const progress = await pending
+  expect(progress.steps.attributes?.complete).toBe(true)
+  expect(progress.steps.hours?.complete).toBe(true)
+})

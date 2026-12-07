@@ -52,6 +52,7 @@ let host: HTMLDivElement
 let meGate: Promise<void> | null = null
 let releaseMe: (() => void) | null = null
 let tenantAccounts: Array<{ id: string; name: string }> = []
+let tenantAudit: Array<Record<string, unknown>> = []
 let tenantStatus = 'active'
 
 beforeEach(() => {
@@ -61,6 +62,7 @@ beforeEach(() => {
   meGate = null
   releaseMe = null
   tenantAccounts = []
+  tenantAudit = []
   tenantStatus = 'active'
   document.documentElement.dataset.theme = 'v8'
   host = document.createElement('div')
@@ -75,7 +77,7 @@ beforeEach(() => {
       return json({ success: true, data: { ...ME, readOnly } })
     }
     if (url.endsWith('/api/ops/members')) return json({ success: true, data: MEMBERS, summary: { members: 2, invited: 0, awaitingTotp: 0, totpEnabled: 2, impersonationsThisMonth: 0, writeImpersonationsThisMonth: 0, piiRevealsThisMonth: 0 } })
-    if (url.includes('/api/ops/tenants/t1')) return json({ success: true, data: { tenant: { ...TENANT, status: tenantStatus }, accounts: tenantAccounts, members: [], audit: [] } })
+    if (url.includes('/api/ops/tenants/t1')) return json({ success: true, data: { tenant: { ...TENANT, status: tenantStatus }, accounts: tenantAccounts, members: [], audit: tenantAudit } })
     if (url.includes('/api/ops/tenants/t2')) return json({ success: true, data: { tenant: { ...TENANT, id: 't2', name: '契約先B', status: 'suspended' }, accounts: [], members: [], audit: [] } })
     if (url.includes('/api/ops/tenants')) return json({ success: true, data: [TENANT], summary: { active: 1, trialing: 0, suspended: 0, pastDue: 0 } })
     if (url.endsWith('/api/ops/announcements/preview')) return json({ success: true, data: { tenants: 1, staff: 1, lineLinked: 0, withEmail: 1 } })
@@ -270,7 +272,7 @@ describe('送る・止める前に確かめる', () => {
     expect(calls.filter((c) => c.method === 'POST' && c.url.endsWith('/api/ops/announcements'))).toHaveLength(0)
   })
 
-  it('契約先の停止：名前と理由がそろう前はボタンがあっても口を呼ばず、足りないものを知らせる', async () => {
+  it('契約先の停止：名称と理由がそろうまではボタンがあっても口を呼ばず、足りないものを知らせる', async () => {
     search = 'id=t1'
     await act(async () => { root.render(<OpsTenantDetailV8 />) })
     await settle()
@@ -378,5 +380,31 @@ describe('送る・止める前に確かめる', () => {
     await act(async () => { (buttons('停止する')[0] as HTMLButtonElement).click() })
     await settle()
     expect(calls.filter(c => c.method !== 'GET' && c.url.includes('/status')).map(c => c.url)).toEqual([expect.stringContaining('/api/ops/tenants/t1/status')])
+  })
+})
+
+describe('契約先の詳細の操作履歴', () => {
+  it('対応表に無い操作は「そのほかの操作」と出し、吹き出しで内部の名前を確かめられる', async () => {
+    tenantAudit = [
+      { id: 'au-1', created_at: '2026-11-28T01:00:00Z', staff_name: '運用 太郎', action: 'future.unknown_action', reason: '新しい操作の記録' },
+      { id: 'au-2', created_at: '2026-11-28T02:00:00Z', staff_name: '運用 太郎', action: 'pii.reveal', reason: '確認のため' },
+    ]
+    search = 'id=t1'
+    window.history.replaceState(null, '', '/ops/tenants/detail?id=t1&tab=audit')
+    try {
+      await act(async () => { root.render(<OpsTenantDetailV8 />) })
+      await settle()
+      const unknown = document.querySelector('[data-audit-action="future.unknown_action"]')!
+      expect(unknown.textContent).toBe('そのほかの操作')
+      /* マウスを乗せる文字そのもの（内側の span）の吹き出しに、内部の名前を出す。 */
+      const unknownText = unknown.querySelector('[data-truncated-text]')!
+      expect(unknownText.getAttribute('title')).toBe('そのほかの操作（future.unknown_action）')
+      expect([...unknown.querySelectorAll('[title]')].map((el) => el.getAttribute('title'))).not.toContain('そのほかの操作')
+      const known = document.querySelector('[data-audit-action="pii.reveal"] [data-truncated-text]')!
+      expect(known.getAttribute('title')).toBe('個人情報の表示')
+      expect(text()).not.toContain('future.unknown_action')
+    } finally {
+      window.history.replaceState(null, '', '/')
+    }
   })
 })

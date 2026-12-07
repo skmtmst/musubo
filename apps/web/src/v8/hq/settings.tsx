@@ -1,7 +1,7 @@
 'use client'
 import { notifySaved } from '@/components/shared/toast'
 import { FormLeaveGuard } from '@/components/shared/form-leave-guard'
-import { useEffect, useId, useState, useRef, useImperativeHandle, type FormEvent } from 'react'
+import { useCallback, useEffect, useId, useState, useRef, useImperativeHandle, type FormEvent } from 'react'
 import { ListPage } from '@/components/templates'
 import Button from '@/components/shared/button'
 import Card from '@/components/shared/card'
@@ -28,7 +28,7 @@ import ReadOnlyNotice from '@/components/shared/read-only-notice'
  * 管理画面 の画面（app/hq/settings/page.tsx）と読み書きの口・権限・失敗時の扱いは同じ。
  * 見た目だけを絵どおりに一から組んだ：頭（型 ListPage）・左の「統括の設定」の列
  * （型のフォルダの列。板が狭いときは型が「設定：〇〇」の選ぶ欄に畳む）・統括名のカード。
- * 絵の「運営による操作」は契約先には出さない（2026-10-06 利用者指定。管理画面 と同じ）。
+ * 「運営による操作」セクションは契約先画面には表示しない。
  */
 
 const TITLE = '統括の情報'
@@ -68,7 +68,7 @@ export default function HqSettingsV8() {
         <TenantNameCard canEdit={canEdit} draftRef={nameDraft} onDirtyChange={setNameDirty} locked={saving} />
         {canEdit ? <CompanyContactCard canEdit draftRef={contactDraft} onDirtyChange={setContactDirty} locked={saving} /> : null}
       </div>
-      {canEdit ? <PageFooter status={nameDirty || contactDirty ? "変更した項目を保存します" : undefined} actions={<><Button disabled={saving || (!nameDirty && !contactDirty)} onClick={() => { nameDraft.current?.reset(); contactDraft.current?.reset() }}>変更を取り消す</Button><Button variant="primary" disabled={saving || (!nameDirty && !contactDirty)} disabledReason={!nameDirty && !contactDirty ? "変更していません" : undefined} busy={saving} onClick={() => void saveAll()}>保存する</Button></>} /> : null}
+      {canEdit ? <PageFooter status={nameDirty || contactDirty ? "変更した項目を保存します" : undefined} actions={<><Button disabled={saving || (!nameDirty && !contactDirty)} onClick={() => { nameDraft.current?.reset(); contactDraft.current?.reset() }}>変更を取り消す</Button><Button variant="primary" disabled={saving || (!nameDirty && !contactDirty)} disabledReason={!nameDirty && !contactDirty ? "変更していません" : undefined} busy={saving} onClick={() => saveAll()}>保存する</Button></>} /> : null}
     </ListPage>
   )
 }
@@ -86,22 +86,37 @@ function TenantNameCard({ canEdit, draftRef, onDirtyChange, locked }: { canEdit:
   const [ready, setReady] = useState(false)
   const [nameFocusRequest, setNameFocusRequest] = useState(0)
   const handledNameFocusRequest = useRef(0)
+  const loadSequence = useRef(0)
+  const loadInFlight = useRef(false)
+
+  const load = useCallback(async ({ userInitiated = false } = {}) => {
+    if (userInitiated && loadInFlight.current) return
+    const sequence = ++loadSequence.current
+    loadInFlight.current = true
+    setLoading(true)
+    setError('')
+    try {
+      const response = await api.tenants.me()
+      if (sequence !== loadSequence.current) return
+      if (!response.success) throw new Error(response.error)
+      if (!response.data || (response.data.name !== null && typeof response.data.name !== 'string')) throw new Error('Invalid tenant name')
+      setName(response.data.name ?? '')
+      setBaseline(response.data.name ?? '')
+      setReady(true)
+    } catch {
+      if (sequence === loadSequence.current) setError('統括名を読み込めませんでした。時間をおいてもう一度お試しください。')
+    } finally {
+      if (sequence === loadSequence.current) {
+        loadInFlight.current = false
+        setLoading(false)
+      }
+    }
+  }, [])
 
   useEffect(() => {
-    let cancelled = false
-    void api.tenants.me()
-      .then((response) => {
-        if (!response.success) throw new Error(response.error)
-        if (!cancelled) { setName(response.data.name ?? ''); setBaseline(response.data.name ?? ''); setReady(true) }
-      })
-      .catch(() => {
-        if (!cancelled) setError('統括名を読み込めませんでした。時間をおいてもう一度お試しください。')
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false)
-      })
-    return () => { cancelled = true }
-  }, [])
+    void load()
+    return () => { loadSequence.current += 1 }
+  }, [load])
 
   const save = async (event?: FormEvent) => {
     event?.preventDefault()
@@ -120,9 +135,13 @@ function TenantNameCard({ canEdit, draftRef, onDirtyChange, locked }: { canEdit:
     try {
       const response = await api.tenants.updateName(trimmed)
       if (!response.success) throw new Error(response.error)
-      setName(response.data.name ?? trimmed)
-      setBaseline(response.data.name ?? trimmed)
-      publishTenantName(response.data.name ?? trimmed)
+      if (!response.data || typeof response.data.name !== 'string') {
+        setError('保存結果を確認できませんでした。入力は残っています。再読み込みして結果を確認してください。')
+        return false
+      }
+      setName(response.data.name)
+      setBaseline(response.data.name)
+      publishTenantName(response.data.name)
       notifySaved('統括名を保存しました。')
       return true
     } catch (caught) {
@@ -158,6 +177,10 @@ function TenantNameCard({ canEdit, draftRef, onDirtyChange, locked }: { canEdit:
   useImperativeHandle(draftRef, () => ({ dirty, save, reset }))
   useEffect(() => { onDirtyChange?.(dirty) }, [dirty, onDirtyChange])
 
+  const reloadAction = !ready && !loading
+    ? <Button variant="text" size="inline" data-notice-inline-action type="button" busy={loading} onClick={() => load({ userInitiated: true })}>もう一度読み込む</Button>
+    : undefined
+
   if (!canEdit) {
     return (
       <SaveErrorScope errors={saveErrors}><Card variant="form" gap="normal" aria-label="統括名">
@@ -165,7 +188,7 @@ function TenantNameCard({ canEdit, draftRef, onDirtyChange, locked }: { canEdit:
           <dt className={styles.label}>統括名</dt>
           <dd className={styles.value}>{loading ? '読み込んでいます…' : error ? '読み込めませんでした' : name || emptyValue('unknown')}</dd>
         </dl>
-        {error ? <Notice tone="danger" >{error}</Notice> : null}
+        {error ? <Notice tone="danger" action={reloadAction}>{error}</Notice> : null}
         <p className={styles.hint}>統括名の変更は管理者だけができます。</p>
       </Card></SaveErrorScope>
     )
@@ -184,7 +207,7 @@ function TenantNameCard({ canEdit, draftRef, onDirtyChange, locked }: { canEdit:
           className={styles.full}
         /></SaveErrorField>
 {nameError ? <p id={`${uid}-name-error`} className={styles.error} role="alert">{nameError}</p> : null}</Field></div>
-      {error ? <Notice tone="danger" >{error}</Notice> : null}
+      {error ? <Notice tone="danger" action={reloadAction}>{error}</Notice> : null}
       {null}
 
     </Card></form></SaveErrorScope>

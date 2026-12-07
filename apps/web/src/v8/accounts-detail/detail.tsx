@@ -34,6 +34,7 @@ import { emptyValue } from '@/components/shared/empty-value';
 import { DetailLoading } from '@/components/templates/detail-page';
 import ReadOnlyNotice from '@/components/shared/read-only-notice';
 import { Row, ActionValue } from "./detail-gap-parts"
+import { OPS_STATUS_PATH, useOpsStatusVisible } from '@/lib/ops-status-access'
 type Skipped = Array<{ id: string; kind: string; title: string | null; skippedAt: string }>
 
 const CAN_DO = ['・友だち追加URLとQRはここに出ます', '・人ごとの既定のアカウントはここで決めます', '・接続の異常や停止は、ここで見張ります'].join('\n')
@@ -42,10 +43,12 @@ const LINKS = [
   { href: '/', label: 'ダッシュボード' },
   { href: '/friends', label: '友だち' },
   { href: '/staff', label: 'ログインユーザー' },
-  { href: '/emergency', label: '運用状態' },
+  // 運用状態は、運営が代理で入っている時だけ出す。
+  { href: OPS_STATUS_PATH, label: '運用状態' },
 ] as const
 
 export default function AccountDetailV8() {
+  const opsStatusShown = useOpsStatusVisible()
   const archiveReasonId = useId()
   const search = useSearchParams()
   const id = search?.get('id') ?? ''
@@ -58,7 +61,7 @@ export default function AccountDetailV8() {
   const [account, setAccount] = useState<AccountDetailView | null>(null)
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [missing, setMissing] = useState(false)
-  // 親の名前用の一覧は補助。取れなくても詳細は出し、その欄だけ取り直せる（R521）。
+  // 親アカウント名の一覧取得は補助情報のため、失敗しても詳細本体は表示し、該当欄だけ再取得できるようにする。
   const [all, setAll] = useState<LineAccount[]>([])
   const [allState, setAllState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [recipients, setRecipients] = useState<string[] | null | 'error'>(null)
@@ -71,24 +74,28 @@ export default function AccountDetailV8() {
   const [credentials, setCredentials] = useState<CredentialKind | null>(null)
   const [recipientsOpen, setRecipientsOpen] = useState(false)
 
-  const loadAll = useCallback(async () => {
-    setAllState('loading')
-    try {
-      const list = await api.lineAccounts.list()
-      if (!list.success) { setAllState('error'); return }
-      setAll(list.data)
-      setAllState('ready')
-    } catch {
-      setAllState('error')
-    }
-  }, [])
-
   /*
-   * 読込の世代（WEB132）。同じ画面のまま ?id= が A→B と変わったとき、A の遅い応答で B の画面・
+   * 読込の世代管理。同じ画面のまま ?id= が A→B と変わったとき、A の遅い応答で B の画面・
    * 「送らなかった」一覧・テスト送信先を上書きしない。最後に出した要求の応答だけを使う。
    */
   const loadSeq = useRef(0)
   const recipientsSeq = useRef(0)
+  const allSeq = useRef(0)
+
+  const loadAll = useCallback(async () => {
+    const seq = ++allSeq.current
+    setAllState('loading')
+    try {
+      const list = await api.lineAccounts.list()
+      if (seq !== allSeq.current) return
+      if (!list.success || !Array.isArray(list.data)) { setAllState('error'); return }
+      setAll(list.data)
+      setAllState('ready')
+    } catch {
+      if (seq !== allSeq.current) return
+      setAllState('error')
+    }
+  }, [])
 
   const loadRecipients = useCallback(async () => {
     if (!id) return
@@ -107,10 +114,11 @@ export default function AccountDetailV8() {
     if (!id) return
     const seq = ++loadSeq.current
     setMissing(false)
+    setStatus((prev) => (prev === 'error' ? 'loading' : prev))
     try {
       const one = await api.lineAccounts.get(id)
       if (seq !== loadSeq.current) return
-      if (!one.success) { setStatus('error'); return }
+      if (!one.success || !one.data || typeof one.data !== 'object') { setStatus('error'); return }
       const data = one.data as AccountDetailView
       setAccount(data)
       // 止まっているアカウントでは「送らなかった」一覧も読む（X-1）。
@@ -134,13 +142,15 @@ export default function AccountDetailV8() {
   }, [id])
 
   /*
-   * 見るアカウントが変わったら、前のアカウントの表示と開いていた窓を捨てる（WEB132）。
+   * 見るアカウントが変わったら、前のアカウントの表示と開いていた窓を破棄する。
    * A で開いた差し替え・編集・止めるの窓を B の画面に残さない。
    */
   const shownId = useRef(id)
   useEffect(() => {
     if (shownId.current === id) return
     shownId.current = id
+    loadSeq.current += 1
+    recipientsSeq.current += 1
     setAccount(null)
     setStatus('loading')
     setMissing(false)
@@ -153,6 +163,22 @@ export default function AccountDetailV8() {
     setCredentials(null)
     setRecipientsOpen(false)
   }, [id])
+
+  useEffect(() => {
+    if (canManage) return
+    setStopTarget(null)
+    setArchiveTarget(null)
+    setRestoreTarget(null)
+    setEditing(false)
+    setCredentials(null)
+    setRecipientsOpen(false)
+  }, [canManage])
+
+  useEffect(() => () => {
+    loadSeq.current += 1
+    recipientsSeq.current += 1
+    allSeq.current += 1
+  }, [])
 
   useEffect(() => { void load() }, [load])
   useEffect(() => { void loadAll() }, [loadAll])
@@ -207,10 +233,13 @@ export default function AccountDetailV8() {
 
   const parent = account.parentLineAccountId ? all.find((a) => a.id === account.parentLineAccountId) ?? null : null
   const state = stateBadge(account)
+  const tokenUpdatedAt = shortDateTime(account.channelAccessTokenUpdatedAt)
   const use = webhookUse(account)
   const match = webhookMatch(account)
   const blocked = archiveBlockedReason(account)
   const lastReceived = account.connection?.lastReceivedAt ?? account.lastWebhookReceivedAt ?? null
+  const lastReceivedText = shortDateTime(lastReceived)
+  const inactivatedAtText = shortDateTime(account.inactivatedAt)
 
   const parentValue = !account.parentLineAccountId
     ? emptyValue('none')
@@ -229,10 +258,10 @@ export default function AccountDetailV8() {
   const headActions = (
     <div className={styles.headActions}>
       {/* 閲覧のみでも隠さず、灰色＋理由の吹き出し。押しても Button が止める。 */}
-      <Button type="button" lockedReason={canManage ? undefined : manageLockReason} disabled={!canManage && !manageLockReason} onClick={() => setEditing(true)}>
+      <Button type="button" lockedReason={canManage ? undefined : manageLockReason} disabled={!canManage && !manageLockReason} onClick={() => { if (canManage) setEditing(true) }}>
         <Pencil size={16} aria-hidden="true" />編集する
       </Button>
-      <Button href={`/accounts/handover?id=${account.id}`}>
+      <Button href={`/accounts/handover?id=${encodeURIComponent(account.id)}`}>
         <ArrowLeftRight size={16} aria-hidden="true" />乗り換え
       </Button>
     </div>
@@ -266,7 +295,7 @@ export default function AccountDetailV8() {
               </Row>
               <Row label="タイムゾーン">{account.timezone ?? 'Asia/Tokyo'}</Row>
               <Row label="テスト送信先">
-                <ActionValue value={recipientValue} action={canManage ? <Button type="button" variant="text" presentation="account-inline" onClick={() => setRecipientsOpen(true)}>変える</Button> : <Button type="button" variant="text" presentation="account-inline" lockedReason={manageLockReason} disabled={!manageLockReason}>変える</Button>} />
+                <ActionValue value={recipientValue} action={canManage ? <Button type="button" variant="text" presentation="account-inline" onClick={() => setRecipientsOpen(true)}>変更する</Button> : <Button type="button" variant="text" presentation="account-inline" lockedReason={manageLockReason} disabled={!manageLockReason}>変更する</Button>} />
               </Row>
               {/* 登録の内容は1枚のカードにまとめる（つづきで割らない）。 */}
               <Row label="友だち数"><span title={capacityDetails(account)}>{friendsLine(account)}</span></Row>
@@ -276,8 +305,8 @@ export default function AccountDetailV8() {
             </Card>
 
             <SendersCard accountId={account.id} accountName={account.name} />
-            <Card variant="form" aria-labelledby="acd-credentials">
-              <CardHeader size="stacked" headingLevel={3} titleId="acd-credentials" title="資格情報" meta="秘密値そのものは表示しません。差し替えるときは、新しい値を入れて保存し直します。" />
+            <Card variant="form" className={styles.credentialCard} aria-labelledby="acd-credentials">
+              <CardHeader size="stacked" headingLevel={3} titleId="acd-credentials" title="資格情報" meta="チャネルアクセストークンはmusuboが自動更新します。" />
               <Row label="チャネルシークレット">
                 <ActionValue
                   value={credentialLine({ configured: account.channelSecretConfigured, last4: account.channelSecretLast4, updatedAt: null, checkedAt: account.connection?.lastTestAt ?? null })}
@@ -293,14 +322,15 @@ export default function AccountDetailV8() {
               <div className={styles.wide}>
                 <span className={styles.wideLabel}>チャネルアクセストークン</span>
                 <span className={styles.wideValue}>
-                  {credentialLine({ configured: account.channelAccessTokenConfigured, last4: account.channelAccessTokenLast4, updatedAt: account.channelAccessTokenUpdatedAt })}
+                  {account.channelAccessTokenConfigured
+                    ? tokenUpdatedAt ? `自動更新・最終更新 ${tokenUpdatedAt}` : '自動更新'
+                    : '未登録'}
                 </span>
-                {canManage ? <Button type="button" onClick={() => setCredentials('messaging')}>差し替える</Button> : <Button type="button" lockedReason={manageLockReason} disabled={!manageLockReason}>差し替える</Button>}
               </div>
               <Row label="Webhookの利用" id="acd-webhook">
                 <span className={styles.inline}>
                   <StatusBadge tone={use.tone}>{use.label}</StatusBadge>
-                  {lastReceived ? <span className={styles.faint}>最後の受信 {shortDateTime(lastReceived)}</span> : null}
+                  {lastReceivedText ? <span className={styles.faint}>最後の受信 {lastReceivedText}</span> : null}
                 </span>
               </Row>
               <Row label="このシステムが待っているURL">
@@ -318,9 +348,10 @@ export default function AccountDetailV8() {
               <Card variant="form" aria-labelledby="acd-skipped">
                 <div className={styles.cardHead}>
                   <CardHeader size="stacked" headingLevel={3} titleId="acd-skipped" title="止まっている間に送らなかったもの" />
-                  {account.inactivatedAt ? (
+                  {inactivatedAtText || account.inactiveReasonDetail ? (
                     <p className={styles.cardSub}>
-                      {formatDateTime(account.inactivatedAt)} から止まっています{account.inactiveReasonDetail ? `（理由: ${account.inactiveReasonDetail}）` : ''}
+                      {inactivatedAtText ? `${formatDateTime(account.inactivatedAt)} から止まっています` : '止まっています'}
+                      {account.inactiveReasonDetail ? `（理由: ${account.inactiveReasonDetail}）` : ''}
                     </p>
                   ) : null}
                 </div>
@@ -332,12 +363,15 @@ export default function AccountDetailV8() {
                   <p className={styles.muted}>送らなかった配信はありません。</p>
                 ) : (
                   <ul className={styles.skippedList}>
-                    {skipped.map((row) => (
-                      <li key={row.id} className={styles.skippedRow}>
-                        <span className={styles.truncate} title={row.title ?? row.kind}>{row.title ?? skippedKindLabel(row.kind)}</span>
-                        <span className={styles.faint}>{skippedKindLabel(row.kind)}・{formatDateTime(row.skippedAt)}</span>
-                      </li>
-                    ))}
+                    {skipped.map((row) => {
+                      const skippedAtText = shortDateTime(row.skippedAt)
+                      return (
+                        <li key={row.id} className={styles.skippedRow}>
+                          <span className={styles.truncate} title={row.title ?? row.kind}>{row.title ?? skippedKindLabel(row.kind)}</span>
+                          <span className={styles.faint}>{skippedKindLabel(row.kind)}{skippedAtText ? `・${formatDateTime(row.skippedAt)}` : ''}</span>
+                        </li>
+                      )
+                    })}
                   </ul>
                 )}
                 <p className={styles.faint}>再開しても、ここに並んだ配信は自動では送り直しません。</p>
@@ -358,23 +392,23 @@ export default function AccountDetailV8() {
             <Card variant="aside" aria-labelledby="acd-links">
               <CardHeader size="stacked" headingLevel={3} titleId="acd-links" title="つながる先" />
               <p className={styles.links}>
-                {LINKS.map((link, index) => (
+                {LINKS.filter((link) => link.href !== OPS_STATUS_PATH || opsStatusShown).map((link, index) => (
                   <span key={link.href}>{index > 0 ? '　' : ''}<TextLink href={link.href}>{link.label}</TextLink></span>
                 ))}
               </p>
             </Card>
             <div className={styles.actions}>
               {account.archivedAt ? (
-                <Button type="button" lockedReason={canManage ? undefined : manageLockReason} disabled={!canManage && !manageLockReason} onClick={() => setRestoreTarget(account)}>
+                <Button type="button" lockedReason={canManage ? undefined : manageLockReason} disabled={!canManage && !manageLockReason} onClick={() => { if (canManage) setRestoreTarget(account) }}>
                   <ArchiveRestore size={16} aria-hidden="true" />アーカイブから戻す
                 </Button>
               ) : (
                 <>
-                  <Button type="button" lockedReason={canManage ? undefined : manageLockReason} disabled={!canManage && !manageLockReason} onClick={() => setStopTarget(account)}>
+                  <Button type="button" lockedReason={canManage ? undefined : manageLockReason} disabled={!canManage && !manageLockReason} onClick={() => { if (canManage) setStopTarget(account) }}>
                     {account.isActive ? <Pause size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}
                     {account.isActive ? '送受信を止める' : '送受信を再開する'}
                   </Button>
-                  <Button type="button" variant="danger" lockedReason={canManage ? undefined : manageLockReason} disabled={blocked !== null || (!canManage && !manageLockReason)} title={blocked ?? undefined} aria-describedby={blocked ? archiveReasonId : undefined} onClick={() => setArchiveTarget(account)}>
+                  <Button type="button" variant="danger" lockedReason={canManage ? undefined : manageLockReason} disabled={blocked !== null || (!canManage && !manageLockReason)} title={blocked ?? undefined} aria-describedby={blocked ? archiveReasonId : undefined} onClick={() => { if (canManage && blocked === null) setArchiveTarget(account) }}>
                     アーカイブする
                   </Button>
                   {blocked ? <p id={archiveReasonId} className={styles.note}>{blocked}</p> : null}

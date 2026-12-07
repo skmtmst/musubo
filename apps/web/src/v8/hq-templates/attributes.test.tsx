@@ -8,6 +8,7 @@ import { fieldDefinition, fieldOf } from './attribute-model'
 import type { HqFriendAttributeDetail } from '@line-crm/shared'
 const mocks = vi.hoisted(() => ({ role: 'owner', list: vi.fn(), get: vi.fn(), create: vi.fn(), update: vi.fn(), remove: vi.fn(), folders: vi.fn(), createFolder: vi.fn(), updateFolder: vi.fn(), deleteFolder: vi.fn(), stats: vi.fn(), accounts: vi.fn(), received: vi.fn(), preflight: vi.fn(), distribute: vi.fn(), result: vi.fn(), context: vi.fn() }))
 vi.mock('@/lib/staff-role', () => ({ useTenantWideAccess: () => ['owner', 'admin'].includes(mocks.role), useStaffRole: () => mocks.role, useStaffIdentity: () => ({ id: 'hq-owner' }), canManageRole: (role: string) => ['owner', 'admin'].includes(role) }))
+vi.mock('@/components/shared/use-permission-lock-reason', () => ({ usePermissionLockReason: (allowed: boolean) => allowed ? undefined : '統括の管理権限が必要です' }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ replace: vi.fn(), push: vi.fn() }), useSearchParams: () => new URLSearchParams(), usePathname: () => '/hq/friend-attributes' }))
 vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: vi.fn(), usePageCrumbs: vi.fn() }))
 vi.mock('@/lib/hq-templates-api', () => ({ hqTemplatesApi: { context: mocks.context } }))
@@ -71,7 +72,13 @@ describe('統括の情報欄・対応マーク', () => {
   })
   it('店の情報欄一覧を使い、API未取得の使用先は—、閲覧のみは変更操作を隠す', async () => {
     mocks.role = 'staff'; render(<HqAttributes type="friend_field" tab="fields" onTab={vi.fn()} />)
-    await screen.findByText('愛犬のお名前'); expect(screen.queryByRole('button', { name: '項目を作る' })).toBeNull(); expect(screen.queryByRole('button', { name: '愛犬のお名前を配る' })).toBeNull()
+    await screen.findByText('愛犬のお名前')
+    const create = screen.getAllByRole('button', { name: '項目を作る' })
+    expect(create.every(button => button.getAttribute('aria-disabled') === 'true')).toBe(true)
+    fireEvent.click(create[0])
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(mocks.create).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: '愛犬のお名前を配る' })).toBeNull()
     expect(screen.getAllByText('—').length).toBeGreaterThan(0); expect(screen.queryByText('友だち詳細・テンプレート差し込み')).toBeNull()
     expect([...document.querySelectorAll('[title]')].some((element) => element.getAttribute('title')?.includes('友だち詳細'))).toBe(false)
   })
@@ -153,7 +160,7 @@ it('統括の情報欄のフォルダも保存色を読み、色の保存に失�
   mocks.updateFolder.mockRejectedValueOnce(new Error('保存できませんでした')).mockResolvedValueOnce({ id: 'f1', name: '基本情報', revision: 3, color: '#ec4899' })
   render(<HqAttributes type="friend_field" tab="fields" onTab={vi.fn()} />)
   fireEvent.click(await screen.findByRole('button', { name: 'フォルダ「基本情報」の操作' }))
-  fireEvent.click(await screen.findByRole('menuitem', { name: '色を変える' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '色を変更する' }))
   const dialog = within(screen.getByRole('dialog', { name: 'フォルダを編集する' }))
   fireEvent.click(dialog.getByRole('button', { name: 'フォルダの色：紫' }))
   fireEvent.click(screen.getByRole('radio', { name: 'ピンク' }))
@@ -180,7 +187,7 @@ it('情報欄のフォルダをその場で作ると、選んだ色を統括のA
   fireEvent.change(screen.getByRole('textbox', { name: '新しいフォルダの名前' }), { target: { value: folder.name } })
   fireEvent.click(screen.getByRole('button', { name: 'フォルダの色：青' }))
   fireEvent.click(screen.getByRole('radio', { name: '赤' }))
-  fireEvent.click(screen.getByRole('button', { name: '作って選ぶ' }))
+  fireEvent.click(screen.getByRole('button', { name: '作って選択する' }))
   await waitFor(() => expect(mocks.createFolder).toHaveBeenCalledWith(folder.name, folder.color))
   await waitFor(() => expect(trigger.textContent).toBe(folder.name))
   const expected = document.createElement('span')
@@ -217,4 +224,22 @@ it('統括情報欄フォルダは閉じた確認から削除しない', async (
   fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'キャンセル' }))
   await act(async () => { await previous() })
   expect(mocks.deleteFolder).not.toHaveBeenCalled()
+})
+
+it('対応マークと友だち情報欄の数の帯を一覧型の共通枠に置き、タブの下にすき間を保つ', async () => {
+  const { container, rerender } = render(<HqAttributes type="mark" tab="marks" onTab={vi.fn()} />)
+  await waitFor(() => expect(container.querySelector('[data-template-region="stats"] [data-kpi-strip]')).not.toBeNull())
+  expect(container.querySelectorAll('[data-kpi-strip]')).toHaveLength(1)
+  rerender(<HqAttributes type="friend_field" tab="fields" onTab={vi.fn()} />)
+  await waitFor(() => expect(container.querySelector('[data-template-region="stats"] [data-kpi-strip]')).not.toBeNull())
+  expect(container.querySelectorAll('[data-kpi-strip]')).toHaveLength(1)
+})
+
+it('友だち情報欄のひな形作成で種類のカードに上段の余計な空きを付けない', async () => {
+  render(<HqAttributes type="friend_field" tab="fields" onTab={vi.fn()} />)
+  await screen.findByText('愛犬のお名前')
+  fireEvent.click(screen.getAllByRole('button', { name: '項目を作る' })[0])
+  const textCard = screen.getByRole('radio', { name: '1行テキスト' }).closest('label')!
+  expect(textCard.hasAttribute('data-top-icon')).toBe(true)
+  expect(textCard.getAttribute('data-content-placement')).toBe('standard')
 })

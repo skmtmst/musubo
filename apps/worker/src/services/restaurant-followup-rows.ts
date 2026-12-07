@@ -8,7 +8,7 @@ const initialRows: Record<RestaurantFollowupTrigger, { offset: number; message: 
   post_visit: { offset: 180, message: '本日はご来店ありがとうございました。またのお越しをお待ちしています。' },
   review_request: { offset: 1440, message: 'よろしければ口コミの投稿をお願いします。' },
   waitlist_invited: { offset: 0, message: 'お席のご用意ができました。ご案内します。\nこの時間で予約する：{{var.waitlist_book_url}}\n今回は見送る：{{var.waitlist_decline_url}}' },
-  anniversary_before: { offset: -10080, message: 'もうすぐ記念日ですね。お祝いのご用意はいかがですか。' },
+  anniversary_before: { offset: -10080, message: 'もうすぐお誕生日ですね。お祝いのご用意はいかがですか。' },
 };
 export function restaurantFollowupInitialValues(trigger:RestaurantFollowupTrigger){return {...initialRows[trigger]};}
 export function isRestaurantFollowupTrigger(value: unknown): value is RestaurantFollowupTrigger {

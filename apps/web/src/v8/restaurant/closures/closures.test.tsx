@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 // 日付の見本を作る前に日本時間で固定し、待ち合わせのタイマーは動かす。
@@ -26,7 +26,7 @@ vi.mock('@/lib/staff-role', () => ({ useStaffRole: () => role.value, canManageRo
 import { ApiError } from '@/lib/api'
 import InventoryPage from '../inventory/inventory'
 import { snapshotOf } from '../booking-kit/test-data'
-import { inputError, monthWeeks, overlapMessage, overlapping, statusLine, tasksFor, todayIn } from './format'
+import { dayTitle, inputError, monthWeeks, overlapMessage, overlapping, statusLine, tasksFor, todayIn } from './format'
 
 const today = todayIn('Asia/Tokyo')
 const month = today.slice(0, 7)
@@ -106,6 +106,23 @@ describe('UVnvR 休業日・貸切', () => {
     await waitFor(() => expect(fixture.completeChannelCloseTask).toHaveBeenCalledWith('account-1', 'k1'))
   })
 
+  it('過去の日付は押せず、今日以降を押すと選んだ日の窓が開く', async () => {
+    fixture.closures.mockResolvedValue({ data: [] })
+    render(<InventoryPage />)
+    await screen.findByRole('button', { name: /臨時休業・貸切を足す/ })
+    const grid = screen.getByRole('grid')
+    const previous = within(grid).getByRole('gridcell', { name: dayTitle(day(9)) })
+    expect(previous.tagName).toBe('SPAN')
+    expect(previous.className).toContain('cellPast')
+    fireEvent.click(previous)
+    expect(screen.queryByRole('dialog', { name: '臨時休業・貸切を足す' })).toBeNull()
+    const target = within(grid).getByRole('gridcell', { name: `${dayTitle(day(13))}を閉じる` })
+    expect(target.tagName).toBe('BUTTON')
+    fireEvent.click(target)
+    const dialog = await screen.findByRole('dialog', { name: '臨時休業・貸切を足す' })
+    expect(within(dialog).getByRole('button', { name: 'はじめの日' }).textContent).toContain('13日')
+  })
+
   it('右上のボタンで足す窓を開き、preview の重なる予約と「LINE で連絡する」（受信箱のその友だち）を出して保存する', async () => {
     render(<InventoryPage />)
     fireEvent.click(await screen.findByRole('button', { name: /臨時休業・貸切を足す/ }))
@@ -167,7 +184,7 @@ describe('UVnvR 休業日・貸切', () => {
     await waitFor(() => expect(document.querySelector('[data-closure-card="cl-1"]')).not.toBeNull())
     const card = document.querySelector('[data-closure-card="cl-1"]') as HTMLElement
     fireEvent.click(within(card).getByRole('button', { name: /の操作$/ }))
-    fireEvent.click(await screen.findByRole('menuitem', { name: '変える' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: '変更する' }))
     const dialog = await waitFor(() => document.querySelector('[data-design-node="nVvXy"]') as HTMLElement)
     await within(dialog).findByText(/予約が 2 件あります（保存しても取り消しません・連絡済み 1 件）/)
     expect(fixture.previewClosure).toHaveBeenCalledWith('account-1', expect.objectContaining({ excludeId: 'cl-1' }))
@@ -217,7 +234,7 @@ describe('UVnvR 休業日・貸切', () => {
     const card = document.querySelector('[data-closure-card="cl-1"]') as HTMLElement
     fireEvent.click(within(card).getByRole('button', { name: /の操作$/ }))
     expect(await screen.findByRole('menuitem', { name: '予約台帳でこの日を見る' })).not.toBeNull()
-    expect(screen.queryByRole('menuitem', { name: '変える' })).toBeNull()
+    expect(screen.queryByRole('menuitem', { name: '変更する' })).toBeNull()
     expect(screen.queryByRole('menuitem', { name: '消して開ける' })).toBeNull()
   })
 })
@@ -275,4 +292,267 @@ it.each(['tasks','media'])('closure auxiliary %s failure is visible and retryabl
  const error=await screen.findByText(kind==='tasks'?'枠を閉じる知らせを読み込めませんでした':'予約サイトを読み込めませんでした')
  fireEvent.click(error.closest('[data-list-state="error"]')!.querySelector('button')!)
  await waitFor(()=>expect(screen.queryByText(kind==='tasks'?'枠を閉じる知らせを読み込めませんでした':'予約サイトを読み込めませんでした')).toBeNull())
+})
+
+describe('c5 失敗した API ごとの再読み込み分離', () => {
+  it('予約サイトの取得に失敗して再読み込みしても、営業時間と Google の営業時間は呼び直さない', async () => {
+    fixture.mediaLinks.mockRejectedValueOnce(new Error('media failed'))
+    render(<InventoryPage />)
+    const error = await screen.findByText('予約サイトを読み込めませんでした')
+    await waitFor(() => {
+      expect(fixture.openingHours).toHaveBeenCalledTimes(1)
+      expect(fixture.mediaLinks).toHaveBeenCalledTimes(1)
+      expect(google.profile).toHaveBeenCalledTimes(1)
+      expect(fixture.closures).toHaveBeenCalledTimes(1)
+      expect(fixture.channelCloseTasks).toHaveBeenCalledTimes(1)
+    })
+
+    fireEvent.click(error.closest('[data-list-state="error"]')!.querySelector('button')!)
+    await waitFor(() => expect(screen.queryByText('予約サイトを読み込めませんでした')).toBeNull())
+    expect(fixture.mediaLinks).toHaveBeenCalledTimes(2)
+    expect(fixture.openingHours).toHaveBeenCalledTimes(1)
+    expect(google.profile).toHaveBeenCalledTimes(1)
+    expect(fixture.closures).toHaveBeenCalledTimes(1)
+    expect(fixture.channelCloseTasks).toHaveBeenCalledTimes(1)
+  })
+
+  it('営業時間の取得に失敗したときは営業時間だけを再読み込みでき、定休表示が戻る', async () => {
+    fixture.openingHours.mockRejectedValueOnce(new Error('hours failed'))
+    render(<InventoryPage />)
+    const error = await screen.findByText('営業時間を読み込めませんでした')
+    await waitFor(() => {
+      expect(fixture.openingHours).toHaveBeenCalledTimes(1)
+      expect(fixture.mediaLinks).toHaveBeenCalledTimes(1)
+      expect(google.profile).toHaveBeenCalledTimes(1)
+    })
+
+    fireEvent.click(error.closest('[data-list-state="error"]')!.querySelector('button')!)
+    await waitFor(() => expect(screen.queryByText('営業時間を読み込めませんでした')).toBeNull())
+    expect(fixture.openingHours).toHaveBeenCalledTimes(2)
+    expect(fixture.mediaLinks).toHaveBeenCalledTimes(1)
+    expect(google.profile).toHaveBeenCalledTimes(1)
+    expect(screen.getAllByText('定休').length).toBeGreaterThan(1)
+  })
+
+  it('Google の営業時間の一時エラーは Google の営業時間だけを再読み込みできる', async () => {
+    google.profile.mockRejectedValueOnce(new ApiError(500, '一時エラー'))
+    render(<InventoryPage />)
+    const error = await screen.findByText('Google の営業時間を読み込めませんでした')
+    await waitFor(() => {
+      expect(fixture.openingHours).toHaveBeenCalledTimes(1)
+      expect(fixture.mediaLinks).toHaveBeenCalledTimes(1)
+      expect(google.profile).toHaveBeenCalledTimes(1)
+    })
+
+    fireEvent.click(error.closest('[data-list-state="error"]')!.querySelector('button')!)
+    await waitFor(() => expect(screen.queryByText('Google の営業時間を読み込めませんでした')).toBeNull())
+    expect(google.profile).toHaveBeenCalledTimes(2)
+    expect(fixture.openingHours).toHaveBeenCalledTimes(1)
+    expect(fixture.mediaLinks).toHaveBeenCalledTimes(1)
+    expect(await screen.findByRole('button', { name: /Google にも臨時休業を入れる案を作る/ })).not.toBeNull()
+  })
+
+  it('Google ビジネス未接続（not_connected）はエラー再読み込みではなく未接続の案内を出す', async () => {
+    google.profile.mockRejectedValueOnce(new ApiError(409, 'Googleアカウントが接続されていません', 'not_connected'))
+    render(<InventoryPage />)
+    expect(await screen.findByText(/Google ビジネスとつないでいないため、営業時間を確かめられません。/)).not.toBeNull()
+    expect(screen.queryByText('Google の営業時間を読み込めませんでした')).toBeNull()
+    expect(screen.getByRole('link', { name: 'つなぐ' }).getAttribute('href')).toBe('/settings/sns')
+  })
+
+  it('アカウントを切り替えた直後は前の店の営業時間・予約サイト・Google の情報を残さない', async () => {
+    const view = render(<InventoryPage />)
+    await screen.findByRole('link', { name: 'ホットペッパーの管理画面を開く' })
+    await screen.findByRole('button', { name: /Google にも臨時休業を入れる案を作る/ })
+    expect(screen.getAllByText('定休').length).toBeGreaterThan(1)
+
+    const pendingHours = new Promise(() => {})
+    const pendingMedia = new Promise(() => {})
+    const pendingGoogle = new Promise(() => {})
+    fixture.openingHours.mockImplementationOnce(() => pendingHours)
+    fixture.mediaLinks.mockImplementationOnce(() => pendingMedia)
+    google.profile.mockImplementationOnce(() => pendingGoogle)
+
+    role.account = 'account-2'
+    view.rerender(<InventoryPage />)
+
+    await waitFor(() => {
+      expect(fixture.openingHours).toHaveBeenCalledWith('account-2', 'store-1')
+      expect(fixture.mediaLinks).toHaveBeenCalledWith('account-2', 'store-1')
+      expect(google.profile).toHaveBeenCalledWith('account-2')
+    })
+    const grid = screen.getByRole('grid')
+    expect(within(grid).queryAllByText('定休')).toHaveLength(0)
+    expect(screen.queryByRole('link', { name: 'ホットペッパーの管理画面を開く' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Google にも臨時休業を入れる案を作る/ })).toBeNull()
+    expect(screen.getByText('Google の営業時間を読み込んでいます。')).toBeTruthy()
+  })
+
+  it('前の店の古い応答があとから返ってきても、新しい店の営業時間・予約サイト・Google 表示を上書きしない', async () => {
+    let resolveOldHours!: (v: unknown) => void
+    let resolveOldMedia!: (v: unknown) => void
+    let resolveOldGoogle!: (v: unknown) => void
+
+    const tuesdayHolidayHours = Array.from({ length: 7 }, (_, weekday) => ({
+      weekday,
+      periods: weekday === 2 ? [] : [{ opensAt: '17:00', closesAt: '22:00' }],
+    }))
+
+    fixture.openingHours
+      .mockImplementationOnce(() => new Promise((r) => { resolveOldHours = r }))
+      .mockResolvedValueOnce({ data: { storeId: 'store-1', hours: tuesdayHolidayHours, version: 1 } })
+    fixture.mediaLinks
+      .mockImplementationOnce(() => new Promise((r) => { resolveOldMedia = r }))
+      .mockResolvedValueOnce({
+        data: [
+          { code: 'hotpepper', name: '一休レストラン', acceptsReservations: 1, pageUrl: null, loginUrl: 'https://new-store.example.jp/', closeOnBooking: 1, version: 1 },
+        ],
+      })
+    google.profile
+      .mockImplementationOnce(() => new Promise((r) => { resolveOldGoogle = r }))
+      .mockRejectedValueOnce(new ApiError(409, 'Googleアカウントが接続されていません', 'not_connected'))
+
+    const view = render(<InventoryPage />)
+    await waitFor(() => expect(fixture.openingHours).toHaveBeenCalledWith('account-1', 'store-1'))
+
+    role.account = 'account-2'
+    view.rerender(<InventoryPage />)
+
+    await screen.findByRole('link', { name: '一休レストランの管理画面を開く' })
+    await screen.findByText(/Google ビジネスとつないでいないため、営業時間を確かめられません。/)
+    const grid = screen.getByRole('grid')
+    expect(within(grid).getByRole('gridcell', { name: `${dayTitle(day(13))}・定休を閉じる` })).toBeTruthy()
+    expect(within(grid).queryByRole('gridcell', { name: `${dayTitle(day(12))}・定休を閉じる` })).toBeNull()
+
+    await act(async () => {
+      resolveOldHours({ data: { storeId: 'store-1', hours, version: 1 } })
+      resolveOldMedia({
+        data: [
+          { code: 'hotpepper', name: 'ホットペッパー', acceptsReservations: 1, pageUrl: null, loginUrl: 'https://cms.example.jp/', closeOnBooking: 1, version: 1 },
+        ],
+      })
+      resolveOldGoogle({ profile: { specialHours: [] } })
+    })
+
+    expect(screen.getByRole('link', { name: '一休レストランの管理画面を開く' })).toBeTruthy()
+    expect(screen.queryByRole('link', { name: 'ホットペッパーの管理画面を開く' })).toBeNull()
+    expect(screen.getByText(/Google ビジネスとつないでいないため、営業時間を確かめられません。/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Google にも臨時休業を入れる案を作る/ })).toBeNull()
+    expect(within(grid).getByRole('gridcell', { name: `${dayTitle(day(13))}・定休を閉じる` })).toBeTruthy()
+    expect(within(grid).queryByRole('gridcell', { name: `${dayTitle(day(12))}・定休を閉じる` })).toBeNull()
+  })
+
+  it('Google の情報が読み込み中・失敗のあいだは連携選択肢を入力不足の形（押せない＋理由）にし、保存しても案を作らない', async () => {
+    google.profile.mockImplementationOnce(() => new Promise(() => {}))
+    render(<InventoryPage />)
+    fireEvent.click(await screen.findByRole('button', { name: /臨時休業・貸切を足す/ }))
+    const dialog = await waitFor(() => document.querySelector('[data-design-node="nVvXy"]') as HTMLElement)
+    await within(dialog).findByText(/予約が 2 件あります/)
+    const checkbox = within(dialog).getByRole('checkbox', { name: 'Google の営業時間にも臨時休業を入れる案を作る' }) as HTMLInputElement
+    expect(checkbox.disabled).toBe(true)
+    expect(checkbox.checked).toBe(false)
+    expect(checkbox.closest('[data-incomplete="true"]')).not.toBeNull()
+    expect(within(dialog).getByText('Google の営業時間を読み込んでいます。読み込みが終わるまで選べません。')).toBeTruthy()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'この日を閉じる' }))
+    await waitFor(() => expect(fixture.createClosure).toHaveBeenCalledTimes(1))
+    expect(google.proposeClosureHours).not.toHaveBeenCalled()
+
+    cleanup()
+    google.profile.mockRejectedValueOnce(new ApiError(500, '一時エラー'))
+    render(<InventoryPage />)
+    await screen.findByText('Google の営業時間を読み込めませんでした')
+    fireEvent.click(screen.getByRole('button', { name: /臨時休業・貸切を足す/ }))
+    const errDialog = await waitFor(() => document.querySelector('[data-design-node="nVvXy"]') as HTMLElement)
+    await within(errDialog).findByText(/予約が 2 件あります/)
+    const errCheckbox = within(errDialog).getByRole('checkbox', { name: 'Google の営業時間にも臨時休業を入れる案を作る' }) as HTMLInputElement
+    expect(errCheckbox.disabled).toBe(true)
+    expect(errCheckbox.checked).toBe(false)
+    expect(errCheckbox.closest('[data-incomplete="true"]')).not.toBeNull()
+    expect(within(errDialog).getByText('Google の営業時間を読み込めなかったため、いまは選べません。')).toBeTruthy()
+    fireEvent.click(within(errDialog).getByRole('button', { name: 'この日を閉じる' }))
+    await waitFor(() => expect(fixture.createClosure).toHaveBeenCalledTimes(2))
+    expect(google.proposeClosureHours).not.toHaveBeenCalled()
+  })
+
+  it('保存の窓で予約サイトの読み込み中・失敗・本当に無い（0件）を分けて出す', async () => {
+    // 読み込み中
+    fixture.mediaLinks.mockImplementationOnce(() => new Promise(() => {}))
+    render(<InventoryPage />)
+    fireEvent.click(await screen.findByRole('button', { name: /臨時休業・貸切を足す/ }))
+    const loadingDialog = await waitFor(() => document.querySelector('[data-design-node="nVvXy"]') as HTMLElement)
+    expect(within(loadingDialog).getByText('予約サイトを読み込んでいます。')).toBeTruthy()
+    expect(within(loadingDialog).queryByText(/閉じる知らせを出す予約サイトはありません/)).toBeNull()
+
+    // 失敗
+    cleanup()
+    fixture.mediaLinks.mockRejectedValueOnce(new Error('media failed'))
+    render(<InventoryPage />)
+    await screen.findByText('予約サイトを読み込めませんでした')
+    fireEvent.click(screen.getByRole('button', { name: /臨時休業・貸切を足す/ }))
+    const errorDialog = await waitFor(() => document.querySelector('[data-design-node="nVvXy"]') as HTMLElement)
+    expect(within(errorDialog).getByText('予約サイトを読み込めませんでした。閉じて再読み込みしてから確かめてください。')).toBeTruthy()
+    expect(within(errorDialog).queryByText(/閉じる知らせを出す予約サイトはありません/)).toBeNull()
+
+    // 本当に無い（0件）
+    cleanup()
+    fixture.mediaLinks.mockResolvedValueOnce({ data: [] })
+    render(<InventoryPage />)
+    await waitFor(() => expect(fixture.mediaLinks).toHaveBeenCalledTimes(3))
+    fireEvent.click(await screen.findByRole('button', { name: /臨時休業・貸切を足す/ }))
+    const emptyDialog = await waitFor(() => document.querySelector('[data-design-node="nVvXy"]') as HTMLElement)
+    expect(within(emptyDialog).getByText('閉じる知らせを出す予約サイトはありません（予約経路の連携で選べます）。')).toBeTruthy()
+  })
+
+  it('予約サイトの読み込み中・失敗のあいだは保存を押せない形（理由付き）にして送信せず、0件と確定したときだけ notifyMedia: false で保存する', async () => {
+    // 読み込み中（preview が完了していても予約サイト未確定なので保存できない）
+    fixture.mediaLinks.mockImplementationOnce(() => new Promise(() => {}))
+    render(<InventoryPage />)
+    fireEvent.click(await screen.findByRole('button', { name: /臨時休業・貸切を足す/ }))
+    const loadingDialog = await waitFor(() => document.querySelector('[data-design-node="nVvXy"]') as HTMLElement)
+    await within(loadingDialog).findByText(/予約が 2 件あります/)
+    const loadingSubmit = within(loadingDialog).getByRole('button', { name: 'この日を閉じる' }) as HTMLButtonElement
+    expect(loadingSubmit.disabled).toBe(true)
+    expect(within(loadingDialog).getByText('予約サイトを読み込んでいます。読み込みが終わるまで保存できません。')).toBeTruthy()
+    fireEvent.click(loadingSubmit)
+    expect(fixture.createClosure).not.toHaveBeenCalled()
+
+    // 失敗（追加・変更のどちらも予約サイト未確定のまま保存できない）
+    cleanup()
+    fixture.mediaLinks.mockRejectedValueOnce(new Error('media failed'))
+    render(<InventoryPage />)
+    await screen.findByText('予約サイトを読み込めませんでした')
+    fireEvent.click(screen.getByRole('button', { name: /臨時休業・貸切を足す/ }))
+    const errorDialog = await waitFor(() => document.querySelector('[data-design-node="nVvXy"]') as HTMLElement)
+    await within(errorDialog).findByText(/予約が 2 件あります/)
+    const errorSubmit = within(errorDialog).getByRole('button', { name: 'この日を閉じる' }) as HTMLButtonElement
+    expect(errorSubmit.disabled).toBe(true)
+    expect(within(errorDialog).getByText('予約サイトを読み込めなかったため、いまは保存できません。閉じて再読み込みしてからお試しください。')).toBeTruthy()
+    fireEvent.click(errorSubmit)
+    expect(fixture.createClosure).not.toHaveBeenCalled()
+    fireEvent.click(within(errorDialog).getByRole('button', { name: 'キャンセル' }))
+
+    const card = document.querySelector('[data-closure-card="cl-1"]') as HTMLElement
+    fireEvent.click(within(card).getByRole('button', { name: /の操作$/ }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: '変更する' }))
+    const editDialog = await waitFor(() => document.querySelector('[data-design-node="nVvXy"]') as HTMLElement)
+    await within(editDialog).findByText(/予約が 2 件あります/)
+    const editSubmit = within(editDialog).getByRole('button', { name: '変更を保存' }) as HTMLButtonElement
+    expect(editSubmit.disabled).toBe(true)
+    expect(within(editDialog).getByText('予約サイトを読み込めなかったため、いまは保存できません。閉じて再読み込みしてからお試しください。')).toBeTruthy()
+    fireEvent.click(editSubmit)
+    expect(fixture.updateClosure).not.toHaveBeenCalled()
+
+    // 本当に無い（0件と確定）ときは保存でき、notifyMedia: false を送る
+    cleanup()
+    fixture.mediaLinks.mockResolvedValueOnce({ data: [] })
+    render(<InventoryPage />)
+    await waitFor(() => expect(fixture.mediaLinks).toHaveBeenCalledTimes(3))
+    fireEvent.click(await screen.findByRole('button', { name: /臨時休業・貸切を足す/ }))
+    const emptyDialog = await waitFor(() => document.querySelector('[data-design-node="nVvXy"]') as HTMLElement)
+    await within(emptyDialog).findByText(/予約が 2 件あります/)
+    const emptySubmit = within(emptyDialog).getByRole('button', { name: 'この日を閉じる' }) as HTMLButtonElement
+    expect(emptySubmit.disabled).toBe(false)
+    fireEvent.click(emptySubmit)
+    await waitFor(() => expect(fixture.createClosure).toHaveBeenCalledWith('account-1', expect.objectContaining({ notifyMedia: false })))
+  })
 })

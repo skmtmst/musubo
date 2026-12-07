@@ -103,7 +103,7 @@ export function sendTotals(list: HqBroadcastPreflight[]): { sendStores: number; 
 }
 
 /**
- * 表に1行ずつ出す店と、「ほか N店」にまとめる店。外す店（問題のある店・外した店）は必ず1行ずつ出し、
+ * 表に1行ずつ出す店と、「ほか N店」にまとめる店。除外対象（問題のある店・手動除外店）は必ず1行ずつ出し、
  * 送る店は合わせて limit 行になるまで出す。並びは口の順のまま。まとめる店が1店だけなら、まとめずに出す。
  */
 export function splitPreflightRows(list: HqBroadcastPreflight[], limit: number): { shown: HqBroadcastPreflight[]; rest: HqBroadcastPreflight[] } {
@@ -127,8 +127,10 @@ export function resultBadge(t: ResultTarget): { label: string; tone: StatusBadge
     const why = excludedReason(t)
     return { label: why ? `外した（${why}）` : '外した', tone: 'neutral' }
   }
+  if (!['cancelled', 'draft', 'prepared', 'scheduled', 'sending', 'sent', 'needs_confirmation', 'failed', 'partial_failed'].includes(t.status)) return { label: '状態を確認できません', tone: 'neutral' }
   if (t.status === 'cancelled') return { label: '取り消した', tone: 'neutral' }
-  if (t.stopped && t.status !== 'sent') return { label: '止めた', tone: 'neutral' }
+  if (t.stopped && t.status !== 'sent' && t.status !== 'needs_confirmation') return { label: '止めた', tone: 'neutral' }
+  if (t.status === 'needs_confirmation' || (t.status === 'sent' && unknownCount(t) > 0)) return { label: '確認が必要', tone: 'warning' }
   /* 送り終えた店は「送れた」。届かなかった人の数は失敗の列に太字で出す（絵 xOXuY）。 */
   if (t.status === 'sent') return { label: '送れた', tone: 'success' }
   if (t.status === 'failed' || t.status === 'partial_failed') return { label: '失敗', tone: 'danger' }
@@ -138,7 +140,7 @@ export function resultBadge(t: ResultTarget): { label: string; tone: StatusBadge
   return { label: '下書き', tone: 'neutral' }
 }
 
-/** 外した理由（短く）。口の blockedReasons から。 */
+/** 除外理由の短い表現（API の blockedReasons から組み立てる）。 */
 export function excludedReason(t: Pick<HqBroadcastPreflight, 'blockedReasons' | 'paused'>): string {
   const reasons = t.blockedReasons
   if (reasons.length === 0) return ''
@@ -151,14 +153,20 @@ export function excludedReason(t: Pick<HqBroadcastPreflight, 'blockedReasons' | 
   return ''
 }
 
-export function failedCount(t: Pick<ResultTarget, 'totalCount' | 'successCount'>): number {
-  return Math.max(0, (t.totalCount ?? 0) - (t.successCount ?? 0))
+/** 届いたか確かめられなかった人数（送達不明）。失敗と混ぜない。 */
+export function unknownCount(t: Pick<ResultTarget, 'unknownCount' | 'failureReasons'>): number {
+  if (typeof t.unknownCount === 'number' && Number.isFinite(t.unknownCount)) return Math.max(0, t.unknownCount)
+  return (t.failureReasons ?? []).filter((f) => f.code === 'delivery_unknown').reduce((sum, f) => sum + (f.count ?? 0), 0)
+}
+
+export function failedCount(t: Pick<ResultTarget, 'totalCount' | 'successCount' | 'unknownCount' | 'failureReasons'>): number {
+  return Math.max(0, (t.totalCount ?? 0) - (t.successCount ?? 0) - unknownCount(t))
 }
 
 /** やり直せる店：一時的な失敗が残っている、または止める前に送れなかった店。 */
 export function canRetry(run: Pick<HqBroadcastRun, 'status'>, t: ResultTarget): boolean {
   if (run.status === 'cancelled' || t.excluded) return false
-  return (t.retryableCount > 0 && (t.status === 'sent' || (t.status === 'sending' && t.stopped))) || (t.status === 'failed' && !!t.broadcastId)
+  return (t.retryableCount > 0 && (t.status === 'sent' || t.status === 'needs_confirmation' || (t.status === 'sending' && t.stopped))) || (t.status === 'failed' && !!t.broadcastId)
 }
 
 /** 一括配信の全体の札（一覧・詳細の頭）。 */
@@ -166,12 +174,16 @@ export function runBadge(run: Pick<HqBroadcastRun, 'status' | 'targets'>): { lab
   if (run.status === 'prepared') return { label: '下書き', tone: 'neutral' }
   if (run.status === 'cancelled') return { label: '取り消した', tone: 'neutral' }
   if (run.status === 'stopped') return { label: '止めた', tone: 'warning' }
+  if (run.status !== 'scheduled') return { label: '状態を確認できません', tone: 'neutral' }
   const live = run.targets.filter((t) => !t.excluded)
+  if (live.some((t) => !['draft', 'prepared', 'scheduled', 'sending', 'sent', 'needs_confirmation', 'failed', 'partial_failed', 'cancelled'].includes(t.status))) return { label: '状態を確認できません', tone: 'neutral' }
+  if (live.some((t) => t.status === 'sending')) return { label: '送っています', tone: 'info' }
+  if (live.some((t) => t.status === 'scheduled')) return { label: '予約中', tone: 'info' }
+  if (live.some((t) => t.status === 'needs_confirmation' || (t.status === 'sent' && unknownCount(t) > 0))) return { label: '確認が必要', tone: 'warning' }
   if (live.length > 0 && live.every((t) => t.status === 'sent')) {
     return live.some((t) => failedCount(t) > 0) ? { label: '一部失敗', tone: 'warning' } : { label: '送信済み', tone: 'success' }
   }
   if (live.some((t) => t.status === 'failed')) return { label: '失敗あり', tone: 'danger' }
-  if (live.some((t) => t.status === 'sending')) return { label: '送っています', tone: 'info' }
   return { label: '予約中', tone: 'info' }
 }
 
@@ -211,7 +223,7 @@ export function failureLines(run: Pick<HqBroadcastRun, 'targets'>): Array<{ acco
 export type HqKind = 'text' | 'image' | 'video' | 'audio' | 'sticker' | 'carousel' | 'rich' | 'location' | 'question' | 'intro' | 'coupon' | 'research' | 'flex'
 export const ASSET_KIND = { coupon: 'coupon', rich: 'rich_message' } as const
 
-/** 送った人数（外したアカウントを除く）。 */
+/** 送信対象人数（除外アカウントを除く）。 */
 export function runPeople(run: HqBroadcastRun): number {
   return run.targets.reduce((sum, t) => sum + (t.excluded ? 0 : t.totalCount || 0), 0)
 }

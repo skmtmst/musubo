@@ -180,15 +180,10 @@ dashboard.get('/api/dashboard/overview', async (c) => {
     }
 
     const statsScope = { allowedAccountIds: [accountId], includeUnassigned: false };
-    /*
-     * 受信箱の数だけは、受信箱の一覧と同じ範囲で数える。MAIL は LINE
-     * アカウントを持たないため、未割り当てが見える担当者の範囲では MAIL も
-     * 合わせる（受信箱の「すべて」と同じ条件）。見えない範囲では LINE だけ。
-     */
-    const visibleScope = await getVisibleLineAccountScope(c.env.DB, c.get('staff'));
+    // 店舗別の概要に所属が分からない共有メールを混ぜない。
     const inboxScope = {
       allowedAccountIds: [accountId],
-      includeUnassigned: visibleScope.canSeeUnassigned,
+      includeUnassigned: false,
     };
     const quotaToken = selectedAccount.channel_access_token;
     /*

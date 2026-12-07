@@ -37,9 +37,13 @@ it('統括の情報は変更前も保存の場所と押せない理由が分か�
   await loaded()
   const save = screen.getByRole('button', { name: '保存する' }) as HTMLButtonElement
   expect(save.disabled).toBe(true)
-  expect(screen.getAllByText('変更していません').length).toBeGreaterThan(0)
+  expect(save.getAttribute('aria-description')).toBe('変更していません')
+  expect(save.title).toBe('変更していません')
+  expect(screen.queryByText('変更していません')).toBeNull()
   fireEvent.change(field('会社名（正式）'), { target: { value: '新しい会社名' } })
   await waitFor(() => expect(save.disabled).toBe(false))
+  expect(save.getAttribute('aria-description')).toBeNull()
+  expect(save.title).toBe('')
 })
 
 describe('会社と連絡先の画面の動き',()=>{

@@ -5,6 +5,7 @@ import { api, type BroadcastAssetKind, type BroadcastMessageAsset } from '@/lib/
 import { useAccount } from '@/contexts/account-context'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
 import Button from '@/components/shared/button'
+import Notice from '@/components/shared/notice'
 import { Field } from '@/components/shared/form-controls'
 import { TextField } from '@/components/shared/text-field'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
@@ -55,6 +56,7 @@ function formatAssetBytes(bytes: number): string {
 export interface BroadcastAssetListLayout {
   items: BroadcastMessageAsset[]
   loadState: 'loading' | 'ready' | 'error'
+  loadErrorCause?: unknown
   reload: () => Promise<void>
   onEdit: (item: BroadcastMessageAsset) => void
   onDelete: (item: BroadcastMessageAsset) => void
@@ -80,9 +82,11 @@ export default function BroadcastAssetManager({ kind, onChanged, renderLayout, o
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
   const deleteLock = useRef(false)
   const loadGeneration = useRef(0)
+  const loadInFlight = useRef(false)
   const editorGeneration = useRef(0)
   const uploadGeneration = useRef(new Map<string, number>())
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [loadErrorCause, setLoadErrorCause] = useState<unknown>(null)
   const [items, setItems] = useState<BroadcastMessageAsset[]>([])
   const router = useRouter()
   const [editing, setEditing] = useState<BroadcastMessageAsset | null>(null)
@@ -120,6 +124,18 @@ export default function BroadcastAssetManager({ kind, onChanged, renderLayout, o
   const renderedDeleteTicket = deleteTicket.current
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState('')
+  /* クーポンを消す前に、受け取り済みの人数を出す（Pen クーポン独立_v01 1C-4）。数が取れないときは人数を言わない。 */
+  const [couponReceived, setCouponReceived] = useState<number | null>(null)
+  const deleteCouponId = kind === 'coupon' ? deleteTarget?.item.id ?? null : null
+  useEffect(() => {
+    setCouponReceived(null)
+    if (!deleteCouponId) return
+    let current = true
+    Promise.resolve().then(() => api.coupons.stats([deleteCouponId])).then(result => {
+      if (current && result.success) setCouponReceived(result.data[deleteCouponId]?.receivedCount ?? null)
+    }).catch(() => undefined)
+    return () => { current = false }
+  }, [deleteCouponId])
   const accountSwitched = deleteTarget !== null && (deleteTarget.accountId !== selectedAccountId || deleteTarget.generation !== scopeGeneration.current)
 
   const closeDelete = () => {
@@ -157,11 +173,14 @@ export default function BroadcastAssetManager({ kind, onChanged, renderLayout, o
     }
   }
 
-  const load = useCallback(async () => {
+  const load = useCallback(async ({ userInitiated = false } = {}) => {
+    if (userInitiated && loadInFlight.current) return
     const generation = ++loadGeneration.current
     const key = scopeKey
+    loadInFlight.current = true
     setItems([])
     setLoadState('loading')
+    setLoadErrorCause(null)
     try {
       const res = await api.broadcastMessageAssets.list({ accountId: selectedAccountId || undefined, kind })
       if (scopeRef.current !== key || loadGeneration.current !== generation) return
@@ -171,10 +190,15 @@ export default function BroadcastAssetManager({ kind, onChanged, renderLayout, o
     } catch (saveFailure) {
       const fieldFailure = saveErrors.capture(saveFailure)
 
-      if (scopeRef.current === key && loadGeneration.current === generation) { if (!fieldFailure) setLoadState('error') }
+      if (scopeRef.current === key && loadGeneration.current === generation) {
+        setLoadErrorCause(saveFailure)
+        if (!fieldFailure) setLoadState('error')
+      }
+    } finally {
+      if (scopeRef.current === key && loadGeneration.current === generation) loadInFlight.current = false
     }
   }, [kind, selectedAccountId, scopeKey, saveErrors])
-  useEffect(() => { void load(); return () => { loadGeneration.current++ } }, [load])
+  useEffect(() => { loadInFlight.current = false; void load(); return () => { loadGeneration.current++; loadInFlight.current = false } }, [load])
 
   const reset = useCallback(() => {
     const blankCards = [newCard()]
@@ -190,7 +214,7 @@ export default function BroadcastAssetManager({ kind, onChanged, renderLayout, o
    */
   useEffect(() => { reset() }, [reset, kind, selectedAccountId])
   const startEdit = (item: BroadcastMessageAsset) => guard.guarded(() => {
-    if (kind === 'coupon') { router.push(`/templates/edit?kind=coupon&id=${encodeURIComponent(item.id)}`); return }
+    if (kind === 'coupon') { router.push(`/coupons/edit?id=${encodeURIComponent(item.id)}`); return }
     const nextImageUrl = String(item.payload.imageUrl ?? '')
     const nextDescription = String(item.payload.description ?? '')
     const nextActionUrl = String(item.payload.actionUrl ?? '')
@@ -282,7 +306,9 @@ export default function BroadcastAssetManager({ kind, onChanged, renderLayout, o
   const deleteDialog = (    <ConfirmDialog
       open={deleteTarget !== null}
       title={deleteTarget ? `「${deleteTarget.item.name}」を削除しますか？` : ''}
-      description={`この${meta.singular}テンプレートを一覧から削除します。この操作は取り消せません。`}
+      description={kind === 'coupon'
+        ? `${couponReceived && couponReceived > 0 ? `受け取り済みの ${couponReceived.toLocaleString('ja-JP')} 人は` : '受け取り済みの人は'}、このクーポンを使えなくなります。お客さまのクーポン一覧からも消えます。`
+        : `この${meta.singular}テンプレートを一覧から削除します。この操作は取り消せません。`}
       confirmLabel="削除する"
       destructive
       busy={deleting}
@@ -297,7 +323,7 @@ export default function BroadcastAssetManager({ kind, onChanged, renderLayout, o
       onCancel={closeDelete}
     >
       {deleteTarget ? <OperationTargetSummary accounts={[{ id: deleteTarget.item.lineAccountId ?? '' }]} /> : null}
-      <ul className="text-ink-secondary space-y-1.5 text-xs leading-5">
+      {kind === 'coupon' ? <p className="text-ink-secondary text-xs leading-5">使用の履歴と数の記録は残ります。削除は元に戻せません。</p> : <ul className="text-ink-secondary space-y-1.5 text-xs leading-5">
         <li>・止まること: 一斉配信の作成画面から、この{meta.singular}を引用できなくなります。</li>
         {/* 作成画面は選んだ時点で中身を写している（broadcast-form の
             contentTemplateToBubble）。あとから参照し直していないので、
@@ -306,18 +332,18 @@ export default function BroadcastAssetManager({ kind, onChanged, renderLayout, o
         {/* 削除するのは broadcast_message_assets の行だけ。R2 の画像は消えない。 */}
         <li>・残ること: アップロードした画像そのものは残ります。この操作では消えません。</li>
         <li>・戻せません: 同じ{meta.singular}が必要になったときは、作り直してください。</li>
-      </ul>
+      </ul>}
     </ConfirmDialog>)
   const leaveDialog = <UnsavedLeaveDialog subject="素材への変更" open={guard.leaveTarget !== null} busy={saving} onConfirm={guard.confirmLeave} onCancel={guard.cancelLeave} />
   if (renderLayout) return <SaveErrorScope errors={saveErrors}>{renderLayout({
-    items, loadState, reload: load, onEdit: startEdit,
+    items, loadState, loadErrorCause, reload: () => load({ userInitiated: true }), onEdit: startEdit,
     onDelete: item => { if (renderedGeneration !== scopeGeneration.current) return; deleteTicket.current = {}; setDeleteError(''); setDeleteTarget({ item, accountId: selectedAccountId, generation: renderedGeneration }) },
     editor, deleteDialog,
   })}{leaveDialog}</SaveErrorScope>
   return <SaveErrorScope errors={saveErrors}><div className="space-y-5">
     <div className="flex flex-wrap items-center justify-between gap-3" data-design-node="FuBeQ"><div className="flex flex-wrap gap-2"><Button onClick={() => guard.guarded(() => { reset(); setShowForm(true) })} variant="primary">{meta.singular}を作る</Button></div><Button href="/broadcasts/new?templatePicker=1">一斉配信で使う</Button></div>
     {editor}
-    <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{items.map((item) => <article key={item.id} className="rounded-card border border-hairline bg-canvas p-5 shadow-card-surface"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><span className="rounded-pill bg-accent-soft px-2 py-1 text-micro font-bold text-success">{meta.title}</span><h3 className="mt-3 truncate font-bold text-ink">{item.name}</h3><p className="mt-1 text-xs text-ink-faint">更新 {formatDateTime(item.updatedAt)}</p></div></div><div className="mt-4 flex flex-wrap gap-2"><a href={`/broadcasts/new?contentTemplateId=${encodeURIComponent(item.id)}`} className="rounded-control border border-accent-border px-3 py-2 text-sm font-bold text-success">一斉配信で使う</a><button onClick={() => startEdit(item)} className="min-w-24 flex-1 rounded-control border px-3 py-2 text-sm font-bold">編集</button><button onClick={() => { if (renderedGeneration !== scopeGeneration.current) return; deleteTicket.current = {}; setDeleteError(''); setDeleteTarget({ item, accountId: selectedAccountId, generation: renderedGeneration }) }} className="rounded-control border border-status-danger-border px-3 py-2 text-sm font-bold text-status-danger">削除する</button></div></article>)}{loadState === 'loading' && <p role="status">テンプレートを読み込んでいます…</p>}{loadState === 'error' && <div role="alert">テンプレートを読み込めませんでした。<Button onClick={() => load()}>再読み込み</Button></div>}{loadState === 'ready' && items.length === 0 && <div className="col-span-full rounded-card border border-dashed bg-canvas p-12 text-center text-sm text-ink-faint">まだ{meta.singular}テンプレートがありません。「{meta.singular}を作る」から追加してください。</div>}</div>
+    <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{items.map((item) => <article key={item.id} className="rounded-card border border-hairline bg-canvas p-5 shadow-card-surface"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><span className="rounded-pill bg-accent-soft px-2 py-1 text-micro font-bold text-success">{meta.title}</span><h3 className="mt-3 truncate font-bold text-ink">{item.name}</h3><p className="mt-1 text-xs text-ink-faint">更新 {formatDateTime(item.updatedAt)}</p></div></div><div className="mt-4 flex flex-wrap gap-2"><a href={`/broadcasts/new?contentTemplateId=${encodeURIComponent(item.id)}`} className="rounded-control border border-accent-border px-3 py-2 text-sm font-bold text-success">一斉配信で使う</a><button onClick={() => startEdit(item)} className="min-w-24 flex-1 rounded-control border px-3 py-2 text-sm font-bold">編集</button><button onClick={() => { if (renderedGeneration !== scopeGeneration.current) return; deleteTicket.current = {}; setDeleteError(''); setDeleteTarget({ item, accountId: selectedAccountId, generation: renderedGeneration }) }} className="rounded-control border border-status-danger-border px-3 py-2 text-sm font-bold text-status-danger">削除する</button></div></article>)}{loadState === 'loading' && <p className="text-body" role="status">テンプレートを読み込んでいます…</p>}{loadState === 'error' && <Notice tone="danger" action={<Button size="compact" onClick={() => load()}>再読み込み</Button>}>テンプレートを読み込めませんでした。</Notice>}{loadState === 'ready' && items.length === 0 && <div className="col-span-full rounded-card border border-dashed bg-canvas p-12 text-center text-sm text-ink-faint">まだ{meta.singular}テンプレートがありません。「{meta.singular}を作る」から追加してください。</div>}</div>
 
     {/*
       取り消せない操作なので `destructive` を付ける。消したテンプレートは

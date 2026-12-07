@@ -1,4 +1,6 @@
 'use client'
+
+import PermissionGatedButton from '@/components/shared/permission-gated-button'
 import SegmentedControl from '@/components/shared/segmented'
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import StatusBadge from '@/components/shared/status-badge'
@@ -56,12 +58,8 @@ import { emptyValue } from '@/components/shared/empty-value'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
 
 /*
- * ★V8 オートメーションの共通アクション（Pencil ）。
- *
- * 2026-10-06 オーナー決定で src/v8 に一から書いた。データの口・動きは今までの V8
- * （共通アクションの既存API）と同じ（一覧・検索・状態の絞り込み・複製・保管・CSV）。
- * 違いは見せ方だけ——型（ListPage）に、タブ・数の帯・左のフォルダの列（上に「共通アクションを作る」）・
- * 案内の帯・道具の段・表（列の並び）を渡す。行の右端は「中身を見る」と「…」。
+ * オートメーション「共通アクション」一覧画面。
+ * ListPage を使い、一覧・検索・状態絞り込み・複製・保管・CSV書き出しを提供する。
  */
 
 type Filter = 'all' | 'published' | 'draft' | 'old_version' | 'unused' | 'archived'
@@ -258,10 +256,7 @@ export default function CommonActionsV8() {
     ...folders.map((folder) => ({ kind: 'folder' as const, id: folder.id, label: folder.name, count: folder.itemCount ?? null, color: folder.color })),
     { kind: 'unfiled' as const, id: UNFILED, label: '未分類', count: unfiledCount },
   ]
-  /* 閲覧のみには押せない「共通アクションを作る」を置かない（場所だけ空ける）。 */
-  const createButton = canEdit
-    ? <Button variant="primary" href="/common-actions/new" className="v8-folder-create w-full"><Plus size={16} aria-hidden="true" />共通アクションを作る</Button>
-    : <span className={styles.createSpace} aria-hidden="true" />
+  const createButton = <PermissionGatedButton allowed={canEdit} variant="primary" href="/common-actions/new" className="v8-folder-create w-full"><Plus size={16} aria-hidden="true" />共通アクションを作る</PermissionGatedButton>
 
   /* ===== 道具の段 ===== */
   const filterChips = (
@@ -316,7 +311,7 @@ export default function CommonActionsV8() {
   } else if (items.length === 0) {
     listBody = query || filter !== 'all' || folderFilter
       ? <ListState kind="empty" title="条件に合う共通アクションはありません" description="検索や絞り込みを外すと、すべて出ます。" action={<Button variant="secondary" onClick={() => { setQuery(''); setFilter('all'); setFolderFilter('') }}>条件を外す</Button>} />
-      : <ListState kind="empty" title="まだ、共通アクションはありません" description="よく使う処理をまとめると、設定の重複を減らせます。" action={canEdit ? <Button variant="primary" href="/common-actions/new"><Plus size={16} aria-hidden="true" />共通アクションを作る</Button> : undefined} />
+      : <ListState kind="empty" title="まだ、共通アクションはありません" description="よく使う処理をまとめると、設定の重複を減らせます。" action={<PermissionGatedButton allowed={canEdit} variant="primary" href="/common-actions/new"><Plus size={16} aria-hidden="true" />共通アクションを作る</PermissionGatedButton>} />
   } else {
     listBody = (
       <>
@@ -428,7 +423,7 @@ export default function CommonActionsV8() {
           placeholder="例： 購入・予約"
         />
       </>}
-      folderNav={foldersError?undefined:{ rows: folderRows, activeId: folderFilter, onSelect: setFolderFilter, createAction: canEdit ? createButton : undefined }}
+      folderNav={foldersError?undefined:{ rows: folderRows, activeId: folderFilter, onSelect: setFolderFilter, createAction: createButton }}
       toolbar={toolbar}
       pagination={pager}
       overlays={<>

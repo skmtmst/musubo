@@ -11,7 +11,8 @@ export { formDistributedLine,formStatusLine } from './form-status-line'
 import type { ConsoleProps,DefinitionEditorProps } from './console-types'
 
 import { hqFormDefinitionToEditor,hqFormEditorToDefinition } from '@/components/forms/hq-form-definition-adapter'
-import { describeApiFailure, japaneseDetailOf } from '@/components/shared/api-error-message'
+import { japaneseDetailOf } from '@/components/shared/api-error-message'
+import { describeApiFailureForRole } from '@/components/shared/role-forbidden-message'
 import Button from '@/components/shared/button'
 import Card from '@/components/shared/card'
 import Checkbox from '@/components/shared/checkbox'
@@ -83,17 +84,14 @@ import { TextField as SharedTextField, TextArea as SharedTextArea } from '@/comp
 
 
 /*
- * ★V8-B 統括のテンプレート（一覧 ・メッセージのひな形を作る ・アカウントへ配る ）。
+ * 統括のテンプレート管理画面（一覧・ひな形作成・アカウントへ配布）。
  *
- * 2026-10-07 src/v8 に一から書いた。読み書き・権限・失敗時の扱いは今の画面
- * （app/hq/templates/template-console.tsx）と同じ：一覧・分類（フォルダ）・複製・削除、
- * 新規保存の依頼ID（応答不明は同じ依頼を固定して「前回の保存を再確認」）、配る前の確認
- * （preflight）と重複の配り方、配る（preflightId＝配布番号・応答不達は GET で復元・再POSTしない）、
- * URL の hash からの復元、失敗アカウントだけの再確認。動きの一覧は同じ場所の BEHAVIOR.md。
+ * 一覧・分類（フォルダ）・複製・削除、新規保存の依頼ID（応答不明時は同じ依頼を固定して再確認）、
+ * 配布前の事前確認（preflight）と重複の扱い、配布実行（応答不達時は GET で復元し再POSTしない）、
+ * URL の hash からの復元、失敗アカウントだけの再確認を扱う。
  *
- * メッセージ（type=template）の作る画面は絵どおりに書き直した（message-form.tsx）。
- * タグ・リッチメニュー・回答フォーム・シナリオのひな形の中身は、入口（app/hq/templates/page.tsx）
- * が今の編集部品を `DefinitionEditor` として渡す（src/v8 から @/app を読まないため）。
+ * メッセージ（type=template）の作成画面は message-form.tsx を使う。
+ * タグ・リッチメニュー・回答フォーム・シナリオのひな形編集は、入口が `DefinitionEditor` として渡す。
  */
 
 const PAGE_TITLES: Record<TemplateType, string> = { tag: 'タグ', template: 'テンプレート', rich_menu: 'リッチメニュー', form: '回答フォーム', scenario: 'シナリオ' }
@@ -103,7 +101,6 @@ const EDIT_TITLES: Record<TemplateType, string> = { tag: 'タグのひな形', t
 const MODE_LABELS: Record<DistributionMode, string> = { create: '新しく作る', overwrite: '上書き', alias: '別名で作る' }
 
 type Stage = 'saved' | 'list' | 'detail' | 'edit' | 'accounts' | 'duplicates' | 'result'
-const errorText = (error: unknown) => describeApiFailure(error, '読み込み', { scope: 'hq' })
 /* メッセージ系の復元タブ。タグ・回答フォームは固有の初期値を下で復元する。 */
 const DRAFT_RESTORE_KINDS = ['message', 'carousel', 'question', 'rich_message', 'rich_video', 'coupon', 'research'] as const
 
@@ -122,6 +119,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
   const saveErrors = useSaveFormErrors()
   const staffRole = useStaffRole()
   const canEdit = useTenantWideAccess()
+  const errorText = (error: unknown) => describeApiFailureForRole(error, '読み込み', staffRole, 'hq', { tenantWide: canEdit })
   const router = useRouter()
   const { setSelectedAccountId } = useAccount()
   const location = useListLocation()
@@ -163,6 +161,8 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
   const [overrideOpen, setOverrideOpen] = useState<string | null>(null)
   const duplicateAttempts = useRef(new Map<string, string>())
   const [templates, setTemplates] = useState<HqTemplate[]>([])
+  const [loadError, setLoadError] = useState<unknown>(null)
+  const [loadSeq, setLoadSeq] = useState(0)
   const [accounts, setAccounts] = useState<HqAccount[]>([])
   const [detail, setDetail] = useState<TemplateDetail | null>(null)
   const [name, setName] = useState('')
@@ -205,7 +205,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
   const [uploadBusy, setUploadBusy] = useState(false)
   const busy = requestBusy || uploadBusy
   const [ready, setReady] = useState(false)
-  /* R119: 参照先に選べる別種類の目録。null は未取得か取得失敗（0件とは区別する）。 */
+  /* 参照先に選べる別種類の目録。null は未取得か取得失敗（0件とは区別する）。 */
   const [catalog, setCatalog] = useState<HqTemplate[] | null>(null)
   const [catalogFailed, setCatalogFailed] = useState(false)
   const [error, setError] = useState('')
@@ -213,10 +213,10 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
   const [message, setMessage] = useState('')
   const [remove, setRemove] = useState<HqTemplate | null>(null)
   const [now, setNow] = useState(Date.now())
-  /** R561: 連続作成のたびに正規編集部品を掛け直す番号。 */
+  /** 連続作成のたびに正規編集部品を初期化し直すためのキー番号。 */
   const [formKey, setFormKey] = useState(0)
   const lock = useRef(false)
-  /** R568: この編集で送ったが、まだ保存内容に残っていない画像の保存先。 */
+  /** この編集セッションで送信したが、まだ保存内容に残っていない画像の保存先キー一覧。 */
   const sessionUploads = useRef<string[]>([])
   const createAttempt = useRef<CreationAttempt | null>(null)
   const creationScope = useRef<CreationScope | null>(null)
@@ -251,9 +251,8 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
   const pageTitle = (stage === 'list' || stage === 'saved') ? PAGE_TITLES[type] : stage === 'edit' ? editTitle : `アカウントへ配る：${detail?.template.name ?? ''}`
   /* 絵（・）：店の作る・編集の画面を使うときは、上の帯は「ホーム › テンプレート／回答フォーム」だけ。 */
   /*
-   * 一覧の段より先（詳細・作る・配る）は、上の帯のパンくずに一覧（テンプレートなど）を置き、押したら一覧の段へ戻す。
-   * 同じ URL のまま段だけ替えるので、リンクではなく段の切り替えで戻す（板の頭の「← テンプレートへ」は
-   * 2026-10-08 に無くした。#1625 の「同じ URL へのリンクでは戻れない」もこれで扱う）。
+   * 一覧の段より先（詳細・作成・配布）は、上の帯のパンくずに一覧を置き押したら一覧へ戻す。
+   * 同じ URL のまま内部ステージだけを切り替える画面のため、リンク遷移ではなく onSelect で戻す。
    */
   const toListRef = useRef<() => void>(() => {})
   usePageTitle((stage === 'list' || stage === 'saved') ? PAGE_TITLES[type] : stage === 'edit' ? editTitle : stage === 'detail' ? (detail?.template.name ?? PAGE_TITLES[type]) : pageTitle)
@@ -283,7 +282,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
   }, [])
   useEffect(() => {
     let current = true
-    setBusy(true)
+    setBusy(true); setLoadError(null); setError('')
     void Promise.all([hqTemplatesApi.list(type), hqTemplatesApi.accounts(), hqTemplatesApi.context()]).then(([rows, stores, scope]) => {
       if (!current) return
       const attempt = loadCreationAttempt(window.sessionStorage, scope, type)
@@ -293,16 +292,16 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
         if (type === 'template' && 'template' in attempt.input.definition) setKind(templateKind(attempt.input.definition))
         setName(attempt.input.name); setDescription(attempt.input.description ?? ''); setDefinition(attempt.input.definition); setFolderId(attempt.input.folderId ?? null); setStage('edit')
       }
-      setTemplates(rows); setAccounts(stores); setReady(true)
-    }).catch((e) => { if (current) setError(errorText(e)) }).finally(() => { if (current) setBusy(false) })
+      setLoadError(null); setError(''); setTemplates(rows); setAccounts(stores); setReady(true)
+    }).catch((e) => { if (current) setLoadError(e) }).finally(() => { if (current) setBusy(false) })
     void hqTemplatesApi.listStats(type).then((stats) => { if (current) setListStats(stats ?? null) }).catch(() => { if (current) setListStats(null) })
-    // R119: 目録だけの失敗で一覧や保存まで止めない。
+    // 目録だけの取得失敗で一覧や保存まで止めない。
     void hqTemplatesApi.list().then(
       (rows) => { if (current) { setCatalog(rows); setCatalogFailed(false) } },
       () => { if (current) { setCatalog(null); setCatalogFailed(true) } },
     )
     return () => { current = false }
-  }, [type])
+  }, [type, loadSeq])
   useEffect(() => {
     if (type !== 'template' || (stage !== 'list' && stage !== 'saved')) return
     let current = true
@@ -852,15 +851,16 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
   </> : null
 
   const draftFailureNotice = draftFailure ? <Notice tone="danger" message="一時保存できなかった入力があります。この画面の内容を確認し、再読み込み前に控えるか下書きを保存してください。" /> : null
+  const listLoadNotice = stage !== 'list' && !ready && !busy && loadError ? errorText(loadError) : ''
   const notices = <>
     {!canEdit && stage === 'list' ? <div className={styles.readonlyBand}><ReadOnlyNotice role="note">閲覧のみで見ています。変える操作は統括の管理者に頼んでください。</ReadOnlyNotice></div> : null}
     {draftFailureNotice}
     {conflictNotice}
-    {error && !conflictNotice && stage !== 'saved' ? <Notice tone="danger" message={error} /> : null}
+    {(error || listLoadNotice) && !conflictNotice && stage !== 'saved' ? <Notice tone="danger" message={error || listLoadNotice} /> : null}
     {message ? <Notice tone="success" message={message} onClose={() => setMessage('')} /> : null}
   </>
 
-  /* ───── 一覧（店の同じ機能の一覧と同じ形・ /  /  / 。2026-10-08 オーナー） ───── */
+  /* ───── 一覧（店の同じ機能の一覧と同じ構成） ───── */
   if (stage === 'list' || stage === 'saved') {
     const listRows = type === 'template' ? kindRows ?? templates.filter((row) => (row.kind ?? 'message') === kind) : templates
     const duplicateRow = (row: HqTemplate) => void perform(async () => {
@@ -879,6 +879,8 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
         rows={listRows}
         ready={ready}
         busy={busy}
+        loadError={loadError}
+        onRetry={() => { if (!busy) setLoadSeq((n) => n + 1) }}
         canEdit={canEdit}
         accountTotal={accounts.length}
         stats={listStats}
@@ -1083,7 +1085,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
           if (alive.current) setUploadBusy(false)
         }
       },
-      /* ：画像は統括の置き場へ送り5サイズを作る（API-17）。保存されなかった画像は一覧へ戻るときに片付ける（R568）。 */
+      /* 画像は統括の置き場へ送り5サイズを生成する。未保存の画像は一覧へ戻るときに片付ける。 */
       uploadRichImage: async (file) => {
         setUploadBusy(true)
         try {
@@ -1431,7 +1433,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
                     <td>
                       {on ? <span className={styles.cellLine}>
                         <span className={styles.cell}>{type === 'tag' ? <TagPill name={name} color={tagColor} size="sm" /> : `${summary}（${textOverrides[account.id] !== undefined || store?.textOverride !== undefined ? '個別の本文' : '一括と同じ'}）`}</span>
-                        {textMessage && stage === 'accounts' ? <Button size="compact" variant="text" disabled={busy} onClick={() => setOverrideOpen(overrideOpen === account.id ? null : account.id)}>本文を変える</Button> : null}
+                        {textMessage && stage === 'accounts' ? <Button size="compact" variant="text" disabled={busy} onClick={() => setOverrideOpen(overrideOpen === account.id ? null : account.id)}>本文を変更する</Button> : null}
                       </span> : <span className={`${styles.cell} ${styles.cellEmpty}`}>—</span>}
                     </td>
                     <td><span className={on ? styles.cell : `${styles.cell} ${styles.cellEmpty}`}>{on ? storeVersion(account.id) : '—'}</span></td>

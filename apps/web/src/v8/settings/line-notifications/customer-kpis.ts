@@ -25,7 +25,7 @@ export function customerNotificationKpis(input: {
   failed: number | null
   quota: LineNotificationQuota | null
   /**
-   * R611: 一覧の取得に失敗したときは、上部の件数・送信枠も「取得中」の
+   * 一覧の取得に失敗したときは、上部の件数・送信枠も「取得中」の
    * ままにしない。値は null（「—」表示）のまま、注記だけ失敗の言葉へ変える。
    */
   loadFailed?: boolean
@@ -36,19 +36,22 @@ export function customerNotificationKpis(input: {
     ? input.quota.reason
     : input.quota === null ? (failed ? '取得失敗' : '送信枠を取得中') : 'LINEの今月分'
   const unlimited = input.quota?.state === 'unlimited'
+  const validQuota = input.quota?.state === 'available'
+    && Number.isSafeInteger(input.quota.used) && input.quota.used >= 0
+    && Number.isSafeInteger(input.quota.total) && input.quota.total >= 0
 
   return [
     { label: '今日 送った', value: value(input.sentToday), unit: '通', note: input.sentBreakdown || (failed ? '取得失敗' : '種類別の件数は未取得'), href: null },
-    { label: 'この30日', value: value(input.sentLast30d), unit: '通', note: failed ? '取得失敗' : '', href: null },
+    { label: '過去30日', value: value(input.sentLast30d), unit: '通', note: failed ? '取得失敗' : '', href: null },
     unlimited
       ? { label: '今月の送信枠', value: '上限なし', unit: null, note: 'LINEの今月分', href: null }
       : input.quota?.state === 'available'
         ? {
           label: '今月の送信枠',
-          value: input.ready ? input.quota.used : null,
-          valueText: input.ready ? `${polishFormatNumber(input.quota.used)} / ${polishFormatNumber(input.quota.total)}` : undefined,
+          value: input.ready && validQuota ? input.quota.used : null,
+          valueText: input.ready && validQuota ? `${polishFormatNumber(input.quota.used)} / ${polishFormatNumber(input.quota.total)}` : undefined,
           unit: '通',
-          note: quotaUnavailable,
+          note: validQuota ? quotaUnavailable : '送信枠を確認できません',
           href: null,
         }
         : { label: '今月の送信枠', value: null, unit: '通', note: quotaUnavailable, href: null },

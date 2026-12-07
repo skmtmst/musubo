@@ -3,6 +3,8 @@
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import { japaneseDetailOf } from '@/components/shared/api-error-message'
+import { forbiddenMessageForRole } from '@/components/shared/role-forbidden-message'
+import { useStaffRole } from '@/lib/staff-role'
 import { FolderCreateError } from '@/components/shared/folder-select'
 import { FileText, Plus } from 'lucide-react'
 import BroadcastAssetManager, { type BroadcastAssetListLayout } from '@/components/broadcasts/broadcast-asset-manager'
@@ -29,14 +31,23 @@ import { api, type BroadcastAssetKind, type BroadcastMessageAsset } from '@/lib/
 import { formatDateTime } from '@/lib/format'
 import { KIND_CARDS } from './list-model'
 
+export type AssetTableProps = {
+  items: BroadcastMessageAsset[]; label: string; canMutate: boolean; lockedReason?: string
+  onEdit: BroadcastAssetListLayout['onEdit']; onDelete: BroadcastAssetListLayout['onDelete']
+  reload: BroadcastAssetListLayout['reload']
+}
 type Props = {
   kind: BroadcastAssetKind
   accountId: string
-  tabs: ReactNode
+  tabs?: ReactNode
+  /** 独立した一覧（クーポン）で使う題・説明・空の文・表。渡さなければテンプレートのタブの形。 */
+  page?: { title: string; help: string; emptyDescription: string; renderTable: (props: AssetTableProps) => ReactNode }
   canMutate: boolean
   lockedReason?: string
   onChanged: () => void
   onScopeGuardChange?: (guard: ((action: () => void) => void) | null) => void
+  query: string
+  setQuery: (value: string) => void
 }
 type AssetFolder = { id: string; name: string }
 
@@ -45,16 +56,18 @@ export default function AssetTemplatesList(props: Props) {
     renderLayout={state => <AssetListLayout {...props} {...state} />} />
 }
 
-function AssetListLayout({ kind, accountId, tabs, canMutate, lockedReason, items, loadState,
-  reload, onEdit, onDelete, editor, deleteDialog }: Props & BroadcastAssetListLayout) {
+function AssetListLayout({ kind, accountId, tabs, page: pageConfig, canMutate, lockedReason, query, setQuery, items, loadState,
+  loadErrorCause, reload, onEdit, onDelete, editor, deleteDialog }: Props & BroadcastAssetListLayout) {
+  const staffRole = useStaffRole()
   const saveErrors = useSaveFormErrors()
   const [folders, setFolders] = useState<AssetFolder[]>([])
   const [folderError, setFolderError] = useState('')
+  const [folderLoading, setFolderLoading] = useState(false)
   const [folderRetry, setFolderRetry] = useState(0)
   const [folderId, setFolderId] = useState('all')
-  const [query, setQuery] = useState('')
   const [status, setStatus] = useState('all')
   const [page, setPage] = useState(1)
+  useEffect(() => { setPage(1) }, [query])
   const [folderOpen, setFolderOpen] = useState(false)
   const [folderName, setFolderName] = useState('')
   const [folderBusy, setFolderBusy] = useState(false)
@@ -79,11 +92,13 @@ function AssetListLayout({ kind, accountId, tabs, canMutate, lockedReason, items
     let current = true
     setFolders([])
     setFolderError('')
+    setFolderLoading(true)
     void api.broadcastMessageAssets.folders.list(accountId).then(result => {
       if (!current) return
       if (!result.success) throw new Error('folders unavailable')
       setFolders(result.data)
     }).catch(() => { if (current) setFolderError('フォルダを読み込めませんでした。') })
+      .finally(() => { if (current) setFolderLoading(false) })
     return () => { current = false }
   }, [accountId, folderRetry])
   const ready = loadState === 'ready'
@@ -96,7 +111,7 @@ function AssetListLayout({ kind, accountId, tabs, canMutate, lockedReason, items
   ]
   const filtered = items.filter(item => (folderId === 'all'
     || (folderId === 'unfiled' ? !item.folderId : item.folderId === folderId))
-    && (status === 'all' || item.status === status)
+    && (status === 'all' || item.status === status || (status === 'published' && item.status === 'published_with_draft'))
     && `${item.name} ${assetDescription(item)}`.toLocaleLowerCase().includes(query.toLocaleLowerCase()))
   const create = <Button variant="primary" {...(canMutate ? { href: meta.href } : { disabled: true })}
     lockedReason={lockedReason}><Plus size={16} aria-hidden="true" />{meta.title}を作る</Button>
@@ -121,14 +136,15 @@ function AssetListLayout({ kind, accountId, tabs, canMutate, lockedReason, items
     finally { setFolderBusy(false) }
   }
   const clear = () => { setQuery(''); setStatus('all'); setFolderId('all'); setPage(1) }
-  return <SaveErrorScope errors={saveErrors}><ListPage title="テンプレート" heightMode="content" skeleton tableInset folderWidth={FOLDER_RAIL_WIDTH}
-    help="配信などで使う、メッセージのひな形です。" tabs={tabs}
+  const tableProps: AssetTableProps = { items: filtered.slice((page - 1) * 20, page * 20), label: meta.title, canMutate, lockedReason, onEdit, onDelete, reload }
+  return <SaveErrorScope errors={saveErrors}><ListPage title={pageConfig?.title ?? 'テンプレート'} heightMode="content" skeleton tableInset folderWidth={FOLDER_RAIL_WIDTH}
+    help={pageConfig?.help ?? '配信などで使う、メッセージのひな形です。'} tabs={tabs}
     folderNav={{ rows, activeId: folderId, onSelect: selectFolder, createAction: create }}
     folders={<FolderPanel rows={rows} activeId={folderId} onSelect={selectFolder} createAction={create}
       onAddFolder={() => { if (canMutate) setFolderOpen(true) }}
       addFolderDisabled={!canMutate} addFolderLockedReason={lockedReason}>
       {folderError ? <Notice tone="danger">{folderError}
-        <Button onClick={() => setFolderRetry(value => value + 1)}>再読み込み</Button></Notice> : null}
+        <Button busy={folderLoading} onClick={() => { if (!folderLoading) setFolderRetry(value => value + 1) }}>再読み込み</Button></Notice> : null}
     </FolderPanel>}
     toolbar={<ListToolbar search={{ value: query, onChange: value => { setQuery(value); setPage(1) },
       placeholder: `${meta.title}を探す` }} filters={
@@ -148,34 +164,33 @@ function AssetListLayout({ kind, accountId, tabs, canMutate, lockedReason, items
     </Dialog><OverlayDepthContext.Provider value={depth + 1}><UnsavedLeaveDialog open={folderOpen && guard.leaveTarget !== null} subject="フォルダ名" onConfirm={discardAndLeave} onCancel={guard.cancelLeave} busy={folderBusy} /></OverlayDepthContext.Provider></>}>
     {editor}
     {loadState !== 'ready' ? <ListState kind={loadState === 'error' ? 'error' : 'loading'}
+      error={loadState === 'error' ? loadErrorCause : undefined}
+      forbiddenDescription={loadState === 'error' ? forbiddenMessageForRole(staffRole, 'store', { error: loadErrorCause }) : undefined}
       title={loadState === 'error' ? `${meta.title}を読み込めませんでした` : undefined}
-      action={loadState === 'error' ? <Button onClick={() => void reload()}>再読み込み</Button> : undefined} />
+      onRetry={loadState === 'error' ? () => reload() : undefined} />
       : filtered.length === 0 ? <EmptyList icon={<FileText />} title={`まだ${meta.title}がありません`}
-        description="配信などで使う内容を登録できます。" filtered={items.length > 0 || Boolean(query) || status !== 'all'}
+        description={pageConfig?.emptyDescription ?? '配信などで使う内容を登録できます。'} filtered={items.length > 0 || Boolean(query) || status !== 'all'}
         onClearFilters={clear} canCreate={canMutate} lockedReason={lockedReason ?? null}
         create={{ label: `最初の${meta.title}を作る`, href: meta.href }} />
-        : <AssetTable items={filtered.slice((page - 1) * 20, page * 20)} label={meta.title}
-          canMutate={canMutate} lockedReason={lockedReason} onEdit={onEdit} onDelete={onDelete} />}
+        : pageConfig ? pageConfig.renderTable(tableProps) : <AssetTable {...tableProps} />}
   </ListPage></SaveErrorScope>
 }
 
 function assetDescription(item: BroadcastMessageAsset): string {
+  if (!item.payload || typeof item.payload !== 'object' || Array.isArray(item.payload)) return '内容を確認できません'
   return typeof item.payload.description === 'string' ? item.payload.description
     : typeof item.payload.altText === 'string' ? item.payload.altText : '—'
 }
 
-function AssetTable({ items, label, canMutate, lockedReason, onEdit, onDelete }: {
-  items: BroadcastMessageAsset[]; label: string; canMutate: boolean; lockedReason?: string
-  onEdit: BroadcastAssetListLayout['onEdit']; onDelete: BroadcastAssetListLayout['onDelete']
-}) {
+function AssetTable({ items, label, canMutate, lockedReason, onEdit, onDelete }: AssetTableProps) {
   return <DataTable aria-label={`${label}一覧`} columnWeights={[4, 4, 2, 3, 1]}>
     <thead><TableHeadRow><Th>{label}</Th><Th>内容</Th><Th>公開</Th><Th>更新</Th>
       <Th columnKind="menu" aria-label="操作" /></TableHeadRow></thead>
     <tbody>{items.map(item => <Tr key={item.id}>
       <Td><TruncatedText value={item.name} /></Td>
       <Td><TruncatedText value={assetDescription(item)} /></Td>
-      <Td>{item.status ? <StatusBadge tone={item.status === 'published' ? 'success' : 'neutral'}>
-        {item.status === 'published' ? (item.hasDraft ? '未公開の変更' : '公開中') : '下書き'}
+      <Td>{item.status ? <StatusBadge tone={item.status === 'published' || item.status === 'published_with_draft' ? 'success' : 'neutral'}>
+        {item.status === 'published_with_draft' ? '未公開の変更' : item.status === 'published' ? (item.hasDraft ? '未公開の変更' : '公開中') : item.status === 'draft' ? '下書き' : '状態を確認できません'}
       </StatusBadge> : '—'}</Td>
       <Td><TruncatedText value={formatDateTime(item.updatedAt)} /></Td>
       <Td columnKind="menu"><RowMenu label={`${item.name}の操作`} items={[

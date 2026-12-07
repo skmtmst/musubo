@@ -1,5 +1,6 @@
 'use client'
-import { describeApiFailure } from '@/components/shared/api-error-message'
+import { describeApiFailureForRole } from '@/components/shared/role-forbidden-message'
+import { useStaffRole } from '@/lib/staff-role'
 import { requiredText } from '@/lib/form-requirement'
 const changeReasonRequirement = requiredText('変更理由を入力してください。')
 import { useCallback, useContext, useEffect, useId, useRef, useState } from 'react'
@@ -12,6 +13,7 @@ import Button from '@/components/shared/button'
 import DateField from '@/components/shared/date-field'
 import MediaSlot from '@/components/shared/media-slot'
 import Notice from '@/components/shared/notice'
+import { notifySaved } from '@/components/shared/toast'
 import { isSaveConflict, SaveConflictBand } from '@/components/shared/save-conflict'
 import Select from '@/components/shared/select'
 import { formatMediaSize } from './media-usage-display'
@@ -143,6 +145,16 @@ export default function MediaDetailDialog({
   onItemUpdated?: (item: MediaItem) => void
 }) {
   const saveErrors = useSaveFormErrors()
+  const staffRole = useStaffRole()
+  const saveContext = useRef({ accountId, itemId: item?.id, active: true })
+  if (saveContext.current.accountId !== accountId || saveContext.current.itemId !== item?.id) {
+    saveContext.current = { accountId, itemId: item?.id, active: true }
+  }
+  useEffect(() => {
+    const context = saveContext.current
+    context.active = true
+    return () => { context.active = false }
+  }, [accountId, item?.id])
 
   const fileInputId = useId()
   const requestRef = useRef(0)
@@ -208,7 +220,7 @@ export default function MediaDetailDialog({
       const fieldFailure = saveErrors.capture(caught)
 
       { if (!fieldFailure)
-      setDownloadError(describeApiFailure(caught, 'ダウンロード')) }
+      setDownloadError(describeApiFailureForRole(caught, 'ダウンロード', staffRole, 'store')) }
     } finally {
       setDownloading(false)
     }
@@ -231,7 +243,7 @@ export default function MediaDetailDialog({
       const fieldFailure = saveErrors.capture(caught)
 
       { if (!fieldFailure)
-      setVersionDownloadError(describeApiFailure(caught, 'ダウンロード')) }
+      setVersionDownloadError(describeApiFailureForRole(caught, 'ダウンロード', staffRole, 'store')) }
     } finally {
       setDownloadingVersion(null)
     }
@@ -256,27 +268,32 @@ export default function MediaDetailDialog({
     }
     setTermsBusy(true)
     setTermsError('')
+    const context = saveContext.current
+    const current = () => context.active && saveContext.current === context
     try {
       const response = await api.media.update(item.id, accountId, {
         expectedRevision: item.revision,
         usageExpiresAt: termsExpiresAt || null,
         usageConsentNote: termsConsentNote.trim() || null,
       })
+      if (!current()) return
       if (!response.success) throw new Error(response.error)
       setTermsEditing(false)
       setTermsConflict(false)
       onItemUpdated?.(response.data)
+      notifySaved('利用期限と同意の記録を保存しました。')
     } catch (caught) {
+      if (!current()) return
       const fieldFailure = saveErrors.capture(caught)
 
       if (isSaveConflict(caught)) {
         setTermsError('')
         setTermsConflict(true)
       } else if (!fieldFailure) {
-        setTermsError(describeApiFailure(caught, '保存'))
+        setTermsError(describeApiFailureForRole(caught, '保存', staffRole, 'store'))
       }
     } finally {
-      setTermsBusy(false)
+      if (current()) setTermsBusy(false)
     }
   }
 
@@ -295,7 +312,7 @@ export default function MediaDetailDialog({
       setTermsConsentNote(response.data.item.usageConsentNote ?? '')
       setTermsConflict(false)
     } catch (caught) {
-      setTermsError(describeApiFailure(caught, '最新の内容の読み込み'))
+      setTermsError(describeApiFailureForRole(caught, '最新の内容の読み込み', staffRole, 'store'))
     } finally {
       setTermsBusy(false)
     }
@@ -350,7 +367,7 @@ export default function MediaDetailDialog({
       const fieldFailure = saveErrors.capture(caught)
 
       { if (!fieldFailure)
-      setUsageError(describeApiFailure(caught, '切り替え')) }
+      setUsageError(describeApiFailureForRole(caught, '切り替え', staffRole, 'store')) }
     } finally {
       setUsageSwitching(null)
     }
@@ -373,11 +390,12 @@ export default function MediaDetailDialog({
     setDownloadingVersion(null)
     setVersionDownloadError('')
     setTermsEditing(false)
+    setTermsBusy(false)
     setTermsError('')
     setTermsConflict(false)
     setVersionNotice('')
     setPendingVersionMessage(null)
-  }, [item?.id])
+  }, [accountId, item?.id])
 
   function chooseVersionFile(file: File | null) {
     setVersionPreview(null)
@@ -440,7 +458,7 @@ export default function MediaDetailDialog({
       const fieldFailure = saveErrors.capture(caught)
       setVersionPhase('error')
       { if (!fieldFailure)
-      setVersionError(describeApiFailure(caught, '読み込み')) }
+      setVersionError(describeApiFailureForRole(caught, '読み込み', staffRole, 'store')) }
     }
   }
 
@@ -467,7 +485,7 @@ export default function MediaDetailDialog({
       const fieldFailure = saveErrors.capture(caught)
       setVersionPhase('preview')
       { if (!fieldFailure)
-      setVersionError(describeApiFailure(caught, '保存')) }
+      setVersionError(describeApiFailureForRole(caught, '保存', staffRole, 'store')) }
     }
   }
 
@@ -513,7 +531,7 @@ export default function MediaDetailDialog({
             ) : item.kind === 'audio' ? (
               <audio src={displaySrc} controls />
             ) : (
-              <TextLink external href={displaySrc}   className="text-action text-sm font-semibold">PDFへ</TextLink>
+              <TextLink external href={displaySrc}>PDFへ</TextLink>
             )}
           </div>
 
@@ -699,8 +717,8 @@ export default function MediaDetailDialog({
                   const itemKey = `${usage.refKind}:${usage.refId}`
                   return (
                     <li key={`${reference.kind}-${index}`} className="border-hairline rounded-control border p-3 text-xs">
-                      <p className="text-ink font-semibold">{referenceKindText(reference.kind)}「{referenceNameText(reference)}」</p>
-                      <p className="text-ink-faint mt-1">{usageModeText(usage.reference)}</p>
+                      <p className="text-xs text-ink font-semibold">{referenceKindText(reference.kind)}「{referenceNameText(reference)}」</p>
+                      <p className="text-xs text-ink-faint mt-1">{usageModeText(usage.reference)}</p>
                       {canSwitch ? (
                         <div className="mt-2">
                           <SaveErrorField names={["selectValue","select_value"]}><Select
@@ -711,11 +729,11 @@ export default function MediaDetailDialog({
                             disabled={usageSwitching !== null}
                           /></SaveErrorField>
                           {usageSwitching === itemKey ? (
-                            <p className="text-ink-faint mt-1" aria-live="polite">切り替えています…</p>
+                            <p className="text-xs text-ink-faint mt-1" aria-live="polite">切り替えています…</p>
                           ) : null}
                         </div>
                       ) : null}
-                      {reference.href ? <a href={reference.href} className="text-action mt-2 inline-flex font-semibold">ここを開く</a> : <p className="text-ink-faint mt-2">この画面からは開けません</p>}
+                      {reference.href ? <TextLink href={reference.href} className="mt-2">ここを開く</TextLink> : <p className="text-xs text-ink-faint mt-2">この画面からは開けません</p>}
                     </li>
                   )
                 })}
@@ -743,16 +761,16 @@ export default function MediaDetailDialog({
               <ul className="mt-3 space-y-2">
                 {impact.versions.map((version) => (
                   <li key={version.versionNo} className="border-hairline rounded-control border p-3 text-xs">
-                    <p className="text-ink font-semibold">
+                    <p className="text-xs text-ink font-semibold">
                       第{version.versionNo}版
                       {version.isCurrent ? '（最新）' : ''}
                       {version.versionNo === 1 ? '（元ファイル）' : ''}
                     </p>
-                    <p className="text-ink-faint mt-1">
+                    <p className="text-xs text-ink-faint mt-1">
                       {formatMediaSize(version.sizeBytes)}・{version.mimeType}・{formatDate(version.createdAt)}
                     </p>
                     {version.changeReason ? (
-                      <p className="text-ink-faint mt-1">変更理由：{version.changeReason}</p>
+                      <p className="text-xs text-ink-faint mt-1">変更理由：{version.changeReason}</p>
                     ) : null}
                     <div className="mt-2">
                       <Button

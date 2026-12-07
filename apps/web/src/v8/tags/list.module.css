@@ -437,11 +437,11 @@
 }
 
 .markColGrip { width: var(--tpl-tg2-mark-col-grip); }
-.markColName { width: var(--tpl-tg2-mark-col-name); }
+.markColName { width: var(--tpl-tg2-mark-col-count); }
 .markColCount { width: var(--tpl-tg2-mark-col-count); }
 .markColDefault { width: var(--tpl-tg2-mark-col-default); }
-.markColAuto { width: auto; }
-.markColPlace { width: var(--tpl-tg2-mark-col-place); }
+.markColAuto { width: var(--tpl-tg2-mark-col-place); }
+.markColPlace { width: auto; }
 
 /* つまみと同じ大きさの見えない印で、名前の位置を保つ（閲覧のみ・並べ替えできない行）。 */
 .gripSpace {

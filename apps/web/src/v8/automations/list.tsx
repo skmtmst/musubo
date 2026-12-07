@@ -1,5 +1,7 @@
 'use client'
 
+import PermissionGatedButton from '@/components/shared/permission-gated-button'
+
 import { formatListTimestamp } from '@/lib/format'
 import StatusBadge from '@/components/shared/status-badge'
 
@@ -79,12 +81,10 @@ import { SaveErrorField, useSaveFormErrors, SaveErrorScope } from '@/components/
 import FriendPickerField from '@/components/shared/friend-picker-field'
 
 /*
- * ★V8 オートメーションのルール一覧（Pencil：一覧 ・1152 ・閲覧のみ ）。
+ * オートメーションのルール一覧画面。
  *
- * 2026-10-06 オーナー決定で src/v8 に一から書いた。データの口・保存・権限・失敗時の扱いは
- * 今までの V8 一覧（app/automations/list-v8.tsx）と同じ（BEHAVIOR.md）。違いは見せ方だけ——
- * 型（ListPage）に、タブ・数の帯・左のフォルダの列（上に「ルールを作る」）・案内の帯・
- * 道具の段・表（列の並び）を渡す。行の右端は「編集する」と「…」。
+ * ListPage にタブ・数の帯・左のフォルダ列（上に「ルールを作る」）・案内の帯・
+ * 道具の段・表を渡して構成する。行の右端は「編集する」と「…」。
  */
 
 type ApiResponse<T> = { success: true; data: T } | { success: false; error: string }
@@ -103,7 +103,7 @@ type SavedKey = '' | 'failed' | 'idle' | 'runs' | 'name'
 const SAVED_OPTIONS: Array<{ value: SavedKey; label: string }> = [
   { value: '', label: 'よく使う絞り込み' },
   { value: 'failed', label: '失敗があったルール' },
-  { value: 'idle', label: 'この30日に動いていないルール' },
+  { value: 'idle', label: '過去30日に動いていないルール' },
   { value: 'runs', label: '動いた回数が多い順' },
   { value: 'name', label: '名前順' },
 ]
@@ -144,7 +144,7 @@ function TableHead({ selection }: { selection?: ReactNode } = {}) {
         <Th className={styles.colTrigger}>きっかけ</Th>
         <Th collapseAt="narrow" className={styles.colWho}>だれに（条件）</Th>
         <Th className={styles.colDo}>すること</Th>
-        <Th className={styles.colRuns} align="right">この30日</Th>
+        <Th className={styles.colRuns} align="right">過去30日</Th>
         <Th className={styles.colState}>状態</Th>
         <Th className={styles.colOps}>操作</Th>
       </TableHeadRow>
@@ -163,7 +163,7 @@ export default function AutomationListV8() {
   const narrow = useNarrowViewport()
   /*
    * 閲覧のみ（変える権限が無い人）：作る・編集・複製・1人で試す・止める・削除・フォルダを追加は
-   * 置かずに隠す（場所だけ空ける。2026-10-06 オーナー決定）。役割が読めるまで（null）は今までどおり出す。
+   * 押せないボタンにせず隠す（場所だけ空ける）。役割が読めるまで（null）は通常どおり出す。
    */
   const canManage = useAutomationManage()
   const canEdit = canManage === true
@@ -173,6 +173,8 @@ export default function AutomationListV8() {
   const [loadStatus, setLoadStatus] = useState<LoadStatus>('loading')
   const [summary, setSummary] = useState<{ executionCount30d: number; failureCount30d: number } | null>(null)
   const [skipped, setSkipped] = useState<number | null>(null)
+  const [skippedFailed, setSkippedFailed] = useState(false)
+  const [skippedLoading, setSkippedLoading] = useState(false)
   const [folders, setFolders] = useState<Folder[]>([])
   const [foldersError,setFoldersError]=useState(false)
   const [folderFilter, setFolderFilter] = useListUrlValue('folderFilter', '')
@@ -198,6 +200,8 @@ export default function AutomationListV8() {
   const [testError, setTestError] = useState('')
   const [testDone, setTestDone] = useState(false)
   const requestRef = useRef(0)
+  const skippedRequestRef = useRef(0)
+  const folderRequestRef = useRef(0)
   const selectedAccountIdRef = useRef(selectedAccountId)
   selectedAccountIdRef.current = selectedAccountId
   const rowActionLockRef = useRef<object | null>(null)
@@ -205,21 +209,36 @@ export default function AutomationListV8() {
 
   const load = useCallback(async () => {
     const requestId = ++requestRef.current
+    skippedRequestRef.current += 1
     setLoadStatus('loading')
+    setSkippedFailed(false)
+    setSkippedLoading(Boolean(selectedAccountId))
     try {
-      const [listRes, runsRes] = await Promise.all([
+      const [listRes, runsResult] = await Promise.all([
         api.automations.list({ accountId: selectedAccountId || undefined, includeArchived: true }),
         selectedAccountId
           ? fetchApi<ApiResponse<{ summary: RunsSummary }>>(
             `/api/automation-runs?lineAccountId=${encodeURIComponent(selectedAccountId)}&limit=1`,
-          ).catch(() => null)
+          ).then(
+            (value) => ({ ok: true as const, value }),
+            () => ({ ok: false as const, value: null }),
+          )
           : Promise.resolve(null),
       ])
       if (requestId !== requestRef.current) return
       if (!listRes.success) throw new Error(listRes.error)
       setItems(listRes.data)
       setSummary(listRes.summary ?? null)
-      setSkipped(runsRes && runsRes.success ? runsRes.data.summary.skipped : null)
+      if (!selectedAccountId) {
+        setSkipped(null)
+        setSkippedFailed(false)
+      } else if (runsResult && runsResult.ok && runsResult.value.success) {
+        setSkipped(runsResult.value.data.summary.skipped)
+        setSkippedFailed(false)
+      } else {
+        setSkipped(null)
+        setSkippedFailed(true)
+      }
       setLoadStatus('ready')
     } catch {
       if (requestId !== requestRef.current) return
@@ -227,18 +246,53 @@ export default function AutomationListV8() {
       setSummary(null)
       setSkipped(null)
       setLoadStatus('error')
+    } finally {
+      if (requestId === requestRef.current) setSkippedLoading(false)
+    }
+  }, [selectedAccountId])
+
+  const reloadSkipped = useCallback(async () => {
+    if (!selectedAccountId) return
+    const accountAtStart = selectedAccountId
+    const skippedReqId = ++skippedRequestRef.current
+    setSkippedLoading(true)
+    setSkippedFailed(false)
+    try {
+      const runsRes = await fetchApi<ApiResponse<{ summary: RunsSummary }>>(
+        `/api/automation-runs?lineAccountId=${encodeURIComponent(accountAtStart)}&limit=1`,
+      )
+      if (skippedRequestRef.current !== skippedReqId || selectedAccountIdRef.current !== accountAtStart) return
+      if (runsRes.success) {
+        setSkipped(runsRes.data.summary.skipped)
+        setSkippedFailed(false)
+      } else {
+        setSkipped(null)
+        setSkippedFailed(true)
+      }
+    } catch {
+      if (skippedRequestRef.current !== skippedReqId || selectedAccountIdRef.current !== accountAtStart) return
+      setSkipped(null)
+      setSkippedFailed(true)
+    } finally {
+      if (skippedRequestRef.current === skippedReqId && selectedAccountIdRef.current === accountAtStart) {
+        setSkippedLoading(false)
+      }
     }
   }, [selectedAccountId])
 
   /* フォルダの箱（kind=automation）。ルールをフォルダへ入れる口がまだ無いので、件数は出さない。 */
   const loadFolders = useCallback(async () => {
-    if (!selectedAccountId) { setFolders([]); return }
+    const reqId = ++folderRequestRef.current
+    setFolders([])
     setFoldersError(false)
+    if (!selectedAccountId) return
     try {
       const res = await api.folders.list('automation', selectedAccountId)
-      if(!res.success)throw new Error(res.error)
+      if (folderRequestRef.current !== reqId) return
+      if (!res.success) throw new Error(res.error)
       setFolders(res.data)
     } catch {
+      if (folderRequestRef.current !== reqId) return
       setFoldersError(true)
     }
   }, [selectedAccountId])
@@ -246,9 +300,12 @@ export default function AutomationListV8() {
   useEffect(() => {
     if (accountLoading) return
     void load()
-    return () => { requestRef.current += 1 }
+    return () => { requestRef.current += 1; skippedRequestRef.current += 1 }
   }, [accountLoading, load])
-  useEffect(() => { void loadFolders() }, [loadFolders])
+  useEffect(() => {
+    void loadFolders()
+    return () => { folderRequestRef.current += 1 }
+  }, [loadFolders])
   useEffect(() => {
     setFolderFilter(''); setPending(null); setRowBusyId(null); setWorking(false)
     rowActionLockRef.current = null; pendingLockRef.current = null
@@ -259,7 +316,7 @@ export default function AutomationListV8() {
 
   const activeCount = useMemo(() => items.filter((item) => item.status !== 'archived' && item.isActive).length, [items])
   const stoppedCount = items.filter((item) => item.status !== 'archived' && !item.isActive).length
-  /** 動かしているのに、この30日に一度も動いていないルール。 */
+  /** 動かしているのに、過去30日に一度も動いていないルール。 */
   const neverRunCount = useMemo(() => items.filter((item) => item.status !== 'archived' && item.isActive && item.executionCount30d === 0).length, [items])
 
   const visible = useMemo(() => {
@@ -415,12 +472,26 @@ export default function AutomationListV8() {
 
   /* ===== 数の帯（4つ） ===== */
   const ready = loadStatus === 'ready'
+  const kpiLoading = accountLoading || loadStatus === 'loading'
   const estimatedHoursSaved = summary ? Math.round(summary.executionCount30d / 120) : null
   const cells: BandCell[] = [
-    { key: 'rules', title: 'ルール', icon: <ListChecks size={16} aria-hidden="true" />, value: ready ? currentRules.length : null, unit: '件', detail: ready ? `動いている ${activeCount}・止めている ${stoppedCount}` : emptyValue('unknown') },
-    { key: 'runs', title: '今月動いた', icon: <Activity size={16} aria-hidden="true" />, value: summary?.executionCount30d ?? null, unit: '回', detail: 'この30日に動いた回数' },
-    { key: 'failed', title: '失敗', icon: <FileWarning size={16} aria-hidden="true" />, value: summary?.failureCount30d ?? null, unit: '件', detail: '「動いた記録」からやり直せます' },
-    { key: 'skipped', title: '条件に外れた', icon: <Filter size={16} aria-hidden="true" />, value: skipped, unit: '回', detail: ready ? `稼働中で直近30日動いていないルール ${neverRunCount}` : emptyValue('unknown') },
+    { key: 'rules', title: 'ルール', icon: <ListChecks size={16} aria-hidden="true" />, value: ready ? currentRules.length : null, unit: '件', detail: ready ? `動いている ${activeCount}・止めている ${stoppedCount}` : emptyValue('unknown'), loading: kpiLoading },
+    { key: 'runs', title: '今月動いた', icon: <Activity size={16} aria-hidden="true" />, value: summary?.executionCount30d ?? null, unit: '回', detail: '過去30日に動いた回数', loading: kpiLoading },
+    { key: 'failed', title: '失敗', icon: <FileWarning size={16} aria-hidden="true" />, value: summary?.failureCount30d ?? null, unit: '件', detail: '「動いた記録」からやり直せます', loading: kpiLoading },
+    {
+      key: 'skipped',
+      title: '条件に外れた',
+      icon: <Filter size={16} aria-hidden="true" />,
+      value: skipped,
+      unit: '回',
+      detail: !ready
+        ? emptyValue('unknown')
+        : skippedFailed
+          ? '条件に外れた回数を読み込めませんでした'
+          : `稼働中で直近30日動いていないルール ${neverRunCount}`,
+      loading: kpiLoading || skippedLoading,
+      onRetry: ready && skippedFailed && !skippedLoading ? () => void reloadSkipped() : undefined,
+    },
   ]
 
   /* ===== フォルダ ===== */
@@ -432,12 +503,11 @@ export default function AutomationListV8() {
       options={managedFolderOptions('automation', folders, { allId: '', unfiledId: UNFILED })}
     /></SaveErrorField>
   )
-  /* 閲覧のみには押せない「ルールを作る」を置かない（場所だけ空ける）。 */
-  const createButton = (full: boolean) => canEdit ? (
-    <Button variant="primary" href="/automations/new" className={full ? 'v8-folder-create w-full' : undefined}>
+  const createButton = (full: boolean) => (
+    <PermissionGatedButton allowed={canEdit} variant="primary" href="/automations/new" className={full ? 'v8-folder-create w-full' : undefined}>
       <Plus size={16} aria-hidden="true" />ルールを作る
-    </Button>
-  ) : <span className={full ? styles.createSpace : styles.createSpaceInline} aria-hidden="true" />
+    </PermissionGatedButton>
+  )
 
   /* ===== 道具の段 ===== */
   const filterChips = (
@@ -590,7 +660,7 @@ export default function AutomationListV8() {
             ? '行の「…」から 編集・複製・1人で試す・止める・動いた記録を見る・削除。'
             : '行の「…」から 動いた記録を見る。'}{estimatedHoursSaved === null
               ? '削減時間はまだ数えられていません。'
-              : `およそ${formatNumber(estimatedHoursSaved)}時間の削減（この30日の実行1回30秒として計算しています）。`}</>}
+              : `およそ${formatNumber(estimatedHoursSaved)}時間の削減（過去30日の実行1回30秒として計算しています）。`}</>}
       explanation="ルールは1人で試してから動かすと、まちがいを防げます。動いた結果は「動いた記録」で見られます。"
       boardId={narrow ? 'En14p' : viewerOnly ? 'nH9L8' : 'LWQXd'}
       headingSize="regular"
