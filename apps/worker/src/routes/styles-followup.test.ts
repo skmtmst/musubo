@@ -241,14 +241,21 @@ describe('safety regressions', () => {
       sql.raw.prepare('SELECT COUNT(*) n FROM messages_log').get(),
     ).toEqual({ n: 0 });
   });
-  test('cross-style samples do not multiply and explicit foreign reuse still fails', async () => {
+  test('first deferred selection keeps standard samples and explicit foreign reuse still fails', async () => {
     const before = sql.raw
       .prepare('SELECT COUNT(*) n FROM templates')
       .get() as { n: number };
-    await setup({ expectedVersion: 1, style: 'standard' });
-    await setup({ expectedVersion: 2, style: 'restaurant' });
+    expect(sql.raw.prepare("SELECT first_selected_at FROM account_styles WHERE line_account_id='a'").get()).toEqual({first_selected_at: null});
+    expect(standardStarter('restaurant').items.filter(item => item.kind === 'template')).toHaveLength(19);
+    await setup({ expectedVersion: 1, style: 'restaurant' });
+    expect(sql.raw.prepare("SELECT COUNT(*) n FROM style_starter_items WHERE item_key='welcome'").get()).toEqual({n: 2});
+    const afterFirst = sql.raw.prepare('SELECT id,name,message_type,message_content FROM templates ORDER BY id').all();
+    const restaurantBefore = sql.raw.prepare("SELECT * FROM templates WHERE id IN (SELECT target_id FROM style_starter_items WHERE line_account_id='a' AND style='restaurant' AND kind='template') ORDER BY id").all();
+    await setup({ expectedVersion: 2, style: 'standard' });
+    expect(sql.raw.prepare('SELECT id,name,message_type,message_content FROM templates ORDER BY id').all()).toEqual(afterFirst);
+    expect(sql.raw.prepare("SELECT * FROM templates WHERE id IN (SELECT target_id FROM style_starter_items WHERE line_account_id='a' AND style='restaurant' AND kind='template') ORDER BY id").all()).toEqual(restaurantBefore);
     expect(sql.raw.prepare('SELECT COUNT(*) n FROM templates').get()).toEqual({
-      n: before.n + 14,
+      n: before.n + 19,
     });
     expect(
       sql.raw
@@ -256,7 +263,7 @@ describe('safety regressions', () => {
           "SELECT COUNT(*) n FROM style_starter_items WHERE item_key='welcome'",
         )
         .get(),
-    ).toEqual({ n: 1 });
+    ).toEqual({ n: 2 });
     sql.raw.exec(
       "INSERT INTO templates(id,line_account_id,name,message_type,message_content) VALUES('foreign','b','他店','text','{}')",
     );
@@ -339,6 +346,23 @@ describe('safety regressions', () => {
 });
 
 describe('HQ distribution and provenance', () => {
+  test('同じキーの標準と飲食店がある時、統括の配布は飲食店だけを更新する', async () => {
+    const item = { ...template('飲食店初版'), key: 'welcome' };
+    const path = hqPath.replace('/salon', '/restaurant');
+    expect((await request(path, 'PUT', {expectedVersion: 0, name: '本部の見本', definition: {items: [item]}})).status).toBe(200);
+    const standard = sql.raw.prepare("SELECT target_id FROM style_starter_items WHERE line_account_id='a' AND style='standard' AND item_key='welcome'").get() as { target_id: string };
+    const original = sql.raw.prepare('SELECT * FROM templates WHERE id=?').get(standard.target_id);
+    expect((await setup({ expectedVersion: 1, style: 'restaurant' })).status).toBe(200);
+    const restaurant = sql.raw.prepare("SELECT target_id FROM style_starter_items WHERE line_account_id='a' AND style='restaurant' AND item_key='welcome'").get() as { target_id: string };
+    expect(restaurant.target_id).not.toBe(standard.target_id);
+    expect((await request(path, 'PUT', {expectedVersion: 1, name: '本部の見本', definition: {items: [{...item, text: '飲食店新版'}]}})).status).toBe(200);
+    const check = await request(path + '/preflight', 'POST', {expectedVersion: 2, target: {accountIds: ['a']}});
+    expect(check.status).toBe(200);
+    const plan = check.body.data;
+    expect((await request(path + '/distribute', 'POST', { expectedVersion: 2, target: { accountIds: ['a'] }, token: plan.token, confirmed: true })).status).toBe(200);
+    expect(sql.raw.prepare('SELECT * FROM templates WHERE id=?').get(standard.target_id)).toEqual(original);
+    expect(sql.raw.prepare('SELECT message_content FROM templates WHERE id=?').get(restaurant.target_id)).toEqual({ message_content: '飲食店新版' });
+  });
   test('preflight detects local edits, untouched resources update, edits wait for shop consent', async () => {
     sql.raw.exec("UPDATE account_styles SET style='salon' WHERE line_account_id='a'");
     restaurant();
