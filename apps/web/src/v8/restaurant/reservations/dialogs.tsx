@@ -213,7 +213,7 @@ export function EditReservationDialog({ reservation, accountId, storeId, tables,
                 <SaveErrorField names={["tableId","draft.tableId","table_id","draft.table_id"]}><EntitySelect aria-label="卓" invalid={conflict} size="full" value={draft.tableId} onChange={(value) => { setConflict(false); setDraft({ ...draft, tableId: value }) }} options={tableOptions} /></SaveErrorField>
               ) : <ReadOnlyChoice label="卓" value={draft.tableId} options={tableOptions} />}
               <FieldError id="rs-table-conflict">{conflict ? `${tables.find(t => t.id === draft.tableId)?.code ?? "選択した卓"} はこの時間に別の予約があります` : null}</FieldError>
-              {conflict && available !== null ? <Field label="空いている卓">{available.length ? <InlineButtons>{available.map(t => <Button key={t.id} type="button" variant="secondary" onClick={() => { setDraft({ ...draft, tableId: t.id }); setConflict(false) }}>{t.tableIds?.length ? t.label : tableOptions.find(option => option.value === t.id)?.label ?? t.label}</Button>)}</InlineButtons> : 'この時間に空いている卓はありません'}</Field> : null}
+              {conflict && available !== null ? <Field label="空いている卓" optional={false}>{available.length ? <InlineButtons>{available.map(t => <Button key={t.id} type="button" variant="secondary" onClick={() => { setDraft({ ...draft, tableId: t.id }); setConflict(false) }}>{t.tableIds?.length ? t.label : tableOptions.find(option => option.value === t.id)?.label ?? t.label}</Button>)}</InlineButtons> : 'この時間に空いている卓はありません'}</Field> : null}
               {conflict && availabilityFailed ? <DialogNote>空いている卓を読み込めませんでした。もう一度保存してください。</DialogNote> : null}
             </Field>
           </div>

@@ -84,6 +84,8 @@ it('卓の重複を欄に示し空いている卓を選べる', async () => {
   const heading = screen.getByText('空いている卓'), peer = screen.getByText('お客様名')
   expect(heading.tagName).toBe(peer.tagName)
   expect(heading.className).toBe(peer.className)
+  // 入力する欄ではないので「任意」の札は付けない。
+  expect(heading.parentElement?.textContent).not.toContain('任意')
   fireEvent.click(pick)
   await act(async () => { await callbacks.submit!() })
   expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ tableId: tables[1].id }))
