@@ -79,7 +79,12 @@ it('卓の重複を欄に示し空いている卓を選べる', async () => {
   await act(async () => { await callbacks.submit!() })
   expect(screen.getByText(`${tables[0].code} はこの時間に別の予約があります`)).toBeTruthy()
   expect(screen.getByLabelText('卓').getAttribute('aria-invalid')).toBe('true')
-  fireEvent.click(screen.getByRole('button', { name: tables[1].code }))
+  // 札は上の「卓」の欄と同じ「コード・人数」で出し、見出しはほかの項目名と同じ共通の項目名で出す（12-07 理人さん）。
+  const pick = screen.getByRole('button', { name: `${tables[1].code}・${tables[1].label}` })
+  const heading = screen.getByText('空いている卓'), peer = screen.getByText('お客様名')
+  expect(heading.tagName).toBe(peer.tagName)
+  expect(heading.className).toBe(peer.className)
+  fireEvent.click(pick)
   await act(async () => { await callbacks.submit!() })
   expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ tableId: tables[1].id }))
   lookup.mockRestore()
