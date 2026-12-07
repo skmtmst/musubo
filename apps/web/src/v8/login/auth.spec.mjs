@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { fulfillAuthFixture } from '../../../../../scripts/browser/auth-fixture.mjs'
 import { waitForOverlayLayout } from '../../../../../scripts/browser/overlay-ready.mjs'
 const mockPort = Number(process.env.TRAIN30_MOCK_PORT ?? 8788)
 // Drain prefetches before removing interception; the build can use an HTTPS API.
@@ -20,10 +21,7 @@ for (const width of [1152,1440,1920]) test(`shared list tools and support action
     // 初回だけ出る案内は閉じた印を置く。ここで見るのは別の画面と窓なので重ねない。
     localStorage.setItem('lh:v8:first-run-popup-dismissed:visual-qa-account', '1')
   })
-  await page.route('**/api/**', async route => {
-    const url = new URL(route.request().url())
-    return route.fulfill({ response: await route.fetch({ url: `http://127.0.0.1:${mockPort}${url.pathname}${url.search}` }) })
-  })
+  await page.route('**/api/**', route => fulfillAuthFixture(route, mockPort))
   for (const path of ['/auto-replies/runs?id=ar-2', '/friend-add-settings/runs', '/mileage/friends/detail?id=friend-1', '/ops/tenants', '/ops/support']) {
     await page.goto(path)
     await expect(page.locator('[data-list-toolbar]').first()).toBeVisible()
@@ -77,7 +75,7 @@ for (const width of [1152,1440,1920]) test(`MFA input and centered auth buttons 
     if (path === '/api/auth/two-factor/verify') { submitted = route.request().postDataJSON(); return route.fulfill({ status: 400, json: { success: false, error: 'コードが違います' } }) }
     if (data) return route.fulfill({ status: 200, json: { success: true, data } })
     // Every remaining API request is redirected to the local fixture server.
-    return route.fulfill({ response: await route.fetch({ url: `http://127.0.0.1:${mockPort}${url.pathname}${url.search}` }) })
+    return fulfillAuthFixture(route, mockPort)
   })
   await page.goto('/login'); await centered(page.getByRole('button', { name: 'ログイン', exact: true }))
   // ログインの 1 段目も、二段階認証と同じ公式ロゴを出し、段の数は出さない。
@@ -136,7 +134,7 @@ for (const width of [1152,1440,1920]) test(`policy confirmation and authenticato
     if (path === '/api/auth/two-factor/self') data = { staffId: 'visual-qa-owner', enabledAt: '2026-10-12T03:00:00Z', canEdit: true, configured: true, notice: null }
     if (path === '/api/auth/step-up') data = { token: 'fixture-step-up-grant' }
     if (data) return route.fulfill({ status: 200, json: { success: true, data } })
-    return route.fulfill({ response: await route.fetch({ url: `http://127.0.0.1:${mockPort}${url.pathname}${url.search}` }) })
+    return fulfillAuthFixture(route, mockPort)
   })
   await page.goto('/staff')
   await expect(page.getByRole('heading', { name: '二段階認証', exact: true })).toBeVisible()

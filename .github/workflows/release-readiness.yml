@@ -1,0 +1,151 @@
+name: Release readiness gates
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_sha:
+        description: 'Exact 40-character candidate SHA to verify before production'
+        type: string
+        required: true
+  schedule:
+    # 日曜21:00（日本時間）。定期検査は最新の開発版を固定して調べる。
+    - cron: '0 12 * * 0'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-readiness-${{ github.event_name }}-${{ inputs.release_sha || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  revision:
+    name: Resolve release candidate
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.revision.outputs.sha }}
+    steps:
+      - name: Validate manual candidate
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_SHA: ${{ inputs.release_sha }}
+        run: |
+          if [ "$EVENT_NAME" = workflow_dispatch ]; then
+            [[ "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ inputs.release_sha || 'codex/development' }}
+          persist-credentials: false
+      - id: revision
+        run: |
+          sha=$(git rev-parse HEAD)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Candidate: $sha" >> "$GITHUB_STEP_SUMMARY"
+
+  speed:
+    name: Release data speed gate
+    needs: revision
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ needs.revision.outputs.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.23.4'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @line-harness/sdk --filter @line-crm/shared --filter @line-crm/line-sdk --filter @line-crm/db build
+      - name: Require nine APIs within three seconds with 50000 friends
+        env:
+          SCALE_RELEASE_GATE: '1'
+          SCALE_FACTOR: '1'
+          SCALE_RUNS: '1'
+          SCALE_THRESHOLD_MS: '3000'
+          SCALE_SUMMARY: ${{ runner.temp }}/release-scale.md
+          SCALE_JSON: ${{ runner.temp }}/release-scale.json
+        run: pnpm --filter worker scale:benchmark
+      - name: Validate measured release thresholds
+        run: |
+          python3 - <<'PYTHON'
+          import json, math, os
+          from pathlib import Path
+          from urllib.parse import urlsplit, parse_qsl
+          report = json.loads((Path(os.environ['RUNNER_TEMP']) / 'release-scale.json').read_text())
+          assert report['counts']['friends'] == 50000, 'Expected 50000 friends'
+          rows = report['results']
+          assert len(rows) == 9 and len({row['key'] for row in rows}) == 9, 'Expected nine distinct APIs'
+          dashboard = next(row for row in rows if row['key'] == 'dashboard')
+          assert dict(parse_qsl(urlsplit(dashboard['path']).query)).get('period') == 'last30', 'Expected 30-day dashboard'
+          for row in rows:
+              assert row['status'] == 200, row['key']
+              timings = row['runsMs']
+              assert timings, row['key']
+              assert all(type(ms) in (int, float) and math.isfinite(ms) and 0 <= ms <= 3000 for ms in timings), row['key']
+          print('Release scale thresholds passed: 50000 friends, nine APIs, every response within 3000ms')
+          PYTHON
+      - name: Summarize large data results
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/release-scale.md" ]; then
+            cat "$RUNNER_TEMP/release-scale.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: release-scale-${{ needs.revision.outputs.sha }}
+          path: |
+            ${{ runner.temp }}/release-scale.md
+            ${{ runner.temp }}/release-scale.json
+          retention-days: 14
+
+  layout:
+    name: Release full-width layout gate
+    needs: revision
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      NEXT_PUBLIC_API_URL: http://127.0.0.1:8788
+      NEXT_PUBLIC_RESTAURANT_TEST_ENABLED: 'true'
+      NEXT_PUBLIC_GOOGLE_BUSINESS_ENABLED: 'true'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ needs.revision.outputs.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.23.4'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @line-harness/update-engine build
+      - run: pnpm --filter web build
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Start isolated fixture servers
+        run: |
+          node scripts/visual-qa/mock-api.mjs > "$RUNNER_TEMP/release-mock.log" 2>&1 &
+          node apps/web/scripts/v8-guard/serve-out.mjs apps/web/out 4310 > "$RUNNER_TEMP/release-web.log" 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:4310/friends > /dev/null && curl -sf 'http://127.0.0.1:8788/api/friends?account_id=visual-qa-account' > /dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/release-mock.log" "$RUNNER_TEMP/release-web.log"
+          exit 1
+      - name: Check all current admin widths including Next.js upgrades
+        run: node apps/web/scripts/v8-guard/layout-overflow.mjs http://127.0.0.1:4310 "$RUNNER_TEMP/release-layout.json"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: release-layout-${{ needs.revision.outputs.sha }}
+          path: |
+            ${{ runner.temp }}/release-layout.json
+            ${{ runner.temp }}/release-mock.log
+            ${{ runner.temp }}/release-web.log
+          retention-days: 14

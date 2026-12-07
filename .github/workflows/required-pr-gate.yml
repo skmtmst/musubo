@@ -309,6 +309,7 @@ jobs:
           PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/test-v8-guard-shards.py
           PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/test-ci-split.py
           PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/test-v8-guard-registry.py
+          PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/test-release-readiness.py
 
   repository-checks:
     name: Repository and shared checks
@@ -698,6 +699,8 @@ jobs:
         run: >-
           pnpm exec playwright test
           --config apps/web/src/components/layout/sidebar-top-alignment.config.mjs
+      - name: Verify auth fixture transport recovery
+        run: node --test scripts/browser/auth-fixture.test.mjs
       - name: MFA auth input and button behavior at three widths
         run: pnpm exec playwright test --config scripts/browser/auth-isolated.config.mjs
       - name: Verify admin security headers and auth interactions

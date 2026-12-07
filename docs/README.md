@@ -514,6 +514,7 @@
 
 ## 反映履歴
 
+- [本番直前の関門を2つ足す](release-log/unreleased/47-kenta-release-gates.md) — 5万人で3秒の速度の関門と、Next.js 更新時の全幅の崩れの見張りの履歴。確認 2026-11-12。
 - [写真の受付・公開経路の一時停止の反映履歴](release-log/unreleased/348-kenta-photo-interim-stop.md)
 
 - [画面の内部説明と確認項目の整理（第1束）の反映履歴](release-log/unreleased/335-kenta-q04-v8-a.md)
