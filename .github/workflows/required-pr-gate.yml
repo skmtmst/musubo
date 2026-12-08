@@ -309,6 +309,7 @@ jobs:
           PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/test-v8-guard-shards.py
           PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/test-ci-split.py
           PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/test-v8-guard-registry.py
+          PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/test-behavior-timing.py
 
   repository-checks:
     name: Repository and shared checks
@@ -982,6 +983,9 @@ jobs:
     - v8-behavior-shard-8
     if: always() && (needs.changes.outputs.full_suite == 'true' && needs.changes.outputs.behavior_guard_run != 'false') && (needs.v8-behavior-prepare.result != 'success'
       || needs.v8-behavior-prepare.outputs.run == 'true' || needs.v8-behavior-prepare.outputs.targeted == 'true')
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -994,6 +998,12 @@ jobs:
     - name: Full V8 behavior shard coverage
       if: needs.v8-behavior-prepare.outputs.run == 'true'
       run: echo "All eight full behavior shards passed."
+    - name: Summarize behavior runner timings
+      if: always()
+      continue-on-error: true
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: python3 .github/scripts/behavior-timing.py
 
   v8-screen-guard:
     name: V8 screen guard (${{ matrix.shard }})

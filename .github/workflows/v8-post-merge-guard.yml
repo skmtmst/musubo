@@ -207,6 +207,9 @@ jobs:
     - v8-behavior-shard-7
     - v8-behavior-shard-8
     if: always() && (github.event_name == 'workflow_dispatch' || vars.V8_HEAVY_GUARD_MODE == 'post-merge')
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -219,6 +222,12 @@ jobs:
     - name: Full V8 behavior shard coverage
       if: needs.v8-behavior-prepare.outputs.run == 'true'
       run: echo "All eight full behavior shards passed."
+    - name: Summarize behavior runner timings
+      if: always()
+      continue-on-error: true
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: python3 .github/scripts/behavior-timing.py
 
   v8-screen-guard:
     name: V8 screen guard post-merge (${{ matrix.shard }})
