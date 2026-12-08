@@ -305,6 +305,7 @@ jobs:
           PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/test-v8-backlog-report.py
           PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/test-v8-behavior-guard.py
           PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/test-v8-behavior-sharding.py
+          PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/test-screen-shards.py
           PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/test-guard-execution-counts.py
           PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/test-v8-guard-shards.py
           PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/test-ci-split.py

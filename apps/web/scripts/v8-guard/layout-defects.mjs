@@ -102,7 +102,6 @@ async function measureRoute(browser, baseUrl, route, width) {
   } finally { await page?.close() }
 }
 async function run() {
-  const { chromium } = await import('@playwright/test')
   const args = process.argv.slice(2)
   const value = flag => args.includes(flag) ? args[args.indexOf(flag) + 1] : null
   const fixture = value('--fixture'), fixturesFile = value('--fixtures'), onlyRoute = value('--route'), compareUrl = value('--compare-url') || null
@@ -114,10 +113,16 @@ async function run() {
   if (fixtureCases && (!Object.keys(fixtureCases).length || Object.values(fixtureCases).some(v=>typeof v !== 'string'))) throw new Error('対照見本は名前とHTMLの対応表です')
   const routes = [...new Set(Object.values(DEFECT_ROUTES))].filter(route => !onlyRoute || route === onlyRoute)
   if (!fixtureCases && !routes.length) throw new Error('指定した画面が見張りの対象にありません')
+  if (args.includes('--list-routes')) { console.log(JSON.stringify(routes)); return }
+  const routeFile = value('--routes-file')
+  if (routeFile && (onlyRoute || fixtureCases)) throw new Error('Route selectors cannot be combined')
+  const selected = routeFile ? JSON.parse(readFileSync(routeFile, 'utf8')) : routes
+  if (!Array.isArray(selected) || !selected.length || new Set(selected).size !== selected.length || selected.some(route => !routes.includes(route))) throw new Error('Invalid screen route selection')
+  const { chromium } = await import('@playwright/test')
   const browser = await chromium.launch(), results = {}
   let bad = 0
   try {
-    for (const width of fixtureCases ? [1152] : WIDTHS) for (const route of fixtureCases ? Object.keys(fixtureCases).map(k=>'/fixture/'+k) : routes) {
+    for (const width of fixtureCases ? [1152] : WIDTHS) for (const route of fixtureCases ? Object.keys(fixtureCases).map(k=>'/fixture/'+k) : selected) {
       let page
       try {
         let findings
