@@ -268,6 +268,12 @@
         }
       ],
       "name": "Report speed reference results (including incomplete measurements)"
+    },
+    "unsaved-history": {
+      "tap": [
+        24
+      ],
+      "name": "Unsaved input survives browser history navigation"
     }
   }
 }
