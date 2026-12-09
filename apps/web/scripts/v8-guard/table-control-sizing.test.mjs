@@ -1,9 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { fileURLToPath } from 'node:url'
 import { connectGuardBrowser } from './browser-session.mjs'
 import { fitListColumns } from '../../src/components/shared/list-column-sizing.mjs'
 
+const require = createRequire(new URL('../../package.json', import.meta.url))
+const requireFromVitest = createRequire(require.resolve('vitest/package.json'))
+const { build } = createRequire(requireFromVitest.resolve('vite'))('esbuild')
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8')
 const css = name => read(`../../src/components/shared/${name}.module.css`).replace(/:global\(([^)]+)\)/g, '$1')
 
@@ -47,6 +52,88 @@ test('control columns fit complete badges and actions without changing ordinary 
         }
       })
       assert.ok((await check()).clipped > 0 || (await check()).spill > 0, 'removing the shared allocation must fail again')
+    }
+  } finally { await browser.close() }
+})
+
+// 本物の部品で測る。Checkboxの透明なinputだけを見ず、四角と祖先の可視性を確かめる。
+async function selectionFixture() {
+  const { compileUiStyles } = await import('./compile-ui-styles.mjs')
+  const root = fileURLToPath(new URL('../..', import.meta.url)), sheets = []
+  const compiled = await build({
+    stdin: { resolveDir: root, loader: 'tsx', contents: `
+import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
+import {DataTable,TableHeadRow,Th,Tr,Td} from './src/components/shared/table';
+import Checkbox,{UnavailableSelection} from './src/components/shared/checkbox';
+function Fixture(){const density=window.selectionDensity;const[selected,setSelected]=useState([]);return <main data-page-template="list"><div data-list-skeleton="templates">
+<DataTable density={density} aria-label="選べる一覧"><thead><TableHeadRow data-table-layout={density ? 'columns' : undefined}><Th><Checkbox aria-label="このページをすべて選ぶ" checked={selected.length===2} indeterminate={selected.length===1} onCheckedChange={on=>setSelected(on?[1,2]:[])}/></Th><Th>名前</Th></TableHeadRow></thead><tbody>{[1,2].map(id=><Tr key={id} data-table-layout={density ? 'columns' : undefined}><Td><Checkbox aria-label={'行'+id} checked={selected.includes(id)} onCheckedChange={on=>setSelected(old=>on?[...old,id]:old.filter(v=>v!==id))}/></Td><Td>項目{id}</Td></Tr>)}</tbody></DataTable>
+<DataTable aria-label="閲覧のみの一覧"><thead><TableHeadRow><Th><UnavailableSelection label="閲覧のみの全選択"/></Th><Th>名前</Th></TableHeadRow></thead><tbody><Tr><Td><UnavailableSelection label="閲覧のみの行"/></Td><Td>項目</Td></Tr></tbody></DataTable>
+<DataTable aria-label="理由付きで選べない一覧"><thead><TableHeadRow><Th><UnavailableSelection label="権限で選べない全選択" reason="管理者だけが選べます"/></Th><Th>名前</Th></TableHeadRow></thead><tbody><Tr><Td><UnavailableSelection label="権限で選べない行" reason="管理者だけが選べます"/></Td><Td>項目</Td></Tr></tbody></DataTable>
+</div></main>}createRoot(document.getElementById('root')).render(<Fixture/>);` },
+    bundle: true, write: false, platform: 'browser', format: 'iife', jsx: 'automatic',
+    tsconfig: `${root}/tsconfig.json`, define: { 'process.env': '{}', 'process.env.NODE_ENV': '"production"' },
+    plugins: [{ name: 'selection-fixture', setup(b) {
+      b.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: 'navigation', namespace: 'fixture' }))
+      b.onResolve({ filter: /^next\/link$|^@\/components\/shared\/list-navigation$/ }, () => ({ path: 'link', namespace: 'fixture' }))
+      b.onLoad({ filter: /.*/, namespace: 'fixture' }, args => ({ contents: args.path === 'navigation'
+        ? 'export const useRouter=()=>({push(){},replace(){},prefetch(){}});export const usePathname=()=>"/fixture";export const useSearchParams=()=>new URLSearchParams();'
+        : 'import React from "react";export default function Link(p){return React.createElement("a",p)}', resolveDir: root }))
+      b.onLoad({ filter: /\.module\.css$/ }, args => {
+        const prefix = `selection_${sheets.length}_`, names = {}
+        const css = readFileSync(args.path, 'utf8').replace(/\.([A-Za-z][\w-]*)/g, (_, name) => { names[name] = prefix + name; return `.${names[name]}` })
+        sheets.push(css.replaceAll(':global(', ':is('))
+        return { contents: `export default ${JSON.stringify(names)}`, loader: 'js' }
+      })
+      b.onLoad({ filter: /\.css$/ }, ({ path }) => { sheets.push(readFileSync(path, 'utf8')); return { contents: '', loader: 'js' } })
+    } }],
+  })
+  return { js: compiled.outputFiles[0].text, css: [await compileUiStyles(`${root}/src/app/globals.css`), ...sheets].join('\n') }
+}
+
+const visibleSelection = field => field.evaluate(input => {
+  const box = input.nextElementSibling, rect = box.getBoundingClientRect()
+  let opacity = 1, visible = rect.width > 0 && rect.height > 0
+  for (let node = box; node; node = node.parentElement) {
+    const style = getComputedStyle(node)
+    opacity *= Number(style.opacity)
+    visible &&= style.visibility !== 'hidden' && style.display !== 'none'
+  }
+  return { visible: visible && opacity === 1, opacity, x: rect.x }
+})
+
+test('一覧の全選択は未選択・非ホバー時から見え、焦点・一部選択・閲覧のみの扱いを保つ', async () => {
+  const fixture = await selectionFixture(), browser = await connectGuardBrowser()
+  try {
+    for (const width of [1152, 1440]) for (const density of [undefined, 'reviews']) {
+      const page = await browser.newPage({ viewport: { width, height: 900 } })
+      try {
+        await page.setContent(`<html><style>${fixture.css}main{padding:24px}</style><div id="root"></div></html>`)
+        await page.evaluate(value => { window.selectionDensity = value }, density)
+        await page.addScriptTag({ content: fixture.js })
+        const all = page.getByRole('checkbox', { name: 'このページをすべて選ぶ', exact: true })
+        await all.waitFor()
+        await page.mouse.move(0, 0)
+        assert.equal(await all.evaluate(e => e.checked), false)
+        assert.equal(await all.evaluate(e => e.closest('tr').matches(':hover,:focus-within')), false)
+        assert.equal((await visibleSelection(all)).visible, true, `通常時 ${width}`)
+        const row = page.getByRole('checkbox', { name: '行1', exact: true })
+        assert.equal((await visibleSelection(all)).x, (await visibleSelection(row)).x)
+        await row.check()
+        assert.equal(await all.evaluate(e => e.indeterminate), true)
+        await page.mouse.move(0, 0)
+        assert.equal((await visibleSelection(all)).visible, true)
+        await all.hover()
+        assert.equal((await visibleSelection(all)).visible, true)
+        await page.keyboard.press('Tab')
+        await all.focus()
+        await page.keyboard.press('Space')
+        assert.equal(await all.evaluate(e => e.checked && !e.indeterminate), true)
+        assert.equal(await page.getByRole('checkbox', { name: /^行/ }).evaluateAll(es => es.every(e => e.checked)), true)
+        assert.equal(await page.getByRole('table', { name: '閲覧のみの一覧' }).getByRole('checkbox').count(), 0)
+        const denied = page.getByRole('checkbox', { name: '権限で選べない全選択', exact: true })
+        assert.equal(await denied.isDisabled(), true)
+        assert.ok((await visibleSelection(denied)).opacity > 0, '理由付きの押せない四角も隠さない')
+      } finally { await page.close() }
     }
   } finally { await browser.close() }
 })

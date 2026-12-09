@@ -598,7 +598,7 @@ export default function WebhooksOutgoingV8() {
               {narrow ? (
                 /* 1152 の絵 ：送り先・今月送った・状態・操作の4列。 */
                 <TableHeadRow data-table-layout="columns">
-                  <Th grow inset="var(--tpl-folder-dot-indent)" className={styles.colName}>{folderMove.pageCheckbox}送り先（送るタイミング → URL）</Th>
+                  <Th grow inset={folderMove.pageCheckbox ? undefined : 'var(--tpl-folder-dot-indent)'} className={styles.colName}>{folderMove.pageCheckbox}送り先（送るタイミング → URL）</Th>
                   <Th className={styles.colMonth}>今月送った</Th>
                   <Th className={styles.colStateNarrow}>状態</Th>
                   <Th className={styles.colOpsNarrow}>操作</Th>
