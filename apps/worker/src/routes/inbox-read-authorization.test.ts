@@ -1,0 +1,104 @@
+import { afterEach, beforeEach, expect, test } from 'vitest';
+import { Hono } from 'hono';
+import type { Env } from '../worker-env.js';
+import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
+import { authMiddleware } from '../middleware/auth.js';
+import { chats } from './chats.js';
+import { supportInbox } from './support-inbox.js';
+
+let fixture: SqliteD1;
+const bindings = () => ({ DB: fixture.db }) as Env['Bindings'];
+beforeEach(() => {
+  fixture = createTestD1({ foreignKeys: true });
+  fixture.raw.exec(`
+    INSERT INTO tenants(id,name) VALUES ('other-tenant','別の組織');
+    INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret) VALUES
+      ('account-a','a','見本A','unused','unused'),('account-b','b','見本B','unused','unused');
+    INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret,tenant_id)
+      VALUES ('account-c','c','見本C','unused','unused','other-tenant');
+    INSERT INTO staff_members(id,name,role,access_level,api_key,account_scope,permission_keys,view_permission_keys) VALUES
+      ('reader','閲覧者','staff','read_only','fixture-read-key','accounts','[]','["/chats"]'),
+      ('other','別の担当','staff','full','fixture-other-key','all','["/chats"]','[]'),
+      ('email-reader','メール閲覧者','staff','read_only','fixture-mail-key','all','[]','["/chats"]');
+    INSERT INTO staff_account_scopes(staff_id,line_account_id,created_at) VALUES ('reader','account-a','2026-12-01');
+    INSERT INTO friends(id,line_user_id,display_name,line_account_id) VALUES
+      ('friend-a','line-a','見本A','account-a'),('friend-b','line-b','見本B','account-b'),
+      ('friend-c','line-c','見本C','account-c'),('no-chat','line-no-chat','初回受信','account-a');
+    INSERT INTO chats(id,friend_id,status,assignee_staff_id,revision,created_at,updated_at) VALUES
+      ('chat-a','friend-a','resolved','other',7,'2026-12-01','2026-12-01'),('chat-b','friend-b','in_progress','other',3,'2026-12-01','2026-12-01'),
+      ('chat-c','friend-c','on_hold','other',2,'2026-12-01','2026-12-01');
+    INSERT INTO messages_log(id,friend_id,direction,message_type,content,created_at) VALUES
+      ('msg-a','friend-a','incoming','text','見本','2026-12-01T10:00:00Z'),
+      ('msg-b','friend-b','incoming','text','見本','2026-12-01T10:00:00Z'),
+      ('msg-c','friend-c','incoming','text','見本','2026-12-01T10:00:00Z'),
+      ('msg-no-chat','no-chat','incoming','text','見本','2026-12-01T10:00:00Z');
+    INSERT INTO inbox_staff_reads(staff_id,channel,conversation_id,last_read_at,updated_at)
+      VALUES ('other','line','friend-a','2026-11-01T10:00:00Z','2026-11-01T10:00:00Z');
+    INSERT INTO support_email_threads(id,customer_email,subject,normalized_subject,status,last_incoming_at,last_message_at,created_at,updated_at)
+      VALUES ('mail-a','sample@example.test','見本','見本','resolved','2026-12-01T10:00:00Z','2026-12-01T10:00:00Z','2026-12-01','2026-12-01');
+  `);
+});
+afterEach(() => fixture.raw.close());
+function app() {
+  const target = new Hono<Env>();
+  target.use('*', authMiddleware);
+  target.route('/', chats);
+  target.route('/', supportInbox);
+  return target;
+}
+function request(path: string, body: unknown = {}, key = 'fixture-read-key', method = 'POST') {
+  return app().request(path, { method, headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, bindings());
+}
+// 認証キーの利用時刻は正常に更新される。業務データは全列を比較する。
+function businessSnapshot() {
+  return Object.fromEntries(['chats','friends','messages_log','inbox_conversation_events','inbox_notes','support_email_threads','support_email_messages']
+    .map(table => [table, fixture.raw.prepare(`SELECT * FROM ${table} ORDER BY id`).all()]));
+}
+const reads = () => fixture.raw.prepare('SELECT * FROM inbox_staff_reads ORDER BY staff_id,channel,conversation_id').all();
+
+test.each(['friend-a','chat-a','no-chat'])('実認証の閲覧のみでも本人の既読位置だけ保存し、業務データを変えない: %s', async id => {
+  const before = businessSnapshot();
+  const otherRead = reads();
+  expect((await request(`/api/chats/${id}/read`)).status).toBe(200);
+  expect(businessSnapshot()).toEqual(before);
+  expect(fixture.raw.prepare("SELECT * FROM inbox_staff_reads WHERE staff_id='other'").all()).toEqual(otherRead);
+  expect(fixture.raw.prepare("SELECT staff_id,conversation_id,last_read_at FROM inbox_staff_reads WHERE staff_id='reader'").all())
+    .toEqual([{staff_id:'reader',conversation_id:id==='no-chat'?'no-chat':'friend-a',last_read_at:'2026-12-01T10:00:00Z'}]);
+});
+
+test.each(['friend-b','chat-b','friend-c','chat-c'])('別アカウント・別テナントの会話は拒否し、既読も業務データも変えない: %s', async id => {
+  const before = businessSnapshot(); const beforeReads = reads();
+  expect([403,404]).toContain((await request(`/api/chats/${id}/read`)).status);
+  expect(businessSnapshot()).toEqual(before); expect(reads()).toEqual(beforeReads);
+});
+
+test.each([{staffId:'other'},{staff_id:'other'},{lineAccountId:'account-b'},{status:'unread'},{operatorId:'reader'},{lastReadAt:'2099-01-01T00:00:00Z'}])('既読APIで他人・対象アカウント・業務状態・読了時刻を指定できない: %j', async body => {
+  const before = businessSnapshot(); const beforeReads = reads();
+  expect((await request('/api/chats/friend-a/read', body)).status).toBe(400);
+  expect(businessSnapshot()).toEqual(before); expect(reads()).toEqual(beforeReads);
+});
+
+test('URLによる他人の指定や、実際の状態・担当変更も拒否する', async () => {
+  const before = businessSnapshot(); const beforeReads = reads();
+  expect((await request('/api/chats/friend-a/read?staffId=other')).status).toBe(400);
+  expect((await request('/api/chats/friend-a', {status:'unread',operatorId:'reader',revision:7}, 'fixture-read-key','PUT')).status).toBe(403);
+  expect(businessSnapshot()).toEqual(before); expect(reads()).toEqual(beforeReads);
+});
+
+test('メールも本人の既読位置だけ保存し、本文による他人の指定と範囲外閲覧は拒否する', async () => {
+  const before = businessSnapshot();
+  expect((await request('/api/support/email/threads/mail-a/read',{},'fixture-mail-key')).status).toBe(200);
+  expect(businessSnapshot()).toEqual(before);
+  const beforeReads = reads();
+  expect((await request('/api/support/email/threads/mail-a/read',{staffId:'other'},'fixture-mail-key')).status).toBe(400);
+  expect((await request('/api/support/email/threads/mail-a/read')).status).toBe(404);
+  expect(reads()).toEqual(beforeReads); expect(businessSnapshot()).toEqual(before);
+});
+
+test('全アカウントを閲覧できる人でも別テナントの既読位置には届かない', async () => {
+  const before = businessSnapshot(); const beforeReads = reads();
+  expect([403,404]).toContain((await request('/api/chats/friend-c/read',{},'fixture-mail-key')).status);
+  expect(reads()).toEqual(beforeReads); expect(businessSnapshot()).toEqual(before);
+  expect((await request('/api/chats/friend-b/read',{},'fixture-mail-key')).status).toBe(200);
+  expect(businessSnapshot()).toEqual(before);
+});

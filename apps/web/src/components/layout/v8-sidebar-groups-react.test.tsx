@@ -56,7 +56,7 @@ vi.mock('@/lib/api', () => ({
       visibility: fixture.visibility,
       get: fixture.get,
     },
-    inbox: { unanswered: { count: fixture.unansweredCount } },
+    chats: { quickCounts: fixture.unansweredCount },
     nenMembers: { overview: vi.fn(async () => ({ success: true, data: { pendingPhotos: 0 } })) },
     health: { summary: vi.fn(async () => ({ success: true, data: { warningCount: 0, dangerCount: 0 } })) },
   },
@@ -94,7 +94,7 @@ describe('★V8 左メニューの組の開閉と「設定」の入口', () => {
     fixture.visibility.mockReset()
     fixture.get.mockReset()
     fixture.unansweredCount.mockReset()
-    fixture.unansweredCount.mockResolvedValue({ success: true, data: { total: 0, byAccount: [] } })
+    fixture.unansweredCount.mockResolvedValue({ success: true, data: { all: 0, reply: 0, overdue: 0 } })
     fixture.accountId = 'account-1'
     clearSidebarCountCache()
     fixture.pathname = '/'
@@ -195,10 +195,10 @@ describe('★V8 左メニューの組の開閉と「設定」の入口', () => {
     }
   })
 
-  it('受信箱の札は全アカウント合計でなく選択中のアカウントの要返信件数を出す', async () => {
+  it('受信箱の札は全アカウント合計でなく選択中のアカウントの個人未読件数を出す', async () => {
     fixture.unansweredCount.mockResolvedValue({
       success: true,
-      data: { total: 3, byAccount: [{ accountId: 'other', accountName: '他店', count: 3 }] },
+      data: { all: 0, reply: 0, overdue: 0 },
     })
     const view = await renderSidebar()
     const desktop = view.container.querySelector('aside[data-design-node="J33xq"]')!
@@ -206,13 +206,9 @@ describe('★V8 左メニューの組の開閉と「設定」の入口', () => {
     await waitFor(() => expect(fixture.unansweredCount).toHaveBeenCalled())
     expect(inbox().getAttribute('data-rail-count')).toBeNull()
 
-    fixture.unansweredCount.mockResolvedValue({
-      success: true,
-      data: { total: 5, byAccount: [
-        { accountId: 'account-1', accountName: 'THE SHED', count: 2 },
-        { accountId: 'other', accountName: '他店', count: 3 },
-      ] },
-    })
+    fixture.unansweredCount.mockImplementation(async ({ accountId }: { accountId: string }) => ({
+      success: true, data: { all: accountId === 'account-1' ? 2 : 3, reply: 0, overdue: 0 },
+    }))
     await act(async () => { window.dispatchEvent(new Event(UNANSWERED_REFRESH_EVENT)) })
     await waitFor(() => expect(inbox().getAttribute('data-rail-count')).toBe('2'))
 

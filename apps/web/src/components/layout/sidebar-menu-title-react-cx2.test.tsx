@@ -41,7 +41,7 @@ vi.mock('@/lib/api', () => ({
       visibility: fixture.visibility,
       get: fixture.get,
     },
-    inbox: { unanswered: { count: fixture.unansweredCount } },
+    chats: { quickCounts: fixture.unansweredCount },
     nenMembers: { overview: vi.fn(async () => ({ success: true, data: { pendingPhotos: 0 } })) },
     health: { summary: vi.fn(async () => ({ success: true, data: { warningCount: 0, dangerCount: 0 } })) },
   },
@@ -78,7 +78,7 @@ beforeEach(() => {
   fixture.pathname = '/'
   fixture.visibility.mockResolvedValue({ success: true, data: { features: ALL_FEATURES_ON } })
   fixture.get.mockResolvedValue({ success: true, data: { features: ALL_FEATURES_ON, sidebarOrder: null, sidebarItemOrder: null, specializedFeatureKeys: [] } })
-  fixture.unansweredCount.mockResolvedValue({ success: true, data: { total: 0, byAccount: [] } })
+  fixture.unansweredCount.mockResolvedValue({ success: true, data: { all: 0, reply: 0, overdue: 0 } })
   window.localStorage.clear()
   window.localStorage.setItem('lh_staff_role', 'owner')
   rememberStaffIdentity({ role: 'owner' } as StaffMember)

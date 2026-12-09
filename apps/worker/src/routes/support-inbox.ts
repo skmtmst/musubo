@@ -1,3 +1,4 @@
+import { requireOwnInboxReadInput } from '../middleware/inbox-read-input.js';
 import { parseOffsetPaging, buildOffsetListResponse, buildCursorListResponse, listQueryNumber } from '../lib/list-paging.js';
 import { logger } from '@line-crm/shared/server';
 import { lineMessagePreview } from '@line-crm/shared';
@@ -460,7 +461,7 @@ supportInbox.get('/api/support/email/threads/:id', async (c) => {
 supportInbox.post(
   '/api/support/email/threads/:id/read',
   requireRole('owner', 'admin', 'staff'),
-  inputJsonBoundary(), async (c) => {
+  inputJsonBoundary({}, { allowEmpty: true }), requireOwnInboxReadInput, async (c) => {
     const id = c.req.param('id');
     const thread = await c.env.DB
       .prepare(`SELECT last_incoming_at FROM support_email_threads WHERE id = ?`)

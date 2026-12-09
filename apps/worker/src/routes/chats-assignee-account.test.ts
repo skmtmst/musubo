@@ -17,6 +17,10 @@ beforeEach(() => {
     INSERT INTO staff_account_scopes(staff_id,line_account_id,created_at) VALUES ('a-only','shop-a','2026'),('b-only','shop-b','2026');`);
 });
 afterEach(() => fixture.raw.close());
+function seedIncomingMessages() {
+  fixture.raw.exec(`INSERT OR IGNORE INTO messages_log(id,friend_id,direction,message_type,content,created_at)
+    SELECT 'incoming-' || id,id,'incoming','text','見本の受信','2026-09-01T00:00:00Z' FROM friends`);
+}
 function app() { const a = new Hono<Env>(); a.use('*', async (c,next) => { c.set('staff',{id:'actor',name:'管理者',role:'owner',readOnly:false}); await next(); }); a.route('/',chats); return a; }
 test('担当者名簿と友だち一覧は同じ役割で閲覧できる', async () => {
   for (const role of ['owner', 'admin', 'staff', 'viewer'] as const) {
@@ -85,6 +89,7 @@ test('一覧・絞り込み・未読統計が新旧の担当を同じ意味で�
   expect(fresh.data.map((x:{friendId:string})=>x.friendId)).toEqual(['f-new']);
   const old=await req('/api/chats?lineAccountId=shop-a&operatorId=a-only');
   expect(old.data.map((x:{friendId:string})=>x.friendId)).toEqual(['f-old']);
+  seedIncomingMessages();
   const stats=await req('/api/chats/stats');
   expect(stats.data.assigneeUnread).toEqual(expect.arrayContaining([
     expect.objectContaining({operatorId:'staff:a-only',operatorName:'A担当',unread:1}),
@@ -98,12 +103,14 @@ test('担当ユーザーが削除されても過去の別人が新しい担当�
     DELETE FROM staff_members WHERE id='a-only';`);
   const data = await (await app().request('/api/chats/chat',{}, {DB:fixture.db})).json() as {data:{operatorId:string}};
   expect(data.data.operatorId).toBe('staff:a-only');
+  seedIncomingMessages();
   const stats = await (await app().request('/api/chats/stats',{}, {DB:fixture.db})).json() as {data:{assigneeUnread:{operatorId:string;operatorName:string}[]}};
   expect(stats.data.assigneeUnread).toEqual(expect.arrayContaining([expect.objectContaining({operatorId:'staff:a-only',operatorName:'担当者不明'})]));
 });
 test('担当別の未読数は選択した店だけを数える', async () => {
   fixture.raw.exec(`INSERT INTO friends(id,line_user_id,display_name,line_account_id) VALUES ('fa','la','A','shop-a'),('fb','lb','B','shop-b');
   INSERT INTO chats(id,friend_id,assignee_staff_id,status,created_at,updated_at) VALUES ('ca','fa','actor','unread','2026','2026'),('cb','fb','actor','unread','2026','2026');`);
+  seedIncomingMessages();
   const res=await app().request('/api/chats/stats?lineAccountId=shop-a',{}, {DB:fixture.db});
   const body=await res.json() as {data:{assigneeUnread:{operatorId:string;unread:number}[]}};
   expect(body.data.assigneeUnread).toEqual(expect.arrayContaining([expect.objectContaining({operatorId:'staff:actor',unread:1})]));

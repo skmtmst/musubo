@@ -541,8 +541,10 @@ export const get__api_chats_id_2 = async (c: Context<Env, "/api/chats/:id">) => 
 
 export const post__api_chats_id_read_3 = async (c: Context<Env, "/api/chats/:id/read">) => {
   try {
-    const resolved = await resolveOrCreateChat(c.env.DB, c.req.param('id'));
-    if (!resolved) return fail(c, 404, 'CHAT_NOT_FOUND');
+    // 個人の閲覧位置の保存では、会話や対応状態を新規作成しない。
+    const chat = await getChatById(c.env.DB, c.req.param('id'));
+    const friend = await getFriendById(c.env.DB, chat?.friend_id ?? c.req.param('id'));
+    if (!friend) return fail(c, 404, 'CHAT_NOT_FOUND');
     const latest = await c.env.DB
       .prepare(
         `SELECT MAX(created_at) AS last_read_at
@@ -550,13 +552,13 @@ export const post__api_chats_id_read_3 = async (c: Context<Env, "/api/chats/:id/
          WHERE friend_id = ? AND direction = 'incoming'
            AND (delivery_type IS NULL OR delivery_type != 'test')`,
       )
-      .bind(resolved.friend_id)
+      .bind(friend.id)
       .first<{ last_read_at: string | null }>();
     if (latest?.last_read_at) {
       await markInboxConversationRead(c.env.DB, {
         staffId: c.get('staff').id,
         channel: 'line',
-        conversationId: resolved.friend_id,
+        conversationId: friend.id,
         lastReadAt: latest.last_read_at,
       });
     }

@@ -106,6 +106,8 @@ export const READ_OPERATION_PERMISSIONS: ReadonlyMap<string, readonly string[]> 
 ]);
 
 export function readOperationPermissions(method: string, path: string): readonly string[] | null {
+  // 自分の閲覧位置だけを保存する。業務状態や他人の既読は変更しない。
+  if (method.toUpperCase() === 'POST' && (/^\/api\/chats\/[^/]+\/read$/.test(path) || /^\/api\/support\/email\/threads\/[^/]+\/read$/.test(path))) return ['/chats'];
   return READ_OPERATION_PERMISSIONS.get(`${method.toUpperCase()} ${path}`) ?? null;
 }
 

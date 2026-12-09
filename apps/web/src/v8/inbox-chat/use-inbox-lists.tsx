@@ -51,7 +51,7 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
 
   const listScrollRef = useRef<HTMLDivElement | null>(null)
 
-  // ページング用カーソル。表示リストは楽観更新で並び替わるため、
+  // ページング用カーソル。表示リストは既読更新で並び替わるため、
   // 「サーバから最後に受け取った行」を ref で保持して次ページの起点にする
   // (offset 方式だと新着で行が押し下げられた分が欠落する)。
   const nextCursorRef = useRef<ListCursor | null>(null)
@@ -140,10 +140,13 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
   const pendingReads = useRef(new Map<string, object>())
   const readClock = useRef(0)
   const readVersions = useRef(new Map<string, number>())
-  useEffect(() => { pendingReads.current.clear(); readVersions.current.clear() }, [selectedAccountId])
-  const maskPendingReads = useCallback((rows: Chat[], startedAt: number) => rows.map(row => pendingReads.current.has(row.id) || (readVersions.current.get(row.id) ?? 0) > startedAt ? {...row,isUnread:false,unreadCount:0} : row).filter(row => !unreadOnly || row.isUnread), [unreadOnly])
+  const emailReadVersions = useRef(new Map<string, number>())
+  const pendingEmailReads = useRef(new Map<string, object>())
+  useEffect(() => { pendingReads.current.clear(); readVersions.current.clear(); emailReadVersions.current.clear(); pendingEmailReads.current.clear() }, [selectedAccountId])
+  const applyReadVersions = useCallback((rows: Chat[], startedAt: number) => rows.map(row => (readVersions.current.get(row.id) ?? 0) > startedAt ? {...row,isUnread:false,unreadCount:0} : row).filter(row => !unreadOnly || row.isUnread), [unreadOnly])
 
   const emailListRequestRef = useRef(0)
+  const nextEmailOffset = useRef(0)
 
   const emailMoreLockRef = useRef(false)
 
@@ -180,6 +183,8 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
       setEmailListCompletedKey(emailFilterKey)
       return
     }
+    if (append) offset = nextEmailOffset.current
+    const startedAt = readClock.current
     const requestId = append ? emailListRequestRef.current : ++emailListRequestRef.current
     if (append) {
       if (emailMoreLockRef.current) return
@@ -211,15 +216,16 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
       if (emailFilterKeyRef.current !== emailFilterKey || emailListRequestRef.current !== requestId) return
       if (res.success && res.data && Array.isArray(res.data.items)) {
         setEmailError('')
+        nextEmailOffset.current = offset + res.data.items.length
+        const rows = res.data.items.map(row => (emailReadVersions.current.get(row.threadId) ?? 0) > startedAt ? { ...row, isUnread: false } : row).filter(row => !unreadOnly || row.isUnread)
         if (append) {
-          const rows = res.data.items
           setEmailItems((prev) => {
             const seen = new Set(prev.map((e) => e.id))
             return [...prev, ...rows.filter((r) => !seen.has(r.id))]
           })
-          setHasMoreEmails(offset + rows.length < (res.data.summary?.total ?? offset + rows.length))
+          setHasMoreEmails(nextEmailOffset.current < (res.data.summary?.total ?? nextEmailOffset.current))
         } else {
-          setEmailItems(res.data.items)
+          setEmailItems(rows)
           setHasMoreEmails(res.data.items.length >= EMAIL_PAGE_SIZE
             && res.data.items.length < (res.data.summary?.total ?? res.data.items.length + 1))
         }
@@ -270,7 +276,7 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
         appliedListSeqRef.current = responseSeq
         setChatListFailed(false)
         const serverRows = chatRes.data
-        const rows = maskPendingReads(serverRows, startedAt)
+        const rows = applyReadVersions(serverRows, startedAt)
         setChats(rows)
         const last = serverRows[serverRows.length - 1]
         nextCursorRef.current = toListCursor(last)
@@ -291,10 +297,10 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
         setLoading(false)
       }
     }
-  }, [chatQueryReady, buildListParams, listFilterKey, setError, CHAT_PAGE_SIZE, setChats, maskPendingReads])
+  }, [chatQueryReady, buildListParams, listFilterKey, setError, CHAT_PAGE_SIZE, setChats, applyReadVersions])
 
   // 「さらに読み込む」— サーバ由来カーソルの続きを取得して末尾に追加する。
-  // 楽観更新との競合に備えて既存 id は除外し、重複表示を防ぐ。
+  // 既読更新との競合に備えて既存 id は除外し、重複表示を防ぐ。
   const loadMoreChats = useCallback(async () => {
     if (loadingMore) return
     const cursor = nextCursorRef.current
@@ -311,7 +317,7 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
       if (listFilterKeyRef.current !== listFilterKey || chatListRequestRef.current !== requestId) return
       if (chatRes.success) {
         const serverRows = chatRes.data
-        const rows = maskPendingReads(serverRows, startedAt)
+        const rows = applyReadVersions(serverRows, startedAt)
         setChats((prev) => {
           const seen = new Set(prev.map((c) => c.id))
           return [...prev, ...rows.filter((r) => !seen.has(r.id))]
@@ -327,7 +333,7 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
     } finally {
       if (listFilterKeyRef.current === listFilterKey && chatListRequestRef.current === requestId) setLoadingMore(false)
     }
-  }, [loadingMore, buildListParams, listFilterKey, setError, CHAT_PAGE_SIZE, setChats, maskPendingReads])
+  }, [loadingMore, buildListParams, listFilterKey, setError, CHAT_PAGE_SIZE, setChats, applyReadVersions])
 
   // Keep refs in sync so setChats updater can read the latest filter without stale closure
   useEffect(() => { statusFilterRef.current = statusFilter }, [statusFilter])
@@ -349,7 +355,7 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
       if (!res.success) return false
       appliedListSeqRef.current = responseSeq
       const serverRows = res.data
-      const rows = maskPendingReads(serverRows, startedAt)
+      const rows = applyReadVersions(serverRows, startedAt)
       setChats((prev) => {
         const freshIds = new Set(serverRows.map((row) => row.id))
         const merged = rows.slice()
@@ -368,7 +374,7 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
     } catch {
       return false
     }
-  }, [chatQueryReady, buildListParams, listFilterKey, CHAT_PAGE_SIZE, setChats, maskPendingReads, unreadOnly])
+  }, [chatQueryReady, buildListParams, listFilterKey, CHAT_PAGE_SIZE, setChats, applyReadVersions, unreadOnly])
 
   useEffect(() => {
     loadChats()
@@ -382,20 +388,31 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
     window.addEventListener(UNANSWERED_REFRESH_EVENT, refresh)
     return () => window.removeEventListener(UNANSWERED_REFRESH_EVENT, refresh)
   }, [loadChats, loadEmails])
-  const latestLoadChats = useRef(loadChats)
   const latestLoadChatsQuietly = useRef(loadChatsQuietly)
-  latestLoadChats.current = loadChats
   latestLoadChatsQuietly.current = loadChatsQuietly
   const beginChatRead = (id: string) => {
     const token = {}; pendingReads.current.set(id,token)
     listPollRequestRef.current++
-    setChats(previous => unreadOnly ? previous.filter(row => row.id !== id) : previous.map(row => row.id === id ? {...row,isUnread:false,unreadCount:0} : row))
     return (success = true) => {
       if (pendingReads.current.get(id) !== token) return
       pendingReads.current.delete(id)
-      if (success) { readVersions.current.set(id, ++readClock.current); void latestLoadChatsQuietly.current() }
-      else void latestLoadChats.current()
+      if (success) {
+        readVersions.current.set(id, ++readClock.current)
+        setChats(previous => unreadOnly ? previous.filter(row => row.id !== id) : previous.map(row => row.id === id ? {...row,isUnread:false,unreadCount:0} : row))
+        void latestLoadChatsQuietly.current()
+      }
+      else void latestLoadChatsQuietly.current()
     }
   }
-  return { beginChatRead, chats, setChats, emailItems, setEmailItems, emailError, emailLoading, debouncedNameQuery, setDebouncedNameQuery, statusFilterRef, loading, chatListFailed, loadingMore, hasMoreChats, listScrollRef, slaEnabled, overdueTotal, setSlaReload, listFilterKey, emailFilterKey, chatListCompletedKey, emailListCompletedKey, loadingMoreEmails, hasMoreEmails, loadEmails, loadChats, loadMoreChats, loadChatsQuietly }
+  const beginEmailRead = (threadId: string) => {
+    const token = {}; pendingEmailReads.current.set(threadId, token)
+    return (success: boolean) => {
+      if (pendingEmailReads.current.get(threadId) !== token) return
+      pendingEmailReads.current.delete(threadId)
+      if (!success) return
+      emailReadVersions.current.set(threadId, ++readClock.current)
+      setEmailItems(previous => unreadOnly ? previous.filter(row => row.threadId !== threadId) : previous.map(row => row.threadId === threadId ? { ...row, isUnread: false } : row))
+    }
+  }
+  return { beginChatRead, beginEmailRead, chats, setChats, emailItems, setEmailItems, emailError, emailLoading, debouncedNameQuery, setDebouncedNameQuery, statusFilterRef, loading, chatListFailed, loadingMore, hasMoreChats, listScrollRef, slaEnabled, overdueTotal, setSlaReload, listFilterKey, emailFilterKey, chatListCompletedKey, emailListCompletedKey, loadingMoreEmails, hasMoreEmails, loadEmails, loadChats, loadMoreChats, loadChatsQuietly }
 }

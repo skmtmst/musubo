@@ -1,25 +1,29 @@
 // @vitest-environment happy-dom
 /*
  * 受信箱：会話を開いたら既読。未読の点と太字が消え、既読の口は1回だけ呼ぶ。
- * 既読の口が失敗しても会話は開き、次の読み直しで口の未読へ戻る。
+ * 既読の口が失敗しても会話は開き、未読を残して再試行を案内する。
  * LINE で取れない「既読」「届いた」「リアクション」の印は一覧に出さない。
  */
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { UNANSWERED_REFRESH_EVENT } from '@/lib/events'
+import { INBOX_READ_REFRESH_EVENT, UNANSWERED_REFRESH_EVENT } from '@/lib/events'
 import ChatsPage from './page'
 
 const fixture = vi.hoisted(() => ({
   params: new URLSearchParams(),
   readCalls: [] as string[],
   readStatus: 200,
+  emailEnabled: false,
+  savedEmailRead: false,
   listCalls: 0,
   savedRead: false,
   delayRead: false,
   finishRead: null as null | (() => void),
 }))
+
+vi.mock('@/components/support/email-thread', () => ({ default: () => <div>メールの本文です</div> }))
 
 vi.mock('next/link', () => ({ default: () => null }))
 vi.mock('next/navigation', () => ({
@@ -28,7 +32,7 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ push() {}, replace() {}, refresh() {}, back() {}, forward() {}, prefetch() {} }),
 }))
 vi.mock('@/contexts/account-context', () => ({
-  useAccount: () => ({ selectedAccountId: 'account-a', selectedAccount: null, loading: false }),
+  useAccount: () => ({ selectedAccountId: 'account-a', selectedAccount: { emailInboxEnabled: fixture.emailEnabled }, loading: false }),
 }))
 
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), {
@@ -50,10 +54,18 @@ function responseFor(url: URL, init?: RequestInit): Response | Promise<Response>
   if (url.pathname === '/api/chats/stats') {
     return json({ success: true, data: { total: 1, unread: 1, inProgress: 0, onHold: 0, resolved: 0, oldestUnansweredMinutes: null, assigneeUnread: [] } })
   }
-  if (url.pathname === '/api/support/inbox') return json({ success: true, data: { items: [], summary: { total: 0 } } })
+  if (url.pathname === '/api/support/inbox') return json({ success: true, data: { items: fixture.emailEnabled ? [{ id:'email:mail-a',threadId:'mail-a',customerName:'メールの人',customerIdentifier:'sample@example.test',subject:'確認',preview:'見本',status:'resolved',lastIncomingAt:'2026-09-16T01:00:00Z',isUnread:!fixture.savedEmailRead }] : [], summary: { total: fixture.emailEnabled ? 1 : 0 } } })
+  if (url.pathname === '/api/support/email/threads/mail-a/read' && init?.method === 'POST') {
+    expect(init.body).toBe('{}')
+    fixture.readCalls.push(url.pathname)
+    if (fixture.readStatus !== 200) return json({success:false,error:'failed'},fixture.readStatus)
+    fixture.savedEmailRead = true
+    return json({success:true,data:{isUnread:false}})
+  }
   if (url.pathname === '/api/operators') return json({ success: true, data: [] })
   if (url.pathname === '/api/inbox/saved-views') return json({ success: true, data: [] })
   if (url.pathname === '/api/chats/friend-a/read' && init?.method === 'POST') {
+    expect(init.body).toBe('{}')
     fixture.readCalls.push(url.pathname)
     if (fixture.readStatus !== 200) return json({ success: false, error: 'boom' }, fixture.readStatus)
     const save = () => { fixture.savedRead = true; return json({ success: true, data: { isUnread: false } }) }
@@ -101,6 +113,8 @@ describe('受信箱：開いたら既読', () => {
     fixture.params = new URLSearchParams()
     fixture.readCalls = []
     fixture.readStatus = 200
+    fixture.emailEnabled = false
+    fixture.savedEmailRead = false
     fixture.listCalls = 0
     fixture.savedRead = false
     fixture.delayRead = false
@@ -147,7 +161,7 @@ describe('受信箱：開いたら既読', () => {
     expect(unreadDot()).toBeNull()
   })
 
-  it('既読の保存中に古い一覧が届いても未読へ戻らず、保存後も既読を保つ', async () => {
+  it('保存中は未読を残し、保存成功後は古い一覧に既読を戻されない', async () => {
     fixture.delayRead = true
     await renderUnread()
     await act(async () => { row().click() })
@@ -155,7 +169,7 @@ describe('受信箱：開いたら既読', () => {
     const before = fixture.listCalls
     await act(async () => { window.dispatchEvent(new Event(UNANSWERED_REFRESH_EVENT)) })
     await eventually(() => expect(fixture.listCalls).toBeGreaterThan(before))
-    expect(unreadDot()).toBeNull()
+    expect(unreadDot()?.textContent).toBe('3')
     await act(async () => { fixture.finishRead!() })
     await eventually(() => expect(fixture.savedRead).toBe(true))
     await eventually(() => expect(unreadDot()).toBeNull())
@@ -167,11 +181,56 @@ describe('受信箱：開いたら既読', () => {
     await act(async () => { row().click() })
     await eventually(() => expect(host.textContent).toContain('会話の本文です'))
     expect(fixture.readCalls).toHaveLength(1)
+    expect(unreadDot()?.textContent).toBe('3')
+    expect(host.textContent).toContain('既読を保存できませんでした')
     // 読み直し（一覧の取り直しの合図）で、口の返す未読のまま戻る。
     const before = fixture.listCalls
     await act(async () => { window.dispatchEvent(new Event(UNANSWERED_REFRESH_EVENT)) })
     await eventually(() => expect(fixture.listCalls).toBeGreaterThan(before), 3_000)
     await eventually(() => expect(unreadDot()).toBeTruthy())
+  })
+
+  it('保存失敗後は同じ会話を押して再試行できる', async () => {
+    fixture.readStatus = 500
+    await renderUnread()
+    await act(async () => row().click())
+    await eventually(() => expect(host.textContent).toContain('既読を保存できませんでした'))
+    expect(unreadDot()?.textContent).toBe('3')
+    fixture.readStatus = 200
+    await act(async () => row().click())
+    await eventually(() => expect(fixture.readCalls).toHaveLength(2))
+    await eventually(() => expect(unreadDot()).toBeNull())
+  })
+
+  it.each([200,500])('メールも保存成功のときだけ未読を消して集計へ知らせる: %s', async status => {
+    fixture.emailEnabled = true
+    fixture.readStatus = status
+    const refreshed = vi.fn()
+    window.addEventListener(INBOX_READ_REFRESH_EVENT, refreshed)
+    try {
+      await act(async () => root.render(<ChatsPage />))
+      const emailRow = () => [...list().querySelectorAll('button')].find(button => button.textContent?.includes('メールの人'))!
+      await eventually(() => expect(emailRow()).toBeTruthy())
+      expect(emailRow().querySelector('[aria-label="未読"]')).toBeTruthy()
+      await act(async () => emailRow().click())
+      await eventually(() => expect(fixture.readCalls).toHaveLength(1))
+      if (status === 200) {
+        await eventually(() => expect(emailRow().querySelector('[aria-label="未読"]')).toBeNull())
+        expect(refreshed).toHaveBeenCalledTimes(1)
+      } else {
+        expect(emailRow().querySelector('[aria-label="未読"]')).toBeTruthy()
+        expect(refreshed).not.toHaveBeenCalled()
+        expect(host.textContent).toContain('既読を保存できませんでした')
+      }
+    } finally { window.removeEventListener(INBOX_READ_REFRESH_EVENT, refreshed) }
+  })
+
+  it('URLで会話を開いた場合も個人別既読を保存する', async () => {
+    fixture.params = new URLSearchParams('friend=friend-a')
+    await act(async () => root.render(<ChatsPage />))
+    await eventually(() => expect(host.textContent).toContain('会話の本文です'))
+    await eventually(() => expect(fixture.readCalls).toEqual(['/api/chats/friend-a/read']))
+    await eventually(() => expect(unreadDot()).toBeNull())
   })
 
   it('LINE で取れない「既読」「届いた」「リアクション」の印を一覧に出さない', async () => {

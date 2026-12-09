@@ -1,4 +1,5 @@
 'use client'
+import { INBOX_READ_REFRESH_EVENT } from '@/lib/events';
 import { withRequestTimeout } from '@/lib/request-timeout'
 import { notifySaved } from '@/components/shared/toast'
 
@@ -65,6 +66,7 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
 
   // 中央ペインで開いているメール。LINEのトークと排他。
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null)
+  const [readAttempt, setReadAttempt] = useState(0)
   // 切替直後の1描画でも、前のアカウントで開いたメールを表示しない。
   const visibleThreadId = !unconfiguredChannel && emailInboxEnabled && channel !== 'line' ? selectedThreadId : null
 
@@ -175,6 +177,8 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
    */
   const selectedChatIdRef = useRef<string | null>(selectedChatId)
 
+  const selectedThreadIdRef = useRef(selectedThreadId)
+  selectedThreadIdRef.current = selectedThreadId
   selectedChatIdRef.current = selectedChatId
 
   // Load/save sendMode preference (guarded — privacy-restricted browsers throw)
@@ -239,8 +243,8 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
     chats,
     setChats,
     beginChatRead,
+    beginEmailRead,
     emailItems,
-    setEmailItems,
     emailError,
     emailLoading,
     debouncedNameQuery,
@@ -531,11 +535,9 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
     deepLinkIdRef.current = null
     setDeepLinkNotice('')
     setSelectedChatId(chatId)
+    if (selectedChatId === chatId) setReadAttempt(current => current + 1)
     // friend パラメータは消すが、一覧条件の savedView は維持する。
     clearConversationParams()
-    // 取得途中の古い一覧は破棄し、保存後は新着を含む正しい一覧を読む。
-    const finishRead = beginChatRead(chatId)
-    void withRequestTimeout(api.chats.markRead(chatId)).then(() => finishRead(true), () => finishRead(false))
     /*
      * 開いていたメール選択をクリアする。
      * 右ペインはメール選択を優先して描画するため、LINE会話を選んだときに
@@ -557,12 +559,18 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
     setSelectedChatId(null)
     setSelectedThreadId(threadId)
     clearConversationParams()
-    setEmailItems((prev) => prev.map((email) => (
-      email.threadId === threadId ? { ...email, isUnread: false } : email
-    )))
-    void fetchApi(`/api/support/email/threads/${encodeURIComponent(threadId)}/read`, {
-      method: 'POST',
-    }).catch(() => undefined)
+    const accountId = selectedAccountId
+    const finishRead = beginEmailRead(threadId)
+    void withRequestTimeout(fetchApi<{ success: boolean }>(`/api/support/email/threads/${encodeURIComponent(threadId)}/read`, {
+      method: 'POST', body: '{}',
+    })).then(res => {
+      if (!res.success) throw new Error('read failed')
+      finishRead(true)
+      window.dispatchEvent(new Event(INBOX_READ_REFRESH_EVENT))
+    }).catch(() => {
+      finishRead(false)
+      if (detailAccountRef.current === accountId && selectedThreadIdRef.current === threadId) setError('既読を保存できませんでした。会話を開き直して、もう一度お試しください。')
+    })
   }
 
   // 未選択の中央の「いちばん古い会話を開く」（ID27）。一覧の行を押した時と同じ開き方。
@@ -599,6 +607,27 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
     setChats,
     chats,
   })
+
+  // 一覧のクリックとURL指定の両方で、会話が実際に開けてから既読を保存する。
+  const readActions = useRef({ beginChatRead, setError })
+  readActions.current = { beginChatRead, setError }
+  const openedChatId = chatDetail?.id === visibleChatId ? visibleChatId : null
+  useEffect(() => {
+    if (!openedChatId) return
+    const accountId = selectedAccountId
+    readActions.current.setError('')
+    const finish = readActions.current.beginChatRead(openedChatId)
+    void withRequestTimeout(api.chats.markRead(openedChatId)).then(res => {
+      if (!res.success) throw new Error('read failed')
+      finish(true)
+      window.dispatchEvent(new Event(INBOX_READ_REFRESH_EVENT))
+    }).catch(() => {
+      finish(false)
+      if (detailAccountRef.current === accountId && selectedChatIdRef.current === openedChatId) {
+        readActions.current.setError('既読を保存できませんでした。会話を開き直して、もう一度お試しください。')
+      }
+    })
+  }, [openedChatId, selectedAccountId, readAttempt, detailAccountRef, selectedChatIdRef])
 
   /* G2：会話の要約と返信案（l1i3v）。AI を使っていない店では何も出さない。 */
   const inboxAi = useInboxAi(chatDetail?.id ?? null, selectedAccountId, chatDetail?.messages)

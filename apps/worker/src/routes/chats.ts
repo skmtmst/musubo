@@ -1,3 +1,4 @@
+import { requireOwnInboxReadInput } from '../middleware/inbox-read-input.js';
 import { inputJsonBoundary } from '../lib/input-errors.js';
 import { Hono } from 'hono';
 
@@ -60,7 +61,7 @@ chats.get('/api/chats', requireRole('owner', 'admin', 'staff'), get__api_chats_1
 chats.get('/api/chats/:id', requireVisibleChat, get__api_chats_id_2);
 
 // 開いた担当者だけを既読にする。対応状態は共有だが、既読位置は共有しない。
-chats.post('/api/chats/:id/read', requireRole('owner', 'admin', 'staff'), requireVisibleChat, inputJsonBoundary(), post__api_chats_id_read_3);
+chats.post('/api/chats/:id/read', requireRole('owner', 'admin', 'staff'), requireVisibleChat, inputJsonBoundary({}, { allowEmpty: true }), requireOwnInboxReadInput, post__api_chats_id_read_3);
 
 chats.post('/api/chats/read-all', requireRole('owner', 'admin', 'staff'), inputJsonBoundary(), post__api_chats_read_all_4);
 

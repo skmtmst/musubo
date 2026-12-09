@@ -159,6 +159,7 @@ export const chatsMethods = {
     markRead: (id: string) =>
       fetchApi<ApiResponse<{ isUnread: false }>>(`/api/chats/${id}/read`, {
         method: 'POST',
+        body: '{}',
       }),
     markAllRead: () =>
       fetchApi<ApiResponse<{ marked: true }>>('/api/chats/read-all', {

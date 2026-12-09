@@ -1,6 +1,6 @@
 'use client'
 import { api, fetchApi, type InboxStats } from '@/lib/api';
-import { UNANSWERED_REFRESH_EVENT } from '@/lib/events';
+import { INBOX_READ_REFRESH_EVENT, UNANSWERED_REFRESH_EVENT } from '@/lib/events';
 import { invalidateApiReads } from '@/lib/api/transport/read-cache';
 import { withRequestTimeout } from '@/lib/request-timeout';
 import { useEffect, useRef, useState } from 'react';
@@ -50,8 +50,10 @@ export function useInboxStats({ selectedAccountId, statusFilter, debouncedNameQu
       }, 120)
     }
     window.addEventListener(UNANSWERED_REFRESH_EVENT, refresh)
+    window.addEventListener(INBOX_READ_REFRESH_EVENT, refresh)
     return () => {
       window.removeEventListener(UNANSWERED_REFRESH_EVENT, refresh)
+      window.removeEventListener(INBOX_READ_REFRESH_EVENT, refresh)
       if (timer !== undefined) clearTimeout(timer)
     }
   }, [])

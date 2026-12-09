@@ -168,3 +168,67 @@ test('LINEの未読数は担当者ごとの実際の受信だけを数え、テ�
  expect((await rows('line',{},'reader-b')).find(row=>row.id==='counted')).toMatchObject({isUnread:false,unreadCount:0})
  expect((await rows('line',{},'reader-a')).find(row=>row.id==='counted')).toMatchObject({isUnread:true,unreadCount:1})
 })
+
+// ブラウザ・中継が本文なしPOSTを空のストリームとして渡しても、既読を保存する。
+test.each(['', '{}'])('既読APIはJSONの空本文と空オブジェクトを受け付ける: %j', async body => {
+  seed('line', 'empty-body')
+  const response = await app().request('/api/chats/empty-body/read', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body,
+  }, { DB: db.db })
+  expect(response.status).toBe(200)
+  expect((await rows('line', { unreadOnly: '1' }))).toEqual([])
+  expect((await rows('line', {}, 'reader-b'))[0]).toMatchObject({ isUnread: true, unreadCount: 1 })
+})
+
+test('既読の保存は会話を作らず、個人未読の集計と一覧だけを減らす', async () => {
+  seed('line', 'read-complete', { status: 'resolved' })
+  const counts = async () => {
+    const response = await app().request('/api/chats/quick-counts?lineAccountId=account-a&unreadOnly=1&channel=line', {}, { DB: db.db })
+    expect(response.status).toBe(200)
+    return (await response.json() as { data: { all: number } }).data.all
+  }
+  expect(await counts()).toBe(1)
+  const response = await app().request('/api/chats/read-complete/read', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }, { DB: db.db })
+  expect(response.status).toBe(200)
+  expect(await counts()).toBe(0)
+  expect((await rows('line'))[0]).toMatchObject({ isUnread: false, unreadCount: 0 })
+  expect(db.raw.prepare('SELECT status FROM chats WHERE id=?').get('read-complete')).toEqual({status:'resolved'})
+
+  // 友だちIDで開いた場合も、既読位置以外の業務データを増やさない。
+  db.raw.prepare('DELETE FROM chats WHERE id=?').run('read-complete')
+  expect((await app().request('/api/chats/read-complete/read', {method:'POST'}, {DB:db.db})).status).toBe(200)
+  expect(db.raw.prepare('SELECT COUNT(*) AS n FROM chats').get()).toEqual({n:0})
+})
+
+test('担当者の絞り込みの未読数も一覧と同じ本人の既読位置から数える', async () => {
+  seed('line', 'already-read', { read:true, status:'unread' })
+  seed('line', 'still-unread', { status:'resolved' })
+  const stats = async (actor = 'reader-a') => {
+    const response = await app(actor).request('/api/chats/stats?lineAccountId=account-a', {}, {DB:db.db})
+    expect(response.status).toBe(200)
+    return (await response.json() as {data:{waiting:number;assigneeUnread:{unread:number}[]}}).data
+  }
+  expect((await stats()).assigneeUnread).toEqual([expect.objectContaining({unread:1})])
+  expect((await stats('reader-b')).assigneeUnread).toEqual([expect.objectContaining({unread:2})])
+  expect((await app().request('/api/chats/still-unread/read', {method:'POST'}, {DB:db.db})).status).toBe(200)
+  expect((await stats()).assigneeUnread).toEqual([])
+  // 既読を進めても、未対応の業務状態と他の担当者の未読は維持する。
+  expect((await stats()).waiting).toBe(1)
+  expect((await stats('reader-b')).assigneeUnread).toEqual([expect.objectContaining({unread:2})])
+})
+
+test('会話の設定行がまだない受信も、一覧・左メニュー・担当者の未読数に含める', async () => {
+  seed('line', 'incoming-only')
+  db.raw.prepare('DELETE FROM chats WHERE id=?').run('incoming-only')
+  const total = async (path: string) => {
+    const response = await app().request(path, {}, {DB:db.db})
+    expect(response.status).toBe(200)
+    return (await response.json() as {data:{all:number;assigneeUnread:{operatorId:null;unread:number}[]}}).data
+  }
+  expect((await rows('line'))[0]).toMatchObject({isUnread:true,unreadCount:1})
+  expect((await total('/api/chats/quick-counts?lineAccountId=account-a&unreadOnly=1&channel=line')).all).toBe(1)
+  expect((await total('/api/chats/stats?lineAccountId=account-a')).assigneeUnread).toEqual([{operatorId:null,operatorName:null,unread:1}])
+  expect((await app().request('/api/chats/incoming-only/read',{method:'POST'},{DB:db.db})).status).toBe(200)
+  expect((await total('/api/chats/stats?lineAccountId=account-a')).assigneeUnread).toEqual([])
+  expect(db.raw.prepare('SELECT COUNT(*) AS n FROM chats').get()).toEqual({n:0})
+})
