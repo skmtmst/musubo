@@ -88,10 +88,10 @@ describe('リマインダの残りの板ID', () => {
     expect(document.querySelector('[data-design-node="RrYYJ"]')).not.toBeNull()
   })
 
-  it('閲覧のみの人には a5C1p の帯が出る', async () => {
+  it('閲覧のみの人には型の閲覧案内が出る', async () => {
     mode = 'viewer'
     render(React.createElement(RemindersPage))
-    await waitFor(() => expect(document.querySelector('[data-design-node="a5C1p"]')?.textContent).toContain('閲覧のみで見ています'))
+    await waitFor(() => expect(document.querySelector('[data-read-only-notice]')?.textContent).toContain('閲覧のみで見ています'))
   })
 
   it('狭い幅では Iffil、通常幅では apLqS になる', async () => {

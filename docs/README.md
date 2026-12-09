@@ -1,3 +1,4 @@
+- [一覧の検索と絞り込みの配置をそろえた変更履歴](release-log/unreleased/397-kenta-list-toolbar.md)
 - [検証環境の固定件数集計の反映履歴](release-log/unreleased/338-kenta-readonly-count.md)
 > 文書：目的別の文書入口｜区分：今の説明｜最終確認：2026-10-19（日本時間）
 - [クーポンをテンプレートから独立させた追加と変更の履歴](release-log/unreleased/346-claude-coupon-independent.md)

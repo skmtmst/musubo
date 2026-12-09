@@ -140,13 +140,21 @@ describe('一覧の操作が実クエリへつながる (N-072)', () => {
     expect(latest).toContain('page=1')
   })
 
-  it('状態は「すべて」と4つのすべる切り替え（apLqS）', async () => {
+  it('状態の5択をメニューへ入れ、選んだ値と解除を実クエリへ渡す', async () => {
     await act(async () => { root.render(<RemindersPage />) })
     await flush()
-    const control = host.querySelector('[data-segmented-control][aria-label="状態で絞り込む"]')
-    expect(control).toBeTruthy()
-    const names = [...control!.querySelectorAll('button')].map((button) => button.textContent?.trim())
-    expect(names).toEqual(['すべて', '有効', '下書き', '停止中', '失敗あり'])
+    expect(host.querySelector('[data-segmented-control][aria-label="状態で絞り込む"]')).toBeNull()
+    for (const [label, value] of [['有効', 'active'], ['下書き', 'draft'], ['停止中', 'stopped'], ['失敗あり', 'failed'], ['すべて', null]] as const) {
+      act(() => { (host.querySelector('button[aria-label^="よく使う絞り込み"]') as HTMLButtonElement).click() })
+      await flush()
+      const options = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+      expect(options.slice(0, 5).map(item => item.textContent?.trim())).toEqual(['すべて', '有効', '下書き', '停止中', '失敗あり'])
+      const selected = options.find(item => item.textContent?.trim() === label)
+      expect(selected).toBeTruthy()
+      act(() => { selected!.click() })
+      await flush()
+      expect(new URL(listCalls().at(-1)!, 'http://fixture.test').searchParams.get('status')).toBe(value)
+    }
   })
 
   it('実データに対応しない「基準日」の日付入力は置かない', async () => {

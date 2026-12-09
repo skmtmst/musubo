@@ -3,7 +3,7 @@ import { rememberStaffIdentity, forgetStaffIdentity } from '@/lib/staff-identity
 import type { StaffMember } from '@line-crm/shared'
 
 import React from 'react'
-import { cleanup, fireEvent, render } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 type ApiResult = { success: boolean; data?: unknown; meta?: unknown }
@@ -84,9 +84,9 @@ describe('共通情報V8一覧の戻した表示', () => {
     ]
     const rendered = await renderList()
     await rendered.findByText('ふつう')
-    const chip = rendered.getAllByText('期限切れ').find((el) => el.tagName === 'BUTTON')
-    if (!chip) throw new Error('expired chip is missing')
-    fireEvent.click(chip)
+    fireEvent.click(rendered.getByRole('button', { name: 'よく使う絞り込み' }))
+    const menu = screen.getByRole('menu', { name: 'よく使う絞り込み' })
+    fireEvent.click(within(menu).getByRole('menuitem', { name: '期限切れ', exact: true }))
     expect(rendered.queryByText('ふつう')).toBeNull()
     expect(rendered.getByText('切れた')).toBeTruthy()
   })

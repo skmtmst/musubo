@@ -331,7 +331,9 @@ describe('数を 0 に見せない', () => {
       { ...ruleA, id: 'used', name: '当たるルール', hits: { period: 4, total: 9 } },
     ] }))
     renderList(); await flush()
-    fireEvent.click(host.querySelector('button[title="今月1度も当たっていないルール"]') as HTMLButtonElement)
+    fireEvent.click(screen.getByRole('button', { name: /^よく使う絞り込み/ }))
+    await flush()
+    fireEvent.click(screen.getByRole('menuitem', { name: '今月0回' }))
     await flush()
     expect(host.textContent).toContain('当たらないルール')
     expect(host.textContent).not.toContain('数えられないルール')

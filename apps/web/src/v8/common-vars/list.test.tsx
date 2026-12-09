@@ -145,7 +145,7 @@ function buttonByLabel(label: string): HTMLButtonElement {
 }
 
 function buttonByText(text: string): HTMLElement {
-  const found = ([...document.querySelectorAll('button, [role="menuitem"]')]
+  const found = ([...document.querySelectorAll('[role="menuitem"]')].find(element => element.textContent?.trim() === text) ?? [...document.querySelectorAll('button')]
     .find((element) => element.textContent?.trim() === text) ?? querySupplementaryPageAction(text)) as HTMLElement | undefined
   expect(found, `「${text}」がありません`).toBeTruthy()
   return found as HTMLElement
@@ -240,13 +240,17 @@ describe('V8 共通情報の一覧（src/v8）の動き', () => {
     expect(host.textContent).toContain('「問い合わせ先」が空のまま 2か所で使われています。')
   })
 
-  it('札「下書き・止めた」で下書きだけになり、もう一度押すと戻る', async () => {
+  it('メニュー「下書き・止めた」で下書きだけになり、もう一度選ぶと戻る', async () => {
     act(() => { root.render(<CommonVarsListV8 />) })
+    await flush()
+    act(() => { (host.querySelector('button[aria-label^="よく使う絞り込み"]') as HTMLButtonElement).click() })
     await flush()
     act(() => { buttonByText('下書き・止めた').click() })
     await flush()
     expect(host.textContent).toContain('臨時のお知らせ')
     expect(host.textContent).not.toContain('株式会社NEN')
+    act(() => { (host.querySelector('button[aria-label^="よく使う絞り込み"]') as HTMLButtonElement).click() })
+    await flush()
     act(() => { buttonByText('下書き・止めた').click() })
     await flush()
     expect(host.textContent).toContain('株式会社NEN')

@@ -1,5 +1,7 @@
 'use client'
 
+import { Check as FilterCheck, Bookmark as FilterBookmark } from 'lucide-react'
+
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 
 import { DetailContent, DetailField, DetailSection } from '@/components/shared/detail-content'
@@ -18,7 +20,7 @@ import { useListUrlValue, readListUrlParam, useListScrollMemory, useListUrlFlag,
 import { captureScenarioWriteAccess, useScenarioWriteAccess, type ScenarioWriteOperation } from './write-access'
 import { RovingTbody } from '@/components/shared/row-roving';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Bookmark, CalendarPlus, CheckCheck, Folder as FolderIcon, ListVideo, Pause, Play, Plus, Send, Square, Users, Workflow } from 'lucide-react';
+import { CheckCheck, Folder as FolderIcon, ListVideo, Play, Plus, Send, Square, Users, Workflow } from 'lucide-react';
 
 
 import Link from '@/components/shared/list-navigation'
@@ -50,17 +52,15 @@ import KpiCard from '@/components/shared/kpi-card'
 import KpiBand from '@/components/shared/kpi-band'
 import Notice from '@/components/shared/notice'
 import Checkbox from '@/components/shared/checkbox'
-import Select from '@/components/shared/select'
 import PageSizeSelect from '@/components/shared/page-size-select'
 import { PAGE_SIZES as STANDARD_PAGE_SIZES } from '@/components/shared/page-size-select';
-import FilterChip from '@/components/shared/filter-chip'
 import ManagedFolderPanel from '@/components/shared/managed-folder-panel'
 
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import Dialog, { DialogActions } from '@/components/shared/dialog'
 import Card, { CardHeader } from '@/components/shared/card'
 import HelpTip from '@/components/shared/help-tip'
-import type { ActionMenuItem } from '@/components/shared/action-menu';
+import ActionMenu, { type ActionMenuItem } from '@/components/shared/action-menu';
 import { RowMenu } from '@/components/shared/row-actions';
 import ContextMenu, { type ContextMenuItem } from '@/components/shared/context-menu';
 import InlineEdit from '@/components/shared/inline-edit'
@@ -99,11 +99,6 @@ const UNFILED = '__unfiled__'
 /** 1ページに出す件数の選択肢（表示は PageSizeSelect が「N件表示」にする）。 */
 const PAGE_SIZE_OPTIONS = STANDARD_PAGE_SIZES
 
-/** よく使う絞り込み（数えられるものだけ）。札の「停止中のみ」と対になる「有効のみ」。 */
-const SAVED_FILTER_OPTIONS = [
-  { value: '', label: 'よく使う絞り込み' },
-  { value: 'active', label: '有効のみ' },
-]
 
 type ScenarioRow = Scenario & {
   stepCount?: number
@@ -165,6 +160,8 @@ export default function ScenariosListV8() {
   /* 絞り込み・検索語・ページは URL に置く（戻ると同じ一覧に戻る。動きの点検 5 番）。 */
   const [nameQuery, setNameQuery] = useListUrlParam('q')
   const [serverQuery, setServerQuery] = useState(() => clampSearchQuery(readListUrlParam('q').trim()))
+  const [filterMenuOpen, setFilterMenuOpen] = useState(false)
+  const filterAnchor = useRef<HTMLButtonElement | null>(null)
   /** よく使う絞り込み。いま数えられるのは「停止中のみ」「今月作った」「有効のみ」。 */
   const [stoppedOnly, setStoppedOnly] = useListUrlFlag('stopped')
   const [createdThisMonthOnly, setCreatedThisMonthOnly] = useListUrlFlag('thisMonth')
@@ -838,11 +835,7 @@ export default function ScenariosListV8() {
       ? Math.max(0, overallTotal - folderedTotal - unfiledCount)
       : 0
 
-  const folderSelectOptions = [
-    { value: '', label: 'フォルダ：すべて' },
-    ...folders.map((f) => ({ value: f.id, label: `フォルダ：${f.name}` })),
-    { value: UNFILED, label: 'フォルダ：未分類' },
-  ]
+
 
   const createButton = (full: boolean) => (
     <Button
@@ -1260,47 +1253,32 @@ export default function ScenariosListV8() {
 
   /* ===== 道具の段の部品（広い板と狭い板で同じものを並べ替える） ===== */
 
-  const filterChips = (
-    <div role="group" aria-label="状態で絞り込む" className={styles.chipGroup}>
-      <FilterChip
-        selected={stoppedOnly}
-        onChange={(next) => {
-          setStoppedOnly(next)
-          if (next && savedFilter === 'active') setSavedFilter('')
-        }}
-        title="止めてあるシナリオだけ"
-        icon={<Pause size={16} aria-hidden="true" />}
-      >
-        停止中のみ
-      </FilterChip>
-      <FilterChip
-        selected={createdThisMonthOnly}
-        onChange={(next) => setCreatedThisMonthOnly(next)}
-        title="今月（日本時間）作ったシナリオだけ"
-        icon={<CalendarPlus size={16} aria-hidden="true" />}
-      >
-        今月作った
-      </FilterChip>
-    </div>
-  )
-
-  const savedFilterControl = (
-    <SaveErrorField names={["savedFilter","saved_filter"]}><Select
-      aria-label="よく使う絞り込み"
-      size="full"
-      icon={<Bookmark aria-hidden="true" />}
-      valueAlign="start"
-      showChevron={false}
-      iconOnly={narrow}
-      value={savedFilter}
-      onChange={(value) => {
-        setSavedFilter(value)
-        if (value === 'active') setStoppedOnly(false)
-      }}
-      options={SAVED_FILTER_OPTIONS}
-    /></SaveErrorField>
-  )
-  const savedBox = narrow ? savedFilterControl : <div className={styles.savedBox}>{savedFilterControl}</div>
+  const filterChoices = [
+    { id: 'stopped', label: '停止中のみ', active: stoppedOnly, run: () => { setStoppedOnly(!stoppedOnly); if (!stoppedOnly && savedFilter === 'active') setSavedFilter('') } },
+    { id: 'month', label: '今月作った', active: createdThisMonthOnly, run: () => setCreatedThisMonthOnly(!createdThisMonthOnly) },
+    { id: 'active', label: '有効のみ', active: savedFilter === 'active', run: () => { setSavedFilter(savedFilter === 'active' ? '' : 'active'); setStoppedOnly(false) } },
+  ]
+  const activeFilterLabels = filterChoices.filter(item => item.active && item.id !== 'all').map(item => item.label)
+  const savedBox = <>
+    <Button variant="secondary" type="button" filterActive={activeFilterLabels.length > 0}
+      aria-label={activeFilterLabels.length ? `よく使う絞り込み：${activeFilterLabels.join('・')}` : 'よく使う絞り込み'}
+      title={activeFilterLabels.length ? activeFilterLabels.join('・') : 'よく使う絞り込み'}
+      aria-haspopup="menu" aria-expanded={filterMenuOpen}
+      onClick={event => { filterAnchor.current = event.currentTarget; setFilterMenuOpen(open => !open) }}>
+      <FilterBookmark size={16} aria-hidden="true" />
+      {activeFilterLabels.length === 0 ? 'よく使う絞り込み' : activeFilterLabels.length === 1 ? activeFilterLabels[0] : `絞り込み（${formatNumber(activeFilterLabels.length)}件）`}
+    </Button>
+    <ActionMenu open={filterMenuOpen} onClose={() => setFilterMenuOpen(false)} anchorRef={filterAnchor}
+      matchAnchorWidth ariaLabel="よく使う絞り込み" choiceHeading="状態と作成時期" items={[
+        ...filterChoices.map(item => ({ id: item.id, label: item.label,
+          icon: item.active ? <FilterCheck size={16} aria-hidden="true" /> : <span aria-hidden="true" />,
+          onSelect: () => { setFilterMenuOpen(false); item.run() },
+        })),
+        ...(activeFilterLabels.length ? [{ id: 'clear-filters', label: 'すべて外す', dividerBefore: true,
+          onSelect: () => { setFilterMenuOpen(false); setStoppedOnly(false); setCreatedThisMonthOnly(false); setSavedFilter('') },
+        }] : []),
+      ]} />
+  </>
 
   const perPageBox = (
     <div data-per-page-select>
@@ -1308,24 +1286,18 @@ export default function ScenariosListV8() {
     </div>
   )
 
-  const folderSelect = (
-    <SaveErrorField names={["folderFilter","folderId","folder","folder_filter"]}><Select width={narrow ? 152 : undefined} narrowFolderPicker aria-label="フォルダ" value={folderFilter} onChange={setFolderFilter} options={folderSelectOptions} /></SaveErrorField>
-  )
 
   const filteredCount =
     scenarioFilterActive && scenarioList.loaded ? (
       <p className={styles.filteredCount}>条件に一致したシナリオ：{formatNumber(scenarioList.total)} 件</p>
     ) : null
 
-  /*
-   * 1152 の板：案内の帯 → 1段目「作る・フォルダ・探す … 件数」→ 2段目「札・よく使う絞り込み（印だけ）」。
-   * 部品は広い板と同じもの（動きは同じ）。並びと段だけを変える。
-   */
+  /* 狭い板では作る操作を見出しへ移し、道具は1行にそろえる。 */
 
 
   const wideToolbar = (
     <>
-      <ListToolbar
+      <ListToolbar singleRow
         search={{
           placeholder: 'シナリオ名で探す',
           label: 'シナリオ名で探す',
@@ -1333,7 +1305,6 @@ export default function ScenariosListV8() {
           value: nameQuery,
           onChange: (value) => setNameQuery(clampSearchQuery(value)),
         }}
-        filters={filterChips}
         trailing={<>
           {savedBox}
           {perPageBox}
@@ -1355,7 +1326,7 @@ export default function ScenariosListV8() {
   }
 
   return (
-    <SaveErrorScope errors={saveErrors}><ListPage
+    <SaveErrorScope errors={saveErrors}><ListPage createPlacement="narrow-heading"
       heightMode="content"
       toolbarSpacing={narrow ? undefined : 'section'}
       noticeSpacing="section"
@@ -1483,7 +1454,11 @@ menuItems: [...(rowMenuItems(panelRow).filter(item => item.id !== 'results').map
         <ConfirmDialog open={pendingStop !== null && stopWindowScope.current === renderedScope} title="選んだシナリオを停止しますか？" description="これから送る予定のシナリオ配信が止まります。" confirmLabel="停止する" confirmDisabled={!publishAccess.allowed || !scenarioList.loaded || stopLoading || stopPeople === null} confirmLockedReason={publishAccess.reason} onCancel={() => { stopWindow.current = {}; setPendingStop(null) }} busy={stopBusy} error={stopError || undefined} onSuccess={() => { stopWindow.current = {}; setPendingStop(null) }} onConfirm={() => runConfirmedStop()} ><OperationTargetSummary accounts={stopAccountTargets.accounts} allAccounts={stopAccountTargets.allAccounts} /><p className="text-body">{stopLoading ? '対象を確認しています。' : stopPeople === null ? '対象を確認できません。' : `配信中・配信処理中の購読 ${formatNumber(stopPeople)} 件`}</p></ConfirmDialog>
         {folderPanel}
       </>}
-      collapsedFolders={<>{createButton(false)}{folderSelect}</>}
+      folderNav={{ rows: [
+          { id: '', kind: 'all', label: 'すべて' },
+          ...folders.map(folder => ({ ...folder, label: folder.name, kind: 'folder' as const })),
+          { id: UNFILED, kind: 'unfiled', label: '未分類' },
+        ], activeId: folderFilter, onSelect: id => detailGuard.protect(() => setFolderFilter(id)), createAction: createButton(false) }}
       toolbar={wideToolbar}
       pagination={listPager}
     >

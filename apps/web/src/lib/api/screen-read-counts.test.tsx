@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { StrictMode, useEffect, type ReactNode } from 'react'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { api } from '../api'
 import { loadLineAccounts } from '../line-accounts-cache'
@@ -118,8 +118,16 @@ it('登録メディアは一覧1本と件数一括1本。容量も1本にし、�
   expect(count('/api/media/quota')).toBe(1)
   expect(count('/api/staff/me')).toBe(1)
   // 種別・未使用・保管済みの実値と容量を、一覧の部分件数で置き換えない。
-  expect(screen.getByText('画像 8')).toBeTruthy()
-  expect(screen.getByText('どこでも使っていない 3')).toBeTruthy()
+  const filter = screen.getByRole('button', { name: 'よく使う絞り込み' })
+  fireEvent.click(filter)
+  const menu = screen.getByRole('menu', { name: 'よく使う絞り込み' })
+  expect(within(menu).getByRole('menuitem', { name: '画像 8', exact: true })).toBeTruthy()
+  expect(within(menu).getByRole('menuitem', { name: 'どこでも使っていない 3', exact: true })).toBeTruthy()
+  fireEvent.click(filter)
+  await settle()
+  expect(count('/api/media')).toBe(1)
+  expect(count('/api/media/counts')).toBe(1)
+  expect(count('/api/media/quota')).toBe(1)
   expect(screen.getByRole('heading', { name: '登録メディア一覧', exact: true })).toBeTruthy()
   expect(screen.getByRole('button', { name: /^すべて\s*21$/ })).toBeTruthy()
   expect(document.body.textContent).toContain('登録メディア21件')

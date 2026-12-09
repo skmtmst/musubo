@@ -1,7 +1,8 @@
 'use client'
 
+import { Check as FilterCheck, Bookmark as FilterBookmark } from 'lucide-react'
+
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
-import SegmentedControl from '@/components/shared/segmented'
 
 import { openCommonVarDelete,prepareCommonVarRemoval,removeCommonVars } from './list-delete-actions'
 import { renderCommonVarDialogs } from './list-dialogs'
@@ -22,7 +23,7 @@ import { OverlayDepthContext } from '@/components/shared/overlay-utils'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 
-import { type ActionMenuItem } from '@/components/shared/action-menu'
+import ActionMenu, { type ActionMenuItem } from '@/components/shared/action-menu'
 import { classifyApiFailure,permissionDeniedMessage } from '@/components/shared/api-error-message'
 import Button from '@/components/shared/button'
 import { type ContextMenuItem } from '@/components/shared/context-menu'
@@ -77,6 +78,8 @@ function CommonVarsListInner() {
   const canExport = useFeatureAccess('commonVars', 'export')
 
   const [items, setItems] = useState<CommonVar[]>([])
+  const [filterMenuOpen, setFilterMenuOpen] = useState(false)
+  const filterAnchor = useRef<HTMLButtonElement | null>(null)
   const [folders, setFolders] = useState<Folder[]>([])
   const [unfiledCount, setUnfiledCount] = useState<number | null>(null)
   const [loading, setLoading] = useState(true)
@@ -740,16 +743,29 @@ function CommonVarsListInner() {
     setPage(1)
   }
   const showExpiredChip = chip === 'expired' || stats.expiredCount > 0
-  const filterChips = (
-    <SegmentedControl<VarsChip> aria-label="状態で絞り込む" fit="content" value={chip} onClear={() => { setChip('all'); setPage(1) }} onChange={(value) => { setChip(value); setPage(1) }} options={[
-      { value: 'all', label: 'すべて' },
-      { value: 'empty', label: '空のまま', title: '中身が空のもの' },
-      { value: 'scheduled', label: '期限つき', title: '有効期間か、決めた日の切り替えがあるもの' },
-      { value: 'unused', label: '使われていない', title: 'どこにも差し込まれていないもの' },
-      { value: 'draftStopped', label: '下書き・止めた', title: '下書きと、止めているもの' },
-      ...(showExpiredChip ? [{ value: 'expired' as const, label: '期限切れ', title: '期限が切れたもの' }] : []),
-    ]} />
-  )
+  const filterChoices = [{ value: 'all', label: 'すべて' }, { value: 'empty', label: '空のまま' }, { value: 'scheduled', label: '期限つき' }, { value: 'unused', label: '使われていない' }, { value: 'draftStopped', label: '下書き・止めた' }, ...(showExpiredChip ? [{ value: 'expired', label: '期限切れ' }] : [])].map(option => ({ id: option.value, label: option.label, active: chip === option.value, run: () => { setChip(chip === option.value ? 'all' : option.value as VarsChip); setPage(1) } }))
+  const activeFilterLabels = filterChoices.filter(item => item.active && item.id !== 'all').map(item => item.label)
+  const savedBox = <>
+    <Button variant="secondary" type="button" filterActive={activeFilterLabels.length > 0}
+      aria-label={activeFilterLabels.length ? `よく使う絞り込み：${activeFilterLabels.join('・')}` : 'よく使う絞り込み'}
+      title={activeFilterLabels.length ? activeFilterLabels.join('・') : 'よく使う絞り込み'}
+      aria-haspopup="menu" aria-expanded={filterMenuOpen}
+      onClick={event => { filterAnchor.current = event.currentTarget; setFilterMenuOpen(open => !open) }}>
+      <FilterBookmark size={16} aria-hidden="true" />
+      {activeFilterLabels.length === 0 ? 'よく使う絞り込み' : activeFilterLabels.length === 1 ? activeFilterLabels[0] : `絞り込み（${formatNumber(activeFilterLabels.length)}件）`}
+    </Button>
+    <ActionMenu open={filterMenuOpen} onClose={() => setFilterMenuOpen(false)} anchorRef={filterAnchor}
+      matchAnchorWidth ariaLabel="よく使う絞り込み" choiceHeading="状態" items={[
+        ...filterChoices.map(item => ({ id: item.id, label: item.label,
+          icon: item.active ? <FilterCheck size={16} aria-hidden="true" /> : <span aria-hidden="true" />,
+          onSelect: () => { setFilterMenuOpen(false); item.run() },
+        })),
+        ...(activeFilterLabels.length ? [{ id: 'clear-filters', label: 'すべて外す', dividerBefore: true,
+          onSelect: () => { setFilterMenuOpen(false); setChip('all'); setPage(1) },
+        }] : []),
+      ]} />
+  </>
+
   /* 並び替え：絵に無いが今の機能。場所を取らないよう印だけのボタン＋メニュー。 */
   const orderLabel = ORDER_OPTIONS.find((option) => option.value === order)?.label ?? ''
   const orderBox = <ListToolbarSort value={order} onChange={(value) => { setOrder(value as typeof order); setPage(1) }} options={ORDER_OPTIONS} />
@@ -774,16 +790,15 @@ function CommonVarsListInner() {
    */
 
   const wideToolbar = (
-    <ListToolbarFrame>
-      <ListToolbar
+    <ListToolbarFrame singleRow>
+      <ListToolbar singleRow
         search={{
           placeholder: '名前・差し込み名・中身',
           label: '共通情報を検索',
           value: query,
           onChange: onSearch,
         }}
-        filters={filterChips}
-        trailing={<>{orderBox}{perPageBox}</>}
+        trailing={<>{savedBox}{orderBox}{perPageBox}</>}
       />
     </ListToolbarFrame>
   )
@@ -866,7 +881,7 @@ function CommonVarsListInner() {
   const overlays = <>{renderCommonVarDialogs({ activeIndex, activeItem, activeStopped, applyStatus, batchReason, batchRequestRef, canWrite, closeDelete, closeStatusDialog, confirmDirectDelete, confirmReplacement, confirmStopInstead, current, deleteBatchError, deleteBusy, deleteChoice, deleteError, deleteImpact, deletePhase, deleteReason, deleteTarget, deleteTargets, deleting, folderDotOf, items, openDelete, openStatusDialog, panelStatus, removeSelected, renameVar, replacementCandidates, replacementId, replacementImpact, replacementPhase, router, selectedAccountId, selectReplacement, setActiveId, setBatchReason, setDeleteBatchError, setDeleteChoice, setDeleteReason, setDeleteTargets, setPanelStatus, setStatusError, setStatusReason, setTypedKey, setUsageExpanded, statusAction, statusBusy, statusError, statusReason, statusScheduled, statusTarget, typedKey, usageExpanded, nameSaving, nameReset, setNameDirty, setNameSaving, protect })}<OverlayDepthContext.Provider value={depth + 2}><UnsavedLeaveDialog open={guard.leaveTarget !== null} busy={savingChanges} onConfirm={guard.confirmLeave} onCancel={guard.cancelLeave} /></OverlayDepthContext.Provider></>
 
   return (
-    <SaveErrorScope errors={saveErrors}><ListPage
+    <SaveErrorScope errors={saveErrors}><ListPage createPlacement="narrow-heading"
       skeleton
       boardId={narrow ? 'XIzkJ' : canWrite ? 'FM94M' : 'OxSw8'}
       headingSize="regular"

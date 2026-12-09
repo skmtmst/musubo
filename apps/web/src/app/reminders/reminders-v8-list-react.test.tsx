@@ -257,7 +257,7 @@ test('v8 の閲覧のみは選択を隠し、作成とフォルダ追加を理�
   await act(async () => root.render(<RemindersPage />))
   await settle()
   await eventually(() => {
-    expect(host.querySelector('[data-design-node="a5C1p"]')?.textContent).toContain('閲覧のみで見ています')
+    expect(host.querySelector('[data-template-region="heading"] [data-template-region="notice"]')?.textContent).toContain('閲覧のみで見ています')
     expect(host.textContent).toContain('契約終了の前に知らせる')
   })
   const create = [...host.querySelectorAll('button')].filter(button => button.textContent?.includes('リマインダを作る'))
@@ -392,4 +392,34 @@ test.each([false, true])('リマインダの一覧行に未分類の丸を出す
     expect(row.querySelector('[data-folder-dot]')?.getAttribute('data-folder-dot')).toBe('unfiled')
     if (narrow) expect(document.querySelector('[data-design-node="Iffil"]')).not.toBeNull()
   } finally { media.mockRestore() }
+})
+
+test('URLの状態をメニューへ引き継ぎ、選択と解除を同じ一覧の口へ渡す', async () => {
+  window.history.replaceState(null, '', '/reminders?status=有効')
+  const states: Array<string | null> = []
+  handler = url => {
+    if (url.pathname === '/api/reminders' && url.searchParams.get('limit') === '20') states.push(url.searchParams.get('status'))
+    return base(url)
+  }
+  try {
+    await act(async () => root.render(<RemindersPage />))
+    await eventually(() => expect(states.at(-1)).toBe('active'))
+    expect(host.querySelector('button[aria-label="よく使う絞り込み：有効"]')).toBeTruthy()
+    const choose = async (label: string) => {
+      await act(async () => (host.querySelector('button[aria-label^="よく使う絞り込み"]') as HTMLButtonElement).click())
+      await settle()
+      const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(element => element.textContent?.trim() === label)
+      expect(item).toBeTruthy()
+      await act(async () => item!.click())
+      await settle()
+    }
+    await choose('失敗あり')
+    await eventually(() => expect(states.at(-1)).toBe('failed'))
+    expect(new URLSearchParams(window.location.search).get('status')).toBe('失敗あり')
+    expect(host.querySelector('button[aria-label="よく使う絞り込み：失敗あり"]')).toBeTruthy()
+    await choose('すべて外す')
+    await eventually(() => expect(states.at(-1)).toBeNull())
+    expect(new URLSearchParams(window.location.search).get('status') || '').toBe('')
+    expect(host.querySelector('button[aria-label="よく使う絞り込み"]')).toBeTruthy()
+  } finally { window.history.replaceState(null, '', '/reminders') }
 })

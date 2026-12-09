@@ -1,5 +1,7 @@
 'use client'
 
+import { Check as FilterCheck, Bookmark as FilterBookmark } from 'lucide-react'
+
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
 
 import { renderFormDialogs } from './list-dialogs'
@@ -23,13 +25,12 @@ import { useCallback,useContext,useEffect,useMemo,useRef,useState,type MouseEven
 import Link from '@/components/shared/list-navigation'
 import { RowNameLink,StatusCell } from '@/components/shared/table'
 
-import { type ActionMenuItem } from '@/components/shared/action-menu'
+import ActionMenu, { type ActionMenuItem } from '@/components/shared/action-menu'
 import { loadFailureCopy } from '@/components/shared/api-error-message'
 import Button from '@/components/shared/button'
 import ContextMenu,{ type ContextMenuItem } from '@/components/shared/context-menu'
 import EmptyList from '@/components/shared/empty-list'
 import { emptyValue } from '@/components/shared/empty-value'
-import SegmentedControl from '@/components/shared/segmented'
 import FolderPanel,{ FolderPanelNote,type FolderPanelRow } from '@/components/shared/folder-panel'
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
@@ -105,6 +106,8 @@ export default function FormsListV8() {
   const narrow = useNarrowViewport()
 
   const [forms, setForms] = useState<Form[]>([])
+  const [filterMenuOpen, setFilterMenuOpen] = useState(false)
+  const filterAnchor = useRef<HTMLButtonElement | null>(null)
   const [folders, setFolders] = useState<Folder[]>([])
   const [unfiledCount, setUnfiledCount] = useState<number | null>(null)
   const [folderDialogOpen, setFolderDialogOpen] = useState(false)
@@ -944,21 +947,29 @@ export default function FormsListV8() {
 
   /* ===== 道具の段の部品（広い板と 1152 で同じものを並べ替える） ===== */
   const onSearch = (value: string) => updateListState({ query: value, page: 1 })
-  const filterChips = (
-    <SegmentedControl<FormFilter>
-      aria-label="状態で絞り込む"
-      value={formFilter}
-      onChange={(next) => updateListState({ filter: next, page: 1 })}
-      options={([
-        { value: 'all', label: 'すべて' },
-        { value: 'published', label: '公開中' },
-        { value: 'draft', label: '下書き' },
-        { value: 'stored', label: '情報欄に保存' },
-        { value: 'archived', label: 'アーカイブ済み' },
-        ...(formFilter === 'pending' ? [{ value: 'pending' as const, label: '後処理未完' }] : []),
-      ] satisfies Array<{ value: FormFilter; label: string }>)}
-    />
-  )
+  const filterChoices = [{ value: 'all', label: 'すべて' }, { value: 'published', label: '公開中' }, { value: 'draft', label: '下書き' }, { value: 'stored', label: '情報欄に保存' }, { value: 'archived', label: 'アーカイブ済み' }, ...(formFilter === 'pending' ? [{ value: 'pending', label: '後処理未完' }] : [])].map(option => ({ id: option.value, label: option.label, active: formFilter === option.value, run: () => { updateListState({ filter: option.value as FormFilter, page: 1 }) } }))
+  const activeFilterLabels = filterChoices.filter(item => item.active && item.id !== 'all').map(item => item.label)
+  const savedBox = <>
+    <Button variant="secondary" type="button" filterActive={activeFilterLabels.length > 0}
+      aria-label={activeFilterLabels.length ? `よく使う絞り込み：${activeFilterLabels.join('・')}` : 'よく使う絞り込み'}
+      title={activeFilterLabels.length ? activeFilterLabels.join('・') : 'よく使う絞り込み'}
+      aria-haspopup="menu" aria-expanded={filterMenuOpen}
+      onClick={event => { filterAnchor.current = event.currentTarget; setFilterMenuOpen(open => !open) }}>
+      <FilterBookmark size={16} aria-hidden="true" />
+      {activeFilterLabels.length === 0 ? 'よく使う絞り込み' : activeFilterLabels.length === 1 ? activeFilterLabels[0] : `絞り込み（${formatNumber(activeFilterLabels.length)}件）`}
+    </Button>
+    <ActionMenu open={filterMenuOpen} onClose={() => setFilterMenuOpen(false)} anchorRef={filterAnchor}
+      matchAnchorWidth ariaLabel="よく使う絞り込み" choiceHeading="状態" items={[
+        ...filterChoices.map(item => ({ id: item.id, label: item.label,
+          icon: item.active ? <FilterCheck size={16} aria-hidden="true" /> : <span aria-hidden="true" />,
+          onSelect: () => { setFilterMenuOpen(false); item.run() },
+        })),
+        ...(activeFilterLabels.length ? [{ id: 'clear-filters', label: 'すべて外す', dividerBefore: true,
+          onSelect: () => { setFilterMenuOpen(false); updateListState({ filter: 'all', page: 1 }) },
+        }] : []),
+      ]} />
+  </>
+
   const sortBox = (
     <div className={styles.sortBox}>
       <SaveErrorField names={["formSort","sort","form_sort"]}><ListToolbarSort
@@ -982,11 +993,11 @@ export default function FormsListV8() {
     </div>
   )
 
-  /* 1152 の板：1段目「作る・フォルダ・探す … 件数」、2段目「札・並び」。 */
+  /* 狭い板では作る操作を見出しへ移し、道具は1行にそろえる。 */
 
   const wideToolbar = (
-    <ListToolbarFrame>
-      <ListToolbar
+    <ListToolbarFrame singleRow>
+      <ListToolbar singleRow
         search={{
           placeholder: 'フォーム名・質問文',
           label: 'フォーム名・質問文で探す',
@@ -994,8 +1005,7 @@ export default function FormsListV8() {
           value: query,
           onChange: onSearch,
         }}
-        filters={filterChips}
-        trailing={<>{sortBox}{perPageBox}</>}
+        trailing={<>{savedBox}{sortBox}{perPageBox}</>}
       />
     </ListToolbarFrame>
   )
@@ -1241,7 +1251,7 @@ export default function FormsListV8() {
       className={styles.root}
       data-list-state={accountLoading || loading ? 'loading' : loadError ? 'error' : visibleForms.length === 0 ? 'empty' : 'ready'}
     >
-      <ListPage heightMode="content"
+      <ListPage createPlacement="narrow-heading" heightMode="content"
       skeleton
         boardId={narrow ? 'GrnO4' : 'I3L41O'}
         headingSize="regular"

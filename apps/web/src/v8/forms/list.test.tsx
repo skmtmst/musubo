@@ -354,7 +354,8 @@ it('アーカイブの絞り込みと復元は版番号を送り、受付を勝�
     ? { items: [{ ...baseForm, id: 'f-old', name: '過去のフォーム', status: 'archived', isActive: false, revision: 7 }], total: 1 }
     : { items: [], total: 0 } }));
   await mount();
-  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'アーカイブ済み' })));
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: /^よく使う絞り込み/ })));
+  await act(async () => fireEvent.click(screen.getByRole('menuitem', { name: 'アーカイブ済み' })));
   await flush();
   expect(fetchApi.mock.calls.some(([path]) => path.includes('filter=archived'))).toBe(true);
   await act(async () => fireEvent.click(screen.getByRole('button', { name: '「過去のフォーム」のその他の操作' })));

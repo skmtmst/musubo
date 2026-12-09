@@ -225,17 +225,18 @@ describe('一覧フィルターバーと並び順・表示件数の実画面配�
   it('自動応答一覧はツールバー順序を保ち、並び順と表示件数の選択が一覧表示へ反映される', async () => {
     window.history.replaceState(null, '', '/auto-replies')
     const rules = Array.from({ length: 25 }, (_, i) => makeAutoReply(i + 1))
+    rules[24].isActive = false
     mocks.autoRepliesList.mockResolvedValue({ success: true, data: rules })
 
     render(React.createElement(AutoRepliesListV8))
     const table = await screen.findByRole('table')
     await waitFor(() => expect(table.querySelectorAll('tbody tr')).toHaveLength(20))
 
-    // ツールバー順：検索 → 絞り込み → 並び順（SortSelect）→ 表示件数
+    // ツールバー順：検索 → よく使う絞り込み → 並び順（SortSelect）→ 表示件数
     const toolbar = document.querySelector<HTMLElement>('[data-template-region="toolbar"]')!
     expect(toolbar).not.toBeNull()
     const search = within(toolbar).getByRole('searchbox')
-    const filterChip = within(toolbar).getByRole('button', { name: '停止中のみ' })
+    const filterChip = within(toolbar).getByRole('button', { name: 'よく使う絞り込み' })
     const sortWrap = toolbar.querySelector<HTMLElement>('[data-sort-select]')!
     const perPageWrap = toolbar.querySelector<HTMLElement>('[data-per-page-select]')!
     expect(sortWrap).not.toBeNull()
@@ -243,6 +244,14 @@ describe('一覧フィルターバーと並び順・表示件数の実画面配�
     assertFollows(search, filterChip, '自動応答: 検索 → 絞り込み')
     assertFollows(filterChip, sortWrap, '自動応答: 絞り込み → 並び順')
     assertFollows(sortWrap, perPageWrap, '自動応答: 並び順 → 表示件数')
+
+    fireEvent.click(filterChip)
+    fireEvent.click(within(screen.getByRole('menu', { name: 'よく使う絞り込み' })).getByRole('menuitem', { name: '停止中のみ', exact: true }))
+    await waitFor(() => expect(screen.getByRole('table').querySelectorAll('tbody tr')).toHaveLength(1))
+    expect(screen.getByRole('table').querySelector('tbody tr')?.textContent).toContain('ルール25')
+    fireEvent.click(filterChip)
+    fireEvent.click(within(screen.getByRole('menu', { name: 'よく使う絞り込み' })).getByRole('menuitem', { name: '停止中のみ', exact: true }))
+    await waitFor(() => expect(screen.getByRole('table').querySelectorAll('tbody tr')).toHaveLength(20))
 
     // 初期(評価順 priority 昇順): 1行目は priority=1 の「ん末尾ルール」
     const firstRowName = () => table.querySelector('tbody tr')?.textContent ?? ''
@@ -263,7 +272,7 @@ describe('一覧フィルターバーと並び順・表示件数の実画面配�
     await waitFor(() => expect(table.querySelectorAll('tbody tr')).toHaveLength(25))
   })
 
-  it('リマインダ一覧は「検索 → 絞り込み → 並び順 → 表示件数」で並び、選択変更がAPI要求へ反映される', async () => {
+  it('リマインダ一覧は「検索 → よく使う絞り込み → 並び順 → 表示件数」で並び、メニューの状態と選択変更がAPI要求へ反映される', async () => {
     window.history.replaceState(null, '', '/reminders')
     nav.pathname = '/reminders'
     const requestedUrls: string[] = []
@@ -290,13 +299,18 @@ describe('一覧フィルターバーと並び順・表示件数の実画面配�
     await screen.findByText('予約前日のご案内')
 
     const search = screen.getByRole('searchbox')
-    const filter = screen.getByRole('button', { name: '有効' })
+    const filter = screen.getByRole('button', { name: 'よく使う絞り込み' })
     const sortBtn = screen.getByRole('button', { name: /並び/ })
     const pageSizeBtn = screen.getByRole('button', { name: /件数|20件/ })
 
     assertFollows(search, filter, 'リマインダ: 検索 → 絞り込み')
     assertFollows(filter, sortBtn, 'リマインダ: 絞り込み → 並び順')
     assertFollows(sortBtn, pageSizeBtn, 'リマインダ: 並び順 → 表示件数')
+
+    fireEvent.click(filter)
+    const menu = screen.getByRole('menu', { name: 'よく使う絞り込み' })
+    fireEvent.click(within(menu).getByRole('menuitem', { name: '有効', exact: true }))
+    await waitFor(() => expect(requestedUrls.some((u) => new URL(u, 'http://localhost').searchParams.get('status') === 'active')).toBe(true))
 
     await chooseListboxOption(sortBtn, '名前順')
     await waitFor(() => expect(requestedUrls.some((u) => u.includes('sort=name'))).toBe(true))
@@ -353,7 +367,7 @@ describe('一覧フィルターバーと並び順・表示件数の実画面配�
     await waitFor(() => expect(requestedUrls.some((u) => u.includes('limit=50'))).toBe(true))
   })
 
-  it('共通情報一覧は「検索 → 絞り込み → 並び順 → 表示件数」で並び、並び順変更が一覧に反映される', async () => {
+  it('共通情報一覧は「検索 → よく使う絞り込み → 並び順 → 表示件数」で並び、メニューの状態と並び順変更が一覧に反映される', async () => {
     window.history.replaceState(null, '', '/contents/vars')
     nav.pathname = '/contents/vars'
     mocks.commonVarsList.mockResolvedValue({
@@ -367,7 +381,7 @@ describe('一覧フィルターバーと並び順・表示件数の実画面配�
         },
         {
           id: 'v-2', lineAccountId: 'account-a', folderId: null, name: 'あ先頭情報', varKey: 'a_var',
-          type: 'text', value: 'B', usageCount: 1,
+          type: 'text', value: 'B', usageCount: 0,
           createdAt: '2026-08-01T00:00:00.000Z', updatedAt: '2026-09-01T00:00:00.000Z',
           nextSchedule: null, pendingScheduleCount: 0, validFrom: null, validUntil: null,
         },
@@ -380,13 +394,21 @@ describe('一覧フィルターバーと並び順・表示件数の実画面配�
     expect(table.querySelector('tbody tr')?.textContent).toContain('ん末尾情報')
 
     const search = screen.getByRole('searchbox')
-    const filterGroup = screen.getByRole('group', { name: '状態で絞り込む' })
+    const filter = screen.getByRole('button', { name: 'よく使う絞り込み' })
     const sortBtn = screen.getByRole('button', { name: /並び/ })
     const pageSizeBtn = screen.getByRole('button', { name: '1ページに出す件数' })
 
-    assertFollows(search, filterGroup, '共通情報: 検索 → 絞り込み')
-    assertFollows(filterGroup, sortBtn, '共通情報: 絞り込み → 並び順')
+    assertFollows(search, filter, '共通情報: 検索 → よく使う絞り込み')
+    assertFollows(filter, sortBtn, '共通情報: よく使う絞り込み → 並び順')
     assertFollows(sortBtn, pageSizeBtn, '共通情報: 並び順 → 表示件数')
+
+    fireEvent.click(filter)
+    fireEvent.click(within(screen.getByRole('menu', { name: 'よく使う絞り込み' })).getByRole('menuitem', { name: '使われていない', exact: true }))
+    await waitFor(() => expect(table.querySelectorAll('tbody tr')).toHaveLength(1))
+    expect(table.querySelector('tbody tr')?.textContent).toContain('あ先頭情報')
+    fireEvent.click(filter)
+    fireEvent.click(within(screen.getByRole('menu', { name: 'よく使う絞り込み' })).getByRole('menuitem', { name: 'すべて外す', exact: true }))
+    await waitFor(() => expect(table.querySelectorAll('tbody tr')).toHaveLength(2))
 
     await chooseListboxOption(sortBtn, /名前順|名前/)
     await waitFor(() => expect(table.querySelector('tbody tr')?.textContent).toContain('あ先頭情報'))

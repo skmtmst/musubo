@@ -154,10 +154,11 @@ describe('R37 共通情報のフォルダの名前変更・削除', () => {
 })
 
 describe('R38 共通情報の絞り込み0件', () => {
-  it('札で絞って0件なら作る口を出さず「条件を外す」を置き、押すと全件へ戻す', async () => {
+  it('メニューで絞って0件なら作る口を出さず「条件を外す」を置き、押すと全件へ戻す', async () => {
     await render()
     expect(host.textContent).toContain('営業時間')
-    await click(button('使われていない'))
+    await click(host.querySelector('button[aria-label^="よく使う絞り込み"]'))
+    await click(menuItem('使われていない'))
     expect(host.textContent).toContain('条件に合うものがありません')
     expect(host.textContent).not.toContain('営業時間')
     await click(button('条件を外す'))

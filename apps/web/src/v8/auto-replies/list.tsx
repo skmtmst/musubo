@@ -1,10 +1,12 @@
 'use client'
 
+import { Check as FilterCheck, Bookmark as FilterBookmark } from 'lucide-react'
+
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 
 
 import { duplicateAutoReply } from './list-duplicate-action'
-import { AutoReply,displayName,PAGE_SIZE_OPTIONS,PendingDelete,PendingToggle,SAVED_FILTER_OPTIONS,TemplateLite,UNFILED } from './list-model'
+import { AutoReply,displayName,PAGE_SIZE_OPTIONS,PendingDelete,PendingToggle,TemplateLite,UNFILED } from './list-model'
 import { renderAutoReplyList } from './list-table'
 import { toggleAutoReply } from './list-toggle-action'
 import { canEditAutoReplyListNow } from './list-access'
@@ -13,9 +15,9 @@ import { usePermissionLockReason } from '@/components/shared/use-permission-lock
 
 import { useDetailPanelUrl } from '@/components/shared/detail-panel'
 import FolderSelect from '@/components/shared/folder-select'
-import ListToolbar,{ ListToolbarOptional,ListToolbarSort as SortSelect } from '@/components/shared/list-toolbar'
+import ListToolbar,{ ListToolbarSort as SortSelect } from '@/components/shared/list-toolbar'
 import { useStaffRole } from '@/lib/staff-role'
-import { Ban,Bookmark,ChevronDown,CircleCheck,CircleHelp,CirclePlay,Layers,MessageCircle,Pause,Plus,TriangleAlert,Zap } from 'lucide-react'
+import { ChevronDown,CircleCheck,CirclePlay,MessageCircle,Pause,Plus,TriangleAlert,Zap } from 'lucide-react'
 import { SORT_OPTIONS,type SortKey } from './list-options'
 import { autoReplyMatchesQuery,isCurrentAutoReplyLoad,LOAD_STATE_WORDS,NO_WRITE_PERMISSION,visibleAutoReplyLoadState,type LoadState } from './words'
 
@@ -38,7 +40,6 @@ import ConfirmDialog from '@/components/shared/confirm-dialog'
 import { type ContextMenuItem } from '@/components/shared/context-menu'
 import Dialog,{ DialogActions } from '@/components/shared/dialog'
 import { emptyValue } from '@/components/shared/empty-value'
-import FilterChip from '@/components/shared/filter-chip'
 import { type FolderDotFolder } from '@/components/shared/folder-dot'
 import { Field } from '@/components/shared/form-controls'
 import KpiBand from '@/components/shared/kpi-band'
@@ -115,6 +116,8 @@ export default function AutoRepliesListV8() {
   const narrow = useNarrowViewport()
 
   const [items, setItems] = useState<AutoReply[]>([])
+  const [filterMenuOpen, setFilterMenuOpen] = useState(false)
+  const filterAnchor = useRef<HTMLButtonElement | null>(null)
   /* 絞り込み・検索語・ページは URL に置く（戻ると同じ一覧に戻る。動きの点検 5 番）。 */
   const [query, setQuery] = useListUrlParam('q')
   const [templates, setTemplates] = useState<TemplateLite[]>([])
@@ -758,11 +761,7 @@ export default function AutoRepliesListV8() {
     const folder = folders.find((f) => f.id === r.folderId)
     return folder ? { name: folder.name, color: folder.color } : null
   }
-  const folderSelectOptions = [
-    { value: '', label: 'フォルダ：すべて' },
-    ...folders.map((f) => ({ value: f.id, label: f.name })),
-    { value: UNFILED, label: '未分類' },
-  ]
+
 
   const folderPanel = (
     <ManagedFolderPanel
@@ -892,79 +891,40 @@ export default function AutoRepliesListV8() {
     </ListPagePagination>
   ) : null
 
-  const filterChips = (
-            <div role="group" aria-label="状態で絞り込む">
-            <FilterChip
-              selected={stoppedOnly}
-              onChange={(next) => {
-                setStoppedOnly(next)
-                setPage(1)
-              }}
-              title="無効にしてあるルール"
-              icon={<Pause size={16} aria-hidden="true" />}
-            >
-              停止中のみ
-            </FilterChip>
-            <FilterChip
-              selected={timedOnly}
-              onChange={(next) => {
-                setTimedOnly(next)
-                setPage(1)
-              }}
-              title="曜日か時間帯を決めているルール"
-              icon={<CircleHelp size={16} aria-hidden="true" />}
-            >
-              時間帯あり
-            </FilterChip>
-<FilterChip
-              selected={zeroThisMonthOnly}
-              onChange={(next) => {
-                setZeroThisMonthOnly(next)
-                setPage(1)
-              }}
-              title="今月1度も当たっていないルール"
-              icon={<Ban size={16} aria-hidden="true" />}
-            >
-              今月0回
-            </FilterChip>
-            {conflictOnly ? (
-              <FilterChip
-                selected={conflictOnly}
-                onChange={(next) => {
-                  setConflictOnly(next)
-                  setPage(1)
-                }}
-                title="同じ受信に当たり得る、ほかのルールがあるもの"
-                icon={<Layers size={16} aria-hidden="true" />}
-              >
-                重なりあり
-              </FilterChip>
-            ) : null}
-            </div>
-  )
   const sortBox = (
               <div data-sort-select className={styles.sortBox}>
                 <SortSelect value={sortKey} onChange={(value) => setSortKey(value as SortKey)} options={SORT_OPTIONS} label="並び：" />
               </div>
   )
-  const savedBox = (
-              <SaveErrorField names={["savedFilter","zeroThisMonthOnly","saved_filter","zero_this_month_only"]}><Select
-                aria-label="よく使う絞り込み"
-                icon={<Bookmark size={16} aria-hidden="true" />}
-                value={savedFilter}
-                onChange={(value) => {
-                  if (value === 'toggle-zero') setZeroThisMonthOnly(!zeroThisMonthOnly)
-                  else if (value === 'toggle-conflict') setConflictOnly(!conflictOnly)
-                  else setSavedFilter(value)
-                  setPage(1)
-                }}
-                options={[
-                  ...SAVED_FILTER_OPTIONS,
-                  { value: 'toggle-zero', label: zeroThisMonthOnly ? '今月0回の絞り込みを外す' : '今月0回で絞り込む' },
-                  ...((conflictCount ?? 0) > 0 || conflictOnly ? [{ value: 'toggle-conflict', label: conflictOnly ? '重なりの絞り込みを外す' : '重なりありで絞り込む' }] : []),
-                ]}
-              /></SaveErrorField>
-  )
+  const filterChoices = [
+    { id: 'stopped', label: '停止中のみ', active: stoppedOnly, run: () => { setStoppedOnly(!stoppedOnly); setPage(1) } },
+    { id: 'timed', label: '時間帯あり', active: timedOnly, run: () => { setTimedOnly(!timedOnly); setPage(1) } },
+    { id: 'zero', label: '今月0回', active: zeroThisMonthOnly, run: () => { setZeroThisMonthOnly(!zeroThisMonthOnly); setPage(1) } },
+    { id: 'used', label: 'よく使う（今月1回以上当たった）', active: savedFilter === 'used', run: () => { setSavedFilter(savedFilter === 'used' ? '' : 'used'); setPage(1) } },
+    ...((conflictCount ?? 0) > 0 || conflictOnly ? [{ id: 'conflict', label: '重なりあり', active: conflictOnly, run: () => { setConflictOnly(!conflictOnly); setPage(1) } }] : []),
+  ]
+  const activeFilterLabels = filterChoices.filter(item => item.active && item.id !== 'all').map(item => item.label)
+  const singleFilterLabel = savedFilter === 'used' ? '今月1回以上' : activeFilterLabels[0]
+  const savedBox = <>
+    <Button variant="secondary" type="button" filterActive={activeFilterLabels.length > 0}
+      aria-label={activeFilterLabels.length ? `よく使う絞り込み：${activeFilterLabels.join('・')}` : 'よく使う絞り込み'}
+      title={activeFilterLabels.length ? activeFilterLabels.join('・') : 'よく使う絞り込み'}
+      aria-haspopup="menu" aria-expanded={filterMenuOpen}
+      onClick={event => { filterAnchor.current = event.currentTarget; setFilterMenuOpen(open => !open) }}>
+      <FilterBookmark size={16} aria-hidden="true" />
+      {activeFilterLabels.length === 0 ? 'よく使う絞り込み' : activeFilterLabels.length === 1 ? singleFilterLabel : `絞り込み（${formatNumber(activeFilterLabels.length)}件）`}
+    </Button>
+    <ActionMenu open={filterMenuOpen} onClose={() => setFilterMenuOpen(false)} anchorRef={filterAnchor}
+      matchAnchorWidth ariaLabel="よく使う絞り込み" choiceHeading="ルールの条件" items={[
+        ...filterChoices.map(item => ({ id: item.id, label: item.label,
+          icon: item.active ? <FilterCheck size={16} aria-hidden="true" /> : <span aria-hidden="true" />,
+          onSelect: () => { setFilterMenuOpen(false); item.run() },
+        })),
+        ...(activeFilterLabels.length ? [{ id: 'clear-filters', label: 'すべて外す', dividerBefore: true,
+          onSelect: () => { setFilterMenuOpen(false); setStoppedOnly(false); setTimedOnly(false); setZeroThisMonthOnly(false); setConflictOnly(false); setSavedFilter(''); setPage(1) },
+        }] : []),
+      ]} />
+  </>
   const perPageBox = (
               <div data-per-page-select>
                 <SaveErrorField names={["pageSize","page_size"]}><Select
@@ -989,27 +949,12 @@ export default function AutoRepliesListV8() {
             onOpenMenu={(anchor) => { if (!canRunList()) return; createMenuAnchorRef.current = anchor; setCreateMenuOpen(true) }}
           />}
   </>)
-  const folderSelect = (
-          <SaveErrorField names={["folderFilter","folder","folder_filter"]}><Select
-            narrowFolderPicker aria-label="フォルダ"
-            label="フォルダ"
-            value={folderFilter}
-            onChange={(value) => {
-              setFolderFilter(value)
-              setPage(1)
-            }}
-            options={folderSelectOptions}
-          /></SaveErrorField>
-  )
 
-  /*
-   * 1152 の板：案内の帯 → 1段目「作る・フォルダ・探す … 件数」→ 2段目「札・並び・よく使う絞り込み（印だけ）」。
-   * 部品は広い板と同じもの（動きは同じ）。並びと段だけを変える。
-   */
+  /* 狭い板では作る操作を見出しへ移し、道具は1行にそろえる。 */
 
 
   return (
-    <SaveErrorScope errors={saveErrors}><ListPage heightMode="content" skeleton boardId={narrow ? 'WPrd5' : 'uE9gf'} headingSize="regular" tabs={conversationAiUiEnabled() ? <AutoReplyTabs active="keyword" /> : undefined} title={<>
+    <SaveErrorScope errors={saveErrors}><ListPage createPlacement="narrow-heading" heightMode="content" skeleton boardId={narrow ? 'WPrd5' : 'uE9gf'} headingSize="regular" tabs={conversationAiUiEnabled() ? <AutoReplyTabs active="keyword" /> : undefined} title={<>
         自動応答
       </>} help={<>{<>
         届いたメッセージに、決めた言葉・曜日・時間帯で自動で返します。上のルールから順に、最初に当たった1つだけが動きます。
@@ -1255,12 +1200,16 @@ export default function AutoRepliesListV8() {
           />
           {folderPanel}
         </>}
-        collapsedFolders={<>{createButton}{folderSelect}</>}
+        folderNav={{ rows: [
+          { id: '', kind: 'all', label: 'すべて' },
+          ...folders.map(folder => ({ ...folder, label: folder.name, kind: 'folder' as const })),
+          { id: UNFILED, kind: 'unfiled', label: '未分類' },
+        ], activeId: folderFilter, onSelect: id => { setFolderFilter(id); setPage(1) }, createAction: createButton }}
         toolbar={<>
           {/* 案内の帯は表の上の主列に置く（板 uE9gf）。左のフォルダの列を押し下げないよう toolbar 枠の先頭に置き、一行を取る。 */}
 
           {/* 道具の段は型の toolbar 枠に渡す（中身だけ渡す）。 */}
-          <ListToolbar preserveFilterChips
+          <ListToolbar singleRow
             search={{
               placeholder: 'ルール名・言葉で探す',
               width: 160,
@@ -1270,13 +1219,10 @@ export default function AutoRepliesListV8() {
                 setPage(1)
               },
             }}
-            filters={<>
-            {filterChips}
-            </>}
             trailing={<>
               {/* 絵 uE9gf：「並び：評価順」（合格したリマインダ一覧と同じ並びの部品）→ 印つきの「よく使う絞り込み」→ 件数。 */}
               {sortBox}
-              <ListToolbarOptional label="よく使う絞り込み">{savedBox}</ListToolbarOptional>
+              {savedBox}
               {perPageBox}
             </>}
           />
