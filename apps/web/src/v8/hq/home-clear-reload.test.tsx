@@ -12,7 +12,7 @@ vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/a
   const account = {
     id: 'acc-1', revision: 1, channelId: '2000000001', name: '銀座店', displayName: '銀座店', basicId: '@ginza', isActive: true,
     country: null, role: null, displayOrder: 0, archivedAt: null, tags: [], folderId: null,
-    stats: { friendCount: 3, activeScenarios: 0, messagesThisMonth: 0, staffCount: 1 }, connection: { status: 'ok', checkedAt: null, tokenExpired: false, issues: [] },
+    stats: { friendCount: 3, activeScenarios: 0, messagesThisMonth: 0, staffCount: 1 }, connection: { status: 'ok', checkedAt: new Date().toISOString(), tokenExpired: false, issues: [] },
   }
   return {
     ...actual,

@@ -21,7 +21,7 @@ vi.mock('@/lib/api', async (original) => {
   } }
 })
 
-const accounts = Array.from({ length: 23 }, (_, i): AccountWithStats => ({ id: `a${i}`, name: `店舗${String(i).padStart(2, '0')}`, channelId: `channel${i}`, basicId: `@shop${i}`, isActive: true, country: null, role: i === 11 ? 'viewer' : 'owner', displayOrder: i, connection: { status: i === 11 ? 'warn' : 'ok', checkedAt: null }, stats: { friendCount: i, messagesThisMonth: i * 2, activeScenarios: 0, staffCount: 1 } }))
+const accounts = Array.from({ length: 23 }, (_, i): AccountWithStats => ({ id: `a${i}`, name: `店舗${String(i).padStart(2, '0')}`, channelId: `channel${i}`, basicId: `@shop${i}`, isActive: true, country: null, role: i === 11 ? 'viewer' : 'owner', displayOrder: i, connection: { status: i === 11 ? 'warn' : 'ok', checkedAt: new Date().toISOString() }, stats: { friendCount: i, messagesThisMonth: i * 2, activeScenarios: 0, staffCount: 1 } }))
 beforeEach(() => {
   vi.clearAllMocks(); window.history.replaceState(null, '', '/hq'); window.dispatchEvent(new PopStateEvent('popstate'))
   mocks.role = 'owner'

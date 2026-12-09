@@ -3,7 +3,7 @@
  * 統括のアカウント（/hq・src/v8/hq/home.tsx）の配線を、描いて押して確かめる。
  * - 登録の口は一般の登録（/accounts/new）へ。閲覧のみには置かない
  * - 読み込みの失敗は共通の案内。403 は押しても直らないので「もう一度読み込む」を出さない
- * - 「全部を更新」は全アカウントの接続を確かめ直し、版を添えて送り、一覧を読み直す
+ * - 開いた時に古い接続を自動確認し、版と重複よけの鍵を添えて送り、一覧を読み直す
  * - 「設定」→「LINE の登録内容を編集」で既存の編集の窓。保存のあとは一覧を読み直す
  * - 「入る」は選んだアカウントを覚え、店舗未選択から来たときは元の画面へ戻す
  */
@@ -79,10 +79,10 @@ beforeEach(() => {
   mocks.attention.mockReset().mockResolvedValue({ success: true, data: { items: ['a1', 'a2'].map(accountId => ({ accountId, counts: { connections: 1, unhandledChats: 9 } })) } })
   mocks.role = 'owner'
   mocks.editProps = null
-  mocks.list.mockResolvedValue({ success: true, data: [account('a1', '銀座店')] })
+  mocks.list.mockReset().mockResolvedValue({ success: true, data: [account('a1', '銀座店')] })
   mocks.folders.mockResolvedValue({ success: true, data: { folders: [], total: 0, unclassifiedCount: 0 } })
   mocks.refresh.mockResolvedValue(undefined)
-  mocks.fetchApi.mockResolvedValue({ success: true, data: {} })
+  mocks.fetchApi.mockReset().mockResolvedValue({ success: true, data: {} })
   mocks.accountEntry.mockReset().mockResolvedValue({ success: true, data: { destination: 'dashboard', canResume: false } })
 })
 afterEach(() => { cleanup(); window.history.replaceState(null, '', '/') })
@@ -124,7 +124,9 @@ describe('統括のアカウント：読み込みの失敗（M021）', () => {
     expect(document.body.textContent).not.toContain('統括のアカウント情報を読み込めませんでした。')
     await act(async () => { fireEvent.click(retry) })
     await screen.findAllByText('銀座店')
-    expect(mocks.list).toHaveBeenCalledTimes(2)
+    await waitFor(() => expect(mocks.list).toHaveBeenCalledTimes(3))
+    expect(mocks.fetchApi).toHaveBeenCalledTimes(1)
+    expect(mocks.refresh).toHaveBeenCalledTimes(1)
   })
 
   it('403 は権限の案内にし、押しても直らないので「もう一度読み込む」を出さない', async () => {
@@ -138,12 +140,13 @@ describe('統括のアカウント：読み込みの失敗（M021）', () => {
 })
 
 describe('統括のアカウント：接続の確かめ直し', () => {
-  it('「全部を更新」で全アカウントへ版と重複よけの鍵を添えて送り、一覧と店の一覧を読み直す', async () => {
+  it('開いた時に未確認のアカウントへ版と重複よけの鍵を添えて送り、一覧と店の一覧を読み直す', async () => {
     mocks.list.mockResolvedValue({ success: true, data: [account('a1', '銀座店', 3), account('a/2', '梅田店', 7)] })
     render(<HqHomeV8 />)
     await screen.findAllByText('銀座店')
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '全部を更新' })) })
-    await screen.findByText('2 件のLINE IDと接続状態を更新しました。')
+    await waitFor(() => expect(mocks.refresh).toHaveBeenCalledTimes(1))
+    expect(screen.queryByRole('button', { name: '全部を更新' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '更新する' })).toBeNull()
     expect(mocks.fetchApi).toHaveBeenCalledTimes(2)
     const [firstPath, firstInit] = mocks.fetchApi.mock.calls[0] as [string, RequestInit & { headers: Record<string, string> }]
     expect(firstPath).toBe('/api/line-accounts/a1/connection-checks')
@@ -152,7 +155,9 @@ describe('統括のアカウント：接続の確かめ直し', () => {
     expect(firstInit.headers['Idempotency-Key']).toMatch(/^hq-check-a1-/)
     const [secondPath, secondInit] = mocks.fetchApi.mock.calls[1] as [string, RequestInit & { headers: Record<string, string> }]
     expect(secondPath).toBe('/api/line-accounts/a%2F2/connection-checks')
+    expect(secondInit.method).toBe('POST')
     expect(JSON.parse(String(secondInit.body))).toEqual({ expectedRevision: 7 })
+    expect(secondInit.headers['Idempotency-Key']).toMatch(/^hq-check-a\/2-/)
     expect(secondInit.headers['Idempotency-Key']).not.toBe(firstInit.headers['Idempotency-Key'])
     expect(mocks.list).toHaveBeenCalledTimes(2)
     expect(mocks.refresh).toHaveBeenCalledTimes(1)
@@ -162,35 +167,36 @@ describe('統括のアカウント：接続の確かめ直し', () => {
     mocks.list.mockResolvedValue({ success: true, data: [account('a1', '銀座店', 3), account('a2', '梅田店', null)] })
     render(<HqHomeV8 />)
     await screen.findAllByText('銀座店')
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '全部を更新' })) })
     await screen.findByText('梅田店の接続情報を更新できませんでした。1 件を更新しました。')
     expect(mocks.fetchApi).toHaveBeenCalledTimes(1)
   })
 
-  it('確かめている間にもう一度押しても重ねて送らない', async () => {
+  it('自動確認の途中と完了後に表示を切り替えても重ねて送らない', async () => {
     let finish: (value: unknown) => void = () => {}
     mocks.fetchApi.mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
     render(<HqHomeV8 />)
     await screen.findAllByText('銀座店')
-    const button = screen.getAllByRole('button', { name: '更新する' })[0]
-    await act(async () => { fireEvent.click(button) })
-    await act(async () => { fireEvent.click(button) })
+    await waitFor(() => expect(mocks.fetchApi).toHaveBeenCalledTimes(1))
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '表' })) })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'カード' })) })
     expect(mocks.fetchApi).toHaveBeenCalledTimes(1)
     await act(async () => { finish({ success: true, data: {} }) })
-    await screen.findByText('1 件のLINE IDと接続状態を更新しました。')
+    await waitFor(() => expect(mocks.refresh).toHaveBeenCalledTimes(1))
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '表' })) })
+    expect(mocks.list).toHaveBeenCalledTimes(2)
     expect(mocks.fetchApi).toHaveBeenCalledTimes(1)
   })
-  it('全件更新は停止中・正常も対象にし、アーカイブには送らず失敗名を残す', async () => {
+  it('自動確認は古い停止中・正常も対象にし、新しい接続とアーカイブには送らず失敗名を残す', async () => {
     mocks.list.mockResolvedValue({ success: true, data: [
       account('a1', '銀座店'), account('a2', '梅田店'),
       { ...account('a3', '正常店'), connection: { status: 'ok', issues: [] } },
       { ...account('a4', '停止店'), isActive: false },
       { ...account('a5', '保管店'), archivedAt: '2026-10-01 00:00:00' },
+      { ...account('a6', '確認済み店'), connection: { status: 'ok', checkedAt: new Date().toISOString(), issues: [] } },
     ] })
     mocks.fetchApi.mockResolvedValueOnce({ success: true, data: {} }).mockRejectedValueOnce(new ApiError(503, 'unavailable'))
     render(<HqHomeV8 />)
     await screen.findAllByText('銀座店')
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '全部を更新' })) })
     await screen.findByText('梅田店の接続情報を更新できませんでした。3 件を更新しました。')
     expect(mocks.fetchApi.mock.calls.map(([path]) => path)).toEqual(['a1', 'a2', 'a3', 'a4'].map(id => `/api/line-accounts/${id}/connection-checks`))
   })
@@ -199,39 +205,45 @@ describe('統括のアカウント：接続の確かめ直し', () => {
     mocks.fetchApi.mockResolvedValueOnce({ success: false, error: 'REVISION_CONFLICT' })
     render(<HqHomeV8 />)
     await screen.findAllByText('銀座店')
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '更新する' })) })
     await screen.findByText('銀座店の接続情報を更新できませんでした。0 件を更新しました。')
     expect(mocks.fetchApi).toHaveBeenCalledTimes(1)
     expect(mocks.list).toHaveBeenCalledTimes(2)
   })
 
   it('再読込失敗は古い警告を残し、再読込だけで回復し更新を再送しない', async () => {
+    // 初回の表示は成功し、自動確認後の読み直しだけを失敗させる。
+    const warned = { ...account('a1', '銀座店'), connection: { ...account('a1', '銀座店').connection, issues: [{ kind: 'webhook_endpoint', result: 'mismatched', expectedUrl: 'https://expected.example.test/webhook', registeredUrl: 'https://old.example.test/webhook', webhookActive: true, httpStatus: 200 }] } }
+    mocks.list.mockReset()
+      .mockResolvedValueOnce({ success: true, data: [warned] })
+      .mockRejectedValueOnce(new ApiError(503, 'unavailable'))
     render(<HqHomeV8 />)
     await screen.findAllByText('銀座店')
-    mocks.list.mockRejectedValueOnce(new ApiError(503, 'unavailable'))
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '更新する' })) })
     const message = await screen.findByText(/一覧を再読み込みできませんでした。もう一度読み込んでください。/)
     expect(message.closest('[data-design-part="notice"]')?.getAttribute('data-tone')).toBe('danger')
-    expect(screen.getByRole('button', { name: '更新する' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '銀座店 の設定' }).closest('article')!.querySelector('[data-design-part="notice"]')?.textContent).toContain('Webhook')
     mocks.list.mockResolvedValue({ success: true, data: [{ ...account('a1', '銀座店'), connection: { status: 'ok', issues: [] } }] })
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'もう一度読み込む' })) })
     expect(screen.queryByText(/一覧を再読み込みできませんでした。/)).toBeNull()
-    expect(screen.queryByRole('button', { name: '更新する' })).toBeNull()
+    expect(screen.getByRole('button', { name: '銀座店 の設定' }).closest('article')!.querySelector('[data-design-part="notice"]')).toBeNull()
     expect(mocks.fetchApi).toHaveBeenCalledTimes(1)
     expect(mocks.list).toHaveBeenCalledTimes(3)
     expect(mocks.refresh).toHaveBeenCalledTimes(2)
   })
 
   it('再読込が続けて失敗しても警告と再読込の口を失わない', async () => {
+    const warned = { ...account('a1', '銀座店'), connection: { ...account('a1', '銀座店').connection, issues: [{ kind: 'webhook_endpoint', result: 'mismatched', expectedUrl: 'https://expected.example.test/webhook', registeredUrl: 'https://old.example.test/webhook', webhookActive: true, httpStatus: 200 }] } }
+    mocks.list.mockReset()
+      .mockResolvedValueOnce({ success: true, data: [warned] })
+      .mockRejectedValue(new ApiError(503, 'unavailable'))
     render(<HqHomeV8 />)
-    await screen.findAllByText('銀座店')
-    mocks.list.mockRejectedValue(new ApiError(503, 'unavailable'))
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '更新する' })) })
+    await screen.findByText(/一覧を再読み込みできませんでした。もう一度読み込んでください。/)
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'もう一度読み込む' })) })
     expect(screen.getByText(/一覧を再読み込みできませんでした。もう一度読み込んでください。/)).toBeTruthy()
-    expect(screen.getByRole('button', { name: '更新する' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '銀座店 の設定' }).closest('article')!.querySelector('[data-design-part="notice"]')?.textContent).toContain('Webhook')
     expect(screen.getByRole('button', { name: 'もう一度読み込む' })).toBeTruthy()
     expect(mocks.fetchApi).toHaveBeenCalledTimes(1)
+    expect(mocks.list).toHaveBeenCalledTimes(3)
+    expect(mocks.refresh).toHaveBeenCalledTimes(2)
   })
 
 })
@@ -240,24 +252,28 @@ describe('統括のアカウント：設定と編集', () => {
   it('「設定」→「LINE の登録内容を編集」で既存の編集の窓にそのアカウントを渡し、保存のあと一覧を読み直す', async () => {
     render(<HqHomeV8 />)
     await screen.findAllByText('銀座店')
+    await waitFor(() => expect(mocks.refresh).toHaveBeenCalledTimes(1))
     fireEvent.click(screen.getByRole('button', { name: '銀座店 の設定' }))
     fireEvent.click(screen.getByRole('button', { name: 'LINE の登録内容を編集' }))
     expect(screen.getByRole('dialog', { name: 'アカウントの編集' })).toBeTruthy()
     expect(screen.queryByRole('dialog', { name: '銀座店の設定' })).toBeNull()
     expect(mocks.editProps).toMatchObject({ accountId: 'a1', initialName: '銀座店', initialChannelId: 'ch-a1' })
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '編集を保存' })) })
-    expect(mocks.list).toHaveBeenCalledTimes(2)
-    expect(mocks.refresh).toHaveBeenCalledTimes(1)
+    expect(mocks.list).toHaveBeenCalledTimes(3)
+    expect(mocks.refresh).toHaveBeenCalledTimes(2)
+    expect(mocks.fetchApi).toHaveBeenCalledTimes(1)
   })
 
   it('設定の窓で保存すると窓を閉じて一覧を読み直す', async () => {
     render(<HqHomeV8 />)
     await screen.findAllByText('銀座店')
+    await waitFor(() => expect(mocks.refresh).toHaveBeenCalledTimes(1))
     fireEvent.click(screen.getByRole('button', { name: '銀座店 の設定' }))
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '保存する' })) })
     expect(screen.queryByRole('dialog', { name: '銀座店の設定' })).toBeNull()
-    expect(mocks.list).toHaveBeenCalledTimes(2)
-    expect(mocks.refresh).toHaveBeenCalledTimes(1)
+    expect(mocks.list).toHaveBeenCalledTimes(3)
+    expect(mocks.refresh).toHaveBeenCalledTimes(2)
+    expect(mocks.fetchApi).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -466,7 +482,7 @@ describe('フォルダ削除確認：サーバーの既知件数だけを使う'
       { id: 'target', name: '対象の分類', displayOrder: 0, itemCount },
     ] } })
     if (failed) mocks.list.mockRejectedValue(new ApiError(503, 'account failed'))
-    else mocks.list.mockResolvedValue({ success: true, data: [{ ...account('a1', '確認対象'), folderId: 'target' }] })
+    else mocks.list.mockResolvedValue({ success: true, data: [{ ...account('a1', '確認対象'), folderId: 'target', connection: { status: 'ok', checkedAt: new Date().toISOString(), issues: [] } }] })
     render(<HqHomeV8 />)
     const menu = await screen.findByRole('button', { name: /対象の分類.*操作/ })
     fireEvent.click(menu)

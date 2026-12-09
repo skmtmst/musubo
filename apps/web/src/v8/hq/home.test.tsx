@@ -7,7 +7,7 @@ import { flushListUrlState } from '@/components/shared/list-url-state'
 /*
  * V8 統括のアカウント（src/v8/hq/home.tsx）の動きの試験。
  * LINE ID の @ を二重にしない、要確認のカードに引っかかった確認の言葉を出す（全文は title）、
- * 閲覧のみには「更新する」を灰色と理由付きで置く。
+ * 閲覧のみには接続確認の更新を送らない。
  * 「入る」は押すと引き継ぎの状態を確かめ、終わっていれば店へ進み、
  * 未完了・確認失敗なら登録時と同じ進捗画面へ戻す。
  */
@@ -97,7 +97,7 @@ const warnedAccount = {
   basicId: '@273ytrca', isActive: true, country: null, role: null, displayOrder: 0, archivedAt: null, tags: [],
   stats: { friendCount: 3, activeScenarios: 0, messagesThisMonth: 0, staffCount: 1 },
   connection: {
-    status: 'warn', checkedAt: '2026-10-07T10:00:00+09:00', tokenExpired: false,
+    status: 'warn', checkedAt: new Date().toISOString(), tokenExpired: false,
     issues: [{
       kind: 'webhook_endpoint', result: 'mismatched', expectedUrl: 'https://stg-api.musubo.jp/webhook',
       registeredUrl: 'https://old.example.test/webhook', webhookActive: true, httpStatus: 200,
@@ -236,10 +236,10 @@ it('対応一覧に対象アカウントが無い場合は別店舗の件数を�
 })
 
 it('接続情報を更新したら対応件数も取り直す', async () => {
+  accounts.mockResolvedValue({ success: true, data: [{ ...warnedAccount, connection: { ...warnedAccount.connection, checkedAt: null } }] })
   attention.mockResolvedValueOnce({ success: true, data: { items: [{ accountId: 'acc-1', counts: { unhandledChats: 0, pendingBookings: 0, unpaid: 0, connections: 1, stoppedDeliveries: 0 } }] } })
     .mockResolvedValue({ success: true, data: { items: [{ accountId: 'acc-1', counts: { unhandledChats: 0, pendingBookings: 0, unpaid: 0, connections: 0, stoppedDeliveries: 0 } }] } })
   await render()
-  await act(async () => { [...container.querySelectorAll('button')].find(button => button.textContent === '更新する')!.click() })
   await act(async () => { await Promise.resolve() })
   expect(attention.mock.calls.length).toBeGreaterThanOrEqual(2)
   expect(attention).toHaveBeenLastCalledWith({ cache: 'reload' })
@@ -249,13 +249,13 @@ it('接続情報を更新したら対応件数も取り直す', async () => {
 })
 
 it('更新中に古い対応件数が届いても表示しない', async () => {
+  accounts.mockResolvedValue({ success: true, data: [{ ...warnedAccount, connection: { ...warnedAccount.connection, checkedAt: null } }] })
   let resolveOld!: (value: unknown) => void
   let resolveUpdate!: (value: unknown) => void
   attention.mockImplementationOnce(() => new Promise(resolve => { resolveOld = resolve }))
     .mockResolvedValue({ success: true, data: { items: [{ accountId: 'acc-1', counts: { unhandledChats: 0, pendingBookings: 0, unpaid: 0, connections: 0, stoppedDeliveries: 0 } }] } })
   checkConnection.mockImplementationOnce(() => new Promise(resolve => { resolveUpdate = resolve }))
   await render()
-  await act(async () => { [...container.querySelectorAll('button')].find(button => button.textContent === '更新する')!.click() })
   await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label="表"]')!.click() })
   await act(async () => { resolveOld({ success: true, data: { items: [{ accountId: 'acc-1', counts: { unhandledChats: 9, pendingBookings: 0, unpaid: 0, connections: 0, stoppedDeliveries: 0 } }] } }) })
   expect(container.querySelector('tbody tr')!.children[3].textContent).toBe('—')
@@ -288,7 +288,7 @@ describe('統括のアカウント', () => {
     expect(band.compareDocumentPosition(card.querySelector('button[aria-label$="へ入る"]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(band.querySelector('[data-notice-dot]')).toBeTruthy()
     expect(card.textContent).not.toContain('LINE ID・接続状態を確かめてください')
-    expect([...card.querySelectorAll('button')].some((button) => button.textContent === '更新する')).toBe(true)
+    expect([...card.querySelectorAll('button')].some((button) => button.textContent === '更新する')).toBe(false)
   })
 
   it('正常のカードには理由の帯を出さない', async () => {
@@ -308,33 +308,33 @@ describe('統括のアカウント', () => {
     expect(card.querySelector('[title="トークンの期限が切れています"]')).toBeNull()
   })
 
-  it('期限が近いだけのカードも同じ形の知らせを1つ出す', async () => {
-    accounts.mockResolvedValue({ success: true, data: [{ ...warnedAccount, connection: { status: 'ok', issues: [] }, tokenExpiry: { status: 'expiring', label: 'トークンの期限が近づいています' } }] })
+  it('自動取り替え未完了だけのカードも同じ形の知らせを1つ出す', async () => {
+    accounts.mockResolvedValue({ success: true, data: [{ ...warnedAccount, connection: { status: 'ok', issues: [] }, tokenExpiry: { status: 'expiring', label: 'LINE のトークンを自動で取り替えられていません。アカウントの資格情報を確かめてください' } }] })
     await render()
     const card = container.querySelector('article')!
     const notices = card.querySelectorAll('[data-design-part="notice"]')
     expect(notices).toHaveLength(1)
-    expect(notices[0].textContent).toContain('LINE のトークンの期限が近づいています')
+    expect(notices[0].textContent).toContain('LINE のトークンを自動で取り替えられていません')
     expect(card.querySelector('[title="トークンの期限が近づいています"]')).toBeNull()
   })
 
   it('一覧の上の期限の行は共通の知らせで出す', async () => {
     accounts.mockResolvedValue({ success: true, data: [
       { ...warnedAccount, tokenExpiry: { status: 'expired', label: 'トークンの期限が切れています' } },
-      { ...warnedAccount, id: 'acc-2', name: '二号店', displayName: '二号店', connection: { status: 'ok', issues: [] }, tokenExpiry: { status: 'expiring', label: 'トークンの期限が近づいています' } },
+      { ...warnedAccount, id: 'acc-2', name: '二号店', displayName: '二号店', connection: { status: 'ok', issues: [] }, tokenExpiry: { status: 'expiring', label: 'LINE のトークンを自動で取り替えられていません。アカウントの資格情報を確かめてください' } },
     ] })
     await render()
     const bands = [...container.querySelectorAll('[data-design-part="notice"]')]
       .filter((band) => !band.closest('article'))
     expect(bands).toHaveLength(1)
-    expect(bands[0].textContent).toContain('期限切れ 1 件・期限が近い 1 件')
+    expect(bands[0].textContent).toContain('期限切れ 1 件・自動取り替え未完了 1 件')
     expect(bands[0].textContent).toContain('表示中のLINE接続の期限（接続に問題とは別の数え方）')
   })
 
   it('期限の案内は検索結果とアーカイブの一覧に合わせる', async () => {
     accounts.mockResolvedValue({ success: true, data: [
       { ...warnedAccount, tokenExpiry: { status: 'expired', label: '期限切れ' } },
-      { ...warnedAccount, id: 'acc-2', name: '二号店', displayName: '二号店', tokenExpiry: { status: 'expiring', label: '期限が近い' } },
+      { ...warnedAccount, id: 'acc-2', name: '二号店', displayName: '二号店', tokenExpiry: { status: 'expiring', label: '自動取り替え未完了' } },
       { ...warnedAccount, id: 'acc-3', archivedAt: '2026-10-01', tokenExpiry: { status: 'expired', label: '期限切れ' } },
     ] })
     await render()
@@ -344,7 +344,7 @@ describe('統括のアカウント', () => {
       search.dispatchEvent(new Event('input', { bubbles: true }))
       await new Promise(resolve => setTimeout(resolve, 350))
     })
-    expect(container.textContent).toContain('期限が近い 1 件')
+    expect(container.textContent).toContain('自動取り替え未完了 1 件')
     expect(container.textContent).not.toContain('期限切れ 1 件')
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, '')
@@ -354,7 +354,7 @@ describe('統括のアカウント', () => {
     const archive = [...container.querySelectorAll('button')].find(el => el.textContent?.startsWith('アーカイブ'))!
     await act(async () => { archive.click() })
     expect(container.textContent).not.toContain('期限切れ 1 件')
-    expect(container.textContent).not.toContain('期限が近い 1 件')
+    expect(container.textContent).not.toContain('自動取り替え未完了 1 件')
   })
 
   it('表の LINE 接続は状態の札に期限の札を添え、素の期限の文字を出さない', async () => {
@@ -518,38 +518,85 @@ describe('統括のアカウント', () => {
     expect(select).toHaveBeenCalledWith('acc-1')
   })
 
-  it('カードの更新は押した1件だけに送り、失敗したアカウント名を伝える', async () => {
-    accounts.mockResolvedValue({ success: true, data: [warnedAccount, { ...warnedAccount, id: 'acc-2', name: '二号店', displayName: '二号店' }] })
+  it('古い接続だけを自動で1回確認し、失敗したアカウント名を伝える', async () => {
+    const stale = { ...warnedAccount, id: 'acc-2', name: '二号店', displayName: '二号店', connection: { ...warnedAccount.connection, checkedAt: new Date(Date.now() - 6 * 60 * 60_000).toISOString() } }
+    accounts.mockResolvedValue({ success: true, data: [warnedAccount, stale, { ...stale, id: 'archived', archivedAt: '2026-10-01' }] })
     checkConnection.mockRejectedValueOnce(new Error('network'))
     await render()
-    const card = [...container.querySelectorAll('article')].find(item => item.textContent?.includes('二号店'))!
-    const update = [...card.querySelectorAll('button')].find(button => button.textContent === '更新する')!
-    await act(async () => { update.click() })
     expect(checkConnection).toHaveBeenCalledTimes(1)
-    expect(checkConnection).toHaveBeenCalledWith('/api/line-accounts/acc-2/connection-checks', expect.objectContaining({ method: 'POST' }))
+    expect(checkConnection).toHaveBeenCalledWith('/api/line-accounts/acc-2/connection-checks', expect.objectContaining({ method: 'POST', body: JSON.stringify({ expectedRevision: 1 }) }))
     expect(container.textContent).toContain('二号店の接続情報を更新できませんでした。')
+    await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label="表"]')!.click() })
+    expect(checkConnection).toHaveBeenCalledTimes(1)
   })
 
-  it('更新して正常になったカードの警告は再読込の結果に合わせて消す', async () => {
+  it('自動確認して正常になったカードの警告は再読込の結果に合わせて消す', async () => {
+    accounts.mockResolvedValueOnce({ success: true, data: [{ ...warnedAccount, connection: { ...warnedAccount.connection, checkedAt: null } }] })
+      .mockResolvedValue({ success: true, data: [{ ...warnedAccount, connection: { status: 'ok', checkedAt: new Date().toISOString(), issues: [] } }] })
     await render()
-    accounts.mockResolvedValue({ success: true, data: [{ ...warnedAccount, connection: { status: 'ok', issues: [] } }] })
-    const update = [...container.querySelector('article')!.querySelectorAll('button')].find(button => button.textContent === '更新する')!
-    await act(async () => { update.click() })
+    expect(checkConnection).toHaveBeenCalledTimes(1)
     expect(container.querySelector('article [data-design-part="notice"]')).toBeNull()
     expect(container.querySelector('article')!.textContent).toContain('正常')
   })
 
-  it('閲覧のみにはNoticeの更新を灰色と理由付きで置き、変更しない', async () => {
+  it('閲覧のみでは古い接続でも変更せず、更新ボタンを置かない', async () => {
     role.value = 'viewer'
+    accounts.mockResolvedValue({ success: true, data: [{ ...warnedAccount, connection: { ...warnedAccount.connection, checkedAt: null } }] })
     await render()
-    const card = container.querySelector('article')!
-    const update = [...card.querySelectorAll('button')].find(button => button.textContent === '更新する')!
-    expect(update.getAttribute('aria-disabled')).toBe('true')
-    await act(async () => { update.click(); update.focus() })
     expect(checkConnection).not.toHaveBeenCalled()
     expect(document.body.textContent).toContain('閲覧のみ')
-    const all = [...container.querySelectorAll('button')].find((button) => button.textContent === '全部を更新')!
-    expect(all.getAttribute('aria-disabled')).toBe('true')
+    expect([...container.querySelectorAll('button')].some(button => ['更新する', '全部を更新'].includes(button.textContent ?? ''))).toBe(false)
+  })
+
+  it.each([null, 'invalid'])('確認日時が%sなら自動確認を1回行い、読み直しても繰り返さない', async checkedAt => {
+    accounts.mockResolvedValue({ success: true, data: [{ ...warnedAccount, connection: { ...warnedAccount.connection, checkedAt } }] })
+    await render()
+    expect(checkConnection).toHaveBeenCalledTimes(1)
+    expect(checkConnection).toHaveBeenCalledWith('/api/line-accounts/acc-1/connection-checks', expect.objectContaining({ headers: { 'Idempotency-Key': expect.stringMatching(/^hq-check-acc-1-/) } }))
+  })
+
+  it('閲覧での代理ログインではオーナーでも接続確認を送らない', async () => {
+    rememberSessionSnapshot({ impersonation: { id: 'check-read', tenantId: 'fixture-tenant', mode: 'read', piiRevealed: false, startedAt: '' }, unfamiliarAt: null, stepUpMethod: 'none' })
+    try {
+      accounts.mockResolvedValue({ success: true, data: [{ ...warnedAccount, connection: { ...warnedAccount.connection, checkedAt: null } }] })
+      await render()
+      expect(checkConnection).not.toHaveBeenCalled()
+    } finally { forgetSessionSnapshot() }
+  })
+
+  it('無受信でも接続が正常ならカードと接続に問題の数を増やさない', async () => {
+    accounts.mockResolvedValue({ success: true, data: [{ ...warnedAccount, connection: { ...warnedAccount.connection, status: 'ok', issues: [{ kind: 'webhook_silence', result: 'failed', expectedUrl: null, registeredUrl: null, webhookActive: null, httpStatus: null }] } }] })
+    await render()
+    expect(container.querySelector('article [data-design-part="notice"]')).toBeNull()
+    const problem = [...container.querySelectorAll('[data-kpi-strip] > *')].find(el => el.textContent?.includes('接続に問題'))!
+    expect(problem.querySelector('[data-kpi-number]')?.textContent).toBe('0')
+  })
+
+  it.each([
+    { status: 'warn', issues: [{ kind: 'bot_info', result: 'failed', expectedUrl: null, registeredUrl: null, webhookActive: null, httpStatus: null }] },
+    { status: 'unknown', issues: [] },
+    { status: undefined, issues: [] },
+  ])('前回が問い合わせ失敗・未確認なら日時が新しくても開くたび1回だけ確かめる：%j', async connection => {
+    accounts.mockResolvedValue({ success: true, data: [{ ...warnedAccount, connection: { ...connection, checkedAt: new Date().toISOString() } }] })
+    await render()
+    expect(checkConnection).toHaveBeenCalledTimes(1)
+    await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label="表"]')!.click() })
+    expect(checkConnection).toHaveBeenCalledTimes(1)
+    await act(async () => { root.unmount() })
+    root = createRoot(container)
+    await render()
+    expect(checkConnection).toHaveBeenCalledTimes(2)
+  })
+
+  it('HTTP応答でトークンが無効と分かった直後は再確認を繰り返さない', async () => {
+    accounts.mockResolvedValue({ success: true, data: [{ ...warnedAccount, connection: { status: 'warn', checkedAt: new Date().toISOString(), issues: [{ kind: 'bot_info', result: 'failed', expectedUrl: null, registeredUrl: null, webhookActive: null, httpStatus: 401 }] } }] })
+    await render()
+    expect(checkConnection).not.toHaveBeenCalled()
+  })
+
+  it('新しい確認の記録があれば接続確認を送らない', async () => {
+    await render()
+    expect(checkConnection).not.toHaveBeenCalled()
   })
   it.each(['owner', 'admin', 'viewer'])('アカウントの用途文から権限を推測せず、現在の人%sで設定の入口を決める', async viewerRole => {
     role.value = viewerRole

@@ -370,7 +370,7 @@ async function collectChecks(
       const status: OperationHealthStatus = expiry.status === 'expired' ? 'danger'
         : refreshFailed || (daysLeft !== null && daysLeft < LINE_TOKEN_REFRESH_DAYS) ? 'warning' : 'normal';
       return result('credential_expiry', status,
-        refreshFailed ? 'トークンを自動で取り替えられていません' : status === 'normal' && expiry.status === 'expiring' ? '自動で取り替える時期の前です' : expiry.label,
+        refreshFailed ? 'トークンを自動で取り替えられていません' : status === 'warning' && expiry.status === 'valid' ? 'LINE のトークンを自動で取り替える時期です' : expiry.label,
         'line_accounts', observedAt,
         { expiresAt: account.token_expires_at, daysLeft, refreshFailed },
         { refreshWindowDays: LINE_TOKEN_REFRESH_DAYS });

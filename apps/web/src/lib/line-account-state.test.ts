@@ -39,7 +39,7 @@ it('トークンの期限は切れた・近い時だけ行に出し、記録な�
 
 it('表の期限の札は短い文字で、全文は title に持つ', () => {
   expect(tokenExpiryBadge({ tokenExpiry: expiry('expired') })).toEqual({ text: '期限切れ', title: '期限:expired' })
-  expect(tokenExpiryBadge({ tokenExpiry: expiry('expiring') })).toEqual({ text: '期限が近い', title: '期限:expiring' })
+  expect(tokenExpiryBadge({ tokenExpiry: expiry('expiring') })).toEqual({ text: '更新未完了', title: '期限:expiring' })
   expect(tokenExpiryBadge({ tokenExpiry: expiry('valid') })).toBeNull()
   expect(tokenExpiryBadge({ tokenExpiry: expiry('expired'), archivedAt: '2026-10-01' })).toBeNull()
 })
@@ -50,5 +50,5 @@ it('帯の下の期限の1行は、接続とは別に数え、0件なら出さ�
     { tokenExpiry: expiry('expired') },
     { tokenExpiry: expiry('expired'), archivedAt: '2026-10-01' },
     { tokenExpiry: expiry('expiring') },
-  ])).toBe('期限切れ 1 件・期限が近い 1 件')
+  ])).toBe('期限切れ 1 件・自動取り替え未完了 1 件')
 })

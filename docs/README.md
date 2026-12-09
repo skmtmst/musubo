@@ -1671,3 +1671,4 @@
 - [予約台帳の［予約を入れる］とダッシュボードの盤（時間×卓）の反映履歴](release-log/unreleased/383-kenta-reservation-ledger-entry.md) — 反映履歴、確認 2026-12-08。
 - [予約台帳の列車A（#385・#389・#386・#391）の反映履歴](release-log/unreleased/398-kenta-train-a.md) — 反映履歴、確認 2026-12-09。
 - [予約の盤の今の時刻の線と、重なった時の理由の直しの反映履歴](release-log/unreleased/391-kenta-ledger-now-line.md) — 反映履歴、確認 2026-12-08。
+- [統括のアカウントの要確認を減らし接続を開いた時に自動で確かめる変更の反映履歴](release-log/unreleased/393-kenta-hq-auto-check.md) — 反映履歴、確認 2026-12-09。

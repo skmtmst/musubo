@@ -25,7 +25,7 @@ function reasonOf(issue: Issue): ConnectionReason | null {
   switch (issue.kind) {
     case 'bot_info': {
       if (issue.httpStatus == null) {
-        return { short: 'LINE に問い合わせできませんでした', detail: 'LINE に問い合わせできませんでした。時間をおいて「更新する」を押してください。' }
+        return { short: 'LINE に問い合わせできませんでした', detail: 'LINE に問い合わせできませんでした。時間をおいてこの画面を開き直してください。' }
       }
       return {
         short: 'LINE のトークンが使えません',
@@ -33,7 +33,7 @@ function reasonOf(issue: Issue): ConnectionReason | null {
       }
     }
     case 'webhook_silence':
-      return { short: 'Webhookを24時間以上受信していません', detail: 'Webhookを24時間以上受信していません。LINEのWebhook設定と受信履歴を確認してください。' }
+      return null
     case 'webhook_endpoint': {
       if (issue.result === 'unconfigured') {
         return {
@@ -87,7 +87,7 @@ export function connectionNoticeLine(account: AccountWithStats, warned: boolean)
   if (account.archivedAt) return null
   const status = account.tokenExpiry?.status
   const lead = status === 'expired' ? 'LINE のトークンの期限が切れています'
-    : status === 'expiring' ? 'LINE のトークンの期限が近づいています' : null
+    : status === 'expiring' ? 'LINE のトークンを自動で取り替えられていません。資格情報を確かめてください' : null
   const reasons = connectionReasons(account)
   if (!lead) {
     if (!warned) return null

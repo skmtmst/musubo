@@ -62,6 +62,32 @@ describe('鍵の期限の稼働確認', () => {
       .run(new Date(START + 5 * DAY + 20 * 60_000).toISOString(), 'account-1');
     expect(await credentialStatusAt(START + 10 * 60_000)).toMatchObject({ status: 'warning', value: { daysLeft: 5, refreshFailed: false } });
   });
+  it.each([6, 6.5])('残り%s日の運用状態は早めの注意を保ち、取り替える時期だと伝える', async days => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ type: 'unlimited' })));
+    testDb.raw.prepare('UPDATE line_accounts SET token_expires_at = ? WHERE id = ?')
+      .run(new Date(START + days * DAY).toISOString(), 'account-1');
+    expect(await credentialStatusAt(START)).toMatchObject({
+      status: 'warning', summary: 'LINE のトークンを自動で取り替える時期です',
+      value: { daysLeft: 6, refreshFailed: false },
+    });
+  });
+
+  it('残り7日なら早めの注意も出さない', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ type: 'unlimited' })));
+    testDb.raw.prepare('UPDATE line_accounts SET token_expires_at = ? WHERE id = ?')
+      .run(new Date(START + 7 * DAY).toISOString(), 'account-1');
+    expect(await credentialStatusAt(START)).toMatchObject({ status: 'normal', summary: 'トークンの期限に余裕があります' });
+  });
+
+  it('期限に余裕があっても実際の取り替え失敗の説明を優先する', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ type: 'unlimited' })));
+    const { recordLineTokenRefreshFailure } = await import('./line-token-notices.js');
+    await recordLineTokenRefreshFailure(testDb.db, { id: 'account-1', token_expires_at: new Date(START + 30 * DAY).toISOString() }, 'credentials', START);
+    expect(await credentialStatusAt(START)).toMatchObject({
+      status: 'warning', summary: 'トークンを自動で取り替えられていません', value: { refreshFailed: true },
+    });
+  });
+
 });
 
 type NoticeRow = { event_type: string; title: string; body: string; category: string; channel: string; metadata: string; line_account_id: string };

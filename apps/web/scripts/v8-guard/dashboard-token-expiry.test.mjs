@@ -14,7 +14,7 @@ mkdirSync(output, { recursive: true })
 
 const expiries = [
   { status: 'valid', label: 'トークンの期限に余裕があります', daysLeft: 200 },
-  { status: 'expiring', label: 'トークンの期限が近づいています', daysLeft: 5 },
+  { status: 'expiring', label: 'LINE のトークンを自動で取り替えられていません。アカウントの資格情報を確かめてください', daysLeft: 5 },
   { status: 'expired', label: 'トークンの期限が切れています', daysLeft: -3 },
   { status: 'unknown', label: 'トークンの期限は未確認', daysLeft: null },
 ]

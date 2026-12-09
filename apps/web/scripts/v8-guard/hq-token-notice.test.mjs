@@ -12,7 +12,7 @@ import { mockFetch } from './mock-local.mjs'
  * 数の帯の補足＋行き先は1行。同じ意味の知らせの重複と素の期限切れを見張る。
  */
 const EXPIRED_LABEL = 'トークンの期限が切れています'
-const EXPIRING_LABEL = 'トークンの期限が近づいています'
+const EXPIRING_LABEL = 'LINE のトークンを自動で取り替えられていません'
 
 async function hqTokenFetch(method, path) {
   const answered = await mockFetch(method, path)
@@ -27,7 +27,7 @@ async function hqTokenFetch(method, path) {
     return rewrite((data) => {
       if (!Array.isArray(data) || data.length < 5) return
       data[0].tokenExpiry = { status: 'expired', label: EXPIRED_LABEL, daysLeft: null }
-      data[1].tokenExpiry = { status: 'expiring', label: EXPIRING_LABEL, daysLeft: 7 }
+      data[1].tokenExpiry = { status: 'expiring', label: EXPIRING_LABEL, daysLeft: 5 }
       delete data[2].tokenExpiry
       data[4].connection = undefined
     })
@@ -106,7 +106,7 @@ function checkTable(rows) {
   assert.ok(rows.length > 0, '表の行がある')
   for (const text of rows) assert.ok(!text.includes(EXPIRED_LABEL) && !text.includes(EXPIRING_LABEL), '素の期限の文字は無い')
   assert.ok(rows.some(text => text.includes('期限切れ')), '期限切れの札がある')
-  assert.ok(rows.some(text => text.includes('期限が近い')), '期限が近い札がある')
+  assert.ok(rows.some(text => text.includes('更新未完了')), '自動取り替え未完了札がある')
 }
 
 function checkClips(clips) {

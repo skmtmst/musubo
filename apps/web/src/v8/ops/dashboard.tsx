@@ -183,7 +183,7 @@ export default function OpsDashboardV8() {
                   </GridHeadRow>
                   <AlertRow label="決済が失敗している契約先" count={data.alerts.pastDue} href="/ops/tenants?status=past_due" />
                   <AlertRow label="トライアル期限が3日以内" count={data.alerts.trialEndingSoon} href="/ops/tenants?status=trialing" />
-                  <AlertRow label="LINEのトークン期限が近い店舗" count={data.alerts.lineTokenExpiring} href="/ops/tenants" />
+                  <AlertRow label="LINEのトークンの確認が必要な店舗" count={data.alerts.lineTokenExpiring} href="/ops/tenants" />
                   <AlertRow label="未返信のお問い合わせ" count={data.alerts.unansweredTickets} href="/ops/support" />
                 </GridTable>
               ) : <ListState permissionScope="ops" kind="loading" title="読み込んでいます" />}

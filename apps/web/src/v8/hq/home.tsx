@@ -42,7 +42,7 @@ import AccountEditModal from '@/components/accounts/account-edit-modal';
 import PlatformNotices from '@/components/hq/platform-notices';
 import { accountIconUrl } from '@/components/hq/account-list';
 import { api, ApiError, bookingApi, fetchApi } from '@/lib/api';
-import { FOLDER_SELECT_COLORS, type Folder } from '@line-crm/shared';
+import { FOLDER_SELECT_COLORS, lineObservationTime, type Folder } from '@line-crm/shared';
 import { resolveStoreReturnPath } from '@/lib/hq-navigation'
 import { resolveLineAccountEntry } from '@/lib/line-account-entry';
 import { formatNumber } from '@/lib/format';
@@ -241,9 +241,8 @@ export default function HqHomeV8() {
     }
   }
 
-  const refreshConnectionInfo = async (target?: AccountWithStats) => {
-    if (!canManage || connectionUpdateInFlight.current || (target && isArchived(target))) return
-    const targets = target ? [target] : accounts.filter(account => !isArchived(account))
+  const refreshConnectionInfo = async (targets: AccountWithStats[]) => {
+    if (!canManage || connectionUpdateInFlight.current) return
     if (targets.length === 0) return
     connectionUpdateInFlight.current = true
     setCheckingConnections(true)
@@ -287,12 +286,31 @@ export default function HqHomeV8() {
     } finally {
       setAttentionRefreshing(false)
       setAttentionKey(key => key + 1)
-      setConnectionResult({ tone: failed.length > 0 || needsReload ? 'danger' : 'success', message, needsReload })
+      setConnectionResult(failed.length > 0 || needsReload ? { tone: 'danger', message, needsReload } : null)
       setConnectionProgress('')
       connectionUpdateInFlight.current = false
       setCheckingConnections(false)
     }
   }
+
+  const autoConnectionCheckAttempted = useRef(false)
+  const refreshConnectionInfoRef = useRef(refreshConnectionInfo)
+  refreshConnectionInfoRef.current = refreshConnectionInfo
+  useEffect(() => {
+    if (loading || loadError || !canManage || autoConnectionCheckAttempted.current) return
+    autoConnectionCheckAttempted.current = true
+    const now = Date.now()
+    const stale = accounts.filter(account => {
+      if (isArchived(account)) return false
+      const connection = account.connection
+      const unconfirmed = !connection?.status || connection.status === 'unknown'
+      const inquiryFailed = connection?.issues?.some(issue => issue.kind === 'bot_info' && issue.result === 'failed' && issue.httpStatus == null)
+      const checkedAt = lineObservationTime(connection?.checkedAt)
+      return unconfirmed || inquiryFailed || !Number.isFinite(checkedAt) || now - checkedAt >= 6 * 60 * 60_000
+    })
+    // 開いた時だけ。失敗や一覧の読み直しで何度も LINE に問い合わせない。
+    void refreshConnectionInfoRef.current(stale)
+  }, [accounts, canManage, loading, loadError])
 
   const enteringAccount = useRef<string | null>(null)
   useEffect(() => () => { enteringAccount.current = null }, [])
@@ -588,7 +606,6 @@ export default function HqHomeV8() {
             options={STATUS_FILTERS.map((item) => ({ value: item.value, label: item.label, count: statusCount(item.value) }))}
           />
           <ListToolbarEnd>
-          {<PermissionGatedButton allowed={canManage} type="button" variant="text" busy={checkingConnections} onClick={() => refreshConnectionInfo()} disabled={checkingConnections || accounts.every(isArchived)}>全部を更新</PermissionGatedButton>}
           <SaveErrorField names={["view"]}><SegmentedControl<View>
             aria-label="表示の切り替え"
             value={view}
@@ -703,7 +720,6 @@ export default function HqHomeV8() {
                 {(() => {
                   const notice = connectionNoticeLine(account, warned)
                   return notice ? <Notice tone="warn" compact title={notice.title || undefined} message={notice.text}
-                    action={<Button variant="text" size="inline" data-notice-inline-action type="button" lockedReason={manageLockReason} busy={checkingConnections} onClick={() => refreshConnectionInfo(account)} disabled={!canManage || checkingConnections}>更新する</Button>}
                   /> : null
                 })()}
               </Card>

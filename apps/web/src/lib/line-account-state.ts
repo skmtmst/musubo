@@ -46,7 +46,7 @@ export function tokenExpiryNotice(account: TokenAccount): string | null {
 /** 「トークンの期限」と名前が付いた欄の値に使う短い言葉。全文は呼び出し側が title に出す。 */
 export const TOKEN_EXPIRY_SHORT: Record<NonNullable<LineAccount['tokenExpiry']>['status'], string> = {
   valid: '余裕あり',
-  expiring: '期限が近い',
+  expiring: '更新未完了',
   expired: '期限切れ',
   unknown: '未確認',
 }
@@ -67,6 +67,6 @@ export function tokenExpirySummary(accounts: readonly TokenAccount[]): string | 
   const live = accounts.filter(account => !account.archivedAt)
   const expired = live.filter(account => account.tokenExpiry?.status === 'expired').length
   const expiring = live.filter(account => account.tokenExpiry?.status === 'expiring').length
-  const parts = [expired > 0 ? `期限切れ ${expired} 件` : null, expiring > 0 ? `期限が近い ${expiring} 件` : null].filter(Boolean)
+  const parts = [expired > 0 ? `期限切れ ${expired} 件` : null, expiring > 0 ? `自動取り替え未完了 ${expiring} 件` : null].filter(Boolean)
   return parts.length > 0 ? parts.join('・') : null
 }
