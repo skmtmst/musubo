@@ -40,6 +40,7 @@ import { usePageTitle } from '@/components/shell/page-chrome';
 import { useAccount } from '@/contexts/account-context';
 import { api, describeSaveFailure } from '@/lib/api';
 import { canManageRole, useStaffRole } from '@/lib/staff-role';
+import { canViewFeature } from '@/lib/staff-capability'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard';
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog';
 import { visitStampsApi } from '@/lib/visit-stamps-api';
@@ -344,14 +345,14 @@ function VisitStampsScreen() {
   }, [loadLog])
 
   useEffect(() => {
-    const missing = [...new Set([...(paper ?? []).map((p) => p.friend_id), ...(log?.items ?? []).map((e) => e.friendId)])].filter((id) => !friendById(id))
+    const missing = [...new Set([...(paper ?? []).map((p) => p.friend_id), ...(log?.items ?? []).map((e) => e.friendId)])].filter((id) => id && !friendById(id))
     if (!missing.length) return
     let live = true
     void Promise.allSettled(missing.slice(0, 50).map((id) => api.friends.get(id, { includeSubmissions: false }))).then((results) => {
       if (!live) return
       const add: Record<string, FriendLite> = {}
       results.forEach((r) => { if (r.status === 'fulfilled' && r.value.success) { const f = r.value.data as FriendLite; add[f.id] = f } })
-      setFriendCache((prev) => ({ ...prev, ...add }))
+      if (Object.keys(add).length) setFriendCache((prev) => ({ ...prev, ...add }))
     })
     return () => { live = false }
   }, [paper, log, friendById])
@@ -778,8 +779,8 @@ function VisitStampsScreen() {
                   : log === null ? <ListState kind="loading" />
                     : rows.length === 0 ? <ListEmptyMessage>この店の記録はまだありません。来店・会計で押したり、店で手入力したりすると、ここに出ます。</ListEmptyMessage>
                         : (
-                          <HistoryTable rows={rows} canManage={canManage}
-                            friendName={id => { const friend = friendById(id); return friend ? friendNames(friend).name : '友だち' }}
+                          <HistoryTable rows={rows} canManage={canManage} canViewFriends={canViewFeature('/friends', role)}
+                            friendName={id => { const friend = friendById(id); return friend ? friendNames(friend).name : undefined }}
                             onOpenFriend={id => router.push(`/friends/detail?id=${encodeURIComponent(id)}`)}
                             onReverse={id => { const entry = log?.items.find(item => item.id === id); if (!entry || logEpoch.current !== confirmScope.current.epoch) return; const friend = friendById(entry.friendId); setDialogError(''); setReversing({ id: entry.id, epoch: confirmScope.current.epoch, accountId: entry.accountId ?? null, friendName: friend ? friendLabel(friend) : null }) }} />
                         )}

@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
+import { readStaffIdentity, rememberStaffIdentity } from '@/lib/staff-identity-state'
 import React from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -501,4 +502,39 @@ it('受け取りボーナスの補足は全文の題名を持つ', async () => {
   render(<VisitStampsV8 />)
   const sub = await screen.findByText('友だちがカードを受け取った時に押す数（0〜50）')
   expect(sub.getAttribute('title')).toBe('友だちがカードを受け取った時に押す数（0〜50）')
+})
+
+it.each(['owner', 'viewer', 'staff', null])('記録の名前リンクは友だち詳細の閲覧権限に従う（%s）', async role => {
+  fx.role = verifiedStaffRole(role)
+  window.history.replaceState(null, '', '/visit-stamps?tab=history')
+  render(<VisitStampsV8 />)
+  const table = await screen.findByRole('table', { name: '押した・使った記録' })
+  await within(table).findByText('見本 183')
+  const link = within(table).queryByRole('link', { name: '見本 183' })
+  if (role === 'owner') expect(link?.getAttribute('href')).toBe('/friends/detail?id=f1')
+  else expect(link).toBeNull()
+})
+
+it('取得できない友だちは詳細リンクを出さない', async () => {
+  fx.friendsGet.mockRejectedValue(new Error('見つかりません'))
+  window.history.replaceState(null, '', '/visit-stamps?tab=history')
+  render(<VisitStampsV8 />)
+  const table = await screen.findByRole('table', { name: '押した・使った記録' })
+  await waitFor(() => expect(fx.friendsGet).toHaveBeenCalledWith('f2', { includeSubmissions: false }))
+  expect(within(table).getByText('友だち').closest('a')).toBeNull()
+  expect(within(table).queryByRole('link', { name: '友だち' })).toBeNull()
+  await act(async () => { await Promise.resolve() })
+  expect(fx.friendsGet).toHaveBeenCalledTimes(1)
+})
+
+it.each([false, true])('友だちを見る権限だけがある担当者にも名前リンクを出す（閲覧のみ=%s）', async readOnly => {
+  verifiedStaffRole('staff')
+  rememberStaffIdentity({ ...readStaffIdentity()!, readOnly, permissionViewKeys: ['/friends'] })
+  fx.role = readOnly ? 'viewer' : 'staff'
+  window.history.replaceState(null, '', '/visit-stamps?tab=history')
+  render(<VisitStampsV8 />)
+  const table = await screen.findByRole('table', { name: '押した・使った記録' })
+  const link = await within(table).findByRole('link', { name: '見本 183' })
+  expect(link.getAttribute('href')).toBe('/friends/detail?id=f1')
+  expect(screen.queryByRole('button', { name: '保存する' })).toBeNull()
 })
