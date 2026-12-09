@@ -88,8 +88,9 @@ RT_DELIVERY_UBEREATS_ENVIRONMENT = "sandbox"
 GOOGLE_BUSINESS_OAUTH_CLIENT_ID = "904803281314-ufqj5bmmhqnl9hv58uigo4ct6jvfmdkg.apps.googleusercontent.com"
 GOOGLE_BUSINESS_WRITE_ENABLED = "false"
 # 通常のGoogle書き込みは止めたまま、承認済みの1アカウントだけ投稿テストを許可する。
-# 対象は「然-NEN- TEST」。口コミ返信・店舗情報変更・削除は引き続き停止。
-GOOGLE_BUSINESS_POST_TEST_LINE_ACCOUNT_ID = "b9dac3d2-b9a7-44b8-bdcf-6d466fd3fb51"
+# 対象は「THE SHED」（Meta審査用の同時投稿の録画のため。審査後に「然-NEN- TEST」へ戻す）。
+# 口コミ返信・店舗情報変更・削除は引き続き停止。
+GOOGLE_BUSINESS_POST_TEST_LINE_ACCOUNT_ID = "e27b470f-f1cf-4590-92a3-5addd74a8a3c"
 WORKER_NAME = "nen-line-stg"
 ADMIN_PAGES_PROJECT = "nen-line-stg-admin"
 LIFF_PAGES_PROJECT = ""
