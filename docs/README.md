@@ -1662,6 +1662,7 @@
 - [画面の動作確認の件数を守る変更の反映履歴](release-log/unreleased/365-kenta-guard-execution-counts.md) — 反映履歴、確認 2026-12-06。
 - [スタイルを選び直す窓で未選択の店が標準を選ぶと保存されない不具合の修正の反映履歴](release-log/unreleased/382-claude-style-only-unselected-standard.md) — 反映履歴、確認 2026-12-08。
 - [退店のお会計の金額と分析の合計・1組平均の反映履歴](release-log/unreleased/387-kenta-restaurant-checkout-amount.md) — 反映履歴、確認 2026-12-08。
+- [新しいバージョンの案内とバナー生成のAIを使うアカウントの案内の反映履歴](release-log/unreleased/390-kenta-new-version-notice.md) — 反映履歴、確認 2026-12-08。
 - [予約台帳の一覧の見た目と名前・電話番号の検索の反映履歴](release-log/unreleased/384-kenta-ledger-list-search.md) — 反映履歴、確認 2026-12-08。
 - [予約台帳の月のカレンダーの日ごとの件数の反映履歴](release-log/unreleased/385-kenta-ledger-month-count.md) — 反映履歴、確認 2026-12-08。
 - [予約台帳の座席表で卓の予約を見て予約を入れる変更の反映履歴](release-log/unreleased/389-kenta-floor-table-select.md) — 反映履歴、確認 2026-12-08。

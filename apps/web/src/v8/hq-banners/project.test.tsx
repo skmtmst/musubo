@@ -7,6 +7,7 @@
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from '@/lib/api/transport/errors'
 
 vi.hoisted(() => {
   process.env.NEXT_PUBLIC_API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://worker.test'
@@ -413,6 +414,35 @@ it('生成の拒否で内部の失敗文を出さず、条件を残して再試�
 })
 
 
+describe('生成の開始で AI を使うアカウントが無いと断られたとき', () => {
+  const startWith = async (error: unknown) => {
+    createGeneration.mockReset().mockRejectedValue(error)
+    await act(async () => { root.render(<HqBannerProjectV8 />) })
+    await flush()
+    const line = document.querySelector('input[aria-label="テキスト 1行目"], textarea[aria-label="テキスト 1行目"]') as HTMLInputElement
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(line), 'value')!.set!.call(line, '秋の新商品')
+      line.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    const start = Array.from(document.querySelectorAll('button')).find(b => b.textContent?.includes('生成する（')) as HTMLButtonElement
+    await act(async () => { start.click() })
+    await flush()
+    expect(createGeneration).toHaveBeenCalledTimes(1)
+  }
+
+  it.each(['account_id_required', 'ACCOUNT_ID_REQUIRED'])('%s では右の欄の「AI を使うアカウント」を案内する', async (code) => {
+    await startWith(new ApiError(400, 'LINE公式アカウントを選んでください', code))
+    expect(host.textContent).toContain('AIを使うアカウントを選んでください（右の欄のいちばん上「AI を使うアカウント」で選べます）')
+    expect(host.textContent).not.toContain('LINE公式アカウントを選んでください')
+  })
+
+  it('ほかの 400 の断りは今まで通り共通の言い方', async () => {
+    await startWith(new ApiError(400, 'テキストを入れてください', 'text_required'))
+    expect(host.textContent).toContain('入力を直してください。テキストを入れてください')
+    expect(host.textContent).not.toContain('AIを使うアカウントを選んでください')
+  })
+})
+
 it('生成設定を畳んでも同じ入力を残し、生成に渡してから条件をクリアできる', async () => {
   createGeneration.mockRejectedValue(new Error('not available'))
   act(() => root.render(<HqBannerProjectV8 />)); await flush()
@@ -540,16 +570,82 @@ it('複数店舗では選ぶまで機能設定へ移らず、選んだ店舗を�
 })
 
 
-it('利用可能な店舗が複数あり未選択なら生成できない理由をボタン属性で示す', async () => {
-  localStorage.removeItem('lh_hq_banner_ai_account')
-  listAccounts.mockResolvedValue({ success: true, data: [{ id: 'a1', name: '東京店', isActive: true }, { id: 'a2', name: '大阪店', isActive: true }] })
-  getAiFeatures.mockResolvedValue({ success: true, data: { items: [{ feature: 'banner', enabled: true }] } })
-  act(() => root.render(<HqBannerProjectV8 />)); await flush()
-  const button = buttonNamed('生成する（1 枚）')!
-  expect(button.disabled).toBe(true)
-  expect(button.getAttribute('aria-description')).toBe('AI を使うアカウントを選んでください')
-  expect(button.title).toBe('AI を使うアカウントを選んでください')
-  expect(host.querySelector('[data-shared-part="sticky-bar"] [role="status"]')).toBeNull()
+describe('AI を使うアカウントが未選択で［生成する］を押したとき', () => {
+  const twoStores = () => {
+    localStorage.removeItem('lh_hq_banner_ai_account')
+    listAccounts.mockResolvedValue({ success: true, data: [{ id: 'a1', name: '東京店', isActive: true }, { id: 'a2', name: '大阪店', isActive: true }] })
+    getAiFeatures.mockResolvedValue({ success: true, data: { items: [{ feature: 'banner', enabled: true }] } })
+  }
+  const field = () => document.getElementById('hq-banner-ai-account') as HTMLElement
+  const typeLine = async (text: string) => {
+    const line = document.querySelector('input[aria-label="テキスト 1行目"], textarea[aria-label="テキスト 1行目"]') as HTMLInputElement
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(line), 'value')!.set!.call(line, text)
+      line.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+  }
+  const choose = async (name: string) => {
+    act(() => { field().click() }); await flush()
+    act(() => { document.querySelector<HTMLInputElement>(`[role=dialog] input[aria-label="${name}"]`)!.click() }); await flush()
+    act(() => { buttonNamed('選択する')!.click() }); await flush()
+  }
+  const nextFrame = () => act(async () => { await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined))) })
+
+  it('押せる形のまま。押すと欄を開き、欄へ動いて焦点を置き、赤い枠と1行を出して要求は送らない', async () => {
+    twoStores()
+    const scrolls: ScrollIntoViewOptions[] = []
+    const original = HTMLElement.prototype.scrollIntoView
+    HTMLElement.prototype.scrollIntoView = function (options?: boolean | ScrollIntoViewOptions) { if (this.id === 'hq-banner-ai-account') scrolls.push(options as ScrollIntoViewOptions) }
+    try {
+      act(() => root.render(<HqBannerProjectV8 />)); await flush()
+      const toggle = buttonNamed('用途とテキストを設定')!
+      expect(toggle.getAttribute('aria-expanded')).toBe('false')
+      await typeLine('秋の新商品')
+      const button = Array.from(document.querySelectorAll('button')).find(b => b.textContent?.includes('生成する（')) as HTMLButtonElement
+      expect(button.disabled).toBe(false)
+      expect(button.getAttribute('aria-description')).toBeNull()
+      expect(field().getAttribute('aria-invalid')).not.toBe('true')
+      await act(async () => { button.click() }); await flush(); await nextFrame()
+      expect(createGeneration).not.toHaveBeenCalled()
+      expect(toggle.getAttribute('aria-expanded')).toBe('true')
+      expect(document.activeElement).toBe(field())
+      expect(scrolls).toHaveLength(1)
+      expect(scrolls[0].block).toBe('center')
+      expect(field().getAttribute('aria-invalid')).toBe('true')
+      const describedBy = field().getAttribute('aria-describedby')!.split(' ')
+      const message = describedBy.map((id) => document.getElementById(id)).find((node) => node?.textContent === 'AIを使うアカウントを選んでください')
+      expect(message).toBeTruthy()
+      expect(message!.getAttribute('role')).toBe('alert')
+    } finally {
+      HTMLElement.prototype.scrollIntoView = original
+    }
+  })
+
+  it('アカウントを選ぶと赤い枠と1行が消え、選んだアカウントで生成を送る', async () => {
+    twoStores()
+    createGeneration.mockImplementation(() => new Promise(() => undefined))
+    act(() => root.render(<HqBannerProjectV8 />)); await flush()
+    await typeLine('秋の新商品')
+    const button = () => Array.from(document.querySelectorAll('button')).find(b => b.textContent?.includes('生成する（')) as HTMLButtonElement
+    await act(async () => { button().click() }); await flush(); await nextFrame()
+    expect(host.textContent).toContain('AIを使うアカウントを選んでください')
+    await choose('大阪店')
+    expect(field().getAttribute('aria-invalid')).not.toBe('true')
+    expect(host.textContent).not.toContain('AIを使うアカウントを選んでください')
+    await act(async () => { button().click() }); await flush()
+    expect(createGeneration).toHaveBeenCalledTimes(1)
+    expect(createGeneration.mock.calls[0][2]).toEqual({ accountId: 'a2' })
+  })
+
+  it('ほかの理由（アーカイブ済み）では未選択でも今まで通り押せない', async () => {
+    twoStores()
+    const current = await getProject()
+    getProject.mockResolvedValue({ ...current, data: { ...current.data, project: { ...current.data.project, archivedAt: '2026-10-06T10:00:00+09:00' } } })
+    act(() => root.render(<HqBannerProjectV8 />)); await flush()
+    const button = buttonNamed('生成する（1 枚）')
+    expect(button === undefined || button.disabled).toBe(true)
+    expect(createGeneration).not.toHaveBeenCalled()
+  })
 })
 
 it('AI設定の確認中・確認失敗でも生成できない理由を示す', async () => {

@@ -333,6 +333,8 @@ const COVERED_BY_PARENT: Record<string, string | readonly string[]> = {
  * 番兵を付けられるようになったら EXEMPTIONS から GUARDED へ移す。
  */
 const EXEMPTIONS: Record<string, string> = {
+  'components/shell/new-version-notice.tsx':
+    '公開版の通知と再読込だけを扱う共通部品で、編集する下書きを持たない。再読込は requestUnsavedAction で各画面の番兵へ渡す。',
   'v8/coupons/history-drawer.tsx': '使用の履歴を読む面と、取り消しの確認窓だけ。入力欄を持たず、Drawer へは dirty={false} を渡す。取り消しは確認窓の確定でその場で保存する。',
   'v8/hq/musubo-line-removal-dialog.tsx': '終了方法のラジオ選択はサーバーへ保存しない確認中の選択。閉じてもLINEの終了予約や利用状態は変更されず、確定ボタンでのみ操作する。',
   'components/shared/managed-folder-panel.tsx': '共通フォルダ列は追加窓を開く操作を既存の未保存確認へ委ねる。名前・色の入力は子窓が持ち、各呼び出し元での画面離脱は別途確認する。',

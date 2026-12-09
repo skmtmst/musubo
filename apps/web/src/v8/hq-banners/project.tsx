@@ -62,7 +62,9 @@ import { bannerLimitKind } from './limit-notice'
 import { PendingTile,Thumb } from './project-tiles'
 import styles from './project.module.css'
 import ReferenceFrame from './reference-frame'
-import { bannerFailureMessage,tileLabel } from './words'
+import { AI_ACCOUNT_FIELD_ERROR,bannerFailureMessage,generationStartFailureMessage,tileLabel } from './words'
+
+const AI_ACCOUNT_FIELD_ID = 'hq-banner-ai-account'
 import { formatNumber } from '@/lib/format'
 import StatusBadge from '@/components/shared/status-badge'
 
@@ -142,6 +144,18 @@ function ProjectInner() {
   const [panelExpanded, setPanelExpanded] = useState(false)
   const [panelRequest, setPanelRequest] = useState(0)
   useEffect(() => { if (panelRequest) panelRef.current?.scrollIntoView({ behavior: scrollMotion(), block: 'start' }) }, [panelRequest])
+  /* AI を使うアカウントを選ばずに［生成する］を押したとき：欄を赤くして、そこへ動いて焦点を置く。 */
+  const [accountRequired, setAccountRequired] = useState(false)
+  const [accountFocusRequest, setAccountFocusRequest] = useState(0)
+  useEffect(() => {
+    if (!accountFocusRequest) return
+    const frame = requestAnimationFrame(() => {
+      const field = document.getElementById(AI_ACCOUNT_FIELD_ID)
+      field?.scrollIntoView({ behavior: scrollMotion(), block: 'center' })
+      field?.focus({ preventScroll: true })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [accountFocusRequest])
   const revealPanel = () => { setPanelExpanded(true); setPanelRequest(n => n + 1) }
   const fileRef = useRef<HTMLInputElement>(null)
 
@@ -294,7 +308,10 @@ function ProjectInner() {
   const settingsAccounts = accounts.filter(account => account.isActive && !account.archivedAt)
   const settingsTarget = settingsAccounts.length === 1 ? settingsAccounts[0].id : settingsAccountId
   const accountReason = aiAccountsStatus === 'loading' ? 'AI を使うアカウントを確認しています' : aiAccountsStatus === 'error' ? 'AI を使うアカウントを確認できませんでした。ページを再読み込みしてください' : aiAccounts.length === 0 ? 'AI を使えるアカウントがありません' : !aiAccountId ? 'AI を使うアカウントを選んでください' : null
-  const blockedReason = accountReason ?? (!engineReady
+  // 選べる店舗が2つ以上あって未選択のときだけは押せる形のまま。押したら欄へ案内する（ほかの理由は押せない形）。
+  const accountMissing = aiAccountsStatus === 'ready' && aiAccounts.length > 1 && !aiAccountId
+  const accountBlock = accountMissing ? null : accountReason
+  const blockedReason = accountBlock ?? (!engineReady
     ? '画像生成の接続設定がまだありません。運営にお問い合わせください'
     : project?.archivedAt
       ? 'アーカイブ済みのプロジェクトでは生成できません。復元してからお試しください'
@@ -325,6 +342,12 @@ function ProjectInner() {
   }
   const startGeneration = async () => {
     if (!project || blockedReason || running || startingRef.current) return
+    if (accountMissing) {
+      setAccountRequired(true)
+      setPanelExpanded(true)
+      setAccountFocusRequest((n) => n + 1)
+      return
+    }
     startingRef.current = true
     setStarting(true)
     setGenerationError('')
@@ -346,7 +369,7 @@ function ProjectInner() {
       const fieldFailure = saveErrors.capture(caught)
 
       { if (!fieldFailure)
-      setGenerationError(describeApiFailure(caught, '生成の開始', { scope: 'hq' })) }
+      setGenerationError(generationStartFailureMessage(caught)) }
       void loadUsage()
     } finally {
       startingRef.current = false
@@ -656,7 +679,7 @@ function ProjectInner() {
           aside={canManage ? <div ref={panelRef}>
             <GenerationPanel v8Layout accountSelector={<div className="flex flex-col gap-1.5">
               <span className="text-caption font-semibold text-ink">AI を使うアカウント</span>
-              {aiAccountsStatus === 'ready' && aiAccounts.length === 1 ? <p className="truncate text-caption text-ink" title={aiAccounts[0].displayName ?? aiAccounts[0].name}>{aiAccounts[0].displayName ?? aiAccounts[0].name}</p> : aiAccountsStatus === 'ready' && aiAccounts.length > 1 ? <EntitySelect aria-label="AI を使うアカウント" noun="アカウント" placeholder="選んでください" size="full" value={aiAccountId} options={aiAccounts.map(account => ({ ...entityOptionMetadata(account), value: account.id, label: account.displayName ?? account.name }))} onChange={id => { setAiAccountId(id); try { localStorage.setItem('lh_hq_banner_ai_account', id) } catch { /* storage unavailable */ } }} disabled={busy} /> : aiAccountsStatus === 'ready' && aiAccounts.length === 0 ? <>
+              {aiAccountsStatus === 'ready' && aiAccounts.length === 1 ? <p className="truncate text-caption text-ink" title={aiAccounts[0].displayName ?? aiAccounts[0].name}>{aiAccounts[0].displayName ?? aiAccounts[0].name}</p> : aiAccountsStatus === 'ready' && aiAccounts.length > 1 ? <EntitySelect id={AI_ACCOUNT_FIELD_ID} aria-label="AI を使うアカウント" noun="アカウント" placeholder="選んでください" size="full" value={aiAccountId} error={accountRequired && !aiAccountId ? AI_ACCOUNT_FIELD_ERROR : undefined} options={aiAccounts.map(account => ({ ...entityOptionMetadata(account), value: account.id, label: account.displayName ?? account.name }))} onChange={id => { setAiAccountId(id); setAccountRequired(false); try { localStorage.setItem('lh_hq_banner_ai_account', id) } catch { /* storage unavailable */ } }} disabled={busy} /> : aiAccountsStatus === 'ready' && aiAccounts.length === 0 ? <>
                 <Notice tone="danger" statusWord={false}>
                 {settingsAccounts.length > 0
                   ? 'AI を使える店舗のアカウントがありません。店舗の 設定 › 機能設定 で、AI の機能の状態を確かめてください。'
@@ -695,7 +718,7 @@ function ProjectInner() {
                   indeterminate={visible.some((image) => selectedImages.includes(image.id)) && !visible.every((image) => selectedImages.includes(image.id))}
                   disabled={visible.length === 0}
                   onCheckedChange={(checked) => setSelectedImages((current) => checked ? [...new Set([...current, ...visible.map((image) => image.id)])] : current.filter((id) => !visible.some((image) => image.id === id)))}>すべて選ぶ</Checkbox></SaveErrorField>
-                <span className={styles.hint}>選ぶと下からまとめて配れます</span>
+                <span className={styles.hint}>選ぶと下の帯からまとめて配れます</span>
               </div> : null}
             </div>
 
@@ -750,7 +773,7 @@ function ProjectInner() {
           </section>
 
         </DetailColumns>
-            <StickyBarRegion gap="var(--tpl-hb-gallery-gap)" feedback={accountReason && aiAccountsStatus === 'ready' && aiAccounts.length === 0 ? <p className={styles.errorText}>AI を使えるアカウントがありません。</p> : !accountReason && blockedReason && input.presetKey && !running && (inputTouched || !validation) ? <p className={styles.warnText}>{blockedReason}</p> : null}>
+            <StickyBarRegion gap="var(--tpl-hb-gallery-gap)" feedback={accountReason && aiAccountsStatus === 'ready' && aiAccounts.length === 0 ? <p className={styles.errorText}>AI を使えるアカウントがありません。</p> : !accountBlock && blockedReason && input.presetKey && !running && (inputTouched || !validation) ? <p className={styles.warnText}>{blockedReason}</p> : null}>
             {/* 入力が足りないだけの理由は、開いたばかりでは出さない（触ってから）。接続・アーカイブ・上限はすぐ出す。 */}
 
             {/* G-6（sr0Po）：左は選んだ画像の配布、右は生成の操作。0枚なら左の帯は出さない。 */}
@@ -781,7 +804,7 @@ function ProjectInner() {
                   ) : (
                     <>
                       <Button onClick={() => setInput({ ...EMPTY_GENERATION_INPUT, presetKey: presets[0]?.key ?? '' })} disabled={busy}>条件をクリア</Button>
-                      <Button variant="primary" onClick={() => void startGeneration()} disabled={busy || starting || Boolean(blockedReason)} disabledReason={aiAccountsStatus === 'ready' && aiAccounts.length === 0 ? undefined : accountReason ?? undefined} busy={starting}>
+                      <Button variant="primary" onClick={() => void startGeneration()} disabled={busy || starting || Boolean(blockedReason)} disabledReason={aiAccountsStatus === 'ready' && aiAccounts.length === 0 ? undefined : accountBlock ?? undefined} busy={starting}>
                         <Sparkles aria-hidden="true" className={styles.icon} />
                         {/* 板 `b1So7a`「生成する（2枚）」＝v7 と同じ言葉。パネルの見出し `S0ay0i`「画像を生成」とは別。 */}
                         生成する（{formatNumber(input.count)} 枚）

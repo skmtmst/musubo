@@ -16,6 +16,7 @@ import TopBar from '@/components/shared/top-bar'
 import { PageChromeProvider, usePageChrome } from '@/components/shell/page-chrome'
 import SidebarUserMenu from '@/components/shared/sidebar-user-menu'
 import SidebarVersion from '@/components/layout/sidebar-version'
+import NewVersionNotice from '@/components/shell/new-version-notice'
 import OpsBrand from './ops-brand'
 import { SIDEBAR_AUTO_COLLAPSE_BELOW } from '@/components/layout/sidebar-collapse'
 import { humanizeErrorText } from '@/components/shared/human-error-text'
@@ -206,6 +207,8 @@ function OpsShellFrame({
             />
           </div>
           <main id="ops-main" tabIndex={-1} className={shellStyles.main}>
+            {/* 新しいバージョンの案内と、画面を移った時の自動の再読み込み。店・統括の外枠と同じ部品。 */}
+            <NewVersionNotice className={shellStyles.securityNotice} />
             <div className={shellStyles.content} data-content-layout="ops">{children}</div>
           </main>
         </div>

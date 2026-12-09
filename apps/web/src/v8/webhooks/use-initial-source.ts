@@ -10,7 +10,8 @@ export function useInitialWebhookSource(requested: string, presets: readonly { v
     if (!source) return
     const url = new URL(window.location.href)
     url.searchParams.delete('source')
-    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
+    // Next.jsの内部状態を渡すとURLの同期を飛ばすため、新しい状態として更新する。
+    window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`)
   }, [source])
   return source
 }
