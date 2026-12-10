@@ -2,13 +2,14 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
-/* リッチメニューを選んだ直後に、公開を案内する（A02）。予約枠の後では案内しない。 */
+/* リッチメニューを選んだら、その場で公開まで行う（A02）。予約枠の後では案内しない。 */
 
 const nav = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), path: '/', query: '' }))
 const state = vi.hoisted(() => ({
   guide: { phase: 'active' as string, stepKey: 'richMenu' as string | null, procedureIndex: 1, anchor: null, pausedAnchor: null, start: vi.fn(), startAt: vi.fn(), pause: vi.fn(), resume: vi.fn(), reset: vi.fn(), advanceProcedure: vi.fn() },
   steps: [] as { key: string; label: string; href: string; done: boolean }[],
   published: false,
+  draft: false,
   refresh: vi.fn(),
 }))
 const steps = (menuDone: boolean, slotsDone = true) => [
@@ -28,13 +29,13 @@ vi.mock('@/v8/dashboard/public/first-steps-model/index', () => ({
   useFirstSteps: () => ({
     status: 'ready', guide: state.guide, summary: { steps: state.steps, done: state.steps.filter(step => step.done).length, total: state.steps.length },
     dismissed: false, refresh: state.refresh, reload: vi.fn(), markStale: vi.fn(), invalidate: vi.fn(),
-    progress: { bookingExposure: { publicReservationMenu: state.published } },
+    progress: { richMenuPublished: state.published, richMenuDraft: state.draft },
   }),
 }))
 vi.mock('./guide-overlay', () => ({ GuideOverlay: ({ active }: { active: boolean }) => active ? <div data-testid="guide-overlay" /> : null }))
 vi.mock('./guide-menu-picker', () => ({ GuideMenuPicker: ({ onSaved }: { onSaved: () => void }) => <button type="button" onClick={onSaved}>型を選んだ</button> }))
-vi.mock('./guide-publish-menu', () => ({ GuidePublishMenu: ({ onLater, onReview }: { onLater: () => void; onReview: (href: string) => void }) => <div data-testid="publish-menu">
-  <button type="button" onClick={onLater}>あとで</button><button type="button" onClick={() => onReview('/rich-menus/edit?id=m1&step=publish')}>リッチメニューを公開する</button></div> }))
+vi.mock('./guide-publish-menu', () => ({ GuidePublishMenu: ({ onLater, onPublished, onDone }: { onLater: () => void; onPublished: () => void; onDone: () => void }) => <div data-testid="publish-menu">
+  <button type="button" onClick={onLater}>あとで</button><button type="button" onClick={onPublished}>公開する</button><button type="button" onClick={onDone}>次へ</button></div> }))
 
 import { GuideHost } from './guide-host'
 
@@ -42,7 +43,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   nav.path = '/'; nav.query = ''
   state.guide.phase = 'active'; state.guide.stepKey = 'richMenu'; state.guide.procedureIndex = 1
-  state.published = false
+  state.published = false; state.draft = false
   state.steps = steps(false)
 })
 afterEach(cleanup)
@@ -56,16 +57,39 @@ it('まだ選んでいないときは型を選ぶ窓を出し、選ぶと次の�
   expect(state.guide.advanceProcedure).not.toHaveBeenCalled()
 })
 
-it('公開の案内の［あとで］は次の手順へ進み、［リッチメニューを公開する］は公開の画面へ移る', async () => {
-  state.steps = steps(true)
+it('下書きだけがある店には型を選ぶ窓ではなく公開の確認を出し、［あとで］で次の手順へ進む', async () => {
+  state.draft = true
   render(<GuideHost><main /></GuideHost>)
-  fireEvent.click(await screen.findByRole('button', { name: 'リッチメニューを公開する' }))
-  expect(nav.push).toHaveBeenCalledWith('/rich-menus/edit?id=m1&step=publish')
-  fireEvent.click(screen.getByRole('button', { name: 'あとで' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'あとで' }))
+  expect(screen.queryByRole('button', { name: '型を選んだ' })).toBeNull()
+  expect(state.guide.advanceProcedure).toHaveBeenCalledTimes(1)
+  expect(nav.push).not.toHaveBeenCalled()
+})
+
+it('公開できたら数え直し、済みになっても窓を残して［次へ］で進む', async () => {
+  state.draft = true
+  const view = render(<GuideHost><main /></GuideHost>)
+  fireEvent.click(await screen.findByRole('button', { name: '公開する' }))
+  await waitFor(() => expect(state.refresh).toHaveBeenCalled())
+  state.published = true; state.draft = false; state.steps = steps(true)
+  view.rerender(<GuideHost><main /></GuideHost>)
+  expect(screen.getByTestId('publish-menu')).toBeTruthy()
+  expect(state.guide.advanceProcedure).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: '次へ' }))
   expect(state.guide.advanceProcedure).toHaveBeenCalledTimes(1)
 })
 
-it('もう公開している店には公開の案内を出さず、次の手順へ進める', async () => {
+it('もう公開している店でも、型を選んだ直後は入れ替えの確認を出す', async () => {
+  state.steps = steps(false)
+  const view = render(<GuideHost><main /></GuideHost>)
+  fireEvent.click(await screen.findByRole('button', { name: '型を選んだ' }))
+  state.published = true; state.steps = steps(true)
+  view.rerender(<GuideHost><main /></GuideHost>)
+  await waitFor(() => expect(screen.getByTestId('publish-menu')).toBeTruthy())
+  expect(state.guide.advanceProcedure).not.toHaveBeenCalled()
+})
+
+it('もう公開している店には公開の確認を出さず、次の手順へ進める', async () => {
   state.steps = steps(true)
   state.published = true
   render(<GuideHost><main /></GuideHost>)

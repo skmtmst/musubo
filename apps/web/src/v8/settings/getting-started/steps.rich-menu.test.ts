@@ -51,14 +51,14 @@ describe('飲食の初期設定（承認済み Pen v09）', () => {
     const step = result[8]
     expect(step.title).toBe('リッチメニューを選ぶ')
     expect(step.action).toEqual({ label: 'リッチメニューを選ぶ', href: '/?guide=richMenu' })
-    expect(step.condition).toContain('下書き')
+    expect(step.condition).toContain('公開')
   })
 
-  it('下書きが1つでもあれば済み、無ければまだ、読めなければ未確認にする', () => {
+  it('公開していれば済み、していなければまだ、読めなければ未確認にする', () => {
     expect(restaurant({ richMenu: { complete: true } })[8].state).toBe('done')
-    const todo = restaurant({ richMenu: { complete: false, reason: '最初のリッチメニューを選び、下書きを作ってください' } })[8]
+    const todo = restaurant({ richMenu: { complete: false, reason: '最初のリッチメニューを選び、公開してください' } })[8]
     expect(todo.state).toBe('todo')
-    expect(todo.next).toContain('下書き')
+    expect(todo.next).toContain('公開')
     const unknown = restaurant({ richMenu: { complete: null, reason: 'リッチメニューの状態を確認できませんでした' } })[8]
     expect(unknown.state).toBe('unknown')
     expect(unknown.next).toBe('リッチメニューの状態を確認できませんでした')

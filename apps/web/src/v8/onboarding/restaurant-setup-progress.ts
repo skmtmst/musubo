@@ -9,18 +9,16 @@ export function unknownRestaurantSetup(reason: string): StyleSetupProgress {
 }
 
 /**
- * ③リッチメニューを選ぶ。アカウント単位の下書きで決まるので、店舗の集計とは別に読む。
- * 公開済みも下書きを作った後の形なので、1つでもあれば済みにする。
+ * ③リッチメニューを選ぶ。アカウント単位で決まるので、店舗の集計とは別に読む。
+ * 公開しているメニューが1つでもあれば済み。下書きだけの間は、公開の確認へ進める。
  */
-export async function loadRichMenuEvidence(accountId: string): Promise<{ complete: boolean | null; reason: string; published?: boolean; readFailed?: boolean }> {
+export async function loadRichMenuEvidence(accountId: string): Promise<{ complete: boolean | null; reason: string; published?: boolean; draft?: boolean; readFailed?: boolean }> {
   try {
     const response = await api.richMenuGroups.listPage(accountId, { page: 1, limit: 1 })
     if (!response.success || !Array.isArray(response.data?.items)) return { complete: null, reason: 'リッチメニューの状態を確認できませんでした', ...(isFailedResponse(response) ? { readFailed: true } : {}) }
-    return {
-      complete: response.data.items.length > 0,
-      reason: '最初のリッチメニューを選び、下書きを作ってください',
-      published: (response.data.facets?.published ?? 0) > 0 || response.data.items.some(item => item.status === 'published'),
-    }
+    const published = (response.data.facets?.published ?? 0) > 0 || response.data.items.some(item => item.status === 'published')
+    const draft = !published && response.data.items.length > 0
+    return { complete: published, reason: draft ? 'リッチメニューを公開してください' : '最初のリッチメニューを選び、公開してください', published, draft }
   } catch (error) { return { complete: null, reason: 'リッチメニューの状態を確認できませんでした', ...(isRetryableReadError(error) ? { readFailed: true } : {}) } }
 }
 
@@ -41,14 +39,14 @@ export async function loadRestaurantSetupProgress(accountId: string, selectedSto
   const [store, rich, pre] = await Promise.allSettled([loadRestaurantStoreProgress(accountId, selectedStoreId), loadRichMenuEvidence(accountId), loadPrecheckEvidence(accountId)])
   const base = store.status === 'fulfilled' ? store.value
     : { ...unknownRestaurantSetup('店舗の設定を読み込めませんでした。もう一度読み直してください'), ...(isRetryableReadError(store.reason) ? { readFailed: true } : {}) }
-  const { published, readFailed, ...richMenu } = rich.status === 'fulfilled' ? rich.value
-    : { complete: null, reason: 'リッチメニューの状態を確認できませんでした', published: undefined, readFailed: isRetryableReadError(rich.reason) }
+  const { published, draft, readFailed, ...richMenu } = rich.status === 'fulfilled' ? rich.value
+    : { complete: null, reason: 'リッチメニューの状態を確認できませんでした', published: undefined, draft: undefined, readFailed: isRetryableReadError(rich.reason) }
   const { readFailed: precheckReadFailed, googleBusiness, ...precheck } = pre.status === 'fulfilled' ? pre.value
     : { complete: null, reason: '事前確認の答えを確認できませんでした', readFailed: isRetryableReadError(pre.reason), googleBusiness: undefined }
   /* Google とつないでおらず、事前確認で「つながない」と答えた店は、営業時間を手で入れる画面へ案内する（A04）。 */
   const { hoursManual: storeHoursManual, ...store0 } = base
   const hoursManual = storeHoursManual === true && googleBusiness === false
-  return { ...store0, ...(hoursManual ? { hoursManual } : {}), ...(base.readFailed || readFailed || precheckReadFailed ? { readFailed: true } : {}), richMenuPublished: published, steps: { ...base.steps, richMenu, precheck } }
+  return { ...store0, ...(hoursManual ? { hoursManual } : {}), ...(base.readFailed || readFailed || precheckReadFailed ? { readFailed: true } : {}), richMenuPublished: published, richMenuDraft: draft, steps: { ...base.steps, richMenu, precheck } }
 }
 
 /** 店舗を混ぜず、選ばれた1店舗だけを読む。前の店の値で未取得を補わない。 */

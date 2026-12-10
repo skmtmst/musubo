@@ -97,6 +97,8 @@ export type StyleSetupProgress = {
    * 「営業時間を設定する」の行き先を、予約枠・在庫の「営業時間」にする。
    */
   hoursManual?: boolean
+  /** 公開していない下書きだけがある。 */
+  richMenuDraft?: boolean
   notices?:Array<{message:string;href:string}>
   style: AccountStyle
   steps: Partial<Record<'attributes' | 'friendAdd' | 'scenario' | 'hours' | 'followup' | 'richMenu' | 'precheck', { complete: boolean | null; reason?: string }>>
@@ -151,8 +153,8 @@ export function stepsForStyle(steps: ReadonlyArray<StepResult>, style: AccountSt
         if (progress?.style === style && progress.hoursManual) add('hours', '営業時間を設定する', MANUAL_HOURS_HREF, '予約を受ける曜日と時間が設定されている', '営業時間を開く')
         else add('hours', '営業時間を設定する', '/restaurant-test/google?tab=hours', 'Googleビジネスの店舗と営業時間が設定されている')
         add('followup', 'LINE来店フォローを確認する', '/restaurant-test/line-followup', '選んだ来店フォローの設定を確認している')
-        /* リッチメニューは、メニュー・予約枠などを決めた後（最後の手順の直前）に選ぶ。下書きが1つでもあれば済み（A02）。 */
-        add('richMenu', 'リッチメニューを選ぶ', '/?guide=richMenu', 'リッチメニューの下書きが1つ以上ある', 'リッチメニューを選ぶ')
+        /* リッチメニューは、メニュー・予約枠などを決めた後（最後の手順の直前）に選ぶ。公開しているメニューがあれば済み（A02）。 */
+        add('richMenu', 'リッチメニューを選ぶ', '/?guide=richMenu', 'リッチメニューを公開している', 'リッチメニューを選ぶ')
         const firstMessage = copy.find(step => step.key === 'firstMessage')
         /* 最後の手順は「予約の流れを試す」。自分の LINE で予約を1件通して確かめる（A05）。 */
         if (firstMessage) {

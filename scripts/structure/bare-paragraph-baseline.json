@@ -1008,12 +1008,6 @@
     "reason": "styles.deliveryFailures: var(--text-label)"
   },
   {
-    "file": "apps/web/src/v8/onboarding/guide-publish-menu.tsx",
-    "fingerprint": "9d925578772eea3b15f0faaa402a2165dcde0f04e49490e50efacd2845a6bf45",
-    "count": 1,
-    "reason": "窓の補足欄の CSS が補足文字サイズを指定"
-  },
-  {
     "file": "apps/web/src/v8/onboarding/individual-quote-inquiry.tsx",
     "fingerprint": "36f6daa71602d185120e2d753cbf85ae40d8cebc017b149b744ddd12ccd5a195",
     "count": 1,

@@ -151,6 +151,7 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
   const watchers = useRef(new Set<symbol>())
   const [sharedWatch, setSharedWatch] = useState(false)
   const [menuChosenFor, setMenuChosenFor] = useState<string | null>(null)
+  const [publishedFor, setPublishedFor] = useState<string | null>(null)
   const setWatch = useCallback((id: symbol, enabled: boolean) => { if (enabled) watchers.current.add(id); else watchers.current.delete(id); setSharedWatch(watchers.current.size > 0) }, [])
   const cacheScope = JSON.stringify([staffId, role])
   const needsFreshSetup = isGuideDetailScreen(pathname) || active || watchFirstMessage || sharedWatch || entryStep !== null
@@ -245,7 +246,9 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
   const targetHref = firstMessageStep || menuPickerStep || precheckStep ? '/' : procedureHref ?? stepHref
   /* 型を選んで下書きができたら、そのまま公開を案内する（A02）。保存の直後は、数え直しを待たずに切り替える。 */
   const menuChosen = menuChosenFor === accountId
-  const needsPublishReview = scripted && step?.key === 'richMenu' && (step.done || menuChosen) && guide.phase === 'active'
+  const menuDraft = first.progress?.richMenuDraft === true
+  const publishedHere = publishedFor === accountId
+  const needsPublishReview = scripted && step?.key === 'richMenu' && (step.done || menuChosen || menuDraft || publishedHere) && guide.phase === 'active'
   const inPublishReview = needsPublishReview && pathname.startsWith('/rich-menus')
   const onTargetScreen = inPublishReview || !targetHref || matchesGuideLocation(pathname, search, targetHref)
   const place = `${accountId}:${guide.stepKey}:${guide.procedureIndex}`
@@ -285,7 +288,8 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
     () => advance(false, 4), accountId ?? undefined)
   useGuideSignal('accounts.connection', accountsGuideReady && Boolean(accountId), refreshNow, accountId ?? undefined)
   useGuideSignal('reception.menuPublished', Boolean(accountId && inPublishReview), advance, accountId ?? undefined)
-  const alreadyPublished = first.progress?.bookingExposure?.publicReservationMenu === true
+  /* 公開している店には確認の窓を出さない。型を選んだ直後と、この窓で公開した直後は窓を残す。 */
+  const alreadyPublished = step?.done === true && !menuChosen && !publishedHere
   const skipPublishPrompt = canOpenGuide && needsPublishReview && !inPublishReview && onTargetScreen && alreadyPublished
   useEffect(() => { if (skipPublishPrompt) advance() }, [skipPublishPrompt, advance])
   const offerPublishing = canOpenGuide && needsPublishReview && !inPublishReview && onTargetScreen && !alreadyPublished
@@ -342,7 +346,7 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
           return saved === true
         }} onNavigate={href => router.push(href)} /> : null}
       {offerPublishing && accountId ? <GuidePublishMenu key={accountId} accountId={accountId}
-        onLater={advance} onReview={href => router.push(href)} /> : null}
+        onLater={advance} onPublished={() => { setPublishedFor(accountId); refreshNow() }} onDone={advance} /> : null}
     </GuideSharedProvider>
   )
 }
