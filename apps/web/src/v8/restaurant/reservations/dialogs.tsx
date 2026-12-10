@@ -29,6 +29,7 @@ import { notifyToast } from '@/components/shared/toast'
 import EntitySelect from '@/components/shared/entity-select'
 import type { ReservationEditSaveResult } from './edit-save-result'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
+import { TableConflictChoices, useTableConflict } from './table-conflict'
 import { pickMoveTarget, reservationLine } from '../tables/move'
 
 /*
@@ -57,7 +58,8 @@ function ReadOnlyChoice({ label, value, options }: { label: string; value: strin
   return <SaveErrorField names={["shown"]}><TextField aria-label={label} value={shown} readOnly aria-readonly="true" title={shown} /></SaveErrorField>
 }
 
-export function EditReservationDialog({ reservation, tables, courses, busy, canWrite, onClose, onSave, onCancelReservation, onRestore, missing = false }: {
+export function EditReservationDialog({ accountId, reservation, tables, courses, busy, canWrite, onClose, onSave, onCancelReservation, onRestore, missing = false }: {
+  accountId: string
   reservation: RestaurantReservation | null
   missing?: boolean
   tables: RestaurantTable[]
@@ -88,12 +90,13 @@ export function EditReservationDialog({ reservation, tables, courses, busy, canW
       courseId: reservation.course_id || '',
     })
   }, [reservation?.id])
+  const tableConflict = useTableConflict(accountId, reservation, draft, canWrite && !changedElsewhere)
   const fields = useSaveFormErrors()
   const [saveError, setSaveError] = useState<unknown>(null)
   const saving = useRef(false)
   const attempt = useRef(0)
-  const currentInput = useRef({ draft, canWrite, busy, changedElsewhere, onSave })
-  currentInput.current = { draft, canWrite, busy, changedElsewhere, onSave }
+  const currentInput = useRef({ draft, canWrite, busy, changedElsewhere, onSave, tableConflict })
+  currentInput.current = { draft, canWrite, busy, changedElsewhere, onSave, tableConflict }
   useEffect(() => () => { attempt.current += 1 }, [])
   fields.define('name', 'お客様名', () => draft.customerName.trim() ? null : 'お客様名を入れてください。', { required: true })
   fields.define('phone', '電話番号', () => phoneProblem(draft.customerPhone) || null)
@@ -116,6 +119,7 @@ export function EditReservationDialog({ reservation, tables, courses, busy, canW
     const ticket = ++attempt.current
     saving.current = true
     setSaveError(null)
+    const recoverConflict = currentInput.current.tableConflict.capture()
     try {
       const result = await commit({
         expectedVersion: initialReservation.current?.version ?? 1,
@@ -128,9 +132,9 @@ export function EditReservationDialog({ reservation, tables, courses, busy, canW
         courseId: input.courseId || null,
         allergyNote: input.allergyNote || null,
       })
-      if (ticket === attempt.current && result?.inputError !== undefined && !fields.capture(result.inputError)) setSaveError(result.inputError)
+      if (ticket === attempt.current && result?.inputError !== undefined && !await recoverConflict(result.inputError) && !fields.capture(result.inputError)) setSaveError(result.inputError)
     } catch (error) {
-      if (ticket === attempt.current && !fields.capture(error)) setSaveError(error)
+      if (ticket === attempt.current && !await recoverConflict(error) && !fields.capture(error)) setSaveError(error)
     } finally {
       if (ticket === attempt.current) saving.current = false
     }
@@ -189,10 +193,11 @@ export function EditReservationDialog({ reservation, tables, courses, busy, canW
             </Field>
             <Field labelSize="compact" label="卓">
               {canWrite ? (
-                <SaveErrorField names={["tableId","draft.tableId","table_id","draft.table_id"]}><EntitySelect aria-label="卓" size="full" value={draft.tableId} onChange={(value) => setDraft({ ...draft, tableId: value })} options={tableOptions} /></SaveErrorField>
+                <SaveErrorField names={["tableId","draft.tableId","table_id","draft.table_id"]}><EntitySelect aria-label="卓" invalid={tableConflict.active} aria-describedby={tableConflict.active ? "rs-table-conflict" : undefined} size="full" value={draft.tableId} onChange={(value) => setDraft({ ...draft, tableId: value })} options={tableOptions} /></SaveErrorField>
               ) : <ReadOnlyChoice label="卓" value={draft.tableId} options={tableOptions} />}
             </Field>
           </div>
+          <TableConflictChoices state={tableConflict.state} tables={tables} tableId={draft.tableId} onSelect={(tableId) => setDraft({ ...draft, tableId })} />
           <div className={styles.pair}>
             <Field label="開始日時" htmlFor="rs-edit-start" error={fields.error('start')} requirement={fields.requirement('start')}>
               <SaveErrorField names={["startsAt","draft.startsAt","starts_at","draft.starts_at"]}><DateTimeField id="rs-edit-start" invalid={fields.invalid('start')} required readOnly={!canWrite} value={draft.startsAt} onChange={(next) => setDraft({ ...draft, startsAt: next })} /></SaveErrorField>

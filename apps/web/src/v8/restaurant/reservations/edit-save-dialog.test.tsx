@@ -3,7 +3,8 @@ import React from 'react'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { ApiError } from '@/lib/api'
-import { reservation } from '../booking-kit/test-data'
+import { restaurantTestApi } from '@/lib/restaurant-test-api'
+import { tables, reservation } from '../booking-kit/test-data'
 import type { ReservationEditSaveResult } from './edit-save-result'
 const callbacks = vi.hoisted(() => ({ submit: null as (() => unknown) | null }))
 vi.mock('@/v8/restaurant/booking-kit/public/parts/index', async importOriginal => {
@@ -12,10 +13,10 @@ vi.mock('@/v8/restaurant/booking-kit/public/parts/index', async importOriginal =
   return { ...original, RsDialog: (props: React.ComponentProps<typeof original.RsDialog>) => { callbacks.submit = props.onSubmit ?? null; return react.createElement(original.RsDialog, props) } }
 })
 import { EditReservationDialog } from './dialogs'
-afterEach(cleanup)
+afterEach(() => { cleanup(); vi.restoreAllMocks() })
 const row = reservation('synthetic', { starts_at: '2026-11-02T09:00:00.000Z', ends_at: '2026-11-02T11:00:00.000Z' })
 function props(onSave: (patch: Record<string, unknown>) => Promise<ReservationEditSaveResult>) {
-  return { reservation: row, tables: [], courses: [], busy: false, canWrite: true, onClose() {}, onSave, onCancelReservation() {}, onRestore() {} }
+  return { accountId: 'account-1', reservation: row, tables: [], courses: [], busy: false, canWrite: true, onClose() {}, onSave, onCancelReservation() {}, onRestore() {} }
 }
 it('同じ描画の二度の確定でも保存は1回だけ', async () => {
   let release!: (value: ReservationEditSaveResult) => void
@@ -69,4 +70,91 @@ it('別の版を受け取った後は古い確定口でも上書きしない', a
   expect(screen.getByText(/別の操作で予約が変更されたか/)).toBeTruthy()
   await act(async () => { await old() })
   expect(save).not.toHaveBeenCalled()
+})
+
+it.each(['throw', 'result'] as const)('卓の重なりを欄で説明し、空き卓へ直して保存できる（%s）', async route => {
+  const lookup = vi.spyOn(restaurantTestApi, 'seatAvailability').mockResolvedValue({ success: true, data: { storeId: row.store_id, startsAt: row.starts_at, endsAt: row.ends_at, guestCount: 2, tables: [{ id: tables[1].id, label: tables[1].label, minCapacity: 1, maxCapacity: 2 }] } })
+  const error = new ApiError(409, '同じ卓に重なる時間の予約があります', 'table_conflict')
+  const save = vi.fn().mockImplementationOnce(() => route === 'throw' ? Promise.reject(error) : Promise.resolve({ saved: false, inputError: error })).mockResolvedValue({ saved: true })
+  render(<EditReservationDialog {...props(save)} tables={tables} />)
+  await act(async () => { await callbacks.submit!() })
+  expect(screen.getByText('T1（結合卓を含む）は、この時間に別の予約・押さえと重なっています')).toBeTruthy()
+  expect(screen.getByLabelText('卓').getAttribute('aria-invalid')).toBe('true')
+  expect(lookup).toHaveBeenCalledWith('account-1', { storeId: row.store_id, startsAt: row.starts_at, endsAt: row.ends_at, guestCount: 2, excludeReservationId: row.id })
+  fireEvent.click(screen.getByRole('button', { name: 'T2・2人卓' }))
+  expect(screen.queryByText('T1（結合卓を含む）は、この時間に別の予約・押さえと重なっています')).toBeNull()
+  await act(async () => { await callbacks.submit!() })
+  expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ tableId: 't2', expectedVersion: 1 }))
+})
+it('空き卓がないと案内し、人数を変えたら古い案内を消す', async () => {
+  vi.spyOn(restaurantTestApi, 'seatAvailability').mockResolvedValue({ success: true, data: { storeId: row.store_id, startsAt: row.starts_at, endsAt: row.ends_at, guestCount: 2, tables: [] } })
+  render(<EditReservationDialog {...props(vi.fn().mockRejectedValue(new ApiError(409, '重複', 'table_conflict')))} tables={tables} />)
+  await act(async () => { await callbacks.submit!() })
+  expect(screen.getByText('この時間に空いている卓はありません')).toBeTruthy()
+  fireEvent.change(screen.getByLabelText('人数'), { target: { value: '3' } })
+  expect(screen.queryByText('この時間に空いている卓はありません')).toBeNull()
+})
+it('遅れた空き照会で新しい入力の候補を上書きしない', async () => {
+  let release!: (value: Awaited<ReturnType<typeof restaurantTestApi.seatAvailability>>) => void
+  vi.spyOn(restaurantTestApi, 'seatAvailability').mockImplementation(() => new Promise(resolve => { release = resolve }))
+  render(<EditReservationDialog {...props(vi.fn().mockRejectedValue(new ApiError(409, '重複', 'table_conflict')))} tables={tables} />)
+  let pending: unknown
+  await act(async () => { pending = callbacks.submit!() })
+  fireEvent.change(screen.getByLabelText('人数'), { target: { value: '3' } })
+  await act(async () => { release({ success: true, data: { storeId: row.store_id, startsAt: row.starts_at, endsAt: row.ends_at, guestCount: 2, tables: [] } }); await pending })
+  expect(screen.queryByText('この時間に空いている卓はありません')).toBeNull()
+  expect(screen.queryByText('T1（結合卓を含む）は、この時間に別の予約・押さえと重なっています')).toBeNull()
+  expect(screen.getByText('保存できませんでした。変更した入力内容で、もう一度保存してください。')).toBeTruthy()
+})
+it.each([Promise.reject, Promise.resolve])('空き照会の失敗や不正な応答を、空きなしと区別する', async settle => {
+  vi.spyOn(restaurantTestApi, 'seatAvailability').mockImplementation(() => settle.call(Promise, new Error('lookup failed')) as never)
+  render(<EditReservationDialog {...props(vi.fn().mockRejectedValue(new ApiError(409, '重複', 'table_conflict')))} tables={tables} />)
+  await act(async () => { await callbacks.submit!() })
+  expect(screen.getByText('空いている卓を読み込めませんでした。もう一度保存してください。')).toBeTruthy()
+  expect(screen.queryByText('この時間に空いている卓はありません')).toBeNull()
+})
+
+it('古い保存口からでも最新の日時・人数で空き卓を照会する', async () => {
+  const lookup = vi.spyOn(restaurantTestApi, 'seatAvailability').mockResolvedValue({ success: true, data: { storeId: row.store_id, startsAt: row.starts_at, endsAt: row.ends_at, guestCount: 3, tables: [] } })
+  render(<EditReservationDialog {...props(vi.fn().mockRejectedValue(new ApiError(409, '重複', 'table_conflict')))} />)
+  const old = callbacks.submit!
+  fireEvent.change(screen.getByLabelText('人数'), { target: { value: '3' } })
+  await act(async () => { await old() })
+  expect(lookup).toHaveBeenCalledWith('account-1', expect.objectContaining({ guestCount: 3 }))
+})
+it('保存待ちに名前を直しても、席の条件が同じなら重なりを知らせる', async () => {
+  vi.spyOn(restaurantTestApi, 'seatAvailability').mockResolvedValue({ success: true, data: { storeId: row.store_id, startsAt: row.starts_at, endsAt: row.ends_at, guestCount: 2, tables: [] } })
+  let reject!: (error: unknown) => void
+  const save = vi.fn(() => new Promise<ReservationEditSaveResult>((_, fail) => { reject = fail }))
+  render(<EditReservationDialog {...props(save)} />)
+  let pending: unknown
+  await act(async () => { pending = callbacks.submit!() })
+  fireEvent.change(screen.getByLabelText('お客様名'), { target: { value: '変更後の名前' } })
+  await act(async () => { reject(new ApiError(409, '重複', 'table_conflict')); await pending })
+  expect(screen.getByText('この時間に空いている卓はありません')).toBeTruthy()
+  expect((screen.getByLabelText('お客様名') as HTMLInputElement).value).toBe('変更後の名前')
+})
+it.each(['account', 'version', 'permission', 'unmount'] as const)('空き照会中に対象が変わったら候補を捨てる（%s）', async change => {
+  let release!: (value: Awaited<ReturnType<typeof restaurantTestApi.seatAvailability>>) => void
+  vi.spyOn(restaurantTestApi, 'seatAvailability').mockImplementation(() => new Promise(resolve => { release = resolve }))
+  const save = vi.fn().mockRejectedValue(new ApiError(409, '重複', 'table_conflict'))
+  const view = render(<EditReservationDialog {...props(save)} tables={tables} />)
+  let pending: unknown
+  await act(async () => { pending = callbacks.submit!() })
+  if (change === 'unmount') view.unmount()
+  else view.rerender(<EditReservationDialog {...props(save)} tables={tables} {...(change === 'account' ? { accountId: 'account-2' } : change === 'version' ? { reservation: { ...row, customer_version: 2 } } : { canWrite: false })} />)
+  await act(async () => { release({ success: true, data: { storeId: row.store_id, startsAt: row.starts_at, endsAt: row.ends_at, guestCount: 2, tables: [] } }); await pending })
+  expect(screen.queryByText('この時間に空いている卓はありません')).toBeNull()
+  expect(screen.queryByText('T1（結合卓を含む）は、この時間に別の予約・押さえと重なっています')).toBeNull()
+})
+
+it('結合卓の候補は両卓の名前を示し、保存口へ代表の卓を渡す', async () => {
+  vi.spyOn(restaurantTestApi, 'seatAvailability').mockResolvedValue({ success: true, data: { storeId: row.store_id, startsAt: row.starts_at, endsAt: row.ends_at, guestCount: 5, tables: [{ id: 't2', tableIds: ['t2', 't3'], label: '2人卓＋窓側4人卓', minCapacity: 3, maxCapacity: 6 }] } })
+  const save = vi.fn().mockRejectedValueOnce(new ApiError(409, '重複', 'table_conflict')).mockResolvedValue({ saved: true })
+  render(<EditReservationDialog {...props(save)} tables={tables} />)
+  fireEvent.change(screen.getByLabelText('人数'), { target: { value: '5' } })
+  await act(async () => { await callbacks.submit!() })
+  fireEvent.click(screen.getByRole('button', { name: 'T2・2人卓＋T3・窓側4人卓' }))
+  await act(async () => { await callbacks.submit!() })
+  expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ guestCount: 5, tableId: 't2' }))
 })
