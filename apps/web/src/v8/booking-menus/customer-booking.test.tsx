@@ -369,3 +369,72 @@ it('新規作成の初期値はAPIの全員を使い、管理者用のタグ変�
   expect(sentBody(net.createMenu, 1)).not.toHaveProperty('audienceMode')
   expect(sentBody(net.createMenu, 1)).not.toHaveProperty('audienceTagIds')
 })
+
+
+describe('会い方をメニュー本体と一緒に保存する', () => {
+  it.each([
+    ['online', 'オンライン'], ['in_person', '対面'], ['customer_choice', 'お客さまが選ぶ'],
+  ] as const)('新規作成で %s をPOST本文へ入れる', async (mode, label) => {
+    net.createMenu.mockResolvedValue({ id: 'new-1' })
+    render(<MenuFormV8 />)
+    await settle()
+    fireEvent.change(screen.getByPlaceholderText('例：トリミング（小型犬）'), { target: { value: '面談' } })
+    fireEvent.click(screen.getByRole('checkbox', { name: '高田', exact: true }))
+    fireEvent.click(screen.getByRole('radio', { name: new RegExp('^' + label) }))
+    await act(async () => { screen.getByRole('button', { name: /保存して公開/ }).click() })
+    await settle()
+    expect(net.createMenu).toHaveBeenCalledTimes(1)
+    expect(sentBody(net.createMenu, 1)).toMatchObject({ meeting_mode: mode })
+  })
+
+  it.each([
+    ['online', 'オンライン'], ['in_person', '対面'], ['customer_choice', 'お客さまが選ぶ'],
+  ] as const)('編集で %s をPUT本文へ入れる', async (mode, label) => {
+    nav.menu = 'm1'
+    net.menus = [menu({ meeting_mode: mode === 'customer_choice' ? 'online' : 'customer_choice' })]
+    net.matrix = [{ menu_id: 'm1', name: 'カット', is_offered: 1, override_duration_minutes: null, override_price: null }]
+    net.updateMenu.mockResolvedValue({ version: 4 })
+    render(<MenuFormV8 />)
+    await settle()
+    fireEvent.click(screen.getByRole('radio', { name: new RegExp('^' + label) }))
+    await act(async () => { screen.getByRole('button', { name: /変更を保存する/ }).click() })
+    await settle()
+    expect(net.updateMenu).toHaveBeenCalledTimes(1)
+    expect(sentBody(net.updateMenu, 3)).toMatchObject({ meeting_mode: mode })
+  })
+})
+
+
+it.each(['create', 'edit'] as const)('実APIクライアントで%sの保存本文へ会い方を送る', async (operation) => {
+  const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')
+  const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(
+    JSON.stringify({ id: 'm1', ok: true, version: 4, success: true, data: { url: null, version: 0 } }),
+    { status: 200, headers: { 'Content-Type': 'application/json' } },
+  ))
+  try {
+    net.menus = [menu({ meeting_mode: 'customer_choice' })]
+    if (operation === 'edit') {
+      nav.menu = 'm1'
+      net.matrix = [{ menu_id: 'm1', name: 'カット', is_offered: 1, override_duration_minutes: null, override_price: null }]
+      net.updateMenu.mockImplementation(actual.bookingApi.updateMenu)
+    } else {
+      net.createMenu.mockImplementation(actual.bookingApi.createMenu)
+    }
+    render(<MenuFormV8 />)
+    await settle()
+    if (operation === 'create') {
+      fireEvent.change(screen.getByPlaceholderText('例：トリミング（小型犬）'), { target: { value: '面談' } })
+      fireEvent.click(screen.getByRole('checkbox', { name: '高田', exact: true }))
+    }
+    fireEvent.click(screen.getByRole('radio', { name: /^オンライン/ }))
+    await act(async () => { screen.getByRole('button', { name: operation === 'edit' ? /変更を保存する/ : /保存して公開/ }).click() })
+    await settle()
+    const method = operation === 'edit' ? 'PUT' : 'POST'
+    const writes = fetchSpy.mock.calls.filter(([url, init]) => String(url).includes('/api/booking/admin/menus') && init?.method === method)
+    expect(writes).toHaveLength(1)
+    expect(JSON.parse(writes[0]![1]!.body as string)).toMatchObject({ meeting_mode: 'online' })
+    expect(fetchSpy.mock.calls.some(([url, init]) => String(url).includes('/api/dashboard/style/menus') && init?.method === 'PATCH')).toBe(false)
+  } finally {
+    fetchSpy.mockRestore()
+  }
+})

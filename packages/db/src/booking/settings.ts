@@ -686,6 +686,7 @@ export async function updateBookingMenuSettings(
     id: string;
     lineAccountId: string;
     expectedVersion: number;
+    meetingMode?: 'customer_choice' | 'online' | 'in_person';
     priceMode?: BookingPriceMode;
     basePrice?: number;
     bookingWindowDays?: number | null;
@@ -708,6 +709,7 @@ export async function updateBookingMenuSettings(
     sets.push(`${column} = ?`);
     values.push(value);
   };
+  if (input.meetingMode !== undefined) add('meeting_mode', input.meetingMode);
   if (input.priceMode !== undefined) add('price_mode', input.priceMode);
   if (input.basePrice !== undefined) add('base_price', input.basePrice);
   if (input.priceMode === 'free' || input.priceMode === 'inquiry') {

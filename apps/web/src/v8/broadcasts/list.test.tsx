@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { broadcastDeleteCases } from '@/test-utils/broadcast-delete-cases'
 import { findDetailMenuItem } from '@/test-utils/detail-menu'
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 /*
@@ -1439,17 +1440,14 @@ it('結果不明の配信は一覧で確認が必要の札を出し、失敗や�
 })
 
 describe('配信状態ごとの削除入口', () => {
-  const statuses = [
-    ['draft', true], ['scheduled', true], ['sending', false], ['sent', false], ['failed', false],
-  ] as const
-  function givenStatus(status: string) {
+  function givenStatus(overrides: (typeof broadcastDeleteCases)[number][1]) {
     listBroadcasts.mockImplementation(async () => ({
-      success: true, data: [{ ...base, id: 'status-row', status, displayStatus: status }],
+      success: true, data: [{ ...base, id: 'status-row', ...overrides }],
       kpis: {}, statusCounts: { all: 1 }, pagination: { total: 1, limit: 20, cursor: 0, nextCursor: null },
     }))
   }
-  it.each(statuses)('行メニュー: %s は削除入口 %s', async (status, allowed) => {
-    resetUrl(); givenStatus(status)
+  it.each(broadcastDeleteCases)('行メニュー: %s', async (_label, overrides, allowed) => {
+    resetUrl(); givenStatus(overrides)
     act(() => root.render(<BroadcastListV8 />)); await flush()
     const trigger = host.querySelector<HTMLButtonElement>('tr[data-row-id="status-row"] button[aria-haspopup="menu"]')!
     expect(trigger).toBeTruthy()
@@ -1458,8 +1456,8 @@ describe('配信状態ごとの削除入口', () => {
     expect(menu).toBeTruthy()
     expect([...menu.querySelectorAll('[role="menuitem"]')].some(item => item.textContent?.trim() === '削除する')).toBe(allowed)
   })
-  it.each(statuses)('詳細パネル: %s は削除入口 %s', async (status, allowed) => {
-    resetUrl(); givenStatus(status)
+  it.each(broadcastDeleteCases)('詳細パネル: %s', async (_label, overrides, allowed) => {
+    resetUrl(); givenStatus(overrides)
     act(() => root.render(<BroadcastListV8 />)); await flush()
     const row = host.querySelector<HTMLElement>('tr[data-row-id="status-row"]')!
     expect(row).toBeTruthy()

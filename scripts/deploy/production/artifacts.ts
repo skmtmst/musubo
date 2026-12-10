@@ -2,21 +2,23 @@ import { readFileSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { join, resolve } from 'node:path';
 import { unstable_readConfig } from 'wrangler';
+import { securityHeaders, parseSecurityHeaders, assertPreviewPolicy, PREVIEW_HEADERS_PATH, PREVIEW_HEADERS_URL } from '../../security/csp-policy.mjs';
 import { assertSha, cloudflare, command, requireValue } from './common.js';
 
 export function headerRules(source: string): Map<string, string> {
-  const rules = new Map<string, string>();
-  let global = false;
-  for (const line of source.split(/\r?\n/)) {
-    if (!line.trim() || line.trim().startsWith('#')) continue;
-    if (!/^\s/.test(line)) { global = line === '/*'; continue; }
-    const match = line.match(/^\s+([^:]+):\s*(.+)$/);
-    if (global && match) rules.set(match[1].toLowerCase(), match[2]);
-  }
-  return rules;
+  return new Map(Object.entries(securityHeaders(source)));
 }
+
 export function assertHeaderRules(source: string, actual: string, kind: 'admin' | 'worker'): void {
+  const wantedBlocks = parseSecurityHeaders(source), foundBlocks = parseSecurityHeaders(actual);
+  if (!isDeepStrictEqual([...wantedBlocks.keys()], [...foundBlocks.keys()]) || (kind === 'worker' && wantedBlocks.size !== 1)) throw new Error('headers_block_changed');
+  if (kind === 'admin' && wantedBlocks.has(PREVIEW_HEADERS_PATH)) {
+    const wantedPreview = securityHeaders(source, PREVIEW_HEADERS_URL), foundPreview = securityHeaders(actual, PREVIEW_HEADERS_URL);
+    assertPreviewPolicy(wantedPreview); assertPreviewPolicy(foundPreview);
+    if (!isDeepStrictEqual(wantedPreview, foundPreview)) throw new Error('preview_headers_changed');
+  }
   const wanted = headerRules(source), found = headerRules(actual);
+  if (kind === 'admin' && ['access-control-allow-origin', 'access-control-allow-credentials'].some(name => wanted.has(name) || found.has(name))) throw new Error('global_cors_forbidden');
   const required = ['x-content-type-options', 'referrer-policy', 'permissions-policy', 'content-security-policy', 'x-robots-tag', kind === 'admin' ? 'x-frame-options' : 'content-security-policy-report-only'];
   for (const name of required) if (!wanted.get(name) || wanted.get(name) !== found.get(name)) throw new Error('headers_missing_or_changed');
   const csp = wanted.get('content-security-policy')!;

@@ -40,7 +40,7 @@
     },
     "navigation-tracking": {
       "tap": [
-        16
+        17
       ],
       "name": "Navigation request tracking"
     },

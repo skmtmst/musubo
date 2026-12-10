@@ -1,27 +1,20 @@
 // @vitest-environment happy-dom
-import {afterEach,expect,test} from 'vitest'
+// @vitest-environment-options {"settings":{"disableIframePageLoading":true,"handleDisabledFileLoadingAsSuccess":true}}
+import {afterEach,expect,test,vi} from 'vitest'
 import {cleanup,fireEvent,render,screen} from '@testing-library/react'
 import {DEFAULT_CUSTOMER_LOOK} from '@line-crm/shared'
 import CustomerLookPreview from './customer-look-preview'
-import styles from './customer-look-preview.module.css'
+vi.mock('@/hooks/use-account-style',()=>({useAccountStyle:()=>({data:null})}))
 afterEach(cleanup)
-test('予約の見本の選択日・時刻と確認文は一致し、タブを戻しても一致する',()=>{
- const {container,rerender}=render(<CustomerLookPreview look={DEFAULT_CUSTOMER_LOOK} accountName="見本の店"/> )
- const check=()=>{
-  const selected=container.querySelector(`.${styles.week} [data-selected]`)
-  const date=selected?.querySelector('strong')?.textContent
-  const weekday=selected?.firstChild?.textContent
-  const time=container.querySelector(`.${styles.times} [data-selected]`)?.textContent
-  expect(date).toBeTruthy();expect(weekday).toBeTruthy();expect(time).toBeTruthy()
-  const month=Number(selected?.getAttribute('data-date')?.slice(5,7))
-  const expected=`${month}月${date}日（${weekday}）${time}`
-  expect(container.querySelector(`.${styles.footer} p`)?.textContent).toBe(expected)
-  return expected
- }
- const expected=check()
+test('予約タブは実際の流れを操作する見本を出し、タブを戻した時は最初からやり直す',()=>{
+ const view=render(<CustomerLookPreview look={DEFAULT_CUSTOMER_LOOK} accountName="見本の店"/> )
+ const original=screen.getByTitle('サロンの予約の見本')
+ expect(original.getAttribute('src')).toBe('/customer-booking-preview/index.html')
+ expect(screen.queryByText('ご希望の日時')).toBeNull()
  fireEvent.click(screen.getByRole('tab',{name:'予約の履歴'}))
- expect(screen.getByText(expected)).toBeTruthy()
+ expect(screen.queryByTitle('サロンの予約の見本')).toBeNull()
  fireEvent.click(screen.getByRole('tab',{name:'予約',exact:true}))
- rerender(<CustomerLookPreview look={{...DEFAULT_CUSTOMER_LOOK,preset:'natural'}} accountName="見本の店"/> )
- check()
+ expect(screen.getByTitle('サロンの予約の見本')).not.toBe(original)
+ view.rerender(<CustomerLookPreview look={{...DEFAULT_CUSTOMER_LOOK,preset:'natural'}} accountName="見本の店"/> )
+ expect(screen.getByTitle('サロンの予約の見本')).toBeTruthy()
 })

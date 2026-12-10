@@ -1,3 +1,4 @@
+import { broadcastDeleteCases } from '@/test-utils/broadcast-delete-cases'
 import { querySupplementaryPageAction } from '@/test-utils/page-action'
 // @vitest-environment happy-dom
 /*
@@ -166,6 +167,53 @@ const buttonText = (text: string) => (buttons().find((button) => button.textCont
 const linkText = (text: string) => ([...document.querySelectorAll('a')].find((a) => a.textContent?.trim() === text) ?? querySupplementaryPageAction(text)) as HTMLAnchorElement | undefined
 
 describe('V8 一斉配信の詳細', () => {
+  it.each(broadcastDeleteCases)('詳細メニュー: %s', async (_label, overrides, allowed) => {
+    await render(<BroadcastDetail {...detailProps({ broadcast: broadcast(overrides) })} />)
+    const trigger = document.querySelector<HTMLButtonElement>('[aria-label="配信「未購入者フォロー」の操作"]')!
+    expect(trigger).toBeTruthy()
+    await act(async () => trigger.click())
+    const menu = document.querySelector('[role="menu"]')!
+    expect(menu).toBeTruthy()
+    expect([...menu.querySelectorAll('[role="menuitem"]')].some(item => item.textContent?.trim() === '削除する')).toBe(allowed)
+  })
+
+  it.each([
+    ['draft', 'rejected', 'draft'], ['scheduled', 'rejected', 'scheduled'],
+    ['draft', 'pending', 'pending_approval'], ['scheduled', 'pending', 'pending_approval'],
+    ['scheduled', 'pending', 'expired'],
+  ] as const)('%s・%s・%s から承認だけ更新しても削除表示が直ちに切り替わる', async (status, initialApproval, displayStatus) => {
+    const saved = broadcast({ status, approvalStatus: initialApproval, displayStatus })
+    function ApprovalFlow() {
+      const [current, setCurrent] = React.useState<BroadcastApprovalState['approval']['status']>(initialApproval)
+      const state: BroadcastApprovalState = {
+        approval: { status: current, requestedByStaffId: 'staff-a', requestedAt: null, approverStaffId: 'staff-b', note: null, decidedByStaffId: null, decidedAt: null, rejectReason: null, confirmedCount: null },
+        gate: { required: true, recipientCount: 1248, threshold: 1000, singleOperator: false, operatorCount: 2 },
+        viewer: { isApprover: false, canApprove: false, isRequester: true },
+      }
+      return <BroadcastDetail {...detailProps({ broadcast: saved, approval: {
+        ...approvalProps(state), canReRequest: current === 'rejected',
+        onRequest: () => setCurrent('pending'), onCancel: () => setCurrent('cancelled'),
+      } })} />
+    }
+    async function expectDelete(allowed: boolean) {
+      const trigger = document.querySelector<HTMLButtonElement>('[aria-label="配信「未購入者フォロー」の操作"]')!
+      await act(async () => trigger.click())
+      const menu = document.querySelector('[role="menu"]')!
+      expect(menu).toBeTruthy()
+      expect([...menu.querySelectorAll('[role="menuitem"]')].some(item => item.textContent?.trim() === '削除する')).toBe(allowed)
+      await act(async () => trigger.click())
+    }
+    await render(<ApprovalFlow />)
+    await expectDelete(initialApproval !== 'pending')
+    if (initialApproval === 'rejected') {
+      await act(async () => buttonText('承認を依頼する')!.click())
+      await expectDelete(false)
+    }
+    await act(async () => buttonText('依頼を取り消す')!.click())
+    await expectDelete(true)
+    expect(saved.approvalStatus).toBe(initialApproval)
+  })
+
   it('編集できてもテスト送信の鍵が無ければ押し口を隠す', async () => {
     access.role = 'staff'
     rememberStaffIdentity({ role: 'staff', permissionKeys: ['/broadcasts', 'broadcast.definition.edit'] } as StaffMember)

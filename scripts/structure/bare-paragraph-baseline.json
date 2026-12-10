@@ -169,27 +169,9 @@
   },
   {
     "file": "apps/web/src/components/shared/customer-look-preview.tsx",
-    "fingerprint": "6670fab1daa6d2af466f605306da54b8ba823a22219976911ee7a376cce78529",
-    "count": 1,
-    "reason": "styles.content: var(--text-caption)"
-  },
-  {
-    "file": "apps/web/src/components/shared/customer-look-preview.tsx",
     "fingerprint": "7dd368026be2792a716e40d14f3dc63f8a18f7d7f63b9cf9b6acd73bde434056",
     "count": 1,
     "reason": "customer-look-preview.module.css の .content が補足サイズを指定"
-  },
-  {
-    "file": "apps/web/src/components/shared/customer-look-preview.tsx",
-    "fingerprint": "baf0c6a6a1c421caa245a3a3f18eb8d64b1bb0688e2d91e6536f33de088b2802",
-    "count": 1,
-    "reason": "styles.content: var(--text-caption)"
-  },
-  {
-    "file": "apps/web/src/components/shared/customer-look-preview.tsx",
-    "fingerprint": "ed2a816af8c11a4272b429b0288af8e623bffe858a816a141b5418c06e69b850",
-    "count": 1,
-    "reason": "styles.content: var(--text-caption)"
   },
   {
     "file": "apps/web/src/components/shared/customer-look-stamp.tsx",

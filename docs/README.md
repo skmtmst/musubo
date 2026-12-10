@@ -1,5 +1,6 @@
 - [予約完了の来店スタンプの修正履歴](release-log/unreleased/435-kenta-booking-complete-stamp.md)
 - [予約完了のスタンプ・マイル未付与の調査](booking-complete-stamp-investigation.md)
+- [面談メニューの会い方の保存修正履歴](release-log/unreleased/430-kenta-meeting-mode-save.md)
 - [一覧の道具の段と運営の前月比の表示修正](release-log/unreleased/401-kenta-list-inset-ops.md)
 - [カルーセル一覧と質問の動きの反映履歴](release-log/unreleased/407-kenta-carousel-qa-actions.md)
 - [飲食店のLINE予約入口・コース・見本メニューの修正履歴](release-log/unreleased/411-kenta-bk-restaurant-liff.md)
@@ -489,6 +490,7 @@
 - [LINE Harness Plugin Template](../packages/plugin-template/README.md)
 - [文書の入口とリンクの検査](../scripts/docs/README.md)
 - [画面確認の道具](../scripts/visual-qa/README.md)
+- [お客さまのデザインの見本と実際の LIFF の一致を確かめる手順](../scripts/visual-qa/liff-preview-match/README.md) — 撮影と測定の手順、確認 2026-12-10。
 
 - [cleanup-f01-1019.md](qa/cleanup-f01-1019.md)
 - [cleanup-q01w1-1019.md](qa/cleanup-q01w1-1019.md)
@@ -1691,6 +1693,7 @@
 - [予約台帳の列車A（#385・#389・#386・#391）の反映履歴](release-log/unreleased/398-kenta-train-a.md) — 反映履歴、確認 2026-12-09。
 - [列車C（#398・#390・#394・#396・#397）の反映履歴](release-log/unreleased/400-kenta-train-c.md) — 反映履歴、確認 2026-12-09。
 - [列車E の反映履歴](release-log/unreleased/419-kenta-train-e.md) — 反映履歴、確認 2026-12-10。
+- [列車F の反映履歴](release-log/unreleased/437-kenta-train-f.md) — 反映履歴、確認 2026-12-10。
 - [列車D（#401〜#406）の反映履歴](release-log/unreleased/408-kenta-train-d.md) — 反映履歴、確認 2026-12-09。
 - [予約の盤の今の時刻の線と、重なった時の理由の直しの反映履歴](release-log/unreleased/391-kenta-ledger-now-line.md) — 反映履歴、確認 2026-12-08。
 - [来店スタンプの記録の名前から友だちの詳細を開く変更の反映履歴](release-log/unreleased/394-kenta-stamp-link.md) — 反映履歴、確認 2026-12-09。
@@ -1706,4 +1709,8 @@
 - [受信箱の未読表示と既読反映の修正](release-log/unreleased/395-kenta-inbox-unread.md) — 反映履歴、確認 2026-12-09。
 - [予約後のお知らせと履歴の修正](release-log/unreleased/409-kenta-bk-after.md)
 - [見本メニューのお客さま用リンクの修正履歴](release-log/unreleased/418-kenta-sample-richmenu-links.md) — 反映履歴、確認 2026-12-09。
+- [お客さまの予約見本を実際の流れと見た目に合わせた修正履歴](release-log/unreleased/421-kenta-liff-preview-match.md) — 反映履歴、確認 2026-12-10。
 - [一覧の上の段の操作ボタンの揺れの直しの反映履歴](release-log/unreleased/422-kenta-bulk-run-dialog-fix.md) — 反映履歴、確認 2026-12-10。
+
+- [広告を使わない店で詳細にも利用対象外の案内を表示する修正の反映履歴](release-log/unreleased/427-kenta-inflow-ads-detail.md)。
+- [一斉配信の削除表示の修正履歴](release-log/unreleased/428-kenta-broadcast-sent-delete.md) — 反映履歴、確認 2026-12-10。

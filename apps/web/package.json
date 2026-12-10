@@ -4,8 +4,8 @@
   "private": true,
   "scripts": {
     "dev": "next dev --port 3001",
-    "predev": "node scripts/build-release-log.mjs",
-    "prebuild": "pnpm --filter @line-crm/shared --filter @line-crm/line-sdk build && node scripts/build-release-log.mjs",
+    "predev": "node scripts/build-release-log.mjs && pnpm --filter liff build:preview",
+    "prebuild": "pnpm --filter @line-crm/shared --filter @line-crm/line-sdk build && node scripts/build-release-log.mjs && pnpm --filter liff build:preview",
     "build": "next build",
     "postbuild": "node ../../scripts/security/externalize-bootstrap.mjs out",
     "pretypecheck": "pnpm --filter @line-crm/shared --filter @line-crm/line-sdk build && node scripts/build-release-log.mjs",

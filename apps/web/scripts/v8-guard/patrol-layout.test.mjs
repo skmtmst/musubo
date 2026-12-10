@@ -1,3 +1,4 @@
+import { seedAdminStorage } from './seed-admin-storage.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdirSync, statSync, writeFileSync } from 'node:fs'
@@ -123,7 +124,7 @@ async function withPage(width, name, run) {
   const page = await context.newPage(), pending = trackPendingApiRequests(page), rows = [], errors = []
   let failure = null
   page.on('pageerror', error => errors.push(error.message))
-  await page.addInitScript(values => { for (const [key, value] of Object.entries(values)) localStorage.setItem(key, value) }, PARITY_INIT)
+  await page.addInitScript(seedAdminStorage, PARITY_INIT)
   await stubApi(page, async (method, path) => {
     const pathname = new URL(path, base).pathname
     if (pathname === '/api/conversions/report') return { status: 500, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ success: false, error: '巡回の失敗応答' }) }

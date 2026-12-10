@@ -1,5 +1,6 @@
 'use client'
 
+import { AD_UNAVAILABLE_TITLE, AD_UNAVAILABLE_DESCRIPTION } from '@/lib/ad-availability'
 import { useListUrlValue } from '@/components/shared/list-url-state'
 import { useMemo, useState } from 'react'
 import { Download, RotateCw } from 'lucide-react'
@@ -118,6 +119,8 @@ export default function AdHistoryV8() {
   let body
   if (model.loading && model.logs.length === 0) {
     body = <ListState kind="loading" title="広告への送信履歴を読み込んでいます" />
+  } else if (model.unavailable) {
+    body = <ListState kind="empty" title={AD_UNAVAILABLE_TITLE} description={AD_UNAVAILABLE_DESCRIPTION} />
   } else if (model.failed) {
     body = (
       <ListState

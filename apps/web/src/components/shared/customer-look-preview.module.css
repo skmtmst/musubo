@@ -6,16 +6,6 @@
 .content h2 { margin:0; font-family:var(--customer-font); font-size:var(--text-title); }
 .content p { margin:0; }
 .sample { min-width: 0; }
-.week { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:var(--tpl-fdt-row-text-gap); text-align:center; }
-.week span { display:flex; flex-direction:column; border-radius:var(--radius-control); padding-block:var(--tpl-fdt-group-gap); }
-.week [data-selected], .times [data-selected], .stamps [data-selected] { background:var(--customer-primary); color:var(--color-canvas); }
-.times,.stamps { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--tpl-fdt-group-gap); }
-.times span,.stamps span { text-align:center; border:1px solid var(--color-hairline); border-radius:var(--radius-pill); padding:var(--tpl-fdt-info-gap); }
-.footer { margin-top:auto; display:flex; flex-direction:column; gap:var(--tpl-fdt-group-gap); }
 .primary { display:block; padding:var(--tpl-fdt-info-gap); background:var(--customer-primary); color:var(--color-canvas); border-radius:var(--radius-pill); text-align:center; font-weight:600; }
 .sample { display:flex; flex-direction:column; gap:var(--tpl-fdt-info-gap); }
 }
-
-/* 週・月の切り替え：店の色の地を少し濃くした器に、選んでいる方を店の地の色で浮かせる。 */
-.viewSwitch { background:color-mix(in srgb, var(--color-ink) 8%, var(--customer-background)); }
-.viewNow { background:var(--customer-background); }

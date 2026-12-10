@@ -57,15 +57,21 @@ function stubBrowser(options: { fontsReady?: boolean } = {}) {
     fixedTime() {
       return fixedAt instanceof Date ? fixedAt.toISOString() : fixedAt
     },
-    runInit(store: Record<string, string>) {
+    runInit(store: Record<string, string>, iframe = false) {
       if (!initFn) throw new Error('合言葉が置かれていない')
       const g = globalThis as Record<string, unknown>
+      const prevWindow = g['window']
+      const browserWindow: { top?: unknown } = {}
+      browserWindow.top = iframe ? {} : browserWindow
+      g['window'] = browserWindow
       const prev = g['localStorage']
       g['localStorage'] = { setItem: (k: string, v: string) => { store[k] = v } }
       try {
         initFn(initArg)
       } finally {
         g['localStorage'] = prev
+        if (prevWindow === undefined) delete g['window']
+        else g['window'] = prevWindow
       }
     },
     browser: {
@@ -93,6 +99,14 @@ describe('ガードの撮影準備', () => {
     expect(store).not.toHaveProperty('lh-admin-theme')
     expect(store['lh_selected_account']).toBe('visual-qa-account')
     expect(store['lh_csrf']).toBe('visual-qa-csrf')
+  })
+
+  it('見本のiframeには偽ログインと選択中アカウントを置かない', async () => {
+    const stub = stubBrowser()
+    await openPage(stub.browser, { baseUrl: 'http://127.0.0.1:4310', route: '/settings/customer-look', width: 1440 })
+    const store: Record<string, string> = {}
+    stub.runInit(store, true)
+    expect(store).toEqual({})
   })
 
   it('フォントなし環境でも落とさない', async () => {
