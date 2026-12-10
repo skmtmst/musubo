@@ -159,7 +159,7 @@ describe('投稿画像の端末アップロード', () => {
     expect(fixture.prepared[0]).toMatchObject({ filename: 'photo.png', mimeType: 'image/png' })
     expect(fixture.prepared[1]).toMatchObject({ filename: 'photo.jpg', mimeType: 'image/jpeg' })
     /* 選んだ画像が、投稿の画像として欄に出る。 */
-    expect(container.querySelector('img[alt="Google用の投稿画像"]')?.getAttribute('src')).toBe('https://cdn.example.test/media-new.png')
+    expect(container.querySelector('[data-post-image-row] img')?.getAttribute('src')).toBe('https://cdn.example.test/media-new.png')
     expect(container.textContent).toContain('切り取りを調整')
   })
 
@@ -169,13 +169,14 @@ describe('投稿画像の端末アップロード', () => {
     await pickFile()
     await confirmCrop()
 
-    const google = container.querySelector('img[alt="Google用の投稿画像"]')
-    const instagram = container.querySelector('img[alt="Instagram用の投稿画像"]')
-    expect(google?.getAttribute('src')).toBe('https://cdn.example.test/media-new.png')
-    expect(instagram?.getAttribute('src')).toBe('https://cdn.example.test/media-new.png')
+    /* 1枚の画像が、Google と Instagram の両方の1枚目として並ぶ。 */
+    const tiles = [...container.querySelectorAll('[data-post-image-row] [data-media-pick-tile]')]
+    expect(tiles.map((tile) => tile.textContent)).toEqual(['1Google・Instagram'])
+    expect(tiles[0].querySelector('img')?.getAttribute('src')).toBe('https://cdn.example.test/media-new.png')
     /* 元の画像と切り取った画像を1回ずつ登録するだけ（Instagram 用にもう一度登録しない）。 */
     expect(fixture.prepared).toHaveLength(2)
-    expect([...container.querySelectorAll('button')].filter(button => button.textContent === '切り取りを調整')).toHaveLength(2)
+    /* 1枚目は、Google 用と Instagram 用の切り取りを別々に直せる。 */
+    expect([...container.querySelectorAll('button')].map(button => button.getAttribute('aria-label')).filter(label => label?.endsWith('の切り取りを調整'))).toEqual(['Googleの切り取りを調整', 'Instagramの切り取りを調整'])
   })
 
   it('登録に失敗したらエラー文を出し、画像は選ばれたままにしない', async () => {

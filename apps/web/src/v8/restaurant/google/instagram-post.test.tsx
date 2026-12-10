@@ -10,7 +10,7 @@ import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
  *  - 投稿を作る画面の区画は、Instagram をつないでいるときだけ出す（「出す＝使える」）。
  */
 import React from 'react'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { InstagramConnectionStatus } from '@line-crm/shared'
 import type { GooglePost, GooglePostInstagram, GooglePostListData } from '@/lib/restaurant-google-api'
@@ -355,4 +355,61 @@ it('Googleの審査で公開されなかった投稿を閲覧のみで見た時�
   const notice = await screen.findByText(/Googleの審査で公開されませんでした/)
   expect(notice.textContent).toContain('管理者に内容の確認を依頼してください')
   expect(fixture.publishPost).not.toHaveBeenCalled()
+})
+
+describe('投稿の複数枚（2枚目からは Instagram にだけ出す）', () => {
+  const extraMedia = [{ mediaId: 'media-2', originalMediaId: null }, { mediaId: 'media-3', originalMediaId: 'media-3-original' }]
+  const draft = (instagram: Partial<GooglePostInstagram>) => post('p-1', {
+    status: 'draft', media: [{ mediaId: 'media-1', filename: '料理.jpg', sourceUrl: 'https://example.test/media/media-1' }],
+    instagram: ig({ mediaId: 'media-1', extraMedia, ...instagram }),
+  })
+
+  const sentPayload = () => (fixture.savePost.mock.calls.at(-1) as unknown[]).find((arg) => Boolean(arg && typeof arg === 'object' && 'instagram' in (arg as object))) as { mediaId: string | null; instagram: { mediaId: string | null; extraMedia: unknown } }
+  const openDraft = async () => {
+    fixture.igConnection.mockReturnValue(connection('connected'))
+    fixture.post.mockResolvedValue({ post: draft({}), store: { id: 'store', name: '然カフェ 本店' }, writeEnabled: true, canPublish: true })
+    fixture.savePost.mockResolvedValue({ post: draft({}) })
+    render(<PostEditor accountId="acc-1" kind="standard" postId="p-1" go={go} />)
+    return within(await screen.findByRole('list', { name: '投稿の画像' }))
+  }
+
+  it('保存してある画像を横1列に並べ、2枚目を選んで外して保存すると残りだけを送る', async () => {
+    const row = await openDraft()
+    expect([...screen.getByRole('list', { name: '投稿の画像' }).querySelectorAll('img')].map((node) => node.getAttribute('src'))).toEqual(['https://example.test/media/media-1', 'https://example.test/media/media-2', 'https://example.test/media/media-3'])
+    expect(screen.getByText('3 / 10枚')).toBeTruthy()
+    fireEvent.click(row.getByRole('button', { name: '2枚目（Instagram）を選ぶ' }))
+    fireEvent.click(screen.getByRole('button', { name: '2枚目を外す' }))
+    expect(screen.getByText('2 / 10枚')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '下書きを保存する' }))
+    await waitFor(() => expect(fixture.savePost).toHaveBeenCalled())
+    expect(sentPayload()).toMatchObject({ mediaId: 'media-1', instagram: { mediaId: 'media-1', extraMedia: [{ mediaId: 'media-3', originalMediaId: 'media-3-original' }] } })
+  })
+
+  it('1枚目を外すと、2枚目が1枚目（Google と Instagram）になる', async () => {
+    await openDraft()
+    fireEvent.click(screen.getByRole('button', { name: '1枚目を外す' }))
+    expect(screen.getByText('2 / 10枚')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '下書きを保存する' }))
+    await waitFor(() => expect(fixture.savePost).toHaveBeenCalled())
+    expect(sentPayload()).toMatchObject({ mediaId: 'media-2', instagram: { mediaId: 'media-2', extraMedia: [{ mediaId: 'media-3', originalMediaId: 'media-3-original' }] } })
+  })
+
+  it('3枚目をつまみで先頭へ動かすと、それが1枚目になり、前の1枚目は2枚目になる', async () => {
+    const row = await openDraft()
+    fireEvent.click(row.getByRole('button', { name: '3枚目（Instagram）を選ぶ' }))
+    fireEvent.keyDown(screen.getByRole('button', { name: /3枚目を並び替え/ }), { key: 'ArrowUp' })
+    fireEvent.keyDown(screen.getByRole('button', { name: /2枚目を並び替え/ }), { key: 'ArrowUp' })
+    fireEvent.click(screen.getByRole('button', { name: '下書きを保存する' }))
+    await waitFor(() => expect(fixture.savePost).toHaveBeenCalled())
+    expect(sentPayload()).toMatchObject({ mediaId: 'media-3', instagram: { mediaId: 'media-3', extraMedia: [{ mediaId: 'media-1' }, { mediaId: 'media-2' }] } })
+  })
+
+  it('Instagram にも投稿しないときは、1枚目だけを出す（足す入口は出さない）', async () => {
+    fixture.igConnection.mockReturnValue(connection('connected'))
+    fixture.post.mockResolvedValue({ post: draft({ enabled: false, extraMedia: [] }), store: { id: 'store', name: '然カフェ 本店' }, writeEnabled: true, canPublish: true })
+    render(<PostEditor accountId="acc-1" kind="standard" postId="p-1" go={go} />)
+    await screen.findByRole('switch', { name: 'Instagram にも投稿する' })
+    expect(screen.getByText('1 / 1枚')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /追加する/ })).toBeNull()
+  })
 })

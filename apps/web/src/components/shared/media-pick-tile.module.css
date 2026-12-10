@@ -6,7 +6,17 @@
   display: grid; grid-template-columns: repeat(auto-fill, var(--pick-tile)); gap: var(--space-16); max-height: min(var(--pick-list-max-h), 50vh); margin: 0; padding: calc(var(--pick-focus-w) * 2); overflow-y: auto; list-style: none;
 }
 .tile { display: flex; width: 100%; min-width: 0; flex-direction: column; gap: var(--space-4); padding: 0; border: 0; background: transparent; color: var(--color-ink); text-align: left; cursor: pointer; }
-.tile img { display: block; width: 100%; aspect-ratio: 1; margin-bottom: var(--space-4); border-radius: var(--pick-tile-radius); background: var(--color-surface-pearl); object-fit: cover; }
+.image { position: relative; display: block; width: 100%; margin-bottom: var(--space-4); }
+.tile img { display: block; width: 100%; aspect-ratio: 1; border-radius: var(--pick-tile-radius); background: var(--color-surface-pearl); object-fit: cover; }
+.badge { position: absolute; top: var(--space-4); left: var(--space-4); display: grid; min-width: var(--space-20); height: var(--space-20); place-items: center; padding-inline: var(--space-4); border-radius: var(--radius-pill); background: var(--color-ink); color: var(--color-on-action); font-size: var(--text-micro); font-weight: 600; }
+/* 並びに置く小さいタイル。選んでいるものは枠で示す。 */
+.tile[data-size='thumb'] { --pick-tile-radius: 8px; --pick-thumb: 96px; --pick-focus-w: 2px; width: var(--pick-thumb); }
+.tile[data-size='thumb'] small { word-break: keep-all; overflow-wrap: anywhere; }
+.tile[data-selected] img { outline: var(--pick-focus-w) solid var(--color-action); outline-offset: var(--pick-focus-w); }
+.add { --pick-tile-radius: 8px; --pick-thumb: 96px; --pick-focus-w: 2px; display: grid; width: var(--pick-thumb); height: var(--pick-thumb); place-items: center; border: 1px dashed var(--color-hairline); border-radius: var(--pick-tile-radius); background: transparent; color: var(--color-ink-secondary); cursor: pointer; }
+.add:hover:not(:disabled) { background: var(--color-surface-pearl); }
+.add:focus-visible { outline: var(--pick-focus-w) solid var(--color-focus-ring); outline-offset: var(--pick-focus-w); }
+.add:disabled { cursor: not-allowed; opacity: var(--polish-disabled-opacity); }
 .tile:hover:not(:disabled) img { opacity: .86; }
 .tile:focus-visible { border-radius: var(--pick-tile-radius); outline: var(--pick-focus-w) solid var(--color-focus-ring); outline-offset: var(--pick-focus-w); }
 .tile:disabled { cursor: default; }

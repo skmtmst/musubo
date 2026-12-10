@@ -251,7 +251,8 @@ beforeEach(async () => {
         const path = new URL(url).pathname;
         if (path.endsWith('/media')) {
           if (instagramFailStatus) return jsonResponse({ error: { message: 'メタ側の生の本文', code: 190 } }, instagramFailStatus);
-          return jsonResponse({ id: 'ig-container-1' });
+          // コンテナは作るたびに別のID（複数枚では、子のコンテナと親のコンテナを見分ける）。
+          return jsonResponse({ id: `ig-container-${instagramCalls.filter((x) => new URL(x.url).pathname.endsWith('/media')).length}` });
         }
         if (path.endsWith('/media_publish')) return jsonResponse({ id: 'ig-media-1' });
         if (url.includes('fields=status_code')) {
@@ -618,6 +619,69 @@ describe('Instagram 同時投稿', () => {
     expect(testDb.raw.prepare('SELECT COUNT(*) AS n FROM rt_google_posts').get()).toEqual({ n: 0 });
   });
 
+  it('2枚目からの画像があるときは、1つの投稿（横にめくる形）でInstagramへ出す。Googleは1枚目だけ', async () => {
+    await seedInstagramConnection();
+    seedMedia('media-ig-2', 'ig-2.jpg', 'account-2');
+    seedMedia('media-ig-3', 'ig-3.jpg', 'account-2');
+    const r = await publishWithInstagram({ ...instagramBody, instagram: { enabled: true, caption: '3枚の文章', extraMedia: [{ mediaId: 'media-ig-2', originalMediaId: null }, { mediaId: 'media-ig-3' }] } });
+    expect(r.status).toBe(200);
+    // 子のコンテナを3つ作る → 3つの準備を確かめる → 親のコンテナ → 親の準備 → 公開 → 見に行く先の取得。
+    expect(graphPaths()).toEqual([
+      'ig-1/media', 'ig-1/media', 'ig-1/media',
+      'ig-container-1', 'ig-container-2', 'ig-container-3',
+      'ig-1/media', 'ig-container-4', 'ig-1/media_publish', 'ig-media-1',
+    ]);
+    const children = instagramCalls.slice(0, 3).map((x) => new URL(x.url).searchParams);
+    expect(children.map((q) => q.get('image_url'))).toEqual([
+      'https://worker.example.test/images/images/ig.jpg',
+      'https://worker.example.test/images/images/ig-2.jpg',
+      'https://worker.example.test/images/images/ig-3.jpg',
+    ]);
+    // 文章は親に付ける（子には付けない）。
+    expect(children.map((q) => [q.get('is_carousel_item'), q.get('caption')])).toEqual([['true', null], ['true', null], ['true', null]]);
+    const parent = new URL(instagramCalls[6].url).searchParams;
+    expect([parent.get('media_type'), parent.get('children'), parent.get('caption')]).toEqual(['CAROUSEL', 'ig-container-1,ig-container-2,ig-container-3', '3枚の文章']);
+    expect(new URL(instagramCalls[8].url).searchParams.get('creation_id')).toBe('ig-container-4');
+    const post = await instagramOf(r.id);
+    expect(post.instagram).toMatchObject({ status: 'published', extraMedia: [{ mediaId: 'media-ig-2', originalMediaId: null }, { mediaId: 'media-ig-3', originalMediaId: null }] });
+    // Google の投稿に付ける画像は1枚目だけ。
+    const created = googleCalls.find((x) => x.url.endsWith('/localPosts') && x.init?.method === 'POST')!;
+    expect((JSON.parse(String(created.init!.body)) as { media: unknown[] }).media).toHaveLength(1);
+  });
+
+  it('2枚目からの画像が1枚でも読めなければ、欠けたまま出さずに失敗にする', async () => {
+    await seedInstagramConnection();
+    seedMedia('media-ig-2', 'ig-2.jpg', 'account-2');
+    seedMedia('media-ig', 'ig.jpg', 'account-2');
+    const draft = await createDraft({ ...instagramBody, instagram: { enabled: true, caption: null, extraMedia: [{ mediaId: 'media-ig-2' }] } });
+    expect(draft.status).toBe(200);
+    testDb.raw.prepare("UPDATE media SET archived_at = '2026-12-10T00:00:00Z' WHERE id = 'media-ig-2'").run();
+    const p = await publish(draft.json.post!.id);
+    expect(p.status).toBe(200);
+    expect(instagramCalls).toHaveLength(0);
+    expect((await instagramOf(draft.json.post!.id)).instagram).toMatchObject({ status: 'failed', error: 'instagram_image_unavailable' });
+  });
+
+  it('画像は10枚まで。11枚目からは欄へ返し、下書きを増やさない', async () => {
+    seedMedia('media-ig', 'ig.jpg', 'account-2');
+    const extraMedia = Array.from({ length: 10 }, () => ({ mediaId: 'media-ig' }));
+    const r = await createDraft({ ...instagramBody, instagram: { enabled: true, caption: null, extraMedia } });
+    expect(r.status).toBe(400);
+    expect(r.json).toMatchObject({ error: '画像は10枚までです', fields: { 'instagram.extraMedia': expect.any(String) } });
+    expect(testDb.raw.prepare('SELECT COUNT(*) AS n FROM rt_google_posts').get()).toEqual({ n: 0 });
+  });
+
+  it('2枚目からの画像も、このアカウントの登録メディアにある画像だけを受け付ける。Instagram に出さないときは持たない', async () => {
+    seedMedia('media-ig', 'ig.jpg', 'account-2');
+    seedMedia('media-other', 'other.jpg', 'account-9');
+    const missing = await createDraft({ ...instagramBody, instagram: { enabled: true, caption: null, extraMedia: [{ mediaId: 'media-other' }] } });
+    expect(missing.status).toBe(404);
+    seedMedia('media-ig-2', 'ig-2.jpg', 'account-2');
+    const off = await createDraft({ ...instagramBody, instagram: { enabled: false, caption: null, extraMedia: [{ mediaId: 'media-ig-2' }] } });
+    expect(off.status).toBe(200);
+    expect((await instagramOf(off.json.post!.id)).instagram).toMatchObject({ enabled: false, extraMedia: [] });
+  });
+
   it('Googleへの公開が成功すると、同じ写真と文章でInstagramへも出す', async () => {
     await seedInstagramConnection();
     const r = await publishWithInstagram();
@@ -635,6 +699,7 @@ describe('Instagram 同時投稿', () => {
       caption: null,
       mediaId: 'media-ig',
       originalMediaId: null,
+      extraMedia: [],
       status: 'published',
       permalink: 'https://www.instagram.com/p/abc123/',
       error: null,
@@ -925,13 +990,13 @@ describe('Instagram 同時投稿', () => {
     });
   });
 
-  it('Instagramへ出さない投稿ではMetaへ一度も通信しない。返り値の形は5つで変わらない', async () => {
+  it('Instagramへ出さない投稿ではMetaへ一度も通信しない。返り値の形は出す投稿と同じ（2枚目からの画像は空）', async () => {
     await seedInstagramConnection();
     const draft = await createDraft();
     await publish(draft.json.post!.id);
     expect(instagramCalls).toHaveLength(0);
     const post = await instagramOf(draft.json.post!.id);
-    expect(post.instagram).toEqual({ enabled: false, caption: null, mediaId: null, originalMediaId: null, status: 'none', permalink: null, error: null });
+    expect(post.instagram).toEqual({ enabled: false, caption: null, mediaId: null, originalMediaId: null, extraMedia: [], status: 'none', permalink: null, error: null });
   });
 });
 

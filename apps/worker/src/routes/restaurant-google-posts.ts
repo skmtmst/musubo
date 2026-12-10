@@ -138,21 +138,43 @@ interface MediaOriginals {
   instagramMediaId: string | null;
 }
 
-function parseMediaStorage(json: string): { media: MediaRef[]; originals: MediaOriginals } {
+/**
+ * 2枚目からの画像（Instagram にだけ出す）。mediaId は切り取った後の画像、originalMediaId は切り取る前の画像。
+ * Google の投稿は1枚目だけなので、media（Google 用）には入れず、media_json の中に別に持つ。
+ */
+interface InstagramExtraMedia {
+  mediaId: string;
+  originalMediaId: string | null;
+}
+
+/** 1つの投稿に入れられる画像は10枚まで（Instagram の決まり）。2枚目からはここまで。 */
+const INSTAGRAM_EXTRA_MEDIA_MAX = 9;
+
+function parseInstagramExtras(value: unknown): InstagramExtraMedia[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    const entry = item as Record<string, unknown> | null;
+    if (!entry || typeof entry.mediaId !== 'string' || !entry.mediaId) return [];
+    return [{ mediaId: entry.mediaId, originalMediaId: typeof entry.originalMediaId === 'string' && entry.originalMediaId ? entry.originalMediaId : null }];
+  });
+}
+
+function parseMediaStorage(json: string): { media: MediaRef[]; originals: MediaOriginals; instagramExtras: InstagramExtraMedia[] } {
   const empty: MediaOriginals = { googleMediaId: null, instagramMediaId: null };
   try {
     const parsed = JSON.parse(json) as unknown;
-    if (Array.isArray(parsed)) return { media: parsed as MediaRef[], originals: empty };
-    if (!parsed || typeof parsed !== 'object') return { media: [], originals: empty };
-    const stored = parsed as { media?: unknown; originals?: Record<string, unknown> };
+    if (Array.isArray(parsed)) return { media: parsed as MediaRef[], originals: empty, instagramExtras: [] };
+    if (!parsed || typeof parsed !== 'object') return { media: [], originals: empty, instagramExtras: [] };
+    const stored = parsed as { media?: unknown; originals?: Record<string, unknown>; instagramExtras?: unknown };
     return {
+      instagramExtras: parseInstagramExtras(stored.instagramExtras),
       media: Array.isArray(stored.media) ? stored.media as MediaRef[] : [],
       originals: {
         googleMediaId: typeof stored.originals?.googleMediaId === 'string' ? stored.originals.googleMediaId : null,
         instagramMediaId: typeof stored.originals?.instagramMediaId === 'string' ? stored.originals.instagramMediaId : null,
       },
     };
-  } catch { return { media: [], originals: empty }; }
+  } catch { return { media: [], originals: empty, instagramExtras: [] }; }
 }
 
 function parseMedia(json: string): MediaRef[] {
@@ -200,7 +222,7 @@ function instagramPendingStale(row: PostRow, now = Date.now()): boolean {
  * 設計図 ★V8-B U1X7T2・HEEN9、instagram-crosspost-background.pen と照合する。
  */
 function publicInstagram(row: PostRow) {
-  const originals = parseMediaStorage(row.media_json).originals;
+  const { originals, instagramExtras } = parseMediaStorage(row.media_json);
   const stale = instagramPendingStale(row);
   const status =
     row.instagram_status === 'published'
@@ -215,6 +237,7 @@ function publicInstagram(row: PostRow) {
     caption: row.instagram_caption,
     mediaId: row.instagram_media_id,
     originalMediaId: originals.instagramMediaId,
+    extraMedia: instagramExtras,
     status,
     permalink: row.instagram_permalink,
     error: stale ? 'instagram_timeout' : row.instagram_error,
@@ -280,7 +303,7 @@ interface DraftInput {
   mediaId: string | null;
   mediaOriginalId: string | null;
   /** Instagram へも同時に出すか。`caption` が null なら Google の本文をそのまま使う。 */
-  instagram: { enabled: boolean; caption: string | null; mediaId: string | null; originalMediaId: string | null };
+  instagram: { enabled: boolean; caption: string | null; mediaId: string | null; originalMediaId: string | null; extraMedia: InstagramExtraMedia[] };
 }
 
 function parseDraftInput(body: Record<string, unknown>): DraftInput | null {
@@ -316,6 +339,7 @@ function parseDraftInput(body: Record<string, unknown>): DraftInput | null {
     caption: typeof rawInstagram?.caption === 'string' && rawInstagram.caption.trim() ? rawInstagram.caption.trim() : null,
     mediaId: typeof rawInstagram?.mediaId === 'string' && rawInstagram.mediaId ? rawInstagram.mediaId : null,
     originalMediaId: typeof rawInstagram?.originalMediaId === 'string' && rawInstagram.originalMediaId ? rawInstagram.originalMediaId : null,
+    extraMedia: parseInstagramExtras(rawInstagram?.extraMedia),
   };
   return { kind, summary, title, schedule, cta, offer, mediaId, mediaOriginalId, instagram };
 }
@@ -324,7 +348,7 @@ function serializeMedia(media: MediaRef[], input: DraftInput): string {
   return JSON.stringify({ media, originals: {
     googleMediaId: input.mediaOriginalId,
     instagramMediaId: input.instagram.enabled ? input.instagram.originalMediaId : null,
-  } });
+  }, instagramExtras: input.instagram.enabled ? input.instagram.extraMedia : [] });
 }
 
 async function insertDraft(c: Context<Env>, store: StoreContext, input: DraftInput, media: MediaRef[]): Promise<PostRow> {
@@ -493,10 +517,20 @@ async function crossPostToInstagram(c: Context<Env>, store: StoreContext, row: P
 
     const sourceUrl = media.public_url ?? `${origin}/images/${media.r2_key}`;
     const imageUrl = await instagramImageUrl(c.env, { r2Key: media.r2_key, sourceUrl, origin });
+    // 2枚目からの画像。1枚でも読めなければ、欠けたまま出さずに失敗にする。
+    const extraImageUrls: string[] = [];
+    for (const extra of parseMediaStorage(row.media_json).instagramExtras.slice(0, INSTAGRAM_EXTRA_MEDIA_MAX)) {
+      const extraMedia = await getMediaById(dbFor(c.env), extra.mediaId, store.lineAccountId);
+      if (!extraMedia || extraMedia.kind !== 'image' || extraMedia.archived_at)
+        throw new InstagramError('instagram_image_unavailable', 422);
+      const extraSource = extraMedia.public_url ?? `${origin}/images/${extraMedia.r2_key}`;
+      extraImageUrls.push(await instagramImageUrl(c.env, { r2Key: extraMedia.r2_key, sourceUrl: extraSource, origin }));
+    }
     const pageToken = await decryptInstagramCredential(connection.page_token_encrypted, cfg.encryptionKey);
     // Instagram 用の文章が無ければ Google の本文をそのまま使う。
     const published = await instagramPublish(cfg, connection.instagram_id, pageToken, {
       imageUrl,
+      extraImageUrls,
       caption: row.instagram_caption ?? row.summary,
     });
     // instagram_media_id は再送で同じ画像を引くための社内メディアIDなので、Meta 側のIDで上書きしない。
@@ -528,6 +562,7 @@ function instagramDraftError(input: DraftInput): string | null {
   if (!input.instagram.mediaId && !input.mediaId) return 'Instagram にも投稿するときは、画像を1枚選んでください';
   if (input.instagram.caption && input.instagram.caption.length > 2200)
     return 'Instagram 用の文章は2,200文字までです';
+  if (input.instagram.extraMedia.length > INSTAGRAM_EXTRA_MEDIA_MAX) return '画像は10枚までです';
   return null;
 }
 
@@ -714,7 +749,7 @@ restaurantGooglePosts.post('/api/restaurant-test/google/posts', inputJsonBoundar
   const input = parseDraftInput(body);
   if (!input) return fail(c, 400, 'kind が不正です', { code: 'invalid_request' }, ["kind","summary","title","schedule","cta","offer","mediaId"]);
   const instagramError = instagramDraftError(input);
-  if (instagramError) return fail(c, 400, instagramError, { code: 'invalid_request' }, [!input.instagram.mediaId && !input.mediaId ? 'instagram.mediaId' : 'instagram.caption']);
+  if (instagramError) return fail(c, 400, instagramError, { code: 'invalid_request' }, [!input.instagram.mediaId && !input.mediaId ? 'instagram.mediaId' : input.instagram.extraMedia.length > INSTAGRAM_EXTRA_MEDIA_MAX ? 'instagram.extraMedia' : 'instagram.caption']);
   const mediaResult = await resolveMedia(c, store, input.mediaId);
   if (!mediaResult.ok) return fail(c, 404, mediaResult.error, { code: 'media_not_found' });
   if (input.mediaOriginalId && input.mediaOriginalId !== input.mediaId) {
@@ -728,6 +763,16 @@ restaurantGooglePosts.post('/api/restaurant-test/google/posts', inputJsonBoundar
   if (input.instagram.enabled && input.instagram.originalMediaId && input.instagram.originalMediaId !== input.instagram.mediaId && input.instagram.originalMediaId !== input.mediaId && input.instagram.originalMediaId !== input.mediaOriginalId) {
     const originalMedia = await resolveMedia(c, store, input.instagram.originalMediaId);
     if (!originalMedia.ok) return fail(c, 404, originalMedia.error, { code: 'media_not_found' });
+  }
+  if (input.instagram.enabled) {
+    // 2枚目からの画像も、このアカウントの登録メディアにある画像だけを受け付ける。
+    for (const extra of input.instagram.extraMedia) {
+      for (const id of new Set([extra.mediaId, extra.originalMediaId])) {
+        if (!id) continue;
+        const extraMedia = await resolveMedia(c, store, id);
+        if (!extraMedia.ok) return fail(c, 404, extraMedia.error, { code: 'media_not_found' });
+      }
+    }
   }
   const row = await insertDraft(c, store, input, mediaResult.media);
   return c.json({ success: true, post: publicPost(row) });
@@ -763,7 +808,7 @@ restaurantGooglePosts.put('/api/restaurant-test/google/posts/:id', inputJsonBoun
   const input = parseDraftInput(body);
   if (!input) return fail(c, 400, 'kind が不正です', { code: 'invalid_request' }, ["kind","summary","title","schedule","cta","offer","mediaId"]);
   const instagramError = instagramDraftError(input);
-  if (instagramError) return fail(c, 400, instagramError, { code: 'invalid_request' }, [!input.instagram.mediaId && !input.mediaId ? 'instagram.mediaId' : 'instagram.caption']);
+  if (instagramError) return fail(c, 400, instagramError, { code: 'invalid_request' }, [!input.instagram.mediaId && !input.mediaId ? 'instagram.mediaId' : input.instagram.extraMedia.length > INSTAGRAM_EXTRA_MEDIA_MAX ? 'instagram.extraMedia' : 'instagram.caption']);
   const mediaResult = await resolveMedia(c, store, input.mediaId);
   if (!mediaResult.ok) return fail(c, 404, mediaResult.error, { code: 'media_not_found' });
   if (input.mediaOriginalId && input.mediaOriginalId !== input.mediaId) {
@@ -777,6 +822,16 @@ restaurantGooglePosts.put('/api/restaurant-test/google/posts/:id', inputJsonBoun
   if (input.instagram.enabled && input.instagram.originalMediaId && input.instagram.originalMediaId !== input.instagram.mediaId && input.instagram.originalMediaId !== input.mediaId && input.instagram.originalMediaId !== input.mediaOriginalId) {
     const originalMedia = await resolveMedia(c, store, input.instagram.originalMediaId);
     if (!originalMedia.ok) return fail(c, 404, originalMedia.error, { code: 'media_not_found' });
+  }
+  if (input.instagram.enabled) {
+    // 2枚目からの画像も、このアカウントの登録メディアにある画像だけを受け付ける。
+    for (const extra of input.instagram.extraMedia) {
+      for (const id of new Set([extra.mediaId, extra.originalMediaId])) {
+        if (!id) continue;
+        const extraMedia = await resolveMedia(c, store, id);
+        if (!extraMedia.ok) return fail(c, 404, extraMedia.error, { code: 'media_not_found' });
+      }
+    }
   }
   await updateDraft(c, store, row.id, input, mediaResult.media);
   return c.json({ success: true, post: publicPost((await postFor(c, store.id, row.id))!) });

@@ -205,6 +205,8 @@ export type GooglePostInstagram = {
   caption: string | null
   mediaId: string | null
   originalMediaId?: string | null
+  /** 2枚目からの画像（Instagram にだけ出す。1枚目と合わせて10枚まで）。 */
+  extraMedia?: Array<{ mediaId: string; originalMediaId: string | null }>
   status: GooglePostInstagramStatus
   permalink: string | null
   error: string | null
@@ -245,7 +247,7 @@ export type GooglePostDraftInput = {
   mediaId?: string | null
   mediaOriginalId?: string | null
   /** Instagram 同時投稿（★V8-B `U1X7T2`／2026-10-07 承認）。`caption` が空なら本文を使う。 */
-  instagram?: { enabled: boolean; caption?: string | null; mediaId?: string | null; originalMediaId?: string | null } | null
+  instagram?: { enabled: boolean; caption?: string | null; mediaId?: string | null; originalMediaId?: string | null; extraMedia?: Array<{ mediaId: string; originalMediaId: string | null }> } | null
 }
 
 export type GooglePostListData = {
