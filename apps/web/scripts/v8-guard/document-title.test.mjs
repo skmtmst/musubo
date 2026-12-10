@@ -1,3 +1,4 @@
+import { seedAdminStorage } from './seed-admin-storage.mjs'
 import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -31,7 +32,7 @@ for (const width of [1152, 1440]) for (const delay of delays) test(`文書の題
   const context = await browser.newContext({ viewport: { width, height: 1080 }, locale: 'ja-JP', ...(process.env.V8_GUARD_VIDEO === '1' ? { recordVideo: { dir: join(dir, 'video'), size: { width, height: 1080 } } } : {}) })
   const page = await context.newPage(), pending = trackPendingApiRequests(page), errors = []
   page.on('pageerror', error => errors.push(error.message))
-  await page.addInitScript(values => { for (const [key, value] of Object.entries(values)) localStorage.setItem(key, value) }, PARITY_INIT)
+  await page.addInitScript(seedAdminStorage, PARITY_INIT)
   await page.addInitScript(() => {
     window.titleFrames = []
     const record = () => {

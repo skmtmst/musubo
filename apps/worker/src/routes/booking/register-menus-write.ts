@@ -59,7 +59,7 @@ booking.post('/api/booking/admin/menus', requirePermission(BOOKING_MENUS_KEY), i
   const base = readMenuBase(b);
   if (!base.ok) return inputError(c, { error: base.error }, 400, ["name","duration_minutes","buffer_after_minutes","sort_order"]);
   const rules = readMenuBookingRules(b);
-  if (!rules.ok) return inputError(c, { error: rules.error }, 400, ["intake_question"]);
+  if (!rules.ok) return inputError(c, { error: rules.error }, 400, rules.error.startsWith('meeting_mode') ? ["meeting_mode"] : ["intake_question"]);
   const hasPriceMode = Object.prototype.hasOwnProperty.call(b, 'price_mode');
   const price = readPriceModeAndAmount(hasPriceMode ? b : {
     price_mode: 'fixed', base_price: b.base_price,
@@ -165,7 +165,7 @@ booking.put('/api/booking/admin/menus/:id', requirePermission(BOOKING_MENUS_KEY)
   if (!base.ok) return inputError(c, { error: base.error }, 400, ["name","duration_minutes","buffer_after_minutes","sort_order"]);
 
   const rules = readMenuBookingRules(b);
-  if (!rules.ok) return inputError(c, { error: rules.error }, 400, ["intake_question"]);
+  if (!rules.ok) return inputError(c, { error: rules.error }, 400, rules.error.startsWith('meeting_mode') ? ["meeting_mode"] : ["intake_question"]);
   const hasPriceMode = Object.prototype.hasOwnProperty.call(b, 'price_mode');
   const price = readPriceModeAndAmount(hasPriceMode ? b : {
     price_mode: 'fixed', base_price: b.base_price,
@@ -303,7 +303,7 @@ booking.patch('/api/booking/admin/menus/:id', requirePermission(BOOKING_MENUS_KE
       basePrice = amount;
     }
     const rules = readMenuBookingRules(body);
-    if (!rules.ok) return inputError(c, { success: false, error: rules.error }, 400, ["intake_question"]);
+    if (!rules.ok) return inputError(c, { success: false, error: rules.error }, 400, rules.error.startsWith('meeting_mode') ? ["meeting_mode"] : ["intake_question"]);
     // 公開切替だけの更新(一覧の「止める・出す」)も版付きで受ける。
     // 数値 1/0 と真偽値のどちらも受け、止める側(0/false)に倒す。
     let isActive: boolean | undefined;
@@ -319,6 +319,7 @@ booking.patch('/api/booking/admin/menus/:id', requirePermission(BOOKING_MENUS_KE
       id: c.req.param('id'),
       lineAccountId: accountId,
       expectedVersion,
+      meetingMode: rules.value.meeting_mode as 'customer_choice' | 'online' | 'in_person' | undefined,
       priceMode,
       basePrice,
       isActive,

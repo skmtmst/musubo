@@ -48,6 +48,7 @@ import { ApprovalRequestFields } from '@/components/broadcasts/broadcast-approva
 import { PageFrame, PageHeading } from '@/components/templates/page-frame'
 import { Steps } from '@/components/templates'
 import { messageTypeLabel } from '@/lib/broadcast-summary'
+import { canDeleteBroadcastStatus } from '@/lib/broadcast-status'
 import { formatNumber } from '@/lib/format'
 import MessagePhonePreview from '@/components/shared/message-phone-preview'
 import {
@@ -286,7 +287,7 @@ export default function BroadcastDetail({
       onSelect: () => { setCancelError(broadcast.version == null ? '予約の版を確認できません。読み直してから、もう一度選んでください' : ''); setCancelConflict(broadcast.version == null); cancelTicket.current = Symbol(); setCancelVersion(broadcast.version ?? null); setCancelGeneration(broadcastScope.current.generation); setCancelOpen(true) },
     })
   }
-  menuItems.push({
+  if (canDeleteBroadcastStatus(broadcast, approval.state?.approval.status)) menuItems.push({
     id: 'delete',
     label: '削除する',
     tone: 'danger',

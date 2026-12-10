@@ -1,5 +1,7 @@
 'use client'
 
+import { isAdFeatureUnavailable, AD_OPTIONAL_READ, AD_UNAVAILABLE_DESCRIPTION } from '@/lib/ad-availability'
+
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
 
 import ListDateTime from '@/components/shared/list-date-time'
@@ -270,7 +272,7 @@ export default function InflowListV8({
     setAdUnavailable(false)
     void (async () => {
       try {
-        const res = await api.adPlatforms.list(selectedAccountId, { suppressFeatureDisabledEvent: true })
+        const res = await api.adPlatforms.list(selectedAccountId, AD_OPTIONAL_READ)
         if (cancelled || !res.success) return
         const connected = res.data.filter((platform) => platform.isActive)
         setAdConnected({
@@ -279,7 +281,7 @@ export default function InflowListV8({
         })
       } catch (saveFailure) {
         if (cancelled) return
-        if (saveFailure instanceof ApiError && saveFailure.status === 403) {
+        if (isAdFeatureUnavailable(saveFailure)) {
           setAdUnavailable(true)
         } else {
           saveErrors.capture(saveFailure)
@@ -896,7 +898,7 @@ export default function InflowListV8({
             valueText={adUnavailable ? '未設定' : undefined}
             unit={adConnected ? '件' : ''}
             detail={adNamesSub}
-            description={adUnavailable ? 'このアカウントでは広告連携を利用できません。利用するには、管理者に広告連携の利用設定と閲覧権限を確認してください。友だち追加URLはこのまま使えます。' : undefined}
+            description={adUnavailable ? AD_UNAVAILABLE_DESCRIPTION : undefined}
             action={adUnavailable ? undefined : { label: '広告連携を開く', href: '/inflow-links?tab=ads' }}
           />
         </KpiBand>

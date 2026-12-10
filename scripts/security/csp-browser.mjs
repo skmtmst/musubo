@@ -18,7 +18,7 @@ assertEnforcedPolicy(headers, target);
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png', '.ico': 'image/x-icon' };
 const server = createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
-  const policy = { ...headers };
+  const policy = securityHeaders(sourceHeaders,url.pathname);
   // Isolated control document only; never promote the application's policy.
   if (url.pathname === '/__enforced-control') {
     // The control uses exactly the production policy.

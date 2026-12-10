@@ -544,7 +544,27 @@ it('前のアカウントの遅い広告403が届いても、今の接続数を�
  await waitFor(()=>expect(reply).toBeTypeOf('function'))
  account.id='acc-b';await act(async()=>root.render(<InflowListV8/>))
  await waitFor(()=>expect(host.textContent).toContain('Bの広告'))
- await act(async()=>reply(new Response(JSON.stringify({success:false}),{status:403,headers:{'Content-Type':'application/json'}})))
+ await act(async()=>reply(new Response(JSON.stringify({success:false,code:'FEATURE_DISABLED',featureId:'external_integrations'}),{status:403,headers:{'Content-Type':'application/json'}})))
  expect(host.textContent).toContain('Bの広告')
  expect(host.textContent).not.toContain('広告連携は利用対象外です')
+})
+
+
+it.each([
+  { label: '権限の403', status: 403, code: 'FORBIDDEN' },
+  { label: '500 FEATURE_DISABLED', status: 500, code: 'FEATURE_DISABLED' },
+  { label: '通信失敗', status: 0, code: '' },
+])('$label を利用対象外にせず読み込み失敗として扱う', async ({ status, code }) => {
+  const original = globalThis.fetch
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (new URL(String(input)).pathname === '/api/ad-platforms') {
+      if (!status) throw new TypeError('Failed to fetch')
+      return new Response(JSON.stringify({ success: false, code }), { status })
+    }
+    return original(input, init)
+  })
+  await act(async () => { root.render(<InflowListV8 />) })
+  await waitFor(() => expect(host.textContent).toContain('夏のInstagram投稿'))
+  await waitFor(() => expect(host.textContent).toContain('読み込めませんでした'))
+  expect(host.textContent).not.toContain('広告連携は利用対象外です')
 })

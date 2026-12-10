@@ -1,0 +1,4 @@
+/* PC内のiframeでもスマートフォンと同じ有効幅を保つ。
+   PCの常設スクロールバーで390pxが375pxになるのを防ぐ。スクロール操作は残す。 */
+html { scrollbar-width:none; }
+html::-webkit-scrollbar { display:none; }

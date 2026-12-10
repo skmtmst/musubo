@@ -14,6 +14,7 @@ export interface BookingMenu {
   base_price: number;
   price_mode?: 'fixed' | 'free' | 'inquiry';
   version?: number;
+  meeting_mode?: 'online' | 'in_person' | 'customer_choice';
   sort_order: number;
   is_active: number;
   auto_tag_id: string | null;

@@ -1,3 +1,4 @@
+import { seedAdminStorage } from './seed-admin-storage.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -43,7 +44,7 @@ for (const width of [1152, 1440]) for (const delay of [0, 600]) {
       // 実際に配る共通の読み込み文へ故障を入れる。配信ファイルは書き換えない。
       await route.fulfill({ response, body: (await response.text()).replaceAll('読み込んでいます', '権限を確認しています') })
     })
-    await page.addInitScript(values => { for (const [key, value] of Object.entries(values)) localStorage.setItem(key, value) }, PARITY_INIT)
+    await page.addInitScript(seedAdminStorage, PARITY_INIT)
     await page.addInitScript(observePermissionFrames)
     const answer = async (method, path) => {
       const url = new URL(path, base)

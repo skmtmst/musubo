@@ -17,7 +17,7 @@ import { Pencil, Smartphone, Upload } from 'lucide-react'
 import CheckCard from '@/components/shared/check-card'
 import { useMenuPayment } from '@/v8/booking-payments/public/menu-payment/index'
 import { BookingMenuPaymentCard, useMenuDeposit } from '@/v8/booking-payments/public/menu-deposit/index'
-import { MeetingModeCard, useMenuMeeting, type MeetingMode } from './meeting-mode'
+import { MeetingModeCard, useMenuMeeting } from './meeting-mode'
 import ListState from '@/components/shared/list-state'
 import { DelayedSkeleton, Skeleton } from '@/components/shared/skeleton'
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
@@ -475,9 +475,9 @@ export default function MenuFormV8() {
   ])
   /* お支払い（いつもの方法／このメニューだけ変える）。メニューを保存したあとに口へ書く。 */
   const payment = useMenuPayment('booking', selectedAccountId, editTarget?.id ?? null)
-  /* デポジット（B1・CnV1I）と会い方・会議の URL（B7・ELruS）。どちらもメニューを保存したあとに口へ書く。 */
+  /* デポジット（B1・CnV1I）と会議の URL（B7・ELruS）は本体保存のあとに書く。会い方は本体へ含める。 */
   const deposit = useMenuDeposit(selectedAccountId, editTarget?.id ?? null)
-  const meeting = useMenuMeeting(selectedAccountId, editTarget?.id ?? null, ((editTarget as (BookingMenu & { meeting_mode?: MeetingMode | null }) | null)?.meeting_mode) ?? null)
+  const meeting = useMenuMeeting(selectedAccountId, editTarget?.id ?? null, editTarget?.meeting_mode ?? null)
   const dirty = payment.dirty || deposit.dirty || meeting.dirty || customerBooking.dirty || baselineRef.current !== '' && baselineRef.current !== currentSignature ||
     (baselineRef.current === '' && Boolean(
       name || effectiveCategory || description || durationMinutes !== '60' ||
@@ -694,6 +694,7 @@ export default function MenuFormV8() {
 
   function menuBody(publish: boolean): BookingMenuWrite {
     return {
+      meeting_mode: meeting.mode,
       name: name.trim(),
       category_label: effectiveCategory || null,
       description: description.trim() || null,

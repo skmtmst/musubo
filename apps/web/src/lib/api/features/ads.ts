@@ -7,14 +7,14 @@ export const adsMethods = {
     retryLog: (id: string) => fetchApi<ApiResponse<import('@line-crm/shared').AdConversionRetryResult>>(
       `/api/ad-platforms/logs/${encodeURIComponent(id)}/retry`, { method: 'POST' },
     ),
-    mappings: (accountId: string) => fetchApi<ApiResponse<import('@line-crm/shared').AdEventMapping[]>>(`/api/ad-platforms/mappings?account_id=${encodeURIComponent(accountId)}`),
+    mappings: (accountId: string, options?: { suppressFeatureDisabledEvent?: boolean }) => fetchApi<ApiResponse<import('@line-crm/shared').AdEventMapping[]>>(`/api/ad-platforms/mappings?account_id=${encodeURIComponent(accountId)}`, options),
     saveMapping: (pointId: string, data: import('@line-crm/shared').SaveAdEventMappingRequest) => fetchApi<ApiResponse<import('@line-crm/shared').AdEventMapping>>(`/api/ad-platforms/mappings/${encodeURIComponent(pointId)}`, { method: 'PUT', body: JSON.stringify(data) }),
     create: (data: {name: string;displayName?: string;lineAccountId: string;config: Record<string,unknown>}) => fetchApi<ApiResponse<AdPlatform>>('/api/ad-platforms',{method:'POST',body:JSON.stringify(data)}),
     update: (id: string,data: {config?: Record<string,unknown>;displayName?: string;isActive?: boolean}) => fetchApi<ApiResponse<AdPlatform>>(`/api/ad-platforms/${encodeURIComponent(id)}`,{method:'PUT',body:JSON.stringify(data)}),
     connect: (id: string) => fetchApi<ApiResponse<import('@line-crm/shared').AdPlatformConnectResult>>(`/api/ad-platforms/${encodeURIComponent(id)}/connect`,{method:'POST'}),
     list: (lineAccountId?: string | null, options?: { suppressFeatureDisabledEvent?: boolean }) =>
       fetchApi<ApiResponse<AdPlatform[]>>(`/api/ad-platforms${lineAccountId ? `?lineAccountId=${encodeURIComponent(lineAccountId)}` : ''}`, options),
-    logsPage: (params?: { page?: number; limit?: number; status?: string; query?: string; lineAccountId?: string | null }) => {
+    logsPage: (params?: { page?: number; limit?: number; status?: string; query?: string; lineAccountId?: string | null }, options?: { suppressFeatureDisabledEvent?: boolean }) => {
       const query = new URLSearchParams()
       query.set('page', String(params?.page ?? 1))
       query.set('limit', String(params?.limit ?? 20))
@@ -32,7 +32,7 @@ export const adsMethods = {
           failedLast30Days: number
         }
         sort: Array<{ field: string; direction: 'asc' | 'desc' }>
-      }>>(`/api/ad-platforms/logs?${query.toString()}`)
+      }>>(`/api/ad-platforms/logs?${query.toString()}`, options)
     },
     logs: (id: string, limit = 20) =>
       fetchApi<ApiResponse<AdConversionLog[]>>(`/api/ad-platforms/${id}/logs?limit=${limit}`),
@@ -48,7 +48,7 @@ export const adsMethods = {
    * 取込分と手入力分を同じ一覧で返し、手入力分は source が 'manual'。
    */
   adCosts: {
-    list: (params?: { accountId?: string; from?: string; to?: string }) => {
+    list: (params?: { accountId?: string; from?: string; to?: string }, options?: { suppressFeatureDisabledEvent?: boolean }) => {
       const query = new URLSearchParams()
       if (params?.accountId) query.set('accountId', params.accountId)
       if (params?.from) query.set('from', params.from)
@@ -89,7 +89,7 @@ export const adsMethods = {
           cancelReason: string | null
           createdAt: string
         }>
-      }>>(`/api/ad-costs${suffix}`)
+      }>>(`/api/ad-costs${suffix}`, options)
     },
     create: (data: {
       lineAccountId?: string
