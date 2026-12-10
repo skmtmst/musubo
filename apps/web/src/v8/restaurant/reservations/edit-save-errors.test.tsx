@@ -20,10 +20,10 @@ import ReservationsPage from './reservations'
 import { useStaffIdentity } from '@/lib/staff-role'
 // 実アプリの外枠と同じく、編集窓を閉じても本人確認の購読を維持する。
 function TestPage() { useStaffIdentity(); return <ReservationsPage /> }
-import { ApiError } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 import { forgetSessionSnapshot } from '@/lib/session-snapshot'
-import { at, reservation, snapshotOf } from '../booking-kit/test-data'
+import { at, reservation, snapshotOf, store } from '../booking-kit/test-data'
 
 /* 今日：佐藤（LINE・T1）・山田（食べログ・承認待ち・T3・乳）・押さえ（T4）。 */
 const reservationsToday = () => [
@@ -37,6 +37,7 @@ let today: ReturnType<typeof reservationsToday>
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-10-10T12:00:00+09:00'))
+  vi.spyOn(api.accountSettings, 'getAllergyOptions').mockResolvedValue({ success:true, data:{options:['卵','乳'],version:1} })
   today = reservationsToday()
   role.value = verifiedStaffRole('owner')
   fixture.floors.mockResolvedValue({success:true,data:[]})
@@ -273,4 +274,12 @@ it('画面に失敗を表示した後の入力エラーでは古い知らせを�
   await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: '保存する' })); await Promise.resolve() })
   await waitFor(() => expect(within(dialog).getByText(/人数を確認してください/)).toBeTruthy())
   expect(outsideNotices()).toHaveLength(0)
+})
+
+it.each(['store-account',null])('予約編集の候補は店舗のLINE紐付け%sに従う',async linkedAccount=>{
+  fixture.snapshot.mockResolvedValue({success:true,data:snapshotOf({stores:[{...store,line_account_id:linkedAccount}],reservations:today,reservationTotal:3})})
+  await openEdit()
+  if(linkedAccount)await waitFor(()=>expect(api.accountSettings.getAllergyOptions).toHaveBeenCalledWith(linkedAccount))
+  else expect(api.accountSettings.getAllergyOptions).not.toHaveBeenCalled()
+  expect(api.accountSettings.getAllergyOptions).not.toHaveBeenCalledWith('account-1')
 })

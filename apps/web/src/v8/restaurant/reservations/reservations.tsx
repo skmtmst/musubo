@@ -387,7 +387,7 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
 
   if (phone) {
     return (
-      <PhoneReservation accountStyle={accountStyle.stale ? null : accountStyle.data?.style ?? null} staffRole={role} canUseAlternateBooking={canUseAlternateBooking}
+      <PhoneReservation allergyAccountId={store?.line_account_id ?? null} accountStyle={accountStyle.stale ? null : accountStyle.data?.style ?? null} staffRole={role} canUseAlternateBooking={canUseAlternateBooking}
         tableDefinition={ctx.tableDefinition}
         storeId={storeId}
         storeName={store?.name || ''}
@@ -397,7 +397,7 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
         preset={phone}
         onBack={() => onPhone(null)}
         onSave={(body) => newLock ? Promise.resolve(false) : save(() => (body.kind === 'hold'
-          ? restaurantTestApi.holdReservation(accountId, { storeId, startsAt: String(body.startsAt), endsAt: String(body.endsAt), guestCount: Number(body.guestCount), tableId: (body.tableId as string | null) ?? null, holdMinutes: Number(body.holdMinutes), note: String(body.allergyNote || '電話のお客さま用') })
+          ? restaurantTestApi.holdReservation(accountId, { storeId, startsAt: String(body.startsAt), endsAt: String(body.endsAt), guestCount: Number(body.guestCount), tableId: (body.tableId as string | null) ?? null, holdMinutes: Number(body.holdMinutes), note: String(body.note || '電話のお客さま用'), allergies: body.allergies as import('@line-crm/shared').RestaurantReservationAllergy[] | undefined })
           : restaurantTestApi.createReservation(accountId, body).then((res) => {
             if (body.notifyLine && !res.data.lineNotice.sent) setLineWarning('予約は保存しました。LINE の確認は送れていません。友だちの連携と送信の状態を確かめてください。')
             return res
@@ -512,6 +512,8 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
         onEdit={(id) => { setDetailId(''); setOpenId(id) }}
       />
       <EditReservationDialog
+        allergyAccountId={store?.line_account_id ?? null}
+        staffRole={role}
         key={editTarget?.sequence ?? 0}
         reservation={opened}
         missing={missing}
@@ -550,6 +552,7 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
         }}
       />
       <ReservationCreateDialog
+        allergyAccountId={store?.line_account_id ?? null}
         open={Boolean(createPreset)}
         accountId={accountId}
         storeId={storeId}
