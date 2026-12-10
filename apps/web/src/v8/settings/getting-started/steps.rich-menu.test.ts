@@ -29,6 +29,15 @@ describe('飲食の初期設定（承認済み Pen v09）', () => {
     expect(result.map(step => step.ordinal)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9'])
   })
 
+  it('営業時間の行き先：ふだんは Googleビジネス、手で入れる店は予約枠・在庫の「営業時間」（A04）', () => {
+    const hoursOf = (progress: StyleSetupProgress) => stepsForStyle(fromApi('done'), 'restaurant', progress).find(step => step.key === 'hours')
+    expect(hoursOf({ style: 'restaurant', steps: {} })?.action).toEqual({ label: '設定を開く', href: '/restaurant-test/google?tab=hours' })
+    const manual = hoursOf({ style: 'restaurant', hoursManual: true, steps: { hours: { complete: false, reason: '予約を受け付ける曜日と時間を設定してください' } } })
+    expect(manual?.action).toEqual({ label: '営業時間を開く', href: '/restaurant-test/inventory#rs-hours-title' })
+    expect(manual?.condition).toBe('予約を受ける曜日と時間が設定されている')
+    expect(manual?.state).toBe('todo')
+  })
+
   it('初期セットがまだなら一覧に残して10項目にする', () => {
     const result = stepsForStyle(fromApi('todo'), 'restaurant', { style: 'restaurant', steps: {} })
     expect(result.map(step => step.key)).toEqual(['accounts', 'featureSet', 'precheck', 'attributes', 'hours', 'friendAdd', 'scenario', 'followup', 'richMenu', 'firstMessage'])

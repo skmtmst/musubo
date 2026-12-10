@@ -92,10 +92,18 @@ export type StyleSetupProgress = {
   readFailed?: boolean
   bookingExposure?: RestaurantBookingExposure
   richMenuPublished?: boolean
+  /**
+   * 営業時間を手で入れる店（A04）。Google とつないでおらず、事前確認で「Googleビジネスとつながない」と答えた店。
+   * 「営業時間を設定する」の行き先を、予約枠・在庫の「営業時間」にする。
+   */
+  hoursManual?: boolean
   notices?:Array<{message:string;href:string}>
   style: AccountStyle
   steps: Partial<Record<'attributes' | 'friendAdd' | 'scenario' | 'hours' | 'followup' | 'richMenu' | 'precheck', { complete: boolean | null; reason?: string }>>
 }
+
+/** Google とつながない店が営業時間を手で入れる画面（予約枠・在庫の「営業時間」のカード）。 */
+export const MANUAL_HOURS_HREF = '/restaurant-test/inventory#rs-hours-title'
 
 /** 業種の3〜5段は、その設定の実測だけで済みを決める。標準の配信判定は流用しない。 */
 export function stepsForStyle(steps: ReadonlyArray<StepResult>, style: AccountStyle | null, progress?: StyleSetupProgress): StepResult[] {
@@ -140,7 +148,8 @@ export function stepsForStyle(steps: ReadonlyArray<StepResult>, style: AccountSt
         }
         /* ②事前確認は LINEアカウントをつなぐ のすぐ後。使うものを4つ答えると済み（A01）。 */
         add('precheck', '事前確認', '/?guide=precheck', '使うものを4つ答えている', '事前確認に答える')
-        add('hours', '営業時間を設定する', '/restaurant-test/google?tab=hours', 'Googleビジネスの店舗と営業時間が設定されている')
+        if (progress?.style === style && progress.hoursManual) add('hours', '営業時間を設定する', MANUAL_HOURS_HREF, '予約を受ける曜日と時間が設定されている', '営業時間を開く')
+        else add('hours', '営業時間を設定する', '/restaurant-test/google?tab=hours', 'Googleビジネスの店舗と営業時間が設定されている')
         add('followup', 'LINE来店フォローを確認する', '/restaurant-test/line-followup', '選んだ来店フォローの設定を確認している')
         /* リッチメニューは、メニュー・予約枠などを決めた後（最後の手順の直前）に選ぶ。下書きが1つでもあれば済み（A02）。 */
         add('richMenu', 'リッチメニューを選ぶ', '/?guide=richMenu', 'リッチメニューの下書きが1つ以上ある', 'リッチメニューを選ぶ')

@@ -8,6 +8,12 @@
   max-inline-size: var(--tpl-guide-connection-width);
 }
 /* 説明は本文の大きさ。指定が無いと外側の大きい文字を受け継ぐ。 */
+/* つなぐ・つながずに手で入力する を横に並べる（A04）。狭い幅では折り返す。 */
+.guideActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--tpl-rt-chip-row-gap);
+}
 .guideText {
   margin: 0;
   color: var(--color-ink-secondary);

@@ -1672,6 +1672,7 @@
 - [クーポンの数値欄の枠と見本の収まりの修正の反映履歴](release-log/unreleased/360-claude-coupon-number-field-preview.md) — 反映履歴、確認 2026-12-06。
 - [作成・編集画面の操作帯のページ末尾配置と未保存確認の全画面統一の反映履歴](release-log/unreleased/353-kenta-req1205-d-footer-bottom-leave-guard.md) — 反映履歴、確認 2026-12-05。
 - [登録メディアを選ぶ窓を選ぶ窓の形にそろえる変更の反映履歴](release-log/unreleased/374-claude-media-picker-window.md) — 反映履歴、確認 2026-12-07。
+- [Google とつながない店も営業時間のガイドを終えられるようにする変更の反映履歴](release-log/unreleased/415-claude-guide-hours-manual.md) — 反映履歴、確認 2026-12-09。
 - [リッチメニューのテンプレートを選ぶ窓のフォルダと、バナー生成の案内の言葉の直しの反映履歴](release-log/unreleased/379-claude-template-picker-folders-banner-hint.md) — 反映履歴、確認 2026-12-07。
 - [画面の自動チェック追加と設定変更時の実行を保証する反映履歴](release-log/unreleased/354-kenta-v8-guard-registration.md) — 反映履歴、確認 2026-12-05。
 - [LINE接続の4つの入力を［次のステップ］で1項目ずつ進める変更の反映履歴](release-log/unreleased/381-claude-line-connect-next-step.md) — 反映履歴、確認 2026-12-08。

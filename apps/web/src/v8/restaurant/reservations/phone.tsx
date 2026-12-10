@@ -214,8 +214,8 @@ export default function PhoneReservation({ accountStyle, staffRole, canUseAltern
   const activeTables = useMemo(() => tables.filter((t) => t.is_active).sort(floorOrder), [tables])
   const courses = useMemo(() => menuItems.filter((m) => m.status === 'active' && m.kind === 'course'), [menuItems])
 
-  /* 受けられる時間：その曜日の開ける時間のうち、2時間いられる始まり。今日は過ぎた時刻を出さない。
-   * 開ける時間が読めない・全部休みのときは出さない（予約枠・在庫の「全部休み」と同じ前提。飛び込みの窓と共通の決まり）。
+  /* 受けられる時間：その曜日の営業時間のうち、2時間いられる始まり。今日は過ぎた時刻を出さない。
+   * 営業時間が読めない・全部休みのときは出さない（予約枠・在庫の「全部休み」と同じ前提。飛び込みの窓と共通の決まり）。
    * 描画ごとの分の区切りも見るので、開いたまま時刻が過ぎたら次の描画で候補から外れる。保存時の検査はつど今の時刻で見る。 */
   const nowMinute = Math.floor(Date.now() / 60000)
   const times = useMemo(() => openTimes(date, hours ?? [], new Date(nowMinute * 60000)), [date, hours, nowMinute])
@@ -414,10 +414,10 @@ export default function PhoneReservation({ accountStyle, staffRole, canUseAltern
               {fields.invalid('time') ? <Field label="時間" error={fields.error('time')} requirement={fields.requirement('time')}><SaveErrorField names={["time"]}><TimeField aria-label="時間" invalid value={time} onChange={setTime} /></SaveErrorField></Field> : null}
               <p className={styles.timeLabel}>{`空いている時間（${guests}名が入る卓がある時間）`}</p>
               {capacityReason ? <DialogNote>{capacityReason}</DialogNote> : null}
-              {hoursFailure === scopeKey ? <><p className={styles.sideText}>営業時間を読み込めませんでした。</p><Button type="button" onClick={() => { setHoursFailure(''); setHoursAttempt((n) => n + 1) }}>営業時間を再読み込み</Button></> : hoursData?.key === scopeKey && hoursData.hours === null ? <p className={styles.sideText}>{`${storeName}の営業時間が未設定です。`} {accountStyle === 'restaurant' && canConfigure ? <>開ける時間を設定してください。 <Button variant="text" size="inline" href={hoursHref}>開ける時間を設定する</Button></> : accountStyle === 'restaurant' && staffRole === 'staff' ? '管理者に営業時間の設定を依頼してください。' : null}</p> : null}
+              {hoursFailure === scopeKey ? <><p className={styles.sideText}>営業時間を読み込めませんでした。</p><Button type="button" onClick={() => { setHoursFailure(''); setHoursAttempt((n) => n + 1) }}>営業時間を再読み込み</Button></> : hoursData?.key === scopeKey && hoursData.hours === null ? <p className={styles.sideText}>{`${storeName}の営業時間が未設定です。`} {accountStyle === 'restaurant' && canConfigure ? <>営業時間を設定してください。 <Button variant="text" size="inline" href={hoursHref}>営業時間を設定する</Button></> : accountStyle === 'restaurant' && staffRole === 'staff' ? '管理者に営業時間の設定を依頼してください。' : null}</p> : null}
               {dayFailure === dayKey ? <><p className={styles.sideText}>この日の予約を読み込めませんでした。</p><Button type="button" onClick={() => { setDayFailure(''); setDayAttempt((n) => n + 1) }}>予約を再読み込み</Button></> : null}
               {times.length === 0 && hours ? (
-                <p className={styles.sideText}>{closedDay ? <>{`${storeName}はこの曜日が休みです。`} {accountStyle === 'restaurant' && canConfigure ? <Button variant="text" size="inline" href={hoursHref}>開ける時間を確認する</Button> : accountStyle === 'restaurant' && staffRole === 'staff' ? '変更が必要なら管理者に依頼してください。' : null}</> : 'この日に受け付けられる時間はありません。別の日を選んでください。'}</p>
+                <p className={styles.sideText}>{closedDay ? <>{`${storeName}はこの曜日が休みです。`} {accountStyle === 'restaurant' && canConfigure ? <Button variant="text" size="inline" href={hoursHref}>営業時間を確認する</Button> : accountStyle === 'restaurant' && staffRole === 'staff' ? '変更が必要なら管理者に依頼してください。' : null}</> : 'この日に受け付けられる時間はありません。別の日を選んでください。'}</p>
               ) : (
                 <div className={styles.timeChips}>
                   {times.map((label) => {

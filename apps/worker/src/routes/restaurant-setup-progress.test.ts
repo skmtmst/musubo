@@ -53,11 +53,28 @@ function googleHours(store = 'store-ginza', weekdays = ['MONDAY']) {
 }
 it('卓が無くても営業時間を独立に判定し、他店のメニューを混ぜない', async () => {
   database.raw.exec("UPDATE rt_tables SET is_active=0 WHERE store_id='store-ginza'; UPDATE rt_menu_items SET status='archived' WHERE store_id='store-ginza'");
+  // Google とつないでいない店は、手で入れた営業時間で判定する（A04）。
+  expect(await progress()).toMatchObject({ hours: false, hoursSource: 'manual', reception: false });
   hours();
-  expect(await progress()).toMatchObject({ hours: false, reception: false });
+  expect(await progress()).toMatchObject({ hours: true, hoursSource: 'manual', reception: false });
   googleHours();
-  expect(await progress()).toMatchObject({ tables: false, hours: true, menus: false, reception: false, followup: false });
+  expect(await progress()).toMatchObject({ tables: false, hours: true, hoursSource: 'google', menus: false, reception: false, followup: false });
   expect(await progress('store-yokohama')).toMatchObject({ tables: false, hours: false, menus: false });
+});
+it('Google とつないでいない店は、手で入れた営業時間だけで受付まで済みになる', async () => {
+  hours();
+  database.raw.prepare('INSERT INTO rt_inventory_slots(id,store_id,starts_at,total_capacity,line_capacity) VALUES(?,?,?,?,?)')
+    .run('future', 'store-ginza', '2099-01-01T00:00:00Z', 4, 4);
+  expect(await progress()).toMatchObject({ tables: true, hours: true, hoursSource: 'manual', reception: true });
+  // 営業する曜日が1つも無い（全部休み）なら済みにしない。
+  database.raw.prepare('UPDATE rt_opening_hours_settings SET hours_json=? WHERE store_id=?')
+    .run(JSON.stringify([{ weekday: 1, periods: [] }]), 'store-ginza');
+  expect(await progress()).toMatchObject({ hours: false, hoursSource: 'manual', reception: false });
+});
+it('Google とつないだ店は、手で入れた時間が残っていても Google の営業時間で判定する', async () => {
+  hours();
+  googleHours('store-ginza', []);
+  expect(await progress()).toMatchObject({ hours: false, hoursSource: 'google', reception: false });
 });
 it('同じ店舗の必須項目がそろった下書きもコース登録済みとして読む', async () => {
   expect(await progress()).toMatchObject({ menus: true, courseRegistered: true });

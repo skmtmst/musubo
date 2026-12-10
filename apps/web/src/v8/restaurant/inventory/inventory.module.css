@@ -20,7 +20,7 @@
   margin-top: var(--tpl-e10-tabs-top);
 }
 
-/* 左（配分・在庫・開ける時間）と右（その時間帯の卓 320） */
+/* 左（配分・在庫・営業時間）と右（その時間帯の卓 320） */
 .columns {
   display: flex;
   align-items: flex-start;
@@ -317,7 +317,7 @@
   line-height: var(--tpl-rs-lh-12);
 }
 
-/* 開ける時間：曜日の行（上下10・下に線） */
+/* 営業時間：曜日の行（上下10・下に線） */
 .hoursError {
   color: var(--color-danger);
   font-size: var(--text-caption);

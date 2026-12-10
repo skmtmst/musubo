@@ -16,7 +16,7 @@ import { GuideFirstMessage } from './guide-first-message'
 import { GuideMenuPicker } from './guide-menu-picker'
 import { GuidePrecheck } from './guide-precheck'
 import { GuidePublishMenu } from './guide-publish-menu'
-import { guideProcedure } from './guide-script'
+import { guideProcedure, MANUAL_HOURS_PROCEDURE } from './guide-script'
 import { GuideSharedProvider, type SharedGuide } from './guide-shared'
 import { useGuideSignal } from './guide-signal'
 import { useSetupMutationRefresh } from './use-setup-mutation-refresh'
@@ -201,7 +201,9 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
 
   const scripted = currentStyle === 'restaurant'
   const firstMessageWindow = opensFirstMessageWindow(currentStyle)
-  const procedure = scripted ? guideProcedure(guide.stepKey, guide.procedureIndex) : null
+  /* 営業時間を手で入れる店（A04）は、段の行き先が予約枠・在庫の「営業時間」。手順はその1つだけ。 */
+  const manualHours = scripted && step?.key === 'hours' && Boolean(step.href?.startsWith('/restaurant-test/inventory'))
+  const procedure = !scripted ? null : manualHours ? MANUAL_HOURS_PROCEDURE : guideProcedure(guide.stepKey, guide.procedureIndex)
   const next = summary?.steps.slice(index + 1).find(item => !item.done && item.href)
   const advance = guide.advanceProcedure
   const pause = guide.pause
@@ -270,7 +272,11 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
   useGuideSignal(
     (procedure?.trigger === 'event' || procedure?.trigger === 'valid') && procedureSignal !== 'followup.confirm' ? procedureSignal ?? null : null,
     canOpenGuide && guide.phase === 'active',
-    () => { if (procedureSignal !== 'reception.save' && procedureSignal !== 'menu.save' && procedureSignal !== 'followup.save') advance() },
+    () => {
+      /* 手で入れる営業時間は保存が最後の手順。Google 用の残りの手順を飛ばして次の段へ進む。 */
+      if (manualHours) advance(true)
+      else if (procedureSignal !== 'reception.save' && procedureSignal !== 'menu.save' && procedureSignal !== 'followup.save') advance()
+    },
     procedureSignal === 'followup.start' ? accountId ?? undefined : undefined,
   )
   const refreshNow = useSetupMutationRefresh(accountId, first.refresh, pathname, first.markStale)
@@ -312,6 +318,7 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
         scripted={scripted}
         guideTitle={currentStyle === 'standard' ? 'はじめの設定ガイド' : '開店準備ガイド'}
         showProcedure={!inPublishReview}
+        procedureOverride={manualHours ? MANUAL_HOURS_PROCEDURE : null}
         nextLabel={next?.label}
         segments={segments}
         onAdvanceProcedure={advance}
