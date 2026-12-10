@@ -1,0 +1,17 @@
+@layer properties, theme, base, components, utilities;
+@layer components {
+/* 画像を押して選ぶタイル。寸法はこの部品が持つ。 */
+.tiles {
+  --pick-tile: 144px; --pick-tile-radius: 8px; --pick-focus-w: 2px; --pick-list-max-h: 412px;
+  display: grid; grid-template-columns: repeat(auto-fill, var(--pick-tile)); gap: var(--space-16); max-height: min(var(--pick-list-max-h), 50vh); margin: 0; padding: calc(var(--pick-focus-w) * 2); overflow-y: auto; list-style: none;
+}
+.tile { display: flex; width: 100%; min-width: 0; flex-direction: column; gap: var(--space-4); padding: 0; border: 0; background: transparent; color: var(--color-ink); text-align: left; cursor: pointer; }
+.tile img { display: block; width: 100%; aspect-ratio: 1; margin-bottom: var(--space-4); border-radius: var(--pick-tile-radius); background: var(--color-surface-pearl); object-fit: cover; }
+.tile:hover:not(:disabled) img { opacity: .86; }
+.tile:focus-visible { border-radius: var(--pick-tile-radius); outline: var(--pick-focus-w) solid var(--color-focus-ring); outline-offset: var(--pick-focus-w); }
+.tile:disabled { cursor: default; }
+.tile:disabled:not([data-picking]) img { opacity: var(--polish-disabled-opacity); }
+.tile strong { overflow: hidden; max-width: 100%; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-caption); font-weight: 500; }
+.tile small { color: var(--color-ink-secondary); font-size: var(--text-micro); }
+@media (max-width: 600px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-12); } }
+}
