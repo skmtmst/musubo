@@ -1712,3 +1712,5 @@
 
 - [広告を使わない店で詳細にも利用対象外の案内を表示する修正の反映履歴](release-log/unreleased/427-kenta-inflow-ads-detail.md)。
 - [一斉配信の削除表示の修正履歴](release-log/unreleased/428-kenta-broadcast-sent-delete.md) — 反映履歴、確認 2026-12-10。
+- [イベントの日時を日本時間で出す直しの反映履歴](release-log/unreleased/0000-kenta-event-store-timezone-1211.md) — 反映履歴、確認 2026-12-11。
+- [イベントの日時と時間帯の調査記録](qa/event-store-timezone-1211.md) — 調査記録・イベントの全対象と他の機能の同じ症状、確認 2026-12-11。
