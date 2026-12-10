@@ -265,7 +265,7 @@ export function createFriendInfoSections({ sectionStyle, canEditChat, statusButt
       <div className="flex flex-wrap gap-1">
         <TagOverflow maxVisible={2}>{(effectiveTags ?? []).map((tag) => (
           <TagPill key={tag.id} name={tag.name} color={tag.color} size="xs"
-            onRemove={canEditFriend && friendId ? () => setTagToRemove({ id: tag.id, name: tag.name, friendId }) : undefined} />
+            onRemove={canEditFriend && friendId && tagOptions.some(option => option.id === tag.id) ? () => setTagToRemove({ id: tag.id, name: tag.name, friendId }) : undefined} />
         ))}</TagOverflow>
       </div>
       {(effectiveTags ?? []).length === 0 ? (
@@ -283,7 +283,10 @@ export function createFriendInfoSections({ sectionStyle, canEditChat, statusButt
             title="タグを選ぶ"
             unit="件"
             searchPlaceholder="タグの名前で探す"
-            items={tagOptions.filter((t) => (t.status ?? 'active') === 'active').map((t) => ({ id: t.id, name: t.name, color: t.color, folderId: t.groupId ?? null, frequent: Boolean(t.isStarred), meta: t.friendCount == null ? undefined : `${formatNumber(t.friendCount)} 人` }))}
+            items={[
+              ...tagOptions.map((t) => ({ id: t.id, name: t.name, color: t.color, folderId: t.groupId ?? null, frequent: Boolean(t.isStarred), meta: t.friendCount == null ? undefined : `${formatNumber(t.friendCount)} 人` })),
+              ...(effectiveTags ?? []).filter(tag => !tagOptions.some(option => option.id === tag.id)).map(tag => ({ ...tag, locked: true })),
+            ]}
             folders={tagFolders}
             onOpen={loadTagFolders}
             headerCreate={{ label: 'タグを作る', placeholder: '新しいタグの名前', onCreate: createTagForPicker }}

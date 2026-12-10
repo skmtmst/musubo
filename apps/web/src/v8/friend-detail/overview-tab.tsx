@@ -137,7 +137,7 @@ export function FriendSummaryRail({ friend, friendId, data, perms, fields, value
     try {
       const result = await api.tags.list({ accountId: ownerAccountId })
       if (request !== tagRequestRef.current || ownerId !== tagScopeRef.current.friendId || ownerAccountId !== tagScopeRef.current.accountId) return
-      if (result.success) setAvailableTags(result.data)
+      if (result.success) setAvailableTags(result.data.filter(tag => (tag.status ?? 'active') === 'active' && tag.manualAssignmentAllowed !== false))
       else setTagError('タグを読み込めませんでした')
     } catch {
       if (request !== tagRequestRef.current) return

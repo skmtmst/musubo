@@ -37,6 +37,7 @@
 - 保存：`api.friendFields.saveForFriend(id, 変えた欄だけ)`。空にした欄は null。保存の応答待ちの間に書き足した欄は、保存後の読み直しで上書きしない（FRIEND-25）。
 - 対応・メモ：`api.chats.get(id)`＋担当者の名簿 `loadOperators()` を窓を開くたびに読み、`api.chats.update(id, { status, operatorId, notes, revision })`。メモ欄も同じ窓で保存する。409 は「ほかの担当者が先に更新しました。最新の内容を読み直しました」を出して本体を読み直す。
 - タグ：窓を開いたとき `api.tags.list({ accountId })` で選択肢を読み、差分を `api.friends.addTag` / `api.friends.removeTag` で保存して友だち情報を読み直す。友だち・アカウントが切り替わったときは古い応答を採用しない。
+- 新しく選べるタグは手動追加できる有効なものだけ。すでに付いている自動専用・保管済みタグは、ほかのタグを保存しても保持する。
 - シナリオ登録：`api.scenarios.list({ accountId })` の有効なものから選び `api.scenarios.enroll(scenarioId, friendId)`。履歴を読み済みなら読み直す。
 
 ## 権限
