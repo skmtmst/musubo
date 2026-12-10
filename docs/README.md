@@ -527,7 +527,7 @@
 
 ## 反映履歴
 
-- [予約変更時の卓の重なりと空き卓の案内](release-log/unreleased/0000-kenta-rt-table-conflict.md) — 反映履歴、確認 2026-12-11。
+- [予約変更時の卓の重なりと空き卓の案内](release-log/unreleased/439-kenta-rt-table-conflict.md) — 反映履歴、確認 2026-12-11。
 
 - [予約のアレルギー情報の追加](release-log/unreleased/215-kenta-reservation-allergy-api.md) — 反映履歴。
 - [飲食店の新着予約の確認](release-log/unreleased/214-kenta-new-booking-ack.md) — 反映履歴。
