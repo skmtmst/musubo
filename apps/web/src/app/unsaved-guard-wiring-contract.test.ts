@@ -330,6 +330,8 @@ const COVERED_BY_PARENT: Record<string, string | readonly string[]> = {
   'v8/automations/common-action-new.tsx': 'components/templates/create-page.tsx',
   // 統括テンプレート作成・編集は画面自身の FormLeaveGuard と子エディタの番兵が守る。
   'v8/hq-templates/console.tsx': 'components/shared/form-leave-guard.tsx',
+  // 配る窓は選ぶだけで保存前の入力を持たない。プロジェクトの画面の番兵の中で開く。
+  'v8/hq-banners/distribution.tsx': 'v8/hq-banners/project.tsx',
 }
 
 /*

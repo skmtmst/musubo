@@ -160,7 +160,7 @@ function ProjectInner() {
   const fileRef = useRef<HTMLInputElement>(null)
 
   const distributionImages = useMemo(() => images.filter((image) => selectedImages.includes(image.id)), [images, selectedImages])
-  usePageTitle(project ? (distributionOpen ? `アカウントへ配る：${project.name}（${formatNumber(distributionImages.length)}枚）` : project.name) : null)
+  usePageTitle(project ? project.name : null)
   // ★V8 パンくずは「ホーム › バナー生成 › プロジェクト名」。
   usePageCrumbs([{ label: 'バナー生成', href: '/hq/banners' }])
 
@@ -628,11 +628,11 @@ function ProjectInner() {
   const deliveredCount = images.filter((i) => i.deliveredAccountIds.length > 0).length
   const doneSoFar = running ? running.doneCount + running.failedCount : 0
 
-  if (distributionOpen && canManage) {
-    return <SaveErrorScope errors={saveErrors}><BannerDistributionV8 projectName={project.name} images={distributionImages} accounts={distributionTargets} accountsFailed={accountsFailed}
+  const distributionDialog = distributionOpen && canManage
+    ? <BannerDistributionV8 projectName={project.name} images={distributionImages} accounts={distributionTargets} accountsFailed={accountsFailed}
       folders={distributionFolders} filter={distributionFilter} onFilter={setDistributionFilter}
-      deliverImage={deliverForDistribution} failureMessage={(caught) => bannerFailureMessage(caught, 'アカウントへの配布')} onClose={closeDistribution} /></SaveErrorScope>
-  }
+      deliverImage={deliverForDistribution} failureMessage={(caught) => bannerFailureMessage(caught, 'アカウントへの配布')} onClose={closeDistribution} />
+    : null
 
   /*
    * 頭の操作は承認済み ★BG-B `qIp42` の `e3LG3u`「操作ボタン群」どおり、5つを横並びで出す
@@ -899,6 +899,7 @@ function ProjectInner() {
         }}
         onUpload={(file) => { setPickerOpen(false); void uploadReference(file) }}
       />
+    {distributionDialog}
     </ListPage></SaveErrorScope>
   )
 }
