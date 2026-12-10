@@ -1,4 +1,4 @@
-> 文書：Googleビジネスプロフィール API 審査パッケージ（撮影チェックリスト・公開URL・想定質問）｜区分：今の説明｜最終確認：2026-10-19（日本時間）
+> 文書：Googleビジネスプロフィール API 審査パッケージ（撮影チェックリスト・公開URL・想定質問）｜区分：今の説明｜最終確認：2026-12-10（日本時間）
 
 # Googleビジネスプロフィール API 審査パッケージ（撮影チェックリスト・公開URL・想定質問）
 
@@ -111,6 +111,8 @@ Googleは、動画だけでなく**審査員自身が触れる試用アカウン
 Googleは不足があると、申請書に書いたデベロッパー連絡先へ英語で質問してくる。よく来る質問と、**事実に基づく回答**を用意しておく。回答はすべて実装で裏が取れている内容だけにする。
 
 ### Q1. Why do you need the sensitive scope `business.manage`? Is there a narrower scope?
+
+（2026-12-10：運用中のプロジェクトの「データアクセス」では `business.manage` は「非機密のスコープ」の欄に出ていた。この質問は、審査を求められた場合の備え。）
 
 `business.manage` は Google Business Profile の各API（Account Management / Business Information / My Business v4 / Business Profile Performance）が受け付ける唯一のスコープで、読み取り専用の細かいスコープが用意されていない。店舗一覧・プロフィール・口コミ・投稿・実績の**読み取りだけの機能にも同じスコープが必要**になる。
 根拠：`apps/worker/src/services/google-business.ts` のスコープ定義と、機能対応表の「スコープ」列。
