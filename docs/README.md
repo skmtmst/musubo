@@ -1705,4 +1705,4 @@
 - [予約後のお知らせと履歴の修正](release-log/unreleased/409-kenta-bk-after.md)
 - [見本メニューのお客さま用リンクの修正履歴](release-log/unreleased/418-kenta-sample-richmenu-links.md) — 反映履歴、確認 2026-12-09。
 - [一覧の上の段の操作ボタンの揺れの直しの反映履歴](release-log/unreleased/422-kenta-bulk-run-dialog-fix.md) — 反映履歴、確認 2026-12-10。
-- [未公開のリッチメニューの既定解除と削除の修正履歴](release-log/unreleased/0000-kenta-richmenu-draft-default.md) — 反映履歴、確認 2026-12-10。
+- [未公開のリッチメニューの既定解除と削除の修正履歴](release-log/unreleased/434-kenta-richmenu-draft-default.md) — 反映履歴、確認 2026-12-10。
