@@ -1,3 +1,4 @@
+import * as restaurantDefinition from './restaurant-test-definition.js';
 import { registerRestaurantMenuConfirmationTests } from '../test-utils/restaurant-menu-confirmation.js';
 import { seedRestaurantFixture as seedRestaurantData } from '../test-utils/restaurant-fixture.js';
 import { publishScenarioVersion } from '@line-crm/db';
@@ -1043,6 +1044,44 @@ describe('飲食店向けテストAPI', () => {
     expect(target).toBeDefined();
     const conflict = await requestWithMethod(`/api/restaurant-test/reservations/${target!.id}?account_id=account-1`, 'PATCH', { tableId: 'table-fixed' });
     expect(conflict.status).toBe(409);
+    expect(await conflict.json()).toMatchObject({ code: 'table_conflict', data: { tableId: 'table-fixed' } });
+    const invalid = await requestWithMethod(`/api/restaurant-test/reservations/${target!.id}?account_id=account-1`, 'PATCH', { tableId: 'table-fixed', guestCount: 99 });
+    expect(await invalid.json()).toMatchObject({ code: 'availability_conflict' });
+    // 空き照会の後に重なりを検出する経路を、卓を変えない更新で確認する。
+    const assigned = data.reservations.find(item => item.external_id === 'RB-SEAT-A')!;
+    const overlap = vi.spyOn(restaurantDefinition, 'overlappingReservationExists').mockResolvedValueOnce(true);
+    try {
+      const unchangedSlot = await requestWithMethod(`/api/restaurant-test/reservations/${assigned.id}?account_id=account-1`, 'PATCH', { customerName: '変更後' });
+      expect(unchangedSlot.status).toBe(409);
+      expect(await unchangedSlot.json()).toMatchObject({ code: 'table_conflict', data: { tableId: 'table-fixed' } });
+    } finally { overlap.mockRestore(); }
+  });
+
+  it('空き卓照会は変更中の予約だけを除外し、別店舗の予約を除外しない', async () => {
+    seedRestaurantFixture();
+    const query = '/api/restaurant-test/availability?account_id=account-1&storeId=store-ginza&startsAt=2026-08-25T09:00:00.000Z&endsAt=2026-08-25T11:00:00.000Z&guestCount=2';
+    expect(await (await request(query)).json()).toMatchObject({ data: { tables: [] } });
+    const own = await request(query + '&excludeReservationId=reservation-ginza');
+    expect(own.status).toBe(200);
+    expect(await own.json()).toMatchObject({ data: { tables: [expect.objectContaining({ id: 'table-ginza' })] } });
+    // 保存側も自分の予約を重なりに数えない。
+    const edited = await requestWithMethod('/api/restaurant-test/reservations/reservation-ginza?account_id=account-1', 'PATCH', { startsAt: '2026-08-25T09:00:00.000Z', endsAt: '2026-08-25T10:30:00.000Z' });
+    expect(edited.status).toBe(200);
+    for (const exclude of ['missing', 'reservation-ginza']) {
+      const path = exclude === 'missing' ? query : query.replace('storeId=store-ginza', 'storeId=store-yokohama');
+      expect((await request(path + '&excludeReservationId=' + exclude)).status).toBe(404);
+    }
+  });
+
+  it('空き卓の結合候補は、先頭の卓を選んでも構成する両卓を確保する', async () => {
+    seedRestaurantFixture();
+    for (const id of ['group-a', 'group-b']) testDb.raw.prepare('INSERT INTO rt_tables(id,store_id,code,label,seat_type,min_capacity,max_capacity,join_group) VALUES(?,?,?,?,?,?,?,?)').run(id,'store-ginza',id,id,'table',1,2,'group');
+    const query = '/api/restaurant-test/availability?account_id=account-1&storeId=store-ginza&startsAt=2026-08-25T09:00:00.000Z&endsAt=2026-08-25T11:00:00.000Z&guestCount=3&excludeReservationId=reservation-ginza';
+    const response = await request(query);
+    expect(await response.json()).toMatchObject({ data: { tables: expect.arrayContaining([expect.objectContaining({ id: 'group-a', tableIds: ['group-a','group-b'] })]) } });
+    const edited = await requestWithMethod('/api/restaurant-test/reservations/reservation-ginza?account_id=account-1', 'PATCH', { tableId: 'group-a', guestCount: 3 });
+    expect(edited.status).toBe(200);
+    expect(testDb.raw.prepare('SELECT table_id FROM rt_reservation_table_links WHERE reservation_id=? ORDER BY table_id').all('reservation-ginza')).toEqual([{ table_id: 'group-a' }, { table_id: 'group-b' }]);
   });
 
   it('卓の位置と結合を保存し、省略時は保持・nullで結合を解除する', async () => {
