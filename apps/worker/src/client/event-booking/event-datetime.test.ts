@@ -17,7 +17,7 @@ afterAll(() => {
   else process.env.TZ = originalTimeZone;
 });
 
-// 日本時間 2026-12-12（土）00:30〜01:30 の回。
+// 日本時間 12月12日（土）00:30〜01:30 の回。
 const STARTS_AT = '2026-12-11T15:30:00.000Z';
 const ENDS_AT = '2026-12-11T16:30:00.000Z';
 

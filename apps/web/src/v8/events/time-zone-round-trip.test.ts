@@ -18,11 +18,11 @@ afterAll(() => {
   if (originalTimeZone === undefined) delete process.env.TZ
   else process.env.TZ = originalTimeZone
 })
-// 年を出すかどうかが今日に左右されないよう、時計を 2026-12-11（日本時間）に止める。
+// 年を出すかどうかが今日に左右されないよう、時計を日本時間の12月11日に止める。
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-12-11T03:00:00.000Z')) })
 afterEach(() => { vi.useRealTimers() })
 
-// 日本時間 2026-12-12（土）00:30〜01:30。世界時では前日 15:30〜16:30、タイでは前日 22:30〜23:30。
+// 日本時間 12月12日（土）00:30〜01:30。世界時では前日 15:30〜16:30、タイでは前日 22:30〜23:30。
 const STARTS_AT = '2026-12-11T15:30:00.000Z'
 const ENDS_AT = '2026-12-11T16:30:00.000Z'
 
@@ -56,7 +56,7 @@ describe('編集：保存値を日本時間の入力へ戻し、そのまま保�
     expect(jstHHMMToUtcIso(utcIsoToJstDate(STARTS_AT), utcIsoToJstHHMM(STARTS_AT))).toBe(STARTS_AT)
   })
 
-  test('公開後の日時の入れ直しは 2026-12-12T00:30 に戻し、保存し直しても同じ世界時になる', () => {
+  test('公開後の日時の入れ直しは日本時間の 12/12 00:30 の入力に戻し、保存し直しても同じ世界時になる', () => {
     expect(isoToLocalInput(STARTS_AT)).toBe('2026-12-12T00:30')
     expect(localInputToIso('2026-12-12T00:30')).toBe(STARTS_AT)
     expect(localInputToIso(isoToLocalInput(ENDS_AT))).toBe(ENDS_AT)
