@@ -154,7 +154,14 @@ export function stepsForStyle(steps: ReadonlyArray<StepResult>, style: AccountSt
         /* リッチメニューは、メニュー・予約枠などを決めた後（最後の手順の直前）に選ぶ。下書きが1つでもあれば済み（A02）。 */
         add('richMenu', 'リッチメニューを選ぶ', '/?guide=richMenu', 'リッチメニューの下書きが1つ以上ある', 'リッチメニューを選ぶ')
         const firstMessage = copy.find(step => step.key === 'firstMessage')
-        if (firstMessage?.action) firstMessage.action = { ...firstMessage.action, href: '/?guide=firstMessage' }
+        /* 最後の手順は「予約の流れを試す」。自分の LINE で予約を1件通して確かめる（A05）。 */
+        if (firstMessage) {
+          firstMessage.title = BOOKING_TRIAL_TITLE
+          firstMessage.sub = '自分のLINEで予約を1件入れて確かめる'
+          firstMessage.condition = '友だち追加・予約・完了メッセージ・予約台帳の4つを確かめている'
+          if (firstMessage.state !== 'done' && firstMessage.state !== 'forbidden') firstMessage.next = '自分のスマホで友だち追加し、リッチメニューから予約を1件入れてください。'
+        }
+        if (firstMessage?.action) firstMessage.action = { label: '予約の流れを試す', href: '/?guide=firstMessage' }
       }
       break
     case 'lesson':
@@ -334,6 +341,9 @@ function scenarioStep(input: GettingStartedInput): StepResult {
     blockedReason: null,
   }
 }
+
+/** 飲食店の最後の手順の名前。ダッシュボードの行の操作名（試す）もこれで見分ける。 */
+export const BOOKING_TRIAL_TITLE = '予約の流れを試す'
 
 /** 最初の1通の判定は V8 の実APIが行う。画面単独の判定では未確認のまま。 */
 function firstMessageStep(input: GettingStartedInput): StepResult {

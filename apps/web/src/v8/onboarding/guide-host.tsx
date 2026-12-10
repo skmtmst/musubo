@@ -13,6 +13,7 @@ import { GUIDE_ENGINE_EVENT, readGuideEngineState } from './guide-engine'
 import { GuideOverlay } from './guide-overlay'
 import { GuideSetupComplete } from './guide-last-step'
 import { GuideFirstMessage } from './guide-first-message'
+import { GuideBookingTrial } from './guide-booking-trial'
 import { GuideMenuPicker } from './guide-menu-picker'
 import { GuidePrecheck } from './guide-precheck'
 import { GuidePublishMenu } from './guide-publish-menu'
@@ -329,7 +330,9 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
       {showMenuPicker && summary && style.data ? <GuideMenuPicker key={accountId} accountId={accountId}
         version={style.data.version} step={index + 1} total={summary.total} onLater={advance} onClose={pause} onSaved={() => { setMenuChosenFor(accountId); refreshNow() }}
         onCreate={() => { pause(); router.push('/rich-menus/new') }} onReload={style.reload} /> : null}
-      {showReceive && summary ? <GuideFirstMessage key={JSON.stringify([accountId, staffId])}
+      {showReceive && summary && currentStyle === 'restaurant' ? <GuideBookingTrial key={JSON.stringify([accountId, staffId])}
+        accountId={accountId} step={index + 1} total={summary.total} onDone={first.refresh} onLater={pause} /> : null}
+      {showReceive && summary && currentStyle !== 'restaurant' ? <GuideFirstMessage key={JSON.stringify([accountId, staffId])}
         accountId={accountId} accountName={account?.selectedAccount?.name} style={currentStyle}
         step={index + 1} total={summary.total} onReceived={first.refresh} onLater={pause} /> : null}
       {showComplete ? <GuideSetupComplete key={accountId} exposure={first.progress?.bookingExposure}

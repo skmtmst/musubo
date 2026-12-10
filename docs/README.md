@@ -1720,3 +1720,4 @@
 
 - [広告を使わない店で詳細にも利用対象外の案内を表示する修正の反映履歴](release-log/unreleased/427-kenta-inflow-ads-detail.md)。
 - [一斉配信の削除表示の修正履歴](release-log/unreleased/428-kenta-broadcast-sent-delete.md) — 反映履歴、確認 2026-12-10。
+- [はじめにやることの「予約の流れを試す」の反映履歴](release-log/unreleased/429-claude-guide-booking-trial.md) — 反映履歴、確認 2026-12-10。

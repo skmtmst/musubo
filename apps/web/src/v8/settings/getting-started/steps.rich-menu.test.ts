@@ -24,7 +24,7 @@ describe('飲食の初期設定（承認済み Pen v09）', () => {
     expect(result.map(step => step.key)).toEqual(['accounts', 'precheck', 'attributes', 'hours', 'friendAdd', 'scenario', 'followup', 'richMenu', 'firstMessage'])
     expect(result.map(step => step.title)).toEqual([
       'LINEアカウントをつなぐ', '事前確認', '卓と席を登録する', '営業時間を設定する',
-      'コースとメニューを登録する', '予約枠と在庫を設定する', 'LINE来店フォローを確認する', 'リッチメニューを選ぶ', '最初の1通を受け取る',
+      'コースとメニューを登録する', '予約枠と在庫を設定する', 'LINE来店フォローを確認する', 'リッチメニューを選ぶ', '予約の流れを試す',
     ])
     expect(result.map(step => step.ordinal)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9'])
   })
