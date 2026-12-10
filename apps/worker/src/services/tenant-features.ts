@@ -74,8 +74,9 @@ export async function hasPastRestaurantAccess(c: Context<Env>, accountId: string
 }
 
 /** 過去の予約を確かめ、既存の予約を変更・取消・復活する口だけ。 */
-export function isPastRestaurantReservationRoute(path: string, method: string): boolean {
+export function isPastRestaurantReservationRoute(path: string, method: string, excludeReservationId?: string): boolean {
   const base = '/api/restaurant-test';
+  if (method === 'GET' && path === base + '/availability') return Boolean(excludeReservationId?.trim());
   if (method === 'GET' && [base + '/stores', base + '/snapshot', base + '/reservations/day'].includes(path)) return true;
   if (method === 'GET' && /^\/api\/restaurant-test\/reservations\/[^/]+(?:\/confirmations)?$/.test(path)) return true;
   return method === 'PATCH' && /^\/api\/restaurant-test\/reservations\/[^/]+$/.test(path);
