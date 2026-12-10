@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
+import { INSTAGRAM_CONTAINER_POLL } from '../services/instagram.js';
 
 type MockStaff = {
   id: string;
@@ -78,6 +79,8 @@ let createSeq = 0;
 let instagramCalls: Array<{ url: string; init?: RequestInit }>;
 /** null 以外にすると、コンテナ作成（`/media`）がそのHTTP状態で落ちる。 */
 let instagramFailStatus: number | null;
+/** コンテナの準備の答え（順に返す。最後の値をくり返す）。 */
+let containerStatuses: string[];
 /** R2 の `IMAGES` の代わり。キーごとのバイト列を持つだけ。 */
 let imageStore: Map<string, Uint8Array>;
 let cfImagesEnabled: boolean;
@@ -233,6 +236,8 @@ beforeEach(async () => {
   createSeq = 0;
   instagramCalls = [];
   instagramFailStatus = null;
+  containerStatuses = ['FINISHED'];
+  INSTAGRAM_CONTAINER_POLL.intervalMs = 0;
   imageStore = new Map();
   imageTransforms = [];
   vi.stubGlobal(
@@ -249,6 +254,10 @@ beforeEach(async () => {
           return jsonResponse({ id: 'ig-container-1' });
         }
         if (path.endsWith('/media_publish')) return jsonResponse({ id: 'ig-media-1' });
+        if (url.includes('fields=status_code')) {
+          const status = containerStatuses.length > 1 ? containerStatuses.shift()! : containerStatuses[0];
+          return jsonResponse({ status_code: status });
+        }
         if (url.includes('fields=permalink')) return jsonResponse({ permalink: 'https://www.instagram.com/p/abc123/' });
         return jsonResponse({}, 404);
       }
@@ -614,7 +623,7 @@ describe('Instagram 同時投稿', () => {
     const r = await publishWithInstagram();
     expect(r.status).toBe(200);
     // コンテナ作成 → 公開 → 見に行く先の取得、の順で呼ぶ。
-    expect(graphPaths()).toEqual(['ig-1/media', 'ig-1/media_publish', 'ig-media-1']);
+    expect(graphPaths()).toEqual(['ig-1/media', 'ig-container-1', 'ig-1/media_publish', 'ig-media-1']);
     const container = new URL(instagramCalls[0].url);
     expect(container.searchParams.get('caption')).toBe(standardBody.summary);
     // Metaが取りに来られる公開URLを渡す（JPEGなので元のURLのまま）。
@@ -630,6 +639,26 @@ describe('Instagram 同時投稿', () => {
       permalink: 'https://www.instagram.com/p/abc123/',
       error: null,
     });
+  });
+
+  it('Instagram の投稿の準備が終わるまで待ってから公開する', async () => {
+    await seedInstagramConnection();
+    containerStatuses = ['IN_PROGRESS', 'IN_PROGRESS', 'FINISHED'];
+    const r = await publishWithInstagram();
+    expect(r.status).toBe(200);
+    expect(graphPaths()).toEqual(['ig-1/media', 'ig-container-1', 'ig-container-1', 'ig-container-1', 'ig-1/media_publish', 'ig-media-1']);
+    expect((await instagramOf(r.id)).instagram.status).toBe('published');
+  });
+
+  it('Instagram の投稿の準備が失敗したら公開を頼まず、Google の公開は残す', async () => {
+    await seedInstagramConnection();
+    containerStatuses = ['ERROR'];
+    const r = await publishWithInstagram();
+    expect(r.status).toBe(200);
+    expect(graphPaths()).toEqual(['ig-1/media', 'ig-container-1']);
+    const post = await instagramOf(r.id);
+    expect(post.status).toBe('published');
+    expect(post.instagram.status).toBe('failed');
   });
 
   it('GoogleとInstagramに別の画像を保存し、Instagramには専用画像を送る', async () => {
@@ -676,7 +705,7 @@ describe('Instagram 同時投稿', () => {
     const result = await publishWithInstagram();
     expect(result.status).toBe(200);
     expect(createCalls()).toHaveLength(1);
-    expect(graphPaths()).toEqual(['ig-1/media', 'ig-1/media_publish', 'ig-media-1']);
+    expect(graphPaths()).toEqual(['ig-1/media', 'ig-container-1', 'ig-1/media_publish', 'ig-media-1']);
     expect((await instagramOf(result.id)).instagram.status).toBe('published');
   });
 
@@ -769,7 +798,7 @@ describe('Instagram 同時投稿', () => {
     expect(retry.status).toBe(200);
     const body = (await retry.json()) as { post: { status: string; instagram: Record<string, unknown> } };
     // Googleは触らない。出すのはInstagramだけ。
-    expect(graphPaths()).toEqual(['ig-1/media', 'ig-1/media_publish', 'ig-media-1']);
+    expect(graphPaths()).toEqual(['ig-1/media', 'ig-container-1', 'ig-1/media_publish', 'ig-media-1']);
     expect(body.post.status).toBe('published');
     expect(body.post.instagram).toMatchObject({ status: 'published', permalink: 'https://www.instagram.com/p/abc123/', error: null });
     expect(testDb.raw.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='restaurant.google.post.instagram_retry'").get()).toEqual({ n: 1 });

@@ -508,6 +508,33 @@ export const INSTAGRAM_PUBLISH_SCOPE = 'instagram_business_content_publish';
 export function instagramCanPublish(scopes: string): boolean {
   return scopes.split(',').includes(INSTAGRAM_PUBLISH_SCOPE);
 }
+/** 投稿の下書き（コンテナ）の準備を待つときの間隔と回数。合計でおよそ30秒まで待つ。 */
+export const INSTAGRAM_CONTAINER_POLL = { intervalMs: 2000, attempts: 15 };
+/**
+ * コンテナの status_code が FINISHED になるまで待つ。
+ * ERROR・EXPIRED は公開できないので失敗にし、上限まで待っても終わらなければ時間切れにする。
+ * 1段目（コンテナ作成）だけが済んだ状態なので、ここで失敗しても公開はしていない。
+ */
+async function waitInstagramContainerReady(
+  config: InstagramConfig,
+  containerId: string,
+  pageToken: string,
+): Promise<void> {
+  for (let attempt = 0; attempt < INSTAGRAM_CONTAINER_POLL.attempts; attempt++) {
+    const state = await instagramGraph<{ status_code?: string }>(
+      config,
+      containerId,
+      pageToken,
+      { fields: 'status_code' },
+    );
+    if (state.status_code === 'FINISHED' || state.status_code === 'PUBLISHED') return;
+    if (state.status_code === 'ERROR' || state.status_code === 'EXPIRED')
+      throw new InstagramError('meta_request_failed', 502, `container status=${state.status_code}`);
+    if (attempt < INSTAGRAM_CONTAINER_POLL.attempts - 1)
+      await new Promise((resolve) => setTimeout(resolve, INSTAGRAM_CONTAINER_POLL.intervalMs));
+  }
+  throw new InstagramError('meta_request_failed', 502, 'container status=timeout');
+}
 /**
  * 写真つき投稿を Instagram へ出す（GB-4 の同時投稿）。
  * Meta は画像を自分で取りに来るため imageUrl は公開URLでなければならない。
@@ -527,6 +554,9 @@ export async function instagramPublish(
     'POST',
   );
   if (!container.id) throw new InstagramError('meta_request_failed');
+  // Meta は画像の取り込みが終わるまで公開を受け付けない（9007 / 2207027）。
+  // 準備ができたこと（FINISHED）を確かめてから公開する。
+  await waitInstagramContainerReady(config, container.id, pageToken);
   const published = await instagramGraph<{ id?: string }>(
     config,
     `${instagramId}/media_publish`,
