@@ -508,8 +508,11 @@ export const INSTAGRAM_PUBLISH_SCOPE = 'instagram_business_content_publish';
 export function instagramCanPublish(scopes: string): boolean {
   return scopes.split(',').includes(INSTAGRAM_PUBLISH_SCOPE);
 }
-/** 投稿の下書き（コンテナ）の準備を待つときの間隔と回数。合計でおよそ30秒まで待つ。 */
-export const INSTAGRAM_CONTAINER_POLL = { intervalMs: 2000, attempts: 15 };
+/**
+ * 投稿の下書き（コンテナ）の準備を待つときの間隔と回数。合計でおよそ24秒まで待つ。
+ * 応答を返したあと裏で動ける時間（およそ30秒）のうち、公開の呼び出しの分を残す。
+ */
+export const INSTAGRAM_CONTAINER_POLL = { intervalMs: 2000, attempts: 12 };
 /**
  * コンテナの status_code が FINISHED になるまで待つ。
  * ERROR・EXPIRED は公開できないので失敗にし、上限まで待っても終わらなければ時間切れにする。

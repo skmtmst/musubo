@@ -474,6 +474,26 @@
   gap: var(--tpl-rt-chip-row-gap);
 }
 
+/* 投稿を作る：左に文章と設定、右に画像。白い板が狭いときは縦に並べる。 */
+.editorColumns {
+  --post-editor-side-w: 472px;
+  --post-thumb-size: 150px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, var(--post-editor-side-w));
+  gap: var(--tpl-rt-section-gap);
+  align-items: start;
+}
+.editorMain { display: flex; flex-direction: column; gap: var(--tpl-rt-section-gap); min-width: 0; }
+.editorSide { min-width: 0; }
+@media (max-width: 1100px) { .editorColumns { grid-template-columns: minmax(0, 1fr); } }
+.postImageThumbs { display: flex; flex-wrap: wrap; gap: var(--space-16); }
+.postImageThumb { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-8); min-width: 0; font-size: var(--text-caption); }
+.postImageFrame { display: grid; place-items: center; width: var(--post-thumb-size); height: var(--post-thumb-size); border-radius: var(--radius-icon); overflow: hidden; background: var(--color-canvas); }
+.postImageFrame img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.postImageInstagram { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-12); padding-top: var(--space-12); border-top: 1px solid var(--color-hairline); }
+/* 保存は左、取り消しと確認は右。 */
+.editorFooter { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--tpl-rt-chip-row-gap); padding-top: var(--space-16); border-top: 1px solid var(--color-hairline); }
+
 /* パフォーマンス：期間の切り替え（灰の地に選んだ所だけ白）。 */
 
 /* 数のマス：角なし（絵の「数のマス」）。単位は 13/20。 */

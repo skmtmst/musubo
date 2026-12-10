@@ -833,6 +833,98 @@ describe('Instagram 同時投稿', () => {
     expect(res.status).toBe(403);
   });
 
+  /**
+   * 画面を待たせない形（instagram-crosspost-background.pen）。
+   * Google の結果だけで先に返し、Instagram は「送信中」にして裏で出す。
+   */
+  describe('画面を待たせない形', () => {
+    /** 応答のあとに裏で続ける処理を受け取る実行環境。 */
+    function background() {
+      const tasks: Promise<unknown>[] = [];
+      const ctx = { waitUntil: (task: Promise<unknown>) => { tasks.push(task); }, passThroughOnException: () => {}, props: {} } as unknown as ExecutionContext;
+      return { ctx, done: async () => { for (let i = 0; i < tasks.length; i++) await tasks[i]; } };
+    }
+
+    function post(path: string, body: unknown, ctx: ExecutionContext) {
+      return app().request(
+        `${path}?account_id=account-2`,
+        { method: 'POST', headers: { Authorization: `Bearer ${ADMIN_SESSION_BEARER_PREFIX}owner-session`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
+        env,
+        ctx,
+      );
+    }
+
+    it('公開の応答は Instagram を待たず「送信中」で返し、裏で終わると「済み」になる', async () => {
+      await seedInstagramConnection();
+      seedMedia('media-ig', 'ig.jpg', 'account-2');
+      // 準備が1回目では終わらないようにして、応答が先に返ることを確かめる。
+      containerStatuses = ['IN_PROGRESS', 'FINISHED'];
+      const draft = await createDraft(instagramBody);
+      const bg = background();
+      const res = await post(`/api/restaurant-test/google/posts/${draft.json.post!.id}/publish`, { confirmed: true }, bg.ctx);
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { post: { status: string; instagram: Record<string, unknown> } };
+      expect(body.post.status).toBe('published');
+      expect(body.post.instagram).toMatchObject({ status: 'sending', permalink: null, error: null });
+      expect(graphPaths()).not.toContain('ig-1/media_publish');
+
+      await bg.done();
+      expect(graphPaths()).toEqual(['ig-1/media', 'ig-container-1', 'ig-container-1', 'ig-1/media_publish', 'ig-media-1']);
+      expect((await instagramOf(draft.json.post!.id)).instagram).toMatchObject({ status: 'published', permalink: 'https://www.instagram.com/p/abc123/' });
+    });
+
+    it('裏の公開が失敗したら「失敗」になり、Google の公開は残る', async () => {
+      await seedInstagramConnection();
+      seedMedia('media-ig', 'ig.jpg', 'account-2');
+      containerStatuses = ['ERROR'];
+      const draft = await createDraft(instagramBody);
+      const bg = background();
+      const res = await post(`/api/restaurant-test/google/posts/${draft.json.post!.id}/publish`, { confirmed: true }, bg.ctx);
+      expect(res.status).toBe(200);
+      await bg.done();
+      const after = await instagramOf(draft.json.post!.id);
+      expect(after.status).toBe('published');
+      expect(after.instagram.status).toBe('failed');
+    });
+
+    it('再送も「送信中」で先に返し、裏で終わってから結果を記録する', async () => {
+      await seedInstagramConnection();
+      instagramFailStatus = 400;
+      const r = await publishWithInstagram();
+      instagramFailStatus = null;
+      instagramCalls = [];
+      containerStatuses = ['IN_PROGRESS', 'FINISHED'];
+      const bg = background();
+      const res = await post(`/api/restaurant-test/google/posts/${r.id}/instagram/retry`, {}, bg.ctx);
+      expect(res.status).toBe(200);
+      expect(((await res.json()) as { post: { instagram: Record<string, unknown> } }).post.instagram).toMatchObject({ status: 'sending', error: null });
+      // 送信中の間は、もう一度の再送を受けない（二重投稿を防ぐ）。
+      const twice = await call(`/api/restaurant-test/google/posts/${r.id}/instagram/retry`, { body: {} });
+      expect(twice.status).toBe(409);
+      await bg.done();
+      expect((await instagramOf(r.id)).instagram.status).toBe('published');
+      expect(graphPaths().filter((x) => x === 'ig-1/media_publish')).toHaveLength(1);
+      expect(testDb.raw.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='restaurant.google.post.instagram_retry'").get()).toEqual({ n: 1 });
+    });
+
+    it('送信中のまま2分たった投稿は「失敗」として見せ、再送できる', async () => {
+      await seedInstagramConnection();
+      const r = await publishWithInstagram();
+      const setPending = (updatedAt: Date) =>
+        testDb.raw.prepare("UPDATE rt_google_posts SET instagram_status='pending', instagram_permalink=NULL, updated_at=? WHERE id=?").run(updatedAt.toISOString(), r.id);
+
+      setPending(new Date(NOW.getTime() - 119_000));
+      expect((await instagramOf(r.id)).instagram).toMatchObject({ status: 'sending', error: null });
+
+      setPending(new Date(NOW.getTime() - 120_000));
+      expect((await instagramOf(r.id)).instagram).toMatchObject({ status: 'failed', error: 'instagram_timeout' });
+      instagramCalls = [];
+      const retry = await call(`/api/restaurant-test/google/posts/${r.id}/instagram/retry`, { body: {} });
+      expect(retry.status).toBe(200);
+      expect((await instagramOf(r.id)).instagram.status).toBe('published');
+    });
+  });
+
   it('Instagramへ出さない投稿ではMetaへ一度も通信しない。返り値の形は5つで変わらない', async () => {
     await seedInstagramConnection();
     const draft = await createDraft();

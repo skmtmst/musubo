@@ -196,7 +196,8 @@ export type GooglePostSchedule = { startDate: string; startTime: string; endDate
 export type GooglePostMedia = { mediaId: string; filename: string; sourceUrl: string; originalMediaId?: string | null }
 
 /** Instagram への同時投稿（★V8-B `U1X7T2`・`HEEN9`／2026-10-07 承認）。 */
-export type GooglePostInstagramStatus = 'none' | 'published' | 'failed'
+/** `sending` は、Google の公開を返したあと裏で Instagram へ出している間（instagram-crosspost-background.pen）。 */
+export type GooglePostInstagramStatus = 'none' | 'sending' | 'published' | 'failed'
 export type GooglePostInstagram = {
   /** この投稿を Instagram にも出すか。 */
   enabled: boolean

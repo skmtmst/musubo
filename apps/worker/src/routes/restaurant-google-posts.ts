@@ -106,7 +106,7 @@ interface PostRow {
   google_create_time: string | null;
   google_update_time: string | null;
   content_fingerprint: string | null;
-  // Instagram 同時投稿（611）。instagram_status の 'pending' / 'skipped' はまだ使わないが
+  // Instagram 同時投稿（611）。instagram_status の 'pending' は裏で送信中、'skipped' はまだ使わないが
   // additive-only 規約で CHECK を後から広げられないため列の側には最初から入れてある。
   instagram_enabled: number;
   instagram_caption: string | null;
@@ -184,17 +184,32 @@ function draftFromRow(row: PostRow): PostDraft {
   };
 }
 
+/** 送信中（pending）のまま、裏の処理が終わらなかったとみなすまでの時間。これを過ぎたら失敗として見せ、再送できるようにする。 */
+export const INSTAGRAM_PENDING_STALE_MS = 2 * 60 * 1000;
+
+/** 送信中のまま置き去りになった行か。裏の処理は応答後およそ30秒までしか動けないので、2分たてば終わっていない。 */
+function instagramPendingStale(row: PostRow, now = Date.now()): boolean {
+  if (row.instagram_status !== 'pending') return false;
+  const since = Date.parse(row.updated_at);
+  return !Number.isFinite(since) || now - since >= INSTAGRAM_PENDING_STALE_MS;
+}
+
 /**
- * 画面では同時投稿をなし・済み・失敗の3つで示すため、DB の状態をまとめる。送信前は none とし、未接続の店でも同じ形を返す。設計図 ★V8-B U1X7T2・HEEN9 と照合する。
+ * 画面では同時投稿をなし・送信中・済み・失敗の4つで示すため、DB の状態をまとめる。送信前は none とし、未接続の店でも同じ形を返す。
+ * 送信中（pending）は、Google の公開を返したあと裏で Instagram へ出している間。2分たっても終わらなければ失敗として見せる。
+ * 設計図 ★V8-B U1X7T2・HEEN9、instagram-crosspost-background.pen と照合する。
  */
 function publicInstagram(row: PostRow) {
   const originals = parseMediaStorage(row.media_json).originals;
+  const stale = instagramPendingStale(row);
   const status =
     row.instagram_status === 'published'
       ? 'published'
-      : row.instagram_status === 'failed' || row.instagram_status === 'skipped'
+      : row.instagram_status === 'failed' || row.instagram_status === 'skipped' || stale
         ? 'failed'
-        : 'none';
+        : row.instagram_status === 'pending'
+          ? 'sending'
+          : 'none';
   return {
     enabled: row.instagram_enabled === 1,
     caption: row.instagram_caption,
@@ -202,7 +217,7 @@ function publicInstagram(row: PostRow) {
     originalMediaId: originals.instagramMediaId,
     status,
     permalink: row.instagram_permalink,
-    error: row.instagram_error,
+    error: stale ? 'instagram_timeout' : row.instagram_error,
   };
 }
 
@@ -446,6 +461,8 @@ interface InstagramConnectionRow {
  * 再送は画面から行い、Meta の応答本文やトークンは error 列へ入れない。設計図 ★V8-B U1X7T2・HEEN9 と照合する。
  */
 async function crossPostToInstagram(c: Context<Env>, store: StoreContext, row: PostRow): Promise<void> {
+  // 応答を返したあとに裏で動くことがあるので、リクエストから読む値は最初に控える。
+  const origin = c.env.WORKER_URL || new URL(c.req.url).origin;
   try {
     const cfg = instagramConfig(c.env);
     if (!cfg) throw new InstagramError('instagram_unconfigured', 503);
@@ -474,7 +491,6 @@ async function crossPostToInstagram(c: Context<Env>, store: StoreContext, row: P
     if (!media || media.kind !== 'image' || media.archived_at)
       throw new InstagramError('instagram_image_unavailable', 422);
 
-    const origin = c.env.WORKER_URL || new URL(c.req.url).origin;
     const sourceUrl = media.public_url ?? `${origin}/images/${media.r2_key}`;
     const imageUrl = await instagramImageUrl(c.env, { r2Key: media.r2_key, sourceUrl, origin });
     const pageToken = await decryptInstagramCredential(connection.page_token_encrypted, cfg.encryptionKey);
@@ -858,8 +874,8 @@ restaurantGooglePosts.post('/api/restaurant-test/google/posts/:id/publish', requ
     });
     auditLog(c, 'restaurant.google.post.publish', { id: row.id, kind: 'rt_google_post' }, { lineAccountId: store.lineAccountId });
     // Google の公開はここまでで確定しているので、Instagram はこのあとに出す。
-    // crossPostToInstagram は投げないので、失敗しても下の catch には落ちない＝Google の公開は残る。
-    if (row.instagram_enabled === 1) await crossPostToInstagram(c, store, row);
+    // 画面を待たせないよう「送信中」にして裏で出す。裏の処理は投げないので、失敗しても Google の公開は残る。
+    if (row.instagram_enabled === 1) await startInstagramCrossPost(c, store, row);
     return c.json({ success: true, alreadyPublished: false, post: publicPost((await postFor(c, store.id, row.id))!) });
   } catch (error) {
     const kind = error instanceof GoogleBusinessError ? error.kind : 'unknown';
@@ -880,6 +896,32 @@ restaurantGooglePosts.post('/api/restaurant-test/google/posts/:id/publish', requ
 });
 
 /**
+ * Instagram への同時投稿を「送信中」にして、応答を待たせずに裏で出す。
+ * Meta は画像の準備に数十秒かかることがあるため、画面は Google の結果だけで先に返す。
+ * 裏で動かせない環境（試験など）では、その場で最後まで待つ。
+ */
+async function startInstagramCrossPost(
+  c: Context<Env>,
+  store: StoreContext,
+  row: PostRow,
+  after?: () => Promise<void>,
+): Promise<void> {
+  await setStatus(c, store.id, row.id, { instagramStatus: 'pending', instagramError: null });
+  const task = crossPostToInstagram(c, store, row).then(async () => {
+    try {
+      await after?.();
+    } catch {
+      /* 後片付けの失敗で投稿の結果を変えない */
+    }
+  });
+  try {
+    c.executionCtx.waitUntil(task);
+  } catch {
+    await task;
+  }
+}
+
+/**
  * Instagram へ再送する（★V8-B `sKbNq` の「Instagram 失敗・再試行」から呼ばれる口）。
  * Google はもう公開済みなので触らない。出すのは Instagram だけ。
  */
@@ -897,17 +939,19 @@ restaurantGooglePosts.post(
       return fail(c, 409, 'この投稿は Instagram へ出さない設定です', { code: 'instagram_disabled' });
     if (!row.google_post_name)
       return fail(c, 409, 'まだ Google ビジネスへ公開されていません', { code: 'not_published' });
-    if (row.instagram_status !== 'failed' && row.instagram_status !== 'skipped')
+    // 送信中のまま2分たった行は、裏の処理が終わらなかったものとして再送を受ける。
+    if (row.instagram_status !== 'failed' && row.instagram_status !== 'skipped' && !instagramPendingStale(row))
       return fail(c, 409, 'Instagram へ再送できる状態ではありません', { code: 'not_retryable' });
-    await crossPostToInstagram(c, store, row);
-    const updated = (await postFor(c, store.id, row.id))!;
-    auditLog(
-      c,
-      'restaurant.google.post.instagram_retry',
-      { id: row.id, kind: 'rt_google_post' },
-      { result: updated.instagram_status === 'published' ? 'success' : 'failed', lineAccountId: store.lineAccountId },
-    );
-    return c.json({ success: true, post: publicPost(updated) });
+    await startInstagramCrossPost(c, store, row, async () => {
+      const finished = await postFor(c, store.id, row.id);
+      auditLog(
+        c,
+        'restaurant.google.post.instagram_retry',
+        { id: row.id, kind: 'rt_google_post' },
+        { result: finished?.instagram_status === 'published' ? 'success' : 'failed', lineAccountId: store.lineAccountId },
+      );
+    });
+    return c.json({ success: true, post: publicPost((await postFor(c, store.id, row.id))!) });
   },
 );
 

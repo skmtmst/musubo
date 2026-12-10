@@ -21,7 +21,7 @@ import { ListToolbarEnd, ListToolbarFrame, ListToolbarRow } from '@/components/s
 import PageSizeSelect from '@/components/shared/page-size-select'
 import LastChecked from '@/components/shared/last-checked'
 import { usePostStatusCheck } from './use-post-status-check'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Plus, RefreshCw, Send } from 'lucide-react'
 import type { InstagramConnectionStatus, MediaItem } from '@line-crm/shared'
 import { api, ApiError, type MediaUploadSession } from '@/lib/api'
@@ -63,6 +63,7 @@ import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/
 import { formatNumber } from '@/lib/format'
 import { PostImageCrop, type CropSource, type CropTarget } from './post-image-crop'
 import { PostMediaPickerDialog } from './post-media-picker-dialog'
+import MediaSlot from '@/components/shared/media-slot'
 
 /*
  * ★V8 Googleビジネス 投稿（一覧 ・投稿を作る ）と公開前の確認。
@@ -103,13 +104,14 @@ function postWhen(post: GooglePost): string {
 
 /*
  * Instagram 同時投稿の状態札。
- * 絵のことばは3つだけなので、送る前（出す設定だがまだ結果が無い）は札を出さない。
+ * 絵のことばは4つ（なし・送信中・済み・失敗）。送る前（出す設定だがまだ結果が無い）は札を出さない。
  * `post.instagram` が `null` のとき＝この口が同時投稿に未対応。札も操作も出さない。
  */
 function instagramBadge(post: GooglePost): { label: string; tone: StatusBadgeTone; title?: string } | null {
   const ig = post.instagram
   if (!ig) return null
   if (!ig.enabled) return { label: 'Instagram なし', tone: 'neutral' }
+  if (ig.status === 'sending') return { label: 'Instagram 送信中', tone: 'info' }
   if (ig.status === 'published') return { label: 'Instagram 済み', tone: 'success' }
   if (ig.status === 'failed') return { label: 'Instagram 失敗・もう一度送る', tone: 'danger', title: ig.error ?? undefined }
   return null
@@ -118,9 +120,32 @@ function instagramBadge(post: GooglePost): { label: string; tone: StatusBadgeTon
 /** 確認画面の「Instagram」の行（★V8-B `U1X7T2` の決めごとをことばにしたもの）。 */
 function instagramFact(ig: NonNullable<GooglePost['instagram']>): string {
   if (!ig.enabled) return '出しません'
+  if (ig.status === 'sending') return '送信中'
   if (ig.status === 'published') return '出しました'
   if (ig.status === 'failed') return '出せませんでした（再送できます）'
   return ig.caption ? 'Google と同時に出します（Instagram 用の文章あり）' : 'Google と同時に出します（本文をそのまま使います）'
+}
+
+/** 送信中の Instagram を読み直す間隔と回数。3秒おきに、サーバーが失敗へ切り替える2分を少し越えるまで。 */
+const INSTAGRAM_SENDING_REFRESH = { intervalMs: 3000, attempts: 42 }
+
+/**
+ * Instagram が「送信中」のあいだだけ、画面を静かに読み直す（instagram-crosspost-background.pen）。
+ * 送信中が無くなるか、回数を使い切ったら止める。
+ */
+function useInstagramSendingRefresh(active: boolean, refresh: () => Promise<void>) {
+  const refreshRef = useRef(refresh)
+  refreshRef.current = refresh
+  useEffect(() => {
+    if (!active) return
+    let count = 0
+    const timer = window.setInterval(() => {
+      count += 1
+      if (count > INSTAGRAM_SENDING_REFRESH.attempts) { window.clearInterval(timer); return }
+      void refreshRef.current()
+    }, INSTAGRAM_SENDING_REFRESH.intervalMs)
+    return () => window.clearInterval(timer)
+  }, [active])
 }
 
 export function PostsBoard({ accountId, go, store, googleLocation, connection, onConnectionReloaded }: { accountId: string; go: GoogleNav; store?: { id: string; name?: string | null }; googleLocation?: string | null; connection?: { id?: string; confirmationRevision?: number }; onConnectionReloaded?: (data: GoogleConnectionData) => void }) {
@@ -171,6 +196,18 @@ export function PostsBoard({ accountId, go, store, googleLocation, connection, o
   }, [accountId, filter, kind, page, perPage])
 
   useEffect(() => { void load() }, [load])
+
+  /* Instagram が送信中の投稿があるあいだは、読み込み中の表示を出さずに一覧だけ読み直す。 */
+  const refreshQuietly = useCallback(async () => {
+    const requestId = loadRequestId.current
+    const requestScope = scope.current.generation
+    try {
+      const result = await restaurantGoogleApi.posts(accountId, { filter, kind, page, perPage })
+      if (!alive.current || requestScope !== scope.current.generation || requestId !== loadRequestId.current) return
+      setData(result)
+    } catch { /* 次の読み直しに任せる */ }
+  }, [accountId, filter, kind, page, perPage])
+  useInstagramSendingRefresh(Boolean(data?.posts.some(item => item.instagram?.status === 'sending')), refreshQuietly)
 
   const { sync, syncing, syncError, lastChecked, canSync, lockedReason } = usePostStatusCheck(accountId, load)
 
@@ -406,28 +443,50 @@ function draftInputFrom(form: PostForm, igAvailable: boolean): GooglePostDraftIn
   }
 }
 
-function PostImagePanel({ target, filename, url, editable, busy, lockedReason, onFile, onMediaPick, onAdjust, onUseGoogle }: {
-  target: CropTarget
-  filename: string | null
-  url: string | null
+/**
+ * 投稿の画像の欄。Google と Instagram で1つ。
+ * 画像が無いときは共通の画像の欄（登録メディアから選ぶ・ファイルをドロップ）を出す。入れた画像は Google と Instagram の両方に使い、切り取りはそれぞれ調整できる。
+ */
+function PostImages({ google, instagram, editable, busy, lockedReason, onFile, onMediaPick, onAdjust, onEditCaption, children }: {
+  google: { url: string; filename: string | null } | null
+  instagram: { url: string; filename: string | null } | null
   editable: boolean
   busy: boolean
   lockedReason?: string
   onFile: (file: File) => void
   onMediaPick: () => void
-  onAdjust: () => void
-  onUseGoogle?: () => void
+  onAdjust: (target: CropTarget) => void
+  /** Instagram 用の文章の欄を出す。出せないとき・もう出ているときは渡さない。 */
+  onEditCaption?: () => void
+  /** 「Instagram にも投稿する」の切り替え。つないでいない店では渡さない。 */
+  children?: ReactNode
 }) {
   const fileInput = useRef<HTMLInputElement>(null)
-  const isGoogle = target === 'google'
-  return <div className={styles.platformImagePanel}>
-    <div className={styles.platformImageHead}><strong>{isGoogle ? 'Google ビジネス用の画像' : 'Instagram 用の画像'}</strong><span className={isGoogle ? styles.optionalLabel : styles.requiredLabel}>{isGoogle ? '任意' : '必須'}</span><span className={styles.platformImageRatio}>{isGoogle ? '4:3' : '4:5'} の投稿画像</span></div>
-    <div className={styles.platformImageContent}>
-      {url ? <><div className={`${styles.platformThumb} ${isGoogle ? styles.platformThumbGoogle : styles.platformThumbInstagram}`}><img src={url} alt={`${isGoogle ? 'Google' : 'Instagram'}用の投稿画像`} /></div><div className={styles.platformImageInfo}><strong>{filename}</strong><span>{isGoogle ? 'Google 表示範囲 4:3' : 'Instagram 表示範囲 4:5'}</span><b>切り取り位置を確認済み</b></div></> : <div className={styles.platformImageEmpty}><p>画像を選んで、投稿前に切り取り位置を確認</p>{editable ? <div className={styles.platformImageActions}><Button lockedReason={lockedReason} onClick={() => fileInput.current?.click()} disabled={busy}>画像を選択する</Button><Button lockedReason={lockedReason} onClick={onMediaPick} disabled={busy}>登録メディアから選択する</Button>{onUseGoogle ? <Button lockedReason={lockedReason} variant="text" onClick={onUseGoogle} disabled={busy}>Google画像を使う</Button> : null}</div> : null}</div>}
-    </div>
-    {url && editable ? <div className={styles.platformImageLinks}><Button variant="text" lockedReason={lockedReason} onClick={() => fileInput.current?.click()} disabled={busy}>画像を変更</Button><Button variant="text" lockedReason={lockedReason} onClick={onAdjust} disabled={busy}>切り取りを調整</Button>{onUseGoogle ? <Button variant="text" lockedReason={lockedReason} onClick={onUseGoogle} disabled={busy}>Google画像を使う</Button> : null}</div> : null}
+  const thumbs: Array<{ target: CropTarget; label: string; image: { url: string; filename: string | null } }> = []
+  if (google) thumbs.push({ target: 'google', label: 'Google', image: google })
+  if (instagram) thumbs.push({ target: 'instagram', label: 'Instagram', image: instagram })
+  return <div className={styles.platformImagePanel} data-post-images>
+    <div className={styles.platformImageHead}><strong>画像</strong><span className={styles.optionalLabel}>任意</span></div>
+    {/* 端末の画像を選ぶ入口。スマホではドロップできないので、ボタンからも選べるようにしておく。 */}
     <input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="sr-only" onChange={(event) => { const file = event.target.files?.[0]; if (file) onFile(file); event.target.value = '' }} />
-    {!url ? <p className={styles.platformImageHelp}>{isGoogle ? '画像がなくてもGoogleへの投稿は作成できます。' : 'Google画像を使うことも、別の画像を選ぶこともできます。'}</p> : null}
+    {thumbs.length ? <>
+      <div className={styles.postImageThumbs}>
+        {thumbs.map(({ target, label, image }) => <div key={target} className={styles.postImageThumb}>
+          <strong>{label}</strong>
+          <div className={styles.postImageFrame}><img src={image.url} alt={`${label}用の投稿画像`} title={image.filename ?? undefined} /></div>
+          {editable ? <Button variant="text" lockedReason={lockedReason} onClick={() => onAdjust(target)} disabled={busy} aria-label={`${label}の切り取りを調整`}>切り取りを調整</Button> : null}
+        </div>)}
+      </div>
+      {editable ? <div className={styles.platformImageLinks}><Button variant="text" lockedReason={lockedReason} onClick={() => fileInput.current?.click()} disabled={busy}>画像を変更</Button><Button variant="text" lockedReason={lockedReason} onClick={onMediaPick} disabled={busy}>登録メディアから選択する</Button></div> : null}
+    </> : editable ? <>
+      <MediaSlot kind="image" title="画像を追加" accept="image/png,image/jpeg" maxBytes={10 * 1024 * 1024}
+        disabled={busy} lockedReason={lockedReason} onFile={onFile} onMediaPick={onMediaPick} />
+      <div className={styles.platformImageLinks}><Button variant="text" lockedReason={lockedReason} onClick={() => fileInput.current?.click()} disabled={busy}>画像を選択する</Button></div>
+    </> : <p className={styles.platformImageHelp}>画像はありません。</p>}
+    {children || onEditCaption ? <div className={styles.postImageInstagram}>
+      {children}
+      {onEditCaption ? <Button variant="text" lockedReason={lockedReason} onClick={onEditCaption} disabled={busy}>Instagram の文章を変更する</Button> : null}
+    </div> : null}
   </div>
 }
 
@@ -444,7 +503,9 @@ export function PostEditor({ accountId, kind: kindFromUrl, postId, go, mediaUplo
   const [draftEditable, setEditable] = useState(true)
   const editable = draftEditable && canEdit
   const [picker, setPicker] = useState<CropTarget | null>(null)
-  const [crop, setCrop] = useState<{ target: CropTarget; source: CropSource; preserveOriginal: boolean } | null>(null)
+  /* both：新しく選んだ画像。切り取りを確定したら Google と Instagram の両方に入れる（切り取りの調整だけのときは片方だけ）。 */
+  const [crop, setCrop] = useState<{ target: CropTarget; source: CropSource; preserveOriginal: boolean; both?: boolean } | null>(null)
+  const [igCaptionOpen, setIgCaptionOpen] = useState(false)
   const [cropSources, setCropSources] = useState<Partial<Record<CropTarget, CropSource>>>({})
   const [busy, setBusy] = useState<'save' | 'confirm' | null>(null)
   const [actionError, setActionError] = useState('')
@@ -469,6 +530,7 @@ export function PostEditor({ accountId, kind: kindFromUrl, postId, go, mediaUplo
     if (!postId) {
       setForm(emptyForm(kindFromUrl))
       setInitial(emptyForm(kindFromUrl))
+      setIgCaptionOpen(false)
       setEditable(true)
       setLoading(false)
       return
@@ -494,6 +556,7 @@ export function PostEditor({ accountId, kind: kindFromUrl, postId, go, mediaUplo
         if (!alive) return
         setForm(next)
         setInitial(next)
+        setIgCaptionOpen(Boolean(next.igCaption))
         setEditable(response.post.status === 'draft')
       })
       .catch((err) => { if (alive) setLoadError(errorMessage(err, '投稿を読み込めませんでした。')) })
@@ -507,7 +570,7 @@ export function PostEditor({ accountId, kind: kindFromUrl, postId, go, mediaUplo
   const selectRegisteredMedia = async (item: MediaItem) => {
     if (!editable || !picker) return
     const blob = await api.media.readContent(item.id, accountId)
-    setCrop({ target: picker, source: { file: new File([blob], item.filename, { type: blob.type || item.mimeType || 'image/jpeg' }), name: item.filename, mediaId: item.id }, preserveOriginal: false })
+    setCrop({ target: picker, source: { file: new File([blob], item.filename, { type: blob.type || item.mimeType || 'image/jpeg' }), name: item.filename, mediaId: item.id }, preserveOriginal: false, both: true })
     setPicker(null)
   }
 
@@ -534,7 +597,8 @@ export function PostEditor({ accountId, kind: kindFromUrl, postId, go, mediaUplo
     if (!mediaUpload) { setUpload({ busy: false, progress: 0, error: '画像のアップロードを利用できません。' }); return }
     const problem = mediaUpload.validate(file)
     if (problem) { setUpload({ busy: false, progress: 0, error: problem }); return }
-    setCrop({ target, source: { file, name: file.name }, preserveOriginal: true })
+    setPicker(null)
+    setCrop({ target, source: { file, name: file.name }, preserveOriginal: true, both: true })
   }
 
   const openCropFromMedia = useCallback(async (target: CropTarget, mediaId: string, name: string) => {
@@ -568,13 +632,6 @@ export function PostEditor({ accountId, kind: kindFromUrl, postId, go, mediaUplo
     if (mediaId) void openCropFromMedia(target, mediaId, name ?? '画像.jpg')
   }
 
-  const useGoogleImage = () => {
-    if (!editable) return
-    const source = cropSources.google
-    if (source) { setCrop({ target: 'instagram', source, preserveOriginal: false }); return }
-    if (form.mediaId) void openCropFromMedia('instagram', form.mediaOriginalId ?? form.mediaId, form.mediaFilename ?? 'Google画像.jpg')
-  }
-
   const confirmCrop = async (file: File) => {
     if (!editable) return
     if (!crop) return
@@ -587,11 +644,17 @@ export function PostEditor({ accountId, kind: kindFromUrl, postId, go, mediaUplo
         setCrop((current) => current ? { ...current, source: { ...current.source, mediaId: original.id }, preserveOriginal: false } : current)
       }
       const item = await uploadMedia(file)
-      const patch = crop.target === 'google'
-        ? { mediaId: item.id, mediaFilename: crop.source.name, mediaSourceUrl: item.url, mediaOriginalId: originalMediaId }
-        : { igMediaId: item.id, igMediaFilename: crop.source.name, igMediaSourceUrl: item.url, igOriginalId: originalMediaId }
-      set(patch)
-      setCropSources((current) => ({ ...current, [crop.target]: { ...crop.source, mediaId: originalMediaId ?? undefined } }))
+      const googlePatch = { mediaId: item.id, mediaFilename: crop.source.name, mediaSourceUrl: item.url, mediaOriginalId: originalMediaId }
+      const instagramPatch = { igMediaId: item.id, igMediaFilename: crop.source.name, igMediaSourceUrl: item.url, igOriginalId: originalMediaId }
+      const cropSource = { ...crop.source, mediaId: originalMediaId ?? undefined }
+      if (crop.both) {
+        /* 新しく選んだ画像は、1回の切り取りで Google と Instagram の両方に入れる。 */
+        set({ ...googlePatch, ...instagramPatch })
+        setCropSources({ google: cropSource, instagram: cropSource })
+      } else {
+        set(crop.target === 'google' ? googlePatch : instagramPatch)
+        setCropSources((current) => ({ ...current, [crop.target]: cropSource }))
+      }
       setCrop(null)
       setPicker(null)
       setUpload({ busy: false, progress: 100, error: '' })
@@ -677,120 +740,125 @@ export function PostEditor({ accountId, kind: kindFromUrl, postId, go, mediaUplo
     setForm((current) => ({ ...current, ...patch }))
     setFieldErrors((current) => Object.fromEntries(Object.entries(current).filter(([key]) => !(key in patch))))
   }
+  /* Instagram にも出すようにしたとき、まだ Instagram の画像が無ければ Google の画像をそのまま使う（画像は1回選べば両方に入る）。 */
+  const toggleInstagram = (next: boolean) => set(next && !form.igMediaId && form.mediaId
+    ? { igEnabled: true, igMediaId: form.mediaId, igMediaFilename: form.mediaFilename, igMediaSourceUrl: form.mediaSourceUrl, igOriginalId: form.mediaOriginalId }
+    : { igEnabled: next })
 
   return (
     <SaveErrorScope errors={saveErrors}><>
       {!draftEditable ? <Notice tone="warn">この投稿はもう編集できません（送信済み、または送信手続き中です）。</Notice> : null}
       <Card appearance="outlined" layout="vertical" padding="default" gap="normal">
         <SectionHeader size="small" title={<>{postId ? '投稿を直す' : '投稿を作る'}</>} />
-        <Field density="compact" label="種類">
-          <SaveErrorField names={["kind","form.kind"]}><Select
-            aria-label="投稿の種類"
-            size="full"
-            value={form.kind}
-            disabled={Boolean(postId) || !editable}
-            onChange={(value) => go({ tab: 'posts', view: 'new', kind: value })}
-            options={(['standard', 'event', 'offer'] as GooglePostKind[]).map((k) => ({ value: k, label: KIND_LABELS[k] }))}
-          /></SaveErrorField>
-        </Field>
-        {withPeriod ? (
-          <div className={styles.fieldGroup}>
-            <Field density="input" label="タイトル（特典・イベントのとき）" htmlFor="gb-post-title" error={fieldErrors.title} requirement={FIELD_REQUIREMENTS.form_title}>
-              <SaveErrorField names={["title","form.title"]}><TextField id="gb-post-title" value={form.title} onChange={(e) => set({ title: e.target.value })} disabled={!editable} maxLength={100} /></SaveErrorField>
+        <div className={styles.editorColumns} data-post-editor-columns>
+          <div className={styles.editorMain}>
+            <Field density="compact" label="本文" htmlFor="gb-post-summary" error={fieldErrors.summary} requirement={FIELD_REQUIREMENTS.form_summary}>
+              <SaveErrorField names={["summary","form.summary"]}><TextArea density="compact" height="post" id="gb-post-summary" value={form.summary} onChange={(e) => set({ summary: e.target.value })} disabled={!editable} maxLength={1500} aria-describedby="gb-post-summary-count" /></SaveErrorField>
+              <span id="gb-post-summary-count" className="sr-only">{`${form.summary.length} / 1,500 文字`}</span>
             </Field>
             <div className={styles.fieldPair}>
-              <Field density="input" label="期間 はじめ" htmlFor="gb-post-start" error={fieldErrors.start} grow requirement={FIELD_REQUIREMENTS.form_start}>
-                <SaveErrorField names={["start","form.start"]}><DateTimeField size="compact" id="gb-post-start" invalid={Boolean(fieldErrors.start)} value={form.start} onChange={(next) => set({ start: next })} disabled={!editable} /></SaveErrorField>
+              <Field density="compact" label="種類" grow>
+                <SaveErrorField names={["kind","form.kind"]}><Select
+                  aria-label="投稿の種類"
+                  size="full"
+                  value={form.kind}
+                  disabled={Boolean(postId) || !editable}
+                  onChange={(value) => go({ tab: 'posts', view: 'new', kind: value })}
+                  options={(['standard', 'event', 'offer'] as GooglePostKind[]).map((k) => ({ value: k, label: KIND_LABELS[k] }))}
+                /></SaveErrorField>
               </Field>
-              <Field density="input" label="期間 おわり" htmlFor="gb-post-end" error={fieldErrors.end} grow requirement={FIELD_REQUIREMENTS.form_end}>
-                <SaveErrorField names={["end","form.end"]}><DateTimeField size="compact" id="gb-post-end" invalid={Boolean(fieldErrors.end)} value={form.end} onChange={(next) => set({ end: next })} disabled={!editable} /></SaveErrorField>
+              <Field density="compact" label="ボタン" optional grow>
+                <SaveErrorField names={["ctaType","form.ctaType","cta_type","type","form.cta_type"]}><Select
+                  aria-label="ボタンの種類"
+                  size="full"
+                  value={form.kind === 'offer' ? '' : form.ctaType}
+                  onChange={(v) => set({ ctaType: v as GooglePostCtaType | '' })}
+                  options={[{ value: '', label: form.kind === 'offer' ? 'なし（特典は Google の決まりで付けられません）' : emptyValue('none') }, ...(Object.keys(CTA_LABELS) as GooglePostCtaType[]).map((k) => ({ value: k, label: CTA_LABELS[k] }))]}
+                  disabled={!editable || form.kind === 'offer'}
+                /></SaveErrorField>
               </Field>
             </div>
-          </div>
-        ) : null}
-        <Field density="compact" label="本文" htmlFor="gb-post-summary" error={fieldErrors.summary} requirement={FIELD_REQUIREMENTS.form_summary}>
-          <SaveErrorField names={["summary","form.summary"]}><TextArea density="compact" height="post" id="gb-post-summary" value={form.summary} onChange={(e) => set({ summary: e.target.value })} disabled={!editable} maxLength={1500} aria-describedby="gb-post-summary-count" /></SaveErrorField>
-          <span id="gb-post-summary-count" className="sr-only">{`${form.summary.length} / 1,500 文字`}</span>
-        </Field>
-        <SaveErrorField names={["mediaSourceUrl","form.mediaSourceUrl","media_source_url","form.media_source_url"]}><PostImagePanel target="google" filename={form.mediaFilename} url={form.mediaSourceUrl} editable={draftEditable} lockedReason={lockedReason} busy={!canEdit || busy !== null || upload.busy} onFile={(file) => chooseFile('google', file)} onMediaPick={() => { if (editable) setPicker('google') }} onAdjust={() => adjustCrop('google')} /></SaveErrorField>
-        <div className={styles.postDetails} data-post-details>
-          <SectionHeader size="small" title="投稿の詳細" />
-          <div className={styles.fieldPair}>
-            <Field density="compact" label="ボタン" optional grow>
-              <SaveErrorField names={["ctaType","form.ctaType","cta_type","type","form.cta_type"]}><Select
-                aria-label="ボタンの種類"
-                size="full"
-                value={form.kind === 'offer' ? '' : form.ctaType}
-                onChange={(v) => set({ ctaType: v as GooglePostCtaType | '' })}
-                options={[{ value: '', label: form.kind === 'offer' ? 'なし（特典は Google の決まりで付けられません）' : emptyValue('none') }, ...(Object.keys(CTA_LABELS) as GooglePostCtaType[]).map((k) => ({ value: k, label: CTA_LABELS[k] }))]}
-                disabled={!editable || form.kind === 'offer'}
-              /></SaveErrorField>
-            </Field>
-            <Field density="input" label="リンク先" htmlFor="gb-post-cta-url" grow>
+            {withPeriod ? (
+              <div className={styles.fieldGroup}>
+                <Field density="input" label="タイトル（特典・イベントのとき）" htmlFor="gb-post-title" error={fieldErrors.title} requirement={FIELD_REQUIREMENTS.form_title}>
+                  <SaveErrorField names={["title","form.title"]}><TextField id="gb-post-title" value={form.title} onChange={(e) => set({ title: e.target.value })} disabled={!editable} maxLength={100} /></SaveErrorField>
+                </Field>
+                <div className={styles.fieldPair}>
+                  <Field density="input" label="期間 はじめ" htmlFor="gb-post-start" error={fieldErrors.start} grow requirement={FIELD_REQUIREMENTS.form_start}>
+                    <SaveErrorField names={["start","form.start"]}><DateTimeField size="compact" id="gb-post-start" invalid={Boolean(fieldErrors.start)} value={form.start} onChange={(next) => set({ start: next })} disabled={!editable} /></SaveErrorField>
+                  </Field>
+                  <Field density="input" label="期間 おわり" htmlFor="gb-post-end" error={fieldErrors.end} grow requirement={FIELD_REQUIREMENTS.form_end}>
+                    <SaveErrorField names={["end","form.end"]}><DateTimeField size="compact" id="gb-post-end" invalid={Boolean(fieldErrors.end)} value={form.end} onChange={(next) => set({ end: next })} disabled={!editable} /></SaveErrorField>
+                  </Field>
+                </div>
+              </div>
+            ) : null}
+            <Field density="input" label="リンク先" htmlFor="gb-post-cta-url">
               <SaveErrorField names={["ctaUrl","form.ctaUrl","cta_url","form.cta_url"]}><TextField id="gb-post-cta-url" type="url" placeholder="https://" value={form.ctaUrl} onChange={(e) => set({ ctaUrl: e.target.value })} disabled={!editable || form.kind === 'offer' || !form.ctaType || form.ctaType === 'call'} maxLength={500} /></SaveErrorField>
             </Field>
-          </div>
-          <Field density="compact" label="公開方法">
-            <Select
-              aria-label="公開方法"
-              size="full"
-              value="now"
-              onChange={() => {}}
-              options={[{ value: 'now', label: '今すぐ' }, { value: 'scheduled', label: '日時を指定（Google側の対応を確かめてから使えます）', disabled: true }]}
-              disabled={!editable}
-            />
-          </Field>
-        </div>
-        {form.kind === 'offer' ? (
-          <div className={styles.fieldGroup}>
-            <div className={styles.fieldPair}>
-              <Field density="input" label="クーポンコード" optional htmlFor="gb-post-coupon" grow>
-                <SaveErrorField names={["couponCode","form.couponCode","coupon_code","form.coupon_code"]}><TextField id="gb-post-coupon" value={form.couponCode} onChange={(e) => set({ couponCode: e.target.value })} disabled={!editable} maxLength={40} /></SaveErrorField>
-              </Field>
-              <Field density="input" label="特典の利用リンク" optional htmlFor="gb-post-redeem" grow>
-                <SaveErrorField names={["redeemOnlineUrl","form.redeemOnlineUrl","redeem_online_url","form.redeem_online_url"]}><TextField id="gb-post-redeem" type="url" placeholder="https://" value={form.redeemOnlineUrl} onChange={(e) => set({ redeemOnlineUrl: e.target.value })} disabled={!editable} maxLength={200} /></SaveErrorField>
-              </Field>
-            </div>
-            <Field density="input" label="利用条件" optional htmlFor="gb-post-terms">
-              <SaveErrorField names={["termsConditions","form.termsConditions","terms_conditions","form.terms_conditions"]}><TextField id="gb-post-terms" value={form.termsConditions} onChange={(e) => set({ termsConditions: e.target.value })} disabled={!editable} maxLength={300} /></SaveErrorField>
+            <Field density="compact" label="公開方法">
+              <Select
+                aria-label="公開方法"
+                size="full"
+                value="now"
+                onChange={() => {}}
+                options={[{ value: 'now', label: '今すぐ' }, { value: 'scheduled', label: '日時を指定（Google側の対応を確かめてから使えます）', disabled: true }]}
+                disabled={!editable}
+              />
             </Field>
-          </div>
-        ) : null}
-        {igAvailable ? (
-          <div className={styles.igBand} data-design-node="hsiwQ">
-            <div className={styles.igToggleRow}>
-              {draftEditable ? <>
-              <SaveErrorField names={["igEnabled","form.igEnabled","ig_enabled","enabled","form.ig_enabled"]}>
-                <Toggle checked={form.igEnabled} label="Instagram にも投稿する" lockedReason={lockedReason} disabled={!editable} onChange={(next) => { if (editable) set({ igEnabled: next }) }} />
-              </SaveErrorField>
-              <span className={styles.igToggleLabel}>Instagram にも投稿する</span>
-              </> : <span className={styles.igToggleLabel}>{`Instagram にも投稿する：${form.igEnabled ? 'はい' : 'いいえ'}`}</span>}
-            </div>
-            {form.igEnabled ? (
-              <>
-                <Field label="Instagram 用の文章（書き換えたいときだけ）" optional htmlFor="gb-post-ig-caption">
-                  <SaveErrorField names={["igCaption","form.igCaption","ig_caption","caption","form.ig_caption"]}><TextArea density="compact" height="post" id="gb-post-ig-caption" value={form.igCaption} onChange={(e) => set({ igCaption: e.target.value })} disabled={!editable} maxLength={2200} placeholder="空のままなら、上の本文をそのまま使います" aria-describedby="gb-post-ig-caption-count" /></SaveErrorField>
-                  <span id="gb-post-ig-caption-count" className="sr-only">{`${form.igCaption.length} / 2,200 文字`}</span>
+            {form.kind === 'offer' ? (
+              <div className={styles.fieldGroup}>
+                <div className={styles.fieldPair}>
+                  <Field density="input" label="クーポンコード" optional htmlFor="gb-post-coupon" grow>
+                    <SaveErrorField names={["couponCode","form.couponCode","coupon_code","form.coupon_code"]}><TextField id="gb-post-coupon" value={form.couponCode} onChange={(e) => set({ couponCode: e.target.value })} disabled={!editable} maxLength={40} /></SaveErrorField>
+                  </Field>
+                  <Field density="input" label="特典の利用リンク" optional htmlFor="gb-post-redeem" grow>
+                    <SaveErrorField names={["redeemOnlineUrl","form.redeemOnlineUrl","redeem_online_url","form.redeem_online_url"]}><TextField id="gb-post-redeem" type="url" placeholder="https://" value={form.redeemOnlineUrl} onChange={(e) => set({ redeemOnlineUrl: e.target.value })} disabled={!editable} maxLength={200} /></SaveErrorField>
+                  </Field>
+                </div>
+                <Field density="input" label="利用条件" optional htmlFor="gb-post-terms">
+                  <SaveErrorField names={["termsConditions","form.termsConditions","terms_conditions","form.terms_conditions"]}><TextField id="gb-post-terms" value={form.termsConditions} onChange={(e) => set({ termsConditions: e.target.value })} disabled={!editable} maxLength={300} /></SaveErrorField>
                 </Field>
-              </>
+              </div>
+            ) : null}
+            {igAvailable && form.igEnabled && igCaptionOpen ? (
+              <Field label="Instagram 用の文章（書き換えたいときだけ）" optional htmlFor="gb-post-ig-caption">
+                <SaveErrorField names={["igCaption","form.igCaption","ig_caption","caption","form.ig_caption"]}><TextArea density="compact" height="post" id="gb-post-ig-caption" value={form.igCaption} onChange={(e) => set({ igCaption: e.target.value })} disabled={!editable} maxLength={2200} placeholder="空のままなら、上の本文をそのまま使います" aria-describedby="gb-post-ig-caption-count" /></SaveErrorField>
+                <span id="gb-post-ig-caption-count" className="sr-only">{`${form.igCaption.length} / 2,200 文字`}</span>
+              </Field>
             ) : null}
           </div>
-        ) : null}
-        {igAvailable && form.igEnabled ? <>
-          <PostImagePanel target="instagram" filename={form.igMediaFilename} url={form.igMediaSourceUrl} editable={draftEditable} lockedReason={lockedReason} busy={!canEdit || busy !== null || upload.busy} onFile={(file) => chooseFile('instagram', file)} onMediaPick={() => { if (editable) setPicker('instagram') }} onAdjust={() => adjustCrop('instagram')} onUseGoogle={form.mediaId ? useGoogleImage : undefined} />
-        </> : null}
+          <div className={styles.editorSide}>
+            <SaveErrorField names={["mediaSourceUrl","form.mediaSourceUrl","media_source_url","form.media_source_url"]}><PostImages
+              google={form.mediaSourceUrl ? { url: form.mediaSourceUrl, filename: form.mediaFilename } : null}
+              instagram={igAvailable && form.igEnabled && form.igMediaSourceUrl ? { url: form.igMediaSourceUrl, filename: form.igMediaFilename } : null}
+              editable={draftEditable} lockedReason={lockedReason} busy={!canEdit || busy !== null || upload.busy}
+              onFile={(file) => chooseFile('google', file)} onMediaPick={() => { if (editable) setPicker('google') }} onAdjust={adjustCrop}
+              onEditCaption={igAvailable && form.igEnabled && !igCaptionOpen ? () => setIgCaptionOpen(true) : undefined}
+            >
+              {igAvailable ? (
+                <div className={styles.igToggleRow}>
+                  {draftEditable ? <>
+                  <SaveErrorField names={["igEnabled","form.igEnabled","ig_enabled","enabled","form.ig_enabled"]}>
+                    <Toggle checked={form.igEnabled} label="Instagram にも投稿する" lockedReason={lockedReason} disabled={!editable} onChange={(next) => { if (editable) toggleInstagram(next) }} />
+                  </SaveErrorField>
+                  <span className={styles.igToggleLabel}>Instagram にも投稿する</span>
+                  </> : <span className={styles.igToggleLabel}>{`Instagram にも投稿する：${form.igEnabled ? 'はい' : 'いいえ'}`}</span>}
+                </div>
+              ) : null}
+            </PostImages></SaveErrorField>
+          </div>
+        </div>
         {upload.error ? <Notice tone="danger">{upload.error}</Notice> : null}
         {actionError ? <Notice tone="danger">{actionError}</Notice> : null}
         {draftEditable ? (
-          <>
-            <Notice tone="info" density="compact" icon={null} action={<Button onClick={() => void saveDraft()} lockedReason={lockedReason} disabled={!canEdit || busy !== null || upload.busy} busy={busy === 'save'}>下書きを保存する</Button>}>
-              「公開内容を確認する」で、両方の画像を見比べてから公開します。
-            </Notice>
+          <div className={styles.editorFooter}>
+            <Button onClick={() => void saveDraft()} lockedReason={lockedReason} disabled={!canEdit || busy !== null || upload.busy} busy={busy === 'save'}>下書きを保存する</Button>
             <div className={styles.formActions}>
               <Button onClick={() => go({ tab: 'posts' })} disabled={busy !== null || upload.busy}>キャンセル</Button>
               <Button variant="primary" onClick={() => void openConfirm()} lockedReason={lockedReason} disabled={!canEdit || busy !== null || upload.busy} busy={busy === 'confirm'} busyLabel="確認中…"><Send aria-hidden className={styles.icon16} />公開内容を確認する</Button>
             </div>
-          </>
+          </div>
         ) : (
           <div className={styles.formActions}></div>
         )}
@@ -869,6 +937,17 @@ export function PostConfirm({ accountId, id, go }: { accountId: string; id: stri
   }, [accountId, id, saveErrors, viewScope])
 
   useEffect(() => { void load() }, [load])
+
+  /* Instagram が送信中のあいだは、読み込み中の表示を出さずに投稿だけ読み直す。 */
+  const refreshQuietly = useCallback(async () => {
+    const requestId = loadRequestId.current
+    try {
+      const response = await restaurantGoogleApi.post(accountId, id)
+      if (!alive.current || scopeRef.current !== viewScope || requestId !== loadRequestId.current) return
+      setPost(response.post)
+    } catch { /* 次の読み直しに任せる */ }
+  }, [accountId, id, viewScope])
+  useInstagramSendingRefresh(post?.instagram?.status === 'sending', refreshQuietly)
 
   const publish = async () => {
     if (scopeRef.current !== viewScope || loadedScope.current !== viewScope || !canSend || !writeEnabled || !checked || busy || !post || post.id !== id || ['published', 'accepted', 'rejected', 'cancelled'].includes(post.status)) return

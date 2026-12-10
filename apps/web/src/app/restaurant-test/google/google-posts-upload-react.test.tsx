@@ -18,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const fixture = vi.hoisted(() => ({
   prepared: [] as Array<Record<string, unknown>>,
   completeFails: false,
+  igState: 'unconfigured' as 'unconfigured' | 'connected',
   detailItem: { id: 'media-new', filename: 'photo.png', url: 'https://cdn.example.test/media-new.png' } as Record<string, unknown>,
 }))
 
@@ -57,7 +58,7 @@ vi.mock('@/lib/api', () => ({
     },
     /* この試験は画像の添付だけを見る。Instagram は未設定にして同時投稿の区画を出さない。 */
     instagram: {
-      connection: () => Promise.resolve({ success: true, data: { state: 'unconfigured', connection: null } }),
+      connection: () => Promise.resolve({ success: true, data: { state: fixture.igState, connection: null, replyEnabled: false } }),
     },
   },
 }))
@@ -124,6 +125,7 @@ async function confirmCrop() {
 beforeEach(() => {
   fixture.prepared = []
   fixture.completeFails = false
+  fixture.igState = 'unconfigured'
   fixture.detailItem = { id: 'media-new', filename: 'photo.png', url: 'https://cdn.example.test/media-new.png' }
   container = document.createElement('div')
   document.body.appendChild(container)
@@ -156,7 +158,24 @@ describe('投稿画像の端末アップロード', () => {
     expect(fixture.prepared).toHaveLength(2)
     expect(fixture.prepared[0]).toMatchObject({ filename: 'photo.png', mimeType: 'image/png' })
     expect(fixture.prepared[1]).toMatchObject({ filename: 'photo.jpg', mimeType: 'image/jpeg' })
-    expect(container.textContent).toContain('切り取り位置を確認済み')
+    /* 選んだ画像が、投稿の画像として欄に出る。 */
+    expect(container.querySelector('img[alt="Google用の投稿画像"]')?.getAttribute('src')).toBe('https://cdn.example.test/media-new.png')
+    expect(container.textContent).toContain('切り取りを調整')
+  })
+
+  it('Instagram にも投稿する店では、1回選んだ画像が Google と Instagram の両方に入る', async () => {
+    fixture.igState = 'connected'
+    await render()
+    await pickFile()
+    await confirmCrop()
+
+    const google = container.querySelector('img[alt="Google用の投稿画像"]')
+    const instagram = container.querySelector('img[alt="Instagram用の投稿画像"]')
+    expect(google?.getAttribute('src')).toBe('https://cdn.example.test/media-new.png')
+    expect(instagram?.getAttribute('src')).toBe('https://cdn.example.test/media-new.png')
+    /* 元の画像と切り取った画像を1回ずつ登録するだけ（Instagram 用にもう一度登録しない）。 */
+    expect(fixture.prepared).toHaveLength(2)
+    expect([...container.querySelectorAll('button')].filter(button => button.textContent === '切り取りを調整')).toHaveLength(2)
   })
 
   it('登録に失敗したらエラー文を出し、画像は選ばれたままにしない', async () => {
@@ -166,7 +185,7 @@ describe('投稿画像の端末アップロード', () => {
     await confirmCrop()
 
     expect(container.textContent).toContain('画像を保存できませんでした')
-    expect(container.textContent).not.toContain('切り取り位置を確認済み')
+    expect(container.querySelector('img[alt="Google用の投稿画像"]')).toBeNull()
   })
 })
 

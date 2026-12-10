@@ -4,7 +4,8 @@ import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 /*
  * Instagram 同時投稿の表示仕様。
  * 守るのは BEHAVIOR.md に書いた決めごと：
- *  - 札のことばは3つだけ。送る前（出す設定だがまだ結果が無い）と `instagram === null` は札を出さない。
+ *  - 札のことばは4つ（なし・送信中・済み・失敗）。送る前（出す設定だがまだ結果が無い）と `instagram === null` は札を出さない。
+ *  - 送信中のあいだは3秒おきに静かに読み直し、終わったら止める（instagram-crosspost-background.pen）。
  *  - 「Instagram へ再送」は失敗したときだけ。
  *  - 投稿を作る画面の区画は、Instagram をつないでいるときだけ出す（「出す＝使える」）。
  */
@@ -158,8 +159,8 @@ describe('投稿一覧の Instagram の札（★V8-B `HEEN9`）', () => {
   })
 })
 
-describe('投稿を作る画面の Instagram の区画（★V8-B `U1X7T2`）', () => {
-  it.each(['Google', 'Instagram'] as const)('%s の登録メディアを閲覧経路で読み、切り取り確認へ進む', async (target) => {
+describe('投稿を作る画面の Instagram の区画と画像の欄（★V8-B `U1X7T2`、post-editor-ux.pen）', () => {
+  it('登録メディアを閲覧経路で読み、切り取り確認へ進む。画像を選ぶ場所は1つだけ', async () => {
     fixture.igConnection.mockReturnValue(connection('connected'))
     fixture.mediaList.mockResolvedValue({ success: true, data: { items: [registeredImage], total: 1, limit: 20, offset: 0 } })
     fixture.mediaReadContent.mockResolvedValue(new Blob(['image'], { type: 'image/jpeg' }))
@@ -174,38 +175,53 @@ describe('投稿を作る画面の Instagram の区画（★V8-B `U1X7T2`）', (
     render(<PostEditor accountId="acc-1" kind="standard" postId={null} go={go} />)
     await screen.findByRole('switch', { name: 'Instagram にも投稿する' })
     const picks = screen.getAllByRole('button', { name: '登録メディアから選択する' })
-    fireEvent.click(picks[target === 'Google' ? 0 : 1])
-    await screen.findByRole('dialog', { name: `${target}用画像を登録メディアから選ぶ` })
+    expect(picks).toHaveLength(1)
+    fireEvent.click(picks[0])
+    await screen.findByRole('dialog', { name: 'Google用画像を登録メディアから選ぶ' })
     fireEvent.click(await screen.findByRole('radio', { name: /料理写真.jpg/ }))
     fireEvent.click(screen.getByRole('button', { name: '切り取り位置を確認' }))
     await waitFor(() => expect(fixture.mediaReadContent).toHaveBeenCalledWith('media-1', 'acc-1'))
     expect(fixture.mediaDownload).not.toHaveBeenCalled()
-    expect(await screen.findByRole('dialog', { name: `${target}用画像の切り取り位置を確認` })).toBeTruthy()
+    expect(await screen.findByRole('dialog', { name: 'Google用画像の切り取り位置を確認' })).toBeTruthy()
   })
 
-  it('Google画像は投稿の詳細より前、Instagram画像はInstagram本文より後に置く', async () => {
+  it('左に文章と設定、右に画像の欄が1つ。「Instagram にも投稿する」は画像の欄の中に置く', async () => {
     fixture.igConnection.mockReturnValue(connection('connected'))
     render(<PostEditor accountId="acc-1" kind="standard" postId={null} go={go} />)
-    const instagramImage = await screen.findByText('Instagram 用の画像')
-    const googleImage = screen.getByText('Google ビジネス用の画像')
-    const details = screen.getByText('投稿の詳細')
-    const caption = screen.getByLabelText('Instagram 用の文章（書き換えたいときだけ）')
-    expect(googleImage.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(caption.compareDocumentPosition(instagramImage) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const toggle = await screen.findByRole('switch', { name: 'Instagram にも投稿する' })
+    const images = document.querySelector('[data-post-images]') as HTMLElement
+    expect(document.querySelectorAll('[data-post-images]')).toHaveLength(1)
+    expect(images.contains(toggle)).toBe(true)
+    expect(images.textContent).toContain('ファイルをドロップしても')
+    expect(screen.queryByText('Instagram 用の画像')).toBeNull()
+    expect(screen.queryByText('Google ビジネス用の画像')).toBeNull()
+    /* 本文・種類・ボタン・リンク先・公開方法は画像の欄より前（左の列）。 */
+    const columns = document.querySelector('[data-post-editor-columns]') as HTMLElement
+    const summary = screen.getByLabelText(/本文/)
+    expect(columns.contains(summary)).toBe(true)
+    expect(summary.compareDocumentPosition(images) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getByLabelText('公開方法').compareDocumentPosition(images) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    /* 保存と確認のボタンは下の帯にまとめる。 */
+    expect(screen.getByRole('button', { name: '下書きを保存する' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /公開内容を確認する/ })).toBeTruthy()
   })
 
-  it('つないでいるときだけ出し、既定はオン。オフにすると文章の欄をたたむ', async () => {
+  it('つないでいるときだけ出し、既定はオン。Instagram 用の文章は［Instagram の文章を変更する］を押したときだけ出す', async () => {
     fixture.igConnection.mockReturnValue(connection('connected'))
 
     render(<PostEditor accountId="acc-1" kind="standard" postId={null} go={go} />)
 
     const toggle = await screen.findByRole('switch', { name: 'Instagram にも投稿する' })
     expect((toggle.getAttribute('aria-checked') === 'true')).toBe(true)
+    expect(screen.queryByLabelText('Instagram 用の文章（書き換えたいときだけ）')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Instagram の文章を変更する' }))
     expect(screen.getByLabelText('Instagram 用の文章（書き換えたいときだけ）')).toBeTruthy()
-    expect(screen.getByText('Instagram 用の画像')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Instagram の文章を変更する' })).toBeNull()
 
     fireEvent.click(toggle)
     await waitFor(() => expect(screen.queryByLabelText('Instagram 用の文章（書き換えたいときだけ）')).toBeNull())
+    expect(screen.queryByRole('button', { name: 'Instagram の文章を変更する' })).toBeNull()
   })
 
   it('つないでいないときは区画そのものを出さない', async () => {
@@ -218,6 +234,65 @@ describe('投稿を作る画面の Instagram の区画（★V8-B `U1X7T2`）', (
     expect(screen.queryByRole('checkbox', { name: 'Instagram にも投稿する' })).toBeNull()
     expect(screen.queryByText('Instagram 用の画像')).toBeNull()
     expect(screen.queryByText(/Instagram には画像が 1 枚必要です/)).toBeNull()
+  })
+})
+
+describe('Instagram の送信中（instagram-crosspost-background.pen）', () => {
+  afterEach(() => { vi.useRealTimers() })
+
+  it('一覧：送信中の札を出し、再送は出さない。3秒おきに読み直して「済み」に変わったら止める', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    fixture.posts
+      .mockResolvedValueOnce(listOf([post('p-1', { summary: '送っている投稿', status: 'published', instagram: ig({ status: 'sending' }) })]))
+      .mockResolvedValueOnce(listOf([post('p-1', { summary: '送っている投稿', status: 'published', instagram: ig({ status: 'sending' }) })]))
+      .mockResolvedValue(listOf([post('p-1', { summary: '送っている投稿', status: 'published', instagram: ig({ status: 'published' }) })]))
+
+    render(<PostsBoard accountId="acc-1" go={go} />)
+
+    expect(await screen.findByText('Instagram 送信中')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '投稿「送っている投稿」の操作' }))
+    expect(screen.queryByText('Instagram へ再送')).toBeNull()
+    expect(fixture.posts).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(fixture.posts).toHaveBeenCalledTimes(2)
+    expect(screen.getByText('Instagram 送信中')).toBeTruthy()
+
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(await screen.findByText('Instagram 済み')).toBeTruthy()
+    expect(screen.queryByText('Instagram 送信中')).toBeNull()
+    expect(fixture.posts).toHaveBeenCalledTimes(3)
+
+    // 送信中が無くなったら、もう読み直さない。
+    await vi.advanceTimersByTimeAsync(9000)
+    expect(fixture.posts).toHaveBeenCalledTimes(3)
+  })
+
+  it('一覧：送信中が終わらなくても、決めた回数で読み直しを止める', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    fixture.posts.mockResolvedValue(listOf([post('p-1', { status: 'published', instagram: ig({ status: 'sending' }) })]))
+
+    render(<PostsBoard accountId="acc-1" go={go} />)
+
+    expect(await screen.findByText('Instagram 送信中')).toBeTruthy()
+    await vi.advanceTimersByTimeAsync(3000 * 60)
+    expect(fixture.posts).toHaveBeenCalledTimes(1 + 42)
+  })
+
+  it('送信後の画面：Instagram の行は「送信中」。読み直して終わると「出しました」に変わる', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const base = { success: true, store: { name: '然カフェ 本店' }, writeEnabled: true, canPublish: true }
+    fixture.post
+      .mockResolvedValueOnce({ ...base, post: post('p-1', { status: 'published', instagram: ig({ status: 'sending' }) }) })
+      .mockResolvedValue({ ...base, post: post('p-1', { status: 'published', instagram: ig({ status: 'published' }) }) })
+
+    render(<PostConfirm accountId="acc-1" id="p-1" go={go} />)
+
+    expect(await screen.findByText('送信中')).toBeTruthy()
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(await screen.findByText('出しました')).toBeTruthy()
+    expect(screen.queryByText('送信中')).toBeNull()
+    expect(screen.queryByText('投稿を読み込んでいます')).toBeNull()
   })
 })
 

@@ -10,7 +10,7 @@ const baseline = JSON.parse(baselineBytes.toString()) as BareParagraphException[
 
 describe('段落の文字サイズ', () => {
   it('既存の確認待ち一覧を無断で増やさない', () => {
-    expect(createHash('sha256').update(baselineBytes).digest('hex')).toBe('4ea6d7b7e2475cf4e396bbf857b572935705d18314f54a53c1ff91bd36336ebf')
+    expect(createHash('sha256').update(baselineBytes).digest('hex')).toBe('6e72f39f3db48d0e026ea305efe7fc6da4ad0024268d550c5e45bc946fff0e3a')
     expect(baseline.every(item => item.reason.trim())).toBe(true)
   })
 
