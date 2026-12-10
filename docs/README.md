@@ -1,3 +1,5 @@
+- [予約完了の来店スタンプの修正履歴](release-log/unreleased/0000-kenta-booking-complete-stamp.md)
+- [予約完了のスタンプ・マイル未付与の調査](booking-complete-stamp-investigation.md)
 - [一覧の道具の段と運営の前月比の表示修正](release-log/unreleased/401-kenta-list-inset-ops.md)
 - [カルーセル一覧と質問の動きの反映履歴](release-log/unreleased/407-kenta-carousel-qa-actions.md)
 - [飲食店のLINE予約入口・コース・見本メニューの修正履歴](release-log/unreleased/411-kenta-bk-restaurant-liff.md)
