@@ -188,7 +188,12 @@ function richInitial(host: TemplateEditHost | undefined) {
  * `host` を渡すと、統括のテンプレートから同じ画面を使う（host.ts）。保存は呼ぶ側、主ボタンは［保存して配る］。
  * 画像は統括の置き場へ送って LINE の5サイズを作る（host.uploadRichImage）。登録メディア・画像の URL・動きを実行するは出さない。
  */
-export default function TemplateRichEditor({ visual = false, host }: { visual?: boolean; host?: TemplateEditHost }) {
+export default function TemplateRichEditor({ visual = false, host, presentation = 'page' }: {
+  visual?: boolean; host?: TemplateEditHost
+  /** 'dialog' は一覧の上に開く窓。吹き出しの編集（host.composer）では効かない。 */
+  presentation?: 'page' | 'dialog'
+}) {
+  const inWindow = presentation === 'dialog' && !host?.composer
   const saveErrors = useSaveFormErrors()
 
   const router = useRouter()
@@ -198,7 +203,8 @@ export default function TemplateRichEditor({ visual = false, host }: { visual?: 
   const canMutate = host ? !host.readOnly : featureAccess
   const { selectedAccountId, accounts } = useAccount()
   const persistAsset = useCouponPersistence(selectedAccountId, undefined, 'rich_message')
-  usePageTitle(host?.composer ? null : host ? 'テンプレート' : 'リッチメッセージを作る', !host?.composer)
+  /* 窓のときは、上の帯の題を下の一覧に任せる。 */
+  usePageTitle(host?.composer ? null : host ? 'テンプレート' : 'リッチメッセージを作る', !host?.composer && !inWindow)
   /*
    * 予約・回答フォーム・予約履歴・来店スタンプの URL に入れる LIFF ID と、中身で選ぶもの。
    * 店（店の作成の引き出しは選んだアカウント）だけ。統括（配った先が決まっていない）は持たない。
@@ -435,6 +441,9 @@ export default function TemplateRichEditor({ visual = false, host }: { visual?: 
     </LinePreview>
   )
 
+  /* 窓で出すときの閉じ方。保存していない入力があれば、今までと同じ確かめを出す。 */
+  const windowFrame = inWindow ? { busy, initialFocusId: host?.composer || !canMutate ? undefined : 'te-rich-name', onClose: () => guarded(() => { if (host) host.onCancel(); else router.push('/templates') }) } : undefined
+
   if (!canMutate) {
     return (
       <SaveErrorScope errors={saveErrors}><TemplateEditFrame
@@ -443,6 +452,7 @@ export default function TemplateRichEditor({ visual = false, host }: { visual?: 
         description="1枚の画像を面に分けて、押した面ごとに動く"
         band={<ReadOnlyNotice>閲覧のみ：テンプレートの作成・変更はオーナーと管理者だけができます。</ReadOnlyNotice>}
         side={sideCard}
+        window={windowFrame}
       >
         <Card layout="vertical" contentPadding="var(--tpl-section-pad)" gap="var(--polish-space-card)">
           <p className={styles.cardNote}>中身の確認は一覧の行を開くと読めます。</p>
@@ -455,6 +465,7 @@ export default function TemplateRichEditor({ visual = false, host }: { visual?: 
     <SaveErrorScope errors={saveErrors}><>
       <TemplateEditFrame
         inputReason={inputReason}
+        window={windowFrame}
         composerHost={host ? { ...host, busy, onCancel: () => guarded(host.onCancel) } : undefined}
         onComposerInsert={(alsoSave) => void hostSave(alsoSave)}
         boardId={host ? 'g8d6ai' : 'EFV8l'}

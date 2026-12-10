@@ -247,8 +247,11 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
   }
 
   const editTitle = `${EDIT_TITLES[type]}を${detail ? '編集' : '作る'}`
-  /* リッチメニューの作る・直すは、一覧の上に開く窓で出す。上の帯の題とパンくずは一覧のまま。 */
-  const menuWindow = stage === 'edit' && type === 'rich_menu' && Boolean(RichMenuCreate) && !createUncertain
+  /* リッチメニューとリッチメッセージの作る・直すは、一覧の上に開く窓で出す。上の帯の題とパンくずは一覧のまま。 */
+  const menuWindow = stage === 'edit' && !createUncertain && (
+    (type === 'rich_menu' && Boolean(RichMenuCreate))
+    || (type === 'template' && (detail && 'template' in detail.definition ? templateKind(detail.definition) : kind) === 'rich_message')
+  )
   /* 絵（ の進み具合・ の窓の後ろ）：配っている間も結果のあとも題は「アカウントへ配る：名前」のまま。 */
   const pageTitle = (stage === 'list' || stage === 'saved') ? PAGE_TITLES[type] : stage === 'edit' ? editTitle : `アカウントへ配る：${detail?.template.name ?? ''}`
   /* 絵（・）：店の作る・編集の画面を使うときは、上の帯は「ホーム › テンプレート／回答フォーム」だけ。 */
@@ -1102,7 +1105,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
     }
     const editorKey = `${editKind}-${detail?.template.id ?? 'new'}-${formKey}`
     if (editKind === 'rich_video') return <TemplateRichVideoEditor key={editorKey} host={host} />
-    if (editKind === 'rich_message') return <SaveErrorScope errors={saveErrors}><TemplateRichEditor key={editorKey} host={host} /></SaveErrorScope>
+    if (editKind === 'rich_message') return <>{renderList()}<SaveErrorScope errors={saveErrors}><TemplateRichEditor key={editorKey} host={host} presentation="dialog" /></SaveErrorScope></>
     if (editKind === 'message') return <SaveErrorScope errors={saveErrors}><TemplateMessageEditor key={editorKey} id={null} visual={false} host={host} /></SaveErrorScope>
     if (editKind === 'carousel') return <SaveErrorScope errors={saveErrors}><CarouselV8 key={editorKey} host={host} /></SaveErrorScope>
     if (editKind === 'question') return <SaveErrorScope errors={saveErrors}><QuestionNewV8 key={editorKey} host={host} /></SaveErrorScope>
