@@ -98,6 +98,8 @@ for (const width of [1024, 1152, 1440, 1920]) test(`予約変更の重なりか�
     const snapshot = JSON.parse((await mockFetch('GET', '/api/restaurant-test/snapshot')).body).data
     const target = snapshot.reservations.find(r => r.id === 'rsv-2')
     const candidate = snapshot.tables.find(t => t.id === 'tbl-4')
+    const candidates = [candidate, ...Array.from({ length: 5 }, (_, index) => ({ ...candidate, id: `candidate-${index}`, code: `T-${100 + index}`, label: '窓側の4人テーブル' }))]
+    snapshot.tables.push(...candidates.slice(1))
     let empty = false, accept = false
     const queries = [], patches = []
     page.on('request', request => { if (request.method() === 'PATCH' && request.url().includes('/reservations/')) patches.push(request.postDataJSON()) })
@@ -107,7 +109,7 @@ for (const width of [1024, 1152, 1440, 1920]) test(`予約変更の重なりか�
       if (method === 'PATCH' && url.pathname === '/api/restaurant-test/reservations/rsv-2') return { status: accept ? 200 : 409, body: JSON.stringify(accept ? { success: true, data: { id: target.id, version: 2 } } : { success: false, code: 'table_conflict', error: '同じ卓に重なる時間の予約があります' }) }
       if (url.pathname === '/api/restaurant-test/availability') {
         queries.push(Object.fromEntries(url.searchParams))
-        return { status: 200, body: JSON.stringify({ success: true, data: { storeId: target.store_id, startsAt: target.starts_at, endsAt: target.ends_at, guestCount: 2, tables: empty ? [] : [{ id: candidate.id, label: candidate.label, minCapacity: candidate.min_capacity, maxCapacity: candidate.max_capacity }] } }) }
+        return { status: 200, body: JSON.stringify({ success: true, data: { storeId: target.store_id, startsAt: target.starts_at, endsAt: target.ends_at, guestCount: 2, tables: empty ? [] : candidates.map(table => ({ id: table.id, label: table.label, minCapacity: table.min_capacity, maxCapacity: table.max_capacity })) } }) }
       }
       return mockFetch(method, path)
     })
@@ -125,6 +127,16 @@ for (const width of [1024, 1152, 1440, 1920]) test(`予約変更の重なりか�
     assert.equal(queries[0].storeId, target.store_id)
     assert.equal(await dialog.getByLabel('お客様名', { exact: true }).inputValue(), '入力を残す見本')
     assert.equal(await dialog.getByLabel('卓', { exact: true }).getAttribute('aria-invalid'), 'true')
+    const layout = await dialog.evaluate(node => {
+      const control = node.querySelector('[aria-label="卓"]'), reason = node.querySelector('#rs-table-conflict')
+      const row = node.querySelector('[data-dialog-form-layout="actions"]')
+      const rect = element => { const r = element.getBoundingClientRect(); return { left:r.left, top:r.top, bottom:r.bottom, right:r.right } }
+      return { control:rect(control), reason:rect(reason), row:rect(row), buttons:[...row.querySelectorAll('button')].map(rect), sameField:control.closest('[data-form-requirement]') === reason.closest('[data-form-requirement]') }
+    })
+    assert.ok(layout.sameField && layout.reason.top >= layout.control.bottom && layout.reason.left >= layout.control.left - 1, JSON.stringify(layout))
+    assert.ok(Math.abs(layout.buttons[0].top - layout.buttons[1].top) <= 1, 'multiple candidates must share a row')
+    assert.ok(Math.abs(layout.buttons[0].left - layout.row.left) <= 1, 'candidates must align left')
+    assert.ok(layout.buttons.some(button => button.top > layout.buttons[0].top + 1), 'additional candidates must wrap')
     const bounds = await dialog.evaluate(node => ({ right: node.getBoundingClientRect().right, left: node.getBoundingClientRect().left, overflow: node.scrollWidth > node.clientWidth, pageOverflow: document.documentElement.scrollWidth > innerWidth }))
     assert.ok(bounds.left >= 0 && bounds.right <= width && !bounds.overflow && !bounds.pageOverflow, JSON.stringify(bounds))
     if (conflictOutput) { await mkdir(conflictOutput, { recursive: true }); await page.screenshot({ path: resolve(conflictOutput, `table-conflict-${width}.png`) }) }

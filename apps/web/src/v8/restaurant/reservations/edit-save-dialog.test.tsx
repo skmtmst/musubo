@@ -158,3 +158,30 @@ it('結合卓の候補は両卓の名前を示し、保存口へ代表の卓を�
   await act(async () => { await callbacks.submit!() })
   expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ guestCount: 5, tableId: 't2' }))
 })
+
+it('空き照会を待たずに変更した入力で保存でき、古い照会は案内を復活させない', async () => {
+  let release!: (value: Awaited<ReturnType<typeof restaurantTestApi.seatAvailability>>) => void;
+  vi.spyOn(restaurantTestApi, 'seatAvailability').mockImplementation(() => new Promise(resolve => { release=resolve }));
+  const save = vi.fn().mockRejectedValueOnce(new ApiError(409,'重複','table_conflict')).mockResolvedValue({ saved:true });
+  render(<EditReservationDialog {...props(save)} tables={tables} />);
+  await act(async () => { void callbacks.submit!() });
+  expect(screen.getByText('空いている卓を確認しています。')).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('人数'), {target:{value:'3'}});
+  await act(async () => { await callbacks.submit!() });
+  expect(save).toHaveBeenCalledTimes(2);
+  expect(save).toHaveBeenLastCalledWith(expect.objectContaining({guestCount:3}));
+  await act(async () => { release({success:true,data:{storeId:row.store_id,startsAt:row.starts_at,endsAt:row.ends_at,guestCount:2,tables:[]}}) });
+  expect(screen.queryByText('保存できませんでした。変更した入力内容で、もう一度保存してください。')).toBeNull();
+  expect(screen.queryByText('この時間に空いている卓はありません')).toBeNull();
+});
+it('同じ条件で再保存した後も古い照会で最新の結果を上書きしない', async () => {
+  let release!: (value: Awaited<ReturnType<typeof restaurantTestApi.seatAvailability>>) => void;
+  vi.spyOn(restaurantTestApi,'seatAvailability').mockImplementationOnce(() => new Promise(resolve => {release=resolve})).mockResolvedValue({success:true,data:{storeId:row.store_id,startsAt:row.starts_at,endsAt:row.ends_at,guestCount:2,tables:[]}});
+  render(<EditReservationDialog {...props(vi.fn().mockRejectedValue(new ApiError(409,'重複','table_conflict')))} tables={tables} />);
+  await act(async () => { void callbacks.submit!() });
+  await act(async () => { await callbacks.submit!() });
+  expect(screen.getByText('この時間に空いている卓はありません')).toBeTruthy();
+  await act(async () => { release({success:true,data:{storeId:row.store_id,startsAt:row.starts_at,endsAt:row.ends_at,guestCount:2,tables:[{id:'t2',label:'古い候補',minCapacity:1,maxCapacity:2}]}}) });
+  expect(screen.getByText('この時間に空いている卓はありません')).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'T2・2人卓'})).toBeNull();
+});
