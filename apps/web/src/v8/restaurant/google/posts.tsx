@@ -13,6 +13,18 @@ const FIELD_REQUIREMENTS = {
   form_start: requiredText("期間のはじめの日時を入力してください。"),
   form_end: requiredText("期間のおわりの日時を入力してください。"),
   form_summary: requiredText("本文を入力してください。"),
+  form_publish_at: requiredText("公開する日時を入力してください。"),
+}
+
+/** 公開する日時の欄（日本時間の `YYYY-MM-DDTHH:mm`）と、口で送る形（UTC の ISO 文字列）の行き来。 */
+const JST_OFFSET_MS = 9 * 60 * 60 * 1000
+function publishAtToField(value: string | null | undefined): string {
+  const at = value ? Date.parse(value) : Number.NaN
+  return Number.isFinite(at) ? new Date(at + JST_OFFSET_MS).toISOString().slice(0, 16) : ''
+}
+function publishAtFromField(value: string): string | null {
+  const at = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value) ? Date.parse(`${value}:00+09:00`) : Number.NaN
+  return Number.isFinite(at) ? new Date(at).toISOString() : null
 }
 
 
@@ -54,7 +66,7 @@ import {
   type GooglePostKind,
   type GooglePostListData,
 } from '@/lib/restaurant-google-api'
-import { errorMessage, formatShortDay, formatShortStamp } from './format'
+import { errorMessage, formatShortDay, formatShortStamp, formatStampFull } from './format'
 import type { GoogleNav } from './navigation-types'
 import styles from './google.module.css'
 import TruncatedText from '@/components/shared/truncated-text'
@@ -99,6 +111,7 @@ function KindChip({ kind }: { kind: GooglePostKind }) {
 
 function postWhen(post: GooglePost): string {
   if (post.status === 'published' && post.publishedAt) return `${formatShortDay(post.publishedAt)} 公開`
+  if (post.status === 'scheduled' && post.publishAt) return `${formatShortStamp(post.publishAt)} 公開予定`
   if (post.status === 'draft') return '未送信'
   return formatShortStamp(post.updatedAt)
 }
@@ -226,6 +239,20 @@ export function PostsBoard({ accountId, go, store, googleLocation, connection, o
     }
   }
 
+  const unschedule = async (post: GooglePost) => {
+    if (!canPublish || busyId) return
+    setBusyId(post.id)
+    setActionError('')
+    try {
+      await restaurantGoogleApi.unschedulePost(accountId, post.id)
+      await load()
+    } catch (err) {
+      setActionError(errorMessage(err, '予約を取り消せませんでした。'))
+    } finally {
+      setBusyId(null)
+    }
+  }
+
   const removePost = async () => {
     if (!canPublish || busyId || !confirmRemove) return
     const requestScope = scope.current
@@ -290,6 +317,7 @@ export function PostsBoard({ accountId, go, store, googleLocation, connection, o
     if (actionable) items.push({ id: 'edit', label: '編集', disabled: !canSync, onSelect: () => { if (canSync) go({ tab: 'posts', view: 'edit', id: post.id }) } })
     if (post.status === 'published' && post.searchUrl) items.push({ id: 'google', label: 'Googleで表示', group: 'view', external: true, href: post.searchUrl ?? '' })
     if (post.status === 'draft') items.push({ id: 'cancel', label: '取り消す', disabled: busyId === post.id, onSelect: () => void cancelDraft(post) })
+    if (post.status === 'scheduled') items.push({ id: 'unschedule', label: '予約を取り消す', lockedReason: publishReason, disabled: !canPublish || busyId === post.id, onSelect: () => void unschedule(post) })
     if (post.instagram?.status === 'failed') items.push({ id: 'ig-retry', label: 'Instagram へ再送', lockedReason: publishReason, disabled: !canPublish || busyId === post.id, onSelect: () => void retryInstagram(post) })
     if (post.status === 'published') items.push({ id: 'remove', label: 'Google から削除', tone: 'danger', dividerBefore: true, lockedReason: publishReason, disabled: !canPublish || busyId === post.id, onSelect: () => { if (canPublishRef.current && loadedScope.current === scope.current.generation) { removeTicket.current = {}; setActionError(''); setRemoveScope({ id: accountId, generation: scope.current.generation, store, googleLocation, connectionId: connection?.id, connectionRevision: connection?.confirmationRevision }); setConfirmRemove(post) } } })
 
@@ -394,10 +422,13 @@ interface PostForm {
   igEnabled: boolean
   /** Instagram 用の文章。空なら本文をそのまま使う。 */
   igCaption: string
+  publishMode: 'now' | 'scheduled'
+  /** 公開する日時（日本時間の `YYYY-MM-DDTHH:mm`）。 */
+  publishAt: string
 }
 
 function emptyForm(kind: GooglePostKind): PostForm {
-  return { kind, summary: '', title: '', start: '', end: '', ctaType: '', ctaUrl: '', couponCode: '', redeemOnlineUrl: '', termsConditions: '', mediaId: null, mediaFilename: null, mediaSourceUrl: null, mediaOriginalId: null, igMediaId: null, igMediaFilename: null, igMediaSourceUrl: null, igOriginalId: null, igExtras: [], igEnabled: true, igCaption: '' }
+  return { kind, summary: '', title: '', start: '', end: '', ctaType: '', ctaUrl: '', couponCode: '', redeemOnlineUrl: '', termsConditions: '', mediaId: null, mediaFilename: null, mediaSourceUrl: null, mediaOriginalId: null, igMediaId: null, igMediaFilename: null, igMediaSourceUrl: null, igOriginalId: null, igExtras: [], igEnabled: true, igCaption: '', publishMode: 'now', publishAt: '' }
 }
 
 function formFromPost(post: GooglePost): PostForm {
@@ -424,6 +455,8 @@ function formFromPost(post: GooglePost): PostForm {
     igExtras: (post.instagram?.extraMedia ?? []).map((extra) => ({ ...extra, filename: null, url: '' })),
     igEnabled: post.instagram?.enabled ?? false,
     igCaption: post.instagram?.caption ?? '',
+    publishMode: post.publishMode === 'scheduled' ? 'scheduled' : 'now',
+    publishAt: publishAtToField(post.publishAt),
   }
 }
 
@@ -443,6 +476,8 @@ function draftInputFrom(form: PostForm, igAvailable: boolean): GooglePostDraftIn
     offer: form.kind === 'offer' ? { couponCode: form.couponCode.trim() || null, redeemOnlineUrl: form.redeemOnlineUrl.trim() || null, termsConditions: form.termsConditions.trim() || null } : null,
     mediaId: form.mediaId,
     mediaOriginalId: form.mediaOriginalId,
+    publishMode: form.publishMode,
+    publishAt: form.publishMode === 'scheduled' ? publishAtFromField(form.publishAt) : null,
     instagram: igAvailable ? { enabled: form.igEnabled, caption: form.igCaption.trim() || null, mediaId: form.igMediaId, originalMediaId: form.igOriginalId, extraMedia: form.igExtras.map(({ mediaId, originalMediaId }) => ({ mediaId, originalMediaId })) } : { enabled: false, caption: null, mediaId: null, originalMediaId: null },
   }
 }
@@ -731,8 +766,13 @@ export function PostEditor({ accountId, kind: kindFromUrl, postId, go, mediaUplo
       if ((FIELD_REQUIREMENTS.form_end.check(form.end) !== null)) errors.end = '期間のおわりの日時を入力してください。'
       else if (form.start && form.end < form.start) errors.end = '期間のおわりは、はじめより後にしてください。'
     }
+    if (form.publishMode === 'scheduled') {
+      const at = publishAtFromField(form.publishAt)
+      if (!at) errors.publishAt = '公開する日時を入力してください。'
+      else if (Date.parse(at) <= Date.now()) errors.publishAt = '公開する日時は、今より後にしてください。'
+    }
     setFieldErrors(errors)
-    const first = (['title', 'start', 'end', 'summary'] as const).find((key) => errors[key])
+    const first = (['title', 'start', 'end', 'summary', 'publishAt'] as const).find((key) => errors[key])
     if (first) {
       const field = document.getElementById(`gb-post-${first}`)
       field?.focus()
@@ -856,12 +896,17 @@ export function PostEditor({ accountId, kind: kindFromUrl, postId, go, mediaUplo
               <Select
                 aria-label="公開方法"
                 size="full"
-                value="now"
-                onChange={() => {}}
-                options={[{ value: 'now', label: '今すぐ' }, { value: 'scheduled', label: '日時を指定（Google側の対応を確かめてから使えます）', disabled: true }]}
+                value={form.publishMode}
+                onChange={(value) => set({ publishMode: value === 'scheduled' ? 'scheduled' : 'now' })}
+                options={[{ value: 'now', label: '今すぐ' }, { value: 'scheduled', label: '日時を指定' }]}
                 disabled={!editable}
               />
             </Field>
+            {form.publishMode === 'scheduled' ? (
+              <Field density="input" label="公開する日時" htmlFor="gb-post-publishAt" error={fieldErrors.publishAt} requirement={FIELD_REQUIREMENTS.form_publish_at}>
+                <SaveErrorField names={["publishAt","form.publishAt"]}><DateTimeField size="compact" id="gb-post-publishAt" invalid={Boolean(fieldErrors.publishAt)} value={form.publishAt} onChange={(next) => set({ publishAt: next })} disabled={!editable} /></SaveErrorField>
+              </Field>
+            ) : null}
             {form.kind === 'offer' ? (
               <div className={styles.fieldGroup}>
                 <div className={styles.fieldPair}>
@@ -945,7 +990,7 @@ export function PostConfirm({ accountId, id, go }: { accountId: string; id: stri
   const [checked, setChecked] = useState(false)
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState('')
-  const [sent, setSent] = useState<{ alreadyPublished: boolean } | null>(null)
+  const [sent, setSent] = useState<{ alreadyPublished: boolean; scheduled?: boolean } | null>(null)
   const loadRequestId = useRef(0)
   const alive = useRef(true)
   const scopeRef = useRef({ accountId, id })
@@ -1008,14 +1053,14 @@ export function PostConfirm({ accountId, id, go }: { accountId: string; id: stri
   useInstagramSendingRefresh(post?.instagram?.status === 'sending', refreshQuietly)
 
   const publish = async () => {
-    if (scopeRef.current !== viewScope || loadedScope.current !== viewScope || !canSend || !writeEnabled || !checked || busy || !post || post.id !== id || ['published', 'accepted', 'rejected', 'cancelled'].includes(post.status)) return
+    if (scopeRef.current !== viewScope || loadedScope.current !== viewScope || !canSend || !writeEnabled || !checked || busy || !post || post.id !== id || ['published', 'accepted', 'rejected', 'cancelled', 'scheduled'].includes(post.status)) return
     setBusy(true)
     setActionError('')
     try {
       const response = await restaurantGoogleApi.publishPost(accountId, id)
       if (!alive.current || scopeRef.current !== viewScope) return
       setPost(response.post)
-      setSent({ alreadyPublished: response.alreadyPublished })
+      setSent({ alreadyPublished: response.alreadyPublished === true, scheduled: response.scheduled === true })
     } catch (err) {
       if (!alive.current || scopeRef.current !== viewScope) return
       const fieldFailure = saveErrors.capture(err);
@@ -1033,18 +1078,39 @@ export function PostConfirm({ accountId, id, go }: { accountId: string; id: stri
     }
   }
 
+  const unschedule = async () => {
+    if (scopeRef.current !== viewScope || !canSend || busy || !post || post.id !== id || post.status !== 'scheduled') return
+    setBusy(true)
+    setActionError('')
+    try {
+      const response = await restaurantGoogleApi.unschedulePost(accountId, id)
+      if (!alive.current || scopeRef.current !== viewScope) return
+      setPost(response.post)
+      setSent(null)
+      setChecked(false)
+    } catch (err) {
+      if (!alive.current || scopeRef.current !== viewScope) return
+      setActionError(errorMessage(err, '予約を取り消せませんでした。'))
+      await load()
+    } finally {
+      if (alive.current && scopeRef.current === viewScope) setBusy(false)
+    }
+  }
+
   if (loading) return <SaveErrorScope errors={saveErrors}><div className={styles.stateBox}><ListState kind="loading" title="投稿を読み込んでいます" /></div></SaveErrorScope>
   if (loadError || !post) return <SaveErrorScope errors={saveErrors}><ListState kind="error" title="投稿を表示できませんでした" description={loadError} onRetry={() => void load()} /></SaveErrorScope>
 
   const done = post.status === 'published' || post.status === 'accepted' || post.status === 'rejected'
-  const canPress = loadedScope.current === viewScope && post.id === id && canSend && writeEnabled && checked && !busy && !done && post.status !== 'cancelled'
+  const reserved = post.status === 'scheduled'
+  const publishWhen = post.publishMode === 'scheduled' && post.publishAt ? `${formatStampFull(post.publishAt)}（日本時間）` : '今すぐ（日本時間）'
+  const canPress = loadedScope.current === viewScope && post.id === id && canSend && writeEnabled && checked && !busy && !done && !reserved && post.status !== 'cancelled'
 
   return (
     <SaveErrorScope errors={saveErrors}><Card appearance="outlined" layout="vertical" padding="default" gap="normal" data-design-node="jqSak">
-      <SectionHeader size="small" title={<>{done ? 'この投稿をGoogleに送信しました' : 'この投稿を予約しますか？'}</>} />
+      <SectionHeader size="small" title={<>{done ? 'この投稿をGoogleに送信しました' : reserved ? 'この投稿を予約しました' : 'この投稿を予約しますか？'}</>} />
       <p className={styles.muted}>Googleに公開される内容と日時を確認してください。</p>
       <OperationTargetSummary accounts={[{ id: accountId }]} store={{ id: storeId, name: storeName }} />
-      {sent ? <Notice tone="success">{sent.alreadyPublished ? 'この内容はすでにGoogleに届いていました。送信はしていません。' : post.status === 'published' ? 'Googleに投稿を送信し、公開を確認しました。' : 'Googleに投稿を送信しました。反映を確認できるまで「審査中」と表示します。'}</Notice> : null}
+      {sent ? <Notice tone="success">{sent.scheduled ? `予約しました。${publishWhen}に公開します。` : sent.alreadyPublished ? 'この内容はすでにGoogleに届いていました。送信はしていません。' : post.status === 'published' ? 'Googleに投稿を送信し、公開を確認しました。' : 'Googleに投稿を送信しました。反映を確認できるまで「審査中」と表示します。'}</Notice> : null}
       {post.status === 'rejected' ? <Notice tone="danger">Googleの審査で公開されませんでした。{canEdit ? '内容を見直して作り直してください。' : '管理者に内容の確認を依頼してください。'}</Notice> : null}
       {post.status === 'pending_confirm' && !sent ? <Notice tone="warn">前回の送信結果を確認できていません。{canSend && writeEnabled ? '「この内容で予約する」を押すと、先にGoogle側の状態を照合してから送信します。' : 'Google側の状態を確認してください。'}</Notice> : null}
       {!writeEnabled ? <Notice tone="warn">この環境ではGoogleへの投稿が許可されていません。内容の確認まではできます。</Notice> : null}
@@ -1054,7 +1120,7 @@ export function PostConfirm({ accountId, id, go }: { accountId: string; id: stri
       <dl className={styles.facts}>
         <div className={styles.factRow}><dt className={styles.factKey}>投稿先</dt><dd className={styles.factValue}>{storeName}</dd></div>
         <div className={styles.factRow}><dt className={styles.factKey}>種類</dt><dd className={styles.factValue}>{KIND_LABELS[post.kind]}</dd></div>
-        <div className={styles.factRow}><dt className={styles.factKey}>公開予定</dt><dd className={styles.factValue}>今すぐ（日本時間）</dd></div>
+        <div className={styles.factRow}><dt className={styles.factKey}>公開予定</dt><dd className={styles.factValue}>{publishWhen}</dd></div>
         {post.cta ? <div className={styles.factRow}><dt className={styles.factKey}>ボタン</dt><dd className={styles.factValue}>{`${CTA_LABELS[post.cta.type]}${post.cta.url ? ` → ${post.cta.url}` : ''}`}</dd></div> : null}
         {post.media[0] ? <div className={styles.factRow}><dt className={styles.factKey}>Google画像</dt><dd className={styles.factValue}><div className={styles.confirmImage}><div className={`${styles.confirmThumb} ${styles.confirmThumbGoogle}`}><img src={post.media[0].sourceUrl} alt="Google用画像" /></div><div><strong>Google ビジネス ・4:3</strong><span>{post.media[0].filename}</span>{post.status === 'draft' ? <div className={styles.confirmImageLinks}><Button variant="text" lockedReason={editReason} disabled={!canEdit || busy} onClick={() => { if (canEdit && !busy) go({ tab: 'posts', view: 'edit', id }) }}>画像を変更</Button><Button variant="text" lockedReason={editReason} disabled={!canEdit || busy} onClick={() => { if (canEdit && !busy) go({ tab: 'posts', view: 'edit', id, adjust: 'google' }) }}>切り取りを調整</Button></div> : null}</div></div></dd></div> : null}
         {post.instagram ? <div className={styles.factRow}><dt className={styles.factKey}>Instagram</dt><dd className={styles.factValue}>{instagramFact(post.instagram)}</dd></div> : null}
@@ -1063,7 +1129,11 @@ export function PostConfirm({ accountId, id, go }: { accountId: string; id: stri
       </dl>
       {post.title ? <SectionHeader size="small" title={post.title} /> : null}
       <p className={styles.preText}>{post.summary}</p>
-      {!done && post.status !== 'cancelled' ? (
+      {reserved ? (
+        <div className={styles.formActions}>
+          <Button onClick={() => void unschedule()} lockedReason={lockedReason} disabled={!canSend || busy} busy={busy} busyLabel="取り消し中…">予約を取り消す</Button>
+        </div>
+      ) : !done && post.status !== 'cancelled' ? (
         <>
           <SaveErrorField names={["checked"]}><Checkbox checked={checked} onCheckedChange={setChecked}>公開先・本文・画像・切り取り位置・日時を確認しました</Checkbox></SaveErrorField>
           <p className={styles.grayNote}>予約後も編集・取消できます。送信後はGoogleとInstagramの状態を確認できます。</p>

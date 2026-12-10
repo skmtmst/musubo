@@ -58,7 +58,7 @@ vi.mock('@line-crm/db', async () => {
 });
 
 const { authMiddleware, ADMIN_SESSION_BEARER_PREFIX } = await import('../middleware/auth.js');
-const { restaurantGooglePosts } = await import('./restaurant-google-posts.js');
+const { restaurantGooglePosts, publishDueGooglePosts } = await import('./restaurant-google-posts.js');
 const { encryptCredential } = await import('@line-crm/db');
 type Env = import('../index.js').Env;
 
@@ -427,14 +427,6 @@ describe('公開（GB-14）', () => {
     expect(r.json.post).toMatchObject({ status: 'published', googleState: 'LIVE' });
   });
 
-  it('予約投稿(publish_mode=scheduled)は受け付けない', async () => {
-    const draft = await createDraft();
-    testDb.raw.prepare(`UPDATE rt_google_posts SET publish_mode = 'scheduled' WHERE id = ?`).run(draft.json.post!.id);
-    const r = await publish(draft.json.post!.id);
-    expect(r.status).toBe(400);
-    expect((r.json as { code?: string }).code).toBe('not_supported');
-  });
-
   it('二重投稿しない：送信結果不明のあとGoogle側に実際は届いていた場合、次の確認で作成し直さない', async () => {
     const draft = await createDraft();
     createFailStatus = 500;
@@ -501,6 +493,118 @@ describe('公開（GB-14）', () => {
     const r = await publish(draft.json.post!.id);
     expect(JSON.stringify(r.json)).not.toContain('refresh-secret');
     expect(JSON.stringify(r.json)).not.toContain('access-secret');
+  });
+});
+
+describe('予約投稿（日時を指定）', () => {
+  /** 日本時間では翌日の午前11時。 */
+  const AT = '2026-09-24T02:00:00.000Z';
+  const scheduledBody = { ...standardBody, publishMode: 'scheduled', publishAt: '2026-09-24T11:00:00+09:00' };
+  const statusOf = (id: string) => testDb.raw.prepare('SELECT status, error, publish_mode, publish_at, instagram_status FROM rt_google_posts WHERE id = ?').get(id) as { status: string; error: string | null; publish_mode: string; publish_at: string | null; instagram_status: string | null };
+
+  async function schedule(body: Record<string, unknown> = scheduledBody) {
+    const draft = await createDraft(body);
+    expect(draft.status).toBe(200);
+    const r = await publish(draft.json.post!.id);
+    return { id: draft.json.post!.id, status: r.status, json: r.json };
+  }
+
+  it('日時を指定した下書きは、確認しても Google へ送らずに「予約」になる', async () => {
+    const r = await schedule();
+    expect(r.status).toBe(200);
+    expect(r.json).toMatchObject({ scheduled: true, post: { status: 'scheduled', publishMode: 'scheduled', publishAt: AT } });
+    expect(createCalls()).toHaveLength(0);
+    const list = (await (await call('/api/restaurant-test/google/posts?filter=scheduled')).json()) as { items: Array<{ id: string }>; counts: { scheduled: number } };
+    expect(list.items.map((x) => x.id)).toEqual([r.id]);
+    expect(list.counts.scheduled).toBe(1);
+  });
+
+  it('日時が無い・過ぎている・90日より先のときは欄へ返し、予約にしない', async () => {
+    const missing = await call('/api/restaurant-test/google/posts', { body: { ...standardBody, publishMode: 'scheduled' } });
+    expect(missing.status).toBe(400);
+    expect(((await missing.json()) as { fields: Record<string, string> }).fields.publishAt).toBe('公開する日時を入力してください');
+    for (const [publishAt, code] of [['2026-09-23T11:59:00+09:00', 'publish_at_past'], ['2027-01-10T11:00:00+09:00', 'publish_at_too_far']] as const) {
+      const r = await schedule({ ...scheduledBody, publishAt });
+      expect(r.status).toBe(400);
+      expect(r.json).toMatchObject({ code, fields: { publishAt: expect.any(String) } });
+      expect(statusOf(r.id).status).toBe('draft');
+    }
+    expect(createCalls()).toHaveLength(0);
+  });
+
+  it('担当者は予約できない', async () => {
+    useStaffRole('staff');
+    const draft = await createDraft(scheduledBody);
+    expect((await publish(draft.json.post!.id, 'staff-session')).status).toBe(403);
+    expect(statusOf(draft.json.post!.id).status).toBe('draft');
+  });
+
+  it('指定した日時まで待ち、過ぎた定期処理で1回だけ Google へ出す', async () => {
+    const r = await schedule();
+    expect(await publishDueGooglePosts(env, { now: '2026-09-24T01:59:00.000Z' })).toEqual({ published: 0, failed: 0, unknown: 0 });
+    expect(createCalls()).toHaveLength(0);
+    expect(await publishDueGooglePosts(env, { now: '2026-09-24T02:01:00.000Z' })).toEqual({ published: 1, failed: 0, unknown: 0 });
+    expect(await publishDueGooglePosts(env, { now: '2026-09-24T02:06:00.000Z' })).toEqual({ published: 0, failed: 0, unknown: 0 });
+    expect(createCalls()).toHaveLength(1);
+    expect(JSON.parse(String(createCalls()[0].init?.body))).toMatchObject({ topicType: 'STANDARD', summary: standardBody.summary });
+    expect(statusOf(r.id).status).toBe('published');
+  });
+
+  it('Instagram にも出す予約は、Google のあとに Instagram へ出す', async () => {
+    await seedInstagramConnection();
+    seedMedia('media-ig', 'ig.jpg', 'account-2');
+    const r = await schedule({ ...scheduledBody, mediaId: 'media-ig', instagram: { enabled: true, caption: null } });
+    expect(instagramCalls).toHaveLength(0);
+    await publishDueGooglePosts(env, { now: '2026-09-24T02:01:00.000Z' });
+    expect(createCalls()).toHaveLength(1);
+    expect(instagramCalls.some((x) => new URL(x.url).pathname.endsWith('/media_publish'))).toBe(true);
+    expect(statusOf(r.id)).toMatchObject({ status: 'published', instagram_status: 'published' });
+  });
+
+  it('予約を取り消すと下書きへ戻り、時刻を過ぎても出さない。戻したあとは直せる', async () => {
+    const r = await schedule();
+    const edit = await call(`/api/restaurant-test/google/posts/${r.id}`, { method: 'PUT', body: { ...scheduledBody, summary: '直した本文です。' } });
+    expect(edit.status).toBe(409);
+    const undo = await call(`/api/restaurant-test/google/posts/${r.id}/unschedule`, { body: {} });
+    expect(undo.status).toBe(200);
+    expect(((await undo.json()) as { post: { status: string } }).post.status).toBe('draft');
+    expect((await call(`/api/restaurant-test/google/posts/${r.id}/unschedule`, { body: {} })).status).toBe(409);
+    await publishDueGooglePosts(env, { now: '2026-09-24T02:01:00.000Z' });
+    expect(createCalls()).toHaveLength(0);
+    const again = await call(`/api/restaurant-test/google/posts/${r.id}`, { method: 'PUT', body: { ...standardBody, summary: '直した本文です。' } });
+    expect(again.status).toBe(200);
+    expect(statusOf(r.id)).toMatchObject({ status: 'draft', publish_mode: 'now', publish_at: null });
+  });
+
+  it('担当者は予約を取り消せない', async () => {
+    const r = await schedule();
+    useStaffRole('staff');
+    expect((await call(`/api/restaurant-test/google/posts/${r.id}/unschedule`, { body: {}, token: 'staff-session' })).status).toBe(403);
+    expect(statusOf(r.id).status).toBe('scheduled');
+  });
+
+  it('書き込みを止めた環境・切れた接続・丸1日を過ぎた予約は、送らずに失敗にする', async () => {
+    const stopped = await schedule();
+    expect(await publishDueGooglePosts({ ...env, GOOGLE_BUSINESS_WRITE_ENABLED: 'false' }, { now: '2026-09-24T02:01:00.000Z' })).toEqual({ published: 0, failed: 1, unknown: 0 });
+    expect(statusOf(stopped.id)).toMatchObject({ status: 'failed', error: 'write_disabled' });
+    const missed = await schedule();
+    await publishDueGooglePosts(env, { now: '2026-09-25T02:01:00.000Z' });
+    expect(statusOf(missed.id)).toMatchObject({ status: 'failed', error: 'schedule_missed' });
+    const cut = await schedule();
+    testDb.raw.prepare(`UPDATE rt_google_connections SET status = 'disconnected'`).run();
+    await publishDueGooglePosts(env, { now: '2026-09-24T02:01:00.000Z' });
+    expect(statusOf(cut.id)).toMatchObject({ status: 'failed', error: 'not_connected' });
+    expect(createCalls()).toHaveLength(0);
+  });
+
+  it('Google の答えが分からないときは確認中のまま残し、次の定期処理で送り直さない', async () => {
+    const r = await schedule();
+    createFailStatus = 503;
+    expect(await publishDueGooglePosts(env, { now: '2026-09-24T02:01:00.000Z' })).toEqual({ published: 0, failed: 0, unknown: 1 });
+    createFailStatus = null;
+    await publishDueGooglePosts(env, { now: '2026-09-24T02:06:00.000Z' });
+    expect(statusOf(r.id).status).toBe('pending_confirm');
+    expect(createCalls()).toHaveLength(1);
   });
 });
 

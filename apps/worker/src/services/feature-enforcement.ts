@@ -381,6 +381,15 @@ export const FEATURE_JOB_MANIFEST: readonly FeatureJobMetadata[] = [
     },
   },
   {
+    name: 'google scheduled posts',
+    classification: { kind: 'feature', featureId: 'restaurant_test' },
+    enforcement: {
+      mode: 'gated',
+      sources: ['apps/worker/src/routes/restaurant-google-posts.ts'],
+      markers: ["'restaurant_test', 'google scheduled posts'"],
+    },
+  },
+  {
     name: 'google business metrics',
     classification: { kind: 'feature', featureId: 'restaurant_test' },
     enforcement: {

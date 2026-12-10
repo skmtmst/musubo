@@ -179,6 +179,8 @@ export type AuditAction =
   | 'restaurant.google.change.send'
   | 'restaurant.google.hours.save'
   | 'restaurant.google.post.publish'
+  | 'restaurant.google.post.schedule'
+  | 'restaurant.google.post.unschedule'
   | 'restaurant.google.post.instagram_retry'
   | 'restaurant.google.post.remove'
   // デリバリー受注（Uber Eats・出前館・ロケットナウ）。店舗の操作は各サービスへ送るため必ず残す。

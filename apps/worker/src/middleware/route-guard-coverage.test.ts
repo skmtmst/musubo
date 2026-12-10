@@ -807,6 +807,7 @@ const STAFF_FAIL_CLOSED_SNAPSHOT: string[] = [
     'POST /api/restaurant-test/google/posts/:id/instagram/retry',
     'POST /api/restaurant-test/google/posts/:id/publish',
     'POST /api/restaurant-test/google/posts/:id/remove',
+    'POST /api/restaurant-test/google/posts/:id/unschedule',
     'POST /api/restaurant-test/google/reviews/:id/reply',
     'POST /api/restaurant-test/inbound-emails/:id/manual-import',
     'POST /api/restaurant-test/inbound/reservations',

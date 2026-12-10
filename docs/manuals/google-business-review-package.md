@@ -123,8 +123,8 @@ Googleは不足があると、申請書に書いたデベロッパー連絡先�
 
 ### Q3. Do you perform any automated writes to Business Profile?
 
-行わない。Googleへ送るのは、ログインした店舗側の担当者（`owner` または `admin`）が確認画面で送信内容を読み、ボタンを押したときだけ。4つの書き込みAPIすべてが、確認済みフラグが無いとリクエストを拒否する（`confirmation_required`）。
-裏側で定期実行しているのは読み取りの再同期だけで、書き込み関数を読み込んでいない。
+musuboが自分で内容を決めて送ることは行わない。Googleへ送るのは、ログインした店舗側の担当者（`owner` または `admin`）が確認画面で送信内容を読み、ボタンを押したときだけ。投稿だけは、同じ確認画面で内容と公開する日時を確かめて予約すると、その日時にその投稿を1回送る（日時の前なら取り消せる。定期処理「google scheduled posts」）。4つの書き込みAPIすべてが、確認済みフラグが無いとリクエストを拒否する（`confirmation_required`）。
+裏側で定期実行しているのは、読み取りの再同期（書き込み関数を読み込んでいない）と、利用者が予約した投稿の送信だけ。
 根拠：各ルートの役割チェックと確認フラグ、`google-business-resync.ts` の読み込み一覧、同上の回帰テスト。
 
 ### Q4. How long do you store content retrieved from the APIs?

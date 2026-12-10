@@ -1597,6 +1597,7 @@
 - 更新履歴：ダッシュボードの案内と期間操作の並びの変更（運用者向け・2026-11-25確認） [反映履歴](release-log/unreleased/236-kenta-dashboard-order.md)
 - [画面の直しの列車（登録・Instagram・ダッシュボード）](release-log/unreleased/237-kenta-train-screens.md) — 反映履歴、確認 2026-11-25。
 - [投稿に画像を10枚まで入れる変更の反映履歴](release-log/unreleased/425-claude-google-post-multi-image.md) — 反映履歴、確認 2026-12-10。
+- [投稿を日時を指定して予約する変更の反映履歴](release-log/unreleased/426-claude-google-post-schedule.md) — 反映履歴、確認 2026-12-10。
 
 
 

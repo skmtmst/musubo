@@ -48,6 +48,7 @@ const processors = vi.hoisted(() => Object.fromEntries([
   "syncXServerSupportMailbox",
   "processFriendFieldReminders",
   "processGoogleBusinessHourlyResync",
+  "publishDueGooglePosts",
   "refreshAllNenTags",
   "purgeExpiredAnalyticsReadData",
   "recordFriendSnapshot",
@@ -137,6 +138,10 @@ vi.mock('./services/google-business-resync.js',async original=>({
   processGoogleBusinessHourlyResync:processors.processGoogleBusinessHourlyResync,
   processGoogleBusinessDailyMetrics:processors.processGoogleBusinessDailyMetrics,
 }));
+vi.mock('./routes/restaurant-google-posts.js',async original=>({
+  ...await original<Record<string,unknown>>(),
+  publishDueGooglePosts:processors.publishDueGooglePosts,
+}));
 vi.mock('./services/insight-fetcher.js',async original=>({
   ...await original<Record<string,unknown>>(),
   processInsightFetch:processors.processInsightFetch,
@@ -211,6 +216,7 @@ const processorCases = [
   ["support email sync", "syncXServerSupportMailbox", "frequentHeavy"],
   ["friend field reminders", "processFriendFieldReminders", "frequentHeavy"],
   ["google business resync", "processGoogleBusinessHourlyResync", "frequentHeavy"],
+  ["google scheduled posts", "publishDueGooglePosts", "frequentHeavy"],
   ["NEN tag refresh", "refreshAllNenTags", "sixHourlyHeavy"],
   ["analytics retention purge", "purgeExpiredAnalyticsReadData", "sixHourlyHeavy"],
   ["friend snapshot", "recordFriendSnapshot", "sixHourlyHeavy"],
@@ -274,7 +280,7 @@ test('設定済みのCron式は実際のレーンを呼び、通知は重いレ�
   const crons=JSON.parse(config.match(/^crons\s*=\s*(\[[^\n]+\])/m)![1]!) as string[];
   expect(new Set(crons)).toEqual(new Set(Object.values(SCHEDULED_CRONS)));
   const expected = {
-    frequentHeavy: ['friend bulk runs','analytics cross','mileage projection','ad conversion outbox retry','analytics url exposure projection','analytics projection','account health','broadcast insights','NEN rich menu jobs','support email sync','friend field reminders','google business resync'],
+    frequentHeavy: ['friend bulk runs','analytics cross','mileage projection','ad conversion outbox retry','analytics url exposure projection','analytics projection','account health','broadcast insights','NEN rich menu jobs','support email sync','friend field reminders','google business resync','google scheduled posts'],
     sixHourlyHeavy: ['expired trusted logins','NEN tag refresh','analytics retention purge','friend snapshot','media usage scan','following mileage','booking expirer','event booking expirer','billing invoice sync','restaurant raw mail retention','google business metrics','tenant data retention purge','delivery orphan cleanup','registration application retention'],
   };
   const classified=new Set(FEATURE_JOB_MANIFEST.map(job=>job.name));

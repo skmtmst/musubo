@@ -226,6 +226,8 @@ export type GooglePost = {
   /** `null` は「この口が Instagram 同時投稿に未対応」。札も操作も出さない。 */
   instagram: GooglePostInstagram | null
   publishMode: 'now' | 'scheduled'
+  /** 日時を指定したときの公開する日時（UTC の ISO 文字列）。 */
+  publishAt?: string | null
   status: GooglePostStatus
   googleState: string | null
   searchUrl: string | null
@@ -246,6 +248,8 @@ export type GooglePostDraftInput = {
   offer?: GooglePostOffer | null
   mediaId?: string | null
   mediaOriginalId?: string | null
+  publishMode?: 'now' | 'scheduled'
+  publishAt?: string | null
   /** Instagram 同時投稿（★V8-B `U1X7T2`／2026-10-07 承認）。`caption` が空なら本文を使う。 */
   instagram?: { enabled: boolean; caption?: string | null; mediaId?: string | null; originalMediaId?: string | null; extraMedia?: Array<{ mediaId: string; originalMediaId: string | null }> } | null
 }
@@ -373,8 +377,10 @@ export const restaurantGoogleApi = {
     fetchApi<{ success: true; post: GooglePost }>(withAccount(`${base}/posts/${encodeURIComponent(id)}`, accountId), { method: 'PUT', body: JSON.stringify(input) }),
   cancelPost: (accountId: string, id: string) =>
     fetchApi<{ success: true; post: GooglePost }>(withAccount(`${base}/posts/${encodeURIComponent(id)}/cancel`, accountId), { method: 'POST', body: '{}' }),
+  unschedulePost: (accountId: string, id: string) =>
+    fetchApi<{ success: true; post: GooglePost }>(withAccount(`${base}/posts/${encodeURIComponent(id)}/unschedule`, accountId), { method: 'POST', body: '{}' }),
   publishPost: (accountId: string, id: string) =>
-    fetchApi<{ success: true; alreadyPublished: boolean; post: GooglePost }>(withAccount(`${base}/posts/${encodeURIComponent(id)}/publish`, accountId), { method: 'POST', body: JSON.stringify({ confirmed: true }) }),
+    fetchApi<{ success: true; alreadyPublished?: boolean; scheduled?: boolean; post: GooglePost }>(withAccount(`${base}/posts/${encodeURIComponent(id)}/publish`, accountId), { method: 'POST', body: JSON.stringify({ confirmed: true }) }),
   removePost: (accountId: string, id: string, expected?: { expectedPostRevision: number; expectedConnectionRevision: number; expectedConnectionId: string }) =>
     fetchApi<{ success: true; post: GooglePost }>(withAccount(`${base}/posts/${encodeURIComponent(id)}/remove`, accountId), { method: 'POST', body: JSON.stringify({ confirmed: true, ...expected }) }),
   /** Instagram だけをもう一度送る（Google の公開はそのまま・★V8-B `HEEN9`／2026-10-07 承認）。 */

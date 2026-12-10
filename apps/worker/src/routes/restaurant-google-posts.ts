@@ -11,8 +11,9 @@ import { inputError, inputJsonBoundary, inputShapeErrors } from '../lib/input-er
  *   送信は更新ではなく作成（Local Posts APIには冪等キーが無い）。競合検出ではなく重複検出になる。
  * - 送信直前に必ずGoogle側の最新を取り直し、pending_confirmの行に限りcontent_fingerprintで照合してから
  *   作成する（同じ内容を二重に送らない）。
- * - 第3段は「今すぐ公開」のみ。日時指定の予約投稿・繰り返し開催・投稿の編集・動画は受け付けない
- *   （画面には見えるが押せない。Google側の実際の挙動が未検証なため）。
+ * - 公開は「今すぐ」と「日時を指定」。日時を指定した投稿は確認のあと「予約」になり、時刻を過ぎた最初の
+ *   定期処理（publishDueGooglePosts）が Google へ出す（Local Posts API に予約の口は無い）。
+ *   繰り返し開催・公開後の編集・動画は受け付けない。
  * - 画像は社内の登録メディアから選ぶ（Local Postsのmediaはpublic URLのsourceUrlしか対応しないため）。
  * - 書き込みは GOOGLE_BUSINESS_WRITE_ENABLED=true の環境だけ。送信・削除は owner / admin だけ。
  */
@@ -23,6 +24,7 @@ import type { Env } from '../worker-env.js';
 import { requireRole } from '../middleware/role-guard.js';
 import { auditLog } from '../lib/audit-log.js';
 import { dbFor } from '../services/db-router.js';
+import { createFeatureJobGate } from '../services/feature-enforcement.js';
 import { GoogleBusinessError, type RequestOptions } from '../services/google-business.js';
 import { todayIn } from '../services/google-business-profile.js';
 import {
@@ -51,12 +53,15 @@ import {
 } from '../services/instagram.js';
 import {
   accessTokenFor,
+  accessTokenForConnection,
+  connectionForEnv,
   fail,
   googleAccessGuard,
   googleErrorResponse,
   nowIso,
   requireConnectedStore,
   setConnectionStatus,
+  setConnectionStatusForEnv,
   storeFor,
   writeEnabled,
   type StoreContext,
@@ -208,6 +213,11 @@ function draftFromRow(row: PostRow): PostDraft {
 
 /** 送信中（pending）のまま、裏の処理が終わらなかったとみなすまでの時間。これを過ぎたら失敗として見せ、再送できるようにする。 */
 export const INSTAGRAM_PENDING_STALE_MS = 2 * 60 * 1000;
+/** 予約できるのは今から1分より先、90日先まで。 */
+const SCHEDULE_MIN_LEAD_MS = 60 * 1000;
+const SCHEDULE_MAX_AHEAD_MS = 90 * 24 * 60 * 60 * 1000;
+/** 定期処理が止まっていて時刻から丸1日を過ぎた予約は、黙って出さずに失敗にする。 */
+export const SCHEDULE_MISSED_MS = 24 * 60 * 60 * 1000;
 
 /** 送信中のまま置き去りになった行か。裏の処理は応答後およそ30秒までしか動けないので、2分たてば終わっていない。 */
 function instagramPendingStale(row: PostRow, now = Date.now()): boolean {
@@ -262,6 +272,7 @@ function publicPost(row: PostRow) {
     media: storedMedia.media.map((item) => ({ ...item, originalMediaId: storedMedia.originals.googleMediaId })),
     instagram: publicInstagram(row),
     publishMode: row.publish_mode,
+    publishAt: row.publish_at,
     status: row.status,
     googleState: row.google_state,
     searchUrl: row.search_url,
@@ -302,6 +313,9 @@ interface DraftInput {
   offer: PostOffer | null;
   mediaId: string | null;
   mediaOriginalId: string | null;
+  /** 公開方法。日時を指定したときだけ publishAt（UTC の ISO 文字列）を持つ。 */
+  publishMode: 'now' | 'scheduled';
+  publishAt: string | null;
   /** Instagram へも同時に出すか。`caption` が null なら Google の本文をそのまま使う。 */
   instagram: { enabled: boolean; caption: string | null; mediaId: string | null; originalMediaId: string | null; extraMedia: InstagramExtraMedia[] };
 }
@@ -341,7 +355,15 @@ function parseDraftInput(body: Record<string, unknown>): DraftInput | null {
     originalMediaId: typeof rawInstagram?.originalMediaId === 'string' && rawInstagram.originalMediaId ? rawInstagram.originalMediaId : null,
     extraMedia: parseInstagramExtras(rawInstagram?.extraMedia),
   };
-  return { kind, summary, title, schedule, cta, offer, mediaId, mediaOriginalId, instagram };
+  const publishMode: 'now' | 'scheduled' = body.publishMode === 'scheduled' ? 'scheduled' : 'now';
+  const publishAtMs = typeof body.publishAt === 'string' ? Date.parse(body.publishAt) : Number.NaN;
+  const publishAt = publishMode === 'scheduled' && Number.isFinite(publishAtMs) ? new Date(publishAtMs).toISOString() : null;
+  return { kind, summary, title, schedule, cta, offer, mediaId, mediaOriginalId, instagram, publishMode, publishAt };
+}
+
+/** 日時を指定した下書きの決まり。過ぎた日時かどうかは、予約する（確認の）ときに見る。 */
+function publishAtDraftError(input: DraftInput): string | null {
+  return input.publishMode === 'scheduled' && !input.publishAt ? '公開する日時を入力してください' : null;
 }
 
 function serializeMedia(media: MediaRef[], input: DraftInput): string {
@@ -359,8 +381,8 @@ async function insertDraft(c: Context<Env>, store: StoreContext, input: DraftInp
       `INSERT INTO rt_google_posts
          (id, store_id, kind, summary, title, event_start_date, event_start_time, event_end_date, event_end_time,
           cta_type, cta_url, coupon_code, redeem_online_url, terms_conditions, media_json,
-          instagram_enabled, instagram_caption, instagram_media_id, status, staff_id, staff_name)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?)`,
+          instagram_enabled, instagram_caption, instagram_media_id, publish_mode, publish_at, status, staff_id, staff_name)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?)`,
     )
     .bind(
       id,
@@ -381,6 +403,8 @@ async function insertDraft(c: Context<Env>, store: StoreContext, input: DraftInp
       input.instagram.enabled ? 1 : 0,
       input.instagram.caption,
       input.instagram.enabled ? (input.instagram.mediaId ?? input.mediaId) : null,
+      input.publishMode,
+      input.publishAt,
       staff?.id ?? null,
       staff?.name ?? null,
     )
@@ -394,7 +418,7 @@ async function updateDraft(c: Context<Env>, store: StoreContext, id: string, inp
       `UPDATE rt_google_posts SET
          confirmation_revision = confirmation_revision + 1, kind = ?, summary = ?, title = ?, event_start_date = ?, event_start_time = ?, event_end_date = ?, event_end_time = ?,
          cta_type = ?, cta_url = ?, coupon_code = ?, redeem_online_url = ?, terms_conditions = ?, media_json = ?,
-         instagram_enabled = ?, instagram_caption = ?, instagram_media_id = ?, updated_at = ?
+         instagram_enabled = ?, instagram_caption = ?, instagram_media_id = ?, publish_mode = ?, publish_at = ?, updated_at = ?
        WHERE id = ? AND store_id = ?`,
     )
     .bind(
@@ -414,6 +438,8 @@ async function updateDraft(c: Context<Env>, store: StoreContext, id: string, inp
       input.instagram.enabled ? 1 : 0,
       input.instagram.caption,
       input.instagram.enabled ? (input.instagram.mediaId ?? input.mediaId) : null,
+      input.publishMode,
+      input.publishAt,
       nowIso(),
       id,
       store.id,
@@ -486,11 +512,15 @@ interface InstagramConnectionRow {
  */
 async function crossPostToInstagram(c: Context<Env>, store: StoreContext, row: PostRow): Promise<void> {
   // 応答を返したあとに裏で動くことがあるので、リクエストから読む値は最初に控える。
-  const origin = c.env.WORKER_URL || new URL(c.req.url).origin;
+  await crossPostToInstagramForEnv(c.env, c.env.WORKER_URL || new URL(c.req.url).origin, store, row);
+}
+
+/** 画面からの公開と、予約の定期処理の両方から使う。 */
+async function crossPostToInstagramForEnv(env: Env['Bindings'], origin: string, store: StoreContext, row: PostRow): Promise<void> {
   try {
-    const cfg = instagramConfig(c.env);
+    const cfg = instagramConfig(env);
     if (!cfg) throw new InstagramError('instagram_unconfigured', 503);
-    const connection = await dbFor(c.env)
+    const connection = await dbFor(env)
       .prepare(
         // 772で接続が複数持てるようになったので、並び順を決めて同時投稿の宛先を固定する
         // （並びを書かないと複数接続のとき宛先が実行ごとに変わりうる）。
@@ -511,20 +541,20 @@ async function crossPostToInstagram(c: Context<Env>, store: StoreContext, row: P
 
     // 下書き時に選んだ画像をそのまま使う。後から参照できるよう instagram_media_id に控えてある。
     const mediaId = row.instagram_media_id ?? parseMedia(row.media_json)[0]?.mediaId ?? null;
-    const media = mediaId ? await getMediaById(dbFor(c.env), mediaId, store.lineAccountId) : null;
+    const media = mediaId ? await getMediaById(dbFor(env), mediaId, store.lineAccountId) : null;
     if (!media || media.kind !== 'image' || media.archived_at)
       throw new InstagramError('instagram_image_unavailable', 422);
 
     const sourceUrl = media.public_url ?? `${origin}/images/${media.r2_key}`;
-    const imageUrl = await instagramImageUrl(c.env, { r2Key: media.r2_key, sourceUrl, origin });
+    const imageUrl = await instagramImageUrl(env, { r2Key: media.r2_key, sourceUrl, origin });
     // 2枚目からの画像。1枚でも読めなければ、欠けたまま出さずに失敗にする。
     const extraImageUrls: string[] = [];
     for (const extra of parseMediaStorage(row.media_json).instagramExtras.slice(0, INSTAGRAM_EXTRA_MEDIA_MAX)) {
-      const extraMedia = await getMediaById(dbFor(c.env), extra.mediaId, store.lineAccountId);
+      const extraMedia = await getMediaById(dbFor(env), extra.mediaId, store.lineAccountId);
       if (!extraMedia || extraMedia.kind !== 'image' || extraMedia.archived_at)
         throw new InstagramError('instagram_image_unavailable', 422);
       const extraSource = extraMedia.public_url ?? `${origin}/images/${extraMedia.r2_key}`;
-      extraImageUrls.push(await instagramImageUrl(c.env, { r2Key: extraMedia.r2_key, sourceUrl: extraSource, origin }));
+      extraImageUrls.push(await instagramImageUrl(env, { r2Key: extraMedia.r2_key, sourceUrl: extraSource, origin }));
     }
     const pageToken = await decryptInstagramCredential(connection.page_token_encrypted, cfg.encryptionKey);
     // Instagram 用の文章が無ければ Google の本文をそのまま使う。
@@ -534,7 +564,7 @@ async function crossPostToInstagram(c: Context<Env>, store: StoreContext, row: P
       caption: row.instagram_caption ?? row.summary,
     });
     // instagram_media_id は再送で同じ画像を引くための社内メディアIDなので、Meta 側のIDで上書きしない。
-    await setStatus(c, store.id, row.id, {
+    await setStatusForEnv(env, store.id, row.id, {
       instagramStatus: 'published',
       instagramPermalink: published.permalink,
       instagramError: null,
@@ -552,7 +582,7 @@ async function crossPostToInstagram(c: Context<Env>, store: StoreContext, row: P
       upstreamCode: upstreamCode ? Number(upstreamCode[1]) : undefined,
       upstreamSubcode: upstreamSubcode ? Number(upstreamSubcode[1]) : undefined,
     });
-    await setStatus(c, store.id, row.id, { instagramStatus: 'failed', instagramError: code, instagramPermalink: null });
+    await setStatusForEnv(env, store.id, row.id, { instagramStatus: 'failed', instagramError: code, instagramPermalink: null });
   }
 }
 
@@ -737,7 +767,7 @@ restaurantGooglePosts.post('/api/restaurant-test/google/posts/sync', inputJsonBo
 
 // ---------- 下書き ----------
 
-restaurantGooglePosts.post('/api/restaurant-test/google/posts', inputJsonBoundary({ instagram: ['object', 'null'] }), async (c) => {
+restaurantGooglePosts.post('/api/restaurant-test/google/posts', inputJsonBoundary({ instagram: ['object', 'null'], publishAt: ['string', 'null'] }), async (c) => {
   const store = await storeFor(c);
   if (!store) return fail(c, 404, 'このLINEアカウントに店舗が紐付いていません');
   const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
@@ -750,6 +780,8 @@ restaurantGooglePosts.post('/api/restaurant-test/google/posts', inputJsonBoundar
   if (!input) return fail(c, 400, 'kind が不正です', { code: 'invalid_request' }, ["kind","summary","title","schedule","cta","offer","mediaId"]);
   const instagramError = instagramDraftError(input);
   if (instagramError) return fail(c, 400, instagramError, { code: 'invalid_request' }, [!input.instagram.mediaId && !input.mediaId ? 'instagram.mediaId' : input.instagram.extraMedia.length > INSTAGRAM_EXTRA_MEDIA_MAX ? 'instagram.extraMedia' : 'instagram.caption']);
+  const publishAtError = publishAtDraftError(input);
+  if (publishAtError) return fail(c, 400, publishAtError, { code: 'invalid_request' }, ['publishAt']);
   const mediaResult = await resolveMedia(c, store, input.mediaId);
   if (!mediaResult.ok) return fail(c, 404, mediaResult.error, { code: 'media_not_found' });
   if (input.mediaOriginalId && input.mediaOriginalId !== input.mediaId) {
@@ -793,7 +825,7 @@ restaurantGooglePosts.get('/api/restaurant-test/google/posts/:id', async (c) => 
   });
 });
 
-restaurantGooglePosts.put('/api/restaurant-test/google/posts/:id', inputJsonBoundary({ instagram: ['object', 'null'] }), async (c) => {
+restaurantGooglePosts.put('/api/restaurant-test/google/posts/:id', inputJsonBoundary({ instagram: ['object', 'null'], publishAt: ['string', 'null'] }), async (c) => {
   const store = await storeFor(c);
   if (!store) return fail(c, 404, 'このLINEアカウントに店舗が紐付いていません');
   const row = await postFor(c, store.id, c.req.param('id'));
@@ -809,6 +841,8 @@ restaurantGooglePosts.put('/api/restaurant-test/google/posts/:id', inputJsonBoun
   if (!input) return fail(c, 400, 'kind が不正です', { code: 'invalid_request' }, ["kind","summary","title","schedule","cta","offer","mediaId"]);
   const instagramError = instagramDraftError(input);
   if (instagramError) return fail(c, 400, instagramError, { code: 'invalid_request' }, [!input.instagram.mediaId && !input.mediaId ? 'instagram.mediaId' : input.instagram.extraMedia.length > INSTAGRAM_EXTRA_MEDIA_MAX ? 'instagram.extraMedia' : 'instagram.caption']);
+  const publishAtError = publishAtDraftError(input);
+  if (publishAtError) return fail(c, 400, publishAtError, { code: 'invalid_request' }, ['publishAt']);
   const mediaResult = await resolveMedia(c, store, input.mediaId);
   if (!mediaResult.ok) return fail(c, 404, mediaResult.error, { code: 'media_not_found' });
   if (input.mediaOriginalId && input.mediaOriginalId !== input.mediaId) {
@@ -847,6 +881,22 @@ restaurantGooglePosts.post('/api/restaurant-test/google/posts/:id/cancel', input
   return c.json({ success: true, post: publicPost((await postFor(c, store.id, row.id))!) });
 });
 
+/** 予約を取り消して下書きへ戻す（時刻の前だけ。戻したあとは今までどおり直せる）。 */
+restaurantGooglePosts.post('/api/restaurant-test/google/posts/:id/unschedule', requireRole('owner', 'admin'), inputJsonBoundary(), async (c) => {
+  const store = await storeFor(c);
+  if (!store) return fail(c, 404, 'このLINEアカウントに店舗が紐付いていません');
+  const row = await postFor(c, store.id, c.req.param('id'));
+  if (!row) return fail(c, 404, '投稿が見つかりません');
+  // 定期処理が送信を始めた行は戻さない（状態を見て1文で書き換える）。
+  const result = await dbFor(c.env, store.id)
+    .prepare(`UPDATE rt_google_posts SET status = 'draft', confirmation_revision = confirmation_revision + 1, updated_at = ? WHERE id = ? AND store_id = ? AND status = 'scheduled'`)
+    .bind(nowIso(), row.id, store.id)
+    .run();
+  if (!result.meta.changes) return fail(c, 409, 'この投稿の予約は取り消せません', { code: 'not_scheduled' });
+  auditLog(c, 'restaurant.google.post.unschedule', { id: row.id, kind: 'rt_google_post' }, { lineAccountId: store.lineAccountId });
+  return c.json({ success: true, post: publicPost((await postFor(c, store.id, row.id))!) });
+});
+
 // ---------- 公開 ----------
 
 restaurantGooglePosts.post('/api/restaurant-test/google/posts/:id/publish', requireRole('owner', 'admin'), inputJsonBoundary({"confirmed":["boolean"]}), async (c) => {
@@ -866,12 +916,24 @@ restaurantGooglePosts.post('/api/restaurant-test/google/posts/:id/publish', requ
   if (row.connection_id && row.connection_id !== connection.id) {
     return fail(c, 409, 'この投稿は別のGoogle接続で送信を始めています', { code: 'connection_mismatch' });
   }
-  if (row.publish_mode === 'scheduled') return fail(c, 400, '日時指定の投稿はこの環境では未対応です', { code: 'not_supported' }, ["store"]);
+  if (row.status === 'scheduled') return c.json({ success: true, scheduled: true, post: publicPost(row) });
 
   const timeZone = await storeTimeZone(c, store.id);
   const draft = draftFromRow(row);
   const validated = validatePostDraft(draft, todayIn(timeZone));
   if (!validated.ok) return fail(c, 400, `投稿の内容を見直してください（${validated.reason}）`, { code: 'invalid_request' }, ["store"]);
+
+  // 日時を指定した投稿は、ここでは Google へ送らずに「予約」にする。時刻を過ぎた最初の定期処理が出す。
+  // 送信結果が不明のまま残った行（pending_confirm）は、下の内容照合つきの送信へ進める。
+  if (row.publish_mode === 'scheduled' && (row.status === 'draft' || row.status === 'failed')) {
+    const publishAt = row.publish_at ? Date.parse(row.publish_at) : Number.NaN;
+    if (!Number.isFinite(publishAt)) return fail(c, 400, '公開する日時を入力してください', { code: 'invalid_request' }, ['publishAt']);
+    if (publishAt <= Date.now() + SCHEDULE_MIN_LEAD_MS) return fail(c, 400, '公開する日時が過ぎています。日時を選び直してください', { code: 'publish_at_past' }, ['publishAt']);
+    if (publishAt > Date.now() + SCHEDULE_MAX_AHEAD_MS) return fail(c, 400, '公開する日時は90日先までで指定してください', { code: 'publish_at_too_far' }, ['publishAt']);
+    await setStatus(c, store.id, row.id, { status: 'scheduled', connectionId: connection.id, error: null });
+    auditLog(c, 'restaurant.google.post.schedule', { id: row.id, kind: 'rt_google_post' }, { lineAccountId: store.lineAccountId });
+    return c.json({ success: true, scheduled: true, post: publicPost((await postFor(c, store.id, row.id))!) });
+  }
 
   let options: RequestOptions;
   try {
@@ -1090,3 +1152,94 @@ restaurantGooglePosts.post('/api/restaurant-test/google/posts/:id/remove', requi
     return googleErrorResponse(c, error);
   }
 });
+
+// ---------- 予約した投稿を時刻に出す（定期処理） ----------
+
+type DuePostRow = PostRow & { store_name: string; organization_id: string; store_line_account_id: string | null; store_timezone: string | null };
+
+/**
+ * 「予約」になっていて時刻を過ぎた投稿を Google へ出す。Instagram へも出す設定なら続けて出す。
+ *
+ * - 送る前に行を「送信結果を確認中」へ書き換え、書き換えられた行だけを送る（同時に2回動いても二重に出さない）。
+ * - 書き込みを許されていない環境・アカウント、接続が切れている、内容が今の決まりに合わない行は、送らずに失敗にする。
+ * - 通信結果が不明なときは確認中のまま残し、定期の取り込み（applyGooglePostsSync）が内容照合で確定させる。
+ */
+export async function publishDueGooglePosts(
+  env: Env['Bindings'],
+  input: { now: string; fetch?: RequestOptions['fetch']; limit?: number },
+): Promise<{ published: number; failed: number; unknown: number }> {
+  const db = dbFor(env);
+  const due = await db
+    .prepare(
+      `SELECT p.*, s.name AS store_name, s.organization_id, s.line_account_id AS store_line_account_id, s.timezone AS store_timezone
+         FROM rt_google_posts p JOIN rt_stores s ON s.id = p.store_id
+        WHERE p.status = 'scheduled' AND p.publish_mode = 'scheduled' AND p.publish_at IS NOT NULL AND p.publish_at <= ?
+        ORDER BY p.publish_at, p.id LIMIT ?`,
+    )
+    .bind(input.now, input.limit ?? 20)
+    .all<DuePostRow>();
+  const result = { published: 0, failed: 0, unknown: 0 };
+  const gate = createFeatureJobGate();
+  for (const row of due.results ?? []) {
+    // 飲食店の機能を止めているアカウントの予約は、そのまま置いておく（機能を戻せば次の tick で扱う）。
+    if (row.store_line_account_id && !(await gate.canRun(env.DB, row.store_line_account_id, 'restaurant_test', 'google scheduled posts'))) continue;
+    const stop = async (error: string) => {
+      await setStatusForEnv(env, row.store_id, row.id, { status: 'failed', error });
+      result.failed += 1;
+    };
+    if (!row.store_line_account_id) { await stop('not_connected'); continue; }
+    const store: StoreContext = { id: row.store_id, name: row.store_name, organizationId: row.organization_id, lineAccountId: row.store_line_account_id };
+    if (!postWriteEnabled(env, store)) { await stop('write_disabled'); continue; }
+    if (Date.parse(input.now) - Date.parse(row.publish_at!) > SCHEDULE_MISSED_MS) { await stop('schedule_missed'); continue; }
+    const connection = row.connection_id ? await connectionForEnv(env, row.store_id, row.connection_id) : null;
+    if (!connection || connection.status === 'disconnected' || connection.status === 'pending_location' || !connection.location_name) { await stop('not_connected'); continue; }
+    const validated = validatePostDraft(draftFromRow(row), todayIn(row.store_timezone || 'Asia/Tokyo'));
+    if (!validated.ok) { await stop(validated.reason); continue; }
+    let options: RequestOptions;
+    try {
+      options = { fetch: input.fetch ?? fetch, accessToken: await accessTokenForConnection(env, connection) };
+    } catch (error) {
+      await stop(error instanceof GoogleBusinessError ? error.kind : 'unknown');
+      continue;
+    }
+    const fingerprint = await postFingerprintOf(validated.draft);
+    const claimed = await dbFor(env, row.store_id)
+      .prepare(
+        `UPDATE rt_google_posts SET status = 'pending_confirm', request_id = ?, sent_at = ?, content_fingerprint = ?, error = NULL,
+                confirmation_revision = confirmation_revision + 1, updated_at = ?
+          WHERE id = ? AND store_id = ? AND status = 'scheduled'`,
+      )
+      .bind(crypto.randomUUID(), nowIso(), fingerprint, nowIso(), row.id, row.store_id)
+      .run();
+    if (!claimed.meta.changes) continue;
+    try {
+      const created = await createLocalPost(options, connection.location_name, validated.draft);
+      await setStatusForEnv(env, row.store_id, row.id, {
+        status: created.state === 'LIVE' ? 'published' : created.state === 'REJECTED' ? 'rejected' : 'accepted',
+        googlePostName: created.name,
+        googleState: created.state,
+        searchUrl: created.searchUrl,
+        googleCreateTime: created.createTime,
+        googleUpdateTime: created.updateTime,
+        publishedAt: created.state === 'LIVE' ? nowIso() : undefined,
+      });
+      result.published += 1;
+    } catch (error) {
+      const kind = error instanceof GoogleBusinessError ? error.kind : 'unknown';
+      if (kind === 'unavailable' || kind === 'unknown') { result.unknown += 1; continue; }
+      const detail = error instanceof GoogleBusinessError && error.message && !error.message.startsWith('google_') ? error.message : null;
+      await setStatusForEnv(env, row.store_id, row.id, { status: 'failed', error: detail ?? kind });
+      if (kind === 'no_permission') await setConnectionStatusForEnv(env, connection, 'no_permission', 'no_permission');
+      result.failed += 1;
+      continue;
+    }
+    const origin = env.WORKER_PUBLIC_URL || env.WORKER_URL;
+    if (row.instagram_enabled === 1 && origin) {
+      await setStatusForEnv(env, row.store_id, row.id, { instagramStatus: 'pending', instagramError: null });
+      await crossPostToInstagramForEnv(env, origin, store, row);
+    } else if (row.instagram_enabled === 1) {
+      await setStatusForEnv(env, row.store_id, row.id, { instagramStatus: 'failed', instagramError: 'instagram_failed', instagramPermalink: null });
+    }
+  }
+  return result;
+}

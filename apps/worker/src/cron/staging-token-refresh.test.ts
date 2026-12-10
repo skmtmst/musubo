@@ -81,6 +81,22 @@ describe('staging LINE token renewal', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('検証の2分ごとの tick は予約した投稿を出す処理を呼び、外への送信を止めているあいだ・Googleビジネスを切った環境では呼ばない', async () => {
+    const posts = await import('../routes/restaurant-google-posts.js');
+    const due = vi.spyOn(posts, 'publishDueGooglePosts').mockResolvedValue({ published: 0, failed: 0, unknown: 0 });
+    const banners = await import('../services/banner-jobs.js');
+    vi.spyOn(banners, 'processDueBannerGenerations').mockResolvedValue(undefined as never);
+    const db = {} as D1Database;
+    await tick(STAGING_BANNER_GENERATION_CRON, { ...staging, DB: db, GOOGLE_BUSINESS_ENABLED: 'true' });
+    expect(due).toHaveBeenCalledOnce();
+    expect(due.mock.calls[0]![1]).toEqual({ now: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/) });
+    await tick(STAGING_BANNER_GENERATION_CRON, { ...staging, DB: db, GOOGLE_BUSINESS_ENABLED: 'true', STAGING_QA_OUTBOUND_DISABLED: 'true' });
+    await tick(STAGING_BANNER_GENERATION_CRON, { ...staging, DB: db, GOOGLE_BUSINESS_ENABLED: 'false' });
+    await tick(STAGING_BANNER_GENERATION_CRON, { ...staging, DB: db, GOOGLE_BUSINESS_ENABLED: 'true', DEPLOY_ENV: 'production' });
+    expect(due).toHaveBeenCalledOnce();
+    vi.restoreAllMocks();
+  });
+
   it('does not overwrite credentials changed while LINE is issuing a token', async () => {
     const { db, raw } = createTestD1();
     raw.prepare(`INSERT INTO line_accounts (id, name, channel_id, channel_secret, channel_access_token)

@@ -397,6 +397,18 @@ export async function runFrequentHeavyJobs(
         }
       },
     });
+    jobs.push({
+      // 日時を指定して予約した投稿を、時刻を過ぎた最初の tick で Google（と Instagram）へ出す。
+      // 書き込みを許されていない環境・アカウントの行は、送らずに失敗にする（publishDueGooglePosts 側で見る）。
+      name: 'google scheduled posts',
+      run: async () => {
+        const { publishDueGooglePosts } = await import('../routes/restaurant-google-posts.js');
+        const result = await publishDueGooglePosts(env, { now: new Date(event.scheduledTime).toISOString() });
+        if (result.published + result.failed + result.unknown > 0) {
+          logger.log("google_scheduled_posts_tick");
+        }
+      },
+    });
   }
 
   const jstMinutes = toJstParts(new Date(event.scheduledTime)).minutes;
