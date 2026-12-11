@@ -1131,7 +1131,7 @@ export default function RemindersListV8() {
 
         {/* まとめての帯（選ぶと表の下に出る）：止める・再開・フォルダへ移す。 */}
         {canEdit && selectedCount > 0 ? (
-          <BulkBar count={selectedCount} total={reminderList.total} onSelectAll={selectAllReminders} onClear={clearSelection}>
+          <BulkBar filtered={filterActive} count={selectedCount} total={reminderList.total} onSelectAll={selectAllReminders} onClear={clearSelection}>
             <Button
               type="button"
               variant="secondary"
