@@ -319,10 +319,10 @@ describe('V8 リッチメニューの通し：作る→押す所→保存→既�
     await flush()
 
     // 手順①：名前とトーク下の文言を入れて次へ（下書きが作られる）。
-    const nameInput = host.querySelector('#rm-name') as HTMLInputElement
+    const nameInput = document.querySelector('#rm-name') as HTMLInputElement
     expect(nameInput, '名前の入力が見つかりません').toBeTruthy()
     await act(async () => { setInputValue(nameInput, '流れのメニュー') })
-    const chatbarInput = host.querySelector('#rm-chatbar') as HTMLInputElement
+    const chatbarInput = document.querySelector('#rm-chatbar') as HTMLInputElement
     expect(chatbarInput, 'トーク下の文言の入力が見つかりません').toBeTruthy()
     await act(async () => { setInputValue(chatbarInput, 'メニュー') })
     fireEvent.click(screen.getByRole('button', { name: '次へ：ボタンの動き' }))
@@ -347,7 +347,7 @@ describe('V8 リッチメニューの通し：作る→押す所→保存→既�
 
     // 全員への公開を確認するため、表示先を明示して④へ進む。
     fireEvent.click(screen.getByRole('button', { name: '次へ：誰に出すか' }))
-    await screen.findByText('誰に出すか')
+    await screen.findByRole('button', { name: '次へ：公開' })
     fireEvent.click(screen.getByRole('radio', { name: /^すべての友だち/ }))
     fireEvent.click(screen.getByRole('button', { name: '次へ：公開' }))
     await waitFor(() => expect(screen.getAllByText('いつ公開するか').length).toBeGreaterThan(0))
@@ -377,7 +377,7 @@ describe('V8 リッチメニューの通し：作る→押す所→保存→既�
 it.each(['公開する', '予約する'] as const)('未命名の面は下書きを保存でき、%sでは該当欄へ移りAPIを呼ばない', async (action) => {
   renderNode(<NewRichMenuPage />)
   await flush()
-  await act(async () => { setInputValue(host.querySelector('#rm-name') as HTMLInputElement, '未命名の下書き') })
+  await act(async () => { setInputValue(document.querySelector('#rm-name') as HTMLInputElement, '未命名の下書き') })
   fireEvent.click(screen.getByRole('button', { name: '次へ：ボタンの動き' }))
   await waitFor(() => expect(createGroup).toHaveBeenCalledTimes(1))
   await screen.findByText('下書きを保存しました')
@@ -389,7 +389,7 @@ it.each(['公開する', '予約する'] as const)('未命名の面は下書き�
   await waitFor(() => expect(updateGroup).toHaveBeenCalled())
   expect(updateGroup.mock.calls.at(-1)?.[1].pages[0].areas[0].label).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: '次へ：誰に出すか' }))
-  await screen.findByText('誰に出すか')
+  await screen.findByRole('button', { name: '次へ：公開' })
   fireEvent.click(screen.getByRole('button', { name: '次へ：公開' }))
   await waitFor(() => expect(screen.getAllByText('いつ公開するか').length).toBeGreaterThan(0))
   const line = (await screen.findByText('LINE の検査')).closest('li') as HTMLElement
