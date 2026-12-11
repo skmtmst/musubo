@@ -290,7 +290,7 @@ export async function getMileageEarningRulesV6(
 ) {
   const [rows, counts] = await Promise.all([
     db.prepare(
-      `SELECT r.id, r.name, r.event_type, r.source, r.amount, r.initial_status,
+      `SELECT r.id, r.name, r.event_type, r.source, r.amount, r.initial_status, r.conditions,
               r.is_active, r.valid_from, r.valid_until, r.created_at, r.updated_at,
               r.published_version_number,
               d.version, d.draft_json, d.updated_at AS draft_updated_at,
@@ -331,6 +331,7 @@ export async function getMileageEarningRulesV6(
       const grantedMiles = Number(row.granted_miles_30d ?? 0);
       return {
         id: String(row.id),
+        conditions: row.conditions ? JSON.parse(String(row.conditions)) as Record<string, unknown> : {},
         published: {
           name: String(row.name), eventType: String(row.event_type), source: row.source ?? null,
           amount: Number(row.amount), initialStatus: row.initial_status,
