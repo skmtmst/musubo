@@ -62,7 +62,7 @@ export function priceLabel(menu: Pick<BookingMenu, 'price_mode' | 'base_price'>)
   return `¥${polishFormatNumber(menu.base_price)}`
 }
 
-function PhoneChrome({ step, children, foot, interactive = false, bodyScroll = false }: { step: number; children: React.ReactNode; foot: React.ReactNode; interactive?: boolean; bodyScroll?: boolean }) {
+function PhoneChrome({ step, children, foot, interactive = false, bodyScroll = true }: { step: number; children: React.ReactNode; foot: React.ReactNode; interactive?: boolean; bodyScroll?: boolean }) {
   return <LiffPhoneFrame role={interactive ? 'group' : undefined} step={step} footer={<div className={styles.foot}>{foot}</div>}><div className={styles.body} data-body-scroll={bodyScroll || undefined}>{children}</div></LiffPhoneFrame>
 }
 

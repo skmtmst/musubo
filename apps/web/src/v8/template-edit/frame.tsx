@@ -6,6 +6,7 @@
  * 型に無いのは1つだけ：頭のすぐ下の「帯の段」（競合の帯）。
  */
 import { useState, type ReactNode } from 'react'
+import { PreviewFirst } from '@/components/templates/preview-first'
 import { Check } from 'lucide-react'
 import Drawer from '@/components/shared/drawer'
 import HelpTip from '@/components/shared/help-tip'
@@ -15,7 +16,7 @@ import type { TemplateEditHost } from './host'
 import { CreateDialog } from '@/components/templates/create-dialog'
 import { PageFrame, PageHeading } from '@/components/templates/page-frame'
 import PreviewLauncher from '@/components/templates/preview-launcher'
-import { PreviewAside, PreviewShowButton } from '@/components/templates/preview-visibility'
+import { PreviewAside } from '@/components/templates/preview-visibility'
 import tpl from '@/components/templates/page-templates.module.css'
 import StickyBar from '@/components/shared/sticky-bar'
 import styles from './edit.module.css'
@@ -34,6 +35,7 @@ export function TemplateEditFrame({
   band,
   children,
   side,
+  preview,
   footerActions,
   footerInfo,
   status,
@@ -54,6 +56,7 @@ export function TemplateEditFrame({
   band?: ReactNode
   children: ReactNode
   side: ReactNode | ((inDialog: boolean) => ReactNode)
+  preview?: ReactNode | ((inDialog: boolean) => ReactNode)
   /** 閲覧のみでは渡さない（押せない操作は置かない）。 */
   footerActions?: ReactNode
   /** 操作の手前に添える読むだけの一言（下の帯の左）。 */
@@ -72,14 +75,15 @@ export function TemplateEditFrame({
     setAlsoSave(false)
   }
   const effectiveAlsoSave = canSaveTemplate && alsoSave
-  const sideContent = typeof side === 'function' ? side(false) : side
-  const dialogContent = typeof side === 'function' ? side(true) : side
+  const content = (inDialog: boolean) => <PreviewFirst preview={typeof preview === 'function' ? preview(inDialog) : preview}>{typeof side === 'function' ? side(inDialog) : side}</PreviewFirst>
+  const sideContent = content(false)
+  const dialogContent = content(true)
   if (composerHost?.composer) return <Drawer open dirty={false} width="composer" viewportInset heightMode="viewport" title={title} titleAccessory={<span className={styles.composerTitleAccessories}><HelpTip label="この画面の使い方">テンプレートと同じ編集画面です。作ったものをこの吹き出しに入れます。</HelpTip><StatusBadge tone="neutral" dot={false}>{`吹き出し ${composerHost.composer.index + 1} に入ります`}</StatusBadge></span>} onClose={composerHost.onCancel} busy={composerHost.busy} footer={<div className={styles.composerFooter}>
     {canSaveTemplate ? <span className={styles.composerTitleAccessories}><SaveErrorField names={["alsoSave","also_save"]}><ToggleField singleLine title="テンプレートとしても保存する" disabled={composerHost.busy} checked={effectiveAlsoSave} onChange={setAlsoSave}>テンプレートとしても保存する</ToggleField></SaveErrorField><HelpTip label="テンプレートとしても保存する">入れた中身をテンプレートの一覧にも残します。ほかの配信でも呼び出せます。</HelpTip></span> : <span />}
     <span className={styles.composerFooterActions} data-incomplete={Boolean(inputReason) || undefined}><Button disabled={composerHost.busy} onClick={composerHost.onCancel}>キャンセル</Button><Button variant="primary" disabled={composerHost.busy || Boolean(inputReason)} disabledReason={inputReason} busy={composerHost.busy} onClick={() => { if (composerHost.busy || Boolean(inputReason)) return; onComposerInsert?.(effectiveAlsoSave) }}><Check size={16} aria-hidden="true" />この吹き出しに入れる</Button></span>
   </div>}><div className={styles.composerSplit}><div className={styles.composerContent}>{band}{children}</div><aside className={styles.composerSide}>{sideContent}</aside></div></Drawer>
   if (inWindow) return (
-    <CreateDialog title={title} help={description} notice={band} preview={side} previewLabel="届き方" boardId={boardId} busy={inWindow.busy} initialFocusId={inWindow.initialFocusId}
+    <CreateDialog title={title} help={description} notice={band} preview={preview || side ? content : undefined} previewLabel="届き方" boardId={boardId} busy={inWindow.busy} initialFocusId={inWindow.initialFocusId}
       footerLead={footerInfo} footerActions={footerActions ?? <Button onClick={inWindow.onClose}>閉じる</Button>} onClose={inWindow.onClose}>
       {children}
     </CreateDialog>
@@ -90,7 +94,6 @@ export function TemplateEditFrame({
       <PageHeading
         title={title}
         help={description}
-        actions={<PreviewShowButton />}
       />
       {band ? <div className={styles.bandRow}>{band}</div> : null}
       <div className={tpl.asideToggle}><PreviewLauncher label="プレビューを見る">{dialogContent}</PreviewLauncher></div>

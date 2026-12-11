@@ -336,13 +336,16 @@ function QuestionNew({ host }: { host?: TemplateEditHost }) {
         boardId="l87p1J"
         title={id ? '質問を編集' : '質問を作る'}
         description="ボタンで答えてもらい、答えでタグなどを付ける"
+        preview={<>
+            <h2 className={te.previewHead}>届き方</h2>
+            <div className={te.phone}>{phone}</div>
+        </>}
         side={(
           <>
             <CreateSummaryCard title="この質問を使う場所" rows={[]} description={id ? `使用先 ${usageCount}か所` : '保存すると、一斉配信・シナリオから選べます。'}>
               {host ? null : <p className={te.sideText}><TextLink href="/scenarios">シナリオで使う</TextLink></p>}
             </CreateSummaryCard>
-            <h2 className={te.previewHead}>届き方</h2>
-            <div className={te.phone}>{phone}</div>
+
           </>
         )}
         footerActions={(

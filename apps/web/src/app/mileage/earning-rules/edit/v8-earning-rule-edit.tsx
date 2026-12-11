@@ -1,5 +1,7 @@
 'use client'
 
+import { PreviewFirst } from '@/components/templates/preview-first'
+
 /*
  * ★V8-B マイル「たまる決めごとを編集」（作るの板  と同じ器、
  * 競合 ）。
@@ -379,15 +381,7 @@ function EditInner() {
         </div>
 
         <aside className={formStyles.aside}>
-          <section className={formStyles.card} aria-label="この設定だとこう貯まります">
-            <h2 className={formStyles.cardTitle}>この設定だとこう貯まります</h2>
-            <p className={formStyles.hint}>
-              行動した本人に <strong>{validAmount ? value : emptyValue('unknown')}マイル</strong> を付与します。
-              {initialStatus === 'pending' ? '確定するまで使えません。' : ''}
-            </p>
-          </section>
-
-          <section className={formStyles.card} aria-label="お客様への知らせ">
+          <PreviewFirst preview={<><section className={formStyles.card} aria-label="お客様への知らせ">
             <h2 className={formStyles.cardTitle}>お客様への知らせ</h2>
             <LinePreview caption="行動のあと、すぐに届く想定です">
               <div className="text-body">{messageTemplate}</div>
@@ -395,7 +389,15 @@ function EditInner() {
             <Checkbox checked={notifyFriend} onCheckedChange={setNotifyFriend}>
               マイルが付いたら、この内容を自動で知らせる
             </Checkbox>
+          </section></>}><section className={formStyles.card} aria-label="この設定だとこう貯まります">
+            <h2 className={formStyles.cardTitle}>この設定だとこう貯まります</h2>
+            <p className={formStyles.hint}>
+              行動した本人に <strong>{validAmount ? value : emptyValue('unknown')}マイル</strong> を付与します。
+              {initialStatus === 'pending' ? '確定するまで使えません。' : ''}
+            </p>
           </section>
+
+          </PreviewFirst>
         </aside>
       </div>
 

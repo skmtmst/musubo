@@ -516,7 +516,24 @@ function ReminderDetailV8() {
         /></>} />
 
 
-      <PageContent><DetailColumns presentation="notification" toggleLabel={asideExpanded ? 'いまの状態と操作を閉じる' : 'いまの状態と操作を開く'} asideLabel="いまの状態と操作" expanded={asideExpanded} onExpandedChange={setAsideExpanded} aside={<>
+      <PageContent><DetailColumns presentation="notification" toggleLabel={asideExpanded ? 'いまの状態と操作を閉じる' : 'いまの状態と操作を開く'} asideLabel="いまの状態と操作" expanded={asideExpanded} onExpandedChange={setAsideExpanded} preview={<>
+          {tab === 'registrants' ? null : (
+            <div className={styles.phoneWrap}>
+            <LinePreview
+              accountName={accountName}
+              caption={data.summary.nextScheduledAt ? formatMd(data.summary.nextScheduledAt) : '次の送信予定はありません'}
+              note={firstStep?.messageContent.trim() ? '届き方：次に送る通知が、友だちのLINEにこう届きます。差し込みは見本の値です。' : undefined}
+              empty={!firstStep}
+            >
+              {firstStep ? (
+                <LinePreviewMessage accountName={accountName} avatar={accountName.slice(0, 1)} time={nextTime}>
+                  {fillPreviewSample(firstStep.messageContent || '本文はまだありません').text}
+                </LinePreviewMessage>
+              ) : null}
+            </LinePreview>
+            </div>
+          )}
+</>} aside={<>
           <div className={styles.sideActions}>
             {canManage && !isUnpublishedDraft ? (
               data.reminder.isActive ? (
@@ -556,22 +573,7 @@ function ReminderDetailV8() {
             ]}
           />
 
-          {tab === 'registrants' ? null : (
-            <div className={styles.phoneWrap}>
-            <LinePreview
-              accountName={accountName}
-              caption={data.summary.nextScheduledAt ? formatMd(data.summary.nextScheduledAt) : '次の送信予定はありません'}
-              note={firstStep?.messageContent.trim() ? '届き方：次に送る通知が、友だちのLINEにこう届きます。差し込みは見本の値です。' : undefined}
-              empty={!firstStep}
-            >
-              {firstStep ? (
-                <LinePreviewMessage accountName={accountName} avatar={accountName.slice(0, 1)} time={nextTime}>
-                  {fillPreviewSample(firstStep.messageContent || '本文はまだありません').text}
-                </LinePreviewMessage>
-              ) : null}
-            </LinePreview>
-            </div>
-          )}
+
         </>}>
         <div className={styles.main}>
           {reminder?.followupManagement?<Notice tone={reminder.followupManagement.effectiveSendingStatus==='active'?'info':'warn'} action={<Button href={reminder.followupManagement.path}>来店フォローを見る →</Button>}>来店フォロー（{reminder.followupManagement.storeName}）で管理しています。{reminder.followupManagement.reason??'承認された内容で送っています。'}</Notice>:null}

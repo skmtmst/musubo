@@ -581,12 +581,14 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
             title={`ほかの人が${conflict.at ? ` ${conflict.at} に` : '先に'}テンプレート「${conflict.name}」を保存しました`}
             compareBusy={compareBusy} onCompare={openCompare} onReload={reloadLatest} />
         ) : undefined}
-        side={(inDialog) => (
+        preview={(inDialog) => <>
+          <h2 className={styles.previewHead}>届き方</h2>
+            <div className={inDialog ? styles.previewDialog : styles.phone}>{phone}</div>
+        </>}
+        side={(
           <>
             <SenderCard emptyUsage={id && editor.status === 'ready' && editor.usedBy && templateUsageEntries(editor.usedBy).length === 0 ? 'この変更が使われる場所（0か所）。このテンプレートはまだどこからも呼ばれていません。' : undefined} />
             {id && editor.status === 'ready' && editor.usedBy && templateUsageEntries(editor.usedBy).length > 0 ? <UsageCard usedBy={editor.usedBy} published={(editor.publishedVersion ?? 0) >= 1} /> : null}
-            <h2 className={styles.previewHead}>届き方</h2>
-            <div className={inDialog ? styles.previewDialog : styles.phone}>{phone}</div>
           </>
         )}
         status={autosave.label ? <span aria-live="polite" data-autosave-status>{autosave.label}</span> : undefined}

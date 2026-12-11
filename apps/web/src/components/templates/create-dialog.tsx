@@ -4,7 +4,7 @@ import { useEffect, useId, useState, type ReactNode } from 'react'
 import Dialog, { DialogActions } from '@/components/shared/dialog'
 import HelpTip from '@/components/shared/help-tip'
 import PreviewLauncher from './preview-launcher'
-import { PreviewAside, PreviewShowButton } from './preview-visibility'
+import { PreviewAside } from './preview-visibility'
 import styles from './create-dialog.module.css'
 
 export interface CreateDialogProps {
@@ -72,7 +72,6 @@ export function CreateDialog({ title, help, steps, stepKey, notice, preview, pre
   return <Dialog
     open title={title} headerIcon={false} dirty={false} busy={busy}
     titleHelp={help ? <HelpTip label={`${title}の説明`}>{help}</HelpTip> : undefined}
-    headerAction={preview ? <PreviewShowButton /> : undefined}
     designWidth={960} designMinHeight={680} designNode={boardId} designContentPadding="0"
     steps={steps} stepKey={stepKey} initialFocusId={initialFocusId ?? contentId}
     onCancel={onClose}
@@ -84,7 +83,7 @@ export function CreateDialog({ title, help, steps, stepKey, notice, preview, pre
       <div className={styles.split} data-template-region="body">
         {/* 開いたときの入り先にするだけの入れ物。輪郭は出さない（中の欄は自分の輪郭を出す）。 */}
         <div id={contentId} tabIndex={-1} style={{ outline: 'none' }} className={styles.content} data-template-region="content">{children}</div>
-        {preview ? <PreviewAside aria-label={previewLabel} className={styles.preview} contentClassName={styles.previewContent} data-template-region="preview">{aside}</PreviewAside> : null}
+        {preview ? <PreviewAside data-phone-preview-boundary aria-label={previewLabel} className={styles.preview} contentClassName={styles.previewContent} data-template-region="preview">{aside}</PreviewAside> : null}
       </div>
     </div>
   </Dialog>

@@ -25,9 +25,6 @@ const PANES_DESIGN_WIDTH = 800
 const STACK_BELOW = 1052
 /** 右の 2 画面のいちばん小さい文字（11px）が、縮めても 10px を下回らない割合。下回る幅では縦に積む。 */
 const MIN_SCALE = 10 / 11
-/** スマホ枠の幅（--sxp-phone-w）と、右の 2 画面との間（--polish-space-section）。 */
-const PHONE_WIDTH = 330
-const PANES_GAP = 24
 /** 撮影台で日付をそろえる日（日本時間）。 */
 const RECORD_BASE = '2026-11-02T09:00:00+09:00'
 const CIRCLED = '①②③④⑤⑥⑦⑧⑨'
@@ -57,7 +54,12 @@ function useStageScale(rootRef: React.RefObject<HTMLElement | null>) {
       if (!width) return
       // 並べた時は、右の 2 画面の器の幅を設計の幅で割る。積んだ時は縮めない。
       // 器の幅は並べた時の幅で求める（積んでいる間は右の器が全幅になるため、器の幅からスマホ枠と間を引く）。
-      const panesWidth = width - PHONE_WIDTH - PANES_GAP
+      const phone = root.querySelector<HTMLElement>('[data-pane="phone"]')
+      const frame = phone?.parentElement
+      if (!phone || !frame) return
+      const gap = parseFloat(getComputedStyle(frame).columnGap) || 0
+      const phoneWidth = parseFloat(getComputedStyle(root).getPropertyValue('--v8-line-preview-width')) || phone.getBoundingClientRect().width
+      const panesWidth = width - phoneWidth - gap
       const fitted = Math.min(1, panesWidth / PANES_DESIGN_WIDTH)
       const stacked = width < STACK_BELOW || fitted < MIN_SCALE
       const scale = stacked ? 1 : fitted

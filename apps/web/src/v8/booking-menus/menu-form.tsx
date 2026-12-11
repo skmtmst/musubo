@@ -1,5 +1,7 @@
 'use client'
 
+import { PreviewFirst } from '@/components/templates/preview-first'
+
 import { storedStringList } from '@/lib/stored-json'
 import Toggle from '@/components/shared/toggle'
 import { createPageReturnHref } from '@/components/shared/create-page'
@@ -951,10 +953,7 @@ export default function MenuFormV8() {
         ? '変更を保存する'
         : '保存して公開'
 
-  const previewContent = <>
-          <div className={shell.sideActions}>
-            {previewUrl ? <Button href={previewUrl} external><Smartphone size={16} aria-hidden="true" />お客さまに見える画面を確かめる</Button> : null}
-          </div>
+  const previewContent = <PreviewFirst preview={<>
           <p className={shell.sideTitle}>お客さまの予約画面</p>
           {hiddenMenuFields ? <Notice tone="warn">{`${hiddenMenuFields.name}さんには「${draftMenu.name}」は見えません（${hiddenMenuFields.reason}）`}</Notice> : null}
           <>
@@ -964,12 +963,17 @@ export default function MenuFormV8() {
               status={menusStatus}
             />
           </>
+  </>}>
+
+          <div className={shell.sideActions}>
+            {previewUrl ? <Button href={previewUrl} external><Smartphone size={16} aria-hidden="true" />お客さまに見える画面を確かめる</Button> : null}
+          </div>
           <p className={shell.sideLineLink}>
             {previewUrl
               ? <TextLink external href={previewUrl}  >実際の画面で確かめる</TextLink>
               : 'このアカウントには予約画面のURLがまだありません'}
           </p>
-</>
+</PreviewFirst>
 
   return (
     <SaveErrorScope errors={saveErrors}><CreatePage elementRef={formRef} boardId={conflict ? 'v5L19Z' : 'QqER7'} dirty={false}

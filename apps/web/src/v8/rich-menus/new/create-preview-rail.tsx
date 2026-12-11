@@ -1,5 +1,7 @@
 'use client'
 
+import { PreviewFirst } from '@/components/templates/preview-first'
+
 import { knownValue } from '@/lib/known-value'
 
 import type { AccountWithStats } from '@/contexts/account-context'
@@ -80,7 +82,10 @@ type RenderPreviewRailContext = {
 export function renderPreviewRail({ activePage, audience, conditionEmpty, conditionUnsaved, configuredCount, currentDefaultMenu, group, host, hqPreview, pages, previewImageUrl, renderLinePreview, selectedArea, step, tabCount, targetPreview, targetPreviewError, targetPreviewLoading, totalAreaCount }: RenderPreviewRailContext, inDialog = false) {
     return (
       <>
-        {step === 'shape' ? (
+        {/* 1ページの右欄は、見え方を先頭にして確認事項を続ける。 */}
+        <PreviewFirst preview={<>{inDialog ? renderLinePreview() : <div className={`flex w-full min-w-0 flex-col ${styles.stackSection} ${styles.railPhone}`}>
+          {renderLinePreview()}
+        </div>}</>}>{step === 'shape' ? (
           <CreateSummaryCard
             title={host ? '配る前に見ておくところ' : '公開前に見ておくところ'}
             rows={[
@@ -229,9 +234,7 @@ export function renderPreviewRail({ activePage, audience, conditionEmpty, condit
           </CreateSummaryCard>
         ) : null}
 
-        {inDialog ? renderLinePreview() : <div className={`flex w-full min-w-0 flex-col ${styles.stackSection} ${styles.railPhone}`}>
-          {renderLinePreview()}
-        </div>}
+        </PreviewFirst>
       </>
     )
   }

@@ -25,9 +25,10 @@ export function PhonePreviewFitHeight({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     const box = outer.current, content = body.current
     const column = box?.closest<HTMLElement>('[data-template-region="preview"]')
-    if (!box || !content || !column) return
+    if (!box || !content || !column || content.querySelector('[data-phone-preview-scale]')) return
     const page = scrollBox(column)
     const measure = () => {
+      if (content.querySelector('[data-phone-preview-scale]')) { setFit(null); return }
       const natural = content.offsetHeight
       const style = getComputedStyle(column)
       const limit = parseFloat(style.maxHeight)
