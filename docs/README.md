@@ -1,3 +1,4 @@
+- [飲食店の予約手順とコース写真の変更履歴](release-log/unreleased/0000-kenta-rt-liff-steps-1211.md)
 - [面談メニューの会い方の保存修正履歴](release-log/unreleased/430-kenta-meeting-mode-save.md)
 - [一覧の道具の段と運営の前月比の表示修正](release-log/unreleased/401-kenta-list-inset-ops.md)
 - [カルーセル一覧と質問の動きの反映履歴](release-log/unreleased/407-kenta-carousel-qa-actions.md)
