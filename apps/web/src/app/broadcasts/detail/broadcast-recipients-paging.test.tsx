@@ -170,3 +170,12 @@ it('再送は確認窓で確定するまで送らず、取り消しでも送ら�
  await act(async()=>{screen.getByRole('button',{name:'キャンセル',exact:true}).click()})
  expect(fixture.retryFailed).not.toHaveBeenCalled()
 })
+it('再送が失敗した理由は確認窓の中に出る',async()=>{
+ fixture.recipients.mockResolvedValue(page(['一人目'],null))
+ fixture.retryFailed.mockResolvedValue({success:false,error:'版が変わりました'})
+ render(<BroadcastRecipients broadcastId="b1" total={2} version={1}/>)
+ await screen.findByText('一人目')
+ await act(async()=>{screen.getByRole('button',{name:/件を再送/}).click()})
+ await act(async()=>{screen.getByRole('button',{name:'再送する',exact:true}).click()})
+ expect(screen.getByRole('dialog').textContent).toContain('版が変わりました')
+})

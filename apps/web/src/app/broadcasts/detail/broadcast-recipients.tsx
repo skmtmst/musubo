@@ -226,7 +226,7 @@ export default function BroadcastRecipients({
         open={Boolean(retryTarget && retryTarget.id === broadcastId && retryTarget.version === version)}
         title="失敗した人へ再送しますか？"
         description={`失敗した人のうち、再送できる ${retryTarget?.count ?? 0}件へLINEを送ります。送信後は取り消せません。`}
-        confirmLabel="再送する" busy={retryBusy}
+        confirmLabel="再送する" busy={retryBusy} error={retryMessage ?? undefined}
         onConfirm={() => { void handleRetry() }}
         onCancel={() => { if (!retryBusy) setRetryTarget(null) }}
       />
@@ -258,7 +258,7 @@ export default function BroadcastRecipients({
               </span>
             </label>
             <div className="flex flex-wrap gap-2">
-              <Button variant="secondary" onClick={() => setRetryTarget({id:broadcastId,version,count:summary.retryableCount})} disabled={retryBusy || summary.retryableCount === 0}>
+              <Button variant="secondary" onClick={() => { setRetryMessage(null); setRetryTarget({id:broadcastId,version,count:summary.retryableCount}) }} disabled={retryBusy || summary.retryableCount === 0}>
                 再送できる {formatNumber(summary.retryableCount)}件を再送
               </Button>
               <Button variant="secondary" onClick={handleCsv} disabled={csvBusy}>
