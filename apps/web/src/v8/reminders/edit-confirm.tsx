@@ -1,5 +1,7 @@
 'use client'
 
+import { PreviewFirst } from '@/components/templates/preview-first'
+
 import { StageFrame } from './edit-model'
 
 import { reminderPlaceholders, reminderStepTimings, reminderStopSummary, reminderTriggerLabel } from '@/components/reminders/reminder-labels'
@@ -155,7 +157,13 @@ export function ConfirmStageV8({
       {...frame}
       preview={(
         <>
-          <SummaryCardV8
+          <PreviewFirst preview={<><PhoneV8
+            accountName={selectedAccount?.name ?? 'LINE公式アカウント'}
+            chip={firstStep ? `1通目は ${describeReminderTiming(firstStep, settings.deliveryMode)}に届きます` : '通知ステップがありません'}
+            empty={!firstStep}
+            hasSampledBody={Boolean(firstStep?.messageContent.trim())}
+            message={firstStep ? fillPreviewSample(firstStep.messageContent || '本文はまだありません').text : undefined}
+          /></>}><SummaryCardV8
             rows={[
               { key: '基準日', value: reminderTriggerLabel(settings.triggerType) },
               { key: '対象者', value: matchedCount !== null ? `${formatNumber(matchedCount)}人` : emptyValue('unknown') },
@@ -163,13 +171,7 @@ export function ConfirmStageV8({
               { key: '状態', value: '下書き → 有効にする' },
             ]}
           />
-          <PhoneV8
-            accountName={selectedAccount?.name ?? 'LINE公式アカウント'}
-            chip={firstStep ? `1通目は ${describeReminderTiming(firstStep, settings.deliveryMode)}に届きます` : '通知ステップがありません'}
-            empty={!firstStep}
-            hasSampledBody={Boolean(firstStep?.messageContent.trim())}
-            message={firstStep ? fillPreviewSample(firstStep.messageContent || '本文はまだありません').text : undefined}
-          />
+          </PreviewFirst>
         </>
       )}
       footerActions={(

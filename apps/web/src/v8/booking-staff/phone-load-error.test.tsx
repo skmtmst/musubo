@@ -24,3 +24,13 @@ it('読み込めた満席の日だけ満と表示する', () => {
   expect(screen.getAllByText('満').length).toBeGreaterThan(0)
   expect(screen.queryByText('読み込めませんでした')).toBeNull()
 })
+
+it('短い枠でも日時の全候補と取得失敗の再試行へ内部スクロールで到達できる口を保つ', () => {
+  const onRetry = vi.fn()
+  const { container } = render(<PhoneDatetimeStep menu={null} staffName={null} slots={[]} closedDates={[]} closedWeekdays={[]} status="error" onRetry={onRetry} />)
+  const scrollBody = container.querySelector('[data-body-scroll]')
+  expect(scrollBody).toBeTruthy()
+  expect(scrollBody?.contains(screen.getByRole('button', { name: 'もう一度読み込む' }))).toBe(true)
+  fireEvent.click(screen.getByRole('button', { name: 'もう一度読み込む' }))
+  expect(onRetry).toHaveBeenCalledOnce()
+})
