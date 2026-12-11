@@ -124,7 +124,7 @@ describe('Workflows', () => {
 
     const result = await workflows.sendTextToFriend('friend-1', 'Hello!')
 
-    expect(friends.sendMessage).toHaveBeenCalledWith('friend-1', 'Hello!', 'text')
+    expect(friends.sendMessage).toHaveBeenCalledWith('friend-1', 'Hello!', 'text', undefined, undefined)
     expect(result.messageId).toBe('msg-1')
   })
 
@@ -139,7 +139,7 @@ describe('Workflows', () => {
 
     const result = await workflows.sendFlexToFriend('friend-1', flexJson)
 
-    expect(friends.sendMessage).toHaveBeenCalledWith('friend-1', flexJson, 'flex')
+    expect(friends.sendMessage).toHaveBeenCalledWith('friend-1', flexJson, 'flex', undefined, undefined)
     expect(result.messageId).toBe('msg-2')
   })
 })
