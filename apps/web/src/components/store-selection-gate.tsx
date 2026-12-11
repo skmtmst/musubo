@@ -1,6 +1,5 @@
 'use client'
 
-import { useEffect, useState } from 'react'
 import { usePathname } from 'next/navigation'
 import AccountRequiredState from '@/components/shared/account-required-state'
 import Button from '@/components/shared/button'
@@ -17,12 +16,9 @@ export default function StoreSelectionGate({ children }: { children: React.React
   const { loading, selectedAccountId, accounts, error, refreshing, refreshAccounts, setSelectedAccountId } = useAccount()
   const location = useListLocation()
   const decision = decideStoreRoute(pathname, loading, selectedAccountId)
-  // 「店舗を選ぶ」から戻る先（元の通知編集など）を持ち越す。
-  // クエリは window からしか取れないのでマウント後に組み立てる（NEXT-07）。
-  const [selectHref, setSelectHref] = useState('/hq')
-  useEffect(() => {
-    setSelectHref(storeSelectionHref(`${window.location.pathname}${window.location.search}`))
-  }, [pathname])
+  // 「店舗を選ぶ」から戻る先（元の通知編集など）を持ち越す。今の URL（ページ内の印は除く）から描くたびに作り、
+  // 同じ画面のままクエリだけが変わった時（戻る・進むを含む）も古いクエリへ戻さない。
+  const selectHref = storeSelectionHref(location.split('#')[0] || null)
 
   if (decision === 'show') {
     if (!selectedAccountId || isAccountIndependentRoute(pathname)) return <>{children}</>
