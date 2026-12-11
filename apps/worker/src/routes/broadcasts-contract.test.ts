@@ -187,7 +187,7 @@ describe('broadcast data contracts', () => {
     expect(body.data.conditionAxes.broadcastOnly).toHaveLength(6);
   });
 
-  it('A34/#445: 統括が固定した宛先はタグが増減しても停止後も詳細・一覧・台帳・統括で同じ人数を保つ', async () => {
+  it('統括が固定した宛先はタグが増減しても停止後も詳細・一覧・台帳・統括で同じ人数を保つ', async () => {
     const input = { title: '統括からの予約', messageType: 'text', messageContent: '本文', accountIds: ['account-1'], accountTagIds: [], excludedAccountIds: [], audience: { kind: 'all' }, scheduledAt: '2026-09-08T10:00:00.000Z' };
     testDb.raw.prepare("INSERT INTO hq_broadcast_runs(id,tenant_id,request_id,actor_id,input_json,status) VALUES ('hq-count','tenant-1','hq-count','owner-1',?,'scheduled')").run(JSON.stringify(input));
     testDb.raw.exec("INSERT INTO tags(id,name,line_account_id) VALUES ('fixed-tag','固定したタグ','account-1')");
@@ -224,7 +224,7 @@ describe('broadcast data contracts', () => {
     await check();
   });
 
-  it.each([2, 0])('A34/#445: 固定印のない停止済み下書きは保存人数%sを再集計しない', async count => {
+  it.each([2, 0])('固定印のない停止済み下書きは保存人数%sを再集計しない', async count => {
     insertFriend(testDb.raw, 'changed-after-stop', { line_account_id: 'account-1' });
     seedBroadcast(testDb, 'stopped-count', { status: 'draft', total_count: count, success_count: 0, sent_at: null, stopped_at: '2026-09-07T12:00:00Z' });
     const expected = count > 0 ? count : null;
@@ -233,7 +233,7 @@ describe('broadcast data contracts', () => {
     expect(await (await instance.request('/api/broadcasts?lineAccountId=account-1')).json()).toMatchObject({ data: [expect.objectContaining({ totalCount: expected })] });
   });
 
-  it.each([0, 'broken'])('A34/#445: 統括の固定人数%sは実0人と読めない印を区別する', async count => {
+  it.each([0, 'broken'])('統括の固定人数%sは実0人と読めない印を区別する', async count => {
     testDb.raw.exec("INSERT INTO hq_broadcast_runs(id,tenant_id,request_id,actor_id,input_json) VALUES ('hq-edge','tenant-1','hq-edge','owner-1','{}')");
     insertFriend(testDb.raw, 'not-in-snapshot', { line_account_id: 'account-1' });
     seedBroadcast(testDb, 'hq-edge', { status: 'scheduled', total_count: 0, success_count: 0, sent_at: null, hq_run_id: 'hq-edge',
@@ -250,7 +250,7 @@ describe('broadcast data contracts', () => {
 
   it.each([
     ['sending', 2], ['sent', 2], ['sending', 'broken'], ['sent', 'broken'],
-  ] as const)('A34/#445: %s の統括配信は固定印%sより送信記録の人数を保つ', async (status, snapshotCount) => {
+  ] as const)('%s の統括配信は固定印%sより送信記録の人数を保つ', async (status, snapshotCount) => {
     testDb.raw.exec("INSERT INTO hq_broadcast_runs(id,tenant_id,request_id,actor_id,input_json) VALUES ('hq-started','tenant-1','hq-started','owner-1','{}')");
     seedBroadcast(testDb, 'hq-started', { status, total_count: 3, hq_run_id: 'hq-started', stopped_at: status === 'sending' ? '2026-09-07T12:00:00Z' : null,
       message_options_json: JSON.stringify({ hqAudienceSnapshot: { count: snapshotCount, recipientToken: 'a'.repeat(64) } }) });
