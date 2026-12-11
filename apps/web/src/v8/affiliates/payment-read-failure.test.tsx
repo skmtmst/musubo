@@ -2,13 +2,13 @@
 import React from 'react'
 import {afterEach,beforeEach,it,expect,vi} from 'vitest'
 import {render,screen,fireEvent,cleanup,waitFor} from '@testing-library/react'
-const f=vi.hoisted(()=>({summaries:vi.fn(),current:vi.fn(),create:vi.fn(),verify:vi.fn(),export:vi.fn()}))
-vi.mock('./frame',async original=>({...await original<typeof import('./frame')>(),useAffiliateShell:()=>({readonly:false,narrow:false,accountId:'a'}),AffiliateFrame:({children,toolbar,actions,overlays}:{children:React.ReactNode;toolbar:React.ReactNode;actions:React.ReactNode;overlays:React.ReactNode})=><div>{actions}{toolbar}{children}{overlays}</div>}))
+const f=vi.hoisted(()=>({summaries:vi.fn(),current:vi.fn(),create:vi.fn(),verify:vi.fn(),export:vi.fn(),readonly:false}))
+vi.mock('./frame',async original=>({...await original<typeof import('./frame')>(),useAffiliateShell:()=>({readonly:f.readonly,narrow:false,accountId:'a'}),AffiliateFrame:({children,toolbar,actions,overlays}:{children:React.ReactNode;toolbar:React.ReactNode;actions:React.ReactNode;overlays:React.ReactNode})=><div>{actions}{toolbar}{children}{overlays}</div>}))
 vi.mock('next/navigation',()=>({useSearchParams:()=>new URLSearchParams(),usePathname:()=>'/affiliates',useRouter:()=>({replace:vi.fn(),push:vi.fn()})}))
 vi.mock('@/components/shell/page-chrome',()=>({usePageTitle:()=>{},usePageCrumbs:()=>{}}))
 vi.mock('@/lib/api',async original=>{const actual=await original<typeof import('@/lib/api')>();return {...actual,api:{...actual.api,affiliates:{...actual.api.affiliates,settlementPreview:async()=>({success:true,data:{affiliates:[],totalAmount:0,conversionCount:0}}),paymentSummaries:f.summaries,settlementCurrent:f.current,createPayoutBatch:f.create,payoutStepUp:f.verify,exportPayoutBatch:f.export}}}})
 import PaymentTab from './payment'
-beforeEach(()=>{f.summaries.mockReset().mockResolvedValue({success:true,data:[]});f.current.mockReset().mockResolvedValue({success:true,data:null})})
+beforeEach(()=>{f.readonly=false;f.summaries.mockReset().mockResolvedValue({success:true,data:[]});f.current.mockReset().mockResolvedValue({success:true,data:null})})
 afterEach(cleanup)
 it('支払い一覧の壊れた返事を空の一覧にせず、読み直す',async()=>{
  f.summaries.mockResolvedValueOnce({success:true,data:null})
@@ -60,4 +60,14 @@ it('作成後に窓を閉じても、読み直しても同じ準備でCSVの確�
  await waitFor(()=>expect(f.export).toHaveBeenCalledWith('batch-1',{lineAccountId:'a',expectedVersion:3},'fresh-token',expect.any(String)))
  expect(f.create).toHaveBeenCalledTimes(1)
  await waitFor(()=>expect((screen.getByRole('button',{name:/CSV は出力済み/}) as HTMLButtonElement).disabled).toBe(true))
+})
+
+it('閲覧のみの人は保護された再開情報を要求せず支払いの集計を読める',async()=>{
+ f.readonly=true
+ f.current.mockRejectedValue(new Error('protected'))
+ render(<PaymentTab/>)
+ await screen.findByText('今回締められる報酬はありません')
+ expect(screen.queryByText('支払いの集計を読み込めませんでした')).toBeNull()
+ expect(f.current).not.toHaveBeenCalled()
+ expect(screen.queryByRole('button',{name:/銀行用 CSV/})).toBeNull()
 })

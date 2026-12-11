@@ -97,7 +97,7 @@ export default function PaymentTab() {
       const [settlement, summaries, current] = await Promise.all([
         api.affiliates.settlementPreview(accountId, period),
         api.affiliates.paymentSummaries(accountId),
-        api.affiliates.settlementCurrent(accountId, period),
+        readonly ? Promise.resolve({ success: true as const, data: null }) : api.affiliates.settlementCurrent(accountId, period),
       ])
       if (seq !== loadSeq.current) return
       if(!summaries.success || !Array.isArray(summaries.data) || !current.success)throw new Error('payment data unavailable')
@@ -126,7 +126,7 @@ export default function PaymentTab() {
       { if (!fieldFailure)
       setLoadState('error') }
     }
-  }, [accountId, period, saveErrors])
+  }, [accountId, period, readonly, saveErrors])
 
   useEffect(() => { void load() }, [load])
 
@@ -458,7 +458,7 @@ export default function PaymentTab() {
         disabled={!closed || operationBusy || Boolean(preparedBatch && preparedBatch.state !== 'created')}
         title={!closed ? '期間を締めると書き出せます' : undefined} busy={Boolean(operationBusy)} busyLabel="処理中…"
       >
-        <Landmark size={16} aria-hidden="true" /> {preparedBatch?.state === 'exported' ? '銀行用 CSV は出力済み' : preparedBatch ? '銀行用 CSV の出力を再開…' : '銀行用 CSV…'}
+        <Landmark size={16} aria-hidden="true" /> {preparedBatch && preparedBatch.state !== 'created' ? '銀行用 CSV は出力済み' : preparedBatch ? '銀行用 CSV の出力を再開…' : '銀行用 CSV…'}
       </Button>
       <Button
         type="button"
