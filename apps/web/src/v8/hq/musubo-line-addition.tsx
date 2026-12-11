@@ -12,7 +12,8 @@ import Button from '@/components/shared/button'
 import CheckCard from '@/components/shared/check-card'
 import Notice from '@/components/shared/notice'
 import ListState from '@/components/shared/list-state'
-import { isForbidden } from '@/components/shared/api-error-message'
+import TextLink from '@/components/shared/text-link'
+import { isForbiddenOrRateLimited } from '@/components/shared/api-error-message'
 import StepUpPrompt, { isStepUpRequired, type StepUpRequest } from '@/components/step-up-prompt'
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
 import { RegistrationPaymentRecovery } from './musubo-payment-recovery'
@@ -123,7 +124,8 @@ function MusuboLineAdditionPage({ target }: { target?: MusuboLineAdditionTarget 
         setBlocked(reason ?? (caught.code === 'MUSUBO_LINE_ADDITION_UNAVAILABLE' ? 'contract' : null))
       }
       setLoadError(caught)
-      const unavailable = target && caught instanceof ApiError && [400, 403, 404].includes(caught.status)
+      // 対象付きでも 403 は権限の案内へ通す（再開できない対象と取り違えない）。
+      const unavailable = target && caught instanceof ApiError && [400, 404].includes(caught.status)
       setLoadState(unavailable ? 'unavailable' : 'failed')
     })
     return () => { disposed = true }
@@ -177,10 +179,14 @@ function MusuboLineAdditionPage({ target }: { target?: MusuboLineAdditionTarget 
       </Card>
     </AdditionFrame>
   }
-  if (loadState === 'failed' && isForbidden(loadError)) {
-    return <ListState kind="error" error={loadError} permissionScope="hq" onRetry={retryLoad} />
-  }
-  if (loadState === 'failed' || !state) return <ListState kind="error" title="LINE追加料金を表示できませんでした" onRetry={retryLoad} />
+  // 理由の code が無い 409（理由を返す前の Worker を含む）は、対象外とも一時の失敗とも断定しない。
+  // 再試行を残し、契約の状態を確かめられる請求の画面へも進めるようにする。
+  // 403（権限）と 429（混み合い）は共通の言い分けに任せる。
+  const sharedCopy = isForbiddenOrRateLimited(loadError)
+  if (loadState === 'failed' || !state) return <ListState kind="error" error={loadError} permissionScope="hq"
+    title={sharedCopy ? undefined : 'LINE追加料金を表示できませんでした'} onRetry={retryLoad}
+    action={!target && loadError instanceof ApiError && loadError.status === 409
+      ? <TextLink href="/hq/billing">請求の画面で契約の状態を確かめる</TextLink> : undefined} />
 
   const addition = state.addition ?? state.pending
   if (target || linkedId) {
