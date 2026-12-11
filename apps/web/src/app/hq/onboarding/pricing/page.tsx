@@ -10,6 +10,7 @@ import { registrationStorageKey } from '@/v8/account-new/registration-storage'
 import type { PricingSelection } from '@/v8/onboarding/pricing'
 import type { MusuboOnboardingPricingState } from '@/lib/api/features/musubo-onboarding-pricing'
 import PricingQuoteFlow from '@/v8/onboarding/pricing-quote-flow'
+import PricingLoadFailure from '@/v8/onboarding/pricing-load-failure'
 
 const pricingDraftKey = 'musubo-onboarding-pricing-draft'
 
@@ -32,24 +33,26 @@ function readSelection(key: string | null): PricingSelection | undefined {
 export default function MusuboOnboardingPricingPage() {
   const router = useRouter()
   const [state, setState] = useState<MusuboOnboardingPricingState | null>(null)
-  const [error, setError] = useState(false)
+  const [error, setError] = useState<unknown>(null)
   const [loading, setLoading] = useState(true)
+  const [reloadCount, setReloadCount] = useState(0)
   useEffect(() => {
     let disposed = false
     void api.musuboOnboardingPricing.get().then((result) => {
       if (disposed) return
-      if (!result.success) { setError(true); return }
+      if (!result.success) { setError(new Error(result.error)); return }
       if (result.data.quoteId) {
         router.replace(`/hq/onboarding/quotes?id=${encodeURIComponent(result.data.quoteId)}`)
         return
       }
       setState(result.data)
-    }).catch(() => { if (!disposed) setError(true) })
+    }).catch((caught: unknown) => { if (!disposed) setError(caught) })
       .finally(() => { if (!disposed) setLoading(false) })
     return () => { disposed = true }
-  }, [router])
+  }, [router, reloadCount])
+  const retryLoad = () => { setError(null); setLoading(true); setReloadCount(count => count + 1) }
   if (loading) return <ListState kind="loading" title="利用料金を読み込んでいます" />
-  if (error || !state) return <ListState kind="error" title="利用料金を表示できませんでした" />
+  if (error || !state) return <PricingLoadFailure error={error} onRetry={retryLoad} />
   const key = registrationStorageKey(pricingDraftKey, readStaffIdentity())
   return <PricingQuoteFlow key={key} condition={state.condition} initialSelection={readSelection(key) ?? state.selection ?? undefined}
     onSaveAndClose={selection => {
