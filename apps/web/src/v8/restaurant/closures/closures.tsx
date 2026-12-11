@@ -64,7 +64,7 @@ function isGoogleUnconnected(error: unknown): boolean {
     && (error.code === 'not_connected' || error.code === 'connection_not_found' || error.status === 404)
 }
 
-export default function ClosuresBoard({ ctx, accountId, today, canWrite, canGoogle, dialog, onDialog }: {
+export default function ClosuresBoard({ ctx, accountId, today, canWrite, canGoogle, dialog, onDialog, onOpenManualHours }: {
   ctx: RestaurantV8Context
   accountId: string
   /** 店舗のタイムゾーンでの今日。 */
@@ -74,6 +74,7 @@ export default function ClosuresBoard({ ctx, accountId, today, canWrite, canGoog
   /** Google の営業時間の案を作る（owner・admin）。 */
   canGoogle: boolean
   dialog: ClosureDialogTarget | null
+  onOpenManualHours: () => void
   onDialog: (target: ClosureDialogTarget | null) => void
 }) {
   const saveErrors = useSaveFormErrors()
@@ -166,9 +167,12 @@ export default function ClosuresBoard({ ctx, accountId, today, canWrite, canGoog
     if (!accountId || !storeId) return
     const generation = scope.current.generation
     const request = ++hoursRequest.current
+    setHoursState({ gen: generation, value: null })
+    setHoursError(null)
     try {
       const res = await restaurantTestApi.openingHours(accountId, storeId)
       if (scope.current.generation !== generation || hoursRequest.current !== request) return
+      if (res.data.storeId !== storeId) throw new Error('opening_hours_store_mismatch')
       setHoursState({ gen: generation, value: res.data.hours, status: openingHoursStatus(res.data) })
       setHoursError(null)
     } catch (caught) {
@@ -351,7 +355,7 @@ export default function ClosuresBoard({ ctx, accountId, today, canWrite, canGoog
   return (
     <SaveErrorScope errors={saveErrors}><>
       {tasksError ? <ListState kind="error" title="枠を閉じる知らせを読み込めませんでした" onRetry={() => void loadTasks()} /> : null}
-      {hoursStatus && hoursStatus !== 'available' && hoursStatus !== 'closed' ? <Notice tone="warn" action={<Button variant="text" href={hoursStatus === 'unconfigured' ? '/restaurant-test/inventory#rs-hours-title' : '/restaurant-test/google?tab=hours'}>営業時間を確認する</Button>}>{HOURS_STATUS_MESSAGE[hoursStatus]}</Notice> : null}
+      {hoursStatus && hoursStatus !== 'available' && hoursStatus !== 'closed' ? <Notice tone="warn" action={<Button variant="text" onClick={hoursStatus === 'unconfigured' ? onOpenManualHours : undefined} href={hoursStatus === 'unconfigured' ? undefined : '/restaurant-test/google?tab=hours'}>営業時間を確認する</Button>}>{HOURS_STATUS_MESSAGE[hoursStatus]}</Notice> : null}
       {hoursError ? <ListState kind="error" title="営業時間を読み込めませんでした" error={hoursError} onRetry={() => void loadOpeningHours()} /> : null}
       {mediaError ? <ListState kind="error" title="予約サイトを読み込めませんでした" error={mediaError} onRetry={() => void loadMedia()} /> : null}
       {first && firstItem ? (
@@ -408,7 +412,7 @@ export default function ClosuresBoard({ ctx, accountId, today, canWrite, canGoog
                   const tone = hit ? kindTone(hit.kind) : null
                   const count = hit ? countOf(hit) : null
                   const globalClosed = !past && (hoursStatus === 'temporarily_closed' ? '臨時休業' : hoursStatus === 'permanently_closed' ? '閉業' : null)
-                  const label = `${dayTitle(day)}${globalClosed ? `・${globalClosed}` : ''}${hit ? `・${KIND_LABEL[hit.kind]}` : holiday ? '・定休' : ''}`
+                  const label = `${dayTitle(day)}${globalClosed && (!hit || KIND_LABEL[hit.kind] !== globalClosed) ? `・${globalClosed}` : ''}${hit ? `・${KIND_LABEL[hit.kind]}` : holiday ? '・定休' : ''}`
                   const content = (
                     <>
                       <span className={`${styles.date} ${day === today ? styles.dateToday : faint ? styles.dateFaint : ''}`}>{Number(day.slice(8))}</span>

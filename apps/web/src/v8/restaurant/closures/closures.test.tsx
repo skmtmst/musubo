@@ -75,6 +75,38 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.clearAllMocks(); window.history.replaceState(null, '', '/') })
 
 describe('UVnvR 休業日・貸切', () => {
+  it('未設定の案内から店舗指定を残して営業時間のタブを開く', async () => {
+    window.history.replaceState(null, '', '/restaurant-test/inventory?storeId=store-1&tab=closures')
+    fixture.inventoryDay.mockResolvedValue({ data: [] })
+    fixture.openingHours.mockResolvedValue({ data: { storeId: 'store-1', hours: null, hoursStatus: 'unconfigured', version: 0 } })
+    render(<InventoryPage />)
+    fireEvent.click(await screen.findByText('営業時間を確認する'))
+    await waitFor(() => expect(document.getElementById('rs-hours-title')).not.toBeNull())
+    expect(new URL(window.location.href).searchParams.get('storeId')).toBe('store-1')
+    expect(new URL(window.location.href).searchParams.get('tab')).toBe('stock')
+    expect(screen.getByRole('button', { name: '時間帯ごとの在庫' }).getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('他店の営業時間を拒否し、読み直すと自店の時間だけを使う', async () => {
+    fixture.closures.mockResolvedValue({ data: [] })
+    fixture.openingHours.mockResolvedValueOnce({ data: { storeId: 'other-store', hours, hoursStatus: 'closed', version: 1 } })
+    render(<InventoryPage />)
+    await screen.findByText('営業時間を読み込めませんでした')
+    expect(screen.getAllByRole('gridcell').some(cell => cell.getAttribute('aria-label')?.includes('定休'))).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: 'もう一度読み込む' }))
+    await waitFor(() => expect(screen.queryByText('営業時間を読み込めませんでした')).toBeNull())
+    expect(screen.getAllByRole('gridcell').some(cell => cell.getAttribute('aria-label')?.includes('定休'))).toBe(true)
+  })
+
+  it('Googleと休業記録が同じ臨時休業でも読み上げを重複させない', async () => {
+    fixture.closures.mockResolvedValue({ data: [closure('cl-1', future)] })
+    fixture.openingHours.mockResolvedValue({ data: { storeId: 'store-1', hours: [], hoursStatus: 'temporarily_closed', version: 1 } })
+    render(<InventoryPage />)
+    await screen.findByText('Googleビジネスでは臨時休業中です。')
+    expect(screen.getByRole('gridcell', { name: `${dayTitle(day(future))}・臨時休業を変更する` })).toBeTruthy()
+    expect(screen.getAllByRole('gridcell').some(cell => cell.getAttribute('aria-label')?.includes('臨時休業・臨時休業'))).toBe(false)
+  })
+
   it.each(['unavailable', 'unconfigured', 'temporarily_closed', 'permanently_closed'] as const)('営業時間 %s を定休として描かない', async hoursStatus => {
     fixture.closures.mockResolvedValue({ data: [] })
     fixture.openingHours.mockResolvedValue({ data: { storeId: 'store-1', hours: Array.from({ length: 7 }, (_, weekday) => ({ weekday, periods: [] })), hoursStatus, version: 1 } })
