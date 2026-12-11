@@ -68,6 +68,7 @@ export default function BookingDetailV8({
   const current = loaded !== null && loaded.key === requestKey ? loaded : null
   const historyTotal = current && !current.failed ? current.historyTotal : null
   const historyError = current?.failed ?? false
+  const historyLoading = Boolean(accountId) && historyTotal === null && !historyError
   /** 予約した時の料金の形。undefined＝まだ読んでいない、null＝写しが無い予約。 */
   const priceMode = current && !current.failed ? current.priceMode : undefined
   const words = bookingWords(usageStyle)
@@ -134,8 +135,8 @@ export default function BookingDetailV8({
         </div>
         <div>
           <dt className="text-ink-faint text-xs">{usageStyle === 'consult' || usageStyle === 'lesson' ? words.history : 'これまでの来店'}</dt>
-          <dd className="text-ink mt-0.5" aria-busy={historyTotal === null && !historyError}>
-            {historyError ? (
+          <dd className="text-ink mt-0.5" aria-busy={historyLoading}>
+            {!accountId ? NOT_AVAILABLE : historyError ? (
               <>
                 {words.history}を読み込めませんでした
                 <button type="button" onClick={() => setHistorySeq((n) => n + 1)} className="text-action ml-2 font-medium underline">
@@ -143,7 +144,7 @@ export default function BookingDetailV8({
                 </button>
               </>
             ) : (
-              <DelayedSkeleton loading={historyTotal === null} skeleton={<Skeleton width={48} />}>
+              <DelayedSkeleton loading={historyLoading} skeleton={<Skeleton width={48} />}>
                 {historyTotal === null ? null : `${formatNumber(historyTotal)}回`}
               </DelayedSkeleton>
             )}
