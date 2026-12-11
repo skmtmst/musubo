@@ -33,7 +33,7 @@ const dateTime = (value: string) => new Intl.DateTimeFormat('ja-JP', {
  * 読み込めない理由ごとの見出し・説明・次の行動。押しても直らない理由に再試行を出さない。
  * termination・individual_quote は請求の概要で確かめた理由、ほかは Worker の code。
  */
-type AdditionBlockReason = LineAdditionBlock | 'contract' | 'no_line' | 'customer' | 'not_configured'
+type AdditionBlockReason = LineAdditionBlock | 'contract' | 'quote_change' | 'no_line' | 'customer' | 'not_configured'
 const blockCopy: Record<AdditionBlockReason, { title: string; body: string; href: string; label: string }> = {
   termination: { title: '利用終了の予約中は、LINEを追加できません', body: '追加するには、先に終了の予約を取り消してください。',
     href: '/hq/billing', label: '請求の画面を開く' },
@@ -42,6 +42,10 @@ const blockCopy: Record<AdditionBlockReason, { title: string; body: string; href
   contract: { title: '今の契約では、LINEを追加できません',
     body: '契約が始まる前か終了したあと、または請求の準備が整っていない間は追加できません。請求の画面で契約の状態を確かめてください。',
     href: '/hq/billing', label: '請求の画面を開く' },
+  // 見積もりの変更が要る時。何個目からかは契約ごとに違う（12→13 や年払いでも出る）ので、個数を言わない。
+  quote_change: { title: '現在の契約では、LINEを追加できません',
+    body: '追加するには、契約内容の変更が必要です。サポートへご連絡ください。',
+    href: '/hq/support', label: 'サポートに質問する' },
   no_line: { title: '使っているLINEがないため、追加できません',
     body: 'LINEを1つ以上使っているときに追加できます。アカウントの一覧で、LINEの状態を確かめてください。',
     href: '/accounts', label: 'アカウントの一覧を開く' },
@@ -52,6 +56,7 @@ const blockCopy: Record<AdditionBlockReason, { title: string; body: string; href
 }
 // 応答の code で引くので Map にする（'constructor' など継承の名前を理由と取り違えない）。
 const blockByCode = new Map<string, AdditionBlockReason>([
+  ['MUSUBO_LINE_ADDITION_QUOTE_REQUIRED', 'quote_change'],
   ['MUSUBO_LINE_ADDITION_NO_ACTIVE_LINE', 'no_line'],
   ['MUSUBO_LINE_ADDITION_CUSTOMER_UNAVAILABLE', 'customer'],
   ['MUSUBO_BILLING_NOT_CONFIGURED', 'not_configured'],

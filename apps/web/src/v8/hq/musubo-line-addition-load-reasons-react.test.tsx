@@ -73,6 +73,20 @@ describe('LINE追加の料金が読めないときの理由', () => {
     expect(calls.addition.accept).not.toHaveBeenCalled()
   })
 
+  it('見積もりの変更が要る時（Worker の QUOTE_REQUIRED）は、何個目かを言わずに契約の変更をサポートへ案内する', async () => {
+    calls.addition.get.mockRejectedValue(conflict('MUSUBO_LINE_ADDITION_QUOTE_REQUIRED'))
+    // 請求の概要が「11個目」の条件に見えても、code の理由を優先する（12→13 や年払いでは11個目と限らない）。
+    calls.billing.summary.mockResolvedValue({ success: true, data: { newPricing: {
+      terminationPhase: null, activeLines: Array.from({ length: 12 }, () => ({})), quoteId: null } } })
+    await render(<MusuboLineAddition />)
+    expect(host.textContent).toContain('現在の契約では、LINEを追加できません')
+    expect(host.textContent).toContain('契約内容の変更が必要です')
+    expect(link('サポートに質問する')?.getAttribute('href')).toBe('/hq/support')
+    expect(host.textContent).not.toContain('11個目')
+    expect(button('もう一度読み込む')).toBeUndefined()
+    expect(host.textContent).not.toContain('private-detail')
+  })
+
   it('契約が終了の予約中なら、請求の概要で確かめて予約の取り消しを案内する', async () => {
     calls.addition.get.mockRejectedValue(conflict('MUSUBO_LINE_ADDITION_UNAVAILABLE'))
     calls.billing.summary.mockResolvedValue({ success: true, data: { newPricing: {
