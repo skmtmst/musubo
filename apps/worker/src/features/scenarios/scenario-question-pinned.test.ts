@@ -177,7 +177,7 @@ describe('質問の押下を版へ結びつける（実D1）', () => {
   it('live の通が残っていても、公開後に直した返信は旧版の購読へ混ざらない', async () => {
     const { step, versionStepId } = await seedPublishedQuestion()
     // 公開後に下書きだけ直す（まだ公開していない）。
-    await updateScenarioStep(testDb.db, step.id, { question_json: question('直したあとの返信') })
+    await updateScenarioStep(testDb.db, step.id, { question_json: question('直したあとの返信') }, step.scenario_id)
 
     const { replied, client } = replyHarness()
     await handleQuestionAnswer(
@@ -193,7 +193,7 @@ describe('質問の押下を版へ結びつける（実D1）', () => {
 
   it('旧形の押し口（下書き通ID）でも、その人が固定している版の写しで答える', async () => {
     const { step } = await seedPublishedQuestion()
-    await updateScenarioStep(testDb.db, step.id, { question_json: question('直したあとの返信') })
+    await updateScenarioStep(testDb.db, step.id, { question_json: question('直したあとの返信') }, step.scenario_id)
 
     const { replied, client } = replyHarness()
     const result = await handleQuestionAnswer(
@@ -356,7 +356,7 @@ describe('質問の押下を版へ結びつける（実D1）', () => {
 
     // 文面を直して公開し直す。版は増えるが、「1回だけ」の鍵は公開時点の
     // live のアクションIDなので、同じ人には2度目は動かない。
-    await updateScenarioStep(testDb.db, step.id, { message_content: '直した質問' })
+    await updateScenarioStep(testDb.db, step.id, { message_content: '直した質問' }, step.scenario_id)
     const v2 = await publishScenarioVersion(testDb.db, scenario.id, {
       staffId: null,
       idempotencyKey: 'q-once-2',
