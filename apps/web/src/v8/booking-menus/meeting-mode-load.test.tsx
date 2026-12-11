@@ -99,3 +99,12 @@ it('固定URLを変更しない保存でも本体の版へ揃える', async () =
   expect(result.current.url?.version).toBe(6)
   expect(result.current.dirty).toBe(false)
 })
+
+it('不正な会議URLの保存を黙って成功させない',async()=>{
+ const {result}=renderHook(()=>useMenuMeeting('account',null,'online'))
+ await vi.waitFor(()=>expect(result.current.urlStatus).toBe('ready'))
+ act(()=>result.current.setUrl({...result.current.url!,value:'http://zoom.us/j/test'}))
+ await expect(result.current.save('menu',1)).rejects.toThrow('https://')
+ expect(mocks.saveUrl).not.toHaveBeenCalled()
+ expect(result.current.dirty).toBe(true)
+})
