@@ -8015,7 +8015,8 @@ CREATE TABLE rt_inbound_emails (
     CHECK (status IN ('storing', 'stored', 'received', 'quarantined', 'storage_failed', 'raw_deleted')),
   size_bytes INTEGER NOT NULL DEFAULT 0 CHECK (size_bytes >= 0),
   quarantine_reason TEXT
-, media_id TEXT REFERENCES rt_media(id));
+, media_id TEXT REFERENCES rt_media(id), is_verification INTEGER NOT NULL DEFAULT 0
+  CHECK (is_verification IN (0, 1)));
 
 CREATE TABLE rt_intake_addresses (
   id TEXT PRIMARY KEY,
@@ -8093,6 +8094,24 @@ CREATE TABLE "rt_media" (
   parser_key TEXT NOT NULL UNIQUE,
   is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1))
 , accepts_reservations INTEGER NOT NULL DEFAULT 1 CHECK(accepts_reservations IN (0,1)));
+
+CREATE TABLE rt_media_verifications (
+  id TEXT PRIMARY KEY,
+  store_id TEXT NOT NULL REFERENCES rt_stores(id) ON DELETE CASCADE,
+  media_id TEXT NOT NULL REFERENCES rt_media(id),
+  method TEXT NOT NULL CHECK (method IN ('pin', 'link', 'auto_link')),
+  status TEXT NOT NULL DEFAULT 'waiting'
+    CHECK (status IN ('waiting', 'checking', 'connected', 'expired', 'auto_failed')),
+  pin TEXT CHECK (pin IS NULL OR (length(pin) BETWEEN 4 AND 8 AND pin NOT GLOB '*[^0-9]*')),
+  url TEXT CHECK (url IS NULL OR (url LIKE 'https://%' AND length(url) <= 600)),
+  inbound_email_id TEXT REFERENCES rt_inbound_emails(id),
+  received_at TEXT NOT NULL DEFAULT (datetime('now')),
+  expires_at TEXT,
+  started_at TEXT,
+  connected_at TEXT,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (store_id, media_id)
+);
 
 CREATE TABLE rt_memberships (
   id TEXT PRIMARY KEY,
