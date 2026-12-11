@@ -477,10 +477,15 @@ export function useUidMigration() {
     // 選び直した対象を取得できるまでは、前の履歴の操作を受け付けない。
     current.current = { ...current.current, active: null, detailBusy: true }
     setActive(null)
+    setConfirmRollback(false)
     setPage(0)
     setClassification('')
     setPendingOnly(false)
-    void loadDetail(runId, 0, '', false)
+    const pending = loadDetail(runId, 0, '', false)
+    const ticket = detailTicket.current
+    void pending.then(detail => {
+      if (detailTicket.current === ticket && !detail) setConfirmRollback(false)
+    })
   }
 
   const onFilterChange = (runId: string, nextClassification: '' | ItemClassification, nextPendingOnly: boolean) => {
