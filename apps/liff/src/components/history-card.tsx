@@ -12,7 +12,8 @@ import UnpaidPaymentNote from './unpaid-payment-note.js';
 import OnlineMeetingCard from './online-meeting-card.js';
 
 /**
- * 予約の履歴の札 (★V8・nWby5)。日付の四角＋メニュー名＋支払いの札（無いときは予約の状態の札）。
+ * 予約の履歴の札 (★V8・nWby5)。日付の四角＋メニュー名＋担当＋支払いの札（無いときは予約の状態の札）。
+ * 担当は名前が読めるときだけ1行で出す（長い名前は省略し、全文は title）。
  * 支払い済み・返金済みは「領収書を見る」（Stripe のページ）。未払いは払う期限と［お支払いへ進む］。
  * 下に「日時を変える／キャンセル」の2ボタン (本人の変更・取消)。
  * 押す口が渡されたときだけ出す (履歴の口が版などを返さないと送れないため、呼び側が決める)。
@@ -41,6 +42,8 @@ export default function HistoryCard({
   const base = Object.hasOwn(STATUS_META, booking.status) ? STATUS_META[booking.status] : undefined;
   const meta = (base ? { ...base, label: statusWords[booking.status] ?? base.label } : null) ?? { label: '予約状態を確認できません', tone: 'neutral' as const };
   const validStart = typeof booking.starts_at === 'string' && Number.isFinite(Date.parse(booking.starts_at));
+  const staffName = typeof booking.staff_name === 'string' ? booking.staff_name.trim() : '';
+  const staffLine = staffName ? `${words.staff}：${staffName}` : null;
   const hasActions = Boolean(onChange || onCancel || onPay);
   // 支払いの札があるときは、予約の状態は「確定」以外だけを札の右に文字で添える（絵の「返金済み キャンセル」）。
   const statusAside = payment && booking.status !== 'confirmed' && booking.status !== 'completed' && meta.label !== payment.label ? meta.label : null;
@@ -58,6 +61,11 @@ export default function HistoryCard({
             <div className="w-full truncate text-[15px] leading-normal font-bold text-ink" title={booking.menu_name}>
               {booking.menu_name}
             </div>
+            {staffLine && (
+              <div className="w-full truncate text-xs leading-[18px] text-liff-sub" title={staffLine}>
+                {staffLine}
+              </div>
+            )}
             <div className="flex min-w-0 items-center gap-2">
               {payment ? <Badge size="md" tone={payment.tone}>{paymentText(payment, words.payOnsite)}</Badge> : <Badge size="md" tone={meta.tone}>{meta.label}</Badge>}
               {statusAside && <span className="truncate text-xs text-liff-sub">{statusAside}</span>}
