@@ -14,7 +14,7 @@ it('札のメニュー名の下に、予約した担当を出す', () => {
   render(<ul><HistoryCard booking={booking} /></ul>);
   const card = screen.getByRole('listitem');
   const staff = within(card).getByText('担当：佐々木');
-  // 長い名前は1行で省略し、全文は title で読めるようにする。
+  // 長い名前も1行に収めて省略し、全文は title で読めるようにする。
   expect(staff.getAttribute('title')).toBe('担当：佐々木');
   const menu = within(card).getByText('カット＋カラー');
   const status = within(card).getByText('確定');
