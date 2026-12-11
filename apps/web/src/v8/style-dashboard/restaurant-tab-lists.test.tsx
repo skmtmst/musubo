@@ -10,7 +10,7 @@ vi.mock('next/navigation', () => ({
 }))
 
 const noop = () => {}
-const scope = vi.hoisted(() => ({ tab: 'bookings', loading: false, error: null as unknown, today: true, store: null as null | { id: string; name: string } }))
+const scope = vi.hoisted(() => ({ tab: 'bookings', loading: false, settled: true, error: null as unknown, today: true, store: null as null | { id: string; name: string } }))
 
 vi.mock('./use-style-dashboard', () => ({
   useStyleDashboard: () => ({
@@ -31,7 +31,7 @@ vi.mock('./use-style-dashboard', () => ({
     closureOpen: false, setClosureOpen: noop, phoneOpen: false, setPhoneOpen: noop,
     walkInOpen: false, setWalkInOpen: noop, busy: '', setBusy: noop,
     rosterId: null, setRosterId: noop, asideOpen: false, setAsideOpen: noop,
-    floor: null, loadedAt: '2026-10-30T01:02:00+09:00', store: { accountId: 'account-a', store: scope.store, loading: scope.loading, error: scope.error, reload: noop }, tables: [],
+    floor: null, loadedAt: '2026-10-30T01:02:00+09:00', store: { accountId: 'account-a', store: scope.store, loading: scope.loading, settled: scope.settled, error: scope.error, reload: noop }, tables: [],
     setParam: noop, load: noop, loadAnalytics: noop, setCardDefaults: noop,
     roster: null, rosterRow: null, today: scope.today ? { kpis: [], rows: [], side: [] } : null,
     preparing: { dialog: null, open: noop }, openPayment: noop, reload: noop,
@@ -47,7 +47,7 @@ vi.mock('@/v8/restaurant/reservations/index', () => ({ ReservationsPage: (props:
 vi.mock('@/v8/friends/list/public/embedded', () => ({ default: (props: { embedded?: boolean }) => <div data-testid="people-list">{props.embedded ? 'お客さま一覧' : '別画面'}</div> }))
 import StyleDashboard from './style-dashboard'
 
-beforeEach(() => { scope.loading = false; scope.error = null; scope.today = true; vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ data: [] }), { status: 200 }))) })
+beforeEach(() => { scope.loading = false; scope.settled = true; scope.error = null; scope.today = true; vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ data: [] }), { status: 200 }))) })
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 
@@ -88,4 +88,18 @@ it('ダッシュボードの集計が無くてもお客さま一覧は表示す�
   scope.today = false
   render(<StyleDashboard style="restaurant" />)
   expect(await screen.findByTestId('people-list')).toBeTruthy()
+})
+
+it('未確定でloading=falseでも未登録を出さず、確定後だけ空状態かエラーへ移る', () => {
+  scope.tab = 'bookings'; scope.store = null; scope.loading = false; scope.settled = false
+  const view = render(<StyleDashboard style="restaurant" />)
+  expect(screen.queryByText('店舗がまだ登録されていません')).toBeNull()
+  expect(screen.queryByText('店舗情報を読み込めませんでした')).toBeNull()
+  scope.settled = true
+  view.rerender(<StyleDashboard style="restaurant" />)
+  expect(screen.getByText('店舗がまだ登録されていません')).toBeTruthy()
+  scope.error = new Error('network')
+  view.rerender(<StyleDashboard style="restaurant" />)
+  expect(screen.getByText('店舗情報を読み込めませんでした')).toBeTruthy()
+  expect(screen.queryByText('店舗がまだ登録されていません')).toBeNull()
 })
