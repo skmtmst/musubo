@@ -1759,3 +1759,5 @@
 - [見本メニューの管理画面リンクを防ぐ修正の反映履歴](release-log/unreleased/447-kenta-sample-richmenu-links-1211.md) — 反映履歴、確認 2026-12-11。
 - [Googleの営業時間の6状態](release-log/unreleased/450-kenta-google-hours-status-1211.md) — 営業時間が確認できないときの誤表示を防ぐ修正履歴。確認 2026-12-11。
 - [管理画面の小さな直し（画面の束A：停止卓・お問い合わせ料金・保存した配信条件の説明ほか）の反映履歴](release-log/unreleased/462-kenta-screen-bundle-a-1211.md) — 反映履歴、確認 2026-12-11。
+
+- [成果承認・リッチメッセージ・飲食店の一覧の修正](release-log/unreleased/465-kenta-screen-bundle-b-1211.md) — 反映履歴、確認 2026-12-11。

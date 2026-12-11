@@ -721,3 +721,27 @@ it.each(['', '?store=store-1'])('1店舗の台帳はURLの店舗指定%sでも�
   await screen.findByText('見本 141')
   expect(fixture.reservationsDay.mock.calls.every(([, storeId]) => storeId === 'store-1')).toBe(true)
 })
+
+it('ダッシュボード内は指定した店舗の一覧を開き、ページの題を重ねない', async () => {
+  window.history.replaceState(null, '', '/?tab=bookings&view=board')
+  const view = render(<ReservationsPage embedded storeId="store-1" initialDate="2026-10-10" />)
+  await screen.findByText('見本 141')
+  expect(screen.queryByRole('heading', { name: '次の予約' })).toBeNull()
+  expect(view.container.querySelector('[data-page-template]')).toBeNull()
+  expect(screen.getByRole('table')).toBeTruthy()
+  expect(window.location.search).toContain('tab=bookings')
+})
+
+it('ダッシュボードで予約を保存した通知が来たら、一覧の状態を保って読み直す', async () => {
+  window.history.replaceState(null, '', '/?tab=bookings')
+  const view = render(<ReservationsPage embedded storeId="store-1" revision={0} />)
+  await screen.findByText('見本 141')
+  const search = screen.getByPlaceholderText('名前・電話番号で探す') as HTMLInputElement
+  fireEvent.change(search, { target: { value: 'ダッシュボード' } })
+  const name = 'ダッシュボードで入れた予約'
+  fixture.snapshot.mockResolvedValue({ success: true, data: snapshotOf({ reservations: [...today, reservation('new', { customer_name: name })], reservationTotal: 4 }) })
+  view.rerender(<ReservationsPage embedded storeId="store-1" revision={1} />)
+  expect(await screen.findByText(name)).toBeTruthy()
+  expect((screen.getByPlaceholderText('名前・電話番号で探す') as HTMLInputElement).value).toBe('ダッシュボード')
+  expect(window.location.search).toContain('tab=bookings')
+})

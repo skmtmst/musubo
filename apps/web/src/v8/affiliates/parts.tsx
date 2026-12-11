@@ -81,6 +81,7 @@ export function ToolbarNotices({
 }
 
 export interface AffiliateToolbarProps {
+  singleRow?: boolean
   narrow: boolean
   notices: ReactNode
   search: { placeholder: string; value: string; onChange: (value: string) => void }
@@ -93,11 +94,12 @@ export interface AffiliateToolbarProps {
 }
 
 /** 道具は1段。狭い板の作成・フォルダはListPageの畳んだ口へ任せる。 */
-export function AffiliateToolbar({ notices, search, chips, trailing }: AffiliateToolbarProps) {
+export function AffiliateToolbar({ notices, search, chips, trailing, singleRow }: AffiliateToolbarProps) {
   return (
     <div className={styles.wideTools}>
       {notices}
       <ListToolbar
+        singleRow={singleRow}
         search={{ placeholder: search.placeholder, value: search.value, width: 240, onChange: search.onChange }}
         filters={chips}
         trailing={trailing}
