@@ -6,7 +6,7 @@ import { api } from '@/lib/api'
 import type { MusuboFinalLineEndState } from '@/lib/api/features/musubo-final-line-end'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
-import { isForbidden, japaneseDetailOf } from '@/components/shared/api-error-message'
+import { isForbiddenOrRateLimited, japaneseDetailOf } from '@/components/shared/api-error-message'
 import StepUpPrompt, { isStepUpRequired, type StepUpRequest } from '@/components/step-up-prompt'
 import LastLineEnd, { type LastLineEndSchedule } from './last-line-end'
 
@@ -59,9 +59,10 @@ export default function MusuboFinalLineEndPage() {
   }
 
   if (loading) return <ListState kind="loading" title="利用終了の状態を確認しています" />
-  // 利用終了はオーナーだけの操作。403 はオーナーへ頼む案内にし、通信の失敗はその場で読み直す。
-  if (!end && isForbidden(loadFailure)) return <ListState kind="error" error={loadFailure} permissionScope="owner" onRetry={retryLoad} />
-  if (!end) return <ListState kind="error" title="利用終了の状態を表示できませんでした" onRetry={retryLoad} />
+  // 利用終了はオーナーだけの操作。403（オーナーへ頼む）と 429（混み合い）は共通の言い分けに任せ、
+  // 通信の失敗はその場で読み直す。
+  if (!end) return <ListState kind="error" error={loadFailure} permissionScope="owner"
+    title={isForbiddenOrRateLimited(loadFailure) ? undefined : '利用終了の状態を表示できませんでした'} onRetry={retryLoad} />
   const schedule: LastLineEndSchedule = {
     billingState: end.billingState === 'trialing' ? 'trialing' : 'active',
     interval: end.interval,

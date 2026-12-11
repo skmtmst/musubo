@@ -10,10 +10,14 @@ import MusuboFinalLineEndPage from './musubo-final-line-end-page'
  * 畳むと、権限不足・対象外・設定不足の人が押しても直らない再試行を繰り返す。
  * 理由と次の行動を言い分け、通信の失敗だけ再試行を残す。成功の表示は推測で出さない。
  */
-const nav = vi.hoisted(() => ({ query: '', push: vi.fn(), replace: vi.fn() }))
+const nav = vi.hoisted(() => {
+  const state = { query: '', push: vi.fn(), replace: vi.fn() }
+  // 本物の router と同じく、描くたびに同じものを返す（依存に入れても読み直しが続かない）。
+  return { ...state, router: { push: (...args: unknown[]) => state.push(...args), replace: (...args: unknown[]) => state.replace(...args) } }
+})
 const calls = vi.hoisted(() => ({ finalLineEnd: { get: vi.fn(), change: vi.fn() } }))
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: nav.push, replace: nav.replace }),
+  useRouter: () => nav.router,
   useSearchParams: () => new URLSearchParams(nav.query),
 }))
 vi.mock('@/lib/api', async () => ({
@@ -48,6 +52,22 @@ describe('最後のLINEの利用終了を開いたとき', () => {
     await render(<MusuboFinalLineEndPage />)
     expect(host.textContent).toContain('オーナーに頼んでください')
     expect(host.textContent).not.toContain('利用終了の画面（試験の印）')
+  })
+
+  it('429は待ち秒数を添えて再試行を残し、401は権限や理由と取り違えない', async () => {
+    calls.finalLineEnd.get.mockRejectedValue(new ApiError(429, undefined, undefined, undefined, undefined, 30))
+    await render(<MusuboFinalLineEndPage />)
+    expect(host.textContent).toContain('混み合っています')
+    expect(host.textContent).toContain('30秒ほど待って')
+    expect(button('もう一度読み込む')).toBeDefined()
+    act(() => root.unmount())
+    root = createRoot(host)
+    calls.finalLineEnd.get.mockReset()
+    calls.finalLineEnd.get.mockRejectedValue(new ApiError(401))
+    await render(<MusuboFinalLineEndPage />)
+    expect(host.textContent).not.toContain('権限がありません')
+    expect(host.textContent).not.toContain('頼んでください')
+    expect(button('もう一度読み込む')).toBeDefined()
   })
 
   it('通信の失敗はページを読み込み直さず、その場で読み直せる', async () => {
