@@ -75,7 +75,7 @@ function marked(hidden: ReadonlyMap<string, 'sending' | 'done'>, ids: readonly s
 export function useNewBookingAck({ accountId, style, enabled, refresh }: {
   accountId: string | null
   style: IndustryStyle
-  /** 飲食で、予約を編集できる人だけ true（閲覧のみ・役割の確認中は false）。 */
+  /** 飲食で、予約を編集できる人だけ true（閲覧のみ・役割の確認中・閲覧の代理ログイン中は false）。表示の可否とは分けて渡す。 */
   enabled: boolean
   /** 送った後に一覧を読み直す（ほかの担当者の確認もここで反映する）。 */
   refresh: () => Promise<unknown>

@@ -5,10 +5,14 @@
  * 下の server は口の見本で、確認済みにした予約を次の読み込みから外す（店の全員の画面で同じ）。
  */
 import React from 'react'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { StyleBooking, StyleSchedule, StyleSnapshot } from '@line-crm/shared'
+import type { StaffMember, StyleBooking, StyleSchedule, StyleSnapshot } from '@line-crm/shared'
 import { ApiError } from '@/lib/api/transport/errors'
+import { PERMISSION_LOCK_REASON } from '@/components/shared/permission-lock'
+import { forgetSessionSnapshot, rememberSessionSnapshot } from '@/lib/session-snapshot'
+import { forgetStaffIdentity, rememberStaffIdentity } from '@/lib/staff-identity-state'
+import { expectPermissionLocked } from '@/test-utils/permission-locked-control'
 
 const state = vi.hoisted(() => ({ account: 'acc', role: 'admin' as string | null, summary: vi.fn(), schedule: vi.fn(), get: vi.fn(), ack: vi.fn(), undo: vi.fn(), toast: vi.fn() }))
 vi.mock('@/v8/onboarding/public/use-first-run/index', () => ({ useFirstRun: () => ({ status: 'ready', steps: [], firstRun: null, starter: null, error: null, reload: vi.fn(), watchExpired: false, rewatch: vi.fn() }) }))
@@ -66,12 +70,19 @@ const undoOk = async (_account: string, operationId: string) => {
   return { success: true, data: { operationId, undoneCount: mine ? 1 : 0, state: 'undone', replayed: false } }
 }
 
+/* 役割は画面が読む控え（useStaffRole）と、理由の文が読む本人の控えの両方を同じにする。 */
+const asRole = (role: StaffMember['role'] | null) => {
+  state.role = role
+  if (!role) { forgetStaffIdentity(); return }
+  rememberStaffIdentity({ id: 'staff-a', name: '見本 担当', email: null, role, lineLinked: false, twoFactorEnabled: false, isActive: true, permissionKeys: [], notificationPreferences: {}, inviteStatus: 'active', createdAt: '', updatedAt: '', assignedLineAccountId: null, canAccessDescendantAccounts: true })
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
   for (const fn of [state.summary, state.schedule, state.get, state.ack, state.undo, state.toast]) fn.mockReset()
   for (const id of ['acc', 'acc-2']) localStorage.setItem(firstRunPopupDismissedKey(id), '1')
   state.account = 'acc'
-  state.role = 'admin'
+  asRole('admin')
   server.bookings = [booking('a', 1), booking('b', 2), booking('c', 3), booking('d', 4)]
   server.acked.clear()
   server.ops.clear()
@@ -81,7 +92,7 @@ beforeEach(() => {
   state.ack.mockImplementation(ackOk)
   state.undo.mockImplementation(undoOk)
 })
-afterEach(() => { cleanup(); localStorage.clear() })
+afterEach(() => { cleanup(); localStorage.clear(); forgetStaffIdentity(); forgetSessionSnapshot() })
 
 const NEW_TITLE = /^新着予約（[^）]+）$/
 const newSection = async () => (await screen.findByRole('button', { name: NEW_TITLE })).closest('section') as HTMLElement
@@ -289,13 +300,13 @@ describe('切り替えと読み直し', () => {
     const section = await newSection()
     fireEvent.click(await within(section).findByRole('button', { name: '見本 Aさまを確認済みにする' }))
     expect(await within(section).findByText('見本 Aさまを確認済みにしました')).toBeTruthy()
-    state.role = 'viewer'
+    act(() => { asRole('viewer') })
     view.rerender(<StyleDashboard style="restaurant" />)
-    await waitFor(() => expect(within(screen.getByRole('region', { name: '今日の確認' })).queryByRole('button', { name: /確認済みにする$/ })).toBeNull())
-    state.role = 'admin'
+    await waitFor(() => expect(within(screen.getByRole('region', { name: '今日の確認' })).getByRole('button', { name: '見本 Bさまを確認済みにする' }).hasAttribute('data-permission-locked')).toBe(true))
+    act(() => { asRole('admin') })
     view.rerender(<StyleDashboard style="restaurant" />)
     const again = await newSection()
-    expect(await within(again).findByRole('button', { name: '見本 Bさまを確認済みにする' })).toBeTruthy()
+    await waitFor(() => expect(within(again).getByRole('button', { name: '見本 Bさまを確認済みにする' }).hasAttribute('data-permission-locked')).toBe(false))
     expect(within(again).queryByText('見本 Aさまを確認済みにしました')).toBeNull()
     expect(within(again).queryByRole('button', { name: /未確認に戻す$/ })).toBeNull()
   })
@@ -342,15 +353,68 @@ describe('切り替えと読み直し', () => {
 })
 
 describe('確認の操作を出す人', () => {
-  it.each([['閲覧のみ', 'viewer'], ['予約を編集できないスタッフ', 'staff'], ['役割の確認中', null]] as const)('%sには確認の操作を出さず、予約の行と一覧への行き先は残す', async (_label, role) => {
-    state.role = role
+  const controls = (section: HTMLElement) => [
+    within(section).getByRole('button', { name: '見本 Aさまを確認済みにする' }),
+    within(section).getByRole('button', { name: '新着予約 4 件をすべて確認済みにする' }),
+    within(section).getByRole('button', { name: '確認済みにした予約を未確認に戻す' }),
+  ]
+
+  it.each([
+    ['閲覧のみ', 'viewer', PERMISSION_LOCK_REASON.viewer],
+    ['予約を編集できないスタッフ', 'staff', PERMISSION_LOCK_REASON.feature],
+  ] as const)('%sにも確認の操作を灰色で出し、焦点と乗せた時に理由を見せ、押しても送らない', async (_label, role, reason) => {
+    asRole(role)
     render(<StyleDashboard style="restaurant" />)
     const section = await newSection()
     await waitFor(() => expect(row(section, '見本 Aさま')).toBeTruthy())
-    expect(within(section).queryByRole('button', { name: /確認済みにする$/ })).toBeNull()
-    expect(within(section).queryByRole('button', { name: /未確認に戻す$/ })).toBeNull()
-    expect(within(section).getByRole('link', { name: '一覧' })).toBeTruthy()
+    for (const control of controls(section)) {
+      await expectPermissionLocked(control)
+      fireEvent.focus(control)
+      expect(screen.getByRole('tooltip').textContent).toBe(reason)
+      fireEvent.blur(control)
+      fireEvent.pointerEnter(control, { pointerType: 'mouse' })
+      expect(screen.getByRole('tooltip').textContent).toBe(reason)
+      fireEvent.pointerLeave(control, { pointerType: 'mouse' })
+      fireEvent.keyDown(control, { key: ' ' })
+      fireEvent.keyDown(control, { key: 'Enter' })
+      fireEvent.click(control)
+    }
     expect(state.ack).not.toHaveBeenCalled()
+    expect(state.undo).not.toHaveBeenCalled()
+    expect(row(section, '見本 Aさま')).toBeTruthy()
+    expect(within(section).queryByText(/を確認済みにしました$/)).toBeNull()
+    expect(within(section).getByRole('link', { name: '一覧' })).toBeTruthy()
+  })
+
+  it('管理者でも閲覧の代理ログイン中は、代理ログインの理由で灰色にして送らない', async () => {
+    rememberSessionSnapshot({ impersonation: { id: 'imp-1', tenantId: 't-1', mode: 'read', piiRevealed: false, startedAt: '' }, unfamiliarAt: null, stepUpMethod: 'none' })
+    render(<StyleDashboard style="restaurant" />)
+    const section = await newSection()
+    await waitFor(() => expect(row(section, '見本 Aさま')).toBeTruthy())
+    for (const control of controls(section)) {
+      expect(control.getAttribute('aria-disabled')).toBe('true')
+      fireEvent.focus(control)
+      expect(screen.getByRole('tooltip').textContent).toBe(PERMISSION_LOCK_REASON.impersonation)
+      fireEvent.blur(control)
+      fireEvent.click(control)
+    }
+    expect(state.ack).not.toHaveBeenCalled()
+    expect(state.undo).not.toHaveBeenCalled()
+  })
+
+  it('役割の確認中は確認の操作を理由なしの押せない形で出し、送らない', async () => {
+    asRole(null)
+    render(<StyleDashboard style="restaurant" />)
+    const section = await newSection()
+    await waitFor(() => expect(row(section, '見本 Aさま')).toBeTruthy())
+    for (const control of controls(section)) {
+      expect((control as HTMLButtonElement).disabled).toBe(true)
+      expect(control.hasAttribute('data-permission-locked')).toBe(false)
+      fireEvent.click(control)
+    }
+    expect(screen.queryByRole('tooltip')).toBeNull()
+    expect(state.ack).not.toHaveBeenCalled()
+    expect(state.undo).not.toHaveBeenCalled()
   })
 })
 
