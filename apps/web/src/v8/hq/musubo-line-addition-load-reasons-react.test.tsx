@@ -95,7 +95,7 @@ describe('LINE追加の料金が読めないときの理由', () => {
     expect(host.textContent).toContain('利用終了の予約中は、LINEを追加できません')
   })
 
-  it('保留中の追加を開き直したときも、決済の設定不足を通信の失敗と分ける', async () => {
+  it('保留中の追加を再度開いたときも、決済の設定不足を通信の失敗と分ける', async () => {
     nav.query = '?additionId=addition-one'
     calls.addition.get.mockRejectedValue(conflict('MUSUBO_BILLING_NOT_CONFIGURED', 503))
     await render(<MusuboLineAddition />)
@@ -103,7 +103,7 @@ describe('LINE追加の料金が読めないときの理由', () => {
     expect(button('もう一度読み込む')).toBeUndefined()
   })
 
-  it('保留中の追加を開き直したときも、403は再開できない対象ではなく権限の案内にする', async () => {
+  it('保留中の追加を再度開いたときも、403は再開できない対象ではなく権限の案内にする', async () => {
     nav.query = '?additionId=addition-one'
     calls.addition.get.mockRejectedValue(new ApiError(403, 'サーバーの理由文'))
     await render(<MusuboLineAddition />)
@@ -111,7 +111,7 @@ describe('LINE追加の料金が読めないときの理由', () => {
     expect(host.textContent).not.toContain('登録を再開できませんでした')
   })
 
-  it.each([400, 404])('保留中の追加を開き直したときの%iは、今までどおり再開できない対象として示す', async (status) => {
+  it.each([400, 404])('保留中の追加を再度開いたときの%iは、今までどおり再開できない対象として示す', async (status) => {
     nav.query = '?additionId=addition-one'
     calls.addition.get.mockRejectedValue(new ApiError(status))
     await render(<MusuboLineAddition />)
