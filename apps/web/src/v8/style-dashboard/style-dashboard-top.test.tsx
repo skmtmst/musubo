@@ -3,8 +3,15 @@ import React from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { StyleSchedule, StyleSnapshot } from '@line-crm/shared'
+import { api } from '@/lib/api'
+import { restaurantTestApi } from '@/lib/restaurant-test-api'
+import { reservationBoardApi } from '@/lib/api/helpers/reservation-board'
+import { reservation, snapshotOf, store } from '@/v8/restaurant/booking-kit/test-data'
+import { flushListUrlState } from '@/components/shared/list-url-state'
+import { forgetSessionSnapshot } from '@/lib/session-snapshot'
 
 const state = vi.hoisted(() => ({ account: 'a', role: 'admin', search: '', replace: vi.fn(), push: vi.fn(), get: vi.fn(), save: vi.fn(), reset: vi.fn(), summary: vi.fn(), schedule: vi.fn(), warnings: vi.fn(), items: vi.fn() }))
+const tabStore = vi.hoisted(() => ({ ready: false, store: { id: 'store-1', name: '本店' } }))
 const firstRun = vi.hoisted(() => ({ status: 'ready' as 'ready' | 'loading', steps: [] as unknown[], watch: vi.fn(), enabled: [] as boolean[], notices: undefined as {message:string;href:string}[]|undefined, progressSteps: {} as Record<string, {complete: boolean | null}> }))
 vi.mock('@/v8/onboarding/public/use-first-run/index', () => ({ useFirstRun: (_account: string, enabled: boolean, watch: boolean) => { firstRun.watch(watch); firstRun.enabled.push(enabled); return { status: firstRun.status, steps: firstRun.steps, firstRun: null, starter: null, error: null, reload: vi.fn(), watchExpired: false, rewatch: vi.fn() } } }))
 vi.mock('@/v8/onboarding/public/style-setup-progress/index', () => ({ useStyleSetupProgress: (_id: string, style: string) => ({ progress: { style, steps: firstRun.progressSteps, notices: firstRun.notices }, reload: vi.fn() }) }))
@@ -13,7 +20,7 @@ vi.mock('next/link', () => ({ default: ({ children, href }: { children: React.Re
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: state.account, selectedAccount: { channelId: state.account, basicId: '@same-store', displayName: '同じ店' } }) }))
 vi.mock('@/lib/staff-role', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/staff-role')>(), useStaffRole: () => state.role }))
 vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))
-vi.mock('@/v8/restaurant/dashboard/public/use-store-today/index', () => ({ useStoreToday: () => ({}) }))
+vi.mock('@/v8/restaurant/dashboard/public/use-store-today/index', () => ({ useStoreToday: () => tabStore.ready ? { store: tabStore.store, loading: false, settled: true, error: null, reload: vi.fn() } : ({}) }))
 vi.mock('@/components/shared/preparing-dialog', () => ({ PREPARING_TITLE: 'preparing', PREPARING_WORD: '準備中', usePreparingDialog: () => ({ open: vi.fn(), dialog: null }) }))
 vi.mock('@/lib/api/helpers/styles', () => ({ styleApi: { summary: state.summary, schedule: state.schedule, get: state.get, saveCards: state.save, resetCards: state.reset, warnings: state.warnings, starterItems: state.items, starterSet: vi.fn().mockResolvedValue({ success: true, data: { definition: { items: [] } } }) } }))
 vi.mock('@/lib/api', async importOriginal => { const actual = await importOriginal<typeof import('@/lib/api')>(); return { ...actual, api: { ...actual.api, gettingStarted: { ...actual.api.gettingStarted, guide: { get: vi.fn(async () => ({ success: true, data: { phase: 'idle', stepKey: null, procedureIndex: 1 } })), save: vi.fn(async () => ({ success: true })) } }, entryRoutes: { ...actual.api.entryRoutes, list: vi.fn().mockResolvedValue({ success: true, data: [] }) } }, bookingApi: { ...actual.bookingApi, getPaymentConfig: vi.fn().mockResolvedValue({ data: {} }) } } })
@@ -29,6 +36,9 @@ const snapshot: StyleSnapshot = { style: 'restaurant', from: '2026-10-29T15:00:0
 const schedule: StyleSchedule = { style: 'restaurant', from: snapshot.from, to: snapshot.to, timeZone: snapshot.timeZone, asOf: snapshot.asOf, range: 'today', display: 'list', calendarView: 'day', entries: [], columns: [], days: [], closures: [], availability: { status: 'available', reason: null, resources: [], slots: [], closedDates: [] } }
 
 beforeEach(() => {
+  tabStore.ready = false
+  flushListUrlState()
+  forgetSessionSnapshot()
   firstRun.enabled.length = 0
   vi.clearAllMocks()
   /* ここは上の段と使い方の窓だけを見る。初回ポップアップ（枠02）は閉じた後の状態にして重ねない。 */
@@ -46,7 +56,7 @@ beforeEach(() => {
   state.summary.mockResolvedValue({ data: snapshot })
   state.schedule.mockResolvedValue({ success: true, data: schedule })
 })
-afterEach(() => { cleanup(); localStorage.clear() })
+afterEach(() => { cleanup(); vi.restoreAllMocks(); flushListUrlState(); forgetSessionSnapshot(); localStorage.clear(); sessionStorage.clear() })
 
 it('上の段を軽くするため読み直しは文字の押し口にする', async () => {
   render(<StyleDashboard style="restaurant" />)
@@ -283,14 +293,45 @@ it('飲食は全手順が完了していても設定の取得中と失敗時は�
   expect(state.warnings).toHaveBeenCalledTimes(2)
 })
 
-it.each(['bookings', 'people'])('飲食の %s タブは開く先を示し、空の一覧の決まり文句を出さない', async (tab) => {
+it.each(['bookings', 'people'])('飲食の %s タブ内に一覧を表示し、行から詳細を開ける', async (tab) => {
   state.search = `tab=${tab}`
+  tabStore.ready = true
+  const booking = reservation('dashboard-booking', { customer_name: '予約の見本', customer_phone: null, line_uid: null })
+  vi.spyOn(restaurantTestApi, 'snapshot').mockResolvedValue({ success: true, data: snapshotOf({
+    stores: [{ ...store, line_account_id: 'a' }], reservations: [booking], reservationTotal: 1,
+  }) } as Awaited<ReturnType<typeof restaurantTestApi.snapshot>>)
+  vi.spyOn(restaurantTestApi, 'openingHours').mockResolvedValue({ data: { storeId: 'store-1', hours: [], version: 1, updatedBy: null, updatedAt: null } })
+  vi.spyOn(restaurantTestApi, 'reservationsDay').mockResolvedValue({ data: { date: '2099-01-01', reservations: [], closures: [] } })
+  vi.spyOn(restaurantTestApi, 'customerHistory').mockResolvedValue({ data: { visitCount: 0, visits: [] } })
+  vi.spyOn(reservationBoardApi, 'floors').mockResolvedValue({ success: true, data: [] })
+  vi.spyOn(api.friends, 'list').mockResolvedValue({ success: true, data: { items: [{
+    id: 'dashboard-friend', lineAccountId: 'a', displayName: 'お客さまの見本', tags: [], metadata: {},
+    createdAt: '2026-10-01T00:00:00Z', updatedAt: 'version-1', isFollowing: true,
+  }], total: 1 } } as Awaited<ReturnType<typeof api.friends.list>>)
+  vi.spyOn(api.friendStats, 'get').mockResolvedValue({ success: false } as Awaited<ReturnType<typeof api.friendStats.get>>)
+  vi.spyOn(api.tags, 'list').mockResolvedValue({ success: true, data: [] })
+  vi.spyOn(api.operators, 'list').mockResolvedValue({ success: true, data: [] })
+  vi.spyOn(api.scenarios, 'list').mockResolvedValue({ success: true, data: [] })
+
   render(<StyleDashboard style="restaurant" />)
-  const label = tab === 'bookings' ? '予約' : 'お客さま'
-  const open = await screen.findByRole('link', { name: `${label}を開く` })
-  expect(open.getAttribute('href')).toBe(tab === 'bookings' ? '/restaurant-test/reservations' : '/friends')
-  expect(screen.getByText(`${label}の一覧は専用の画面にあります`)).toBeTruthy()
-  expect(screen.getByText(`確認と操作は［${label}を開く］から行えます。`)).toBeTruthy()
+  if (tab === 'bookings') {
+    const list = await screen.findByRole('table', { name: '予約の一覧' })
+    const row = (await within(list).findByRole('button', { name: '予約の見本' })).closest('tr')!
+    expect(row).toBeTruthy()
+    expect(screen.queryByRole('dialog', { name: '予約の詳細' })).toBeNull()
+    fireEvent.click(row)
+    const detail = await screen.findByRole('dialog', { name: '予約の詳細' })
+    expect(within(detail).getByText('予約の見本 さま')).toBeTruthy()
+    expect(within(detail).getByRole('heading', { name: '顧客カルテ' })).toBeTruthy()
+  } else {
+    const name = await screen.findByRole('link', { name: 'お客さまの見本' })
+    const row = name.closest('tr')!
+    expect(row.closest('table')).toBeTruthy()
+    expect(name.getAttribute('href')).toBe('/friends/detail?id=dashboard-friend')
+    fireEvent.click(row)
+    expect(state.push).toHaveBeenCalledWith('/friends/detail?id=dashboard-friend')
+  }
+  expect(screen.queryByText(/の一覧は専用の画面にあります/)).toBeNull()
   expect(document.body.textContent).not.toContain('条件を変えるか、新しく作成してください。')
   expect(document.body.textContent).not.toContain('今の画面で見られます')
 })
