@@ -120,11 +120,17 @@ describe('R535 メニュー作成の応答再送は作り直さない', () => {
     },env);
     const responses=await Promise.all([send(),send()]);
     expect(await menuCount()).toBe(1);
-    expect(responses.map(r=>r.status).every(s=>s===201||s===202)).toBe(true);
+    expect(responses.map(r=>r.status).every(s=>s===201||s===409)).toBe(true);
     const replay=await send();expect(replay.status).toBe(201);
     expect(sqlite.prepare('SELECT count(*) n FROM menu_versions').get()).toEqual({n:1});
   });
 
+  test('REV-W06: 未作成の確保中は成功や仮IDを返さない',async()=>{
+    const {app,env}=makeApp(db,bookingRoute);
+    sqlite.prepare('INSERT INTO booking_idempotency_keys(key,line_account_id,friend_id,response_status,response_body,expires_at) VALUES(?,?,?,?,?,?)').run(JSON.stringify(['admin-menu','account-a','owner-1','pending']),'account-a','owner-1',202,JSON.stringify({booking_id:'not-created'}),'2099-01-01T00:00:00Z');
+    const res=await app.request('/api/booking/admin/menus?account_id=account-a',{method:'POST',headers:{...JSON_HEADERS,'Idempotency-Key':'pending'},body:JSON.stringify(MENU_BODY)},env);
+    expect(res.status).toBe(409);expect(await res.json()).toEqual({error:'request_in_progress'});expect(await menuCount()).toBe(0);
+  });
   test('W01-06: INSERT後の中断から確保済みIDと初版を回収する',async()=>{
     const {app,env}=makeApp(db,bookingRoute);
     const send=()=>app.request('/api/booking/admin/menus?account_id=account-a',{method:'POST',headers:{...JSON_HEADERS,'Idempotency-Key':'recover'},body:JSON.stringify(MENU_BODY)},env);

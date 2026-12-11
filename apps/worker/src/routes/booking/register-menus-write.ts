@@ -49,6 +49,7 @@ booking.post('/api/booking/admin/menus', requirePermission(BOOKING_MENUS_KEY), i
       if(legacy?.status===201 && typeof legacyId==='string' && await c.env.DB.prepare('SELECT id FROM menus WHERE id=? AND line_account_id=?').bind(legacyId,accountId).first())cached=legacy;
     }
     if (cached) {
+      if(cached.status===201)return c.json(cached.body as Record<string,unknown>,201);
       const saved=cached.body as {id?:string;booking_id?:string};
       const menuId=saved.id??saved.booking_id;
       if(menuId && await c.env.DB.prepare('SELECT id FROM menus WHERE id=? AND line_account_id=?').bind(menuId,accountId).first()) {
@@ -56,7 +57,7 @@ booking.post('/api/booking/admin/menus', requirePermission(BOOKING_MENUS_KEY), i
         await completeIdempotencyResponse(c.env.DB,{...idemScope,status:201,body:{id:menuId,version:1}});
         return c.json({id:menuId,version:1},201);
       }
-      return c.json(cached.body as Record<string,unknown>,cached.status as 201);
+      return c.json({error:'request_in_progress'},409);
     }
   }
   const b = await c.req.json<{
@@ -95,7 +96,8 @@ booking.post('/api/booking/admin/menus', requirePermission(BOOKING_MENUS_KEY), i
     await c.env.DB.prepare('DELETE FROM booking_idempotency_keys WHERE key=? AND line_account_id=? AND friend_id=? AND expires_at<=?').bind(idemScope.key,accountId,staffSubject,idemScope.now.toISOString()).run();
     if(!await reserveIdempotencyResponse(c.env.DB,{...idemScope,body:{booking_id:id},ttlMinutes:MENU_IDEMPOTENCY_TTL_MINUTES})){
       const saved=await findIdempotencyResponse(c.env.DB,idemScope);
-      return c.json((saved?.body??{error:'idempotency_in_progress'}) as Record<string,unknown>,(saved?.status??409) as 201);
+      if(saved?.status===201)return c.json(saved.body as Record<string,unknown>,201);
+      return c.json({error:'request_in_progress'},409);
     }
   }
   const ruleColumns = Object.keys(extraRules);
@@ -128,8 +130,10 @@ booking.post('/api/booking/admin/menus', requirePermission(BOOKING_MENUS_KEY), i
     )
     .run();
   } catch(error) {
-    if(idemKey && !await c.env.DB.prepare('SELECT id FROM menus WHERE id=? AND line_account_id=?').bind(id,accountId).first()) {
-      await releaseReservedIdempotencyResponse(c.env.DB,{...idemScope,bookingId:id});
+    if(idemKey){
+      try{
+        if(!await c.env.DB.prepare('SELECT id FROM menus WHERE id=? AND line_account_id=?').bind(id,accountId).first())await releaseReservedIdempotencyResponse(c.env.DB,{...idemScope,bookingId:id});
+      }catch{/* DBの結果が不明ならキーを保持し、次の再送で同じIDを照合する。 */}
     }
     throw error;
   }
