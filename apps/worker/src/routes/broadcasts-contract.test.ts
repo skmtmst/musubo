@@ -4,6 +4,7 @@ import type { Env } from '../worker-env';
 import type { AuthenticatedStaff } from '../middleware/auth/principal/auth';
 import { createTestD1, insertFriend, type SqliteD1 } from '../test-utils/d1-sqlite';
 import { broadcasts } from './broadcasts';
+import { readHqBroadcastResult } from '../services/hq-broadcasts.js';
 
 const owner: AuthenticatedStaff = {
   id: 'owner-1', name: 'オーナー', role: 'owner', readOnly: false, tenantId: 'tenant-1',
@@ -184,6 +185,78 @@ describe('broadcast data contracts', () => {
     expect(body.data.concurrentBroadcasts).toHaveLength(1);
     expect(body.data.conditionAxes.standard).toHaveLength(15);
     expect(body.data.conditionAxes.broadcastOnly).toHaveLength(6);
+  });
+
+  it('A34/#445: 統括が固定した宛先はタグが増減しても停止後も詳細・一覧・台帳・統括で同じ人数を保つ', async () => {
+    const input = { title: '統括からの予約', messageType: 'text', messageContent: '本文', accountIds: ['account-1'], accountTagIds: [], excludedAccountIds: [], audience: { kind: 'all' }, scheduledAt: '2026-09-08T10:00:00.000Z' };
+    testDb.raw.prepare("INSERT INTO hq_broadcast_runs(id,tenant_id,request_id,actor_id,input_json,status) VALUES ('hq-count','tenant-1','hq-count','owner-1',?,'scheduled')").run(JSON.stringify(input));
+    testDb.raw.exec("INSERT INTO tags(id,name,line_account_id) VALUES ('fixed-tag','固定したタグ','account-1')");
+    for (const id of ['fixed-1', 'fixed-2']) {
+      insertFriend(testDb.raw, id, { line_account_id: 'account-1' });
+      testDb.raw.prepare("INSERT INTO friend_tags(friend_id,tag_id) VALUES (?,'fixed-tag')").run(id);
+    }
+    seedBroadcast(testDb, 'hq-fixed', { status: 'scheduled', total_count: 2, success_count: 0, sent_at: null,
+      hq_run_id: 'hq-count', target_type: 'segment', segment_conditions: JSON.stringify({ operator: 'AND', rules: [{ type: 'tag_exists', value: 'fixed-tag' }] }),
+      message_options_json: JSON.stringify({ hqAudienceSnapshot: { count: 2, recipientToken: 'a'.repeat(64) } }) });
+    testDb.raw.exec("INSERT INTO hq_broadcast_targets(run_id,line_account_id,account_name,broadcast_id) VALUES ('hq-count','account-1','店舗1','hq-fixed')");
+    for (const id of ['fixed-1', 'fixed-2']) testDb.raw.prepare("INSERT INTO broadcast_send_claims(broadcast_id,friend_id,line_account_id,state) VALUES ('hq-fixed',?,'account-1','claimed')").run(id);
+    const check = async () => {
+      const instance = app(testDb.db);
+      const detail = await instance.request('/api/broadcasts/hq-fixed');
+      const listed = await instance.request('/api/broadcasts?lineAccountId=account-1');
+      const recipients = await instance.request('/api/broadcasts/hq-fixed/recipients');
+      expect([detail.status, listed.status, recipients.status]).toEqual([200,200,200]);
+      expect(await detail.json()).toMatchObject({ data: { totalCount: 2 } });
+      expect(await listed.json()).toMatchObject({ data: expect.arrayContaining([expect.objectContaining({ id: 'hq-fixed', totalCount: 2 })]) });
+      const recipientData = await recipients.json() as { data: { items: unknown[]; summary: { total: number } } };
+      expect(recipientData).toMatchObject({ data: { summary: { total: 2 } } });
+      expect(recipientData.data.items).toHaveLength(2);
+      const run = testDb.raw.prepare("SELECT * FROM hq_broadcast_runs WHERE id='hq-count'").get() as Parameters<typeof readHqBroadcastResult>[1];
+      expect(await readHqBroadcastResult(testDb.db, run)).toMatchObject({ targets: [expect.objectContaining({ totalCount: 2 })] });
+    };
+    await check();
+    insertFriend(testDb.raw, 'new-after-freeze', { line_account_id: 'account-1' });
+    testDb.raw.exec("INSERT INTO friend_tags(friend_id,tag_id) VALUES ('new-after-freeze','fixed-tag')");
+    await check();
+    testDb.raw.exec("DELETE FROM friend_tags WHERE tag_id='fixed-tag'");
+    await check();
+    testDb.raw.exec("UPDATE broadcasts SET status='draft',stopped_at='2026-09-07T12:00:00Z' WHERE id='hq-fixed'; UPDATE broadcast_send_claims SET state='failed',error_code='stopped_before_dispatch' WHERE broadcast_id='hq-fixed'; UPDATE hq_broadcast_runs SET status='stopped' WHERE id='hq-count'");
+    await check();
+  });
+
+  it.each([2, 0])('A34/#445: 固定印のない停止済み下書きは保存人数%sを再集計しない', async count => {
+    insertFriend(testDb.raw, 'changed-after-stop', { line_account_id: 'account-1' });
+    seedBroadcast(testDb, 'stopped-count', { status: 'draft', total_count: count, success_count: 0, sent_at: null, stopped_at: '2026-09-07T12:00:00Z' });
+    const expected = count > 0 ? count : null;
+    const instance = app(testDb.db);
+    expect(await (await instance.request('/api/broadcasts/stopped-count')).json()).toMatchObject({ data: { totalCount: expected } });
+    expect(await (await instance.request('/api/broadcasts?lineAccountId=account-1')).json()).toMatchObject({ data: [expect.objectContaining({ totalCount: expected })] });
+  });
+
+  it.each([0, 'broken'])('A34/#445: 統括の固定人数%sは実0人と読めない印を区別する', async count => {
+    testDb.raw.exec("INSERT INTO hq_broadcast_runs(id,tenant_id,request_id,actor_id,input_json) VALUES ('hq-edge','tenant-1','hq-edge','owner-1','{}')");
+    insertFriend(testDb.raw, 'not-in-snapshot', { line_account_id: 'account-1' });
+    seedBroadcast(testDb, 'hq-edge', { status: 'scheduled', total_count: 0, success_count: 0, sent_at: null, hq_run_id: 'hq-edge',
+      message_options_json: JSON.stringify({ hqAudienceSnapshot: { count, recipientToken: 'a'.repeat(64) } }) });
+    const expected = count === 0 ? 0 : null;
+    const instance = app(testDb.db);
+    const detail = await instance.request('/api/broadcasts/hq-edge');
+    expect(detail.status).toBe(200);
+    expect(await detail.json()).toMatchObject({ data: { totalCount: expected } });
+    const list = await instance.request('/api/broadcasts?lineAccountId=account-1');
+    expect(list.status).toBe(200);
+    expect(await list.json()).toMatchObject({ data: [expect.objectContaining({ totalCount: expected })] });
+  });
+
+  it.each([
+    ['sending', 2], ['sent', 2], ['sending', 'broken'], ['sent', 'broken'],
+  ] as const)('A34/#445: %s の統括配信は固定印%sより送信記録の人数を保つ', async (status, snapshotCount) => {
+    testDb.raw.exec("INSERT INTO hq_broadcast_runs(id,tenant_id,request_id,actor_id,input_json) VALUES ('hq-started','tenant-1','hq-started','owner-1','{}')");
+    seedBroadcast(testDb, 'hq-started', { status, total_count: 3, hq_run_id: 'hq-started', stopped_at: status === 'sending' ? '2026-09-07T12:00:00Z' : null,
+      message_options_json: JSON.stringify({ hqAudienceSnapshot: { count: snapshotCount, recipientToken: 'a'.repeat(64) } }) });
+    const instance = app(testDb.db);
+    expect(await (await instance.request('/api/broadcasts/hq-started')).json()).toMatchObject({ data: { totalCount: 3 } });
+    expect(await (await instance.request('/api/broadcasts?lineAccountId=account-1')).json()).toMatchObject({ data: [expect.objectContaining({ totalCount: 3 })] });
   });
 
   it.each(['all', 'tag', 'segment'] as const)('A34: %s 下書きの人数は作成時・詳細・送信前で一致し、同意と除外の変化も反映する', async (targetType) => {

@@ -19,7 +19,7 @@ import type { Env } from '../worker-env.js';
 
 import { canAccessAllLineAccounts, getVisibleLineAccountScope } from '../services/account-access.js';
 import { countRetryableRecipients, RETRYABLE_UNSENT_CLAIM_SQL } from '@line-crm/db';
-import { ACCOUNT_ACCESS_ERROR, ledgerCountsForBroadcasts, serializeBroadcast, BroadcastNotificationSettings, BROADCAST_NOTIFICATION_KEY, DEFAULT_BROADCAST_NOTIFICATIONS, notificationSentence, canAccessBroadcast, broadcastStatusView, recipientResultFilter, failedBreakdown } from './broadcasts-definition.js';
+import { ACCOUNT_ACCESS_ERROR, ledgerCountsForBroadcasts, serializeBroadcast, storedBroadcastAudienceCount, BroadcastNotificationSettings, BROADCAST_NOTIFICATION_KEY, DEFAULT_BROADCAST_NOTIFICATIONS, notificationSentence, canAccessBroadcast, broadcastStatusView, recipientResultFilter, failedBreakdown } from './broadcasts-definition.js';
 import type { Context, Next } from 'hono';
 
 export const use__api_broadcasts_id__1 = async (c: Context<Env, "/api/broadcasts/:id/*">, next: Next) => {if(c.req.method!=='GET'&&/\/(test-send|send-segment|resume|retry-failed)$/.test(c.req.path)&&await simulationContext(c.env.DB,c.req.param('id')!))return c.json({success:false,error:'simulation_transport_only'},409);await next();};
@@ -214,11 +214,11 @@ export const get__api_broadcasts_id_8 = async (c: Context<Env, "/api/broadcasts/
     return fail(c, 404, 'BROADCAST_NOT_FOUND');
   }
 
-  // total_count は送り始めて初めて確定する。未送信では現在の目安か未確定を返す。
+  // 固定・停止済みの人数を保ち、それ以外の未送信だけ現在の目安を数える。
   // 人数が数えられなくても、下書きを開いて条件を直せるよう詳細は返す。
-  let totalCount: number | null = broadcast.total_count;
-  if (broadcast.status === 'draft' || broadcast.status === 'scheduled') {
-    totalCount = null;
+  const storedCount = storedBroadcastAudienceCount(broadcast);
+  let totalCount = storedCount ?? null;
+  if (storedCount === undefined) {
     const configured = broadcast.line_account_id && (broadcast.target_type === 'all'
       || (broadcast.target_type === 'tag' && broadcast.target_tag_id)
       || (broadcast.target_type === 'segment' && broadcast.segment_conditions));
