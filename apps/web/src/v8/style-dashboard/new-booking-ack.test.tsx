@@ -1,0 +1,290 @@
+// @vitest-environment happy-dom
+/*
+ * 飲食の「今日の確認」の新着予約：確認済みにする・すべて確認済みにする・未確認に戻す。
+ * 確認済みは店の全員で共有する口へ1件ずつ送り、画面が数えた予約だけを対象にする（サーバー側の全件指定は使わない）。
+ * 下の server は口の見本で、確認済みにした予約を次の読み込みから外す（店の全員の画面で同じ）。
+ */
+import React from 'react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { StyleBooking, StyleSchedule, StyleSnapshot } from '@line-crm/shared'
+import { ApiError } from '@/lib/api/transport/errors'
+
+const state = vi.hoisted(() => ({ role: 'admin' as string | null, summary: vi.fn(), schedule: vi.fn(), get: vi.fn(), ack: vi.fn(), undo: vi.fn(), toast: vi.fn() }))
+vi.mock('@/v8/onboarding/public/use-first-run/index', () => ({ useFirstRun: () => ({ status: 'ready', steps: [], firstRun: null, starter: null, error: null, reload: vi.fn(), watchExpired: false, rewatch: vi.fn() }) }))
+vi.mock('@/v8/onboarding/public/style-setup-progress/index', () => ({ useStyleSetupProgress: (_id: string, style: string) => ({ progress: { style, steps: {}, notices: undefined }, reload: vi.fn() }) }))
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), usePathname: () => '/', useSearchParams: () => new URLSearchParams() }))
+vi.mock('next/link', () => ({ default: ({ children, href }: { children: React.ReactNode; href: string }) => <a href={href}>{children}</a> }))
+vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: 'acc', selectedAccount: { channelId: 'acc', basicId: '@sample', displayName: '見本の店' } }) }))
+vi.mock('@/lib/staff-role', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/staff-role')>(), useStaffRole: () => state.role }))
+vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))
+vi.mock('@/v8/restaurant/dashboard/public/use-store-today/index', () => ({ useStoreToday: () => ({}) }))
+vi.mock('@/components/shared/preparing-dialog', () => ({ PREPARING_TITLE: 'preparing', PREPARING_WORD: '準備中', usePreparingDialog: () => ({ open: vi.fn(), dialog: null }) }))
+vi.mock('@/components/shared/toast', async importOriginal => ({ ...await importOriginal<typeof import('@/components/shared/toast')>(), notifyToast: state.toast }))
+vi.mock('@/lib/api/helpers/styles', () => ({ styleApi: {
+  summary: state.summary, schedule: state.schedule, get: state.get, saveCards: vi.fn(), resetCards: vi.fn(),
+  warnings: vi.fn().mockResolvedValue({ success: true, data: { count: 0, items: [] } }),
+  starterItems: vi.fn().mockResolvedValue({ success: true, data: { items: [] } }),
+  starterSet: vi.fn().mockResolvedValue({ success: true, data: { definition: { items: [] } } }),
+  acknowledgeNewBookings: state.ack, undoNewBookingsAcknowledgement: state.undo,
+} }))
+vi.mock('@/lib/api', async importOriginal => { const actual = await importOriginal<typeof import('@/lib/api')>(); return { ...actual, api: { ...actual.api, gettingStarted: { ...actual.api.gettingStarted, guide: { get: vi.fn(async () => ({ success: true, data: { phase: 'idle', stepKey: null, procedureIndex: 1 } })), save: vi.fn(async () => ({ success: true })) } }, entryRoutes: { ...actual.api.entryRoutes, list: vi.fn().mockResolvedValue({ success: true, data: [] }) } }, bookingApi: { ...actual.bookingApi, getPaymentConfig: vi.fn().mockResolvedValue({ data: {} }) } } })
+vi.mock('@/components/dashboard/qr-dialog', () => ({ default: () => null }))
+
+import StyleDashboard from './style-dashboard'
+import { toToday } from './adapter'
+import { TodayCheck } from './today-check'
+import { firstRunPopupDismissedKey } from '@/v8/dashboard/first-run-popup'
+
+const HOUR = 3_600_000
+const metric = (value: number, unit = '件') => ({ value, status: 'available' as const, unit, formula: '選択した期間の実集計' })
+const booking = (id: string, minutesAgo: number, storeId = 'store-1'): StyleBooking => ({
+  id, version: 1, updatedAt: null, kind: 'restaurant', friendId: null, personKey: id, name: `見本 ${id.toUpperCase()}`,
+  startsAt: new Date(Date.now() + 30 * HOUR).toISOString(), endsAt: new Date(Date.now() + 32 * HOUR).toISOString(),
+  requestedAt: new Date(Date.now() - minutesAgo * 60_000).toISOString(), status: 'confirmed', staffId: null, menuId: null, storeId, slotId: null,
+  partySize: 2, price: 0, visited: false, attendance: null, held: false, meetingMode: null, meetingUrl: null, location: null, outcome: null,
+  source: 'line', entryPoint: null, refCode: null, designation: null, cancelledAt: null, confirmedResponse: null, participationMode: null,
+})
+const snapshotWith = (newBookings: StyleBooking[], window = { from: new Date(Date.now() - HOUR).toISOString(), to: new Date(Date.now() + HOUR).toISOString() }): StyleSnapshot => ({
+  style: 'restaurant', ...window, timeZone: 'Asia/Tokyo', asOf: new Date().toISOString(), dateBasis: 'visit', range: 'today',
+  metrics: { bookings: metric(4), newBookings: metric(9) }, previous: {}, items: [], newBookings, unconfirmedNewBookingsCount: newBookings.length, resultId: 'qa',
+})
+const schedule = (): StyleSchedule => ({ style: 'restaurant', from: new Date(Date.now() - HOUR).toISOString(), to: new Date(Date.now() + HOUR).toISOString(), timeZone: 'Asia/Tokyo', asOf: new Date().toISOString(), range: 'today', display: 'list', calendarView: 'day', entries: [], columns: [], days: [], closures: [], availability: { status: 'available', reason: null, resources: [], slots: [], closedDates: [] } })
+
+/* 口の見本：確認済みは店で1つの状態。自分の操作の取り消しは、自分が確認済みにした分だけを外す。 */
+const server = { bookings: [] as StyleBooking[], acked: new Map<string, string>(), ops: new Map<string, string>() }
+const ackOk = async (_account: string, body: { storeId: string; operationId: string; bookingId: string | null }) => {
+  if (!body.bookingId) throw new Error('全件指定は使わない')
+  server.acked.set(body.bookingId, body.operationId)
+  server.ops.set(body.operationId, body.bookingId)
+  return { success: true, data: { operationId: body.operationId, acknowledgedCount: 1, state: 'active', replayed: false } }
+}
+const undoOk = async (_account: string, operationId: string) => {
+  const id = server.ops.get(operationId)
+  const mine = id !== undefined && server.acked.get(id) === operationId
+  if (mine) server.acked.delete(id)
+  return { success: true, data: { operationId, undoneCount: mine ? 1 : 0, state: 'undone', replayed: false } }
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  for (const fn of [state.summary, state.schedule, state.get, state.ack, state.undo, state.toast]) fn.mockReset()
+  localStorage.setItem(firstRunPopupDismissedKey('acc'), '1')
+  state.role = 'admin'
+  server.bookings = [booking('a', 1), booking('b', 2), booking('c', 3), booking('d', 4)]
+  server.acked.clear()
+  server.ops.clear()
+  state.get.mockResolvedValue({ success: true, data: { style: 'restaurant', styleSelected: true, answers: { image: { mode: 'configured', value: 'simple' } }, cards: [], version: 2, metricIds: ['bookings', 'attention', 'freeTables', 'noShowRate', 'newBookings'] } })
+  state.summary.mockImplementation(async () => ({ data: snapshotWith(server.bookings.filter((b) => !server.acked.has(b.id))) }))
+  state.schedule.mockImplementation(async () => ({ success: true, data: schedule() }))
+  state.ack.mockImplementation(ackOk)
+  state.undo.mockImplementation(undoOk)
+})
+afterEach(() => { cleanup(); localStorage.clear() })
+
+const NEW_TITLE = /^新着予約（[^）]+）$/
+const newSection = async () => (await screen.findByRole('button', { name: NEW_TITLE })).closest('section') as HTMLElement
+const row = (section: HTMLElement, name: string) => within(section).queryByTitle(`${name} 2 名`)
+const noUndoToast = () => state.toast.mock.calls.every(([, options]) => !options?.actionLabel && !options?.onAction)
+const ackCallsFor = () => state.ack.mock.calls.map(([, body]) => body.bookingId)
+const disabled = (button: HTMLElement) => (button as HTMLButtonElement).disabled || button.getAttribute('aria-disabled') === 'true'
+
+describe('新着予約を確認済みにする', () => {
+  it('押すとその予約は一覧から消え、カードの中に未確認に戻す操作が出る（知らせには戻す操作を付けない）', async () => {
+    render(<StyleDashboard style="restaurant" />)
+    const section = await newSection()
+    await waitFor(() => expect(row(section, '見本 Aさま')).toBeTruthy())
+    fireEvent.click(within(section).getByRole('button', { name: '見本 Aさまを確認済みにする' }))
+    expect(row(section, '見本 Aさま')).toBeNull()
+    await waitFor(() => expect(state.ack).toHaveBeenCalledTimes(1))
+    const [account, body] = state.ack.mock.calls[0]
+    expect(account).toBe('acc')
+    expect(body).toEqual({ storeId: 'store-1', bookingId: 'a', operationId: expect.stringMatching(/^[0-9a-f-]{36}$/) })
+    await waitFor(() => expect(state.summary).toHaveBeenCalledTimes(2))
+    expect(await within(section).findByText('見本 Aさまを確認済みにしました')).toBeTruthy()
+    expect(within(section).getByRole('button', { name: '見本 Aさまを未確認に戻す' })).toBeTruthy()
+    expect(row(section, '見本 Aさま')).toBeNull()
+    expect(row(section, '見本 Dさま')).toBeTruthy()
+    expect(noUndoToast()).toBe(true)
+  })
+
+  it('すべて確認済みは、画面が数えた予約を1件ずつ送り、表示の外の分も含めて一覧を空にする。項目は開いたまま戻せる', async () => {
+    server.bookings = [booking('a', 1), booking('b', 2), booking('c', 3), booking('d', 4), booking('e', 5, 'store-2')]
+    render(<StyleDashboard style="restaurant" />)
+    const section = await newSection()
+    const all = await within(section).findByRole('button', { name: '新着予約 5 件をすべて確認済みにする' })
+    fireEvent.click(all)
+    await waitFor(() => expect(state.ack).toHaveBeenCalledTimes(5))
+    expect(ackCallsFor().sort()).toEqual(['a', 'b', 'c', 'd', 'e'])
+    expect(state.ack.mock.calls.find(([, body]) => body.bookingId === 'e')?.[1].storeId).toBe('store-2')
+    expect(await within(section).findByText('5 件を確認済みにしました')).toBeTruthy()
+    expect(within(section).getByText('未確認の新着予約はありません')).toBeTruthy()
+    expect(within(section).getByRole('button', { name: NEW_TITLE }).getAttribute('aria-expanded')).toBe('true')
+    expect(within(section).getByRole('button', { name: '確認済みにした 5 件を未確認に戻す' })).toBeTruthy()
+    expect(noUndoToast()).toBe(true)
+  })
+
+  it('未確認に戻すと、自分の操作だけを取り消して予約が一覧に戻る', async () => {
+    render(<StyleDashboard style="restaurant" />)
+    const section = await newSection()
+    fireEvent.click(await within(section).findByRole('button', { name: '見本 Aさまを確認済みにする' }))
+    fireEvent.click(await within(section).findByRole('button', { name: '見本 Aさまを未確認に戻す' }))
+    await waitFor(() => expect(state.undo).toHaveBeenCalledTimes(1))
+    expect(state.undo).toHaveBeenCalledWith('acc', state.ack.mock.calls[0][1].operationId, 'store-1')
+    await waitFor(() => expect(row(section, '見本 Aさま')).toBeTruthy())
+    expect(within(section).queryByRole('button', { name: /未確認に戻す$/ })).toBeNull()
+    expect(state.toast).toHaveBeenCalledWith('見本 Aさまを未確認に戻しました')
+    expect(noUndoToast()).toBe(true)
+  })
+
+  it('未確認に戻すのは、カードに出ている直前に確認済みにした分だけ', async () => {
+    render(<StyleDashboard style="restaurant" />)
+    const section = await newSection()
+    fireEvent.click(await within(section).findByRole('button', { name: '見本 Aさまを確認済みにする' }))
+    expect(await within(section).findByText('見本 Aさまを確認済みにしました')).toBeTruthy()
+    fireEvent.click(await within(section).findByRole('button', { name: '見本 Bさまを確認済みにする' }))
+    expect(await within(section).findByText('見本 Bさまを確認済みにしました')).toBeTruthy()
+    expect(within(section).queryByText('見本 Aさまを確認済みにしました')).toBeNull()
+    fireEvent.click(within(section).getByRole('button', { name: '見本 Bさまを未確認に戻す' }))
+    await waitFor(() => expect(row(section, '見本 Bさま')).toBeTruthy())
+    expect(state.undo).toHaveBeenCalledTimes(1)
+    expect(state.undo).toHaveBeenCalledWith('acc', state.ack.mock.calls[1][1].operationId, 'store-1')
+    expect(row(section, '見本 Aさま')).toBeNull()
+  })
+
+  it('戻す前にほかの担当者が同じ予約を確認済みにしていたら、確認済みのままにしてそのことを知らせる', async () => {
+    render(<StyleDashboard style="restaurant" />)
+    const section = await newSection()
+    fireEvent.click(await within(section).findByRole('button', { name: '見本 Aさまを確認済みにする' }))
+    const back = await within(section).findByRole('button', { name: '見本 Aさまを未確認に戻す' })
+    server.acked.set('a', 'someone-else')
+    fireEvent.click(back)
+    await waitFor(() => expect(state.toast).toHaveBeenCalledWith('1 件はほかの担当者が確認済みにしたため、そのままです。'))
+    await waitFor(() => expect(within(section).queryByRole('button', { name: /未確認に戻す$/ })).toBeNull())
+    expect(row(section, '見本 Aさま')).toBeNull()
+  })
+
+  it('ほかの担当者の確認は読み直しで一覧から外れ、自分が確認済みにした件数には入らない', async () => {
+    state.ack.mockImplementationOnce(async (account: string, body: { storeId: string; operationId: string; bookingId: string }) => {
+      server.acked.set('b', 'someone-else')
+      return ackOk(account, body)
+    })
+    render(<StyleDashboard style="restaurant" />)
+    const section = await newSection()
+    fireEvent.click(await within(section).findByRole('button', { name: '見本 Aさまを確認済みにする' }))
+    expect(await within(section).findByText('見本 Aさまを確認済みにしました')).toBeTruthy()
+    await waitFor(() => expect(row(section, '見本 Bさま')).toBeNull())
+    expect(row(section, '見本 Cさま')).toBeTruthy()
+    fireEvent.click(within(section).getByRole('button', { name: '見本 Aさまを未確認に戻す' }))
+    await waitFor(() => expect(row(section, '見本 Aさま')).toBeTruthy())
+    expect(state.undo).toHaveBeenCalledTimes(1)
+    expect(row(section, '見本 Bさま')).toBeNull()
+  })
+
+  it('送っている間はほかの確認の操作を押せず、同じ予約を二重に送らない', async () => {
+    let release: () => void = () => {}
+    state.ack.mockImplementationOnce((account: string, body: { storeId: string; operationId: string; bookingId: string }) => new Promise((resolve) => { release = () => resolve(ackOk(account, body)) }))
+    render(<StyleDashboard style="restaurant" />)
+    const section = await newSection()
+    fireEvent.click(await within(section).findByRole('button', { name: '見本 Aさまを確認済みにする' }))
+    const all = within(section).getByRole('button', { name: /をすべて確認済みにする$/ })
+    expect(disabled(all)).toBe(true)
+    fireEvent.click(all)
+    fireEvent.click(within(section).getByRole('button', { name: '見本 Bさまを確認済みにする' }))
+    expect(state.ack).toHaveBeenCalledTimes(1)
+    release()
+    expect(await within(section).findByText('見本 Aさまを確認済みにしました')).toBeTruthy()
+    expect(state.ack).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('失敗したときは行を戻して理由を出す', () => {
+  it('確認済みにできなければ行を戻し、何が起きたかと次にすることを知らせる。戻す操作は出さない', async () => {
+    state.ack.mockImplementationOnce(async () => { throw new ApiError(404, 'not found', 'not_found') })
+    render(<StyleDashboard style="restaurant" />)
+    const section = await newSection()
+    fireEvent.click(await within(section).findByRole('button', { name: '見本 Aさまを確認済みにする' }))
+    await waitFor(() => expect(state.toast).toHaveBeenCalledWith(expect.stringMatching(/^見本 Aさまを確認済みにできませんでした。.*読み直して/), { tone: 'error' }))
+    await waitFor(() => expect(row(section, '見本 Aさま')).toBeTruthy())
+    expect(within(section).queryByRole('button', { name: /未確認に戻す$/ })).toBeNull()
+    expect(within(section).getByRole('button', { name: '見本 Aさまを確認済みにする' })).toBeTruthy()
+  })
+
+  it('権限が無いと断られたら、頼む先を知らせる', async () => {
+    state.ack.mockImplementationOnce(async () => { throw new ApiError(403, 'forbidden', 'forbidden') })
+    render(<StyleDashboard style="restaurant" />)
+    const section = await newSection()
+    fireEvent.click(await within(section).findByRole('button', { name: '見本 Aさまを確認済みにする' }))
+    await waitFor(() => expect(state.toast).toHaveBeenCalledWith(expect.stringContaining('オーナーか管理者に頼んでください。'), { tone: 'error' }))
+    await waitFor(() => expect(row(section, '見本 Aさま')).toBeTruthy())
+  })
+
+  it('すべて確認済みで一部だけ失敗したら、できた分だけ一覧から外し、失敗した分の行を戻す。戻せるのはできた分だけ', async () => {
+    server.bookings = [booking('a', 1), booking('b', 2), booking('c', 3)]
+    state.ack.mockImplementation(async (account: string, body: { storeId: string; operationId: string; bookingId: string }) => {
+      if (body.bookingId === 'b') throw new TypeError('Failed to fetch')
+      return ackOk(account, body)
+    })
+    render(<StyleDashboard style="restaurant" />)
+    const section = await newSection()
+    fireEvent.click(await within(section).findByRole('button', { name: '新着予約 3 件をすべて確認済みにする' }))
+    await waitFor(() => expect(state.toast).toHaveBeenCalledWith('1 件を確認済みにできませんでした。通信を確かめて、もう一度お試しください。', { tone: 'error' }))
+    expect(await within(section).findByText('2 件を確認済みにしました')).toBeTruthy()
+    expect(row(section, '見本 Bさま')).toBeTruthy()
+    expect(row(section, '見本 Aさま')).toBeNull()
+    expect(row(section, '見本 Cさま')).toBeNull()
+    fireEvent.click(within(section).getByRole('button', { name: '確認済みにした 2 件を未確認に戻す' }))
+    await waitFor(() => expect(state.undo).toHaveBeenCalledTimes(2))
+  })
+
+  it('未確認に戻せなければ理由を知らせ、もう一度押せるように操作を残す', async () => {
+    state.undo.mockImplementationOnce(async () => { throw new TypeError('Failed to fetch') })
+    render(<StyleDashboard style="restaurant" />)
+    const section = await newSection()
+    fireEvent.click(await within(section).findByRole('button', { name: '見本 Aさまを確認済みにする' }))
+    fireEvent.click(await within(section).findByRole('button', { name: '見本 Aさまを未確認に戻す' }))
+    await waitFor(() => expect(state.toast).toHaveBeenCalledWith('見本 Aさまを未確認に戻せませんでした。通信を確かめて、もう一度お試しください。', { tone: 'error' }))
+    const again = await within(section).findByRole('button', { name: '見本 Aさまを未確認に戻す' })
+    await waitFor(() => expect(disabled(again)).toBe(false))
+    expect(row(section, '見本 Aさま')).toBeNull()
+    fireEvent.click(again)
+    await waitFor(() => expect(row(section, '見本 Aさま')).toBeTruthy())
+    expect(state.undo).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('確認の操作を出す人', () => {
+  it.each([['閲覧のみ', 'viewer'], ['予約を編集できないスタッフ', 'staff'], ['役割の確認中', null]] as const)('%sには確認の操作を出さず、予約の行と一覧への行き先は残す', async (_label, role) => {
+    state.role = role
+    render(<StyleDashboard style="restaurant" />)
+    const section = await newSection()
+    await waitFor(() => expect(row(section, '見本 Aさま')).toBeTruthy())
+    expect(within(section).queryByRole('button', { name: /確認済みにする$/ })).toBeNull()
+    expect(within(section).queryByRole('button', { name: /未確認に戻す$/ })).toBeNull()
+    expect(within(section).getByRole('link', { name: '一覧' })).toBeTruthy()
+    expect(state.ack).not.toHaveBeenCalled()
+  })
+})
+
+describe('飲食の新着予約が数える範囲', () => {
+  const past = { from: new Date(Date.now() - 50 * HOUR).toISOString(), to: new Date(Date.now() - 26 * HOUR).toISOString() }
+
+  it('店の今日の未確認を数えるので、ほかの日を選んでも見出しは「今日入った」', () => {
+    const side = toToday('restaurant', snapshotWith([booking('a', 1)], past), schedule(), '2026-01-05', 'today').side
+    expect(side.find((card) => card.id === 'new')?.title).toBe('新着予約（今日入った）')
+  })
+
+  it('件数は口が返した未確認の総数を使い、返ってきた行の数で数えない', () => {
+    const side = toToday('restaurant', { ...snapshotWith([booking('a', 1), booking('b', 2)]), unconfirmedNewBookingsCount: 1200 }, schedule(), '2026-01-05', 'today').side
+    const fresh = side.find((card) => card.id === 'new')
+    expect(fresh?.count).toBe(1200)
+    expect(fresh?.summary?.text).toMatch(/^1,200 件・最新 /)
+  })
+
+  it('未確認の新着予約が無い時は、その旨を出す', () => {
+    const cards = toToday('restaurant', snapshotWith([]), schedule(), '2026-01-05', 'today').side
+    render(<TodayCheck cards={cards} accountId="acc" style="restaurant" canWrite onAction={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: NEW_TITLE }))
+    expect(screen.getByText('未確認の新着予約はありません')).toBeTruthy()
+  })
+})

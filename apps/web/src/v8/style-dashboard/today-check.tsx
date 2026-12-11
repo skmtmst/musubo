@@ -1,6 +1,6 @@
 'use client'
 import { useId, type ReactNode } from 'react'
-import { MessageCircle, Send } from 'lucide-react'
+import { Check, CheckCheck, MessageCircle, RotateCcw, Send } from 'lucide-react'
 import Card from '@/components/shared/card'
 import Button from '@/components/shared/button'
 import HelpTip from '@/components/shared/help-tip'
@@ -9,17 +9,20 @@ import { DisclosureItem, DisclosureToggle } from '@/components/shared/disclosure
 import StatusBadge from '@/components/shared/status-badge'
 import { ReservationSource } from '@/components/shared/booking-presentation'
 import { formatCount } from '@/lib/format'
+import { withoutAcknowledged } from './adapter'
 import type { IndustryStyle, StyleSideCard } from './model'
-import { useTodayCheckFolded, useTodayCheckOpen } from './use-today-check-open'
+import type { NewBookingAck } from './use-new-booking-ack'
+import { initialTodayCheckOpen, useTodayCheckFolded, useTodayCheckOpen } from './use-today-check-open'
 import styles from './style-dashboard.module.css'
 
 /*
  * 業種ダッシュボードの右の列「今日の確認」。1枚の白いカードに項目（新着予約・お支払い・業種の項目）を並べ、項目ごとに開け閉めする。
  * 閉じていても見出しの下に件数・最新の予約・要点を出す（中身が無い時は灰色の「なし」「—」）。取れない値は「—」のまま（見本の値で埋めない）。
  * 行き先（一覧・準備中の窓）は開閉とは別の押し口。書く操作は今までの右の列と同じく書ける人だけに出し、閲覧のみ・役割の確認中は出さない。
+ * 飲食の新着予約は、予約を編集できる人に確認済みにする操作を出す（ack）。確認済みにした行は一覧から外れ、直前の分はカードの中で未確認に戻せる。
  * 開き方は useTodayCheckOpen が本人・アカウント・スタイルごとに覚える。
  */
-export function TodayCheck({ cards, accountId, style, canWrite, onAction, extra, bodies }: {
+export function TodayCheck({ cards: given, accountId, style, canWrite, onAction, extra, bodies, ack }: {
   cards: StyleSideCard[]
   accountId: string | null
   style: IndustryStyle
@@ -30,11 +33,18 @@ export function TodayCheck({ cards, accountId, style, canWrite, onAction, extra,
   extra?: Partial<Record<string, ReactNode>>
   /** 項目の中身を別の口から読んだ行に差し替える（席のキャンセル待ちなど）。渡さない項目は値の行のまま。 */
   bodies?: Partial<Record<string, ReactNode>>
+  /** 飲食の新着予約を確認済みにする操作。active でない間（閲覧のみ・予約を編集できない人・役割の確認中）は出さない。 */
+  ack?: NewBookingAck
 }) {
   const titleId = useId()
   const contentId = useId()
+  const acking = ack?.active ? ack : undefined
+  // 確認済みにした分は口が読み直すまで待たずに外し、件数・要約・畳んだ時の札も同じ数にする。
+  const cards = acking ? given.map((card) => (card.id === 'new' ? withoutAcknowledged(card, acking.hidden) : card)) : given
   const { folded, toggle } = useTodayCheckFolded(accountId, style)
-  const { isOpen, setOpen } = useTodayCheckOpen(accountId, style, cards)
+  // 覚えた開き方が無い時は件数で開くので、全部を確認済みにしても戻す操作が見えるよう、その間は新着予約を開いたままにする。
+  const holdNew = acking?.holdOpen ? [...new Set([...initialTodayCheckOpen(cards), 'new'])] : undefined
+  const { isOpen, setOpen } = useTodayCheckOpen(accountId, style, cards, '', holdNew)
   const actionOf = (card: StyleSideCard): ReactNode => {
     if (card.link) return <TextLink href={card.link.href}>{card.link.label}</TextLink>
     if (!card.action || !canWrite) return null
@@ -62,7 +72,7 @@ export function TodayCheck({ cards, accountId, style, canWrite, onAction, extra,
             help={card.help ? <HelpTip label={`${card.title}の説明`}>{card.help}</HelpTip> : undefined}
             badge={card.badge ? <StatusBadge tone={card.badge.tone}>{card.badge.label}</StatusBadge> : undefined}
             action={actionOf(card)} open={isOpen(card.id)} onOpenChange={(next) => setOpen(card.id, next)}>
-            {bodies?.[card.id] ?? (card.bookings ? <BookingRows card={card} /> : <ValueRows card={card} />)}
+            {bodies?.[card.id] ?? (card.bookings ? <BookingRows card={card} ack={card.id === 'new' && card.unconfirmed ? acking : undefined} /> : <ValueRows card={card} />)}
             {extra?.[card.id] ?? null}
           </DisclosureItem>
         ))}
@@ -87,28 +97,64 @@ export function todayCheckBadgeText(card: StyleSideCard): string | null {
   return Number.isSafeInteger(count) && (count ?? 0) > 0 ? `${label} ${count!.toLocaleString('ja-JP')}` : null
 }
 
-/** 新着予約の代表の行（入った新しい順）。名前と人数・予約の経路の札・来店の日時。総数より少なければ残りの件数を添える。 */
-function BookingRows({ card }: { card: StyleSideCard }) {
+/**
+ * 新着予約の代表の行（入った新しい順）。名前と人数・予約の経路の札・来店の日時。総数より少なければ残りの件数を添える。
+ * ack を渡すと（飲食で予約を編集できる人）、行ごとの［確認済みにする］、2件以上の時の［すべて確認済みにする］
+ *（画面が数えた未確認の全部）、直前に確認済みにした分の［未確認に戻す］を出す。
+ */
+function BookingRows({ card, ack }: { card: StyleSideCard; ack?: NewBookingAck }) {
   const bookings = card.bookings ?? []
-  if (!bookings.length) return <p className={styles.todayNote}>まだありません</p>
   const rest = (card.count ?? bookings.length) - bookings.length
+  const all = card.unconfirmed ?? []
   return (
     <>
-      <ul className={styles.todayBookings}>
-        {bookings.map((booking) => {
-          const who = [booking.name, booking.people === null ? null : formatCount(booking.people, '名')].filter(Boolean).join(' ')
-          return (
-            <li key={booking.id} className={styles.todayBooking}>
-              <span className={styles.todayBookingName} title={who}>{who}</span>
-              {/* 経路を返さない口（教室の申込など）の予約には札を出さない。「経路不明」を全部の行に並べない。 */}
-              {booking.source ? <span className={styles.todayBookingSource}><ReservationSource value={booking.source} label={booking.sourceName} /></span> : null}
-              <span className={styles.todayBookingWhen}>{booking.when}</span>
-            </li>
-          )
-        })}
-      </ul>
+      {bookings.length ? (
+        <ul className={styles.todayBookings}>
+          {bookings.map((booking) => {
+            const who = [booking.name, booking.people === null ? null : formatCount(booking.people, '名')].filter(Boolean).join(' ')
+            return (
+              <li key={booking.id} className={styles.todayBooking} data-ack={ack ? '' : undefined}>
+                <span className={styles.todayBookingName} title={who}>{who}</span>
+                {/* 経路を返さない口（教室の申込など）の予約には札を出さない。「経路不明」を全部の行に並べない。 */}
+                {booking.source ? <span className={styles.todayBookingSource}><ReservationSource value={booking.source} label={booking.sourceName} /></span> : null}
+                <span className={styles.todayBookingWhen}>{booking.when}</span>
+                {ack ? (
+                  <span className={styles.todayBookingAck}>
+                    <Button variant="text" size="inline" disabled={ack.busy} aria-label={`${booking.name}を確認済みにする`} onClick={() => ack.acknowledge([booking])}>
+                      <Check size={16} aria-hidden="true" />確認済みにする
+                    </Button>
+                  </span>
+                ) : null}
+              </li>
+            )
+          })}
+        </ul>
+      ) : <p className={styles.todayNote}>{card.unconfirmed ? '未確認の新着予約はありません' : 'まだありません'}</p>}
       {rest > 0 ? <p className={styles.todayNote}>ほか {formatCount(rest, '件')}は一覧で見られます</p> : null}
+      {ack && all.length > 1 ? (
+        <div className={styles.todayAckAll}>
+          <Button variant="text" size="inline" disabled={ack.busy} aria-label={`新着予約 ${formatCount(all.length, '件')}をすべて確認済みにする`} onClick={() => ack.acknowledge(all)}>
+            <CheckCheck size={16} aria-hidden="true" />すべて確認済みにする
+          </Button>
+        </div>
+      ) : null}
+      {ack?.last ? <AckDone ack={ack} last={ack.last} /> : null}
     </>
+  )
+}
+
+/** 直前に確認済みにした分と、それを未確認に戻す操作（カードの中の操作。知らせには付けない）。 */
+function AckDone({ ack, last }: { ack: NewBookingAck; last: NonNullable<NewBookingAck['last']> }) {
+  const text = `${last.name ?? formatCount(last.count, '件')}を確認済みにしました`
+  return (
+    <p className={styles.todayAckDone} role="status">
+      <span className={styles.todayAckDoneText} title={text}>{text}</span>
+      <span className={styles.todayAckDoneAction}>
+        <Button variant="text" size="inline" disabled={ack.busy} aria-label={last.name ? `${last.name}を未確認に戻す` : `確認済みにした ${formatCount(last.count, '件')}を未確認に戻す`} onClick={ack.undo}>
+          <RotateCcw size={16} aria-hidden="true" />未確認に戻す
+        </Button>
+      </span>
+    </p>
   )
 }
 

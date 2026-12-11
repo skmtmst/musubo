@@ -91,8 +91,9 @@ export interface StyleSideRow { label: string; value: string; tone?: 'danger' }
 /**
  * 右の列の新着予約の1行。来店の日時・名前・人数（飲食だけ）・予約の経路（口の生の値。空なら経路を返さない口）。
  * sourceName は経路の札の名前（飲食は予約台帳と同じ言葉）。無い時は共通の札の言葉で出す。
+ * storeId は確認済みにする口へ渡す予約の店舗（飲食だけ）。
  */
-export interface StyleSideBooking { id: string; when: string; name: string; people: number | null; source: string; sourceName?: string }
+export interface StyleSideBooking { id: string; when: string; name: string; people: number | null; source: string; sourceName?: string; storeId?: string | null }
 export interface StyleSideCard {
   id: string
   title: string
@@ -109,6 +110,11 @@ export interface StyleSideCard {
   badge?: StyleBadge
   /** 新着予約の代表の行（予約が入った新しい順）。 */
   bookings?: StyleSideBooking[]
+  /**
+   * 飲食の新着予約で、口が返した未確認の予約の全部（予約が入った新しい順。bookings はこの先頭）。
+   * 確認済みにした分を画面から外した残りの数え直しと、すべて確認済みにする対象に使う。飲食のほかは持たない。
+   */
+  unconfirmed?: StyleSideBooking[]
 }
 
 export interface StyleWeekDay { date: string; label: string; sub: string; closed?: boolean; today?: boolean }

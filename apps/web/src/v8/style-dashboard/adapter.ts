@@ -75,6 +75,7 @@ function kpi(spec: KpiSpec, s: StyleSnapshot): StyleKpi {
 }
 
 const NEW_HELP = '予約が入った日で数えます。来店日・面談日で数えるほかの数とは別です。'
+const RESTAURANT_NEW_HELP = '店の時間帯で今日入った予約のうち、まだ誰も確認済みにしていない予約です。確認済みは店の全員で共有します。来店日で数えるほかの数とは別です。'
 const num = (s: StyleSnapshot, k: string) => s.metrics[k]?.value
 
 /** 数の帯の新着予約は期間に入った件数。飲食の newBookings は未確認だけなので、口が数えた期間の件数を渡す。 */
@@ -315,20 +316,45 @@ export function sideSourceName(style: IndustryStyle, source: string, entryPoint?
 const NONE_SUMMARY = { text: 'なし', empty: true } as const
 const UNKNOWN_SUMMARY = { text: '—', empty: true } as const
 
-/** 新着予約：本当の件数・入った新しい順の代表の行・閉じた時の要約（件数と最新の1件。0件は「なし」）。 */
-function freshSide(style: IndustryStyle, s: StyleSnapshot, href: string, range: DashboardRange, now: Date): StyleSideCard {
-  const bookings: StyleSideBooking[] = newestRequestedFirst(s.newBookings).slice(0, SIDE_BOOKINGS).map((b) => ({
-    id: b.id, when: formatListTimestamp(b.startsAt, { timeZone: s.timeZone, now }), name: withHonorific(b.name, 'さま'),
-    people: style === 'restaurant' ? b.partySize : null, source: b.source, sourceName: sideSourceName(style, b.source, b.entryPoint),
-  }))
-  const count = s.newBookings.length
+/** 新着予約の代表の行・本当の件数・閉じた時の要約（件数と最新の1件。0件は「なし」）を、入った新しい順の予約から作る。 */
+function newBookingsBody(list: readonly StyleSideBooking[], count: number): Pick<StyleSideCard, 'rows' | 'count' | 'bookings' | 'summary'> {
+  const bookings = list.slice(0, SIDE_BOOKINGS)
   const latest = bookings[0]
   return {
-    id: 'new', title: `新着予約（${newBookingsPeriod(s, range, now)}）`, help: NEW_HELP, link: { label: '一覧', href },
     rows: bookings.length ? bookings.map((b) => ({ label: b.when, value: [b.name, peopleText(b)].filter(Boolean).join(' ') })) : [{ label: 'まだありません', value: '' }],
     count, bookings,
-    summary: latest ? { text: `${formatCount(count, '件')}・最新 ${[latest.when, latest.name, peopleText(latest)].filter(Boolean).join(' ')}` } : NONE_SUMMARY,
+    summary: latest ? { text: `${formatCount(count, '件')}・最新 ${[latest.when, latest.name, peopleText(latest)].filter(Boolean).join(' ')}` } : count > 0 ? { text: formatCount(count, '件') } : NONE_SUMMARY,
   }
+}
+
+/**
+ * 新着予約：本当の件数・入った新しい順の代表の行・閉じた時の要約。
+ * 飲食は口が「店の時間帯で今日入った未確認の予約」だけを返す（選んだ日・期間に関係しない）ので、見出しは今日に固定し、
+ * 件数は口が数えた未確認の総数を使う。確認済みにする対象として、未確認の全部を店舗つきで持つ。
+ */
+function freshSide(style: IndustryStyle, s: StyleSnapshot, href: string, range: DashboardRange, now: Date): StyleSideCard {
+  const restaurant = style === 'restaurant'
+  const sorted = newestRequestedFirst(s.newBookings)
+  const list: StyleSideBooking[] = (restaurant ? sorted : sorted.slice(0, SIDE_BOOKINGS)).map((b) => ({
+    id: b.id, when: formatListTimestamp(b.startsAt, { timeZone: s.timeZone, now }), name: withHonorific(b.name, 'さま'),
+    people: restaurant ? b.partySize : null, source: b.source, sourceName: sideSourceName(style, b.source, b.entryPoint),
+    ...(restaurant ? { storeId: b.storeId } : {}),
+  }))
+  const count = restaurant ? (s.unconfirmedNewBookingsCount ?? sorted.length) : sorted.length
+  return {
+    id: 'new', title: `新着予約（${restaurant ? `${RANGE_WORD.today}入った` : newBookingsPeriod(s, range, now)}）`, help: restaurant ? RESTAURANT_NEW_HELP : NEW_HELP, link: { label: '一覧', href },
+    ...newBookingsBody(list, count),
+    ...(restaurant ? { unconfirmed: list } : {}),
+  }
+}
+
+/** 飲食の新着予約から、画面で確認済みにした（送っている途中を含む）予約を外して、行・件数・要約を数え直す。 */
+export function withoutAcknowledged(card: StyleSideCard, hidden: ReadonlySet<string>): StyleSideCard {
+  if (!card.unconfirmed || !hidden.size) return card
+  const rest = card.unconfirmed.filter((b) => !hidden.has(b.id))
+  const removed = card.unconfirmed.length - rest.length
+  if (!removed) return card
+  return { ...card, ...newBookingsBody(rest, Math.max(0, (card.count ?? card.unconfirmed.length) - removed)), unconfirmed: rest }
 }
 
 function sideFor(style: IndustryStyle, s: StyleSnapshot, sch: StyleSchedule, href: string, range: DashboardRange, now: Date): StyleSideCard[] {
