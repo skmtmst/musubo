@@ -58,7 +58,7 @@ const BOOKING = {
 
 const mounted: Array<{ root: Root; host: HTMLElement }> = []
 
-function render(onCancel = vi.fn(), booking = BOOKING): { host: HTMLElement; onCancel: ReturnType<typeof vi.fn> } {
+function render(onCancel = vi.fn(), booking = BOOKING, accountId: string | null = 'account-1'): { host: HTMLElement; onCancel: ReturnType<typeof vi.fn> } {
   const host = document.createElement('div')
   document.body.appendChild(host)
   const root: Root = createRoot(host)
@@ -67,7 +67,7 @@ function render(onCancel = vi.fn(), booking = BOOKING): { host: HTMLElement; onC
     root.render(
       <BookingDetailV8
         booking={booking}
-        accountId="account-1"
+        accountId={accountId}
         canOperate
         onClose={() => undefined}
         onCancel={onCancel}
@@ -90,6 +90,26 @@ describe('予約の詳細のV8（AjZhH）', () => {
     for (const { host } of mounted) host.remove()
     mounted.length = 0
     vi.clearAllMocks()
+  })
+
+  it('店舗が未選択なら来店回数は読み込み中にせず「—」を表示し、取得しない', async () => {
+    render(vi.fn(), BOOKING, null)
+    await act(async () => undefined)
+    const history = [...document.querySelectorAll('dt')].find((el) => el.textContent === 'これまでの来店')!.nextElementSibling!
+    expect(history.getAttribute('aria-busy')).toBe('false')
+    expect(history.textContent).toBe('—')
+    expect(apiMocks.getBooking).not.toHaveBeenCalled()
+  })
+
+  it('小窓のまま店舗の選択が外れても、前の来店回数や読み込み中を残さない', async () => {
+    render()
+    await act(async () => undefined)
+    expect(document.body.textContent).toContain('3回')
+    act(() => mounted.at(-1)!.root.render(<BookingDetailV8 booking={BOOKING} accountId={null} canOperate onClose={() => undefined} onCancel={() => undefined} detailHref="/booking/bookings/detail?id=booking-1" />))
+    const history = [...document.querySelectorAll('dt')].find((el) => el.textContent === 'これまでの来店')!.nextElementSibling!
+    expect(history.getAttribute('aria-busy')).toBe('false')
+    expect(history.textContent).toBe('—')
+    expect(apiMocks.getBooking).toHaveBeenCalledTimes(1)
   })
 
   it('未知の予約元でも詳細を表示する', async () => {
