@@ -1,4 +1,5 @@
 import {sendRecordedNotification,NotificationDeliveryIncomplete} from './recorded-notification-send.js';
+import { DEFAULT_TENANT_ID } from '@line-crm/shared';
 import { LineClient } from '@line-crm/line-sdk';
 
 import type { Env } from '../worker-env.js';
@@ -51,10 +52,6 @@ export async function processOperationNotificationOutbox(
       WHERE o. status IN ('queued', 'failed') AND o.next_attempt_at <= ?
       ORDER BY o.next_attempt_at, o.id LIMIT ?`,
   ).bind(now, Math.max(1, Math.min(limit, 100))).all<OutboxRow>();
-  const recipients = await env.DB.prepare(
-    `SELECT email, line_user_id FROM staff_members
-      WHERE is_active = 1 AND (email IS NOT NULL OR line_user_id IS NOT NULL)`,
-  ).all<RecipientRow>();
   let sent = 0;
   let failed = 0;
   for (const row of rows.results ?? []) {
@@ -68,8 +65,17 @@ export async function processOperationNotificationOutbox(
     try {
       let payload:Record<string,unknown>={};
       try{payload=JSON.parse(row.payload_json)}catch{/* safe fallback */}
+      // 店なしの旧運用通知は既定統括の全店担当だけに限定する。
+      const recipients = await env.DB.prepare(`SELECT email, line_user_id FROM staff_members sm
+        WHERE sm.is_active=1 AND sm.invite_status='active'
+        AND COALESCE(sm.tenant_id, ?) = COALESCE((SELECT tenant_id FROM line_accounts WHERE id=?), ?)
+        AND (? IS NULL OR EXISTS(SELECT 1 FROM line_accounts WHERE id=?))
+        AND (COALESCE(sm.account_scope,'all')='all' OR EXISTS(
+          SELECT 1 FROM staff_account_scopes sas WHERE sas.staff_id=sm.id AND sas.line_account_id=?))`)
+        .bind(DEFAULT_TENANT_ID,row.line_account_id,DEFAULT_TENANT_ID,row.line_account_id,row.line_account_id,row.line_account_id).all<RecipientRow>();
+      const allowed = new Set((recipients.results??[]).map(r=>row.channel==='line'?r.line_user_id:r.email).filter((v):v is string=>Boolean(v)));
       const frozen=Array.isArray(payload.notificationRecipients)?payload.notificationRecipients.filter((v):v is string=>typeof v==='string'):null;
-      const targets=frozen??[...new Set((recipients.results??[]).map(r=>row.channel==='line'?r.line_user_id:r.email).filter((v):v is string=>Boolean(v)))];
+      const targets=frozen ? frozen.filter(recipient=>allowed.has(recipient)) : [...allowed];
       if(!frozen){
         const saved = await env.DB.prepare("UPDATE operation_notification_outbox SET payload_json=? WHERE id=? AND status='sending' AND attempt_count=?")
           .bind(JSON.stringify({...payload,notificationRecipients:targets}),row.id,row.attempt_count+1).run();

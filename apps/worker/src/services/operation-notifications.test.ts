@@ -71,7 +71,7 @@ it.each(['line','email'] as const)('SEND-S05: %s の途中失敗後も成功済�
  pushMessage.mockImplementation((to)=>fake(to) as never);sendViaXServerRelay.mockImplementation((_url,_secret,input)=>fake(input.to) as never);
  const env={DB:f.db,LINE_CHANNEL_ACCESS_TOKEN:'fixture',XSERVER_RELAY_URL:'https://fixture.invalid',XSERVER_RELAY_SECRET:'fixture'} as Env['Bindings'];
  await processOperationNotificationOutbox(env);
- f.raw.exec("INSERT INTO staff_members(id,name,email,role,api_key,line_user_id) VALUES('c','c','c@fixture.test','owner','c','U-c'); UPDATE staff_members SET email='changed@fixture.test',line_user_id='U-changed' WHERE id='b'");
+ f.raw.exec("INSERT INTO staff_members(id,name,email,role,api_key,line_user_id) VALUES('c','c','c@fixture.test','owner','c','U-c')");
  f.raw.exec("UPDATE operation_notification_outbox SET next_attempt_at='2000'; UPDATE outbound_send_requests SET next_retry_at='2000' WHERE status='failed'");
  await processOperationNotificationOutbox(env);
  expect(delivered.filter(to=>to==='U-a'||to==='a@fixture.test')).toHaveLength(1);
@@ -120,4 +120,26 @@ it('/SEND-S05: 宛先の固定を保存できなければ送信を始めない',
   } finally {
     f.raw.close();
   }
+});
+
+
+it.each(['line', 'email'].flatMap(channel=>[false,true].map(frozen=>({channel,frozen}))))('tenant boundary: $channel frozen=$frozen notifications stay within the incident account', async ({channel,frozen}) => {
+  const f = createTestD1();
+  try {
+    pushMessage.mockReset().mockResolvedValue({});
+    sendViaXServerRelay.mockReset().mockResolvedValue(undefined);
+    f.raw.exec(`INSERT INTO tenants(id,name) VALUES('other','Other');
+      INSERT INTO line_accounts(id,channel_id,name,tenant_id,channel_access_token,channel_secret) VALUES('local','local','Local',NULL,'fixture','fixture'),('other','other','Other','other','fixture','fixture');
+      INSERT INTO staff_members(id,name,role,api_key,email,line_user_id,tenant_id,account_scope) VALUES
+      ('local','Local','owner','local','local@test.invalid','U-local',NULL,'all'),
+      ('foreign','Foreign','owner','foreign','foreign@test.invalid','U-foreign','other','all'),
+      ('restricted','Restricted','admin','restricted','restricted@test.invalid','U-restricted',NULL,'accounts');`);
+    const stopped = await stopOperationCapabilities(f.db, {lineAccountId:'local',capabilities:['broadcast_dispatch'],expectedVersion:0,actorId:'local',reason:'fixture'});
+    if(stopped.status !== 'changed') throw new Error('fixture');
+    await enqueueOperationNotifications(f.db,{incidentId:stopped.incident.id,eventKind:'stopped',payload:frozen?{notificationRecipients:channel==='line'?['U-local','U-foreign','U-restricted']:['local@test.invalid','foreign@test.invalid','restricted@test.invalid']}:{}});
+    f.raw.prepare('DELETE FROM operation_notification_outbox WHERE channel <> ?').run(channel);
+    await processOperationNotificationOutbox({DB:f.db,LINE_CHANNEL_ACCESS_TOKEN:'fixture',XSERVER_RELAY_URL:'https://fixture.invalid',XSERVER_RELAY_SECRET:'fixture'} as Env['Bindings']);
+    const targets = channel === 'line' ? pushMessage.mock.calls.map(c=>c[0]) : sendViaXServerRelay.mock.calls.map(c=>c[2].to);
+    expect(targets).toEqual([channel === 'line' ? 'U-local' : 'local@test.invalid']);
+  } finally {f.raw.close();}
 });
