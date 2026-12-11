@@ -532,7 +532,7 @@
 - [顧客削除後の予約・決済の記録から個人情報を除く](release-log/unreleased/157-kenta-pii-audit.md) — 反映履歴、確認 2026-11-22。
 - [顧客削除後の送信工程の確認](release-log/unreleased/158-kenta-pii-workflow.md) — 反映履歴、確認 2026-11-22。
 - [写真の受付・公開経路の一時停止の反映履歴](release-log/unreleased/348-kenta-photo-interim-stop.md)
-- [マイルを使わない店・来店スタンプの対象の店・統括の開店準備の札の修正の反映履歴](release-log/unreleased/0000-kenta-loyalty-hq-trio-1211.md) — 反映履歴、確認 2026-12-11。
+- [マイルを使わない店・来店スタンプの対象の店・統括の開店準備の札の修正の反映履歴](release-log/unreleased/456-kenta-loyalty-hq-trio-1211.md) — 反映履歴、確認 2026-12-11。
 
 - [画面の内部説明と確認項目の整理（第1束）の反映履歴](release-log/unreleased/335-kenta-q04-v8-a.md)
 - [検証環境の写真ごとの安全確認口（設計書）の反映履歴](release-log/unreleased/350-kenta-photo-verify-design.md)
