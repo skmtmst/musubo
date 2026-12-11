@@ -78,9 +78,8 @@ const NEW_HELP = '予約が入った日で数えます。来店日・面談日�
 const RESTAURANT_NEW_HELP = '店の時間帯で今日入った予約のうち、まだ誰も確認済みにしていない予約です。確認済みは店の全員で共有します。来店日で数えるほかの数とは別です。'
 const num = (s: StyleSnapshot, k: string) => s.metrics[k]?.value
 
-/** 数の帯の新着予約は期間に入った件数。飲食の newBookings は未確認だけなので、口が数えた期間の件数を渡す。 */
-function newKpi(s: StyleSnapshot, href: string, range: DashboardRange, value = s.newBookings.length): StyleKpi {
-  return { id: 'new', metricId: 'newBookings', title: '新着予約', value, unit: '件', delta: null, detail: `${RANGE_WORD[range]}入った予約`, link: { label: '一覧', href }, help: NEW_HELP }
+function newKpi(s: StyleSnapshot, href: string, range: DashboardRange): StyleKpi {
+  return { id: 'new', metricId: 'newBookings', title: '新着予約', value: s.newBookings.length, unit: '件', delta: null, detail: `${RANGE_WORD[range]}入った予約`, link: { label: '一覧', href }, help: NEW_HELP }
 }
 
 /** 支払いの数は決済の口（API 組3）から。まだ無いので値を作らず、押すと準備中の窓（画面側で開く）。 */
@@ -95,7 +94,8 @@ export function kpisFor(style: IndustryStyle, s: StyleSnapshot, range: Dashboard
     kpi({ id: 'waiting', key: 'attention', title: '対応待ち', detail: () => `未配席 ${num(s, 'unseated') ?? '—'}・枠閉じ ${num(s, 'mediaCloseTasks') ?? '—'}`, link: { label: '内訳', href: '/restaurant-test/reservations' }, help: '承認待ち・卓が決まっていない予約・他の予約サイトの枠を閉じる知らせの数です。' }, s),
     kpi({ id: 'free', key: 'freeTables', title: '空席（いま）', unit: '卓', detail: (x) => { const total = x.metrics.freeTables?.totalTables; return total !== undefined && Number.isInteger(total) && total >= 0 ? `動いている${formatNumber(total)}卓中` : '卓の総数は未取得' }, link: { label: '座席表', href: '/restaurant-test/tables' }, help: '動いている卓のうち、いま予約が重なっていない卓の数です。' }, s),
     kpi({ id: 'noshow', key: 'noShowRate', title: '無断キャンセル率', lower: true, detail: () => '期間内', link: { label: '人を見る', href: '/friends' }, help: '無断キャンセルの割合です。' }, s),
-    newKpi(s, '/restaurant-test/reservations', range, num(s, 'newBookings') ?? s.newBookings.length),
+    // 飲食の newBookings は今日の未確認だけなので、数の帯は口が数えた期間の件数を読む。未取得・欠測は「—」と理由のまま（行の数で埋めない）。
+    kpi({ id: 'new', key: 'newBookings', title: '新着予約', unit: '件', detail: () => `${r}入った予約`, link: { label: '一覧', href: '/restaurant-test/reservations' }, help: NEW_HELP }, s),
   ]
   if (style === 'salon') return [
     kpi({ id: 'today', key: 'bookings', title: `${r}の予約`, detail: (x) => { const e = metricValue(x.metrics.estimatedRevenue); return e.valueText ? `見込み ${e.valueText}` : '見込み —' }, link: { label: '一覧', href: '/booking/bookings' }, help: '取消を除く予約です。来店日で数えます。' }, s),
