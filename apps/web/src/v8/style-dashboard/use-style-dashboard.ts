@@ -126,6 +126,8 @@ export function useStyleDashboard(style: IndustryStyle) {
 
   const setParam = useCallback((next: Record<string, string | null>) => {
     const q = new URLSearchParams(params.toString())
+    // 一覧を切り替えたら、前のタブのページ番号は持ち越さない。
+    if ('tab' in next && next.tab !== params.get('tab')) q.delete('page')
     for (const [k, v] of Object.entries(next)) { if (v === null) q.delete(k); else q.set(k, v) }
     router.replace(`${pathname}${q.toString() ? `?${q}` : ''}`, { scroll: false })
   }, [params, pathname, router])
