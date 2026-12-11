@@ -1,3 +1,4 @@
+import { assertChanged, clearAssertions } from '../../features/booking/booking-series/index.js';
 import { logger } from '@line-crm/shared/server';
 import type { SelfBookingChange } from '../booking-self-meet-sync.js';
 import { notifyForBooking } from '../../features/booking/booking-notification/index.js';
@@ -340,7 +341,7 @@ export async function updateAdminBooking(c: Context<Env>, override?: AdminBookin
       blockEndsAt: newBlockEndsAt.toISOString(),
     }),
   );
-  const statements: D1PreparedStatement[] = [update];
+  const statements: D1PreparedStatement[] = [update, assertChanged(c.env.DB)];
   if (newMenuId !== row.menu_id) {
     // メニューが変わったときだけ資源消費のsnapshotを取り直す。
     // UPDATE が 0 行 (競合・版ずれ) のときは EXISTS が不成立になり、
@@ -439,8 +440,16 @@ export async function updateAdminBooking(c: Context<Env>, override?: AdminBookin
       );
     }
   }
-  const results = await c.env.DB.batch(statements);
-  if ((results[0]?.meta?.changes ?? 0) === 0) {
+  statements.push(clearAssertions(c.env.DB));
+  let conflicted = false;
+  try {
+    await c.env.DB.batch(statements);
+  } catch (error) {
+    // changes()を直後に検査し、0件なら後続の監査・通知・資源も巻き戻す。
+    if (!/CHECK constraint failed: ok/.test(String(error))) throw error;
+    conflicted = true;
+  }
+  if (conflicted) {
     const current = await c.env.DB
       .prepare(`SELECT lock_version, status FROM bookings WHERE id = ? AND line_account_id = ?`)
       .bind(bookingId, accountId)

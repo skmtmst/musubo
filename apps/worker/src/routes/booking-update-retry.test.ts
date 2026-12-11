@@ -242,6 +242,23 @@ describe('PATCH /api/booking/admin/bookings/:id (N-389)', () => {
 
   afterEach(() => sqlite.close());
 
+  test('W01-02: CAS競合は通知予定と監査を一切変更しない', async () => {
+    insertBooking(sqlite, { id: 'race', friend: 'f1', policy: '{"day_before":true,"hours_before":true}' });
+    sqlite.prepare("INSERT INTO booking_reminders(id,booking_id,kind,scheduled_at) VALUES('original','race','day_before',?)").run(futureStartsAt(6));
+    const before = sqlite.prepare("SELECT * FROM booking_reminders").all();
+    const batch = db.batch.bind(db);
+    db.batch = (async (statements: D1PreparedStatement[]) => {
+      // 読取と空き照合後、別の要求が先に版を取得した。
+      sqlite.prepare("UPDATE bookings SET lock_version=lock_version+1 WHERE id='race'").run();
+      return batch(statements);
+    }) as D1Database['batch'];
+    const { app, env } = makeApp(db);
+    const res = await patchBooking(app, env, 'race', { lock_version: 0, starts_at: futureStartsAt(9) });
+    expect(res.status).toBe(409);
+    expect(sqlite.prepare("SELECT * FROM booking_reminders").all()).toEqual(before);
+    expect(sqlite.prepare("SELECT count(*) n FROM booking_audit_logs WHERE booking_id='race'").get()).toEqual({ n: 0 });
+  });
+
   test.each(['friend', 'phone', 'liff'] as const)('同じ人の上限は %s からの作成でも守り、完了・取消・他店は数えない', async (source) => {
     insertBooking(sqlite, { id: 'existing', friend: source === 'phone' ? null : 'f1', customer: source === 'phone' ? 'customer-1' : null, startsAt: futureStartsAt(8) });
     const { app, env } = makeApp(db);
