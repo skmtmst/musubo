@@ -1,3 +1,4 @@
+import { bulkRunAccountIds } from '../../services/account-operators.js';
 import { canAssignChatTo, chatAssigneeId, staffIdFromChatAssignee } from '../../services/chat-assignees.js';
 import {accountClause} from './friend-bulk-scope.js';
 import { sqlIdSet } from '@line-crm/db/id-queries';
@@ -1016,7 +1017,7 @@ export async function processFriendBulkRun(
   if (approval && !['approved', 'confirmed'].includes(approval.status)) return { processed: 0, status: run.status };
   if (approval?.status === 'confirmed') {
     const { countActiveOperators } = await import('../broadcasts/broadcast-approval/index.js');
-    if (await countActiveOperators(db) > 1) {
+    if (await countActiveOperators(db,await bulkRunAccountIds(db,runId)) !== 1) {
       await db.prepare(`UPDATE friend_bulk_message_approvals SET status = 'pending', decided_by = NULL,
         decided_at = NULL, confirmed_count = NULL WHERE run_id = ? AND status = 'confirmed'`).bind(runId).run();
       return { processed: 0, status: run.status };

@@ -70,8 +70,8 @@ async function steppedUpSession(db: SqliteD1, staffId: string, token: string) {
 
 function seedStaff(db: SqliteD1, id: string, name: string, role: string, permissionKeys: string[]) {
   db.raw.prepare(
-    `INSERT INTO staff_members (id, name, role, api_key, is_active, permission_keys, invite_status)
-     VALUES (?, ?, ?, ?, 1, ?, 'active')`,
+    `INSERT INTO staff_members (id, name, role, api_key, is_active, permission_keys, tenant_id, invite_status)
+     VALUES (?, ?, ?, ?, 1, ?, 'tenant-1', 'active')`,
   ).run(id, name, role, `key-${id}`, JSON.stringify(permissionKeys));
 }
 
@@ -124,6 +124,26 @@ describe('二者承認の依頼・承認・差し戻し', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     testDb.raw.close();
+  });
+
+  it('tenant boundary: candidate and operator counts exclude other tenants and shops', async () => {
+    testDb.raw.exec(`INSERT INTO tenants(id,name) VALUES('foreign','Foreign');
+      INSERT INTO staff_members(id,name,role,api_key,tenant_id,account_scope) VALUES
+      ('foreign','Foreign','owner','foreign','foreign','all'),
+      ('restricted','Restricted','admin','restricted','tenant-1','accounts');`);
+    const res=await app(testDb.db,sender).request('/api/broadcasts/approvals/candidates?lineAccountId=account-1');
+    expect((await res.json() as {data:Array<{id:string}>}).data.map(r=>r.id)).toEqual(['staff-approve']);
+    testDb.raw.exec("UPDATE staff_members SET is_active=0 WHERE id='staff-approve'");
+    const config=await app(testDb.db,owner).request('/api/broadcasts/approval-config?lineAccountId=account-1');
+    expect(await config.json()).toMatchObject({data:{operatorCount:1,singleOperator:true}});
+  });
+  it('tenant boundary: approval requests reject inaccessible approvers', async () => {
+    await setLowThreshold();
+    testDb.raw.exec(`INSERT INTO tenants(id,name) VALUES('foreign','Foreign');
+      INSERT INTO staff_members(id,name,role,api_key,tenant_id) VALUES('foreign','Foreign','owner','foreign','foreign')`);
+    const res=await app(testDb.db,sender).request('/api/broadcasts/b1/approval-request',json('POST',{approverStaffId:'foreign'}));
+    expect(res.status).toBe(404);
+    expect(approvalOf(testDb,'b1')).toBe('none');
   });
 
   const setLowThreshold = async () => {
