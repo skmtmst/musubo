@@ -163,7 +163,7 @@ describe('待ちのお客さま側の口', () => {
     expect(cancelled.status).toBe(200);
   });
 
-  test('招待ずみの見送りで次の人へすぐ回る', async () => {
+  test.each([true,false])('待ちの設定=%sでも招待ずみの見送りで次の人へすぐ回る', async enabled => {
     const { app, env } = makeApp(db, bookingRoute);
     const first = await app.request(selfUrl('/api/liff/booking/waitlist'), {
       method: 'POST',
@@ -181,6 +181,7 @@ describe('待ちのお客さま側の口', () => {
       ends_at=?,block_ends_at=?,invited_at = '2026-10-04T00:00:00.000Z',
       hold_expires_at = '2099-01-01T00:00:00.000Z' WHERE id = ?`).run(SLOT_END, SLOT_END, firstId);
 
+    sqlite.prepare("INSERT INTO account_settings(id,line_account_id,key,value) VALUES('look','account-a','customer.look_v1',?)").run(JSON.stringify({version:1,data:{preset:'line',headingFont:'default',waitlistEnabled:enabled}}));
     const declined = await app.request(selfUrl(`/api/liff/booking/waitlist/${firstId}`), {
       method: 'DELETE', headers: selfHeaders(),
     }, env);
@@ -193,10 +194,11 @@ describe('待ちのお客さま側の口', () => {
   });
 });
 
-test.each(['salon','standard'])('%s: 待ちを無効にするとLIFF登録を拒否し、再有効化で登録できる',async()=>{
+test('待ちを無効にするとLIFF登録を拒否し、再有効化で登録できる',async()=>{
  const {app,env}=makeApp(db,bookingRoute);
  const put=(waitlistEnabled:boolean)=>sqlite.prepare("INSERT OR REPLACE INTO account_settings(id,line_account_id,key,value) VALUES('look','account-a','customer.look_v1',?)").run(JSON.stringify({version:1,data:{preset:'line',primaryColor:null,backgroundColor:null,headingFont:'default',waitlistEnabled}}));
  put(false);
+ expect(await(await app.request(selfUrl('/api/liff/booking/settings'),{headers:selfHeaders()},env)).json()).toMatchObject({liff_show_full_slots:true,liff_waitlist_enabled:false});
  const register=()=>app.request(selfUrl('/api/liff/booking/waitlist'),{method:'POST',headers:selfHeaders(),body:JSON.stringify({staff_id:'staff-a',menu_id:'menu-a',starts_at:SLOT})},env);
  expect((await register()).status).toBe(403);expect(sqlite.prepare('SELECT count(*) n FROM booking_waitlist').get()).toEqual({n:0});
  put(true);expect((await register()).status).toBe(201);
@@ -215,4 +217,13 @@ test.each(['/api/liff/booking/waitlist','/api/liff/booking/seat-waitlist'])('満
  const {app,env}=makeApp(db,bookingRoute);
  const response=await app.request(selfUrl(path),{method:'POST',headers:selfHeaders(),body:JSON.stringify({staff_id:'staff-a',menu_id:'menu-a',starts_at:SLOT,store_id:'not-needed',guest_count:2})},{...env,DEPLOY_ENV:'test',RESTAURANT_TEST_ENABLED:'true'});
  expect(response.status).toBe(403);expect(await response.json()).toMatchObject({error:'waitlist_disabled'});
+});
+
+test('別アカウントの設定オフはこの店の空き照会・待ち登録に影響しない',async()=>{
+ sqlite.exec("INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret,liff_id,is_active) VALUES('account-b','channel-b','B店','token','secret','liff-b',1)");
+ sqlite.prepare("INSERT INTO account_settings(id,line_account_id,key,value) VALUES('look-b','account-b','customer.look_v1',?)").run(JSON.stringify({version:1,data:{preset:'line',headingFont:'default',showFullSlots:false,waitlistEnabled:false}}));
+ const {app,env}=makeApp(db,bookingRoute);const date=SLOT.slice(0,10);
+ const availability=await app.request(`/api/liff/booking/availability?liffId=liff-a-1&menu_id=menu-a&staff_id=staff-a&from=${date}&to=${date}`,{headers:selfHeaders()},env);
+ expect(await availability.json()).toMatchObject({by_staff:expect.arrayContaining([expect.objectContaining({slots:expect.arrayContaining([expect.objectContaining({state:'full'})])})])});
+ expect((await app.request(selfUrl('/api/liff/booking/waitlist'),{method:'POST',headers:selfHeaders(),body:JSON.stringify({staff_id:'staff-a',menu_id:'menu-a',starts_at:SLOT})},env)).status).toBe(201);
 });

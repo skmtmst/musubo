@@ -165,3 +165,18 @@ test('満席を隠すと空いたら知らせるも無効にして保存する',
  fireEvent.click(screen.getByRole('button',{name:'保存する'}));
  await vi.waitFor(()=>expect(mock.save).toHaveBeenCalledWith('a',expect.objectContaining({showFullSlots:false,waitlistEnabled:false}),3));
 });
+
+test('待ちをOFFからONへ戻すと未保存の帯を消す',async()=>{
+ mock.get.mockResolvedValue({success:true,data:{look:DEFAULT_CUSTOMER_LOOK,version:3}});render(<CustomerLookScreen/>);
+ const wait=await screen.findByRole('switch',{name:'空いたら知らせるを使う'});fireEvent.click(wait);fireEvent.click(wait);
+ expect(screen.queryByRole('button',{name:'保存する'})).toBeNull();
+});
+test('閲覧のみは予約表示の両スイッチを変更できない',async()=>{
+ mock.role=verifiedStaffRole('viewer');mock.get.mockResolvedValue({success:true,data:{look:DEFAULT_CUSTOMER_LOOK,version:3}});render(<CustomerLookScreen/>);
+ const full=await screen.findByRole('switch',{name:'満席の日・満席の時間を表示する'}),wait=screen.getByRole('switch',{name:'空いたら知らせるを使う'});
+ fireEvent.click(full);fireEvent.click(wait);expect(full.getAttribute('aria-checked')).toBe('true');expect(wait.getAttribute('aria-checked')).toBe('true');expect(mock.save).not.toHaveBeenCalled();
+});
+test('予約表示の？に教室・ECも含む適用範囲を示す',async()=>{
+ mock.get.mockResolvedValue({success:true,data:{look:DEFAULT_CUSTOMER_LOOK,version:3}});render(<CustomerLookScreen/>);fireEvent.click(await screen.findByRole('button',{name:'予約画面の表示の説明'}));
+ expect(await screen.findByText(/この店の予約画面（人・席・フォーム内の枠）に効きます/)).toBeTruthy();
+});

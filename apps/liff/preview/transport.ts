@@ -29,14 +29,14 @@ export function createPreviewTransport(config: PreviewConfig, now = new Date()):
       if (path.endsWith('/cost-estimate')) return ok({ cancellation: { enabled: false, version: 0, price: menu.base_price, cardRequired: false, noShowPercent: 0, freeUntil: null, tiers: [{beforeHours: 24,percent: 0},{beforeHours: 0,percent: 0}] }, deposit: { amount: 0 } });
       if (path.endsWith('/booking/availability')) {
         const from = url.searchParams.get('from') ?? date;
-        return json({ by_staff: [{ staff_id: staff.id, slots: Array.from({ length: 5 }, (_, i) => ({ date: jstDateOffset(i, new Date(`${from}T03:00:00Z`)), start: '13:00', end: '14:00', remaining: 2 })) }] });
+        return json({ by_staff: [{ staff_id: staff.id, slots: Array.from({ length: 5 }, (_, i) => ({ date: jstDateOffset(i, new Date(`${from}T03:00:00Z`)), start: '13:00', end: '14:00', remaining: 2 })).concat(config.look.showFullSlots===false?[]:[{date:from,start:'14:00',end:'15:00',remaining:0}]) }] });
       }
       if (path.includes('/restaurant/link/')) return ok({ id: 'sample-store', name: config.accountName, timezone: 'Asia/Tokyo', reservationForm: {version: 0, definition: defaultRestaurantReservationForm()} });
       if (path.endsWith('/restaurant/courses')) return ok([{ id: 'sample-course', name: '季節のコース', price: 5000, durationMinutes: 120, allergens: [] }]);
       if (path.endsWith('/restaurant/referrals') || path.endsWith('/restaurant/reservations')) return ok([]);
       if (path.endsWith('/restaurant/availability')) {
         const day = url.searchParams.get('date') ?? date;
-        return ok({ storeId: 'sample-store', date: day, guestCount: Number(url.searchParams.get('guestCount') ?? 2), slots: ['18:00', '19:00'].map(hm => ({ startsAt: new Date(`${day}T${hm}:00+09:00`).toISOString(), endsAt: new Date(Date.parse(`${day}T${hm}:00+09:00`) + 7200000).toISOString(), available: true, remainingTables: 3, seatTypes: ['table'] })), cancelDeadlineMinutesBefore: 120, cutoffMinutesBefore: 0 });
+        return ok({ storeId: 'sample-store', date: day, guestCount: Number(url.searchParams.get('guestCount') ?? 2), slots: (config.look.showFullSlots===false?['18:00','19:00']:['18:00','19:00','20:00']).map(hm => ({ startsAt: new Date(`${day}T${hm}:00+09:00`).toISOString(), endsAt: new Date(Date.parse(`${day}T${hm}:00+09:00`) + 7200000).toISOString(), available: hm!=='20:00', remainingTables: hm==='20:00'?0:3, ...(hm==='20:00'?{unavailableReason:'full'}:{}), seatTypes: ['table'] })), cancelDeadlineMinutesBefore: 120, cutoffMinutesBefore: 0 });
       }
       if (path.endsWith('/restaurant/menu')) return ok({ storeId: 'sample-store', storeName: config.accountName, items: [], bookingUrl: null });
       if (path === '/api/liff/events/me') return json({ items: [] });

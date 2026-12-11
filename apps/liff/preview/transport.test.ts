@@ -23,7 +23,7 @@ it.each(['salon','consult'] as const)('実際の %s のAPIクライアントで�
  const {menus}=await api.menus();expect(menus).toHaveLength(1);
  expect(menus[0].meeting_mode).toBe(kind==='consult'?'customer_choice':undefined);
  const {staff}=await api.staffOf(menus[0].id);expect(staff).toHaveLength(1);
- const slots=await api.availability(menus[0].id,staff[0].id,'2099-01-01','2099-01-05');expect(slots.by_staff[0].slots).toHaveLength(5);
+ const slots=await api.availability(menus[0].id,staff[0].id,'2099-01-01','2099-01-05');expect(slots.by_staff[0].slots.filter(s=>(s.remaining??1)>0)).toHaveLength(5);
  expect(await api.cancellationPreview({menuId:menus[0].id,staffId:staff[0].id,startsAt:'2099-01-01T04:00:00Z'})).toMatchObject({enabled:false,cardRequired:false});
  expect(await api.createRequest({menu_id:menus[0].id,staff_id:staff[0].id,starts_at:'2099-01-01T04:00:00Z'},'sample')).toMatchObject({booking_id:'sample-booking',status:'confirmed'});
 });
@@ -32,4 +32,14 @@ it('飲食店の設定は本物のフォーム定義の形で返す',async()=>{
  vi.stubGlobal('fetch',createPreviewTransport({...config,kind:'restaurant'}));
  const result=await restaurantBookingApi.link('sample-store');
  expect(result.data.reservationForm?.definition.fields.length).toBeGreaterThan(0);
+});
+
+it.each(['salon','restaurant'] as const)('%s: 見本の満席枠も表示設定で切り替わる',async kind=>{
+ for(const showFullSlots of [true,false]){
+  const fetch=createPreviewTransport({...config,kind,look:{...DEFAULT_CUSTOMER_LOOK,showFullSlots}});
+  const path=kind==='restaurant'?'/api/liff/restaurant/availability':'/api/liff/booking/availability';
+  const result=await(await fetch(path)).json();
+  const full=kind==='restaurant'?result.data.slots.some((s:{available:boolean})=>!s.available):result.by_staff[0].slots.some((s:{remaining:number})=>s.remaining===0);
+  expect(full).toBe(showFullSlots);
+ }
 });

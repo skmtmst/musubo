@@ -801,3 +801,10 @@ it.each([true,false])('飲食店: 満席表示=%sで満席の時刻を返す・�
  expect(body.data.slots.some(s=>!s.available)).toBe(showFullSlots);
  if(!showFullSlots)expect(body.data.unavailableReason).not.toBe('full');
 });
+
+it('別アカウントの満席非表示をこの店へ適用しない',async()=>{
+ db.raw.prepare("INSERT INTO account_settings(id,line_account_id,key,value) VALUES('look-other','a2','customer.look_v1',?)").run(JSON.stringify({version:1,data:{preset:'line',headingFont:'default',showFullSlots:false}}));
+ db.raw.exec('UPDATE rt_tables SET is_active=0');
+ const result=await(await request('/api/liff/restaurant/availability?storeId=store&date=2027-10-01&guestCount=2')).json() as {data:RestaurantCustomerAvailability};
+ expect(result.data.unavailableReason).toBe('full');
+});

@@ -72,6 +72,7 @@ function groupSlots(
   const limitedOnly = new Set<string>();
   for (const bucket of buckets) {
     for (const s of bucket.slots ?? []) {
+      if (s.state === 'closed') continue;
       if(!showFullSlots && (s.state==='full'||(s.remaining??1)<=0))continue;
       hasSlot[s.date] = true;
       const limited = s.state === 'limited';
@@ -782,7 +783,7 @@ export default function DateTimePicker({
                                   : 'text-liff-off-ink'
                           }`}
                         >
-                          {!settings.showFullSlots && state==='empty'?'空きなし':weekMark(state)}
+                          {!settings.showFullSlots && state==='empty'?'—':weekMark(state)}
                         </span>
                       )}
                     </Button>

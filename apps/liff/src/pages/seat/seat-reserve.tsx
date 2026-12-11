@@ -173,8 +173,8 @@ export default function SeatReserve() {
     setLoadState('loading');
     setWaitlistEnabled(false);
     try {
-      const [link,settings] = await Promise.all([restaurantBookingApi.link(token),api.bookingSettings()]);
-      setWaitlistEnabled(settings.liff_show_full_slots!==false&&settings.liff_waitlist_enabled!==false);
+      const [link,settings] = await Promise.all([restaurantBookingApi.link(token),api.bookingSettings().catch(cause=>{logFailure('seat-booking-settings',cause);return null;})]);
+      setWaitlistEnabled(!!settings&&settings.liff_show_full_slots!==false&&settings.liff_waitlist_enabled!==false);
       const s = link.data;
       const t = zonedToday(s.timezone);
       const c = dayChips(t);

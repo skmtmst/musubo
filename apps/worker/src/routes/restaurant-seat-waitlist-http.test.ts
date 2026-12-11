@@ -384,7 +384,7 @@ describe('席の空き待ち', () => {
     expect(cancelled.status).toBe(200);
   });
 
-  test('取り消しで空いた卓に入る組だけカードが1通', async () => {
+  test.each([true,false])('待ち設定=%sでも取り消しで空いた卓に入る組だけカードが1通', async enabled => {
     seedReservation('res-full');
     testDb.raw.exec("UPDATE rt_tables SET is_active=0 WHERE id='table-2'");
     // 2名の組（テーブル1に入る）と6名の組（テーブル1に入らない）。
@@ -399,6 +399,7 @@ describe('席の空き待ち', () => {
 
     testDb.raw.exec(`INSERT INTO friends(id,line_account_id,line_user_id,display_name,is_following) VALUES('friend-fit','account-9','U-fit','試験の組',1)`);
     await approveFollowup();
+    testDb.raw.prepare("INSERT INTO account_settings(id,line_account_id,key,value) VALUES('look','account-9','customer.look_v1',?)").run(JSON.stringify({version:1,data:{preset:'line',headingFont:'default',waitlistEnabled:enabled}}));
     const cancelled = await patch('/api/restaurant-test/reservations/res-full', { status: 'cancelled' });
     expect(cancelled.status).toBe(200);
 

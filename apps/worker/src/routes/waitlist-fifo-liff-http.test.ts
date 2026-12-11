@@ -96,3 +96,19 @@ describe('F-6 本人確認付きの案内確定', () => {
   it('席の全卓が満席なら登録でき、空いている卓があれば登録を断る', async () => { const body = { store_id: 'store', starts_at: slot, guest_count: 2 }; expect((await request('/api/liff/booking/seat-waitlist', 'POST', body)).status).toBe(409); test.raw.exec("UPDATE rt_tables SET is_active=0 WHERE id='large'"); test.raw.prepare(`INSERT INTO rt_reservations(id,store_id,source,customer_name,guest_count,starts_at,ends_at,table_id,status) VALUES('full','store','manual','試験の組',2,?,?,'t','confirmed')`).run(slot, new Date(Date.parse(slot) + 7200000).toISOString()); const result = await request('/api/liff/booking/seat-waitlist', 'POST', body); expect(result.status, await result.clone().text()).toBe(201); });
   it('管理の口で人・席の人数を読み、店が席の待ちを取り消せる', async () => { waitPerson(); waitSeat(); const list = await app.request('/api/booking/admin/waitlist?account_id=a', {}, env); expect(list.status).toBe(200); expect(await list.json()).toMatchObject({ slots: [{ waiting: 1, invited: 0, finished: 0 }], seatSlots: [{ waiting: 1, invited: 0, finished: 0 }] }); const cancel = await app.request('/api/booking/admin/waitlist/seat?account_id=a&kind=seat', { method: 'DELETE' }, env); expect(cancel.status).toBe(200); });
 });
+
+it.each(['waitlistEnabled','showFullSlots'] as const)('%sを無効にしても既存の人・席の通知・予約化と取消を続ける',async key=>{
+ test.raw.prepare("INSERT INTO account_settings(id,line_account_id,key,value) VALUES('look','a','customer.look_v1',?)").run(JSON.stringify({version:1,data:{preset:'line',headingFont:'default',[key]:false}}));
+ waitPerson();waitSeat();
+ await promoteBookingWaitlist(test.db,{lineAccountId:'a',staffId:'s',startsAt:slot});
+ await promoteSeatWaitlist(test.db,{storeId:'store',startsAt:slot,tableId:'t'});
+ expect(test.raw.prepare("SELECT status FROM booking_waitlist WHERE id='human'").get()).toEqual({status:'invited'});
+ expect(test.raw.prepare("SELECT status FROM rt_seat_waitlist WHERE id='seat'").get()).toEqual({status:'invited'});
+ const person=await request('/api/liff/booking/requests','POST',{menu_id:'m',staff_id:'s',starts_at:slot,waitlist_id:'human'});
+ expect(person.status,await person.clone().text()).toBe(201);
+ const seat=await request('/api/liff/booking/seat-waitlist/seat/accept','POST',{});expect(seat.status,await seat.clone().text()).toBe(201);
+ test.raw.prepare("INSERT INTO booking_waitlist(id,line_account_id,staff_id,menu_id,starts_at,friend_id,identity_key) VALUES('cancel-human','a','other','m',?,'f0','friend:f0')").run(slot);
+ test.raw.prepare("INSERT INTO rt_seat_waitlist(id,store_id,starts_at,guest_count,customer_name,line_uid,identity_key) VALUES('cancel-seat','store',?,2,'見本','test-user-0','line:test-user-0')").run(slot);
+ expect((await request('/api/liff/booking/waitlist/cancel-human','DELETE')).status).toBe(200);
+ expect((await request('/api/liff/booking/seat-waitlist/cancel-seat','DELETE')).status).toBe(200);
+});

@@ -44,7 +44,8 @@ export default function CustomerLookScreen() {
   return()=>{generation.current++;loadingRef.current=false}
  },[selectedAccountId,retry])
  const retryLoad=()=>{if(loadingRef.current)return;setRetry(current=>current+1)}
- const dirty=!!saved && JSON.stringify(saved)!==JSON.stringify(draft)
+ const effective=(look:CustomerLook)=>({preset:look.preset,primaryColor:look.primaryColor,backgroundColor:look.backgroundColor,headingFont:look.headingFont,showFullSlots:look.showFullSlots!==false,waitlistEnabled:look.showFullSlots!==false&&look.waitlistEnabled!==false})
+ const dirty=!!saved && JSON.stringify(effective(saved))!==JSON.stringify(effective(draft))
  const guard=useUnsavedGuard({dirty,busy:saving})
  const patch=(next:Partial<CustomerLook>)=>{if(canEdit&&!saving&&!lockReason(canEditRole,'manager'))setDraft(current=>({...current,...next}))}
  const save=async()=>{
@@ -79,7 +80,7 @@ export default function CustomerLookScreen() {
        <Field label="見出しの書体"><Select disabled={!canEdit||saving} aria-label="見出しの書体" value={draft.headingFont} onChange={headingFont=>patch({headingFont:headingFont as CustomerLook['headingFont']})} options={[{value:'default',label:'型に合わせる'},{value:'mincho',label:'明朝'},{value:'marugothic',label:'丸いゴシック'},{value:'sans',label:'ゴシック'}]}/></Field>
      </>:<DisclosureNote>型の色と書体を使っています。自分で決めるときは、上の「カスタム」を選んでください。</DisclosureNote>}</Disclosure>
     </Card>
-    <Card padding="roomy" layout="vertical" gap="normal"><SectionHeader title="予約画面の表示"/>
+    <Card padding="roomy" layout="vertical" gap="normal"><SectionHeader title="予約画面の表示" helpLabel="予約画面の表示の説明" help="この店の予約画面（人・席・フォーム内の枠）に効きます。すべてのスタイルで設定できます。教室のクラス・イベントの満席表示とキャンセル待ちには適用されません。"/>
      <ToggleField checked={draft.showFullSlots!==false} lockedReason={permissionReason} disabled={saving||role===null} onChange={showFullSlots=>patch({showFullSlots,...(!showFullSlots?{waitlistEnabled:false}:{})})}>満席の日・満席の時間を表示する</ToggleField>
      <ToggleField checked={draft.showFullSlots!==false&&draft.waitlistEnabled!==false} lockedReason={permissionReason} disabled={saving||role===null||draft.showFullSlots===false} description={draft.showFullSlots===false?'満席を表示しないときは、空いたら知らせるも使えません。':undefined} onChange={waitlistEnabled=>patch({waitlistEnabled})}>空いたら知らせるを使う</ToggleField>
     </Card>

@@ -468,7 +468,7 @@ export const post__api_restaurant_test_seat_waitlist_6 = async (c: Context<Env, 
     lineUid: typeof body.lineUid === 'string' && body.lineUid.trim() ? body.lineUid.trim() : null,
   });
   if (!result.ok) {
-    return inputError(c, { success: false, error: result.error }, SEAT_WAITLIST_ERROR_STATUS[result.error] as 400 | 409, []);
+    return inputError(c, { success: false, error: result.error }, SEAT_WAITLIST_ERROR_STATUS[result.error] as 400 | 403 | 409, []);
   }
   return c.json({ success: true, data: { id: result.id } }, 201);
 };

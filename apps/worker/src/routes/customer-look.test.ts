@@ -30,9 +30,12 @@ test('保存した店だけ公開側へ反映し、古い版・担当外・閲�
  expect(await(await publicLook()).json()).toMatchObject({data:{version:1,look}});
  expect((await publicLook('unknown')).status).toBe(404);
 });
-test.each([[true,true],[true,false],[false,true]])('予約表示の設定を店ごとに保存・公開する full=%s wait=%s',async(showFullSlots,waitlistEnabled)=>{
+test.each(['restaurant','salon','standard','consult','lesson','ec'])('%s: 予約表示の設定を店ごとに保存・公開する',async style=>{
+ f.raw.prepare("INSERT INTO account_styles(line_account_id,style,updated_at) VALUES('a',?,datetime('now'))").run(style);
+ for (const [version,showFullSlots,waitlistEnabled] of [[0,true,true],[1,true,false],[2,false,true]] as const) {
  const look={...DEFAULT_CUSTOMER_LOOK,showFullSlots,waitlistEnabled};
- expect((await request('/api/account-settings/customer-look','PUT',{accountId:'a',expectedVersion:0,look})).status).toBe(200);
+ expect((await request('/api/account-settings/customer-look','PUT',{accountId:'a',expectedVersion:version,look})).status).toBe(200);
  expect(await(await publicLook()).json()).toMatchObject({data:{settings:{liff_show_full_slots:showFullSlots,liff_waitlist_enabled:showFullSlots&&waitlistEnabled}}});
  expect(await(await publicLook('b')).json()).toMatchObject({data:{settings:{liff_show_full_slots:true,liff_waitlist_enabled:true}}});
+ }
 });

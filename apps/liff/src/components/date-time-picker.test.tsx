@@ -921,16 +921,19 @@ it('選んでいる日を見える位置へ寄せ、時刻選択後に確認の�
   await waitFor(() => expect(scroll).toHaveBeenCalledWith({ inline: 'center', block: 'nearest' }));
 });
 
-it.each(['salon','standard'])('%s: 待ちが無効なら満席を出して鈴を出さない',async()=>{
- mockAvailability();bookingSettings.mockResolvedValue({liff_date_view:'list',booking_window_days:60,liff_waitlist_enabled:false});
- renderPicker();fireEvent.click(await screen.findByRole('button',{name:'10月18日 満席'}));
- await screen.findByRole('button',{name:/10:00/});
- expect(screen.queryByRole('button',{name:/空いたら知らせる/})).toBeNull();
+it.each(['list','calendar'] as const)('%s: 満席表示と待ちの3状態を反映する',async view=>{
+ for(const [showFullSlots,waitlistEnabled] of [[true,true],[true,false],[false,false]]){
+  mockAvailability();bookingSettings.mockResolvedValue({liff_date_view:view,booking_window_days:60,liff_show_full_slots:showFullSlots,liff_waitlist_enabled:waitlistEnabled});renderPicker();
+  const day=await screen.findByRole('button',{name:showFullSlots?'10月18日 満席':'10月18日 空きなし'});
+  expect(day.hasAttribute('disabled')).toBe(!showFullSlots);
+  if(view==='list'&&showFullSlots){fireEvent.click(day);await screen.findByRole('button',{name:'10:00'});expect(screen.queryAllByRole('button',{name:/空いたら知らせる/}).length>0).toBe(waitlistEnabled);}
+  if(!showFullSlots)expect(screen.queryByText('満')).toBeNull();
+  cleanup();
+ }
 });
-
-it.each(['salon','standard'])('%s: 満席を隠すと満席の日も時刻も鈴も表示しない',async()=>{
- mockAvailability();bookingSettings.mockResolvedValue({liff_date_view:'list',booking_window_days:60,liff_show_full_slots:false});renderPicker();
- await screen.findByRole('button',{name:'10月18日 空きなし'});
- expect(screen.queryByRole('button',{name:'10月18日 満席'})).toBeNull();
- expect(screen.queryByText('満')).toBeNull();expect(screen.queryByRole('button',{name:/空いたら知らせる/})).toBeNull();
+it('閉鎖枠を満席の日として出さない',async()=>{
+ bookingSettings.mockResolvedValue({liff_date_view:'list',booking_window_days:60,liff_show_full_slots:false});
+ availability.mockResolvedValue({by_staff:[{staff_id:'s1',display_name:'担当',slots:[{date:'2026-10-16',start:'10:00',end:'11:00'},{date:'2026-10-18',start:'10:00',end:'11:00',state:'closed'}]}]});renderPicker();
+ expect((await screen.findByRole('button',{name:'10月18日 空きなし'})).hasAttribute('disabled')).toBe(true);
+ expect(screen.queryByRole('button',{name:/空いたら知らせる/})).toBeNull();
 });

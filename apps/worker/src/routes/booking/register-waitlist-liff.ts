@@ -42,7 +42,7 @@ booking.post('/api/liff/booking/waitlist', inputJsonBoundary(), async (c) => {
     friendId: caller.friendId,
     bookingCustomerId: null,
   });
-  if (!result.ok) return liffBookingInputError(c, { error: result.error }, WAITLIST_ERROR_STATUS[result.error] as 400 | 404 | 409, []);
+  if (!result.ok) return liffBookingInputError(c, { error: result.error }, WAITLIST_ERROR_STATUS[result.error] as 400 | 403 | 404 | 409, []);
   return liffBookingJson(c, { id: result.id }, 201);
 });
 
