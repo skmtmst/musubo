@@ -6,7 +6,7 @@ const state = vi.hoisted(() => ({ query: '' }))
 vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(state.query) }))
 vi.mock('next/link', () => ({ default: ({ children, href }: { children: React.ReactNode; href: string }) => <a href={href}>{children}</a> }))
 vi.mock('./message', () => ({ default: () => <p>メッセージを作る</p> }))
-vi.mock('./rich', () => ({ default: () => <p>リッチメッセージを作る</p> }))
+vi.mock('./rich', () => ({ default: ({ presentation }: { presentation?: string }) => <p data-presentation={presentation}>リッチメッセージを作る</p> }))
 vi.mock('./asset', () => ({ default: () => <p>資産を作る</p> }))
 vi.mock('./rich-video', () => ({ default: () => <p>動画を作る</p> }))
 import TemplateEditV8 from './edit'
@@ -26,10 +26,13 @@ it('編集対象を伴うリッチメッセージを新規作成として開か�
   expect(screen.queryByText('リッチメッセージを作る')).toBeNull()
   fireEvent.click(screen.getByRole('link', { name: 'テンプレート一覧へ戻る' }))
 })
-it('通常のメッセージと新しいリッチメッセージは従来どおり開く', () => {
+it('通常のメッセージはページで開き、新しいリッチメッセージは一覧の上の窓で開く', () => {
   state.query = 'id=existing'
   const view = render(<TemplateEditV8 />)
   expect(screen.getByText('メッセージを作る')).toBeTruthy()
-  state.query = 'kind=rich_message'; view.rerender(<TemplateEditV8 />)
-  expect(screen.getByText('リッチメッセージを作る')).toBeTruthy()
+  expect(screen.queryByText('テンプレートの一覧')).toBeNull()
+  /* リッチメッセージを作る手順は、一覧の上に開く窓で出す。 */
+  state.query = 'kind=rich_message'; view.rerender(<TemplateEditV8 listBehind={<p>テンプレートの一覧</p>} />)
+  expect(screen.getByText('リッチメッセージを作る').getAttribute('data-presentation')).toBe('dialog')
+  expect(screen.getByText('テンプレートの一覧')).toBeTruthy()
 })

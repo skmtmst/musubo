@@ -8,7 +8,7 @@
 .list[data-preview='compact-menu'] .sample { height: 24px; }
 .list[data-preview='message'] .sample { width: 64px; height: 64px; }
 .tile:has(input:checked) .sample { background: var(--color-layout-picker-sample-selected); }
-.area { position: absolute; display: flex; align-items: center; justify-content: center; outline: 2px solid var(--color-canvas); outline-offset: -1px; color: var(--color-ink-secondary); font-size: 12px; font-weight: 600; line-height: 16px; }
+.area { position: absolute; display: flex; align-items: center; justify-content: center; outline: 1px solid var(--color-canvas); outline-offset: -1px; color: var(--color-ink-secondary); font-size: 12px; font-weight: 600; line-height: 16px; }
 .tile:has(input:checked) .area { color: var(--color-accent-deep); }
 }
 
