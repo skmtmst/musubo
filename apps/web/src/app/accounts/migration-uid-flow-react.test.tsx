@@ -822,3 +822,17 @@ it.each(['legacy', 'v8'])('移行先を未選択で開き、候補の状態とID
   expect(target.closest('[data-choice-field]')?.textContent).toContain('同じ名前の店')
   expect(writes()).toEqual([])
 })
+
+it.each(['network', 'http'] as const)('履歴Bの取得失敗後に履歴Aを切り戻さない: %s', async failure => {
+  const completed = { status: 'completed', rollbackable: true, counts: { total: 1, auto: 0, review: 0, unmatched: 0, conflict: 0, applied: 1, failed: 0 } }
+  net.runs = [runFixture(completed), runFixture({ ...completed, id: 'run-b', purpose: '移行B' })]
+  net.detailResponders.set('run-b', async () => { if (failure === 'network') throw new TypeError('offline'); return json({}, 500) })
+  await render(); await flush()
+  const row = Array.from(document.querySelectorAll('tr')).find(el => el.textContent?.includes('移行B'))!
+  fireEvent.click(buttonByText('切り戻す', row))
+  await flush()
+  const dialog = document.querySelector('[role="dialog"], [role="alertdialog"]')
+  if (dialog) { const confirm = Array.from(dialog.querySelectorAll('button')).find(el => el.textContent === '切り戻す'); if (confirm) fireEvent.click(confirm) }
+  await flush()
+  expect(net.calls.filter(call => call.path.endsWith('/rollback') && call.method === 'POST')).toHaveLength(0)
+})
