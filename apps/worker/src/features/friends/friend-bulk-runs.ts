@@ -382,9 +382,15 @@ async function prepareOperation(db: D1Database, operation: FriendBulkOperation, 
       const assignmentTag = await readBulkAssignableTag(db, operation.tagId, staff.tenantId ?? DEFAULT_TENANT_ID, scope);
       return { operation, assignmentTag, resourceAccountId: undefined, reversible: true };
     }
-    case 'remove_tag':
+    case 'remove_tag': {
       if(await db.prepare('SELECT id FROM member_rank_tiers WHERE tag_id=?').bind(operation.tagId).first())throw new FriendBulkRunError('rank_tag_managed','会員ランクのタグは自動で管理します',403);
-      return { operation, resourceAccountId: await requireAccountResource(db, 'tags', operation.tagId, 'タグ'), reversible: true };
+      const tag = await db.prepare('SELECT line_account_id, manual_assignment_allowed, status FROM tags WHERE id = ?')
+        .bind(operation.tagId).first<{ line_account_id: string | null; manual_assignment_allowed: number; status: string }>();
+      if (!tag) throw new FriendBulkRunError('resource_not_found', 'タグが見つかりません', 404);
+      // 外すことは許可するが、手動で付け直せないタグを「取り消せる」と案内しない。
+      return { operation, resourceAccountId: tag.line_account_id,
+        reversible: Number(tag.manual_assignment_allowed) === 1 && tag.status === 'active' };
+    }
     case 'start_scenario':
     case 'stop_scenario':
       return { operation, resourceAccountId: await requireAccountResource(db, 'scenarios', operation.scenarioId, 'シナリオ'), reversible: true };

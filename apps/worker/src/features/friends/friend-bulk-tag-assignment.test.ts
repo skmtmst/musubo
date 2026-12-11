@@ -130,3 +130,39 @@ describe('一括タグ付与の手動境界', () => {
     expect(testDb.raw.prepare('SELECT friend_id FROM friend_tags').all()).toEqual([{ friend_id: 'friend-1' }]);
   });
 });
+
+describe('一括解除で取り消せるかを正しく案内する', () => {
+  it.each([
+    ['自動専用', 'UPDATE tags SET manual_assignment_allowed = 0'],
+    ['保管済み', "UPDATE tags SET status = 'archived'"],
+  ])('%sのタグを外すときは取り消せない確認を必須にし、取り消し実行を作らない', async (_label, sql) => {
+    testDb.raw.exec(sql);
+    testDb.raw.exec("INSERT INTO friend_tags (friend_id, tag_id) VALUES ('friend-1', 'tag-1'), ('friend-2', 'tag-1')");
+    const remove = { kind: 'remove_tag' as const, tagId: 'tag-1' };
+    const result = await previewFriendBulkRun(testDb.db, staff, selection, remove);
+    expect(result.preview).toMatchObject({ targetCount: 2, reversible: false });
+    await expect(startFriendBulkRun(testDb.db, staff, { selection, operation: remove, idempotencyKey: crypto.randomUUID(), now: NOW }))
+      .rejects.toMatchObject({ code: 'confirmation_required', status: 428 });
+    expect(testDb.raw.prepare('SELECT COUNT(*) AS n FROM friend_tags').get()).toEqual({ n: 2 });
+    expect(testDb.raw.prepare('SELECT * FROM friend_bulk_runs').all()).toEqual([]);
+    const created = await startFriendBulkRun(testDb.db, staff, { selection, operation: remove,
+      idempotencyKey: crypto.randomUUID(), confirmIrreversible: true, now: NOW });
+    expect(created.run.reversible).toBe(false);
+    await processFriendBulkRun(testDb.db, created.run.id, { now: NOW });
+    expect(testDb.raw.prepare('SELECT * FROM friend_tags').all()).toEqual([]);
+    await expect(createFriendBulkUndoRun(testDb.db, staff, created.run.id, crypto.randomUUID(), NOW))
+      .rejects.toMatchObject({ code: 'undo_not_supported', status: 409 });
+  });
+
+  it('使用中で手動付与できるタグの解除は、従来どおり確認なしで実行し取り消せる', async () => {
+    testDb.raw.exec("INSERT INTO friend_tags (friend_id, tag_id) VALUES ('friend-1', 'tag-1'), ('friend-2', 'tag-1')");
+    const remove = { kind: 'remove_tag' as const, tagId: 'tag-1' };
+    const result = await previewFriendBulkRun(testDb.db, staff, selection, remove);
+    expect(result.preview.reversible).toBe(true);
+    const created = await startFriendBulkRun(testDb.db, staff, { selection, operation: remove, idempotencyKey: crypto.randomUUID(), now: NOW });
+    await processFriendBulkRun(testDb.db, created.run.id, { now: NOW });
+    const undo = await createFriendBulkUndoRun(testDb.db, staff, created.run.id, crypto.randomUUID(), NOW);
+    await processFriendBulkRun(testDb.db, undo.run.id, { now: NOW });
+    expect(testDb.raw.prepare('SELECT COUNT(*) AS n FROM friend_tags').get()).toEqual({ n: 2 });
+  });
+});
