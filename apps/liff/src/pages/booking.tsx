@@ -150,6 +150,13 @@ export default function Booking() {
    * (★V8 ・ は上の帯の下がすぐ骨組み・失敗の案内)。
    */
   const waiting = (step === 'menu' || step === 'staff') && !stepReady;
+  /* 予約トップ（メニューを選ぶ段）から、これからの予約と済んだ予約を確かめる入口。
+     同伴・追加メニューの形の帯でも同じ場所（主ボタンの下の小さな文字）に置く。 */
+  const historyEntry = (
+    <Button variant="text" onClick={() => navigate({ pathname: '/booking/history', search: params.toString() })}>
+      予約の履歴を見る
+    </Button>
+  );
 
   return (
     <LiffLookScope className="min-h-screen bg-canvas">
@@ -263,10 +270,7 @@ export default function Booking() {
           <Button variant="primary" disabled={!menu} onClick={() => setStep('staff')}>
             担当を選ぶ
           </Button>
-          {/* 予約トップから、これからの予約と済んだ予約を確かめる入口（主ボタンの下の小さな文字）。 */}
-          <Button variant="text" onClick={() => navigate({ pathname: '/booking/history', search: params.toString() })}>
-            予約の履歴を見る
-          </Button>
+          {historyEntry}
         </BottomBar>
       )}
       {!addonsBlocked && step === 'menu' && partyMode && menu && (
@@ -275,6 +279,7 @@ export default function Booking() {
           <Button variant="primary" onClick={() => setStep('staff')}>
             担当を選ぶ
           </Button>
+          {historyEntry}
         </BottomBar>
       )}
       {!addonsBlocked && step === 'staff' && stepReady && (

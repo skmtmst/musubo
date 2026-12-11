@@ -58,3 +58,27 @@ it.each(['salon', 'standard', 'consult'])('%s の予約トップの下の帯か�
   expect(location.pathname).toBe('/booking/history');
   expect(location.searchParams.get('liffId')).toBe('fixture');
 });
+
+// 追加メニューがある・2人以上で予約できるメニューを選ぶと、予約トップの帯は人ごとの内訳つきの形に替わる。その帯にも同じ入口を置く。
+it.each([
+  ['追加メニューのあるメニュー', menu, [{ id: 'addon', name: '人工の追加', duration_minutes: 15, price: 500 }]],
+  ['2人以上で予約できるメニュー', { ...menu, max_party_size: 2 }, []],
+])('%sを選んだ予約トップからも、予約の履歴へ進める', async (_case, partyMenu, addons) => {
+  vi.mocked(api.liffConfig).mockResolvedValue({ success: true, data: { accountId: 'a', accountName: '人工事業者', botBasicId: '', style: 'salon' } });
+  vi.mocked(api.menus).mockResolvedValue({ menus: [partyMenu] });
+  vi.mocked(api.addons).mockResolvedValue(addons);
+  render(<MemoryRouter initialEntries={['/booking?liffId=fixture']}><CustomerStyleScope><App /><Location /></CustomerStyleScope></MemoryRouter>);
+  fireEvent.click(await screen.findByRole('button', { name: /人工メニュー/ }));
+  const bar = await vi.waitFor(() => {
+    const found = document.querySelector<HTMLElement>('[data-liff-bottom-bar]');
+    if (!found?.querySelector('[data-party-summary]')) throw new Error('内訳つきの帯がまだ出ていない');
+    return found;
+  });
+  const buttons = within(bar).getAllByRole('button').map((button) => button.textContent);
+  expect(buttons).toEqual(['担当を選ぶ', '予約の履歴を見る']);
+  fireEvent.click(within(bar).getByRole('button', { name: '予約の履歴を見る' }));
+  expect(await screen.findByRole('tablist', { name: '予約の期間' })).toBeTruthy();
+  const location = new URL(screen.getByTestId('location').textContent ?? '', 'https://liff.invalid');
+  expect(location.pathname).toBe('/booking/history');
+  expect(location.searchParams.get('liffId')).toBe('fixture');
+});
