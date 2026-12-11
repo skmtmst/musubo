@@ -638,6 +638,7 @@ type PayoutBatchRow = {
   bank_format: string | null; file_checksum: string | null; version: number;
   idempotency_key: string | null; request_fingerprint: string | null;
   export_object_key: string | null; export_expires_at: string | null;
+  exported_at: string | null;
   download_token_hash: string | null; export_idempotency_key: string | null;
   export_request_fingerprint: string | null; created_at: string;
 };
