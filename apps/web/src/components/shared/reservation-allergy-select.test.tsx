@@ -41,14 +41,14 @@ it('読込失敗を標準候補へ置換せず読み直せる',async()=>{
   render(<Form />)
   expect(await screen.findByRole('alert')).toBeTruthy()
   expect(screen.getByRole('combobox').hasAttribute('disabled')).toBe(true)
-  fireEvent.click(screen.getByRole('button',{name:'読み直す'}));await field()
+  fireEvent.click(screen.getByRole('button',{name:'もう一度読み込む'}));await field()
 })
 it('共有候補の保存失敗は未選択のまま最新候補を取得して再試行する',async()=>{
   settings.saveAllergyOptions.mockRejectedValueOnce(new Error('conflict'))
   render(<Form role="owner"/>);await createOther()
   await screen.findByRole('alert');expect(document.querySelector('output')?.textContent).toBe('[]')
   settings.getAllergyOptions.mockResolvedValue({success:true,data:{options:['卵','乳','見本 更新'],version:5}})
-  fireEvent.click(screen.getByRole('button',{name:'読み直す'}));await createOther()
+  fireEvent.click(screen.getByRole('button',{name:'もう一度読み込む'}));await createOther()
   await waitFor(()=>expect(settings.saveAllergyOptions).toHaveBeenLastCalledWith('a',['卵','乳','見本 更新','見本 食材'],5))
 })
 it('アカウントを切り替えた後に届いた古い候補を使わない',async()=>{
@@ -68,6 +68,36 @@ it('LINE未連携は標準候補を使い共有候補への追加を案内する
 })
 it('閲覧のみは選択も候補追加もできない',()=>{
   render(<Form role="viewer"/>)
-  expect(screen.getByRole('combobox').hasAttribute('disabled')).toBe(true)
+  expect(screen.queryByRole('combobox')).toBeNull()
+  expect(screen.getByDisplayValue('なし')).toBeTruthy()
   expect(settings.saveAllergyOptions).not.toHaveBeenCalled()
+})
+
+it.each(['viewer',null,undefined])('権限%sでは候補を取得せず付いている値だけ表示する',async role=>{
+  settings.getAllergyOptions.mockRejectedValue(new Error('403'))
+  render(<ReservationAllergySelect accountId="a" role={role} values={[{kind:'option',value:'卵'}]} onChange={vi.fn()} />)
+  await act(async()=>{await Promise.resolve()})
+  expect(settings.getAllergyOptions).not.toHaveBeenCalled()
+  expect(screen.getByDisplayValue('卵')).toBeTruthy()
+  expect(screen.queryByRole('combobox')).toBeNull()
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+it('閲覧権限へ切り替わった後は候補の取得失敗を表示しない',async()=>{
+  let reject!:(reason:unknown)=>void
+  settings.getAllergyOptions.mockImplementationOnce(()=>new Promise((_,fail)=>{reject=fail}))
+  const props={accountId:'a',values:[] as RestaurantReservationAllergy[],onChange:vi.fn()}
+  const view=render(<ReservationAllergySelect {...props} role="owner" />)
+  await waitFor(()=>expect(reject).toBeTruthy())
+  view.rerender(<ReservationAllergySelect {...props} role="viewer" />)
+  await act(async()=>reject(new Error('403')))
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(screen.queryByRole('combobox')).toBeNull()
+  expect(settings.getAllergyOptions).toHaveBeenCalledTimes(1)
+})
+it('共通候補32件の上限は追加要求を出さず理由を伝える',async()=>{
+  settings.getAllergyOptions.mockResolvedValue({success:true,data:{version:9,options:Array.from({length:32},(_,i)=>`見本 候補${i}`)}})
+  render(<Form role="owner" />);await createOther()
+  expect(await screen.findByText('共通の候補は32件までです。')).toBeTruthy()
+  expect(settings.saveAllergyOptions).not.toHaveBeenCalled()
+  expect(screen.queryByRole('button',{name:'もう一度読み込む'})).toBeNull()
 })

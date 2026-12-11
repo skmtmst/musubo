@@ -20,6 +20,7 @@ import { TimeField } from '@/components/shared/date-time-field'
 import StatusBadge from '@/components/shared/status-badge'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
+import { describeApiFailure } from '@/components/shared/api-error-message'
 import { Field } from '@/components/shared/form-controls'
 import { useFormErrors } from '@/lib/use-form-errors'
 import Button from '@/components/shared/button'
@@ -41,7 +42,7 @@ import { formatYen as polishFormatYen, formatNumber } from '@/lib/format'
 import { emptyValue } from '@/components/shared/empty-value'
 import { phoneReservationInputReason } from '../booking-kit/phone-required'
 import NumberInput from '@/components/shared/number-field'
-import { SaveErrorField } from '@/components/shared/save-form-errors'
+import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
 import { SettingsFormRow } from '@/components/shared/settings-form-card'
 import FriendMatchRow from '@/components/shared/friend-match-row'
@@ -149,6 +150,9 @@ export default function PhoneReservation({ allergyAccountId = null, accountStyle
   const hours = selectedAccountId && storeId && hoursData?.key === scopeKey ? hoursData.hours : null
   const [history, setHistory] = useState<RestaurantCustomerHistory | null>(null)
   const [historyError, setHistoryError] = useState('')
+  const saveErrors = useSaveFormErrors()
+  const saving = useRef(false)
+  useEffect(() => { saveErrors.reset(); setError(null) }, [selectedAccountId, storeId, saveErrors])
   const formRef = useRef<HTMLFormElement>(null)
   const guests = Number(count)
   const capacityReason = tableCapacityReason(tableDefinition, selectedAccountId, storeId, tables, guests)
@@ -252,9 +256,10 @@ export default function PhoneReservation({ allergyAccountId = null, accountStyle
     { label: '仮押さえの期限', value: kind !== 'hold' || holdMinutes },
   ])
 
-  const save = (event?: FormEvent<HTMLFormElement>) => {
+  const save = async (event?: FormEvent<HTMLFormElement>) => {
     event?.preventDefault()
-    setError(null)
+    if (saving.current || busy) return
+    setError(null); saveErrors.reset()
     if (accountStyle !== 'restaurant' || !canWrite) return
     if (!storeId) { setError('店舗を選んでください。'); return }
     if (fields.submit().length > 0) {
@@ -268,13 +273,18 @@ export default function PhoneReservation({ allergyAccountId = null, accountStyle
     if (!dayReady || !hours) { setError('営業時間と予約を確認できていません。'); return }
     const startsAt = new Date(`${date}T${time.padStart(5, '0')}:00+09:00`).toISOString()
     const endsAtIso = new Date(new Date(startsAt).getTime() + STAY_MINUTES * 60_000).toISOString()
-    void onSave({
+    saving.current = true
+    try {
+      await onSave({
       kind, holdMinutes: Number(holdMinutes), source: 'phone', storeId, customerName: name, customerPhone: normalizePhone(phone) || null, lineUid: lineUid || null,
       guestCount: guests, startsAt, endsAt: endsAtIso,
       tableId: tableMode === 'auto' ? null : tableMode,
       courseId: courseId || null,
       allergies, note: allergy.trim() || null, notifyLine: notify,
-    })
+      })
+    } catch (caught) {
+      if (!saveErrors.capture(caught, fields)) setError(describeApiFailure(caught, '保存'))
+    } finally { saving.current = false }
   }
 
   const preview = (
@@ -327,7 +337,7 @@ export default function PhoneReservation({ allergyAccountId = null, accountStyle
   )
 
   return (
-    <>
+    <SaveErrorScope errors={saveErrors}>
       <CreatePage
         boardId="rm92Y"
         title="電話の予約を入れる"
@@ -474,6 +484,6 @@ export default function PhoneReservation({ allergyAccountId = null, accountStyle
         </form>
       </CreatePage>
       <UnsavedLeaveDialog open={leaveTarget !== null} onConfirm={confirmLeave} onCancel={cancelLeave} />
-    </>
+    </SaveErrorScope>
   )
 }

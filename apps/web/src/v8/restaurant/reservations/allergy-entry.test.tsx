@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import ReservationCreateDialog from '../front-desk/reservation-create-dialog'
 import WalkInDialog from '../front-desk/walk-in-dialog'
@@ -78,7 +78,8 @@ it('電話予約の専用画面も候補と特記事項を別々に保存する'
 })
 it.each(['phone','walk_in'] as const)('閲覧のみは%sでも候補も保存も使えない',async route=>{
   render(<ReservationCreateDialog open accountId="account-1" allergyAccountId="store-account" storeId="store-1" staffRole="viewer" tables={tables} preset={{route}} onClose={()=>{}} />)
-  expect(screen.getByRole('combobox',{name:'アレルギー'}).hasAttribute('disabled')).toBe(true)
+  expect(screen.queryByRole('combobox',{name:'アレルギー'})).toBeNull()
+  expect(screen.getByDisplayValue('なし')).toBeTruthy()
   fireEvent.click(screen.getByRole('button',{name:'予約を入れる',exact:true}))
   expect(mocks.create).not.toHaveBeenCalled()
 })
@@ -133,4 +134,28 @@ it('枠だけ押さえる場合もアレルギーとメモを分けて送る',as
   const submit=screen.getByRole('button',{name:'枠を押さえる',exact:true})
   await waitFor(()=>expect(submit.hasAttribute('disabled')).toBe(false));fireEvent.click(submit)
   await waitFor(()=>expect(save).toHaveBeenCalledWith(expect.objectContaining({kind:'hold',allergies:[{kind:'option',value:'卵'}]})))
+})
+
+it.each([false,true])('電話画面の入力エラーは欄に出し選択を保つ（枠押さえ=%s）',async hold=>{
+  const {ApiError}=await import('@/lib/api')
+  const save=vi.fn().mockRejectedValue(new ApiError(400,'入力を確認してください。',undefined,undefined,undefined,undefined,{allergies:'予約の候補を確認してください。',note:'特記事項を確認してください。'}))
+  render(<PhoneReservation allergyAccountId="store-account" accountStyle="restaurant" staffRole="owner" storeId="store-1" storeName="見本 店舗" tables={tables} menuItems={[]} busy={false} preset={{hold,date:new Date('2026-12-11T00:00:00+09:00'),time:'18:30'}} onBack={()=>{}} onSave={save}/> )
+  if(!hold){fireEvent.click(screen.getByRole('button',{name:'LINE 未連携の電話番号'}));fireEvent.change(screen.getByLabelText('お名前'),{target:{value:'見本 予約'}})}
+  await selectEgg();fireEvent.change(screen.getByLabelText('特記事項（記念日など）'),{target:{value:'見本 記念日'}})
+  fireEvent.click(screen.getByRole('button',{name:hold?'枠を押さえる':'台帳に入れる',exact:true}))
+  await screen.findByText('予約の候補を確認してください。')
+  expect(screen.getByRole('combobox',{name:'アレルギー'}).getAttribute('aria-invalid')).toBe('true')
+  expect(screen.getByLabelText('特記事項（記念日など）').getAttribute('aria-invalid')).toBe('true')
+  expect(screen.getByDisplayValue('見本 記念日')).toBeTruthy()
+  expect(screen.getByRole('button',{name:'「卵」を外す'})).toBeTruthy()
+})
+it('閲覧のみのウォークインでは権限の理由を表示し候補を読まない',async()=>{
+  const {PERMISSION_LOCK_REASON}=await import('@/components/shared/permission-lock')
+  render(<WalkInDialog open accountId="account-1" allergyAccountId="store-account" storeId="store-1" staffRole="viewer" tables={tables} onClose={()=>{}} onSaved={()=>{}} />)
+  await act(async()=>{await Promise.resolve()})
+  expect(mocks.options).not.toHaveBeenCalled()
+  const button=screen.getByRole('button',{name:'入店にする'})
+  fireEvent.focus(button)
+  expect(await screen.findByRole('tooltip')).toBeTruthy()
+  expect(screen.getByRole('tooltip').textContent).toContain(PERMISSION_LOCK_REASON.viewer)
 })

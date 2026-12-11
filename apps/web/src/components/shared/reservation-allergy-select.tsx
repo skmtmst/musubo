@@ -9,6 +9,8 @@ import { Field } from './form-controls'
 import MultiSelect from './multi-select'
 import { SaveErrorField } from './save-form-errors'
 import { TextField } from './text-field'
+import Notice from './notice'
+import { emptyValue } from './empty-value'
 
 type Props = {
   accountId?: string | null
@@ -21,6 +23,8 @@ type Props = {
 
 /** 予約の構造化値を保ち、友だち情報と同じアカウントの候補を選ぶ。 */
 export default function ReservationAllergySelect({ accountId, role, values, onChange, readOnly = false, disabled = false }: Props) {
+  const canReadOptions = role === 'owner' || role === 'admin' || role === 'staff'
+  const viewing = readOnly || !canReadOptions
   const [loaded, setLoaded] = useState<{ accountId: string; options: string[]; version: number } | null>(null)
   const [error, setError] = useState('')
   const [retryable, setRetryable] = useState(false)
@@ -33,13 +37,14 @@ export default function ReservationAllergySelect({ accountId, role, values, onCh
   useEffect(() => {
     const ticket = ++epoch.current
     setLoaded(null); setError(''); setRetryable(false); setSaving(false); creating.current = false
-    if (!accountId || readOnly) return
-    void Promise.resolve().then(() => api.accountSettings.getAllergyOptions(accountId)).then(result => {
+    if (!accountId || viewing) return
+    void Promise.resolve().then(() => epoch.current === ticket ? api.accountSettings.getAllergyOptions(accountId) : null).then(result => {
+      if (!result) return
       if (!result.success || !Array.isArray(result.data?.options)) throw new Error('options')
       if (epoch.current === ticket) setLoaded({ accountId, ...result.data })
     }).catch(() => { if (epoch.current === ticket) { setError('アレルギーの候補を読み込めませんでした。'); setRetryable(true) } })
-    return () => { epoch.current++ }
-  }, [accountId, readOnly, retry])
+    return () => { epoch.current = ticket + 1 }
+  }, [accountId, viewing, retry])
   const options = accountId ? (loaded?.accountId === accountId ? loaded.options : null) : [...DEFAULT_ALLERGY_OPTIONS]
   const editable = !readOnly && !disabled && (role === 'owner' || role === 'admin' || role === 'staff')
   const key = (item: RestaurantReservationAllergy) => JSON.stringify([item.kind, item.value])
@@ -49,6 +54,7 @@ export default function ReservationAllergySelect({ accountId, role, values, onCh
     if (live.readOnly || live.disabled || !['owner','admin','staff'].includes(live.role ?? '')) return
     if (next.length > 32) { setRetryable(false); setError('選択できるアレルギーは32件までです。'); return }
     next = [...new Map(next.map(item => [key(item), item])).values()]
+    setError(''); setRetryable(false)
     latest.current = { ...live, values: next }
     live.onChange(next)
   }
@@ -58,6 +64,7 @@ export default function ReservationAllergySelect({ accountId, role, values, onCh
     if (value.length > 100 || values.length >= 32) { setRetryable(false); setError('候補は100文字以内、選択は32件以内にしてください。'); return }
     const admin = canAdministerRole(role)
     if (admin && (!accountId || !loaded)) return
+    if (admin && options.length >= 32 && !options.includes(value)) { setRetryable(false); setError('共通の候補は32件までです。'); return }
     const ticket = epoch.current
     creating.current = true
     setError('')
@@ -76,7 +83,7 @@ export default function ReservationAllergySelect({ accountId, role, values, onCh
       if (epoch.current === ticket) { creating.current = false; setSaving(false) }
     }
   }
-  if (readOnly) return <Field label="アレルギー"><TextField aria-label="アレルギー" readOnly value={restaurantReservationAllergyLabels(values).join('、') || '未設定'} /></Field>
+  if (viewing) return <Field label="アレルギー"><TextField aria-label="アレルギー" readOnly value={restaurantReservationAllergyLabels(values).join('、') || emptyValue('none')} /></Field>
   const unlinkedAdmin = !accountId && canAdministerRole(role)
   return <Field label="アレルギー">
     <SaveErrorField names={['allergies']}><MultiSelect aria-label="アレルギー" options={choices.map(item => ({ value:key(item),label:restaurantReservationAllergyLabels([item])[0] }))}
@@ -84,7 +91,7 @@ export default function ReservationAllergySelect({ accountId, role, values, onCh
       disabled={!editable || !options || saving} loading={Boolean(accountId && !options && !error)} placeholder="アレルギーを選ぶ"
       onCreate={unlinkedAdmin ? undefined : query => { void create(query) }} createLabel={query => canAdministerRole(role) ? `「${query}」を候補に追加` : `「その他：${query}」として追加`} /></SaveErrorField>
     {unlinkedAdmin ? <p className="text-caption text-ink-faint">LINE未連携の店舗では共通候補を追加できません。標準候補から選んでください。</p> : null}
-    {error ? <p role="alert" className="text-caption text-danger">{error} {retryable ? <Button variant="text" size="inline" onClick={() => setRetry(n => n + 1)}>読み直す</Button> : null}</p> : null}
+    {error ? <Notice tone="danger" density="compact" message={error} action={retryable ? <Button variant="text" size="inline" onClick={() => setRetry(n => n + 1)}>もう一度読み込む</Button> : undefined} /> : null}
   </Field>
 }
 

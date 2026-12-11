@@ -16,6 +16,7 @@ import { LogIn, Minus, Plus } from 'lucide-react'
 import Dialog from '@/components/shared/dialog'
 import IconButton from '@/components/shared/icon-button'
 import Notice from '@/components/shared/notice'
+import { permissionLockReason } from '@/components/shared/permission-lock'
 import ReservationAllergySelect from '@/components/shared/reservation-allergy-select'
 import type { RestaurantReservationAllergy, RestaurantFloor } from '@line-crm/shared'
 import { reservationBoardApi } from '@/lib/api/helpers/reservation-board'
@@ -147,7 +148,8 @@ export default function WalkInDialog({ allergyAccountId = null, staffRole, table
       error={error || undefined}
       confirmLabel="入店にする"
       confirmIcon={<LogIn size={16} aria-hidden="true" />}
-      confirmDisabled={!canWrite || !tableId || !currentRows || floorStatus === 'loading'}
+      confirmDisabled={!tableId || !currentRows || floorStatus === 'loading'}
+      confirmLockedReason={permissionLockReason(staffRole, canWrite)}
       confirmDisabledReason={currentRows === null && error ? '空き状況を確認できないため入店にできません。' : '座る卓を選んでください。'}
       onConfirm={() => save()}
       onCancel={onClose}
