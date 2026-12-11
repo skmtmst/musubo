@@ -217,13 +217,15 @@ it('20文字を超す既存のボタン名は消さずその欄へ案内し、�
   expect(templatesApi.create.mock.calls[0][0].question.choices[1].label).toBe('あ'.repeat(20))
 })
 
-it('必須不足は主保存を押せない形と読み上げ理由にし、下の帯に余計な行を増やさない', () => {
+/* 押せる保存（案 A）：必須不足でも押せ、押すまでは下の帯に行を増やさず、押しても送らない。 */
+it('必須不足でも主保存は押せ、押すまでは下の帯に行を増やさず、押しても送らずに「保存できません」を出す', () => {
   const save = screen.getByRole('button', { name: '保存して公開' }) as HTMLButtonElement
-  expect(save.disabled).toBe(true)
-  expect(save.getAttribute('aria-description')).toBe('テンプレート名を入力してください。')
-  expect(screen.queryByText('テンプレート名を入力してください。')).toBeNull()
+  expect(save.disabled).toBe(false)
+  expect(save.getAttribute('aria-description')).toBeNull()
+  expect(document.querySelector('[data-missing-input]')).toBeNull()
   expect(screen.getByRole('button', { name: '下書きを保存' }).hasAttribute('disabled')).toBe(false)
   fireEvent.click(save);expect(templatesApi.create).not.toHaveBeenCalled()
+  expect(document.querySelector('[data-missing-input]')?.textContent).toBe('保存できません。テンプレート名・質問文を入れてください。')
 })
 
 

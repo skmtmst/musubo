@@ -1,5 +1,5 @@
 'use client'
-import { requiredInputReason } from '@/lib/required-input-reason'
+import { missingInputsReason, requiredInputReason } from '@/lib/required-input-reason'
 
 import Card, { CardHeader } from '@/components/shared/card'
 import { CreatePage } from '@/components/templates/create-page'
@@ -439,7 +439,7 @@ function Carousel({ host }: { host?: TemplateEditHost }) {
     )
   }
 
-  const inputReason = loading || loadFailed ? null : requiredInputReason([
+  const requiredInputs = [
     { label: 'テンプレート名', value: inline || name },
     ...panels.flatMap((panel, index) => [
       { label: `カード ${index + 1} の本文`, value: panel.text },
@@ -449,7 +449,14 @@ function Carousel({ host }: { host?: TemplateEditHost }) {
         { label: `カード ${index + 1} のボタン ${actionIndex + 1} の回答フォーム`, value: action.kind !== 'form' || action.formId, select: true },
       ]),
     ]),
-  ])
+  ]
+  const inputReason = loading || loadFailed ? null : requiredInputReason(requiredInputs)
+  /*
+   * 押せる保存（2026-12-11 オーナー決定の案 A）：店のカルーセルの作る・編集は、必須が空でも［保存して公開］を押せ、
+   * 押すと送らずに足りない欄を赤くして「保存できません。〜」を出す。統括・吹き出しの入口は別のまとまりで当てる。
+   */
+  const pressableSave = !host
+  const missingReason = pressableSave && inputReason ? missingInputsReason(requiredInputs) : null
   const busy = saving || publishing || uploading || Boolean(host?.busy)
   const onChipKey = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
     if (busy) return
@@ -514,7 +521,7 @@ function Carousel({ host }: { host?: TemplateEditHost }) {
           <>
             <Button type="button" onClick={() => (host ? host.onCancel() : requestUnsavedAction(() => router.push('/templates')))} disabled={busy}>キャンセル</Button>
             <Button type="button" onClick={() => onSaveDraft()} disabled={busy || loadFailed} busy={saving && !publishing}>下書きを保存</Button>
-            <Button type="button" variant="primary" onClick={() => onPublish()} disabled={busy || loadFailed || Boolean(inputReason)} disabledReason={inputReason} busy={publishing || Boolean(host?.busy)}>{host ? null : <Send size={16} aria-hidden="true" />}{host ? host.primaryLabel ?? '保存する' : '保存して公開'}</Button>
+            <Button type="button" variant="primary" onClick={() => onPublish()} disabled={busy || loadFailed || (!pressableSave && Boolean(inputReason))} disabledReason={pressableSave ? undefined : inputReason} missingInput={pressableSave ? { reason: missingReason, onPress: () => { setError(''); fields.submit() } } : undefined} busy={publishing || Boolean(host?.busy)}>{host ? null : <Send size={16} aria-hidden="true" />}{host ? host.primaryLabel ?? '保存する' : '保存して公開'}</Button>
           </>
         )}
       >

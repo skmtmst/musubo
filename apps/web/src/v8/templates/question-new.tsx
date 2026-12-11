@@ -1,6 +1,6 @@
 'use client'
 import { actionIncompleteReason } from '@/components/auto-replies/action-completeness'
-import { requiredInputReason } from '@/lib/required-input-reason'
+import { missingInputsReason, requiredInputReason } from '@/lib/required-input-reason'
 
 import { isEditableQuestion, choiceActionText, choiceActionIcon } from './question-choice-summary'
 import { fillPreviewSample, PREVIEW_SAMPLE } from '@/components/shared/preview-sample'
@@ -309,12 +309,20 @@ function QuestionNew({ host }: { host?: TemplateEditHost }) {
     )
   }
 
-  const inputReason = loading || loadFailed ? null : requiredInputReason([
+  const requiredInputs = [
     { label: 'テンプレート名', value: name },
     { label: '質問文', value: question.text },
     ...question.choices.map((choice, index) => ({ label: `選択肢 ${index + 1} のボタンの文字`, value: choice.label })),
-  ])
-  const publishReason = inputReason || (!host && id && templateAccountId && templateAccountId !== selectedAccountId ? 'この質問のLINEアカウントを選んでから公開してください。' : undefined)
+  ]
+  const inputReason = loading || loadFailed ? null : requiredInputReason(requiredInputs)
+  const accountReason = !host && id && templateAccountId && templateAccountId !== selectedAccountId ? 'この質問のLINEアカウントを選んでから公開してください。' : undefined
+  /*
+   * 押せる保存（2026-12-11 オーナー決定の案 A）：店の質問の作る・編集は、必須が空でも［保存して公開］を押せ、
+   * 押すと送らずに足りない欄を赤くして「保存できません。〜」を出す。アカウント違いは今までどおり押せない形と理由。
+   */
+  const pressableSave = !host
+  const missingReason = pressableSave && inputReason ? missingInputsReason(requiredInputs) : null
+  const publishReason = (pressableSave ? undefined : inputReason) || accountReason
   const busy = saving || publishing || Boolean(host?.busy)
   const previewAccountName = host ? host.accountName : accounts.find((account) => account.id === (id ? templateAccountId : selectedAccountId))?.name
   const phone = (
@@ -349,7 +357,7 @@ function QuestionNew({ host }: { host?: TemplateEditHost }) {
           <>
             <Button type="button" onClick={() => (host ? host.onCancel() : requestUnsavedAction(() => router.push('/templates')))} disabled={busy}>キャンセル</Button>
             <Button type="button" onClick={() => void onSaveDraft()} disabled={busy || loading || loadFailed} busy={saving && !publishing}>下書きを保存</Button>
-            <Button type="button" variant="primary" onClick={() => void onPublish()} disabled={busy || loading || loadFailed || Boolean(publishReason)} disabledReason={publishReason} busy={publishing || Boolean(host?.busy)}>{host ? null : <Send size={16} aria-hidden="true" />}{host ? host.primaryLabel ?? '保存する' : '保存して公開'}</Button>
+            <Button type="button" variant="primary" onClick={() => void onPublish()} disabled={busy || loading || loadFailed || Boolean(publishReason)} disabledReason={publishReason} missingInput={pressableSave ? { reason: missingReason, onPress: () => { setError(''); fields.submit() } } : undefined} busy={publishing || Boolean(host?.busy)}>{host ? null : <Send size={16} aria-hidden="true" />}{host ? host.primaryLabel ?? '保存する' : '保存して公開'}</Button>
           </>
         )}
       >

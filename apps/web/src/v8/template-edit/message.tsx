@@ -544,10 +544,10 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
   const requiredInputs = [{ label: 'テンプレート名', value: name }, { label: messageType === 'text' ? '本文' : 'メッセージ内容', value: messageContent }]
   const inputReason = conflict || loading || loadFailed || saveGuard ? null : requiredInputReason(requiredInputs)
   /*
-   * 承認前の案 A（代表3画面だけ）：店の「メッセージを作る」（id なし）は必須が空でも［保存して公開］を押せ、
-   * 押すと送らずに足りない欄を赤くして「保存できません。〜」を出す。編集・統括は今までどおり押せない形と理由。
+   * 押せる保存（2026-12-11 オーナー決定の案 A）：店の「メッセージを作る・編集」は必須が空でも［保存して公開］を押せ、
+   * 押すと送らずに足りない欄を赤くして「保存できません。〜」を出す。統括の入口は別のまとまりで当てる。
    */
-  const pressableSave = !host && !id
+  const pressableSave = !host
   const missingReason = pressableSave && inputReason ? missingInputsReason(requiredInputs) : null
   const blocked = loadFailed ? TEMPLATE_LOAD_FAILED_MESSAGE : saveGuard
   const phone = (

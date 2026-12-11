@@ -116,17 +116,17 @@ describe('リッチビデオ編集',()=>{
   mocks.get.mockRejectedValue(new Error('failed'));const {unmount}=render(<Editor id="r"/>);await screen.findByRole('alert');expect((screen.getByRole('button',{name:'保存する'}) as HTMLButtonElement).disabled).toBe(true);unmount();
   mocks.account='b';mocks.get.mockResolvedValue({success:true,data:{id:'r',accountId:'a',name:'動画',messageType:'imagemap',messageContent:JSON.stringify(stored())}});render(<Editor id="r"/>);await screen.findByDisplayValue('新しい動画です');expect((screen.getByRole('button',{name:'保存する'}) as HTMLButtonElement).disabled).toBe(true);
  });
- it('必須が空なら主保存を止め、入力に応じて不足理由を属性で切り替える',async()=>{
+ /* 押せる保存（案 A）：必須が空でも押せ、押しても作らない。押すまでは「保存できません」も欄の理由も出さない。 */
+ it('必須が空でも主保存を押せ、押しても作らず、押すまでは理由を出さない',async()=>{
   render(<Editor/>);
   const save=screen.getByRole('button',{name:'保存する'}) as HTMLButtonElement;
-  expect(save.disabled).toBe(true);
-  expect(save.getAttribute('aria-description')).toBe('テンプレート名を入力してください。');
-  expect(screen.queryByText('テンプレート名を入力してください。')).toBeNull();
-  fireEvent.click(save);expect(mocks.create).not.toHaveBeenCalled();
-  fireEvent.change(screen.getByLabelText('テンプレート名'),{target:{value:'動画'}});
-  expect(save.disabled).toBe(true);expect(save.getAttribute('aria-description')).toBe('動画を選んでください。');
-  expect(screen.queryByText('動画を選んでください。')).toBeNull();
+  expect(save.disabled).toBe(false);
+  expect(save.getAttribute('aria-description')).toBeNull();
   expect(screen.queryByRole('alert')).toBeNull();
+  fireEvent.change(screen.getByLabelText('テンプレート名'),{target:{value:'動画'}});
+  expect(screen.queryByRole('alert')).toBeNull();
+  fireEvent.click(save);expect(mocks.create).not.toHaveBeenCalled();
+  expect(document.querySelector('[data-missing-input]')?.textContent).toBe('保存できません。動画・リンク先URL・通知に出る文を入れてください。');
  });
  it('値のあるURLの形式誤りは保存時にその欄へ知らせる',async()=>{
   render(<Editor id="r"/>);await screen.findByDisplayValue('新しい動画です');
@@ -147,3 +147,39 @@ describe('リッチビデオ編集',()=>{
 })
 
 afterEach(() => { verifiedStaffRole(null) })
+
+/* 押せる保存（案 A）：店のリッチビデオの作る・編集。押せる・押すと送らず「保存できません」と足りない欄の赤枠・最初の欄へ移る。 */
+describe('リッチビデオの押せる保存', () => {
+  const missingLine = () => document.querySelector('[role="alert"][data-missing-input]')
+  it('リッチビデオを作る：何も入れずに押すと送らず、名前・動画・リンク先・通知の文を赤くして名前へ移る', async () => {
+    render(<Editor />)
+    const save = screen.getByRole('button', { name: '保存する' }) as HTMLButtonElement
+    expect(save.disabled).toBe(false)
+    expect(missingLine()).toBeNull()
+    fireEvent.click(save)
+    expect(mocks.create).not.toHaveBeenCalled(); expect(mocks.update).not.toHaveBeenCalled()
+    expect(missingLine()?.textContent).toBe('保存できません。テンプレート名・動画・リンク先URLほか1か所を入れてください。')
+    const name = document.getElementById('rv-name') as HTMLInputElement
+    await waitFor(() => expect(name.getAttribute('aria-invalid')).toBe('true'))
+    expect(document.getElementById('rv-name-error')?.textContent).toBe('テンプレート名を入力してください。')
+    expect(screen.getByRole('group', { name: '動画を追加' }).getAttribute('aria-invalid')).toBe('true')
+    expect(document.getElementById('rv-actionUrl')?.getAttribute('aria-invalid')).toBe('true')
+    expect(document.getElementById('rv-altText')?.getAttribute('aria-invalid')).toBe('true')
+    await waitFor(() => expect(document.activeElement).toBe(name))
+    /* 名前を入れると1行から名前が消える。 */
+    fireEvent.change(name, { target: { value: '新メニュー' } })
+    expect(missingLine()?.textContent).toBe('保存できません。動画・リンク先URL・通知に出る文を入れてください。')
+  })
+  it('リッチビデオを編集：通知に出る文を空にすると押せ、押すと送らずにその欄を赤くして移る', async () => {
+    render(<Editor id="r" />); await screen.findByDisplayValue('新しい動画です')
+    const alt = document.getElementById('rv-altText') as HTMLInputElement
+    fireEvent.change(alt, { target: { value: '' } })
+    const save = screen.getByRole('button', { name: '保存する' }) as HTMLButtonElement
+    expect(save.disabled).toBe(false)
+    fireEvent.click(save)
+    expect(mocks.update).not.toHaveBeenCalled()
+    expect(missingLine()?.textContent).toBe('保存できません。通知に出る文を入れてください。')
+    await waitFor(() => expect(alt.getAttribute('aria-invalid')).toBe('true'))
+    await waitFor(() => expect(document.activeElement).toBe(alt))
+  })
+})
