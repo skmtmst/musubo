@@ -121,7 +121,7 @@ describe('スタイルを選ぶ画面（共通節 S）', () => {
     /* 閲覧を切り替えるタブは赤枠にせず、選択を確定する［このスタイルにする］へ赤枠と焦点を合わせる。 */
     expect(group().getAttribute('data-invalid')).toBeNull()
     expect(chooseButton().getAttribute('data-invalid')).toBe('true')
-    expect(chooseButton().getAttribute('aria-invalid')).toBe('true')
+    expect(chooseButton().hasAttribute('aria-invalid')).toBe(false)
     await waitFor(() => expect(document.activeElement).toBe(chooseButton()))
 
     /* 閲覧タブを切り替えても chosenStyle は変わらず、不足表示と［このスタイルにする］の赤枠も残る。 */

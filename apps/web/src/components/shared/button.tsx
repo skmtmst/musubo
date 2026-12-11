@@ -396,7 +396,6 @@ function NativeButton(props: NativeButtonProps & { classes: string }) {
       disabled={!permissionLocked && (Boolean(disabled) || busyNow)}
       aria-busy={busyNow ? true : undefined}
       {...buttonProps}
-      aria-invalid={invalid ? true : buttonProps['aria-invalid']}
       data-invalid={invalid ? 'true' : undefined}
       aria-disabled={permissionLocked || ariaLocked ? true : undefined}
       aria-describedby={lock.handlers?.['aria-describedby'] ?? (missingShown ? [buttonProps['aria-describedby'], missingLineId].filter(Boolean).join(' ') : buttonProps['aria-describedby'])}
