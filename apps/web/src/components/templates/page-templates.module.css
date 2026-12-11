@@ -723,7 +723,8 @@
 }
 
 :global(:root) .inboxBack { flex: none; padding: var(--space-8) var(--space-16); }
-:global(:root) .inboxNotice { display: flex; flex: none; flex-direction: column; gap: var(--polish-space-row); padding: var(--polish-space-card) var(--polish-space-section) 0; }
+:global(:root) .inboxNotice { display: flex; flex: none; flex-direction: column; gap: var(--polish-space-field); padding: var(--polish-space-card) var(--polish-space-section) var(--polish-space-field); }
+:global(:root) .inboxNotice > :global([data-design-part='notice']) { margin-block: 0; }
 :global(:root) .inbox[data-inbox-narrow="list"] .inboxList { display: flex; width: 100%; border-right: 0; }
 :global(:root) .inbox[data-inbox-narrow="list"] .conversation,
 :global(:root) .inbox[data-inbox-narrow="list"] .inboxSummaryPane { display: none; }
