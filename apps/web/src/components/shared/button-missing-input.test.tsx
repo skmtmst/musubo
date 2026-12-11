@@ -1,0 +1,115 @@
+// @vitest-environment happy-dom
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
+import Button from './button'
+import StickyBar from './sticky-bar'
+
+afterEach(cleanup)
+
+/* 入力不足の「押せる保存」（missingInput）は渡した画面だけに効く。渡さない画面の押せない形と理由の1行は変えない。 */
+it('missingInput を渡さない時は、押せない形と理由の1行が今までと同じ', () => {
+  const view = render(<Button variant="primary" disabled disabledReason="テンプレート名を入力してください。">保存して公開</Button>)
+  const before = view.container.innerHTML
+  view.rerender(<Button variant="primary" disabled disabledReason="テンプレート名を入力してください。" missingInput={undefined}>保存して公開</Button>)
+  expect(view.container.innerHTML).toBe(before)
+  expect((screen.getByRole('button') as HTMLButtonElement).disabled).toBe(true)
+  expect(screen.getByRole('status').textContent).toBe('テンプレート名を入力してください。')
+})
+
+it('入力が足りない間も押せる形で置き、押すと保存を呼ばずに欄の検査と「保存できません」の1行を出す', () => {
+  const save = vi.fn(), check = vi.fn()
+  const view = render(<Button variant="primary" onClick={save} missingInput={{ reason: 'テンプレート名・画像を入れてください。', onPress: check }}>保存して公開</Button>)
+  const button = screen.getByRole('button', { name: '保存して公開' }) as HTMLButtonElement
+  expect(button.disabled).toBe(false)
+  expect(button.getAttribute('aria-disabled')).toBeNull()
+  expect(screen.queryByRole('alert')).toBeNull()
+  fireEvent.click(button)
+  expect(save).not.toHaveBeenCalled()
+  expect(check).toHaveBeenCalledOnce()
+  expect(screen.getByRole('alert').textContent).toBe('保存できません。テンプレート名・画像を入れてください。')
+  expect(button.getAttribute('aria-describedby')).toBe(screen.getByRole('alert').id)
+  /* 入れた分だけ1行が減り、全部そろうと消えて、次は保存を呼ぶ。 */
+  view.rerender(<Button variant="primary" onClick={save} missingInput={{ reason: '画像を入れてください。', onPress: check }}>保存して公開</Button>)
+  expect(screen.getByRole('alert').textContent).toBe('保存できません。画像を入れてください。')
+  view.rerender(<Button variant="primary" onClick={save} missingInput={{ reason: null, onPress: check }}>保存して公開</Button>)
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(button.hasAttribute('aria-describedby')).toBe(false)
+  fireEvent.click(button)
+  expect(save).toHaveBeenCalledOnce()
+  expect(check).toHaveBeenCalledOnce()
+  /* もう一度空にしても、押すまでは1行を出さない。 */
+  view.rerender(<Button variant="primary" onClick={save} missingInput={{ reason: '画像を入れてください。', onPress: check }}>保存して公開</Button>)
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
+it('権限・処理中・ほかの押せない理由は入力不足より先に効き、欄の検査も1行も出さない', () => {
+  const save = vi.fn(), check = vi.fn()
+  const missing = { reason: 'シナリオ名を入力してください。', onPress: check }
+  const view = render(<Button variant="primary" onClick={save} lockedReason="管理者に頼んでください。" missingInput={missing}>この方式で保存する</Button>)
+  const button = screen.getByRole('button') as HTMLButtonElement
+  expect(button.getAttribute('aria-disabled')).toBe('true')
+  fireEvent.click(button)
+  view.rerender(<Button variant="primary" onClick={save} busy missingInput={missing}>この方式で保存する</Button>)
+  expect(button.disabled).toBe(true)
+  fireEvent.click(button)
+  view.rerender(<Button variant="primary" onClick={save} disabled disabledReason="読み込み中です。" missingInput={missing}>この方式で保存する</Button>)
+  expect(button.disabled).toBe(true)
+  expect(screen.getByRole('status').textContent).toBe('読み込み中です。')
+  fireEvent.click(button)
+  expect(save).not.toHaveBeenCalled()
+  expect(check).not.toHaveBeenCalled()
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
+it('ページの下の帯でも押せる形のまま、押した後の1行を操作の次の行に出す', () => {
+  const save = vi.fn(), check = vi.fn()
+  render(<StickyBar actions={<><Button>キャンセル</Button><Button variant="primary" onClick={save} missingInput={{ reason: 'テンプレート名・本文を入れてください。', onPress: check }}>保存して公開</Button></>} />)
+  const button = screen.getByRole('button', { name: '保存して公開' }) as HTMLButtonElement
+  expect(button.disabled).toBe(false)
+  expect(button.getAttribute('aria-description')).toBeNull()
+  fireEvent.click(button)
+  const line = screen.getByRole('alert')
+  expect(line.textContent).toBe('保存できません。テンプレート名・本文を入れてください。')
+  expect(line.hasAttribute('data-missing-input')).toBe(true)
+  expect(line.closest('[data-sticky-actions]')).toBeTruthy()
+  expect(save).not.toHaveBeenCalled()
+  expect(check).toHaveBeenCalledOnce()
+})
+
+it('同じ画面の押せる保存を続けて押しても「保存できません」は最後に押した方の1行だけ', () => {
+  const draft = vi.fn(), save = vi.fn(), check = vi.fn()
+  const missing = { reason: 'シナリオ名を入力してください。', onPress: check }
+  render(<StickyBar actions={<><Button onClick={draft} missingInput={missing}>あとで決める（下書きとして保存）</Button><Button variant="primary" onClick={save} missingInput={missing}>この方式で保存する</Button></>} />)
+  fireEvent.click(screen.getByRole('button', { name: 'あとで決める（下書きとして保存）' }))
+  expect(screen.getAllByRole('alert')).toHaveLength(1)
+  fireEvent.click(screen.getByRole('button', { name: 'この方式で保存する' }))
+  const lines = screen.getAllByRole('alert')
+  expect(lines).toHaveLength(1)
+  expect(screen.getByRole('button', { name: 'この方式で保存する' }).getAttribute('aria-describedby')).toBe(lines[0].id)
+  expect(screen.getByRole('button', { name: 'あとで決める（下書きとして保存）' }).hasAttribute('aria-describedby')).toBe(false)
+  expect(check).toHaveBeenCalledTimes(2)
+  expect(draft).not.toHaveBeenCalled(); expect(save).not.toHaveBeenCalled()
+})
+
+/* 故障検出：フォームの中の送信ボタン（type=submit）でも、入力不足の間は本物のクリックで送信しない。 */
+it('フォームの送信ボタンでも、入力不足の押せる保存は本物のクリックでフォームを送信しない', () => {
+  const submitted = vi.fn(), save = vi.fn(), check = vi.fn()
+  const form = (reason: string | null) => (
+    <form onSubmit={(event) => { event.preventDefault(); submitted() }}>
+      <input aria-label="名前" />
+      <Button type="submit" variant="primary" onClick={save} missingInput={{ reason, onPress: check }}>保存して公開</Button>
+    </form>
+  )
+  const view = render(form('テンプレート名を入れてください。'))
+  const button = screen.getByRole('button', { name: '保存して公開' }) as HTMLButtonElement
+  act(() => { button.click() })
+  expect(check).toHaveBeenCalledOnce()
+  expect(save).not.toHaveBeenCalled()
+  expect(submitted).not.toHaveBeenCalled()
+  expect(screen.getByRole('alert').textContent).toBe('保存できません。テンプレート名を入れてください。')
+  /* 対照：入力がそろえば同じ本物のクリックで送信が起きる（この試験が送信を見分けられることの確かめ）。 */
+  view.rerender(form(null))
+  act(() => { button.click() })
+  expect(save).toHaveBeenCalledOnce()
+  expect(submitted).toHaveBeenCalledOnce()
+})

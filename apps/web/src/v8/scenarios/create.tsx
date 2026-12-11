@@ -449,6 +449,15 @@ export default function ScenarioCreateV8() {
     canEdit && !accountLoading && !createdId
     && (name !== baselineValue.name || folderId !== baselineValue.folderId || selectedMode !== baselineValue.mode),
   )
+  /*
+   * 承認前の案 A（代表3画面だけ）：作る（id なし）は名前が空でも保存の2つを押せ、押すと作らずに名前の欄を赤くして
+   * 「保存できません。〜」を出す。権限・読み込み中・保存中・作成済みは今までどおり先に止める。編集（id あり）は押せない形と理由のまま。
+   */
+  const pressableSave = !id
+  const nameMissing = canEdit && !accountLoading && !name.trim()
+  const saveMissingInput = pressableSave
+    ? { reason: nameMissing ? 'シナリオ名を入力してください。' : null, onPress: () => { setError(''); rejectEmptyName() } }
+    : undefined
 
   return (
     <SaveErrorScope errors={saveErrors}><CreatePage
@@ -473,9 +482,10 @@ export default function ScenarioCreateV8() {
         <>
           <Button type="button" onClick={cancel}>キャンセル</Button>
           <Button
-            disabled={locked || !canEdit || accountLoading || !name.trim() || Boolean(createdId)}
+            disabled={locked || !canEdit || accountLoading || (!pressableSave && !name.trim()) || Boolean(createdId)}
             lockedReason={access.reason}
-            disabledReason={canEdit && !accountLoading && !name.trim() ? 'シナリオ名を入力してください' : undefined}
+            disabledReason={!pressableSave && nameMissing ? 'シナリオ名を入力してください' : undefined}
+            missingInput={saveMissingInput}
             onClick={() => continueAsDraft()}
             busy={Boolean(detailsSaving)}
             busyLabel="処理中…"
@@ -484,9 +494,10 @@ export default function ScenarioCreateV8() {
           </Button>
           <Button
             variant="primary"
-            disabled={locked || !canEdit || accountLoading || !name.trim() || Boolean(createdId)}
+            disabled={locked || !canEdit || accountLoading || (!pressableSave && !name.trim()) || Boolean(createdId)}
             lockedReason={access.reason}
-            disabledReason={canEdit && !accountLoading && !name.trim() ? 'シナリオ名を入力してください' : undefined}
+            disabledReason={!pressableSave && nameMissing ? 'シナリオ名を入力してください' : undefined}
+            missingInput={saveMissingInput}
             onClick={() => choose(selectedMode)}
             busy={saving !== null}
             busyLabel="作成中…"

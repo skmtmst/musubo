@@ -934,7 +934,37 @@ describe('クーポンの同じ編集画面と公開の失敗', () => {
   })
 })
 
-it.each(['', 'kind=coupon', 'kind=research'])('必須が空の主保存は押せず、下書きの欄検証の入口は保つ: %s', async query => {
+/* 承認前の案 A（代表3画面だけ）：メッセージを作る は必須が空でも主保存を押せ、押すと送らずに止める。 */
+it('メッセージを作るは必須が空でも主保存を押せ、押すと送らずに「保存できません」と名前・本文の欄を赤くする', async () => {
+  await mount('')
+  const save = screen.getByRole('button', { name: '保存して公開' }) as HTMLButtonElement
+  expect(save.disabled).toBe(false)
+  expect(save.getAttribute('aria-description')).toBeNull()
+  expect(screen.queryByRole('alert')).toBeNull()
+  await act(async () => { fireEvent.click(save) })
+  await flush()
+  expect(templatesApi.create).not.toHaveBeenCalled(); expect(templatesApi.update).not.toHaveBeenCalled(); expect(templatesApi.publish).not.toHaveBeenCalled()
+  expect(screen.getByText('保存できません。テンプレート名・本文を入れてください。').getAttribute('role')).toBe('alert')
+  expect(document.getElementById('te-name')?.getAttribute('aria-invalid')).toBe('true')
+  expect(document.getElementById('te-name-error')?.textContent).toBe('テンプレート名を入力してください。')
+  expect(screen.getByText(/2か所直してください/)).toBeTruthy()
+  type(document.getElementById('te-name')!, '予約前日のご案内')
+  expect(screen.getByText('保存できません。本文を入れてください。')).toBeTruthy()
+})
+
+it('メッセージの編集（代表3画面の外）は今までどおり、必須を空にした主保存を押せない形と理由にする', async () => {
+  templatesApi.get.mockResolvedValue(detail())
+  await mount('id=template-1')
+  type(document.getElementById('te-name')!, '')
+  const save = screen.getByRole('button', { name: '保存して公開' }) as HTMLButtonElement
+  expect(save.disabled).toBe(true)
+  expect(save.getAttribute('aria-description')).toBe('テンプレート名を入力してください。')
+  fireEvent.click(save); await flush()
+  expect(templatesApi.update).not.toHaveBeenCalled(); expect(templatesApi.publish).not.toHaveBeenCalled()
+  expect(screen.queryByText(/保存できません。/)).toBeNull()
+})
+
+it.each(['kind=coupon', 'kind=research'])('必須が空の主保存は押せず、下書きの欄検証の入口は保つ: %s', async query => {
   await mount(query);
   const save = screen.getByRole('button', { name: '保存して公開' }) as HTMLButtonElement;
   expect(save.disabled).toBe(true);

@@ -1,5 +1,5 @@
 'use client'
-import { requiredInputReason } from '@/lib/required-input-reason'
+import { missingInputsReason, requiredInputReason } from '@/lib/required-input-reason'
 
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import { createPageReturnHref } from '@/components/shared/create-page'
@@ -541,7 +541,14 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
   const flexError = messageType === 'flex' ? validateFlexContent('flex', messageContent) : null
   const sendName = accountName(editorAccountId) ?? undefined
   const busy = saving || publishing || Boolean(host?.busy)
-  const inputReason = conflict || loading || loadFailed || saveGuard ? null : requiredInputReason([{ label: 'テンプレート名', value: name }, { label: messageType === 'text' ? '本文' : 'メッセージ内容', value: messageContent }])
+  const requiredInputs = [{ label: 'テンプレート名', value: name }, { label: messageType === 'text' ? '本文' : 'メッセージ内容', value: messageContent }]
+  const inputReason = conflict || loading || loadFailed || saveGuard ? null : requiredInputReason(requiredInputs)
+  /*
+   * 承認前の案 A（代表3画面だけ）：店の「メッセージを作る」（id なし）は必須が空でも［保存して公開］を押せ、
+   * 押すと送らずに足りない欄を赤くして「保存できません。〜」を出す。編集・統括は今までどおり押せない形と理由。
+   */
+  const pressableSave = !host && !id
+  const missingReason = pressableSave && inputReason ? missingInputsReason(requiredInputs) : null
   const blocked = loadFailed ? TEMPLATE_LOAD_FAILED_MESSAGE : saveGuard
   const phone = (
     <LinePreview
@@ -608,7 +615,8 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
               type="button"
               variant="primary"
               onClick={conflict ? () => void openCompare() : () => void onPublish()}
-              disabled={busy || Boolean(blocked) || Boolean(inputReason)} disabledReason={inputReason}
+              disabled={busy || Boolean(blocked) || (!pressableSave && Boolean(inputReason))} disabledReason={pressableSave ? undefined : inputReason}
+              missingInput={pressableSave ? { reason: missingReason, onPress: () => { setError(''); fields.submit() } } : undefined}
               title={blocked ?? undefined}
               busy={publishing || Boolean(host?.busy)}
               busyLabel={host ? '保存中…' : '公開中…'}

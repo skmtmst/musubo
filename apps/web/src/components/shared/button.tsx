@@ -2,7 +2,7 @@
 import Link from '@/components/shared/list-navigation'
 import type { LinkProps } from 'next/link'
 import { Check, LoaderCircle, ArrowUpRight, LogIn, Settings, RotateCcw } from 'lucide-react'
-import React, { useEffect, useLayoutEffect, useRef, useState, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import React, { useEffect, useId, useLayoutEffect, useRef, useState, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import styles from './button.module.css'
 import { normalizeActionLabel, normalizeActionNode } from './action-words'
 import { usePermissionLockTip } from './permission-lock-tip'
@@ -52,6 +52,14 @@ type NativeButtonProps = CommonProps &
     href?: never
     /** 既存の無効条件に対応する理由。押せる状態では表示しない。 */
     disabledReason?: string | null
+    /**
+     * 必須の入力が足りない時の「押せる保存」（渡した画面だけに効く）。`reason` がある間も押せる形のまま置き、
+     * 押されたら `onClick` を呼ばずに `onPress`（足りない欄を赤くして1つ目へ移す処理）を呼んで、
+     * ボタンの下に「保存できません。」＋`reason` の1行を出す。入力がそろって `reason` が無くなると1行も消える。
+     * 権限（lockedReason）・処理中（busy）・ほかの理由で押せない形（disabled）は、これより先に効く。
+     * 渡さない画面は今までどおり（入力不足は disabled＋disabledReason）。
+     */
+    missingInput?: { reason?: string | null; onPress: () => void }
     /** 開いた直後に標的を寄せたいときだけ渡す（未保存の離脱確認の主ボタン）。 */
     ref?: React.Ref<HTMLButtonElement>
     /**
@@ -105,6 +113,9 @@ export function openPendingExternalTab(): Window | null {
 /** 「完了」の見せ時間（★管理画面 仕上げ §2: 1.2秒）。 */
 const DONE_FLASH_MS = 1200
 
+/** 入力不足の押せる保存が押された知らせ（同じ画面のほかの押せる保存の1行を消す）。 */
+const MISSING_INPUT_PRESSED = 'shared-button:missing-input-pressed'
+
 /**
  * Pencil V5 の `nBRKk`（主要）と `uzNEC`（副次）を正本にした共通ボタン。
  * 管理画面専用のボタン部品は存在しないため、管理画面画面でもこの寸法を使う。
@@ -150,7 +161,7 @@ export default function Button(props: ButtonProps) {
 
   if ('href' in props && props.href !== undefined) {
     const { children, icon, count, lockedReason: _lockedReason, actionWording: _actionWording, className: _className, href, external, size: _size, variant: _variant, align, fullWidth, textTone: _textTone, presentation, filterActive: _filterActive, ...linkProps } = props
-    for (const key of ['busy', 'busyLabel', 'done', 'doneLabel', 'widthReserve', 'disabledReason']) delete (linkProps as Record<string, unknown>)[key]
+    for (const key of ['busy', 'busyLabel', 'done', 'doneLabel', 'widthReserve', 'disabledReason', 'missingInput']) delete (linkProps as Record<string, unknown>)[key]
     const newTab = external || linkProps.target === '_blank'
     return (
       <Link href={href} className={classes} data-shared-button="" data-variant={variant} data-align={fullWidth ? undefined : align} data-full-width={fullWidth || undefined} data-presentation={presentation} {...linkProps} data-text-content={hasButtonText(children) || undefined} target={newTab ? '_blank' : linkProps.target} rel={newTab ? 'noopener noreferrer' : linkProps.rel} aria-label={iconButtonLabel(props)}>
@@ -190,6 +201,7 @@ function NativeButton(props: NativeButtonProps & { classes: string }) {
     widthReserve = 'states',
     disabled,
     disabledReason,
+    missingInput,
     lockedReason,
     onPointerEnter: onPointerEnterProp,
     onPointerLeave: onPointerLeaveProp,
@@ -218,6 +230,25 @@ function NativeButton(props: NativeButtonProps & { classes: string }) {
   const automaticLock = useRef(false)
   const stateful = busy !== undefined || done !== undefined || props.busyLabel !== undefined || automaticBusy
   const busyNow = busy === true || automaticBusy
+
+  /*
+   * 入力不足の「押せる保存」（missingInput を渡した画面だけ）。押した後だけ「保存できません。〜」の1行を出し、
+   * 入力がそろって理由が無くなったら1行を消す（もう一度空にしても、押すまでは出さない）。
+   */
+  const missingReason = missingInput?.reason || null
+  const missingActive = Boolean(missingReason) && !permissionLocked && !ariaLocked && !disabled && !busyNow
+  const [missingPressed, setMissingPressed] = useState(false)
+  if (missingPressed && !missingReason) setMissingPressed(false)
+  const missingLineId = useId()
+  const missingShown = missingActive && missingPressed
+  /* 同じ画面で別の押せる保存が押されたら、こちらの1行は消す（1行を2本重ねない）。 */
+  const hasMissingInput = Boolean(missingInput)
+  useEffect(() => {
+    if (!hasMissingInput) return
+    const pressedElsewhere = (event: Event) => { if ((event as CustomEvent<string>).detail !== missingLineId) setMissingPressed(false) }
+    window.addEventListener(MISSING_INPUT_PRESSED, pressedElsewhere)
+    return () => window.removeEventListener(MISSING_INPUT_PRESSED, pressedElsewhere)
+  }, [hasMissingInput, missingLineId])
 
   /* done が true になったら 1.2 秒だけ ✓ を出して元の文字へ戻す。 */
   const [doneFlashing, setDoneFlashing] = useState(false)
@@ -300,6 +331,15 @@ function NativeButton(props: NativeButtonProps & { classes: string }) {
       return
     }
     if (busyNow || disabled || automaticLock.current) return
+    // 入力不足の押せる保存：保存は呼ばず、欄の検査（赤くして1つ目へ移る）と「保存できません」の1行だけ。
+    // フォームの中の送信ボタン（type=submit）でも本来の送信を起こさない。
+    if (missingActive && missingInput) {
+      event.preventDefault()
+      window.dispatchEvent(new CustomEvent(MISSING_INPUT_PRESSED, { detail: missingLineId }))
+      setMissingPressed(true)
+      missingInput.onPress()
+      return
+    }
     // Reactがbusyを描き直す前と、onClick内からの再入も共通の門で止める。
     automaticLock.current = true
     setAutomaticError('')
@@ -337,7 +377,7 @@ function NativeButton(props: NativeButtonProps & { classes: string }) {
       aria-busy={busyNow ? true : undefined}
       {...buttonProps}
       aria-disabled={permissionLocked || ariaLocked ? true : undefined}
-      aria-describedby={lock.handlers?.['aria-describedby'] ?? buttonProps['aria-describedby']}
+      aria-describedby={lock.handlers?.['aria-describedby'] ?? (missingShown ? [buttonProps['aria-describedby'], missingLineId].filter(Boolean).join(' ') : buttonProps['aria-describedby'])}
       data-text-content={hasButtonText(busyNow ? busyLabel : shownDone ? doneLabel : children) || undefined}
       data-permission-locked={permissionLocked ? '' : undefined}
       data-no-name-tip={lock.handlers?.['data-no-name-tip']}
@@ -373,6 +413,7 @@ function NativeButton(props: NativeButtonProps & { classes: string }) {
     </button>
     {lock.node}
     {disabled && !buttonProps.hidden && !permissionLocked && !busyNow && disabledReason ? <span className={styles.disabledReason} role="status">{disabledReason}</span> : null}
+    {missingShown && !buttonProps.hidden ? <span id={missingLineId} className={styles.missingInput} role="alert" data-missing-input="">{`保存できません。${missingReason}`}</span> : null}
     {automaticError ? <span className="text-caption" role="alert" data-button-error>{automaticError}</span> : null}
   </>)
 }

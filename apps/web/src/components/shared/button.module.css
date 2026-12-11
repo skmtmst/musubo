@@ -430,6 +430,25 @@ html:root .button:is(.standard, .field, .compact)[data-text-content]:is(:not([da
   text-align: center;
 }
 
+/*
+ * 入力不足の押せる保存（missingInput）を押した後の「保存できません。〜」。操作の並びの後ろ（次の行）に
+ * 中央・赤・12px で出す。文の長さで操作の列を広げない（中身の幅を数えない）。
+ */
+.missingInput {
+  display: block;
+  order: 1;
+  flex: 0 0 100%;
+  min-width: 0;
+  max-width: 100%;
+  contain: inline-size;
+  color: var(--color-danger);
+  font-size: var(--text-caption);
+  font-weight: 500;
+  line-height: 18px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
 /* 縦の段でも通常の操作は内容幅。全幅の指定は呼ぶ側の契約を保つ。 */
 :root .button:not([data-full-width]) { align-self: center; }
 html:root .button[data-permission-locked], html:root .button[data-permission-locked]:is(:hover, :active) {

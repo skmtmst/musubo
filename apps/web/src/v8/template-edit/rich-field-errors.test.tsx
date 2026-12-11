@@ -40,15 +40,38 @@ it('名前・画像が空、面 B の URL が空なら送らず、それぞれ�
   expect(create).not.toHaveBeenCalled()
 })
 
-it('空の画像と名前では主保存を止め、名前を入れると画像の理由を出す', () => {
+/* 承認前の案 A（代表3画面だけ）：必須が空でも主保存は押せ、押すと送らずに「保存できません」と足りない欄の赤を出す。 */
+const missingLine = () => document.querySelector('[role="alert"][data-missing-input]')
+it('空の画像と名前でも主保存は押せ、押すと送らずに「保存できません」と名前・画像の欄を赤くして名前へ移る', async () => {
   render(<TemplateRichEditor />)
   const save = screen.getByRole('button', { name: '保存して公開' }) as HTMLButtonElement
+  expect(save.disabled).toBe(false)
+  expect(missingLine()).toBeNull()
+  fireEvent.click(save)
+  expect(create).not.toHaveBeenCalled()
+  expect(missingLine()?.textContent).toBe('保存できません。テンプレート名・画像を入れてください。')
+  const name = document.getElementById('te-rich-name') as HTMLInputElement
+  await waitFor(() => expect(name.getAttribute('aria-invalid')).toBe('true'))
+  expect(document.getElementById('te-rich-name-error')?.textContent).toBe('リッチメッセージ名を入力してください')
+  expect(screen.getByRole('group', { name: '画像を追加' }).getAttribute('aria-invalid')).toBe('true')
+  await waitFor(() => expect(document.activeElement).toBe(name))
+  /* 名前を入れると1行は画像だけになり、画像も入れると消える。 */
+  fireEvent.change(name, { target: { value: '告知' } })
+  expect(missingLine()?.textContent).toBe('保存できません。画像を入れてください。')
+  fireEvent.change(screen.getByLabelText('画像のURL'), { target: { value: 'https://img.example/a.png' } })
+  expect(missingLine()).toBeNull()
+  expect(create).not.toHaveBeenCalled()
+})
+
+it('統括の入口（代表3画面の外）は今までどおり、必須が空の主保存を押せない形と理由にする', () => {
+  const onSave = vi.fn()
+  render(<TemplateRichEditor host={{ description: '統括の見本', folders: [], folder: '', onFolderChange: vi.fn(), busy: false, onSave, onCancel: vi.fn() }} />)
+  const save = screen.getByRole('button', { name: '保存する' }) as HTMLButtonElement
   expect(save.disabled).toBe(true)
-  fireEvent.change(screen.getByLabelText('テンプレート名'), { target: { value: '告知' } })
-  expect(save.disabled).toBe(true)
-  expect(save.getAttribute('aria-description')).toBe('画像を選んでください。')
-  expect(screen.queryByText('画像を選んでください。')).toBeNull()
-  fireEvent.click(save);expect(create).not.toHaveBeenCalled()
+  expect(save.getAttribute('aria-description')).toBe('テンプレート名を入力してください。')
+  fireEvent.click(save)
+  expect(onSave).not.toHaveBeenCalled()
+  expect(screen.queryByText(/保存できません/)).toBeNull()
 })
 
 it('フォルダの取得失敗を知らせ、読み直せる', async () => {
