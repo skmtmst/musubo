@@ -488,13 +488,23 @@ export default function NenCampaignsPage() {
       setDeliveryList(result.data); setDeliveryDetail(null); setHistoryQuery(effectiveQuery)
     } catch { setNotice({ tone: 'error', text: '送った履歴を更新できませんでした。' }) }
   }
-  const retryDelivery = async (id: string, expectedVersion: number, reason: string) => {
-    if (!selectedAccountId || !reason.trim()) { setNotice({ tone: 'error', text: '再送する理由を入力してください。' }); return }
+  const retryingDeliveryLock = useRef(false)
+  const retryDelivery = async (id: string, expectedVersion: number, reason: string): Promise<boolean> => {
+    if (retryingDeliveryLock.current) return false
+    if (!selectedAccountId || !reason.trim()) { setNotice({ tone: 'error', text: '再送する理由を入力してください。' }); return false }
+    retryingDeliveryLock.current = true
+    setNotice(null)
     try {
       const result = await api.nenCampaigns.retryDelivery(id, { lineAccountId: selectedAccountId, expectedVersion, reason: reason.trim() })
       if (!result.success) throw new Error()
       setNotice({ tone: 'success', text: '配信を再送待ちへ戻しました。' }); setDeliveryDetail(null); await loadTab('history')
-    } catch { setNotice({ tone: 'error', text: '配信を再送待ちへ戻せませんでした。状態を更新して確認してください。' }) }
+      return true
+    } catch {
+      setNotice({ tone: 'error', text: '配信を再送待ちへ戻せませんでした。状態を更新して確認してください。' })
+      return false
+    } finally {
+      retryingDeliveryLock.current = false
+    }
   }
   const changeTab = (next: NenTab) => {
     setTab(next)
@@ -582,7 +592,7 @@ export default function NenCampaignsPage() {
         onUpdateColumn={updateColumn} updatingColumnId={updatingColumnId}
         onDeleteColumn={deleteColumn} deletingColumnId={deletingColumnId}
         onTestColumn={(column) => void testColumn(column)}
-        onShowDelivery={(id) => void showDelivery(id)} onRetryDelivery={(id, version, reason) => void retryDelivery(id, version, reason)}
+        onShowDelivery={(id) => void showDelivery(id)} onRetryDelivery={(id, version, reason) => retryDelivery(id, version, reason)}
         onChangeDeliveryView={(status, cursor, q) => void changeDeliveryView(status, cursor, q)}
       />
       {leaveDialogs}
