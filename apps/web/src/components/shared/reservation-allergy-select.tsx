@@ -62,7 +62,7 @@ export default function ReservationAllergySelect({ accountId, role, values, onCh
     const value = query.trim()
     if (!editable || !options || creating.current || !value) return
     if (value.length > 100 || values.length >= 32) { setRetryable(false); setError('候補は100文字以内、選択は32件以内にしてください。'); return }
-    const admin = canAdministerRole(role)
+    const admin = canAdministerRole(role) && Boolean(accountId)
     if (admin && (!accountId || !loaded)) return
     if (admin && options.length >= 32 && !options.includes(value)) { setRetryable(false); setError('共通の候補は32件までです。'); return }
     const ticket = epoch.current
@@ -89,8 +89,8 @@ export default function ReservationAllergySelect({ accountId, role, values, onCh
     <SaveErrorField names={['allergies']}><MultiSelect aria-label="アレルギー" options={choices.map(item => ({ value:key(item),label:restaurantReservationAllergyLabels([item])[0] }))}
       values={values.map(key)} onChange={keys => change(keys.flatMap(id => choices.filter(item => key(item) === id)))}
       disabled={!editable || !options || saving} loading={Boolean(accountId && !options && !error)} placeholder="アレルギーを選ぶ"
-      onCreate={unlinkedAdmin ? undefined : query => { void create(query) }} createLabel={query => canAdministerRole(role) ? `「${query}」を候補に追加` : `「その他：${query}」として追加`} /></SaveErrorField>
-    {unlinkedAdmin ? <p className="text-caption text-ink-faint">LINE未連携の店舗では共通候補を追加できません。標準候補から選んでください。</p> : null}
+      onCreate={query => { void create(query) }} createLabel={query => canAdministerRole(role) && accountId ? `「${query}」を候補に追加` : `「その他：${query}」として追加`} /></SaveErrorField>
+    {unlinkedAdmin ? <p className="text-caption text-ink-faint">LINE未連携の店舗では共通候補へ保存できないため、「その他」として記録します。</p> : null}
     {error ? <Notice tone="danger" density="compact" message={error} action={retryable ? <Button variant="text" size="inline" onClick={() => setRetry(n => n + 1)}>もう一度読み込む</Button> : undefined} /> : null}
   </Field>
 }

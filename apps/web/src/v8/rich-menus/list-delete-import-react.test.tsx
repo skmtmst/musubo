@@ -294,6 +294,34 @@ describe('削除の影響の読み込み', () => {
     expect(mocks.remove).not.toHaveBeenCalled()
   })
 
+  test.each(['success', 'failure'])('既定解除後の一覧再取得（%s）を待つ間も次の削除窓を閉じられる', async outcome => {
+    const refresh = deferred<Result>()
+    mocks.listPage.mockResolvedValueOnce(listResult([group('g-draft', '秋の下書き', { isDefaultForAll: true }), OTHER]))
+      .mockReturnValue(refresh.promise)
+    mocks.deleteImpact.mockImplementation(async (id: string) => ({ success: true, data: impact(id, id === 'g-draft' ? {
+      group: { id, accountId: 'account-a', name: '秋の下書き', status: 'draft', version: 7, publishingGeneration: 2 },
+      blockers: ['default_for_all'], canDelete: false, canClearDraftDefault: true,
+    } : {}) }))
+    const view = render(<RichMenusListV8 />)
+    await openRowMenu(view, '秋の下書き')
+    fireEvent.click(await view.findByRole('menuitem', { name: '既定の印を外す' }))
+    const clearDialog = await findDialog(/「秋の下書き」の既定の印を外しますか/)
+    fireEvent.click(await within(clearDialog).findByRole('button', { name: '既定の印を外す' }))
+    await waitFor(() => expect(queryDialog(/「秋の下書き」/)).toBeNull())
+    await waitFor(() => expect(mocks.listPage).toHaveBeenCalledTimes(2))
+    await openDelete(view, '冬の下書き')
+    const dialog = await deleteDialog(view, '冬の下書き')
+    await act(async () => {
+      if (outcome === 'success') refresh.resolve(listResult([DRAFT, OTHER]))
+      else refresh.reject(new Error('reload failed'))
+    })
+    await waitFor(() => expect((within(dialog).getByRole('button', { name: '削除する' }) as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'キャンセル' }))
+    await waitFor(() => expect(queryDialog(/「冬の下書き」/)).toBeNull())
+    expect(mocks.deleteImpact).toHaveBeenCalledTimes(2)
+    expect(mocks.remove).not.toHaveBeenCalled()
+  })
+
   test('行から入っても未登録を確認できなければ解除ボタンを出さない', async () => {
     mocks.listPage.mockResolvedValue(listResult([group('g-draft', '秋の下書き', { isDefaultForAll: true })]))
     mocks.deleteImpact.mockResolvedValue({ success: true, data: impact('g-draft', {

@@ -178,3 +178,17 @@ test('親が候補を更新してもEntityKindFieldは所属・手動可否・�
   await waitFor(() => expect(screen.getByRole('checkbox', { name: '来店', exact: true })).toBeTruthy())
   expectManualOnly()
 })
+
+test.each(['付ける', '外す'])('行操作で共通タグを%sことができ、他店舗・手動禁止は除く', async action => {
+  const common = { ...tags[0], id: 'common', name: '共通タグ', lineAccountId: null }
+  const forbidden = { ...common, id: 'common-auto', name: '共通自動専用', manualAssignmentAllowed: false }
+  mocks.list.mockResolvedValue({ success: true, data: [...tags, common, forbidden] })
+  render(<SingleFriendActions friendId="friend" friendName="確認用" accountId="shop" tags={[...tags, common, forbidden]} friendTags={action === '外す' ? [common] : []} initialAction="tag" onDone={() => {}} />)
+  const dialog = await open()
+  fireEvent.click(await dialog.findByRole('checkbox', { name: '共通タグ', exact: true }))
+  expect(dialog.queryByRole('checkbox', { name: '共通自動専用', exact: true })).toBeNull()
+  expectManualOnly()
+  fireEvent.click(dialog.getByRole('button', { name: '選択する（1件）' }))
+  fireEvent.click(screen.getByRole('button', { name: action, exact: true }))
+  await waitFor(() => expect(action === '付ける' ? mocks.addTag : mocks.removeTag).toHaveBeenCalledWith('friend', 'common'))
+})

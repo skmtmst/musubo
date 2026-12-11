@@ -29,7 +29,7 @@ export type TagPickerUsage = 'selection' | 'manual-assignment'
 export type TagPickerOption = { id: string; name: string; groupId?: string | null; isStarred?: boolean; lineAccountId?: string | null; manualAssignmentAllowed?: boolean; status?: 'active' | 'archived' }
 /** APIはランクもmanualAssignmentAllowed=falseで返す。検索・自動設定にはこの判定を使わない。 */
 function canAssignTag(tag: TagPickerOption, accountId: string | null) {
-  return Boolean(accountId) && tag.lineAccountId === accountId && (tag.status ?? 'active') === 'active' && tag.manualAssignmentAllowed !== false
+  return Boolean(accountId) && (tag.lineAccountId === accountId || tag.lineAccountId === null) && (tag.status ?? 'active') === 'active' && tag.manualAssignmentAllowed !== false
 }
 /** 案A：欄全体が押せる。窓を開いても、選ぶまで保存値は変えない。 */
 export default function TagPickerField({ label = 'タグを付ける', usage = 'selection', value, onChange, options, accountId, readOnly = false, disabled = false, disabledReason, invalid = false, multiple = true, id: fieldId, buttonRef, describedBy, lockedReason, canChangeNow: suppliedCanChange, createDisabled, createLockedReason, canCreateNow }: {
