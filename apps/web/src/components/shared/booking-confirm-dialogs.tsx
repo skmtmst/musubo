@@ -11,6 +11,7 @@ import StatusBadge, { type StatusBadgeTone } from './status-badge'
 import TestModeNote from './test-mode-note'
 import styles from './booking-confirm-dialogs.module.css'
 import Notice from '@/components/shared/notice'
+import { DetailContent, DetailFields } from './detail-content'
 import { formatNumber } from '@/lib/format'
 
 /*
@@ -35,6 +36,11 @@ function Facts({ facts, testMode, testText }: { facts: Fact[]; testMode?: boolea
 
 function Message({ text }: { text: string }) {
   return <p className={styles.message}>{text}</p>
+}
+
+/** 返金の読み合わせも、操作先と同じラベル・値の縦並びで示す。 */
+function RefundFacts({ facts }: { facts: Fact[] }) {
+  return <DetailContent><DetailFields>{facts.map(({ label, value }) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</DetailFields></DetailContent>
 }
 
 export type CancelReservationInput = { refund: 'none' | 'full' | 'partial'; reason: string; notify: boolean }
@@ -124,15 +130,16 @@ export function RefundDialog({ open, subtitle, facts, paidAmount, testMode, busy
   const notifyValue = !deleted && notify
   const steps = <Steps label="返金の手順" currentKey={String(step)} steps={[{ key: '1', label: '金額と理由', state: step > 1 ? 'done' : 'todo' }, { key: '2', label: '確かめ', state: 'todo' }]} />
   return (
-    <Dialog contentLayout="form" open={open} title={step === 1 ? '返金する' : `${yen(amount)} を返金しますか？`} description={subtitle} designWidth={480} busy={busy} error={error} steps={steps} stepKey={step}
+    <Dialog contentLayout="form" open={open} title={step === 1 ? '返金する' : `${yen(amount)} を返金しますか？`} description={subtitle} designWidth={560} footerAlign="center" headerIcon={false} busy={busy} error={error} steps={steps} stepKey={step}
       footerLead={<span className={styles.lead}>手順 {step} / 2</span>}
       confirmLabel={step === 1 ? '次へ' : `${yen(amount)}を返金する`} confirmIcon={step === 1 ? <ArrowRight size={16} aria-hidden="true" /> : undefined}
       tone={step === 2 ? 'destructive' : 'default'} confirmation={step === 2} cancelLabel={step === 1 ? 'キャンセル' : '戻る'}
       confirmDisabled={!amountOk || !reasonValue.trim()} confirmDisabledReason={!amountOk ? `返金する額を ${yen(paidAmount)} までで入れてください` : '返金の理由を入れてください'}
       onCancel={() => (step === 2 ? setStep(1) : onClose())} onConfirm={() => (step === 1 ? setStep(2) : onConfirm({ amount, reason: reasonValue, notify: notifyValue }))}>
-      <div className={styles.body}>
+      <DetailContent>
         {targetSummary}
-        {step === 1 ? <Facts facts={deleted ? [...facts, { label: '返金の理由', value: deletedCustomerReason }] : facts} testMode={testMode} testText="本当の返金は起きません" /> : null}
+        {step === 1 ? <RefundFacts facts={deleted ? [...facts, { label: '返金の理由', value: deletedCustomerReason }] : facts} /> : null}
+        {step === 1 && testMode ? <TestModeNote>本当の返金は起きません</TestModeNote> : null}
         {step === 1 ? (
           <>
             <Field label="返金する額" optional={false}>
@@ -149,22 +156,23 @@ export function RefundDialog({ open, subtitle, facts, paidAmount, testMode, busy
             </>}
           </>
         ) : (
-          <div className={styles.confirm}>
+          <DetailContent>
             {/* 絵 v6mT4f：返金する額・返金先・返金のあと・理由・記録と試験モードの印、送る LINE の文、取り消せない案内。 */}
-            <Facts testMode={testMode} testText="本当の返金は起きません" facts={[
+            <RefundFacts facts={[
               { label: '返金する額', value: `${yen(amount)}（${amount < paidAmount ? '一部' : '全額'}）` },
               ...(destination ? [{ label: '返金先', value: destination }] : []),
               { label: '返金のあと', value: amount < paidAmount ? `支払い済み ${yen(paidAmount - amount)} が残ります` : '返金済みになります' },
               { label: '理由', value: reasonValue },
               ...(actorLabel ? [{ label: '記録', value: `${actorLabel} として残ります` }] : []),
             ]} />
+            {testMode ? <TestModeNote>本当の返金は起きません</TestModeNote> : null}
             {notifyValue && messageFor ? <Field label="お客さまに送る LINE" optional={false}><Message text={messageFor({ amount, reason: reasonValue, notify: notifyValue })} /></Field> : <p className={styles.note}>{deleted ? 'お客さまの情報を削除したため、LINE では知らせません。' : notifyValue ? 'LINE でお客さまに知らせます。' : 'LINE では知らせません。'}</p>}
               <Notice tone="info">
                 返金は取り消せません。カードへの反映は 5〜10 日かかります。
               </Notice>
-          </div>
+          </DetailContent>
         )}
-      </div>
+      </DetailContent>
     </Dialog>
   )
 }
