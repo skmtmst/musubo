@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 import React from 'react'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const fixture = vi.hoisted(() => ({
@@ -174,6 +174,21 @@ describe('飲食店の共通「予約を入れる」ダイアログ', () => {
         }),
       )
     })
+  })
+
+  /* 押せる保存（2026-12-11 オーナー決定の案 A）：名前が空でも押せ、押すと入れずに名前の欄を赤くして移る。 */
+  it('予約を入れる：名前が空でも押せ、押すと入れずに「保存できません」と名前の赤枠を出して名前へ移る', async () => {
+    render(<ReservationCreateDialog open accountId="account-1" storeId="store-1" staffRole="owner" tables={tables} preset={{ date: '2026-10-10', time: '18:00' }} onClose={vi.fn()} onSaved={vi.fn()} />)
+    const dialog = await screen.findByRole('dialog', { name: '予約を入れる' })
+    const submit = within(dialog).getByRole('button', { name: '予約を入れる' }) as HTMLButtonElement
+    await waitFor(() => expect(submit.disabled).toBe(false))
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 40)) })
+    fireEvent.click(submit)
+    expect(fixture.createReservation).not.toHaveBeenCalled()
+    expect(dialog.querySelector('[role="alert"][data-missing-input]')?.textContent).toBe('保存できません。お名前を入れてください。')
+    const name = within(dialog).getByLabelText('お名前')
+    await waitFor(() => expect(name.getAttribute('aria-invalid')).toBe('true'))
+    await waitFor(() => expect(document.activeElement).toBe(name))
   })
 
   it('閲覧のみの権限やロック理由がある時は主ボタンをロックし、APIを呼ばない', async () => {
@@ -578,7 +593,8 @@ describe('飲食店の共通「予約を入れる」ダイアログ', () => {
     expect(fixture.createReservation).not.toHaveBeenCalled()
   })
 
-  it('卓が重なった時は理由の文を卓の欄の下1か所だけに出し、入力不足時のボタン下の理由表示は維持する', async () => {
+  /* 押せる保存（2026-12-11 オーナー決定の案 A）：名前が空の間は押せ、押すと入れずに「保存できません」を1行出す。卓の重なりの文は卓の欄の下1か所だけ。 */
+  it('卓が重なった時は理由の文を卓の欄の下1か所だけに出し、入力不足は押した後の「保存できません」1行で伝える', async () => {
     fixture.reservationsDay.mockResolvedValue({
       data: {
         date: '2026-10-10',
@@ -608,10 +624,14 @@ describe('飲食店の共通「予約を入れる」ダイアログ', () => {
     const footer = dialog.querySelector('[data-window-actions]') as HTMLElement
     const tableError = dialog.querySelector('#rc-table-error') as HTMLElement
 
-    // お名前が未入力の間はボタンが押せない状態で、ボタン下には入力不足の理由1行だけが出る（卓重複の文は卓欄の下1か所のみ）
-    expect(submit.disabled).toBe(true)
+    // お名前が未入力の間は押せ、押すと入れずにボタン下へ「保存できません。お名前を入れてください。」1行だけが出る（卓重複の文は卓欄の下1か所のみ）
+    expect(submit.disabled).toBe(false)
     expect(tableError.textContent).toBe('T1 はこの時間に別の予約があります')
-    expect(within(footer).getByRole('status').textContent).toBe('お名前を入れてください。')
+    expect(within(footer).queryByRole('status')).toBeNull()
+    fireEvent.click(submit)
+    expect(fixture.createReservation).not.toHaveBeenCalled()
+    expect(within(footer).getByRole('alert').textContent).toBe('保存できません。お名前を入れてください。')
+    expect(within(dialog).getByLabelText('お名前').getAttribute('aria-invalid')).toBe('true')
     expect(within(dialog).getAllByText(/この時間に別の予約があります/)).toHaveLength(1)
 
     // お名前を入力して必須項目が揃った後も、卓重複の理由は卓欄の下1か所だけに出てボタンの下には重複しない

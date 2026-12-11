@@ -1,5 +1,6 @@
 'use client'
 import { tableCapacityReason, type RestaurantTableDefinition } from '../booking-kit/table-definition'
+import { missingInputsReason } from '@/lib/required-input-reason'
 import { DialogNote } from '../booking-kit/parts'
 import { normalizePhone, phoneProblem } from '@line-crm/shared';
 
@@ -238,28 +239,40 @@ export default function PhoneReservation({ accountStyle, staffRole, canUseAltern
   const lastAllergy = history?.visits.find((v) => v.allergy_note)?.allergy_note ?? null
   const [yy, mm, dd] = date.split('-').map(Number)
   const dayDate = yy && mm && dd ? new Date(`${date}T00:00:00+09:00`) : new Date()
-  const inputReason = phoneReservationInputReason([
+  const requiredInputs = [
     { label: 'お客さま', value: kind !== 'customer' || whoTab !== 'line' || Boolean(person) },
     { label: 'お名前', value: kind !== 'customer' || whoTab !== 'phone' || manualName },
     { label: '日付', value: date },
     { label: '人数', value: count },
     { label: '時刻', value: time },
     { label: '仮押さえの期限', value: kind !== 'hold' || holdMinutes },
-  ])
+  ]
+  const inputReason = phoneReservationInputReason(requiredInputs)
+
+  /* 欄を全部検査し、落ちた欄があれば赤くして最初の欄へ移る。 */
+  const rejectInvalidInputs = () => {
+    if (fields.submit().length === 0) return false
+    requestAnimationFrame(() => {
+      const target = formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')
+      target?.focus()
+      target?.scrollIntoView({ block: 'center' })
+    })
+    return true
+  }
+  /*
+   * 押せる保存（2026-12-11 オーナー決定の案 A）：必須が空でも［台帳に入れる］［枠を押さえる］を押せ、押すと入れずに
+   * 足りない欄を赤くして移り、「保存できません。〜を入れてください。」を出す。スタイル違い・権限・店舗・営業時間・休みは今までどおり押せない形。
+   */
+  const missingInput = { reason: inputReason ? missingInputsReason(requiredInputs) : null, onPress: () => { setError(null); rejectInvalidInputs() } }
+  /* 営業時間を読めなかった・休みの曜日・選んだ日の予約と営業時間の読み込み中は、今までどおり押せない形（日付が空なら日付の不足として扱う）。 */
+  const hoursFailed = hoursFailure === scopeKey || (hoursData?.key === scopeKey && hoursData.hours === null)
 
   const save = (event?: FormEvent<HTMLFormElement>) => {
     event?.preventDefault()
     setError(null)
     if (accountStyle !== 'restaurant' || !canWrite) return
     if (!storeId) { setError('店舗を選んでください。'); return }
-    if (fields.submit().length > 0) {
-      requestAnimationFrame(() => {
-        const target = formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')
-        target?.focus()
-        target?.scrollIntoView({ block: 'center' })
-      })
-      return
-    }
+    if (rejectInvalidInputs()) return
     if (!dayReady || !hours) { setError('営業時間と予約を確認できていません。'); return }
     const startsAt = new Date(`${date}T${time.padStart(5, '0')}:00+09:00`).toISOString()
     const endsAtIso = new Date(new Date(startsAt).getTime() + STAY_MINUTES * 60_000).toISOString()
@@ -331,7 +344,7 @@ export default function PhoneReservation({ accountStyle, staffRole, canUseAltern
         footerActions={(
           <>
             <Button onClick={onBack} disabled={busy}>キャンセル</Button>
-            <Button variant="primary" disabled={busy || accountStyle !== 'restaurant' || !canWrite || !storeId || !dayReady || !hours || Boolean(inputReason)} disabledReason={accountStyle !== 'restaurant' ? 'この画面から新しい予約は入れられません。' : !canWrite ? '予約を入れる権限を確認してください。' : hoursFailure === scopeKey || (hoursData?.key === scopeKey && hoursData.hours === null) ? '営業時間を確認してください。' : closedDay ? 'この曜日は休みです。' : inputReason || (!dayReady || !hours ? '営業時間と予約を確認してください。' : undefined)} onClick={() => formRef.current?.requestSubmit()}>
+            <Button variant="primary" disabled={busy || accountStyle !== 'restaurant' || !canWrite || !storeId || hoursFailed || closedDay || (Boolean(date) && (!dayReady || !hours))} disabledReason={accountStyle !== 'restaurant' ? 'この画面から新しい予約は入れられません。' : !canWrite ? '予約を入れる権限を確認してください。' : hoursFailed ? '営業時間を確認してください。' : closedDay ? 'この曜日は休みです。' : (!dayReady || !hours ? '営業時間と予約を確認してください。' : undefined)} missingInput={missingInput} onClick={() => formRef.current?.requestSubmit()}>
               {kind === 'hold' ? <Lock size={16} aria-hidden="true" /> : <Check size={16} aria-hidden="true" />}{kind === 'hold' ? '枠を押さえる' : '台帳に入れる'}
             </Button>
           </>

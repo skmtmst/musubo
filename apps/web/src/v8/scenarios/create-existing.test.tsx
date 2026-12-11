@@ -224,17 +224,21 @@ describe('下書きで続ける', () => {
     expect(document.body.textContent).not.toContain('D1_ERROR')
   })
 
-  test('名前を空にしたら入力不足のdisabledと理由で止まり、書かずにその場に残る', async () => {
+  /* 押せる保存（2026-12-11 オーナー決定の案 A）：配信方式の編集も、名前を空にすると押せるが書かずに名前の欄へ移る。 */
+  test('配信方式を編集：名前を空にしても押せ、押すと書かずに「保存できません」と名前の赤枠を出して移る', async () => {
     render(<ScenarioCreateV8 />)
     await screen.findByText(/の下書きを作りました/)
     fireEvent.change(nameField(), { target: { value: '' } })
-    fireEvent.click(draftButton())
     const save = saveButton() as HTMLButtonElement
-    expect(save.disabled).toBe(true)
+    expect(save.disabled).toBe(false)
     expect(save.hasAttribute('data-permission-locked')).toBe(false)
-    expect(save.getAttribute('aria-description')).toBe('シナリオ名を入力してください')
-    expect(save.title).toBe('シナリオ名を入力してください')
-    expect(document.querySelector('[data-template-region="footer"] [role="status"]')).toBeNull()
+    expect(save.getAttribute('aria-description')).toBeNull()
+    fireEvent.click(save)
+    fireEvent.click(draftButton())
+    expect(document.querySelector('[role="alert"][data-missing-input]')?.textContent).toBe('保存できません。シナリオ名を入れてください。')
+    expect(document.querySelectorAll('[data-missing-input]')).toHaveLength(1)
+    expect(nameField().getAttribute('aria-invalid')).toBe('true')
+    await waitFor(() => expect(document.activeElement).toBe(nameField()))
     expect(push).not.toHaveBeenCalled()
     expect(update).not.toHaveBeenCalled()
   })

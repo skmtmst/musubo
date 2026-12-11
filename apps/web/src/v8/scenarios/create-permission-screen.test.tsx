@@ -146,7 +146,7 @@ it('入力不足は権限ロックと分け、押すと作らずに止め、名�
   expect(within(footer as HTMLElement).queryByRole('status')).toBeNull()
   fireEvent.click(save())
   expect(calls.create).not.toHaveBeenCalled()
-  expect(footer.querySelector('[role="alert"][data-missing-input]')?.textContent).toBe('保存できません。シナリオ名を入力してください。')
+  expect(footer.querySelector('[role="alert"][data-missing-input]')?.textContent).toBe('保存できません。シナリオ名を入れてください。')
   expect(name().getAttribute('aria-invalid')).toBe('true')
   expect(screen.queryByRole('tooltip')).toBeNull()
   fireEvent.change(name(), { target: { value: '新しい案内' } })

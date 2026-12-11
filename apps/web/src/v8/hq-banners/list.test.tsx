@@ -128,7 +128,8 @@ describe('V8 バナー生成・一覧（src/v8/hq-banners）の動き', () => {
     expect(host.querySelector('[aria-label="秋のキャンペーン を開く"]')).toBeTruthy()
   })
 
-  it('作る窓は名前が空のあいだ押せず、作ると新しいプロジェクトを開く', async () => {
+  /* 押せる保存（2026-12-11 オーナー決定の案 A）：名前が空でも押せるが作らない。入れて押すと作って開く。 */
+  it('作る窓は名前が空のあいだ押しても作らず、作ると新しいプロジェクトを開く', async () => {
     stats.mockResolvedValueOnce({ success: true, data: { projects: { active: 2, archived: 1 }, deliveredImages: 9, deliveredAccounts: 3 } })
     stats.mockResolvedValue({ success: true, data: { projects: { active: 3, archived: 1 }, deliveredImages: 9, deliveredAccounts: 3 } })
     act(() => { root.render(<HqBannersListV8 />) })
@@ -140,7 +141,12 @@ describe('V8 バナー生成・一覧（src/v8/hq-banners）の動き', () => {
     await flush()
     const submit = buttonNamed('作って開く') as HTMLButtonElement
     expect(submit, '作って開くがありません').toBeTruthy()
-    expect(submit.disabled).toBe(true)
+    expect(submit.disabled).toBe(false)
+    const created = createProject.mock.calls.length
+    act(() => { submit.click() })
+    await flush()
+    expect(createProject.mock.calls.length).toBe(created)
+    expect(document.querySelector('[role="alert"][data-missing-input]')?.textContent).toBe('保存できません。プロジェクト名を入れてください。')
     const name = document.querySelector('input[placeholder="例：春の感謝祭 2周年"]') as HTMLInputElement
     fireEvent.change(name, { target: { value: '新しい案件' } })
     await flush()

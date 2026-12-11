@@ -90,7 +90,7 @@ describe('名前空欄の下書き保存', () => {
     expect(host.querySelector('[data-shared-part="sticky-bar"] [role="status"]')).toBeNull()
     await act(async () => { draft.click() })
     expect(api.scenarios.create).not.toHaveBeenCalled()
-    expect(host.querySelector('[role="alert"][data-missing-input]')?.textContent).toBe('保存できません。シナリオ名を入力してください。')
+    expect(host.querySelector('[role="alert"][data-missing-input]')?.textContent).toBe('保存できません。シナリオ名を入れてください。')
     expect(nameInput().getAttribute('aria-invalid')).toBe('true')
     expect(host.querySelector('#scenario-name-error')?.textContent).toBe('シナリオ名を入力してください')
   })

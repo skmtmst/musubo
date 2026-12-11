@@ -1,5 +1,6 @@
 'use client'
 import { japaneseDetailOf, describeApiFailure } from '@/components/shared/api-error-message'
+import { missingInputsReason } from '@/lib/required-input-reason'
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import TextLink from '@/components/shared/text-link'
@@ -450,14 +451,10 @@ export default function ScenarioCreateV8() {
     && (name !== baselineValue.name || folderId !== baselineValue.folderId || selectedMode !== baselineValue.mode),
   )
   /*
-   * 承認前の案 A（代表3画面だけ）：作る（id なし）は名前が空でも保存の2つを押せ、押すと作らずに名前の欄を赤くして
-   * 「保存できません。〜」を出す。権限・読み込み中・保存中・作成済みは今までどおり先に止める。編集（id あり）は押せない形と理由のまま。
+   * 押せる保存（2026-12-11 オーナー決定の案 A）：作る・配信方式の編集は、名前が空でも保存の2つを押せ、押すと作らずに名前の欄を赤くして
+   * 移り、「保存できません。シナリオ名を入れてください。」を出す。権限・読み込み中・保存中・作成済みは今までどおり先に止める。
    */
-  const pressableSave = !id
-  const nameMissing = canEdit && !accountLoading && !name.trim()
-  const saveMissingInput = pressableSave
-    ? { reason: nameMissing ? 'シナリオ名を入力してください。' : null, onPress: () => { setError(''); rejectEmptyName() } }
-    : undefined
+  const saveMissingInput = { reason: canEdit && !accountLoading ? missingInputsReason([{ label: 'シナリオ名', value: name }]) : null, onPress: () => { setError(''); rejectEmptyName() } }
 
   return (
     <SaveErrorScope errors={saveErrors}><CreatePage
@@ -482,9 +479,8 @@ export default function ScenarioCreateV8() {
         <>
           <Button type="button" onClick={cancel}>キャンセル</Button>
           <Button
-            disabled={locked || !canEdit || accountLoading || (!pressableSave && !name.trim()) || Boolean(createdId)}
+            disabled={locked || !canEdit || accountLoading || Boolean(createdId)}
             lockedReason={access.reason}
-            disabledReason={!pressableSave && nameMissing ? 'シナリオ名を入力してください' : undefined}
             missingInput={saveMissingInput}
             onClick={() => continueAsDraft()}
             busy={Boolean(detailsSaving)}
@@ -494,9 +490,8 @@ export default function ScenarioCreateV8() {
           </Button>
           <Button
             variant="primary"
-            disabled={locked || !canEdit || accountLoading || (!pressableSave && !name.trim()) || Boolean(createdId)}
+            disabled={locked || !canEdit || accountLoading || Boolean(createdId)}
             lockedReason={access.reason}
-            disabledReason={!pressableSave && nameMissing ? 'シナリオ名を入力してください' : undefined}
             missingInput={saveMissingInput}
             onClick={() => choose(selectedMode)}
             busy={saving !== null}

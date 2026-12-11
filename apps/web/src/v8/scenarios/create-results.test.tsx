@@ -170,7 +170,7 @@ describe('作る①（dnzqC）', () => {
     expect(document.querySelector('[data-template-region="footer"] [role="status"]')).toBeNull()
     fireEvent.click(save)
     expect(create).not.toHaveBeenCalled()
-    expect(document.querySelector('[role="alert"][data-missing-input]')?.textContent).toBe('保存できません。シナリオ名を入力してください。')
+    expect(document.querySelector('[role="alert"][data-missing-input]')?.textContent).toBe('保存できません。シナリオ名を入れてください。')
     expect(name.getAttribute('aria-invalid')).toBe('true')
     expect(document.getElementById('scenario-name-error')?.textContent).toBe('シナリオ名を入力してください')
   })

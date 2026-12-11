@@ -105,6 +105,11 @@ export type DialogProps = {
   confirmDisabledReason?: string
   /** 権限不足はTabで止まれるボタンと吹き出しにする。 */
   confirmLockedReason?: string
+  /**
+   * 押せる保存（2026-12-11 オーナー決定の案 A）。渡した窓だけ、入力不足でも実行ボタンを押せる形にし、押すと実行せずに
+   * `onPress`（足りない欄を赤くして最初の欄へ移す）を呼んで「保存できません。〜」を出す（共通 Button の missingInput）。
+   */
+  confirmMissingInput?: { reason?: string | null; onPress: () => void }
   actionWidthReserve?: 'states' | 'idle'
   guideSlot?: string
   /** 広い画面用の案内を本文に置く場合、フッター側は狭い画面だけで使う。 */
@@ -199,6 +204,7 @@ export default function Dialog({
   confirmDisabled = false,
   confirmDisabledReason,
   confirmLockedReason,
+  confirmMissingInput,
   actionWidthReserve,
   guideSlot,
   guideSlotNarrow,
@@ -405,7 +411,7 @@ export default function Dialog({
               className={styles.designButton}
               widthReserve={actionWidthReserve}
               onClick={runConfirm}
-              disabled={busy || confirmDisabled} aria-description={confirmDisabled && !confirmLockedReason ? confirmDisabledReason : undefined} lockedReason={confirmLockedReason} busy={busy} busyLabel={busyLabel}>
+              disabled={busy || confirmDisabled} aria-description={confirmDisabled && !confirmLockedReason ? confirmDisabledReason : undefined} lockedReason={confirmLockedReason} missingInput={confirmMissingInput} busy={busy} busyLabel={busyLabel}>
               {!busy && !confirmRetry && confirmIcon && !isDeleteConfirmation(confirmLabel) ? <span className={styles.buttonIcon} aria-hidden="true">{confirmIcon}</span> : null}
               {confirmRetry ? 'もう一度' : tone === 'destructive' && isDeleteConfirmation(confirmLabel) ? '削除する' : confirmLabel}
             </Button>

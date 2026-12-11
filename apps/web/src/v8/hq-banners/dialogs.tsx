@@ -1,6 +1,8 @@
 'use client'
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import { requiredText } from '@/lib/form-requirement'
+import { missingInputsReason } from '@/lib/required-input-reason'
+import { focusFieldById } from '@/lib/use-form-errors'
 const projectNameRequirement = requiredText('プロジェクト名を入力してください')
 
 import { Archive, Plus, Upload } from 'lucide-react'
@@ -71,6 +73,11 @@ export function CreateProjectDialogV8({ open, project = null, busy, error, onSub
     setLocalError('')
   }, [open, project])
 
+  /*
+   * 押せる保存（2026-12-11 オーナー決定の案 A）：プロジェクト名が空でも［作って開く］［変更を保存］を押せ、
+   * 押すと作らずに名前の欄を赤くして移り、「保存できません。プロジェクト名を入れてください。」を出す。
+   */
+  const nameMissingInput = { reason: busy ? null : missingInputsReason([{ label: 'プロジェクト名', value: name }]), onPress: () => { setLocalError(projectNameRequirement.check(name) ?? 'プロジェクト名を入力してください'); focusFieldById(`${uid}-name`) } }
   const submit = () => {
     const trimmed = name.trim()
     if (projectNameRequirement.check(name)) return setLocalError(projectNameRequirement.check(name)!)
@@ -93,7 +100,7 @@ export function CreateProjectDialogV8({ open, project = null, busy, error, onSub
           <>
             <Button onClick={close} disabled={busy}>キャンセル</Button>
             {/* W7Z57: 名前が空のまま作らせない。 */}
-            <Button widthReserve="idle" variant="primary" onClick={submit} disabled={busy || Boolean(projectNameRequirement.check(name))} disabledReason={!busy ? projectNameRequirement.check(name) ?? undefined : undefined} busy={busy} busyLabel="保存しています…">
+            <Button widthReserve="idle" variant="primary" onClick={submit} disabled={busy} missingInput={nameMissingInput} busy={busy} busyLabel="保存しています…">
               {project ? '変更を保存' : <><Plus aria-hidden="true" className={styles.icon} />作って開く</>}
             </Button>
         </>
