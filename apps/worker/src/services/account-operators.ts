@@ -6,7 +6,7 @@ export type AccountOperator = {id:string;name:string;role:string;permission_keys
 export async function accountOperators(db:D1Database, accountIds:ReadonlyArray<string|null>):Promise<AccountOperator[]> {
   if (!accountIds.length) return [];
   const rows=await db.prepare(`SELECT sm.id,sm.name,sm.role,sm.permission_keys,sm.is_active,sm.invite_status
-    FROM staff_members sm WHERE sm.is_active=1 AND sm.invite_status='active'
+    FROM staff_members sm WHERE sm.is_active=1 AND sm.invite_status='active' AND sm.access_level='full'
     AND NOT EXISTS(SELECT 1 FROM json_each(?) target WHERE
       (target.value IS NULL AND (COALESCE(sm.tenant_id,?)<>? OR COALESCE(sm.account_scope,'all')<>'all'))
       OR (target.value IS NOT NULL AND NOT EXISTS(SELECT 1 FROM line_accounts la WHERE la.id=target.value

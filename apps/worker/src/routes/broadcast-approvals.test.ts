@@ -146,6 +146,14 @@ describe('二者承認の依頼・承認・差し戻し', () => {
     expect(approvalOf(testDb,'b1')).toBe('none');
   });
 
+  it('tenant boundary: read-only staff neither approve nor prevent single operator confirmation',async()=>{
+    testDb.raw.exec("UPDATE staff_members SET access_level='read_only' WHERE id='staff-approve'");
+    const candidates=await app(testDb.db,sender).request('/api/broadcasts/approvals/candidates?lineAccountId=account-1');
+    expect(await candidates.json()).toMatchObject({data:[]});
+    const config=await app(testDb.db,owner).request('/api/broadcasts/approval-config?lineAccountId=account-1');
+    expect(await config.json()).toMatchObject({data:{operatorCount:1,singleOperator:true}});
+  });
+
   const setLowThreshold = async () => {
     const response = await app(testDb.db, owner).request('/api/broadcasts/approval-threshold?lineAccountId=account-1', json('PUT', { lineAccountId: 'account-1', threshold: 3 }));
     expect(response.status).toBe(200);
