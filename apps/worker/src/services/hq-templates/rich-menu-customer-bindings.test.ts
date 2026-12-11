@@ -5,6 +5,7 @@ import { resolvePortableMenuActions } from './rich-menu-portable-actions.js';
 it.each([
   ['https://admin.musubo.jp/booking', false],
   ['https://stg-admin.musubo.jp/coupons', false],
+  ['https://codex-development.nen-line-stg-admin-git.pages.dev/booking', false],
   ['/visit-stamps', false],
   ['https://shop.example.test/reserve', true],
 ] as const)('店舗変数から解決したURLにも公開前検査を適用する: %s', async (uri, allowed) => {

@@ -10,6 +10,7 @@ const adminUris = [
   'http://admin.musubo.jp/coupons', 'https://STG-ADMIN.musubo.jp.:443/visit-stamps',
   'https://nen-line-stg-admin.pages.dev/', 'https://preview.nen-line-stg-admin.pages.dev/',
   'https://nen-line-admin-98712679.pages.dev/',
+  'https://nen-line-stg-admin-git.pages.dev/', 'https://codex-development.nen-line-stg-admin-git.pages.dev/',
   '/booking', '/coupons', '/visit-stamps', '//admin.musubo.jp/',
 ];
 function catalog(uri: string) {
