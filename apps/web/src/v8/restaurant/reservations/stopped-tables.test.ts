@@ -32,4 +32,18 @@ describe('停止中の卓の知らせ', () => {
     // 卓番と表示名が同じ卓は、同じ言葉を2回書かない。
     expect(stoppedTablesText([table('a', '2', '2'), table('b', '7', '2')])).toBe('卓「2」「7・2」は停止中のため出していません')
   })
+
+  it('表示名が空で卓番を表示名として使う稼働卓・停止卓と衝突するときも卓番を添えて見分ける', () => {
+    // 稼働中の卓（label=''・code='2' → 実効表示名「2」）と、停止中の卓（code='7'・label='2'）が衝突する場合
+    const withActiveFallback = [table('t2', '2', ''), table('t7', '7', '2')]
+    expect(stoppedTablesText([withActiveFallback[1]], withActiveFallback)).toBe('卓「7・2」は停止中のため出していません')
+
+    // 稼働中の卓（label=''・code='個室'）と停止中の卓（code='T5'・label='個室'、code='個室B'・label='個室'）が衝突する場合
+    const nonNumericStore = [table('pa', '個室', '  '), table('t5', 'T5', '個室'), table('pb', '個室B', '個室')]
+    expect(stoppedTablesText([nonNumericStore[1], nonNumericStore[2]], nonNumericStore)).toBe('卓「T5・個室」「個室B」は停止中のため出していません')
+
+    // 停止中の卓どうしで、片方が label='' の卓番フォールバック（code='2'）でも同じ表記にならない
+    expect(stoppedTablesText([table('t2', ' 2 ', '  '), table('t7', ' 7 ', ' 2 ')])).toBe('卓「2」「7・2」は停止中のため出していません')
+    expect(stoppedTablesText([table('t7', '7', '2'), table('t2', '2', '')])).toBe('卓「7・2」「2」は停止中のため出していません')
+  })
 })
