@@ -1,3 +1,4 @@
+import {createHmac} from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 
@@ -5,21 +6,24 @@ const dbMocks = {
   getPlatformSetting: async () => 'false', // Explicit Off fixture for route authorization.
   getStaffByApiKey: vi.fn().mockResolvedValue(null),
   applyMileageRulesForEvent: vi.fn(),
+  getFriendById: async()=>({id:'friend-1',line_account_id:null}),
 };
 vi.mock('@line-crm/db', () => dbMocks);
+vi.mock('../services/account-access.js',()=>({canAccessAllLineAccounts:async()=>true}));
 
 const { authMiddleware } = await import('../middleware/auth.js');
 const { instagramEngagement } = await import('./instagram-engagement.js');
 type Env = import('../index.js').Env;
-const env = { DB: {} as D1Database, API_KEY: 'owner-key' } as unknown as Env['Bindings'];
+const env = { DB: {} as D1Database, API_KEY: 'owner-key',IG_HARNESS_LINK_SECRET:'fixture' } as unknown as Env['Bindings'];
 
 function call(body: Record<string, unknown>, authorization = 'Bearer owner-key') {
   const app = new Hono<Env>();
   app.use('*', authMiddleware);
   app.route('/', instagramEngagement);
+  const raw=JSON.stringify(body),timestamp=String(Math.floor(Date.now()/1000));
   return app.request('/api/integrations/ig-harness/engagement', {
     method: 'POST',
-    headers: { Authorization: authorization, 'Content-Type': 'application/json' },
+    headers: { Authorization: authorization, 'Content-Type': 'application/json', 'X-IG-Harness-Timestamp':timestamp,'X-IG-Harness-Signature':'sha256='+createHmac('sha256','fixture').update(timestamp+'.'+raw).digest('hex') },
     body: JSON.stringify(body),
   }, env);
 }

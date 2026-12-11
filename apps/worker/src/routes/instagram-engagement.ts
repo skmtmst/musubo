@@ -1,6 +1,9 @@
+import { requireRole } from '../middleware/role-guard.js';
+import { canAccessAllLineAccounts } from '../services/account-access.js';
+import { verifyInstagramSignature } from '../services/instagram.js';
 import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
 import { Hono } from 'hono';
-import { applyMileageRulesForEvent } from '@line-crm/db';
+import { applyMileageRulesForEvent, getFriendById } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 
 const ALLOWED_EVENTS = new Set([
@@ -11,7 +14,17 @@ const ALLOWED_EVENTS = new Set([
 
 const instagramEngagement = new Hono<Env>();
 
-instagramEngagement.post('/api/integrations/ig-harness/engagement', inputJsonBoundary(), async (c) => {
+instagramEngagement.post('/api/integrations/ig-harness/engagement', requireRole('owner','admin'), inputJsonBoundary(), async (c) => {
+  // 外部のIG連携用。通常のログイン認証に加えて本文と時刻の署名を必須にする。
+  const secret=c.env.IG_HARNESS_LINK_SECRET;
+  if (!secret) return c.json({success:false,error:'unconfigured'},503);
+  const timestamp=c.req.header('X-IG-Harness-Timestamp');
+  const raw=await c.req.text();
+  if (!timestamp || !/^\d{10}$/.test(timestamp)
+    || Math.abs(Date.now()/1000-Number(timestamp))>300
+    || !await verifyInstagramSignature(timestamp+'.'+raw,c.req.header('X-IG-Harness-Signature'),secret)) {
+    return c.json({success:false,error:'invalid_signature'},401);
+  }
   let body: {
     friendId?: unknown;
     eventType?: unknown;
@@ -20,7 +33,7 @@ instagramEngagement.post('/api/integrations/ig-harness/engagement', inputJsonBou
     metadata?: unknown;
   };
   try {
-    body = await c.req.json();
+    body = JSON.parse(raw);
   } catch {
     return inputError(c, { success: false, error: 'invalid_json' }, 400, []);
   }
@@ -41,6 +54,11 @@ instagramEngagement.post('/api/integrations/ig-harness/engagement', inputJsonBou
   }
   if (JSON.stringify(metadata).length > 4096) {
     return c.json({ success: false, error: 'metadata_too_large' }, 413);
+  }
+
+  const friend=await getFriendById(c.env.DB,friendId);
+  if (!friend || !await canAccessAllLineAccounts(c.env.DB,c.get('staff'),[friend.line_account_id??null])) {
+    return c.json({success:false,error:'friend_not_found'},404);
   }
 
   try {
