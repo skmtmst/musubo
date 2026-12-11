@@ -58,11 +58,18 @@ export default function BookingDetailV8({
   onCancel: () => void
   detailHref: string
 }) {
-  const [historyTotal, setHistoryTotal] = useState<number | null>(null)
-  const [historyError, setHistoryError] = useState(false)
   const [historySeq, setHistorySeq] = useState(0)
+  /*
+   * 予約の詳細（来店回数・予約した時の料金の形）は、どの店舗のどの予約を何回目に読んだかの鍵と一緒に持つ。
+   * 同じ小窓のまま予約や店舗が切り替わっても、鍵が合わない結果は最初の描画から使わない。
+   */
+  const requestKey = accountId ? JSON.stringify([accountId, b.id, historySeq]) : null
+  const [loaded, setLoaded] = useState<{ key: string; historyTotal: number | null; priceMode: string | null; failed: boolean } | null>(null)
+  const current = loaded !== null && loaded.key === requestKey ? loaded : null
+  const historyTotal = current && !current.failed ? current.historyTotal : null
+  const historyError = current?.failed ?? false
   /** 予約した時の料金の形。undefined＝まだ読んでいない、null＝写しが無い予約。 */
-  const [priceMode, setPriceMode] = useState<string | null | undefined>(undefined)
+  const priceMode = current && !current.failed ? current.priceMode : undefined
   const words = bookingWords(usageStyle)
   /*
    * 0円で記録された予約は、料金の形（お問い合わせ・無料）を読むまで「¥0」と言い切らない。
@@ -77,23 +84,21 @@ export default function BookingDetailV8({
   const name = b.friend_name ?? words.person
 
   useEffect(() => {
-    if (!accountId) return
+    if (!accountId || requestKey === null) return
     let active = true
-    setHistoryError(false)
     void bookingApi
       .getBooking(accountId, b.id)
       .then((response: { booking: BookingAdminDetail }) => {
         if (!active) return
-        setHistoryTotal(response.booking.historyTotal)
-        setPriceMode(response.booking.menuSnapshot?.priceMode ?? null)
+        setLoaded({ key: requestKey, historyTotal: response.booking.historyTotal, priceMode: response.booking.menuSnapshot?.priceMode ?? null, failed: false })
       })
       .catch(() => {
-        if (active) setHistoryError(true)
+        if (active) setLoaded({ key: requestKey, historyTotal: null, priceMode: null, failed: true })
       })
     return () => {
       active = false
     }
-  }, [accountId, b.id, historySeq])
+  }, [accountId, b.id, requestKey])
 
   return (
     <Dialog
