@@ -6,6 +6,7 @@ import type { MusuboIndividualQuote } from '@line-crm/shared'
 import ListState from '@/components/shared/list-state'
 import { api } from '@/lib/api'
 import IndividualQuoteReview from '@/v8/onboarding/individual-quote-review'
+import QuoteLoadFailure, { QuoteLinkMissing } from '@/v8/onboarding/quote-load-failure'
 
 type View = { quote: MusuboIndividualQuote; now: string }
 
@@ -15,23 +16,27 @@ function IndividualQuoteReviewContent() {
   const router = useRouter()
   const [view, setView] = useState<View | null>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [failure, setFailure] = useState<unknown>(null)
+  const [reloadCount, setReloadCount] = useState(0)
 
   useEffect(() => {
     let disposed = false
     const load = async () => {
+      if (!id) return
       try {
-        if (!id) throw new Error('quote_id_missing')
         const response = await api.individualQuotes.customer.get(id)
         if (!response.success) throw new Error(response.error)
         if (!disposed) { setView({ quote: response.data.quote, now: new Date().toISOString() }); setState('ready') }
-      } catch { if (!disposed) setState('error') }
+      } catch (caught) { if (!disposed) { setFailure(caught); setState('error') } }
     }
     void load()
     return () => { disposed = true }
-  }, [id])
+  }, [id, reloadCount])
 
+  if (!id) return <QuoteLinkMissing />
   if (state === 'loading') return <ListState kind="loading" title="お見積もりを確認しています" />
-  if (state === 'error' || !view) return <ListState kind="error" title="お見積もりを表示できませんでした" />
+  if (state === 'error' || !view) return <QuoteLoadFailure error={failure} title="お見積もりを表示できませんでした"
+    onRetry={() => { setFailure(null); setState('loading'); setReloadCount(count => count + 1) }} />
 
   return <IndividualQuoteReview quote={view.quote} now={view.now}
     onAccept={async (id) => {
