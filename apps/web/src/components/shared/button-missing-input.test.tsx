@@ -16,6 +16,30 @@ it('missingInput を渡さない時は、押せない形と理由の1行が今�
   expect(screen.getByRole('status').textContent).toBe('テンプレート名を入力してください。')
 })
 
+/*
+ * 押し下げで欄の焦点を外すと、欄の赤字（焦点が外れた時に出す）が先に出て下の帯がずれ、離した所がボタンの外になって押しが消える。
+ * 入力不足の間だけ押し下げの既定の動き（焦点の移動）を止める。そろった後・押せない形・渡さない画面は今までどおり。
+ */
+it('入力不足の押せる保存は、押し下げで打っている欄の焦点を外さない（欄の赤字でボタンがずれて押しが消えるのを防ぐ）', () => {
+  const save = vi.fn(), check = vi.fn(), ownMouseDown = vi.fn()
+  const view = render(<><input aria-label="テンプレート名" /><Button variant="primary" onClick={save} onMouseDown={ownMouseDown} missingInput={{ reason: 'テンプレート名を入れてください。', onPress: check }}>保存して公開</Button></>)
+  const button = screen.getByRole('button', { name: '保存して公開' })
+  /* fireEvent は既定の動きを止められた時に false を返す。 */
+  expect(fireEvent.mouseDown(button)).toBe(false)
+  expect(ownMouseDown).toHaveBeenCalledOnce()
+  fireEvent.click(button)
+  expect(check).toHaveBeenCalledOnce()
+  expect(save).not.toHaveBeenCalled()
+  /* そろった後は普通のボタン（押し下げの既定の動きは止めない）。 */
+  view.rerender(<><input aria-label="テンプレート名" /><Button variant="primary" onClick={save} onMouseDown={ownMouseDown} missingInput={{ reason: null, onPress: check }}>保存して公開</Button></>)
+  expect(fireEvent.mouseDown(button)).toBe(true)
+  /* 押せない形（保存中など）と、missingInput を渡さないボタンも今までどおり。 */
+  view.rerender(<Button variant="primary" busy onClick={save} missingInput={{ reason: 'テンプレート名を入れてください。', onPress: check }}>保存して公開</Button>)
+  expect(fireEvent.mouseDown(screen.getByRole('button'))).toBe(true)
+  view.rerender(<Button variant="primary" onClick={save}>保存して公開</Button>)
+  expect(fireEvent.mouseDown(screen.getByRole('button'))).toBe(true)
+})
+
 it('入力が足りない間も押せる形で置き、押すと保存を呼ばずに欄の検査と「保存できません」の1行を出す', () => {
   const save = vi.fn(), check = vi.fn()
   const view = render(<Button variant="primary" onClick={save} missingInput={{ reason: 'テンプレート名・画像を入れてください。', onPress: check }}>保存して公開</Button>)

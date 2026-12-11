@@ -57,6 +57,7 @@ type NativeButtonProps = CommonProps &
      * 押されたら `onClick` を呼ばずに `onPress`（足りない欄を赤くして1つ目へ移す処理）を呼んで、
      * ボタンの下に「保存できません。」＋`reason` の1行を出す。入力がそろって `reason` が無くなると1行も消える。
      * 権限（lockedReason）・処理中（busy）・ほかの理由で押せない形（disabled）は、これより先に効く。
+     * `reason` がある間は押し下げで打っている欄の焦点を外さない（欄の赤字でボタンがずれて押しが消えるのを防ぐ）。
      * 渡さない画面は今までどおり（入力不足は disabled＋disabledReason）。
      */
     missingInput?: { reason?: string | null; onPress: () => void }
@@ -387,6 +388,14 @@ function NativeButton(props: NativeButtonProps & { classes: string }) {
       onPointerEnter={(event) => { onPointerEnterProp?.(event); lock.handlers?.onPointerEnter(event) }}
       onPointerLeave={(event) => { onPointerLeaveProp?.(event); lock.handlers?.onPointerLeave(event) }}
       onPointerDown={(event) => { if (permissionLocked) lock.handlers?.onPointerDown(event); else if (!ariaLocked) onPointerDownProp?.(event) }}
+      onMouseDown={(event) => {
+        buttonProps.onMouseDown?.(event)
+        /*
+         * 入力不足の押せる保存では、押し下げで打っている欄の焦点を外さない。外すと欄の赤字（焦点が外れた時に出す）が先に出て
+         * 下の帯がずれ、離した所がボタンの外になって押しが消える（作るページの 1152 で起きた）。押した後は onPress が最初の欄へ移す。
+         */
+        if (missingActive && missingInput) event.preventDefault()
+      }}
       onFocus={(event) => { onFocusProp?.(event); lock.handlers?.onFocus() }}
       onBlur={(event) => { onBlurProp?.(event); lock.handlers?.onBlur() }}
       onDoubleClick={(event) => {
