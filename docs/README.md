@@ -17,6 +17,7 @@
 - [LINE追加料金の確認で理由を区別する反映履歴](release-log/unreleased/470-kenta-hq-billing-worker-1211.md)
 - [ローンチ前の課金・振込・画像受付の修正履歴](release-log/unreleased/475-kenta-prelaunch-worker-1211.md)
 - [ローンチ前の修正履歴（deposit-noshow-fixes-1211）](release-log/unreleased/484-kenta-deposit-noshow-fixes-1211.md)
+- [申込・マイル承認・紹介上限・成果試算の修正履歴](release-log/unreleased/487-kenta-money-fixes-1211.md)
 - [面談メニューの会い方の保存修正履歴](release-log/unreleased/430-kenta-meeting-mode-save.md)
 - [一覧の道具の段と運営の前月比の表示修正](release-log/unreleased/401-kenta-list-inset-ops.md)
 - [カルーセル一覧と質問の動きの反映履歴](release-log/unreleased/407-kenta-carousel-qa-actions.md)
