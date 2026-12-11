@@ -48,7 +48,7 @@ test('行操作は友だちの店舗を指定し、再取得後も手動で付�
   fireEvent.click(screen.getByRole('button', { name: '付ける', exact: true }))
   await waitFor(() => expect(mocks.addTag).toHaveBeenCalledWith('friend', 'manual'))
 })
-test('手動付与の窓は開き直した再取得とその場の新規作成にも同じ候補の判定を使う', async () => {
+test('手動付与の窓を再表示したときの再取得とその場の新規作成にも同じ候補の判定を使う', async () => {
   const change = vi.fn()
   render(<TagPickerField label="タグ" usage="manual-assignment" options={tags} accountId="shop" value={[]} onChange={change} />)
   let dialog = await open()
