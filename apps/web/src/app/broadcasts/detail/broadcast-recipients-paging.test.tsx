@@ -64,6 +64,7 @@ describe('絞り込みの世代と再送の知らせ（ROOT30/31）', () => {
     render(<BroadcastRecipients broadcastId="b1" total={2} version={1} />)
     await waitFor(() => expect(screen.getByText('一人目')).toBeTruthy())
     await act(async () => { screen.getByRole('button', { name: /件を再送/ }).click() })
+    await act(async () => { screen.getByRole('button', { name: '再送する', exact: true }).click() })
     await waitFor(() => expect(screen.getByText('1人に送り直しを始めました。')).toBeTruthy())
   })
 
@@ -146,6 +147,7 @@ describe('続きの通信中に絞り込みを変える（ROOT29〜31 の追加�
     expect(moreButton().disabled).toBe(true)
 
     await act(async () => { screen.getByRole('button', { name: /件を再送/ }).click() })
+    await act(async () => { screen.getByRole('button', { name: '再送する', exact: true }).click() })
     await waitFor(() => expect(screen.getByText('読み直し後の人')).toBeTruthy())
     expect(screen.getByText('1人に送り直しを始めました。')).toBeTruthy()
     expect(moreButton().disabled).toBe(false)
@@ -155,4 +157,16 @@ describe('続きの通信中に絞り込みを変える（ROOT29〜31 の追加�
     await act(async () => { moreButton().click() })
     await waitFor(() => expect(screen.getByText('続きの人')).toBeTruthy())
   })
+})
+
+it('再送は確認窓で確定するまで送らず、取り消しでも送らない',async()=>{
+ fixture.recipients.mockResolvedValue(page(['一人目'],null))
+ fixture.retryFailed.mockResolvedValue({success:true,retryTargets:1})
+ render(<BroadcastRecipients broadcastId="b1" total={2} version={1}/>)
+ await screen.findByText('一人目')
+ await act(async()=>{screen.getByRole('button',{name:/件を再送/}).click()})
+ expect(fixture.retryFailed).not.toHaveBeenCalled()
+ expect(screen.getByRole('dialog',{name:'失敗した人へ再送しますか？'})).toBeTruthy()
+ await act(async()=>{screen.getByRole('button',{name:'キャンセル',exact:true}).click()})
+ expect(fixture.retryFailed).not.toHaveBeenCalled()
 })
