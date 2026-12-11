@@ -705,16 +705,18 @@ describe('カレンダーの見た目（設計合わせ）', () => {
     },
   );
 
-  it('空きありのますには点の印が出る（満席・お休み・空きなしは灰色の数字だけ）', async () => {
+  it('空きありは点、満席は既存の状態欄の文字、休み・空きなしは灰色の数字で示す', async () => {
     await openCalendar();
     const open = await screen.findByRole('button', { name: '10月16日 空きあり' });
     // 空きありのますには丸い点。
     expect(open.querySelector('.rounded-full')).toBeTruthy();
-    // 満席・お休み・空きなしのますには点も文字の印も付けない。
+    // 空きの点は付けず、満席だけ理由を文字で伝える。
     for (const name of ['10月18日 満席', '10月21日 お休み', '10月17日 空きなし']) {
       const cell = screen.getByRole('button', { name });
       expect(cell.querySelector('.rounded-full')).toBeNull();
-      expect(cell.textContent).not.toContain('満');
+      // 締切と区別できるよう、満席だけは既存の状態欄に文言を出す。
+      if (name.endsWith('満席')) expect(cell.textContent).toContain('満席');
+      else expect(cell.textContent).not.toContain('満');
       expect(cell.textContent).not.toContain('休');
       expect(cell.textContent).not.toContain('●');
     }

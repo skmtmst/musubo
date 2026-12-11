@@ -1,3 +1,4 @@
+import type { BookingDayUnavailableReason } from '@line-crm/shared';
 import type { FormLayout } from '@line-crm/shared';
 import type { LiffLookApiSettings } from './liff-look.js';
 
@@ -49,6 +50,8 @@ export interface AvailabilityResponse {
   by_staff: Array<{
     staff_id: string;
     display_name: string;
+    /** 予約できる枠の無い日の理由。古い応答では省略される。 */
+    unavailable_dates?: Record<string, BookingDayUnavailableReason>;
     slots: Array<{
       date: string;
       start: string;
