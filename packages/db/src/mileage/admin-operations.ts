@@ -284,6 +284,14 @@ export async function reorderMileageEarningRules(
   ).bind(index, input.updatedByStaffId ?? null, now, id, input.lineAccountId)));
 }
 
+function readEarningConditions(raw: unknown): Record<string, unknown> | null {
+  if (raw === null || raw === undefined || raw === '') return {};
+  try {
+    const value: unknown = JSON.parse(String(raw));
+    return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
+  } catch { return null; }
+}
+
 export async function getMileageEarningRulesV6(
   db: D1Database,
   input: { lineAccountId: string; limit: number; offset: number },
@@ -331,7 +339,7 @@ export async function getMileageEarningRulesV6(
       const grantedMiles = Number(row.granted_miles_30d ?? 0);
       return {
         id: String(row.id),
-        conditions: row.conditions ? JSON.parse(String(row.conditions)) as Record<string, unknown> : {},
+        conditions: readEarningConditions(row.conditions),
         published: {
           name: String(row.name), eventType: String(row.event_type), source: row.source ?? null,
           amount: Number(row.amount), initialStatus: row.initial_status,

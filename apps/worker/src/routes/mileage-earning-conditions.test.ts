@@ -12,3 +12,8 @@ it('獲得ルール一覧は複製に必要な条件を欠かさず返す',async
  expect(bind.mock.calls[0][0]).toContain('r.conditions')
  expect(bind.mock.calls[0][1]).toEqual(['shop','shop','shop','shop',20,0])
 })
+it('壊れた条件は未取得として返し、他のルールの一覧を壊さない',async()=>{
+ const db={prepare:()=>({bind:()=>({all:async()=>({results:[{id:'broken',conditions:'{broken',draft_json:'{}'},{id:'valid',conditions:'{}',draft_json:'{}'}]}),first:async()=>({total:2})})})} as unknown as D1Database
+ const data=await getMileageEarningRulesV6(db,{lineAccountId:'shop',limit:20,offset:0})
+ expect(data.items.map(r=>r.conditions)).toEqual([null,{}])
+})
