@@ -189,8 +189,10 @@ describe('保存した対象条件の数（sqFXf）', () => {
       expect(reason).not.toMatch(/口|接続|繋が/)
     }
     expect(reasons[0]).toContain('この条件で送る人数')
-    expect(reasons[1]).toContain('まだ記録していません')
-    expect(reasons[2]).toContain('まだ記録していません')
+    // 使った配信・使った日は、記録の有無を言い切らず、この窓で確認できないことだけを書く。
+    expect(reasons[1]).toContain('この窓では確認できません')
+    expect(reasons[2]).toContain('この窓では確認できません')
+    for (const reason of reasons) expect(reason).not.toContain('記録していません')
   })
 })
 
