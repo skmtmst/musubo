@@ -167,7 +167,7 @@ it('recovers a legacy partial run with a missing later action row', async () => 
   db.raw.prepare("INSERT INTO common_action_versions(id,common_action_id,version_number,status,action_config) VALUES('cav-2','ca-1',2,'published',?)").run(JSON.stringify(plan));
   db.raw.exec("UPDATE broadcasts SET after_action_version_id='cav-2' WHERE id='bc-1'");
   db.raw.exec("INSERT INTO broadcast_after_action_runs(id,broadcast_id,friend_id,common_action_version_id,action_id,status) VALUES('legacy','bc-1','friend-ok','cav-2','a1','done')");
-  const action=vi.fn(async()=>{});
+  const action=vi.fn(async (_context: {action:{id:string}})=>{});
   expect(await sweepBroadcastAfterActions(db.db,{executors:{add_tag:action}})).toMatchObject({done:1,failed:0});
   expect(action.mock.calls).toHaveLength(1);
 });
@@ -179,7 +179,53 @@ it('completed broadcasts do not consume the sweep limit', async () => {
     db.raw.prepare("INSERT INTO broadcast_send_claims(broadcast_id,friend_id,line_account_id,state) VALUES(?,'friend-ok','account-a','sent')").run(id);
     db.raw.prepare("INSERT INTO broadcast_after_action_runs(id,broadcast_id,friend_id,common_action_version_id,action_id,status) VALUES(?,?,'friend-ok','cav-1','a1','done')").run(id,id);
   }
-  const action=vi.fn(async()=>{});
+  const action=vi.fn(async (_context: {action:{id:string}})=>{});
   expect(await sweepBroadcastAfterActions(db.db,{limit:1,executors:{add_tag:action}})).toMatchObject({broadcasts:1,done:1,failed:0});
   expect(action).toHaveBeenCalledTimes(1);
+});
+
+it.each([true,false])('recovers legacy nested omissions using the original version (pin=%s)', async (pinned) => {
+  db.raw.exec("INSERT INTO common_actions(id,line_account_id,name,status) VALUES('nested','account-a','nested','published')");
+  db.raw.prepare("INSERT INTO common_action_versions(id,common_action_id,version_number,status,action_config,published_at) VALUES('old-nested','nested',1,'published',?,'2026-12-01T00:00:00Z')")
+    .run(JSON.stringify([{id:'old',type:'add_tag',params:{tagId:'tag-done'}}]));
+  db.raw.prepare("INSERT INTO common_action_versions(id,common_action_id,version_number,status,action_config,published_at) VALUES('new-nested','nested',2,'published',?,'2026-12-03T00:00:00Z')")
+    .run(JSON.stringify([{id:'new',type:'add_tag',params:{tagId:'tag-done'}}]));
+  db.raw.prepare("INSERT INTO common_action_versions(id,common_action_id,version_number,status,action_config) VALUES('parent','ca-1',2,'published',?)")
+    .run(JSON.stringify([{id:'a1',type:'add_tag',params:{tagId:'tag-done'}},{id:'ref',type:'common_action',params:{commonActionId:'nested',...(pinned ? {commonActionVersionId:'old-nested'} : {})}}]));
+  db.raw.exec("UPDATE broadcasts SET after_action_version_id='parent' WHERE id='bc-1'");
+  db.raw.exec("INSERT INTO broadcast_after_action_runs(id,broadcast_id,friend_id,common_action_version_id,action_id,status,created_at) VALUES('legacy','bc-1','friend-ok','parent','a1','done','2026-12-02T00:00:00Z')");
+  const action=vi.fn(async (_context: {action:{id:string}})=>{});
+  expect(await sweepBroadcastAfterActions(db.db,{executors:{add_tag:action}})).toMatchObject({done:1,failed:0});
+  expect(action.mock.calls[0][0].action.id).toBe('ref/old');
+  expect(await sweepBroadcastAfterActions(db.db,{executors:{add_tag:action}})).toMatchObject({done:0,failed:0});
+});
+
+it.each(['broken','["broken"]'])('a corrupt action definition does not prevent other broadcasts being recovered (%s)', async (config) => {
+  db.raw.prepare("INSERT INTO common_action_versions(id,common_action_id,version_number,status,action_config) VALUES('bad-version','ca-1',2,'published',?)").run(config);
+  db.raw.exec("INSERT INTO broadcasts(id,title,message_type,message_content,target_type,status,line_account_id,after_action_version_id) VALUES('a-bad','bad','text','body','all','sent','account-a','bad-version')");
+  db.raw.exec("INSERT INTO broadcast_send_claims(broadcast_id,friend_id,line_account_id,state) VALUES('a-bad','friend-ok','account-a','sent')");
+  const action=vi.fn(async (_context: {action:{id:string}})=>{});
+  expect(await sweepBroadcastAfterActions(db.db,{executors:{add_tag:action}})).toMatchObject({done:1,failed:0});
+  expect(action).toHaveBeenCalledTimes(1);
+});
+
+it('does not create pending actions for a recipient moved after selection', async () => {
+  db.raw.exec("INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret) VALUES('account-b','channel-b','B','','')");
+  const prepare=db.db.prepare.bind(db.db);
+  const raced={...db.db,prepare:(sql:string)=>{
+    const statement=prepare(sql);
+    if(!sql.includes('SELECT c.friend_id AS friend_id'))return statement;
+    return {...statement,bind:(...args:unknown[])=>{
+      const bound=statement.bind(...args);
+      return {...bound,all:async()=>{
+        const selected=await bound.all();
+        db.raw.exec("UPDATE friends SET line_account_id='account-b' WHERE id='friend-ok'");
+        return selected;
+      }};
+    }};
+  }} as D1Database;
+  const action=vi.fn(async (_context: {action:{id:string}})=>{});
+  expect(await processBroadcastAfterActions(raced,{broadcastId:'bc-1',executors:{add_tag:action}})).toMatchObject({done:0,failed:0,skipped:1});
+  expect(db.raw.prepare('SELECT COUNT(*) AS n FROM broadcast_after_action_runs').get()).toEqual({n:0});
+  expect(action).not.toHaveBeenCalled();
 });

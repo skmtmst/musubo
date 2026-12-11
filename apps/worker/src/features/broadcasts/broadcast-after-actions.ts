@@ -54,23 +54,28 @@ export async function sweepBroadcastAfterActions(
        JOIN broadcasts b ON b.id = c.broadcast_id
        JOIN friends f ON f.id=c.friend_id AND f.line_account_id=b.line_account_id
        JOIN common_action_versions cav ON cav.id=b.after_action_version_id
+       JOIN common_actions ca ON ca.id=cav.common_action_id AND ca.line_account_id=b.line_account_id
        LEFT JOIN workflow_steps w ON w.scope_id='line:'||b.line_account_id
          AND w.process_kind='broadcast_after_actions' AND w.subject_id=b.id AND w.step_key='plan'
       WHERE b.after_action_version_id IS NOT NULL AND c.state = 'sent'
+        AND CASE WHEN json_valid(COALESCE(w.input_json,cav.action_config)) THEN json_type(COALESCE(w.input_json,cav.action_config))='array' ELSE 0 END
         AND NOT EXISTS (SELECT 1 FROM broadcast_after_action_runs running
           WHERE running.broadcast_id=c.broadcast_id AND running.friend_id=c.friend_id AND running.status='running')
         AND (NOT EXISTS (SELECT 1 FROM broadcast_after_action_runs r
           WHERE r.broadcast_id=c.broadcast_id AND r.friend_id=c.friend_id) OR EXISTS (
-          SELECT 1 FROM json_each(COALESCE(w.input_json,cav.action_config)) planned
-          WHERE json_extract(planned.value,'$.type')!='common_action'
+          SELECT 1 FROM json_each(CASE WHEN json_valid(COALESCE(w.input_json,cav.action_config)) THEN CASE WHEN json_type(COALESCE(w.input_json,cav.action_config))='array' THEN COALESCE(w.input_json,cav.action_config) ELSE '[]' END ELSE '[]' END) planned
+          WHERE (w.input_json IS NULL AND json_extract(CASE WHEN planned.type='object' THEN planned.value ELSE '{}' END,'$.type')='common_action')
+            OR (json_extract(CASE WHEN planned.type='object' THEN planned.value ELSE '{}' END,'$.type')!='common_action'
             AND NOT EXISTS (SELECT 1 FROM broadcast_after_action_runs r
               WHERE r.broadcast_id=c.broadcast_id AND r.friend_id=c.friend_id
-                AND r.action_id=json_extract(planned.value,'$.id'))
+                AND r.action_id=json_extract(CASE WHEN planned.type='object' THEN planned.value ELSE '{}' END,'$.id')))
         )
         )
       UNION
       SELECT DISTINCT r.broadcast_id FROM broadcast_after_action_runs r
       JOIN broadcasts b ON b.id=r.broadcast_id
+      JOIN common_action_versions cav ON cav.id=b.after_action_version_id
+      JOIN common_actions ca ON ca.id=cav.common_action_id AND ca.line_account_id=b.line_account_id
       JOIN friends f ON f.id=r.friend_id AND f.line_account_id=b.line_account_id
       WHERE r.status IN ('pending','failed') AND r.attempt_count < r.max_attempts
         AND NOT EXISTS (SELECT 1 FROM broadcast_after_action_runs running
@@ -123,6 +128,7 @@ async function expandActions(
   depth: number,
   budget: { count: number },
   prefix: string,
+  asOf?: string | null,
 ): Promise<ActionDefinition[]> {
   if (depth > MAX_EXPAND_DEPTH) {
     throw new Error('common_action_too_deep');
@@ -135,17 +141,20 @@ async function expandActions(
     if (action.type === 'common_action') {
       const refId = action.params.commonActionId;
       if (typeof refId !== 'string' || !refId.trim()) throw new Error('common_action_id_missing');
+      const pinnedId = typeof action.params.commonActionVersionId === 'string' ? action.params.commonActionVersionId : null;
       const nested = await db.prepare(
         `SELECT cav.action_config
            FROM common_action_versions cav
            JOIN common_actions ca ON ca.id = cav.common_action_id
           WHERE cav.common_action_id = ? AND cav.status = 'published' AND ca.line_account_id = ?
+            AND (? IS NULL OR cav.id=?)
+            AND (? IS NOT NULL OR ? IS NULL OR julianday(COALESCE(cav.published_at,cav.created_at))<=julianday(?))
           ORDER BY cav.version_number DESC LIMIT 1`,
-      ).bind(refId, lineAccountId).first<{ action_config: string }>();
+      ).bind(refId, lineAccountId,pinnedId,pinnedId,pinnedId,asOf ?? null,asOf ?? null).first<{ action_config: string }>();
       if (!nested) throw new Error('common_action_version_not_found');
       out.push(...await expandActions(
         db, lineAccountId, validateActionShape(JSON.parse(nested.action_config)),
-        depth + 1, budget, stepKey,
+        depth + 1, budget, stepKey, asOf,
       ));
       continue;
     }
@@ -193,9 +202,11 @@ export async function processBroadcastAfterActions(
     if (saved) {
       plan = validateActionShape(JSON.parse(saved.input_json!));
     } else {
+      const legacy = await db.prepare('SELECT MIN(created_at) AS started_at FROM broadcast_after_action_runs WHERE broadcast_id=?')
+        .bind(input.broadcastId).first<{started_at:string|null}>();
       const expanded = await expandActions(
         db, broadcast.line_account_id, validateActionShape(JSON.parse(version.actionConfig)),
-        0, { count: 0 }, '',
+        0, { count: 0 }, '', legacy?.started_at,
       );
       const stampedAt = Date.now();
       await db.prepare(`INSERT OR IGNORE INTO workflow_steps
@@ -225,24 +236,26 @@ export async function processBroadcastAfterActions(
           EXISTS (SELECT 1 FROM json_each(?) planned WHERE NOT EXISTS (
             SELECT 1 FROM broadcast_after_action_runs r
             WHERE r.broadcast_id=c.broadcast_id AND r.friend_id=c.friend_id
-              AND r.action_id=json_extract(planned.value,'$.id')))
+              AND r.action_id=planned.value))
           OR EXISTS (SELECT 1 FROM broadcast_after_action_runs r
             WHERE r.broadcast_id=c.broadcast_id AND r.friend_id=c.friend_id
               AND r.status IN ('pending','failed') AND r.attempt_count < r.max_attempts)
         )
       ORDER BY c.friend_id
       LIMIT ?`,
-  ).bind(input.broadcastId,...scope.bindings,JSON.stringify(plan),limit).all<{ friend_id: string }>();
+  ).bind(input.broadcastId,...scope.bindings,JSON.stringify(plan.map(action => action.id)),limit).all<{ friend_id: string }>();
 
   const executors = input.executors ?? createAutomationActionExecutors(input.executorDependencies);
   for (const target of targets.results ?? []) {
     const friendId = target.friend_id;
+    const owned = await db.prepare('SELECT id FROM friends WHERE id=? AND line_account_id=?').bind(friendId,lineAccountId).first();
+    if (!owned) { result.skipped += 1; continue; }
     const initializedAt = jstNow();
     await db.batch(plan.map(action => db.prepare(
       `INSERT OR IGNORE INTO broadcast_after_action_runs
        (id,broadcast_id,friend_id,common_action_version_id,action_id,status,attempt_count,max_attempts,created_at,updated_at)
-       VALUES (?,?,?,?,?,'pending',0,?,?,?)`,
-    ).bind(crypto.randomUUID(),input.broadcastId,friendId,version.id,action.id,DEFAULT_MAX_ATTEMPTS,initializedAt,initializedAt)));
+       SELECT ?,?,?,?,?,'pending',0,?,?,? WHERE EXISTS (SELECT 1 FROM friends WHERE id=? AND line_account_id=?)`,
+    ).bind(crypto.randomUUID(),input.broadcastId,friendId,version.id,action.id,DEFAULT_MAX_ATTEMPTS,initializedAt,initializedAt,friendId,lineAccountId)));
     let stopped = false;
     for (const action of plan) {
       if (stopped) break;
