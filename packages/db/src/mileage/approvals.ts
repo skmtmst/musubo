@@ -1,3 +1,4 @@
+import { MileageAdjustmentError } from './adjustments-lots.js';
 import { postMileageAdjustment } from './adjustments-post.js';
 import type { MileageLedgerEntry, MileageRuleRow } from './types.js';
 import { matchesCondition, parseCondition } from '../segment-conditions.js';
@@ -630,7 +631,7 @@ function assertDifferentApprover(
   }
 }
 
-/** 承認して調整を実行する。台帳への記録が先、依頼票の確定が後。 */
+/** 承認結果・台帳・残高を同じbatchで確定する。 */
 export async function approveMileageAdjustmentRequest(
   db: D1Database,
   input: {
@@ -651,29 +652,45 @@ export async function approveMileageAdjustmentRequest(
   assertDifferentApprover(request, input.staffId);
 
   const signedAmount = request.direction === 'decrease' ? -request.amount : request.amount;
-  const result = await postMileageAdjustment(db, {
-    friendId: request.friend_id,
-    amount: signedAmount,
-    reason: request.reason,
-    reasonCategory: request.reason_category,
-    sourceReferenceId: request.source_reference_id,
-    idempotencyKey: request.idempotency_key,
-    executedByStaffId: input.staffId,
-    executedByStaffName: input.staffName,
-    lineAccountId: request.line_account_id,
-    expiresAt: request.expires_at,
-    notifyFriend: request.notify_friend === 1,
-  });
-
-  const decided = await decideMileageAdjustmentRequest(db, {
-    requestId: request.id,
-    staffId: input.staffId,
-    staffName: input.staffName,
-    action: 'approved',
-    decisionReason: input.decisionReason ?? null,
-    ledgerEntryId: result.entry.id,
-  });
-  await appendApprovalEvent(db, request.id, input.staffId, 'approved', input.decisionReason ?? null);
+  let result;
+  try {
+    result = await postMileageAdjustment(db, {
+      friendId: request.friend_id,
+      amount: signedAmount,
+      reason: request.reason,
+      reasonCategory: request.reason_category,
+      sourceReferenceId: request.source_reference_id,
+      idempotencyKey: request.idempotency_key,
+      executedByStaffId: input.staffId,
+      executedByStaffName: input.staffName,
+      lineAccountId: request.line_account_id,
+      expiresAt: request.expires_at,
+      notifyFriend: request.notify_friend === 1,
+    }, {
+      requestId: request.id,
+      staffId: input.staffId,
+      staffName: input.staffName,
+      decisionReason: input.decisionReason ?? null,
+    });
+  } catch (error) {
+    const latest = await getMileageAdjustmentApprovalRequest(db, request.id);
+    if (latest && latest.status !== 'pending') {
+      throw new MileageV6Error('approval_request_not_pending', 'この依頼はすでに処理されています', 409);
+    }
+    if (error instanceof MileageAdjustmentError) {
+      if (error.code === 'friend_not_found') {
+        throw new MileageV6Error(error.code, '対象の友だちが見つかりません', 404);
+      }
+      throw new MileageV6Error(error.code,
+        error.code === 'insufficient_balance' ? '利用可能な残高が足りません' : '同じ受付キーで調整が記録されています。記録を確認してください',
+        409);
+    }
+    throw error;
+  }
+  const decided = await getMileageAdjustmentApprovalRequest(db, request.id);
+  if (!decided || decided.status !== 'approved' || decided.ledger_entry_id !== result.entry.id) {
+    throw new MileageV6Error('approval_request_not_pending', 'この依頼はすでに処理されています', 409);
+  }
   return { request: decided, entry: result.entry };
 }
 
