@@ -6,7 +6,8 @@ import { api } from '@/lib/api'
 import type { MusuboFinalLineEndState } from '@/lib/api/features/musubo-final-line-end'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
-import { japaneseDetailOf } from '@/components/shared/api-error-message'
+import { isForbidden, isForbiddenOrRateLimited, japaneseDetailOf } from '@/components/shared/api-error-message'
+import BillingForbidden from './billing-forbidden'
 import StepUpPrompt, { isStepUpRequired, type StepUpRequest } from '@/components/step-up-prompt'
 import LastLineEnd, { type LastLineEndSchedule } from './last-line-end'
 
@@ -17,6 +18,8 @@ export default function MusuboFinalLineEndPage() {
   const [end, setEnd] = useState<MusuboFinalLineEndState | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [loadFailure, setLoadFailure] = useState<unknown>(undefined)
+  const [reloadCount, setReloadCount] = useState(0)
   const [stepUp, setStepUp] = useState<StepUpRequest | null>(null)
   const [now] = useState(() => new Date().toISOString())
   const load = useCallback(async () => {
@@ -26,10 +29,15 @@ export default function MusuboFinalLineEndPage() {
   }, [])
   useEffect(() => {
     let disposed = false
-    void load().catch(() => { if (!disposed) setError('利用終了の状態を確認できませんでした。') })
+    void load().catch((caught: unknown) => { if (!disposed) setLoadFailure(caught) })
       .finally(() => { if (!disposed) setLoading(false) })
     return () => { disposed = true }
-  }, [load])
+  }, [load, reloadCount])
+  const retryLoad = useCallback(() => {
+    setLoadFailure(undefined)
+    setLoading(true)
+    setReloadCount(count => count + 1)
+  }, [])
 
   const change = async (action: 'schedule' | 'now' | 'cancel', token?: string) => {
     setError('')
@@ -52,7 +60,11 @@ export default function MusuboFinalLineEndPage() {
   }
 
   if (loading) return <ListState kind="loading" title="利用終了の状態を確認しています" />
-  if (!end) return <ListState kind="error" title="利用終了の状態を表示できませんでした" />
+  // 利用終了はオーナーだけの操作。403 はオーナーへ頼む1枚、429（混み合い）は共通の待ち案内、
+  // 通信の失敗はその場で読み直す。
+  if (!end && isForbidden(loadFailure)) return <BillingForbidden ask="owner" />
+  if (!end) return <ListState kind="error" error={loadFailure} permissionScope="owner"
+    title={isForbiddenOrRateLimited(loadFailure) ? undefined : '利用終了の状態を表示できませんでした'} onRetry={retryLoad} />
   const schedule: LastLineEndSchedule = {
     billingState: end.billingState === 'trialing' ? 'trialing' : 'active',
     interval: end.interval,
