@@ -124,14 +124,20 @@ describe('スタイルを選ぶ画面（共通節 S）', () => {
     expect(chooseButton().hasAttribute('aria-invalid')).toBe(false)
     await waitFor(() => expect(document.activeElement).toBe(chooseButton()))
 
-    /* 閲覧タブを切り替えても chosenStyle は変わらず、不足表示と［このスタイルにする］の赤枠も残る。 */
+    /* 準備中で選べないスタイルを見ている時は押せない［このスタイルにする］を赤くせず、切り替え側へ赤枠を出し、選べるタブへ戻すと［このスタイルにする］が赤枠になる。 */
     view('salon')
     expect(screen.getByText('まだ選んでいません').getAttribute('role')).toBe('status')
     expect(calls.choose).not.toHaveBeenCalled()
     expect(missingLine()?.textContent).toBe('保存できません。スタイルを入れてください。')
-    expect(chooseButton().getAttribute('data-invalid')).toBe('true')
+    expect(chooseButton().disabled).toBe(true)
+    expect(chooseButton().getAttribute('data-invalid')).toBeNull()
+    expect(group().getAttribute('data-invalid')).toBe('true')
+    await act(async () => { fireEvent.click(save) })
+    await waitFor(() => expect(group().contains(document.activeElement)).toBe(true))
+    expect((document.activeElement as HTMLElement).tagName).toBe('BUTTON')
     view('standard')
     expect(screen.getByText('まだ選んでいません').getAttribute('role')).toBe('status')
+    expect(group().getAttribute('data-invalid')).toBeNull()
     expect(chooseButton().getAttribute('data-invalid')).toBe('true')
 
     /* ［このスタイルにする］で選択を確定すると不足表示も赤枠も消え、別のタブを見ても赤枠は出ず保存できる。 */
