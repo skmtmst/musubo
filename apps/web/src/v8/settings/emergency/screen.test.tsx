@@ -65,6 +65,7 @@ vi.mock('@/lib/api', async (importOriginal) => {
         alerts: () => Promise.resolve({ success: true, data: [] }) as Promise<never>,
         history: () => Promise.resolve({ success: true, data: [] }) as Promise<never>,
         lineReceipts: () => Promise.resolve({ success: true, data: [] }) as Promise<never>,
+        stripeReviews: () => Promise.resolve({ success: true, data: { items: [], hasMore: false, nextCursor: null } }) as Promise<never>,
       },
     },
   }
