@@ -261,7 +261,7 @@ const iso = (date, hm) => `${date}T${hm}:00+09:00`
 const metric = (value, unit = '件', formula = '見本') => ({ value, status: 'available', formula, unit })
 const rate = (value, numerator, denominator, formula = '見本') => ({ value, numerator, denominator, status: 'available', formula, unit: '' })
 const STATUS = { 来店済み: 'visited', 着席中: 'seated', 予約中: 'confirmed', 承認待ち: 'requested', 取消: 'cancelled', 施術中: 'seated', 確定: 'confirmed', 実施: 'completed', 済み: 'completed', '': 'confirmed' }
-const booking = (o) => ({ id: o.id, version: 1, updatedAt: '2026-10-15T00:00:00.000Z', kind: o.kind ?? 'booking', friendId: null, personKey: o.id, name: o.name, startsAt: o.startsAt, endsAt: o.endsAt, requestedAt: o.requestedAt ?? o.startsAt, status: o.status, staffId: o.staffId ?? null, menuId: null, storeId: null, slotId: null, partySize: o.partySize ?? 1, price: o.price ?? 0, visited: Boolean(o.visited), attendance: o.attendance ?? null, held: false, meetingMode: o.meetingMode ?? null, meetingUrl: o.meetingUrl ?? null, location: o.location ?? null, outcome: null, source: o.source ?? 'line', entryPoint: null, refCode: null, designation: o.designated ? 'designated' : null, cancelledAt: null, confirmedResponse: null, participationMode: null })
+const booking = (o) => ({ id: o.id, version: 1, updatedAt: '2026-10-15T00:00:00.000Z', kind: o.kind ?? 'booking', friendId: null, personKey: o.id, name: o.name, startsAt: o.startsAt, endsAt: o.endsAt, requestedAt: o.requestedAt ?? o.startsAt, status: o.status, staffId: o.staffId ?? null, menuId: null, storeId: o.storeId ?? null, slotId: null, partySize: o.partySize ?? 1, price: o.price ?? 0, visited: Boolean(o.visited), attendance: o.attendance ?? null, held: false, meetingMode: o.meetingMode ?? null, meetingUrl: o.meetingUrl ?? null, location: o.location ?? null, outcome: null, source: o.source ?? 'line', entryPoint: null, refCode: null, designation: o.designated ? 'designated' : null, cancelledAt: null, confirmedResponse: null, participationMode: null })
 const yenOf = (t) => Number(String(t ?? '').replace(/[^0-9]/g, '')) || 0
 
 function scheduleFor(style, query) {
@@ -325,7 +325,7 @@ function snapshotFor(style, query) {
     const [, month, dayOfMonth, hm] = /^(\d{2})\/(\d{2}).*?(\d{2}:\d{2})?$/.exec(r.label) ?? []
     const day = `2026-${month}-${dayOfMonth}`
     const [name, extra] = r.value.split('さま')
-    return booking({ id: `new-${i}`, name: name.trim(), startsAt: iso(day, hm ?? '10:00'), endsAt: iso(day, hm ?? '10:00'), requestedAt: iso(date, NEW_REQUESTED[i % NEW_REQUESTED.length]), source: NEW_SOURCES[i % NEW_SOURCES.length], status: 'confirmed', partySize: Number((extra ?? '').replace(/[^0-9]/g, '')) || 1 })
+    return booking({ id: `new-${i}`, name: name.trim(), startsAt: iso(day, hm ?? '10:00'), endsAt: iso(day, hm ?? '10:00'), requestedAt: iso(date, NEW_REQUESTED[i % NEW_REQUESTED.length]), source: NEW_SOURCES[i % NEW_SOURCES.length], status: 'confirmed', partySize: Number((extra ?? '').replace(/[^0-9]/g, '')) || 1, storeId: style === 'restaurant' ? 'qa-store' : null })
   })
   return { style, asOf: new Date().toISOString(), timeZone: TZ, from: iso(date, '00:00'), to: iso(date, '23:59'), dateBasis: 'visit', range: query.get('range') || 'today', metrics: m.now, previous: m.prev, items: [], newBookings, resultId: 'qa-result' }
 }
@@ -376,5 +376,9 @@ export function styleDashboardMock(method, pathname, query, body) {
     return { success: true, data: { cards, version: styleVersion } }
   }
   if (method === 'POST' && pathname === root + '/closures') return { success: true, data: { id: 'closure-qa', existingReservationsCancelled: false } }
+  // 飲食の新着予約の確認済み・未確認に戻す。固定の結果を返すだけで、一覧の中身は変えない（画面が押した行を外して描く）。
+  if (method === 'POST' && pathname === root + '/new-bookings/acknowledgements') return { success: true, data: { operationId: String(body?.operationId ?? 'qa-ack'), acknowledgedCount: 1, state: 'active', replayed: false } }
+  const undo = method === 'POST' && /^\/api\/dashboard\/style\/new-bookings\/acknowledgements\/([^/]+)\/undo$/.exec(pathname)
+  if (undo) return { success: true, data: { operationId: decodeURIComponent(undo[1]), undoneCount: 1, state: 'undone', replayed: false } }
   return null
 }
