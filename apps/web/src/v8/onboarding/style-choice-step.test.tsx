@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import React, { useState } from 'react'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AccountStyle } from '@line-crm/shared'
 import { setTestReducedMotion } from '@/test-utils/reduced-motion'
@@ -101,6 +101,30 @@ describe('スタイルを選ぶ画面（共通節 S）', () => {
     fireEvent.click(next)
     expect(screen.getByRole('dialog', { name: '使い方のスタイルを選ぶ' })).toBeTruthy()
     expect(calls.save).not.toHaveBeenCalled()
+  })
+
+  /* 押せる保存（2026-12-11 オーナー決定の案 A）。実際の画面はスタイルだけを変える窓（?setup=0）で、［保存する］がアカウントのスタイルを保存する。 */
+  it('スタイルだけを変える窓：選ぶ前でも［保存する］を押せ、押すと保存せずに「保存できません」と切り替えの赤枠を出して移る。選ぶと消えて保存できる', async () => {
+    calls.save.mockResolvedValue({ success: true, data: {} })
+    const missingLine = () => document.querySelector('[role="alert"][data-missing-input]')
+    render(<StyleSetupWizard accountId="a" state={pending} styleOnly onClose={calls.closed} />)
+    expect(screen.getByText('まだ選んでいません').getAttribute('role')).toBe('status')
+    const save = screen.getByRole('button', { name: '保存する' }) as HTMLButtonElement
+    expect(save.disabled).toBe(false)
+    expect(missingLine()).toBeNull()
+    expect(group().getAttribute('data-invalid')).toBeNull()
+    await act(async () => { fireEvent.click(save) })
+    expect(calls.save).not.toHaveBeenCalled()
+    expect(calls.closed).not.toHaveBeenCalled()
+    expect(missingLine()?.textContent).toBe('保存できません。スタイルを入れてください。')
+    expect(group().getAttribute('data-invalid')).toBe('true')
+    await waitFor(() => expect(group().contains(document.activeElement)).toBe(true))
+    fireEvent.click(screen.getByRole('button', { name: 'このスタイルにする' }))
+    expect(missingLine()).toBeNull()
+    expect(group().getAttribute('data-invalid')).toBeNull()
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '保存する' })) })
+    await waitFor(() => expect(calls.save).toHaveBeenCalledTimes(1))
+    expect(calls.save.mock.calls[0][1]).toMatchObject({ expectedVersion: 3, style: 'restaurant' })
   })
 
   it('保存済みのスタイルを最初に見せ、選んだ印を付ける', () => {
@@ -423,7 +447,11 @@ describe('スタイル選択済みの6スタイルと未選択の店の初期表
     render(<StyleSetupWizard accountId="a" state={pending} styleOnly onClose={calls.closed} />)
     expect(screen.getByText('まだ選んでいません').getAttribute('role')).toBe('status')
     expect(within(group()).queryByRole('button', { name: /（選んでいます）/ })).toBeNull()
-    expect((screen.getByRole('button', { name: '保存する' }) as HTMLButtonElement).disabled).toBe(true)
+    /* 選ぶ前も押せる（案 A）が、押しても保存しない。 */
+    const save = screen.getByRole('button', { name: '保存する' }) as HTMLButtonElement
+    expect(save.disabled).toBe(false)
+    await act(async () => { fireEvent.click(save) })
+    expect(calls.save).not.toHaveBeenCalled()
     view('standard')
     fireEvent.click(chooseButton())
     expect(screen.getByText('選んでいるスタイル：標準').getAttribute('role')).toBe('status')

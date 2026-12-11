@@ -1730,3 +1730,4 @@
 - [店のテンプレートの作る・編集で保存のボタンを押せるようにした反映履歴](release-log/unreleased/0000-kenta-approval-visuals-1211-store-templates.md) — 反映履歴、確認 2026-12-11。
 - [統括のテンプレートと吹き出しの引き出しで保存のボタンを押せるようにした反映履歴](release-log/unreleased/0000-kenta-approval-visuals-1211-hq-templates.md) — 反映履歴、確認 2026-12-11。
 - [シナリオ・回答フォーム・バナー・飲食店の作成と編集で保存のボタンを押せるようにした反映履歴](release-log/unreleased/0000-kenta-approval-visuals-1211-others.md) — 反映履歴、確認 2026-12-11。
+- [シナリオの通・ファイルを入れる窓・スタイルを選ぶ窓で保存のボタンを押せるようにし、動画のプレビュー画像の行き止まりを直した反映履歴](release-log/unreleased/0000-kenta-approval-visuals-1211-candidates.md) — 反映履歴、確認 2026-12-11。

@@ -24,6 +24,8 @@ import styles from './style-choice-step.module.css'
 
 /** 初回の焦点を上部へ置き、スタイルの切り替えを見える位置に保つ。 */
 export const STYLE_CHOICE_START_ID = 'style-choice-can'
+/** 上の切り替え（見るスタイル）の外枠。押せる保存で「スタイル」が足りない時に赤くして移る先。 */
+export const STYLE_SWITCHER_ID = 'style-choice-switcher'
 
 export const STYLE_CHOICE_ORDER: readonly AccountStyle[] = STYLE_EXPERIENCE_SCRIPT.order
 
@@ -71,17 +73,18 @@ export type StyleChoiceStepProps = {
 }
 
 /** 窓の固定された帯でも、本文と同じ「見る」切り替えを使う。 */
-export function StyleChoiceSwitcher({ viewing, onView, chosen, disabled = false, allowedStyles, choosable }: Pick<StyleChoiceStepProps, 'viewing' | 'onView' | 'chosen' | 'disabled' | 'choosable'> & { allowedStyles?: readonly AccountStyle[] }) {
+export function StyleChoiceSwitcher({ viewing, onView, chosen, disabled = false, allowedStyles, choosable, invalid = false }: Pick<StyleChoiceStepProps, 'viewing' | 'onView' | 'chosen' | 'disabled' | 'choosable'> & { allowedStyles?: readonly AccountStyle[]; /** 選ばずに保存を押した時だけ（共通部品の赤枠）。 */ invalid?: boolean }) {
   const script = STYLE_EXPERIENCE_SCRIPT
   const isUnavailable = (style: AccountStyle) => allowedStyles ? !allowedStyles.includes(style) : false
   const note = (style: AccountStyle) => chosen === style ? '（選んでいます）' : choosable && !choosable.includes(style) ? `（${PREPARING_WORD}）` : ''
-  return <div className={styles.switcher} data-style-switcher>
+  return <div id={STYLE_SWITCHER_ID} className={styles.switcher} data-style-switcher>
     <div className={styles.switcherSegments}>
       <SegmentedControl
         aria-label="見るスタイル"
         value={viewing}
         onChange={onView}
         disabled={disabled}
+        invalid={invalid}
         options={STYLE_CHOICE_ORDER.map((style) => {
           const name = script.styles[style].label
           const option = { value: style, disabled: isUnavailable(style) }
@@ -92,7 +95,7 @@ export function StyleChoiceSwitcher({ viewing, onView, chosen, disabled = false,
       />
     </div>
     <div className={styles.switcherSelect}>
-      <Select aria-label="見るスタイル" value={viewing} onChange={value => onView(value as AccountStyle)} size="full" disabled={disabled}
+      <Select aria-label="見るスタイル" value={viewing} onChange={value => onView(value as AccountStyle)} size="full" disabled={disabled} invalid={invalid}
         options={STYLE_CHOICE_ORDER.map(style => ({ value: style, label: `${script.styles[style].label}${note(style)}`, disabled: isUnavailable(style) }))} />
     </div>
   </div>

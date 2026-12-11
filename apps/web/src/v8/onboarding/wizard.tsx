@@ -28,9 +28,11 @@ import styles from './wizard.module.css'
 import { InitialMenuChoice } from './initial-menu-choice'
 import SetupLinks from './setup-links'
 import StyleChooseAction from './style-choose-action'
-import StyleChoiceStep, { StyleChoiceSwitcher, STYLE_CHOICE_ORDER, STYLE_CHOICE_START_ID, STYLE_NOT_READY_REASON, STYLE_NOT_READY_REASON_ID, StyleChoiceStatus, styleNotReadyNote, choosableStyles, initialViewingStyle } from './style-choice-step'
+import StyleChoiceStep, { StyleChoiceSwitcher, STYLE_CHOICE_ORDER, STYLE_CHOICE_START_ID, STYLE_SWITCHER_ID, STYLE_NOT_READY_REASON, STYLE_NOT_READY_REASON_ID, StyleChoiceStatus, styleNotReadyNote, choosableStyles, initialViewingStyle } from './style-choice-step'
 import { useState } from 'react'
 import { formatNumber } from '@/lib/format'
+import { missingInputsReason } from '@/lib/required-input-reason'
+import { focusFieldById } from '@/lib/use-form-errors'
 
 /*
  *  (1)：スタイルを変えると、ダッシュボードが数える予約が変わる（前の予約は消えないが、出なくなる）。
@@ -55,6 +57,9 @@ export default function StyleSetupWizard({ accountId, state, initialStep = 0, st
   const choosable = choosableStyles(currentStyle)
   const chooseReady = (next: AccountStyle) => { if (choosable.includes(next)) chooseStyle(next) }
   const chosenStyle = step === 0 && (STYLE_CHOICE_ORDER as readonly string[]).includes(choice) ? choice as AccountStyle : null
+  /* スタイルだけを変える窓の［保存する］は押せる保存（案 A）。選ばずに押した時だけ、上の切り替えを赤くして移る。 */
+  const [styleMissingShown, setStyleMissingShown] = useState(false)
+  const styleMissingReason = styleOnly && step === 0 && !chosenStyle ? missingInputsReason([{ label: 'スタイル', value: '', select: true }]) : null
   const head = step === 0
     ? { title: '使い方のスタイルを選ぶ', description: undefined }
     : step === 1
@@ -79,7 +84,7 @@ export default function StyleSetupWizard({ accountId, state, initialStep = 0, st
         {step === 'summary' ? <Button onClick={() => onClose(true)} disabled={busy}>動かさずにダッシュボードへ</Button> : null}
         {step === 'summary'
           ? <Button variant="primary" onClick={() => void activate()} busy={busy && summary !== null} busyLabel="動かしています…" disabled={!summary || onCount === 0}><Play aria-hidden="true" className={styles.buttonIcon} />{`まとめて動かす（${formatNumber(onCount)}件）`}</Button>
-          : <Button variant="primary" onClick={() => void onNext()} busy={busy} busyLabel="保存中…" widthReserve="idle" disabled={step === 0 && !chosenStyle} disabledReason={step === 0 && !chosenStyle ? 'スタイルを選んでください' : null}>{styleOnly ? '保存する' : step===1?'このメニューで進む':'次へ'}<ArrowRight aria-hidden="true" className={styles.buttonIcon} /></Button>}
+          : <Button variant="primary" onClick={() => void onNext()} busy={busy} busyLabel="保存中…" widthReserve="idle" disabled={!styleOnly && step === 0 && !chosenStyle} disabledReason={!styleOnly && step === 0 && !chosenStyle ? 'スタイルを選んでください' : null} missingInput={styleOnly ? { reason: styleMissingReason, onPress: () => { setStyleMissingShown(true); focusFieldById(STYLE_SWITCHER_ID) } } : undefined}>{styleOnly ? '保存する' : step===1?'このメニューで進む':'次へ'}<ArrowRight aria-hidden="true" className={styles.buttonIcon} /></Button>}
     </DialogActions>
   )
 
@@ -200,7 +205,7 @@ export default function StyleSetupWizard({ accountId, state, initialStep = 0, st
         designTop={step === 'summary' ? 48 : 60}
         fitViewport
         contentLayout={step === 0 ? 'form' : undefined}
-        steps={step === 0 ? <StyleChoiceSwitcher viewing={viewing} onView={setViewing} chosen={chosenStyle} disabled={busy} choosable={choosable} /> : undefined}
+        steps={step === 0 ? <StyleChoiceSwitcher viewing={viewing} onView={setViewing} chosen={chosenStyle} disabled={busy} choosable={choosable} invalid={styleMissingShown && !chosenStyle} /> : undefined}
         onCancel={demoOpen && step === 0 ? () => setDemoOpen(false) : discard}
         dirty={demoOpen && step === 0 ? undefined : dirty || undefined}
         busy={busy}

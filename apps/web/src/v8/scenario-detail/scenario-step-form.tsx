@@ -22,7 +22,8 @@ import RadioCard, { RadioCardGroup } from '@/components/shared/radio-card'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
 import Select from '@/components/shared/select'
 import { formatNumber } from '@/lib/format'
-import { useFormErrors } from '@/lib/use-form-errors'
+import { missingInputsReason } from '@/lib/required-input-reason'
+import { focusFieldById, useFormErrors } from '@/lib/use-form-errors'
 import { scenarioDraftStatus, BrowserDraftNotice, ScenarioDraftConflictNotice } from '@/v8/autosave/public/browser-draft-notice/index'
 import { ScenarioDraftLoadNotice } from '@/v8/autosave/public/scenario-draft-load-notice/index'
 import { useScenarioDraft } from '@/v8/autosave/public/use-scenario-draft/index'
@@ -78,6 +79,9 @@ export function ScenarioStepForm({
   }, [stepForm.stepOrder])
   const orderValue = orderDraft !== null ? orderDraft : Number.isFinite(stepForm.stepOrder) ? String(stepForm.stepOrder) : ''
   const orderInvalid = orderDraft !== null || !Number.isInteger(stepForm.stepOrder) || stepForm.stepOrder < 1
+  /* 空は「入れていない」（押せる保存で知らせる）、入れてあって形が違う時だけ押せない形に残す。 */
+  const orderMissing = orderInvalid && orderValue.trim() === ''
+  const orderMalformed = orderInvalid && !orderMissing
   const displayOrder = editingStepId ? [...(scenario?.steps ?? [])].sort((a, b) => a.stepOrder - b.stepOrder).findIndex((step) => step.id === editingStepId) + 1 : (scenario?.steps ?? []).filter((step) => step.stepOrder < stepForm.stepOrder).length + 1
   return (    <div className={editingStepId ? '' : 'border-hairline rounded-card bg-canvas-sunken border p-4'}>
       {!editingStepId && (
@@ -96,7 +100,8 @@ export function ScenarioStepForm({
           description="いつ送るか。送ったあと次の通へ進むかどうかも、設計どおりここでそろえて決めます。"
         >
           <div className="space-y-3">
-        <div><Field label="ステップ順序"><SaveErrorField names={["stepOrder","stepForm.stepOrder","step_order","step_form.step_order","step_form"]}><NumberInput
+        <div><Field label="ステップ順序" htmlFor="step-order"><SaveErrorField names={["stepOrder","stepForm.stepOrder","step_order","step_form.step_order","step_form"]}><NumberInput
+            id="step-order"
             type="number"
             min={1}
             className="w-32 border-hairline rounded-control bg-canvas text-ink border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent"
@@ -406,8 +411,9 @@ export function ScenarioStepForm({
           <Button
             variant="primary"
             onClick={handleSaveStep}
-            disabled={stepSaving || orderInvalid}
-            disabledReason={orderInvalid && !stepSaving ? 'ステップ順序を1以上の整数で入力してください。' : undefined}
+            disabled={stepSaving || orderMalformed}
+            disabledReason={orderMalformed && !stepSaving ? 'ステップ順序を1以上の整数で入力してください。' : undefined}
+            missingInput={{ reason: orderMissing ? missingInputsReason([{ label: 'ステップ順序', value: '' }]) : null, onPress: () => focusFieldById('step-order') }}
             busy={stepSaving}
           >
             {editingStepId ? '更新' : '追加する'}
