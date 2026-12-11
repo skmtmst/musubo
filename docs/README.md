@@ -1774,3 +1774,5 @@
 - [リッチメニューを作る・直す手順を別の画面に戻した反映履歴](release-log/unreleased/478-kenta-richmenu-page-back-1211.md) — 反映履歴、確認 2026-12-11。
 
 - [予約の締切と満席の表示を区別する修正履歴](release-log/unreleased/468-kenta-liff-closed-vs-full-1211.md) — 反映履歴、確認 2026-12-11。
+
+- [予約の日時選びをそろえる変更履歴](release-log/unreleased/0000-kenta-liff-date-same-as-rt-1211.md) — 反映履歴、確認 2026-12-11。

@@ -1,10 +1,9 @@
 import Icon from '../../components/ui/icon.js';
-import { HiddenDateInput, RestaurantDayChoices, RestaurantTimeChoices, FieldError } from '../../components/forms/controls.js';
+import { RestaurantDayChoices, RestaurantTimeChoices, FieldError } from '../../components/forms/controls.js';
 import Button from '../../components/ui/button/index.js';
-import { useRef } from 'react';
+import BookingDateNavigation from '../../components/booking-date-navigation.js';
 import type { RestaurantCustomerSlot, RestaurantUnavailableReason } from '@line-crm/shared';
 import {
-  addDays,
   closedNote,
   longDate,
   hasOpenSlot,
@@ -59,7 +58,6 @@ export default function SeatPick({
   onTime: (startsAt: string) => void;
   onRetry: () => void;
 }) {
-  const otherRef = useRef<HTMLInputElement>(null);
   const day = days[date];
 
   // 帯の日で、空きが1つも無い日を注に出す (今日は営業が終わっただけのことが多いので外す)。
@@ -72,16 +70,6 @@ export default function SeatPick({
   };
 
 
-  function openOther() {
-    const el = otherRef.current;
-    if (!el) return;
-    try {
-      el.showPicker();
-    } catch {
-      el.click();
-    }
-  }
-
   return <div className="space-y-3" data-design-node="KRppA">
     <h2 className="text-xl font-bold text-ink">人数と日時を選んでください</h2>
     <div className="flex items-center gap-2">
@@ -91,18 +79,14 @@ export default function SeatPick({
       <Button variant="restaurant-control" aria-label="人数を増やす" disabled={guestCount>=100} onClick={()=>onGuest(guestCount+1)}>＋</Button>
     </div>
     <p className="text-xs leading-[18px] font-semibold text-liff-sub">{dateLabel}</p>
-    <div className="flex items-center gap-2">
-      <Button variant="restaurant-arrow" aria-label="前の日" disabled={date <= today} onClick={() => onDate(addDays(date, -1))}><Icon name="chevron-left" className="h-5 w-5" /></Button>
-      <Button variant="restaurant-date" type="button" aria-label="日にちを選ぶ" onClick={openOther}><Icon name="calendar" className="h-4 w-4 shrink-0" />{longDate(date).trim()}</Button>
-      <Button variant="restaurant-arrow" aria-label="次の日" onClick={() => onDate(addDays(date, 1))}><Icon name="chevron-right" className="h-5 w-5" /></Button>
-    </div>
-    <HiddenDateInput ref={otherRef} min={today} value={date} aria-label="ほかの日" tabIndex={-1} onChange={e=>e.target.value&&onDate(e.target.value)} />
+    <BookingDateNavigation date={date} today={today} onDate={onDate} />
     <RestaurantDayChoices value={date} onChange={onDate} options={strip.map((d) => ({
       value: d,
       weekday: weekday(d),
       day: String(Number(d.slice(8))),
       accessibleLabel: unavailableDay(days[d]) ? `${longDate(d).trim()} ${reasonOf(d)}` : longDate(d).trim(),
       available: !unavailableDay(days[d]),
+      mark: days[d] === undefined || days[d] === 'loading' || days[d] === 'error' ? undefined : days[d] === 'closed' || (reasons[d] && reasons[d] !== 'full') ? '休み' : reasons[d] === 'full' ? '満席' : Array.isArray(days[d]) && days[d].length === 0 ? 'なし' : unavailableDay(days[d]) ? '満席' : '空き',
     }))} />
     {day==='loading'||day===undefined ? <p role="status" className="text-xs text-liff-sub">空きを読み込んでいます…</p>
       : day==='error' ? <p className="text-[13px] leading-5 text-liff-sub">空きを読み込めませんでした。<Button variant="text" onClick={onRetry}>もう一度読み込む</Button></p>

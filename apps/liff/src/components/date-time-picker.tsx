@@ -11,6 +11,8 @@ import WaitlistSheet from './waitlist-sheet.js';
 import Icon from './ui/icon.js';
 import BottomBar from './ui/bottom-bar.js';
 import Button from './ui/button/index.js';
+import BookingDateNavigation from './booking-date-navigation.js';
+import { RestaurantDayChoices } from './forms/controls.js';
 import SegmentedControl from './ui/segmented-control.js';
 
 /**
@@ -22,8 +24,8 @@ export type SlotPick = { date: string; start: string; startUtc?: string; timeZon
 import { storedView, rememberView, type DateView } from './date-view-storage.js';
 export type { DateView } from './date-view-storage.js';
 
-/** 週の並びは5日ぶんずつ。送ると次の5日へ。 */
-const WEEK_DAYS = 5;
+/** 週の並びは7日ぶんずつ。 */
+const WEEK_DAYS = 7;
 /** 空き枠の口は28日までしか受けないので、月ぶんは割って呼ぶ。 */
 const CHUNK_DAYS = 28;
 const WEEKDAY_JP = '日月火水木金土';
@@ -45,7 +47,7 @@ type AvailSlot = {
   timeZone?: string;
 };
 /** 時刻の枠。open=false は埋まった枠 (灰色で出す・押せない)。 */
-export type TimeSlot = { start: string; open: boolean; startUtc?: string; timeZone?: string };
+export type TimeSlot = { start: string; open: boolean; waitable?: boolean; startUtc?: string; timeZone?: string };
 
 /**
  * 空き読み出しのまとめ役（週・カレンダー共通）。
@@ -79,16 +81,17 @@ function groupSlots(
       const limited = s.state === 'limited';
       const open = !((s.remaining ?? 1) <= 0 || s.state === 'full' || s.state === 'closed');
       if (!open && s.state !== 'closed') hasFullSlot.add(s.date);
-      const key = `${bucket.staff_id}\0${s.date}\0${s.start}`;
       const prev = seen.get(`${s.date}\0${s.start}`);
       if (prev) {
         prev.open ||= open;
+        prev.waitable = !prev.open && (Boolean(prev.waitable) || (!open && s.state !== 'closed'));
         prev.startUtc ??= s.startUtc;
         prev.timeZone ??= s.timeZone;
       } else {
         seen.set(`${s.date}\0${s.start}`, {
           start: s.start,
           open,
+          waitable: !open && s.state !== 'closed',
           ...(s.startUtc ? { startUtc: s.startUtc } : {}),
           ...(s.timeZone ? { timeZone: s.timeZone } : {}),
         });
@@ -207,11 +210,10 @@ function stateOf(date: string, open: Record<string, true>, limited: Record<strin
 /** 既存の札で空き・満席・受付終了・休みを伝える。 */
 function weekMark(state: DayState): string {
   if (state === 'open') return '空き';
-  if (state === 'few') return 'わずか';
+  if (state === 'few') return '空き';
   if (state === 'closed') return '休み';
-  if (state === 'past') return '過ぎた日';
-  if (state === 'ended' || state === 'off') return '受付終了';
-  return state === 'full' ? '満席' : '空きなし';
+  if (state === 'ended' || state === 'off' || state === 'past') return '締切';
+  return state === 'full' ? '満席' : 'なし';
 }
 
 /** 時刻の札から選んだ枠を作る。開始の瞬間と店のタイムゾーンを持って運ぶ。 */
@@ -225,7 +227,7 @@ function pickOf(day: string, t: TimeSlot): SlotPick {
 }
 
 /**
- * 選んだ日の時刻3列 (★V8・)。埋まった時刻は灰色で押せない。
+ * 選んだ日の時刻4列 (★V8・)。埋まった時刻は灰色で押せない。
  * 埋まった時刻には鈴の印を付ける (booking-plus 2)。鈴を押すと
  * 「空いたら知らせる」の小さなシートが開く（時刻の札名は「10:00」のまま）。
  */
@@ -235,7 +237,9 @@ function DaySlots({
   selected,
   onSelect,
   onWaitlist,
+  unavailableLabel,
 }: {
+  unavailableLabel?: string;
   day: string;
   times: TimeSlot[];
   selected: SlotPick | null;
@@ -247,13 +251,13 @@ function DaySlots({
     <section aria-label={`${formatJpLong(day)}の空き`}>
       <h3 className="mb-3.5 text-sm font-bold text-ink">{formatJpLong(day)}の空き</h3>
       {times.length === 0 ? (
-        <p className="text-[13px] leading-6 text-liff-sub">この日は満席です。別の日を選んでください。</p>
+        <p className="text-[13px] leading-6 text-liff-sub">{unavailableLabel ?? '空いている時刻がありません。ほかの日を選んでください。'}</p>
       ) : (
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-4 gap-2">
           {times.map((t) => {
             const active = selected?.date === day && selected?.start === t.start;
             const timeButton = (
-              <Button variant="time" selected={active} unavailable={!t.open}
+              <Button variant="restaurant-time" selected={active} unavailable={!t.open}
                 key={t.start}
                 type="button"
                 onClick={() => onSelect(pickOf(day, t))}
@@ -263,7 +267,7 @@ function DaySlots({
                 {t.start}
               </Button>
             );
-            if (t.open || !onWaitlist) return timeButton;
+            if (t.open || !onWaitlist || !t.waitable) return timeButton;
             return (
               <span key={t.start} className="relative block">
                 {timeButton}
@@ -279,7 +283,7 @@ function DaySlots({
           })}
         </div>
       )}
-      {times.length > 0 && onWaitlist && times.some((t) => !t.open) ? (
+      {times.length > 0 && onWaitlist && times.some((t) => !t.open && t.waitable) ? (
         <p className="mt-2 flex items-center gap-1 text-xs leading-[18px] text-liff-sub">
           <Icon name="bell" className="h-[14px] w-[14px] shrink-0" />
           満席の時間の鈴は「空いたら知らせる」の登録です
@@ -292,7 +296,7 @@ function DaySlots({
 /**
  * 1-c 日時を選ぶ (★V8)。出し方は店が4択（週を先に・月を先に・週だけ・
  * 月だけ）。週だけ・月だけの店では切り替えを出さない。
- * 週は5日の並び（空き・わずか・満・休み）＋選んだ日の時刻3列。
+ * 週は7日の並び（空き・わずか・満・休み）＋選んだ日の時刻4列。
  * カレンダーは月の表（●空きあり・金は残りわずか・灰色は満席か休み）。
  * 空きの点は店が消せる（消しても読み上げは残す）。日を選んで
  * 「この日の時間を選ぶ」で週の表示へ移る。
@@ -309,7 +313,7 @@ export default function DateTimePicker({
   selected,
   onSelect,
   onConfirm,
-  confirmLabel = '内容を確かめる',
+  confirmLabel = '次へ',
   onBackToStaff,
   onLoadState,
   onEmptyState,
@@ -346,7 +350,7 @@ export default function DateTimePicker({
   /** 空いたら知らせるシートを開いている満席の枠。 */
   const [waitSlot, setWaitSlot] = useState<SlotPick | null>(null);
 
-  // 週表示用。5日ぶんずつ読んで足していく。選んだ日を持って戻ってきた
+  // 週表示用。7日ぶんずつ読んで足していく。選んだ日を持って戻ってきた
   // ときは、その日が見える位置から始める。
   const [winStart, setWinStart] = useState(() =>
     selected?.date && selected.date > today ? selected.date : today,
@@ -363,7 +367,6 @@ export default function DateTimePicker({
   const [weekFailed, setWeekFailed] = useState(false);
   const [weekReloadKey, setWeekReloadKey] = useState(0);
   const [listDay, setListDay] = useState<string | null>(selected?.date ?? null);
-  const stripRef = useRef<HTMLDivElement | null>(null);
 
   // カレンダー用。月を送っても読んだぶんは足していく。
   const [calByDate, setCalByDate] = useState<Record<string, TimeSlot[]>>({});
@@ -438,7 +441,7 @@ export default function DateTimePicker({
       });
   }, []);
 
-  // 週表示: 見ている5日ぶんが未読なら読む。読んだぶんは窓を越えて残す。
+  // 週表示: 見ている7日ぶんが未読なら読む。読んだぶんは窓を越えて残す。
   useEffect(() => {
     if (view !== 'list' || !settings) return;
     if (loadedWins.has(winStart)) return;
@@ -592,13 +595,6 @@ export default function DateTimePicker({
     else onLoadState?.(false);
   }, [view, settings, weekByDate, weekFailed, weekLoading, weekHasOpen, monthLoaded, calFailed, calHasSlots, onLoadState]);
 
-  // 選んでいる日が枠の外にいるときは、横だけ中央に流す (縦には動かさない)。
-  useEffect(() => {
-    stripRef.current
-      ?.querySelector('[aria-pressed="true"]')
-      ?.scrollIntoView({ block: 'nearest', inline: 'center' });
-  }, [listDay, weekByDate]);
-
   function switchView(next: DateView) {
     // 週だけ・月だけの店では反対側へ移れない。
     if (settings && !allowedViews(settings.calendarMode).includes(next)) return;
@@ -609,7 +605,8 @@ export default function DateTimePicker({
     }
     if (next === 'calendar' && view === 'list' && listDay) {
       setMonth(monthOf(listDay));
-      setCalDay(listDay);
+      const state = stateOf(listDay, weekOpen, weekLimited, weekFullLabel, weekClosed, today, windowEnd, weekEnded);
+      setCalDay(state === 'open' || state === 'few' || (state === 'full' && weekFull[listDay]) ? listDay : null);
     }
     setView(next);
     rememberView(next);
@@ -625,12 +622,24 @@ export default function DateTimePicker({
     if (settings?.calendarMode !== 'month-only') rememberView('list');
   }
 
+  function pickDay(day: string) {
+    if (day < today || day > windowEnd || day === listDay) return;
+    userPickedDayRef.current = true;
+    if (day < winStart) setWinStart(day);
+    else if (day > addDays(winStart, WEEK_DAYS - 1)) {
+      const next = addDays(day, -(WEEK_DAYS - 1));
+      setWinStart(next < today ? today : next);
+    }
+    setListDay(day);
+    onSelect(null);
+  }
+
   /** 週を送る。見ている日も次へ進める（前の週で選んだ日を持ち越さない）。
    *  持ち越すと、日の並びに無い日の時刻だけが残って見える。 */
   function moveWeek(dir: 1 | -1) {
     userPickedDayRef.current = false;
     setListDay(null);
-    setWinStart((w) => addDays(w, dir * WEEK_DAYS));
+    setWinStart((w) => { const next = addDays(w, dir * WEEK_DAYS); return next < today ? today : next; });
   }
 
   function retryWeek() {
@@ -666,7 +675,7 @@ export default function DateTimePicker({
   const monthLabel = `${Number(month.slice(0, 4))}年${Number(month.slice(5, 7))}月`;
   const monthHasOpen = monthDays.some((d) => calByDate[d]?.some((t) => t.open));
   const monthHasFew = monthDays.some((d) => calLimited[d]);
-  const listTimes = listDay ? (weekByDate?.[listDay] ?? []) : [];
+  const listTimes = listDay && !weekClosed[listDay] && !weekEnded[listDay] ? (weekByDate?.[listDay] ?? []) : [];
 
   const slotEnd =
     selected && addMinutesHm(selected.start, staff.duration_minutes + additionalDurationMinutes);
@@ -746,86 +755,20 @@ export default function DateTimePicker({
           </div>
         ) : (
           <>
-            <div className="flex items-center gap-[5px]" role="group" aria-label="週をえらぶ">
-              <Button variant="icon"
-                type="button"
-                onClick={() => moveWeek(-1)}
-                disabled={!canPrevWeek}
-                aria-label="前の週"
-              >
-                <Icon name="chevron-left" className="h-[18px] w-[18px]" />
-              </Button>
-              <div ref={stripRef} className="grid flex-1 grid-cols-5 gap-[5px]" role="group" aria-label="日付">
-                {weekDays.map((d) => {
-                  const state = stateOf(
-                    d,
-                    weekOpen,
-                    weekLimited,
-                    weekFullLabel,
-                    weekClosed,
-                    today,
-                    windowEnd,
-                    weekEnded,
-                  );
-                  const open = state === 'open';
-                  // 残りわずかの日も押せる (金の印だけ付ける)。
-                  const selectable = open || state === 'few';
-                  // 満席の日も押せる。時刻は灰色で予約できず、鈴から「空いたら知らせる」だけ選べる。
-                  const pressable = selectable || (state === 'full' && !!weekFull[d]);
-                  const active = d === listDay;
-                  return (
-                    <Button variant="day" selected={active} unavailable={!pressable}
-                      key={d}
-                      type="button"
-                      onClick={() => {
-                        userPickedDayRef.current = true;
-                        setListDay(d);
-                      }}
-                      disabled={!pressable}
-                      aria-pressed={active}
-                      aria-label={dayStateLabel(d, state)}
-                      title={dayStateLabel(d, state)}
-                    >
-                      <span className="text-[10px] text-liff-sub">{formatWeekday(d)}</span>
-                      <span
-                        className={`liff-num text-base font-bold ${active ? 'text-liff-primary' : pressable ? 'text-ink' : 'text-liff-off-ink'}`}
-                      >
-                        {Number(d.slice(8, 10))}
-                      </span>
-                      {/* 空きの点。消す設定のときは印を出さない (読み上げは残す)。 */}
-                      {settings.vacancyDots && (
-                        <span
-                          className={`text-[9px] ${
-                            active || open
-                              ? 'text-liff-primary'
-                              : state === 'few'
-                                ? 'text-liff-dot-few'
-                                : state === 'full' && pressable
-                                  ? 'text-liff-full'
-                                  : 'text-liff-off-ink'
-                          }`}
-                        >
-                          {weekMark(state)}
-                        </span>
-                      )}
-                    </Button>
-                  );
-                })}
-              </div>
-              <Button variant="icon"
-                type="button"
-                onClick={() => moveWeek(1)}
-                disabled={!canNextWeek}
-                aria-label="次の週"
-              >
-                <Icon name="chevron-right" className="h-[18px] w-[18px]" />
-              </Button>
-            </div>
+            <BookingDateNavigation date={listDay ?? winStart} today={today} max={windowEnd} onDate={pickDay} />
+            <RestaurantDayChoices semantics="button" value={listDay ?? ''} onChange={pickDay} options={weekDays.map(d => {
+              const state = stateOf(d, weekOpen, weekLimited, weekFullLabel, weekClosed, today, windowEnd, weekEnded);
+              return { value: d, weekday: formatWeekday(d), day: String(Number(d.slice(8))),
+                accessibleLabel: dayStateLabel(d, state),
+                available: state === 'open' || state === 'few' || (state === 'full' && !!weekFull[d]),
+                mark: settings.vacancyDots || (state !== 'open' && state !== 'few') ? weekMark(state) : undefined };
+            })} />
             {listDay && (
               <>
                 <DaySlots
                   day={listDay}
                   times={listTimes}
+                  unavailableLabel={weekClosed[listDay] ? 'この日はお休みです。ほかの日を選んでください。' : weekEnded[listDay] ? 'この日は受付終了です。ほかの日を選んでください。' : weekFullLabel[listDay] ? 'この日は満席です。ほかの日を選んでください。' : undefined}
                   selected={selected}
                   onSelect={onSelect}
                   onWaitlist={setWaitSlot}

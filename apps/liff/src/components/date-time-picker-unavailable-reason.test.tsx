@@ -23,7 +23,7 @@ describe('予約できない理由の札', () => {
     const cb = draw();
     for (const date of [1, 2]) {
       const ended = await screen.findByRole('button', { name: `11月${date}日 受付終了` });
-      expect(ended.textContent).toContain(view === 'calendar' ? '締切' : '受付終了'); expect(ended).toHaveProperty('disabled', true);
+      expect(ended.textContent).toContain('締切'); expect(ended).toHaveProperty('disabled', true);
       fireEvent.click(ended);
     }
     const full = screen.getByRole('button', { name: '11月5日 満席' });
@@ -41,7 +41,7 @@ describe('予約できない理由の札', () => {
     expect(full.textContent).toContain('満席'); expect(full).toHaveProperty('disabled', true);
     if (view === 'list') {
       expect(full.className).toContain('bg-liff-off-bg');
-      expect(full.querySelector('.liff-num')?.className).toContain('text-liff-off-ink');
+      expect(full.className).toContain('disabled:text-liff-off-ink');
     }
   });
   it('古い応答に理由がなくても空きと満席の選択を維持する', async () => {
@@ -60,8 +60,8 @@ describe('予約できない理由の札', () => {
     const cb = draw(); await screen.findByText('この週は空きがありません');
     expect(screen.queryByRole('group', { name: '日付' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '次の週を見る' }));
-    await screen.findByText('11月6日（金）〜11月8日（日）');
-    expect(api.availability).toHaveBeenLastCalledWith('menu', 'staff', '2026-11-06', '2026-11-08', []);
+    await screen.findByText('11月8日（日）');
+    expect(api.availability).toHaveBeenLastCalledWith('menu', 'staff', '2026-11-08', '2026-11-08', []);
     fireEvent.click(screen.getByRole('button', { name: '担当を選び直す' })); expect(cb.back).toHaveBeenCalledOnce();
     expect(cb.select).not.toHaveBeenCalled(); expect(cb.confirm).not.toHaveBeenCalled();
   });
@@ -82,6 +82,33 @@ describe('予約できない理由の札', () => {
       { date: '2026-11-05', start: '10:00', end: '11:00', state: 'closed', remaining: 0 },
     ] }] });
     draw(); expect(await screen.findByRole('button', { name: '11月5日 満席' })).toHaveProperty('disabled', true);
+  });
+
+  it('1日送りで締切の日を見ても満席や通知と誤案内しない', async () => {
+    vi.mocked(api.bookingSettings).mockResolvedValue({ liff_date_view: 'list', liff_calendar_mode: 'week-only', booking_window_days: 7 });
+    vi.mocked(api.availability).mockResolvedValue({ by_staff: [{ staff_id: 'staff', display_name: '指名なし', slots: [
+      { date: '2026-11-02', start: '10:00', end: '11:00' },
+    ], unavailable_dates: { '2026-11-01': 'past_cutoff' } }] });
+    draw(); await screen.findByRole('button', { name: '11月2日 空きあり', pressed: true });
+    fireEvent.click(screen.getByRole('button', { name: '前の日' }));
+    expect(await screen.findByText('この日は受付終了です。ほかの日を選んでください。')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /空いたら知らせる/ })).toBeNull();
+  });
+
+  it('点を隠しても締切と満席は残し、締切日を月の選択へ持ち込まない', async () => {
+    vi.mocked(api.bookingSettings).mockResolvedValue({ liff_date_view: 'list', liff_calendar_mode: 'week-first', liff_vacancy_dots: 0, booking_window_days: 7 });
+    vi.mocked(api.availability).mockResolvedValue({ by_staff: [{ staff_id: 'staff', display_name: '指名なし', slots: [
+      { date: '2026-11-02', start: '10:00', end: '11:00' },
+      { date: '2026-11-03', start: '10:00', end: '11:00', state: 'full', remaining: 0 },
+    ], unavailable_dates: { '2026-11-01': 'past_cutoff' } }] });
+    draw(); const open = await screen.findByRole('button', { name: '11月2日 空きあり', pressed: true });
+    expect(open.textContent).not.toContain('空き');
+    expect(screen.getByRole('button', { name: '11月1日 受付終了' }).textContent).toContain('締切');
+    expect(screen.getByRole('button', { name: '11月3日 満席' }).textContent).toContain('満席');
+    fireEvent.click(screen.getByRole('button', { name: '前の日' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'カレンダー' }));
+    expect((await screen.findByRole('button', { name: '11月1日 受付終了' })).getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByRole('button', { name: 'この日の時間を選ぶ' })).toHaveProperty('disabled', true);
   });
 
 });

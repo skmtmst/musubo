@@ -93,7 +93,7 @@ it('予約入口から質問・409・同じ入力の再試行まで届く', asyn
   fireEvent.click(await screen.findByRole('button', { name: /担当者/ }))
   fireEvent.click(screen.getByRole('button', { name: '日時を選ぶ' }))
   fireEvent.click(await screen.findByRole('button', { name: /10:00/ }))
-  fireEvent.click(screen.getByRole('button', { name: '内容を確かめる' }))
+  fireEvent.click(screen.getByRole('button', { name: '次へ' }))
   const input = await screen.findByLabelText('事前の質問')
   fireEvent.change(input, { target: { value: '試験の回答' } })
   await waitFor(() => expect((screen.getByRole('button', { name: 'この内容で予約をリクエストする' }) as HTMLButtonElement).disabled).toBe(false))
