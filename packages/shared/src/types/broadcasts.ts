@@ -29,8 +29,8 @@ export interface Broadcast {
   scheduledAt: string | null;
   /** 配信完了日時 (ISO 8601) */
   sentAt: string | null;
-  /** 配信対象人数 */
-  totalCount: number;
+  /** 配信対象人数。未送信で数を確かめられない場合は null。 */
+  totalCount: number | null;
   /** 配信成功人数 */
   successCount: number;
   /** 作成日時 (ISO 8601) */

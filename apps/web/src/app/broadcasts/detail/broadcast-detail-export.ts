@@ -4,7 +4,8 @@ type BroadcastDetailExport = {
   status: string
   sentAt: string | null
   scheduledAt: string | null
-  totalCount: number
+  /** 未送信で人数を確かめられないときは null（0 と書かない）。 */
+  totalCount: number | null
   successCount: number
   delivered: number | null
   uniqueImpression: number | null
@@ -20,7 +21,7 @@ export function broadcastDetailCsv(
   detail: BroadcastDetailExport,
   formatDateTime: (value: string | null | undefined) => string,
 ): string {
-  const failed = detail.status === 'sent'
+  const failed = detail.status === 'sent' && detail.totalCount !== null
     ? Math.max(0, detail.totalCount - detail.successCount)
     : '—'
   const rows: Array<Array<string | number>> = [
@@ -29,7 +30,7 @@ export function broadcastDetailCsv(
       detail.title,
       STATUS_LABELS[detail.status] ?? detail.status,
       formatDateTime(detail.sentAt ?? detail.scheduledAt),
-      detail.totalCount,
+      detail.totalCount ?? '未確定（送る前に確認）',
       detail.successCount,
       failed,
       detail.delivered ?? '—',

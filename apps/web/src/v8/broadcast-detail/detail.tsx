@@ -364,7 +364,7 @@ export default function BroadcastDetail({
           label="配信の詳細"
           items={[
             { label: '概要', current: tab === 'overview', onClick: () => onSelectTab('overview') },
-            { label: `宛先 ${formatNumber(total)}`, current: tab === 'recipients', onClick: () => onSelectTab('recipients') },
+            { label: `宛先 ${total === null ? '未確定' : formatNumber(total)}`, current: tab === 'recipients', onClick: () => onSelectTab('recipients') },
             { label: '記録', current: tab === 'activity', onClick: () => onSelectTab('activity') },
           ]}
         />
@@ -374,7 +374,7 @@ export default function BroadcastDetail({
 
           <h3 className={styles.secTitle}>{isSent ? '配信した設定' : '配信の設定'}</h3>
           <dl className={styles.rows}>
-            <Row label="対象" value={`${audienceLabel} ${formatNumber(total)} 人`} />
+            <Row label="対象" value={`${audienceLabel} ${audienceCountText(total)}`} />
             <Row
               label={isSent ? '送った日時' : '送る日時'}
               value={
@@ -451,7 +451,7 @@ export default function BroadcastDetail({
         broadcastId={broadcast.id} accounts={broadcastOperationAccounts(broadcast)}
         title={broadcast.title}
         description={broadcast.scheduledAt
-          ? `${formatBroadcastDateTime(broadcast.scheduledAt)} に送る予定の ${formatNumber(total)} 人 に送らなくなります。取り消すと下書きに戻り、もう一度予約できます。${approvalStatus && approvalStatus !== 'none' ? '承認はやり直しになります。' : ''}`
+          ? `${formatBroadcastDateTime(broadcast.scheduledAt)} に送る予定の ${total === null ? '対象の友だち' : `${formatNumber(total)} 人`} に送らなくなります。取り消すと下書きに戻り、もう一度予約できます。${approvalStatus && approvalStatus !== 'none' ? '承認はやり直しになります。' : ''}`
           : '予約が取り消され、この配信は送られなくなります。書いた内容は下書きとして残るので、作り直しにはなりません。'}
         busy={cancelling}
         error={cancelError}
@@ -532,10 +532,18 @@ export function CancelReservationDialog({
   )
 }
 
+/** 未送信で人数を確かめられない（null）ときは 0 人と混ぜず、送る前に数えると書く。 */
+const UNCONFIRMED_AUDIENCE = '人数は未確定（送る前に確認）'
+function audienceCountText(total: number | null): string {
+  return total === null ? UNCONFIRMED_AUDIENCE : `${formatNumber(total)} 人`
+}
+
 /** 見出しの下の1行：種類・対象（人数）・送る/送った日時。 */
 function metaLine(broadcast: ApiBroadcast, audienceLabel: string): string {
   const kind = messageTypeLabel(broadcast.messageType)
-  const audience = broadcast.status === 'sent' ? audienceLabel : `${audienceLabel}（${formatNumber(broadcast.totalCount)} 人）`
+  // 括弧を重ねないよう、未確定は「・」で続ける。
+  const audience = broadcast.status === 'sent' ? audienceLabel
+    : broadcast.totalCount === null ? `${audienceLabel}・${UNCONFIRMED_AUDIENCE}` : `${audienceLabel}（${formatNumber(broadcast.totalCount)} 人）`
   const { status: displayStatus } = displayStatusOf(broadcast)
   const when = broadcast.status === 'sent'
     ? (broadcast.sentAt ? `${formatBroadcastDateTime(broadcast.sentAt)} に送信` : displayStatus === 'needs_confirmation' ? '確認が必要' : '送信済み')
@@ -671,7 +679,8 @@ function Overview({
   const opened = insight?.opens?.count ?? insight?.uniqueImpression ?? null
   const openRate = insight?.opens?.rate ?? insight?.openRate ?? null
   const unknownCount = broadcast.ledger?.unknown ?? 0
-  const failedCount = broadcast.ledger ? broadcast.ledger.failed : Math.max(0, total - broadcast.successCount)
+  // 人数が未確定（null）のときは失敗数も作らない。0 人と読み替えない。
+  const failedCount = broadcast.ledger ? broadcast.ledger.failed : total === null ? null : Math.max(0, total - broadcast.successCount)
   const needsConfirmation = displayStatus === 'needs_confirmation' || unknownCount > 0
   const unknownNotice = unknownCount > 0
     ? `${formatNumber(unknownCount)}件は届いたか確かめられませんでした。LINE の側で確かめてください。`
@@ -745,18 +754,18 @@ function Overview({
         <Progress
           state="active"
           title="送信中"
-          percent={total > 0 ? (broadcast.successCount / total) * 100 : 0}
-          countText={`${formatNumber(broadcast.successCount)} / ${formatNumber(total)} 件`}
+          percent={total !== null && total > 0 ? (broadcast.successCount / total) * 100 : 0}
+          countText={`${formatNumber(broadcast.successCount)} / ${total === null ? '未確定' : formatNumber(total)} 件`}
         />
       ) : null}
       <KpiBand>
         {isSent ? (
           <>
-            <KpiCard title="届いた" value={delivered} unit="人" detail={`送信成功 ${rateText(total > 0 ? delivered / total : null)}`} presentation="band" />
+            <KpiCard title="届いた" value={delivered} unit="人" detail={`送信成功 ${rateText(total !== null && total > 0 ? delivered / total : null)}`} presentation="band" />
             <KpiCard title="開いた" value={insightReady ? opened : null} unit="人" detail={waiting ?? `開封 ${rateText(openRate)}`} presentation="band" />
             <KpiCard title="押した" value={insightReady ? insight?.uniqueClick ?? null : null} unit="人" detail={waiting ?? `クリック ${rateText(insight?.clickRate)}`} presentation="band" />
             {/* ブロックは単独では取れない。届かなかった数（送信失敗を含む）を出し、内訳は下の「エラー」に書く。 */}
-            <KpiCard title="ブロック" value={failedCount} unit="人" detail={rateText(total > 0 ? failedCount / total : null)} presentation="band" />
+            <KpiCard title="ブロック" value={failedCount} unit="人" detail={rateText(total !== null && total > 0 && failedCount !== null ? failedCount / total : null)} presentation="band" />
           </>
         ) : (
           <>
@@ -835,7 +844,7 @@ function Overview({
             <h3 className={styles.secTitle}>エラー</h3>
             {needsConfirmation ? <p className={styles.plain}>{unknownNotice}</p> : null}
             <p className={styles.plain}>
-              {failedCount > 0 ? `送信に失敗した人がいます（${formatNumber(failedCount)} 人）。` : '送信に失敗した人はいません（0 人）。'}
+              {failedCount === null ? '送信に失敗した人の数を確かめられませんでした。' : failedCount > 0 ? `送信に失敗した人がいます（${formatNumber(failedCount)} 人）。` : '送信に失敗した人はいません（0 人）。'}
             </p>
           </section>
         </>
