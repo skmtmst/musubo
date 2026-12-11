@@ -7,7 +7,7 @@ export function registerSendMessage(server: McpServer): void {
     "send_message",
     "Send a text, image, or flex message to a specific friend. Use messageType 'image' for standalone image messages, 'flex' for rich card layouts.",
     {
-      idempotencyKey: z.string().min(1).max(200).optional().describe("Reuse the same key when retrying the same send; omit for a new send."),
+      idempotencyKey: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i).optional().describe("RFC 4122 UUID (v1-v5). Reuse the same UUID when retrying the same send; omit for a new send."),
       friendId: z.string().describe("The friend's ID to send the message to"),
       content: z
         .string()
