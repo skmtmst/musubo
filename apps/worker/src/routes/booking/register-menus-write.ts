@@ -12,7 +12,7 @@ import type { BookingMenuReorderRequest } from '@line-crm/shared';
 
 import { BOOKING_MENUS_KEY } from '@line-crm/shared';
 import { requirePermission } from '../../middleware/role-guard.js';
-import { findIdempotencyResponse, saveIdempotencyResponse } from '../../features/booking/booking-idempotency/index.js';
+import { findIdempotencyResponse, reserveIdempotencyResponse, completeIdempotencyResponse, releaseReservedIdempotencyResponse } from '../../features/booking/booking-idempotency/index.js';
 import { MENU_IDEMPOTENCY_TTL_MINUTES } from '../../features/booking/booking-types/index.js';
 import { resolveAccountIdAdmin } from './identity.js';
 import { MenuBookingRuleBody, readMenuBase, readMenuBookingRules } from './menu-input.js';
@@ -35,14 +35,30 @@ booking.post('/api/booking/admin/menus', requirePermission(BOOKING_MENUS_KEY), i
   const idemKey = c.req.header('Idempotency-Key')?.trim() || null;
   const staffSubject = c.get('staff')?.id ?? 'admin';
   const idemScope = {
-    key: idemKey ?? '',
+    key: JSON.stringify(['admin-menu',accountId,staffSubject,idemKey]),
     lineAccountId: accountId,
     friendId: staffSubject,
     now: new Date(),
   };
   if (idemKey) {
-    const cached = await findIdempotencyResponse(c.env.DB, idemScope);
-    if (cached) return c.json(cached.body as Record<string, unknown>, cached.status as 201);
+    let cached = await findIdempotencyResponse(c.env.DB, idemScope);
+    // 旧版が保存したキーも同じ店のメニューに限って引き継ぐ。
+    if(!cached){
+      const legacy=await findIdempotencyResponse(c.env.DB,{...idemScope,key:idemKey});
+      const legacyId=(legacy?.body as {id?:unknown}|undefined)?.id;
+      if(legacy?.status===201 && typeof legacyId==='string' && await c.env.DB.prepare('SELECT id FROM menus WHERE id=? AND line_account_id=?').bind(legacyId,accountId).first())cached=legacy;
+    }
+    if (cached) {
+      if(cached.status===201)return c.json(cached.body as Record<string,unknown>,201);
+      const saved=cached.body as {id?:string;booking_id?:string};
+      const menuId=saved.id??saved.booking_id;
+      if(menuId && await c.env.DB.prepare('SELECT id FROM menus WHERE id=? AND line_account_id=?').bind(menuId,accountId).first()) {
+        await recordMenuVersion(c.env.DB,{menuId,staffId:c.get('staff')?.id??null});
+        await completeIdempotencyResponse(c.env.DB,{...idemScope,status:201,body:{id:menuId,version:1}});
+        return c.json({id:menuId,version:1},201);
+      }
+      return c.json({error:'request_in_progress'},409);
+    }
   }
   const b = await c.req.json<{
     name: string;
@@ -76,7 +92,16 @@ booking.post('/api/booking/admin/menus', requirePermission(BOOKING_MENUS_KEY), i
   const extraRules:Record<string,unknown>={...rules.value};if(audience){extraRules.audience_mode=audience.mode;extraRules.audience_tag_ids_json=JSON.stringify(audience.ids);}
   addons.sets.forEach((set,i)=>{extraRules[set.split(' = ')[0]]=addons.values[i];});
   const id = crypto.randomUUID();
+  if(idemKey){
+    await c.env.DB.prepare('DELETE FROM booking_idempotency_keys WHERE key=? AND line_account_id=? AND friend_id=? AND expires_at<=?').bind(idemScope.key,accountId,staffSubject,idemScope.now.toISOString()).run();
+    if(!await reserveIdempotencyResponse(c.env.DB,{...idemScope,body:{booking_id:id},ttlMinutes:MENU_IDEMPOTENCY_TTL_MINUTES})){
+      const saved=await findIdempotencyResponse(c.env.DB,idemScope);
+      if(saved?.status===201)return c.json(saved.body as Record<string,unknown>,201);
+      return c.json({error:'request_in_progress'},409);
+    }
+  }
   const ruleColumns = Object.keys(extraRules);
+  try {
   await c.env.DB
     .prepare(
       // 受付条件は送られたものだけを列に足す。送られなければ既定値
@@ -104,17 +129,17 @@ booking.post('/api/booking/admin/menus', requirePermission(BOOKING_MENUS_KEY), i
       ...ruleColumns.map((col) => extraRules[col]),
     )
     .run();
-  // 同じキーの再送には作り直さずこの応答を返す。24時間の窓。
-  if (idemKey) {
-    await saveIdempotencyResponse(c.env.DB, {
-      ...idemScope,
-      status: 201,
-      body: { id, version: 1 },
-      ttlMinutes: MENU_IDEMPOTENCY_TTL_MINUTES,
-    });
+  } catch(error) {
+    if(idemKey){
+      try{
+        if(!await c.env.DB.prepare('SELECT id FROM menus WHERE id=? AND line_account_id=?').bind(id,accountId).first())await releaseReservedIdempotencyResponse(c.env.DB,{...idemScope,bookingId:id});
+      }catch{/* DBの結果が不明ならキーを保持し、次の再送で同じIDを照合する。 */}
+    }
+    throw error;
   }
-  // 作った時点の中身を最初の版として残す（T）。
-  await recordMenuVersion(c.env.DB, { menuId: id, staffId: c.get('staff')?.id ?? null });
+  // INSERT後に応答を失っても、確保済みIDから初版と応答を回収できる。
+  await recordMenuVersion(c.env.DB,{menuId:id,staffId:c.get('staff')?.id??null});
+  if(idemKey)await completeIdempotencyResponse(c.env.DB,{...idemScope,status:201,body:{id,version:1}});
   return c.json({ id, version: 1 }, 201);
 });
 
