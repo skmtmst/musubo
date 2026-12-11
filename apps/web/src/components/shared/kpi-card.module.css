@@ -27,17 +27,15 @@
 }
 .digitWindow { height: 1lh; overflow: hidden; }
 .digitColumn {
-  display: flex;
-  flex-direction: column;
-  /* 撮影などでanimationだけを無効にしても最終の数字を出す。
-     始めの段も本当の数字なので、動きが進まない時も正しい値に見える。 */
-  transform: translateY(calc(-200% / 3));
+  display: block;
+  transform-origin: center bottom;
+  /* 1つの本当の桁だけを奥から起こす。animationが止まっても正しい値。 */
+  transform: rotateX(0deg);
   animation: kpi-digit-roll var(--motion-kpi-roll) var(--motion-ease-out) backwards;
 }
-.digitColumn > span { height: 1lh; }
 @keyframes kpi-digit-roll {
-  from { transform: translateY(0); }
-  to { transform: translateY(calc(-200% / 3)); }
+  from { transform: rotateX(-60deg); }
+  to { transform: rotateX(0deg); }
 }
 @media (prefers-reduced-motion: reduce) {
   .rollingValue[data-kpi-rolling] > .actualValue { opacity: 1; }
