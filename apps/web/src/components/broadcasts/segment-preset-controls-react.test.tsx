@@ -179,6 +179,19 @@ describe('保存した対象条件の数（sqFXf）', () => {
     expect(values).toEqual(['—', '—', '—'])
     expect(document.querySelectorAll('[data-not-connected]')).toHaveLength(3)
   })
+
+  it('取れない理由は開発の言葉を使わず、いま使える確かめ方と、まだ出せない範囲を運用者の言葉で書く', async () => {
+    render(<SegmentPresetControls accountId="acc-1" value={condition} onApply={() => {}} />)
+    await openChooser()
+    const reasons = [...document.querySelectorAll('[data-not-connected]')].map((item) => item.textContent ?? '')
+    expect(reasons).toHaveLength(3)
+    for (const reason of reasons) {
+      expect(reason).not.toMatch(/口|接続|繋が/)
+    }
+    expect(reasons[0]).toContain('この条件で送る人数')
+    expect(reasons[1]).toContain('まだ記録していません')
+    expect(reasons[2]).toContain('まだ記録していません')
+  })
 })
 
 describe('押せない理由を本文に出す', () => {

@@ -20,21 +20,24 @@ import { TextField as SharedTextField } from '@/components/shared/text-field'
 /**
  * 保存した対象条件の数（設計 `sqFXf` のKPI3枚）。
  *
- * まだ繋がっていないので、数の代わりに理由を出す。文言は画面共通の
- * 「未接続」の書き方にそろえる。
+ * どれもまだ取れないので、数の代わりに「—」と理由を出す。理由は運用者の言葉で、
+ * 何が出せないかと、いま代わりにどこで確かめられるかを書く（`source` は足りない口の印で、画面には出さない）。
  */
 const PRESET_KPIS = [
   {
     label: 'いま当てはまる人数',
     source: '保存した条件ごとに人数を数える口',
+    note: 'この窓では数えていません。条件を読み込むと、この画面の「この条件で送る人数」で確かめられます。',
   },
   {
     label: 'この条件を使っている配信',
     source: '条件の使い先を返す口',
+    note: 'どの配信で使ったかは、まだ記録していません。',
   },
   {
     label: '最後に使った日',
     source: '条件を使った記録',
+    note: '使った日は、まだ記録していません。',
   },
 ] as const
 
@@ -276,7 +279,7 @@ export default function SegmentPresetControls({
               <div key={kpi.label} className="bg-canvas p-3">
                 <dt className="text-ink-faint text-xs">{kpi.label}</dt>
                 <dd className="text-ink-faint mt-1 text-lg font-bold tabular-nums">{NOT_AVAILABLE}</dd>
-                <dd className="mt-0.5"><NotConnected source={kpi.source} /></dd>
+                <dd className="mt-0.5"><NotConnected source={kpi.source} text={kpi.note} /></dd>
               </div>
             ))}
           </dl>
