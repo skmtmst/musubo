@@ -53,6 +53,7 @@ const recipes = [
   { source: 'v8/restaurant/google/post-media-picker-dialog.tsx', path: '/restaurant-test/google?tab=posts&view=new&kind=standard', open: async page => { await button(page, '登録メディアから選択する').click() } },
   { source: 'v8/contents/media-upload-dialog.tsx', path: '/contents', open: async page => { await button(page, /メディアを登録|ファイルを入れる/).click() } },
   { source: 'v8/contents/list.tsx', path: '/contents', open: async page => { await page.locator('main [data-qa-open="YfTfJ"]').first().click(); await page.getByRole('menuitem', { name: '削除する', exact: true }).click() } },
+  { source: 'components/templates/create-dialog.tsx', path: '/templates/edit?kind=rich_message', dialogTitle: 'リッチメッセージを作る', open: async page => { await page.getByRole('dialog', { name: 'リッチメッセージを作る', exact: true }).waitFor() } },
   { source: 'v8/auto-replies/quick-create.tsx', path: '/auto-replies', open: async page => { await menu(page, /ルールを作る/, 'かんたんに作る') } },
 ]
 

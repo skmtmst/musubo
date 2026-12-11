@@ -57,9 +57,15 @@ function runStatusLabel(status: string): string {
   return '状態を確認できません'
 }
 
-export default function RichMenuDetailV8({ groupId }: { groupId: string }) {
+export default function RichMenuDetailV8({ groupId, onDraft }: {
+  groupId: string
+  /** 直す窓の下に置くとき：下書き（見せる詳細が無い）と分かったら知らせる。渡すと、直す画面への付け替えはしない。 */
+  onDraft?: () => void
+}) {
   const saveErrors = useSaveFormErrors()
   const router = useRouter()
+  const onDraftRef = useRef(onDraft)
+  onDraftRef.current = onDraft
   const samePageUrl = useSamePageUrl()
   usePageCrumbs([{ label: 'ホーム', href: '/' }, { label: 'リッチメニュー', href: '/rich-menus' }])
   const [group, setGroup] = useState<Group | null>(null)
@@ -139,6 +145,7 @@ export default function RichMenuDetailV8({ groupId }: { groupId: string }) {
       const data = res.data as unknown as Group
       // 下書きは見せる物が無い。直す画面（ウィザードの手順①）へ。
       if (data.status !== 'published') {
+        if (onDraftRef.current) { onDraftRef.current(); return }
         samePageUrl.replace(`/rich-menus/edit?id=${encodeURIComponent(groupId)}&step=shape`)
         return
       }

@@ -81,9 +81,10 @@ describe('リッチメニュー編集の確認窓', () => {
     expect(ask).toContain('removed.some(pageHasSettings)')
     const remove = implementationBody('v8/rich-menus/new/create-tab-actions.tsx', 'applyMenuTabCount')
     expect(remove).toContain('removePageBlockers(pages.slice(count), remaining).length > 0) return')
-    const dialog = confirmDialogWith(src, 'blockers.length > 0')
+    /* 確かめの窓は別のファイル（create-tab-count-confirm.tsx）。閉じる操作は作る手順から受け取る。 */
+    const dialog = confirmDialogWith(read('v8/rich-menus/new/create-tab-count-confirm.tsx'), 'blockers.length > 0')
     expect(dialog).toContain('onConfirm={blockers.length === 0 && next !== null')
-    expect(dialog).toContain('onCancel={() => setPendingTabCount(null)}')
+    expect(dialog).toContain('onCancel={onCancel}')
     expect(remove).toContain('const count = next + 1')
 
   })
