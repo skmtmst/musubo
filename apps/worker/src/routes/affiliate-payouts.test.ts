@@ -288,3 +288,11 @@ describe('bounded payout export retries', () => {
     expect(bucket.put.mock.calls[0][2].customMetadata).toEqual({ exportedByStaffId: 'staff-1' });
   });
 });
+
+
+it('keeps finite numeric payout amounts numeric, including negative adjustments', async () => {
+  const original = await dbMocks.getAffiliatePayoutBatchExport();
+  dbMocks.getAffiliatePayoutBatchExport.mockResolvedValueOnce({ ...original, lines: [{ ...original.lines[0], amount: -500 }] });
+  expect((await request('/api/affiliate-payout-batches/batch-1/export', { method: 'POST', body: { lineAccountId: 'account-1', expectedVersion: 1 }, headers: { 'Idempotency-Key': 'negative-amount-test', 'X-Step-Up-Token': 'fresh' } })).status).toBe(200);
+  expect(new TextDecoder().decode(bucket.put.mock.calls[0][1])).toContain('ﾀﾅｶ,-500\r\n');
+});

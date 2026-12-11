@@ -72,6 +72,7 @@ function randomToken(bytes = 32): string {
 }
 
 function csvCell(value: string | number): string {
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
   // Spreadsheet applications interpret these prefixes even in quoted CSV cells.
   const raw = String(value);
   const text = /^[=+@\-\t\r\n]/.test(raw) ? "'" + raw : raw;
