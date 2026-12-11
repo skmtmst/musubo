@@ -238,7 +238,7 @@ export default function BulkRunDialog({
       if (!stillHere()) return
       /*
         確認の後にタグが付けられなくなった（実行は作られていない）。「見つかりません」にせず、
-        サーバーで数え直した最新の対象と理由を確認へ出す。数え直しに失敗したら今までの失敗の表示。
+        サーバーで再集計した最新の対象と理由を確認へ出す。数え直しに失敗したら今までの失敗の表示。
       */
       if (err instanceof ApiError && err.code === 'tag_not_assignable') {
         /*
@@ -431,7 +431,7 @@ export default function BulkRunDialog({
                   /* 別のタグなどを選んだら、前の入力で断られた理由を消す。欄が自動で空になっただけなら残す。 */
                   if (next.resourceId && next.resourceId !== input.resourceId) setFailure(null)
                   setInput(next)
-                  /* 数えられなかったのは前の入力。選び直したら失敗の表示を消す（付けられなくなったタグを欄が外したときも同じ）。 */
+                  /* 対象件数の取得失敗は入力にひもづく。選択変更や、付与できないタグの自動解除時には失敗表示を消す。 */
                   setPreviewState((state) => state === 'error' ? 'idle' : state)
                 }} />
             </div>
