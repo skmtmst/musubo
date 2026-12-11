@@ -106,3 +106,32 @@ it('flex:0の子は中身の幅で固定し縦に崩さない（E29）', () => {
   expect(wrap.style.flex).toBe('0 0 auto')
   expect(wrap.style.maxWidth).toBe('100%')
 })
+
+describe('Flex ボタンの高さと指定色', () => {
+  const drawButtons = (contents: unknown[]) => render(<FlexPreview content={JSON.stringify({ type: 'bubble', footer: { type: 'box', layout: 'vertical', contents } })} />)
+  const button = (label: string, props: Record<string, string> = {}) => ({ type: 'button', action: { type: 'message', label, text: label }, ...props })
+
+  it('sm のボタンは md と既定より低く、文字は中央に置く', () => {
+    const view = drawButtons([button('小', { height: 'sm' }), button('標準', { height: 'md' }), button('既定')])
+    const small = view.getByText('小').style
+    const medium = view.getByText('標準').style
+    expect(Number.parseFloat(small.minHeight)).toBeLessThan(Number.parseFloat(medium.minHeight))
+    expect(view.getByText('既定').style.minHeight).toBe(medium.minHeight)
+    expect(small.alignItems).toBe('center')
+  })
+
+  it('色指定のない secondary と primary の既存の配色を保つ', () => {
+    const view = drawButtons([button('薄い塗り', { style: 'secondary' }), button('主ボタン', { style: 'primary' }), button('指定なし')])
+    expect(view.getByText('薄い塗り').style.backgroundColor).toBe('#f5f5f5')
+    expect(view.getByText('主ボタン').style.color).toBe('#fff')
+    expect(view.getByText('指定なし').style.backgroundColor).toBe('transparent')
+  })
+
+  it('secondary の色は背景へ、link の色は文字へ反映する', () => {
+    const view = drawButtons([button('薄い青', { style: 'secondary', color: '#dbeafe' }), button('赤いリンク', { style: 'link', color: '#e11d48' })])
+    expect(view.getByText('薄い青').style.backgroundColor).toBe('#dbeafe')
+    expect(view.getByText('薄い青').style.color).toBe('#333')
+    expect(view.getByText('赤いリンク').style.color).toBe('#e11d48')
+    expect(view.getByText('赤いリンク').style.backgroundColor).toBe('transparent')
+  })
+})

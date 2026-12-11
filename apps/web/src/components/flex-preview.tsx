@@ -116,16 +116,21 @@ function FlexButton({ node }: { node: FlexNode }) {
   const isLink = !node.style || node.style === 'link'
   const btnColor = node.color || (isPrimary ? 'var(--color-accent)' : undefined)
   const style: React.CSSProperties = {
-    display: 'block',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
     width: '100%',
-    padding: '10px 16px',
+    // LINE の sm / md を区別するプレビュー寸法。実機ごとの画素一致は保証しない。
+    minHeight: node.height === 'sm' ? '40px' : '52px',
+    boxSizing: 'border-box',
+    padding: '0 16px',
     borderRadius: 'var(--radius-control)',
     fontSize: '14px',
     fontWeight: isLink ? 400 : 600,
     textAlign: 'center',
     cursor: 'default',
     border: 'none',
-    backgroundColor: isPrimary ? btnColor : isLink ? 'transparent' : '#f5f5f5',
+    backgroundColor: isPrimary ? btnColor : isLink ? 'transparent' : (btnColor || '#f5f5f5'),
     color: isPrimary ? '#fff' : isLink ? (btnColor || 'var(--tpl-rt-rich-link)') : '#333',
   }
   return <div style={style}>{node.action?.label || 'Button'}</div>
