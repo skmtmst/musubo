@@ -12,6 +12,7 @@ import Button from '@/components/shared/button'
 import CheckCard from '@/components/shared/check-card'
 import Notice from '@/components/shared/notice'
 import ListState from '@/components/shared/list-state'
+import { isForbidden } from '@/components/shared/api-error-message'
 import StepUpPrompt, { isStepUpRequired, type StepUpRequest } from '@/components/step-up-prompt'
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
 import { RegistrationPaymentRecovery } from './musubo-payment-recovery'
@@ -25,6 +26,33 @@ const dateTime = (value: string) => new Intl.DateTimeFormat('ja-JP', {
   timeZone: 'Asia/Tokyo', year: 'numeric', month: 'long', day: 'numeric',
   hour: '2-digit', minute: '2-digit',
 }).format(new Date(value))
+
+/**
+ * 読み込めない理由ごとの見出し・説明・次の行動。押しても直らない理由に再試行を出さない。
+ * termination・individual_quote は請求の概要で確かめた理由、ほかは Worker の code。
+ */
+type AdditionBlockReason = LineAdditionBlock | 'contract' | 'no_line' | 'customer' | 'not_configured'
+const blockCopy: Record<AdditionBlockReason, { title: string; body: string; href: string; label: string }> = {
+  termination: { title: '利用終了の予約中は、LINEを追加できません', body: '追加するには、先に終了の予約を取り消してください。',
+    href: '/hq/billing', label: '請求の画面を開く' },
+  individual_quote: { title: '11個目からは、個別にお見積もりします', body: 'サポートへご連絡ください。',
+    href: '/hq/support', label: 'サポートに質問する' },
+  contract: { title: '今の契約では、LINEを追加できません',
+    body: '契約が始まる前か終了したあと、または請求の準備が整っていない間は追加できません。請求の画面で契約の状態を確かめてください。',
+    href: '/hq/billing', label: '請求の画面を開く' },
+  no_line: { title: '使っているLINEがないため、追加できません',
+    body: 'LINEを1つ以上使っているときに追加できます。アカウントの一覧で、LINEの状態を確かめてください。',
+    href: '/accounts', label: 'アカウントの一覧を開く' },
+  customer: { title: 'お支払いの登録を確認できないため、追加できません',
+    body: 'お支払い先の登録が見つかりません。サポートへご連絡ください。', href: '/hq/support', label: 'サポートに質問する' },
+  not_configured: { title: '決済の準備ができていないため、追加できません',
+    body: 'musuboの決済の設定が済んでいません。サポートへご連絡ください。', href: '/hq/support', label: 'サポートに質問する' },
+}
+const blockByCode: Record<string, AdditionBlockReason> = {
+  MUSUBO_LINE_ADDITION_NO_ACTIVE_LINE: 'no_line',
+  MUSUBO_LINE_ADDITION_CUSTOMER_UNAVAILABLE: 'customer',
+  MUSUBO_BILLING_NOT_CONFIGURED: 'not_configured',
+}
 
 function additionHref(additionId: string) {
   return billingPath + '?' + new URLSearchParams({ additionId })
@@ -61,7 +89,8 @@ function MusuboLineAdditionPage({ target }: { target?: MusuboLineAdditionTarget 
   const [busy, setBusy] = useState(false)
   const [agreed, setAgreed] = useState(false)
   const [detailsOpen, setDetailsOpen] = useState(false)
-  const [blocked, setBlocked] = useState<LineAdditionBlock | null>(null)
+  const [blocked, setBlocked] = useState<AdditionBlockReason | null>(null)
+  const [loadError, setLoadError] = useState<unknown>(undefined)
   const [error, setError] = useState('')
   const [stepUp, setStepUp] = useState<StepUpRequest | null>(null)
   const busyLock = useRef(false)
@@ -85,11 +114,15 @@ function MusuboLineAdditionPage({ target }: { target?: MusuboLineAdditionTarget 
       setLoadState('ready')
     }).catch(async caught => {
       if (disposed) return
-      if (!target && caught instanceof ApiError && caught.status === 409) {
+      const coded = caught instanceof ApiError && caught.code ? blockByCode[caught.code] : undefined
+      if (coded) {
+        setBlocked(coded)
+      } else if (!target && caught instanceof ApiError && caught.status === 409) {
         const reason = await readLineAdditionBlock()
         if (disposed) return
-        setBlocked(reason)
+        setBlocked(reason ?? (caught.code === 'MUSUBO_LINE_ADDITION_UNAVAILABLE' ? 'contract' : null))
       }
+      setLoadError(caught)
       const unavailable = target && caught instanceof ApiError && [400, 403, 404].includes(caught.status)
       setLoadState(unavailable ? 'unavailable' : 'failed')
     })
@@ -101,6 +134,8 @@ function MusuboLineAdditionPage({ target }: { target?: MusuboLineAdditionTarget 
   }, [linkedId, router, target])
 
   const retryLoad = useCallback(() => {
+    setBlocked(null)
+    setLoadError(undefined)
     setLoadState('loading')
     setRetryCount(count => count + 1)
   }, [])
@@ -134,14 +169,16 @@ function MusuboLineAdditionPage({ target }: { target?: MusuboLineAdditionTarget 
   if (loadState === 'loading') return <ListState kind="loading" title={target ? '登録の状態を確認しています' : 'LINE追加料金を確認しています'} />
   if (loadState === 'unavailable') return <RegistrationPaymentRecovery state="unavailable" />
   if (loadState === 'failed' && blocked) {
-    const termination = blocked === 'termination'
-    return <AdditionFrame title={termination ? '利用終了の予約中は、LINEを追加できません' : '11個目からは、個別にお見積もりします'}
-      footer={<PageFooter actions={<Button href={termination ? '/hq/billing' : '/hq/support'} variant="primary">
-        {termination ? '請求の画面を開く' : 'サポートに質問する'}</Button>} />}>
+    const copy = blockCopy[blocked]
+    return <AdditionFrame title={copy.title}
+      footer={<PageFooter actions={<Button href={copy.href} variant="primary">{copy.label}</Button>} />}>
       <Card as="section" layout="vertical" padding="default" gap="normal">
-        <p className="text-body">{termination ? '追加するには、先に終了の予約を取り消してください。' : 'サポートへご連絡ください。'}</p>
+        <p className="text-body">{copy.body}</p>
       </Card>
     </AdditionFrame>
+  }
+  if (loadState === 'failed' && isForbidden(loadError)) {
+    return <ListState kind="error" error={loadError} permissionScope="hq" onRetry={retryLoad} />
   }
   if (loadState === 'failed' || !state) return <ListState kind="error" title="LINE追加料金を表示できませんでした" onRetry={retryLoad} />
 
