@@ -5,7 +5,8 @@
  *
  * 試験モードの決済（Stripe）から届いた通知のうち、自動で処理できずに止まっている物を読むだけのカード。
  * 口は api.operations.stripeReviews（GET・オーナーと管理者だけ・100件ずつ続きを読む）。個人情報は口が返さない。
- * 支払いを反映する処理がまだ無いので、押せる再処理のボタンは置かず、行に「再処理しない・できない」理由を出す。
+ * 支払いを反映する処理がまだ無いので、押せる再処理のボタンは置かない。行には、削除済みのお客さま宛は自動で処理しない理由、
+ * それ以外は止まった原因と運用者の次の行動（Stripe の管理画面で確かめ、必要なら手で記録する）を出す。
  * 表の形と列幅は、同じ画面の「確かめていること」の表と同じ値を使う。
  */
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
@@ -45,7 +46,8 @@ const TABLE_DESIGN: GridTableDesign = {
 const HELP = '試験モードの決済（Stripe）から届いた通知のうち、自動で処理できずに止まっているものです。自動で処理を続けている通知は出ません。オーナーと管理者が確認できます。'
 const DENIED = '決済通知の要確認は、オーナーと管理者だけが確認できます。必要なときはオーナーか管理者に頼んでください。'
 const EMPTY = '要確認はありません。自動で処理を続けている通知は、ここには出ません。'
-const NOT_CONNECTED = '支払いを反映する処理が未接続のため、再処理できません。'
+/** 削除済み以外の行で、止まった原因の後に出す運用者の次の行動。種類（予約・月謝など）は口が返さないので決めつけない。 */
+const NEXT_ACTION = 'Stripe の管理画面で支払いを確かめ、必要なら支払いを手で記録してください。'
 
 const DELETED_REASON: Record<string, string> = {
   customer_deleted: '削除済みのお客さまのため自動では処理しません。',
@@ -119,7 +121,7 @@ function isDeleted(item: StripeReviewItem): boolean {
 }
 
 function reasonText(item: StripeReviewItem): string {
-  return own(DELETED_REASON, item.reason) ?? `${own(CAUSE, item.reason) ?? CAUSE.review_required}${NOT_CONNECTED}`
+  return own(DELETED_REASON, item.reason) ?? `${own(CAUSE, item.reason) ?? CAUSE.review_required}${NEXT_ACTION}`
 }
 
 type Loaded = { items: StripeReviewItem[]; hasMore: boolean; nextCursor: string | null }

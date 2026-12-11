@@ -29,6 +29,8 @@ const item = (extra: Partial<StripeReviewItem> = {}): StripeReviewItem => ({
   eventType: 'payment_intent.succeeded', objectKind: 'payment_intent', paymentId: 'pi_test_1',
   amount: 1200, currency: 'jpy', occurredAt: DEC_11, reason: 'stripe_binding_mismatch', ...extra,
 })
+/** 削除済み以外の行の最後に出す、運用者の次の行動。 */
+const NEXT_ACTION = 'Stripe の管理画面で支払いを確かめ、必要なら支払いを手で記録してください。'
 const page = (items: StripeReviewItem[], extra: { hasMore?: boolean; nextCursor?: string | null } = {}) =>
   ({ success: true, data: { items, hasMore: false, nextCursor: null, ...extra } })
 const card = () => screen.findByRole('region', { name: '決済通知の要確認' })
@@ -53,7 +55,7 @@ describe('決済通知の要確認', () => {
     expect(rows[0].textContent).toContain('¥3,300')
     expect(rows[0].textContent).toContain('in_deleted')
     expect(rows[0].textContent).toContain('削除済み')
-    expect(rows[1].textContent).toContain('支払いを反映する処理が未接続のため、再処理できません')
+    expect(rows[1].textContent).toContain(NEXT_ACTION)
     expect(rows[1].textContent).toContain('¥1,200')
     expect(rows[1].textContent).toContain('12/11 19:48')
     expect(rows[1].textContent).toContain('要確認')
@@ -81,8 +83,28 @@ describe('決済通知の要確認', () => {
     expect(unknown.textContent).toContain('種類が分からない通知')
     expect(unknown.textContent).toContain('—')
     expect(unknown.textContent).toContain('自動の処理を最後まで進められませんでした')
+    expect(unknown.textContent).toContain(NEXT_ACTION)
     expect(newReason.textContent).toContain('自動の処理を最後まで進められませんでした')
+    expect(newReason.textContent).toContain(NEXT_ACTION)
     expect(region.textContent).not.toMatch(/review_required|something_new|stripe_binding|payment_intent/)
+  })
+
+  it('削除済み以外の行は止まった原因の後に次の行動を出し、削除済みの行には出さない', async () => {
+    f.reviews.mockResolvedValue(page([
+      item({ paymentId: 'pi_deleted', reason: 'customer_deleted' }),
+      item({ paymentId: 'pi_deleted_unknown', reason: 'customer_deleted_unknown' }),
+      item({ paymentId: 'pi_overdue', reason: 'stripe_binding_overdue' }),
+    ]))
+    render(<PaymentNoticeReviewCard accountId="account-1" access="read" />)
+    const region = await card()
+    await waitFor(() => expect(bodyRows(region)).toHaveLength(3))
+    const [deleted, deletedUnknown, overdue] = bodyRows(region)
+    expect(deleted.textContent).toContain('削除済みのお客さまのため自動では処理しません。')
+    expect(deleted.textContent).not.toContain(NEXT_ACTION)
+    expect(deletedUnknown.textContent).toContain('削除済みのお客さまのため自動では処理しません。削除の時点で処理が終わっていたかは分かりません。')
+    expect(deletedUnknown.textContent).not.toContain(NEXT_ACTION)
+    expect(overdue.textContent).toContain(`30日たっても、この決済に対応する記録が見つかりません。${NEXT_ACTION}`)
+    expect(region.textContent).not.toMatch(/再処理できません/)
   })
 
   it('0件は「要確認はありません」と出す', async () => {
