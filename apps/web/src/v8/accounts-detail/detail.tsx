@@ -11,7 +11,7 @@
  */
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useAccount } from '@/contexts/account-context';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { ArchiveRestore, ArrowLeftRight, Pause, Pencil, Play, QrCode } from 'lucide-react';
 import type { LineAccount } from '@line-crm/shared';
 import { api, ApiError } from '@/lib/api';
@@ -49,6 +49,7 @@ const LINKS = [
 ] as const
 
 export default function AccountDetailV8() {
+  const router = useRouter()
   const { setSelectedAccountId } = useAccount()
   const opsStatusShown = useOpsStatusVisible()
   const archiveReasonId = useId()
@@ -385,7 +386,7 @@ export default function AccountDetailV8() {
             <Card variant="aside" aria-labelledby="acd-cando">
               <CardHeader size="stacked" headingLevel={3} titleId="acd-cando" title="このアカウントでできること" />
               <p className={styles.bullets}>{CAN_DO}</p>
-              {!account.archivedAt && <Button href="/?qr=base" onClick={() => setSelectedAccountId(account.id)} className={styles.fit}><QrCode size={16} aria-hidden="true" />友だち追加URLとQRを見る</Button>}
+              {!account.archivedAt && <Button type="button" onClick={() => { setSelectedAccountId(account.id); router.push('/?qr=base') }} className={styles.fit}><QrCode size={16} aria-hidden="true" />友だち追加URLとQRを見る</Button>}
             </Card>
             <Card variant="aside" aria-labelledby="acd-careful">
               <CardHeader size="stacked" headingLevel={3} titleId="acd-careful" title="気をつけること" />

@@ -16,9 +16,10 @@ vi.hoisted(() => {
 })
 
 const selectAccount = vi.hoisted(() => vi.fn())
+const navigate = vi.hoisted(() => vi.fn())
 let search = 'id=acc-1'
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn(), replace: () => {}, refresh: () => {}, back: () => {}, forward: () => {}, prefetch: () => {} }),
+  useRouter: () => ({ push: navigate, replace: () => {}, refresh: () => {}, back: () => {}, forward: () => {}, prefetch: () => {} }),
   usePathname: () => '/accounts/detail',
   useSearchParams: () => new URLSearchParams(search),
 }))
@@ -445,15 +446,17 @@ it('別の店の詳細からQRを見ると詳細対象を選択してから移�
   account = { ...ACCOUNT, id: 'acc-2' }
   await act(async () => { root.render(<AccountDetailV8 />) })
   for (let i = 0; i < 10; i++) await act(async () => { await Promise.resolve() })
-  const link = Array.from(host.querySelectorAll('a')).find(el => el.textContent?.includes('友だち追加URLとQRを見る'))!
+  const link = Array.from(host.querySelectorAll('a, button')).find(el => el.textContent?.includes('友だち追加URLとQRを見る'))!
   expect(link).toBeTruthy()
+  expect(link.tagName).toBe('BUTTON')
   await act(async () => { link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })) })
   expect(selectAccount).toHaveBeenCalledWith('acc-2')
+  expect(navigate).toHaveBeenCalledWith('/?qr=base')
 })
 
 it('アーカイブ済みの店はQRの対象に選ばせない', async () => {
   account = { ...ACCOUNT, archivedAt: '2026-12-01T00:00:00Z' }
   await act(async () => { root.render(<AccountDetailV8 />) })
   for (let i = 0; i < 10; i++) await act(async () => { await Promise.resolve() })
-  expect(Array.from(host.querySelectorAll('a')).find(el => el.textContent?.includes('友だち追加URLとQRを見る'))).toBeUndefined()
+  expect(Array.from(host.querySelectorAll('a, button')).find(el => el.textContent?.includes('友だち追加URLとQRを見る'))).toBeUndefined()
 })
