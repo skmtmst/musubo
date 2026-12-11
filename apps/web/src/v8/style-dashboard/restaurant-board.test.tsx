@@ -258,6 +258,8 @@ describe('飲食店ダッシュボードの「盤（時間×卓）」', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    state.replace.mockReset()
+    state.push.mockReset()
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ success: true, data: [] }), { status: 200 })))
     localStorage.clear()
     state.account = 'acc-1'
@@ -409,6 +411,151 @@ describe('飲食店ダッシュボードの「盤（時間×卓）」', () => {
     })
     expect(localStorage.getItem(dashboardViewStorageKey(state.account, 'restaurant'))).toBe('list')
     second.unmount()
+  })
+
+  it.each([
+    { stored: 'list' as const, initialSearch: 'view=list' },
+    { stored: 'floor' as const, initialSearch: 'view=list' },
+    { stored: 'list' as const, initialSearch: 'view=floor' },
+    { stored: 'floor' as const, initialSearch: 'view=floor' },
+    { stored: 'list' as const, initialSearch: '' },
+    { stored: 'floor' as const, initialSearch: '' },
+  ])(
+    '端末の記憶が $stored・初期 URL が「$initialSearch」のとき、「盤（時間×卓）」を選んで URL から view が消えて再描画されても古い記憶へ巻き戻らない',
+    async ({ stored, initialSearch }) => {
+      const key = dashboardViewStorageKey(state.account, 'restaurant')
+      localStorage.setItem(key, stored)
+      state.search = initialSearch
+
+      let syncSearch: (() => void) | null = null
+      state.replace.mockImplementation((href: string) => {
+        const queryIndex = href.indexOf('?')
+        state.search = queryIndex >= 0 ? href.slice(queryIndex + 1) : ''
+        syncSearch?.()
+      })
+
+      function NavigationHarness() {
+        const [, setRevision] = React.useState(0)
+        syncSearch = () => setRevision((n) => n + 1)
+        return <StyleDashboard style="restaurant" />
+      }
+
+      render(<NavigationHarness />)
+      const viewSwitch = await screen.findByRole('group', { name: '表示' })
+      const initialView = initialSearch === 'view=floor' || (!initialSearch && stored === 'floor') ? '座席表' : '一覧'
+      expect(within(viewSwitch).getByRole('button', { name: initialView }).getAttribute('aria-pressed')).toBe('true')
+
+      fireEvent.click(within(viewSwitch).getByRole('button', { name: '盤（時間×卓）' }))
+
+      expect(state.replace).toHaveBeenLastCalledWith('/restaurant-test/dashboard', { scroll: false })
+      expect(state.search).toBe('')
+      expect(localStorage.getItem(key)).toBe('board')
+      await waitFor(() => {
+        expect(within(screen.getByRole('group', { name: '表示' })).getByRole('button', { name: '盤（時間×卓）' }).getAttribute('aria-pressed')).toBe('true')
+        expect(document.querySelector('[data-reservation-board][data-axis="resource"]')).not.toBeNull()
+      })
+
+      if (!initialSearch) {
+        // URL 指定なしから盤にしたあと、URL 経由で別表示を開いて再度 view 指定なしへ戻っても古い記憶へ巻き戻らない
+        state.search = 'view=floor'
+        syncSearch?.()
+        await waitFor(() => {
+          expect(within(screen.getByRole('group', { name: '表示' })).getByRole('button', { name: '座席表' }).getAttribute('aria-pressed')).toBe('true')
+        })
+        state.search = ''
+        syncSearch?.()
+        await waitFor(() => {
+          expect(within(screen.getByRole('group', { name: '表示' })).getByRole('button', { name: '盤（時間×卓）' }).getAttribute('aria-pressed')).toBe('true')
+          expect(document.querySelector('[data-reservation-board][data-axis="resource"]')).not.toBeNull()
+        })
+      }
+    },
+  )
+
+  it('端末への保存が失敗しても画面内の表示選択は巻き戻らず、アカウントを切り替えたときは別アカウントの記憶と分離される', async () => {
+    const acc1Key = dashboardViewStorageKey('acc-1', 'restaurant')
+    const acc2Key = dashboardViewStorageKey('acc-2', 'restaurant')
+    localStorage.setItem(acc1Key, 'floor')
+    localStorage.setItem(acc2Key, 'list')
+    state.account = 'acc-1'
+    state.search = 'view=list'
+
+    const setItemSpy = vi.spyOn(window.localStorage, 'setItem').mockImplementation(() => {
+      throw new Error('QuotaExceededError')
+    })
+
+    let rerenderHarness: (() => void) | null = null
+    state.replace.mockImplementation((href: string) => {
+      const queryIndex = href.indexOf('?')
+      state.search = queryIndex >= 0 ? href.slice(queryIndex + 1) : ''
+      rerenderHarness?.()
+    })
+
+    function NavigationHarness() {
+      const [, setRevision] = React.useState(0)
+      rerenderHarness = () => setRevision((n) => n + 1)
+      return <StyleDashboard style="restaurant" />
+    }
+
+    try {
+      render(<NavigationHarness />)
+      const viewSwitch = await screen.findByRole('group', { name: '表示' })
+      expect(within(viewSwitch).getByRole('button', { name: '一覧' }).getAttribute('aria-pressed')).toBe('true')
+
+      fireEvent.click(within(viewSwitch).getByRole('button', { name: '盤（時間×卓）' }))
+
+      expect(state.search).toBe('')
+      expect(localStorage.getItem(acc1Key)).toBe('floor')
+      await waitFor(() => {
+        expect(within(screen.getByRole('group', { name: '表示' })).getByRole('button', { name: '盤（時間×卓）' }).getAttribute('aria-pressed')).toBe('true')
+        expect(document.querySelector('[data-reservation-board][data-axis="resource"]')).not.toBeNull()
+      })
+
+      // 別アカウント（acc-2）へ切り替えると、acc-1 の画面内選択を引き継がず acc-2 の記憶（一覧）を出す
+      state.account = 'acc-2'
+      rerenderHarness?.()
+      await waitFor(() => {
+        expect(within(screen.getByRole('group', { name: '表示' })).getByRole('button', { name: '一覧' }).getAttribute('aria-pressed')).toBe('true')
+        expect(document.querySelector('[data-reservation-board]')).toBeNull()
+      })
+
+      // URL に view が無い初期状態から保存失敗中に切り替えたあと、別の URL 条件が変わっても巻き戻らない
+      state.account = 'acc-2'
+      rerenderHarness?.()
+      await waitFor(() => {
+        expect(within(screen.getByRole('group', { name: '表示' })).getByRole('button', { name: '一覧' }).getAttribute('aria-pressed')).toBe('true')
+      })
+      fireEvent.click(within(screen.getByRole('group', { name: '表示' })).getByRole('button', { name: '盤（時間×卓）' }))
+      state.search = 'range=week'
+      rerenderHarness?.()
+      await waitFor(() => {
+        expect(within(screen.getByRole('group', { name: '表示' })).getByRole('button', { name: '盤（時間×卓）' }).getAttribute('aria-pressed')).toBe('true')
+      })
+
+      // 元のアカウント（acc-1）へ戻すと、この画面内で選んだ盤を維持する
+      state.search = ''
+      state.account = 'acc-1'
+      rerenderHarness?.()
+      await waitFor(() => {
+        expect(within(screen.getByRole('group', { name: '表示' })).getByRole('button', { name: '盤（時間×卓）' }).getAttribute('aria-pressed')).toBe('true')
+        expect(document.querySelector('[data-reservation-board][data-axis="resource"]')).not.toBeNull()
+      })
+
+      // acc-1 で座席表を選んだあと、記憶が空の acc-3 へ切り替えても acc-1 の選択が漏れない
+      fireEvent.click(within(screen.getByRole('group', { name: '表示' })).getByRole('button', { name: '座席表' }))
+      await waitFor(() => {
+        expect(within(screen.getByRole('group', { name: '表示' })).getByRole('button', { name: '座席表' }).getAttribute('aria-pressed')).toBe('true')
+      })
+      state.search = ''
+      state.account = 'acc-3'
+      rerenderHarness?.()
+      await waitFor(() => {
+        expect(within(screen.getByRole('group', { name: '表示' })).getByRole('button', { name: '盤（時間×卓）' }).getAttribute('aria-pressed')).toBe('true')
+        expect(document.querySelector('[data-reservation-board][data-axis="resource"]')).not.toBeNull()
+      })
+    } finally {
+      setItemSpy.mockRestore()
+    }
   })
 
   it('停止中の卓は盤に出さず、番号だけでなく「卓」と分かる言葉で知らせる', async () => {
