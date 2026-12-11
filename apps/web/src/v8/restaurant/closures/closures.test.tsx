@@ -75,6 +75,23 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.clearAllMocks(); window.history.replaceState(null, '', '/') })
 
 describe('UVnvR 休業日・貸切', () => {
+  it.each(['unavailable', 'unconfigured', 'temporarily_closed', 'permanently_closed'] as const)('営業時間 %s を定休として描かない', async hoursStatus => {
+    fixture.closures.mockResolvedValue({ data: [] })
+    fixture.openingHours.mockResolvedValue({ data: { storeId: 'store-1', hours: Array.from({ length: 7 }, (_, weekday) => ({ weekday, periods: [] })), hoursStatus, version: 1 } })
+    render(<InventoryPage />)
+    await waitFor(() => expect(document.querySelector('[data-design-node="UVnvR"]')?.textContent).toContain(
+      hoursStatus === 'unavailable' ? '営業時間を確認できません' : hoursStatus === 'unconfigured' ? '営業時間が未設定' : hoursStatus === 'temporarily_closed' ? '臨時休業中' : '閉業になっています'))
+    expect(screen.queryAllByRole('gridcell').some(cell => cell.getAttribute('aria-label')?.includes('定休'))).toBe(false)
+    if (hoursStatus === 'temporarily_closed' || hoursStatus === 'permanently_closed') {
+      expect(screen.getAllByRole('gridcell').some(cell => cell.getAttribute('aria-label')?.includes(hoursStatus === 'temporarily_closed' ? '臨時休業' : '閉業'))).toBe(true)
+    }
+  })
+  it.each(['available', 'closed'] as const)('営業時間 %s の確認済みの休みだけ定休にする', async hoursStatus => {
+    fixture.closures.mockResolvedValue({ data: [] })
+    fixture.openingHours.mockResolvedValue({ data: { storeId: 'store-1', hours: hoursStatus === 'available' ? hours : Array.from({ length: 7 }, (_, weekday) => ({ weekday, periods: [] })), hoursStatus, version: 1 } })
+    render(<InventoryPage />)
+    await waitFor(() => expect(screen.getAllByRole('gridcell').some(cell => cell.getAttribute('aria-label')?.includes('定休'))).toBe(true))
+  })
   it('?tab=closures で開き、頭の説明・カレンダーの札・定休・右の列・上の知らせを出す', async () => {
     render(<InventoryPage />)
     const card = await waitFor(() => {
