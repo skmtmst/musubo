@@ -211,7 +211,7 @@ const GUARDED = [
  */
 const COVERED_BY_PARENT: Record<string, string | readonly string[]> = {
   // 作る手順を窓で出す型。窓は自分では破棄の確かめを出さず、閉じる操作を呼ぶ側の番兵（guarded）へ渡す。
-  'components/templates/create-dialog.tsx': ['v8/rich-menus/new/create.tsx', 'v8/template-edit/rich.tsx'],
+  'components/templates/create-dialog.tsx': 'v8/template-edit/rich.tsx',
   'v8/events/edit.tsx': 'v8/events/edit-form.tsx',
   'v8/restaurant/google/hours-edit-panel.tsx': 'v8/restaurant/google/hours.tsx',
   'components/shared/folder-row-actions.tsx': 'components/shared/folder-add-dialog.tsx',

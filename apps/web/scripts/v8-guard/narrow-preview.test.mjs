@@ -60,8 +60,6 @@ test('狭い作成画面の見え方は1回で開き、二重の入口を出さ�
     // 情報欄は種類・値の扱いを本文へ統合済み。右欄の開閉ではなく本文と入力保持を確かめる。
     cases.push({ board: 'w9zY5', url: '/tags/fields/new', inlineSettings: true })
     cases.push({ board: 'j7PP04', url: '/webinars/new' })
-    // 作る手順を一覧の上の窓（幅960）で開く板。窓は1152でも右の列を出し、狭い入口は 720 以下の全画面の窓だけで出す。
-    cases.find(item => item.board === 'JeINq').window = true
     for (const { board, url, label = 'プレビューを見る', title = 'LINEの見え方', phone = true, inlineSettings = false, window = false } of cases) for (const width of [1152, 1440]) {
       const page = await browser.newPage({ viewport: { width, height: 1128 } })
       console.log(`preview ${board} ${width}`)
