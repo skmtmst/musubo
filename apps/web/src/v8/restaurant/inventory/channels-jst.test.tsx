@@ -48,30 +48,41 @@ it('OP-R05 manual intake stores Japan local time regardless of device timezone',
  expect(body.startsAt).toBe('2026-10-20T01:00:00.000Z')
 })
 
-it('予約経路は状態の色で示し、受け取り方を省略せず示す', async () => {
+it('予約経路は4媒体だけを決まった順に出し、状態を色で示す', async () => {
  const common = {todayCount:0,lastReceivedAt:null,unreadableCount:0,receiveMethod:'email_forward',daysWithoutReceipt:0}
+ const verification = (status:string, method='link') => ({id:`v-${status}`,method,status,pin:null,url:null,receivedAt:'2026-10-20T01:00:00Z',expiresAt:null,startedAt:null,connectedAt:null})
  calls.fetch.mockImplementation(async(url:string)=>url.includes('inbound-emails')?{data:[],total:0}:{data:[
-  {...common,id:'active',code:'hotpepper',name:'経路A',status:'receiving'},
-  {...common,id:'stopped',code:'retty',name:'経路B',status:'not_receiving',daysWithoutReceipt:7},
-  {...common,id:'pending',code:'google',name:'経路C',status:'preparing',daysWithoutReceipt:null},
+  {...common,id:'tabelog',code:'tabelog',name:'食べログ',status:'preparing',daysWithoutReceipt:null},
+  {...common,id:'retty',code:'retty',name:'Retty',status:'not_receiving',daysWithoutReceipt:7},
+  {...common,id:'google',code:'google',name:'Google',status:'preparing',daysWithoutReceipt:null},
+  {...common,id:'hotpepper',code:'hotpepper',name:'ホットペッパーグルメ',status:'receiving',verification:verification('connected','auto_link')},
+  {...common,id:'gurunavi',code:'gurunavi',name:'ぐるなび',status:'preparing',daysWithoutReceipt:null,verification:verification('checking','pin')},
+  {...common,id:'direct',code:'direct',name:'直接媒体',receiveMethod:'direct',status:'preparing',daysWithoutReceipt:null},
  ]})
  render(<ChannelsBoard accountId="a" storeId="s" date="2026-10-20" canEdit />)
- const rows = await screen.findAllByRole('row')
+ const table = await screen.findByRole('table')
+ const rows = within(table).getAllByRole('row').slice(1)
+ expect(rows.map(row => row.getAttribute('data-row-id') ?? row.textContent?.split(/\s/)[0])).toHaveLength(4)
  const row = (name:string) => rows.find(item => within(item).queryByText(name))!
- for (const name of ['経路A','経路B','経路C']) expect(row(name).querySelector('[data-source]')).toBeNull()
- expect(within(row('経路C')).getByText('メール転送')).toBeTruthy()
- expect(within(row('経路C')).getByText('未設定').closest('[data-tone]')?.getAttribute('data-tone')).toBe('neutral')
- expect(within(row('経路A')).getByText('届いている').closest('[data-tone]')?.getAttribute('data-tone')).toBe('success')
- expect(within(row('経路B')).getByText('7日届いていない').closest('[data-tone]')?.getAttribute('data-tone')).toBe('warning')
+ expect(rows.map(item => ['ぐるなび','ホットペッパーグルメ','Retty','食べログ'].find(name => within(item).queryByText(name)))).toEqual(['ぐるなび','ホットペッパーグルメ','Retty','食べログ'])
+ expect(within(table).queryByText('Google')).toBeNull()
+ expect(within(table).queryByText('直接媒体')).toBeNull()
+ for (const name of ['ぐるなび','Retty']) expect(row(name).querySelector('[data-source]')).toBeNull()
+ expect(within(row('食べログ')).getByText('メール転送')).toBeTruthy()
+ expect(within(row('食べログ')).getByText('未設定').closest('[data-tone]')?.getAttribute('data-tone')).toBe('neutral')
+ expect(within(row('ホットペッパーグルメ')).getByText('接続済み').closest('[data-tone]')?.getAttribute('data-tone')).toBe('success')
+ expect(within(row('ぐるなび')).getByText('確認中').closest('[data-tone]')?.getAttribute('data-tone')).toBe('info')
+ expect(within(row('Retty')).getByText('7日届いていない').closest('[data-tone]')?.getAttribute('data-tone')).toBe('warning')
 })
 
-it('準備中の直接接続は転送手順でなく準備中の説明を出す', async () => {
- calls.fetch.mockImplementation(async(url:string)=>url.includes('inbound-emails')?{data:[],total:0}:{data:[{id:'direct',code:'direct',name:'直接媒体',todayCount:null,lastReceivedAt:null,unreadableCount:null,receiveMethod:'direct',status:'preparing',daysWithoutReceipt:null}]})
+it('取り込みアドレスの欄に転送手順と試し受けのボタンを出さない', async () => {
+ calls.addresses.mockResolvedValue({data:[{address:'example@example.test'}]})
+ calls.fetch.mockImplementation(async(url:string)=>url.includes('inbound-emails')?{data:[],total:0}:{data:[]})
  render(<ChannelsBoard accountId="a" storeId="s" date="2026-10-20" canEdit />)
- fireEvent.click(await screen.findByRole('button',{name:/直接媒体.*操作/}))
- fireEvent.click(await screen.findByRole('menuitem',{name:'直接接続の案内を見る'}))
- expect(screen.getByRole('dialog',{name:'直接接続はまだつなげません'})).toBeTruthy()
- expect(screen.queryByRole('dialog',{name:'転送の設定のしかた'})).toBeNull()
+ await screen.findByRole('button',{name:/発行し直す（旧は/})
+ expect(screen.queryByRole('button',{name:'転送の設定のしかた'})).toBeNull()
+ expect(screen.queryByRole('button',{name:/試しに受け取る/})).toBeNull()
+ expect(screen.getByRole('button',{name:/取り込みアドレスの使い方/})).toBeTruthy()
 })
 
 it('再発行の窓を閉じた後や店を変えた後は古い確定を使えない',async()=>{
