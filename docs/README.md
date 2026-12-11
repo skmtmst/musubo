@@ -1803,7 +1803,7 @@
 
 - [E15・E18 の W3 取り込み](e15-e18-on-w3-1212.md)
 
-- [画面の不具合修正の反映履歴](release-log/unreleased/0000-kenta-sweep-bugs-1212.md) — 確認 2026-12-12。
-- [共通の一覧と設定内の操作の整理](release-log/unreleased/0000-kenta-sweep-common-list-1212.md)
-- [共通の入力・操作・状態表示の反映履歴](release-log/unreleased/0000-kenta-sweep-common-form-1212.md) — 反映履歴、確認 2026-12-12。
-- [デザイン点検の統合時の反映履歴](release-log/unreleased/0000-kenta-train-sweep-1212.md) — 反映履歴、確認 2026-12-12。
+- [画面の不具合修正の反映履歴](release-log/unreleased/498-kenta-sweep-bugs-1212.md) — 確認 2026-12-12。
+- [共通の一覧と設定内の操作の整理](release-log/unreleased/498-kenta-sweep-common-list-1212.md)
+- [共通の入力・操作・状態表示の反映履歴](release-log/unreleased/498-kenta-sweep-common-form-1212.md) — 反映履歴、確認 2026-12-12。
+- [デザイン点検の統合時の反映履歴](release-log/unreleased/498-kenta-train-sweep-1212.md) — 反映履歴、確認 2026-12-12。
