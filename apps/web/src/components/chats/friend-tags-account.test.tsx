@@ -16,3 +16,11 @@ it('タグ候補と両方の作成経路に受信箱の店を渡す',async()=>{
  await act(async()=>{await result.current.createAndAddTag('別タグ')})
  expect(f.create).toHaveBeenLastCalledWith({name:'別タグ',lineAccountId:'shop'})
 })
+it('全部の店の受信箱でも友だち本人の店でタグを読んで作る',async()=>{
+ f.list.mockResolvedValue({success:true,data:[]})
+ f.create.mockResolvedValue({success:true,data:{id:'new',name:'タグ',color:'#123456'}})
+ const {result}=renderHook(()=>useFriendInfoTags({friendId:'friend',accountId:null,friendAccountId:'friend-shop',targetKey:':friend',effectiveTags:[],setLocalTags:vi.fn(),setMemoSaving:vi.fn(),beginChange:()=>()=>true}))
+ await waitFor(()=>expect(f.list).toHaveBeenCalledWith({accountId:'friend-shop'}))
+ await act(async()=>{await result.current.createTagForPicker('タグ')})
+ expect(f.create).toHaveBeenCalledWith({name:'タグ',lineAccountId:'friend-shop'})
+})

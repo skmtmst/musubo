@@ -12,12 +12,15 @@ type Options = {
   targetKey: string
   friendId: string | null
   accountId: string | null | undefined
+  friendAccountId?: string | null
   effectiveTags: { id: string; name: string; color: string; }[] | undefined
   setLocalTags: Dispatch<SetStateAction<{ id: string; name: string; color: string; }[] | undefined>>
   beginChange: (scope: string) => () => boolean
 }
 
-export function useFriendInfoTags({ setMemoSaving, targetKey, friendId, accountId, effectiveTags, setLocalTags, beginChange }: Options) {
+export function useFriendInfoTags({ setMemoSaving, targetKey, friendId, accountId: selectedAccountId, friendAccountId, effectiveTags, setLocalTags, beginChange }: Options) {
+
+  const accountId = friendAccountId ?? selectedAccountId
 
   // タグの候補と新規作成。↑↓Enter で選び、×で外す。1つずつ付ける・外す（足し引き）ので、
   // ほかの人が同じ時に付けた別のタグを消さない。
@@ -105,7 +108,7 @@ export function useFriendInfoTags({ setMemoSaving, targetKey, friendId, accountI
 
   /** 選ぶ窓の「＋タグを作る」。作るだけで、付けるのは窓の［選ぶ］のとき。 */
   const createTagForPicker = async (name: string) => {
-    if (!accountId) return null
+    if (!accountId) { notifyToast('友だちの店を確認できません。店を選んでからお試しください。', { tone: 'error' }); return null }
     const res = await api.tags.create({ name, lineAccountId: accountId })
     if (!res.success) return null
     const created = res.data
@@ -134,7 +137,8 @@ export function useFriendInfoTags({ setMemoSaving, targetKey, friendId, accountI
   // 購入（EC の直近3件と合計）。今ある口だけを使い、結びつきが無い人は「—」で出す。
   const createAndAddTag = async (query: string) => {
     const name = query.trim()
-    if (!name || !friendId || !accountId) return
+    if (!name || !friendId) return
+    if (!accountId) { notifyToast('友だちの店を確認できません。店を選んでからお試しください。', { tone: 'error' }); return }
     const isCurrent = beginChange('create-tag')
     setTagSaving(true)
     try {
