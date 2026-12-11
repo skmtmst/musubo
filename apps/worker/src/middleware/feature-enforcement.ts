@@ -1,3 +1,4 @@
+import { imageUploadAccount } from '../services/image-upload-account.js';
 import { logger } from '@line-crm/shared/server';
 import {appendFeatureScopeMeta} from './feature-scope-response.js';
 import { ACCOUNT_KEYS, bodyAccountIds } from './feature-body-accounts.js';
@@ -568,6 +569,10 @@ async function requestAccountIds(c: Context<Env>): Promise<{ ids: string[]; acco
       'SELECT id FROM line_accounts WHERE liff_id = ? AND is_active = 1',
     ).bind(liffId).first<{ id: string }>() : null;
     return { ids: account ? [account.id] : [], accountMismatch: false };
+  }
+  if (c.req.method === 'POST' && c.req.path === '/api/images') {
+    const { accountId, accountMismatch } = await imageUploadAccount(c);
+    return { ids: accountId ? [accountId] : [], accountMismatch };
   }
   /*
    * 公開受信口は受信口IDから所属を確定する。
