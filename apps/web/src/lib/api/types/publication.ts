@@ -34,6 +34,8 @@ export type FormDeleteImpact = {
  * 台帳の記録開始前は含まれないので、state が partial の値を確定値として扱わない。
  */
 export type RichMenuDeleteImpact = {
+  /** 未公開・未登録をWorkerで照合できた場合だけtrue。欠落は解除不可。 */
+  canClearDraftDefault?: boolean
   group: {
     id: string
     accountId: string

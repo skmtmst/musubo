@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   listPage: vi.fn(),
   deleteImpact: vi.fn(),
   remove: vi.fn(),
+  clearDraftDefault: vi.fn(),
   unpublish: vi.fn(),
   importFromLine: vi.fn(),
   external: vi.fn(),
@@ -60,6 +61,7 @@ vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/a
         tapStats: () => Promise.resolve({ success: true, data: { from: '2026-10-01', to: '2026-11-01', total: 0, byGroup: [], byArea: [] } }),
         deleteImpact: (...args: unknown[]) => mocks.deleteImpact(...args),
         delete: (...args: unknown[]) => mocks.remove(...args),
+        clearDraftDefault: (...args: unknown[]) => mocks.clearDraftDefault(...args),
         unpublish: (...args: unknown[]) => mocks.unpublish(...args),
         importFromLine: (...args: unknown[]) => mocks.importFromLine(...args),
         deleteExternal: () => Promise.resolve({ success: true }),
@@ -144,6 +146,7 @@ beforeEach(() => {
   mocks.listPage.mockReset().mockResolvedValue(listResult([DRAFT, OTHER, PUBLISHED]))
   mocks.deleteImpact.mockReset().mockImplementation(async (id: string) => ({ success: true, data: impact(id) }))
   mocks.remove.mockReset().mockResolvedValue({ success: true })
+  mocks.clearDraftDefault.mockReset().mockResolvedValue({ success: true, data: { version: 8 } })
   mocks.unpublish.mockReset().mockResolvedValue({ success: true })
   mocks.importFromLine.mockReset().mockResolvedValue({ success: true, data: { id: 'g-new', name: '取り込んだメニュー' } })
   mocks.external.mockReset().mockResolvedValue({
@@ -216,9 +219,94 @@ describe('削除の影響の読み込み', () => {
     expect(dialog.textContent).toContain('削除せずに残しておいて問題ありません。')
     expect(dialog.textContent).not.toContain('出なくなる友だちがいます')
     expect(within(dialog).queryByRole('button', { name: 'ほかのメニューを既定に' })).toBeNull()
+    expect(within(dialog).queryByRole('button', { name: '既定の印を外す' })).toBeNull()
     expect(mocks.remove).not.toHaveBeenCalled()
     fireEvent.click(within(dialog).getByRole('button', { name: '閉じる' }))
     await waitFor(() => expect(queryDialog(/「秋の下書き」はまだ消せません/)).toBeNull())
+  })
+
+  test('未登録を確認できた下書きは、削除窓から印を外し、新しい版で削除できる', async () => {
+    mocks.listPage.mockResolvedValue(listResult([group('g-draft', '秋の下書き', { isDefaultForAll: true })]))
+    mocks.deleteImpact.mockResolvedValueOnce({ success: true, data: impact('g-draft', {
+      group: { id: 'g-draft', accountId: 'account-a', name: '秋の下書き', status: 'draft', version: 7, publishingGeneration: 2 },
+      blockers: ['default_for_all'], canDelete: false, canClearDraftDefault: true,
+    }) }).mockResolvedValue({ success: true, data: impact('g-draft', { group: { id: 'g-draft', accountId: 'account-a', name: '秋の下書き', status: 'draft', version: 8, publishingGeneration: 2 } }) })
+    const view = render(<RichMenusListV8 />)
+    await openDelete(view, '秋の下書き')
+    const dialog = await findDialog(/「秋の下書き」はまだ消せません/)
+    fireEvent.click(within(dialog).getByRole('button', { name: '既定の印を外す' }))
+    await waitFor(() => expect(mocks.clearDraftDefault).toHaveBeenCalledWith('g-draft', 7, 2))
+    const confirm = await deleteDialog(view, '秋の下書き')
+    fireEvent.click(await within(confirm).findByRole('button', { name: '削除する' }))
+    await waitFor(() => expect(mocks.remove).toHaveBeenCalledWith('g-draft', 8))
+  })
+
+  test('解除に失敗したら印を外せた扱いにせず削除しない', async () => {
+    mocks.deleteImpact.mockResolvedValue({ success: true, data: impact('g-draft', {
+      group: { id: 'g-draft', accountId: 'account-a', name: '秋の下書き', status: 'draft', version: 7, publishingGeneration: 2 },
+      blockers: ['default_for_all'], canDelete: false, canClearDraftDefault: true,
+    }) })
+    mocks.clearDraftDefault.mockRejectedValue(new Error('network'))
+    const view = render(<RichMenusListV8 />)
+    await openDelete(view, '秋の下書き')
+    const dialog = await findDialog(/「秋の下書き」はまだ消せません/)
+    fireEvent.click(within(dialog).getByRole('button', { name: '既定の印を外す' }))
+    await waitFor(() => expect(mocks.clearDraftDefault).toHaveBeenCalledTimes(1))
+    expect(mocks.remove).not.toHaveBeenCalled()
+    expect(within(dialog).queryByRole('button', { name: '削除する' })).toBeNull()
+  })
+
+  test('解除の連打は1回だけ送り、別店舗へ切り替えた後に古い窓を戻さない', async () => {
+    const pending = deferred<Result>()
+    mocks.clearDraftDefault.mockReturnValue(pending.promise)
+    mocks.deleteImpact.mockResolvedValue({ success: true, data: impact('g-draft', {
+      group: { id: 'g-draft', accountId: 'account-a', name: '秋の下書き', status: 'draft', version: 7, publishingGeneration: 2 },
+      blockers: ['default_for_all'], canDelete: false, canClearDraftDefault: true,
+    }) })
+    const view = render(<RichMenusListV8 />)
+    await openDelete(view, '秋の下書き')
+    const dialog = await findDialog(/「秋の下書き」はまだ消せません/)
+    const clear = within(dialog).getByRole('button', { name: '既定の印を外す' })
+    fireEvent.click(clear)
+    fireEvent.click(clear)
+    expect(mocks.clearDraftDefault).toHaveBeenCalledTimes(1)
+    mocks.accountId = 'account-b'
+    view.rerender(<RichMenusListV8 />)
+    await act(async () => { pending.resolve({ success: true, data: { version: 8 } }); await pending.promise })
+    expect(queryDialog(/「秋の下書き」/)).toBeNull()
+    expect(mocks.remove).not.toHaveBeenCalled()
+  })
+
+  test('行の既定解除は下書きを保持して窓を閉じる', async () => {
+    mocks.listPage.mockResolvedValue(listResult([group('g-draft', '秋の下書き', { isDefaultForAll: true })]))
+    mocks.deleteImpact.mockResolvedValue({ success: true, data: impact('g-draft', {
+      group: { id: 'g-draft', accountId: 'account-a', name: '秋の下書き', status: 'draft', version: 7, publishingGeneration: 2 },
+      blockers: ['default_for_all'], canDelete: false, canClearDraftDefault: true,
+    }) })
+    const view = render(<RichMenusListV8 />)
+    await openRowMenu(view, '秋の下書き')
+    fireEvent.click(await view.findByRole('menuitem', { name: '既定の印を外す' }))
+    const dialog = await findDialog(/「秋の下書き」の既定の印を外しますか/)
+    expect(dialog.textContent).toContain('公開しても全員の既定にはなりません')
+    fireEvent.click(within(dialog).getByRole('button', { name: '既定の印を外す' }))
+    await waitFor(() => expect(queryDialog(/「秋の下書き」/)).toBeNull())
+    expect(mocks.clearDraftDefault).toHaveBeenCalledWith('g-draft', 7, 2)
+    expect(mocks.remove).not.toHaveBeenCalled()
+  })
+
+  test('行から入っても未登録を確認できなければ解除ボタンを出さない', async () => {
+    mocks.listPage.mockResolvedValue(listResult([group('g-draft', '秋の下書き', { isDefaultForAll: true })]))
+    mocks.deleteImpact.mockResolvedValue({ success: true, data: impact('g-draft', {
+      blockers: ['default_for_all'], canDelete: false, canClearDraftDefault: false,
+    }) })
+    const view = render(<RichMenusListV8 />)
+    await openRowMenu(view, '秋の下書き')
+    fireEvent.click(await view.findByRole('menuitem', { name: '既定の印を外す' }))
+    const dialog = await findDialog(/「秋の下書き」の既定の印を外しますか/)
+    await within(dialog).findByText(/確認できないため、既定の印を外せません/)
+    expect(within(dialog).queryByRole('button', { name: '既定の印を外す' })).toBeNull()
+    expect(mocks.clearDraftDefault).not.toHaveBeenCalled()
+    expect(mocks.remove).not.toHaveBeenCalled()
   })
 
   test('一覧を出しただけでは影響を読まず、窓を開けたときにそのメニューの影響を読む', async () => {

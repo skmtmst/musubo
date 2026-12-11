@@ -1731,6 +1731,7 @@
 - [見本メニューのお客さま用リンクの修正履歴](release-log/unreleased/418-kenta-sample-richmenu-links.md) — 反映履歴、確認 2026-12-09。
 - [お客さまの予約見本を実際の流れと見た目に合わせた修正履歴](release-log/unreleased/421-kenta-liff-preview-match.md) — 反映履歴、確認 2026-12-10。
 - [一覧の上の段の操作ボタンの揺れの直しの反映履歴](release-log/unreleased/422-kenta-bulk-run-dialog-fix.md) — 反映履歴、確認 2026-12-10。
+- [未公開のリッチメニューの既定解除と削除の修正履歴](release-log/unreleased/434-kenta-richmenu-draft-default.md) — 反映履歴、確認 2026-12-10。
 
 - [広告を使わない店で詳細にも利用対象外の案内を表示する修正の反映履歴](release-log/unreleased/427-kenta-inflow-ads-detail.md)。
 - [一斉配信の削除表示の修正履歴](release-log/unreleased/428-kenta-broadcast-sent-delete.md) — 反映履歴、確認 2026-12-10。

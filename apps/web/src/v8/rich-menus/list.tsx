@@ -56,7 +56,7 @@ import { NameCell, DataTable, TableHeadRow, Th, Tr, Td } from '@/components/shar
 import ReorderHandle from '@/components/shared/reorder-handle'
 import { useFlipRows, useLiveReorder } from '@/lib/use-live-reorder';
 import { ApplyToTagModal } from '@/components/rich-menus/apply-to-tag-modal';
-import { audienceReason, audienceText, blockerTexts, canDelete as canDeleteImpact, impactFromError, impactMatchesRequest, nextDisplayText, referenceKindText, sameDeleteImpactRequest, type DeleteImpactRequest } from './delete-impact';
+import { audienceReason, audienceText, blockerLabel, canDelete as canDeleteImpact, impactFromError, impactMatchesRequest, nextDisplayText, referenceKindText, sameDeleteImpactRequest, type DeleteImpactRequest } from './delete-impact';
 import { moveTargetingGroup, orderTargetingGroups, withNormalizedPriority } from './targeting-order';
 import { ExternalImportWorkspace, type LineMenu } from './external-import';
 import { richMenuError, richMenuErrorAll } from './errors';
@@ -160,27 +160,6 @@ const shortDay = (value: string): string => {
   return polishFormatDate(value, { style: 'list-day' })
 }
 
-/** 消せない理由の短い言い方（：「何になっているか」だけ。外し方は右の操作）。 */
-function blockerLabel(key: string, impact: RichMenuDeleteImpact): string {
-  switch (key) {
-    case 'default_for_all': return impact.group.status !== 'published'
-      ? '既定の印があり、LINE側の状態を確認できない'
-      : 'すべての友だちの既定になっている'
-    case 'published': return 'LINEに登録されている'
-    case 'line_resources': return 'LINE上にこのメニューが残っている'
-    case 'publishing': return 'いまLINEへ反映している'
-    case 'incoming_switches': {
-      const names = [...new Set(impact.incomingSwitches.map((sw) => sw.sourceGroupName))]
-      return names.length === 1 ? `「${names[0]}」の切替先になっている` : `${names.length}つのメニューの切替先になっている`
-    }
-    case 'operational_references': {
-      const refs = impact.operationalReferences.map((ref) => `${referenceKindText(ref.kind)}「${ref.ownerName}」`)
-      return refs.length > 0 ? `${refs.join('・')}から使われている` : '自動処理から使われている'
-    }
-    default: return blockerTexts([key as RichMenuDeleteImpact['blockers'][number]])[0]
-  }
-}
-
 /** 見本の面の数（大は 2段×3、小は 1段×3。面数が 2 のときは上下2面）。 */
 function thumbCells(g: RichMenuGroupListItem): { rows: number; cols: number } {
   const n = g.defaultPageAreaCount ?? (g.size === 'large' ? 6 : 3)
@@ -258,6 +237,8 @@ export default function RichMenusListV8() {
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null)
   const { leavingId, leave } = useRowLeaving()
   const [impact, setImpact] = useState<RichMenuDeleteImpact | null>(null)
+  const clearDefaultLock = useRef(false)
+  const [clearDefaultOnly, setClearDefaultOnly] = useState(false)
   const [impactPhase, setImpactPhase] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle')
   const impactRequestRef = useRef<DeleteImpactRequest | null>(null)
   const renderedDeleteRequest = impactRequestRef.current
@@ -622,14 +603,50 @@ export default function RichMenusListV8() {
     }
   }
 
-  function handleDelete(group: RichMenuGroupListItem) {
+  function handleDelete(group: RichMenuGroupListItem, clearOnly = false) {
+    setClearDefaultOnly(clearOnly)
     setDeleteError(null)
     setDeleteTarget({ kind: 'managed', group })
     if (!selectedAccount?.id) return
     void loadImpact(beginImpactRequest(selectedAccount.id, group.id))
   }
 
+  async function clearDraftDefault(request: DeleteImpactRequest | null) {
+    if (!request || !canEdit || deleteBusy || clearDefaultLock.current
+      || !sameDeleteImpactRequest(impactRequestRef.current, request)
+      || !impact || impact.canClearDraftDefault !== true || impactPhase !== 'ready'
+      || impact.group.status !== 'draft' || !Number.isSafeInteger(impact.group.version)
+      || !Number.isSafeInteger(impact.group.publishingGeneration)) return
+    clearDefaultLock.current = true
+    setDeleteBusy(true)
+    setDeleteError(null)
+    try {
+      const res = await api.richMenuGroups.clearDraftDefault(request.groupId, impact.group.version!, impact.group.publishingGeneration!)
+      if (!sameDeleteImpactRequest(impactRequestRef.current, request)) return
+      if (!res.success || !Number.isSafeInteger(res.data?.version)) throw new Error('clear_default_failed')
+      if (clearDefaultOnly) {
+        setDeleteTarget(null)
+        notifyToast('既定の印を外しました。下書きは残っています。')
+        await reload()
+        return
+      }
+      setDeleteTarget(current => current?.kind === 'managed' && current.group.id === request.groupId
+        ? { kind: 'managed', group: { ...current.group, isDefaultForAll: false, version: res.data.version } } : current)
+      await loadImpact(request)
+      await reload()
+    } catch {
+      if (sameDeleteImpactRequest(impactRequestRef.current, request)) {
+        await loadImpact(request)
+        setDeleteError('既定の印の状態を確認できませんでした。閉じて一覧を読み直してから、もう一度お試しください。')
+      }
+    } finally {
+      clearDefaultLock.current = false
+      if (sameDeleteImpactRequest(impactRequestRef.current, request)) setDeleteBusy(false)
+    }
+  }
+
   function handleDeleteExternal(menu: LineMenu) {
+    setClearDefaultOnly(false)
     if (!selectedAccount?.id || !canEdit) return
     setDeleteError(null)
     beginImpactRequest(selectedAccount.id, `external:${menu.richMenuId}`)
@@ -840,6 +857,9 @@ export default function RichMenusListV8() {
         void confirmDuplicate(g)
       },
     })
+    if (g.status === 'draft' && g.isDefaultForAll) {
+      items.push({ id: 'clear-draft-default', label: '既定の印を外す', onSelect: () => handleDelete(g, true) })
+    }
     items.push({
       id: 'delete',
       label: g.status === 'published' ? '取り下げ・削除する' : '削除する',
@@ -1189,7 +1209,9 @@ export default function RichMenusListV8() {
         blockerRows.push({
           key,
           text: blockerLabel(key, impact),
-          action: canEdit && impact.group.status === 'published' ? { label: 'ほかのメニューを既定に', onSelect: closeDelete } : null,
+          action: canEdit && impact.canClearDraftDefault === true && impact.group.status === 'draft'
+            ? { label: '既定の印を外す', onSelect: () => void clearDraftDefault(renderedDeleteRequest) }
+            : canEdit && impact.group.status === 'published' ? { label: 'ほかのメニューを既定に', onSelect: closeDelete } : null,
         })
       } else if (key === 'published' || key === 'line_resources') {
         if (blockerRows.some((row) => row.key === 'published' || row.key === 'line_resources')) continue
@@ -1206,11 +1228,13 @@ export default function RichMenusListV8() {
     }
   }
 
-  const blockedDialog = blockedDelete && managedDelete && impact && impactRequestRef.current?.accountId === selectedAccount?.id ? (
+  const blockedDialog = !clearDefaultOnly && blockedDelete && managedDelete && impact && impactRequestRef.current?.accountId === selectedAccount?.id ? (
     <BlockedDeleteDialog
       title={`「${managedDelete.name}」はまだ消せません`}
       description={impact.group.status !== 'published' && impact.blockers.includes('default_for_all')
-        ? '削除せずに残しておいて問題ありません。'
+        ? impact.canClearDraftDefault === true
+          ? 'LINEに登録されていない下書きです。既定の印を外すと、公開しても全員の既定にはなりません。その後、削除できます。'
+          : '削除せずに残しておいて問題ありません。'
         : `${nextDisplayText(impact.nextDisplay, impact.currentAudience)}先に下の順に外してください。`}
       rows={blockerRows}
       busy={deleteBusy}
@@ -1227,7 +1251,7 @@ export default function RichMenusListV8() {
 
   const deleteConfirm = (
     <ConfirmDialog
-      open={deleteTarget !== null && !blockedDelete && impactRequestRef.current?.accountId === selectedAccount?.id}
+      open={!clearDefaultOnly && deleteTarget !== null && !blockedDelete && impactRequestRef.current?.accountId === selectedAccount?.id}
       title={
         deleteTarget
           ? `「${deleteTarget.kind === 'managed' ? deleteTarget.group.name : deleteTarget.menu.name}」を削除しますか？`
@@ -1431,6 +1455,23 @@ export default function RichMenusListV8() {
           onCancel={() => setImportedMenuName(null)}
         />
 
+        <ConfirmDialog
+          open={clearDefaultOnly && managedDelete !== null && impactRequestRef.current?.accountId === selectedAccount?.id}
+          title={managedDelete ? `「${managedDelete.name}」の既定の印を外しますか？` : '既定の印を外しますか？'}
+          description="印を外すと、このメニューを公開しても全員の既定にはなりません。下書きは残ります。"
+          confirmLabel="既定の印を外す"
+          busy={deleteBusy}
+          error={deleteError ?? undefined}
+          onCancel={closeDelete}
+          {...(canEdit && impactPhase === 'ready' && impact?.canClearDraftDefault === true
+            ? { onConfirm: () => void clearDraftDefault(renderedDeleteRequest) } : {})}
+        >
+          <OperationTargetSummary accounts={[{ id: impactRequestRef.current?.accountId ?? '' }]} />
+          {impactPhase === 'loading' ? <p className={styles.impactFaint}>LINEに登録されていないか確認しています…</p>
+            : impactPhase === 'error' || impact?.canClearDraftDefault !== true
+              ? <Notice tone="danger">未公開でLINEに登録されていないことを確認できないため、既定の印を外せません。状態を読み直してからお試しください。</Notice>
+              : null}
+        </ConfirmDialog>
         {blockedDialog}
         {deleteConfirm}
         <DetailPanel open={detailId !== null && groups.some(group => group.id === detailId)} title={groups.find(group => group.id === detailId)?.name ?? 'リッチメニュー'} onClose={() => setDetailId(null)} actions={{primary: ((detailId) ? <Button variant="primary" href={`/rich-menus/edit?id=${encodeURIComponent(detailId)}`}>{canEdit ? '編集する' : '詳しく見る'}</Button> : null),
