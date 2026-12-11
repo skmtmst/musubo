@@ -28,6 +28,8 @@ import { ApiError } from '@/lib/api/transport/errors'
 import { notifyToast } from '@/components/shared/toast'
 import EntitySelect from '@/components/shared/entity-select'
 import type { ReservationEditSaveResult } from './edit-save-result'
+import ReservationAllergySelect, { reservationAllergies } from '@/components/shared/reservation-allergy-select'
+import type { RestaurantReservationAllergy } from '@line-crm/shared'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import { pickMoveTarget, reservationLine } from '../tables/move'
 
@@ -57,7 +59,9 @@ function ReadOnlyChoice({ label, value, options }: { label: string; value: strin
   return <SaveErrorField names={["shown"]}><TextField aria-label={label} value={shown} readOnly aria-readonly="true" title={shown} /></SaveErrorField>
 }
 
-export function EditReservationDialog({ reservation, tables, courses, busy, canWrite, onClose, onSave, onCancelReservation, onRestore, missing = false }: {
+export function EditReservationDialog({ allergyAccountId, staffRole, reservation, tables, courses, busy, canWrite, onClose, onSave, onCancelReservation, onRestore, missing = false }: {
+  allergyAccountId?: string | null
+  staffRole?: string | null
   reservation: RestaurantReservation | null
   missing?: boolean
   tables: RestaurantTable[]
@@ -74,14 +78,15 @@ export function EditReservationDialog({ reservation, tables, courses, busy, canW
     initialReservation.current = { id: reservation.id, version: reservation.customer_version ?? 1 }
   }
   const changedElsewhere = missing || (!!reservation && !!initialReservation.current && (reservation.customer_version ?? 1) !== initialReservation.current.version)
-  const [draft, setDraft] = useState({ customerName: '', customerPhone: '', guestCount: '2', allergyNote: '', startsAt: '', endsAt: '', tableId: '', courseId: '' })
+  const [allergies, setAllergies] = useState<RestaurantReservationAllergy[]>([])
+  const [draft, setDraft] = useState({ customerName: '', customerPhone: '', guestCount: '2', startsAt: '', endsAt: '', tableId: '', courseId: '' })
   useEffect(() => {
     if (!reservation || (reservation.customer_version ?? 1) !== initialReservation.current?.version) return
+    setAllergies(reservationAllergies(reservation))
     setDraft({
       customerName: reservation.customer_name,
       customerPhone: reservation.customer_phone || '',
       guestCount: String(reservation.guest_count),
-      allergyNote: reservation.allergy_note || '',
       startsAt: toLocalInput(reservation.starts_at),
       endsAt: toLocalInput(reservation.ends_at),
       tableId: reservation.table_id || '',
@@ -92,8 +97,8 @@ export function EditReservationDialog({ reservation, tables, courses, busy, canW
   const [saveError, setSaveError] = useState<unknown>(null)
   const saving = useRef(false)
   const attempt = useRef(0)
-  const currentInput = useRef({ draft, canWrite, busy, changedElsewhere, onSave })
-  currentInput.current = { draft, canWrite, busy, changedElsewhere, onSave }
+  const currentInput = useRef({ draft, allergies, canWrite, busy, changedElsewhere, onSave })
+  currentInput.current = { draft, allergies, canWrite, busy, changedElsewhere, onSave }
   useEffect(() => () => { attempt.current += 1 }, [])
   fields.define('name', 'お客様名', () => draft.customerName.trim() ? null : 'お客様名を入れてください。', { required: true })
   fields.define('phone', '電話番号', () => phoneProblem(draft.customerPhone) || null)
@@ -104,7 +109,7 @@ export function EditReservationDialog({ reservation, tables, courses, busy, canW
   const hold = isHold(reservation)
   const inactive = INACTIVE_STATUSES.includes(reservation.status)
   const save = async () => {
-    const { draft: input, canWrite: allowed, busy: working, changedElsewhere: stale, onSave: commit } = currentInput.current
+    const { draft: input, allergies: selectedAllergies, canWrite: allowed, busy: working, changedElsewhere: stale, onSave: commit } = currentInput.current
     if (saving.current || working || !allowed || stale) return
     if (fields.submit().length > 0) {
       requestAnimationFrame(() => {
@@ -126,7 +131,7 @@ export function EditReservationDialog({ reservation, tables, courses, busy, canW
         endsAt: datetimeLocalJstToUtcIso(input.endsAt),
         tableId: input.tableId || null,
         courseId: input.courseId || null,
-        allergyNote: input.allergyNote || null,
+        ...(JSON.stringify(selectedAllergies) !== JSON.stringify(reservationAllergies(reservation)) ? { allergies: selectedAllergies } : {}),
       })
       if (ticket === attempt.current && result?.inputError !== undefined && !fields.capture(result.inputError)) setSaveError(result.inputError)
     } catch (error) {
@@ -151,6 +156,7 @@ export function EditReservationDialog({ reservation, tables, courses, busy, canW
       width={600}
       top={120}
       busy={busy}
+      dirty={reservation && JSON.stringify(allergies) !== JSON.stringify(reservationAllergies(reservation)) ? true : undefined}
       onCancel={onClose}
       onSubmit={canWrite && !hold ? save : undefined}
       actions={(
@@ -206,9 +212,7 @@ export function EditReservationDialog({ reservation, tables, courses, busy, canW
               <SaveErrorField names={["courseId","draft.courseId","course_id","draft.course_id"]}><EntitySelect aria-label="コース" size="full" value={draft.courseId} onChange={(value) => setDraft({ ...draft, courseId: value })} options={courseOptions} /></SaveErrorField>
             ) : <ReadOnlyChoice label="コース" value={draft.courseId} options={courseOptions} />}
           </Field>
-          <Field label="アレルギー・特記事項" htmlFor="rs-edit-allergy">
-            <SaveErrorField names={["allergyNote","draft.allergyNote","allergy_note","draft.allergy_note"]}><TextField id="rs-edit-allergy" readOnly={!canWrite} value={draft.allergyNote} onChange={(event) => setDraft({ ...draft, allergyNote: event.target.value })} /></SaveErrorField>
-          </Field>
+          <ReservationAllergySelect accountId={allergyAccountId} role={staffRole} values={allergies} onChange={setAllergies} readOnly={!canWrite} disabled={busy || changedElsewhere} />
         </>
       )}
     </RsDialog></SaveErrorScope>

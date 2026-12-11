@@ -1,3 +1,4 @@
+import { api } from '@/lib/api'
 // @vitest-environment happy-dom
 
 import React from 'react'
@@ -50,7 +51,7 @@ vi.mock('@/hooks/use-account-style', () => ({
   useAccountStyle: () => ({ data: { style: 'restaurant' }, stale: false }),
 }))
 vi.mock('@/lib/restaurant-test-api', () => ({ restaurantTestApi: fixture }))
-vi.mock('@/lib/staff-role', () => ({
+vi.mock('@/lib/staff-role', async original => ({ ...await original<typeof import('@/lib/staff-role')>(),
   useStaffIdentity: () => ({ id: 'staff-1' }),
   useStaffRole: () => role.value,
   canManageRole: (r: string | null) => r === 'owner' || r === 'admin',
@@ -158,6 +159,7 @@ const todayBookings = () => [
 ]
 
 beforeEach(() => {
+  vi.spyOn(api.accountSettings, 'getAllergyOptions').mockResolvedValue({success:true,data:{options:['卵','乳'],version:1}})
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-10-10T12:00:00+09:00'))
   account.selectedAccountId = 'account-1'

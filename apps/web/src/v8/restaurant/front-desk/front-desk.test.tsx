@@ -86,7 +86,7 @@ describe('ウォークイン（E-3）', () => {
 
   it('人数の −/＋ で座れる卓を絞り直し、［入店にする］の2手で入る', async () => {
     const onSaved = vi.fn()
-    render(<WalkInDialog open accountId="acc" storeId="store-1" tables={T} onClose={() => {}} onSaved={onSaved} />)
+    render(<WalkInDialog staffRole="owner" open accountId="acc" storeId="store-1" tables={T} onClose={() => {}} onSaved={onSaved} />)
     await screen.findByText('T1')
     expect(document.querySelector('[data-design-node="nNujj"]')).not.toBeNull()
     for (let i = 0; i < 4; i += 1) fireEvent.click(screen.getByRole('button', { name: '人数を増やす' }))
