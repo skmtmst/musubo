@@ -3,7 +3,7 @@ import { countLimitedAudience, storedDeliveryLimit, limitedDeliveryPlan } from '
 import { logger } from '@line-crm/shared/server';
 import { sqlIdSet } from '@line-crm/db/id-queries';
 import { BROADCAST_APPROVE_KEY } from '@line-crm/shared';
-import { createNotification, type Broadcast } from '@line-crm/db';
+import { createNotification, jstNow, type Broadcast } from '@line-crm/db';
 
 import type { AuthenticatedStaff } from '../../middleware/auth/principal/auth.js';
 import { previewAudience, type PreflightInput } from './broadcast-preflight.js';
@@ -232,7 +232,7 @@ export async function recordBroadcastApprovalEvent(
   action: 'requested' | 'approved' | 'rejected' | 'cancelled' | 'expired' | 'reminded',
   reason: string | null = null,
 ): Promise<void> {
-  const now = new Date().toISOString();
+  const now = jstNow();
   await db.prepare(
     `INSERT INTO broadcast_approval_events (id, broadcast_id, actor_staff_id, action, reason, created_at)
      VALUES (?, ?, ?, ?, ?, ?)`,

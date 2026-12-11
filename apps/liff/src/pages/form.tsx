@@ -491,9 +491,9 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
         setError('送信を処理中です。少し待って送り直してください。');
         return;
       }
-      throw new Error(decision.message);
+      throw new LiffApiError(attempt.status, { error: decision.message });
     }
-    throw new Error(FORM_SUBMIT_INCOMPLETE_MESSAGE);
+    throw new LiffApiError(202, { error: FORM_SUBMIT_INCOMPLETE_MESSAGE });
   };
 
   const submit = async (keyOverride?: string) => {
