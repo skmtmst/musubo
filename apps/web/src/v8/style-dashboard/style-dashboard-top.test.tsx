@@ -78,6 +78,8 @@ it('飲食のカードとポップアップの両方に、今のスタイルと�
 })
 
 it('探す欄は正の包みで220pxの幅を保つ', async () => {
+  // 飲食の初期は盤なので、一覧の探す欄を見るために一覧を指定して開く。
+  state.search = 'view=list'
   render(<StyleDashboard style="restaurant" />)
   const input = await screen.findByPlaceholderText('名前・タグ・メモで探す')
   expect(input.closest('[data-toolbar-layout]')).toBeNull()
@@ -186,9 +188,11 @@ it.each(['viewer', 'staff'])('%sにも使い方の設定の入口を出さず、
 it('設定の取得失敗を未設定にせず、同じ口を読み直せる', async () => {
   state.warnings.mockRejectedValueOnce(new Error('unavailable'))
   render(<StyleDashboard style="restaurant" />)
-  expect(await screen.findByText('使い方の設定を確認できませんでした')).toBeTruthy()
+  const setupError = (await screen.findByText('使い方の設定を確認できませんでした')).closest('[data-list-state="error"]') as HTMLElement
+  expect(setupError).not.toBeNull()
   expect(screen.queryByRole('button', { name: '使い方の設定を開く' })).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: 'もう一度読み込む' }))
+  // 本文（盤）にも別の読み直しがあり得るので、使い方の設定の失敗の中の読み直しを押す。
+  fireEvent.click(within(setupError).getByRole('button', { name: 'もう一度読み込む' }))
   expect(await screen.findByRole('heading', { name: 'はじめにやること' })).toBeTruthy()
   await waitFor(() => expect(state.warnings).toHaveBeenCalledTimes(2))
 })
@@ -270,9 +274,11 @@ it('飲食は全手順が完了していても設定の取得中と失敗時は�
   await waitFor(() => expect(state.warnings).toHaveBeenCalled())
   expect(await screen.findByRole('region', { name: 'はじめにやること', hidden: true })).toBeTruthy()
   await act(async () => reject(new Error('offline')))
-  expect(await screen.findByText('使い方の設定を確認できませんでした')).toBeTruthy()
+  const setupError = (await screen.findByText('使い方の設定を確認できませんでした')).closest('[data-list-state="error"]') as HTMLElement
+  expect(setupError).not.toBeNull()
   expect(screen.getByRole('region', { name: 'はじめにやること' })).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: 'もう一度読み込む' }))
+  // 本文（盤）にも別の読み直しがあり得るので、使い方の設定の失敗の中の読み直しを押す。
+  fireEvent.click(within(setupError).getByRole('button', { name: 'もう一度読み込む' }))
   await waitFor(() => expect(screen.queryByRole('region', { name: 'はじめにやること', hidden: true })).toBeNull())
   expect(state.warnings).toHaveBeenCalledTimes(2)
 })

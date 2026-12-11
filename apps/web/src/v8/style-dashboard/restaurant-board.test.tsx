@@ -314,10 +314,74 @@ describe('飲食店ダッシュボードの「盤（時間×卓）」', () => {
     vi.useRealTimers()
   })
 
-  it('表示を「盤（時間×卓）」に切り替えると予約台帳の共通盤を描き、選んだ表示を端末に覚えて復元する', async () => {
+  it('開いた直後（URL に表示の指定がなく、端末に覚えた表示も無い）は「盤（時間×卓）」を出し、URL も端末の記憶も変えない', async () => {
+    const key = dashboardViewStorageKey(state.account, 'restaurant')
+    expect(localStorage.getItem(key)).toBeNull()
+    render(<StyleDashboard style="restaurant" />)
+
+    const viewSwitch = await screen.findByRole('group', { name: '表示' })
+    expect(within(viewSwitch).getByRole('button', { name: '盤（時間×卓）' }).getAttribute('aria-pressed')).toBe('true')
+    await waitFor(() => {
+      expect(document.querySelector('[data-reservation-board][data-axis="resource"]')).not.toBeNull()
+    })
+    expect(await screen.findByRole('button', { name: /山田 太郎 2名 18:00/ })).toBeTruthy()
+    expect(restaurantCalls.reservationsDay).toHaveBeenCalledWith(state.account, store.id, todayDate)
+    // 数と予定の読み込みも、最初から盤（卓の軸）の形で頼む。
+    expect(styleCalls.schedule).toHaveBeenCalledWith(state.account, expect.objectContaining({ display: 'board', axis: 'table' }))
+    expect(styleCalls.schedule).not.toHaveBeenCalledWith(state.account, expect.objectContaining({ display: 'list' }))
+    // 開いただけでは URL に表示の指定を足さず、端末にも覚えない（自分で選んだ時だけ覚える）。
+    expect(state.replace.mock.calls.some(([url]) => String(url).includes('view='))).toBe(false)
+    expect(localStorage.getItem(key)).toBeNull()
+  })
+
+  it('一覧を選ぶと URL に ?view=list を付けて端末に覚え、初期の盤に戻すと URL から表示の指定を外す', async () => {
+    const key = dashboardViewStorageKey(state.account, 'restaurant')
+    render(<StyleDashboard style="restaurant" />)
+    const viewSwitch = await screen.findByRole('group', { name: '表示' })
+
+    fireEvent.click(within(viewSwitch).getByRole('button', { name: '一覧' }))
+    expect(state.replace).toHaveBeenLastCalledWith('/restaurant-test/dashboard?view=list', { scroll: false })
+    expect(localStorage.getItem(key)).toBe('list')
+    await waitFor(() => {
+      expect(document.querySelector('[data-reservation-board]')).toBeNull()
+    })
+    expect(within(viewSwitch).getByRole('button', { name: '一覧' }).getAttribute('aria-pressed')).toBe('true')
+
+    fireEvent.click(within(viewSwitch).getByRole('button', { name: '盤（時間×卓）' }))
+    expect(state.replace).toHaveBeenLastCalledWith('/restaurant-test/dashboard', { scroll: false })
+    expect(localStorage.getItem(key)).toBe('board')
+    await waitFor(() => {
+      expect(document.querySelector('[data-reservation-board][data-axis="resource"]')).not.toBeNull()
+    })
+  })
+
+  it('URL の ?view=list は端末に覚えた盤より優先し、ほかの表示の指定（?view=board）も覚えた一覧より優先する', async () => {
+    const key = dashboardViewStorageKey(state.account, 'restaurant')
+    localStorage.setItem(key, 'board')
+    state.search = 'view=list'
+    const first = render(<StyleDashboard style="restaurant" />)
+    const viewSwitch = await screen.findByRole('group', { name: '表示' })
+    expect(within(viewSwitch).getByRole('button', { name: '一覧' }).getAttribute('aria-pressed')).toBe('true')
+    expect(document.querySelector('[data-reservation-board]')).toBeNull()
+    first.unmount()
+
+    localStorage.setItem(key, 'list')
+    state.search = 'view=board'
+    render(<StyleDashboard style="restaurant" />)
+    const secondSwitch = await screen.findByRole('group', { name: '表示' })
+    expect(within(secondSwitch).getByRole('button', { name: '盤（時間×卓）' }).getAttribute('aria-pressed')).toBe('true')
+    await waitFor(() => {
+      expect(document.querySelector('[data-reservation-board][data-axis="resource"]')).not.toBeNull()
+    })
+  })
+
+  it('自分で「一覧」を選んだ端末では一覧のまま開き、「盤（時間×卓）」に切り替えると予約台帳の共通盤を描き、選んだ表示を端末に覚えて復元する', async () => {
+    // 初期の盤より、端末に覚えた表示（自分で選んだ一覧）を優先する。
+    localStorage.setItem(dashboardViewStorageKey(state.account, 'restaurant'), 'list')
     const first = render(<StyleDashboard style="restaurant" />)
 
     const viewSwitch = await screen.findByRole('group', { name: '表示' })
+    expect(within(viewSwitch).getByRole('button', { name: '一覧' }).getAttribute('aria-pressed')).toBe('true')
     expect(document.querySelector('[data-reservation-board]')).toBeNull()
 
     fireEvent.click(within(viewSwitch).getByRole('button', { name: '盤（時間×卓）' }))

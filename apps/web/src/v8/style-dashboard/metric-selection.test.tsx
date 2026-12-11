@@ -226,6 +226,8 @@ it('面談の結果待ちタブでも、狭い板で畳む「今日の確認」�
 })
 
 it('追加決まり1: 一覧の探す欄は左に置く（右に1つ浮かせない）', async () => {
+  // 飲食の初期は盤なので、一覧の道具の段を見るために一覧を指定して開く。
+  state.params = 'view=list'
   render(<StyleDashboard style="restaurant" />)
   const box = await screen.findByPlaceholderText('名前・タグ・メモで探す')
   const tools = box.closest('[data-dashboard-list-tools]')
