@@ -611,3 +611,12 @@ describe('配信履歴の個別再送確認ダイアログ', () => {
     expect(onRetryDelivery).not.toHaveBeenCalled()
   })
 })
+
+// 表示件数の操作は、履歴全体を取得する既存の口へ渡す。
+it('送った履歴の表示件数を変えると、先頭から指定件数を取り直す', async () => {
+  const props = baseProps({ tab: 'history' })
+  await render(props)
+  await act(async () => fireEvent.click(within(host).getByRole('button', { name: '表示件数' })))
+  await act(async () => fireEvent.click(within(screen.getByRole('option', { name: '50件表示' })).getByRole('button')))
+  expect(props.onChangeDeliveryView).toHaveBeenCalledWith(undefined, undefined, '', 50)
+})

@@ -1,6 +1,7 @@
 'use client'
+import { CsvActionButton } from '@/components/shared/button'
+
 import { useListUrlValue } from '@/components/shared/list-url-state'
-import { Download } from 'lucide-react'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, type OpsAuditRow } from '@/lib/api'
@@ -156,9 +157,8 @@ export default function OpsAuditV8() {
         title="監査ログ"
         description="運営が行った操作の記録です。代理ログイン・個人情報の表示・契約先の停止・運営メンバーの変更が残ります。"
         actions={(
-          <Button onClick={() => void exportCsv()} title={exporting ? '書き出しています' : total === 0 ? '記録がないため書き出せません' : undefined} disabled={exporting || total === 0} busy={exporting} busyLabel="書き出しています…">
-            <Download aria-hidden="true" />CSVで書き出す
-          </Button>
+          <CsvActionButton onClick={() => void exportCsv()} title={exporting ? '書き出しています' : total === 0 ? '記録がないため書き出せません' : undefined} disabled={exporting || total === 0} busy={exporting} busyLabel="書き出しています…">CSVで書き出す
+          </CsvActionButton>
         )}
       />
       <div className={parts.stack}>

@@ -1,5 +1,9 @@
 'use client'
 
+import PageLoadFrame from '@/components/templates/page-load-frame'
+
+import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
+
 import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { api, ApiError } from '@/lib/api'
@@ -19,6 +23,8 @@ const cardPath = '/hq/billing/resume/card'
 const completePath = '/hq/billing/resume/complete'
 
 export function MusuboLineResumptionReviewPage() {
+  usePageTitle('LINEの利用再開')
+  usePageCrumbs([{ label: '統括の設定', href: '/hq/settings' }, { label: '請求', href: '/hq/billing' }])
   const router = useRouter()
   const [state, setState] = useState<MusuboLineResumptionState | null>(null)
   const [error, setError] = useState('')
@@ -36,8 +42,8 @@ export function MusuboLineResumptionReviewPage() {
   }) }, [load])
   if (recoveryId !== undefined) return <LineResumptionConnectionRecovery lineAccountId={recoveryId}
     onBack={() => router.push('/hq/billing')} />
-  if (!state) return <ListState kind={error ? 'error' : 'loading'}
-    title={error || '再開時の料金を確認しています'} />
+  if (!state) return <PageLoadFrame title="LINEの利用再開">{<ListState kind={error ? 'error' : 'loading'}
+    title={error || '再開時の料金を確認しています'} />}</PageLoadFrame>
   const accept = async () => {
     const result = await api.musuboLineResumption.accept()
     if (!result.success) { await load(); throw new Error(result.error) }
@@ -56,6 +62,8 @@ export function MusuboLineResumptionReviewPage() {
 }
 
 export function MusuboLineResumptionCardPage() {
+  usePageTitle('LINEの利用再開')
+  usePageCrumbs([{ label: '統括の設定', href: '/hq/settings' }, { label: '請求', href: '/hq/billing' }])
   const router = useRouter()
   const [state, setState] = useState<MusuboLineResumptionState | null>(null)
   const [cardReady, setCardReady] = useState<boolean | null>(null)
@@ -80,11 +88,11 @@ export function MusuboLineResumptionCardPage() {
     setState(resume.data); setCardReady(card.data.registered)
   }, [router])
   useEffect(() => { void load().catch(() => setError('再開の状態を確認できませんでした。')) }, [load])
-  if (!state || cardReady === null) return <ListState kind={error ? 'error' : 'loading'}
-    title={error || 'カードと再開条件を確認しています'} />
-  if (!state.consented) return <ListState kind="error" title="料金の確認が必要です"
+  if (!state || cardReady === null) return <PageLoadFrame title="LINEの利用再開">{<ListState kind={error ? 'error' : 'loading'}
+    title={error || 'カードと再開条件を確認しています'} />}</PageLoadFrame>
+  if (!state.consented) return <PageLoadFrame title="LINEの利用再開">{<ListState kind="error" title="料金の確認が必要です"
     description="再開時の料金が変わったか、未払いが発生しました。料金を読み直してください。"
-    action={<TextLink href={reviewPath}>料金を確認する</TextLink>} />
+    action={<TextLink href={reviewPath}>料金を確認する</TextLink>} />}</PageLoadFrame>
   const updateCard = async () => {
     const result = await api.hqBilling.cardSetup(undefined, true)
     if (!result.success) throw new Error(result.error)
@@ -131,6 +139,8 @@ export function MusuboLineResumptionCardPage() {
 }
 
 export function MusuboLineResumptionCompletePage() {
+  usePageTitle('LINEの利用再開')
+  usePageCrumbs([{ label: '統括の設定', href: '/hq/settings' }, { label: '請求', href: '/hq/billing' }])
   const router = useRouter()
   const [view, setView] = useState<LineResumeCompleteView | null>(null)
   const [error, setError] = useState('')
@@ -140,7 +150,7 @@ export function MusuboLineResumptionCompletePage() {
       setView(result.data)
     }).catch(() => setError('再開の決済結果を確認しています。少し待ってから読み直してください。'))
   }, [])
-  if (!view) return <ListState kind={error ? 'error' : 'loading'}
-    title={error || '利用再開の結果を確認しています'} />
+  if (!view) return <PageLoadFrame title="LINEの利用再開">{<ListState kind={error ? 'error' : 'loading'}
+    title={error || '利用再開の結果を確認しています'} />}</PageLoadFrame>
   return <LineResumptionComplete view={view} onAccounts={() => router.push('/accounts')} />
 }

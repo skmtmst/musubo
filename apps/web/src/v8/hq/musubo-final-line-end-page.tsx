@@ -1,9 +1,12 @@
 'use client'
 
+import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
+
 import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { api } from '@/lib/api'
 import type { MusuboFinalLineEndState } from '@/lib/api/features/musubo-final-line-end'
+import PageLoadFrame from '@/components/templates/page-load-frame'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
 import { japaneseDetailOf } from '@/components/shared/api-error-message'
@@ -13,6 +16,8 @@ import LastLineEnd, { type LastLineEndSchedule } from './last-line-end'
 const instant = (date: string | null) => date ? `${date}T00:00:00+09:00` : undefined
 
 export default function MusuboFinalLineEndPage() {
+  usePageTitle('LINEの利用終了')
+  usePageCrumbs([{ label: '統括の設定', href: '/hq/settings' }, { label: '請求', href: '/hq/billing' }])
   const router = useRouter()
   const [end, setEnd] = useState<MusuboFinalLineEndState | null>(null)
   const [loading, setLoading] = useState(true)
@@ -51,8 +56,8 @@ export default function MusuboFinalLineEndPage() {
     }
   }
 
-  if (loading) return <ListState kind="loading" title="利用終了の状態を確認しています" />
-  if (!end) return <ListState kind="error" title="利用終了の状態を表示できませんでした" />
+  if (loading) return <PageLoadFrame title="LINEの利用終了"><ListState kind="loading" title="利用終了の状態を確認しています" /></PageLoadFrame>
+  if (!end) return <PageLoadFrame title="LINEの利用終了"><ListState kind="error" title="利用終了の状態を表示できませんでした" /></PageLoadFrame>
   const schedule: LastLineEndSchedule = {
     billingState: end.billingState === 'trialing' ? 'trialing' : 'active',
     interval: end.interval,

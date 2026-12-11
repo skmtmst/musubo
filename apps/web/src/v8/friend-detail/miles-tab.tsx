@@ -11,6 +11,7 @@ import { DataTable, TableHeadRow, Td, Th, Tr } from '@/components/shared/table'
 import ListState from '@/components/shared/list-state'
 import { useAccount } from '@/contexts/account-context'
 import { memberRanksApi } from '@/lib/api/helpers/gap3'
+import SectionHeader from '@/components/shared/section-header'
 import EmptyTab from './empty-tab'
 import styles from './delivery-consent.module.css'
 
@@ -49,7 +50,7 @@ export default function MilesTab({ friendId, balanceSource }: { friendId: string
       {balanceSource !== null && selectedAccountId && visible?.status === 'error' ? <ListState kind="error" title="会員ランクの履歴を読み込めませんでした" onRetry={() => setRetry(value => value + 1)} /> : null}
       {history.length > 0 && balanceSource !== null ? (
         <section className={styles.body} aria-label={balanceSource === 'ec' ? 'musubo側の会員ランク履歴' : '会員ランクの履歴'}>
-          <h3 className={styles.sectionTitle}>{balanceSource === 'ec' ? 'musubo側の会員ランク履歴' : '会員ランクの履歴'}</h3>
+          <SectionHeader inset="content" title={balanceSource === 'ec' ? 'musubo側の会員ランク履歴' : '会員ランクの履歴'} />
           <DataTable>
             <thead><TableHeadRow><Th>日時</Th><Th>前 → 後</Th><Th grow>理由</Th></TableHeadRow></thead>
             <tbody>

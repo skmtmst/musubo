@@ -7,6 +7,8 @@ import BookingDetailScreen from './detail-screen'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 
 import { Suspense } from 'react'
+import PageLoadFrame from '@/components/templates/page-load-frame'
+import ListState from '@/components/shared/list-state'
 
 function BookingDetailController() {
   const model = useBookingDetail()
@@ -17,5 +19,5 @@ function BookingDetailController() {
 }
 
 export default function BookingDetailPage() {
-  return <Suspense fallback={<div className="text-ink-faint p-6 text-sm">読み込み中…</div>}><BookingDetailController /></Suspense>
+  return <Suspense fallback={<PageLoadFrame title="予約の詳細"><ListState kind="loading" title="予約を読み込んでいます" /></PageLoadFrame>}><BookingDetailController /></Suspense>
 }

@@ -3,3 +3,7 @@
 .board{min-width:0;min-height:calc(100dvh - 137px);border-radius:16px;background:var(--color-board-tint);overflow:hidden;box-shadow:var(--shadow-board);}
 .board>[data-page-template]{min-height:calc(100dvh - 137px);}
 @media(max-width:767px){.context{min-height:20px;}.board{border-radius:12px;}}
+
+.settingsContent { flex: 1; min-width: 0; width: 100%; }
+
+@container v8-page (max-width: 1099px) { .settingsNav { padding-top: var(--tpl-head-pad-top); } }

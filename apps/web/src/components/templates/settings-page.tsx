@@ -2,6 +2,7 @@
 
 import { PageExplanationProvider, PageExplanationToggle, PageExplanationBody } from '@/components/shared/page-explanation'
 import type { ReactNode } from 'react'
+import SettingsNavigation from './settings-navigation'
 import PreviewLauncher from './preview-launcher'
 import StickyBar from '@/components/shared/sticky-bar'
 import { PageFrame, PageHeading, type PageHeadingProps } from './page-frame'
@@ -32,7 +33,7 @@ export function SettingsPage({ readOnly, boardId, heightMode, standalone, layout
     <div className={styles.settingsFlow} data-template-region="settings-flow">
       {notice ? <div className={styles.createNotice} data-template-region="notice" data-notice-spacing="band">{notice}</div> : null}
       <div className={styles.settings} data-template-region="body" data-content-layout={contentLayout}>
-        <nav aria-label="この設定の目次" className={styles.settingsNav} data-template-region="navigation">{navigation}</nav>
+        <SettingsNavigation className={styles.settingsNav}>{navigation}</SettingsNavigation>
         <div className={styles.settingsContent} data-template-region="content" data-content-layout={contentLayout}>{explanation ? <PageExplanationBody keepMounted>{explanation}</PageExplanationBody> : null}{preview ? <div className={styles.asideToggle}><PreviewLauncher title="プレビュー" label="プレビューを開く">{preview}</PreviewLauncher></div> : null}{preview ? <div className={styles.customerLookSplit} data-preview-layout={previewLayout}><div className={styles.customerLookMain}>{children}</div><aside className={styles.customerLookPreview} aria-label="プレビュー">{preview}</aside></div> : children}{savePlacement === 'content' ? footer : null}</div>
       </div>
     </div>

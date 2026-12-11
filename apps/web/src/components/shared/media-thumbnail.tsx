@@ -26,7 +26,7 @@ export default function MediaThumbnail({
   useEffect(() => setFailed(false), [src])
   if (size === 'compact' && kind === 'image' && src && failed) {
     const label = failedLabel || alt || '画像を表示できません'
-    return <span className={styles.placeholder} data-media-thumbnail="" data-size={size} data-failed="" role="img" aria-label={label} title={failedLabel}><ImageOff aria-hidden="true" /></span>
+    return <span className={styles.placeholder} data-media-thumbnail="" data-size={size} data-failed="" role="img" aria-label={label} title={label}><ImageOff aria-hidden="true" /></span>
   }
   if (size === 'compact' && kind === 'image' && !src) return <span className={styles.placeholder} data-media-thumbnail="" data-size={size} role="img" aria-label={alt || '画像なし'}><ImageIcon aria-hidden="true" /></span>
   if (kind === 'image') return failed

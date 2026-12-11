@@ -321,8 +321,8 @@ export default function HqSupportV8() {
             </ul>
           ) : null}
           {attachments.length < SUPPORT_ATTACHMENT_MAX ? (
-            <div className={styles.attachSlot}>
-              <ImageFrame
+            <div>
+              <ImageFrame presentation="attachment"
 
                 title="画像を添える"
                 accept="image/png,image/jpeg"

@@ -177,8 +177,8 @@
   padding: var(--tpl-tab-count-pad);
   font-size: var(--text-micro);
   line-height: var(--tpl-tabs-text-lh);
-  color: var(--color-status-warn-deep);
-  background: var(--color-status-warn-soft);
+  color: var(--color-on-accent);
+  background: var(--color-status-danger);
 }
 :root .list[data-size='notification'] .items { gap: var(--tpl-nt-tab-gap); }
 :root .list[data-size='notification'] .tab { min-height: 0; padding-bottom: var(--tpl-nt-tab-pad); line-height: var(--tpl-nt-tab-lh); }

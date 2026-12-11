@@ -92,7 +92,7 @@ export default function BookingSalesPage() {
   }, [selectedAccountId, period, attempt, scope])
 
   const heading = <>
-    <PageHeading title="予約からの売上" />
+    <PageHeading inset="none" title="予約からの売上" />
     <div className={styles.head}><SegmentedControl aria-label="集計する期間" options={PERIOD_OPTIONS}
       value={period} onChange={next => { setPeriod(next); setOpenTile(null) }} /></div>
   </>
