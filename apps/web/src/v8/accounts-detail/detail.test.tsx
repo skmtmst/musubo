@@ -15,6 +15,7 @@ vi.hoisted(() => {
   process.env.NEXT_PUBLIC_API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://worker.test'
 })
 
+const selectAccount = vi.hoisted(() => vi.fn())
 let search = 'id=acc-1'
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: () => {}, refresh: () => {}, back: () => {}, forward: () => {}, prefetch: () => {} }),
@@ -22,7 +23,7 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(search),
 }))
 vi.mock('@/contexts/account-context', () => ({
-  useAccount: () => ({ selectedAccountId: 'acc-1', selectedAccount: { id: 'acc-1', name: '本店' }, accounts: [{ id: 'acc-1', name: '本店' }], loading: false }),
+  useAccount: () => ({ setSelectedAccountId: selectAccount, selectedAccountId: 'acc-1', selectedAccount: { id: 'acc-1', name: '本店' }, accounts: [{ id: 'acc-1', name: '本店' }], loading: false }),
 }))
 vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {}, useSettingsNavInline: () => {} }))
 let role = 'owner'
@@ -438,3 +439,14 @@ describe('言葉', () => {
 })
 
 afterEach(() => { verifiedStaffRole(null) })
+
+it('別の店の詳細からQRを見ると詳細対象を選択してから移動する', async () => {
+  search = 'id=acc-2'
+  account = { ...ACCOUNT, id: 'acc-2' }
+  await act(async () => { root.render(<AccountDetailV8 />) })
+  for (let i = 0; i < 10; i++) await act(async () => { await Promise.resolve() })
+  const link = Array.from(host.querySelectorAll('a')).find(el => el.textContent?.includes('友だち追加URLとQRを見る'))!
+  expect(link).toBeTruthy()
+  await act(async () => { link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })) })
+  expect(selectAccount).toHaveBeenCalledWith('acc-2')
+})
