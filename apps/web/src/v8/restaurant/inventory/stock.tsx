@@ -164,6 +164,10 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
       return res.data
     }).catch(() => { if (scope === hoursScope.current && request === latestHoursRequest.current) { setHours(null); setHoursDraft(null); setHoursStatus('unavailable'); setHoursError('営業時間を読み込めませんでした。再読込してください。') } })
   }
+  const reloadHoursAndInventory = () => {
+    void loadHours()
+    setRefresh(current => current + 1)
+  }
   useEffect(() => {
     setHours(null); setHoursDraft(null); setHoursError(''); setGoogleStatus(null); setHoursStatus(null)
     void loadHours()
@@ -499,7 +503,7 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
             </div> : null}
             {loadError || hoursUnavailable ? (
               <div className={styles.stateBox}>
-                <ListState kind="error" title="この日の時間帯を読み込めませんでした" onRetry={() => setRefresh(current => current + 1)} />
+                <ListState kind="error" title="この日の時間帯を読み込めませんでした" onRetry={() => { if (!loadError) void loadHours(); setRefresh(current => current + 1) }} />
               </div>
             ) : dayRows === null ? (
               <div className={styles.stateBox}><ListState kind="loading" /></div>
@@ -569,10 +573,10 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
           </Card>
           <Card layout="vertical" padding="spacious" gap="tight" surface="standard" aria-labelledby="rs-hours-title" data-guide-anchor="hours.manual">
             <CardHeader size="stacked" titleId="rs-hours-title" title="営業時間" meta={googleStatus !== null ? 'Googleビジネスの営業時間を基準にします。予約枠と席の配分は、この画面で設定します。' : '曜日ごとに予約を受ける時間を決めます（予約設定の受付枠と同じ決め方。違うのは、受けられる数が「人」ではなく「席」で決まること）'} />
-            {hoursError ? <Notice tone="danger" className={styles.hoursErrorNoticePlacement} action={<Button variant="text" onClick={() => void loadHours()}>営業時間を再読み込み</Button>}>{hoursError}</Notice> : null}
+            {hoursError ? <Notice tone="danger" className={styles.hoursErrorNoticePlacement} action={<Button variant="text" onClick={reloadHoursAndInventory}>営業時間を再読み込み</Button>}>{hoursError}</Notice> : null}
             {googleStatus !== null ? <>
               {!hoursError ? <Notice tone={hoursStatus === 'available' ? 'info' : 'warn'}>{hoursStatus ? HOURS_STATUS_MESSAGE[hoursStatus] : '営業時間を読み込んでいます。'}</Notice> : null}
-              <div className={styles.googleHoursLink}>{!hoursError ? <Button variant="text" onClick={() => void loadHours()}>営業時間を再読み込み</Button> : null}<Button variant="text" href="/restaurant-test/google?tab=hours">Googleビジネスの営業時間を開く →</Button></div>
+              <div className={styles.googleHoursLink}>{!hoursError ? <Button variant="text" onClick={reloadHoursAndInventory}>営業時間を再読み込み</Button> : null}<Button variant="text" href="/restaurant-test/google?tab=hours">Googleビジネスの営業時間を開く →</Button></div>
               {hours && (hoursStatus === 'available' || hoursStatus === 'closed') ? <ul className={styles.googleHoursList}>{WEEK_ORDER.map((weekday) => <li key={weekday}>{WEEKDAY_LABEL[weekday]}曜日：{periodsText(hours.find((d) => d.weekday === weekday))}</li>)}</ul> : null}
             </> : <>
               {hoursStatus === 'unconfigured' ? <Notice tone="info">{HOURS_STATUS_MESSAGE.unconfigured}</Notice> : null}
