@@ -10,6 +10,8 @@ import type { AccountStyle } from '@line-crm/shared'
 import { bookingWords } from '@/v8/booking-bookings/public/words/index'
 import { BookingGapSections } from '@/v8/booking-gap/public/booking-gap-sections/index'
 import { withHonorific } from '@line-crm/shared'
+import { NOT_AVAILABLE } from '@/components/shared/not-connected'
+import { bookedPriceWord } from './detail/detail-model'
 
 /*
  * ★V8-B 予約の詳細（`AjZhH`）。台帳の行から開く小窓。
@@ -59,7 +61,19 @@ export default function BookingDetailV8({
   const [historyTotal, setHistoryTotal] = useState<number | null>(null)
   const [historyError, setHistoryError] = useState(false)
   const [historySeq, setHistorySeq] = useState(0)
+  /** 予約した時の料金の形。undefined＝まだ読んでいない、null＝写しが無い予約。 */
+  const [priceMode, setPriceMode] = useState<string | null | undefined>(undefined)
   const words = bookingWords(usageStyle)
+  /*
+   * 0円で記録された予約は、料金の形（お問い合わせ・無料）を読むまで「¥0」と言い切らない。
+   * 読めなかったときは「—」。金額のある予約は読み込みを待たずに金額を出す。
+   */
+  const priceUnknown = b.price_at_booking === 0 && priceMode === undefined
+  const priceText = !priceUnknown
+    ? bookedPriceWord(b.price_at_booking, priceMode) ?? formatYen(b.price_at_booking)
+    : historyError || !accountId
+      ? NOT_AVAILABLE
+      : <DelayedSkeleton loading skeleton={<Skeleton width={40} />}>{NOT_AVAILABLE}</DelayedSkeleton>
   const name = b.friend_name ?? words.person
 
   useEffect(() => {
@@ -69,7 +83,9 @@ export default function BookingDetailV8({
     void bookingApi
       .getBooking(accountId, b.id)
       .then((response: { booking: BookingAdminDetail }) => {
-        if (active) setHistoryTotal(response.booking.historyTotal)
+        if (!active) return
+        setHistoryTotal(response.booking.historyTotal)
+        setPriceMode(response.booking.menuSnapshot?.priceMode ?? null)
       })
       .catch(() => {
         if (active) setHistoryError(true)
@@ -107,7 +123,7 @@ export default function BookingDetailV8({
         <div>
           <dt className="text-ink-faint text-xs">{words.menu}</dt>
           <dd className="text-ink mt-0.5">
-            {b.menu_name} <span className="tabular-nums">{formatYen(b.price_at_booking)}</span> ・
+            {b.menu_name} <span className="tabular-nums">{priceText}</span> ・
             {knownValue(SOURCE_LABEL, b.source, b.source)}から
           </dd>
         </div>

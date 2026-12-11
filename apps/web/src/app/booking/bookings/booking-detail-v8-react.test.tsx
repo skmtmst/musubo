@@ -128,6 +128,57 @@ describe('予約の詳細のV8（AjZhH）', () => {
     expect(document.body.textContent).toContain('5回')
   })
 
+  describe('料金の表示', () => {
+    const inquirySnapshot = { version: 1, name: '見本 相談メニュー', durationMinutes: 60, bufferAfterMinutes: 0, basePrice: 0, priceMode: 'inquiry' }
+    const zeroBooking = { ...BOOKING, price_at_booking: 0, menu_name: '見本 相談メニュー' } as typeof BOOKING
+    const menuLine = (name: string) => [...document.querySelectorAll('dd')].find((el) => el.textContent?.includes(name))
+
+    it('料金が「お問い合わせ」のメニューの予約は ¥0 と出さず「お問い合わせ」と出す', async () => {
+      apiMocks.getBooking.mockResolvedValue({ booking: { historyTotal: 1, menuSnapshot: inquirySnapshot } })
+      render(vi.fn(), zeroBooking)
+      await act(async () => undefined)
+      await act(async () => undefined)
+      expect(menuLine('見本 相談メニュー')?.textContent).toContain('お問い合わせ')
+      expect(menuLine('見本 相談メニュー')?.textContent).not.toContain('¥0')
+    })
+
+    it('料金が「無料」のメニューの予約は ¥0 ではなく「無料」と出す', async () => {
+      apiMocks.getBooking.mockResolvedValue({ booking: { historyTotal: 1, menuSnapshot: { ...inquirySnapshot, priceMode: 'free' } } })
+      render(vi.fn(), zeroBooking)
+      await act(async () => undefined)
+      await act(async () => undefined)
+      expect(menuLine('見本 相談メニュー')?.textContent).toContain('無料')
+      expect(menuLine('見本 相談メニュー')?.textContent).not.toContain('¥0')
+    })
+
+    it('0円の予約は料金の形を読み終わるまで ¥0 と出さない', async () => {
+      let resolveLoad!: (value: unknown) => void
+      apiMocks.getBooking.mockReturnValueOnce(new Promise((resolve) => { resolveLoad = resolve }))
+      render(vi.fn(), zeroBooking)
+      await act(async () => undefined)
+      expect(menuLine('見本 相談メニュー')?.textContent).not.toContain('¥0')
+      await act(async () => { resolveLoad({ booking: { historyTotal: 1, menuSnapshot: inquirySnapshot } }) })
+      await act(async () => undefined)
+      expect(menuLine('見本 相談メニュー')?.textContent).toContain('お問い合わせ')
+    })
+
+    it('料金の形を読めなかった0円の予約は ¥0 と言い切らず「—」にする', async () => {
+      apiMocks.getBooking.mockRejectedValueOnce(new Error('見本の失敗'))
+      render(vi.fn(), zeroBooking)
+      await act(async () => undefined)
+      await act(async () => undefined)
+      expect(menuLine('見本 相談メニュー')?.textContent).toContain('—')
+      expect(menuLine('見本 相談メニュー')?.textContent).not.toContain('¥0')
+    })
+
+    it('金額のある予約は読み込みを待たずに金額を出す', async () => {
+      apiMocks.getBooking.mockReturnValueOnce(new Promise(() => undefined))
+      render()
+      await act(async () => undefined)
+      expect(menuLine('秋の鹿肉コース')?.textContent).toContain('¥8,800')
+    })
+  })
+
   it('取り消すを押すと取消の口へ渡す', async () => {
     const { onCancel } = render()
     await act(async () => undefined)

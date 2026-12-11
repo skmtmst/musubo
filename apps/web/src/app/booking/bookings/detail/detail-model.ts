@@ -154,6 +154,19 @@ export function jstHHMM(iso: string): string {
 }
 
 /** 予約番号。id は UUID なので、そのままだと読み上げられない。 */
+/**
+ * 予約の料金を言葉で出すときの言葉。料金の形が「お問い合わせ」「無料」のメニューは金額 0 で
+ * 記録されるので、金額だけを見ると「¥0」と出て、決まった料金や無料と取り違えやすい。
+ * 予約した時の写しの料金の形を見て言葉にする。金額が 0 でない（予約のあとで料金を入れた）ときや、
+ * 料金の形が分からないときは null を返し、呼び出し側が金額を出す。
+ */
+export function bookedPriceWord(price: number, priceMode: string | null | undefined): 'お問い合わせ' | '無料' | null {
+  if (price !== 0) return null
+  if (priceMode === 'inquiry') return 'お問い合わせ'
+  if (priceMode === 'free') return '無料'
+  return null
+}
+
 export function bookingNumber(id: string): string {
   return `#R-${id.replace(/[^0-9a-zA-Z]/g, '').slice(-6).toUpperCase()}`
 }
