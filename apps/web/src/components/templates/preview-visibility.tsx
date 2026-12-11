@@ -64,14 +64,15 @@ export function PreviewAside({ children, contentClassName, ...props }: HTMLAttri
   useEffect(() => {
     const aside = asideRef.current
     const content = contentRef.current
-    if (!aside || !content || hidden) return
+    if (!aside || !content || hidden || content.querySelector('[data-phone-preview-scale]')) return
     let frame = 0
     const fit = () => {
+      if (content.querySelector('[data-phone-preview-scale]')) return
       // 列の高さは、いま見えている高さ（送れる親の下端まで）までにする。収まらない分は列の中で送れる。
       aside.style.removeProperty('max-height')
       delete aside.dataset.previewScale
       const phone = content.querySelector<HTMLElement>(PHONE_FRAME)
-      const fits = phone && !phone.closest('[data-fit-preview]') ? phone : null
+      const fits = phone && !phone.closest('[data-fit-preview], [data-phone-preview-scale]') ? phone : null
       fits?.style.removeProperty('zoom')
       const style = window.getComputedStyle(aside)
       const maxHeight = Number.parseFloat(style.maxHeight)
