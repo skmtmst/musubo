@@ -178,5 +178,5 @@ test('閲覧のみは予約表示の両スイッチを変更できない',async(
 });
 test('予約表示の？に教室・ECも含む適用範囲を示す',async()=>{
  mock.get.mockResolvedValue({success:true,data:{look:DEFAULT_CUSTOMER_LOOK,version:3}});render(<CustomerLookScreen/>);fireEvent.click(await screen.findByRole('button',{name:'予約画面の表示の説明'}));
- expect(await screen.findByText(/この店の予約画面（人・席・フォーム内の枠）に効きます/)).toBeTruthy();
+ expect(await screen.findByText(/この店の予約画面（人・席・フォーム内の枠・教室のクラス・イベント）に効きます/)).toBeTruthy();
 });

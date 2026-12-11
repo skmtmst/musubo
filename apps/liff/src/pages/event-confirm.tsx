@@ -143,6 +143,7 @@ export default function EventConfirm() {
       const code = e.body?.error;
       const msg = (() => {
         switch (code) {
+          case 'waitlist_disabled': return 'この店ではキャンセル待ちを受け付けていません。空いている日時を選び直してください。';
           case 'slot_full': return 'すでに満員になりました。別の日時をお選びください。';
           case 'over_friend_limit': return `この${words.event}への予約上限に達しています。`;
           case 'duplicate_friend_booking': return `この時間はすでに申し込み済みです。${words.myEvents}で確認してください。`;

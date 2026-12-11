@@ -43,3 +43,10 @@ it.each(['salon','restaurant'] as const)('%s: 見本の満席枠も表示設定�
   expect(full).toBe(showFullSlots);
  }
 });
+
+it.each([[true,true],[true,false],[false,true]])('イベントの見本にも満席=%s・待ち=%sを反映する',async(showFullSlots,waitlistEnabled)=>{
+ const fetch=createPreviewTransport({...config,kind:'event',look:{...DEFAULT_CUSTOMER_LOOK,showFullSlots,waitlistEnabled}});
+ const detail=await(await fetch('/api/liff/events/sample-event')).json();expect(detail.waitlist_enabled).toBe(showFullSlots&&waitlistEnabled?1:0);
+ const slots=await(await fetch('/api/liff/events/sample-event/slots')).json();expect(slots.items.some((s:{remaining:number})=>s.remaining===0)).toBe(showFullSlots);
+ const joined=await fetch('/api/liff/events/sample-event/bookings',{method:'POST',body:JSON.stringify({slot_id:'sample-full-slot'})});expect(joined.status).toBe(showFullSlots&&waitlistEnabled?200:403);if(joined.ok)expect(await joined.json()).toMatchObject({waitlisted:true,slot_id:'sample-full-slot'});
+});

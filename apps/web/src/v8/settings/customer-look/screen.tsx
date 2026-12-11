@@ -80,7 +80,7 @@ export default function CustomerLookScreen() {
        <Field label="見出しの書体"><Select disabled={!canEdit||saving} aria-label="見出しの書体" value={draft.headingFont} onChange={headingFont=>patch({headingFont:headingFont as CustomerLook['headingFont']})} options={[{value:'default',label:'型に合わせる'},{value:'mincho',label:'明朝'},{value:'marugothic',label:'丸いゴシック'},{value:'sans',label:'ゴシック'}]}/></Field>
      </>:<DisclosureNote>型の色と書体を使っています。自分で決めるときは、上の「カスタム」を選んでください。</DisclosureNote>}</Disclosure>
     </Card>
-    <Card padding="roomy" layout="vertical" gap="normal"><SectionHeader title="予約画面の表示" helpLabel="予約画面の表示の説明" help="この店の予約画面（人・席・フォーム内の枠）に効きます。すべてのスタイルで設定できます。教室のクラス・イベントの満席表示とキャンセル待ちには適用されません。"/>
+    <Card padding="roomy" layout="vertical" gap="normal"><SectionHeader title="予約画面の表示" helpLabel="予約画面の表示の説明" help="この店の予約画面（人・席・フォーム内の枠・教室のクラス・イベント）に効きます。すべてのスタイルで設定できます。イベントでキャンセル待ちを使わない設定の場合は、この設定をオンにしても待ちを受け付けません。"/>
      <ToggleField checked={draft.showFullSlots!==false} lockedReason={permissionReason} disabled={saving||role===null} onChange={showFullSlots=>patch({showFullSlots,...(!showFullSlots?{waitlistEnabled:false}:{})})}>満席の日・満席の時間を表示する</ToggleField>
      <ToggleField checked={draft.showFullSlots!==false&&draft.waitlistEnabled!==false} lockedReason={permissionReason} disabled={saving||role===null||draft.showFullSlots===false} description={draft.showFullSlots===false?'満席を表示しないときは、空いたら知らせるも使えません。':undefined} onChange={waitlistEnabled=>patch({waitlistEnabled})}>空いたら知らせるを使う</ToggleField>
     </Card>
