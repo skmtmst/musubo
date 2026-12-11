@@ -1,5 +1,7 @@
 'use client'
 
+import { formatTime as formatJstTime } from '@/lib/format'
+
 import { csvCell } from '@/lib/presentation'
 import { terms } from '@/lib/terms'
 
@@ -295,10 +297,6 @@ export default function BroadcastRecipients({
   )
 }
 
-function formatTime(value: string): string {
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return '—'
-  const hours = String(date.getHours()).padStart(2, '0')
-  const minutes = String(date.getMinutes()).padStart(2, '0')
-  return `${hours}:${minutes}`
+export function formatTime(value: string): string {
+  return formatJstTime(value)
 }

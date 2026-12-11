@@ -1745,3 +1745,6 @@
 - [飲食店のメニュー管理で所要時間が未設定のコースを知らせる反映履歴](release-log/unreleased/454-kenta-course-duration-notice-1211.md) — 反映履歴、確認 2026-12-11。
 
 - [手元の作業前検査の修正履歴](release-log/unreleased/457-kenta-doctor-repo.md) — 反映履歴、確認 2026-12-11。
+
+- [他の機能の日本時間表示の検査記録](qa/jst-display-rest-1211.md)
+- [日本時間の日時表示の修正](release-log/unreleased/449-kenta-jst-display-rest-1211.md)
