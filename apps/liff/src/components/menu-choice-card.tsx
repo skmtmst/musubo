@@ -1,13 +1,19 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import Button from './ui/button/index.js';
 import Icon from './ui/icon.js';
+import styles from './menu-choice-card.module.css';
 
 /**
  * 予約で1つを選ぶ写真のカード（サロンのメニュー・飲食のコース）。押すと選ばれるだけで、進むのは下の操作の帯。
- * 選んだカードは緑枠＋薄い緑の地＋緑のチェック。写真が無い・読めないときは写真の枠を出さず、そのまま選べる。
  * (撮影: ボタン名に名前をそのまま出す。qa-shots.mjs が名前で押す)
+ *
+ * appearance="menu"（既定・サロン）：写真が無い・読めないときは写真の枠を出さない。名前の表示は1行（全文は title）、
+ *   時間と料金、選んだ印はチェック。
+ * appearance="course"（飲食のコース）：左に写真（無い・読めないときは同じ大きさの「写真なし」の箱）、
+ *   名前の表示は2行まで（全文は title）、その下に「120分・3,500円」、右に丸（選ぶと中に点）。
  */
 export default function MenuChoiceCard({
+  appearance = 'menu',
   name,
   description,
   photoUrl,
@@ -17,6 +23,7 @@ export default function MenuChoiceCard({
   disabled,
   onSelect,
 }: {
+  appearance?: 'menu' | 'course';
   name: string;
   description?: string | null;
   photoUrl?: string | null;
@@ -33,6 +40,28 @@ export default function MenuChoiceCard({
   const photo = photoUrl && photoUrl !== failedPhoto ? photoUrl : null;
   const hasMinutes = typeof durationMinutes === 'number';
   const hasPrice = typeof priceText === 'string';
+  if (appearance === 'course') {
+    const meta = [hasMinutes ? `${durationMinutes}分` : null, hasPrice ? priceText : null].filter(Boolean).join('・');
+    return (
+      <Button variant="course-option" selected={selected}
+        type="button"
+        disabled={disabled}
+        onClick={onSelect}
+        aria-pressed={selected}
+      >
+        <span data-choice-media="" className={styles.media}>
+          {photo
+            ? <img src={photo} alt="" className={styles.photo} onError={() => setFailedPhoto(photo)} />
+            : <span aria-hidden="true">写真なし</span>}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span data-choice-name="" className={styles.name} title={name}>{name}</span>
+          {meta ? <span data-choice-meta="" className={styles.meta}>{meta}</span> : null}
+        </span>
+        <span data-choice-indicator="" aria-hidden="true" className={styles.radio} data-selected={selected || undefined} />
+      </Button>
+    );
+  }
   return (
     <Button variant="option" selected={selected}
       type="button"
@@ -63,4 +92,9 @@ export default function MenuChoiceCard({
       )}
     </Button>
   );
+}
+
+/** 写真のカードを縦に並べる。同じ一覧の行は、写真の有無・名前の行数・選択に関係なく一番高い行の高さにそろえる。 */
+export function MenuChoiceCardList({ label, children }: { label?: string; children: ReactNode }) {
+  return <ul className={styles.list} aria-label={label}>{children}</ul>;
 }

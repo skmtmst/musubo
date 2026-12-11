@@ -172,7 +172,7 @@ describe('席の予約の段：人数・日時 → コース → 確認', () => 
     const season = screen.getByRole('button', { name: /季節のコース/ });
     expect(season.querySelector('img')?.getAttribute('src')).toBe('https://media.example/course-season.jpg');
     expect(season.textContent).toContain('120分');
-    expect(season.textContent).toContain('¥8,800');
+    expect(season.textContent).toContain('8,800円');
     expect(screen.getByRole('button', { name: /ゆったりコース/ }).querySelector('img')).toBeNull();
     expect(screen.queryByRole('heading', { name: '担当を選んでください' })).toBeNull();
 
@@ -468,6 +468,23 @@ describe('席の予約の段：人数・日時 → コース → 確認', () => 
     expect(seat.hold).toHaveBeenCalledWith(expect.objectContaining({ guestCount: 3, startsAt: '2026-10-07T10:00:00.000Z', courseId: 'season' }));
   });
 
+  it('承認案のカード：席のみと写真の無いコースは「写真なし」の箱、読めない写真も同じ箱に替わり、時間と金額は1行で出す', async () => {
+    open();
+    await toCourseStep();
+    const seatOnly = screen.getByRole('button', { name: /^席のみ/ });
+    expect(seatOnly.querySelector('[data-choice-media]')?.textContent).toBe('写真なし');
+    expect(seatOnly.querySelector('[data-choice-meta]')?.textContent).toBe(`${SEAT_ONLY_MINUTES}分`);
+    expect(screen.getByRole('button', { name: /^ゆったりコース/ }).querySelector('[data-choice-media]')?.textContent).toBe('写真なし');
+    const season = screen.getByRole('button', { name: /^季節のコース/ });
+    expect(season.querySelector('[data-choice-meta]')?.textContent).toBe('120分・8,800円');
+    expect(season.querySelector('[data-choice-name]')?.getAttribute('title')).toBe('季節のコース');
+    fireEvent.error(season.querySelector('img')!);
+    const failed = screen.getByRole('button', { name: /^季節のコース/ });
+    expect(failed.querySelector('img')).toBeNull();
+    expect(failed.querySelector('[data-choice-media]')?.textContent).toBe('写真なし');
+    expect(failed.querySelectorAll('[data-choice-indicator]')).toHaveLength(1);
+  });
+
   it('写真を読めないコースは壊れた枠を残さず、写真なしの形で選べる（時刻も保つ）', async () => {
     open();
     await toCourseStep();
@@ -501,6 +518,44 @@ describe('席の予約の段：人数・日時 → コース → 確認', () => 
     expect(seat.hold).toHaveBeenCalledWith(expect.objectContaining({ courseId: null }));
     expect(currentStep()).toBe('2 確認');
     expect(headerTitle()).toBe('ご予約');
+  });
+
+  describe('日時・人数を変えている間の端末の戻る・進む', () => {
+    const original = () => held({ id: 'booking-1', startsAt: '2026-10-07T10:00:00.000Z', endsAt: '2026-10-07T12:00:00.000Z', status: 'confirmed', version: 9, holdExpiresAt: null, courseId: null });
+    async function toChangeConfirm() {
+      vi.mocked(seat.mine).mockResolvedValue({ success: true, data: [original()] });
+      vi.mocked(seat.reschedule).mockResolvedValue({ success: true, data: { ...original(), version: 10 } });
+      open('/restaurant/reserve/tok?view=mine');
+      fireEvent.click(await screen.findByRole('button', { name: '日時・人数を変える' }));
+      await toCourseStep();
+      fireEvent.click(await nextEnabled());
+      await screen.findByRole('heading', { name: 'この内容に変更します' });
+    }
+
+    it('確認から時刻を選び直し、人数を替えて端末の戻るで確認へ戻っても、空の確認や「この内容に変える」を出さない', async () => {
+      await toChangeConfirm();
+      fireEvent.click(screen.getByRole('button', { name: /時刻を選び直す/ }));
+      await screen.findByRole('heading', { name: '人数と日時を選んでください' });
+      fireEvent.click(screen.getByRole('button', { name: '人数を増やす' }));
+      await act(async () => { go(-1); });
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'この内容に変える' })).toBeNull());
+      expect(screen.queryByRole('heading', { name: 'この内容に変更します' })).toBeNull();
+      expect(screen.getByRole('heading', { name: '人数と日時を選んでください' })).toBeTruthy();
+      expect(seat.reschedule).not.toHaveBeenCalled();
+    });
+
+    it('端末の戻るでコースの段へ戻り、時刻が空かないコースに替えてから端末の進むで確認を開いても通さない', async () => {
+      await toChangeConfirm();
+      await act(async () => { go(-1); });
+      await screen.findByRole('heading', { name: 'コースを選んでください' });
+      fireEvent.click(screen.getByRole('button', { name: /ゆったりコース/ }));
+      await screen.findByText(/このコースでは.*19:00が空いていません/);
+      await act(async () => { go(1); });
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'この内容に変える' })).toBeNull());
+      expect(screen.getByRole('heading', { name: 'コースを選んでください' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: '日時を選び直す' })).toBeTruthy();
+      expect(seat.reschedule).not.toHaveBeenCalled();
+    });
   });
 
   it('日時・人数を変えるときもコースの段を通り、仮押さえなしで同じ予約と版・選択中のコースを送る', async () => {
