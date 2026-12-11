@@ -326,7 +326,9 @@ function FriendDetailStoreGate() {
   if (state.status === 'ready' && state.lineAccountId === selectedAccountId) {
     return <FriendDetailV8Inner key={`${friendId}:${selectedAccountId}`} />
   }
-  if (state.status === 'loading' || !selectedAccountId) return <FriendStoreFrame><div className={styles.pane}><DetailLoading /></div></FriendStoreFrame>
+  // 画面を先に配り、Worker にこの口がまだ無い間は、店を選んでいれば今までどおり本体を開く。
+  if (state.status === 'unavailable' && selectedAccountId) return <FriendDetailV8Inner key={`${friendId}:${selectedAccountId}`} />
+  if (state.status === 'loading' || state.status === 'unavailable' || !selectedAccountId) return <FriendStoreFrame><div className={styles.pane}><DetailLoading /></div></FriendStoreFrame>
   if (state.status === 'error') {
     return (
       <FriendStoreFrame>

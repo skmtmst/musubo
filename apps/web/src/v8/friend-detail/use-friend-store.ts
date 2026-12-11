@@ -11,9 +11,16 @@ import { api, ApiError } from '@/lib/api'
 export type FriendStoreState =
   | { status: 'loading' }
   | { status: 'ready'; lineAccountId: string; displayName: string }
-  /** 不存在・閲覧の範囲の外・所属店なし（口はどれも同じ 404 を返す）。 */
+  /** 不存在・閲覧の範囲の外・所属店なし（口はどれも同じ 404 FRIEND_NOT_FOUND を返す）。 */
   | { status: 'missing' }
+  /** 画面を先に配り、Worker にこの口がまだ無い（機械コードが FRIEND_NOT_FOUND でない 404）。 */
+  | { status: 'unavailable' }
   | { status: 'error'; error: unknown }
+
+function failureState(error: unknown): FriendStoreState {
+  if (!(error instanceof ApiError) || error.status !== 404) return { status: 'error', error }
+  return error.code === 'FRIEND_NOT_FOUND' ? { status: 'missing' } : { status: 'unavailable' }
+}
 
 export function useFriendStore(friendId: string): { state: FriendStoreState; reload: () => void } {
   const [result, setResult] = useState<{ friendId: string; state: FriendStoreState } | null>(null)
@@ -35,7 +42,7 @@ export function useFriendStore(friendId: string): { state: FriendStoreState; rel
       })
     } catch (error) {
       if (request !== requestRef.current) return
-      setResult({ friendId, state: error instanceof ApiError && error.status === 404 ? { status: 'missing' } : { status: 'error', error } })
+      setResult({ friendId, state: failureState(error) })
     }
   }, [friendId])
 
