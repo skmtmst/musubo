@@ -1,3 +1,4 @@
+- [LINEへ送る複数ボタンの間隔指定の修正履歴](release-log/unreleased/0000-kenta-approval-images-1211-spacing-json.md)
 - [LINEプレビューの間隔指定の修正履歴](release-log/unreleased/0000-kenta-approval-images-1211-spacing-preview.md)
 - [LINEプレビューのボタンの高さと色の修正履歴](release-log/unreleased/0000-kenta-approval-images-1211.md)
 - [面談メニューの会い方の保存修正履歴](release-log/unreleased/430-kenta-meeting-mode-save.md)

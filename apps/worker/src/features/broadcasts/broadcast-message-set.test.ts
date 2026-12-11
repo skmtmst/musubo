@@ -188,5 +188,10 @@ it('追加ボタンの送信 JSON は URI と postback の順序・値を保つ'
     { type: 'postback', label: '返事', value: 'reply=1' },
   ] } });
   expect(parts[1]).toMatchObject({ id: 'message-buttons', messageType: 'flex', altText: 'ボタン' });
-  expect(parts[1].messageContent).toBe('{"type":"bubble","body":{"type":"box","layout":"vertical","contents":[{"type":"button","action":{"type":"uri","label":"詳細","uri":"https://example.com/a"}},{"type":"button","action":{"type":"postback","label":"返事","data":"reply=1"}}]}}');
+  const buttons = JSON.parse(parts[1].messageContent);
+  expect(buttons.body.spacing).toBe('sm');
+  expect(buttons.body.contents.map((button: { action: unknown }) => button.action)).toEqual([
+    { type: 'uri', label: '詳細', uri: 'https://example.com/a' },
+    { type: 'postback', label: '返事', data: 'reply=1' },
+  ]);
 });
