@@ -26,13 +26,22 @@ test.each(['下書きを保存', '保存して続けて作る', '保存する'])
   expect(button.hasAttribute('aria-description')).toBe(false)
   fireEvent.click(button)
   expect(save).not.toHaveBeenCalled(); expect(draft).not.toHaveBeenCalled(); expect(another).not.toHaveBeenCalled()
-  if (label !== '保存して続けて作る') expect(document.querySelector('[role="alert"][data-missing-input]')?.textContent).toBe('保存できません。タグ名を入れてください。')
+  expect(document.querySelector('[data-page-heading-actions] button[aria-haspopup="menu"]')?.getAttribute('aria-expanded')).not.toBe('true')
+  expect(document.querySelector('[role="menu"]:not([data-closing])')).toBeNull()
+  const alert = document.querySelector('[role="alert"][data-missing-input]')
+  expect(alert?.textContent).toBe('保存できません。タグ名を入れてください。')
+  expect(alert?.closest('[data-sticky-actions]')).not.toBeNull()
   const name = screen.getByLabelText('タグ名')
   await waitFor(() => expect(name.getAttribute('aria-invalid')).toBe('true'))
   await waitFor(() => expect(document.activeElement).toBe(name))
-  /* 入れると「保存できません」は消える。 */
+  /* 入れると「保存できません」は消え、メニューを開き直してもメニュー内のボタンに通知は残らない。 */
   fireEvent.change(name, { target: { value: '会員' } })
   expect(document.querySelector('[data-missing-input]')).toBeNull()
+  if (label === '保存して続けて作る') {
+    const reopened = getPageAction({ name: label })
+    expect(reopened.hasAttribute('aria-describedby')).toBe(false)
+    expect(document.querySelector('[role="menu"] [data-missing-input]')).toBeNull()
+  }
 })
 
 test('タグ編集の未入力は名前欄へ移動し、保存も上の重複通知も出さない', () => {

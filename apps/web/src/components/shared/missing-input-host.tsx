@@ -67,6 +67,16 @@ export function MissingInputHostProvider({ host, children }: { host: MissingInpu
   return <MissingInputHostContext.Provider value={host}>{children}</MissingInputHostContext.Provider>
 }
 
+export function MissingInputScope({ inherit = false, children }: { inherit?: boolean; children: ReactNode }) {
+  const inherited = useContext(MissingInputHostContext)
+  const own = useMissingInputHost()
+  return <MissingInputHostContext.Provider value={inherit && inherited ? inherited : own}>{children}</MissingInputHostContext.Provider>
+}
+
+export function MissingInputHostReset({ children }: { children: ReactNode }) {
+  return <MissingInputHostContext.Provider value={null}>{children}</MissingInputHostContext.Provider>
+}
+
 export function MissingInputHostLine({ host: providedHost, className }: { host?: MissingInputHost | null; className?: string }) {
   const contextHost = useContext(MissingInputHostContext)
   const host = providedHost ?? contextHost

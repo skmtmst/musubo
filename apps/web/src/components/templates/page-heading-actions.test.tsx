@@ -161,3 +161,58 @@ it('その他の操作は通常色で、危険な操作だけ危険色を使う'
   expect((await screen.findByRole('menuitem', { name: '表示を変える' })).className).toContain('textInk')
   expect(screen.getByRole('menuitem', { name: '削除する' }).className).toContain('textDanger')
 })
+
+it('メニューへ移した押せる保存（保存して続けて作る）は、入力不足で押すとメニューを閉じて下の操作帯に1行だけ出し、メニュー内に通知を残さない', async () => {
+  const save = vi.fn(), another = vi.fn()
+  function Fixture() {
+    const [name, setName] = useState('')
+    const [invalid, setInvalid] = useState(false)
+    const missing = {
+      reason: name.trim() ? null : 'タグ名を入れてください。',
+      onPress: () => {
+        setInvalid(true)
+        document.getElementById('fixture-tag-name')?.focus()
+      },
+    }
+    return (
+      <CreatePage
+        title="タグのひな形を作る"
+        dirty={false}
+        footerActions={
+          <>
+            <Button>キャンセル</Button>
+            <Button missingInput={missing} onClick={another}>保存して続けて作る</Button>
+            <Button variant="primary" missingInput={missing} onClick={save}>保存する</Button>
+          </>
+        }
+      >
+        <label htmlFor="fixture-tag-name">タグ名</label>
+        <input id="fixture-tag-name" aria-invalid={invalid || undefined} value={name} onChange={event => { setName(event.target.value); setInvalid(false) }} />
+      </CreatePage>
+    )
+  }
+  const { container } = render(<Fixture />)
+  const trigger = screen.getByRole('button', { name: '作成・編集のその他の操作' })
+  fireEvent.click(trigger)
+  const item = await screen.findByRole('menuitem', { name: '保存して続けて作る' })
+  fireEvent.click(item)
+  expect(another).not.toHaveBeenCalled()
+  expect(save).not.toHaveBeenCalled()
+  expect(trigger.getAttribute('aria-expanded')).not.toBe('true')
+  expect(document.querySelector('[role="menu"]:not([data-closing])')).toBeNull()
+  const alerts = screen.getAllByRole('alert')
+  expect(alerts).toHaveLength(1)
+  expect(alerts[0].textContent).toBe('保存できません。タグ名を入れてください。')
+  expect(container.querySelector('[data-sticky-actions]')?.contains(alerts[0])).toBe(true)
+  expect(document.activeElement).toBe(screen.getByLabelText('タグ名'))
+  expect(screen.getByLabelText('タグ名').getAttribute('aria-invalid')).toBe('true')
+
+  /* メニューが閉じたまま入力すると操作帯の1行も消え、その後にメニューから押せば本来の保存を実行する。 */
+  fireEvent.change(screen.getByLabelText('タグ名'), { target: { value: '定期購入' } })
+  expect(screen.queryByRole('alert')).toBeNull()
+  fireEvent.click(trigger)
+  const readyItem = await screen.findByRole('menuitem', { name: '保存して続けて作る' })
+  expect(readyItem.hasAttribute('aria-describedby')).toBe(false)
+  fireEvent.click(readyItem)
+  expect(another).toHaveBeenCalledOnce()
+})
