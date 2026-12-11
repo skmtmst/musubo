@@ -1724,4 +1724,4 @@
 - [Googleの審査の手順書の見直しの反映履歴](release-log/unreleased/432-claude-google-review-manual-fix.md) — 反映履歴、確認 2026-12-10。
 - [統括のバナー生成の配る窓の反映履歴](release-log/unreleased/433-claude-hq-banner-distribute-popup.md) — 反映履歴、確認 2026-12-10。
 - [予約メールのぐるなびの予約者名の直しの反映履歴](release-log/unreleased/438-claude-reservation-mail-gurunavi-name.md) — 反映履歴、確認 2026-12-10。
-- [Googleの営業時間の6状態](release-log/unreleased/0000-kenta-google-hours-status-1211.md) — 営業時間が確認できないときの誤表示を防ぐ修正履歴。確認 2026-12-11。
+- [Googleの営業時間の6状態](release-log/unreleased/450-kenta-google-hours-status-1211.md) — 営業時間が確認できないときの誤表示を防ぐ修正履歴。確認 2026-12-11。
