@@ -34,11 +34,10 @@ function ProgressSteps({ payment = false }: { payment?: boolean }) {
   const steps = payment
     ? [['過去の請求を支払う', 'Stripeの画面で確認します'], ['決済完了を確認', '結果を自動で反映します'], ['再開料金を確認', '新しい請求前に内容を確認']]
     : [['料金を確認', '適用条件と請求日を確認します'], ['カードを確認', '更新が必要な場合だけStripeへ'], ['LINEを接続', '前回の接続情報を確認します']]
-  return <>
-    <Steps label={payment ? '未払い後の再開手順' : 'LINEの利用再開手順'}
-      steps={steps.map(([title], index) => ({ key: String(index), label: title, state: index === 0 ? 'current' : 'todo' }))} />
-    <p className={styles.cardLead}>{steps.map(([, note]) => note).join(' → ')}</p>
-  </>
+  return <div className={styles.progressSteps}>
+    <Steps layout="guidance" label={payment ? '未払い後の再開手順' : 'LINEの利用再開手順'}
+      steps={steps.map(([title, note], index) => ({ key: String(index), label: title, description: note, state: index === 0 ? 'current' : 'todo' }))} />
+  </div>
 }
 
 /** Present a server-verified renewal offer. This component never starts a charge itself. */

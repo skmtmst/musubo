@@ -155,10 +155,8 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-  align-self: flex-start;
   gap: var(--tpl-sd-left-gap);
   min-width: 0;
-  padding: var(--tpl-sd-left-pad);
 }
 
 .right {
