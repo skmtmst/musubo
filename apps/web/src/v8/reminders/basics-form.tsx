@@ -152,6 +152,7 @@ export const reminderTemplatesV8: ReminderTemplateV8[] = [
 
 export function ReminderBasicsFormV8({
   value,
+  autoSelectBookingFolder = false,
   fieldError,
   onChange,
   appliedTemplateId,
@@ -162,6 +163,7 @@ export function ReminderBasicsFormV8({
   onEventsReady,
 }: {
   value: BasicsValue
+  autoSelectBookingFolder?: boolean
   fieldError?: { key: 'name' | 'triggerFieldId' | 'triggerEventId'; message: string } | null
   onChange: (next: BasicsValue) => void
   /** 適用中のひな形。手で起点を変更したら解除される。 */
@@ -201,16 +203,18 @@ export function ReminderBasicsFormV8({
   useEffect(() => {
     let active = true
     setFoldersLoadState('loading')
-    void api.folders.list('reminder').then((res) => {
+    setFolders([])
+    if (!selectedAccountId) return
+    void api.folders.list('reminder', selectedAccountId).then((res) => {
       if (!active) return
       if (!res.success) return setFoldersLoadState('error')
       setFolders(res.data)
       setFoldersLoadState('ready')
       const booking = res.data.find((folder) => folder.name.includes('予約'))
-      if (booking && !latestValue.current.folderId) latestOnChange.current({ ...latestValue.current, folderId: booking.id })
+      if (autoSelectBookingFolder && booking && !latestValue.current.folderId) latestOnChange.current({ ...latestValue.current, folderId: booking.id })
     }).catch(() => { if (active) setFoldersLoadState('error') })
     return () => { active = false }
-  }, [foldersReloadToken])
+  }, [foldersReloadToken, selectedAccountId, autoSelectBookingFolder])
 
   // アカウントが切り替わったら候補一覧・選択ID・取得状態を捨てて取り直す。
   useEffect(() => {

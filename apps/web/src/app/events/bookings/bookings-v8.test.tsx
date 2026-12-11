@@ -565,3 +565,20 @@ describe('V8-B 申込者（Mu8qW）', () => {
     expect(document.body.textContent).toContain('来場・不参加の記録を変えられませんでした')
   })
 })
+
+it('開催回がないイベントは読み込みを終え、空の理由を示す',async()=>{
+ listOccurrenceSelector.mockResolvedValue({items:[]})
+ await renderV8()
+ expect(host.textContent).toContain('開催回がありません')
+ expect(host.querySelector('#ev-bk-applicants [data-list-state="loading"]')).toBeNull()
+ expect(getOccurrenceApplicants).not.toHaveBeenCalled()
+})
+it('開催回の取得に失敗したら理由と再読込を表示する',async()=>{
+ listOccurrenceSelector.mockRejectedValueOnce(new Error('offline'))
+ await renderV8()
+ expect(host.textContent).toContain('開催回を読み込めませんでした')
+ const retry=[...host.querySelectorAll('button')].find(b=>b.textContent==='開催回を読み直す')!
+ listOccurrenceSelector.mockResolvedValue({items:[]})
+ await act(async()=>{retry.click()});await flush()
+ expect(host.textContent).toContain('開催回がありません')
+})

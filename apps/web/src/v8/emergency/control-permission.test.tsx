@@ -275,3 +275,14 @@ it('管理者の許可アカウントが未取得なら影響人数を要求し�
   await waitFor(() => expect(f.preview).toHaveBeenCalledWith('account-b'))
   expect(f.preview.mock.calls.some(([id]) => id === null)).toBe(false)
 })
+
+it('本人確認を設定していないLINEログインの人には設定先を示し停止を実行させない',async()=>{
+ act(()=>rememberSessionSnapshot({unfamiliarAt:null,stepUpMethod:'none',impersonation:null}))
+ render(<EmergencyPage/>); await loaded()
+ expect(await screen.findByText(/パスワードまたは二段階認証を設定/)).toBeTruthy()
+ expect((screen.getByRole('link',{name:'本人確認を設定する'}) as HTMLAnchorElement).getAttribute('href')).toBe('/staff')
+ expect(stopButton().disabled).toBe(true)
+ fireEvent.click(stopButton())
+ expect(screen.queryByRole('alertdialog')).toBeNull()
+ expect(f.stop).not.toHaveBeenCalled()
+})

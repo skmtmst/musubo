@@ -1784,3 +1784,5 @@
 - [店舗ごとの操作範囲の修正](release-log/unreleased/471-kenta-tenant-boundary-fixes-1211.md)
 
 - [予約の保存・通知と動画の視聴記録の修正](release-log/unreleased/490-kenta-booking-fixes-1211.md)
+
+- [ローンチ前の管理画面修正の反映履歴](release-log/unreleased/476-kenta-prelaunch-web-1211.md) — 確認 2026-12-11。

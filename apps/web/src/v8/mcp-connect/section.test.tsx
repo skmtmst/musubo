@@ -237,3 +237,23 @@ it('止める確認を開いたまま A→B→A と切り戻しても、古い�
   expect(screen.queryByRole('alertdialog')).toBeNull()
   expect(apiMock.stop).not.toHaveBeenCalled()
 })
+
+it.each(['止める','鍵を作り直す'])('接続一覧から%sを確定すると選択店を付ける',async action=>{
+ apiMock.stop.mockResolvedValue({success:true})
+ apiMock.rotate.mockResolvedValue({success:true,data:{connection:CONNECTION,url:'https://worker.test/mcp',key:'test-key'}})
+ await open()
+ fireEvent.click(screen.getByRole('button',{name:'「Claude（Kenta）」の操作'}))
+ fireEvent.click(screen.getByRole('menuitem',{name:action}))
+ const dialog=screen.getByRole(action==='止める'?'alertdialog':'dialog')
+ await act(async()=>{fireEvent.click(within(dialog).getByRole('button',{name:action==='止める'?'止める':'作り直す',exact:true}))})
+ if(action==='止める')expect(apiMock.stop).toHaveBeenCalledWith('mcp-1',1,'acc-1')
+ else expect(apiMock.rotate).toHaveBeenCalledWith('mcp-1',1,'acc-1',undefined)
+})
+it('操作記録からの停止にも確認時の店を付ける',async()=>{
+ apiMock.stop.mockResolvedValue({success:true})
+ render(<McpLogV8/>)
+ fireEvent.click(await screen.findByRole('button',{name:'その他の操作'}))
+ fireEvent.click(await screen.findByRole('menuitem',{name:'この接続を止める'}))
+ await act(async()=>{fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button',{name:'止める',exact:true}))})
+ expect(apiMock.stop).toHaveBeenCalledWith('mcp-1',1,'acc-1')
+})
