@@ -317,12 +317,11 @@ function QuestionNew({ host }: { host?: TemplateEditHost }) {
   const inputReason = loading || loadFailed ? null : requiredInputReason(requiredInputs)
   const accountReason = !host && id && templateAccountId && templateAccountId !== selectedAccountId ? 'この質問のLINEアカウントを選んでから公開してください。' : undefined
   /*
-   * 押せる保存（2026-12-11 オーナー決定の案 A）：店の質問の作る・編集は、必須が空でも［保存して公開］を押せ、
+   * 押せる保存（2026-12-11 オーナー決定の案 A）：店・統括の質問の作る・編集は、必須が空でも主保存を押せ、
    * 押すと送らずに足りない欄を赤くして「保存できません。〜」を出す。アカウント違いは今までどおり押せない形と理由。
    */
-  const pressableSave = !host
-  const missingReason = pressableSave && inputReason ? missingInputsReason(requiredInputs) : null
-  const publishReason = (pressableSave ? undefined : inputReason) || accountReason
+  const missingReason = inputReason ? missingInputsReason(requiredInputs) : null
+  const publishReason = accountReason
   const busy = saving || publishing || Boolean(host?.busy)
   const previewAccountName = host ? host.accountName : accounts.find((account) => account.id === (id ? templateAccountId : selectedAccountId))?.name
   const phone = (
@@ -357,7 +356,7 @@ function QuestionNew({ host }: { host?: TemplateEditHost }) {
           <>
             <Button type="button" onClick={() => (host ? host.onCancel() : requestUnsavedAction(() => router.push('/templates')))} disabled={busy}>キャンセル</Button>
             <Button type="button" onClick={() => void onSaveDraft()} disabled={busy || loading || loadFailed} busy={saving && !publishing}>下書きを保存</Button>
-            <Button type="button" variant="primary" onClick={() => void onPublish()} disabled={busy || loading || loadFailed || Boolean(publishReason)} disabledReason={publishReason} missingInput={pressableSave ? { reason: missingReason, onPress: () => { setError(''); fields.submit() } } : undefined} busy={publishing || Boolean(host?.busy)}>{host ? null : <Send size={16} aria-hidden="true" />}{host ? host.primaryLabel ?? '保存する' : '保存して公開'}</Button>
+            <Button type="button" variant="primary" onClick={() => void onPublish()} disabled={busy || loading || loadFailed || Boolean(publishReason)} disabledReason={publishReason} missingInput={{ reason: missingReason, onPress: () => { setError(''); fields.submit() } }} busy={publishing || Boolean(host?.busy)}>{host ? null : <Send size={16} aria-hidden="true" />}{host ? host.primaryLabel ?? '保存する' : '保存して公開'}</Button>
           </>
         )}
       >

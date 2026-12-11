@@ -450,11 +450,10 @@ function TemplateAssetForm({ kind, visual = false, host, existing }: EditorProps
   ]
   const inputReason = requiredInputReason(requiredInputs)
   /*
-   * 押せる保存（2026-12-11 オーナー決定の案 A）：店のリサーチ・クーポンの作る・編集は、必須が空でも主保存を押せ、
-   * 押すと送らずに足りない欄を赤くして「保存できません。〜」を出す。統括の入口は別のまとまりで当てる。
+   * 押せる保存（2026-12-11 オーナー決定の案 A）：店・統括のリサーチ・クーポンの作る・編集は、必須が空でも主保存を押せ、
+   * 押すと送らずに足りない欄を赤くして「保存できません。〜」を出す。閲覧のみ・保存中・保存済みは先に止める。
    */
-  const pressableSave = !host
-  const missingReason = pressableSave ? missingInputsReason(requiredInputs) : null
+  const missingReason = missingInputsReason(requiredInputs)
   const blocked = saved ? '保存しました。一覧へ戻ってください。' : null
   const busy = saving || publishing || Boolean(host?.busy)
   const imageSet = /^https?:\/\//.test(imageUrl.trim())
@@ -569,8 +568,8 @@ function TemplateAssetForm({ kind, visual = false, host, existing }: EditorProps
             <Button type="button" onClick={() => void onSaveDraft()} disabled={busy || Boolean(blocked) || !canMutate && !permissionReason} lockedReason={permissionReason} title={blocked ?? undefined} busy={saving && !publishing} busyLabel="保存中…">
               下書きを保存
             </Button>
-            <Button type="button" variant="primary" onClick={() => { if (publishedCoupon) setConfirmPublish(true); else void onPublish() }} disabled={busy || Boolean(blocked) || (!pressableSave && Boolean(inputReason)) || !canMutate && !permissionReason} disabledReason={pressableSave ? undefined : inputReason} lockedReason={permissionReason}
-              missingInput={pressableSave ? { reason: missingReason, onPress: () => { setError(''); fields.submit() } } : undefined} title={blocked ?? undefined}  busy={publishing || Boolean(host?.busy)} busyLabel="保存中…">
+            <Button type="button" variant="primary" onClick={() => { if (publishedCoupon) setConfirmPublish(true); else void onPublish() }} disabled={busy || Boolean(blocked) || !canMutate && !permissionReason} lockedReason={permissionReason}
+              missingInput={{ reason: missingReason, onPress: () => { setError(''); fields.submit() } }} title={blocked ?? undefined}  busy={publishing || Boolean(host?.busy)} busyLabel="保存中…">
               {host ? null : <Upload size={16} aria-hidden="true" />}
               {host ? host.primaryLabel ?? '保存する' : publishedCoupon ? '変更を保存する' : '保存して公開'}
             </Button>

@@ -198,14 +198,14 @@ setError(describeApiFailure(cause, '画像の登録')) }}
   fields.define('preview', 'プレビュー画像', () => (!draft.originalContentUrl || draft.previewImageUrl ? null : 'プレビュー画像を選んでください。'), { required: true })
   fields.define('actionUrl', 'リンク先URL', () => (!draft.buttonEnabled || draft.actionUrl.trim() ? null : 'リンク先URLを入力してください。'), { required: true })
   fields.define('altText', '通知に出る文', () => (draft.altText.trim() ? null : '通知に出る文を入力してください。'), { required: true })
-  const pressableSave = !host
-  const missingReason = pressableSave && inputReason ? missingInputsReason([
+  const missingReason = inputReason ? missingInputsReason([
     { label: 'テンプレート名', value: draft.name },
     { label: '動画', value: draft.originalContentUrl, select: true },
     { label: 'プレビュー画像', value: !draft.originalContentUrl || draft.previewImageUrl, select: true },
     { label: 'リンク先URL', value: !draft.buttonEnabled || draft.actionUrl },
     { label: '通知に出る文', value: draft.altText },
   ]) : null
+  const missingInput = { reason: missingReason, onPress: () => { setError(''); setIssue(null); fields.submit() } }
   const fieldProblem = (field: RichVideoIssue['field']) => fields.error(field) ?? (issue?.field === field ? issue.message : null)
   const mismatch = Boolean(id && !loading && !loadFailed && binding !== selectedAccountId)
   const save = async (alsoSave = false, distribute = true) => {
@@ -288,9 +288,9 @@ setError(describeApiFailure(cause, '保存')) }}
   </LinePreview>
   const side=(inDialog:boolean)=><><h2 className={styles.previewHead}>届き方</h2><div className={inDialog ? styles.previewDialog : styles.phone}>{phone}</div></>
   return <SaveErrorScope errors={saveErrors}><>
-    <TemplateEditFrame inputReason={inputReason} composerHost={host ? { ...host, busy: busy || loading || Boolean(host.busy), onCancel: () => guarded(host.onCancel) } : undefined} onComposerInsert={(alsoSave)=>void save(alsoSave)} boardId={hqHost?'Ni0V8':'oIFk7'} title={id?'リッチビデオを編集':'リッチビデオを作る'} description={host?.description ?? 'トーク画面で自動で流れる動画。見終わったらボタンで案内'} side={side}
+    <TemplateEditFrame inputReason={inputReason} missingInput={missingInput} composerHost={host ? { ...host, busy: busy || loading || Boolean(host.busy), onCancel: () => guarded(host.onCancel) } : undefined} onComposerInsert={(alsoSave)=>void save(alsoSave)} boardId={hqHost?'Ni0V8':'oIFk7'} title={id?'リッチビデオを編集':'リッチビデオを作る'} description={host?.description ?? 'トーク画面で自動で流れる動画。見終わったらボタンで案内'} side={side}
       band={!canMutate && role ? <ReadOnlyNotice />:undefined}
-      footerActions={canMutate?<>{hqHost && host ? <Button disabled={busy} onClick={()=>guarded(host.onCancel)}>キャンセル</Button> : <Button href="/templates">キャンセル</Button>}{hqHost?<Button onClick={()=>void save(false,false)} disabled={busy||loading||loadFailed}>下書きを保存</Button>:null}<Button variant="primary" onClick={()=>void save()} disabled={busy||loading||loadFailed||mismatch||(!hqHost&&!selectedAccountId)||(!pressableSave&&Boolean(inputReason))} disabledReason={pressableSave?undefined:inputReason} missingInput={pressableSave?{reason:missingReason,onPress:()=>{setError('');setIssue(null);fields.submit()}}:undefined} busy={busy} busyLabel="保存中…">{hqHost?host?.primaryLabel??'保存して配る':'保存する'}</Button></>:undefined}>
+      footerActions={canMutate?<>{hqHost && host ? <Button disabled={busy} onClick={()=>guarded(host.onCancel)}>キャンセル</Button> : <Button href="/templates">キャンセル</Button>}{hqHost?<Button onClick={()=>void save(false,false)} disabled={busy||loading||loadFailed}>下書きを保存</Button>:null}<Button variant="primary" onClick={()=>void save()} disabled={busy||loading||loadFailed||mismatch||(!hqHost&&!selectedAccountId)} missingInput={missingInput} busy={busy} busyLabel="保存中…">{hqHost?host?.primaryLabel??'保存して配る':'保存する'}</Button></>:undefined}>
       {host?.notice}
       {error?<Notice tone="danger" action={loadFailed && id ? <Button size="compact" onClick={()=>setLoadRetry(count=>count+1)}>もう一度読み込む</Button> : undefined}>{error}</Notice>:null}
       {mismatch?<Notice tone="info" role="status">このテンプレートのLINEアカウントに切り替えてから保存してください。</Notice>:null}

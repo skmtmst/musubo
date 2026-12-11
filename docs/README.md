@@ -1728,3 +1728,4 @@
 - [予約メールのぐるなびの予約者名の直しの反映履歴](release-log/unreleased/438-claude-reservation-mail-gurunavi-name.md) — 反映履歴、確認 2026-12-10。
 - [保存のボタンを押せる形にする案（3画面・承認待ち）の反映履歴](release-log/unreleased/0000-kenta-approval-visuals-1211-d2.md) — 反映履歴、確認 2026-12-11。
 - [店のテンプレートの作る・編集で保存のボタンを押せるようにした反映履歴](release-log/unreleased/0000-kenta-approval-visuals-1211-store-templates.md) — 反映履歴、確認 2026-12-11。
+- [統括のテンプレートと吹き出しの引き出しで保存のボタンを押せるようにした反映履歴](release-log/unreleased/0000-kenta-approval-visuals-1211-hq-templates.md) — 反映履歴、確認 2026-12-11。

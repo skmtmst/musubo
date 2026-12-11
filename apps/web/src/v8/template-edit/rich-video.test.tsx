@@ -158,7 +158,7 @@ describe('リッチビデオの押せる保存', () => {
     expect(missingLine()).toBeNull()
     fireEvent.click(save)
     expect(mocks.create).not.toHaveBeenCalled(); expect(mocks.update).not.toHaveBeenCalled()
-    expect(missingLine()?.textContent).toBe('保存できません。テンプレート名・動画・リンク先URLほか1か所を入れてください。')
+    expect(missingLine()?.textContent).toBe('保存できません。テンプレート名・動画・リンク先URL・通知に出る文を入れてください。')
     const name = document.getElementById('rv-name') as HTMLInputElement
     await waitFor(() => expect(name.getAttribute('aria-invalid')).toBe('true'))
     expect(document.getElementById('rv-name-error')?.textContent).toBe('テンプレート名を入力してください。')

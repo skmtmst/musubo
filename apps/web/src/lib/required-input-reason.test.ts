@@ -8,10 +8,9 @@ describe('足りない入力の文', () => {
     expect(requiredInputReason([{ label: 'テンプレート名', value: 'a' }])).toBeNull()
   })
 
-  it('押せる保存の文は足りない欄を3つまで並べ、残りは「ほか N か所」にまとめる', () => {
+  it('押せる保存の文は足りない欄を省かずに全部並べる', () => {
     expect(missingInputsReason([{ label: 'テンプレート名', value: ' ' }, { label: '画像', value: false, select: true }])).toBe('テンプレート名・画像を入れてください。')
-    expect(missingInputsReason([{ label: 'A', value: '' }, { label: 'B', value: '' }, { label: 'C', value: '' }])).toBe('A・B・Cを入れてください。')
-    expect(missingInputsReason([{ label: 'A', value: '' }, { label: 'B', value: 'b' }, { label: 'C', value: '' }, { label: 'D', value: '' }, { label: 'E', value: false }])).toBe('A・C・Dほか1か所を入れてください。')
+    expect(missingInputsReason([{ label: 'A', value: '' }, { label: 'B', value: 'b' }, { label: 'C', value: '' }, { label: 'D', value: '' }, { label: 'E', value: false }])).toBe('A・C・D・Eを入れてください。')
     expect(missingInputsReason([{ label: 'A', value: 'a' }, { label: 'B', value: true }])).toBeNull()
   })
 })

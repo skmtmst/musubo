@@ -63,15 +63,16 @@ it('空の画像と名前でも主保存は押せ、押すと送らずに「保�
   expect(create).not.toHaveBeenCalled()
 })
 
-it('統括の入口（代表3画面の外）は今までどおり、必須が空の主保存を押せない形と理由にする', () => {
+/* 統括の入口も押せる保存（2026-12-11 オーナー決定の案 A）。押しても配らずに「保存できません」と赤枠を出す。 */
+it('統括の入口でも必須が空の主保存を押せ、押しても保存せずに「保存できません」を出す', () => {
   const onSave = vi.fn()
   render(<TemplateRichEditor host={{ description: '統括の見本', folders: [], folder: '', onFolderChange: vi.fn(), busy: false, onSave, onCancel: vi.fn() }} />)
   const save = screen.getByRole('button', { name: '保存する' }) as HTMLButtonElement
-  expect(save.disabled).toBe(true)
-  expect(save.getAttribute('aria-description')).toBe('テンプレート名を入力してください。')
+  expect(save.disabled).toBe(false)
+  expect(save.getAttribute('aria-description')).toBeNull()
   fireEvent.click(save)
   expect(onSave).not.toHaveBeenCalled()
-  expect(screen.queryByText(/保存できません/)).toBeNull()
+  expect(missingLine()?.textContent).toBe('保存できません。テンプレート名・画像を入れてください。')
 })
 
 it('フォルダの取得失敗を知らせ、読み直せる', async () => {
