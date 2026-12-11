@@ -619,7 +619,9 @@ export async function updateTagDefinition(
         if (replayed) return { detail: replayed, queued: 0, replayed: true };
       }
     }
-    if (String(err).includes('malformed JSON')) {
+    const latest = await db.prepare('SELECT version FROM tags WHERE id=? AND line_account_id=?')
+      .bind(input.tagId,input.lineAccountId).first<{version:number}>().catch(() => null);
+    if (latest && latest.version !== input.expectedVersion) {
       throw new TagDefinitionError('version_conflict', '別の人が先にタグを更新しました');
     }
     throw err;
