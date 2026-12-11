@@ -1,3 +1,4 @@
+import { assertChanged, clearAssertions } from '../../features/booking/booking-series/index.js';
 import { closeBookingTriggeredReminders, restoreBookingTriggeredReminders, rollbackBookingClose } from './close-reminders.js';
 import type { Env } from '../../worker-env.js';
 import type { Hono } from 'hono';
@@ -7,7 +8,7 @@ import { inputError, inputJsonBoundary } from '../../lib/input-errors.js';
 import { requireRole } from '../../middleware/role-guard.js';
 import { canTransition, nextStatus } from '../../features/booking/booking-state/index.js';
 import { type BookingStatus } from '../../features/booking/booking-types/index.js';
-import { recordBookingAudit } from '@line-crm/db';
+import { bookingAuditInsert, recordBookingAudit } from '@line-crm/db';
 import { resolveAccountIdAdmin } from './identity.js';
 import { jstDateString, getTodaySeatReservations, VISIT_KINDS, VisitKind } from './today-data.js';
 
@@ -168,6 +169,7 @@ booking.post('/api/booking/admin/bookings/:id/visit', requireRole('owner', 'admi
     .bind(id, accountId)
     .first<{ id:string;status:BookingStatus;starts_at:string;friend_id:string|null;decided_at:string|null;confirmation_revision:number }>();
   if (!row) return c.json({ error: 'not_found' }, 404);
+  const statements: D1PreparedStatement[] = [];
   const action = kind === 'visited' ? 'complete' : kind === 'no_show' ? 'no_show' : null;
   let next = row.status;
   if (action) {
@@ -175,27 +177,18 @@ booking.post('/api/booking/admin/bookings/:id/visit', requireRole('owner', 'admi
       return c.json({ error: 'invalid_transition' }, 409);
     }
     next = nextStatus(row.status, action);
-    const [updated] = await c.env.DB.batch([
+    statements.push(
       c.env.DB.prepare(`UPDATE bookings SET confirmation_revision = confirmation_revision + 1, status = ?, decided_at = ?, lock_version = lock_version + 1,
                     updated_at = strftime('%Y-%m-%dT%H:%M:%f', 'now', '+9 hours')
         WHERE id = ? AND status = ?`)
         .bind(next, new Date().toISOString(), id, row.status),
+      assertChanged(c.env.DB),
       c.env.DB.prepare(`UPDATE booking_reminders
         SET last_error=json_object('closedBy','visit','previousStatus',status,'previousError',last_error,'closedRevision',(SELECT confirmation_revision FROM bookings WHERE id=booking_reminders.booking_id)), status='cancelled'
         WHERE booking_id=? AND status IN ('pending','failed')
           AND EXISTS (SELECT 1 FROM bookings WHERE id=? AND line_account_id=? AND status=?)`)
         .bind(id,id,accountId,next),
-    ]);
-    if ((updated.meta?.changes ?? 0) === 0) {
-      return c.json({ error: 'concurrent_update' }, 409);
-    }
-    const closing={id,accountId,status:row.status,startsAt:row.starts_at,friendId:row.friend_id,decidedAt:row.decided_at,revision:row.confirmation_revision};
-    try { await closeBookingTriggeredReminders(c.env.DB,closing,next); }
-    catch(error) {
-      await rollbackBookingClose(c.env.DB,closing,next);
-      if(error instanceof Error&&error.message==='REMINDER_SEND_IN_FLIGHT')return c.json({error:'send_in_flight_retry'},409);
-      throw error;
-    }
+    );
   } else if (row.status === 'cancelled' || row.status === 'rejected' || row.status === 'expired'
     || row.status === 'completed' || row.status === 'no_show') {
     return c.json({ error: 'already_closed' }, 409);
@@ -203,17 +196,16 @@ booking.post('/api/booking/admin/bookings/:id/visit', requireRole('owner', 'admi
   const me = c.get('staff') as { id?: string; name?: string } | undefined;
   const markedAt = new Date().toISOString();
   const markId = crypto.randomUUID();
-  await c.env.DB
+  statements.push(c.env.DB
     .prepare(`INSERT INTO booking_visit_marks
       (id, booking_id, line_account_id, kind, late_minutes,
        marked_by_staff_id, marked_by_name, marked_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
-    .bind(id, id, accountId, kind, lateMinutes,
+    .bind(markId, id, accountId, kind, lateMinutes,
       typeof me?.id === 'string' ? me.id : null,
       typeof me?.name === 'string' ? me.name : null,
-      markedAt)
-    .run();
-  await recordBookingAudit(c.env.DB, {
+      markedAt));
+  statements.push(bookingAuditInsert(c.env.DB, {
     bookingId: id,
     lineAccountId: accountId,
     action: 'visit_marked',
@@ -224,7 +216,21 @@ booking.post('/api/booking/admin/bookings/:id/visit', requireRole('owner', 'admi
     actorId: typeof me?.id === 'string' ? me.id : null,
     actorName: typeof me?.name === 'string' ? me.name : null,
     occurredAt: markedAt,
-  });
+  }), clearAssertions(c.env.DB));
+  try { await c.env.DB.batch(statements); }
+  catch (error) {
+    if (/CHECK constraint failed: ok/.test(String(error))) return c.json({ error:'concurrent_update' },409);
+    throw error;
+  }
+  if (action) {
+    const closing={id,accountId,status:row.status,startsAt:row.starts_at,friendId:row.friend_id,decidedAt:row.decided_at,revision:row.confirmation_revision};
+    try { await closeBookingTriggeredReminders(c.env.DB,closing,next); }
+    catch(error) {
+      await rollbackBookingClose(c.env.DB,closing,next,markId);
+      if(error instanceof Error&&error.message==='REMINDER_SEND_IN_FLIGHT')return c.json({error:'send_in_flight_retry'},409);
+      throw error;
+    }
+  }
   return c.json({
     status: next,
     visit_mark: {
