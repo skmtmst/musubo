@@ -4,7 +4,7 @@ import { useEffect, useId, useState, type ReactNode } from 'react'
 import Dialog, { DialogActions } from '@/components/shared/dialog'
 import HelpTip from '@/components/shared/help-tip'
 import PreviewLauncher from './preview-launcher'
-import { PreviewAside, PreviewShowButton } from './preview-visibility'
+import { PreviewAside } from './preview-visibility'
 import styles from './create-dialog.module.css'
 
 export interface CreateDialogProps {
@@ -72,7 +72,6 @@ export function CreateDialog({ title, help, steps, stepKey, notice, preview, pre
   return <Dialog
     open title={title} headerIcon={false} dirty={false} busy={busy}
     titleHelp={help ? <HelpTip label={`${title}の説明`}>{help}</HelpTip> : undefined}
-    headerAction={preview ? <PreviewShowButton /> : undefined}
     designWidth={960} designMinHeight={680} designNode={boardId} designContentPadding="0"
     steps={steps} stepKey={stepKey} initialFocusId={initialFocusId ?? contentId}
     onCancel={onClose}

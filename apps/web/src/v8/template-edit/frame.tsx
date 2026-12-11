@@ -16,7 +16,7 @@ import type { TemplateEditHost } from './host'
 import { CreateDialog } from '@/components/templates/create-dialog'
 import { PageFrame, PageHeading } from '@/components/templates/page-frame'
 import PreviewLauncher from '@/components/templates/preview-launcher'
-import { PreviewAside, PreviewShowButton } from '@/components/templates/preview-visibility'
+import { PreviewAside } from '@/components/templates/preview-visibility'
 import tpl from '@/components/templates/page-templates.module.css'
 import StickyBar from '@/components/shared/sticky-bar'
 import styles from './edit.module.css'
@@ -94,7 +94,6 @@ export function TemplateEditFrame({
       <PageHeading
         title={title}
         help={description}
-        actions={<PreviewShowButton />}
       />
       {band ? <div className={styles.bandRow}>{band}</div> : null}
       <div className={tpl.asideToggle}><PreviewLauncher label="プレビューを見る">{dialogContent}</PreviewLauncher></div>

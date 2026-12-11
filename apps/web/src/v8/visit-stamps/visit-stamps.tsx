@@ -58,7 +58,7 @@ import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/
 import ImageFrame from '@/components/shared/image-frame'
 import LinePreview from '@/components/shared/line-preview'
 import PreviewLauncher from '@/components/templates/preview-launcher'
-import { PreviewAside, PreviewShowButton } from '@/components/templates/preview-visibility'
+import { PreviewAside } from '@/components/templates/preview-visibility'
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select';
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import Toggle from '@/components/shared/toggle'
@@ -524,7 +524,7 @@ function VisitStampsScreen() {
       <PageHeading
         headingSize="regular"
         title="来店スタンプ"
-        actions={<>{tab === 'settings' ? <PreviewShowButton /> : null}{stampable&&selectedAccountId&&card?.accountIds.includes(selectedAccountId)?<Button variant="primary" onClick={()=>setQrOpen(true)}><QrCode size={16} aria-hidden="true"/>QR を出す</Button>:null}</>}
+        actions={<>{stampable&&selectedAccountId&&card?.accountIds.includes(selectedAccountId)?<Button variant="primary" onClick={()=>setQrOpen(true)}><QrCode size={16} aria-hidden="true"/>QR を出す</Button>:null}</>}
         help="お店に来たお客さまへ押すスタンプカードです。マイル（オンラインでの動きにたまるもの）とは別に数えます。決まった数がたまると特典を使えます。特典はお客さまの LINE の画面を店員に見せ、店員が暗証番号を打つと使用済みになります。"
       />
       {stampTabs}

@@ -1,3 +1,4 @@
+- [右欄のプレビューを常時表示する対象一覧](preview-always-1212.md)
 - [短いスマホの見本への統一と利用画面一覧](phone-preview-size-1211.md)
 - [右欄のプレビューを先頭にする対象画面一覧](preview-first-1211.md)
 - [プレビューの表示順を変えた反映履歴](release-log/unreleased/486-kenta-preview-first-1211.md)
