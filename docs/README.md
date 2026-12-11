@@ -1726,4 +1726,4 @@
 - [予約メールのぐるなびの予約者名の直しの反映履歴](release-log/unreleased/438-claude-reservation-mail-gurunavi-name.md) — 反映履歴、確認 2026-12-10。
 
 - [他の機能の日本時間表示の検査記録](qa/jst-display-rest-1211.md)
-- [日本時間の日時表示の修正](release-log/unreleased/0000-kenta-jst-display-rest-1211.md)
+- [日本時間の日時表示の修正](release-log/unreleased/449-kenta-jst-display-rest-1211.md)
