@@ -1581,6 +1581,7 @@
 - [列車 1114b](release-log/unreleased/70-kenta-train-1114b.md) — まとめて入れた直しの履歴。確認 2026-11-15。
 - [閲覧のみの操作を灰色に（残り）](release-log/unreleased/71-kenta-viewer-gray-app.md) — #60 の続きの履歴。確認 2026-11-15。
 - [文書：A15 の判断を言葉とスタイルの表へ](release-log/unreleased/72-kenta-a15-docs.md) — 来なかった・LINE通知の入口の履歴。確認 2026-11-15。
+- [リッチメッセージを作る手順を窓で出す変更の反映履歴](release-log/unreleased/424-claude-rich-message-create-dialog.md) — 反映履歴、確認 2026-12-10。
 - [文書：登録メディアの受け入れ表](release-log/unreleased/74-kenta-media-docs.md) — 一度に10件・使用先の出し方の履歴。確認 2026-11-15。
 - [文書：手動テストの要件の整理](release-log/unreleased/79-kenta-a15-req.md) — 画面と決定に合わせた要件の変更履歴。確認 2026-11-15。
 - [文書：本番前の点検3資料の見直しとオーナー1枚](release-log/unreleased/85-kenta-d6-handoff.md) — 点検表・二段階認証・事故手順の履歴。確認 2026-11-16。
@@ -1605,6 +1606,7 @@
 
 
 - [画面の読み直しと表示の列車5](release-log/unreleased/243-kenta-train5-1126.md) — 取得失敗時の読み直しと表示の修正履歴。確認 2026-11-26。
+- [リッチメニューを作る・直す手順を窓で出す変更の反映履歴](release-log/unreleased/423-claude-rich-menu-create-dialog.md) — 反映履歴、確認 2026-12-10。
 - [画面の読み直しと操作の列車6](release-log/unreleased/243-kenta-train6-1126.md) — 読み直しと画面操作の改善履歴。確認 2026-11-26。
 - [Search Console のグラフ右端の日付ラベルのはみ出しを直した反映履歴](release-log/unreleased/248-kenta-search-console-label.md) — 反映履歴、確認 2026-11-27。
 - [はじめの設定の権限表示と閲覧のみ案内文の修正](release-log/unreleased/249-kenta-later-gemini-1127.md) — 反映履歴、確認 2026-11-27。

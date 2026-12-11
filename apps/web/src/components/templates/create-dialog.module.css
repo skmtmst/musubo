@@ -1,0 +1,39 @@
+@layer properties, theme, base, components, utilities;
+@layer components {
+/* 作る手順を窓で出す型。左の入力欄だけが縦に流れ、右の列は動かない。 */
+.flow {
+  --create-dialog-preview-w: 320px; --create-dialog-phone-zoom: .62;
+  display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0;
+}
+/* 窓の高さは決まった大きさにし、段が変わっても動かさない。余った高さを入力欄と右の列が分け合う。 */
+:global([data-dialog-content]):has(.flow) { display: flex; flex-direction: column; overflow: hidden; }
+:global([data-step-content]):has(> .flow) { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+/* 窓の中身（.content > *）は縮まない決まりがあるため、入れ物を縮められるようにして、入力欄の中だけを流す。 */
+:global(:root) :global([data-dialog-content]) > .flow,
+:global(:root) :global([data-dialog-content]) > :global([data-step-content]):has(> .flow) { flex: 1 1 0%; min-height: 0; }
+/* 窓の高さは中身の多さで伸ばさない（段が変わっても動かない）。 */
+@media (min-width: 721px) {
+  :global(:root) :global([role='dialog'][data-design-min-height]):has(.flow) { height: min(var(--dialog-design-min-height), calc(100dvh - 32px)); }
+  /* 窓は画面に収まる高さなので覆いは送らない。窓の影を覆いの端で切らない。 */
+  :global(:root) :global(body > div):has(> [role='dialog'] .flow) { overflow: visible; }
+}
+.notice { padding: var(--space-12) var(--space-24) 0; }
+.notice:empty { display: none; }
+.launcher { display: none; padding: var(--space-12) var(--space-16) 0; }
+.split { display: grid; flex: 1; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: minmax(0, 1fr); min-height: 0; }
+.content { display: flex; min-width: 0; flex-direction: column; gap: var(--space-16); padding: var(--space-20) var(--space-24); overflow-y: auto; }
+.content > * { flex-shrink: 0; }
+/* 下の余白は、スマホの見本の影が列の端で切れない分。 */
+.preview { display: flex; width: var(--create-dialog-preview-w); min-height: 0; flex-direction: column; align-items: center; gap: var(--space-12); padding: var(--space-16) var(--space-16) 72px; border-left: 1px solid var(--color-hairline); overflow-y: auto; }
+.preview[hidden] { display: none; }
+.previewContent { display: flex; width: 100%; flex-direction: column; align-items: center; gap: var(--space-12); }
+/* スマホの見本は、列の幅に合わせて小さくする（題と「？」は小さくしない）。 */
+.previewContent :global([data-line-preview-part='device-frame']) { zoom: var(--create-dialog-phone-zoom); }
+@media (max-width: 720px) {
+  :global([data-dialog-content]):has(.flow) { overflow-y: auto; }
+  .launcher { display: block; }
+  .split { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; flex: none; }
+  .content { padding: var(--space-16); overflow-y: visible; }
+  .preview { display: none; }
+}
+}
