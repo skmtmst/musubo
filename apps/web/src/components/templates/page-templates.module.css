@@ -333,7 +333,8 @@
 :global(:root) .previewContent {
   /* 欄 − 左右の余白 − 1pxの区切り線。
      送り幅は余白へ収め、中身の幅を削らない。 */
-  width: var(--tpl-preview-content-width); flex: 0 0 auto;
+  /* 左右2pxずつ、カードの外側の影が欄の切り抜き端に触れない幅を残す。 */
+  width: calc(var(--tpl-preview-content-width) - var(--space-2) * 2); max-width: 100%; margin-inline: auto; flex: 0 0 auto;
   display: flex; flex-direction: column; align-items: center; gap: var(--polish-space-field);
 }
 /* 見え方の欄を送っても、端末の切り替えが欄の上端に残る。上の手順の帯には重ねない。 */
@@ -695,7 +696,9 @@
 :global(:root) .createFlow > .createNotice > :global([data-design-part='notice']) { margin-block: 0; }
 :global(:root) .createFlow > .asideToggle { flex: none; padding-block: 0; }
 :global(:root) .createFlow > .split { min-height: 0; }
-:global(:root) .createFlow > .split > :is(.createContent, .preview) { padding-top: 0; }
+:global(:root) .createFlow > .split > .createContent { padding-top: 0; }
+/* コンパクト欄の余白は元の口を保ち、通常欄は先頭の影だけを収める。 */
+:global(:root) .createFlow > .split > .preview:not([data-preview-narrow='compact']) { padding-top: var(--space-12); }
 @container v8-page (max-width: 1099px) {
   :global(:root) .createFlow:has(> .asideToggle) { padding-top: var(--polish-space-field); }
 }
