@@ -20,7 +20,7 @@ vi.mock('@/lib/api/helpers/booking-payment-admin', async (load) => {
 })
 vi.mock('@/lib/api/helpers/booking-advanced', () => ({ bookingAdvancedApi: {
   saveMenuDeposit: (...args: unknown[]) => net.depositSave(...args),
-  menuDeposit: async () => ({ data: { kind: net.initialDeposit ? 'percent' : 'none', value: net.initialDeposit ? 30 : null, inherit: !net.initialDeposit, conditions: { always: true, minPeople: null, weekdays: null, timeBand: null }, version: 1 } }),
+  menuDeposit: async () => ({ data: { kind: net.initialDeposit ? 'percent' : 'none', value: net.initialDeposit ? 30 : null, inherit: !net.initialDeposit, conditions: { always: !net.initialDeposit, minPeople: null, weekdays: net.initialDeposit ? [5,6] : null, timeBand: net.initialDeposit ? 'dinner' : null }, version: 1 } }),
 } }))
 const { BookingMenuPaymentCard, useMenuDeposit } = await import('./menu-deposit')
 const { useMenuPayment } = await import('./menu-payment')
@@ -29,7 +29,7 @@ function Form({ readOnly = false }: { readOnly?: boolean }) {
   const deposit = useMenuDeposit('a', 'm1')
   return <><BookingMenuPaymentCard payment={payment} deposit={deposit} price={8800} readOnly={readOnly} /><button onClick={() => void Promise.all([payment.save(), deposit.save()])}>保存する</button></>
 }
-beforeEach(() => { vi.stubGlobal('fetch', vi.fn(async () => Response.json({ success: true, data: {} }))); net.initialDeposit = false; net.mode = 'customer_choice'; net.depositSave.mockReset(); net.save.mockReset().mockResolvedValue({ success: true }) })
+beforeEach(() => { vi.stubGlobal('fetch', vi.fn(async () => Response.json({ success: true, data: {} }))); net.initialDeposit = false; net.mode = 'customer_choice'; net.depositSave.mockReset().mockImplementation(async (_account, _menu, body) => ({ data: { ...body, version: 2 } })); net.save.mockReset().mockResolvedValue({ success: true }) })
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 it('お客さまが選ぶ設定を読み戻せ、閲覧でも店頭払いと取り違えない', async () => {
@@ -62,6 +62,6 @@ for (const name of ['先払い', 'お店で払う', 'いつもの方法']) {
     fireEvent.click(await screen.findByRole('radio', { name: /デポジット/ }))
     fireEvent.click(screen.getByRole('radio', { name: new RegExp(name) }))
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '保存する' })) })
-    await waitFor(() => expect(net.depositSave).toHaveBeenCalledWith('a', 'm1', expect.objectContaining({ kind: 'none', value: null, inherit: true })))
+    await waitFor(() => expect(net.depositSave).toHaveBeenCalledWith('a', 'm1', expect.objectContaining({ kind: 'none', value: null, inherit: name === 'いつもの方法', conditions: { always: true, minPeople: null, weekdays: null, timeBand: null } })))
   })
 }

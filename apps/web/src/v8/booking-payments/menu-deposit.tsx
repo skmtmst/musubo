@@ -61,7 +61,7 @@ export function BookingMenuPaymentCard({ payment, deposit, price, readOnly }: { 
   const choose = (next: Choice) => {
     if (next === 'default') payment.setValue(null)
     else payment.setValue(next === 'deposit' ? 'online' : next)
-    if (deposit.draft) deposit.setDraft({ ...deposit.draft, inherit: next !== 'deposit', kind: next === 'deposit' ? (deposit.draft.kind === 'none' ? 'percent' : deposit.draft.kind) : 'none', value: next === 'deposit' ? deposit.draft.value ?? 30 : null })
+    if (deposit.draft) deposit.setDraft({ ...deposit.draft, inherit: next === 'default', kind: next === 'deposit' ? (deposit.draft.kind === 'none' ? 'percent' : deposit.draft.kind) : 'none', value: next === 'deposit' ? deposit.draft.value ?? 30 : null, conditions: next === 'deposit' ? deposit.draft.conditions : NEW_MENU_DEPOSIT.conditions })
   }
   const rule = deposit.draft
   const amount = rule && price !== null && rule.value ? (rule.kind === 'percent' ? yenPercent(price, rule.value) : Math.min(rule.value, price)) : null
