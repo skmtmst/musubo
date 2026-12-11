@@ -90,7 +90,7 @@ export function CreatePage({ step = null, readOnly, contentDisabled, contentLabe
     {contentSpacing === undefined ? <div className={styles.createFlow} data-template-region="create-flow">{contentBody}</div> : contentBody}
     {footerActions ? <div className={styles.footer} data-template-region="footer"><StickyBar actions={formActions.main} outlined={footerOutlined} destructive={destructive} status={status} leadAction={footerLead} /></div> : null}
   </PageFrame>
-  return footerActions ? <MissingInputScope>{frame}</MissingInputScope> : frame
+  return <MissingInputScope active={Boolean(footerActions)}>{frame}</MissingInputScope>
 }
 
 /** 右の見え方は入力の高さへ収め、長い見本だけを欄の中で送る。 */

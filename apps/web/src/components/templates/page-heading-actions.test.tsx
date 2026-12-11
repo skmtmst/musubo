@@ -6,7 +6,7 @@ import PermissionGatedButton from '@/components/shared/permission-gated-button'
 import { PageHeading } from './page-frame'
 import { CreatePage } from './create-page'
 import { RowMenu } from '@/components/shared/row-actions'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 
@@ -215,4 +215,112 @@ it('メニューへ移した押せる保存（保存して続けて作る）は�
   expect(readyItem.hasAttribute('aria-describedby')).toBe(false)
   fireEvent.click(readyItem)
   expect(another).toHaveBeenCalledOnce()
+})
+
+it('下部操作帯が false → true → false と切り替わっても本文を再マウントせず、入力値と焦点を保つ', () => {
+  let mountCount = 0
+  function ChildForm() {
+    const [draft, setDraft] = useState('')
+    useEffect(() => {
+      mountCount += 1
+    }, [])
+    return (
+      <label>
+        下書き入力
+        <input value={draft} onChange={event => setDraft(event.target.value)} />
+      </label>
+    )
+  }
+
+  const footer = (
+    <>
+      <Button>キャンセル</Button>
+      <Button variant="primary">保存する</Button>
+    </>
+  )
+
+  const { rerender } = render(
+    <CreatePage title="設定" dirty={false} footerActions={null}>
+      <ChildForm />
+    </CreatePage>,
+  )
+
+  expect(mountCount).toBe(1)
+  const input = screen.getByRole('textbox', { name: '下書き入力' }) as HTMLInputElement
+  act(() => input.focus())
+  fireEvent.change(input, { target: { value: '編集途中の下書き' } })
+  expect(input.value).toBe('編集途中の下書き')
+  expect(document.activeElement).toBe(input)
+
+  rerender(
+    <CreatePage title="設定" dirty={false} footerActions={footer}>
+      <ChildForm />
+    </CreatePage>,
+  )
+  expect(mountCount).toBe(1)
+  expect(screen.getByRole('textbox', { name: '下書き入力' })).toBe(input)
+  expect(input.value).toBe('編集途中の下書き')
+  expect(document.activeElement).toBe(input)
+  expect(screen.getByRole('button', { name: '保存する' })).toBeTruthy()
+
+  rerender(
+    <CreatePage title="設定" dirty={false} footerActions={null}>
+      <ChildForm />
+    </CreatePage>,
+  )
+  expect(mountCount).toBe(1)
+  expect(screen.getByRole('textbox', { name: '下書き入力' })).toBe(input)
+  expect(input.value).toBe('編集途中の下書き')
+  expect(document.activeElement).toBe(input)
+  expect(screen.queryByRole('button', { name: '保存する' })).toBeNull()
+})
+
+it('下部操作帯が無いときは見出しの入力不足ボタンを未描画の操作帯へ吸収せず、帯が消えたら古い通知も消す', () => {
+  const onHeadingMissing = vi.fn()
+  const onFooterMissing = vi.fn()
+  const headingButton = (
+    <Button variant="primary" missingInput={{ reason: '名前を入れてください。', onPress: onHeadingMissing }}>
+      公開する
+    </Button>
+  )
+  const footerButton = (
+    <Button variant="primary" missingInput={{ reason: 'タグ名を入れてください。', onPress: onFooterMissing }}>
+      保存する
+    </Button>
+  )
+
+  const { container, rerender } = render(
+    <CreatePage title="設定" dirty={false} actions={headingButton} footerActions={null}>
+      <label>名前<input /></label>
+    </CreatePage>,
+  )
+
+  fireEvent.click(screen.getByRole('button', { name: '公開する' }))
+  expect(onHeadingMissing).toHaveBeenCalledOnce()
+  expect(screen.getByRole('alert').textContent).toBe('保存できません。名前を入れてください。')
+
+  rerender(
+    <CreatePage title="設定" dirty={false} footerActions={footerButton}>
+      <label>名前<input /></label>
+    </CreatePage>,
+  )
+  fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+  expect(onFooterMissing).toHaveBeenCalledOnce()
+  const footerAlert = screen.getByRole('alert')
+  expect(footerAlert.textContent).toBe('保存できません。タグ名を入れてください。')
+  expect(container.querySelector('[data-sticky-actions]')?.contains(footerAlert)).toBe(true)
+
+  rerender(
+    <CreatePage title="設定" dirty={false} footerActions={null}>
+      <label>名前<input /></label>
+    </CreatePage>,
+  )
+  expect(screen.queryByRole('alert')).toBeNull()
+
+  rerender(
+    <CreatePage title="設定" dirty={false} footerActions={footerButton}>
+      <label>名前<input /></label>
+    </CreatePage>,
+  )
+  expect(screen.queryByRole('alert')).toBeNull()
 })

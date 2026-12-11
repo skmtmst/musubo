@@ -1,6 +1,6 @@
 'use client'
 
-import React, { createContext, useCallback, useContext, useEffect, useId, useMemo, useState, type ReactNode } from 'react'
+import React, { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
 import styles from './button.module.css'
 
 /** 入力不足の押せる保存が押された知らせ（同じ画面のほかの押せる保存の1行を消す）。 */
@@ -67,10 +67,16 @@ export function MissingInputHostProvider({ host, children }: { host: MissingInpu
   return <MissingInputHostContext.Provider value={host}>{children}</MissingInputHostContext.Provider>
 }
 
-export function MissingInputScope({ inherit = false, children }: { inherit?: boolean; children: ReactNode }) {
+export function MissingInputScope({ active = true, inherit = false, children }: { active?: boolean; inherit?: boolean; children: ReactNode }) {
   const inherited = useContext(MissingInputHostContext)
   const own = useMissingInputHost()
-  return <MissingInputHostContext.Provider value={inherit && inherited ? inherited : own}>{children}</MissingInputHostContext.Provider>
+  const clearOwn = own.clear
+  const ownSourceId = own.entry?.sourceId
+  useLayoutEffect(() => {
+    if (!active && ownSourceId) clearOwn(ownSourceId)
+  }, [active, clearOwn, ownSourceId])
+  const value = !active ? null : inherit && inherited ? inherited : own
+  return <MissingInputHostContext.Provider value={value}>{children}</MissingInputHostContext.Provider>
 }
 
 export function MissingInputHostReset({ children }: { children: ReactNode }) {
