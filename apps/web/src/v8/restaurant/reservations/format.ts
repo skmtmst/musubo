@@ -136,6 +136,14 @@ export function sameDay(a: Date, b: Date): boolean {
   return toYmd(a) === toYmd(b)
 }
 
+/**
+ * 停止中で盤に出していない卓の知らせ。卓番は「7」「T1」「個室B」のように数字だけのこともあり、
+ * 番号だけでは何の番号か分からないので、卓を止める確認の窓と同じく「卓「7」」の形で書く。
+ */
+export function stoppedTablesText(tables: ReadonlyArray<Pick<RestaurantTable, 'code'>>): string {
+  return `卓${tables.map((table) => `「${table.code}」`).join('')}は停止中のため出していません`
+}
+
 /** 卓の並び：座席・卓管理のフロアの並び（行→列）。 */
 export function floorOrder(a: RestaurantTable, b: RestaurantTable): number {
   return a.floor_y - b.floor_y || a.floor_x - b.floor_x || a.code.localeCompare(b.code, 'ja', { numeric: true })

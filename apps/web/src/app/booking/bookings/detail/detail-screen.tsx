@@ -38,7 +38,7 @@ import { isForbiddenOrRateLimited, loadFailureCopy } from '@/components/shared/a
 
 import { formatNumber } from '@/lib/format'
 
-import { ACTION_LABELS, STATUS_LABELS, STATUS_BADGE, OPERATION_STATUS_LABELS, POLICY_FIELD_LABELS, notificationOpLine, decideDescription, jpDateTime, jpTime, jpStamp, jstDate, jstHHMM, bookingNumber, approvedText, auditLine } from './detail-model'
+import { ACTION_LABELS, STATUS_LABELS, STATUS_BADGE, OPERATION_STATUS_LABELS, POLICY_FIELD_LABELS, notificationOpLine, decideDescription, jpDateTime, jpTime, jpStamp, jstDate, jstHHMM, bookingNumber, approvedText, auditLine, bookedPriceWord } from './detail-model'
 
 import type { BookingDetailModel } from '@/app/booking/bookings'
 import { withHonorific } from '@line-crm/shared'
@@ -186,7 +186,7 @@ export default function BookingDetailScreen({ model }: { model: BookingDetailMod
               <Row label="担当">{detail.staffName}</Row>
               <Row label="料金">
                 <span className="tabular-nums">
-                  {formatYen(detail.price)}（税込）
+                  {bookedPriceWord(detail.price, detail.menuSnapshot?.priceMode) ?? `${formatYen(detail.price)}（税込）`}
                 </span>
               </Row>
               <Row label="申込日時">{jpStamp(detail.requestedAt)}</Row>
