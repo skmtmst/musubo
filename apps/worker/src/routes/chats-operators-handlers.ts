@@ -2,7 +2,6 @@ import { assigneeFilter } from '../services/chat-assignees.js';
 import { listChatAssignees } from '../services/chat-assignees.js';
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
 import { sqlIdSet } from '@line-crm/db/id-queries';
-import { inputError } from '../lib/input-errors.js';
 
 import type { Env } from '../worker-env.js';
 import { parseOffsetPaging, buildOffsetListResponse } from '../lib/list-paging.js';

@@ -22,8 +22,6 @@ const chats = new Hono<Env>();
 chats.get('/api/operators', requireRole('owner', 'admin', 'staff'), get__api_operators_1);
 
 
-
-
 // ========== チャットCRUD ==========
 
 /**

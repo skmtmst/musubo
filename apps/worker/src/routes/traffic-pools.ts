@@ -287,8 +287,8 @@ trafficPools.post('/api/traffic-pools/:id/accounts', requireRole('owner'), input
     }
     const account = await addPoolAccount(c.env.DB, c.req.param('id'), body.lineAccountId);
     return c.json({ success: true, data: account }, 201);
-  } catch (err: any) {
-    if (err?.message?.includes('UNIQUE constraint')) {
+  } catch (err: unknown) {
+    if (err instanceof Error && err.message.includes('UNIQUE constraint')) {
       return c.json({ success: false, error: 'Account already in this pool' }, 409);
     }
     throw err;

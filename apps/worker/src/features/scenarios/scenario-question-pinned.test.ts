@@ -159,7 +159,7 @@ describe('質問の押下を版へ結びつける（実D1）', () => {
 
   it('下書きの通を消してもボタンが効く（版の写しから答える）', async () => {
     const { step, versionStepId } = await seedPublishedQuestion()
-    await deleteScenarioStep(testDb.db, step.id)
+    await deleteScenarioStep(testDb.db, step.id,step.scenario_id)
 
     const { replied, client } = replyHarness()
     const result = await handleQuestionAnswer(
