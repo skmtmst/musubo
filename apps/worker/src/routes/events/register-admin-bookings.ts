@@ -29,7 +29,10 @@ events.delete('/api/events/admin/events/:id/slots/:slotId', requireRole('owner',
       AND NOT EXISTS (SELECT 1 FROM event_waitlist WHERE slot_id = event_slots.id AND status IN ('offered','accepted'))`)
     .bind(now, now, slot_id, event_id)
     .run();
-  if ((deleted.meta?.changes ?? 0) === 0) return bad(c, 'slot_has_bookings', 409);
+  if ((deleted.meta?.changes ?? 0) === 0) {
+    const live = await c.env.DB.prepare('SELECT id FROM event_slots WHERE id = ? AND deleted_at IS NULL').bind(slot_id).first();
+    return live ? bad(c, 'slot_has_bookings', 409) : bad(c, 'not_found', 404);
+  }
   return new Response(null, { status: 204 });
 });
 

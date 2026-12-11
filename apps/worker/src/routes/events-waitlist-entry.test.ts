@@ -644,4 +644,57 @@ describe('開催回の削除と申込の交差', () => {
       expect(bookingRows(raw)).toHaveLength(1);
     } finally { raw.close(); }
   });
+  it('同時削除に負けた要求は予約ありではなく削除済みを返す', async () => {
+    const { db, raw } = createTestD1();
+    try {
+      seed(raw, { capacity: 5, waitlist: 0 });
+      const paused = pauseBefore(db, sql => sql.includes('UPDATE event_slots SET version'));
+      const pending = remove(paused.db);
+      await paused.ready;
+      expect((await remove(db)).status).toBe(204);
+      paused.resume();
+      const result = await pending;
+      expect(result.status).toBe(404);
+    } finally { raw.close(); }
+  });
+});
+
+describe('削除に隣接する申込経路', () => {
+  it('満席確認後に消えた回へキャンセル待ちを残さない', async () => {
+    const { db, raw } = createTestD1();
+    try {
+      seed(raw, { capacity: 0, waitlist: 1 });
+      const paused = pauseBefore(db, sql => sql.includes('INSERT OR IGNORE INTO event_waitlist'));
+      const { app, env } = makeApp(paused.db);
+      const pending = book(app, env, 'waitlist-after-delete');
+      await paused.ready;
+      raw.prepare("UPDATE event_slots SET deleted_at='2026-12-11' WHERE id='slot-1'").run();
+      paused.resume();
+      expect((await pending).body).toMatchObject({ error: 'slot_inactive' });
+      expect(waitlistRows(raw)).toEqual([]);
+    } finally { raw.close(); }
+  });
+  it('変更先が消えた場合は元の申込を維持する', async () => {
+    const { db, raw } = createTestD1();
+    try {
+      seed(raw, { capacity: 5, waitlist: 0 });
+      raw.prepare("INSERT INTO event_slots(id,event_id,starts_at,ends_at,capacity,is_active) VALUES('target','ev-1',?,?,5,1)").run(FUTURE,FUTURE);
+      raw.prepare('UPDATE events SET cancel_deadline_hours_before=0').run();
+      const initial = makeApp(db);
+      await book(initial.app, initial.env, 'initial-before-move');
+      const current = raw.prepare('SELECT id FROM event_bookings').get() as { id: string };
+      const beforeRuns = raw.prepare('SELECT * FROM event_booking_transition_runs').all();
+      const paused = pauseBefore(db, sql => sql.includes('INSERT INTO event_bookings'));
+      const { app, env } = makeApp(paused.db);
+      const pending = app.request(`/api/events/liff/bookings/${current.id}/change?liffId=L1`, { method:'POST', headers:{'Content-Type':'application/json',Authorization:'Bearer L1','Idempotency-Key':'change-after-delete'}, body: JSON.stringify({to_slot_id:'target'}) }, env);
+      await paused.ready;
+      raw.prepare("UPDATE event_slots SET deleted_at='2026-12-11' WHERE id='target'").run();
+      paused.resume();
+      const result = await pending;
+      expect(result.status).toBe(409);
+      expect(await result.json()).toMatchObject({error:'slot_inactive'});
+      expect(raw.prepare('SELECT id,status,slot_id FROM event_bookings').all()).toEqual([{id:current.id,status:'confirmed',slot_id:'slot-1'}]);
+      expect(raw.prepare('SELECT * FROM event_booking_transition_runs').all()).toEqual(beforeRuns);
+    } finally { raw.close(); }
+  });
 });

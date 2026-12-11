@@ -212,7 +212,8 @@ events.post('/api/liff/events/:id/bookings', inputJsonBoundary(), async (c) => {
               SELECT COUNT(*) FROM event_bookings
                WHERE event_id = ? AND identity_key = ?
                  AND status IN ('requested','confirmed')
-            ) < ?)`,
+            ) < ?)
+            AND EXISTS (SELECT 1 FROM event_slots WHERE id = ? AND deleted_at IS NULL AND is_active = 1)`,
       )
       .bind(
         crypto.randomUUID(),
@@ -232,10 +233,12 @@ events.post('/api/liff/events/:id/bookings', inputJsonBoundary(), async (c) => {
         firstParticipationCheckedAt,
         participationMode,
         event.id, slot.id, identityKey,
-        event.max_bookings_per_friend, event.id, identityKey, event.max_bookings_per_friend,
+        event.max_bookings_per_friend, event.id, identityKey, event.max_bookings_per_friend, slot.id,
       )
       .run();
     if ((entered.meta.changes ?? 0) === 0) {
+      const live = await c.env.DB.prepare('SELECT id FROM event_slots WHERE id = ? AND deleted_at IS NULL AND is_active = 1').bind(slot.id).first();
+      if (!live) return finalize(409, { error: 'slot_inactive' });
       const existing = await c.env.DB
         .prepare(
           `SELECT b.id, b.status, b.slot_id, s.starts_at AS slot_starts_at, COUNT(*) OVER () AS total
