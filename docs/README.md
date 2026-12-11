@@ -1728,4 +1728,4 @@
 - [統括のバナー生成の配る窓の反映履歴](release-log/unreleased/433-claude-hq-banner-distribute-popup.md) — 反映履歴、確認 2026-12-10。
 - [予約メールのぐるなびの予約者名の直しの反映履歴](release-log/unreleased/438-claude-reservation-mail-gurunavi-name.md) — 反映履歴、確認 2026-12-10。
 
-- [予約の保存・通知と動画の視聴記録の修正](release-log/unreleased/0000-kenta-booking-fixes-1211.md)
+- [予約の保存・通知と動画の視聴記録の修正](release-log/unreleased/490-kenta-booking-fixes-1211.md)
