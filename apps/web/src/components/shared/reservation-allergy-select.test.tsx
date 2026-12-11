@@ -101,3 +101,11 @@ it('共通候補32件の上限は追加要求を出さず理由を伝える',asy
   expect(settings.saveAllergyOptions).not.toHaveBeenCalled()
   expect(screen.queryByRole('button',{name:'もう一度読み込む'})).toBeNull()
 })
+
+it.each(['owner','admin','staff'])('LINE未連携の%sもその予約だけのその他を入力できる',async role=>{
+  render(<Form role={role} accountId={null}/>)
+  await createOther('調味料')
+  await waitFor(()=>expect(document.querySelector('output')?.textContent).toBe('[{"kind":"other","value":"調味料"}]'))
+  expect(settings.getAllergyOptions).not.toHaveBeenCalled()
+  expect(settings.saveAllergyOptions).not.toHaveBeenCalled()
+})
