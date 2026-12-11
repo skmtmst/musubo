@@ -1729,4 +1729,4 @@
 - [予約メールのぐるなびの予約者名の直しの反映履歴](release-log/unreleased/438-claude-reservation-mail-gurunavi-name.md) — 反映履歴、確認 2026-12-10。
 
 - [共通の選択帯の確認と保留事項](bulk-select-unify-1211.md)
-- [共通の選択帯の反映履歴](release-log/unreleased/0000-kenta-bulk-select-unify-1211.md)
+- [共通の選択帯の反映履歴](release-log/unreleased/491-kenta-bulk-select-unify-1211.md)
