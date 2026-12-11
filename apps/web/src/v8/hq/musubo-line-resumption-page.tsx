@@ -6,6 +6,7 @@ import { api, ApiError } from '@/lib/api'
 import type { MusuboLineResumptionState } from '@/lib/api/features/musubo-line-resumption'
 import type { LineResumeCompleteView } from '@/lib/musubo-line-resumption-types'
 import ListState from '@/components/shared/list-state'
+import { isForbidden } from '@/components/shared/api-error-message'
 import Button from '@/components/shared/button'
 import TextLink from '@/components/shared/text-link'
 import Notice from '@/components/shared/notice'
@@ -94,11 +95,7 @@ export function MusuboLineResumptionCardPage() {
     hostedInvoiceUrl={state.payment.hostedInvoiceUrl}
     expired={state.payment.kind === 'payment_expired'}
     onCardUpdate={updateCard} onRecheck={load} />
-  if (state.reconciliationPending) return <div role="status">
-    <PageHeading title="お支払いとLINE接続を確認しています"
-      subtitle="再開の結果を確認中です。重複したお支払いは行わず、結果が確定すると利用を再開します。" />
-    <Button type="button" variant="secondary" onClick={() => void load()}>状態を再確認する</Button>
-  </div>
+  if (state.reconciliationPending) return <ResumptionChecking onRecheck={() => void load()} />
   const primary = async (token?: string) => {
     if (!cardReady) {
       const result = await api.hqBilling.cardSetup(undefined, true)
@@ -130,17 +127,63 @@ export function MusuboLineResumptionCardPage() {
   </>
 }
 
+function ResumptionChecking({ onRecheck, rechecking = false }: { onRecheck: () => void; rechecking?: boolean }) {
+  return <div role="status">
+    <PageHeading title="お支払いとLINE接続を確認しています"
+      subtitle="再開の結果を確認中です。重複したお支払いは行わず、結果が確定すると利用を再開します。" />
+    <Button type="button" variant="secondary" busy={rechecking} onClick={onRecheck}>状態を再確認する</Button>
+  </div>
+}
+
+type CompleteStatus = 'loading' | 'pending' | 'not_resumed' | 'failed'
+
 export function MusuboLineResumptionCompletePage() {
   const router = useRouter()
   const [view, setView] = useState<LineResumeCompleteView | null>(null)
-  const [error, setError] = useState('')
-  useEffect(() => {
-    void api.musuboLineResumption.complete().then((result) => {
+  const [status, setStatus] = useState<CompleteStatus>('loading')
+  const [failure, setFailure] = useState<unknown>(undefined)
+  const [rechecking, setRechecking] = useState(false)
+  // 完了の結果は確定した再開だけが返す。409 は「未再開」と「決済の確定待ち」の両方なので、
+  // 再開の状態を読み直して分ける。どちらとも確かめられなければ、成功も未再開も断定しない。
+  const load = useCallback(async (): Promise<CompleteStatus | null> => {
+    try {
+      const result = await api.musuboLineResumption.complete()
       if (!result.success) throw new Error(result.error)
       setView(result.data)
-    }).catch(() => setError('再開の決済結果を確認しています。少し待ってから読み直してください。'))
+      return null
+    } catch (caught) {
+      if (!(caught instanceof ApiError) || caught.status !== 409) {
+        setFailure(caught)
+        return 'failed'
+      }
+    }
+    setFailure(undefined)
+    try {
+      const resume = await api.musuboLineResumption.get()
+      if (!resume.success) return 'failed'
+      return resume.data.reconciliationPending ? 'pending' : 'not_resumed'
+    } catch (caught) {
+      return caught instanceof ApiError && caught.code === 'MUSUBO_RESUMPTION_LINE_RECONNECT' ? 'not_resumed' : 'failed'
+    }
   }, [])
-  if (!view) return <ListState kind={error ? 'error' : 'loading'}
-    title={error || '利用再開の結果を確認しています'} />
-  return <LineResumptionComplete view={view} onAccounts={() => router.push('/accounts')} />
+  const reload = useCallback(async (showLoading: boolean) => {
+    if (showLoading) setStatus('loading')
+    else setRechecking(true)
+    try {
+      const next = await load()
+      if (next) setStatus(next)
+    } finally { setRechecking(false) }
+  }, [load])
+  useEffect(() => { void reload(true) }, [reload])
+  if (view) return <LineResumptionComplete view={view} onAccounts={() => router.push('/accounts')} />
+  if (status === 'loading') return <ListState kind="loading" title="利用再開の結果を確認しています" />
+  if (status === 'pending') return <ResumptionChecking rechecking={rechecking} onRecheck={() => void reload(false)} />
+  if (status === 'not_resumed') return <ListState kind="error" title="利用の再開はまだ完了していません"
+    description="再開の手続きが終わっていません。再開時の料金を確かめて、手続きを進めてください。"
+    action={<TextLink href={reviewPath}>再開の手続きへ進む</TextLink>} />
+  if (isForbidden(failure)) return <ListState kind="error" error={failure} permissionScope="owner"
+    onRetry={() => void reload(true)} />
+  return <ListState kind="error" title="利用再開の結果を表示できませんでした"
+    description="決済の結果をまだ確かめられていません。少し待ってから読み直してください。"
+    onRetry={() => void reload(true)} />
 }
