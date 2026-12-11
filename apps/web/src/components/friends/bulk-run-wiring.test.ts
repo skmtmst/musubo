@@ -58,7 +58,8 @@ const BASE_PROPS = () => ({
     { id: 'f-1', displayName: '山田太郎', firstTrackedLinkName: null, assignedOperatorName: null, tags: [] },
     { id: 'f-2', displayName: '佐藤花子', firstTrackedLinkName: null, assignedOperatorName: null, tags: [] },
   ] as never,
-  tags: [{ id: 't-1', name: 'VIP' }],
+  // 一括付与の候補は今の店・使用中・手で付けられるタグだけ（API の形に合わせる）。
+  tags: [{ id: 't-1', name: 'VIP', lineAccountId: 'acc-1', manualAssignmentAllowed: true, status: 'active' as const }],
   accountId: 'acc-1',
   onClose: vi.fn(),
   onDone: vi.fn(),

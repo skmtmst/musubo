@@ -1763,3 +1763,5 @@
 - [管理画面の小さな直し（画面の束A：停止卓・お問い合わせ料金・保存した配信条件の説明ほか）の反映履歴](release-log/unreleased/462-kenta-screen-bundle-a-1211.md) — 反映履歴、確認 2026-12-11。
 
 - [成果承認・リッチメッセージ・飲食店の一覧の修正](release-log/unreleased/465-kenta-screen-bundle-b-1211.md) — 反映履歴、確認 2026-12-11。
+
+- [タグの一括付与で付けられないタグを防ぐ](release-log/unreleased/467-kenta-bulk-tag-assign-guard-1211.md)
