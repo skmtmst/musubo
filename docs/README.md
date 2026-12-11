@@ -1787,3 +1787,4 @@
 - [予約の保存・通知と動画の視聴記録の修正](release-log/unreleased/490-kenta-booking-fixes-1211.md)
 
 - [ローンチ前の管理画面修正の反映履歴](release-log/unreleased/476-kenta-prelaunch-web-1211.md) — 確認 2026-12-11。
+- [広告費の記録の DB 変更ファイルを本番とそろえた反映履歴](release-log/unreleased/473-kenta-migration-500-align-1211.md) — 反映履歴、確認 2026-12-11。
