@@ -207,3 +207,42 @@ describe('affiliate payout and statement API', () => {
     expect(notifier.notifyAffiliate).toHaveBeenCalledTimes(1);
   });
 });
+
+
+describe('prelaunch CSV safety and retry checks', () => {
+  const body = { lineAccountId: 'account-1', expectedVersion: 1 };
+  const path = '/api/affiliate-payout-batches/batch-1/export';
+  const headers = { 'Idempotency-Key': 'payout-export-request-1', 'X-Step-Up-Token': 'fresh-token' };
+  it.each(['=formula', '+formula', '-formula', '@formula', '\tformula', '\rformula', '\nformula', '=comma,"quoted"'])('escapes spreadsheet text %j', async value => {
+    const original = await dbMocks.getAffiliatePayoutBatchExport();
+    dbMocks.getAffiliatePayoutBatchExport.mockResolvedValueOnce({ ...original, lines: [{ ...original.lines[0], bankName: value, branchName: value, accountHolderName: value }] });
+    expect((await request(path, { method: 'POST', body, headers })).status).toBe(200);
+    const csv = new TextDecoder().decode(bucket.put.mock.calls[0][1]);
+    const escaped = "'" + value;
+    const cell = /[",\r\n]/.test(escaped) ? '"' + escaped.replace(/"/g, '""') + '"' : escaped;
+    expect(csv).toContain(['0001', cell, '001', cell, '1', '1234567', cell, '5000'].join(','));
+  });
+  it('keeps ordinary bank details and numeric amounts unchanged', async () => {
+    expect((await request(path, { method: 'POST', body, headers })).status).toBe(200);
+    expect(new TextDecoder().decode(bucket.put.mock.calls[0][1])).toContain('0001,銀行,001,本店,1,1234567,ﾀﾅｶ,5000');
+  });
+  it.each([null, { batch: { version: 2, state: 'created' }, lines: [] }])('does not consume reauthentication for missing or stale batches', async data => {
+    dbMocks.getAffiliatePayoutBatchExport.mockResolvedValueOnce(data);
+    expect((await request(path, { method: 'POST', body, headers })).status).toBe(data ? 409 : 404);
+    expect(dbMocks.consumeStepUpGrant).not.toHaveBeenCalled();
+    expect(bucket.put).not.toHaveBeenCalled();
+  });
+  it('allows an identical retry without consuming another one-time grant', async () => {
+    const { sha256Hex } = await import('../middleware/auth.js');
+    const original = await dbMocks.getAffiliatePayoutBatchExport();
+    dbMocks.getAffiliatePayoutBatchExport.mockResolvedValueOnce({ ...original, batch: { ...original.batch, state: 'exported', version: 2, export_idempotency_key: headers['Idempotency-Key'], export_request_fingerprint: await sha256Hex(JSON.stringify(body)) } });
+    dbMocks.consumeStepUpGrant.mockResolvedValue(false);
+    expect((await request(path, { method: 'POST', body, headers })).status).toBe(200);
+    expect(dbMocks.consumeStepUpGrant).not.toHaveBeenCalled();
+  });
+  it('rejects a conflicting retry before consuming the grant', async () => {
+    dbMocks.getAffiliatePayoutBatchExport.mockResolvedValueOnce({ batch: { version: 2, state: 'exported', export_idempotency_key: 'other' }, lines: [] });
+    expect((await request(path, { method: 'POST', body, headers })).status).toBe(409);
+    expect(dbMocks.consumeStepUpGrant).not.toHaveBeenCalled();
+  });
+});

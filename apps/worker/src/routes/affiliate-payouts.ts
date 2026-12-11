@@ -72,7 +72,9 @@ function randomToken(bytes = 32): string {
 }
 
 function csvCell(value: string | number): string {
-  const text = String(value);
+  // Spreadsheet applications interpret these prefixes even in quoted CSV cells.
+  const raw = String(value);
+  const text = /^[=+@\-\t\r\n]/.test(raw) ? "'" + raw : raw;
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
@@ -226,14 +228,6 @@ affiliatePayouts.post(
     if (!batchId || !await accountVisible(c, lineAccountId)) {
       return c.json({ success: false, error: '支払バッチが見つかりません' }, 404);
     }
-    const stepUpToken = c.req.header('X-Step-Up-Token')?.trim();
-    if (!stepUpToken || !await consumeStepUpGrant(c.env.DB, {
-      tokenHash: await sha256Hex(stepUpToken), staffId: c.get('staff')!.id,
-      purpose: 'affiliate.payout.export',
-      sessionTokenHash: await adminSessionTokenHashFromRequest(c),
-    })) {
-      return c.json({ success: false, error: 'CSV出力には二段階認証による再認証が必要です', code: 'STEP_UP_REQUIRED' }, 428);
-    }
     try {
       const exportData = await getAffiliatePayoutBatchExport(c.env.DB, {
         tenantId: tenantId(c), lineAccountId, batchId,
@@ -245,6 +239,16 @@ affiliatePayouts.post(
         && exportData.batch.export_request_fingerprint === requestFingerprint;
       if (!replay && (Number(exportData.batch.version) !== version || exportData.batch.state !== 'created')) {
         return c.json({ success: false, error: '支払バッチが更新されています', code: 'VERSION_CONFLICT' }, 409);
+      }
+      if (!replay) {
+        const stepUpToken = c.req.header('X-Step-Up-Token')?.trim();
+        if (!stepUpToken || !await consumeStepUpGrant(c.env.DB, {
+          tokenHash: await sha256Hex(stepUpToken), staffId: c.get('staff')!.id,
+          purpose: 'affiliate.payout.export',
+          sessionTokenHash: await adminSessionTokenHashFromRequest(c),
+        })) {
+          return c.json({ success: false, error: 'CSV出力には二段階認証による再認証が必要です', code: 'STEP_UP_REQUIRED' }, 428);
+        }
       }
       const decrypted = await Promise.all(exportData.lines.map(async (line) => ({
         ...line,
