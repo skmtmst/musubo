@@ -6,7 +6,7 @@ import { focusFieldById } from '@/lib/use-form-errors'
 const projectNameRequirement = requiredText('プロジェクト名を入力してください')
 
 import { Archive, Plus, Upload } from 'lucide-react'
-import { useContext, useEffect, useId, useLayoutEffect, useState } from 'react'
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import Button from '@/components/shared/button'
 import MediaSlot from '@/components/shared/media-slot'
 import Notice from '@/components/shared/notice'
@@ -55,6 +55,7 @@ export function CreateProjectDialogV8({ open, project = null, busy, error, onSub
   onRequestClose?: () => void
 }) {
   const uid = useId()
+  const submitButtonRef = useRef<HTMLButtonElement>(null)
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [localError, setLocalError] = useState('')
@@ -80,13 +81,23 @@ export function CreateProjectDialogV8({ open, project = null, busy, error, onSub
    * 押せる保存：プロジェクト名が空でも［作って開く］［変更を保存］を押せ、
    * 押すと作らずに名前の欄を赤くして移り、「保存できません。プロジェクト名を入れてください。」を出す。
    */
-  const nameMissingInput = { reason: busy ? null : missingInputsReason([{ label: 'プロジェクト名', value: name }]), onPress: () => { setNameMissingShown(true); focusFieldById(`${uid}-name`) } }
+  const nameMissingInput = {
+    reason: busy ? null : missingInputsReason([{ label: 'プロジェクト名', value: name }]),
+    onPress: () => {
+      setLocalError('')
+      setNameMissingShown(true)
+      focusFieldById(`${uid}-name`)
+    },
+  }
   const submit = () => {
     const trimmed = name.trim()
-    if (projectNameRequirement.check(name)) return setLocalError(projectNameRequirement.check(name)!)
+    if (projectNameRequirement.check(name)) return
     if (trimmed.length > 100) return setLocalError('プロジェクト名は100文字以内で入力してください')
     setLocalError('')
     onSubmit({ name: trimmed, description: description.trim() })
+  }
+  const triggerPrimaryAction = () => {
+    submitButtonRef.current?.click()
   }
 
   return (<>
@@ -103,13 +114,24 @@ export function CreateProjectDialogV8({ open, project = null, busy, error, onSub
           <>
             <Button onClick={close} disabled={busy}>キャンセル</Button>
             {/* W7Z57: 名前が空のまま作らせない。 */}
-            <Button widthReserve="idle" variant="primary" onClick={submit} disabled={busy} missingInput={nameMissingInput} busy={busy} busyLabel="保存しています…">
+            <Button ref={submitButtonRef} widthReserve="idle" variant="primary" onClick={submit} disabled={busy} missingInput={nameMissingInput} busy={busy} busyLabel="保存しています…">
               {project ? '変更を保存' : <><Plus aria-hidden="true" className={styles.icon} />作って開く</>}
             </Button>
         </>
       )}
     >
-        <form className={styles.form} onSubmit={(event) => { event.preventDefault(); submit() }}>
+        <form
+          className={styles.form}
+          onSubmit={(event) => {
+            event.preventDefault()
+            triggerPrimaryAction()
+          }}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.keyCode === 229 || !(event.target instanceof HTMLInputElement)) return
+            event.preventDefault()
+            triggerPrimaryAction()
+          }}
+        >
           <div className={styles.field}><Field label="プロジェクト名" htmlFor={`${uid}-name`} requirement={projectNameRequirement} error={localError || (nameMissingShown ? projectNameRequirement.check(name) : null) || undefined}><SaveErrorField names={["name"]}><TextField
               id={`${uid}-name`}
               value={name}
@@ -117,7 +139,7 @@ export function CreateProjectDialogV8({ open, project = null, busy, error, onSub
               autoFocus
               disabled={busy}
               placeholder="例：春の感謝祭 2周年"
-              onChange={(event) => setName(event.target.value)}
+              onChange={(event) => { setName(event.target.value); if (localError) setLocalError('') }}
               className={styles.full}
             /></SaveErrorField></Field></div>
           <div className={styles.field}>

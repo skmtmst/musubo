@@ -645,4 +645,56 @@ describe('飲食店の共通「予約を入れる」ダイアログ', () => {
     expect(footer.textContent).not.toContain('この時間に別の予約があります')
     expect(within(dialog).getAllByText(/この時間に別の予約があります/)).toHaveLength(1)
   })
+
+  it('人数が空なら押せる入力不足として扱い、0や999など範囲・形式外の値は未入力扱いせず形式エラーで押せなくする', async () => {
+    render(
+      <ReservationCreateDialog
+        open
+        accountId="account-1"
+        storeId="store-1"
+        staffRole="owner"
+        tables={tables}
+        preset={{ date: '2026-10-10', time: '18:00' }}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />,
+    )
+
+    const dialog = await screen.findByRole('dialog', { name: '予約を入れる' })
+    await waitFor(() => expect(fixture.reservationsDay).toHaveBeenCalled())
+    const guestsInput = within(dialog).getByLabelText('人数') as HTMLInputElement
+    const nameInput = within(dialog).getByLabelText('お名前') as HTMLInputElement
+    const submit = within(dialog).getByRole('button', { name: '予約を入れる' }) as HTMLButtonElement
+    fireEvent.change(nameInput, { target: { value: '山田 太郎' } })
+    await waitFor(() => expect(submit.disabled).toBe(false))
+
+    /* 0 や 999 は未入力（「人数を入れてください。」）にせず、形式・範囲の理由で押せない状態を保つ。 */
+    for (const invalidValue of ['0', '999']) {
+      fireEvent.change(guestsInput, { target: { value: invalidValue } })
+      expect(submit.disabled).toBe(true)
+      expect(dialog.textContent).toContain('1〜100名の整数で入れてください。')
+      expect(dialog.textContent).not.toContain('人数を入れてください。')
+      expect(dialog.textContent).not.toContain('この時間に人数が入る空いた卓がありません。')
+      fireEvent.click(submit)
+      expect(dialog.querySelector('[role="alert"][data-missing-input]')).toBeNull()
+      expect(fixture.createReservation).not.toHaveBeenCalled()
+    }
+
+    /* 欄から離れた後は欄の下に形式エラーが出て、フッターに同じ文や空き卓なしを重ねない。 */
+    fireEvent.blur(guestsInput)
+    expect(document.getElementById('rc-guests-error')?.textContent).toBe('1〜100名の整数で入れてください。')
+    expect(submit.disabled).toBe(true)
+    expect(dialog.querySelector('[data-dialog-actions] [role="status"]')).toBeNull()
+
+    /* 人数を空にした時は押せる不足になり、押すと「保存できません。人数を入れてください。」と赤枠・焦点が出る。 */
+    fireEvent.change(guestsInput, { target: { value: '' } })
+    expect(submit.disabled).toBe(false)
+    nameInput.focus()
+    fireEvent.click(submit)
+    expect(fixture.createReservation).not.toHaveBeenCalled()
+    expect(dialog.querySelector('[role="alert"][data-missing-input]')?.textContent).toBe('保存できません。人数を入れてください。')
+    expect(document.getElementById('rc-guests-error')?.textContent).toBe('人数を入れてください。')
+    await waitFor(() => expect(guestsInput.getAttribute('aria-invalid')).toBe('true'))
+    await waitFor(() => expect(document.activeElement).toBe(guestsInput))
+  })
 })
