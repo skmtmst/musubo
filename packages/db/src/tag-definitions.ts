@@ -477,6 +477,9 @@ export async function updateTagDefinition(
      WHERE id = ? AND line_account_id = ? AND version = ?${actionGuard}`,
   ).bind(...updateBinds));
 
+  // Abort the atomic batch before any related write when this writer lost the CAS.
+  statements.push(db.prepare("SELECT json(CASE WHEN changes()=1 THEN '{}' ELSE 'TAG_UPDATE_CONFLICT' END)"));
+
   if (input.actions !== undefined && current.automation?.draftVersion) {
     statements.push(db.prepare(
       `UPDATE common_action_versions SET action_config = ?
@@ -615,6 +618,9 @@ export async function updateTagDefinition(
         ).catch(() => null);
         if (replayed) return { detail: replayed, queued: 0, replayed: true };
       }
+    }
+    if (String(err).includes('malformed JSON')) {
+      throw new TagDefinitionError('version_conflict', '別の人が先にタグを更新しました');
     }
     throw err;
   }
