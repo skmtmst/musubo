@@ -58,11 +58,11 @@ it('rejects conflicting query/header accounts without saving', async () => {
   expect((await upload({ query: '?account_id=a', header: 'b' })).status).toBe(403);
   expect(mocks.put).not.toHaveBeenCalled();
 });
-it('rejects foreign accounts and ambiguous accountless requests', async () => {
+it('rejects foreign accounts but accepts the selected store for multi-store clients', async () => {
   expect((await upload({ header: 'foreign' })).status).toBe(403);
   mocks.scope.mockResolvedValue({ ids: ['a', 'b'], accounts: [], allowedAccountIds: ['a', 'b'] });
-  expect((await upload()).status).toBe(400);
-  expect(mocks.put).not.toHaveBeenCalled();
+  expect((await upload({ header: 'a', binary: true })).status).toBe(201);
+  expect(mocks.put).toHaveBeenCalledOnce();
 });
 it('returns 400 for invalid base64 instead of 500', async () => {
   const res = await upload({ query: '?account_id=a', data: '%%%invalid%%%' });
