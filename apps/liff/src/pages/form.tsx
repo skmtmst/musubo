@@ -1179,10 +1179,10 @@ function BlockView({
                 </option>
               ))}
             </FormSelectControl>
-            {isOtherFreeText(block, text) && (
+            {(isOtherFreeText(block, text) || Boolean(otherLabel(block) && text === otherLabel(block))) && (
               <OtherTextInput
-                value={text}
-                onChange={(next) => onChange(block.name, next)}
+                value={text === otherLabel(block) ? '' : text}
+                onChange={(next) => onChange(block.name, next || otherLabel(block))}
               />
             )}
           </div>
