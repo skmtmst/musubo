@@ -392,16 +392,15 @@ export default function ApprovalsTab() {
     </KpiBand>
   )
 
-  const chips = (
+  const chips = affiliateFilter ? (
     <div className={styles.chipGroup}>
       {affiliateFilter ? (
         <FilterChip selected onChange={() => resetPage(() => setAffiliateFilter(null))} title="紹介者の絞りを外して、すべての成果に戻ります">
           {`紹介者：${affiliateFilterName ?? '名前を確認できません'}`}
         </FilterChip>
       ) : null}
-
     </div>
-  )
+  ) : null
 
   const trailing = (
     <>
@@ -546,7 +545,6 @@ export default function ApprovalsTab() {
     setFlaggedOnly(false)
     setStatus('pending')
     setAffiliateFilter(null)
-    setSaved('')
     setPage(1)
     clearSelections()
   }
