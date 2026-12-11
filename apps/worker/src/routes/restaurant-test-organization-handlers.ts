@@ -54,7 +54,7 @@ export const use__api_restaurant_test__4 = async (c: Context<Env, "/api/restaura
   const selectedAccount = accountId(c);
   const mode = await restaurantAccessMode(c, selectedAccount);
   const past = !mode && selectedAccount ? await hasPastRestaurantAccess(c, selectedAccount) : false;
-  if ((!mode && !past) || (past && !isPastRestaurantReservationRoute(c.req.path, c.req.method))) {
+  if ((!mode && !past) || (past && !isPastRestaurantReservationRoute(c.req.path, c.req.method, c.req.query('excludeReservationId')))) {
     return c.json({ success: false, error: 'Not found' }, 404);
   }
 

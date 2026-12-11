@@ -7,11 +7,11 @@ import WalkInDialog from '../front-desk/walk-in-dialog'
 import PhoneReservation from './phone'
 import { EditReservationDialog } from './dialogs'
 import { reservation, tables } from '../booking-kit/test-data'
-const mocks = vi.hoisted(() => ({ create: vi.fn(), read: vi.fn(), options: vi.fn() }))
+const mocks = vi.hoisted(() => ({ create: vi.fn(), read: vi.fn(), options: vi.fn(), availability: vi.fn() }))
 vi.mock('@/lib/restaurant-test-api', () => ({ restaurantTestApi: {
   openingHours: async () => ({ data: { hours: Array.from({length:7}, (_,weekday) => ({weekday,periods:[{opensAt:'00:00',closesAt:'23:59'}]})) } }),
   reservationsDay: async () => ({ data: { reservations: [] } }), customerSearch: async () => ({ data: [] }),
-  createReservation: mocks.create, postSeatVisitMark: async()=>({success:true}),
+  createReservation: mocks.create, seatAvailability: mocks.availability, postSeatVisitMark: async()=>({success:true}),
 } }))
 vi.mock('@/lib/api/helpers/reservation-board',()=>({reservationBoardApi:{floors:async()=>({data:[]})}}))
 vi.mock('@/contexts/account-context',()=>({useAccount:()=>({selectedAccountId:'account-1',accounts:[]})}))
@@ -43,16 +43,16 @@ it('編集で保存した選択を読み直しても保ち、旧自由記入も�
   const initial=reservation('r1',{allergy_note:'調味料',allergies:null})
   const save=vi.fn()
   const props={tables,courses:[],busy:false,canWrite:true,allergyAccountId:'store-account',staffRole:'owner',onClose:()=>{},onSave:save,onCancelReservation:()=>{},onRestore:()=>{}}
-  const view=render(<EditReservationDialog {...props} reservation={initial} />)
+  const view=render(<EditReservationDialog accountId="account-1" {...props} reservation={initial} />)
   await selectEgg(); fireEvent.click(screen.getByRole('button',{name:'保存する'}))
   await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({allergies:[{kind:'other',value:'調味料'},{kind:'option',value:'卵'}]})))
   expect(save.mock.calls[0][0]).not.toHaveProperty('allergyNote')
   view.unmount()
-  render(<EditReservationDialog {...props} reservation={{...initial,allergies:save.mock.calls[0][0].allergies}} />)
+  render(<EditReservationDialog accountId="account-1" {...props} reservation={{...initial,allergies:save.mock.calls[0][0].allergies}} />)
   expect(screen.getByText('卵')).toBeTruthy(); expect(screen.getByText('その他：調味料')).toBeTruthy()
 })
 it('閲覧のみの編集では候補を選べず保存操作もない', () => {
-  render(<EditReservationDialog reservation={reservation('r1',{allergies:[{kind:'option',value:'卵'}]})} tables={tables} courses={[]} busy={false} canWrite={false} onClose={()=>{}} onSave={vi.fn()} onCancelReservation={()=>{}} onRestore={()=>{}} />)
+  render(<EditReservationDialog accountId="account-1" reservation={reservation('r1',{allergies:[{kind:'option',value:'卵'}]})} tables={tables} courses={[]} busy={false} canWrite={false} onClose={()=>{}} onSave={vi.fn()} onCancelReservation={()=>{}} onRestore={()=>{}} />)
   expect(screen.getByDisplayValue('卵')).toBeTruthy()
   expect(screen.queryByRole('combobox',{name:'アレルギー'})).toBeNull()
   expect(screen.queryByRole('button',{name:'保存する'})).toBeNull()
@@ -86,7 +86,7 @@ it.each(['phone','walk_in'] as const)('閲覧のみは%sでも候補も保存も
 
 it('編集でアレルギーを変更しなければ旧メモを書き直さない',async()=>{
   const save=vi.fn()
-  render(<EditReservationDialog allergyAccountId="store-account" staffRole="owner" reservation={reservation('r1',{allergy_note:'旧記入',allergies:null})} tables={tables} courses={[]} busy={false} canWrite onClose={()=>{}} onSave={save} onCancelReservation={()=>{}} onRestore={()=>{}} />)
+  render(<EditReservationDialog accountId="account-1" allergyAccountId="store-account" staffRole="owner" reservation={reservation('r1',{allergy_note:'旧記入',allergies:null})} tables={tables} courses={[]} busy={false} canWrite onClose={()=>{}} onSave={save} onCancelReservation={()=>{}} onRestore={()=>{}} />)
   fireEvent.click(screen.getByRole('button',{name:'保存する'}))
   await waitFor(()=>expect(save).toHaveBeenCalled())
   expect(save.mock.calls[0][0]).not.toHaveProperty('allergies')
@@ -121,7 +121,7 @@ it.each(['create','edit','walk_in'] as const)('%sで選んで閉じると破棄�
   const close=vi.fn()
   if(entry==='create')render(<ReservationCreateDialog open accountId="account-1" allergyAccountId="store-account" storeId="store-1" staffRole="owner" tables={tables} onClose={close} />)
   else if(entry==='walk_in')render(<WalkInDialog open accountId="account-1" allergyAccountId="store-account" storeId="store-1" staffRole="owner" tables={tables} onClose={close} onSaved={()=>{}} />)
-  else render(<EditReservationDialog allergyAccountId="store-account" staffRole="owner" reservation={reservation('r1')} tables={tables} courses={[]} busy={false} canWrite onClose={close} onSave={vi.fn()} onCancelReservation={()=>{}} onRestore={()=>{}} />)
+  else render(<EditReservationDialog accountId="account-1" allergyAccountId="store-account" staffRole="owner" reservation={reservation('r1')} tables={tables} courses={[]} busy={false} canWrite onClose={close} onSave={vi.fn()} onCancelReservation={()=>{}} onRestore={()=>{}} />)
   await selectEgg();fireEvent.click(screen.getByRole('button',{name:'キャンセル',exact:true}))
   await screen.findByRole('dialog',{name:'入力を破棄しますか？'})
   expect(close).not.toHaveBeenCalled();fireEvent.click(screen.getByRole('button',{name:'編集を続ける'}))
@@ -158,4 +158,36 @@ it('閲覧のみのウォークインでは権限の理由を表示し候補を�
   fireEvent.focus(button)
   expect(await screen.findByRole('tooltip')).toBeTruthy()
   expect(screen.getByRole('tooltip').textContent).toContain(PERMISSION_LOCK_REASON.viewer)
+})
+
+it.each(['throw', 'result'] as const)('卓の重なりを直しても選んだアレルギーと旧記入を保存する（%s）', async route => {
+  const { ApiError } = await import('@/lib/api')
+  const initial = reservation('r1', { allergy_note: '調味料', allergies: null })
+  const error = new ApiError(409, '卓が重なっています', 'table_conflict')
+  const save = vi.fn().mockImplementationOnce(() => route === 'throw'
+    ? Promise.reject(error) : Promise.resolve({ saved: false, inputError: error }))
+    .mockResolvedValue({ saved: true })
+  mocks.availability.mockResolvedValue({ success: true, data: {
+    storeId: initial.store_id, startsAt: initial.starts_at, endsAt: initial.ends_at,
+    guestCount: initial.guest_count,
+    tables: [{ id: tables[1].id, label: tables[1].label, minCapacity: 1, maxCapacity: 2 }],
+  } })
+  render(<EditReservationDialog accountId="request-account" allergyAccountId="store-account" staffRole="owner"
+    reservation={initial} tables={tables} courses={[]} busy={false} canWrite
+    onClose={() => {}} onSave={save} onCancelReservation={() => {}} onRestore={() => {}} />)
+  await selectEgg()
+  fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+  await screen.findByRole('button', { name: 'T2・2人卓' })
+  expect(screen.getByLabelText('卓').getAttribute('aria-invalid')).toBe('true')
+  expect(screen.getByRole('button', { name: '「卵」を外す' })).toBeTruthy()
+  expect(mocks.options).toHaveBeenCalledWith('store-account')
+  expect(mocks.availability).toHaveBeenCalledWith('request-account', expect.objectContaining({ excludeReservationId: initial.id }))
+  fireEvent.click(screen.getByRole('button', { name: 'T2・2人卓' }))
+  fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(2))
+  expect(save).toHaveBeenLastCalledWith(expect.objectContaining({
+    tableId: tables[1].id,
+    allergies: [{ kind: 'other', value: '調味料' }, { kind: 'option', value: '卵' }],
+  }))
+  expect(save.mock.calls[1][0]).not.toHaveProperty('allergyNote')
 })

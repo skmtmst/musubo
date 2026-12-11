@@ -512,6 +512,7 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
         onEdit={(id) => { setDetailId(''); setOpenId(id) }}
       />
       <EditReservationDialog
+        accountId={accountId}
         allergyAccountId={store?.line_account_id ?? null}
         staffRole={role}
         key={editTarget?.sequence ?? 0}
