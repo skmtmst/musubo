@@ -307,7 +307,7 @@ function scheduleFor(style, query) {
 }
 
 const METRICS = {
-  restaurant: { now: { bookings: metric(7, '組'), guests: metric(23, '人'), firstTime: metric(2), regular: metric(3), attention: metric(3), unseated: metric(1), mediaCloseTasks: metric(2), freeTables: metric(5, '卓'), noShowRate: rate(0.012, 3, 246), visits: metric(18, '人'), nextBookingRate: rate(0.31, 40, 129), returnRate: rate(0.44, 57, 129) }, prev: { bookings: metric(5, '組'), noShowRate: rate(0.018, 4, 222), nextBookingRate: rate(0.28, 35, 125), returnRate: rate(0.41, 50, 122), visits: metric(15, '人') } },
+  restaurant: { now: { bookings: metric(7, '組'), newBookings: metric(3), guests: metric(23, '人'), firstTime: metric(2), regular: metric(3), attention: metric(3), unseated: metric(1), mediaCloseTasks: metric(2), freeTables: metric(5, '卓'), noShowRate: rate(0.012, 3, 246), visits: metric(18, '人'), nextBookingRate: rate(0.31, 40, 129), returnRate: rate(0.44, 57, 129) }, prev: { bookings: metric(5, '組'), noShowRate: rate(0.018, 4, 222), nextBookingRate: rate(0.28, 35, 125), returnRate: rate(0.41, 50, 122), visits: metric(15, '人') } },
   salon: { now: { recall: metric(8, '人'), bookings: metric(12), estimatedRevenue: metric(96800, '円'), attention: metric(2), nextBookingRate: rate(0.38, 46, 121), visits: metric(284, '人'), returnRate: rate(0.66, 80, 121), noShowRate: rate(0.019, 6, 312), guests: metric(12, '人') }, prev: { bookings: metric(9), nextBookingRate: rate(0.33, 40, 121), estimatedRevenue: metric(2314000, '円'), visits: metric(271, '人'), noShowRate: rate(0.016, 5, 300), returnRate: rate(0.62, 75, 121) } },
   consult: { now: { bookings: metric(6), visits: metric(2, '人'), resultPending: metric(3), weekBookings: metric(18), noShowRate: rate(0.042, 4, 96), conversionRate: rate(0.18, 15, 81), cancelRate: rate(0.06, 6, 100), returnRate: rate(0.21, 17, 81) }, prev: { bookings: metric(5), weekBookings: metric(14), noShowRate: rate(0.053, 5, 94), conversionRate: rate(0.16, 12, 75), visits: metric(1, '人') } },
   lesson: { now: { classes: metric(6, '回'), capacity: metric(64, '人'), unlimitedClasses: metric(0, '回'), attendancePending: metric(2, '回'), classroomOccupancy: rate(0.72, 48, 66), onlineOccupancy: rate(0.61, 22, 36), trialConversion: rate(0.37, 7, 19), visits: metric(42, '人'), noShowRate: rate(0.03, 2, 66) }, prev: { classes: metric(5, '回'), classroomOccupancy: rate(0.66, 44, 66), visits: metric(38, '人'), trialConversion: rate(0.3, 6, 20) } },
@@ -376,7 +376,7 @@ export function styleDashboardMock(method, pathname, query, body) {
     return { success: true, data: { cards, version: styleVersion } }
   }
   if (method === 'POST' && pathname === root + '/closures') return { success: true, data: { id: 'closure-qa', existingReservationsCancelled: false } }
-  // 飲食の新着予約の確認済み・未確認に戻す。固定の結果を返すだけで、一覧の中身は変えない（画面が押した行を外して描く）。
+  // 飲食の新着予約の確認済み・未確認に戻す。固定の結果を返すだけで、一覧の中身は変えない（見本は状態を持たない）。
   if (method === 'POST' && pathname === root + '/new-bookings/acknowledgements') return { success: true, data: { operationId: String(body?.operationId ?? 'qa-ack'), acknowledgedCount: 1, state: 'active', replayed: false } }
   const undo = method === 'POST' && /^\/api\/dashboard\/style\/new-bookings\/acknowledgements\/([^/]+)\/undo$/.exec(pathname)
   if (undo) return { success: true, data: { operationId: decodeURIComponent(undo[1]), undoneCount: 1, state: 'undone', replayed: false } }
