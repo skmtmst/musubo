@@ -24,7 +24,9 @@ vi.mock('@/lib/api', async () => ({
   ApiError: (await import('@/lib/api/transport/errors')).ApiError,
   api: { individualQuotes: { customer: calls.quote }, hqSupport: { create: vi.fn() } },
 }))
-vi.mock('@/v8/onboarding/individual-quote-review', () => ({ default: () => <p>お見積もり（試験の印）</p> }))
+vi.mock('@/v8/onboarding/individual-quote-review', () => ({
+  default: ({ quote }: { quote: { id: string } }) => <p>お見積もり（試験の印）{quote.id}</p>,
+}))
 
 let host: HTMLDivElement
 let root: Root
@@ -97,5 +99,41 @@ describe('お見積もりを直接開いたとき', () => {
     await act(async () => { button('もう一度読み込む')!.click() })
     expect(calls.quote.get).toHaveBeenCalledTimes(2)
     expect(host.textContent).toContain('お見積もり（試験の印）')
+  })
+  it('同じ画面のままお見積もりを替えたら、前のお見積もりの操作を残さず読み込み中に戻す', async () => {
+    nav.query = '?id=quote-one'
+    calls.quote.get.mockResolvedValueOnce({ success: true, data: { quote: { id: 'quote-one' } } })
+      .mockReturnValueOnce(new Promise(() => {}))
+    await render(<IndividualQuoteReviewPage />)
+    expect(host.textContent).toContain('お見積もり（試験の印）quote-one')
+    nav.query = '?id=quote-two'
+    await render(<IndividualQuoteReviewPage />)
+    expect(calls.quote.get).toHaveBeenLastCalledWith('quote-two')
+    expect(host.textContent).not.toContain('お見積もり（試験の印）')
+    expect(host.querySelector('[data-list-state="loading"]')).not.toBeNull()
+  })
+
+  it('同じ画面のままお見積もりを替えたら、前のお見積もりの失敗を残さない', async () => {
+    nav.query = '?id=quote-one'
+    calls.quote.get.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockReturnValueOnce(new Promise(() => {}))
+    await render(<IndividualQuoteReviewPage />)
+    expect(host.textContent).toContain('お見積もりを読み込めませんでした')
+    nav.query = '?id=quote-two'
+    await render(<IndividualQuoteReviewPage />)
+    expect(host.textContent).not.toContain('読み込めませんでした')
+    expect(host.querySelector('[data-list-state="loading"]')).not.toBeNull()
+  })
+
+  it('前のお見積もりの応答が後から届いても、今のお見積もりを上書きしない', async () => {
+    let resolveOld: (value: unknown) => void = () => {}
+    nav.query = '?id=quote-one'
+    calls.quote.get.mockReturnValueOnce(new Promise((resolve) => { resolveOld = resolve }))
+      .mockResolvedValueOnce({ success: true, data: { quote: { id: 'quote-two' } } })
+    await render(<IndividualQuoteReviewPage />)
+    nav.query = '?id=quote-two'
+    await render(<IndividualQuoteReviewPage />)
+    await act(async () => { resolveOld({ success: true, data: { quote: { id: 'quote-one' } } }) })
+    expect(host.textContent).toContain('お見積もり（試験の印）quote-two')
+    expect(host.textContent).not.toContain('quote-one')
   })
 })

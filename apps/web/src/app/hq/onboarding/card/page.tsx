@@ -8,6 +8,15 @@ import CardRegistration from '@/v8/onboarding/card-registration'
 import PricingLoadFailure from '@/v8/onboarding/pricing-load-failure'
 import QuoteLoadFailure from '@/v8/onboarding/quote-load-failure'
 
+/**
+ * 同じ画面のまま見積もり（quote）が替わったら作り直し、前の見積もりのカード登録・失敗を残さない。
+ * setup・session_id はカード登録の戻りの合図で、今までどおり中で読む（作り直しの鍵にしない）。
+ */
+function CardRegistrationEntry() {
+  const quoteId = useSearchParams().get('quote')
+  return <CardRegistrationReturn key={quoteId ?? ''} />
+}
+
 function CardRegistrationReturn() {
   const router = useRouter()
   const setup = useSearchParams().get('setup')
@@ -61,6 +70,6 @@ function CardRegistrationReturn() {
 /** Hosted card setup returns here; a verified completion immediately opens LINE connection. */
 export default function CardRegistrationPage() {
   return <Suspense fallback={<ListState kind="loading" title="カード登録状況を確認しています" />}>
-    <CardRegistrationReturn />
+    <CardRegistrationEntry />
   </Suspense>
 }

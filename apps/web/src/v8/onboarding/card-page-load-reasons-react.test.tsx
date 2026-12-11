@@ -24,7 +24,9 @@ vi.mock('@/lib/api', async () => ({
   ApiError: (await import('@/lib/api/transport/errors')).ApiError,
   api: { musuboOnboardingPricing: calls.pricing, individualQuotes: { customer: calls.quote } },
 }))
-vi.mock('@/v8/onboarding/card-registration', () => ({ default: () => <p>カード登録（試験の印）</p> }))
+vi.mock('@/v8/onboarding/card-registration', () => ({
+  default: ({ quoteId }: { quoteId: string | null }) => <p>カード登録（試験の印）{quoteId}</p>,
+}))
 
 let host: HTMLDivElement
 let root: Root
@@ -98,5 +100,28 @@ describe('カード登録を直接開いたとき', () => {
     await act(async () => { button('もう一度読み込む')!.click() })
     expect(calls.pricing.get).toHaveBeenCalledTimes(2)
     expect(host.textContent).toContain('カード登録（試験の印）')
+  })
+  it('同じ画面のまま見積もりを替えたら、前の見積もりのカード登録を残さず読み込み中に戻す', async () => {
+    nav.query = '?quote=quote-one'
+    calls.quote.get.mockResolvedValueOnce({ success: true, data: { cardRegistrationAvailable: true } })
+      .mockReturnValueOnce(new Promise(() => {}))
+    await render(<CardRegistrationPage />)
+    expect(host.textContent).toContain('カード登録（試験の印）quote-one')
+    nav.query = '?quote=quote-two'
+    await render(<CardRegistrationPage />)
+    expect(calls.quote.get).toHaveBeenLastCalledWith('quote-two')
+    expect(host.textContent).not.toContain('カード登録（試験の印）')
+    expect(host.querySelector('[data-list-state="loading"]')).not.toBeNull()
+  })
+
+  it('同じ画面のまま見積もりを替えたら、前の見積もりの失敗を残さない', async () => {
+    nav.query = '?quote=quote-one'
+    calls.quote.get.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockReturnValueOnce(new Promise(() => {}))
+    await render(<CardRegistrationPage />)
+    expect(host.textContent).toContain('料金の確認状況を読み込めませんでした')
+    nav.query = '?quote=quote-two'
+    await render(<CardRegistrationPage />)
+    expect(host.textContent).not.toContain('読み込めませんでした')
+    expect(host.querySelector('[data-list-state="loading"]')).not.toBeNull()
   })
 })

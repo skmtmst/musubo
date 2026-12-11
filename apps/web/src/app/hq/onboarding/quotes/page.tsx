@@ -10,6 +10,12 @@ import QuoteLoadFailure, { QuoteLinkMissing } from '@/v8/onboarding/quote-load-f
 
 type View = { quote: MusuboIndividualQuote; now: string }
 
+/** 同じ画面のままお見積もりが替わったら作り直し、前のお見積もりの操作・失敗を残さない。 */
+function IndividualQuoteReviewEntry() {
+  const id = useSearchParams().get('id')
+  return <IndividualQuoteReviewContent key={id ?? ''} />
+}
+
 /** The mailed link opens the current server-backed quote, never embedded mail content. */
 function IndividualQuoteReviewContent() {
   const id = useSearchParams().get('id')
@@ -61,6 +67,6 @@ function IndividualQuoteReviewContent() {
 
 export default function IndividualQuoteReviewPage() {
   return <Suspense fallback={<ListState kind="loading" title="お見積もりを確認しています" />}>
-    <IndividualQuoteReviewContent />
+    <IndividualQuoteReviewEntry />
   </Suspense>
 }
