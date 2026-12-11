@@ -1732,6 +1732,8 @@
 - [一斉配信の削除表示の修正履歴](release-log/unreleased/428-kenta-broadcast-sent-delete.md) — 反映履歴、確認 2026-12-10。
 
 - [予約のアレルギー選択](release-log/unreleased/442-kenta-rt-allergy-select.md) — 反映履歴。
+- [イベントの日時を日本時間で出す直しの反映履歴](release-log/unreleased/444-kenta-event-store-timezone-1211.md) — 反映履歴、確認 2026-12-11。
+- [イベントの日時と時間帯の調査記録](qa/event-store-timezone-1211.md) — 調査記録・イベントの全対象と他の機能の同じ症状、確認 2026-12-11。
 - [はじめにやることの「予約の流れを試す」の反映履歴](release-log/unreleased/429-claude-guide-booking-trial.md) — 反映履歴、確認 2026-12-10。
 - [はじめにやることの「リッチメニューを公開まで行う」の反映履歴](release-log/unreleased/431-claude-guide-rich-menu-publish.md) — 反映履歴、確認 2026-12-10。
 - [Googleの審査の手順書の見直しの反映履歴](release-log/unreleased/432-claude-google-review-manual-fix.md) — 反映履歴、確認 2026-12-10。

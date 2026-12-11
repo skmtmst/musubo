@@ -9,6 +9,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import LoadErrorView from '../../../../liff/src/components/LoadErrorView.js';
 import '../../../../liff/src/embedded.css';
 import './styles.css';
+import { formatEventDate, formatEventDateTime, formatEventTime } from './event-datetime.js';
 import {
   bookingOutcome,
   doneScreenCopy,
@@ -103,23 +104,6 @@ async function apiPost<T>(
   });
   if (!res.ok) throw await responseLiffError(res);
   return res.json();
-}
-
-function formatJp(iso: string): string {
-  return new Date(iso).toLocaleString('ja-JP', {
-    year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', weekday: 'short',
-  });
-}
-
-function formatJpDateOnly(iso: string): string {
-  return new Date(iso).toLocaleString('ja-JP', {
-    year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'short',
-  });
-}
-
-function formatJpTimeOnly(iso: string): string {
-  return new Date(iso).toLocaleString('ja-JP', { hour: '2-digit', minute: '2-digit' });
 }
 
 function uid(): string {
@@ -223,7 +207,7 @@ function EventDetailScreen({
           <div className="eb-card eb-card-success">
             <div className="text-2xl mb-2">✅</div>
             <div className="text-base font-bold text-gray-900 mb-1">予約済みです</div>
-            <div className="text-sm text-gray-700">{formatJp(existingBooking.slot_starts_at)}</div>
+            <div className="text-sm text-gray-700">{formatEventDateTime(existingBooking.slot_starts_at)}</div>
             <button onClick={onGoHistory} className="eb-primary-btn mt-4">
               予約履歴を見る
             </button>
@@ -269,7 +253,7 @@ function EventDetailScreen({
           )}
           {existingBooking && (
             <div className="mt-3 text-xs eb-line-green-text">
-              ✓ {formatJp(existingBooking.slot_starts_at)} の予約済みです
+              ✓ {formatEventDateTime(existingBooking.slot_starts_at)} の予約済みです
             </div>
           )}
         </div>
@@ -307,8 +291,8 @@ function EventDetailScreen({
                       className="eb-slot-btn"
                     >
                       <span className="flex flex-col items-start">
-                        <span className="text-xs opacity-70">{formatJpDateOnly(s.starts_at)}</span>
-                        <span className="text-base">{formatJpTimeOnly(s.starts_at)} 〜 {formatJpTimeOnly(s.ends_at)}</span>
+                        <span className="text-xs opacity-70">{formatEventDate(s.starts_at)}</span>
+                        <span className="text-base">{formatEventTime(s.starts_at)} 〜 {formatEventTime(s.ends_at)}</span>
                       </span>
                       <span className="text-xs font-medium">
                         {slotSeatLabel({
@@ -408,7 +392,7 @@ export function ConfirmScreen({
           case 'idempotent_in_progress': return '前回のリクエストを処理中です。少しお待ちください。';
           case 'duplicate_friend_booking': {
             const existing = (e.body as { existing?: { slot_starts_at?: string } } | undefined)?.existing;
-            const when = existing?.slot_starts_at ? formatJp(existing.slot_starts_at) : '';
+            const when = formatEventDateTime(existing?.slot_starts_at, '');
             return `このイベントは既に予約済みです${when ? `（${when}）` : ''}。予約履歴から確認できます。`;
           }
           default: return err instanceof Error ? err.message : String(err);
@@ -437,7 +421,7 @@ export function ConfirmScreen({
       <div className="eb-card">
         <dl className="space-y-3 text-sm">
           <Row label="イベント" value={event.name} />
-          <Row label="日時" value={formatJp(slot.starts_at)} />
+          <Row label="日時" value={formatEventDateTime(slot.starts_at)} />
           {event.venue_name && <Row label="会場" value={event.venue_name} />}
         </dl>
       </div>
@@ -617,7 +601,7 @@ function HistoryScreen({
                       <div className="font-semibold text-sm line-clamp-2 text-gray-900">{b.event_name}</div>
                       <span className={`eb-badge ${s.cls} shrink-0`}>{s.text}</span>
                     </div>
-                    <div className="text-xs text-gray-600 mt-1.5">{formatJp(b.slot_starts_at)}</div>
+                    <div className="text-xs text-gray-600 mt-1.5">{formatEventDateTime(b.slot_starts_at)}</div>
                     {b.venue_name && <div className="text-xs text-gray-500 truncate mt-0.5">📍 {b.venue_name}</div>}
                   </div>
                   <div className="flex items-center pr-3 text-gray-400 shrink-0">›</div>
@@ -723,7 +707,7 @@ function BookingDetailScreen({
       <div className="px-4 mt-4 space-y-4">
         <div className="eb-card space-y-2">
           <h1 className="text-lg font-bold text-gray-900 leading-snug">{booking.event_name}</h1>
-          <div className="text-sm text-gray-700">📅 {formatJp(booking.slot_starts_at)}</div>
+          <div className="text-sm text-gray-700">📅 {formatEventDateTime(booking.slot_starts_at)}</div>
           {booking.venue_name && (
             <div className="text-sm text-gray-700">📍 {booking.venue_name}</div>
           )}
