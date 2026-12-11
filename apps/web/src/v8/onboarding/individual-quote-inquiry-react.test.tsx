@@ -57,7 +57,11 @@ describe('Penの個別見積もり問い合わせ', () => {
     await act(async () => { root.render(<IndividualQuoteInquiry selection={lineQuote} submit={submit} />) })
     await act(async () => { typeInto('#exact-line-count', '9') })
     const button = [...host.querySelectorAll('button')].find((item) => item.textContent?.includes('この内容で問い合わせる'))!
-    expect(button.hasAttribute('disabled')).toBe(true)
+    expect(button.hasAttribute('disabled')).toBe(false)
+    await act(async () => { button.click() })
+    expect(submit).not.toHaveBeenCalled()
+    expect(host.textContent).toContain('保存できません')
+    expect(host.querySelector('#exact-line-count')?.getAttribute('aria-invalid')).toBe('true')
     await act(async () => { root.render(<IndividualQuoteInquiry selection={{ ...lineQuote, lineCount: 1,
       googleBusinessCount: 11, instagramCount: 2, friendCountExcludingBlocked: null }} submit={submit} />) })
     expect(host.querySelector('#exact-line-count')).toBeNull()

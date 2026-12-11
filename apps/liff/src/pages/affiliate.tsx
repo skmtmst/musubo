@@ -655,6 +655,7 @@ export default function Affiliate() {
   if (state.phase === 'loading') {
     return (
       <div className="min-h-screen bg-ground">
+        <LiffHeader title="マイル・紹介" />
         <div className="mx-auto w-full max-w-md px-4 pt-4">
           <LoadingView />
         </div>
@@ -665,6 +666,7 @@ export default function Affiliate() {
   if (state.phase === 'error') {
     return (
       <div className="min-h-screen bg-ground">
+        <LiffHeader title="マイル・紹介" />
         <div className="mx-auto w-full max-w-md px-4 pt-4">
           <LoadErrorView message={state.message} onRetry={() => void loadMe()} />
         </div>

@@ -16,6 +16,7 @@ import StatusBadge, { type StatusBadgeTone } from '@/components/shared/status-ba
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import Dialog, { DialogActions } from '@/components/shared/dialog'
+import { DialogFormRow } from '@/components/shared/dialog-form-row'
 import { Tabs } from '@/components/shared/tabs'
 import { LogEntryCopy } from '@/components/shared/log-entry-details'
 import { LogRecordJson } from '@/v8/log-record'
@@ -574,9 +575,7 @@ function InteractionDialog({ item, techOpen, setTechOpen, canRetry, retrying, bu
       busy={busy}
       onCancel={onClose}
       footer={
-        <DialogActions leadingAction={<Button onClick={() => setTechOpen(!techOpen)}>
-            <FileCode size={16} aria-hidden="true" />{techOpen ? '技術的な記録を閉じる' : '技術的な記録を開く'}
-          </Button>}>
+        <DialogActions>
 
 
           <Button onClick={onClose} disabled={busy}>閉じる</Button>
@@ -610,6 +609,9 @@ function InteractionDialog({ item, techOpen, setTechOpen, canRetry, retrying, bu
             </dd>
           </div>
         </dl>
+        <DialogFormRow layout="actions"><Button onClick={() => setTechOpen(!techOpen)}>
+          <FileCode size={16} aria-hidden="true" />{techOpen ? '技術的な記録を閉じる' : '技術的な記録を開く'}
+        </Button></DialogFormRow>
         {techOpen ? <div className={styles.dialogJson}><LogRecordJson value={jsonRecord(item)} label="この記録" canCopy={canRetry} /></div> : null}
         <p className={styles.dialogNote}>接続先URL、秘密値、送受信の本文は、この記録には表示しません。</p>
       </div>

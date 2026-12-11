@@ -165,7 +165,7 @@ export default function OpsLoginV8() {
       <Card variant="form" className={styles.card} aria-labelledby="ops-login-title">
         <PageHeading inset="none" title="ログイン" titleId="ops-login-title" titleAs="h1" />
         <form onSubmit={(event) => void submit(event)} noValidate className={styles.form}>
-          {error ? <Notice tone="danger" message={error} /> : null}
+          {error ? <Notice tone="danger" appearance="embedded" message={error} /> : null}
           <div className={styles.field}><Field label="メールアドレス" htmlFor="ops-login-email" required><SaveErrorField names={["email"]}><TextField
               id="ops-login-email"
               type="email"

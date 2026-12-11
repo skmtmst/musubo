@@ -4,6 +4,9 @@ import { PageHeading } from '@/components/templates/page-frame'
 
 import { useEffect, useState } from 'react'
 import SegmentedControl from '@/components/shared/segmented'
+import KpiBand from '@/components/shared/kpi-band'
+import KpiCard from '@/components/shared/kpi-card'
+import ListState from '@/components/shared/list-state'
 import { useAccount } from '@/contexts/account-context'
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
 import {
@@ -174,28 +177,17 @@ export default function BookingSalesPage() {
         />
       </div>
 
-      <div className={styles.tiles}>
-        {tiles.map((tile) => (
-          <button
-            key={tile.key}
-            type="button"
-            className={styles.tile}
-            aria-expanded={openTile === tile.key}
-            onClick={() => setOpenTile((current) => (current === tile.key ? null : tile.key))}
-          >
-            <div className={styles.tileLabel}>{tile.label}</div>
-            <div className={styles.tileValue}>{tile.value}</div>
-            <div className={styles.tileSub}>{tile.sub}</div>
-          </button>
-        ))}
-      </div>
+      <KpiBand>
+        {tiles.map((tile) => <KpiCard key={tile.key} title={tile.label} value={null} valueText={tile.value} unit="" detail={tile.sub} presentation="band"
+          valueAction={{ label: `${tile.label}の明細を開く`, expanded: openTile === tile.key, onClick: () => setOpenTile((current) => current === tile.key ? null : tile.key) }} />)}
+      </KpiBand>
 
       <div className={`${styles.detail} ${openDetail ? styles.detailOpen : ''}`}>
         {openDetail ? (
           <div className={styles.detailCard}>
             <h2 className={styles.detailTitle}>{openDetail.detailTitle}</h2>
             {openDetail.detailRows.length === 0 ? (
-              <p className={styles.tileSub}>明細はありません。</p>
+              <ListState kind="empty" emptyPreset="readonly" title="明細はありません" description="期間を変えると、ほかの予約の内訳を確認できます。" />
             ) : (
               openDetail.detailRows.map((row) => (
                 <div key={row.name} className={styles.detailRow}>
@@ -212,7 +204,7 @@ export default function BookingSalesPage() {
         <section className={styles.panel} aria-label="メニュー別">
           <h2 className={styles.panelTitle}>メニュー別</h2>
           {menus.length === 0 ? (
-            <p className={styles.tileSub}>この期間の予約はありません。</p>
+            <ListState kind="empty" emptyPreset="readonly" title="この期間の予約はありません" description="期間を変えるか、予約が入ってから確認してください。" />
           ) : (
             menus.map((menu) => (
               <div key={menu.menu_id} className={styles.menuRow}>

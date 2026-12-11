@@ -11,6 +11,7 @@ import Link from '@/components/shared/list-navigation'
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ListPage } from '@/components/templates'
 import Button from '@/components/shared/button'
+import StickyBar from '@/components/shared/sticky-bar'
 import { describeApiFailure, japaneseDetailOf } from '@/components/shared/api-error-message'
 import Dialog from '@/components/shared/dialog'
 import Select from '@/components/shared/select'
@@ -166,7 +167,12 @@ export default function HqSupportV8() {
   const blocked = useMemo(() => validateSupportInput(input), [input])
 
   const send = async () => {
-    if (blocked || sending) return
+    if (sending) return
+    if (blocked) {
+      saveErrors.apply({ kind: !input.kind ? '種類を選んでください' : null, subject: !input.subject.trim() ? '件名を入力してください' : input.subject.trim().length > SUPPORT_SUBJECT_MAX ? `件名は${SUPPORT_SUBJECT_MAX}文字以内で入力してください` : null, body: !input.body.trim() ? '本文を入力してください' : input.body.trim().length > SUPPORT_BODY_MAX ? `本文は${SUPPORT_BODY_MAX}文字以内で入力してください` : null })
+      setError(`保存できません。${blocked}`)
+      return
+    }
     setSending(true)
     setError('')
     try {
@@ -345,14 +351,12 @@ export default function HqSupportV8() {
           </div>
 
           {error ? <Notice tone="danger" >{error}</Notice> : null}
-          {blocked && (input.subject || input.body || input.kind) ? <Notice tone="danger" className={styles.warnNoticePlacement} >{blocked}</Notice> : null}
 
-          <div className={styles.actions}>
-            <Button onClick={clear} disabled={sending}>内容をクリア</Button>
-            <Button variant="primary" title={sending ? '送信しています' : blocked || undefined} onClick={() => void send()} disabled={sending || Boolean(blocked)} busy={sending} busyLabel="送信中…">
+          <StickyBar leadAction={<Button onClick={clear} disabled={sending}>内容をクリア</Button>} actions={<>
+            <Button variant="primary" title={sending ? '送信しています' : blocked || undefined} onClick={() => void send()} disabled={sending} busy={sending} busyLabel="送信中…">
               <Plus aria-hidden="true" className={styles.buttonIcon} />送信する
             </Button>
-          </div>
+          </>} />
         </form>
         </div>
 

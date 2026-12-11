@@ -956,7 +956,7 @@ export default function MenuFormV8() {
 
   const previewContent = <PreviewFirst preview={<>
           <p className={shell.sideTitle}>お客さまの予約画面</p>
-          {hiddenMenuFields ? <Notice tone="warn">{`${hiddenMenuFields.name}さんには「${draftMenu.name}」は見えません（${hiddenMenuFields.reason}）`}</Notice> : null}
+          {hiddenMenuFields ? <Notice appearance="embedded" tone="warn">{`${hiddenMenuFields.name}さんには「${draftMenu.name}」は見えません（${hiddenMenuFields.reason}）`}</Notice> : null}
           <>
             <LiffPhoneMenuStep categoryTone="customer"
               menus={menus.filter((menu) => menu.id !== editTarget?.id)}
@@ -1073,7 +1073,7 @@ export default function MenuFormV8() {
               /></SaveErrorField></Field>
             <SettingsFormRow layout="columns" columns={3} keepColumns>
               <Field label="かかる時間" requirement={menuDurationRequirement}>
-                <SaveErrorField names={["durationMinutes","duration_minutes"]}><NumberInput unit="分"
+                <SaveErrorField names={["durationMinutes","duration_minutes"]}><NumberInput short unit="分"
                   type="number"
                   min={1}
                   value={durationMinutes}
@@ -1178,13 +1178,13 @@ export default function MenuFormV8() {
             {ownRules ? (
               <SettingsFormRow layout="columns" columns={3} keepColumns>
                 <Field label="先の予約が取れる範囲">
-                  <SaveErrorField names={["windowDays","window_days"]}><NumberInput unit="日先まで" type="number" min={1} value={windowDays} onChange={(e) => setWindowDays(e.target.value)} aria-label="先の予約が取れる範囲（日）" /></SaveErrorField>
+                  <SaveErrorField names={["windowDays","window_days"]}><NumberInput short unit="日先まで" type="number" min={1} value={windowDays} onChange={(e) => setWindowDays(e.target.value)} aria-label="先の予約が取れる範囲（日）" /></SaveErrorField>
                 </Field>
                 <Field label="受付の締め切り">
-                  <SaveErrorField names={["cutoffHours","cutoff_hours"]}><NumberInput unit="時間前" type="number" min={1} value={cutoffHours} onChange={(e) => setCutoffHours(e.target.value)} aria-label="受付の締め切り（時間前）" /></SaveErrorField>
+                  <SaveErrorField names={["cutoffHours","cutoff_hours"]}><NumberInput short unit="時間前" type="number" min={1} value={cutoffHours} onChange={(e) => setCutoffHours(e.target.value)} aria-label="受付の締め切り（時間前）" /></SaveErrorField>
                 </Field>
                 <Field label="キャンセルの期限">
-                  <SaveErrorField names={["cancelDeadlineHours","cancel_deadline_hours"]}><NumberInput unit="時間前" type="number" min={1} value={cancelDeadlineHours} onChange={(e) => setCancelDeadlineHours(e.target.value)} aria-label="キャンセルの期限（時間前）" /></SaveErrorField>
+                  <SaveErrorField names={["cancelDeadlineHours","cancel_deadline_hours"]}><NumberInput short unit="時間前" type="number" min={1} value={cancelDeadlineHours} onChange={(e) => setCancelDeadlineHours(e.target.value)} aria-label="キャンセルの期限（時間前）" /></SaveErrorField>
                 </Field>
               </SettingsFormRow>
             ) : (
@@ -1226,7 +1226,7 @@ export default function MenuFormV8() {
               <CardHeader size="stacked" headingLevel={3} title="受け方" />
               <div className={styles.fieldStack}>
                 <Field label="同時に受けられる件数">
-                    <SaveErrorField names={["concurrentCapacity","concurrent_capacity"]}><NumberInput unit="件"
+                    <SaveErrorField names={["concurrentCapacity","concurrent_capacity"]}><NumberInput short unit="件"
                       type="number"
                       min={1}
                       value={concurrentCapacity}
@@ -1234,7 +1234,7 @@ export default function MenuFormV8() {
                       aria-label="同時に受けられる件数"
                     /></SaveErrorField></Field>
                 <Field label="後の空き時間（片付け・移動）">
-                    <SaveErrorField names={["bufferAfterMinutes","buffer_after_minutes"]}><NumberInput unit="分"
+                    <SaveErrorField names={["bufferAfterMinutes","buffer_after_minutes"]}><NumberInput short unit="分"
                       type="number"
                       min={0}
                       value={bufferAfterMinutes}
@@ -1282,7 +1282,7 @@ export default function MenuFormV8() {
                   ]}
                 /></SaveErrorField>
               )}
-              {unavailableTag && <Notice tone="warn" role="alert">設定されていたタグは整理済みか、このアカウントのタグではありません。選び直すか「なし」にしてください。</Notice>}
+              {unavailableTag && <Notice appearance="embedded" tone="warn" role="alert">設定されていたタグは整理済みか、このアカウントのタグではありません。選び直すか「なし」にしてください。</Notice>}
               <div className={styles.toggleLineLead}>
                 <SaveErrorField names={["askQuestion","ask_question"]}><Toggle
                   label="予約するときに質問を出す"

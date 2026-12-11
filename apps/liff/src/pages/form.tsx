@@ -542,7 +542,7 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
   }
 
   if (error && !form) {
-    return <LoadErrorView message={error} onRetry={() => setReloadKey((k) => k + 1)} />;
+    return <div className="min-h-screen bg-canvas"><LiffHeader title="フォーム" /><LoadErrorView message={error} onRetry={() => setReloadKey((k) => k + 1)} /></div>;
   }
 
   if (!form || !layout) return null;

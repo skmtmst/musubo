@@ -1,5 +1,8 @@
 'use client'
 
+import DestinationFields from './destination-fields'
+import NumberField from '@/components/shared/number-field'
+
 import { useStaffRole, canManageRole, loadStaffIdentity } from '@/lib/staff-role'
 import { Suspense, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
@@ -248,25 +251,8 @@ function EditWebhookPageInner() {
         <>
           <p className="text-ink text-sm font-semibold">基本の設定</p>
 
-          <Field label="名前" htmlFor="wh-edit-name" required>
-            <SaveErrorField names={["name"]}><SharedTextField
-              id="wh-edit-name"
-              type="text"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              className={inputClass}
-            /></SaveErrorField>
-          </Field>
-
-          <Field label="送り先のURL" htmlFor="wh-edit-url" required note="https:// のみです。">
-            <SaveErrorField names={["url"]}><SharedTextField
-              id="wh-edit-url"
-              type="url"
-              value={url}
-              onChange={(event) => setUrl(event.target.value)}
-              className={inputClass}
-            /></SaveErrorField>
-          </Field>
+          <DestinationFields name={{ id: 'wh-edit-name', value: name, onChange: event => setName(event.target.value) }}
+            url={{ id: 'wh-edit-url', value: url, onChange: event => setUrl(event.target.value) }} />
 
           <Field label="送るイベント" htmlFor="wh-edit-events" note="カンマ区切り。* を入れると全部のイベントを送ります。">
             <SaveErrorField names={["eventTypes","event_types"]}><SharedTextField
@@ -283,18 +269,7 @@ function EditWebhookPageInner() {
             htmlFor="wh-edit-retries"
             note="相手が 5xx を返したときや、つながらなかったときに送り直します。1分・5分・30分…と間隔を空け、上限は7回です。相手が 4xx を返した場合は送り直しません。"
           >
-            <div className="flex items-center gap-1.5">
-              <SaveErrorField names={["maxRetries","max_retries"]}><SharedTextField
-                id="wh-edit-retries"
-                type="number"
-                min={0}
-                max={7}
-                value={maxRetries}
-                onChange={(event) => setMaxRetries(event.target.value)}
-                className={`${inputClass} w-24 tabular-nums`}
-              /></SaveErrorField>
-              <span className="text-ink-faint text-xs">回まで</span>
-            </div>
+            <SaveErrorField names={['maxRetries', 'max_retries']}><NumberField short id="wh-edit-retries" min={0} max={7} value={maxRetries} onChange={event => setMaxRetries(event.target.value)} unit="回まで" /></SaveErrorField>
           </Field>
         </>
       )}

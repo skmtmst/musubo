@@ -7,6 +7,7 @@ import { formatNumber } from '@/lib/format'
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select';
 import { PageHeading } from '@/components/templates/page-frame';
 import DateField from '@/components/shared/date-field';
+import { Field as SharedField } from '@/components/shared/form-controls'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAccount } from '@/contexts/account-context';
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome';
@@ -1183,7 +1184,7 @@ export default function NewProxyBookingPage() {
 }
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return <label className="text-ink-secondary block text-xs"><span className="mb-1.5 block font-medium">{label}</span>{children}</label>
+  return <SharedField label={label} required>{children}</SharedField>
 }
 
 function Summary({ label, value }: { label: string; value: string }) {

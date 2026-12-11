@@ -221,3 +221,14 @@ describe('Penの利用料金確認', () => {
     expect(host.textContent).toContain('3か月間は無料')
   })
 })
+
+it('人数不足でも進むを押せ、請求の手続きを開始せず欄へ理由を示す', async () => {
+  await act(async () => { root.render(<OnboardingPricing onContinue={continueFlow} onContact={contactFlow} />) })
+  const next = [...host.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent?.includes('カード登録へ進む'))!
+  expect(next.disabled).toBe(false)
+  await act(async () => { next.click() })
+  expect(continueFlow).not.toHaveBeenCalled()
+  expect(contactFlow).not.toHaveBeenCalled()
+  expect(host.textContent).toContain('保存できません。')
+  expect(host.querySelector('#friend-count')?.getAttribute('aria-invalid')).toBe('true')
+})

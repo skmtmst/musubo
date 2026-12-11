@@ -626,11 +626,11 @@ export default function AccountHandoverV8() {
 
       {executeError ? <Notice tone="danger" message={executeError} onClose={() => setExecuteError('')} /> : null}
 
-      <StickyBar presentation="account-handover" status={<p className={styles.bottomNote}>
+      <StickyBar presentation="account-handover" status={unresolved > 0 ? <p className={styles.bottomNote}>
           {unresolved > 0
             ? `未判断が ${unresolved} 人残っています${reviewTotal !== null && decided !== null ? `（要確認 ${formatNumber(reviewTotal)} 人のうち ${decided} 人を決めた）` : ''}。全員を決めると本実行できます`
             : ''}
-        </p>} actions={<>
+        </p> : undefined} actions={<>
         {/* 取り消しは進行中だけ。変更なので見るだけの人には出さない。 */}
         {canManage && handover.status !== 'completed' && handover.status !== 'failed' && handover.status !== 'cancelled' ? (
           <Button type="button" onClick={() => { setExecuteError(''); openConfirmation('cancel'); setCancelConfirmation({ id: handover.id, revision: handover.confirmationRevision }); setCancelOpen(true) }}>引き継ぎをやめる</Button>

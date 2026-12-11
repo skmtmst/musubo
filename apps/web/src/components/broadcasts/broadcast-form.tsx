@@ -811,7 +811,7 @@ export default function BroadcastForm({
   })
   /** 検査で落ちたとき。メッセージの段の不備は欄で知らせて移り、ほかの段は帯（［〇〇へ移動］つき）。 */
   const rejectValidation = (validationError: string) => {
-    if (validationStep() === 'message' && fields.submit().length > 0) { setError(''); return }
+    if (validationStep() === 'message' && fields.submit().length > 0) { setError('保存できません。赤い枠の欄を確認してください。'); return }
     if (validationError === validate()) setValidationError(validationError)
     else setError(validationError)
   }
@@ -1025,8 +1025,12 @@ export default function BroadcastForm({
    * 形になる。`validate` は保存のときと同じものを使う。
    */
   const openConfirm = () => {
-    const validationError = broadcastAbSendProblem(ab.enabled, audienceCount) || validate() || sendInputProblem.current
-    if (validationError) { rejectValidation(validationError); return }
+    const validationError = confirmBlockReason || broadcastAbSendProblem(ab.enabled, audienceCount) || validate() || sendInputProblem.current
+    if (validationError) {
+      if (validationError === validate()) rejectValidation(validationError)
+      else setError(`保存できません。${validationError}`)
+      return
+    }
     if (!selectedAccountId) return
     confirmationScope.current = { accountId: selectedAccountId, generation: accountGenerationRef.current }
     setError('')
@@ -1340,7 +1344,7 @@ export default function BroadcastForm({
           </Button>
         ) : undefined}
       >
-        {error}
+        {error === liveValidationProblem ? `保存できません。${error}` : error}
       </Notice>
     ) : null}
     {editingDraft && currentStep !== 'message' ? (
@@ -1454,7 +1458,7 @@ export default function BroadcastForm({
                     : '配信前チェックへ'}<ArrowRight size={16} aria-hidden />
             </Button>
           ) : (
-            <Button variant="primary" disabled={saving || confirmBlockReason !== null} title={confirmBlockReason ?? undefined} aria-describedby={confirmBlockReason ? 'broadcast-footer-reason' : undefined} onClick={openConfirm} busy={saving}>
+            <Button variant="primary" disabled={saving} title={confirmBlockReason ?? undefined} aria-describedby={confirmBlockReason ? 'broadcast-footer-reason' : undefined} onClick={openConfirm} busy={saving}>
               {broadcastSendLabel(sendMode)}
             </Button>
           )}

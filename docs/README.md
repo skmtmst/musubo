@@ -1802,3 +1802,5 @@
 - [共通の選択帯の反映履歴](release-log/unreleased/491-kenta-bulk-select-unify-1211.md)
 
 - [E15・E18 の W3 取り込み](e15-e18-on-w3-1212.md)
+
+- [共通の入力・操作・状態表示の反映履歴](release-log/unreleased/0000-kenta-sweep-common-form-1212.md) — 反映履歴、確認 2026-12-12。

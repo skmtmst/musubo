@@ -72,6 +72,7 @@ export function CreateProjectDialogV8({ open, project = null, busy, error, onSub
   }, [open, project])
 
   const submit = () => {
+    if (busy) return
     const trimmed = name.trim()
     if (projectNameRequirement.check(name)) return setLocalError(projectNameRequirement.check(name)!)
     if (trimmed.length > 100) return setLocalError('プロジェクト名は100文字以内で入力してください')
@@ -86,14 +87,14 @@ export function CreateProjectDialogV8({ open, project = null, busy, error, onSub
       title={project ? '名前と説明を変える' : 'プロジェクトを作る'}
       description={project ? undefined : '案件やキャンペーンごとに作ります。画像はプロジェクトの中で生成・取り込みします。'}
       busy={busy}
-      error={localError || error}
+      error={localError ? '保存できません。赤い枠の欄を確認してください。' : error}
       onClose={close}
       designNode="W7Z57"
       actions={(
           <>
             <Button onClick={close} disabled={busy}>キャンセル</Button>
-            {/* W7Z57: 名前が空のまま作らせない。 */}
-            <Button widthReserve="idle" variant="primary" onClick={submit} disabled={busy || Boolean(projectNameRequirement.check(name))} disabledReason={!busy ? projectNameRequirement.check(name) ?? undefined : undefined} busy={busy} busyLabel="保存しています…">
+            {/* 入力不足は押した後に欄で知らせ、保存は行わない。 */}
+            <Button widthReserve="idle" variant="primary" onClick={submit} disabled={busy} busy={busy} busyLabel="保存しています…">
               {project ? '変更を保存' : <><Plus aria-hidden="true" className={styles.icon} />作って開く</>}
             </Button>
         </>
@@ -107,7 +108,7 @@ export function CreateProjectDialogV8({ open, project = null, busy, error, onSub
               autoFocus
               disabled={busy}
               placeholder="例：春の感謝祭 2周年"
-              onChange={(event) => setName(event.target.value)}
+              onChange={(event) => { setName(event.target.value); setLocalError('') }}
               className={styles.full}
             /></SaveErrorField></Field></div>
           <div className={styles.field}>
@@ -149,6 +150,7 @@ export function UploadDialogV8({ open, onClose, onDone, projectId: initialProjec
   // 選んだファイル。選んでから「取り込む」を押すまで送らない。
   const [file, setFile] = useState<File | null>(null)
   const [uploading, setUploading] = useState(false)
+  const [attempted, setAttempted] = useState(false)
   const depth = useContext(OverlayDepthContext)
   const dirty = file !== null
   const guard = useUnsavedGuard({ dirty: open && (dirty || uploading), busy: open && uploading, onDiscard: onClose })
@@ -167,6 +169,7 @@ export function UploadDialogV8({ open, onClose, onDone, projectId: initialProjec
     if (!open) return
     setError('')
     setFile(null)
+    setAttempted(false)
     setUploading(false)
   }, [open])
 
@@ -200,7 +203,12 @@ export function UploadDialogV8({ open, onClose, onDone, projectId: initialProjec
   }
 
   const takeIn = async () => {
-    if (!file || loadError || uploadProjectRequirement.check(projectId) || uploading) return
+    if (loading || loadError || uploading) return
+    setAttempted(true)
+    if (!file || uploadProjectRequirement.check(projectId)) {
+      setError('保存できません。' + (uploadProjectRequirement.check(projectId) ?? '取り込む画像を選んでください。'))
+      return
+    }
     setUploading(true)
     setError('')
     try {
@@ -230,7 +238,7 @@ export function UploadDialogV8({ open, onClose, onDone, projectId: initialProjec
       actions={(
           <>
             <Button onClick={close} disabled={uploading}>キャンセル</Button>
-            <Button variant="primary" onClick={() => void takeIn()} disabled={!file || Boolean(loadError) || Boolean(uploadProjectRequirement.check(projectId)) || loading || uploading} title={loading ? 'プロジェクトを読み込んでいます。' : loadError ? 'プロジェクトを読み込んでから取り込んでください。' : uploadProjectRequirement.check(projectId) ?? (!file ? '取り込む画像を選んでください。' : undefined)} busy={uploading} busyLabel="取り込み中…">
+            <Button variant="primary" onClick={() => void takeIn()} disabled={Boolean(loadError) || loading || uploading} title={loading ? 'プロジェクトを読み込んでいます。' : loadError ? 'プロジェクトを読み込んでから取り込んでください。' : uploadProjectRequirement.check(projectId) ?? (!file ? '取り込む画像を選んでください。' : undefined)} busy={uploading} busyLabel="取り込み中…">
               <Upload aria-hidden="true" className={styles.icon} />取り込む
             </Button>
         </>
@@ -258,7 +266,7 @@ export function UploadDialogV8({ open, onClose, onDone, projectId: initialProjec
           <p className={styles.note}>まずプロジェクトを作ってください。画像はプロジェクトの中に入ります。</p>
         ) : (
           <>
-            <div className={styles.field}><Field label="入れるプロジェクト" requirement={uploadProjectRequirement} htmlFor={`${uid}-project`}><div className={styles.full}>
+            <div className={styles.field}><Field label="入れるプロジェクト" requirement={uploadProjectRequirement} error={attempted ? uploadProjectRequirement.check(projectId) : undefined} htmlFor={`${uid}-project`}><div className={styles.full}>
                 <SaveErrorField names={["projectId","project_id"]}><EntitySelect
                   aria-label="入れるプロジェクト"
                   size="full"
@@ -271,6 +279,8 @@ export function UploadDialogV8({ open, onClose, onDone, projectId: initialProjec
               </div></Field></div>
             <SaveErrorField names={["filePreview","file_preview"]}><MediaSlot
               title="画像を追加"
+              invalid={attempted && !file}
+              error={attempted && !file ? '取り込む画像を選んでください。' : undefined}
               previewAlt={file?.name}
               value={filePreview}
               fit="contain"

@@ -55,7 +55,7 @@ export default function StaffInvitationPage() {
         {view === 'reading' && <p className="mt-5 text-sm text-ink-secondary">招待内容を確認しています…</p>}
         {view === 'invalid' && (
           <div className="mt-5">
-            <TargetMissing
+            <TargetMissing density="compact"
               kind="not-found"
               title="招待情報が見つかりません"
               description="招待メールのリンクをもう一度開いてください。"
@@ -67,7 +67,7 @@ export default function StaffInvitationPage() {
             <p className="mt-5 text-sm leading-7 text-ink-secondary">
               「参加する」を押すとメールアドレスの確認が完了します。続いて届くメールからLINE連携を行ってください。
             </p>
-            {error && <Notice tone="danger" message={error} className="mt-4" />}
+            {error && <Notice appearance="embedded" tone="danger" message={error} className="mt-4" />}
             <div className="mt-6">
               <Button type="button" variant="primary" disabled={view === 'submitting'} onClick={() => void accept()} busy={view === 'submitting'} busyLabel="確認中…">参加する
               </Button>
@@ -75,7 +75,7 @@ export default function StaffInvitationPage() {
           </>
         )}
         {view === 'complete' && (
-          <Notice tone="success" className="mt-5">
+          <Notice appearance="embedded" tone="success" className="mt-5">
             <p className="font-bold">メールアドレスを確認しました</p>
             <p className="mt-2 text-sm leading-6">続いて届くメールからLINE連携を完了してください。</p>
           </Notice>

@@ -60,7 +60,7 @@ export default function StaffEmailChangePage() {
         {view === 'reading' && <p className="mt-5 text-sm text-ink-secondary">確認内容を読み込んでいます…</p>}
         {view === 'invalid' && (
           <div className="mt-5">
-            <TargetMissing
+            <TargetMissing density="compact"
               kind="not-found"
               title="確認情報が見つかりません"
               description="確認メールのリンクをもう一度開いてください。"
@@ -72,7 +72,7 @@ export default function StaffEmailChangePage() {
             <p className="mt-5 text-sm leading-7 text-ink-secondary">
               「変更を確定する」を押すと、このメールアドレスへの変更が完了します。
             </p>
-            {error && <Notice tone="danger" message={error} className="mt-4" />}
+            {error && <Notice appearance="embedded" tone="danger" message={error} className="mt-4" />}
             <div className="mt-6">
               <Button type="button" variant="primary" disabled={view === 'submitting'} onClick={() => void applyChange()} busy={view === 'submitting'} busyLabel="確定中…">変更を確定する
               </Button>
@@ -80,7 +80,7 @@ export default function StaffEmailChangePage() {
           </>
         )}
         {view === 'complete' && (
-          <Notice tone="success" className="mt-5">
+          <Notice appearance="embedded" tone="success" className="mt-5">
             <p className="font-bold">メールアドレスを変更しました</p>
             <p className="mt-2 text-sm leading-6">次回から新しいメールアドレスが使われます。</p>
           </Notice>
