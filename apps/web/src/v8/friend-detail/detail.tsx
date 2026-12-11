@@ -87,10 +87,12 @@ function FriendDetailV8Inner() {
   const visibility = useFeatureVisibility(selectedAccountId)
   const fieldsEnabled = visibility.enabled('friend_fields')
   const bookingEnabled = visibility.enabled('booking')
-  const visibleTabs = FRIEND_DETAIL_TABS.filter((t) =>
-    (fieldsEnabled || t.key !== 'info') && (bookingEnabled || t.key !== 'orders') && !LINK_ONLY_TABS.includes(t.key))
-  const activeLinkOnlyTab = FRIEND_DETAIL_TABS.find((t) => t.key === tab && LINK_ONLY_TABS.includes(t.key))
   const data = useFriendDetail(friendId, selectedAccountId, tab)
+  // マイルの読み込みでサーバーが機能オフと返した店だけ、マイルのタブと入口を出さない（失敗・読み込み中は出したまま）。
+  const mileageOff = data.mileageStatus === 'disabled'
+  const visibleTabs = FRIEND_DETAIL_TABS.filter((t) =>
+    (fieldsEnabled || t.key !== 'info') && (bookingEnabled || t.key !== 'orders') && (!mileageOff || t.key !== 'miles') && !LINK_ONLY_TABS.includes(t.key))
+  const activeLinkOnlyTab = FRIEND_DETAIL_TABS.find((t) => t.key === tab && LINK_ONLY_TABS.includes(t.key))
   const perms = useFriendDetailPermissions()
   const { friend } = data
   const deletion = useCustomerDeletion(() => { router.push('/friends') })
@@ -154,7 +156,7 @@ function FriendDetailV8Inner() {
     { id: 'templates', label: 'テンプレート一覧を見る', icon: <List size={16} />, external: false, href: '/templates', onSelect: () => router.push('/templates') },
     { id: 'scenarios', label: 'シナリオ一覧を見る', icon: <List size={16} />, external: false, href: '/scenarios', onSelect: () => router.push('/scenarios') },
     { id: 'reminders', label: 'この友だちのリマインダを見る', icon: <List size={16} />, external: false, href: friendFilterHref('/reminders', friendId), onSelect: () => router.push(friendFilterHref('/reminders', friendId)) },
-    { id: 'mileage', label: 'マイルを確認', icon: <Star size={16} />, external: false, href: '/mileage', onSelect: () => router.push('/mileage') },
+    ...(mileageOff ? [] : [{ id: 'mileage', label: 'マイルを確認', icon: <Star size={16} />, external: false, href: '/mileage', onSelect: () => router.push('/mileage') }]),
     { id: 'duplicates', label: '重複候補を確認', icon: <Copy size={16} />, external: false, href: '/duplicates', onSelect: () => router.push('/duplicates') },
     ...(perms.manage ? [{ id: 'delete-friend-data', label: '友だちのデータを削除する', tone: 'danger' as const, onSelect: () => {
       if (!deletionMounted.current || !canDelete.current || deletion.busy || currentScope !== deletionScope.current || data.loading || !friend || friend.id !== friendId) return
@@ -279,7 +281,8 @@ function FriendDetailV8Inner() {
       ) : tab === 'actions' ? (
         <ActionsTab friendId={friendId} />
       ) : tab === 'miles' ? (
-        <MilesTab friendId={friendId} balanceSource={data.mileageStatus === 'ready' ? data.mileage?.balanceSource ?? 'musubo' : null} />
+        mileageOff ? <FeatureDisabledScreen featureId="mileage" />
+          : <MilesTab friendId={friendId} balanceSource={data.mileageStatus === 'ready' ? data.mileage?.balanceSource ?? 'musubo' : null} />
       ) : (
         <RichMenuTab />
       )}
