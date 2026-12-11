@@ -553,3 +553,62 @@
 .googleHoursList { display: grid; gap: var(--space-4); margin: 0; padding: 0; list-style: none; color: var(--color-ink); font-size: var(--text-body); line-height: 1.6; }
 .tableGroup { display:flex; flex-direction:column; gap:var(--space-8); }
 .tableGroup h3 { margin:0; font-size:var(--text-caption); color:var(--color-ink-secondary); }
+
+/* 予約サイトの確認：名前・状態・操作と手順・時刻を1行に並べる。 */
+.verifyTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+.verifyList {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.verifyRow {
+  display: grid;
+  grid-template-columns: var(--tpl-rs-inv-verify-name) var(--tpl-rs-inv-verify-state) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-16);
+  min-height: var(--tpl-rs-inv-verify-row-h);
+  padding: var(--space-8) var(--space-4);
+}
+.verifyRow + .verifyRow { border-top: 1px solid var(--color-hairline); }
+.verifyName { min-width: 0; font-weight: 600; }
+.verifyState { min-width: 0; }
+.verifyAction {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  min-width: 0;
+}
+.verifyPin {
+  display: inline-flex;
+  gap: var(--space-6);
+}
+.verifyDigit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--tpl-rs-inv-verify-digit);
+  height: var(--tpl-rs-inv-verify-digit);
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-control);
+  background: var(--color-canvas-sunken);
+  font-size: var(--text-heading);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.verifyHint {
+  flex: 1 1 0;
+  min-width: 0;
+  color: var(--color-ink);
+  font-size: var(--text-micro);
+}
+.verifyMeta {
+  color: var(--color-ink-secondary);
+  font-size: var(--text-caption);
+  white-space: nowrap;
+}

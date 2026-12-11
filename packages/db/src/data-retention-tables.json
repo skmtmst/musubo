@@ -3239,6 +3239,15 @@
   "rt_media": {
     "category": "global"
   },
+  "rt_media_verifications": {
+    "category": "purge",
+    "scope": {
+      "by": "parent",
+      "column": "store_id",
+      "parent": "rt_stores",
+      "parentColumn": "id"
+    }
+  },
   "rt_memberships": {
     "category": "purge",
     "scope": {

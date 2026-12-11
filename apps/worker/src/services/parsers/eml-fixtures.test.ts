@@ -32,6 +32,9 @@ const fixtures: FixtureExpectation[] = [
     kind: 'cancelled',
     expected: { externalId: 'RAS772534', cancelReason: 'キャンセル[貴店都合]' },
   },
+  { file: 'hotpepper-07-change-to-confirmed.eml', parserKey: 'hotpepper', kind: 'confirmed', expected: { externalId: 'RAZ000007' } },
+  { file: 'hotpepper-08-cancel-bracket-subject.eml', parserKey: 'hotpepper', kind: 'cancelled', expected: { externalId: 'RAZ000008' } },
+  { file: 'hotpepper-06-request-bracket-subject.eml', parserKey: 'hotpepper', kind: 'request', expected: { externalId: 'RAZ000006', customerName: 'テスト タロウ', guestCount: 2 } },
   { file: 'retty-01-confirmed.eml', parserKey: 'retty', kind: 'confirmed', expected: { externalId: '903780522' } },
   { file: 'retty-02-request.eml', parserKey: 'retty', kind: 'request', expected: { externalId: '903788169' } },
   {
@@ -47,6 +50,8 @@ const fixtures: FixtureExpectation[] = [
     expected: { targetDate: '2026-08-22', reportedCount: 2 },
   },
   { file: 'tabelog-01-confirmed.eml', parserKey: 'tabelog', kind: 'confirmed', expected: { externalId: 'net:19693630' } },
+  { file: 'tabelog-04-changed.eml', parserKey: 'tabelog', kind: 'confirmed', expected: { externalId: 'net:00000004', customerName: '試験' } },
+  { file: 'tabelog-03-confirmed-furigana.eml', parserKey: 'tabelog', kind: 'confirmed', expected: { externalId: 'net:00000003', customerName: '試験' } },
   {
     file: 'tabelog-02-cancelled.eml',
     parserKey: 'tabelog',

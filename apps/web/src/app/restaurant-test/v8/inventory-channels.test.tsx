@@ -21,7 +21,7 @@ beforeEach(() => {
         total: 1,
       })
     }
-    if(String(url).includes('/channels')) return jsonResponse({success:true,data:[{id:'c1',code:'restaurant_board',name:'restaurant_board',receiveMethod:'email_forward',status:'receiving',todayCount:1,lastReceivedAt:null,unreadableCount:0,daysWithoutReceipt:0}]})
+    if(String(url).includes('/channels')) return jsonResponse({success:true,data:[{id:'c0',code:'restaurant_board',name:'restaurant_board',receiveMethod:'email_forward',status:'receiving',todayCount:0,lastReceivedAt:null,unreadableCount:0,daysWithoutReceipt:0},{id:'c1',code:'tabelog',name:'食べログ',receiveMethod:'email_forward',status:'receiving',todayCount:1,lastReceivedAt:null,unreadableCount:0,daysWithoutReceipt:0}]})
     return jsonResponse({ success: true, data: [{ id: 'a1', storeId: 'store-1', localPart: 'r-abc', address: 'r-abc@in.musubo.jp', status: 'active', createdAt: '2026-10-01T00:00:00+09:00', revokedAt: null }] })
   }))
 })
@@ -38,7 +38,8 @@ describe('hQQlt 予約経路の連携', () => {
     expect(address.value).toBe('r-abc@in.musubo.jp')
     expect(address.readOnly).toBe(true)
     expect(document.querySelector('[data-design-node="hQQlt"]')).toBeTruthy()
-    expect(screen.getByText('restaurant_board')).toBeTruthy()
+    expect(screen.getByRole('row', { name: /食べログ/ })).toBeTruthy()
+    expect(screen.queryByText('restaurant_board')).toBeNull()
     expect(screen.getByRole('heading', { name: '読めなかったもの' })).toBeTruthy()
     const unreadLabel = document.querySelector('[data-kpi-label][title="読めなかった"]')!
     expect(unreadLabel.closest('[data-kpi-presentation]')?.querySelector('[data-kpi-number]')?.textContent).toBe('1')

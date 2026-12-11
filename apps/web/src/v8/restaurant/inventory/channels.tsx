@@ -10,7 +10,9 @@ const FIELD_REQUIREMENTS = {
 
 import CopyTextButton from '@/components/shared/copy-text-button'
 import { useEffect, useRef, useState } from 'react'
-import { CircleHelp, Copy, FlaskConical, RefreshCw } from 'lucide-react'
+import { Copy, RefreshCw } from 'lucide-react'
+import HelpTip from '@/components/shared/help-tip'
+import MediaVerificationCard, { verificationState, type MediaVerification } from './media-verification-card'
 import { useRouter } from 'next/navigation'
 import Notice from '@/components/shared/notice'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
@@ -24,6 +26,7 @@ import { DataTable, TableHeadRow, Td, Th, Tr } from '@/components/shared/table'
 import { TextField } from '@/components/shared/text-field'
 import Card, { CardHeader } from '@/components/shared/card'
 import KpiCard from '@/components/shared/kpi-card'
+import StatusBadge from '@/components/shared/status-badge'
 import DateTimeField from '@/components/shared/date-time-field'
 import { datetimeLocalJstToUtcIso } from '@/lib/jst-datetime'
 import { fetchApi } from '@/lib/api'
@@ -57,7 +60,12 @@ export type RestaurantChannel = {
   receiveMethod: 'email_forward' | 'direct' | 'manual'
   status: 'receiving' | 'not_receiving' | 'preparing'
   daysWithoutReceipt: number | null
+  /** 予約サイトの確認（暗証番号・確認リンク）。番号とリンクは管理者・オーナーだけに入る。 */
+  verification?: MediaVerification | null
 }
+
+/** 表と確認の欄に出す予約サイト（並び順もこのとおり）。 */
+const MEDIA_ORDER = ['gurunavi', 'hotpepper', 'retty', 'tabelog'] as const
 
 type InboundEmail = {
   id: string
@@ -75,12 +83,18 @@ const METHOD_LABEL: Record<RestaurantChannel['receiveMethod'], string> = {
   manual: '手入力',
 }
 
-function channelStatus(channel: RestaurantChannel): { value: string; label: string } {
+function channelStatus(channel: RestaurantChannel): { value: string; label: string; tone?: ReturnType<typeof verificationState>['tone'] } {
+  const verification = channel.verification
+  if (verification && verification.status !== 'connected') {
+    const state = verificationState(verification)
+    return { value: state.tone, label: state.label, tone: state.tone }
+  }
+  if (verification?.status === 'connected' && channel.status !== 'not_receiving') return { value: 'active', label: '接続済み' }
   if (channel.status === 'preparing') return { value: 'draft-neutral', label: '未設定' }
   if (channel.status === 'not_receiving') return { value: 'warning', label: channel.daysWithoutReceipt === null ? '届いていない' : `${channel.daysWithoutReceipt}日届いていない` }
   if (channel.receiveMethod === 'direct') return { value: 'active', label: 'つながっている' }
   if (channel.receiveMethod === 'manual') return { value: 'active', label: '使っている' }
-  return { value: 'active', label: '届いている' }
+  return { value: 'active', label: '接続済み' }
 }
 
 const accountQuery = (accountId: string, storeId: string) =>
@@ -106,8 +120,6 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
   const [loading, setLoading] = useState(true)
   const loadingRef = useRef(false)
   const loadSeqRef = useRef(0)
-  const [howToOpen, setHowToOpen] = useState(false)
-  const [preparingChannel, setPreparingChannel] = useState<RestaurantChannel | null>(null)
   const [reissueOpen, setReissueOpen] = useState(false)
   const scope = JSON.stringify([accountId, storeId])
   const [reissueScope, setReissueScope] = useState('')
@@ -226,17 +238,23 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
   }
   if (!channels) return <ListState kind="loading" />
 
-  const automaticChannels = channels.filter((channel) => channel.receiveMethod !== 'manual' && channel.status !== 'preparing')
+  const shown = MEDIA_ORDER
+    .map((code) => channels.find((channel) => channel.code === code))
+    .filter((channel): channel is RestaurantChannel => Boolean(channel))
+  const verificationRows = shown.flatMap((channel) => channel.verification ? [{ channelId: channel.id, name: channel.name, verification: channel.verification }] : [])
+  const startVerification = (verificationId: string) => {
+    if (!canEditRef.current) return
+    void fetchApi(`/api/restaurant-test/media-verifications/${encodeURIComponent(verificationId)}/start?account_id=${encodeURIComponent(accountId)}`, {
+      method: 'POST',
+      body: JSON.stringify({ storeId }),
+    }).then(() => setReload((n) => n + 1)).catch(() => setReload((n) => n + 1))
+  }
+
+  const automaticChannels = shown.filter((channel) => channel.receiveMethod !== 'manual' && channel.status !== 'preparing')
   const received = automaticChannels.some((channel) => channel.todayCount === null)
     ? null : automaticChannels.reduce((sum, channel) => sum + (channel.todayCount ?? 0), 0)
 
-  const rowItems = (channel: RestaurantChannel) => channel.receiveMethod === 'manual'
-    ? [{ id: 'ledger', label: '予約台帳で入れる', onSelect: () => router.push('/restaurant-test/reservations') }]
-    : channel.status === 'preparing'
-      ? channel.receiveMethod === 'direct'
-        ? [{ id: 'start', label: '直接接続の案内を見る', onSelect: () => setPreparingChannel(channel) }]
-        : [{ id: 'start', label: '始める（転送の設定のしかた）', onSelect: () => setHowToOpen(true) }]
-      : [{ id: 'records', label: '取り込んだ記録を見る', onSelect: () => router.push(`/restaurant-test/reservations?source=${encodeURIComponent(channel.code)}`) }]
+  const rowItems = (channel: RestaurantChannel) => [{ id: 'records', label: '取り込んだ記録を見る', onSelect: () => router.push(`/restaurant-test/reservations?source=${encodeURIComponent(channel.code)}`) }]
 
   return (
     <div data-design-node="hQQlt" className={styles.channels}>
@@ -245,7 +263,7 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
       {/* 絵 mVUo3：左に取り込みアドレス（欄＋コピー・3つの操作）、右に今日の取り込み（中身の高さ）。 */}
       <div className={styles.channelCards}>
         <Card layout="vertical" padding="default" gap="tight" surface="standard" className={styles.card} aria-labelledby="rs-intake-title">
-          <CardHeader size="stacked" titleId="rs-intake-title" title="予約メールの取り込みアドレス" />
+          <CardHeader size="stacked" titleId="rs-intake-title" title="予約メールの取り込みアドレス" help={<HelpTip label="取り込みアドレスの使い方">予約サイトの管理画面で、予約のお知らせメールの通知先にこのアドレスを足します。足すと予約サイトから確認のメールが届き、下の「予約サイトの確認」に手順が出ます。</HelpTip>} />
           <p className={styles.cardText}>予約サイトから届く予約のお知らせメールを、このアドレスへ転送すると台帳に入ります。</p>
           {addressesError ? (
             <Notice tone="danger" action={<Button onClick={retryLoad} disabled={loading} busy={loading}>もう一度読み込む</Button>}>
@@ -259,8 +277,6 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
             </div>
           </Field>
           <div className={styles.cardActions}>
-            <Button onClick={() => setHowToOpen(true)}><CircleHelp size={16} aria-hidden="true" />転送の設定のしかた</Button>
-            <Button href="/restaurant-test/reservations"><FlaskConical size={16} aria-hidden="true" />試しに受け取る（予約台帳へ）</Button>
             {addressesError ? null : address
               ? <Button lockedReason={lockedReason} onClick={() => { reissueTicket.current = {}; setReissueScope(scope); setReissueOpen(true) }} disabled={!canEdit || busy}><RefreshCw size={16} aria-hidden="true" />発行し直す（旧は 90 日で失効）</Button>
               : <Button lockedReason={lockedReason} variant="primary" disabled={!canEdit || busy} onClick={issue} busy={Boolean(busy)} busyLabel="処理中…">発行する</Button>}
@@ -274,6 +290,7 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
           </div>
         </Card>
       </div>
+      <MediaVerificationCard rows={verificationRows} canEdit={canEdit} lockedReason={lockedReason ?? undefined} timezone={timezone} onStart={startVerification} />
       <DataTable presentation="channels">
         <thead>
           <TableHeadRow>
@@ -287,14 +304,14 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
           </TableHeadRow>
         </thead>
         <tbody>
-          {channels.map((channel) => {
+          {shown.map((channel) => {
             const state = channelStatus(channel)
             const preparing = channel.status === 'preparing'
             return (
               <Tr key={channel.id} data-row-id={channel.id}>
                 <Td><TruncatedText value={channel.name} /></Td>
                 <Td><TruncatedText value={knownValue(METHOD_LABEL, channel.receiveMethod, '受け取り方法を確認できません')} /></Td>
-                <Td><Status value={state.value} label={state.label} /></Td>
+                <Td>{state.tone ? <StatusBadge tone={state.tone}>{state.label}</StatusBadge> : <Status value={state.value} label={state.label} />}</Td>
                 <Td>{preparing || channel.todayCount === null ? emptyValue('unknown') : channel.todayCount}</Td>
                 <Td>{preparing ? emptyValue('unknown') : formatAt(channel.lastReceivedAt, timezone)}</Td>
                 <Td>{preparing || channel.receiveMethod === 'manual' ? emptyValue('unknown') : channel.unreadableCount ?? emptyValue('unknown')}</Td>
@@ -339,24 +356,6 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
       >
         <OperationTargetSummary accounts={[{ id: accountId }]} store={{ id: storeId, name: storeName }} />
         <DialogNote>新しいアドレスを発行します。今のアドレスも 90 日は受け取り、その後は使えなくなります。予約サイトの転送先を新しいアドレスへ変えてください。</DialogNote>
-      </RsDialog>
-      <RsDialog open={Boolean(preparingChannel)} title="直接接続はまだつなげません" width={520} top={200} onCancel={() => setPreparingChannel(null)} actions={<Button variant="primary" onClick={() => setPreparingChannel(null)}>わかった</Button>}>
-        <DialogNote>{preparingChannel?.name}との直接接続は、安定して予約を取り込めるよう準備しています。開始時期は決まり次第お知らせします。</DialogNote>
-      </RsDialog>
-      <RsDialog
-        open={howToOpen}
-        title="転送の設定のしかた"
-        width={560}
-        top={180}
-        onCancel={() => setHowToOpen(false)}
-        actions={<Button variant="primary" onClick={() => setHowToOpen(false)}>わかった</Button>}
-      >
-        <ol className={styles.howTo}>
-          <li>予約サイトの管理画面で、予約のお知らせメールの送り先を開きます。</li>
-          <li>送り先に、上の取り込みアドレス{address ? `（${address}）` : ''}を足します。</li>
-          <li>試しに予約を1件入れ、この画面の「今日の取り込み」に数が出るかを確かめます。</li>
-        </ol>
-        <DialogNote>検証環境は受信専用です。予約サイトへは書き戻しません。</DialogNote>
       </RsDialog>
       <RsDialog
         open={Boolean(detail)}
