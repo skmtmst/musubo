@@ -326,6 +326,19 @@ describe('切り替えと読み直し', () => {
     await waitFor(() => expect(row(section, '見本 Aさま')).toBeTruthy())
     expect(row(section, '見本 Bさま')).toBeNull()
   })
+
+  it('未確認の総数が読み込んだ予約より多い時は「すべて」と言わず、送る件数を示してその分だけ送る', async () => {
+    state.summary.mockImplementation(async () => ({ data: { ...snapshotWith(server.bookings.filter((b) => !server.acked.has(b.id))), unconfirmedNewBookingsCount: 1200 } }))
+    render(<StyleDashboard style="restaurant" />)
+    const section = await newSection()
+    await waitFor(() => expect(row(section, '見本 Aさま')).toBeTruthy())
+    expect(within(section).queryByRole('button', { name: /すべて確認済みにする$/ })).toBeNull()
+    const some = within(section).getByRole('button', { name: '新着予約のうち 4 件を確認済みにする' })
+    expect(some.textContent).toContain('4 件を確認済みにする')
+    fireEvent.click(some)
+    await waitFor(() => expect(state.ack).toHaveBeenCalledTimes(4))
+    expect(await within(section).findByText('4 件を確認済みにしました')).toBeTruthy()
+  })
 })
 
 describe('確認の操作を出す人', () => {

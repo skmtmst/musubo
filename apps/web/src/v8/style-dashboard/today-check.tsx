@@ -100,12 +100,15 @@ export function todayCheckBadgeText(card: StyleSideCard): string | null {
 /**
  * 新着予約の代表の行（入った新しい順）。名前と人数・予約の経路の札・来店の日時。総数より少なければ残りの件数を添える。
  * ack を渡すと（飲食で予約を編集できる人）、行ごとの［確認済みにする］、2件以上の時の［すべて確認済みにする］
- *（画面が数えた未確認の全部）、直前に確認済みにした分の［未確認に戻す］を出す。
+ *（画面が読み込んだ未確認の全部）、直前に確認済みにした分の［未確認に戻す］を出す。
+ * 未確認の総数が読み込んだ件数より多い時（口が返す行には上限がある）は「すべて」と言わず、送る件数を示す。
  */
 function BookingRows({ card, ack }: { card: StyleSideCard; ack?: NewBookingAck }) {
   const bookings = card.bookings ?? []
-  const rest = (card.count ?? bookings.length) - bookings.length
+  const total = card.count ?? bookings.length
+  const rest = total - bookings.length
   const all = card.unconfirmed ?? []
+  const whole = all.length >= total
   return (
     <>
       {bookings.length ? (
@@ -129,12 +132,12 @@ function BookingRows({ card, ack }: { card: StyleSideCard; ack?: NewBookingAck }
             )
           })}
         </ul>
-      ) : <p className={styles.todayNote}>{card.unconfirmed ? '未確認の新着予約はありません' : 'まだありません'}</p>}
-      {rest > 0 ? <p className={styles.todayNote}>ほか {formatCount(rest, '件')}は一覧で見られます</p> : null}
+      ) : total > 0 ? null : <p className={styles.todayNote}>{card.unconfirmed ? '未確認の新着予約はありません' : 'まだありません'}</p>}
+      {rest > 0 ? <p className={styles.todayNote}>{bookings.length ? 'ほか ' : ''}{formatCount(rest, '件')}は一覧で見られます</p> : null}
       {ack && all.length > 1 ? (
         <div className={styles.todayAckAll}>
-          <Button variant="text" size="inline" disabled={ack.busy} aria-label={`新着予約 ${formatCount(all.length, '件')}をすべて確認済みにする`} onClick={() => ack.acknowledge(all)}>
-            <CheckCheck size={16} aria-hidden="true" />すべて確認済みにする
+          <Button variant="text" size="inline" disabled={ack.busy} aria-label={whole ? `新着予約 ${formatCount(all.length, '件')}をすべて確認済みにする` : `新着予約のうち ${formatCount(all.length, '件')}を確認済みにする`} onClick={() => ack.acknowledge(all)}>
+            <CheckCheck size={16} aria-hidden="true" />{whole ? 'すべて確認済みにする' : `${formatCount(all.length, '件')}を確認済みにする`}
           </Button>
         </div>
       ) : null}
