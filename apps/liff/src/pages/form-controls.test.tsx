@@ -148,3 +148,20 @@ describe('添付の失敗からの再試行', () => {
     expect(api.submitForm).not.toHaveBeenCalled()
   })
 })
+
+it('プルダウンのその他を選び、自由記入してから通常の選択肢へ戻れる', async () => {
+  const layout = emptyLayout()
+  layout.sections[0].blocks = [{ kind: 'input', id: 'choice', type: 'select', name: 'choice', label: 'ご希望', choices: [{ id: 'a', label: '通常' }, { id: 'other', label: 'その他', isOther: true }] }]
+  vi.mocked(api.getForm).mockResolvedValue({ id: 'f1', name: '選択', description: '', layout, isActive: true })
+  render(<MemoryRouter initialEntries={['/forms/f1']}><Routes><Route path="/forms/:id" element={<Form />} /></Routes></MemoryRouter>)
+  const select = await screen.findByLabelText('ご希望')
+  fireEvent.change(select, { target: { value: 'その他' } })
+  const free = screen.getByPlaceholderText('具体的に入力してください') as HTMLInputElement
+  expect(free.value).toBe('')
+  fireEvent.change(free, { target: { value: '個別の希望' } })
+  expect((select as HTMLSelectElement).value).toBe('その他')
+  fireEvent.change(free, { target: { value: '' } })
+  expect(screen.getByPlaceholderText('具体的に入力してください')).toBe(free)
+  fireEvent.change(select, { target: { value: '通常' } })
+  expect(screen.queryByPlaceholderText('具体的に入力してください')).toBeNull()
+})
