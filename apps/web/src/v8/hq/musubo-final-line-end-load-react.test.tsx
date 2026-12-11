@@ -44,13 +44,22 @@ const button = (label: string) =>
 async function render(node: React.ReactNode) {
   await act(async () => { root.render(node) })
 }
+
+/** 403 は固定の題と、頼む先の1行だけ。再試行は出さず、API の理由文も出さない。 */
+function expectForbidden(request: string) {
+  const box = host.querySelector('[data-target-missing="forbidden"]')
+  expect(box).not.toBeNull()
+  expect(box!.textContent).toBe('この画面を見る権限がありません' + request)
+  expect(button('もう一度読み込む')).toBeUndefined()
+  expect(host.textContent).not.toContain('サーバーの理由文')
+}
 const conflict = (code?: string, status = 409) => new ApiError(status, 'private-detail', code)
 
 describe('最後のLINEの利用終了を開いたとき', () => {
   it('オーナー専用の状態は、管理者にオーナーへ頼む案内を出す', async () => {
-    calls.finalLineEnd.get.mockRejectedValue(new ApiError(403))
+    calls.finalLineEnd.get.mockRejectedValue(new ApiError(403, 'サーバーの理由文'))
     await render(<MusuboFinalLineEndPage />)
-    expect(host.textContent).toContain('オーナーに頼んでください')
+    expectForbidden('オーナーに権限を頼んでください。')
     expect(host.textContent).not.toContain('利用終了の画面（試験の印）')
   })
 

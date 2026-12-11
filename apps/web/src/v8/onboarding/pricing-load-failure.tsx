@@ -2,7 +2,8 @@
 
 import ListState from '@/components/shared/list-state'
 import Button from '@/components/shared/button'
-import { classifyApiFailure, isForbiddenOrRateLimited } from '@/components/shared/api-error-message'
+import { classifyApiFailure, isForbidden, isForbiddenOrRateLimited } from '@/components/shared/api-error-message'
+import { BillingForbidden } from '@/v8/hq'
 
 /**
  * 利用料金を読めない理由。404 は利用条件がまだ無い（押しても直らない）ので、失敗の再試行ではなく
@@ -17,7 +18,8 @@ export default function PricingLoadFailure({ error, onRetry, title = '利用料�
   if (classifyApiFailure(error) === 'missing') return <ListState kind="error" title="利用条件がまだ登録されていません"
     description="musuboの担当者が利用条件を登録すると、料金を選べるようになります。サポートへご連絡ください。"
     action={<Button href="/hq/support">サポートに質問する</Button>} />
-  // 403（統括の管理者へ頼む）と 429（混み合い）は共通の言い分けに任せる。
+  if (isForbidden(error)) return <BillingForbidden ask="hq" />
+  // 429（混み合い）は共通の待ち案内に任せる。
   return <ListState kind="error" error={error} permissionScope="hq"
     title={isForbiddenOrRateLimited(error) ? undefined : title} onRetry={onRetry} />
 }

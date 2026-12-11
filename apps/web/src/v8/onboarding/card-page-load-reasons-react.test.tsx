@@ -45,6 +45,15 @@ async function render(node: React.ReactNode) {
   await act(async () => { root.render(node) })
 }
 
+/** 403 は固定の題と、頼む先の1行だけ。再試行は出さず、API の理由文も出さない。 */
+function expectForbidden(request: string) {
+  const box = host.querySelector('[data-target-missing="forbidden"]')
+  expect(box).not.toBeNull()
+  expect(box!.textContent).toBe('この画面を見る権限がありません' + request)
+  expect(button('もう一度読み込む')).toBeUndefined()
+  expect(host.textContent).not.toContain('サーバーの理由文')
+}
+
 describe('カード登録を直接開いたとき', () => {
   it('利用条件がまだ無ければ、失敗ではなく理由とサポートへの道を出す', async () => {
     calls.pricing.get.mockRejectedValue(new ApiError(404, '利用条件が見つかりません'))
@@ -68,10 +77,10 @@ describe('カード登録を直接開いたとき', () => {
 
   it.each(['', '?quote=quote-one'])('閲覧のみの人には統括の管理者へ頼む案内を出す（%s）', async (query) => {
     nav.query = query
-    calls.pricing.get.mockRejectedValue(new ApiError(403))
-    calls.quote.get.mockRejectedValue(new ApiError(403))
+    calls.pricing.get.mockRejectedValue(new ApiError(403, 'サーバーの理由文'))
+    calls.quote.get.mockRejectedValue(new ApiError(403, 'サーバーの理由文'))
     await render(<CardRegistrationPage />)
-    expect(host.textContent).toContain('統括の管理者に頼んでください')
+    expectForbidden('統括の管理者に権限を頼んでください。')
   })
 
   it('混み合い(429)は待ち秒数を添えて再試行を残す', async () => {

@@ -45,6 +45,15 @@ async function render(node: React.ReactNode) {
   await act(async () => { root.render(node) })
 }
 
+/** 403 は固定の題と、頼む先の1行だけ。再試行は出さず、API の理由文も出さない。 */
+function expectForbidden(request: string) {
+  const box = host.querySelector('[data-target-missing="forbidden"]')
+  expect(box).not.toBeNull()
+  expect(box!.textContent).toBe('この画面を見る権限がありません' + request)
+  expect(button('もう一度読み込む')).toBeUndefined()
+  expect(host.textContent).not.toContain('サーバーの理由文')
+}
+
 describe('お見積もりを直接開いたとき', () => {
   it('お見積もりの指定が無ければ、受け取ったリンクから開く案内と安全な戻り先を出す', async () => {
     await render(<IndividualQuoteReviewPage />)
@@ -66,9 +75,9 @@ describe('お見積もりを直接開いたとき', () => {
 
   it('閲覧のみの人には統括の管理者へ頼む案内を出す', async () => {
     nav.query = '?id=quote-one'
-    calls.quote.get.mockRejectedValue(new ApiError(403))
+    calls.quote.get.mockRejectedValue(new ApiError(403, 'サーバーの理由文'))
     await render(<IndividualQuoteReviewPage />)
-    expect(host.textContent).toContain('統括の管理者に頼んでください')
+    expectForbidden('統括の管理者に権限を頼んでください。')
   })
 
   it('混み合い(429)は待ち秒数を添えて再試行を残す', async () => {
