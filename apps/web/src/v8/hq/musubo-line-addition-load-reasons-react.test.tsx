@@ -130,6 +130,8 @@ describe('LINE追加の料金が読めないときの理由', () => {
     const card = host.querySelector('[data-target-missing="error"]')
     expect(card?.contains(button('もう一度読み込む')!)).toBe(true)
     expect(card?.contains(link('請求の画面で契約の状態を確かめる')!)).toBe(true)
+    // 再試行と同じ高さ・余白で並べるため、請求の画面への道も共通のボタン部品（文字だけの形）で出す。
+    expect(link('請求の画面で契約の状態を確かめる')?.hasAttribute('data-shared-button')).toBe(true)
     await act(async () => { button('もう一度読み込む')!.click() })
     expect(calls.addition.get).toHaveBeenCalledTimes(2)
     expect(host.textContent).toContain('2個目のLINEを追加します')

@@ -12,7 +12,6 @@ import Button from '@/components/shared/button'
 import CheckCard from '@/components/shared/check-card'
 import Notice from '@/components/shared/notice'
 import ListState from '@/components/shared/list-state'
-import TextLink from '@/components/shared/text-link'
 import { isForbidden, isForbiddenOrRateLimited } from '@/components/shared/api-error-message'
 import { RotateCw } from 'lucide-react'
 import BillingForbidden from './billing-forbidden'
@@ -191,7 +190,7 @@ function MusuboLineAdditionPage({ target }: { target?: MusuboLineAdditionTarget 
     return <ListState kind="error" error={loadError} permissionScope="hq" title="LINE追加料金を表示できませんでした"
       action={<>
         <Button type="button" variant="secondary" onClick={retryLoad}><RotateCw aria-hidden="true" size={16} />もう一度読み込む</Button>
-        <TextLink href="/hq/billing">請求の画面で契約の状態を確かめる</TextLink>
+        <Button href="/hq/billing" variant="text" textTone="accent">請求の画面で契約の状態を確かめる</Button>
       </>} />
   }
   // 429（混み合い）は共通の待ち案内に任せる。
