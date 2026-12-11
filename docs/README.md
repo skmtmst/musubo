@@ -1740,6 +1740,7 @@
 - [列車W2 の反映履歴](release-log/unreleased/464-kenta-train-w2.md) — 反映履歴、確認 2026-12-11。
 - [列車W1 の反映履歴](release-log/unreleased/463-kenta-train-w1.md) — 反映履歴、確認 2026-12-11。
 - [列車M の反映履歴](release-log/unreleased/0000-kenta-train-m.md) — 反映履歴、確認 2026-12-12。
+- [列車W4 の反映履歴](release-log/unreleased/0000-kenta-train-w4.md) — 反映履歴、確認 2026-12-12。
 - [列車S の反映履歴](release-log/unreleased/461-kenta-train-s.md) — 反映履歴、確認 2026-12-11。
 - [列車H の反映履歴](release-log/unreleased/453-kenta-train-h.md) — 反映履歴、確認 2026-12-11。
 - [列車（12/11 Masato側）の反映履歴](release-log/unreleased/441-claude-train-1211.md) — 反映履歴、確認 2026-12-11。
