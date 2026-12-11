@@ -53,6 +53,9 @@ import { jstToday,shiftDate } from './date-range'
 import { LessonRoster } from './lesson-roster'
 import type { IndustryStyle,StyleAlertAction,StyleKpi,StyleRow } from './model'
 import { TodayCheck } from './today-check'
+import { useNewBookingAck } from './use-new-booking-ack'
+import { usePermissionAccess } from '@/lib/use-feature-access'
+import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import { useSeatWaitlistToday } from '@/v8/restaurant/seat-waitlist/public/today/index'
 import { withSeatWaitlist } from './seat-waitlist-card'
 import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
@@ -178,7 +181,15 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
   /* 席のキャンセル待ちは、書ける人（口と同じオーナー・管理者・スタッフ）だけ店のキャンセル待ちを読み、人数の札と待っている人の行を出す。 */
   const seatWaitlist = useSeatWaitlistToday({ accountId: accountId || '', storeId: store.store?.id ?? '', storeName: store.store?.name, enabled: style === 'restaurant' && canWrite && restaurantStoreReady, onPreparing: preparing.open })
   const sideCards = withSeatWaitlist(today?.side ?? [], seatWaitlist)
-  const side = sideCards.length ? <TodayCheck cards={sideCards} accountId={accountId || null} style={style} canWrite={canWrite} extra={{ pay: testMode ? <TestModeNote /> : null }} bodies={seatWaitlist.active ? { waitlist: seatWaitlist.body } : undefined}
+  /*
+   * 新着予約の確認済み：送れるのは口と同じく予約を編集できる人だけ（ホームの編集権限は問わない）。閲覧の代理ログイン中は管理者でも送らない。
+   * 表示は送れるかと分け、送れない人にも同じ操作を灰色で出して理由を吹き出しで伝える（理由の文は共通の表）。役割の確認中は理由なしの押せない形。
+   */
+  const canEditReservations = usePermissionAccess('/restaurant-test/reservations')
+  const ackLockedReason = usePermissionLockReason(canEditReservations)
+  const newBookingAck = useNewBookingAck({ accountId: accountId || null, style, enabled: style === 'restaurant' && role !== null && canEditReservations && !ackLockedReason, refresh: load })
+  const ackLock = style === 'restaurant' && !newBookingAck.active ? { reason: ackLockedReason } : undefined
+  const side = sideCards.length ? <TodayCheck cards={sideCards} accountId={accountId || null} style={style} canWrite={canWrite} ack={newBookingAck} ackLock={ackLock} extra={{ pay: testMode ? <TestModeNote /> : null }} bodies={seatWaitlist.active ? { waitlist: seatWaitlist.body } : undefined}
     onAction={(card) => (card.id === 'pay' ? openPayment() : ['care', 'rebook'].includes(card.id) ? preparing.open(card.title) : router.push('/broadcasts'))} /> : null
 
   const shownRoster = style === 'lesson' && (rosterId === undefined ? view !== 'calendar' : rosterId !== null && roster?.rowId === rosterId) ? roster : null
