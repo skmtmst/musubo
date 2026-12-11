@@ -112,7 +112,7 @@ export interface StyleSideCard {
   bookings?: StyleSideBooking[]
   /**
    * 飲食の新着予約で、口が返した未確認の予約の全部（予約が入った新しい順。bookings はこの先頭）。
-   * 確認済みにした分を画面から外した残りの数え直しと、すべて確認済みにする対象に使う。飲食のほかは持たない。
+   * 確認済みにした分を除いた残りの数え直しと、すべて確認済みにする対象に使う。飲食のほかは持たない。
    */
   unconfirmed?: StyleSideBooking[]
 }
