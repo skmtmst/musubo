@@ -113,7 +113,7 @@ function EmptySetup() {
   )
 }
 
-export default function RestaurantShell({ initialStoreId = '', boardId, title, description, explanation, query, headAfter, bare = false, layout = 'standard', boundary = true, headSize, templateHeading = false, headingInset, hideSubtitle = false, readOnly, readOnlyNeed, children, renderPage, pendingContent }: {
+export default function RestaurantShell({ initialStoreId = '', boardId, title, description, explanation, query, headAfter, bare = false, pageChrome = true, revision = 0, layout = 'standard', boundary = true, headSize, templateHeading = false, headingInset, hideSubtitle = false, readOnly, readOnlyNeed, children, renderPage, pendingContent }: {
   /** 指定店が存在しない場合は別の店へ切り替えない。 */
   initialStoreId?: string
   /** Pencil の板 ID。外枠へ付ける。 */
@@ -129,6 +129,8 @@ export default function RestaurantShell({ initialStoreId = '', boardId, title, d
    */
   headAfter?: (ctx: RestaurantV8Context | null, storePicker: ReactNode) => ReactNode
   /** 板の頭と検証環境の帯を出さない（電話の予約を入れる  のように画面が自分の頭を持つとき）。 */
+  revision?: number
+  pageChrome?: boolean
   bare?: boolean
   /**
    * 画面ごとの寸法の違い。ledger＝予約台帳（頭が狭い幅で2行に折り返す・店舗の欄が 180）、
@@ -155,8 +157,8 @@ export default function RestaurantShell({ initialStoreId = '', boardId, title, d
   renderPage?: (ctx: RestaurantV8Context, heading: ReactNode, notice: ReactNode) => ReactNode
   pendingContent?: ReactNode
 }) {
-  usePageTitle(title)
-  usePageCrumbs([{ label: 'ホーム', href: '/' }])
+  usePageTitle(title, pageChrome)
+  usePageCrumbs([{ label: 'ホーム', href: '/' }], pageChrome)
   const { selectedAccountId } = useAccount()
   const role = useStaffRole()
   const [snapshot, setSnapshot] = useState<RestaurantSnapshot | null>(null)
@@ -195,7 +197,7 @@ export default function RestaurantShell({ initialStoreId = '', boardId, title, d
       if (ticket === latest.current) setLoading(false)
     }
   }, [selectedAccountId, query, begin, accept, initialStoreId])
-  useEffect(() => { void load() }, [load])
+  useEffect(() => { void load() }, [load, revision])
 
   const mutate = useCallback(async (action: () => Promise<unknown>, success: string, options?: { rethrow?: (error: unknown) => boolean; onCommitted?: () => boolean; onRefreshFailure?: () => void; suppressSuccessToast?: boolean } | ((message: string) => void)) => {
     setBusy(true)

@@ -1727,4 +1727,4 @@
 - [統括のバナー生成の配る窓の反映履歴](release-log/unreleased/433-claude-hq-banner-distribute-popup.md) — 反映履歴、確認 2026-12-10。
 - [予約メールのぐるなびの予約者名の直しの反映履歴](release-log/unreleased/438-claude-reservation-mail-gurunavi-name.md) — 反映履歴、確認 2026-12-10。
 
-- [成果承認・リッチメッセージ・飲食店の一覧の修正](release-log/unreleased/0000-kenta-screen-bundle-b-1211.md)
+- [成果承認・リッチメッセージ・飲食店の一覧の修正](release-log/unreleased/0000-kenta-screen-bundle-b-1211.md) — 反映履歴、確認 2026-12-11。

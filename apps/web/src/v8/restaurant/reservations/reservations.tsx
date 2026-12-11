@@ -628,11 +628,11 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
  * 今日・今週・今月は月の取り直し、一覧は期間・状態・ページ送り（今と同じ口）。
  * `?view=list|week|month`・`?date=YYYY-MM-DD`・`?source=<予約元>`・`?store=<店舗>` を受け付ける。
  */
-export default function ReservationsPage() {
+export default function ReservationsPage({ embedded = false, storeId: dashboardStoreId = '', initialDate, revision = 0 }: { embedded?: boolean; storeId?: string; initialDate?: string; revision?: number } = {}) {
   // URLを読む前に外枠を開くと、先頭の店舗が一度選ばれるため、読めてから開く。
   const [requestedStoreId, setRequestedStoreId] = useState<string | null>(null)
-  const [view, setView] = useState<LedgerView>('today')
-  const [day, setDay] = useState<Date>(() => new Date())
+  const [view, setView] = useState<LedgerView>(embedded ? 'list' : 'today')
+  const [day, setDay] = useState<Date>(() => initialDate ? new Date(`${initialDate}T00:00:00+09:00`) : new Date())
   const [period, setPeriod] = useState('upcoming')
   const [status, setStatus] = useState('all')
   const [search, setSearch] = useState('')
@@ -643,6 +643,7 @@ export default function ReservationsPage() {
   const [createPreset, setCreatePreset] = useState<ReservationCreatePreset | null>(null)
 
   useEffect(() => {
+    if (embedded) { setRequestedStoreId(dashboardStoreId); return }
     const params = new URLSearchParams(window.location.search)
     setRequestedStoreId(params.get('store') ?? '')
     const v = params.get('view')
@@ -655,7 +656,7 @@ export default function ReservationsPage() {
     if (s) setSource(s)
     const q = params.get('q')
     if (q) setSearch(q)
-  }, [])
+  }, [embedded, dashboardStoreId])
 
   const query = useMemo<ReservationQuery>(() => {
     if (view === 'list') {
@@ -686,7 +687,7 @@ export default function ReservationsPage() {
 
   if (phone) {
     return (
-      <RestaurantShell initialStoreId={requestedStoreId} boardId="rm92Y" title="電話の予約を入れる" description="" bare query={query}>
+      <RestaurantShell revision={revision} pageChrome={!embedded} initialStoreId={requestedStoreId} boardId="rm92Y" title="電話の予約を入れる" description="" bare query={query}>
         {(ctx) => (
           <LedgerBody onView={changeView}
             ctx={ctx} view={view} day={day} period={period} status={status} search={search} page={page} source={source} phone={phone} createPreset={null}
@@ -700,6 +701,9 @@ export default function ReservationsPage() {
   return (
     <RestaurantShell
       initialStoreId={requestedStoreId}
+      revision={revision}
+      bare={embedded}
+      pageChrome={!embedded}
       templateHeading boundary={false}
       boardId={view === 'today' ? 'l9NlC0' : 'Z3FoM'}
       title="予約台帳"
