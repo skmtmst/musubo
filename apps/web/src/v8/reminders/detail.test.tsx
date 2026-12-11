@@ -456,7 +456,7 @@ describe('V8 リマインダの詳細', () => {
     await render()
     const toggle = buttonByText('いまの状態と操作を開く')!
     const date = host.querySelector('button[aria-label="見本 141の基準日"]')!
-    const friend = host.querySelector('a[href="/friends/f1"]')!
+    const friend = host.querySelector('a[href="/friends/detail?id=f1"]')!
     expect(friend.textContent).toBe('見本 141')
     expect(friend.querySelector('[title="見本 141"]')).toBeTruthy()
     await act(async () => toggle.click())
@@ -466,7 +466,7 @@ describe('V8 リマインダの詳細', () => {
     await act(async () => toggle.click())
     expect(toggle.getAttribute('aria-expanded')).toBe('false')
     expect(host.querySelector('button[aria-label="見本 141の基準日"]')).toBe(date)
-    expect(host.querySelector('a[href="/friends/f1"]')).toBe(friend)
+    expect(host.querySelector('a[href="/friends/detail?id=f1"]')).toBe(friend)
     expect(state.updates).toHaveLength(0)
   })
 
@@ -513,3 +513,15 @@ it('定義が有効でも承認と内容が合わなければ、管理元と停�
  expect(host.querySelector('a[href="/restaurant-test/line-followup?store_id=store"]')?.textContent).toContain('来店フォローを見る');
  expect(host.querySelector('[data-tone="ok"]')?.textContent).not.toBe('有効');
 });
+
+it.each(['overview','schedule','runs','registrants'])('詳細の%sにある友だちリンクは実在する入口を使う',async(tab)=>{
+ state.tab=tab
+ await render()
+ const links=[...host.querySelectorAll('a')].filter(a=>a.href.includes('/friends/'))
+ expect(links.length).toBeGreaterThan(0)
+ for(const link of links){
+  const url=new URL(link.href)
+  expect(url.pathname).toBe('/friends/detail')
+  expect(url.searchParams.get('id')).toBeTruthy()
+ }
+})
