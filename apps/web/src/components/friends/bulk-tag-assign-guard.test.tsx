@@ -116,3 +116,90 @@ test('付けられなくなった後の数え直しにも失敗したら、今�
   expect(calls.create).toHaveBeenCalledTimes(1)
   expect(calls.get).not.toHaveBeenCalled()
 })
+
+// 確認中に親のタグ一覧が「手で付けられない」に更新され、実行が 404 で断られた後の数え直しの競合（PR #467 中-2）。
+const withSecond = [...tags, { id: 'manual-2', name: '再来店', lineAccountId: 'shop', manualAssignmentAllowed: true, status: 'active' as const }]
+async function rejectAfterTagChanged(recount: Promise<unknown>) {
+  const { ApiError } = await import('@/lib/api')
+  const view = render(<BulkRunDialog {...props} tags={withSecond} />)
+  fireEvent.change(dialog().getByRole('combobox', { name: 'どのタグ' }), { target: { value: 'manual' } })
+  await act(async () => fireEvent.click(next()))
+  view.rerender(<BulkRunDialog {...props} tags={withSecond.map((tag) => tag.id === 'manual' ? { ...tag, manualAssignmentAllowed: false } : tag)} />)
+  calls.create.mockRejectedValueOnce(new ApiError(404, 'このタグは手動で付けられません', 'tag_not_assignable'))
+  calls.preview.mockReturnValueOnce(recount)
+  await act(async () => fireEvent.click(dialog().getByRole('button', { name: '2人に実行する' })))
+}
+
+test('確認中にタグが付けられなくなっても、数え直しの間に選んだタグを消さず、確認に名前を残す', async () => {
+  let resolve!: (value: unknown) => void
+  await rejectAfterTagChanged(new Promise((done) => { resolve = done }))
+  await act(async () => resolve(preview({ targetCount: 0, excludedCount: 2, exclusions: [{ reason: 'このタグは手動で付けられません', count: 2 }] })))
+  expect(calls.preview).toHaveBeenLastCalledWith({ kind: 'explicit', friendIds: ['a', 'b'] }, { kind: 'add_tag', tagId: 'manual' })
+  expect(dialog().getByRole('heading', { name: 'タグを付ける' }).parentElement!.textContent).toContain('来店')
+  expect(dialog().getByRole('heading', { name: '対象外の理由' }).parentElement!.textContent).toContain('このタグは手動で付けられません2人')
+  expect((dialog().getByRole('button', { name: '0人に実行する' }) as HTMLButtonElement).disabled).toBe(true)
+  expect(calls.create).toHaveBeenCalledTimes(1)
+})
+
+test('確認中にタグが付けられなくなり数え直しも失敗したら、断られた理由を残し、押しても動かない読み直しは出さずに選び直させる', async () => {
+  let reject!: (reason: unknown) => void
+  await rejectAfterTagChanged(new Promise((_, fail) => { reject = fail }))
+  await act(async () => reject(new Error('offline')))
+  // 付けられなくなったタグは欄から外れる。外れた入力では数え直せないので、数えられなかった表示と読み直しは残さない。
+  expect(dialog().getByRole('alert').textContent).toContain('このタグは手動で付けられません')
+  expect(dialog().queryByText('対象を数えられませんでした')).toBeNull()
+  expect(dialog().queryByRole('button', { name: 'もう一度読み込む' })).toBeNull()
+  expect(tagNames()).toEqual(['再来店'])
+  expect(next().disabled).toBe(true)
+  fireEvent.change(dialog().getByRole('combobox', { name: 'どのタグ' }), { target: { value: 'manual-2' } })
+  expect(next().disabled).toBe(false)
+  calls.preview.mockResolvedValueOnce(preview())
+  await act(async () => fireEvent.click(next()))
+  expect(calls.preview).toHaveBeenLastCalledWith({ kind: 'explicit', friendIds: ['a', 'b'] }, { kind: 'add_tag', tagId: 'manual-2' })
+  expect(dialog().getByRole('heading', { name: 'タグを付ける' }).parentElement!.textContent).toContain('再来店')
+  expect(dialog().queryByRole('alert')).toBeNull()
+  expect(calls.create).toHaveBeenCalledTimes(1)
+})
+
+test('数え直しに失敗しても、タグが手元でまだ付けられるなら「もう一度読み込む」で同じタグを数え直せる', async () => {
+  const { ApiError } = await import('@/lib/api')
+  render(<BulkRunDialog {...props} />)
+  fireEvent.change(dialog().getByRole('combobox', { name: 'どのタグ' }), { target: { value: 'manual' } })
+  await act(async () => fireEvent.click(next()))
+  calls.create.mockRejectedValueOnce(new ApiError(404, 'このタグは手動で付けられません', 'tag_not_assignable'))
+  calls.preview.mockRejectedValueOnce(new Error('offline'))
+  await act(async () => fireEvent.click(dialog().getByRole('button', { name: '2人に実行する' })))
+  expect(dialog().getByText('対象を数えられませんでした')).toBeTruthy()
+  calls.preview.mockResolvedValueOnce(preview({ targetCount: 0, excludedCount: 2, exclusions: [{ reason: 'このタグは手動で付けられません', count: 2 }] }))
+  await act(async () => fireEvent.click(dialog().getByRole('button', { name: 'もう一度読み込む' })))
+  expect(calls.preview).toHaveBeenCalledTimes(3)
+  expect(dialog().getByRole('heading', { name: 'タグを付ける' }).parentElement!.textContent).toContain('来店')
+  expect(calls.create).toHaveBeenCalledTimes(1)
+})
+
+test('数え直しの間に閉じて開き直したら、古い数え直しの失敗を新しい窓に出さない', async () => {
+  const { ApiError } = await import('@/lib/api')
+  let reject!: (reason: unknown) => void
+  const view = render(<BulkRunDialog {...props} />)
+  fireEvent.change(dialog().getByRole('combobox', { name: 'どのタグ' }), { target: { value: 'manual' } })
+  await act(async () => fireEvent.click(next()))
+  calls.create.mockRejectedValueOnce(new ApiError(404, 'このタグは手動で付けられません', 'tag_not_assignable'))
+  calls.preview.mockReturnValueOnce(new Promise((_, fail) => { reject = fail }))
+  await act(async () => fireEvent.click(dialog().getByRole('button', { name: '2人に実行する' })))
+  view.rerender(<BulkRunDialog {...props} open={false} />)
+  view.rerender(<BulkRunDialog {...props} />)
+  await act(async () => reject(new Error('offline')))
+  expect(dialog().queryByRole('alert')).toBeNull()
+  expect(dialog().queryByText('対象を数えられませんでした')).toBeNull()
+  expect(calls.create).toHaveBeenCalledTimes(1)
+})
+
+test('断られた理由は、付けられる別のタグを選んだ時点で消す（自動で欄が空になっただけでは残す）', async () => {
+  let reject!: (reason: unknown) => void
+  await rejectAfterTagChanged(new Promise((_, fail) => { reject = fail }))
+  await act(async () => reject(new Error('offline')))
+  expect(dialog().getByRole('alert').textContent).toContain('このタグは手動で付けられません')
+  fireEvent.change(dialog().getByRole('combobox', { name: 'どのタグ' }), { target: { value: 'manual-2' } })
+  expect(dialog().queryByRole('alert')).toBeNull()
+  expect(calls.preview).toHaveBeenCalledTimes(2)
+})

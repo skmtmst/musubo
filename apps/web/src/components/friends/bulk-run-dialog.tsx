@@ -104,9 +104,10 @@ export default function BulkRunDialog({
 
   const operation = useCallback(() => buildBulkOperation(operationKind, input), [operationKind, input])
 
-  const loadPreview = useCallback(async () => {
+  /** 数え直して確認へ進めたら true、数えられなかったら false。閉じた・切り替わった後の古い返事は undefined。 */
+  const loadPreview = useCallback(async (): Promise<boolean | undefined> => {
     const op = operation()
-    if (!op || friendIds.length === 0) return
+    if (!op || friendIds.length === 0) return undefined
     requestRef.current = {
       accountId,
       targetKey,
@@ -124,17 +125,21 @@ export default function BulkRunDialog({
     try {
       /* **対象はサーバーが数え直す。** 画面の選択数を実行数として扱わない。 */
       const res = await api.friends.bulkPreview(selection, op)
-      if (!stillHere()) return
+      if (!stillHere()) return undefined
       if (!res.success) throw new Error('failed')
       setPreview(res.data)
       setPreviewState('idle')
       setPhase('confirm')
+      return true
     } catch (err) {
-      if (!stillHere()) return
+      if (!stillHere()) return undefined
       const status = err instanceof ApiError ? err.status : undefined
       /* 権限不足は取得失敗と別。候補も個人情報も描かない。 */
       setPreviewState(status === 403 ? 'forbidden' : 'error')
       setPreview(null)
+      /* 確認から数え直して失敗したときも、失敗と読み直しの口がある入力の手順へ戻す（確認は対象が無いと空になる）。 */
+      setPhase('operation')
+      return false
     }
   }, [accountId, friendIds, operation, selection, targetKey])
 
@@ -236,8 +241,14 @@ export default function BulkRunDialog({
         サーバーで数え直した最新の対象と理由を確認へ出す。数え直しに失敗したら今までの失敗の表示。
       */
       if (err instanceof ApiError && err.code === 'tag_not_assignable') {
-        setPhase('operation')
-        await loadPreview()
+        /*
+          確認の画面のまま数え直す。先に入力の手順へ戻すと、付けられなくなったタグを入力欄が外し、
+          確認に出すタグ名と読み直しに使う入力が消える。数え直せなかったら断られた理由を失敗欄に残す。
+        */
+        const counted = await loadPreview()
+        if (counted === false && stillHere()) {
+          setFailure({ kind: 'failure', message: err.message.startsWith('API error') ? '選んだタグは今は付けられません。別のタグを選んでください。' : err.message, canReload: false })
+        }
         return
       }
       setFailure(failureOf({
@@ -415,7 +426,14 @@ export default function BulkRunDialog({
             ))}
             <div className={styles.field}>
               <h3 className={styles.panelTitle}>実行内容</h3>
-              <BulkOperationEditor kind={operationKind} accountId={accountId} tags={tags} input={input} onChange={setInput} disabled={previewState === 'loading'} />
+              <BulkOperationEditor kind={operationKind} accountId={accountId} tags={tags} input={input} disabled={previewState === 'loading'}
+                onChange={(next) => {
+                  /* 別のタグなどを選んだら、前の入力で断られた理由を消す。欄が自動で空になっただけなら残す。 */
+                  if (next.resourceId && next.resourceId !== input.resourceId) setFailure(null)
+                  setInput(next)
+                  /* 数えられなかったのは前の入力。選び直したら失敗の表示を消す（付けられなくなったタグを欄が外したときも同じ）。 */
+                  setPreviewState((state) => state === 'error' ? 'idle' : state)
+                }} />
             </div>
             {previewState === 'loading' ? <ListState kind="loading" title="対象を数えています" /> : null}
             {previewState === 'error' ? (
