@@ -624,6 +624,15 @@ export async function updateTagDefinition(
     if (latest && latest.version !== input.expectedVersion) {
       throw new TagDefinitionError('version_conflict', '別の人が先にタグを更新しました');
     }
+    if (actionGuard) {
+      const stillCurrent = await db.prepare(`SELECT 1 AS ok FROM common_actions ca
+        JOIN common_action_bindings b ON b.common_action_id=ca.id
+        WHERE ca.id=? AND ca.line_account_id=? AND ca.current_draft_version_id=?
+          AND b.consumer_type='tag' AND b.consumer_id=? AND b.consumer_path='tag.added'`)
+        .bind(current.automation!.id,input.lineAccountId,existingDraftId,input.tagId)
+        .first<{ok:number}>().catch(() => undefined);
+      if (stillCurrent === null) throw new TagDefinitionError('automation_conflict', '連動アクションの下書き版が変わりました');
+    }
     throw err;
   }
   if (batchChanges(results, 0) !== 1) {

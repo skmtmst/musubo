@@ -42,3 +42,23 @@ it('only replays a receipt committed by a winning writer using the same key', as
   expect(raw.prepare('SELECT count(*) AS n FROM tag_update_requests').get()).toEqual({n:1});
   raw.close();
 });
+
+it('reports a linked action draft race as conflict without committing a receipt', async () => {
+  const raw=new Database(':memory:');
+  raw.exec(readFileSync(new URL('../bootstrap.sql',import.meta.url),'utf8'));
+  raw.exec(`INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret) VALUES('a','c','A','','');
+    INSERT INTO tags(id,line_account_id,name,version) VALUES('t','a','original',1);`);
+  const base=asD1(raw);
+  const created=await updateTagDefinition(base,{tagId:'t',lineAccountId:'a',expectedVersion:1,actions:[{id:'x',type:'add_tag',params:{tagId:'t'}}]});
+  const automation=created.detail.automation!;
+  raw.prepare("INSERT INTO common_action_versions(id,common_action_id,version_number,status,action_config) VALUES('other',?,2,'draft','[]')").run(automation.id);
+  const db={...base,batch:async(statements:D1PreparedStatement[])=>{
+    raw.prepare("UPDATE common_actions SET current_draft_version_id='other' WHERE id=?").run(automation.id);
+    return base.batch(statements);
+  }} as D1Database;
+  await expect(updateTagDefinition(db,{tagId:'t',lineAccountId:'a',expectedVersion:2,
+    automationId:automation.id,automationDraftVersion:automation.draftVersion!.id,actions:[]},{idempotencyKey:'draft-race'}))
+    .rejects.toMatchObject({code:'automation_conflict'});
+  expect(raw.prepare('SELECT count(*) AS n FROM tag_update_requests').get()).toEqual({n:0});
+  raw.close();
+});
