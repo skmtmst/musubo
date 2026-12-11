@@ -4,6 +4,7 @@ import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 import Button from './button/index.js';
 import Icon from './icon.js';
 import styles from './confirm-dialog.module.css';
+import ActionGroup from './action-group.js';
 
 /**
  * LIFF 共通の確認窓。管理画面の ConfirmDialog と同じ形
@@ -168,7 +169,7 @@ export default function ConfirmDialog({
           </p>
         )}
         {footer ??
-        <div className={`${footerSpacing} flex gap-2`}>
+        <div className={footerSpacing}><ActionGroup>
           <Button variant="secondary" ref={cancelRef} onClick={onCancel} disabled={busy}>
             {cancelLabel}
           </Button>
@@ -177,7 +178,7 @@ export default function ConfirmDialog({
               {busy ? '処理中…' : confirmLabel}
             </Button>
           ) : null}
-        </div>}
+        </ActionGroup></div>}
       </div>
     </div>
   );

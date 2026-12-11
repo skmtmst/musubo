@@ -1,0 +1,7 @@
+.group { container-type: inline-size; display: flex; flex-wrap: wrap; align-items: stretch; gap: var(--liff-space-2, 8px); }
+.group > :is(button, a) { flex: 1 1 max-content; width: auto; min-width: 0; max-width: 100%; min-height: var(--liff-action-height, 48px); white-space: nowrap; }
+
+/* 330幅の確認窓でも、長い操作名を1行のまま読める余白にする。 */
+@container (max-width: 280px) {
+  .group > :is(button, a) { padding-inline: var(--liff-space-2, 8px); font-size: 13px; }
+}

@@ -17,6 +17,7 @@ type RefObject,
 import { joinDescribedBy,useFieldContext } from './field-context'
 import HelpTip from './help-tip'
 import Button from './button'
+import MediaThumbnail from './media-thumbnail'
 import { usePermissionLockTip } from './permission-lock-tip'
 import styles from './media-slot.module.css'
 export { MediaLimitNote } from './media-slot-limit'
@@ -494,8 +495,9 @@ export default function MediaSlot({
     body = (
       <>
         {kind === 'image' ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img width={320} height={240} className={styles.preview} data-fit={fit} src={value ?? ''} alt={previewAlt ?? title.replace(/を追加$/, '')} />
+          <span className={styles.preview} data-fit={fit}>
+            <MediaThumbnail key={value} kind="image" size="compact" src={value ?? ''} alt={previewAlt ?? title.replace(/を追加$/, '')} failedLabel="画像を表示できません" />
+          </span>
         ) : kind === 'video' ? (
           <video className={styles.preview} data-fit={fit} src={value ?? ''} preload="metadata" muted aria-label={previewAlt ?? valueName ?? noun} />
         ) : (
