@@ -1,3 +1,4 @@
+- [画面7件の修正を列車W3へ取り込んだ記録](screen-fixes-on-w3-1212.md)
 - [承認済みE12を列車W3へ取り込んだ記録](preview-first-on-w3-1212.md)
 - [列車W2の再点検による修正履歴](release-log/unreleased/464-kenta-w2-review-fixes-1211.md)
 - [飲食店の本人確認の回帰確認履歴](release-log/unreleased/446-kenta-rt-liff-auth-1211.md)
@@ -1769,6 +1770,7 @@
 - [イベントの日時と時間帯の調査記録](qa/event-store-timezone-1211.md) — 調査記録・イベントの全対象と他の機能の同じ症状、確認 2026-12-11。
 - [はじめにやることの「予約の流れを試す」の反映履歴](release-log/unreleased/429-claude-guide-booking-trial.md) — 反映履歴、確認 2026-12-10。
 - [はじめにやることの「リッチメニューを公開まで行う」の反映履歴](release-log/unreleased/431-claude-guide-rich-menu-publish.md) — 反映履歴、確認 2026-12-10。
+- [画面と回答フォームの不具合修正](release-log/unreleased/488-kenta-screen-fixes-1211.md) — 反映履歴、確認 2026-12-11。
 - [Googleの審査の手順書の見直しの反映履歴](release-log/unreleased/432-claude-google-review-manual-fix.md) — 反映履歴、確認 2026-12-10。
 - [統括のバナー生成の配る窓の反映履歴](release-log/unreleased/433-claude-hq-banner-distribute-popup.md) — 反映履歴、確認 2026-12-10。
 - [予約メールのぐるなびの予約者名の直しの反映履歴](release-log/unreleased/438-claude-reservation-mail-gurunavi-name.md) — 反映履歴、確認 2026-12-10。
