@@ -12,3 +12,10 @@ it('同じ店のフォルダと未分類を許可する',async()=>{
  expect(await validateReminderFolder(db,'folder','shop')).toBeNull()
  expect(await validateReminderFolder(db,null,'shop')).toBeNull()
 })
+it('共有フォルダは一覧で見える権限の人に限り保存できる',async()=>{
+ f.folder.mockResolvedValue({id:'shared',kind:'reminder',account_id:null})
+ expect(await validateReminderFolder(db,'shared','shop',async()=>true)).toBeNull()
+ expect(await validateReminderFolder(db,'shared','shop',async()=>false)).not.toBeNull()
+ f.folder.mockResolvedValue({id:'other',kind:'reminder',account_id:'other-shop'})
+ expect(await validateReminderFolder(db,'other','shop',async()=>true)).not.toBeNull()
+})
