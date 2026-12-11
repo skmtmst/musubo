@@ -94,7 +94,7 @@ export default function McpLogV8() {
 
   const connection = load.kind === 'ready' ? load.connection : null
   const stop = async () => {
-    if (!stopTarget || !permissions.stop || readListUrlParam('connection') !== stopTarget.selectedConnection || !connection || connection.id !== stopTarget.connection.id || connection.version !== stopTarget.connection.version || connection.status !== 'active') {
+    if (!stopTarget?.accountId || !permissions.stop || readListUrlParam('connection') !== stopTarget.selectedConnection || !connection || connection.id !== stopTarget.connection.id || connection.version !== stopTarget.connection.version || connection.status !== 'active') {
       setError('接続が変わりました。読み直してから、もう一度選んでください。')
       return
     }
@@ -102,7 +102,7 @@ export default function McpLogV8() {
     setBusy(true)
     setError('')
     try {
-      await mcpApi.stop(target.id, target.version, accountId)
+      await mcpApi.stop(target.id, target.version, stopTarget.accountId)
       notifyToast(`「${target.name}」を止めました。次の呼び出しから使えません`)
       setStopTarget(null)
       void fetchLogs()
