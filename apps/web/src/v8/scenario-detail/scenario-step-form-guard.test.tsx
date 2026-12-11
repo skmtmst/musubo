@@ -116,6 +116,8 @@ describe('ScenarioStepForm のステップ順序入力と保存中キャンセ�
     await act(async () => { fireEvent.click(saveButton) })
     expect(onSave).not.toHaveBeenCalled()
     expect(missingLine()?.textContent).toBe('保存できません。ステップ順序を入れてください。')
+    expect(saveButton.closest('[data-button-row]')).not.toBeNull()
+    expect(missingLine()?.parentElement).toBe(saveButton.closest('[data-button-row]'))
     expect(orderInput.getAttribute('aria-invalid')).toBe('true')
     await waitFor(() => expect(document.activeElement).toBe(orderInput))
 

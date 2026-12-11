@@ -1,4 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react'
+import { MissingInputHostLine, MissingInputHostProvider, useMissingInputHost, useMissingInputHostContext } from './missing-input-host'
 import styles from './sticky-bar.module.css'
 import { normalizeStickyDestructiveActions, normalizeStickySaveActions, separateStickyInputReasons } from './sticky-save-actions'
 
@@ -76,47 +77,57 @@ export default function StickyBar({
   presentation?: 'account-registration' | 'account-handover' | 'distribution' | 'support-reply'
   className?: string
 }) {
+  const inheritedMissingHost = useMissingInputHostContext()
+  const ownMissingHost = useMissingInputHost()
+  const missingHost = inheritedMissingHost ?? ownMissingHost
   const separated = separateStickyInputReasons(presentation ? actions : normalizeStickySaveActions(actions))
   const sharedActions = separated.actions
   if (presentation) return (
-    <div data-shared-part="sticky-bar" className={[styles.inlineBar, className].filter(Boolean).join(' ')} data-presentation={presentation}>
-      {status}
-      {sharedActions}
-    </div>
+    <MissingInputHostProvider host={missingHost}>
+      <div data-shared-part="sticky-bar" className={[styles.inlineBar, className].filter(Boolean).join(' ')} data-presentation={presentation}>
+        {status}
+        {sharedActions}
+        <MissingInputHostLine host={missingHost} />
+      </div>
+    </MissingInputHostProvider>
   )
   if (split) return (
-    <div data-shared-part="sticky-bar" className={[styles.bar, styles.splitBar, outlined ? styles.outlined : null, className].filter(Boolean).join(' ')}
-      style={{ '--sticky-trailing-width': split.trailingWidth } as CSSProperties}>
-      <div className={styles.splitLead}>{split.lead}</div>
-      <div className={styles.splitTrailing}>
-        {info ? <div className={styles.info}>{info}</div> : null}
-        <div className={styles.actions} data-sticky-actions>{sharedActions}</div>
+    <MissingInputHostProvider host={missingHost}>
+      <div data-shared-part="sticky-bar" className={[styles.bar, styles.splitBar, outlined ? styles.outlined : null, className].filter(Boolean).join(' ')}
+        style={{ '--sticky-trailing-width': split.trailingWidth } as CSSProperties}>
+        <div className={styles.splitLead}>{split.lead}</div>
+        <div className={styles.splitTrailing}>
+          {info ? <div className={styles.info}>{info}</div> : null}
+          <div className={styles.actions} data-sticky-actions>{sharedActions}<MissingInputHostLine host={missingHost} /></div>
+        </div>
       </div>
-    </div>
+    </MissingInputHostProvider>
   )
   return (
-    <div
-      data-shared-part="sticky-bar"
-      data-sticky-layout="center"
-      className={[
-        styles.bar,
-        info ? styles.withInfo : null,
-        outlined ? styles.outlined : null,
-        className,
-      ]
-        .filter(Boolean)
-        .join(' ')}
-    >
-      <div className={styles.lead} data-sticky-lead>
-        {normalizeStickyDestructiveActions(destructive)}
-        {status ? <p className={styles.status} title={typeof status === 'string' ? status : undefined}>{status}</p> : null}
-        {leadAction}
-        {info ? <div className={styles.info}>{info}</div> : null}
+    <MissingInputHostProvider host={missingHost}>
+      <div
+        data-shared-part="sticky-bar"
+        data-sticky-layout="center"
+        className={[
+          styles.bar,
+          info ? styles.withInfo : null,
+          outlined ? styles.outlined : null,
+          className,
+        ]
+          .filter(Boolean)
+          .join(' ')}
+      >
+        <div className={styles.lead} data-sticky-lead>
+          {normalizeStickyDestructiveActions(destructive)}
+          {status ? <p className={styles.status} title={typeof status === 'string' ? status : undefined}>{status}</p> : null}
+          {leadAction}
+          {info ? <div className={styles.info}>{info}</div> : null}
+        </div>
+        <div className={styles.actions} data-sticky-actions>{sharedActions}<MissingInputHostLine host={missingHost} /></div>
+        {/* 左の補足の有無によらず、真ん中の操作のために右側も同じ幅を持つ。 */}
+        <div aria-hidden="true" />
       </div>
-      <div className={styles.actions} data-sticky-actions>{sharedActions}</div>
-      {/* 左の補足の有無によらず、真ん中の操作のために右側も同じ幅を持つ。 */}
-      <div aria-hidden="true" />
-    </div>
+    </MissingInputHostProvider>
   )
 }
 

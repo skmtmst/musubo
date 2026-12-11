@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import Button from './button'
+import Dialog, { DialogActions } from './dialog'
 import StickyBar from './sticky-bar'
 
 afterEach(cleanup)
@@ -136,4 +137,54 @@ it('フォームの送信ボタンでも、入力不足の押せる保存は本�
   act(() => { button.click() })
   expect(save).toHaveBeenCalledOnce()
   expect(submitted).toHaveBeenCalledOnce()
+})
+
+it('Dialog の confirmMissingInput と DialogActions の両方で、中央のボタン列に閉じ込めずフッター全幅の段に出し、権限・busy・無効理由を保つ', () => {
+  const confirm = vi.fn(), check = vi.fn(), cancel = vi.fn()
+  const view = render(
+    <Dialog open modal={false} title="予約を入れる" onCancel={cancel} onConfirm={confirm} confirmLabel="予約を入れる" footerLead="ステップ 1" confirmMissingInput={{ reason: 'お名前を入れてください。', onPress: check }} />,
+  )
+  const submit = screen.getByRole('button', { name: '予約を入れる' }) as HTMLButtonElement
+  fireEvent.click(submit)
+  expect(confirm).not.toHaveBeenCalled()
+  expect(check).toHaveBeenCalledTimes(1)
+  const dialogAlert = screen.getByRole('alert')
+  expect(dialogAlert.textContent).toBe('保存できません。お名前を入れてください。')
+  expect(dialogAlert.parentElement?.hasAttribute('data-dialog-actions')).toBe(true)
+  expect(submit.parentElement?.contains(dialogAlert)).toBe(false)
+  expect(submit.getAttribute('aria-describedby')).toBe(dialogAlert.id)
+
+  /* 権限ロック・処理中・ほかの押せない理由は confirmMissingInput より先に効く。 */
+  view.rerender(<Dialog open modal={false} title="予約を入れる" onCancel={cancel} onConfirm={confirm} confirmLabel="予約を入れる" confirmLockedReason="権限がありません。" confirmMissingInput={{ reason: 'お名前を入れてください。', onPress: check }} />)
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(screen.getByRole('button', { name: '予約を入れる' }).getAttribute('aria-disabled')).toBe('true')
+  fireEvent.click(screen.getByRole('button', { name: '予約を入れる' }))
+  expect(check).toHaveBeenCalledTimes(1)
+
+  view.rerender(<Dialog open modal={false} title="予約を入れる" onCancel={cancel} onConfirm={confirm} confirmLabel="予約を入れる" busy confirmMissingInput={{ reason: 'お名前を入れてください。', onPress: check }} />)
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect((screen.getByRole('button', { name: '処理中…' }) as HTMLButtonElement).disabled).toBe(true)
+
+  view.rerender(<Dialog open modal={false} title="予約を入れる" onCancel={cancel} onConfirm={confirm} confirmLabel="予約を入れる" confirmDisabled confirmDisabledReason="この曜日は休みです。" confirmMissingInput={{ reason: 'お名前を入れてください。', onPress: check }} />)
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(screen.getByRole('status').textContent).toBe('この曜日は休みです。')
+
+  /* DialogActions（leadingAction あり）でも同じく中央列の外・フッター全幅の段へ出す。 */
+  const upload = vi.fn(), checkFiles = vi.fn()
+  view.rerender(
+    <Dialog open modal={false} title="ファイルを入れる" onCancel={cancel} footer={
+      <DialogActions leadingAction={<span>0件を選択中</span>}>
+        <Button variant="primary" onClick={upload} missingInput={{ reason: 'ファイルを入れてください。', onPress: checkFiles }}>0件を登録する</Button>
+      </DialogActions>
+    } />,
+  )
+  const uploadBtn = screen.getByRole('button', { name: '0件を登録する' })
+  fireEvent.click(uploadBtn)
+  expect(upload).not.toHaveBeenCalled()
+  expect(checkFiles).toHaveBeenCalledOnce()
+  const actionsAlert = screen.getByRole('alert')
+  expect(actionsAlert.textContent).toBe('保存できません。ファイルを入れてください。')
+  expect(actionsAlert.parentElement?.hasAttribute('data-dialog-actions')).toBe(true)
+  expect(uploadBtn.parentElement?.contains(actionsAlert)).toBe(false)
+  expect(uploadBtn.getAttribute('aria-describedby')).toBe(actionsAlert.id)
 })

@@ -145,6 +145,8 @@ describe('メディアを入れる窓', () => {
     await press('0件を登録する')
     expect(calls.prepare).toHaveLength(0)
     expect(missingLine()?.textContent).toBe('保存できません。ファイルを入れてください。')
+    expect(missingLine()?.parentElement?.hasAttribute('data-dialog-actions')).toBe(true)
+    expect(zero.parentElement?.contains(missingLine()!)).toBe(false)
     expect(slot().getAttribute('aria-invalid')).toBe('true')
     await settle()
     expect(slot().contains(document.activeElement)).toBe(true)

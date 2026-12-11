@@ -9,7 +9,7 @@ import type { StepMessageKind } from '@/components/scenarios/message-type-tabs'
 import QuestionEditor, { emptyQuestion, withChoiceKeys, type ScenarioQuestion } from '@/components/scenarios/question-editor'
 import ScheduleInput, { buildSchedulePayload } from '@/components/scenarios/schedule-input'
 import StepPreview from '@/components/scenarios/step-preview'
-import Button from '@/components/shared/button'
+import Button, { ButtonRow } from '@/components/shared/button'
 import Checkbox from '@/components/shared/checkbox'
 import { emptyValue } from '@/components/shared/empty-value'
 import { EntityKindField } from '@/components/shared/entity-picker-sources'
@@ -407,7 +407,7 @@ export function ScenarioStepForm({
 
         {stepError && <p className="text-danger text-xs">{stepError}</p>}
 
-        <div className="flex gap-2">
+        <ButtonRow>
           <Button
             variant="primary"
             onClick={handleSaveStep}
@@ -430,7 +430,7 @@ export function ScenarioStepForm({
             キャンセル
           </Button>
           {stepDraft.label ? <p className="text-ink-secondary self-center text-xs" aria-live="polite" data-autosave-status>{scenarioDraftStatus(stepDraft.label)}</p> : null}
-        </div>
+        </ButtonRow>
       </div>
 
       {/*

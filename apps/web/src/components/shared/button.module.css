@@ -449,6 +449,24 @@ html:root .button:is(.standard, .field, .compact)[data-text-content]:is(:not([da
   overflow-wrap: anywhere;
 }
 
+.buttonRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--polish-space-row);
+  min-width: 0;
+}
+.buttonRow[data-align='center'] {
+  justify-content: center;
+}
+.buttonRow > .disabledReason {
+  order: 1;
+  min-width: 0;
+}
+.buttonRow:not([data-align='center']) > :is(.missingInput, .disabledReason) {
+  text-align: left;
+}
+
 /* 縦の段でも通常の操作は内容幅。全幅の指定は呼ぶ側の契約を保つ。 */
 :root .button:not([data-full-width]) { align-self: center; }
 html:root .button[data-permission-locked], html:root .button[data-permission-locked]:is(:hover, :active) {

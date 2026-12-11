@@ -125,8 +125,8 @@
   overflow-wrap: anywhere;
   color: var(--color-danger);
 }
-.inlineBar:has(:global([data-button-error])),
-.splitTrailing .actions:has(:global([data-button-error])) { flex-wrap: wrap; }
+.inlineBar:has(:is(:global([data-button-error]), :global([data-missing-input]))),
+.splitTrailing .actions:has(:is(:global([data-button-error]), :global([data-missing-input]))) { flex-wrap: wrap; }
 
 /*
  * 1440 では、左の削除と中央の操作がぶつかることがある。

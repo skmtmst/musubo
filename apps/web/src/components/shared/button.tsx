@@ -5,6 +5,7 @@ import { Check, LoaderCircle, ArrowUpRight, LogIn, Settings, RotateCcw } from 'l
 import React, { useEffect, useId, useLayoutEffect, useRef, useState, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import styles from './button.module.css'
 import { normalizeActionLabel, normalizeActionNode } from './action-words'
+import { MISSING_INPUT_PRESSED, useMissingInputHostContext } from './missing-input-host'
 import { usePermissionLockTip } from './permission-lock-tip'
 
 type CommonProps = {
@@ -113,9 +114,6 @@ export function openPendingExternalTab(): Window | null {
 
 /** 「完了」の見せ時間（★管理画面 仕上げ §2: 1.2秒）。 */
 const DONE_FLASH_MS = 1200
-
-/** 入力不足の押せる保存が押された知らせ（同じ画面のほかの押せる保存の1行を消す）。 */
-const MISSING_INPUT_PRESSED = 'shared-button:missing-input-pressed'
 
 /**
  * Pencil V5 の `nBRKk`（主要）と `uzNEC`（副次）を正本にした共通ボタン。
@@ -236,20 +234,34 @@ function NativeButton(props: NativeButtonProps & { classes: string }) {
    * 入力不足の「押せる保存」（missingInput を渡した画面だけ）。押した後だけ「保存できません。〜」の1行を出し、
    * 入力がそろって理由が無くなったら1行を消す（もう一度空にしても、押すまでは出さない）。
    */
+  const missingHost = useMissingInputHostContext()
   const missingReason = missingInput?.reason || null
   const missingActive = Boolean(missingReason) && !permissionLocked && !ariaLocked && !disabled && !busyNow
   const [missingPressed, setMissingPressed] = useState(false)
   if (missingPressed && !missingReason) setMissingPressed(false)
   const missingLineId = useId()
-  const missingShown = missingActive && missingPressed
+  const missingShown = missingHost
+    ? missingActive && !buttonProps.hidden && missingHost.entry?.sourceId === missingLineId
+    : missingActive && missingPressed
   /* 同じ画面で別の押せる保存が押されたら、こちらの1行は消す（1行を2本重ねない）。 */
   const hasMissingInput = Boolean(missingInput)
+  const activeMissingReason = missingActive && !buttonProps.hidden ? missingReason : null
+  const syncMissingHost = missingHost?.sync
+  const clearMissingHost = missingHost?.clear
+  useLayoutEffect(() => {
+    if (!syncMissingHost || !hasMissingInput) return
+    syncMissingHost(missingLineId, missingLineId, activeMissingReason)
+  }, [syncMissingHost, hasMissingInput, missingLineId, activeMissingReason])
+  useLayoutEffect(() => {
+    if (!clearMissingHost || !hasMissingInput) return
+    return () => clearMissingHost(missingLineId)
+  }, [clearMissingHost, hasMissingInput, missingLineId])
   useEffect(() => {
-    if (!hasMissingInput) return
+    if (missingHost || !hasMissingInput) return
     const pressedElsewhere = (event: Event) => { if ((event as CustomEvent<string>).detail !== missingLineId) setMissingPressed(false) }
     window.addEventListener(MISSING_INPUT_PRESSED, pressedElsewhere)
     return () => window.removeEventListener(MISSING_INPUT_PRESSED, pressedElsewhere)
-  }, [hasMissingInput, missingLineId])
+  }, [missingHost, hasMissingInput, missingLineId])
 
   /* done が true になったら 1.2 秒だけ ✓ を出して元の文字へ戻す。 */
   const [doneFlashing, setDoneFlashing] = useState(false)
@@ -334,10 +346,14 @@ function NativeButton(props: NativeButtonProps & { classes: string }) {
     if (busyNow || disabled || automaticLock.current) return
     // 入力不足の押せる保存：保存は呼ばず、欄の検査（赤くして1つ目へ移る）と「保存できません」の1行だけ。
     // フォームの中の送信ボタン（type=submit）でも本来の送信を起こさない。
-    if (missingActive && missingInput) {
+    if (missingActive && missingInput && missingReason) {
       event.preventDefault()
-      window.dispatchEvent(new CustomEvent(MISSING_INPUT_PRESSED, { detail: missingLineId }))
-      setMissingPressed(true)
+      if (missingHost) {
+        missingHost.show({ sourceId: missingLineId, lineId: missingLineId, reason: missingReason })
+      } else {
+        window.dispatchEvent(new CustomEvent(MISSING_INPUT_PRESSED, { detail: missingLineId }))
+        setMissingPressed(true)
+      }
       missingInput.onPress()
       return
     }
@@ -422,7 +438,7 @@ function NativeButton(props: NativeButtonProps & { classes: string }) {
     </button>
     {lock.node}
     {disabled && !buttonProps.hidden && !permissionLocked && !busyNow && disabledReason ? <span className={styles.disabledReason} role="status">{disabledReason}</span> : null}
-    {missingShown && !buttonProps.hidden ? <span id={missingLineId} className={styles.missingInput} role="alert" data-missing-input="">{`保存できません。${missingReason}`}</span> : null}
+    {!missingHost && missingShown && !buttonProps.hidden ? <span id={missingLineId} className={styles.missingInput} role="alert" data-missing-input="">{`保存できません。${missingReason}`}</span> : null}
     {automaticError ? <span className="text-caption" role="alert" data-button-error>{automaticError}</span> : null}
   </>)
 }
@@ -443,4 +459,9 @@ const ACCOUNT_ACTIONS = {
 export function AccountActionButton({ action, ...props }: Omit<NativeButtonProps, 'children' | 'icon'> & { action: keyof typeof ACCOUNT_ACTIONS }) {
   const { label, icon: Icon } = ACCOUNT_ACTIONS[action]
   return <Button {...props} icon={Icon ? <Icon aria-hidden="true" /> : undefined}>{label}</Button>
+}
+
+/** 本文内の操作を横に並べ、入力不足や押せない理由の1行を同じ幅の下段へ折り返す。 */
+export function ButtonRow({ align = 'start', children }: { align?: 'start' | 'center'; children: ReactNode }) {
+  return <div className={styles.buttonRow} data-button-row="" data-align={align === 'center' ? 'center' : undefined}>{children}</div>
 }
