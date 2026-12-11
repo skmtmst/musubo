@@ -300,9 +300,9 @@ it.each(['bookings', 'people'])('飲食の %s タブ内に一覧を表示し、�
   vi.spyOn(restaurantTestApi, 'snapshot').mockResolvedValue({ success: true, data: snapshotOf({
     stores: [{ ...store, line_account_id: 'a' }], reservations: [booking], reservationTotal: 1,
   }) } as Awaited<ReturnType<typeof restaurantTestApi.snapshot>>)
-  vi.spyOn(restaurantTestApi, 'openingHours').mockResolvedValue({ data: { storeId: 'store-1', hours: [], version: 1, updatedBy: null, updatedAt: null } })
-  vi.spyOn(restaurantTestApi, 'reservationsDay').mockResolvedValue({ data: { date: '2099-01-01', reservations: [], closures: [] } })
-  vi.spyOn(restaurantTestApi, 'customerHistory').mockResolvedValue({ data: { visitCount: 0, visits: [] } })
+  vi.spyOn(restaurantTestApi, 'openingHours').mockResolvedValue({ success: true, data: { storeId: 'store-1', hours: [], hoursStatus: 'available', version: 1, updatedBy: null, updatedAt: null } })
+  vi.spyOn(restaurantTestApi, 'reservationsDay').mockResolvedValue({ success: true, data: { date: '2099-01-01', reservations: [], closures: [] } })
+  vi.spyOn(restaurantTestApi, 'customerHistory').mockResolvedValue({ success: true, data: { visitCount: 0, visits: [] } })
   vi.spyOn(reservationBoardApi, 'floors').mockResolvedValue({ success: true, data: [] })
   vi.spyOn(api.friends, 'list').mockResolvedValue({ success: true, data: { items: [{
     id: 'dashboard-friend', lineAccountId: 'a', displayName: 'お客さまの見本', tags: [], metadata: {},
