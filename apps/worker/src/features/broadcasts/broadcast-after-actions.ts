@@ -53,18 +53,9 @@ export async function sweepBroadcastAfterActions(
        FROM broadcast_send_claims c
        JOIN broadcasts b ON b.id = c.broadcast_id
       WHERE b.after_action_version_id IS NOT NULL AND c.state = 'sent'
-        AND NOT EXISTS (
-          SELECT 1 FROM broadcast_after_action_runs r
-           WHERE r.broadcast_id = c.broadcast_id AND r.friend_id = c.friend_id
-             AND r.status = 'done'
-        )
-      UNION
-     SELECT DISTINCT broadcast_id FROM broadcast_after_action_runs
-      WHERE status IN ('pending', 'failed') AND attempt_count < max_attempts
-      LIMIT ?`,
-  ).bind(input.limit ?? 50).all<{ broadcast_id: string }>();
+      ORDER BY c.broadcast_id`,
+  ).all<{ broadcast_id: string }>();
   for (const row of rows.results ?? []) {
-    total.broadcasts += 1;
     try {
       const result = await processBroadcastAfterActions(db, {
         broadcastId: row.broadcast_id,
@@ -72,8 +63,10 @@ export async function sweepBroadcastAfterActions(
         executors: input.executors,
         executorDependencies: input.executorDependencies,
       });
+      if (result.done || result.failed) total.broadcasts += 1;
       total.done += result.done;
       total.failed += result.failed;
+      if (total.broadcasts >= (input.limit ?? 50)) break;
     } catch (error) {
       logger.error("services_broadcast_after_actions_failed");
     }
@@ -192,23 +185,16 @@ export async function processBroadcastAfterActions(
         AND NOT EXISTS (
           SELECT 1 FROM broadcast_after_action_runs r
            WHERE r.broadcast_id = c.broadcast_id AND r.friend_id = c.friend_id
-             AND r.status = 'done'
+             AND r.status = 'done' AND r.action_id IN (SELECT value FROM json_each(?))
+           GROUP BY r.friend_id HAVING COUNT(DISTINCT r.action_id) = ?
         )
       ORDER BY c.friend_id
       LIMIT ?`,
-  ).bind(input.broadcastId,...scope.bindings,limit).all<{ friend_id: string }>();
+  ).bind(input.broadcastId,...scope.bindings,JSON.stringify(plan.map(action => action.id)),plan.length,limit).all<{ friend_id: string }>();
 
   const executors = input.executors ?? createAutomationActionExecutors(input.executorDependencies);
   for (const target of targets.results ?? []) {
     const friendId = target.friend_id;
-    const doneRow = await db.prepare(
-      `SELECT 1 FROM broadcast_after_action_runs
-        WHERE broadcast_id = ? AND friend_id = ? AND status = 'done' LIMIT 1`,
-    ).bind(input.broadcastId, friendId).first();
-    if (doneRow) {
-      result.skipped += 1;
-      continue;
-    }
     let stopped = false;
     for (const action of plan) {
       if (stopped) break;

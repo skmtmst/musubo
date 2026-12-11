@@ -1,7 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestD1, type SqliteD1 } from '../../test-utils/d1-sqlite.js';
 import { createAutomationActionExecutors } from '../automations/automation-action-executors.js';
-import { processBroadcastAfterActions } from './broadcast-after-actions.js';
+import { processBroadcastAfterActions, sweepBroadcastAfterActions } from './broadcast-after-actions.js';
 
 /*
  * 一斉配信の送信後動作は、LINEが受け付けた宛先にだけ実行する。
@@ -108,4 +108,17 @@ describe('送信後動作は受理後に実行し失敗宛先に触れない (P1
       { action_id: 'a1', status: 'failed' },
     ]);
   });
+});
+
+it.each([false, true])('recovers unfinished actions without repeating completed ones (crash=%s)', async (crash) => {
+  const plan = [1,2].map(n => ({ id: `a${n}`, type: 'add_tag', params: {tagId:'tag-done'}, onFailure:'stop' }));
+  db.raw.prepare("INSERT INTO common_action_versions(id,common_action_id,version_number,status,action_config) VALUES('cav-2','ca-1',2,'published',?)").run(JSON.stringify(plan));
+  db.raw.prepare("UPDATE broadcasts SET after_action_version_id='cav-2' WHERE id='bc-1'").run();
+  const action = vi.fn(async (context) => {
+    if (context.action.id === 'a2' && action.mock.calls.length === 2) throw new Error('temporary');
+  });
+  await processBroadcastAfterActions(db.db, {broadcastId:'bc-1',executors:{add_tag:action}});
+  if (crash) db.raw.prepare("DELETE FROM broadcast_after_action_runs WHERE action_id='a2'").run();
+  expect(await sweepBroadcastAfterActions(db.db,{executors:{add_tag:action}})).toMatchObject({done:1,failed:0});
+  expect(action.mock.calls.map(([c])=>c.action.id)).toEqual(['a1','a2','a2']);
 });
