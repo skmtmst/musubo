@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_MUSUBO_PRICE_SCHEDULE } from '@line-crm/shared';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
 import type { AuthenticatedStaff } from '../middleware/auth/principal/auth.js';
-import { stripeApi, type StripeInvoice, type StripeSubscription } from '../services/stripe-api.js';
+import { StripeApiError, stripeApi, type StripeInvoice, type StripeSubscription } from '../services/stripe-api.js';
 import { createTestD1 } from '../test-utils/d1-sqlite.js';
 import type { Env } from '../worker-env.js';
 import { hqMusuboLineAddition } from './hq-musubo-line-addition.js';
@@ -204,5 +204,56 @@ describe('LINE追加の決済再開', () => {
     expect(raw.prepare("SELECT status FROM musubo_pending_additions WHERE id='addition-one'").get()).toEqual({ status: 'paid' });
     expect(stripe.retrieveInvoice).not.toHaveBeenCalled();
     expect(stripe.retrieveSubscription).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('LINE追加の読み込みで利用できない理由を区別する', () => {
+  it.each([
+    ['DELETE FROM musubo_tenant_billing', 'MUSUBO_LINE_ADDITION_UNAVAILABLE'],
+    ["UPDATE musubo_tenant_billing SET status='ended'", 'MUSUBO_LINE_ADDITION_UNAVAILABLE'],
+    ["UPDATE musubo_line_usage SET status='ended'", 'MUSUBO_LINE_ADDITION_NO_ACTIVE_LINE'],
+    ["UPDATE tenants SET stripe_customer_id=NULL", 'MUSUBO_LINE_ADDITION_CUSTOMER_UNAVAILABLE'],
+  ])('%s は再試行を求めず条件の理由を返す', async (sql, code) => {
+    const { call, raw } = setup();
+    raw.prepare('DELETE FROM musubo_pending_additions').run();
+    raw.prepare(sql).run();
+    const stripe = stripeMocks('open');
+    const before = raw.serialize();
+    const response = await call();
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ success: false, code });
+    expect(raw.serialize().equals(before)).toBe(true);
+    expect(stripe.retrieveSubscription).not.toHaveBeenCalled();
+    expect(stripe.pay).not.toHaveBeenCalled();
+    expect(stripe.create).not.toHaveBeenCalled();
+  });
+
+  it('Stripe接続設定不足だけを503で案内し秘密の値を返さない', async () => {
+    const { call, raw } = setup();
+    const stripe = stripeMocks('open');
+    stripe.retrieveInvoice.mockRejectedValue(new StripeApiError(503, 'private-secret', 'not_configured'));
+    const before = raw.serialize();
+    const response = await call('?additionId=addition-one');
+    expect(response.status).toBe(503);
+    const body = await response.json();
+    expect(body).toMatchObject({ success: false, code: 'MUSUBO_BILLING_NOT_CONFIGURED' });
+    expect(JSON.stringify(body)).not.toContain('private-secret');
+    expect(raw.serialize().equals(before)).toBe(true);
+    expect(stripe.pay).not.toHaveBeenCalled();
+    expect(stripe.create).not.toHaveBeenCalled();
+  });
+
+  it('通信失敗を設定不足や対象外と断定せず安全な汎用エラーを返す', async () => {
+    const { call } = setup();
+    const stripe = stripeMocks('open');
+    stripe.retrieveInvoice.mockRejectedValue(new Error('private-secret'));
+    const response = await call('?additionId=addition-one');
+    expect(response.status).toBe(409);
+    const body = await response.json();
+    expect(body).not.toHaveProperty('code');
+    expect(JSON.stringify(body)).not.toContain('private-secret');
+    expect(stripe.pay).not.toHaveBeenCalled();
+    expect(stripe.create).not.toHaveBeenCalled();
   });
 });
