@@ -1,3 +1,4 @@
+import { recoverSeriesBookingEffects } from './booking-series-effects.js';
 import { logger } from '@line-crm/shared/server';
 import { recordConversionSourceEvent } from '@line-crm/db';
 import { dispatchAutomationEventWithLogging } from '../automations/automation-triggers/index.js';
@@ -22,10 +23,10 @@ interface Options { now?: Date; credentials?: GoogleServiceAccountCredentials }
 
 /** 3入口共通。成功した工程は飛ばす。LINEの到達不明は人の確認に残す。 */
 export async function runConfirmedBookingSideEffects(db: D1Database, bookingId: string, options: Options = {}): Promise<void> {
-  const row = await db.prepare(`SELECT line_account_id, friend_id, staff_id, menu_id, starts_at,
+  const row = await db.prepare(`SELECT line_account_id, friend_id, staff_id, menu_id, starts_at, series_id,
     notification_policy_snapshot FROM bookings WHERE id = ? AND status = 'confirmed'`)
     .bind(bookingId).first<{
-      line_account_id: string; friend_id: string | null; staff_id: string; menu_id: string;
+      series_id:string|null; line_account_id: string; friend_id: string | null; staff_id: string; menu_id: string;
       starts_at: string; notification_policy_snapshot: string;
     }>();
   if (!row) return;
@@ -82,7 +83,8 @@ export async function runConfirmedBookingSideEffects(db: D1Database, bookingId: 
     const result = await syncConfirmedBookingToGoogle(db, options.credentials ?? {}, bookingId, `lh${operationId.replaceAll('-', '')}`);
     return { calendarSync: result.synced ? 'synced' : 'not_configured', skipped: !result.synced };
   });
-  if (row.friend_id && policy.send_line_confirmation !== false) {
+  const leader = row.series_id ? await db.prepare('SELECT id FROM bookings WHERE series_id=? ORDER BY series_index LIMIT 1').bind(row.series_id).first<{id:string}>() : null;
+  if (row.friend_id && policy.send_line_confirmation !== false && (!leader || leader.id===bookingId)) {
     try { await notifyForBooking(db, bookingId, 'approved'); }
     catch { /* 台帳に到達不明を残す。自動で二度送らない。残りの工程は続ける。 */ }
     const op = await db.prepare(`SELECT status FROM booking_operation_runs WHERE line_account_id = ? AND idempotency_key = ?`)
@@ -107,6 +109,7 @@ export async function runConfirmedBookingSideEffects(db: D1Database, bookingId: 
 }
 
 export async function recoverConfirmedBookingSideEffects(db: D1Database, options: Options = {}): Promise<void> {
+  await recoverSeriesBookingEffects(db, options.credentials);
   const rows = await db.prepare(`SELECT b.id FROM bookings b JOIN booking_operation_runs op
     ON op.booking_id = b.id AND op.line_account_id = b.line_account_id
     WHERE b.status = 'confirmed' AND op.idempotency_key = b.id || ':confirmation-effects'

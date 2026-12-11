@@ -22,7 +22,7 @@ interface NotificationSnapshot {
 }
 
 interface BookingNotificationRow {
-      guest_count:number; liff_id:string|null;notification_style:AccountStyle|null;cancel_deadline_minutes_before:number;
+      series_id:string|null; guest_count:number; liff_id:string|null;notification_style:AccountStyle|null;cancel_deadline_minutes_before:number;
       starts_at: string; line_account_id: string; status: string; lock_version: number; friend_id: string;
       meeting_mode: string | null; meeting_url: string | null; policy_snapshot_json: string | null;
       menu_name: string; staff_name: string; channel_access_token: string;
@@ -30,7 +30,7 @@ interface BookingNotificationRow {
     }
 
 async function loadNotificationRow(db:D1Database,bookingId:string,accountId?:string) {
-  return await db.prepare(`SELECT (SELECT COUNT(*) FROM bookings gb WHERE gb.group_id=b.group_id AND gb.status NOT IN ('cancelled','rejected','expired')) AS guest_count,b.starts_at,b.line_account_id,b.status,b.lock_version,b.friend_id,
+  return await db.prepare(`SELECT b.series_id,(SELECT COUNT(*) FROM bookings gb WHERE gb.group_id=b.group_id AND gb.status NOT IN ('cancelled','rejected','expired')) AS guest_count,b.starts_at,b.line_account_id,b.status,b.lock_version,b.friend_id,
     b.meeting_mode,b.meeting_url,b.policy_snapshot_json,m.name AS menu_name,s.display_name AS staff_name,
     la.channel_access_token,la.channel_access_token_encrypted,la.liff_id,ast.style AS notification_style,f.line_platform_user_id AS line_user_id,bs.timezone,
     COALESCE(m.cancel_deadline_hours_before*60,bs.cancel_deadline_minutes_before,1440) cancel_deadline_minutes_before
@@ -42,7 +42,7 @@ async function loadNotificationRow(db:D1Database,bookingId:string,accountId?:str
     .bind(bookingId,...(accountId===undefined?[]:[accountId])).first<BookingNotificationRow>();
 }
 
-async function notificationContext(db:D1Database,bookingId:string,row:BookingNotificationRow,now:number):Promise<NotificationContext> {
+async function notificationContext(db:D1Database,bookingId:string,row:BookingNotificationRow,now:number,kind:NotificationKind='approved'):Promise<NotificationContext> {
   const timezone=row.timezone??'Asia/Tokyo';
   const quote=row.policy_snapshot_json?await bookingCancellationQuote(db,bookingId,row.line_account_id,new Date(now)):null;
   const deadline=quote?.policyAcceptedRequired?Date.parse(row.starts_at)
@@ -53,9 +53,10 @@ async function notificationContext(db:D1Database,bookingId:string,row:BookingNot
       deadlineLabel:formatStartsAtForStore(new Date(deadline).toISOString(),timezone)};}
     catch {/* An invalid LIFF setting retains contact-only guidance. */}
   }
+  const dates = kind==='approved' && row.series_id ? (await db.prepare("SELECT starts_at FROM bookings WHERE series_id=? AND status='confirmed' ORDER BY series_index").bind(row.series_id).all<{starts_at:string}>()).results : [];
   return {style:row.notification_style??'standard',selfManagement,meetingMode:row.meeting_mode,meetingUrl:row.meeting_url,
     ...(quote?{cancellationText:quote.text}:{}),menuName:row.menu_name,staffName:row.staff_name,
-    startsAt:formatStartsAtForStore(row.starts_at,timezone),...notificationTiming(row.starts_at,timezone,new Date(now))};
+    startsAt:dates.length>1 ? dates.map(d=>formatStartsAtForStore(d.starts_at,timezone)).join('、') : formatStartsAtForStore(row.starts_at,timezone),...notificationTiming(row.starts_at,timezone,new Date(now))};
 }
 
 /** 実送信と異なるプレビューを出さないよう、同じ組立とコンテキストを読み取り専用で使う。 */
@@ -97,7 +98,7 @@ export async function notifyForBooking(db: D1Database, bookingId: string, kind: 
     const token = await resolveLineCredential(row.channel_access_token_encrypted, row.channel_access_token,
       { lineAccountId: row.line_account_id, field: 'channel_access_token' });
     const snapshot:NotificationSnapshot={kind,to:row.line_user_id,friendId:row.friend_id,version:row.lock_version,
-      ctx:await notificationContext(db,bookingId,row,now)};
+      ctx:await notificationContext(db,bookingId,row,now,kind)};
     snapshot.messages = await bookingNoticeMessages(db, { accountId: row.line_account_id, to: snapshot.to, kind,
       values: { reservation_datetime: snapshot.ctx.startsAt, course_name: snapshot.ctx.menuName, menu_name: snapshot.ctx.menuName,
         staff_name: snapshot.ctx.staffName, guest_count: String(row.guest_count || 1), reservation_url: bookingNoticeHistoryUrl(row.liff_id), meet_url: snapshot.ctx.meetingUrl ?? '' },
