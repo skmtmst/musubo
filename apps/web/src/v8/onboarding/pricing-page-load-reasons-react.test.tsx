@@ -93,4 +93,12 @@ describe('利用料金の選択を開いたとき', () => {
     expect(calls.pricing.get).toHaveBeenCalledTimes(2)
     expect(host.textContent).toContain('料金の選択（試験の印）')
   })
+  it('お見積もりが出ている時は、見積もりの画面へ移る間も読み込み中のままにし、失敗を出さない', async () => {
+    calls.pricing.get.mockResolvedValue({ success: true, data: {
+      condition: {}, selection: null, consentedAt: null, status: 'pending', quoteId: 'quote-one' } })
+    await render(<MusuboOnboardingPricingPage />)
+    expect(nav.replace).toHaveBeenCalledWith('/hq/onboarding/quotes?id=quote-one')
+    expect(host.textContent).not.toContain('読み込めませんでした')
+    expect(host.querySelector('[data-list-state="loading"]')).not.toBeNull()
+  })
 })

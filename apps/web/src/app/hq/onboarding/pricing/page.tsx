@@ -38,16 +38,19 @@ export default function MusuboOnboardingPricingPage() {
   const [reloadCount, setReloadCount] = useState(0)
   useEffect(() => {
     let disposed = false
+    // お見積もりへ移る間は読み込み中のままにする（移り終わるまでに失敗の1枚を出さない）。
+    let redirecting = false
     void api.musuboOnboardingPricing.get().then((result) => {
       if (disposed) return
       if (!result.success) { setError(new Error(result.error)); return }
       if (result.data.quoteId) {
+        redirecting = true
         router.replace(`/hq/onboarding/quotes?id=${encodeURIComponent(result.data.quoteId)}`)
         return
       }
       setState(result.data)
     }).catch((caught: unknown) => { if (!disposed) setError(caught) })
-      .finally(() => { if (!disposed) setLoading(false) })
+      .finally(() => { if (!disposed && !redirecting) setLoading(false) })
     return () => { disposed = true }
   }, [router, reloadCount])
   const retryLoad = () => { setError(null); setLoading(true); setReloadCount(count => count + 1) }
