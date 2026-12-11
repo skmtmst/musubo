@@ -953,6 +953,7 @@
 - [スマートフォンの幅でカードを1列に](release-log/unreleased/1801-kenta-cards-one-column.md)
 - [スマートフォンの幅で店名を切れにくく](release-log/unreleased/1804-kenta-hq-card-narrow.md)
 - [統括のカードの札・要対応の数・表の幅](release-log/unreleased/0000-kenta-hq-card-fixes.md)
+- [飲食店ダッシュボードの最初の表示を盤にし、停止中の卓の知らせを卓の名前にした反映履歴](release-log/unreleased/0000-kenta-rt-dashboard-default-board-1211.md) — 反映履歴、確認 2026-12-11。
 - [運営の閲覧のみの操作を隠さず押せない形と理由で表示](release-log/unreleased/1956-kenta-muse-opsviewer.md)
 - [統括トップ・店の比較・お店画面の直し](release-log/unreleased/1953-kenta-muse-dash-store.md)
 - [左下の常設「統括へ」撤去・左メニューの上端と左端そろえ](release-log/unreleased/1972-kenta-muse-sidebar-top.md)
