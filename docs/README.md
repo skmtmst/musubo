@@ -1727,4 +1727,4 @@
 - [統括のバナー生成の配る窓の反映履歴](release-log/unreleased/433-claude-hq-banner-distribute-popup.md) — 反映履歴、確認 2026-12-10。
 - [予約メールのぐるなびの予約者名の直しの反映履歴](release-log/unreleased/438-claude-reservation-mail-gurunavi-name.md) — 反映履歴、確認 2026-12-10。
 
-- [タグの一括付与で付けられないタグを防ぐ](release-log/unreleased/0000-kenta-bulk-tag-assign-guard-1211.md)
+- [タグの一括付与で付けられないタグを防ぐ](release-log/unreleased/467-kenta-bulk-tag-assign-guard-1211.md)
