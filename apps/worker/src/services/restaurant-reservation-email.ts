@@ -5,6 +5,10 @@ import type { Env } from '../worker-env.js';
 import { dbFor } from './db-router.js';
 import { parserFor } from './parsers/index.js';
 import { type ParsedReservationEmail } from './parsers/types.js';
+import {
+  detectMediaVerification, markMediaConnected, openAutoVerificationLink, recordMediaVerification,
+  type DetectedMediaVerification,
+} from './restaurant-media-verification.js';
 
 const MAX_PARSE_BYTES = 2 * 1024 * 1024;
 export const DEFAULT_STAY_MINUTES = 120;
@@ -194,6 +198,27 @@ async function recordDigest(input: ProcessInput, parsed: ParsedReservationEmail)
     ).run();
 }
 
+/** 確認メールは予約として読まず、確認の状態だけを持つ。読めなかったものには数えない。 */
+async function handleVerificationEmail(
+  input: ProcessInput,
+  detected: DetectedMediaVerification,
+  dateHeader: string | null,
+): Promise<void> {
+  const parsedDate = dateHeader ? new Date(dateHeader) : new Date();
+  const receivedAt = Number.isNaN(parsedDate.getTime()) ? new Date() : parsedDate;
+  await recordMediaVerification({
+    env: input.env, storeId: input.storeId, mediaId: input.media.id,
+    inboundEmailId: input.inboundEmailId, detected, receivedAt,
+  });
+  let outcome: string = detected.method;
+  if (detected.method === 'auto_link' && detected.url) {
+    outcome = await openAutoVerificationLink(input.env, input.storeId, input.media.id, detected.url);
+  }
+  await markEvent(input.env, input.storeId, input.eventId, 'processed', {
+    media: input.media.code, kind: 'verification', outcome,
+  }, null);
+}
+
 export async function processStoredRestaurantEmail(input: ProcessInput): Promise<void> {
   const parser = parserFor(input.media.parser_key);
   if (!parser) {
@@ -235,6 +260,13 @@ export async function processStoredRestaurantEmail(input: ProcessInput): Promise
     });
     const subject = mail.subject || input.fallbackSubject;
     const body = mail.text || (mail.html ? htmlToText(mail.html) : '');
+    const verification = detectMediaVerification(input.media.code, subject, body);
+    if (verification) {
+      await handleVerificationEmail(input, verification, mail.date || input.fallbackDate);
+      return;
+    }
+    // 確認メール以外がその媒体から届いた＝通知先に取り込みアドレスが入っている。
+    await markMediaConnected(input.env, input.storeId, input.media.id);
     const parsed = parser.parse({
       subject,
       body,
