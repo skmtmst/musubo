@@ -194,7 +194,7 @@ describe('受信箱A-2 右の欄でその場で直す', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'タグを作る' }))
     fireEvent.change(within(dialog).getByRole('textbox', { name: '新しいタグの名前' }), { target: { value: '新規客' } })
     await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: '作る' })) })
-    expect(mocks.createTag).toHaveBeenCalledExactlyOnceWith({ name: '新規客' })
+    expect(mocks.createTag).toHaveBeenCalledExactlyOnceWith({ name: '新規客', lineAccountId: 'account-a' })
     fireEvent.click(within(dialog).getByRole('button', { name: /^選択する（\d+件）$/ }))
     await eventually(() => { expect(mocks.addTag).toHaveBeenCalledWith('friend-0', 'tag-new') })
   })
