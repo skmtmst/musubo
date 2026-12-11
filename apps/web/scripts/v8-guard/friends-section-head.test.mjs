@@ -1,4 +1,3 @@
-import './friends-search-readable.test.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { connectGuardBrowser } from './browser-session.mjs'
