@@ -43,6 +43,7 @@ import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-s
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import { FormLeaveGuard } from '@/components/shared/form-leave-guard'
 import Card from '@/components/shared/card'
+import TextLink from '@/components/shared/text-link'
 import Notice from '@/components/shared/notice'
 import { formatNumber } from '@/lib/format'
 import { TextField as SharedTextField, TextArea as SharedTextArea } from '@/components/shared/text-field'
@@ -569,7 +570,7 @@ const EmergencyControlV8 = (
       {/* 外側がある入口では、題の下のnoticeへ1回だけ渡す。 */}
       {!onAccessChange && lockedReason ? <ReadOnlyNotice need="feature" /> : null}
 
-      {stepUpMethod === 'none' ? <Notice tone="warn">緊急停止・復旧には、パスワードまたは二段階認証を設定してください。<a href="/staff">本人確認を設定する</a></Notice> : null}
+      {stepUpMethod === 'none' ? <Notice tone="warn">緊急停止・復旧には、パスワードまたは二段階認証を設定してください。<TextLink href="/staff" inline>本人確認を設定する</TextLink></Notice> : null}
       <EmergencyControlFeedback message={feedback} needsReload={needsReload} reloading={reloading} stopBlockers={stopBlockers} onReload={() => void reloadControl()} />
 
       {/* 数の帯。取れていない数字は「—」（0 とは言わない）。 */}
