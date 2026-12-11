@@ -148,7 +148,7 @@ export const post__api_reminders_2 = async (c: Context<Env, "/api/reminders">) =
     }
     const trigger = readTriggerInput(body);
     if (!trigger.ok) return inputError(c, { success: false, error: trigger.error }, 400, ["triggerType","triggerFieldId","triggerEventId","repeatYearly","leapYearPolicy","deliveryMode","triggerOffsetMinutes","sendAtTime","targetTagId","folderId"]);
-    const folderError = await validateReminderFolder(c.env.DB, trigger.value.folderId);
+    const folderError = await validateReminderFolder(c.env.DB, trigger.value.folderId, body.lineAccountId.trim());
     if (folderError) return inputError(c, { success: false, error: folderError }, 422, ["folderId"]);
     // Idempotency-Key 付きの登録は二重作成しない。キーなしは従来通り。
     const requestKey = c.req.header('Idempotency-Key')?.trim();
@@ -195,7 +195,9 @@ export const put__api_reminders_id_3 = async (c: Context<Env, "/api/reminders/:i
         return inputError(c, { success: false, error: '送るタイミングの決め方は作成後に変えられません' }, 422, ["triggerType","triggerFieldId","triggerEventId","repeatYearly","leapYearPolicy","deliveryMode","triggerOffsetMinutes","sendAtTime","targetTagId","folderId"]);
       }
     }
-    const folderError = await validateReminderFolder(c.env.DB, trigger.value.folderId);
+    const reminderForFolder = await getReminderById(c.env.DB, id);
+    if (!reminderForFolder) return c.json({ success: false, error: 'Not found' }, 404);
+    const folderError = await validateReminderFolder(c.env.DB, trigger.value.folderId, reminderForFolder.line_account_id);
     if (folderError) return inputError(c, { success: false, error: folderError }, 422, ["folderId"]);
     // 名前の更新も作成と同じ上限で止める。画面の maxLength だけでは
     // API を直接叩かれたときに抜ける。
