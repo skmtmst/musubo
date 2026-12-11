@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useLocation, useNavigate, type NavigateFunction } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, UNSAFE_createMemoryHistory, unstable_HistoryRouter as HistoryRouter, useLocation, useNavigate, type NavigateFunction } from 'react-router-dom';
 import type { RestaurantCustomerBooking, RestaurantCustomerCourse, RestaurantCustomerSlot } from '@line-crm/shared';
 
 /**
@@ -105,6 +105,49 @@ function open(entry = '/restaurant/reserve/tok') {
     </MemoryRouter>,
   );
 }
+/**
+ * ルーターは URL の反映を後回しにする（startTransition）ので、画面の段が先に変わり URL が後から届く。
+ * その間を試験で止めて開ける入口。MemoryRouter と同じ履歴と同じルーターの作りで、URL の知らせだけを止められる。
+ * hold の後の知らせは貯め、releaseOne で古い順に1つずつ、release で残りを全部渡す。navigations は履歴への書き込みの順。
+ */
+function openWithUrlLag(entry = '/restaurant/reserve/tok') {
+  const history = UNSAFE_createMemoryHistory({ initialEntries: [entry], v5Compat: true });
+  const navigations: string[] = [];
+  const waiting: Array<() => void> = [];
+  let holding = false;
+  const listen = history.listen.bind(history);
+  history.listen = (listener) => listen((update) => {
+    navigations.push(`${update.action} ${update.location.search}`);
+    if (holding) waiting.push(() => listener(update));
+    else listener(update);
+  });
+  render(
+    <HistoryRouter history={history}>
+      <Routes>
+        <Route path="/restaurant/reserve/:token" element={<><SeatReserve /><RouterProbe /></>} />
+      </Routes>
+    </HistoryRouter>,
+  );
+  return {
+    navigations,
+    hold: () => { holding = true; },
+    releaseOne: () => act(async () => { waiting.shift()?.(); }),
+    release: () => act(async () => { holding = false; for (const run of waiting.splice(0)) run(); }),
+  };
+}
+/** その文字が一度でも画面に出たかを、出てすぐ消えた場合も含めて記録する。 */
+function watchText(text: string) {
+  let seen = false;
+  const look = (node: Node | null) => { if (node?.textContent?.includes(text)) seen = true; };
+  const observer = new MutationObserver((records) => {
+    for (const record of records) {
+      record.addedNodes.forEach(look);
+      if (record.type === 'characterData') look(record.target);
+    }
+  });
+  observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+  return { seen: () => seen, stop: () => observer.disconnect() };
+}
 const urlStep = () => new URLSearchParams(lastSearch).get('step');
 function stepLabels(): string[] {
   const list = screen.getByRole('list', { name: '予約の手順' });
@@ -160,7 +203,8 @@ describe('席の予約の段：人数・日時 → コース → 確認', () => 
 
     await toCourseStep();
     expect(seat.hold).not.toHaveBeenCalled();
-    expect(urlStep()).toBe('course');
+    // URL はルーターが後から反映する（段の表示より遅れて届く）ので、届くまで待って確かめる。
+    await waitFor(() => expect(urlStep()).toBe('course'));
     expect(currentStep()).toBe('2 コース');
     expect(headerTitle()).toBe('ご予約');
     const seatOnly = screen.getByRole('button', { name: /席のみ/ });
@@ -183,7 +227,7 @@ describe('席の予約の段：人数・日時 → コース → 確認', () => 
     await screen.findByText('ご予約の内容');
     expect(seat.hold).toHaveBeenCalledWith(expect.objectContaining({ storeId: 'st', startsAt: '2026-10-07T10:00:00.000Z', guestCount: 2, courseId: 'season' }));
     expect(screen.getByRole('heading', { name: '内容を確かめてください' })).toBeTruthy();
-    expect(urlStep()).toBe('confirm');
+    await waitFor(() => expect(urlStep()).toBe('confirm'));
     expect(currentStep()).toBe('3 確認');
     expect(headerTitle()).toBe('ご予約');
     expect(stepLabels()).not.toContain('担当');
@@ -554,6 +598,74 @@ describe('席の予約の段：人数・日時 → コース → 確認', () => 
       await waitFor(() => expect(screen.queryByRole('button', { name: 'この内容に変える' })).toBeNull());
       expect(screen.getByRole('heading', { name: 'コースを選んでください' })).toBeTruthy();
       expect(screen.getByRole('button', { name: '日時を選び直す' })).toBeTruthy();
+      expect(seat.reschedule).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('URL の反映が遅れて届く間（ルーターは段の表示の後に URL を反映する）', () => {
+    it('新規の仮押さえの後は、URL が遅れていても確認の段のまま。遅れて届く古い URL で段を戻さず、席も返さない', async () => {
+      vi.mocked(seat.hold).mockResolvedValue({ success: true, data: held({ courseId: 'season', courseName: '季節のコース' }) });
+      const lag = openWithUrlLag();
+      fireEvent.click(await screen.findByRole('radio', { name: '19:00 空きあり' }));
+      lag.hold();
+      fireEvent.click(screen.getByRole('button', { name: 'この時刻で進む' }));
+      await screen.findByRole('heading', { name: 'コースを選んでください' });
+      fireEvent.click(screen.getByRole('button', { name: /季節のコース/ }));
+      fireEvent.click(await nextEnabled());
+      expect(await screen.findByRole('heading', { name: '内容を確かめてください' })).toBeTruthy();
+      // 画面は確認の段、URL はまだ届いていない。関門は確認をコースの段へ置き換えていない（REPLACE が無い）。
+      expect(urlStep()).toBeNull();
+      expect(lag.navigations).toEqual(['PUSH ?step=course', 'PUSH ?step=confirm']);
+      const backToCourse = watchText('コースを選んでください');
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+      expect(screen.getByRole('heading', { name: '内容を確かめてください' })).toBeTruthy();
+      // 先に届くのはコースの段の URL（今の段より古い）。これで段を戻さない。
+      await lag.releaseOne();
+      expect(urlStep()).toBe('course');
+      expect(screen.getByRole('heading', { name: '内容を確かめてください' })).toBeTruthy();
+      await lag.release();
+      await waitFor(() => expect(urlStep()).toBe('confirm'));
+      expect(currentStep()).toBe('3 確認');
+      expect(screen.getByRole('button', { name: '予約を確定する' })).toBeTruthy();
+      expect(backToCourse.seen()).toBe(false);
+      backToCourse.stop();
+      expect(seat.hold).toHaveBeenCalledTimes(1);
+      expect(seat.cancel).not.toHaveBeenCalled();
+      expect(lag.navigations).toEqual(['PUSH ?step=course', 'PUSH ?step=confirm']);
+    });
+
+    it('日時・人数を変えている間は、URL が遅れて届いても空いていない時刻の確認を一度も出さず、コースの段へ置き換える', async () => {
+      const original = held({ id: 'booking-1', startsAt: '2026-10-07T10:00:00.000Z', endsAt: '2026-10-07T12:00:00.000Z', status: 'confirmed', version: 9, holdExpiresAt: null, courseId: null });
+      vi.mocked(seat.mine).mockResolvedValue({ success: true, data: [original] });
+      const lag = openWithUrlLag('/restaurant/reserve/tok?view=mine');
+      fireEvent.click(await screen.findByRole('button', { name: '日時・人数を変える' }));
+      await toCourseStep();
+      fireEvent.click(await nextEnabled());
+      await screen.findByRole('heading', { name: 'この内容に変更します' });
+      await act(async () => { go(-1); });
+      await screen.findByRole('heading', { name: 'コースを選んでください' });
+      fireEvent.click(screen.getByRole('button', { name: /ゆったりコース/ }));
+      await screen.findByText(/このコースでは.*19:00が空いていません/);
+      const changeButton = watchText('この内容に変える');
+      const changeHeading = watchText('この内容に変更します');
+      lag.hold();
+      await act(async () => { go(1); });
+      // 進むの URL はまだ届いていないので、段はコースのまま。
+      expect(screen.getByRole('heading', { name: 'コースを選んでください' })).toBeTruthy();
+      // 進むの URL（確認）が届くと、関門がコースの段へ置き換える。置き換えの URL はまだ届かず、URL は確認のまま。
+      await lag.releaseOne();
+      expect(urlStep()).toBe('confirm');
+      expect(screen.getByRole('heading', { name: 'コースを選んでください' })).toBeTruthy();
+      expect(lag.navigations.at(-2)).toMatch(/^POP .*step=confirm/);
+      expect(lag.navigations.at(-1)).toMatch(/^REPLACE .*step=course/);
+      await lag.release();
+      await waitFor(() => expect(urlStep()).toBe('course'));
+      expect(screen.getByRole('heading', { name: 'コースを選んでください' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: '日時を選び直す' })).toBeTruthy();
+      expect(changeButton.seen()).toBe(false);
+      expect(changeHeading.seen()).toBe(false);
+      changeButton.stop();
+      changeHeading.stop();
       expect(seat.reschedule).not.toHaveBeenCalled();
     });
   });
