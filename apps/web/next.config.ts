@@ -23,6 +23,8 @@ const buildTime = process.env.APP_BUILD_TIME || new Date().toISOString()
 const nextConfig: NextConfig = {
   output: 'export',
   transpilePackages: ['@line-crm/shared'],
+  // 共有の入口全体ではなく、各画面が使う名前の宣言元を読む。
+  experimental: { optimizePackageImports: ['@line-crm/shared'] },
   env: {
     APP_VERSION: pkg.version,
     APP_COMMIT_SHA: buildSha.slice(0, 12),

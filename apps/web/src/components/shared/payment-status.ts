@@ -7,7 +7,8 @@ import type { StatusBadgeTone } from './status-badge'
  * 支払いの状態は 4 つ（未払い・支払い済み・返金済み・期限切れ）だけ。お店で払うのは状態ではなく払い方なので別の札。
  */
 export type { PaymentState }
-export { withAmount } from '@line-crm/shared'
+import { withAmount as shared_withAmount } from '@line-crm/shared'
+export const withAmount = shared_withAmount
 
 export const PAYMENT_STATUS = STATUS as Record<PaymentState, { label: string; tone: StatusBadgeTone }>
 
