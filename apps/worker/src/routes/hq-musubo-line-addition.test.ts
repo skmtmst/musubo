@@ -257,3 +257,47 @@ describe('LINE追加の読み込みで利用できない理由を区別する', 
     expect(stripe.create).not.toHaveBeenCalled();
   });
 });
+
+
+describe('個別見積もりの契約変更が必要なLINE追加の読み込み', () => {
+  it.each([
+    [12, 12, 'month'],
+    [10, 10, 'month'],
+    [2, 1, 'year'],
+  ] as const)('契約%s個・利用中%s個・%s払いは再見積もりの案内にする', async (planned, active, interval) => {
+    const { call, raw } = setup();
+    raw.prepare('DELETE FROM musubo_pending_additions').run();
+    raw.prepare(`INSERT INTO registration_applications
+      (id,company_name,contact_name,email,phone,referral_source,status,tenant_id,created_at,updated_at)
+      VALUES ('application-capacity','試験会社','担当者','quote@example.test','03-0000-0000','other',
+        'activated',?,'2026-11-09','2026-11-09')`).run(tenantId);
+    const quote = { interval, plannedLineCount: planned, finalSchedule: DEFAULT_MUSUBO_PRICE_SCHEDULE,
+      finalAnnualLineChargeYen: interval === 'year' ? 100000 : null };
+    raw.prepare(`INSERT INTO musubo_individual_quotes
+      (id,application_id,tenant_id,revision,status,final_prices_json,customer_summary_json,
+        expires_at,created_by,created_at,accepted_at,accepted_by)
+      VALUES ('quote-capacity','application-capacity',?,1,'accepted',?,'{}',
+        '2099-01-01','ops','2026-11-09','2026-11-09','owner')`).run(tenantId, JSON.stringify(quote));
+    raw.prepare(`UPDATE musubo_tenant_billing SET quote_id='quote-capacity',
+      billing_interval=?,status='trialing',first_charge_date='2099-01-01' WHERE tenant_id=?`).run(interval, tenantId);
+    for (let n = 2; n <= active; n++) {
+      const id = 'line-capacity-' + n;
+      raw.prepare(`INSERT INTO line_accounts
+        (id,channel_id,name,channel_access_token,channel_secret,tenant_id,is_active)
+        VALUES (?,?,?,?,?,?,1)`).run(id, id, '試験LINE', 'token', 'secret', tenantId);
+      raw.prepare(`INSERT INTO musubo_line_usage
+        (line_account_id,tenant_id,status,friend_count_excluding_blocked,friend_count_measured_on,updated_at)
+        VALUES (?,?,'active',0,'2026-11-09','2026-11-09')`).run(id, tenantId);
+    }
+    const stripe = stripeMocks('open');
+    const before = raw.serialize();
+    const response = await call();
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ success: false, code: 'MUSUBO_LINE_ADDITION_QUOTE_REQUIRED' });
+    expect(raw.serialize().equals(before)).toBe(true);
+    expect(stripe.retrieveSubscription).toHaveBeenCalledTimes(2);
+    expect(stripe.update).not.toHaveBeenCalled();
+    expect(stripe.pay).not.toHaveBeenCalled();
+    expect(stripe.create).not.toHaveBeenCalled();
+  });
+});

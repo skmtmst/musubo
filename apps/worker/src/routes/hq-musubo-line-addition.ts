@@ -109,6 +109,14 @@ hqMusuboLineAddition.get('/api/hq/billing/musubo/line-addition', requireRole('ow
         error: '決済サービスの接続設定が完了していません。サポートへお問い合わせください' }, 503);
     }
     const reason = error instanceof Error ? error.message : '';
+    if (error instanceof RangeError && [
+      'An amended quote is required above the contracted LINE capacity',
+      'An individual quote is required for eleven or more LINE accounts',
+      'An annual quoted LINE increment requires an amended quote',
+    ].includes(reason)) {
+      return c.json({ success: false, code: 'MUSUBO_LINE_ADDITION_QUOTE_REQUIRED',
+        error: '現在の契約では画面からLINEを追加できません。契約内容の変更についてサポートへお問い合わせください' }, 409);
+    }
     if (reason === 'The musubo contract is not ready for an addition') {
       return c.json({ success: false, code: 'MUSUBO_LINE_ADDITION_UNAVAILABLE',
         error: '現在の契約状態ではLINEを追加できません。請求の画面で利用状況をご確認ください' }, 409);
