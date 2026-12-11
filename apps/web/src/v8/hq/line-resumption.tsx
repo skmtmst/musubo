@@ -1,6 +1,7 @@
 'use client'
 
 import Button from '@/components/shared/button'
+import StickyBar from '@/components/shared/sticky-bar'
 import Notice from '@/components/shared/notice'
 import { PageHeading } from '@/components/templates/page-frame'
 import { Steps } from '@/components/templates/steps'
@@ -114,14 +115,13 @@ export function LineResumptionReview({ view, onContinue, onPayOutstanding, onBac
           {unpaid ? '未払いを支払う' : '確認して次へ進む'}</Button>
       </section>
     </div>
-    <div className={styles.footer}><p>{unpaid
+    <StickyBar status={<> <p>{unpaid
       ? 'カード情報はmusuboに保存しません。お支払い完了後に再開の料金確認へ戻ります。'
       : view.kind === 'trial_remaining'
         ? '無料期間と初回請求日は、適用中の利用条件から表示します。カード情報はmusuboに保存しません。'
         : view.kind === 'annual_paid' || view.kind === 'monthly_paid'
           ? 'お支払い済みの範囲は再請求しません。友だち超過と追加連携枠の料金もこの画面で確認できます。'
-          : '実際の請求日と次回請求日はLINE接続成功日から確定します。無料体験は再適用されません。'}</p>
-      <Button type="button" variant="secondary" onClick={onBack}>{unpaid ? '請求履歴を見る' : '請求に戻る'}</Button></div>
+          : '実際の請求日と次回請求日はLINE接続成功日から確定します。無料体験は再適用されません。'}</p> </>} actions={<> <Button type="button" variant="secondary" onClick={onBack}>{unpaid ? '請求履歴を見る' : '請求に戻る'}</Button> </>} />
   </div>
 }
 
@@ -158,9 +158,8 @@ export function LineResumptionHandover({ phase, onPrimary, onBack }: {
         : 'LINEの接続情報を確認し、決済が必要な場合は成功後に利用を再開します。'}</p>
     </section>
     {error && <Notice tone="danger" role="alert">{error}</Notice>}
-    <div className={styles.bottom}><Button type="button" variant="secondary" onClick={onBack}>再開料金の確認に戻る</Button>
-      <Button type="button" variant="primary" busy={busy} busyLabel="処理中…" onClick={() => void perform()}>
-        {card ? 'Stripeでカードを更新' : '前回のLINEを確認して再開'}</Button></div>
+    <StickyBar actions={<> <Button type="button" variant="secondary" onClick={onBack}>再開料金の確認に戻る</Button><Button type="button" variant="primary" busy={busy} busyLabel="処理中…" onClick={() => void perform()}>
+        {card ? 'Stripeでカードを更新' : '前回のLINEを確認して再開'}</Button> </>} />
   </div>
 }
 
@@ -180,8 +179,7 @@ export function LineResumptionConnectionRecovery({ lineAccountId, onBack }: {
         <p>○　接続情報を更新し、最新の料金を再確認</p></div>
       <p className={styles.handoverNote}>接続情報の更新だけでは請求されません。料金を再確認し、本人確認後に再開できます。</p>
     </section>
-    <div className={styles.bottom}><Button type="button" variant="secondary" onClick={onBack}>請求に戻る</Button>
-      <Button href={settingsHref} variant="primary">アカウント設定を開く</Button></div>
+    <StickyBar actions={<> <Button type="button" variant="secondary" onClick={onBack}>請求に戻る</Button><Button href={settingsHref} variant="primary">アカウント設定を開く</Button> </>} />
   </div>
 }
 
@@ -209,13 +207,10 @@ export function LineResumptionPaymentRecovery({ hostedInvoiceUrl, expired, onCar
       <p className={styles.handoverNote}>決済が成功するまでLINEは有効化されません。お支払い後、この画面で状態を再確認してください。</p>
     </section>
     {error && <Notice tone="danger" role="alert">{error}</Notice>}
-    <div className={styles.bottom}>
-      <Button type="button" variant="secondary" disabled={busy} onClick={() => void perform(onRecheck)}>再開の状態を再確認する</Button>
-      {expired ? <Button href="/hq/support" variant="primary">お問い合わせへ</Button> : <div className={styles.recoveryActions}>
+    <StickyBar actions={<> <Button type="button" variant="secondary" disabled={busy} onClick={() => void perform(onRecheck)}>再開の状態を再確認する</Button>{expired ? <Button href="/hq/support" variant="primary">お問い合わせへ</Button> : <div className={styles.recoveryActions}>
         <Button type="button" variant="secondary" disabled={busy} onClick={() => void perform(onCardUpdate)}>カードを更新する</Button>
         {hostedInvoiceUrl && <Button href={hostedInvoiceUrl} external variant="primary">Stripeで支払いを完了</Button>}
-      </div>}
-    </div>
+      </div>} </>} />
   </div>
 }
 
@@ -243,7 +238,6 @@ export function LineResumptionComplete({ view, onAccounts }: { view: LineResumeC
       </div>
       <p className={styles.completeHint}>追加料金：{money(view.optionsMonthlyYen ?? 0)}／月（税込）。LINEを増やすときは、接続前に増分の料金をご確認いただけます。</p>
     </section>
-    <div className={styles.bottom}><p>再開後の料金と請求日は、請求画面でも確認できます。</p>
-      <Button type="button" variant="primary" onClick={onAccounts}>アカウント一覧へ</Button></div>
+    <StickyBar status={<> <p>再開後の料金と請求日は、請求画面でも確認できます。</p> </>} actions={<> <Button type="button" variant="primary" onClick={onAccounts}>アカウント一覧へ</Button> </>} />
   </div>
 }

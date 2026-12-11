@@ -732,3 +732,30 @@ html:root .panel:is([data-layout='inset'], [data-layout='account-inset'], [data-
 }
 
 .formRow[data-dialog-form-layout='actions'] { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-start; }
+
+/* 確認窓の取消と赤い実行は、予約済みの長いほうの幅へそろえる。 */
+@media (min-width: 561px) {
+  html:root .footer[data-window-actions] [data-dialog-equal-action]:not([aria-hidden='true']) {
+    width: min(var(--dialog-equal-action-width), 100%) !important;
+    min-width: min(var(--dialog-equal-action-width), 100%) !important;
+    flex-shrink: 0;
+  }
+  /* %上限の同幅ボタンがgridのauto列を1個分へ縮めないよう、ペア幅も予約する。 */
+  html:root .footer[data-window-actions][data-dialog-equal-group]:not([data-dialog-equal-stacked]),
+  html:root .footer[data-window-actions] [data-dialog-equal-group]:not([data-dialog-equal-stacked]) {
+    min-width: var(--dialog-equal-pair-width);
+  }
+  html:root .footer[data-window-actions][data-dialog-equal-stacked],
+  html:root .footer[data-window-actions] [data-dialog-equal-stacked] {
+    display: flex !important;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+  html:root .footer[data-window-actions] [data-dialog-equal-stacked] > [data-dialog-equal-action] {
+    align-self: center;
+  }
+}

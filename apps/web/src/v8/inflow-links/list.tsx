@@ -809,7 +809,7 @@ export default function InflowListV8({
     </ListPagePagination>
   ) : null
 
-  const routeEditor = editing ? (auxiliaryError?<ListState kind="error" title="候補を読み込めませんでした" onRetry={()=>setAuxiliaryRetry(value=>value+1)}/>: <EditRouteDialog surface={editId !== undefined ? 'page' : 'dialog'}
+  const routeEditor = editing ? (auxiliaryError?<ListState density="compact" kind="error" title="候補を読み込めませんでした" onRetry={()=>setAuxiliaryRetry(value=>value+1)}/>: <EditRouteDialog surface={editId !== undefined ? 'page' : 'dialog'}
             route={editing === 'new' || (typeof editing === 'object' && 'register' in editing) ? null : editing}
             initialRefCode={typeof editing === 'object' && editing !== null && 'register' in editing ? editing.register : undefined}
             initialGenre={editing === 'new' && selectedGenre !== UNCATEGORIZED ? selectedGenre : undefined}
@@ -917,7 +917,7 @@ export default function InflowListV8({
         </FolderPanel>
       </>}
       collapsedFolders={<>{createButton}{folderSelect}</>}
-      toolbar={<>{auxiliaryError ? <ListState kind="error" title="候補を読み込めませんでした" onRetry={() => setAuxiliaryRetry(value => value + 1)} /> : null}{toolbar}</>}
+      toolbar={<>{auxiliaryError ? <ListState density="compact" kind="error" title="候補を読み込めませんでした" onRetry={() => setAuxiliaryRetry(value => value + 1)} /> : null}{toolbar}</>}
       pagination={pager}
       overlays={<>
         <ConfirmDialog

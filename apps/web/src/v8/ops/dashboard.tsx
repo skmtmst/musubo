@@ -158,9 +158,7 @@ export default function OpsDashboardV8() {
       />
 
       {!data && error ? (
-        <div className={parts.panel}>
-          <ListState permissionScope="ops" kind="error" error={errorCause} title="ダッシュボードを表示できませんでした" description={isForbiddenOrRateLimited(errorCause) ? undefined : error} onRetry={() => load({ userInitiated: true })} />
-        </div>
+        <ListState permissionScope="ops" kind="error" error={errorCause} title="ダッシュボードを表示できませんでした" description={isForbiddenOrRateLimited(errorCause) ? undefined : error} onRetry={() => load({ userInitiated: true })} />
       ) : (
         <div className={parts.stack}>
           {error ? <Notice tone="danger" className={parts.alertNoticePlacement} >{error}</Notice> : null}
@@ -231,8 +229,8 @@ export default function OpsDashboardV8() {
               {data ? (
                 <>
                   <KpiBand density="compact">
-                    <KpiCard title="未対応" valueText={`${formatNumber(data.tickets.newCount)} 件`} icon={null} presentation="band" value={null} unit="" detail={null} />
-                    <KpiCard title="対応中" valueText={`${formatNumber(data.tickets.inProgressCount)} 件`} icon={null} presentation="band" value={null} unit="" detail={null} />
+                    <KpiCard title="未対応" value={data.tickets.newCount} icon={null} presentation="band" unit="件" detail={null} />
+                    <KpiCard title="対応中" value={data.tickets.inProgressCount} icon={null} presentation="band" unit="件" detail={null} />
                     <KpiCard title="平均の初回返信" valueText={hoursLabel(data.tickets.avgFirstReplyMinutes)} icon={null} presentation="band" value={null} unit="" detail={null} />
                   </KpiBand>
                   <Link href="/ops/support" className={parts.textLink}>すべて見る →</Link>

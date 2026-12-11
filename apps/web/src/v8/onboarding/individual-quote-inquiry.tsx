@@ -1,6 +1,7 @@
 'use client'
 
 import Button from '@/components/shared/button'
+import StickyBar from '@/components/shared/sticky-bar'
 import { TextArea, TextField } from '@/components/shared/text-field'
 import { Field } from '@/components/shared/form-controls'
 import Notice from '@/components/shared/notice'
@@ -66,7 +67,12 @@ export default function IndividualQuoteInquiry({ selection, onBack, onSubmitted,
   const canSubmit = exactCountValid && body.length <= 4000 && !busy
 
   const send = async () => {
-    if (!canSubmit || ticketId) return
+    if (busy || ticketId) return
+    if (!canSubmit) {
+      setError('保存できません。' + (!exactCountValid ? '具体的な予定数は11以上の整数で入力してください。' : '連携方法・現在の運用を短くしてください。'))
+      document.getElementById(!exactCountValid ? 'exact-line-count' : 'inquiry-notes')?.focus()
+      return
+    }
     setBusy(true)
     setError('')
     try {
@@ -103,17 +109,17 @@ export default function IndividualQuoteInquiry({ selection, onBack, onSubmitted,
             <h2 id="inquiry-heading">お問い合わせ内容</h2>
             <p className={styles.muted}>予定が決まっていない項目は空欄のままご相談いただけます。</p>
             <div className={styles.fields}>
-              <Field label="連携するLINEアカウント数" optional={false}><TextField value={countLabel(selection.lineCount)} readOnly /></Field>
+              <Field label="連携するLINEアカウント数" readOnly><TextField value={countLabel(selection.lineCount)} readOnly /></Field>
               {!linked && <Field label="具体的な予定数" optional htmlFor="exact-line-count"
                 error={!exactCountValid ? '11以上の整数で入力してください。' : undefined}>
                 <TextField id="exact-line-count" inputMode="numeric" value={exactLineCount} placeholder="例：12"
                   onChange={(event) => setExactLineCount(event.target.value)} />
               </Field>}
-              <Field label="既存のLINEアカウントの合計（ブロック除く）" optional={false}>
+              <Field label="既存のLINEアカウントの合計（ブロック除く）" readOnly>
                 <TextField value={numberLabel(selection.friendCountExcludingBlocked)} readOnly /></Field>
               {linked && <div className={styles.linkedGrid}>
-                <Field label="Googleマイビジネスの連携予定数" optional={false}><TextField value={countLabel(selection.googleBusinessCount)} readOnly /></Field>
-                <Field label="Instagramアカウントの連携予定数" optional={false}><TextField value={countLabel(selection.instagramCount)} readOnly /></Field>
+                <Field label="Googleマイビジネスの連携予定数" readOnly><TextField value={countLabel(selection.googleBusinessCount)} readOnly /></Field>
+                <Field label="Instagramアカウントの連携予定数" readOnly><TextField value={countLabel(selection.instagramCount)} readOnly /></Field>
               </div>}
               <Field label={linked ? '連携方法・現在の運用' : 'Googleマイビジネス・Instagramの連携予定'} optional htmlFor="inquiry-notes">
                 <TextArea id="inquiry-notes" rows={4} maxLength={3500} value={notes}
@@ -139,12 +145,10 @@ export default function IndividualQuoteInquiry({ selection, onBack, onSubmitted,
               料金のご案内後、内容に同意してからクレジットカード登録とLINE接続へ進みます。</Notice>
           </section>
         </div>
-        <div className={styles.footer}>
-          <div>{onBack && <Button type="button" variant="secondary" onClick={() => leave.guarded(onBack)}>ご利用予定を修正</Button>}
-            <p>送信後、登録メールアドレスへ受付のお知らせを送ります。</p></div>
-          <Button type="button" variant="primary" busy={busy} busyLabel="送信中…" disabled={!canSubmit} onClick={() => void send()}>
-            この内容で問い合わせる</Button>
-        </div>
+        <StickyBar status="送信後、登録メールアドレスへ受付のお知らせを送ります。" actions={<>
+          {onBack && <Button type="button" variant="secondary" onClick={() => leave.guarded(onBack)}>ご利用予定を修正</Button>}
+          <Button type="button" variant="primary" busy={busy} busyLabel="送信中…" disabled={busy} onClick={() => void send()}>この内容で問い合わせる</Button>
+        </>} />
         {error && <Notice tone="danger" role="alert">{error}</Notice>}
       </>}
       <UnsavedLeaveDialog open={leave.leaveTarget !== null} subject="お見積もりのお問い合わせ"

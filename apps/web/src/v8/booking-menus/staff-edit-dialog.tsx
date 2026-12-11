@@ -95,7 +95,7 @@ export function StaffEditModal({
   }
 
   return (
-    <SaveErrorScope errors={saveErrors}><Dialog open title={form.id ? 'スタッフ編集' : '新規スタッフ'} onCancel={onClose} onConfirm={() => void submit()} confirmLabel="保存する" busy={saving} designWidth={560}>
+    <SaveErrorScope errors={saveErrors}><Dialog contentLayout="form" open title={form.id ? 'スタッフ編集' : '新規スタッフ'} onCancel={onClose} onConfirm={() => void submit()} confirmLabel="保存する" busy={saving} designWidth={560}>
         <div className="px-6 py-4 space-y-4">
           <Field label="内部名（管理用）" required>
             <SaveErrorField names={["name","form.name"]}><SharedTextField

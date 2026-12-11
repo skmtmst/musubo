@@ -321,3 +321,6 @@
 /* 画像全体を見せる欄は操作を画像の下に置く。 */
 .root[data-preview-actions-below] .frame[data-state='filled'] { min-height: 0; }
 .root[data-preview-actions-below] > .actions { position: static; align-self: flex-start; }
+
+/* プレビューの失敗は一覧と同じ代替表示にし、画像の収め方は入力枠が持つ。 */
+.preview[data-fit='contain'] > img { object-fit: contain; }

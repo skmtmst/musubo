@@ -278,7 +278,7 @@ export default function OpsMembersV8() {
         </div>
         {tab === 'members' ? <aside className={styles.securityAside}><SelfSecurity loginPath="/ops/login" /></aside> : null}
       </div>
-      <Dialog open={inviteOpen} title="運営メンバーを招待" confirmLabel="招待メールを送る" busy={busy} error={error} onConfirm={() => void invite()} onCancel={() => { if (!busy) setInviteOpen(false) }}>
+      <Dialog contentLayout="form" open={inviteOpen} title="運営メンバーを招待" confirmLabel="招待メールを送る" busy={busy} error={error} onConfirm={() => void invite()} onCancel={() => { if (!busy) setInviteOpen(false) }}>
         <Field label="招待する人のメールアドレス" requirement={inviteEmailRequirement} error={inviteError}>
           <SaveErrorField names={["email"]}><TextField type="email" value={email} onChange={event => { setEmail(event.target.value); setInviteError(null) }} placeholder="招待する人のメールアドレス" aria-label="招待する人のメールアドレス" autoComplete="off" disabled={busy || access !== 'writer'} /></SaveErrorField>
         </Field>

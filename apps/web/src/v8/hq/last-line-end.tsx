@@ -1,6 +1,7 @@
 'use client'
 
 import Button from '@/components/shared/button'
+import StickyBar from '@/components/shared/sticky-bar'
 import Notice from '@/components/shared/notice'
 import { PageHeading } from '@/components/templates/page-frame'
 import RadioCard, { RadioCardGroup } from '@/components/shared/radio-card'
@@ -72,7 +73,7 @@ export default function LastLineEnd({
       <span className={styles.resultIcon} aria-hidden="true">✓</span>
       <div><h2>有効なLINEは0個です</h2><p>アカウントと請求履歴は引き続き確認できます。</p></div>
     </section>
-    <div className={styles.bottom}><Button type="button" variant="primary" onClick={onBack}>アカウント一覧へ</Button></div>
+    <StickyBar actions={<> <Button type="button" variant="primary" onClick={onBack}>アカウント一覧へ</Button> </>} />
   </div></SaveErrorScope>
 
   if (phase === 'ending') return <SaveErrorScope errors={saveErrors}><div className={styles.page}>
@@ -84,7 +85,7 @@ export default function LastLineEnd({
       <div><h2>「{lineName?.trim() || 'LINEアカウント（名前を確認できません）'}」の{scheduledEndAt && Date.parse(scheduledEndAt) > Date.parse(now)
         ? '終了予約を確認中' : '終了処理中'}</h2><p>確定済みの未払い分は請求対象です。</p></div>
     </section>
-    <div className={styles.bottom}><Button type="button" variant="primary" onClick={onBack}>アカウント一覧へ</Button></div>
+    <StickyBar actions={<> <Button type="button" variant="primary" onClick={onBack}>アカウント一覧へ</Button> </>} />
   </div></SaveErrorScope>
 
   if (phase === 'scheduled') return <SaveErrorScope errors={saveErrors}><div className={styles.page}>
@@ -94,10 +95,7 @@ export default function LastLineEnd({
       <div><h2>{day(scheduledEndAt!)}に利用を終了します</h2>
         <p>終了後の次回請求は発生しません。すでに確定した未払い分は請求対象です。</p></div>
     </section>
-    <div className={styles.bottom}>
-      {onCancelSchedule && <Button type="button" variant="secondary" disabled={busy} onClick={() => void submit(onCancelSchedule)}>終了予約を取り消す</Button>}
-      <Button type="button" variant="primary" onClick={onBack}>アカウント一覧へ</Button>
-    </div>
+    <StickyBar actions={<> {onCancelSchedule && <Button type="button" variant="secondary" disabled={busy} onClick={() => void submit(onCancelSchedule)}>終了予約を取り消す</Button>}<Button type="button" variant="primary" onClick={onBack}>アカウント一覧へ</Button> </>} />
     {error && <Notice tone="danger" role="alert">{error}</Notice>}
   </div></SaveErrorScope>
 
@@ -140,16 +138,13 @@ export default function LastLineEnd({
       </Card>
     </div>
     {error && <Notice tone="danger" role="alert">{error}</Notice>}
-    <div className={styles.bottom}>
-      <Button type="button" variant="secondary" onClick={confirmImmediate ? () => setConfirmImmediate(false) : onBack}>戻る</Button>
-      <Button type="button" variant={confirmImmediate ? 'danger' : 'primary'} busy={busy} busyLabel="処理中…"
+    <StickyBar actions={<> <Button type="button" variant="secondary" onClick={confirmImmediate ? () => setConfirmImmediate(false) : onBack}>戻る</Button><Button type="button" variant={confirmImmediate ? 'danger' : 'primary'} busy={busy} busyLabel="処理中…"
         onClick={() => {
           if (confirmImmediate) void submit(onEndNow)
           else if (effectiveSelection === 'immediate') setConfirmImmediate(true)
           else void submit(() => onSchedule(option!.defaultEndAt))
         }}>
         {confirmImmediate ? '今すぐ利用を終了する' : effectiveSelection === 'immediate' ? '終了内容を確認する' : 'この内容で終了を予約する'}
-      </Button>
-    </div>
+      </Button> </>} />
   </div></SaveErrorScope>
 }

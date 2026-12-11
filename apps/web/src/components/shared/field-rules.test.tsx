@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it } from 'vitest'
 import { Field, TextInput } from './form-controls'
 afterEach(cleanup)
@@ -45,4 +45,19 @@ it('名前の文字数は入力中または上限が近い時だけ残し、郵�
   view.rerender(<Field label="連絡先"><TextInput type="tel" defaultValue="09000005678" maxLength={11}/></Field>)
   fireEvent.focus(screen.getByRole('textbox',{name:'連絡先'}))
   expect(view.container.querySelector('[data-field-count]')).toBeNull()
+})
+
+it('入力欄から保存ボタンを押す間は文字数を保ち、最初のクリックが届いてから隠す', async () => {
+  let clicked = false
+  render(<><Field label="名前"><TextInput maxLength={100} /></Field><button onClick={() => { clicked = true; expect(screen.getByText('0/100文字')).toBeTruthy() }}>保存</button></>)
+  const input = screen.getByRole('textbox', { name: '名前' })
+  const button = screen.getByRole('button', { name: '保存' })
+  fireEvent.focus(input)
+  fireEvent.pointerDown(button)
+  fireEvent.blur(input, { relatedTarget: button })
+  expect(screen.getByText('0/100文字')).toBeTruthy()
+  fireEvent.pointerUp(button)
+  fireEvent.click(button)
+  expect(clicked).toBe(true)
+  await waitFor(() => expect(screen.queryByText('0/100文字')).toBeNull())
 })

@@ -78,7 +78,7 @@ export default function Button({
     notify: 'liff-hit flex h-6 w-6 items-center justify-center rounded-full bg-canvas text-liff-primary shadow outline-1 -outline-offset-1 outline-liff-line-strong',
     chip: `liff-hit inline-flex shrink-0 items-center justify-center rounded-full px-3 py-1.5 text-xs font-semibold whitespace-nowrap ${selected ? 'border border-liff-primary bg-liff-soft text-liff-primary' : 'border border-transparent bg-liff-chip text-liff-sub'}`,
     tab: `liff-hit flex min-h-8 flex-1 items-center justify-center rounded-lg px-1 text-xs ${selected ? 'bg-canvas font-bold text-ink' : 'font-semibold text-liff-sub'}`,
-    'panels-tab': `liff-hit flex min-h-8 flex-1 items-center justify-center rounded-lg px-1 text-sm ${selected ? 'bg-canvas font-bold text-liff-primary shadow-(--liff-control-shadow)' : 'font-semibold text-liff-sub'}`,
+    'panels-tab': `liff-hit flex min-h-8 flex-1 items-center justify-center rounded-lg px-1 text-sm ${selected ? 'bg-canvas font-bold text-ink shadow-(--liff-control-shadow)' : 'font-semibold text-liff-sub'}`,
     option: `liff-hit flex w-full items-center gap-3 rounded-(--liff-radius-lg) p-3.5 text-left text-sm text-ink ${choice} ${selected || unavailable ? '' : 'shadow-(--liff-card-shadow)'}`,
     optionRow: `liff-hit flex min-h-11 w-full items-center justify-between gap-3 rounded-(--liff-radius) border px-4 py-2.5 text-left disabled:cursor-not-allowed ${unavailable ? 'border-hairline bg-liff-off-bg' : selected && waitlisted ? 'border-liff-wait-ink bg-liff-wait-bg' : selected ? 'border-liff-primary bg-liff-soft' : 'border-hairline bg-canvas'}`,
     day: `liff-hit flex min-w-0 flex-col items-center gap-0.5 rounded-(--liff-radius) py-2 disabled:opacity-100 ${choice}`,

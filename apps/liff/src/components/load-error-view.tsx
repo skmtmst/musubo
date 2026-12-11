@@ -40,6 +40,7 @@ export default function LoadErrorView({
     // 本文の上下の余白 (pt-3・pb-3) を引いた高さにして、ちょうど画面に収める。
     <div
       className={compact ? "flex flex-col items-center justify-center gap-3 px-6 py-4 text-center" : "flex min-h-[calc(100dvh-var(--liff-header-h)-1px-1.5rem)] flex-col items-center justify-center gap-3 px-6 text-center"}
+      role="alert"
       data-design-node="zz9R3"
     >
       <span className="text-liff-idle" aria-hidden="true">
@@ -56,7 +57,7 @@ export default function LoadErrorView({
         )}
       </p>
       <div className="w-full max-w-50">
-        <Button variant="primary" onClick={onRetry}>
+        <Button variant="primary" disabled={busy} onClick={onRetry}>
           {RETRY_LABEL}
         </Button>
       </div>

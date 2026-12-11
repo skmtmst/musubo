@@ -249,6 +249,7 @@ export default function Dialog({
       setAutomaticBusy(false)
     })
   } : undefined
+  const actionWidths = useDialogActionWidth()
   const formInput = useFormInputDirty(open)
   const isDirty = dirty ?? (confirmation ? false : formInput.dirty)
   const discard = useOverlayDiscard(open, isDirty, busy, onCancel)
@@ -373,7 +374,7 @@ export default function Dialog({
         {error || automaticError}
       </Notice> : null}
       {open && guideSlot ? <div data-guide-slot={guideSlot} data-guide-narrow={guideSlotNarrow || undefined} style={{ display: 'contents' }} /> : null}
-      <div className={styles.footer} data-window-actions>
+      <div ref={footer != null ? actionWidths : undefined} className={styles.footer} data-window-actions>
       {footer != null ? (layout === 'account-inset' ? <div className={styles.insetActions}>{footer}</div> : footer) : (onConfirm ? (
         /*
          * 実行・取消は共通Buttonの役割（primary/danger/secondary）をそのまま
@@ -382,7 +383,7 @@ export default function Dialog({
          * 実行ボタンの無い参照窓では「キャンセル」を出さない。閉じ方は右上の×
          * に一本化する（UI-25）。
          */
-        <div className={styles.actions} data-dialog-actions data-dialog-action-pair>
+        <div ref={footer == null ? actionWidths : undefined} className={styles.actions} data-dialog-actions data-dialog-action-pair>
           {footerLead ? <span className={styles.footerLead}>{footerLead}</span> : null}
           <span className={styles.buttonPair}>
             <Button

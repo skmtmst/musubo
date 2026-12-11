@@ -1805,3 +1805,4 @@
 
 - [画面の不具合修正の反映履歴](release-log/unreleased/0000-kenta-sweep-bugs-1212.md) — 確認 2026-12-12。
 - [共通の一覧と設定内の操作の整理](release-log/unreleased/0000-kenta-sweep-common-list-1212.md)
+- [共通の入力・操作・状態表示の反映履歴](release-log/unreleased/0000-kenta-sweep-common-form-1212.md) — 反映履歴、確認 2026-12-12。

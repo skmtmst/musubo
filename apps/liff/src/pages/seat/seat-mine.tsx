@@ -1,5 +1,6 @@
 import type { RestaurantCustomerBooking } from '@line-crm/shared';
 import Button from '../../components/ui/button/index.js';
+import ActionGroup from '../../components/ui/action-group.js';
 import {
   STATUS_LABEL,
   deadlineText,
@@ -56,7 +57,7 @@ export default function SeatMine({
                 <p className="mt-1 text-xs leading-[18px] text-liff-sub">
                   {`取り消し・変更は${deadlineText(b.startsAt, cancelDeadlineMinutesBefore, timeZone)} まで`}
                 </p>
-                <div className="mt-3 flex gap-2">
+                <div className="mt-3"><ActionGroup>
                   {b.status === 'confirmed' && (
                     <Button variant="secondary" onClick={() => onChange(b)}>
                       日時・人数を変える
@@ -65,7 +66,7 @@ export default function SeatMine({
                   <Button variant="secondary" onClick={() => onCancel(b)}>
                     取り消す
                   </Button>
-                </div>
+                </ActionGroup></div>
               </>
             )}
           </section>

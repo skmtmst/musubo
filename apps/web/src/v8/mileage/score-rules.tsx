@@ -613,7 +613,7 @@ export default function ActionScoreRulesPage() {
         */}
       </> : null}
 
-      <Dialog
+      <Dialog contentLayout="form"
         open={testOpen}
         title="1人でスコアのルールを試す"
         description="友だちの点数や履歴は変えません。"
@@ -636,7 +636,7 @@ export default function ActionScoreRulesPage() {
       {bundle && editRuleIndex !== null && editDraft ? (() => {
         const rule = editDraft
         return (
-          <Dialog
+          <Dialog contentLayout="form"
             open
             title="できごとの設定を直す"
             description="「設定を反映」を押すまで、一覧の内容は変わりません。閉じただけでは入力は残りません。"

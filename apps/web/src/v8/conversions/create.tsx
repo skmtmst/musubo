@@ -1,4 +1,6 @@
 'use client'
+
+import ConversionNameField from './name-field'
 import { formatYen } from '@line-crm/shared';
 
 import { requiredText } from '@/lib/form-requirement'
@@ -590,15 +592,9 @@ function ConversionCreate() {
 
       <Card variant="form" aria-labelledby="cv-new-what">
         <CardHeader size="stacked" titleId="cv-new-what" title="何が起きたら数えますか" meta="名前は一覧で見分けるため。お客さまには見えません" />
-        <Field requirement={FIELD_REQUIREMENTS.name} density="input" label="名前" htmlFor="cv-name" error={fieldIssue?.field === 'cv-name' ? fieldIssue.message : undefined}>
-          <SaveErrorField names={["name","fieldIssue","field_issue"]}><TextField
-            aria-label="成果地点の名前"
-            value={name}
-            maxLength={120}
-            placeholder="商品を買った"
-            onChange={(event) => { setFieldIssue((current) => current?.field === 'cv-name' ? null : current); setName(event.target.value) }}
-          /></SaveErrorField>
-        </Field>
+        <ConversionNameField id="cv-name" aria-label="成果地点の名前" value={name} placeholder="商品を買った"
+          error={fieldIssue?.field === 'cv-name' ? fieldIssue.message : undefined} names={['name', 'fieldIssue', 'field_issue']}
+          onChange={event => { setFieldIssue(current => current?.field === 'cv-name' ? null : current); setName(event.target.value) }} />
         {pointsFailed ? (
           <div className={styles.inlineRetry}>
             <Notice tone="danger" className={styles.fieldNoteNoticePlacement} >同じ名前があるか確認できませんでした。同じ意味の成果地点があるかもしれません。</Notice>

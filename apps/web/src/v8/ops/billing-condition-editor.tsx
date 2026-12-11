@@ -17,6 +17,7 @@ import {
   type MusuboConditionDefinition,
 } from '@line-crm/shared'
 import styles from './billing-condition-editor.module.css'
+import ListState from '@/components/shared/list-state'
 
 interface Props {
   conditions: MusuboConditionDefinition[]
@@ -78,7 +79,7 @@ export default function BillingConditionEditor({ conditions, onSave, onCreate }:
     <PageContent><div className={styles.columns}>
       <section className={styles.listCard} aria-labelledby="conditions-heading">
         <h2 id="conditions-heading">登録済みの条件</h2>
-        <div className={styles.conditionList}><RadioCardGroup legend="登録済みの利用条件">
+        <div className={styles.conditionList}>{conditions.length === 0 ? <ListState kind="empty" title="利用条件はまだありません" description="「新しい条件」から、会社へ付与する料金や無料期間を登録してください。" /> : <RadioCardGroup legend="登録済みの利用条件">
           {conditions.map((condition) => <RadioCard key={condition.id} name="billing-condition"
             value={condition.id} checked={condition.id === selectedId} onChange={() => choose(condition)}
             title={condition.internalName}
@@ -86,7 +87,7 @@ export default function BillingConditionEditor({ conditions, onSave, onCreate }:
             <StatusBadge tone={condition.status === 'active' ? 'success' : 'neutral'} dot={false}>
               {condition.status === 'active' ? '有効' : '無効'}</StatusBadge>
           </RadioCard>)}
-        </RadioCardGroup></div>
+        </RadioCardGroup>}</div>
         <p className={styles.help}>承認画面には「有効」の条件だけを表示します。変更履歴は監査ログに記録します。</p>
       </section>
       {draft && <section className={styles.editorCard} aria-labelledby="editor-heading">

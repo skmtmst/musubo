@@ -31,6 +31,7 @@ import { emptyValue } from '@/components/shared/empty-value'
 import { DetailLoading } from '@/components/templates/detail-page'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
 import Notice from '@/components/shared/notice'
+import StickyBar from '@/components/shared/sticky-bar'
 
 /*
  * ★V8 お問い合わせのやり取り（Pencil ）。
@@ -97,6 +98,7 @@ function HqSupportDetailInner({ queryId }: { queryId: string | null }) {
   const [senderError, setSenderError] = useState(false)
   const [auxLoading, setAuxLoading] = useState(false)
   const [body, setBody] = useState('')
+  const [attempted, setAttempted] = useState(false)
   const [attachments, setAttachments] = useState<Attachment[]>([])
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
@@ -181,6 +183,7 @@ function HqSupportDetailInner({ queryId }: { queryId: string | null }) {
   }, [])
 
   useEffect(() => {
+    setAttempted(false)
     if (!id) return
     void load(id, { force: true })
     void loadAux({ force: true })
@@ -218,13 +221,16 @@ function HqSupportDetailInner({ queryId }: { queryId: string | null }) {
 
   const send = async () => {
     if (!canReply) return
-    if (!id || blocked || sending) return
+    if (!id || sending) return
+    setAttempted(true)
+    if (blocked) { setError(`保存できません。${blocked}`); return }
     setSending(true)
     setError('')
     setNotice('')
     try {
       const res = await api.hqSupport.followUp(id, { body: body.trim(), attachments: attachments.map((a) => ({ mimeType: a.mimeType, data: a.data })) })
       if (!res.success) throw new Error(res.error)
+      setAttempted(false)
       setBody('')
       attachments.forEach((a) => URL.revokeObjectURL(a.previewUrl))
       setAttachments([])
@@ -276,7 +282,7 @@ function HqSupportDetailInner({ queryId }: { queryId: string | null }) {
                 ))}
               </ol>
 
-              {canReply ? <div className={styles.compose}><Field label="続きを送る" htmlFor={`${uid}-body`}><SaveErrorField names={["body"]}><TextArea
+              {canReply ? <div className={styles.compose}><Field label="続きを送る" htmlFor={`${uid}-body`} required error={attempted ? blocked : undefined}><SaveErrorField names={["body"]}><TextArea
                   id={`${uid}-body`}
                   value={body}
                   onChange={(event) => { setBody(event.target.value); setNotice('') }}
@@ -284,7 +290,7 @@ function HqSupportDetailInner({ queryId }: { queryId: string | null }) {
                   maxLength={SUPPORT_BODY_MAX}
                   disabled={sending}
                   className={styles.textarea}
-                /></SaveErrorField>
+                /></SaveErrorField></Field>
 {attachments.length > 0 ? (
                   <ul className={styles.thumbs}>
                     {attachments.map((a, i) => (
@@ -310,15 +316,11 @@ function HqSupportDetailInner({ queryId }: { queryId: string | null }) {
                   />
                 </div>
               ) : null}
-<div className={styles.composeRow}>
-                  <span className={styles.spacer} />
-                  <span className={styles.sendNote}>{blocked && body ? <span className={styles.warn}>{blocked}</span> : SEND_NOTE}</span>
-                  <Button variant="primary" title={sending ? '送信しています' : blocked || (!detail ? 'お問い合わせを読み込んでいます' : undefined)} onClick={() => void send()} disabled={sending || Boolean(blocked) || !detail} busy={sending} busyLabel="送信中…">
-                    <Send aria-hidden="true" className={styles.buttonIcon} />送る
-                  </Button>
-                </div>
+<StickyBar status={SEND_NOTE} actions={<Button variant="primary" onClick={() => void send()} disabled={sending || !detail} busy={sending} busyLabel="送信中…">
+                  <Send aria-hidden="true" className={styles.buttonIcon} />送る
+                </Button>} />
 {notice ? <p className={styles.notice} role="status">{notice}</p> : null}
-{error ? <Notice tone="danger" >{error}</Notice> : null}</Field></div> : <ReadOnlyNotice />}
+{error ? <Notice tone="danger" >{error}</Notice> : null}</div> : <ReadOnlyNotice />}
             </>
           )}
         </div>
