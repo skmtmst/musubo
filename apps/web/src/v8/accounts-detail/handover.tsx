@@ -502,7 +502,7 @@ export default function AccountHandoverV8() {
             <span className={styles.boxLabel}>どこからどこへ</span>
             <span className={styles.boxLabel}>
               コード {handover.code}{handover.codeExpiresAt ? `（${formatDateTime(handover.codeExpiresAt)} まで）` : ''}{' '}
-              <CopyTextButton value={handover?.code ?? ""} aria-label="引き継ぎコードをコピー"  />
+              <CopyTextButton variant="secondary" value={handover?.code ?? ""} aria-label="引き継ぎコードをコピー"  />
             </span>
           </p>
           <p className={styles.boxValue}>{account.name}（引継ぎ元・元データを残す）→ {destination?.name ?? emptyValue('unknown')}（引継ぎ先）</p>
@@ -649,7 +649,7 @@ export default function AccountHandoverV8() {
           <Card surface="standard" layout="vertical" contentPadding="var(--polish-space-card)" gap="var(--tpl-acd-ho-list-gap)" className={styles.card}>
             <h3 className={styles.cardTitle}>移した友だちを元へ戻す</h3>
             <p className={styles.list}>{formatDateTime(handover.rollbackDeadline)} まで切り戻せます。動かした友だちだけを元のアカウントへ戻します。</p>
-            <span><Button type="button" variant="danger" onClick={() => { setRollbackError(''); openConfirmation('rollback'); setRollbackConfirmation({ id: handover.id, revision: handover.confirmationRevision }); setRollbackOpen(true) }}>切り戻す</Button></span>
+            <span><Button type="button" variant="danger-outline" onClick={() => { setRollbackError(''); openConfirmation('rollback'); setRollbackConfirmation({ id: handover.id, revision: handover.confirmationRevision }); setRollbackOpen(true) }}>切り戻す</Button></span>
 
           </Card>
         ) : null}

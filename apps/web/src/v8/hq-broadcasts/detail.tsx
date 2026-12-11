@@ -111,11 +111,11 @@ export function ResultCard({ run, canManage, onRetry, onRetryAll }: {
         <thead>
           <TableHeadRow className={styles.headRow}>
             <Th className={styles.colStore}>店</Th>
-            <Th className={styles.colNum}>届いた</Th>
-            <Th className={styles.colFail}>失敗</Th>
-            <Th className={styles.colMetric}>開いた</Th>
-            <Th className={styles.colMetric}>押した</Th>
-            <Th className={styles.colMetric}>反応</Th>
+            <Th align="right" className={styles.colNum}>届いた</Th>
+            <Th align="right" className={styles.colFail}>失敗</Th>
+            <Th align="right" className={styles.colMetric}>開いた</Th>
+            <Th align="right" className={styles.colMetric}>押した</Th>
+            <Th align="right" className={styles.colMetric}>反応</Th>
             <Th className={styles.colState}>状態</Th>
             <Th className={styles.colMenu}><span className="sr-only">操作</span></Th>
           </TableHeadRow>
@@ -128,11 +128,11 @@ export function ResultCard({ run, canManage, onRetry, onRetryAll }: {
             return (
               <Tr key={t.accountId} className={styles.row}>
                 <Td className={styles.colStore}><span className={styles.store} title={t.accountName}>{t.accountName}</span></Td>
-                <Td className={styles.colNum}><span className={styles.num} title={off ? undefined : `送った ${n(t.totalCount ?? 0)}人`}>{off ? emptyValue('unknown') : n(t.successCount ?? 0)}</span></Td>
-                <Td className={styles.colFail}><span className={off ? styles.faint : fail > 0 ? styles.numStrong : styles.faint}>{off ? emptyValue('unknown') : n(fail)}</span></Td>
-                <Td className={styles.colMetric}><span className={styles.num}>{off ? emptyValue('unknown') : metric(t.openedCount)}</span></Td>
-                <Td className={styles.colMetric}><span className={styles.num}>{off ? emptyValue('unknown') : metric(t.clickedCount)}</span></Td>
-                <Td className={styles.colMetric}><span className={styles.num}>{off ? emptyValue('unknown') : metric(t.reactionCount)}</span></Td>
+                <Td align="right" className={styles.colNum}><span className={styles.num} title={off ? undefined : `送った ${n(t.totalCount ?? 0)}人`}>{off ? emptyValue('unknown') : n(t.successCount ?? 0)}</span></Td>
+                <Td align="right" className={styles.colFail}><span className={off ? styles.faint : fail > 0 ? styles.numStrong : styles.faint}>{off ? emptyValue('unknown') : n(fail)}</span></Td>
+                <Td align="right" className={styles.colMetric}><span className={styles.num}>{off ? emptyValue('unknown') : metric(t.openedCount)}</span></Td>
+                <Td align="right" className={styles.colMetric}><span className={styles.num}>{off ? emptyValue('unknown') : metric(t.clickedCount)}</span></Td>
+                <Td align="right" className={styles.colMetric}><span className={styles.num}>{off ? emptyValue('unknown') : metric(t.reactionCount)}</span></Td>
                 <Td className={styles.colState}><StatusBadge tone={badge.tone} title={t.blockedReasons.join('・') || undefined}>{badge.label}</StatusBadge></Td>
                 <Td className={styles.colMenu}>
                   {canManage && canRetry(run, t) ? (
@@ -187,8 +187,8 @@ function PreparedCard({ run }: { run: HqBroadcastRun }) {
         <thead>
           <TableHeadRow className={styles.headRow}>
             <Th className={styles.colStore}>店</Th>
-            <Th className={styles.colNum}>送る人数</Th>
-            <Th className={styles.colNum}>送信枠の残り</Th>
+            <Th align="right" className={styles.colNum}>送る人数</Th>
+            <Th align="right" className={styles.colNum}>送信枠の残り</Th>
             <Th className={styles.colState}>確かめ</Th>
             <Th className={styles.colFail}>送るか</Th>
           </TableHeadRow>
@@ -200,8 +200,8 @@ function PreparedCard({ run }: { run: HqBroadcastRun }) {
             return (
               <Tr key={t.accountId} className={styles.row}>
                 <Td className={styles.colStore}><span className={styles.store} title={t.accountName}>{t.accountName}</span></Td>
-                <Td className={styles.colNum}><span className={styles.num}>{t.audienceCount === null ? emptyValue('unknown') : `${n(t.audienceCount)}人`}</span></Td>
-                <Td className={styles.colNum}><span className={styles.faint}>{t.remaining === null ? emptyValue('unknown') : `${n(t.remaining)}通`}</span></Td>
+                <Td align="right" className={styles.colNum}><span className={styles.num}>{t.audienceCount === null ? emptyValue('unknown') : `${n(t.audienceCount)}人`}</span></Td>
+                <Td align="right" className={styles.colNum}><span className={styles.faint}>{t.remaining === null ? emptyValue('unknown') : `${n(t.remaining)}通`}</span></Td>
                 <Td className={styles.colState}><StatusBadge tone={badge.tone} title={t.blockedReasons.join('・') || undefined}>{badge.label}</StatusBadge></Td>
                 <Td className={styles.colFail}><StatusBadge tone={go ? 'success' : 'neutral'}>{go ? '送る' : '外す'}</StatusBadge></Td>
               </Tr>

@@ -479,11 +479,11 @@ export default function NenCampaignsPage() {
   // 検索語はサーバー側の履歴全体へ効く。ページ送り・状態チップの切替でも消えないよう
   // ここに保持し、新しい検索(q を明示)が来たときだけ差し替える。
   const [historyQuery, setHistoryQuery] = useState('')
-  const changeDeliveryView = async (status?: string, cursor?: string, q?: string) => {
+  const changeDeliveryView = async (status?: string, cursor?: string, q?: string, requestedLimit?: number) => {
     if (!selectedAccountId) return
     const effectiveQuery = q === undefined ? historyQuery : q
     try {
-      const result = await api.nenCampaigns.deliveries(selectedAccountId, { limit: 20, status, q: effectiveQuery || undefined, cursor })
+      const result = await api.nenCampaigns.deliveries(selectedAccountId, { limit: requestedLimit ?? deliveryList?.pagination.limit ?? 20, status, q: effectiveQuery || undefined, cursor })
       if (!result.success) throw new Error()
       setDeliveryList(result.data); setDeliveryDetail(null); setHistoryQuery(effectiveQuery)
     } catch { setNotice({ tone: 'error', text: '送った履歴を更新できませんでした。' }) }
@@ -593,7 +593,7 @@ export default function NenCampaignsPage() {
         onDeleteColumn={deleteColumn} deletingColumnId={deletingColumnId}
         onTestColumn={(column) => void testColumn(column)}
         onShowDelivery={(id) => void showDelivery(id)} onRetryDelivery={(id, version, reason) => retryDelivery(id, version, reason)}
-        onChangeDeliveryView={(status, cursor, q) => void changeDeliveryView(status, cursor, q)}
+        onChangeDeliveryView={(status, cursor, q, pageSize) => void changeDeliveryView(status, cursor, q, pageSize)}
       />
       {leaveDialogs}
     </>

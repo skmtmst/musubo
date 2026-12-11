@@ -2,7 +2,7 @@
 import { knownValue } from '@/lib/known-value'
 
 import { isConflictResponse } from '@/components/shared/save-conflict'
-import Card from '@/components/shared/card'
+import { ListTableSection } from '@/components/templates/list-page'
 import LogEntryDetails, { type LogEntryFacts } from '@/components/shared/log-entry-details'
 import { CreateSummaryCard } from '@/components/templates/create-parts'
 import { DashboardColumns } from '@/components/templates/dashboard-page'
@@ -545,7 +545,7 @@ export default function AutoReplyRunsV8() {
           ) : null} </>} >止まった行の理由を確認してください。「要確認」の行は届いたか分からないため、送り直しません。</Notice>
       ) : null}
 
-      <Card padding="none" aria-label="実行の記録">
+      <ListTableSection aria-label="実行の記録">
         <ListToolbarFrame><ListToolbarRow>
 
             <SearchField
@@ -639,7 +639,7 @@ export default function AutoReplyRunsV8() {
             </tbody>
           </DataTable>
         )}
-        {!loading && !error && items.length > 0 ? (
+        {!loading && !error ? (
           <div className={styles.pager}>
             <Pagination
               page={page}
@@ -650,7 +650,7 @@ export default function AutoReplyRunsV8() {
             />
           </div>
         ) : null}
-      </Card>
+      </ListTableSection>
 
       <DashboardColumns layout="cards">{[
         <CreateSummaryCard key="triggers" title="言葉ごとの当たった回数" variant="record" rows={data ? data.triggerBreakdown.map(item => ({ key: item.trigger, label: item.trigger, value: `${formatNumber(item.count)} 回${item.share === null ? '' : `（${(item.share * 100).toFixed(1)}%）`}` })) : []}>

@@ -132,7 +132,7 @@ export type NenCampaignsListProps = {
   onTestColumn: (column: NenColumn) => void
   onShowDelivery: (id: string) => void
   onRetryDelivery: (id: string, version: number, reason: string) => Promise<boolean | void> | boolean | void
-  onChangeDeliveryView: (status?: string, cursor?: string, q?: string) => void
+  onChangeDeliveryView: (status?: string, cursor?: string, q?: string, pageSize?: number) => void
 }
 
 const BOARD: Record<NenTab, string> = { auto: 'MuhWR', paused: 'MuhWR', columns: 'Jxmqh', history: 'Tj7n4' }
@@ -1045,7 +1045,7 @@ function HistoryTab(props: NenCampaignsListProps & { canEdit: boolean }) {
               />
             </div>
           )}
-          trailing={<span className={styles.muted}>送った日が新しい順</span>}
+          trailing={<><span className={styles.muted}>送った日が新しい順</span><Select aria-label="表示件数" size="page-size" value={String(limit)} options={PAGE_SIZES.map(size => ({ value: String(size), label: `${size}件表示` }))} onChange={value => props.onChangeDeliveryView(historyStatus(filter), undefined, query.trim(), Number(value))} /></>}
         />
       </div>
 

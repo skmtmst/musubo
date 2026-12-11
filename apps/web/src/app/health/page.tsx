@@ -253,7 +253,7 @@ export default function HealthPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div><PageHeading title="BAN検知ダッシュボード" /></div>
+      <div><PageHeading inset="none" title="BAN検知ダッシュボード" /></div>
       {/* カード同士の縦の間隔はこの親の gap-4（16px）だけで作る。子ごとの mb/mt は付けない。 */}
 
       {/* Error */}

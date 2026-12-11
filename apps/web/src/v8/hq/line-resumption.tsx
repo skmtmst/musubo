@@ -67,7 +67,6 @@ export function LineResumptionReview({ view, onContinue, onPayOutstanding, onBac
     finally { setBusy(false) }
   }
   return <div className={styles.page}>
-    <p className={styles.breadcrumb}>ホーム › 統括の設定 › 請求 › 利用再開</p>
     <PageHeading title={title} subtitle={unpaid
       ? '過去の未払いがあります。お支払いの完了を確認した後、再開時の料金をご案内します。'
       : '同じ会社アカウントで再開できます。料金を確認してからLINEを接続してください。'} />
@@ -144,7 +143,6 @@ export function LineResumptionHandover({ phase, onPrimary, onBack }: {
     finally { setBusy(false) }
   }
   return <div className={styles.page}>
-    <p className={styles.breadcrumb}>ホーム › 統括の設定 › 請求 › 利用再開</p>
     <PageHeading title={card ? 'お支払い方法を確認' : 'LINEを接続して再開'} subtitle={card
       ? '再開時の料金は確認済みです。登録済みカードの更新が必要な場合だけ手続きします。'
       : '料金とお支払い方法を確認しました。続けて前回のLINE接続を確認してください。'} />
@@ -174,7 +172,6 @@ export function LineResumptionConnectionRecovery({ lineAccountId, onBack }: {
   const settingsHref = lineAccountId
     ? `/accounts/detail?id=${encodeURIComponent(lineAccountId)}` : '/accounts'
   return <div className={styles.page}>
-    <p className={styles.breadcrumb}>ホーム › 統括の設定 › 請求 › 利用再開</p>
     <PageHeading title="前回のLINE接続を確認できません" subtitle="接続情報を更新した後に、最新の友だち数と再開料金を確認してください。" />
     <section className={styles.handoverCard} aria-label="接続情報の更新">
       <StatusBand warning title="接続情報の更新が必要です"
@@ -202,7 +199,6 @@ export function LineResumptionPaymentRecovery({ hostedInvoiceUrl, expired, onCar
     finally { setBusy(false) }
   }
   return <div className={styles.page}>
-    <p className={styles.breadcrumb}>ホーム › 統括の設定 › 請求 › 利用再開</p>
     <PageHeading title={expired ? '再開分のお支払いを確認できません' : 'お支払いを確認できませんでした'}
       subtitle="LINEはまだ再開していません。お支払いの状況を確認してください。" />
     <section className={styles.handoverCard} aria-label="再開分のお支払い">
@@ -232,7 +228,6 @@ export function LineResumptionComplete({ view, onAccounts }: { view: LineResumeC
     : paidRemainder ? 'お支払い済みの期間で利用を再開しました' : '有料利用を再開しました'
   const charge = view.chargedNowYen ?? 0
   return <div className={styles.page}>
-    <p className={styles.breadcrumb}>ホーム › アカウント › 登録完了</p>
     <PageHeading title="LINEの利用を再開しました" subtitle="LINEの接続確認が完了し、musuboの機能を再び利用できます。" />
     <section className={styles.completeCard} aria-label="利用再開の結果">
       <div className={styles.completeHeading}><span className={styles.iconSuccess} aria-hidden="true">✓</span><h2>{statusTitle}</h2></div>

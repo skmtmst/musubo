@@ -16,7 +16,7 @@ import StatusBadge from '@/components/shared/status-badge'
 import { RowActions } from '@/components/shared/row-actions'
 import { formatDate, formatNumber } from '@/lib/format'
 import { emptyValue } from '@/components/shared/empty-value'
-import SegmentedControl from '@/components/shared/segmented'
+import { ListFilterChoices } from '@/components/shared/list-toolbar'
 import Notice from '@/components/shared/notice'
 import { TextField } from '@/components/shared/text-field'
 import ListState from '@/components/shared/list-state'
@@ -110,7 +110,7 @@ export default function ManualLinksScreen() {
 
       <ListToolbar
         search={{ value: query, onChange: setQuery, placeholder: '画面の番号・画面名で探す' }}
-        filters={<SegmentedControl
+        filters={<ListFilterChoices
           aria-label="状態で絞り込む"
           value={filter}
           onChange={setFilter}

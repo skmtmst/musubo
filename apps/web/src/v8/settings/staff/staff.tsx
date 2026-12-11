@@ -1,4 +1,8 @@
 'use client'
+import { CsvActionButton } from '@/components/shared/button'
+
+import PageLoadFrame from '@/components/templates/page-load-frame'
+
 import { loadStaffIdentity, canManageRole, useStaffRole, useStaffIdentity } from '@/lib/staff-role'
 import SelfSecurity from './self-security'
 import MfaPolicy from './mfa-policy'
@@ -37,6 +41,7 @@ import { readSessionSnapshot, SESSION_SNAPSHOT_CHANGED } from '@/lib/session-sna
 import NotificationSwitch from '@/components/ui/notification-switch'
 import { usePageTitle } from '@/components/shell/page-chrome';
 import { PageFrame, PageHeading } from '@/components/templates/page-frame';
+import SettingsNavigation, { SettingsBody } from '@/components/templates/settings-navigation'
 import SettingsInnerNav from '@/components/layout/settings-inner-nav'
 import { type ActionMenuItem } from '@/components/shared/action-menu';
 import { RowMenu } from '@/components/shared/row-actions';
@@ -712,7 +717,7 @@ function EditModal({ member, administrator, currentUserId, activeAdministratorCo
  setError(messageOf(caught)) } } finally { setStatusSaving(false) } }
   return <SaveErrorScope errors={saveErrors}><EditorSurface surface={surface} open title="ログインユーザーを編集する" onCancel={onClose} footer={dirty || saving ? <><Button variant="secondary" disabled={saving} onClick={() => { setName(member.name); setEmail(member.email ?? ''); setRole(member.role === 'owner' ? 'admin' : member.role); setPermissions(member.permissionKeys); setNotifications(initialNotifications); setFieldErrors({}); setError('') }}>キャンセル</Button><Button variant="primary" onClick={() => void save()} busy={saving} disabled={saving}>保存する</Button></> : false}><div data-design-node="EOTS4"><div className="flex items-start justify-between"><div><p className="mt-1 text-xs text-ink-secondary">役割・表示機能・担当範囲を確認し、このユーザーに必要な範囲だけを設定します。</p></div></div>
     <div className="mt-5 rounded-control bg-canvas-sunken p-3"><p className="text-body font-semibold text-ink">{member.name}</p><p className="text-xs text-ink-secondary">{ROLE_LABEL[member.role]}</p></div>{error && <Notice tone="danger">{error}</Notice>}{emailNotice && <Notice tone="success" role="status">{emailNotice}</Notice>}
-    {policy.showAccountActions && <section className={`mt-5 rounded-card border p-4 ${member.isActive ? 'border-accent bg-accent-soft' : 'border-warning bg-warning-bg'}`} aria-label="ユーザーの利用状態"><div className="flex flex-wrap items-center justify-between gap-4"><div><p className="text-sm font-semibold text-ink">ログイン状態：{member.isActive ? '有効' : '無効'}</p><p className="mt-1 text-xs leading-5 text-ink-secondary">{member.isActive ? '無効にすると、このユーザーはログインできなくなります。' : '有効にすると、このユーザーは再びログインできます。'}</p><div className="mt-2"><LoginHistoryNote count={loginCount} loading={loginHistoryLoading} failed={loginHistoryFailed} /></div></div><Button variant="primary" className={(`min-w-48 rounded-control px-4 py-2.5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-40 ${member.isActive ? 'border border-warning bg-canvas text-warning hover:bg-warning-bg' : 'bg-accent-deep text-on-accent hover:brightness-90'}`) + ' h-auto whitespace-normal'} type="button" onClick={() => toggleActive()} disabled={statusSaving || Boolean(policy.statusBlockedReason)} busy={Boolean(statusSaving)} busyLabel="変更中…">{member.isActive ? 'このユーザーを無効にする' : 'このユーザーを有効にする'}</Button></div>{policy.statusBlockedReason && <p className="mt-3 rounded-control bg-canvas p-3 text-xs font-semibold text-warning">{policy.statusBlockedReason}</p>}</section>}
+    {policy.showAccountActions && <section className={`mt-5 rounded-card border p-4 ${member.isActive ? 'border-accent bg-accent-soft' : 'border-warning bg-warning-bg'}`} aria-label="ユーザーの利用状態"><div className="flex flex-wrap items-center justify-between gap-4"><div><p className="text-sm font-semibold text-ink">ログイン状態：{member.isActive ? '有効' : '無効'}</p><p className="mt-1 text-xs leading-5 text-ink-secondary">{member.isActive ? '無効にすると、このユーザーはログインできなくなります。' : '有効にすると、このユーザーは再びログインできます。'}</p><div className="mt-2"><LoginHistoryNote count={loginCount} loading={loginHistoryLoading} failed={loginHistoryFailed} /></div></div><Button variant={member.isActive ? 'danger-outline' : 'secondary'} type="button" onClick={() => toggleActive()} disabled={statusSaving || Boolean(policy.statusBlockedReason)} busy={Boolean(statusSaving)} busyLabel="変更中…">{member.isActive ? 'このユーザーを無効にする' : 'このユーザーを有効にする'}</Button></div>{policy.statusBlockedReason && <p className="mt-3 rounded-control bg-canvas p-3 text-xs font-semibold text-warning">{policy.statusBlockedReason}</p>}</section>}
     <div className="mt-5 grid gap-4 sm:grid-cols-2">{administrator && <Field label="名前" required htmlFor="staff-edit-name" error={fieldErrors.name}><SaveErrorField names={["name"]}><TextField ref={nameRef} id="staff-edit-name" value={name} onChange={(e) => { setName(e.target.value); setFieldErrors((current) => ({ ...current, name: undefined })) }} /></SaveErrorField></Field>}<Field label="メールアドレス" required htmlFor="staff-edit-email" error={fieldErrors.email}><SaveErrorField names={["email"]}><TextField ref={emailRef} id="staff-edit-email" type="email" value={email} onChange={(e) => { setEmail(e.target.value); setFieldErrors((current) => ({ ...current, email: undefined })) }} /></SaveErrorField></Field></div>
     {administrator && <div className="mt-5"><p className="text-sm font-semibold text-ink">役割</p><div className="mt-2 grid grid-cols-3 gap-2">{(['admin', 'staff', 'viewer'] as const).map((value) => <Button variant="secondary" className={(`cursor-pointer rounded-control border px-3 py-3 text-sm ${role === value ? 'border-accent bg-accent-soft font-medium text-accent-deep' : 'border-hairline text-ink-secondary'}`) + ' h-auto whitespace-normal'} key={value} onClick={() => setRole(value)}>{ROLE_LABEL[value]}</Button>)}</div></div>}
     {administrator && role === 'staff' && <div className="mt-5"><p className="text-sm font-semibold text-ink">スタッフに表示する機能</p><div className="mt-2 grid gap-2 sm:grid-cols-3">{PERMISSIONS.map(([key, label]) => <SaveErrorField names={["key","permissions"]} key={key}><ToggleField key={key} checked={permissions.includes(key)} onChange={() => setPermissions((current) => toggleStaffPermissionKey(current, key))}>{label}</ToggleField></SaveErrorField>)}</div><p className="mt-3 text-sm font-medium text-ink">成果の操作権限</p><p className="mt-1 text-xs text-ink-faint">選ぶと「成果とアフィリエイト」の表示も組で付きます。表示を外すと操作権限も外れます。</p><div className="mt-2 grid gap-2 sm:grid-cols-3"><SaveErrorField names={["CONVERSION_APPROVAL_EDIT_KEY","permissions","_c_o_n_v_e_r_s_i_o_n__a_p_p_r_o_v_a_l__e_d_i_t__k_e_y"]}><ToggleField checked={permissions.includes(CONVERSION_APPROVAL_EDIT_KEY)} onChange={() => setPermissions((current) => toggleStaffPermissionKey(current, CONVERSION_APPROVAL_EDIT_KEY))} aria-label="成果を承認・却下する">{PERMISSION_LABELS[CONVERSION_APPROVAL_EDIT_KEY]}</ToggleField></SaveErrorField></div></div>}
@@ -1074,7 +1079,7 @@ function StaffPageHost({ editId }: { editId?: string | null }) {
     }
   }
    const tabAction = administrator && tab === 'audit'
-     ? <Button onClick={() => downloadAuditCsv(audits)} disabled={audits.length === 0}>CSVで書き出す</Button>
+     ? <CsvActionButton onClick={() => downloadAuditCsv(audits)} disabled={audits.length === 0}>CSVで書き出す</CsvActionButton>
     : null
   if (permissionTarget) {
     const copyCandidates = accessUsers.filter((candidate): candidate is CopyableAccessUser => (
@@ -1152,8 +1157,8 @@ function StaffPageHost({ editId }: { editId?: string | null }) {
   )
   if (editId !== undefined) {
     const member = members.find((member) => member.id === editId)
-    if (loading) return <ListState kind="loading" />
-    if (!member || !canEdit(member)) return <ListState kind="error" title="このユーザーを編集できません" description="権限とユーザーを確認してください。" />
+    if (loading) return <PageLoadFrame title="ユーザーを編集">{<ListState kind="loading" />}</PageLoadFrame>
+    if (!member || !canEdit(member)) return <PageLoadFrame title="ユーザーを編集">{<ListState kind="error" title="このユーザーを編集できません" description="権限とユーザーを確認してください。" />}</PageLoadFrame>
     return <EditModal surface="page" selectedAccountId={selectedAccountId} member={member} administrator={Boolean(administrator)} currentUserId={me?.id ?? null} activeAdministratorCount={activeAdministratorCount} onClose={() => router.push('/staff')} onSaved={load} />
   }
   return (
@@ -1168,8 +1173,8 @@ function StaffPageHost({ editId }: { editId?: string | null }) {
           <ReadOnlyNotice ></ReadOnlyNotice>
         </div>
       ) : null}
-      <div className={styles.body}>
-        <SettingsInnerNav inline />
+      <SettingsBody>
+        <SettingsNavigation><SettingsInnerNav inline /></SettingsNavigation>
         <div className={styles.main}>
           {tab === 'audit' ? (
             <>
@@ -1226,7 +1231,7 @@ function StaffPageHost({ editId }: { editId?: string | null }) {
             <SelfSecurity />
           </aside>
         ) : null}
-      </div>
+      </SettingsBody>
       {editing && <EditModal selectedAccountId={selectedAccountId} member={editing} administrator={Boolean(administrator)} currentUserId={me?.id ?? null} activeAdministratorCount={activeAdministratorCount} onClose={() => setEditing(null)} onSaved={load} />}
       {settingTwoFactor && <TwoFactorModal member={settingTwoFactor} onClose={() => setSettingTwoFactor(null)} />}
       <Dialog

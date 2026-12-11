@@ -1,4 +1,6 @@
 'use client'
+import PageLoadFrame from '@/components/templates/page-load-frame'
+
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import { canManageRole, useStaffRole } from '@/lib/staff-role'
 import { SettingsFormRow } from '@/components/shared/settings-form-card'
@@ -1089,10 +1091,10 @@ function AnalyticsReportFormPage() {
     busy: saving || compareBusy || latestBusy,
   })
 
-  if (accountLoading || loading) return <ListState kind="loading" title="定期レポートを読み込んでいます" />
-  if (!selectedAccountId) return <ListState kind="empty" title="LINE公式アカウントを選んでください" description="上のバーで、レポートを作るLINE公式アカウントを選んでください。" />
+  if (accountLoading || loading) return <PageLoadFrame title={editId ? '定期レポートを直す' : '定期レポートをつくる'}>{<ListState kind="loading" title="定期レポートを読み込んでいます" />}</PageLoadFrame>
+  if (!selectedAccountId) return <PageLoadFrame title={editId ? '定期レポートを直す' : '定期レポートをつくる'}>{<ListState kind="empty" title="LINE公式アカウントを選んでください" description="上のバーで、レポートを作るLINE公式アカウントを選んでください。" />}</PageLoadFrame>
   // 一覧の取得失敗を「見つかりません」へ化けさせない。一時障害はやり直せる画面を先に出す。
-  if (error && !options) return <ListState kind="error" title="定期レポートを表示できませんでした" description={error} onRetry={() => setReloadSeq((n) => n + 1)} />
+  if (error && !options) return <PageLoadFrame title={editId ? '定期レポートを直す' : '定期レポートをつくる'}>{<ListState kind="error" title="定期レポートを表示できませんでした" description={error} onRetry={() => setReloadSeq((n) => n + 1)} />}</PageLoadFrame>
   // R454: 1回送信の依頼は結果の表示にする（しまうと一覧から消えるため）。
   if (oneTime && selectedAccountId) {
     return (
@@ -1105,17 +1107,17 @@ function AnalyticsReportFormPage() {
       />
     )
   }
-  if (editLoadFailed) return <ListState kind="error" title="定期レポートを表示できませんでした" description="通信が切れたか、サーバーが応えませんでした。もう一度読み込んでください。" onRetry={() => setReloadSeq((n) => n + 1)} />
-  if (editMissing || (editing === null && editId)) return <ListState kind="error" title="定期レポートが見つかりませんでした" description="一覧から選び直してください。" />
-  if (editing?.isOneTime) return <ListState kind="empty" title="1回だけ送る依頼は変更できません" description="同じ内容が必要なときは、新しく作ってください。" />
-  if (!options) return (
+  if (editLoadFailed) return <PageLoadFrame title={editId ? '定期レポートを直す' : '定期レポートをつくる'}>{<ListState kind="error" title="定期レポートを表示できませんでした" description="通信が切れたか、サーバーが応えませんでした。もう一度読み込んでください。" onRetry={() => setReloadSeq((n) => n + 1)} />}</PageLoadFrame>
+  if (editMissing || (editing === null && editId)) return <PageLoadFrame title={editId ? '定期レポートを直す' : '定期レポートをつくる'}>{<ListState kind="error" title="定期レポートが見つかりませんでした" description="一覧から選び直してください。" />}</PageLoadFrame>
+  if (editing?.isOneTime) return <PageLoadFrame title={editId ? '定期レポートを直す' : '定期レポートをつくる'}>{<ListState kind="empty" title="1回だけ送る依頼は変更できません" description="同じ内容が必要なときは、新しく作ってください。" />}</PageLoadFrame>
+  if (!options) return <PageLoadFrame title={editId ? '定期レポートを直す' : '定期レポートをつくる'}>{(
     <ListState
       kind="empty"
       title="受け取るログインユーザーがいません"
       description="先に、受け取る人をログインユーザーへ追加してください。"
       action={<Button href="/staff">ログインユーザーを確認する</Button>}
     />
-  )
+  )}</PageLoadFrame>
 
   return (
     <div className="report-v8-page" ref={reportRef} data-design-node={updateConflict ? 'G83vi' : 'H5UoIu'}>

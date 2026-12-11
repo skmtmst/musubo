@@ -169,6 +169,11 @@ export default function OpsTwoFactorV8({ scope = 'ops' }: { scope?: 'ops' | 'adm
   /* 6 桁は入れ終わると自動で確かめる。入力不足の間は主ボタンを押せない形にする。 */
   const incomplete = typedCode.length !== 6
 
+  if (missingChallenge) return <SaveErrorScope errors={saveErrors}><AuthPage layout={scope} title={title} titleId="ops-two-factor-title">
+    <AuthHelp>ログインの情報が見つかりませんでした。ログインからやり直してください。</AuthHelp>
+    <Button variant="secondary" fullWidth href={backHref} onClick={clearTwoFactorChallenge}>ログインに戻る</Button>
+  </AuthPage></SaveErrorScope>
+
   if (passkeyMode === 'available') return (
     <SaveErrorScope errors={saveErrors}><AuthPage layout={scope} title={isAdmin ? '二段階認証' : 'パスキーで確認'} titleId="ops-two-factor-title"
       help={isAdmin ? `${method === 'password' ? 'パスワード' : 'LINEでのログイン'}を確かめました。パスキーで本人確認してください。` : undefined}>
@@ -195,9 +200,6 @@ export default function OpsTwoFactorV8({ scope = 'ops' }: { scope?: 'ops' | 'adm
 
         {scope === 'ops' && ready && challenge ? <AuthHelp>{`${method === 'password' ? 'パスワード' : 'LINEでのログイン'}を確かめました。認証アプリに出ている6桁を入れてください。認証アプリが使えないときは、運営のオーナーに連絡してください。`}</AuthHelp> : null}
 
-        {missingChallenge ? (
-          <Notice tone="info" id="ops-two-factor-missing" message="ログインの情報が見つかりませんでした。ログインからやり直してください。" action={<Button variant="text" textTone="ink" size="inline" href={backHref} onClick={clearTwoFactorChallenge}>ログインに戻る</Button>} />
-        ) : null}
         {isAdmin ? <span id="ops-two-factor-code-label" className="sr-only">{codeLabel}</span> : null}
         <div className={styles.code}>
           <Field density="input" contentGap={12} optional={false} label={isAdmin ? undefined : <span id="ops-two-factor-code-label">{codeLabel}</span>}>

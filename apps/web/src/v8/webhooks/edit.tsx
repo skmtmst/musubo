@@ -1,4 +1,6 @@
 'use client'
+import PageLoadFrame from '@/components/templates/page-load-frame'
+
 
 import { useStaffRole, canManageRole, loadStaffIdentity } from '@/lib/staff-role'
 import { Suspense, useEffect, useRef, useState } from 'react'
@@ -115,7 +117,7 @@ function EditWebhookPageInner() {
   }, [id, reloadKey, selectedAccountId])
 
   if (!id) {
-    return (
+    return <PageLoadFrame title="送り先を直す">{(
       <TargetMissing
         kind="unspecified"
         title="直す送り先が指定されていません"
@@ -123,10 +125,10 @@ function EditWebhookPageInner() {
         backHref="/webhooks"
         backLabel="外部連携の一覧へ戻る"
       />
-    )
+    )}</PageLoadFrame>
   }
   if (loadState === 'not-found') {
-    return (
+    return <PageLoadFrame title="送り先を直す">{(
       <TargetMissing
         kind="not-found"
         title="この送り先は見つかりません"
@@ -134,32 +136,32 @@ function EditWebhookPageInner() {
         backHref="/webhooks"
         backLabel="外部連携の一覧へ戻る"
       />
-    )
+    )}</PageLoadFrame>
   }
   if (loadState === 'error') {
-    return (
+    return <PageLoadFrame title="送り先を直す">{(
       <TargetMissing
         kind="error"
         title="送り先の設定を読み込めませんでした"
         description="通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。"
         onRetry={() => setReloadKey((key) => key + 1)}
       />
-    )
+    )}</PageLoadFrame>
   }
 
   if (!selectedAccountId && !accountLoading) {
-    return (
+    return <PageLoadFrame title="送り先を直す">{(
       <ListState
         kind="empty"
         title="LINEアカウントを選択してください"
         description="画面上部でLINEアカウントを選ぶと、送り先の設定を確認できます。"
       />
-    )
+    )}</PageLoadFrame>
   }
 
   if (!canManageRole(staffRole)) {
     return (
-      <div className="flex flex-col gap-4">
+      <PageLoadFrame title="送り先を直す"><div className="flex flex-col gap-4">
         <Notice tone="info">
           {staffRole === null ? '権限の確認が終わるまで編集できません。確認できないときは、もう一度読み込んでください。' : '送り先の変更はオーナーか管理者だけができます。必要なときは依頼してください。'}
         </Notice>
@@ -180,7 +182,7 @@ function EditWebhookPageInner() {
           ) : null}
           <Button variant="secondary" href="/webhooks">外部連携の一覧へ戻る</Button>
         </div>
-      </div>
+      </div></PageLoadFrame>
     )
   }
 
@@ -304,7 +306,7 @@ function EditWebhookPageInner() {
 
 export default function EditWebhookPage() {
   return (
-    <Suspense fallback={<div className="text-ink-faint p-6 text-sm">読み込み中…</div>}>
+    <Suspense fallback={<PageLoadFrame title="送り先を直す"><ListState kind="loading" title="送り先を読み込んでいます" /></PageLoadFrame>}>
       <EditWebhookPageInner />
     </Suspense>
   )

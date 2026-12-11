@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react'
 import { api, type OpsApplication } from '@/lib/api'
 import { japaneseDetailOf } from '@/components/shared/api-error-message'
 import ListState from '@/components/shared/list-state'
-import SearchField from '@/components/shared/search-field'
+import ListToolbar, { ListFilterChoices } from '@/components/shared/list-toolbar'
 import TruncatedText from '@/components/shared/truncated-text'
 import { PageFrame } from '@/components/templates/page-frame'
 import styles from './applications.module.css'
@@ -48,13 +48,13 @@ export default function OpsApplications() {
       <div className={styles.stats}>
         {([['未対応', count('pending'), '新しい申し込み'], ['連絡中', count('contacted'), '担当者の対応待ち'], ['承認済み', count('approved') + count('activated'), '招待メール送信済み'], ['見送り', count('rejected'), '利用不可']] as const).map(([label, value, description]) => <div key={label}><strong>{label}</strong><b>{loading ? '—' : value}件</b><small>{description}</small></div>)}
       </div>
-      <div className={styles.toolbar}>
-        <SearchField updateMode="immediate" value={q} onChange={setQ} onClear={() => setQ('')} placeholder="会社名・担当者・メールで探す" aria-label="申込を探す" />
-        <div className={styles.filters}>
-          <button type="button" data-active={!filter || undefined} onClick={() => setFilter('')}>すべて {rows.length}</button>
-          {(['pending', 'contacted', 'approved', 'rejected'] as const).map((key) => <button key={key} type="button" data-active={filter === key || undefined} onClick={() => setFilter(key)}>{STATUS[key]}</button>)}
-        </div>
-      </div>
+      <ListToolbar
+        search={{ updateMode: 'immediate', value: q, onChange: setQ, placeholder: '会社名・担当者・メールで探す', label: '申込を探す', width: 320 }}
+        filters={<ListFilterChoices aria-label="申込の状態で絞り込む" value={filter} onChange={setFilter} options={[
+          { value: '', label: 'すべて', count: rows.length },
+          ...(['pending', 'contacted', 'approved', 'rejected'] as const).map(key => ({ value: key, label: STATUS[key] })),
+        ]} />}
+      />
       {loading ? <ListState kind="loading" title="申込を読み込んでいます" />
         : error ? <ListState kind="error" title="申込を表示できませんでした" description={error} onRetry={() => void load()} />
         : visible.length === 0 ? <ListState kind="empty" title="該当する申し込みがありません" />

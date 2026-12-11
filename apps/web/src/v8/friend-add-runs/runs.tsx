@@ -1,6 +1,6 @@
 'use client'
 import TruncatedText from '@/components/shared/truncated-text'
-import Card from '@/components/shared/card'
+import { ListTableSection } from '@/components/templates/list-page'
 import { CreateSummaryCard } from '@/components/templates/create-parts'
 import { DashboardColumns } from '@/components/templates/dashboard-page'
 import PageSizeSelect from '@/components/shared/page-size-select'
@@ -562,7 +562,7 @@ function FriendAddRunsInner() {
           </>} >案内は届きましたが、シナリオを始められませんでした。止まった行の理由を見て、もう一度実行できます。</Notice>
       ) : null}
 
-      <Card padding="none" aria-label="実行の記録">
+      <ListTableSection aria-label="実行の記録">
         <ListToolbarFrame role="group" aria-label="実行結果の絞り込み"><ListToolbarRow>
 
             <SearchField
@@ -639,7 +639,7 @@ function FriendAddRunsInner() {
             </tbody>
           </DataTable>
         )}
-        {!loading && !error && data && items.length > 0 ? (
+        {!loading && !error && data ? (
           <div className={styles.pager}>
             <CursorPagination
               page={cursorPage} pageSize={perPage} shown={items.length} total={data.total}
@@ -648,7 +648,7 @@ function FriendAddRunsInner() {
             />
           </div>
         ) : null}
-      </Card>
+      </ListTableSection>
 
       <DashboardColumns layout="cards">{[
         <CreateSummaryCard key="routes" title="経路ごとの内訳" variant="record" rows={accountLoading || loading || error ? [] : routeBreakdown.map(([route, count]) => ({ key: route, label: route, value: `${formatNumber(count)} 人（${Math.round((count / items.length) * 100)}%）` }))}>

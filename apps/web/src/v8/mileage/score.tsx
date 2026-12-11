@@ -750,17 +750,14 @@ export default function ScoreTab() {
     </div>
   )
 
-  const footer = ready && total !== null && total > 0 ? (
+  const footer = ready && total !== null ? (
     <>
       <div className={styles.pagerRow}>
-        <span className={styles.pagerCount}>
-          {`${formatMileageNumber(total)} 件中 ${(page - 1) * pageSize + 1}〜${Math.min(page * pageSize, total)} 件`}
-        </span>
+        <Pagination page={page} pageCount={pageCount} onPageChange={setPage} range={{ total, first: total ? (page - 1) * pageSize + 1 : 0, last: Math.min(page * pageSize, total) }} />
         <span className={styles.chipGroup}>
           <Button onClick={exportCurrentPage} disabled={!overview?.items.length}>
             <Download size={16} aria-hidden="true" /> この頁の行動スコアをCSVで書き出す
           </Button>
-          {pageCount > 1 ? <Pagination page={page} pageCount={pageCount} onPageChange={setPage} /> : null}
         </span>
       </div>
     </>

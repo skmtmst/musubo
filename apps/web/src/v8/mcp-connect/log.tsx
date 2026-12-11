@@ -151,7 +151,7 @@ export default function McpLogV8() {
           <Select size="page-size" aria-label="表示件数" value={String(size)} options={pageSizeOptions(PAGE_SIZES)} onChange={(next) => setUrl({ size: next, page: '1' })} />
         </ListToolbarEnd>
       </ListToolbarRow></ListToolbarFrame>}
-      pagination={load.kind === 'ready' && total > size ? <Pagination page={page} pageCount={Math.max(1, Math.ceil(total / size))} onPageChange={(next) => setUrl({ page: String(next) })} range={{ total, first: (page - 1) * size + 1, last: Math.min(total, page * size) }} /> : undefined}
+      pagination={load.kind === 'ready' ? <Pagination page={page} pageCount={Math.max(1, Math.ceil(total / size))} onPageChange={(next) => setUrl({ page: String(next) })} range={{ total, first: (page - 1) * size + 1, last: Math.min(total, page * size) }} /> : undefined}
       overlays={<><LogEntryDetails canCopy={permissions.see && !permissions.viewer} entry={entry} onClose={() => setEntry(null)} /><ConfirmDialog
         open={stopTarget !== null}
         title={`「${stopTarget?.connection.name ?? ''}」を止めますか？`}

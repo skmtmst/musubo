@@ -16,7 +16,7 @@ import StatusBadge, { type StatusBadgeTone } from '@/components/shared/status-ba
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import Dialog, { DialogActions } from '@/components/shared/dialog'
-import { Tabs } from '@/components/shared/tabs'
+import { ListFilterActions } from '@/components/shared/list-toolbar'
 import { LogEntryCopy } from '@/components/shared/log-entry-details'
 import { LogRecordJson } from '@/v8/log-record'
 import ListState from '@/components/shared/list-state'
@@ -342,7 +342,7 @@ export default function WebhooksInteractionsV8() {
   /* 絞り込みの札は文字と数だけ（意味のない印は付けない・絵 ）。 */
   const chip = (label: string, count: number, current: boolean, select: () => void) => ({ label, count: loaded ? count : undefined, current, onClick: () => { select(); setPage(1) } })
   const chips = (
-    <Tabs size="compact" wrap label="向きと結果で絞り込む" items={[
+    <ListFilterActions label="向きと結果で絞り込む" items={[
       chip('すべて', summary.total, direction === 'all' && status === 'all', () => { setDirection('all'); setStatus('all') }),
       chip('送った', summary.outgoing, direction === 'outgoing' && status === 'all', () => { setDirection('outgoing'); setStatus('all') }),
       chip('受け取った', summary.incoming, direction === 'incoming' && status === 'all', () => { setDirection('incoming'); setStatus('all') }),
@@ -484,7 +484,7 @@ export default function WebhooksInteractionsV8() {
       toolbar={<>
 
         {notice ? <div className={styles.noticeRow}><Notice tone="danger" message={notice} onClose={() => setNotice('')} /></div> : null}
-        <ListToolbar preserveFilterChips
+        <ListToolbar
           search={{ placeholder: '送り先・友だちで探す', label: '送り先・友だちで探す', width: 240, value: search, onChange: (value) => { setSearch(value); setPage(1) } }}
           filters={chips}
           trailing={trailing}
