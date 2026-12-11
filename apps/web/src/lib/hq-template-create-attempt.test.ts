@@ -174,6 +174,7 @@ it.each([{ displayOrder: -1 }, { displayAudience: 'unknown' }, { defaultOpen: 'y
 it.each(['booking', 'booking_history', 'visit_stamp'] as const)('統括メニューのLIFF参照を生成したまま保存できる: %s', kind => {
   const definition = hqRichMenuDefinitionFromSeed({ name: '案内', chatBarText: '開く', size: 'large', defaultPageId: 'page', displayOrder: 0, displayAudience: 'all', displayTagName: '', defaultOpen: true, folderId: null,
     pages: [{ id: 'page', name: 'トップ', imageR2Key: 'image.png', areas: [{ id: 'area', boundsX: 0, boundsY: 0, boundsWidth: 2500, boundsHeight: 1686, actionType: 'uri', intent: 'url', actionData: { uri: tapActionLiffUrl('sample', kind, 'target') } }] }] })
+  expect(definition.richMenu.pages[0].areas[0].intent).toBe(kind)
   const item = { requestId: 'request-menu', distribute: false, input: { type: 'rich_menu' as const, name: '案内', definition } }
   const port = storage()
   persistCreationAttempt(port, scope, 'rich_menu', item)
