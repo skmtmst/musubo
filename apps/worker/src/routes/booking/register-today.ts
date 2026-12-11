@@ -210,7 +210,7 @@ booking.post('/api/booking/admin/bookings/:id/visit', requireRole('owner', 'admi
     lineAccountId: accountId,
     action: 'visit_marked',
     before: { status: row.status },
-    after: { status: next, visit_kind: kind, late_minutes: lateMinutes },
+    after: { status: next, visit_kind: kind, late_minutes: lateMinutes, visit_mark_id: markId },
     reason: 'today_visit_mark',
     actorType: 'staff',
     actorId: typeof me?.id === 'string' ? me.id : null,
