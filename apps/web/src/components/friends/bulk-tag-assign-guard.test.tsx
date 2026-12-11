@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import BulkRunDialog from './bulk-run-dialog'
 
-// 一括付与は「今の店・使用中・手で付けられる（ランク不可）」タグだけを候補にする。単体の付与（#458）と同じ判定。
+// 一括付与は「今の店・使用中・手で付けられる（ランク不可）」タグだけを候補にする。単体の付与と同じ判定。
 const calls = vi.hoisted(() => ({ preview: vi.fn(), create: vi.fn(), get: vi.fn() }))
 vi.mock('@/lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/api')>()
@@ -117,7 +117,7 @@ test('付けられなくなった後の数え直しにも失敗したら、今�
   expect(calls.get).not.toHaveBeenCalled()
 })
 
-// 確認中に親のタグ一覧が「手で付けられない」に更新され、実行が 404 で断られた後の数え直しの競合（PR #467 中-2）。
+// 確認中に親のタグ一覧が「手で付けられない」に更新され、実行が 404 で断られた後の数え直しの競合。
 const withSecond = [...tags, { id: 'manual-2', name: '再来店', lineAccountId: 'shop', manualAssignmentAllowed: true, status: 'active' as const }]
 async function rejectAfterTagChanged(recount: Promise<unknown>) {
   const { ApiError } = await import('@/lib/api')
@@ -177,7 +177,7 @@ test('数え直しに失敗しても、タグが手元でまだ付けられる�
   expect(calls.create).toHaveBeenCalledTimes(1)
 })
 
-test('数え直しの間に閉じて開き直したら、古い数え直しの失敗を新しい窓に出さない', async () => {
+test('再集計中に閉じて再度開いた窓には、古い再集計の失敗を出さない', async () => {
   const { ApiError } = await import('@/lib/api')
   let reject!: (reason: unknown) => void
   const view = render(<BulkRunDialog {...props} />)

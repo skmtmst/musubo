@@ -1,3 +1,4 @@
+import { makeWebinar } from '../test-utils/webinar-fixture.js';
 import { Hono } from 'hono';
 import { unhandledWorkerError } from '../lib/unhandled-error.js';
 const report = vi.hoisted(() => vi.fn(async () => false));
@@ -138,30 +139,6 @@ const SECRET = 'channel-secret';
 // 2026-07-29 20:00 JST 開始の once スケジュール
 const SESSION_START = Math.floor(Date.UTC(2026, 6, 29, 11, 0) / 1000);
 
-function makeWebinar(over: Record<string, unknown> = {}) {
-  return {
-    id: 'w1',
-    account_id: null,
-    title: 'テストウェビナー',
-    slug: 'test-webinar',
-    status: 'active',
-    video_prefix: 'webinars/test-webinar',
-    duration_seconds: 7200,
-    schedule_json: '[{"type":"once","at":"2026-07-29T20:00:00+09:00"}]',
-    cta_json: '{"label":"申込","url":"https://pay.example.com","showAtSeconds":5400}',
-    tag_on_attend: 'tag-attend',
-    tag_on_cta_click: null,
-    folder_id: null,
-    publication_starts_at: null,
-    publication_ends_at: null,
-    folder_name: null,
-    registration_count: 0,
-    viewer_count: 0,
-    created_at: 'x',
-    updated_at: 'x',
-    ...over,
-  };
-}
 
 const env = {
   DB: {} as D1Database, LINE_CHANNEL_SECRET: SECRET, IMAGES: {} as R2Bucket,
