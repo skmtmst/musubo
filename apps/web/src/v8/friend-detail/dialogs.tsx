@@ -36,6 +36,8 @@ export function useSupportEditor(friendId: string, onSaved: (notice: string) => 
     scopeRef.current = { friendId, accountId }
   }
   const scope = scopeRef.current
+  // 本体が外れた（店・友だちを替えた・画面を離れた）後に届いた読込・保存の応答も、世代で捨てる。
+  useEffect(() => () => { genRef.current += 1 }, [])
   const [status, setStatus] = useState<Chat['status']>('resolved')
   const [operatorId, setOperatorId] = useState('')
   const [notes, setNotes] = useState('')
