@@ -27,11 +27,11 @@ const statusLabel: Record<OpsApplication['status'], string> = {
 
 export const dateTime = (value: string) => {
   const day = formatYmd(value)
-  return day ? `${day.replaceAll('-', '/')} ${formatTime(value)}` : 'Invalid Date'
+  return day ? `${day.replaceAll('-', '/')} ${formatTime(value)}` : '—'
 }
 export const shortDateTime = (value: string) => {
   const day = formatYmd(value)
-  return day ? `${day.slice(5).replace('-', '/')} ${formatTime(value)}` : 'Invalid Date'
+  return day ? `${day.slice(5).replace('-', '/')} ${formatTime(value)}` : '—'
 }
 
 export default function OpsApplicationDetail() {

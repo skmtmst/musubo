@@ -25,7 +25,9 @@ import { formatNumber } from '@/lib/format'
 import type { DeliveryMode, ScenarioStep } from '@line-crm/shared'
 import { ArrowDown, ArrowUp, CircleCheck, FilePlus2, GitBranch, Pause, Pencil, Play, Plus, SlidersHorizontal } from 'lucide-react'
 import type { Dispatch, SetStateAction } from 'react'
-import { Fragment } from 'react'
+import { Fragment, useState } from 'react'
+import { DetailColumns } from '@/components/templates'
+import { PageContent } from '@/components/templates/page-frame'
 import { formatSavedAt, formatScheduleLabel, ON_COMPLETE_SENTENCE, ScenarioStats, ScenarioWithSteps, stepKindShort, stepRowTitle, stepWhenLabel, TagOpt, TemplateOpt } from './detail-model'
 import styles from './detail.module.css'
 import { scenarioReachBarWidth, scenarioReachCountLabel, scenarioReachPercent, scenarioReachPercentLabel } from './scenario-reach-display'
@@ -110,12 +112,62 @@ export function ScenarioDetailBody({
   const tokenNames = useInsertTokenNames(scenario.lineAccountId)
   const startedAudience = stats?.activeNow ?? simulation?.audience.newStartPlanned
   const displayOrder = (order: number) => { const index = sortedSteps.findIndex((step) => step.stepOrder === order); return index < 0 ? '—' : String(index + 1) }
-  return (      <div className={styles.body} data-design="Body" data-template-region="body">
-        <div className={styles.left}>
-          {!canEdit ? (
-            <div className={styles.viewerBand}><ReadOnlyNotice role="status"></ReadOnlyNotice></div>
-          ) : null}
+  const [asideExpanded, setAsideExpanded] = useState(false)
+  return (<PageContent><DetailColumns asideLabel="選んだ通の見え方" toggleLabel="選んだ通の見え方を確認"
+    expanded={asideExpanded} onExpandedChange={setAsideExpanded}
+    aside={!showStepForm && editingStepId === null ? (<LinePreview
+              title={`選んだ通（${shownStep ? `${displayOrder(shownStep.stepOrder)}通目` : emptyValue('unknown')}）の見え方`}
+              accountName={startAccountLabel === '全アカウント共通' ? '公式アカウント' : startAccountLabel}
+              caption={
+                shownStep
+                  ? previewLabels[shownStep.stepOrder] ?? formatScheduleLabel(deliveryMode, shownStep)
+                  : undefined
+              }
+              empty={shownStep ? false : '配る内容がまだありません'}
+              note={shownStep && (shownTpl?.messageContent ?? shownStep.messageContent).trim() ? '名前や日時は見本の値です。' : undefined}
+            >
+              {shownStep
+                ? (() => {
+                    const t = shownTpl ? shownTpl.messageType : shownStep.messageType
+                    const c = shownTpl ? shownTpl.messageContent : shownStep.messageContent
+                    if (t === 'flex') return <FlexPreview content={c} />
+                    if (t === 'image') {
+                      try {
+                        const parsed = JSON.parse(c)
+                        const url = parsed.previewImageUrl || parsed.originalContentUrl
+                        return url ? (
+                          <img src={url} alt="配信画像の見え方" className={styles.talkImage} />
+                        ) : (
+                          <p className={styles.talkBubble}>画像（プレビューなし）</p>
+                        )
+                      } catch (saveFailure) {
+                        saveErrors.capture(saveFailure);
 
+                        return <p className={styles.talkBubble}>画像</p>
+                      }
+                    }
+                    if (shownStep.question) {
+                      const q = shownStep.question as { intro?: string; text?: string; choices?: { label?: string }[] }
+                      return (
+                        <div className={styles.talkBubble}>
+                          {q.intro?.trim() ? <p className={styles.talkIntro}>{fillPreviewSample(q.intro).text}</p> : null}
+                          {fillPreviewSample(q.text ?? shownStep.messageContent).text}
+                          {(q.choices ?? []).map((choice, i) => (
+                            <span key={i} className={styles.talkChoice}>
+                              {choice.label ? fillPreviewSample(choice.label).text : `選択肢${i + 1}`}
+                            </span>
+                          ))}
+                        </div>
+                      )
+                    }
+                    const sample = fillPreviewSample(c)
+                    return <div className={styles.talkBubble}>{sample.text}</div>
+                  })()
+                : null}
+            </LinePreview>) : null}>
+
+        <div className={styles.left}>
+          {!canEdit ? <div className={styles.viewerBand}><ReadOnlyNotice role="status" /></div> : null}
           {/* 始めた直後の知らせ（nMSiE）。始めた記録への行き先を添える。 */}
           {justStarted && (
             <div className={styles.startedBand} role="status">
@@ -480,59 +532,6 @@ export function ScenarioDetailBody({
           ) : null}
         </div>
 
-        {/* 右の欄：選んだ通のスマホ。 */}
-        {!showStepForm && editingStepId === null ? <aside className={styles.right} data-template-region="preview" data-preview-narrow="hidden">
-            <LinePreview
-              title={`選んだ通（${shownStep ? `${displayOrder(shownStep.stepOrder)}通目` : emptyValue('unknown')}）の見え方`}
-              accountName={startAccountLabel === '全アカウント共通' ? '公式アカウント' : startAccountLabel}
-              caption={
-                shownStep
-                  ? previewLabels[shownStep.stepOrder] ?? formatScheduleLabel(deliveryMode, shownStep)
-                  : undefined
-              }
-              empty={shownStep ? false : '配る内容がまだありません'}
-              note={shownStep && (shownTpl?.messageContent ?? shownStep.messageContent).trim() ? '名前や日時は見本の値です。' : undefined}
-            >
-              {shownStep
-                ? (() => {
-                    const t = shownTpl ? shownTpl.messageType : shownStep.messageType
-                    const c = shownTpl ? shownTpl.messageContent : shownStep.messageContent
-                    if (t === 'flex') return <FlexPreview content={c} />
-                    if (t === 'image') {
-                      try {
-                        const parsed = JSON.parse(c)
-                        const url = parsed.previewImageUrl || parsed.originalContentUrl
-                        return url ? (
-                          <img src={url} alt="配信画像の見え方" className={styles.talkImage} />
-                        ) : (
-                          <p className={styles.talkBubble}>画像（プレビューなし）</p>
-                        )
-                      } catch (saveFailure) {
-                        saveErrors.capture(saveFailure);
-
-                        return <p className={styles.talkBubble}>画像</p>
-                      }
-                    }
-                    if (shownStep.question) {
-                      const q = shownStep.question as { intro?: string; text?: string; choices?: { label?: string }[] }
-                      return (
-                        <div className={styles.talkBubble}>
-                          {q.intro?.trim() ? <p className={styles.talkIntro}>{fillPreviewSample(q.intro).text}</p> : null}
-                          {fillPreviewSample(q.text ?? shownStep.messageContent).text}
-                          {(q.choices ?? []).map((choice, i) => (
-                            <span key={i} className={styles.talkChoice}>
-                              {choice.label ? fillPreviewSample(choice.label).text : `選択肢${i + 1}`}
-                            </span>
-                          ))}
-                        </div>
-                      )
-                    }
-                    const sample = fillPreviewSample(c)
-                    return <div className={styles.talkBubble}>{sample.text}</div>
-                  })()
-                : null}
-            </LinePreview>
-        </aside> : null}
-      </div>
+      </DetailColumns></PageContent>
 )
 }

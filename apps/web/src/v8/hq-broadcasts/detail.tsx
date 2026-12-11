@@ -355,7 +355,7 @@ function HqDeliveryRail({ run, approvalPending }: { run: HqBroadcastRun; approva
       {steps.map((step, index) => {
         const state = index < currentIndex ? 'done' : index === currentIndex ? 'current' : 'todo'
         return (
-          <li key={step.key} className={detailStyles.railItem} data-state={state} data-kind="delivery">
+          <li key={step.key} className={`${detailStyles.railItem} ${detailStyles.railDelivery}`} data-delivery-stage={state}>
             {index > 0 ? <span className={detailStyles.railLine} data-done={index <= currentIndex || undefined} aria-hidden="true" /> : null}
             <span className={detailStyles.railStep}>
               <span className={detailStyles.railMark} aria-hidden="true">{state === 'done' ? <Check size={16} strokeWidth={3} /> : null}</span>

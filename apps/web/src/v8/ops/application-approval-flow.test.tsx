@@ -90,3 +90,11 @@ describe('申込詳細の連絡から承認まで', () => {
     await waitFor(() => expect(state.contact).toHaveBeenCalledWith('application-1', '電話で内容を確認'))
   })
 })
+
+it.each(['', 'not-a-date'])('申込と連絡の不正な日時 %s を未取得として表示する', async value => {
+  state.get.mockResolvedValue({ success: true, data: { ...initial, created_at: value, contacted_at: value, status: 'contacted', contact_note: '確認済み' } })
+  render(<OpsApplicationDetail />)
+  await screen.findByRole('heading', { name: initial.company_name })
+  expect(document.body.textContent).not.toContain('Invalid Date')
+  expect(document.body.textContent).toContain('受付日 —')
+})

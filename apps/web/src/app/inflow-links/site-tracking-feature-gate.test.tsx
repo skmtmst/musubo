@@ -167,3 +167,61 @@ describe('site_tracking の画面ゲート(#859)', () => {
     expect(fetchUrls.some((u) => u.includes('/api/site/pages'))).toBe(false)
   })
 })
+
+describe('機能設定の取得失敗', () => {
+  beforeEach(() => { currentParams = ''; selectedAccount = 'acc-1'; clearFeatureVisibilityCache(); stubFetch(ALL_ON); host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host) })
+  afterEach(() => { act(() => root.unmount()); host.remove(); vi.unstubAllGlobals() })
+it('機能設定を取得できなくても画面名と再試行が残り、再取得後に本文を出す', async () => {
+  clearFeatureVisibilityCache()
+  currentParams = 'tab=script'
+  const original = globalThis.fetch
+  vi.stubGlobal('fetch', vi.fn(async (...args: Parameters<typeof fetch>) => {
+    if (String(args[0]).includes('/api/settings/features/visibility')) throw new TypeError('offline')
+    return original(...args)
+  }))
+  await act(async () => { root.render(<InflowLinksPage />) })
+  await settle(200)
+  expect(host.textContent).toContain('サイトスクリプト')
+  expect(fetchUrls.some(url => url.includes('/api/site/summary'))).toBe(false)
+  const retry = [...host.querySelectorAll('button')].find(button => button.textContent?.includes('もう一度読み込む'))
+  expect(retry).toBeTruthy()
+  stubFetch(ALL_ON)
+  await act(async () => { retry!.click() })
+  await settle(200)
+  expect(fetchUrls.some(url => url.includes('/api/site/summary'))).toBe(true)
+})
+
+it.each(['failure', 'missing'])('機能設定が%sのとき計測を呼ばず、再試行後にオフなら停止案内を出す', async mode => {
+  currentParams = 'tab=script'
+  const original = globalThis.fetch
+  vi.stubGlobal('fetch', vi.fn(async (...args: Parameters<typeof fetch>) => {
+    if (String(args[0]).includes('/api/settings/features/visibility')) return { ok: true, status: 200, json: async () => mode === 'failure' ? { success: false, error: 'unavailable' } : { success: true, data: {} } } as Response
+    return original(...args)
+  }))
+  await act(async () => { root.render(<InflowLinksPage />) })
+  await settle(150)
+  expect(fetchUrls.some(url => url.includes('/api/site/'))).toBe(false)
+  stubFetch({ site_tracking: false, inflow_tracking: true })
+  const retry = [...host.querySelectorAll('button')].find(button => button.textContent?.includes('もう一度読み込む'))!
+  expect(retry).toBeTruthy()
+  await act(async () => { retry.click() })
+  await settle(150)
+  expect(host.querySelector('[data-feature-disabled="site_tracking"]')).toBeTruthy()
+  expect(fetchUrls.some(url => url.includes('/api/site/'))).toBe(false)
+})
+
+it('機能オンの店からオフの店へ替えても、確認前に新しい店へ計測APIを送らない', async () => {
+  currentParams = 'tab=script'
+  await act(async () => { root.render(<InflowLinksPage />) })
+  await settle(150)
+  expect(fetchUrls.some(url => url.includes('/api/site/'))).toBe(true)
+  clearFeatureVisibilityCache()
+  stubFetch({ site_tracking: false, inflow_tracking: true })
+  selectedAccount = 'acc-2'
+  await act(async () => { root.render(<InflowLinksPage />) })
+  await settle(150)
+  expect(host.querySelector('[data-feature-disabled="site_tracking"]')).toBeTruthy()
+  expect(fetchUrls.some(url => url.includes('/api/site/'))).toBe(false)
+})
+
+})

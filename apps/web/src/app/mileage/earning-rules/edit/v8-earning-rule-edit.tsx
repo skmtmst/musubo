@@ -23,7 +23,7 @@ import ConditionBuilder, {
   pruneCondition,
   type SegmentCondition,
 } from '@/components/shared/condition-builder'
-import { FieldError, TextInput } from '@/components/shared/form-controls'
+import { Field, FieldError, TextInput } from '@/components/shared/form-controls'
 import { useFormErrors } from '@/lib/use-form-errors'
 import Checkbox from '@/components/shared/checkbox'
 import ListState from '@/components/shared/list-state'
@@ -40,7 +40,7 @@ import {
   earningRuleCancellationEvent,
 } from '../rule-fields'
 import formStyles from '../new/v8-create-form.module.css'
-import { Field } from '@/components/shared/form-controls'
+import editStyles from './earning-rule-edit.module.css'
 import NumberInput from '@/components/shared/number-field'
 import { PageHeading } from '@/components/templates/page-frame'
 import { emptyValue } from '@/components/shared/empty-value'
@@ -348,25 +348,22 @@ function EditInner() {
 
           <section className={formStyles.card} aria-label="期間・失効・取り消し">
             <h2 className={formStyles.cardTitle}>期間・失効・取り消し</h2>
-            <div className={formStyles.grid2}>
-              <div className={formStyles.field}>
-                <span className={formStyles.label}>開始日・終了日</span>
-                <span className={formStyles.inlineRow} {...fields.bind('period')}>
-                  <DateField value={validFrom} onChange={setValidFrom} aria-label="開始日" invalid={fields.invalid('period')} aria-describedby={describedBy('period')} />
-                  <span className="text-body" aria-hidden="true">〜</span>
-                  <DateField value={validUntil} onChange={setValidUntil} aria-label="終了日" invalid={fields.invalid('period')} aria-describedby={describedBy('period')} />
-                </span>
+            <div className={editStyles.periodFields}>
+              <div>
+                <div className={editStyles.periodRange} {...fields.bind('period')}>
+                  <Field label="開始日"><DateField value={validFrom} onChange={setValidFrom} aria-label="開始日" invalid={fields.invalid('period')} aria-describedby={describedBy('period')} /></Field>
+                  <Field label="終了日"><DateField value={validUntil} onChange={setValidUntil} aria-label="終了日" invalid={fields.invalid('period')} aria-describedby={describedBy('period')} /></Field>
+                </div>
                 <FieldError id="er-period-error">{fields.error('period')}</FieldError>
                 <span className={formStyles.hint}>空欄なら期限なしです。</span>
               </div>
-              <div className={formStyles.field}>
-                <span className={formStyles.label}>付いたマイルの有効期限</span>
-                <span className={formStyles.inlineRow}>
+              <Field label="付いたマイルの有効期限">
+                <span className={editStyles.expiryRow}>
                   <NumberInput {...fields.bind('expiry')} invalid={fields.invalid('expiry')} aria-describedby={describedBy('expiry')} type="number" min={1} max={3650} value={expiresAfterDays} onChange={(e) => setExpiresAfterDays(e.target.value)} aria-label="有効期限の日数" />
                   <span className={formStyles.hint}>日後（空欄なら期限なし）</span>
                 </span>
                 <FieldError id="er-expiry-error">{fields.error('expiry')}</FieldError>
-              </div>
+              </Field>
             </div>
             {cancellationEvent ? (
               <Checkbox

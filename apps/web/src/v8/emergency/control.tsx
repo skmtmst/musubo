@@ -574,7 +574,7 @@ const EmergencyControlV8 = (
       {/* 数の帯。取れていない数字は「—」（0 とは言わない）。 */}
       <KpiBand aria-label="緊急停止の集計">
         <KpiCard title="緊急停止状態" icon={<ShieldCheck size={16} />} value={null} unit=""
-          valueText={previewSettled && control ? (isStopped ? '停止中' : '有効') : emptyValue('unknown')}
+          valueText={previewSettled && control ? (isStopped ? '停止中' : '通常運転') : emptyValue('unknown')}
           valueTone={isStopped ? 'danger' : 'default'}
           detail={impactFailed && !control ? '確認できませんでした' : calculatedAt ? `${formatOperationDate(calculatedAt)}に確認` : '確認中'} />
         <KpiCard title="止めた回数" icon={<OctagonPause size={16} />} value={historyState === 'ready' ? recent90.length : null} unit="回" detail="この90日" />
