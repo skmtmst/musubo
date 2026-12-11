@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { api, ApiError } from '@/lib/api'
 import type { MusuboLineResumptionState } from '@/lib/api/features/musubo-line-resumption'
@@ -137,6 +137,7 @@ function ResumptionChecking({ onRecheck, rechecking = false }: { onRecheck: () =
 }
 
 type CompleteStatus = 'loading' | 'pending' | 'not_resumed' | 'failed'
+type CompleteResult = { view: LineResumeCompleteView } | { status: Exclude<CompleteStatus, 'loading'>; failure?: unknown }
 
 export function MusuboLineResumptionCompletePage() {
   const router = useRouter()
@@ -146,42 +147,42 @@ export function MusuboLineResumptionCompletePage() {
   const [rechecking, setRechecking] = useState(false)
   // 完了の結果は確定した再開だけが返す。409 は「未再開」と「決済の確定待ち」の両方なので、
   // 再開の状態を読み直して分ける。どちらとも確かめられなければ、成功も未再開も断定しない。
-  const load = useCallback(async (): Promise<CompleteStatus | null> => {
+  const load = useCallback(async (): Promise<CompleteResult> => {
     try {
       const result = await api.musuboLineResumption.complete()
       if (!result.success) throw new Error(result.error)
-      setView(result.data)
-      return null
+      return { view: result.data }
     } catch (caught) {
-      if (!(caught instanceof ApiError) || caught.status !== 409) {
-        setFailure(caught)
-        return 'failed'
-      }
+      if (!(caught instanceof ApiError) || caught.status !== 409) return { status: 'failed', failure: caught }
     }
-    setFailure(undefined)
     try {
       const resume = await api.musuboLineResumption.get()
-      if (!resume.success) {
-        setFailure(new Error(resume.error))
-        return 'failed'
-      }
-      return resume.data.reconciliationPending ? 'pending' : 'not_resumed'
+      if (!resume.success) return { status: 'failed', failure: new Error(resume.error) }
+      return { status: resume.data.reconciliationPending ? 'pending' : 'not_resumed' }
     } catch (caught) {
-      if (caught instanceof ApiError && caught.code === 'MUSUBO_RESUMPTION_LINE_RECONNECT') return 'not_resumed'
+      if (caught instanceof ApiError && caught.code === 'MUSUBO_RESUMPTION_LINE_RECONNECT') return { status: 'not_resumed' }
       // 再開の状態の読みの失敗も残す（403 は権限の1枚、429 は待ち秒数の案内にするため）。
-      setFailure(caught)
-      return 'failed'
+      return { status: 'failed', failure: caught }
     }
   }, [])
+  // 最新の読み込みの結果だけを使う。捨てた読み込み（開発時の二重実行・閉じた画面）の古い応答で上書きしない。
+  const request = useRef(0)
   const reload = useCallback(async (showLoading: boolean) => {
+    const id = ++request.current
     if (showLoading) setStatus('loading')
     else setRechecking(true)
     try {
       const next = await load()
-      if (next) setStatus(next)
-    } finally { setRechecking(false) }
+      if (id !== request.current) return
+      if ('view' in next) { setView(next.view); return }
+      setFailure(next.failure)
+      setStatus(next.status)
+    } finally { if (id === request.current) setRechecking(false) }
   }, [load])
-  useEffect(() => { void reload(true) }, [reload])
+  useEffect(() => {
+    void reload(true)
+    return () => { request.current += 1 }
+  }, [reload])
   if (view) return <LineResumptionComplete view={view} onAccounts={() => router.push('/accounts')} />
   if (status === 'loading') return <ListState kind="loading" title="利用再開の結果を確認しています" />
   if (status === 'pending') return <ResumptionChecking rechecking={rechecking} onRecheck={() => void reload(false)} />

@@ -152,4 +152,29 @@ describe('利用再開の完了を直接開いたとき', () => {
     expect(host.textContent).not.toContain('まだ完了していません')
     expect(button('もう一度読み込む')).toBeDefined()
   })
+
+  it('開発時の二重の読み込み（StrictMode）で、捨てた方の古い成功が後から届いても今の結果を上書きしない', async () => {
+    let resolveOld: (value: unknown) => void = () => {}
+    calls.resumption.complete.mockReturnValueOnce(new Promise((resolve) => { resolveOld = resolve }))
+      .mockRejectedValueOnce(conflict())
+    calls.resumption.get.mockRejectedValue(new ApiError(403, 'サーバーの理由文'))
+    await render(<React.StrictMode><MusuboLineResumptionCompletePage /></React.StrictMode>)
+    expect(calls.resumption.complete).toHaveBeenCalledTimes(2)
+    expectForbidden('オーナーに権限を頼んでください。')
+    await act(async () => { resolveOld({ success: true, data: { kind: 'paid' } }) })
+    expect(host.textContent).not.toContain('利用を再開しました')
+    expectForbidden('オーナーに権限を頼んでください。')
+  })
+
+  it('画面を閉じたあとに届いた結果は使わない', async () => {
+    let resolveLate: (value: unknown) => void = () => {}
+    calls.resumption.complete.mockReturnValueOnce(new Promise((resolve) => { resolveLate = resolve }))
+    await render(<MusuboLineResumptionCompletePage />)
+    act(() => root.unmount())
+    root = createRoot(host)
+    calls.resumption.complete.mockReturnValueOnce(new Promise(() => {}))
+    await render(<MusuboLineResumptionCompletePage />)
+    await act(async () => { resolveLate({ success: true, data: { kind: 'paid' } }) })
+    expect(host.textContent).not.toContain('利用を再開しました')
+  })
 })
