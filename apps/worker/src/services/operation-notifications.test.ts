@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const pushMessage = vi.hoisted(() => vi.fn(async (_to:string,_messages:unknown[],_key?:string) => ({})));
-const sendViaXServerRelay = vi.hoisted(() => vi.fn(async (_url:string,_secret:string,_input:{to:string;subject:string;body:string}) => {
+const sendViaXServerRelay = vi.hoisted(() => vi.fn(async (_url:string,_secret:string,_input:{to:string;subject:string;body:string}):Promise<void> => {
   throw new Error('email provider unavailable');
 }));
 
@@ -71,7 +71,7 @@ it.each(['line','email'] as const)('SEND-S05: %s の途中失敗後も成功済�
  pushMessage.mockImplementation((to)=>fake(to) as never);sendViaXServerRelay.mockImplementation((_url,_secret,input)=>fake(input.to) as never);
  const env={DB:f.db,LINE_CHANNEL_ACCESS_TOKEN:'fixture',XSERVER_RELAY_URL:'https://fixture.invalid',XSERVER_RELAY_SECRET:'fixture'} as Env['Bindings'];
  await processOperationNotificationOutbox(env);
- f.raw.exec("INSERT INTO staff_members(id,name,email,role,api_key,line_user_id) VALUES('c','c','c@fixture.test','owner','c','U-c')");
+ f.raw.exec("INSERT INTO staff_members(id,name,email,role,api_key,line_user_id) VALUES('c','c','c@fixture.test','owner','c','U-c'); UPDATE staff_members SET email='changed@fixture.test',line_user_id='U-changed' WHERE id='b'");
  f.raw.exec("UPDATE operation_notification_outbox SET next_attempt_at='2000'; UPDATE outbound_send_requests SET next_retry_at='2000' WHERE status='failed'");
  await processOperationNotificationOutbox(env);
  expect(delivered.filter(to=>to==='U-a'||to==='a@fixture.test')).toHaveLength(1);
@@ -142,4 +142,20 @@ it.each(['line', 'email'].flatMap(channel=>[false,true].map(frozen=>({channel,fr
     const targets = channel === 'line' ? pushMessage.mock.calls.map(c=>c[0]) : sendViaXServerRelay.mock.calls.map(c=>c[2].to);
     expect(targets).toEqual([channel === 'line' ? 'U-local' : 'local@test.invalid']);
   } finally {f.raw.close();}
+});
+
+
+it('tenant boundary: global operation notification stays with default tenant owners', async()=>{
+ const f=createTestD1();try{
+ pushMessage.mockReset().mockResolvedValue({});
+ f.raw.exec(`INSERT INTO tenants(id,name) VALUES('other','Other');
+ INSERT INTO staff_members(id,name,role,api_key,line_user_id,tenant_id) VALUES
+ ('owner','Owner','owner','owner','U-owner',NULL),('admin','Admin','admin','admin','U-admin',NULL),('foreign','Foreign','owner','foreign','U-foreign','other');`);
+ const stopped=await stopOperationCapabilities(f.db,{lineAccountId:null,capabilities:['broadcast_dispatch'],expectedVersion:0,actorId:'owner',reason:'fixture'});
+ if(stopped.status!=='changed')throw new Error('fixture');
+ await enqueueOperationNotifications(f.db,{incidentId:stopped.incident.id,eventKind:'stopped',payload:{}});
+ f.raw.exec("DELETE FROM operation_notification_outbox WHERE channel='email'");
+ await processOperationNotificationOutbox({DB:f.db,LINE_CHANNEL_ACCESS_TOKEN:'fixture'} as Env['Bindings']);
+ expect(pushMessage.mock.calls.map(c=>c[0])).toEqual(['U-owner']);
+ }finally{f.raw.close()}
 });
