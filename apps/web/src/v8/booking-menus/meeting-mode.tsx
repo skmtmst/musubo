@@ -43,7 +43,7 @@ export function useMenuMeeting(accountId: string | null, menuId: string | null, 
       .catch(() => { if (alive) { setUrl(null); setUrlStatus('error') } })
     return () => { alive = false }
   }, [accountId, menuId, urlAttempt])
-  const urlDirty = url !== null && url.value.trim() !== url.saved
+  const urlDirty = mode !== 'in_person' && url !== null && url.value.trim() !== url.saved
   const dirty = mode !== savedMode || urlDirty
   const urlInvalid = mode !== 'in_person' && url !== null && url.value.trim() !== '' && !/^https:\/\/\S+$/.test(url.value.trim())
   /** 会い方を含むメニュー本体の保存後に呼ぶ。固定URLも本体と同じ版を使い、最後に保存した版を返す。 */
