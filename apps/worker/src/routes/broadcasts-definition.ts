@@ -270,7 +270,7 @@ export function serializeBroadcast(row: DbBroadcast) {
     purpose:r.purpose??'marketing',executionMode:r.execution_mode??'live',testMode:r.execution_mode==='simulation',createdVia:r.created_via??'manual',
     scheduledAt: row.scheduled_at,
     sentAt: row.sent_at,
-    totalCount: row.total_count,
+    totalCount: row.status === 'draft' || row.status === 'scheduled' ? null : row.total_count,
     successCount: row.success_count,
     lineRequestId: r.line_request_id || null,
     aggregationUnit: r.aggregation_unit || null,

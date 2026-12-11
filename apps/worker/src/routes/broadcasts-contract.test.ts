@@ -186,6 +186,79 @@ describe('broadcast data contracts', () => {
     expect(body.data.conditionAxes.broadcastOnly).toHaveLength(6);
   });
 
+  it.each(['all', 'tag', 'segment'] as const)('A34: %s 下書きの人数は作成時・詳細・送信前で一致し、同意と除外の変化も反映する', async (targetType) => {
+    testDb.raw.exec("INSERT INTO tags (id,name,line_account_id) VALUES ('one-tag','試し','account-1'),('exclude-tag','除外','account-1')");
+    for (const id of ['ready','blocked','hidden','paused','missing','excluded','outside']) {
+      insertFriend(testDb.raw, id, { line_account_id: 'account-1', is_following: id === 'blocked' ? 0 : 1,
+        is_hidden: id === 'hidden' ? 1 : 0, line_user_id: id === 'missing' ? '' : `U-${id}` });
+      if (id !== 'outside') testDb.raw.prepare("INSERT INTO friend_tags(friend_id,tag_id) VALUES (?, 'one-tag')").run(id);
+    }
+    testDb.raw.exec("INSERT INTO friend_tags(friend_id,tag_id) VALUES ('excluded','exclude-tag')");
+    testDb.raw.exec("INSERT INTO friend_delivery_consents(line_account_id,friend_id,purpose,state,reason,source) VALUES ('account-1','paused','marketing','revoked','本人希望','manual')");
+    const conditions = { operator: 'AND', rules: [{ type: 'tag_exists', value: 'one-tag' }, { type: 'tag_not_exists', value: 'exclude-tag' }] };
+    const target = { targetType, targetTagId: targetType === 'tag' ? 'one-tag' : null,
+      segmentConditions: targetType === 'segment' ? conditions : null, lineAccountId: 'account-1' };
+    seedBroadcast(testDb, 'draft-count', { status: 'draft', total_count: 0, success_count: 0, sent_at: null,
+      target_type: targetType, target_tag_id: target.targetTagId,
+      segment_conditions: target.segmentConditions ? JSON.stringify(target.segmentConditions) : null });
+    const check = async (expected: number) => {
+      const instance = app(testDb.db);
+      const preflight = await instance.request('/api/broadcasts/preflight', json('POST', target));
+      const detail = await instance.request('/api/broadcasts/draft-count');
+      const confirm = await instance.request('/api/broadcasts/draft-count/send-preview');
+      expect([preflight.status, detail.status, confirm.status]).toEqual([200,200,200]);
+      expect(await preflight.json()).toMatchObject({ data: { audienceCount: expected } });
+      expect(await detail.json()).toMatchObject({ data: { totalCount: expected } });
+      expect(await confirm.json()).toMatchObject({ data: { recipients: expected } });
+    };
+    const initial = targetType === 'all' ? 3 : targetType === 'tag' ? 2 : 1;
+    await check(initial);
+    testDb.raw.exec("UPDATE friends SET is_following=0 WHERE id='ready'");
+    await check(initial - 1);
+    // 読むだけでは送信台帳の人数を更新しない。
+    expect(testDb.raw.prepare("SELECT total_count FROM broadcasts WHERE id='draft-count'").get()).toEqual({ total_count: 0 });
+  });
+
+  it('A34: 1人のタグを保存して開き直しても対象は1人、送信済みの人数は保存値を使う', async () => {
+    testDb.raw.exec("INSERT INTO tags (id,name,line_account_id) VALUES ('one-tag','1人だけ','account-1')");
+    insertFriend(testDb.raw, 'only-one', { line_account_id: 'account-1' });
+    testDb.raw.exec("INSERT INTO friend_tags(friend_id,tag_id) VALUES ('only-one','one-tag')");
+    const instance = app(testDb.db);
+    const created = await instance.request('/api/broadcasts', json('POST', {
+      title: '1人への下書き', messageType: 'text', messageContent: 'お知らせ', saveAsDraft: true,
+      targetType: 'tag', targetTagId: 'one-tag', lineAccountId: 'account-1',
+    }));
+    expect(created.status).toBe(201);
+    const { data } = await created.json() as { data: { id: string } };
+    expect(await (await instance.request(`/api/broadcasts/${data.id}`)).json()).toMatchObject({ data: { totalCount: 1 } });
+    testDb.raw.prepare("UPDATE broadcasts SET status='scheduled' WHERE id=?").run(data.id);
+    expect(await (await instance.request(`/api/broadcasts/${data.id}`)).json()).toMatchObject({ data: { totalCount: 1 } });
+    testDb.raw.prepare("UPDATE broadcasts SET status='sent',total_count=9 WHERE id=?").run(data.id);
+    expect(await (await instance.request(`/api/broadcasts/${data.id}`)).json()).toMatchObject({ data: { totalCount: 9 } });
+  });
+
+  it('A34: 数えられない条件の人数を0人として返さない', async () => {
+    seedBroadcast(testDb, 'broken-count', { status: 'draft', total_count: 0, success_count: 0, sent_at: null,
+      target_type: 'segment', segment_conditions: '{broken' });
+    const response = await app(testDb.db).request('/api/broadcasts/broken-count');
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ success: true, data: { totalCount: null } });
+  });
+
+  it.each(['missing-target', 'multi-account', 'simulation'] as const)('A34: %s の未送信人数は初期値0でなく未確定にする', async kind => {
+    seedBroadcast(testDb, 'unconfirmed-count', { status: 'draft', total_count: 0, success_count: 0, sent_at: null,
+      ...(kind === 'missing-target' ? { target_type: 'tag', target_tag_id: null } : {}),
+      ...(kind === 'multi-account' ? { target_type: 'multi-account-dedup', line_account_id: null, account_ids: JSON.stringify(['account-1']) } : {}) });
+    if (kind === 'simulation') testDb.raw.exec("INSERT INTO broadcast_execution_contexts(broadcast_id,account_id,purpose,created_via,created_by,request_key,request_fingerprint) VALUES ('unconfirmed-count','account-1','marketing','manual','owner-1','count-test','count-test')");
+    const instance = app(testDb.db);
+    const response = await instance.request('/api/broadcasts/unconfirmed-count');
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ data: { totalCount: null } });
+    const listed = await instance.request('/api/broadcasts?lineAccountId=account-1');
+    expect(listed.status).toBe(200);
+    expect(await listed.json()).toMatchObject({ data: expect.arrayContaining([expect.objectContaining({ id: 'unconfirmed-count', totalCount: null })]) });
+  });
+
   it('637後の送信前確認は停止者を人で数え、送る人数・枠・案内へ反映する', async () => {
     for (const id of ['ready','stop','unknown']) insertFriend(testDb.raw,id,{line_account_id:'account-1'});
     testDb.raw.exec(`INSERT INTO friend_delivery_consents(line_account_id,friend_id,purpose,state,reason,source) VALUES

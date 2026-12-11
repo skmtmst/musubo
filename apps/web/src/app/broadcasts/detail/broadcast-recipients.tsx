@@ -62,7 +62,8 @@ export default function BroadcastRecipients({
   version,
 }: {
   broadcastId: string
-  total: number
+  /** 未送信で人数を確かめられないときは null（0 人と混ぜない）。 */
+  total: number | null
   /** 楽観ロックの版。再送・停止の競合を防ぐ。 */
   version: number
 }) {
@@ -285,7 +286,7 @@ export default function BroadcastRecipients({
             </div>
           ) : null}
           <p className="text-ink-faint text-xs">
-            {total > 0 ? `対象 ${formatNumber(total)}人` : null}
+            {total === null ? '対象 人数は未確定（送る前に確認）' : total > 0 ? `対象 ${formatNumber(total)}人` : null}
             {pending != null && pending > 0 ? `・送る前 ${formatNumber(pending)}人` : null}
           </p>
         </>

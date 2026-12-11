@@ -1,8 +1,9 @@
+import { storedDeliveryLimit } from '../features/broadcasts/broadcast-delivery-limit/index.js';
 import { scopeSegmentQuery, scopedFriendIds } from '../services/segment-query-scope.js';
 import { buildOffsetListResponse, buildCursorListResponse, listQueryNumber } from '../lib/list-paging.js';
 import { logger } from '@line-crm/shared/server';
 import { simulationContext } from '../features/broadcasts/broadcast-simulation/index.js';
-import { broadcastSendPreview } from '../services/gap-send-preview.js';
+import { broadcastAudienceCounts, broadcastSendPreview } from '../services/gap-send-preview.js';
 import { parseJsonArray, parseJsonObject } from './broadcast-json.js';
 import { sqlIdSet } from '@line-crm/db/id-queries';
 import { inputError } from '../lib/input-errors.js';
@@ -213,11 +214,28 @@ export const get__api_broadcasts_id_8 = async (c: Context<Env, "/api/broadcasts/
     return fail(c, 404, 'BROADCAST_NOT_FOUND');
   }
 
+  // total_count は送り始めて初めて確定する。未送信では現在の目安か未確定を返す。
+  // 人数が数えられなくても、下書きを開いて条件を直せるよう詳細は返す。
+  let totalCount: number | null = broadcast.total_count;
+  if (broadcast.status === 'draft' || broadcast.status === 'scheduled') {
+    totalCount = null;
+    const configured = broadcast.line_account_id && (broadcast.target_type === 'all'
+      || (broadcast.target_type === 'tag' && broadcast.target_tag_id)
+      || (broadcast.target_type === 'segment' && broadcast.segment_conditions));
+    const raw = broadcast as unknown as Record<string, unknown>;
+    try {
+      // 上限付きは送信枠次第で人数が変わる。詳細を開くためにLINEへ問い合わせない。
+      if (configured && raw.execution_mode !== 'simulation' && !storedDeliveryLimit(broadcast)) {
+        totalCount = (await broadcastAudienceCounts(c.env.DB, broadcast)).recipients;
+      }
+    } catch { /* 未確定のまま返し、送る前の確認で集計し直す。 */ }
+  }
   const view = await broadcastStatusView(c.env.DB, broadcast as unknown as Record<string, unknown>);
   return c.json({
     success: true,
     data: {
       ...serializeBroadcast(broadcast),
+      totalCount,
       displayStatus: view.displayStatus,
       displayStatusLabel: view.displayStatusLabel,
       ledger: view.ledger,
