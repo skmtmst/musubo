@@ -1035,6 +1035,7 @@ export default function FriendsListV8({ embedded = false }: { embedded?: boolean
   return (
     <KpiValueMotionProvider scope={selectedAccountId ? JSON.stringify([selectedAccountId, jstDate().slice(0, 7)]) : null}>
     <Layout
+      layout="friends"
       tableInset
       heightMode="content"
       skeleton
@@ -1042,6 +1043,7 @@ export default function FriendsListV8({ embedded = false }: { embedded?: boolean
       headingSize="compact"
       title="友だち"
       help="LINE でつながっている人の一覧です。タグと対応の状態で絞り込めます。"
+      actionsPresentation="buttons"
       actions={headActions}
       tabs={(
         <>
@@ -1056,7 +1058,7 @@ export default function FriendsListV8({ embedded = false }: { embedded?: boolean
       overlays={(
         <>
           <span className={styles.bulkWrap} data-design="V8BulkBar">
-            <BulkBar total={total} onSelectAll={selectAllFriends} count={selectedIds.size} unit="人" hint="対象を確認してから操作を選んでください" onClear={clearSelection}>
+            <BulkBar filtered={emptyFiltered} total={total} onSelectAll={selectAllFriends} count={selectedIds.size} unit="人" hint="対象を確認してから操作を選んでください" onClear={clearSelection}>
               {selectedIds.size > 1 && canRunBulk(staffRole) ? (
                 <Button variant="secondary" data-qa-open="IAf7j" onClick={() => setBulkOpen(true)}>操作を選択する</Button>
               ) : null}

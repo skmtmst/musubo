@@ -37,6 +37,7 @@ type RenderCommonVarListContext = {
   contextMenuItems: ContextMenuItem[]
   current: CommonVar[]
   error: string
+  filterActive?: boolean
   filtered: CommonVar[]
   folderDotOf: (row: { folderId: string | null; }) => FolderDotFolder | null
   items: CommonVar[]
@@ -58,7 +59,7 @@ type RenderCommonVarListContext = {
   toggle: (id: string) => void
 }
 
-export function renderCommonVarList({ accountLoading, activeId, allOnPageSelected, canWrite, clearVarFilters, contextItem, contextMenuItems, current, error, filtered, folderDotOf, items, listFailed, listFailure, load, loading, narrow, openMenuId, prepareRemoveSelected, rowMenuItems, selected, selectedAccountId, setActiveId, setContextId, setOpenMenuId, setSelected, someOnPageSelected, toggle }: RenderCommonVarListContext) {
+export function renderCommonVarList({ accountLoading, activeId, allOnPageSelected, canWrite, clearVarFilters, contextItem, contextMenuItems, current, error, filterActive = false, filtered, folderDotOf, items, listFailed, listFailure, load, loading, narrow, openMenuId, prepareRemoveSelected, rowMenuItems, selected, selectedAccountId, setActiveId, setContextId, setOpenMenuId, setSelected, someOnPageSelected, toggle }: RenderCommonVarListContext) {
   return (accountLoading || (loading && items.length === 0 && !listFailed) ? (
     <div className={styles.skeletonRows} aria-label="読み込み中">
         {[0, 1, 2, 3].map((n) => (
@@ -219,8 +220,7 @@ export function renderCommonVarList({ accountLoading, activeId, allOnPageSelecte
       </ContextMenu>
 
       {/* まとめての帯（選ぶと表の下に出る）。 */}
-      {canWrite ? <BulkBar count={selected.size} total={filtered.length} onSelectAll={() => setSelected(new Set(filtered.map(item => item.id)))} hint="対象を確認してから操作を選んでください" onClear={() => setSelected(new Set())}>
-        <Button type="button" variant="secondary" onClick={() => setSelected(new Set())}>選択を外す</Button>
+      {canWrite ? <BulkBar filtered={filterActive} count={selected.size} total={filtered.length} onSelectAll={() => setSelected(new Set(filtered.map(item => item.id)))} hint="対象を確認してから操作を選んでください" onClear={() => setSelected(new Set())}>
         <Button type="button" variant="text" textTone="danger" onClick={() => prepareRemoveSelected()} busyLabel="処理中…">選択した共通情報を削除</Button>
       </BulkBar> : null}
     </>

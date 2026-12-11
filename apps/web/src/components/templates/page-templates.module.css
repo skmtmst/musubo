@@ -732,3 +732,33 @@
 
 :global(:root) [data-template-layout='record-detail'] > .split[data-detail-separators='none'] { border-top: 0; }
 :global(:root) .preview[data-detail-separators='none'] { border-left: 0; }
+
+/* 親の一覧が左右の余白を持つ段は、同じ余白を二重にしない。 */
+.listSection[data-section-inset='parent'] { padding-inline: 0; }
+
+/* 友だちの4タブは、補足の有無と幅によらず同じ数・道具・表の段へ置く。 */
+:global(html:root) .frame[data-template-layout='friends'] :global([data-kpi-strip][data-kpi-presentation='band'] [data-kpi-detail]) {
+  display: flex; min-height: var(--tpl-band-detail-h);
+}
+:global(html:root) .frame[data-template-layout='friends'] :global([data-shared-part='list-toolbar']:not([data-toolbar-row])) {
+  display: flex; flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: var(--space-12);
+}
+:global(html:root) .frame[data-template-layout='friends'] :global([data-list-toolbar] > [data-toolbar-row]) {
+  display: flex; flex-direction: row; align-items: center; flex-wrap: nowrap; gap: var(--tpl-toolbar-gap); min-height: var(--control-h);
+}
+:global(html:root) .frame[data-template-layout='friends'] :global([data-toolbar-row] > [data-toolbar-role='search']) {
+  flex: 0 1 auto;
+}
+
+:global(html:root) .frame[data-template-layout='friends'] :global([data-toolbar-row-break]) { display: none; }
+
+/* 本文の中にページ送りを置く場合も、表の内側余白を一度だけ持つ。 */
+:global(:root) .listBody[data-table-inset] .content .pagination { padding-inline: var(--tpl-list-inset); }
+/* 取得失敗・警告は道具と横並びにせず、同じ段の全幅に置く。 */
+:global(html:root) .frame[data-template-layout='friends'] .toolbar > :global([data-design-part='notice']),
+:global(html:root) .frame[data-template-layout='friends'] .toolbar > :global([role='status']) { flex: 1 0 100%; }
+/* 実寸判定で入らない行は折り返し、狭い幅や選択件数の追加にも追従する。 */
+:global(html:root) .frame[data-template-layout='friends'] :global([data-list-toolbar] > [data-toolbar-row][data-toolbar-fit='wrap']) { flex-wrap: wrap; }
+
+/* 入力不足の理由は対応するボタンの下に置く。 */
+.heading :global([data-heading-action]) { display: inline-flex; flex-direction: column; align-items: flex-end; }

@@ -8,7 +8,8 @@ import { headingActionNodes, actionLabel } from './page-action-nodes'
 import PageActionMenu from './page-action-menu'
 
 /** 題の右は副操作1つ（文字）・主操作1つ・その他のメニュー。操作と無効条件は元のボタンを保つ。 */
-export default function PageHeadingActions({ children }: { children: ReactNode }) {
+export default function PageHeadingActions({ children, presentation }: { children: ReactNode; presentation?: 'buttons' }) {
+  if (presentation === 'buttons') return <span data-page-heading-actions>{headingActionNodes(children).map((node, index) => <span key={index} data-heading-action>{node}</span>)}</span>
   const nodes = headingActionNodes(children)
   const buttons = nodes.filter((node): node is ReactElement<ButtonProps> => isValidElement<ButtonProps>(node) && node.type === Button && !node.props.hidden)
   const gatedPrimary = nodes.find((node): node is ReactElement<ButtonProps> => isValidElement<ButtonProps>(node) && node.type === PermissionGatedButton && node.props.variant === 'primary' && !node.props.hidden)
