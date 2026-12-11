@@ -33,6 +33,8 @@ import { ProfileEditScreen } from './profile-edit'
 import HoursPage from './hours'
 import GoogleConnectionSettings from './settings'
 import styles from './google.module.css'
+import { useManualHoursConnectConfirm } from './manual-hours-connect-confirm'
+import { MANUAL_HOURS_HREF } from '@/v8/settings/public/getting-started-steps/index'
 import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 
 /*
@@ -144,6 +146,7 @@ function GoogleInner({ mediaUpload }: { mediaUpload?: MediaUploadHelpers }) {
     return () => cancelAnimationFrame(frame)
   }, [guidingHours, guide?.procedureIndex, tab, hoursConnected, loading, data, selectedAccountId])
   const { allowed: canManage } = useGooglePermission('manager')
+  const manualHoursConfirm = useManualHoursConnectConfirm(selectedAccountId, data?.store.id)
   const connect = async (accountId: string) => {
     if (connectBusy || !canManage || !data?.permissions.canManageConnection) return
     setConnectBusy(true)
@@ -203,12 +206,13 @@ function GoogleInner({ mediaUpload }: { mediaUpload?: MediaUploadHelpers }) {
     if (guidingHours && tab === 'hours' && !hoursConnected) return <>
       <Card className={styles.guideConnection} layout="vertical" gap="normal" padding="spacious">
         <CardHeader size="stacked" title="Googleビジネスプロフィールとつなぐ" />
-        <p className={styles.guideText}>お店のGoogleアカウントとつなぐと、営業時間がここに取り込まれ、予約枠の計算に使われます。口コミの確認・返信もできるようになります。</p>
+        <p className={styles.guideText}>Googleとつなぐと営業時間が取り込まれます。つながない店は、予約枠・在庫の「営業時間」で入れます。</p>
         {connectFailure || searchParams.get('google')?.startsWith('error:') ? <Notice tone="danger">{connectFailure || 'Googleに接続できませんでした。もう一度お試しください。'}</Notice> : null}
         {canManage && data.permissions.canManageConnection && data.oauthConfigured
-          ? <div><Button data-guide-anchor="hours.googleConnect" variant="primary" onClick={() => void connect(accountId)} busy={connectBusy} busyLabel="Google に移動しています…" disabled={connectBusy}>Googleアカウントとつなぐ</Button></div>
-          : <Notice tone="warn">{canManage && data.permissions.canManageConnection ? 'Google接続の設定を確認してください。' : '管理者にGoogleビジネスの接続を依頼してください。'}</Notice>}
+          ? <div className={styles.guideActions}><Button data-guide-anchor="hours.googleConnect" variant="primary" onClick={() => void manualHoursConfirm.confirmThenConnect(() => void connect(accountId))} busy={connectBusy} busyLabel="Google に移動しています…" disabled={connectBusy}>Googleアカウントとつなぐ</Button><Button href={MANUAL_HOURS_HREF}>つながずに手で入力する</Button></div>
+          : <><Notice tone="warn">{canManage && data.permissions.canManageConnection ? 'Google接続の設定を確認してください。' : '管理者にGoogleビジネスの接続を依頼してください。'}</Notice><div><Button href={MANUAL_HOURS_HREF}>つながずに手で入力する</Button></div></>}
       </Card>
+      {manualHoursConfirm.dialog}
     </>
     if (!connected) return <ListState kind="empty" title="Googleビジネスは未接続です" description="設定のSNS連携からGoogleアカウントを接続してください。" action={<TextLink href="/settings/sns">SNS連携を開く</TextLink>} />
     return (

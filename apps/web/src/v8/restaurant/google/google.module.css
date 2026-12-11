@@ -8,6 +8,12 @@
   max-inline-size: var(--tpl-guide-connection-width);
 }
 /* 説明は本文の大きさ。指定が無いと外側の大きい文字を受け継ぐ。 */
+/* つなぐ・つながずに手で入力する を横に並べる（A04）。狭い幅では折り返す。 */
+.guideActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--tpl-rt-chip-row-gap);
+}
 .guideText {
   margin: 0;
   color: var(--color-ink-secondary);
@@ -473,6 +479,33 @@
   justify-content: flex-end;
   gap: var(--tpl-rt-chip-row-gap);
 }
+
+/* 投稿を作る：左に文章と設定、右に画像。白い板が狭いときは縦に並べる。 */
+.editorColumns {
+  --post-editor-side-w: 472px;
+  --post-thumb-size: 150px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, var(--post-editor-side-w));
+  gap: var(--tpl-rt-section-gap);
+  align-items: start;
+}
+.editorMain { display: flex; flex-direction: column; gap: var(--tpl-rt-section-gap); min-width: 0; }
+.editorSide { min-width: 0; }
+@media (max-width: 1100px) { .editorColumns { grid-template-columns: minmax(0, 1fr); } }
+.postImageThumbs { display: flex; flex-wrap: wrap; gap: var(--space-16); }
+.postImageThumb { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-8); min-width: 0; font-size: var(--text-caption); }
+.postImageFrame { display: grid; place-items: center; width: var(--post-thumb-size); height: var(--post-thumb-size); border-radius: var(--radius-icon); overflow: hidden; background: var(--color-canvas); }
+.postImageFrame img { max-width: 100%; max-height: 100%; object-fit: contain; }
+/* 投稿の画像の並び（横1列）。番号つきの小さい画像と＋、その下に枚数と、選んだ1枚の操作。 */
+.postImageRow { display: flex; flex-direction: column; gap: var(--space-12); }
+.postImageRowList { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-12); margin: 0; padding: 0; list-style: none; }
+.postImageRowItem { display: flex; min-width: 0; }
+.postImageRowFoot, .postImageRowActions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-12); }
+.postExtraCount { color: var(--color-ink-secondary); font-size: var(--text-caption); }
+.postImageRowReorder { display: inline-flex; align-items: center; gap: var(--space-4); color: var(--color-ink-secondary); font-size: var(--text-caption); }
+.postImageInstagram { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-12); padding-top: var(--space-12); border-top: 1px solid var(--color-hairline); }
+/* 保存は左、取り消しと確認は右。 */
+.editorFooter { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--tpl-rt-chip-row-gap); padding-top: var(--space-16); border-top: 1px solid var(--color-hairline); }
 
 /* パフォーマンス：期間の切り替え（灰の地に選んだ所だけ白）。 */
 

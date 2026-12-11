@@ -92,10 +92,20 @@ export type StyleSetupProgress = {
   readFailed?: boolean
   bookingExposure?: RestaurantBookingExposure
   richMenuPublished?: boolean
+  /**
+   * 営業時間を手で入れる店（A04）。Google とつないでおらず、事前確認で「Googleビジネスとつながない」と答えた店。
+   * 「営業時間を設定する」の行き先を、予約枠・在庫の「営業時間」にする。
+   */
+  hoursManual?: boolean
+  /** 公開していない下書きだけがある。 */
+  richMenuDraft?: boolean
   notices?:Array<{message:string;href:string}>
   style: AccountStyle
   steps: Partial<Record<'attributes' | 'friendAdd' | 'scenario' | 'hours' | 'followup' | 'richMenu' | 'precheck', { complete: boolean | null; reason?: string }>>
 }
+
+/** Google とつながない店が営業時間を手で入れる画面（予約枠・在庫の「営業時間」のカード）。 */
+export const MANUAL_HOURS_HREF = '/restaurant-test/inventory#rs-hours-title'
 
 /** 業種の3〜5段は、その設定の実測だけで済みを決める。標準の配信判定は流用しない。 */
 export function stepsForStyle(steps: ReadonlyArray<StepResult>, style: AccountStyle | null, progress?: StyleSetupProgress): StepResult[] {
@@ -140,12 +150,20 @@ export function stepsForStyle(steps: ReadonlyArray<StepResult>, style: AccountSt
         }
         /* ②事前確認は LINEアカウントをつなぐ のすぐ後。使うものを4つ答えると済み（A01）。 */
         add('precheck', '事前確認', '/?guide=precheck', '使うものを4つ答えている', '事前確認に答える')
-        add('hours', '営業時間を設定する', '/restaurant-test/google?tab=hours', 'Googleビジネスの店舗と営業時間が設定されている')
+        if (progress?.style === style && progress.hoursManual) add('hours', '営業時間を設定する', MANUAL_HOURS_HREF, '予約を受ける曜日と時間が設定されている', '営業時間を開く')
+        else add('hours', '営業時間を設定する', '/restaurant-test/google?tab=hours', 'Googleビジネスの店舗と営業時間が設定されている')
         add('followup', 'LINE来店フォローを確認する', '/restaurant-test/line-followup', '選んだ来店フォローの設定を確認している')
-        /* リッチメニューは、メニュー・予約枠などを決めた後（最後の手順の直前）に選ぶ。下書きが1つでもあれば済み（A02）。 */
-        add('richMenu', 'リッチメニューを選ぶ', '/?guide=richMenu', 'リッチメニューの下書きが1つ以上ある', 'リッチメニューを選ぶ')
+        /* リッチメニューは、メニュー・予約枠などを決めた後（最後の手順の直前）に選ぶ。公開しているメニューがあれば済み（A02）。 */
+        add('richMenu', 'リッチメニューを選ぶ', '/?guide=richMenu', 'リッチメニューを公開している', 'リッチメニューを選ぶ')
         const firstMessage = copy.find(step => step.key === 'firstMessage')
-        if (firstMessage?.action) firstMessage.action = { ...firstMessage.action, href: '/?guide=firstMessage' }
+        /* 最後の手順は「予約の流れを試す」。自分の LINE で予約を1件通して確かめる（A05）。 */
+        if (firstMessage) {
+          firstMessage.title = BOOKING_TRIAL_TITLE
+          firstMessage.sub = '自分のLINEで予約を1件入れて確かめる'
+          firstMessage.condition = '友だち追加・予約・完了メッセージ・予約台帳の4つを確かめている'
+          if (firstMessage.state !== 'done' && firstMessage.state !== 'forbidden') firstMessage.next = '自分のスマホで友だち追加し、リッチメニューから予約を1件入れてください。'
+        }
+        if (firstMessage?.action) firstMessage.action = { label: '予約の流れを試す', href: '/?guide=firstMessage' }
       }
       break
     case 'lesson':
@@ -325,6 +343,9 @@ function scenarioStep(input: GettingStartedInput): StepResult {
     blockedReason: null,
   }
 }
+
+/** 飲食店の最後の手順の名前。ダッシュボードの行の操作名（試す）もこれで見分ける。 */
+export const BOOKING_TRIAL_TITLE = '予約の流れを試す'
 
 /** 最初の1通の判定は V8 の実APIが行う。画面単独の判定では未確認のまま。 */
 function firstMessageStep(input: GettingStartedInput): StepResult {

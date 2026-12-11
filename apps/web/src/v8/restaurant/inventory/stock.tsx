@@ -156,7 +156,7 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
         setHoursReceipt({ scope, request, hours: week, version: res.data.version })
       }
       return res.data
-    }).catch(() => { setHoursError('開ける時間を読み込めませんでした。再読込してください。') })
+    }).catch(() => { setHoursError('営業時間を読み込めませんでした。再読込してください。') })
   }
   useEffect(() => {
     setHours(null); setHoursDraft(null); setHoursError(''); setGoogleStatus(null)
@@ -185,7 +185,7 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
   const missingHoursReason = canEdit && !busy && !hoursError && hoursReceipt && hoursReceipt.scope === hoursScope.current
     && hoursReceipt.scope.accountId === selectedAccountId && hoursReceipt.scope.storeId === storeId
     && hoursReceipt.request === latestHoursRequest.current && hoursReceipt.hours === hours && hoursReceipt.version === hoursVersion && hoursVersion === 0
-    ? '開ける時間を設定して保存してください。' : undefined
+    ? '営業時間を設定して保存してください。' : undefined
   const confirmedTables = ctx.tableDefinition && ctx.tableDefinition.accountId === selectedAccountId && ctx.tableDefinition.snapshot === data
     && data.organization && storeId && data.stores.some(item => item.id === storeId)
   const noActiveTablesReason = canEdit && !busy && confirmedTables && activeTables.length === 0
@@ -252,6 +252,16 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
   const lowSlot = (slot: SlotInfo) => slot.free / Math.max(totalSeats, 1) < 0.2
   const guide = useSharedGuide()?.guide
   const guidingReception = guide?.phase === 'active' && guide.stepKey === 'scenario'
+  /* はじめにやることの「営業時間を設定する」で来たときは、営業時間のカードを画面のいちばん上へ動かす（A04）。 */
+  const guidingHours = guide?.phase === 'active' && guide.stepKey === 'hours'
+  const hoursCardShown = useRef(false)
+  const hoursCardReady = Boolean(hoursDraft) && googleStatus === null
+  useEffect(() => {
+    if (!guidingHours) { hoursCardShown.current = false; return }
+    if (!hoursCardReady || hoursCardShown.current) return
+    hoursCardShown.current = true
+    document.querySelector('[data-guide-anchor="hours.manual"]')?.scrollIntoView?.({ block: 'start' })
+  }, [guidingHours, hoursCardReady])
   const guideValue = guideLine ?? (standard ? String(standard.line) : '')
   const guideAllocation = { ...(standard ?? emptyAllocation), line: Number(guideValue) }
   const hoursUnavailable = allocationState?.hoursStatus === 'unavailable'
@@ -345,7 +355,7 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
         setAllocationConflict(conflict)
         const messages: Partial<Record<string, string>> = {
           version_conflict: '別の変更が保存されました。入力内容を保ったまま、最新の配分を確認してください。',
-          hours_not_configured: '開ける時間を設定してから保存してください。入力した配分は残っています。',
+          hours_not_configured: '営業時間を設定してから保存してください。入力した配分は残っています。',
           inventory_closed: 'この日は休業日です。営業時間を確認してから、配分を変更してください。',
           line_account_not_connected: 'LINEアカウントの接続を確認してください。入力した配分は残っています。',
         }
@@ -378,15 +388,19 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
           const changes = WEEK_ORDER.filter(weekday => periodsText(latest.hours?.find(day => day.weekday === weekday)) !== periodsText(hours?.find(day => day.weekday === weekday)))
           setConflict({
             who: sanName(who), at: formatTime(latest.updatedAt, store.timezone), attemptedHours,
-            scope: changes.length ? changes.map(weekday => WEEKDAY_LABEL[weekday] + '曜').join('・') + 'の開ける時間' : '開ける時間',
+            scope: changes.length ? changes.map(weekday => WEEKDAY_LABEL[weekday] + '曜').join('・') + 'の営業時間' : '営業時間',
             latestHours: latest.hours,
           })
           throw new QuietError('conflict')
         }
         throw error
       }
-    }, '開ける時間を保存しました。').then((ok) => {
-      if (ok) { setConflict(null); setDiffOpen(false); setRefresh(current => current + 1) }
+    }, '営業時間を保存しました。').then((ok) => {
+      if (ok) {
+        setConflict(null); setDiffOpen(false); setRefresh(current => current + 1)
+        /* 営業する曜日が1つ以上あれば「営業時間を設定する」は済み。はじめにやることを次へ進める（A04）。 */
+        if (attemptedHours.some(day => day.periods.length > 0)) emitGuideSignal('hours.manual')
+      }
     })
   }
 
@@ -471,7 +485,7 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
           {noActiveTablesReason ? <DialogNote>{noActiveTablesReason} {!guidingReception ? <Button variant="text" size="inline" href="/restaurant-test/tables">座席・卓管理で変更する →</Button> : null}</DialogNote> : null}
           <Card layout="vertical" padding="spacious" gap="tight" surface="standard" aria-labelledby="rs-stock-title">
             <StockListHeading date={date} busy={busy} onChange={changeDate} />
-            {missingHoursReason && !guidingReception ? <DialogNote>{missingHoursReason}{' '}<Button variant="text" size="inline" href={googleStatus !== null ? '/restaurant-test/google?tab=hours' : '#rs-hours-title'}>開ける時間を設定する</Button></DialogNote> : null}
+            {missingHoursReason && !guidingReception ? <DialogNote>{missingHoursReason}{' '}<Button variant="text" size="inline" href={googleStatus !== null ? '/restaurant-test/google?tab=hours' : '#rs-hours-title'}>営業時間を設定する</Button></DialogNote> : null}
             {!closedDay && rows.some(row => row.allocationSource === 'legacy') ? <Notice tone="info">以前に保存した配分があります。時間帯を選ぶと確認できます。</Notice> : null}
             {slots.length > 0 && !guidingReception ? <div className={styles.allocationTableActions}>
               <Button variant="text" lockedReason={lockedReason} disabled={!canWriteAllocation || allocationState?.hoursStatus !== 'open'} onClick={() => openEditor('day')}>この日の配分を変更</Button>
@@ -546,8 +560,8 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
               <Button variant="text" lockedReason={lockedReason} disabled={!canWriteAllocation || allocationState?.hoursStatus !== 'open'} onClick={() => openEditor('slot')}>{selected.time}の配分を変更</Button>
             </div> : null}
           </Card>
-          <Card layout="vertical" padding="spacious" gap="tight" surface="standard" aria-labelledby="rs-hours-title">
-            <CardHeader size="stacked" titleId="rs-hours-title" title="開ける時間" meta={googleStatus !== null ? 'Googleビジネスの営業時間を基準にします。予約枠と席の配分は、この画面で設定します。' : '曜日ごとに予約を受ける時間を決めます（予約設定の受付枠と同じ決め方。違うのは、受けられる数が「人」ではなく「席」で決まること）'} />
+          <Card layout="vertical" padding="spacious" gap="tight" surface="standard" aria-labelledby="rs-hours-title" data-guide-anchor="hours.manual">
+            <CardHeader size="stacked" titleId="rs-hours-title" title="営業時間" meta={googleStatus !== null ? 'Googleビジネスの営業時間を基準にします。予約枠と席の配分は、この画面で設定します。' : '曜日ごとに予約を受ける時間を決めます（予約設定の受付枠と同じ決め方。違うのは、受けられる数が「人」ではなく「席」で決まること）'} />
             {hoursError ? <Notice tone="danger" className={styles.hoursErrorNoticePlacement} >{hoursError}</Notice> : null}
             {googleStatus !== null ? <>
               <Notice tone={googleStatus === 'connected' ? 'info' : 'warn'}>営業時間の変更は Googleビジネスで行います。接続に問題がある場合は、接続画面で確認してください。</Notice>
@@ -601,9 +615,10 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
                           <IconButton lockedReason={lockedReason} disabled={!canEdit} variant="plain" size="row" aria-label={`${name}曜日の${index + 1}つ目の時間帯を外す`} onClick={() => setDay(weekday, day.periods.filter((_, i) => i !== index))}>
                               <X size={16} aria-hidden="true" />
                           </IconButton>
+                          {/* 足すボタンは最後の時間帯と同じ行に置く。7曜日が1画面に収まるようにする（A04）。 */}
+                          {index === day.periods.length - 1 ? <Button variant="text" lockedReason={lockedReason} disabled={!canEdit} onClick={() => setDay(weekday, [...day.periods, { opensAt: '17:00', closesAt: '22:00' }])}>＋ 時間帯を足す</Button> : null}
                         </div>
                       ))}
-                      <Button variant="text" lockedReason={lockedReason} disabled={!canEdit} onClick={() => setDay(weekday, [...day.periods, { opensAt: '17:00', closesAt: '22:00' }])}>＋ 時間帯を足す</Button>
                     </div>
                   ) : (
                     <p className={styles.dayClosed}>休み（定休日）・お客さまの画面に出ません</p>
@@ -630,7 +645,7 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
             </Button>
           ) : (
             <Button lockedReason={lockedReason} variant="primary" busy={busy} disabled={!hoursChanged || !canEdit} onClick={() => saveHours()}>
-              <Check size={16} aria-hidden="true" />開ける時間を保存
+              <Check size={16} aria-hidden="true" />営業時間を保存
             </Button>
           )}
         </>}
@@ -642,7 +657,7 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
         onChange={allocation => setEditor({ ...editor, allocation })}
         onClose={closeEditor} onSave={() => saveAllocation(editor.scope, editor.allocation, editor.startsAt)}
         onRestore={() => saveAllocation(editor.scope, null, editor.startsAt)} /> : null}
-      <UnsavedLeaveDialog open={leaveTarget !== null} subject="配分と開ける時間の変更" onConfirm={confirmLeave} onCancel={cancelLeave} />
+      <UnsavedLeaveDialog open={leaveTarget !== null} subject="配分と営業時間の変更" onConfirm={confirmLeave} onCancel={cancelLeave} />
       <RsDialog
         open={closeNoteOpen && Boolean(selected)}
         title={selected ? `${selected.time} が残り ${selected.free} 席になりました` : ''}
@@ -705,7 +720,7 @@ function ConflictDiff({ conflict }: { conflict: Conflict }) {
   for (const weekday of WEEK_ORDER) {
     const mine = periodsText(conflict.attemptedHours.find(day => day.weekday === weekday))
     const latest = periodsText(conflict.latestHours?.find(day => day.weekday === weekday))
-    if (mine !== latest) lines.push({ label: WEEKDAY_LABEL[weekday] + '曜の開ける時間', mine, latest })
+    if (mine !== latest) lines.push({ label: WEEKDAY_LABEL[weekday] + '曜の営業時間', mine, latest })
   }
   return (
     <DataTable className={styles.diffTable}>

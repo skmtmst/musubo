@@ -142,7 +142,9 @@ describe('申請文と本番実装の一致（受入条件11）', () => {
  * 確認なし→400 confirmation_required：restaurant-google.test.ts・restaurant-google-posts.test.ts・
  * restaurant-google-profile.test.ts。担当者→403：同じ3ファイルの権限の試験。
  */
-describe('定期処理は自動で書き込まない（受入条件5・9）', () => {
+/* 時間をおいて書き込む定期処理は、利用者が確認して予約した投稿の送信（google scheduled posts）だけ。
+   その決まり（予約済み・日時を過ぎた行だけ・1回だけ）は restaurant-google-posts.test.ts の「予約投稿」が口を叩いて見る。 */
+describe('定期再同期は自動で書き込まない（受入条件5・9）', () => {
   it('定期再同期は読み取り関数しか読み込まない', async () => {
     const source = await readServiceFile('google-business-resync.ts');
     const imports = source.slice(0, source.indexOf('const HOURLY_STALE_MS'));
@@ -208,6 +210,8 @@ describe('保存期間の実装と公開文書が一致している（受入条�
       'Limited Use',
       '当社が自動で送信することはありません',
       '自動の口コミ返信、定期投稿、店舗情報の自動変更',
+      '利用者が内容と公開する日時を確認して予約した場合に限り、その日時に当該投稿を1回送信します',
+      '利用者が予約した投稿の送信のみです',
       'Google側で行われた変更を自動で元に戻す機能は提供しません',
       '長期間有効なAPIキーを用いた外部プログラムからの利用はできません',
     ]) {

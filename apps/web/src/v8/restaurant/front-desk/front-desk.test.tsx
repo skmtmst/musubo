@@ -51,7 +51,7 @@ describe('空いている時刻・卓の決まり', () => {
     expect(freeTables(T, 2, start, gone, today(12).getTime()).map((t) => t.code)).toEqual(['T1', 'T2', 'T3', 'T4'])
   })
 
-  it('開ける時間が読めないときは予約時刻を出さない', () => {
+  it('営業時間が読めないときは予約時刻を出さない', () => {
     const day = toYmd(new Date())
     expect(openTimes(day, null, today(18, 10))).toEqual([])
     expect(openTimes('2099-01-01', null, today(18))).toEqual([])

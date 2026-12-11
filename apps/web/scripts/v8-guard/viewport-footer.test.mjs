@@ -19,7 +19,7 @@ test('保存帯付きの在庫は画面下に浮かずページ末尾に置き�
         const response = await page.goto(new URL('/restaurant-test/inventory', baseUrl).href)
         assert.ok(response?.ok(), 'built inventory must exist')
         await page.getByRole('switch', { name: '月曜日に予約を受ける', exact: true }).click()
-        await page.getByRole('button', { name: '開ける時間を保存', exact: true }).waitFor()
+        await page.getByRole('button', { name: '営業時間を保存', exact: true }).waitFor()
         const frame = page.locator('main#main-content > [data-design-shell] > [data-page-template="restaurant"][data-standalone][data-has-footer]')
         await frame.locator('button[data-part="row-name"]').first().waitFor()
         await page.evaluate(() => document.fonts.ready)
@@ -81,7 +81,7 @@ test('保存帯付きの在庫は画面下に浮かずページ末尾に置き�
         const dialog = page.getByRole('dialog', { name: '保存していない変更があります' })
         await dialog.waitFor()
         await dialog.getByRole('button', { name: '編集を続ける' }).click()
-        await page.getByRole('button', { name: '開ける時間を保存', exact: true }).waitFor()
+        await page.getByRole('button', { name: '営業時間を保存', exact: true }).waitFor()
       } finally { await page.close() }
     }
   } finally { await browser.close() }

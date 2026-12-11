@@ -32,7 +32,7 @@ beforeEach(() => {
   net.context.mockResolvedValue({ success: true, data: { selectedStore: { id: 'store' } } })
   net.restaurantProgress.mockResolvedValue({ success: true, data: { storeId: 'store', tables: true, hours: true, menus: true, reception: true, followup: true, followupRequired: true } })
   net.hours.mockResolvedValue({ success: true, data: { hours: [{ periods: [{ opensAt: '09:00', closesAt: '18:00' }] }] } })
-  net.richMenus.mockResolvedValue({ success: true, data: { items: [{ id: 'group' }] } })
+  net.richMenus.mockResolvedValue({ success: true, data: { items: [{ id: 'group', status: 'published' }] } })
   net.precheck.mockResolvedValue({ success: true, data: { version: 1, answers: { coupons: true, visitStamps: true, bookingSites: false, googleBusiness: true } } })
   net.connector.mockResolvedValue({ success: true, data: { configured: true, connector: { status: 'connected', secretConfigured: true, eventTypes: ['ec.order.confirmed'] }, health: { lastSucceededAt: '2026-10-28T00:00:00Z' } } })
 })
@@ -95,7 +95,7 @@ it('読めた未登録はfalse、開催日時や商品の情報が足りない�
   net.events.mockResolvedValue({ items: [{ id: 'draft', is_published: 0, next_slot_starts_at: null }], total: 1 })
   expect(values(await loadStyleSetupProgress('a', 'lesson'))).toEqual([true, null, false, false])
   net.snapshot.mockResolvedValue({ success: true, data: { stores: [], tables: [], menuItems: [], inventory: [] } })
-  /* リッチメニューは店舗の集計とは別に読むので、店が読めなくても下書きの有無で決まる。 */
+  /* リッチメニューは店舗の集計とは別に読むので、店が読めなくても公開しているかどうかで決まる。 */
   expect(values(await loadStyleSetupProgress('a', 'restaurant'))).toEqual([null, null, null, null, null, true, true])
 })
 
@@ -405,4 +405,12 @@ it('事前確認は4つの答えが保存されていれば済み、まだなら
   const failed = await loadStyleSetupProgress('a', 'restaurant', 'store')
   expect(failed.steps.precheck).toMatchObject({ complete: null, reason: '事前確認の答えを確認できませんでした' })
   expect(failed.steps.attributes?.complete).toBe(true)
+})
+
+it('リッチメニューが下書きだけの間は済みにせず、公開の確認へ進める印を返す', async () => {
+  net.richMenus.mockResolvedValue({ success: true, data: { items: [{ id: 'group', status: 'draft' }], facets: { total: 1, published: 0, targeting: 0, folderCounts: {} } } })
+  const progress = await loadStyleSetupProgress('a', 'restaurant')
+  expect(progress.steps.richMenu).toEqual({ complete: false, reason: 'リッチメニューを公開してください' })
+  expect(progress.richMenuDraft).toBe(true)
+  expect(progress.richMenuPublished).toBe(false)
 })

@@ -509,6 +509,36 @@ export function instagramCanPublish(scopes: string): boolean {
   return scopes.split(',').includes(INSTAGRAM_PUBLISH_SCOPE);
 }
 /**
+ * 投稿の下書き（コンテナ）の準備を待つときの間隔と回数。合計でおよそ24秒まで待つ。
+ * 応答を返したあと裏で動ける時間（およそ30秒）のうち、公開の呼び出しの分を残す。
+ */
+export const INSTAGRAM_CONTAINER_POLL = { intervalMs: 2000, attempts: 12 };
+/**
+ * コンテナの status_code が FINISHED になるまで待つ。
+ * ERROR・EXPIRED は公開できないので失敗にし、上限まで待っても終わらなければ時間切れにする。
+ * 1段目（コンテナ作成）だけが済んだ状態なので、ここで失敗しても公開はしていない。
+ */
+async function waitInstagramContainersReady(
+  config: InstagramConfig,
+  containerIds: string[],
+  pageToken: string,
+  /** 残りの確かめる回数。複数枚のときは、子と親で同じ回数を分け合う（待つ時間の合計を1枚のときと同じにする）。 */
+  budget: { left: number } = { left: INSTAGRAM_CONTAINER_POLL.attempts },
+): Promise<void> {
+  let pending = containerIds;
+  for (;;) {
+    const states = await Promise.all(pending.map((id) =>
+      instagramGraph<{ status_code?: string }>(config, id, pageToken, { fields: 'status_code' })));
+    const failed = states.find((state) => state.status_code === 'ERROR' || state.status_code === 'EXPIRED');
+    if (failed) throw new InstagramError('meta_request_failed', 502, `container status=${failed.status_code}`);
+    pending = pending.filter((_, index) => states[index].status_code !== 'FINISHED' && states[index].status_code !== 'PUBLISHED');
+    if (pending.length === 0) return;
+    budget.left -= 1;
+    if (budget.left <= 0) throw new InstagramError('meta_request_failed', 502, 'container status=timeout');
+    await new Promise((resolve) => setTimeout(resolve, INSTAGRAM_CONTAINER_POLL.intervalMs));
+  }
+}
+/**
  * 写真つき投稿を Instagram へ出す（GB-4 の同時投稿）。
  * Meta は画像を自分で取りに来るため imageUrl は公開URLでなければならない。
  * コンテナを作ってから公開する2段で、1段目で落ちたときは公開していない。
@@ -517,16 +547,47 @@ export async function instagramPublish(
   config: InstagramConfig,
   instagramId: string,
   pageToken: string,
-  input: { imageUrl: string; caption: string },
+  /** extraImageUrls があるときは、1つの投稿に複数枚（横にめくる形）で出す。合わせて10枚まで。 */
+  input: { imageUrl: string; caption: string; extraImageUrls?: string[] },
 ): Promise<{ mediaId: string; permalink: string | null }> {
-  const container = await instagramGraph<{ id?: string }>(
-    config,
-    `${instagramId}/media`,
-    pageToken,
-    { image_url: input.imageUrl, caption: input.caption },
-    'POST',
-  );
+  const imageUrls = [input.imageUrl, ...(input.extraImageUrls ?? [])];
+  const budget = { left: INSTAGRAM_CONTAINER_POLL.attempts };
+  let container: { id?: string };
+  if (imageUrls.length > 1) {
+    // 複数枚：1枚ずつ子のコンテナを作り、全部の準備ができてから、まとめる親のコンテナを作る。文章は親に付ける。
+    const children: string[] = [];
+    for (const imageUrl of imageUrls) {
+      const child = await instagramGraph<{ id?: string }>(
+        config,
+        `${instagramId}/media`,
+        pageToken,
+        { image_url: imageUrl, is_carousel_item: 'true' },
+        'POST',
+      );
+      if (!child.id) throw new InstagramError('meta_request_failed');
+      children.push(child.id);
+    }
+    await waitInstagramContainersReady(config, children, pageToken, budget);
+    container = await instagramGraph<{ id?: string }>(
+      config,
+      `${instagramId}/media`,
+      pageToken,
+      { media_type: 'CAROUSEL', children: children.join(','), caption: input.caption },
+      'POST',
+    );
+  } else {
+    container = await instagramGraph<{ id?: string }>(
+      config,
+      `${instagramId}/media`,
+      pageToken,
+      { image_url: input.imageUrl, caption: input.caption },
+      'POST',
+    );
+  }
   if (!container.id) throw new InstagramError('meta_request_failed');
+  // Meta は画像の取り込みが終わるまで公開を受け付けない（9007 / 2207027）。
+  // 準備ができたこと（FINISHED）を確かめてから公開する。
+  await waitInstagramContainersReady(config, [container.id], pageToken, budget);
   const published = await instagramGraph<{ id?: string }>(
     config,
     `${instagramId}/media_publish`,

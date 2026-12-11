@@ -7,7 +7,7 @@ import { Check } from 'lucide-react'
 import Button from '@/components/shared/button'
 import { scrollMotion } from '@/components/shared/overlay-utils'
 import { balloonPlacement, dimPanels, isOffScreen, spotlightRing, type Rect } from './guide-overlay-geometry'
-import { guideProcedure, guideProcedureTotal, receptionGuideCopy } from './guide-script'
+import { guideProcedure, guideProcedureTotal, receptionGuideCopy, type GuideProcedure } from './guide-script'
 import styles from './guide-overlay.module.css'
 
 /*
@@ -52,6 +52,11 @@ export type GuideOverlayProps = {
   guideTitle?: string
   nextLabel?: string
   showProcedure?: boolean
+  /**
+   * 台本の手順の代わりに見せる手順。営業時間を手で入れる店（A04）のように、
+   * 同じ段でも店によって手順が違うときに渡す。渡した段は、この1手順だけとして数える。
+   */
+  procedureOverride?: GuideProcedure | null
 }
 
 function readRect(element: Element): Rect {
@@ -71,16 +76,16 @@ function readVisibleRect(element: Element, container: Element): Rect | null {
 
 export function GuideOverlay({
   active, showOverlay = true, stepKey, stepLabel, stepOrder, procedureIndex, onTargetScreen = false,
-  segments, onAdvanceProcedure, onPause, scripted = true, guideTitle = '開店準備ガイド', nextLabel, showProcedure = true,
+  segments, onAdvanceProcedure, onPause, scripted = true, guideTitle = '開店準備ガイド', nextLabel, showProcedure = true, procedureOverride = null,
 }: GuideOverlayProps) {
-  const total = scripted ? guideProcedureTotal(stepKey) : 0
+  const total = !scripted ? 0 : procedureOverride ? 1 : guideProcedureTotal(stepKey)
   /*
     台本に無い手順番号（古い保存値など）でも案内を消さない。
     台本が分かっている段なら最後の手順に寄せて見せる。段そのものが分からない時だけ何も出さない。
   */
   const courseEditorStep = scripted && stepKey === 'friendAdd' && procedureIndex >= 2
   const safeIndex = total > 0 ? Math.min(Math.max(procedureIndex, 1), total) : procedureIndex
-  const procedure = scripted && showProcedure ? guideProcedure(stepKey, safeIndex) : null
+  const procedure = scripted && showProcedure ? procedureOverride ?? guideProcedure(stepKey, safeIndex) : null
   const anchorName = procedure?.anchor ?? null
 
   const [bottomOffset, setBottomOffset] = useState(0)

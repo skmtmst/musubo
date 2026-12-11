@@ -14,6 +14,8 @@ import { CustomerInfoRows } from '@/components/shared/customer-info-rows'
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
+import { useManualHoursConnectConfirm } from '@/v8/restaurant/google/public/manual-hours-connect-confirm/index'
+import { MANUAL_HOURS_HREF } from '@/v8/settings/public/getting-started-steps/index'
 import StatusBadge from '@/components/shared/status-badge'
 import { PREPARING_WORD, usePreparingDialog } from '@/components/shared/preparing-dialog'
 import { GOOGLE_CONNECTION_STATUS, INSTAGRAM_CONNECTION_STATUS } from '@/lib/status-labels'
@@ -173,6 +175,7 @@ export default function SnsSettingsPage() {
 
   const returnedAccountId = searchParams.get('account_id')
   const accountId = returnedAccountId && accounts.some((account) => account.id === returnedAccountId) ? returnedAccountId : selectedAccountId
+  const manualHoursConfirm = useManualHoursConnectConfirm(accountId)
   const accountName = accounts.find((account) => account.id === accountId)?.name ?? ''
   /* 飲食店の作りのときだけ、Google カードから口コミ・投稿・プロフィールの画面へ行ける（前からある機能）。 */
   const accountStyle = useAccountStyle(accountId)
@@ -381,17 +384,21 @@ export default function SnsSettingsPage() {
       setInstagramGuide({ scope: accountScope.current, target: { connectionId, add: target?.add } })
       return
     }
-    setBusy(true)
-    setActionError('')
-    try {
-      const res = await restaurantGoogleApi.connectStart(accountId, { connectionId, add: target?.add })
-      window.location.assign(res.authorizeUrl)
-    } catch (saveFailure) {
-      setBusy(false)
-      if (!saveErrors.capture(saveFailure)) {
-        setActionError('Google の許可画面を開けませんでした。もう一度お試しください。')
+    const startGoogle = async () => {
+      setBusy(true)
+      setActionError('')
+      try {
+        const res = await restaurantGoogleApi.connectStart(accountId, { connectionId, add: target?.add })
+        window.location.assign(res.authorizeUrl)
+      } catch (saveFailure) {
+        setBusy(false)
+        if (!saveErrors.capture(saveFailure)) {
+          setActionError('Google の許可画面を開けませんでした。もう一度お試しください。')
+        }
       }
     }
+    /* 手で営業時間を入れた店は、つなぐ前に「Google の営業時間に置き換わる」ことを確かめる（A04）。 */
+    await manualHoursConfirm.confirmThenConnect(() => void startGoogle())
   }
 
   /**
@@ -600,7 +607,7 @@ export default function SnsSettingsPage() {
         {role !== null && !canManage ? (
           <ReadOnlyNotice>閲覧のみの権限です。接続の追加・解除・主連携の変更はオーナーか管理者だけができます。</ReadOnlyNotice>
         ) : null}
-        {searchParams.get('source') === 'hours' ? <Notice tone="info">営業時間は Google ビジネスの店舗情報を基準にします。Googleアカウントを接続し、店舗を選んでください。</Notice> : null}
+        {searchParams.get('source') === 'hours' ? <Notice tone="info" action={<Button href={MANUAL_HOURS_HREF}>営業時間を開く</Button>}>営業時間は、Googleとつなぐと取り込めます。つながない店は、予約枠・在庫の「営業時間」で入れます。</Notice> : null}
         {flash ? (
           <Notice tone={flash.tone} role="status" onClose={() => router.replace('/settings/sns', { scroll: false })}>
             {flash.text}
@@ -826,6 +833,7 @@ export default function SnsSettingsPage() {
           onConfirm={() => { void runDisconnect() }}
         />
       ) : null}
+      {manualHoursConfirm.dialog}
     </SettingsPage></SaveErrorScope>
   )
 }
