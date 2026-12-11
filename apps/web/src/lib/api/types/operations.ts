@@ -230,3 +230,20 @@ export type OperationHistoryEntry = OperationIncident & {
     occurredAt: string
   }
 }
+
+/** 試験モード通知。個人情報を含まない会計項目だけを取得する。 */
+export interface StripeReviewItem {
+  eventType: string | null
+  objectKind: string | null
+  paymentId: string | null
+  amount: number | null
+  currency: string | null
+  /** Unix 秒。取得できない場合は null。 */
+  occurredAt: number | null
+  reason: string
+}
+export interface StripeReviewPage {
+  items: StripeReviewItem[]
+  hasMore: boolean
+  nextCursor: string | null
+}
