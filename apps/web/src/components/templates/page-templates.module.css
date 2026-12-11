@@ -193,7 +193,7 @@
 :global(:root) .inboxSummary { width: var(--tpl-inbox-summary-width); flex-shrink: 0; padding: var(--tpl-inbox-summary-pad); border-left: 1px solid var(--color-hairline); display: flex; flex-direction: column; gap: var(--tpl-inbox-summary-gap); }
 :global(:root) .settings { display: flex; flex: 1; gap: var(--tpl-settings-gap); padding: 0; min-width: 0; }
 :global(:root) .settingsNav { width: var(--tpl-settings-nav-width); flex-shrink: 0; display: flex; flex-direction: column; gap: var(--polish-space-row); padding: var(--tpl-settings-nav-pad-block) var(--tpl-settings-nav-pad-side); }
-:global(:root) .settingsNav:has(> [data-settings-nav='inline']) { width: auto; padding: 0; }
+:global(:root) .settingsNav:has([data-settings-nav='inline']) { width: auto; padding: 0; }
 :global(:root) .settingsContent { flex: 1; max-width: 720px; min-width: 0; display: flex; flex-direction: column; gap: var(--tpl-settings-content-gap); padding: var(--tpl-settings-content-pad-block) var(--tpl-settings-content-pad-side); }
 /* 設定の本文が間隔の唯一の持ち主。直下の共有Noticeの上下余白を消し、帯→次の段を段にそろえる。 */
 :global(:root) .settingsContent > :global([data-design-part='notice']) { margin-block: 0; }
@@ -569,7 +569,7 @@
 :global(:root) .frame[data-template-layout='customer-look'] .settings { flex-direction: row; gap: var(--tpl-settings-gap); }
 :global(:root) .frame[data-template-layout='customer-look'] .settingsNav { width: var(--tpl-settings-nav-width); flex-direction: column; }
 /* 絵 ：設定の列の項目はほかの設定画面と同じ幅（--tpl-setnav-w）。列の中の右の余白・線は重ねない（「予約サイト・グルメ媒体」を全文で出す）。 */
-:global(:root) .frame[data-template-layout='customer-look'] .settingsNav > nav { padding-right: 0; border-right: 0; }
+:global(:root) .frame[data-template-layout='customer-look'] .settingsNav nav { padding-right: 0; border-right: 0; }
 @media (max-width:1023px) {
   :global(:root) .frame[data-template-layout='customer-look'] .settingsNav { display: none; }
 }
@@ -762,3 +762,14 @@
 
 /* 入力不足の理由は対応するボタンの下に置く。 */
 .heading :global([data-heading-action]) { display: inline-flex; flex-direction: column; align-items: flex-end; }
+
+.listTableSection { min-width: 0; width: 100%; }
+
+/* すべての設定の型で同じ幅・同じ移動口へ畳む。 */
+@container v8-page (max-width: 1099px) {
+  :global(:root) .frame[data-page-template='settings'] .settings { flex-direction: column; gap: var(--polish-space-card); }
+  :global(:root) .frame[data-page-template='settings'] .settings > .settingsNav { display: flex; flex-direction: column; width: 100%; padding: 0 var(--tpl-head-pad-side); }
+  :global(:root) .frame[data-page-template='settings'] .settingsContent { width: 100%; max-width: none; align-self: stretch; }
+}
+/* 右欄の外の面は板とそろえ、内側のカードだけが面を持つ。 */
+:global(:root) .frame[data-page-template='create'] [data-template-region='preview']:not([data-preview-surface='plain']) { background: transparent; }

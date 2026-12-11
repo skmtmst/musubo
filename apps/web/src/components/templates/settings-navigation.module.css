@@ -1,0 +1,13 @@
+@layer properties, theme, base, components, utilities;
+@layer components {
+.navigation { min-width: 0; }
+.navigation.navigation[data-settings-collapsed] { display: flex; flex-direction: column; gap: var(--space-12); width: 100%; }
+.toggle { display: flex; }
+.content { min-width: 0; }
+.content[hidden] { display: none; }
+.body { display: flex; align-items: flex-start; min-width: 0; flex: 1; }
+@container v8-page (max-width: 1099px) {
+  .body { flex-direction: column; gap: var(--polish-space-card); }
+  .body > .navigation { padding-inline: var(--tpl-head-pad-side); box-sizing: border-box; }
+}
+}

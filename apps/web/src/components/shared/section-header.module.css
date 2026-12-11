@@ -61,3 +61,5 @@
 @layer components { :root .root[data-size='customer'] .title{font-size:13px;line-height:20px;} }
 
 @layer components { :root .root[data-size='customer']{gap:6px;} }
+
+@layer components { .root[data-inset='content'] { padding-inline: var(--tpl-list-inset); } }

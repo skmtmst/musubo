@@ -82,7 +82,7 @@ export interface ListPageProps extends PageHeadingProps, ListPageBodyProps {
   boardId?: string
   layout?: 'event-list' | 'store-comparison' | 'friends'
   standalone?: boolean
-  /** 明示された画面では、フォルダ機能を保ったまま主操作を題の右へ置く（narrow-heading は狭い板でフォルダ列を畳む時だけ）。 */
+  /** heading は題の右へ置く。旧 narrow-heading 指定は共通の畳んだ道具の段へ移す。 */
   createPlacement?: 'heading' | 'narrow-heading'
   tabs?: ReactNode
 }
@@ -146,15 +146,12 @@ function CollapsedFolderNav({ rows, activeId, onSelect, createAction, label = '�
 }
 export function ListPage({ readOnly, readOnlyNeed, readOnlyBand, boardId, layout, heightMode, standalone, createPlacement, tabs, title, help, explanation, explanationKey, titleAccessory, explanationToggle, identity, actions, actionsPresentation, crumbs, subtitle, steps, headingSize, bottomSpacing, ...body }: ListPageProps) {
   const navs = listFolderNavs(body.folderNav)
-  const narrowHeadingCreate = createPlacement === 'narrow-heading' && hasListFolders(body)
-  const headingCreates = createPlacement === 'heading' || narrowHeadingCreate || !hasListFolders(body) ? navs.filter(nav => nav.createAction) : []
+  const headingCreates = createPlacement === 'heading' || !hasListFolders(body) ? navs.filter(nav => nav.createAction) : []
   const resolvedBody = headingCreates.length ? { ...body, collapsedFolders: undefined, folderNav: navs.map(nav => ({ ...nav, createAction: undefined })) } : body
   const headingActions = headingCreates.length
-    ? narrowHeadingCreate
-      ? <>{actions}{headingCreates.map((nav, index) => <span key={index} className={styles.narrowHeadingCreate} data-narrow-heading-create>{nav.createAction}</span>)}</>
-      : <>{headingCreates.map((nav,index) => <Fragment key={index}>{nav.createAction}</Fragment>)}{actions}</>
+    ? <>{headingCreates.map((nav,index) => <Fragment key={index}>{nav.createAction}</Fragment>)}{actions}</>
     : actions
-  const page = <PageFrame kind="list" createPlacement={createPlacement} boardId={boardId} layout={layout} heightMode={heightMode} standalone={standalone} skeleton={body.skeleton}>
+  const page = <PageFrame kind="list" createPlacement={createPlacement === 'narrow-heading' ? undefined : createPlacement} boardId={boardId} layout={layout} heightMode={heightMode} standalone={standalone} skeleton={body.skeleton}>
     <PageHeading readOnlyBand={readOnly || readOnlyBand} readOnlyNeed={readOnlyNeed} noticeRow="full" {...{ title, help, titleAccessory, explanationToggle: explanationToggle !== undefined ? explanationToggle : explanation ? <PageExplanationToggle /> : undefined, identity, actions: headingActions, actionsPresentation, crumbs, subtitle, steps, headingSize, bottomSpacing }} />
     {tabs ? <div className={styles.tabs} data-template-region="tabs">{tabs}</div> : null}
     <ListPageBody {...resolvedBody} explanation={explanation} />
@@ -180,4 +177,9 @@ export function ListPageCards({ children, columns = 3, narrowColumns, inset }: {
 /** カードなどの本文の余白と段の間を一覧型が持つ。 */
 export function ListPageSection({ children, inset, ...props }: { children: ReactNode; inset?: 'parent' } & Omit<HTMLAttributes<HTMLDivElement>, 'className' | 'style'>) {
   return <div {...props} className={styles.listSection} data-section-inset={inset}>{children}</div>
+}
+
+/** 履歴の表・道具・ページ送りを、カードの枠を足さずにまとめる。 */
+export function ListTableSection({ children, ...props }: { children: ReactNode } & Omit<HTMLAttributes<HTMLElement>, 'className' | 'style'>) {
+  return <section {...props} className={styles.listTableSection} data-list-table-section>{children}</section>
 }
