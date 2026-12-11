@@ -471,7 +471,7 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
     // 手動で解除したため、URLの保存検索IDもクリアする。
     dropSavedViewParam()
   }
-  const { inlineInfoPanel, narrowDesktop, panesRef, showFriendInfo, setShowFriendInfo, customerPanelRef } = useInboxPanel()
+  const { wideInfoPanel, inlineInfoPanel, narrowDesktop, panesRef, showFriendInfo, setShowFriendInfo, customerPanelRef } = useInboxPanel()
   const [narrowList, setNarrowList] = useState(true)
   const previousSelection = useRef({ account: selectedAccountId, chat: selectedChatId, thread: selectedThreadId })
   const narrowFocus = useRef<'back' | 'row' | null>(null)
@@ -855,7 +855,7 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
           emailError, loadEmails, chatListFailed, loadChats, emailItems, chats,
           handleSelectChat, handleSelectEmail, inboxListLoading, inboxListRefreshing, hasMoreChats, hasMoreEmails, inboxListFailed, hasInboxFilters,
           clearInboxFilters, loadingMore, loadMoreChats, loadingMoreEmails, sortOrder, setSortOrder,
-          channelTabs, unconfiguredChannel, narrowDesktop, staffRole,
+          channelTabs, unconfiguredChannel, channelSetupInList: !wideInfoPanel, staffRole,
         }} />
 
         <InboxConversation {...{

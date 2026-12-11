@@ -501,3 +501,22 @@ test('期限なしの一覧に未読込の続きがある時は、読み込み�
   await eventually(() => expect(document.body.textContent).toContain('読み込み済みの会話の中でいちばん古い未返信を開きます'))
   expect(document.body.textContent).toContain('さらに読み込む')
 })
+
+// A39: 会話欄が隠れる幅でも、設定へ進める案内を一覧内に残す。
+test.each([1152, 834])('幅%dでは未設定の案内と設定ボタンを一覧に1つ出す', async width => {
+  vi.stubGlobal('ResizeObserver', undefined)
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query.includes('1440') ? width >= 1440 : query.includes('1024') ? width >= 1024 : false,
+    media: query, addEventListener() {}, removeEventListener() {},
+  }))
+  fixture.params = new URLSearchParams('channel=email')
+  fixture.emailInboxEnabled = false
+  handler = url => url.pathname === '/api/staff/me'
+    ? response({ success: true, data: { id: 's1', role: 'owner', name: '担当者' } }) : base(url)
+  await act(async () => root.render(<ChatsPage />))
+  await eventually(() => expect(list().textContent).toContain('メールを設定すると、問い合わせメールをここで読んで返せます'))
+  const buttons = [...list().querySelectorAll('button')].filter(b => b.textContent?.includes('メールを設定する'))
+  expect(buttons).toHaveLength(1)
+  await act(async () => { buttons[0].click() })
+  expect(fixture.push).toHaveBeenCalledWith('/settings/sns')
+})
