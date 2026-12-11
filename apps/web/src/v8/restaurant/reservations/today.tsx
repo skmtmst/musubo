@@ -297,7 +297,7 @@ export default function TodayView({ rows, later, tables, day, isToday, busy, can
     </Notice>
   ) : null
   const stoppedTablesNotice = hidden.length > 0 ? (
-    <Notice tone="warn">{stoppedTablesText(hidden)}</Notice>
+    <Notice tone="warn">{stoppedTablesText(hidden, tables)}</Notice>
   ) : null
   const boardNotice = floorError ? (
     <ListState kind="error" title="座席表を読み込めませんでした" error={floorError} onRetry={reloadFloor} />

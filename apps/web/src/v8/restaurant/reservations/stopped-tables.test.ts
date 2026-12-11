@@ -1,12 +1,35 @@
 import { describe, expect, it } from 'vitest'
 import { stoppedTablesText } from './format'
 
+const table = (id: string, code: string, label: string) => ({ id, code, label })
+
 describe('停止中の卓の知らせ', () => {
-  it('数字だけの卓番も「卓」と分かる言葉にする', () => {
-    expect(stoppedTablesText([{ code: '7' }])).toBe('卓「7」は停止中のため出していません')
+  it('卓番ではなく表示名で書き、数字だけの表示名も「卓」と分かる言葉にする', () => {
+    // 卓番 7 の卓に、座席・卓管理で「2」という表示名を付けている店。
+    expect(stoppedTablesText([table('t7', '7', '2')])).toBe('卓「2」は停止中のため出していません')
   })
 
-  it('複数の卓は1つの文にまとめ、数字以外の卓番もそのまま囲む', () => {
-    expect(stoppedTablesText([{ code: '7' }, { code: '個室B' }])).toBe('卓「7」「個室B」は停止中のため出していません')
+  it('複数の卓は1つの文にまとめ、表示名をそのまま囲む', () => {
+    const stopped = [table('t7', '7', '2'), table('q1', '9912091', 'QA-1209-codex-table-1'), table('q2', '9912092', 'QA-1209-codex-table-2')]
+    expect(stoppedTablesText(stopped, stopped)).toBe('卓「2」「QA-1209-codex-table-1」「QA-1209-codex-table-2」は停止中のため出していません')
+  })
+
+  it('表示名が空の卓は卓番で書き、前後の空白は落とす', () => {
+    expect(stoppedTablesText([table('t7', ' 7 ', '  ')])).toBe('卓「7」は停止中のため出していません')
+    expect(stoppedTablesText([table('t8', '8', ' 窓際 ')])).toBe('卓「窓際」は停止中のため出していません')
+  })
+
+  it('同じ店のほかの卓と表示名が同じなら卓番を添え、卓番が表示名を含むときは卓番だけにして同じ言葉を重ねない', () => {
+    const storeTables = [table('t1', 'T1', '2人卓'), table('t2', 'T2', '2人卓'), table('pa', '個室A', '個室'), table('pb', '個室B', '個室'), table('t7', '7', '2')]
+    expect(stoppedTablesText([storeTables[1], storeTables[3], storeTables[4]], storeTables)).toBe('卓「T2・2人卓」「個室B」「2」は停止中のため出していません')
+  })
+
+  it('止めた卓どうしで表示名が同じときも、どの卓か見分けられる', () => {
+    const stopped = [table('a', '7', '2'), table('b', '12', '2')]
+    expect(stoppedTablesText(stopped)).toBe('卓「7・2」「12・2」は停止中のため出していません')
+    // 数字だけの表示名は、卓番がその数字で始まっても卓番の一部と紛れるので添える。
+    expect(stoppedTablesText([table('a', '21', '2'), table('b', '7', '2')])).toBe('卓「21・2」「7・2」は停止中のため出していません')
+    // 卓番と表示名が同じ卓は、同じ言葉を2回書かない。
+    expect(stoppedTablesText([table('a', '2', '2'), table('b', '7', '2')])).toBe('卓「2」「7・2」は停止中のため出していません')
   })
 })

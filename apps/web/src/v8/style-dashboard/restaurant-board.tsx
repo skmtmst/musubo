@@ -291,7 +291,7 @@ export function RestaurantTimeTableBoard({
                 最新の予約を読み込めませんでした。
               </Notice>
             ) : hiddenTables.length > 0 ? (
-              <Notice tone="warn">{stoppedTablesText(hiddenTables)}</Notice>
+              <Notice tone="warn">{stoppedTablesText(hiddenTables, tables)}</Notice>
             ) : null
           }
           renderBody={
