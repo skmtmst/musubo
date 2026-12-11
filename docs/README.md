@@ -7,6 +7,7 @@
 - [友だち一覧のタグ付与候補の修正履歴](release-log/unreleased/458-kenta-tag-picker-assign-1211.md)
 - [飲食店の予約手順とコース写真の変更履歴](release-log/unreleased/451-kenta-rt-liff-steps-1211.md)
 - [はじめにやることの行き先の先読み](release-log/unreleased/472-kenta-getting-started-speed-1211.md)
+- [飲食店の座席表の拡大縮小と印表示の変更履歴](release-log/unreleased/479-kenta-rt-floor-zoom-1211.md)
 - [面談メニューの会い方の保存修正履歴](release-log/unreleased/430-kenta-meeting-mode-save.md)
 - [一覧の道具の段と運営の前月比の表示修正](release-log/unreleased/401-kenta-list-inset-ops.md)
 - [カルーセル一覧と質問の動きの反映履歴](release-log/unreleased/407-kenta-carousel-qa-actions.md)
