@@ -11,6 +11,7 @@ import {japaneseDetailOf} from '@/components/shared/api-error-message'
 import {useUnsavedGuard} from '@/lib/use-unsaved-guard'
 import {UnsavedLeaveDialog} from '@/lib/unsaved-leave-dialog'
 import {SaveErrorScope,useSaveFormErrors} from '@/components/shared/save-form-errors'
+import {ToggleField} from '@/components/shared/toggle'
 import Card from '@/components/shared/card'
 import Button from '@/components/shared/button'
 import ColorWell from '@/components/shared/color-well'
@@ -77,6 +78,10 @@ export default function CustomerLookScreen() {
        <Field label="背景の色"><ColorWell disabled={!canEdit||saving} label="背景の色" value={draft.backgroundColor??customerPalette(DEFAULT_CUSTOMER_LOOK).background} allowAlpha={false} allowClear={false} onChange={value=>value&&patch({backgroundColor:value})}/></Field>
        <Field label="見出しの書体"><Select disabled={!canEdit||saving} aria-label="見出しの書体" value={draft.headingFont} onChange={headingFont=>patch({headingFont:headingFont as CustomerLook['headingFont']})} options={[{value:'default',label:'型に合わせる'},{value:'mincho',label:'明朝'},{value:'marugothic',label:'丸いゴシック'},{value:'sans',label:'ゴシック'}]}/></Field>
      </>:<DisclosureNote>型の色と書体を使っています。自分で決めるときは、上の「カスタム」を選んでください。</DisclosureNote>}</Disclosure>
+    </Card>
+    <Card padding="roomy" layout="vertical" gap="normal"><SectionHeader title="予約画面の表示"/>
+     <ToggleField checked={draft.showFullSlots!==false} lockedReason={permissionReason} disabled={saving||role===null} onChange={showFullSlots=>patch({showFullSlots,...(!showFullSlots?{waitlistEnabled:false}:{})})}>満席の日・満席の時間を表示する</ToggleField>
+     <ToggleField checked={draft.showFullSlots!==false&&draft.waitlistEnabled!==false} lockedReason={permissionReason} disabled={saving||role===null||draft.showFullSlots===false} description={draft.showFullSlots===false?'満席を表示しないときは、空いたら知らせるも使えません。':undefined} onChange={waitlistEnabled=>patch({waitlistEnabled})}>空いたら知らせるを使う</ToggleField>
     </Card>
    </>}
  </SettingsPage><UnsavedLeaveDialog open={guard.leaveTarget !== null} busy={saving} subject="デザインの変更" onSave={save} onConfirm={guard.confirmLeave} onCancel={guard.cancelLeave}/></SaveErrorScope>

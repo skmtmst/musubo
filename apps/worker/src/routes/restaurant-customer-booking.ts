@@ -1,3 +1,4 @@
+import {accountCustomerLook} from '../services/customer-look.js';
 import { restaurantReservationAllergyLabels, type RestaurantReservationAllergy } from '@line-crm/shared';
 import { reservationAllergyProjection, validateReservationAllergies } from '../services/restaurant-reservation-allergies.js';
 import { readRestaurantCustomerReservationForm,RestaurantReservationFormError } from '../services/restaurant-reservation-form.js';
@@ -108,6 +109,8 @@ restaurantCustomerBooking.get(
       undefined,
       c.req.query('courseId'),
     );
+    const {look}=await accountCustomerLook(c.env.DB,self.accountId);
+    if(result && look.showFullSlots===false){result.data.slots=result.data.slots.filter(slot=>slot.available || slot.unavailableReason && slot.unavailableReason!=='full');if(result.data.unavailableReason==='full')delete result.data.unavailableReason;}
     return result
       ? liffBookingJson(c, { success: true, data: result.data })
       : liffBookingJson(c,

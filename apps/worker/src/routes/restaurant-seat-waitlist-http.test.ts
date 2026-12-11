@@ -131,7 +131,7 @@ function del(path: string) {
 
 describe('卓の停止と予約移動の一括確認', () => {
   function fixture() {
-    if (!testDb.raw.prepare("PRAGMA table_info(rt_reservations)").all().some((row: any) => row.name === 'confirmation_revision')) {
+    if (!testDb.raw.prepare("PRAGMA table_info(rt_reservations)").all().some((row) => (row as {name:string}).name === 'confirmation_revision')) {
       testDb.raw.exec('ALTER TABLE rt_reservations ADD COLUMN confirmation_revision INTEGER NOT NULL DEFAULT 1');
     }
     seedReservation('stop-r1');
@@ -474,4 +474,11 @@ describe('飲食2の共通受付と権限',()=>{
   expect((await get(`/api/restaurant-test/rotation?storeId=other-s&date=${SLOT_DATE}`)).status).toBe(404);
   expect(testDb.raw.prepare("SELECT customer_version FROM rt_reservations WHERE id='other-r'").get()).toEqual({customer_version:1});
  });
+});
+
+it.each([false,true])('飲食店: 待ちの登録設定=%s',async enabled=>{
+ testDb.raw.prepare("INSERT INTO account_settings(id,line_account_id,key,value) VALUES('look','account-9','customer.look_v1',?)").run(JSON.stringify({version:1,data:{preset:'line',primaryColor:null,backgroundColor:null,headingFont:'default',waitlistEnabled:enabled}}));
+ const response=await post('/api/restaurant-test/seat-waitlist',{storeId:'store-s',startsAt:SLOT,guestCount:2,customerName:'待つ人',lineUid:'U-new'});
+ expect(response.status).toBe(enabled?201:403);
+ expect(testDb.raw.prepare('SELECT count(*) n FROM rt_seat_waitlist').get()).toEqual({n:enabled?1:0});
 });

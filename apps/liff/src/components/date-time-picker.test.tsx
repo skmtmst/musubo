@@ -920,3 +920,17 @@ it('選んでいる日を見える位置へ寄せ、時刻選択後に確認の�
   await screen.findByRole('button', { name: /10:00/ });
   await waitFor(() => expect(scroll).toHaveBeenCalledWith({ inline: 'center', block: 'nearest' }));
 });
+
+it.each(['salon','standard'])('%s: 待ちが無効なら満席を出して鈴を出さない',async()=>{
+ mockAvailability();bookingSettings.mockResolvedValue({liff_date_view:'list',booking_window_days:60,liff_waitlist_enabled:false});
+ renderPicker();fireEvent.click(await screen.findByRole('button',{name:'10月18日 満席'}));
+ await screen.findByRole('button',{name:/10:00/});
+ expect(screen.queryByRole('button',{name:/空いたら知らせる/})).toBeNull();
+});
+
+it.each(['salon','standard'])('%s: 満席を隠すと満席の日も時刻も鈴も表示しない',async()=>{
+ mockAvailability();bookingSettings.mockResolvedValue({liff_date_view:'list',booking_window_days:60,liff_show_full_slots:false});renderPicker();
+ await screen.findByRole('button',{name:'10月18日 空きなし'});
+ expect(screen.queryByRole('button',{name:'10月18日 満席'})).toBeNull();
+ expect(screen.queryByText('満')).toBeNull();expect(screen.queryByRole('button',{name:/空いたら知らせる/})).toBeNull();
+});

@@ -21,7 +21,7 @@ export function createPreviewTransport(config: PreviewConfig, now = new Date()):
       if (path === '/api/liff/customer-look') return ok({ look: config.look, version: 0, settings: customerLookPublicSettings(config.look) });
       if (path === '/api/liff/booking/me') return json({upcoming:[],past:[]});
       if (path === '/api/liff/booking/me/sample-booking/reminders') return json({timeZone:'Asia/Tokyo',reminders:[]});
-      if (path.endsWith('/booking/settings')) return json({ approval_mode: 'automatic', cancel_deadline_minutes_before: 1440, liff_calendar_mode: 'week-first', booking_window_days: 60 });
+      if (path.endsWith('/booking/settings')) return json({ ...customerLookPublicSettings(config.look), approval_mode: 'automatic', cancel_deadline_minutes_before: 1440, liff_calendar_mode: 'week-first', booking_window_days: 60 });
       if (path.endsWith('/booking/menus')) return json({ menus: [menu] });
       if (path.endsWith('/booking/last-booking')) return json({ available: false });
       if (path === '/api/liff/booking/menus/sample-menu/staff') return json({ staff: [staff] });

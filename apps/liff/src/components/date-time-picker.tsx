@@ -57,6 +57,7 @@ export type TimeSlot = { start: string; open: boolean; startUtc?: string; timeZo
  */
 function groupSlots(
   buckets: Array<{ staff_id: string; slots: AvailSlot[] }>,
+  showFullSlots = true,
 ): {
   byDate: Record<string, TimeSlot[]>;
   fullDates: Record<string, true>;
@@ -71,6 +72,7 @@ function groupSlots(
   const limitedOnly = new Set<string>();
   for (const bucket of buckets) {
     for (const s of bucket.slots ?? []) {
+      if(!showFullSlots && (s.state==='full'||(s.remaining??1)<=0))continue;
       hasSlot[s.date] = true;
       const limited = s.state === 'limited';
       const open = !((s.remaining ?? 1) <= 0 || s.state === 'full' || s.state === 'closed');
@@ -213,9 +215,11 @@ function DaySlots({
   selected,
   onSelect,
   onWaitlist,
+  showFullSlots = true,
 }: {
   day: string;
   times: TimeSlot[];
+  showFullSlots?: boolean;
   selected: SlotPick | null;
   onSelect: (s: SlotPick) => void;
   /** 満席の時刻の鈴を押したとき。枠（日・時刻）を渡す。 */
@@ -225,7 +229,7 @@ function DaySlots({
     <section aria-label={`${formatJpLong(day)}の空き`}>
       <h3 className="mb-3.5 text-sm font-bold text-ink">{formatJpLong(day)}の空き</h3>
       {times.length === 0 ? (
-        <p className="text-[13px] leading-6 text-liff-sub">この日は満席です。別の日を選んでください。</p>
+        <p className="text-[13px] leading-6 text-liff-sub">{showFullSlots?'この日は満席です。別の日を選んでください。':'この日は空きがありません。別の日を選んでください。'}</p>
       ) : (
         <div className="grid grid-cols-3 gap-2">
           {times.map((t) => {
@@ -319,6 +323,8 @@ export default function DateTimePicker({
     windowDays: number;
     calendarMode: LiffCalendarMode;
     vacancyDots: boolean;
+    waitlistEnabled: boolean;
+    showFullSlots: boolean;
   } | null>(null);
   const [view, setView] = useState<DateView | null>(null);
   /** 空いたら知らせるシートを開いている満席の枠。 */
@@ -396,6 +402,8 @@ export default function DateTimePicker({
           windowDays,
           calendarMode: look.calendarMode,
           vacancyDots: look.vacancyDots,
+          waitlistEnabled: look.waitlistEnabled,
+          showFullSlots: look.showFullSlots,
         });
         setView(initialView);
       })
@@ -407,6 +415,8 @@ export default function DateTimePicker({
           windowDays: 60,
           calendarMode: 'week-first',
           vacancyDots: true,
+          waitlistEnabled: false,
+          showFullSlots: false,
         });
         setView(fallback);
       });
@@ -426,7 +436,7 @@ export default function DateTimePicker({
       .then((r) => {
         if (cancelled) return;
         const { byDate, fullDates, limitedDates, openDates } = groupSlots(
-          r.by_staff[0] ? [r.by_staff[0]] : [],
+          r.by_staff[0] ? [r.by_staff[0]] : [], settings.showFullSlots,
         );
         const closed: Record<string, true> = {};
         for (const d of r.closed_dates ?? []) closed[d] = true;
@@ -489,7 +499,7 @@ export default function DateTimePicker({
         settled = true;
         if (cancelled) return;
         const buckets = results.flatMap((r) => (r.by_staff[0] ? [r.by_staff[0]] : []));
-        const { byDate: grouped, fullDates, limitedDates, openDates } = groupSlots(buckets);
+        const { byDate: grouped, fullDates, limitedDates, openDates } = groupSlots(buckets, settings.showFullSlots);
         const closed: Record<string, true> = {};
         for (const r of results) {
           for (const d of r.closed_dates ?? []) closed[d] = true;
@@ -772,7 +782,7 @@ export default function DateTimePicker({
                                   : 'text-liff-off-ink'
                           }`}
                         >
-                          {weekMark(state)}
+                          {!settings.showFullSlots && state==='empty'?'空きなし':weekMark(state)}
                         </span>
                       )}
                     </Button>
@@ -795,7 +805,8 @@ export default function DateTimePicker({
                   times={listTimes}
                   selected={selected}
                   onSelect={onSelect}
-                  onWaitlist={setWaitSlot}
+                  showFullSlots={settings?.showFullSlots}
+                  onWaitlist={settings?.waitlistEnabled ? setWaitSlot : undefined}
                 />
                 {waitSlot && (
                   <WaitlistSheet
@@ -926,7 +937,7 @@ export default function DateTimePicker({
                         <span className="text-liff-dot-few">●</span> 残りわずか
                       </span>
                     )}
-                    <span>灰色：満席・休み・空きなし・過ぎた日</span>
+                    <span>{settings.showFullSlots?'灰色：満席・休み・空きなし・過ぎた日':'灰色：休み・空きなし・過ぎた日'}</span>
                     <span>受付外：受付期間の対象外</span>
                   </p>
                 )}

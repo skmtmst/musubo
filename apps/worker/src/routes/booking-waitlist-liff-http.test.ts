@@ -192,3 +192,27 @@ describe('待ちのお客さま側の口', () => {
       .toMatchObject({ status: 'invited' });
   });
 });
+
+test.each(['salon','standard'])('%s: 待ちを無効にするとLIFF登録を拒否し、再有効化で登録できる',async()=>{
+ const {app,env}=makeApp(db,bookingRoute);
+ const put=(waitlistEnabled:boolean)=>sqlite.prepare("INSERT OR REPLACE INTO account_settings(id,line_account_id,key,value) VALUES('look','account-a','customer.look_v1',?)").run(JSON.stringify({version:1,data:{preset:'line',primaryColor:null,backgroundColor:null,headingFont:'default',waitlistEnabled}}));
+ put(false);
+ const register=()=>app.request(selfUrl('/api/liff/booking/waitlist'),{method:'POST',headers:selfHeaders(),body:JSON.stringify({staff_id:'staff-a',menu_id:'menu-a',starts_at:SLOT})},env);
+ expect((await register()).status).toBe(403);expect(sqlite.prepare('SELECT count(*) n FROM booking_waitlist').get()).toEqual({n:0});
+ put(true);expect((await register()).status).toBe(201);
+ put(false);expect((await register()).status).toBe(403);expect(sqlite.prepare('SELECT count(*) n FROM booking_waitlist').get()).toEqual({n:1});
+});
+test.each([true,false])('満席表示=%sを空き照会に適用する',async showFullSlots=>{
+ sqlite.prepare("INSERT INTO account_settings(id,line_account_id,key,value) VALUES('look','account-a','customer.look_v1',?)").run(JSON.stringify({version:1,data:{preset:'line',headingFont:'default',showFullSlots}}));
+ const {app,env}=makeApp(db,bookingRoute);const date=SLOT.slice(0,10);
+ const response=await app.request(selfUrl(`/api/liff/booking/availability?menu_id=menu-a&staff_id=staff-a&from=${date}&to=${date}`).replace('?liffId','&liffId'),{headers:selfHeaders()},env);
+ expect(response.status).toBe(200);
+ const body=await response.json() as {by_staff:Array<{slots:Array<{state?:string}>}>};
+ expect(body.by_staff.some(b=>b.slots.some(s=>s.state==='full'))).toBe(showFullSlots);
+});
+test.each(['/api/liff/booking/waitlist','/api/liff/booking/seat-waitlist'])('満席を隠すだけでも新規登録を拒否する %s',async path=>{
+ sqlite.prepare("INSERT INTO account_settings(id,line_account_id,key,value) VALUES('look','account-a','customer.look_v1',?)").run(JSON.stringify({version:1,data:{preset:'line',headingFont:'default',showFullSlots:false}}));
+ const {app,env}=makeApp(db,bookingRoute);
+ const response=await app.request(selfUrl(path),{method:'POST',headers:selfHeaders(),body:JSON.stringify({staff_id:'staff-a',menu_id:'menu-a',starts_at:SLOT,store_id:'not-needed',guest_count:2})},{...env,DEPLOY_ENV:'test',RESTAURANT_TEST_ENABLED:'true'});
+ expect(response.status).toBe(403);expect(await response.json()).toMatchObject({error:'waitlist_disabled'});
+});

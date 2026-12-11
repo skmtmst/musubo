@@ -152,3 +152,16 @@ test.each([true, false])('画面の説明も編集可否 %s に合う', async ca
  expect(screen.getByText(/予約・回答フォーム・履歴・スタンプなど/)).toBeTruthy()
  expect(Boolean(screen.queryByText(/保存するとお客さまの画面に反映されます/))).toBe(canEdit)
 })
+test('満席を隠すと空いたら知らせるも無効にして保存する',async()=>{
+ mock.get.mockResolvedValue({success:true,data:{look:DEFAULT_CUSTOMER_LOOK,version:3}});
+ mock.save.mockResolvedValue({success:true,data:{look:{...DEFAULT_CUSTOMER_LOOK,showFullSlots:false,waitlistEnabled:false},version:4}});
+ render(<CustomerLookScreen/>);
+ const full=await screen.findByRole('switch',{name:'満席の日・満席の時間を表示する'});
+ expect(full.getAttribute('aria-checked')).toBe('true');
+ fireEvent.click(full);
+ const wait=screen.getByRole('switch',{name:'空いたら知らせるを使う'});
+ expect(wait.getAttribute('aria-checked')).toBe('false');expect((wait as HTMLButtonElement).disabled).toBe(true);
+ expect(screen.getByText('満席を表示しないときは、空いたら知らせるも使えません。')).toBeTruthy();
+ fireEvent.click(screen.getByRole('button',{name:'保存する'}));
+ await vi.waitFor(()=>expect(mock.save).toHaveBeenCalledWith('a',expect.objectContaining({showFullSlots:false,waitlistEnabled:false}),3));
+});
