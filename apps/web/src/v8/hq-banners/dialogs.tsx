@@ -58,6 +58,8 @@ export function CreateProjectDialogV8({ open, project = null, busy, error, onSub
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [localError, setLocalError] = useState('')
+  /* 押せる保存で名前が足りない時は欄の赤字だけ（窓の「失敗」の帯は送る時の誤り・通信の失敗だけに使う）。 */
+  const [nameMissingShown, setNameMissingShown] = useState(false)
   const depth = useContext(OverlayDepthContext)
   const dirty = name !== (project?.name ?? '') || description !== (project?.description ?? '')
   const guard = useUnsavedGuard({ dirty: !onDraftChange && open && (dirty || Boolean(busy)), busy: open && busy, onDiscard: onCancel })
@@ -71,13 +73,14 @@ export function CreateProjectDialogV8({ open, project = null, busy, error, onSub
     setName(project?.name ?? '')
     setDescription(project?.description ?? '')
     setLocalError('')
+    setNameMissingShown(false)
   }, [open, project])
 
   /*
    * 押せる保存（2026-12-11 オーナー決定の案 A）：プロジェクト名が空でも［作って開く］［変更を保存］を押せ、
    * 押すと作らずに名前の欄を赤くして移り、「保存できません。プロジェクト名を入れてください。」を出す。
    */
-  const nameMissingInput = { reason: busy ? null : missingInputsReason([{ label: 'プロジェクト名', value: name }]), onPress: () => { setLocalError(projectNameRequirement.check(name) ?? 'プロジェクト名を入力してください'); focusFieldById(`${uid}-name`) } }
+  const nameMissingInput = { reason: busy ? null : missingInputsReason([{ label: 'プロジェクト名', value: name }]), onPress: () => { setNameMissingShown(true); focusFieldById(`${uid}-name`) } }
   const submit = () => {
     const trimmed = name.trim()
     if (projectNameRequirement.check(name)) return setLocalError(projectNameRequirement.check(name)!)
@@ -107,7 +110,7 @@ export function CreateProjectDialogV8({ open, project = null, busy, error, onSub
       )}
     >
         <form className={styles.form} onSubmit={(event) => { event.preventDefault(); submit() }}>
-          <div className={styles.field}><Field label="プロジェクト名" htmlFor={`${uid}-name`} requirement={projectNameRequirement} error={localError || undefined}><SaveErrorField names={["name"]}><TextField
+          <div className={styles.field}><Field label="プロジェクト名" htmlFor={`${uid}-name`} requirement={projectNameRequirement} error={localError || (nameMissingShown ? projectNameRequirement.check(name) : null) || undefined}><SaveErrorField names={["name"]}><TextField
               id={`${uid}-name`}
               value={name}
               maxLength={100}

@@ -15,7 +15,10 @@ test('作成窓は入力を本文幅へ渡し、名前必須・説明・Enterの
   fireEvent.click(screen.getByRole('button', { name: '作って開く' }))
   expect(submit).not.toHaveBeenCalled()
   expect(document.querySelector('[role="alert"][data-missing-input]')?.textContent).toBe('保存できません。プロジェクト名を入れてください。')
-  expect(screen.getAllByText('プロジェクト名を入力してください').length).toBeGreaterThan(0)
+  /* 名前が足りない時は欄の赤字だけで知らせ、窓の「失敗」の帯（送る時の誤り・通信の失敗用）は出さない（同じ文を3か所に重ねない）。 */
+  expect(screen.getAllByText('プロジェクト名を入力してください')).toHaveLength(1)
+  expect(dialog.querySelector('[data-notice-status-word]')).toBeNull()
+  expect(dialog.textContent).not.toContain('失敗：')
   expect(screen.getByRole('textbox', { name: /プロジェクト名/ }).getAttribute('aria-invalid')).toBe('true')
   fireEvent.change(screen.getByRole('textbox', { name: /プロジェクト名/ }), { target: { value: ' 春のご案内 ' } })
   fireEvent.change(screen.getByRole('textbox', { name: /説明/ }), { target: { value: ' 予約のお知らせ ' } })
