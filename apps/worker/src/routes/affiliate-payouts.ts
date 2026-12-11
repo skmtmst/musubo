@@ -107,6 +107,7 @@ affiliatePayouts.get(
  */
 affiliatePayouts.get(
   '/api/affiliate-settlements/current',
+  requireRole('owner', 'admin'),
   affiliatePermission('affiliate.report.view'),
   async (c) => {
     const lineAccountId = c.req.query('lineAccountId')?.trim();
