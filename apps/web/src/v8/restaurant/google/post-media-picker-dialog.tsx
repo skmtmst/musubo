@@ -6,6 +6,7 @@ import { api, ApiError } from '@/lib/api'
 import Button from '@/components/shared/button'
 import Dialog, { DialogActions } from '@/components/shared/dialog'
 import ListState from '@/components/shared/list-state'
+import MediaPickTile, { MediaPickTiles } from '@/components/shared/media-pick-tile'
 import Notice from '@/components/shared/notice'
 import Pagination from '@/components/shared/pagination'
 import { TextField } from '@/components/shared/text-field'
@@ -33,7 +34,7 @@ export function PostMediaPickerDialog({ target, accountId, onClose, onSelect }: 
   onSelect: (item: MediaItem) => Promise<void>
 }) {
   const [searchState, setSearchState] = useState({ accountId, input: '', query: '', page: 1 })
-  const [selectedState, setSelectedState] = useState<{ accountId: string; item: MediaItem } | null>(null)
+  const [picking, setPicking] = useState<{ accountId: string; id: string } | null>(null)
   const [loadState, setLoadState] = useState<MediaLoadState>({ accountId, status: 'loading' })
   const [selectError, setSelectError] = useState('')
   const [confirming, setConfirming] = useState(false)
@@ -49,7 +50,7 @@ export function PostMediaPickerDialog({ target, accountId, onClose, onSelect }: 
     ? searchState
     : { accountId, input: '', query: '', page: 1 }
   const { input, query, page } = activeSearch
-  const selected = selectedState?.accountId === accountId ? selectedState.item : null
+  const pickingId = picking?.accountId === accountId ? picking.id : null
 
   useEffect(() => {
     aliveRef.current = true
@@ -64,6 +65,7 @@ export function PostMediaPickerDialog({ target, accountId, onClose, onSelect }: 
     applySeq.current += 1
     confirmingRef.current = false
     setConfirming(false)
+    setPicking(null)
     setSelectError('')
   }, [accountId])
 
@@ -99,23 +101,21 @@ export function PostMediaPickerDialog({ target, accountId, onClose, onSelect }: 
   const error = loadError || selectError
 
   const search = () => {
-    setSelectedState(null)
     setSearchState({ accountId, input, query: input.trim(), page: 1 })
   }
   const changePage = (next: number) => {
-    setSelectedState(null)
     setSearchState((current) => ({
       ...(current.accountId === accountId ? current : { accountId, input: '', query: '', page: 1 }),
       page: next,
     }))
   }
-  const applySelection = async () => {
-    if (!selected || confirmingRef.current || confirming || effectiveLoading) return
-    const item = selected
+  const pick = async (item: MediaItem) => {
+    if (confirmingRef.current || confirming || effectiveLoading) return
     const requestAccount = accountId
     const seq = ++applySeq.current
     confirmingRef.current = true
     setConfirming(true)
+    setPicking({ accountId, id: item.id })
     setSelectError('')
     try {
       await onSelect(item)
@@ -127,6 +127,7 @@ export function PostMediaPickerDialog({ target, accountId, onClose, onSelect }: 
       if (aliveRef.current && applySeq.current === seq && accountRef.current === requestAccount) {
         confirmingRef.current = false
         setConfirming(false)
+        setPicking(null)
       }
     }
   }
@@ -134,20 +135,16 @@ export function PostMediaPickerDialog({ target, accountId, onClose, onSelect }: 
   const title = target === 'google' ? 'Google用画像を登録メディアから選ぶ' : 'Instagram用画像を登録メディアから選ぶ'
   const first = (page - 1) * PAGE_SIZE + 1
   const last = Math.min(page * PAGE_SIZE, visibleTotal ?? 0)
-  const confirmDisabledReason = !confirming && !effectiveLoading && !selected ? '画像を選んでください。' : undefined
 
   return <Dialog
     open title={title} headerIcon={false} dirty={false}
-    description="保存済みの画像を選ぶと、次に切り取り位置を確認できます。"
     designNode="post-media-picker" designWidth={850} exactDesignWidth
     designHeaderPadding="28px 24px 22px"
     designContentPadding="22px 24px 24px"
     busy={confirming} busyLabel="画像を読み込み中…"
     onCancel={onClose}
-    footer={<DialogActions leadingAction="選択後、切り取り位置を確認します。">
-
+    footer={<DialogActions leadingAction="画像を押すと、切り取りの窓へ進みます。">
       <Button onClick={onClose} disabled={confirming}>キャンセル</Button>
-      <Button variant="primary" onClick={() => void applySelection()} disabled={!selected || effectiveLoading || confirming} disabledReason={confirmDisabledReason} busy={confirming} busyLabel="画像を読み込み中…">切り取り位置を確認</Button>
     </DialogActions>}
   >
     <div className={styles.body}>
@@ -166,17 +163,15 @@ export function PostMediaPickerDialog({ target, accountId, onClose, onSelect }: 
       {!effectiveLoading && error ? <Notice tone="danger" action={!confirming && visibleTotal === null ? <Button onClick={() => setRetry((value) => value + 1)}>読み直す</Button> : undefined}>{error}</Notice> : null}
       {!effectiveLoading && !error && visibleItems.length === 0 ? <ListState kind="empty" title={query ? `「${query}」に合う画像がありません` : '選べる画像がありません'} description={query ? '別の名前で検索してください。' : '先に登録メディアへ画像を追加してください。'} /> : null}
       {!effectiveLoading && visibleItems.length > 0 ? <>
-        <div className={styles.list} role="radiogroup" aria-label="登録メディアの画像">
-          {visibleItems.map((item) => <button
-            key={item.id} type="button" role="radio" aria-checked={selected?.id === item.id}
-            className={styles.item} data-selected={selected?.id === item.id || undefined}
-            onClick={() => setSelectedState({ accountId, item })} disabled={confirming}
-          >
-            <img src={api.media.contentUrl(item.id, accountId)} alt="" width={72} height={72} />
-            <span className={styles.itemText}><strong title={item.filename}>{item.filename}</strong><small>画像 · {registeredAt(item.createdAt)} 登録</small></span>
-            <span className={styles.radio} aria-hidden="true">{selected?.id === item.id ? '✓' : ''}</span>
-          </button>)}
-        </div>
+        <MediaPickTiles label="登録メディアの画像">
+          {visibleItems.map((item) => <li key={item.id}>
+            <MediaPickTile
+              src={api.media.contentUrl(item.id, accountId)} name={item.filename} note={registeredAt(item.createdAt)}
+              aria-label={`${item.filename} を選ぶ`} picking={pickingId === item.id}
+              onClick={() => void pick(item)} disabled={confirming}
+            />
+          </li>)}
+        </MediaPickTiles>
         <div className={styles.pagination}>
           <span>{first}–{last} / {visibleTotal}件</span>
           <Pagination page={page} pageCount={Math.ceil((visibleTotal ?? 0) / PAGE_SIZE)} onPageChange={changePage} ariaLabel="登録メディアのページ送り" disabled={confirming} mode="cursor" />

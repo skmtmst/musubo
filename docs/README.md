@@ -1596,6 +1596,8 @@
 - [SNS 連携の Instagram アイコンと受信箱の設定案内](release-log/unreleased/235-kenta-ig-entry.md) — Instagram の公式カラーアイコン統一と受信箱の未設定タブ案内を直した反映履歴。確認 2026-11-25。
 - 更新履歴：ダッシュボードの案内と期間操作の並びの変更（運用者向け・2026-11-25確認） [反映履歴](release-log/unreleased/236-kenta-dashboard-order.md)
 - [画面の直しの列車（登録・Instagram・ダッシュボード）](release-log/unreleased/237-kenta-train-screens.md) — 反映履歴、確認 2026-11-25。
+- [投稿に画像を10枚まで入れる変更の反映履歴](release-log/unreleased/425-claude-google-post-multi-image.md) — 反映履歴、確認 2026-12-10。
+- [投稿を日時を指定して予約する変更の反映履歴](release-log/unreleased/426-claude-google-post-schedule.md) — 反映履歴、確認 2026-12-10。
 
 
 
@@ -1625,6 +1627,7 @@
 - [V8 の見張りを4本に分けて約1時間にする（中身と基準は同じ・#244 の後）](release-log/unreleased/268-kenta-v8-guard-shards.md) — 反映履歴、確認 2026-11-27。
 - [列車13の画面の読み込み失敗・不正な値の修正](release-log/unreleased/278-kenta-train-e-1128.md) — 反映履歴、確認 2026-11-28。
 - [マニュアルの対応表の権限不足の案内](release-log/unreleased/284-kenta-qa-fix-08-1129.md) — 反映履歴、確認 2026-11-29。
+- [登録メディアを選ぶ窓を画像のタイルにする変更の反映履歴](release-log/unreleased/420-claude-post-media-picker-tiles.md) — 反映履歴、確認 2026-12-10。
 - [受信箱の絞り込みの確認を追加した反映履歴](release-log/unreleased/328-kenta-later-inbox-misc.md)（説明・2026-12-01確認）
 - [未知のエラーと共通アクションの手順の案内](release-log/unreleased/329-kenta-later-unknown-codes.md) — 反映履歴、確認 2026-12-01。
 - [撮影・確認用の見本の店名を修正](release-log/unreleased/331-kenta-later-fixtures.md) — 反映履歴、確認 2026-12-02。
@@ -1639,6 +1642,7 @@
 - [設定画面の題の文字の大きさと位置をそろえる反映履歴](release-log/unreleased/349-kenta-sns-title.md) — 反映履歴、確認 2026-12-04。
 - [はじめにやることに事前確認を追加する変更の反映履歴](release-log/unreleased/388-claude-guide-precheck.md) — 反映履歴、確認 2026-12-08。
 - [リッチメニューを選ぶ位置と、事前確認の答えに合う形の変更の反映履歴](release-log/unreleased/392-claude-guide-rich-menu-order.md) — 反映履歴、確認 2026-12-08。
+- [Instagram の同時投稿を失敗しにくく、待たせない形にする変更の反映履歴](release-log/unreleased/414-claude-instagram-wait-container.md) — 反映履歴、確認 2026-12-09。
 - [画面の自動検査を操作ベースへ統一した反映履歴（列車5）](release-log/unreleased/345-kenta-train-1203e.md) — 反映履歴、確認 2026-12-03。
 - [テンプレート一覧のスマホプレビュー・列整理・見本行の編集遷移](release-log/unreleased/349-kenta-templates-list.md) — 反映履歴、確認 2026-12-04。
 - [スタイル選びの窓で文字入りのデモ動画を表示する反映履歴](release-log/unreleased/349-kenta-style-video.md) — 反映履歴、確認 2026-12-04。
@@ -1649,6 +1653,7 @@
 - [作る画面の右のプレビューの開閉と、来店スタンプのお客さまの見え方の移動の反映履歴](release-log/unreleased/376-claude-preview-toggle.md) — 反映履歴、確認 2026-12-07。
 - [統括のアカウント一覧で未分類のカードに「未分類」を表示する修正の反映履歴](release-log/unreleased/347-kenta-hq-unfiled.md) — 反映履歴、確認 2026-12-04。
 - [統括の一括配信のタグを選ぶ窓に「よく使う」を足す変更の反映履歴](release-log/unreleased/370-claude-hq-tag-picker-frequent.md) — 反映履歴、確認 2026-12-07。
+- [投稿の画像の切り取りで全体を見せ、形を選べるようにする変更の反映履歴](release-log/unreleased/416-claude-google-post-image-crop.md) — 反映履歴、確認 2026-12-09。
 - [受信箱の右の欄の配置と文字の統一の反映履歴](release-log/unreleased/347-kenta-inbox-panel-align.md) — 反映履歴、確認 2026-12-04。
 - [バナー生成の月間上限をLINEアカウント数で決める変更の反映履歴](release-log/unreleased/367-claude-banner-monthly-limit.md) — 反映履歴、確認 2026-12-07。
 - [バナー生成の「アカウントへ配る」を画面と確かめの窓に変える変更の反映履歴](release-log/unreleased/368-claude-banner-distribute-page.md) — 反映履歴、確認 2026-12-07。
@@ -1667,6 +1672,7 @@
 - [クーポンの数値欄の枠と見本の収まりの修正の反映履歴](release-log/unreleased/360-claude-coupon-number-field-preview.md) — 反映履歴、確認 2026-12-06。
 - [作成・編集画面の操作帯のページ末尾配置と未保存確認の全画面統一の反映履歴](release-log/unreleased/353-kenta-req1205-d-footer-bottom-leave-guard.md) — 反映履歴、確認 2026-12-05。
 - [登録メディアを選ぶ窓を選ぶ窓の形にそろえる変更の反映履歴](release-log/unreleased/374-claude-media-picker-window.md) — 反映履歴、確認 2026-12-07。
+- [Google とつながない店も営業時間のガイドを終えられるようにする変更の反映履歴](release-log/unreleased/415-claude-guide-hours-manual.md) — 反映履歴、確認 2026-12-09。
 - [リッチメニューのテンプレートを選ぶ窓のフォルダと、バナー生成の案内の言葉の直しの反映履歴](release-log/unreleased/379-claude-template-picker-folders-banner-hint.md) — 反映履歴、確認 2026-12-07。
 - [画面の自動チェック追加と設定変更時の実行を保証する反映履歴](release-log/unreleased/354-kenta-v8-guard-registration.md) — 反映履歴、確認 2026-12-05。
 - [LINE接続の4つの入力を［次のステップ］で1項目ずつ進める変更の反映履歴](release-log/unreleased/381-claude-line-connect-next-step.md) — 反映履歴、確認 2026-12-08。
@@ -1692,6 +1698,7 @@
 - [列車C（#398・#390・#394・#396・#397）の反映履歴](release-log/unreleased/400-kenta-train-c.md) — 反映履歴、確認 2026-12-09。
 - [列車E の反映履歴](release-log/unreleased/419-kenta-train-e.md) — 反映履歴、確認 2026-12-10。
 - [列車F の反映履歴](release-log/unreleased/437-kenta-train-f.md) — 反映履歴、確認 2026-12-10。
+- [列車（12/11 Masato側）の反映履歴](release-log/unreleased/441-claude-train-1211.md) — 反映履歴、確認 2026-12-11。
 - [列車D（#401〜#406）の反映履歴](release-log/unreleased/408-kenta-train-d.md) — 反映履歴、確認 2026-12-09。
 - [予約の盤の今の時刻の線と、重なった時の理由の直しの反映履歴](release-log/unreleased/391-kenta-ledger-now-line.md) — 反映履歴、確認 2026-12-08。
 - [来店スタンプの記録の名前から友だちの詳細を開く変更の反映履歴](release-log/unreleased/394-kenta-stamp-link.md) — 反映履歴、確認 2026-12-09。
@@ -1714,3 +1721,8 @@
 - [一斉配信の削除表示の修正履歴](release-log/unreleased/428-kenta-broadcast-sent-delete.md) — 反映履歴、確認 2026-12-10。
 - [イベントの日時を日本時間で出す直しの反映履歴](release-log/unreleased/444-kenta-event-store-timezone-1211.md) — 反映履歴、確認 2026-12-11。
 - [イベントの日時と時間帯の調査記録](qa/event-store-timezone-1211.md) — 調査記録・イベントの全対象と他の機能の同じ症状、確認 2026-12-11。
+- [はじめにやることの「予約の流れを試す」の反映履歴](release-log/unreleased/429-claude-guide-booking-trial.md) — 反映履歴、確認 2026-12-10。
+- [はじめにやることの「リッチメニューを公開まで行う」の反映履歴](release-log/unreleased/431-claude-guide-rich-menu-publish.md) — 反映履歴、確認 2026-12-10。
+- [Googleの審査の手順書の見直しの反映履歴](release-log/unreleased/432-claude-google-review-manual-fix.md) — 反映履歴、確認 2026-12-10。
+- [統括のバナー生成の配る窓の反映履歴](release-log/unreleased/433-claude-hq-banner-distribute-popup.md) — 反映履歴、確認 2026-12-10。
+- [予約メールのぐるなびの予約者名の直しの反映履歴](release-log/unreleased/438-claude-reservation-mail-gurunavi-name.md) — 反映履歴、確認 2026-12-10。

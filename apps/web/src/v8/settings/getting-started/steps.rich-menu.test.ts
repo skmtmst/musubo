@@ -24,9 +24,18 @@ describe('飲食の初期設定（承認済み Pen v09）', () => {
     expect(result.map(step => step.key)).toEqual(['accounts', 'precheck', 'attributes', 'hours', 'friendAdd', 'scenario', 'followup', 'richMenu', 'firstMessage'])
     expect(result.map(step => step.title)).toEqual([
       'LINEアカウントをつなぐ', '事前確認', '卓と席を登録する', '営業時間を設定する',
-      'コースとメニューを登録する', '予約枠と在庫を設定する', 'LINE来店フォローを確認する', 'リッチメニューを選ぶ', '最初の1通を受け取る',
+      'コースとメニューを登録する', '予約枠と在庫を設定する', 'LINE来店フォローを確認する', 'リッチメニューを選ぶ', '予約の流れを試す',
     ])
     expect(result.map(step => step.ordinal)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9'])
+  })
+
+  it('営業時間の行き先：ふだんは Googleビジネス、手で入れる店は予約枠・在庫の「営業時間」（A04）', () => {
+    const hoursOf = (progress: StyleSetupProgress) => stepsForStyle(fromApi('done'), 'restaurant', progress).find(step => step.key === 'hours')
+    expect(hoursOf({ style: 'restaurant', steps: {} })?.action).toEqual({ label: '設定を開く', href: '/restaurant-test/google?tab=hours' })
+    const manual = hoursOf({ style: 'restaurant', hoursManual: true, steps: { hours: { complete: false, reason: '予約を受け付ける曜日と時間を設定してください' } } })
+    expect(manual?.action).toEqual({ label: '営業時間を開く', href: '/restaurant-test/inventory#rs-hours-title' })
+    expect(manual?.condition).toBe('予約を受ける曜日と時間が設定されている')
+    expect(manual?.state).toBe('todo')
   })
 
   it('初期セットがまだなら一覧に残して10項目にする', () => {
@@ -42,14 +51,14 @@ describe('飲食の初期設定（承認済み Pen v09）', () => {
     const step = result[8]
     expect(step.title).toBe('リッチメニューを選ぶ')
     expect(step.action).toEqual({ label: 'リッチメニューを選ぶ', href: '/?guide=richMenu' })
-    expect(step.condition).toContain('下書き')
+    expect(step.condition).toContain('公開')
   })
 
-  it('下書きが1つでもあれば済み、無ければまだ、読めなければ未確認にする', () => {
+  it('公開していれば済み、していなければまだ、読めなければ未確認にする', () => {
     expect(restaurant({ richMenu: { complete: true } })[8].state).toBe('done')
-    const todo = restaurant({ richMenu: { complete: false, reason: '最初のリッチメニューを選び、下書きを作ってください' } })[8]
+    const todo = restaurant({ richMenu: { complete: false, reason: '最初のリッチメニューを選び、公開してください' } })[8]
     expect(todo.state).toBe('todo')
-    expect(todo.next).toContain('下書き')
+    expect(todo.next).toContain('公開')
     const unknown = restaurant({ richMenu: { complete: null, reason: 'リッチメニューの状態を確認できませんでした' } })[8]
     expect(unknown.state).toBe('unknown')
     expect(unknown.next).toBe('リッチメニューの状態を確認できませんでした')

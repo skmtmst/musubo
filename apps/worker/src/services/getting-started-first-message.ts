@@ -124,6 +124,22 @@ export async function readFirstMessageTest(db: D1Database, scope: Scope): Promis
   return firstMessageView(await context(db, scope, state), state);
 }
 
+/** 本人の LINE が分かっているか・友だちか。「予約の流れを試す」の1つ目の確かめにも使う。 */
+export async function readFirstMessageIdentity(db: D1Database, scope: Scope): Promise<{
+  accountName: string | null; friendUrl: string | null; lineUserId: string | null; friendReady: boolean; verificationPending: boolean;
+}> {
+  const state = stateOf(await readState(db, scope));
+  const current = await context(db, scope, state);
+  const id = basicId(current.account);
+  return {
+    accountName: current.account?.name ?? null,
+    friendUrl: id ? `https://line.me/R/ti/p/${encodeURIComponent(id)}` : null,
+    lineUserId: current.lineUserId,
+    friendReady: current.friendReady,
+    verificationPending: !current.lineUserId && Boolean(state.challenge && state.challenge.channelId === current.account?.channel_id && state.challenge.expiresAt > Date.now()),
+  };
+}
+
 export async function hasReceivedFirstMessageTest(db: D1Database, scope: Scope): Promise<boolean> {
   const attempt = stateOf(await readState(db, scope)).attempt;
   if (attempt?.status !== 'received') return false;

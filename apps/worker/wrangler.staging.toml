@@ -3,6 +3,7 @@
 # Safety invariants:
 # - Uses dedicated D1/R2 resources.
 # - Dedicated crons renew LINE credentials and process newly requested banners. The Worker rejects staging delivery ticks.
+#   The banner tick also publishes due scheduled Google posts, only for the post-test LINE account.
 # - LINE credentials must come from a dedicated validation LINE channel.
 #   Never copy the production LINE secrets into this Worker.
 name = "nen-line-stg"

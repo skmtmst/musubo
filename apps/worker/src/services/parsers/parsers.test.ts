@@ -48,6 +48,45 @@ describe('媒体別予約メールパーサー', () => {
     expect(result).toMatchObject({ kind: expected, mediaStoreCode: 'gjge300' });
   });
 
+  it.each([
+    ['テスト 太郎 （てすと たろう）様', 'テスト 太郎'],
+    ['テスト 太郎（テスト タロウ）様', 'テスト 太郎'],
+    ['テスト 太郎様', 'テスト 太郎'],
+    ['テスト（株） 太郎様', 'テスト（株） 太郎'],
+  ])('ぐるなびの予約者名「%s」は、ふりがなと様を外して%sになる', (raw, expected) => {
+    const result = parse('gurunavi', '［ぐるなび・リクエスト予約］ご予約者様へご回答をお願いします', [
+      'テスト店舗 様 (gjge300)',
+      '［予約番号］ GN-200',
+      '［状態］ 未確定',
+      '［来店日時］ 2027年01月21日(木) 18時00分',
+      '［来店人数］ 2名',
+      `［予約者名］${raw}`,
+      '［電話番号］ 090-0000-0000',
+    ].join('\n'));
+    expect(result).toMatchObject({ kind: 'request', externalId: 'GN-200', customerName: expected });
+  });
+
+  it('Rettyの新規予約（今の形）は確定として読む', () => {
+    const result = parse('retty', '【返信不可】Retty新規予約 01/28 18:00 ~ 2名', [
+      'Rettyから新しい予約が入りました。',
+      'ご予約店舗：テスト店舗',
+      '予約番号：900000000',
+      '',
+      '予約者氏名：テスト タロウ',
+      '電話番号 ：09000000000',
+      'ご来店日： 2027年1月28日(木)',
+      'ご来店時間： 18:00',
+      'ご予約人数： 2名',
+      'コース： テストコース',
+      '席種： テーブル席',
+    ].join('\n'));
+    expect(result).toMatchObject({
+      kind: 'confirmed', externalId: '900000000', customerName: 'テスト タロウ',
+      customerPhone: '09000000000', startsAt: '2027-01-28T18:00:00+09:00', guestCount: 2,
+      courseName: 'テストコース', tableLabel: 'テーブル席',
+    });
+  });
+
   it('ぐるなびの未知状態はunknownになる', () => {
     expect(parse('gurunavi', '予約', '［状態］ お断り').kind).toBe('unknown');
   });

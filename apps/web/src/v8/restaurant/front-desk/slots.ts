@@ -73,8 +73,8 @@ export function startOf(date: string, time: string): number {
 }
 
 /**
- * 受けられる時刻：その曜日の開ける時間のうち、2時間いられる30分ごとの始まり。
- * 開ける時間が読めないときは候補を出さない。今日は過ぎた時刻を出さない。
+ * 受けられる時刻：その曜日の営業時間のうち、2時間いられる30分ごとの始まり。
+ * 営業時間が読めないときは候補を出さない。今日は過ぎた時刻を出さない。
  */
 export function openTimes(date: string, hours: RestaurantOpeningDay[] | null, now = new Date(), durationMinutes = STAY_MINUTES): string[] {
   const [y, m, d] = date.split('-').map(Number)

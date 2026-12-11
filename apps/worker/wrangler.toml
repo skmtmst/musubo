@@ -51,7 +51,8 @@ crons = ["* * * * *", "*/5 * * * *", "1-56/5 * * * *", "0 */6 * * *"]
 [vars]
 DEPLOY_ENV = "production"
 # Googleの機密スコープ審査（デモ動画の撮影と本番運用）のため本番でも有効。
-# 書き込みは確認画面＋owner/adminの権限が前提で、自動送信はしない。
+# 書き込みは確認画面＋owner/adminの権限が前提。確認していない内容の自動送信はしない
+# （時間をおいて送るのは、確認して予約した投稿だけ）。
 GOOGLE_BUSINESS_ENABLED = "true"
 # 飲食店の試験機能は本番では公開しない。
 RESTAURANT_TEST_ENABLED = "false"

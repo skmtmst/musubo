@@ -53,6 +53,26 @@ const firstMessageState = {
   },
 };
 
+const bookingTrialState = {
+  type: 'object',
+  required: ['accountName', 'friendUrl', 'verificationPending', 'steps', 'reservation', 'noticeStalled', 'completed'],
+  properties: {
+    accountName: { type: 'string', nullable: true },
+    friendUrl: { type: 'string', nullable: true },
+    verificationPending: { type: 'boolean' },
+    steps: {
+      type: 'object', required: ['friend', 'booking', 'notice', 'ledger'],
+      properties: { friend: { type: 'boolean' }, booking: { type: 'boolean' }, notice: { type: 'boolean' }, ledger: { type: 'boolean' } },
+    },
+    reservation: {
+      type: 'object', nullable: true, required: ['id', 'startsAt', 'guestCount'],
+      properties: { id: { type: 'string' }, startsAt: { type: 'string' }, guestCount: { type: 'integer' } },
+    },
+    noticeStalled: { type: 'boolean' },
+    completed: { type: 'boolean' },
+  },
+};
+
 function firstMessageTransition(summary: string, description: string, data: object) {
   return {
     tags: ['Getting started'],
@@ -87,6 +107,23 @@ export const gettingStartedGuidePaths = {
   },
   '/api/getting-started/first-message/send': {
     post: firstMessageTransition('最初のテストメッセージを送信', '対象のお店のLINEから本人確認済みの宛先に送信する。受領済み・送信済み・確認中のメッセージは再送しない。', firstMessageState),
+  },
+  '/api/getting-started/booking-trial': {
+    get: firstMessageTransition('予約の流れを試す：進み具合を取得', '利用者自身のLINEでの友だち追加・予約・完了メッセージ・予約台帳の4つが済んだかを返す。読むだけで、予約は変えない。', bookingTrialState),
+  },
+  '/api/getting-started/booking-trial/identity': {
+    post: firstMessageTransition('予約の流れを試す：本人確認リンクを発行', '対象のお店のLINEトークで本人を確認するための一時リンクを返す。', {
+      type: 'object', required: ['verificationUrl'],
+      properties: { verificationUrl: { type: 'string', nullable: true } },
+    }),
+  },
+  '/api/getting-started/booking-trial/complete': {
+    post: {
+      ...firstMessageTransition('予約の流れを試す：完了にする', '4つがそろっているときだけ完了にする。予約の取り消しは予約台帳と同じ口で別に行う。', bookingTrialState),
+      requestBody: { required: true, content: { 'application/json': { schema: {
+        type: 'object', required: ['outcome'], properties: { outcome: { type: 'string', enum: ['cancel', 'keep'] } },
+      } } } },
+    },
   },
   '/api/getting-started/guide': {
     get: {

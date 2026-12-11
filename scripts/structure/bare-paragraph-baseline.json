@@ -1008,12 +1008,6 @@
     "reason": "styles.deliveryFailures: var(--text-label)"
   },
   {
-    "file": "apps/web/src/v8/onboarding/guide-publish-menu.tsx",
-    "fingerprint": "9d925578772eea3b15f0faaa402a2165dcde0f04e49490e50efacd2845a6bf45",
-    "count": 1,
-    "reason": "窓の補足欄の CSS が補足文字サイズを指定"
-  },
-  {
     "file": "apps/web/src/v8/onboarding/individual-quote-inquiry.tsx",
     "fingerprint": "36f6daa71602d185120e2d753cbf85ae40d8cebc017b149b744ddd12ccd5a195",
     "count": 1,
@@ -1162,18 +1156,6 @@
     "fingerprint": "404b7f68299022e0b8705d217bd21011ad29612041cddeea8e63bfda34d1cc40",
     "count": 1,
     "reason": "styles.muted: var(--text-micro)"
-  },
-  {
-    "file": "apps/web/src/v8/restaurant/google/post-image-crop.tsx",
-    "fingerprint": "60d2faf7f43474df21db4740af64ed8aae16a26f6bb70ccb0b9fe9d99487b098",
-    "count": 1,
-    "reason": "apps/web/src/v8/restaurant/google/post-image-crop.module.css: .header p { font-size: var(--text-body) }"
-  },
-  {
-    "file": "apps/web/src/v8/restaurant/google/posts.tsx",
-    "fingerprint": "a64a5feab20af9a965792830dde0d61b132879218cc09da7f0aa4951c6812a1f",
-    "count": 1,
-    "reason": "styles.platformImageEmpty: var(--text-caption)"
   },
   {
     "file": "apps/web/src/v8/restaurant/google/profile-confirm.tsx",

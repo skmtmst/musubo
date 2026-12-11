@@ -38,7 +38,7 @@ export type FirstStepsGuide = GuideControl
 export function summarizeFirstSteps(steps: ReadonlyArray<StepResult>, style: AccountStyle | null = null, progress?: StyleSetupProgress): FirstStepsSummary {
   const displaySteps = stepsForStyle(steps, style, progress)
   /* 行の操作名は Pen v04 どおり「開く」1つに揃える。最終確認だけ「確かめる」。 */
-  return { steps: displaySteps.map((step) => ({ key: step.key, ordinal: step.ordinal, label: step.title, href: step.action?.href ?? null, link: step.action ? (step.key === 'firstMessage' ? '確かめる →' : step.key === 'precheck' ? '答える →' : '開く →') : step.blockedReason ?? '状態を確認する', done: step.state === 'done', state: step.state, reason: step.state === 'unknown' ? step.next : undefined })), done: doneCount(displaySteps), total: displaySteps.length }
+  return { steps: displaySteps.map((step) => ({ key: step.key, ordinal: step.ordinal, label: step.title, href: step.action?.href ?? null, link: step.action ? (step.key === 'firstMessage' ? (style === 'restaurant' ? '試す →' : '確かめる →') : step.key === 'precheck' ? '答える →' : '開く →') : step.blockedReason ?? '状態を確認する', done: step.state === 'done', state: step.state, reason: step.state === 'unknown' ? step.next : undefined })), done: doneCount(displaySteps), total: displaySteps.length }
 }
 
 export function shouldShowFirstSteps(role: string | null, summary: FirstStepsSummary | null): boolean {

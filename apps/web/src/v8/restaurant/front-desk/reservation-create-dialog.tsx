@@ -692,7 +692,7 @@ export default function ReservationCreateDialog({
             <p className={styles.hint}>
               {`${storeName || 'この店舗'}の営業時間が未設定です。`}{' '}
               {canConfigure ? (
-                <>開ける時間を設定してください。 <Button variant="text" size="inline" href={hoursHref}>開ける時間を設定する</Button></>
+                <>営業時間を設定してください。 <Button variant="text" size="inline" href={hoursHref}>営業時間を設定する</Button></>
               ) : staffRole === 'staff' ? (
                 '管理者に営業時間の設定を依頼してください。'
               ) : null}
@@ -700,7 +700,7 @@ export default function ReservationCreateDialog({
           ) : closedDay ? (
             <p className={styles.hint}>
               {`${storeName || 'この店舗'}はこの曜日が休みです。`}{' '}
-              {canConfigure ? <Button variant="text" size="inline" href={hoursHref}>開ける時間を確認する</Button> : staffRole === 'staff' ? '変更が必要なら管理者に依頼してください。' : null}
+              {canConfigure ? <Button variant="text" size="inline" href={hoursHref}>営業時間を確認する</Button> : staffRole === 'staff' ? '変更が必要なら管理者に依頼してください。' : null}
             </p>
           ) : null}
 

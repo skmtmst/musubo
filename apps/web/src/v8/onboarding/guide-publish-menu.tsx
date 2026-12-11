@@ -1,74 +1,138 @@
 'use client'
 
-import { useEffect, useState } from 'react'
-import { PartyPopper } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Check } from 'lucide-react'
 import { api } from '@/lib/api'
+import type { RichMenuGroupListItem } from '@/lib/api/types/rich-menus'
+import { classifyApiFailure, describeApiFailure } from '@/components/shared/api-error-message'
 import Button from '@/components/shared/button'
 import Dialog, { DialogActions } from '@/components/shared/dialog'
 import ListState from '@/components/shared/list-state'
+import Notice from '@/components/shared/notice'
+import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
+import EntitySelect from '@/components/shared/entity-select'
 import styles from './guide-publish-menu.module.css'
 
-type Preview =
-  | { state: 'loading' | 'multiple' | 'empty' }
+type Draft = Pick<RichMenuGroupListItem, 'id' | 'name' | 'size' | 'thumbnailR2Key' | 'isDefaultForAll'>
+type Loaded =
+  | { state: 'loading' | 'empty' }
   | { state: 'error'; error: unknown }
-  | { state: 'ready'; id: string; name: string; image: string | null; size: 'large' | 'compact' }
+  | { state: 'ready'; drafts: Draft[]; current: string | null }
+type Failure = { message: string; connection: boolean }
 
-export function GuidePublishMenu({ accountId, onLater, onReview }: {
+const CONFIRM_TITLE = 'リッチメニューを公開しますか？'
+const DONE_TITLE = 'リッチメニューを公開しました'
+
+/** はじめにやることの中で、選んだリッチメニューを公開して、すべての友だちのトークに出す。 */
+export function GuidePublishMenu({ accountId, onLater, onPublished, onDone }: {
   accountId: string
   onLater: () => void
-  onReview: (href: string) => void
+  /** 公開できた合図。済みの数え直しに使う。 */
+  onPublished: () => void
+  onDone: () => void
 }) {
-  const [preview, setPreview] = useState<Preview>({ state: 'loading' })
+  const [loaded, setLoaded] = useState<Loaded>({ state: 'loading' })
   const [attempt, setAttempt] = useState(0)
+  const [chosen, setChosen] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState<Failure | null>(null)
+  const [done, setDone] = useState<Draft | null>(null)
+  const saveErrors = useSaveFormErrors()
+  const mounted = useRef(true)
+  /** LINEへの登録まで済んだメニュー。やり直しでは表示先の切り替えだけを行う。 */
+  const registered = useRef<string | null>(null)
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   useEffect(() => {
     let current = true
-    void api.richMenuGroups.listPage(accountId, { limit: 2, filter: 'draft' }).then(response => {
+    void api.richMenuGroups.list(accountId).then(response => {
       if (!current) return
-      if (!response.success || !Array.isArray(response.data?.items)) throw new Error('リッチメニューを読み込めませんでした')
-      const drafts = response.data.items.filter(item => item.status === 'draft' && item.accountId === accountId)
-      if (drafts.length > 1) setPreview({ state: 'multiple' })
-      else if (drafts.length === 0) setPreview({ state: 'empty' })
-      else {
-        const draft = drafts[0]
-        setPreview({ state: 'ready', id: draft.id, name: draft.name, size: draft.size, image: draft.thumbnailR2Key })
-      }
-    }).catch(error => { if (current) setPreview({ state: 'error', error }) })
+      if (!response.success || !Array.isArray(response.data)) throw new Error('リッチメニューを読み込めませんでした')
+      const own = response.data.filter(item => item.accountId === accountId)
+      const drafts = own.filter(item => item.status === 'draft' && !item.publishingAt)
+      if (drafts.length === 0) { setLoaded({ state: 'empty' }); return }
+      setLoaded({ state: 'ready', drafts, current: own.find(item => item.status === 'published' && item.isDefaultForAll)?.name ?? null })
+      setChosen(value => drafts.some(item => item.id === value) ? value : drafts[0].id)
+    }).catch(error => { if (current) setLoaded({ state: 'error', error }) })
     return () => { current = false }
   }, [accountId, attempt])
 
-  const title = 'リッチメニューの下書きができました'
-  const href = preview.state === 'ready' ? `/rich-menus/edit?id=${encodeURIComponent(preview.id)}&step=publish` : '/rich-menus'
+  const drafts = loaded.state === 'ready' ? loaded.drafts : []
+  const draft = done ?? drafts.find(item => item.id === chosen) ?? null
+
+  const publish = async () => {
+    if (busy || !draft) return
+    setBusy(true)
+    setFailure(null)
+    saveErrors.reset()
+    try {
+      if (registered.current !== draft.id) {
+        const response = await api.richMenuGroups.publish(draft.id, crypto.randomUUID())
+        if (!response.success) throw new Error(response.error ?? 'publish failed')
+        registered.current = draft.id
+      }
+      if (!draft.isDefaultForAll) {
+        const response = await api.richMenuGroups.applyToTag(draft.id, { mode: 'set-default' })
+        if (!response.success) throw new Error(response.error ?? 'set-default failed')
+      }
+      if (!mounted.current) return
+      setDone(draft)
+      onPublished()
+    } catch (caught) {
+      if (mounted.current && !saveErrors.capture(caught)) {
+        const kind = classifyApiFailure(caught)
+        setFailure({
+          message: registered.current === draft.id
+            ? 'LINEには登録できましたが、すべての友だちのトークに出せませんでした。もう一度試してください。'
+            : describeApiFailure(caught, '公開', { scope: 'store' }),
+          connection: kind === 'retryable',
+        })
+      }
+    } finally {
+      if (mounted.current) setBusy(false)
+    }
+  }
+
+  const title = done ? DONE_TITLE : CONFIRM_TITLE
+  const image = draft?.thumbnailR2Key ?? null
   return (
     <Dialog open designNode="Hg6Zl" designWidth={540} exactDesignWidth title={title}
-      headerIcon={false} designLayout="stacked-centered" designMinHeight={preview.state === 'ready' && preview.image ? 510 : undefined}
+      headerIcon={false} designLayout="stacked-centered" designMinHeight={draft && image ? 510 : undefined}
       titleContent={<span className={styles.heading}>
-        <span className={styles.mark} aria-hidden="true"><PartyPopper size={28} /></span>
+        {done ? <span className={styles.mark} aria-hidden="true"><Check size={28} /></span> : null}
         <span>{title}</span>
       </span>}
-      description="あとはリッチメニューを公開するだけ。公開すると、LINEの友だちのトーク画面にメニューが表示され、予約の入口ができます。"
-      onCancel={onLater} showCloseButton plainCloseButton footerDivider={false}
-      footer={<div className={styles.footer}>
-        <DialogActions align="center">
-          <Button onClick={onLater}>あとで</Button>
-          <Button variant="primary" onClick={() => onReview(href)}>リッチメニューを公開する</Button>
-        </DialogActions>
-        <p>公開前に内容を確認できます</p>
-      </div>}
+      description={done ? 'すべての友だちのトークに表示されます。' : undefined}
+      busy={busy} onCancel={done ? onDone : onLater} showCloseButton plainCloseButton footerDivider={false}
+      footer={<DialogActions align="center">
+        {done ? <Button variant="primary" onClick={onDone}>次へ</Button> : <>
+          <Button onClick={onLater} disabled={busy}>あとで</Button>
+          {failure?.connection ? <Button href={'/accounts/detail?' + new URLSearchParams({ id: accountId })} external>LINEの接続を確認する</Button> : null}
+          <Button variant="primary" onClick={() => void publish()} disabled={busy || !draft} busy={busy} busyLabel="公開しています…">{failure ? 'もう一度試す' : '公開する'}</Button>
+        </>}
+      </DialogActions>}
     >
-      <div className={styles.preview}>
-        {preview.state === 'loading' ? <ListState kind="loading" /> : null}
-        {preview.state === 'error' ? <ListState kind="error" error={preview.error} onRetry={() => {
-          setPreview({ state: 'loading' })
-          setAttempt(value => value + 1)
-        }} /> : null}
-        {preview.state === 'ready' ? <figure className={styles.menu}>
-          {preview.image ? <img className={styles.image} src={api.richMenuGroups.imageUrl(preview.image)}
-            alt={preview.name} data-size={preview.size} width={2500} height={preview.size === 'compact' ? 843 : 1686} />
-            : <figcaption>{preview.name}</figcaption>}
-        </figure> : null}
-        {preview.state === 'multiple' ? <p className="text-body">一覧から公開する下書きを選べます。</p> : null}
-        {preview.state === 'empty' ? <p className="text-body">リッチメニューの一覧から状況を確認できます。</p> : null}
-      </div>
+      <SaveErrorScope errors={saveErrors}>
+        <div className={styles.preview} data-guide-publish-menu="">
+          {loaded.state === 'loading' ? <ListState kind="loading" /> : null}
+          {loaded.state === 'error' ? <ListState kind="error" error={loaded.error} onRetry={() => {
+            setLoaded({ state: 'loading' })
+            setAttempt(value => value + 1)
+          }} /> : null}
+          {loaded.state === 'empty' && !done ? <p className="text-body">公開できる下書きがありません。</p> : null}
+          {!done && drafts.length > 1 ? <EntitySelect kind="rich_menu" label="公開するメニュー" aria-label="公開するメニュー" size="full" value={chosen} disabled={busy}
+            onChange={value => { setChosen(value); setFailure(null) }} options={drafts.map(item => ({ value: item.id, label: item.name }))} /> : null}
+          {draft ? <figure className={styles.menu}>
+            {image ? <img className={styles.image} src={api.richMenuGroups.imageUrl(image)}
+              alt={draft.name} data-size={draft.size} width={2500} height={draft.size === 'compact' ? 843 : 1686} />
+              : <figcaption>{draft.name}</figcaption>}
+          </figure> : null}
+          {draft && !done ? <dl className={styles.facts}>
+            <div><dt>表示先</dt><dd>すべての友だち（既定のメニュー）</dd></div>
+            {loaded.state === 'ready' && loaded.current ? <div><dt>今のメニュー</dt><dd>{`「${loaded.current}」と入れ替わります`}</dd></div> : null}
+          </dl> : null}
+          {failure && !done ? <div className={styles.notice}><Notice tone="danger" role="alert" heading="公開できませんでした">{failure.message}</Notice></div> : null}
+        </div>
+      </SaveErrorScope>
     </Dialog>
   )
 }
