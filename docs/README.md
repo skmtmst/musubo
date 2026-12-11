@@ -4,6 +4,7 @@
 - [一斉配信の下書き対象人数の修正履歴](release-log/unreleased/445-kenta-broadcast-draft-count-1211.md)
 - [予約のお知らせの履歴・警告・集計範囲の修正](release-log/unreleased/455-kenta-booking-notice-trio-1211.md)
 - [友だち一覧のタグ付与候補の修正履歴](release-log/unreleased/458-kenta-tag-picker-assign-1211.md)
+- [飲食店の予約手順とコース写真の変更履歴](release-log/unreleased/451-kenta-rt-liff-steps-1211.md)
 - [面談メニューの会い方の保存修正履歴](release-log/unreleased/430-kenta-meeting-mode-save.md)
 - [一覧の道具の段と運営の前月比の表示修正](release-log/unreleased/401-kenta-list-inset-ops.md)
 - [カルーセル一覧と質問の動きの反映履歴](release-log/unreleased/407-kenta-carousel-qa-actions.md)
