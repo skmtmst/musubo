@@ -489,7 +489,7 @@ export default function FriendInfoSidebar({ friendId, chatStatus, operatorName, 
                                                                                         name={tag.name}
                                                                                         color={tag.color}
                                                                                         size="xs"
-                                                                                        onRemove={canEditFriend && tagPickerOpen && friendId ? () => setTagToRemove({ id: tag.id, name: tag.name, friendId }) : undefined}
+                                                                                        onRemove={canEditFriend && tagPickerOpen && friendId && tagOptions.some(option => option.id === tag.id) ? () => setTagToRemove({ id: tag.id, name: tag.name, friendId }) : undefined}
                                                                                       />)}</TagOverflow>
                         {(effectiveTags ?? []).length === 0 ? <CustomerInfoEmpty>なし</CustomerInfoEmpty> : null}
                         {sectionBody(renderTags(friend)).filter(child => isValidElement<{ id?: string }>(child) && child.props.id === 'inbox-panel-tag-picker')}
