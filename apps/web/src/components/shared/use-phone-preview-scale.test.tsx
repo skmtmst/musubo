@@ -1,0 +1,78 @@
+// @vitest-environment happy-dom
+import { act, cleanup, render } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
+import LinePreview from './line-preview'
+
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers() })
+const rect = (top: number, width: number, height: number) => ({ top, bottom: top + height, width, height, left: 0, right: width, x: 0, y: top, toJSON: () => ({}) }) as DOMRect
+it('viewportと親の切れる位置の両方へ収め、ウィンドウの縮小後もメニューまで見える倍率に更新する', () => {
+  vi.useFakeTimers()
+  vi.stubGlobal('innerHeight', 720)
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    if (this.dataset.linePreviewPart === 'device-frame') return rect(300, 330, 410)
+    if (this.dataset.clip === 'true') return rect(150, 350, 500)
+    return rect(280, 326, 410)
+  })
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) { return this.dataset.clip === 'true' ? 500 : 0 })
+  const original = window.getComputedStyle.bind(window)
+  vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) => {
+    const style = original(element, pseudo)
+    if ((element as HTMLElement).dataset.linePreviewPart === 'device-frame') return new Proxy(style, { get: (target, key) => key === 'width' ? '330px' : key === 'height' ? '410px' : Reflect.get(target, key) })
+    return style
+  })
+  const { container } = render(<div data-phone-preview-boundary data-clip="true" style={{ overflowY: 'hidden' }}><LinePreview><p>中身</p></LinePreview></div>)
+  const scale = () => Number((container.querySelector('[data-phone-preview-scale]') as HTMLElement).style.zoom)
+  expect(scale()).toBeCloseTo((650 - 300 - 12) / 410)
+  vi.stubGlobal('innerHeight', 500)
+  act(() => { window.dispatchEvent(new Event('resize')); vi.advanceTimersByTime(40) })
+  expect(scale()).toBeCloseTo((500 - 300 - 12) / 410)
+})
+
+it.each(['600px', 'none'])('中身に追従するoverflow親（上限%s）が何度測り直されても縮み続けない', maximum => {
+  let notify = () => {}
+  vi.stubGlobal('ResizeObserver', class { constructor(callback: () => void) { notify = callback } observe() {} disconnect() {} })
+  vi.useFakeTimers(); vi.stubGlobal('innerHeight', 720)
+  const original = window.getComputedStyle.bind(window)
+  vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) => {
+    const css = original(el, pseudo)
+    if ((el as HTMLElement).dataset.linePreviewPart === 'device-frame') return new Proxy(css, { get: (target, key) => key === 'width' ? '330px' : key === 'height' ? '410px' : Reflect.get(target, key) })
+    return css
+  })
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) { return this.dataset.auto === 'true' ? 420 : 0 })
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    if (this.dataset.auto === 'true') {
+      const zoom = Number(this.querySelector<HTMLElement>('[data-phone-preview-scale]')?.style.zoom || 1)
+      return rect(100, 326, 410 * zoom + 8)
+    }
+    return rect(100, this.dataset.linePreviewPart === 'device-frame' ? 330 : 326, 410)
+  })
+  const { container } = render(<div data-auto="true" style={{ overflowY: 'auto', maxHeight: maximum }}><LinePreview><p>見本</p></LinePreview></div>)
+  const zoom = () => Number(container.querySelector<HTMLElement>('[data-phone-preview-scale]')!.style.zoom)
+  const initial = zoom()
+  for (let i = 0; i < 40; i++) act(() => { notify(); vi.advanceTimersByTime(20) })
+  expect(zoom()).toBeCloseTo(326 / 330)
+  expect(zoom()).toBe(initial)
+})
+
+it('下端で小さくなった見本はスクロール後に戻り、下端へ送っても縮まず中身の更新でも揺れない', () => {
+  vi.useFakeTimers(); vi.stubGlobal('innerHeight', 720)
+  let top = 680
+  const original = window.getComputedStyle.bind(window)
+  vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) => {
+    const css = original(element, pseudo)
+    if ((element as HTMLElement).dataset.linePreviewPart === 'device-frame') return new Proxy(css, { get: (target, key) => key === 'width' ? '330px' : key === 'height' ? '410px' : Reflect.get(target, key) })
+    return css
+  })
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) { return rect(top, this.dataset.linePreviewPart === 'device-frame' ? 330 : 326, 410) })
+  const { container } = render(<aside><LinePreview><p>見本</p></LinePreview></aside>)
+  const zoom = () => Number(container.querySelector<HTMLElement>('[data-phone-preview-scale]')!.style.zoom)
+  expect(zoom()).toBe(.4)
+  top = 100
+  act(() => { document.dispatchEvent(new Event('scroll')); vi.advanceTimersByTime(40) })
+  expect(zoom()).toBeCloseTo(326 / 330)
+  top = 680
+  act(() => { document.dispatchEvent(new Event('scroll')); vi.advanceTimersByTime(40) })
+  expect(zoom()).toBeCloseTo(326 / 330)
+  act(() => { container.querySelector('p')!.dispatchEvent(new Event('scroll', { bubbles: true })); vi.advanceTimersByTime(40) })
+  expect(zoom()).toBeCloseTo(326 / 330)
+})

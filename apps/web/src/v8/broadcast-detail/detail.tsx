@@ -370,27 +370,7 @@ export default function BroadcastDetail({
         />
       </div>
 
-      <ListPageSection><DetailColumns presentation="notification" asideLabel={isSent ? '配信した設定とメッセージ' : '配信の設定とメッセージ'} expanded={asideExpanded} onExpandedChange={setAsideExpanded} aside={<>
-
-          <h3 className={styles.secTitle}>{isSent ? '配信した設定' : '配信の設定'}</h3>
-          <dl className={styles.rows}>
-            <Row label="対象" value={`${audienceLabel} ${audienceCountText(total)}`} />
-            <Row
-              label={isSent ? '送った日時' : '送る日時'}
-              value={
-                isSent
-                  ? formatBroadcastDateTime(broadcast.sentAt)
-                  : scheduledLabel ? `${scheduledLabel} に送る予定` : '未設定（すぐに送る）'
-              }
-            />
-            <Row label="送り方" value={isSent ? 'すぐに全員へ（分けて送らない）' : 'すぐに全員へ'} />
-            <Row label="メッセージ" value={messageText} />
-            <Row label="承認" value={approvalRowText(approvalStatus, approval)} />
-            <Row
-              label="作成者"
-              value={broadcast.createdAt ? `${formatBroadcastDateTime(broadcast.createdAt)} 作成` : '記録していません'}
-            />
-          </dl>
+      <ListPageSection><DetailColumns presentation="notification" asideLabel={isSent ? '配信した設定とメッセージ' : '配信の設定とメッセージ'} expanded={asideExpanded} onExpandedChange={setAsideExpanded} preview={<>
           <h3 className={styles.secTitle} id="broadcast-phone">メッセージ</h3>
           <div ref={contentRef as RefObject<HTMLDivElement>}>
             <MessagePhonePreview
@@ -412,6 +392,28 @@ export default function BroadcastDetail({
               emptyText="テキストを入力すると表示されます"
             />
           </div>
+</>} aside={<>
+
+          <h3 className={styles.secTitle}>{isSent ? '配信した設定' : '配信の設定'}</h3>
+          <dl className={styles.rows}>
+            <Row label="対象" value={`${audienceLabel} ${audienceCountText(total)}`} />
+            <Row
+              label={isSent ? '送った日時' : '送る日時'}
+              value={
+                isSent
+                  ? formatBroadcastDateTime(broadcast.sentAt)
+                  : scheduledLabel ? `${scheduledLabel} に送る予定` : '未設定（すぐに送る）'
+              }
+            />
+            <Row label="送り方" value={isSent ? 'すぐに全員へ（分けて送らない）' : 'すぐに全員へ'} />
+            <Row label="メッセージ" value={messageText} />
+            <Row label="承認" value={approvalRowText(approvalStatus, approval)} />
+            <Row
+              label="作成者"
+              value={broadcast.createdAt ? `${formatBroadcastDateTime(broadcast.createdAt)} 作成` : '記録していません'}
+            />
+          </dl>
+
 
 </>}>
 <div className={styles.main}>
