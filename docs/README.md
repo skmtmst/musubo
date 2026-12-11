@@ -1768,3 +1768,4 @@
 - [タグの一括付与で付けられないタグを防ぐ](release-log/unreleased/467-kenta-bulk-tag-assign-guard-1211.md)
 - [承認済みの画面調整 A38・A39・A65](release-log/unreleased/472-kenta-screen-bundle-a2-1211.md) — 反映履歴、確認 2026-12-11。
 - [数の帯の数字が見えることの点検](../apps/web/scripts/v8-guard/kpi-number-presence.README.md) — 検査の範囲と実行方法、確認 2026-12-11。
+- [リッチメニューを作る・直す手順を別の画面に戻した反映履歴](release-log/unreleased/478-kenta-richmenu-page-back-1211.md) — 反映履歴、確認 2026-12-11。

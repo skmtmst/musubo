@@ -77,11 +77,10 @@ type RenderPreviewRailContext = {
   totalAreaCount: number
 }
 
-export function renderPreviewRail({ activePage, audience, conditionEmpty, conditionUnsaved, configuredCount, currentDefaultMenu, group, host, hqPreview, pages, previewImageUrl, renderLinePreview, selectedArea, step, tabCount, targetPreview, targetPreviewError, targetPreviewLoading, totalAreaCount }: RenderPreviewRailContext, inDialog = false, inWindow = false) {
+export function renderPreviewRail({ activePage, audience, conditionEmpty, conditionUnsaved, configuredCount, currentDefaultMenu, group, host, hqPreview, pages, previewImageUrl, renderLinePreview, selectedArea, step, tabCount, targetPreview, targetPreviewError, targetPreviewLoading, totalAreaCount }: RenderPreviewRailContext, inDialog = false) {
     return (
       <>
-        {/* 窓の右の列は見え方だけ（「公開前に見ておくところ」は出さない）。 */}
-        {step === 'shape' && !inWindow ? (
+        {step === 'shape' ? (
           <CreateSummaryCard
             title={host ? '配る前に見ておくところ' : '公開前に見ておくところ'}
             rows={[
