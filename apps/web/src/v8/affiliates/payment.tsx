@@ -183,10 +183,6 @@ export default function PaymentTab() {
 
   const preparePayout = async () => {
     if (!closed || !accountId || operationBusy) return
-    if (resumed?.batch) {
-      setBatch(resumed.batch)
-      return
-    }
     const key = payoutKey || crypto.randomUUID()
     setPayoutKey(key)
     setOperationBusy(true)
@@ -195,7 +191,6 @@ export default function PaymentTab() {
       const response = await api.affiliates.createPayoutBatch({ lineAccountId: accountId, settlementId: closed.settlementId, expectedVersion: closed.version, bankFormat: 'zengin_csv' }, key)
       if (!response.success) throw new Error(response.error)
       setBatch(response.data)
-      setResumed((current) => current ? { ...current, batch: response.data } : current)
     } catch (cause) {
       const fieldFailure = saveErrors.capture(cause)
 
@@ -449,10 +444,10 @@ export default function PaymentTab() {
       <Button
         type="button"
         onClick={() => { void preparePayout() }}
-        disabled={!closed || operationBusy}
-        title={!closed ? '期間を締めると書き出せます' : undefined} busy={Boolean(operationBusy)} busyLabel="処理中…"
+        disabled={!closed || operationBusy || Boolean(resumed?.batch)}
+        title={!closed ? '期間を締めると書き出せます' : resumed?.batch ? '銀行用CSVの準備は作成済みです' : undefined} busy={Boolean(operationBusy)} busyLabel="処理中…"
       >
-        <Landmark size={16} aria-hidden="true" /> {resumed?.batch ? '銀行用 CSV を出し直す…' : '銀行用 CSV…'}
+        <Landmark size={16} aria-hidden="true" /> 銀行用 CSV…
       </Button>
       <Button
         type="button"
