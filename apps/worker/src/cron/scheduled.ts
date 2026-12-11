@@ -44,6 +44,7 @@ import { runIsolatedScheduledJobs, scheduledLane, STAGING_BANNER_GENERATION_CRON
 import { qaEnvironment, qaOutboundStopped } from '../services/staging-qa-safety.js';
 import { photoPublicPipelineEnabled } from '../lib/photo-public-pipeline.js';
 
+import { googleBusinessEnabled } from '../lib/environment-features.js';
 import { runFrequentHeavyJobs } from './frequent.js';
 import { runSixHourlyHeavyJobs } from './six-hourly.js';
 
@@ -68,6 +69,17 @@ export async function scheduled(
     if (qaEnvironment(env) && !qaOutboundStopped(env)) {
       const { processDueBannerGenerations } = await import('../services/banner-jobs.js');
       await processDueBannerGenerations(env, { stagingOnly: true });
+    }
+    // 検証には重い処理の列が無いので、予約した投稿はこの2分ごとの tick で出す。
+    // 出せるのは投稿の試験を許した LINE アカウントだけ（publishDueGooglePosts の中で見る）。
+    // 外への送信を止めているあいだ（QA）は動かさない。
+    if (qaEnvironment(env) && !qaOutboundStopped(env) && googleBusinessEnabled(env)) {
+      try {
+        const { publishDueGooglePosts } = await import('../routes/restaurant-google-posts.js');
+        await publishDueGooglePosts(env, { now: new Date(event.scheduledTime).toISOString() });
+      } catch {
+        logger.error("google_scheduled_posts_staging_failed");
+      }
     }
     return;
   }

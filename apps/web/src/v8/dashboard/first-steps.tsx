@@ -95,7 +95,7 @@ export function FirstStepsCard({ summary, folded, onToggle, onRecheck, onRetry, 
       {summary && !complete ? <SetupStepList id="first-steps-list" columns={3} hidden={folded}>
         {summary.steps.map((step, index) => {
           /* 行の操作名は Pen v04 どおり「開く」1つに揃える。最終確認だけ受け取りを見る「確かめる」。 */
-          const actionLabel = step.key === 'firstMessage' ? '確かめる' : '開く'
+          const actionLabel = step.key === 'firstMessage' ? (step.link === '試す →' ? '試す' : '確かめる') : '開く'
           const lockKind = lockKindFor(step)
           const rolePending = role === null && !readOnly
           return (

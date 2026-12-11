@@ -12,6 +12,11 @@ export interface RestaurantSetupProgress {
   lineAccountId?: string | null;
   tables: boolean;
   hours: boolean;
+  /**
+   * 営業時間の元。Google の接続が1件でもあれば google（Google の営業時間で判定）、
+   * 無ければ manual（予約枠・在庫の「営業時間」に手で入れた時間で判定）。
+   */
+  hoursSource?: 'google' | 'manual';
   menus: boolean;
   /** 開店準備のコース登録。公開メニューまたは必須項目を保存したコースの下書きがある。 */
   courseRegistered?: boolean;

@@ -77,7 +77,7 @@ describe('Y8SjT2 予約枠・在庫', () => {
     expect(screen.getByRole('link', { name: '座席・卓管理を開く' }).getAttribute('href')).toContain('/restaurant-test/tables')
   })
 
-  it('配分・在庫の表・いちばん混む時間の卓と個別の編集・開ける時間が出る', async () => {
+  it('配分・在庫の表・いちばん混む時間の卓と個別の編集・営業時間が出る', async () => {
     render(<InventoryPage />)
     await screen.findByText('19:00 の卓')
     const board = document.querySelector('[data-design-node="Y8SjT2"]')!

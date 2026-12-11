@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { GuideOverlay } from './guide-overlay'
+import { MANUAL_HOURS_PROCEDURE } from './guide-script'
 
 /*
   承認済み Pen 枠 14 (orKSi) 共通ルール izsr5 のふるまいを見張る。
@@ -42,6 +43,16 @@ afterEach(() => {
 })
 
 describe('手順別ガイドの重ね表示', () => {
+  it('営業時間を手で入れる店は、台本の代わりに渡された1手順だけを出す（A04）', () => {
+    mountTarget('hours.manual')
+    renderOverlay({ stepKey: 'hours', stepLabel: '営業時間を設定する', stepOrder: 4, procedureOverride: MANUAL_HOURS_PROCEDURE })
+    expect(screen.getByText('手順 1/1')).toBeTruthy()
+    expect(screen.getByText('営業時間を入れましょう')).toBeTruthy()
+    expect(screen.getByText('予約を受ける曜日と時間を入れて、［営業時間を保存］を押してください。')).toBeTruthy()
+    /* Google 用の台本（つなぎましょう）は出さない。 */
+    expect(screen.queryByText('Googleアカウントとつなぎましょう')).toBeNull()
+  })
+
   it('承認済みの文面と手順の数え方を出す（④ 手順 1/3）', () => {
     mountTarget('tables.create')
     renderOverlay()

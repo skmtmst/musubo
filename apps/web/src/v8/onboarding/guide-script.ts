@@ -205,6 +205,18 @@ const SCRIPT: readonly GuideStepScript[] = [
   },
 ]
 
+/**
+ * ⑤ 営業時間を手で入れる店の手順（A04。Pen 1204-1205-guide-a04-a06-hours-gourmet.pen の②）。
+ * Google とつながない店は、予約枠・在庫の「営業時間」のカードで入れて保存する。手順はこの1つだけ。
+ */
+export const MANUAL_HOURS_PROCEDURE: GuideProcedure = {
+  index: 1,
+  title: '営業時間を入れましょう',
+  body: '予約を受ける曜日と時間を入れて、［営業時間を保存］を押してください。',
+  anchor: 'hours.manual',
+  trigger: 'event',
+}
+
 export function receptionGuideCopy(mode: string | null, seatCount: string | null) {
   if (mode === 'hours') return {
     title: '営業時間を設定する',
