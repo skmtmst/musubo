@@ -287,8 +287,8 @@ trafficPools.post('/api/traffic-pools/:id/accounts', requireRole('owner'), input
     }
     const account = await addPoolAccount(c.env.DB, c.req.param('id'), body.lineAccountId);
     return c.json({ success: true, data: account }, 201);
-  } catch (err: any) {
-    if (err?.message?.includes('UNIQUE constraint')) {
+  } catch (err: unknown) {
+    if (err instanceof Error && err.message.includes('UNIQUE constraint')) {
       return c.json({ success: false, error: 'Account already in this pool' }, 409);
     }
     throw err;
@@ -299,7 +299,7 @@ trafficPools.post('/api/traffic-pools/:id/accounts', requireRole('owner'), input
 trafficPools.put('/api/traffic-pools/:id/accounts/:accountId', requireRole('owner'), inputJsonBoundary({"isActive":["boolean"]}), async (c) => {
   try {
     const body = await c.req.json<{ isActive: boolean }>();
-    const result = await togglePoolAccount(c.env.DB, c.req.param('accountId'), body.isActive);
+    const result = await togglePoolAccount(c.env.DB, c.req.param('accountId'), body.isActive,c.req.param('id'));
     if (!result) return c.json({ success: false, error: 'Not found' }, 404);
     return c.json({ success: true, data: result });
   } catch (err) {
@@ -310,7 +310,7 @@ trafficPools.put('/api/traffic-pools/:id/accounts/:accountId', requireRole('owne
 
 trafficPools.delete('/api/traffic-pools/:id/accounts/:accountId', requireRole('owner'), async (c) => {
   try {
-    const deleted = await removePoolAccount(c.env.DB, c.req.param('accountId'));
+    const deleted = await removePoolAccount(c.env.DB, c.req.param('accountId'),c.req.param('id'));
     if (!deleted) return c.json({ success: false, error: 'Not found' }, 404);
     return c.json({ success: true });
   } catch (err) {

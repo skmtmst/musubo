@@ -177,7 +177,7 @@ describe('プールの自動切替', () => {
     const { checkAccountHealth } = await import('./ban-monitor.js');
     await checkAccountHealth(db);
 
-    expect(togglePoolAccount).toHaveBeenCalledWith(db, 'pa-1', false);
+    expect(togglePoolAccount).toHaveBeenCalledWith(db, 'pa-1', false,'pool-1');
     expect(recordPoolSwitchEvent).toHaveBeenCalledWith(db, expect.objectContaining({
       poolId: 'pool-1', lineAccountId: 'account-a', direction: 'out', reason: 'health_danger',
     }));

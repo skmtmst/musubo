@@ -2,9 +2,7 @@ import { assigneeFilter } from '../services/chat-assignees.js';
 import { listChatAssignees } from '../services/chat-assignees.js';
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
 import { sqlIdSet } from '@line-crm/db/id-queries';
-import { inputError } from '../lib/input-errors.js';
 
-import { getOperatorById, createOperator, updateOperator, deleteOperator } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 import { parseOffsetPaging, buildOffsetListResponse } from '../lib/list-paging.js';
 
@@ -28,39 +26,6 @@ export const get__api_operators_1 = async (c: Context<Env, "/api/operators">) =>
         name: o.name,
       })),
     });
-  } catch (err) {
-    throw err;
-  }
-};
-
-export const post__api_operators_2 = async (c: Context<Env, "/api/operators">) => {
-  try {
-    const body = await c.req.json<{ name: string; email: string; role?: string }>();
-    if (!body.name || !body.email) return inputError(c, { success: false, error: 'name and email are required' }, 400, ["name","email"]);
-    const item = await createOperator(c.env.DB, body);
-    return c.json({ success: true, data: { id: item.id, name: item.name, email: item.email, role: item.role } }, 201);
-  } catch (err) {
-    throw err;
-  }
-};
-
-export const put__api_operators_id_3 = async (c: Context<Env, "/api/operators/:id">) => {
-  try {
-    const id = c.req.param('id');
-    const body = await c.req.json();
-    await updateOperator(c.env.DB, id, body);
-    const updated = await getOperatorById(c.env.DB, id);
-    if (!updated) return c.json({ success: false, error: 'Not found' }, 404);
-    return c.json({ success: true, data: { id: updated.id, name: updated.name, email: updated.email, role: updated.role, isActive: Boolean(updated.is_active) } });
-  } catch (err) {
-    throw err;
-  }
-};
-
-export const delete__api_operators_id_4 = async (c: Context<Env, "/api/operators/:id">) => {
-  try {
-    await deleteOperator(c.env.DB, c.req.param('id'));
-    return c.json({ success: true, data: null });
   } catch (err) {
     throw err;
   }
