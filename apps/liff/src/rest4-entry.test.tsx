@@ -68,14 +68,37 @@ async function open(entry: 'apps' | 'worker', query: string) {
   }
 }
 for (const entry of ['apps', 'worker'] as const) {
-  it(`${entry}の実入口からコース・仮押さえ失敗・同じ操作の再送・確定まで届く`, async () => {
+  it(`${entry}の実入口は 人数・日時 → コース → 確認 の段で進み、担当を選ぶ段を出さない`, async () => {
+    failHold = false;
     await open(entry, 'page=restaurant&token=tok');
-    fireEvent.click(await screen.findByRole('button', { name: /コース：/ }));
-    fireEvent.click(await screen.findByRole('radio', { name: /夕食コース/ }));
+    expect(await screen.findByRole('heading', { name: '人数と日時を選んでください' })).toBeTruthy();
+    const labels = () => [...document.querySelectorAll('[aria-label="予約の手順"] li')].map(li => li.textContent!.replace(/\s+/g, ' ').trim());
+    expect(labels()).toEqual(['1 人数・日時', '2 コース', '3 確認']);
     fireEvent.click(await screen.findByRole('radio', { name: /18:00 (空きあり|残りわずか)/ }));
     fireEvent.click(screen.getByRole('button', { name: 'この時刻で進む' }));
+    expect(await screen.findByRole('heading', { name: 'コースを選んでください' })).toBeTruthy();
+    expect(writes.filter(w => w.path.endsWith('/holds'))).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: /夕食コース/ }));
+    const next = await screen.findByRole('button', { name: 'このコースで進む' });
+    await waitFor(() => expect(next).toHaveProperty('disabled', false));
+    fireEvent.click(next);
+    await screen.findByText('ご予約の内容');
+    expect(writes.filter(w => w.path.endsWith('/holds'))[0]!.body).toMatchObject({ courseId: 'c90', guestCount: 2 });
+    expect(labels()).toEqual(['1 人数・日時', '2 コース', '3 確認']);
+    expect(screen.queryByRole('heading', { name: '担当を選んでください' })).toBeNull();
+    expect(labels().some(label => label.includes('担当'))).toBe(false);
+    expect(document.querySelector('[data-liff-theme="night"]')).toBeTruthy();
+  });
+  it(`${entry}の実入口からコース・仮押さえ失敗・同じ操作の再送・確定まで届く`, async () => {
+    await open(entry, 'page=restaurant&token=tok');
+    fireEvent.click(await screen.findByRole('radio', { name: /18:00 (空きあり|残りわずか)/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'この時刻で進む' }));
+    fireEvent.click(await screen.findByRole('button', { name: /夕食コース/ }));
+    const next = await screen.findByRole('button', { name: 'このコースで進む' });
+    await waitFor(() => expect(next).toHaveProperty('disabled', false));
+    fireEvent.click(next);
     await screen.findByText(/送信できませんでした/);
-    failHold = false; fireEvent.click(screen.getByRole('button', { name: 'この時刻で進む' }));
+    failHold = false; fireEvent.click(screen.getByRole('button', { name: 'このコースで進む' }));
     await screen.findByText('ご予約の内容');
     const profileName = entry === 'worker' ? 'Workerの本人' : '予約の本人';
     expect(screen.getByRole('textbox', { name: /お名前/ })).toHaveProperty('value', profileName);

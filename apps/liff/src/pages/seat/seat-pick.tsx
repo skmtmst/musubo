@@ -12,14 +12,10 @@ import {
   type DayChip,
 } from '../../lib/seat-reserve.js';
 
-
-
-
-
 export type DaySlots = RestaurantCustomerSlot[] | 'loading' | 'error' | 'closed';
 
 /**
- * ① 人数・日時・コース (V8)。人数は増減、日にちは端末の選択、時刻は空きの札。
+ * ① 人数・日時 (V8)。人数は増減、日にちは端末の選択、時刻は空きの札。コースは次の段で選ぶ。
  * 選べない時刻 (満席) は押せない。空きを1つも持たない日は札を押せない形にし、下に注を出す。
  */
 export default function SeatPick({
@@ -78,6 +74,7 @@ export default function SeatPick({
   }
 
   return <div className="space-y-3" data-design-node="KRppA">
+    <h2 className="text-xl font-bold text-ink">人数と日時を選んでください</h2>
     <div className="flex items-center gap-2">
       <span id="seat-guest" className="flex-1 text-xs leading-[18px] font-semibold text-liff-sub">{guestLabel}</span>
       <Button variant="restaurant-control" aria-label="人数を減らす" disabled={guestCount<=1} onClick={()=>onGuest(guestCount-1)}>−</Button>

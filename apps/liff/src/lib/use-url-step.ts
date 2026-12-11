@@ -12,14 +12,17 @@ export function useUrlStep<T extends string>(initial: T, options?: {
   const writer = useRef(options);
   writer.current = options;
   const read = () => new URLSearchParams(writer.current?.search ?? window.location.search).get('step');
-  const setStep = useCallback((next: T) => {
+  /** replace は履歴を増やさずに今の手順を置き換える（開けない手順から前の手順へ戻すとき）。 */
+  const setStep = useCallback((next: T, options?: { replace?: boolean }) => {
     if (current.current === next) return;
     current.current = next;
     visited.current.add(next);
     setValue(next);
+    const replace = options?.replace === true;
     const query = new URLSearchParams(writer.current?.search ?? window.location.search);
     query.set('step', next);
-    if (writer.current) writer.current.write(query, false);
+    if (writer.current) writer.current.write(query, replace);
+    else if (replace) window.history.replaceState(window.history.state, '', `${window.location.pathname}?${query}${window.location.hash}`);
     else window.history.pushState(window.history.state, '', `${window.location.pathname}?${query}${window.location.hash}`);
   }, []);
   useEffect(() => {

@@ -24,3 +24,13 @@ test('再読込や不正なqueryでは入力を復元せず確定へ進ませな
   expect(new URLSearchParams(window.location.search).get('step')).toBe('menu');
   expect(new URLSearchParams(window.location.search).get('liffId')).toBe('app');
 });
+test('置き換えで移ると履歴を増やさず、戻るで手前の手順へ戻れる', () => {
+  window.history.replaceState(null, '', '/restaurant/reserve/tok?liffId=app');
+  const { result } = renderHook(() => useUrlStep<'pick' | 'course' | 'confirm'>('pick'));
+  act(() => result.current[1]('course'));
+  const before = window.history.length;
+  act(() => result.current[1]('pick', { replace: true }));
+  expect(window.history.length).toBe(before);
+  expect(new URLSearchParams(window.location.search).get('step')).toBe('pick');
+  expect(result.current[0]).toBe('pick');
+});
