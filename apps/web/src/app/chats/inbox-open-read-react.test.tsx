@@ -190,6 +190,19 @@ describe('受信箱：開いたら既読', () => {
     await eventually(() => expect(unreadDot()).toBeTruthy())
   })
 
+  it('既読の失敗の知らせは受信箱の枠の中に出し、枠を板の下へ押し出さない', async () => {
+    fixture.readStatus = 500
+    await renderUnread()
+    await act(async () => { row().click() })
+    await eventually(() => expect(host.textContent).toContain('既読を保存できませんでした'))
+    const notice = [...host.querySelectorAll<HTMLElement>('[data-design-part="notice"]')].find((item) => item.textContent?.includes('既読を保存できませんでした'))
+    expect(notice).toBeTruthy()
+    const frame = host.querySelector<HTMLElement>('[data-page-template="inbox"]')
+    expect(frame).toBeTruthy()
+    // 枠は板の内側いっぱいの高さで作るので、知らせを枠の外に積むと枠の下が板からはみ出す。
+    expect(frame!.contains(notice!)).toBe(true)
+  })
+
   it('保存失敗後は同じ会話を押して再試行できる', async () => {
     fixture.readStatus = 500
     await renderUnread()
