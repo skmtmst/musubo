@@ -78,7 +78,7 @@ export default function McpConnectionsSection() {
     setBusy(true)
     setDialogError('')
     try {
-      await mcpApi.stop(stopTarget.id, stopTarget.version)
+      await mcpApi.stop(stopTarget.id, stopTarget.version, accountId)
       notifyToast(`「${stopTarget.name}」を止めました。次の呼び出しから使えません`)
       setStopTarget(null)
       void fetchList()
@@ -95,7 +95,7 @@ export default function McpConnectionsSection() {
     setBusy(true)
     setDialogError('')
     try {
-      const res = await mcpApi.rotate(rotateTarget.id, rotateTarget.version, stepUpToken)
+      const res = await mcpApi.rotate(rotateTarget.id, rotateTarget.version, accountId, stepUpToken)
       setRotateTarget(null)
       setIssued(res.data)
       void fetchList()

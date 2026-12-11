@@ -102,7 +102,7 @@ export default function McpLogV8() {
     setBusy(true)
     setError('')
     try {
-      await mcpApi.stop(target.id, target.version)
+      await mcpApi.stop(target.id, target.version, accountId)
       notifyToast(`「${target.name}」を止めました。次の呼び出しから使えません`)
       setStopTarget(null)
       void fetchLogs()
