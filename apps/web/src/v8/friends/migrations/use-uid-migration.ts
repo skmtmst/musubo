@@ -499,7 +499,7 @@ export function useUidMigration(initialRunId: string | null = null) {
 
   /** 履歴の行を選んだとき：絞り込みを戻して先頭ページから読み直す。 */
   const selectRun = (runId: string) => {
-    // 選び直した対象を取得できるまでは、前の履歴の操作を受け付けない。
+    // 選択中の対象の取得が完了するまでは、別の履歴に対する操作を受け付けない。
     current.current = { ...current.current, active: null, detailBusy: true }
     setActive(null)
     setConfirmRollback(false)
