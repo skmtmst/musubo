@@ -22,7 +22,7 @@ import {
 } from '@/lib/restaurant-test-api'
 import { canManageRole } from '@/lib/staff-role'
 import { ReservationDetailDialog } from '@/v8/restaurant-reservations/index'
-import { INACTIVE_STATUSES, hm } from '@/v8/restaurant/reservations/public/format/index'
+import { INACTIVE_STATUSES, hm, stoppedTablesText } from '@/v8/restaurant/reservations/public/format/index'
 import styles from './style-dashboard.module.css'
 
 /*
@@ -291,7 +291,7 @@ export function RestaurantTimeTableBoard({
                 最新の予約を読み込めませんでした。
               </Notice>
             ) : hiddenTables.length > 0 ? (
-              <Notice tone="warn">{`${hiddenTables.map((table) => table.code).join('・')} は停止中のため出していません`}</Notice>
+              <Notice tone="warn">{stoppedTablesText(hiddenTables)}</Notice>
             ) : null
           }
           renderBody={

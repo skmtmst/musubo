@@ -6,10 +6,13 @@ export interface InboxPageProps {
   list?: ReactNode; conversationHeader?: ReactNode; children: ReactNode; composer?: ReactNode
   summary?: ReactNode; summaryToggle?: ReactNode
   composed?: boolean; elementRef?: Ref<HTMLDivElement>; narrowMode?: 'list' | 'detail'; narrowBack?: ReactNode
+  /** 画面の失敗・お知らせ。枠は板の内側いっぱいの高さなので、枠の中の一番上に置いて会話の列を縮める。 */
+  notice?: ReactNode
 }
-export function InboxPage({ boardId, standalone, heading, list, conversationHeader, children, composer, summary, summaryToggle, composed, elementRef, narrowMode, narrowBack }: InboxPageProps) {
+export function InboxPage({ boardId, standalone, heading, list, conversationHeader, children, composer, summary, summaryToggle, composed, elementRef, narrowMode, narrowBack, notice }: InboxPageProps) {
   return <PageFrame kind="inbox" boardId={boardId} standalone={standalone} elementRef={elementRef}>
     {heading ? <PageHeading {...heading} /> : null}
+    {notice ? <div className={styles.inboxNotice} data-template-region="notice">{notice}</div> : null}
     {summaryToggle ? <div className={styles.asideToggle}>{summaryToggle}</div> : null}
     {narrowMode === 'detail' ? <div className={styles.inboxBack}>{narrowBack}</div> : null}
     <div className={styles.inbox} data-template-region="body" data-inbox-narrow={narrowMode}>

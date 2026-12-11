@@ -123,7 +123,7 @@ describe('l9NlC0 予約台帳（今日・時間×卓）', () => {
     const hold = screen.getByRole('button', { name: /^押さえ / })
     expect(hold.getAttribute('data-booking-state')).toBe('hold')
     expect(hold.textContent).toMatch(/\d{2}:\d{2}〜\d{2}:\d{2}/)
-    expect(screen.getByText('個室B は停止中のため出していません')).not.toBeNull()
+    expect(screen.getByText('卓「個室B」は停止中のため出していません')).not.toBeNull()
     expect(board.textContent).toContain('・承認待ちが 1 件（見本さん・食べログ）')
     for (const title of ['次の予約', 'つながる先']) expect(screen.getByRole('heading', { name: title })).not.toBeNull()
   })
