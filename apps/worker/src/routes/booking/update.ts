@@ -180,18 +180,25 @@ export async function updateAdminBooking(c: Context<Env>, override?: AdminBookin
   const timingChanged = newStartsAt.toISOString() !== row.starts_at
     || newStaffId !== row.staff_id
     || newMenuId !== row.menu_id;
-  // 日時・担当・メニューを変えない保存では、保存ずみの終了時刻と
-  // 占有時間をそのまま使う。メニュー改訂後の再計算で、頼んでいない
-  // 時間変更が既存予約へ波及しないようにする。変えたときだけ新しい
-  // 所要時間で枠を確保し、変更履歴にも残る (下の diff が拾う)。
+  const addons = await c.env.DB.prepare('SELECT COALESCE(SUM(duration_min),0) minutes FROM booking_addons WHERE booking_id=?')
+    .bind(bookingId).first<{minutes:number}>();
+  const addonMinutes = Number(addons?.minutes ?? 0);
+  // 追加内容と請求を暗黙に別メニューへ移さない。
+  if (newMenuId !== row.menu_id && addonMinutes > 0) {
+    return inputError(c, { error:'addon_menu_change_requires_review' },422,['menu_id']);
+  }
   const storedEndsAt = new Date(row.ends_at);
   const storedBlockEndsAt = new Date(row.block_ends_at);
-  const newEndsAt = timingChanged || Number.isNaN(storedEndsAt.getTime())
-    ? new Date(newStartsAt.getTime() + menuRow.dur * 60_000)
-    : storedEndsAt;
-  const newBlockEndsAt = timingChanged || Number.isNaN(storedBlockEndsAt.getTime())
-    ? new Date(newEndsAt.getTime() + menuRow.buffer_after_minutes * 60_000)
-    : storedBlockEndsAt;
+  const keepDuration = newMenuId === row.menu_id && newStaffId === row.staff_id
+    && Number.isFinite(storedEndsAt.getTime()) && Number.isFinite(storedBlockEndsAt.getTime());
+  const durationMinutes = keepDuration
+    ? (storedEndsAt.getTime() - Date.parse(row.starts_at)) / 60_000
+    : menuRow.dur + addonMinutes;
+  const bufferMinutes = keepDuration
+    ? (storedBlockEndsAt.getTime() - storedEndsAt.getTime()) / 60_000
+    : menuRow.buffer_after_minutes;
+  const newEndsAt = new Date(newStartsAt.getTime() + durationMinutes * 60_000);
+  const newBlockEndsAt = new Date(newEndsAt.getTime() + bufferMinutes * 60_000);
 
   let newPrice = Number(row.price_at_booking);
   if (body.price !== undefined) {
@@ -252,13 +259,14 @@ export async function updateAdminBooking(c: Context<Env>, override?: AdminBookin
     startsAt: newStartsAt,
     minLeadTimeMinutes: 0,
     excludeBookingId: bookingId,
+    additionalDurationMinutes: durationMinutes - menuRow.dur,
   }))) {
     const alternatives = await bookingConflictAlternatives(c.env.DB, c.env, {
       lineAccountId: accountId,
       menuId: newMenuId,
       staffId: newStaffId,
       startsAt: newStartsAt,
-      durationMinutes: menuRow.dur,
+      durationMinutes,
     });
     return c.json({ error: 'slot_not_available', data: alternatives }, 409);
   }
@@ -464,7 +472,7 @@ export async function updateAdminBooking(c: Context<Env>, override?: AdminBookin
       menuId: newMenuId,
       staffId: newStaffId,
       startsAt: newStartsAt,
-      durationMinutes: menuRow.dur,
+      durationMinutes,
     });
     return c.json({ error: 'slot_conflict', data: alternatives }, 409);
   }

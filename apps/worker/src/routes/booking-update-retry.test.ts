@@ -242,6 +242,23 @@ describe('PATCH /api/booking/admin/bookings/:id (N-389)', () => {
 
   afterEach(() => sqlite.close());
 
+  test('W01-03: 追加メニュー付きの移動は90分とバッファを維持する', async () => {
+    insertBooking(sqlite,{id:'addon',friend:'f1'});
+    const original = futureStartsAt();
+    sqlite.prepare("INSERT INTO booking_addons VALUES('addon','m2',30,2000)").run();
+    sqlite.prepare("UPDATE bookings SET ends_at=?,block_ends_at=?,price_at_booking=10000 WHERE id='addon'").run(
+      new Date(Date.parse(original)+90*60000).toISOString(),new Date(Date.parse(original)+100*60000).toISOString());
+    const {app,env}=makeApp(db);
+    const starts=futureStartsAt(9);
+    const res=await patchBooking(app,env,'addon',{lock_version:0,starts_at:starts});
+    expect(res.status).toBe(200);
+    expect(sqlite.prepare("SELECT ends_at,block_ends_at,price_at_booking FROM bookings WHERE id='addon'").get()).toEqual({
+      ends_at:new Date(Date.parse(starts)+90*60000).toISOString(),
+      block_ends_at:new Date(Date.parse(starts)+100*60000).toISOString(),price_at_booking:10000,
+    });
+    expect(availabilityMocks.calls.at(-1)).toMatchObject({additionalDurationMinutes:30});
+  });
+
   test('W01-02: CAS競合は通知予定と監査を一切変更しない', async () => {
     insertBooking(sqlite, { id: 'race', friend: 'f1', policy: '{"day_before":true,"hours_before":true}' });
     sqlite.prepare("INSERT INTO booking_reminders(id,booking_id,kind,scheduled_at) VALUES('original','race','day_before',?)").run(futureStartsAt(6));
