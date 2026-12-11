@@ -342,7 +342,7 @@ html:root .button.text[data-shared-button]:is(:disabled, [aria-disabled='true'],
 :root .button.inline.text.textAccent { color: var(--color-accent-deep); }
 
 /* 灰色の面でもキーボードの焦点だけは輪で示す。 */
-:root .button.secondary:is(:not([data-presentation]), [data-presentation='restaurant'], [data-presentation='step-action']):not(:focus-visible) { outline-color: transparent; }
+:root .button.secondary:not([data-invalid='true']):is(:not([data-presentation]), [data-presentation='restaurant'], [data-presentation='step-action']):not(:focus-visible) { outline-color: transparent; }
 html:root .button:focus-visible { outline: var(--polish-focus-width) solid var(--polish-focus); outline-offset: var(--polish-focus-offset); }
 :root .button.secondary:is(:not([data-presentation]), [data-presentation='restaurant'], [data-presentation='step-action']):active:not(:disabled) { background: var(--polish-control-hover); }
 
@@ -484,8 +484,8 @@ html:root .button.primary[data-permission-locked]:not(:focus-visible) {
   outline-color: var(--color-field-border);
 }
 html:root .button[data-permission-locked][aria-pressed='true']:not(:focus-visible) { outline: var(--choice-card-ring) solid var(--color-ink-secondary); }
-html:root .button.button[data-invalid='true'],
-html:root .button.button[data-invalid='true']:focus-visible {
+html:root .button.button.button.button[data-invalid='true'],
+html:root .button.button.button.button[data-invalid='true']:focus-visible {
   outline: var(--polish-focus-width) solid var(--color-danger);
   outline-offset: calc(-1 * var(--polish-focus-width));
 }
