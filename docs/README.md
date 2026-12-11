@@ -1,3 +1,4 @@
+- [LINEプレビューの間隔指定の修正履歴](release-log/unreleased/0000-kenta-approval-images-1211-spacing-preview.md)
 - [LINEプレビューのボタンの高さと色の修正履歴](release-log/unreleased/0000-kenta-approval-images-1211.md)
 - [面談メニューの会い方の保存修正履歴](release-log/unreleased/430-kenta-meeting-mode-save.md)
 - [一覧の道具の段と運営の前月比の表示修正](release-log/unreleased/401-kenta-list-inset-ops.md)

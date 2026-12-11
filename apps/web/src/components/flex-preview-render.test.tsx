@@ -135,3 +135,42 @@ describe('Flex ボタンの高さと指定色', () => {
     expect(view.getByText('赤いリンク').style.backgroundColor).toBe('transparent')
   })
 })
+
+describe('Flex の box spacing と子の margin', () => {
+  const button = (text: string, margin?: string) => ({ type: 'button', action: { type: 'message', label: text, text }, ...(margin !== undefined ? { margin } : {}) })
+  const pixels = (value: string) => Number.parseFloat(value) || 0
+  const gapBefore = (element: HTMLElement, horizontal = false) => pixels(horizontal ? element.style.marginLeft : element.style.marginTop) + pixels(element.parentElement!.style.gap)
+
+  it.each(['header', 'body', 'footer'])('%s の spacing を継承し、margin:none は上書きする', block => {
+    const view = render(<FlexPreview content={JSON.stringify({ type: 'bubble', [block]: { type: 'box', layout: 'vertical', spacing: 'sm', contents: [button('一番目'), button('二番目'), button('すき間なし', 'none')] } })} />)
+    expect(gapBefore(view.getByText('一番目').parentElement!)).toBe(0)
+    expect(gapBefore(view.getByText('二番目').parentElement!)).toBeGreaterThan(0)
+    expect(gapBefore(view.getByText('すき間なし').parentElement!)).toBe(0)
+  })
+
+  it('入れ子の横 box は margin を横方向に適用し、spacing と足し算しない', () => {
+    const view = render(<FlexPreview content={JSON.stringify({ type: 'bubble', body: { type: 'box', layout: 'vertical', contents: [{ type: 'box', layout: 'horizontal', spacing: 'md', contents: [button('先頭'), button('指定あり', 'sm'), button('指定なし')] }] } })} />)
+    const explicit = view.getByText('指定あり').parentElement!
+    const inherited = view.getByText('指定なし').parentElement!
+    expect(gapBefore(explicit, true)).toBeGreaterThan(0)
+    expect(gapBefore(explicit, true)).toBeLessThan(gapBefore(inherited, true))
+    expect(pixels(explicit.style.marginTop)).toBe(0)
+  })
+
+  it('指定なしは間隔ゼロを保ち、先頭の明示 margin は反映する', () => {
+    const view = render(<FlexPreview content={JSON.stringify({ type: 'bubble', footer: { type: 'box', layout: 'vertical', contents: [button('先頭の指定', 'sm'), button('間隔の指定なし')] } })} />)
+    expect(gapBefore(view.getByText('先頭の指定').parentElement!)).toBeGreaterThan(0)
+    expect(gapBefore(view.getByText('間隔の指定なし').parentElement!)).toBe(0)
+  })
+})
+
+it('仕切り線の margin を二重に加算せず、ピクセル指定も反映する', () => {
+  const view = render(<FlexPreview content={JSON.stringify({ type: 'bubble', footer: { type: 'box', layout: 'vertical', spacing: 'sm', contents: [{ type: 'text', text: '前' }, { type: 'separator', margin: '12px' }] } })} />)
+  const line = view.getByRole('separator')
+  expect((Number.parseFloat(line.style.marginTop) || 0) + (Number.parseFloat(line.parentElement!.style.marginTop) || 0)).toBe(12)
+})
+
+it('描かれない子の後でも、表示上の先頭には spacing を付けない', () => {
+  const view = render(<FlexPreview content={JSON.stringify({ type: 'bubble', footer: { type: 'box', layout: 'vertical', spacing: 'sm', contents: [{}, { type: 'text', text: '表示上の先頭' }] } })} />)
+  expect(Number.parseFloat(view.getByText('表示上の先頭').parentElement!.style.marginTop) || 0).toBe(0)
+})

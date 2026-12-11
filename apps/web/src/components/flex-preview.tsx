@@ -62,11 +62,8 @@ const marginMap: Record<string, string> = {
   none: '0', xs: '2px', sm: '4px', md: '8px', lg: '12px', xl: '16px', xxl: '20px',
 }
 
-const spacingMap = marginMap
-
 function getSize(s?: string) { return s ? sizeMap[s] || s : undefined }
 function getMargin(m?: string) { return m ? marginMap[m] || m : undefined }
-function getSpacing(s?: string) { return s ? spacingMap[s] || s : undefined }
 
 /*
  * LINE の flex:0 は「中身の幅で固定・伸ばさない」。`flex: 0`（= 0 1 0%）の
@@ -141,7 +138,7 @@ function FlexSeparator({ node }: { node: FlexNode }) {
     <hr style={{
       border: 'none',
       borderTop: `1px solid ${node.color || '#e0e0e0'}`,
-      marginTop: getMargin(node.margin) || '0',
+      marginTop: '0',
       marginBottom: '0',
     }} />
   )
@@ -174,12 +171,10 @@ function FlexSpacer({ node }: { node: FlexNode }) {
 
 function FlexBox({ node }: { node: FlexNode }) {
   const isHorizontal = node.layout === 'horizontal' || node.layout === 'baseline'
-  const gap = getSpacing(node.spacing) || '0'
 
   const style: React.CSSProperties = {
     display: 'flex',
     flexDirection: isHorizontal ? 'row' : 'column',
-    gap,
     backgroundColor: node.backgroundColor || 'transparent',
     borderRadius: node.cornerRadius || '0',
     ...(node.paddingAll ? { padding: node.paddingAll } : {}),
@@ -199,17 +194,19 @@ function FlexBox({ node }: { node: FlexNode }) {
 
   return (
     <div style={style}>
-      {(node.contents || []).map((child, i) => (
-        <FlexNodeRenderer key={i} node={child} />
+      {(node.contents || []).filter(child => child?.type).map((child, i) => (
+        <FlexNodeRenderer key={i} node={child} horizontal={isHorizontal} inheritedMargin={i > 0 ? node.spacing : undefined} />
       ))}
     </div>
   )
 }
 
-function FlexNodeRenderer({ node }: { node: FlexNode }) {
+function FlexNodeRenderer({ node, horizontal = false, inheritedMargin }: { node: FlexNode; horizontal?: boolean; inheritedMargin?: string }) {
   if (!node || !node.type) return null
 
-  const marginStyle: React.CSSProperties = { ...(node.margin ? { marginTop: getMargin(node.margin) } : {}), ...flexGrowStyle(node.flex), minWidth: 0 }
+  // LINE: 子の margin は親の spacing を上書きする（none も含む）。先頭は継承しない。
+  const margin = getMargin(node.margin ?? inheritedMargin)
+  const marginStyle: React.CSSProperties = { ...(margin !== undefined ? (horizontal ? { marginLeft: margin } : { marginTop: margin }) : {}), ...flexGrowStyle(node.flex), minWidth: 0 }
 
   return (
     <div style={marginStyle}>
@@ -242,36 +239,10 @@ function FlexBubble({ bubble, maxWidth }: { bubble: FlexNode; maxWidth?: number 
       position: 'relative',
     }}>
       {bubble.hero && <FlexNodeRenderer node={bubble.hero} />}
-      {bubble.header && (
-        <div style={{
-          backgroundColor: bubble.header.backgroundColor || 'transparent',
-          padding: bubble.header.paddingAll || '16px',
-        }}>
-          {(bubble.header.contents || []).map((child: FlexNode, i: number) => (
-            <FlexNodeRenderer key={i} node={child} />
-          ))}
-        </div>
-      )}
-      {bubble.body && (
-        <div style={{
-          backgroundColor: bubble.body.backgroundColor || 'transparent',
-          padding: bubble.body.paddingAll || '16px',
-        }}>
-          {(bubble.body.contents || []).map((child: FlexNode, i: number) => (
-            <FlexNodeRenderer key={i} node={child} />
-          ))}
-        </div>
-      )}
-      {bubble.footer && (
-        <div style={{
-          backgroundColor: bubble.footer.backgroundColor || 'transparent',
-          padding: bubble.footer.paddingAll || '16px',
-        }}>
-          {(bubble.footer.contents || []).map((child: FlexNode, i: number) => (
-            <FlexNodeRenderer key={i} node={child} />
-          ))}
-        </div>
-      )}
+      {/* header/body/footer も LINE の box。同じ spacing・margin の規則を適用する。 */}
+      {(['header', 'body', 'footer'] as const).map(block => bubble[block] ? (
+        <FlexBox key={block} node={{ ...bubble[block], paddingAll: bubble[block].paddingAll || '16px' }} />
+      ) : null)}
     </div>
   )
 }
