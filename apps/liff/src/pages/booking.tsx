@@ -263,6 +263,10 @@ export default function Booking() {
           <Button variant="primary" disabled={!menu} onClick={() => setStep('staff')}>
             担当を選ぶ
           </Button>
+          {/* 予約トップから、これからの予約と済んだ予約を確かめる入口（主ボタンの下の小さな文字）。 */}
+          <Button variant="text" onClick={() => navigate({ pathname: '/booking/history', search: params.toString() })}>
+            予約の履歴を見る
+          </Button>
         </BottomBar>
       )}
       {!addonsBlocked && step === 'menu' && partyMode && menu && (
