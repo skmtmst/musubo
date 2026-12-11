@@ -49,11 +49,12 @@ const blockCopy: Record<AdditionBlockReason, { title: string; body: string; href
   not_configured: { title: '決済の準備ができていないため、追加できません',
     body: 'musuboの決済の設定が済んでいません。サポートへご連絡ください。', href: '/hq/support', label: 'サポートに質問する' },
 }
-const blockByCode: Record<string, AdditionBlockReason> = {
-  MUSUBO_LINE_ADDITION_NO_ACTIVE_LINE: 'no_line',
-  MUSUBO_LINE_ADDITION_CUSTOMER_UNAVAILABLE: 'customer',
-  MUSUBO_BILLING_NOT_CONFIGURED: 'not_configured',
-}
+// 応答の code で引くので Map にする（'constructor' など継承の名前を理由と取り違えない）。
+const blockByCode = new Map<string, AdditionBlockReason>([
+  ['MUSUBO_LINE_ADDITION_NO_ACTIVE_LINE', 'no_line'],
+  ['MUSUBO_LINE_ADDITION_CUSTOMER_UNAVAILABLE', 'customer'],
+  ['MUSUBO_BILLING_NOT_CONFIGURED', 'not_configured'],
+])
 
 function additionHref(additionId: string) {
   return billingPath + '?' + new URLSearchParams({ additionId })
@@ -115,7 +116,7 @@ function MusuboLineAdditionPage({ target }: { target?: MusuboLineAdditionTarget 
       setLoadState('ready')
     }).catch(async caught => {
       if (disposed) return
-      const coded = caught instanceof ApiError && caught.code ? blockByCode[caught.code] : undefined
+      const coded = caught instanceof ApiError && caught.code ? blockByCode.get(caught.code) : undefined
       if (coded) {
         setBlocked(coded)
       } else if (!target && caught instanceof ApiError && caught.status === 409) {

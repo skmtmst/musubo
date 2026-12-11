@@ -138,6 +138,14 @@ describe('LINE追加の料金が読めないときの理由', () => {
     expect(button('もう一度読み込む')).toBeDefined()
   })
 
+  it.each(['constructor', 'toString', 'MUSUBO_SOMETHING_NEW'])('知らない code（%s）の409は理由を断定せず、code が無い時と同じく再試行と請求の画面への道を出す', async (code) => {
+    calls.addition.get.mockRejectedValue(conflict(code))
+    await render(<MusuboLineAddition />)
+    expect(host.textContent).toContain('LINE追加料金を読み込めませんでした')
+    expect(button('もう一度読み込む')).toBeDefined()
+    expect(link('請求の画面で契約の状態を確かめる')?.getAttribute('href')).toBe('/hq/billing')
+  })
+
   it('理由の分からない失敗は今までどおり再試行で読み直せる', async () => {
     calls.addition.get.mockRejectedValueOnce(conflict()).mockRejectedValueOnce(new TypeError('Failed to fetch'))
     await render(<MusuboLineAddition />)
