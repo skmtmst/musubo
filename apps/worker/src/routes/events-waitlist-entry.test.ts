@@ -601,3 +601,47 @@ describe('同時申込で負けた申込', () => {
     expect(active.seats).toBe(1);
   });
 });
+
+describe('開催回の削除と申込の交差', () => {
+  async function remove(db: D1Database) {
+    const app = new Hono<Env>();
+    app.use('*', async (c, next) => { c.set('staff', { id: 'owner', role: 'owner' } as never); await next(); });
+    app.route('/', events);
+    return app.request('/api/events/admin/events/ev-1/slots/slot-1?account_id=account-1', { method: 'DELETE' }, { DB: db });
+  }
+  it('申込の読み取り後に削除された回へ予約を入れない', async () => {
+    const { db, raw } = createTestD1();
+    try {
+      seed(raw, { capacity: 5, waitlist: 0 });
+      const paused = pauseBefore(db, sql => sql.includes('INSERT INTO event_bookings'));
+      const { app, env } = makeApp(paused.db);
+      const pending = book(app, env, 'delete-before-booking');
+      await paused.ready;
+      const deleted = await remove(db);
+      paused.resume();
+      expect(deleted.status).toBe(204);
+      const result = await pending;
+      expect(result.status).toBe(409);
+      expect(result.body).toMatchObject({ error: 'slot_inactive' });
+      expect(bookingRows(raw)).toEqual([]);
+      expect(raw.prepare('SELECT COUNT(*) AS count FROM workflow_steps').get()).toEqual({ count: 0 });
+      expect(raw.prepare('SELECT COUNT(*) AS count FROM event_booking_reminders').get()).toEqual({ count: 0 });
+    } finally { raw.close(); }
+  });
+  it('削除の空席確認後に成立した予約を守る', async () => {
+    const { db, raw } = createTestD1();
+    try {
+      seed(raw, { capacity: 5, waitlist: 0 });
+      const paused = pauseBefore(db, sql => sql.includes('UPDATE event_slots SET version'));
+      const pending = remove(paused.db);
+      await paused.ready;
+      const { app, env } = makeApp(db);
+      const result = await book(app, env, 'booking-before-delete');
+      paused.resume();
+      expect(result.status).toBe(201);
+      expect((await pending).status).toBe(409);
+      expect(raw.prepare('SELECT deleted_at FROM event_slots').get()).toMatchObject({ deleted_at: null });
+      expect(bookingRows(raw)).toHaveLength(1);
+    } finally { raw.close(); }
+  });
+});

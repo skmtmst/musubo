@@ -360,6 +360,7 @@ events.post('/api/liff/events/:id/bookings', inputJsonBoundary(), async (c) => {
                 WHERE event_id = ? AND identity_key = ? AND status IN ('offered','accepted'))
           ) < ?)
           AND EXISTS(SELECT 1 FROM event_slots live_slot WHERE live_slot.id=?
+            AND live_slot.deleted_at IS NULL AND live_slot.is_active=1
             AND (live_slot.capacity IS NULL OR COALESCE((SELECT SUM(party_size) FROM event_bookings
               WHERE slot_id=live_slot.id AND status IN ('requested','confirmed')),0)
               + COALESCE((SELECT SUM(party_size) FROM event_waitlist
@@ -376,6 +377,9 @@ events.post('/api/liff/events/:id/bookings', inputJsonBoundary(), async (c) => {
       event.id, identityKey, event.max_bookings_per_friend,slot.id,partySize,
     ),...(typeof body.entitlement_id==='string'?[await eventEntitlementUse(c.env.DB,account_id,id,body.entitlement_id,slot.starts_at)]:[]),notificationPlan,...reminderPlans]);
   if ((bookingInserted.meta?.changes ?? 0) === 0) {
+    const liveSlot = await c.env.DB.prepare('SELECT id FROM event_slots WHERE id = ? AND deleted_at IS NULL AND is_active = 1')
+      .bind(slot.id).first();
+    if (!liveSlot) return finalize(409, { error: 'slot_inactive' });
     const remaining=await eventModeRemaining(c.env.DB,slot.id,participationMode);
     if(remaining!==null&&remaining<partySize){if(event.waitlist_enabled===1)return enterWaitlist();return finalize(409,{error:'slot_full'});}
     // 同じ回の待ちが先に成立した場合は、その順番・人数・回答を維持する。

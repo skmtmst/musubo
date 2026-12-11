@@ -23,10 +23,13 @@ events.delete('/api/events/admin/events/:id/slots/:slotId', requireRole('owner',
   const usedSeats = await getEventOccurrenceUsedSeats(c.env.DB, slot_id);
   if (usedSeats > 0) return bad(c, 'slot_has_bookings', 409);
   const now = new Date().toISOString();
-  await c.env.DB
-    .prepare(`UPDATE event_slots SET version = version + 1, deleted_at = ?, updated_at = ? WHERE id = ?`)
-    .bind(now, now, slot_id)
+  const deleted = await c.env.DB
+    .prepare(`UPDATE event_slots SET version = version + 1, deleted_at = ?, updated_at = ? WHERE id = ? AND event_id = ? AND deleted_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM event_bookings WHERE slot_id = event_slots.id AND status IN ('requested','confirmed'))
+      AND NOT EXISTS (SELECT 1 FROM event_waitlist WHERE slot_id = event_slots.id AND status IN ('offered','accepted'))`)
+    .bind(now, now, slot_id, event_id)
     .run();
+  if ((deleted.meta?.changes ?? 0) === 0) return bad(c, 'slot_has_bookings', 409);
   return new Response(null, { status: 204 });
 });
 
