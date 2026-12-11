@@ -115,7 +115,7 @@ export default function UidMigrationV8({ initialRunId }: { initialRunId: string 
   const register = (
     <Card variant="form" layout="vertical" padding="roomy" gap="normal" aria-labelledby="uid-register">
       <div className={styles.cardHead}>
-        <div className={styles.cardTitle}><h3 id="uid-register" className={styles.cardTitle}>移行の登録</h3><HelpTip block label="移行の登録の説明"><>{migrationSteps}<p>移行元と移行先・対応表のCSVを選び、まずテスト移行で照合します。本移行まで、既存ユーザー・配信・シナリオには影響しません。</p></></HelpTip></div>
+        <div className={styles.cardTitle}><h3 id="uid-register" className={styles.cardTitle}>移行の登録</h3><HelpTip block label="移行の登録の説明"><>{migrationSteps}<p className="text-caption">移行元と移行先・対応表のCSVを選び、まずテスト移行で照合します。本移行まで、既存ユーザー・配信・シナリオには影響しません。</p></></HelpTip></div>
       </div>
       <div className={styles.pair}>
         <div className={styles.field}>
@@ -167,7 +167,7 @@ export default function UidMigrationV8({ initialRunId }: { initialRunId: string 
             </KpiBand>) : undefined
     toolbar = active && reviewing ? (
       <ListToolbar layout="stacked"
-        searchSlot={<div className={styles.cardTitle}><h3 className={styles.cardTitle}>要確認の判断</h3><HelpTip block label="要確認の判断の説明"><>        {migrationSteps}<p>{`1人ずつ、どう引き継ぐかを決めます。${statusView?.description ?? ''}（${statusView?.badgeLabel ?? ''}）`}</p></></HelpTip></div>}
+        searchSlot={<div className={styles.cardTitle}><h3 className={styles.cardTitle}>要確認の判断</h3><HelpTip block label="要確認の判断の説明"><>        {migrationSteps}<p className="text-caption">{`1人ずつ、どう引き継ぐかを決めます。${statusView?.description ?? ''}（${statusView?.badgeLabel ?? ''}）`}</p></></HelpTip></div>}
         filters={<div role="group" aria-label="分類で絞り込む" className={styles.chipRow}>
                   <SegmentedControl<ItemClassification | ''> aria-label="分類で絞り込む" fit="content" value={m.classification} onClear={() => m.onFilterChange(active.id, '', m.pendingOnly)} onChange={(value) => m.onFilterChange(active.id, value, m.pendingOnly)} options={[
                     { value: '', label: 'すべて' }, { value: 'review', label: '要確認', count: active.counts.review },
