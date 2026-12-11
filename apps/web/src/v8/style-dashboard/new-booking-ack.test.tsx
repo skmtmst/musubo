@@ -14,10 +14,10 @@ import { forgetSessionSnapshot, rememberSessionSnapshot } from '@/lib/session-sn
 import { forgetStaffIdentity, rememberStaffIdentity } from '@/lib/staff-identity-state'
 import { expectPermissionLocked } from '@/test-utils/permission-locked-control'
 
-const state = vi.hoisted(() => ({ account: 'acc', role: 'admin' as string | null, summary: vi.fn(), schedule: vi.fn(), get: vi.fn(), ack: vi.fn(), undo: vi.fn(), toast: vi.fn() }))
+const state = vi.hoisted(() => ({ account: 'acc', search: '', role: 'admin' as string | null, summary: vi.fn(), schedule: vi.fn(), get: vi.fn(), ack: vi.fn(), undo: vi.fn(), toast: vi.fn() }))
 vi.mock('@/v8/onboarding/public/use-first-run/index', () => ({ useFirstRun: () => ({ status: 'ready', steps: [], firstRun: null, starter: null, error: null, reload: vi.fn(), watchExpired: false, rewatch: vi.fn() }) }))
 vi.mock('@/v8/onboarding/public/style-setup-progress/index', () => ({ useStyleSetupProgress: (_id: string, style: string) => ({ progress: { style, steps: {}, notices: undefined }, reload: vi.fn() }) }))
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), usePathname: () => '/', useSearchParams: () => new URLSearchParams() }))
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), usePathname: () => '/', useSearchParams: () => new URLSearchParams(state.search) }))
 vi.mock('next/link', () => ({ default: ({ children, href }: { children: React.ReactNode; href: string }) => <a href={href}>{children}</a> }))
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: state.account, selectedAccount: { channelId: state.account, basicId: '@sample', displayName: '見本の店' } }) }))
 vi.mock('@/lib/staff-role', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/staff-role')>(), useStaffRole: () => state.role }))
@@ -70,6 +70,13 @@ const undoOk = async (_account: string, operationId: string) => {
   return { success: true, data: { operationId, undoneCount: mine ? 1 : 0, state: 'undone', replayed: false } }
 }
 
+/* 読み込みを止めておき、決めた順に返す。返す中身は呼ばれた時のお店の状態（送る前に呼ばれた読み込みは送る前の一覧）。 */
+const held: { query: Record<string, unknown>; release: () => void }[] = []
+const holdReads = () => state.summary.mockImplementation((_account: string, query: Record<string, unknown>) => {
+  const data = snapshotWith(server.bookings.filter((b) => !server.acked.has(b.id)))
+  return new Promise((resolve) => { held.push({ query, release: () => resolve({ data }) }) })
+})
+
 /* 役割は画面が読む控え（useStaffRole）と、理由の文が読む本人の控えの両方を同じにする。 */
 const asRole = (role: StaffMember['role'] | null) => {
   state.role = role
@@ -82,6 +89,8 @@ beforeEach(() => {
   for (const fn of [state.summary, state.schedule, state.get, state.ack, state.undo, state.toast]) fn.mockReset()
   for (const id of ['acc', 'acc-2']) localStorage.setItem(firstRunPopupDismissedKey(id), '1')
   state.account = 'acc'
+  state.search = ''
+  held.length = 0
   asRole('admin')
   server.bookings = [booking('a', 1), booking('b', 2), booking('c', 3), booking('d', 4)]
   server.acked.clear()
@@ -415,6 +424,114 @@ describe('確認の操作を出す人', () => {
     expect(screen.queryByRole('tooltip')).toBeNull()
     expect(state.ack).not.toHaveBeenCalled()
     expect(state.undo).not.toHaveBeenCalled()
+  })
+})
+
+describe('送っている間の条件の切り替え', () => {
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 30))
+  const deferAck = () => {
+    let release: () => void = () => {}
+    state.ack.mockImplementationOnce((account: string, body: { storeId: string; operationId: string; bookingId: string }) => new Promise((resolve) => { release = () => resolve(ackOk(account, body)) }))
+    return () => release()
+  }
+  const deferUndo = () => {
+    let release: () => void = () => {}
+    state.undo.mockImplementationOnce((account: string, operationId: string) => new Promise((resolve) => { release = () => resolve(undoOk(account, operationId)) }))
+    return () => release()
+  }
+  const switchTo = (view: ReturnType<typeof render>, search: string) => { state.search = search; view.rerender(<StyleDashboard style="restaurant" />) }
+
+  it('確認済みを送っている間に期間を変え、新しい読み込みが先に終わっても、送った後は今の期間で読み直して行を出さない', async () => {
+    const releaseAck = deferAck()
+    const view = render(<StyleDashboard style="restaurant" />)
+    fireEvent.click(await within(await newSection()).findByRole('button', { name: '見本 Aさまを確認済みにする' }))
+    switchTo(view, 'range=week')
+    await waitFor(() => expect(state.summary).toHaveBeenCalledWith('acc', expect.objectContaining({ range: 'week' })))
+    await newSection()
+    const reads = state.summary.mock.calls.length
+    releaseAck()
+    const section = await newSection()
+    expect(await within(section).findByText('見本 Aさまを確認済みにしました')).toBeTruthy()
+    await waitFor(() => expect(state.summary.mock.calls.length).toBeGreaterThan(reads))
+    await settle()
+    expect(state.summary.mock.calls.slice(reads).map(([, query]) => query.range)).toEqual(state.summary.mock.calls.slice(reads).map(() => 'week'))
+    expect(row(await newSection(), '見本 Aさま')).toBeNull()
+    expect(row(await newSection(), '見本 Bさま')).toBeTruthy()
+  })
+
+  it('確認済みを送っている間に表示を変え、新しい読み込みが送った後に終わっても、読み込み中のまま止めず行を出さない', async () => {
+    const releaseAck = deferAck()
+    const view = render(<StyleDashboard style="restaurant" />)
+    fireEvent.click(await within(await newSection()).findByRole('button', { name: '見本 Aさまを確認済みにする' }))
+    holdReads()
+    switchTo(view, 'view=floor')
+    await waitFor(() => expect(held.length).toBe(1))
+    releaseAck()
+    await waitFor(() => expect(held.length).toBe(2))
+    for (const read of held.splice(0)) read.release()
+    const section = await newSection()
+    expect(state.schedule).toHaveBeenLastCalledWith('acc', expect.objectContaining({ display: 'board' }))
+    expect(await within(section).findByText('見本 Aさまを確認済みにしました')).toBeTruthy()
+    expect(row(section, '見本 Aさま')).toBeNull()
+    expect(row(section, '見本 Bさま')).toBeTruthy()
+  })
+
+  it('未確認に戻している間に期間を変え、新しい読み込みが先に終わっても、戻した後は今の期間で読み直して行を出す', async () => {
+    const view = render(<StyleDashboard style="restaurant" />)
+    fireEvent.click(await within(await newSection()).findByRole('button', { name: '見本 Aさまを確認済みにする' }))
+    const back = await within(await newSection()).findByRole('button', { name: '見本 Aさまを未確認に戻す' })
+    await waitFor(() => expect(back.hasAttribute('disabled')).toBe(false))
+    const releaseUndo = deferUndo()
+    fireEvent.click(back)
+    switchTo(view, 'range=week')
+    await waitFor(() => expect(state.summary).toHaveBeenCalledWith('acc', expect.objectContaining({ range: 'week' })))
+    expect(row(await newSection(), '見本 Aさま')).toBeNull()
+    const reads = state.summary.mock.calls.length
+    releaseUndo()
+    await waitFor(() => expect(state.summary.mock.calls.length).toBeGreaterThan(reads))
+    await settle()
+    expect(state.summary.mock.calls.slice(reads).map(([, query]) => query.range)).toEqual(state.summary.mock.calls.slice(reads).map(() => 'week'))
+    await waitFor(async () => expect(row(await newSection(), '見本 Aさま')).toBeTruthy())
+    expect(within(await newSection()).queryByRole('button', { name: /未確認に戻す$/ })).toBeNull()
+  })
+
+  it('未確認に戻している間に表示を変え、新しい読み込みが戻した後に終わっても、読み込み中のまま止めず行を出す', async () => {
+    const view = render(<StyleDashboard style="restaurant" />)
+    fireEvent.click(await within(await newSection()).findByRole('button', { name: '見本 Aさまを確認済みにする' }))
+    const back = await within(await newSection()).findByRole('button', { name: '見本 Aさまを未確認に戻す' })
+    await waitFor(() => expect(back.hasAttribute('disabled')).toBe(false))
+    const releaseUndo = deferUndo()
+    fireEvent.click(back)
+    holdReads()
+    switchTo(view, 'view=floor')
+    await waitFor(() => expect(held.length).toBe(1))
+    releaseUndo()
+    await waitFor(() => expect(held.length).toBe(2))
+    for (const read of held.splice(0)) read.release()
+    const section = await newSection()
+    expect(state.schedule).toHaveBeenLastCalledWith('acc', expect.objectContaining({ display: 'board' }))
+    await waitFor(() => expect(row(section, '見本 Aさま')).toBeTruthy())
+    expect(within(section).queryByRole('button', { name: /未確認に戻す$/ })).toBeNull()
+  })
+
+  it('送った後の読み直しの途中でさらに期間を変えても、新しい期間の読み込みを古い結果で潰さない', async () => {
+    const releaseAck = deferAck()
+    const view = render(<StyleDashboard style="restaurant" />)
+    fireEvent.click(await within(await newSection()).findByRole('button', { name: '見本 Aさまを確認済みにする' }))
+    holdReads()
+    releaseAck()
+    await waitFor(() => expect(held.length).toBe(1))
+    switchTo(view, 'range=week')
+    await waitFor(() => expect(held.length).toBe(2))
+    expect(held.map((read) => read.query.range)).toEqual(['today', 'week'])
+    held[0].release()
+    await settle()
+    held[1].release()
+    held.splice(0)
+    const section = await newSection()
+    expect(await within(section).findByText('見本 Aさまを確認済みにしました')).toBeTruthy()
+    expect(row(section, '見本 Aさま')).toBeNull()
+    expect(row(section, '見本 Bさま')).toBeTruthy()
   })
 })
 

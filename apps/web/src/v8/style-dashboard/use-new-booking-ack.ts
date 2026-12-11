@@ -94,6 +94,10 @@ export function useNewBookingAck({ accountId, style, enabled, refresh }: {
     return () => { sessionRef.current = -1 }
   }, [state.session])
   const sendingRef = useRef<number | null>(null)
+  // 送った後の読み直しは、押した時ではなく今の条件（表示・期間・日付・卓・比較）の読み込みを呼ぶ。押した時の読み込みを呼ぶと、
+  // 切り替えた後の読み込みの順番を進めて結果を捨てさせ、画面が読み込み中のまま止まる・送る前の一覧が残る。
+  const refreshRef = useRef(refresh)
+  refreshRef.current = refresh
   const hidden = useMemo(() => new Set(state.hidden.keys()), [state.hidden])
 
   const alive = (session: number) => sessionRef.current === session
@@ -104,7 +108,9 @@ export function useNewBookingAck({ accountId, style, enabled, refresh }: {
   const release = (session: number) => { if (sendingRef.current === session) sendingRef.current = null }
   /** 送った後に読み直し、読み直しの一覧を正にする（この操作で一覧から外す印を解く）。 */
   const finish = async (session: number, ids: readonly string[]) => {
-    try { await refresh() } catch { /* 読み直せない時は前の一覧のまま、次の操作を受け付ける */ }
+    if (alive(session)) {
+      try { await refreshRef.current() } catch { /* 読み直せない時は前の一覧のまま、次の操作を受け付ける */ }
+    }
     release(session)
     update(session, (current) => ({ ...current, busy: false, hidden: marked(current.hidden, ids, () => null) }))
   }
