@@ -10,12 +10,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StyleBooking, StyleSchedule, StyleSnapshot } from '@line-crm/shared'
 import { ApiError } from '@/lib/api/transport/errors'
 
-const state = vi.hoisted(() => ({ role: 'admin' as string | null, summary: vi.fn(), schedule: vi.fn(), get: vi.fn(), ack: vi.fn(), undo: vi.fn(), toast: vi.fn() }))
+const state = vi.hoisted(() => ({ account: 'acc', role: 'admin' as string | null, summary: vi.fn(), schedule: vi.fn(), get: vi.fn(), ack: vi.fn(), undo: vi.fn(), toast: vi.fn() }))
 vi.mock('@/v8/onboarding/public/use-first-run/index', () => ({ useFirstRun: () => ({ status: 'ready', steps: [], firstRun: null, starter: null, error: null, reload: vi.fn(), watchExpired: false, rewatch: vi.fn() }) }))
 vi.mock('@/v8/onboarding/public/style-setup-progress/index', () => ({ useStyleSetupProgress: (_id: string, style: string) => ({ progress: { style, steps: {}, notices: undefined }, reload: vi.fn() }) }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), usePathname: () => '/', useSearchParams: () => new URLSearchParams() }))
 vi.mock('next/link', () => ({ default: ({ children, href }: { children: React.ReactNode; href: string }) => <a href={href}>{children}</a> }))
-vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: 'acc', selectedAccount: { channelId: 'acc', basicId: '@sample', displayName: '見本の店' } }) }))
+vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: state.account, selectedAccount: { channelId: state.account, basicId: '@sample', displayName: '見本の店' } }) }))
 vi.mock('@/lib/staff-role', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/staff-role')>(), useStaffRole: () => state.role }))
 vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))
 vi.mock('@/v8/restaurant/dashboard/public/use-store-today/index', () => ({ useStoreToday: () => ({}) }))
@@ -69,7 +69,8 @@ const undoOk = async (_account: string, operationId: string) => {
 beforeEach(() => {
   vi.clearAllMocks()
   for (const fn of [state.summary, state.schedule, state.get, state.ack, state.undo, state.toast]) fn.mockReset()
-  localStorage.setItem(firstRunPopupDismissedKey('acc'), '1')
+  for (const id of ['acc', 'acc-2']) localStorage.setItem(firstRunPopupDismissedKey(id), '1')
+  state.account = 'acc'
   state.role = 'admin'
   server.bookings = [booking('a', 1), booking('b', 2), booking('c', 3), booking('d', 4)]
   server.acked.clear()
@@ -199,15 +200,19 @@ describe('新着予約を確認済みにする', () => {
 })
 
 describe('失敗したときは行を戻して理由を出す', () => {
-  it('確認済みにできなければ行を戻し、何が起きたかと次にすることを知らせる。戻す操作は出さない', async () => {
+  it('確認済みにできなければ読み直しを待たずに行を戻し、何が起きたかと次にすることを知らせる。戻す操作は出さない', async () => {
     state.ack.mockImplementationOnce(async () => { throw new ApiError(404, 'not found', 'not_found') })
     render(<StyleDashboard style="restaurant" />)
     const section = await newSection()
-    fireEvent.click(await within(section).findByRole('button', { name: '見本 Aさまを確認済みにする' }))
-    await waitFor(() => expect(state.toast).toHaveBeenCalledWith(expect.stringMatching(/^見本 Aさまを確認済みにできませんでした。.*読み直して/), { tone: 'error' }))
     await waitFor(() => expect(row(section, '見本 Aさま')).toBeTruthy())
+    let releaseRead: () => void = () => {}
+    state.summary.mockImplementationOnce(() => new Promise((resolve) => { releaseRead = () => resolve({ data: snapshotWith(server.bookings.filter((b) => !server.acked.has(b.id))) }) }))
+    fireEvent.click(within(section).getByRole('button', { name: '見本 Aさまを確認済みにする' }))
+    await waitFor(() => expect(state.toast).toHaveBeenCalledWith(expect.stringMatching(/^見本 Aさまを確認済みにできませんでした。.*読み直して/), { tone: 'error' }))
+    expect(row(section, '見本 Aさま')).toBeTruthy()
     expect(within(section).queryByRole('button', { name: /未確認に戻す$/ })).toBeNull()
-    expect(within(section).getByRole('button', { name: '見本 Aさまを確認済みにする' })).toBeTruthy()
+    releaseRead()
+    await waitFor(() => expect(disabled(within(section).getByRole('button', { name: '見本 Aさまを確認済みにする' }))).toBe(false))
   })
 
   it('権限が無いと断られたら、頼む先を知らせる', async () => {
@@ -250,6 +255,76 @@ describe('失敗したときは行を戻して理由を出す', () => {
     fireEvent.click(again)
     await waitFor(() => expect(row(section, '見本 Aさま')).toBeTruthy())
     expect(state.undo).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('切り替えと読み直し', () => {
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 30))
+
+  it('アカウントを切り替えて戻っても、切り替える前に送った確認の結果は使わず、新しい操作を受け付ける', async () => {
+    let release: () => void = () => {}
+    state.ack.mockImplementationOnce((account: string, body: { storeId: string; operationId: string; bookingId: string }) => new Promise((resolve) => { release = () => resolve(ackOk(account, body)) }))
+    const view = render(<StyleDashboard style="restaurant" />)
+    fireEvent.click(await within(await newSection()).findByRole('button', { name: '見本 Aさまを確認済みにする' }))
+    state.account = 'acc-2'
+    view.rerender(<StyleDashboard style="restaurant" />)
+    await waitFor(() => expect(state.summary).toHaveBeenCalledWith('acc-2', expect.anything()))
+    state.account = 'acc'
+    view.rerender(<StyleDashboard style="restaurant" />)
+    const section = await newSection()
+    fireEvent.click(await within(section).findByRole('button', { name: '見本 Bさまを確認済みにする' }))
+    expect(await within(section).findByText('見本 Bさまを確認済みにしました')).toBeTruthy()
+    expect(state.ack).toHaveBeenCalledTimes(2)
+    const reads = state.summary.mock.calls.length
+    release()
+    await settle()
+    expect(state.summary.mock.calls.length).toBe(reads)
+    expect(within(section).queryByText('見本 Aさまを確認済みにしました')).toBeNull()
+    expect(within(section).getByText('見本 Bさまを確認済みにしました')).toBeTruthy()
+    expect(row(section, '見本 Aさま')).toBeTruthy()
+  })
+
+  it('権限が外れて戻っても、外れる前の確認済みの表示と戻す操作を出さない', async () => {
+    const view = render(<StyleDashboard style="restaurant" />)
+    const section = await newSection()
+    fireEvent.click(await within(section).findByRole('button', { name: '見本 Aさまを確認済みにする' }))
+    expect(await within(section).findByText('見本 Aさまを確認済みにしました')).toBeTruthy()
+    state.role = 'viewer'
+    view.rerender(<StyleDashboard style="restaurant" />)
+    await waitFor(() => expect(within(screen.getByRole('region', { name: '今日の確認' })).queryByRole('button', { name: /確認済みにする$/ })).toBeNull())
+    state.role = 'admin'
+    view.rerender(<StyleDashboard style="restaurant" />)
+    const again = await newSection()
+    expect(await within(again).findByRole('button', { name: '見本 Bさまを確認済みにする' })).toBeTruthy()
+    expect(within(again).queryByText('見本 Aさまを確認済みにしました')).toBeNull()
+    expect(within(again).queryByRole('button', { name: /未確認に戻す$/ })).toBeNull()
+  })
+
+  it('まとめて送っている途中でアカウントを切り替えたら、残りの予約は送らない', async () => {
+    server.bookings = [booking('a', 1), booking('b', 2), booking('c', 3), booking('d', 4), booking('e', 5)]
+    const releases: Array<() => void> = []
+    state.ack.mockImplementation((account: string, body: { storeId: string; operationId: string; bookingId: string }) => new Promise((resolve) => { releases.push(() => resolve(ackOk(account, body))) }))
+    const view = render(<StyleDashboard style="restaurant" />)
+    fireEvent.click(await within(await newSection()).findByRole('button', { name: '新着予約 5 件をすべて確認済みにする' }))
+    await waitFor(() => expect(state.ack).toHaveBeenCalledTimes(4))
+    state.account = 'acc-2'
+    view.rerender(<StyleDashboard style="restaurant" />)
+    await waitFor(() => expect(state.summary).toHaveBeenCalledWith('acc-2', expect.anything()))
+    for (const release of releases.splice(0)) release()
+    await settle()
+    expect(state.ack).toHaveBeenCalledTimes(4)
+  })
+
+  it('読み直しの一覧を正とし、確認済みにしたあとでも、ほかの担当者の操作で未確認になった予約は一覧に出す', async () => {
+    render(<StyleDashboard style="restaurant" />)
+    const section = await newSection()
+    fireEvent.click(await within(section).findByRole('button', { name: '見本 Aさまを確認済みにする' }))
+    expect(await within(section).findByText('見本 Aさまを確認済みにしました')).toBeTruthy()
+    server.acked.delete('a')
+    fireEvent.click(within(section).getByRole('button', { name: '見本 Bさまを確認済みにする' }))
+    expect(await within(section).findByText('見本 Bさまを確認済みにしました')).toBeTruthy()
+    await waitFor(() => expect(row(section, '見本 Aさま')).toBeTruthy())
+    expect(row(section, '見本 Bさま')).toBeNull()
   })
 })
 
