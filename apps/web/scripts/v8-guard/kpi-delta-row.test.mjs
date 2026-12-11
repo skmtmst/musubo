@@ -5,6 +5,8 @@ import { openPage } from './browser-env.mjs'
 import { stubApi } from './speed-budget.mjs'
 import { mockFetch } from './mock-local.mjs'
 import { styleDashboardMock } from '../../../../scripts/visual-qa/style-dashboard-mock.mjs'
+import { inspectKpiNumberPresence, assessKpiNumberPresence } from './kpi-number-presence.mjs'
+import './kpi-number-presence-cases.mjs'
 
 /* 数の帯：増減の札は数字の行の右に1行で収め、カードの高さをそろえる。 */
 function bandState() {
@@ -37,6 +39,9 @@ for (const width of [1152, 1440]) test(`店のダッシュボードの数の帯�
       assert.ok(Math.max(...heights) - Math.min(...heights) <= 1, `カードの高さがそろう（${heights.join(',')}）`)
     }
     check(await page.evaluate(bandState))
+    const numbers = (await page.evaluate(inspectKpiNumberPresence)).filter(number => number.presentation === 'band' && number.badges.length)
+    assert.ok(numbers.length > 0, '札のある数のマスを点検する')
+    for (const number of numbers) assert.deepEqual(assessKpiNumberPresence(number), [], `${number.title}：数字と単位が見える`)
     /* わざと札を次の行に落とすと赤になる */
     const fault = await page.evaluate(() => {
       const slot = document.querySelector('[data-kpi-delta-slot]')
