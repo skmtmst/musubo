@@ -289,10 +289,14 @@ describe('予約台帳の座席表における卓選択と右欄切替', () => {
     expect(t3.getAttribute('data-selected')).toBeNull()
   })
 
-  it('この卓に予約を入れるを押すと選んだ日付と卓を入れた状態で予約入力画面へ進む', async () => {
+  it.each([{ label: '通常表示', zoom: false }, { label: '拡大後', zoom: true }])('$labelでも、押した卓と日付で予約を登録する', async ({ zoom }) => {
     // 指定卓の17時から2時間を空け、共通窓の重複予約チェックを満たす。
     fixture.reservationsDay.mockResolvedValue({ data: { date: '2026-10-10', reservations: todayBookings().map(row => row.id === 'r2' ? { ...row, starts_at: at(0, 19, 30) } : row) } })
     await openFloorMap()
+    if (zoom) {
+      fireEvent.click(screen.getByRole('button', { name: '拡大' }))
+      fireEvent.click(screen.getByRole('button', { name: '拡大' }))
+    }
     fireEvent.click(document.querySelector('[data-floor-table="t3"]') as HTMLElement)
     fireEvent.click(screen.getByRole('button', { name: 'この卓に予約を入れる' }))
 
