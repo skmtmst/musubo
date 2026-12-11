@@ -1,4 +1,5 @@
 import { recoverSeriesBookingEffects } from './booking-series-effects.js';
+import { enrollByTrigger } from '../../services/reminder-trigger.js';
 import { logger } from '@line-crm/shared/server';
 import { recordConversionSourceEvent } from '@line-crm/db';
 import { dispatchAutomationEventWithLogging } from '../automations/automation-triggers/index.js';
@@ -83,7 +84,10 @@ export async function runConfirmedBookingSideEffects(db: D1Database, bookingId: 
     const result = await syncConfirmedBookingToGoogle(db, options.credentials ?? {}, bookingId, `lh${operationId.replaceAll('-', '')}`);
     return { calendarSync: result.synced ? 'synced' : 'not_configured', skipped: !result.synced };
   });
-  const leader = row.series_id ? await db.prepare('SELECT id FROM bookings WHERE series_id=? ORDER BY series_index LIMIT 1').bind(row.series_id).first<{id:string}>() : null;
+  if(row.series_id && row.friend_id && (policy.day_before!==false || policy.hours_before!==false)){
+    await step('automation','automation:trigger-reminders',async()=>({enrolled:await enrollByTrigger(db,{triggerType:'booking',friendId:row.friend_id!,startsAtIso:row.starts_at,sourceId:bookingId,sourceEventId:bookingId,lineAccountId:row.line_account_id})}));
+  }
+  const leader = row.series_id ? await db.prepare("SELECT id FROM bookings WHERE series_id=? AND status='confirmed' ORDER BY series_index LIMIT 1").bind(row.series_id).first<{id:string}>() : null;
   if (row.friend_id && policy.send_line_confirmation !== false && (!leader || leader.id===bookingId)) {
     try { await notifyForBooking(db, bookingId, 'approved'); }
     catch { /* 台帳に到達不明を残す。自動で二度送らない。残りの工程は続ける。 */ }

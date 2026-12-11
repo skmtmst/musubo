@@ -56,7 +56,7 @@ bookingSeries.post('/api/booking/admin/series',async(c)=>{
  }
  statements.push(clearAssertions(c.env.DB));
  try{await c.env.DB.batch(statements);}catch(e){const saved=await load();if(saved)return replay(saved);if(/CHECK constraint|UNIQUE constraint/.test(String(e)))throw new GapError('series_conflict',409);throw e;}
- for(const bookingId of created)await runConfirmedBookingSideEffects(c.env.DB,bookingId,{credentials:googleCredentials(c.env)});
+ for(const bookingId of created){try{await runConfirmedBookingSideEffects(c.env.DB,bookingId,{credentials:googleCredentials(c.env)});}catch{/* 永続化済みの確定台帳をcronが回収する。保存成功の応答を保つ。 */}}
  return c.json({success:true,data:{series:await c.env.DB.prepare('SELECT * FROM booking_series WHERE id=?').bind(id).first(),bookings:(await c.env.DB.prepare('SELECT * FROM bookings WHERE series_id=? ORDER BY series_index').bind(id).all()).results,skipped:occurrences.filter(x=>!chosen.some(y=>x.index===y.index))}},201);
 });
 async function selection(c:Context<Env>,a:string,b:Record<string,unknown>){
@@ -74,7 +74,7 @@ bookingSeries.post('/api/booking/admin/series/:id/cancel',async(c)=>{
  for(const row of s.rows)statements.push(c.env.DB.prepare(`UPDATE bookings SET confirmation_revision = confirmation_revision + 1, status='cancelled',decided_at=?,lock_version=lock_version+1 WHERE id=? AND line_account_id=? AND lock_version=? AND status IN('confirmed','requested')`).bind(new Date().toISOString(),row.id,a,row.lock_version),...await seriesChangeStatements(c.env.DB,row.id,a,row.lock_version+1,row.starts_at,'cancelled'));
  statements.push(c.env.DB.prepare("UPDATE booking_series SET status='cancelled' WHERE id=? AND NOT EXISTS(SELECT 1 FROM bookings WHERE series_id=? AND status IN('confirmed','requested'))").bind(s.id,s.id),clearAssertions(c.env.DB));
  try{await c.env.DB.batch(statements);}catch(e){if(/CHECK constraint/.test(String(e)))throw new GapError('version_conflict',409);throw e;}
- await recoverSeriesBookingEffects(c.env.DB,googleCredentials(c.env));
+ try{await recoverSeriesBookingEffects(c.env.DB,googleCredentials(c.env),a);}catch{/* 台帳をcronで回収。予約の保存成功を保つ。 */}
  return c.json({success:true,data:{cancelled:s.rows.map(x=>x.id),fees,version:s.version+1}});
 });
 bookingSeries.patch('/api/booking/admin/series/:id',async(c)=>{
@@ -94,7 +94,7 @@ bookingSeries.patch('/api/booking/admin/series/:id',async(c)=>{
   const results=await c.env.DB.batch([c.env.DB.prepare('UPDATE booking_series SET version=version+1 WHERE id=? AND version=?').bind(s.id,s.version),assertChanged(c.env.DB),...planned.flatMap(x=>[x.statement,...x.effects]),clearAssertions(c.env.DB)]);
   let offset=2;planned.forEach(p=>{if(results[offset].meta.changes)changed.push(p.id);else conflicts.push(p.id);offset+=1+p.effects.length;});
  }catch(e){if(/CHECK constraint/.test(String(e)))throw new GapError('version_conflict',409);throw e;}
- await recoverSeriesBookingEffects(c.env.DB,googleCredentials(c.env));
+ try{await recoverSeriesBookingEffects(c.env.DB,googleCredentials(c.env),a);}catch{/* 台帳をcronで回収。予約の保存成功を保つ。 */}
  return c.json({success:true,data:{changed,conflicts,version:s.version+1}});
 });
 
