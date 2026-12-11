@@ -612,6 +612,7 @@ export async function updateTagDefinition(
     // 勝者がいなければ元の失敗をそのまま返す（握りつぶさない）。
     if (options.idempotencyKey) {
       const raced = await tagUpdateRequestRow(db, input.tagId, options.idempotencyKey).catch(() => null);
+      if (raced && raced.request_fingerprint !== fingerprint) throw new TagDefinitionError('idempotency_conflict', '同じ受付キーで異なる内容が送られました');
       if (raced?.request_fingerprint === fingerprint) {
         const replayed = await getTagDefinition(
           db, input.tagId, input.lineAccountId, { includeArchived: true },
@@ -620,7 +621,8 @@ export async function updateTagDefinition(
       }
     }
     const latest = await db.prepare('SELECT version FROM tags WHERE id=? AND line_account_id=?')
-      .bind(input.tagId,input.lineAccountId).first<{version:number}>().catch(() => null);
+      .bind(input.tagId,input.lineAccountId).first<{version:number}>().catch(() => undefined);
+    if (latest === null) throw new TagDefinitionError('version_conflict', 'タグが削除されたか、別の人が先に更新しました');
     if (latest && latest.version !== input.expectedVersion) {
       throw new TagDefinitionError('version_conflict', '別の人が先にタグを更新しました');
     }
@@ -638,6 +640,7 @@ export async function updateTagDefinition(
   if (batchChanges(results, 0) !== 1) {
     if (options.idempotencyKey) {
       const raced = await tagUpdateRequestRow(db, input.tagId, options.idempotencyKey).catch(() => null);
+      if (raced && raced.request_fingerprint !== fingerprint) throw new TagDefinitionError('idempotency_conflict', '同じ受付キーで異なる内容が送られました');
       if (raced?.request_fingerprint === fingerprint) {
         const replayed = await getTagDefinition(
           db, input.tagId, input.lineAccountId, { includeArchived: true },

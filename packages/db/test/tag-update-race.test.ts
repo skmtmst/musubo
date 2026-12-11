@@ -62,3 +62,18 @@ it('reports a linked action draft race as conflict without committing a receipt'
   expect(raw.prepare('SELECT count(*) AS n FROM tag_update_requests').get()).toEqual({n:0});
   raw.close();
 });
+
+it('reports concurrent deletion as conflict and does not create a receipt', async () => {
+  const raw=new Database(':memory:');
+  raw.exec(readFileSync(new URL('../bootstrap.sql',import.meta.url),'utf8'));
+  raw.exec(`INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret) VALUES('a','c','A','','');
+    INSERT INTO tags(id,line_account_id,name,version) VALUES('t','a','original',1);`);
+  const base=asD1(raw);
+  const db={...base,batch:async(statements:D1PreparedStatement[])=>{
+    raw.exec("DELETE FROM tags WHERE id='t'");return base.batch(statements);
+  }} as D1Database;
+  await expect(updateTagDefinition(db,{tagId:'t',lineAccountId:'a',expectedVersion:1,name:'new'},{idempotencyKey:'deleted'}))
+    .rejects.toMatchObject({code:'version_conflict'});
+  expect(raw.prepare('SELECT count(*) AS n FROM tag_update_requests').get()).toEqual({n:0});
+  raw.close();
+});
