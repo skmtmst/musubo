@@ -315,7 +315,16 @@ app.use('*', timingMiddleware('tenant', tenantScopeMiddleware));
 // Account-limited members cannot access tenant-wide management endpoints.
 app.use('/api/hq/*', async (c, next) => {
   const actor = c.get('staff');
-  if (actor.id === 'env-owner') return next();
+  // Public routes (billing webhook) authenticate within their own handler.
+  if (!actor || actor.id === 'env-owner') return next();
+  // These personal reads/acknowledgements are also allowed by the staff permission policy.
+  const path = c.req.path;
+  if ((c.req.method === 'GET' && [
+    '/api/hq/notices', '/api/hq/notices/line-registration',
+    '/api/hq/notices/line-registration/status', '/api/hq/support/summary',
+  ].includes(path)) || (c.req.method === 'POST' && /^\/api\/hq\/notices\/[^/]+\/read$/.test(path))) {
+    return next();
+  }
   const member = await getStaffById(c.env.DB, actor.id);
   if (!member?.is_active || member.account_scope !== 'all') {
     return c.json({ success: false, error: '統括の権限が必要です' }, 403);
