@@ -252,6 +252,27 @@ describe('予約台帳の座席表における卓選択と右欄切替', () => {
     expect(screen.getByRole('button', { name: 'この卓を止める' })).toBeTruthy()
   })
 
+  it('座席表の上の停止中の卓の知らせは卓番ではなく表示名で書き、時間×卓に戻しても同じ言葉で知らせる', async () => {
+    // 卓番 7 の卓の表示名は「2」。止めている「個室B」は、動いている「個室A」と同じ表示名「個室」。
+    const rows = todayBookings()
+    const tableSeven = { ...baseTables[0], id: 't7', code: '7', label: '2', is_active: 0 }
+    fixture.snapshot.mockResolvedValue({
+      success: true,
+      data: snapshotWithRevisions({ tables: [...baseTables, tableSeven], reservations: rows, reservationTotal: rows.length }),
+    })
+    await openFloorMap()
+
+    const band = screen.getByText('卓「個室B」「2」は停止中のため出していません').closest('[data-design-part="notice"]') as HTMLElement
+    expect(band).not.toBeNull()
+    // 知らせは座席表の上に出す。
+    const floorTable = document.querySelector('[data-floor-table="t3"]') as Element
+    expect(band.compareDocumentPosition(floorTable) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.queryByText(/卓「7」|「7」は停止中/)).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: '時間×卓' }))
+    expect(await screen.findByText('卓「個室B」「2」は停止中のため出していません')).toBeTruthy()
+  })
+
   it('右欄の予約行を押すとその予約の詳細モーダルが開き、モーダル表示中のEscapeでは卓の選択を外さない', async () => {
     await openFloorMap()
     fireEvent.click(document.querySelector('[data-floor-table="t3"]') as HTMLElement)
