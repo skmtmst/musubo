@@ -17,3 +17,8 @@ it('既存カタログだけを候補にし、APIにない指名率を作らな�
   expect(choices.find(item => item.id === 'visits')?.label).toBe('来店数')
   expect(metricOptions([], 'consult').find(item => item.id === 'visits')?.label).toBe('実施数')
 })
+it('飲食の数の帯の新着予約は期間に入った件数で、今日の未確認の行の数で数えない', () => {
+  const restaurant: StyleSnapshot = { ...snapshot, style: 'restaurant', metrics: { ...snapshot.metrics, newBookings: { value: 9, status: 'available', unit: '件', formula: '予約が入った日が期間内の予約' } }, newBookings: [], unconfirmedNewBookingsCount: 0 }
+  expect(kpisFor('restaurant', restaurant, 'today').find(kpi => kpi.id === 'new')?.value).toBe(9)
+  expect(kpisFor('restaurant', { ...restaurant, metrics: snapshot.metrics }, 'today').find(kpi => kpi.id === 'new')?.value).toBe(0)
+})
