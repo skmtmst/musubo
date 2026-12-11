@@ -8,7 +8,7 @@ import { styleDashboardMock } from '../../../../scripts/visual-qa/style-dashboar
 import { inspectKpiNumberPresence, assessKpiNumberPresence } from './kpi-number-presence.mjs'
 import './kpi-number-presence-cases.mjs'
 
-/* 数の帯：増減の札は数字の行の右に1行で収め、カードの高さをそろえる。 */
+/* 数の帯：増減の札は数字を潰さず横へ置き、収まらない時だけ下へ。補足の段もそろえる。 */
 function bandState() {
   const cards = [...document.querySelectorAll('[data-kpi-strip][data-kpi-presentation="band"] > [data-design-version]')]
   return cards.map((card) => {
@@ -16,46 +16,136 @@ function bandState() {
     const value = row?.querySelector('p')
     const chip = card.querySelector('[data-kpi-delta-slot] > *')
     const r = (el) => { const b = el.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, height: b.height } }
-    return { card: r(card), value: value ? r(value) : null, chip: chip ? r(chip) : null }
+    const css = getComputedStyle(row), density = card.closest('[data-kpi-strip]')?.getAttribute('data-kpi-density')
+    const size = parseFloat(getComputedStyle(card).getPropertyValue(density === 'compact' ? '--tpl-band-compact-number-size' : '--tpl-band-number-size'))
+    const naturalWidth = Number(css.getPropertyValue('--kpi-fit-chars')) * size * 0.62 + parseFloat(css.getPropertyValue('--kpi-fit-unit'))
+    return { card: r(card), value: value ? r(value) : null, chip: chip ? r(chip) : null, rowWidth: row.getBoundingClientRect().width, chipWidth: chip?.getBoundingClientRect().width, gap: parseFloat(css.columnGap), naturalWidth, detail: card.querySelector('[data-kpi-detail]') ? r(card.querySelector('[data-kpi-detail]')) : null }
   })
 }
 
-for (const width of [1152, 1440]) test(`店のダッシュボードの数の帯は札を数字の行に置き高さをそろえる ${width}`, async () => {
-  styleDashboardMock('PUT', '/api/dashboard/style', new URLSearchParams(), { style: 'salon' })
+for (const style of ['salon', 'restaurant']) for (const width of [1152, 1280, 1440]) test(`店のダッシュボードの数の帯は数字を消さず札を横か下に置く ${style} ${width}`, async () => {
+  styleDashboardMock('PUT', '/api/dashboard/style', new URLSearchParams(), { style })
   const browser = await connectGuardBrowser()
   let page
   try {
-    const adapter = { newPage: async options => { const page = await browser.newPage(options); await stubApi(page, mockFetch); return page } }
-    page = await openPage(adapter, { baseUrl: process.env.V8_GUARD_BASE || 'http://127.0.0.1:4310', route: '/', width, stable: true, requireSuccess: true })
+    const adapter = { newPage: async options => { const page = await browser.newPage(options); await page.addInitScript(() => { window.__kpiResizeErrors = []; window.addEventListener('error', event => { if (/ResizeObserver loop/.test(event.message)) window.__kpiResizeErrors.push(event.message) }) }); await stubApi(page, mockFetch); return page } }
+    page = await openPage(adapter, { baseUrl: process.env.V8_GUARD_BASE || 'http://127.0.0.1:4310', route: style === 'restaurant' ? '/restaurant-test/dashboard' : '/', width, stable: true, requireSuccess: true })
     await page.locator('[data-kpi-strip][data-kpi-presentation="band"]').first().waitFor()
     const check = (cards) => {
       assert.ok(cards.length > 0, '数の帯のカードがある')
       for (const [i, card] of cards.entries()) {
         if (!card.chip) continue
-        assert.ok(card.chip.top >= card.value.top - 1 && card.chip.top < card.value.bottom,
-          `札は数字の行の中にある（カード${i}：札の上 ${card.chip.top}、数字行 ${card.value.top}〜${card.value.bottom}）`)
+        assert.ok(card.chip.top >= card.value.top - 1 && card.chip.bottom <= card.card.bottom + 1,
+          `札は数字の横か下でカード内にある（カード${i}）`)
+        const beside = card.chip.top < card.value.bottom
+        if (width === 1440) assert.ok(beside, `1440では札は数字の横（カード${i}）`)
+        else if (!beside) assert.ok(Math.min(card.rowWidth, card.naturalWidth) + card.chipWidth + card.gap > card.rowWidth - 0.5, `収まる札を下へ落とさない（カード${i}）`)
+      }
+      for (const key of ['value', 'detail']) {
+        const tops = cards.map(card => card[key]?.top).filter(top => top !== undefined)
+        assert.ok(Math.max(...tops) - Math.min(...tops) <= 1, `${key}の段がそろう（${tops.join(',')}）`)
       }
       const heights = cards.map((card) => card.card.height)
       assert.ok(Math.max(...heights) - Math.min(...heights) <= 1, `カードの高さがそろう（${heights.join(',')}）`)
     }
-    check(await page.evaluate(bandState))
     const numbers = (await page.evaluate(inspectKpiNumberPresence)).filter(number => number.presentation === 'band' && number.badges.length)
     assert.ok(numbers.length > 0, '札のある数のマスを点検する')
     for (const number of numbers) assert.deepEqual(assessKpiNumberPresence(number), [], `${number.title}：数字と単位が見える`)
-    /* わざと札を次の行に落とすと赤になる */
-    const fault = await page.evaluate(() => {
-      const slot = document.querySelector('[data-kpi-delta-slot]')
-      slot.style.setProperty('flex', '1 1 100%')
-      const cards = [...document.querySelectorAll('[data-kpi-strip][data-kpi-presentation="band"] > [data-design-version]')].map((card) => {
-        const value = card.querySelector('[data-kpi-fit] p')
-        const c = card.querySelector('[data-kpi-delta-slot] > *')
-        const r = (el) => { const b = el.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, height: b.height } }
-        return { card: r(card), value: value ? r(value) : null, chip: c ? r(c) : null }
+    if (style === 'restaurant') assert.equal(numbers.find(number => number.title === '今日の予約')?.text, '7')
+    check(await page.evaluate(bandState))
+    if (width === 1440) {
+      const previous = await page.evaluate(() => {
+        const slot = document.querySelector('[data-kpi-delta-slot]')
+        const previous = slot.getAttribute('style')
+        slot.style.flex = '1 1 100%'
+        return previous
       })
-      const bad = cards.some((card) => card.chip && !(card.chip.top >= card.value.top - 1 && card.chip.top < card.value.bottom))
-      slot.style.removeProperty('flex')
-      return bad
+      const broken = await page.evaluate(bandState)
+      assert.throws(() => check(broken), /1440では札は数字の横/)
+      await page.evaluate(previous => {
+        const slot = document.querySelector('[data-kpi-delta-slot]')
+        if (previous === null) slot.removeAttribute('style'); else slot.setAttribute('style', previous)
+      }, previous)
+    }
+    if (style === 'salon' && width === 1152) {
+      const sample = await page.evaluate(async () => {
+        const band = document.querySelector('[data-kpi-strip][data-kpi-presentation="band"]')
+        const original = [...band.childNodes], previous = band.getAttribute('style')
+        const copy = band.cloneNode(true)
+        copy.querySelectorAll('[data-kpi-delta-slot]').forEach(slot => slot.replaceChildren())
+        const cards = [...copy.querySelectorAll('[data-design-version]')]
+        cards[0].setAttribute('data-kpi-detail-layout', 'qualifier')
+        cards[0].querySelector('[data-kpi-detail] > span').textContent = '実課金は未接続（試験：失敗12・正常解約3）'
+        band.style.minHeight = '300px'
+        band.replaceChildren(...copy.childNodes)
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+        const tops = cards.map(card => card.querySelector('[data-kpi-detail]').getBoundingClientRect().top - card.getBoundingClientRect().top)
+        band.replaceChildren(...original)
+        if (previous === null) band.removeAttribute('style'); else band.setAttribute('style', previous)
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+        return tops
+      })
+      assert.ok(Math.max(...sample) - Math.min(...sample) <= 1 && Math.max(...sample) < 150, '札が無く補足の行数が違う帯は上そろえを保つ')
+      await page.evaluate(() => {
+        const band = document.querySelector('[data-kpi-strip][data-kpi-presentation="band"]')
+        const copy = band.cloneNode(true)
+        const cards = [...copy.querySelectorAll('[data-design-version]')]
+        cards.forEach(card => card.removeAttribute('data-kpi-detail-layout'))
+        cards[0].querySelector('[data-kpi-number]').textContent = '1,234'
+        cards[0].querySelector('[data-kpi-fit]').style.setProperty('--kpi-fit-chars', '5')
+        cards[0].querySelector('[data-kpi-delta-slot] > *').textContent = '+12%'
+        cards[0].querySelector('[data-kpi-detail] > span').textContent = '確かめた予約のうち、はじめての来店と前にも来た方を含みます'
+        window.__kpiRowsFixture = { band, children: [...band.childNodes], style: band.getAttribute('style') }
+        band.setAttribute('data-kpi-row-fixture', '')
+        band.replaceChildren(...copy.childNodes)
+      })
+      const aligned = () => {
+        const band = document.querySelector('[data-kpi-row-fixture]')
+        const cards = [...band.querySelectorAll('[data-design-version]')].filter(card => card.getClientRects().length)
+        const tops = cards.map(card => card.querySelector('[data-kpi-detail]').getBoundingClientRect().top - card.getBoundingClientRect().top)
+        return tops.length >= 5 && Math.max(...tops) - Math.min(...tops) <= 1
+      }
+      await page.waitForFunction(aligned)
+      assert.equal(await page.evaluate(aligned), true, '既定の複数行補足でも大きな数と札の折り返しで段をずらさない')
+      await page.evaluate(() => {
+        const band = document.querySelector('[data-kpi-row-fixture]')
+        const added = band.firstElementChild.cloneNode(true)
+        added.setAttribute('data-kpi-added-fixture', '')
+        added.hidden = true
+        band.style.minHeight = '600px'
+        band.append(added)
+        added.hidden = false
+      })
+      await page.waitForFunction(aligned)
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+      await page.evaluate(() => {
+        document.querySelector('[data-kpi-added-fixture] [data-kpi-delta-slot] > *').style.paddingBlock = '12px'
+      })
+      await page.waitForFunction(aligned)
+      assert.equal(await page.evaluate(aligned), true, '後から増えたマスの高さの変化にも追従する')
+      await page.evaluate(() => {
+        const { band, children, style } = window.__kpiRowsFixture
+        band.replaceChildren(...children)
+        band.removeAttribute('data-kpi-row-fixture')
+        if (style === null) band.removeAttribute('style'); else band.setAttribute('style', style)
+        delete window.__kpiRowsFixture
+      })
+
+    }
+    /* 文字列が同じでも、実画面で数字だけ0pxなら検出する。 */
+    const fault = await page.evaluate(() => {
+      const number = [...document.querySelectorAll('[data-kpi-strip] [data-kpi-number]')].find(el => el.getClientRects().length)
+      const previous = number.getAttribute('style')
+      number.style.setProperty('font-size', '0px', 'important')
+      return previous
     })
-    assert.equal(fault, true, '札を落とすと検知する')
+    const missing = await page.evaluate(inspectKpiNumberPresence)
+    assert.ok(missing.some(number => assessKpiNumberPresence(number).includes('zero-font')), '数字を0pxにすると検知する')
+    await page.evaluate(previous => {
+      const number = [...document.querySelectorAll('[data-kpi-strip] [data-kpi-number]')].find(el => el.getClientRects().length)
+      if (previous === null) number.removeAttribute('style')
+      else number.setAttribute('style', previous)
+    }, fault)
+    assert.deepEqual(await page.evaluate(() => window.__kpiResizeErrors), [], '余白の調整でResizeObserver loopを出さない')
   } finally { await page?.close(); await browser.close(); styleDashboardMock('PUT', '/api/dashboard/style', new URLSearchParams(), { style: 'standard' }) }
 })

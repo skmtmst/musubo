@@ -191,13 +191,13 @@ button.badge:focus-visible { outline: 2px solid var(--color-focus-ring); outline
   outline: 1px solid var(--color-hairline); outline-offset: -1px;
 }
 :root .delta { display: flex; flex-shrink: 0; }
-:root .valueRow { display: flex; align-items: center; width: 100%; gap: 6px; }
+:root .valueRow { display: flex; align-items: center; width: 100%; gap: 6px; margin-block-end: var(--kpi-wrap-gap, 0px); }
 /* 帯の数＋単位と差の印・行き先は、それぞれを分けず、並びきらない時だけ次の行へ送る。 */
 :root .card:is([data-kpi-presentation='band'], .strip > .card, :where(:has(> .valueRow > .valueActionSlot))) > .valueRow:has(> .value):has(> :is(.delta:not(:empty), .valueActionSlot)) {
   flex-wrap: wrap;
   row-gap: var(--space-2);
 }
-/* 差の札か行き先がある行は、数の箱を物差しにして札のぶんも差し引く（札を次の行へ落とさない）。 */
+/* 同じ行に札か行き先がある時は、その幅を差し引いた数の箱を物差しにする。 */
 :root .card:is([data-kpi-presentation='band'], .strip > .card, :where(:has(> .valueRow > .valueActionSlot))) > .valueRow:has(> :is(.delta:not(:empty), .valueActionSlot)) > .value {
   container: kpi-value / inline-size;
   min-width: 0;
@@ -209,10 +209,14 @@ button.badge:focus-visible { outline: 2px solid var(--color-focus-ring); outline
 :root .card:is([data-kpi-presentation='band'], .strip > .card, :where(:has(> .valueRow > .valueActionSlot))) > .valueRow:has(> :is(.delta:not(:empty), .valueActionSlot)) > .delta > * {
   padding-inline: var(--space-6);
 }
-/* cell の大きな数は札のために本文サイズまで縮めない。自然な数字幅を確保し、
-   札と一緒に収まらない時は札だけを次の行へ送る。帯の通常マスは既存の1行を保つ。 */
-:root .strip > .card[data-kpi-presentation='cell'] > .valueRow:has(> .delta:not(:empty)) > .value {
+/* 大きな数と単位の幅を先に確保し、収まらない札・行き先だけを次の行へ送る。
+   札のために数の箱を単位より狭くすると、帯の字の大きさの計算が0になる。 */
+:root .strip > .card[data-kpi-presentation='cell'] > .valueRow:has(> .delta:not(:empty)) > .value,
+:root .strip[data-shared-part='kpi-band'] > .card[data-kpi-presentation='band'] > .valueRow:has(> :is(.delta:not(:empty), .valueActionSlot)) > .value:not(.textValueContainer) {
   flex: 1 0 min(100%, calc(var(--kpi-fit-chars, 1) * var(--tpl-band-number-size) * 0.62 + var(--kpi-fit-unit, 0px)));
+}
+:root .strip[data-shared-part='kpi-band'][data-kpi-density='compact'] > .card[data-kpi-presentation='band'] > .valueRow:has(> :is(.delta:not(:empty), .valueActionSlot)) > .value:not(.textValueContainer) {
+  flex-basis: min(100%, calc(var(--kpi-fit-chars, 1) * var(--tpl-band-compact-number-size) * 0.62 + var(--kpi-fit-unit, 0px)));
 }
 /* 数字と単位（人・通・件・%）は同じ下の線（ベースライン）に乗せる。箱の下端でそろえると字の大きさの差でずれる。 */
 :root .value {

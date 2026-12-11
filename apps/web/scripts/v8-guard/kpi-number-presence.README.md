@@ -25,6 +25,6 @@ node --test apps/web/scripts/v8-guard/kpi-number-presence-cases.mjs
 V8_GUARD_BASE=http://127.0.0.1:4973 node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/kpi-delta-row.test.mjs
 ```
 
-## 既知の実画面の対象外
+## 実画面で守る配置
 
-CI の実画面の点検はサロンの `/` が対象。飲食店の帯は対象に含めていない。1152幅の「今日の予約」は既存の幅計算で0pxになるため、対象にすると失敗する。幅の計算を直すときに、飲食店の1152幅も実画面の見張りに追加する。
+サロンと飲食店のダッシュボードを1152・1280・1440幅で点検する。1440幅では増減の札が数字の横にあることを守る。狭い幅は数字・単位の幅と札が収まらないマスだけ札を下へ回せる。数字の段と補足の段は横でそろえる。
