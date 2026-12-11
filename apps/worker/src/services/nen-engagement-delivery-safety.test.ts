@@ -135,8 +135,17 @@ describe('processNenDeliveries account and snapshot safety', () => {
 
     expect(pushViaHarnessProxy).toHaveBeenCalledWith(
       'https://proxy.example.com', 'account-token', 'U1', expect.any(Array),
-      'job-1:manual:2', undefined,
+      expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/), undefined,
     );
+  });
+
+  it('keeps retry keys stable within a generation and distinct across generations', async () => {
+    dbMocks.getFriendById.mockResolvedValue({ id: 'friend-1', line_user_id: 'U1', line_account_id: 'account-a', is_following: 1 });
+    dbMocks.getLineAccountById.mockResolvedValue({ id: 'account-a', channel_access_token: 'account-token' });
+    for (const generation of [1, 1, 2]) await processNenDeliveries(createDb('account-a', generation).db, { proxyBaseUrl: 'https://proxy.example.com', defaultAccessToken: '', now: new Date('2026-09-25T12:00:00+09:00') });
+    const keys = pushViaHarnessProxy.mock.calls.map(call => call[4]);
+    expect(keys[0]).toBe(keys[1]);
+    expect(keys[0]).not.toBe(keys[2]);
   });
 
   it('skips a queued review request when the friend responds before delivery', async () => {
