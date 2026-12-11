@@ -51,14 +51,18 @@ export class FriendsResource {
     content: string,
     messageType: MessageType = 'text',
     altText?: string,
-    options?: { trackLinks?: boolean },
+    options?: { trackLinks?: boolean; idempotencyKey?: string },
   ): Promise<{ messageId: string }> {
+    const key = options?.idempotencyKey?.trim() || crypto.randomUUID()
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(key)) {
+      throw new TypeError('idempotencyKey must be an RFC 4122 UUID (v1-v5)')
+    }
     const res = await this.http.post<ApiResponse<{ messageId: string }>>(`/api/friends/${friendId}/messages`, {
       messageType,
       content,
       ...(altText ? { altText } : {}),
       ...(options?.trackLinks !== undefined ? { trackLinks: options.trackLinks } : {}),
-    })
+    }, { 'Idempotency-Key': key })
     return res.data
   }
 
