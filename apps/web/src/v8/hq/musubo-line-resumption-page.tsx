@@ -161,10 +161,16 @@ export function MusuboLineResumptionCompletePage() {
     setFailure(undefined)
     try {
       const resume = await api.musuboLineResumption.get()
-      if (!resume.success) return 'failed'
+      if (!resume.success) {
+        setFailure(new Error(resume.error))
+        return 'failed'
+      }
       return resume.data.reconciliationPending ? 'pending' : 'not_resumed'
     } catch (caught) {
-      return caught instanceof ApiError && caught.code === 'MUSUBO_RESUMPTION_LINE_RECONNECT' ? 'not_resumed' : 'failed'
+      if (caught instanceof ApiError && caught.code === 'MUSUBO_RESUMPTION_LINE_RECONNECT') return 'not_resumed'
+      // 再開の状態の読みの失敗も残す（403 は権限の1枚、429 は待ち秒数の案内にするため）。
+      setFailure(caught)
+      return 'failed'
     }
   }, [])
   const reload = useCallback(async (showLoading: boolean) => {

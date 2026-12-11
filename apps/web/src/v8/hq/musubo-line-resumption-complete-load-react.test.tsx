@@ -128,4 +128,28 @@ describe('利用再開の完了を直接開いたとき', () => {
     await act(async () => { button('もう一度読み込む')!.click() })
     expect(calls.resumption.complete).toHaveBeenCalledTimes(2)
   })
+  it('完了の結果が409のあと、再開の状態の読みが403なら、オーナーへ頼む1枚にする', async () => {
+    calls.resumption.complete.mockRejectedValue(conflict())
+    calls.resumption.get.mockRejectedValue(new ApiError(403, 'サーバーの理由文'))
+    await render(<MusuboLineResumptionCompletePage />)
+    expectForbidden('オーナーに権限を頼んでください。')
+  })
+
+  it('完了の結果が409のあと、再開の状態の読みが429なら、待ち秒数を添えて再試行を残す', async () => {
+    calls.resumption.complete.mockRejectedValue(conflict())
+    calls.resumption.get.mockRejectedValue(new ApiError(429, undefined, undefined, undefined, undefined, 30))
+    await render(<MusuboLineResumptionCompletePage />)
+    expect(host.textContent).toContain('30秒ほど待って')
+    expect(button('もう一度読み込む')).toBeDefined()
+  })
+
+  it('完了の結果が409のあと、再開の状態が success:false なら、確認中とも未再開とも断定せず再試行を出す', async () => {
+    calls.resumption.complete.mockRejectedValue(conflict())
+    calls.resumption.get.mockResolvedValue({ success: false, error: '再開の状態を確認できませんでした' })
+    await render(<MusuboLineResumptionCompletePage />)
+    expect(host.textContent).toContain('利用再開の結果を読み込めませんでした')
+    expect(host.textContent).not.toContain('お支払いとLINE接続を確認しています')
+    expect(host.textContent).not.toContain('まだ完了していません')
+    expect(button('もう一度読み込む')).toBeDefined()
+  })
 })
