@@ -3,6 +3,8 @@ import {createHmac} from 'node:crypto';
 import {Hono} from 'hono';
 import {createTestD1,insertFriend} from '../test-utils/d1-sqlite.js';
 import type {Env} from '../worker-env.js';
+const sourceMode=vi.hoisted(()=>({value:'musubo'}));
+vi.mock('../services/mileage-ec-source.js',()=>({resolveMileageSource:async()=>sourceMode.value}));
 const apply=vi.hoisted(()=>vi.fn(async()=>({event:{id:'event'}})));
 vi.mock('@line-crm/db',async original=>({...await original<typeof import('@line-crm/db')>(),applyMileageRulesForEvent:apply}));
 import {instagramEngagement} from './instagram-engagement.js';
@@ -22,5 +24,7 @@ it('tenant boundary: external engagement requires signature, role and visible fr
  expect((await call('other')).status).toBe(404);
  expect(apply).not.toHaveBeenCalled();
  expect((await call('own')).status).toBe(202);expect(apply).toHaveBeenCalledOnce();
+ sourceMode.value='ec';
+ expect((await call('own')).status).toBe(409);expect(apply).toHaveBeenCalledOnce();
  }finally{f.raw.close()}
 });

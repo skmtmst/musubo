@@ -6,9 +6,10 @@ const dbMocks = {
   getPlatformSetting: async () => 'false', // Explicit Off fixture for route authorization.
   getStaffByApiKey: vi.fn().mockResolvedValue(null),
   applyMileageRulesForEvent: vi.fn(),
-  getFriendById: async()=>({id:'friend-1',line_account_id:null}),
+  getFriendById: async()=>({id:'friend-1',line_account_id:'a'}),
 };
 vi.mock('@line-crm/db', () => dbMocks);
+vi.mock('../services/mileage-write-guard.js',()=>({blockEcMileageWrite:async()=>null}));
 vi.mock('../services/account-access.js',()=>({canAccessAllLineAccounts:async()=>true}));
 
 const { authMiddleware } = await import('../middleware/auth.js');

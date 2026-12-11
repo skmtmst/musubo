@@ -1,3 +1,4 @@
+import { blockEcMileageWrite } from '../services/mileage-write-guard.js';
 import { requireRole } from '../middleware/role-guard.js';
 import { canAccessAllLineAccounts } from '../services/account-access.js';
 import { verifyInstagramSignature } from '../services/instagram.js';
@@ -57,9 +58,12 @@ instagramEngagement.post('/api/integrations/ig-harness/engagement', requireRole(
   }
 
   const friend=await getFriendById(c.env.DB,friendId);
-  if (!friend || !await canAccessAllLineAccounts(c.env.DB,c.get('staff'),[friend.line_account_id??null])) {
+  if (!friend?.line_account_id || !await canAccessAllLineAccounts(c.env.DB,c.get('staff'),[friend.line_account_id??null])) {
     return c.json({success:false,error:'friend_not_found'},404);
   }
+
+  const blocked=await blockEcMileageWrite(c,friend.line_account_id);
+  if(blocked)return blocked;
 
   try {
     const result = await applyMileageRulesForEvent(c.env.DB, {
