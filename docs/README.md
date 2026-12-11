@@ -1783,3 +1783,8 @@
 - [リッチメニューを作る・直す手順を別の画面に戻した反映履歴](release-log/unreleased/478-kenta-richmenu-page-back-1211.md) — 反映履歴、確認 2026-12-11。
 
 - [友だち4タブの一覧配置・タブ下線の修正履歴](release-log/unreleased/472-kenta-friends-tabs.md) — 反映履歴、確認 2026-12-12。
+
+- [共通の選択帯の確認と保留事項](bulk-select-unify-1211.md)
+- [共通の選択帯の反映履歴](release-log/unreleased/491-kenta-bulk-select-unify-1211.md)
+
+- [E15・E18 の W3 取り込み](e15-e18-on-w3-1212.md)
