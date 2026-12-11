@@ -1,4 +1,6 @@
 'use client'
+
+import { PreviewFirst } from '@/components/templates/preview-first'
 import FolderSelect from '@/components/shared/folder-select'
 
 import { requiredText } from '@/lib/form-requirement'
@@ -374,7 +376,13 @@ function InflowCreate() {
       : 'あいさつのメッセージが届く（右のスマホ）'
   const preview = (
     <div className={styles.side}>
-      <CardHeader size="stacked" title="お客さまはこの順に進みます" />
+      <PreviewFirst preview={<><div>
+        <LinePreview title={null} accountName={selectedAccount?.name ?? '公式アカウント'} caption="登録した日 10:00">
+          <LinePreviewMessage accountName={selectedAccount?.name ?? '公式アカウント'} avatar={(selectedAccount?.name ?? '公').slice(0, 1)} time="10:00">
+            {previewMessage}
+          </LinePreviewMessage>
+        </LinePreview>
+      </div></>}><CardHeader size="stacked" title="お客さまはこの順に進みます" />
       <Card variant="aside" gap="tight">
       <ol className={styles.steps}>
         <li className={styles.step}><span className={styles.stepNum} aria-hidden="true">1</span><span>QR コード・URL を開く</span></li>
@@ -383,13 +391,7 @@ function InflowCreate() {
         <li className={styles.step}><span className={`${styles.stepNum} ${styles.stepNumNow}`} aria-hidden="true">4</span><span>{step4}</span></li>
       </ol>
       </Card>
-      <div>
-        <LinePreview title={null} accountName={selectedAccount?.name ?? '公式アカウント'} caption="登録した日 10:00">
-          <LinePreviewMessage accountName={selectedAccount?.name ?? '公式アカウント'} avatar={(selectedAccount?.name ?? '公').slice(0, 1)} time="10:00">
-            {previewMessage}
-          </LinePreviewMessage>
-        </LinePreview>
-      </div>
+      </PreviewFirst>
     </div>
   )
 
