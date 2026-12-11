@@ -1467,7 +1467,7 @@ export default function RichMenusListV8() {
             ? { onConfirm: () => void clearDraftDefault(renderedDeleteRequest) } : {})}
         >
           <OperationTargetSummary accounts={[{ id: impactRequestRef.current?.accountId ?? '' }]} />
-          {impactPhase === 'loading' ? <p>LINEに登録されていないか確認しています…</p>
+          {impactPhase === 'loading' ? <p className={styles.impactFaint}>LINEに登録されていないか確認しています…</p>
             : impactPhase === 'error' || impact?.canClearDraftDefault !== true
               ? <Notice tone="danger">未公開でLINEに登録されていないことを確認できないため、既定の印を外せません。状態を読み直してからお試しください。</Notice>
               : null}
