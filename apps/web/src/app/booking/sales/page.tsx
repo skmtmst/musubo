@@ -1,5 +1,6 @@
 'use client'
 
+import ListState from '@/components/shared/list-state'
 import { PageHeading } from '@/components/templates/page-frame'
 
 import { useEffect, useState } from 'react'
@@ -49,8 +50,11 @@ function topMenus(menus: BookingSalesSummaryMenu[], pick: (menu: BookingSalesSum
 export default function BookingSalesPage() {
   const { selectedAccountId } = useAccount()
   const [period, setPeriod] = useState<SalesPeriodKey>('month')
-  const [summary, setSummary] = useState<BookingSalesSummary | null>(null)
+  const [loaded, setLoaded] = useState<{ scope: string; data: BookingSalesSummary } | null>(null)
+  const scope = `${selectedAccountId}:${period}`
+  const summary = loaded?.scope === scope ? loaded.data : null
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [attempt, setAttempt] = useState(0)
   const [openTile, setOpenTile] = useState<TileKey | null>(null)
 
   usePageTitle('予約からの売上')
@@ -62,38 +66,41 @@ export default function BookingSalesPage() {
   useEffect(() => {
     if (!selectedAccountId) {
       setStatus('ready')
-      setSummary(null)
+      setLoaded(null)
       return
     }
     let alive = true
     setStatus('loading')
+    setLoaded(null)
+    setOpenTile(null)
     const range = salesPeriodRange(period)
     bookingApi.getSalesSummary(selectedAccountId, range.from, range.to).then(
       (response) => {
         if (!alive) return
-        setSummary(response.data)
+        if (!response?.success || !response.data) throw new Error('sales_unavailable')
+        setLoaded({ scope, data: response.data })
         setStatus('ready')
       },
-      () => {
+    ).catch(() => {
         if (!alive) return
-        setSummary(null)
+        setLoaded(null)
         setStatus('error')
-      },
-    )
+      })
     return () => {
       alive = false
     }
-  }, [selectedAccountId, period])
+  }, [selectedAccountId, period, attempt, scope])
 
-  if (!selectedAccountId) {
-    return <p className={styles.center}>LINEアカウントを選んでください。</p>
-  }
-  if (status === 'loading' || !summary) {
-    return (
-      <div>
-        <p className={styles.center}>{status === 'error' ? '売上を読み込めませんでした。通信状態を確認してください。' : '読み込んでいます…'}</p>
-      </div>
-    )
+  const heading = <>
+    <PageHeading title="予約からの売上" />
+    <div className={styles.head}><SegmentedControl aria-label="集計する期間" options={PERIOD_OPTIONS}
+      value={period} onChange={next => { setPeriod(next); setOpenTile(null) }} /></div>
+  </>
+  if (!selectedAccountId || status !== 'ready' || !summary) {
+    return <div>{heading}<ListState kind={!selectedAccountId ? 'empty' : status === 'error' ? 'error' : 'loading'}
+      title={!selectedAccountId ? 'LINEアカウントを選んでください' : status === 'error' ? '売上を読み込めませんでした' : '売上を読み込んでいます'}
+      description={!selectedAccountId ? '画面上部で、売上を確認するLINEアカウントを選んでください。' : status === 'error' ? '売上の集計を取得できませんでした。期間を変更するか、もう一度読み込んでください。' : undefined}
+      onRetry={status === 'error' ? () => setAttempt(value => value + 1) : undefined} /></div>
   }
 
   const { total, previous, menus, weekdays } = summary
@@ -161,18 +168,7 @@ export default function BookingSalesPage() {
 
   return (
     <div>
-      <div><PageHeading title="予約からの売上" /></div>
-      <div className={styles.head}>
-        <SegmentedControl
-          aria-label="集計する期間"
-          options={PERIOD_OPTIONS}
-          value={period}
-          onChange={(next) => {
-            setPeriod(next)
-            setOpenTile(null)
-          }}
-        />
-      </div>
+      {heading}
 
       <div className={styles.tiles}>
         {tiles.map((tile) => (

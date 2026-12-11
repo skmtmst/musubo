@@ -286,3 +286,10 @@ it('本人確認を設定していないLINEログインの人には設定先を
  expect(screen.queryByRole('alertdialog')).toBeNull()
  expect(f.stop).not.toHaveBeenCalled()
 })
+
+ it.each([false, true])('停止の有無を読み違えない状態名で示す: %s', async stopped => {
+  f.activeIncidentId = stopped ? 'incident' : null
+  render(<EmergencyPage />)
+  expect(await screen.findByText(stopped ? '停止中' : '通常運転')).toBeTruthy()
+  expect(screen.queryByText('有効', { exact: true })).toBeNull()
+})
