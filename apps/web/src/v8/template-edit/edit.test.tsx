@@ -947,7 +947,7 @@ describe('クーポンの同じ編集画面と公開の失敗', () => {
   })
 })
 
-/* 承認前の案 A（代表3画面だけ）：メッセージを作る は必須が空でも主保存を押せ、押すと送らずに止める。 */
+/* 押せる保存：メッセージを作る画面は必須が空でも主保存を押せ、押すと送らずに止める。 */
 it('メッセージを作るは必須が空でも主保存を押せ、押すと送らずに「保存できません」と名前・本文の欄を赤くする', async () => {
   await mount('')
   const save = screen.getByRole('button', { name: '保存して公開' }) as HTMLButtonElement
@@ -965,7 +965,7 @@ it('メッセージを作るは必須が空でも主保存を押せ、押すと�
   expect(screen.getByText('保存できません。本文を入れてください。')).toBeTruthy()
 })
 
-/* 押せる保存（案 A）を当てた店の画面ごとの確かめ：押せる・押すと送らず「保存できません」と赤枠・最初の欄へ移る。 */
+/* 押せる保存を当てた店の画面ごとの確かめ：押せる・押すと送らず「保存できません」と赤枠・最初の欄へ移る。 */
 const missingLine = () => document.querySelector('[role="alert"][data-missing-input]')
 it('メッセージを編集：名前を空にしても押せ、押すと送らずに「保存できません」と名前の赤枠を出して名前へ移る', async () => {
   templatesApi.get.mockResolvedValue(detail())

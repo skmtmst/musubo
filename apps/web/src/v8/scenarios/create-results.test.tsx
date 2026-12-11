@@ -162,7 +162,7 @@ describe('作る①（dnzqC）', () => {
     expect(name.getAttribute('aria-required')).toBe('true')
     fireEvent.click(screen.getByRole('button', { name: 'シナリオを作るの説明' }))
     expect(screen.getByText('名前とフォルダを決め、配信方式を選んでから1通目を設定します。作ったあとは配信方式を変えられません。')).toBeTruthy()
-    /* 承認前の案 A（代表3画面だけ）：作る時は名前が空でも押せ、押すと作らずに欄を赤くして「保存できません」を出す。 */
+    /* 押せる保存：作る時もシナリオ名が空のまま押せ、押すと作らずに欄を赤くして「保存できません」を出す。 */
     const save = screen.getByRole('button', { name: /この方式で保存する/ }) as HTMLButtonElement
     expect(save.disabled).toBe(false)
     expect(save.hasAttribute('data-permission-locked')).toBe(false)

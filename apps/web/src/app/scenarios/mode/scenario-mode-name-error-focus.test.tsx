@@ -4,8 +4,8 @@ import { forgetSessionSnapshot } from '@/lib/session-snapshot'
 import { querySupplementaryPageAction } from '@/test-utils/page-action'
 // @vitest-environment happy-dom
 vi.mock('@/lib/staff-role', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/staff-role')>()), useStaffRole: () => 'owner' }))
-/* 作る（id なし）は承認前の案 A（代表3画面だけ）：名前が空でも押せ、押すと作らずに欄を赤くして「保存できません」を出す。
- * 編集（id あり）の押せない形と理由は create-existing.test.tsx で守る。 */
+/* 押せる保存：シナリオ名が空でも押せ、押すと作らずに欄を赤くして「保存できません」を出し、最初の欄へ移る。
+ * 編集（id あり）の確かめは create-existing.test.tsx で守る。 */
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'

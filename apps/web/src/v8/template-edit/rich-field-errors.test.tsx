@@ -40,7 +40,7 @@ it('名前・画像が空、面 B の URL が空なら送らず、それぞれ�
   expect(create).not.toHaveBeenCalled()
 })
 
-/* 承認前の案 A（代表3画面だけ）：必須が空でも主保存は押せ、押すと送らずに「保存できません」と足りない欄の赤を出す。 */
+/* 押せる保存：必須が空でも主保存は押せ、押すと送らずに「保存できません」と足りない欄の赤枠を出す。 */
 const missingLine = () => document.querySelector('[role="alert"][data-missing-input]')
 it('空の画像と名前でも主保存は押せ、押すと送らずに「保存できません」と名前・画像の欄を赤くして名前へ移る', async () => {
   render(<TemplateRichEditor />)

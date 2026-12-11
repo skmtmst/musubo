@@ -1726,9 +1726,4 @@
 - [Googleの審査の手順書の見直しの反映履歴](release-log/unreleased/432-claude-google-review-manual-fix.md) — 反映履歴、確認 2026-12-10。
 - [統括のバナー生成の配る窓の反映履歴](release-log/unreleased/433-claude-hq-banner-distribute-popup.md) — 反映履歴、確認 2026-12-10。
 - [予約メールのぐるなびの予約者名の直しの反映履歴](release-log/unreleased/438-claude-reservation-mail-gurunavi-name.md) — 反映履歴、確認 2026-12-10。
-- [保存のボタンを押せる形にする案（3画面・承認待ち）の反映履歴](release-log/unreleased/0000-kenta-approval-visuals-1211-d2.md) — 反映履歴、確認 2026-12-11。
-- [店のテンプレートの作る・編集で保存のボタンを押せるようにした反映履歴](release-log/unreleased/0000-kenta-approval-visuals-1211-store-templates.md) — 反映履歴、確認 2026-12-11。
-- [統括のテンプレートと吹き出しの引き出しで保存のボタンを押せるようにした反映履歴](release-log/unreleased/0000-kenta-approval-visuals-1211-hq-templates.md) — 反映履歴、確認 2026-12-11。
-- [シナリオ・回答フォーム・バナー・飲食店の作成と編集で保存のボタンを押せるようにした反映履歴](release-log/unreleased/0000-kenta-approval-visuals-1211-others.md) — 反映履歴、確認 2026-12-11。
-- [シナリオの通・ファイルを入れる窓・スタイルを選ぶ窓で保存のボタンを押せるようにし、動画のプレビュー画像の行き止まりを直した反映履歴](release-log/unreleased/0000-kenta-approval-visuals-1211-candidates.md) — 反映履歴、確認 2026-12-11。
-- [必須が空のまま保存を押した時に1回目の押しが効かないことがあったのを直した反映履歴](release-log/unreleased/0000-kenta-approval-visuals-1211-press-shift.md) — 反映履歴、確認 2026-12-11。
+- [必須の欄が空でも保存のボタンを押せるようにし、足りない欄を赤い枠で知らせて移るようにした反映履歴](release-log/unreleased/0000-kenta-approval-visuals-1211.md) — 反映履歴、確認 2026-12-11。
