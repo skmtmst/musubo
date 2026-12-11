@@ -27,7 +27,7 @@ import { useAccount } from '@/contexts/account-context'
 import { usePermissionAccess } from '@/lib/use-feature-access'
 import { useBookingEdit } from './lib/edit-permission'
 import { classifyApiFailure, describeApiFailure, permissionDeniedMessage } from '@/components/shared/api-error-message'
-import { formatNumber } from '@/lib/format'
+import { formatNumber, formatTime } from '@/lib/format'
 import { api, ApiError, bookingApi, type BookingMenu, type BookingMenuWrite, type BookingResource, type BookingSettings, type BookingStaff, type StaffMenuMatrix } from '@/lib/api'
 import type { Tag } from '@line-crm/shared'
 import { bookingMenuBufferError, bookingMenuDurationError, bookingMenuError, bookingMenuNameError } from './lib/menu-validation'
@@ -85,11 +85,13 @@ type DraftMenu = Pick<
   'id' | 'name' | 'category_label' | 'description' | 'duration_minutes' | 'base_price' | 'price_mode' | 'sort_order' | 'is_active' | 'auto_tag_id'
 >
 
-function conflictTime(iso: string | null | undefined): string {
-  if (!iso) return ''
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return ''
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+export function conflictTime(iso: string | null | undefined): string {
+  // メニューの版の古い既定値は、時間帯の付いていない日本時間。
+  // 共通書式へ渡す前に明示し、世界時として読まれるのを防ぐ。
+  const value = typeof iso === 'string' && /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(iso) && !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(iso)
+    ? `${iso.replace(' ', 'T')}+09:00`
+    : iso
+  return formatTime(value, '')
 }
 
 /** 編集中身の読み込み待ちの骨組み（本物と同じ段の形。読み上げは呼び出し側の aria-busy で1回だけ）。 */
