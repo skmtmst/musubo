@@ -1726,4 +1726,4 @@
 - [Googleの審査の手順書の見直しの反映履歴](release-log/unreleased/432-claude-google-review-manual-fix.md) — 反映履歴、確認 2026-12-10。
 - [統括のバナー生成の配る窓の反映履歴](release-log/unreleased/433-claude-hq-banner-distribute-popup.md) — 反映履歴、確認 2026-12-10。
 - [予約メールのぐるなびの予約者名の直しの反映履歴](release-log/unreleased/438-claude-reservation-mail-gurunavi-name.md) — 反映履歴、確認 2026-12-10。
-- [管理画面の小さな直し（画面の束A：停止卓・お問い合わせ料金・保存した配信条件の説明ほか）の反映履歴](release-log/unreleased/0000-kenta-screen-bundle-a-1211.md) — 反映履歴、確認 2026-12-11。
+- [管理画面の小さな直し（画面の束A：停止卓・お問い合わせ料金・保存した配信条件の説明ほか）の反映履歴](release-log/unreleased/462-kenta-screen-bundle-a-1211.md) — 反映履歴、確認 2026-12-11。
