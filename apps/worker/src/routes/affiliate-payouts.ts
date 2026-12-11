@@ -240,7 +240,15 @@ affiliatePayouts.post(
       if (!replay && (Number(exportData.batch.version) !== version || exportData.batch.state !== 'created')) {
         return c.json({ success: false, error: '支払バッチが更新されています', code: 'VERSION_CONFLICT' }, 409);
       }
-      if (!replay) {
+      // Original exporter identity lives with the immutable CSV; legacy exports
+      // without this metadata always require a new step-up grant (no migration).
+      const originalObject = replay && exportData.batch.export_object_key
+        ? await c.env.IMAGES.head(exportData.batch.export_object_key) : null;
+      const exportAge = Date.now() - Date.parse(exportData.batch.exported_at ?? '');
+      const sameStaffRetry = replay
+        && originalObject?.customMetadata?.exportedByStaffId === c.get('staff')!.id
+        && exportAge >= 0 && exportAge <= 15 * 60_000;
+      if (!sameStaffRetry) {
         const stepUpToken = c.req.header('X-Step-Up-Token')?.trim();
         if (!stepUpToken || !await consumeStepUpGrant(c.env.DB, {
           tokenHash: await sha256Hex(stepUpToken), staffId: c.get('staff')!.id,
@@ -250,24 +258,32 @@ affiliatePayouts.post(
           return c.json({ success: false, error: 'CSV出力には二段階認証による再認証が必要です', code: 'STEP_UP_REQUIRED' }, 428);
         }
       }
-      const decrypted = await Promise.all(exportData.lines.map(async (line) => ({
-        ...line,
-        accountNumber: await decryptCredential(line.encryptedAccountNumber, c.env.LINE_CREDENTIAL_ENCRYPTION_KEY),
-      })));
-      const csv = '\uFEFF' + [
-        ['bank_code', 'bank_name', 'branch_code', 'branch_name', 'account_type', 'account_number', 'account_holder', 'amount_jpy'],
-        ...decrypted.map((line) => [
-          line.bankCode, line.bankName, line.branchCode, line.branchName,
-          line.accountType === 'ordinary' ? '1' : '2', line.accountNumber,
-          line.accountHolderName, line.amount,
-        ]),
-      ].map((row) => row.map(csvCell).join(',')).join('\r\n') + '\r\n';
-      const bytes = new TextEncoder().encode(csv);
-      const checksum = await sha256Hex(csv);
+      let objectKey = exportData.batch.export_object_key;
+      let checksum = exportData.batch.file_checksum;
+      if (!replay) {
+        const decrypted = await Promise.all(exportData.lines.map(async (line) => ({
+          ...line,
+          accountNumber: await decryptCredential(line.encryptedAccountNumber, c.env.LINE_CREDENTIAL_ENCRYPTION_KEY),
+        })));
+        const csv = '\uFEFF' + [
+          ['bank_code', 'bank_name', 'branch_code', 'branch_name', 'account_type', 'account_number', 'account_holder', 'amount_jpy'],
+          ...decrypted.map((line) => [
+            line.bankCode, line.bankName, line.branchCode, line.branchName,
+            line.accountType === 'ordinary' ? '1' : '2', line.accountNumber,
+            line.accountHolderName, line.amount,
+          ]),
+        ].map((row) => row.map(csvCell).join(',')).join('\r\n') + '\r\n';
+        const bytes = new TextEncoder().encode(csv);
+        checksum = await sha256Hex(csv);
+        objectKey = `affiliate-payouts/${lineAccountId}/${batchId}-${checksum.slice(0, 12)}.csv`;
+        await c.env.IMAGES.put(objectKey, bytes, {
+          httpMetadata: { contentType: 'text/csv; charset=utf-8' },
+          customMetadata: { exportedByStaffId: c.get('staff')!.id },
+        });
+      }
+      if (!objectKey || !checksum) return c.json({ success: false, error: '出力ファイルが見つかりません' }, 404);
       const token = randomToken();
-      const objectKey = `affiliate-payouts/${lineAccountId}/${batchId}-${checksum.slice(0, 12)}.csv`;
       const expiresAt = new Date(Date.now() + 15 * 60_000).toISOString();
-      await c.env.IMAGES.put(objectKey, bytes, { httpMetadata: { contentType: 'text/csv; charset=utf-8' } });
       const result = await markAffiliatePayoutExported(c.env.DB, {
         tenantId: tenantId(c), lineAccountId, batchId,
         expectedVersion: version, idempotencyKey: key, requestFingerprint, objectKey,

@@ -26,6 +26,7 @@ const { affiliatePayouts } = await import('./affiliate-payouts.js');
 
 const bucket = {
   put: vi.fn(),
+  head: vi.fn(),
   get: vi.fn(),
 };
 const env = {
@@ -35,11 +36,11 @@ const env = {
   LINE_CHANNEL_ACCESS_TOKEN: 'line-token',
 } as unknown as Env['Bindings'];
 
-function app(role: 'owner' | 'admin' | 'staff' = 'owner', permissionKeys: string[] = []) {
+function app(role: 'owner' | 'admin' | 'staff' = 'owner', permissionKeys: string[] = [], staffId = 'staff-1') {
   const instance = new Hono<Env>();
   instance.use('*', async (c, next) => {
     c.set('staff', {
-      id: 'staff-1', name: '担当', role, readOnly: false,
+      id: staffId, name: '担当', role, readOnly: false,
       tenantId: 'tenant-1', permissionKeys,
     });
     await next();
@@ -50,9 +51,9 @@ function app(role: 'owner' | 'admin' | 'staff' = 'owner', permissionKeys: string
 
 function request(
   path: string,
-  options: { method?: string; body?: unknown; headers?: Record<string, string>; role?: 'owner' | 'admin' | 'staff'; permissions?: string[] } = {},
+  options: { method?: string; body?: unknown; headers?: Record<string, string>; role?: 'owner' | 'admin' | 'staff'; permissions?: string[]; staffId?: string } = {},
 ) {
-  return app(options.role, options.permissions).fetch(new Request(`https://example.com${path}`, {
+  return app(options.role, options.permissions, options.staffId).fetch(new Request(`https://example.com${path}`, {
     method: options.method,
     headers: { 'content-type': 'application/json', ...options.headers },
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
@@ -93,6 +94,7 @@ beforeEach(() => {
     kind: 'exported', batch: { id: 'batch-1', version: 2, state: 'exported' }, objectKey: 'payout.csv',
   });
   bucket.put.mockResolvedValue(undefined);
+  bucket.head.mockResolvedValue({ customMetadata: { exportedByStaffId: 'staff-1' } });
   bucket.get.mockResolvedValue({ body: 'csv' });
   dbMocks.getAffiliateStatementReplay.mockResolvedValue(null);
   dbMocks.prepareAffiliateStatement.mockResolvedValue({
@@ -235,7 +237,7 @@ describe('prelaunch CSV safety and retry checks', () => {
   it('allows an identical retry without consuming another one-time grant', async () => {
     const { sha256Hex } = await import('../middleware/auth.js');
     const original = await dbMocks.getAffiliatePayoutBatchExport();
-    dbMocks.getAffiliatePayoutBatchExport.mockResolvedValueOnce({ ...original, batch: { ...original.batch, state: 'exported', version: 2, export_idempotency_key: headers['Idempotency-Key'], export_request_fingerprint: await sha256Hex(JSON.stringify(body)) } });
+    dbMocks.getAffiliatePayoutBatchExport.mockResolvedValueOnce({ ...original, batch: { ...original.batch, state: 'exported', version: 2, exported_at: new Date().toISOString(), export_object_key: 'payout.csv', file_checksum: 'checksum', export_idempotency_key: headers['Idempotency-Key'], export_request_fingerprint: await sha256Hex(JSON.stringify(body)) } });
     dbMocks.consumeStepUpGrant.mockResolvedValue(false);
     expect((await request(path, { method: 'POST', body, headers })).status).toBe(200);
     expect(dbMocks.consumeStepUpGrant).not.toHaveBeenCalled();
@@ -244,5 +246,45 @@ describe('prelaunch CSV safety and retry checks', () => {
     dbMocks.getAffiliatePayoutBatchExport.mockResolvedValueOnce({ batch: { version: 2, state: 'exported', export_idempotency_key: 'other' }, lines: [] });
     expect((await request(path, { method: 'POST', body, headers })).status).toBe(409);
     expect(dbMocks.consumeStepUpGrant).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('bounded payout export retries', () => {
+  const body = { lineAccountId: 'account-1', expectedVersion: 1 };
+  const headers = { 'Idempotency-Key': 'payout-export-request-1' };
+  async function prepareRetry(minutes: number) {
+    const { sha256Hex } = await import('../middleware/auth.js');
+    const original = await dbMocks.getAffiliatePayoutBatchExport();
+    dbMocks.getAffiliatePayoutBatchExport.mockResolvedValue({ ...original, batch: {
+      ...original.batch, state: 'exported', version: 2, exported_at: new Date(Date.now() - minutes * 60_000).toISOString(),
+      export_object_key: 'payout.csv', file_checksum: 'checksum',
+      export_idempotency_key: headers['Idempotency-Key'], export_request_fingerprint: await sha256Hex(JSON.stringify(body)),
+    } });
+  }
+  it.each([
+    ['staff-2', 1], ['staff-1', 16],
+  ])('requires a token for staff %s after %s minutes', async (staffId, minutes) => {
+    await prepareRetry(Number(minutes));
+    const options = { method: 'POST', body, headers, staffId: String(staffId) };
+    expect((await request('/api/affiliate-payout-batches/batch-1/export', options)).status).toBe(428);
+    expect((await request('/api/affiliate-payout-batches/batch-1/export', { ...options, headers: { ...headers, 'X-Step-Up-Token': 'fresh' } })).status).toBe(200);
+    expect(dbMocks.consumeStepUpGrant).toHaveBeenCalledOnce();
+  });
+  it('lets the original staff retry within fifteen minutes without another grant or CSV write', async () => {
+    await prepareRetry(14);
+    expect((await request('/api/affiliate-payout-batches/batch-1/export', { method: 'POST', body, headers })).status).toBe(200);
+    expect(dbMocks.consumeStepUpGrant).not.toHaveBeenCalled();
+    expect(bucket.put).not.toHaveBeenCalled();
+    expect(dbMocks.decryptCredential).not.toHaveBeenCalled();
+  });
+  it('requires reauthentication for legacy exports without original staff metadata', async () => {
+    await prepareRetry(1);
+    bucket.head.mockResolvedValue(null);
+    expect((await request('/api/affiliate-payout-batches/batch-1/export', { method: 'POST', body, headers })).status).toBe(428);
+  });
+  it('stores the original exporter with the first CSV', async () => {
+    expect((await request('/api/affiliate-payout-batches/batch-1/export', { method: 'POST', body, headers: { ...headers, 'X-Step-Up-Token': 'fresh' } })).status).toBe(200);
+    expect(bucket.put.mock.calls[0][2].customMetadata).toEqual({ exportedByStaffId: 'staff-1' });
   });
 });
