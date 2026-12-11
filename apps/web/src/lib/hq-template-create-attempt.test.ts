@@ -1,3 +1,4 @@
+import { hqRichMenuDefinitionFromSeed } from './hq-rich-menu-create'
 import { describe, expect, it } from 'vitest'
 import { emptyLayout } from '@line-crm/shared'
 import { clearCreationAttempt, clearEditorDraft, creationStorageKey, editorDraftStorageKey, loadCreationAttempt, loadEditorDraft, persistCreationAttempt, persistEditorDraft } from './hq-template-create-attempt'
@@ -152,4 +153,19 @@ it('壊れた途中入力の構造は復元せず、失敗を知らせる', () =
   expect(loadEditorDraft(s, scope, 'template', 'research', () => { notified = true })).toBeNull()
   expect(notified).toBe(true)
   expect(s.getItem(key)).toBeNull()
+})
+
+it.each(['all', 'store', 'tag'] as const)('生成した統括メニューの表示設定を保存・復元できる: %s', audience => {
+  const definition = hqRichMenuDefinitionFromSeed({ name: '案内', chatBarText: '開く', size: 'large', defaultPageId: 'page', displayOrder: 7, displayAudience: audience, displayTagName: '会員', defaultOpen: true, folderId: null,
+    pages: [{ id: 'page', name: 'トップ', imageR2Key: 'hq-templates/image.png', areas: [] }] })
+  const item = { requestId: 'request-menu', distribute: false, input: { type: 'rich_menu' as const, name: '案内', definition } }
+  const port = storage()
+  persistCreationAttempt(port, scope, 'rich_menu', item)
+  expect(loadCreationAttempt(port, scope, 'rich_menu')).toEqual(item)
+})
+
+it.each([{ displayOrder: -1 }, { displayAudience: 'unknown' }, { defaultOpen: 'yes' }, { displayAudience: 'tag', displayTagName: '' }, { token: 'fixture' }])('統括メニューの不正な表示設定は保存しない: %j', patch => {
+  const definition = hqRichMenuDefinitionFromSeed({ name: '案内', chatBarText: '開く', size: 'large', defaultPageId: 'page', displayOrder: 0, displayAudience: 'all', displayTagName: '', defaultOpen: true, folderId: null, pages: [{ id: 'page', name: 'トップ', imageR2Key: 'image.png', areas: [] }] })
+  Object.assign(definition.richMenu, patch)
+  expect(() => persistCreationAttempt(storage(), scope, 'rich_menu', { requestId: 'request-menu', distribute: false, input: { type: 'rich_menu', name: '案内', definition } })).toThrow()
 })

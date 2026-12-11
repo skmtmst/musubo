@@ -73,7 +73,11 @@ function validAttempt(value: unknown): value is CreationAttempt {
   if (input.type === 'rich_menu') {
     if (!object(definition, ['schemaVersion', 'richMenu']) || definition.schemaVersion !== 1) return false
     const menu = definition.richMenu
-    if (!object(menu, ['id', 'name', 'chatBarText', 'size', 'defaultPageId', 'pages']) || !identifier(menu.id) || !text(menu.name, 200) || !text(menu.chatBarText, 14) || !['large', 'compact'].includes(String(menu.size)) || !identifier(menu.defaultPageId) || !Array.isArray(menu.pages) || !menu.pages.length || menu.pages.length > 10) return false
+    if (!object(menu, ['id', 'name', 'chatBarText', 'size', 'defaultPageId', 'pages', 'displayOrder', 'displayAudience', 'displayTagName', 'defaultOpen']) || !identifier(menu.id) || !text(menu.name, 200) || !text(menu.chatBarText, 14) || !['large', 'compact'].includes(String(menu.size)) || !identifier(menu.defaultPageId) || !Array.isArray(menu.pages) || !menu.pages.length || menu.pages.length > 10) return false
+    if (menu.displayOrder !== undefined && !integerBetween(menu.displayOrder, 0, Number.MAX_SAFE_INTEGER)) return false
+    if (menu.displayAudience !== undefined && !['all', 'store', 'tag'].includes(String(menu.displayAudience))) return false
+    if (menu.defaultOpen !== undefined && typeof menu.defaultOpen !== 'boolean') return false
+    if (menu.displayAudience === 'tag' ? !text(menu.displayTagName, 200) || !menu.displayTagName.trim() : menu.displayTagName !== undefined) return false
     return menu.pages.every(page => object(page, ['id', 'name', 'imageR2Key', 'areas']) && identifier(page.id) && text(page.name, 200) && text(page.imageR2Key, 1024) && Array.isArray(page.areas) && page.areas.length <= 20 && page.areas.every(area => {
       if (!object(area, ['id', 'bounds', 'actionType', 'actionData', 'intent', 'label', 'tagIds', 'formId', 'templateId', 'scenarioId']) || !identifier(area.id) || !object(area.bounds, ['x', 'y', 'width', 'height']) || !Object.values(area.bounds).every(Number.isSafeInteger) || !object(area.actionData, ['uri', 'text', 'targetPageId']) || !Object.values(area.actionData).every(entry => text(entry, 2000))) return false
       return ['uri', 'message', 'postback', 'richmenuswitch'].includes(String(area.actionType)) && (area.intent === undefined || ['url', 'text', 'form', 'template', 'switch'].includes(String(area.intent))) && optionalText(area.label, 200)
