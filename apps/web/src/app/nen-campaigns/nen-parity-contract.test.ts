@@ -11,6 +11,8 @@ const network = vi.hoisted(() => ({
   flowMetrics: vi.fn(),
   columnMetrics: vi.fn(),
   deliveries: vi.fn(),
+  delivery: vi.fn(),
+  retryDelivery: vi.fn(),
   birthdayCoupon: vi.fn(),
   columnAudience: vi.fn(),
   importColumns: vi.fn(),
@@ -54,6 +56,8 @@ vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/a
         flowMetrics: network.flowMetrics,
         columnMetrics: network.columnMetrics,
         deliveries: network.deliveries,
+        delivery: network.delivery,
+        retryDelivery: network.retryDelivery,
         birthdayCoupon: network.birthdayCoupon,
         columnAudience: network.columnAudience,
         importColumns: network.importColumns,
@@ -214,5 +218,85 @@ describe('V8 NEN配信の取得と操作の振る舞い', () => {
     render(React.createElement(NenCampaignsPage))
     await waitFor(() => expect(network.settings).toHaveBeenCalledWith('account-a'))
     expect(network.flowMetrics).toHaveBeenCalledWith('account-a', expect.objectContaining({ from: expect.any(String), to: expect.any(String) }))
+  })
+
+  it('ページ本体の送った履歴から個別再送するとき、確認ダイアログ確定までretryDelivery APIを呼ばず失敗時は窓内に残す', async () => {
+    const failedDelivery = {
+      id: 'd-fail-1',
+      campaignKey: 'order_thanks',
+      label: '注文ありがとうございます',
+      friendId: 'f-99',
+      friendName: '山田 太郎',
+      lineAccountName: '公式A',
+      scheduledAt: '2026-08-23T20:00:00+09:00',
+      sentAt: null,
+      status: 'failed',
+      attempts: 5,
+      unmetReason: '送信失敗',
+      unmetReasonCode: null,
+      reaction: { value: null, state: 'unavailable', reason: '取れません' },
+      version: 2,
+      updatedAt: '2026-08-23T20:00:00+09:00',
+    }
+    network.deliveries.mockResolvedValue({
+      success: true,
+      data: { ...DELIVERIES, deliveries: [failedDelivery] },
+    })
+    network.delivery.mockResolvedValue({
+      success: true,
+      data: {
+        ...failedDelivery,
+        trigger: '注文が確定',
+        content: {
+          title: 'ご注文ありがとうございます',
+          bodyText: '発送まで今しばらくお待ちください。',
+          buttonLabel: '注文を見る',
+          buttonUrl: 'https://example.com/orders/1',
+          imageUrl: null,
+          state: 'available',
+          reason: null,
+        },
+      },
+    })
+    network.retryDelivery
+      .mockResolvedValueOnce({ success: false, error: 'conflict' })
+      .mockResolvedValueOnce({ success: true, data: { id: 'd-fail-1', status: 'pending', version: 3, attempts: 0 } })
+
+    render(React.createElement(NenCampaignsPage))
+    await waitFor(() => expect(network.settings).toHaveBeenCalledWith('account-a'))
+
+    fireEvent.click(screen.getByRole('tab', { name: '送った履歴' }))
+    expect(await screen.findByText(/山田 太郎/)).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: '「注文ありがとうございます」の操作' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '再送待ちへ戻す' }))
+    expect(await screen.findByText('発送まで今しばらくお待ちください。')).toBeTruthy()
+
+    const reasonInput = document.querySelector('textarea') as HTMLTextAreaElement
+    fireEvent.change(reasonInput, { target: { value: '接続設定を更新したため再送' } })
+    fireEvent.click(screen.getByRole('button', { name: '再送待ちへ戻す' }))
+
+    expect(network.retryDelivery).not.toHaveBeenCalled()
+    const dialog = screen.getByRole('dialog')
+    expect(dialog.textContent).toContain('山田 太郎')
+    expect(dialog.textContent).toContain('ご注文ありがとうございます')
+    expect(dialog.textContent).toContain('発送まで今しばらくお待ちください。')
+    expect(dialog.textContent).toContain('接続設定を更新したため再送')
+
+    // 1回目：API失敗時はダイアログを閉じずエラーを表示する
+    const dialogButtons = () => Array.from(dialog.querySelectorAll('button'))
+    fireEvent.click(dialogButtons().find((b) => b.textContent?.trim() === '再送待ちへ戻す')!)
+    await waitFor(() => expect(network.retryDelivery).toHaveBeenCalledTimes(1))
+    expect(network.retryDelivery).toHaveBeenCalledWith('d-fail-1', {
+      lineAccountId: 'account-a',
+      expectedVersion: 2,
+      reason: '接続設定を更新したため再送',
+    })
+    await waitFor(() => expect(dialog.textContent).toContain('配信を再送待ちへ戻せませんでした'))
+
+    // 2回目：再試行で成功するとダイアログが閉じる
+    fireEvent.click(dialogButtons().find((b) => b.textContent?.trim() === 'もう一度')!)
+    await waitFor(() => expect(network.retryDelivery).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   })
 })
