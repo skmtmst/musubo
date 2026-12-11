@@ -56,6 +56,40 @@ describe('開店準備の札', () => {
     expect(screen.queryByRole('link')).toBeNull()
     expect(screen.queryByText(/開店準備/)).toBeNull()
   })
+  /*
+    統括の画面は店をまたぐ所。選択中の店（保存値から戻ることがある）の札を出すと、
+    押した先が店の「はじめの設定」になってしまう。どの状態の札も統括では出さない。
+  */
+  const refreshing = (state: 'refreshing' | 'failed') => ({ state, retry: vi.fn() })
+  const hqStates: Array<[string, SharedGuide]> = [
+    ['開ける札', value(2, 6, false)],
+    ['案内中の札', value(2, 6, false, makeGuide('active'))],
+    ['一時停止中の札', value(2, 6, false, makeGuide('paused'))],
+    ['確認中の札', { ...value(2, 6, false), refresh: refreshing('refreshing') }],
+    ['読み込めない札', { ...value(2, 6, false), refresh: refreshing('failed') }],
+    ['一時停止中に確認中の札', { ...value(2, 6, false, makeGuide('paused')), refresh: refreshing('refreshing') }],
+    ['はじめの設定の札', { ...value(2, 5, false), style: 'standard' }],
+  ]
+  it.each(['/hq', '/hq/templates', '/hq/templates/detail', '/hq/banners', '/hq/broadcasts', '/accounts/new'])('統括の画面 %s では、店の札をどの状態でも出さない', (pathname) => {
+    nav.pathname = pathname
+    for (const [, shared] of hqStates) {
+      const view = render(<GuideSharedProvider value={shared}><SetupChip /></GuideSharedProvider>)
+      expect(view.container.textContent).toBe('')
+      expect(view.container.querySelector('[data-setup-chip]')).toBeNull()
+      view.unmount()
+    }
+  })
+  it('統括から店の画面へ戻ると、店の札がまた出る', () => {
+    nav.pathname = '/hq/templates'
+    const view = render(<GuideSharedProvider value={value(2, 6, false)}><SetupChip /></GuideSharedProvider>)
+    expect(screen.queryByText(/開店準備/)).toBeNull()
+    nav.pathname = '/templates'
+    view.rerender(<GuideSharedProvider value={value(2, 6, false)}><SetupChip /></GuideSharedProvider>)
+    expect(screen.getByRole('link', { name: '開店準備 2/6。開店準備を開く' }).getAttribute('href')).toBe('/getting-started')
+    nav.pathname = '/hq'
+    view.rerender(<GuideSharedProvider value={value(2, 6, false)}><SetupChip /></GuideSharedProvider>)
+    expect(screen.queryByText(/開店準備/)).toBeNull()
+  })
   it('標準では「はじめの設定」、飲食店とECでは「開店準備」を札に出す', () => {
     const view = render(<GuideSharedProvider value={{ ...value(2, 5, false), style: 'standard' }}><SetupChip /></GuideSharedProvider>)
     expect(screen.getByRole('link', { name: 'はじめの設定 2/5。はじめの設定を開く' })).toBeTruthy()

@@ -34,6 +34,7 @@ HTTP契約は [API文書の一覧](../../../../../docs/README.md#api)、失敗�
 - [dialogs.test.tsx](dialogs.test.tsx)
 - [forms-tab-answers.test.tsx](forms-tab-answers.test.tsx)
 - [info-tab.test.tsx](info-tab.test.tsx)
+- [mileage-off.test.tsx](mileage-off.test.tsx)・[mileage-off-gate.test.tsx](mileage-off-gate.test.tsx)・[use-friend-detail-mileage.test.tsx](use-friend-detail-mileage.test.tsx)（マイルを使っていない店と、本当の読み込み失敗を分ける）
 - [use-friend-detail.test.tsx](use-friend-detail.test.tsx)
 
 実行：`NEXT_PUBLIC_API_URL=http://127.0.0.1:8788 pnpm --filter web test -- src/v8/friend-detail`。関連する入口の試験も実行してください。保存・入力保持・権限・別店舗・失敗からの回復を守り、文書の整合だけを動作の合格に数えません。

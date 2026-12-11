@@ -318,9 +318,18 @@ describe('読まない人・画面', () => {
     expect(net.gettingStarted).not.toHaveBeenCalled()
   })
 
-  it('統括の画面でも札を出す', async () => {
+  it('統括の画面では、選んでいる店の進み具合を読めていても札を出さず、店の画面へ戻るとまた出す', async () => {
+    function SummaryProbe() {
+      const shared = useSharedGuide()
+      return <p>{shared?.summary ? `進み具合 ${shared.summary.done}/${shared.summary.total}` : '進み具合なし'}</p>
+    }
     nav.path = '/hq'
-    render(<Shell />)
+    const view = render(<GuideHost><SetupChip /><SummaryProbe /></GuideHost>)
+    expect(await screen.findByText('進み具合 1/5')).toBeTruthy()
+    expect(screen.queryByText(/はじめの設定/)).toBeNull()
+    expect(screen.queryByRole('link', { name: /はじめの設定/ })).toBeNull()
+    nav.path = '/tags'
+    view.rerender(<GuideHost><SetupChip /><SummaryProbe /></GuideHost>)
     expect(await screen.findByRole('link', { name: 'はじめの設定 1/5。はじめの設定を開く' })).toBeTruthy()
   })
 })
