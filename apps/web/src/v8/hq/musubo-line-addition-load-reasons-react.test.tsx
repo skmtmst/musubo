@@ -46,6 +46,15 @@ const link = (label: string) =>
 async function render(node: React.ReactNode) {
   await act(async () => { root.render(node) })
 }
+
+/** 403 は固定の題と、頼む先の1行だけ。再試行は出さず、API の理由文も出さない。 */
+function expectForbidden(request: string) {
+  const box = host.querySelector('[data-target-missing="forbidden"]')
+  expect(box).not.toBeNull()
+  expect(box!.textContent).toBe('この画面を見る権限がありません' + request)
+  expect(button('もう一度読み込む')).toBeUndefined()
+  expect(host.textContent).not.toContain('サーバーの理由文')
+}
 const conflict = (code?: string, status = 409) => new ApiError(status, 'private-detail', code)
 
 describe('LINE追加の料金が読めないときの理由', () => {
@@ -82,9 +91,9 @@ describe('LINE追加の料金が読めないときの理由', () => {
 
   it('保留中の追加を開き直したときも、403は再開できない対象ではなく権限の案内にする', async () => {
     nav.query = '?additionId=addition-one'
-    calls.addition.get.mockRejectedValue(new ApiError(403))
+    calls.addition.get.mockRejectedValue(new ApiError(403, 'サーバーの理由文'))
     await render(<MusuboLineAddition />)
-    expect(host.textContent).toContain('統括の管理者に頼んでください')
+    expectForbidden('統括の管理者に権限を頼んでください。')
     expect(host.textContent).not.toContain('登録を再開できませんでした')
   })
 
@@ -97,10 +106,10 @@ describe('LINE追加の料金が読めないときの理由', () => {
   })
 
   it('閲覧のみの人には統括の管理者へ頼む案内を出す', async () => {
-    calls.addition.get.mockRejectedValue(new ApiError(403))
+    calls.addition.get.mockRejectedValue(new ApiError(403, 'サーバーの理由文'))
     await render(<MusuboLineAddition />)
     expect(host.textContent).toContain('権限がありません')
-    expect(host.textContent).toContain('統括の管理者に頼んでください')
+    expectForbidden('統括の管理者に権限を頼んでください。')
   })
 
   it('理由の code が無い409（理由を返す前のWorker）は理由を断定せず、再試行と請求の画面への道を出す', async () => {
@@ -117,6 +126,10 @@ describe('LINE追加の料金が読めないときの理由', () => {
       expect(host.textContent).not.toContain(reason)
     }
     expect(link('請求の画面で契約の状態を確かめる')?.getAttribute('href')).toBe('/hq/billing')
+    // 再試行と請求の画面への道は、同じ失敗のカードの中の操作として並べる（カードの外に浮かせない）。
+    const card = host.querySelector('[data-target-missing="error"]')
+    expect(card?.contains(button('もう一度読み込む')!)).toBe(true)
+    expect(card?.contains(link('請求の画面で契約の状態を確かめる')!)).toBe(true)
     await act(async () => { button('もう一度読み込む')!.click() })
     expect(calls.addition.get).toHaveBeenCalledTimes(2)
     expect(host.textContent).toContain('2個目のLINEを追加します')
@@ -144,6 +157,7 @@ describe('LINE追加の料金が読めないときの理由', () => {
     expect(host.textContent).toContain('LINE追加料金を読み込めませんでした')
     expect(button('もう一度読み込む')).toBeDefined()
     expect(link('請求の画面で契約の状態を確かめる')?.getAttribute('href')).toBe('/hq/billing')
+    expect(host.querySelector('[data-target-missing="error"]')?.contains(link('請求の画面で契約の状態を確かめる')!)).toBe(true)
   })
 
   it('理由の分からない失敗は今までどおり再試行で読み直せる', async () => {
