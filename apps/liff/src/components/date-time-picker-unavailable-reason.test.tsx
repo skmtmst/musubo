@@ -10,7 +10,7 @@ const staff: StaffItem = { id: 'staff', display_name: '指名なし', role: null
 const memory = new Map<string, string>();
 Object.defineProperty(window, 'localStorage', { configurable: true, value: { getItem: (key: string) => memory.get(key) ?? null, setItem: (key: string, value: string) => memory.set(key, value), removeItem: (key: string) => memory.delete(key) } });
 function settings(days = 7, dots = 1) { vi.mocked(api.bookingSettings).mockResolvedValue({ liff_date_view: 'calendar', liff_calendar_mode: 'month-only', liff_vacancy_dots: dots, booking_window_days: days }); }
-function draw(selected: { date: string; start: string } | null = null) { const select = vi.fn(), confirm = vi.fn(); render(<DateTimePicker menu={menu} staff={staff} selected={selected} onSelect={select} onConfirm={confirm} onBackToStaff={vi.fn()} />); return { select, confirm }; }
+function draw(selected: { date: string; start: string } | null = null) { const select = vi.fn(), confirm = vi.fn(), back = vi.fn(); render(<DateTimePicker menu={menu} staff={staff} selected={selected} onSelect={select} onConfirm={confirm} onBackToStaff={back} />); return { select, confirm, back }; }
 beforeEach(() => { vi.resetAllMocks(); memory.clear(); vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-11-01T03:00:00Z')); settings(); vi.mocked(api.availability).mockResolvedValue({ by_staff: [], closed_dates: [] }); });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 describe('予約できない理由の札', () => {
@@ -39,6 +39,10 @@ describe('予約できない理由の札', () => {
     ], unavailable_dates: { '2026-11-05': 'full' } }] });
     draw(); const full = await screen.findByRole('button', { name: '11月5日 満席' });
     expect(full.textContent).toContain('満席'); expect(full).toHaveProperty('disabled', true);
+    if (view === 'list') {
+      expect(full.className).toContain('bg-liff-off-bg');
+      expect(full.querySelector('.liff-num')?.className).toContain('text-liff-off-ink');
+    }
   });
   it('古い応答に理由がなくても空きと満席の選択を維持する', async () => {
     vi.mocked(api.availability).mockResolvedValue({ by_staff: [{ staff_id: 'staff', display_name: '指名なし', slots: [
@@ -48,4 +52,36 @@ describe('予約できない理由の札', () => {
     draw(); expect(await screen.findByRole('button', { name: '11月4日 空きあり' })).toHaveProperty('disabled', false);
     expect(screen.getByRole('button', { name: '11月5日 満席' })).toHaveProperty('disabled', false);
   });
+  it('満席の理由だけで時刻がない週も、空週の案内から次の週・担当選び直しへ進める', async () => {
+    vi.mocked(api.bookingSettings).mockResolvedValue({ liff_date_view: 'list', liff_calendar_mode: 'week-only', booking_window_days: 7 });
+    vi.mocked(api.availability).mockResolvedValueOnce({ by_staff: [{ staff_id: 'staff', display_name: '指名なし', slots: [],
+      unavailable_dates: { '2026-11-01': 'full', '2026-11-02': 'past_cutoff', '2026-11-03': 'regular_closed', '2026-11-04': 'exception_closed', '2026-11-05': 'booking_window' },
+    }], closed_dates: ['2026-11-03', '2026-11-04'] }).mockResolvedValue({ by_staff: [], closed_dates: [] });
+    const cb = draw(); await screen.findByText('この週は空きがありません');
+    expect(screen.queryByRole('group', { name: '日付' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '次の週を見る' }));
+    await screen.findByText('11月6日（金）〜11月8日（日）');
+    expect(api.availability).toHaveBeenLastCalledWith('menu', 'staff', '2026-11-06', '2026-11-08', []);
+    fireEvent.click(screen.getByRole('button', { name: '担当を選び直す' })); expect(cb.back).toHaveBeenCalledOnce();
+    expect(cb.select).not.toHaveBeenCalled(); expect(cb.confirm).not.toHaveBeenCalled();
+  });
+  it.each(['list', 'calendar'] as const)('%s：stateを省略した古い満席枠でも空き通知へ進める', async view => {
+    vi.mocked(api.bookingSettings).mockResolvedValue({ liff_date_view: view, liff_calendar_mode: view === 'list' ? 'week-only' : 'month-only', booking_window_days: 7 });
+    vi.mocked(api.availability).mockResolvedValue({ by_staff: [{ staff_id: 'staff', display_name: '指名なし', slots: [
+      { date: '2026-11-05', start: '10:00', end: '11:00', remaining: 0 },
+    ] }] });
+    draw(); const full = await screen.findByRole('button', { name: '11月5日 満席' });
+    expect(full).toHaveProperty('disabled', false); fireEvent.click(full);
+    if (view === 'calendar') fireEvent.click(screen.getByRole('button', { name: 'この日の時間を選ぶ' }));
+    expect(await screen.findByRole('button', { name: '10:00に空いたら知らせる' })).toHaveProperty('disabled', false);
+  });
+  it.each(['list', 'calendar'] as const)('%s：明示的に閉じた時刻は残り0でも満席の待ち枠にしない', async view => {
+    vi.mocked(api.bookingSettings).mockResolvedValue({ liff_date_view: view, liff_calendar_mode: view === 'list' ? 'week-only' : 'month-only', booking_window_days: 7 });
+    vi.mocked(api.availability).mockResolvedValue({ by_staff: [{ staff_id: 'staff', display_name: '指名なし', slots: [
+      { date: '2026-11-04', start: '10:00', end: '11:00' },
+      { date: '2026-11-05', start: '10:00', end: '11:00', state: 'closed', remaining: 0 },
+    ] }] });
+    draw(); expect(await screen.findByRole('button', { name: '11月5日 満席' })).toHaveProperty('disabled', true);
+  });
+
 });

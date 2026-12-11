@@ -76,9 +76,9 @@ function groupSlots(
   for (const bucket of buckets) {
     for (const s of bucket.slots ?? []) {
       hasSlot[s.date] = true;
-      if (s.state === 'full') hasFullSlot.add(s.date);
       const limited = s.state === 'limited';
       const open = !((s.remaining ?? 1) <= 0 || s.state === 'full' || s.state === 'closed');
+      if (!open && s.state !== 'closed') hasFullSlot.add(s.date);
       const key = `${bucket.staff_id}\0${s.date}\0${s.start}`;
       const prev = seen.get(`${s.date}\0${s.start}`);
       if (prev) {
@@ -578,7 +578,7 @@ export default function DateTimePicker({
   }
   const weekHasOpen = weekDays.some((d) => weekByDate?.[d]?.some((t) => t.open));
   // 満席の日がある週は日の並びを出す（満席の日を押すと時刻の鈴＝空いたら知らせるへ進める）。
-  const weekHasFull = weekDays.some((d) => weekFullLabel[d]);
+  const weekHasFull = weekDays.some((d) => weekFull[d]);
   const weekShowsStrip = weekHasOpen || weekHasFull;
   const emptyWeek = view === 'list' && !weekFailed && !weekLoading && weekByDate !== null && loadedWins.has(winStart) && !weekShowsStrip;
   useEffect(() => { onEmptyState?.(emptyWeek); }, [emptyWeek, onEmptyState]);
@@ -774,7 +774,7 @@ export default function DateTimePicker({
                   const pressable = selectable || (state === 'full' && !!weekFull[d]);
                   const active = d === listDay;
                   return (
-                    <Button variant="day" selected={active} unavailable={state === 'closed' || state === 'empty' || state === 'ended'}
+                    <Button variant="day" selected={active} unavailable={!pressable}
                       key={d}
                       type="button"
                       onClick={() => {
@@ -788,7 +788,7 @@ export default function DateTimePicker({
                     >
                       <span className="text-[10px] text-liff-sub">{formatWeekday(d)}</span>
                       <span
-                        className={`liff-num text-base font-bold ${active ? 'text-liff-primary' : selectable || state === 'full' ? 'text-ink' : 'text-liff-off-ink'}`}
+                        className={`liff-num text-base font-bold ${active ? 'text-liff-primary' : pressable ? 'text-ink' : 'text-liff-off-ink'}`}
                       >
                         {Number(d.slice(8, 10))}
                       </span>
@@ -800,7 +800,7 @@ export default function DateTimePicker({
                               ? 'text-liff-primary'
                               : state === 'few'
                                 ? 'text-liff-dot-few'
-                                : state === 'full'
+                                : state === 'full' && pressable
                                   ? 'text-liff-full'
                                   : 'text-liff-off-ink'
                           }`}
