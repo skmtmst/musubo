@@ -1,3 +1,4 @@
+import { api } from '@/lib/api'
 // @vitest-environment happy-dom
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -66,6 +67,7 @@ const json = (data: unknown, status = 200) => new Response(
 )
 
 beforeEach(() => {
+  vi.spyOn(api.accountSettings, 'getAllergyOptions').mockResolvedValue({success:true,data:{options:['卵','乳'],version:1}})
   window.history.replaceState({}, '', '/restaurant-test/reservations')
   host = document.createElement('div')
   document.body.appendChild(host)
