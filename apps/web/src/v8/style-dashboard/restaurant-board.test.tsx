@@ -347,6 +347,21 @@ describe('飲食店ダッシュボードの「盤（時間×卓）」', () => {
     second.unmount()
   })
 
+  it('停止中の卓は盤に出さず、番号だけでなく「卓」と分かる言葉で知らせる', async () => {
+    // 有効な卓に加えて、止めている「個室B」も店の卓として持つ。
+    storeState.snapshot = snapshotOf({ stores: [store], tables }) as RestaurantSnapshot
+    expect(tables.some((table) => table.code === '個室B' && !table.is_active)).toBe(true)
+    render(<StyleDashboard style="restaurant" />)
+    const viewSwitch = await screen.findByRole('group', { name: '表示' })
+    fireEvent.click(within(viewSwitch).getByRole('button', { name: '盤（時間×卓）' }))
+    await waitFor(() => {
+      expect(document.querySelector('[data-reservation-board][data-axis="resource"]')).not.toBeNull()
+    })
+    const notice = await screen.findByText('卓「個室B」は停止中のため出していません')
+    expect(notice.closest('[data-design-part="notice"]')).not.toBeNull()
+    expect(screen.queryByText('個室B は停止中のため出していません')).toBeNull()
+  })
+
   it('盤の予約帯を押すと予約の詳細が開き、［内容を変更する］から予約台帳の編集へ進む', async () => {
     state.search = 'view=board'
     render(<StyleDashboard style="restaurant" />)
