@@ -6,8 +6,7 @@ import { Inbox, Download, RotateCw } from 'lucide-react';
 import { formatNumber } from '@/lib/format';
 import { usePageTitle } from '@/components/shell/page-chrome';
 import { useNarrowViewport } from '@/lib/use-narrow-viewport';
-import { PageFrame, PageHeading } from '@/components/templates/page-frame';
-import { PageExplanationProvider, PageExplanationToggle, PageExplanationBody } from '@/components/shared/page-explanation';
+import { ListPage, ListPageSection, ListPagePagination } from '@/components/templates/list-page';
 import Button from '@/components/shared/button'
 import KpiCard from '@/components/shared/kpi-card'
 import KpiBand from '@/components/shared/kpi-band'
@@ -15,7 +14,6 @@ import ListState from '@/components/shared/list-state'
 import Pagination from '@/components/shared/pagination'
 import SegmentedControl from '@/components/shared/segmented'
 import StatusBadge from '@/components/shared/status-badge'
-import SearchField from '@/components/shared/search-field'
 import { ActionCell, DataTable, TableHeadRow, Th, Tr, Td, RowNameLink } from '@/components/shared/table';
 import { loadFailureCopy, isForbidden } from '@/components/shared/api-error-message';
 import { FriendsTabs } from '../shared/head';
@@ -26,7 +24,7 @@ import { candidateStatusWord, confidenceWord, STATUS_FILTERS, confidenceTone, sl
 import styles from './list.module.css'
 import { csvFileName } from '@/lib/csv-file-name';
 import { emptyValue, EmptyCell } from '@/components/shared/empty-value';
-import Card from '@/components/shared/card'
+import ListToolbar from '@/components/shared/list-toolbar'
 
 /*
  * ★V8 重複検出（Pencil 、1152 は 、状態の見本帳は ）。/friends?tab=duplicates。
@@ -109,23 +107,18 @@ export default function DuplicatesListV8() {
   const statsCopy = d.statsFailure ? loadFailureCopy(d.statsFailure, '集計') : null
 
   return (
-    <PageExplanationProvider pageKey="friends:duplicates"><PageFrame kind="list" boardId="hn6Y8">
-      <PageHeading
-        title="友だち"
-        help="同じ人が別のアカウント・別の友だちとして登録されていないかを見ます"
-        explanationToggle={<PageExplanationToggle />}
-        tabs={<FriendsTabs current="duplicates" action={(
-          <Button type="button" variant="secondary" onClick={exportVisible} disabled={d.candidates.length === 0}>
-            <Download size={16} aria-hidden="true" />
-            表示中をCSVで書き出す
-          </Button>
-        )} />}
-      />
-      <div className={styles.body}>
-        {/* 決まり2: 結び付け方の説明は帯にせず、題の横の「？」へ入れる。 */}
-        <PageExplanationBody inset="notice">{FRIENDS_TAB_NOTES.duplicates}自動では結び付けません。確定済みID・連携UID・メール／電話の一致は強い根拠、名前やプロフィール画像だけの一致は参考です。結び付けても元の友だちと履歴は残ります。</PageExplanationBody>
-
-        <KpiBand gridClassName="grid grid-cols-4">
+    <ListPage
+      layout="friends"
+      tableInset heightMode="content" skeleton boardId="hn6Y8" headingSize="compact"
+      title="友だち"
+      help="同じ人が別のアカウント・別の友だちとして登録されていないかを見ます"
+      explanation={<>{FRIENDS_TAB_NOTES.duplicates}自動では結び付けません。確定済みID・連携UID・メール／電話の一致は強い根拠、名前やプロフィール画像だけの一致は参考です。結び付けても元の友だちと履歴は残ります。</>} explanationKey="friends:duplicates"
+      actionsPresentation="buttons"
+      actions={<Button type="button" variant="secondary" onClick={exportVisible} disabled={d.candidates.length === 0} disabledReason={d.candidates.length === 0 ? '書き出す候補がありません' : undefined}>
+        <Download size={16} aria-hidden="true" />表示中をCSVで書き出す
+      </Button>}
+      tabs={<FriendsTabs current="duplicates" />}
+      stats={<KpiBand gridClassName="grid grid-cols-4">
           {kpis.map((kpi) => (
             <KpiCard
               key={kpi.key}
@@ -141,8 +134,8 @@ export default function DuplicatesListV8() {
               help={kpi.help}
             />
           ))}
-        </KpiBand>
-
+        </KpiBand>}
+      toolbar={<>
         {statsCopy && (!d.data || isForbidden(d.statsFailure)) ? (
           <p className={styles.notice} role="status">
             {`${statsCopy.title}。${statsCopy.description}候補一覧は取得済みの内容を表示しています。`}
@@ -155,27 +148,23 @@ export default function DuplicatesListV8() {
           </p>
         ) : null}
 
-        <div className={styles.tools}>
-          <div className={styles.search}>
-            <SearchField aria-label="名前・メール・電話で探す" value={d.query} onChange={d.setQuery} onClear={() => d.setQuery('')} placeholder={narrow ? '名前・電話で探す' : '名前・メール・電話で探す'} />
-          </div>
-          <SegmentedControl
+        <ListToolbar layout="stacked"
+          search={{ label: '名前・メール・電話で探す', value: d.query, onChange: d.setQuery, placeholder: narrow ? '名前・電話で探す' : '名前・メール・電話で探す', width: 220 }}
+          filters={<SegmentedControl
             aria-label="状態で絞り込む"
             value={d.status}
             onChange={(next) => d.setStatus(next)}
             options={STATUS_FILTERS.map((filter) => ({ value: filter.value, label: filter.label }))}
-          />
-          <span className={styles.spacer} />
-          {d.data?.computedAt ? <span className={styles.reviewed}>{`${slashDateTime(d.data.computedAt)} に見直した`}</span> : null}
+          />}
+          trailing={<>{d.data?.computedAt ? <span className={styles.reviewed}>{`${slashDateTime(d.data.computedAt)} に見直した`}</span> : null}
           <Button type="button" variant="secondary" onClick={() => void d.detect()} disabled={d.refreshing} busy={d.refreshing} busyLabel="見直し中…">
             <RotateCw size={16} aria-hidden="true" />
             もう一度見直す
-          </Button>
-        </div>
-
-        <Card variant="records" padding="roomy" aria-labelledby="dup-candidates-title">
-          <h3 id="dup-candidates-title" className={styles.panelTitle}>重複の候補</h3>
-          <DataTable className={styles.table}>
+          </Button></>}
+        />
+      </>}
+    >
+      <DataTable className={styles.table} aria-label="重複の候補">
             <colgroup>
               <col />
               <col className={styles.colConfidence} />
@@ -246,16 +235,14 @@ export default function DuplicatesListV8() {
               })}
             </tbody>
           </DataTable>
-          {d.candidateTotal > 0 && !d.candidateError ? (
-            <div className={styles.pager}>
+      {d.candidateTotal > 0 && !d.candidateError ? (
+            <ListPagePagination>
               <span className={styles.pagerCount}>{`${formatNumber(d.candidateTotal)}組`}</span>
               <Pagination page={d.page} pageCount={pageCount} onPageChange={d.setPage} disabled={d.candidatesLoading} ariaLabel="重複候補のページ" />
-            </div>
+            </ListPagePagination>
           ) : null}
-        </Card>
-
-        {d.data ? (
-          <Card variant="records" padding="roomy" aria-labelledby="dup-accounts-title">
+      {d.data ? (
+          <ListPageSection inset="parent" aria-labelledby="dup-accounts-title">
             <div className={styles.panelHead}>
               <h3 id="dup-accounts-title" className={styles.panelTitle}>アカウントごとの重なり</h3>
               <p className={styles.panelSub}>同じIDの登録を数えたものです。上の確認対象の候補の組数とは別の集計です。</p>
@@ -294,11 +281,11 @@ export default function DuplicatesListV8() {
                 </tbody>
               </DataTable>
             )}
-          </Card>
+          </ListPageSection>
         ) : null}
 
         {d.data && d.data.perAccount.length >= 2 && Array.isArray(d.data.pairwiseOverlap) ? (
-          <Card variant="records" padding="roomy" aria-labelledby="dup-matrix-title">
+          <ListPageSection inset="parent" aria-labelledby="dup-matrix-title">
             <div className={styles.panelHead}>
               <h3 id="dup-matrix-title" className={styles.panelTitle}>アカウント間 重複マトリクス</h3>
               <p className={styles.panelSub}>同じ人が両方にいる数</p>
@@ -323,9 +310,8 @@ export default function DuplicatesListV8() {
                 ))}
               </tbody>
             </DataTable>
-          </Card>
+          </ListPageSection>
         ) : null}
-      </div>
-    </PageFrame></PageExplanationProvider>
+    </ListPage>
   )
 }

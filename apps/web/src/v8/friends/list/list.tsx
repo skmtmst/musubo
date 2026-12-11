@@ -1029,6 +1029,7 @@ export default function FriendsListV8() {
   return (
     <KpiValueMotionProvider scope={selectedAccountId ? JSON.stringify([selectedAccountId, jstDate().slice(0, 7)]) : null}>
     <ListPage
+      layout="friends"
       tableInset
       heightMode="content"
       skeleton
@@ -1036,6 +1037,7 @@ export default function FriendsListV8() {
       headingSize="compact"
       title="友だち"
       help="LINE でつながっている人の一覧です。タグと対応の状態で絞り込めます。"
+      actionsPresentation="buttons"
       actions={headActions}
       tabs={(
         <>
