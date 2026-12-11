@@ -2,8 +2,14 @@
 const ENTRY = 'input:not([type="hidden"]):not([disabled]), textarea:not([disabled]), select:not([disabled]), [contenteditable="true"]'
 const FOCUSABLE = `${ENTRY}, button:not([disabled]), [tabindex]:not([tabindex="-1"])`
 
-/** 読み上げに出さない物・Tab で届かない物（画像の枠の隠れたファイル入力など）には移らない。 */
-const reachable = (node: HTMLElement) => node.getAttribute('tabindex') !== '-1' && !node.closest('[aria-hidden="true"], [hidden], [inert]')
+/** 読み上げに出さない物・Tab で届かない物・幅の切り替えで display:none になっている物には移らない。 */
+const isCssHidden = (node: HTMLElement) => {
+  for (let cur: HTMLElement | null = node; cur; cur = cur.parentElement) {
+    if (typeof getComputedStyle === 'function' && getComputedStyle(cur).display === 'none') return true
+  }
+  return false
+}
+const reachable = (node: HTMLElement) => node.getAttribute('tabindex') !== '-1' && !node.closest('[aria-hidden="true"], [hidden], [inert]') && !isCssHidden(node)
 
 function focusTarget(el: HTMLElement): HTMLElement {
   if (el.matches(FOCUSABLE)) return el

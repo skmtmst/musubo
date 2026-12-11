@@ -53,6 +53,8 @@ type NativeButtonProps = CommonProps &
     href?: never
     /** 既存の無効条件に対応する理由。押せる状態では表示しない。 */
     disabledReason?: string | null
+    /** 選択確定の操作が未確定で保存を止めた時の赤枠（［このスタイルにする］など）。 */
+    invalid?: boolean
     /**
      * 必須の入力が足りない時の「押せる保存」（渡した画面だけに効く）。`reason` がある間も押せる形のまま置き、
      * 押されたら `onClick` を呼ばずに `onPress`（足りない欄を赤くして1つ目へ移す処理）を呼んで、
@@ -160,7 +162,7 @@ export default function Button(props: ButtonProps) {
 
   if ('href' in props && props.href !== undefined) {
     const { children, icon, count, lockedReason: _lockedReason, actionWording: _actionWording, className: _className, href, external, size: _size, variant: _variant, align, fullWidth, textTone: _textTone, presentation, filterActive: _filterActive, ...linkProps } = props
-    for (const key of ['busy', 'busyLabel', 'done', 'doneLabel', 'widthReserve', 'disabledReason', 'missingInput']) delete (linkProps as Record<string, unknown>)[key]
+    for (const key of ['busy', 'busyLabel', 'done', 'doneLabel', 'widthReserve', 'disabledReason', 'missingInput', 'invalid']) delete (linkProps as Record<string, unknown>)[key]
     const newTab = external || linkProps.target === '_blank'
     return (
       <Link href={href} className={classes} data-shared-button="" data-variant={variant} data-align={fullWidth ? undefined : align} data-full-width={fullWidth || undefined} data-presentation={presentation} {...linkProps} data-text-content={hasButtonText(children) || undefined} target={newTab ? '_blank' : linkProps.target} rel={newTab ? 'noopener noreferrer' : linkProps.rel} aria-label={iconButtonLabel(props)}>
@@ -200,6 +202,7 @@ function NativeButton(props: NativeButtonProps & { classes: string }) {
     widthReserve = 'states',
     disabled,
     disabledReason,
+    invalid,
     missingInput,
     lockedReason,
     onPointerEnter: onPointerEnterProp,
@@ -393,6 +396,8 @@ function NativeButton(props: NativeButtonProps & { classes: string }) {
       disabled={!permissionLocked && (Boolean(disabled) || busyNow)}
       aria-busy={busyNow ? true : undefined}
       {...buttonProps}
+      aria-invalid={invalid ? true : buttonProps['aria-invalid']}
+      data-invalid={invalid ? 'true' : undefined}
       aria-disabled={permissionLocked || ariaLocked ? true : undefined}
       aria-describedby={lock.handlers?.['aria-describedby'] ?? (missingShown ? [buttonProps['aria-describedby'], missingLineId].filter(Boolean).join(' ') : buttonProps['aria-describedby'])}
       data-text-content={hasButtonText(busyNow ? busyLabel : shownDone ? doneLabel : children) || undefined}

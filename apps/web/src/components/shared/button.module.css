@@ -484,6 +484,11 @@ html:root .button.primary[data-permission-locked]:not(:focus-visible) {
   outline-color: var(--color-field-border);
 }
 html:root .button[data-permission-locked][aria-pressed='true']:not(:focus-visible) { outline: var(--choice-card-ring) solid var(--color-ink-secondary); }
+html:root .button.button[data-invalid='true'],
+html:root .button.button[data-invalid='true']:focus-visible {
+  outline: var(--polish-focus-width) solid var(--color-danger);
+  outline-offset: calc(-1 * var(--polish-focus-width));
+}
 .conditionCount {
   display: inline-flex;
   align-items: center;
