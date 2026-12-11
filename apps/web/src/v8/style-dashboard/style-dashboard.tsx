@@ -147,7 +147,7 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
       <div className={styles.dateBox} data-short><DateField value={date} onChange={setDate} displayFormat="short" clearable={false} /></div>
       <EntitySelect compact width={152} aria-label={cfg.staffNoun} valuePrefix={`${cfg.staffNoun}：`} value={staff} onChange={setStaff} options={staffOptions} />
       <span className={styles.grow} />
-      <EntitySelect compact width={176} aria-label="比べる" valuePrefix="比べる：" value={compare} onChange={setCompare} options={COMPARE} />
+      <div className={styles.compare} data-filter-compare><EntitySelect compact size="full" aria-label="比べる" valuePrefix="比べる：" value={compare} onChange={setCompare} options={COMPARE} /></div>
       {loadedAt ? <span className={styles.updated}>更新 {formatDate(loadedAt, { style: 'time' })}</span> : null}
     </div>
   ) : (
@@ -156,7 +156,7 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
       <div className={styles.dateBox}><DateField value={date} onChange={setDate} displayFormat="day" clearable={false} /></div>
       <EntitySelect compact width={152} aria-label={cfg.staffNoun} valuePrefix={`${cfg.staffNoun}：`} value={staff} onChange={setStaff} options={staffOptions} />
       <span className={styles.grow} />
-      <EntitySelect compact width={176} aria-label="比べる" valuePrefix="比べる：" value={compare} onChange={setCompare} options={COMPARE} />
+      <div className={styles.compare} data-filter-compare><EntitySelect compact size="full" aria-label="比べる" valuePrefix="比べる：" value={compare} onChange={setCompare} options={COMPARE} /></div>
       {loadedAt ? <span className={styles.updated}>更新 {formatDate(loadedAt, { style: 'time' })}</span> : null}
       {/* 上の段を軽くするため、読み直しは文字の押し口にする（題右は型が「…」へ畳む）。 */}
       <Button variant="text" onClick={() => void reload()}><RefreshCw size={16} aria-hidden="true" />読み直す</Button>
