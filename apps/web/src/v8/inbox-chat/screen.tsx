@@ -839,9 +839,10 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
     <SaveErrorScope errors={saveErrors}><div className="space-y-3">
       <UnsavedLeaveDialog open={leaveTarget !== null} subject="入力した内部メモ" onConfirm={confirmLeave} onCancel={cancelLeave} />
 
-      {error ? <Notice tone="danger" message={error} onClose={() => setError('')} /> : null}
-      {savedViewNotice ? <Notice tone="info" message={savedViewNotice} /> : null}
-      <InboxPage elementRef={panesRef} boardId="eovoG" composed narrowMode={narrowMode} narrowBack={<Button ref={narrowBackRef} onClick={() => { narrowFocus.current = 'row'; if (deepLinkNotice) clearDeepLink(); setNarrowList(true) }}>‹ 一覧を表示</Button>}>
+      <InboxPage elementRef={panesRef} boardId="eovoG" composed notice={error || savedViewNotice ? <>
+        {error ? <Notice tone="danger" message={error} onClose={() => setError('')} /> : null}
+        {savedViewNotice ? <Notice tone="info" message={savedViewNotice} /> : null}
+      </> : null} narrowMode={narrowMode} narrowBack={<Button ref={narrowBackRef} onClick={() => { narrowFocus.current = 'row'; if (deepLinkNotice) clearDeepLink(); setNarrowList(true) }}>‹ 一覧を表示</Button>}>
         <InboxList {...{
           unreadOnly, selectedChatId: visibleChatId, selectedThreadId: visibleThreadId, setFilterOpen, filterOpen, setSavedViewsOpen,
           setSavedViewError, savedViewsOpen, savedViews, applySavedView, operatorNames, setSavedViewMenuId,
