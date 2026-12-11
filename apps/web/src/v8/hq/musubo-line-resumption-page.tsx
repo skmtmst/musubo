@@ -6,7 +6,7 @@ import { api, ApiError } from '@/lib/api'
 import type { MusuboLineResumptionState } from '@/lib/api/features/musubo-line-resumption'
 import type { LineResumeCompleteView } from '@/lib/musubo-line-resumption-types'
 import ListState from '@/components/shared/list-state'
-import { isForbidden } from '@/components/shared/api-error-message'
+import { isForbiddenOrRateLimited } from '@/components/shared/api-error-message'
 import Button from '@/components/shared/button'
 import TextLink from '@/components/shared/text-link'
 import Notice from '@/components/shared/notice'
@@ -181,9 +181,10 @@ export function MusuboLineResumptionCompletePage() {
   if (status === 'not_resumed') return <ListState kind="error" title="利用の再開はまだ完了していません"
     description="再開の手続きが終わっていません。再開時の料金を確かめて、手続きを進めてください。"
     action={<TextLink href={reviewPath}>再開の手続きへ進む</TextLink>} />
-  if (isForbidden(failure)) return <ListState kind="error" error={failure} permissionScope="owner"
-    onRetry={() => void reload(true)} />
-  return <ListState kind="error" title="利用再開の結果を表示できませんでした"
-    description="決済の結果をまだ確かめられていません。少し待ってから読み直してください。"
+  // 403（オーナー専用）と 429（混み合い）は共通の言い分けに任せる。
+  const sharedCopy = isForbiddenOrRateLimited(failure)
+  return <ListState kind="error" error={failure} permissionScope="owner"
+    title={sharedCopy ? undefined : '利用再開の結果を表示できませんでした'}
+    description={sharedCopy ? undefined : '決済の結果をまだ確かめられていません。少し待ってから読み直してください。'}
     onRetry={() => void reload(true)} />
 }

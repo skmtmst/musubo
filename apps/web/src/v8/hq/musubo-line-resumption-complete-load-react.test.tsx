@@ -10,10 +10,14 @@ import { MusuboLineResumptionCompletePage } from './musubo-line-resumption-page'
  * 畳むと、権限不足・対象外・設定不足の人が押しても直らない再試行を繰り返す。
  * 理由と次の行動を言い分け、通信の失敗だけ再試行を残す。成功の表示は推測で出さない。
  */
-const nav = vi.hoisted(() => ({ query: '', push: vi.fn(), replace: vi.fn() }))
+const nav = vi.hoisted(() => {
+  const state = { query: '', push: vi.fn(), replace: vi.fn() }
+  // 本物の router と同じく、描くたびに同じものを返す（依存に入れても読み直しが続かない）。
+  return { ...state, router: { push: (...args: unknown[]) => state.push(...args), replace: (...args: unknown[]) => state.replace(...args) } }
+})
 const calls = vi.hoisted(() => ({ resumption: { get: vi.fn(), complete: vi.fn() } }))
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: nav.push, replace: nav.replace }),
+  useRouter: () => nav.router,
   useSearchParams: () => new URLSearchParams(nav.query),
 }))
 vi.mock('@/lib/api', async () => ({
@@ -87,6 +91,22 @@ describe('利用再開の完了を直接開いたとき', () => {
     await act(async () => { button('状態を再確認する')!.click() })
     expect(calls.resumption.complete).toHaveBeenCalledTimes(2)
     expect(host.textContent).toContain('利用を再開しました（試験の印）')
+  })
+
+  it('429は待ち秒数を添えて再試行を残し、401は権限や理由と取り違えない', async () => {
+    calls.resumption.complete.mockRejectedValue(new ApiError(429, undefined, undefined, undefined, undefined, 30))
+    await render(<MusuboLineResumptionCompletePage />)
+    expect(host.textContent).toContain('混み合っています')
+    expect(host.textContent).toContain('30秒ほど待って')
+    expect(button('もう一度読み込む')).toBeDefined()
+    act(() => root.unmount())
+    root = createRoot(host)
+    calls.resumption.complete.mockReset()
+    calls.resumption.complete.mockRejectedValue(new ApiError(401))
+    await render(<MusuboLineResumptionCompletePage />)
+    expect(host.textContent).not.toContain('権限がありません')
+    expect(host.textContent).not.toContain('頼んでください')
+    expect(button('もう一度読み込む')).toBeDefined()
   })
 
   it('状態を確かめられないときは、確認中とも未再開とも断定せず再試行を出す', async () => {
