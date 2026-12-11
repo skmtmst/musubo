@@ -339,7 +339,9 @@ export const post__api_liff_webinars_slug_heartbeat_3 = async (c: Context<Env, "
     return inputError(c, { error: 'invalid_body' }, 422, ["playerState"]);
   }
   const at = nowEpoch();
-  if (at >= sessionStartAt + loaded.webinar.duration_seconds) {
+  if (await resolveWebinarDeliveryKind(c.env.DB, loaded.webinar) === 'on_demand') {
+    if (publicationWindowBlockReason(loaded.webinar)) return c.json({ error: 'not_found' }, 404);
+  } else if (at >= sessionStartAt + loaded.webinar.duration_seconds) {
     const registration = await getWebinarRegistration(c.env.DB, loaded.webinar.id, auth.friendId, sessionStartAt);
     if (!registration || !await isWebinarMissedInWindow(c.env.DB, loaded.webinar.id, sessionStartAt, at)) return c.json({ error: 'not_found' }, 404);
   } else if (publicationWindowBlockReason(loaded.webinar)) return c.json({ error: 'not_found' }, 404);

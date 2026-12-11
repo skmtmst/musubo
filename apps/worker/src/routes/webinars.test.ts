@@ -810,6 +810,15 @@ function postJson(path: string, body: unknown) {
   });
 }
 describe('POST /api/liff/webinars/:slug/heartbeat', () => {
+  test.each(['on_demand','scheduled'])('W01-07: 公開終了前の古い回 %s は視聴記録の条件を分ける', async kind => {
+    vi.setSystemTime(new Date((SESSION_START+8000)*1000));
+    dbMocks.getWebinarEditorSettings.mockResolvedValue({delivery_kind:kind});
+    dbMocks.getWebinarRegistration.mockResolvedValue(null);
+    const res=await postJson('/api/liff/webinars/test-webinar/heartbeat',{sessionStartAt:SESSION_START,positionSeconds:100});
+    expect(res.status).toBe(kind==='on_demand'?200:404);
+    expect(dbMocks.recordWebinarHeartbeat.mock.calls.length).toBe(kind==='on_demand'?1:0);
+  });
+
   test('位置を記録する（再生中・等速が既定）', async () => {
     const res = await postJson('/api/liff/webinars/test-webinar/heartbeat', {
       sessionStartAt: SESSION_START,
