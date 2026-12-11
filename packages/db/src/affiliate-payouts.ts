@@ -1009,7 +1009,7 @@ export interface AffiliateSettlementResume {
     statementIssued: boolean;
     bankProfileRegistered: boolean;
   }>;
-  batch: { id: string; state: string; lineCount: number } | null;
+  batch: { id: string; state: string; lineCount: number; version: number; totalAmount: number } | null;
 }
 
 export async function getClosedAccountSettlement(
@@ -1061,11 +1061,11 @@ export async function getClosedAccountSettlement(
   }>();
 
   const batch = await db.prepare(
-    `SELECT id, state, line_count FROM affiliate_payout_batches
+    `SELECT id, state, line_count, version, total_amount_minor FROM affiliate_payout_batches
       WHERE organization_id = ? AND line_account_id = ? AND settlement_id = ?
       ORDER BY created_at DESC, id DESC LIMIT 1`,
   ).bind(input.tenantId, input.lineAccountId, settlement.id).first<{
-    id: string; state: string; line_count: number;
+    id: string; state: string; line_count: number; version: number; total_amount_minor: number;
   }>();
 
   return {
@@ -1087,7 +1087,7 @@ export async function getClosedAccountSettlement(
       bankProfileRegistered: line.bank_profile_registered === 1,
     })),
     batch: batch
-      ? { id: batch.id, state: batch.state, lineCount: Number(batch.line_count) }
+      ? { id: batch.id, state: batch.state, lineCount: Number(batch.line_count), version: Number(batch.version), totalAmount: Number(batch.total_amount_minor) }
       : null,
   };
 }
