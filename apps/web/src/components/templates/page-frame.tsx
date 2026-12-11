@@ -59,6 +59,7 @@ export interface PageHeadingProps {
    * 渡しても型が捨てる（画面ごとに消して回らないための受け口。呼び出し側は追って外す）。
    */
   identity?: ReactNode
+  actionsPresentation?: 'buttons'
   actions?: ReactNode
   /** 題と説明の下の行に置く、来た道の案内（★BG-B `qIp42` の `HLq5w`・`Y5UR7`）。 */
   crumbs?: ReactNode
@@ -81,7 +82,7 @@ export function PageTitle({ children, as: Tag = 'h1', className }: {
 }
 
 /** 板の頭の寸法は型が持つ。操作・意味の説明は画面から渡す。 */
-export function PageHeading({ title, subtitle, titleAs: HeadingTag = 'h1', titleId, titleTabIndex, help, helpReserveSpace, explanation, explanationKey, leading, titleAccessory, explanationToggle, actions, crumbs, steps, tabs, readOnlyBand, readOnlyNeed, noticeRow, headingSize, padTop, textGap, titleSize, subtitleSize, bottomSpacing, separator, inset, stepsSpacing }: PageHeadingProps) {
+export function PageHeading({ title, subtitle, titleAs: HeadingTag = 'h1', titleId, titleTabIndex, help, helpReserveSpace, explanation, explanationKey, leading, titleAccessory, explanationToggle, actions, actionsPresentation, crumbs, steps, tabs, readOnlyBand, readOnlyNeed, noticeRow, headingSize, padTop, textGap, titleSize, subtitleSize, bottomSpacing, separator, inset, stepsSpacing }: PageHeadingProps) {
   /* 戻る（identity）は描かない。戻るのは上の帯のパンくずと下の帯の［キャンセル］だけ（オーナー 2026-10-08）。 */
   /*
    * 絵の値を渡された分だけ、この頭の中だけに効く変数で下へ流す。`.heading`・`.title` は
@@ -107,7 +108,7 @@ export function PageHeading({ title, subtitle, titleAs: HeadingTag = 'h1', title
     {noticeRow === 'full' ? notice : null}
     {crumbs ? <div className={styles.crumbs} data-template-region="crumbs">{crumbs}</div> : null}
     {steps ? <div className={styles.steps} data-template-region="steps">{steps}</div> : null}
-    {actions ? <div className={styles.actions}><PageHeadingActions>{actions}</PageHeadingActions></div> : null}
+    {actions ? <div className={styles.actions}><PageHeadingActions presentation={actionsPresentation}>{actions}</PageHeadingActions></div> : null}
   </header>
 }
 
