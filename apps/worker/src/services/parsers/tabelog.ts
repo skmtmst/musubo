@@ -6,8 +6,17 @@ import type { ParsedReservationEmail, ParserInput, ReservationEmailParser, Reser
 
 const BOOKING_URL = /https:\/\/owner\.tabelog\.com\/tn\/time-schedule\/(\d{4})-(\d{2})-(\d{2})\?bookingId=([^\s&]+)/;
 
+/** 「山田（やまだ） 様」の形から、かっこのふりがなと「様」を外す。 */
+function reserverName(value: string | undefined): string | undefined {
+  return cleanValue(value
+    ?.replace(/[\s　]*様[\s　]*$/, '')
+    .replace(/[\s　]*[（(][\s　ぁ-ゖァ-ヺー・]+[）)][\s　]*$/, ''));
+}
+
 function kindOf(subject: string): ReservationEmailKind {
   if (subject.includes('【新規予約】')) return 'confirmed';
+  // 変更後の内容で届く。同じ予約番号の予約を上書きする。
+  if (subject.includes('【予約変更】')) return 'confirmed';
   if (subject.includes('【予約キャンセル】')) return 'cancelled';
   if (subject.includes('【本日のご来店一覧】')) return 'digest';
   return 'unknown';
@@ -15,7 +24,7 @@ function kindOf(subject: string): ReservationEmailKind {
 
 export const tabelogParser: ReservationEmailParser = {
   key: 'tabelog',
-  version: '1',
+  version: '2',
   parse(input: ParserInput): ParsedReservationEmail {
     const subject = normalizeText(input.subject);
     const body = normalizeText(input.body);
@@ -42,7 +51,7 @@ export const tabelogParser: ReservationEmailParser = {
     return {
       ...result,
       externalId: url[4],
-      customerName: cleanValue(lineValue(body, 'お名前')?.replace(/様$/, '')),
+      customerName: reserverName(lineValue(body, 'お名前')),
       customerPhone: digitsOnly(lineValue(body, '電話番号')),
       startsAt: time ? toJstDateTime(Number(url[1]), Number(url[2]), Number(url[3]), Number(time[1]), Number(time[2])) : undefined,
       guestCount: numberFrom(lineValue(body, '人数')),
