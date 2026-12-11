@@ -43,6 +43,8 @@ import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form
  * - 0円除外・持ち越し・取消差し引きの明細を案内帯に表示する
  */
 
+type PayoutResumeBatch = Pick<AffiliatePayoutBatch, 'id' | 'state' | 'lineCount' | 'version' | 'totalAmount'>
+
 type PaymentFilter = 'all' | 'bank_missing' | 'bank_ok'
 
 const SAVED_VIEWS = [
@@ -68,7 +70,8 @@ export default function PaymentTab() {
   const [closeOpen, setCloseOpen] = useState(false)
   const [closed, setClosed] = useState<AffiliateAccountSettlementResult | null>(null)
   const [resumed, setResumed] = useState<AffiliateSettlementResume | null>(null)
-  const [batch, setBatch] = useState<AffiliatePayoutBatch | null>(null)
+  const [batch, setBatch] = useState<PayoutResumeBatch | null>(null)
+  const [preparedBatch, setPreparedBatch] = useState<PayoutResumeBatch | null>(null)
   const [operationError, setOperationError] = useState('')
   const [operationBusy, setOperationBusy] = useState(false)
   const [payoutKey, setPayoutKey] = useState('')
@@ -87,13 +90,14 @@ export default function PaymentTab() {
     setClosed(null)
     setResumed(null)
     setBatch(null)
+    setPreparedBatch(null)
     setPayoutKey('')
     setOperationError('')
     try {
       const [settlement, summaries, current] = await Promise.all([
         api.affiliates.settlementPreview(accountId, period),
         api.affiliates.paymentSummaries(accountId),
-        api.affiliates.settlementCurrent(accountId, period),
+        readonly ? Promise.resolve({ success: true as const, data: null }) : api.affiliates.settlementCurrent(accountId, period),
       ])
       if (seq !== loadSeq.current) return
       if(!summaries.success || !Array.isArray(summaries.data) || !current.success)throw new Error('payment data unavailable')
@@ -102,6 +106,7 @@ export default function PaymentTab() {
       setPreview(settlement.data)
       const found = current?.success && current.data && typeof current.data === 'object' && 'settlementId' in current.data ? current.data : null
       setResumed(found)
+      setPreparedBatch(found?.batch ?? null)
       if (found) {
         setClosed({
           kind: 'created',
@@ -121,7 +126,7 @@ export default function PaymentTab() {
       { if (!fieldFailure)
       setLoadState('error') }
     }
-  }, [accountId, period, saveErrors])
+  }, [accountId, period, readonly, saveErrors])
 
   useEffect(() => { void load() }, [load])
 
@@ -183,6 +188,11 @@ export default function PaymentTab() {
 
   const preparePayout = async () => {
     if (!closed || !accountId || operationBusy) return
+    if (preparedBatch) {
+      if (preparedBatch.state !== 'created') return
+      setBatch(preparedBatch)
+      return
+    }
     const key = payoutKey || crypto.randomUUID()
     setPayoutKey(key)
     setOperationBusy(true)
@@ -191,6 +201,7 @@ export default function PaymentTab() {
       const response = await api.affiliates.createPayoutBatch({ lineAccountId: accountId, settlementId: closed.settlementId, expectedVersion: closed.version, bankFormat: 'zengin_csv' }, key)
       if (!response.success) throw new Error(response.error)
       setBatch(response.data)
+      setPreparedBatch(response.data)
     } catch (cause) {
       const fieldFailure = saveErrors.capture(cause)
 
@@ -444,10 +455,10 @@ export default function PaymentTab() {
       <Button
         type="button"
         onClick={() => { void preparePayout() }}
-        disabled={!closed || operationBusy || Boolean(resumed?.batch)}
-        title={!closed ? '期間を締めると書き出せます' : resumed?.batch ? '銀行用CSVの準備は作成済みです' : undefined} busy={Boolean(operationBusy)} busyLabel="処理中…"
+        disabled={!closed || operationBusy || Boolean(preparedBatch && preparedBatch.state !== 'created')}
+        title={!closed ? '期間を締めると書き出せます' : undefined} busy={Boolean(operationBusy)} busyLabel="処理中…"
       >
-        <Landmark size={16} aria-hidden="true" /> 銀行用 CSV…
+        <Landmark size={16} aria-hidden="true" /> {preparedBatch && preparedBatch.state !== 'created' ? '銀行用 CSV は出力済み' : preparedBatch ? '銀行用 CSV の出力を再開…' : '銀行用 CSV…'}
       </Button>
       <Button
         type="button"
@@ -479,7 +490,7 @@ export default function PaymentTab() {
             notifyToast('締めの記録を追記しました。')
           }}
         />
-        <PayoutStepUpDialog batch={batch} accountId={accountId} onClose={() => setBatch(null)} onExported={download} />
+        <PayoutStepUpDialog batch={batch} accountId={accountId} onClose={() => setBatch(null)} onExported={(url) => { setPreparedBatch((current) => current ? { ...current, state: 'exported' } : current); download(url) }} />
         <AffiliatePaymentConfirmDialog
           target={confirmTarget}
           accountId={accountId}

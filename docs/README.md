@@ -1792,3 +1792,5 @@
 - [広告費の記録の DB 変更ファイルを本番とそろえた反映履歴](release-log/unreleased/473-kenta-migration-500-align-1211.md) — 反映履歴、確認 2026-12-11。
 
 - [統括の料金画面の読み込み案内の反映履歴](release-log/unreleased/469-kenta-hq-billing-screens-1211.md)
+
+- [振込用CSVの再開の反映履歴](release-log/unreleased/477-kenta-prelaunch-payout-1211.md) — 確認 2026-12-11。
