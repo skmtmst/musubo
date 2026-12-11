@@ -625,9 +625,13 @@ export default function RichMenusListV8() {
       if (!sameDeleteImpactRequest(impactRequestRef.current, request)) return
       if (!res.success || !Number.isSafeInteger(res.data?.version)) throw new Error('clear_default_failed')
       if (clearDefaultOnly) {
+        // 解除は完了した。後続の一覧取得へ窓の busy とリクエストを持ち越さない。
+        impactRequestRef.current = null
+        setDeleteBusy(false)
+        setClearDefaultOnly(false)
         setDeleteTarget(null)
         notifyToast('既定の印を外しました。下書きは残っています。')
-        await reload()
+        void reload()
         return
       }
       setDeleteTarget(current => current?.kind === 'managed' && current.group.id === request.groupId

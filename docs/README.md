@@ -1,3 +1,4 @@
+- [列車W2の再点検による修正履歴](release-log/unreleased/0000-kenta-w2-review-fixes-1211.md)
 - [飲食店の本人確認の回帰確認履歴](release-log/unreleased/446-kenta-rt-liff-auth-1211.md)
 - [予約完了の来店スタンプの修正履歴](release-log/unreleased/435-kenta-booking-complete-stamp.md)
 - [予約完了のスタンプ・マイル未付与の調査](booking-complete-stamp-investigation.md)
