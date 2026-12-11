@@ -33,6 +33,7 @@ HTTP契約は [API文書の一覧](../../../../../docs/README.md#api)、失敗�
 - [detail.test.tsx](detail.test.tsx)
 - [dialogs.test.tsx](dialogs.test.tsx)
 - [forms-tab-answers.test.tsx](forms-tab-answers.test.tsx)
+- [friend-store-gate.test.tsx](friend-store-gate.test.tsx)（所属店と選んでいる店がちがう時は、友だちの中身を読まずに所属店を名指しする）
 - [info-tab.test.tsx](info-tab.test.tsx)
 - [use-friend-detail.test.tsx](use-friend-detail.test.tsx)
 

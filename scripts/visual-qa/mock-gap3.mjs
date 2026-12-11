@@ -3,6 +3,8 @@
  * 形は design/v8/review/API-CONTRACT-GAP3.md のとおり。保存はしない（書く道は固定の結果を返す）。
  * 絵（Pencil の板）と同じ数・同じ名前にして、左右を並べやすくしている。
  */
+import { FRIEND_DETAILS, LINE_ACCOUNTS } from './fixtures.mjs'
+
 const ok = (data, status = 200) => [status, { success: true, data }]
 
 const SEGMENT_NAMES = [
@@ -88,6 +90,14 @@ const DASHBOARD_COMPARISONS = {
 }
 
 export function gap3Respond(method, pathname, body = {}, query = new URLSearchParams()) {
+  // 友だちの中身を返さず所属店だけを返す口。友だち本体と同じ見本の範囲だけ答え、ほかは本物と同じ 404 FRIEND_NOT_FOUND。
+  const store = /^\/api\/friends\/([^/]+)\/store$/.exec(pathname)
+  if (method === 'GET' && store) {
+    const friendId = decodeURIComponent(store[1])
+    const account = LINE_ACCOUNTS.find((item) => item.id === (FRIEND_DETAILS[friendId]?.lineAccountId ?? 'visual-qa-account'))
+    if (!account || (!FRIEND_DETAILS[friendId] && !friendId.startsWith('friend-'))) return [404, { success: false, error: '友だちが見つかりません', code: 'FRIEND_NOT_FOUND' }]
+    return ok({ lineAccountId: account.id, displayName: account.displayName || account.name })
+  }
   if (method === 'GET' && pathname === '/api/dashboard/comparisons') return ok(DASHBOARD_COMPARISONS)
   if (method === 'GET' && pathname === '/api/analytics/customer-segments') {
     const cells = []
