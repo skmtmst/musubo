@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 /*
- * 押せる保存（2026-12-11 オーナー決定の案 A）：統括のひな形（作る・編集）と、一斉配信の吹き出しの引き出し（店・統括）。
+ * 押せる保存：統括のひな形（作る・編集）と、一斉配信の吹き出しの引き出し（店・統括）。
  * 必須が空でも主保存を押せ、押すと保存せずに「保存できません。〜」と足りない欄の赤枠を出し、最初の欄へ移る。
  */
 const state = vi.hoisted(() => ({ onSave: vi.fn(), create: vi.fn(), update: vi.fn(), assetsCreate: vi.fn() }))

@@ -402,7 +402,7 @@ export default function TemplateRichEditor({ visual = false, host, presentation 
   const requiredInputs = [{ label: 'テンプレート名', value: name }, { label: '画像', value: hqHost ? Boolean(uploaded) : imageUrl, select: true }]
   const inputReason = requiredInputReason(requiredInputs)
   /*
-   * 押せる保存（2026-12-11 オーナー決定の案 A）：店・統括のリッチメッセージと吹き出しの引き出しは、必須が空でも主保存を押せ、
+   * 押せる保存：店・統括のリッチメッセージと吹き出しの引き出しは、必須が空でも主保存を押せ、
    * 押すと送らずに足りない欄を赤くして「保存できません。〜」を出す。保存中・保存済みは先に止める。
    */
   const missingReason = missingInputsReason(requiredInputs)

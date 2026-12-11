@@ -167,7 +167,7 @@ export default function FormsListV8() {
   const [renameRevision, setRenameRevision] = useState<number | null>(null)
   const [renaming, setRenaming] = useState(false)
   const [renameError, setRenameError] = useState('')
-  /* 押せる保存（2026-12-11 オーナー決定の案 A）：フォーム名が空でも［保存する］を押せ、押すと欄を赤くして移る（共通の欄の検査）。 */
+  /* 押せる保存：フォーム名が空でも［保存する］を押せ、押すと欄を赤くして移る（共通の欄の検査）。 */
   const renameFields = useFormErrors()
   renameFields.define('renameName', 'フォーム名', () => (renameName.trim() ? null : 'フォーム名を入力してください。'), { required: true })
   const overlayDepth = useContext(OverlayDepthContext)

@@ -15,7 +15,7 @@ import { getPageAction } from '@/test-utils/page-action'
 import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
-/* 押せる保存（2026-12-11 オーナー決定の案 A）：統括のタグのひな形は空名でも保存の3つを押せ、押しても保存せずに名前の欄へ移る。 */
+/* 押せる保存：統括のタグのひな形は空名でも保存の3つを押せ、押しても保存せずに名前の欄へ移る。 */
 test.each(['下書きを保存', '保存して続けて作る', '保存する'])('統括のタグのひな形を作る：空名でも［%s］を押せ、押すと保存せずに名前の赤枠を出して移る', async (label) => {
   const save = vi.fn(), draft = vi.fn(), another = vi.fn()
   render(<TagEditForm tag={{ id: 't1', name: '', status: 'active' } as Tag} groups={[]} dependencies={null} accountId="" readOnly={false} conflict={false} compareBusy={false} onCompare={vi.fn()} onReloadLatest={vi.fn()} retroactiveReference={false} initialActions={[]} saving={false} error="" onCancel={vi.fn()} onSave={save} onDelete={vi.fn()}

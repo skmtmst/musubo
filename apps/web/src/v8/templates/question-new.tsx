@@ -317,7 +317,7 @@ function QuestionNew({ host }: { host?: TemplateEditHost }) {
   const inputReason = loading || loadFailed ? null : requiredInputReason(requiredInputs)
   const accountReason = !host && id && templateAccountId && templateAccountId !== selectedAccountId ? 'この質問のLINEアカウントを選んでから公開してください。' : undefined
   /*
-   * 押せる保存（2026-12-11 オーナー決定の案 A）：店・統括の質問の作る・編集は、必須が空でも主保存を押せ、
+   * 押せる保存：店・統括の質問の作る・編集は、必須が空でも主保存を押せ、
    * 押すと送らずに足りない欄を赤くして「保存できません。〜」を出す。アカウント違いは今までどおり押せない形と理由。
    */
   const missingReason = inputReason ? missingInputsReason(requiredInputs) : null

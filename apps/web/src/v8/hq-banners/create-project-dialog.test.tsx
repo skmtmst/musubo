@@ -10,7 +10,7 @@ test('作成窓は入力を本文幅へ渡し、名前必須・説明・Enterの
   render(<CreateProjectDialogV8 open busy={false} onSubmit={submit} onCancel={cancel} />)
   const dialog = screen.getByRole('dialog', { name: 'プロジェクトを作る' })
   expect(dialog.querySelector('[data-content-layout="form"]')).toBeTruthy()
-  /* 押せる保存（2026-12-11 オーナー決定の案 A）：名前が空でも押せ、押すと作らずに名前の欄を赤くして移る。 */
+  /* 押せる保存：名前が空でも押せ、押すと作らずに名前の欄を赤くして移る。 */
   expect((screen.getByRole('button', { name: '作って開く' }) as HTMLButtonElement).disabled).toBe(false)
   fireEvent.click(screen.getByRole('button', { name: '作って開く' }))
   expect(submit).not.toHaveBeenCalled()

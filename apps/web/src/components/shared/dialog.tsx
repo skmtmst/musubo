@@ -106,7 +106,7 @@ export type DialogProps = {
   /** 権限不足はTabで止まれるボタンと吹き出しにする。 */
   confirmLockedReason?: string
   /**
-   * 押せる保存（2026-12-11 オーナー決定の案 A）。渡した窓だけ、入力不足でも実行ボタンを押せる形にし、押すと実行せずに
+   * 押せる保存。渡した窓だけ、入力不足でも実行ボタンを押せる形にし、押すと実行せずに
    * `onPress`（足りない欄を赤くして最初の欄へ移す）を呼んで「保存できません。〜」を出す（共通 Button の missingInput）。
    */
   confirmMissingInput?: { reason?: string | null; onPress: () => void }

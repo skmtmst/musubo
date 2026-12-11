@@ -451,7 +451,7 @@ export default function ScenarioCreateV8() {
     && (name !== baselineValue.name || folderId !== baselineValue.folderId || selectedMode !== baselineValue.mode),
   )
   /*
-   * 押せる保存（2026-12-11 オーナー決定の案 A）：作る・配信方式の編集は、名前が空でも保存の2つを押せ、押すと作らずに名前の欄を赤くして
+   * 押せる保存：作る・配信方式の編集は、名前が空でも保存の2つを押せ、押すと作らずに名前の欄を赤くして
    * 移り、「保存できません。シナリオ名を入れてください。」を出す。権限・読み込み中・保存中・作成済みは今までどおり先に止める。
    */
   const saveMissingInput = { reason: canEdit && !accountLoading ? missingInputsReason([{ label: 'シナリオ名', value: name }]) : null, onPress: () => { setError(''); rejectEmptyName() } }

@@ -326,7 +326,7 @@ describe('l9NlC0 予約台帳（今日・時間×卓）', () => {
     expect(within(row).getAllByRole('button')).toHaveLength(1)
     expect(fixture.updateReservation).not.toHaveBeenCalled()
   })
-  /* 押せる保存（2026-12-11 オーナー決定の案 A）：入力不足でも押せ、押しても・フォームを直接送っても欄へ移動して保存しない。 */
+  /* 押せる保存：入力不足でも押せ、押しても・フォームを直接送っても欄へ移動して保存しない。 */
   it('予約の入力不足は押しても・フォームを直接送っても欄へ移動して保存しない', async () => {
     const scroll = vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(() => {})
     render(<ReservationsPage />)

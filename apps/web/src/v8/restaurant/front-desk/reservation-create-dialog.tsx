@@ -431,7 +431,7 @@ export default function ReservationCreateDialog({
   ]
   const inputReason = phoneReservationInputReason(requiredInputs)
   /*
-   * 押せる保存（2026-12-11 オーナー決定の案 A）：必須が空でも［予約を入れる］を押せ、押すと入れずに足りない欄を赤くして移り、
+   * 押せる保存：必須が空でも［予約を入れる］を押せ、押すと入れずに足りない欄を赤くして移り、
    * 「保存できません。〜を入れてください。」を出す。営業時間・コース・休み・空き時間・卓・権限は今までどおり押せない形。
    */
   const confirmMissingInput = { reason: inputReason ? missingInputsReason(requiredInputs) : null, onPress: () => { fields.submit() } }

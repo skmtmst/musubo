@@ -63,7 +63,7 @@ it('空の画像と名前でも主保存は押せ、押すと送らずに「保�
   expect(create).not.toHaveBeenCalled()
 })
 
-/* 統括の入口も押せる保存（2026-12-11 オーナー決定の案 A）。押しても配らずに「保存できません」と赤枠を出す。 */
+/* 統括の入口も押せる保存。押しても配らずに「保存できません」と赤枠を出す。 */
 it('統括の入口でも必須が空の主保存を押せ、押しても保存せずに「保存できません」を出す', () => {
   const onSave = vi.fn()
   render(<TemplateRichEditor host={{ description: '統括の見本', folders: [], folder: '', onFolderChange: vi.fn(), busy: false, onSave, onCancel: vi.fn() }} />)

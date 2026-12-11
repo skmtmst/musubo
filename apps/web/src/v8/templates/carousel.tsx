@@ -452,7 +452,7 @@ function Carousel({ host }: { host?: TemplateEditHost }) {
   ]
   const inputReason = loading || loadFailed ? null : requiredInputReason(requiredInputs)
   /*
-   * 押せる保存（2026-12-11 オーナー決定の案 A）：店・統括のカルーセルと吹き出しの引き出しは、必須が空でも主保存を押せ、
+   * 押せる保存：店・統括のカルーセルと吹き出しの引き出しは、必須が空でも主保存を押せ、
    * 押すと送らずに足りない欄を赤くして「保存できません。〜」を出す。読み込み中・失敗・保存中は先に止める。
    */
   const missingReason = inputReason ? missingInputsReason(requiredInputs) : null

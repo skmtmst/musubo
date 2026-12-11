@@ -224,7 +224,7 @@ describe('下書きで続ける', () => {
     expect(document.body.textContent).not.toContain('D1_ERROR')
   })
 
-  /* 押せる保存（2026-12-11 オーナー決定の案 A）：配信方式の編集も、名前を空にすると押せるが書かずに名前の欄へ移る。 */
+  /* 押せる保存：配信方式の編集も、名前を空にすると押せるが書かずに名前の欄へ移る。 */
   test('配信方式を編集：名前を空にしても押せ、押すと書かずに「保存できません」と名前の赤枠を出して移る', async () => {
     render(<ScenarioCreateV8 />)
     await screen.findByText(/の下書きを作りました/)

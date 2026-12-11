@@ -48,7 +48,7 @@ export function TemplateEditFrame({
   /** 必須入力が空の時だけ渡す。形式・長さの検査は各画面の保存時に保つ。 */
   inputReason?: string | null
   /**
-   * 押せる保存（2026-12-11 オーナー決定の案 A）。渡すと吹き出しの引き出しの［この吹き出しに入れる］を入力不足でも押せる形にし、
+   * 押せる保存。渡すと吹き出しの引き出しの［この吹き出しに入れる］を入力不足でも押せる形にし、
    * 押すと入れずに `onPress`（足りない欄を赤くして最初の欄へ移す）を呼んで「保存できません。〜」を出す（共通 Button の missingInput）。
    */
   missingInput?: { reason?: string | null; onPress: () => void }

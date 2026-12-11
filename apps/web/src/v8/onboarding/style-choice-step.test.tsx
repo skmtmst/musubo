@@ -103,7 +103,7 @@ describe('スタイルを選ぶ画面（共通節 S）', () => {
     expect(calls.save).not.toHaveBeenCalled()
   })
 
-  /* 押せる保存（2026-12-11 オーナー決定の案 A）。実際の画面はスタイルだけを変える窓（?setup=0）で、［保存する］がアカウントのスタイルを保存する。 */
+  /* 押せる保存。実際の画面はスタイルだけを変える窓（?setup=0）で、［保存する］がアカウントのスタイルを保存する。 */
   it('スタイルだけを変える窓：選ぶ前でも［保存する］を押せ、押すと保存せずに「保存できません」と切り替えの赤枠を出して移る。選ぶと消えて保存できる', async () => {
     calls.save.mockResolvedValue({ success: true, data: {} })
     const missingLine = () => document.querySelector('[role="alert"][data-missing-input]')

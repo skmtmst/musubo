@@ -176,7 +176,7 @@ describe('飲食店の共通「予約を入れる」ダイアログ', () => {
     })
   })
 
-  /* 押せる保存（2026-12-11 オーナー決定の案 A）：名前が空でも押せ、押すと入れずに名前の欄を赤くして移る。 */
+  /* 押せる保存：名前が空でも押せ、押すと入れずに名前の欄を赤くして移る。 */
   it('予約を入れる：名前が空でも押せ、押すと入れずに「保存できません」と名前の赤枠を出して名前へ移る', async () => {
     render(<ReservationCreateDialog open accountId="account-1" storeId="store-1" staffRole="owner" tables={tables} preset={{ date: '2026-10-10', time: '18:00' }} onClose={vi.fn()} onSaved={vi.fn()} />)
     const dialog = await screen.findByRole('dialog', { name: '予約を入れる' })
@@ -593,7 +593,7 @@ describe('飲食店の共通「予約を入れる」ダイアログ', () => {
     expect(fixture.createReservation).not.toHaveBeenCalled()
   })
 
-  /* 押せる保存（2026-12-11 オーナー決定の案 A）：名前が空の間は押せ、押すと入れずに「保存できません」を1行出す。卓の重なりの文は卓の欄の下1か所だけ。 */
+  /* 押せる保存：名前が空の間は押せ、押すと入れずに「保存できません」を1行出す。卓の重なりの文は卓の欄の下1か所だけ。 */
   it('卓が重なった時は理由の文を卓の欄の下1か所だけに出し、入力不足は押した後の「保存できません」1行で伝える', async () => {
     fixture.reservationsDay.mockResolvedValue({
       data: {

@@ -128,7 +128,7 @@ describe('V8 バナー生成・一覧（src/v8/hq-banners）の動き', () => {
     expect(host.querySelector('[aria-label="秋のキャンペーン を開く"]')).toBeTruthy()
   })
 
-  /* 押せる保存（2026-12-11 オーナー決定の案 A）：名前が空でも押せるが作らない。入れて押すと作って開く。 */
+  /* 押せる保存：名前が空でも押せるが作らない。入れて押すと作って開く。 */
   it('作る窓は名前が空のあいだ押しても作らず、作ると新しいプロジェクトを開く', async () => {
     stats.mockResolvedValueOnce({ success: true, data: { projects: { active: 2, archived: 1 }, deliveredImages: 9, deliveredAccounts: 3 } })
     stats.mockResolvedValue({ success: true, data: { projects: { active: 3, archived: 1 }, deliveredImages: 9, deliveredAccounts: 3 } })

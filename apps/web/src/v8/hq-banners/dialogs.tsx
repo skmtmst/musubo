@@ -77,7 +77,7 @@ export function CreateProjectDialogV8({ open, project = null, busy, error, onSub
   }, [open, project])
 
   /*
-   * 押せる保存（2026-12-11 オーナー決定の案 A）：プロジェクト名が空でも［作って開く］［変更を保存］を押せ、
+   * 押せる保存：プロジェクト名が空でも［作って開く］［変更を保存］を押せ、
    * 押すと作らずに名前の欄を赤くして移り、「保存できません。プロジェクト名を入れてください。」を出す。
    */
   const nameMissingInput = { reason: busy ? null : missingInputsReason([{ label: 'プロジェクト名', value: name }]), onPress: () => { setNameMissingShown(true); focusFieldById(`${uid}-name`) } }

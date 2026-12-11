@@ -260,7 +260,7 @@ export default function PhoneReservation({ accountStyle, staffRole, canUseAltern
     return true
   }
   /*
-   * 押せる保存（2026-12-11 オーナー決定の案 A）：必須が空でも［台帳に入れる］［枠を押さえる］を押せ、押すと入れずに
+   * 押せる保存：必須が空でも［台帳に入れる］［枠を押さえる］を押せ、押すと入れずに
    * 足りない欄を赤くして移り、「保存できません。〜を入れてください。」を出す。スタイル違い・権限・店舗・営業時間・休みは今までどおり押せない形。
    */
   const missingInput = { reason: inputReason ? missingInputsReason(requiredInputs) : null, onPress: () => { setError(null); rejectInvalidInputs() } }

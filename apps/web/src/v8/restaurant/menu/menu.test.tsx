@@ -586,7 +586,7 @@ it('開店準備で通常の入力欄を使い、必須3項目で下書きを保
   expect(screen.getByRole('button', { name: '保存する状態' }).textContent).toContain('下書き')
   fireEvent.change(screen.getByRole('textbox', { name: 'メニュー名' }), { target: { value: '季節の会席コース' } })
   fireEvent.change(screen.getByRole('spinbutton', { name: '価格（税込）' }), { target: { value: '8800' } })
-  /* 押せる保存（2026-12-11 オーナー決定の案 A）：所要時間が空の間も押せるが、押しても保存しない。 */
+  /* 押せる保存：所要時間が空の間も押せるが、押しても保存しない。 */
   const save = screen.getByRole('button', { name: '保存して追加する' }) as HTMLButtonElement
   expect(save.disabled).toBe(false)
   fireEvent.click(save)

@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 /*
- * 押せる保存（2026-12-11 オーナー決定の案 A）：店のカルーセル・質問の作る・編集。
+ * 押せる保存：店のカルーセル・質問の作る・編集。
  * 必須が空でも主保存を押せ、押すと送らずに「保存できません。〜」と足りない欄の赤枠を出し、最初の欄へ移る。
  */
 const state = vi.hoisted(() => ({ search: '', get: vi.fn(), create: vi.fn(), update: vi.fn(), publish: vi.fn() }))

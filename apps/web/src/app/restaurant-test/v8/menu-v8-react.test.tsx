@@ -112,7 +112,7 @@ describe('MJoJR メニュー管理のV8', () => {
       expect(screen.getByRole('button', { name: '提供時間', exact: true }).textContent).toContain('提供時間帯を選ぶ')
       fireEvent.change(screen.getByLabelText('メニュー名'), { target: { value: '新コース' } })
       fireEvent.change(screen.getByLabelText('価格（税込）'), { target: { value: '5000' } })
-      /* 押せる保存（2026-12-11 オーナー決定の案 A）：所要時間が空でも押せ、押すと保存せずに「保存できません」と所要時間の赤枠を出す。 */
+      /* 押せる保存：所要時間が空でも押せ、押すと保存せずに「保存できません」と所要時間の赤枠を出す。 */
       const submit = screen.getByRole('button', { name: '保存して追加する' }) as HTMLButtonElement
       expect(submit.disabled).toBe(false)
       expect(submit.getAttribute('aria-description')).toBeNull()
@@ -196,7 +196,7 @@ describe('MJoJR メニュー管理のV8', () => {
     expect(screen.getByDisplayValue('変更した名前')).toBeTruthy()
   })
 
-  /* 押せる保存（2026-12-11 オーナー決定の案 A）：必須が空でも押せ、押すと保存せずに足りない欄を赤くして名前へ移る。 */
+  /* 押せる保存：必須が空でも押せ、押すと保存せずに足りない欄を赤くして名前へ移る。 */
   it('メニューを追加する：必須項目が空でも押せ、押すと保存せずに「保存できません」と足りない欄の赤枠を出して名前へ移る', async () => {
     nav.params = new URLSearchParams('store=store-1')
     try {

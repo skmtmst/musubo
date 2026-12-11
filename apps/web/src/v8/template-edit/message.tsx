@@ -544,7 +544,7 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
   const requiredInputs = [{ label: 'テンプレート名', value: name }, { label: messageType === 'text' ? '本文' : 'メッセージ内容', value: messageContent }]
   const inputReason = conflict || loading || loadFailed || saveGuard ? null : requiredInputReason(requiredInputs)
   /*
-   * 押せる保存（2026-12-11 オーナー決定の案 A）：店・統括のメッセージの作る・編集は、必須が空でも主保存を押せ、
+   * 押せる保存：店・統括のメッセージの作る・編集は、必須が空でも主保存を押せ、
    * 押すと送らずに足りない欄を赤くして「保存できません。〜」を出す。競合・読み込み中/失敗・保存の門・保存中は先に止める。
    */
   const missingReason = inputReason ? missingInputsReason(requiredInputs) : null
