@@ -57,7 +57,7 @@ export default function StoreSelectionGate({ children }: { children: React.React
           ? `「${targetName}」の画面です。選ぶと、この画面をそのまま開きます。ほかのLINE公式アカウントは上のバーで選べます。`
           : 'この画面はLINE公式アカウントごとのデータを扱います。統括のアカウント一覧から選んでください。'}</p>
         {target ? (
-          <div className="mt-6"><Button variant="primary" onClick={() => setSelectedAccountId(target.id)}>{`「${targetName}」を選ぶ`}</Button></div>
+          <div className="mt-6"><Button variant="primary" onClick={() => setSelectedAccountId(target.id)}>{`${targetName} を選ぶ`}</Button></div>
         ) : (
           <Button href={selectHref} variant="primary" className="mt-6">LINE公式アカウントを選択する</Button>
         )}

@@ -77,7 +77,8 @@ describe('店舗未選択で、戻り先を持つ予約詳細を開いたとき'
     // 統括の一覧を通る案内は出さない（統括を開けない人の行き止まりにしない）。
     expect(screen.queryByRole('link', { name: 'LINE公式アカウントを選択する' })).toBeNull()
 
-    fireEvent.click(screen.getByRole('button', { name: '「見本 本店」を選ぶ' }))
+    // ボタンは名前＋「を選ぶ」。全角かっこで始めると文字が右へ寄って見えるので付けない（説明の文だけ「」で囲む）。
+    fireEvent.click(screen.getByRole('button', { name: '見本 本店 を選ぶ' }))
     expect(state.setSelectedAccountId).toHaveBeenCalledTimes(1)
     expect(state.setSelectedAccountId).toHaveBeenCalledWith('acc-2')
     // 画面を移らない。戻り先と元の一覧のアカウントは URL に残る。
@@ -94,7 +95,7 @@ describe('店舗未選択で、戻り先を持つ予約詳細を開いたとき'
     state.accounts = [{ id: 'acc-3', name: '見本 新店' }, ...ACCOUNTS]
     window.history.replaceState({}, '', detailUrl('acc-3'))
     renderGate()
-    fireEvent.click(screen.getByRole('button', { name: '「見本 新店」を選ぶ' }))
+    fireEvent.click(screen.getByRole('button', { name: '見本 新店 を選ぶ' }))
     expect(state.setSelectedAccountId).toHaveBeenCalledWith('acc-3')
   })
 
