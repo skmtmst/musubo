@@ -430,7 +430,7 @@ test('メールの一覧が空のときメール向けの案内を表示する',
   await eventually(() => expect(state('empty')?.textContent).toContain('メールが届くとここに出ます。'))
 })
 
-test('未設定のInstagramタブでは右の欄に案内と設定ボタンを出し、一覧は空状態にする', async () => {
+test('未設定のInstagramタブでは右の欄だけに案内と設定ボタンを出す', async () => {
   vi.stubGlobal('ResizeObserver', undefined)
   vi.stubGlobal('matchMedia', (query: string) => ({
     matches: query.includes('1440') || query.includes('1024'),
@@ -447,7 +447,8 @@ test('未設定のInstagramタブでは右の欄に案内と設定ボタンを�
   await act(async () => root.render(<ChatsPage />))
   const talkPane = () => document.querySelector<HTMLElement>('[data-inbox-v4="talk-pane"]')!
   await eventually(() => expect(talkPane().textContent).toContain('Instagram をつなぐと、DM をここで読んで返せます'))
-  expect(list().textContent).toContain('Instagram はまだつながっていません')
+  expect(list().textContent).not.toContain('Instagram はまだつながっていません')
+  expect(document.querySelectorAll('[data-list-state="empty"]')).toHaveLength(1)
   const setupButton = [...talkPane().querySelectorAll('button')].find((b) => b.textContent?.includes('Instagram を設定する'))
   expect(setupButton).toBeTruthy()
   await act(async () => { setupButton!.click() })
@@ -471,7 +472,8 @@ test('未設定のメールタブでも設定画面へ飛ばず右の欄にメ�
   await act(async () => root.render(<ChatsPage />))
   const talkPane = () => document.querySelector<HTMLElement>('[data-inbox-v4="talk-pane"]')!
   await eventually(() => expect(talkPane().textContent).toContain('メールを設定すると、問い合わせメールをここで読んで返せます'))
-  expect(list().textContent).toContain('メールはまだ設定されていません')
+  expect(list().textContent).not.toContain('メールはまだ設定されていません')
+  expect(document.querySelectorAll('[data-list-state="empty"]')).toHaveLength(1)
   const setupButton = [...talkPane().querySelectorAll('button')].find((b) => b.textContent?.includes('メールを設定する'))
   expect(setupButton).toBeTruthy()
   await act(async () => { setupButton!.click() })

@@ -395,9 +395,7 @@ export default function InboxList({ unreadOnly, selectedChatId, selectedThreadId
                 onOpenSettings={(href) => router.push(href)}
               />
             </div>
-          ) : (
-            <InboxListEmpty channel={unconfiguredChannel} unconfigured filtered={false} onClear={clearInboxFilters} />
-          )
+          ) : null
         ) : (<>
         {/*
                   メール一覧の失敗行。LINEだけ見ているときは出さない。
