@@ -61,6 +61,8 @@ export type AccountEmailInboxList = {
   offset?: number
   nextOffset?: number | null
   limit?: number
+  /** sort=latest は時刻の降順。省略時は未読を先に表示する。 */
+  sort?: { field: string; direction: 'asc' | 'desc' }[]
   summary?: { total?: number; email?: number; emailUnread?: number }
 }
 

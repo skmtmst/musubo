@@ -21,6 +21,7 @@ export function accountEmailFixtures(accountId = 'sample-store') {
       preview: '商品の使い方について教えてください。', status: 'unread', revision: 1,
       assignedStaffId: null, assignedStaffName: null, lastMessageAt: at, lastIncomingAt: at, isUnread: true }],
     summary: { total: 1, email: 1, emailUnread: 1 },
+    sort: [{ field: 'isUnread', direction: 'desc' }, { field: 'lastMessageAt', direction: 'desc' }, { field: 'threadId', direction: 'desc' }],
   };
   const thread: AccountEmailThreadDetail = {
     accountId, connectionId, channel: 'email', canReply: false,
@@ -36,7 +37,7 @@ export function accountEmailFixtures(accountId = 'sample-store') {
     delayed: connection('pending', 'confirmation_delayed'), expired: connection('pending', 'verification_expired'),
     automated: connection('connected', 'automated_mail'), revoked: connection('revoked'),
     staff: { ...connected, address: null, mailbox: null, forwardingConfirmation: null },
-    inbox, empty: { items: [], summary: { total: 0, email: 0, emailUnread: 0 } } satisfies AccountEmailInboxList,
+    inbox, latestInbox: { ...inbox, sort: [{ field: 'lastMessageAt', direction: 'desc' }, { field: 'threadId', direction: 'desc' }] } satisfies AccountEmailInboxList, empty: { items: [], summary: { total: 0, email: 0, emailUnread: 0 } } satisfies AccountEmailInboxList,
     thread, error: { success: false, error: 'メールを取得できませんでした' },
   };
 }
