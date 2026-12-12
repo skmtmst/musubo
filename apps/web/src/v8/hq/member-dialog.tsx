@@ -263,7 +263,7 @@ export function MemberChangeConfirmV8({ member, value, accountNames, busy, error
   const beforeScope = member.accountScope ?? 'all'
   const beforeIds = member.scopedLineAccountIds ?? []
   const rows = [
-    { label: '役割', before: roleOf(member.role), after: roleOf(value.role), changed: member.role !== value.role },
+    { label: '役割', before: roleOf(member.role), after: roleOf(member.role === 'owner' && value.role === 'admin' ? 'owner' : value.role), changed: value.role !== (member.role === 'owner' ? 'admin' : member.role) },
     {
       label: '担当範囲',
       before: scopeOf(beforeScope, beforeIds),
