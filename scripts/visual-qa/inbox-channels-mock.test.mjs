@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { accountEmailInboxMock } from './account-email-inbox-mock.mjs'
 import { inboxChannelsMock } from './inbox-channels-mock.mjs'
 const query = new URLSearchParams({lineAccountId:'store-a',channel:'all'})
 test('3経路の見本は明示した店と経路別の取得先を返す', () => {
@@ -20,4 +21,13 @@ test('件数と一覧は同じ経路を対象にする', () => {
 })
 test('指定なしでは既存の撮影を変えない', () => {
   assert.equal(inboxChannelsMock('GET','/api/chats',query,false),null)
+})
+
+test('混在一覧の店メールを同じ世代の本文モックで開ける', () => {
+  const row = inboxChannelsMock('GET', '/api/chats', query, true).data.find(row => row.channel === 'email')
+  const connection = accountEmailInboxMock('GET', '/api/account-email/store-a/connection', query, 'connected').body.data
+  const thread = accountEmailInboxMock('GET', `/api/account-email/store-a/threads/${row.threadId}`, query, 'connected')
+  assert.equal(row.connectionId, connection.connectionId)
+  assert.equal(thread.status, 200)
+  assert.equal(thread.body.data.thread.id, row.threadId)
 })

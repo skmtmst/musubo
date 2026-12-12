@@ -7,7 +7,7 @@ import { useStaffRole } from '@/lib/staff-role'
 import Button from '@/components/shared/button'
 import Notice from '@/components/shared/notice'
 import ListState from '@/components/shared/list-state'
-import StatusBadge from '@/components/shared/status-badge'
+import InboxChannelBadge from '@/components/shared/inbox-channel-badge'
 import { InboxChannelRow, InboxChannelRows } from '@/components/shared/inbox-list'
 import { InboxListHeader, InboxListHeadline, InboxHistoryButton } from '@/components/shared/inbox-list'
 import { InboxPage, InboxListPane, InboxConversationPane } from '@/components/templates/inbox-page'
@@ -19,9 +19,9 @@ import { useInboxPanel } from './use-inbox-panel'
 import { useInstagramThread } from './use-instagram-thread'
 import { instagramConversationKey, useInstagramInbox } from './use-instagram-inbox'
 
-function InstagramTalk({ chat, onChanged, onBack }: { chat: InstagramInboxConversation; onChanged: () => void; onBack: () => void }) {
+export function InstagramTalk({ chat, onChanged, onBack, onRead }: { chat: InstagramInboxConversation; onChanged: () => void; onBack: () => void; onRead?: () => void }) {
   const role = useStaffRole()
-  const thread = useInstagramThread(chat, role, onChanged)
+  const thread = useInstagramThread(chat, role, onChanged, onRead)
   return <InstagramConversation chat={chat} thread={thread} onBack={onBack} />
 }
 
@@ -65,7 +65,7 @@ function InstagramInboxForAccount({ accountId }: { accountId: string | null }) {
       {inbox.loading ? <ListState kind="loading" /> : null}
       {!inbox.loading && !inbox.error && accountId && inbox.rows.length === 0 && tabs.unconfiguredChannel !== 'instagram' && tabs.connection !== 'loading' && tabs.connection !== 'error' ? <ListState kind="empty" title="まだ会話がありません" description="Instagram の DM が届くとここに出ます。" /> : null}
       {tabs.unconfiguredChannel === 'instagram' && !wideInfoPanel && !inbox.loading && !inbox.error && inbox.rows.length === 0 ? <InboxChannelSetupGuide channel="instagram" staffRole={role} onOpenSettings={href => router.push(href)} /> : null}
-      {inbox.rows.map(row => <InboxChannelRow key={instagramConversationKey(row)} name={row.friendName} preview={row.lastMessageContent} at={row.lastMessageAt} unread={row.isUnread} badge={<StatusBadge tone="info" dot={false}>Instagram</StatusBadge>} selected={instagramConversationKey(row) === selectedKey} onClick={() => select(row)} />)}
+      {inbox.rows.map(row => <InboxChannelRow key={instagramConversationKey(row)} name={row.friendName} preview={row.lastMessageContent} at={row.lastMessageAt} unread={row.isUnread} badge={<InboxChannelBadge channel="instagram" />} selected={instagramConversationKey(row) === selectedKey} onClick={() => select(row)} />)}
       {inbox.hasMore ? <InboxHistoryButton context="list" busy={inbox.busy} onClick={() => void inbox.more()}>さらに読み込む</InboxHistoryButton> : null}
       </InboxChannelRows>
     </InboxListPane>

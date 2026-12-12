@@ -1,4 +1,5 @@
 'use client'
+import { isLineChat } from './inbox-channel-identity'
 import { type ImageUploaderValue } from '@/components/shared/image-uploader';
 import { api, type ChatDetail as ApiChatDetail, type ChatDetailMessage, type ChatListItem } from '@/lib/api';
 import { UNANSWERED_REFRESH_EVENT } from '@/lib/events';
@@ -143,9 +144,9 @@ export function useInboxSend({ selectedChatId, sending, sendLockRef, pendingAtta
           messages: appendSentMessages(prev.messages ?? [], combinedMessages),
         } : prev)
         setChats((prev) => {
-          const exists = prev.some((c) => c.id === sendingChatId)
+          const exists = prev.some((c) => isLineChat(c) && c.id === sendingChatId)
           if (!exists) return prev
-          return refreshChatListAfterSend(prev, statusFilterRef.current, (c) => (c.id === sendingChatId ? {
+          return refreshChatListAfterSend(prev, statusFilterRef.current, (c) => (isLineChat(c) && c.id === sendingChatId ? {
             ...c,
             lastMessageAt: now,
             status: 'in_progress' as const,
@@ -193,10 +194,10 @@ export function useInboxSend({ selectedChatId, sending, sendLockRef, pendingAtta
           messages: appendSentMessages(prev.messages ?? [], [imageMessage]),
         } : prev)
         setChats((prev) => {
-          const exists = prev.some((c) => c.id === sendingChatId)
+          const exists = prev.some((c) => isLineChat(c) && c.id === sendingChatId)
           if (!exists) return prev
           // 返信すると対応中に変わるので、別の絞り込みを見ているときは一覧から外れる
-          return refreshChatListAfterSend(prev, statusFilterRef.current, (c) => (c.id === sendingChatId ? {
+          return refreshChatListAfterSend(prev, statusFilterRef.current, (c) => (isLineChat(c) && c.id === sendingChatId ? {
             ...c,
             lastMessageAt: now,
             status: 'in_progress' as const,
@@ -237,8 +238,8 @@ export function useInboxSend({ selectedChatId, sending, sendLockRef, pendingAtta
           messages: appendSentMessages(prev.messages ?? [], [attachmentMessage]),
         } : prev)
         setChats((prev) => {
-          if (!prev.some((c) => c.id === sendingChatId)) return prev
-          return refreshChatListAfterSend(prev, statusFilterRef.current, (c) => (c.id === sendingChatId ? {
+          if (!prev.some((c) => isLineChat(c) && c.id === sendingChatId)) return prev
+          return refreshChatListAfterSend(prev, statusFilterRef.current, (c) => (isLineChat(c) && c.id === sendingChatId ? {
             ...c,
             lastMessageAt: now,
             status: 'in_progress' as const,
@@ -287,10 +288,10 @@ export function useInboxSend({ selectedChatId, sending, sendLockRef, pendingAtta
         } : prev)
         setChats((prev) => {
           // Skip reconciliation if the list no longer contains this chat (e.g. tab changed mid-send)
-          const exists = prev.some((c) => c.id === sendingChatId)
+          const exists = prev.some((c) => isLineChat(c) && c.id === sendingChatId)
           if (!exists) return prev
           // 返信すると対応中に変わるので、別の絞り込みを見ているときは一覧から外れる
-          return refreshChatListAfterSend(prev, statusFilterRef.current, (c) => (c.id === sendingChatId ? {
+          return refreshChatListAfterSend(prev, statusFilterRef.current, (c) => (isLineChat(c) && c.id === sendingChatId ? {
             ...c,
             lastMessageAt: now,
             status: 'in_progress' as const,
@@ -365,9 +366,9 @@ export function useInboxSend({ selectedChatId, sending, sendLockRef, pendingAtta
         messages: appendSentMessages(prev.messages ?? [], packMessages),
       } : prev)
       setChats((prev) => {
-        const exists = prev.some((c) => c.id === sendingChatId)
+        const exists = prev.some((c) => isLineChat(c) && c.id === sendingChatId)
         if (!exists) return prev
-        return refreshChatListAfterSend(prev, statusFilterRef.current, (c) => (c.id === sendingChatId ? {
+        return refreshChatListAfterSend(prev, statusFilterRef.current, (c) => (isLineChat(c) && c.id === sendingChatId ? {
           ...c,
           lastMessageAt: now,
           status: 'in_progress' as const,

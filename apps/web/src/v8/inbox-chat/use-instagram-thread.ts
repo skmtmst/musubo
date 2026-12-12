@@ -10,7 +10,7 @@ import { api } from '@/lib/api'
 import { withRequestTimeout } from '@/lib/request-timeout'
 import { useListSnapshot } from '@/lib/use-list-snapshot'
 import type { InstagramConversationDetail, InstagramInboxConversation } from '@line-crm/shared'
-import { UNANSWERED_REFRESH_EVENT } from '@/lib/events'
+import { UNANSWERED_REFRESH_EVENT, INBOX_READ_REFRESH_EVENT } from '@/lib/events'
 import { canEditFeature } from '@/lib/staff-capability'
 import { readStaffIdentity } from '@/lib/staff-identity-state'
 import { canAdministerRole, canManageRole } from '@/lib/staff-role'
@@ -58,7 +58,7 @@ export function instagramBlockedReason(detail: Detail, deadline: number | null, 
  * - 送るのは1回ずつ。結果が分かるまで同じ送信キーを使い、失敗の後も同じ文なら同じキーで送る（二重送信を作らない）。
  * - 結果の分からない返信がある間は送らない。届いていることを確かめた管理者が「送信済み」を記録して解く。
  */
-export function useInstagramThread(chat: InstagramInboxConversation | null, role: string | null, onChanged: () => void) {
+export function useInstagramThread(chat: InstagramInboxConversation | null, role: string | null, onChanged: () => void, onRead?: () => void) {
   const account = chat?.lineAccountId ?? ''
   const senderId = chat?.friendId ?? ''
   const instagramId = chat?.instagramId ?? ''
@@ -82,6 +82,7 @@ export function useInstagramThread(chat: InstagramInboxConversation | null, role
   const loadSeqRef = useRef(0)
   const unconfirmedAfterSeqRef = useRef(0)
   const uncertain = useRef<{ text: string; knownIds: Set<string>; definiteFailure: boolean } | null>(null)
+  const onReadRef = useRef(onRead); onReadRef.current = onRead
   const onChangedRef = useRef(onChanged)
   onChangedRef.current = onChanged
   const impersonating = useOpsStatusVisible()
@@ -163,7 +164,7 @@ export function useInstagramThread(chat: InstagramInboxConversation | null, role
     const current = generation.current
     setReadError('')
     void withRequestTimeout(api.instagram.markConversationRead(account, senderId, instagramId))
-      .then(result => { if ((result as { success?: boolean })?.success === false) throw new Error('Read failed'); if (current === generation.current) announce() })
+      .then(result => { if ((result as { success?: boolean })?.success === false) throw new Error('Read failed'); if (current === generation.current) { onReadRef.current?.(); window.dispatchEvent(new Event(INBOX_READ_REFRESH_EVENT)) } })
       .catch(() => { if (current === generation.current) setReadError('既読を保存できませんでした。もう一度お試しください。') })
   }, [threadKey, canEdit, Boolean(detail), loadFailed, readAttempt]) // eslint-disable-line react-hooks/exhaustive-deps -- 相手と権限が替わった時だけ既読にする
 

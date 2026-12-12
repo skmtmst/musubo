@@ -42,15 +42,15 @@ export function InboxListRow({ selected, ...props }: ButtonHTMLAttributes<HTMLBu
 }
 
 /** 3経路で共用する会話の行。余白と区切りは受信箱の持ち主に集約する。 */
-export function InboxChannelRow({ name, pictureUrl, preview, at, unread, badge, selected, onClick }: {
-  name: string; pictureUrl?: string | null; preview: string; at: string; unread: boolean
+export function InboxChannelRow({ name, pictureUrl, preview, at, now, unread, badge, selected, onClick }: {
+  name: string; pictureUrl?: string | null; preview: string; at: string; now?: number; unread: boolean
   badge: ReactNode; selected: boolean; onClick: () => void
 }) {
-  return <div className={styles.channelDivider}><InboxListRow selected={selected} onClick={onClick}>
+  return <div className={styles.channelDivider}><InboxListRow selected={selected} onClick={onClick} aria-label={name} aria-description={`${unread ? '未読。' : ''}${preview}`}>
     <div className={styles.channelRow}>
       <Avatar name={name} src={pictureUrl} size={34} />
       <div className={styles.channelContent}><InboxListName name={name} unread={unread} /><span className={styles.channelPreview} title={preview}>{preview}</span>{badge}</div>
-      <span className={styles.channelAside}><time dateTime={at} title={formatListRecentTitle(at) || undefined}>{formatListRecent(at)}</time>{unread ? <UnreadCountBadge /> : null}</span>
+      <span className={styles.channelAside}><time dateTime={at} title={formatListRecentTitle(at, { now }) || undefined}>{formatListRecent(at, { now })}</time>{unread ? <UnreadCountBadge /> : null}</span>
     </div>
   </InboxListRow></div>
 }

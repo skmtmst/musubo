@@ -186,14 +186,14 @@ test('URL の検索語を受信箱に渡し、同じ画面で別の検索を開�
   await eventually(() => expect(document.querySelector<HTMLInputElement>('[aria-label="名前・メールアドレス・内容で検索"]')?.value).toBe('佐藤'))
 })
 
-test('all は双方の取得完了後だけ通常0件を一覧内に表示する', async () => {
+test('all は混在一覧の取得完了後だけ通常0件を一覧内に表示する', async () => {
   const email = hold()
-  handler = (url) => url.pathname === `/api/account-email/${fixture.accountId}/inbox` ? email.promise : base(url)
+  handler = (url) => url.pathname === '/api/chats' ? email.promise.then(result => result.clone()) : base(url)
   await act(async () => root.render(<ChatsPage />))
   expect(state('loading')).toBeTruthy()
   expect(list().textContent).not.toContain('まだ会話がありません')
-  await act(async () => { email.resolve(response(emailPayload())) })
-  expect(state('empty')).toBeTruthy()
+  await act(async () => { email.resolve(response(linePayload())) })
+  await eventually(() => expect(state('empty')).toBeTruthy())
   expect(list().textContent).toContain('まだ会話がありません')
 })
 
@@ -210,23 +210,11 @@ test('片側に会話があれば、もう片側の待機や障害を0件と表�
   expect(state('filtered-empty')).toBeNull()
 })
 
-test('障害時は0件と断定しない', async () => {
-  handler = (url) => url.pathname === `/api/account-email/${fixture.accountId}/inbox`
-    ? response({ success: false }, 503)
-    : base(url)
+test('3媒体の一覧の障害時は0件と断定しない', async () => {
+  handler = (url) => url.pathname === '/api/chats' ? response({ success: false }, 503) : base(url)
   await act(async () => root.render(<ChatsPage />))
   await settle()
-  expect(list().textContent).toContain('メールを読み込めませんでした。')
-  expect(state('empty')).toBeNull()
-})
-
-test('LINE一覧の障害時も0件と断定しない', async () => {
-  handler = (url) => url.pathname === '/api/chats'
-    ? response({ success: false }, 503)
-    : base(url)
-  await act(async () => root.render(<ChatsPage />))
-  await settle()
-  expect(host.textContent).toContain('LINE の会話を読み込めませんでした。')
+  expect(list().textContent).toContain('LINE の会話とInstagram の会話とメールを読み込めませんでした。')
   expect(state('empty')).toBeNull()
 })
 
@@ -335,11 +323,9 @@ test('全条件の結果0件を区別し、解除後に会話を戻す', async (
   await eventually(() => expect(list().textContent).toContain('戻った会話'))
 
   const line = calls.filter((url) => url.pathname === '/api/chats').at(-1)!
-  const email = calls.filter((url) => url.pathname === `/api/account-email/${fixture.accountId}/inbox`).at(-1)!
+  expect(calls.some(url => url.pathname === `/api/account-email/${fixture.accountId}/inbox`)).toBe(false)
   for (const key of ['q', 'status', 'operatorId', 'assignee', 'unreadOnly', 'quickFilter']) {
     expect(line.searchParams.has(key), `line:${key}`).toBe(false)
-    if (key === 'status') expect(email.searchParams.get(key), 'email:status').toBe('all')
-    else expect(email.searchParams.has(key), `email:${key}`).toBe(false)
   }
 })
 
@@ -395,8 +381,7 @@ test('中央の行き先からメールも開ける（共用の開き方・ID27�
       if (status) return response({ success: true, data: { all: status === 'unread' ? 1 : 0, reply: 0, overdue: 0 } })
       return response({ success: true, data: { all: 1, reply: 1, overdue: 0 } })
     }
-    if (url.pathname === '/api/chats') return response({ success: true, data: [] })
-    if (url.pathname === `/api/account-email/${fixture.accountId}/inbox`) return response(emailPayload(['問合せメール']))
+    if (url.pathname === '/api/chats') return response({ success: true, data: emailPayload(['問合せメール']).data.items.map(item => ({ ...item, channel: 'email', emailSource: 'account', lineAccountId: item.accountId, friendName: item.customerName, friendId: '', lastMessageContent: item.preview, lastMessageDirection: 'incoming' })) })
     const thread = url.pathname.match(/^\/api\/account-email\/[^/]+\/threads\/([^/]+)$/)
     if (thread && !url.pathname.endsWith('/read')) {
       return response({ success: true, data: {
@@ -424,7 +409,7 @@ test('Instagram のURLは専用の会話一覧を表示する', async () => {
   fixture.params = new URLSearchParams('channel=instagram')
   handler = (url) => {
     if (url.pathname === '/api/instagram/inbox-status') return response({ success: true, data: { state: 'ready' } })
-    if (url.pathname === '/api/instagram/inbox') return response({ success: true, data: { conversations: [{ id: 'ig1', channel: 'instagram', lineAccountId: fixture.accountId, instagramId: 'business', friendId: 'sender', friendName: 'IGの会話', lastMessageContent: 'こんにちは', lastMessageAt: '2026-12-12T01:00:00Z', lastMessageDirection: 'incoming', isUnread: true }], total: 1, nextCursor: null } })
+    if (url.pathname === '/api/chats') return response({ success: true, data: [{ id: 'ig1', channel: 'instagram', lineAccountId: fixture.accountId, instagramId: 'business', friendId: 'sender', friendName: 'IGの会話', lastMessageContent: 'こんにちは', lastMessageAt: '2026-12-12T01:00:00Z', lastMessageDirection: 'incoming', isUnread: true }], nextCursor: null })
     return base(url)
   }
   await act(async () => root.render(<ChatsPage />))
@@ -434,7 +419,7 @@ test('Instagram のURLは専用の会話一覧を表示する', async () => {
 test('メールの一覧が空のときメール向けの案内を表示する', async () => {
   fixture.params = new URLSearchParams('channel=email')
   await act(async () => root.render(<ChatsPage />))
-  await eventually(() => expect(state('empty')?.textContent).toContain('店のメールに問い合わせが届くと、ここに出ます。'))
+  await eventually(() => expect(state('empty')?.textContent).toContain('メールが届くとここに出ます。'))
 })
 
 test('未設定のInstagramタブでは右の欄だけに案内と設定ボタンを出す', async () => {

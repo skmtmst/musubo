@@ -796,6 +796,7 @@
             "apps/web/src/components/shared/page-size-select.tsx",
             "apps/web/src/components/shared/page-size-options.ts",
             "apps/web/src/components/shared/inbox-list.tsx",
+            "apps/web/src/components/shared/inbox-channel-badge.tsx",
             "apps/web/src/components/shared/inbox-list.module.css"
           ],
           "components": [
@@ -3267,6 +3268,7 @@
             "apps/web/src/components/shared/inbox-content.tsx",
             "apps/web/src/components/shared/inbox-content.module.css",
             "apps/web/src/components/shared/inbox-list.tsx",
+            "apps/web/src/components/shared/inbox-channel-badge.tsx",
             "apps/web/src/components/shared/inbox-list.module.css",
             "apps/web/src/components/shared/inbox-thread.tsx",
             "apps/web/src/components/shared/inbox-thread.module.css"
@@ -3291,6 +3293,7 @@
             "InboxInfoBackdrop",
             "InboxEmailHeading",
             "InboxListRow",
+            "InboxChannelBadge",
             "InboxChannelRow",
             "InboxChannelRows",
             "InboxListHeader",

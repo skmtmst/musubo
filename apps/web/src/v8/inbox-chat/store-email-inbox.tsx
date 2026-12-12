@@ -8,7 +8,7 @@ import { useStaffRole } from '@/lib/staff-role'
 import Button from '@/components/shared/button'
 import Notice from '@/components/shared/notice'
 import ListState from '@/components/shared/list-state'
-import StatusBadge from '@/components/shared/status-badge'
+import InboxChannelBadge from '@/components/shared/inbox-channel-badge'
 import { InboxChannelRow, InboxChannelRows } from '@/components/shared/inbox-list'
 import { InboxListHeader, InboxListHeadline, InboxHistoryButton } from '@/components/shared/inbox-list'
 import { InboxPage, InboxListPane, InboxConversationPane } from '@/components/templates/inbox-page'
@@ -76,7 +76,7 @@ function StoreEmailInboxForAccount({ accountId }: { accountId: string | null }) 
         {inbox.loading ? <ListState kind="loading" /> : null}
         {enabled && !inbox.loading && !inbox.error && inbox.rows.length === 0 ? <ListState kind="empty" title="まだ会話がありません" description="店のメールに問い合わせが届くと、ここに出ます。" /> : null}
         {connection && !enabled && !connectionError && !wideInfoPanel ? <InboxChannelSetupGuide channel="email" staffRole={role} onOpenSettings={href => router.push(href)} /> : null}
-      {inbox.rows.map(row => <InboxChannelRow key={storeEmailKey(row)} name={row.customerName} preview={row.subject || row.preview} at={row.lastMessageAt || row.lastIncomingAt} unread={row.isUnread} badge={<StatusBadge dot={false}>メール</StatusBadge>} selected={Boolean(item && storeEmailKey(row) === storeEmailKey(item))} onClick={() => select(row)} />)}
+      {inbox.rows.map(row => <InboxChannelRow key={storeEmailKey(row)} name={row.customerName} preview={row.subject || row.preview} at={row.lastMessageAt || row.lastIncomingAt} unread={row.isUnread} badge={<InboxChannelBadge channel="email" />} selected={Boolean(item && storeEmailKey(row) === storeEmailKey(item))} onClick={() => select(row)} />)}
         {inbox.hasMore ? <InboxHistoryButton context="list" busy={inbox.busy} onClick={() => void inbox.more()}>メールの続きを読み込む</InboxHistoryButton> : null}
       </InboxChannelRows>
     </InboxListPane>
