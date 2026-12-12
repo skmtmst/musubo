@@ -352,6 +352,8 @@ html:root .precheckVerifyLink[data-shared-button] { align-self: flex-start; widt
 .connectionLockedMark { opacity: 0.6; }
 .connectionLockedNote { margin-inline-start: auto; font-size: var(--text-caption); }
 .connectionSummary { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); }
+/* Pen A07 H64CY：項目名は中くらいの太さ。 */
+.connectionLabel { font-weight: 500; }
 .connectionLabel,
 .connectionValue {
   font-size: var(--text-body);
@@ -396,7 +398,6 @@ html:root .precheckVerifyLink[data-shared-button] { align-self: flex-start; widt
   color: var(--color-ink-secondary);
 }
 .connectionError { margin: 0; color: var(--color-danger); font-size: var(--text-caption); }
-.connectionSummary .connectionLabel { font-weight: 500; }
 /* Pen A07 H64CY：LINE接続の下の操作。左の列の真ん中に2つ、その下に理由の1行。 */
 .connectFooter { display: flex; flex-direction: column; align-items: center; gap: var(--space-8); padding-block-start: var(--space-8); }
 .connectFooterButtons { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-8); }
