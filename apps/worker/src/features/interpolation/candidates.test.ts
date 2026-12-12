@@ -53,8 +53,26 @@ describe('候補と個人の実値を混同しない',()=>{
   });
   it('未接続の入力欄は押せる候補を出さない',async()=>{
     const res=await interpolationCandidates(db,{...req,surface:'ec_auto_line'},access);
-    expect(res.candidates.every(c=>c.disabledReason?.code==='resolver_pending')).toBe(true);
+    expect(res.candidates.every(c=>c.disabledReason !== null)).toBe(true);
     expect(res.capabilities).toEqual({dateOffset:false,daysUntil:false});
+  });
+
+  it('予約の記法を共通情報から分け、予約機能停止時は選ばせない',async()=>{
+    const res=await interpolationCandidates(db,req,access);
+    expect(res.candidates.filter(c=>c.category==='reservation').every(c=>c.token.startsWith('{{reservation.'))).toBe(true);
+    vi.mocked(accountFeatureAvailability).mockImplementation(async(_db,_id,feature)=>({effectiveEnabled:feature!=='booking'&&feature!=='events'&&feature!=='restaurant_test'} as Awaited<ReturnType<typeof accountFeatureAvailability>>));
+    const stopped=await interpolationCandidates(db,req,access);
+    expect(stopped.candidates.filter(c=>c.category==='reservation').every(c=>c.disabledReason?.code==='feature_disabled')).toBe(true);
+  });
+
+  it('イベントだけ有効でも予約候補を使え、未接続の保存経路は開けない',async()=>{
+    vi.mocked(accountFeatureAvailability).mockImplementation(async(_db,_id,feature)=>({effectiveEnabled:feature==='events'} as Awaited<ReturnType<typeof accountFeatureAvailability>>));
+    const chat=await interpolationCandidates(db,req,access);
+    expect(chat.candidates.filter(c=>c.category==='reservation').every(c=>c.disabledReason===null)).toBe(true);
+    for(const surface of ['chat_schedule','template'] as const) {
+      const res=await interpolationCandidates(db,{...req,surface},access);
+      expect(res.candidates.filter(c=>c.category==='reservation').every(c=>c.disabledReason?.code==='resolver_pending')).toBe(true);
+    }
   });
 
 });

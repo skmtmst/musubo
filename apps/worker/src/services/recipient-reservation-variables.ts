@@ -30,21 +30,26 @@ export async function recipientReservationVariables(db:D1Database, input:{
       NULL staff_name,NULL meet_url
       FROM rt_reservations r JOIN rt_stores s ON s.id=r.store_id
       JOIN friends f ON f.line_account_id=s.line_account_id AND f.line_platform_user_id=r.line_uid
-      WHERE f.id=? AND s.line_account_id=? AND r.status IN ('pending','confirmed','seated')
+      WHERE f.id=? AND s.line_account_id=? AND r.status IN ('pending','confirmed','seated') AND r.departed_at IS NULL AND r.customer_anonymized=0
+        AND (r.status<>'pending' OR r.hold_expires_at IS NULL OR julianday(r.hold_expires_at)>julianday(?))
         ${ref?'AND r.id=?':''}`)
-      .bind(input.friendId,input.accountId,...(ref?[ref.id]:[])).all<ReservationRow>();
+      .bind(input.friendId,input.accountId,at.toISOString(),...(ref?[ref.id]:[])).all<ReservationRow>();
     picked=ref?rows.results[0]:next(rows.results,at);
     // 明示された予約が無効でも、他の予約・媒体へ切り替えない。
     if(ref&&!picked) throw new ReservationInterpolationError(['reservation_datetime']);
   }
   if(!picked&&(!ref||ref.kind!=='restaurant')) {
     const branches:Array<{kind:ReservationRef['kind'];sql:string}>=[
-      {kind:'booking',sql:`SELECT b.id,'booking' kind,b.starts_at,m.name course_name,NULL guest_count,s.name staff_name,b.meeting_url meet_url
+      {kind:'booking',sql:`SELECT b.id,'booking' kind,b.starts_at,m.name course_name,CASE WHEN b.group_id IS NULL THEN 1 ELSE max(1,(SELECT COUNT(*) FROM bookings member WHERE member.group_id=b.group_id AND member.line_account_id=b.line_account_id AND member.friend_id=b.friend_id AND member.status NOT IN ('cancelled','rejected','expired'))) END guest_count,s.display_name staff_name,
+        COALESCE(NULLIF(b.meeting_url,''),(SELECT consultation.meet_url FROM meet_consultations consultation
+          WHERE consultation.booking_id=b.id AND consultation.friend_id=b.friend_id AND consultation.status='confirmed'
+            AND julianday(consultation.starts_at)=julianday(b.starts_at)
+          ORDER BY consultation.schedule_revision DESC,consultation.id DESC LIMIT 1)) meet_url
         FROM bookings b JOIN menus m ON m.id=b.menu_id AND m.line_account_id=b.line_account_id
         JOIN staff s ON s.id=b.staff_id AND s.line_account_id=b.line_account_id
         JOIN friends f ON f.id=b.friend_id AND f.line_account_id=b.line_account_id
         WHERE f.id=? AND b.line_account_id=? AND b.status IN ('requested','confirmed')`},
-      {kind:'event',sql:`SELECT b.id,'event' kind,slot.starts_at,e.name course_name,b.party_size guest_count,s.name staff_name,NULL meet_url
+      {kind:'event',sql:`SELECT b.id,'event' kind,slot.starts_at,e.name course_name,b.party_size guest_count,s.display_name staff_name,NULL meet_url
         FROM event_bookings b JOIN event_slots slot ON slot.id=b.slot_id AND slot.event_id=b.event_id
         JOIN events e ON e.id=b.event_id AND e.line_account_id=b.line_account_id
         JOIN friends f ON f.id=b.friend_id AND f.line_account_id=b.line_account_id
@@ -53,8 +58,8 @@ export async function recipientReservationVariables(db:D1Database, input:{
       {kind:'calendar',sql:`SELECT b.id,'calendar' kind,b.start_at starts_at,b.title course_name,NULL guest_count,NULL staff_name,NULL meet_url
         FROM calendar_bookings b JOIN friends f ON f.id=b.friend_id
         JOIN google_calendar_connections connection ON connection.id=b.connection_id
-          AND (connection.line_account_id=f.line_account_id OR connection.line_account_id IS NULL
-            AND (connection.staff_id IS NULL OR EXISTS(SELECT 1 FROM staff owner WHERE owner.id=connection.staff_id AND owner.line_account_id=f.line_account_id)))
+          AND (connection.line_account_id=f.line_account_id OR (connection.line_account_id IS NULL
+            AND (connection.staff_id IS NULL OR EXISTS(SELECT 1 FROM staff owner WHERE owner.id=connection.staff_id AND owner.line_account_id=f.line_account_id))))
         WHERE f.id=? AND f.line_account_id=? AND b.status='confirmed'`},
       {kind:'meet',sql:`SELECT b.id,'meet' kind,b.starts_at,b.title course_name,NULL guest_count,NULL staff_name,b.meet_url
         FROM meet_consultations b JOIN friends f ON f.id=b.friend_id
@@ -71,6 +76,7 @@ export async function recipientReservationVariables(db:D1Database, input:{
     if(ref&&!picked) throw new ReservationInterpolationError(['reservation_datetime']);
   }
   if(!picked) return {};
+  if(!Number.isFinite(instant(picked)))throw new ReservationInterpolationError(['reservation_datetime']);
   const timeZone=picked.timezone??await getAccountTimeZone(db,input.accountId);
   const values:Record<string,string>={reservation_datetime:formatStartsAtForStore(reservationInstant(picked.starts_at),timeZone)};
   const course=picked.course_name??(picked.kind==='restaurant'?'席のみ':null);
