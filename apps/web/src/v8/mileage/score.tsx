@@ -747,14 +747,17 @@ export default function ScoreTab() {
     </div>
   )
 
-  const footer = ready && total !== null ? (
+  const exportAction = ready && total !== null && total > 0 ? (
+    <Button variant="secondary" onClick={exportCurrentPage} disabled={!overview?.items.length}>
+      <Download size={16} aria-hidden="true" /> このページをCSVで書き出す
+    </Button>
+  ) : null
+
+  const footer = ready && total !== null && total > 0 ? (
     <>
       <div className={styles.pagerRow}>
         <Pagination page={page} pageCount={pageCount} onPageChange={setPage} range={{ total, first: total ? (page - 1) * pageSize + 1 : 0, last: Math.min(page * pageSize, total) }} />
         <span className={styles.chipGroup}>
-          <Button onClick={exportCurrentPage} disabled={!overview?.items.length}>
-            <Download size={16} aria-hidden="true" /> この頁の行動スコアをCSVで書き出す
-          </Button>
         </span>
       </div>
     </>
@@ -768,7 +771,9 @@ export default function ScoreTab() {
         スコアはマイルではありません。お客様には見せず、交換もできません。マイル残高はスコアで増えも減りもしません。
         {rangeQuery ? <Button variant="text" href={`/friends?${rangeQuery}`}>この帯の友だちを見る（点数がついている人のみ）</Button> : null}
       </>}
-      actions={readonly ? undefined : <div className={styles.headActions}>
+      actions={readonly && !exportAction ? undefined : <div className={styles.headActions}>
+        {exportAction}
+        {!readonly ? <>
         <Button href="/mileage/score-rules" title="決めごとの編集画面で1人分を試します">
           <UserRound size={16} aria-hidden="true" /> 1人で試す
         </Button>
@@ -782,6 +787,7 @@ export default function ScoreTab() {
             <Upload size={16} aria-hidden="true" /> スコアのルールを公開
           </Button>
         )}
+        </> : null}
       </div>}
       stats={stats}
       toolbar={toolbar}

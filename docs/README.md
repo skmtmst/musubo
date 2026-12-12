@@ -1898,3 +1898,5 @@
 - [友だち追加URLの受付状態の表示](release-log/unreleased/0000-kenta-inflow-active-status.md)
 
 - [分析の期間・CSV・結果読取の整理](release-log/unreleased/0000-kenta-analytics-actions.md)
+
+- [マイルの期間・CSV・承認待ちの表示](release-log/unreleased/0000-kenta-mileage-controls.md)

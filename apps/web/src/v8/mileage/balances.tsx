@@ -32,6 +32,7 @@ import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
+import { CardActionRow } from '@/components/shared/card'
 import Pagination from '@/components/shared/pagination'
 import { DataTable, TableHeadRow, Td, Th, Tr } from '@/components/shared/table'
 import {
@@ -413,23 +414,19 @@ export default function BalancesTab() {
     </KpiBand>
   )
 
-  /* 承認待ちの板（黄の地）。案内の帯のすぐ下・道具の段の上。 */
+  /* 承認待ちは共通の白い注意帯と、箱を重ねない表で示す。 */
   const approval = approvalRequests && approvalRequests.length > 0 ? (
-    <section className={styles.approval} aria-label="承認待ちのマイル変更">
-      <p className={styles.approvalTitle}>{`承認待ちのマイル変更 ${formatNumber(approvalRequests.length)} 件`}</p>
+    <>
       {approvalError ? <Notice tone="danger" message={approvalError} /> : null}
-      {approvalRequests.map((request) => (
-        <div key={request.id} className={styles.approvalRow}>
-          <div className={styles.approvalText}>
-            <span className={styles.approvalName}>
-              {`${request.friend_display_name ?? request.friend_id} に ${request.direction === 'increase' ? '+' : '−'}${formatNumber(request.amount)} マイル`}
-            </span>
-            <span className={styles.approvalSub} title={request.reason}>
-              {`${request.reason}・申請 ${request.requested_by_staff_name}（${formatMileageShortDateTime(request.created_at)}）`}
-            </span>
-          </div>
-          {canDecide.current ? (
-            <>
+      <Notice tone="warn" role="region" aria-label="承認待ちのマイル変更" heading={`承認待ちのマイル変更 ${formatNumber(approvalRequests.length)} 件`}>
+        <DataTable label="承認待ちの変更一覧" columnWeights={[1, 0.9, 1.1, 2]}>
+          <thead><TableHeadRow><Th>友だち</Th><Th align="right">変更</Th><Th>理由・申請</Th><Th>操作</Th></TableHeadRow></thead>
+          <tbody>{approvalRequests.map((request) => (
+            <Tr key={request.id}>
+              <Td><TruncatedText value={request.friend_display_name ?? request.friend_id} /></Td>
+              <Td align="right">{`${request.direction === 'increase' ? '+' : '−'}${formatNumber(request.amount)} マイル`}</Td>
+              <Td><TruncatedText value={request.reason} /><TruncatedText value={`申請 ${request.requested_by_staff_name}（${formatMileageShortDateTime(request.created_at)}）`} /></Td>
+              <Td>{canDecide.current ? <CardActionRow>
               <Button
                 variant="secondary"
                 disabled={approvalBusyId !== null}
@@ -444,22 +441,15 @@ export default function BalancesTab() {
               >
                 <Check size={16} aria-hidden="true" /> 承認する
               </Button>
-            </>
-          ) : (
-            <span className={styles.approvalSub}>{ecSource ? 'EC管理のため保留しています' : overview?.balanceSource !== 'musubo' ? '管理元を確認できていません' : 'オーナーが対応します'}</span>
-          )}
-        </div>
-      ))}
-      <p className={styles.approvalNote}>{ecSource ? '切り替え前の依頼をそのまま表示しています。' : '5,000 マイル以上の変更は、申請した人とは別のオーナーが承認するまで付きません。'}</p>
-    </section>
+              </CardActionRow> : <span className={styles.approvalSub}>{ecSource ? 'EC管理のため保留しています' : overview?.balanceSource !== 'musubo' ? '管理元を確認できていません' : 'オーナーが対応します'}</span>}</Td>
+            </Tr>
+          ))}</tbody>
+        </DataTable>
+        <p className={styles.approvalNote}>{ecSource ? '切り替え前の依頼をそのまま表示しています。' : '5,000 マイル以上の変更は、申請した人とは別のオーナーが承認するまで付きません。'}</p>
+      </Notice>
+    </>
   ) : approvalFailed ? (
-    <section className={styles.approval} aria-label="承認待ちのマイル変更">
-      <p className={styles.approvalTitle}>承認待ちのマイル変更</p>
-      <p className={styles.approvalNote}>承認待ちを読み込めませんでした。依頼があるか分からない状態です。</p>
-      <div>
-        <Button onClick={() => void loadApprovals()} disabled={approvalLoading} busy={approvalLoading} busyLabel="読み込み中…">もう一度読み込む</Button>
-      </div>
-    </section>
+    <Notice tone="warn" role="region" aria-label="承認待ちのマイル変更" heading="承認待ちのマイル変更" message="承認待ちを読み込めませんでした。依頼があるか分からない状態です。" action={<Button variant="secondary" onClick={() => void loadApprovals()} disabled={approvalLoading} busy={approvalLoading} busyLabel="読み込み中…">もう一度読み込む</Button>} />
   ) : null
 
   const chips: FavoriteFilterGroup = { id: 'status', heading: '状態', items: [
@@ -496,7 +486,7 @@ export default function BalancesTab() {
 
   const table = (
     <div className={styles.tableWrap}>
-      <DataTable columnLayout={MILEAGE_TABLE_LAYOUT} columnSizing="controls">
+      <DataTable label="友だちの残高" columnLayout={MILEAGE_TABLE_LAYOUT} columnSizing="controls">
         <thead>
           <TableHeadRow data-table-layout="columns">
             <Th grow>友だち</Th>
@@ -583,8 +573,8 @@ export default function BalancesTab() {
         <Button onClick={() => void reloadAll()} disabled={loading}>
           <RefreshCw size={16} aria-hidden="true" /> 残高を再読み込み
         </Button>
-        <Button onClick={exportCsv} disabled={members.length === 0}>
-          <Download size={16} aria-hidden="true" /> この頁の残高を CSV
+        <Button variant="secondary" onClick={exportCsv} disabled={members.length === 0}>
+          <Download size={16} aria-hidden="true" /> このページをCSVで書き出す
         </Button>
       </div>}
       stats={stats}
