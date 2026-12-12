@@ -357,6 +357,24 @@ async function storeRestaurantReservationEmail(
   };
 }
 
+/** 表の差出人（From）からメールアドレスだけを取り出す。表示名やかっこ書きは使わない。 */
+export function headerFromAddress(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const angled = value.match(/<\s*([^<>\s]+@[^<>\s]+)\s*>/);
+  const address = (angled?.[1] ?? value.match(/[^\s<>"(),;:]+@[^\s<>"(),;:]+/)?.[0] ?? '').trim().toLowerCase();
+  return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(address) ? address : null;
+}
+
+async function findRestaurantMediaByHeaderFrom(
+  env: Env['Bindings'],
+  message: ForwardableEmailMessage,
+  storeId: string,
+) {
+  const address = headerFromAddress(message.headers.get('from'));
+  if (!address || address === message.from.trim().toLowerCase()) return null;
+  return findRestaurantMediaBySender(env, address, storeId);
+}
+
 /** catch-allで届いた飲食店向けメールを店舗へ結び付け、原文をストリーム保存する。 */
 export async function receiveRestaurantIntakeEmail(
   message: ForwardableEmailMessage,
@@ -388,7 +406,10 @@ export async function receiveRestaurantIntakeEmail(
       row?.store_id ?? null,
     );
   }
-  const media = await findRestaurantMediaBySender(env, message.from, row.store_id);
+  const media = await findRestaurantMediaBySender(env, message.from, row.store_id)
+    // 予約サイトの多くは配送会社（SendGrid など）経由で送るため、配送用の差出人（エンベロープ）は
+    // サイトのアドレスにならない。見つからないときは、表の差出人（From）でも見分ける。
+    ?? await findRestaurantMediaByHeaderFrom(env, message, row.store_id);
   if (!media) {
     return quarantineRestaurantEmail(message, env, 'media_unknown', parts, row.store_id);
   }
