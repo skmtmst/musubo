@@ -1929,3 +1929,5 @@
 - [一括配信の送る相手の確認](release-log/unreleased/0000-kenta-hq-send-audience.md)
 
 - [お問い合わせの添付読込を待って送信](release-log/unreleased/0000-kenta-support-attachment-read.md)
+
+- [予約検索と印刷の対象を一致](release-log/unreleased/0000-kenta-reservation-search-print.md)

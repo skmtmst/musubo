@@ -176,14 +176,12 @@ export default function ListView({
   const tableById = new Map(tables.map((table) => [table.id, table]))
 
   const printEntries = selectedAccountId
-    ? () =>
-        allBoardPages('seats', selectedAccountId, range.from, range.to, storeId).then((entries) =>
-          entries.filter(
-            (entry) =>
-              (status === 'all' || status.split(',').includes(entry.status))
-              && (!trimmedSearch || matchesReservationSearch({ customer_name: entry.customerName, customer_phone: null }, trimmedSearch)),
-          ),
-        )
+    ? () => {
+        const entries = trimmedSearch
+          ? allBoardPages('seats', selectedAccountId, range.from, range.to, storeId, { search: trimmedSearch, status })
+          : allBoardPages('seats', selectedAccountId, range.from, range.to, storeId)
+        return entries.then(items => items.filter(entry => status === 'all' || status.split(',').includes(entry.status)))
+      }
     : undefined
 
   const live = shownRows.filter((item) => !INACTIVE_STATUSES.includes(item.status) && !isHold(item))
