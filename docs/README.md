@@ -1855,4 +1855,3 @@
 - [スマートフォンの未読エラーと自動応答の複製を修正](release-log/unreleased/0000-kenta-mobile-unread-errors.md)
 - [縦に長い窓の続きの修正履歴](release-log/unreleased/0000-kenta-e11b-followups-1212.md) — 確認 2026-12-12。
 - [画面の列車のCI検査の修正履歴](release-log/unreleased/498-kenta-screen-ci-1212.md) — 反映履歴、確認 2026-12-12。
-
