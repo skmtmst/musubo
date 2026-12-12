@@ -5,7 +5,7 @@ import { InboxChannelTabs } from './inbox-channel-tabs'
 
 const state = vi.hoisted(() => ({
   push: vi.fn(),
-  connections: vi.fn(),
+  inboxStatus: vi.fn(),
   query: '',
   error: null as string | null,
   account: { id: 'a', emailInboxEnabled: false },
@@ -24,11 +24,11 @@ vi.mock('@/contexts/account-context', () => ({
     refreshAccounts: vi.fn(),
   }),
 }))
-vi.mock('@/lib/api', () => ({ api: { instagram: { connections: state.connections } } }))
+vi.mock('@/lib/api', () => ({ api: { instagram: { inboxStatus: state.inboxStatus } } }))
 
 beforeEach(() => {
   state.push.mockReset()
-  state.connections.mockReset()
+  state.inboxStatus.mockReset()
   state.query = ''
   state.error = null
   state.account.emailInboxEnabled = false
@@ -44,32 +44,32 @@ it('URL条件を残してLINEへ切り替える', () => {
 
 it('未接続のInstagramは設定画面へ飛ばずInstagramタブへ切り替える', async () => {
   state.query = 'sort=latest'
-  state.connections.mockResolvedValue({ success: true, data: { connections: [] } })
+  state.inboxStatus.mockResolvedValue({ success: true, data: { state: 'disconnected' } })
   render(<InboxChannelTabs />)
   fireEvent.click(screen.getByRole('tab', { name: 'Instagram' }))
   await waitFor(() => expect(state.push).toHaveBeenCalledWith(expect.stringContaining('sort=latest&channel=instagram')))
   expect(state.push).not.toHaveBeenCalledWith('/settings/sns')
 })
 
-it('読み込み失敗後に接続を確認すると共通の案内を開き、タブを切り替えない', async () => {
-  state.connections
+it('読み込み失敗後に再確認して接続済みならInstagramタブへ切り替える', async () => {
+  state.inboxStatus
     .mockRejectedValueOnce(new Error('offline'))
-    .mockResolvedValueOnce({ success: true, data: { connections: [{ state: 'connected' }] } })
+    .mockResolvedValueOnce({ success: true, data: { state: 'ready' } })
   render(<InboxChannelTabs />)
   fireEvent.click(screen.getByRole('tab', { name: 'Instagram' }))
   fireEvent.click(await screen.findByRole('button', { name: '読み直す' }))
-  expect(await screen.findByRole('dialog', { name: '現在準備中です' })).toBeTruthy()
-  expect(state.push).not.toHaveBeenCalled()
-  expect(screen.getByRole('tab', { name: 'すべて' }).getAttribute('aria-selected')).toBe('true')
+  await waitFor(() => expect(state.push).toHaveBeenCalledWith(expect.stringContaining('channel=instagram')))
+  expect(screen.queryByRole('dialog')).toBeNull()
 })
 
-it('接続済みInstagramのURLも一覧を保ち、共通の案内を開く', async () => {
+it('接続済みInstagramのURLでは実一覧のタブを保つ', async () => {
   state.query = 'channel=instagram'
-  state.connections.mockResolvedValue({ success: true, data: { connections: [{ state: 'connected' }] } })
+  state.inboxStatus.mockResolvedValue({ success: true, data: { state: 'ready' } })
   render(<InboxChannelTabs />)
-  expect(await screen.findByRole('dialog', { name: '現在準備中です' })).toBeTruthy()
+  await waitFor(() => expect(state.inboxStatus).toHaveBeenCalled())
+  expect(screen.queryByRole('dialog')).toBeNull()
   expect(state.push).not.toHaveBeenCalled()
-  expect(screen.getByRole('tab', { name: 'すべて' }).getAttribute('aria-selected')).toBe('true')
+  expect(screen.getByRole('tab', { name: 'Instagram' }).getAttribute('aria-selected')).toBe('true')
 })
 
 it('接続済みメールは会話の一覧へ切り替える', () => {
@@ -102,7 +102,7 @@ it('URLから選択中の媒体を復元する', () => {
 
 it('InstagramのURLでも接続確認に失敗すれば読み直しを出す', async () => {
   state.query = 'channel=instagram'
-  state.connections.mockRejectedValue(new Error('offline'))
+  state.inboxStatus.mockRejectedValue(new Error('offline'))
   render(<InboxChannelTabs />)
   expect(await screen.findByRole('button', { name: '読み直す' })).toBeTruthy()
   expect(state.push).not.toHaveBeenCalled()
@@ -110,7 +110,7 @@ it('InstagramのURLでも接続確認に失敗すれば読み直しを出す', a
 
 it('未接続InstagramのURLではInstagramタブを選択状態にし、移動しない', async () => {
   state.query = 'channel=instagram'
-  state.connections.mockResolvedValue({ success: true, data: { connections: [] } })
+  state.inboxStatus.mockResolvedValue({ success: true, data: { state: 'disconnected' } })
   render(<InboxChannelTabs />)
   await waitFor(() => expect(screen.getByRole('tab', { name: 'Instagram' }).getAttribute('aria-selected')).toBe('true'))
   expect(state.push).not.toHaveBeenCalled()
