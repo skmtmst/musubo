@@ -1,4 +1,6 @@
 - [シナリオ配信の通数の単位](release-log/unreleased/498-kenta-e16-kpi-unit-1212.md)
+- [一覧の共通の絞り込み](release-log/unreleased/0000-kenta-favorite-filters-1212.md)
+- [シナリオ配信の通数の単位](release-log/unreleased/0000-kenta-e16-kpi-unit-1212.md)
 - [設定の目次と一覧の間隔の修正履歴](release-log/unreleased/0000-kenta-ds017-rail-gap-1212.md)
 
 - [選択窓のフォルダ対応の変更履歴](release-log/unreleased/498-kenta-picker-folders-1212.md)
