@@ -1,3 +1,4 @@
+- [設定の目次と一覧の間隔の修正履歴](release-log/unreleased/0000-kenta-ds017-rail-gap-1212.md)
 - [W3のブラウザCI失敗の原因と修正](w3-browser-ci-fixes-1212.md)
 
 - [スマホの伸長の反映履歴](release-log/unreleased/0000-kenta-preview-grow-1212.md)。
