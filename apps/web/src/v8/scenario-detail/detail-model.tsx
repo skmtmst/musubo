@@ -217,6 +217,7 @@ export function emptyStepForm(stepOrder: number): StepFormState {
 }
 
 export interface TemplateOpt {
+  folderId?: string | null
   id: string
   name: string
   category: string
@@ -226,6 +227,7 @@ export interface TemplateOpt {
 }
 
 export interface TagOpt {
+  groupId?: string | null
   id: string
   name: string
 }

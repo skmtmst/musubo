@@ -301,7 +301,7 @@ export default function OfferFormModal({ initial, accounts, tags, scenarios, onC
         <OfferTermsFields errors={fieldErrors} values={terms} onChange={setTerms} disabled={isEdit && !termsLoaded} />
 
         <div><Field label="誘導 LINE アカウント" required error={fieldErrors.lineAccountId}><SaveErrorField names={["lineAccountId","line_account_id"]}><EntitySelect
-            aria-label="誘導 LINE アカウント"
+            kind="line_account" aria-label="誘導 LINE アカウント"
             value={lineAccountId}
             onChange={(value) => { setLineAccountId(value); if (value) setFieldErrors((current) => (current.lineAccountId ? { ...current, lineAccountId: undefined } : current)) }}
             options={[{ value: '', label: 'LINE アカウントを選ぶ' }, ...accounts.map((acc) => ({ ...entityOptionMetadata(acc), value: acc.id, label: acc.name }))]}

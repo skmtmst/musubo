@@ -106,7 +106,7 @@ export default function CsvMigrationsV8() {
           <div className={styles.field}>
             <span className={styles.fieldLabel}>アカウント</span>
             <SaveErrorField names={["accountId","m.accountId","account_id","m.account_id"]}><EntitySelect
-              aria-label="書き出すLINEアカウント"
+              kind="line_account" aria-label="書き出すLINEアカウント"
               size="full"
               value={m.accountId}
               onChange={m.setAccountId}

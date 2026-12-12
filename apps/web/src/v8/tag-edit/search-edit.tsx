@@ -258,7 +258,7 @@ function ConditionControls({
       ) : condition.kind === 'field' ? (
         <>
           <SaveErrorField names={["key","condition.key"]}><EntitySelect
-            aria-label="友だち情報の項目"
+            kind="friend_field" aria-label="友だち情報の項目"
             value={condition.key ?? ''}
             disabled={referenceErrors.fields}
             onChange={(key) => onChange({ ...condition, key })}

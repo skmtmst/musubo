@@ -179,7 +179,7 @@ export type ConversionDefinitionDeleteImpact = {
   eventCount: number
   canDelete: boolean
   stopImpact: { affectedUsageCount: number; preservesPastEvents: true; preservesUsages: true }
-  replacementCandidates: Array<{ id: string; name: string; version: number }>
+  replacementCandidates: Array<{ id: string; name: string; version: number; folderId?: string | null }>
 }
 
 export type ConversionDefinitionList = {

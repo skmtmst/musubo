@@ -1,3 +1,6 @@
+- [選択窓のフォルダ対応の変更履歴（PR採番待ち）](release-log/unreleased/pending-kenta-picker-folders.md)
+- [既存資産を選ぶ窓のフォルダ対応](picker-folders.md)
+- [選択部品の呼出し単位の調査表](picker-folders-inventory.tsv)
 - [W3のブラウザCI失敗の原因と修正](w3-browser-ci-fixes-1212.md)
 - [W3のブラウザ検査修正履歴](release-log/unreleased/472-kenta-w3-browser-fixes-1212.md)
 - [画面7件の修正を列車W3へ取り込んだ記録](screen-fixes-on-w3-1212.md)
