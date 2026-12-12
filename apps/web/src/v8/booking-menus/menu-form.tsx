@@ -287,6 +287,8 @@ export default function MenuFormV8() {
       Boolean(menu.intake_question), menu.intake_question ?? '', menu.auto_tag_id,
       [...ids].sort().join(','), resourceSignature((menu.assigned_resources ?? []).map((item) => item.resourceId), Object.fromEntries((menu.assigned_resources ?? []).map((item) => [item.resourceId, String(item.quantity)]))),
       optionalHit,
+      (menu as BookingMenu & { audience_mode?: AudienceMode }).audience_mode ?? 'all',
+      [...new Set(storedStringList((menu as BookingMenu & { audience_tag_ids_json?: string | null }).audience_tag_ids_json))].sort().join(','),
     ])
   }, [loadCustomerBooking])
 
@@ -476,6 +478,7 @@ export default function MenuFormV8() {
     bufferAfterMinutes, ownRules, windowDays, cutoffHours, cancelDeadlineHours,
     askQuestion, intakeQuestion, autoTagId,
     [...assigned].sort().join(','), resourceSignature(resourceIds, resourceQuantities), noAssign,
+    audienceMode, [...new Set(audienceTagIds)].sort().join(','),
   ])
   /* お支払い（いつもの方法／このメニューだけ変える）。メニューを保存したあとに口へ書く。 */
   const payment = useMenuPayment('booking', selectedAccountId, editTarget?.id ?? null)
@@ -487,7 +490,8 @@ export default function MenuFormV8() {
       name || effectiveCategory || description || durationMinutes !== '60' ||
       bufferAfterMinutes !== '0' || basePrice || concurrentCapacity !== '1' ||
       windowDays || cutoffHours || cancelDeadlineHours || intakeQuestion ||
-      assigned.size > 0 || autoTagId || resourceIds.size > 0
+      assigned.size > 0 || autoTagId || resourceIds.size > 0 ||
+      audienceMode !== 'all' || audienceTagIds.length > 0
     ))
   const { leaveTarget, confirmLeave, cancelLeave, guarded } = useUnsavedGuard({ dirty })
 

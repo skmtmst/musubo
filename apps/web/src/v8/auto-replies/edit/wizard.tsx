@@ -100,7 +100,7 @@ function AutoReplyWizardV8Inner() {
   const [loadError, setLoadError] = useState<unknown>(null)
   const [versionNumber, setVersionNumber] = useState<number | null>(null)
   const savedVersionRef = useRef<number | null>(null)
-  const [isActive, setIsActive] = useState(false)
+  const [isActive, setIsActive] = useState<boolean | null>(false)
   const [lifecycleStatus, setLifecycleStatus] = useState('draft')
   const pageTitle = autoReplyId && lifecycleStatus !== 'draft' ? '自動応答を編集' : '自動応答を作る'
   usePageTitle(stage === 'done' ? '自動応答・有効化完了' : `${pageTitle}・${STEP_LABELS_V8[stage]}`)
@@ -293,6 +293,8 @@ function AutoReplyWizardV8Inner() {
         keyword: r.keyword,
         activeFrom: r.activeFrom ?? null,
         activeUntil: r.activeUntil ?? null,
+        lineAccountId: r.lineAccountId,
+        respondToAll: Boolean(r.respondToAll),
       })),
     )
     if (canEditWizardNow() && subject === assessmentSubjectRef.current && conflictRes?.success) {
@@ -518,42 +520,52 @@ function AutoReplyWizardV8Inner() {
    * priority で差し込む（公開時に draft.priority がライブへ適用される
    * ため、ここで見える順番がそのまま公開後の順番）。
    */
+  const myLineAccountId = matchedAccountId ?? creationAccountId ?? null
   const orderedRules = useMemo(() => {
     const existing = rules.find((r) => r.id === autoReplyId)
     const mine: RuleRow | null = autoReplyId
       ? {
           id: autoReplyId,
           name: form.ruleName,
-          isActive: isActive || lifecycleStatus === 'published',
+          isActive: Boolean(isActive) || lifecycleStatus === 'published',
           lifecycleStatus,
           priority: form.priority,
           createdAt: existing?.createdAt ?? '9999',
           keyword: form.keywordRules[0]?.keyword.trim() ?? '',
           activeFrom: form.timeMode === 'custom' ? form.activeFrom || null : null,
           activeUntil: form.timeMode === 'custom' ? form.activeUntil || null : null,
+          lineAccountId: myLineAccountId ?? existing?.lineAccountId ?? null,
+          respondToAll: form.respondToAll,
         }
       : null
     const others = rules.filter((r) => r.id !== autoReplyId)
     return inEvaluationOrder(mine ? [...others, mine] : others)
-  }, [rules, autoReplyId, form.priority, form.ruleName, form.keywordRules, form.timeMode, form.activeFrom, form.activeUntil, isActive, lifecycleStatus])
+  }, [rules, autoReplyId, form.priority, form.ruleName, form.keywordRules, form.timeMode, form.activeFrom, form.activeUntil, form.respondToAll, isActive, lifecycleStatus, myLineAccountId])
 
   const myIndex = orderedRules.findIndex((r) => r.id === autoReplyId)
   const myCreatedAt = rules.find((r) => r.id === autoReplyId)?.createdAt ?? ''
 
   /**
    * このルールを target の直前へ置く priority を返す。
-   * 並びは priority 昇順・同値は createdAt 昇順なので、同じ値なら
-   * 作った順で負けるときは 1 下げる。画面は常に結果順を再計算して出す。
+   * 並びは 個別店舗優先 → priority 昇順 → キーワード優先 → createdAt 昇順なので、
+   * 同じ値で負けるときは 1 下げる。画面は常に結果順を再計算して出す。
    */
   const priorityBefore = useCallback(
     (target: OrderedRule): number | null => {
-      const winsTie = myCreatedAt !== '' && myCreatedAt < target.createdAt
+      const effectiveAccountId = myLineAccountId ?? rules.find((r) => r.id === autoReplyId)?.lineAccountId ?? null
+      if (target.lineAccountId !== undefined) {
+        if (effectiveAccountId === null && target.lineAccountId !== null) return null
+        if (effectiveAccountId !== null && target.lineAccountId === null) return form.priority
+      }
+      const winsTie = Boolean(form.respondToAll) !== Boolean(target.respondToAll)
+        ? !form.respondToAll
+        : myCreatedAt !== '' && myCreatedAt < target.createdAt
       if (winsTie) return target.priority
       const lower = target.priority - 1
       if (lower < PRIORITY_MIN) return null
       return lower
     },
-    [myCreatedAt],
+    [myCreatedAt, myLineAccountId, rules, autoReplyId, form.priority, form.respondToAll],
   )
 
   const moveUp = useCallback(() => {
@@ -742,6 +754,40 @@ function AutoReplyWizardV8Inner() {
   const thisRuleName = form.ruleName.trim() || effectiveKeywords[0]?.keyword.trim() || '名前なしのルール'
   const myPositionLabel = myIndex >= 0 ? `${myIndex + 1}番目` : 'いちばん下'
 
+  const resetForAnother = useCallback(() => {
+    setPublished(null)
+    setAutoReplyId(null)
+    savedSnapshotRef.current = JSON.stringify(EMPTY_FORM)
+    savedVersionRef.current = null
+    setForm(EMPTY_FORM)
+    setVersionNumber(null)
+    setIsActive(false)
+    setLifecycleStatus('draft')
+    setWasPublished(false)
+    setMatchedLast28Days(null)
+    setDryRun(null)
+    setStaleTest(false)
+    setValidation(null)
+    setAcknowledged(new Set())
+    setConflicts([])
+    setSaveConflict(false)
+    setCompareTarget(null)
+    setCompareError('')
+    setError('')
+    setSaveNotice('')
+    setSaveDone(false)
+    setInputIssue(null)
+    createKeyRef.current = crypto.randomUUID()
+    publishKeyRef.current = crypto.randomUUID()
+    stepDataRequested.current.clear()
+  }, [])
+
+  useEffect(() => {
+    if (published && initialId === null && autoReplyId !== null) {
+      resetForAnother()
+    }
+  }, [published, initialId, autoReplyId, resetForAnother])
+
   /* ===== 読み込み・権限の画面 ===== */
   if (loadState === 'loading') return <SaveErrorScope errors={saveErrors}><ListState kind="loading" /></SaveErrorScope>
   if (loadState === 'not-found') {
@@ -817,7 +863,7 @@ function AutoReplyWizardV8Inner() {
                 <Activity size={16} aria-hidden="true" />
                 実行結果を見る
               </Button>
-              <Button href="/auto-replies/edit" variant="primary">
+              <Button href="/auto-replies/edit" variant="primary" onClick={resetForAnother}>
                 <Plus size={16} aria-hidden="true" />
                 もう1つ作る
               </Button>
@@ -838,8 +884,8 @@ function AutoReplyWizardV8Inner() {
         : undefined,
   }))
 
-  // 絵（ ほか）：まだ有効にしていない下書きは「停止中として作っています」。
-  const statusBadge = isActive ? '有効' : '停止中'
+  // 絵（ ほか）：まだ有効にしていない下書きは「停止中として作っています」。取得失敗時は「停止中」と決めつけない。
+  const statusBadge = isActive === null ? null : isActive ? '有効' : '停止中'
 
   const moreKindsButton = !showMoreKinds && MESSAGE_KIND_WORDS.some((k) => !MAIN_KINDS.includes(k.label) && !form.messageKinds.includes(k.key)) ? (
     <button type="button" className={styles.moreKinds} onClick={() => setShowMoreKinds(true)}>ほかの種類</button>
@@ -852,8 +898,10 @@ function AutoReplyWizardV8Inner() {
     <SaveErrorScope errors={saveErrors}><CreatePage dirty={false} step={STEP_ORDER.indexOf(step)} boardId={step === 'trigger' && narrow ? 'Z2LIUx' : STEP_DESIGN_NODES[step]} title={pageTitle} help={<>
           {step === 'basic' ? (
             'いまは停止中として作ります。最後の「確認」で有効にします。'
-          ) : (
+          ) : statusBadge ? (
             `ルール名：${thisRuleName}・${statusBadge}として作っています`
+          ) : (
+            `ルール名：${thisRuleName}・稼働状態：${emptyValue('unknown')}`
           )}
         </>} identity={<Link href="/auto-replies" className={styles.backLink}>
           <ArrowLeft size={16} aria-hidden="true" />
@@ -910,7 +958,7 @@ function AutoReplyWizardV8Inner() {
                 done={saveDone}
               >
                 <Power size={16} aria-hidden="true" />
-                {wasPublished || isActive ? 'この内容で更新する' : '有効にする'}
+                {wasPublished || isActive === true ? 'この内容で更新する' : '有効にする'}
               </Button>
             )}
           </>

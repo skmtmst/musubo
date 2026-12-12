@@ -180,7 +180,7 @@ export default function InflowListV8({
     setLoadError(null)
     try {
       // ref-summary は lineAccountId でそのアカウントに実流入があった ref だけに絞れる。
-      const summaryQuery = accountAtRequest ? `?lineAccountId=${accountAtRequest}` : ''
+      const summaryQuery = accountAtRequest ? `?lineAccountId=${encodeURIComponent(accountAtRequest)}` : ''
       // 経路一覧も選択中のアカウントで絞る。
       const routeQuery = accountAtRequest ? `?account_id=${encodeURIComponent(accountAtRequest)}` : ''
       const [r, genreRes, sum, tl] = await Promise.all([

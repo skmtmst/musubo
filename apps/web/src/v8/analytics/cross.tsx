@@ -49,14 +49,33 @@ const CROSS_AUTO_POLL_MIN_MS = 6 * 60_000
 const CROSS_AUTO_POLL_MARGIN_MS = 3 * 60_000
 const CROSS_AUTO_POLL_MAX_MS = 15 * 60_000
 const CROSS_POLL_ERROR_BACKOFF_MS = 10_000
-// 同じタブ・同じアカウントなら実行中の集計へ戻れるよう、run ID と作成時刻だけを控える（1日で捨てる）。
+// 同じタブ・同じアカウントなら実行中の集計へ戻れるよう、run ID・作成時刻・選んだ単位と軸を控える（1日で捨てる）。
 const CROSS_RUN_STORAGE_PREFIX = 'lh:analytics:cross-run:v1:'
 const CROSS_STORED_RUN_TTL_MS = 24 * 60 * 60_000
-type StoredCrossRun = { id: string; createdAt: number }
+type StoredCrossAxes = { row: string; column: string; unit: string }
+type StoredCrossRun = {
+  id: string
+  createdAt: number
+  measureKind?: 'unique_friends' | 'events'
+  measureEventType?: string
+  rowAxis?: string
+  columnAxis?: string
+  resultAxes?: StoredCrossAxes
+}
 const storageKey = (accountId: string) => `${CROSS_RUN_STORAGE_PREFIX}${encodeURIComponent(accountId)}`
+function validStoredCrossAxes(value: unknown): value is StoredCrossAxes {
+  if (!value || typeof value !== 'object') return false
+  const axes = value as Partial<StoredCrossAxes>
+  return typeof axes.row === 'string' && typeof axes.column === 'string' && typeof axes.unit === 'string'
+}
 function validStoredCrossRun(value: unknown, now = Date.now()): value is StoredCrossRun {
   if (!value || typeof value !== 'object') return false
   const candidate = value as Partial<StoredCrossRun>
+  if (candidate.measureKind !== undefined && candidate.measureKind !== 'unique_friends' && candidate.measureKind !== 'events') return false
+  if (candidate.measureEventType !== undefined && typeof candidate.measureEventType !== 'string') return false
+  if (candidate.rowAxis !== undefined && typeof candidate.rowAxis !== 'string') return false
+  if (candidate.columnAxis !== undefined && typeof candidate.columnAxis !== 'string') return false
+  if (candidate.resultAxes !== undefined && !validStoredCrossAxes(candidate.resultAxes)) return false
   return typeof candidate.id === 'string' && /^[A-Za-z0-9-]{1,128}$/.test(candidate.id)
     && typeof candidate.createdAt === 'number' && Number.isFinite(candidate.createdAt)
     && candidate.createdAt > 0 && candidate.createdAt <= now && now - candidate.createdAt <= CROSS_STORED_RUN_TTL_MS
@@ -147,7 +166,18 @@ export default function CrossV8({ accountId, canManage, renderSave }: { accountI
   // 同じアカウントの実行中の集計だけを、hydration の後に一度だけ復元する。
   useEffect(() => {
     const stored = readStoredCrossRun(accountId)
-    if (stored) { setStartedAt(new Date(stored.createdAt).toISOString()); setCrossRunId(stored.id); setCrossResultId(stored.id); setLoading(true); setRestoredCrossRun(true) }
+    if (stored) {
+      setStartedAt(new Date(stored.createdAt).toISOString())
+      setCrossRunId(stored.id)
+      setCrossResultId(stored.id)
+      if (stored.measureKind) setMeasureKind(stored.measureKind)
+      if (stored.measureEventType) setMeasureEventType(stored.measureEventType)
+      if (stored.rowAxis) setRowAxis(stored.rowAxis)
+      if (stored.columnAxis) setColumnAxis(stored.columnAxis)
+      if (stored.resultAxes) setResultAxes(stored.resultAxes)
+      setLoading(true)
+      setRestoredCrossRun(true)
+    }
     setCrossStorageRestored(true)
   }, [accountId])
   useEffect(() => {
@@ -254,7 +284,8 @@ export default function CrossV8({ accountId, canManage, renderSave }: { accountI
     setStartedAt(new Date().toISOString())
     const generation = viewGeneration.current
     setLoading(true); setError(''); setPickedKey(null); setCrossResult(null); setCrossQueue(null); setCrossAutoStopped(false); setRestoredCrossRun(false)
-    setResultAxes({ row: axisLabel(rowAxis), column: axisLabel(columnAxis), unit: measureKind === 'events' ? '回' : '人' })
+    const axes = { row: axisLabel(rowAxis), column: axisLabel(columnAxis), unit: measureKind === 'events' ? '回' : '人' }
+    setResultAxes(axes)
     const now = new Date()
     const from = new Date(now.getTime() - crossDays * 24 * 3600_000)
     try {
@@ -268,7 +299,7 @@ export default function CrossV8({ accountId, canManage, renderSave }: { accountI
       })
       if (!response.success) throw new Error(response.error)
       if (viewGeneration.current !== generation) return
-      saveStoredCrossRun(accountId, { id: response.data.id, createdAt: Date.now() })
+      saveStoredCrossRun(accountId, { id: response.data.id, createdAt: Date.now(), measureKind, measureEventType, rowAxis, columnAxis, resultAxes: axes })
       setCrossResultId(response.data.id)
       setCrossRunId(response.data.id)
     } catch (caught) {

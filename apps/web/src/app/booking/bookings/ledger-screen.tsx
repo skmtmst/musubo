@@ -226,7 +226,7 @@ export default function BookingLedgerScreen({ model }: { model: BookingLedgerMod
           detailHref={`/booking/bookings/detail?id=${encodeURIComponent(detail.id)}`}
         />
       ))}
-      {selectedAccountId && canOperate ? <SeriesHost params={new URLSearchParams(urlParams.toString())} accountId={selectedAccountId} menus={menus} staffList={staffList} basePath="/booking/bookings" /> : null}
+      {selectedAccountId && canOperate ? <SeriesHost params={new URLSearchParams(urlParams.toString())} accountId={selectedAccountId} menus={menus} staffList={staffList} basePath="/booking/bookings" onCreated={() => { void load(); setCalendarSeq((n) => n + 1); setSummarySeq((n) => n + 1) }} /> : null}
       <ConfirmDialog
         open={decideTarget !== null && decideTarget.accountId === selectedAccountId}
         designNode={decideTarget?.action === 'cancel' ? 'iJdAi' : undefined}

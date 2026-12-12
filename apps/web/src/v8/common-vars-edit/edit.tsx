@@ -51,7 +51,7 @@ import { usePageCrumbs,usePageTitle } from '@/components/shell/page-chrome'
 import { CreatePage } from '@/components/templates'
 import { useAccount } from '@/contexts/account-context'
 import { api,ApiError,type CommonVarDetail } from '@/lib/api'
-import { COMMON_VAR_STATE_LABELS,commonVarValueError,VAR_TYPE_LABELS } from '@/lib/common-vars'
+import { COMMON_VAR_STATE_LABELS,commonVarValueError,isSecretLikeVarValue,VAR_TYPE_LABELS } from '@/lib/common-vars'
 import { csvFileName } from '@/lib/csv-file-name'
 import { formatNumber } from '@/lib/format'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
@@ -391,6 +391,12 @@ function EditCommonVarV8Inner() {
     if (scheduleValueError) {
       setError(scheduleValueError)
       setScheduleFieldError(scheduleValueError)
+      return
+    }
+    if (isSecretLikeVarValue(draft.value)) {
+      const secretMessage = '鍵やトークンのような秘密の値は共通情報に保存できません'
+      setError(secretMessage)
+      setScheduleFieldError(secretMessage)
       return
     }
     setError('')

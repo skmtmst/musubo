@@ -94,7 +94,7 @@ function latestPill(item: SavedAnalyticsSummary) {
  */
 function ScheduleMenu({ schedule, busy, onPause, onResume, onArchive }: { schedule: AnalyticsReportSchedule; busy: boolean; onPause: () => void; onResume: () => void; onArchive: () => void }) {
   const router = useRouter()
-  const items: ActionMenuItem[] = [{ id: 'edit', label: '内容を変更する', onSelect: () => router.push(`/analytics/reports/new?id=${schedule.id}`) }]
+  const items: ActionMenuItem[] = [{ id: 'edit', label: '内容を変更する', onSelect: () => router.push(`/analytics/reports/new?id=${encodeURIComponent(schedule.id)}`) }]
   if (schedule.status === 'active') items.push({ id: 'pause', label: '止める', disabled: busy, onSelect: onPause })
   if (schedule.status === 'paused') items.push({ id: 'resume', label: 'また送る', disabled: busy, onSelect: onResume })
   items.push({ id: 'archive', label: 'しまう', tone: 'danger', disabled: busy, onSelect: onArchive })
