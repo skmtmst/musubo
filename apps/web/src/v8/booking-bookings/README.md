@@ -1,4 +1,4 @@
-> 文書：booking-bookings のコード案内｜区分：今の説明｜最終確認：2026-10-20（日本時間）
+> 文書：booking-bookings のコード案内｜区分：今の説明｜最終確認：2026-12-12（日本時間）
 
 # booking-bookings：コードの入口
 
@@ -41,3 +41,5 @@ HTTP契約は [API文書の一覧](../../../../../docs/README.md#api)、失敗�
 - [style-loading.test.tsx](style-loading.test.tsx)
 
 実行：`NEXT_PUBLIC_API_URL=http://127.0.0.1:8788 pnpm --filter web test -- src/v8/booking-bookings`。関連する入口の試験も実行してください。保存・入力保持・権限・別店舗・失敗からの回復を守り、文書の整合だけを動作の合格に数えません。
+
+- 人の予約盤は既存の1行ツールバーを使い、印刷をほかの操作へ集約する。盤内の日付復帰は「本日へ戻る」と表示し、上部の「今日」の表示切替と区別する。期間・取得・印刷内容は変えない。

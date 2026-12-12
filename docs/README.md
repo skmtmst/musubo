@@ -1904,3 +1904,5 @@
 - [完了カード・配信と在庫表の読みやすさ](release-log/unreleased/0000-kenta-content-space.md)
 
 - [組織と同期記録の表幅](release-log/unreleased/0000-kenta-lower-table-width.md)
+
+- [予約盤と条件・比較の操作案内](release-log/unreleased/0000-kenta-control-labels.md)

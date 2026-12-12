@@ -160,6 +160,7 @@ function CompareInner() {
   }
 
   const sourceLabels = comparisonSourceLabels(detail ? [detail.left, detail.right].map((subject) => ({ id: subject.id, name: subject.label, source: subject.lineAccountName })) : [])
+  const columnLabels = comparisonSourceLabels(detail ? [detail.left, detail.right].map((subject) => ({ id: subject.id, name: [subject.label, subject.lineAccountName].filter(Boolean).join('・') })) : [])
   const sourceName = (friendId: string | undefined, fallback = '') => friendId ? sourceLabels[friendId] || fallback : fallback
   const sameField = (field: typeof profileCandidates[number]) => sameKnownValues([
     fieldOptions(field).find((option) => option.sourceFriendId === detail?.left.id)?.valuePreview,
@@ -342,8 +343,8 @@ function CompareInner() {
                 <thead>
                   <TableHeadRow presentation="embedded">
                     <Th>項目</Th>
-                    <Th><TruncatedText value={sourceName(detail.left.id)} /></Th>
-                    <Th><TruncatedText value={sourceName(detail.right.id)} /></Th>
+                    <Th><TruncatedText value={columnLabels[detail.left.id]} /></Th>
+                    <Th><TruncatedText value={columnLabels[detail.right.id]} /></Th>
                     <Th>使う値</Th>
                   </TableHeadRow>
                 </thead>
