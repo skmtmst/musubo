@@ -19,7 +19,7 @@ import Select from '@/components/shared/select'
 import { formatMediaSize } from './media-usage-display'
 import { checkedAtText, referenceKindText, referenceNameText } from './media-delete-impact'
 import { setMediaUsageReference, type MediaUsageImpact, type MediaUsageReferenceItem, type MediaUsageReferenceState, type MediaUsageReferenceTarget } from './media-usage-references'
-import { extractMediaMetadata, fileMatchesMediaKind, mediaAcceptForKind, putMediaFile, validateMediaFile } from './media-direct-upload'
+import { extractMediaMetadata, fileMatchesMediaKind, mediaAcceptForKind, mediaFileLimitBytes, putMediaFile, validateMediaFile } from './media-direct-upload'
 import { formatDate as polishFormatDate } from '@/lib/format'
 import TruncatedText from '@/components/shared/truncated-text'
 import { Field } from '@/components/shared/form-controls'
@@ -548,6 +548,7 @@ export default function MediaDetailDialog({
                 kind={item.kind}
                 title={`新しい${item.kind === 'image' ? '画像' : item.kind === 'video' ? '動画' : item.kind === 'audio' ? '音声' : 'ファイル'}を追加`}
                 accept={mediaAcceptForKind(item.kind)}
+                maxBytes={mediaFileLimitBytes({ type: mediaAcceptForKind(item.kind).split(',')[0] }) ?? undefined}
                 help="いまのメディアと同じ種類"
                 busy={versionPhase === 'uploading'}
                 progress={versionPhase === 'uploading' ? versionProgress : undefined}
