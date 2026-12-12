@@ -22,6 +22,7 @@
 - [短いスマホの見本への統一と利用画面一覧](phone-preview-size-1211.md)
 - [右欄のプレビューを先頭にする対象画面一覧](preview-first-1211.md)
 - [プレビューの表示順を変えた反映履歴](release-log/unreleased/486-kenta-preview-first-1211.md)
+- [LINE追加料金の確認で理由を区別する反映履歴](release-log/unreleased/470-kenta-hq-billing-worker-1211.md)
 - [面談メニューの会い方の保存修正履歴](release-log/unreleased/430-kenta-meeting-mode-save.md)
 - [一覧の道具の段と運営の前月比の表示修正](release-log/unreleased/401-kenta-list-inset-ops.md)
 - [カルーセル一覧と質問の動きの反映履歴](release-log/unreleased/407-kenta-carousel-qa-actions.md)
@@ -1804,3 +1805,8 @@
 - [共通の選択帯の反映履歴](release-log/unreleased/491-kenta-bulk-select-unify-1211.md)
 
 - [E15・E18 の W3 取り込み](e15-e18-on-w3-1212.md)
+
+- [統括の料金画面の読み込み案内の反映履歴](release-log/unreleased/469-kenta-hq-billing-screens-1211.md)
+
+- [試験モードの決済通知の要確認カード](release-log/unreleased/481-kenta-payment-notice-review-card-1211.md)
+- [列車M1：統括の料金の修正履歴](release-log/unreleased/499-kenta-train-m1-1212.md) — 反映履歴、確認 2026-12-12。
