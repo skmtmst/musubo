@@ -5,7 +5,9 @@
 .show { display: inline-flex; }
 /* 列の題で始まるときは、題と同じ行の右に置く（Pen C01 icVZ5・A21 opZFm）。題は押しボタンの高さで縦の真ん中をそろえ、右にボタンの分を空ける。 */
 .content { position: relative; }
-.content:has(> .hide + :is(h2, [data-line-preview-part='phone']:has(> p:first-child))) > .hide {
+/* :has は入れ子にできないので2つに分けて書く。 */
+.content:has(> .hide + h2) > .hide,
+.content:has(> .hide + [data-line-preview-part='phone'] > p:first-child) > .hide {
   position: absolute; inset-block-start: 0; inset-inline-end: 0; z-index: 1;
 }
 .content > .hide + h2,
