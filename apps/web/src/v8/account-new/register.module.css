@@ -342,19 +342,22 @@ html:root .precheckVerifyLink[data-shared-button] { align-self: flex-start; widt
 .connectionProgress { display: flex; align-items: center; gap: var(--space-12); }
 .connectionProgressBar { flex: 0 1 calc(10 * var(--space-16)); }
 /* 今の項目のカードの右下：［戻る］［次のステップ］。 */
-.connectionNav { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: flex-start; gap: var(--space-8); }
+.connectionNav { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--space-8); }
+.connectionNavButtons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-8); margin-inline-start: auto; }
+.connectionReason { flex: 1 1 auto; min-width: 0; margin: 0; color: var(--color-danger); font-size: var(--text-caption); }
 /* まだ入力できない次の項目。 */
 /* 枠・角・影は共通の Card に任せ、ここでは並びと文字の色だけ決める。 */
-.connectionLocked { display: flex; flex: 1; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-8); color: var(--color-ink-tertiary); }
-.connectionLocked .connectionLabel { color: var(--color-ink-tertiary); }
-.connectionLockedNote { font-size: var(--text-caption); }
+.connectionLocked { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: var(--space-8); color: var(--color-ink-tertiary); }
+:root .connectionLocked .connectionLabel { color: var(--color-ink-tertiary); font-weight: 500; }
+.connectionLockedMark { opacity: 0.6; }
+.connectionLockedNote { margin-inline-start: auto; font-size: var(--text-caption); }
 .connectionSummary { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); }
 .connectionLabel,
 .connectionValue {
   font-size: var(--text-body);
   line-height: var(--text-body--line-height);
 }
-.connectionSummaryValue { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.connectionSummaryValue { flex: 1; min-width: 0; overflow-wrap: anywhere; color: var(--color-ink-secondary); }
 .connectionCheck { display: inline-flex; color: var(--color-accent-deep); }
 .connectionInstructions {
   display: grid;
@@ -393,3 +396,10 @@ html:root .precheckVerifyLink[data-shared-button] { align-self: flex-start; widt
   color: var(--color-ink-secondary);
 }
 .connectionError { margin: 0; color: var(--color-danger); font-size: var(--text-caption); }
+.connectionSummary .connectionLabel { font-weight: 500; }
+/* Pen A07 H64CY：LINE接続の下の操作。左の列の真ん中に2つ、その下に理由の1行。 */
+.connectFooter { display: flex; flex-direction: column; align-items: center; gap: var(--space-8); padding-block-start: var(--space-8); }
+.connectFooterButtons { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-8); }
+.connectFooterReason { color: var(--color-ink-secondary); font-size: var(--text-caption); text-align: center; }
+.connectionHelp > li { display: flex; align-items: center; gap: var(--space-8); color: var(--color-ink); }
+.connectionHelpMark { flex: none; color: var(--color-accent-deep); }

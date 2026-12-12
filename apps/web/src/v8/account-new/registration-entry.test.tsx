@@ -261,7 +261,8 @@ it('初回導入のLINE接続も下の帯から途中保存でき、秘密値を
   const secret = document.getElementById('v8-channel-secret') as HTMLInputElement
   fireEvent.change(secret, { target: { value: 'test-secret' } })
   const close = screen.getByRole('button', { name: '保存して閉じる' })
-  expect(close.closest('[data-shared-part="sticky-bar"]')).toBeTruthy()
+  // Pen A07 H64CY：LINE接続では、4つの入力の下（左の列）に［保存して閉じる］を置く。
+  expect(close.closest('[data-connect-footer]')).toBeTruthy()
   const key = registrationStorageKey(DRAFT_KEY, readStaffIdentity())!
   localStorage.removeItem(key)
   const storageDescriptor = Object.getOwnPropertyDescriptor(window, 'localStorage')

@@ -680,7 +680,7 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
   const busy = Boolean(busyAction) || registrationStyle.busy
   // 登録したあとは戻らない（③の2つめから先）。
   const missingConnectionReason = currentStep !== 2 || !missingInputs ? null
-    : Object.keys(fieldErrors).length > 0 ? `入力${sub}を確認してください` : `あと${missingInputs}つ入力すると押せます`
+    : Object.keys(fieldErrors).length > 0 ? `入力${sub}を確認してください` : '4つの入力が済むと押せます'
 
   if (waitingForRegistration) {
     return <PageFrame kind="wizard" boardId={shownStep.node}>
@@ -762,6 +762,15 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
               passed={rowsOk} onReview={openConnectionInput} /> : null}
             account={currentStep === 3 && rowsOk && connection ? <ConnectionAccount connection={connection}
               importFriends={form.importFriends} onChangeImport={value => update('importFriends', value)} /> : null}
+            footer={currentStep === 2 ? <div className={styles.connectFooter} data-connect-footer="">
+              <span className={styles.connectFooterButtons}>
+                <Button type="button" onClick={saveAndClose} disabled={busy || checkRunning}>保存して閉じる</Button>
+                <Button type="button" variant="primary" disabled={busy || missingInputs > 0}
+                  aria-describedby={missingConnectionReason ? 'account-connect-disabled-reason' : undefined}
+                  onClick={beginConnectionCheck}>接続を確かめる</Button>
+              </span>
+              {missingConnectionReason ? <span id="account-connect-disabled-reason" className={styles.connectFooterReason} role="status">{missingConnectionReason}</span> : null}
+            </div> : null}
           />}
 
           {waitingForReceipt && createdId && (
@@ -803,6 +812,7 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
             leadAction={receiptStatus !== 'confirmed' ? <Button type="button" onClick={saveAndClose}>保存して閉じる</Button> : undefined}
             actions={receiptStatus === 'confirmed' ? <Button type="button" variant="primary" onClick={advanceFromReceipt}>使い方へ進む<ArrowRight size={16} aria-hidden="true" /></Button> : undefined}
           />
+        : currentStep === 2 ? null
         : <PageFooter shadowInset status={missingConnectionReason
           ? <span id="account-connect-disabled-reason">{missingConnectionReason}</span>
           : checkRunning ? '10秒ほどかかります' : currentStep === 3 && !rowsOk ? 'まだ登録されていません' : undefined}
