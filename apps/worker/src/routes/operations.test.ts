@@ -1547,7 +1547,6 @@ describe('m26f: 緊急対応の失敗後回復', () => {
                'Webhook受信に失敗があります', 1, '2026-09-16T00:00:00.000Z')`,
     ).run();
     testDb.raw.prepare(
-      // A1（12/12）：異常の知らせはメールだけなので、通知準備を確かめるにはメールが要る。
       `INSERT INTO staff_members (id, name, email, role, api_key, line_user_id)
        VALUES ('owner-1', 'Owner', 'owner-m26f@example.test', 'owner', 'owner-m26f-key', 'U-owner-m26f')`,
     ).run();
