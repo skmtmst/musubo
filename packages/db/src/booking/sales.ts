@@ -92,7 +92,7 @@ export async function saveNoshowSettings(
 /** 数える期間の始まり（JSTの今から○か月前）。 */
 export function noshowWindowSince(windowMonths: number, nowMs = Date.now()): string {
   const now = japanCalendar(new Date(nowMs));
-  const since = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - windowMonths, now.getUTCDate()));
+  const since = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - windowMonths, now.getUTCDate()) - 9 * 3_600_000);
   return since.toISOString();
 }
 
