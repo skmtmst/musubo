@@ -82,7 +82,7 @@ export function GuidePrecheck({ accountId, confirmLabel = '保存して次へ', 
       {load.status === 'loading' ? <ListState kind="loading" /> : load.status === 'error'
         ? <ListState kind="error" description={load.error} onRetry={() => setReloadKey(key => key + 1)} />
         : <div className={styles.body} data-guide-precheck="">
-          <p className={styles.lead}>使うものを教えてください<HelpTip label="事前確認の説明">答えに合わせて、このあとの手順と選べるものを出します。あとから 設定 › 機能設定 で変えられます。</HelpTip></p>
+          <h3 className={styles.questionsTitle}>使うものを教えてください<HelpTip label="事前確認の説明">答えに合わせて、このあとの手順と選べるものを出します。あとから 設定 › 機能設定 で変えられます。</HelpTip></h3>
           {conflict ? <SaveConflictBand title="ほかの人が先に事前確認の答えを保存しました"
             description="あなたの答えはまだ保存されていません。最新の答えを読み込んでから、もう一度選んでください。"
             onReload={() => setReloadKey(key => key + 1)} /> : null}
