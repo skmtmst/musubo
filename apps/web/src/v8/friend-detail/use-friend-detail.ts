@@ -22,10 +22,13 @@ import {
   type MileageSelfInsights,
   type MileageSummary,
 } from '@/lib/api'
+import { isMileageFeatureOff } from '@/lib/mileage-availability'
 import { timelineKey, type FriendTimelineItem } from './timeline'
 
 /** 補助パネルそれぞれの読み込み状態。0件と取り損ねを分けるために持つ。 */
 export type PanelStatus = 'idle' | 'loading' | 'ready' | 'error'
+/** マイルの読み込み状態。disabled＝店でマイルを使っていない（取得の失敗ではないので読み直しを出さない）。 */
+export type MileageStatus = PanelStatus | 'disabled'
 
 /** M012：403 は権限不足（押しても直らないので再試行口を出さない）。 */
 export function loadFailureKind(error: unknown): 'forbidden' | 'error' {
@@ -60,7 +63,7 @@ export function useFriendDetail(friendId: string, selectedAccountId: string | nu
   const [mileage, setMileage] = useState<MileageSummary | null>(null)
   const [mileageInsights, setMileageInsights] = useState<MileageSelfInsights | null>(null)
   const [mileageConnections, setMileageConnections] = useState<MileageConnectedAccount[]>([])
-  const [mileageStatus, setMileageStatus] = useState<PanelStatus>('idle')
+  const [mileageStatus, setMileageStatus] = useState<MileageStatus>('idle')
   const [richMenu, setRichMenu] = useState<{ name: string | null; isDefault: boolean } | null>(null)
   const [richMenuStatus, setRichMenuStatus] = useState<PanelStatus>('idle')
 
@@ -229,9 +232,10 @@ export function useFriendDetail(friendId: string, selectedAccountId: string | nu
       } else {
         setMileageStatus('error')
       }
-    } catch {
+    } catch (caught) {
       if (req !== mileageReqRef.current || isStale(generation, requestedAccountId)) return
-      setMileageStatus('error')
+      // サーバーが「マイルは機能オフ」と返した店だけを使っていない扱いにする。ほかは読み直せる失敗。
+      setMileageStatus(isMileageFeatureOff(caught) ? 'disabled' : 'error')
     }
   }, [friendId, selectedAccountId, generation, isStale])
 

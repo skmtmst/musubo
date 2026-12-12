@@ -25,10 +25,10 @@ import { describeApiFailure, japaneseDetailOf } from './api-error-message'
 import { ApiError, describeSaveFailure } from '@/lib/api'
 import styles from './folder-select.module.css'
 import FolderColorButton from './folder-color-button'
-import { FOLDER_SELECT_COLORS } from '@line-crm/shared'
+import { FOLDER_SELECT_COLORS as shared_FOLDER_SELECT_COLORS } from '@line-crm/shared'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
-export { FOLDER_SELECT_COLORS } from '@line-crm/shared'
+export const FOLDER_SELECT_COLORS = shared_FOLDER_SELECT_COLORS
 
 /** 選べるフォルダ1つ。value は画面が保存に使う値（多くは id。名前で持つ画面は名前）。 */
 export interface FolderSelectFolder {

@@ -1,5 +1,7 @@
 'use client'
 
+import { PreviewFirst } from '@/components/templates/preview-first'
+
 import { useState, type ReactNode } from 'react'
 import ChannelsSummaryBand, { type ChannelsSummary } from './channels-summary'
 import { Check, Smartphone } from 'lucide-react'
@@ -30,14 +32,14 @@ export default function BookingSettingsView({ accountId, tab, previewUrl, tabNod
   const withoutPreview = tab === 'photos' || tab === 'channels' || tab === 'payments' || tab === 'staff' || tab === 'passes'
   const currentSummary: ChannelsSummary = channelsSummary?.accountId === accountId ? channelsSummary : { accountId: accountId ?? '', status: 'loading', data: null, conflicts: 0 }
   const previewContent = tab === 'rules' && noticePreview ? noticePreview : <>
-            <div className={styles.sideActions}>
+            <PreviewFirst preview={<> <p className={styles.sideTitle}>お客さまの予約画面</p>
+            {phone} </>}> <div className={styles.sideActions}>
               {previewUrl ? <Button href={previewUrl} external fullWidth><Smartphone size={16} aria-hidden="true" />お客さまに見える画面を確かめる</Button> : null}
             </div>
-            <p className={styles.sideTitle}>お客さまの予約画面</p>
-            {phone}
+
             {previewUrl ? null : (
               <p className={styles.sideLineLink}>このアカウントには予約画面のURLがまだありません</p>
-            )}
+            )} </PreviewFirst>
   </>
 
   return (

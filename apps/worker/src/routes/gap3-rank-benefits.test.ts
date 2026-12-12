@@ -50,8 +50,13 @@ test('RANK-07: マイル倍率は同じ出来事に一度だけ、別店の同�
 });
 
 test('RANK-07: 一括操作でもランクタグを手で付け外しできない',async()=>{
- await start();const {previewFriendBulkRun}=await import('../features/friends/friend-bulk-runs.js');const tag=(d.raw.prepare("SELECT tag_id FROM member_rank_tiers WHERE id='base'").get() as any).tag_id;
- for(const kind of ['add_tag','remove_tag'] as const)await expect(previewFriendBulkRun(d.db,gapOwner,{kind:'explicit',friendIds:['f']},{kind,tagId:tag})).rejects.toMatchObject({code:'rank_tag_managed'});
+ await start();const {previewFriendBulkRun,startFriendBulkRun}=await import('../features/friends/friend-bulk-runs.js');const tag=(d.raw.prepare("SELECT tag_id FROM member_rank_tiers WHERE id='base'").get() as any).tag_id;
+ const selection={kind:'explicit' as const,friendIds:['f']};
+ const result=await previewFriendBulkRun(d.db,gapOwner,selection,{kind:'add_tag',tagId:tag});
+ expect(result.preview).toMatchObject({targetCount:0,excludedCount:1,exclusions:[{reason:'会員ランクのタグは自動で管理します',count:1}]});
+ await expect(startFriendBulkRun(d.db,gapOwner,{selection,operation:{kind:'add_tag',tagId:tag},idempotencyKey:crypto.randomUUID()})).rejects.toMatchObject({code:'tag_not_assignable',status:404});
+ await expect(previewFriendBulkRun(d.db,gapOwner,selection,{kind:'remove_tag',tagId:tag})).rejects.toMatchObject({code:'rank_tag_managed',status:403});
+ expect(d.raw.prepare('SELECT count(*) n FROM friend_bulk_runs').get()).toEqual({n:0});
 });
 
 test('RANK-19/Q-12: 遅れた判定も同じ日の10時を基準にし、翌日へ古い知らせを送らない',async()=>{

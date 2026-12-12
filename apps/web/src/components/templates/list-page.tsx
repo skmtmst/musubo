@@ -2,7 +2,7 @@
 'use client'
 
 import { PageExplanationProvider, PageExplanationToggle, PageExplanationBody } from '@/components/shared/page-explanation'
-import { Fragment, useCallback, useState, type CSSProperties, type ReactNode } from 'react'
+import { Fragment, useCallback, useState, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react'
 import { CollapsedFolderActions, type FolderPanelRow } from '@/components/shared/folder-panel'
 import Select from '@/components/shared/select'
 import { ListToolbarLeading } from '@/components/shared/list-toolbar'
@@ -58,6 +58,7 @@ export interface ListPageBodyProps {
   fillWidth?: boolean
   /** 小窓の一覧は、ページの幅と独立してフォルダを横に並べる。 */
   dialogLayout?: boolean
+  notice?: ReactNode
   toolbar?: ReactNode
   /** 上下16の道具領域。statsは先頭が数の帯。見出しの直後では上の余白を一度だけ持つ。 */
   toolbarSpacing?: 'section' | 'stats'
@@ -79,7 +80,7 @@ export interface ListPageBodyProps {
 export interface ListPageProps extends PageHeadingProps, ListPageBodyProps {
   heightMode?: 'viewport' | 'content'
   boardId?: string
-  layout?: 'event-list' | 'store-comparison'
+  layout?: 'event-list' | 'store-comparison' | 'friends'
   standalone?: boolean
   /** 明示された画面では、フォルダ機能を保ったまま主操作を題の右へ置く（narrow-heading は狭い板でフォルダ列を畳む時だけ）。 */
   createPlacement?: 'heading' | 'narrow-heading'
@@ -99,7 +100,7 @@ export function ListPageStats({ children }: { children: ReactNode }) {
 }
 
 /** 状態・取得処理を持つ子コンポーネントから使う、一覧型の本文。 */
-export function ListPageBody({ readOnly, readOnlyNeed, skeleton, stats, folders, collapsedFolders, folderNav, folderInset, folderWidth, contentInset, contentSurface, tableInset, fillWidth, dialogLayout, toolbar, toolbarRowGap, toolbarSpacing, noticeSpacing, explanation, explanationInset = 'notice', listHelp, listHelpPlacement, children, pagination, overlays }: ListPageBodyProps) {
+export function ListPageBody({ readOnly, readOnlyNeed, skeleton, stats, folders, collapsedFolders, folderNav, folderInset, folderWidth, contentInset, contentSurface, tableInset, fillWidth, dialogLayout, notice, toolbar, toolbarRowGap, toolbarSpacing, noticeSpacing, explanation, explanationInset = 'notice', listHelp, listHelpPlacement, children, pagination, overlays }: ListPageBodyProps) {
   const [folderActions, setFolderActions] = useState<FolderNarrowAction[]>([])
   const registerFolderAction = useCallback((action: FolderNarrowAction) => {
     setFolderActions(current => [...current.filter(item => item.key !== action.key), action])
@@ -120,7 +121,8 @@ export function ListPageBody({ readOnly, readOnlyNeed, skeleton, stats, folders,
     <div className={styles.split} data-template-region="body">
       {folders ? noFolderChoices ? <div hidden>{folders}</div> : <aside className={styles.folders} data-template-region="folders" data-shared-part="folder-column" data-folder-inset={folderInset || undefined} data-folder-width={folderWidth ? true : undefined} style={folderWidth ? { width: folderWidth, boxSizing: 'border-box' } : undefined}>{folders}</aside> : null}
       <div className={styles.main} data-content-surface={contentSurface}>
-        {toolbar || collapsed || listHelp || explanation ? <div className={styles.toolbar} data-explanation-only={explanation && !toolbar && !collapsed && !listHelp || undefined} data-toolbar-row-gap={toolbarRowGap} data-toolbar-spacing={toolbarSpacing} data-notice-spacing={noticeSpacing} data-template-region="toolbar" data-list-toolbar={skeleton || undefined} data-collapsed-only={toolbar || listHelp || explanation || noFolderChoices ? undefined : ''}>
+        {notice || toolbar || collapsed || listHelp || explanation ? <div className={styles.toolbar} data-explanation-only={explanation && !notice && !toolbar && !collapsed && !listHelp || undefined} data-toolbar-row-gap={toolbarRowGap} data-toolbar-spacing={toolbarSpacing} data-notice-spacing={noticeSpacing} data-template-region="toolbar" data-list-toolbar={skeleton || undefined} data-collapsed-only={notice || toolbar || listHelp || explanation || noFolderChoices ? undefined : ''}>
+          {notice ? <div className={styles.explanation} data-template-region="notice">{notice}</div> : null}
           {explanation ? <div className={styles.explanation}><PageExplanationBody keepMounted inset={explanationInset === 'notice' ? 'notice' : undefined}>{explanation}</PageExplanationBody></div> : null}
           {toolbar ? <ListToolbarLeading leading={collapsed} persistent={noFolderChoices} accessory={!helpAtEnd ? help : undefined} trailingAccessory={helpAtEnd ? help : undefined}>{toolbar}</ListToolbarLeading> : collapsed ? <div className={styles.collapsedFolders} data-template-region="collapsed-folders" data-toolbar-persistent={noFolderChoices || undefined}>{collapsed}</div> : null}
           {!toolbar ? help : null}
@@ -142,7 +144,7 @@ function CollapsedFolderNav({ rows, activeId, onSelect, createAction, label = '�
     {selected && (selected.leadingActions?.length || selected.onEdit || selected.onMoveUp || selected.onMoveDown || selected.onDelete) ? <CollapsedFolderActions row={{ ...selected, count: selected.count ?? null }} /> : null}
   </>
 }
-export function ListPage({ readOnly, readOnlyNeed, readOnlyBand, boardId, layout, heightMode, standalone, createPlacement, tabs, title, help, explanation, explanationKey, titleAccessory, explanationToggle, identity, actions, crumbs, subtitle, steps, headingSize, bottomSpacing, ...body }: ListPageProps) {
+export function ListPage({ readOnly, readOnlyNeed, readOnlyBand, boardId, layout, heightMode, standalone, createPlacement, tabs, title, help, explanation, explanationKey, titleAccessory, explanationToggle, identity, actions, actionsPresentation, crumbs, subtitle, steps, headingSize, bottomSpacing, ...body }: ListPageProps) {
   const navs = listFolderNavs(body.folderNav)
   const narrowHeadingCreate = createPlacement === 'narrow-heading' && hasListFolders(body)
   const headingCreates = createPlacement === 'heading' || narrowHeadingCreate || !hasListFolders(body) ? navs.filter(nav => nav.createAction) : []
@@ -153,7 +155,7 @@ export function ListPage({ readOnly, readOnlyNeed, readOnlyBand, boardId, layout
       : <>{headingCreates.map((nav,index) => <Fragment key={index}>{nav.createAction}</Fragment>)}{actions}</>
     : actions
   const page = <PageFrame kind="list" createPlacement={createPlacement} boardId={boardId} layout={layout} heightMode={heightMode} standalone={standalone} skeleton={body.skeleton}>
-    <PageHeading readOnlyBand={readOnly || readOnlyBand} readOnlyNeed={readOnlyNeed} noticeRow="full" {...{ title, help, titleAccessory, explanationToggle: explanationToggle !== undefined ? explanationToggle : explanation ? <PageExplanationToggle /> : undefined, identity, actions: headingActions, crumbs, subtitle, steps, headingSize, bottomSpacing }} />
+    <PageHeading readOnlyBand={readOnly || readOnlyBand} readOnlyNeed={readOnlyNeed} noticeRow="full" {...{ title, help, titleAccessory, explanationToggle: explanationToggle !== undefined ? explanationToggle : explanation ? <PageExplanationToggle /> : undefined, identity, actions: headingActions, actionsPresentation, crumbs, subtitle, steps, headingSize, bottomSpacing }} />
     {tabs ? <div className={styles.tabs} data-template-region="tabs">{tabs}</div> : null}
     <ListPageBody {...resolvedBody} explanation={explanation} />
   </PageFrame>
@@ -176,6 +178,6 @@ export function ListPageCards({ children, columns = 3, narrowColumns, inset }: {
 }
 
 /** カードなどの本文の余白と段の間を一覧型が持つ。 */
-export function ListPageSection({ children }: { children: ReactNode }) {
-  return <div className={styles.listSection}>{children}</div>
+export function ListPageSection({ children, inset, ...props }: { children: ReactNode; inset?: 'parent' } & Omit<HTMLAttributes<HTMLDivElement>, 'className' | 'style'>) {
+  return <div {...props} className={styles.listSection} data-section-inset={inset}>{children}</div>
 }

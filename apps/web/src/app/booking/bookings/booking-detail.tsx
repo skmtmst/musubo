@@ -10,6 +10,8 @@ import type { AccountStyle } from '@line-crm/shared'
 import { bookingWords } from '@/v8/booking-bookings/public/words/index'
 import { BookingGapSections } from '@/v8/booking-gap/public/booking-gap-sections/index'
 import { withHonorific } from '@line-crm/shared'
+import { NOT_AVAILABLE } from '@/components/shared/not-connected'
+import { bookedPriceWord } from './detail/detail-model'
 
 /*
  * ★V8-B 予約の詳細（`AjZhH`）。台帳の行から開く小窓。
@@ -56,28 +58,48 @@ export default function BookingDetailV8({
   onCancel: () => void
   detailHref: string
 }) {
-  const [historyTotal, setHistoryTotal] = useState<number | null>(null)
-  const [historyError, setHistoryError] = useState(false)
   const [historySeq, setHistorySeq] = useState(0)
+  /*
+   * 予約の詳細（来店回数・予約した時の料金の形）は、どの店舗のどの予約を何回目に読んだかの鍵と一緒に持つ。
+   * 同じ小窓のまま予約や店舗が切り替わっても、鍵が合わない結果は最初の描画から使わない。
+   */
+  const requestKey = accountId ? JSON.stringify([accountId, b.id, historySeq]) : null
+  const [loaded, setLoaded] = useState<{ key: string; historyTotal: number | null; priceMode: string | null; failed: boolean } | null>(null)
+  const current = loaded !== null && loaded.key === requestKey ? loaded : null
+  const historyTotal = current && !current.failed ? current.historyTotal : null
+  const historyError = current?.failed ?? false
+  const historyLoading = Boolean(accountId) && historyTotal === null && !historyError
+  /** 予約した時の料金の形。undefined＝まだ読んでいない、null＝写しが無い予約。 */
+  const priceMode = current && !current.failed ? current.priceMode : undefined
   const words = bookingWords(usageStyle)
+  /*
+   * 0円で記録された予約は、料金の形（お問い合わせ・無料）を読むまで「¥0」と言い切らない。
+   * 読めなかったときは「—」。金額のある予約は読み込みを待たずに金額を出す。
+   */
+  const priceUnknown = b.price_at_booking === 0 && priceMode === undefined
+  const priceText = !priceUnknown
+    ? bookedPriceWord(b.price_at_booking, priceMode) ?? formatYen(b.price_at_booking)
+    : historyError || !accountId
+      ? NOT_AVAILABLE
+      : <DelayedSkeleton loading skeleton={<Skeleton width={40} />}>{NOT_AVAILABLE}</DelayedSkeleton>
   const name = b.friend_name ?? words.person
 
   useEffect(() => {
-    if (!accountId) return
+    if (!accountId || requestKey === null) return
     let active = true
-    setHistoryError(false)
     void bookingApi
       .getBooking(accountId, b.id)
       .then((response: { booking: BookingAdminDetail }) => {
-        if (active) setHistoryTotal(response.booking.historyTotal)
+        if (!active) return
+        setLoaded({ key: requestKey, historyTotal: response.booking.historyTotal, priceMode: response.booking.menuSnapshot?.priceMode ?? null, failed: false })
       })
       .catch(() => {
-        if (active) setHistoryError(true)
+        if (active) setLoaded({ key: requestKey, historyTotal: null, priceMode: null, failed: true })
       })
     return () => {
       active = false
     }
-  }, [accountId, b.id, historySeq])
+  }, [accountId, b.id, requestKey])
 
   return (
     <Dialog
@@ -107,14 +129,14 @@ export default function BookingDetailV8({
         <div>
           <dt className="text-ink-faint text-xs">{words.menu}</dt>
           <dd className="text-ink mt-0.5">
-            {b.menu_name} <span className="tabular-nums">{formatYen(b.price_at_booking)}</span> ・
+            {b.menu_name} <span className="tabular-nums">{priceText}</span> ・
             {knownValue(SOURCE_LABEL, b.source, b.source)}から
           </dd>
         </div>
         <div>
           <dt className="text-ink-faint text-xs">{usageStyle === 'consult' || usageStyle === 'lesson' ? words.history : 'これまでの来店'}</dt>
-          <dd className="text-ink mt-0.5" aria-busy={historyTotal === null && !historyError}>
-            {historyError ? (
+          <dd className="text-ink mt-0.5" aria-busy={historyLoading}>
+            {!accountId ? NOT_AVAILABLE : historyError ? (
               <>
                 {words.history}を読み込めませんでした
                 <button type="button" onClick={() => setHistorySeq((n) => n + 1)} className="text-action ml-2 font-medium underline">
@@ -122,7 +144,7 @@ export default function BookingDetailV8({
                 </button>
               </>
             ) : (
-              <DelayedSkeleton loading={historyTotal === null} skeleton={<Skeleton width={48} />}>
+              <DelayedSkeleton loading={historyLoading} skeleton={<Skeleton width={48} />}>
                 {historyTotal === null ? null : `${formatNumber(historyTotal)}回`}
               </DelayedSkeleton>
             )}

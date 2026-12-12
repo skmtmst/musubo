@@ -27,7 +27,7 @@ const menuResponse={
 };
 const member={storeId:string,referralEnabled:{type:'boolean'},maxDistance:{type:'number',minimum:0,maximum:1000}};
 export const restaurantRest4Paths={
- '/api/liff/restaurant/courses':{get:{summary:'同じ店舗の公開コースと所要時間（登録アレルゲンは安全の判定ではない）',security:[{liffIdToken:[]}],parameters:[liff,query('storeId')],responses:result}},
+ '/api/liff/restaurant/courses':{get:{summary:'同じ店舗の公開コースと所要時間（登録アレルゲンは安全の判定ではない）',description:'photoUrl は公開可能な表紙の期限付きURL（発行から5分）。写真なし・非公開・検査待ち・写真準備失敗時は null。コース選択は写真なしでも続けられます。',security:[{liffIdToken:[]}],parameters:[liff,query('storeId')],responses:result}},
  '/api/liff/restaurant/menu':{get:{
   summary:'同じLINEアカウントに属する店舗の公開コース・単品と写真',
   description:'token または storeId の片方を指定します。',

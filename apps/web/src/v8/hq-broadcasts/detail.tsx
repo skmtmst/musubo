@@ -1,4 +1,6 @@
 'use client'
+
+import { PreviewFirst } from '@/components/templates/preview-first'
 import { canManageRole, useTenantWideAccess, useStaffRole } from '@/lib/staff-role'
 
 import { useSamePageUrl } from '@/lib/use-same-page-url'
@@ -711,19 +713,7 @@ function HqBroadcastDetailBody() {
             </ListPageSection>
           </div>
           {run ? <aside className={detailStyles.side} aria-label={isSent ? '配信した設定とメッセージ' : '配信の設定とメッセージ'}>
-            <h3 className={detailStyles.secTitle}>{isSent ? '配信した設定' : '配信の設定'}</h3>
-            <dl className={detailStyles.rows}>
-              {[
-                ['送るアカウント', `${n(sentTo.length)}アカウント${skipped ? `（外した ${n(skipped)}）` : ''}`],
-                ['対象', `${audience} ${n(people)} 人`],
-                [isBeforeSending ? '送る日時' : isSent ? '送った日時' : '配信日時', run?.scheduledAt ? jpDateTime(run.scheduledAt) : isBeforeSending ? 'すぐ送る' : isSent ? 'すぐに送信' : '即時配信'],
-                ['送り方', deliveryWayText(run?.input, !isBeforeSending)],
-                ['メッセージ', messageText],
-              ].map(([label, value]) => (
-                <div key={label} className={detailStyles.row}><dt>{label}</dt><dd title={value}>{value}</dd></div>
-              ))}
-            </dl>
-            {run ? (
+            <PreviewFirst preview={<>{run ? (
               <>
                 <h3 className={detailStyles.secTitle}>メッセージ</h3>
                 <MessagePhonePreview
@@ -738,7 +728,19 @@ function HqBroadcastDetailBody() {
                   emptyText="テキストを入力すると表示されます"
                 />
               </>
-            ) : null}
+            ) : null}</>}><h3 className={detailStyles.secTitle}>{isSent ? '配信した設定' : '配信の設定'}</h3>
+            <dl className={detailStyles.rows}>
+              {[
+                ['送るアカウント', `${n(sentTo.length)}アカウント${skipped ? `（外した ${n(skipped)}）` : ''}`],
+                ['対象', `${audience} ${n(people)} 人`],
+                [isBeforeSending ? '送る日時' : isSent ? '送った日時' : '配信日時', run?.scheduledAt ? jpDateTime(run.scheduledAt) : isBeforeSending ? 'すぐ送る' : isSent ? 'すぐに送信' : '即時配信'],
+                ['送り方', deliveryWayText(run?.input, !isBeforeSending)],
+                ['メッセージ', messageText],
+              ].map(([label, value]) => (
+                <div key={label} className={detailStyles.row}><dt>{label}</dt><dd title={value}>{value}</dd></div>
+              ))}
+            </dl>
+            </PreviewFirst>
           </aside> : null}
         </div>
       </PageFrame>

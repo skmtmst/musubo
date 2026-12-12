@@ -1094,14 +1094,13 @@ export default function MediaLibraryListV8() {
           ) : null}
           {canManageMedia ? (
             <BulkBar
+              filtered={hasFilter}
+              onClear={() => setSelected(new Set())}
               count={selected.size}
               total={selectionTotal}
               onSelectAll={selectAllMedia}
               hint={selectionLoading ? 'すべての対象を確認しています…' : selectionError ? <><Notice tone="danger">{selectionError}</Notice><Button size="compact" onClick={() => readSelectableMedia()} busyLabel="処理中…">もう一度読み込む</Button></> : '対象を確認してから操作を選んでください'}
             >
-              <Button type="button" variant="secondary" onClick={() => setSelected(new Set())}>
-                選択を外す
-              </Button>
               <Button type="button" variant="text" textTone="danger" onClick={() => removeSelected()} busyLabel="処理中…">
                 選択したメディアを削除
                 {selected.size > 0 && <span>（{selected.size}）</span>}

@@ -1,5 +1,7 @@
 'use client'
 
+import { PreviewFirst } from '@/components/templates/preview-first'
+
 import { StageFrame } from './edit-model'
 
 import { fillPreviewSample } from '@/components/shared/preview-sample'
@@ -195,8 +197,8 @@ export function MessagesStageV8({
           </div>
         ) : (
           <>
-            {examples}
-            {phone}
+            <PreviewFirst preview={<>{phone}</>}>{examples}
+            </PreviewFirst>
           </>
         )}
         footerActions={(

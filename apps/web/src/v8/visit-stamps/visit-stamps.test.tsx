@@ -6,7 +6,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const fx = vi.hoisted(() => ({
-  accountId: 'acc-1',
+  accountId: 'acc-1' as string | null,
   role: 'owner' as string | null,
   cards: vi.fn(), save: vi.fn(), create: vi.fn(), paperRequests: vi.fn(), reviewPaper: vi.fn(), wallet: vi.fn(), grant: vi.fn(), reverse: vi.fn(), setPin: vi.fn(),
   friendsList: vi.fn(), friendsGet: vi.fn(), staffList: vi.fn(), entries: vi.fn(), paperPhoto: vi.fn(),
@@ -319,7 +319,8 @@ describe('来店スタンプ（管理画面）', () => {
     expect(settingsCard.contains(look)).toBe(false)
     expect(settingsCard.parentElement).toBe(screen.getByLabelText('② たまる決まり').parentElement)
     expect(settingsCard.parentElement?.contains(look)).toBe(false)
-    expect(within(look).getByRole('button', { name: 'プレビューを隠す' })).toBeTruthy()
+    expect(within(look).queryByRole('button', { name: 'プレビューを隠す' })).toBeNull()
+    expect(look.hidden).toBe(false)
     fireEvent.click(screen.getByRole('button', { name: '保存する' }))
     await waitFor(() => expect(fx.save).toHaveBeenCalledWith('card-1', expect.objectContaining({ settings: expect.objectContaining({ instructions: 'お店で1 個\n特典があります', receiptBonus: 2, stampInterval: { mode: 'same_day' } }) })))
   })
@@ -361,24 +362,53 @@ describe('来店スタンプ（管理画面）', () => {
     await waitFor(() => expect(fx.grant).toHaveBeenCalledWith('card-1', expect.objectContaining({ friendId: 'f1', count: 2, reason: '紙のカードから移す：レシートあり', source: 'paper' })))
   })
 
-  it('いまの店がカードの「押せる店」に入っていない時は、押印を押す前に止めて理由を出す', async () => {
-    // 渋谷店（acc-2）はカードの押せる店に入っていない。画面は同じ統括のカード（銀座店だけが対象）を代わりに出す。
+  it('いまの店が「押せる店」に入っていないカードは、この店のカードとして出さず、押印も送らない', async () => {
+    // 渋谷店（acc-2）はカードの押せる店に入っていない。お客さまの画面（LIFF）も準備中になるので、管理画面も未作成として扱う。
     fx.accountId = 'acc-2'
     window.history.replaceState(null, '', '/visit-stamps?friend=f1')
     render(<VisitStampsV8 />)
     await screen.findByRole('heading', { name: '店で手入力' })
-    const button = screen.getByRole('button', { name: '押印を足す' })
-    expect(button.getAttribute('aria-disabled')).toBe('true')
-    const describedBy = (button.getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean)
-    expect(describedBy.map(id => document.getElementById(id)?.textContent)).toContain('この店は「押せる店」に入っていません。カードの設定で追加してください。')
-    fireEvent.focus(button)
-    expect(document.body.textContent).toContain('この店は「押せる店」に入っていません。カードの設定で追加してください。')
-    // 押してもサーバーへ送らない（押してから「権限がありません」で失敗させない）。
-    fireEvent.click(button)
+    expect(screen.getByText('カードを保存すると、店で押せるようになります。')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '押印を足す' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /QR を出す/ })).toBeNull()
     expect(fx.grant).not.toHaveBeenCalled()
-    // ほかの欄は今までどおり触れる。
-    expect((screen.getByPlaceholderText('例：レシートを確認済み') as HTMLInputElement).disabled).toBe(false)
-    expect((screen.getByRole('button', { name: '1個ふやす' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('ほかの店だけのカードしか無い店では、そのカードを自分の店のカードとして見せず、保存してもそのカードを書き換えない', async () => {
+    fx.accountId = 'acc-2'
+    fx.create.mockResolvedValue({ success: true, data: { ...card, id: 'card-2', name: '来店スタンプカード', accountIds: ['acc-2'] } })
+    render(<VisitStampsV8 />)
+    expect(await screen.findByDisplayValue('来店スタンプカード')).toBeTruthy()
+    expect(screen.queryByDisplayValue('然 来店スタンプカード')).toBeNull()
+    expect(screen.getByText('まだ公開していません')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+    await waitFor(() => expect(fx.create).toHaveBeenCalledWith(expect.objectContaining({ accountIds: ['acc-2'], expectedVersion: 0 })))
+    expect(fx.save).not.toHaveBeenCalled()
+  })
+
+  it('店を切り替えると、その店が入っているカードだけを出し直す（戻ると元のカード）', async () => {
+    const view = render(<VisitStampsV8 />)
+    expect(await screen.findByDisplayValue('然 来店スタンプカード')).toBeTruthy()
+    fx.accountId = 'acc-2'
+    view.rerender(<VisitStampsV8 />)
+    expect(await screen.findByDisplayValue('来店スタンプカード')).toBeTruthy()
+    expect(screen.getByText('まだ公開していません')).toBeTruthy()
+    fx.accountId = 'acc-1'
+    view.rerender(<VisitStampsV8 />)
+    expect(await screen.findByDisplayValue('然 来店スタンプカード')).toBeTruthy()
+    expect(screen.queryByText('まだ公開していません')).toBeNull()
+  })
+
+  it('店が選ばれていない時は、どの店のカードも出さず、保存の前に押せる店を選ばせる', async () => {
+    fx.accountId = null
+    render(<VisitStampsV8 />)
+    expect(await screen.findByDisplayValue('来店スタンプカード')).toBeTruthy()
+    expect(screen.queryByDisplayValue('然 来店スタンプカード')).toBeNull()
+    expect(screen.getByText('まだ公開していません')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+    expect(await screen.findByRole('dialog', { name: '押せる店' })).toBeTruthy()
+    expect(fx.create).not.toHaveBeenCalled()
+    expect(fx.save).not.toHaveBeenCalled()
   })
 
   it('押せる店に入っている店では、押印のボタンを止めない', async () => {

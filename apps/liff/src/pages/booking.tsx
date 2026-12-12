@@ -139,6 +139,8 @@ export default function Booking() {
   const addonsBlocked = menu !== null && addonStatus !== 'ready';
   const partyActive = party.size > 1 || party.members[0]?.addonIds.length > 0;
   const partyMode = step === 'menu' && !changingMenu && partyCapable(menu);
+  /* 受け付けましたの札の担当。指名なしの枠（店の仮の担当）は名前でなく「指名なし」。2人以上の同伴は人ごとに違うので出さない。 */
+  const doneStaffName = !staff || party.size > 1 ? null : staff.is_designation_optional === 1 ? '指名なし' : staff.display_name;
   const STEPS = [words.bookingContent, words.staff, '日時', '確認'];
   const steps = paymentDue || cardStep ? [...STEPS, 'お支払い'] : STEPS;
   const stepIndex =
@@ -148,6 +150,13 @@ export default function Booking() {
    * (★V8 ・ は上の帯の下がすぐ骨組み・失敗の案内)。
    */
   const waiting = (step === 'menu' || step === 'staff') && !stepReady;
+  /* 予約トップ（メニューを選ぶ段）から、これからの予約と済んだ予約を確かめる入口。
+     同伴・追加メニューの形の帯でも同じ場所（主ボタンの下の小さな文字）に置く。 */
+  const historyEntry = (
+    <Button variant="text" onClick={() => navigate({ pathname: '/booking/history', search: params.toString() })}>
+      予約の履歴を見る
+    </Button>
+  );
 
   return (
     <LiffLookScope className="min-h-screen bg-canvas">
@@ -245,6 +254,7 @@ export default function Booking() {
         {step === 'done' && menu && staff && slot && (
           <Done
             menuName={menu.name}
+            staffName={doneStaffName}
             slot={slot}
             durationMinutes={partyActive ? totals(party, menu).minutes : staff.duration_minutes}
             status={doneStatus}
@@ -260,6 +270,7 @@ export default function Booking() {
           <Button variant="primary" disabled={!menu} onClick={() => setStep('staff')}>
             担当を選ぶ
           </Button>
+          {historyEntry}
         </BottomBar>
       )}
       {!addonsBlocked && step === 'menu' && partyMode && menu && (
@@ -268,6 +279,7 @@ export default function Booking() {
           <Button variant="primary" onClick={() => setStep('staff')}>
             担当を選ぶ
           </Button>
+          {historyEntry}
         </BottomBar>
       )}
       {!addonsBlocked && step === 'staff' && stepReady && (

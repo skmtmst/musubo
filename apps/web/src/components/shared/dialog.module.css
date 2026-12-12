@@ -737,3 +737,4 @@ html:root .panel:is([data-layout='inset'], [data-layout='account-inset'], [data-
 
 /* 頭の下の区切り線（headerDivider）。下の操作段の線と同じ色・太さで、窓の端から端まで引く。 */
 html:root .panel[data-header-divider]:not([data-design-header-padding]):not([data-design-header-height]):not([data-layout]):not([data-design-layout]) > .headerRow { padding-block-end: 20px; box-shadow: 0 1px 0 var(--color-hairline); }
+.formRow[data-dialog-form-layout='actions'] { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-start; }

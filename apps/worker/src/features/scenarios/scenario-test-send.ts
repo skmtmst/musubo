@@ -91,7 +91,7 @@ export async function buildStepMessages(
 
   const question = parseQuestion(resolved.questionJson)
   if (question) {
-    return stripTapExtras(buildQuestionMessages(
+    const messages = stripTapExtras(buildQuestionMessages(
       {
         ...question,
         intro: question.intro
@@ -101,6 +101,17 @@ export async function buildStepMessages(
       },
       step.id,
     )) as Message[]
+    const testId = crypto.randomUUID()
+    const rewrite = (value: unknown): void => {
+      if (!value || typeof value !== 'object') return
+      const record = value as Record<string, unknown>
+      if (record.type === 'postback' && typeof record.data === 'string' && record.data.startsWith('sq:')) {
+        record.data = `sq-test:${testId}:${record.data.slice(record.data.lastIndexOf(':') + 1)}`
+      }
+      for (const child of Object.values(record)) rewrite(child)
+    }
+    rewrite(messages)
+    return messages
   }
 
   const expanded = expandVariables(

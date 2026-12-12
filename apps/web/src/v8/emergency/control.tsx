@@ -43,8 +43,9 @@ import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-s
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import { FormLeaveGuard } from '@/components/shared/form-leave-guard'
 import Card from '@/components/shared/card'
+import TextLink from '@/components/shared/text-link'
 import Notice from '@/components/shared/notice'
-import { formatNumber } from '@/lib/format'
+import { formatNumber, formatTime, formatYmd } from '@/lib/format'
 import { TextField as SharedTextField, TextArea as SharedTextArea } from '@/components/shared/text-field'
 
 /* ★V8-B 緊急コントロール（板 ）。停止・復旧・本人確認・冪等キーと
@@ -107,17 +108,15 @@ const capabilityShort = (capability: keyof typeof CAPABILITY_LABEL) => knownValu
 const RECORD_LIMIT = 10
 
 /** 「8/14 19:02〜19:40」の形。終わりが無ければ始まりだけ出す。 */
-function formatStopRange(start: string | null, end: string | null): string {
+export function formatStopRange(start: string | null, end: string | null): string {
   if (!start) return '日時不明'
-  const from = new Date(start)
-  if (!Number.isFinite(from.getTime())) return formatOperationDate(start)
-  const time = (date: Date) => `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
-  const head = `${from.getMonth() + 1}/${from.getDate()} ${time(from)}`
+  const fromDay = formatYmd(start)
+  if (!fromDay) return formatOperationDate(start)
+  const head = `${formatMonthDay(start)} ${formatTime(start)}`
   if (!end) return head
-  const to = new Date(end)
-  if (!Number.isFinite(to.getTime())) return head
-  const sameDay = from.getFullYear() === to.getFullYear() && from.getMonth() === to.getMonth() && from.getDate() === to.getDate()
-  return `${head}〜${sameDay ? time(to) : `${to.getMonth() + 1}/${to.getDate()} ${time(to)}`}`
+  const toDay = formatYmd(end)
+  if (!toDay) return head
+  return `${head}〜${fromDay === toDay ? formatTime(end) : `${formatMonthDay(end)} ${formatTime(end)}`}`
 }
 
 export type EmergencyControlV8Handle = { openStop: () => void }
@@ -407,7 +406,7 @@ const EmergencyControlV8 = (
 
   /** 板 （1枚の確認窓）で止められる条件。理由・言葉・番号の1つでも欠けたら止まる。 */
   const stopCodeOk = stepUpMethod === 'none'
-    ? true
+    ? false
     : stepUpMethod === 'password'
       ? stopPassword.length > 0
       : /^\d{6}$/.test(stopCode)
@@ -557,7 +556,7 @@ const EmergencyControlV8 = (
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
     .slice(0, RECORD_LIMIT)
 
-  const stopDisabled = !canControl || mutationLocked || isStopped || selectedTargets.length === 0
+  const stopDisabled = stepUpMethod === 'none' || !canControl || mutationLocked || isStopped || selectedTargets.length === 0
   const reportedAllowed = impact !== null && control !== null && !impactFailed ? canControl : null
   useEffect(() => {
     onAccessChange?.({ allowed: reportedAllowed, stopDisabled, lockedReason })
@@ -569,6 +568,7 @@ const EmergencyControlV8 = (
       {/* 外側がある入口では、題の下のnoticeへ1回だけ渡す。 */}
       {!onAccessChange && lockedReason ? <ReadOnlyNotice need="feature" /> : null}
 
+      {stepUpMethod === 'none' ? <Notice tone="warn">緊急停止・復旧には、パスワードまたは二段階認証を設定してください。<TextLink href="/staff" inline>本人確認を設定する</TextLink></Notice> : null}
       <EmergencyControlFeedback message={feedback} needsReload={needsReload} reloading={reloading} stopBlockers={stopBlockers} onReload={() => void reloadControl()} />
 
       {/* 数の帯。取れていない数字は「—」（0 とは言わない）。 */}
@@ -631,7 +631,7 @@ const EmergencyControlV8 = (
             variant="danger"
             onClick={openStopConfirm}
             lockedReason={lockedReason}
-            disabled={mutationLocked || isStopped || impactFailed || !impact || !control || !canControl}
+            disabled={stepUpMethod === 'none' || mutationLocked || isStopped || impactFailed || !impact || !control || !canControl}
           >
             選んだものを止める
           </Button>
@@ -650,7 +650,7 @@ const EmergencyControlV8 = (
                 variant="secondary"
                 onClick={openRestoreConfirm}
                 lockedReason={lockedReason}
-                disabled={mutationLocked || !canControl}
+                disabled={stepUpMethod === 'none' || mutationLocked || !canControl}
               >
                 復旧する
               </Button>
@@ -839,7 +839,7 @@ const EmergencyControlV8 = (
               variant="danger"
               onClick={proceedToStepUp}
               lockedReason={lockedReason}
-              disabled={!canControl || mutationLocked || confirmWord !== '復旧'} title={mutationLocked ? '処理中です。' : confirmWord !== '復旧' ? '確認の言葉に「復旧」と入力してください。' : undefined}
+              disabled={stepUpMethod === 'none' || !canControl || mutationLocked || confirmWord !== '復旧'} title={mutationLocked ? '処理中です。' : confirmWord !== '復旧' ? '確認の言葉に「復旧」と入力してください。' : undefined}
             >
               復旧を実行する
             </Button>

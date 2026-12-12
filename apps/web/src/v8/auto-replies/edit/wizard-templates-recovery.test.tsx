@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import type { useActionOptions } from '@/components/auto-replies/inline-action-list'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
@@ -8,6 +9,7 @@ import { forgetSessionSnapshot } from '@/lib/session-snapshot'
 const fixture = vi.hoisted(() => ({
   templatesList: vi.fn(),
   foldersList: vi.fn(),
+  fetch: vi.fn<typeof fetch>(),
 }))
 
 vi.mock('next/navigation', () => ({
@@ -35,15 +37,24 @@ vi.mock('@/lib/use-feature-access', () => ({
 }))
 
 vi.mock('@/components/auto-replies/inline-action-list', () => ({
-  useActionOptions: () => ({
+  useActionOptions: (): ReturnType<typeof useActionOptions> => ({
     tags: [],
     scenarios: [],
     fields: [],
+    marks: [],
+    vars: [],
     notificationRules: [],
-    loading: false,
-    error: '',
-    reload: vi.fn(),
+    targetsLoading: false,
+    retryTargets: vi.fn(),
   }),
+}))
+
+// 機能判定を通信の到着順に依存させず、共通情報を含む候補を常に描画する。
+vi.mock('@/lib/use-feature-visibility', () => ({
+  useFeatureVisibility: () => {
+    const features: Record<string, boolean> = { common_vars: true, support_marks: true, friend_fields: true }
+    return { status: 'ready', features, enabled: (key: string) => features[key] === true }
+  },
 }))
 
 vi.mock('@/lib/use-insert-token-names', () => ({
@@ -75,6 +86,8 @@ describe('自動応答ウィザード：テンプレート候補取得失敗時�
     forgetSessionSnapshot()
     verifiedStaffRole('admin')
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    vi.stubGlobal('fetch', fixture.fetch)
+    fixture.fetch.mockRejectedValue(new Error('この試験の通信は人工応答で置き換えてください'))
     document.documentElement.dataset.theme = 'v8'
     fixture.foldersList.mockResolvedValue({ success: true, data: [] })
   })
@@ -83,9 +96,11 @@ describe('自動応答ウィザード：テンプレート候補取得失敗時�
     cleanup()
     forgetStaffIdentity()
     forgetSessionSnapshot()
+    const fetchCalls = [...fixture.fetch.mock.calls]
     vi.clearAllMocks()
     vi.unstubAllGlobals()
     delete document.documentElement.dataset.theme
+    expect(fetchCalls).toEqual([])
   })
 
   it('テンプレート候補の取得に失敗したとき案内と「テンプレートを読み直す」を出し、押すと入力を保ったまま復旧する', async () => {
@@ -116,7 +131,9 @@ describe('自動応答ウィザード：テンプレート候補取得失敗時�
 
     await waitFor(() => expect(screen.queryByText(/テンプレートを読み込めませんでした/)).toBeNull())
     expect(fixture.templatesList).toHaveBeenCalledTimes(2)
-    expect(tplChip.getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('button', { name: 'テンプレートから' }).getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: 'テンプレート：選択する' }))
+    expect(await screen.findByRole('radio', { name: '予約確認テンプレート' })).toBeTruthy()
   })
 
   it('テンプレートを読み直すを連打しても進行中は二重リクエストを送らず、完了後に復旧する', async () => {
@@ -131,9 +148,13 @@ describe('自動応答ウィザード：テンプレート候補取得失敗時�
     fireEvent.click(tplChip)
 
     const retryBtn = await screen.findByRole('button', { name: 'テンプレートを読み直す' })
-    fireEvent.click(retryBtn)
-    fireEvent.click(retryBtn)
+    // 同じ操作の中で連打し、再描画前でも進行中の取得を増やさない。
+    act(() => {
+      fireEvent.click(retryBtn)
+      fireEvent.click(retryBtn)
+    })
     expect(fixture.templatesList).toHaveBeenCalledTimes(2)
+    expect((screen.getByRole('button', { name: '読み込んでいます' }) as HTMLButtonElement).disabled).toBe(true)
 
     await act(async () => {
       resolveRetry({
@@ -149,9 +170,12 @@ describe('自動応答ウィザード：テンプレート候補取得失敗時�
           },
         ],
       })
-      await Promise.resolve()
     })
 
     await waitFor(() => expect(screen.queryByText(/テンプレートを読み込めませんでした/)).toBeNull())
+    expect(screen.getByRole('button', { name: 'テンプレートから' }).getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: 'テンプレート：選択する' }))
+    expect(await screen.findByRole('radio', { name: '案内テンプレート' })).toBeTruthy()
+    expect(fixture.templatesList).toHaveBeenCalledTimes(2)
   })
 })

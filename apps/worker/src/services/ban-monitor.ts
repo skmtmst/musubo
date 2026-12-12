@@ -167,7 +167,7 @@ async function switchOutOfPools(db: D1Database, lineAccountId: string): Promise<
     .all<{ pool_account_id: string; pool_id: string }>();
 
   for (const row of pools.results) {
-    await togglePoolAccount(db, row.pool_account_id, false);
+    await togglePoolAccount(db, row.pool_account_id, false,row.pool_id);
     await recordPoolSwitchEvent(db, {
       poolId: row.pool_id,
       lineAccountId,

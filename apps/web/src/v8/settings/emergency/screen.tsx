@@ -29,6 +29,7 @@ import HistoryDetails, { type HistoryDetail } from './history-details'
 import Notice from '@/components/shared/notice'
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import { SecurityMonitorPanel } from './security-monitor'
+import { PaymentNoticeReviewCard, paymentReviewAccess } from './payment-notice-review'
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import type { EmergencyControlAccess } from '@/v8/emergency'
 
@@ -172,6 +173,7 @@ export default function EmergencyScreen({
           onManualRunSettled={settleManualRun}
           accountCount={accountsFailed ? null : accounts.length}
           canManage={canManage}
+          afterChecks={<PaymentNoticeReviewCard accountId={selectedAccountId} access={paymentReviewAccess(identity)} refreshRequest={manualRunRequest} />}
         />
       ) : null}
       {tab === 'control' ? renderControl?.(accounts, controlRef, setControlAccess) : null}

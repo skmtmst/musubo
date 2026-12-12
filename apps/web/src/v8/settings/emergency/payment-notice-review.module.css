@@ -1,0 +1,22 @@
+/*
+ * 運用状態 › 決済通知の要確認。表・札・状態の見た目は共通部品が持つ。
+ * カードは表を端まで届かせるため左右の余白を持たない。表の無い状態の本文と、表の下の
+ * 「続きを読み込む」の段だけ、見出しと同じ左右の余白を足す。値は共通の変数だけを使う。
+ */
+.body {
+  padding-inline: var(--polish-space-card);
+}
+
+/* 理由の文。説明なので折り返してよい。字の大きさは上の「確かめていること」の表の「判定の見方」と同じ。 */
+.reason {
+  font-size: var(--tpl-sb-row-sub);
+  line-height: var(--tpl-sb-row-sub-lh);
+}
+
+.more {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--polish-space-row);
+  padding-inline: var(--polish-space-card);
+}

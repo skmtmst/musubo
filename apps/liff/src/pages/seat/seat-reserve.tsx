@@ -1,12 +1,11 @@
 import { defaultRestaurantReservationForm,restaurantReservationAnswerError } from '@line-crm/shared';
 import { useRequestGeneration } from '../../lib/use-request-generation.js';
 import { FieldError } from '../../components/forms/controls.js';
-import CourseChoice from '../../components/course-choice.js';
 import Card from '../../components/ui/card.js';
 import Badge from '../../components/ui/badge.js';
 import { useUrlStep } from '../../lib/use-url-step.js';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { useParams, useSearchParams } from 'react-router-dom';
+import { useNavigationType, useParams, useSearchParams } from 'react-router-dom';
 import liff from '../../lib/liff-runtime.js';
 import type { RestaurantCustomerBooking, RestaurantLateArrivalPolicy, RestaurantUnavailableReason } from '@line-crm/shared';
 import LiffHeader from '../../components/ui/liff-header.js';
@@ -28,6 +27,7 @@ import {
   hasOpenSlot,
   lateRule,
   longDate,
+  md,
   newRequestId,
   normalizePhone,
   noteProblem,
@@ -35,12 +35,13 @@ import {
   seatText,
   seatErrorMessage,
   upcomingBookings,
+  weekday,
   zonedParts,
   zonedToday,
-  type DayChip,
 } from '../../lib/seat-reserve.js';
 import SeatWaitlistSheet from '../../components/seat-waitlist-sheet.js';
 import SeatPick, { type DaySlots } from './seat-pick.js';
+import SeatCourse from './seat-course.js';
 import SeatConfirm from './seat-confirm.js';
 import SeatDone from './seat-done.js';
 import SeatMine from './seat-mine.js';
@@ -48,14 +49,31 @@ import RestaurantMenu from '../restaurant-menu/menu.js';
 
 import type { View, Course, Store } from './seat-reserve-types.js';
 
-const STEPS = ['人数・日時・コース', '確認'];
+/** 手順の帯。サロンの「メニュー・担当・日時・確認」と同じ形で、飲食は担当の代わりにコースを選ぶ。 */
+const STEPS_WITH_COURSE = ['人数・日時', 'コース', '確認'];
+/** 公開コースが無い店は選ぶ物が席のみなので、コースの段を出さない。 */
+const STEPS_SEAT_ONLY = ['人数・日時', '確認'];
 const DEFAULT_GUESTS = 2;
+/** 日にちの帯の日数（承認された形は1週間）。 */
+const STRIP_DAYS = 7;
+
+/** 選んだ日が帯に入るよう、帯の始まりを最小限だけ動かす。今日より早い日は出さない。 */
+function stripStartFor(current: string, picked: string, today: string): string {
+  const start = current || today;
+  if (picked < start) return picked < today ? today : picked;
+  if (picked > addDays(start, STRIP_DAYS - 1)) {
+    const shifted = addDays(picked, -(STRIP_DAYS - 1));
+    return shifted < today ? today : shifted;
+  }
+  return start;
+}
+const stripOf = (start: string): string[] => (start ? dayChips(start, STRIP_DAYS).map((c) => c.date) : []);
 
 /**
  * 飲食店の席の予約 (★V8 sAnyy)。入口は ?page=restaurant&token=...。
  * token は管理画面の「LINE 予約の URL」から店を決める。?view=mine で変更・取り消しから開く。
- * 流れ：① 人数と日時 → 仮押さえ → ② 確認 (残り時間) → 確定 → ③ 受け付けました。
- * 変更は ① で選び直して ② で「この内容に変える」(仮押さえなし・版を指定)。
+ * 流れ：① 人数と日時 → ② コース（公開コースがある店だけ）→ 仮押さえ → ③ 確認 (残り時間) → 確定 → 受け付けました。
+ * 変更は ①② で選び直して確認で「この内容に変える」(仮押さえなし・版を指定)。担当を選ぶ段は無い。
  */
 export default function SeatReserve() {
   const route = useParams();
@@ -75,9 +93,14 @@ export default function SeatReserve() {
   const showMine = params.get('view') === 'mine';
   const [store, setStore] = useState<Store | null>(null);
   const [loadState, setLoadState] = useState<'loading' | 'error' | 'missing' | 'ready'>('loading');
-  const [view, setView] = useUrlStep<View>(params.get('view') === 'mine' ? 'mine' : 'pick', { search: params.toString(), write: (query, replace) => setParams(query, { replace }) });
+  const navigationType = useNavigationType();
+  const [view, setView] = useUrlStep<View>(params.get('view') === 'mine' ? 'mine' : 'pick', { search: params.toString(), write: (query, replace) => setParams(query, { replace }), navigationType });
   const [today, setToday] = useState('');
-  const [chips, setChips] = useState<DayChip[]>([]);
+  /* 帯の始まり。帯は stripOf(stripStart) の7日。 */
+  const [stripStart, setStripStart] = useState('');
+  const strip = stripOf(stripStart);
+  /* 本人が日を選んだら、空きが無くても勝手に別の日へ替えない（はじめの自動選択だけ行う）。 */
+  const dateTouched = useRef(false);
   const [days, setDays] = useState<Record<string, DaySlots>>({});
   /* 空きが無い日の理由と、店の遅れたときの決まり（空きの口が返す）。 */
   const [reasons, setReasons] = useState<Record<string, RestaurantUnavailableReason | undefined>>({});
@@ -100,6 +123,8 @@ export default function SeatReserve() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [customerName, setCustomerName] = useState('LINEのお客さま');
+  /* 席のみの長さは、席のみで読んだ空きの実際の長さ（店の今の決まり）。決め打ちしない。 */
+  const [seatOnlyMinutes, setSeatOnlyMinutes] = useState<number | null>(null);
   const [showMenu, setShowMenu] = useState(false);
   const menuButton = useRef<HTMLButtonElement | null>(null);
   const menuOrigin = useRef<number | null>(null);
@@ -117,6 +142,8 @@ export default function SeatReserve() {
   // 再実行だけ同じ受付番号を使う。選び直したら新しくする。
   const requestId = useRef<string | null>(null);
   const generation = useRef(0);
+  // お取りしていた席を返している途中。返し終わるまで次の仮押さえを送らない（自分の席と取り合わない）。
+  const releasing = useRef<Promise<void> | null>(null);
 
   const requestContext = JSON.stringify([token, store?.id, view, target?.id, date, guestCount, startsAt, courseId]);
   const mutation = useRequestGeneration(requestContext);
@@ -136,9 +163,19 @@ export default function SeatReserve() {
   const fetchDay = useCallback(
     async (s: Store, d: string, guests: number, gen: number) => {
       setDays((prev) => ({ ...prev, [d]: 'loading' }));
-      try {
-        const r = await restaurantBookingApi.availability(s.id, d, guests, courseRef.current);
+      // お取りしていた席を返している間は、返し終わってから読む（自分の席を満席と見せない）。
+      // 待つ間に人数・コースを選び直していたら（世代が進む）、古い条件では読まずに捨てる。
+      if (releasing.current) {
+        await releasing.current;
         if (gen !== generation.current) return;
+      }
+      const course = courseRef.current;
+      try {
+        const r = await restaurantBookingApi.availability(s.id, d, guests, course);
+        if (gen !== generation.current) return;
+        const first = r.data.slots[0];
+        const stay = first ? Math.round((Date.parse(first.endsAt) - Date.parse(first.startsAt)) / 60000) : NaN;
+        if (course === null && Number.isFinite(stay) && stay > 0) setSeatOnlyMinutes(stay);
         setCancelMinutes(r.data.cancelDeadlineMinutesBefore);
         setLate(r.data.lateArrivalPolicy ?? null);
         setReasons((prev) => ({ ...prev, [d]: hasOpenSlot(r.data.slots) ? undefined : dayReason(r.data.slots, r.data.unavailableReason) }));
@@ -174,16 +211,18 @@ export default function SeatReserve() {
       const link = await restaurantBookingApi.link(token);
       const s = link.data;
       const t = zonedToday(s.timezone);
-      const c = dayChips(t);
       const cset = await restaurantBookingApi.courses(s.id);
       setCourses(cset.data);
       setStore(s);
       setToday(t);
-      setChips(c);
       const requested=params.get('date');
       const selected=requested && /^\d{4}-\d{2}-\d{2}$/.test(requested) && requested>=t ? requested:t;
+      const start = stripStartFor(t, selected, t);
+      setStripStart(start);
       setDate(selected);
-      await loadDays(s, [...c.map((x) => x.date), addDays(t, c.length),selected], defaultGuests);
+      const list = stripOf(start);
+      if (!list.includes(selected)) list.push(selected);
+      await loadDays(s, list, defaultGuests);
       if (showMine) await loadMine(s);
       setLoadState('ready');
     } catch (e) {
@@ -203,18 +242,18 @@ export default function SeatReserve() {
       .catch((e) => logFailure('seat-profile', e));
   }, []);
 
-  // 最初の日に空きが無ければ、空きのある最初の札の日を選んでおく。
+  // はじめに開いた日に空きが無ければ、帯で空きのある最初の日を選んでおく。本人が日を選んだ後は替えない。
   useEffect(() => {
-    if (!chips.length || startsAt) return;
+    if (dateTouched.current || !strip.length || startsAt) return;
     const cur = days[date];
     if (Array.isArray(cur) && cur.some((x) => x.available)) return;
-    if (chips.some((c) => days[c.date] === undefined || days[c.date] === 'loading')) return;
-    const first = chips.find((c) => {
-      const v = days[c.date];
+    if (strip.some((d) => days[d] === undefined || days[d] === 'loading')) return;
+    const first = strip.find((d) => {
+      const v = days[d];
       return Array.isArray(v) && v.some((x) => x.available);
     });
-    if (first && first.date !== date && chips.some((c) => c.date === date)) setDate(first.date);
-  }, [chips, days, date, startsAt]);
+    if (first && first !== date && strip.includes(date)) setDate(first);
+  }, [stripStart, days, date, startsAt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 仮押さえの送信中は選び直させない（表示は B・確定は A の食い違いを作らない）。
   function pickGuests(n: number) {
@@ -224,18 +263,23 @@ export default function SeatReserve() {
     setStartsAt(null);
     setError(null);
     requestId.current = null;
-    const list = [...chips.map((x) => x.date), addDays(today, chips.length)];
+    const list = [...strip];
     if (!list.includes(date)) list.push(date);
     void loadDays(store, list, n);
   }
 
+  /** 日を選ぶ（帯・左右・カレンダー）。帯を選んだ日が入るように動かし、まだ読んでいない帯の日の空きを読む。 */
   function pickDate(d: string) {
-    if (!store || busy) return;
+    if (!store || busy || d < today) return;
+    dateTouched.current = true;
+    const start = stripStartFor(stripStart, d, today);
+    setStripStart(start);
     setDate(d);
     setReferrals([]);setReferralLoaded(false);
     setStartsAt(null);
     setError(null);
     requestId.current = null;
+    for (const x of stripOf(start)) if (x !== d && days[x] === undefined) void fetchDay(store, x, guestCount, generation.current);
     if (days[d] === undefined || days[d] === 'error') void fetchDay(store, d, guestCount, generation.current);
   }
 
@@ -250,9 +294,90 @@ export default function SeatReserve() {
     const v = days[date];
     return Array.isArray(v) ? v.find((x) => x.startsAt === startsAt) ?? null : null;
   })();
+  /* 時刻が同じでも、取得した空きで満席なら進めない（コースを替えたときなど）。 */
+  const slotOpen = slot?.available === true;
+  const hasCourses = courses.length > 0;
+
+  /** 席を返す。前の席を返している途中なら、その後に続けて返す（返し終わるまで次の仮押さえ・空きの読み込みを待たせる）。 */
+  function queueRelease(id: string, version: number) {
+    const run = () => restaurantBookingApi.cancel(id, version).then(() => undefined, (e) => logFailure('seat-release', e));
+    const pending = releasing.current ? releasing.current.then(run) : run();
+    releasing.current = pending;
+    void pending.finally(() => {
+      if (releasing.current === pending) releasing.current = null;
+    });
+  }
+
+  /** お取りしていた席を返す (ほかのお客さまが選べるように)。失敗しても期限で外れるので止めない。 */
+  function releaseHold() {
+    const current = hold;
+    setHold(null);
+    setExpired(false);
+    requestId.current = null;
+    if (!current || expired) return;
+    queueRelease(current.id, current.version);
+  }
+
+  // 端末の戻るなどで確認を離れたら、お取りしていた席を返す（古い席を抱えたまま別のコースで取り直さない）。
+  // 空きは返し終わってから、今の日・人数・コースで読み直す。
+  useEffect(() => {
+    if ((view === 'pick' || view === 'course') && hold && !target) {
+      releaseHold();
+      if (store) void fetchDay(store, date, guestCount, generation.current);
+    }
+  }, [view]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 日時の段で、選んでいた時刻が取得した空きで満席になっていたら外す（押せない「次へ」に理由が出るように）。
+  useEffect(() => {
+    const v = days[date];
+    if (view === 'pick' && startsAt && v !== undefined && v !== 'loading' && v !== 'error' && !slotOpen && !busyRef.current) setStartsAt(null);
+  }, [view, days, date, startsAt, slotOpen]);
+
+  // 開けない段は前の段へ置き換える（端末の戻る・進むで、席を返した後の確認、変更中で時刻が無い・空いていない確認、
+  // コースの無い店のコースの段を開いたとき）。変更中で時刻が無ければ日時の段、それ以外はコースの段（空いていない理由と選び直す道が出る）。
+  useEffect(() => {
+    if (loadState !== 'ready') return;
+    if (view === 'confirm' && !busyRef.current && (target ? !slotOpen : !hold)) setView(!hasCourses || (target && !slot) ? 'pick' : 'course', { replace: true });
+    else if (view === 'course' && !hasCourses) setView('pick', { replace: true });
+  }, [view, hold, target, hasCourses, loadState, slotOpen, slot]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** 日時の段の「次へ」。公開コースがある店はコースの段へ、無い店はそのまま仮押さえする。 */
+  function goNext() {
+    if (!slotOpen || busyRef.current) return;
+    if (!hasCourses) {
+      void proceed();
+      return;
+    }
+    setError(null);
+    setView('course');
+  }
+
+  function pickCourse(id: string | null) {
+    if (!store || busyRef.current || id === courseId) return;
+    setReferrals([]);setReferralLoaded(false);
+    courseRef.current = id;
+    setCourseId(id);
+    setError(null);
+    requestId.current = null;
+    // そのコースの長さで空きを読み直す。同じ時刻が空いていれば保ち、無ければ日時を選び直す道を出す。
+    const list = [...strip];
+    if (!list.includes(date)) list.push(date);
+    void loadDays(store, list, guestCount);
+  }
+
+  /** コースの段から日時の段へ。空いていない時刻は外して選び直してもらう。 */
+  function backToTime() {
+    mutation.invalidate();
+    busyRef.current = false;
+    setBusy(false);
+    const v = days[date];
+    if (v !== undefined && v !== 'loading' && v !== 'error' && !slotOpen) setStartsAt(null);
+    setError(null);
+    setView('pick');
+  }
 
   async function proceed() {
-    if (!store || !slot || busyRef.current) return;
+    if (!store || !slot || !slotOpen || busyRef.current) return;
     const requestGeneration = mutation.begin();
     busyRef.current=true;
     setError(null);
@@ -263,15 +388,23 @@ export default function SeatReserve() {
     }
     setBusy(true);
     requestId.current ??= newRequestId();
+    const key = requestId.current;
     try {
+      if (releasing.current) await releasing.current;
+      if (!mutation.isCurrent(requestGeneration)) return;
       const r = await restaurantBookingApi.hold({
         storeId: store.id,
         startsAt: slot.startsAt,
         guestCount,
-        requestId: requestId.current,
+        requestId: key,
         courseId,
       });
-      if (!mutation.isCurrent(requestGeneration)) return;
+      if (!mutation.isCurrent(requestGeneration)) {
+        // 待つ間に段を離れた。取れた席は返し、同じ受付番号は使い直さない。
+        if (requestId.current === key) requestId.current = null;
+        queueRelease(r.data.id, r.data.version);
+        return;
+      }
       setHold(r.data);
       setHoldMinutes(
         r.data.holdExpiresAt ? Math.max(1, Math.round((Date.parse(r.data.holdExpiresAt) - Date.now()) / 60000)) : 0,
@@ -299,6 +432,8 @@ export default function SeatReserve() {
 
   async function finish() {
     if (!store || busyRef.current) return;
+    // 変更は、今の空きで時刻が空いている時だけ送る（端末の戻る・進むで開いた確認から満席の時刻を送らない）。
+    if (target && !(slot && slotOpen)) return;
     const problem = target ? '' : restaurantReservationAnswerError(store.reservationForm?.definition??defaultRestaurantReservationForm(),{customerName,customerPhone:phone,allergyNote:allergy,note}) || noteProblem(note) || phoneProblem(phone);
     if (problem) {
       setError(problem);
@@ -309,10 +444,10 @@ export default function SeatReserve() {
     setBusy(true);
     setError(null);
     try {
-      const r = target
+      const r = target && slot
         ? await restaurantBookingApi.reschedule(target.id, {
             expectedVersion: target.version,
-            startsAt: slot!.startsAt,
+            startsAt: slot.startsAt,
             guestCount,
             courseId,
           })
@@ -343,20 +478,15 @@ export default function SeatReserve() {
     }
   }
 
-  function backToPick() {
+  /** 確認から前の段へ。仮押さえは返してから戻る。空きは返し終わってから読み直す（fetchDay が待つ）。 */
+  function leaveConfirm(to: 'pick' | 'course') {
     mutation.invalidate();
     busyRef.current = false;
     setBusy(false);
-    // 仮押さえは返す (ほかのお客さまが選べるように)。失敗しても期限で外れるので止めない。
-    if (hold && !expired) {
-      restaurantBookingApi.cancel(hold.id, hold.version).catch((e) => logFailure('seat-release', e));
-    }
-    setHold(null);
-    setExpired(false);
+    releaseHold();
     setError(null);
-    requestId.current = null;
     if (store) void fetchDay(store, date, guestCount, generation.current);
-    setView('pick');
+    setView(to);
   }
 
   async function openMine() {
@@ -378,10 +508,13 @@ export default function SeatReserve() {
     courseRef.current=b.courseId ?? null;
     setCourseId(courseRef.current);
     setGuestCount(b.guestCount);
+    dateTouched.current = true;
+    const start = stripStartFor(stripStart, d < today ? today : d, today);
+    setStripStart(start);
     setDate(d);
     setStartsAt(null);
     setError(null);
-    const list = [...chips.map((x) => x.date), addDays(today, chips.length)];
+    const list = stripOf(start);
     if (!list.includes(d)) list.push(d);
     void loadDays(store, list, b.guestCount);
     setView('pick');
@@ -446,19 +579,50 @@ export default function SeatReserve() {
       </LiffLookScope>
     );
 
-  if (showMenu && view === 'pick') {
+  if (showMenu && (view === 'pick' || view === 'course')) {
     return <RestaurantMenu storeId={store.id} onBack={() => setShowMenu(false)} />;
   }
 
   const minutes = cancelMinutes ?? 0;
+  const steps = hasCourses ? STEPS_WITH_COURSE : STEPS_SEAT_ONLY;
+  const stepped = view === 'pick' || view === 'course' || view === 'confirm';
+  /* 確認を出せるのは、仮押さえがある時（新規）か、今の空きで時刻が空いている時（変更）だけ。 */
+  const confirmReady = !!slot && (target ? slotOpen : !!hold);
+  const stepIndex = view === 'pick' ? 0 : view === 'course' ? 1 : steps.length - 1;
+  /* 上の × は、コース・確認の段では前の段へ戻る（サロンと同じ）。最初の段では LIFF を閉じる。 */
+  const back = view === 'course'
+    ? { label: '日時の段に戻る', run: backToTime }
+    : view === 'confirm'
+      ? hasCourses ? { label: 'コースの段に戻る', run: () => leaveConfirm('course') } : { label: '日時の段に戻る', run: () => leaveConfirm('pick') }
+      : null;
+  const dayState = days[date];
+  const courseTime = dayState === undefined || dayState === 'loading' ? 'checking'
+    : dayState === 'error' ? 'failed'
+      : slotOpen ? 'open' : 'lost';
+  const lostTime = startsAt ? (() => {
+    const p = zonedParts(startsAt, store.timezone);
+    return `このコースでは${md(p.date)}（${weekday(p.date)}）${p.hm}が空いていません。ほかのコースか日時を選んでください`;
+  })() : '時刻を選び直してください';
+  const courseStatus = courseTime === 'checking' ? '空きを確かめています…'
+    : courseTime === 'failed' ? '空きを読み込めませんでした'
+      : courseTime === 'lost' && !error ? lostTime : null;
+  const menuEntry = (
+    <div className="flex justify-end">
+      <Button ref={menuButton} variant="text-action"
+        disabled={busy} onClick={() => {
+          menuOrigin.current = window.scrollY;
+          setShowMenu(true);
+        }}>
+        <Icon name="utensils" className="h-4 w-4" />メニューを見る
+      </Button>
+    </div>
+  );
   return (
-    <LiffLookScope className={`${view==='pick'||view==='confirm'?'restaurant-fusion ':''}min-h-screen bg-canvas`}>
-      <LiffHeader title={view==='confirm'?'確認':store.reservationForm?.definition.title??'ご予約'} />
-      <div className={`mx-auto w-full max-w-md ${view==='done'?'px-6 pt-0':`px-4 ${view==='pick'||view==='confirm'?'pt-4':'pt-3'}`}`}>
-      {(view === 'pick' || view === 'confirm') && (
-        <Stepper appearance="restaurant" steps={STEPS} current={view === 'pick' ? 0 : STEPS.length - 1} />
-      )}
-        <div key={view} className={`liff-step ${view==='pick'||view==='confirm'?'mt-3 space-y-3 pb-28':''}`}>
+    <LiffLookScope className={`${stepped?'restaurant-fusion ':''}min-h-screen bg-canvas`}>
+      <LiffHeader title={store.reservationForm?.definition.title??'ご予約'} onBack={back?.run} backLabel={back?.label} />
+      {stepped && <Stepper steps={steps} current={stepIndex} />}
+      <div className={`mx-auto w-full max-w-md ${view==='done'?'px-6 pt-0':'px-4 pt-3'}`}>
+        <div key={view} className={`liff-step ${stepped?'space-y-3 pb-28':''}`}>
           {view === 'pick' && (
             <>
             <SeatPick
@@ -466,7 +630,7 @@ export default function SeatReserve() {
               dateLabel={store.reservationForm?.definition.fields.find(field=>field.id==='dateTime')?.label}
               timeZone={store.timezone}
               today={today}
-              chips={chips}
+              strip={strip}
               days={days}
               reasons={reasons}
               guestCount={guestCount}
@@ -499,25 +663,16 @@ export default function SeatReserve() {
                 </div>
               </Card>)}
             </section>}
-            {<CourseChoice compact courses={courses} value={courseId} disabled={busy} onChange={id=>{
-              setReferrals([]);setReferralLoaded(false);
-              courseRef.current=id; setCourseId(id); setStartsAt(null); requestId.current=null;
-              void loadDays(store,[...chips.map(c=>c.date),date],guestCount);
-            }} />}
-
-            <div className="flex justify-end">
-              <Button ref={menuButton} variant="text-action"
-                disabled={busy} onClick={() => {
-                  menuOrigin.current = window.scrollY;
-                  setShowMenu(true);
-                }}>
-                <Icon name="utensils" className="h-4 w-4" />メニューを見る
-              </Button>
-            </div>
-
+            {/* 公開コースが無い店はコースの段が無いので、メニューの入口はこの段に置く。 */}
+            {!hasCourses && menuEntry}
             </>
           )}
-          {view === 'confirm' && slot && (
+          {view === 'course' && (
+            <SeatCourse courses={courses} value={courseId} seatOnlyMinutes={seatOnlyMinutes} disabled={busy} error={error} onChange={pickCourse}>
+              {menuEntry}
+            </SeatCourse>
+          )}
+          {view === 'confirm' && confirmReady && slot && (
             <SeatConfirm
                 timeZone={store.timezone}
                 storeName={store.name}
@@ -542,7 +697,7 @@ export default function SeatReserve() {
                 holdMinutes={holdMinutes}
                 reschedule={!!target}
                 error={error}
-                onBack={backToPick}
+                onBack={() => leaveConfirm('pick')}
                 onExpired={() => setExpired(true)}
               />
           )}
@@ -572,13 +727,13 @@ export default function SeatReserve() {
       </div>
 
       {view === 'pick' && (
-        <BottomBar appearance="restaurant">
+        <BottomBar>
           {!slot && !busy && Array.isArray(currentSlots) ? (
             <p role="status" className="text-center text-xs leading-[18px] text-liff-sub">
               {hasOpenSlot(currentSlots) ? '時刻を選んでください' : '空いている時刻がありません。ほかの日を選んでください'}
             </p>
           ) : null}
-          <Button variant="restaurant-primary" aria-label={busy ? 'お取りしています…' : 'この時刻で進む'} disabled={!slot || busy} onClick={() => void proceed()}>
+          <Button variant="primary" aria-label={busy ? 'お取りしています…' : 'この時刻で進む'} disabled={!slotOpen || busy} onClick={goNext}>
             {busy ? 'お取りしています…' : '次へ'}
           </Button>
           {target && (
@@ -591,9 +746,31 @@ export default function SeatReserve() {
           )}
         </BottomBar>
       )}
-      {view === 'confirm' && (
-        <BottomBar appearance="restaurant">
-          <Button variant="restaurant-primary" aria-label={target ? 'この内容に変える' : '予約を確定する'} disabled={busy || expired} onClick={() => void finish()}>
+      {view === 'course' && (
+        <BottomBar>
+          {courseStatus ? <p role="status" className="text-center text-xs leading-[18px] text-liff-sub">{courseStatus}</p> : null}
+          {courseTime === 'lost' ? (
+            <Button variant="primary" onClick={backToTime}>日時を選び直す</Button>
+          ) : courseTime === 'failed' ? (
+            <Button variant="primary" onClick={() => void fetchDay(store, date, guestCount, generation.current)}>もう一度読み込む</Button>
+          ) : (
+            <Button variant="primary" aria-label={busy ? 'お取りしています…' : 'このコースで進む'} disabled={courseTime !== 'open' || busy} onClick={() => void proceed()}>
+              {busy ? 'お取りしています…' : '次へ'}
+            </Button>
+          )}
+          {target && (
+            <Button variant="text"
+              type="button"
+              onClick={() => void openMine()}
+            >
+              キャンセル
+            </Button>
+          )}
+        </BottomBar>
+      )}
+      {view === 'confirm' && confirmReady && (
+        <BottomBar>
+          <Button variant="primary" aria-label={target ? 'この内容に変える' : '予約を確定する'} disabled={busy || expired} onClick={() => void finish()}>
             {busy ? '送信中…' : target ? 'この内容に変える' : '予約する'}
           </Button>
         </BottomBar>

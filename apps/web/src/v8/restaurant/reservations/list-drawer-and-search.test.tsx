@@ -3,7 +3,7 @@
 import React from 'react'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiError } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
 import { PERMISSION_LOCK_REASON } from '@/components/shared/permission-lock'
 import ToastHost, { clearToastsForTest } from '@/components/shared/toast'
 import { forgetSessionSnapshot } from '@/lib/session-snapshot'
@@ -37,7 +37,7 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: 'account-1', accounts: [] }) }))
 vi.mock('@/hooks/use-account-style', () => ({ useAccountStyle: () => ({ data: { style: 'restaurant' }, stale: false }) }))
 vi.mock('@/lib/restaurant-test-api', () => ({ restaurantTestApi: fixture }))
-vi.mock('@/lib/staff-role', () => ({
+vi.mock('@/lib/staff-role', async original => ({ ...await original<typeof import('@/lib/staff-role')>(),
   useStaffIdentity: () => ({ id: 'staff-1' }),
   useStaffRole: () => role.value,
   canManageRole: (r: string | null) => r === 'owner' || r === 'admin',
@@ -91,6 +91,7 @@ const sampleRows = () => [
 ]
 
 beforeEach(() => {
+  vi.spyOn(api.accountSettings, 'getAllergyOptions').mockResolvedValue({success:true,data:{options:['卵','乳'],version:1}})
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-10-10T12:00:00+09:00'))
   window.history.replaceState({}, '', '/restaurant-test/reservations?view=list')

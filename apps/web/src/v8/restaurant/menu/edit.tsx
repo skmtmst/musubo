@@ -32,6 +32,7 @@ import { uploadToMediaLibrary } from '@/components/shared/media-library-upload'
 import AllergyField from '@/components/shared/allergy-field'
 import { allergyValues, parseRestaurantCoursePhotos, readRestaurantCoursePhotos, type RestaurantCoursePhoto } from '@line-crm/shared'
 import CoursePhotos from './course-photos'
+import { COURSE_DURATION_BOOKING_REASON, courseDurationLabel } from './course-duration'
 import { SettingsFormRow } from '@/components/shared/settings-form-card'
 import { TextField } from '@/components/shared/text-field'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
@@ -387,6 +388,8 @@ function MenuEditBody() {
                 </SaveErrorField>
               </Field>
             </div> : null
+  /* 必須の判定はそのまま。空のコースは予約の候補に出ないことを、選ぶまで知らせる。 */
+  const durationMissingNotice = course && draft.duration === '' ? <Notice tone="warn">{COURSE_DURATION_BOOKING_REASON}</Notice> : null
   const periodField = <Field label="出す時間帯">
                 <SaveErrorField names={['period', 'draft.period']}><Select aria-label="提供時間" size="full" value={draft.period}
                   onChange={(value) => setDraft({ ...draft, period: value === 'lunch' || value === 'dinner' || value === 'both' ? value : '' })}
@@ -447,6 +450,7 @@ function MenuEditBody() {
               </div>
               {durationField}
             </SettingsFormRow>
+            {durationMissingNotice}
           </Card>
           {course ? <CoursePhotos key={JSON.stringify([storeAccountId, editing?.id])} accountId={storeAccountId}
             photos={draft.photos} disabled={busy} error={imageError} onChange={photos => {
@@ -492,13 +496,13 @@ function MenuEditBody() {
               : '追加したメニューは予約台帳で使います。説明と画像は管理画面で確認できます。'}</p>
           </Card>
         </>) : (
-          <> <CreateSummaryCard title="メニューの内容" description={editing?.pendingPrice != null ? (editing.priceChangeStatus === 'approved' ? '確定した新価格は指定した開始日時に反映します。' : '以前の価格変更申請が残っています。メニュー一覧から確認してください。') : undefined} rows={[
+          <>{durationMissingNotice} <CreateSummaryCard title="メニューの内容" description={editing?.pendingPrice != null ? (editing.priceChangeStatus === 'approved' ? '確定した新価格は指定した開始日時に反映します。' : '以前の価格変更申請が残っています。メニュー一覧から確認してください。') : undefined} rows={[
             { label: '種類', value: draft.kind === 'course' ? 'コース' : '単品' },
             { label: 'メニュー名', value: draft.name || emptyValue('unconfigured') },
             { label: '価格（税込）', value: editing ? formatYen(editing.price) : emptyValue('unconfigured') },
             ...(editing?.pendingPrice != null ? [{ label: '変更予定の価格', value: formatYen(editing.pendingPrice) }] : []),
             { label: '提供時間', value: editing ? periodLabel(storedStringList(editing.service_periods_json)) : emptyValue('unknown') },
-            { label: '所要時間', value: editing?.duration_minutes ? `${editing.duration_minutes}分` : emptyValue('unknown') },
+            { label: '所要時間', value: editing ? courseDurationLabel(editing) : emptyValue('unknown') },
             { label: '説明', value: draft.description || emptyValue('unconfigured') },
             { label: '画像', value: draft.imageMediaId ? (mediaName || '画像名を確認中') : emptyValue('unconfigured') },
             { label: 'アレルギー', value: draft.allergens.join('、') || emptyValue('none') },

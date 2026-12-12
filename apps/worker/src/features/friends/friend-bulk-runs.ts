@@ -1,3 +1,4 @@
+import { bulkRunAccountIds } from '../../services/account-operators.js';
 import { canAssignChatTo, chatAssigneeId, staffIdFromChatAssignee } from '../../services/chat-assignees.js';
 import {accountClause} from './friend-bulk-scope.js';
 import { sqlIdSet } from '@line-crm/db/id-queries';
@@ -43,6 +44,8 @@ import { AutomationActionError, type ActionDefinition, type AutomationActionExec
 import { compileSavedSearch } from '../../services/saved-search-filter.js';
 import { attachTagAndFireSideEffects, detachTagAndFireSideEffects } from './friend-tag-attach.js';
 
+import { bulkTagAssignmentRejection, readBulkAssignableTag, type BulkAssignableTag } from './friend-bulk-tag-assignment.js';
+
 import { bulkMessageThreshold, getBulkMessageApproval } from './bulk-message-approval-state.js';
 
 const MAX_TARGETS = 10_000;
@@ -62,6 +65,7 @@ interface PreparedOperation {
   resourceAccountId: string | null | undefined;
   reversible: boolean;
   executionPlan?: ActionDefinition[];
+  assignmentTag?: BulkAssignableTag | null;
 }
 
 interface RunRow {
@@ -92,6 +96,7 @@ export class FriendBulkRunError extends Error {
     public readonly code: string,
     message: string,
     public readonly status = 400,
+    public readonly rejection?: Pick<FriendBulkPreview, 'excludedCount' | 'exclusions'>,
   ) {
     super(message);
     this.name = 'FriendBulkRunError';
@@ -371,12 +376,22 @@ async function flattenCommonAction(
   return { accountId: row.line_account_id, versionId: row.version_id, plan };
 }
 
-async function prepareOperation(db: D1Database, operation: FriendBulkOperation): Promise<PreparedOperation> {
+async function prepareOperation(db: D1Database, operation: FriendBulkOperation, staff: AuthenticatedStaff): Promise<PreparedOperation> {
   switch (operation.kind) {
-    case 'add_tag':
-    case 'remove_tag':
+    case 'add_tag': {
+      const scope = await getVisibleLineAccountScope(db, staff);
+      const assignmentTag = await readBulkAssignableTag(db, operation.tagId, staff.tenantId ?? DEFAULT_TENANT_ID, scope);
+      return { operation, assignmentTag, resourceAccountId: undefined, reversible: true };
+    }
+    case 'remove_tag': {
       if(await db.prepare('SELECT id FROM member_rank_tiers WHERE tag_id=?').bind(operation.tagId).first())throw new FriendBulkRunError('rank_tag_managed','会員ランクのタグは自動で管理します',403);
-      return { operation, resourceAccountId: await requireAccountResource(db, 'tags', operation.tagId, 'タグ'), reversible: true };
+      const tag = await db.prepare('SELECT line_account_id, manual_assignment_allowed, status FROM tags WHERE id = ?')
+        .bind(operation.tagId).first<{ line_account_id: string | null; manual_assignment_allowed: number; status: string }>();
+      if (!tag) throw new FriendBulkRunError('resource_not_found', 'タグが見つかりません', 404);
+      // 外すことは許可するが、手動で付け直せないタグを「取り消せる」と案内しない。
+      return { operation, resourceAccountId: tag.line_account_id,
+        reversible: Number(tag.manual_assignment_allowed) === 1 && tag.status === 'active' };
+    }
     case 'start_scenario':
     case 'stop_scenario':
       return { operation, resourceAccountId: await requireAccountResource(db, 'scenarios', operation.scenarioId, 'シナリオ'), reversible: true };
@@ -465,6 +480,7 @@ async function prepareOperation(db: D1Database, operation: FriendBulkOperation):
 }
 
 function exclusionReason(friend: SelectedFriend, prepared: PreparedOperation): string | null {
+  if (prepared.operation.kind === 'add_tag') return bulkTagAssignmentRejection(prepared.assignmentTag ?? null, friend.line_account_id);
   if (prepared.resourceAccountId !== undefined && friend.line_account_id !== prepared.resourceAccountId) {
     return '選んだ操作とLINE公式アカウントが異なります';
   }
@@ -486,7 +502,7 @@ export async function previewFriendBulkRun(
   const operation = parseOperation(rawOperation);
   const [selected, prepared] = await Promise.all([
     resolveSelection(db, staff, selection),
-    prepareOperation(db, operation),
+    prepareOperation(db, operation, staff),
   ]);
   const exclusions = new Map<string, number>();
   const targets: FriendBulkSnapshotItem[] = [];
@@ -536,7 +552,14 @@ export async function startFriendBulkRun(
   },
 ) {
   const result = await previewFriendBulkRun(db, staff, input.selection, input.operation);
-  if (result.targets.length === 0) throw new FriendBulkRunError('no_targets', '実行できる友だちがいません', 422);
+  if (result.targets.length === 0) {
+    if (result.prepared.operation.kind === 'add_tag' && result.preview.excludedCount > 0) {
+      throw new FriendBulkRunError('tag_not_assignable', result.preview.exclusions[0]?.reason ?? '付けられるタグが見つかりません', 404, {
+        excludedCount: result.preview.excludedCount, exclusions: result.preview.exclusions,
+      });
+    }
+    throw new FriendBulkRunError('no_targets', '実行できる友だちがいません', 422);
+  }
   if (!result.prepared.reversible && input.confirmIrreversible !== true) {
     throw new FriendBulkRunError(
       'confirmation_required',
@@ -639,7 +662,13 @@ async function executeOperation(
   switch (operation.kind) {
     case 'add_tag':
     case 'remove_tag': {
-      if(await db.prepare('SELECT id FROM member_rank_tiers WHERE tag_id=?').bind(operation.tagId).first())throw new FriendBulkRunError('rank_tag_managed','会員ランクのタグは自動で管理します',403);
+      if (operation.kind === 'add_tag') {
+        const tag = await readBulkAssignableTag(db, operation.tagId, run.tenant_id);
+        const reason = bulkTagAssignmentRejection(tag, friend.line_account_id);
+        if (reason) throw new ItemExecutionError('tag_not_assignable', reason, false);
+      } else if (await db.prepare('SELECT id FROM member_rank_tiers WHERE tag_id=?').bind(operation.tagId).first()) {
+        throw new ItemExecutionError('rank_tag_managed', '会員ランクのタグは自動で管理します', false);
+      }
       const exists = Boolean(await db.prepare(`SELECT 1 AS ok FROM friend_tags WHERE friend_id = ? AND tag_id = ?`)
         .bind(friend.id, operation.tagId).first<{ ok: number }>());
       const add = operation.kind === 'add_tag';
@@ -886,8 +915,13 @@ async function executeUndo(
       ).bind(item.friend_id, operation.tagId).first<{ ok: number }>());
       if (currentAssigned !== Boolean(after && after.assigned)) conflict();
       const assigned = Boolean(before && before.assigned);
-      if (assigned) await attachTagAndFireSideEffects(db, item.friend_id, operation.tagId);
-      else await detachTagAndFireSideEffects(db, item.friend_id, operation.tagId);
+      if (assigned) {
+        const friend = await requireFriend(db, item);
+        const tag = await readBulkAssignableTag(db, operation.tagId, undoRun.tenant_id);
+        const reason = bulkTagAssignmentRejection(tag, friend.line_account_id);
+        if (reason) throw new ItemExecutionError('tag_not_assignable', reason, false);
+        await attachTagAndFireSideEffects(db, item.friend_id, operation.tagId);
+      } else await detachTagAndFireSideEffects(db, item.friend_id, operation.tagId);
       break;
     }
     case 'start_scenario':
@@ -1016,7 +1050,7 @@ export async function processFriendBulkRun(
   if (approval && !['approved', 'confirmed'].includes(approval.status)) return { processed: 0, status: run.status };
   if (approval?.status === 'confirmed') {
     const { countActiveOperators } = await import('../broadcasts/broadcast-approval/index.js');
-    if (await countActiveOperators(db) > 1) {
+    if (await countActiveOperators(db,await bulkRunAccountIds(db,runId)) !== 1) {
       await db.prepare(`UPDATE friend_bulk_message_approvals SET status = 'pending', decided_by = NULL,
         decided_at = NULL, confirmed_count = NULL WHERE run_id = ? AND status = 'confirmed'`).bind(runId).run();
       return { processed: 0, status: run.status };

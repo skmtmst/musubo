@@ -28,6 +28,8 @@ type Ready = {
  * 予約の最初に、前回の予約（メニュー・担当・前回の日）を札で出す。
  * 押すとメニューと担当が入ったまま日時へ直接進む。
  * 対象外（履歴なし・担当が辞めた・メニューが止まっている）は表示しない。
+ * 「前回」と呼ぶのは今より前の予約だけ。口が今より後や読めない日時を返しても札を出さない
+ * （これからの予約は予約の履歴の「これから」で確かめる）。
  */
 export default function RepeatCard({
   menus: menusProp,
@@ -51,6 +53,8 @@ export default function RepeatCard({
         if (!alive) return;
         const res: LastBookingResponse = await api.lastBooking();
         if (!alive || !res.available || !res.booking) return;
+        const startedAt = Date.parse(res.booking.starts_at);
+        if (!Number.isFinite(startedAt) || startedAt >= Date.now()) return;
         const menu = menus.find((m) => m.id === res.booking!.menu.id);
         if (!alive || !menu) return;
         // 担当の札に要る顔写真つきの全体像を取り直す（辞めた・外れたら出さない）。

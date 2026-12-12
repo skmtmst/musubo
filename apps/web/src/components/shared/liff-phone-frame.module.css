@@ -1,10 +1,10 @@
 @layer properties, theme, base, components, utilities;
 @layer components {
 /*
- * お客さまの予約画面の写し（LIFF ②担当・③日時）。器は LINE の見え方と同じ 330×690（2026-10-15 司令塔）。
+ * お客さまの予約画面の写し（LIFF ②担当・③日時）。器は LINE の見え方と同じ 330×410。
  * 色は --v8-liff-*、寸法は --tpl-bks-ph-*（globals.css）。
  */
-/* 器：LINE の見え方（line-preview の .phone）と同じ形。330×690・黒・縁・内側10・角丸52・影。 */
+/* 器：LINE の見え方（line-preview の .phone）と同じ形。330×410・黒・縁・内側10・角丸52・影。 */
 .phone {
   position: relative;
   display: flex;
@@ -165,3 +165,6 @@
 .home span { width: 100px; height: 4px; border-radius: var(--radius-chart-bar); background: var(--color-ink); }
 
 }
+
+/* 幅が足りないときは器だけを潰さず、共通部品で中身ごと縮める。 */
+@layer components { .root { inline-size: 100%; min-inline-size: 0; } }

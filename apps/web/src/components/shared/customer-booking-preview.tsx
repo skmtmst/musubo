@@ -1,5 +1,5 @@
 'use client'
-import {useEffect,useMemo,useRef,useState} from 'react'
+import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react'
 import {PREVIEW_CONFIG,PREVIEW_READY,PREVIEW_KINDS,type PreviewKind,type CustomerLook} from '@line-crm/shared'
 import {useAccountStyle} from '@/hooks/use-account-style'
 import Select from './select'
@@ -9,12 +9,12 @@ import styles from './customer-booking-preview.module.css'
 const labels:Record<PreviewKind,string>={salon:'サロン',restaurant:'飲食店',consult:'面談',event:'イベント'}
 function BookingFrame({look,accountName,kind}:{look:CustomerLook;accountName:string;kind:PreviewKind}) {
  const frame=useRef<HTMLIFrameElement>(null),viewport=useRef<HTMLDivElement>(null)
- const [size,setSize]=useState({width:310,height:626})
+ const [size,setSize]=useState({width:310,height:0})
  // 認証や余分なAPI応答を渡さず、表示に使う値だけを送る。
  const payload=useMemo(()=>({type:PREVIEW_CONFIG,kind,accountName,look:{preset:look.preset,primaryColor:look.primaryColor,backgroundColor:look.backgroundColor,headingFont:look.headingFont}}),[kind,accountName,look])
- useEffect(()=>{
+ useLayoutEffect(()=>{
   const node=viewport.current;if(!node)return
-  const measure=()=>setSize({width:node.clientWidth||310,height:node.clientHeight||626})
+  const measure=()=>setSize({width:node.clientWidth||310,height:node.clientHeight})
   measure();const observer=new ResizeObserver(measure);observer.observe(node)
   return()=>observer.disconnect()
  },[])

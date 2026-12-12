@@ -1,4 +1,6 @@
 'use client'
+
+import { PreviewFirst } from '@/components/templates/preview-first'
 import { usePermissionAccess } from '@/lib/use-feature-access'
 import MediaPickerDialog from '@/components/shared/media-picker-dialog'
 import ImageUploader from '@/components/shared/image-uploader'
@@ -331,12 +333,12 @@ export default function StaffNewV8() {
           contentDisabled={saving} contentLabel="登録するスタッフ"
           previewLabel="予約画面での見え方を見る" previewTitle="予約画面での見え方"
           preview={<>
-            {previewUrl ? <Button href={previewUrl} external><Smartphone size={16} aria-hidden="true" />お客さまに見える画面を確かめる</Button> : null}
-            <CardHeader size="stacked" title="予約画面での見え方" />
+            <PreviewFirst preview={<><CardHeader size="stacked" title="予約画面での見え方" />
             {staffPreviewError ? <ListState kind="error" title="担当の見本を読み込めませんでした" onRetry={() => setStaffPreviewRetry(value => value + 1)} /> : null}
             <PhoneStaffStep menu={previewMenu} staff={previewStaff} draft={draftStaff} designationFree={designationFree}
-              status={menusLoading || staffPreviewLoading ? 'loading' : menusError || staffPreviewError ? 'error' : 'ready'} />
-            {previewUrl ? null : <Notice tone="info">このアカウントには予約画面のURLがまだありません</Notice>}
+              status={menusLoading || staffPreviewLoading ? 'loading' : menusError || staffPreviewError ? 'error' : 'ready'} /></>}>{previewUrl ? <Button href={previewUrl} external><Smartphone size={16} aria-hidden="true" />お客さまに見える画面を確かめる</Button> : null}
+
+            {previewUrl ? null : <Notice tone="info">このアカウントには予約画面のURLがまだありません</Notice>}</PreviewFirst>
           </>}
           footerActions={<>
             <Button href="/booking/menus?tab=staff">キャンセル</Button>
