@@ -9,10 +9,10 @@ type PartProps = HTMLAttributes<HTMLDivElement>
 export function InboxComposerTools(props: PartProps) { return <div {...props} className={styles.tools} /> }
 export function InboxInputBox({ mode = 'reply', ...props }: PartProps & { mode?: 'reply' | 'memo'; ref?: Ref<HTMLDivElement> }) { return <div {...props} data-input-field data-composer-mode={mode} className={styles.input} /> }
 export function InboxComposerModeSwitch({ memo, disabled, onChange }: { memo: boolean; disabled?: boolean; onChange: (memo: boolean) => void }) {
-  return <Tabs size="compact" label="入力の用途" items={[
+  return <div className={styles.modeSwitch}><Tabs size="compact" label="入力の用途" items={[
     { id: 'inbox-compose-reply-tab', controls: 'inbox-compose-reply', label: 'お客さまへ返信', current: !memo, disabled, onClick: () => onChange(false) },
     { id: 'inbox-compose-memo-tab', controls: 'inbox-compose-memo', label: '社内メモ', current: memo, disabled, onClick: () => onChange(true) },
-  ]} />
+  ]} /></div>
 }
 export function InboxComposerPanel(props: PartProps) { return <div {...props} className={styles.panel} /> }
 export function InboxComposerModeLabel(props: HTMLAttributes<HTMLHeadingElement>) { return <h2 {...props} className={styles.modeLabel} /> }

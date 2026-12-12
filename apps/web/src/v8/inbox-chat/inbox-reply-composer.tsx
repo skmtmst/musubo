@@ -16,7 +16,7 @@ import { readPermissionSessionSnapshot } from '@/lib/session-snapshot'
 import { useOpsStatusVisible } from '@/lib/ops-status-access'
 import { canEditFeature } from '@/lib/staff-capability';
 import ConfirmDialog from '@/components/shared/confirm-dialog';
-import { InboxComposerActions, InboxComposerBottom, InboxComposerModeSwitch, InboxComposerModeLabel, InboxComposerPanel, InboxComposerTools, InboxDraftCount, InboxDraftEditor, InboxInputBox, InboxToolButton } from '@/components/shared/inbox-composer';
+import { InboxComposerActions, InboxComposerBottom, InboxComposerModeSwitch, InboxComposerPanel, InboxComposerTools, InboxDraftCount, InboxDraftEditor, InboxInputBox, InboxToolButton } from '@/components/shared/inbox-composer';
 import { SaveErrorField } from '@/components/shared/save-form-errors';
 import Notice from '@/components/shared/notice';
 import SegmentedControl from '@/components/shared/segmented';
@@ -87,7 +87,6 @@ export default function InboxReplyComposer({ dropOver, setDropOver, handlePickAt
     })}>
     <InboxComposerModeSwitch memo={showMemoEditor} disabled={Boolean(memoSaving || sending || scheduling)} onChange={memo => { setDropOver?.(false); setShowMemoEditor(memo) }} />
     {showMemoEditor ? <InboxInputBox mode="memo" ref={memoPopoverRef} id="inbox-compose-memo" role="tabpanel" aria-labelledby="inbox-compose-memo-tab" data-inbox-v6="internal-memo-popover">
-      <InboxComposerModeLabel id="chat-internal-memo-title">社内メモ</InboxComposerModeLabel>
       <Notice tone="warn" message="お客さまには届きません" />
       <label htmlFor="chat-internal-memo" className="sr-only">社内メモの本文</label>
       <SaveErrorField names={["notes", "memo"]}><SharedTextArea id="chat-internal-memo" value={memoDraft} onChange={event => { if (canEditMemo && !readPermissionSessionSnapshot()?.impersonation) setMemoDraft(event.target.value) }} rows={4} readOnly={!canEditMemo} disabled={memoSaving} placeholder="例：次回返信時に配送先住所を確認する" /></SaveErrorField>
@@ -103,7 +102,6 @@ export default function InboxReplyComposer({ dropOver, setDropOver, handlePickAt
       </ConfirmDialog>
       <ConfirmDialog open={discardMemo} title="入力を破棄しますか？" description="保存していない社内メモを破棄して返信に戻ります。" confirmLabel="破棄する" cancelLabel="編集を続ける" primaryAction="cancel" onCancel={() => setDiscardMemo(false)} onConfirm={() => { setDiscardMemo(false); closeMemoEditor() }} />
     </InboxInputBox> : <InboxComposerPanel id="inbox-compose-reply" role="tabpanel" aria-labelledby="inbox-compose-reply-tab">
-    <InboxComposerModeLabel>お客さまに送る返信</InboxComposerModeLabel>
     {/* INBOX-12: 定期更新が連続失敗で止まったときの理由と再試行 */}
     {chatPollStalled && (
       <p className="text-danger mb-2 text-xs">
