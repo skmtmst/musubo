@@ -1813,4 +1813,4 @@
 
 - [オーナーの権限表示と保存の修正](release-log/unreleased/509-kenta-owner-role-me.md)
 
-- [ログイン直後の料金確認画面の表示修正](release-log/unreleased/0000-kenta-pricing-first-load.md)
+- [ログイン直後の料金確認画面の表示修正](release-log/unreleased/512-kenta-pricing-first-load.md)
