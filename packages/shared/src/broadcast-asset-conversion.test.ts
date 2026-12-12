@@ -142,3 +142,13 @@ describe('種類の判定', () => {
     expect(isBroadcastAssetKind('text')).toBe(false);
   });
 });
+
+it('札1文字で保存検査したカードも原文の安定IDを保持し、実値の検査は別に行う',()=>{
+  const token=`{{answer:${'form'.repeat(15)}:stable-block}}`;
+  const payload={cards:[{title:token,description:token,actionType:'message',actionLabel:token,actionText:token}]};
+  const source=convertBroadcastAsset('card_message','見本',payload,{template:true});
+  expect(source.ok).toBe(true);
+  if(source.ok)expect(source.message.messageContent).toContain(token);
+  expect(convertBroadcastAsset('card_message','見本',payload).ok).toBe(false);
+  expect(convertBroadcastAsset('card_message','見本',{cards:[{title:'見本',description:'見本',actionType:'message',actionLabel:'あ'.repeat(21),actionText:'見本'}]}).ok).toBe(false);
+});

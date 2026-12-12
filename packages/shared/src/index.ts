@@ -169,4 +169,4 @@ export { INTERPOLATION_SURFACES, RECIPIENT_RESERVATION_KEYS, FORM_ANSWER_SELECTI
 export type { InterpolationSurface, InterpolationMedia, InterpolationCategory, InterpolationValueType,
   InterpolationDisabledCode, InterpolationDisabledReason, InterpolationCandidateSource, InterpolationCandidate,
   InterpolationCandidatesRequest, InterpolationCandidatesResponse, InterpolationResolutionContext } from './interpolation-catalog.js';
-export { maskInterpolationTokensForValidation, countInterpolationTemplateCharacters } from './interpolation-template-length.js';
+export { maskInterpolationTokensForValidation, countInterpolationTemplateCharacters, maskInterpolationTextPropertiesForValidation } from './interpolation-template-length.js';
