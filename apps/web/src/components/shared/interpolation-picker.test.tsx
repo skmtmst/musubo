@@ -8,7 +8,7 @@ import { interpolationTokenSpecs } from './interpolation-candidates'
 
 const request: InterpolationCandidatesRequest = { accountId: 'shop-a', surface: 'template', media: 'line' }
 const candidate = (id = 'name'): InterpolationCandidate => ({ id, token: '{{name}}', label: '名前', category: 'name', type: 'text', source: { kind: 'builtin', accountId: 'shop-a' }, disabledReason: null, example: '山田さん', perRecipient: true })
-const response = (req = request, candidates = [candidate()]): InterpolationCandidatesResponse => ({ ...req, capabilities: { dateOffset: true, daysUntil: true }, targetAccountIds: req.targetAccountIds ?? [], candidates })
+const response = (req = request, candidates = [candidate()]): InterpolationCandidatesResponse => ({ ...req, capabilities: { dateOffset: true, daysUntil: true }, targetAccountIds: req.targetAccountIds ?? [req.accountId], candidates })
 const deferred = () => { let resolve!: (value: InterpolationCandidatesResponse) => void; const promise = new Promise<InterpolationCandidatesResponse>(done => { resolve = done }); return { promise, resolve } }
 afterEach(cleanup)
 

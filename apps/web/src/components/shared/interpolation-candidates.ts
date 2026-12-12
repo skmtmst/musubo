@@ -8,15 +8,15 @@ export const INTERPOLATION_CATEGORY_LABELS: Record<InterpolationCategory, string
 
 /** 順番だけ違う配布先は同じ範囲。店・媒体・利用先が違う候補は共有しない。 */
 export function interpolationScopeKey(request: InterpolationCandidatesRequest): string {
-  return JSON.stringify([request.accountId, request.surface, request.media, [...new Set(request.targetAccountIds ?? [])].sort()])
+  return JSON.stringify([request.accountId, request.surface, request.media, [...new Set(request.targetAccountIds ?? [request.accountId])].sort()])
 }
 export function interpolationResponseMatches(request: InterpolationCandidatesRequest, response: InterpolationCandidatesResponse): boolean {
   return interpolationScopeKey(request) === interpolationScopeKey(response)
 }
 export function interpolationBlockedReason(candidate: InterpolationCandidate): string | null {
-  if (!candidate.token.trim()) return '差し込みの定義が正しくありません。読み直してください。'
   if (candidate.disabledReason) return candidate.disabledReason.message.trim() || 'この項目は、この利用先では差し込めません。'
   if (candidate.type === 'attachment') return '画像・PDF・本人確認書類は文字として差し込めません。添付する欄から選んでください。'
+  if (!candidate.token.trim()) return '差し込みの定義が正しくありません。読み直してください。'
   return null
 }
 
