@@ -17,7 +17,7 @@ import PermissionGatedButton from '@/components/shared/permission-gated-button';
 import Toggle from '@/components/shared/toggle';
 import Dialog from '@/components/shared/dialog';
 import { EntityKindField } from '@/components/shared/entity-picker-sources';
-import EntitySelect from '@/components/shared/entity-select';
+import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select';
 import { Field,FieldError } from '@/components/shared/form-controls';
 import FormFileSettings from '@/components/shared/form-file-settings';
 import ImageFrame from '@/components/shared/image-frame';
@@ -470,14 +470,14 @@ function SaveTo({ block, refs, set }: { block: FormInputBlock; refs: FormRefs; s
     return <div className={styles.saveTo}>
       <span className={styles.fieldLabel}><HelpTipLabel label="答えを保存する先" help={<>選んだ答えを友だち情報のどの項目に残すかを選びます。残すと絞り込みや差し込みに使えます。本名・表示名・メモへの保存は「詳しい設定」で設定します。</>} /></span>
       <span className={styles.saveSelect}>
-        <EntitySelect aria-label="答えを保存する先" size="full" readOnly actionHidden value={fixedKey} onChange={() => {}} options={[{ value: fixedKey, label: fixedLabel }]} />
+        <EntitySelect kind="friend_field" aria-label="答えを保存する先" size="full" readOnly actionHidden value={fixedKey} onChange={() => {}} options={[{ value: fixedKey, label: fixedLabel }]} />
       </span>
     </div>
   }
   const current = block.destinations?.friendFieldIds?.[0] ?? ''
   const options = [
     { value: '', label: '保存しない' },
-    ...refs.friendFields.map((f) => ({ value: f.id, label: `友だち情報「${f.name}」`, disabled: f.ecIsMaster })),
+    ...refs.friendFields.map((f) => ({ ...entityOptionMetadata(f), value: f.id, label: `友だち情報「${f.name}」`, disabled: f.ecIsMaster })),
   ]
   if (current && !refs.friendFields.some((f) => f.id === current)) options.push({ value: current, label: '友だち情報「（消えた項目）」', disabled: false })
   return (
@@ -485,7 +485,7 @@ function SaveTo({ block, refs, set }: { block: FormInputBlock; refs: FormRefs; s
       <span className={styles.fieldLabel}><HelpTipLabel label="答えを保存する先" help={<>選んだ答えを友だち情報のどの項目に残すかを選びます。残すと絞り込みや差し込みに使えます。本名・表示名・メモへの保存は「詳しい設定」で設定します。</>} /></span>
       <span className={styles.saveSelect}>
         <SaveErrorField names={["current"]}><EntitySelect
-          aria-label="答えを保存する先"
+          kind="friend_field" aria-label="答えを保存する先"
           size="full"
           value={current}
           onChange={(value) => {
@@ -628,7 +628,7 @@ function DecoFields({ block, patch, accountId }: { block: FormBlock; patch: (nex
               title="画像を追加"
               previewAlt={block.alt || "フォームの画像"}
               value={block.mediaUrl || null}
-              accept="image/jpeg,image/png,image/gif,image/webp"
+              accept="image/jpeg,image/png,image/gif,image/webp" maxBytes={10 * 1024 * 1024}
               upload={async (file, progress) => accountId ? (await uploadToMediaLibrary(file, accountId, 'image', progress)).url : uploadImageFile(file)}
               onChange={(url) => patch({ mediaUrl: url ?? '' } as Partial<FormBlock>)}
               onMediaPick={() => setPicking(true)}

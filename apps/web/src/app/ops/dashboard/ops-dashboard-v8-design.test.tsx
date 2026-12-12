@@ -125,7 +125,7 @@ describe('CyW0E ダッシュボードの絵合わせ', () => {
     expect(body).not.toContain('使用率')
     // チケット
     expect(body).toContain('未対応')
-    expect(body).toContain('2 件')
+    expect(body).toContain('2件')
     expect(body).toContain('2.4 時間')
     expect(body).toContain('すべて見る →')
     expect(body).not.toContain('クローズ')

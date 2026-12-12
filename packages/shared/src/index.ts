@@ -163,3 +163,5 @@ export * from './line-message-parts.js';
 
 export * from './question-choice-actions.js';
 export * from './booking-notice-template.js';
+
+export type { BookingDayUnavailableReason } from './booking-availability.js';

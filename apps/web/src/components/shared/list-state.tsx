@@ -109,6 +109,7 @@ function LoadingListState({ title, className, dataDesign, designNode, shape }: {
 
 export default function ListState({
   kind,
+  density,
   permissionScope = 'store',
   title,
   description,
@@ -129,6 +130,8 @@ export default function ListState({
   loadingShape?: LoadingShape
   permissionScope?: PermissionScope
   kind: ListStateKind
+  /** 候補・フォルダなど、本文を保った一部分の状態。 */
+  density?: 'compact'
   /** 空の表示で、その機能の印を渡す。 */
   icon?: ReactNode
   /** 設計どおりの文言で足りないとき（「まだタグがありません」など）だけ渡す。 */
@@ -169,9 +172,10 @@ export default function ListState({
     const failure = error === undefined ? null : loadFailureCopy(error, 'この画面', permissionScope)
     const specificForbidden = specificForbiddenDetail(error)
     return (
-      <div data-list-state="error" role="alert" data-design={dataDesign} data-design-node={designNode}>
+      <div className={density === 'compact' ? styles.compactError : undefined} data-list-state="error" role="alert" data-design={dataDesign} data-design-node={designNode}>
         <TargetMissing
           kind="error"
+          density={density}
           title={title ?? failure?.title ?? preset.title}
           description={failure && !failure.retryable ? (specificForbidden || forbiddenDescription || failure.description) : description ?? failure?.description ?? preset.description}
           onRetry={onRetry ?? (() => window.location.reload())}

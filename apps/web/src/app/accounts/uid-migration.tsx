@@ -12,7 +12,8 @@ import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import { Steps } from '@/components/templates/steps'
 import Checkbox from '@/components/shared/checkbox'
-import FileDropzone, { AttachmentRow } from '@/components/shared/file-drop'
+import { AttachmentRow } from '@/components/shared/file-drop'
+import MediaSlot from '@/components/shared/media-slot'
 import ListState from '@/components/shared/list-state'
 import Pagination from '@/components/shared/pagination'
 import Select from '@/components/shared/select'
@@ -186,11 +187,11 @@ export default function UidMigrationV8({ m }: { m: UidMigrationState }) {
         <div className={styles.duoCards}>
           <div className={styles.fieldStack}>
             <span className={styles.fieldLabel}>移行元</span>
-            <SaveErrorField names={["fromAccountId","from_account_id"]}><EntitySelect aria-label="移行元アカウント" placeholder="移行元アカウントを選択" disabled={!canDecideItems || busy} lockedReason={managerLockReason} value={fromAccountId} onChange={(value) => setFromAccountId(value)} options={[...accounts.map((account) => ({ ...entityOptionMetadata(account), value: account.id, label: account.name, hint: uidAccountHint(account) }))]} size="full" /></SaveErrorField>
+            <SaveErrorField names={["fromAccountId","from_account_id"]}><EntitySelect kind="line_account" aria-label="移行元アカウント" placeholder="移行元アカウントを選択" disabled={!canDecideItems || busy} lockedReason={managerLockReason} value={fromAccountId} onChange={(value) => setFromAccountId(value)} options={[...accounts.map((account) => ({ ...entityOptionMetadata(account), value: account.id, label: account.name, hint: uidAccountHint(account) }))]} size="full" /></SaveErrorField>
           </div>
           <div className={styles.fieldStack}>
             <span className={styles.fieldLabel}>移行先</span>
-            <SaveErrorField names={["toAccountId","to_account_id"]}><EntitySelect aria-label="移行先アカウント" placeholder="移行先アカウントを選択" disabled={!canDecideItems || busy} lockedReason={managerLockReason} value={toAccountId} onChange={(value) => setToAccountId(value)} options={[...accounts.map((account) => ({ ...entityOptionMetadata(account), value: account.id, label: account.name, hint: uidAccountHint(account) }))]} size="full" /></SaveErrorField>
+            <SaveErrorField names={["toAccountId","to_account_id"]}><EntitySelect kind="line_account" aria-label="移行先アカウント" placeholder="移行先アカウントを選択" disabled={!canDecideItems || busy} lockedReason={managerLockReason} value={toAccountId} onChange={(value) => setToAccountId(value)} options={[...accounts.map((account) => ({ ...entityOptionMetadata(account), value: account.id, label: account.name, hint: uidAccountHint(account) }))]} size="full" /></SaveErrorField>
           </div>
         </div>
         <div className={styles.fieldStack} style={{ marginTop: 12 }} ref={purposeLock.ref} {...purposeHandlers} tabIndex={m.managerLockReason ? 0 : undefined} role={m.managerLockReason ? "group" : undefined} aria-label={m.managerLockReason ? "利用目的" : undefined}>
@@ -200,15 +201,12 @@ export default function UidMigrationV8({ m }: { m: UidMigrationState }) {
         </div>
         <div style={{ marginTop: 12 }}>
           <CsvTemplateDownload headers={UID_IMPORT_HEADERS} name="UID対応表" />
-          <FileDropzone
-            title="対応表のCSVをここに置く"
-            hint="old_uid・new_uid 列のCSVを選びます"
+          <MediaSlot kind="file" chooseLabel="CSVを選ぶ" title="対応表のCSVをここに置く"
+            help="old_uid・new_uid 列のCSVを選びます"
             accept=".csv,text/csv"
-            chooseLabel="CSVをアップロード"
             disabled={!canDecideItems || busy}
             lockedReason={managerLockReason}
-            onFiles={(files) => void onUidFile(files)}
-          />
+            onFile={file => void onUidFile([file])} />
         </div>
         <div style={{ marginTop: 8 }}>
           {file ? (

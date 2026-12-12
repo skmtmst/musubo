@@ -411,7 +411,7 @@ export default function AccountDetailV8() {
                     {account.isActive ? <Pause size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}
                     {account.isActive ? '送受信を止める' : '送受信を再開する'}
                   </Button>
-                  <Button type="button" variant="danger" lockedReason={canManage ? undefined : manageLockReason} disabled={blocked !== null || (!canManage && !manageLockReason)} title={blocked ?? undefined} aria-describedby={blocked ? archiveReasonId : undefined} onClick={() => { if (canManage && blocked === null) setArchiveTarget(account) }}>
+                  <Button type="button" variant="danger-outline" lockedReason={canManage ? undefined : manageLockReason} disabled={blocked !== null || (!canManage && !manageLockReason)} title={blocked ?? undefined} aria-describedby={blocked ? archiveReasonId : undefined} onClick={() => { if (canManage && blocked === null) setArchiveTarget(account) }}>
                     アーカイブする
                   </Button>
                   {blocked ? <p id={archiveReasonId} className={styles.note}>{blocked}</p> : null}

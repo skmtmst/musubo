@@ -185,7 +185,7 @@ try {
         await p.getByRole('button', { name: /指名なし/ }).click();
         await p.getByRole('button', { name: '日時を選ぶ' }).click();
         await p.getByRole('button', { name: '13:00', exact: true }).first().click();
-        await p.getByRole('button', { name: '内容を確かめる' }).click();
+        await p.getByRole('button', { name: '次へ' }).click();
       },
     });
     await shot(page, viewport, 'booking-card-policy', '/booking?liffId=qa', {
@@ -196,7 +196,7 @@ try {
         await p.getByRole('button', { name: /指名なし/ }).click();
         await p.getByRole('button', { name: '日時を選ぶ', exact: true }).click();
         await p.getByRole('button', { name: '13:00', exact: true }).first().click();
-        await p.getByRole('button', { name: '内容を確かめる', exact: true }).click();
+        await p.getByRole('button', { name: '次へ', exact: true }).click();
         const consent = p.getByRole('checkbox', { name: 'キャンセル料の決まりを確認しました' });
         await consent.waitFor();
         const submit = p.getByRole('button', { name: '試験のカードを登録して予約する', exact: true });
@@ -215,7 +215,7 @@ try {
         await p.getByRole('button', { name: /指名なし/ }).click();
         await p.getByRole('button', { name: '日時を選ぶ' }).click();
         await p.getByRole('button', { name: '13:00', exact: true }).first().click();
-        await p.getByRole('button', { name: '内容を確かめる' }).click();
+        await p.getByRole('button', { name: '次へ' }).click();
         await p.getByRole('button', { name: 'この内容で予約をリクエスト' }).click();
         await p.waitForTimeout(1500);
       },

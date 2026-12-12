@@ -194,6 +194,8 @@ function toDraftActions(actions: ScenarioAction[]): ScenarioDraftActionV6[] {
 interface Option {
   id: string
   name: string
+  folderId?: string | null
+  groupId?: string | null
 }
 
 export interface ActionTargetOption extends Option {
@@ -208,7 +210,7 @@ export interface ActionLookups {
   fields: Option[]
   marks: Option[]
   scenarios: Option[]
-  vars: { varKey: string; name: string }[]
+  vars: { varKey: string; name: string; folderId?: string | null }[]
   templates: ActionTargetOption[]
   reminders: ActionTargetOption[]
   events: ActionTargetOption[]
@@ -384,7 +386,7 @@ export default function ActionEditor({
   const [fields, setFields] = useState<Option[]>([])
   const [marks, setMarks] = useState<Option[]>([])
   const [scenarioOpts, setScenarioOpts] = useState<Option[]>([])
-  const [vars, setVars] = useState<{ varKey: string; name: string }[]>([])
+  const [vars, setVars] = useState<{ varKey: string; name: string; folderId?: string | null }[]>([])
   /* R245: テンプレート・リマインダ・イベント予約は名前で選ぶための候補。 */
   const [templates, setTemplates] = useState<ActionTargetOption[]>([])
   const [reminders, setReminders] = useState<ActionTargetOption[]>([])
@@ -555,6 +557,7 @@ export default function ActionEditor({
         return {
           id: String(record.id ?? ''),
           name: String(record.name ?? '名称未設定'),
+          ...entityOptionMetadata(record),
         }
       }
       const [tagRes, fieldRes, markRes, scenarioRes, varRes, templateRes, reminderRes, eventRes] =
@@ -570,14 +573,14 @@ export default function ActionEditor({
         ])
       if (cancelled) return
       if ([tagRes, fieldRes, markRes, scenarioRes, varRes, templateRes, reminderRes, eventRes].some(response => !response.success)) throw new Error('Reference data failed')
-      if (tagRes.success) setTags(tagRes.data.map((t) => ({ id: t.id, name: t.name })))
-      if (fieldRes.success) setFields(fieldRes.data.map((f) => ({ id: f.id, name: f.name })))
+      if (tagRes.success) setTags(tagRes.data.map((t) => ({ id: t.id, name: t.name, groupId: t.groupId })))
+      if (fieldRes.success) setFields(fieldRes.data.map((f) => ({ id: f.id, name: f.name, folderId: f.folderId })))
       if (markRes.success) setMarks(markRes.data.map((m) => ({ id: m.id, name: m.name })))
       if (scenarioRes.success)
         setScenarioOpts(
-          scenarioRes.data.filter((s) => s.id !== scenarioId).map((s) => ({ id: s.id, name: s.name })),
+          scenarioRes.data.filter((s) => s.id !== scenarioId).map((s) => ({ id: s.id, name: s.name, folderId: s.folderId })),
         )
-      if (varRes.success) setVars(varRes.data.map((v) => ({ varKey: v.varKey, name: v.name })))
+      if (varRes.success) setVars(varRes.data.map((v) => ({ varKey: v.varKey, name: v.name, folderId: v.folderId })))
       /* R245: 対象はアカウントで絞った候補から名前で選ぶ。 */
       if (templateRes.success) {
         setTemplates(
@@ -777,7 +780,7 @@ export default function ActionEditor({
     .map(kind => {
       const target = kind.type === 'tag' ? { items: tags, key: 'tagIds', title: 'タグ', kind: 'tag' as EntityKind, multiple: true }
         : kind.type === 'support_mark' ? { items: marks, key: 'markId', title: '対応マーク', kind: undefined }
-        : kind.type === 'friend_field' ? { items: fields, key: 'fieldId', title: '友だち情報欄', kind: undefined }
+        : kind.type === 'friend_field' ? { items: fields, key: 'fieldId', title: '友だち情報欄', kind: 'friend_field' as EntityKind }
         : kind.type === 'scenario' ? { items: scenarioOpts, key: 'scenarioId', title: 'シナリオ', kind: 'scenario' as EntityKind }
         : kind.type === 'send_template' ? { items: templates, key: 'templateId', title: 'テンプレート', kind: 'template' as EntityKind }
         : kind.type === 'reminder' ? { items: reminders, key: 'reminderId', title: 'リマインダ', kind: 'reminder' as EntityKind }
@@ -1005,7 +1008,7 @@ export function ActionConfigEditor({
   fields: Option[]
   marks: Option[]
   scenarios: Option[]
-  vars: { varKey: string; name: string }[]
+  vars: { varKey: string; name: string; folderId?: string | null }[]
   templates?: ActionTargetOption[]
   reminders?: ActionTargetOption[]
   events?: ActionTargetOption[]
@@ -1059,7 +1062,7 @@ export function ActionConfigEditor({
     case 'friend_field':
       return (
         <div className="flex flex-wrap items-center gap-2">
-          <SaveErrorField names={["fieldId","c.fieldId","field_id","c.field_id"]}><EntityPickerField label="友だち情報の項目" noun="友だち情報欄" items={fields} value={String(c.fieldId ?? '')} onChange={fieldId => onChange({ ...c, fieldId })} /></SaveErrorField>
+          <SaveErrorField names={["fieldId","c.fieldId","field_id","c.field_id"]}><EntityPickerField kind="friend_field" label="友だち情報の項目" noun="友だち情報欄" items={fields} value={String(c.fieldId ?? '')} onChange={fieldId => onChange({ ...c, fieldId })} /></SaveErrorField>
           <span className="text-ink-secondary text-sm">に</span>
           {c.op !== 'clear' && (
             <SaveErrorField names={["value","c.value"]}><SharedTextField
@@ -1157,7 +1160,7 @@ export function ActionConfigEditor({
       return (
         <div className="flex flex-wrap items-center gap-2">
           <SaveErrorField names={["varKey","c.varKey","var_key","c.var_key"]}><EntitySelect
-            aria-label="共通情報"
+            kind="common_var" aria-label="共通情報"
             value={String(c.varKey ?? '')}
             onChange={(value) => onChange({ ...c, varKey: value })}
             options={[

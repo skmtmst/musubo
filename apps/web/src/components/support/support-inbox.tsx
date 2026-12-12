@@ -4,6 +4,7 @@ import { scrollMotion } from '@/components/shared/overlay-utils'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Avatar from '@/components/shared/avatar'
 import Notice from '@/components/shared/notice'
+import ListToolbar from '@/components/shared/list-toolbar'
 import Select from '@/components/shared/select'
 import StatusBadge from '@/components/shared/status-badge'
 import StatusPill, { SUPPORT_STATUS_TONES } from '@/components/shared/status-pill'
@@ -14,7 +15,7 @@ import { IdempotencyKeyStore } from '@/lib/idempotency-key-store'
 import { createPollGeneration, startVisiblePoll } from '@/lib/visible-polling'
 import { formatDateTime } from '@/lib/format'
 import Button from '@/components/shared/button'
-import { TextField as SharedTextField, TextArea as SharedTextArea } from '@/components/shared/text-field'
+import { TextArea as SharedTextArea } from '@/components/shared/text-field'
 
 type Channel = 'all' | 'line' | 'email'
 type ThreadStatus = 'unread' | 'in_progress' | 'on_hold' | 'resolved'
@@ -331,8 +332,9 @@ export default function SupportInbox({ channel = 'email' }: { channel?: Channel 
       <div className="rounded-card border-hairline overflow-hidden border bg-canvas lg:grid lg:h-[calc(100vh-260px)] lg:min-h-[620px] lg:grid-cols-[360px_1fr]">
         <aside className="border-b border-hairline lg:border-b-0 lg:border-r">
           <div className="space-y-3 border-b border-hairline bg-canvas-sunken/70 p-4">
-            <div className="flex gap-2">
-              <SharedTextField value={query} onChange={(event) => setQuery(event.target.value)} placeholder="名前・メール・件名で検索" aria-label="名前・メール・件名で検索" className="min-w-0 flex-1 rounded-control border border-hairline bg-canvas px-3 py-2 text-sm" />
+            <ListToolbar layout="stacked"
+              search={{ updateMode: 'immediate', value: query, onChange: setQuery, placeholder: '名前・メール・件名で検索', label: '名前・メール・件名で検索', width: 280 }}
+              trailing={
               <Select
                 aria-label="対応状況で絞り込む"
                 label="対応状況"
@@ -346,7 +348,8 @@ export default function SupportInbox({ channel = 'email' }: { channel?: Channel 
                   { value: 'all', label: 'すべて' },
                 ]}
               />
-            </div>
+              }
+            />
           </div>
           <div className="max-h-[520px] divide-y divide-divider-soft overflow-y-auto lg:max-h-none lg:h-[calc(100%-116px)]">
             {loading ? <ListState kind="loading" title="対応待ちを読み込んでいます" /> : items.length === 0 ? <ListState kind="empty" title="対応待ちはありません" description="新しい受信があると、ここに並びます。" /> : items.map((item) => (

@@ -55,7 +55,7 @@ export default function StaffInvitationPage() {
         {view === 'reading' && <p className="mt-5 text-sm text-ink-secondary">招待内容を確認しています…</p>}
         {view === 'invalid' && (
           <div className="mt-5">
-            <TargetMissing
+            <TargetMissing density="compact"
               kind="not-found"
               title="招待情報が見つかりません"
               description="招待メールのリンクをもう一度開いてください。"

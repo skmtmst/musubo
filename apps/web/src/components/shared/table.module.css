@@ -173,3 +173,10 @@ html:root .personName { flex: 1; min-width: 0; overflow: hidden; white-space: no
 :root .headRow { border-top: 0; border-bottom: 1px solid var(--color-divider); background: var(--color-canvas); }
 :root .headRow .cell { font-size: var(--polish-text-support); font-weight: var(--polish-control-weight); }
 :root .name, html:root button.rowNameLink { font-weight: var(--polish-value-weight); }
+
+/* 見出し内の選択操作と列名は、本文の選択操作と同じ間隔を持つ。 */
+.headingContent { display: inline-flex; align-items: center; gap: var(--space-8); max-width: 100%; min-width: 0; vertical-align: middle; }
+
+.truncated { min-width: 0; }
+
+.headingContent[data-has-folders] { gap: calc(var(--space-8) * 3); }

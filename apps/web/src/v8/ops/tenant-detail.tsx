@@ -19,7 +19,7 @@ import { Tabs } from '@/components/shared/tabs'
 import { TextField } from '@/components/shared/text-field'
 import { formatNumber, formatDate as polishFormatDate } from '@/lib/format'
 import { OpsHead } from './shell'
-import { PageFrame } from '@/components/templates/page-frame'
+import { PageFrame, PageHeading } from '@/components/templates/page-frame'
 import { DashboardColumns } from '@/components/templates/dashboard-page'
 import Card from '@/components/shared/card'
 import SectionHeader from '@/components/shared/section-header'
@@ -113,6 +113,7 @@ function DetailContent() {
   if (!id) {
     return (
       <PageFrame kind="detail" boardId="Oub6x" standalone>
+        <PageHeading title="契約先アカウント" />
         <TargetMissing kind="unspecified" title="見る契約先が指定されていません" description="契約先アカウントの一覧から、見る契約先を選び直してください。" backHref="/ops/tenants" backLabel="契約先の一覧へ戻る" />
       </PageFrame>
     )
@@ -122,11 +123,9 @@ function DetailContent() {
     return (
       <PageFrame kind="detail" boardId="Oub6x" standalone>
         <OpsHead title="契約先アカウント" />
-        <div className={parts.panel}>
-          {error
-            ? <ListState permissionScope="hq" kind="error" title="契約先を表示できませんでした" description={error} onRetry={() => void load()} />
-            : <DetailLoading label="契約先を読み込んでいます" />}
-        </div>
+        {error
+          ? <ListState permissionScope="hq" kind="error" title="契約先を表示できませんでした" description={error} onRetry={() => void load()} />
+          : <DetailLoading label="契約先を読み込んでいます" />}
       </PageFrame>
     )
   }
@@ -145,10 +144,10 @@ function DetailContent() {
         band={<TenantOverviewStats detail={detail} />}
         actions={(
           <>
-            {tenant.status === 'active' ? <Button lockedReason={lock} disabled={unknown} onClick={() => setStatusDialog({ target: 'archived', generation: routeScope.current.generation })}>アーカイブ</Button> : null}
+            {tenant.status === 'active' ? <Button variant="danger-outline" lockedReason={lock} disabled={unknown} onClick={() => setStatusDialog({ target: 'archived', generation: routeScope.current.generation })}>アーカイブ</Button> : null}
             <Button onClick={() => setImpersonateConfirm(true)} disabled={busy || tenant.status === 'archived'}><LogIn aria-hidden="true" />代理ログイン（閲覧のみ）</Button>
             {tenant.status === 'active'
-              ? <Button variant="danger" lockedReason={lock} disabled={unknown} onClick={() => setStatusDialog({ target: 'suspended', generation: routeScope.current.generation })}>停止</Button>
+              ? <Button variant="danger-outline" lockedReason={lock} disabled={unknown} onClick={() => setStatusDialog({ target: 'suspended', generation: routeScope.current.generation })}>停止</Button>
               : <Button lockedReason={lock} disabled={unknown} onClick={() => setStatusDialog({ target: 'active', generation: routeScope.current.generation })}>再開</Button>}
           </>
         )}

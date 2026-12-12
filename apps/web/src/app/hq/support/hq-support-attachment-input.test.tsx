@@ -61,7 +61,7 @@ describe('問い合わせの添付 input は出さない（m22a）', () => {
     expect(input.getAttribute('aria-hidden')).toBe('true')
     expect(
       [...host.querySelectorAll('button')].some((button) =>
-        (button.textContent ?? '').includes('画像を添える'),
+        (button.textContent ?? '').includes('画像を選ぶ'),
       ),
     ).toBe(true)
   })

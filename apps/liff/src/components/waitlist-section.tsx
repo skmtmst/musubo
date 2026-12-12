@@ -19,6 +19,7 @@ const jstDay = (iso: string) => japanDate(new Date(iso));
  * 時間内に決めなかった人には「時間切れ」と［もう一度キャンセル待ちをする］。1人3件まで・開始の1時間前で締める。
  */
 export default function WaitlistSection({ onChanged, upcomingHeading }: { onChanged?: () => void; /** 待ちの下に予約が続くときだけ true。「これからの予約」の見出しで区切る。 */ upcomingHeading?: boolean }) {
+  const [waitlistEnabled,setWaitlistEnabled]=useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [rows, setRows] = useState<WaitlistRow[] | null>(null);
   const [now, setNow] = useState(Date.now());
@@ -35,7 +36,7 @@ export default function WaitlistSection({ onChanged, upcomingHeading }: { onChan
         ['waiting', 'invited', 'converted', 'cancelled', 'finished'].includes(row.status))) {
         throw new Error('Invalid waitlist response');
       }
-      if (alive) setRows(r.waitlist as WaitlistRow[]);
+      if (alive) {setRows(r.waitlist as WaitlistRow[]);setWaitlistEnabled(r.waitlistEnabled!==false);}
     }).catch((e) => { logFailure('waitlist-section', e); if (alive) setLoadFailed(true); });
     return () => { alive = false; };
   }, [reload]);
@@ -56,13 +57,13 @@ export default function WaitlistSection({ onChanged, upcomingHeading }: { onChan
     finally { setWorking(null); }
   }
   async function again(w: WaitlistRow) {
-    if (working) return;
+    if (!waitlistEnabled || working) return;
     setWorking(w.id); setError(null);
     try { await api.registerWaitlist({ staff_id: w.staff_id, menu_id: w.menu_id, starts_at: w.starts_at }); refresh(); }
     catch (e) {
       logFailure('waitlist-again', e);
       const code = (e as { body?: { error?: string } }).body?.error;
-      setError(code === 'waitlist_limit' ? 'キャンセル待ちは 3 件までです。ほかの待ちを取り消してから、もう一度お試しください。' : code === 'waitlist_closed' ? '開始の 1 時間前を過ぎたため、キャンセル待ちは締め切りました。' : 'もう一度キャンセル待ちをできませんでした。お試しください。');
+      setError(code === 'waitlist_disabled' ? 'この店では空いたら知らせるを使っていません。' : code === 'waitlist_limit' ? 'キャンセル待ちは 3 件までです。ほかの待ちを取り消してから、もう一度お試しください。' : code === 'waitlist_closed' ? '開始の 1 時間前を過ぎたため、キャンセル待ちは締め切りました。' : 'もう一度キャンセル待ちをできませんでした。お試しください。');
     } finally { setWorking(null); }
   }
 
@@ -93,8 +94,8 @@ export default function WaitlistSection({ onChanged, upcomingHeading }: { onChan
               </p>
               {invited ? <Button variant="primary" disabled={working === w.id} onClick={() => setOfferId(w.id)}>予約する</Button> : null}
               {timedOut
-                ? <Button variant="secondary" disabled={working === w.id} onClick={() => void again(w)}>もう一度キャンセル待ちをする</Button>
-                : <Button variant="secondary" disabled={working === w.id} onClick={() => void cancel(w.id)}>キャンセル待ちを取り消す</Button>}
+                ? waitlistEnabled ? <Button variant="secondary" disabled={working === w.id} onClick={() => void again(w)}>もう一度キャンセル待ちをする</Button> : null
+                : <Button variant="card-danger" disabled={working === w.id} onClick={() => void cancel(w.id)}>キャンセル待ちを取り消す</Button>}
             </li>
           );
         })}

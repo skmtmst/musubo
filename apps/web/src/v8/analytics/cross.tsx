@@ -335,7 +335,7 @@ export default function CrossV8({ accountId, canManage, renderSave }: { accountI
     ])
   }
   const exportReason = fieldsLoading ? '友だち情報欄を読み込んでいます。' : fieldsError || error || (loading ? (crossQueue?.state === 'running' ? '集計しています。' : '集計の完了を待っています。') : crossRunId ? (crossAutoStopped ? '集計結果をもう一度確認してください。' : '集計の完了を待っています。') : '集計してから書き出してください。')
-  useRegisterExport(exportCross, !crossResult, exportReason)
+  useRegisterExport(exportCross, !crossResult, exportReason, Boolean(fieldsError || error))
 
   const openAudience = async (to: 'friends' | 'broadcast') => {
     if (!picked || !crossResultId) return
@@ -368,7 +368,7 @@ export default function CrossV8({ accountId, canManage, renderSave }: { accountI
   </KpiBand></ListPageStats>
 
   if (fieldsLoading) return <SaveErrorScope errors={saveErrors}><>{kpis}<div className={styles.body} data-gap="tab"><ListState kind="loading" title="友だち情報欄を読み込んでいます" /></div></></SaveErrorScope>
-  if (fieldsError) return <SaveErrorScope errors={saveErrors}><>{kpis}<div className={styles.body} data-gap="tab"><ListState kind="error" title="友だち情報欄を読み込めませんでした。" description="通信が切れたか、サーバが応えませんでした。登録した内容は消えていません。" onRetry={() => setFieldsReload((n) => n + 1)} /></div></></SaveErrorScope>
+  if (fieldsError) return <SaveErrorScope errors={saveErrors}><>{kpis}<div className={styles.body} data-gap="tab"><ListState kind="error" density="compact" title="友だち情報欄を読み込めませんでした。" description="通信が切れたか、サーバが応えませんでした。登録した内容は消えていません。" onRetry={() => setFieldsReload((n) => n + 1)} /></div></></SaveErrorScope>
 
   const axisOptions = (kinds: readonly string[]) => [
     ...kinds.map((kind) => ({ value: kind, label: AXIS_LABELS[kind] })),

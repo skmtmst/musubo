@@ -1,4 +1,6 @@
 'use client'
+import PageLoadFrame from '@/components/templates/page-load-frame'
+
 import { DetailPreview, DetailSection, DetailFields } from '@/components/shared/detail-content'
 import { classifyApiFailure } from '@/components/shared/api-error-message'
 import Button from '@/components/shared/button'
@@ -126,7 +128,7 @@ function typeLabel(type: FormInputType): string | null {
 export default function FormResponsesV8() {
   usePageTitle('集まった回答')
   return (
-    <Suspense fallback={<ListState kind="loading" title="集まった回答を読み込んでいます" />}>
+    <Suspense fallback={<PageLoadFrame title="集まった回答"><ListState kind="loading" title="集まった回答を読み込んでいます" /></PageLoadFrame>}>
       <Responses />
     </Suspense>
   )
@@ -378,7 +380,7 @@ function Responses() {
   }
 
   if (!formId) {
-    return (
+    return <PageLoadFrame title="集まった回答">{(
       <TargetMissing
         kind="unspecified"
         title="見る回答フォームが指定されていません"
@@ -386,12 +388,12 @@ function Responses() {
         backHref="/form-submissions"
         backLabel="回答フォーム一覧へ戻る"
       />
-    )
+    )}</PageLoadFrame>
   }
-  if (accountLoading || (loading && !form)) return <ListState kind="loading" title="集まった回答を読み込んでいます" />
-  if (!selectedAccountId) return <ListState kind="empty" title="LINE公式アカウントを選んでください" />
+  if (accountLoading || (loading && !form)) return <PageLoadFrame title="集まった回答">{<ListState kind="loading" title="集まった回答を読み込んでいます" />}</PageLoadFrame>
+  if (!selectedAccountId) return <PageLoadFrame title="集まった回答">{<ListState kind="empty" title="LINE公式アカウントを選んでください" />}</PageLoadFrame>
   if (formForbidden) {
-    return (
+    return <PageLoadFrame title="集まった回答">{(
       <TargetMissing
         kind="not-found"
         title="集まった回答を見る権限がありません"
@@ -399,10 +401,10 @@ function Responses() {
         backHref="/form-submissions"
         backLabel="回答フォーム一覧へ戻る"
       />
-    )
+    )}</PageLoadFrame>
   }
   if (formMissing || (!error && !form)) {
-    return (
+    return <PageLoadFrame title="集まった回答">{(
       <TargetMissing
         kind="not-found"
         title="この回答フォームは見つかりません"
@@ -410,17 +412,17 @@ function Responses() {
         backHref="/form-submissions"
         backLabel="回答フォーム一覧へ戻る"
       />
-    )
+    )}</PageLoadFrame>
   }
   if (error || !form) {
-    return (
+    return <PageLoadFrame title="集まった回答">{(
       <TargetMissing
         kind="error"
         title="集まった回答を読み込めませんでした"
         description="通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。"
         onRetry={() => void load(page, pageSize)}
       />
-    )
+    )}</PageLoadFrame>
   }
 
   const rate = summary?.completionRate

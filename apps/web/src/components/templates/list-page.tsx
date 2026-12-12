@@ -181,3 +181,8 @@ export function ListPageCards({ children, columns = 3, narrowColumns, inset }: {
 export function ListPageSection({ children, inset, ...props }: { children: ReactNode; inset?: 'parent' } & Omit<HTMLAttributes<HTMLDivElement>, 'className' | 'style'>) {
   return <div {...props} className={styles.listSection} data-section-inset={inset}>{children}</div>
 }
+
+/** 履歴の表・道具・ページ送りを、カードの枠を足さずにまとめる。 */
+export function ListTableSection({ children, ...props }: { children: ReactNode } & Omit<HTMLAttributes<HTMLElement>, 'className' | 'style'>) {
+  return <section {...props} className={styles.listTableSection} data-list-table-section>{children}</section>
+}

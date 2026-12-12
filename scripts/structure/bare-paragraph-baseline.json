@@ -1015,12 +1015,6 @@
   },
   {
     "file": "apps/web/src/v8/onboarding/individual-quote-inquiry.tsx",
-    "fingerprint": "673b63e3067b8b78a9bfd875b51b00120f93ee2c0c7afb41d81eaef2bee4904a",
-    "count": 1,
-    "reason": "apps/web/src/v8/onboarding/individual-quote-inquiry.module.css: .footer p { font-size: var(--mp-px-13) }"
-  },
-  {
-    "file": "apps/web/src/v8/onboarding/individual-quote-inquiry.tsx",
     "fingerprint": "d1bcd3f5d9ace5e24dfaadf2e32c622a56fdb095181dafdad9afb0317832a40e",
     "count": 1,
     "reason": "notice.module.css: .notice font-size: var(--text-label)"
@@ -1108,12 +1102,6 @@
     "fingerprint": "be4088ebc98bdaac87856a8906de3f7063ce933ed55ecd71356e3d42e0bc49ab",
     "count": 1,
     "reason": "application-detail.module.css: .modalBody > p:first-of-type が本文サイズを指定"
-  },
-  {
-    "file": "apps/web/src/v8/ops/applications.tsx",
-    "fingerprint": "2d1c50c1e15e9d1950415f3a38a693f99f1f9fcba29926c24500839129e379be",
-    "count": 1,
-    "reason": "apps/web/src/v8/ops/applications.module.css: .panel header p { font-size: var(--text-body) }"
   },
   {
     "file": "apps/web/src/v8/ops/billing-condition-editor.tsx",

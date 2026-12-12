@@ -3,7 +3,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Minus, Plus } from 'lucide-react'
 import Button from '@/components/shared/button'
 import DateField from '@/components/shared/date-field'
-import Dialog, { DialogActions } from '@/components/shared/dialog'
+import { DialogFormRow } from '@/components/shared/dialog-form-row'
+import Dialog, { DialogActions, DialogColumns } from '@/components/shared/dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import Notice from '@/components/shared/notice'
 import Select from '@/components/shared/select'
@@ -293,7 +294,8 @@ export default function MileageAdjustDialog({
     <SaveErrorScope errors={saveErrors}><Dialog
       open={open && !target.current.changed}
       designNode="M8zhjL"
-      designWidth={600}
+      contentLayout="form"
+      designWidth={960}
       designTop={75}
       title="マイルを手で増やす・減らす"
       description="記録に残ります。あとから理由をたどれるようにしてください。"
@@ -366,165 +368,160 @@ export default function MileageAdjustDialog({
           </div>
         </section>
       ) : (
-        <div className={`${styles.dlgBody} ${styles.adjustBody}`}>
-          <OperationTargetSummary accounts={[{ id: target.current.accountId }]} />
-          <p className={styles.dlgCaption}>だれのマイルを動かしますか</p>
-          <div className={styles.dlgPerson}>
-            <span className={styles.dlgAvatar} aria-hidden="true">{friendName.slice(0, 1)}</span>
-            <div className={styles.dlgPersonText}>
-              <p className={styles.dlgPersonName}>{friendName}</p>
-              <p className={styles.dlgPersonSub}>
-                使える残高 {formatNumber(currentBalance)} マイル{friendRank ? `・会員ランク ${friendRank}` : ''}
-              </p>
-            </div>
-          </div>
-
-          <div className={styles.dlgGroup}>
-          <p className={styles.dlgCaption}>増やすか減らすか</p>
-          <div className={styles.seg} role="group" aria-label="増やすか減らすか">
-            {([
-              { value: 'increase' as const, label: '増やす' },
-              { value: 'decrease' as const, label: '減らす' },
-              { value: 'zero' as const, label: '0にする' },
-            ]).map((option) => (
-              <button
-                key={option.value}
-                type="button"
-                className={styles.segButton}
-                aria-pressed={direction === option.value}
-                disabled={option.value === 'zero' && currentBalance <= 0}
-                onClick={() => setDirection(option.value)}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
-          </div>
-
-          {/* 共通の日付欄は高さ 40（ほかの欄は 36）。絵の段の間 14 に合わせ、下の間で吸収する。 */}
-          <div className={`${styles.dlgGrid2} ${styles.dateGrid}`}>
-            <div>
-              <p className={styles.dlgFieldLabel}>マイル数</p>
-              <SaveErrorField names={["currentBalance","amountText","current_balance","amount_text"]}><NumberInput numericText
-                {...fields.bind('amount')}
-                className={styles.dlgInput}
-                inputMode="numeric"
-                value={zeroing ? String(currentBalance) : amountText}
-                disabled={zeroing}
-                onChange={(event) => setAmountText(event.target.value.replace(/[^0-9]/g, ''))}
-                aria-label="マイル数"
-                aria-invalid={fields.invalid('amount') || undefined}
-                aria-describedby={describedBy('amount')}
-              /></SaveErrorField>
-              <FieldError id="adj-amount-error">{fields.error('amount')}</FieldError>
-            </div>
-            <div>
-              <p className={styles.dlgFieldLabel}>この分の有効期限</p>
-              <span {...fields.bind('expires')}>
-                <SaveErrorField names={["expiresOn","expires_on"]}><DateField
-                  value={expiresOn}
-                  disabled={direction !== 'increase'}
-                  onChange={setExpiresOn}
-                  aria-label="この分の有効期限"
-                  invalid={fields.invalid('expires')}
-                  aria-describedby={describedBy('expires')}
-                /></SaveErrorField>
-              </span>
-              <FieldError id="adj-expires-error">{fields.error('expires')}</FieldError>
-            </div>
-          </div>
-
-          <div className={styles.dlgGrid2}>
-            <div>
-              <p className={styles.dlgCaption}>理由区分</p>
-              <SaveErrorField names={["reasonCategory","reason_category"]}><Select
-                aria-label="理由区分"
-                size="full"
-                value={reasonCategory}
-                options={REASON_OPTIONS}
-                onChange={(value) => setReasonCategory(value as ReasonCategory)}
-              /></SaveErrorField>
-            </div>
-            <div>
-              <p className={`${styles.dlgFieldLabel} ${styles.labelRow}`}>問い合わせ・注文・調整元ID<span className={styles.dlgPersonSub}>任意</span></p>
-              <SaveErrorField names={["sourceReferenceId","source_reference_id"]}><SharedTextField
-                {...fields.bind('source')}
-                className={styles.dlgInput}
-                value={sourceReferenceId}
-                onChange={(event) => setSourceReferenceId(event.target.value)}
-                placeholder="例：注文番号など"
-                aria-label="問い合わせ・注文・調整元ID"
-                aria-invalid={fields.invalid('source') || undefined}
-                aria-describedby={describedBy('source')}
-              /></SaveErrorField>
-              <FieldError id="adj-source-error">{fields.error('source')}</FieldError>
-            </div>
-          </div>
-
-          <div className={styles.dlgGroup}>
-            <p className={styles.dlgCaption}>詳しい理由</p>
-            <SaveErrorField names={["reason"]}><SharedTextArea
-              {...fields.bind('reason')}
-              className={styles.dlgTextarea}
-              value={reason}
-              onChange={(event) => setReason(event.target.value)}
-              aria-label="詳しい理由"
-              aria-invalid={fields.invalid('reason') || undefined}
-              aria-describedby={describedBy('reason')}
-            /></SaveErrorField>
-            <FieldError id="adj-reason-error">{fields.error('reason')}</FieldError>
-          </div>
-
-          {/* 絵 M8zhjL：スイッチ＋題と説明の2行。 */}
-          <div className={styles.notifyRow}>
-            <SaveErrorField names={["notifyFriend","notify_friend"]}><Toggle checked={notifyFriend} onChange={setNotifyFriend} label="友だちに知らせる（LINE通知）" /></SaveErrorField>
-            <div className={styles.dlgPersonText}>
-              <span className={styles.dlgPersonName}>友だちに知らせる（LINE通知）</span>
-              <span className={styles.dlgPersonSub}>増減したマイルと変更後の残高をLINEで知らせます。</span>
-            </div>
-          </div>
-
-          {!policyLoading && !policy?.configured && canConfigurePolicy ? (
-            <section className={styles.dlgWarn} aria-label="高額調整の承認境界を設定">
-              <p className={styles.dlgPersonName}>高額調整の承認境界が未設定です</p>
-              <p className={styles.dlgPersonSub}>この値以上は、この画面では実行せず、別のオーナー承認を必要とします。</p>
-              <div className={styles.policyRow}>
-                <SaveErrorField names={["policyThresholdText","policy_threshold_text"]}><NumberInput numericText
-                  className={styles.dlgInput}
-                  inputMode="numeric"
-                  value={policyThresholdText}
-                  onChange={(event) => setPolicyThresholdText(event.target.value.replace(/[^0-9]/g, ''))}
-                  aria-label="別のオーナー承認が必要になるマイル数"
-                /></SaveErrorField>
-                <Button onClick={() => void configurePolicy()} disabled={busy} busy={Boolean(busy)} busyLabel="処理中…">承認境界を保存する</Button>
+            <div className={`${styles.dlgBody} ${styles.adjustBody}`}><DialogColumns summary={<DialogFormRow>
+              <OperationTargetSummary accounts={[{ id: target.current.accountId }]} />
+              <p className={styles.dlgCaption}>だれのマイルを動かしますか</p>
+              <div className={styles.dlgPerson}>
+                <span className={styles.dlgAvatar} aria-hidden="true">{friendName.slice(0, 1)}</span>
+                <div className={styles.dlgPersonText}>
+                  <p className={styles.dlgPersonName}>{friendName}</p>
+                  <p className={styles.dlgPersonSub}>
+                    使える残高 {formatNumber(currentBalance)} マイル{friendRank ? `・会員ランク ${friendRank}` : ''}
+                  </p>
+                </div>
               </div>
-            </section>
-          ) : null}
-
-          <p className={styles.dlgCaption}>この変更で起きること</p>
-          <div className={styles.delta3}>
-            <div className={styles.deltaCell}>
-              <p className={styles.deltaLabel}>変更前</p>
-              <p className={styles.deltaValue}>{formatNumber(currentBalance)}</p>
-            </div>
-            <div className={styles.deltaCell}>
-              <p className={styles.deltaLabel}>変更量</p>
-              <p className={styles.deltaValue}>
-                <span className={valid ? 'text-accent-deep' : undefined}>{valid ? `${delta > 0 ? '+' : ''}${formatNumber(delta)}` : emptyValue('unknown')}</span>
-              </p>
-            </div>
-            <div className={styles.deltaCell}>
-              <p className={styles.deltaLabel}>変更後の残高</p>
-              <p className={styles.deltaValue}><span className={valid ? 'text-accent-deep' : undefined}>{valid ? formatNumber(balanceAfter) : emptyValue('unknown')}</span></p>
-            </div>
-          </div>
-
-          {policy?.configured && policy.approvalThreshold !== null ? (
-            <p className={styles.dlgPersonSub}>
-              {formatNumber(policy.approvalThreshold)} マイル以上は、この画面では実行せず、別のオーナー承認を必要とします。
-            </p>
-          ) : null}
-        </div>
+              {/* 共通の日付欄は高さ 40（ほかの欄は 36）。絵の段の間 14 に合わせ、下の間で吸収する。 */}
+              {/* 絵 M8zhjL：スイッチ＋題と説明の2行。 */}
+              <div className={styles.notifyRow}>
+                <SaveErrorField names={["notifyFriend", "notify_friend"]}><Toggle checked={notifyFriend} onChange={setNotifyFriend} label="友だちに知らせる（LINE通知）" /></SaveErrorField>
+                <div className={styles.dlgPersonText}>
+                  <span className={styles.dlgPersonName}>友だちに知らせる（LINE通知）</span>
+                  <span className={styles.dlgPersonSub}>増減したマイルと変更後の残高をLINEで知らせます。</span>
+                </div>
+              </div>
+              {!policyLoading && !policy?.configured && canConfigurePolicy ? (
+                <section className={styles.dlgWarn} aria-label="高額調整の承認境界を設定">
+                  <p className={styles.dlgPersonName}>高額調整の承認境界が未設定です</p>
+                  <p className={styles.dlgPersonSub}>この値以上は、この画面では実行せず、別のオーナー承認を必要とします。</p>
+                  <div className={styles.policyRow}>
+                    <SaveErrorField names={["policyThresholdText", "policy_threshold_text"]}><NumberInput numericText
+                      className={styles.dlgInput}
+                      inputMode="numeric"
+                      value={policyThresholdText}
+                      onChange={(event) => setPolicyThresholdText(event.target.value.replace(/[^0-9]/g, ''))}
+                      aria-label="別のオーナー承認が必要になるマイル数"
+                    /></SaveErrorField>
+                    <Button onClick={() => void configurePolicy()} disabled={busy} busy={Boolean(busy)} busyLabel="処理中…">承認境界を保存する</Button>
+                  </div>
+                </section>
+              ) : null}
+              <p className={styles.dlgCaption}>この変更で起きること</p>
+              <div className={styles.delta3}>
+                <div className={styles.deltaCell}>
+                  <p className={styles.deltaLabel}>変更前</p>
+                  <p className={styles.deltaValue}>{formatNumber(currentBalance)}</p>
+                </div>
+                <div className={styles.deltaCell}>
+                  <p className={styles.deltaLabel}>変更量</p>
+                  <p className={styles.deltaValue}>
+                    <span className={valid ? 'text-accent-deep' : undefined}>{valid ? `${delta > 0 ? '+' : ''}${formatNumber(delta)}` : emptyValue('unknown')}</span>
+                  </p>
+                </div>
+                <div className={styles.deltaCell}>
+                  <p className={styles.deltaLabel}>変更後の残高</p>
+                  <p className={styles.deltaValue}><span className={valid ? 'text-accent-deep' : undefined}>{valid ? formatNumber(balanceAfter) : emptyValue('unknown')}</span></p>
+                </div>
+              </div>
+              {policy?.configured && policy.approvalThreshold !== null ? (
+                <p className={styles.dlgPersonSub}>
+                  {formatNumber(policy.approvalThreshold)} マイル以上は、この画面では実行せず、別のオーナー承認を必要とします。
+                </p>
+              ) : null}
+            </DialogFormRow>}>
+              <DialogFormRow>
+                <div className={styles.dlgGroup}>
+                  <p className={styles.dlgCaption}>増やすか減らすか</p>
+                  <div className={styles.seg} role="group" aria-label="増やすか減らすか">
+                    {([
+                      { value: 'increase' as const, label: '増やす' },
+                      { value: 'decrease' as const, label: '減らす' },
+                      { value: 'zero' as const, label: '0にする' },
+                    ]).map((option) => (
+                      <button
+                        key={option.value}
+                        type="button"
+                        className={styles.segButton}
+                        aria-pressed={direction === option.value}
+                        disabled={option.value === 'zero' && currentBalance <= 0}
+                        onClick={() => setDirection(option.value)}
+                      >
+                        {option.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className={`${styles.dlgGrid2} ${styles.dateGrid}`}>
+                  <div>
+                    <p className={styles.dlgFieldLabel}>マイル数</p>
+                    <SaveErrorField names={["currentBalance", "amountText", "current_balance", "amount_text"]}><NumberInput numericText
+                      {...fields.bind('amount')}
+                      className={styles.dlgInput}
+                      inputMode="numeric"
+                      value={zeroing ? String(currentBalance) : amountText}
+                      disabled={zeroing}
+                      onChange={(event) => setAmountText(event.target.value.replace(/[^0-9]/g, ''))}
+                      aria-label="マイル数"
+                      aria-invalid={fields.invalid('amount') || undefined}
+                      aria-describedby={describedBy('amount')}
+                    /></SaveErrorField>
+                    <FieldError id="adj-amount-error">{fields.error('amount')}</FieldError>
+                  </div>
+                  <div>
+                    <p className={styles.dlgFieldLabel}>この分の有効期限</p>
+                    <span {...fields.bind('expires')}>
+                      <SaveErrorField names={["expiresOn", "expires_on"]}><DateField
+                        value={expiresOn}
+                        disabled={direction !== 'increase'}
+                        onChange={setExpiresOn}
+                        aria-label="この分の有効期限"
+                        invalid={fields.invalid('expires')}
+                        aria-describedby={describedBy('expires')}
+                      /></SaveErrorField>
+                    </span>
+                    <FieldError id="adj-expires-error">{fields.error('expires')}</FieldError>
+                  </div>
+                </div>
+                <div className={styles.dlgGrid2}>
+                  <div>
+                    <p className={styles.dlgCaption}>理由区分</p>
+                    <SaveErrorField names={["reasonCategory", "reason_category"]}><Select
+                      aria-label="理由区分"
+                      size="full"
+                      value={reasonCategory}
+                      options={REASON_OPTIONS}
+                      onChange={(value) => setReasonCategory(value as ReasonCategory)}
+                    /></SaveErrorField>
+                  </div>
+                  <div>
+                    <p className={`${styles.dlgFieldLabel} ${styles.labelRow}`}>問い合わせ・注文・調整元ID<span className={styles.dlgPersonSub}>任意</span></p>
+                    <SaveErrorField names={["sourceReferenceId", "source_reference_id"]}><SharedTextField
+                      {...fields.bind('source')}
+                      className={styles.dlgInput}
+                      value={sourceReferenceId}
+                      onChange={(event) => setSourceReferenceId(event.target.value)}
+                      placeholder="例：注文番号など"
+                      aria-label="問い合わせ・注文・調整元ID"
+                      aria-invalid={fields.invalid('source') || undefined}
+                      aria-describedby={describedBy('source')}
+                    /></SaveErrorField>
+                    <FieldError id="adj-source-error">{fields.error('source')}</FieldError>
+                  </div>
+                </div>
+                <div className={styles.dlgGroup}>
+                  <p className={styles.dlgCaption}>詳しい理由</p>
+                  <SaveErrorField names={["reason"]}><SharedTextArea
+                    {...fields.bind('reason')}
+                    className={styles.dlgTextarea}
+                    value={reason}
+                    onChange={(event) => setReason(event.target.value)}
+                    aria-label="詳しい理由"
+                    aria-invalid={fields.invalid('reason') || undefined}
+                    aria-describedby={describedBy('reason')}
+                  /></SaveErrorField>
+                  <FieldError id="adj-reason-error">{fields.error('reason')}</FieldError>
+                </div>
+              </DialogFormRow>
+            </DialogColumns></div>
       )}
     </Dialog></SaveErrorScope>
   )

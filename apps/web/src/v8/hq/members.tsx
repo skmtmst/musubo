@@ -26,6 +26,8 @@ import TruncatedText from '@/components/shared/truncated-text'
 import { RowActions } from '@/components/shared/row-actions'
 import { SelfSecurity } from '@/v8/settings/staff'
 import SegmentedControl from '@/components/shared/segmented'
+import PageSizeSelect from '@/components/shared/page-size-select'
+import { ListToolbarEnd } from '@/components/shared/list-toolbar'
 import Pagination from '@/components/shared/pagination'
 import SearchField from '@/components/shared/search-field'
 import { ListToolbarFrame, ListToolbarRow } from '@/components/shared/list-toolbar'
@@ -161,14 +163,15 @@ function MembersInner() {
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<'active' | 'suspended' | 'all'>('active')
   const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(20)
   const activeCount = members.filter(member => memberStatus(member) !== 'inactive').length
   const suspendedCount = members.length - activeCount
   const filteredRows = rows.filter(member => {
     const matchesQuery = `${member.name} ${member.email ?? ''}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
     return matchesQuery && (filter === 'all' || (filter === 'active' ? memberStatus(member) !== 'inactive' : memberStatus(member) === 'inactive'))
   })
-  const pageCount = Math.max(1, Math.ceil(filteredRows.length / 6))
-  const visibleRows = filteredRows.slice((Math.min(page, pageCount) - 1) * 6, Math.min(page, pageCount) * 6)
+  const pageCount = Math.max(1, Math.ceil(filteredRows.length / pageSize))
+  const visibleRows = filteredRows.slice((Math.min(page, pageCount) - 1) * pageSize, Math.min(page, pageCount) * pageSize)
   const missingMfa = members.filter(member => memberStatus(member) === 'active' && !member.twoFactorEnabled).length
   const canManage = useTenantAdministratorAccess()
   const restricted = me?.accountScope === 'accounts'
@@ -272,6 +275,7 @@ function MembersInner() {
               <SearchField aria-label="名前・メールで探す" placeholder="名前・メールで探す" value={query} onChange={value => { setQuery(value); setPage(1) }} onClear={() => { setQuery(''); setPage(1) }} />
               <SegmentedControl aria-label="利用状態で絞り込む" fit="content" value={filter} onChange={value => { setFilter(value); setPage(1) }} options={[{ value: 'active', label: '有効', count: activeCount }, { value: 'suspended', label: '止めた', count: suspendedCount }, { value: 'all', label: 'すべて' }]} />
               <Button variant="primary" disabled={!canManage} onClick={openInvite}><UserPlus aria-hidden="true" className={styles.buttonIcon} />招待する</Button>
+              <ListToolbarEnd><PageSizeSelect label={null} value={pageSize} onChange={value => { setPageSize(value); setPage(1) }} /></ListToolbarEnd>
             </ListToolbarRow></ListToolbarFrame>
             {missingMfa > 0 ? <Notice tone="warn" message={`二段階認証が未設定の人が ${missingMfa}人 います。高い権限の人から設定してください。`} /> : null}
             {lastLoginsError || accountsError ? (
@@ -306,7 +310,7 @@ function MembersInner() {
                 )
               })}
             </GridTable></section>
-            <div className={styles.listFoot}><span>メンバー {filteredRows.length}人中 {visibleRows.length}人を表示</span><Pagination page={Math.min(page, pageCount)} pageCount={pageCount} onPageChange={setPage} /></div>
+            <div className={styles.listFoot}><Pagination page={Math.min(page, pageCount)} pageCount={pageCount} onPageChange={setPage} range={{ total: filteredRows.length, first: visibleRows.length ? (Math.min(page, pageCount) - 1) * pageSize + 1 : 0, last: Math.min(page, pageCount) * pageSize > filteredRows.length ? filteredRows.length : Math.min(page, pageCount) * pageSize, unit: '人' }} /></div>
 
           </>
         )}

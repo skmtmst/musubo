@@ -60,7 +60,7 @@ export default function StaffEmailChangePage() {
         {view === 'reading' && <p className="mt-5 text-sm text-ink-secondary">確認内容を読み込んでいます…</p>}
         {view === 'invalid' && (
           <div className="mt-5">
-            <TargetMissing
+            <TargetMissing density="compact"
               kind="not-found"
               title="確認情報が見つかりません"
               description="確認メールのリンクをもう一度開いてください。"

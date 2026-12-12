@@ -85,7 +85,7 @@ test('狭い作成画面の見え方は1回で開き、二重の入口を出さ�
           assert.equal(await page.locator('main [data-template-region="preview"]').count(), 0, `${board}: 設定を右欄へ分けない`)
           const name = page.getByLabel('項目名', { exact: true })
           await name.fill('設定確認中の入力')
-          for (const id of ['ff-type', 'ff-more-types', 'ff-values', 'ff-options']) {
+          for (const id of ['ff-type', 'ff-values', 'ff-options']) {
             const heading = page.locator(`#${id}`)
             await heading.scrollIntoViewIfNeeded()
             assert.ok(await heading.isVisible(), `${board}: ${id} を本文で読める`)

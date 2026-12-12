@@ -1,7 +1,7 @@
 
 import Link from '@/components/shared/list-navigation'
 import type { LinkProps } from 'next/link'
-import { Check, LoaderCircle, ArrowUpRight, LogIn, Settings, RotateCcw } from 'lucide-react'
+import { Check, LoaderCircle, ArrowUpRight, LogIn, Settings, RotateCcw, Download } from 'lucide-react'
 import React, { useEffect, useLayoutEffect, useRef, useState, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import styles from './button.module.css'
 import { normalizeActionLabel, normalizeActionNode } from './action-words'
@@ -38,7 +38,7 @@ type CommonProps = {
   /** 権限で使えない理由。Tab・吹き出しを保ち、送信と移動を止める専用の口。 */
   lockedReason?: string | null
   /** 欄の横の小さな文字操作。指定した操作だけ詰め、既定のボタンは変えない。 */
-  presentation?: 'account-inline' | 'registration-inline' | 'restaurant' | 'row-action' | 'hours' | 'step-action' | 'first-run-start' | 'quiet-text'
+  presentation?: 'account-inline' | 'registration-inline' | 'restaurant' | 'row-action' | 'hours' | 'step-action' | 'first-run-start' | 'quiet-text' | 'media-slot'
   className?: string
   /** Authored action words only; entity names and arbitrary values remain unchanged. */
   actionWording?: boolean
@@ -393,4 +393,9 @@ const ACCOUNT_ACTIONS = {
 export function AccountActionButton({ action, ...props }: Omit<NativeButtonProps, 'children' | 'icon'> & { action: keyof typeof ACCOUNT_ACTIONS }) {
   const { label, icon: Icon } = ACCOUNT_ACTIONS[action]
   return <Button {...props} icon={Icon ? <Icon aria-hidden="true" /> : undefined}>{label}</Button>
+}
+
+/** CSVの書き出しは、同じ印・白い副ボタンで示す。対象と取得処理は呼び出す画面が持つ。 */
+export function CsvActionButton({ children = 'CSVで書き出す', ...props }: (Omit<NativeButtonProps, 'variant' | 'icon' | 'children'> | Omit<LinkButtonProps, 'variant' | 'icon' | 'children'>) & { children?: ReactNode }) {
+  return <Button {...props as ButtonProps} variant="secondary" icon={<Download aria-hidden="true" />}>{children}</Button>
 }

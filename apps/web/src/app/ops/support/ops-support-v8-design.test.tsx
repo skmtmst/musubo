@@ -87,8 +87,8 @@ describe('P0jhqO お問い合わせの絵合わせ', () => {
     // 頭
     expect(body).toContain('チケット作成')
     // ：細い列に札を並べず、状態の選択で同じ取得口へ届く。
-    expect(host.querySelector('.v6-filter-chip')).toBeNull()
-    const state = host.querySelector<HTMLButtonElement>('button[aria-label="状態で絞る"]')!
+    expect(host.querySelector('[data-filter-chips]')).not.toBeNull()
+    const state = host.querySelector<HTMLButtonElement>('button[aria-label="状態"]')!
     expect(state.textContent).toContain('状態：すべて')
     await act(async () => { state.click() })
     await settle()
@@ -98,7 +98,7 @@ describe('P0jhqO お問い合わせの絵合わせ', () => {
     await settle()
     expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('stage=waiting'))).toBe(true)
     expect(body).toContain('優先度')
-    const sort = host.querySelector<HTMLButtonElement>('button[aria-label="並び替え"]')!
+    const sort = host.querySelector<HTMLButtonElement>('button[aria-label="並び"]')!
     expect(sort).toBeTruthy()
     await act(async () => { sort.click() })
     await settle()

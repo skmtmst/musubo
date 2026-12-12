@@ -9,6 +9,7 @@ import LoadingView from '../components/loading-view.js';
 import Card from '../components/ui/card.js';
 import Badge from '../components/ui/badge.js';
 import Button from '../components/ui/button/index.js';
+import ActionGroup from '../components/ui/action-group.js';
 import ConfirmDialog from '../components/ui/confirm-dialog.js';
 import Icon from '../components/ui/icon.js';
 import LiffHeader from '../components/ui/liff-header.js';
@@ -283,7 +284,7 @@ export default function EventBookings() {
                     : style === 'lesson' ? { ...baseMeta, text: Object.hasOwn(lessonStatus, b.status) ? lessonStatus[b.status] : baseMeta.text } : baseMeta;
                   return (
                     <li key={b.id}>
-                      <Card className="p-3.5">
+                      <Card className="flex flex-col gap-3 p-3.5">
                         <div className="flex items-center gap-3">
                           <div
                             className="flex w-14 shrink-0 flex-col items-center rounded-(--liff-radius) bg-liff-off-bg py-1.5"
@@ -311,40 +312,6 @@ export default function EventBookings() {
                             <div className="mt-[3px] flex">
                               <Badge tone={meta.tone}>{canLeaveWaitlist(b) && b.queue_position != null ? `キャンセル待ち ${b.queue_position}番目` : meta.text}</Badge>
                             </div>
-                            {/* 板 y1bs9A：変える・キャンセルは文の列の下に小さく並べる。 */}
-                            {canCancel(b) && (
-                              <div className="flex flex-wrap items-center gap-2 pt-1.5">
-                                <Button variant="inline-action"
-                                  type="button"
-                                  onClick={() => {
-                                    void openChange(b);
-                                  }}
-                                  disabled={busy}
-                                >
-                                  時間を変える
-                                </Button>
-                                <Button variant="inline-danger"
-                                  type="button"
-                                  onClick={() => {
-                                    setActionError(null);
-                                    setPendingCancel(b);
-                                  }}
-                                  disabled={busy}
-                                >
-                                  キャンセルする
-                                </Button>
-                              </div>
-                            )}
-                            {canLeaveWaitlist(b) && (
-                              <div className="flex flex-wrap items-center gap-2 pt-1.5">
-                                <Button variant="inline-danger" disabled={busy} onClick={() => { setActionError(null); setPendingCancel(b); }}>
-                                  キャンセル待ちをやめる
-                                </Button>
-                              </div>
-                            )}
-                            {style === 'lesson' && tab === 'upcoming' && b.makeup?.enabled
-                              && (b.status === 'requested' || b.status === 'confirmed') && Date.parse(b.slot_starts_at) > Date.now()
-                              ? <Button variant="inline-action" disabled={busy} onClick={() => { setAbsenceNotice(null); setAbsence(b); }}>欠席する</Button> : null}
                           </div>
                           <Button variant="arrow"
                             type="button"
@@ -356,6 +323,39 @@ export default function EventBookings() {
                             <Icon name="chevron-right" className="h-[18px] w-[18px]" />
                           </Button>
                         </div>
+                        {canCancel(b) && (
+                              <ActionGroup equalWidth>
+                                <Button variant="card-action"
+                                  type="button"
+                                  onClick={() => {
+                                    void openChange(b);
+                                  }}
+                                  disabled={busy}
+                                >
+                                  時間を変える
+                                </Button>
+                                <Button variant="card-danger"
+                                  type="button"
+                                  onClick={() => {
+                                    setActionError(null);
+                                    setPendingCancel(b);
+                                  }}
+                                  disabled={busy}
+                                >
+                                  キャンセルする
+                                </Button>
+                              </ActionGroup>
+                            )}
+                            {canLeaveWaitlist(b) && (
+                              <ActionGroup equalWidth>
+                                <Button variant="card-danger" disabled={busy} onClick={() => { setActionError(null); setPendingCancel(b); }}>
+                                  キャンセル待ちをやめる
+                                </Button>
+                              </ActionGroup>
+                            )}
+                            {style === 'lesson' && tab === 'upcoming' && b.makeup?.enabled
+                              && (b.status === 'requested' || b.status === 'confirmed') && Date.parse(b.slot_starts_at) > Date.now()
+                              ? <Button variant="card-danger" disabled={busy} onClick={() => { setAbsenceNotice(null); setAbsence(b); }}>欠席する</Button> : null}
                       </Card>
                     </li>
                   );

@@ -623,7 +623,7 @@ function ReplaceVideoDialog({ ctx, asset, onAsset, onClose }: { ctx: EditContext
     <SaveErrorScope errors={saveErrors}><Dialog open title="動画を差し替える" description="登録メディアの動画から選びます。保存しても、公開中の内容は「確認」で公開し直すまで変わりません。" confirmLabel="保存する" busy={busy} error={error || undefined} onConfirm={() => save()} onCancel={() => { if (!busy) onClose() }}>
       <div className={styles.dialogBody}>
         {mediaError ? <Notice tone="info" action={<Button onClick={() => setMediaAttempt(value => value + 1)}>もう一度読み込む</Button>}>登録メディアの動画を読み込めませんでした。</Notice> : null}
-        <SaveErrorField names={["choice","videoMediaId"]}><EntitySelect label="動画" aria-label="動画" size="full" value={choice} disabled={media === null && !mediaError} onChange={setChoice} options={[
+        <SaveErrorField names={["choice","videoMediaId"]}><EntitySelect label="動画" kind="media" accountId={webinar.accountId} aria-label="動画" size="full" value={choice} disabled={media === null && !mediaError} onChange={setChoice} options={[
           { value: '', label: '選ばない' },
           ...(webinar.videoPrefix && !webinar.videoMediaId ? [{ value: EXTERNAL, label: `今の動画のまま（${webinar.videoPrefix}）` }] : []),
           ...(media ?? []).map((item) => ({ ...entityOptionMetadata(item), value: item.id, label: item.filename })),

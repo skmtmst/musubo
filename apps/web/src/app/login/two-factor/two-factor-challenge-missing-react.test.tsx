@@ -64,11 +64,6 @@ function submitButton() {
   return [...host.querySelectorAll('button')].find((b) => b.textContent?.trim() === '確認してログイン') as HTMLButtonElement
 }
 
-async function submit() {
-  await act(async () => { submitButton().click() })
-  await settle()
-}
-
 /** 「コードが使えない場合」の小さなリンクを開く。 */
 async function openHelpChoices() {
   const toggle = [...host.querySelectorAll('button')].find((button) => button.textContent === 'コードが使えない場合')
@@ -103,19 +98,18 @@ describe('R614 合言葉なしの直リンク', () => {
     // 進み具合で「LINEログイン済み」と断定しない。
     expect(host.textContent).not.toContain('LINEログイン')
     expect(host.textContent).not.toContain('メールログイン')
-    // 戻り先はLINE限定にしない（帯の「ログインに戻る」と、カードの下の「別のアカウントで入る」）。
-    await openHelpChoices()
-    expect(host.textContent).toContain('ログインに戻る')
-    expect(host.textContent).toContain('別のアカウントで入る')
+    // 合言葉なしの専用面では、入力を出さず中立のログインへ戻す。
+    expect(host.querySelector('a[href="/login"]')?.textContent).toBe('ログインに戻る')
+    expect(host.querySelector('input')).toBeNull()
     expect(host.textContent).not.toContain('別のLINEアカウントでログイン')
   })
 
-  it('6桁を入れても誤誘導せず、サーバーへ送らない', async () => {
+  it('6桁の入力・送信口を出さず、Enterでもサーバーへ送らない', async () => {
     await render()
-    await enterCode('123456')
-    await submit()
-
-    expect(submitButton().disabled).toBe(true)
+    expect(host.querySelector('input')).toBeNull()
+    expect(submitButton()).toBeUndefined()
+    await act(async () => { host.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
+    await settle()
     expect(host.textContent).toContain('ログインからやり直してください')
     expect(host.textContent).not.toContain('6桁の認証コードを入力してください')
     expect(fetchMock).not.toHaveBeenCalled()

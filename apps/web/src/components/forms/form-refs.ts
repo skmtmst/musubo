@@ -10,7 +10,7 @@
  */
 export interface FormRefs {
   tags: { id: string; name: string; groupId?: string | null }[]
-  friendFields: { id: string; name: string; ecIsMaster: boolean }[]
+  friendFields: { id: string; name: string; ecIsMaster: boolean; folderId?: string | null }[]
   scenarios: { id: string; name: string; folderId?: string | null }[]
   reminders: { id: string; name: string; folderId?: string | null }[]
   templates: { id: string; name: string; type: string; folderId?: string | null; updatedAt?: string | null }[]

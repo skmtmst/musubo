@@ -16,7 +16,7 @@ import { ListPage } from '@/components/templates'
 import ListToolbar from '@/components/shared/list-toolbar'
 import Button from '@/components/shared/button'
 import Notice from '@/components/shared/notice'
-import { Tabs } from '@/components/shared/tabs'
+import { ListFilterActions } from '@/components/shared/list-toolbar'
 import { LogEntryCopy } from '@/components/shared/log-entry-details'
 import Select from '@/components/shared/select'
 import PageSizeSelect from '@/components/shared/page-size-select'
@@ -479,7 +479,7 @@ export default function AutomationRunsV8() {
   ]
 
   /* ===== 道具の段 ===== */
-  const filterChips = <Tabs size="compact" wrap label="結果で絞り込む" items={[
+  const filterChips = <ListFilterActions label="結果で絞り込む" items={[
     { label: 'すべて', count: summary?.total, current: resultFilter === 'all', onClick: () => { setResultFilter('all'); setPage(1) } },
     ...([{ value: 'executed', label: '動いた', count: summary?.executed }, { value: 'skipped', label: '条件に外れた', count: summary?.skipped }, { value: 'problems', label: '失敗', count: summary?.failed }] as const).map(item => ({ label: item.label, count: item.count, current: resultFilter === item.value, onClick: () => toggleResult(item.value, true) })),
   ]} />

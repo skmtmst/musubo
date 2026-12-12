@@ -267,7 +267,7 @@ it('ほかの操作のメニューは、並び順・件数の右に置いて操�
   expect(run).toHaveBeenCalledOnce()
 })
 
-it('ListToolbar の singleRow と ListPage の narrow-heading で1行帯と狭い幅の見出し作成口をつなぐ', () => {
+it('ListPage の narrow-heading は狭幅用の見出し操作を持ち、道具にフォルダを残す', () => {
   const create = vi.fn()
   const { container } = render(
     <ListPage
@@ -287,9 +287,8 @@ it('ListToolbar の singleRow と ListPage の narrow-heading で1行帯と狭�
   )
   expect(container.querySelector('[data-list-toolbar][data-toolbar-single-row]')).not.toBeNull()
   const heading = container.querySelector('[data-template-region="heading"]')!
-  const narrowCreate = heading.querySelector('[data-narrow-heading-create]')!
-  expect(narrowCreate).not.toBeNull()
-  expect(narrowCreate.textContent).toContain('メッセージを作る')
+  expect(heading.textContent).toContain('メッセージを作る')
+  expect(heading.querySelector('[data-narrow-heading-create]')).not.toBeNull()
   const toolbar = container.querySelector('[data-template-region="toolbar"]')!
   expect(toolbar.textContent).not.toContain('メッセージを作る')
   expect(toolbar.textContent).toContain('フォルダ：すべて')

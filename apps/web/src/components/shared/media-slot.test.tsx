@@ -42,7 +42,8 @@ it('登録メディアから選べる枠は、枠の中に［登録メディア�
   const click = vi.spyOn(inputOf(container), 'click')
   const button = screen.getByRole('button', { name: '登録メディアから選択する' })
   expect(frameOf().contains(button)).toBe(true)
-  expect(frameOf().textContent).toContain('ファイルをドロップしても登録メディアに入れてから使います')
+  expect(frameOf().textContent).toContain('ファイルをドロップしても入れられます')
+  expect(frameOf().querySelector('[title="ドロップしたファイルは登録メディアに入れてから使います"]')).toBeTruthy()
   expect(screen.queryByText(/またはクリック/)).toBeNull()
   fireEvent.click(button)
   expect(onMediaPick).toHaveBeenCalledTimes(1)
@@ -153,10 +154,10 @@ it('読み取りのみ：押せる口を出さない', () => {
 
 it('小さい所は文字を減らす', () => {
   render(<MediaSlot title="画像を追加" size="compact" accept="image/png,image/jpeg" maxBytes={10 * 1024 * 1024} onFile={() => {}} />)
-  expect(screen.getByText('PNG・JPEG・10MB まで')).toBeTruthy()
+  expect(screen.getByText('（PNG・JPEG・10MB まで）')).toBeTruthy()
   expect(screen.queryByText(/ファイルをアップロード/)).toBeNull()
   // 案内は狭い枠でも1行のまま省略し、全文は title で見せる。
-  expect(screen.getByTitle('ドラッグ＆ドロップ またはクリック').textContent).toBe('ドラッグ＆ドロップまたはクリック')
+  expect(screen.getByText(/ファイルをドロップしても/).textContent).toBe('ファイルをドロップしても入れられます')
 })
 
 it('形式の名前', () => {
@@ -195,18 +196,19 @@ it.each(['regular', 'compact'] as const)('補足は%sの枠の外に置き、開
   expect(chooseFile).toHaveBeenCalledTimes(1)
 })
 
-it('小さい画像の枠（controlsBelow）では、登録メディアの口を枠の下の共通の文字ボタンで出し、枠のファイル選択へ伝わらない', () => {
+it('小さい画像枠でも登録メディアの共通ボタンを枠内に出し、端末の選択へ伝わらない', () => {
   const onFile = vi.fn(), onMediaPick = vi.fn()
   const { container } = render(<MediaSlot title="メイン画像を追加" size="compact" controlsBelow onFile={onFile} onMediaPick={onMediaPick} />)
   const click = vi.spyOn(inputOf(container), 'click')
   const button = screen.getByRole('button', { name: '登録メディアから選択する' })
-  expect(frameOf().contains(button)).toBe(false)
+  expect(frameOf().contains(button)).toBe(true)
   expect(button.hasAttribute('data-shared-button')).toBe(true)
-  expect(button.getAttribute('data-variant')).toBe('text')
+  expect(button.getAttribute('data-presentation')).toBe('media-slot')
   fireEvent.click(button)
   expect(onMediaPick).toHaveBeenCalledTimes(1)
   expect(click).not.toHaveBeenCalled()
   expect(onFile).not.toHaveBeenCalled()
   fireEvent.click(frameOf())
-  expect(click).toHaveBeenCalledTimes(1)
+  expect(onMediaPick).toHaveBeenCalledTimes(2)
+  expect(click).not.toHaveBeenCalled()
 })

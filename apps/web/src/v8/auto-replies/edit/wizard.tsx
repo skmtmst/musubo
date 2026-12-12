@@ -1,5 +1,7 @@
 'use client'
 
+import { contentExcerpt } from '@/lib/broadcast-summary'
+
 import { readLineImageContent } from '@/lib/line-image-content'
 
 import { canEditWizardNow } from './wizard-access'
@@ -626,7 +628,11 @@ function AutoReplyWizardV8Inner() {
   const publishReady = !dirty && canPublish(gates)
 
   const publish = useCallback(async () => {
-    if (!canEditWizardNow() || !autoReplyId || !publishReady || saving) return
+    if (!canEditWizardNow() || saving) return
+    if (!autoReplyId) { setError('保存できません。先に下書きを保存してください。'); return }
+    const input = buildInput()
+    if ('error' in input) { showInputIssue(input); setError(`保存できません。${input.error}`); return }
+    if (!publishReady) { setError('保存できません。' + (dirty ? '変更を下書きに保存してください。' : '有効にする前の確認を完了してください。' + [...new Set(gates.filter(gate => gate.state !== 'ok').map(gate => gate.detail))].join('／'))); return }
     setInputIssue(null)
     setSaving(true)
     setError('')
@@ -664,7 +670,7 @@ function AutoReplyWizardV8Inner() {
     } finally {
       setSaving(false)
     }
-  }, [autoReplyId, publishReady, saving, acknowledged, form.ruleName, form.keywordRules, disarm, loadValidation, saveErrors])
+  }, [autoReplyId, publishReady, saving, acknowledged, form.ruleName, form.keywordRules, disarm, loadValidation, saveErrors, buildInput, showInputIssue, dirty, gates])
 
   /* ===== 手順ごとの内容 ===== */
   const effectiveKeywords = form.keywordRules.filter((r) => r.keyword.trim() !== '')
@@ -688,13 +694,13 @@ function AutoReplyWizardV8Inner() {
       ? '返信はせず、設定した処理だけを行います。'
       : form.mode === 'template'
         ? selectedTemplate
-          ? selectedTemplate.messageContent
+          ? (selectedTemplate.messageType === 'text' ? selectedTemplate.messageContent : contentExcerpt(selectedTemplate.messageType, selectedTemplate.messageContent, 160))
           : 'テンプレートを選ぶと、ここに内容が出ます。'
         : form.mode === 'inline-image'
           ? '画像を返します。'
           : form.mode === 'inline-flex'
             ? flexContentIsJson
-              ? 'カード型メッセージを返します。'
+              ? contentExcerpt('flex', form.responseContent, 160)
               : 'カードの内容（JSON）を読めていません。'
             : form.responseContent ? renderPreviewBody(form.responseContent) : '返す内容を入れると、ここに出ます。'
 
@@ -893,7 +899,7 @@ function AutoReplyWizardV8Inner() {
                 type="button"
                 variant="primary"
                 onClick={() => void publish()}
-                disabled={inputsDisabled || !publishReady || saving}
+                disabled={inputsDisabled || saving}
                 lockedReason={lockedReason}
                 disabledReason={!inputsDisabled && !publishReady ? (dirty ? '変更を下書きに保存してください。' : '有効にする前の確認を完了してください。') : undefined}
                 title={publishReady ? undefined : dirty

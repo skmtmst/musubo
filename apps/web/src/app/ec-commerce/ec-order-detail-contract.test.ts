@@ -127,14 +127,14 @@ describe('注文の状況パネルの引き出し配線とアカウント切替'
     await waitFor(() => {
       expect(fx.orderDetail).toHaveBeenCalledWith('ord-1', 'account-a')
     })
-    expect(document.body.querySelector('[role="dialog"]')).not.toBeNull()
+    expect(screen.queryByRole('dialog')).not.toBeNull()
     expect(document.body.textContent).not.toContain('SECRET_RAW_SOCKET_ERR')
 
     // アカウント切替で前のアカウントの注文引き出しを閉じる
     fx.accountId = 'account-b'
     view.rerender(React.createElement(EcCommerceScreen, { tab: 'events' }))
     await waitFor(() => {
-      expect(document.body.querySelector('[role="dialog"]')).toBeNull()
+      expect(screen.queryByRole('dialog')).toBeNull()
     })
   })
 })

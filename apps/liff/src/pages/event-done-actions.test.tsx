@@ -38,3 +38,32 @@ test.each(['', 'unexpected'])('不明な申し込み状態 %s を確定と表示
   fireEvent.click(screen.getByRole('button', { name: '自分のクラスを見る' }));
   expect(await screen.findByText('履歴へ移動')).toBeTruthy();
 });
+
+test.each(['confirmed', 'requested', 'waitlisted'])('完了状態 %s の日時を日付付きで示す', async status => {
+  calls.wait.mockResolvedValue({ items: [] })
+  render(<CustomerStyleContext.Provider value="lesson"><MemoryRouter initialEntries={[`/events/event/done?status=${status}&startsAt=2099-10-20T01%3A00%3A00Z`]}><Routes>
+    <Route path="/events/:id/done" element={<EventDone />} />
+  </Routes></MemoryRouter></CustomerStyleContext.Provider>)
+  await screen.findByText(/教室/, { selector: 'dd' })
+  expect(screen.getByText('日時', { exact: true }).parentElement?.textContent).toContain('10月20日')
+  expect(screen.getByText('日時', { exact: true }).parentElement?.textContent).toContain('10:00')
+})
+
+test('終了時刻も確認でき、日またぎの終わりは日付ごと改行する', async () => {
+  render(<MemoryRouter initialEntries={['/events/event/done?status=requested&startsAt=2099-10-20T13%3A00%3A00Z&endsAt=2099-10-20T16%3A00%3A00Z']}><Routes>
+    <Route path="/events/:id/done" element={<EventDone />} />
+  </Routes></MemoryRouter>)
+  const row = await screen.findByText(/10月21日/, { selector: 'dd' })
+  expect(row.textContent).toContain('22:00\n〜 10月21日')
+  expect(row.textContent).toContain('01:00')
+})
+
+test('日時クエリが壊れていても落ちず、自分の待ちにある日付と順番を出す', async () => {
+  calls.wait.mockResolvedValueOnce({ items: [{ id: 'wait', event_id: 'event', slot_id: 'slot', status: 'waiting', queue_position: 2, slot_starts_at: '2099-10-20T01:00:00Z' }] })
+  render(<MemoryRouter initialEntries={['/events/event/done?status=waitlisted&waitSlot=slot&startsAt=invalid&endsAt=invalid']}><Routes>
+    <Route path="/events/:id/done" element={<EventDone />} />
+  </Routes></MemoryRouter>)
+  expect(await screen.findByText(/10月20日/, { selector: 'dd' })).toBeTruthy()
+  expect(screen.getByText('2 番目')).toBeTruthy()
+  expect(document.body.textContent).not.toContain('Invalid Date')
+})

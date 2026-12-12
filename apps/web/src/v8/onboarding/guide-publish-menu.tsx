@@ -10,10 +10,10 @@ import Dialog, { DialogActions } from '@/components/shared/dialog'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
 import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
-import EntitySelect from '@/components/shared/entity-select'
+import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
 import styles from './guide-publish-menu.module.css'
 
-type Draft = Pick<RichMenuGroupListItem, 'id' | 'name' | 'size' | 'thumbnailR2Key' | 'isDefaultForAll'>
+type Draft = Pick<RichMenuGroupListItem, 'id' | 'name' | 'size' | 'thumbnailR2Key' | 'isDefaultForAll' | 'folderId'>
 type Loaded =
   | { state: 'loading' | 'empty' }
   | { state: 'error'; error: unknown }
@@ -119,8 +119,8 @@ export function GuidePublishMenu({ accountId, onLater, onPublished, onDone }: {
             setAttempt(value => value + 1)
           }} /> : null}
           {loaded.state === 'empty' && !done ? <p className="text-body">公開できる下書きがありません。</p> : null}
-          {!done && drafts.length > 1 ? <EntitySelect kind="rich_menu" label="公開するメニュー" aria-label="公開するメニュー" size="full" value={chosen} disabled={busy}
-            onChange={value => { setChosen(value); setFailure(null) }} options={drafts.map(item => ({ value: item.id, label: item.name }))} /> : null}
+          {!done && drafts.length > 1 ? <EntitySelect kind="rich_menu" accountId={accountId} label="公開するメニュー" aria-label="公開するメニュー" size="full" value={chosen} disabled={busy}
+            onChange={value => { setChosen(value); setFailure(null) }} options={drafts.map(item => ({ ...entityOptionMetadata(item), value: item.id, label: item.name }))} /> : null}
           {draft ? <figure className={styles.menu}>
             {image ? <img className={styles.image} src={api.richMenuGroups.imageUrl(image)}
               alt={draft.name} data-size={draft.size} width={2500} height={draft.size === 'compact' ? 843 : 1686} />

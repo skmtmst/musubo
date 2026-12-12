@@ -1,6 +1,7 @@
 import type { ReactNode, Ref } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import type { StatusBadgeTone } from './status-badge'
+export type EntityKind = 'template' | 'form' | 'scenario' | 'tag' | 'rich_menu' | 'booking_menu' | 'event' | 'reminder' | 'staff' | 'webhook' | 'common_action' | 'friend_field' | 'common_var' | 'automation' | 'conversion' | 'media' | 'broadcast_asset' | 'hq_broadcast_asset' | 'line_account' | 'hq_project' | 'hq_template'
 /*
  * 受信箱の幅640の器を、作ってあるものを選ぶ窓へ共通化（・163・164・165・175）。
  * 行の選択は下書きで、確定したときだけ呼び出し元へ返す。
@@ -10,6 +11,8 @@ import type { StatusBadgeTone } from './status-badge'
 export interface EntityPickerItem {
   id: string
   name: string
+  /** 「指定なし」「すべて」など。各フォルダでも選べるが資産の件数には含めない。 */
+  isDefault?: boolean
   /** 候補自身の印の色。指定しない候補は既存の札の色を使う。 */
   color?: string | null
   /** 置き場のフォルダ。null は未分類。undefined はフォルダを持たない種類。 */
@@ -174,6 +177,9 @@ export type MultiProps = {
 }
 
 export type FieldBase = {
+  /** 既存のフォルダAPIを持つ種類。窓を開いたときに分類を読む。 */
+  kind?: EntityKind
+  folderAccountId?: string | null
   /** 欄の名前（読み上げと窓の題に使う）。 */
   label: string
   /** 何を選ぶか（「テンプレート」）。窓の題「〇〇を選ぶ」と空のときの文に使う。 */

@@ -125,7 +125,7 @@ export default function EventConfirm() {
         idemKey,
       );
       if (!request.isCurrent(generation)) return;
-      const startsAt = `startsAt=${encodeURIComponent(slot?.starts_at ?? '')}`;
+      const startsAt = `startsAt=${encodeURIComponent(slot?.starts_at ?? '')}&endsAt=${encodeURIComponent(slot?.ends_at ?? '')}`;
       if (res && 'waitlisted' in res && res.waitlisted === true && typeof res.slot_id === 'string' && res.slot_id === slotId) {
         // 完了画面で自分の待ち (順番・やめる) を探すため、待ちに入った枠を渡す。
         goDone(`status=waitlisted&waitSlot=${encodeURIComponent(res.slot_id)}&${startsAt}`);
@@ -143,6 +143,7 @@ export default function EventConfirm() {
       const code = e.body?.error;
       const msg = (() => {
         switch (code) {
+          case 'waitlist_disabled': return 'この店ではキャンセル待ちを受け付けていません。空いている日時を選び直してください。';
           case 'slot_full': return 'すでに満員になりました。別の日時をお選びください。';
           case 'over_friend_limit': return `この${words.event}への予約上限に達しています。`;
           case 'duplicate_friend_booking': return `この時間はすでに申し込み済みです。${words.myEvents}で確認してください。`;
@@ -194,13 +195,17 @@ export default function EventConfirm() {
     );
   }
 
+  const validDates = Number.isFinite(Date.parse(slot.starts_at)) && Number.isFinite(Date.parse(slot.ends_at));
+  const eventSpan = validDates ? formatJstEventSpan(slot.starts_at, slot.ends_at) : '—';
+  const eventDateTime = eventSpan.includes(' 〜 ') ? eventSpan.replace(' 〜 ', '\n〜 ') : eventSpan.replace(/）(?=\d{2}:)/, '）\n');
+
   const availabilityChecked = availabilityReadKey === JSON.stringify([id, slotId, reloadKey]);
   const availability = availabilityChecked ? availabilityText(event, slot) : '確認しています';
   const availabilityNote = '空きは確保されていません。受付結果は送信時の空き状況で決まります。'
     + (event.waitlist_enabled === 1 ? 'キャンセル待ちになる場合があります。' : '');
 
   // 期限があれば日時で出す（板 「キャンセルは 10月10日 18:00 まで。」）。無ければ「自分のイベント」へ案内する。
-  const cancelText = event.cancel_deadline_hours_before != null
+  const cancelText = validDates && event.cancel_deadline_hours_before != null
     ? `キャンセルは ${formatJstDeadline(slot.starts_at, event.cancel_deadline_hours_before)} まで。`
     : `キャンセルは期限まで「${words.myEvents}」からできます（期限は${words.event}ごとに違います）。`;
   const infoText = event.requires_approval === 1
@@ -215,7 +220,7 @@ export default function EventConfirm() {
         <h1 className="text-xl font-bold text-ink">内容を確かめてください</h1>
         <dl data-liff-card className="divide-y divide-liff-divider rounded-(--liff-radius-lg) bg-canvas px-3.5 py-1 outline outline-1 -outline-offset-1 outline-liff-line">
           <Row label={words.event} value={event.name} />
-          <Row label="日時" value={formatJstEventSpan(slot.starts_at, slot.ends_at)} />
+          <Row label="日時" value={eventDateTime} multiline />
           {event.venue_name && <Row label="場所" value={event.venue_name} />}
           {event.venue_address && <Row label="住所" value={event.venue_address} />}
           <Row label="枠全体の空き（確認時点）" value={availability} stacked />
@@ -330,11 +335,11 @@ export default function EventConfirm() {
 }
 
 /** 確認の1行。板  は 1行 40 (線を含む)・鍵と値は上ぞろえ (予約の確認と同じ)。 */
-function Row({ label, value, stacked = false }: { label: string; value: string; stacked?: boolean }) {
+function Row({ label, value, stacked = false, multiline = false }: { label: string; value: string; stacked?: boolean; multiline?: boolean }) {
   return (
-    <div className={stacked ? "flex flex-col items-start gap-1 py-2.5" : "flex h-10 items-start gap-2 py-2.5"}>
+    <div className={multiline ? "flex items-start gap-2 py-2.5" : stacked ? "flex flex-col items-start gap-1 py-2.5" : "flex h-10 items-start gap-2 py-2.5"}>
       <dt className={stacked ? "text-xs text-liff-sub" : "w-18 shrink-0 text-xs text-liff-sub"}>{label}</dt>
-      <dd className={stacked ? "w-full min-w-0 truncate text-sm font-semibold text-ink" : "min-w-0 flex-1 truncate text-sm font-semibold text-ink"} title={value}>
+      <dd className={multiline ? "min-w-0 flex-1 whitespace-pre-line text-sm font-semibold text-ink" : stacked ? "w-full min-w-0 truncate text-sm font-semibold text-ink" : "min-w-0 flex-1 truncate text-sm font-semibold text-ink"} title={value.replaceAll('\n', ' ')}>
         {value}
       </dd>
     </div>

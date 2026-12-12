@@ -146,9 +146,10 @@ describe('運営のお問い合わせ：集計・一覧再取得・契約先読�
     render(<OpsSupportV8 />)
     expect(await screen.findByText('件名1')).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: /状態で絞る/ }))
-    const inProgress = [...document.querySelectorAll('[role="option"]')].find((el) => el.textContent?.includes('対応中')) as HTMLElement
-    fireEvent.click(inProgress.querySelector('button') ?? inProgress)
+    const inProgress = within(document.querySelector('[data-filter-chips]') as HTMLElement).getByRole('button', { name: /対応中/ })
+    fireEvent.click(inProgress)
+    expect(inProgress.getAttribute('aria-pressed')).toBe('true')
+    await waitFor(() => expect(net.tickets).toHaveBeenLastCalledWith(expect.objectContaining({ stage: 'in_progress' })))
 
     expect(await screen.findByText(/チケットの一覧を更新できませんでした/)).toBeTruthy()
     const listSection = screen.getByLabelText('チケットの一覧')

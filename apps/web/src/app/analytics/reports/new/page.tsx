@@ -1,4 +1,6 @@
 'use client'
+import PageLoadFrame from '@/components/templates/page-load-frame'
+
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import { canManageRole, useStaffRole } from '@/lib/staff-role'
 import { SettingsFormRow } from '@/components/shared/settings-form-card'
@@ -1089,10 +1091,10 @@ function AnalyticsReportFormPage() {
     busy: saving || compareBusy || latestBusy,
   })
 
-  if (accountLoading || loading) return <ListState kind="loading" title="定期レポートを読み込んでいます" />
-  if (!selectedAccountId) return <ListState kind="empty" title="LINE公式アカウントを選んでください" description="上のバーで、レポートを作るLINE公式アカウントを選んでください。" />
+  if (accountLoading || loading) return <PageLoadFrame title={editId ? '定期レポートを直す' : '定期レポートをつくる'}>{<ListState kind="loading" title="定期レポートを読み込んでいます" />}</PageLoadFrame>
+  if (!selectedAccountId) return <PageLoadFrame title={editId ? '定期レポートを直す' : '定期レポートをつくる'}>{<ListState kind="empty" title="LINE公式アカウントを選んでください" description="上のバーで、レポートを作るLINE公式アカウントを選んでください。" />}</PageLoadFrame>
   // 一覧の取得失敗を「見つかりません」へ化けさせない。一時障害はやり直せる画面を先に出す。
-  if (error && !options) return <ListState kind="error" title="定期レポートを表示できませんでした" description={error} onRetry={() => setReloadSeq((n) => n + 1)} />
+  if (error && !options) return <PageLoadFrame title={editId ? '定期レポートを直す' : '定期レポートをつくる'}>{<ListState kind="error" title="定期レポートを表示できませんでした" description={error} onRetry={() => setReloadSeq((n) => n + 1)} />}</PageLoadFrame>
   // R454: 1回送信の依頼は結果の表示にする（しまうと一覧から消えるため）。
   if (oneTime && selectedAccountId) {
     return (
@@ -1105,17 +1107,17 @@ function AnalyticsReportFormPage() {
       />
     )
   }
-  if (editLoadFailed) return <ListState kind="error" title="定期レポートを表示できませんでした" description="通信が切れたか、サーバーが応えませんでした。もう一度読み込んでください。" onRetry={() => setReloadSeq((n) => n + 1)} />
-  if (editMissing || (editing === null && editId)) return <ListState kind="error" title="定期レポートが見つかりませんでした" description="一覧から選び直してください。" />
-  if (editing?.isOneTime) return <ListState kind="empty" title="1回だけ送る依頼は変更できません" description="同じ内容が必要なときは、新しく作ってください。" />
-  if (!options) return (
+  if (editLoadFailed) return <PageLoadFrame title={editId ? '定期レポートを直す' : '定期レポートをつくる'}>{<ListState kind="error" title="定期レポートを表示できませんでした" description="通信が切れたか、サーバーが応えませんでした。もう一度読み込んでください。" onRetry={() => setReloadSeq((n) => n + 1)} />}</PageLoadFrame>
+  if (editMissing || (editing === null && editId)) return <PageLoadFrame title={editId ? '定期レポートを直す' : '定期レポートをつくる'}>{<ListState kind="error" title="定期レポートが見つかりませんでした" description="一覧から選び直してください。" />}</PageLoadFrame>
+  if (editing?.isOneTime) return <PageLoadFrame title={editId ? '定期レポートを直す' : '定期レポートをつくる'}>{<ListState kind="empty" title="1回だけ送る依頼は変更できません" description="同じ内容が必要なときは、新しく作ってください。" />}</PageLoadFrame>
+  if (!options) return <PageLoadFrame title={editId ? '定期レポートを直す' : '定期レポートをつくる'}>{(
     <ListState
       kind="empty"
       title="受け取るログインユーザーがいません"
       description="先に、受け取る人をログインユーザーへ追加してください。"
       action={<Button href="/staff">ログインユーザーを確認する</Button>}
     />
-  )
+  )}</PageLoadFrame>
 
   return (
     <div className="report-v8-page" ref={reportRef} data-design-node={updateConflict ? 'G83vi' : 'H5UoIu'}>
@@ -1219,7 +1221,7 @@ function AnalyticsReportFormPage() {
           </Card>
           <Card variant="form" gap="normal">
             <CardHeader size="stacked" title="いつ送りますか" help={<HelpTip label="送信時刻の基準">時刻は {options.timeZone} で計算します。</HelpTip>} />
-            <SettingsFormRow layout="columns">
+            <SettingsFormRow layout="columns" keepColumns>
               <Field label="間かく" required><Select aria-label="間かく" value={cadence} onChange={(value) => setCadence(value as 'weekly' | 'monthly')} options={[{ value: 'weekly', label: '毎週' }, { value: 'monthly', label: '毎月' }]} size="full" /></Field>
               {cadence === 'weekly' ? <Field label="送る曜日" required><Select aria-label="送る曜日" value={weekday} onChange={setWeekday} options={WEEKDAY_JA.map((day, value) => ({ value: String(value), label: `${day}曜` }))} size="full" /></Field> : <Field label="送る日" required><Select aria-label="送る日" value={monthDay} onChange={setMonthDay} options={Array.from({ length: 28 }, (_, index) => ({ value: String(index + 1), label: `${index + 1}日` }))} size="full" /></Field>}
               <Field label="送る時刻" required><TimeField id="report-send-time" invalid={!!fieldMessage('report-send-time')} aria-describedby={fieldMessage('report-send-time') ? 'report-send-time-error' : undefined} value={sendTime} onChange={(value) => { setSendTime(value); setValidation(null) }} aria-label="送る時刻" />{fieldMessage('report-send-time') && <p id="report-send-time-error" className="report-v8-fieldError" role="alert">{fieldMessage('report-send-time')}</p>}</Field>
@@ -1239,9 +1241,9 @@ function AnalyticsReportFormPage() {
                 const fieldsDisabled = !alertsEnabled || !draft.enabled
                 return <li key={def.id}><Card surface="inset" corner="control" padding="compact" layout="vertical" gap="var(--polish-space-field)">
                   <Checkbox checked={draft.enabled} disabled={!alertsEnabled} title={!alertsEnabled ? '「大きな変化を知らせる」をオンにすると選べます' : undefined} aria-label={`${def.name}を使う`} onCheckedChange={(checked) => setAlertDrafts((current) => ({ ...current, [def.id]: { ...current[def.id], enabled: checked } }))}><strong>{def.id === 'friend_adds' ? '友だちが減った' : def.id === 'block_rate' ? 'ブロックが増えた' : '成果が0件のまま続いた'}</strong></Checkbox>
-                  <SettingsFormRow layout="columns">
-                    <Field label={def.id === 'conversions' ? '続いた日数' : def.id === 'block_rate' ? 'ブロック率のしきい値' : 'しきい値'} required><NumberInput unit={def.id === 'conversions' ? '日' : '%'} id={`report-alert-${def.id}-threshold`} aria-invalid={!!fieldMessage(`report-alert-${def.id}-threshold`) || undefined} aria-describedby={fieldMessage(`report-alert-${def.id}-threshold`) ? `report-alert-${def.id}-threshold-error` : undefined} type="number" min={0} step={def.step} inputMode="decimal" aria-label={def.thresholdLabel} value={draft.threshold} disabled={fieldsDisabled} onChange={(event) => setAlertDrafts((current) => ({ ...current, [def.id]: { ...current[def.id], threshold: event.target.value } }))} />{fieldMessage(`report-alert-${def.id}-threshold`) && <p id={`report-alert-${def.id}-threshold-error`} className="report-v8-fieldError" role="alert">{fieldMessage(`report-alert-${def.id}-threshold`)}</p>}</Field>
-                    <Field label="判定に必要な最低件数" required help="集計できた件数が、この数以上のときだけ判定します。"><NumberInput unit="件" id={`report-alert-${def.id}-sample`} aria-invalid={!!fieldMessage(`report-alert-${def.id}-sample`) || undefined} aria-describedby={fieldMessage(`report-alert-${def.id}-sample`) ? `report-alert-${def.id}-sample-error` : undefined} type="number" min={1} step={1} inputMode="numeric" aria-label={def.sampleLabel} value={draft.minimumSample} disabled={fieldsDisabled} onChange={(event) => setAlertDrafts((current) => ({ ...current, [def.id]: { ...current[def.id], minimumSample: event.target.value } }))} />{fieldMessage(`report-alert-${def.id}-sample`) && <p id={`report-alert-${def.id}-sample-error`} className="report-v8-fieldError" role="alert">{fieldMessage(`report-alert-${def.id}-sample`)}</p>}</Field>
+                  <SettingsFormRow layout="columns" keepColumns>
+                    <Field label={def.id === 'conversions' ? '続いた日数' : def.id === 'block_rate' ? 'ブロック率のしきい値' : 'しきい値'} required><NumberInput short unit={def.id === 'conversions' ? '日' : '%'} id={`report-alert-${def.id}-threshold`} aria-invalid={!!fieldMessage(`report-alert-${def.id}-threshold`) || undefined} aria-describedby={fieldMessage(`report-alert-${def.id}-threshold`) ? `report-alert-${def.id}-threshold-error` : undefined} type="number" min={0} step={def.step} inputMode="decimal" aria-label={def.thresholdLabel} value={draft.threshold} disabled={fieldsDisabled} onChange={(event) => setAlertDrafts((current) => ({ ...current, [def.id]: { ...current[def.id], threshold: event.target.value } }))} />{fieldMessage(`report-alert-${def.id}-threshold`) && <p id={`report-alert-${def.id}-threshold-error`} className="report-v8-fieldError" role="alert">{fieldMessage(`report-alert-${def.id}-threshold`)}</p>}</Field>
+                    <Field label="判定に必要な最低件数" required help="集計できた件数が、この数以上のときだけ判定します。"><NumberInput short unit="件" id={`report-alert-${def.id}-sample`} aria-invalid={!!fieldMessage(`report-alert-${def.id}-sample`) || undefined} aria-describedby={fieldMessage(`report-alert-${def.id}-sample`) ? `report-alert-${def.id}-sample-error` : undefined} type="number" min={1} step={1} inputMode="numeric" aria-label={def.sampleLabel} value={draft.minimumSample} disabled={fieldsDisabled} onChange={(event) => setAlertDrafts((current) => ({ ...current, [def.id]: { ...current[def.id], minimumSample: event.target.value } }))} />{fieldMessage(`report-alert-${def.id}-sample`) && <p id={`report-alert-${def.id}-sample-error`} className="report-v8-fieldError" role="alert">{fieldMessage(`report-alert-${def.id}-sample`)}</p>}</Field>
                   </SettingsFormRow>
                 </Card></li>
               })}

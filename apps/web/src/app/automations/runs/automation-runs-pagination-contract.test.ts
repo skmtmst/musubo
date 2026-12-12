@@ -113,7 +113,7 @@ describe('実行記録のページ送りと表示範囲', () => {
     expect(container.textContent).toContain('21〜35')
 
     // 絞り込み条件を切り替えると offset=0 に戻る
-    const filterTab = screen.getByRole('tab', { name: /失敗/ })
+    const filterTab = screen.getByRole('button', { name: /失敗/ })
     fireEvent.click(filterTab)
     await advanceDebounce()
 

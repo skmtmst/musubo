@@ -145,11 +145,12 @@ export function useScenarioReads({
           category: t.category,
           messageType: t.messageType,
           messageContent: t.messageContent,
+          folderId: t.folderId,
           question: (t.question as ScenarioQuestion | null) ?? null,
         })))
       }
       if (tagRes && tagRes.success) {
-        setTags(tagRes.data.map((t) => ({ id: t.id, name: t.name })))
+        setTags(tagRes.data.map((t) => ({ id: t.id, name: t.name, groupId: t.groupId })))
       }
     })
     return () => { cancelled = true }

@@ -179,9 +179,11 @@ describe('成果地点の差し替え先は起点・計測方法・対象URLを�
     const source = await createPoint(sqlite, '地点A');
     await createPoint(sqlite, '地点B', { sourceType: 'tag_added' });
     const compatible = await createPoint(sqlite, '地点C');
+    sqlite.prepare('UPDATE conversion_points SET folder_id=? WHERE id=?').run('folder-goals', compatible);
 
     const impact = await getConversionDefinitionDeleteImpact(asD1(sqlite), source, SCOPE);
     expect(impact!.replacementCandidates.map((row) => row.id)).toEqual([compatible]);
+    expect(impact!.replacementCandidates[0].folderId).toBe('folder-goals');
   });
 });
 
