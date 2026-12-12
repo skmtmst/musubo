@@ -34,6 +34,12 @@ const linePayload = (names: string[] = []) => ({ success: true, data: names.map(
   status: 'unread', isUnread: true, lastMessageAt: '2026-09-01T00:00:00.000Z',
   lastMessageContent: name, lastMessageType: 'text', lastMessageDirection: 'incoming',
 })) })
+const emailPayload = (names: string[] = []) => ({ success: true, data: names.map((name) => ({
+  id: `email:${name}`, channel: 'email', emailSource: 'account', lineAccountId: 'account-a',
+  connectionId: 'conn-a', threadId: `mail-${name}`, friendId: '', friendName: name, operatorId: null,
+  status: 'unread', isUnread: true, canReply: false, revision: 1, lastMessageAt: '2026-09-01T00:00:00.000Z',
+  lastMessageContent: name, lastMessageType: 'text', lastMessageDirection: 'incoming',
+})) })
 function base(url: URL) {
   if (url.pathname === '/api/account-email/account-a/connection') {
     return response({ success: true, data: { status: 'connected', connectionId: 'conn-a', canReply: false, checkedAt: '2026-09-01T00:00:00Z' } })
@@ -126,7 +132,7 @@ test('再読み込みボタンで同じ条件の一覧を取り直し、成功�
   expect(calls.filter((url) => url.pathname === '/api/chats').length).toBeGreaterThanOrEqual(2)
 })
 
-test.each(['all', 'email'])('メール一覧の失敗は共通の知らせで示し、同じ経路を読み直せる（%s）', async channel => {
+test.each(['all', 'email'])('メール接続確認の失敗は共通の知らせで示し、同じ経路を読み直せる（%s）', async channel => {
   fixture.params = new URLSearchParams(`channel=${channel}`)
   let fail = true
   handler = url => {
@@ -177,6 +183,60 @@ test('メールだけ見ている画面ではLINE一覧の失敗行を出さな�
   ).toBeTruthy())
   expect(retryButton()).toBeUndefined()
   expect(list().textContent).not.toContain('LINE の会話を読み込めませんでした。')
+})
+
+test('接続確認後のメール一覧の失敗は一覧で知らせ、同じ条件で取り直して回復する', async () => {
+  fixture.params = new URLSearchParams('channel=email&status=unread')
+  let fail = true
+  handler = (url) => {
+    if (url.pathname === '/api/chats' && url.searchParams.get('channel') === 'email') {
+      return fail ? response({ success: false, error: 'email list down' }, 503) : response(emailPayload(['佐藤メール']))
+    }
+    return base(url)
+  }
+  await act(async () => root.render(<ChatsPage />))
+  await settle()
+  await eventually(() => expect(retryButton()).toBeTruthy())
+  expect(list().textContent).toContain('メールを読み込めませんでした。')
+  expect(list().textContent).not.toContain('email list down')
+  expect(list().querySelector('[data-inbox-list-state="empty"]')).toBeNull()
+  const emailListCalls = () => calls.filter((url) => url.pathname === '/api/chats' && url.searchParams.get('channel') === 'email')
+  const before = emailListCalls().length
+  expect(before).toBeGreaterThanOrEqual(1)
+  expect(emailListCalls().at(-1)?.searchParams.get('status')).toBe('unread')
+
+  fail = false
+  await act(async () => { retryButton()!.click() })
+  await settle()
+  await eventually(() => expect(list().textContent).toContain('佐藤メール'))
+  expect(retryButton()).toBeUndefined()
+  expect(list().textContent).not.toContain('メールを読み込めませんでした。')
+  expect(emailListCalls().length).toBe(before + 1)
+  expect(emailListCalls().at(-1)?.searchParams.get('status')).toBe('unread')
+  expect(emailListCalls().at(-1)?.searchParams.get('lineAccountId')).toBe('account-a')
+})
+
+test('接続確認後のメール一覧が不正データのときも失敗として扱い、再読み込みで回復する', async () => {
+  fixture.params = new URLSearchParams('channel=email')
+  let malformed = true
+  handler = (url) => {
+    if (url.pathname === '/api/chats' && url.searchParams.get('channel') === 'email') {
+      return malformed ? response({ success: true, data: null }, 200) : response(emailPayload(['高橋メール']))
+    }
+    return base(url)
+  }
+  await act(async () => root.render(<ChatsPage />))
+  await settle()
+  await eventually(() => expect(retryButton()).toBeTruthy())
+  expect(list().textContent).toContain('メールを読み込めませんでした。')
+  expect(list().querySelector('[data-inbox-list-state="empty"]')).toBeNull()
+
+  malformed = false
+  await act(async () => { retryButton()!.click() })
+  await settle()
+  await eventually(() => expect(list().textContent).toContain('高橋メール'))
+  expect(retryButton()).toBeUndefined()
+  expect(list().textContent).not.toContain('メールを読み込めませんでした。')
 })
 
 test('同条件の読み直しでは会話を残し、遅い更新だけ「更新中」を出す', async () => {

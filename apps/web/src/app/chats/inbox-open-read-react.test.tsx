@@ -90,6 +90,7 @@ function responseFor(url: URL, init?: RequestInit): Response | Promise<Response>
     })
   }
   if (url.pathname === '/api/account-email/account-a/threads/mail-a/read' && init?.method === 'POST') {
+    expect(init.body).toBe('{}')
     fixture.readCalls.push(url.pathname)
     if (fixture.readStatus !== 200) return json({success:false,error:'failed'},fixture.readStatus)
     fixture.savedEmailRead = true

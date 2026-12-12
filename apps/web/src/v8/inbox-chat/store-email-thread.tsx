@@ -37,6 +37,9 @@ export default function StoreEmailThread({ item, onRead, onBack }: { item: Pick<
   const stepUp = useStepUpGate()
   const downloadLock = useRef(false)
   const seq = useRef(0)
+  const extraHistoryRef = useRef(false)
+  const markedReadKeyRef = useRef<string | null>(null)
+  const seenVersionRef = useRef<{ scope: string; at: string | null; revision: number | null }>({ scope: '', at: null, revision: null })
   const scopeRef = useRef(scope); scopeRef.current = scope
   const role = useStaffRole()
   const impersonating = useOpsStatusVisible()
@@ -53,15 +56,70 @@ export default function StoreEmailThread({ item, onRead, onBack }: { item: Pick<
       if (!result.success) throw new Error('Thread failed')
       const next = result.data
       if (!next || next.accountId !== accountId || next.connectionId !== connectionId || next.channel !== 'email' || next.canReply !== false || next.thread.id !== threadId) { setDetail(null); throw new Error('Invalid thread scope') }
-      setDetail(previous => !before || !previous ? next : { ...previous, ...next, messages: Array.from(new Map([...next.messages, ...previous.messages].map(message => [message.id, message])).values()).sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id)) })
+      if (before) extraHistoryRef.current = true
+      setDetail(previous => {
+        if (!previous) return next
+        const keepOlderCursor = !before && extraHistoryRef.current
+        const merged = before ? [...next.messages, ...previous.messages] : [...previous.messages, ...next.messages]
+        const messages = Array.from(new Map(merged.map(message => [message.id, message])).values())
+          .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id))
+        return {
+          ...previous,
+          ...next,
+          messages,
+          hasMoreOlder: keepOlderCursor ? previous.hasMoreOlder : next.hasMoreOlder,
+          oldestCursor: keepOlderCursor ? previous.oldestCursor : next.oldestCursor,
+        }
+      })
     } catch (error) {
-      if (scopeRef.current === scope && seq.current === request) { if (!before || error instanceof ApiError && [403, 404, 410].includes(error.status)) setDetail(null); setError('メールの会話を読み込めませんでした。') }
+      if (scopeRef.current === scope && seq.current === request) { if (error instanceof ApiError && [403, 404, 410].includes(error.status)) setDetail(null); setError('メールの会話を読み込めませんでした。') }
     } finally {
       if (scopeRef.current === scope && seq.current === request) setBusy(false)
     }
   }, [accountId, connectionId, threadId, scope, setDetail])
-  useEffect(() => { void load(); return () => { seq.current++ } }, [load])
-  const markRead = useCallback(async () => {
+  useEffect(() => {
+    extraHistoryRef.current = false
+    markedReadKeyRef.current = null
+    setReadError('')
+    setDownloadError('')
+    void load()
+    return () => { seq.current++ }
+  }, [load])
+  const itemLastMessageAt = item.lastMessageAt ?? item.lastIncomingAt ?? null
+  const itemRevision = typeof item.revision === 'number' ? item.revision : null
+  const loadedLastMessageAt = detail?.messages[detail.messages.length - 1]?.created_at ?? null
+  const loadedRevision = detail?.thread.revision ?? null
+  useEffect(() => {
+    const seen = seenVersionRef.current
+    if (seen.scope !== scope) {
+      seenVersionRef.current = { scope, at: itemLastMessageAt, revision: itemRevision }
+      return
+    }
+    const baselineAt = seen.at ?? loadedLastMessageAt
+    const baselineRevision = seen.revision ?? loadedRevision
+    const parsedNextAt = itemLastMessageAt ? Date.parse(itemLastMessageAt) : NaN
+    const parsedBaselineAt = baselineAt ? Date.parse(baselineAt) : NaN
+    const atAdvanced = itemLastMessageAt !== null && baselineAt !== null && (
+      Number.isFinite(parsedNextAt) && Number.isFinite(parsedBaselineAt)
+        ? parsedNextAt > parsedBaselineAt
+        : itemLastMessageAt > baselineAt
+    )
+    const revisionAdvanced = itemRevision !== null && baselineRevision !== null && itemRevision > baselineRevision
+    if (seen.at === null && baselineAt !== null) seen.at = baselineAt
+    if (seen.revision === null && baselineRevision !== null) seen.revision = baselineRevision
+    if (!atAdvanced && !revisionAdvanced) return
+    seenVersionRef.current = {
+      scope,
+      at: atAdvanced ? itemLastMessageAt : seen.at,
+      revision: revisionAdvanced ? itemRevision : seen.revision,
+    }
+    void load()
+  }, [scope, itemLastMessageAt, itemRevision, loadedLastMessageAt, loadedRevision, load])
+  const latestMessageId = detail ? (detail.messages[detail.messages.length - 1]?.id ?? `thread:${detail.thread.revision}`) : null
+  const readTargetKey = detail && latestMessageId ? `${scope}\u001f${latestMessageId}` : null
+  const markRead = useCallback(async (targetKey: string | null = readTargetKey) => {
+    if (!targetKey) return
+    markedReadKeyRef.current = targetKey
     setReadError('')
     try {
       const result = await withRequestTimeout(api.accountEmail.markRead(accountId, threadId))
@@ -69,9 +127,17 @@ export default function StoreEmailThread({ item, onRead, onBack }: { item: Pick<
       if (!result.success) throw new Error('Read failed')
       onReadRef.current()
       window.dispatchEvent(new Event(INBOX_READ_REFRESH_EVENT))
-    } catch { if (scopeRef.current === scope) setReadError('既読を保存できませんでした。もう一度お試しください。') }
-  }, [accountId, threadId, scope])
-  useEffect(() => { if (detail && canWrite) void markRead() }, [Boolean(detail), canWrite, markRead]) // eslint-disable-line react-hooks/exhaustive-deps -- 本文を初めて開いた後だけ既読を保存する
+    } catch {
+      if (scopeRef.current === scope) {
+        if (markedReadKeyRef.current === targetKey) markedReadKeyRef.current = null
+        setReadError('既読を保存できませんでした。もう一度お試しください。')
+      }
+    }
+  }, [accountId, threadId, scope, readTargetKey])
+  useEffect(() => {
+    if (!readTargetKey || !canWrite || markedReadKeyRef.current === readTargetKey) return
+    void markRead(readTargetKey)
+  }, [readTargetKey, canWrite, markRead])
   const download = async (id: string, filename: string) => {
     if (downloadLock.current || !canWrite || readPermissionSessionSnapshot()?.impersonation) return
     downloadLock.current = true

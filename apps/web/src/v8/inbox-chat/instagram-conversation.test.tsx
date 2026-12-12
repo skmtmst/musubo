@@ -5,7 +5,7 @@ import { api, ApiError } from '@/lib/api'
 import type { InstagramInboxConversation } from '@line-crm/shared'
 import { rememberSessionSnapshot, forgetSessionSnapshot } from '@/lib/session-snapshot'
 import * as readCache from '@/lib/api/transport/read-cache'
-import { UNANSWERED_REFRESH_EVENT } from '@/lib/events'
+import { INBOX_READ_REFRESH_EVENT, UNANSWERED_REFRESH_EVENT } from '@/lib/events'
 import { forgetStaffIdentity, rememberStaffIdentity } from '@/lib/staff-identity-state'
 import type { StaffMember } from '@line-crm/shared'
 import InstagramConversation from './instagram-conversation'
@@ -19,8 +19,8 @@ const hoursAgo = (hours: number) => new Date(Date.now() - hours * 60 * 60 * 1000
 const incoming = (id: string, hours: number) => ({ id, direction: 'incoming' as const, content: 'こんにちは', createdAt: hoursAgo(hours) })
 type Detail = Awaited<ReturnType<typeof api.instagram.conversation>>['data']
 
-function Harness({ target = chat, role = 'owner', onChanged = () => {} }: { target?: InstagramInboxConversation | null; role?: string | null; onChanged?: () => void }) {
-  const thread = useInstagramThread(target, role, onChanged)
+function Harness({ target = chat, role = 'owner', onChanged = () => {}, onRead }: { target?: InstagramInboxConversation | null; role?: string | null; onChanged?: () => void; onRead?: () => void }) {
+  const thread = useInstagramThread(target, role, onChanged, onRead)
   return target ? <>
     <InstagramConversation chat={target} thread={thread} panel={{ open: false, onToggle: () => {} }} onBack={() => {}} />
   </> : null
@@ -89,29 +89,103 @@ describe('Instagram の会話を開いて返す', () => {
     expect(send).not.toHaveBeenCalled()
   })
 
-  it('期限切れの会話を開いたまま新着が届いたら、本文と期限を読み直して返信できるようにする', async () => {
+  it('期限切れの会話を開いたまま新着が届いたら、本文と期限を読み直して既読も更新し返信できるようにする', async () => {
+    const arrival = { id: 'm2', direction: 'incoming' as const, content: 'まだ間に合いますか', createdAt: hoursAgo(0) }
+    const sent = { id: 'out-1', direction: 'outgoing' as const, content: '間に合います', createdAt: new Date().toISOString() }
     const conversation = vi.spyOn(api.instagram, 'conversation')
       .mockResolvedValueOnce({ success: true, data: { replyState: 'ready', pendingReply: null, messages: [incoming('m1', 25)] } as Detail })
-      .mockResolvedValue({ success: true, data: { replyState: 'ready', pendingReply: null, messages: [incoming('m1', 25), { id: 'm2', direction: 'incoming', content: 'まだ間に合いますか', createdAt: hoursAgo(0) }] } as Detail })
-    vi.spyOn(api.instagram, 'markConversationRead').mockResolvedValue({ success: true, data: { messageId: 'sent', replayed: false } })
+      .mockResolvedValueOnce({ success: true, data: { replyState: 'ready', pendingReply: null, messages: [incoming('m1', 25), arrival] } as Detail })
+      .mockResolvedValue({ success: true, data: { replyState: 'ready', pendingReply: null, messages: [incoming('m1', 25), arrival, sent] } as Detail })
+    const read = vi.spyOn(api.instagram, 'markConversationRead').mockResolvedValue({ success: true, data: { messageId: 'sent', replayed: false } })
     const send = vi.spyOn(api.instagram, 'sendReply').mockResolvedValue({ success: true, data: { messageId: 'sent', replayed: false } })
     const stale = { ...chat, lastMessageAt: hoursAgo(25) }
     const { rerender } = render(<Harness target={stale} />)
     expect(await screen.findByText('最後のお客さまのメッセージから24時間を過ぎたため返信できません。')).toBeTruthy()
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(1))
     // 一覧の定期更新で同じ行が返っただけ（時刻が同じ）なら読み直さない。
     rerender(<Harness target={{ ...stale }} />)
     await act(async () => { await Promise.resolve() })
     expect(conversation).toHaveBeenCalledTimes(1)
-    // 一覧の定期更新で最終受信の時刻が進んだ。
+    expect(read).toHaveBeenCalledTimes(1)
+    // 一覧の定期更新で最終受信の時刻が進んだ。新着を表示したら本人の既読も更新する。
     rerender(<Harness target={{ ...stale, lastMessageAt: hoursAgo(0) }} />)
     expect(await screen.findByText('まだ間に合いますか')).toBeTruthy()
     expect(conversation).toHaveBeenCalledTimes(2)
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2))
     expect(screen.queryByText('最後のお客さまのメッセージから24時間を過ぎたため返信できません。')).toBeNull()
     expect(screen.getByText(/^返信の期限 .*（あと2[34]時間）$/)).toBeTruthy()
     fireEvent.change(screen.getByLabelText('メッセージを入力'), { target: { value: '間に合います' } })
     fireEvent.click(screen.getByRole('button', { name: '送る' }))
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
     expect(send.mock.calls[0].slice(0, 3)).toEqual(['a1', 'm2', '間に合います'])
+    // 送信済みメッセージが増えて本文を取り直しても、最後の受信IDは変わらないので既読を二重に送らない。
+    await waitFor(() => expect(conversation).toHaveBeenCalledTimes(3))
+    expect(read).toHaveBeenCalledTimes(2)
+  })
+
+  it('同じ本文の定期取り直しでは既読を二重に送らず、新着時の保存失敗・再試行・店切替・閲覧のみを守る', async () => {
+    const first = incoming('m1', 2)
+    const second = { id: 'm2', direction: 'incoming' as const, content: '追加の質問です', createdAt: hoursAgo(1) }
+    const otherShopMessage = { id: 'm-b1', direction: 'incoming' as const, content: '別店舗の問い合わせ', createdAt: hoursAgo(0) }
+    const conversation = vi.spyOn(api.instagram, 'conversation')
+      .mockResolvedValueOnce({ success: true, data: { replyState: 'ready', pendingReply: null, messages: [first] } as Detail })
+      .mockResolvedValueOnce({ success: true, data: { replyState: 'ready', pendingReply: null, messages: [first] } as Detail })
+      .mockResolvedValueOnce({ success: true, data: { replyState: 'ready', pendingReply: null, messages: [first, second] } as Detail })
+      .mockResolvedValue({ success: true, data: { replyState: 'ready', pendingReply: null, messages: [otherShopMessage] } as Detail })
+    let rejectLateRead!: (reason?: unknown) => void
+    const read = vi.spyOn(api.instagram, 'markConversationRead')
+      .mockResolvedValueOnce({ success: true, data: { messageId: 'sent', replayed: false } })
+      .mockRejectedValueOnce(new Error('save failed'))
+      .mockResolvedValueOnce({ success: true, data: { messageId: 'sent', replayed: false } })
+      .mockImplementationOnce(() => new Promise((_, reject) => { rejectLateRead = reject }))
+      .mockResolvedValue({ success: true, data: { messageId: 'sent', replayed: false } })
+    const onRead = vi.fn()
+    const refreshed = vi.fn()
+    window.addEventListener(INBOX_READ_REFRESH_EVENT, refreshed)
+    try {
+      const baseTarget = { ...chat, lastMessageAt: hoursAgo(2) }
+      const view = render(<Harness target={baseTarget} onRead={onRead} />)
+      expect(await screen.findByText('こんにちは')).toBeTruthy()
+      await waitFor(() => expect(read).toHaveBeenCalledTimes(1))
+      expect(onRead).toHaveBeenCalledTimes(1)
+      expect(refreshed).toHaveBeenCalledTimes(1)
+
+      // 定期取り直しで本文を取り直しても、最後の受信メッセージIDが同じ m1 なら既読は送らない
+      view.rerender(<Harness target={{ ...baseTarget, lastMessageAt: hoursAgo(1.5) }} onRead={onRead} />)
+      await waitFor(() => expect(conversation).toHaveBeenCalledTimes(2))
+      expect(read).toHaveBeenCalledTimes(1)
+
+      // 新着 m2 が表示された時に既読保存が失敗したら案内を出し、ボタンを押せば再試行できる
+      view.rerender(<Harness target={{ ...baseTarget, lastMessageAt: hoursAgo(1) }} onRead={onRead} />)
+      expect(await screen.findByText('追加の質問です')).toBeTruthy()
+      expect(await screen.findByText('既読を保存できませんでした。もう一度お試しください。')).toBeTruthy()
+      expect(onRead).toHaveBeenCalledTimes(1)
+      expect(refreshed).toHaveBeenCalledTimes(1)
+
+      fireEvent.click(screen.getByRole('button', { name: '既読を保存する' }))
+      await waitFor(() => expect(read).toHaveBeenCalledTimes(3))
+      await waitFor(() => expect(screen.queryByText('既読を保存できませんでした。もう一度お試しください。')).toBeNull())
+      expect(onRead).toHaveBeenCalledTimes(2)
+      expect(refreshed).toHaveBeenCalledTimes(2)
+
+      // 閲覧のみに切り替わった状態でさらに新着が来ても既読を送らない
+      const third = { id: 'm3', direction: 'incoming' as const, content: '閲覧のみ中の新着', createdAt: hoursAgo(0.5) }
+      conversation.mockResolvedValueOnce({ success: true, data: { replyState: 'ready', pendingReply: null, messages: [first, second, third] } as Detail })
+      view.rerender(<Harness target={{ ...baseTarget, lastMessageAt: hoursAgo(0.5) }} role="viewer" onRead={onRead} />)
+      expect(await screen.findByText('閲覧のみ中の新着')).toBeTruthy()
+      expect(read).toHaveBeenCalledTimes(3)
+
+      // 書ける権限に戻れば m3 を既読にするが、途中で店を切り替えたら旧店の遅い失敗を持ち越さず新店を既読にする
+      view.rerender(<Harness target={{ ...baseTarget, lastMessageAt: hoursAgo(0.5) }} role="owner" onRead={onRead} />)
+      await waitFor(() => expect(read).toHaveBeenCalledTimes(4))
+      view.rerender(<Harness target={{ ...chat, id: 'ig:shop-b', lineAccountId: 'b2', instagramId: 'ig-2', lastMessageAt: hoursAgo(0) }} role="owner" onRead={onRead} />)
+      expect(await screen.findByText('別店舗の問い合わせ')).toBeTruthy()
+      await waitFor(() => expect(read).toHaveBeenLastCalledWith('b2', 'customer', 'ig-2'))
+      await act(async () => { rejectLateRead(new Error('late error from a1')) })
+      expect(screen.queryByText('既読を保存できませんでした。もう一度お試しください。')).toBeNull()
+    } finally {
+      window.removeEventListener(INBOX_READ_REFRESH_EVENT, refreshed)
+    }
   })
 
   it.each([

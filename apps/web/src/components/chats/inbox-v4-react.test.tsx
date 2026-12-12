@@ -227,7 +227,7 @@ describe('受信箱V4で既存機能を失わない', () => {
     await eventually(() => expect(row()!.querySelector('[aria-label="未読"]')).toBeNull())
   })
 
-  it('メールの会話でも頭の担当で選んだ人を、メールの担当の口へ送る', async () => {
+  it('共有メールの会話でも頭の担当で選んだ人を、共有メールの担当の口へ送る', async () => {
     await act(async () => root.render(<EmailThread threadId="thread-1" onBack={() => {}} />))
     await eventually(() => expect(screen.getByRole('button', { name: '担当者を変更する' })).toBeTruthy())
     fireEvent.click(screen.getByRole('button', { name: '担当者を変更する' }))

@@ -25,3 +25,17 @@ it('添付の本人確認トークンをダウンロード要求へ渡す', asyn
   await expect(api.accountEmail.downloadAttachment('shop', 'file', 'memo.txt', { stepUpToken: 'sample-grant' })).rejects.toThrow()
   expect(new Headers(received?.headers).get('X-Step-Up-Token')).toBe('sample-grant')
 })
+
+it('店メールの既読保存は店と会話のパスへ空オブジェクト本文でPOSTする', async () => {
+  const calls: { url: string; init: RequestInit }[] = []
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+    calls.push({ url, init })
+    return new Response(JSON.stringify({ success: true, data: { isUnread: false } }), { status: 200, headers: { 'content-type': 'application/json' } })
+  }))
+  const res = await api.accountEmail.markRead('shop/a', 'thread/1')
+  expect(res.success).toBe(true)
+  expect(calls).toHaveLength(1)
+  expect(calls[0].url).toBe('https://worker.example.org/api/account-email/shop%2Fa/threads/thread%2F1/read')
+  expect(calls[0].init.method).toBe('POST')
+  expect(calls[0].init.body).toBe('{}')
+})

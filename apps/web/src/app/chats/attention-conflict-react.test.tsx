@@ -24,6 +24,7 @@ const net = vi.hoisted(() => ({
   stamp: 'STAMP-1',
   putStatus: 200 as number,
   malformedEmails: false,
+  listMode: 'ok' as 'ok' | 'http503' | 'malformed',
 }))
 
 vi.mock('next/link', () => ({ default: () => null }))
@@ -84,7 +85,25 @@ function installFetch() {
       } }), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }
     if (path.startsWith('/api/chats?')) {
-      return new Response(JSON.stringify({ success: true, data: [] }), {
+      if (net.listMode === 'http503') {
+        return new Response(JSON.stringify({ success: false, error: 'list down' }), {
+          status: 503, headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      if (net.listMode === 'malformed') {
+        return new Response(JSON.stringify({ success: true, data: null }), {
+          status: 200, headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      const rows = url.searchParams.get('channel') === 'email'
+        ? [{
+          id: 'email:mail-1', channel: 'email', emailSource: 'account', lineAccountId: 'account-a',
+          connectionId: 'conn-a', threadId: 'mail-1', friendId: '', friendName: '山田メール',
+          status: 'unread', isUnread: true, canReply: false, revision: 1,
+          lastMessageAt: '2026-09-09T00:00:00.000Z', lastMessageContent: 'お見積り', lastMessageType: 'text', lastMessageDirection: 'incoming',
+        }]
+        : []
+      return new Response(JSON.stringify({ success: true, data: rows }), {
         status: 200, headers: { 'Content-Type': 'application/json' },
       })
     }
@@ -128,6 +147,7 @@ beforeEach(() => {
   net.stamp = 'STAMP-1'
   net.putStatus = 200
   net.malformedEmails = false
+  net.listMode = 'ok'
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} })
   installFetch()
   ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -185,13 +205,43 @@ describe('注目切替の競合(N-040 #808)', () => {
     expect(host.textContent).toContain('ほかの変更が先に保存されました')
     expect(starButton()?.getAttribute('aria-label')).toBe('注目にする')
   })
-  it('メールの成功応答に一覧が無いときも、LINEの会話と失敗の案内を保つ', async () => {
+  it('メール接続確認の成功応答に中身が無いときも、LINEの会話と失敗の案内を保つ', async () => {
     net.malformedEmails = true
     await render()
     await flush()
     expect(host.textContent).toContain('メールを読み込めませんでした。')
     expect(starButton()?.getAttribute('aria-label')).toBe('注目にする')
     expect(host.querySelector('[aria-label="メッセージを入力"]')).not.toBeNull()
+  })
+
+  it('接続確認後の一覧が一覧欠落の不正応答でもLINEの会話を保ち、メール一覧の失敗も再試行で回復する', async () => {
+    net.listMode = 'malformed'
+    await render()
+    await flush()
+    expect(host.textContent).toContain('読み込めませんでした。')
+    expect(starButton()?.getAttribute('aria-label')).toBe('注目にする')
+    expect(host.querySelector('[aria-label="メッセージを入力"]')).not.toBeNull()
+
+    fixture.params = new URLSearchParams('channel=email')
+    net.listMode = 'http503'
+    await render()
+    await flush()
+    expect(host.textContent).toContain('メールを読み込めませんでした。')
+
+    net.listMode = 'malformed'
+    const retryFirst = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'もう一度読み込む')
+    expect(retryFirst).toBeTruthy()
+    await act(async () => { retryFirst?.click() })
+    await flush()
+    expect(host.textContent).toContain('メールを読み込めませんでした。')
+
+    net.listMode = 'ok'
+    const retrySecond = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'もう一度読み込む')
+    expect(retrySecond).toBeTruthy()
+    await act(async () => { retrySecond?.click() })
+    await flush()
+    expect(host.textContent).toContain('山田メール')
+    expect(host.textContent).not.toContain('メールを読み込めませんでした。')
   })
 
 })

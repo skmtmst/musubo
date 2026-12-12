@@ -77,6 +77,7 @@ export function useInstagramThread(chat: InstagramInboxConversation | null, role
   const keyTarget = useRef('')
   const [readError, setReadError] = useState('')
   const [readAttempt, setReadAttempt] = useState(0)
+  const markedReadKeyRef = useRef<string | null>(null)
   const key = useRef<string | null>(null)
   const generation = useRef(0)
   const loadSeqRef = useRef(0)
@@ -128,6 +129,7 @@ export function useInstagramThread(chat: InstagramInboxConversation | null, role
     unconfirmedAfterSeqRef.current = 0
     lock.current = false
     resolveLock.current = false
+    markedReadKeyRef.current = null
     setReadError('')
     keyTarget.current = ''
     key.current = null
@@ -159,14 +161,30 @@ export function useInstagramThread(chat: InstagramInboxConversation | null, role
     void load()
   }, [threadKey, lastMessageAt, load])
 
+  const target = detail ? latestIncoming(detail.messages) : null
+  const latestIncomingId = target?.id ?? detail?.messages.filter(message => message.direction === 'incoming').at(-1)?.id ?? null
+  const readTargetKey = threadKey && latestIncomingId ? `${threadKey}\u001f${latestIncomingId}` : null
+
   useEffect(() => {
-    if (!threadKey || !canEdit || !detail || loadFailed) return
+    if (!readTargetKey || !canEdit || loadFailed || markedReadKeyRef.current === readTargetKey) return
     const current = generation.current
+    markedReadKeyRef.current = readTargetKey
     setReadError('')
     void withRequestTimeout(api.instagram.markConversationRead(account, senderId, instagramId))
-      .then(result => { if ((result as { success?: boolean })?.success === false) throw new Error('Read failed'); if (current === generation.current) { onReadRef.current?.(); window.dispatchEvent(new Event(INBOX_READ_REFRESH_EVENT)) } })
-      .catch(() => { if (current === generation.current) setReadError('既読を保存できませんでした。もう一度お試しください。') })
-  }, [threadKey, canEdit, Boolean(detail), loadFailed, readAttempt]) // eslint-disable-line react-hooks/exhaustive-deps -- 相手と権限が替わった時だけ既読にする
+      .then(result => {
+        if ((result as { success?: boolean })?.success === false) throw new Error('Read failed')
+        if (current === generation.current) {
+          onReadRef.current?.()
+          window.dispatchEvent(new Event(INBOX_READ_REFRESH_EVENT))
+        }
+      })
+      .catch(() => {
+        if (current === generation.current) {
+          if (markedReadKeyRef.current === readTargetKey) markedReadKeyRef.current = null
+          setReadError('既読を保存できませんでした。もう一度お試しください。')
+        }
+      })
+  }, [readTargetKey, canEdit, loadFailed, readAttempt]) // eslint-disable-line react-hooks/exhaustive-deps -- 表示した最後の受信メッセージ・相手・権限が替わった時だけ既読にする
 
   useEffect(() => {
     if (!threadKey) return
@@ -174,7 +192,6 @@ export function useInstagramThread(chat: InstagramInboxConversation | null, role
     return () => window.clearInterval(timer)
   }, [threadKey])
 
-  const target = detail ? latestIncoming(detail.messages) : null
   const deadline = detail ? instagramReplyDeadline(detail.messages) : null
   const pending = detail?.pendingReply ?? null
   const blockedReason = detail ? instagramBlockedReason(detail, deadline, now) : ''

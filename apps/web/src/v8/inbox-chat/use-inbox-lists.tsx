@@ -292,7 +292,7 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
       const chatRes = await withRequestTimeout(api.chats.list(buildListParams(null)))
       if (listFilterKeyRef.current !== listFilterKey || chatListRequestRef.current !== requestId) return
       if (responseSeq < appliedListSeqRef.current) return
-      if (chatRes.success) {
+      if (chatRes.success && Array.isArray(chatRes.data)) {
         appliedListSeqRef.current = responseSeq
         setChatListFailed(false)
         const serverRows = chatRes.data
@@ -336,7 +336,7 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
       // 応答なしの要求は時間切れの失敗にし、読み込み中を残さない。
       const chatRes = await withRequestTimeout(api.chats.list(buildListParams(cursor)))
       if (listFilterKeyRef.current !== listFilterKey || chatListRequestRef.current !== requestId) return
-      if (chatRes.success) {
+      if (chatRes.success && Array.isArray(chatRes.data)) {
         const serverRows = chatRes.data
         const rows = applyReadVersions(serverRows, startedAt)
         setChats((prev) => {
@@ -348,6 +348,8 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
         nextCursorRef.current = cursor === undefined ? toListCursor(last) : cursor
         extraPagesLoadedRef.current = true
         setHasMoreChats(cursor === undefined ? serverRows.length === CHAT_PAGE_SIZE : cursor !== null)
+      } else {
+        setError('チャットの追加読み込みに失敗しました。時間をおいて、もう一度お試しください。')
       }
     } catch {
       if (listFilterKeyRef.current !== listFilterKey || chatListRequestRef.current !== requestId) return
@@ -374,7 +376,7 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
       if (listPollRequestRef.current !== requestId) return true
       if (listFilterKeyRef.current !== listFilterKey) return true
       if (responseSeq < minQuietSeqRef.current || responseSeq < appliedListSeqRef.current) return true
-      if (!res.success) return false
+      if (!res.success || !Array.isArray(res.data)) return false
       appliedListSeqRef.current = responseSeq
       const serverRows = res.data
       const rows = applyReadVersions(serverRows, startedAt)
