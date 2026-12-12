@@ -31,6 +31,7 @@
 - [短いスマホの見本への統一と利用画面一覧](phone-preview-size-1211.md)
 - [右欄のプレビューを先頭にする対象画面一覧](preview-first-1211.md)
 - [プレビューの表示順を変えた反映履歴](release-log/unreleased/486-kenta-preview-first-1211.md)
+- [LINE追加料金の確認で理由を区別する反映履歴](release-log/unreleased/470-kenta-hq-billing-worker-1211.md)
 - [面談メニューの会い方の保存修正履歴](release-log/unreleased/430-kenta-meeting-mode-save.md)
 - [一覧の道具の段と運営の前月比の表示修正](release-log/unreleased/401-kenta-list-inset-ops.md)
 - [カルーセル一覧と質問の動きの反映履歴](release-log/unreleased/407-kenta-carousel-qa-actions.md)
@@ -1782,6 +1783,7 @@
 - [Googleの審査の手順書の見直しの反映履歴](release-log/unreleased/432-claude-google-review-manual-fix.md) — 反映履歴、確認 2026-12-10。
 - [統括のバナー生成の配る窓の反映履歴](release-log/unreleased/433-claude-hq-banner-distribute-popup.md) — 反映履歴、確認 2026-12-10。
 - [予約メールのぐるなびの予約者名の直しの反映履歴](release-log/unreleased/438-claude-reservation-mail-gurunavi-name.md) — 反映履歴、確認 2026-12-10。
+- [必須の欄が空でも保存のボタンを押せるようにし、足りない欄を赤い枠で知らせて移るようにした反映履歴](release-log/unreleased/0000-kenta-approval-visuals-1211.md) — 反映履歴、確認 2026-12-11。
 - [自動応答のテンプレート再読込試験の反映履歴](release-log/unreleased/452-kenta-autoreply-test-flake-1211.md) — 反映履歴、確認 2026-12-11。
 - [飲食店の今日の確認で新着予約を確認済みにする反映履歴](release-log/unreleased/448-kenta-today-booking-ack.md) — 反映履歴、確認 2026-12-11。
 - [飲食店のメニュー管理で所要時間が未設定のコースを知らせる反映履歴](release-log/unreleased/454-kenta-course-duration-notice-1211.md) — 反映履歴、確認 2026-12-11。
@@ -1814,6 +1816,10 @@
 
 - [E15・E18 の W3 取り込み](e15-e18-on-w3-1212.md)
 
+- [統括の料金画面の読み込み案内の反映履歴](release-log/unreleased/469-kenta-hq-billing-screens-1211.md)
+
+- [試験モードの決済通知の要確認カード](release-log/unreleased/481-kenta-payment-notice-review-card-1211.md)
+- [列車M1：統括の料金の修正履歴](release-log/unreleased/499-kenta-train-m1-1212.md) — 反映履歴、確認 2026-12-12。
 - [画面の不具合修正の反映履歴](release-log/unreleased/498-kenta-sweep-bugs-1212.md) — 確認 2026-12-12。
 - [共通の一覧と設定内の操作の整理](release-log/unreleased/498-kenta-sweep-common-list-1212.md)
 - [共通の入力・操作・状態表示の反映履歴](release-log/unreleased/498-kenta-sweep-common-form-1212.md) — 反映履歴、確認 2026-12-12。
@@ -1832,3 +1838,5 @@
 - [友だち情報とメッセージの要約の反映履歴](release-log/unreleased/498-kenta-field-flex-1212.md) — 反映履歴、確認 2026-12-12。
 
 - [運営コンソールの共通表示への統一](release-log/unreleased/498-kenta-ops-console-unify-1212.md) — 反映履歴、確認 2026-12-12。
+
+- [保存を押したときの入力不足の案内の統合履歴](release-log/unreleased/0000-kenta-save-a-train-1212.md) — 反映履歴、確認 2026-12-12。

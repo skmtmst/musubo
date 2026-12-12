@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /*
  * V8 統括のバナー生成・一覧（src/v8/hq-banners/list.tsx）の動きの試験。BEHAVIOR.md の主な動きを守る。
- * 数のカード・プロジェクトのカード・作る窓（名前が空なら押せない）・ライブラリの次の12件・
+ * 数のカード・プロジェクトのカード・作る窓（名前が空なら保存せず欄を示す）・ライブラリの次の12件・
  * 閲覧のみには押せないボタン（作る・取り込む・星）を置かない。
  */
 vi.mock('@/components/shared/use-permission-lock-reason', () => ({ usePermissionLockReason: (allowed: boolean) => allowed ? undefined : '統括の管理権限が必要です' }))
@@ -141,10 +141,11 @@ describe('V8 バナー生成・一覧（src/v8/hq-banners）の動き', () => {
     const submit = buttonNamed('作って開く') as HTMLButtonElement
     expect(submit, '作って開くがありません').toBeTruthy()
     expect(submit.disabled).toBe(false)
+    const created = createProject.mock.calls.length
     act(() => { submit.click() })
     await flush()
-    expect(createProject).not.toHaveBeenCalled()
-    expect(document.body.textContent).toContain('保存できません')
+    expect(createProject.mock.calls.length).toBe(created)
+    expect(document.querySelector('[role="alert"][data-missing-input]')?.textContent).toBe('保存できません。プロジェクト名を入れてください。')
     const name = document.querySelector('input[placeholder="例：春の感謝祭 2周年"]') as HTMLInputElement
     fireEvent.change(name, { target: { value: '新しい案件' } })
     await flush()

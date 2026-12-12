@@ -586,8 +586,12 @@ it('開店準備で通常の入力欄を使い、必須3項目で下書きを保
   expect(screen.getByRole('button', { name: '保存する状態' }).textContent).toContain('下書き')
   fireEvent.change(screen.getByRole('textbox', { name: 'メニュー名' }), { target: { value: '季節の会席コース' } })
   fireEvent.change(screen.getByRole('spinbutton', { name: '価格（税込）' }), { target: { value: '8800' } })
+  /* 押せる保存：所要時間が空の間も押せるが、押しても保存しない。 */
   const save = screen.getByRole('button', { name: '保存して追加する' }) as HTMLButtonElement
-  expect(save.disabled).toBe(true)
+  expect(save.disabled).toBe(false)
+  fireEvent.click(save)
+  expect(fixture.createMenu).not.toHaveBeenCalled()
+  expect(document.querySelector('[role="alert"][data-missing-input]')?.textContent).toBe('保存できません。所要時間を入れてください。')
   fireEvent.click(duration)
   fireEvent.click(within(screen.getByRole('option', { name: '2時間30分（150分）' })).getByRole('button'))
   fireEvent.click(save)
@@ -596,4 +600,17 @@ it('開店準備で通常の入力欄を使い、必須3項目で下書きを保
   })))
   expect(screen.queryByText('このメニューを公開しますか？')).toBeNull()
   expect(nav.push).not.toHaveBeenCalled()
+})
+
+it('開店準備の手順待ちは必須が空でも保存を許可しない', async () => {
+  render(<GuideSharedProvider value={{ summary: null, guide: {
+    phase: 'active', stepKey: 'friendAdd', procedureIndex: 0, anchor: null, pausedAnchor: null,
+    start: vi.fn(), pause: vi.fn(), resume: vi.fn(), reset: vi.fn(), advanceProcedure: vi.fn(),
+  } }}><MenuEditPage /></GuideSharedProvider>)
+  await screen.findByRole('button', { name: '所要時間' })
+  const save = screen.getByRole('button', { name: '保存して追加する' }) as HTMLButtonElement
+  expect(save.disabled).toBe(true)
+  fireEvent.click(save)
+  expect(fixture.createMenu).not.toHaveBeenCalled()
+  expect(document.querySelector('[data-missing-input]')).toBeNull()
 })

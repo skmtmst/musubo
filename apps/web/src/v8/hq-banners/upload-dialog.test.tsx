@@ -22,7 +22,7 @@ afterEach(() => { cleanup(); delete document.documentElement.dataset.theme })
 
 it('画像選択後は画面を離れる前に確かめる', async () => {
   render(<><a href="/templates">テンプレート</a><UploadDialogV8 open onClose={vi.fn()} onDone={vi.fn()} /></>)
-  await screen.findByLabelText('選択中の入れるプロジェクト：プロジェクト')
+  await screen.findByLabelText('選択中のプロジェクト：プロジェクト')
   fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [new File(['image'], 'sample.png', { type: 'image/png' })] } })
   fireEvent.click(screen.getByRole('link', { name: 'テンプレート' }))
   expect(screen.getByText('保存していない変更があります')).toBeTruthy()
@@ -46,7 +46,7 @@ it('選んだ画像は確認後だけ送り、失敗しても再試行できる'
   mocks.upload.mockResolvedValueOnce({ success: true, data: {} })
   const done = vi.fn()
   render(<UploadDialogV8 open onClose={() => {}} onDone={done} />)
-  await screen.findByLabelText('選択中の入れるプロジェクト：プロジェクト')
+  await screen.findByLabelText('選択中のプロジェクト：プロジェクト')
   fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [new File(['image'], 'sample.png', { type: 'image/png' })] } })
   expect(mocks.upload).not.toHaveBeenCalled()
   const confirm = screen.getByRole('button', { name: '取り込む' }) as HTMLButtonElement
@@ -60,4 +60,16 @@ it('選んだ画像は確認後だけ送り、失敗しても再試行できる'
   await waitFor(() => expect(done).toHaveBeenCalledWith('p1'))
   expect(mocks.upload).toHaveBeenCalledTimes(2)
   expect(mocks.upload).toHaveBeenLastCalledWith('p1', { filename: 'sample.png', mimeType: 'image/png', data: 'image-data' })
+})
+
+it('プロジェクトが無いときは取り込まず、先に作る案内を出す', async () => {
+  mocks.list.mockResolvedValue({ success: true, data: [] })
+  render(<UploadDialogV8 open onClose={vi.fn()} onDone={vi.fn()} />)
+  const button = screen.getByRole('button', { name: '取り込む' }) as HTMLButtonElement
+  await waitFor(() => expect(screen.queryByText('プロジェクトを読み込んでいます…')).toBeNull())
+  expect(await screen.findByText(/まずプロジェクトを作ってください/)).toBeTruthy()
+  expect(button.disabled).toBe(true)
+  fireEvent.click(button)
+  expect(mocks.upload).not.toHaveBeenCalled()
+  expect(screen.queryByText(/保存できません/)).toBeNull()
 })

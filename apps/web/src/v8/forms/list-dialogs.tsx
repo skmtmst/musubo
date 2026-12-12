@@ -1,5 +1,7 @@
 'use client'
 import { DetailContent, DetailField, DetailInlineEdit } from '@/components/shared/detail-content'
+import type { FormErrors } from '@/lib/use-form-errors'
+import { missingInputsReason } from '@/lib/required-input-reason'
 
 import type { AccountWithStats } from '@/contexts/account-context';
 
@@ -11,7 +13,7 @@ import DetailPanel from '@/components/shared/detail-panel';
 import type { useInlineDetailGuard } from '@/components/shared/use-inline-detail-guard'
 import Dialog,{ DialogActions } from '@/components/shared/dialog';
 import FolderAddDialog from '@/components/shared/folder-add-dialog';
-import { Field } from '@/components/shared/form-controls';
+import { Field, FieldError } from '@/components/shared/form-controls';
 import InlineEdit from '@/components/shared/inline-edit';
 import Notice from '@/components/shared/notice';
 import RadioCard,{ RadioCardGroup } from '@/components/shared/radio-card';
@@ -63,6 +65,8 @@ type RenderFormDialogsContext = {
   removeFolder: () => Promise<void>
   removeForm: (permanentDelete: boolean) => Promise<void>
   renameError: string
+  /** フォーム名の欄の検査（押せる保存で赤くして移る）。 */
+  renameFields: FormErrors
   renameForm: (target: Form, next: string) => Promise<void>
   renameName: string
   renameTarget: Form | null
@@ -90,7 +94,7 @@ type RenderFormDialogsContext = {
   visibleForms: Form[]
 }
 
-export function renderFormDialogs({ active, activeIndex, canEditForms, closeDelete, closeDetail, closeMove, closeRename, deleteError, deleteImpact, deleteImpactLoading, deleteTarget, deleteAccountId, deleting, deletingFolder, deletingFolderCount, editingFolder, folderBusy, folderDialogOpen, folderError, folders, goDetail, loadForms, moveBusy, moveError, moveFolderId, moveForm, moveTarget, openDelete, openDuplicate, openMove, openStop, removeFolder, removeForm, renameError, renameForm, renameName, renameTarget, renameAccountId, renaming, saveRename, selectedAccount, selectedAccountId, setDeletingFolder, setEditingFolder, setFolderDialogOpen, setFolderError, setMoveFolderId, setRenameName, setStopError, setStopRevision, setStopTarget, stopAccepting, stopError, stopImpactLoading, stopping, stopRevision, stopTarget, stopAccountId, visibleForms, detailGuard }: RenderFormDialogsContext) {
+export function renderFormDialogs({ active, activeIndex, canEditForms, closeDelete, closeDetail, closeMove, closeRename, deleteError, deleteImpact, deleteImpactLoading, deleteTarget, deleteAccountId, deleting, deletingFolder, deletingFolderCount, editingFolder, folderBusy, folderDialogOpen, folderError, folders, goDetail, loadForms, moveBusy, moveError, moveFolderId, moveForm, moveTarget, openDelete, openDuplicate, openMove, openStop, removeFolder, removeForm, renameFields, renameError, renameForm, renameName, renameTarget, renameAccountId, renaming, saveRename, selectedAccount, selectedAccountId, setDeletingFolder, setEditingFolder, setFolderDialogOpen, setFolderError, setMoveFolderId, setRenameName, setStopError, setStopRevision, setStopTarget, stopAccepting, stopError, stopImpactLoading, stopping, stopRevision, stopTarget, stopAccountId, visibleForms, detailGuard }: RenderFormDialogsContext) {
   const recommendDelete = deleteImpact?.recommendedAction === 'delete' && deleteImpact.canDelete
   const recommendArchive = deleteImpact?.recommendedAction === 'archive' && deleteImpact.canArchive
   const hasPublishedVersion = Boolean(deleteImpact?.blockers.includes('published'))
@@ -323,8 +327,8 @@ export function renderFormDialogs({ active, activeIndex, canEditForms, closeDele
               variant="primary"
               busy={renaming}
               busyLabel="保存中"
-              disabled={renaming || !renameName.trim()}
-              disabledReason={!renameName.trim() ? 'フォーム名を入力してください。' : undefined}
+              disabled={renaming}
+              missingInput={{ reason: missingInputsReason([{ label: 'フォーム名', value: renameName }]), onPress: () => { renameFields.submit() } }}
               onClick={() => void saveRename()}
             >
               保存する
@@ -333,13 +337,17 @@ export function renderFormDialogs({ active, activeIndex, canEditForms, closeDele
       >
         <OperationTargetSummary accounts={[{ id: renameAccountId ?? '' }]} />
         <Field label="フォーム名" required><SaveErrorField names={["renameName","rename_name"]}><SharedTextField
+            {...renameFields.bind('renameName')}
+            id="form-rename-name"
+            invalid={renameFields.invalid('renameName')}
+            aria-describedby={renameFields.invalid('renameName') ? 'form-rename-name-error' : undefined}
             type="text"
             value={renameName}
             onChange={(e) => setRenameName(e.target.value)}
             disabled={renaming}
             maxLength={100}
             className={styles.panelInput}
-          /></SaveErrorField></Field>
+          /></SaveErrorField><FieldError id="form-rename-name-error">{renameFields.error('renameName')}</FieldError></Field>
         {renameError ? <p className={styles.alertText} role="alert">{renameError}</p> : null}
       </Dialog>
     </>

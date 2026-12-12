@@ -7,7 +7,7 @@ import { useRunningVersion } from '@/lib/use-running-version'
 
 import { operationFailureText } from './health-error'
 import TruncatedText from '@/components/shared/truncated-text'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import Link from '@/components/shared/list-navigation'
 import Button from '@/components/shared/button'
 import { GridTable, GridHeadRow, GridRow, GridCell } from '@/components/shared/grid-table'
@@ -260,6 +260,7 @@ export function HealthPanelV8({
   onManualRunSettled,
   accountCount = null,
   canManage,
+  afterChecks,
 }: {
   accountId: string | null
   manualRunRequest: number
@@ -267,6 +268,8 @@ export function HealthPanelV8({
   onManualRunSettled?: () => void
   accountCount?: number | null
   canManage: boolean
+  /** 確かめていることの表の下・数の帯の上に置く中身（決済通知の要確認）。 */
+  afterChecks?: ReactNode
 }) {
   const runningVersion = useRunningVersion()
   const blankChecks = useCallback((): HealthCheckItem[] => CHECK_DEFINITIONS.map((item) => ({
@@ -589,6 +592,7 @@ export function HealthPanelV8({
           </div>
         </GridTable>
       </section>
+      {afterChecks}
       <KpiBand presentation="band">
         <KpiCard presentation="band" title="止めた回数" value={stats ? stats.stops : null} unit="" detail={statsNote} />
         <KpiCard presentation="band" title="いちばん長かった停止" value={null} valueText={stats?.longest ?? '—'} unit="" detail={statsNote} />

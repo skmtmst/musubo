@@ -1,4 +1,5 @@
 import { AutoFormLeaveGuard, FormLeaveGuard } from '@/components/shared/form-leave-guard'
+import { MissingInputHostReset, MissingInputScope } from '@/components/shared/missing-input-host'
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import type { ReactNode, HTMLAttributes, Ref } from 'react'
 import StickyBar from '@/components/shared/sticky-bar'
@@ -81,13 +82,15 @@ export function CreatePage({ step = null, readOnly, contentDisabled, contentLabe
       {preview ? <PreviewAside aria-label={previewLabel} className={styles.preview} contentClassName={styles.previewContent} data-template-region="preview" data-preview-narrow={hidePreviewWhenNarrow ? 'hidden' : previewCompactWhenNarrow ? 'compact' : undefined} data-content-spacing={contentSpacing} data-preview-surface={previewSurface}>{aside}</PreviewAside> : null}
     </div>
   </>
-  return <PageFrame kind="create" boardId={boardId} elementRef={elementRef} standalone={standalone} heightMode={heightMode ?? (footerActions ? 'viewport' : 'content')} hasFooter={!!footerActions}>
+  const contentBody = <MissingInputHostReset>{body}</MissingInputHostReset>
+  const frame = <PageFrame kind="create" boardId={boardId} elementRef={elementRef} standalone={standalone} heightMode={heightMode ?? (footerActions ? 'viewport' : 'content')} hasFooter={!!footerActions}>
     {dirty === undefined ? <AutoFormLeaveGuard busy={busy} /> : dirty ? <FormLeaveGuard dirty busy={busy} /> : null}
     {/* 閲覧帯は頭の中に置く（tagf）。本文先頭にも知らせが続く画面（notice-after-read-only）だけは、余白を後の知らせへ集約するため頭の直下に置く。 */}
     <PageHeading {...heading} readOnlyBand={readOnlyAfterHeading ? heading.readOnlyBand : readOnly || heading.readOnlyBand} actions={<>{heading.actions}{formActions.secondary.length ? <FormSecondaryActions buttons={formActions.secondary} /> : null}</>} />
-    {contentSpacing === undefined ? <div className={styles.createFlow} data-template-region="create-flow">{body}</div> : body}
+    {contentSpacing === undefined ? <div className={styles.createFlow} data-template-region="create-flow">{contentBody}</div> : contentBody}
     {footerActions ? <div className={styles.footer} data-template-region="footer"><StickyBar actions={formActions.main} outlined={footerOutlined} destructive={destructive} status={status} leadAction={footerLead} /></div> : null}
   </PageFrame>
+  return <MissingInputScope active={Boolean(footerActions)}>{frame}</MissingInputScope>
 }
 
 /** 右の見え方は入力の高さへ収め、長い見本だけを欄の中で送る。 */
