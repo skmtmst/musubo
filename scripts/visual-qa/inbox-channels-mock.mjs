@@ -1,15 +1,17 @@
+import { accountEmailFixtures } from '../../packages/shared/dist/account-email-fixtures.js'
 /** VISUAL_QA_INBOX_CHANNELS=1で3経路の一覧・件数を撮影する。外部通信や保存はしない。 */
 export function inboxChannelsMock(method, pathname, query, enabled = process.env.VISUAL_QA_INBOX_CHANNELS === '1') {
   if (!enabled || method !== 'GET' || !['/api/chats', '/api/chats/quick-counts'].includes(pathname)) return null
   const channel = query.get('channel') || (pathname.endsWith('/quick-counts') ? 'all' : 'line')
   const account = query.get('lineAccountId') || query.get('accountId') || 'acc-1'
+  const email = accountEmailFixtures(account).inbox.items[0]
   const common = { lineAccountId: account, friendPictureUrl: null, operatorId: null, operatorName: null, isAttention: false,
     status: 'unread', revision: 0, notes: null, lastMessageDirection: 'incoming', lastMessageType: 'text', isUnread: true,
     createdAt: '2026-12-12T00:00:00.000Z', updatedAt: '2026-12-12T03:00:00.000Z' }
   const rows = [
     { ...common, id: 'fixture-line', channel: 'line', friendId: 'fixture-line', friendName: '見本のお客さま', lastMessageAt: '2026-12-12T03:00:00.000Z', lastMessageContent: '予約を相談したいです' },
     { ...common, id: 'fixture-instagram', channel: 'instagram', friendId: 'ig-customer-1', instagramId: '170000000000001', instagramUsername: 'example_shop', friendName: 'Instagramユーザー', lastMessageAt: '2026-12-12T02:59:00.000Z', lastMessageContent: '営業時間を教えてください' },
-    { ...common, id: 'fixture-email', channel: 'email', emailSource: 'account', threadId: 'mail-thread-1', connectionId: 'mail-connection-1', canReply: false, friendId: '', friendName: 'メールのお客さま', lastMessageAt: '2026-12-12T02:58:00.000Z', lastMessageContent: '持ち物について教えてください' },
+    { ...common, id: 'fixture-email', channel: 'email', emailSource: 'account', threadId: email.threadId, connectionId: email.connectionId, canReply: false, friendId: '', friendName: 'メールのお客さま', lastMessageAt: '2026-12-12T02:58:00.000Z', lastMessageContent: '持ち物について教えてください' },
   ].filter(row => channel === 'all' || row.channel === channel)
   if (pathname.endsWith('/quick-counts')) {
     const counts = channel => ({ all: rows.filter(row => row.channel === channel).length, reply: rows.filter(row => row.channel === channel).length, overdue: 0 })

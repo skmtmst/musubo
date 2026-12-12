@@ -1,4 +1,5 @@
 import { installMockServerEvents } from './mock-server-events.mjs'
+import { accountEmailInboxMock } from './account-email-inbox-mock.mjs'
 import { instagramInboxMock } from './instagram-inbox-mock.mjs'
 import { bookingSettingsRead } from './booking-settings-mock.mjs'
 import { EVENT_ADMIN_RAW_PATTERNS } from './event-admin-raw.mjs'
@@ -6558,6 +6559,13 @@ const server = createServer((req, res) => {
     res.writeHead(204).end()
     return
   }
+  const accountEmailInbox = accountEmailInboxMock(method, url.pathname, url.searchParams)
+  if (accountEmailInbox) {
+    res.setHeader('Content-Type', 'application/json')
+    res.writeHead(accountEmailInbox.status).end(JSON.stringify(accountEmailInbox.body))
+    return
+  }
+
   const instagramInbox = instagramInboxMock(method, url.pathname, url.searchParams)
   if (instagramInbox) {
     res.setHeader('Content-Type', 'application/json')

@@ -58,9 +58,10 @@ describe('受信経路の選択欄(INBOX-04)', () => {
     const listbox = screen.getByRole('listbox')
     const options = [...listbox.querySelectorAll<HTMLElement>('[role="option"]')]
     expect(options.map((option) => option.textContent)).toEqual([
-      expect.stringContaining('LINE・MAIL'),
+      expect.stringContaining('すべて'),
       expect.stringContaining('LINE'),
-      expect.stringContaining('MAIL'),
+      expect.stringContaining('Instagram'),
+      expect.stringContaining('メール'),
     ])
   })
 
