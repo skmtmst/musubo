@@ -209,11 +209,19 @@ describe('DEEP-13 おまかせと元に戻すは全テーマを初期化しな�
     expect(handlers.onOgImageUrlChange).toHaveBeenCalledWith('https://example.test/og.png')
   })
 
-  it('全初期化は「初期設定に戻す」として別の操作に置く', async () => {
-    const handlers = await render({ value: customTheme })
+  it('リンクの見え方の「初期設定に戻す」はカード設定だけを既定へ戻し、配色・書体・角丸・背景画像を残す', async () => {
+    const handlers = await render({
+      value: customTheme,
+      ogTitle: '設定済みの見出し',
+      ogDescription: '設定済みの説明',
+      ogImageUrl: 'https://example.test/og.png',
+    })
     await openLinkAppearance()
     await clickButton('初期設定に戻す')
-    expect(handlers.onChange).toHaveBeenCalledWith({ ...FORM_THEME_DEFAULT })
+    expect(handlers.onChange).not.toHaveBeenCalled()
+    expect(handlers.onOgTitleChange).toHaveBeenCalledWith('')
+    expect(handlers.onOgDescriptionChange).toHaveBeenCalledWith('')
+    expect(handlers.onOgImageUrlChange).toHaveBeenCalledWith('')
   })
 })
 

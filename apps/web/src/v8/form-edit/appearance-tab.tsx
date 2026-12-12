@@ -304,7 +304,11 @@ export function AppearanceTab(props: Props) {
             props.onChangeOgDescription(initial.ogDescription)
             props.onChangeOgImageUrl(initial.ogImageUrl)
           }}>元に戻す</Button>
-          <Button onClick={() => onChangeOptions({ theme: { ...FORM_THEME_DEFAULT } })} title="色・書体・角の丸み・背景を初期設定に戻します">初期設定に戻す</Button>
+          <Button onClick={() => {
+            props.onChangeOgTitle('')
+            props.onChangeOgDescription('')
+            props.onChangeOgImageUrl('')
+          }} title="カードの見出し・説明・画像を初期設定に戻します">初期設定に戻す</Button>
         </div>
       </Dialog>
 
