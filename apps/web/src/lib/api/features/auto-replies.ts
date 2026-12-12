@@ -141,6 +141,8 @@ export const autoRepliesMethods = {
         activeFrom: string | null;
         activeUntil: string | null;
         cooldownMinutes: number | null;
+        replyDelaySeconds?: number | null;
+        unmatchedAction?: Record<string, unknown> | null;
         skipWhenOperatorActive: boolean;
         priority: number;
         messageKinds: string[] | null;
@@ -197,6 +199,8 @@ export const autoRepliesMethods = {
         activeFrom: string | null;
         activeUntil: string | null;
         cooldownMinutes: number | null;
+        replyDelaySeconds?: number | null;
+        unmatchedAction?: Record<string, unknown> | null;
         skipWhenOperatorActive: boolean;
         priority: number;
         messageKinds: string[] | null;
@@ -240,6 +244,8 @@ export const autoRepliesMethods = {
       activeUntil?: string | null;
       /** この分数は同じ相手へ自動応答を返さない。null/0 で抑制しない */
       cooldownMinutes?: number | null;
+      replyDelaySeconds?: number | null;
+      unmatchedAction?: Record<string, unknown> | null;
       /** 担当者が対応中のトークでは返さない */
       skipWhenOperatorActive?: boolean;
       /** 評価順。小さいほど先に見る */
