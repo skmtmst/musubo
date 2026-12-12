@@ -116,7 +116,7 @@ export function RunStep({ finished, total, rows, unknown, busy, onRecheck }: {
 }) {
   return <div className={styles.stack} data-window-step="run">
     <DistributionProgress finished={finished} total={total} action={!unknown && finished < total ? <Button size="inline" variant="text" disabled={busy} busy={busy} busyLabel="処理中…" onClick={onRecheck}>結果を確かめ直す</Button> : undefined}>
-      {unknown ? <div className={styles.unknown}><p>結果を確認しています。分かるまで配り直しません。</p><Button disabled={busy} busy={busy} busyLabel="処理中…" onClick={onRecheck}>結果を確かめ直す</Button></div> : null}
+      {unknown ? <div className={styles.unknown}><p className={styles.unknownText}>結果を確認しています。分かるまで配り直しません。</p><Button disabled={busy} busy={busy} busyLabel="処理中…" onClick={onRecheck}>結果を確かめ直す</Button></div> : null}
     </DistributionProgress>
     {unknown ? null : <OutcomeTable rows={rows} />}
     <p className={styles.note}>配っている間は、この窓を閉じられません。</p>

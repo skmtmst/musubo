@@ -15,7 +15,7 @@
 .rowAction { display: inline-flex; flex: none; }
 .note { margin: 0; font-size: var(--text-micro); line-height: var(--tpl-row-sub-lh); color: var(--color-ink-secondary); }
 .unknown { display: flex; flex-direction: column; align-items: flex-start; gap: var(--tpl-toolbar-gap); font-size: var(--text-caption); }
-.unknown p { margin: 0; }
+.unknownText { margin: 0; font-size: var(--text-caption); }
 .totals { display: flex; align-items: baseline; gap: var(--tpl-htn-panel-gap); font-size: var(--text-caption); color: var(--color-ink-secondary); }
 .total { margin-inline: var(--tpl-htn-gap-s); font-size: var(--text-metric); font-weight: 700; color: var(--color-ink); }
 .totalDanger { color: var(--color-danger); }
