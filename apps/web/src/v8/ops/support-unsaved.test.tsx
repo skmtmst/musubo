@@ -3,6 +3,7 @@ import React from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { requestUnsavedAction } from '@/lib/unsaved-action'
+import { resetListUrlState } from '@/components/shared/list-url-state'
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: () => {} }),
@@ -44,6 +45,8 @@ vi.mock('./use-ops-read-only', () => ({ useOpsReadOnly: () => false, useOpsReadO
 import OpsSupportV8 from './support'
 
 beforeEach(() => {
+  resetListUrlState()
+  window.history.replaceState(null, '', '/ops/support')
   net.tickets.mockResolvedValue({ success: true, data: [mkTicket(1), mkTicket(2)], total: 2 })
   net.ticket.mockImplementation(async (id: string) => ({
     success: true,
@@ -52,6 +55,87 @@ beforeEach(() => {
   net.saveDraft.mockResolvedValue({ success: true, data: { body: '書きかけの返事', updatedAt: '2026-10-01T00:01:00Z' } })
 })
 afterEach(() => { cleanup(); vi.clearAllMocks() })
+
+async function changeListFilter(filter: 'stage' | 'priority' | 'sort' | 'query') {
+  if (filter === 'query') {
+    fireEvent.change(screen.getByLabelText('チケットを探す'), { target: { value: '別件' } })
+    return
+  }
+  const labels = { stage: '状態で絞る', priority: '優先度で絞る', sort: '並び替え' }
+  const options = { stage: /^対応中/, priority: /^低$/, sort: /^古い順$/ }
+  fireEvent.click(screen.getByLabelText(labels[filter]))
+  const option = await screen.findByRole('option', { name: options[filter] })
+  fireEvent.click(option.querySelector('button')!)
+}
+
+test.each(['stage', 'priority', 'sort', 'query'] as const)('%sを変える前に書きかけを確認し、取り消すと返信と一覧条件を残す', async (filter) => {
+  const second = { ...mkTicket(2), stage: 'in_progress', stageLabel: '対応中', priority: 'low', priorityLabel: '低' }
+  net.tickets.mockImplementation(async (options) => ({
+    success: true,
+    data: options.stage === 'in_progress' || options.priority === 'low' || options.sort === 'oldest' || options.q === '別件'
+      ? [second] : [mkTicket(1), second],
+    total: 2,
+  }))
+  net.ticket.mockImplementation(async (id: string) => ({ success: true, data: { ticket: id === 't2' ? second : mkTicket(1), messages: [], draft: null, tenant: {} } }))
+  render(<OpsSupportV8 />)
+  fireEvent.change(await screen.findByLabelText('返信'), { target: { value: 'まだ送っていない返事' } })
+  const initialRequests = net.tickets.mock.calls.length
+
+  await changeListFilter(filter)
+  await screen.findByRole('dialog', { name: '保存していない変更があります' })
+  expect(net.tickets).toHaveBeenCalledTimes(initialRequests)
+  expect(net.ticket).not.toHaveBeenCalledWith('t2')
+  fireEvent.click(screen.getByRole('button', { name: '編集を続ける' }))
+  expect((screen.getByLabelText('返信') as HTMLTextAreaElement).value).toBe('まだ送っていない返事')
+  expect((screen.getByLabelText('チケットを探す') as HTMLInputElement).value).toBe('')
+  expect(net.tickets).toHaveBeenCalledTimes(initialRequests)
+
+  // 同じ操作をやり直し、破棄を選んだときだけ次の条件で取得する。
+  await changeListFilter(filter)
+  await screen.findByRole('dialog', { name: '保存していない変更があります' })
+  fireEvent.click(screen.getByRole('button', { name: '保存せずに移る' }))
+  await waitFor(() => expect(net.ticket).toHaveBeenCalledWith('t2'))
+  await waitFor(() => expect((screen.getByLabelText('返信') as HTMLTextAreaElement).value).toBe(''))
+  expect(net.tickets).toHaveBeenLastCalledWith(expect.objectContaining({
+    [filter === 'query' ? 'q' : filter]: { stage: 'in_progress', priority: 'low', sort: 'oldest', query: '別件' }[filter],
+  }))
+})
+
+test('一覧の返事を待つ間に返信を書き始めても、自動で別チケットへ切り替えない', async () => {
+  let finishList!: (value: { success: true; data: ReturnType<typeof mkTicket>[]; total: number }) => void
+  net.tickets.mockImplementation((options) => options.sort === 'oldest'
+    ? new Promise((resolve) => { finishList = resolve })
+    : Promise.resolve({ success: true, data: [mkTicket(1), mkTicket(2)], total: 2 }))
+  render(<OpsSupportV8 />)
+  await screen.findByLabelText('返信')
+  await changeListFilter('sort')
+  await waitFor(() => expect(finishList).toBeTypeOf('function'))
+  fireEvent.change(screen.getByLabelText('返信'), { target: { value: '取得中に書き始めた返事' } })
+  await act(async () => { finishList({ success: true, data: [mkTicket(2)], total: 1 }) })
+  expect((screen.getByLabelText('返信') as HTMLTextAreaElement).value).toBe('取得中に書き始めた返事')
+  expect(net.ticket).not.toHaveBeenCalledWith('t2')
+  fireEvent.click(screen.getByRole('button', { name: /件名2/ }))
+  await screen.findByRole('dialog', { name: '保存していない変更があります' })
+})
+
+test.each(['stage', 'priority', 'sort', 'query'] as const)('%sの条件が変わらない操作では返信の破棄確認を出さない', async (filter) => {
+  render(<OpsSupportV8 />)
+  fireEvent.change(await screen.findByLabelText('返信'), { target: { value: '消さない返事' } })
+  const initialRequests = net.tickets.mock.calls.length
+  if (filter === 'query') {
+    fireEvent.change(screen.getByLabelText('チケットを探す'), { target: { value: '未確定' } })
+    fireEvent.click(screen.getByRole('button', { name: '検索語を消す' }))
+  } else {
+    const labels = { stage: '状態で絞る', priority: '優先度で絞る', sort: '並び替え' }
+    const options = { stage: /^すべて/, priority: /^優先度$/, sort: /^並び$/ }
+    fireEvent.click(screen.getByLabelText(labels[filter]))
+    const option = await screen.findByRole('option', { name: options[filter] })
+    fireEvent.click(option.querySelector('button')!)
+  }
+  expect(screen.queryByRole('dialog', { name: '保存していない変更があります' })).toBeNull()
+  expect((screen.getByLabelText('返信') as HTMLTextAreaElement).value).toBe('消さない返事')
+  expect(net.tickets).toHaveBeenCalledTimes(initialRequests)
+})
 
 test('返信の入力途中に別チケットへ移る・画面を離れるときは未保存の確認を出し、下書き保存後は確認を出さない', async () => {
   render(<OpsSupportV8 />)

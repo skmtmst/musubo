@@ -108,6 +108,7 @@ export default function OpsSupportV8() {
   const [priority, setPriority] = useState<'' | OpsSupportPriority>('')
   const [sort, setSort] = useListUrlValue<'newest' | 'oldest' | 'priority'>('sort', 'priority')
   const [q, setQ] = useState('')
+  const [searchRevision, setSearchRevision] = useState(0)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [detail, setDetail] = useState<OpsSupportDetail | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
@@ -133,6 +134,7 @@ export default function OpsSupportV8() {
   const detailLoadingRef = useRef(false)
   const listRequest = useRef(0)
   const listLoadingRef = useRef(false)
+  const selectionProtectedRef = useRef<string | null>(null)
   const summaryRequest = useRef(0)
   const summaryLoadingRef = useRef(false)
   const tenantsRequest = useRef(0)
@@ -233,7 +235,9 @@ export default function OpsSupportV8() {
     setTickets(res.data)
     setTotal(typeof res.total === 'number' ? res.total : null)
     setMayHaveMore(res.data.length >= TICKET_PAGE)
-    setSelectedId((current) => deepLink.current || (current && res.data.some((t) => t.id === current) ? current : res.data[0]?.id ?? null))
+    setSelectedId((current) => current && current === selectionProtectedRef.current
+      ? current
+      : deepLink.current || (current && res.data.some((t) => t.id === current) ? current : res.data[0]?.id ?? null))
   }, [stage, priority, q, sort])
 
   const retryList = useCallback(() => {
@@ -412,12 +416,22 @@ export default function OpsSupportV8() {
   const ticket = detail?.ticket ?? null
   const closed = ticket?.stage === 'closed'
   const replyDirty = Boolean(ticket && !closed && access === 'writer' && reply !== savedReply)
+  // 取得を始めた後に書き始める場合も、遅い一覧応答で返信の相手を変えない。
+  selectionProtectedRef.current = ticket && (replyDirty || busy || draftSaving) ? ticket.id : null
   const leaveGuard = useUnsavedGuard({
     dirty: replyDirty,
     busy: busy || draftSaving,
     subject: '書きかけの返信',
     onDiscard: () => { setReply(savedReply) },
   })
+  const changeListFilter = (current: string, next: string, change: () => void) => {
+    if (current !== next) leaveGuard.guarded(change)
+  }
+  const cancelLeave = () => {
+    leaveGuard.cancelLeave()
+    // 共通検索欄の未確定入力も、適用済みの検索条件へ戻す。
+    setSearchRevision((current) => current + 1)
+  }
   const pick = (id: string) => {
     if (id === selectedId) return
     leaveGuard.guarded(() => { deepLink.current = null; setSelectedId(id) })
@@ -463,19 +477,19 @@ export default function OpsSupportV8() {
       <div data-ops-support-detail={selectedId ? '' : undefined} className={`${styles.columns} ${selectedId ? styles.columnsSelected : ''}`}>
         <section aria-label="チケットの一覧" className={styles.list}>
           <ListToolbarFrame layout="stacked">
-            <ListToolbarSearchSlot flexible search={{ value: q, onChange: setQ, placeholder: 'チケットを探す', label: 'チケットを探す' }} />
+            <ListToolbarSearchSlot key={searchRevision} flexible search={{ value: q, disabled: busy || draftSaving, onChange: value => changeListFilter(q, value, () => setQ(value)), placeholder: 'チケットを探す', label: 'チケットを探す' }} />
             <ListToolbarRow>
               <ListToolbarEnd>
-                <FavoriteFiltersMenu groups={[
+                <FavoriteFiltersMenu disabled={busy || draftSaving} groups={[
                   favoriteFilterChoices({ id: 'stage', label: '状態', defaultValue: 'all', value: stage,
-                    onChange: value => setStage(value as typeof stage),
+                    onChange: value => changeListFilter(stage, value, () => setStage(value as typeof stage)),
                     options: STAGE_CHIPS.map(c => ({ value: c.key, label: c.label, count: summary?.byStage[c.key] })),
                   }),
                   favoriteFilterChoices({ id: 'priority', label: '優先度', defaultValue: '', value: priority,
-                    onChange: value => setPriority(value as '' | OpsSupportPriority), options: PRIORITY_FILTER,
+                    onChange: value => changeListFilter(priority, value, () => setPriority(value as '' | OpsSupportPriority)), options: PRIORITY_FILTER,
                   }),
                 ]} />
-                <SaveErrorField names={["sort"]}><ListToolbarSort options={SORT_OPTIONS} value={sort} onChange={value => setSort(value as typeof sort)} /></SaveErrorField>
+                <SaveErrorField names={["sort"]}><ListToolbarSort options={SORT_OPTIONS} value={sort} disabled={busy || draftSaving} onChange={value => changeListFilter(sort, value, () => setSort(value as typeof sort))} /></SaveErrorField>
               </ListToolbarEnd>
             </ListToolbarRow>
           </ListToolbarFrame>
@@ -661,7 +675,7 @@ export default function OpsSupportV8() {
         </Dialog>
       ) : null}
       <SupportTemplatePicker open={templateOpen} onClose={() => setTemplateOpen(false)} onInsert={insertTemplate} writable={access === 'writer'} />
-      <UnsavedLeaveDialog open={leaveGuard.leaveTarget !== null} subject="書きかけの返信" busy={busy || draftSaving} onConfirm={leaveGuard.confirmLeave} onCancel={leaveGuard.cancelLeave} />
+      <UnsavedLeaveDialog open={leaveGuard.leaveTarget !== null} subject="書きかけの返信" busy={busy || draftSaving} onConfirm={leaveGuard.confirmLeave} onCancel={cancelLeave} />
     </PageFrame>
   )
 }

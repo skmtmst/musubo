@@ -1852,6 +1852,8 @@
 - [列車M2：紹介報酬の修正履歴](release-log/unreleased/500-kenta-train-m2-1212.md) — 反映履歴、確認 2026-12-12。
 - [列車M1：統括の料金の修正履歴](release-log/unreleased/499-kenta-train-m1-1212.md) — 反映履歴、確認 2026-12-12。
 
+- [お問い合わせの絞り込みと返信保護の反映履歴](release-log/unreleased/0000-kenta-support-reply-filters.md)
+
 - [オーナーの権限表示と保存の修正](release-log/unreleased/509-kenta-owner-role-me.md)
 - [配信予約の権限検査の修正履歴](release-log/unreleased/0000-kenta-fix-gk7-schedule-perm-1212.md) — 確認 2026-12-12。
 - [期間限定メニューの終了後の復元を修正](release-log/unreleased/0000-kenta-fix-mid-worker-01-1212.md)
