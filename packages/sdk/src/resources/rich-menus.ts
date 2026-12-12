@@ -1,3 +1,4 @@
+import { encodePathSegment } from '../path.js'
 import type { HttpClient } from '../http.js'
 import type { ApiResponse, RichMenu, CreateRichMenuInput } from '../types.js'
 
@@ -15,15 +16,15 @@ export class RichMenusResource {
   }
 
   async delete(richMenuId: string): Promise<void> {
-    await this.http.delete(`/api/rich-menus/${encodeURIComponent(richMenuId)}`)
+    await this.http.delete(`/api/rich-menus/${encodePathSegment(richMenuId)}`)
   }
 
   async setDefault(richMenuId: string): Promise<void> {
-    await this.http.post(`/api/rich-menus/${encodeURIComponent(richMenuId)}/default`)
+    await this.http.post(`/api/rich-menus/${encodePathSegment(richMenuId)}/default`)
   }
 
   async uploadImage(richMenuId: string, imageData: string, contentType: string = 'image/png'): Promise<void> {
-    await this.http.post(`/api/rich-menus/${encodeURIComponent(richMenuId)}/image`, {
+    await this.http.post(`/api/rich-menus/${encodePathSegment(richMenuId)}/image`, {
       imageData,
       contentType,
     })

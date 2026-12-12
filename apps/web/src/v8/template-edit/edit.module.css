@@ -221,6 +221,8 @@
 
 .composerFooterActions[data-incomplete] { display: grid; grid-template-columns: auto auto; justify-content: center; max-width: 100%; }
 .composerFooterActions[data-incomplete] > [role='status'] { inline-size: 0; min-inline-size: 100%; grid-column: 1 / -1; text-align: center; }
+/* 押せる保存を押した後の「保存できません。〜」は操作の次の行へ折り返す（長い文も欄名を省かず折り返す）。 */
+.composerFooterActions:has(> [data-missing-input]) { flex-wrap: wrap; justify-content: center; }
 
 /* クーポンタイプの行（Pen クーポン独立_v01 1B-2・1B-3）。ラジオと数字の欄を 1 行に並べる。値は globals.css。 */
 .couponChoices { display: flex; flex-direction: column; gap: var(--space-12); }

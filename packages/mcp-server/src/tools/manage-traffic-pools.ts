@@ -1,3 +1,4 @@
+import { encodePathSegment } from "@line-harness/sdk";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
@@ -64,37 +65,37 @@ export function registerManageTrafficPools(server: McpServer): void {
           if (name !== undefined) body.name = name;
           if (activeAccountId !== undefined) body.activeAccountId = activeAccountId;
           if (isActive !== undefined) body.isActive = isActive;
-          const data = await apiCall(`/api/traffic-pools/${poolId}`, "PUT", body);
+          const data = await apiCall(`/api/traffic-pools/${encodePathSegment(poolId)}`, "PUT", body);
           return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
         }
 
         if (action === "delete") {
           if (!poolId) throw new Error("poolId is required for delete");
-          const data = await apiCall(`/api/traffic-pools/${poolId}`, "DELETE");
+          const data = await apiCall(`/api/traffic-pools/${encodePathSegment(poolId)}`, "DELETE");
           return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
         }
 
         if (action === "list_accounts") {
           if (!poolId) throw new Error("poolId is required for list_accounts");
-          const data = await apiCall(`/api/traffic-pools/${poolId}/accounts`);
+          const data = await apiCall(`/api/traffic-pools/${encodePathSegment(poolId)}/accounts`);
           return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
         }
 
         if (action === "add_account") {
           if (!poolId || !lineAccountId) throw new Error("poolId and lineAccountId are required for add_account");
-          const data = await apiCall(`/api/traffic-pools/${poolId}/accounts`, "POST", { lineAccountId });
+          const data = await apiCall(`/api/traffic-pools/${encodePathSegment(poolId)}/accounts`, "POST", { lineAccountId });
           return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
         }
 
         if (action === "remove_account") {
           if (!poolId || !poolAccountId) throw new Error("poolId and poolAccountId are required for remove_account");
-          const data = await apiCall(`/api/traffic-pools/${poolId}/accounts/${poolAccountId}`, "DELETE");
+          const data = await apiCall(`/api/traffic-pools/${encodePathSegment(poolId)}/accounts/${encodePathSegment(poolAccountId)}`, "DELETE");
           return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
         }
 
         if (action === "toggle_account") {
           if (!poolId || !poolAccountId || isActive === undefined) throw new Error("poolId, poolAccountId, and isActive are required for toggle_account");
-          const data = await apiCall(`/api/traffic-pools/${poolId}/accounts/${poolAccountId}`, "PUT", { isActive });
+          const data = await apiCall(`/api/traffic-pools/${encodePathSegment(poolId)}/accounts/${encodePathSegment(poolAccountId)}`, "PUT", { isActive });
           return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
         }
 

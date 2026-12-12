@@ -1,5 +1,5 @@
 'use client'
-import { requiredInputReason } from '@/lib/required-input-reason'
+import { missingInputsReason, requiredInputReason } from '@/lib/required-input-reason'
 
 import { SettingsFormRow } from '@/components/shared/settings-form-card'
 
@@ -399,7 +399,14 @@ export default function TemplateRichEditor({ visual = false, host, presentation 
   }
 
   const sendName = host ? host.accountName || '公式アカウント' : accounts.find((account) => account.id === selectedAccountId)?.name ?? '公式アカウント'
-  const inputReason = requiredInputReason([{ label: 'テンプレート名', value: name }, { label: '画像', value: hqHost ? Boolean(uploaded) : imageUrl, select: true }])
+  const requiredInputs = [{ label: 'テンプレート名', value: name }, { label: '画像', value: hqHost ? Boolean(uploaded) : imageUrl, select: true }]
+  const inputReason = requiredInputReason(requiredInputs)
+  /*
+   * 押せる保存：店・統括のリッチメッセージと吹き出しの引き出しは、必須が空でも主保存を押せ、
+   * 押すと送らずに足りない欄を赤くして「保存できません。〜」を出す。保存中・保存済みは先に止める。
+   */
+  const missingReason = missingInputsReason(requiredInputs)
+  const missingInput = { reason: missingReason, onPress: () => { setError(''); fields.submit() } }
   const blocked = saved ? '保存しました。一覧へ戻ってください。' : null
   const busy = saving || publishing || uploading || Boolean(host?.busy)
   const imageSet = /^https?:\/\//.test(imageUrl.trim())
@@ -465,6 +472,7 @@ export default function TemplateRichEditor({ visual = false, host, presentation 
     <SaveErrorScope errors={saveErrors}><>
       <TemplateEditFrame
         inputReason={inputReason}
+        missingInput={missingInput}
         window={windowFrame}
         composerHost={host ? { ...host, busy, onCancel: () => guarded(host.onCancel) } : undefined}
         onComposerInsert={(alsoSave) => void hostSave(alsoSave)}
@@ -484,7 +492,9 @@ export default function TemplateRichEditor({ visual = false, host, presentation 
             <Button type="button" onClick={() => void onSaveDraft()} disabled={busy || Boolean(blocked)} title={blocked ?? undefined} busy={saving && !publishing} busyLabel="保存中…">
               下書きを保存
             </Button>
-            <Button type="button" variant="primary" onClick={() => void onPublish()} disabled={busy || Boolean(blocked) || Boolean(inputReason)} disabledReason={inputReason} title={blocked ?? undefined}  busy={publishing || Boolean(host?.busy)} busyLabel="保存中…">
+            <Button type="button" variant="primary" onClick={() => void onPublish()} disabled={busy || Boolean(blocked)}
+              missingInput={missingInput}
+              title={blocked ?? undefined}  busy={publishing || Boolean(host?.busy)} busyLabel="保存中…">
               {host ? null : <Upload size={16} aria-hidden="true" />}
               {host ? host.primaryLabel ?? '保存する' : '保存して公開'}
             </Button>

@@ -141,7 +141,8 @@ afterEach(() => {
 });
 
 describe('フォーム名変更の案内', () => {
-  it('名前を空にすると保存できない理由を示し、入力すると保存できる', async () => {
+  /* 押せる保存：名前が空でも押せ、押すと保存せずに欄を赤くして移り、入れると消える。 */
+  it('フォーム名を変更：名前を空にしても押せ、押すと保存せずに「保存できません」と赤枠を出して移り、入力すると消える', async () => {
     await mount()
     fireEvent.click(screen.getByRole('button', { name: '「来店アンケート」のその他の操作' }))
     fireEvent.click(screen.getByRole('menuitem', { name: '名前を変更' }))
@@ -149,10 +150,20 @@ describe('フォーム名変更の案内', () => {
     expect(dialog.getByText('必須')).toBeTruthy()
     const input = dialog.getByRole('textbox')
     fireEvent.change(input, { target: { value: '' } })
+    const save = dialog.getByRole('button', { name: '保存する' }) as HTMLButtonElement
+    expect(save.disabled).toBe(false)
+    expect(dialog.queryByText('フォーム名を入力してください。')).toBeNull()
+    const calls = fetchApi.mock.calls.length
+    await act(async () => { fireEvent.click(save) })
+    expect(fetchApi.mock.calls.length).toBe(calls)
+    expect(document.querySelector('[role="alert"][data-missing-input]')?.textContent).toBe('保存できません。フォーム名を入れてください。')
     expect(dialog.getByText('フォーム名を入力してください。')).toBeTruthy()
-    expect((dialog.getByRole('button', { name: '保存する' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(input.getAttribute('aria-invalid')).toBe('true')
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 40)) })
+    expect(document.activeElement).toBe(input)
     fireEvent.change(input, { target: { value: '見本の名前' } })
     expect(dialog.queryByText('フォーム名を入力してください。')).toBeNull()
-    expect((dialog.getByRole('button', { name: '保存する' }) as HTMLButtonElement).disabled).toBe(false)
+    expect(document.querySelector('[data-missing-input]')).toBeNull()
+    expect(save.disabled).toBe(false)
   })
 })

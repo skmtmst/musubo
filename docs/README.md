@@ -1784,6 +1784,7 @@
 - [Googleの審査の手順書の見直しの反映履歴](release-log/unreleased/432-claude-google-review-manual-fix.md) — 反映履歴、確認 2026-12-10。
 - [統括のバナー生成の配る窓の反映履歴](release-log/unreleased/433-claude-hq-banner-distribute-popup.md) — 反映履歴、確認 2026-12-10。
 - [予約メールのぐるなびの予約者名の直しの反映履歴](release-log/unreleased/438-claude-reservation-mail-gurunavi-name.md) — 反映履歴、確認 2026-12-10。
+- [必須の欄が空でも保存のボタンを押せるようにし、足りない欄を赤い枠で知らせて移るようにした反映履歴](release-log/unreleased/0000-kenta-approval-visuals-1211.md) — 反映履歴、確認 2026-12-11。
 - [自動応答のテンプレート再読込試験の反映履歴](release-log/unreleased/452-kenta-autoreply-test-flake-1211.md) — 反映履歴、確認 2026-12-11。
 - [飲食店の今日の確認で新着予約を確認済みにする反映履歴](release-log/unreleased/448-kenta-today-booking-ack.md) — 反映履歴、確認 2026-12-11。
 - [飲食店のメニュー管理で所要時間が未設定のコースを知らせる反映履歴](release-log/unreleased/454-kenta-course-duration-notice-1211.md) — 反映履歴、確認 2026-12-11。
@@ -1816,6 +1817,10 @@
 
 - [E15・E18 の W3 取り込み](e15-e18-on-w3-1212.md)
 
+- [統括の料金画面の読み込み案内の反映履歴](release-log/unreleased/469-kenta-hq-billing-screens-1211.md)
+
+- [試験モードの決済通知の要確認カード](release-log/unreleased/481-kenta-payment-notice-review-card-1211.md)
+- [列車M1：統括の料金の修正履歴](release-log/unreleased/499-kenta-train-m1-1212.md) — 反映履歴、確認 2026-12-12。
 - [画面の不具合修正の反映履歴](release-log/unreleased/498-kenta-sweep-bugs-1212.md) — 確認 2026-12-12。
 - [共通の一覧と設定内の操作の整理](release-log/unreleased/498-kenta-sweep-common-list-1212.md)
 - [共通の入力・操作・状態表示の反映履歴](release-log/unreleased/498-kenta-sweep-common-form-1212.md) — 反映履歴、確認 2026-12-12。
@@ -1835,8 +1840,7 @@
 
 - [運営コンソールの共通表示への統一](release-log/unreleased/498-kenta-ops-console-unify-1212.md) — 反映履歴、確認 2026-12-12。
 
-- [画面の列車のCI検査の修正履歴](release-log/unreleased/498-kenta-screen-ci-1212.md) — 反映履歴、確認 2026-12-12。
-- [統括の料金画面の読み込み案内の反映履歴](release-log/unreleased/469-kenta-hq-billing-screens-1211.md)
+- [保存を押したときの入力不足の案内の統合履歴](release-log/unreleased/0000-kenta-save-a-train-1212.md) — 反映履歴、確認 2026-12-12。
 
 - [試験モードの決済通知の要確認カード](release-log/unreleased/481-kenta-payment-notice-review-card-1211.md)
 
@@ -1845,3 +1849,17 @@
 - [列車M1：統括の料金の修正履歴](release-log/unreleased/499-kenta-train-m1-1212.md) — 反映履歴、確認 2026-12-12。
 
 - [オーナーの権限表示と保存の修正](release-log/unreleased/509-kenta-owner-role-me.md)
+- [配信予約の権限検査の修正履歴](release-log/unreleased/0000-kenta-fix-gk7-schedule-perm-1212.md) — 確認 2026-12-12。
+- [期間限定メニューの終了後の復元を修正](release-log/unreleased/0000-kenta-fix-mid-worker-01-1212.md)
+- [個別相談の新規登録の修正履歴](release-log/unreleased/0000-kenta-fix-gk9-meet-1212.md) — 確認 2026-12-12。
+- [未読のエラー通知の絞り込みを修正](release-log/unreleased/0000-kenta-fix-mid-worker-02-1212.md)
+- [自動応答の複製設定の欠落を修正](release-log/unreleased/0000-kenta-fix-mid-worker-03-1212.md)
+- [LINE通知の署名検証を改善](release-log/unreleased/0000-kenta-fix-mid-worker-04-1212.md)
+- [導入時の画像保存先の作成失敗を修正](release-log/unreleased/0000-kenta-fix-mid-worker-05-1212.md)
+- [イベント申込の重複防止を修正](release-log/unreleased/0000-kenta-fix-mid-worker-06-1212.md)
+- [ウェビナーの変更前の回への通知を修正](release-log/unreleased/0000-kenta-fix-mid-worker-07-1212.md)
+- [外部連携ツールの操作先を保護](release-log/unreleased/0000-kenta-fix-mid-worker-08-1212.md)
+- [友だち情報欄の移行確認をやり直せるよう修正](release-log/unreleased/0000-kenta-field-migration-retry.md)
+- [スマートフォンの未読エラーと自動応答の複製を修正](release-log/unreleased/0000-kenta-mobile-unread-errors.md)
+- [縦に長い窓の続きの修正履歴](release-log/unreleased/0000-kenta-e11b-followups-1212.md) — 確認 2026-12-12。
+- [画面の列車のCI検査の修正履歴](release-log/unreleased/498-kenta-screen-ci-1212.md) — 反映履歴、確認 2026-12-12。
