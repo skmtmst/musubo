@@ -67,6 +67,35 @@ afterEach(() => {
 })
 
 describe('対応マークの一覧', () => {
+  it('表示先と参照を短くまとめ、全文と人数を混ぜずに確かめる', async () => {
+    net.list.mockResolvedValue({ success: true, data: [mark({ displayTargets: ['inbox', 'friend_list'] })] })
+    render(<MarksTab accountId="acc" canEdit />)
+    await screen.findByRole('table')
+    expect(cell('mk1', 5)).toBe('2か所・参照3件')
+    const text = within(table()).getByText('2か所・参照3件')
+    expect(text.getAttribute('title')).toBe('受信箱・友だち一覧・配信2件・シナリオ1件')
+    expect(text.getAttribute('title')).not.toContain('8人')
+  })
+
+  it.each(['店舗', '統括'] as const)('%sの空表示に孤立した0件を重ねない', async scope => {
+    net.list.mockResolvedValue({ success: true, data: [] })
+    const host = scope === '統括' ? { items: [], status: 'ready' as const, busy: false, reload: vi.fn(), onCreate: vi.fn(), onEdit: vi.fn(), onRemove: vi.fn(), onDistribute: vi.fn(), onOrder: vi.fn().mockResolvedValue(undefined) } : undefined
+    render(<MarksTab accountId={scope === '店舗' ? 'acc' : null} canEdit host={host} />)
+    await screen.findByText('まだ対応マークはありません')
+    expect(screen.queryByText('0件', { exact: true })).toBeNull()
+  })
+
+  it('検索0件の下に総数を重ねず、解除すると一覧と件数を戻す', async () => {
+    render(<MarksTab accountId="acc" canEdit />)
+    await screen.findByRole('table')
+    fireEvent.change(screen.getByLabelText('マーク名で探す'), { target: { value: '当てはまらない見本の名前' } })
+    await screen.findByText('条件に合うものはありません')
+    expect(screen.queryByText('0件', { exact: true })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '条件を外す' }))
+    await screen.findByRole('table')
+    expect(screen.getByText(/3件中/)).toBeTruthy()
+  })
+
   it('保管も含めて今のアカウントの一覧を読み、設計の列を並べる', async () => {
     render(<MarksTab accountId="acc" canEdit />)
     await screen.findByRole('table')

@@ -41,7 +41,7 @@ import PageSizeSelect, { PAGE_SIZES as STANDARD_PAGE_SIZES } from '@/components/
 import ReorderHandle from '@/components/shared/reorder-handle'
 import { useFlipRows, useLiveReorder } from '@/lib/use-live-reorder';
 import { mergeVisibleOrder, movableIds } from '@/components/friend-fields/reorder-utils';
-import { ArchiveMarkDialog, autoRuleLabel, isUsed, usageLabel } from '@/components/friend-fields/mark-list';
+import { ArchiveMarkDialog, autoRuleLabel, isUsed, referenceCount, usageLabel } from '@/components/friend-fields/mark-list';
 import styles from './list.module.css'
 import type { AttributeListHost } from './attribute-host';
 import { emptyValue } from '@/components/shared/empty-value';
@@ -49,6 +49,7 @@ import { emptyValue } from '@/components/shared/empty-value';
 import { ListToolbarEnd, ListToolbarSearchSlot } from '@/components/shared/list-toolbar';
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
+import TruncatedText from '@/components/shared/truncated-text'
 import { formatNumber } from '@/lib/format'
 
 /*
@@ -58,11 +59,19 @@ import { formatNumber } from '@/lib/format'
  * 名前のその場の直し）は現役の V8 タブ（src/v8/tags/marks-tab.tsx）から写した。数え方・判定・
  * 保管の窓は共通のV8部品（components/friend-fields/mark-list）を使う。見た目だけを絵に合わせた：
  * 数の帯は共通の帯（板の端から端）、案内は青い帯、道具の段の右端に表示件数、
- * 表は板の端から端（行の右端は必ず「…」）、表の下に安全確認の段。
+ * 表は板の端から端（行の右端は必ず「…」）、表の前に共通の安全確認の案内。
  */
 
 type MarkRow = SupportMarkListItem
 type LoadStatus = 'loading' | 'ready' | 'error' | 'forbidden'
+
+/** 取得できた内訳だけを要約し、元の表示先と参照内訳は全文へ残す。 */
+function placeSummary(mark: MarkRow): string {
+  if (!Array.isArray(mark.displayTargets) || mark.usedIn == null) return usageLabel(mark)
+  const places = mark.displayTargets.length
+  const references = referenceCount(mark)
+  return places === 0 && references === 0 ? usageLabel(mark) : `${formatNumber(places)}か所・参照${formatNumber(references)}件`
+}
 
 const PAGE_SIZES = STANDARD_PAGE_SIZES
 
@@ -447,16 +456,16 @@ export default function MarksTab({ accountId, canEdit, host, explanation = false
     <ListState kind="empty" title="条件に合うものはありません" description="検索や絞り込みを外すと、すべて出ます"  action={<>{filterActive ? <Button type="button" onClick={() => { setQuery(''); setUsage('all'); setView({ archived: '' }) }}>条件を外す</Button> : null}</>} />
   ) : (
     <DelayedSkeleton loading={!listReady} skeleton={<div className={styles.skeleton} aria-busy="true" />}>
-      <DataTable className={styles.table}>
+      <DataTable className={styles.table} columnWeights={[0.45, 0.9, 0.8, 0.9, 2.8, 1.1, 0.6]}>
         <thead>
           <TableHeadRow>
-            <Th className={styles.markColGrip}><span className="sr-only">並び替え</span></Th>
-            <Th className={styles.markColName}>マーク</Th>
-            <Th className={styles.markColCount}>付いている人</Th>
-            <Th className={styles.markColDefault}>はじめの値</Th>
-            <Th className={styles.markColAuto}>自動で変わる</Th>
-            <Th className={styles.markColPlace}>出す場所</Th>
-            <Th className={styles.colMenu}><span className="sr-only">操作</span></Th>
+            <Th><span className="sr-only">並び替え</span></Th>
+            <Th>マーク</Th>
+            <Th>付いている人</Th>
+            <Th>はじめの値</Th>
+            <Th>自動で変わる</Th>
+            <Th help="表示先の数と、配信・シナリオなどの設定から参照されている件数です。各行の全文で、具体的な表示先と参照の内訳を確かめられます。">出す場所</Th>
+            <Th align="right"><span className="sr-only">操作</span></Th>
           </TableHeadRow>
         </thead>
         <tbody ref={bodyRef}>
@@ -476,7 +485,7 @@ export default function MarksTab({ accountId, canEdit, host, explanation = false
                 detailKey="mark" onOpen={() => openMarkDetail(mark.id)}
                  data-row-id={mark.id}
               >
-                <Td className={styles.markColGrip}>
+                <Td>
                   {canEdit ? (
                     <span
                       className={styles.gripBox}
@@ -495,7 +504,7 @@ export default function MarksTab({ accountId, canEdit, host, explanation = false
                     </span>
                   ) : <span className={styles.gripSpace} aria-hidden="true" />}
                 </Td>
-                <Td className={styles.markColName}>
+                <Td>
                   <ContextMenu label={`対応マーク「${mark.name}」の操作`} items={markContextItems(mark)}>
                     {!canEdit || mark.archivedAt ? <span className={styles.markPill} style={{ '--mark-color': mark.color } as CSSProperties} title={mark.name}>
                       <span className={styles.markPillDot} aria-hidden="true" />
@@ -514,12 +523,12 @@ export default function MarksTab({ accountId, canEdit, host, explanation = false
                   </ContextMenu>
                   {mark.archivedAt ? <StatusBadge size="annotation" dot={false}>保管</StatusBadge> : null}
                 </Td>
-                <Td className={styles.markColCount}><span className={styles.cellText}>{mark.friendCount == null ? emptyValue('unknown') : `${formatNumber(mark.friendCount)}人`}</span></Td>
-                <Td className={styles.markColDefault}><span className={styles.cellText}>{mark.isDefault ? '新規の初期値' : emptyValue('unknown')}</span></Td>
-                <Td className={styles.markColAuto}><span className={styles.cellText} title={host ? (mark.autoOnInbound ? '受信時' : emptyValue('unknown')) : autoRuleLabel(mark)}>{host ? (mark.autoOnInbound ? '受信時' : emptyValue('unknown')) : autoRuleLabel(mark)}</span></Td>
-                <Td className={styles.markColPlace}><span className={styles.cellText} title={host ? undefined : usageLabel(mark)}>{host ? emptyValue('unknown') : usageLabel(mark)}</span></Td>
+                <Td><span className={styles.cellText}>{mark.friendCount == null ? emptyValue('unknown') : `${formatNumber(mark.friendCount)}人`}</span></Td>
+                <Td><span className={styles.cellText}>{mark.isDefault ? '新規の初期値' : emptyValue('unknown')}</span></Td>
+                <Td><TruncatedText className={styles.cellText} value={host ? (mark.autoOnInbound ? '受信時' : emptyValue('unknown')) : autoRuleLabel(mark)} /></Td>
+                <Td><TruncatedText className={styles.cellText} value={host ? emptyValue('unknown') : placeSummary(mark)} fullText={host ? undefined : usageLabel(mark)} /></Td>
                 {/* 統括の［配る］は行の「…」の中（B-253：行の右端は「…」1つ）。 */}
-                <Td className={styles.colMenu}>
+                <Td align="right">
                   <span className={styles.menuAnchor}>
                     {(!host || canEdit) ? <RowMenu
                       size="row"
@@ -536,11 +545,6 @@ export default function MarksTab({ accountId, canEdit, host, explanation = false
         </tbody>
       </DataTable>
 
-      {/* 表の下の段（安全確認）。 */}
-      <section className={styles.safetyNote}>
-        <h2 className={styles.safetyNoteTitle}>受信時の自動変更・保留・初期値の安全確認</h2>
-        <p className={styles.safetyNoteBody}>「受信時」の自動変更は、返信・保留・担当が決まったものも上書きすることがあります。保留中は自動で変えない設定にしてから使ってください。初期値は新しく友だちになった人に付きます。</p>
-      </section>
     </DelayedSkeleton>
   )
 
@@ -570,9 +574,14 @@ export default function MarksTab({ accountId, canEdit, host, explanation = false
         <OperationTargetSummary accounts={[{ id: restoreScope?.accountId ?? '' }]} externalTarget={{ label: '対象件数', name: restoreTarget ? '1件' : null }} />
       </ConfirmDialog>
       <ListPageBody
+        notice={listReady && visible.length > 0 ? (
+          <Notice tone="warn" statusWord={false} heading="受信時の自動変更・保留・初期値の安全確認">
+            「受信時」の自動変更は、返信・保留・担当が決まったものも上書きすることがあります。保留中は自動で変えない設定にしてから使ってください。初期値は新しく友だちになった人に付きます。
+          </Notice>
+        ) : undefined}
         stats={kpiBand}
-        pagination={status === 'ready' ? (
-          // ページ送りは表の下の安全確認のあと、板の下。
+        pagination={status === 'ready' && visible.length > 0 ? (
+          // 内容があるときだけ、表のあとで件数とページを読む。
           <Pagination page={currentPage} pageCount={pages} onPageChange={setPage} ariaLabel="対応マークのページ送り"
             range={{ total: visible.length, first: (currentPage - 1) * pageSize + 1, last: Math.min(currentPage * pageSize, visible.length) }} />
         ) : undefined}

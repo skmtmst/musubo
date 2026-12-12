@@ -1914,3 +1914,5 @@
 - [ユーザー招待前の確認と予約サイトの表示](release-log/unreleased/0000-kenta-invite-and-media-readability.md)
 
 - [画面番号とファイルの検出理由を読む](release-log/unreleased/0000-kenta-check-identifiers-and-reasons.md)
+
+- [対応マークの自動変更・使用先・空表示](release-log/unreleased/0000-kenta-mark-list-guidance.md)
