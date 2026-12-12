@@ -1776,6 +1776,7 @@
 - [統括のバナー生成の配る窓の反映履歴](release-log/unreleased/433-claude-hq-banner-distribute-popup.md) — 反映履歴、確認 2026-12-10。
 - [予約メールのぐるなびの予約者名の直しの反映履歴](release-log/unreleased/438-claude-reservation-mail-gurunavi-name.md) — 反映履歴、確認 2026-12-10。
 - [LINE接続の4つの入力をPenどおりにの反映履歴](release-log/unreleased/505-claude-pen-fix-a07-line-connect.md) — 反映履歴、確認 2026-12-12。
+- [事前確認の窓をPenどおりにの反映履歴](release-log/unreleased/503-claude-pen-fix-a01-precheck.md) — 反映履歴、確認 2026-12-12。
 - [自動応答のテンプレート再読込試験の反映履歴](release-log/unreleased/452-kenta-autoreply-test-flake-1211.md) — 反映履歴、確認 2026-12-11。
 - [飲食店の今日の確認で新着予約を確認済みにする反映履歴](release-log/unreleased/448-kenta-today-booking-ack.md) — 反映履歴、確認 2026-12-11。
 - [飲食店のメニュー管理で所要時間が未設定のコースを知らせる反映履歴](release-log/unreleased/454-kenta-course-duration-notice-1211.md) — 反映履歴、確認 2026-12-11。
@@ -1807,8 +1808,6 @@
 - [共通の選択帯の反映履歴](release-log/unreleased/491-kenta-bulk-select-unify-1211.md)
 
 - [E15・E18 の W3 取り込み](e15-e18-on-w3-1212.md)
-- [事前確認の窓をPenどおりにの反映履歴](release-log/unreleased/503-claude-pen-fix-a01-precheck.md) — 反映履歴、確認 2026-12-12。
-- [LINE接続の4つの入力をPenどおりにの反映履歴](release-log/unreleased/505-claude-pen-fix-a07-line-connect.md) — 反映履歴、確認 2026-12-12。
 - [列車（12/13 Masato側）の反映履歴](release-log/unreleased/507-claude-train-1213.md) — 反映履歴、確認 2026-12-12。
 
 - [統括の料金画面の読み込み案内の反映履歴](release-log/unreleased/469-kenta-hq-billing-screens-1211.md)
