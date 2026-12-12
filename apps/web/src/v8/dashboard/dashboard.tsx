@@ -262,6 +262,9 @@ export default function DashboardV8({ usageStyle, accountStyle = usageStyle ?? '
   const visibleRightIds = new Set(d.visibleRight.map((item) => item.id))
   const placedAside = new Set<DashboardCardId>()
   const rows: ReactNode[] = []
+  const mainSections: ReactNode[] = []
+  const asideNodes: ReactNode[] = []
+  let splitSlotIndex = -1
   const looseMain: DashboardCardId[] = []
   for (const item of d.preferences.main) {
     if (!dashboardCardForStyle(item.id, usageStyle, d.preferenceVersion > 0)) continue
@@ -287,7 +290,7 @@ export default function DashboardV8({ usageStyle, accountStyle = usageStyle ?? '
       looseMain.push(item.id)
       continue
     }
-    const asideIds = (ASIDE_OF[item.id] ?? []).filter((id) => visibleRightIds.has(id))
+    const asideIds = (ASIDE_OF[item.id] ?? []).filter((id) => visibleRightIds.has(id) && !placedAside.has(id))
     asideIds.forEach((id) => placedAside.add(id))
     const main = item.id === 'friend-trend' ? (
       unavailableTrend() ?? <>
@@ -310,20 +313,28 @@ export default function DashboardV8({ usageStyle, accountStyle = usageStyle ?? '
         canManage={canManage}
       />
     )
-    rows.push(
+    if (splitSlotIndex < 0) {
+      splitSlotIndex = rows.length
+      rows.push(null)
+    }
+    mainSections.push(<Fragment key={item.id}>{main}</Fragment>)
+    for (const id of asideIds) {
+      asideNodes.push(
+        id === 'friend-status'
+          ? <DashboardAsideSection key={id}>{rightCard(id)}</DashboardAsideSection>
+          : <Fragment key={id}>{rightCard(id)}</Fragment>,
+      )
+    }
+  }
+  if (splitSlotIndex >= 0) {
+    rows[splitSlotIndex] = (
       <DashboardRow
-        key={item.id}
-        variant={variant}
+        key="main-split"
+        sections={mainSections}
         asideSize="column"
         asideColumns={asideColumns}
-        aside={asideIds.length > 0 ? (
-          variant === 'link'
-            ? <>{asideIds.map((id) => <DashboardAsideSection key={id}>{rightCard(id)}</DashboardAsideSection>)}</>
-            : <div className={styles.asideStack} data-variant={variant}>{asideIds.map((id) => <Fragment key={id}>{rightCard(id)}</Fragment>)}</div>
-        ) : undefined}
-      >
-        {main}
-      </DashboardRow>,
+        aside={asideNodes.length > 0 ? <>{asideNodes}</> : undefined}
+      />
     )
   }
   const columnIds: DashboardCardId[] = [

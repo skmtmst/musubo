@@ -127,6 +127,12 @@
 :global(:root) .dashboardRow[data-aside-size='column'] { display: grid; grid-template-columns: repeat(var(--tpl-dash-cols), minmax(0, 1fr)); }
 :global(:root) .dashboardRow[data-aside-size='column'] > .dashboardCell { grid-column: 1 / -2; }
 :global(:root) .dashboardRow[data-aside-size='column'] > .dashboardAside { grid-column: -2 / -1; width: auto; }
+:global(:root) .dashboardRow[data-main-stack] { align-items: start; }
+:global(:root) .dashboardMainStack { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+:global(:root) .dashboardMainStack > .dashboardCell { flex: 0 0 auto; display: flex; flex-direction: column; gap: var(--polish-space-field); }
+:global(:root) .dashboardRow[data-aside-size='column'] > .dashboardMainStack { grid-column: 1 / -2; }
+:global(:root) .dashboardRow[data-grouping='cards'] > .dashboardMainStack { gap: var(--polish-space-field); }
+:global(:root) .dashboardRow:not([data-grouping='cards']) > .dashboardMainStack > .dashboardCell + .dashboardCell { border-left: 0; border-top: 1px solid var(--color-hairline); }
 :global(:root) .createContent { padding: var(--tpl-create-content-pad-block) var(--tpl-create-content-pad-side); display: flex; flex-direction: column; gap: var(--tpl-create-content-gap); min-width: 0; flex: 1; }
 /* 作成の本文が間隔の唯一の持ち主。直下の共有Noticeの上下余白を消し、帯→次の段を16にそろえる。 */
 :global(:root) .createContent > :global([data-design-part='notice']) { margin-block: 0; }
@@ -369,8 +375,10 @@
 @media (max-width: 1023px) {
   :global(:root) .frame:not([data-standalone]) { margin: 0; width: 100%; min-height: 0; }
   :global(:root) .split, :global(:root) .dashboardRow { flex-direction: column; }
+  :global(:root) .dashboardRow[data-main-stack] { align-items: stretch; }
   /* 1マス分の右の列は、段が縦に積まれる幅で下へ回す。 */
   :global(:root) .dashboardRow[data-aside-size='column'] { grid-template-columns: minmax(0, 1fr); }
+  :global(:root) .dashboardRow[data-aside-size='column'] > .dashboardMainStack,
   :global(:root) .dashboardRow[data-aside-size='column'] > .dashboardCell,
   :global(:root) .dashboardRow[data-aside-size='column'] > .dashboardAside { grid-column: 1 / -1; }
   :global(:root) .dashboardRow[data-aside-size='column'] > .dashboardAside { border-left: 0; border-top: 1px solid var(--color-hairline); }
@@ -674,6 +682,12 @@
 
 @container v8-page (width < 1100px) {
  :global(:root) .dashboardRow[data-aside-size='column'] { display: flex; }
+ :global(:root) .dashboardRow[data-main-stack]:not([data-row='restaurant']) { align-items: stretch; }
+ :global(:root) .dashboardRow[data-main-stack][data-grouping='cards'] > .dashboardAside { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+ :global(:root) .dashboardRow[data-main-stack][data-grouping='cards'] > .dashboardAside > :only-child { grid-column: 1 / -1; }
+}
+@container v8-page (max-width: 639px) {
+ :global(:root) .dashboardRow[data-main-stack][data-grouping='cards'] > .dashboardAside { grid-template-columns: minmax(0, 1fr); }
 }
 
 .heading [data-page-heading-actions] { display: inline-flex; align-items: center; gap: var(--polish-space-row); }
