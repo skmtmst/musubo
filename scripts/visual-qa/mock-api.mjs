@@ -1,3 +1,4 @@
+import { instagramInboxMock } from './instagram-inbox-mock.mjs'
 import { bookingSettingsRead } from './booking-settings-mock.mjs'
 import { EVENT_ADMIN_RAW_PATTERNS } from './event-admin-raw.mjs'
 import { createGoogleHoursWorkspace, createGoogleHoursProfile, GOOGLE_STORE, GOOGLE_CONNECTION, GOOGLE_REVIEWS, GOOGLE_POSTS, GOOGLE_POST_LIST, GOOGLE_PERFORMANCE } from './google-hours-profile-fixture.mjs'
@@ -6548,6 +6549,13 @@ const server = createServer((req, res) => {
   )
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, PATCH, OPTIONS')
   res.setHeader('Access-Control-Expose-Headers', 'ETag')
+
+  const instagramInbox = instagramInboxMock(method, url.pathname, url.searchParams)
+  if (instagramInbox) {
+    res.setHeader('Content-Type', 'application/json')
+    res.writeHead(instagramInbox.status).end(JSON.stringify(instagramInbox.body))
+    return
+  }
 
   if (method === 'OPTIONS') {
     res.writeHead(204).end()
