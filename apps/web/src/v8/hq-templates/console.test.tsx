@@ -430,11 +430,8 @@ describe('統括のテンプレートを直す（質問・クーポン：店の�
 })
 
 
-const distributionScreen = () => {
-  const frame = document.querySelector<HTMLElement>('[data-page-template="distribution"]')
-  expect(frame).not.toBeNull()
-  return frame!
-}
+/* 配る窓（一覧や詳細の上に重なる窓。題は「アカウントへ配る：名前」）。 */
+const distributionScreen = () => screen.getByRole('dialog', { name: /^アカウントへ配る：/ })
 
 describe('G-3：保存が済んでから配るか選ぶ', () => {
   const author = async () => {
@@ -488,8 +485,7 @@ describe('G-3：保存が済んでから配るか選ぶ', () => {
     expect(within(dialog).getByText('選んだ 2 アカウント')).toBeTruthy()
     fireEvent.click(within(dialog).getByRole('button', { name: '2 アカウントへ配る' }))
     await waitFor(() => expect(calls.preflight).toHaveBeenCalledWith('t-new', ['a-1', 'a-2']))
-    expect(screen.queryByRole('dialog')).toBeNull()
-    expect(distributionScreen()).toBeTruthy()
+    expect(await screen.findByRole('dialog', { name: /^アカウントへ配る：/ })).toBeTruthy()
     expect(screen.queryByRole('dialog', { name: '保存しました。アカウントに配りますか？' })).toBeNull()
     expect(screen.queryByText('ひな形を保存しました。')).toBeNull()
     expect(calls.distribute).not.toHaveBeenCalled()
@@ -509,8 +505,7 @@ describe('G-3：保存が済んでから配るか選ぶ', () => {
     expect((within(dialog).getByRole('checkbox', { name: '然 -NEN- 本店' }) as HTMLInputElement).checked).toBe(true)
     fireEvent.click(within(dialog).getByRole('button', { name: '1 アカウントへ配る' }))
     await waitFor(() => expect(calls.preflight).toHaveBeenCalledTimes(2))
-    expect(screen.queryByRole('dialog')).toBeNull()
-    expect(distributionScreen()).toBeTruthy()
+    expect(await screen.findByRole('dialog', { name: /^アカウントへ配る：/ })).toBeTruthy()
     expect(screen.queryByRole('dialog', { name: '保存しました。アカウントに配りますか？' })).toBeNull()
     expect(calls.create).toHaveBeenCalledOnce()
   })
@@ -578,7 +573,7 @@ describe('フォルダの「…」からまとめて配る（G-7）', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: '2 件を 1 アカウントへ配る' }))
     fireEvent.click(await screen.findByRole('button', { name: '次のひな形を確かめる（1/2）' }))
     expect(screen.queryByRole('dialog')).toBeNull()
-    expect(distributionScreen()).toBeTruthy()
+    expect(document.querySelector('[data-page-template="distribution"]')).not.toBeNull()
     await waitFor(() => expect(calls.preflight).toHaveBeenCalledWith('t-2', ['a-1']))
     expect(calls.distribute).not.toHaveBeenCalled()
     fireEvent.click(await screen.findByRole('button', { name: '2 件を 1 アカウントへ配る' }))
@@ -644,7 +639,8 @@ describe('統括タグの札は詳細から配布結果まで同じ色を保つ'
     fireEvent.click(screen.getByRole('checkbox', { name: '然 -NEN- 本店', exact: true }))
     fireEvent.click(screen.getByRole('button', { name: '1アカウントの重複を確認' }))
     fireEvent.click(await screen.findByRole('button', { name: 'この内容で 1 アカウントへ配る' }))
-    const result = await findPickerDialog('配った結果：VIP')
+    await screen.findByText('成功したアカウントはそのまま残ります。', { exact: false })
+    const result = distributionScreen()
     expect(within(result).getByRole('group', { name: 'タグ「VIP」' }).querySelector('[aria-hidden="true"]')?.getAttribute('style')).toContain(expectedColor)
     expect(calls.distribute).toHaveBeenCalledOnce()
     expect(within(result).getByText('成功')).toBeTruthy()

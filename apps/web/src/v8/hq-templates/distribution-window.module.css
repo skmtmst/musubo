@@ -10,7 +10,7 @@
 .confirmBar, .progressHead { display: flex; align-items: center; justify-content: space-between; gap: var(--tpl-toolbar-gap); min-width: 0; }
 .lead { font-size: var(--text-label); font-weight: 700; }
 .bulk { flex: 0 1 var(--tpl-distribution-col-mode); min-width: 0; }
-.box { border-radius: var(--radius-card); box-shadow: var(--tpl-htn-ring); overflow: hidden; }
+.box { border-radius: var(--radius-card); box-shadow: var(--tpl-htn-ring), var(--card-shadow); overflow: hidden; }
 .table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .colCheck { width: var(--tpl-distribution-col-check); }
 .colStatus { width: var(--tpl-distribution-col-item); }

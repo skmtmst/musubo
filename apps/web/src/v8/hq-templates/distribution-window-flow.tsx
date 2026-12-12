@@ -108,7 +108,7 @@ export default function DistributionWindowFlow(props: DistributionWindowFlowProp
     const duplicateCount = preflight.stores.filter((store) => store.items.some((item) => item.duplicate)).length
     const n = preflight.stores.length
     return <DistributionWindow title={props.title} titleContent={props.titleContent} step={step} busy={busy} error={props.error} onClose={props.onClose}
-      lead={!props.resolvable && !props.expired ? '配布方法を選ぶと配れます' : undefined}
+      lead={<span>{!props.resolvable && !props.expired ? '配布方法を選ぶと配れます' : ''}</span>}
       actions={<>
         <Button disabled={busy} onClick={props.onBack}><ArrowLeft size={16} aria-hidden="true" />戻る</Button>
         {props.expired ? <Button disabled={busy} onClick={() => props.onCheck(preflight.stores.map((store) => store.accountId))}>今の版を確かめ直す</Button> : null}
