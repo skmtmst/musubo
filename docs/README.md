@@ -1,3 +1,4 @@
+- [差し込みの共通選択部品の追加履歴](release-log/unreleased/0000-kenta-insert-d4-1212.md)
 - [W3のブラウザCI失敗の原因と修正](w3-browser-ci-fixes-1212.md)
 - [W3のブラウザ検査修正履歴](release-log/unreleased/472-kenta-w3-browser-fixes-1212.md)
 - [画面7件の修正を列車W3へ取り込んだ記録](screen-fixes-on-w3-1212.md)
