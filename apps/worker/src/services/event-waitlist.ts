@@ -15,6 +15,8 @@ import { dispatchPendingEventWaitlistOffers, eventWaitlistDeliveryStatements } f
 import { featureJobCanRun } from './feature-enforcement.js';
 import type { EventWaitlistOfferDetail, EventWaitlistMine } from '@line-crm/shared';
 
+import { recoverAcceptedEventWaitlist } from './event-waitlist-accepted-recovery.js';
+
 const DEFAULT_OFFER_HOURS = 24;
 const JOB_RETRY_MAX_MINUTES = 60;
 
@@ -995,6 +997,8 @@ export async function processEventWaitlistPromotionJobs(
   const now = params.now ?? new Date();
   const nowIso = now.toISOString();
   const limit = Math.max(1, Math.min(params.limit ?? 50, 200));
+
+  await recoverAcceptedEventWaitlist(db, { now, limit });
 
   // 途中でWorkerが落ちたjobも次回に戻す。
   const staleAt = new Date(now.getTime() - 10 * 60_000).toISOString();

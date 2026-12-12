@@ -1944,3 +1944,5 @@
 - [フォーム予約の空き枠表示と店舗ごとの確認の修正履歴](release-log/unreleased/0000-kenta-fix-small-worker-01-1212.md) — 反映履歴、確認 2026-12-12。
 
 - [繰上げ案内の開始日時の補完](release-log/unreleased/0000-kenta-fix-w02-04-low1.md)
+
+- [繰上げ承諾の保留席の回収](release-log/unreleased/0000-kenta-fix-w02-04-low2.md)
