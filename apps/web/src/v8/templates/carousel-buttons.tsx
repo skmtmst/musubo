@@ -1,4 +1,6 @@
 'use client'
+import { countInterpolationTemplateCharacters } from '@line-crm/shared'
+
 
 import { Fragment, useState } from 'react'
 import { Zap } from 'lucide-react'
@@ -40,7 +42,7 @@ export default function CarouselButtons({ interpolation, actions, selectedIndex,
   return <>{actions.map((action, ai) => {
     const setAction = (patch: Partial<typeof action>) => onChange(actions.map((item, index) => index === ai ? { ...item, ...patch } : item))
     const label = <Field label="ボタンの文字" required><MessageBody><SaveErrorField names={[`actions.${ai}.label`, 'label', 'action.label']}>
-      <InterpolationInput singleLine interpolation={interpolation} accountId={hqHost ? hq?.accountId ?? null : folderAccountId} surface={hq?.surface ?? "template"} rows={1} lockedReason={hqHost && !hq?.accountId ? '配る先のお店を選んでから差し込みを選んでください。' : undefined} required value={action.label} placeholder="ボタンの文字" aria-label={`カード${selectedIndex + 1}のボタン${ai + 1}の文字`} onValueChange={label => setAction({ label })} />
+      <InterpolationInput countCharacters={countInterpolationTemplateCharacters} maxLength={20} singleLine interpolation={interpolation} accountId={hqHost ? hq?.accountId ?? null : folderAccountId} surface={hq?.surface ?? "template"} rows={1} lockedReason={hqHost && !hq?.accountId ? '配る先のお店を選んでから差し込みを選んでください。' : undefined} required value={action.label} placeholder="ボタンの文字" aria-label={`カード${selectedIndex + 1}のボタン${ai + 1}の文字`} onValueChange={label => setAction({ label })} />
     </SaveErrorField></MessageBody></Field>
     const editActions = () => <InlineActionList actions={action.actions} {...actionOptions} onChange={next => setAction({ actions: next })} />
     const tap = <Field label="押したときの動き" required><SaveErrorField names={['action']}><TapActionField

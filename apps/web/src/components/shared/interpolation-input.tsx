@@ -55,7 +55,7 @@ export default function InterpolationInput({ accountId, surface, media, targetAc
     const start = field?.selectionStart ?? value.length
     const end = field?.selectionEnd ?? start
     const next = value.slice(0, start) + token + value.slice(end)
-    if (latest.current.props.maxLength !== undefined && next.length > latest.current.props.maxLength) {
+    if (latest.current.props.maxLength !== undefined && (latest.current.props.countCharacters?.(next) ?? next.length) > latest.current.props.maxLength) {
       notifyToast('差し込むと文字数の上限を超えます。本文を短くしてから選んでください。', { tone: 'error' })
       return
     }
@@ -68,7 +68,7 @@ export default function InterpolationInput({ accountId, surface, media, targetAc
     })
   }
   return <>
-    <InsertTextField {...props} aria-required={props['aria-required'] ?? (props.required || undefined)} aria-multiline={!singleLine} onValueChange={value => props.onValueChange(singleLine ? value.replace(/[\r\n]+/g, ' ') : value)} onKeyDown={event => {
+    <InsertTextField {...props} normalizePastedText={singleLine ? value => value.replace(/[\r\n]+/g, ' ') : props.normalizePastedText} aria-required={props['aria-required'] ?? (props.required || undefined)} aria-multiline={!singleLine} onValueChange={value => props.onValueChange(singleLine ? value.replace(/[\r\n]+/g, ' ') : value)} onKeyDown={event => {
       if (singleLine && event.key === 'Enter' && !isImeComposing(event)) { event.preventDefault(); return }
       props.onKeyDown?.(event)
     }} extraTokens={[...(extraTokens ?? []), ...interpolation.tokens]} ref={field => {

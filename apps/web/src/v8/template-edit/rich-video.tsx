@@ -1,4 +1,6 @@
 'use client'
+import { countInterpolationTemplateCharacters, maskInterpolationTokensForValidation } from '@line-crm/shared'
+
 import { requiredInputReason } from '@/lib/required-input-reason'
 import { scrollMotion } from '@/components/shared/overlay-utils'
 import { useStaffRole } from '@/lib/staff-role'
@@ -127,7 +129,7 @@ export default function TemplateRichVideoEditor({ id = null, visual = false, hos
       if(!res.success)throw new Error('読み込めませんでした')
       editVersion.current = { expectedVersion: res.data.publishedVersion, expectedDraftRevision: res.data.draftRevision }
       const p=JSON.parse(res.data.messageContent)
-      if(res.data.messageType !== 'imagemap' || !p.video || validateImagemapMessage(p))throw new Error('リッチビデオではありません')
+      if(res.data.messageType !== 'imagemap' || !p.video || validateImagemapMessage({ ...p, altText: typeof p.altText === 'string' ? maskInterpolationTokensForValidation(p.altText) : p.altText }))throw new Error('リッチビデオではありません')
       const next: RichVideoDraft={name:res.data.name,folderId:res.data.folderId??'',originalContentUrl:p.video.originalContentUrl,previewImageUrl:p.video.previewImageUrl,height:p.baseSize.height,buttonEnabled:Boolean(p.video.externalLink),actionLabel:p.video.externalLink?.label??'詳しく見る',actionUrl:p.video.externalLink?.linkUri??'',altText:p.altText??''}
       setDraft(next);setClean(snapshotOf(next));setBinding(res.data.accountId??null);setSavedId(id)
     }).catch(()=>{if(current===generation.current){setLoadFailed(true);setError('読み込めませんでした。一覧から開き直してください。')}}).finally(()=>{if(current===generation.current)setLoading(false)})
@@ -203,7 +205,7 @@ setError(describeApiFailure(cause, '画像の登録')) }}
     const current = generation.current
     if (hqHost && host) {
       const content = {...richVideoContent(draft),baseUrl:baseUrl.current}
-      if (!media.current.some(item => item.kind === 'video' && item.publicUrl === draft.originalContentUrl) || !media.current.some(item => item.publicUrl === draft.previewImageUrl) || validateImagemapMessage(content)) {
+      if (!media.current.some(item => item.kind === 'video' && item.publicUrl === draft.originalContentUrl) || !media.current.some(item => item.publicUrl === draft.previewImageUrl) || validateImagemapMessage({ ...content, altText: maskInterpolationTokensForValidation(content.altText) })) {
         setError('統括の動画とプレビュー画像を取り込み直してください。');return
       }
       saveLock.current = true;setBusy(true);setError('')
@@ -289,7 +291,7 @@ setError(describeApiFailure(cause, '保存')) }}
         {draft.buttonEnabled?<SettingsFormRow layout="columns"><div className={styles.field}><Field label="ボタンの文字" htmlFor="rv-label">{canMutate?<SaveErrorField names={["actionLabel","draft.actionLabel","action_label","draft.action_label"]}><Select size="full" id="rv-label" aria-label="ボタンの文字" value={draft.actionLabel} onChange={value=>patch({actionLabel:value})} options={RICH_VIDEO_BUTTON_LABELS.map(label=>({value:label,label}))} disabled={busy||loading||loadFailed}/></SaveErrorField>:<span className="text-body">{draft.actionLabel}</span>}</Field></div><div className={styles.field}><Field label="リンク先URL" htmlFor="rv-actionUrl"><SaveErrorField names={["actionUrl","draft.actionUrl","action_url","draft.action_url"]}><TextField id="rv-actionUrl" type="url" invalid={issue?.field==='actionUrl'} aria-describedby={issue?.field==='actionUrl'?'rv-actionUrl-error':undefined} value={draft.actionUrl} onChange={e=>patch({actionUrl:e.target.value})} placeholder="https://…" disabled={!canMutate||busy||loading||loadFailed}/></SaveErrorField>
 {fieldError('actionUrl')}</Field></div></SettingsFormRow>:null}
       </Card>
-      <Card layout="vertical" contentPadding="var(--tpl-section-pad)" gap="var(--polish-space-card)"><div className={styles.toggleRow}><h2 className={styles.cardTitle}>通知に出る文（代わりの文）</h2><HelpTip label="通知に出る文の説明">通知やトーク一覧に、動画の代わりに出る文です。</HelpTip></div><MessageBody><SaveErrorField names={["altText","draft.altText","alt_text","draft.alt_text"]}><InterpolationInput interpolation={hq?.interpolation} accountId={hq ? hq.accountId : host?.composer?.accountId ?? (id ? binding : scopeAccountId)} permissionKey={String(canMutate)} surface={hq?.surface ?? "template"} singleLine rows={1} lockedReason={hqHost && !hq?.accountId ? '配る先のお店を選んでから差し込みを選んでください。' : undefined} id="rv-altText" aria-invalid={issue?.field==='altText' || undefined} aria-describedby={issue?.field==='altText'?'rv-altText-error':undefined} aria-label="通知に出る文" value={draft.altText} onValueChange={altText=>patch({altText})} maxLength={1500} disabled={!canMutate||busy||loading||loadFailed}/></SaveErrorField><HqInterpolationIssues value={draft.altText} /></MessageBody>{fieldError('altText')}</Card>
+      <Card layout="vertical" contentPadding="var(--tpl-section-pad)" gap="var(--polish-space-card)"><div className={styles.toggleRow}><h2 className={styles.cardTitle}>通知に出る文（代わりの文）</h2><HelpTip label="通知に出る文の説明">通知やトーク一覧に、動画の代わりに出る文です。</HelpTip></div><MessageBody><SaveErrorField names={["altText","draft.altText","alt_text","draft.alt_text"]}><InterpolationInput interpolation={hq?.interpolation} accountId={hq ? hq.accountId : host?.composer?.accountId ?? (id ? binding : scopeAccountId)} permissionKey={String(canMutate)} surface={hq?.surface ?? "template"} countCharacters={countInterpolationTemplateCharacters} singleLine rows={1} lockedReason={hqHost && !hq?.accountId ? '配る先のお店を選んでから差し込みを選んでください。' : undefined} id="rv-altText" aria-invalid={issue?.field==='altText' || undefined} aria-describedby={issue?.field==='altText'?'rv-altText-error':undefined} aria-label="通知に出る文" value={draft.altText} onValueChange={altText=>patch({altText})} maxLength={1500} disabled={!canMutate||busy||loading||loadFailed}/></SaveErrorField><HqInterpolationIssues value={draft.altText} /></MessageBody>{fieldError('altText')}</Card>
     </TemplateEditFrame>
     <UnsavedLeaveDialog open={leaveTarget !== null} subject="リッチビデオの変更" onConfirm={confirmLeave} onCancel={cancelLeave}/>
   </></SaveErrorScope>

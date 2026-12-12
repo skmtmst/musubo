@@ -406,3 +406,26 @@ test('飲食の予約を優先し、取消・過去・別人を除く。飲食�
   expect(fallback).toContain('相談');
   expect(fallback).toContain('2099-01-01');
 });
+
+test('個別相談の日時とMeet URLを同じ相談から返信の見本へ入れる',async()=>{
+  sqlite.raw.exec(`INSERT INTO meet_consultations(id,external_event_id,friend_id,title,starts_at,ends_at,meet_url,status) VALUES
+    ('sample-meet','sample-event','fr-1','見本の相談','2099-02-01T09:00:00Z','2099-02-01T10:00:00Z','https://meet.google.com/sample-only','confirmed')`);
+  const res=await postPreview({content:'{{var.reservation_datetime}} {{var.meet_url}}'});
+  expect(res.status).toBe(200);
+  const body=await res.json() as {data:{content:string;unresolved:string[]}};
+  expect(body.data.content).toContain('2099-02-01');
+  expect(body.data.content).toContain('https://meet.google.com/sample-only');
+  expect(body.data.unresolved).toEqual([]);
+});
+
+
+test('同名の共通情報と予約情報を別の記法で保ち、社内の担当名を出さない',async()=>{
+  sqlite.raw.exec(`INSERT INTO staff(id,line_account_id,name,display_name) VALUES('sample-staff','acc-1','社内専用名','見本の公開担当');
+    INSERT INTO menus(id,line_account_id,name,duration_minutes,base_price) VALUES('sample-menu','acc-1','見本の相談',60,0);
+    INSERT INTO bookings(id,line_account_id,friend_id,staff_id,menu_id,starts_at,ends_at,block_ends_at,status,price_at_booking,requested_at)
+    VALUES('sample-booking','acc-1','fr-1','sample-staff','sample-menu','2099-01-01T09:00:00Z','2099-01-01T10:00:00Z','2099-01-01T10:00:00Z','confirmed',0,'2026-01-01');
+    INSERT INTO common_vars(id,line_account_id,name,var_key,value) VALUES('sample-office','acc-1','見本の窓口','staff_name','見本の窓口担当')`);
+  const res=await postPreview({content:'{{var.staff_name}}／{{reservation.staff_name}}'});
+  expect(res.status).toBe(200);
+  expect((await res.json() as {data:{content:string}}).data.content).toBe('見本の窓口担当／見本の公開担当');
+});

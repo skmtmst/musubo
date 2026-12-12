@@ -51,6 +51,7 @@ const exempt = (
  * `feature-route-manifest.test.ts` が実際に mount された全 route を照合する。
  */
 export const FEATURE_ROUTE_MANIFEST: readonly FeatureRouteMetadata[] = [
+  exempt('/api/interpolation/candidates', 'core', '共通選択の定義取得。種類別の権限と機能可否は候補取得内で検査する'),
   exempt('/internal/staging-counts', 'system', 'Staging-only fixed counts with dedicated bearer authentication'),
   feature('/api/friends/support-mark', 'support_marks'),
   feature('/api/friends/saved-searches', 'saved_searches'),
