@@ -416,13 +416,14 @@ export const get__api_chats_id_2 = async (c: Context<Env, "/api/chats/:id">) => 
     const createdAt = chatRow?.created_at ?? null;
 
     const friend = await c.env.DB
-      .prepare(`SELECT display_name, real_name, picture_url, line_platform_user_id AS line_user_id, metadata FROM friends WHERE id = ?`)
+      .prepare(`SELECT display_name, real_name, picture_url, line_platform_user_id AS line_user_id, metadata, line_account_id FROM friends WHERE id = ?`)
       .bind(resolvedFriendId)
       .first<{
         display_name: string | null;
         real_name: string | null;
         picture_url: string | null;
         line_user_id: string;
+        line_account_id: string | null;
         metadata: string | null;
       }>();
     let friendMetadata: Record<string, unknown> = {};
@@ -490,6 +491,7 @@ export const get__api_chats_id_2 = async (c: Context<Env, "/api/chats/:id">) => 
       data: {
         id: responseId,
         friendId: resolvedFriendId,
+        lineAccountId: friend?.line_account_id ?? null,
         friendName: friend?.display_name || '名前なし',
         friendRealName: friend?.real_name || null,
         friendPictureUrl: friend?.picture_url || null,
