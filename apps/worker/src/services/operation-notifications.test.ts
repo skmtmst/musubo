@@ -97,6 +97,37 @@ describe('operation notification outbox', () => {
       { channel: 'line', status: 'sent' },
     ]);
   });
+
+  it('メール通知の「緊急停止・復旧」をオフにした人には送らず、未設定の人には送る', async () => {
+    sendViaXServerRelay.mockImplementation(async () => undefined);
+    const testDb = createTestD1();
+    testDb.raw.prepare(
+      `INSERT INTO line_accounts (id, channel_id, name, channel_access_token, channel_secret)
+       VALUES ('account-1', 'channel-1', 'LINE 1', 'token', 'secret')`,
+    ).run();
+    const add = testDb.raw.prepare(
+      `INSERT INTO staff_members (id, name, email, role, api_key, notification_preferences)
+       VALUES (?, ?, ?, 'owner', ?, ?)`,
+    );
+    add.run('on-1', 'On', 'on@example.test', 'key-on', '{}');
+    add.run('off-1', 'Off', 'off@example.test', 'key-off', JSON.stringify({ emergency: { email: false, line: false } }));
+    const stopped = await stopOperationCapabilities(testDb.db, {
+      lineAccountId: 'account-1', capabilities: ['broadcast_dispatch'], expectedVersion: 0,
+      actorId: 'on-1', reason: '障害対応',
+    });
+    if (stopped.status !== 'changed') throw new Error('stop failed');
+    await enqueueOperationNotifications(testDb.db, {
+      incidentId: stopped.incident.id, eventKind: 'stopped', payload: { reason: '障害対応' },
+    });
+    const env = {
+      DB: testDb.db, LINE_CHANNEL_ACCESS_TOKEN: 'token',
+      XSERVER_RELAY_URL: 'https://relay.example.test', XSERVER_RELAY_SECRET: 'secret',
+    } as Env['Bindings'];
+    await processOperationNotificationOutbox(env);
+    const recipients = sendViaXServerRelay.mock.calls.map((call) => call[2].to);
+    expect(recipients).toEqual(['on@example.test']);
+    sendViaXServerRelay.mockImplementation(async () => { throw new Error('email provider unavailable'); });
+  });
 });
 
 it.each(['line','email'] as const)('SEND-S05: %s の途中失敗後も成功済み宛先には二度送らない',async(channel)=>{
