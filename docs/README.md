@@ -54,6 +54,9 @@
 
 新しい文書や図を追加・移動したら、この一覧にも一度だけ登録してください。`pnpm exec tsx scripts/docs/check.ts` で未掲載・重複・ローカルリンクの欠落を検査します。コード例・外部URL・アプリの画面URLはファイルリンクと分けます。最初の引き継ぎはSTART-HEREから読みます。存在しない行き先は置きません。
 
+- [店の3経路受信箱のAPI契約](api/inbox-channels.md)
+- [店の受信箱の経路切替の追加履歴](release-log/unreleased/0000-kenta-inbox-i3-1212.md)
+
 - [受信箱のタグの連続追加を修正](release-log/unreleased/443-kenta-inbox-panel-tag-1211.md)
 
 - [顧客データ削除時の本人照合の修正履歴](release-log/unreleased/156-kenta-pii-identity.md)
