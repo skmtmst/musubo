@@ -19,8 +19,9 @@ vi.mock('@/components/shared/confirm-dialog', async original => {
   } }
 })
 vi.mock('@/components/shared/dialog', async original => {
-  const { default: Dialog } = await original<typeof import('@/components/shared/dialog')>()
-  return { default: (props: React.ComponentProps<typeof Dialog>) => previewWindow.hidden && props.title === 'LINEの見え方' ? null : <Dialog {...props} /> }
+  const actual = await original<typeof import('@/components/shared/dialog')>()
+  const Dialog = actual.default
+  return { ...actual, default: (props: React.ComponentProps<typeof Dialog>) => previewWindow.hidden && props.title === 'LINEの見え方' ? null : <Dialog {...props} /> }
 })
 
 const hq = vi.hoisted(() => ({
@@ -209,7 +210,9 @@ describe('配信イメージの確認', () => {
     const narrow = screen.getByRole('dialog', { name: 'LINEの見え方' })
     expect(within(narrow).getByText('書き直した本文')).toBeTruthy()
     expect(within(narrow).getByRole('checkbox', { name: 'LINEプレビュー確認済み' })).toBeTruthy()
-    expect(within(narrow).getByRole('button', { name: /テストを送る/ })).toBeTruthy()
+    expect(within(narrow).getByRole('button', { name: /テストを送る/ }).closest('[data-window-actions]')).not.toBeNull()
+    expect(within(narrow).getByRole('button', { name: /テストを送る/ }).closest('[data-dialog-actions]')).not.toBeNull()
+    expect(within(narrow).queryByRole('heading', { name: 'LINE の見え方' })).toBeNull()
     expect(within(narrow).queryByRole('group', { name: 'プレビューの端末' })).toBeNull()
     expect(within(narrow).getByText('PC の LINE では見え方が少し変わります')).toBeTruthy()
     expect(narrow.querySelector('[data-line-preview-part="device-frame"]')).not.toBeNull()

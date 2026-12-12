@@ -860,9 +860,10 @@ export default function HqBroadcastCreate() {
               <p className={formStyles.previewCaption}>PC の LINE では見え方が少し変わります</p>
             </div>
 
-  const previewContent = (inDialog = false) => <>            <div className={formStyles.previewHead}>
+  const testSendAction = <Button type="button" disabled={checking || chosen.length === 0} title={chosen.length === 0 ? '先に送るアカウントを選んでください' : undefined} onClick={() => setTestOpen(true)}><Send size={16} aria-hidden /> テストを送る</Button>
+  const previewContent = (inDialog = false) => <>            {!inDialog ? <div className={formStyles.previewHead}>
               <h3>LINE の見え方</h3>
-            </div>
+            </div> : null}
             {messagePreview(!inDialog)}
             <p className={formStyles.previewCaption}>{'店名は例のアカウントの名前で見せています'}</p>
             <div className={formStyles.previewSummary}><h3>設定内容</h3><dl>{[
@@ -871,10 +872,10 @@ export default function HqBroadcastCreate() {
               ['送る日時', sendWhenLabel],
               ...(step === 'message' ? [['配信後のアクション', '—']] : []),
             ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd title={value}>{value}</dd></div>)}</dl></div>
-            <div className={formStyles.previewActions}>
-              <Button type="button" disabled={checking || chosen.length === 0} title={chosen.length === 0 ? '先に送るアカウントを選んでください' : undefined} onClick={() => setTestOpen(true)}><Send size={16} aria-hidden /> テストを送る</Button>
-              {!inDialog ? <PreviewLauncher key={previewKey} label="配信イメージを見る" onOpened={previewOpened}>{messagePreview(false)}</PreviewLauncher> : null}
-            </div>
+            {!inDialog ? <div className={formStyles.previewActions}>
+              {testSendAction}
+              <PreviewLauncher key={previewKey} label="配信イメージを見る" onOpened={previewOpened}>{messagePreview(false)}</PreviewLauncher>
+            </div> : null}
             <SaveErrorField names={["previewConfirmed","preview_confirmed"]}><Checkbox checked={previewConfirmed} onCheckedChange={setPreviewConfirmed} disabled={!previewReview.ready} disabledReason="配信イメージを開いて確認してください">{previewConfirmed ? 'LINEプレビュー確認済み' : 'LINEプレビューが未確認です'}</Checkbox></SaveErrorField>
 </>
 
@@ -899,7 +900,7 @@ export default function HqBroadcastCreate() {
         footerLead={stepIndex > 0 ? <Button type="button" onClick={() => changeStep(STEP_ORDER[stepIndex - 1])}><ArrowLeft size={16} aria-hidden />{steps[stepIndex - 1].label}へ戻る</Button> : null}
         preview={previewContent()}
         previewLabel="LINEの見え方"
-        previewToggle={<PreviewLauncher key={previewKey} onOpened={previewOpened}>{previewContent(true)}</PreviewLauncher>}
+        previewToggle={<PreviewLauncher key={previewKey} onOpened={previewOpened} footer={testSendAction}>{previewContent(true)}</PreviewLauncher>}
         status={draftLabel}
          title={<>一括配信を作る</>} headingSize="compact"
         help="送るアカウントを選び、配信対象・メッセージ・送信設定を確かめてから配信します。下書きの保存では、友だちへ送信しません。"
