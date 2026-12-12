@@ -305,8 +305,8 @@ export function ScenarioDetailDialogs({
         }}
       >
         {scenario.lineAccountId === null ? <Notice tone="info" statusWord={false}>
-          <p>全店共通で動きます</p>
-          <p>{readScopeAccountLabel ? `試算と記録の表示：${readScopeAccountLabel}` : '店を選ぶと試算と記録が出ます'}</p>
+          <p className="text-body">全店共通で動きます</p>
+          <p className="text-body">{readScopeAccountLabel ? `試算と記録の表示：${readScopeAccountLabel}` : '店を選ぶと試算と記録が出ます'}</p>
         </Notice> : null}
         <div className="grid gap-3 sm:grid-cols-2">
           <div>

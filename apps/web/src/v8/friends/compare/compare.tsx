@@ -182,7 +182,7 @@ function CompareInner() {
   return (
     <PageFrame kind="detail" heightMode="content" hasFooter={review.state === 'ready' && Boolean(detail)} boardId="fcg2D">
       <PageHeading title={detail ? `${detail.left.label} ↔ ${detail.right.label}` : '重複候補を比べて決める'}
-        help={<>{detail ? `確からしさ：${confidenceWord(detail.confidence.label)}${decisive ? `・根拠：${decisive.label}` : ''}` : '同じ人かどうかを、根拠を見て決めます'}{canManage && detail?.canDecide ? <p>判定はページのいちばん下で「別の人だった」「あとで決める（保留）」「同じ人として結び付ける」から選んでください。</p> : null}</>} />
+        help={<>{detail ? `確からしさ：${confidenceWord(detail.confidence.label)}${decisive ? `・根拠：${decisive.label}` : ''}` : '同じ人かどうかを、根拠を見て決めます'}{canManage && detail?.canDecide ? <p className="text-body">判定はページのいちばん下で「別の人だった」「あとで決める（保留）」「同じ人として結び付ける」から選んでください。</p> : null}</>} />
 
       {!canManage ? <ReadOnlyNotice need="manager" /> : null}
       <div className={styles.body} data-template-region="body">

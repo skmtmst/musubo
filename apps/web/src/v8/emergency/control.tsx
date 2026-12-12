@@ -659,10 +659,10 @@ const EmergencyControlV8 = (
           </Button>
         </div>
 
-        {canReadTarget && !impact && !impactFailed ? <p>影響を読み込んでいます</p> : null}
+        {canReadTarget && !impact && !impactFailed ? <p className="text-body">影響を読み込んでいます</p> : null}
         {selectedTargets.length > 0 && impact && (countsKnown ? <Notice tone="info">
           {targetAccountId === 'all' ? 'すべてのアカウント' : accounts.find(account => account.id === targetAccountId)?.name}
-          {selectedTargets.map(key => <p key={key}>{targetLabels[key].label}：{impactText(key)}</p>)}
+          {selectedTargets.map(key => <p key={key} className="text-body">{targetLabels[key].label}：{impactText(key)}</p>)}
         </Notice> : <Notice tone="warn">
           件数を確かめられませんでした。
           <Button type="button" variant="secondary" disabled={mutationLocked} onClick={() => void reloadControl()}>読み直す</Button>

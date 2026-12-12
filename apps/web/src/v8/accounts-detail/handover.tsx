@@ -397,7 +397,7 @@ export default function AccountHandoverV8() {
 
   const frame = (title: string, description: string | undefined, children: ReactNode) => (
     <div className={styles.screen}>
-      <SettingsPage layout="account-handover" boardId="x2dSNv" title={title} statusNote={canManage && handover ? <FormSaveStatus dirty={Object.keys(decisionEdits).length > 0} location="comparison-table" /> : undefined} help={<>{description}{canManage && handover ? <p>{formSaveHelp('comparison-table')}</p> : null}</>} navigation={<SettingsInnerNav inline />}>
+      <SettingsPage layout="account-handover" boardId="x2dSNv" title={title} statusNote={canManage && handover ? <FormSaveStatus dirty={Object.keys(decisionEdits).length > 0} location="comparison-table" /> : undefined} help={<>{description}{canManage && handover ? <p className="text-body">{formSaveHelp('comparison-table')}</p> : null}</>} navigation={<SettingsInnerNav inline />}>
         {children}
       </SettingsPage>
       {stepUpPrompt}

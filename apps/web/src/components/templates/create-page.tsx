@@ -101,7 +101,7 @@ export function CreatePage({ step = null, readOnly, contentDisabled, contentLabe
   const frame = <PageFrame kind="create" boardId={boardId} elementRef={elementRef} standalone={standalone} heightMode={heightMode ?? (footerActions ? 'viewport' : 'content')} hasFooter={!!footerActions}>
     {dirty === undefined ? showSaveGuide ? null : <AutoFormLeaveGuard busy={busy} /> : dirty ? <FormLeaveGuard dirty busy={busy} /> : null}
     {/* 閲覧帯は頭の中に置く（tagf）。本文先頭にも知らせが続く画面（notice-after-read-only）だけは、余白を後の知らせへ集約するため頭の直下に置く。 */}
-    <PageHeading {...heading} help={showSaveGuide ? <>{heading.help}<p>{formSaveHelp(saveLocation)}</p></> : heading.help} statusNote={headingSaveStatus ?? heading.statusNote} readOnlyBand={readOnlyAfterHeading ? heading.readOnlyBand : readOnly || heading.readOnlyBand} actions={headingActions} />
+    <PageHeading {...heading} help={showSaveGuide ? <>{heading.help}<p className="text-body">{formSaveHelp(saveLocation)}</p></> : heading.help} statusNote={headingSaveStatus ?? heading.statusNote} readOnlyBand={readOnlyAfterHeading ? heading.readOnlyBand : readOnly || heading.readOnlyBand} actions={headingActions} />
     {contentSpacing === undefined ? <div className={styles.createFlow} data-template-region="create-flow">{contentBody}</div> : contentBody}
     {footerActions ? <div className={styles.footer} data-template-region="footer"><StickyBar actions={formActions.main} outlined={footerOutlined} destructive={destructive} status={status} leadAction={footerLead} /></div> : null}
   </PageFrame>

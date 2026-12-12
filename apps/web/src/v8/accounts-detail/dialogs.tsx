@@ -171,7 +171,7 @@ export function StopDialog({ account, onClose, onDone }: {
             ? '止めているあいだ、配信も受信もしません。予約した配信は送られません。'
             : '再開の前にLINEとの接続を確かめます。止めているあいだに予約していた配信は、自動で送り直しません。'}
         </Notice>
-        {stopping && (countKnown ? <p>登録されている友だち：{friendCount.toLocaleString('ja-JP')}人</p> : <Notice tone="warn">
+        {stopping && (countKnown ? <p className="text-body">登録されている友だち：{friendCount.toLocaleString('ja-JP')}人</p> : <Notice tone="warn">
           友だちの人数を確認できません。読み直してから停止してください。
           <Button type="button" variant="secondary" disabled={busy} onClick={() => { close(); void onDone() }}>読み直す</Button>
         </Notice>)}
