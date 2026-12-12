@@ -11,7 +11,7 @@ it('一覧を店と受信元で分け、共有・他店・旧接続の行を混�
   const hook = renderHook(() => useStoreEmailInbox('A', '', true, fixture.connected.connectionId))
   await waitFor(() => expect(hook.result.current.rows).toEqual(fixture.inbox.items))
 })
-it('確認前は一覧のAPIを呼ばない', () => {
+it('受信元の確認が済んでいない間は一覧のAPIを呼ばない', () => {
   const list = vi.spyOn(api.accountEmail, 'inbox')
   renderHook(() => useStoreEmailInbox('A', '', false, 'connection'))
   expect(list).not.toHaveBeenCalled()

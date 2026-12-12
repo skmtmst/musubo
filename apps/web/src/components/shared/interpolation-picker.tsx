@@ -1,6 +1,7 @@
 'use client'
 
 import { useRef, useState, type ReactNode } from 'react'
+import { isCalendarDate } from '@line-crm/shared'
 import Dialog from './dialog'
 import Button from './button'
 import Notice from './notice'
@@ -34,7 +35,7 @@ export default function InterpolationPicker({ catalog, scopeKey, onInsert, count
   const [session, setSession] = useState<{ scope: typeof gate.current; query: string; category: string; offset: string; targetDate: string } | null>(null)
   const offset = session?.offset ?? '1'
   const targetDate = session?.targetDate ?? ''
-  const validTarget = /^\d{4}-\d{2}-\d{2}$/.test(targetDate) && Number.isFinite(Date.parse(`${targetDate}T00:00:00Z`)) && new Date(`${targetDate}T00:00:00Z`).toISOString().slice(0, 10) === targetDate
+  const validTarget = isCalendarDate(targetDate)
   const latest = useRef({ catalog, scopeKey, disabled, lockedReason, canChangeNow })
   latest.current = { catalog, scopeKey, disabled, lockedReason, canChangeNow }
   const allowed = () => !latest.current.disabled && !latest.current.lockedReason && latest.current.canChangeNow?.() !== false
