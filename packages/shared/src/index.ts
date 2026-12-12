@@ -163,3 +163,7 @@ export * from './line-message-parts.js';
 
 export * from './question-choice-actions.js';
 export * from './booking-notice-template.js';
+
+export { ACCOUNT_EMAIL_API } from './account-email.js';
+export type { AccountEmailStatus, AccountEmailConnection, AccountEmailIssue, AccountEmailThreadStatus, AccountEmailInboxItem, AccountEmailInboxList, AccountEmailAttachment, AccountEmailMessage, AccountEmailThreadDetail, AccountEmailCreateInput, AccountEmailStatusInput } from './account-email.js';
+export { accountEmailFixtures } from './account-email-fixtures.js';
