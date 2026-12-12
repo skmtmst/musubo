@@ -1810,3 +1810,5 @@
 
 - [試験モードの決済通知の要確認カード](release-log/unreleased/481-kenta-payment-notice-review-card-1211.md)
 - [列車M1：統括の料金の修正履歴](release-log/unreleased/499-kenta-train-m1-1212.md) — 反映履歴、確認 2026-12-12。
+
+- [自動応答の複製設定の欠落を修正](release-log/unreleased/0000-kenta-fix-mid-worker-03-1212.md)
