@@ -149,8 +149,9 @@ function parseExpectedPolicyVersion(value: unknown): number | null | undefined {
   return typeof value === 'number' && Number.isInteger(value) && value >= 1 ? value : null;
 }
 
-function displayRole(row: StaffMember): 'admin' | 'staff' | 'viewer' {
+function displayRole(row: StaffMember): 'owner' | 'admin' | 'staff' | 'viewer' {
   if (row.access_level === 'read_only') return 'viewer';
+  if (row.role === 'owner') return 'owner';
   return row.role === 'staff' ? 'staff' : 'admin';
 }
 
@@ -378,11 +379,11 @@ staff.get('/api/staff/me', async (c) => {
   try {
     const current = c.get('staff');
     if (current.id === 'env-owner') {
-      return c.json({ success: true, data: { id: current.id, tenantId: current.tenantId ?? DEFAULT_TENANT_ID, name: '管理者', role: 'admin', email: null, permissionKeys: [], assignedLineAccountId: null, canAccessDescendantAccounts: true, accountScope: 'all', scopedLineAccountIds: [] } });
+      return c.json({ success: true, data: { id: current.id, tenantId: current.tenantId ?? DEFAULT_TENANT_ID, name: '管理者', role: current.role, readOnly: current.readOnly, email: null, permissionKeys: [], assignedLineAccountId: null, canAccessDescendantAccounts: true, accountScope: 'all', scopedLineAccountIds: [] } });
     }
     const member = readAuthenticatedStaffRecord(c.env.DB, current) ?? await getStaffById(c.env.DB, current.id);
     if (!member) return fail(c, 404, 'STAFF_MEMBER_NOT_FOUND');
-    return c.json({ success: true, data: { ...await serializeStaff(c.env.DB, member), readOnly: current.readOnly } });
+    return c.json({ success: true, data: { ...await serializeStaff(c.env.DB, member), role: member.role === 'owner' ? 'owner' : displayRole(member), readOnly: current.readOnly } });
   } catch (error) {
     throw error;
   }
@@ -419,7 +420,7 @@ staff.get('/api/staff', async (c) => {
               scopedLineAccountIds: [accountId],
               assignedLineAccountId: accountId,
             } : {}),
-            ...(isAccountCreator && member.account_scope === 'accounts' && member.access_level !== 'read_only' ? { role: 'admin' as const } : {}),
+            ...(isAccountCreator && member.role !== 'owner' && member.account_scope === 'accounts' && member.access_level !== 'read_only' ? { role: 'admin' as const } : {}),
             isAccountCreator,
             canManageInAccount: Boolean(accountId && !isAccountCreator && member.account_scope === 'accounts'
               && (actorCanManageAll || (scopedIds.get(member.id) ?? []).every((id) => actorScopeIds.includes(id)))),
@@ -714,7 +715,7 @@ staff.post('/api/staff/:id/resend-invitation', requireRole('owner', 'admin'), in
 });
 
 export type StaffPolicyInput = {
-    name?: string; email?: string | null; role?: 'admin' | 'staff' | 'viewer'; isActive?: boolean;
+    name?: string; email?: string | null; role?: 'owner' | 'admin' | 'staff' | 'viewer'; isActive?: boolean;
     lineLinked?: boolean;
     permissionKeys?: string[]; notificationPreferences?: Record<string, { email: boolean; line: boolean }>;
     assignedLineAccountId?: string | null; canAccessDescendantAccounts?: boolean;
@@ -757,6 +758,15 @@ export async function updateStaffPolicy(c: Context<Env>, id: string, body: Staff
   if (!target || !isInCurrentTenant(c, target)) return fail(c, 404, 'STAFF_MEMBER_NOT_FOUND');
   const current = c.get('staff');
   if (!await canAccessStaffMember(c.env.DB, current, target)) return fail(c, 404, 'STAFF_MEMBER_NOT_FOUND');
+  // オーナーは全機能を使う。管理者プリセットを個別設定へ変えて編集ロックを外さない。
+  if (target.role === 'owner' && bundle === 'administrator'
+    && (scope !== undefined || body.permissionKeys !== undefined || body.permissionViewKeys !== undefined || emailMask !== undefined)) {
+    return inputError(c, { success: false, error: 'オーナーの管理者権限は個別設定に変更できません' }, 400, ['roleBundle']);
+  }
+  if (body.role !== undefined && (!['owner', 'admin', 'staff', 'viewer'].includes(body.role)
+    || (body.role === 'owner' && target.role !== 'owner'))) {
+    return inputError(c, { success: false, error: '役割を選択してください' }, 400, ['role']);
+  }
   if (body.managementContext === 'hq' && !await hasAllAccountScope(c.env.DB, current)) {
     return c.json({ success: false, error: '全店舗の担当者だけが統括側の権限者を変更できます' }, 403);
   }
@@ -815,7 +825,7 @@ export async function updateStaffPolicy(c: Context<Env>, id: string, body: Staff
   // bundle指定のときも「管理者が0人になる」判定が効くよう実効roleへ写す。
   const effectiveRole = bundle !== undefined
     ? (bundle === 'administrator' ? 'admin' : bundle === 'view_only' ? 'viewer' : 'staff')
-    : body.role;
+    : body.role === 'owner' ? undefined : body.role;
   const guard = await guardLastAdmin(c.env.DB, target, currentTenantId(c), {
     isActive: body.isActive,
     role: effectiveRole,
@@ -878,7 +888,7 @@ export async function updateStaffPolicy(c: Context<Env>, id: string, body: Staff
   // 権限・利用状態・連携・見せる範囲の変更は乗っ取り悪用されやすい高危険操作。
   // 判定は書き込みより前に行い、step-up無しならDBへ何も書かない。
   const authenticationPolicyChanged =
-    body.role !== undefined ||
+    (body.role !== undefined && !(target.role === 'owner' && body.role === 'owner')) ||
     body.isActive !== undefined ||
     body.lineLinked === false ||
     body.permissionKeys !== undefined ||
@@ -904,9 +914,9 @@ export async function updateStaffPolicy(c: Context<Env>, id: string, body: Staff
   const mergeKeys = (computed: string[], kept: string[]): string[] =>
     [...new Set([...computed, ...kept])];
   let roleWrite: 'admin' | 'staff' | undefined =
-    body.role === 'admin' ? 'admin' : body.role ? 'staff' : undefined;
+    body.role === undefined || body.role === 'owner' ? undefined : body.role === 'admin' ? 'admin' : 'staff';
   let levelWrite: 'read_only' | 'full' | undefined =
-    body.role === undefined ? undefined : body.role === 'viewer' ? 'read_only' : 'full';
+    body.role === undefined || body.role === 'owner' ? undefined : body.role === 'viewer' ? 'read_only' : 'full';
   let bundleWrite: string | null | undefined;
   let editKeysWrite: string[] | undefined = body.permissionKeys !== undefined
     ? mergeKeys(body.permissionKeys, keepOutside(previousEditKeys, INDIVIDUAL_EDIT_UI_KEYS))
@@ -940,7 +950,7 @@ export async function updateStaffPolicy(c: Context<Env>, id: string, body: Staff
       editKeysWrite = mergeKeys(keys.edit, keepOutside(previousEditKeys, SCOPE_COVERED_KEYS));
       viewKeysWrite = mergeKeys(keys.view, keepOutside(previousViewKeys, SCOPE_COVERED_KEYS));
     }
-  } else if (body.role !== undefined) {
+  } else if (body.role !== undefined && body.role !== 'owner') {
     // 旧来の role 指定も bundle へ写す（画面・監査で同じ言葉を使うため）。
     bundleWrite = body.role === 'admin' ? 'administrator' : body.managementContext === 'hq'
       ? body.role === 'viewer' ? 'hq_viewer' : 'hq_operator'
@@ -951,6 +961,12 @@ export async function updateStaffPolicy(c: Context<Env>, id: string, body: Staff
         keepOutside(previousViewKeys, SCOPE_COVERED_KEYS),
       );
     }
+  }
+
+  // 管理者プリセットの保存や同じ役割の再送で、オーナーの資格を失わせない。
+  if (target.role === 'owner' && (body.role === undefined || body.role === 'owner')
+    && (bundle === undefined || bundle === 'administrator')) {
+    roleWrite = undefined;
   }
 
   /*
