@@ -65,6 +65,7 @@ it('上の段を軽くするため読み直しは文字の押し口にする', a
 })
 
 it('二つのカードは何を畳むかを読み上げで区別でき、それぞれ独立して開閉する', async () => {
+  localStorage.setItem('lh:v8:first-steps-folded:a', '0')
   render(<StyleDashboard style="restaurant" />)
   const first = await screen.findByRole('button', { name: 'はじめにやることを畳む' })
   const today = await screen.findByRole('button', { name: '今日の確認を畳む' })
@@ -334,4 +335,23 @@ it.each(['bookings', 'people'])('飲食の %s タブ内に一覧を表示し、�
   expect(screen.queryByText(/の一覧は専用の画面にあります/)).toBeNull()
   expect(document.body.textContent).not.toContain('条件を変えるか、新しく作成してください。')
   expect(document.body.textContent).not.toContain('今の画面で見られます')
+})
+
+
+it.each(['restaurant', 'salon', 'consult', 'lesson'] as const)('%sの初回は手順を畳み、開く操作と保存済みの開閉を保つ', async style => {
+  state.get.mockResolvedValue({ success: true, data: { style, styleSelected: true, version: 2, cards: [], answers: { image: { mode: 'configured', value: 'simple' } } } })
+  const view = render(<StyleDashboard style={style} />)
+  const open = await screen.findByRole('button', { name: 'はじめにやることを開く' })
+  expect(open.getAttribute('aria-expanded')).toBe('false')
+  expect((document.getElementById('first-steps-list') as HTMLElement).hidden).toBe(true)
+  fireEvent.click(open)
+  expect(screen.getByRole('button', { name: 'はじめにやることを畳む' }).getAttribute('aria-expanded')).toBe('true')
+  expect(localStorage.getItem('lh:v8:first-steps-folded:a')).toBe('0')
+  view.unmount()
+  render(<StyleDashboard style={style} />)
+  expect(await screen.findByRole('button', { name: 'はじめにやることを畳む' })).toBeTruthy()
+  cleanup()
+  localStorage.setItem('lh:v8:first-steps-folded:a', '1')
+  render(<StyleDashboard style={style} />)
+  expect(await screen.findByRole('button', { name: 'はじめにやることを開く' })).toBeTruthy()
 })

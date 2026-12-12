@@ -127,7 +127,7 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
   const setupRest = setupSummary(setup.data, !canManageRole(role))
   const wizard = useSetupWizard(accountId || null, setup.data?.state, role, setup.reload)
   const { qrRequested } = wizard
-  const start = useFirstSteps(accountId || null, role, { style, qrOpen: qrRequested })
+  const start = useFirstSteps(accountId || null, role, { style, qrOpen: qrRequested, defaultFolded: true })
   /* 初回ポップアップ（枠 02 ＝ PC / 枠 02b ＝ スマホ下部固定）と、上の帯の「開店準備 N/9」の札。 */
   const firstRunPopup = useFirstRunPopup({
     accountId: accountId || null, canManage: canManageRole(role), summary: start.summary, guidePhase: wizard.dialog || start.guide.loading ? 'loading' : start.guide.phase,
