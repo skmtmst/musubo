@@ -540,6 +540,29 @@ function TemplateAssetForm({ kind, visual = false, host, existing }: EditorProps
     </Card>
   )
 
+  const singleCouponImage = standalone && !lottery
+  const couponImageProps = {
+    title: '画像を追加',
+    lockedReason: permissionReason,
+    disabled: busy || !canMutate && !permissionReason,
+    canChangeNow: () => canMutate && !busy,
+    previewAlt: 'クーポンの画像',
+    value: imageSet ? imageUrl.trim() : null,
+    accept: 'image/jpeg,image/png',
+    help: 'JPG・JPEG・PNG、10MB以下',
+    maxBytes: 10 * 1024 * 1024,
+    upload: !host && selectedAccountId ? async (file: File, progress: (percent: number) => void) => {
+      const square = await squareOf({ file, name: file.name })
+      if (!square) return imageUrl
+      const result = await uploadToMediaLibrary(square, selectedAccountId, 'image', progress)
+      setPickedMedia(result.item)
+      return result.url
+    } : undefined,
+    onChange: (url: string | null) => { if ((url ?? '') === imageUrl) return; setImageUrl(url ?? ''); setPickedMedia(null) },
+    onMediaPick: host ? undefined : () => setPickerOpen(true),
+    dropsToLibrary: Boolean(selectedAccountId),
+  }
+
   return (
     <SaveErrorScope errors={saveErrors}><>
       <TemplateEditFrame
@@ -587,27 +610,9 @@ function TemplateAssetForm({ kind, visual = false, host, existing }: EditorProps
           <>
             <CouponSettings disabled={!canMutate || busy} draft={couponDraft} onChange={patch => setCouponDraft(current => ({ ...current, ...patch }))}
               showTitle={!standalone} title={couponTitle} onTitleChange={setCouponTitle} titleRequirement={fields.requirement('couponTitle')} fields={fields} lottery={lottery} onRemoveLottery={() => setLottery(false)} image={<div className={styles.couponFields}>
-                  <SaveErrorField names={["imageUrl","image_url"]}><ImageFrame
-                    title="画像を追加"
-                    lockedReason={permissionReason}
-                    disabled={busy || !canMutate && !permissionReason}
-                    canChangeNow={() => canMutate && !busy}
-                    previewAlt="クーポンの画像"
-                    value={imageSet ? imageUrl.trim() : null}
-                    accept="image/jpeg,image/png"
-                    help="JPG・JPEG・PNG、10MB以下"
-                    maxBytes={10 * 1024 * 1024}
-                    upload={!host && selectedAccountId ? async (file, progress) => {
-                      const square = await squareOf({ file, name: file.name })
-                      if (!square) return imageUrl
-                      const result = await uploadToMediaLibrary(square, selectedAccountId, 'image', progress)
-                      setPickedMedia(result.item)
-                      return result.url
-                    } : undefined}
-                    onChange={(url) => { if ((url ?? '') === imageUrl) return; setImageUrl(url ?? ''); setPickedMedia(null) }}
-                    onMediaPick={host ? undefined : () => setPickerOpen(true)}
-                    dropsToLibrary={Boolean(selectedAccountId)}
-                  /></SaveErrorField>
+                  <SaveErrorField names={["imageUrl","image_url"]}>{singleCouponImage
+                    ? <MediaSlot {...couponImageProps} kind="image" fit="contain" controlsBelow />
+                    : <ImageFrame {...couponImageProps} />}</SaveErrorField>
                   {pickedMedia ? <p className={styles.hint}>選択中：{pickedMedia.filename}</p> : null}
               </div>} />
 
