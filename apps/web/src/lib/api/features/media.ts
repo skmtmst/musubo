@@ -241,10 +241,13 @@ export const mediaMethods = {
      * 10MB 超 / image/* 以外は 400 で返る。
      */
     image: async (file: File): Promise<ApiResponse<{ id: string; key: string; url: string; mimeType: string; size: number }>> => {
+      // Capture the selected store before file IO; switching stores must not retarget an in-flight upload.
+      let accountId: string | null = null
+      try { accountId = localStorage.getItem('lh_selected_account')?.trim() || null } catch { /* Single-store clients can use server inference. */ }
       const buf = await file.arrayBuffer()
       return fetchApi<ApiResponse<{ id: string; key: string; url: string; mimeType: string; size: number }>>('/api/images', {
         method: 'POST',
-        headers: { 'Content-Type': file.type || 'application/octet-stream' },
+        headers: { 'Content-Type': file.type || 'application/octet-stream', ...(accountId ? { 'X-Line-Account-Id': accountId } : {}) },
         body: buf,
       })
     },
