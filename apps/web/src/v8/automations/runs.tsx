@@ -174,10 +174,10 @@ function TableHead() {
   return (
     <thead>
       <TableHeadRow data-table-layout="columns">
-        <Th grow>いつ・だれに</Th>
+        <Th>いつ・だれに</Th>
         <Th className={styles.colRule}>オートメーション</Th>
         <Th className={styles.colResult}>結果</Th>
-        <Th className={styles.colDone}>したこと</Th>
+        <Th grow>したこと</Th>
         <Th className={styles.colTime} align="right">かかった時間</Th>
         <Th>操作</Th>
       </TableHeadRow>
@@ -540,7 +540,7 @@ export default function AutomationRunsV8() {
                 const subjectName = `記録「${run.subject ?? '友だち名なし'}・${run.automationName}」`
                 return (
                   <Tr key={run.id} data-table-layout="columns" data-row-id={run.id} onOpen={() => setSelectedRun(selectedRun?.id === run.id ? null : run)}>
-                    <Td grow>
+                    <Td>
                       <RowNameButton title={run.subject ?? "友だち名なし"} onClick={() => setSelectedRun(run)}>
                         {run.subject ?? '友だち名なし'}
                       </RowNameButton>
@@ -554,7 +554,7 @@ export default function AutomationRunsV8() {
                       <StatusBadge tone={statusTone(run.status)}>{runStatusLabel(run.status)}</StatusBadge>
                       {reason ? <span className={styles.sub} title={reason}>{reason}</span> : null}
                     </Td>
-                    <Td className={styles.colDone}>
+                    <Td grow>
                       <span className={styles.main} title={done.join('・') || run.detail || ''}>{done.length > 0 ? done.join('・') : emptyValue('unknown')}</span>
                       {done.length > 0 ? <span className={styles.sub}>{`${done.length} つ`}</span> : null}
                     </Td>

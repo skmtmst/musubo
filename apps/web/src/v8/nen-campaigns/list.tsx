@@ -251,7 +251,7 @@ export default function NenCampaignsList(props: NenCampaignsListProps) {
   const kpiPending = loading && kpis === null
   const kpiMissing = props.kpisFailed || tabError ? '読み込めませんでした' : kpiPending ? '読み込んでいます' : emptyValue('unknown')
   const sentDiff = kpis?.sentThisMonth != null && kpis.sentLastMonth != null ? kpis.sentThisMonth - kpis.sentLastMonth : null
-  const openDetail = tab === 'history' ? '配信ごとの開封は LINE から取れません' : tab === 'columns' ? 'コラムを開いた割合' : '自動配信は開封を取れません（コラムだけ）'
+  const openDetail = tab === 'history' ? '配信ごとの開封は取得不可' : tab === 'columns' ? 'コラムを開いた割合' : '自動配信の開封は取得不可'
   const stats = (
     <>
       {!canEdit ? (
@@ -260,7 +260,7 @@ export default function NenCampaignsList(props: NenCampaignsListProps) {
       <KpiBand data-design="KPIs">
         <KpiCard presentation="band" title="自動配信" icon={<History size={16} aria-hidden="true" />} help="注文・発送・誕生日などのきっかけで送る配信の数です。" value={settingsUnknown ? null : autoSettings.length} unit="件" detail={settingsUnknown ? kpiMissing : `動いている ${enabledCount}・止めている ${pausedCount}`} />
         <KpiCard presentation="band" title="今月送った" icon={<CircleHelp size={16} aria-hidden="true" />} help={`今月（日本時間の月初から）送った通数です。先月 ${num(kpis?.sentLastMonth)}通。配信からの注文 ${num(kpis?.orders)}件・${kpis?.orderAmount == null ? '金額未取得' : polishFormatYen(kpis.orderAmount)}（送信後7日以内）。届かなかった ${num(kpis?.undelivered)}通・友だち解除 ${num(kpis?.unfollowed)}・ブロック ${num(kpis?.blocked)}。`} value={kpis?.sentThisMonth ?? null} unit={kpis?.sentThisMonth == null ? '' : '通'} detail={sentDiff == null ? kpiMissing : `先月より ${sentDiff >= 0 ? '+' : ''}${formatNumber(sentDiff)}`} />
-        <KpiCard presentation="band" detailLayout="single" title={tab === 'history' ? '取得不可' : '開封率'} helpLabel={tab === 'history' ? undefined : '開封（コラムを開いた割合）'} icon={<CircleHelp size={16} aria-hidden="true" />} help={tab === 'history' ? '配信ごとの開封は LINE から取れません。' : 'コラムの記事を開いた割合です。自動配信は LINE から一人ずつの開封を取れません。'} value={tab === 'history' ? null : kpis?.openRate ?? null} unit={tab === 'history' || kpis?.openRate == null ? '' : '%'} detail={kpis ? openDetail : kpiMissing} />
+        <KpiCard presentation="band" title={tab === 'history' ? '取得不可' : '開封率'} helpLabel={tab === 'history' ? undefined : '開封（コラムを開いた割合）'} icon={<CircleHelp size={16} aria-hidden="true" />} help={tab === 'history' ? '配信ごとの開封は LINE から取れません。' : 'コラムの記事を開いた割合です。自動配信は LINE から一人ずつの開封を取れません。'} value={tab === 'history' ? null : kpis?.openRate ?? null} unit={tab === 'history' || kpis?.openRate == null ? '' : '%'} detail={kpis ? openDetail : kpiMissing} />
         <KpiCard presentation="band" title="コラム" icon={<Undo2 size={16} aria-hidden="true" />} help="外部サイトの記事へつなぐコラムの本数です。" value={columnsUnknown ? null : columnTotal} unit="本" detail={columnsUnknown ? kpiMissing : `公開中 ${publishedCount}・下書き ${columns.length - publishedCount}`} />
       </KpiBand>
     </>
@@ -412,16 +412,16 @@ function AutoTab(props: NenCampaignsListProps & { canEdit: boolean; autoSettings
         )
       ) : (
         <>
-          <DataTable className={styles.table}>
+          <DataTable columnWeights={[1.1, 1.1, 1.8, 0.7, 0.6, 0.8, 0.4]}>
             <thead>
-              <TableHeadRow className={styles.headRow} data-table-layout="columns">
-                <Th className={styles.colName}>配信</Th>
-                <Th className={styles.colTrigger}>きっかけ</Th>
-                <Th className={styles.colTarget}>対象</Th>
-                <Th className={styles.colSent}>{monthLabel ? `${monthLabel} 送信` : '今月 送信'}</Th>
-                <Th className={styles.colOrders}>注文</Th>
-                <Th className={styles.colState}>状態</Th>
-                <Th className={styles.colMenu}><span className="sr-only">操作</span></Th>
+              <TableHeadRow>
+                <Th>配信</Th>
+                <Th>きっかけ</Th>
+                <Th>対象</Th>
+                <Th align="right">{monthLabel ? `${monthLabel} 送信` : '今月 送信'}</Th>
+                <Th align="right">注文</Th>
+                <Th>状態</Th>
+                <Th><span className="sr-only">操作</span></Th>
               </TableHeadRow>
             </thead>
             <tbody>
@@ -430,20 +430,20 @@ function AutoTab(props: NenCampaignsListProps & { canEdit: boolean; autoSettings
                 const timing = formatCampaignTiming(setting)
                 const audience = formatCampaignAudience(setting)
                 return (
-                  <Tr data-row-id={setting.campaignKey} key={setting.campaignKey} className={styles.row} data-table-layout="columns" detailKey="campaign" onOpen={() => props.onPreviewCampaign(props.previewCampaignKey === setting.campaignKey ? null : setting.campaignKey)}>
-                    <Td className={styles.colName}>
+                  <Tr data-row-id={setting.campaignKey} key={setting.campaignKey} detailKey="campaign" onOpen={() => props.onPreviewCampaign(props.previewCampaignKey === setting.campaignKey ? null : setting.campaignKey)}>
+                    <Td>
                       {canEdit ? (
                         <RowNameLink href={`/nen-campaigns/edit?key=${encodeURIComponent(setting.campaignKey)}`} className={styles.name} title={setting.title} ><TruncatedText value={String(setting.label ?? '')} /></RowNameLink>
                       ) : (
                         <button type="button" className={styles.name} title={setting.label}  onClick={() => props.onPreviewCampaign(setting.campaignKey)}>{setting.label}</button>
                       )}
                     </Td>
-                    <Td className={styles.colTrigger}><span className={styles.cell} title={timing}>{timing}</span></Td>
-                    <Td className={styles.colTarget}><span className={styles.cell} title={audience}>{audience}</span></Td>
-                    <Td className={styles.colSent}><span className={styles.num}>{sent == null ? emptyValue('unknown') : formatNumber(sent)}</span></Td>
-                    <Td className={styles.colOrders}><span className={styles.num} title="配信からの注文は配信ごとに取れていません">{emptyValue('unknown')}</span></Td>
-                    <Td className={styles.colState}>{props.saving === setting.campaignKey ? <Pill tone="off">切り替え中</Pill> : setting.isEnabled ? <Pill tone="ok">有効</Pill> : <Pill tone="off">停止中</Pill>}</Td>
-                    <Td className={styles.colMenu}><RowMenu subject={setting.label} items={menuFor(setting)} /></Td>
+                    <Td><span className={styles.cell} title={timing}>{timing}</span></Td>
+                    <Td><span className={styles.cell} title={audience}>{audience}</span></Td>
+                    <Td align="right"><span className={styles.num}>{sent == null ? emptyValue('unknown') : formatNumber(sent)}</span></Td>
+                    <Td align="right"><span className={styles.num} title="配信からの注文は配信ごとに取れていません">{emptyValue('unknown')}</span></Td>
+                    <Td>{props.saving === setting.campaignKey ? <Pill tone="off">切り替え中</Pill> : setting.isEnabled ? <Pill tone="ok">有効</Pill> : <Pill tone="off">停止中</Pill>}</Td>
+                    <Td><RowMenu subject={setting.label} items={menuFor(setting)} /></Td>
                   </Tr>
                 )
               })}
