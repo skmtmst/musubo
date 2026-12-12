@@ -76,7 +76,7 @@ export function useRoutesOverview(accountId: string, controlled?: { days: number
   return { days, setDays, range, customRange, setRange, state }
 }
 
-export function RoutesFrame({ accountId, children, exportCsv, exportDisabled, exportDisabledReason, days: controlledDays, onDaysChange, customRange: controlledRange, onRangeChange }: {
+export function RoutesFrame({ accountId, children, exportCsv, exportDisabled, exportDisabledReason, exportUnavailable = false, days: controlledDays, onDaysChange, customRange: controlledRange, onRangeChange }: {
   accountId: string
   /** 期間を呼び出し側で持つとき（成果地点ごとのレポートは同じ期間で成果を読む）。 */
   days?: number
@@ -88,6 +88,7 @@ export function RoutesFrame({ accountId, children, exportCsv, exportDisabled, ex
   exportCsv?: () => void
   exportDisabled?: boolean
   exportDisabledReason?: string
+  exportUnavailable?: boolean
 }) {
   const staffRole = useStaffRole()
   const { days, setDays, customRange, setRange, state } = useRoutesOverview(accountId, controlledDays !== undefined && onDaysChange ? { days: controlledDays, setDays: onDaysChange, customRange: controlledRange, setRange: onRangeChange } : undefined)
@@ -102,7 +103,8 @@ export function RoutesFrame({ accountId, children, exportCsv, exportDisabled, ex
   const onExport = exportCsv ?? exportRoutes
   const disabled = exportCsv ? Boolean(exportDisabled) : !overview || overview.routes.length === 0
   const exportReason = exportCsv ? exportDisabledReason : state.loading ? '集計結果を読み込んでいます。' : state.error || 'この期間に書き出せる経路はありません。'
-  useRegisterExport(onExport, disabled, exportReason)
+  const unavailable = exportCsv ? Boolean(exportUnavailable) : Boolean(state.error)
+  useRegisterExport(onExport, disabled, exportReason, unavailable)
 
   if (!state.data || !overview) {
     return <div className={styles.body} data-gap="tab">
@@ -137,7 +139,7 @@ export function RoutesFrame({ accountId, children, exportCsv, exportDisabled, ex
         <span className={styles.caption}>{dataRangeCaption(state.data.period.from, state.data.period.to, state.data.dataCutoffAt)}</span>
         <span className={styles.spacer} />
         {safeSearchConsole ? <TextLink href={safeSearchConsole} truncate>Search Console を見る</TextLink> : null}
-        <CsvExportButton variant="secondary" onClick={onExport} disabled={disabled} disabledReason={exportReason}><Download size={16} aria-hidden="true" />CSVで書き出す</CsvExportButton>
+        <CsvExportButton unavailable={unavailable} variant="secondary" onClick={onExport} disabled={disabled} disabledReason={exportReason}><Download size={16} aria-hidden="true" />CSVで書き出す</CsvExportButton>
       </div>
       {children ? children(overview) : <RoutesTable overview={overview} clicks={clicks} />}
     </div>
