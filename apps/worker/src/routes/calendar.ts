@@ -115,6 +115,27 @@ calendar.get('/api/integrations/google-calendar/slots', requireRole('owner', 'ad
       return c.json({ success: false, error: 'connectionId and date are required' }, 400);
     }
 
+    const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+    const parsedUtcDate = dateMatch
+      ? new Date(Date.UTC(Number(dateMatch[1]), Number(dateMatch[2]) - 1, Number(dateMatch[3])))
+      : null;
+    const validDate = Boolean(
+      dateMatch
+      && parsedUtcDate
+      && parsedUtcDate.getUTCFullYear() === Number(dateMatch[1])
+      && parsedUtcDate.getUTCMonth() === Number(dateMatch[2]) - 1
+      && parsedUtcDate.getUTCDate() === Number(dateMatch[3]),
+    );
+    if (!validDate) {
+      return c.json({ success: false, error: 'date must be a valid YYYY-MM-DD calendar date' }, 400);
+    }
+    if (!Number.isInteger(slotMinutes) || slotMinutes < 1 || slotMinutes > 24 * 60) {
+      return c.json({ success: false, error: 'slotMinutes must be an integer between 1 and 1440' }, 400);
+    }
+    if (!Number.isInteger(startHour) || !Number.isInteger(endHour) || startHour < 0 || endHour > 24 || startHour >= endHour) {
+      return c.json({ success: false, error: 'startHour and endHour must be integers with 0 <= startHour < endHour <= 24' }, 400);
+    }
+
     const scope = await resolveCalendarScope(c);
     const conn = await getCalendarConnectionById(c.env.DB, connectionId, scope);
     if (!conn) {
@@ -149,10 +170,11 @@ calendar.get('/api/integrations/google-calendar/slots', requireRole('owner', 'ad
     // スロットを生成して空きを計算
     const slots: { startAt: string; endAt: string; available: boolean }[] = [];
     const baseDate = new Date(`${date}T${String(startHour).padStart(2, '0')}:00:00+09:00`);
+    const totalMinutes = (endHour - startHour) * 60;
 
-    for (let h = startHour; h < endHour; h += slotMinutes / 60) {
+    for (let offsetMinutes = 0; offsetMinutes < totalMinutes; offsetMinutes += slotMinutes) {
       const slotStart = new Date(baseDate);
-      slotStart.setMinutes(slotStart.getMinutes() + (h - startHour) * 60);
+      slotStart.setMinutes(slotStart.getMinutes() + offsetMinutes);
       const slotEnd = new Date(slotStart);
       slotEnd.setMinutes(slotEnd.getMinutes() + slotMinutes);
 
