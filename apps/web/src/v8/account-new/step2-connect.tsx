@@ -53,8 +53,9 @@ function ConnectionHelp() {
       </li>)}
     </ul>
     <h2 className={styles.asideH2}>困ったときは</h2>
-    <Button external href="/manuals/line-connect/index.html">写真つきの手順を見る</Button>
-    <Button href="/hq/support">サポートに質問する</Button>
+    {/* Pen A07 v02 KHe1U：2つのボタンは枠いっぱいの幅（12/12 手元の見比べで差を直した）。 */}
+    <Button fullWidth external href="/manuals/line-connect/index.html">写真つきの手順を見る</Button>
+    <Button fullWidth href="/hq/support">サポートに質問する</Button>
   </Card>
 }
 
