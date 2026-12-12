@@ -26,7 +26,7 @@
 
 検出閾値と許可範囲は変更していません。許可表・基準ファイル・temporary-allowances は接続せず、`--record-allow` は引き続き拒否します。空白量だけの合否は `blank-gap.mjs` の診断へ切り離しています。
 
-比較器の試験は `pnpm exec vitest run scripts/visual-qa/finding-comparison.test.ts`、DOMからの識別は `browser-host.mjs --test finding-identity.test.mjs` で確認します。後者は `layout-defects.test.mjs` からも実行されます。
+比較器の試験は `pnpm exec vitest run scripts/visual-qa/finding-comparison.test.ts`、DOMからの識別の試験（`finding-identity-cases.mjs`）は `layout-defects.test.mjs` から読み込んで実行します。
 
 `browser-host.mjs --test --test-concurrency=1 layout-defects.test.mjs layout-overflow.test.mjs owner-rules.test.mjs pendec2-rules.test.mjs b244-rules.test.mjs` で検出器の正常・故障・復旧を確認できます（このフォルダからの相対名）。`--fixtures <JSON>` は名前→HTMLの故障対照、`--fixture <HTML>` は単体の対照です。故障時はCLIも終了1になります。
 
