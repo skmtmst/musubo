@@ -230,7 +230,7 @@ function MenuEditBody() {
     ...(course ? [{ label: '所要時間', value: draft.duration }] : []),
   ])
   const formatReason = priceError ? '値段を確認してください。' : course && draft.duration !== '' && durationError ? durationError : undefined
-  const saveBlockedReason = missingReason ? formatReason : saveDisabledReason
+  const saveBlockedReason = courseSaved ? '保存済みです' : !guideCanSave ? 'ガイドの「次へ」で保存の手順に進んでください。' : missingReason ? formatReason : saveDisabledReason
 
   const [confirmationScope, setConfirmationScope] = useState('')
   const [confirmedRevision, setConfirmedRevision] = useState<number | null>(null)

@@ -366,3 +366,16 @@ it('選択肢に複数の共通アクションを設定して保存する', asyn
   ] })
   expect(payload.question.choices[1].actions).toBeUndefined()
 })
+
+it('空欄の下書き保存は保存せず欄を示し、入力後は古い不足の案内を残さない', async () => {
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '下書きを保存' })) })
+  expect(templatesApi.create).not.toHaveBeenCalled()
+  expect(document.querySelector('[data-missing-input]')).toBeTruthy()
+  expect(screen.queryByText('保存できません。赤い枠の欄を確認してください。')).toBeNull()
+  await act(async () => {
+    fireEvent.change(screen.getByLabelText('テンプレート名'), { target: { value: '質問' } })
+    fireEvent.change(screen.getByLabelText('質問文（160文字まで）'), { target: { value: '続けますか？' } })
+  })
+  expect(document.querySelector('[data-missing-input]')).toBeNull()
+  expect(screen.queryByText('保存できません。赤い枠の欄を確認してください。')).toBeNull()
+})

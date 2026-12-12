@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /*
  * V8 統括のバナー生成・一覧（src/v8/hq-banners/list.tsx）の動きの試験。BEHAVIOR.md の主な動きを守る。
- * 数のカード・プロジェクトのカード・作る窓（名前が空なら押せない）・ライブラリの次の12件・
+ * 数のカード・プロジェクトのカード・作る窓（名前が空なら保存せず欄を示す）・ライブラリの次の12件・
  * 閲覧のみには押せないボタン（作る・取り込む・星）を置かない。
  */
 vi.mock('@/components/shared/use-permission-lock-reason', () => ({ usePermissionLockReason: (allowed: boolean) => allowed ? undefined : '統括の管理権限が必要です' }))

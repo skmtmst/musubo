@@ -15,7 +15,6 @@ import BillingForbidden from './billing-forbidden'
 import Button from '@/components/shared/button'
 import TextLink from '@/components/shared/text-link'
 import Notice from '@/components/shared/notice'
-import { PageHeading } from '@/components/templates/page-frame'
 import StepUpPrompt, { isStepUpRequired, type StepUpRequest } from '@/components/step-up-prompt'
 import { LineResumptionComplete, LineResumptionConnectionRecovery, LineResumptionPaymentRecovery,
   LineResumptionHandover, LineResumptionReview } from './line-resumption'
@@ -104,7 +103,7 @@ export function MusuboLineResumptionCardPage() {
     hostedInvoiceUrl={state.payment.hostedInvoiceUrl}
     expired={state.payment.kind === 'payment_expired'}
     onCardUpdate={updateCard} onRecheck={load} />
-  if (state.reconciliationPending) return <ResumptionChecking onRecheck={() => void load()} />
+  if (state.reconciliationPending) return <PageLoadFrame title="LINEの利用再開"><ResumptionChecking onRecheck={() => void load()} /></PageLoadFrame>
   const primary = async (token?: string) => {
     if (!cardReady) {
       const result = await api.hqBilling.cardSetup(undefined, true)
@@ -138,9 +137,9 @@ export function MusuboLineResumptionCardPage() {
 
 function ResumptionChecking({ onRecheck, rechecking = false }: { onRecheck: () => void; rechecking?: boolean }) {
   return <div role="status">
-    <PageHeading title="お支払いとLINE接続を確認しています"
-      subtitle="再開の結果を確認中です。重複したお支払いは行わず、結果が確定すると利用を再開します。" />
-    <Button type="button" variant="secondary" busy={rechecking} onClick={onRecheck}>状態を再確認する</Button>
+    <Notice tone="info" heading="お支払いとLINE接続を確認しています"
+      message="再開の結果を確認中です。重複したお支払いは行わず、結果が確定すると利用を再開します。"
+      action={<Button type="button" variant="secondary" busy={rechecking} onClick={onRecheck}>状態を再確認する</Button>} />
   </div>
 }
 

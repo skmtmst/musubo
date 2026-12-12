@@ -270,7 +270,7 @@ export function UploadDialogV8({ open, onClose, onDone, projectId: initialProjec
       actions={(
           <>
             <Button onClick={close} disabled={uploading}>キャンセル</Button>
-            <Button variant="primary" onClick={() => void takeIn()} disabled={Boolean(loadError) || loading || uploading} title={loading ? 'プロジェクトを読み込んでいます。' : loadError ? 'プロジェクトを読み込んでから取り込んでください。' : uploadProjectRequirement.check(projectId) ?? (!file ? '取り込む画像を選んでください。' : undefined)} busy={uploading} busyLabel="取り込み中…">
+            <Button variant="primary" onClick={() => void takeIn()} disabled={Boolean(loadError) || loading || uploading || noProject} title={loading ? 'プロジェクトを読み込んでいます。' : loadError ? 'プロジェクトを読み込んでから取り込んでください。' : uploadProjectRequirement.check(projectId) ?? (!file ? '取り込む画像を選んでください。' : undefined)} busy={uploading} busyLabel="取り込み中…">
               <Upload aria-hidden="true" className={styles.icon} />取り込む
             </Button>
         </>

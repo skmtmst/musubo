@@ -1838,3 +1838,5 @@
 - [友だち情報とメッセージの要約の反映履歴](release-log/unreleased/498-kenta-field-flex-1212.md) — 反映履歴、確認 2026-12-12。
 
 - [運営コンソールの共通表示への統一](release-log/unreleased/498-kenta-ops-console-unify-1212.md) — 反映履歴、確認 2026-12-12。
+
+- [保存を押したときの入力不足の案内の統合履歴](release-log/unreleased/0000-kenta-save-a-train-1212.md) — 反映履歴、確認 2026-12-12。
