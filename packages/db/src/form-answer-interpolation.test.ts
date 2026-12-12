@@ -88,6 +88,11 @@ describe('本人の正常な回答を安定ブロックIDで解決する',()=>{
     sqlite.prepare('UPDATE form_versions SET layout=?').run(layout(type));submit('a',value);
     await expect(resolveFormAnswerInterpolation(db,input)).rejects.toMatchObject({reason});
   });
+  it('その他を許す複数選択でもオブジェクトを文字列化しない',async()=>{
+    const l=JSON.parse(layout('checkbox'));l.header[0].choices=[{id:'other',label:'その他',isOther:true}];
+    sqlite.prepare('UPDATE form_versions SET layout=?').run(JSON.stringify(l));submit('a',{a:1});
+    await expect(resolveFormAnswerInterpolation(db,input)).rejects.toMatchObject({reason:'invalid_answer'});
+  });
   it('未回答で古い回答に遡らない',async()=>{
     submit('a','古い回答');submit('z','');
     await expect(resolveFormAnswerInterpolation(db,input)).rejects.toMatchObject({reason:'missing_answer'});
