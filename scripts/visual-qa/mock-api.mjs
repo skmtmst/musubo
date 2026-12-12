@@ -55,6 +55,7 @@ import { BILLING_INVOICES, BILLING_SUMMARY, BILLING_METRICS } from './billing-fi
 import { opsFirstRunMock } from './ops-first-run-mock.mjs'; import { photoSafetyPreviewMock } from './photo-safety-mock.mjs'
 import { gettingStartedGuideRead, gettingStartedGuideWrite } from './getting-started-guide-mock.mjs'
 import { seatWaitlistRead } from './mock-seat-waitlist.mjs'
+import { mockBookingAvailability } from './mock-booking-availability.mjs'
 import { inboxChannelsMock } from './inbox-channels-mock.mjs'
 import {
   mileageWriteResponse,
@@ -7827,17 +7828,7 @@ const server = createServer((req, res) => {
     「空き枠を読み込めませんでした」になり、速度測定が止まる。
   */
   if (url.pathname === '/api/booking/admin/availability') {
-    const availability = url.searchParams.get('apply_store_rules') === '1'
-      ? BOOKING_AVAILABILITY_STORE_VIEW
-      : (url.searchParams.get('from') ?? '') >= '2026-10-01'
-        ? BOOKING_AVAILABILITY_OCT
-        : BOOKING_AVAILABILITY
-    const menuIdsParam = url.searchParams.get('menu_ids')
-    const body = menuIdsParam === null
-      ? availability
-      : { by_menu: [...new Set(menuIdsParam.split(',').map((id) => id.trim()).filter(Boolean))]
-        .map((menu_id) => ({ menu_id, ...availability })) }
-    res.writeHead(200).end(JSON.stringify(body))
+    res.writeHead(200).end(JSON.stringify(mockBookingAvailability(url.searchParams, {default:BOOKING_AVAILABILITY, rules:BOOKING_AVAILABILITY_STORE_VIEW, october:BOOKING_AVAILABILITY_OCT})))
     return
   }
   if (url.pathname in RAW) {

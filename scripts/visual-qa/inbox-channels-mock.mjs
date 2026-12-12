@@ -2,7 +2,7 @@
 export function inboxChannelsMock(method, pathname, query, enabled = process.env.VISUAL_QA_INBOX_CHANNELS === '1') {
   if (!enabled || method !== 'GET' || !['/api/chats', '/api/chats/quick-counts'].includes(pathname)) return null
   const channel = query.get('channel') || (pathname.endsWith('/quick-counts') ? 'all' : 'line')
-  const account = query.get('lineAccountId') || 'acc-1'
+  const account = query.get('lineAccountId') || query.get('accountId') || 'acc-1'
   const common = { lineAccountId: account, friendPictureUrl: null, operatorId: null, operatorName: null, isAttention: false,
     status: 'unread', revision: 0, notes: null, lastMessageDirection: 'incoming', lastMessageType: 'text', isUnread: true,
     createdAt: '2026-12-12T00:00:00.000Z', updatedAt: '2026-12-12T03:00:00.000Z' }
