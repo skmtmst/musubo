@@ -570,7 +570,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
                 {canManage ? (
                   <div className={styles.urlRow}>
                     <span className={styles.urlBox} title={link?.url}>{link?.url ?? (linkError ? <EmptyCell /> : '読み込んでいます…')}</span>
-                    <CopyTextButton value={link?.url ?? ""} aria-label="予約ページのURLをコピー" disabled={!link} />
+                    <CopyTextButton variant="secondary" value={link?.url ?? ""} aria-label="予約ページのURLをコピー" disabled={!link} />
                   </div>
                 ) : (
                   <p className={styles.cardText}>予約ページの URL は、管理者が確かめられます。</p>
@@ -589,7 +589,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
                   <>
                     <code className={styles.code} title={link?.html}>{link?.html ?? (linkError ? <EmptyCell /> : '読み込んでいます…')}</code>
                     <span className={styles.copyRow}>
-                      <CopyTextButton value={link?.html ?? ""} aria-label="コードをコピー" disabled={!link} />
+                      <CopyTextButton variant="secondary" value={link?.html ?? ""} aria-label="コードをコピー" disabled={!link} />
                     </span>
                   </>
                 ) : null}

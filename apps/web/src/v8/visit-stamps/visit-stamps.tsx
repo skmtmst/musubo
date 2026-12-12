@@ -745,8 +745,8 @@ function VisitStampsScreen() {
                                     <span className={styles.grow} aria-hidden="true" />
                                     {row.status === 'pending' && canStamp ? (
                                       <>
-                                        {/* 109: 承認は主（右）、却下は赤い文字だけ。並びは［却下］［承認］。 */}
-                                        <Button size="compact" variant="text" textTone="danger" disabled={!!busy} onClick={() => { if (paperEpoch.current !== confirmScope.current.epoch) return; setDialogError(''); const friend = friendById(row.friend_id); setRejecting({ row, epoch: confirmScope.current.epoch, accountId: row.line_account_id ?? null, friendName: friend ? friendLabel(friend) : null }) }}>却下</Button>
+                                        {/* 109: 承認は主（右）、却下は危険副ボタン。並びは［却下］［承認］。 */}
+                                        <Button size="compact" variant="danger-outline" disabled={!!busy} onClick={() => { if (paperEpoch.current !== confirmScope.current.epoch) return; setDialogError(''); const friend = friendById(row.friend_id); setRejecting({ row, epoch: confirmScope.current.epoch, accountId: row.line_account_id ?? null, friendName: friend ? friendLabel(friend) : null }) }}>却下</Button>
                                         <Button size="compact" variant="primary" disabled={!!busy} onClick={() => void review(row, 'approve', '紙のカードの写真を確認しました')} aria-label={`${withHonorific(names.name)}の ${row.stamps}個を承認`} busy={Boolean(busy)} busyLabel="処理中…"><Check size={16} aria-hidden="true" />承認</Button>
                                       </>
                                     ) : null}

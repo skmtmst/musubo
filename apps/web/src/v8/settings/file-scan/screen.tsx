@@ -290,7 +290,7 @@ export default function FileScanScreen() {
                 </GridCell>
                 <GridCell role="cell" className={styles.actions}>
                   {canEdit && item.status === 'quarantined' ? (
-                    <Button variant="text" onClick={() => openRelease(item)}>
+                    <Button variant="secondary" size="compact" onClick={() => openRelease(item)}>
                       <RotateCcw className={styles.btnIcon} aria-hidden="true" />
                       使えるように戻す
                     </Button>

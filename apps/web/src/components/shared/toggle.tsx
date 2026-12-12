@@ -164,7 +164,7 @@ export function ToggleGroupActions({ total, enabled, label, disabled, disabledRe
   const summaryId = useId()
   return <span role="group" aria-label={`${label}の一括設定`} aria-describedby={summaryId} className={styles.groupActions}>
     <span id={summaryId} className={styles.description}>{total} 件中 {enabled} 件オン</span>
-    <Button variant="text" textTone="accent" disabled={disabled} disabledReason={disabledReason ?? undefined} lockedReason={lockedReason} aria-describedby={summaryId} aria-label={`${label}をすべてオン`} onClick={() => onChange(true)}>すべてオン</Button>
-    <Button variant="text" textTone="accent" disabled={disabled} disabledReason={disabledReason ?? undefined} lockedReason={lockedReason} aria-describedby={summaryId} aria-label={`${label}をすべてオフ`} onClick={() => onChange(false)}>すべてオフ</Button>
+    <Button variant="secondary" disabled={disabled} disabledReason={disabledReason ?? undefined} lockedReason={lockedReason} aria-describedby={summaryId} aria-label={`${label}をすべてオン`} onClick={() => onChange(true)}>すべてオン</Button>
+    <Button variant="secondary" disabled={disabled} disabledReason={disabledReason ?? undefined} lockedReason={lockedReason} aria-describedby={summaryId} aria-label={`${label}をすべてオフ`} onClick={() => onChange(false)}>すべてオフ</Button>
   </span>
 }
