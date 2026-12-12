@@ -21,7 +21,7 @@ export async function getConversionDefinitionDeleteImpact(
    * 候補一覧が本実行と同じ条件で絞られていれば、画面で違う種類を
    * 選ぶこと自体が起きない。
    */
-  const replacements = await db.prepare(`SELECT cp.id, cp.name, cp.version
+  const replacements = await db.prepare(`SELECT cp.id, cp.name, cp.version, cp.folder_id AS folderId
     FROM conversion_points cp
     WHERE cp.id <> ? AND cp.status = 'active'
       AND cp.event_type = ? AND cp.measure_method = ? AND cp.target_url IS ?
@@ -34,7 +34,7 @@ export async function getConversionDefinitionDeleteImpact(
       definition.targetUrl,
       ...account.values,
     )
-    .all<{ id: string; name: string; version: number }>();
+    .all<{ id: string; name: string; version: number; folderId: string | null }>();
   const eventCount = Number(eventRow?.total ?? 0);
   return {
     definition,
@@ -47,7 +47,7 @@ export async function getConversionDefinitionDeleteImpact(
       preservesUsages: true,
     },
     replacementCandidates: replacements.results.map((row) => ({
-      id: row.id, name: row.name, version: Number(row.version),
+      id: row.id, name: row.name, version: Number(row.version), folderId: row.folderId,
     })),
   };
 }

@@ -1,6 +1,8 @@
 'use client'
 
 import { contentExcerpt } from '@/lib/broadcast-summary'
+
+import { useEntityFolders } from '@/components/shared/entity-picker-data'
 import { useBroadcastStepUp } from './step-up-operation'
 
 import { requestUnsavedAction } from '@/lib/unsaved-action'
@@ -202,6 +204,8 @@ export default function BroadcastForm({
     .sort((a, b) => (b.usageCount ?? 0) - (a.usageCount ?? 0))
     .slice(0, 5).map((template) => template.id)), [messageTemplates])
   const [showTemplatePicker, setShowTemplatePicker] = useState(openTemplatePickerInitially)
+  const assetFolderData = useEntityFolders('broadcast_asset', selectedAccountId)
+  useEffect(() => { if (showTemplatePicker) assetFolderData.load() }, [showTemplatePicker, assetFolderData.load])
   const [targetMode, setTargetMode] = useState<TargetMode>(initialCondition ? 'advanced' : 'unselected')
   /** シナリオ購読で絞るときの相手。空なら「どれか1つでも購読している人」。 */
   const [scenarioId, setScenarioId] = useState('')
@@ -240,7 +244,7 @@ export default function BroadcastForm({
     label: 'キャンペーンを見る', type: 'url', value: 'https://nen.example/aug',
   }] : [])
   const [afterActionVersionId, setAfterActionVersionId] = useState(visualQaAugustCampaign ? 'cav-broadcast-delivered-tag-1' : '')
-  const [publishedActions, setPublishedActions] = useState<Array<{ versionId: string; name: string; version: number }>>([])
+  const [publishedActions, setPublishedActions] = useState<Array<{ versionId: string; name: string; version: number; folderId?: string | null }>>([])
   /** 分類。空なら未分類。 */
   const [folderId, setFolderId] = useState('')
   const [folders, setFolders] = useState<Array<{ id: string; name: string; color?: string | null }>>([])
@@ -684,7 +688,7 @@ export default function BroadcastForm({
         if (cancelled || !result.success) return
         setPublishedActions((result.data.commonActions ?? []).flatMap((action) => (
           action.currentPublishedVersionId
-            ? [{ versionId: action.currentPublishedVersionId, name: action.name, version: action.version }]
+            ? [{ versionId: action.currentPublishedVersionId, name: action.name, version: action.version, folderId: action.folderId }]
             : []
         )))
       })
@@ -1014,7 +1018,7 @@ export default function BroadcastForm({
   const testRecipientsGeneration = useRef(0)
   useEffect(() => { testRecipientsGeneration.current += 1; setTestDialogOpen(false); setTestResultOpen(false); setTestRecipients([]) }, [selectedAccountId])
   const afterActionChoices = [{ id: 'common_action', label: '共通アクションを実行する', make: () => '', picker: {
-    title: '公開済みの共通アクションを選ぶ', items: publishedActions.map(action => ({ id: action.versionId, name: action.name, meta: `第${action.version}版` })), apply: (_: string, ids: string[]) => ids[0],
+    title: '公開済みの共通アクションを選ぶ', kind: 'common_action' as const, items: publishedActions.map(action => ({ id: action.versionId, name: action.name, folderId: action.folderId, meta: `第${action.version}版` })), apply: (_: string, ids: string[]) => ids[0],
   } }]
   const testBlockReason = bubblesError(bubbles) || messageButtonsError(messageButtons, { hasLiff: Boolean(selectedAccount?.liffId) })
   const openTestDialog = async () => { if (!selectedAccountId) return; testScope.current = { accountId: selectedAccountId, generation: accountGenerationRef.current }; return openBroadcastTest({ rejectValidation, saveErrors, selectedAccountId, setTestDialogOpen, setTestRecipients, setTestRecipientState, testRecipientsGeneration, validate }) }
@@ -1383,11 +1387,11 @@ export default function BroadcastForm({
         <BroadcastMessageStep {...{ ab, assets, bubbles, composerBusy, fields, moveBubble, selectedAccountId, selectedAccountIdRef, setBubbles, setComposerBusy, setComposerTemplateIndex, setComposerTemplateKind, setInlineComposer, setShowTemplatePicker, setTemplateSaveCreatedId, setTemplateSaveError, setTemplateSaveIndex, setTemplateSaveName, targetMode, title, updateBubble }} />
         {showTemplatePicker && (
           <EntityPickerDialog key={selectedAccountId ?? ''} title="テンプレートを選ぶ" searchPlaceholder="テンプレート名・本文で探す"
-            folders={templateFolders} busy={composerBusy} error={templateApplyError}
+            folders={[...templateFolders, ...(assetFolderData.folders ?? []).map(folder => ({ ...folder, id: `asset-folder:${folder.id}` }))]} foldersFailed={assetFolderData.failed} busy={composerBusy} error={templateApplyError}
             state={templateCandidatesStatus === 'loading' ?
                 <p role="status">テンプレートを読み込んでいます…</p> : templateCandidatesStatus === 'error' ? <SaveErrorField names={["templatePickerFolderId","template_picker_folder_id"]}><Notice tone="danger">テンプレートを読み込めませんでした。窓を閉じて開き直すと再取得します。</Notice></SaveErrorField> : undefined}
             items={[
-                    ...assets.filter((asset) => (!composerTemplateKind || asset.kind === composerTemplateKind) && (!asset.lineAccountId || asset.lineAccountId === selectedAccountId)).map((asset) =>( { id: `asset:${asset.id}`, name:asset.name, folderId: null, meta:`${typeLabel(asset.kind)}・更新 ${formatListDay(asset.updatedAt)}`})),
+                    ...assets.filter((asset) => (!composerTemplateKind || asset.kind === composerTemplateKind) && (!asset.lineAccountId || asset.lineAccountId === selectedAccountId)).map((asset) =>( { id: `asset:${asset.id}`, name:asset.name, folderId: asset.folderId ? `asset-folder:${asset.folderId}` : null, meta:`${typeLabel(asset.kind)}・更新 ${formatListDay(asset.updatedAt)}`})),
               ...messageTemplates.filter((template) => !composerTemplateKind || messageTemplateToBubble(template)?.type === composerTemplateKind).map((template) => ({ id:template.id, name:template.name, folderId: template.folderId, frequent: frequentTemplateIds.has(template.id), keywords: template.messageContent, meta : `${typeLabel(messageTemplateToBubble(template)?.type ?? 'unknown')}・更新 ${formatListDay(template.updatedAt)}`}
               )),
             ]}
@@ -1411,7 +1415,7 @@ export default function BroadcastForm({
             choices={afterActionVersionId ? [] :afterActionChoices}
             addActions={afterActionVersionId ? null : <div className="flex flex-wrap gap-2"><ActionAddButton label="アクションを追加する" choices={afterActionChoices} onAdd={id => setAfterActionVersionId(id)} /></div>}
             renderEditor={(id, update) =>
-          <EntityPickerField label="配信後のアクション" noun="共通アクション" items={publishedActions.map(action => ({ id: action.versionId, name: action.name, meta: `第${action.version}版` }))} value={id} onChange={update}/>}/>
+          <EntityPickerField kind="common_action" label="配信後のアクション" noun="共通アクション" items={publishedActions.map(action => ({ id: action.versionId, name: action.name, folderId: action.folderId, meta: `第${action.version}版` }))} value={id} onChange={update}/>}/>
         </section>}
         {!showTemplatePicker && bubbles.some(bubble => bubble.type === 'text') ? <Disclosure size="compact" title="ほかの設定" hint="クリックを数える・ボタン" detailsRef={(el) => { buttonsRef.current = el; fields.bind('buttons').ref(el) }} onBlur={fields.bind('buttons').onBlur}><SaveErrorField names={["trackLinks","track_links"]}><ToggleField checked={trackLinks} onChange={setTrackLinks}>URLを短縮してクリックを数える</ToggleField></SaveErrorField><MessageButtonsSection buttons={messageButtons} error={messageButtonsError(messageButtons, { hasLiff: Boolean(selectedAccount?.liffId) })} onChange={setMessageButtons} liffId={selectedAccount?.liffId ?? null} accountId={selectedAccountId ?? null} /></Disclosure> : null}
         {!currentStep && error && <Notice tone="danger" message={error} />}

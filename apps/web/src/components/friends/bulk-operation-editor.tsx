@@ -80,7 +80,7 @@ export default function BulkOperationEditor({ kind, accountId, tags, input, onCh
         } else {
           const res = await api.commonActions.resources(accountId!)
           if (!res.success) throw new Error('failed')
-          items = res.data.commonActions.map((item) => ({ id: item.id, name: item.name, versionId: item.currentPublishedVersionId }))
+          items = res.data.commonActions.map((item) => ({ id: item.id, name: item.name, versionId: item.currentPublishedVersionId, folderId: item.folderId }))
         }
         if (!current) return
         setChoices(items)

@@ -3,10 +3,11 @@
 import { useCallback, useRef, useState } from 'react'
 import { Bell, BookOpen, CalendarDays, ClipboardList, FileText, LayoutGrid, Tag as TagIcon, UserRound, Workflow, type LucideIcon } from 'lucide-react'
 import { api } from '@/lib/api'
+import { hqTemplatesApi } from '@/lib/hq-templates-api'
 import * as accountContext from '@/contexts/account-context'
-import type { EntityPickerCategory, EntityPickerFolder, EntityPickerItem } from './entity-picker'
+import type { EntityKind, EntityPickerCategory, EntityPickerFolder, EntityPickerItem } from './entity-picker-types'
 
-export type EntityKind = 'template' | 'form' | 'scenario' | 'tag' | 'rich_menu' | 'booking_menu' | 'event' | 'reminder' | 'staff' | 'webhook' | 'common_action'
+export type { EntityKind } from './entity-picker-types'
 
 type KindDef = {
   noun: string
@@ -22,6 +23,13 @@ async function genericFolders(kind: string, accountId?: string): Promise<EntityP
   const res = await api.folders.list(kind, accountId)
   if (!res?.success) throw new Error('folders')
   return res.data.map((folder) => ({ id: folder.id, name: folder.name, color: folder.color ?? null }))
+}
+
+async function assetFolders(accountId?: string, sharedOnly = false): Promise<EntityPickerFolder[]> {
+  const res = await api.broadcastMessageAssets.folders.list(sharedOnly ? '' : accountId ?? '')
+  if (!res?.success) throw new Error('folders')
+  return res.data.filter(folder => sharedOnly ? folder.lineAccountId === null : folder.lineAccountId === null || folder.lineAccountId === accountId)
+    .map(folder => ({ id: folder.id, name: folder.name }))
 }
 
 export const ENTITY_KINDS: Record<EntityKind, KindDef> = {
@@ -43,6 +51,16 @@ export const ENTITY_KINDS: Record<EntityKind, KindDef> = {
   staff: { noun: 'スタッフ', icon: UserRound, createHref: '/booking/menus?tab=staff', createLabel: 'スタッフを登録する' },
   webhook: { noun: '送信先', icon: Workflow, folders: (id) => genericFolders('webhook', id) },
   common_action: { noun: '共通アクション', icon: Workflow, createHref: '/common-actions', createLabel: '共通アクションを作る', folders: (id) => genericFolders('common_action', id) },
+  friend_field: { noun: '友だち情報欄', icon: UserRound, folders: (id) => genericFolders('friend_field', id) },
+  common_var: { noun: '共通情報', icon: FileText, folders: (id) => genericFolders('common_var', id) },
+  automation: { noun: 'ルール', icon: Workflow, folders: (id) => genericFolders('automation', id) },
+  conversion: { noun: '成果地点', icon: Workflow, folders: (id) => genericFolders('conversion', id) },
+  media: { noun: 'メディア', icon: FileText, folders: (id) => genericFolders('media', id) },
+  broadcast_asset: { noun: 'コンテンツ', icon: FileText, folders: (id) => assetFolders(id) },
+  line_account: { noun: 'アカウント', icon: UserRound },
+  hq_project: { noun: 'プロジェクト', icon: FileText, folders: async () => { const response = await api.hqBanners.folders.list('project'); if (!response.success) throw new Error('folders'); return response.data } },
+  hq_template: { noun: '統括のカタログ', icon: FileText, folders: () => hqTemplatesApi.folders.list() },
+  hq_broadcast_asset: { noun: 'クーポン', icon: FileText, folders: () => assetFolders(undefined, true) },
 }
 
 /** 今の画面が持っている行。名前・フォルダ・更新日の呼び方の違いをここで吸収する。 */
@@ -79,7 +97,7 @@ export const TEMPLATE_CATEGORIES: EntityPickerCategory[] = [
 ]
 
 /** 行を窓の候補へ。`meta` を渡すと右の補足を差し替える。 */
-export function toPickerItems(kind: EntityKind, rows: ReadonlyArray<EntityLike>, meta?: (row: EntityLike) => string | undefined): EntityPickerItem[] {
+export function toPickerItems(kind: EntityKind, rows: ReadonlyArray<Omit<EntityLike, 'status'>>, meta?: (row: Omit<EntityLike, 'status'>) => string | undefined): EntityPickerItem[] {
   return rows.map((row) => {
     const folderId = kind === 'tag' ? (row.groupId === undefined ? undefined : row.groupId ?? null)
       : row.folderId !== undefined ? row.folderId ?? null : row.folder_id !== undefined ? row.folder_id ?? null : undefined

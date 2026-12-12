@@ -268,7 +268,7 @@ export function UploadDialogV8({ open, onClose, onDone, projectId: initialProjec
           <>
             <div className={styles.field}><Field label="入れるプロジェクト" requirement={uploadProjectRequirement} error={attempted ? uploadProjectRequirement.check(projectId) : undefined} htmlFor={`${uid}-project`}><div className={styles.full}>
                 <SaveErrorField names={["projectId","project_id"]}><EntitySelect
-                  aria-label="入れるプロジェクト"
+                  kind="hq_project" aria-label="入れるプロジェクト"
                   size="full"
                   id={`${uid}-project`}
                   value={projectId}
