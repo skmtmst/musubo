@@ -34,3 +34,18 @@ export function decideStoreRoute(
   if (!selectedAccountId) return 'block-unselected'
   return 'show'
 }
+
+/**
+ * 店舗未選択の案内で名指しする、元の一覧のアカウント。
+ * 一覧から開いた詳細は URL に `returnAccount`（開いたときに選んでいたアカウント）を持つ。
+ * URL の値はそのまま信じず、今の人が見られるアカウントに入っているときだけ返す。
+ */
+export function returnAccountTarget<T extends { id: string }>(location: string, accounts: readonly T[]): T | null {
+  if (!location) return null
+  try {
+    const id = new URL(location, 'https://local.invalid').searchParams.get('returnAccount')
+    return id ? accounts.find((account) => account.id === id) ?? null : null
+  } catch {
+    return null
+  }
+}

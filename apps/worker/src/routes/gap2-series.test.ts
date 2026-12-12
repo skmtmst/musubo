@@ -1,3 +1,9 @@
+import * as confirmedEffects from '../features/booking/booking-confirmed-effects.js';
+import * as triggerReminders from '../services/reminder-trigger.js';
+import {listBookingOperations} from '../features/booking/booking-operation-runs.js';
+import {recoverSeriesBookingEffects} from '../features/booking/booking-series-effects.js';
+import * as calendarSync from '../features/booking/booking-calendar-sync.js';
+import {recoverConfirmedBookingSideEffects} from '../features/booking/booking-confirmed-effects.js';
 import { useSqliteClock } from '../test-utils/sqlite-clock.js';
 import {beforeEach,afterEach,test,expect,vi} from 'vitest';
 import {bookingSeries} from './booking-series.js';
@@ -6,10 +12,12 @@ import type {SqliteD1} from '../test-utils/d1-sqlite.js';
 import {recurrenceDates} from '../features/booking/booking-series.js';
 import {deleteCustomerData} from '../services/customer-data-deletion.js';
 import {purgeTablesChildFirst,tenantScopeCondition} from '@line-crm/db';
+const notifications=vi.hoisted(()=>({sendBookingNotification:vi.fn(async()=>undefined)}));
+vi.mock('../features/booking/booking-notifier.js',async original=>({...await original<typeof import('../features/booking/booking-notifier.js')>(),...notifications}));
 let d:SqliteD1;const url='/api/booking/admin/series?account_id=a';
 const body={friendId:'f',menuId:'menu',staffId:'bs',startsAt:'2026-11-20T05:00:00.000Z',rule:{freq:'weekly',count:3}};
-beforeEach(()=>{vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-11-16T00:00:00Z'));d=gapFixture();useSqliteClock(d.raw,()=>new Date());d.raw.exec("UPDATE booking_settings SET max_active_bookings_per_friend=52");for(const date of ['2026-11-20','2026-11-27','2026-12-04','2026-12-11'])d.raw.prepare('INSERT INTO staff_shifts(id,staff_id,work_date,start_time,end_time) VALUES(?,\'bs\',?,\'09:00\',\'18:00\')').run(date,date);vi.stubGlobal('fetch',vi.fn(()=>{throw new Error('external_forbidden');}));});
-afterEach(()=>{d.raw.close();vi.useRealTimers();vi.unstubAllGlobals();});
+beforeEach(()=>{notifications.sendBookingNotification.mockClear();vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-11-16T00:00:00Z'));d=gapFixture();useSqliteClock(d.raw,()=>new Date());d.raw.exec("UPDATE booking_settings SET max_active_bookings_per_friend=52");for(const date of ['2026-11-20','2026-11-27','2026-12-04','2026-12-11'])d.raw.prepare('INSERT INTO staff_shifts(id,staff_id,work_date,start_time,end_time) VALUES(?,\'bs\',?,\'09:00\',\'18:00\')').run(date,date);vi.stubGlobal('fetch',vi.fn(()=>{throw new Error('external_forbidden');}));});
+afterEach(()=>{vi.restoreAllMocks();d.raw.close();vi.useRealTimers();vi.unstubAllGlobals();});
 const app=()=>gapApp(d,[bookingSeries]);
 test('B4-01 B4-02 B4-04: 3回のpreviewと飛ばす1回、二重押しでも2予約1組',async()=>{
  const preview=await gapCall(app(),'/api/booking/admin/series/preview?account_id=a','POST',body);expect(preview.status).toBe(200);expect((await preview.json() as any).data.occurrences.map((x:any)=>x.available)).toEqual([true,true,true]);
@@ -59,7 +67,7 @@ test('B4-01 B5-15: 統括の削除順で追加分と予約を消してから組�
  d.raw.pragma('foreign_keys = ON');
  const data=(await (await gapCall(app(),url,'POST',body)).json() as any).data;
  d.raw.prepare('INSERT INTO booking_addons(booking_id,addon_menu_id,duration_min,price_at_booking) VALUES(?,?,30,100)').run(data.bookings[0].id,'menu');
- const tables=new Set(['bookings','booking_series','booking_addons']);
+ const tables=new Set(['booking_reminders','booking_operation_runs','bookings','booking_series','booking_addons']);
  for(const table of purgeTablesChildFirst().filter(t=>tables.has(t)))d.raw.prepare(`DELETE FROM ${table} WHERE ${tenantScopeCondition(table)}`).run('t');
  for(const table of tables)expect(d.raw.prepare(`SELECT COUNT(*) n FROM ${table}`).get()).toEqual({n:0});
 });
@@ -128,4 +136,89 @@ test('B4-17: 閲覧のみの担当は繰り返しを変更できない',async()=
  expect((await gapCall(a,path)).status).toBe(200);
  expect((await gapCall(a,path,'PATCH',{scope:'this',fromBookingId:data.bookings[0].id,expectedVersion:1,change:{startsAt:'2026-11-20T06:00:00Z'}})).status).toBe(403);
  expect(d.raw.prepare('SELECT starts_at FROM bookings ORDER BY series_index').all()).toEqual(data.bookings.map((b:any)=>({starts_at:b.starts_at})));
+});
+
+test('W01-04: 店の繰り返しも各回の通知予定と確定台帳を持つ',async()=>{
+ const r=await gapCall(app(),url,'POST',body);
+ expect(r.status).toBe(201);
+ const data=(await r.json() as any).data;
+ expect(notifications.sendBookingNotification).toHaveBeenCalledTimes(1);
+ for(const b of data.bookings){
+  expect(d.raw.prepare('SELECT count(*) n FROM booking_reminders WHERE booking_id=? AND status=\'pending\'').get(b.id)).toEqual({n:2});
+  expect(d.raw.prepare("SELECT count(*) n FROM booking_operation_runs WHERE booking_id=? AND idempotency_key=?").get(b.id,b.id+':confirmation-effects')).toEqual({n:1});
+ }
+});
+
+test('W01-04: 範囲変更で通知を移し取消で停止と外部削除を記録する',async()=>{
+ const data=(await (await gapCall(app(),url,'POST',body)).json() as any).data;
+ const id=data.bookings[1].id,path='/api/booking/admin/series/'+data.series.id;
+ const scope={scope:'this',fromBookingId:id,expectedVersion:1};
+ const moved=await gapCall(app(),path+'?account_id=a','PATCH',{...scope,change:{startsAt:'2026-11-27T06:00:00.000Z'}});
+ expect(moved.status).toBe(200);
+ expect(d.raw.prepare("SELECT count(*) n FROM booking_reminders WHERE booking_id=? AND status='pending'").get(id)).toEqual({n:2});
+ expect(d.raw.prepare("SELECT count(*) n FROM booking_reminders WHERE booking_id=? AND status='cancelled'").get(id)).toEqual({n:2});
+ const cancel=await gapCall(app(),path+'/cancel?account_id=a','POST',{...scope,expectedVersion:2});
+ expect(cancel.status).toBe(200);
+ expect(d.raw.prepare("SELECT count(*) n FROM booking_reminders WHERE booking_id=? AND status='pending'").get(id)).toEqual({n:0});
+ expect(d.raw.prepare("SELECT count(*) n FROM booking_operation_runs WHERE booking_id=? AND json_extract(result_json,'$.direction')='delete'").get(id)).toEqual({n:1});
+});
+
+test('W01-04: 外部予定の変更失敗を台帳に残し、定期回収でやり直す',async()=>{
+ const data=(await (await gapCall(app(),url,'POST',body)).json() as any).data;
+ const sync=vi.spyOn(calendarSync,'runBookingGoogleSync').mockResolvedValueOnce('retry_wait').mockResolvedValue('succeeded');
+ const id=data.bookings[1].id;
+ const moved=await gapCall(app(),'/api/booking/admin/series/'+data.series.id+'?account_id=a','PATCH',{scope:'this',fromBookingId:id,expectedVersion:1,change:{startsAt:'2026-11-27T06:00:00.000Z'}});
+ expect(moved.status).toBe(200);
+ const job=()=>d.raw.prepare("SELECT status FROM booking_operation_runs WHERE booking_id=? AND json_extract(result_json,'$.workflow')='series'").get(id);
+ expect(job()).toEqual({status:'retry_wait'});
+ vi.setSystemTime(new Date(Date.now()+61000));
+ await recoverConfirmedBookingSideEffects(d.db);
+ expect(sync).toHaveBeenCalledTimes(2);
+ expect(job()).toEqual({status:'succeeded'});
+});
+
+test('REV-W04: 繰り返しの2回目の変更にも通知し、通知停止は回収待ちに残さない',async()=>{
+ const data=(await (await gapCall(app(),url,'POST',body)).json() as any).data;
+ const id=data.bookings[1].id,path='/api/booking/admin/series/'+data.series.id+'?account_id=a';
+ for(const version of [1,2]){
+  expect((await gapCall(app(),path,'PATCH',{scope:'this',fromBookingId:id,expectedVersion:version,change:{startsAt:`2026-11-27T0${version+5}:00:00.000Z`}})).status).toBe(200);
+ }
+ expect(notifications.sendBookingNotification).toHaveBeenCalledTimes(3);
+ d.raw.prepare("UPDATE bookings SET notification_policy_snapshot=json_set(notification_policy_snapshot,'$.send_line_change',0) WHERE id=?").run(id);
+ expect((await gapCall(app(),path,'PATCH',{scope:'this',fromBookingId:id,expectedVersion:3,change:{startsAt:'2026-11-27T08:00:00.000Z'}})).status).toBe(200);
+ expect(d.raw.prepare("SELECT count(*) n FROM booking_operation_runs WHERE json_extract(result_json,'$.workflow')='series' AND status IN('queued','retry_wait')").get()).toEqual({n:0});
+});
+test('REV-W04: HTTP回収は指定店舗に限り、機能停止の店は回収しない',async()=>{
+ seedGapBooking(d,'outside');
+ d.raw.exec("UPDATE bookings SET line_account_id='b' WHERE id='outside'");
+ d.raw.exec(`INSERT INTO booking_operation_runs(id,booking_id,line_account_id,kind,status,idempotency_key,result_json) VALUES('outside-job','outside','b','automation','queued','outside:series-effects:v1','{"workflow":"series","action":"changed","version":1}')`);
+ await recoverSeriesBookingEffects(d.db,{},'a');
+ expect(d.raw.prepare("SELECT status FROM booking_operation_runs WHERE id='outside-job'").get()).toEqual({status:'queued'});
+ d.raw.exec("INSERT INTO account_settings(id,line_account_id,key,value) VALUES('off','b','feature.booking','false')");
+ await recoverSeriesBookingEffects(d.db,{},'b');
+ expect(d.raw.prepare("SELECT status FROM booking_operation_runs WHERE id='outside-job'").get()).toEqual({status:'queued'});
+});
+
+test('REV-W04: ブロックされた相手への変更通知は回収待ちに居残らない',async()=>{
+ const data=(await (await gapCall(app(),url,'POST',body)).json() as any).data;
+ d.raw.exec("UPDATE friends SET is_following=0 WHERE id='f'");
+ const id=data.bookings[1].id;
+ expect((await gapCall(app(),'/api/booking/admin/series/'+data.series.id+'?account_id=a','PATCH',{scope:'this',fromBookingId:id,expectedVersion:1,change:{startsAt:'2026-11-27T06:00:00.000Z'}})).status).toBe(200);
+ expect(d.raw.prepare("SELECT count(*) n FROM booking_operation_runs WHERE json_extract(result_json,'$.workflow')='series' AND status IN('queued','retry_wait')").get()).toEqual({n:0});
+ expect(notifications.sendBookingNotification).toHaveBeenCalledTimes(1);
+});
+
+test('REV-W04: 作成後の中断でも保存成功と回収を保ち、通知の起点も登録・移動する',async()=>{
+ const enroll=vi.spyOn(triggerReminders,'enrollByTrigger');
+ vi.spyOn(confirmedEffects,'runConfirmedBookingSideEffects').mockRejectedValueOnce(new Error('interrupted'));
+ const created=await gapCall(app(),url,'POST',body);expect(created.status).toBe(201);
+ const data=(await created.json() as any).data;
+ await recoverConfirmedBookingSideEffects(d.db);
+ expect(enroll).toHaveBeenCalledTimes(3);
+ const move=vi.spyOn(triggerReminders,'rescheduleByTrigger');
+ const id=data.bookings[1].id;
+ expect((await gapCall(app(),'/api/booking/admin/series/'+data.series.id+'?account_id=a','PATCH',{scope:'this',fromBookingId:id,expectedVersion:1,change:{startsAt:'2026-11-27T06:00:00.000Z'}})).status).toBe(200);
+ expect(move).toHaveBeenCalledWith(d.db,expect.objectContaining({oldStartsAtIso:'2026-11-27T05:00:00.000Z',newStartsAtIso:'2026-11-27T06:00:00.000Z',lineAccountId:'a'}));
+ const operations=await listBookingOperations(d.db,{bookingId:id,lineAccountId:'a'});
+ expect(operations.every(op=>op.result.workflow!=='series')).toBe(true);
 });

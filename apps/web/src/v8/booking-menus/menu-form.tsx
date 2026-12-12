@@ -548,6 +548,7 @@ export default function MenuFormV8() {
     if (staffStatus === 'loading') return '担当スタッフを読み込んでいます。読み込みが終わってから保存してください'
     if (staffStatus === 'error') return '担当スタッフを読み込めませんでした。読み直してから保存してください'
     if (audienceChanged() && audienceMode !== 'all' && audienceTagIds.length === 0) return '見せる相手のタグを1つ以上選んでください。'
+    if (meeting.urlInvalid) return '会議の URL は https:// で始まる URL を入れてください'
     if (customerBooking.error) return customerBooking.error
     if ([...resourceIds].some((id) => !Number.isInteger(Number(resourceQuantities[id] ?? '1')) || Number(resourceQuantities[id] ?? '1') < 1 || Number(resourceQuantities[id] ?? '1') > 1000)) return '必要数は1〜1000の整数で入力してください。'
     return bookingMenuError({

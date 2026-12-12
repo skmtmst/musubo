@@ -23,6 +23,7 @@ vi.mock('@/contexts/account-context', () => ({
 }))
 vi.mock('@/lib/use-feature-visibility', () => ({ useFeatureVisibility: () => ({ status: 'ready', enabled: () => true }) }))
 vi.mock('@/lib/api/helpers/gap3', () => ({ memberRanksApi: { friend: vi.fn(async () => ({ success: true, data: { current: null, history: [] } })), program: vi.fn(async () => ({ success: true, data: { tiers: [] } })) } }))
+vi.mock('./use-friend-store', () => ({ useFriendStore: () => ({ state: { status: 'ready', lineAccountId: 'acc-1', displayName: '本店' }, reload: vi.fn() }) }))
 vi.mock('./use-friend-detail', () => ({
   useFriendDetail: () => ({
     loading: false, loadForbidden: false, friendMissing: false, error: '', setError: vi.fn(), loadFriend: vi.fn(),

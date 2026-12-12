@@ -149,6 +149,24 @@ describe('添付の失敗からの再試行', () => {
   })
 })
 
+describe('フォーム送信の拒否理由', () => {
+  it.each(['このフォームは1人1回までです', '定員に達しました', '受付期限が過ぎています'])('サーバーの理由「%s」を既存の失敗欄に出す', async message => {
+    await open()
+    vi.mocked(api.submitForm).mockResolvedValueOnce({ status: 400, body: { success: false, error: message } })
+    fireEvent.click(screen.getByRole('button', { name: '送信する' }))
+    await screen.findByText(message)
+    expect(screen.queryByText(/^ご回答ありがとうございました/)).toBeNull()
+  })
+})
+
+it.each(['Internal server error', 'D1_ERROR: データベースの内部エラー'])('フォームに出せない応答「%s」は既存の送信失敗案内にする', async message => {
+  await open()
+  vi.mocked(api.submitForm).mockResolvedValueOnce({ status: 500, body: { success: false, error: message } })
+  fireEvent.click(screen.getByRole('button', { name: '送信する' }))
+  await screen.findByText('送信できませんでした。時間をおいて試してください。')
+  expect(screen.queryByText(message)).toBeNull()
+})
+
 it('プルダウンのその他を選び、自由記入してから通常の選択肢へ戻れる', async () => {
   const layout = emptyLayout()
   layout.sections[0].blocks = [{ kind: 'input', id: 'choice', type: 'select', name: 'choice', label: 'ご希望', choices: [{ id: 'a', label: '通常' }, { id: 'other', label: 'その他', isOther: true }] }]

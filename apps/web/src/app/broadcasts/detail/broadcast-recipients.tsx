@@ -8,6 +8,7 @@ import { terms } from '@/lib/terms'
 import { useCallback, useEffect, useState } from 'react'
 import { useResponseGate } from '@/lib/use-response-gate'
 import { api, type BroadcastRecipientRow, type BroadcastRecipientsSummary } from '@/lib/api'
+import ConfirmDialog from '@/components/shared/confirm-dialog'
 import Button from '@/components/shared/button'
 import StatusBadge, { type StatusBadgeTone } from '@/components/shared/status-badge'
 import HelpTip from '@/components/shared/help-tip'
@@ -76,6 +77,7 @@ export default function BroadcastRecipients({
     only: false, reason: null, legacySuccess: null,
   })
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [retryTarget, setRetryTarget] = useState<{id:string;version:number;count:number}|null>(null)
   const [retryBusy, setRetryBusy] = useState(false)
   const [retryMessage, setRetryMessage] = useState<string | null>(null)
   const [csvBusy, setCsvBusy] = useState(false)
@@ -145,7 +147,7 @@ export default function BroadcastRecipients({
   }, [load])
 
   const handleRetry = useCallback(async () => {
-    if (retryBusy) return
+    if (retryBusy || !retryTarget || retryTarget.id !== broadcastId || retryTarget.version !== version) return
     setRetryBusy(true)
     setRetryMessage(null)
     try {
@@ -154,6 +156,7 @@ export default function BroadcastRecipients({
         setRetryMessage(res.error ?? '送り直せませんでした。')
         return
       }
+      setRetryTarget(null)
       setRetryMessage(`${res.retryTargets ?? 0}人に送り直しを始めました。`)
       await load({ keepMessage: true })
     } catch {
@@ -161,7 +164,7 @@ export default function BroadcastRecipients({
     } finally {
       setRetryBusy(false)
     }
-  }, [broadcastId, load, retryBusy, version])
+  }, [broadcastId, load, retryBusy, retryTarget, version])
 
   const handleCsv = useCallback(async () => {
     if (csvBusy) return
@@ -222,6 +225,14 @@ export default function BroadcastRecipients({
   const pending = summary.pending
   return (
     <section aria-label="宛先" className="bg-canvas rounded-card content-card space-y-4 border p-5">
+      <ConfirmDialog
+        open={Boolean(retryTarget && retryTarget.id === broadcastId && retryTarget.version === version)}
+        title="失敗した人へ再送しますか？"
+        description={`失敗した人のうち、再送できる ${retryTarget?.count ?? 0}件へLINEを送ります。送信後は取り消せません。`}
+        confirmLabel="再送する" busy={retryBusy} error={retryMessage ?? undefined}
+        onConfirm={() => { void handleRetry() }}
+        onCancel={() => { if (!retryBusy) setRetryTarget(null) }}
+      />
       <div className="flex flex-wrap items-center gap-2">
         <StatusBadge tone="success">{`${terms.W07}：${formatNumber(summary.sent)}人`}</StatusBadge>
         {summary.unknown > 0 ? <StatusBadge tone="warning">{`確認が必要 ${formatNumber(summary.unknown)}`}</StatusBadge> : null}
@@ -250,7 +261,7 @@ export default function BroadcastRecipients({
               </span>
             </label>
             <div className="flex flex-wrap gap-2">
-              <Button variant="secondary" onClick={handleRetry} disabled={retryBusy || summary.retryableCount === 0}>
+              <Button variant="secondary" onClick={() => { setRetryMessage(null); setRetryTarget({id:broadcastId,version,count:summary.retryableCount}) }} disabled={retryBusy || summary.retryableCount === 0}>
                 再送できる {formatNumber(summary.retryableCount)}件を再送
               </Button>
               <Button variant="secondary" onClick={handleCsv} disabled={csvBusy}>
