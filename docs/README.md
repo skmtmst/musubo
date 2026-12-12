@@ -1865,3 +1865,5 @@
 - [画面の列車のCI検査の修正履歴](release-log/unreleased/498-kenta-screen-ci-1212.md) — 反映履歴、確認 2026-12-12。
 
 - [予約元のその他の絞り込みを修正](release-log/unreleased/0000-kenta-fix-mid-worker-09-1212.md)
+
+- [開催後のイベント繰上げ承諾を修正](release-log/unreleased/0000-kenta-fix-mid-worker-10-1212.md)
