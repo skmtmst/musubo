@@ -501,8 +501,7 @@ describe('選んだ日は遅れて届く応答で上書きしない', () => {
     renderPicker();
     expect(await screen.findByText('10月16日（金）の空き')).toBeTruthy();
     // 次の週へ送って 10/20 を選ぶ（読んだ週は窓を越えて残る）。
-    fireEvent.click(screen.getByRole('button', { name: '次の週' }));
-    expect(await screen.findByText('10月20日（火）の空き')).toBeTruthy();
+    // 7日の帯に含まれる10/20を直接選ぶ。
     fireEvent.click(screen.getByRole('button', { name: '10月20日 空きあり' }));
     // カレンダーへ行って戻っても、選んだ日 (10/20) のまま。
     // 自動選択で一番早い日 (10/16) に戻されることはない。
@@ -620,10 +619,10 @@ describe('残りわずか (金の印)', () => {
   it('週でも「わずか」の印が出て選べる', async () => {
     renderPicker();
     expect(await screen.findByText('10月16日（金）の空き')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '次の週' }));
+    fireEvent.change(screen.getByLabelText('ほかの日'), { target: { value: '2026-10-22' } });
     const day = await screen.findByRole('button', { name: '10月22日 残りわずか' });
     expect(day.hasAttribute('disabled')).toBe(false);
-    expect(day.textContent).toContain('わずか');
+    expect(day.textContent).toContain('空き');
   });
 
   it('ふつうの空きと混ざった日は空き (緑) を優先する', async () => {
@@ -705,16 +704,18 @@ describe('カレンダーの見た目（設計合わせ）', () => {
     },
   );
 
-  it('空きありのますには点の印が出る（満席・お休み・空きなしは灰色の数字だけ）', async () => {
+  it('空きありは点、満席は既存の状態欄の文字、休み・空きなしは灰色の数字で示す', async () => {
     await openCalendar();
     const open = await screen.findByRole('button', { name: '10月16日 空きあり' });
     // 空きありのますには丸い点。
     expect(open.querySelector('.rounded-full')).toBeTruthy();
-    // 満席・お休み・空きなしのますには点も文字の印も付けない。
+    // 空きの点は付けず、満席だけ理由を文字で伝える。
     for (const name of ['10月18日 満席', '10月21日 お休み', '10月17日 空きなし']) {
       const cell = screen.getByRole('button', { name });
       expect(cell.querySelector('.rounded-full')).toBeNull();
-      expect(cell.textContent).not.toContain('満');
+      // 締切と区別できるよう、満席だけは既存の状態欄に文言を出す。
+      if (name.endsWith('満席')) expect(cell.textContent).toContain('満席');
+      else expect(cell.textContent).not.toContain('満');
       expect(cell.textContent).not.toContain('休');
       expect(cell.textContent).not.toContain('●');
     }
@@ -796,7 +797,7 @@ describe('監査 L4：満席の日から時刻の「空いたら知らせる」�
     const ten = await screen.findByRole('button', { name: '10:00' });
     expect(ten.hasAttribute('disabled')).toBe(true);
     fireEvent.click(ten);
-    expect(onSelect).not.toHaveBeenCalled();
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith(null);
     expect(screen.getByRole('button', { name: '10:00に空いたら知らせる' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '時間を選ぶ' }).hasAttribute('disabled')).toBe(true);
   });
@@ -913,10 +914,24 @@ it('追加メニューは空き枠検索と選択時の終了時刻に含まれ�
   expect(await screen.findByText(/10:00〜11:30/)).toBeTruthy();
 });
 
-it('選んでいる日を見える位置へ寄せ、時刻選択後に確認の操作を出す', async () => {
-  const scroll = vi.fn();
-  vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(scroll);
-  render(<DateTimePicker menu={MENU} staff={STAFF} selected={null} onSelect={() => {}} onConfirm={() => {}} onBackToStaff={() => {}} />);
-  await screen.findByRole('button', { name: /10:00/ });
-  await waitFor(() => expect(scroll).toHaveBeenCalledWith({ inline: 'center', block: 'nearest' }));
+it('7日の帯と1日送り・端末カレンダーで同じ日を選ぶ', async () => {
+  const { onSelect } = renderPicker();
+  await screen.findByRole('button', { name: '10月16日 空きあり', pressed: true });
+  expect(screen.getByRole('group', { name: '日付' }).querySelectorAll('button')).toHaveLength(7);
+  expect(screen.getByRole('button', { name: '日にちを選ぶ' }).textContent).toContain('10月16日');
+  fireEvent.click(screen.getByRole('button', { name: '次の日' }));
+  expect(screen.getByRole('button', { name: '日にちを選ぶ' }).textContent).toContain('10月17日');
+  expect(onSelect).toHaveBeenLastCalledWith(null);
+  fireEvent.click(screen.getByRole('button', { name: '前の日' }));
+  expect(await screen.findByRole('button', { name: '10:00' })).toHaveProperty('disabled', false);
+  fireEvent.change(screen.getByLabelText('ほかの日'), { target: { value: '2026-10-30' } });
+  expect(await screen.findByRole('button', { name: '10月30日 空きあり', pressed: true })).toBeTruthy();
+});
+
+it('同じ日を押しても選択時刻を消さず、空き確認の主ボタン名を残す', async () => {
+  const select = vi.fn();
+  render(<DateTimePicker menu={MENU} staff={STAFF} selected={{ date: '2026-10-16', start: '10:00' }} onSelect={select} onConfirm={vi.fn()} onBackToStaff={vi.fn()} confirmLabel="この時間で予約に進む" />);
+  fireEvent.click(await screen.findByRole('button', { name: '10月16日 空きあり', pressed: true }));
+  expect(select).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: 'この時間で予約に進む' }).textContent).toBe('この時間で予約に進む');
 });
