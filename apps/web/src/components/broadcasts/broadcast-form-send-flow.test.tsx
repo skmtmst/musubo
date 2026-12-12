@@ -73,9 +73,11 @@ describe('V8の5手順で送信を確定する', () => {
   })
   it('最終確認へ直接来ても未選択のままなら理由1行で止まり保存・送信しない', async () => {
     await render('confirm', false, false)
-    expect(button('送信設定を確認する', container).disabled).toBe(true)
+    expect(button('送信設定を確認する', container).disabled).toBe(false)
     expect(container.querySelector('#broadcast-footer-reason')?.textContent).toBe('送る時間を選んでください')
     await click('送信設定を確認する', container)
+    expect(container.textContent).toContain('保存できません。送る時間を選んでください')
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
     expect(mocks.create).not.toHaveBeenCalled(); expect(mocks.update).not.toHaveBeenCalled()
     expect(mocks.confirm).not.toHaveBeenCalled(); expect(mocks.send).not.toHaveBeenCalled()
   })
@@ -132,10 +134,12 @@ describe('V8の5手順で送信を確定する', () => {
   it('0人の条件では送信の確定を出さない', async () => {
     mocks.preflight.mockResolvedValue({ success: true, data: { audienceCount: 0 } })
     await render()
-    expect(button('今すぐ送る', container).disabled).toBe(true)
+    expect(button('今すぐ送る', container).disabled).toBe(false)
     await click('今すぐ送る', container)
     expect(document.querySelector('[role="dialog"]')).toBeNull()
-    expect(mocks.send).not.toHaveBeenCalled()
+    expect(container.textContent).toContain('保存できません。')
+    expect(mocks.create).not.toHaveBeenCalled(); expect(mocks.update).not.toHaveBeenCalled()
+    expect(mocks.confirm).not.toHaveBeenCalled(); expect(mocks.send).not.toHaveBeenCalled()
   })
   it('1人運用では人数が合うまで保存せず、確認した人数を送信側にも渡す', async () => {
     mocks.config.mockResolvedValue({ success: true, data: { threshold: 5, singleOperator: true } })

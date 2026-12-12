@@ -1015,12 +1015,6 @@
   },
   {
     "file": "apps/web/src/v8/onboarding/individual-quote-inquiry.tsx",
-    "fingerprint": "673b63e3067b8b78a9bfd875b51b00120f93ee2c0c7afb41d81eaef2bee4904a",
-    "count": 1,
-    "reason": "apps/web/src/v8/onboarding/individual-quote-inquiry.module.css: .footer p { font-size: var(--mp-px-13) }"
-  },
-  {
-    "file": "apps/web/src/v8/onboarding/individual-quote-inquiry.tsx",
     "fingerprint": "d1bcd3f5d9ace5e24dfaadf2e32c622a56fdb095181dafdad9afb0317832a40e",
     "count": 1,
     "reason": "notice.module.css: .notice font-size: var(--text-label)"

@@ -574,16 +574,14 @@ function InteractionDialog({ item, techOpen, setTechOpen, canRetry, retrying, bu
       designHeaderPadding="24px 24px 0"
       busy={busy}
       onCancel={onClose}
-      footer={
+      footer={retryable ? (
         <DialogActions>
-
-
           <Button onClick={onClose} disabled={busy}>閉じる</Button>
-          {retryable ? (<Button variant="primary" onClick={onRetry} busy={retrying} busyLabel="やり直し中">
-              <RotateCw size={16} aria-hidden="true" />届いたか確かめてから送り直す
-            </Button>) : null}
+          <Button variant="primary" onClick={onRetry} busy={retrying} busyLabel="やり直し中">
+            <RotateCw size={16} aria-hidden="true" />届いたか確かめてから送り直す
+          </Button>
         </DialogActions>
-      }
+      ) : undefined}
     >
       <div className={styles.dialogBody}>
         <LogEntryCopy canCopy={canRetry} entry={{ occurredAt: item.startedAt, target: item.webhookName, status: state.label, reason: item.failureReason ?? item.responseLabel }} />

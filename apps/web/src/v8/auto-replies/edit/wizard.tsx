@@ -626,10 +626,11 @@ function AutoReplyWizardV8Inner() {
   const publishReady = !dirty && canPublish(gates)
 
   const publish = useCallback(async () => {
-    if (!canEditWizardNow() || !autoReplyId || saving) return
+    if (!canEditWizardNow() || saving) return
+    if (!autoReplyId) { setError('保存できません。先に下書きを保存してください。'); return }
     const input = buildInput()
     if ('error' in input) { showInputIssue(input); setError(`保存できません。${input.error}`); return }
-    if (!publishReady) { setError('保存できません。' + (dirty ? '変更を下書きに保存してください。' : '有効にする前の確認を完了してください。')); return }
+    if (!publishReady) { setError('保存できません。' + (dirty ? '変更を下書きに保存してください。' : '有効にする前の確認を完了してください。' + [...new Set(gates.filter(gate => gate.state !== 'ok').map(gate => gate.detail))].join('／'))); return }
     setInputIssue(null)
     setSaving(true)
     setError('')
@@ -667,7 +668,7 @@ function AutoReplyWizardV8Inner() {
     } finally {
       setSaving(false)
     }
-  }, [autoReplyId, publishReady, saving, acknowledged, form.ruleName, form.keywordRules, disarm, loadValidation, saveErrors, buildInput, showInputIssue, dirty])
+  }, [autoReplyId, publishReady, saving, acknowledged, form.ruleName, form.keywordRules, disarm, loadValidation, saveErrors, buildInput, showInputIssue, dirty, gates])
 
   /* ===== 手順ごとの内容 ===== */
   const effectiveKeywords = form.keywordRules.filter((r) => r.keyword.trim() !== '')

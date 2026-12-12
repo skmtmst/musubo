@@ -101,7 +101,7 @@ export default function BookingSalesPage() {
   if (!selectedAccountId || status !== 'ready' || !summary) {
     return <div>{heading}<ListState kind={!selectedAccountId ? 'empty' : status === 'error' ? 'error' : 'loading'}
       title={!selectedAccountId ? 'LINEアカウントを選んでください' : status === 'error' ? '売上を読み込めませんでした' : '売上を読み込んでいます'}
-      description={!selectedAccountId ? '画面上部で、売上を確認するLINEアカウントを選んでください。' : status === 'error' ? '売上の集計を取得できませんでした。期間を変更するか、もう一度読み込んでください。' : undefined}
+      description={!selectedAccountId ? '画面上部で、売上を確認するLINEアカウントを選んでください。' : status === 'error' ? '売上の集計を読み込めませんでした。期間を変更するか、もう一度読み込んでください。' : undefined}
       onRetry={status === 'error' ? () => setAttempt(value => value + 1) : undefined} /></div>
   }
 
