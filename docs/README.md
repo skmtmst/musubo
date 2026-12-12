@@ -1816,3 +1816,5 @@
 - [列車M1：統括の料金の修正履歴](release-log/unreleased/499-kenta-train-m1-1212.md) — 反映履歴、確認 2026-12-12。
 
 - [オーナーの権限表示と保存の修正](release-log/unreleased/509-kenta-owner-role-me.md)
+
+- [外部AI接続を作れる人の修正](release-log/unreleased/0000-kenta-fix-mid-worker-17-1212.md)
