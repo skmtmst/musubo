@@ -86,7 +86,7 @@ const UNFILED = '__uncategorized'
 const READONLY_REASON = 'この操作にはオーナーか管理者の権限が要ります'
 const SINK_NOTE = '基本の追加URL・素のQR・検索など｜いちばん最後に動く・消せない'
 const ORDER_NOTE = '順番は上から見て、最初に当てはまった1つだけが動きます。行の左のつまみで入れ替えます。'
-const ROUTE_NOTICE = '経路が分かるのは「流入リンク」から来た人だけです。素のQR・検索から来た人には、いちばん下の「経路が分からなかった人」が動きます。'
+const ROUTE_NOTICE = '経路が分かるのは「友だち追加URL」から来た人だけです。素のQR・検索から来た人には、いちばん下の「経路が分からなかった人」が動きます。'
 
 /* 状態の札には印を付ける（選んでいないときも意味が読める）。 */
 const STATUS_CHIPS: Array<{ key: FriendAddRuleStatus; label: string; icon: typeof CircleCheck }> = [
@@ -166,7 +166,7 @@ function TableHead() {
     <thead>
       <TableHeadRow className={styles.headRow} data-table-layout="columns">
         <Th className={styles.colOrder}>順</Th>
-        <Th className={styles.colName}>設定（対象の流入リンク）</Th>
+        <Th className={styles.colName}>設定（対象の友だち追加URL）</Th>
         <Th className={styles.colSend}>最初に送るもの</Th>
         <Th className={styles.colStatus}>状態</Th>
         <Th className={styles.colRecent}>直近7日</Th>
@@ -630,7 +630,7 @@ function FriendAddList() {
     {
       key: 'adds', icon: UserPlus, title: '直近7日の友だち追加', value: error || kpiLoading ? null : summary?.recentAdds ?? null, unit: '人',
       detail: summary ? `経路が取れた ${countText(summary.captured ?? null, '人')}` : error ? kpiErrorDetail : loading ? '読み込んでいます' : `経路が取れた ${emptyValue('unknown')}`,
-      help: '直近7日に友だち追加された人数と、そのうち流入リンクが分かった人数です。',
+      help: '直近7日に友だち追加された人数と、そのうち友だち追加URLが分かった人数です。',
     },
     {
       key: 'sent', icon: Send, title: '直近7日の送信', value: error || kpiLoading ? null : summary?.delivered ?? null, unit: '通',
@@ -641,7 +641,7 @@ function FriendAddList() {
       key: 'unknown', icon: CircleHelp, title: narrow ? '経路が不明' : '経路が分からなかった人', value: error || kpiLoading ? null : summary?.unknownRoute ?? null, unit: '人',
       /* 1152 では2行に折れる。行の高さを絵の18にそろえる（帯の高さを134に保つ）。 */
       detail: error ? kpiErrorDetail : loading ? '読み込んでいます' : <span className={styles.kpiDetail}>共通の案内が動いた</span>,
-      action: { label: '流入リンクを見る', href: '/inflow-links' },
+      action: { label: '友だち追加URLを見る', href: '/inflow-links' },
     },
   ]
 
@@ -664,8 +664,8 @@ function FriendAddList() {
         value={search}
         onChange={next => { clearHighlight(); setSearch(next) }}
         onClear={() => { clearHighlight(); setSearch('') }}
-        placeholder={narrow ? '設定名で探す' : '設定名・流入リンクで探す'}
-        aria-label="設定名・流入リンクで探す"
+        placeholder={narrow ? '設定名で探す' : '設定名・友だち追加URLで探す'}
+        aria-label="設定名・友だち追加URLで探す"
       />
     </div>
   )
@@ -857,8 +857,8 @@ function FriendAddList() {
       skeleton
       heightMode="content"
       toolbarSpacing="section"
-      help={<>{"友だち追加されたときに、来た経路（流入リンク）ごとに初回の案内を送り、タグ付けやシナリオを始めます。"}{ORDER_NOTE}{kpis.map(kpi => kpi.help ? <p key={kpi.key}>{kpi.title}：{kpi.help}</p> : null)}</>}
-      explanation="経路が分かるのは「流入リンク」から来た人だけです。素のQR・検索から来た人には、いちばん下の「経路が分からなかった人」が動きます。"
+      help={<>{"友だち追加されたときに、来た経路（友だち追加URL）ごとに初回の案内を送り、タグ付けやシナリオを始めます。"}{ORDER_NOTE}{kpis.map(kpi => kpi.help ? <p key={kpi.key}>{kpi.title}：{kpi.help}</p> : null)}</>}
+      explanation="友だち追加された直後に、公開中のルールからあいさつやタグ付け、シナリオ開始を行います。数日後に順に送る内容はシナリオ配信で設定します。同じ友だち追加をきっかけにオートメーションも動かすと、それぞれから送られる場合があります。二重送信にならないか確認してください。経路が分かるのは「友だち追加URL」から来た人だけです。素のQR・検索から来た人には、いちばん下の「経路が分からなかった人」が動きます。"
       boardId={canEdit ? 'MRhef' : 'LEwkJ'}
       headingSize="regular"
       title="友だち追加時の配信"
@@ -948,7 +948,7 @@ function FriendAddList() {
         <ConfirmDialog
           open={stopTarget !== null && stopScope?.generation === accountScope.current.generation}
           title={stopTarget ? `「${stopTarget.name}」を止める` : ''}
-          description="止めると、この流入リンクから来た人にはいちばん下の「経路が分からなかった人」の案内が動きます。"
+          description="止めると、この友だち追加URLから来た人にはいちばん下の「経路が分からなかった人」の案内が動きます。"
           confirmLabel="止める"
           busy={stopBusy}
           error={stopError}

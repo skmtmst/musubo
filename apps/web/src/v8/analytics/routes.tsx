@@ -198,7 +198,7 @@ function RoutesTable({ overview, clicks }: { overview: AnalyticsRoutesOverview['
         {overview.routes.length === 0
           ? <Tr><Td colSpan={7}>この期間に集計できる経路はありません</Td></Tr>
           : overview.routes.map((item) => <Tr key={item.id}>
-            <Td grow title={`${item.refCode ? `友だち追加URL ／ ref=${item.refCode}` : '参照コードなし'} ／ クリック ${metricText(item.clicks)}`}><TruncatedText value={item.name} /></Td>
+            <Td grow title={`${item.refCode ? `友だち追加URL ／ ref=${item.refCode}` : '追加した入口を確認できません'} ／ クリック ${metricText(item.clicks)}`}><TruncatedText value={item.name} /></Td>
             <Td align="right" data-list-number title={`現在 ${metricText(item.currentFriends)}`}><MetricText metric={item.friendAdds} /></Td>
             <Td align="right" data-list-number><MetricText metric={item.reactionPeople} /></Td>
             <Td align="right" data-list-number title={`保留 ${metricText(item.conversions.pending)}・却下 ${metricText(item.conversions.rejected)}`}><MetricText metric={item.conversions.approved} /></Td>

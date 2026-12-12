@@ -895,7 +895,7 @@ function AutoReplyWizardV8Inner() {
   const renderPreview = (withPhone: boolean) => renderWizardPreview({ acknowledged, autoReplyId, conflicts, dryRun, form, imageContent, isActive, matchedLast28Days, myIndex, myPositionLabel, orderedRules, previewAccountName, replyPreviewText, selectedTemplate, setAcknowledged: editAcknowledged, step, testMessage, triggerSamples, conflictsReadable }, withPhone)
 
   return (
-    <SaveErrorScope errors={saveErrors}><CreatePage dirty={false} step={STEP_ORDER.indexOf(step)} boardId={step === 'trigger' && narrow ? 'Z2LIUx' : STEP_DESIGN_NODES[step]} title={pageTitle} help={<>
+    <SaveErrorScope errors={saveErrors}><CreatePage dirty={false} step={STEP_ORDER.indexOf(step)} boardId={step === 'trigger' && narrow ? 'Z2LIUx' : STEP_DESIGN_NODES[step]} title={pageTitle} explanation={<>有効なときに、{form.respondToAll ? 'メッセージ' : '設定したキーワードに合うメッセージ'}を受け取ると、曜日・時間帯などの条件に従って動きます。返信の種類：{({ silent: '返信しない', 'inline-text': 'テキスト', template: 'テンプレート', 'inline-flex': 'カード', 'inline-image': '画像' })[form.mode]}。送る内容は返信の設定で確認してください。最初のあいさつは友だち追加時の配信で設定します。オートメーションにもメッセージ受信の処理を設定すると、それぞれ動くため二重送信に注意してください。</>} help={<>
           {step === 'basic' ? (
             'いまは停止中として作ります。最後の「確認」で有効にします。'
           ) : statusBadge ? (

@@ -198,15 +198,12 @@ export function sortRows(rows: RouteRow[], sort: RouteSort): RouteRow[] {
 
 /** 「友だちになったら」の2行。絵の「シナリオ／タグ・同時配信なし」の並び。 */
 export function becameLines(row: RouteRow, sc: Scenario | undefined, tag: Tag | undefined, introTemplateName?: string | null): [string, string] {
-  const first = sc ? `シナリオ「${sc.name}」` : '—'
-  if (tag) {
-    const suffix = row.runAccountFriendAddScenarios === false ? '・同時配信なし' : ''
-    return [first, `タグ「${tag.name}」${suffix}`]
-  }
-  if (sc) return [first, row.runAccountFriendAddScenarios === false ? '同時配信なし' : '—']
-  // WEB033：すぐ送るテンプレートだけのときは「何も付けない」と言わない。
-  if (row.introTemplateId) return ['—', introTemplateName ? `テンプレート「${introTemplateName}」を送る` : 'テンプレートを送る']
-  return ['—', '何も付けない']
+  const sends = [
+    row.introTemplateId ? introTemplateName ? `テンプレート「${introTemplateName}」を送る` : 'テンプレートを送る' : null,
+    sc ? `シナリオ「${sc.name}」` : row.scenarioId ? 'シナリオ（名前を確認できません）' : null,
+  ].filter(Boolean)
+  return [(sends.join('・') || '未設定') + (row.runAccountFriendAddScenarios === false ? '（共通シナリオは開始しない）' : ''), tag ? `タグ「${tag.name}」` : row.tagId ? 'タグ（名前を確認できません）' : '未設定']
+
 }
 
 /** 流入元名の下の札。測れていない受付中は何も付けない（測ったふりをしない）。 */

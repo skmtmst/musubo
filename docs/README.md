@@ -1892,3 +1892,4 @@
 - [予約配信の承認とクーポンの使い間違い防止](release-log/unreleased/0000-kenta-fix-ux-10-18-1212.md) — 反映履歴、確認 2026-12-12。
 - [予約受付の3手順と取り消し後の連絡](release-log/unreleased/0000-kenta-fix-ux-15-16-1212.md) — 反映履歴、確認 2026-12-12。
 - [はじめの設定とリッチメニューの進め方](release-log/unreleased/0000-kenta-fix-ux-01-02-1212.md) — 反映履歴、確認 2026-12-12。
+- [自動送信の使い分けと画面の言葉](release-log/unreleased/0000-kenta-fix-ux-03-11-1212.md) — 反映履歴、確認 2026-12-12。

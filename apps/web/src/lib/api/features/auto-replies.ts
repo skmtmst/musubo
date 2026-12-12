@@ -127,7 +127,7 @@ export const autoRepliesMethods = {
       }>>(`/api/auto-replies/${id}/restore`, {
         method: 'POST',
       }),
-    list: (params?: { accountId?: string }) => {
+    list: (params?: { accountId?: string; /** 他機能の補助取得用。サーバーには送らない。 */ suppressFeatureDisabledEvent?: boolean }) => {
       const query = params?.accountId ? '?accountId=' + encodeURIComponent(params.accountId) : ''
       return fetchApi<ApiResponse<Array<{
         id: string;
@@ -183,7 +183,7 @@ export const autoRepliesMethods = {
           status: 'reply' | 'silent' | 'not_applicable';
           via: 'inline' | 'automation' | null;
         }>;
-      }>>>('/api/auto-replies' + query)
+      }>>>('/api/auto-replies' + query, params?.suppressFeatureDisabledEvent ? { suppressFeatureDisabledEvent: true } : undefined)
     },
     get: (id: string) =>
       fetchApi<ApiResponse<{

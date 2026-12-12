@@ -16,13 +16,13 @@ describe('流入経路の「動き」（WEB033）', () => {
   it('テンプレートだけの経路は未設定ではなく、「テンプレートを送る」と出す', () => {
     const [row] = buildRows([route({ introTemplateId: 'tpl-1' })], [], null)
     expect(isUnconfigured(row)).toBe(false)
-    expect(becameLines(row, undefined, undefined, 'ようこそ')).toEqual(['—', 'テンプレート「ようこそ」を送る'])
+    expect(becameLines(row, undefined, undefined, 'ようこそ')).toEqual(['テンプレート「ようこそ」を送る', '未設定'])
   })
 
   it('何も無い経路は今までどおり未設定（対照）', () => {
     const [row] = buildRows([route({})], [], null)
     expect(isUnconfigured(row)).toBe(true)
-    expect(becameLines(row, undefined, undefined)).toEqual(['—', '何も付けない'])
+    expect(becameLines(row, undefined, undefined)).toEqual(['未設定', '未設定'])
   })
 })
 

@@ -582,7 +582,7 @@ export default function InflowListV8({
       </Notice>
     </div>
   ) : null
-  const searchLabel = '経路の名前・URLで探す'
+  const searchLabel = '友だち追加URLの名前・URLで探す'
   const onSearch = (value: string) => { setSearch(value); setPage(1) }
   // 1152 の板：案内の帯 → 1段目「作る・フォルダ・探す」→ 2段目「札 … よく使う絞り込み・件数」。
   const toolbar = (
@@ -640,7 +640,7 @@ export default function InflowListV8({
                     onCheckedChange={(checked) => setSelectedRouteIds(checked ? new Set(selectableIds) : new Set())}
                   /></SaveErrorField>}
                 </Th>
-                <Th grow>流入元名</Th>
+                <Th grow>友だち追加URL名</Th>
                 <Th collapseAt="narrow" className={styles.colPool}>追加先</Th>
                 <Th className={styles.colBecame}>友だちになったら</Th>
                 <Th align="right" className={styles.colFriends}>友だち追加</Th>
@@ -702,8 +702,8 @@ export default function InflowListV8({
                       )}
                     </Td>
                     <Td className={styles.colBecame}>
-                      <span className={styles.cellMain} title={becameFirst}>{becameFirst}</span>
-                      <span className={styles.cellSub} title={becameSecond}>{becameSecond}</span>
+                      <span className={styles.cellMain} title={`メッセージ・シナリオ：${becameFirst}`}>{`メッセージ・シナリオ：${becameFirst}`}</span>
+                      <span className={styles.cellSub} title={`付けるタグ：${becameSecond}`}>{`付けるタグ：${becameSecond}`}</span>
                     </Td>
                     <Td align="right" className={styles.colFriends}>
                       {summaryAvailable ? (
@@ -816,12 +816,13 @@ export default function InflowListV8({
       boardId="xbHxg"
       headingSize="regular"
       title="友だち追加URL"
+      explanation="お客さまがどのURLから友だち追加したかを区別し、追加後に付けるタグや始めるシナリオを決めます。最初のあいさつは「友だち追加時の配信」、数日後に送る内容は「シナリオ配信」で設定します。オートメーションにも同じきっかけを設定すると、それぞれ動く場合があります。二重送信にならないか確認してください。"
 
       actions={<div className={styles.headActions}>
         <Button href="/inflow-links?tab=connections"><Megaphone size={16} aria-hidden="true" />広告とのつなぎ</Button>
         {/* #859: site_tracking が切れているときは口を出さない。直 URL はホスト側の停止画面が出す。 */}
         {visibility.enabled('site_tracking') ? (
-          <Button href="/inflow-links?tab=script"><Code size={16} aria-hidden="true" />サイトスクリプト</Button>
+          <Button href="/inflow-links?tab=script"><Code size={16} aria-hidden="true" />Webサイト計測タグ</Button>
         ) : null}
       </div>}
       stats={<>
@@ -831,7 +832,7 @@ export default function InflowListV8({
         <KpiBand>
           <KpiCard
             presentation="band"
-            title="経路"
+            title="友だち追加URL"
             icon={<Link2 size={16} aria-hidden="true" />}
             value={routeCountAvailable ? accountRouteCount : null}
             unit={routeCountAvailable ? '件' : ''}

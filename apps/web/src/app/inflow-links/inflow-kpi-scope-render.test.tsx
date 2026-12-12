@@ -176,7 +176,7 @@ async function openPreset(): Promise<ParentNode> {
 }
 
 async function setSearch(value: string) {
-  const input = host.querySelector('input[placeholder="経路の名前・URLで探す"]') as HTMLInputElement | null
+  const input = host.querySelector('input[placeholder="友だち追加URLの名前・URLで探す"]') as HTMLInputElement | null
   expect(input, '検索欄が見つからない').not.toBeNull()
   await act(async () => {
     const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!

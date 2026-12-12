@@ -296,7 +296,7 @@ export default function AccountDetailV8() {
                   </span>
                 )}
               </Row>
-              <Row label="タイムゾーン">{account.timezone ?? 'Asia/Tokyo'}</Row>
+              <Row label="時刻の基準">{!account.timezone || account.timezone === 'Asia/Tokyo' ? '日本時間（東京）' : account.timezone}</Row>
               <Row label="テスト送信先">
                 <ActionValue value={recipientValue} action={canManage ? <Button type="button" variant="text" presentation="account-inline" onClick={() => setRecipientsOpen(true)}>変更する</Button> : <Button type="button" variant="text" presentation="account-inline" lockedReason={manageLockReason} disabled={!manageLockReason}>変更する</Button>} />
               </Row>

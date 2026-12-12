@@ -306,7 +306,7 @@ export default function AccountsV8() {
                   </Td>
                   <Td className={`${styles.colFriends} ${friends === '—' ? styles.faint : ''}`}>{friends}</Td>
                   <Td className={`${styles.colDefault} ${account.isDefault ? '' : styles.faint}`}>
-                    {account.isDefault ? <span aria-label="既定のアカウント">★</span> : emptyValue('unknown')}
+                    {account.isDefault ? <StatusBadge aria-label="既定のアカウント" tone="neutral" dot={false}>既定</StatusBadge> : emptyValue('unknown')}
                   </Td>
                   <Td className={`${styles.colParent} ${parent === '—' ? styles.faint : ''}`} title={parent}>{parent}</Td>
                   <Td className={styles.colMenu}><div className={styles.menuBox}>
