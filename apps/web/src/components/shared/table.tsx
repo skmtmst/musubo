@@ -111,6 +111,7 @@ export function DataTable({
   columnSizing,
   columnWeights,
   mobileMinWidth,
+  contentWidth,
 }: {
   children: ReactNode
   className?: string
@@ -118,6 +119,19 @@ export function DataTable({
   columnWeights?: readonly number[]
   /** 狭い画面で列を保つ必要がある一覧だけ、表内を横に送る。 */
   mobileMinWidth?: string
+  /**
+   * 中身の幅＋上限で収める表の口。横いっぱいに引き伸ばして列の間を空けず、
+   * 全部の列を並べて比べる表（scrollAllColumns）だけ上限を超えたときに表の中を横に送る。
+   */
+  contentWidth?:
+    | boolean
+    | {
+        maxWidth?: string
+        leadMinWidth?: string
+        leadMaxWidth?: string
+        columnWidth?: string
+        scrollAllColumns?: boolean
+      }
   'data-design'?: string
   /** 時間×卓と予約一覧の寸法、飲食店のカード内の密度、アカウントのカード内の表。指定した表だけに適用する。 */
   cellPresentation?: 'friends'
@@ -158,9 +172,14 @@ export function DataTable({
   const tableDensity = density === 'compact' || density === 'records' ? density : undefined
   columns ??= tableDensity && !grid && !columnLayout ? recordTableColumns(children) : undefined
   const rowDensity = tableDensity ? undefined : density
+  const contentWidthSpec = typeof contentWidth === 'object' ? contentWidth : contentWidth ? {} : undefined
   return (
-    <CreatedRowHighlight.Provider value={urlState.highlight || createdId}><div ref={actionWidthRef} data-shared-part="list-table" data-mobile-scroll={mobileMinWidth ? "" : undefined} data-column-sizing={columnSizing} data-cell-presentation={cellPresentation} className={[shell.frame, cellPresentation === 'friends' && cellPresentations.friendList, presentation && (presentationStyles as Record<string, string>)[presentation], className].filter(Boolean).join(' ')} data-density={rowDensity} data-table-density={tableDensity} data-table-presentation={presentation} data-column-layout={columnLayout ? '' : undefined} data-collapse-scope={columnLayout?.collapseScope} data-grid-table={grid ? '' : undefined} style={columns || columnLayout || mobileMinWidth ? ({
+    <CreatedRowHighlight.Provider value={urlState.highlight || createdId}><div ref={actionWidthRef} data-shared-part="list-table" data-content-width={contentWidthSpec ? '' : undefined} data-scroll-x={contentWidthSpec?.scrollAllColumns ? '' : undefined} data-compare-columns={contentWidthSpec?.columnWidth ? '' : undefined} data-mobile-scroll={mobileMinWidth ? "" : undefined} data-column-sizing={columnSizing} data-cell-presentation={cellPresentation} className={[shell.frame, cellPresentation === 'friends' && cellPresentations.friendList, presentation && (presentationStyles as Record<string, string>)[presentation], className].filter(Boolean).join(' ')} data-density={rowDensity} data-table-density={tableDensity} data-table-presentation={presentation} data-column-layout={columnLayout ? '' : undefined} data-collapse-scope={columnLayout?.collapseScope} data-grid-table={grid ? '' : undefined} style={columns || columnLayout || mobileMinWidth || contentWidthSpec ? ({
       ...(mobileMinWidth ? { '--table-mobile-min-width': mobileMinWidth } : {}),
+      ...(contentWidthSpec?.maxWidth ? { '--table-max-width': contentWidthSpec.maxWidth } : {}),
+      ...(contentWidthSpec?.leadMinWidth ? { '--table-lead-min-width': contentWidthSpec.leadMinWidth } : {}),
+      ...(contentWidthSpec?.leadMaxWidth ? { '--table-lead-max-width': contentWidthSpec.leadMaxWidth } : {}),
+      ...(contentWidthSpec?.columnWidth ? { '--table-compare-column-width': contentWidthSpec.columnWidth } : {}),
       ...(columns ? { '--table-columns': columns } : {}),
       ...(columnLayout ? {
         '--table-head-height': columnLayout.headHeight, '--table-row-height': columnLayout.rowHeight,
@@ -283,7 +302,7 @@ export function Td({ children, align = 'left', className, collapseAt, grow, pres
     align === 'center' && styles.center,
     className,
   ].filter(Boolean).join(' ')
-  return <td className={classes} data-align={align} data-column-kind={columnKind} data-cell-collapse={collapseAt} data-cell-grow={grow || undefined} data-cell-align={align} data-cell-weight={weight} style={weight ? { ...style, '--cell-weight': weight } as CSSProperties : style} {...cellProps}>{children}</td>
+  return <td className={classes} data-align={align} data-column-kind={columnKind} data-cell-collapse={collapseAt} data-cell-grow={grow || undefined} data-cell-align={align} data-cell-interactive={cellProps.onClick ? '' : undefined} data-cell-weight={weight} style={weight ? { ...style, '--cell-weight': weight } as CSSProperties : style} {...cellProps}>{children}</td>
 }
 
 /** 日時の本文セル。数字の桁と補足色は共通部品が持つ。 */

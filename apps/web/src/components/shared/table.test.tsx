@@ -201,3 +201,73 @@ it('読むための履歴では操作の題を見せ、普通の表は読み上�
   expect(heading.querySelector('.sr-only')).toBeNull()
   expect(heading.getAttribute('scope')).toBe('col')
 })
+
+describe('中身の幅＋上限＋全列比較の横送り口（contentWidth）', () => {
+  it('contentWidth と scrollAllColumns を渡すと枠に中身幅・上限・比較列幅・横送りの印と変数を設定する', () => {
+    const { container } = render(
+      <DataTable
+        contentWidth={{
+          maxWidth: '720px',
+          leadMinWidth: '176px',
+          leadMaxWidth: '320px',
+          columnWidth: '96px',
+          scrollAllColumns: true,
+        }}
+      >
+        <thead>
+          <TableHeadRow>
+            <Th>メニュー</Th>
+            <Th align="center">担当A</Th>
+          </TableHeadRow>
+        </thead>
+        <tbody>
+          <Tr>
+            <Th scope="row" truncate>トリミング（小型犬）</Th>
+            <Td align="center" onClick={() => {}}>✓</Td>
+          </Tr>
+        </tbody>
+      </DataTable>,
+    )
+    const frame = container.querySelector('[data-shared-part="list-table"]') as HTMLElement
+    expect(frame.hasAttribute('data-content-width')).toBe(true)
+    expect(frame.hasAttribute('data-scroll-x')).toBe(true)
+    expect(frame.hasAttribute('data-compare-columns')).toBe(true)
+    expect(frame.style.getPropertyValue('--table-max-width')).toBe('720px')
+    expect(frame.style.getPropertyValue('--table-lead-min-width')).toBe('176px')
+    expect(frame.style.getPropertyValue('--table-lead-max-width')).toBe('320px')
+    expect(frame.style.getPropertyValue('--table-compare-column-width')).toBe('96px')
+    const cell = frame.querySelector('tbody td') as HTMLElement
+    expect(cell.hasAttribute('data-cell-interactive')).toBe(true)
+  })
+
+  it('scrollAllColumns を渡さない contentWidth では横送りの印を付けず、指定のない DataTable は従来どおり', () => {
+    const { container, rerender } = render(
+      <DataTable contentWidth={{ maxWidth: '640px' }}>
+        <tbody>
+          <Tr>
+            <Td>項目</Td>
+          </Tr>
+        </tbody>
+      </DataTable>,
+    )
+    const frame = container.querySelector('[data-shared-part="list-table"]') as HTMLElement
+    expect(frame.hasAttribute('data-content-width')).toBe(true)
+    expect(frame.hasAttribute('data-scroll-x')).toBe(false)
+    expect(frame.hasAttribute('data-compare-columns')).toBe(false)
+    expect(frame.style.getPropertyValue('--table-max-width')).toBe('640px')
+    expect((frame.querySelector('tbody td') as HTMLElement).hasAttribute('data-cell-interactive')).toBe(false)
+
+    rerender(
+      <DataTable>
+        <tbody>
+          <Tr>
+            <Td>項目</Td>
+          </Tr>
+        </tbody>
+      </DataTable>,
+    )
+    const defaultFrame = container.querySelector('[data-shared-part="list-table"]') as HTMLElement
+    expect(defaultFrame.hasAttribute('data-content-width')).toBe(false)
+    expect(defaultFrame.hasAttribute('data-scroll-x')).toBe(false)
+  })
+})
