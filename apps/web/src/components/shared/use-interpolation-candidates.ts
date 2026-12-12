@@ -6,6 +6,7 @@ import { interpolationResponseMatches, interpolationScopeKey } from './interpola
 
 export type InterpolationCandidateLoader = (request: InterpolationCandidatesRequest, signal: AbortSignal) => Promise<InterpolationCandidatesResponse>
 export interface InterpolationCatalog {
+  scopeKey: string
   candidates: readonly InterpolationCandidate[]
   state: 'idle' | 'loading' | 'ready' | 'failed'
   capabilities: InterpolationCandidatesResponse['capabilities']
@@ -16,29 +17,35 @@ export interface InterpolationCatalog {
 export function useInterpolationCandidates(request: InterpolationCandidatesRequest | null, load: InterpolationCandidateLoader, permissionKey = '', enabled = true): InterpolationCatalog {
   const key = request ? interpolationScopeKey(request) : ''
   const [revision, setRevision] = useState(0)
-  const scope = useRef({ key, permissionKey, enabled, revision, load })
-  if (scope.current.key !== key || scope.current.permissionKey !== permissionKey || scope.current.enabled !== enabled || scope.current.revision !== revision || scope.current.load !== load) {
-    scope.current = { key, permissionKey, enabled, revision, load }
+  const loader = useRef(load)
+  loader.current = load
+  const scope = useRef({ key, permissionKey, enabled, revision })
+  if (scope.current.key !== key || scope.current.permissionKey !== permissionKey || scope.current.enabled !== enabled || scope.current.revision !== revision) {
+    scope.current = { key, permissionKey, enabled, revision }
   }
   const currentScope = scope.current
   const [loaded, setLoaded] = useState<{ scope: typeof currentScope; state: 'ready' | 'failed'; candidates: InterpolationCandidate[]; capabilities: InterpolationCandidatesResponse['capabilities'] } | null>(null)
   useEffect(() => {
     if (!key || !enabled) return
-    const controller = new AbortController()
     // keyの内容から作るので、親のobjectの作り直しでは取得し直さない。
     const [accountId, surface, media, targetAccountIds] = JSON.parse(key)
+    if (!accountId.trim()) return
+    const controller = new AbortController()
     const snapshot: InterpolationCandidatesRequest = { accountId, surface, media, targetAccountIds }
-    void Promise.resolve().then(() => load(snapshot, controller.signal)).then(response => {
+    void Promise.resolve().then(() => {
+      if (controller.signal.aborted) throw new Error('aborted')
+      return loader.current(snapshot, controller.signal)
+    }).then(response => {
       if (controller.signal.aborted || scope.current !== currentScope) return
-      if (!interpolationResponseMatches(snapshot, response)) throw new Error('scope_mismatch')
-      setLoaded({ scope: currentScope, state: 'ready', candidates: response.candidates, capabilities: response.capabilities })
+      if (!interpolationResponseMatches(snapshot, response) || !Array.isArray(response.candidates) || response.candidates.some(item => !item || typeof item.token !== 'string' || typeof item.label !== 'string' || !item.source)) throw new Error('scope_mismatch')
+      setLoaded({ scope: currentScope, state: 'ready', candidates: response.candidates, capabilities: { dateOffset: response.capabilities?.dateOffset === true, daysUntil: response.capabilities?.daysUntil === true } })
     }).catch(() => {
       if (!controller.signal.aborted && scope.current === currentScope) setLoaded({ scope: currentScope, state: 'failed', candidates: [], capabilities: { dateOffset: false, daysUntil: false } })
     })
     return () => controller.abort()
-  }, [key, enabled, currentScope, load])
+  }, [key, enabled, currentScope])
   const reload = useCallback(() => setRevision(value => value + 1), [])
-  if (!request || !enabled) return { candidates: [], capabilities: { dateOffset: false, daysUntil: false }, state: 'idle', reload }
-  if (loaded?.scope !== currentScope) return { candidates: [], capabilities: { dateOffset: false, daysUntil: false }, state: 'loading', reload }
-  return { candidates: loaded.candidates, capabilities: loaded.capabilities, state: loaded.state, reload }
+  if (!request?.accountId.trim() || !enabled) return { scopeKey: `${key}:${permissionKey}`, candidates: [], capabilities: { dateOffset: false, daysUntil: false }, state: 'idle', reload }
+  if (loaded?.scope !== currentScope) return { scopeKey: `${key}:${permissionKey}`, candidates: [], capabilities: { dateOffset: false, daysUntil: false }, state: 'loading', reload }
+  return { scopeKey: `${key}:${permissionKey}`, candidates: loaded.candidates, capabilities: loaded.capabilities, state: loaded.state, reload }
 }

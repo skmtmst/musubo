@@ -14,7 +14,8 @@ export function interpolationResponseMatches(request: InterpolationCandidatesReq
   return interpolationScopeKey(request) === interpolationScopeKey(response)
 }
 export function interpolationBlockedReason(candidate: InterpolationCandidate): string | null {
-  if (candidate.disabledReason) return candidate.disabledReason.message
+  if (!candidate.token.trim()) return '差し込みの定義が正しくありません。読み直してください。'
+  if (candidate.disabledReason) return candidate.disabledReason.message.trim() || 'この項目は、この利用先では差し込めません。'
   if (candidate.type === 'attachment') return '画像・PDF・本人確認書類は文字として差し込めません。添付する欄から選んでください。'
   return null
 }
@@ -22,8 +23,8 @@ export function interpolationBlockedReason(candidate: InterpolationCandidate): s
 /** 保存文字は変更せず、既存の本文欄へ名前付きの札として渡す。 */
 export function interpolationTokenSpecs(candidates: readonly InterpolationCandidate[]): InsertTokenSpec[] {
   const icons = { name: 'user', friend_field: 'idcard', common_var: 'braces', form_answer: 'idcard', reservation: 'calendar', date: 'calendar', store: 'store', special: 'braces' } as const
-  return candidates.map(candidate => ({ token: candidate.token, label: candidate.label,
+  return candidates.filter(candidate => candidate.token.trim()).map(candidate => ({ token: candidate.token, label: candidate.label,
     hint: interpolationBlockedReason(candidate) ?? `${candidate.label}に置き換わります${candidate.example ? `（見本：${candidate.example}）` : ''}`,
-    icon: icons[candidate.category],
+    icon: icons[candidate.category], unknown: Boolean(interpolationBlockedReason(candidate)),
   }))
 }

@@ -1011,7 +1011,7 @@
 ## message-insert-row 本文の差し込みの行（2026-10-11追加）
 
 - **役目**：本文枠の内側の下端で、差し込む項目と文字数を同じ形で見せる。
-- **持ち主（コード）**：`apps/web/src/components/shared/message-insert-row.tsx`・`message-insert-row.module.css`（`MessageBody`・`MessageInsertRow`・`MessageInsertButton`）。本文中の札は `insert-text-field.tsx`・`insert-tokens.ts`、統括の種類の受け渡しは `hq-message-inserts.tsx`。
+- **持ち主（コード）**：`apps/web/src/components/shared/message-insert-row.tsx`・`message-insert-row.module.css`（`MessageBody`・`MessageInsertRow`・`MessageInsertButton`）。本文中の札は `insert-text-field.tsx`・`insert-tokens.ts`、統括の種類の受け渡しは `hq-message-inserts.tsx`。 共通の候補選択は `interpolation-picker.tsx`、候補取得と範囲変更時の破棄は `use-interpolation-candidates.ts`。
 - **閲覧のみ（2026-10-12 F3）**：MessageInsertRow.readOnly は差し込む操作と案内を置かず、文字数だけを同じ共通の行で表示する。既定の編集用の行は変えない。
 - **入力の大きさ（2026-10-12 F3）**：`InsertTextField.editorSize=message|code`。本文88／コード264の既存の高さと、共通の内側10/12を部品が持つ。保存する文字・札・カーソルの口と、既定／compactは変えない。
 - **持ち主（Pen）**：リマインダの採用形（B-221）。共通の部品IDは司令塔の確定待ち。V6xAo・U5rxyH・Bb8xi・pIHp3 等は画面の板のIDで、部品IDと混同しない。

@@ -56,7 +56,7 @@ it('検索は取得を増やさず、添付と利用不可の理由を表示し�
   const insert = vi.fn(), reload = vi.fn()
   const attachment = { ...candidate('attachment'), label: '本人確認書類', type: 'attachment' as const, category: 'friend_field' as const, token: '{{field.document}}' }
   const unavailable = { ...candidate('answer'), label: '好きな商品', category: 'form_answer' as const, token: '{{answer:form1:block1}}', disabledReason: { code: 'resolver_pending' as const, message: 'この利用先ではまだ使えません。' } }
-  render(<InterpolationPicker catalog={{ capabilities: { dateOffset: true, daysUntil: true }, state: 'ready', candidates: [candidate(), attachment, unavailable], reload }} scopeKey="a" onInsert={insert} />)
+  render(<InterpolationPicker catalog={{ scopeKey: 'a', capabilities: { dateOffset: true, daysUntil: true }, state: 'ready', candidates: [candidate(), attachment, unavailable], reload }} scopeKey="a" onInsert={insert} />)
   fireEvent.click(screen.getByRole('button', { name: '項目を選ぶ' }))
   expect(await screen.findByRole('dialog')).toBeTruthy()
   expect(screen.getByRole('button', { name: '本人確認書類を差し込む' }).getAttribute('aria-disabled')).toBe('true')
@@ -71,7 +71,7 @@ it('検索は取得を増やさず、添付と利用不可の理由を表示し�
 })
 
 it('開いている途中に権限が失われたら閉じ、権限が戻っても古い選択を開き直さない', async () => {
-  const insert = vi.fn(), catalog = { capabilities: { dateOffset: true, daysUntil: true }, state: 'ready' as const, candidates: [candidate()], reload: vi.fn() }
+  const insert = vi.fn(), catalog = { scopeKey: 'a', capabilities: { dateOffset: true, daysUntil: true }, state: 'ready' as const, candidates: [candidate()], reload: vi.fn() }
   const { rerender } = render(<InterpolationPicker catalog={catalog} scopeKey="a" onInsert={insert} />)
   fireEvent.click(screen.getByRole('button', { name: '項目を選ぶ' }))
   await screen.findByRole('dialog')
@@ -85,4 +85,69 @@ it('開いている途中に権限が失われたら閉じ、権限が戻って�
 it('新しい回答の札は項目名を使い保存用の安定IDを変えない', () => {
   const item = { ...candidate(), token: '{{answer:form1:block1}}', label: 'ご希望の商品', category: 'form_answer' as const }
   expect(interpolationTokenSpecs([item])[0]).toMatchObject({ token: '{{answer:form1:block1}}', label: 'ご希望の商品', icon: 'idcard' })
+})
+
+async function chooseDates() {
+  fireEvent.click(screen.getByRole('button', { name: '項目を選ぶ' }))
+  fireEvent.click(await screen.findByRole('button', { name: '差し込みの種類' }))
+  fireEvent.click(await screen.findByRole('button', { name: '配信日・日数' }))
+}
+
+it('任意の日数を検査して挿入し、再度開いたときは入力を初期化する', async () => {
+  const insert = vi.fn()
+  const catalog = { scopeKey: 'a', state: 'ready' as const, candidates: [], capabilities: { dateOffset: true, daysUntil: true }, reload: vi.fn() }
+  render(<InterpolationPicker catalog={catalog} scopeKey="a" onInsert={insert} />)
+  await chooseDates()
+  expect(screen.queryByText('条件に合う項目がありません。検索や種類を変えてください。')).toBeNull()
+  const input = screen.getByRole('spinbutton', { name: '配信日の何日後' })
+  for (const value of ['', '-1', '1000', '1.5']) {
+    fireEvent.change(input, { target: { value } })
+    fireEvent.click(screen.getByRole('button', { name: '日付を差し込む' }))
+    expect(insert).not.toHaveBeenCalled()
+  }
+  fireEvent.change(input, { target: { value: '27' } })
+  fireEvent.click(screen.getByRole('button', { name: '日付を差し込む' }))
+  expect(insert).toHaveBeenCalledWith('{{date+27}}')
+  await chooseDates()
+  expect((screen.getByRole('spinbutton') as HTMLInputElement).value).toBe('1')
+  fireEvent.click(screen.getByRole('button', { name: '日数を数える目標日' }))
+  fireEvent.click(await screen.findByRole('button', { name: '今日' }))
+  fireEvent.click(screen.getByRole('button', { name: '確定' }))
+  fireEvent.click(screen.getByRole('button', { name: '日数を差し込む' }))
+  expect(insert.mock.calls[1][0]).toMatch(/^\{\{days_until:\d{4}-\d{2}-\d{2}\}\}$/)
+})
+
+it('日付計算の許可が無い利用先は理由を表示して操作を出さない', async () => {
+  const catalog = { scopeKey: 'a', state: 'ready' as const, candidates: [], capabilities: { dateOffset: false, daysUntil: false }, reload: vi.fn() }
+  render(<InterpolationPicker catalog={catalog} scopeKey="a" onInsert={vi.fn()} />)
+  await chooseDates()
+  expect(screen.queryByRole('spinbutton')).toBeNull()
+  expect(screen.getByText('この利用先では、配信日の何日後という日付は使えません。')).toBeTruthy()
+  expect(screen.getByText('この利用先では、目標日までの日数は使えません。')).toBeTruthy()
+})
+
+it('空の記法や空の利用不可理由を選べる札にせず、空店では取得しない', async () => {
+  expect(interpolationTokenSpecs([{ ...candidate(), token: '' }])).toEqual([])
+  expect(interpolationTokenSpecs([{ ...candidate(), disabledReason: { code: 'unavailable', message: '' } }])[0].unknown).toBe(true)
+  const load = vi.fn<InterpolationCandidateLoader>().mockResolvedValue(response())
+  const { result } = renderHook(() => useInterpolationCandidates({ ...request, accountId: '' }, load))
+  await act(async () => {})
+  expect(result.current.state).toBe('idle')
+  expect(load).not.toHaveBeenCalled()
+})
+
+it('利用先・媒体・配布先の変更前に開始した応答を適用しない', async () => {
+  for (const next of [{ ...request, surface: 'chat' as const }, { ...request, media: 'email' as const }, { ...request, targetAccountIds: ['other'] }]) {
+    const old = deferred(), fresh = deferred()
+    const load = vi.fn<InterpolationCandidateLoader>().mockReturnValueOnce(old.promise).mockReturnValueOnce(fresh.promise)
+    const { result, rerender, unmount } = renderHook(({ req }) => useInterpolationCandidates(req, load), { initialProps: { req: request } })
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(1))
+    rerender({ req: next })
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(2))
+    await act(async () => old.resolve(response()))
+    expect(result.current.candidates).toEqual([])
+    await act(async () => fresh.resolve(response(next)))
+    expect(result.current.state).toBe('ready')
+    unmount()
+  }
 })
