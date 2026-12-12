@@ -34,10 +34,11 @@ import { browserDraftKey } from '@/v8/autosave/public/use-browser-draft/index'
 import { scenarioDraftKey, useScenarioDraft } from '@/v8/autosave/public/use-scenario-draft/index'
 import type { DeliveryMode, Folder, ScenarioStep, ScenarioTriggerType } from '@line-crm/shared'
 import { BarChart3, Check, Copy, Eye, GitCompareArrows, Pencil, Send, Trash2 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type SetStateAction } from 'react'
 import { describeStartTrigger, emptyStepForm, formatClock, formatSavedAt, MODE_LABEL, ScenarioStats, ScenarioWithSteps, StepFormState, TagOpt, TemplateOpt } from './detail-model'
 import styles from './detail.module.css'
 import { type ScenarioSimulationResult } from './scenario-simulation-refresh'
+import { ScenarioReadScope } from './scenario-read-scope'
 import { startChecklist } from './start-checklist'
 
 import { ScenarioDetailBody } from './scenario-detail-body'
@@ -297,7 +298,23 @@ export default function ScenarioDetailV8({
    * なった旧値は確定値として出さない（取り直し中は計算中と出す）。
    */
   const [simulationResult, setSimulationResult] = useState<ScenarioSimulationResult | null>(null)
-  const [runs, setRuns] = useState<ScenarioRuns | null>(null)
+  const [runsForScope, setRunsForScope] = useState<{ key: string; value: ScenarioRuns | null } | null>(null)
+  // null所属は全店共通。試算・記録の表示先だけを選び、現在の店は補完しない。
+  const [readScope, setReadScope] = useState({ scenarioId: '', accountId: '' })
+  const currentScenario = scenario?.id === id ? scenario : null
+  const readAccountId = currentScenario ? currentScenario.lineAccountId ?? (readScope.scenarioId === id && accounts.some(account => account.id === readScope.accountId) ? readScope.accountId : null) : null
+  const runsScopeKey = JSON.stringify([id, readAccountId])
+  const runs = runsForScope?.key === runsScopeKey ? runsForScope.value : null
+  const setRuns = useCallback((update: SetStateAction<ScenarioRuns | null>) => {
+    setRunsForScope(previous => ({ key: runsScopeKey, value: typeof update === 'function' ? update(previous?.key === runsScopeKey ? previous.value : null) : update }))
+  }, [runsScopeKey])
+  const changeReadAccount = (accountId: string) => {
+    if (accountId === (readAccountId ?? '')) return
+    setReadScope({ scenarioId: id, accountId })
+    setSimulationResult(null)
+    setRuns(null)
+    setStartConfirmed(false)
+  }
   const [templates, setTemplates] = useState<TemplateOpt[]>([])
   const [tags, setTags] = useState<TagOpt[]>([])
 
@@ -307,7 +324,7 @@ const { loadScenario, reloadStats, simulationRefreshing, simulation, reloadActio
     setLoading, setError, setScenarioMissing,
     id, setScenario, shownUpdatedAtRef,
     setConflict, setEditForm, saveErrors,
-    loading, scenario, setConflictLatest,
+    loading, scenario, readAccountId, setConflictLatest,
     setStats, setTemplates, setTags,
     setActionCounts, triggerCount, triggerRevision,
     simulationResult, setSimulationResult, setRuns,
@@ -557,9 +574,11 @@ const { saveErrors: copySaveErrors, handleDuplicate, handleDeleteScenario, handl
    * preflight が動いているあいだは「確認中」、両方取れないときは
    * 「試算できません」として開始ボタンを止める（SCENARIO-07 と同じ判断）。
    */
-  const preflightLoading = simulationRefreshing || (simulation === null && runs === null && !scenario.lineAccountId)
-  const preflightFailed = !simulationRefreshing && simulation === null && runs === null
+  const readScopeMissing = scenario.lineAccountId === null && !readAccountId
+  const preflightLoading = !readScopeMissing && simulationRefreshing
+  const preflightFailed = !readScopeMissing && !simulationRefreshing && simulation === null && runs === null
   const startChecks = startChecklist({ ...scenario, stepCount: sortedSteps.length }).map((item, index) => {
+    if (readScopeMissing && index > 0) return { ...item, state: 'unknown' as const, detail: '店を選ぶと確認できます' }
     if (index === 1 && simulation) {
       const complete = simulation.steps.length > 0
       return {
@@ -603,7 +622,7 @@ const { saveErrors: copySaveErrors, handleDuplicate, handleDeleteScenario, handl
       ? '全アカウント共通'
       : (accounts.find((a) => a.id === scenario.lineAccountId)?.name ?? '—（名前を読み込めません）')
   const startCompleteSummary = ON_COMPLETE_LABEL[(scenario.onCompleteMode ?? 'pause') as OnCompleteMode]
-  const startedAt = formatSavedAt(runs?.subscriptions?.[0]?.startedAt)
+  const startedAt = scenario.lineAccountId === null ? '' : formatSavedAt(runs?.subscriptions?.[0]?.startedAt)
 
   return (
     <SaveErrorScope errors={stepSaveErrors}><PageFrame kind="detail" boardId={conflict ? 'kz2B6' : scenario.isActive ? 'PMLkX' : 'ARuZ4'} hasFooter>
@@ -695,6 +714,7 @@ const { saveErrors: copySaveErrors, handleDuplicate, handleDeleteScenario, handl
         stats={stats}
         simulation={simulation}
         simulationRefreshing={simulationRefreshing}
+        readScopeControl={scenario.lineAccountId === null ? <ScenarioReadScope accounts={accounts} value={readAccountId ?? ''} onChange={changeReadAccount} /> : undefined}
         id={id}
         startedAt={startedAt}
         error={error}
@@ -823,6 +843,7 @@ const { saveErrors: copySaveErrors, handleDuplicate, handleDeleteScenario, handl
         startOpen={startOpen}
         startBusy={startBusy}
         startError={startError}
+        readScopeAccountLabel={scenario.lineAccountId === null && readAccountId ? (accounts.find(account => account.id === readAccountId)?.name ?? '店名を確認できません') : undefined}
         preflightLoading={preflightLoading}
         preflightFailed={preflightFailed}
         handleStart={handleStart}

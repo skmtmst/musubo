@@ -38,7 +38,7 @@ export function ScenarioDetailDialogs({
   currentSummary, leaveTarget, confirmLeave, cancelLeave,
   startOpen, startBusy, startError, preflightLoading,
   preflightFailed, handleStart, startConfirmed, setStartOpen,
-  setStartError, startAccountLabel, triggerHeadline, simulation,
+  setStartError, startAccountLabel, readScopeAccountLabel, triggerHeadline, simulation,
   sortedSteps, startCompleteSummary, setSimRetry, startChecks,
   setStartConfirmed, stopOpen, stopBusy, stopError,
   setStopOpen, setStopError, stats, stopConfirmationCount, deleteConfirmationCount, handleStop,
@@ -87,6 +87,7 @@ export function ScenarioDetailDialogs({
   setStartOpen: Dispatch<SetStateAction<boolean>>
   setStartError: Dispatch<SetStateAction<string>>
   startAccountLabel: string
+  readScopeAccountLabel?: string
   triggerHeadline: string
   simulation: ScenarioSimulation | null
   sortedSteps: ScenarioStep[]
@@ -303,6 +304,10 @@ export function ScenarioDetailDialogs({
           setStartError('')
         }}
       >
+        {scenario.lineAccountId === null ? <Notice tone="info" statusWord={false}>
+          <p>全店共通で動きます</p>
+          <p>{readScopeAccountLabel ? `試算と記録の表示：${readScopeAccountLabel}` : '店を選ぶと試算と記録が出ます'}</p>
+        </Notice> : null}
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
             <p className="text-ink-faint text-xs">シナリオ</p>
@@ -313,7 +318,7 @@ export function ScenarioDetailDialogs({
             <p className="text-ink text-sm font-semibold">{startAccountLabel}</p>
           </div>
           <div>
-            <p className="text-ink-faint text-xs">開始対象</p>
+            <p className="text-ink-faint text-xs">{scenario.lineAccountId === null ? '表示中の店の試算' : '開始対象'}</p>
             <p className="text-ink text-sm font-semibold">
               きっかけ：{triggerHeadline}
               {simulation

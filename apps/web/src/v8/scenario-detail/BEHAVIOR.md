@@ -1,4 +1,4 @@
-> 文書：シナリオ配信の編集の動き（BEHAVIOR.md）｜区分：今の説明｜最終確認：2026-10-20（日本時間）
+> 文書：シナリオ配信の編集の動き（BEHAVIOR.md）｜区分：今の説明｜最終確認：2026-12-12（日本時間）
 
 # シナリオ配信の編集の動き（BEHAVIOR.md）
 
@@ -17,6 +17,8 @@
 ## 読み込み（API）— 今までと同じ
 - シナリオ：`scenarioReferenceData.scenario`（通つき）。数：`scenarioReferenceData.stats`。テンプレート・タグ：`scenarioReferenceData.templates/tags`。
 - 試算 `api.scenarios.simulate`・運用記録 `api.scenarios.runs`・開始のきっかけ `api.scenarios.triggers.list`・届く日時の例 `api.scenarios.preview`・アクション件数 `api.scenarios.actions.list`・フォルダ `api.folders.list('scenario')`。
+- 全店共通（null所属）は「どの店で見るか」を明示選択し、その店だけを指定して試算・運用記録を読む。現在の店は自動補完せず、未選択は「店を選ぶと試算と記録が出ます」と案内する。店の切替・解除・別シナリオへの移動では旧人数と旧記録を使わない。
+- 表示先の選択で所属は変わらない。開始確認は「全店共通で動きます」と明示し、開始は従来の有効化だけを送る。選択店の人数・購読開始日時を全店の人数・開始日時として出さない。所属のあるシナリオは元の店を指定して読む。
 - 別のタブから戻ったら更新日時だけ取り直し、ずれていたら競合の帯を出す（画面は書き換えない）。
 
 ## 画面の並び（絵どおり）
