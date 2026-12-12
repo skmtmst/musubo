@@ -163,3 +163,10 @@ export * from './line-message-parts.js';
 
 export * from './question-choice-actions.js';
 export * from './booking-notice-template.js';
+
+export { INTERPOLATION_SURFACES, RECIPIENT_RESERVATION_KEYS, FORM_ANSWER_SELECTION_POLICY,
+  parseFormAnswerInterpolation, formAnswerInterpolationToken, isRecipientReservationInterpolation } from './interpolation-catalog.js';
+export type { InterpolationSurface, InterpolationMedia, InterpolationCategory, InterpolationValueType,
+  InterpolationDisabledCode, InterpolationDisabledReason, InterpolationCandidateSource, InterpolationCandidate,
+  InterpolationCandidatesRequest, InterpolationCandidatesResponse, InterpolationResolutionContext } from './interpolation-catalog.js';
+export { maskInterpolationTokensForValidation, countInterpolationTemplateCharacters, maskInterpolationTextPropertiesForValidation } from './interpolation-template-length.js';

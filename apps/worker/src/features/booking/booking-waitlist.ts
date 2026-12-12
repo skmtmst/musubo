@@ -71,7 +71,7 @@ export async function dispatchWaitlistInvites(env: Env['Bindings'], accountId?: 
         const book = table === 'booking_waitlist' ? waitlistBookUrl(liffBaseUrl, row.id) : `${liffBaseUrl.replace(/\/$/, '')}/booking?seat_waitlist=${encodeURIComponent(row.id)}`;
         const decline = table === 'booking_waitlist' ? waitlistDeclineUrl(liffBaseUrl, row.id) : `${book}&action=decline`;
         const fallbackText = `${formatSlotHeadline(row.starts_at, row.timezone ?? 'Asia/Tokyo')} に空きが出ました。\n${row.detail}\n${new Date(row.hold_expires_at).toLocaleTimeString('ja-JP', { timeZone: row.timezone ?? 'Asia/Tokyo', hour: '2-digit', minute: '2-digit' })}まで仮押さえしています。\nこの時間で予約する：${book}\n今回は見送る：${decline}`;
-        const templateMessages = await bookingNoticeMessages(db, { accountId: row.account_id, to: row.line_user_id, kind: 'waitlist_invite',
+        const templateMessages = await bookingNoticeMessages(db, { reservationFeature:featureId,accountId: row.account_id, to: row.line_user_id, kind: 'waitlist_invite',
           values: { reservation_datetime: formatStartsAtForStore(row.starts_at,row.timezone ?? 'Asia/Tokyo'), course_name: table === 'booking_waitlist' ? row.detail : '席のみ',
             menu_name: table === 'booking_waitlist' ? row.detail : '席のみ', staff_name: row.staff_name ?? '', guest_count: String(row.guest_count), reservation_url: book, ...(table === 'rt_seat_waitlist' ? { store_name: row.detail } : {}) },
           fallback: [{ type: 'text', text: fallbackText }] });

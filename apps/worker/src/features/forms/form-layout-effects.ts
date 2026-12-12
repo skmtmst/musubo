@@ -239,6 +239,8 @@ export interface FormEffectInput {
   answers: FormAnswers;
   /** 解決失敗の台帳に残す出所（フォームID）。無いときは回答IDを使う */
   formId?: string;
+  /** この送信を起こした本回答。最新検索より優先する。 */
+  triggerSubmissionId?:string;
   env?: Env['Bindings'];
   /** タグ付与に伴うシナリオの即時配信で使う */
   push?: { defaultAccessToken: string; workerUrl?: string };
@@ -664,7 +666,7 @@ export async function runFormAction(
           if(template?.message_bubbles_json) throw new Error('MULTIPLE_MESSAGES_REQUIRE_BUNDLE_SENDER');
           if (!template || !template.published_version) throw new Error('公開済みのテンプレートを選んでください');
           const { expandSendCommonVars } = await import('../../services/interpolation-context.js');
-          const content = await expandSendCommonVars(db, template.message_content, { kind: 'form_reply', id: input.formId ?? friendId }, { friendId, messageType: template.message_type });
+          const content = await expandSendCommonVars(db, template.message_content, { kind: 'form_reply', id: input.formId ?? friendId,...(input.triggerSubmissionId?{triggerSubmissionId:input.triggerSubmissionId,triggerFormId:input.formId}:{}) }, { friendId, messageType: template.message_type });
           if (template.message_type === 'text') await input.pushText!(content, pushSuffix ?? `research-template:${template.id}`);
           else {
             if (!input.pushMessage) throw new Error('回答後の送信を利用できません');
@@ -686,7 +688,7 @@ export async function runFormAction(
         const { expandSendCommonVars } = await import('../../services/interpolation-context.js');
         const text = await expandSendCommonVars(
           db, action.text,
-          { kind: 'form_reply', id: input.formId ?? input.idempotencyPrefix ?? friendId },
+          { kind: 'form_reply', id: input.formId ?? input.idempotencyPrefix ?? friendId,...(input.triggerSubmissionId?{triggerSubmissionId:input.triggerSubmissionId,triggerFormId:input.formId}:{}) },
           { friendId },
         );
         await input.pushText(text, pushSuffix ?? `send_text:${action.text}`);
@@ -706,7 +708,7 @@ export async function runFormAction(
       const { expandSendCommonVars } = await import('../../services/interpolation-context.js');
       const content = await expandSendCommonVars(
         db, template.message_content,
-        { kind: 'form_reply', id: input.formId ?? input.idempotencyPrefix ?? friendId },
+        { kind: 'form_reply', id: input.formId ?? input.idempotencyPrefix ?? friendId,...(input.triggerSubmissionId?{triggerSubmissionId:input.triggerSubmissionId,triggerFormId:input.formId}:{}) },
         { friendId, messageType: template.message_type },
       );
       if (template.message_type === 'text') {

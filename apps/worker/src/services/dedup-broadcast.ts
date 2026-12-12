@@ -1,3 +1,6 @@
+import { recordBroadcastPreparationFailure,getBroadcastPreparationFailureIds } from '@line-crm/db';
+import { RecipientInterpolationError } from '../lib/recipient-interpolation-error.js';
+import { recipientBroadcastContext } from './recipient-broadcast-context.js';
 import { logger } from '@line-crm/shared/server';
 import { countPreLedgerSentKeys, parseProgress } from './dedup-broadcast-progress.js';
 import type { DedupPreviewPerAccount, DedupPreviewResult, DedupProgress } from './dedup-broadcast-progress.js';
@@ -292,6 +295,7 @@ export async function processMultiAccountDedupBroadcast(
     .bind(broadcast.id).all<{friend_id:string}>();
   for (const row of ineligible.results ?? []) blocked.add(row.friend_id);
   const attemptNo = Number(broadcast.send_attempt_no ?? 1) || 1;
+  for(const id of await getBroadcastPreparationFailureIds(db,broadcast.id,attemptNo))blocked.add(id);
   // 成功数の正本は台帳の sent。台帳に行が無い既送キー（台帳より前に送った分）だけを足す。
   const preLedgerSent = await countPreLedgerSentKeys(db, broadcast.id, progress.sentIdentKeys, preview);
   const confirmedSentCount = async () => preLedgerSent + await countLedgerSent(db, broadcast.id);
@@ -362,7 +366,7 @@ export async function processMultiAccountDedupBroadcast(
     // 値を混ぜない — 未定義があればそのアカウントだけ送らず失敗に記録する。
     // 受信者ごとの差し込み ({{name}}) より先に置き換える。
     let accountVars: Record<string, string> | undefined;
-    if (sourceParts.some((part) => /\{\{\s*var\./.test(part.messageContent))) {
+    if (sourceParts.some((part) => /\{\{\s*var\./.test(combinedMessageContent([part])))) {
       try {
         const fixedSnapshot = parseBroadcastCommonVarSnapshot(broadcast.common_var_snapshot);
         if (fixedSnapshot) {
@@ -387,7 +391,7 @@ export async function processMultiAccountDedupBroadcast(
       }
       const missing = new Set<string>();
       for (const part of sourceParts) {
-        for (const match of part.messageContent.matchAll(/\{\{\s*var\.([a-z][a-z0-9_]*)\s*\}\}/g)) {
+        for (const match of combinedMessageContent([part]).matchAll(/\{\{\s*var\.([a-z][a-z0-9_]*)\s*\}\}/g)) {
           // `in` は継承プロパティ (constructor 等) も存在扱いにするため使わない。
           // 自前プロパティかつ文字列値のときだけ定義済みとし、旧 NULL 行は
           // 未定義扱い (送信に使わない)。
@@ -404,11 +408,10 @@ export async function processMultiAccountDedupBroadcast(
       }
     }
     const client = lineClientFactory(account.channel_access_token);
-    const accountParts = renderMessageParts(sourceParts, {
-      liffId: (account as unknown as { liff_id?: string | null }).liff_id ?? null,
-      ...(accountVars ? { vars: accountVars } : {}),
-    });
-    const personalized = hasRecipientVariablesInParts(accountParts);
+    const accountContext={accountName:account.name,liffId: (account as unknown as { liff_id?: string | null }).liff_id ?? null,
+      ...(accountVars ? { vars: accountVars } : {}),deliveredAt:new Date()};
+    const personalized = hasRecipientVariablesInParts(sourceParts);
+    const accountParts = personalized ? sourceParts : renderMessageParts(sourceParts, accountContext);
     if (!personalized) assertMessagePartsResolved(accountParts);
     const deliveryBatchSize = personalized ? PERSONALIZED_PUSH_BATCH_SIZE : MULTICAST_BATCH_SIZE;
     const totalBatches = Math.ceil(remaining.length / deliveryBatchSize);
@@ -461,12 +464,23 @@ export async function processMultiAccountDedupBroadcast(
         let failedRecipientIds: string[] = [];
         if (personalized) {
           for (const recipient of batch) {
+            let renderedParts:typeof accountParts;
+            let recipientMessages:ReturnType<typeof buildMessages>;
             try {
-              const renderedParts = renderMessageParts(accountParts, {
-                displayName: recipient.displayName,
-              });
+              const context=await recipientBroadcastContext(db,{friendId:recipient.friendId,accountId:account.id,displayName:recipient.displayName},combinedMessageContent(sourceParts),accountContext);
+              renderedParts=renderMessageParts(accountParts,context);
               assertMessagePartsResolved(renderedParts);
-              const recipientMessages = buildMessages(renderedParts);
+              recipientMessages=buildMessages(renderedParts);
+            } catch(error) {
+              if(!(error instanceof RecipientInterpolationError))throw error;
+              const recorded=await recordBroadcastPreparationFailure(db,{broadcastId:broadcast.id,friendId:recipient.friendId,accountId:account.id,attemptNo,lockVersion:broadcast.lock_version??undefined});
+              if(!recorded){
+                if(!await db.prepare('SELECT 1 FROM friends WHERE id=?').bind(recipient.friendId).first()){blocked.add(recipient.friendId);continue;}
+                stopRequested=true;break;
+              }
+              blocked.add(recipient.friendId);continue;
+            }
+            try {
               const retryKey = await createBroadcastRetryKey(
                 broadcast.id,
                 'dedup-personalized-push',

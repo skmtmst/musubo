@@ -47,7 +47,7 @@ import { matchesCondition, parseCondition } from './segment-query.js';
 import { runScenarioActions, resumePreviousScenario, runScenarioOp, type RunActionRowsOptions } from '../features/scenarios/scenario-actions/index.js';
 import { featureJobCanRun } from './feature-enforcement.js';
 
-import { parseQuestion, buildQuestionMessages } from '../features/scenarios/scenario-question/index.js';
+import { parseQuestion, buildQuestionMessages, questionInterpolationContent } from '../features/scenarios/scenario-question/index.js';
 import { expandDateVariables } from './interpolation-date.js';
 
 const MAX_SENDS_PER_CRON = 40; // Cloudflare 無料枠の50問い合わせに対し、ほかの処理の余裕を残す。
@@ -403,11 +403,11 @@ async function processSingleDelivery(
 
   const resolvedMeta = await resolveMetadata(db, friend);
   const friendWithMeta = { ...friend, metadata: resolvedMeta } as Parameters<typeof expandVariables>[1];
-  // 質問の前文・選択肢文にも expandVariables が効くので、共通情報の
-  // 厳格スキャンは本文と質問JSONを合わせた全体で行う。
+  // 今送る質問の前文・本文だけを解決する。選択後の返信は押した時点で解決する。
+  const question = parseQuestion(resolved.questionJson);
   const extra = await resolveSendInterpolationExtra(
     db, friend.id,
-    `${resolved.messageContent}\n${resolved.questionJson ?? ''}`,
+    question ? questionInterpolationContent(resolved.questionJson) : resolved.messageContent,
     { kind: 'scenario', id: fs.id },
   );
   /*
@@ -417,7 +417,7 @@ async function processSingleDelivery(
    * 数分ずれることがあり、深夜0時前後の配信で予定と実際の日付が割れる。
    * 相手が受け取った日と、本文に書かれた日は合っていないといけない。
    */
-  const expandedContent = expandVariables(
+  const expandedContent = question ? '' : expandVariables(
     resolved.messageContent,
     friendWithMeta,
     workerUrl,
@@ -426,7 +426,7 @@ async function processSingleDelivery(
   );
   // 即時初回文と同じ計測リンク・署名付き本人情報の加工を使い、リンク所有者を実際の送信アカウントへ合わせる。
   const { decorateForFriendPush } = await import('./auto-track.js');
-  const tracked = await decorateForFriendPush(db, resolved.messageType, expandedContent, workerUrl, {
+  const tracked = question ? {messageType:resolved.messageType,content:resolved.messageContent} : await decorateForFriendPush(db, resolved.messageType, expandedContent, workerUrl, {
     lineAccountId: deliveryAccountId ?? null,
     friendId: friend.id,
     sourceContent: resolved.messageContent,
@@ -443,7 +443,6 @@ async function processSingleDelivery(
   const liveStepId = (await scenarioStepExists(db, currentStep.live_step_id ?? null))
     ? currentStep.live_step_id!
     : null;
-  const question = parseQuestion(resolved.questionJson);
   const messages: Message[] = question
     ? buildQuestionMessages(
         {

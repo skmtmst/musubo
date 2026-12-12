@@ -8,7 +8,8 @@ import type { AutoReply as DbAutoReply, AutoReplyDraftSettings } from '@line-crm
 import type { Env } from '../worker-env.js';
 
 import { canAccessAllLineAccounts } from '../services/account-access.js';
-import { validateFlexContent } from '@line-crm/shared';
+import { countInterpolationTemplateCharacters, validateFlexContent } from '@line-crm/shared';
+import { validateTemplateMessage } from '../services/template-message-validation.js';
 import { AUTO_REPLY_KEYWORD_MAX, AUTO_REPLY_RESPONSE_MAX, requireCommonRuleOwner, parseHhmm, parseCooldown, COOLDOWN_RANGE_ERROR, readMessageKinds, MESSAGE_KINDS, assertTemplateVisible, readExtras, validateAutoReplyFolder, readIdempotencyKey, jsonText, conflictsForCreate, idempotencyErrorResponse, internalMemosOf, conflictsForDraft, serializeAutoReply, readDraftSettings, draftInputFromSettings, validIdempotencyKey, AUTO_REPLY_STOP_REASON_MAX, resolveStoppedByNames } from './auto-replies-definition.js';
 import type { Context } from 'hono';
 
@@ -46,7 +47,7 @@ export const post__api_auto_replies_1 = async (c: Context<Env, "/api/auto-replie
     if (typeof body.keyword === 'string' && [...body.keyword].length > AUTO_REPLY_KEYWORD_MAX) {
       return inputError(c, { success: false, error: `keyword must be ${AUTO_REPLY_KEYWORD_MAX} characters or fewer` }, 400, ["keyword"]);
     }
-    if (typeof body.responseContent === 'string' && [...body.responseContent].length > AUTO_REPLY_RESPONSE_MAX) {
+    if (typeof body.responseContent === 'string' && countInterpolationTemplateCharacters(body.responseContent) > AUTO_REPLY_RESPONSE_MAX) {
       return inputError(c, { success: false, error: `responseContent must be ${AUTO_REPLY_RESPONSE_MAX} characters or fewer` }, 400, ["responseContent"]);
     }
     if (body.lineAccountId !== null && body.lineAccountId !== undefined
@@ -119,7 +120,8 @@ export const post__api_auto_replies_1 = async (c: Context<Env, "/api/auto-replie
      * （content を送らず templateId だけ送った場合）は対象外にする。
      */
     if (body.responseContent) {
-      const flexError = validateFlexContent(resolvedResponseType, resolvedResponseContent);
+      const validation = validateTemplateMessage(resolvedResponseType, resolvedResponseContent);
+      const flexError = validateFlexContent(resolvedResponseType, resolvedResponseContent) ?? (validation.ok ? null : validation.error);
       if (flexError) return inputError(c, { success: false, error: flexError }, 400, ["responseType","responseContent"]);
     }
 
@@ -254,7 +256,7 @@ export const put__api_auto_replies_id_2 = async (c: Context<Env, "/api/auto-repl
     if (body.matchType !== undefined) input.matchType = body.matchType;
     if (body.responseType !== undefined) input.responseType = body.responseType;
     if (body.responseContent !== undefined) {
-      if (typeof body.responseContent === 'string' && [...body.responseContent].length > AUTO_REPLY_RESPONSE_MAX) {
+      if (typeof body.responseContent === 'string' && countInterpolationTemplateCharacters(body.responseContent) > AUTO_REPLY_RESPONSE_MAX) {
         return inputError(c, { success: false, error: `responseContent must be ${AUTO_REPLY_RESPONSE_MAX} characters or fewer` }, 400, ["responseContent"]);
       }
       /*
@@ -262,8 +264,9 @@ export const put__api_auto_replies_id_2 = async (c: Context<Env, "/api/auto-repl
        * 種別を送らず中身だけの更新は、既存の種別が読めないため
        * 下書き保存口の検査に任せる。
        */
-      if (typeof body.responseContent === 'string' && body.responseType === 'flex') {
-        const flexError = validateFlexContent(body.responseType, body.responseContent);
+      if (typeof body.responseContent === 'string' && typeof body.responseType === 'string') {
+        const validation = validateTemplateMessage(body.responseType, body.responseContent);
+        const flexError = validateFlexContent(body.responseType, body.responseContent) ?? (validation.ok ? null : validation.error);
         if (flexError) return inputError(c, { success: false, error: flexError }, 400, ["responseType","responseContent"]);
       }
       input.responseContent = body.responseContent;

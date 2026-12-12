@@ -244,6 +244,7 @@ async function runFormPostEffects(input: {
         answers: submissionData,
         formId: input.formId,
         idempotencyPrefix: `form-submit:${submission.id}`,
+        triggerSubmissionId:submission.id,
         push: {
           defaultAccessToken: input.defaultAccessToken,
           workerUrl: input.workerUrl,
@@ -505,7 +506,7 @@ async function runFormPostEffects(input: {
         const { resolveSendInterpolationExtra } = await import('../services/interpolation-context.js');
         const extra = await resolveSendInterpolationExtra(
           db, friend.id, form.on_submit_message_content,
-          { kind: 'form_reply', id: input.formId },
+          { kind: 'form_reply', id: input.formId,triggerSubmissionId:submission.id,triggerFormId:input.formId },
         );
         const expanded = expandVariables(form.on_submit_message_content, friendData, apiOrigin, form.on_submit_message_type, extra);
         // 1:1 push → /t リンクに f=<friendId> を焼き込み (LIFF 識別ホップ回避)
