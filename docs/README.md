@@ -4,6 +4,7 @@
 - [選択窓のフォルダ対応の変更履歴](release-log/unreleased/498-kenta-picker-folders-1212.md)
 - [既存資産を選ぶ窓のフォルダ対応](picker-folders.md)
 - [選択部品の呼出し単位の調査表](picker-folders-inventory.tsv)
+- [LINE接続マニュアルと入力数の修正履歴](release-log/unreleased/513-kenta-line-connect-manual.md)
 - [W3のブラウザCI失敗の原因と修正](w3-browser-ci-fixes-1212.md)
 
 - [スマホの伸長の反映履歴](release-log/unreleased/0000-kenta-preview-grow-1212.md)。
