@@ -755,7 +755,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
         if (alive.current) { if (!fieldFailure) setResult(recovered)
       }
       } catch (saveFailure) {
-        saveErrors.capture(saveFailure); throw new Error('配布結果をまだ確認できません。再配布せず「結果を再確認」を押してください。') }
+        saveErrors.capture(saveFailure); throw new Error('配布結果をまだ確認できません。再配布せず、結果をもう一度確かめてください。') }
     }
   });
 
@@ -823,6 +823,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
   const resolutions = preflight ? resolvedItems(preflight, choices) : null
   const shownAccounts = accountsInFolder(accounts, accountFolder, accountFolders.membership).filter((account) => account.name.toLocaleLowerCase().includes(search.toLocaleLowerCase()))
   const accountFolderRows = distributionFolderRows({ accounts, ...accountFolders, selected, onChange: setSelected, disabled: busy || stage !== 'accounts' })
+  const collapsedFolderSelect = accountFolderRows.length > 1 ? <Select aria-label="アカウントのフォルダ" label="フォルダ" value={accountFolder} onChange={setAccountFolder} options={accountFolderRows.map((row) => ({ value: row.id, label: row.label }))}/> : undefined
   const done = result && result.status !== 'running'
   const failures = result ? failedStores(result) : []
   const successes = result?.stores.filter((store) => store.status === 'succeeded') ?? []
@@ -1367,10 +1368,10 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
     stage={stage as 'accounts' | 'duplicates' | 'result'} busy={Boolean(busy)} error={error || undefined} revision={detail?.template.revision} accounts={shownAccounts.map((account) => accountOf(account.id))} accountOf={accountOf}
     selected={selected} onSelected={setSelected} search={search} onSearch={setSearch}
     folders={accountFolderRows.length > 1 ? <DistributionFolderPanel rows={accountFolderRows} activeId={accountFolder} onSelect={setAccountFolder} failed={Boolean(accountFolders.failed)} /> : undefined}
-    collapsedFolders={accountFolderRows.length > 1 ? <Select aria-label="アカウントのフォルダ" label="フォルダ" value={accountFolder} onChange={setAccountFolder} options={accountFolderRows.map((row) => ({ value: row.id, label: row.label }))} /> : undefined}
+    collapsedFolders={collapsedFolderSelect}
     received={(id) => { const target = targetVersions?.get(id); return !target ? null : target.version == null ? { label: '未配布', tone: 'neutral' } : target.status === 'latest' ? { label: `版${target.version}を配布済み`, tone: 'info' } : { label: `版${target.version}を配布済み・新しい版あり`, tone: 'warning' } }}
     textAction={textMessage ? (id) => <Button size="compact" variant="text" disabled={Boolean(busy)} onClick={() => setOverrideOpen(overrideOpen === id ? null : id)}>本文を変更する</Button> : undefined}
-    textEditor={textMessage ? (id) => overrideOpen !== id ? null : <label className={styles.field}><span className={styles.label}>{`${accountName(accounts, id)}に配る本文`}</span><SaveErrorField names={['messageContent', 'textOverrides']}><SharedTextArea aria-label={`${accountName(accounts, id)}に配る本文`} className={styles.textarea} disabled={Boolean(busy)} maxLength={5000} value={textOverrides[id] ?? ('template' in definition ? definition.template.messageContent : '')} onChange={(event) => setTextOverrides((current) => ({ ...current, [id]: event.target.value }))} /></SaveErrorField></label> : undefined}
+    textEditor={textMessage ? (id) => overrideOpen !== id ? null : <Field label={`${accountName(accounts, id)}に配る本文`} htmlFor={`hq-dist-text-${id}`}><SaveErrorField names={['messageContent', 'textOverrides']}><SharedTextArea id={`hq-dist-text-${id}`} aria-label={`${accountName(accounts, id)}に配る本文`} className={styles.textarea} disabled={Boolean(busy)} maxLength={5000} value={textOverrides[id] ?? ('template' in definition ? definition.template.messageContent : '')} onChange={(event) => setTextOverrides((current) => ({ ...current, [id]: event.target.value }))} /></SaveErrorField></Field> : undefined}
     itemLabel={(id) => type === 'tag' ? <TagPill name={name} color={tagColor} size="sm" /> : `${summary}（${textOverrides[id] !== undefined || storeOf(id)?.textOverride !== undefined ? '個別' : '一括と同じ'}）`}
     preflight={preflight} choices={choices} onChoice={(key, mode) => setChoices((current) => ({ ...current, [key]: mode }))} storeMode={storeMode} onStoreMode={chooseForStore} bulkMode={bulkMode} onBulk={applyBulk}
     expired={expired} resolvable={Boolean(resolutions)} pendingRun={pendingRun} result={result}
@@ -1407,7 +1408,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
         </DistributionToolbar>}
       /* 絵 ：アカウントのフォルダは左の列（数とまとめて選ぶ印）。狭い板では選ぶ欄に畳む。 */
       folders={accountFolderRows.length > 1 ? <DistributionFolderPanel rows={accountFolderRows} activeId={accountFolder} onSelect={setAccountFolder} failed={Boolean(accountFolders.failed)} /> : undefined}
-      collapsedFolders={accountFolderRows.length > 1 ? <Select aria-label="アカウントのフォルダ" label="フォルダ" value={accountFolder} onChange={setAccountFolder} options={accountFolderRows.map((row) => ({ value: row.id, label: row.label }))}/> : undefined}
+      collapsedFolders={collapsedFolderSelect}
       actions={<>
 {stage === 'accounts' ? <>
             <Button disabled={busy} onClick={toList}>キャンセル</Button>

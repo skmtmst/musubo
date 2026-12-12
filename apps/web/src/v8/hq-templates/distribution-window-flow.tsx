@@ -72,7 +72,7 @@ export default function DistributionWindowFlow(props: DistributionWindowFlowProp
     return <DistributionWindow title={props.title} titleContent={props.titleContent} step={step} busy={busy} error={props.error} onClose={props.onClose}
       lead={props.revision != null ? `配る版：版${props.revision}（保存済みのひな形）` : undefined}
       actions={<>
-        <Button disabled={busy} onClick={props.onClose}>キャンセル</Button>
+        <Button variant="secondary" disabled={busy} onClick={props.onClose}>キャンセル</Button>
         <Button variant="primary" aria-label={`${props.selected.length}アカウントの重複を確認`} disabled={busy || !props.selected.length} onClick={() => props.onCheck(props.selected)}><Check size={16} aria-hidden="true" />{`選んだ ${props.selected.length} アカウントを確かめる`}</Button>
       </>}>
       <ChooseStep folders={props.folders} collapsedFolders={props.collapsedFolders} accounts={props.accounts} selected={props.selected} busy={busy}
@@ -110,8 +110,8 @@ export default function DistributionWindowFlow(props: DistributionWindowFlowProp
     return <DistributionWindow title={props.title} titleContent={props.titleContent} step={step} busy={busy} error={props.error} onClose={props.onClose}
       lead={<span>{!props.resolvable && !props.expired ? '配布方法を選ぶと配れます' : ''}</span>}
       actions={<>
-        <Button disabled={busy} onClick={props.onBack}><ArrowLeft size={16} aria-hidden="true" />戻る</Button>
-        {props.expired ? <Button disabled={busy} onClick={() => props.onCheck(preflight.stores.map((store) => store.accountId))}>今の版を確かめ直す</Button> : null}
+        <Button variant="secondary" disabled={busy} onClick={props.onBack}><ArrowLeft size={16} aria-hidden="true" />戻る</Button>
+        {props.expired ? <Button variant="secondary" disabled={busy} onClick={() => props.onCheck(preflight.stores.map((store) => store.accountId))}>今の版を確かめ直す</Button> : null}
         <Button variant="primary" disabled={busy || props.expired || !props.resolvable || Boolean(props.pendingRun)} onClick={props.onRun}><Send size={16} aria-hidden="true" />{props.expired ? 'この内容で配る' : `この内容で ${n} アカウントへ配る`}</Button>
       </>}>
       <ConfirmStep count={n} duplicateCount={duplicateCount} rows={rows} expired={props.expired}
@@ -124,7 +124,7 @@ export default function DistributionWindowFlow(props: DistributionWindowFlowProp
   if (step === 'result' && result) {
     return <DistributionWindow title={props.title} titleContent={props.titleContent} step={step} busy={busy} error={props.error} onClose={props.onClose}
       actions={<>
-        <Button disabled={busy} onClick={props.onClose}>閉じる</Button>
+        <Button variant="secondary" disabled={busy} onClick={props.onClose}>閉じる</Button>
         {failures.length ? <Button variant="primary" disabled={busy} onClick={() => props.onCheck(failures.map((store) => store.accountId))}><RetryIcon />{`失敗 ${failures.length} アカウントを再確認`}</Button> : null}
       </>}>
       <ResultStep succeeded={successes.length} failed={failures.length} rows={outcomeRows(true)} counts={`新規 ${count('created')}件・上書き ${count('overwritten')}件・別名 ${count('aliased')}件。`} />

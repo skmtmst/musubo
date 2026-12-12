@@ -6,7 +6,8 @@
  * テンプレート・タグ・回答フォーム・リッチメニューで同じ窓を使う。
  */
 import type { ReactNode } from 'react'
-import Dialog, { DialogActions, DialogSteps } from '@/components/shared/dialog'
+import Dialog, { DialogActions } from '@/components/shared/dialog'
+import { Steps } from '@/components/templates/steps'
 
 export type DistributionWindowStep = 'choose' | 'confirm' | 'run' | 'result'
 
@@ -41,13 +42,14 @@ export default function DistributionWindow({ title, titleContent, step, busy, er
     titleContent={titleContent}
     size="wide"
     designWidth={960}
+    designHeaderHeight={64}
     contentLayout="form"
     busy={busy}
     error={error}
     showCloseButton={!locked}
     onCancel={locked ? () => undefined : onClose}
     stepKey={step}
-    steps={<DialogSteps steps={STEPS.map((item, position) => ({ label: item.label, done: position < index, current: position === index }))} />}
+    steps={<Steps label="配る手順" steps={STEPS.map((item, position) => ({ key: item.key, label: item.label, state: position < index ? 'done' : position === index ? 'current' : 'todo' }))} currentKey={step} readOnly />}
     footer={<DialogActions leadingAction={lead} note={note}>{actions}</DialogActions>}
   >
     {children}

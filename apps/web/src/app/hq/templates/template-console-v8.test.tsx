@@ -58,7 +58,7 @@ describe('配布の V8（meBRB）', () => {
     fireEvent.click(screen.getByRole('button', {name: '一括の配布方法', exact: true})); fireEvent.click(within(screen.getByRole('listbox')).getByRole('button', {name:'別名で作る'}))
     fireEvent.click(screen.getByRole('button', { name: 'この内容で 1 アカウントへ配る' }))
     await screen.findByText('配っている間は、この窓を閉じられません。')
-    expect(screen.getByRole('progressbar', { name: '配布の進み具合' })).toBeTruthy()
+    expect(screen.getByRole('region', { name: '配布の進み具合' }).textContent).toMatch(/\d+ \/ 1/)
     expect(calls.distribute).toHaveBeenCalledOnce()
   })
 
