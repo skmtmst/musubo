@@ -212,7 +212,7 @@ export const post__api_friends_id_messages_2 = async (c: Context<Env, "/api/frie
       resolvedContent = await expandSendCommonVars(
         db, body.content,
         { kind: 'friend_direct', id: friend.id },
-        { lineAccountId: friendAccountId, messageType },
+        { lineAccountId: friendAccountId, friendId:friend.id, messageType },
       );
     } catch (error) {
       if (error instanceof CommonVarResolutionFailedError) {

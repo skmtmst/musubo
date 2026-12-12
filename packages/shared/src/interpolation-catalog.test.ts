@@ -16,10 +16,10 @@ describe('差し込みの分類と旧記法の互換', () => {
   it('既存の店の別名はそのまま認識する', () => {
     expect(listInterpolations('{店の電話番号} {{予約ページ}}')).toEqual(['var.store_phone', 'var.reservation_url']);
   });
-  it('回答は安定IDで往復し、解決経路の接続前には保存許可しない', () => {
+  it('回答は安定IDで往復し、解決経路で使える参照を保存できる', () => {
     expect(formAnswerInterpolationToken('form-uuid', 'block_uuid')).toBe('{{answer:form-uuid:block_uuid}}');
     expect(parseFormAnswerInterpolation('answer:form-uuid:block_uuid')).toEqual({ formId: 'form-uuid', blockId: 'block_uuid' });
-    expect(isSupportedInterpolation('answer:form-uuid:block_uuid')).toBe(false);
+    expect(isSupportedInterpolation('answer:form-uuid:block_uuid')).toBe(true);
   });
   it.each(['answer::block', 'answer:form:', 'answer:form:block:more', 'answer:form:block.name', 'answer:form:../secret'])('不正参照は使わない: %s', (name) => {
     expect(parseFormAnswerInterpolation(name)).toBeNull();

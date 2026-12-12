@@ -1,12 +1,11 @@
-import { CHAT_RESERVATION_KEYS, chatReservationVariables } from './chat-reservation-variables.js';
-import { isRecipientReservationInterpolation, listInterpolations, normalizeStoreInterpolations } from '@line-crm/shared';
+import { resolveRecipientInterpolationValues, RecipientInterpolationError } from './recipient-interpolation-context.js';
+import { isRecipientReservationInterpolation, parseFormAnswerInterpolation, findUnsupportedInterpolations, listInterpolations, normalizeStoreInterpolations } from '@line-crm/shared';
 import {
   renderBroadcastMessageContent,
   type BroadcastRenderContext,
 } from './render-message.js';
 import { getFriendFieldMap, getLineAccountById } from '@line-crm/db';
 import {
-  resolveInterpolationExtra,
   resolveSendCommonVars,
   CommonVarResolutionFailedError,
   contentNeedsFriendFields,
@@ -41,6 +40,7 @@ export interface ChatRenderResult {
   content: string;
   /** 解決できなかった差し込み名(重複なし)。空なら全部解決済み。 */
   unresolved: string[];
+  failures?:ReadonlyArray<{token:string;reason:string}>;
 }
 
 export async function renderChatMessageContent(
@@ -53,6 +53,7 @@ export async function renderChatMessageContent(
   // 空文字にせず台帳へ残したうえで未解決として拒否側へ回す。
   source?: CommonVarSendSource,
 ): Promise<ChatRenderResult> {
+  content = normalizeStoreInterpolations(content);
   // 差し込みを含まない本文は読み取りクエリを増やさずそのまま返す。
   if (!content.includes('{{')) {
     return { content, unresolved: [] };
@@ -67,19 +68,19 @@ export async function renderChatMessageContent(
   }
   // liff_id は account 参照が必要なので、本文で使うときだけ呼び出し側から受け取る。
   if (liffId !== undefined) context.liffId = liffId;
-  const names = listInterpolations(content);
-  const aliasKeys = CHAT_RESERVATION_KEYS.filter(key=>names.includes(`var.${key}`));
-  const legacyKeys = new Set(['reservation_datetime','course_name','guest_count']);
-  const commonAliasKeys = aliasKeys.filter(key=>!legacyKeys.has(key));
-  const definedAliases = new Set<string>();
-  if(commonAliasKeys.length && friend.line_account_id) {
-    const rows = await db.prepare(`SELECT var_key FROM common_vars WHERE line_account_id=? AND archived_at IS NULL
-      AND var_key IN (SELECT value FROM json_each(?))`).bind(friend.line_account_id,JSON.stringify(commonAliasKeys)).all<{var_key:string}>();
-    for(const row of rows.results)definedAliases.add(row.var_key);
+  let recipient:Awaited<ReturnType<typeof resolveRecipientInterpolationValues>>={commonContent:content};
+  const failures:Array<{token:string;reason:string}>=[];
+  try {recipient = await resolveRecipientInterpolationValues(db,friend.id,content,{...source,legacyReservationAliases:true,expectedAccountId:friend.line_account_id});}
+  catch(error) {
+    if(!(error instanceof RecipientInterpolationError))throw error;
+    failures.push(...error.failures);
+    const failedTokens=new Set(error.failures.map(f=>f.token));
+    recipient.commonContent=content.replace(/\{\{\s*([^{}]+?)\s*\}\}/g,(original,token:string)=>failedTokens.has(token.trim())?'':original);
   }
-  const reservationKeys = CHAT_RESERVATION_KEYS.filter(key=>names.includes(`reservation.${key}`)||aliasKeys.includes(key)&&!definedAliases.has(key));
-  const commonContent = content.replace(/\{\{\s*((?:var|reservation)\.[a-z][a-z0-9_]*)\s*\}\}/g, (token,key:string) =>
-    isRecipientReservationInterpolation(key) && (key.startsWith('reservation.')||!definedAliases.has(key.slice(4))) ? '' : token);
+  context.answers=recipient.answers;
+  context.reservationVars=recipient.reservationVars;
+  const commonContent=recipient.commonContent;
+  const unresolvedOriginal=new Set<string>(failures.map(f=>f.token));
 
   if (source) {
     // 送信経路: 共通情報は厳格resolverへ任せ、ここでは情報欄だけを引く。
@@ -91,22 +92,21 @@ export async function renderChatMessageContent(
     } catch (error) {
       if (error instanceof CommonVarResolutionFailedError) {
         // 変数名は定義上の名前なので運用者へ見せてよい。値や本文は含めない。
-        return {
-          content,
-          unresolved: error.failures.map((failure) => `var.${failure.varKey}`),
-        };
-      }
-      throw error;
+        for(const failure of error.failures) {
+          unresolvedOriginal.add(`var.${failure.varKey}`);
+          failures.push({token:`var.${failure.varKey}`,reason:failure.reason});
+        }
+      } else throw error;
     }
   } else {
     // プレビューも送信時と同じ期限・代替値を使う。未解決の共通情報を
     // 空文字へ変えず残すことで、画面が「入りません」と表示できる。
     const normalized = normalizeStoreInterpolations(commonContent);
-    const extra = await resolveInterpolationExtra(db, friend.id, normalized.replace(/\{\{\s*var\.[a-z][a-z0-9_]*\s*\}\}/g, ''));
-    context.fields = extra.fields;
+    context.fields = contentNeedsFriendFields(content) ? await getFriendFieldMap(db,friend.id) : undefined;
     const keys = commonVarKeysInContent(normalized);
     if (keys.length) {
       const vars = Object.fromEntries(keys.map(key => [key, `{{var.${key}}}`]));
+      for(const key of keys)unresolvedOriginal.add(`var.${key}`);
       if (friend.line_account_id) {
         const at = new Date().toISOString();
         let remaining = keys;
@@ -114,10 +114,12 @@ export async function renderChatMessageContent(
           const result = await resolveMusuboCommonVarsAt(db, friend.line_account_id, remaining, at);
           if (result.ok) {
             Object.assign(vars, result.values);
+            for(const key of Object.keys(result.values))unresolvedOriginal.delete(`var.${key}`);
             break;
           }
           // 未解決だけを除き、有効な値は表示する。必ず件数を減らして終了する。
           const failures = new Set(result.failures.map(item => item.varKey));
+          for(const key of failures)unresolvedOriginal.add(`var.${key}`);
           const next = remaining.filter(key => !failures.has(key));
           if (next.length === remaining.length) break;
           remaining = next;
@@ -127,35 +129,50 @@ export async function renderChatMessageContent(
     }
   }
 
-  if (reservationKeys.length) {
-    const values = await chatReservationVariables(db, friend.id, friend.line_account_id);
-    context.vars = { ...context.vars };
-    context.reservationVars = values;
-    for (const key of reservationKeys) if(aliasKeys.includes(key)&&!definedAliases.has(key)) context.vars[key] = values[key] ?? `{{var.${key}}}`;
-  }
+  if(recipient.reservationAliases)context.vars={...context.vars,...recipient.reservationAliases};
 
+  context.incompletePreview=!source&&unresolvedOriginal.size>0;
   let rendered = content;
-  if (RENDERABLE_TYPES.has(messageType)) {
+  if (RENDERABLE_TYPES.has(messageType)&&(!source||unresolvedOriginal.size===0)) {
     try {
       rendered = renderBroadcastMessageContent(messageType, content, context);
-    } catch {
+    } catch (error) {
+      if(error instanceof RecipientInterpolationError)return {content,unresolved:error.failures.map(f=>f.token),failures:error.failures};
       // flex の壊れたJSONは route 側の既存400に任せる。ここで握ると
       // 未解決差し込みの拒否(400)より先に500が出るので変えない。
-      rendered = content;
+      return {content,unresolved:listInterpolations(content),failures:listInterpolations(content).map(token=>({token,reason:'message_or_property_invalid'}))};
     }
   }
-  return { content: rendered, unresolved: listInterpolations(rendered) };
+  if(!RENDERABLE_TYPES.has(messageType))return {content,unresolved:listInterpolations(content)};
+  for(const name of listInterpolations(content)) {
+    let resolved=false;
+    if(name==='name')resolved=!!context.displayName;
+    else if(name==='account.name')resolved=context.accountName!=null;
+    else if(name==='liff_id')resolved=!!context.liffId;
+    else if(/^field\.[a-z][a-z0-9_]*$/.test(name))resolved=context.fields!==undefined;
+    else if(/^var\.[a-z][a-z0-9_]*$/.test(name))resolved=context.vars!==undefined&&Object.hasOwn(context.vars,name.slice(4))&&!unresolvedOriginal.has(name)&&(!['var.store_phone','var.reservation_url'].includes(name)||!!context.vars[name.slice(4)]?.trim());
+    else if(name.startsWith('answer:'))resolved=!!context.answers&&Object.hasOwn(context.answers,name);
+    else if(name.startsWith('reservation.'))resolved=!!context.reservationVars&&Object.hasOwn(context.reservationVars,name.slice(12));
+    else if(name.startsWith('date')||name.startsWith('days_until:'))resolved=renderBroadcastMessageContent('text',`{{${name}}}`,context)!==`{{${name}}}`;
+    if(!resolved)unresolvedOriginal.add(name);
+  }
+  return {content:rendered,unresolved:[...unresolvedOriginal],...(failures.length?{failures}:{})};
 }
 
 /** 拒否時に返す構造化応答。route と dispatcher で文言を揃える。 */
-export function unresolvedVariablesPayload(unresolved: string[]): {
+export function unresolvedVariablesPayload(unresolved: string[],failures?:ReadonlyArray<{token:string;reason:string}>): {
   error: string;
   code: 'UNRESOLVED_TEMPLATE_VARIABLES';
-  data: { variables: string[] };
+  data: { variables: string[]; failures?:ReadonlyArray<{token:string;reason:string}> };
 } {
   return {
     error: `差し込みを解決できません: ${unresolved.map((v) => `{{${v}}}`).join(', ')}`,
     code: 'UNRESOLVED_TEMPLATE_VARIABLES',
-    data: { variables: unresolved },
+    data: { variables: unresolved,...(failures?{failures}:{}) },
   };
+}
+
+/** 1対1の保存許可。未接続の一斉配信の共有許可はここでは広げない。 */
+export function findUnsupportedChatInterpolations(content:string):string[] {
+  return findUnsupportedInterpolations(content).filter(name=>!parseFormAnswerInterpolation(name)&&!(name.startsWith('reservation.')&&isRecipientReservationInterpolation(name)));
 }

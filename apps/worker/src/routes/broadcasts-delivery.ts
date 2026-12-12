@@ -25,7 +25,7 @@ import { getBroadcastById, deleteBroadcast } from '@line-crm/db';
 import { LineClient } from '@line-crm/line-sdk';
 import { getSendPermissionForAccount } from '../services/send-entitlements.js';
 import { processBroadcastSend, processQueuedBroadcasts, guardScheduledBroadcastQuota } from '../features/broadcasts/broadcast/index.js';
-import { parseBroadcastMessageParts, unsupportedMessageVariables } from '../features/broadcasts/broadcast-message-set/index.js';
+import { parseBroadcastMessageParts, unsupportedMessageVariables, combinedMessageContent, hasRecipientVariablesInParts } from '../features/broadcasts/broadcast-message-set/index.js';
 import { computeDedupBroadcastPreview } from '../services/dedup-broadcast.js';
 import type { SegmentCondition } from '@line-crm/shared';
 import { getLineAccountById } from '@line-crm/db';
@@ -34,11 +34,18 @@ import type { Env } from '../worker-env.js';
 import { resolveLineToken } from '../services/line-token.js';
 
 import { BROADCAST_DEFINITION_PUBLISH_KEY } from '@line-crm/shared';
-import { hasRecipientVariables } from '../services/render-message.js';
+import { listInterpolations } from '@line-crm/shared';
 import { releaseQuotaSlot } from '../features/broadcasts/broadcast-quota-guard/index.js';
 import { dispatchOperatorEvent } from '../services/operator-notification-dispatch.js';
 import { canAccessBroadcast, broadcastDeleteConflictMessage, broadcastWriteBoundary, broadcastAccountIds, rejectIfAudienceUnusable, serializeBroadcast, checkSendableAfterActionVersion, recordLifecycle, kickQueueProcessing } from './broadcasts-definition.js';
 import type { Context } from 'hono';
+
+function deliveryParts(broadcast:{message_type:string;message_content:string;message_bubbles_json?:string|null;message_options_json?:string|null;alt_text?:string|null}) {
+  return parseBroadcastMessageParts({messageType:broadcast.message_type,messageContent:broadcast.message_content,messageBubblesJson:broadcast.message_bubbles_json,messageOptionsJson:broadcast.message_options_json,altText:broadcast.alt_text});
+}
+function deliveryUsesName(broadcast:Parameters<typeof deliveryParts>[0]):boolean {
+  return listInterpolations(combinedMessageContent(deliveryParts(broadcast))).includes('name');
+}
 
 export const delete__api_broadcasts_id_1 = async (c: Context<Env, "/api/broadcasts/:id">) => {
   const id = c.req.param('id');
@@ -111,7 +118,7 @@ export const post__api_broadcasts_id_send_2 = async (c: Context<Env, "/api/broad
       if (sendBody?.expectedVersion !== (existing.lock_version ?? 1) || sendBody.confirmedRecipientCount !== plan!.recipientCount) return c.json({success:false,code:'SEND_PREVIEW_CHANGED',error:'上限人数と送る相手をもう一度確かめてください。'},409);
       approvedLimitCount = plan!.recipientCount;
       const parts = parseBroadcastMessageParts({messageType:existing.message_type,messageContent:existing.message_content,messageBubblesJson:existing.message_bubbles_json,messageOptionsJson:existing.message_options_json,altText:existing.alt_text});
-      if (parts.some(part => hasRecipientVariables(part.messageContent))) {
+      if (listInterpolations(combinedMessageContent(parts)).includes('name')) {
         try { await assertLimitedAudienceNames(c.env.DB, plan!.query); }
         catch (error) { if (error instanceof LimitedBroadcastError) return inputError(c,{success:false,error:error.message},400,['name']); throw error; }
       }
@@ -244,7 +251,7 @@ export const post__api_broadcasts_id_send_2 = async (c: Context<Env, "/api/broad
       .first<{ total: number; missing_name: number | null }>();
 
     // 名前を差し込む本文は、名前の無い人がいると差し込めない。送る前に止める。
-    if (hasRecipientVariables(existing.message_content) && Number(audience?.missing_name ?? 0) > 0) {
+    if (deliveryUsesName(existing) && Number(audience?.missing_name ?? 0) > 0) {
       return inputError(c, {
         success: false,
         error: `Cannot personalize broadcast: ${audience!.missing_name} recipient(s) have no display name`,
@@ -283,7 +290,7 @@ export const post__api_broadcasts_id_send_2 = async (c: Context<Env, "/api/broad
   }
 
   // broadcast/multicast は本文を共有するため、受信者別の変数があれば少人数でも個別 push のキューへ進め、Worker の制限内で送る。
-  if (hasRecipientVariables(existing.message_content)
+  if (hasRecipientVariablesInParts(deliveryParts(existing))
     && existing.target_type !== 'multi-account-dedup' && !limitedDelivery) {
     const rawExisting = existing as unknown as Record<string, unknown>;
     const accountId = rawExisting.line_account_id as string | null;
@@ -313,7 +320,7 @@ export const post__api_broadcasts_id_send_2 = async (c: Context<Env, "/api/broad
     ).bind(...binds).first<{ total: number; missing_name: number | null }>();
     const total = Number(audience?.total ?? 0);
     const missingName = Number(audience?.missing_name ?? 0);
-    if (missingName > 0) {
+    if (deliveryUsesName(existing) && missingName > 0) {
       return inputError(c, {
         success: false,
         error: `Cannot personalize broadcast: ${missingName} recipient(s) have no display name`,
@@ -382,7 +389,7 @@ export const post__api_broadcasts_id_send_2 = async (c: Context<Env, "/api/broad
         missingDisplayNames += a.recipients.filter((r) => !r.displayName?.trim()).length;
       }
     }
-    if (hasRecipientVariables(existing.message_content) && missingDisplayNames > 0) {
+    if (deliveryUsesName(existing) && missingDisplayNames > 0) {
       return inputError(c, {
         success: false,
         error: `Cannot personalize broadcast: ${missingDisplayNames} recipient(s) have no display name`,
@@ -646,7 +653,7 @@ export const post__api_broadcasts_id_send_segment_3 = async (c: Context<Env, "/a
     }, 400, ["messageContent"]);
   }
 
-  if (segmentParts.some((part) => hasRecipientVariables(part.messageContent))) {
+  if (listInterpolations(combinedMessageContent(segmentParts)).includes('name')) {
     const { buildPublicSegmentQuery } = await import('../services/segment-query.js');
     const { sql, bindings } = buildPublicSegmentQuery(body.conditions);
     const accountId = (existing as unknown as Record<string, unknown>).line_account_id as string | null;

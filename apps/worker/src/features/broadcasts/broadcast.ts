@@ -1,3 +1,7 @@
+import { listInterpolations } from '@line-crm/shared';
+import { recordBroadcastPreparationFailure } from '@line-crm/db';
+import { RecipientInterpolationError } from '../../lib/recipient-interpolation-error.js';
+import { recipientBroadcastContext } from '../../services/recipient-broadcast-context.js';
 import { finishDedupBroadcast, recoverDispatchedDedupClaims } from './broadcast-dedup-progress.js';
 import { countPreLedgerDedupSent } from '../../services/dedup-broadcast-progress.js';
 import { parseStoredConditions, stealthChunkSize } from './broadcast-queue-planning.js';
@@ -41,8 +45,6 @@ import {
   type BroadcastRenderContext,
 } from '../../services/render-message.js';
 import { aggregationUnitFor, aggregationUnits } from './broadcast-aggregation.js';
-import { getFriendFieldMap } from '@line-crm/db';
-import { contentNeedsFriendFields } from '../../services/interpolation-context.js';
 import { createBroadcastRetryKey } from './broadcast-retry-key.js';
 import { processBroadcastAfterActions } from './broadcast-after-actions.js';
 import { classifyDeliveryFailure, deliveryErrorCode } from './broadcast-delivery-outcome.js';
@@ -120,7 +122,7 @@ export async function processBroadcastSend(
   if (storedSegment) await assertAnalyticsAudiencesUsable(db, storedSegment, broadcast.line_account_id ?? null);
   if (storedDeliveryLimit(broadcast)) {
     const plan = await limitedDeliveryPlan(db, broadcast);
-    if (hasRecipientVariablesInParts(storedParts)) await assertLimitedAudienceNames(db, plan!.query);
+    if (listInterpolations(combinedMessageContent(storedParts)).includes('name')) await assertLimitedAudienceNames(db, plan!.query);
     await prepareBroadcastCommonVarSnapshot(db, broadcast, combinedMessageContent(storedParts));
     await freezeLimitedAudience(db, broadcast, Math.min(plan!.recipientCount, delivery?.recipientLimitCount ?? plan!.recipientCount));
     return (await getBroadcastById(db, broadcastId))!;
@@ -136,7 +138,7 @@ export async function processBroadcastSend(
     await assertAnalyticsAudiencesUsable(db,stored,broadcast.line_account_id??null);
     const known=await db.prepare('SELECT COUNT(*) n FROM broadcast_send_claims WHERE broadcast_id=?').bind(broadcast.id).first<{n:number}>();
     if(await holdMissingBroadcastAudience(db,{id:broadcast.id,expected:fixedHqAudience.count,known:Number(known?.n??0),started:true,expectedLockVersion}))return (await getBroadcastById(db,broadcastId))!;
-    if(hasRecipientVariablesInParts(storedParts)){
+    if(listInterpolations(combinedMessageContent(storedParts)).includes('name')){
       const missing=await db.prepare(`SELECT COUNT(*) n FROM broadcast_send_claims c JOIN friends f ON f.id=c.friend_id
         WHERE c.broadcast_id=? AND f.is_following=1 AND COALESCE(f.is_hidden,0)=0 AND (${DELIVERY_CONSENT_ALLOWED_SQL}) AND (f.display_name IS NULL OR trim(f.display_name)='')`).bind(broadcast.id).first<{n:number}>();
       if(Number(missing?.n??0)>0)throw new Error('Cannot personalize broadcast: recipient has no display name');
@@ -188,7 +190,7 @@ export async function processBroadcastSend(
         FROM (${scoped.sql}) q`)
         .bind(...scoped.bindings)
         .first<{ total: number; missing_name: number | null }>();
-      if (Number(segmentAudience?.missing_name ?? 0) > 0) {
+      if (listInterpolations(combinedMessageContent(storedParts)).includes('name') && Number(segmentAudience?.missing_name ?? 0) > 0) {
         throw new Error(`Cannot personalize broadcast: ${segmentAudience!.missing_name} recipient(s) have no display name`);
       }
       const frozen = await db.prepare('SELECT COUNT(*) AS n FROM broadcast_send_claims WHERE broadcast_id=?').bind(broadcast.id).first<{n:number}>();
@@ -220,7 +222,7 @@ export async function processBroadcastSend(
               SUM(CASE WHEN f.display_name IS NULL OR trim(f.display_name) = '' THEN 1 ELSE 0 END) AS missing_name
          FROM friends f WHERE ${where.join(' AND ')}`,
     ).bind(...binds).first<{ total: number; missing_name: number | null }>();
-    if (Number(audience?.missing_name ?? 0) > 0) {
+    if (listInterpolations(combinedMessageContent(storedParts)).includes('name') && Number(audience?.missing_name ?? 0) > 0) {
       throw new Error(`Cannot personalize broadcast: ${audience!.missing_name} recipient(s) have no display name`);
     }
     const conditions = broadcast.target_type === 'tag'
@@ -267,7 +269,7 @@ export async function processBroadcastSend(
       .bind(...scoped.bindings).first<{ cnt: number }>();
 
     // 名前を差し込む本文は、名前の無い人がいると差し込めない。送る前に止める。
-    if (hasRecipientVariablesInParts(storedParts)) {
+    if (listInterpolations(combinedMessageContent(storedParts)).includes('name')) {
       const missing = await db.prepare(`SELECT SUM(CASE WHEN (${DELIVERY_CONSENT_ALLOWED_SQL.replaceAll('f.', 'q.')}) AND (q.display_name IS NULL OR trim(q.display_name) = '') THEN 1 ELSE 0 END) AS missing_name
         FROM (${scoped.sql}) q`).bind(...scoped.bindings).first<{ missing_name: number | null }>();
       if (Number(missing?.missing_name ?? 0) > 0) {
@@ -1024,9 +1026,12 @@ async function processQueuedBroadcastBatches(
     }
   }
 
+  const personalized = hasRecipientVariablesInParts(finalParts);
+  const unsupportedVariables = unsupportedMessageVariables(finalParts);
   // 配信全体で決まる差し込み（{{liff_id}} / {{var.…}} / {{date…}}）を先に置き換える。
   // single account 経路のみ; multi は dedup 側で per-account に置換する。
   const queuedAccountId = raw.line_account_id as string | null;
+  let recipientWide:Awaited<ReturnType<typeof broadcastWideContext>>={};
   if (broadcast.target_type !== 'multi-account-dedup') {
     const wide = await broadcastWideContext(
       db,
@@ -1035,9 +1040,10 @@ async function processQueuedBroadcastBatches(
       commonVarValuesForAccount(commonVarSnapshot, queuedAccountId),
       broadcast.id,
     );
-    finalParts = renderMessageParts(finalParts, wide);
+    recipientWide=wide;
+    if(!personalized)finalParts = renderMessageParts(finalParts, wide);
   }
-  const messages = buildMessages(finalParts);
+  const messages = !personalized&&broadcast.target_type!=='multi-account-dedup'?buildMessages(finalParts):[];
 
   // 複数アカウントの重複除外は専用処理へ委ねる。内部でアカウント別に LIFF ID と本文を組み立てるため、計測リンク化済みの message_type/message_content を渡して変換結果を失わないようにする。
   if (broadcast.target_type === 'multi-account-dedup') {
@@ -1100,6 +1106,7 @@ async function processQueuedBroadcastBatches(
     ]);
   } else if (!hasAudience) {
     // target_type='all' でキューに入ることはないが、念のため
+    if(messages.length===0)throw new Error('配信の本文を確認できないため送信を止めました');
     const retryKey = await createBroadcastRetryKey(
       broadcast.id,
       'queued-broadcast',
@@ -1168,8 +1175,6 @@ async function processQueuedBroadcastBatches(
   const attemptNo = Number(raw.send_attempt_no ?? 1) || 1;
   let currentOffset = 0;
   const tickStartOffset = 0;
-  const personalized = hasRecipientVariablesInParts(finalParts);
-  const unsupportedVariables = unsupportedMessageVariables(finalParts);
   if (unsupportedVariables.length > 0) {
     await updateBroadcastBatchProgress(db, broadcast.id, batchOffset, 0);
     throw new Error(
@@ -1235,18 +1240,20 @@ async function processQueuedBroadcastBatches(
           continue;
         }
 
+        let renderedParts:typeof finalParts;
+        let personalizedMessages:ReturnType<typeof buildMessages>;
         try {
-          // 友だち情報欄は人ごとに違うので、ここで引く。本文で使っていなければ引かない。
-          // 共通情報は広域contextで厳格解決済みなので、ここで再解決しない。
-          const fields = contentNeedsFriendFields(combinedMessageContent(finalParts))
-            ? await getFriendFieldMap(db, friend.id)
-            : undefined;
-          const renderedParts = renderMessageParts(finalParts, {
-            displayName: friend.display_name,
-            fields,
-          });
+          const context=await recipientBroadcastContext(db,{friendId:friend.id,accountId,displayName:friend.display_name},combinedMessageContent(finalParts),recipientWide);
+          renderedParts=renderMessageParts(finalParts,context);
           assertMessagePartsResolved(renderedParts);
-          const personalizedMessages = buildMessages(renderedParts);
+          personalizedMessages=buildMessages(renderedParts);
+        } catch(error) {
+          if(!(error instanceof RecipientInterpolationError))throw error;
+          const recorded=await recordBroadcastPreparationFailure(db,{broadcastId:broadcast.id,friendId:friend.id,accountId,attemptNo,lockVersion});
+          if(!recorded){await releaseProgress(progressBase+currentOffset);return;}
+          blocked.add(friend.id);currentOffset++;continue;
+        }
+        try {
           const retryKey = await createBroadcastRetryKey(
             broadcast.id,
             'personalized-push',

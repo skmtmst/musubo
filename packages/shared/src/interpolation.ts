@@ -58,8 +58,9 @@ export function isBroadcastWideInterpolation(name: string): boolean {
 
 /** 一斉配信で置き換えられるか。 */
 export function isSupportedInterpolation(name: string): boolean {
-  // 新しい記法の保存許可は、送信経路の厳格解決を接続してから追加する。
-  return PER_RECIPIENT.some((re) => re.test(name)) || BROADCAST_WIDE.some((re) => re.test(name));
+  return PER_RECIPIENT.some((re) => re.test(name)) || BROADCAST_WIDE.some((re) => re.test(name))
+    || parseFormAnswerInterpolation(name)!==null
+    || name.startsWith('reservation.')&&isRecipientReservationInterpolation(name);
 }
 
 /**

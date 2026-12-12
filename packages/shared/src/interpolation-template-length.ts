@@ -9,3 +9,12 @@ export function maskInterpolationTokensForValidation(value:string):string {
 export function countInterpolationTemplateCharacters(value:string):number {
   return [...maskInterpolationTokensForValidation(value)].length;
 }
+
+/** JSONの検査コピーだけを作る。識別子・URL・押下データは置き換えない。 */
+export function maskInterpolationTextPropertiesForValidation(value:unknown,property=''):unknown {
+  const properties=new Set(['text','title','label','altText','description','actionLabel','actionText','instructions']);
+  if(typeof value==='string')return properties.has(property)?maskInterpolationTokensForValidation(value):value;
+  if(Array.isArray(value))return value.map(item=>maskInterpolationTextPropertiesForValidation(item,property));
+  if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).map(([key,item])=>[key,maskInterpolationTextPropertiesForValidation(item,key)]));
+  return value;
+}

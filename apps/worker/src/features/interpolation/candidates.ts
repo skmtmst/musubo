@@ -9,7 +9,7 @@ export async function interpolationCandidates(db: D1Database, request: Interpola
   const candidates: InterpolationCandidate[] = [];
   const add = (candidate: Omit<InterpolationCandidate, 'perRecipient'>) => {
     const name = candidate.token.slice(2,-2).trim();
-    const connected = ['chat','chat_schedule','mobile_chat','broadcast','template'].includes(surface);
+    const connected = ['chat','chat_schedule','mobile_chat','broadcast','template','scenario_first_step','scenario_step','auto_reply'].includes(surface);
     const pending = !connected && candidate.disabledReason === null ? {code:'resolver_pending' as const,message:'この送信経路への接続を準備しています'} : candidate.disabledReason;
     candidates.push({...candidate, perRecipient:isPerRecipientInterpolation(name), disabledReason:media === 'line' ? pending : {code:'unsupported_media',message:'この媒体の本人対応と差し込み送信にはまだ対応していません'}});
   };
@@ -23,7 +23,7 @@ export async function interpolationCandidates(db: D1Database, request: Interpola
   const reservationEnabled = await available('booking') || await available('events') || await available('restaurant_test');
   const reservationLabels:Record<string,string>={reservation_datetime:'予約の日時',course_name:'予約のメニュー（コース）',menu_name:'予約のメニュー',staff_name:'予約の担当者',guest_count:'予約の人数',meet_url:'オンライン相談のURL'};
   for(const key of RECIPIENT_RESERVATION_KEYS) {
-    const connected=['chat','mobile_chat'].includes(surface);
+    const connected=['chat','chat_schedule','mobile_chat','scenario_first_step','scenario_step','auto_reply'].includes(surface);
     add({id:`${accountId}:reservation:${key}`,token:`{{reservation.${key}}}`,label:reservationLabels[key],category:'reservation',type:key==='guest_count'?'number':key==='meet_url'?'url':key==='reservation_datetime'?'datetime':'text',
       source:{kind:'reservation',accountId},example:key==='guest_count'?'2':key==='reservation_datetime'?'2027年1月1日 10:00':key==='meet_url'?'https://meet.google.com/sample-only':'見本の予約情報',
       disabledReason:!reservationEnabled?{code:'feature_disabled',message:'予約機能が有効な店で選んでください'}:connected?null:{code:'resolver_pending',message:'この送信経路の予約差し込みは接続準備中です'}});
@@ -65,8 +65,8 @@ export async function interpolationCandidates(db: D1Database, request: Interpola
       add({id:`${accountId}:answer:${form.id}:${block.id}`,token:formAnswerInterpolationToken(form.id,block.id),label:`${form.name}：${block.label}`,category:'form_answer',
         type:block.type === 'file'?'attachment':block.type === 'checkbox'?'multi_select':block.type === 'date'?'date':block.type === 'rating'?'number':'text',
         source:{kind:'form_block',accountId,formId:form.id,blockId:block.id},example:block.type === 'file'?null:'見本の回答',
-        disabledReason:block.type === 'file'?{code:'private_attachment',message:'非公開の添付は文字や公開URLに変換できません'}:block.type === 'booking'?{code:'context_required',message:'予約の値は予約の種類から選んでください'}:{code:'resolver_pending',message:'この送信経路の回答差し込みは接続準備中です'}});
+        disabledReason:block.type === 'file'?{code:'private_attachment',message:'非公開の添付は文字や公開URLに変換できません'}:block.type === 'booking'?{code:'context_required',message:'予約の値は予約の種類から選んでください'}:['chat','chat_schedule','mobile_chat','scenario_first_step','scenario_step','auto_reply'].includes(surface)?null:{code:'resolver_pending',message:'この送信経路の回答差し込みは接続準備中です'}});
     }
   }
-  return {accountId,surface,media,targetAccountIds:request.targetAccountIds??[accountId],candidates,capabilities:{dateOffset:media==='line'&&['chat','chat_schedule','mobile_chat','broadcast','template'].includes(surface),daysUntil:media==='line'&&['chat','chat_schedule','mobile_chat','broadcast','template'].includes(surface)}};
+  return {accountId,surface,media,targetAccountIds:request.targetAccountIds??[accountId],candidates,capabilities:{dateOffset:media==='line'&&['chat','chat_schedule','mobile_chat','broadcast','template','scenario_first_step','scenario_step','auto_reply'].includes(surface),daysUntil:media==='line'&&['chat','chat_schedule','mobile_chat','broadcast','template','scenario_first_step','scenario_step','auto_reply'].includes(surface)}};
 }

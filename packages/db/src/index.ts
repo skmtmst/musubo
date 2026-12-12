@@ -1349,3 +1349,5 @@ export { validRestaurantCoursesSql } from './forms/index.js';
 
 export { listFormAnswerDefinitions, formAnswerBlocks, resolveFormAnswerInterpolation, FormAnswerResolutionError } from './form-answer-interpolation.js';
 export type { FormAnswerFailureReason, FormAnswerDefinition } from './form-answer-interpolation.js';
+
+export {recordBroadcastPreparationFailure,getBroadcastPreparationFailureIds} from './broadcast-preparation-failures.js';

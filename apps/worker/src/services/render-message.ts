@@ -1,3 +1,5 @@
+import { assertRecipientInterpolationPlacement, assertRecipientReferencesResolved } from './interpolation-placement.js';
+import { assertResolvedRecipientMessage } from './template-message-validation.js';
 /*
  * 一斉配信の本文の差し込みを置き換える。
  *
@@ -39,6 +41,11 @@ export interface BroadcastRenderContext {
   vars?: Record<string, string>;
   /** 予約専用の記法。共通情報の同名キーを上書きしない。 */
   reservationVars?: Record<string, string>;
+  answers?:Record<string,string>;
+  /** 未解決欄のある見本だけは、解決できた欄の表示を優先する。送信では指定しない。 */
+  incompletePreview?:boolean;
+  /** 一斉配信の既存の最大5通への分割はmessage-set側が検査する。 */
+  allowTextSplit?:boolean;
   /** 配信日の起点。省略したら「いま」。 */
   deliveredAt?: Date;
 }
@@ -60,11 +67,12 @@ export function renderMessageContent(
   let result = expandDateVariables(normalizeStoreInterpolations(content), context.deliveredAt ?? new Date());
 
   // 差し込み値を再び差し込みとして扱わない。店名・共通情報の文字はそのまま届ける。
-  result = result.replace(/\{\{\s*(liff_id|name|account\.name|field\.[a-z][a-z0-9_]*|(?:var|reservation)\.[a-z][a-z0-9_]*)\s*\}\}/g, (original,key:string)=>{
+  result = result.replace(/\{\{\s*(liff_id|name|account\.name|field\.[a-z][a-z0-9_]*|(?:var|reservation)\.[a-z][a-z0-9_]*|answer:[A-Za-z0-9_-]+:[A-Za-z0-9_-]+)\s*\}\}/g, (original,key:string)=>{
     if(key==='liff_id')return context.liffId||original;
     if(key==='name')return context.displayName||original;
     if(key==='account.name')return context.accountName??original;
     if(key.startsWith('field.'))return context.fields?context.fields[key.slice(6)]??'':original;
+    if(key.startsWith('answer:'))return context.answers?.[key]??original;
     if(key.startsWith('reservation.'))return context.reservationVars?.[key.slice(12)]??original;
     const value=context.vars?.[key.slice(4)];
     if(['var.store_phone','var.reservation_url'].includes(key)&&!value?.trim())return original;
@@ -74,17 +82,12 @@ export function renderMessageContent(
   return result;
 }
 
-const RESERVATION_TEXT_PROPERTIES = new Set(['text','title','label','altText']);
 function renderJsonValue(value: unknown, context: BroadcastRenderContext, property = ''): unknown {
-  if (typeof value === 'string' && listInterpolations(value).some(name=>name.startsWith('reservation.')) && !RESERVATION_TEXT_PROPERTIES.has(property)) {
-    throw new Error('reservation_interpolation_property_not_supported');
-  }
   if (typeof value === 'string') return renderMessageContent(value, context);
   if (Array.isArray(value)) return value.map((item) => renderJsonValue(item, context, property));
   if (value !== null && typeof value === 'object') {
     return Object.fromEntries(
       Object.entries(value).map(([key, item]) => {
-        if(listInterpolations(key).some(name=>name.startsWith('reservation.')))throw new Error('reservation_interpolation_property_not_supported');
         return [renderMessageContent(key, context),renderJsonValue(item, context, key)];
       }),
     );
@@ -98,18 +101,23 @@ export function renderBroadcastMessageContent(
   content: string,
   context: BroadcastRenderContext,
 ): string {
+  assertRecipientInterpolationPlacement(content,messageType);
+  if(!context.incompletePreview)assertRecipientReferencesResolved(content,context);
   if (['flex','imagemap','rich_message','coupon','card_message','research'].includes(messageType)) {
     const parsed = JSON.parse(content) as unknown;
-    return JSON.stringify(renderJsonValue(parsed, context));
+    const rendered=JSON.stringify(renderJsonValue(parsed, context));
+    if(!context.incompletePreview)assertResolvedRecipientMessage(messageType,content,rendered);return rendered;
   }
   // カルーセルも中身は JSON。名前の " で壊れて文字のまま届かないよう、同じく
   // 値ごとに置き換える。読めない中身は今までどおり文字として置き換える。
   if (messageType === 'carousel') {
     let parsed: unknown;
     try { parsed = JSON.parse(content); } catch { return renderMessageContent(content, context); }
-    return JSON.stringify(renderJsonValue(parsed, context));
+    const rendered=JSON.stringify(renderJsonValue(parsed, context));
+    if(!context.incompletePreview)assertResolvedRecipientMessage(messageType,content,rendered);return rendered;
   }
-  return renderMessageContent(content, context);
+  const rendered=renderMessageContent(content, context);
+  if(!context.incompletePreview&&!(messageType==='text'&&context.allowTextSplit))assertResolvedRecipientMessage(messageType,content,rendered);return rendered;
 }
 
 export function assertNoUnresolvedBroadcastVariables(content: string): void {

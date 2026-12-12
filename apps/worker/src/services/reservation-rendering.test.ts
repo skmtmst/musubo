@@ -7,6 +7,6 @@ describe('予約の新しい記法は表示用の文字にだけ使う',()=>{
     expect(JSON.parse(result).body.text).toBe(context.reservationVars.course_name);
   });
   it.each(['data','uri','type'])('構造やURLの%sへは展開しない',property=>{
-    expect(()=>renderBroadcastMessageContent('flex',JSON.stringify({[property]:'{{reservation.course_name}}'}),context)).toThrow('reservation_interpolation_property_not_supported');
+    expect(()=>renderBroadcastMessageContent('flex',JSON.stringify({[property]:'{{reservation.course_name}}'}),context)).toThrow('recipient_interpolation_unresolved');
   });
 });
