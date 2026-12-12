@@ -1,5 +1,5 @@
-import { confirmationWorkflowStatement, runConfirmedBookingSideEffects } from '../features/booking/booking-confirmed-effects.js';
-import { seriesChangeStatements, recoverSeriesBookingEffects } from '../features/booking/booking-series-effects.js';
+import { confirmationWorkflowStatement, runConfirmedBookingSideEffects } from '../features/booking/booking-confirmed-effects/index.js';
+import { seriesChangeStatements, recoverSeriesBookingEffects } from '../features/booking/booking-series-effects/index.js';
 import { googleCredentials } from './booking/availability.js';
 import {getStoreCapacitySnapshot} from '../services/availability.js';
 import {STORE_CAPACITY_GUARD_EXCLUDE_SQL,STORE_SETTINGS_VERSION_GUARD_SQL} from '../features/booking/booking-store-capacity/index.js';
