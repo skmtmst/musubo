@@ -1934,3 +1934,5 @@
 
 
 - [予約が多い月の詳細と座席表](release-log/unreleased/0000-kenta-month-reservation-check.md)
+
+- [LINE内の入力・予約確認・紹介表示の修正履歴](release-log/unreleased/0000-kenta-fix-mid-worker-12-1212.md)

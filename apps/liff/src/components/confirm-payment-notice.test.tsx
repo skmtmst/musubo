@@ -13,6 +13,7 @@ const preview = (over: Partial<BookingCancellationPreview> = {}): BookingCancell
 const bar = () => document.querySelector('[data-liff-bottom-bar]') as HTMLElement;
 function expectNotice() {
   expect(screen.getAllByText(title)).toHaveLength(1);
+  expect(screen.getAllByText(/カード決済は準備中です/)).toHaveLength(1);
   expect(within(bar()).getByText(title)).toBeTruthy();
   expect(within(bar()).getByText(/いまは試験用のお支払いです。実際の請求・返金は行われません/)).toBeTruthy();
 }

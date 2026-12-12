@@ -3,12 +3,13 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import EventCatalog from './event-catalog.js';
+import { CustomerStyleContext } from '../components/customer-style-scope.js';
 import { api } from '../lib/api.js';
 vi.mock('../lib/api.js', () => ({ api: { listEvents: vi.fn(), liffConfig: vi.fn().mockResolvedValue({ success: true, data: { accountName: '教室' } }) } }));
 const list = vi.mocked(api.listEvents);
 const event = (id: string) => ({ id, name: `クラス${id}`, venue_name: '会場', image_url: null, nextStartsAt: '2026-11-10T01:00:00Z' });
 function Destination() { const location = useLocation(); return <p>{location.pathname + location.search}</p>; }
-function open() { return render(<MemoryRouter initialEntries={['/events?liffId=qa&source=catalog']}><Routes><Route path="/events" element={<EventCatalog />} /><Route path="/events/me" element={<Destination />} /><Route path="/events/:id" element={<Destination />} /></Routes></MemoryRouter>); }
+function open() { return render(<CustomerStyleContext.Provider value="lesson"><MemoryRouter initialEntries={['/events?liffId=qa&source=catalog']}><Routes><Route path="/events" element={<EventCatalog />} /><Route path="/events/me" element={<Destination />} /><Route path="/events/:id" element={<Destination />} /></Routes></MemoryRouter></CustomerStyleContext.Provider>); }
 beforeEach(() => list.mockReset());
 afterEach(cleanup);
 
@@ -107,4 +108,13 @@ it('一覧が空でも申し込み履歴へ進み、LINEの接続情報を保つ
   open();
   fireEvent.click(await screen.findByRole('button', { name: '申込済みのイベントを見る' }));
   expect(await screen.findByText('/events/me?liffId=qa&source=catalog')).toBeTruthy();
+});
+
+it.each(['standard', 'ec', 'restaurant', 'salon', 'consult', 'lesson'] as const)('%s の一覧名と空の案内を、その業種のイベント名で示す', async style => {
+  list.mockResolvedValue({ items: [], nextCursor: null });
+  const word = style === 'lesson' ? 'クラス' : 'イベント';
+  render(<CustomerStyleContext.Provider value={style}><MemoryRouter><EventCatalog /></MemoryRouter></CustomerStyleContext.Provider>);
+  expect(await screen.findByText(`これからの${word}はありません`)).toBeTruthy();
+  expect(screen.getByText(`${word}・スケジュール`)).toBeTruthy();
+  expect(document.title).toBe(`${word}・スケジュール | musubo`);
 });

@@ -245,6 +245,8 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
       (b): b is Extract<FormBlock, { kind: 'input' }> => b.kind === 'input' && !b.hidden,
     );
   }, [layout, section]);
+  const requiredDocumentUnavailable = visibleInputs.some(block =>
+    block.type === 'file' && block.required && formFileKinds(block).includes('identity'));
 
   const isLast = useMemo(() => {
     if (!layout) return true;
@@ -744,15 +746,19 @@ export default function Form({ readOnlyDocument = false }: {readOnlyDocument?:bo
       </div>
 
       {!readOnlyDocument && <BottomBar appearance="form">
+        {requiredDocumentUnavailable && <p id="form-unavailable-note" role="status" className="text-xs leading-5 text-liff-sub">
+          必須の本人確認書類を受け付けていないため、このフォームは送信できません。店舗にお問い合わせください。
+        </p>}
         <Button variant="primary"
           type="button"
+          aria-describedby={requiredDocumentUnavailable ? 'form-unavailable-note' : undefined}
           onClick={() => {
             if (routedPage && routedEmpty) { liff.closeWindow(); return; }
             if (routedPage && routedNeedsPick) return;
             if (routedPage && routedPicked && !routedConfirm) { const { errors, first } = validateVisible(); setFieldErrors(errors); if (first) return; setRoutedConfirm(true); window.scrollTo({ top: 0 }); return; }
             if (isLast) void submit(); else goNext();
           }}
-          disabled={sending || Object.values(uploading).some(Boolean) || (routedPage && routedNeedsPick)}
+          disabled={requiredDocumentUnavailable || sending || Object.values(uploading).some(Boolean) || (routedPage && routedNeedsPick)}
           style={{ backgroundColor: theme.main, color: submitButtonText(theme, hasCustomTheme), borderRadius: radius }}
         >
           {sending ? '送信中…' : routedPage && routedEmpty ? `${words.contact}に問い合わせる` : routedPage && routedNeedsPick ? '日時を選んでください' : routedPage && routedPicked && routedConfirm ? 'この内容で送る' : routedPage && routedPicked ? `${utcToJstMd(routedPicked)}（${formatWeekday(japanDate(new Date(routedPicked)))}）${utcToJstHm(routedPicked)} で進む` : isLast ? submitLabelText(options.submitLabel) : options.nextLabel || '次へ'}
