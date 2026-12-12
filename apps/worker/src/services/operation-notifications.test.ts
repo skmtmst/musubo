@@ -15,13 +15,32 @@ import type { Env } from '../worker-env.js';
 import { createTestD1 } from '../test-utils/d1-sqlite.js';
 import { processOperationNotificationOutbox } from './operation-notifications.js';
 
+/*
+ * A1（12/12）：緊急停止・復旧の知らせはメールだけを積む。
+ * ここでは A1 より前に積まれた LINE の行が残っていた場合の送り方（二重送信・宛先の範囲）を
+ * 引き続き確かめるため、メールの行を写して LINE の行を足す。
+ */
+async function enqueueWithLegacyLine(
+  db: Parameters<typeof enqueueOperationNotifications>[0],
+  input: Parameters<typeof enqueueOperationNotifications>[1],
+) {
+  const queued = await enqueueOperationNotifications(db, input);
+  await db.prepare(
+    `INSERT INTO operation_notification_outbox
+       (id, incident_id, event_kind, channel, status, payload_json, next_attempt_at, created_at, updated_at)
+     SELECT 'legacy-line-' || id, incident_id, event_kind, 'line', status, payload_json, next_attempt_at, created_at, updated_at
+       FROM operation_notification_outbox WHERE incident_id = ? AND event_kind = ? AND channel = 'email'`,
+  ).bind(input.incidentId, input.eventKind).run();
+  return queued;
+}
+
 describe('operation notification outbox', () => {
   beforeEach(() => {
     pushMessage.mockClear();
     sendViaXServerRelay.mockClear();
   });
 
-  it('メール障害でもLINE通知を完了し、メールだけ再試行へ残す', async () => {
+  it('緊急停止・復旧の知らせはメールの行だけを積み、LINE の行は積まない（A1）', async () => {
     const testDb = createTestD1();
     testDb.raw.prepare(
       `INSERT INTO line_accounts (id, channel_id, name, channel_access_token, channel_secret)
@@ -36,7 +55,29 @@ describe('operation notification outbox', () => {
       actorId: 'owner-1', reason: '障害対応',
     });
     if (stopped.status !== 'changed') throw new Error('stop failed');
-    await enqueueOperationNotifications(testDb.db, {
+    await expect(enqueueOperationNotifications(testDb.db, {
+      incidentId: stopped.incident.id, eventKind: 'stopped', payload: { reason: '障害対応' },
+    })).resolves.toEqual([{ channel: 'email', status: 'queued' }]);
+    expect(testDb.raw.prepare('SELECT channel FROM operation_notification_outbox').all())
+      .toEqual([{ channel: 'email' }]);
+  });
+
+  it('（A1前に積まれたLINEの行）メール障害でもLINE通知を完了し、メールだけ再試行へ残す', async () => {
+    const testDb = createTestD1();
+    testDb.raw.prepare(
+      `INSERT INTO line_accounts (id, channel_id, name, channel_access_token, channel_secret)
+       VALUES ('account-1', 'channel-1', 'LINE 1', 'token', 'secret')`,
+    ).run();
+    testDb.raw.prepare(
+      `INSERT INTO staff_members (id, name, email, role, api_key, line_user_id)
+       VALUES ('owner-1', 'Owner', 'owner@example.test', 'owner', 'api-key', 'U-owner')`,
+    ).run();
+    const stopped = await stopOperationCapabilities(testDb.db, {
+      lineAccountId: 'account-1', capabilities: ['broadcast_dispatch'], expectedVersion: 0,
+      actorId: 'owner-1', reason: '障害対応',
+    });
+    if (stopped.status !== 'changed') throw new Error('stop failed');
+    await enqueueWithLegacyLine(testDb.db, {
       incidentId: stopped.incident.id, eventKind: 'stopped', payload: { reason: '障害対応' },
     });
 
@@ -64,7 +105,7 @@ it.each(['line','email'] as const)('SEND-S05: %s の途中失敗後も成功済�
  for(const id of ['a','b'])f.raw.prepare("INSERT INTO staff_members(id,name,email,role,api_key,line_user_id) VALUES(?,?,?,'owner',?,?)").run(id,id,id+'@fixture.test',id,'U-'+id);
  const stopped=await stopOperationCapabilities(f.db,{lineAccountId:'a',capabilities:['broadcast_dispatch'],expectedVersion:0,actorId:'a',reason:'fixture'});
  if(stopped.status!=='changed')throw new Error('fixture');
- await enqueueOperationNotifications(f.db,{incidentId:stopped.incident.id,eventKind:'stopped',payload:{reason:'fixture'}});
+ await enqueueWithLegacyLine(f.db,{incidentId:stopped.incident.id,eventKind:'stopped',payload:{reason:'fixture'}});
  f.raw.prepare('DELETE FROM operation_notification_outbox WHERE channel<>?').run(channel);
  const delivered:string[]=[];let rejected=false;
  const fake=async(to:string)=>{delivered.push(to);if(to.endsWith('b')||to.startsWith('b@')){if(!rejected){rejected=true;throw Object.assign(new Error('fixture'),channel==='line'?{status:429,retryAfter:'0'}:{});}}};
@@ -88,7 +129,7 @@ it('/SEND-S05: 通知の完了保存が0件なら成功を返さず、補完で�
     f.raw.exec("INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret) VALUES('a','c','人工','fixture','fixture'); INSERT INTO staff_members(id,name,role,api_key,line_user_id) VALUES('a','人工','owner','fixture','U-a')");
     const stopped = await stopOperationCapabilities(f.db, { lineAccountId: 'a', capabilities: ['broadcast_dispatch'], expectedVersion: 0, actorId: 'a', reason: 'fixture' });
     if (stopped.status !== 'changed') throw new Error('fixture');
-    await enqueueOperationNotifications(f.db, { incidentId: stopped.incident.id, eventKind: 'stopped', payload: { reason: 'fixture' } });
+    await enqueueWithLegacyLine(f.db, { incidentId: stopped.incident.id, eventKind: 'stopped', payload: { reason: 'fixture' } });
     f.raw.exec("DELETE FROM operation_notification_outbox WHERE channel='email'; CREATE TRIGGER ignore_completion BEFORE UPDATE ON operation_notification_outbox WHEN NEW.status='sent' BEGIN SELECT RAISE(IGNORE); END");
     const env = { DB: f.db, LINE_CHANNEL_ACCESS_TOKEN: 'fixture' } as Env['Bindings'];
     await expect(processOperationNotificationOutbox(env)).resolves.toEqual({ sent: 0, failed: 1 });
@@ -108,7 +149,7 @@ it('/SEND-S05: 宛先の固定を保存できなければ送信を始めない',
     f.raw.exec("INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret) VALUES('a','c','人工','fixture','fixture'); INSERT INTO staff_members(id,name,role,api_key,line_user_id) VALUES('a','人工','owner','fixture','U-a')");
     const stopped = await stopOperationCapabilities(f.db, { lineAccountId: 'a', capabilities: ['broadcast_dispatch'], expectedVersion: 0, actorId: 'a', reason: 'fixture' });
     if (stopped.status !== 'changed') throw new Error('fixture');
-    await enqueueOperationNotifications(f.db, { incidentId: stopped.incident.id, eventKind: 'stopped', payload: { reason: 'fixture' } });
+    await enqueueWithLegacyLine(f.db, { incidentId: stopped.incident.id, eventKind: 'stopped', payload: { reason: 'fixture' } });
     f.raw.exec("DELETE FROM operation_notification_outbox WHERE channel='email'; CREATE TRIGGER ignore_recipients BEFORE UPDATE ON operation_notification_outbox WHEN NEW.payload_json<>OLD.payload_json BEGIN SELECT RAISE(IGNORE); END");
     const env = { DB: f.db, LINE_CHANNEL_ACCESS_TOKEN: 'fixture' } as Env['Bindings'];
     await expect(processOperationNotificationOutbox(env)).resolves.toEqual({ sent: 0, failed: 1 });
@@ -136,7 +177,7 @@ it.each(['line', 'email'].flatMap(channel=>[false,true].map(frozen=>({channel,fr
       ('restricted','Restricted','admin','restricted','restricted@test.invalid','U-restricted',NULL,'accounts');`);
     const stopped = await stopOperationCapabilities(f.db, {lineAccountId:'local',capabilities:['broadcast_dispatch'],expectedVersion:0,actorId:'local',reason:'fixture'});
     if(stopped.status !== 'changed') throw new Error('fixture');
-    await enqueueOperationNotifications(f.db,{incidentId:stopped.incident.id,eventKind:'stopped',payload:frozen?{notificationRecipients:channel==='line'?['U-local','U-foreign','U-restricted']:['local@test.invalid','foreign@test.invalid','restricted@test.invalid']}:{}});
+    await enqueueWithLegacyLine(f.db,{incidentId:stopped.incident.id,eventKind:'stopped',payload:frozen?{notificationRecipients:channel==='line'?['U-local','U-foreign','U-restricted']:['local@test.invalid','foreign@test.invalid','restricted@test.invalid']}:{}});
     f.raw.prepare('DELETE FROM operation_notification_outbox WHERE channel <> ?').run(channel);
     await processOperationNotificationOutbox({DB:f.db,LINE_CHANNEL_ACCESS_TOKEN:'fixture',XSERVER_RELAY_URL:'https://fixture.invalid',XSERVER_RELAY_SECRET:'fixture'} as Env['Bindings']);
     const targets = channel === 'line' ? pushMessage.mock.calls.map(c=>c[0]) : sendViaXServerRelay.mock.calls.map(c=>c[2].to);
@@ -153,7 +194,7 @@ it('tenant boundary: global operation notification stays with default tenant own
  ('owner','Owner','owner','owner','U-owner',NULL),('admin','Admin','admin','admin','U-admin',NULL),('foreign','Foreign','owner','foreign','U-foreign','other');`);
  const stopped=await stopOperationCapabilities(f.db,{lineAccountId:null,capabilities:['broadcast_dispatch'],expectedVersion:0,actorId:'owner',reason:'fixture'});
  if(stopped.status!=='changed')throw new Error('fixture');
- await enqueueOperationNotifications(f.db,{incidentId:stopped.incident.id,eventKind:'stopped',payload:{}});
+ await enqueueWithLegacyLine(f.db,{incidentId:stopped.incident.id,eventKind:'stopped',payload:{}});
  f.raw.exec("DELETE FROM operation_notification_outbox WHERE channel='email'");
  await processOperationNotificationOutbox({DB:f.db,LINE_CHANNEL_ACCESS_TOKEN:'fixture'} as Env['Bindings']);
  expect(pushMessage.mock.calls.map(c=>c[0])).toEqual(['U-owner']);

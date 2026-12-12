@@ -1251,12 +1251,13 @@ export async function enqueueOperationNotifications(
   input: { incidentId: string; eventKind: 'stopped' | 'restored'; payload: Record<string, unknown>; now?: string },
 ): Promise<Array<{ channel: 'line' | 'email'; status: 'queued' }>> {
   const now = input.now ?? new Date().toISOString();
-  await db.batch((['line', 'email'] as const).map((channel) => db.prepare(
+  // A1（12/12）：緊急停止・復旧の知らせもメールだけ。LINE の行は積まない。
+  await db.batch((['email'] as const).map((channel) => db.prepare(
     `INSERT OR IGNORE INTO operation_notification_outbox
        (id, incident_id, event_kind, channel, status, payload_json,
         next_attempt_at, created_at, updated_at)
      VALUES (?, ?, ?, ?, 'queued', ?, ?, ?, ?)`,
   ).bind(crypto.randomUUID(), input.incidentId, input.eventKind, channel,
     JSON.stringify(input.payload), now, now, now)));
-  return [{ channel: 'line', status: 'queued' }, { channel: 'email', status: 'queued' }];
+  return [{ channel: 'email', status: 'queued' }];
 }
