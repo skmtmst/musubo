@@ -227,3 +227,24 @@ test('別アカウントの設定オフはこの店の空き照会・待ち登�
  expect(await availability.json()).toMatchObject({by_staff:expect.arrayContaining([expect.objectContaining({slots:expect.arrayContaining([expect.objectContaining({state:'full'})])})])});
  expect((await app.request(selfUrl('/api/liff/booking/waitlist'),{method:'POST',headers:selfHeaders(),body:JSON.stringify({staff_id:'staff-a',menu_id:'menu-a',starts_at:SLOT})},env)).status).toBe(201);
 });
+
+test.each([true, false])('満席表示=%sで日単位の理由も制御し、締切と休業は残す', async showFullSlots => {
+  sqlite.prepare("INSERT INTO account_settings(id,line_account_id,key,value) VALUES('look-reasons','account-a','customer.look_v1',?)").run(JSON.stringify({ version: 1, data: { preset: 'line', headingFont: 'default', showFullSlots } }));
+  const fullDate = SLOT.slice(0, 10);
+  const closedDate = new Date(Date.parse(fullDate + 'T00:00:00Z') + 86_400_000).toISOString().slice(0, 10);
+  const today = new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
+  const startsAt = new Date(fullDate + 'T00:00:00+09:00').toISOString();
+  const endsAt = new Date(closedDate + 'T00:00:00+09:00').toISOString();
+  sqlite.prepare("UPDATE bookings SET starts_at=?,ends_at=?,block_ends_at=? WHERE id='full'").run(startsAt, endsAt, endsAt);
+  sqlite.exec("UPDATE menus SET cutoff_hours_before=48 WHERE id='menu-a'");
+  sqlite.prepare("INSERT INTO booking_availability_exceptions(id,line_account_id,scope_kind,date_from,date_to,kind,reason) VALUES('closed-reasons','account-a','store',?,?,'closed','試験休業')").run(closedDate, closedDate);
+  const { app, env } = makeApp(db, bookingRoute);
+  const response = await app.request(`/api/liff/booking/availability?liffId=liff-a-1&menu_id=menu-a&staff_id=staff-a&from=${today}&to=${closedDate}`, { headers: selfHeaders() }, env);
+  expect(response.status).toBe(200);
+  const body = await response.json() as { by_staff: Array<{ unavailable_dates: Record<string, string> }>; closed_dates: string[] };
+  expect(body.by_staff[0].unavailable_dates[today]).toBe('past_cutoff');
+  expect(body.by_staff[0].unavailable_dates[closedDate]).toBe('exception_closed');
+  expect(body.closed_dates).toContain(closedDate);
+  if (showFullSlots) expect(body.by_staff[0].unavailable_dates[fullDate]).toBe('full');
+  else expect(body.by_staff[0].unavailable_dates).not.toHaveProperty(fullDate);
+});
