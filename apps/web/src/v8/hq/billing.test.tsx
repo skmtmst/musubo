@@ -209,3 +209,24 @@ describe('V8 統括の請求：いまのプランと変えるボタン', () => {
     expect(buttonByText('このプランに変更する')).toBeUndefined()
   })
 })
+
+it.each(['owner', 'admin'])('新料金は%sでも同じ支払い管理とLINE追加を出す', async who => {
+  await render(baseSummary({ newPricing: {
+    status:'trialing', billingInterval:'month', activeLines:[{id:'line-1', name:'見本LINE'}],
+    trialLastFreeDate:'2026-12-08', firstChargeDate:'2026-12-09', quoteId:null,
+    estimatedPrice:null, contractedCore:null,
+  }}), who)
+  expect(document.querySelector('a[href="/hq/billing/line-addition"]')).not.toBeNull()
+  expect(buttonByText('カード情報を確認・変更 →')?.disabled).toBe(false)
+  expect(buttonByText('このプランにする')).toBeUndefined()
+  expect(checkout).not.toHaveBeenCalled()
+})
+it.each(['owner', 'admin'])('旧料金の未契約では%sの役割どおり申込を出し分ける', async who => {
+  await render(baseSummary({state:'trial_expired', planKey:null, plans:[plan('light','ライト')]}), who)
+  const button = buttonByText('このプランにする')
+  if (who === 'admin') { expect(button).toBeUndefined(); return }
+  expect(button?.disabled).toBe(false)
+  checkout.mockResolvedValue({success:false, error:'試験の申込を中止'})
+  await act(async () => button!.click())
+  expect(checkout).toHaveBeenCalledWith('light','month')
+})
