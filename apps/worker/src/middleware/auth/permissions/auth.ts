@@ -59,6 +59,7 @@ const STAFF_API_PERMISSIONS: Array<[string, string]> = [
 
 /** URL 互換性で /api/friends 配下にある別機能を先に解決し、friends 権限だけでチャットや属性へアクセスできないようにする。 */
 const STAFF_API_PERMISSION_OVERRIDES: Array<[RegExp, string]> = [
+  [/^\/api\/instagram\/(?:inbox|inbox-status|conversations\/[^/]+(?:\/(?:read|resolve))?|messages\/[^/]+\/reply)$/, '/chats'],
   [/^\/api\/dashboard\/style\/new-bookings\/acknowledgements(?:\/[^/]+\/undo)?$/, '/restaurant-test/reservations'],
   [/^\/api\/restaurant-test\/followups\/[^/]+\/(?:engines|rows|reservation-form)(?:\/|$)/, '/restaurant-test/line-followup'],
   [/^\/api\/dashboard\/style\/template-samples$/, '/templates'],
@@ -107,7 +108,7 @@ export const READ_OPERATION_PERMISSIONS: ReadonlyMap<string, readonly string[]> 
 
 export function readOperationPermissions(method: string, path: string): readonly string[] | null {
   // 自分の閲覧位置だけを保存する。業務状態や他人の既読は変更しない。
-  if (method.toUpperCase() === 'POST' && (/^\/api\/chats\/[^/]+\/read$/.test(path) || /^\/api\/support\/email\/threads\/[^/]+\/read$/.test(path))) return ['/chats'];
+  if (method.toUpperCase() === 'POST' && (/^\/api\/chats\/[^/]+\/read$/.test(path) || /^\/api\/support\/email\/threads\/[^/]+\/read$/.test(path) || /^\/api\/instagram\/conversations\/[^/]+\/read$/.test(path))) return ['/chats'];
   return READ_OPERATION_PERMISSIONS.get(`${method.toUpperCase()} ${path}`) ?? null;
 }
 

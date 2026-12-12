@@ -167,6 +167,8 @@ export type WorkerBindings = {
     ADMIN_COOKIE_SAMESITE?: string; // 必要なら Strict/Lax/None を明示的に上書きできる。
     ADMIN_ALLOW_CROSS_SITE?: string; // 'true' opts into SameSite=None cross-site cookies
     X_HARNESS_URL?: string;  // 本人連携に使う X Harness API の URL。
+    /** 検証環境のIG返信は明示的な有効化がある場合だけ許可する。 */
+    INSTAGRAM_STAGING_SEND_ENABLED?: string;
     META_APP_ID?: string;
     META_APP_SECRET?: string;
     // Instagram Login の認証は Facebook ページを使う META_APP 設定とは分離する。
