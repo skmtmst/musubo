@@ -1818,7 +1818,7 @@
 - [E15・E18 の W3 取り込み](e15-e18-on-w3-1212.md)
 - [列車M1：統括の料金の修正履歴](release-log/unreleased/0000-kenta-train-m1-1212.md) — 反映履歴、確認 2026-12-12。
 - [列車M2：紹介報酬の修正履歴](release-log/unreleased/0000-kenta-train-m2-1212.md) — 反映履歴、確認 2026-12-12。
-- [列車M3：予約・イベントのお金の修正履歴](release-log/unreleased/0000-kenta-train-m3-1212.md) — 反映履歴、確認 2026-12-12。
+- [列車M3：予約・イベントのお金の修正履歴](release-log/unreleased/501-kenta-train-m3-1212.md) — 反映履歴、確認 2026-12-12。
 
 - [振込用CSVの再開の反映履歴](release-log/unreleased/477-kenta-prelaunch-payout-1211.md) — 確認 2026-12-11。
 - [列車M2：紹介報酬の修正履歴](release-log/unreleased/500-kenta-train-m2-1212.md) — 反映履歴、確認 2026-12-12。
