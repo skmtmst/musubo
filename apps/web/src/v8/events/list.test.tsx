@@ -149,7 +149,6 @@ describe('V8 イベント予約の一覧', () => {
     await render()
     fireEvent.click(await screen.findByRole('button', { name: 'フォルダ「教室」の操作' }))
     fireEvent.click(screen.getByRole('menuitem', { name: '色を変更する' }))
-    fireEvent.click(screen.getByRole('button', { name: /フォルダの色/ }))
     fireEvent.click(screen.getByRole('radio', { name: '赤' }))
     const link = document.createElement('a'); link.href = '/templates'; document.body.appendChild(link)
     fireEvent.click(link)

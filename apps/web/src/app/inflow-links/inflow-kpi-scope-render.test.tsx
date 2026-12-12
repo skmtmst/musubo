@@ -191,8 +191,8 @@ async function setSearch(value: string) {
 }
 
 async function clickButton(scope: ParentNode, text: string) {
-  const buttons = Array.from(scope.querySelectorAll('button'))
-  const button = buttons.find((b) => b.textContent?.includes(text))
+  const buttons = Array.from(scope.querySelectorAll('button, [role="menuitem"]'))
+  const button = buttons.find((b) => b.textContent?.includes(text) || (text === 'よく使う絞り込み' && b.getAttribute('aria-label')?.startsWith(text)))
   expect(button, `「${text}」のボタンが見つからない`).toBeTruthy()
   await act(async () => {
     button!.dispatchEvent(new MouseEvent('click', { bubbles: true }))

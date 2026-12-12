@@ -1,3 +1,6 @@
+import { render, cleanup } from '@testing-library/react'
+import { afterEach } from 'vitest'
+import { favoriteFiltersMenu } from '@/test-utils/favorite-filters'
 // @vitest-environment happy-dom
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -20,6 +23,7 @@ const base: NenCampaignsListProps = {
   onDeliverColumn: noop, onDuplicateColumn: noop, onTestColumn: noop, onShowDelivery: noop,
   onRetryDelivery: noop, onChangeDeliveryView: noop,
 }
+afterEach(cleanup)
 function draw(overrides: Partial<NenCampaignsListProps>) {
   const host = document.createElement('div')
   host.innerHTML = renderToStaticMarkup(React.createElement(NenCampaignsList, { ...base, ...overrides }))
@@ -52,10 +56,10 @@ describe('NEN配信 ゼロ件の表示', () => {
     expect(host.querySelector('[aria-busy="true"][aria-label="送った履歴を読み込んでいます"]')).toBeTruthy()
   })
   it('履歴のチップは取れない数を「—」で出す', () => {
-    const host = draw({ tab: 'history' })
+    render(React.createElement(NenCampaignsList, { ...base, tab: 'history' }))
     for (const label of ['送りました', 'これから', '届きませんでした', '送りませんでした']) {
-      expect(host.textContent).toContain(`${label} —`)
-      expect(host.textContent).not.toContain(`${label} 0`)
+      expect(favoriteFiltersMenu().textContent).toContain(`${label}—`)
+      expect(favoriteFiltersMenu().textContent).not.toContain(`${label}0`)
     }
   })
 })

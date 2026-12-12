@@ -51,7 +51,7 @@ function setup() {
   return { t, get };
 }
 
-test('N-175 フォルダ指定はサーバーで絞り、件数も一致する', async () => {
+test('フォルダ指定はサーバーで絞り、件数も一致する', async () => {
   const { t, get } = setup();
   const r = await get('/api/forms?account_id=acc-a&folder_id=fol-a&with_list_summary=1');
   expect(r.status).toBe(200);
@@ -61,7 +61,7 @@ test('N-175 フォルダ指定はサーバーで絞り、件数も一致する',
   t.raw.close();
 });
 
-test('N-175 未分類はfolderなしだけ返す', async () => {
+test('未分類はfolderなしだけ返す', async () => {
   const { t, get } = setup();
   const r = await get('/api/forms?account_id=acc-a&folder_id=unfiled');
   expect(r.status).toBe(200);
@@ -70,7 +70,7 @@ test('N-175 未分類はfolderなしだけ返す', async () => {
   t.raw.close();
 });
 
-test('N-175 異種別・存在なし・他accountの箱はすべて404で揃え、権限のある共有箱だけ許可する', async () => {
+test('異種別・存在なし・他accountの箱はすべて404で揃え、権限のある共有箱だけ許可する', async () => {
   const { t, get } = setup();
   expect((await get('/api/forms?account_id=acc-a&folder_id=fol-tag')).status).toBe(404);
   expect((await get('/api/forms?account_id=acc-a&folder_id=ghost')).status).toBe(404);

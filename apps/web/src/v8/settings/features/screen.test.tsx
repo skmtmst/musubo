@@ -6,7 +6,7 @@ import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearFeatureSettingsCache } from '@/lib/feature-settings-cache'
-import { fireEvent, renderHook, within } from '@testing-library/react'
+import { fireEvent, renderHook, screen, within } from '@testing-library/react'
 import { useFeatureSettings } from './use-feature-settings'
 import { CATALOG_DEFAULT_FEATURES } from './feature-settings-view'
 import type { FeatureGroup } from '@/lib/feature-settings'
@@ -111,7 +111,7 @@ describe('★V8 機能設定の閲覧のみ', () => {
       await act(async () => { fireEvent.change(reason, { target: { value: '運用変更' } }) })
       await act(async () => { fireEvent.click(within(host).getByRole('button', { name: '機能設定を保存' })) })
       await flush()
-      const dialog = within(document.body).getByRole('alertdialog', { name: 'オフにする前に確認' })
+      const dialog = screen.getByRole('alertdialog', { name: 'オフにする前に確認' })
       expect(within(dialog).getByText('LINEアカウント')).toBeTruthy()
       expect(within(dialog).getByText('環境')).toBeTruthy()
       const impactLabel = within(dialog).getByText('止まるもの')
@@ -258,7 +258,7 @@ describe('★V8 機能設定の閲覧のみ', () => {
       const group = host.querySelector('[role="group"][aria-label$="の一括設定"]')!
       const buttons = group.querySelectorAll('button')
       await act(async () => { fireEvent.click(buttons[1]) })
-      await act(async () => { fireEvent.click(within(document.querySelector('[role="alertdialog"]')!).getByRole('button', { name: '下書きをオフにする' })) })
+      await act(async () => { fireEvent.click(within(screen.getByRole('dialog', { name: 'この区分をすべてオフにしますか？' })).getByRole('button', { name: '下書きをオフにする' })) })
       expect(group.textContent).toMatch(/件中 0 件オン/)
       await act(async () => { fireEvent.click(buttons[0]) })
       const count = group.textContent?.match(/(\d+) 件中 (\d+) 件オン/)
@@ -443,19 +443,19 @@ it('開いた区分のカードは既定の余白を保ち、畳んだ組だけ�
   expect(delivery.hasAttribute('data-card-collapsed')).toBe(false)
 })
 
-it('U04 すべてオフは対象を確認してから下書きだけを変える', async () => {
+it('すべてオフは対象を確認してから下書きだけを変える', async () => {
   await act(async () => { root.render(<FeatureSettingsScreen />) }); await flush()
   const group = host.querySelector('[role="group"][aria-label="配信の一括設定"]') as HTMLElement
   const before = group.textContent
   await act(async () => { fireEvent.click(within(group).getByRole('button', { name: '配信をすべてオフ' })) })
   expect(group.textContent).toBe(before)
-  const dialog = within(document.querySelector('[role="alertdialog"]') as HTMLElement)
+  const dialog = within(screen.getByRole('dialog', { name: 'この区分をすべてオフにしますか？' }))
   expect(dialog.getByText('保存するまでは、実際の設定は変わりません。')).toBeTruthy()
   await act(async () => { fireEvent.click(dialog.getByRole('button', { name: '下書きをオフにする' })) })
   expect(group.textContent).toMatch(/件中 0 件オン/)
 })
 
-it.each(['account', 'permission'])('U04 %s の往復で古い一括オフの確認を使わない', async mode => {
+it.each(['account', 'permission'])('%s の往復で古い一括オフの確認を使わない', async mode => {
   await act(async () => { root.render(<FeatureSettingsScreen />) }); await flush()
   const group = host.querySelector('[role="group"][aria-label="配信の一括設定"]')!
   await act(async () => { fireEvent.click(within(group).getByRole('button', { name: '配信をすべてオフ' })) })

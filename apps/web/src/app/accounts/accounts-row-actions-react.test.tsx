@@ -231,7 +231,7 @@ describe('V7vn3 LINEアカウント一覧の骨組みと道具の段', () => {
     expect(search.placeholder).toBe('アカウント名・チャネル ID で探す')
     const filters = host.querySelector('[aria-label^="よく使う絞り込み"]')
     expect(filters, '絞り込みの札は検索欄と同じ段').toBeTruthy()
-    expect(search.closest('[data-list-toolbar]')).toBeTruthy()
+    expect(filters?.closest('[data-shared-part="list-toolbar"]')).toBe(search.closest('[data-shared-part="list-toolbar"]'))
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, '2007000002')
       search.dispatchEvent(new Event('input', { bubbles: true }))

@@ -14,6 +14,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { OperationCapability, OperationControl, OperationImpactPreview, OperationRestoreDrift, OperationRestoreReport } from '@/lib/api'
+vi.mock('@/components/shared/entity-select', () => import('@/test-utils/entity-select-mock'))
 import EmergencyPageInner from './page'
 
 vi.mock('@/contexts/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())

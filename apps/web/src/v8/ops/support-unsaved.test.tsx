@@ -1,3 +1,5 @@
+import { within } from '@testing-library/react'
+import { favoriteFiltersMenu } from '@/test-utils/favorite-filters'
 // @vitest-environment happy-dom
 import React from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -63,9 +65,13 @@ async function changeListFilter(filter: 'stage' | 'priority' | 'sort' | 'query')
   }
   const labels = { stage: '状態で絞る', priority: '優先度で絞る', sort: '並び替え' }
   const options = { stage: /^対応中/, priority: /^低$/, sort: /^古い順$/ }
-  fireEvent.click(screen.getByLabelText(labels[filter]))
-  const option = await screen.findByRole('option', { name: options[filter] })
-  fireEvent.click(option.querySelector('button')!)
+  if (filter === 'sort') {
+    fireEvent.click(screen.getByRole('button', { name: '並び' }))
+    const option = await screen.findByRole('option', { name: options[filter] })
+    fireEvent.click(option.querySelector('button')!)
+  } else {
+    fireEvent.click(within(favoriteFiltersMenu()).getByRole('menuitem', { name: options[filter] }))
+  }
 }
 
 test.each(['stage', 'priority', 'sort', 'query'] as const)('%sを変える前に書きかけを確認し、取り消すと返信と一覧条件を残す', async (filter) => {
@@ -128,9 +134,13 @@ test.each(['stage', 'priority', 'sort', 'query'] as const)('%sの条件が変わ
   } else {
     const labels = { stage: '状態で絞る', priority: '優先度で絞る', sort: '並び替え' }
     const options = { stage: /^すべて/, priority: /^優先度$/, sort: /^並び$/ }
-    fireEvent.click(screen.getByLabelText(labels[filter]))
-    const option = await screen.findByRole('option', { name: options[filter] })
-    fireEvent.click(option.querySelector('button')!)
+    if (filter === 'sort') {
+      fireEvent.click(screen.getByRole('button', { name: '並び' }))
+      const option = await screen.findByRole('option', { name: '優先度順' })
+      fireEvent.click(option.querySelector('button')!)
+    } else {
+      fireEvent.click(within(favoriteFiltersMenu()).getByRole('menuitem', { name: filter === 'stage' ? /^すべて/ : '優先度' }))
+    }
   }
   expect(screen.queryByRole('dialog', { name: '保存していない変更があります' })).toBeNull()
   expect((screen.getByLabelText('返信') as HTMLTextAreaElement).value).toBe('消さない返事')
