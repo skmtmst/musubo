@@ -45,8 +45,9 @@ const NOTIFICATIONS = [
 ] as const
 
 const INITIAL_NOTIFICATIONS: Record<string, Channel> = {
-  operations: { email: true, line: true }, emergency: { email: true, line: true },
-  security: { email: true, line: false }, updates: { email: false, line: true },
+  // A1（12/12）：ログインユーザーへの通知はメールだけ。LINE は店のメッセージ枠を使うので送らない。
+  operations: { email: true, line: false }, emergency: { email: true, line: false },
+  security: { email: true, line: false }, updates: { email: true, line: false },
 }
 
 export default function NewStaffPage() {
@@ -121,8 +122,8 @@ export default function NewStaffPage() {
       <div className="space-y-4">{PERMISSION_GROUPS.map((group) => <div key={group.label}><p className="mb-2 text-xs font-semibold text-ink-faint">{group.label}</p><div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{group.items.map(([key, label]) => <Checkbox key={key} checked={permissionKeys.includes(key)} onCheckedChange={() => togglePermission(key)}>{label}</Checkbox>)}</div></div>)}</div>
     </FormSection>}
 
-    <FormSection step={role === 'staff' ? 4 : 3} label="通知先" note="通知の種類ごとに、メールとLINEへの送信を切り替えます。">
-      <Card frame="inset" className="divide-hairline overflow-hidden divide-y">{NOTIFICATIONS.map(([key, label, note]) => <div key={key} className="grid grid-cols-[1fr_auto_auto] items-center gap-5 px-4 py-3"><div><p className="text-sm font-medium text-ink">{label}</p><p className="text-xs text-ink-faint">{note}</p></div><div className="flex items-center gap-2 text-xs text-ink-secondary"><span>メール</span><NotificationSwitch checked={notifications[key].email} onChange={() => toggleChannel(key, 'email')} label={`${label}をメールで通知`} /></div><div className="flex items-center gap-2 text-xs text-ink-secondary"><span>LINE</span><NotificationSwitch checked={notifications[key].line} onChange={() => toggleChannel(key, 'line')} label={`${label}をLINEで通知`} /></div></div>)}</Card>
+    <FormSection step={role === 'staff' ? 4 : 3} label="メール通知" note="オンにした通知をメールで受け取ります。">
+      <Card frame="inset" className="divide-hairline overflow-hidden divide-y">{NOTIFICATIONS.map(([key, label, note]) => <div key={key} className="grid grid-cols-[1fr_auto] items-center gap-5 px-4 py-3"><div><p className="text-sm font-medium text-ink">{label}</p><p className="text-xs text-ink-faint">{note}</p></div><NotificationSwitch checked={notifications[key].email} onChange={() => toggleChannel(key, 'email')} label={`${label}をメールで通知`} /></div>)}</Card>
     </FormSection>
     <FormSection step={role === 'staff' ? 5 : 4} label="送信前の確認" note="招待メールの宛先と担当範囲を確認してください。">
       <DetailContent>
