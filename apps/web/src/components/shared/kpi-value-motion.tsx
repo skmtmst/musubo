@@ -21,10 +21,21 @@ function useInitialContentReady() {
   const [ready, setReady] = useState(false)
   useEffect(() => {
     let blocker: Element | null = null
+    let watchedBlocker: Element | null = null
+    let blockerSizes: ResizeObserver | null = null
     const hiddenSelector = '[hidden],[inert],[aria-hidden="true"]'
     const busySelector = '[aria-busy="true"], [data-list-state="loading"]'
     const visible = (element: Element) =>
-      !element.closest(hiddenSelector) && element.getClientRects().length > 0
+      !element.closest(hiddenSelector)
+      && element.getClientRects().length > 0
+      && getComputedStyle(element).visibility !== 'hidden'
+    const watchBlocker = (next: Element | null) => {
+      blocker = next
+      if (watchedBlocker === next) return
+      if (watchedBlocker) blockerSizes?.unobserve?.(watchedBlocker)
+      watchedBlocker = next
+      if (next) blockerSizes?.observe(next)
+    }
     const isReady = () => {
       const main = document.querySelector('main')
       if (!main) return true
@@ -37,20 +48,40 @@ function useInitialContentReady() {
       ) {
         return false
       }
-      blocker = null
+      watchBlocker(null)
       const hasValue = Array.from(main.querySelectorAll('[data-kpi-number]')).some(
         element => /[0-9]/.test(element.textContent ?? '') && visible(element),
       )
       if (!hasValue) return false
       const activeBlocker = Array.from(main.querySelectorAll(busySelector)).find(visible) ?? null
-      blocker = activeBlocker
+      watchBlocker(activeBlocker)
       return activeBlocker === null
     }
     if (isReady()) {
       setReady(true)
       return
     }
+    let disconnectAll = () => {}
+    if (typeof ResizeObserver !== 'undefined') {
+      blockerSizes = new ResizeObserver(() => {
+        if (!blocker) return
+        watchBlocker(null)
+        if (!isReady()) return
+        disconnectAll()
+        setReady(true)
+      })
+      if (blocker) {
+        watchedBlocker = blocker
+        blockerSizes.observe(blocker)
+      }
+    }
     const observer = new MutationObserver((records) => {
+      if (blocker && records.some((record) => {
+        const target = record.target instanceof Element ? record.target : record.target.parentElement
+        return !target || target.contains(blocker)
+      })) {
+        watchBlocker(null)
+      }
       const main = document.querySelector('main')
       if (main && !records.some((record) => {
         const target = record.target instanceof Element ? record.target : record.target.parentElement
@@ -60,11 +91,15 @@ function useInitialContentReady() {
         return true
       })) return
       if (!isReady()) return
-      observer.disconnect()
+      disconnectAll()
       setReady(true)
     })
-    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-busy', 'data-list-state', 'hidden', 'inert', 'aria-hidden'] })
-    return () => observer.disconnect()
+    disconnectAll = () => {
+      observer.disconnect()
+      blockerSizes?.disconnect()
+    }
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-busy', 'data-list-state', 'hidden', 'inert', 'aria-hidden', 'style', 'class'] })
+    return disconnectAll
   }, [])
   return ready
 }

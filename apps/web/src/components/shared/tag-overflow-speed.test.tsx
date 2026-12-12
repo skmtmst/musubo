@@ -315,3 +315,80 @@ it('同一の表の同じ列では既知の札幅を再利用し、列幅やフ�
     else Reflect.deleteProperty(document, 'fonts')
   }
 })
+
+it.each([true, false])('同じ列で内側の幅が違う器（300pxと100px）を並べ、同数のタグを差し替えても各器の幅で判定する（ResizeObserver=%s）', async (withResizeObserver) => {
+  const observers: ResizeObserverCallback[] = []
+  if (withResizeObserver) {
+    vi.stubGlobal('ResizeObserver', class {
+      targets: Element[] = []
+      constructor(callback: ResizeObserverCallback) { observers.push(callback) }
+      observe(target: Element) { this.targets.push(target) }
+      unobserve() {}
+      disconnect() {}
+    })
+  } else {
+    vi.stubGlobal('ResizeObserver', undefined)
+  }
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) {
+    const wrapper = this.closest<HTMLElement>('[data-box-width]')
+    return wrapper ? Number(wrapper.dataset.boxWidth) : 0
+  })
+  const measured = vi.fn()
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    if (this.parentElement?.hasAttribute('data-tag-overflow-measure')) measured(this.textContent)
+    return { width: this.hasAttribute('data-tag-overflow-measure') ? 256 : this.tagName === 'BUTTON' ? 40 : 80, height: 20, top: 0, bottom: 20 } as DOMRect
+  })
+  const originalComputed = window.getComputedStyle.bind(window)
+  vi.spyOn(window, 'getComputedStyle').mockImplementation((element) => {
+    const style = originalComputed(element)
+    return element.hasAttribute('data-tag-overflow') ? {
+      columnGap: '8px',
+      getPropertyValue: (name: string) => name === '--tpl-tag-overflow-gap' ? '8px' : style.getPropertyValue(name),
+    } as CSSStyleDeclaration : style
+  })
+  const view = (reverseFirst: boolean) => (
+    <table>
+      <tbody>
+        {[300, 100].map((boxWidth, rowIndex) => {
+          const labels = rowIndex === 0 && reverseFirst ? ['見本 丙丙', '見本 乙乙', '見本 甲甲'] : ['見本 甲甲', '見本 乙乙', '見本 丙丙']
+          return (
+            <tr key={rowIndex}>
+              <td>
+                <div data-box-width={boxWidth} style={{ width: boxWidth }}>
+                  <TagOverflow>{labels.map((name) => <TagPill key={name} name={name} size="sm" />)}</TagOverflow>
+                </div>
+              </td>
+            </tr>
+          )
+        })}
+      </tbody>
+    </table>
+  )
+  const { container, rerender } = render(view(false))
+  await act(async () => { await Promise.resolve() })
+  if (withResizeObserver && observers[0]) {
+    const hosts = [...container.querySelectorAll<HTMLElement>('[data-tag-overflow]')]
+    await act(async () => {
+      observers[0](hosts.map((target) => ({ target, contentRect: { width: target.clientWidth } } as unknown as ResizeObserverEntry)), {} as ResizeObserver)
+      await Promise.resolve()
+    })
+  }
+  const readHosts = () => [...container.querySelectorAll<HTMLElement>('[data-tag-overflow]')].map((host) => ({
+    shown: host.querySelectorAll(':scope > span:not([aria-hidden])').length,
+    more: host.querySelector(':scope > button:not([aria-hidden])')?.textContent ?? null,
+  }))
+  expect(readHosts()).toEqual([
+    { shown: 3, more: null },
+    { shown: 1, more: '+2' },
+  ])
+  expect(measured).toHaveBeenCalledTimes(3)
+
+  measured.mockClear()
+  rerender(view(true))
+  await act(async () => { await Promise.resolve() })
+  expect(measured).not.toHaveBeenCalled()
+  expect(readHosts()).toEqual([
+    { shown: 3, more: null },
+    { shown: 1, more: '+2' },
+  ])
+})

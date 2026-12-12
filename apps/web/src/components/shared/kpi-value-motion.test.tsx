@@ -313,3 +313,55 @@ it('数値が未到着の間や同じ読み込み要素が続く間は矩形の�
   paint()
   expect(rollOf(container)).not.toBeNull()
 })
+
+it.each(['self-style', 'ancestor-class', 'resize'] as const)('aria-busy要素がCSS（%s）で非表示になったときキャッシュを失効させて初回の回転を始める', async (mode) => {
+  let busyHidden = false
+  const resizeCallbacks: ResizeObserverCallback[] = []
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(cb: ResizeObserverCallback) { resizeCallbacks.push(cb) }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  })
+  vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function (this: Element) {
+    if (this.hasAttribute('aria-busy') && busyHidden) return [] as unknown as DOMRectList
+    return [{}] as unknown as DOMRectList
+  })
+  const page = (hidden: boolean) => (
+    <main>
+      <div className={mode === 'ancestor-class' && hidden ? 'sr-hidden-wrap' : undefined}>
+        <section aria-busy="true" style={mode === 'self-style' ? { display: hidden ? 'none' : 'block' } : undefined}>見本 読み込み</section>
+      </div>
+      <div>
+        <KpiValueMotionProvider scope="review:today">
+          <KpiCard {...props} value={hidden ? 1235 : 1234} />
+        </KpiValueMotionProvider>
+        {hidden ? <span>見本 完了</span> : null}
+      </div>
+    </main>
+  )
+  try {
+    const { container, rerender } = render(page(false))
+    paint()
+    expect(rollOf(container)).toBeNull()
+
+    busyHidden = true
+    if (mode === 'resize') {
+      await act(async () => {
+        resizeCallbacks.forEach((cb) => cb([], {} as ResizeObserver))
+        rerender(page(true))
+        await Promise.resolve()
+      })
+    } else {
+      await act(async () => {
+        rerender(page(true))
+        await Promise.resolve()
+      })
+    }
+    paint()
+    expect(numberOf(container)?.textContent).toBe('1,235')
+    expect(rollOf(container)).not.toBeNull()
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})

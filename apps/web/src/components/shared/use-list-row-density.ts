@@ -15,8 +15,27 @@ export function useListRowDensity(ref: RefObject<HTMLElement | null>) {
     let measureAll = true
     let lastWidth = -1
     let lastMode = ''
+    let lastColumnWidths = ''
     const dirtyRows = new Set<HTMLElement>()
     const measuredRows = new WeakSet<HTMLElement>()
+    const watchedCells = new Set<Element>()
+    let sizes: ResizeObserver | null = null
+    const syncWatchedCells = (sampleRow: HTMLElement | undefined) => {
+      if (!sizes) return
+      const nextCells = new Set<Element>(sampleRow ? [...sampleRow.children] : [])
+      for (const cell of watchedCells) {
+        if (!nextCells.has(cell)) {
+          sizes.unobserve?.(cell)
+          watchedCells.delete(cell)
+        }
+      }
+      for (const cell of nextCells) {
+        if (!watchedCells.has(cell)) {
+          sizes.observe(cell)
+          watchedCells.add(cell)
+        }
+      }
+    }
     const taskKey = {}
     const measure = () => {
       if (disposed || cancel) return
@@ -31,16 +50,26 @@ export function useListRowDensity(ref: RefObject<HTMLElement | null>) {
           && !table.hasAttribute('data-column-layout') && !table.hasAttribute('data-grid-table')
         const mode = `${Boolean(list)}:${Boolean(dedicated)}:${Boolean(generalCard)}`
         const width = Math.round(table.getBoundingClientRect().width)
-        const full = measureAll || mode !== lastMode || (lastWidth >= 0 && width !== lastWidth)
+        const rows = [...table.querySelectorAll<HTMLElement>('[data-shared-part="list-row"], tbody > tr')].filter(
+          (row) => row.getAttribute('aria-hidden') !== 'true' && !row.querySelector('[colspan]') && !row.closest('[role="dialog"]'),
+        )
+        const headRow = table.querySelector<HTMLElement>('thead tr:not([aria-hidden="true"])') ?? undefined
+        const sampleRow = rows[0] ?? (headRow && !headRow.querySelector('[colspan]') ? headRow : undefined)
+        syncWatchedCells(sampleRow)
+        const columnWidths = sampleRow
+          ? [...sampleRow.children].map((cell) => Math.round(cell.getBoundingClientRect().width)).join(',')
+          : ''
+        const columnsChanged = lastColumnWidths !== '' && columnWidths !== '' && columnWidths !== lastColumnWidths
+        const full = measureAll || mode !== lastMode || (lastWidth >= 0 && width !== lastWidth) || columnsChanged
         measureAll = false
         lastMode = mode
         lastWidth = width
+        if (columnWidths !== '') lastColumnWidths = columnWidths
         const dirty = new Set(dirtyRows)
         dirtyRows.clear()
         const activeLines = !list || dedicated || generalCard
         const changes: [HTMLElement, string | undefined][] = []
-        for (const row of table.querySelectorAll<HTMLElement>('[data-shared-part="list-row"], tbody > tr')) {
-          if (row.getAttribute('aria-hidden') === 'true' || row.querySelector('[colspan]') || row.closest('[role="dialog"]')) continue
+        for (const row of rows) {
           if (!full && !dirty.has(row) && measuredRows.has(row)) continue
           const lines = activeLines ? undefined : String(listRowContentLines(row))
           measuredRows.add(row)
@@ -83,11 +112,20 @@ export function useListRowDensity(ref: RefObject<HTMLElement | null>) {
       if (measureAll || dirtyRows.size > 0) measure()
     })
     mutations.observe(table, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class', 'style', 'hidden', 'aria-hidden', 'data-table-presentation', 'data-table-density', 'data-density'] })
-    const sizes = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver((entries) => {
-      if (!entries?.length || entries.some((entry) => {
+    sizes = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver((entries) => {
+      if (!entries?.length) {
+        measureFull()
+        return
+      }
+      if (entries.some((entry) => {
+        if (entry.target !== table) return false
         const width = entry.borderBoxSize?.[0]?.inlineSize ?? entry.contentRect?.width
         return width === undefined || Math.round(width) !== lastWidth
-      })) measureFull()
+      })) {
+        measureFull()
+        return
+      }
+      if (entries.some((entry) => entry.target !== table)) measure()
     })
     sizes?.observe(table)
     view.addEventListener('resize', measureFull)

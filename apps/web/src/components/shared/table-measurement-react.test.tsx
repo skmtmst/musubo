@@ -138,3 +138,50 @@ it('変更のない既存行や仮想スクロールの余白行では行密度�
   expect(measuredIds).toEqual(['r3'])
   expect(document.querySelector<HTMLElement>('[data-row-id="r3"]')?.dataset.listContentLines).toBe('3')
 })
+
+it('表全体の外幅が一定のまま列幅だけが変わったとき、内容の変わらない他行の行数判定も更新する', async () => {
+  let firstColWidth = 180
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    if (this.hasAttribute('data-table-wrap') || this.tagName === 'TABLE') {
+      return { width: 420, height: 120, top: 0, left: 0, right: 420, bottom: 120, x: 0, y: 0, toJSON: () => ({}) }
+    }
+    if (this.tagName === 'TD') {
+      const first = this === this.parentElement?.firstElementChild
+      const width = first ? firstColWidth : 420 - firstColWidth
+      return { width, height: 40, top: 0, left: 0, right: width, bottom: 40, x: 0, y: 0, toJSON: () => ({}) }
+    }
+    return { width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0, x: 0, y: 0, toJSON: () => ({}) }
+  })
+  vi.mocked(listRowContentLines).mockImplementation((row) => {
+    const secondCell = row.children[1] as HTMLElement | undefined
+    if (!secondCell) return 1
+    const cellWidth = secondCell.getBoundingClientRect().width
+    return row.dataset.rowId === 'r2' && cellWidth <= 120 ? 2 : 1
+  })
+  function ColumnWidthTable({ col }: { col: number }) {
+    const ref = useRef<HTMLDivElement>(null)
+    useListRowDensity(ref)
+    return (
+      <section data-list-skeleton="">
+        <div ref={ref} data-table-wrap="" style={{ width: 420 }}>
+          <table style={{ width: '100%', tableLayout: 'fixed' }}>
+            <tbody>
+              <tr data-row-id="r1"><td style={{ width: col }}>見本 一</td><td>見本 二</td></tr>
+              <tr data-row-id="r2"><td>見本 三</td><td>見本 あいうえお</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    )
+  }
+  const { rerender } = render(<ColumnWidthTable col={180} />)
+  await flushFrame()
+  expect(document.querySelector<HTMLElement>('[data-row-id="r1"]')?.dataset.listContentLines).toBe('1')
+  expect(document.querySelector<HTMLElement>('[data-row-id="r2"]')?.dataset.listContentLines).toBe('1')
+
+  firstColWidth = 300
+  rerender(<ColumnWidthTable col={300} />)
+  await act(async () => { await Promise.resolve() })
+  await flushFrame()
+  expect(document.querySelector<HTMLElement>('[data-row-id="r2"]')?.dataset.listContentLines).toBe('2')
+})

@@ -22,12 +22,11 @@ export function fittingTagCount(widths: number[], available: number, gap: number
 }
 
 type CachedFit = { count: number; firstTruncated: boolean }
-type ColumnTagMetrics = { available: number; gap: number; fits: Map<string, CachedFit> }
 type TableTagMetrics = {
   childWidths: Map<string, number>
   sampleWidths: Map<string, number>
   moreWidths: Map<number, number>
-  columns: Map<number, ColumnTagMetrics>
+  fits: Map<string, CachedFit>
 }
 
 const tableTagMetrics = new WeakMap<HTMLTableElement, TableTagMetrics>()
@@ -35,7 +34,7 @@ const tableTagMetrics = new WeakMap<HTMLTableElement, TableTagMetrics>()
 function getTableTagMetrics(table: HTMLTableElement): TableTagMetrics {
   let metrics = tableTagMetrics.get(table)
   if (!metrics) {
-    metrics = { childWidths: new Map(), sampleWidths: new Map(), moreWidths: new Map(), columns: new Map() }
+    metrics = { childWidths: new Map(), sampleWidths: new Map(), moreWidths: new Map(), fits: new Map() }
     tableTagMetrics.set(table, metrics)
   }
   return metrics
@@ -47,7 +46,7 @@ function clearTableTagMetrics(table: HTMLTableElement | null) {
   metrics.childWidths.clear()
   metrics.sampleWidths.clear()
   metrics.moreWidths.clear()
-  metrics.columns.clear()
+  metrics.fits.clear()
 }
 
 /** タグ・条件・状態の札に共通。全件を受け取り、消した分を必ず +N で開ける。 */
@@ -85,10 +84,8 @@ export default function TagOverflow({ children, label = 'すべてのタグ', ma
     let widths: number[] | null = null
     let sampleWidth: number | null = null
     let hostWidth: number | null = null
+    let hostGap: number | null = null
     const table = host.closest('table')
-    const cell = table ? host.closest('td, th') : null
-    const cellIndex = cell instanceof HTMLTableCellElement ? cell.cellIndex : -1
-    const canShareColumn = Boolean(table && cellIndex >= 0)
     measuredContent.current = samples.innerHTML
     const key = {}
     const commitFit = (fitted: number, firstTruncated: boolean) => () => {
@@ -101,15 +98,23 @@ export default function TagOverflow({ children, label = 'すべてのタグ', ma
     const read = () => {
       if (!active) return () => {}
       const content = measuredContent.current
-      const fitKey = `${maxVisible ?? ''}\0${content}`
-      const metrics = canShareColumn && table ? getTableTagMetrics(table) : null
-      const cachedColumn = metrics?.columns.get(cellIndex)
-      if (metrics && cachedColumn) {
+      const metrics = table ? getTableTagMetrics(table) : null
+      const available = host.clientWidth
+      let gap = hostGap
+      if (gap === null) {
+        const style = getComputedStyle(host)
+        // The one-tag layout uses a smaller display gap; fit against the shared natural gap.
+        const naturalGap = parseFloat(style.getPropertyValue('--tpl-tag-overflow-gap'))
+        gap = Number.isFinite(naturalGap) ? naturalGap : parseFloat(style.columnGap) || 0
+        hostGap = gap
+      }
+      hostWidth = available
+      const fitKey = `${available}\0${gap}\0${maxVisible ?? ''}\0${content}`
+      if (metrics) {
         const cachedSample = metrics.sampleWidths.get(content)
-        const cachedFit = cachedColumn.fits.get(fitKey)
+        const cachedFit = available > 0 ? metrics.fits.get(fitKey) : undefined
         if (cachedSample !== undefined && cachedFit) {
           sampleWidth = cachedSample
-          hostWidth = cachedColumn.available
           return commitFit(cachedFit.count, cachedFit.firstTruncated)
         }
       }
@@ -133,19 +138,6 @@ export default function TagOverflow({ children, label = 'すべてのタグ', ma
           sampleWidth = samples.getBoundingClientRect().width
         }
       }
-      let available: number
-      let gap: number
-      if (cachedColumn) {
-        available = cachedColumn.available
-        gap = cachedColumn.gap
-      } else {
-        const style = getComputedStyle(host)
-        // The one-tag layout uses a smaller display gap; fit against the shared natural gap.
-        const naturalGap = parseFloat(style.getPropertyValue('--tpl-tag-overflow-gap'))
-        gap = Number.isFinite(naturalGap) ? naturalGap : parseFloat(style.columnGap) || 0
-        available = host.clientWidth
-      }
-      hostWidth = available
       const readMoreWidth = () => {
         if (!metrics) return more.current?.getBoundingClientRect().width ?? 0
         const digits = String(items.length).length
@@ -160,18 +152,13 @@ export default function TagOverflow({ children, label = 'すべてのタグ', ma
       const fitted = Math.min(available > 0 ? Math.max(count, 1) : count, maxVisible ?? items.length)
       const firstTruncated = available > 0 && fitted === 1 && widths[0] + (items.length > 1 ? gap + readMoreWidth() : 0) > available
       if (metrics && available > 0) {
-        let column = metrics.columns.get(cellIndex)
-        if (!column) {
-          column = { available, gap, fits: new Map() }
-          metrics.columns.set(cellIndex, column)
-        }
-        column.fits.set(fitKey, { count: fitted, firstTruncated })
+        metrics.fits.set(fitKey, { count: fitted, firstTruncated })
       }
       return commitFit(fitted, firstTruncated)
     }
     const update = () => { if (active) scheduleMeasurement(key, read) }
     const invalidate = () => { widths = null; update() }
-    const invalidateFonts = () => { clearTableTagMetrics(table); widths = null; update() }
+    const invalidateFonts = () => { clearTableTagMetrics(table); widths = null; hostGap = null; update() }
     refreshWidths.current = invalidate
     update()
     const stopObserving = observeElementResize([host, samples], (entries) => {
@@ -183,6 +170,7 @@ export default function TagOverflow({ children, label = 'すべてのタグ', ma
       if (samplesChanged) {
         clearTableTagMetrics(table)
         widths = null
+        hostGap = null
         update()
         return
       }
@@ -192,7 +180,7 @@ export default function TagOverflow({ children, label = 'すべてのタグ', ma
         return width === undefined || Math.round(width) !== hostWidth
       })
       if (hostChanged) {
-        if (canShareColumn && table) tableTagMetrics.get(table)?.columns.delete(cellIndex)
+        hostGap = null
         update()
       }
     })
