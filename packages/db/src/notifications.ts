@@ -227,8 +227,10 @@ export async function getNotificationCenter(
 
 export async function getNotificationCenterCounts(
   db: D1Database,
-  input: { lineAccountId: string; staffId: string },
+  input: { lineAccountId: string; staffId: string; category?: 'error' | 'update' },
 ): Promise<NotificationCenterCounts> {
+  const values = [input.staffId, input.lineAccountId];
+  if (input.category) values.push(input.category);
   const row = await db.prepare(`
     SELECT
       COUNT(*) AS all_count,
@@ -239,7 +241,8 @@ export async function getNotificationCenterCounts(
     LEFT JOIN staff_notification_reads r
       ON r.notification_id = n.id AND r.staff_id = ?
     WHERE n.line_account_id = ? AND n.channel IN ('dashboard', 'center')
-  `).bind(input.staffId, input.lineAccountId).first<{
+      ${input.category ? 'AND n.category = ?' : ''}
+  `).bind(...values).first<{
     all_count: number;
     error_count: number | null;
     update_count: number | null;
