@@ -363,6 +363,8 @@ html:root .precheckVerifyLink[data-shared-button] { align-self: flex-start; widt
 .connectionCheck { display: inline-flex; color: var(--color-accent-deep); }
 .connectionInstructions {
   display: grid;
+  /* 長いWebhook URL（1行で省略）が列の幅を押し広げ、スマホでカードからはみ出すのを防ぐ。 */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-8);
   list-style: none;
   padding: 0;
