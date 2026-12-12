@@ -116,7 +116,8 @@
 
 .colSelect { width: var(--tpl-cv-col-select); }
 .colValue { width: var(--tpl-cv-col-value); }
-.colState { width: var(--tpl-cv-col-state); }
+/* 状態の補足に年つきの期限と変更予定を出すため、中身と同じ列幅を確保する。 */
+.colState { width: var(--tpl-cv-col-value); }
 .colUsage { width: var(--tpl-cv-col-usage); }
 .colMenu { width: var(--tpl-cv-col-menu); }
 
@@ -225,10 +226,6 @@
   line-height: var(--tpl-cv-cell-lh);
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.valueEmpty {
-  color: var(--color-status-warn);
 }
 
 /* 状態の札（使用中・M/dまで・下書き・止めた・期限切れ）。点＋太字。 */

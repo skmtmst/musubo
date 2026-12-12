@@ -1,6 +1,6 @@
 'use client'
 
-import { stateBadge } from './list-model'
+import { stateBadge, formatMonthDay } from './list-model'
 import { placeholderText } from './model'
 
 import { type ActionMenuItem } from '@/components/shared/action-menu'
@@ -17,7 +17,7 @@ import ListState from '@/components/shared/list-state'
 import { RowMenu } from '@/components/shared/row-actions'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
 import SharedStatusPill from '@/components/shared/status-pill'
-import { DataTable,NameCell,RowNameLink,TableHeadRow,Td,Th,Tr } from '@/components/shared/table'
+import { DataTable,NameCell,RowNameLink,StatusCell,TableHeadRow,Td,Th,Tr } from '@/components/shared/table'
 import TruncatedText from '@/components/shared/truncated-text'
 import { formatStamp } from '@/lib/common-vars'
 import { formatNumber } from '@/lib/format'
@@ -102,6 +102,7 @@ export function renderCommonVarList({ accountLoading, activeId, allOnPageSelecte
             <colgroup>
               <col className={styles.colSelect} />
               <col />
+              <col />
               <col className={styles.colValue} />
               <col className={styles.colState} />
               {!narrow && <col className={styles.colUsage} />}
@@ -126,7 +127,8 @@ export function renderCommonVarList({ accountLoading, activeId, allOnPageSelecte
                       aria-label="このページの共通情報をすべて選ぶ"
                     /></SaveErrorField>) : <UnavailableSelection label="このページの共通情報をすべて選ぶ" />}
                 </Th>
-                <Th className={styles.headCell}>共通情報（差し込み名）</Th>
+                <Th className={styles.headCell}>共通情報</Th>
+                <Th className={styles.headCell} help="このコードを本文に入れると、送るときに共通情報の中身へ置き換わります。">差し込みコード</Th>
                 <Th className={styles.headCell}>中身</Th>
                 <Th className={styles.headCell}>状態</Th>
                 {!narrow && <Th className={styles.headCell}>使っている所</Th>}
@@ -172,14 +174,16 @@ export function renderCommonVarList({ accountLoading, activeId, allOnPageSelecte
                             </RowNameLink>
                           </>
                         </div>
-                      } description={placeholderText(item.varKey)} folder={folderDotOf(item)}
+                      } folder={folderDotOf(item)}
                     />
+                    <Td><TruncatedText value={placeholderText(item.varKey)} /></Td>
                     <Td className={styles.valueCell} title={displayValue(valueText, 'unconfigured')}>
-                      {valueText || <span className={styles.valueEmpty}>{emptyValue('unconfigured')}</span>}
+                      {valueText || emptyValue('unconfigured')}
                     </Td>
-                    <Td>
-                      <SharedStatusPill tone={badge.tone}>{badge.label}</SharedStatusPill>
-                    </Td>
+                    <StatusCell primary={<SharedStatusPill tone={badge.tone}>{badge.label}</SharedStatusPill>}>
+                      {item.validUntil ? <TruncatedText value={`期限 ${formatMonthDay(item.validUntil)}`} /> : null}
+                      {pending ? <><TruncatedText value="変更予定" /><TruncatedText value={formatStamp(pending.effectiveFrom)} /></> : null}
+                    </StatusCell>
                     {!narrow && (
                       <Td>
                         {item.usageCount === undefined ? (

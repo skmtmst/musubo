@@ -83,12 +83,9 @@ export function formatVarValue(type: CommonVar['type'], value: string): string {
 
 
 import { COMMON_VAR_STATE_LABELS } from '@/lib/common-vars'
-/** 札の文言と色。期限つきの使用中は「M/dまで」を青で出す（板 ）。 */
+/** 状態の札。期限と変更予定は別の補足として表示する。 */
 export function stateBadge(item: CommonVar): { label: string; tone: 'success' | 'info' | 'warning' | 'neutral' } {
   const state = item.state ?? 'active'
-  if (state === 'active' && item.validUntil) {
-    return { label: formatMonthDay(item.validUntil), tone: 'info' }
-  }
   return {
     label: knownValue(COMMON_VAR_STATE_LABELS, state, '状態を確認できません'),
     tone: state === 'active' ? 'success' : state === 'expired' ? 'warning' : 'neutral',

@@ -255,7 +255,7 @@ describe('共通情報の一覧の出し方', () => {
     wideViewport()
     await render()
     const headings = [...host.querySelectorAll('thead th')].map((cell) => cell.textContent?.trim()).filter(Boolean)
-    expect(headings).toEqual(['共通情報（差し込み名）', '中身', '状態', '使っている所'])
+    expect(headings).toEqual(['共通情報', '差し込みコード', '中身', '状態', '使っている所'])
     expect(host.querySelector('thead')?.textContent).not.toContain('種別')
     const companyRow = [...host.querySelectorAll('tbody tr')].find(row => row.textContent?.includes('会社名'))
     expect(companyRow?.textContent).toContain('{{var.company_name}}')
@@ -329,4 +329,18 @@ describe('共通情報の一覧の出し方', () => {
     // 読んだフォルダが左の列に出る（読み込みの結果を捨てていない）。
     expect(host.textContent).toContain('店舗案内')
   })
+})
+
+
+it('共通情報の名前とコードは別の列で読み、期限は状態と分けて表示する', async () => {
+  wideViewport()
+  listVars.mockResolvedValue({ success: true, data: [{ ...company, state: 'active', validUntil: '2026-12-31T14:59:00Z' }] })
+  await render()
+  const row = host.querySelector('tbody tr')!
+  const cells = [...row.querySelectorAll('td')]
+  expect(cells.find(cell => cell.hasAttribute('data-list-name-cell'))?.textContent).not.toContain('{{var.')
+  expect(cells.some(cell => cell.textContent === '{{var.company_name}}')).toBe(true)
+  const state = row.querySelector('[data-list-status-cell]')!
+  expect(state.textContent).toContain('有効')
+  expect(state.textContent).toContain('期限')
 })
