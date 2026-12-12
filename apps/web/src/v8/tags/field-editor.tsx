@@ -1,9 +1,10 @@
 'use client'
 import Card, { CardHeader } from '@/components/shared/card'
+import { DetailContent, DetailField } from '@/components/shared/detail-content'
 import RadioCard, { RadioCardGroup } from '@/components/shared/radio-card'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import Link from '@/components/shared/list-navigation'
-import { AlignLeft, Calendar, Check, CircleDot, Hash, ListChecks, Star, Type } from 'lucide-react';
+import { AlignLeft, Calendar, Check, CircleDot, Clock, FileText, Hash, Image, Link2, ListChecks, Mail, Phone, ToggleLeft, Type } from 'lucide-react';
 import type { FriendField, FriendFieldType, Folder } from '@line-crm/shared';
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome';
 import { CreatePage } from '@/components/templates';
@@ -28,17 +29,8 @@ const nameRequirement = requiredText('項目名を入力してください')
 const keyRequirement = requiredText('差し込みの名前を入力してください')
 const ecPathRequirement = requiredText('EC側の項目名を入力してください')
 
-/*
- * ★V8 友だち情報欄を作る・編集（Pencil ）。
- *
- * 型（CreatePage）の左に段「基本」（項目名・差し込みの名前・フォルダ）と段「種類」（よく使う6つの選ぶカード）、
- * 本文の「種類」のあとに「種類（つづき）」の札・「値の扱い」（選択肢・既定値）・「オプション」3つの箱と「出す場所」、
- * （編集のみ）「いまの使用状況」。下の帯はキャンセル・保存を真ん中に。
- * 入力・検査・保存の中身は今の部品（src/v8/tags/field-editor.tsx）と同じ。
- * 絵に無い説明（種別の違い・作成後に変えられないもの）は板の頭の「？」へ入れた。
- */
-
-/* よく使う 6 つは左の選ぶカード、残りは右の札。 */
+/* 種類・選択肢・既定値の順に、共通のカードと欄を並べる。 */
+/* よく使う6つを先に出し、残りも同じ選ぶカードで広げる。 */
 const PRIMARY_TYPES: FriendFieldType[] = ['text', 'textarea', 'select', 'multi_select', 'date', 'number']
 const SECONDARY_TYPES: FriendFieldType[] = ['datetime', 'time', 'checkbox', 'url', 'tel', 'email', 'image', 'pdf']
 export const FIELD_TYPE_WORDS: Record<FriendFieldType, string> = {
@@ -57,19 +49,27 @@ export const FIELD_TYPE_WORDS: Record<FriendFieldType, string> = {
   image: '画像',
   pdf: 'PDF',
 }
-const TYPE_HINTS: Partial<Record<FriendFieldType, string>> = {
+const TYPE_HINTS: Record<FriendFieldType, string> = {
   text: '名前・番号など',
   textarea: '長い文',
   select: '都道府県など',
   multi_select: '興味のあることなど',
   date: '生年月日など',
   number: '回数・金額など',
+  datetime: '予約の日時など',
+  time: '希望の時刻など',
+  checkbox: '同意の有無など',
+  url: 'Webサイトなど',
+  tel: '連絡先の電話など',
+  email: '連絡先のメールなど',
+  image: '写真など',
+  pdf: '書類など',
 }
-const TYPE_ICONS: Partial<Record<FriendFieldType, typeof Type>> = {
+const TYPE_ICONS: Record<FriendFieldType, typeof Type> = {
   text: Type, textarea: AlignLeft, select: CircleDot, multi_select: ListChecks, date: Calendar, number: Hash,
+  datetime: Calendar, time: Clock, checkbox: ToggleLeft, url: Link2, tel: Phone, email: Mail, image: Image, pdf: FileText,
 }
 /* 「時刻」は保存できるようになった（時刻の口・既定値は HH:MM）。ほかの種類と同じく押して選ぶ。 */
-const TYPE_COUNT = PRIMARY_TYPES.length + SECONDARY_TYPES.length
 const NEEDS_OPTIONS = new Set<FriendFieldType>(['select', 'multi_select'])
 const FILE_TYPES = new Set<FriendFieldType>(['image', 'pdf'])
 /* 選択肢は絵のとおり3つの欄から（足すと増える）。 */
@@ -144,6 +144,7 @@ export default function FieldEditor({
   const [fieldKey, setFieldKey] = useState(host && field ? field.fieldKey : '')
   const [keyTouched, setKeyTouched] = useState(false)
   const [type, setType] = useState<FriendFieldType>(field?.type ?? 'text')
+  const [showMoreTypes, setShowMoreTypes] = useState(false)
   const [options, setOptions] = useState<string[]>(field?.options ?? [])
   const [defaultValue, setDefaultValue] = useState(stored.single)
   const [defaultOptions, setDefaultOptions] = useState<string[]>(stored.multi)
@@ -165,7 +166,7 @@ export default function FieldEditor({
   }
   const fieldError = (key: string) => validationTarget === key && validationError
     ? <p className={styles.fieldError} role="alert" id={`ff-error-${key}`}>{validationError}</p> : null
-  useEffect(() => { setValidationError(''); setValidationTarget('') }, [name, fieldKey, options, defaultValue, defaultOptions, ecFieldPath])
+  useEffect(() => { setValidationError(''); setValidationTarget('') }, [name, fieldKey, type, options, defaultValue, defaultOptions, ecFieldPath])
 
   const optionList = useMemo(() => options.map((value) => value.trim()).filter(Boolean), [options])
   const nameDuplicates = useMemo(() => findDuplicateNames(siblings, name, field?.id ?? null), [siblings, name, field?.id])
@@ -221,6 +222,7 @@ export default function FieldEditor({
       ecFieldPath: ecIsMaster ? ecFieldPath.trim() : '',
     }), [name, fieldKey, effectiveType, folderId, optionList, host, options, field?.optionDefinitions, defaultOptions, defaultValue, isPersonal, isStarred, ecIsMaster, ecFieldPath])
   useEffect(() => { onDraftChange?.(draftValues) }, [draftValues, onDraftChange])
+  const visibleTypes = [...PRIMARY_TYPES, ...SECONDARY_TYPES.filter(item => showMoreTypes || effectiveType === item)]
   const typeLocked = mode === 'edit' || locked
   const optionsActive = NEEDS_OPTIONS.has(effectiveType) && !locked
   const optionsDisabledReason = locked ? 'この情報欄は編集できません' : !optionsActive ? '種類が選択肢の項目のときに追加できます' : undefined
@@ -228,7 +230,7 @@ export default function FieldEditor({
   const shownKey = mode === 'create' ? (fieldKey.trim() || 'pet_name') : (field?.fieldKey ?? '')
 
   const selectType = (next: FriendFieldType) => {
-    if (typeLocked) return
+    if (typeLocked || next === effectiveType) return
     setType(next)
     /* 種類を変えたら既定値は捨てる（見えない古い値が 422 で弾かれるのを防ぐため）。 */
     setDefaultValue('')
@@ -280,22 +282,9 @@ export default function FieldEditor({
   const additionalSettings = (
     <div className={styles.aside}>
       <div className={styles.sideStack}>
-        <Card variant="form" aria-labelledby="ff-more-types">
-          <CardHeader size="stacked" titleId="ff-more-types" title={`種類（つづき：全${TYPE_COUNT}種）`} />
-          <RadioCardGroup className={styles.chipColumn} legend="項目の種類（つづき）">
-            {SECONDARY_TYPES.map((item) => (
-              <RadioCard key={item} variant="row" name="friend-field-secondary-type" value={item}
-                checked={effectiveType === item} disabled={typeLocked}
-                icon={<Star aria-hidden="true" />} title={FIELD_TYPE_WORDS[item]} ariaLabel={FIELD_TYPE_WORDS[item]}
-                onChange={() => selectType(item)} onClick={() => selectType(item)} />
-            ))}
-          </RadioCardGroup>
-        </Card>
-
-        <Card variant="form" aria-labelledby="ff-values" data-field="options">
-          <CardHeader size="stacked" titleId="ff-values" title="値の扱い" />
-          <p className={styles.sideNote}>{`「${FIELD_TYPE_WORDS.select}」「${FIELD_TYPE_WORDS.multi_select}」のときは選択肢を並べます。`}</p>
-          <div className={styles.optionStack}>
+        {!FILE_TYPES.has(effectiveType) ? <Card variant="form" aria-labelledby="ff-values" data-field="options">
+          <CardHeader size="stacked" titleId="ff-values" title={NEEDS_OPTIONS.has(effectiveType) ? '値の扱い' : '既定値の設定'} />
+          {NEEDS_OPTIONS.has(effectiveType) ? <div className={styles.optionStack}>
             {optionRows.map((value, index) => (
               <Field key={index} label="選択肢"><SaveErrorField names={["value","option"]}><TextField
                   ref={index === 0 ? (element) => { validationRefs.current.options = element } : undefined}
@@ -311,9 +300,9 @@ export default function FieldEditor({
             ))}
             {fieldError('options')}
             <span>
-              <Button type="button" disabled={!optionsActive} disabledReason={!locked && !optionsActive ? '種類が選択肢の項目のときに追加できます。' : undefined} title={optionsDisabledReason} onClick={() => setOptions([...optionRows, ''])}>選択肢を足す</Button>
+              <Button type="button" disabled={!optionsActive} title={optionsDisabledReason} onClick={() => setOptions([...optionRows, ''])}>選択肢を足す</Button>
             </span>
-          </div>
+          </div> : null}
           <div className={styles.defaultBox} ref={(element) => { validationRefs.current.default = element }}>
             <Field label="既定値（任意）" htmlFor="ff-default" error={validationTarget === 'default' ? validationError : undefined}>
             {/* 複数選択は登録済みの選択肢から複数選ぶ。単一選択は一覧から1つ選ぶ（R139）。 */}
@@ -331,7 +320,7 @@ export default function FieldEditor({
             />
             </Field>
           </div>
-        </Card>
+        </Card> : null}
 
         <Card variant="form" aria-labelledby="ff-options">
           <CardHeader size="stacked" titleId="ff-options" title="オプション" />
@@ -358,10 +347,10 @@ export default function FieldEditor({
       {!host && mode === 'edit' ? (
         <>
           <h2 className={styles.asideTitle}>いまの使用状況</h2>
-          <dl className={styles.placeList}>
-            <div className={styles.placeRow}><dt>値が入っている友だち</dt><dd>{typeof field?.usageCount === 'number' ? `${formatNumber(field.usageCount)} 人` : '未集計'}</dd></div>
-            {field?.displayTargets?.length ? <div className={styles.placeRow}><dt>使用先</dt><dd>{field.displayTargets.join('・')}</dd></div> : null}
-          </dl>
+          <DetailContent>
+            <DetailField label="値が入っている友だち">{typeof field?.usageCount === 'number' ? `${formatNumber(field.usageCount)} 人` : '未集計'}</DetailField>
+            {field?.displayTargets?.length ? <DetailField label="使用先">{field.displayTargets.join('・')}</DetailField> : null}
+          </DetailContent>
           <p className={styles.asideText}>{field?.isPersonal ? '個人情報として保護されています。見られる・変えられるのは権限のある担当者だけです。' : '個人情報の保護は未設定です。'}</p>
         </>
       ) : null}
@@ -460,13 +449,13 @@ export default function FieldEditor({
         <Card variant="form" gap="normal" aria-labelledby="ff-type">
           <CardHeader size="stacked" titleId="ff-type" title="種類"
             meta={host ? '種類は作ったあと変えられません。別の種類は新しいひな形として作ってください。' : mode === 'edit' ? '種類は変えられません。別の種類にしたいときは一覧の「移行」から新しい項目へ移してください。' : '作ったあとは「移行」でだけ変えられます'} />
-          <RadioCardGroup className={styles.typeGrid} legend="項目の種類（よく使う）">
-            {PRIMARY_TYPES.map((item) => {
-              const Icon = TYPE_ICONS[item] ?? Type
+          <RadioCardGroup id="ff-type-choices" columns={3} legend="項目の種類">
+            {visibleTypes.map((item) => {
+              const Icon = TYPE_ICONS[item]
               return (
                 <RadioCard
                   key={item}
-                  name="friend-field-primary-type"
+                  name="friend-field-type"
                   value={item}
                   checked={effectiveType === item}
                   disabled={typeLocked}
@@ -475,11 +464,13 @@ export default function FieldEditor({
                   ariaLabel={FIELD_TYPE_WORDS[item]}
                   note={TYPE_HINTS[item]}
                   onChange={(value) => selectType(value as FriendFieldType)}
-                  onClick={() => { if (effectiveType === item) selectType(item) }}
                 />
               )
             })}
           </RadioCardGroup>
+          {!typeLocked ? <span><Button type="button" aria-expanded={showMoreTypes} aria-controls="ff-type-choices" onClick={() => setShowMoreTypes(!showMoreTypes)}>
+            {showMoreTypes ? 'ほかの種類を閉じる' : 'ほかの種類を見る'}
+          </Button></span> : null}
         </Card>
         {additionalSettings}
       </CreatePage>
