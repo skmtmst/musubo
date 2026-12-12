@@ -1,5 +1,6 @@
 'use client'
 import { describeApiFailure } from '@/components/shared/api-error-message'
+import { DialogColumns } from '@/components/shared/dialog'
 import { requiredText } from '@/lib/form-requirement'
 import { missingInputsReason } from '@/lib/required-input-reason'
 import { focusFieldById } from '@/lib/use-form-errors'
@@ -298,32 +299,37 @@ export function UploadDialogV8({ open, onClose, onDone, projectId: initialProjec
           <p className={styles.note}>まずプロジェクトを作ってください。画像はプロジェクトの中に入ります。</p>
         ) : (
           <>
-            <div className={styles.field}><Field label="入れるプロジェクト" requirement={uploadProjectRequirement} error={attempted ? uploadProjectRequirement.check(projectId) : undefined} htmlFor={`${uid}-project`}><div className={styles.full}>
-                <SaveErrorField names={["projectId","project_id"]}><EntitySelect
-                  kind="hq_project" aria-label="入れるプロジェクト"
-                  size="full"
-                  id={`${uid}-project`}
-                  value={projectId}
-                  disabled={loading}
-                  onChange={setProjectId}
-                  options={projects.map((p) => ({ ...entityOptionMetadata(p), value: p.id, label: p.name }))}
-                /></SaveErrorField>
-              </div></Field></div>
-            <SaveErrorField names={["filePreview","file_preview"]}><MediaSlot
-              title="画像を追加"
-              invalid={attempted && !file}
-              error={attempted && !file ? '取り込む画像を選んでください。' : undefined}
-              previewAlt={file?.name}
-              value={filePreview}
-              fit="contain"
-              accept={BANNER_UPLOAD_ACCEPT.join(',')}
-              /* 絵 ：大きさの上限も形式と同じ行に書く（「？」に隠さない）。 */
-              maxBytes={BANNER_UPLOAD_MAX_BYTES}
-              busy={uploading}
-              onFile={(next) => pickFile(next)}
-              onRemove={() => setFile(null)}
-            /></SaveErrorField>
-            {file ? <p className={styles.dropText} ><TruncatedText value={String(file.name ?? '')} /></p> : null}
+              <DialogColumns summary={<div className={styles.form}>
+                <div className={styles.field}><Field label="入れるプロジェクト" requirement={uploadProjectRequirement} error={attempted ? uploadProjectRequirement.check(projectId) : undefined} htmlFor={`${uid}-project`}><div className={styles.full}>
+                  <SaveErrorField names={["projectId", "project_id"]}><EntitySelect
+                    kind="hq_project" aria-label="入れるプロジェクト"
+                    size="full"
+                    id={`${uid}-project`}
+                    value={projectId}
+                    disabled={loading}
+                    onChange={setProjectId}
+                    options={projects.map((p) => ({ ...entityOptionMetadata(p), value: p.id, label: p.name }))}
+                  /></SaveErrorField>
+                </div></Field></div>
+              </div>}>
+                <div className={styles.form}>
+                  <SaveErrorField names={["filePreview", "file_preview"]}><MediaSlot
+                    title="画像を追加"
+                    invalid={attempted && !file}
+                    error={attempted && !file ? '取り込む画像を選んでください。' : undefined}
+                    previewAlt={file?.name}
+                    value={filePreview}
+                    fit="contain"
+                    accept={BANNER_UPLOAD_ACCEPT.join(',')}
+                    /* 絵 ：大きさの上限も形式と同じ行に書く（「？」に隠さない）。 */
+                    maxBytes={BANNER_UPLOAD_MAX_BYTES}
+                    busy={uploading}
+                    onFile={(next) => pickFile(next)}
+                    onRemove={() => setFile(null)}
+                  /></SaveErrorField>
+                  {file ? <p className={styles.dropText} ><TruncatedText value={String(file.name ?? '')} /></p> : null}
+                </div>
+              </DialogColumns>
           </>
         )}
     </BannerDialogFrame>
