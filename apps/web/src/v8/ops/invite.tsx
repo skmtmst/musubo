@@ -168,7 +168,7 @@ export default function OpsInviteV8() {
           </>
         ) : (
           <form onSubmit={(event) => void submit(event)} noValidate className={styles.form}>
-            {error ? <Notice tone="danger" appearance="embedded" message={error} /> : null}
+            {error ? <Notice tone="danger" message={error} /> : null}
             {usedInvite && error ? <Button href="/ops/login" className={styles.wide}>運営のログインへ</Button> : null}
             <div className={styles.field}><Field label="メールアドレス" htmlFor="ops-invite-email"><SaveErrorField names={["email","check?.email"]}><TextField id="ops-invite-email" type="email" value={check?.email ?? ''} readOnly /></SaveErrorField></Field></div>
             {check?.needsPassword ? (

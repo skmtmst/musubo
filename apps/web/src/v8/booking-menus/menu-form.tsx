@@ -956,7 +956,7 @@ export default function MenuFormV8() {
 
   const previewContent = <PreviewFirst preview={<>
           <p className={shell.sideTitle}>お客さまの予約画面</p>
-          {hiddenMenuFields ? <Notice appearance="embedded" tone="warn">{`${hiddenMenuFields.name}さんには「${draftMenu.name}」は見えません（${hiddenMenuFields.reason}）`}</Notice> : null}
+          {hiddenMenuFields ? <Notice tone="warn">{`${hiddenMenuFields.name}さんには「${draftMenu.name}」は見えません（${hiddenMenuFields.reason}）`}</Notice> : null}
           <>
             <LiffPhoneMenuStep categoryTone="customer"
               menus={menus.filter((menu) => menu.id !== editTarget?.id)}
@@ -1282,7 +1282,7 @@ export default function MenuFormV8() {
                   ]}
                 /></SaveErrorField>
               )}
-              {unavailableTag && <Notice appearance="embedded" tone="warn" role="alert">設定されていたタグは整理済みか、このアカウントのタグではありません。選び直すか「なし」にしてください。</Notice>}
+              {unavailableTag && <Notice tone="warn" role="alert">設定されていたタグは整理済みか、このアカウントのタグではありません。選び直すか「なし」にしてください。</Notice>}
               <div className={styles.toggleLineLead}>
                 <SaveErrorField names={["askQuestion","ask_question"]}><Toggle
                   label="予約するときに質問を出す"
