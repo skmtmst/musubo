@@ -112,6 +112,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => { root.unmount() })
   host.remove()
+  document.body.querySelectorAll('[data-design-part="dialog"]').forEach((node) => node.remove())
   vi.unstubAllGlobals()
   delete document.documentElement.dataset.theme
 })
@@ -127,12 +128,17 @@ async function render() {
 
 const buttons = () => Array.from(host.querySelectorAll('button'))
 const buttonByText = (text: string) => buttons().find((button) => button.textContent?.includes(text))
+const dialogConfirmButton = () =>
+  Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button, [role="alertdialog"] button'))
+    .find((button) => button.textContent?.includes('もう一度実行する'))
 
 
 describe('OPS-C02 synthetic retry failures',()=>{
  it('all ordinary failures are presented as no retryable work',async()=>{
  failRetries=true;await render();
  await act(async()=>{buttonByText('失敗した処理をもう一度')?.click()});
+ expect(retried).toEqual([]);
+ await act(async()=>{dialogConfirmButton()?.click()});
  for(let i=0;i<6;i++) await act(async()=>{await new Promise(r=>setTimeout(r,0))});
  expect(retried).toEqual(['run-f1','run-f2']);
  expect(host.textContent).toContain('2 件をもう一度実行できませんでした');expect(host.textContent).not.toContain('もう一度実行できる処理はありませんでした。');
@@ -140,6 +146,8 @@ describe('OPS-C02 synthetic retry failures',()=>{
  it('success control displays actual completed count',async()=>{
  failRetries=false;await render();
  await act(async()=>{buttonByText('失敗した処理をもう一度')?.click()});
+ expect(retried).toEqual([]);
+ await act(async()=>{dialogConfirmButton()?.click()});
  for(let i=0;i<6;i++) await act(async()=>{await new Promise(r=>setTimeout(r,0))});
  expect(retried).toEqual(['run-f1','run-f2']);
  expect(host.textContent).toContain('失敗した処理を2 件もう一度実行しました。');

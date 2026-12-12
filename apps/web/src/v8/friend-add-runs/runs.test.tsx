@@ -111,6 +111,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => { root.unmount() })
   host.remove()
+  document.body.querySelectorAll('[data-design-part="dialog"]').forEach((node) => node.remove())
   vi.unstubAllGlobals()
   delete document.documentElement.dataset.theme
 })
@@ -126,6 +127,9 @@ async function render() {
 
 const buttons = () => Array.from(host.querySelectorAll('button'))
 const buttonByText = (text: string) => buttons().find((button) => button.textContent?.includes(text))
+const dialogEl = () => document.querySelector<HTMLElement>('[role="dialog"], [role="alertdialog"]')
+const dialogButtonByText = (text: string) =>
+  Array.from(dialogEl()?.querySelectorAll('button') ?? []).find((button) => button.textContent?.includes(text))
 
 describe('実行結果の言葉', () => {
   it('以前からの友だちで案内を送らなかった記録は「再追加」', () => {
@@ -165,16 +169,98 @@ describe('実行結果の画面（REIxB）', () => {
     expect(nav.replace).not.toHaveBeenCalled()
   })
 
-  it('「失敗した処理をもう一度」は今のページの失敗だけを順に実行する', async () => {
+  it('「失敗した処理をもう一度」は確認窓で取り消すと0回、確定すると今のページの失敗だけを1回ずつ実行し二重実行を防ぐ', async () => {
+    let releaseFirst!: () => void
+    const originalFetch = globalThis.fetch
+    let gated = true
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input))
+      if (gated && url.pathname === '/api/friend-add-runs/run-f1/retry' && init?.method === 'POST') {
+        gated = false
+        retried.push('run-f1')
+        await new Promise<void>((resolve) => { releaseFirst = resolve })
+        return json({ success: true, data: { status: 'completed', retried: 1 } })
+      }
+      return originalFetch(input, init)
+    })
+
     await render()
     const retryAll = buttonByText('失敗した処理をもう一度')
     expect(retryAll).toBeTruthy()
+
     await act(async () => { retryAll?.click() })
-    for (let i = 0; i < 6; i += 1) {
+    expect(dialogEl()?.textContent).toContain('失敗した処理をもう一度実行しますか？')
+    expect(dialogEl()?.textContent).toContain('2 件')
+    expect(retried).toEqual([])
+
+    await act(async () => { dialogButtonByText('キャンセル')?.click() })
+    expect(dialogEl()).toBeNull()
+    expect(retried).toEqual([])
+
+    await act(async () => { buttonByText('失敗した処理をもう一度')?.click() })
+    const confirm = dialogButtonByText('もう一度実行する')
+    expect(confirm).toBeTruthy()
+    await act(async () => {
+      confirm?.click()
+      confirm?.click()
+    })
+    expect(retried).toEqual(['run-f1'])
+
+    await act(async () => { releaseFirst() })
+    for (let i = 0; i < 8; i += 1) {
       await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
     }
+    expect(dialogEl()).toBeNull()
     expect(retried).toEqual(['run-f1', 'run-f2'])
     expect(host.textContent).toContain('失敗した処理を2 件もう一度実行しました。')
+  })
+
+  it('行の「もう一度実行」も確認窓で取り消すと0回、確定で対象1件だけを1回実行し連打を防ぐ', async () => {
+    let releaseRetry!: () => void
+    const originalFetch = globalThis.fetch
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input))
+      const match = url.pathname.match(/^\/api\/friend-add-runs\/([^/]+)\/retry$/)
+      if (match && init?.method === 'POST') {
+        retried.push(decodeURIComponent(match[1]))
+        await new Promise<void>((resolve) => { releaseRetry = resolve })
+        return json({ success: true, data: { status: 'completed', retried: 1 } })
+      }
+      return originalFetch(input, init)
+    })
+
+    await render()
+    const menuOf = (name: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${withHonorific(name)}の記録の操作"]`)
+    await act(async () => { menuOf('見本 122')?.click() })
+    const menuRetry = () => Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).find((el) => el.textContent?.includes('もう一度実行'))
+    expect(menuRetry()).toBeTruthy()
+    await act(async () => { menuRetry()?.click() })
+
+    expect(dialogEl()?.textContent).toContain('失敗した処理をもう一度実行しますか？')
+    expect(dialogEl()?.textContent).toContain('見本 122')
+    expect(retried).toEqual([])
+
+    await act(async () => { dialogButtonByText('キャンセル')?.click() })
+    expect(dialogEl()).toBeNull()
+    expect(retried).toEqual([])
+
+    await act(async () => { menuOf('見本 122')?.click() })
+    await act(async () => { menuRetry()?.click() })
+    const confirm = dialogButtonByText('もう一度実行する')
+    expect(confirm).toBeTruthy()
+    await act(async () => {
+      confirm?.click()
+      confirm?.click()
+    })
+    expect(retried).toEqual(['run-f1'])
+
+    await act(async () => { releaseRetry() })
+    for (let i = 0; i < 8; i += 1) {
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+    }
+    expect(dialogEl()).toBeNull()
+    expect(retried).toEqual(['run-f1'])
+    expect(host.textContent).toContain('失敗した処理をもう一度実行しました。')
   })
 
   it('閲覧のみには一時停止・もう一度実行を灰色で残し、起動させない', async () => {
