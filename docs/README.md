@@ -1916,3 +1916,6 @@
 - [画面番号とファイルの検出理由を読む](release-log/unreleased/0000-kenta-check-identifiers-and-reasons.md)
 
 - [対応マークの自動変更・使用先・空表示](release-log/unreleased/0000-kenta-mark-list-guidance.md)
+
+
+- [予約する相手の切り替えと通知チェック](release-log/unreleased/0000-kenta-booking-customer-choice.md)
