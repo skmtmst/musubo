@@ -1,3 +1,4 @@
+import { clearDraftDefault } from './rich-menu-draft-default.js';
 import { inputJsonBoundary } from '../lib/input-errors.js';
 
 import { Hono } from 'hono';
@@ -17,6 +18,8 @@ import { post__api_rich_menu_groups_groupId_test_apply_revert_1 } from './rich-m
 
 export const richMenuGroups = new Hono<Env>();
 export { manualPublishShellName } from './rich-menu-groups-definition.js';
+
+richMenuGroups.post('/api/rich-menu-groups/:groupId/clear-draft-default', requireDeliveryAccess('richMenus'), inputJsonBoundary(), clearDraftDefault);
 
 // ----- Routes -----
 

@@ -36,6 +36,7 @@ function Host() {
   const [value, onChange] = useState(EMPTY_BASICS)
   return React.createElement(ReminderBasicsFormV8, {
     value,
+    autoSelectBookingFolder: true,
     onChange,
     appliedTemplateId: null,
     pendingFieldMatch: null,

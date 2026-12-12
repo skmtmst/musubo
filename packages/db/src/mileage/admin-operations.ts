@@ -284,13 +284,21 @@ export async function reorderMileageEarningRules(
   ).bind(index, input.updatedByStaffId ?? null, now, id, input.lineAccountId)));
 }
 
+function readEarningConditions(raw: unknown): Record<string, unknown> | null {
+  if (raw === null || raw === undefined || raw === '') return {};
+  try {
+    const value: unknown = JSON.parse(String(raw));
+    return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
+  } catch { return null; }
+}
+
 export async function getMileageEarningRulesV6(
   db: D1Database,
   input: { lineAccountId: string; limit: number; offset: number },
 ) {
   const [rows, counts] = await Promise.all([
     db.prepare(
-      `SELECT r.id, r.name, r.event_type, r.source, r.amount, r.initial_status,
+      `SELECT r.id, r.name, r.event_type, r.source, r.amount, r.initial_status, r.conditions,
               r.is_active, r.valid_from, r.valid_until, r.created_at, r.updated_at,
               r.published_version_number,
               d.version, d.draft_json, d.updated_at AS draft_updated_at,
@@ -298,11 +306,11 @@ export async function getMileageEarningRulesV6(
                 JOIN friends ef ON ef.id = ee.actor_friend_id
                WHERE ef.line_account_id = ? AND ee.event_type = r.event_type
                  AND (r.source IS NULL OR r.source = ee.source)
-                 AND ee.occurred_at >= datetime('now', '-30 days')) AS eligible_30d,
+                 AND julianday(ee.occurred_at) >= julianday('now', '-30 days')) AS eligible_30d,
               (SELECT COUNT(*) FROM mileage_ledger ml
                 JOIN friends lf ON lf.id = ml.beneficiary_friend_id
                WHERE lf.line_account_id = ? AND ml.mileage_rule_id = r.id
-                 AND ml.entry_type = 'grant' AND ml.occurred_at >= datetime('now', '-30 days')) AS granted_30d,
+                 AND ml.entry_type = 'grant' AND julianday(ml.occurred_at) >= julianday('now', '-30 days')) AS granted_30d,
               /*
                * R53: 回数ではなく台帳の実額を合計する。下書き金額を
                * 後から変えても、過ぎた付与の額は変わらない。
@@ -310,7 +318,7 @@ export async function getMileageEarningRulesV6(
               (SELECT COALESCE(SUM(ml.amount), 0) FROM mileage_ledger ml
                 JOIN friends lf ON lf.id = ml.beneficiary_friend_id
                WHERE lf.line_account_id = ? AND ml.mileage_rule_id = r.id
-                 AND ml.entry_type = 'grant' AND ml.occurred_at >= datetime('now', '-30 days')) AS granted_miles_30d
+                 AND ml.entry_type = 'grant' AND julianday(ml.occurred_at) >= julianday('now', '-30 days')) AS granted_miles_30d
          FROM mileage_earning_rule_drafts d
          JOIN mileage_rules r ON r.id = d.rule_id
         WHERE d.line_account_id = ?
@@ -331,6 +339,7 @@ export async function getMileageEarningRulesV6(
       const grantedMiles = Number(row.granted_miles_30d ?? 0);
       return {
         id: String(row.id),
+        conditions: readEarningConditions(row.conditions),
         published: {
           name: String(row.name), eventType: String(row.event_type), source: row.source ?? null,
           amount: Number(row.amount), initialStatus: row.initial_status,
@@ -382,7 +391,7 @@ export async function getMileageFriendsV6(
   /*
    * SQLite の datetime('now','start of month') は UTC の月初を返し、
    * 日本時間の月初 0〜9 時に前月の記録を今月へ混ぜていた。JST の月初を
-   * こちらで計算し、JST 表記の occurred_at と同じ形の文字列で渡す。
+   * こちらで計算し、表記が UTC・JST のどちらでも瞬間として比較する。
    */
   const monthStart = jstMonthStartString();
   const ctes = `WITH selected AS (
@@ -405,8 +414,8 @@ export async function getMileageFriendsV6(
            SUM(CASE WHEN ml.status = 'pending' THEN ml.amount ELSE 0 END) AS pending,
            SUM(CASE WHEN ml.entry_type = 'grant' AND ml.amount > 0 THEN ml.amount ELSE 0 END) AS lifetime_earned,
            ABS(SUM(CASE WHEN ml.entry_type = 'spend' AND ml.amount < 0 THEN ml.amount ELSE 0 END)) AS spent,
-           SUM(CASE WHEN ml.occurred_at >= ? THEN ml.amount ELSE 0 END) AS month_change,
-           MAX(ml.occurred_at) AS last_changed_at
+           SUM(CASE WHEN julianday(ml.occurred_at) >= julianday(?) THEN ml.amount ELSE 0 END) AS month_change,
+           strftime('%Y-%m-%dT%H:%M:%f+09:00', MAX(julianday(ml.occurred_at)), '+9 hours') AS last_changed_at
       FROM keys k
       LEFT JOIN mileage_ledger ml ON ml.program_id = 'default' AND (
         (k.user_id IS NOT NULL AND (
@@ -423,7 +432,7 @@ export async function getMileageFriendsV6(
            SUM(CASE WHEN datetime(l.expires_at) <= datetime('now', '+30 days')
                     THEN l.remaining_amount ELSE 0 END) AS amount,
            COUNT(*) AS lot_count,
-           MIN(l.expires_at) AS next_expires_at
+           strftime('%Y-%m-%dT%H:%M:%f+09:00', MIN(julianday(l.expires_at)), '+9 hours') AS next_expires_at
       FROM keys k JOIN mileage_grant_lots l ON l.program_id = 'default' AND l.beneficiary_key = k.beneficiary_key
      WHERE l.status = 'available' AND l.remaining_amount > 0 AND l.expires_at IS NOT NULL
        AND datetime(l.expires_at) > datetime('now')
@@ -444,7 +453,7 @@ export async function getMileageFriendsV6(
                 AND (lf.line_account_id IN (SELECT value FROM json_each(?))
                   OR (ml.beneficiary_friend_id IS NULL AND ml.beneficiary_user_id IS NOT NULL AND EXISTS(
                     SELECT 1 FROM friends vf WHERE vf.user_id=ml.beneficiary_user_id AND vf.line_account_id IN (SELECT value FROM json_each(?)))))
-              ORDER BY datetime(ml.occurred_at) DESC,datetime(ml.created_at) DESC,ml.id DESC LIMIT 1) AS last_action_json
+              ORDER BY julianday(ml.occurred_at) DESC,julianday(ml.created_at) DESC,ml.id DESC LIMIT 1) AS last_action_json
        FROM selected s LEFT JOIN ledger l ON l.beneficiary_key = s.beneficiary_key
        LEFT JOIN expiring e ON e.beneficiary_key = s.beneficiary_key
       WHERE (? = '' OR s.display_name LIKE '%' || ? || '%')

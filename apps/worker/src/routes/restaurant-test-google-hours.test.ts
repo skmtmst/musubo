@@ -58,3 +58,48 @@ it('Google接続後は特別営業時間を指定日の正として返し、旧�
   database.raw.prepare("UPDATE rt_google_connections SET status='expired' WHERE store_id='store-ginza'").run();
   expect((await (await request(path)).json() as any).data.hours).toBeNull();
 });
+
+const hoursPath = '/api/restaurant-test/opening-hours?account_id=account-1&storeId=store-ginza';
+it('未設定と手入力の全休・営業を区別する', async () => {
+  expect((await (await request(hoursPath)).json() as any).data.hoursStatus).toBe('unconfigured');
+  const hours = Array.from({ length: 7 }, (_, weekday) => ({ weekday, periods: [] as { opensAt: string; closesAt: string }[] }));
+  await request(hoursPath, 'PUT', { storeId: 'store-ginza', hours, expectedVersion: 0 });
+  expect((await (await request(hoursPath)).json() as any).data.hoursStatus).toBe('closed');
+  hours[1].periods = [{ opensAt: '10:00', closesAt: '19:00' }];
+  await request(hoursPath, 'PUT', { storeId: 'store-ginza', hours, expectedVersion: 1 });
+  expect((await (await request(hoursPath)).json() as any).data.hoursStatus).toBe('available');
+});
+it.each([
+  ['connected', 'OPEN', true, 'available'],
+  ['connected', 'OPEN', false, 'closed'],
+  ['connected', 'CLOSED_TEMPORARILY', false, 'temporarily_closed'],
+  ['connected', 'CLOSED_PERMANENTLY', false, 'permanently_closed'],
+  ['expired', 'OPEN', true, 'unavailable'],
+  ['disconnected', 'OPEN', true, 'unavailable'],
+  ['no_permission', 'OPEN', true, 'unavailable'],
+  ['pending_location', 'OPEN', true, 'unavailable'],
+] as const)('Google %s/%s/%s を %s と返す（予約側の設定と一致する）', async (status, openStatus, hasHours, expected) => {
+  const location = 'accounts/111/locations/222';
+  database.raw.prepare("INSERT INTO rt_opening_hours_settings(store_id,hours_json,updated_by) VALUES(?,?,'google_business')").run('store-ginza', JSON.stringify(Array.from({ length: 7 }, (_, weekday) => ({ weekday, periods: [] }))));
+  database.raw.prepare(`INSERT INTO rt_google_connections(id,store_id,location_name,refresh_token_enc,status) VALUES(?,?,?,?,?)`)
+    .run('google-1', 'store-ginza', location, 'encrypted', status);
+  const regularHours = Object.fromEntries(['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY']
+    .map(day => [day, hasHours ? [{ open: '10:00', close: '19:00' }] : []]));
+  database.raw.prepare(`INSERT INTO rt_google_profiles(store_id,location_name,profile_json,fingerprint,fetched_at,updated_at) VALUES(?,?,?,?,?,?)`)
+    .run('store-ginza', location, JSON.stringify({ profile: { name: 'locations/222', openStatus, regularHours, regularHoursKnown: true, specialHours: [] } }), 'fp', '2026-12-11', '2026-12-11');
+  const data = (await (await request(hoursPath)).json() as any).data;
+  expect(data.hoursStatus).toBe(expected);
+  if (expected === 'unavailable') expect(data.hours).toBeNull();
+  if (expected === 'available') {
+    database.raw.prepare('DELETE FROM rt_opening_hours_settings WHERE store_id=?').run('store-ginza');
+    expect((await (await request(hoursPath)).json() as any).data).toMatchObject({ hours: null, hoursStatus: 'unavailable' });
+  }
+});
+it('取得できないGoogleの写しを、以前の手入力の全休で代用しない', async () => {
+  await request(hoursPath, 'PUT', { storeId: 'store-ginza', hours: Array.from({ length: 7 }, (_, weekday) => ({ weekday, periods: [] })), expectedVersion: 0 });
+  database.raw.prepare(`INSERT INTO rt_google_connections(id,store_id,location_name,refresh_token_enc,status) VALUES(?,?,?,?,?)`)
+    .run('google-1', 'store-ginza', 'accounts/111/locations/222', 'encrypted', 'connected');
+  const data = (await (await request(hoursPath)).json() as any).data;
+  expect(data.hoursStatus).toBe('unavailable');
+  expect(data.hours).toBeNull();
+});

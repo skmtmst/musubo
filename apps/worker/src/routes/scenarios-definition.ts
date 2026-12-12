@@ -47,6 +47,9 @@ export /**
  */
 const requireScenarioEditBoundary: MiddlewareHandler<Env> = async (c, next) => {
   const staff = c.get('staff');
+  const stepId = c.req.param('stepId');
+  if (stepId && !await c.env.DB.prepare('SELECT id FROM scenario_steps WHERE id=? AND scenario_id=?')
+    .bind(stepId,c.req.param('id')).first()) return fail(c,404,'STEP_NOT_FOUND');
   if (staff && (staff.role === 'owner' || staff.role === 'admin')) {
     await next();
     return;
@@ -62,13 +65,6 @@ const requireScenarioEditBoundary: MiddlewareHandler<Env> = async (c, next) => {
       return c.json({ success: false, error: 'この機能を操作する権限がありません' }, 403);
     }
     return fail(c, 404, 'SCENARIO_NOT_FOUND');
-  }
-  // スタッフが別のシナリオの通をIDだけで更新・削除しないようにする。
-  const stepId = c.req.param('stepId');
-  if (stepId) {
-    const step = await c.env.DB.prepare('SELECT id FROM scenario_steps WHERE id = ? AND scenario_id = ?')
-      .bind(stepId, scenario.id).first();
-    if (!step) return fail(c, 404, 'STEP_NOT_FOUND');
   }
   await next();
 }

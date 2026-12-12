@@ -246,8 +246,8 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
     return scoped
   }, [data.reservations, store, view, day, todayRows])
 
-  const save = useCallback(async (action: () => Promise<unknown>, success: string, onCommitted?: () => boolean) => {
-    const ok = await mutate(action, success, onCommitted ? { onCommitted } : undefined)
+  const save = useCallback(async (action: () => Promise<unknown>, success: string, onCommitted?: () => boolean, rethrow?: (error: unknown) => boolean) => {
+    const ok = await mutate(action, success, { onCommitted, rethrow })
     if (ok) setMonthRevision(revision => revision + 1)
     /* 失敗時は取り直す（競合 409 の古い表示で残さない）。 */
     if (!ok) void reload()
@@ -387,7 +387,7 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
 
   if (phone) {
     return (
-      <PhoneReservation accountStyle={accountStyle.stale ? null : accountStyle.data?.style ?? null} staffRole={role} canUseAlternateBooking={canUseAlternateBooking}
+      <PhoneReservation allergyAccountId={store?.line_account_id ?? null} accountStyle={accountStyle.stale ? null : accountStyle.data?.style ?? null} staffRole={role} canUseAlternateBooking={canUseAlternateBooking}
         tableDefinition={ctx.tableDefinition}
         storeId={storeId}
         storeName={store?.name || ''}
@@ -397,11 +397,11 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
         preset={phone}
         onBack={() => onPhone(null)}
         onSave={(body) => newLock ? Promise.resolve(false) : save(() => (body.kind === 'hold'
-          ? restaurantTestApi.holdReservation(accountId, { storeId, startsAt: String(body.startsAt), endsAt: String(body.endsAt), guestCount: Number(body.guestCount), tableId: (body.tableId as string | null) ?? null, holdMinutes: Number(body.holdMinutes), note: String(body.allergyNote || '電話のお客さま用') })
+          ? restaurantTestApi.holdReservation(accountId, { storeId, startsAt: String(body.startsAt), endsAt: String(body.endsAt), guestCount: Number(body.guestCount), tableId: (body.tableId as string | null) ?? null, holdMinutes: Number(body.holdMinutes), note: String(body.note || '電話のお客さま用'), allergies: body.allergies as import('@line-crm/shared').RestaurantReservationAllergy[] | undefined })
           : restaurantTestApi.createReservation(accountId, body).then((res) => {
             if (body.notifyLine && !res.data.lineNotice.sent) setLineWarning('予約は保存しました。LINE の確認は送れていません。友だちの連携と送信の状態を確かめてください。')
             return res
-          })), body.kind === 'hold' ? '枠を押さえました。期限になると解除します。' : '台帳に入れました。', () => { if (editContext.current.accountId !== accountId || editContext.current.storeId !== storeId) return false; onPhone(null); return true })}
+          })), body.kind === 'hold' ? '枠を押さえました。期限になると解除します。' : '台帳に入れました。', () => { if (editContext.current.accountId !== accountId || editContext.current.storeId !== storeId) return false; onPhone(null); return true }, isReservationInputError)}
       />
     )
   }
@@ -512,6 +512,9 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
         onEdit={(id) => { setDetailId(''); setOpenId(id) }}
       />
       <EditReservationDialog
+        accountId={accountId}
+        allergyAccountId={store?.line_account_id ?? null}
+        staffRole={role}
         key={editTarget?.sequence ?? 0}
         reservation={opened}
         missing={missing}
@@ -550,6 +553,7 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
         }}
       />
       <ReservationCreateDialog
+        allergyAccountId={store?.line_account_id ?? null}
         open={Boolean(createPreset)}
         accountId={accountId}
         storeId={storeId}
@@ -628,11 +632,11 @@ function LedgerBody({ ctx, view, day, period, status, search, page, source, phon
  * 今日・今週・今月は月の取り直し、一覧は期間・状態・ページ送り（今と同じ口）。
  * `?view=list|week|month`・`?date=YYYY-MM-DD`・`?source=<予約元>`・`?store=<店舗>` を受け付ける。
  */
-export default function ReservationsPage() {
+export default function ReservationsPage({ embedded = false, storeId: dashboardStoreId = '', initialDate, revision = 0 }: { embedded?: boolean; storeId?: string; initialDate?: string; revision?: number } = {}) {
   // URLを読む前に外枠を開くと、先頭の店舗が一度選ばれるため、読めてから開く。
   const [requestedStoreId, setRequestedStoreId] = useState<string | null>(null)
-  const [view, setView] = useState<LedgerView>('today')
-  const [day, setDay] = useState<Date>(() => new Date())
+  const [view, setView] = useState<LedgerView>(embedded ? 'list' : 'today')
+  const [day, setDay] = useState<Date>(() => initialDate ? new Date(`${initialDate}T00:00:00+09:00`) : new Date())
   const [period, setPeriod] = useState('upcoming')
   const [status, setStatus] = useState('all')
   const [search, setSearch] = useState('')
@@ -643,6 +647,7 @@ export default function ReservationsPage() {
   const [createPreset, setCreatePreset] = useState<ReservationCreatePreset | null>(null)
 
   useEffect(() => {
+    if (embedded) { setRequestedStoreId(dashboardStoreId); return }
     const params = new URLSearchParams(window.location.search)
     setRequestedStoreId(params.get('store') ?? '')
     const v = params.get('view')
@@ -655,7 +660,7 @@ export default function ReservationsPage() {
     if (s) setSource(s)
     const q = params.get('q')
     if (q) setSearch(q)
-  }, [])
+  }, [embedded, dashboardStoreId])
 
   const query = useMemo<ReservationQuery>(() => {
     if (view === 'list') {
@@ -686,7 +691,7 @@ export default function ReservationsPage() {
 
   if (phone) {
     return (
-      <RestaurantShell initialStoreId={requestedStoreId} boardId="rm92Y" title="電話の予約を入れる" description="" bare query={query}>
+      <RestaurantShell revision={revision} pageChrome={!embedded} initialStoreId={requestedStoreId} boardId="rm92Y" title="電話の予約を入れる" description="" bare query={query}>
         {(ctx) => (
           <LedgerBody onView={changeView}
             ctx={ctx} view={view} day={day} period={period} status={status} search={search} page={page} source={source} phone={phone} createPreset={null}
@@ -700,6 +705,9 @@ export default function ReservationsPage() {
   return (
     <RestaurantShell
       initialStoreId={requestedStoreId}
+      revision={revision}
+      bare={embedded}
+      pageChrome={!embedded}
       templateHeading boundary={false}
       boardId={view === 'today' ? 'l9NlC0' : 'Z3FoM'}
       title="予約台帳"

@@ -8,7 +8,6 @@ import Dialog from '@/components/shared/dialog'
 import { emptyValue } from '@/components/shared/empty-value'
 import { Field,FieldError } from '@/components/shared/form-controls'
 import HelpTip from '@/components/shared/help-tip'
-import IconButton from '@/components/shared/icon-button'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
@@ -184,7 +183,7 @@ export function ReviewListV8(props: ReviewListV8Props) {
       ) : leftColumn}
 
       {status === 'pending' && canEdit ? (
-        <BulkBar count={props.selectedPendingCount} total={props.totalPendingCount} onSelectAll={props.onSelectAllPending} onClear={props.onClearSelection} unit="枚" hint={props.allPhotosLoading ? '全ページの写真を確認しています…' : props.allPhotosError ? <><span role="alert">{props.allPhotosError}</span><Button size="compact" onClick={props.onRetryAllPhotos}>もう一度読み込む</Button></> : '審査待ちの写真だけをまとめて処理します'}>
+        <BulkBar filtered={Boolean(props.searchQuery.trim())} count={props.selectedPendingCount} total={props.totalPendingCount} onSelectAll={props.onSelectAllPending} onClear={props.onClearSelection} unit="枚" hint={props.allPhotosLoading ? '全ページの写真を確認しています…' : props.allPhotosError ? <><span role="alert">{props.allPhotosError}</span><Button size="compact" onClick={props.onRetryAllPhotos}>もう一度読み込む</Button></> : '審査待ちの写真だけをまとめて処理します'}>
             <Button variant="secondary" disabled={props.bulkReviewing} onClick={props.onBulkReturn}>
               まとめて見送り
             </Button>
@@ -198,7 +197,6 @@ export function ReviewListV8(props: ReviewListV8Props) {
             >
               <Check size={16} aria-hidden="true" />まとめて採用
             </Button>
-            <IconButton aria-label="選択するのをやめる" title="選ぶのをやめる" onClick={props.onClearSelection}><X size={16} aria-hidden="true" /></IconButton>
         </BulkBar>
       ) : null}
     </PageContent>

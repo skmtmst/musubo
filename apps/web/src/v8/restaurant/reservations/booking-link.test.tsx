@@ -1,3 +1,4 @@
+import { api } from '@/lib/api'
 // @vitest-environment happy-dom
 import React from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -5,12 +6,13 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 const fixture = vi.hoisted(() => ({ link: vi.fn(), role: 'owner' as string }))
 vi.mock('@/lib/restaurant-test-api', () => ({ restaurantTestApi: { reservationLink: fixture.link } }))
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: 'account' }) }))
-vi.mock('@/lib/staff-role', () => ({ useStaffIdentity: () => ({ id: 'owner' }), useStaffRole: () => fixture.role, canManageRole: (role: string) => ['owner', 'admin'].includes(role) }))
+vi.mock('@/lib/staff-role', async original => ({ ...await original<typeof import('@/lib/staff-role')>(), useStaffIdentity: () => ({ id: 'owner' }), useStaffRole: () => fixture.role, canManageRole: (role: string) => ['owner', 'admin'].includes(role) }))
 vi.mock('@/components/shared/style-gate', () => ({ useNewBookingLockReason: () => null }))
 import { HeadControls } from './reservations'
 const props = { storePicker: null, day: new Date('2026-12-10'), storeId: 'store', busy: false, canWrite: true, onCreate: vi.fn(), onHold: vi.fn() }
 const writeText = vi.fn()
 beforeEach(() => {
+  vi.spyOn(api.accountSettings, 'getAllergyOptions').mockResolvedValue({success:true,data:{options:['卵','乳'],version:1}})
  fixture.role = 'owner'
  fixture.link.mockResolvedValue({ success: true, data: { url: 'https://liff.line.me/fixture?page=restaurant&token=entry' } })
  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })

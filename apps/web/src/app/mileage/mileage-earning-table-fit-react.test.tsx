@@ -25,6 +25,7 @@ let ruleValidUntil: string | null = '2026-12-31T00:00:00.000Z'
 function ruleFixture() {
   return {
     id: 'rule-1',
+    conditions: {},
     published: {
       name: 'あいさつでたまる',
       eventType: 'message_received',

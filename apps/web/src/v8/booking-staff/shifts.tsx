@@ -1,4 +1,6 @@
 'use client'
+
+import { PreviewFirst } from '@/components/templates/preview-first'
 import TextLink from '@/components/shared/text-link'
 import { isForbiddenOrRateLimited,permissionDeniedMessage } from '@/components/shared/api-error-message'
 import Button from '@/components/shared/button'
@@ -1120,12 +1122,7 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
   )
 
   const previewContent = <>
-          {previewUrl ? (
-            <div className={layout.sideActions}>
-              <Button href={previewUrl} external className={styles.sideButton}><Smartphone className={styles.btnIcon} aria-hidden="true" />お客さまに見える画面を確かめる</Button>
-            </div>
-          ) : null}
-          <p className={layout.sideTitle} title={`お客さまの予約画面（${isSelf ? 'あなた' : `${staff.display_name}さん`}を指名したとき）`}>
+          <PreviewFirst preview={<><p className={layout.sideTitle} title={`お客さまの予約画面（${isSelf ? 'あなた' : `${staff.display_name}さん`}を指名したとき）`}>
             お客さまの予約画面（{isSelf ? 'あなた' : `${staff.display_name}さん`}を指名したとき）
           </p>
           <>
@@ -1138,7 +1135,12 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
               status={previewLoading ? 'loading' : previewError ? 'error' : 'ready'}
               onRetry={selectedAccountId && menuId ? () => { void loadAvailability(selectedAccountId, menuId, timeZone, requestRef.current) } : undefined}
             />
-          </>
+          </></>}>{previewUrl ? (
+            <div className={layout.sideActions}>
+              <Button href={previewUrl} external className={styles.sideButton}><Smartphone className={styles.btnIcon} aria-hidden="true" />お客さまに見える画面を確かめる</Button>
+            </div>
+          ) : null}
+
           {previewUrl ? null : <p className={layout.cardNote}>このアカウントには予約画面のURLがまだありません</p>}
           {!hasActiveMenu ? <p className={layout.cardNote}>公開中のメニューがないため、枠は出ません。</p> : null}
           <p className={layout.cardNote}>日ごとのシフトがある日はそちらが優先、ない日はいつもの勤務時間どおりです。外の予定は枠を閉じます。</p>
@@ -1149,7 +1151,7 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
                 <span data-mark={item.mark}>{item.mark}</span>
               </span>
             ))}
-          </div>
+          </div></PreviewFirst>
 </>
 
   const rulesDirty = STAFF_DAYS.some(({ weekday }) => {

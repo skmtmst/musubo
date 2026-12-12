@@ -1,5 +1,7 @@
 'use client'
 
+import { PreviewFirst } from '@/components/templates/preview-first'
+
 import { useInsertTokenNames } from '@/lib/use-insert-token-names'
 import { useFeatureAccess } from '@/lib/use-feature-access';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -401,7 +403,18 @@ export default function TemplateDetailV8() {
 
   const side = (
     <div className={styles.side}>
-      {canMutate ? (
+      <PreviewFirst preview={<>{flexError ? (
+        <Notice tone="danger" heading={<> {flexError} </>} >このままでは公開できません。
+            {canMutate ? <TextLink inline href={editHref}>再編集で直してください。</TextLink> : 'オーナー・管理者に再編集を依頼してください。'}</Notice>
+      ) : (
+        <LinePreview title="届き方" accountName={senderName} note="受け取る人のLINEでの見え方です。{ } の差し込みは、送るときに受け取る人ごとの値に変わります。">
+          {template.messageType === 'flex' ? <FlexPreviewComponent content={draftContent} /> : (
+            <LinePreviewMessage accountName={senderName} avatar={senderName.slice(0, 1)} time="18:00">
+              {buildTemplatePreview(draftContent, EMPTY_TEMPLATE_REFERENCES).content}
+            </LinePreviewMessage>
+          )}
+        </LinePreview>
+      )}</>}>{canMutate ? (
         <div className={styles.sideActions}>
           <Button href={`/broadcasts/new?templatePicker=1&templateId=${encodeURIComponent(id)}`} variant="secondary">
             <Send size={16} aria-hidden="true" />
@@ -426,18 +439,7 @@ export default function TemplateDetailV8() {
           <div className={styles.aboutRow}><dt>差し込み</dt><dd title={insertions.join('・')}>{insertions.length > 0 ? insertions.join('・') : 'なし'}</dd></div>
         </dl>
       </Card>
-      {flexError ? (
-        <Notice tone="danger" heading={<> {flexError} </>} >このままでは公開できません。
-            {canMutate ? <TextLink inline href={editHref}>再編集で直してください。</TextLink> : 'オーナー・管理者に再編集を依頼してください。'}</Notice>
-      ) : (
-        <LinePreview title="届き方" accountName={senderName} note="受け取る人のLINEでの見え方です。{ } の差し込みは、送るときに受け取る人ごとの値に変わります。">
-          {template.messageType === 'flex' ? <FlexPreviewComponent content={draftContent} /> : (
-            <LinePreviewMessage accountName={senderName} avatar={senderName.slice(0, 1)} time="18:00">
-              {buildTemplatePreview(draftContent, EMPTY_TEMPLATE_REFERENCES).content}
-            </LinePreviewMessage>
-          )}
-        </LinePreview>
-      )}
+      </PreviewFirst>
     </div>
   )
 

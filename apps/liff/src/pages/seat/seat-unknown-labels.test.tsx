@@ -11,7 +11,7 @@ afterEach(cleanup);
 it('未知の空きなし理由を不明と示し、更新後は理由を表示する', () => {
   function View() {
     const [reason, setReason] = useState<RestaurantUnavailableReason>('unknown' as RestaurantUnavailableReason);
-    return <><SeatPick timeZone="Asia/Tokyo" today="2099-10-20" date="2099-10-20" chips={[{ date: '2099-10-20', top: '今日', bottom: '火' }, { date: '2099-10-21', top: '明日', bottom: '水' }]} days={{ '2099-10-20': [], '2099-10-21': 'closed' }} reasons={{ '2099-10-21': reason }} guestCount={2} startsAt={null} error={null} onGuest={() => {}} onDate={() => {}} onTime={() => {}} onRetry={() => {}} /><button onClick={() => setReason('private_event')}>更新</button></>;
+    return <><SeatPick timeZone="Asia/Tokyo" today="2099-10-20" date="2099-10-20" strip={['2099-10-20', '2099-10-21']} days={{ '2099-10-20': [], '2099-10-21': 'closed' }} reasons={{ '2099-10-21': reason }} guestCount={2} startsAt={null} error={null} onGuest={() => {}} onDate={() => {}} onTime={() => {}} onRetry={() => {}} /><button onClick={() => setReason('private_event')}>更新</button></>;
   }
   render(<View />);
   expect(screen.getByText(/理由不明のため選べません/)).toBeTruthy();

@@ -150,6 +150,8 @@ vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/a
       staff: { ...actual.api.staff, me: async () => ({ success: true, data: { role: storage.get('lh_staff_role') ?? 'staff' } }) },
       friends: {
         ...actual.api.friends,
+        // 友だち詳細の門が読む所属店の口。友だちは選んでいる店（account-a）の友だちとして答える。
+        store: async () => ({ success: true, data: { lineAccountId: 'account-a', displayName: '本店' } }),
         get: () => Promise.resolve({ success: true, data: fixtures.friendDetail }),
         addTag: (...args: unknown[]) => { net.calls.push({ name: 'friends.addTag', args }); return Promise.resolve({ success: true, data: null }) },
         removeTag: (...args: unknown[]) => { net.calls.push({ name: 'friends.removeTag', args }); return Promise.resolve({ success: true, data: null }) },

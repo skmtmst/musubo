@@ -1,4 +1,6 @@
-import { Children, Fragment, isValidElement, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react'
+'use client'
+
+import { Children, Fragment, isValidElement, useLayoutEffect, useRef, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react'
 import { ArrowRight } from 'lucide-react'
 import { formatNumber } from '@/lib/format'
 import kpiStyles from './kpi-card.module.css'
@@ -53,6 +55,74 @@ export default function KpiBand({
   maxColumns?: number
   density?: 'compact'
 } & Omit<HTMLAttributes<HTMLDivElement>, 'children' | 'className'>) {
+  const stripRef = useRef<HTMLDivElement>(null)
+  const hasConnections = Boolean(connections)
+  const wraps = maxColumns !== undefined && Number.isInteger(maxColumns) && maxColumns > 0 && Children.toArray(children).length > maxColumns
+  useLayoutEffect(() => {
+    const strip = stripRef.current
+    if (!strip || appearance === 'cards' || hasConnections) return
+    const observed = new Set<HTMLElement>()
+    let frame = 0
+    let resize: ResizeObserver | null = null
+    // 余白は数の行の寸法に含まれない。自然な行の高さを測り、折り返した分だけ
+    // 同じ段の隣へ足す。補足の行数・メーター・カードの最低高さは変えない。
+    const alignRows = () => {
+      const cards = Array.from(strip.querySelectorAll<HTMLElement>('[data-design-version][data-kpi-presentation="band"]'))
+        .filter(card => card.closest('[data-kpi-strip]') === strip)
+      const rows = cards.flatMap(card => {
+        const row = card.querySelector<HTMLElement>(':scope > [data-kpi-fit]')
+        return row ? [{ card, row }] : []
+      })
+      const current = new Set(rows.map(({ row }) => row))
+      for (const row of observed) if (!current.has(row)) {
+        resize?.unobserve(row)
+        row.style.removeProperty('--kpi-wrap-gap')
+        observed.delete(row)
+      }
+      for (const row of current) if (!observed.has(row)) {
+        resize?.observe(row)
+        observed.add(row)
+      }
+      const groups: { top: number; rows: { row: HTMLElement; end: number; trailing: boolean }[] }[] = []
+      for (const { card, row } of rows) {
+        const box = card.getBoundingClientRect(), value = row.getBoundingClientRect()
+        if (!card.getClientRects().length || card.closest('[hidden]') || !value.width || !value.height) continue
+        let group = groups.find(group => Math.abs(group.top - box.top) <= 1)
+        if (!group) { group = { top: box.top, rows: [] }; groups.push(group) }
+        group.rows.push({ row, end: value.bottom - box.top, trailing: Boolean(row.querySelector('[data-kpi-delta-slot]:not(:empty), [data-kpi-action-slot]')) })
+      }
+      const gaps = new Map<HTMLElement, number>()
+      for (const group of groups) {
+        if (!group.rows.some(row => row.trailing)) continue
+        const end = Math.max(...group.rows.map(row => row.end))
+        for (const item of group.rows) gaps.set(item.row, Math.round(Math.max(0, end - item.end) * 100) / 100)
+      }
+      for (const { row } of rows) {
+        const gap = gaps.get(row) ?? 0
+        if (gap < 0.5) {
+          if (row.style.getPropertyValue('--kpi-wrap-gap')) row.style.removeProperty('--kpi-wrap-gap')
+        }
+        else if (row.style.getPropertyValue('--kpi-wrap-gap') !== `${gap}px`) row.style.setProperty('--kpi-wrap-gap', `${gap}px`)
+      }
+    }
+    // 観測中に書くと帯自身の高さも変わるため、通知からの更新は次の描画へまとめる。
+    const schedule = () => {
+      if (!frame) frame = window.requestAnimationFrame(() => { frame = 0; alignRows() })
+    }
+    resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedule)
+    const mutations = new MutationObserver(schedule)
+    resize?.observe(strip)
+    mutations.observe(strip, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] })
+    window.addEventListener('resize', schedule)
+    alignRows()
+    return () => {
+      resize?.disconnect()
+      mutations.disconnect()
+      window.removeEventListener('resize', schedule)
+      window.cancelAnimationFrame(frame)
+      for (const row of observed) row.style.removeProperty('--kpi-wrap-gap')
+    }
+  }, [appearance, hasConnections, wraps])
   // 流れの子はKpiCardを直接置く。最も長い数に合わせ全マスを同じ大きさで縮め、単独の帯は従来どおり。
   const flowFit = connections ? Children.toArray(children).reduce((fit, child) => {
     if (!isValidElement<{ value?: number | null; valueText?: string; unit?: string; signed?: boolean }>(child)) return fit
@@ -72,6 +142,7 @@ export default function KpiBand({
   }
   return (
     <div
+      ref={stripRef}
       className={`${kpiStyles.strip} ${gridClassName}${className ? ` ${className}` : ''}`}
       data-kpi-layout={connections ? 'flow' : layout}
       data-kpi-flow-rates={connections?.some(connection => (connection.value?.length ?? 0) > 5) ? 'below' : undefined}

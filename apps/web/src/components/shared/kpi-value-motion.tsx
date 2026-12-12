@@ -58,7 +58,7 @@ export function KpiValueMotionProvider({ scope, updates = true, children }: { sc
   return <ValueMotion.Provider value={context}>{children}</ValueMotion.Provider>
 }
 
-/** 本当の文字は常にDOMに置き、描画後に読み上げ対象外の数字だけを滑らせる。 */
+/** 本当の文字は常にDOMに置き、描画後に読み上げ対象外の本当の桁1つだけを起こす。 */
 export function KpiRollingValue({ text, identity, loading }: { text: string; identity: string; loading: boolean }) {
   const context = useContext(ValueMotion)
   const [roll, setRoll] = useState<{ scope: string; text: string } | null>(null)
@@ -134,12 +134,8 @@ export function KpiRollingValue({ text, identity, loading }: { text: string; ide
     {active ? <span aria-hidden="true" data-kpi-roll className={styles.rollingOverlay} onAnimationEnd={() => setRoll(null)}>
       {Array.from(text, (character, index) => /[0-9]/.test(character) ? (
         <span key={index} className={styles.digitWindow}>
-          <span className={styles.digitColumn}>
-            {/* 始めと終わりを本当の数字にし、動きが止まっても正しい値に見せる。 */}
-            <span>{character}</span>
-            <span>{(Number(character) + 5) % 10}</span>
-            <span>{character}</span>
-          </span>
+          {/* 本当の桁1つだけを回す。別の数字や上下2段の断片は作らない。 */}
+          <span className={styles.digitColumn}>{character}</span>
         </span>
       ) : <span key={index}>{character}</span>)}
     </span> : null}

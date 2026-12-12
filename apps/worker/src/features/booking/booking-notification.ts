@@ -1,9 +1,10 @@
 import type { Message } from '@line-crm/line-sdk';
+import { messageToLogPayload } from '../../services/message-log-payload.js';
 import { bookingNoticeMessages, bookingNoticeHistoryUrl } from './booking-notice-template.js';
 import { logger } from '@line-crm/shared/server';
 import { liffActionUrl, type AccountStyle } from '@line-crm/shared';
 
-import { activeTenantLineAccountSql, isOperationCapabilityStopped, resolveLineCredential } from '@line-crm/db';
+import { activeTenantLineAccountSql, isOperationCapabilityStopped, resolveLineCredential, jstNow } from '@line-crm/db';
 import { bookingCancellationQuote } from './booking-cancellation.js';
 import { queueBookingOperation, finishBookingOperation } from './booking-operation-runs.js';
 import { formatStartsAtForStore, notificationTiming, renderNotificationText, sendBookingNotification, type NotificationKind, type NotificationContext } from './booking-notifier.js';
@@ -22,7 +23,7 @@ interface NotificationSnapshot {
 }
 
 interface BookingNotificationRow {
-      guest_count:number; liff_id:string|null;notification_style:AccountStyle|null;cancel_deadline_minutes_before:number;
+      series_id:string|null; guest_count:number; liff_id:string|null;notification_style:AccountStyle|null;cancel_deadline_minutes_before:number;
       starts_at: string; line_account_id: string; status: string; lock_version: number; friend_id: string;
       meeting_mode: string | null; meeting_url: string | null; policy_snapshot_json: string | null;
       menu_name: string; staff_name: string; channel_access_token: string;
@@ -30,7 +31,7 @@ interface BookingNotificationRow {
     }
 
 async function loadNotificationRow(db:D1Database,bookingId:string,accountId?:string) {
-  return await db.prepare(`SELECT (SELECT COUNT(*) FROM bookings gb WHERE gb.group_id=b.group_id AND gb.status NOT IN ('cancelled','rejected','expired')) AS guest_count,b.starts_at,b.line_account_id,b.status,b.lock_version,b.friend_id,
+  return await db.prepare(`SELECT b.series_id,(SELECT COUNT(*) FROM bookings gb WHERE gb.group_id=b.group_id AND gb.status NOT IN ('cancelled','rejected','expired')) AS guest_count,b.starts_at,b.line_account_id,b.status,b.lock_version,b.friend_id,
     b.meeting_mode,b.meeting_url,b.policy_snapshot_json,m.name AS menu_name,s.display_name AS staff_name,
     la.channel_access_token,la.channel_access_token_encrypted,la.liff_id,ast.style AS notification_style,f.line_platform_user_id AS line_user_id,bs.timezone,
     COALESCE(m.cancel_deadline_hours_before*60,bs.cancel_deadline_minutes_before,1440) cancel_deadline_minutes_before
@@ -42,7 +43,7 @@ async function loadNotificationRow(db:D1Database,bookingId:string,accountId?:str
     .bind(bookingId,...(accountId===undefined?[]:[accountId])).first<BookingNotificationRow>();
 }
 
-async function notificationContext(db:D1Database,bookingId:string,row:BookingNotificationRow,now:number):Promise<NotificationContext> {
+async function notificationContext(db:D1Database,bookingId:string,row:BookingNotificationRow,now:number,kind:NotificationKind='approved'):Promise<NotificationContext> {
   const timezone=row.timezone??'Asia/Tokyo';
   const quote=row.policy_snapshot_json?await bookingCancellationQuote(db,bookingId,row.line_account_id,new Date(now)):null;
   const deadline=quote?.policyAcceptedRequired?Date.parse(row.starts_at)
@@ -53,16 +54,17 @@ async function notificationContext(db:D1Database,bookingId:string,row:BookingNot
       deadlineLabel:formatStartsAtForStore(new Date(deadline).toISOString(),timezone)};}
     catch {/* An invalid LIFF setting retains contact-only guidance. */}
   }
+  const dates = kind==='approved' && row.series_id ? (await db.prepare("SELECT starts_at FROM bookings WHERE series_id=? AND status='confirmed' ORDER BY series_index").bind(row.series_id).all<{starts_at:string}>()).results : [];
   return {style:row.notification_style??'standard',selfManagement,meetingMode:row.meeting_mode,meetingUrl:row.meeting_url,
     ...(quote?{cancellationText:quote.text}:{}),menuName:row.menu_name,staffName:row.staff_name,
-    startsAt:formatStartsAtForStore(row.starts_at,timezone),...notificationTiming(row.starts_at,timezone,new Date(now))};
+    startsAt:dates.length>1 ? dates.map(d=>formatStartsAtForStore(d.starts_at,timezone)).join('、') : formatStartsAtForStore(row.starts_at,timezone),...notificationTiming(row.starts_at,timezone,new Date(now))};
 }
 
 /** 実送信と異なるプレビューを出さないよう、同じ組立とコンテキストを読み取り専用で使う。 */
 export async function previewBookingConfirmation(db:D1Database,bookingId:string,accountId:string,now=new Date()):Promise<string|null> {
   try {
     const row=await loadNotificationRow(db,bookingId,accountId);
-    if(!row||!row.line_user_id||!['requested','confirmed'].includes(row.status))return null;
+    if(!row||!row.line_user_id||!['requested','confirmed','completed'].includes(row.status))return null;
     return renderNotificationText('approved',await notificationContext(db,bookingId,row,now.getTime()));
   } catch {
     logger.warn('booking_confirmation_preview_failed');
@@ -97,7 +99,7 @@ export async function notifyForBooking(db: D1Database, bookingId: string, kind: 
     const token = await resolveLineCredential(row.channel_access_token_encrypted, row.channel_access_token,
       { lineAccountId: row.line_account_id, field: 'channel_access_token' });
     const snapshot:NotificationSnapshot={kind,to:row.line_user_id,friendId:row.friend_id,version:row.lock_version,
-      ctx:await notificationContext(db,bookingId,row,now)};
+      ctx:await notificationContext(db,bookingId,row,now,kind)};
     snapshot.messages = await bookingNoticeMessages(db, { accountId: row.line_account_id, to: snapshot.to, kind,
       values: { reservation_datetime: snapshot.ctx.startsAt, course_name: snapshot.ctx.menuName, menu_name: snapshot.ctx.menuName,
         staff_name: snapshot.ctx.staffName, guest_count: String(row.guest_count || 1), reservation_url: bookingNoticeHistoryUrl(row.liff_id), meet_url: snapshot.ctx.meetingUrl ?? '' },
@@ -110,6 +112,8 @@ export async function notifyForBooking(db: D1Database, bookingId: string, kind: 
         AND (? NOT IN ('approved','changed') OR json_extract(b.notification_policy_snapshot,
           CASE WHEN ?='approved' THEN '$.send_line_confirmation' ELSE '$.send_line_change' END) IS NOT 0)`;
     const eligibleArgs = [bookingId, row.line_account_id, snapshot.friendId, snapshot.version, snapshot.to, kind, kind, kind];
+    // 成功した実送信の保存済み入力だけを履歴に使う。再開時の現在設定は使わない。
+    let delivered: { friendId: string; to: string; messages: Message[] } | undefined;
     prepared = true;
     const result = await runBookingExternalStep(db, {
       ref: { scopeId: `line:${row.line_account_id}`, processKind: 'booking_notification', subjectId: operationId, stepKey: 'send' },
@@ -122,13 +126,24 @@ export async function notifyForBooking(db: D1Database, bookingId: string, kind: 
         && await featureJobCanRun(db, { accountId: row.line_account_id, featureId: 'booking', job: 'booking notification' }),
       execute: async (signal, saved, identity) => {
         try {
+          const messages = saved.messages ?? [{ type: 'text' as const, text: renderNotificationText(saved.kind, saved.ctx) }];
           await sendBookingNotification({ channelAccessToken: token, toLineUserId: saved.to, kind: saved.kind,
-            ctx: saved.ctx, messages: saved.messages ?? [{ type: 'text', text: renderNotificationText(saved.kind, saved.ctx) }],
-            retryKey: identity.idempotencyKey, signal });
+            ctx: saved.ctx, messages, retryKey: identity.idempotencyKey, signal });
+          delivered = { friendId: saved.friendId, to: saved.to, messages };
           return { kind: 'success', value: { notificationKind: saved.kind, openTracking: 'inbox' } };
         } catch (error) { return lineFailure(error, identity, Date.now()); }
       },
       statements: (next: Readonly<CallState>, value) => [
+        // 成功checkpointと同じ取引で保存する。結果不明・失敗には履歴を作らず、再送もしない。
+        ...(next.phase === 'succeeded' && delivered ? delivered.messages.map((message, index) => {
+          const payload = messageToLogPayload(message);
+          return db.prepare(`INSERT INTO messages_log
+            (id,friend_id,line_account_id,direction,message_type,content,delivery_type,source,created_at)
+            SELECT ?,f.id,f.line_account_id,'outgoing',?,?,'push','booking',? FROM friends f
+            WHERE f.id=? AND f.line_account_id=? AND f.line_platform_user_id=?`)
+            .bind(`booking-notification:${operationId}:${index}`, payload.messageType, payload.content, jstNow(),
+              delivered!.friendId, row.line_account_id, delivered!.to);
+        }) : []),
         ...(next.phase === 'started' ? [db.prepare(`SELECT json(CASE WHEN EXISTS(${eligibleSql})
           THEN 'true' ELSE 'booking_notification_obsolete' END)`).bind(...eligibleArgs)] : []),
         db.prepare(`UPDATE booking_operation_runs SET status=?,error_code=?,result_json=?,completed_at=?,updated_at=?

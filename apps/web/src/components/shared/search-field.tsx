@@ -72,7 +72,7 @@ const SearchField = forwardRef<HTMLInputElement, SearchFieldProps>(function Sear
     observer?.observe(slot)
     measure()
     void document.fonts?.ready.then(measure)
-    return () => { active = false; cancelAnimationFrame(frame); observer?.disconnect(); slot.style.removeProperty('--list-search-content-min') }
+    return () => { active = false; cancelAnimationFrame(frame); observer?.disconnect(); slot.style.removeProperty('--list-search-content-min'); slot.closest<HTMLElement>('[data-toolbar-role="search"]')?.style.removeProperty('--list-search-content-min') }
   }, [props.placeholder])
   const setRefs = (node: HTMLInputElement | null) => {
     innerRef.current = node

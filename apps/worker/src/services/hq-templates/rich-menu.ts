@@ -4,7 +4,7 @@ import { resolvePortableMenuActions } from './rich-menu-portable-actions.js';
 import { normalizeScopedTagName } from '@line-crm/db';
 import { HqTemplateError } from './tag.js';
 import { resolveHqLiffActions } from './liff-actions.js';
-import { RICH_MENU_DB_ACTION_TYPE_BY_INTENT, isLiffActionKind, liffActionUrl, liffActionFromUrl, type LiffAction, type HqRichMenuDefinition } from '@line-crm/shared';
+import { RICH_MENU_DB_ACTION_TYPE_BY_INTENT, isLiffActionKind, richMenuUriError, liffActionUrl, liffActionFromUrl, type LiffAction, type HqRichMenuDefinition } from '@line-crm/shared';
 
 
 import { resolveSwitcherActions, validateRichMenuGroupForPublish, type AreaInput } from '../../lib/rich-menu-publisher.js';
@@ -36,6 +36,7 @@ function validateTextPostback(area: Area, targetAreaId: string): void {
     && buildTapPostbackData(targetAreaId, area.actionData.text).length > 300) fail('INVALID_ACTION');
 }
 function assertPublicUri(value: unknown): void {
+  if (richMenuUriError(String(value))) fail('INVALID_ACTION');
   const decode = (raw: string): string => {
     let current = raw;
     for (let i = 0; i < 3; i++) {

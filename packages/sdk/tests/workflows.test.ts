@@ -48,9 +48,9 @@ describe('Workflows', () => {
     const workflows = new Workflows(friends, scenarios, broadcasts)
 
     const createdScenario = { id: 'sc-1', name: 'Test', triggerType: 'friend_add', isActive: true };
-    (scenarios.create as any).mockResolvedValue(createdScenario);
-    (scenarios.addStep as any).mockResolvedValue({});
-    (scenarios.get as any).mockResolvedValue({ ...createdScenario, steps: [] })
+    vi.mocked(scenarios.create).mockResolvedValue(createdScenario);
+    vi.mocked(scenarios.addStep).mockResolvedValue({});
+    vi.mocked(scenarios.get).mockResolvedValue({ ...createdScenario, steps: [] })
 
     await workflows.createStepScenario('Test', 'friend_add', [
       { delay: '0m', type: 'text', content: 'Hello' },
@@ -76,8 +76,8 @@ describe('Workflows', () => {
 
     const created = { id: 'bc-1', title: 'Hello', status: 'draft' };
     const sent = { ...created, status: 'sent' };
-    (broadcasts.create as any).mockResolvedValue(created);
-    (broadcasts.send as any).mockResolvedValue(sent)
+    vi.mocked(broadcasts.create).mockResolvedValue(created);
+    vi.mocked(broadcasts.send).mockResolvedValue(sent)
 
     const result = await workflows.broadcastText('Hello world!')
 
@@ -99,8 +99,8 @@ describe('Workflows', () => {
 
     const created = { id: 'bc-2', status: 'draft' };
     const sent = { ...created, status: 'sent' };
-    (broadcasts.create as any).mockResolvedValue(created);
-    (broadcasts.send as any).mockResolvedValue(sent)
+    vi.mocked(broadcasts.create).mockResolvedValue(created);
+    vi.mocked(broadcasts.send).mockResolvedValue(sent)
 
     await workflows.broadcastToTag('tag-1', 'text', 'VIP only')
 
@@ -120,11 +120,11 @@ describe('Workflows', () => {
     const broadcasts = mockBroadcasts()
     const workflows = new Workflows(friends, scenarios, broadcasts);
 
-    (friends.sendMessage as any).mockResolvedValue({ messageId: 'msg-1' })
+    vi.mocked(friends.sendMessage).mockResolvedValue({ messageId: 'msg-1' })
 
     const result = await workflows.sendTextToFriend('friend-1', 'Hello!')
 
-    expect(friends.sendMessage).toHaveBeenCalledWith('friend-1', 'Hello!', 'text')
+    expect(friends.sendMessage).toHaveBeenCalledWith('friend-1', 'Hello!', 'text', undefined, undefined)
     expect(result.messageId).toBe('msg-1')
   })
 
@@ -135,11 +135,11 @@ describe('Workflows', () => {
     const workflows = new Workflows(friends, scenarios, broadcasts)
 
     const flexJson = '{"type":"bubble","body":{"type":"box","layout":"vertical","contents":[]}}';
-    (friends.sendMessage as any).mockResolvedValue({ messageId: 'msg-2' })
+    vi.mocked(friends.sendMessage).mockResolvedValue({ messageId: 'msg-2' })
 
     const result = await workflows.sendFlexToFriend('friend-1', flexJson)
 
-    expect(friends.sendMessage).toHaveBeenCalledWith('friend-1', flexJson, 'flex')
+    expect(friends.sendMessage).toHaveBeenCalledWith('friend-1', flexJson, 'flex', undefined, undefined)
     expect(result.messageId).toBe('msg-2')
   })
 })

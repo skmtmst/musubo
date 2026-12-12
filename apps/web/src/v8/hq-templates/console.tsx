@@ -114,7 +114,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
   type: TemplateType
   DefinitionEditor?: ComponentType<DefinitionEditorProps>
   /** 店のリッチメニューの作る画面（入口が渡す。src/v8 は @/app を読まないため）。host 付きで統括のひな形を作る（gobhu〜gQabc）。 */
-  RichMenuCreate?: ComponentType<{ host: RichMenuCreateHost; presentation?: 'page' | 'dialog' }>
+  RichMenuCreate?: ComponentType<{ host: RichMenuCreateHost }>
 }) {
   const saveErrors = useSaveFormErrors()
   const staffRole = useStaffRole()
@@ -247,11 +247,9 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
   }
 
   const editTitle = `${EDIT_TITLES[type]}を${detail ? '編集' : '作る'}`
-  /* リッチメニューとリッチメッセージの作る・直すは、一覧の上に開く窓で出す。上の帯の題とパンくずは一覧のまま。 */
-  const menuWindow = stage === 'edit' && !createUncertain && (
-    (type === 'rich_menu' && Boolean(RichMenuCreate))
-    || (type === 'template' && (detail && 'template' in detail.definition ? templateKind(detail.definition) : kind) === 'rich_message')
-  )
+  /* リッチメッセージの作る・直すは、一覧の上に開く窓で出す。上の帯の題とパンくずは一覧のまま。 */
+  const richMessageWindow = stage === 'edit' && !createUncertain
+    && type === 'template' && (detail && 'template' in detail.definition ? templateKind(detail.definition) : kind) === 'rich_message'
   /* 絵（ の進み具合・ の窓の後ろ）：配っている間も結果のあとも題は「アカウントへ配る：名前」のまま。 */
   const pageTitle = (stage === 'list' || stage === 'saved') ? PAGE_TITLES[type] : stage === 'edit' ? editTitle : `アカウントへ配る：${detail?.template.name ?? ''}`
   /* 絵（・）：店の作る・編集の画面を使うときは、上の帯は「ホーム › テンプレート／回答フォーム」だけ。 */
@@ -260,9 +258,9 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
    * 同じ URL のまま内部ステージだけを切り替える画面のため、リンク遷移ではなく onSelect で戻す。
    */
   const toListRef = useRef<() => void>(() => {})
-  usePageTitle((stage === 'list' || stage === 'saved' || menuWindow) ? PAGE_TITLES[type] : stage === 'edit' ? editTitle : stage === 'detail' ? (detail?.template.name ?? PAGE_TITLES[type]) : pageTitle)
+  usePageTitle((stage === 'list' || stage === 'saved' || richMessageWindow) ? PAGE_TITLES[type] : stage === 'edit' ? editTitle : stage === 'detail' ? (detail?.template.name ?? PAGE_TITLES[type]) : pageTitle)
   /* 回答フォームの編集は、編集画面が上の帯の題を「回答フォーム」にする。一覧の段を重ねると「回答フォーム › 回答フォーム」になるので足さない。 */
-  usePageCrumbs(stage === 'list' || stage === 'saved' || menuWindow || (stage === 'edit' && type === 'form')
+  usePageCrumbs(stage === 'list' || stage === 'saved' || richMessageWindow || (stage === 'edit' && type === 'form')
     ? [{ label: 'ホーム', href: '/' }]
     : [{ label: PAGE_TITLES[type], href: LIST_HREFS[type], onSelect: () => toListRef.current() }])
 
@@ -1182,7 +1180,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
         void save(distribute, next, seed.name, description, false, { folderId: seed.folderId, preselect: distribute ? menuTargets : undefined })
       },
     }
-    return <>{renderList()}<SaveErrorScope errors={saveErrors}><RichMenuCreate key={`menu-${detail?.template.id ?? 'new'}-${formKey}`} host={host} presentation="dialog" /></SaveErrorScope></>
+    return <SaveErrorScope errors={saveErrors}><RichMenuCreate key={`menu-${detail?.template.id ?? 'new'}-${formKey}`} host={host} /></SaveErrorScope>
   }
 
   /*

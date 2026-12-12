@@ -51,9 +51,9 @@ export const MCP_STEP_UP = 'mcp.connection' as StepUpPurpose
 export const mcpApi = {
   list: (accountId: string) => fetchApi<Result<McpConnection[]>>(`/api/mcp-connections?account_id=${e(accountId)}`),
   create: (input: { name: string; level: McpLevel; accountIds: string[]; expiresInDays: number }, stepUpToken?: string) =>
-    fetchApi<Result<McpIssued>>('/api/mcp-connections', json('POST', input, stepUpToken)),
-  stop: (id: string, expectedVersion: number, reason?: string) => fetchApi<Result<McpConnection>>(`/api/mcp-connections/${e(id)}/stop`, json('POST', { expectedVersion, ...(reason ? { reason } : {}) })),
-  rotate: (id: string, expectedVersion: number, stepUpToken?: string) => fetchApi<Result<McpIssued>>(`/api/mcp-connections/${e(id)}/rotate`, json('POST', { expectedVersion }, stepUpToken)),
+    fetchApi<Result<McpIssued>>(`/api/mcp-connections?account_id=${e(input.accountIds[0] ?? '')}`, json('POST', { name: input.name, level: input.level, accountIds: input.accountIds, expiryDays: input.expiresInDays }, stepUpToken)),
+  stop: (id: string, expectedVersion: number, accountId: string, reason?: string) => fetchApi<Result<McpConnection>>(`/api/mcp-connections/${e(id)}/stop?account_id=${e(accountId)}`, json('POST', { expectedVersion, ...(reason ? { reason } : {}) })),
+  rotate: (id: string, expectedVersion: number, accountId: string, stepUpToken?: string) => fetchApi<Result<McpIssued>>(`/api/mcp-connections/${e(id)}/rotate?account_id=${e(accountId)}`, json('POST', { expectedVersion }, stepUpToken)),
   /** Worker は選んでいるアカウントを account_id で受け、無いと 400 account_id_required で断る。 */
   logs: (accountId: string, query: { connectionId?: string; result?: string; kind?: string; days: number; page: number; limit: number }) => {
     const q = new URLSearchParams({ account_id: accountId, days: String(query.days), page: String(query.page), limit: String(query.limit) })

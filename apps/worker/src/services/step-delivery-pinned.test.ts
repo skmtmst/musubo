@@ -116,7 +116,7 @@ describe('processStepDeliveries の版固定（実D1）', () => {
 
   it('下書き編集のあとも固定版の文面を送る', async () => {
     const { scenario, step1 } = await seedPublished();
-    await updateScenarioStep(testDb.db, step1.id, { message_content: '書き換えた1通目' });
+    await updateScenarioStep(testDb.db, step1.id, { message_content: '書き換えた1通目' }, step1.scenario_id);
 
     const { sent, client } = pushHarness();
     await processStepDeliveries(testDb.db, client as never);

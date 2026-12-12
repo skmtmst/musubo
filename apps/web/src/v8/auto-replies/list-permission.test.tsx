@@ -168,3 +168,13 @@ it.each(['owner', 'viewer'])('自動応答一覧の説明は %s が使える操�
   expect(note.textContent?.includes('順番は行の左のつまみで入れ替えます')).toBe(role === 'owner')
   if (role === 'viewer') expect(note.textContent).toContain('実行結果を確認できます')
 })
+
+it.each([['   ', '2件すべてを選択する'], ['', '2件すべてを選択する']])('空白だけの検索（%s）は全件選択の条件に数えない', async (query, label) => {
+  window.history.replaceState(null, '', `/auto-replies?q=${encodeURIComponent(query)}`)
+  await mount()
+  fireEvent.click(screen.getByRole('checkbox', { name: '営業時間を選択' }))
+  const bulk = screen.getByRole('region', { name: '選択中のまとめ操作' })
+  expect(within(bulk).getByRole('button', { name: label })).toBeTruthy()
+  expect(within(bulk).getAllByRole('button', { name: '選択を外す' })).toHaveLength(1)
+  window.history.replaceState(null, '', '/auto-replies')
+})

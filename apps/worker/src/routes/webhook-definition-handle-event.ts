@@ -100,6 +100,14 @@ export async function handleEvent(
   if (event.type === 'postback') {
     // 専用の見本の返事は予約や自動返信の起点にしない。
     if (/^test:restaurant_(going|change|cancel)$/.test(event.postback.data)) return;
+    // Test buttons must never reach live answers, generic actions, logs, or automations.
+    if (event.postback.data.startsWith('sq-test:')) {
+      if (event.replyToken) await replay('scenario_test_answer', () => lineClient.replyMessage(
+        event.replyToken!, [{ type: 'text', text: 'テストの回答を受け付けました。本番の回答には記録されません。' }],
+      ));
+      return;
+    }
+
     const userId = event.source.type === 'user' ? event.source.userId : undefined;
     if (!userId) return;
 

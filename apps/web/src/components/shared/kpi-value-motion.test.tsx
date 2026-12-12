@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { renderToString } from 'react-dom/server'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import KpiCard, { type KpiCardProps } from './kpi-card'
-import { KpiValueMotionProvider } from './kpi-value-motion'
+import { KpiRollingValue, KpiValueMotionProvider } from './kpi-value-motion'
 
 let media: MediaQueryList
 const props: KpiCardProps = { title: '友だち', value: 1234, unit: '人', detail: null }
@@ -274,4 +274,17 @@ it('動きが始めで止まっても、終わりが届かなくても、見え�
   expect(rollOf(container)).toBeNull()
   expect(numberOf(container)?.closest('[data-kpi-rolling]')).toBeNull()
   expect(numberOf(container)?.textContent).toBe('2,013')
+})
+
+// A65: 装飾の途中にも偽の桁や上下2つの数字を出さない。
+it.each(['0', '1 / 1', '1,234', '-12.4', '9.8 → 9.2'])('回転用の表示も本当の値%sを1つだけ持つ', text => {
+  const { container } = render(<KpiValueMotionProvider scope="a"><KpiRollingValue text={text} identity="metric" loading={false} /></KpiValueMotionProvider>)
+  expect(numberOf(container)?.textContent).toBe(text)
+  paint()
+  const overlay = rollOf(container)!
+  expect(overlay).not.toBeNull()
+  expect(overlay.textContent).toBe(text)
+  expect([...overlay.querySelectorAll('span')].filter(el => el.children.length === 0).map(el => el.textContent).join('')).toBe(text)
+  finish(container)
+  expect(numberOf(container)?.textContent).toBe(text)
 })

@@ -106,3 +106,71 @@ it('flex:0の子は中身の幅で固定し縦に崩さない（E29）', () => {
   expect(wrap.style.flex).toBe('0 0 auto')
   expect(wrap.style.maxWidth).toBe('100%')
 })
+
+describe('Flex ボタンの高さと指定色', () => {
+  const drawButtons = (contents: unknown[]) => render(<FlexPreview content={JSON.stringify({ type: 'bubble', footer: { type: 'box', layout: 'vertical', contents } })} />)
+  const button = (label: string, props: Record<string, string> = {}) => ({ type: 'button', action: { type: 'message', label, text: label }, ...props })
+
+  it('sm のボタンは md と既定より低く、文字は中央に置く', () => {
+    const view = drawButtons([button('小', { height: 'sm' }), button('標準', { height: 'md' }), button('既定')])
+    const small = view.getByText('小').style
+    const medium = view.getByText('標準').style
+    expect(Number.parseFloat(small.minHeight)).toBeLessThan(Number.parseFloat(medium.minHeight))
+    expect(view.getByText('既定').style.minHeight).toBe(medium.minHeight)
+    expect(small.alignItems).toBe('center')
+  })
+
+  it('色指定のない secondary と primary の既存の配色を保つ', () => {
+    const view = drawButtons([button('薄い塗り', { style: 'secondary' }), button('主ボタン', { style: 'primary' }), button('指定なし')])
+    expect(view.getByText('薄い塗り').style.backgroundColor).toBe('#f5f5f5')
+    expect(view.getByText('主ボタン').style.color).toBe('#fff')
+    expect(view.getByText('指定なし').style.backgroundColor).toBe('transparent')
+  })
+
+  it('secondary の色は背景へ、link の色は文字へ反映する', () => {
+    const view = drawButtons([button('薄い青', { style: 'secondary', color: '#dbeafe' }), button('赤いリンク', { style: 'link', color: '#e11d48' })])
+    expect(view.getByText('薄い青').style.backgroundColor).toBe('#dbeafe')
+    expect(view.getByText('薄い青').style.color).toBe('#333')
+    expect(view.getByText('赤いリンク').style.color).toBe('#e11d48')
+    expect(view.getByText('赤いリンク').style.backgroundColor).toBe('transparent')
+  })
+})
+
+describe('Flex の box spacing と子の margin', () => {
+  const button = (text: string, margin?: string) => ({ type: 'button', action: { type: 'message', label: text, text }, ...(margin !== undefined ? { margin } : {}) })
+  const pixels = (value: string) => Number.parseFloat(value) || 0
+  const gapBefore = (element: HTMLElement, horizontal = false) => pixels(horizontal ? element.style.marginLeft : element.style.marginTop) + pixels(element.parentElement!.style.gap)
+
+  it.each(['header', 'body', 'footer'])('%s の spacing を継承し、margin:none は上書きする', block => {
+    const view = render(<FlexPreview content={JSON.stringify({ type: 'bubble', [block]: { type: 'box', layout: 'vertical', spacing: 'sm', contents: [button('一番目'), button('二番目'), button('すき間なし', 'none')] } })} />)
+    expect(gapBefore(view.getByText('一番目').parentElement!)).toBe(0)
+    expect(gapBefore(view.getByText('二番目').parentElement!)).toBeGreaterThan(0)
+    expect(gapBefore(view.getByText('すき間なし').parentElement!)).toBe(0)
+  })
+
+  it('入れ子の横 box は margin を横方向に適用し、spacing と足し算しない', () => {
+    const view = render(<FlexPreview content={JSON.stringify({ type: 'bubble', body: { type: 'box', layout: 'vertical', contents: [{ type: 'box', layout: 'horizontal', spacing: 'md', contents: [button('先頭'), button('指定あり', 'sm'), button('指定なし')] }] } })} />)
+    const explicit = view.getByText('指定あり').parentElement!
+    const inherited = view.getByText('指定なし').parentElement!
+    expect(gapBefore(explicit, true)).toBeGreaterThan(0)
+    expect(gapBefore(explicit, true)).toBeLessThan(gapBefore(inherited, true))
+    expect(pixels(explicit.style.marginTop)).toBe(0)
+  })
+
+  it('指定なしは間隔ゼロを保ち、先頭の明示 margin は反映する', () => {
+    const view = render(<FlexPreview content={JSON.stringify({ type: 'bubble', footer: { type: 'box', layout: 'vertical', contents: [button('先頭の指定', 'sm'), button('間隔の指定なし')] } })} />)
+    expect(gapBefore(view.getByText('先頭の指定').parentElement!)).toBeGreaterThan(0)
+    expect(gapBefore(view.getByText('間隔の指定なし').parentElement!)).toBe(0)
+  })
+})
+
+it('仕切り線の margin を二重に加算せず、ピクセル指定も反映する', () => {
+  const view = render(<FlexPreview content={JSON.stringify({ type: 'bubble', footer: { type: 'box', layout: 'vertical', spacing: 'sm', contents: [{ type: 'text', text: '前' }, { type: 'separator', margin: '12px' }] } })} />)
+  const line = view.getByRole('separator')
+  expect((Number.parseFloat(line.style.marginTop) || 0) + (Number.parseFloat(line.parentElement!.style.marginTop) || 0)).toBe(12)
+})
+
+it('描かれない子の後でも、表示上の先頭には spacing を付けない', () => {
+  const view = render(<FlexPreview content={JSON.stringify({ type: 'bubble', footer: { type: 'box', layout: 'vertical', spacing: 'sm', contents: [{}, { type: 'text', text: '表示上の先頭' }] } })} />)
+  expect(Number.parseFloat(view.getByText('表示上の先頭').parentElement!.style.marginTop) || 0).toBe(0)
+})

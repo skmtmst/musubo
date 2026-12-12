@@ -7,6 +7,7 @@
  * 口ができたら seatWalkIn の中身だけを差し替える（画面は変えない）。
  */
 import { restaurantTestApi, type RestaurantReservation } from '@/lib/restaurant-test-api'
+import type { RestaurantReservationAllergy } from '@line-crm/shared'
 import { STAY_MINUTES } from './slots'
 
 /** ウォークインで作った予約の印（メモの頭）。数の内訳でウォークインを数えるのに使う。 */
@@ -18,7 +19,7 @@ export function isWalkIn(row: Pick<RestaurantReservation, 'source' | 'note'>): b
 
 export type WalkInResult = { id: string; seated: boolean }
 
-export async function seatWalkIn(accountId: string, input: { storeId: string; guestCount: number; tableId: string; now?: Date }): Promise<WalkInResult> {
+export async function seatWalkIn(accountId: string, input: { storeId: string; guestCount: number; tableId: string; now?: Date; allergies?: RestaurantReservationAllergy[] }): Promise<WalkInResult> {
   const start = input.now ?? new Date()
   const created = await restaurantTestApi.createReservation(accountId, {
     storeId: input.storeId,
@@ -30,6 +31,7 @@ export async function seatWalkIn(accountId: string, input: { storeId: string; gu
     tableId: input.tableId,
     note: WALK_IN_NOTE,
     notifyLine: false,
+    ...(input.allergies?.length ? { allergies: input.allergies } : {}),
   })
   try {
     await restaurantTestApi.postSeatVisitMark(accountId, created.data.id, { kind: 'visited',expectedVersion:1,requestId:crypto.randomUUID() })

@@ -96,3 +96,12 @@ it('確認候補0と同じIDの重なりを区別し、登録の重なりの実�
   const cells = [...screen.getByText('本店').closest('tr')!.querySelectorAll('td')].map(cell => cell.textContent)
   expect(cells).toEqual(['本店', '4', '2', '50%'])
 })
+
+ it('一覧の型が数・道具・表を配置し、表をカードで二重に囲まない', () => {
+  const { container } = render(<DuplicatesList />)
+  expect(container.querySelector('[data-page-template="list"]')?.getAttribute('data-height-mode')).toBe('content')
+  expect(container.querySelector('[data-template-region="stats"] [data-kpi-strip]')).not.toBeNull()
+  expect(container.querySelector('[data-template-region="toolbar"] input')).not.toBeNull()
+  expect(screen.getByRole('table').closest('[data-template-region="content"]')).not.toBeNull()
+  expect(screen.getByRole('table').closest('[data-design-part="card"]')).toBeNull()
+})

@@ -72,7 +72,7 @@ describe('pushImmediateFirstStep の版固定（実D1）', () => {
     await publishScenarioVersion(testDb.db, scenario.id, { staffId: null, idempotencyKey: 'pin-k1' });
     const enrollment = (await enrollFriendInScenario(testDb.db, 'friend-1', scenario.id))!;
 
-    await updateScenarioStep(testDb.db, step1.id, { message_content: '書き換えた1通目' });
+    await updateScenarioStep(testDb.db, step1.id, { message_content: '書き換えた1通目' }, step1.scenario_id);
     await publishScenarioVersion(testDb.db, scenario.id, { staffId: null, idempotencyKey: 'pin-k2' });
 
     const { sent, client } = replyHarness();
@@ -92,7 +92,7 @@ describe('pushImmediateFirstStep の版固定（実D1）', () => {
     testDb.raw.prepare("INSERT INTO line_accounts(id,name,channel_id,channel_access_token,channel_secret) VALUES('acc-1','店','ch','tok','secret')").run();
     testDb.raw.prepare("UPDATE scenarios SET line_account_id='acc-1' WHERE id=?").run(scenario.id);
     insertFriend(testDb.raw, 'friend-1', { line_account_id: 'acc-1' });
-    await updateScenarioStep(testDb.db, step1.id, { message_content: '営業時間: {{var.hours}}' });
+    await updateScenarioStep(testDb.db, step1.id, { message_content: '営業時間: {{var.hours}}' }, step1.scenario_id);
     await publishScenarioVersion(testDb.db, scenario.id, { staffId: null, idempotencyKey: 'pin-common-var' });
     const enrollment = (await enrollFriendInScenario(testDb.db, 'friend-1', scenario.id))!;
     const { sent, client } = replyHarness();

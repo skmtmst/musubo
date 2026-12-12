@@ -143,7 +143,7 @@ export function renderAudienceStep({ aggregateOnly, audience, canOperate, condit
         {/* 出す相手 */}
         <Card variant="form" gap="normal">
           <SectionHeader title="出す相手" />
-          <SaveErrorField names={["audience"]}><RadioCardGroup legend="出す相手" className={`grid ${host ? 'grid-cols-2' : 'grid-cols-[repeat(auto-fit,minmax(210px,1fr))]'} gap-3`}>
+          <SaveErrorField names={["audience"]}><RadioCardGroup legend="出す相手" className={`grid ${host ? 'grid-cols-2' : 'grid-cols-3'} gap-3`}>
             <RadioCard
               name="audience"
               value="all"

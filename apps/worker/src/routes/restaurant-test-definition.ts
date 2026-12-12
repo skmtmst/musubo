@@ -247,7 +247,7 @@ async function overlappingReservationExists(
   const params: unknown[] = [storeId, tableId, endsAt, startsAt];
   let sql = `SELECT 1 AS ok FROM rt_reservations
     WHERE store_id = ? AND EXISTS(SELECT 1 FROM rt_reservation_table_links l WHERE l.reservation_id=rt_reservations.id AND l.table_id=?)
-      AND status NOT IN ('cancelled', 'no_show')
+      AND status NOT IN ('cancelled', 'no_show') AND departed_at IS NULL
       AND (status<>'pending' OR hold_expires_at IS NULL OR julianday(hold_expires_at)>julianday('now'))
       AND julianday(starts_at) < julianday(?) AND julianday(ends_at) > julianday(?)`;
   if (excludeId) {

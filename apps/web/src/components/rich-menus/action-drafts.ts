@@ -40,6 +40,10 @@ export function isAreaActionConfigured(area: Area): boolean {
       return Boolean(String(data.tel ?? '').trim())
     case 'text':
       return Boolean(String(data.text ?? '').trim())
+    case 'datetime':
+      return ['date', 'time', 'datetime'].includes(String(data.mode))
+    case 'clipboard':
+      return Boolean(String(data.text ?? '').trim())
     case 'template':
       return Boolean(area.templateId)
     case 'form':

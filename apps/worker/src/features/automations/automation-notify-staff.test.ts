@@ -3,6 +3,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type Database from 'better-sqlite3';
 import { createNotificationRule, updateNotificationRule } from '@line-crm/db';
 import { createTestD1, type SqliteD1 } from '../../test-utils/d1-sqlite.js';
+import { dispatchAutomationEvent } from './automation-triggers.js';
+import { processAutomationRun } from './automation-engine.js';
+import { createAutomationActionExecutors } from './automation-action-executors.js';
 import { runAutomationTest } from './automation-definitions.js';
 import { automationRevisionToken, updateAutomationDraft } from './automation-drafts.js';
 
@@ -183,4 +186,20 @@ describe('F-14 担当へ知らせる / F-15 下書きのまま1人で試す', ()
       actions: [{ id: 'step-1', type: 'notify_staff', params: { notificationRuleId: ruleId, message: '  ' } }],
     })).rejects.toMatchObject({ code: 'required' });
   });
+});
+
+it('event notifications wait for the environment-backed runner, then deliver email and dashboard once', async () => {
+  const testDb = createTestD1(); seedBase(testDb.raw);
+  sendOperationEmail.mockResolvedValue(undefined);
+  const ruleId = await publishRule(testDb,{channels:['email','dashboard']});
+  const versionId = addDraftDefinition(testDb.raw,'event-mail',notifyAction(ruleId));
+  testDb.raw.prepare("UPDATE automation_versions SET status='published',published_at=? WHERE id=?").run('2026-12-11T00:00:00Z',versionId);
+  testDb.raw.prepare("UPDATE automation_definitions SET status='active',current_published_version_id=? WHERE id='event-mail'").run(versionId);
+  const [item] = await dispatchAutomationEvent(testDb.db,{lineAccountId:'account-1',eventType:'message_received',sourceEventId:'event-1',friendId:'friend-1',eventData:{text:'hello'}},{now:'2026-12-11T01:00:00Z'});
+  expect(item.status).toBe('waiting');
+  expect(sendOperationEmail).not.toHaveBeenCalled();
+  const executors = createAutomationActionExecutors({operatorMailEnv:{DB:testDb.db} as never});
+  expect(await processAutomationRun(testDb.db,item.runId!,{executors,now:'2026-12-11T01:06:00Z'})).toBe('success');
+  expect(sendOperationEmail).toHaveBeenCalledTimes(1);
+  expect(testDb.raw.prepare('SELECT COUNT(*) AS n FROM notifications').get()).toEqual({n:1});
 });

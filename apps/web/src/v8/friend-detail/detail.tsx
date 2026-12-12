@@ -25,6 +25,8 @@ import { useFeatureVisibility } from '@/lib/use-feature-visibility'
 import { formatDay } from '@/lib/format'
 import { knownValue } from '@/lib/known-value'
 import { useFriendDetail } from './use-friend-detail'
+import { useFriendStore } from './use-friend-store'
+import AccountRequiredState from '@/components/shared/account-required-state'
 import { useFriendDetailPermissions } from './permissions'
 import { useScenarioPicker, useSupportEditor } from './dialogs'
 import { inboxHrefForFriend } from './timeline'
@@ -87,10 +89,12 @@ function FriendDetailV8Inner() {
   const visibility = useFeatureVisibility(selectedAccountId)
   const fieldsEnabled = visibility.enabled('friend_fields')
   const bookingEnabled = visibility.enabled('booking')
-  const visibleTabs = FRIEND_DETAIL_TABS.filter((t) =>
-    (fieldsEnabled || t.key !== 'info') && (bookingEnabled || t.key !== 'orders') && !LINK_ONLY_TABS.includes(t.key))
-  const activeLinkOnlyTab = FRIEND_DETAIL_TABS.find((t) => t.key === tab && LINK_ONLY_TABS.includes(t.key))
   const data = useFriendDetail(friendId, selectedAccountId, tab)
+  // マイルの読み込みでサーバーが機能オフと返した店だけ、マイルのタブと入口を出さない（失敗・読み込み中は出したまま）。
+  const mileageOff = data.mileageStatus === 'disabled'
+  const visibleTabs = FRIEND_DETAIL_TABS.filter((t) =>
+    (fieldsEnabled || t.key !== 'info') && (bookingEnabled || t.key !== 'orders') && (!mileageOff || t.key !== 'miles') && !LINK_ONLY_TABS.includes(t.key))
+  const activeLinkOnlyTab = FRIEND_DETAIL_TABS.find((t) => t.key === tab && LINK_ONLY_TABS.includes(t.key))
   const perms = useFriendDetailPermissions()
   const { friend } = data
   const deletion = useCustomerDeletion(() => { router.push('/friends') })
@@ -154,7 +158,7 @@ function FriendDetailV8Inner() {
     { id: 'templates', label: 'テンプレート一覧を見る', icon: <List size={16} />, external: false, href: '/templates', onSelect: () => router.push('/templates') },
     { id: 'scenarios', label: 'シナリオ一覧を見る', icon: <List size={16} />, external: false, href: '/scenarios', onSelect: () => router.push('/scenarios') },
     { id: 'reminders', label: 'この友だちのリマインダを見る', icon: <List size={16} />, external: false, href: friendFilterHref('/reminders', friendId), onSelect: () => router.push(friendFilterHref('/reminders', friendId)) },
-    { id: 'mileage', label: 'マイルを確認', icon: <Star size={16} />, external: false, href: '/mileage', onSelect: () => router.push('/mileage') },
+    ...(mileageOff ? [] : [{ id: 'mileage', label: 'マイルを確認', icon: <Star size={16} />, external: false, href: '/mileage', onSelect: () => router.push('/mileage') }]),
     { id: 'duplicates', label: '重複候補を確認', icon: <Copy size={16} />, external: false, href: '/duplicates', onSelect: () => router.push('/duplicates') },
     ...(perms.manage ? [{ id: 'delete-friend-data', label: '友だちのデータを削除する', tone: 'danger' as const, onSelect: () => {
       if (!deletionMounted.current || !canDelete.current || deletion.busy || currentScope !== deletionScope.current || data.loading || !friend || friend.id !== friendId) return
@@ -279,7 +283,8 @@ function FriendDetailV8Inner() {
       ) : tab === 'actions' ? (
         <ActionsTab friendId={friendId} />
       ) : tab === 'miles' ? (
-        <MilesTab friendId={friendId} balanceSource={data.mileageStatus === 'ready' ? data.mileage?.balanceSource ?? 'musubo' : null} />
+        mileageOff ? <FeatureDisabledScreen featureId="mileage" />
+          : <MilesTab friendId={friendId} balanceSource={data.mileageStatus === 'ready' ? data.mileage?.balanceSource ?? 'musubo' : null} />
       ) : (
         <RichMenuTab />
       )}
@@ -310,10 +315,61 @@ function FriendDetailV8Inner() {
   )
 }
 
+/*
+ * 友だちの中身を読む本体の手前の門。所属店は中身を返さない口だけで確かめ、いま選んでいる店とそろうまで本体を描かない
+ * （本体の中のフックが友だちの中身を先に読まないように）。店を替えたら、その描き替えの時点で本体を外す。
+ * 所属店の店名も上のバーと同じアカウントの一覧から引き、上のバーで選べない店は見つからない時と同じ扱いにする。
+ */
+function FriendDetailStoreGate() {
+  const params = useSearchParams()
+  const friendId = params.get('id') ?? ''
+  const { selectedAccountId, accounts, setSelectedAccountId } = useAccount()
+  const { state, reload } = useFriendStore(friendId)
+  if (!friendId) return <FriendDetailV8Inner />
+  if (state.status === 'ready' && state.lineAccountId === selectedAccountId) {
+    return <FriendDetailV8Inner key={`${friendId}:${selectedAccountId}`} />
+  }
+  // 画面を先に配り、Worker にこの口がまだ無い間は、店を選んでいれば今までどおり本体を開く。
+  if (state.status === 'unavailable' && selectedAccountId) return <FriendDetailV8Inner key={`${friendId}:${selectedAccountId}`} />
+  if (state.status === 'loading' || state.status === 'unavailable' || !selectedAccountId) return <FriendStoreFrame><div className={styles.pane}><DetailLoading /></div></FriendStoreFrame>
+  if (state.status === 'error') {
+    return (
+      <FriendStoreFrame>
+        <TargetMissing kind="error" title="友だちを読み込めませんでした" description="通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。" error={state.error ?? undefined} onRetry={reload} />
+      </FriendStoreFrame>
+    )
+  }
+  const home = state.status === 'ready' ? accounts.find((account) => account.id === state.lineAccountId) : undefined
+  if (!home) {
+    return (
+      <FriendStoreFrame>
+        <AccountRequiredState card={{ title: 'この友だちは見つかりません', description: '店を選び直してください。', action: <Button href="/friends" variant="primary">友だち一覧へ</Button> }} />
+      </FriendStoreFrame>
+    )
+  }
+  const homeName = home.displayName || home.name
+  return (
+    <FriendStoreFrame>
+      <AccountRequiredState card={{
+        title: `この友だちは「${homeName}」の友だちです`,
+        description: '切り替えると、この画面をそのまま開きます。',
+        action: <Button variant="primary" onClick={() => setSelectedAccountId(home.id)}>{`${homeName} に切り替える`}</Button>,
+      }} />
+    </FriendStoreFrame>
+  )
+}
+
+/** 門の表示の間も、題とパンくずは友だち詳細のものにする（友だちの名前を読んでいないので出さない）。 */
+function FriendStoreFrame({ children }: { children: React.ReactNode }) {
+  usePageTitle('友だち詳細')
+  usePageCrumbs([{ label: '友だち', href: '/friends' }])
+  return <>{children}</>
+}
+
 export default function FriendDetailV8() {
   return (
     <Suspense fallback={<div className={styles.pane}><DetailLoading /></div>}>
-      <FriendDetailV8Inner />
+      <FriendDetailStoreGate />
     </Suspense>
   )
 }

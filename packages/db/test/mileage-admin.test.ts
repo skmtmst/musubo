@@ -15,6 +15,7 @@ import {
   saveMileageEarningRuleDraft,
 } from '../src/mileage/admin-operations.js';
 import { getMileageAdminHistory, getMileageSummaryForFriend, postMileageAdjustment } from '../src/mileage/index.js';
+import { getMileageHistoryForFriend, getMileageSelfInsights } from '../src/mileage/wallet.js';
 import { asD1 } from './d1-test-helper.js';
 
 const ROOT = join(import.meta.dirname, '..');
@@ -46,6 +47,62 @@ describe('mileage admin read models', () => {
   });
 
   afterEach(() => sqlite.close());
+
+  it('orders mixed JST/UTC rows by instant and computes running balances and JST month totals', async () => {
+    // UTC's previous calendar day is still the first day of this month in Japan.
+    const month = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Tokyo' }).slice(0, 7);
+    const rows = [
+      ['a', 100, `${month}-01T00:00:00.000+09:00`],
+      ['b', -20, new Date(`${month}-01T00:05:00.000+09:00`).toISOString()],
+      ['c', 10, new Date(`${month}-01T00:10:00.000+09:00`).toISOString()],
+    ] as const;
+    for (const [id, amount, at] of rows) {
+      sqlite.prepare(`INSERT INTO mileage_ledger
+        (id, program_id, beneficiary_friend_id, entry_type, amount, status, source, reason, idempotency_key, occurred_at, created_at)
+        VALUES (?, 'default', 'friend-1', ?, ?, 'available', 'test', '時刻の検査', ?, ?, ?)`)
+        .run(id, amount < 0 ? 'spend' : 'grant', amount, id, at, at);
+    }
+    const history = await getMileageAdminHistory(db, { accountId: 'account-1' });
+    expect(history.items.map(row => [row.id, row.balanceAfter])).toEqual([['c', 90], ['b', 80], ['a', 100]]);
+    expect((await getMileageHistoryForFriend(db, 'friend-1')).map(row => row.id)).toEqual(['c', 'b', 'a']);
+    const friends = await getMileageFriendsV6(db, { lineAccountId: 'account-1', visibleAccountIds: ['account-1'], search: '', limit: 20, offset: 0 });
+    expect(friends.items[0].monthChange).toBe(90);
+    expect(friends.items[0].lastChangedAt).toBe(`${month}-01T00:10:00.000+09:00`);
+    expect(Date.parse(String(friends.items[0].lastChangedAt))).toBe(Date.parse(rows[2][2]));
+    expect(Date.parse((await getMileageSelfInsights(db, 'friend-1')).lastEarnedAt!)).toBe(Date.parse(rows[2][2]));
+  });
+
+  it('excludes grants and events just before the 30-day instant despite JST text sorting later', async () => {
+    sqlite.exec(`INSERT INTO mileage_earning_rule_drafts (rule_id, line_account_id, draft_json) VALUES ('builtin-message-received', 'account-1', '{}')`);
+    const cutoff = Date.now() - 30 * 86400000;
+    const { toJstString } = await import('../src/utils.js');
+    for (const [id, at] of [['old', toJstString(new Date(cutoff - 3600000))], ['new', new Date(cutoff + 3600000).toISOString()]]) {
+      sqlite.prepare(`INSERT INTO engagement_events (id, program_id, event_type, source, source_event_id, actor_friend_id, idempotency_key, occurred_at, created_at)
+        VALUES (?, 'default', 'message_received', 'line', ?, 'friend-1', ?, ?, ?)`)
+        .run(id, id, id, at, at);
+      sqlite.prepare(`INSERT INTO mileage_ledger
+        (id, program_id, beneficiary_friend_id, mileage_rule_id, entry_type, amount, status, source, reason, idempotency_key, occurred_at, created_at)
+        VALUES (?, 'default', 'friend-1', 'builtin-message-received', 'grant', 10, 'available', 'line', '時刻の検査', ?, ?, ?)`)
+        .run(id, id, at, at);
+    }
+    const rules = await getMileageEarningRulesV6(db, { lineAccountId: 'account-1', limit: 20, offset: 0 });
+    expect(rules.items.find(rule => rule.id === 'builtin-message-received')?.metrics30d).toMatchObject({ eligible: 1, granted: 1, grantedMiles: 10 });
+  });
+
+  it('normalizes incoming UTC grant/event instants to JST without changing the instant', async () => {
+    const { postMileageEntry, recordEngagementEvent } = await import('../src/mileage/events.js');
+    const occurredAt = '2026-12-11T01:05:00.123Z';
+    const grant = await postMileageEntry(db, { beneficiaryFriendId: 'friend-1', entryType: 'grant', amount: 10, reason: '付与', source: 'line', idempotencyKey: 'normalized-grant', occurredAt });
+    const event = await recordEngagementEvent(db, { eventType: 'message_received', source: 'line', sourceEventId: 'normalized-event', actorFriendId: 'friend-1', idempotencyKey: 'normalized-event', occurredAt });
+    expect(grant.occurred_at).toBe('2026-12-11T10:05:00.123+09:00');
+    expect(event.occurred_at).toBe('2026-12-11T10:05:00.123+09:00');
+    const { testMileageEarningRuleDraft } = await import('../src/mileage/approvals.js');
+    const simulation = await testMileageEarningRuleDraft(db, {
+      lineAccountId: 'account-1', now: occurredAt,
+      draft: { name: '試算', eventType: 'message_received', source: 'line', amount: 10, initialStatus: 'available', validFrom: null, validUntil: null, expiresAfterDays: null, cancellationEventTypes: [], targetConditions: null, sortOrder: 0, notification: { enabled: false, messageTemplate: '' } },
+    });
+    expect(simulation.matchedEvents).toBe(1);
+  });
 
   it('keeps earning-rule drafts account-scoped and rejects stale versions and overlong conditions', async () => {
     const draft = {

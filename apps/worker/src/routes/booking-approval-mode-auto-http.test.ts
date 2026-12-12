@@ -250,6 +250,16 @@ describe('予約のルール approvalMode', () => {
     sqlite.exec("INSERT INTO form_submit_claims(line_account_id,form_id,friend_id,idempotency_key,request_hash,status,submission_id,owner,created_at,updated_at,expires_at) VALUES('account-am','form-am','friend-am','answer-key','hash','completed','fs','owner','2026-10-20','2026-10-20','2026-10-20')");
     return {formId:'form-am',blockId:'booking-block',submissionKey:'answer-key'};
   }
+  test('W01-05: フォームで確定したメニューの券必須を検査する',async()=>{
+    setup('automatic');const formAnswer=savedForm(false);
+    sqlite.prepare(`INSERT INTO booking_pass_plans(id,line_account_id,kind,name,price,count,valid_days,target_scope_json,allow_without_pass,status,created_by,created_at,idempotency_key,request_json)
+      VALUES('required','account-am','ticket','必須券',10000,3,90,'["menu-am"]',0,'on_sale','owner','2026-10-20','required','{}')`).run();
+    const res=await liffCreate('pass-form',{formAnswer,menu_id:'other-menu'});
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({error:'pass_required'});
+    expect(sqlite.prepare('SELECT count(*) n FROM bookings').get()).toEqual({n:0});
+  });
+
   test.each([['automatic',true,'requested'],['automatic',false,'confirmed'],['manual',false,'requested']] as const)('組5: 公開版の未承認=%s/%sと店設定から%sに決め、画面の承認指定を使わない',async(mode,approval,status)=>{
     setup(mode);const formAnswer=savedForm(approval);
     const result=await liffCreate('form-first',{formAnswer,requireApproval:false,menu_id:'other-menu',staff_id:'other-staff',starts_at:'2030-01-01T00:00:00Z'});

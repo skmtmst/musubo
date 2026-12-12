@@ -15,13 +15,14 @@ import HelpTip from '@/components/shared/help-tip'
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import { DataTable, TableHeadRow, Td, Th, Tr, ActionCell, NameCell, RowNameButton } from '@/components/shared/table'
 import { useAccount } from '@/contexts/account-context'
-import { formatYen } from '@/lib/format'
+import { formatCount, formatYen } from '@/lib/format'
 import { canManageRole, useStaffRole } from '@/lib/staff-role'
 import { ApiError, fetchApi } from '@/lib/api'
 import { restaurantTestApi, type RestaurantMenuItem } from '@/lib/restaurant-test-api'
 import { RestaurantShell, Panel, QuietError, StatRow, Status, type RestaurantV8Context } from '@/v8/restaurant/booking-kit/public/shell/index'
 import { DialogNote, RowMore, RsDialog } from '@/v8/restaurant/booking-kit/public/parts/index'
 import styles from './menu.module.css'
+import { courseDurationLabel, coursesHiddenForMissingDuration } from './course-duration'
 import { formatDateTime as polishFormatDateTime } from '@/lib/format'
 import TruncatedText from '@/components/shared/truncated-text'
 import { emptyValue } from '@/components/shared/empty-value'
@@ -61,6 +62,8 @@ function MenuBoard({ ctx }: { ctx: RestaurantV8Context }) {
   const rows = store ? data.menuItems.filter((row) => row.store_id === store.id) : data.menuItems
   const legacyPending = rows.some((item) => item.priceChangeStatus === 'pending')
   const scheduledPrices = rows.filter((item) => item.status === 'active' && item.pendingPrice != null && item.priceChangeStatus === 'approved')
+  /* 所要時間が空のせいでお客さまの予約画面に出ないコース。数え方は予約の候補の条件に合わせる。 */
+  const missingDuration = coursesHiddenForMissingDuration(rows, data.stores)
   const [stopId, setStopId] = useState('')
   const [deleteId, setDeleteId] = useState('')
   const [deleteError, setDeleteError] = useState('')
@@ -158,6 +161,15 @@ function MenuBoard({ ctx }: { ctx: RestaurantV8Context }) {
       </StatRow>
       {/* R11: 帯は4枚まで。5つ目は帯の下の短い1行に残す（行き先の絞り込みは無いため行だけ）。 */}
       <p className={styles.fifthLine}>アレルギー登録 {rows.filter((item) => safeArray(item.allergens_json).length > 0).length} 件 注意品目あり</p>
+      {missingDuration.length ? (
+        <Notice
+          tone="warn"
+          heading={`所要時間が未設定のコースが ${formatCount(missingDuration.length, '件')}あります`}
+          action={<PermissionGatedButton allowed={canEdit} onClick={() => { if (dataIsCurrent) openEdit(missingDuration[0]) }}>所要時間を設定する</PermissionGatedButton>}
+        >
+          お客さまの予約画面には、所要時間を設定したコースだけが出ます。
+        </Notice>
+      ) : null}
       <Panel
         title="メニュー一覧"
         description="予約台帳・Google投稿・LINEカードで同じマスターを参照します。価格変更は保存時に確定し、指定した開始日時から新価格になります。"
@@ -192,7 +204,7 @@ function MenuBoard({ ctx }: { ctx: RestaurantV8Context }) {
                   <Td className={styles.colKind}>{item.kind === 'course' ? 'コース' : '単品'}</Td>
                   <Td className={styles.colPrice} align="right">{formatYen(item.price)}</Td>
                   <Td collapseAt="narrow" className={styles.colPeriod}>{periodLabel(safeArray(item.service_periods_json))}</Td>
-                  <Td collapseAt="narrow" className={styles.colDuration}>{item.duration_minutes ? `${item.duration_minutes}分` : emptyValue('unknown')}</Td>
+                  <Td collapseAt="narrow" className={styles.colDuration}>{courseDurationLabel(item)}</Td>
                   <Td className={styles.colAllergy}><TruncatedText value={allergens.join('・') || emptyValue('none')} /></Td>
                   <Td className={styles.colStatus}>
                     {pending ? (

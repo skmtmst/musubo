@@ -1,5 +1,7 @@
 'use client'
 
+import { PreviewFirst } from '@/components/templates/preview-first'
+
 import CopyTextButton from '@/components/shared/copy-text-button';
 import { notifySaved } from '@/components/shared/toast';
 import { useFeatureAccess } from '@/lib/use-feature-access';
@@ -970,6 +972,7 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
         <Smartphone size={16} aria-hidden="true" />
         LINEでの見え方を見る
       </Button>
+      <PreviewFirst preview={<div className={styles.phoneArea}>{phone}</div>}>
       {host ? (
         /* 統括：回答用URLは配った先のアカウントごとに出る。ここは配った先だけ。 */
         <section className={styles.urlBox} aria-label="配った先">
@@ -1006,7 +1009,7 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
         )}
       </section>
       )}
-      <div className={styles.phoneArea}>{phone}</div>
+      </PreviewFirst>
     </div>
   )
 

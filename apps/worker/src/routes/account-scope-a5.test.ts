@@ -130,7 +130,7 @@ describe('A-5 body account tenant scope', () => {
   });
 
   test('reminder accepts a reminder folder', async () => {
-    mocks.getFolderById.mockResolvedValue({ id: 'folder', kind: 'reminder' });
+    mocks.getFolderById.mockResolvedValue({ id: 'folder', kind: 'reminder', account_id: 'own' });
     const response = await app(reminders).request(
       '/api/reminders',
       post({ name: 'test', lineAccountId: 'own', folderId: 'folder' }),

@@ -211,7 +211,7 @@ const GUARDED = [
  */
 const COVERED_BY_PARENT: Record<string, string | readonly string[]> = {
   // 作る手順を窓で出す型。窓は自分では破棄の確かめを出さず、閉じる操作を呼ぶ側の番兵（guarded）へ渡す。
-  'components/templates/create-dialog.tsx': ['v8/rich-menus/new/create.tsx', 'v8/template-edit/rich.tsx'],
+  'components/templates/create-dialog.tsx': 'v8/template-edit/rich.tsx',
   'v8/events/edit.tsx': 'v8/events/edit-form.tsx',
   'v8/restaurant/google/hours-edit-panel.tsx': 'v8/restaurant/google/hours.tsx',
   'components/shared/folder-row-actions.tsx': 'components/shared/folder-add-dialog.tsx',
@@ -374,6 +374,9 @@ const EXEMPTIONS: Record<string, string> = {
   'v8/mcp-connect/section.tsx': 'G9 AI とつなぐの区画（Xb0yc）。作る窓の入力は閉じると何も作らない窓の中だけで、止める・作り直すは確認窓で確定する。画面に残る下書きを持たない',
   'v8/restaurant/closures/closure-dialog.tsx': '臨時休業・貸切を足す・変える窓（提案 E-10 nVvXy）。保存の口は窓の中だけで、開くたびに押した日か記録から作り直し、閉じると入力を破棄する。',
   'v8/restaurant/front-desk/phone-drawer.tsx': '電話予約の引き出し（提案 E-2）。保存の口は引き出しの中だけで、開くたびに空から始まり、閉じると入力を破棄する（入力中は題に * が付く）。',
+  'v8/restaurant/front-desk/walk-in-dialog.tsx': 'アレルギーの選択中は共通 Dialog の破棄確認を通してから閉じる。保存前の選択を保持する動きは窓の操作試験で守る。',
+  'v8/restaurant/reservations/dialogs.tsx': '予約編集の入力とアレルギーの選択は RsDialog から共通 Dialog の破棄確認へ渡す。閉じる前の確認と編集継続を操作試験で守る。',
+  'v8/restaurant/booking-kit/parts.tsx': 'RsDialog は入力変更の状態を共通 Dialog へ渡す外枠。保存前に閉じる確認は共通 Dialog が受け持つ。',
   'v8/restaurant/front-desk/reservation-create-dialog.tsx': '飲食店の共通「予約を入れる」ダイアログ。保存の口は窓の中だけで、開くたびに初期値から始まり、入力中に閉じる時は Dialog の dirty 破棄確認を通す。',
   'v8/reminders/basics-form.tsx':
     'リマインダの作る・直す画面（v8/reminders/edit.tsx・番兵あり）の中の①基本の欄。保存の口に見えるのはフォルダを選ぶ欄からその場でフォルダを作る口（dLffh）だけで、入力の保存は親の画面の番兵が見張る',

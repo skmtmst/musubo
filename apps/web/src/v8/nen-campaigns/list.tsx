@@ -131,7 +131,7 @@ export type NenCampaignsListProps = {
   deletingColumnId?: string | null
   onTestColumn: (column: NenColumn) => void
   onShowDelivery: (id: string) => void
-  onRetryDelivery: (id: string, version: number, reason: string) => void
+  onRetryDelivery: (id: string, version: number, reason: string) => Promise<boolean | void> | boolean | void
   onChangeDeliveryView: (status?: string, cursor?: string, q?: string) => void
 }
 
@@ -985,6 +985,27 @@ function HistoryTab(props: NenCampaignsListProps & { canEdit: boolean }) {
   const [filter, setFilter] = useListUrlValue<HistoryFilter>('filter', 'all')
   const [reasons, setReasons] = useState<Record<string, string>>({})
   const [retryFocusId, setRetryFocusId] = useState<string | null>(null)
+  const scope = useRef({ id: props.accountId, generation: 0 })
+  if (scope.current.id !== props.accountId) scope.current = { id: props.accountId, generation: scope.current.generation + 1 }
+  const renderedScope = scope.current
+  const canEditRef = useRef(canEdit)
+  canEditRef.current = canEdit
+  const currentDataRef = useRef(props.currentAccountData)
+  currentDataRef.current = props.currentAccountData
+  const alive = useRef(false)
+  useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
+  const dialogScope = useRef<object>({})
+  const retryLock = useRef(false)
+  const [retrying, setRetrying] = useState(false)
+  const [retryTried, setRetryTried] = useState(false)
+  const [retryTarget, setRetryTarget] = useState<{
+    delivery: NenDeliveryList['deliveries'][number]
+    detail: NenDeliveryDetail
+    reason: string
+    accountId: string | null
+    generation: number
+    dialog: object
+  } | null>(null)
   const shown = deliveryList?.deliveries ?? []
   const summary = deliveryList?.summary
   const cursor = Number(deliveryList?.pagination.cursor ?? 0)
@@ -1092,7 +1113,26 @@ function HistoryTab(props: NenCampaignsListProps & { canEdit: boolean }) {
                             {retryable ? (
                               <Field label="再送する理由（500文字まで）"><SaveErrorField names={["reasons"]}><TextArea value={reasons[delivery.id] ?? ''} rows={3} maxLength={500} autoFocus={retryFocusId === delivery.id} onChange={(event) => setReasons((current) => ({ ...current, [delivery.id]: event.target.value }))} /></SaveErrorField>
 <span className={styles.buttonRow}>
-                                  <Button type="button" variant="primary" disabled={!(reasons[delivery.id] ?? '').trim()} onClick={() => props.onRetryDelivery(delivery.id, delivery.version, reasons[delivery.id] ?? '')}>再送待ちへ戻す</Button>
+                                  <Button
+                                    type="button"
+                                    variant="primary"
+                                    disabled={!(reasons[delivery.id] ?? '').trim() || retrying || props.currentAccountData === false}
+                                    disabledReason={props.currentAccountData === false ? '選択中のLINEアカウントの情報を読み直してください。' : undefined}
+                                    onClick={() => {
+                                      const trimmedReason = (reasons[delivery.id] ?? '').trim()
+                                      if (!trimmedReason || retrying || retryLock.current || !alive.current || !canEditRef.current || currentDataRef.current === false || renderedScope !== scope.current) return
+                                      dialogScope.current = {}
+                                      setRetryTried(false)
+                                      setRetryTarget({
+                                        delivery: { ...delivery },
+                                        detail: deliveryDetail,
+                                        reason: trimmedReason,
+                                        accountId: props.accountId,
+                                        generation: scope.current.generation,
+                                        dialog: dialogScope.current,
+                                      })
+                                    }}
+                                  >再送待ちへ戻す</Button>
                                 </span></Field>
                             ) : delivery.status === 'skipped' ? (
                               <span className={styles.muted}>{knownValue(skippedNoRetryNote, delivery.unmetReasonCode ?? '', 'この記録は再送できません。')}</span>
@@ -1114,6 +1154,69 @@ function HistoryTab(props: NenCampaignsListProps & { canEdit: boolean }) {
           <p className={styles.hint}>{canEdit ? '行の「…」から 中身を見る・再送待ちへ戻す。' : '行の「…」から 中身を見る。'}</p>
         </>
       )}
+      <ConfirmDialog
+        open={retryTarget !== null && retryTarget.generation === scope.current.generation}
+        title={`「${retryTarget?.delivery.label ?? ''}」を再送待ちへ戻しますか？`}
+        description="確定すると配信待ちに戻り、対象の友だちへLINEで再送されます。送る相手・配信内容・理由を確認してください。"
+        confirmLabel="再送待ちへ戻す"
+        busy={retrying}
+        busyLabel="処理中…"
+        error={retryTried && props.notice?.tone === 'error' ? props.notice.text : undefined}
+        onCancel={() => {
+          if (retryLock.current || retrying) return
+          if (retryTarget?.dialog === dialogScope.current) {
+            dialogScope.current = {}
+            setRetryTarget(null)
+            setRetryTried(false)
+          }
+        }}
+        onSuccess={() => {
+          if (retryTarget?.dialog === dialogScope.current) {
+            const completedId = retryTarget.delivery.id
+            dialogScope.current = {}
+            setRetryTarget(null)
+            setRetryTried(false)
+            setReasons((current) => {
+              if (!(completedId in current)) return current
+              const next = { ...current }
+              delete next[completedId]
+              return next
+            })
+          }
+        }}
+        onConfirm={async () => {
+          if (!retryTarget || !alive.current || !canEditRef.current || currentDataRef.current === false || retryLock.current || retryTarget.generation !== scope.current.generation || retryTarget.dialog !== dialogScope.current) return
+          retryLock.current = true
+          setRetrying(true)
+          setRetryTried(true)
+          try {
+            const outcome = await props.onRetryDelivery(retryTarget.delivery.id, retryTarget.delivery.version, retryTarget.reason)
+            return outcome !== false
+          } finally {
+            retryLock.current = false
+            if (alive.current) setRetrying(false)
+          }
+        }}
+      >
+        {retryTarget ? (
+          <>
+            <DetailContent>
+              <DetailSection label="再送の確認">
+                <DetailField label="対象の友だち">{retryTarget.delivery.friendName?.trim() || '名前未取得'}</DetailField>
+                <DetailField label="配信内容" multiline>
+                  {[
+                    retryTarget.detail.content.title?.trim() || retryTarget.delivery.label,
+                    retryTarget.detail.content.bodyText?.trim() || retryTarget.detail.content.reason?.trim() || emptyValue('unknown'),
+                    retryTarget.detail.content.buttonLabel?.trim() ? `ボタン：${retryTarget.detail.content.buttonLabel.trim()}` : null,
+                  ].filter(Boolean).join('\n')}
+                </DetailField>
+                <DetailField label="再送する理由" multiline>{retryTarget.reason}</DetailField>
+              </DetailSection>
+            </DetailContent>
+            <OperationTargetSummary accounts={[{ id: retryTarget.accountId ?? '', name: retryTarget.delivery.lineAccountName }]} />
+          </>
+        ) : null}
+      </ConfirmDialog>
     </div>
   )
 }

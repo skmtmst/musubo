@@ -2,7 +2,7 @@ import type { HTMLAttributes, ReactNode } from 'react'
 import styles from './dialog.module.css'
 import rows from './dialog-content-row.module.css'
 
-export function DialogFormRow({ children, layout, label, htmlFor }: { children: ReactNode; layout?: 'inline'; label?: string; htmlFor?: string }) {
+export function DialogFormRow({ children, layout, label, htmlFor }: { children: ReactNode; layout?: 'inline' | 'actions'; label?: string; htmlFor?: string }) {
   return <div className={styles.formRow} data-dialog-form-layout={layout}>
     {label && <label htmlFor={htmlFor} className={styles.formRowLabel}>{label}</label>}
     {children}

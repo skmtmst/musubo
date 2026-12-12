@@ -40,7 +40,21 @@ describe('上限付き配信を確定する公開の口', () => {
     expect(res.status).toBe(200);
     const body = await res.json() as { data: { quota: Record<string, unknown> } };
     expect(body.data).toMatchObject({ audienceCount: 2, deliveryLimit: { candidateCount: 3, recipientCount: 2 }, quota: { planned: 2, remaining: 2, state: 'available' } });
+    const detail = await app().request('/api/broadcasts/limited');
+    expect(detail.status).toBe(200);
+    expect(await detail.json()).toMatchObject({ data: { totalCount: null } });
+    expect(await broadcastSendPreview(d.db, (await getBroadcastById(d.db, 'limited'))!)).toMatchObject({ recipients: 2 });
     expect(sends.all).toBe(0); expect(sends.recipients).toEqual([]);
+  });
+  it.each(['quota-failed', 'empty'] as const)('A34: %s の上限付き下書きも開けて人数は未確定、詳細から外部照会しない', async (reason) => {
+    seed();
+    httpStatus = reason === 'quota-failed' ? 401 : 200;
+    if (reason === 'empty') d.raw.exec("UPDATE friends SET is_following=0");
+    vi.mocked(fetch).mockClear();
+    const detail = await app().request('/api/broadcasts/limited');
+    expect(detail.status).toBe(200);
+    expect(await detail.json()).toMatchObject({ data: { totalCount: null } });
+    expect(fetch).not.toHaveBeenCalled();
   });
   it('鍵を受け付けない時は数を作らず、鍵の再発行と接続設定を案内する', async () => {
     httpStatus = 401;

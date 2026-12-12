@@ -1,4 +1,6 @@
 'use client'
+
+import { PreviewFirst } from '@/components/templates/preview-first'
 import { DetailContent, DetailField } from '@/components/shared/detail-content'
 
 import { type ActionMenuItem } from '@/components/shared/action-menu'
@@ -338,14 +340,14 @@ menuItems: [{id: 'detail-0', label: "複製する", disabled: !canEdit, "lockedR
                       requestDelete(panelRow)
                     }}]}}
              status={<SharedStatusPill tone={panelRow.isActive ? 'success' : 'neutral'} title={stopNote(panelRow) ?? undefined}>{panelRow.isActive ? '有効' : '停止中'}</SharedStatusPill>}>
-<DetailContent><DetailField label="きっかけ"><p title={trigger.title}>{trigger.text}</p><TagOverflow label="すべての応答条件">{conditionChips(panelRow).map((label, index) => <span key={`${label}-${index}`} className={styles.condChip} title={label}>{label}</span>)}</TagOverflow></DetailField>{panelRow.responseType !== 'silent' ? <DetailField label="LINEでの見え方"><MessagePhonePreview compact title={null} accountName={activeAccountName} messageType={replyMessageType} messageContent={replyMessageContent} /></DetailField> : null}<DetailField label="応答した回数">今月 {panelPeriod === null ? emptyValue('unknown') : formatNumber(panelPeriod)}回・累計 {panelTotal === null ? emptyValue('unknown') : formatNumber(panelTotal)}回</DetailField></DetailContent>
+<DetailContent><PreviewFirst preview={<>{panelRow.responseType !== 'silent' ? <DetailField label="LINEでの見え方"><MessagePhonePreview compact title={null} accountName={activeAccountName} messageType={replyMessageType} messageContent={replyMessageContent} /></DetailField> : null}</>}><DetailField label="きっかけ"><p title={trigger.title}>{trigger.text}</p><TagOverflow label="すべての応答条件">{conditionChips(panelRow).map((label, index) => <span key={`${label}-${index}`} className={styles.condChip} title={label}>{label}</span>)}</TagOverflow></DetailField><DetailField label="応答した回数">今月 {panelPeriod === null ? emptyValue('unknown') : formatNumber(panelPeriod)}回・累計 {panelTotal === null ? emptyValue('unknown') : formatNumber(panelTotal)}回</DetailField></PreviewFirst></DetailContent>
 </DetailPanel>
           )
         })()}
 
       {/* まとめての帯（選ぶと表の下に出る）：止める・再開・フォルダへ移す。 */}
       {selectedCount > 0 ? (
-        <BulkBar count={selectedCount} total={sortedItems.length} onSelectAll={() => setSelectedIds(new Set(sortedItems.map(item => item.id)))} onClear={clearSelection}><Button
+        <BulkBar filtered={filterActive} count={selectedCount} total={sortedItems.length} onSelectAll={() => setSelectedIds(new Set(sortedItems.map(item => item.id)))} onClear={clearSelection}><Button
             type="button"
             variant="secondary"
             disabled={!canEdit || stoppableIds.length === 0}
@@ -383,8 +385,6 @@ menuItems: [{id: 'detail-0', label: "複製する", disabled: !canEdit, "lockedR
           >
             <FolderIcon size={16} aria-hidden="true" style={{ marginRight: 4, verticalAlign: -1 }} />
             フォルダへ移す
-          </Button><Button type="button" variant="secondary" onClick={() => setSelectedIds(new Set())}>
-            選択を外す
           </Button></BulkBar>
       ) : null}
     </>

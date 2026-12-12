@@ -1,5 +1,7 @@
 'use client'
 
+import { PreviewFirst } from '@/components/templates/preview-first'
+
 import type { ReactNode } from 'react'
 import { Smartphone } from 'lucide-react'
 import Button from '@/components/shared/button'
@@ -58,9 +60,9 @@ export default function MenuSettingsPage({ accountId, tabNode, canEditMenus, men
       {customerLink}
     </>}
     preview={<>
-      {customerLink}
-      <CreateSummaryCard title="お客さまの予約画面" rows={[]}>{phone}</CreateSummaryCard>
-      {!safePreviewUrl ? <CreatePreviewNote>このアカウントには予約画面のURLがまだありません</CreatePreviewNote> : null}
+      <PreviewFirst preview={<><CreateSummaryCard title="お客さまの予約画面" rows={[]}>{phone}</CreateSummaryCard></>}>{customerLink}
+
+      {!safePreviewUrl ? <CreatePreviewNote>このアカウントには予約画面のURLがまだありません</CreatePreviewNote> : null}</PreviewFirst>
     </>}
   >
     {accountId ? <MenusTabV8

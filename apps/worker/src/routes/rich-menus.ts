@@ -93,7 +93,7 @@ richMenus.post('/api/friends/:friendId/rich-menu', requireDeliveryAccess('richMe
 
     const db = c.env.DB;
     const friend = await getFriendById(db, friendId);
-    if (!friend) {
+    if (!friend || !await canAccessAllLineAccounts(db,c.get('staff'),[friend.line_account_id ?? null])) {
       return fail(c, 404, 'FRIEND_NOT_FOUND');
     }
 
@@ -110,6 +110,10 @@ richMenus.post('/api/friends/:friendId/rich-menu', requireDeliveryAccess('richMe
       context: 'rich-menus.link-friend',
     });
     const lineClient = new LineClient(accessToken);
+    const menus = await lineClient.getRichMenuList();
+    if (!(menus.richmenus ?? []).some(menu=>menu.richMenuId===body.richMenuId)) {
+      return c.json({success:false,error:'リッチメニューが見つかりません'},404);
+    }
     await lineClient.linkRichMenuToUser(friend.line_user_id, body.richMenuId);
     if (friendAccountId) {
       await recordRichMenuAssignment(db, {
@@ -134,7 +138,7 @@ richMenus.delete('/api/friends/:friendId/rich-menu', requireDeliveryAccess('rich
     const db = c.env.DB;
 
     const friend = await getFriendById(db, friendId);
-    if (!friend) {
+    if (!friend || !await canAccessAllLineAccounts(db,c.get('staff'),[friend.line_account_id ?? null])) {
       return fail(c, 404, 'FRIEND_NOT_FOUND');
     }
 

@@ -1,5 +1,7 @@
 'use client'
 
+import { PreviewFirst } from '@/components/templates/preview-first'
+
 import { StageFrame } from './edit-model'
 
 import { firstReminderStepMessage, reminderTriggerLabel } from '@/components/reminders/reminder-labels'
@@ -90,15 +92,7 @@ export function ScheduleStageV8({
       {...frame}
       preview={(
         <>
-          <SummaryCardV8
-            rows={[
-              { key: '基準日', value: reminderTriggerLabel(settings.triggerType) },
-              { key: '対象者', value: preview ? countLabel(preview.summary.audience, '人') : emptyValue('unknown') },
-              { key: '通知', value: `${settings.steps.length}通` },
-              { key: '状態', value: '下書き' },
-            ]}
-          />
-          <PhoneV8
+          <PreviewFirst preview={<><PhoneV8
             accountName={selectedAccount?.name ?? 'LINE公式アカウント'}
             chip={nextItem ? formatMd(nextItem.scheduledAt)
               : previewFailed ? '配信予定を読み込めませんでした'
@@ -106,7 +100,15 @@ export function ScheduleStageV8({
             empty={!nextItem}
             hasSampledBody={Boolean(nextItem && firstReminderStepMessage(settings, nextItem.stableStepId).trim())}
             message={nextItem ? fillPreviewSample(firstReminderStepMessage(settings, nextItem.stableStepId) || '本文はまだありません').text : undefined}
+          /></>}><SummaryCardV8
+            rows={[
+              { key: '基準日', value: reminderTriggerLabel(settings.triggerType) },
+              { key: '対象者', value: preview ? countLabel(preview.summary.audience, '人') : emptyValue('unknown') },
+              { key: '通知', value: `${settings.steps.length}通` },
+              { key: '状態', value: '下書き' },
+            ]}
           />
+          </PreviewFirst>
         </>
       )}
       footerActions={(

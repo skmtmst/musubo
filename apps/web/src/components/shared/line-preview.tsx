@@ -14,9 +14,10 @@ import styles from './line-preview.module.css'
 import TruncatedText from './truncated-text'
 
 export interface LinePreviewProps {
-  /** 狭い選択窓ではスマホを列の内側に収める。省略時は正本の幅のまま。 */
+  /** 互換用。どの画面も共通の短い枠で、幅と高さに合わせて中身ごと収める。 */
   fit?: boolean
   scaleToFit?:boolean
+  /** 互換用。falseでも長い枠には戻さない。 */
   compact?:boolean
   /** 枠の中身。各画面の吹き出し・カードをそのまま渡す。 */
   children?: ReactNode
@@ -50,8 +51,6 @@ export interface LinePreviewProps {
 
 export default function LinePreview({
   fit = false,
-  scaleToFit=false,
-  compact=false,
   children,
   title = 'LINEでの見え方',
   caption,
@@ -64,12 +63,12 @@ export default function LinePreview({
 
 
   /*
-   * ★V8（夕15・cfVyj）：本物のスマホの枠 330×690。題は外の上、
+   * ★V8（夕15・cfVyj）：全画面共通の短いスマホの枠 330×410。題は外の上、
    * 届く日時はトークの中の日付の札の位置、中身はトークの中だけが
    * 縦に送れる。見た目は line-preview.module.css の v8 節に集める。
    */
 
-    const scaled=usePhonePreviewScale(scaleToFit)
+    const scaled=usePhonePreviewScale(true)
     return (
       <section ref={scaled.ref} aria-label="LINEでの見え方" className={styles.phoneRoot} data-line-preview-part="phone" data-fit={fit || undefined}>
         {/* 題は列の左、スマホはその下の真ん中。テンプレートでは「届き方」や外側の題を使う。 */}
@@ -77,7 +76,7 @@ export default function LinePreview({
           <span>{title}</span>
           {note ? <HelpTip label="LINEでの見え方の説明">{note}</HelpTip> : null}
         </p> : null}
-        <PhonePreviewScale enabled={scaleToFit} scale={scaled.scale}><div className={styles.phone} data-compact={compact||undefined} data-line-preview-part="device-frame">
+        <PhonePreviewScale enabled scale={scaled.scale}><div className={styles.phone} data-compact="true" data-line-preview-part="device-frame">
           <div className={styles.screen}>
             <div className={styles.statusBar}>
               <span className={styles.clock}>9:41</span>

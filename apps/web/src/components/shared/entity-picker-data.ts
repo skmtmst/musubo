@@ -60,6 +60,10 @@ export type EntityLike = {
   isActive?: boolean | null
   disabled?: boolean
   messageType?: string | null
+  lineAccountId?: string | null
+  manualAssignmentAllowed?: boolean
+  status?: 'active' | 'archived'
+  isStarred?: boolean
 }
 
 function updatedLabel(value?: string | null) {

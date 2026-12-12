@@ -1,3 +1,4 @@
+import { canClearDraftDefault } from './rich-menu-draft-default.js';
 import { UnexpectedRouteError } from '../lib/unhandled-error.js';
 import { checkMediaGate } from '../services/file-scan.js';
 import { getPinnedMediaObject } from '../services/media-upload-storage.js';
@@ -24,7 +25,7 @@ export const get__api_rich_menu_groups_groupId_delete_impact_1 = async (c: Conte
       ) {
         return fail(c, 404, 'NOT_FOUND');
       }
-      return c.json({ success: true, data: impact });
+      return c.json({ success: true, data: { ...impact, canClearDraftDefault: impact.group.status === 'draft' && impact.lineResources.isDefaultForAll && await canClearDraftDefault(c.env.DB, impact.group.id) } });
     } catch (error) {
       logger.error("rich_menu_groups.rich_menu_groups_group_id_delete_impact_get_failed");
       return c.json(

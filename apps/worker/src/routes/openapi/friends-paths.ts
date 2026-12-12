@@ -35,6 +35,24 @@ export const friendsPaths = {
       },
     },
   },
+  '/api/friends/{id}/store': {
+    get: {
+      tags: ['Friends'],
+      summary: '友だちの所属店だけを確認（友だちの中身は返さない）',
+      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+      responses: {
+        '200': { description: '閲覧可能な所属店のIDと表示名だけ', content: { 'application/json': { schema: {
+          type: 'object', additionalProperties: false, required: ['success', 'data'], properties: {
+            success: { type: 'boolean', enum: [true] },
+            data: { type: 'object', additionalProperties: false, required: ['lineAccountId', 'displayName'], properties: {
+              lineAccountId: { type: 'string' }, displayName: { type: 'string' },
+            } },
+          },
+        } } } },
+        '404': { description: '不存在・閲覧不可・所属店なしは同じ応答' },
+      },
+    },
+  },
   '/api/friends/{id}': {
     get: {
       tags: ['Friends'],

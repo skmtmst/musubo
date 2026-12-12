@@ -6,8 +6,8 @@ import type { StyleRow } from './model'
 import { toToday } from './adapter'
 import type { StyleBooking, StyleSchedule, StyleSnapshot } from '@line-crm/shared'
 
-const fixture = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), role: 'admin', toast: vi.fn() }))
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: fixture.push, replace: fixture.replace }), usePathname: () => '/', useSearchParams: () => new URLSearchParams() }))
+const fixture = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), role: 'admin', toast: vi.fn(), search: '' }))
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: fixture.push, replace: fixture.replace }), usePathname: () => '/', useSearchParams: () => new URLSearchParams(fixture.search) }))
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: 'salon-account' }) }))
 vi.mock('@/lib/staff-role', () => ({ useStaffRole: () => fixture.role }))
 vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))
@@ -18,7 +18,7 @@ vi.mock('@/components/shared/toast', () => ({ notifyToast: fixture.toast }))
 vi.mock('@/lib/api', () => ({ bookingApi: { getPaymentConfig: vi.fn().mockResolvedValue({ data: {} }) }, eventsApi: {} }))
 
 const row: StyleRow = { id: 'booking:real-booking-id', time: '10:00', name: '予約者', booking: { id: 'real-booking-id', kind: 'booking', version: 1, updatedAt: null, price: 0, partySize: 1, startsAt: '2026-11-02T10:00:00+09:00' } }
-beforeEach(() => { vi.clearAllMocks(); fixture.role = 'admin' })
+beforeEach(() => { vi.clearAllMocks(); fixture.role = 'admin'; fixture.search = '' })
 afterEach(cleanup)
 
 describe.each(['salon', 'consult'] as const)('%sの既存予約画面への接続', (style) => {
@@ -115,4 +115,16 @@ it('APIから受けた旧Meet相談の相談者IDを実画面の行へ引き継�
   await act(async () => {})
   act(() => result.current.openRow(converted.rows[0]))
   expect(fixture.push).toHaveBeenLastCalledWith('/friends/detail?id=friend-real')
+})
+
+it.each([['people','bookings'], ['bookings','people'], ['people','main']])('飲食店の%sから%sへ切り替えると一覧のページを戻す', async (from, to) => {
+  fixture.search = 'tab=' + from + '&page=2&q=見本&tag=t1&range=week&view=list'
+  const { result } = renderHook(() => useStyleDashboard('restaurant'))
+  await act(async () => {})
+  act(() => result.current.setParam({ tab: to }))
+  const next = new URL(fixture.replace.mock.calls.at(-1)![0], 'http://localhost')
+  expect(next.searchParams.get('tab')).toBe(to)
+  expect(next.searchParams.has('page')).toBe(false)
+  expect(next.searchParams.get('range')).toBe('week')
+  expect(next.searchParams.get('view')).toBe('list')
 })

@@ -197,7 +197,8 @@ events.post('/api/events/liff/bookings/:id/change', inputJsonBoundary(), async (
             requested_at, identity_key, party_size, answer_snapshot_json,
             event_version_id, event_snapshot_json)
          SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-          WHERE EXISTS (SELECT 1 FROM event_bookings WHERE id = ? AND status IN ('requested','confirmed') AND lock_version=?)
+          WHERE EXISTS (SELECT 1 FROM event_slots WHERE id = ? AND deleted_at IS NULL AND is_active = 1)
+            AND EXISTS (SELECT 1 FROM event_bookings WHERE id = ? AND status IN ('requested','confirmed') AND lock_version=?)
             AND (? IS NULL OR
               COALESCE((SELECT SUM(party_size) FROM event_bookings WHERE slot_id = ? AND status IN ('requested','confirmed')), 0)
               + COALESCE((SELECT SUM(party_size) FROM event_waitlist WHERE slot_id = ? AND status IN ('offered','accepted')), 0)
@@ -205,17 +206,19 @@ events.post('/api/events/liff/bookings/:id/change', inputJsonBoundary(), async (
         .bind(newId, account_id, event.id, target.id, friend.id, current.status,
           current.customer_note, nowIso, current.identity_key, current.party_size,
           current.answer_snapshot_json, event.current_published_version_id, bookingSnapshotJson,
-          current.id,current.lock_version, target.capacity, target.id, target.id, current.party_size, target.capacity),
+          target.id, current.id,current.lock_version, target.capacity, target.id, target.id, current.party_size, target.capacity),
       c.env.DB.prepare(`UPDATE event_bookings
             SET confirmation_revision = confirmation_revision + 1, status = 'cancelled', cancelled_at = ?, cancelled_by = 'friend', updated_at = ?
           WHERE id = ? AND status IN ('requested', 'confirmed') AND lock_version=?
             AND EXISTS (SELECT 1 FROM event_bookings WHERE id = ?)`)
         .bind(nowIso, nowIso, current.id,current.lock_version, newId),
       await transferEventEntitlement(c.env.DB,account_id,current.id,newId,target.starts_at),
-      c.env.DB.prepare("UPDATE event_booking_transition_runs SET action='change_from',input_snapshot=json_set(input_snapshot,'$.replacementId',?) WHERE booking_id=? AND booking_version=(SELECT lock_version FROM event_bookings WHERE id=?) AND status='pending'").bind(newId,current.id,current.id),
+      c.env.DB.prepare("UPDATE event_booking_transition_runs SET action='change_from',input_snapshot=json_set(input_snapshot,'$.replacementId',?) WHERE booking_id=? AND booking_version=(SELECT lock_version FROM event_bookings WHERE id=?) AND status='pending' AND EXISTS(SELECT 1 FROM event_bookings WHERE id=?)").bind(newId,current.id,current.id,newId),
       replacementEventTransition(c.env.DB,current.id,newId),
     ]);
     if ((moved[0].meta?.changes ?? 0) === 0) {
+      const live = await c.env.DB.prepare('SELECT id FROM event_slots WHERE id = ? AND deleted_at IS NULL AND is_active = 1').bind(target.id).first();
+      if (!live) return finalize(409, { error: 'slot_inactive' });
       const latest = await c.env.DB.prepare('SELECT status FROM event_bookings WHERE id = ?')
         .bind(current.id).first<{ status: string }>();
       return finalize(409, { error: latest && ['requested','confirmed'].includes(latest.status) ? 'slot_full' : 'invalid_state' });

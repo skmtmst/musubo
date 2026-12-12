@@ -12,7 +12,7 @@ import {
   resumePaidMusuboLineAddition,
   type MusuboLineAdditionTarget,
 } from '../services/musubo-line-addition-recovery.js';
-import { stripeApi } from '../services/stripe-api.js';
+import { StripeApiError, stripeApi } from '../services/stripe-api.js';
 import { getVisibleLineAccountEntry } from './line-account-access.js';
 
 export const hqMusuboLineAddition = new Hono<Env>();
@@ -102,7 +102,33 @@ hqMusuboLineAddition.get('/api/hq/billing/musubo/line-addition', requireRole('ow
       monthlyPeriod: quote.monthlyPeriod, annualPeriod: quote.annualPeriod,
       ...(pending ? { expired: true } : {}),
     } });
-  } catch {
+  } catch (error) {
+    // Only known read failures become guidance. Never expose upstream messages or secrets.
+    if (error instanceof StripeApiError && error.code === 'not_configured') {
+      return c.json({ success: false, code: 'MUSUBO_BILLING_NOT_CONFIGURED',
+        error: '決済サービスの接続設定が完了していません。サポートへお問い合わせください' }, 503);
+    }
+    const reason = error instanceof Error ? error.message : '';
+    if (error instanceof RangeError && [
+      'An amended quote is required above the contracted LINE capacity',
+      'An individual quote is required for eleven or more LINE accounts',
+      'An annual quoted LINE increment requires an amended quote',
+    ].includes(reason)) {
+      return c.json({ success: false, code: 'MUSUBO_LINE_ADDITION_QUOTE_REQUIRED',
+        error: '現在の契約では画面からLINEを追加できません。契約内容の変更についてサポートへお問い合わせください' }, 409);
+    }
+    if (reason === 'The musubo contract is not ready for an addition') {
+      return c.json({ success: false, code: 'MUSUBO_LINE_ADDITION_UNAVAILABLE',
+        error: '現在の契約状態ではLINEを追加できません。請求の画面で利用状況をご確認ください' }, 409);
+    }
+    if (reason === 'At least one LINE must be active') {
+      return c.json({ success: false, code: 'MUSUBO_LINE_ADDITION_NO_ACTIVE_LINE',
+        error: '追加料金の確認には利用中のLINEが必要です。アカウントの一覧で利用状況をご確認ください' }, 409);
+    }
+    if (reason === 'Stripe customer is unavailable') {
+      return c.json({ success: false, code: 'MUSUBO_LINE_ADDITION_CUSTOMER_UNAVAILABLE',
+        error: '契約のお支払い情報を確認できません。サポートへお問い合わせください' }, 409);
+    }
     return c.json({ success: false, error: '追加料金を確認できませんでした。時間をおいて再度お試しください' }, 409);
   }
 });

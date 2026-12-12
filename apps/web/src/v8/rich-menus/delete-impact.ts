@@ -161,3 +161,26 @@ export function impactFromError(data: unknown): RichMenuDeleteImpact | null {
   if (!Array.isArray(body.incomingSwitches) || !Array.isArray(body.operationalReferences)) return null
   return body as unknown as RichMenuDeleteImpact
 }
+
+/** 消せない理由の短い言い方（：「何になっているか」だけ。外し方は右の操作）。 */
+export function blockerLabel(key: string, impact: RichMenuDeleteImpact): string {
+  switch (key) {
+    case 'default_for_all': return impact.group.status !== 'published'
+      ? impact.canClearDraftDefault === true
+        ? '未公開の下書きに既定の印が付いている'
+        : '既定の印があり、LINE側の状態を確認できない'
+      : 'すべての友だちの既定になっている'
+    case 'published': return 'LINEに登録されている'
+    case 'line_resources': return 'LINE上にこのメニューが残っている'
+    case 'publishing': return 'いまLINEへ反映している'
+    case 'incoming_switches': {
+      const names = [...new Set(impact.incomingSwitches.map((sw) => sw.sourceGroupName))]
+      return names.length === 1 ? `「${names[0]}」の切替先になっている` : `${names.length}つのメニューの切替先になっている`
+    }
+    case 'operational_references': {
+      const refs = impact.operationalReferences.map((ref) => `${referenceKindText(ref.kind)}「${ref.ownerName}」`)
+      return refs.length > 0 ? `${refs.join('・')}から使われている` : '自動処理から使われている'
+    }
+    default: return blockerTexts([key as RichMenuDeleteImpact['blockers'][number]])[0]
+  }
+}

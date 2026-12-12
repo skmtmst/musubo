@@ -1,3 +1,4 @@
+import { bulkRunAccountIds } from '../../services/account-operators.js';
 export { bulkMessageThreshold, getBulkMessageApproval } from './bulk-message-approval-state.js';
 import { bulkMessageThreshold, getBulkMessageApproval } from './bulk-message-approval-state.js';
 export type { BulkMessageApproval } from './bulk-message-approval-state.js';
@@ -31,7 +32,7 @@ export async function approveBulkMessage(
     ]);
     throw new FriendBulkRunError('approval_expired', '予約時刻を過ぎたため、対象と内容を確認して新しく作成してください', 409);
   }
-  const singleOperator = await countActiveOperators(db) <= 1;
+  const singleOperator = await countActiveOperators(db,await bulkRunAccountIds(db,runId)) === 1;
   if (singleOperator) {
     const confirmed = typeof confirmedRecipientCount === 'string' && confirmedRecipientCount.trim() !== ''
       ? Number(confirmedRecipientCount) : confirmedRecipientCount;

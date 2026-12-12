@@ -1,8 +1,9 @@
+import { storedDeliveryLimit } from '../features/broadcasts/broadcast-delivery-limit/index.js';
 import { scopeSegmentQuery, scopedFriendIds } from '../services/segment-query-scope.js';
 import { buildOffsetListResponse, buildCursorListResponse, listQueryNumber } from '../lib/list-paging.js';
 import { logger } from '@line-crm/shared/server';
 import { simulationContext } from '../features/broadcasts/broadcast-simulation/index.js';
-import { broadcastSendPreview } from '../services/gap-send-preview.js';
+import { broadcastAudienceCounts, broadcastSendPreview } from '../services/gap-send-preview.js';
 import { parseJsonArray, parseJsonObject } from './broadcast-json.js';
 import { sqlIdSet } from '@line-crm/db/id-queries';
 import { inputError } from '../lib/input-errors.js';
@@ -18,7 +19,7 @@ import type { Env } from '../worker-env.js';
 
 import { canAccessAllLineAccounts, getVisibleLineAccountScope } from '../services/account-access.js';
 import { countRetryableRecipients, RETRYABLE_UNSENT_CLAIM_SQL } from '@line-crm/db';
-import { ACCOUNT_ACCESS_ERROR, ledgerCountsForBroadcasts, serializeBroadcast, BroadcastNotificationSettings, BROADCAST_NOTIFICATION_KEY, DEFAULT_BROADCAST_NOTIFICATIONS, notificationSentence, canAccessBroadcast, broadcastStatusView, recipientResultFilter, failedBreakdown } from './broadcasts-definition.js';
+import { ACCOUNT_ACCESS_ERROR, ledgerCountsForBroadcasts, serializeBroadcast, storedBroadcastAudienceCount, BroadcastNotificationSettings, BROADCAST_NOTIFICATION_KEY, DEFAULT_BROADCAST_NOTIFICATIONS, notificationSentence, canAccessBroadcast, broadcastStatusView, recipientResultFilter, failedBreakdown } from './broadcasts-definition.js';
 import type { Context, Next } from 'hono';
 
 export const use__api_broadcasts_id__1 = async (c: Context<Env, "/api/broadcasts/:id/*">, next: Next) => {if(c.req.method!=='GET'&&/\/(test-send|send-segment|resume|retry-failed)$/.test(c.req.path)&&await simulationContext(c.env.DB,c.req.param('id')!))return c.json({success:false,error:'simulation_transport_only'},409);await next();};
@@ -213,11 +214,28 @@ export const get__api_broadcasts_id_8 = async (c: Context<Env, "/api/broadcasts/
     return fail(c, 404, 'BROADCAST_NOT_FOUND');
   }
 
+  // 固定・停止済みの人数を保ち、それ以外の未送信だけ現在の目安を数える。
+  // 人数が数えられなくても、下書きを開いて条件を直せるよう詳細は返す。
+  const storedCount = storedBroadcastAudienceCount(broadcast);
+  let totalCount = storedCount ?? null;
+  if (storedCount === undefined) {
+    const configured = broadcast.line_account_id && (broadcast.target_type === 'all'
+      || (broadcast.target_type === 'tag' && broadcast.target_tag_id)
+      || (broadcast.target_type === 'segment' && broadcast.segment_conditions));
+    const raw = broadcast as unknown as Record<string, unknown>;
+    try {
+      // 上限付きは送信枠次第で人数が変わる。詳細を開くためにLINEへ問い合わせない。
+      if (configured && raw.execution_mode !== 'simulation' && !storedDeliveryLimit(broadcast)) {
+        totalCount = (await broadcastAudienceCounts(c.env.DB, broadcast)).recipients;
+      }
+    } catch { /* 未確定のまま返し、送る前の確認で集計し直す。 */ }
+  }
   const view = await broadcastStatusView(c.env.DB, broadcast as unknown as Record<string, unknown>);
   return c.json({
     success: true,
     data: {
       ...serializeBroadcast(broadcast),
+      totalCount,
       displayStatus: view.displayStatus,
       displayStatusLabel: view.displayStatusLabel,
       ledger: view.ledger,

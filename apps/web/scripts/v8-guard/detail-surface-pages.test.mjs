@@ -110,7 +110,7 @@ async function checkFollowupPreview(page, width) {
     const body=dialog.querySelector('[data-window-body]'), frame=dialog.querySelector('aside[aria-label="届き方"] [data-line-preview-part="device-frame"]'), bar=dialog.querySelector('[data-window-actions]')
     const b=body.getBoundingClientRect(), f=frame.getBoundingClientRect(), a=bar.getBoundingClientRect(), d=dialog.getBoundingClientRect()
     const errors=[]
-    if (!['auto','scroll'].includes(getComputedStyle(body).overflowY) || body.scrollHeight <= body.clientHeight || body.scrollTop < body.scrollHeight-body.clientHeight-1) errors.push('scroll')
+    if (!['auto','scroll'].includes(getComputedStyle(body).overflowY) || body.scrollTop < body.scrollHeight-body.clientHeight-1) errors.push('scroll')
     if (!a.width || !a.height || a.top < d.top-1 || a.bottom > d.bottom+1 || a.bottom > innerHeight+1 || d.top < -1) errors.push('footer')
     if (f.bottom > b.bottom+1 || f.bottom > a.top+1 || f.bottom < b.top || !frame.contains(document.elementFromPoint((f.left+f.right)/2,f.bottom-5))) errors.push('preview-clipped')
     return errors
@@ -130,11 +130,25 @@ async function checkFollowupPreview(page, width) {
   assert.ok((await lowCheck()).includes('preview-clipped'), `操作帯が見本に重なる故障 ${width}`)
   await footer.evaluate(el=>{el.setAttribute('style',el.dataset.guardOldStyle);el.style.setProperty('transition','none','important');delete el.dataset.guardOldStyle})
   assert.deepEqual(await lowCheck(), [], `見本と操作帯を復元 ${width}`)
-  await aside.evaluate(el=>{el.dataset.guardOldStyle=el.getAttribute('style')??'';el.style.maxHeight='300px';el.style.overflow='hidden'})
+  // 高さを変えると端末も正しく縮むため、負例では描画の下側を直接切り抜く。
+  await aside.evaluate(el=>{el.dataset.guardOldStyle=el.getAttribute('style')??'';el.style.clipPath='inset(0 0 90% 0)'})
   assert.ok((await lowCheck()).includes('preview-clipped'), `見本が途中で切れる故障 ${width}`)
   await aside.evaluate(el=>{el.setAttribute('style',el.dataset.guardOldStyle);el.style.setProperty('transition','none','important');delete el.dataset.guardOldStyle})
   await body.evaluate(el=>{el.scrollTop=el.scrollHeight})
   assert.deepEqual(await lowCheck(), [], `見本の切れを復元 ${width}`)
+  // 短い端末では720pxに本文全体が収まる。送りが不要でも下端が見えれば正常。
+  // さらに低い画面では実際にoverflowさせ、途中・到達・送り不能を区別する。
+  await page.setViewportSize({width,height:520})
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
+  assert.equal(await body.evaluate(el=>el.scrollHeight>el.clientHeight+1),true,`さらに低い画面では実際に送りが必要 ${width}`)
+  await body.evaluate(el=>{el.scrollTop=0})
+  assert.ok((await lowCheck()).includes('scroll'),`下端へ送っていない故障 ${width}`)
+  await body.evaluate(el=>{el.scrollTop=el.scrollHeight})
+  assert.deepEqual(await lowCheck(),[],`さらに低い画面で下端まで送れる ${width}`)
+  await body.evaluate(el=>{el.dataset.guardOldOverflow=el.style.overflowY;el.style.overflowY='hidden'})
+  assert.ok((await lowCheck()).includes('scroll'),`送りが必要な画面でスクロールできない故障 ${width}`)
+  await body.evaluate(el=>{el.style.overflowY=el.dataset.guardOldOverflow;delete el.dataset.guardOldOverflow;el.scrollTop=el.scrollHeight})
+  assert.deepEqual(await lowCheck(),[],`送りが必要な画面を復元 ${width}`)
   await page.setViewportSize({width,height:1100})
 }
 

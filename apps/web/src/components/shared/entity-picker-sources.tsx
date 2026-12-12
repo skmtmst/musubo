@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react'
 import dynamic from 'next/dynamic'
-import TagPickerField from './tag-picker-field'
+import TagPickerField, { type TagPickerUsage } from './tag-picker-field'
 import {
   Bell, BookOpen, CalendarDays, ClipboardList, FileText, LayoutGrid, Tag as TagIcon, UserRound, Workflow, type LucideIcon,
 } from 'lucide-react'
@@ -80,6 +80,7 @@ export function FormPreviewPhone({ formId, accountId, accountName }: { formId: s
 
 type KindFieldBase = {
   kind: EntityKind
+  tagUsage?: TagPickerUsage
   label: string
   options: ReadonlyArray<EntityLike>
   candidatesStatus?: 'loading' | 'ready' | 'error'
@@ -122,7 +123,7 @@ export function EntityKindField(props: KindFieldBase & ({ multiple?: false; valu
     const { label, options, disabled, disabledReason, readOnly, invalid, id, buttonRef, describedBy: suppliedDescription } = props
     const describedBy = [suppliedDescription, props['aria-describedby']].filter(Boolean).join(' ') || undefined
     const accountId = props.accountId === undefined ? account?.selectedAccountId ?? null : props.accountId
-    return <TagPickerField id={id} buttonRef={buttonRef} describedBy={describedBy} multiple={Boolean(props.multiple)} label={label} options={options.map(row => ({ id: row.id, name: row.name ?? row.label ?? '', groupId: row.groupId }))} accountId={accountId} value={props.multiple ? props.value : props.value ? [props.value] : []} onChange={ids => props.multiple ? props.onChange(ids) : props.onChange(ids[0] ?? '')} disabled={disabled} disabledReason={disabledReason} readOnly={readOnly} invalid={invalid} lockedReason={props.lockedReason} canChangeNow={props.canChangeNow} createDisabled={props.createDisabled} createLockedReason={props.createLockedReason} canCreateNow={props.canCreateNow} />
+    return <TagPickerField usage={props.tagUsage} id={id} buttonRef={buttonRef} describedBy={describedBy} multiple={Boolean(props.multiple)} label={label} options={options.map(row => ({ ...row, name: row.name ?? row.label ?? '' }))} accountId={accountId} value={props.multiple ? props.value : props.value ? [props.value] : []} onChange={ids => props.multiple ? props.onChange(ids) : props.onChange(ids[0] ?? '')} disabled={disabled} disabledReason={disabledReason} readOnly={readOnly} invalid={invalid} lockedReason={props.lockedReason} canChangeNow={props.canChangeNow} createDisabled={props.createDisabled} createLockedReason={props.createLockedReason} canCreateNow={props.canCreateNow} />
   }
   return <EntityKindPickerField {...props} />
 }

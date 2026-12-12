@@ -823,11 +823,8 @@ export const ALLOWLIST = new Set<string>([
   'PATCH /api/folders/{id}',
   'POST /api/folders',
 
-  // core：受信箱の担当者管理（OpenAPI未記載・順次記載）（4件）
-  'DELETE /api/operators/{id}',
+  // core：受信箱の担当者一覧（OpenAPI未記載・順次記載）（1件）
   'GET /api/operators',
-  'POST /api/operators',
-  'PUT /api/operators/{id}',
 
   // core：アカウント移行と状態確認（OpenAPI未記載・順次記載）（4件）
   'GET /api/accounts/migrations',

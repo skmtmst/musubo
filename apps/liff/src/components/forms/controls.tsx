@@ -288,16 +288,32 @@ export function HiddenDateInput(props: Omit<InputHTMLAttributes<HTMLInputElement
   return <TextInput {...props} appearance="hidden" type="date" />
 }
 
-/** 空き時刻の選択。読み上げと選択状態を共通ボタンへ渡す。 */
+/** 空き時刻の選択。内側4列で全部同じ大きさ（枠が増えても行が増えるだけ）。読み上げと選択状態を共通ボタンへ渡す。 */
 export function RestaurantTimeChoices({ options, value, onChange }: {
   options: { value: string; label: string; accessibleLabel: string; available: boolean }[];
   value: string | null;
   onChange: (value: string) => void;
 }) {
-  return <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="時刻">{options.map(option =>
+  return <div className="grid grid-cols-4 gap-2" role="radiogroup" aria-label="時刻">{options.map(option =>
     <Button variant="restaurant-time" key={option.value} role="radio" aria-checked={option.value === value}
       aria-label={option.accessibleLabel} selected={option.value === value} disabled={!option.available}
       onClick={() => onChange(option.value)}>{option.label}</Button>
+  )}</div>
+}
+
+/** 7日の帯。曜日と日。選んだ日は主の緑、休み・満席の日は押せない（読み込めなかった日は休みと決めずに押せる）。 */
+export function RestaurantDayChoices({ options, value, onChange }: {
+  options: { value: string; weekday: string; day: string; accessibleLabel: string; available: boolean }[];
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return <div className="grid grid-cols-7 gap-1.5" role="radiogroup" aria-label="日にち">{options.map(option =>
+    <Button variant="restaurant-day" key={option.value} role="radio" aria-checked={option.value === value}
+      aria-label={option.accessibleLabel} selected={option.value === value} disabled={!option.available}
+      onClick={() => onChange(option.value)}>
+      <span className="text-[11px] leading-[14px]">{option.weekday}</span>
+      <span className="text-[15px] leading-5 font-bold">{option.day}</span>
+    </Button>
   )}</div>
 }
 

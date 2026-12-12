@@ -16,3 +16,11 @@ async function open() { const view = render(<><Host /><ToastHost /></>); fireEve
 it('フォルダ作成が成功すると知らせ、選択する', async () => { fixture.create.mockResolvedValueOnce({ success: true, data: { id: 'f', name: '見本' } }); await open(); await act(async () => { fireEvent.click(screen.getByRole('button', { name: '作って選択する' })) }); expect(await screen.findByText('リマインダのフォルダを作りました。')).toBeTruthy(); expect(screen.getByRole('button', { name: 'フォルダ', exact: true }).textContent).toBe('見本') })
 it('フォルダ作成が失敗したら知らせず入力を残す', async () => { fixture.create.mockResolvedValueOnce({ success: false, error: '作れませんでした' }); await open(); await act(async () => { fireEvent.click(screen.getByRole('button', { name: '作って選択する' })) }); expect(screen.queryByText('リマインダのフォルダを作りました。')).toBeNull(); expect(screen.getByDisplayValue('見本')).toBeTruthy() })
 it('アカウント切替後の古い結果で通知しない', async () => { let resolve!: (v: unknown) => void; fixture.create.mockImplementationOnce(() => new Promise(done => { resolve = done })); const view = await open(); fireEvent.click(screen.getByRole('button', { name: '作って選択する' })); fixture.account = 'b'; view.rerender(<><Host /><ToastHost /></>); await act(async () => { resolve({ success: true, data: { id: 'f', name: '見本' } }) }); expect(screen.queryByText('リマインダのフォルダを作りました。')).toBeNull() })
+
+it('保存済みの未分類は予約フォルダを読んでも自動変更せず、候補は選択店で読む',async()=>{
+ fixture.list.mockResolvedValue({success:true,data:[{id:'booking',name:'予約の通知',kind:'reminder',lineAccountId:'a'}]})
+ render(<Host/>)
+ await act(async()=>{})
+ expect(fixture.list).toHaveBeenCalledWith('reminder','a')
+ expect(screen.getByRole('button',{name:'フォルダ',exact:true}).textContent).not.toBe('予約の通知')
+})

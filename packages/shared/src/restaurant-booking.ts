@@ -12,8 +12,9 @@ export type RestaurantVisit = {
 };
 export type RestaurantCustomerHistory = { visitCount: number; visits: RestaurantVisit[] };
 export type RestaurantOpeningDay = { weekday: number; periods: Array<{ opensAt: string; closesAt: string }> };
+export type RestaurantHoursStatus = 'available' | 'closed' | 'temporarily_closed' | 'permanently_closed' | 'unavailable' | 'unconfigured';
 export type RestaurantOpeningHours = {
-  storeId: string; hours: RestaurantOpeningDay[] | null; version: number;
+  storeId: string; hours: RestaurantOpeningDay[] | null; hoursStatus: RestaurantHoursStatus; version: number;
   updatedBy: string | null; updatedAt: string | null;
   googleStatus?: 'connected' | 'pending_location' | 'expired' | 'no_permission' | 'disconnected' | null;
   lateArrivalPolicy?: import('./restaurant-customer-booking.js').RestaurantLateArrivalPolicy | null;

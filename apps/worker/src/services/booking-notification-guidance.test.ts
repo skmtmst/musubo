@@ -111,3 +111,13 @@ it('keeps booking details readable when damaged legacy policy prevents a safe pr
   });
  }finally{log.mockRestore();}
 });
+
+it('keeps a completed booking confirmation readable without sending again',async()=>{
+ vi.setSystemTime(new Date('2026-11-04T02:00:00Z'));
+ item.raw.exec("UPDATE bookings SET status='completed'");
+ const detail=await getBookingAdminDetail(item.db,{id:'b',lineAccountId:'a'});
+ expect(detail?.confirmationPreviewText).toContain('クラス: class-original');
+ expect(sendBookingNotification).not.toHaveBeenCalled();
+ expect(item.raw.prepare('SELECT COUNT(*) n FROM booking_operation_runs').get()).toEqual({n:0});
+ expect(await previewBookingConfirmation(item.db,'b','other-account')).toBeNull();
+});

@@ -91,8 +91,15 @@ describe('統合ユーザー：アカウント候補取得失敗とその場復�
         ],
       })
 
-    render(<MergedUsersV8 />)
+    const { container } = render(<MergedUsersV8 />)
     await screen.findByText('鈴木一郎')
+    const table = screen.getByRole('table')
+    expect(container.querySelector('[data-page-template="list"]')?.getAttribute('data-height-mode')).toBe('content')
+    expect(table.closest('[data-template-region="content"]')).not.toBeNull()
+    expect(table.closest('section')).toBeNull()
+    expect(container.querySelector('[data-template-region="stats"] [data-kpi-strip]')).not.toBeNull()
+    expect(container.querySelector('[data-template-region="toolbar"] input')).not.toBeNull()
+    expect(container.querySelector('[data-template-region="pagination"]')?.textContent).toContain('1 人中')
     await screen.findByText(/所属アカウントの候補を読み込めませんでした/)
 
     const listCallsBefore = fixture.usersList.mock.calls.length

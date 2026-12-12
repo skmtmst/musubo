@@ -173,8 +173,9 @@ async function apiPost<T>(path: string, body: unknown, ctx: WebinarContext): Pro
   return r.json() as Promise<T>;
 }
 
-function formatJp(epoch: number): string {
+export function formatJp(epoch: number): string {
   return new Date(epoch * 1000).toLocaleString('ja-JP', {
+    timeZone: 'Asia/Tokyo',
     month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', weekday: 'short',
   });
 }

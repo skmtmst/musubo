@@ -963,7 +963,7 @@ async function enforceAccounts(
     && accountIds.length === 1 && accountIds[0] === selectedAccount && states[0]?.reason === 'company_disabled'
     && /^\/api\/restaurant-test\/(?!delivery(?:\/|$)|google(?:\/|$)|external-links(?:\/|$))/.test(c.req.path)) {
     const mode = await restaurantAccessMode(c, selectedAccount);
-    if (mode === 'account' || (mode === null && isPastRestaurantReservationRoute(c.req.path, c.req.method)
+    if (mode === 'account' || (mode === null && isPastRestaurantReservationRoute(c.req.path, c.req.method, c.req.query('excludeReservationId'))
       && await hasPastRestaurantAccess(c, selectedAccount))) {
       // 飲食店の基本機能と過去予約を、古い会社設定のオフで止めない。
       return next();

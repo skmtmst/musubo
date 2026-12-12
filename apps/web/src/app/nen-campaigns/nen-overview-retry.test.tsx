@@ -141,7 +141,7 @@ function queryButtons(): HTMLButtonElement[] {
 }
 
 describe('NEN概要の再送ボタン出し分け(#733)', () => {
-  it('上限まで失敗した記録は理由を書いて再送できる', () => {
+  it('上限まで失敗した記録は理由を書いて確認窓から確定したときだけ再送できる', async () => {
     const onRetry = vi.fn()
     const row = delivery({ id: 'job-failed', status: 'failed', attempts: 5, unmetReasonCode: null })
     renderHistory([row], detailFor(row), onRetry)
@@ -161,6 +161,21 @@ describe('NEN概要の再送ボタン出し分け(#733)', () => {
     act(() => {
       enabled!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
+    // 1回目のクリックでは確認窓を開くだけで、まだ再送を実行しない。
+    expect(onRetry).not.toHaveBeenCalled()
+    const dialog = document.body.querySelector('[role="dialog"]')
+    expect(dialog).not.toBeNull()
+    expect(dialog?.textContent).toContain('愛犬家A')
+    expect(dialog?.textContent).toContain('到着確認のお知らせ')
+    expect(dialog?.textContent).toContain('本文')
+    expect(dialog?.textContent).toContain('お客様確認後に再送')
+
+    const confirmButton = Array.from(dialog!.querySelectorAll('button')).find((button) => button.textContent?.trim() === '再送待ちへ戻す')
+    expect(confirmButton).toBeDefined()
+    await act(async () => {
+      confirmButton!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    expect(onRetry).toHaveBeenCalledTimes(1)
     expect(onRetry).toHaveBeenCalledWith('job-failed', 1, 'お客様確認後に再送')
   })
 

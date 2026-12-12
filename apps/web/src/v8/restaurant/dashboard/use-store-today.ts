@@ -52,6 +52,8 @@ export type StoreToday = {
   latestReview: GoogleReview | null
   /** いちばん古い未返信の口コミ（「最長 N日前」）。 */
   oldestReview: GoogleReview | null
+  /** 現在のアカウントの初回の店舗確認が終わったか。 */
+  settled?: boolean
   loading: boolean
   error: unknown
   updatedAt: Date | null
@@ -129,6 +131,7 @@ export function useStoreToday(accountId: string | null): StoreToday {
   const [google, setGoogle] = useState<GoogleConnectionData | null>(null)
   const [latestReview, setLatestReview] = useState<GoogleReview | null>(null)
   const [oldestReview, setOldestReview] = useState<GoogleReview | null>(null)
+  const [settledGeneration, setSettledGeneration] = useState<number | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<unknown>(null)
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null)
@@ -155,6 +158,7 @@ export function useStoreToday(accountId: string | null): StoreToday {
       setError(null)
       setUpdatedAt(null)
       setLoading(false)
+      setSettledGeneration(generation)
       return
     }
     setLoading(true)
@@ -176,7 +180,7 @@ export function useStoreToday(accountId: string | null): StoreToday {
     } catch (caught) {
       if (generation === scope.current.generation && request === snapshotRequest.current) { setStoreSelection(null); setError(caught) }
     } finally {
-      if (generation === scope.current.generation && request === snapshotRequest.current) setLoading(false)
+      if (generation === scope.current.generation && request === snapshotRequest.current) { setLoading(false); setSettledGeneration(generation) }
     }
   }, [accountId, range, begin, accept])
 
@@ -255,5 +259,5 @@ export function useStoreToday(accountId: string | null): StoreToday {
 
   const reload = useCallback(async () => { const selected = await loadSnapshot(); if (selected && selected === storeId) await loadStore() }, [loadSnapshot, loadStore, storeId])
 
-  return { accountId: accountId ?? '', tableDefinition, snapshot, store, today, rotation, media, closeTasks, hours, google, latestReview, oldestReview, loading, error, updatedAt, reload }
+  return { accountId: accountId ?? '', tableDefinition, snapshot, store, today, rotation, media, closeTasks, hours, google, latestReview, oldestReview, settled: settledGeneration === scope.current.generation, loading, error, updatedAt, reload }
 }

@@ -230,3 +230,7 @@ html:root .list .current.current {
   background-color: transparent;
   background-image: none;
 }
+
+/* 右の操作の下へ区切り線を伸ばさない。操作のない行の全幅線は保つ。 */
+html:root .list[data-line='tabs'] { border-bottom: 0; }
+html:root .list[data-line='tabs'] > .items { border-bottom: 1px solid var(--color-hairline); }

@@ -21,7 +21,7 @@ afterEach(() => { cleanup(); vi.clearAllMocks() })
 it('階の順と卓番の数の順で表示し、人数に合う件数で絞り、隠れた選択を外す', async () => {
   net.floors.mockResolvedValue({ data: floorList })
   net.reservationsDay.mockResolvedValue({ data: { reservations: [] } })
-  render(<WalkInDialog open accountId="a" storeId="s" tables={fixtures} onClose={() => {}} onSaved={() => {}} />)
+  render(<WalkInDialog staffRole="owner" open accountId="a" storeId="s" tables={fixtures} onClose={() => {}} onSaved={() => {}} />)
   const all = await screen.findByRole('tab', { name: /すべて/ })
   expect(all.getAttribute('aria-selected')).toBe('true')
   expect(all.textContent).toContain('3')
@@ -46,7 +46,7 @@ it('階の順と卓番の数の順で表示し、人数に合う件数で絞り�
 it('階が1つの場合は階のタブを表示しない', async () => {
   net.floors.mockResolvedValue({ data: floorList.slice(0, 1) })
   net.reservationsDay.mockResolvedValue({ data: { reservations: [] } })
-  render(<WalkInDialog open accountId="a" storeId="s" tables={fixtures.slice(0, 2)} onClose={() => {}} onSaved={() => {}} />)
+  render(<WalkInDialog staffRole="owner" open accountId="a" storeId="s" tables={fixtures.slice(0, 2)} onClose={() => {}} onSaved={() => {}} />)
   await screen.findByRole('radio', { name: /テーブル2/ })
   expect(screen.queryByRole('tablist', { name: '階・エリア' })).toBeNull()
 })
@@ -55,7 +55,7 @@ it('予約の取得が先に終わっても階の並びが分かってから先�
   let finish!: (value: { data: RestaurantFloor[] }) => void
   net.floors.mockReturnValue(new Promise(resolve => { finish = resolve }))
   net.reservationsDay.mockResolvedValue({ data: { reservations: [] } })
-  render(<WalkInDialog open accountId="a" storeId="s" tables={[{ ...fixtures[2], code: '1' }, fixtures[1]]} onClose={() => {}} onSaved={() => {}} />)
+  render(<WalkInDialog staffRole="owner" open accountId="a" storeId="s" tables={[{ ...fixtures[2], code: '1' }, fixtures[1]]} onClose={() => {}} onSaved={() => {}} />)
   await screen.findByRole('radio', { name: /テラス3/ })
   expect((screen.getByRole('radio', { name: /テラス3/ }) as HTMLInputElement).checked).toBe(false)
   finish({ data: floorList })
@@ -65,9 +65,9 @@ it('予約の取得が先に終わっても階の並びが分かってから先�
 it('店が変わり階の取得が失敗しても前の店のタブを残さない', async () => {
   net.floors.mockResolvedValueOnce({ data: floorList }).mockRejectedValueOnce(new Error('failed'))
   net.reservationsDay.mockResolvedValue({ data: { reservations: [] } })
-  const { rerender } = render(<WalkInDialog open accountId="a" storeId="s" tables={fixtures} onClose={() => {}} onSaved={() => {}} />)
+  const { rerender } = render(<WalkInDialog staffRole="owner" open accountId="a" storeId="s" tables={fixtures} onClose={() => {}} onSaved={() => {}} />)
   fireEvent.click(await screen.findByRole('tab', { name: /テラス/ }))
-  rerender(<WalkInDialog open accountId="a" storeId="another" tables={fixtures} onClose={() => {}} onSaved={() => {}} />)
+  rerender(<WalkInDialog staffRole="owner" open accountId="a" storeId="another" tables={fixtures} onClose={() => {}} onSaved={() => {}} />)
   expect(await screen.findByText('階・エリアを読み込めませんでした。卓はすべて表示しています。')).toBeTruthy()
   expect(screen.queryByRole('tablist', { name: '階・エリア' })).toBeNull()
   expect(screen.getAllByRole('radio')).toHaveLength(3)
@@ -76,7 +76,7 @@ it('店が変わり階の取得が失敗しても前の店のタブを残さな�
 it('窓を開き直すとすべてのタブに戻る', async () => {
   net.floors.mockResolvedValue({ data: floorList })
   net.reservationsDay.mockResolvedValue({ data: { reservations: [] } })
-  const props = { accountId: 'a', storeId: 's', tables: fixtures, onClose: () => {}, onSaved: () => {} }
+  const props = { staffRole: "owner", accountId: 'a', storeId: 's', tables: fixtures, onClose: () => {}, onSaved: () => {} }
   const { rerender } = render(<WalkInDialog {...props} open />)
   fireEvent.click(await screen.findByRole('tab', { name: /テラス/ }))
   rerender(<WalkInDialog {...props} open={false} />)
@@ -87,16 +87,16 @@ it('窓を開き直すとすべてのタブに戻る', async () => {
 it('店を切り替えた直後は新しい予約を読めるまで入店できない', async () => {
   net.floors.mockResolvedValue({ data: floorList })
   net.reservationsDay.mockImplementation((_account: string, store: string) => store === 'new' ? new Promise(() => {}) : Promise.resolve({ data: { reservations: [] } }))
-  const { rerender } = render(<WalkInDialog open accountId="a" storeId="s" tables={fixtures} onClose={() => {}} onSaved={() => {}} />)
+  const { rerender } = render(<WalkInDialog staffRole="owner" open accountId="a" storeId="s" tables={fixtures} onClose={() => {}} onSaved={() => {}} />)
   await waitFor(() => expect((screen.getByRole('button', { name: /入店にする/ }) as HTMLButtonElement).disabled).toBe(false))
-  rerender(<WalkInDialog open accountId="a" storeId="new" tables={fixtures} onClose={() => {}} onSaved={() => {}} />)
+  rerender(<WalkInDialog staffRole="owner" open accountId="a" storeId="new" tables={fixtures} onClose={() => {}} onSaved={() => {}} />)
   expect((screen.getByRole('button', { name: /入店にする/ }) as HTMLButtonElement).disabled).toBe(true)
 })
 
 it('予約の読み込みに失敗したら卓を選べず、入店を確定できない', async () => {
   net.floors.mockResolvedValue({ data: floorList })
   net.reservationsDay.mockRejectedValue(new Error('unavailable'))
-  render(<WalkInDialog open accountId="a" storeId="s" tables={fixtures} onClose={() => {}} onSaved={() => {}} />)
+  render(<WalkInDialog staffRole="owner" open accountId="a" storeId="s" tables={fixtures} onClose={() => {}} onSaved={() => {}} />)
   expect(await screen.findByText('今日の予約を読み込めませんでした。閉じてもう一度開いてください。')).toBeTruthy()
   expect(screen.queryAllByRole('radio')).toHaveLength(0)
   expect((screen.getByRole('button', { name: /入店にする/ }) as HTMLButtonElement).disabled).toBe(true)
@@ -106,7 +106,7 @@ it('予約の読み込みに失敗したら卓を選べず、入店を確定で�
 it('読み込み失敗後に店舗を変えると新しい空き状況を使う', async () => {
   net.floors.mockResolvedValue({ data: floorList })
   net.reservationsDay.mockImplementation((_account: string, store: string) => store === 's' ? Promise.reject(new Error('unavailable')) : Promise.resolve({ data: { reservations: [] } }))
-  const props = { open: true, accountId: 'a', storeId: 's', tables: fixtures, onClose: () => {}, onSaved: () => {} }
+  const props = { staffRole: "owner", open: true, accountId: 'a', storeId: 's', tables: fixtures, onClose: () => {}, onSaved: () => {} }
   const { rerender } = render(<WalkInDialog {...props} />)
   expect(await screen.findByText('今日の予約を読み込めませんでした。閉じてもう一度開いてください。')).toBeTruthy()
   rerender(<WalkInDialog {...props} storeId="new" />)

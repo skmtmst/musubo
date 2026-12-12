@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 const state = vi.hoisted(() => ({ status: 'future' }))
 vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))
@@ -13,7 +13,11 @@ import UidMigrationV8 from './uid'
 afterEach(cleanup)
 it.each(['future', 'constructor'])('未対応の移行状態 %s は実データの状態を断定しない', status => {
   state.status = status
-  render(<UidMigrationV8 initialRunId={null} />)
+  const { container } = render(<UidMigrationV8 initialRunId={null} />)
+  expect(container.querySelector('[data-page-template="list"]')?.getAttribute('data-height-mode')).toBe('content')
+  expect(screen.getByRole('table').closest('[data-template-region="content"]')).not.toBeNull()
+  expect(screen.getByRole('table').closest('section')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '要確認の判断の説明' }))
   expect(screen.getByText(/移行の状態を確認できません/)).toBeTruthy()
   expect(screen.queryByText(/実データはまだ変更していません/)).toBeNull()
   expect(screen.queryByText(/テスト移行までは実データを変えません/)).toBeNull()

@@ -424,3 +424,8 @@ html:root .trailing:has([data-period-range]) { min-width: 0; flex: 1 1 100%; wid
 :root .slotTool[data-toolbar-role='action'] { order: 5; align-self: center; }
 
 .conversation { display: flex; align-items: center; gap: var(--tpl-inbox-search-gap); padding: var(--tpl-inbox-search-pad); background: var(--color-surface-pearl); box-shadow: var(--tpl-inbox-search-line-bottom); }
+
+/* 入れ子の検索スロットを包む道具も、見本文字の実測幅を確保する。 */
+html:root .slotTool[data-toolbar-role='search']:not([data-toolbar-single-row] *) {
+  min-width: min(var(--list-search-content-min, var(--tpl-list-search-min)), 100%);
+}

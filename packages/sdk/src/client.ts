@@ -37,8 +37,8 @@ export class LineHarness {
   readonly broadcastText: (text: string, options?: BroadcastSendOptions) => Promise<Broadcast>
   readonly broadcastToTag: (tagId: string, messageType: MessageType, content: string, options?: BroadcastSendOptions) => Promise<Broadcast>
   readonly broadcastToSegment: (messageType: MessageType, content: string, conditions: SegmentCondition, options?: BroadcastSendOptions) => Promise<Broadcast>
-  readonly sendTextToFriend: (friendId: string, text: string) => Promise<{ messageId: string }>
-  readonly sendFlexToFriend: (friendId: string, flexJson: string) => Promise<{ messageId: string }>
+  readonly sendTextToFriend: (friendId: string, text: string, options?: { idempotencyKey?: string }) => Promise<{ messageId: string }>
+  readonly sendFlexToFriend: (friendId: string, flexJson: string, options?: { idempotencyKey?: string }) => Promise<{ messageId: string }>
 
   constructor(config: LineHarnessConfig) {
     this.apiUrl = config.apiUrl.replace(/\/$/, '')

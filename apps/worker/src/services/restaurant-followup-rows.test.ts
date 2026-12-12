@@ -62,6 +62,7 @@ describe('停止行とオン時の原子的な作成',()=>{
   expect(on.step_id).toBe(first.step_id);expect(count('scenario_steps')).toBe(1);
   await enable('reservation_24h');expect(count('scenarios')).toBe(1);expect(count('scenario_steps')).toBe(2);
   const confirmation=t.raw.prepare("SELECT message_content FROM scenario_steps WHERE id=(SELECT step_id FROM rt_store_followup_rows WHERE trigger='reservation_24h')").get() as {message_content:string};
+  expect(JSON.parse(confirmation.message_content).footer.spacing).toBe('sm');
   expect(JSON.parse(confirmation.message_content).footer.contents.map((b:any)=>b.action.data)).toEqual(['{{var.restaurant_going}}','{{var.restaurant_change}}','{{var.restaurant_cancel}}']);
  });
  it('未作成の行のオフは本体を作らない',async()=>{

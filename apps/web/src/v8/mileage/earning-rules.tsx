@@ -489,6 +489,7 @@ export default function EarningRulesTab() {
     setActionError('')
     setMenuNotice('')
     try {
+      if (!rule.conditions) throw new Error('獲得条件を読み込めませんでした。一覧を読み直してください。')
       const name = `${rule.draft.name} のコピー`
       const created = await api.mileage.createRule({
         name,
@@ -497,7 +498,7 @@ export default function EarningRulesTab() {
         amount: rule.draft.amount,
         initialStatus: rule.draft.initialStatus,
         lineAccountId: selectedAccountId,
-        conditions: {},
+        conditions: rule.conditions,
         validFrom: rule.draft.validFrom,
         validUntil: rule.draft.validUntil,
         isActive: false,

@@ -43,14 +43,15 @@ export function useMenuMeeting(accountId: string | null, menuId: string | null, 
       .catch(() => { if (alive) { setUrl(null); setUrlStatus('error') } })
     return () => { alive = false }
   }, [accountId, menuId, urlAttempt])
-  const urlDirty = url !== null && url.value.trim() !== url.saved
+  const urlDirty = mode !== 'in_person' && url !== null && url.value.trim() !== url.saved
   const dirty = mode !== savedMode || urlDirty
-  const urlInvalid = url !== null && url.value.trim() !== '' && !/^https:\/\/\S+$/.test(url.value.trim())
+  const urlInvalid = mode !== 'in_person' && url !== null && url.value.trim() !== '' && !/^https:\/\/\S+$/.test(url.value.trim())
   /** 会い方を含むメニュー本体の保存後に呼ぶ。固定URLも本体と同じ版を使い、最後に保存した版を返す。 */
   const save = useCallback(async (id: string, menuVersion: number): Promise<number> => {
+    if (urlInvalid) throw new Error('会議の URL は https:// で始まる URL を入れてください')
     if (!accountId) return menuVersion
     setSavedMode(mode)
-    if (url && urlDirty && !urlInvalid) {
+    if (mode !== 'in_person' && url && urlDirty && !urlInvalid) {
       const response = await bookingCalendarApi.saveMenuUrl(accountId, id, url.value.trim() || null, menuVersion)
       setUrl({ value: response.data.url ?? '', saved: response.data.url ?? '', version: response.data.version })
       return response.data.version

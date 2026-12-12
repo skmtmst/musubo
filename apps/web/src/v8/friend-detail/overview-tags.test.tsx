@@ -60,6 +60,18 @@ describe('タグ編集の権限と保存後の対象', () => {
   })
   afterEach(() => { cleanup(); delete document.documentElement.dataset.theme })
 
+  it('友だちの店で手動追加できる候補を使い、自動専用・保管済みは新しく選ばせない', async () => {
+    fixture.tags.mockResolvedValue({ success: true, data: [...tags,
+      { id: 'auto', name: '自動専用', color: '#008000', manualAssignmentAllowed: false },
+      { id: 'archived', name: '保管済み', color: '#008000', status: 'archived' },
+    ] })
+    render(rail('A', vi.fn(async () => {})))
+    const dialog = await openEditor()
+    expect(fixture.tags).toHaveBeenCalledWith({ accountId: 'account-a' })
+    expect(within(dialog).queryByRole('checkbox', { name: '自動専用' })).toBeNull()
+    expect(within(dialog).queryByRole('checkbox', { name: '保管済み' })).toBeNull()
+  })
+
   it('友だちを切り替えたら前のランクを消し、取得失敗後に読み直せる', async () => {
     const delayed = deferred<{ success: boolean; data: null }>()
     fixture.rank.mockResolvedValueOnce({ success: true, data: { current: { name: 'ゴールド' } } })

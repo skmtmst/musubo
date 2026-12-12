@@ -111,10 +111,10 @@ export function FirstStepsCard({ summary, folded, onToggle, onRecheck, onRetry, 
               <Button size="compact" lockedReason={lockUnless(false, lockKind)}>{actionLabel}</Button>
             ) : !step.done && !step.href ? <span className={styles.count}>未確認</span> : step.done && step.key !== 'hours' ? null : step.done ? (
               /* 済みの段は案内が無いので、確かめ直すための行き先だけ残す。 */
-              <TextLink tone="action" emphasis="row-step" href={step.href!} className={styles.link} aria-label={`${step.label}（${actionLabel}）`}>{actionLabel}</TextLink>
+              <TextLink tone="action" emphasis="row-step" prefetch={folded ? undefined : true} href={step.href!} className={styles.link} aria-label={`${step.label}（${actionLabel}）`}>{actionLabel}</TextLink>
             ) : (
               /* まだの段はどれも、この行からその段のガイドを始める。 */
-              <TextLink tone="action" emphasis="row-step" href={step.href!} className={styles.link} aria-label={`${step.label}を${actionLabel}`} onClick={(event) => {
+              <TextLink tone="action" emphasis="row-step" prefetch={folded ? undefined : true} href={step.href!} className={styles.link} aria-label={`${step.label}を${actionLabel}`} onClick={(event) => {
                 if (firstMessageInline && step.key === 'firstMessage' && guide?.startAt) {
                   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
                   event.preventDefault()

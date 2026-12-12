@@ -7,7 +7,6 @@ import CsvTemplateDownload from '@/components/shared/csv-template-download'
 import { UID_IMPORT_HEADERS } from '@/lib/csv-import-columns'
 
 import { isOwnerRole } from '@/lib/staff-role'
-import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import { usePermissionLockTip } from '@/components/shared/permission-lock-tip'
 import { shortUid, historyBadge } from './uid-labels'
 
@@ -16,7 +15,7 @@ import { Inbox, CheckCheck, CircleCheck, Download, Plus, Undo2 } from 'lucide-re
 import type { UidMigrationItem } from '@/lib/api'
 import { formatNumber } from '@/lib/format'
 import { usePageTitle } from '@/components/shell/page-chrome'
-import { PageFrame } from '@/components/templates/page-frame'
+import { ListPage, ListPageSection, ListPagePagination } from '@/components/templates/list-page'
 import { PageFooter } from '@/components/templates/page-footer'
 import { Steps } from '@/components/templates/steps'
 import Button from '@/components/shared/button'
@@ -31,7 +30,8 @@ import Pagination from '@/components/shared/pagination'
 import Select from '@/components/shared/select'
 import { TextField } from '@/components/shared/text-field'
 import { DataTable, TableHeadRow, Th, Tr, Td } from '@/components/shared/table'
-import { FriendsSectionHead } from '../shared/head'
+import { FriendsTabs } from '../shared/head'
+import { FRIENDS_TAB_NOTES } from '../shared/nav'
 import { slashDateTime } from '../duplicates/words'
 import { csvExportLine } from '../list/csv-export'
 import { ExecuteConfirmDialog, MigrationItemDialog, RollbackConfirmDialog, runStatusView } from './uid-dialogs'
@@ -42,6 +42,9 @@ import { emptyValue, EmptyCell } from '@/components/shared/empty-value'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
 import Notice from '@/components/shared/notice'
+import ListToolbar from '@/components/shared/list-toolbar'
+import HelpTip from '@/components/shared/help-tip'
+import Card from '@/components/shared/card'
 
 /*
  * ★V8 UID移行（Pencil  要確認の判断・ 本移行と照合の完了）。/friends/migrations?tab=uid（`&run=` で履歴を選ぶ）。
@@ -73,6 +76,15 @@ export default function UidMigrationV8({ initialRunId }: { initialRunId: string 
       : active.status === 'ready' || active.status === 'executing' || active.status === 'failed' || m.unresolved === 0
         ? 4
         : 3
+  const migrationSteps = (<Steps layout="sidebar"
+          label="移行の手順"
+          currentKey={currentStep < MIGRATION_STEPS.length ? String(currentStep) : undefined}
+          steps={MIGRATION_STEPS.map((step, index) => ({
+            key: String(index),
+            label: step,
+            state: index < currentStep ? 'done' as const : 'todo' as const,
+          }))}
+        />)
   const reviewing = Boolean(active && !['completed', 'rolled_back'].includes(active.status))
   const decisionsLocked = !active || !['review', 'ready', 'failed'].includes(active.status)
   const accountName = (id: string) => m.accounts.find((account) => account.id === id)?.name ?? (id.endsWith('-old') ? '旧アカウント' : id)
@@ -101,10 +113,9 @@ export default function UidMigrationV8({ initialRunId }: { initialRunId: string 
   }
 
   const register = (
-    <section className={styles.card} aria-labelledby="uid-register">
+    <Card variant="form" layout="vertical" padding="roomy" gap="normal" aria-labelledby="uid-register">
       <div className={styles.cardHead}>
-        <h3 id="uid-register" className={styles.cardTitle}>移行の登録</h3>
-        <p className={styles.cardSub}>移行元と移行先・対応表のCSVを選び、まずテスト移行で照合します。本移行まで、既存ユーザー・配信・シナリオには影響しません。</p>
+        <div className={styles.cardTitle}><h3 id="uid-register" className={styles.cardTitle}>移行の登録</h3><HelpTip block label="移行の登録の説明"><>{migrationSteps}<p className="text-caption">移行元と移行先・対応表のCSVを選び、まずテスト移行で照合します。本移行まで、既存ユーザー・配信・シナリオには影響しません。</p></></HelpTip></div>
       </div>
       <div className={styles.pair}>
         <div className={styles.field}>
@@ -130,9 +141,11 @@ export default function UidMigrationV8({ initialRunId }: { initialRunId: string 
         <Button variant="primary" disabled={!canDecideItems || m.busy || Boolean(m.dryRunBlockedReason)} lockedReason={m.managerLockReason} onClick={() => void m.createDryRun()} busy={m.busy} busyLabel="確認中…">テスト移行を実行</Button>
         {canDecideItems && m.dryRunBlockedReason ? <p className={styles.small} role="status">{m.dryRunBlockedReason}</p> : null}
       </div>
-    </section>
+    </Card>
   )
 
+  let stats
+  let toolbar
   let body
   if (m.status === 'loading') {
     body = <ListState kind="loading" title="UID移行を読み込んでいます" description="移行履歴とアカウントを確認しています。" />
@@ -142,27 +155,7 @@ export default function UidMigrationV8({ initialRunId }: { initialRunId: string 
     const statusView = active ? runStatusView(active, m.unresolved) : null
     const total = active?.itemTotal ?? active?.items?.length ?? 0
     const pageCount = Math.max(1, Math.ceil(total / ITEM_PAGE_SIZE))
-    body = (
-      <>
-        {/* 手順は型の共通部品 Steps（Fa8ED）。タブの中の頭（題と説明の下）に1行で置く。 */}
-        <Steps
-          label="移行の手順"
-          currentKey={currentStep < MIGRATION_STEPS.length ? String(currentStep) : undefined}
-          steps={MIGRATION_STEPS.map((step, index) => ({
-            key: String(index),
-            label: step,
-            state: index < currentStep ? 'done' as const : 'todo' as const,
-          }))}
-        />
-
-        {m.me !== null && !canDecideItems ? <ReadOnlyNotice need="manager" /> : null}
-        {m.message ? <p role="status" className={styles.message}>{m.message}</p> : null}
-
-        {!active ? register : null}
-
-        {active && reviewing ? (
-          <>
-            <KpiBand gridClassName="grid grid-cols-4" role="group" aria-label="照合の内訳">
+    stats = active && reviewing ? (            <KpiBand gridClassName="grid grid-cols-4" role="group" aria-label="照合の内訳">
               {([
                 ['auto', '自動で一致', active.counts.auto, 'そのまま引き継ぐ'],
                 ['review', '要確認', active.counts.review, 'いまここで決める'],
@@ -171,15 +164,11 @@ export default function UidMigrationV8({ initialRunId }: { initialRunId: string 
               ] as const).map(([key, title, value, detail]) => (
                 <KpiCard key={key} presentation="band" icon={<Inbox size={16} />} title={title} value={value} unit="人" detail={detail} />
               ))}
-            </KpiBand>
-
-            <section className={styles.card} aria-labelledby="uid-review">
-              <div className={styles.cardHead}>
-                <h3 id="uid-review" className={styles.cardTitle}>要確認の判断</h3>
-                <p className={styles.cardSub}>{`1人ずつ、どう引き継ぐかを決めます。${statusView?.description ?? ''}（${statusView?.badgeLabel ?? ''}）`}</p>
-              </div>
-              <div className={styles.toolRow}>
-                <div role="group" aria-label="分類で絞り込む" className={styles.chipRow}>
+            </KpiBand>) : undefined
+    toolbar = active && reviewing ? (
+      <ListToolbar layout="stacked"
+        searchSlot={<div className={styles.cardTitle}><h3 className={styles.cardTitle}>要確認の判断</h3><HelpTip block label="要確認の判断の説明"><>        {migrationSteps}<p className="text-caption">{`1人ずつ、どう引き継ぐかを決めます。${statusView?.description ?? ''}（${statusView?.badgeLabel ?? ''}）`}</p></></HelpTip></div>}
+        filters={<div role="group" aria-label="分類で絞り込む" className={styles.chipRow}>
                   <SegmentedControl<ItemClassification | ''> aria-label="分類で絞り込む" fit="content" value={m.classification} onClear={() => m.onFilterChange(active.id, '', m.pendingOnly)} onChange={(value) => m.onFilterChange(active.id, value, m.pendingOnly)} options={[
                     { value: '', label: 'すべて' }, { value: 'review', label: '要確認', count: active.counts.review },
                     { value: 'conflict', label: '競合', count: active.counts.conflict }, { value: 'unmatched', label: '一致しない', count: active.counts.unmatched },
@@ -187,15 +176,19 @@ export default function UidMigrationV8({ initialRunId }: { initialRunId: string 
                   <FilterChip selected={m.pendingOnly} onChange={() => m.onFilterChange(active.id, m.classification, !m.pendingOnly)}>
                     {`未判断 ${m.unresolved == null ? emptyValue('unknown') : formatNumber(m.unresolved)}`}
                   </FilterChip>
-                </div>
-                <span className={styles.spacer} />
-                {!decisionsLocked && bulkTargets.length > 0 ? (
-                  <Button type="button" variant="text" size="inline" disabled={!canDecideItems || m.busy || m.detailBusy} lockedReason={m.managerLockReason} onClick={() => { bulkConfirmation.current = { runId: active.id, items: bulkTargets, acknowledged: new Set() }; m.clearDecisionError(); setBulkOpen(true) }}>
-                    <CheckCheck size={16} aria-hidden="true" />
-                    要確認をまとめて「結び付ける」
-                  </Button>
-                ) : null}
-              </div>
+                </div>}
+
+      />
+    ) : undefined
+    body = (
+      <>
+
+        {!active ? <ListPageSection inset="parent">{register}</ListPageSection> : null}
+
+        {active && reviewing ? (
+          <>
+
+
               {(active.items?.length ?? 0) === 0 ? (
                 <ListState kind="empty" title="対応表に結果がありません" description="絞り込みを変えるか、別のCSVを選んでテスト移行してください。" />
               ) : (
@@ -254,18 +247,24 @@ export default function UidMigrationV8({ initialRunId }: { initialRunId: string 
                   </tbody>
                 </DataTable>
               )}
-              {pageCount > 1 ? (
-                <div className={styles.pagerRow}>
-                  <span className={styles.small}>{`${formatNumber(total)} 件中 ${formatNumber(m.page * ITEM_PAGE_SIZE + 1)}〜${formatNumber(Math.min((m.page + 1) * ITEM_PAGE_SIZE, total))} 件`}</span>
+              {(!decisionsLocked && bulkTargets.length > 0) || pageCount > 1 ? (
+                <ListPagePagination>
+                  {!decisionsLocked && bulkTargets.length > 0 ? (<Button type="button" variant="text" size="inline" disabled={!canDecideItems || m.busy || m.detailBusy} lockedReason={m.managerLockReason} onClick={() => { bulkConfirmation.current = { runId: active.id, items: bulkTargets, acknowledged: new Set() }; m.clearDecisionError(); setBulkOpen(true) }}>
+                    <CheckCheck size={16} aria-hidden="true" />
+                    要確認をまとめて「結び付ける」
+                  </Button>) : null}
+                  {pageCount > 1 ? (<>
+                    <span className={styles.small}>{`${formatNumber(total)} 件中 ${formatNumber(m.page * ITEM_PAGE_SIZE + 1)}〜${formatNumber(Math.min((m.page + 1) * ITEM_PAGE_SIZE, total))} 件`}</span>
                   <Pagination page={m.page + 1} pageCount={pageCount} onPageChange={(next) => m.onPageChange(active.id, next - 1)} disabled={m.busy || m.detailBusy} />
-                </div>
+                  </>) : null}
+                </ListPagePagination>
               ) : null}
-            </section>
+
           </>
         ) : null}
 
         {active && !reviewing ? (
-          <>
+          <ListPageSection inset="parent">
             <Notice tone={active.status === "completed" ? "success" : "info"} role="note" icon={<CircleCheck size={20} aria-hidden="true" />} heading={<>{active.status === 'completed' ? '本移行と照合が終わりました' : statusView?.badgeLabel}</>}>
               <span className={styles.bandText}>
                 {active.status === 'completed'
@@ -273,19 +272,19 @@ export default function UidMigrationV8({ initialRunId }: { initialRunId: string 
                   : statusView?.description}
               </span>
             </Notice>
-            <section className={styles.card} aria-labelledby="uid-result">
-              <h3 id="uid-result" className={styles.cardTitle}>照合の結果</h3>
+            <Card variant="form" layout="vertical" padding="roomy" gap="normal" aria-labelledby="uid-result">
+              <div className={styles.cardTitle}><h3 id="uid-result" className={styles.cardTitle}>照合の結果</h3><HelpTip block label="照合の結果の説明">{migrationSteps}</HelpTip></div>
               <ul className={styles.lines}>
                 <li className={styles.line}><span>引き継いだ</span><span className={styles.lineGood}>{`${formatNumber(active.counts.applied)} 人`}</span></li>
                 <li className={styles.line}><span>一致先なし（CSVで書き出す・取り込むで作る）</span><span className={styles.lineValue}>{`${formatNumber(active.counts.unmatched)} 人`}</span></li>
                 <li className={styles.line}><span>除いた</span><span className={styles.lineValue}>{`${formatNumber(active.decisionCounts?.exclude ?? 0)} 人`}</span></li>
                 <li className={styles.line}><span>失敗</span><span className={styles.lineValue}>{`${formatNumber(active.counts.failed)} 人`}</span></li>
               </ul>
-            </section>
-          </>
+            </Card>
+          </ListPageSection>
         ) : null}
 
-        <section className={styles.card} aria-labelledby="uid-history">
+        <ListPageSection inset="parent" aria-labelledby="uid-history">
           <div className={styles.cardHeadRow}>
             <h3 id="uid-history" className={styles.cardTitle}>移行の履歴</h3>
             {active ? (
@@ -339,27 +338,29 @@ export default function UidMigrationV8({ initialRunId }: { initialRunId: string 
               </tbody>
             </DataTable>
           )}
-        </section>
+        </ListPageSection>
 
-        {active && registerOpen ? register : null}
+        {active && registerOpen ? <ListPageSection inset="parent">{register}</ListPageSection> : null}
       </>
     )
   }
 
   return (
-    /* 要確認の判断は本文の下に操作帯を通常配置する。 */
-    <PageFrame kind="list" boardId={active && !reviewing ? 'L48eY' : 'Z0jHp'} hasFooter={Boolean(active && reviewing)} heightMode={active && reviewing ? 'viewport' : undefined}>
-      <FriendsSectionHead
-        current="uid-migration"
-        description="友だち情報と配信停止の状態を、新しいLINEアカウントへ引き継ぎます"
-        action={(
+    <ListPage
+      layout="friends"
+      tableInset heightMode="content" skeleton boardId={active && !reviewing ? 'L48eY' : 'Z0jHp'} headingSize="compact"
+      title="友だち" help="友だち情報と配信停止の状態を、新しいLINEアカウントへ引き継ぎます"
+      explanation={FRIENDS_TAB_NOTES['uid-migration']} explanationKey="friends:uid-migration"
+      actionsPresentation="buttons" actions={
           <Button type="button" variant="secondary" onClick={exportItems} disabled={!active?.items?.length} title="表示中の対応表をCSVにします">
             <Download size={16} aria-hidden="true" />
             表示中をCSVで書き出す
-          </Button>
-        )}
-      />
-      <div className={styles.body} data-template-region="body">{body}</div>
+          </Button>}
+      tabs={<FriendsTabs current="uid-migration" />}
+      readOnly={m.me !== null && !canDecideItems} readOnlyNeed="manager"
+      notice={m.message ? <p role="status" className={styles.message}>{m.message}</p> : undefined}
+      stats={stats} toolbar={toolbar}
+      overlays={<>
       {active && reviewing ? <PageFooter actions={<>
         <Button href="/friends">キャンセル</Button>
         <Button type="button" variant="primary"
@@ -385,6 +386,8 @@ export default function UidMigrationV8({ initialRunId }: { initialRunId: string 
         error={m.detailError || m.message || undefined} onSuccess={() => setBulkOpen(false)} onConfirm={() => runBulkLink()}
         onCancel={() => { if (!m.busy) setBulkOpen(false) }}
       />
-    </PageFrame>
+      </>}>
+      {body}
+    </ListPage>
   )
 }

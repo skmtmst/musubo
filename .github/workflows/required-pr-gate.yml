@@ -474,6 +474,8 @@ jobs:
         run: pnpm exec playwright install --with-deps chromium
       - name: Guard customer waitlist entry, theme and short actions
         run: node scripts/browser/liff-recovery.mjs
+      - name: Guard restaurant seat times and course cards at mobile widths
+        run: node scripts/browser/restaurant-seat-layout.mjs
       - name: Verify LIFF security headers and public SDK compatibility
         run: node scripts/security/browser-headers.mjs worker
 

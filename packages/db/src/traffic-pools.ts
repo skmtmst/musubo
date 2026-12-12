@@ -250,15 +250,15 @@ export async function addPoolAccount(db: D1Database, poolId: string, lineAccount
   return inserted.results[0];
 }
 
-export async function removePoolAccount(db: D1Database, id: string): Promise<boolean> {
-  const pool = await db.prepare('SELECT pool_id FROM pool_accounts WHERE id=?').bind(id).first<{pool_id:string}>();
+export async function removePoolAccount(db: D1Database, id: string, poolId:string): Promise<boolean> {
+  const pool = await db.prepare('SELECT pool_id FROM pool_accounts WHERE id=? AND pool_id=?').bind(id,poolId).first<{pool_id:string}>();
   if (!pool) return false;
   const [result] = await db.batch([db.prepare('DELETE FROM pool_accounts WHERE id=? AND pool_id=?').bind(id,pool.pool_id), db.prepare('UPDATE traffic_pools SET confirmation_revision=confirmation_revision+1 WHERE id=? AND changes()=1').bind(pool.pool_id)]);
   return Number(result.meta.changes) > 0;
 }
 
-export async function togglePoolAccount(db: D1Database, id: string, isActive: boolean): Promise<PoolAccount | null> {
-  const pool = await db.prepare('SELECT pool_id FROM pool_accounts WHERE id=?').bind(id).first<{pool_id:string}>();
+export async function togglePoolAccount(db: D1Database, id: string, isActive: boolean, poolId:string): Promise<PoolAccount | null> {
+  const pool = await db.prepare('SELECT pool_id FROM pool_accounts WHERE id=? AND pool_id=?').bind(id,poolId).first<{pool_id:string}>();
   if (!pool) return null;
   const [result] = await db.batch<PoolAccount>([db.prepare('UPDATE pool_accounts SET is_active=? WHERE id=? AND pool_id=? RETURNING *').bind(isActive?1:0,id,pool.pool_id), db.prepare('UPDATE traffic_pools SET confirmation_revision=confirmation_revision+1 WHERE id=? AND changes()=1').bind(pool.pool_id)]);
   return result.results[0] ?? null;

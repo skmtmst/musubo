@@ -1,3 +1,4 @@
+import { accountOperators } from '../services/account-operators.js';
 import { storedDeliveryLimit, limitedDeliveryPlan, optionsWithDeliveryConfirmation } from '../features/broadcasts/broadcast-delivery-limit/index.js';
 import {staffName} from './broadcast-approval-actor.js';
 import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
@@ -97,14 +98,12 @@ function serializeApproval(broadcast: Broadcast) {
 broadcastApprovals.get('/api/broadcasts/approvals/candidates', async (c) => {
   const staff = c.get('staff');
   const lineAccountId = (c.req.query('lineAccountId') ?? '').trim();
+  if (!lineAccountId) return c.json({success:false,error:'LINEアカウントを指定してください'},400);
   if (lineAccountId && !await canAccessAllLineAccounts(c.env.DB, staff, [lineAccountId])) {
     return c.json({ success: false, error: 'このLINEアカウントの担当者は確認できません' }, 403);
   }
-  const rows = await c.env.DB.prepare(
-    `SELECT id, name, role, permission_keys FROM staff_members
-        WHERE is_active = 1 AND invite_status = 'active' ORDER BY name`,
-  ).all<{ id: string; name: string; role: string; permission_keys: string }>();
-  const items = (rows.results ?? [])
+  const rows = await accountOperators(c.env.DB,[lineAccountId]);
+  const items = rows
     .filter((row) => row.id !== staff?.id)
     .map((row) => {
       let keys: string[] = [];
@@ -158,11 +157,11 @@ broadcastApprovals.get('/api/broadcasts/approval-config', async (c) => {
   const fake = { target_type: 'all', line_account_id: lineAccountId } as unknown as Broadcast;
   const [threshold, operatorCount] = await Promise.all([
     getBroadcastApprovalThreshold(c.env.DB, fake),
-    countActiveOperators(c.env.DB),
+    countActiveOperators(c.env.DB,[lineAccountId]),
   ]);
   return c.json({
     success: true,
-    data: { lineAccountId, threshold, operatorCount, singleOperator: operatorCount <= 1 },
+    data: { lineAccountId, threshold, operatorCount, singleOperator: operatorCount === 1 },
   });
 });
 
@@ -225,11 +224,8 @@ broadcastApprovals.post('/api/broadcasts/:id/approval-request', inputJsonBoundar
   if (approverStaffId === staff?.id) {
     return c.json({ success: false, error: '自分の依頼は自分で承認できません。別の人を選んでください', code: 'SELF_APPROVAL' }, 403);
   }
-  const approver = await c.env.DB.prepare(
-    `SELECT id, name, role, permission_keys, is_active, invite_status FROM staff_members WHERE id = ?`,
-  ).bind(approverStaffId).first<{
-    id: string; name: string; role: string; permission_keys: string; is_active: number; invite_status: string;
-  }>();
+  const approver = (await accountOperators(c.env.DB,accountIdsOf(broadcast))).find(row=>row.id===approverStaffId);
+  if (!approver) return c.json({success:false,error:'承認者が見つかりません'},404);
   let approverKeys: string[] = [];
   try { approverKeys = approver?.permission_keys ? JSON.parse(approver.permission_keys) as string[] : []; } catch { approverKeys = []; }
   const approverStaff: AuthenticatedStaff | undefined = approver

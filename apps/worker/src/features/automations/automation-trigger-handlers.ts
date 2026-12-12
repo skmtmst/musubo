@@ -210,6 +210,7 @@ function defaultExecutors(
   return createAutomationActionExecutors({
     emitEvent: options.emitEvent,
     credentialEncryptionKey: options.credentialEncryptionKey,
+    deferOperatorMail: true,
     ...(input.lineAccessToken
       ? { resolveLineAccessToken: async () => input.lineAccessToken! }
       : {}),

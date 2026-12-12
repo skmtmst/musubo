@@ -62,6 +62,7 @@ import TagPill from '@/components/shared/tag-pill';
 import { notifyToast } from '@/components/shared/toast';
 import { usePageTitle } from '@/components/shell/page-chrome';
 import { ListPage } from '@/components/templates';
+import { ListPageBody, type ListPageProps } from '@/components/templates/list-page';
 import { ListPager } from '@/components/templates/list-page';
 import { useAccount } from '@/contexts/account-context';
 import { api,ApiError,fetchApi,type FriendListItem,type FriendStats,type SupportMarkListItem } from '@/lib/api';
@@ -145,9 +146,14 @@ function ScenarioState({ scenario }: { scenario: { name: string; status: string 
   )
 }
 
-export default function FriendsListV8() {
+function EmbeddedFriendsList(props: ListPageProps) {
+  return <ListPageBody {...props} stats={undefined} />
+}
+
+export default function FriendsListV8({ embedded = false }: { embedded?: boolean } = {}) {
+  const Layout = embedded ? EmbeddedFriendsList : ListPage
   const attentionMotion = useAttentionStarMotion()
-  usePageTitle('友だち')
+  usePageTitle('友だち', !embedded)
   const { selectedAccountId, loading: accountLoading } = useAccount()
   const featureVisibility = useFeatureVisibility(selectedAccountId)
   const marksEnabled = featureVisibility.enabled('support_marks')
@@ -1028,7 +1034,8 @@ export default function FriendsListV8() {
 
   return (
     <KpiValueMotionProvider scope={selectedAccountId ? JSON.stringify([selectedAccountId, jstDate().slice(0, 7)]) : null}>
-    <ListPage
+    <Layout
+      layout="friends"
       tableInset
       heightMode="content"
       skeleton
@@ -1036,6 +1043,7 @@ export default function FriendsListV8() {
       headingSize="compact"
       title="友だち"
       help="LINE でつながっている人の一覧です。タグと対応の状態で絞り込めます。"
+      actionsPresentation="buttons"
       actions={headActions}
       tabs={(
         <>
@@ -1050,7 +1058,7 @@ export default function FriendsListV8() {
       overlays={(
         <>
           <span className={styles.bulkWrap} data-design="V8BulkBar">
-            <BulkBar total={total} onSelectAll={selectAllFriends} count={selectedIds.size} unit="人" hint="対象を確認してから操作を選んでください" onClear={clearSelection}>
+            <BulkBar filtered={emptyFiltered} total={total} onSelectAll={selectAllFriends} count={selectedIds.size} unit="人" hint="対象を確認してから操作を選んでください" onClear={clearSelection}>
               {selectedIds.size > 1 && canRunBulk(staffRole) ? (
                 <Button variant="secondary" data-qa-open="IAf7j" onClick={() => setBulkOpen(true)}>操作を選択する</Button>
               ) : null}
@@ -1135,7 +1143,7 @@ export default function FriendsListV8() {
       pagination={pager}
     >
       {table}
-    </ListPage>
+    </Layout>
     </KpiValueMotionProvider>
   )
 }

@@ -16,7 +16,9 @@ import { LogIn, Minus, Plus } from 'lucide-react'
 import Dialog from '@/components/shared/dialog'
 import IconButton from '@/components/shared/icon-button'
 import Notice from '@/components/shared/notice'
-import type { RestaurantFloor } from '@line-crm/shared'
+import { permissionLockReason } from '@/components/shared/permission-lock'
+import ReservationAllergySelect from '@/components/shared/reservation-allergy-select'
+import type { RestaurantReservationAllergy, RestaurantFloor } from '@line-crm/shared'
 import { reservationBoardApi } from '@/lib/api/helpers/reservation-board'
 import AvailableTables, { tableGroups } from './available-tables'
 import { restaurantTestApi, type RestaurantReservation, type RestaurantTable } from '@/lib/restaurant-test-api'
@@ -45,7 +47,9 @@ export function nextFreeAt(tables: RestaurantTable[], guests: number, rows: Rest
   return best
 }
 
-export default function WalkInDialog({ tableDefinition, open, accountId, storeId, tables, onClose, onSaved }: {
+export default function WalkInDialog({ allergyAccountId = null, staffRole, tableDefinition, open, accountId, storeId, tables, onClose, onSaved }: {
+  allergyAccountId?: string | null
+  staffRole?: string | null
   open: boolean
   accountId: string
   tableDefinition?: RestaurantTableDefinition
@@ -57,6 +61,8 @@ export default function WalkInDialog({ tableDefinition, open, accountId, storeId
   const saveErrors = useSaveFormErrors()
 
   const [now, setNow] = useState(() => new Date())
+  const [allergies, setAllergies] = useState<RestaurantReservationAllergy[]>([])
+  const canWrite = staffRole === 'owner' || staffRole === 'admin' || staffRole === 'staff'
   const [guests, setGuests] = useState(2)
   const capacityReason = tableCapacityReason(tableDefinition, accountId, storeId, tables, guests)
   const [tableId, setTableId] = useState('')
@@ -73,18 +79,18 @@ export default function WalkInDialog({ tableDefinition, open, accountId, storeId
 
   useEffect(() => {
     if (!open) return
-    setNow(new Date()); setGuests(2); setTableId(''); setFloorId('all'); setFloors([]); initialized.current = false; setError(''); setRows(null)
+    setAllergies([]); setNow(new Date()); setGuests(2); setTableId(''); setFloorId('all'); setFloors([]); initialized.current = false; setError(''); setRows(null)
   }, [open])
 
   useEffect(() => {
     let current = true
     if (!open || !accountId || !storeId) return
-    setRows(null); setTableId(''); setError(''); initialized.current = false
+    setAllergies([]); setRows(null); setTableId(''); setError(''); initialized.current = false
     void restaurantTestApi.reservationsDay(accountId, storeId, toYmd(now))
       .then((res) => { if (current) { setRowsScope(scope); setRows(Array.isArray(res.data?.reservations) ? res.data.reservations : []) } })
       .catch(() => { if (current) setError('今日の予約を読み込めませんでした。閉じてもう一度開いてください。') })
     return () => { current = false }
-  }, [open, accountId, storeId, now])
+  }, [open, accountId, storeId, allergyAccountId, now])
 
   useEffect(() => {
     let current = true
@@ -112,10 +118,11 @@ export default function WalkInDialog({ tableDefinition, open, accountId, storeId
   const waitUntil = currentRows && free.length === 0 ? nextFreeAt(tables, guests, currentRows, now.getTime()) : null
 
   const save = async () => {
+    if (!canWrite || busy) return
     if (!tableId) { setError('座る卓を選んでください。'); return }
     setBusy(true); setError('')
     try {
-      const result = await seatWalkIn(accountId, { storeId, guestCount: guests, tableId, now: new Date() })
+      const result = await seatWalkIn(accountId, { storeId, guestCount: guests, tableId, allergies, now: new Date() })
       onSaved({ seated: result.seated })
     } catch (caught) {
       const fieldFailure = saveErrors.capture(caught)
@@ -137,10 +144,12 @@ export default function WalkInDialog({ tableDefinition, open, accountId, storeId
       title="ウォークインを入れる"
       description={currentRows === null && error ? '空き状況を確認できません' : `いま ${hm(now)}・空いている卓 ${freeAll}`}
       busy={busy}
+      dirty={allergies.length > 0 ? true : undefined}
       error={error || undefined}
       confirmLabel="入店にする"
       confirmIcon={<LogIn size={16} aria-hidden="true" />}
       confirmDisabled={!tableId || !currentRows || floorStatus === 'loading'}
+      confirmLockedReason={permissionLockReason(staffRole, canWrite)}
       confirmDisabledReason={currentRows === null && error ? '空き状況を確認できないため入店にできません。' : '座る卓を選んでください。'}
       onConfirm={() => save()}
       onCancel={onClose}
@@ -162,6 +171,7 @@ export default function WalkInDialog({ tableDefinition, open, accountId, storeId
             {capacityReason ? <DialogNote>{capacityReason}</DialogNote> : <p className={styles.hint}>{waitUntil ? `${guests}名が入る卓は ${hm(waitUntil)} ごろに空く予定です（約${Math.max(1, Math.round((waitUntil - now.getTime()) / 60_000))}分）。` : `${guests}名が入る卓がありません。人数を分けるか、予約台帳で卓を確かめてください。`}</p>}
           </div>}
         </>}
+        <ReservationAllergySelect accountId={allergyAccountId} role={staffRole} values={allergies} onChange={setAllergies} disabled={busy || !canWrite} />
       </div>
     </Dialog></SaveErrorScope>
   )

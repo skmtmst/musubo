@@ -19,7 +19,7 @@ import v8 from '@/v8/inbox-chat/customer-panel.module.css'
 import type { Tag } from '@line-crm/shared'
 import type { Dispatch, RefObject, SetStateAction } from 'react'
 import { Children, cloneElement, isValidElement } from 'react'
-import { DETAIL_SECTIONS, DetailSectionKey, ExpandableText, FriendFieldsState, PurchaseState, RichMenuState, UpcomingState, formatAddedDate, formatDate, renderValue, statusLabels, upcomingBookingHref, upcomingDeliveryHref } from './friend-info-model'
+import { DETAIL_SECTIONS, DetailSectionKey, ExpandableText, FriendFieldsState, PurchaseState, RichMenuState, UpcomingState, formatAddedDate, formatDate, formatFriendCreatedAt, renderValue, statusLabels, upcomingBookingHref, upcomingDeliveryHref } from './friend-info-model'
 import { STATUS_OPTIONS } from './friend-info-status'
 import { type ChatStatusInfo, type FriendDetail } from './friend-info-types'
 import { TextField as SharedTextField, TextArea as SharedTextArea } from '@/components/shared/text-field'
@@ -265,7 +265,7 @@ export function createFriendInfoSections({ sectionStyle, canEditChat, statusButt
       <div className="flex flex-wrap gap-1">
         <TagOverflow maxVisible={2}>{(effectiveTags ?? []).map((tag) => (
           <TagPill key={tag.id} name={tag.name} color={tag.color} size="xs"
-            onRemove={canEditFriend && friendId ? () => setTagToRemove({ id: tag.id, name: tag.name, friendId }) : undefined} />
+            onRemove={canEditFriend && friendId && tagOptions.some(option => option.id === tag.id) ? () => setTagToRemove({ id: tag.id, name: tag.name, friendId }) : undefined} />
         ))}</TagOverflow>
       </div>
       {(effectiveTags ?? []).length === 0 ? (
@@ -283,7 +283,10 @@ export function createFriendInfoSections({ sectionStyle, canEditChat, statusButt
             title="タグを選ぶ"
             unit="件"
             searchPlaceholder="タグの名前で探す"
-            items={tagOptions.filter((t) => (t.status ?? 'active') === 'active').map((t) => ({ id: t.id, name: t.name, color: t.color, folderId: t.groupId ?? null, frequent: Boolean(t.isStarred), meta: t.friendCount == null ? undefined : `${formatNumber(t.friendCount)} 人` }))}
+            items={[
+              ...tagOptions.map((t) => ({ id: t.id, name: t.name, color: t.color, folderId: t.groupId ?? null, frequent: Boolean(t.isStarred), meta: t.friendCount == null ? undefined : `${formatNumber(t.friendCount)} 人` })),
+              ...(effectiveTags ?? []).filter(tag => !tagOptions.some(option => option.id === tag.id)).map(tag => ({ ...tag, locked: true })),
+            ]}
             folders={tagFolders}
             onOpen={loadTagFolders}
             headerCreate={{ label: 'タグを作る', placeholder: '新しいタグの名前', onCreate: createTagForPicker }}
@@ -504,7 +507,7 @@ export function createFriendInfoSections({ sectionStyle, canEditChat, statusButt
         <dl className="mb-2 space-y-1 text-xs">
           <div className="flex justify-between gap-2">
             <dt className="text-micro text-ink-faint shrink-0">追加日</dt>
-            <dd className="text-ink-secondary">{formatDate(friend.createdAt)}</dd>
+            <dd className="text-ink-secondary">{formatFriendCreatedAt(friend.createdAt)}</dd>
           </div>
           <div className="flex justify-between gap-2">
             <dt className="text-micro text-ink-faint shrink-0">流入元</dt>

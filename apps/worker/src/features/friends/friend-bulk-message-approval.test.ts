@@ -16,8 +16,8 @@ describe('一括メッセージの承認', () => {
       VALUES ('a1', 'channel-1', '試験店舗', '', '', 'default');
       INSERT INTO account_settings (id, line_account_id, key, value)
       VALUES ('threshold', 'a1', 'broadcast_approval_threshold', '2');
-      INSERT INTO staff_members (id, name, api_key, role, is_active, invite_status)
-      VALUES ('actor-1', '試験担当1', 'fixture-1', 'owner', 1, 'active'), ('actor-2', '試験担当2', 'fixture-2', 'owner', 1, 'active');`);
+      INSERT INTO staff_members (id, name, api_key, role, is_active, invite_status,tenant_id)
+      VALUES ('actor-1', '試験担当1', 'fixture-1', 'owner', 1, 'active','default'), ('actor-2', '試験担当2', 'fixture-2', 'owner', 1, 'active','default');`);
     insertFriend(testDb.raw, 'f1', { line_account_id: 'a1', is_following: 1 });
     insertFriend(testDb.raw, 'f2', { line_account_id: 'a1', is_following: 1 });
   });
@@ -56,6 +56,12 @@ describe('一括メッセージの承認', () => {
     const { run } = await start();
     await expect(approveBulkMessage(testDb.db, actor, run.id, 1)).rejects.toMatchObject({ code: 'COUNT_MISMATCH' });
     expect(await approveBulkMessage(testDb.db, actor, run.id, 2)).toMatchObject({ status: 'confirmed' });
+  });
+
+  it('他の統括と閲覧のみの担当者がいても自店の1人確認を妨げない', async()=>{
+    testDb.raw.exec("UPDATE staff_members SET access_level='read_only' WHERE id='actor-2'; INSERT INTO staff_members(id,name,api_key,role) VALUES('foreign','Other','foreign','owner')");
+    const {run}=await start();
+    expect(await approveBulkMessage(testDb.db,actor,run.id,2)).toMatchObject({status:'confirmed'});
   });
 
   it('承認機能追加前の一括台帳も送信時に基準で止める', async () => {

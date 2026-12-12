@@ -64,7 +64,7 @@ export async function getMileageAdminHistory(
                WHEN COALESCE(ml.beneficiary_user_id, bf.user_id) IS NOT NULL
                  THEN 'user:' || COALESCE(ml.beneficiary_user_id, bf.user_id)
                ELSE 'friend:' || ml.beneficiary_friend_id END
-             ORDER BY ml.occurred_at, ml.created_at, ml.id ROWS UNBOUNDED PRECEDING
+             ORDER BY julianday(ml.occurred_at), julianday(ml.created_at), ml.id ROWS UNBOUNDED PRECEDING
            ) AS balance_after
       FROM mileage_ledger ml
       LEFT JOIN friends bf ON bf.id = ml.beneficiary_friend_id
@@ -143,7 +143,7 @@ export async function getMileageAdminHistory(
            LEFT JOIN mileage_rules mr ON mr.id = lr.mileage_rule_id
            LEFT JOIN mileage_adjustment_notifications an ON an.ledger_entry_id = lr.id
           WHERE ${whereSql}
-          ORDER BY lr.occurred_at DESC, lr.created_at DESC, lr.id DESC
+          ORDER BY julianday(lr.occurred_at) DESC, julianday(lr.created_at) DESC, lr.id DESC
           LIMIT ? OFFSET ?`,
       )
       .bind(...scopeBinds, ...filters, limit, offset)

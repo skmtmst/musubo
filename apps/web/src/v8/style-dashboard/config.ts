@@ -19,7 +19,7 @@ export interface StyleConfig {
   primary: string
   walkIn: boolean
   search: string
-  /** 一覧の表の初期の表示。 */
+  /** 1枚目のタブの初期の表示。URL の ?view= も端末に覚えた表示も無いときに出し、選ぶと URL から ?view= を外す。 */
   defaultView: DashboardView
   /** ほかのタブで開く今の画面。 */
   links: { bookings: string; people: string }
@@ -47,7 +47,7 @@ export const STYLE_CONFIG: Record<IndustryStyle, StyleConfig> = {
     primary: styleTerm('restaurant', 'V20'),
     walkIn: true,
     search: '名前・タグ・メモで探す',
-    defaultView: 'list',
+    defaultView: 'board',
     links: { bookings: '/restaurant-test/reservations', people: '/friends' },
     analyticsDefault: 'payments',
   },

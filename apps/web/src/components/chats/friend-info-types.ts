@@ -1,5 +1,6 @@
 export interface FriendDetail {
   id: string
+  lineAccountId?: string | null
   displayName: string | null
   pictureUrl: string | null
   isFollowing: boolean

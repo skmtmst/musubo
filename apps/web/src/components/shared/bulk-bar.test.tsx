@@ -36,7 +36,7 @@ describe('一括バー（★管理画面 z97zZN §2）', () => {
   })
 
   it.each(['人', '枚', '件'])('全件を選ぶ操作にも単位「%s」を使う', (unit) => {
-    const view = render(<BulkBar count={3} total={12} unit={unit} onSelectAll={() => {}} />)
+    const view = render(<BulkBar filtered count={3} total={12} unit={unit} onSelectAll={() => {}} />)
     expect(view.getByRole('button', { name: `条件に合う12${unit}すべてを選択する` })).toBeTruthy()
   })
 
@@ -56,20 +56,49 @@ describe('一括バー（★管理画面 z97zZN §2）', () => {
 
 it('このページを選んだ後に、条件に合う全件を選べる', async () => {
   const selectAll = vi.fn()
-  const view = render(<BulkBar count={20} total={78} onSelectAll={selectAll} />)
+  const view = render(<BulkBar filtered count={20} total={78} onSelectAll={selectAll} />)
   const button = view.getByRole('button', { name: '条件に合う78件すべてを選択する' })
   await act(async () => { button.click() })
   expect(selectAll).toHaveBeenCalledTimes(1)
-  view.rerender(<BulkBar count={78} total={78} onSelectAll={selectAll} />)
+  view.rerender(<BulkBar filtered count={78} total={78} onSelectAll={selectAll} />)
   expect(view.queryByRole('button', { name: '条件に合う78件すべてを選択する' })).toBeNull()
 })
 
 it('条件に合う全件の選択と選択解除を明示し、それぞれの操作を呼ぶ', async () => {
   const selectAll = vi.fn()
   const clear = vi.fn()
-  const view = render(<BulkBar count={2} total={10} unit="人" onSelectAll={selectAll} onClear={clear} />)
+  const view = render(<BulkBar filtered count={2} total={10} unit="人" onSelectAll={selectAll} onClear={clear} />)
   await act(async () => { fireEvent.click(view.getByRole('button', { name: '条件に合う10人すべてを選択する' })) })
-  fireEvent.click(view.getByRole('button', { name: '選択するのをやめる' }))
+  fireEvent.click(view.getByRole('button', { name: '選択を外す' }))
+  expect(selectAll).toHaveBeenCalledTimes(1)
+  expect(clear).toHaveBeenCalledTimes(1)
+})
+
+
+it('絞り込みなしでは「条件に合う」を付けず、解除は右端に1つだけ置く', async () => {
+  const clear = vi.fn()
+  const view = render(<BulkBar count={1} total={25} onSelectAll={() => {}} onClear={clear}><Button>フォルダへ移す</Button></BulkBar>)
+  expect(view.getByRole('button', { name: '25件すべてを選択する' })).toBeTruthy()
+  expect(view.queryByRole('button', { name: '選択するのをやめる' })).toBeNull()
+  const buttons = view.getAllByRole('button')
+  expect(buttons.at(-1)?.textContent).toBe('選択を外す')
+  fireEvent.click(buttons.at(-1)!)
+  expect(clear).toHaveBeenCalledTimes(1)
+})
+
+it('検索・絞り込みを切り替えると案内も切り替わり、全件選択中は右端の解除を無効にする', async () => {
+  let finish!: () => void
+  const clear = vi.fn()
+  const selectAll = vi.fn(() => new Promise<void>(resolve => { finish = resolve }))
+  const view = render(<BulkBar count={1} total={25} onSelectAll={selectAll} onClear={clear} />)
+  view.rerender(<BulkBar filtered count={1} total={25} onSelectAll={selectAll} onClear={clear} />)
+  fireEvent.click(view.getByRole('button', { name: '条件に合う25件すべてを選択する' }))
+  expect(view.getByRole<HTMLButtonElement>('button', { name: '選択を外す' }).disabled).toBe(true)
+  fireEvent.click(view.getByRole('button', { name: '選択を外す' }))
+  expect(clear).not.toHaveBeenCalled()
+  await act(async () => finish())
+  expect(view.getByRole<HTMLButtonElement>('button', { name: '選択を外す' }).disabled).toBe(false)
+  fireEvent.click(view.getByRole('button', { name: '選択を外す' }))
   expect(selectAll).toHaveBeenCalledTimes(1)
   expect(clear).toHaveBeenCalledTimes(1)
 })

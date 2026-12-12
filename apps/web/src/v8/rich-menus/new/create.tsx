@@ -64,7 +64,6 @@ import TargetMissing from '@/components/shared/target-missing'
 import VersionCompare from '@/components/shared/version-compare'
 import { usePageTitle } from '@/components/shell/page-chrome'
 import { CreatePage } from '@/components/templates'
-import { RichMenuCreateShell, WindowFields } from './create-shell'
 import { TabCountConfirm } from './create-tab-count-confirm'
 import { Steps } from '@/components/templates/steps'
 import { useAccount } from '@/contexts/account-context'
@@ -124,20 +123,10 @@ function stepFromParam(key: string | null): StepKey | null {
  * `editGroupId` を渡すと、その下書き（またはいまのメニュー）を読み込んで同じウィザードで直す
  * （/rich-menus/edit の V8）。読み込むまでは手順の中身を出さず、すべての手順へ戻れる。
  */
-export default function RichMenuCreateV8({ editGroupId, host, initialStep, presentation = 'page', closeHref: closeHrefProp }: {
-  editGroupId?: string; host?: RichMenuCreateHost; initialStep?: string
-  /** 窓を閉じた先。渡さなければ一覧（統括は統括の一覧）。 */
-  closeHref?: string
-  /** 'dialog' は一覧（直すときは詳細）の上に開く窓。中身と動きはページと同じ。 */
-  presentation?: 'page' | 'dialog'
-} = {}) {
-  const inWindow = presentation === 'dialog'
-  /* 窓を閉じた先。作るときと下書きは一覧、公開済みを直すときは詳細、統括は統括の一覧。 */
-  const closeHref = host ? host.backHref : inWindow && closeHrefProp ? closeHrefProp : '/rich-menus'
+export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { editGroupId?: string; host?: RichMenuCreateHost; initialStep?: string } = {}) {
   const router = useListNavigationRouter()
   const saveErrors = useSaveFormErrors()
-  /* 窓のときは、上の帯の題を下の画面（一覧・詳細）に任せる。 */
-  usePageTitle(host ? 'リッチメニュー' : 'リッチメニューを作る', !inWindow)
+  usePageTitle(host ? 'リッチメニュー' : 'リッチメニューを作る')
   /*
    * 統括のひな形（host）：手順の間は画面の中に持ち、最後に一度だけ保存する（店はこれまでどおり手順ごとに下書きを保存）。
    * 統括の画面で持てない欄（登録メディア・計測リンク・トークを開いたとき・出す相手の条件・公開の確かめ）は出さない。
@@ -1246,8 +1235,6 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep, prese
   }
   function seedNow(): HqRichMenuSeed { return makeHqMenuSeed({ host, name, chatBarText, folderId, size, group, audience, hqTagName, defaultOpen, targetingPriority, pages }) }
 
-  /* 窓のときは、読み込み中・読めない・閲覧だけの知らせを下の画面（一覧・詳細）に任せる。 */
-  if (inWindow && (!hqDraft.ready || (editGroupId && editLoad !== 'ready') || (!host && !canOperate && !editGroupId && !group))) return null
   if (!hqDraft.ready) return <ListState kind="loading" title="作りかけを確認しています" />
   if (editGroupId && editLoad !== 'ready') {
     if (editLoad === 'forbidden') {
@@ -1267,18 +1254,9 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep, prese
 
   if (!host && !canOperate && !editGroupId && !group) return <CreatePage boardId="JeINq" title="リッチメニューを作る" readOnly footerActions={<Button href="/rich-menus">一覧へ戻る</Button>} dirty={false}>{null}</CreatePage>
 
-  /* 下書きを保存。ページでは下の帯の並びの中、窓では下の帯の左に置く。 */
-  const draftButton = (
-    <Button type="button" disabled={busy || !canOperate} busy={saving} busyLabel="保存中…" onClick={() => void saveDraft()}>
-      下書きを保存
-    </Button>
-  )
-
   return (
     <SaveErrorScope errors={saveErrors}><fieldset disabled={busy} className="contents">
-    <RichMenuCreateShell window={inWindow} windowTitle="リッチメニューを作る" stepKey={step} onClose={() => guarded(() => { if (host) host.onCancel(); else router.push(closeHref) })}
-      windowLead={inWindow && !host && canOperate && !(step === 'publish' && done) ? draftButton : undefined}
-      step={stepIndex} dirty={false} readOnly={!host && !canOperate} boardId={
+    <CreatePage step={stepIndex} dirty={false} readOnly={!host && !canOperate} boardId={
         host ? (step === 'shape' ? 'gobhu' : step === 'buttons' ? 'egdGx' : step === 'audience' ? 'K0gu1' : 'gQabc')
           : step === 'shape' ? 'JeINq' : step === 'buttons' ? 'Z0uO6' : step === 'audience' ? 'OxEMM' : 'F4gELj'
       } headingSize="large" title={<>リッチメニューを作る</>} help={<>{headNote}{conditionHelp ? <p>{conditionHelp}</p> : null}</>} notice={conflict ? (
@@ -1298,13 +1276,15 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep, prese
             <HqRichMenuFooterActions host={{ ...host, onCancel: () => guarded(host.onCancel) }} publishStep={step === 'publish'} busy={busy} saving={saving} sizeKnown={publishSizeKnown}
               nextText={step === 'publish' ? '' : nextLabel(step)} onSave={(distribute) => void hostSave(distribute)} onNext={() => void goNext()} />
           ) : <>
-            <Button href={closeHref}>キャンセル</Button>
+            <Button href="/rich-menus">キャンセル</Button>
             {step === 'publish' ? (
               done ? (
                 <Button href="/rich-menus">一覧へ戻る</Button>
               ) : (
                 <>
-                  {inWindow ? null : draftButton}
+                  <Button type="button" disabled={busy || !canOperate} busy={saving} busyLabel="保存中…" onClick={() => void saveDraft()}>
+                    下書きを保存
+                  </Button>
                   <Button
                     type="button"
                     variant="primary"
@@ -1316,7 +1296,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep, prese
                       (checks !== null && publishPlan.mode !== 'now' && !scheduleGateOk)
                     }
                     title={!canOperate ? '公開する権限がありません' : busy ? '処理が終わるまでお待ちください' : !publishSizeKnown ? 'メニューのサイズを確認できないため公開できません。画面を読み直すか新しく作り直してください' : checks !== null && publishPlan.mode === 'now' && !checksAllOk ? '公開前の確認で未完了の項目があります。確認結果を直してください' : checks !== null && publishPlan.mode !== 'now' && !scheduleGateOk ? '予約公開の確認に通っていません。確認結果を直してください' : undefined}
-                    busy={publishing || saving} icon={inWindow ? undefined : publishPlan.mode === 'now' ? <Send size={16} aria-hidden="true" /> : <CalendarClock size={16} aria-hidden="true" />}
+                    busy={publishing || saving} icon={publishPlan.mode === 'now' ? <Send size={16} aria-hidden="true" /> : <CalendarClock size={16} aria-hidden="true" />}
                     busyLabel={publishPlan.mode === 'now' ? '公開しています…' : '予約しています…'}
                     onClick={() => void handlePublishSubmit()}
                   >
@@ -1327,7 +1307,9 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep, prese
               )
             ) : (
               <>
-                {inWindow ? null : draftButton}
+                <Button type="button" disabled={busy} busy={saving} busyLabel="保存中…" onClick={() => void saveDraft()}>
+                  下書きを保存
+                </Button>
                 <Button
                   type="button"
                   variant="primary"
@@ -1343,7 +1325,6 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep, prese
             )}
           </>
         } status={dirty ? '未保存の変更があります' : undefined} >
-      <WindowFields window={inWindow} disabled={busy}>
       {hqDraft.failed ? <Notice tone="danger" message="一時保存できません。再読み込み前に入力を控えるか、下書きを保存してください。" /> : null}
       {host?.notice}
       <ValidationSummary problems={fields.listProblems()} onFocusFirst={fields.focusFirst} minProblems={2} />
@@ -1428,8 +1409,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep, prese
       >
         <VersionCompare before={latestSummary} after={currentSummary} />
       </Dialog>
-      </WindowFields>
-    </RichMenuCreateShell>
+    </CreatePage>
     </fieldset></SaveErrorScope>
   )
 
@@ -1475,5 +1455,5 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep, prese
   /* ======== 右の列 ======== */
   /* LINEでの見え方（スマホの見本）。広い板は右の列に、狭い板は右の列のボタンから窓で開く。 */
   function renderLinePreview() { return renderMenuLinePreview({ activePage, chatBarText, group, host, previewAreas, previewImageUrl, previewPage, previewPages, selectedAccount, size }) }
-  function renderRail(inDialog = false) { return renderPreviewRail({ activePage, audience, conditionEmpty, conditionUnsaved, configuredCount, currentDefaultMenu, group, host, hqPreview, pages, previewImageUrl, renderLinePreview, selectedArea, step, tabCount, targetPreview, targetPreviewError, targetPreviewLoading, totalAreaCount }, inDialog, inWindow) }
+  function renderRail(inDialog = false) { return renderPreviewRail({ activePage, audience, conditionEmpty, conditionUnsaved, configuredCount, currentDefaultMenu, group, host, hqPreview, pages, previewImageUrl, renderLinePreview, selectedArea, step, tabCount, targetPreview, targetPreviewError, targetPreviewLoading, totalAreaCount }, inDialog) }
 }

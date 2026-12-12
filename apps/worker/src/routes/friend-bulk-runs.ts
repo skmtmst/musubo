@@ -31,7 +31,7 @@ function bulkErrorFields(code: string): string[] {
 
 function errorResponse(c: Context<Env>, error: unknown) {
   if (error instanceof FriendBulkRunError) {
-    return fail(c, error.status as ContentfulStatusCode, error.code, { error: error.message }, bulkErrorFields(error.code));
+    return fail(c, error.status as ContentfulStatusCode, error.code, { error: error.message, ...(error.rejection ?? {}) }, bulkErrorFields(error.code));
   }
   throw error;
 }

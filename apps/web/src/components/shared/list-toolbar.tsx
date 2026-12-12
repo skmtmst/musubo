@@ -227,7 +227,7 @@ export function ListToolbarFrame({ children, layout = 'band', singleRow = false,
   if (conversation) return <div {...props} ref={ref} className={styles.conversation} data-shared-part="list-toolbar" data-list-toolbar>{children}</div>
   return <FrameContext.Provider value><div {...props} ref={ref} className={styles.slots} data-shared-part="list-toolbar" data-list-toolbar data-toolbar-layout={layout === 'stacked' ? 'slots-stacked' : 'slots'} data-toolbar-single-row={singleRow || undefined}>
     {ownsLeading && leading ? <span className={styles.leading} data-toolbar-leading data-toolbar-persistent={persistent || undefined}>{leading}</span> : null}
-    {ownsLeading ? <span className={styles.rowBreak} aria-hidden="true" /> : null}{children}
+    {ownsLeading ? <span className={styles.rowBreak} data-toolbar-row-break aria-hidden="true" /> : null}{children}
   </div></FrameContext.Provider>
 }
 
@@ -242,7 +242,7 @@ export function ListToolbarRow({ children, as: Tag = 'div', ...props }: HTMLAttr
   const unit = endIndex > chipIndex && chipIndex >= 0
   return <Tag {...props} className={styles.slotsRow} data-shared-part="list-toolbar" data-list-toolbar data-toolbar-layout="slots-row" data-toolbar-tools data-toolbar-row>
     {!inFrame && leading ? <span className={styles.leading} data-toolbar-leading data-toolbar-persistent={persistent || undefined}>{leading}</span> : null}
-    {!inFrame ? <span className={styles.rowBreak} aria-hidden="true" /> : null}
+    {!inFrame ? <span className={styles.rowBreak} data-toolbar-row-break aria-hidden="true" /> : null}
     {unit
       ? <>{slots.slice(0, chipIndex)}<span key="chip-unit" className={styles.chipUnit} data-toolbar-chip-unit>{slots.slice(chipIndex, endIndex)}</span>{slots.slice(endIndex)}</>
       : slots}

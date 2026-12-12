@@ -327,11 +327,14 @@ export async function createReminderIdempotent(
 export async function validateReminderFolder(
   db: D1Database,
   folderId: unknown,
+  lineAccountId: string | null,
+  canUseUnassigned: () => Promise<boolean> = async () => false,
 ): Promise<string | null> {
   if (folderId === null || folderId === '' || folderId === undefined) return null;
   if (typeof folderId !== 'string') return 'folderId must be a string';
   const folder = await getFolderById(db, folderId);
   if (!folder) return 'フォルダが見つかりません';
+  if (folder.account_id === null ? !await canUseUnassigned() : !lineAccountId || folder.account_id !== lineAccountId) return 'このLINEアカウントのフォルダを選んでください';
   if (folder.kind !== 'reminder') return 'リマインダ用ではないフォルダは選べません';
   return null;
 }

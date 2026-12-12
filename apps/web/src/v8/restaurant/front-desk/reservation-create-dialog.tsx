@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { missingInputsReason } from '@/lib/required-input-reason'
-import { normalizePhone, phoneProblem, type RestaurantOpeningDay } from '@line-crm/shared'
+import { normalizePhone, phoneProblem, type RestaurantReservationAllergy, type RestaurantOpeningDay } from '@line-crm/shared'
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import Button from '@/components/shared/button'
 import DateField from '@/components/shared/date-field'
@@ -17,6 +17,7 @@ import SegmentedControl from '@/components/shared/segmented'
 import EntitySelect, { type EntitySelectOption } from '@/components/shared/entity-select'
 import { TextField } from '@/components/shared/text-field'
 import Toggle from '@/components/shared/toggle'
+import ReservationAllergySelect from '@/components/shared/reservation-allergy-select'
 import { getApiErrorCode } from '@/lib/api'
 import { compareRestaurantTables } from '@/lib/restaurant-table-order'
 import { restaurantTestApi, type RestaurantMenuItem, type RestaurantReservation, type RestaurantTable } from '@/lib/restaurant-test-api'
@@ -57,6 +58,7 @@ export type ReservationCreateSubmitInput = {
   tableId: string | null
   note: string | null
   notifyLine: boolean
+  allergies?: RestaurantReservationAllergy[]
   courseId?: string | null
 }
 
@@ -113,6 +115,7 @@ function isTableOverlapError(caught: unknown): boolean {
 export default function ReservationCreateDialog({
   open,
   accountId,
+  allergyAccountId = null,
   storeId,
   storeName,
   staffRole,
@@ -128,6 +131,7 @@ export default function ReservationCreateDialog({
 }: {
   open: boolean
   accountId: string
+  allergyAccountId?: string | null
   storeId: string
   storeName?: string
   staffRole?: string | null
@@ -173,6 +177,7 @@ export default function ReservationCreateDialog({
   const activeCourses = courses.filter(course => course.store_id === storeId && course.kind === 'course' && course.status === 'active')
   const course = activeCourses.find(course => course.id === courseId)
   const durationMinutes = course?.duration_minutes && course.duration_minutes > 0 ? course.duration_minutes : STAY_MINUTES
+  const [allergies, setAllergies] = useState<RestaurantReservationAllergy[]>([])
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
   const [friends, setFriends] = useState<MatchedFriend[]>([])
@@ -241,6 +246,7 @@ export default function ReservationCreateDialog({
     setGuestsInput(nextGuests)
     setTableId(nextTableId)
     setCourseId('')
+    setAllergies([])
     setName('')
     setPhone('')
     setFriends([])
@@ -255,7 +261,7 @@ export default function ReservationCreateDialog({
       guestsInput: nextGuests,
       tableId: nextTableId,
     }
-  }, [open, accountId, storeId, presetKey]) // eslint-disable-line react-hooks/exhaustive-deps -- 開いた時点と店舗切替で初期化する
+  }, [open, accountId, storeId, allergyAccountId, presetKey]) // eslint-disable-line react-hooks/exhaustive-deps -- 開いた時点と店舗切替で初期化する
 
   useEffect(() => {
     let current = true
@@ -451,7 +457,7 @@ export default function ReservationCreateDialog({
     || courseId !== ''
     || name !== ''
     || phone !== ''
-    || notify
+    || notify || allergies.length > 0
 
   const liveSlotRef = useRef({ scopeKey, time, guestsInput, tableId })
   liveSlotRef.current = { scopeKey, time, guestsInput, tableId }
@@ -487,6 +493,7 @@ export default function ReservationCreateDialog({
       tableId: submittedTableId,
       note: route === 'walk_in' ? WALK_IN_NOTE : null,
       notifyLine: canOfferLineNotice && notify,
+      ...(allergies.length ? { allergies } : {}),
     }
 
     const session = submitSessionRef.current
@@ -815,6 +822,8 @@ export default function ReservationCreateDialog({
               </Field>
             </div>
           </div>
+
+          <ReservationAllergySelect accountId={allergyAccountId} role={staffRole} values={allergies} onChange={setAllergies} disabled={!canWrite || busy} />
 
           {friends.length > 0 ? (
             <div className={styles.friendBox} role="group" aria-label="LINE の友だちの候補">

@@ -1,5 +1,7 @@
 'use client'
 
+import { PreviewFirst } from '@/components/templates/preview-first'
+
 import { knownValue } from '@/lib/known-value'
 
 import { ImpactRows,readOnlyDate,ReadOnlyValue } from './edit-impact'
@@ -663,17 +665,17 @@ function EditCommonVarV8Inner() {
     ) : conflict ? (
       /* 競合のとき：決めた日と見え方を上に。名前・期間・メモ・履歴は下へ回す（消さない）。 */
       <>
-        {scheduleCard}
-        {previewTalk}
+        <PreviewFirst preview={<>{previewTalk}</>}>{scheduleCard}
+
         {fieldsGroup}
-        {historyCard}
+        {historyCard}</PreviewFirst>
       </>
     ) : (
       <>
-        {fieldsGroup}
+        <PreviewFirst preview={<><div className={styles.phoneWrap}>{previewTalk}</div></>}>{fieldsGroup}
         {scheduleCard}
         {historyCard}
-        <div className={styles.phoneWrap}>{previewTalk}</div>
+        </PreviewFirst>
       </>
     )
   ) : undefined

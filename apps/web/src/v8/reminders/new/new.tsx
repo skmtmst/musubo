@@ -391,7 +391,7 @@ export default function NewReminderV8() {
         />
       ) : error ? <Notice tone="danger" message={error} /> : null}
 
-          <ReminderBasicsFormV8
+          <ReminderBasicsFormV8 autoSelectBookingFolder
             fieldError={fieldError}
             value={value}
             onChange={handleChange}

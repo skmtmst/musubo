@@ -43,8 +43,11 @@ export function Tabs({
   size,
   spacing,
   wrap = false,
+  line,
 }: {
   items: TabItem[]
+  /** 右に独立した操作があるとき、区切り線をタブの幅で止める。 */
+  line?: 'full' | 'tabs'
   wrap?: boolean
   /**
    * タブ行の右端に置くもの。ヘッダー操作を独立した行にしないため
@@ -142,7 +145,7 @@ export function Tabs({
   const sliding = indicator !== null
 
   return (
-    <nav className={[styles.list, className].filter(Boolean).join(' ')} data-size={size} data-spacing={spacing} data-wrap={wrap || undefined}>
+    <nav className={[styles.list, className].filter(Boolean).join(' ')} data-line={line ?? (actions ? 'tabs' : undefined)} data-size={size} data-spacing={spacing} data-wrap={wrap || undefined}>
       <span
         ref={itemsRef}
         className={styles.items}

@@ -42,6 +42,26 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.resetAllMocks(); verifiedStaffRole(null) })
 
 describe('在庫を直すための案内', () => {
+  it.each(['営業時間を再読み込み', 'もう一度読み込む'])('%sで営業時間と在庫と基本配分を一緒に復旧する', async action => {
+    api.openingHours.mockResolvedValueOnce({ data: { storeId: 'store-1', hours: null, hoursStatus: 'unavailable', googleStatus: 'connected', version: 1 } })
+    api.inventoryDay.mockResolvedValueOnce({ data: [], allocation: { ...allocationState, hoursStatus: 'unavailable' } })
+    render(draw())
+    await screen.findByText('この日の時間帯を読み込めませんでした')
+    await screen.findByText('Googleビジネスの営業時間を確認できません。接続と営業時間を確認して、再読み込みしてください。')
+    expect(changeStandard().disabled).toBe(true)
+    api.openingHours.mockResolvedValue({ data: { storeId: 'store-1', hours: week().map(d => ({ ...d, periods: [{ opensAt: '17:00', closesAt: '22:00' }] })), hoursStatus: 'available', googleStatus: 'connected', version: 2 } })
+    api.inventoryDay.mockResolvedValue({ data: [], allocation: allocationState })
+    fireEvent.click(screen.getByRole('button', { name: action }))
+    await waitFor(() => {
+      expect(screen.queryByText('この日の時間帯を読み込めませんでした')).toBeNull()
+      expect(screen.queryByText('Googleビジネスの営業時間を確認できません。接続と営業時間を確認して、再読み込みしてください。')).toBeNull()
+      expect(changeStandard().disabled).toBe(false)
+    })
+    expect(api.openingHours).toHaveBeenCalledTimes(2)
+    expect(api.inventoryDay).toHaveBeenCalledTimes(2)
+    expect(api.saveOpeningHours).not.toHaveBeenCalled()
+  })
+
   it('未保存の時間を取得できた時だけ理由と営業時間への入口を出し、書き込まない', async () => {
     render(draw())
     await screen.findByText(missingHours)
@@ -137,11 +157,19 @@ describe('在庫を直すための案内', () => {
     expect(screen.queryByText(missingHours)).toBeNull()
   })
 
-  it('要求した店と異なる成功応答を未保存と断定しない', async () => {
-    api.openingHours.mockResolvedValue({ data: { ...hours().data, storeId: 'other-store' } })
+  it('別店舗の成功応答を未保存と断定せず、表示せずに読み直して復旧する', async () => {
+    api.openingHours.mockResolvedValueOnce({ data: { ...hours().data, storeId: 'other-store' } }).mockResolvedValueOnce(hours(1))
     render(draw())
-    await screen.findByRole('switch', { name: '月曜日に予約を受ける' })
+    await screen.findByText('営業時間を読み込めませんでした。再読込してください。')
     expect(screen.queryByText(missingHours)).toBeNull()
+    expect(screen.queryByRole('switch', { name: '月曜日に予約を受ける' })).toBeNull()
+    expect(api.saveOpeningHours).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: '営業時間を再読み込み' }))
+    await screen.findByRole('switch', { name: '月曜日に予約を受ける' })
+    expect(screen.queryByText('営業時間を読み込めませんでした。再読込してください。')).toBeNull()
+    expect(screen.queryByText(missingHours)).toBeNull()
+    expect(api.openingHours).toHaveBeenCalledTimes(2)
+    expect(api.saveOpeningHours).not.toHaveBeenCalled()
   })
 
   it('営業時間が未設定なら在庫を読み取れても配分の編集を案内しない', async () => {

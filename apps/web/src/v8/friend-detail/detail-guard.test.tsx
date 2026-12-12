@@ -26,6 +26,11 @@ vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePa
 vi.mock('@/contexts/account-context', () => ({
   useAccount: () => ({ selectedAccountId: 'acc-1', selectedAccount: { id: 'acc-1', name: '本店' } }),
 }))
+// 友だち詳細の門が読む所属店の口。友だちは選んでいる店の友だちとして答える（中身は use-friend-detail の見本のまま）。
+vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/api')>) => {
+  const actual = await importOriginal()
+  return { ...actual, api: { ...actual.api, friends: { ...actual.api.friends, store: async () => ({ success: true, data: { lineAccountId: 'acc-1', displayName: '本店' } }) } } }
+})
 vi.mock('@/lib/use-feature-visibility', () => ({
   useFeatureVisibility: () => ({
     status: fx.visibilityStatus,
@@ -129,10 +134,10 @@ describe('FriendDetailV8 ガード', () => {
     cleanup()
   })
 
-  it('情報欄タブは機能設定の読み込み中・取得失敗時に「機能が無効」と誤表示しない', () => {
+  it('情報欄タブは機能設定の読み込み中・取得失敗時に「機能が無効」と誤表示しない', async () => {
     fx.visibilityStatus = 'loading'
     const view = render(<FriendDetailV8 />)
-    expect(screen.getByLabelText('機能の設定を確認しています')).toBeTruthy()
+    expect(await screen.findByLabelText('機能の設定を確認しています')).toBeTruthy()
     expect(screen.queryByText(/無効/)).toBeNull()
 
     fx.visibilityStatus = 'error'
@@ -140,13 +145,13 @@ describe('FriendDetailV8 ガード', () => {
     expect(screen.getByText('機能の設定を確認できませんでした')).toBeTruthy()
   })
 
-  it('不正な作成日時で「—に友だち追加」にならず、友だち切替で開いた個別操作メニューが閉じる', () => {
+  it('不正な作成日時で「—に友だち追加」にならず、友だち切替で開いた個別操作メニューが閉じる', async () => {
     fx.tab = 'timeline'
     fx.fieldsEnabled = true
     fx.visibilityStatus = 'ready'
     const view = render(<FriendDetailV8 />)
 
-    fireEvent.click(screen.getByRole('button', { name: '友だちAの説明' }))
+    fireEvent.click(await screen.findByRole('button', { name: '友だちAの説明' }))
     expect(screen.queryByText(/—に友だち追加/)).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: '個別操作' }))
@@ -154,6 +159,9 @@ describe('FriendDetailV8 ガード', () => {
 
     fx.friendId = 'f-2'
     view.rerender(<FriendDetailV8 />)
+    expect(screen.queryByRole('menu', { name: 'この友だちへの個別操作' })).toBeNull()
+    // 次の友だちを所属店を確かめてから開いた後も、前の友だちで開いたメニューは閉じたまま。
+    expect(await screen.findByRole('button', { name: '友だちBの説明' })).toBeTruthy()
     expect(screen.queryByRole('menu', { name: 'この友だちへの個別操作' })).toBeNull()
   })
 })

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { TEMPLATES } from '@/lib/rich-menu-templates'
-import { createAreaDrafts, saveAreaDraft } from './action-drafts'
+import { createAreaDrafts, saveAreaDraft, isAreaActionConfigured } from './action-drafts'
 
 it('新しい6面のボタン名は空欄で始め、面の位置と未入力の動きを保つ', () => {
   const template = TEMPLATES.find(item => item.size === 'large' && item.areas.length === 6)!
@@ -20,4 +20,12 @@ it('利用者が付けた名前と動きを保存しても、ほかの面の名�
   expect(saved[3]).toEqual(edited)
   expect(saved[0]).toEqual(areas[0])
   expect(saved[5]).toEqual(areas[5])
+})
+
+it('日時と文字コピーの設定済み判定を作成の次の手順でも使える', () => {
+  const area = createAreaDrafts(TEMPLATES[0])[0]
+  expect(isAreaActionConfigured({ ...area, intent: 'datetime', actionType: 'datetimepicker', actionData: { mode: 'datetime' } })).toBe(true)
+  expect(isAreaActionConfigured({ ...area, intent: 'datetime', actionData: { mode: 'invalid' } })).toBe(false)
+  expect(isAreaActionConfigured({ ...area, intent: 'clipboard', actionType: 'clipboard', actionData: { text: 'コピー' } })).toBe(true)
+  expect(isAreaActionConfigured({ ...area, intent: 'clipboard', actionData: { text: '  ' } })).toBe(false)
 })

@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { connectGuardBrowser } from './browser-session.mjs'
-import { prepareGuardStoreStyle } from './store-style.mjs'
+import { openPage } from './browser-env.mjs'
+import { mockFetch } from './mock-local.mjs'
 import scan from './close-plain-browser.mjs'
 
 test('閉じるボタンの通常時の枠・地・影を検出する', async () => {
@@ -20,14 +21,14 @@ test('閉じるボタンの通常時の枠・地・影を検出する', async ()
 test('共通の窓と右欄の閉じる操作は枠なしで、枠を付けると検出する', { skip: !process.env.V8_GUARD_URL }, async () => {
   const browser = await connectGuardBrowser()
   try {
-    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
-    await page.addInitScript(() => { localStorage.setItem('lh_selected_account', 'visual-qa-account'); sessionStorage.setItem('lh_auth_selection_cleared', '1'); localStorage.setItem('lh:v8:first-run-popup-dismissed:visual-qa-account', '1') })
-    await prepareGuardStoreStyle(page)
-    await page.goto(`${process.env.V8_GUARD_URL}/restaurant-test/dashboard`)
+    const page = await openPage(browser, { baseUrl: process.env.V8_GUARD_URL, route: '/restaurant-test/dashboard', width: 1440, stable: true, apiFetch: mockFetch })
     const later = page.getByRole('button', { name: 'あとで' })
     if (await later.isVisible().catch(() => false)) await later.click()
-    await page.getByRole('button', { name: '予約を入れる' }).click()
-    const button = page.locator('[data-close-control]').first()
+    const open = page.getByRole('button', { name: '予約を入れる', exact: true })
+    assert.equal(await open.count(), 1, await page.locator('main').innerText())
+    await open.click()
+    const dialog = page.getByRole('dialog', { name: '予約を入れる', exact: true })
+    const button = dialog.locator('[data-close-control]')
     await button.waitFor()
     await page.mouse.move(0, 0)
     assert.deepEqual(await page.evaluate(scan), [])
@@ -35,7 +36,7 @@ test('共通の窓と右欄の閉じる操作は枠なしで、枠を付ける�
     assert.equal((await page.evaluate(scan)).length, 1)
     await button.evaluate(el => { el.style.border = '' })
     await button.click()
-    await page.getByRole('dialog', { name: '電話予約を入れる' }).waitFor({ state: 'hidden' })
+    await page.getByRole('dialog', { name: '予約を入れる' }).waitFor({ state: 'hidden' })
     await page.getByRole('button', { name: 'ウォークイン', exact: true }).click()
     await page.getByRole('dialog', { name: 'ウォークインを入れる' }).locator('[data-close-control]').waitFor()
     await page.mouse.move(0, 0)

@@ -1,21 +1,4 @@
 /* ★V8 統合ユーザー（Pencil ）。値は globals.css の --tpl-fr-*。 */
-.body { display: flex; flex-direction: column; min-width: 0; }
-
-.metrics { margin: var(--tpl-fr-stack-gap) var(--tpl-head-pad-side) 0; }
-
-/* 中身：上下24・左右28、段の間16。 */
-.listArea { display: flex; flex-direction: column; gap: var(--tpl-fr-area-gap); padding: var(--tpl-fr-area-pad); }
-
-.panel {
-  display: flex;
-  flex-direction: column;
-  gap: var(--tpl-fr-stack-gap);
-  padding: var(--tpl-fr-panel-pad);
-  border-radius: var(--radius-card);
-  border: 1px solid var(--card-edge);
-  box-shadow: var(--card-shadow);
-}
-
 .colFriends { width: var(--tpl-fr-mu-col-friends); }
 .colState { width: var(--tpl-fr-mu-col-state); }
 .colDate { width: var(--tpl-fr-mu-col-date); }
@@ -87,10 +70,7 @@ button.name:hover { text-decoration: underline; }
 .contacts p { margin: 0; }
 .closeLink { display: inline-flex; align-items: flex-start; gap: var(--tpl-fr-tag-gap); color: var(--color-action); font-weight: 600; }
 
-.pager { display: flex; align-items: center; justify-content: space-between; gap: var(--tpl-toolbar-gap); padding: 0 var(--tpl-fr-cell-inset); }
 .pagerCount { color: var(--color-ink-secondary); font-size: var(--text-label); line-height: var(--tpl-fr-pager-lh); }
 
 /* 行（乗せたときの地の変化は共通の動きの速さ）。 */
 .row { transition: background-color var(--motion-fast) var(--motion-ease-out); }
-
-.alertPlacement { margin: var(--tpl-fr-stack-gap) var(--tpl-head-pad-side) 0; }

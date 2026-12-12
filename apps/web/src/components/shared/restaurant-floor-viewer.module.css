@@ -1,0 +1,11 @@
+@layer properties, theme, base, components, utilities;
+@layer components {
+.viewer{min-width:0;max-width:100%;}
+.tools{padding:var(--polish-space-row) var(--polish-space-card);}
+.viewport{width:100%;height:min(60dvh,560px);overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;touch-action:pan-x pan-y;cursor:grab;}
+.viewport[data-fit-screen]{height:min(46dvh,420px);}
+.legend{padding:var(--polish-space-row) var(--polish-space-card);margin:0;color:var(--color-ink-secondary);font-size:var(--text-caption);}
+.viewport:active{cursor:grabbing;}
+.viewport:focus-visible{outline:var(--focus-ring);outline-offset:calc(-1 * var(--space-4));}
+@media print{.tools{display:none;}.viewport{height:auto;overflow:visible;}.viewport svg{width:100%!important;height:auto!important;max-height:none!important;}}
+}

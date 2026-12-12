@@ -1,12 +1,12 @@
 import { beforeEach, afterEach, expect, test, vi } from 'vitest';
 import { createTestD1 } from '../test-utils/d1-sqlite.js';
-import { saveTemplate } from './hq-templates/distribution.js';
+import { digest, saveTemplate } from './hq-templates/distribution.js';
 import { saveCatalogStarter, listStarterCatalog } from './style-starter-catalog-save.js';
 import { applyCatalogStarter } from './style-starter-catalog-apply.js';
 import { initializeAccountStyle, saveProfile } from './style-setup.js';
 import { catalogResourceColumnPolicy, catalogResourceSnapshot } from './style-starter-catalog-resources.js';
 import type { HqTemplateAuthority } from './hq-templates/contract.js';
-import type { StarterCatalogSelection } from '@line-crm/shared';
+import { ACCOUNT_STYLES, type StarterCatalogSelection } from '@line-crm/shared';
 
 let sql: ReturnType<typeof createTestD1>;
 const authority: HqTemplateAuthority = {tenantId:'t',actorId:'owner',role:'owner',readOnly:false,accountScoped:false};
@@ -358,4 +358,41 @@ test('手動で別の見本を配っても、最初に初期セットが入っ�
     expect(after.first_starter_at).toBe(before.first_starter_at);
     expect(sql.raw.prepare("SELECT COUNT(*) n FROM tags WHERE line_account_id='a'").get()).toEqual({n:2});
   } finally { vi.useRealTimers(); }
+});
+
+// どの店の型でもカタログ保存の共通口を通る。1面だけの混入も許さない。
+test.each(ACCOUNT_STYLES)('%s のカタログ見本に管理画面URLが1面でもあれば保存しない', async style => {
+  const definition = {schemaVersion:1,richMenu:{id:'menu',name:style,chatBarText:'メニュー',size:'large',defaultPageId:'page',pages:[{
+    id:'page',name:'メイン',imageR2Key:'hq-templates/t/menu-image',areas:[
+      {id:'customer',label:'お店',bounds:{x:0,y:0,width:1250,height:1686},actionType:'uri',intent:'url',actionData:{uri:'https://shop.example.test/'}},
+      {id:'admin',label:'予約',bounds:{x:1250,y:0,width:1250,height:1686},actionType:'uri',intent:'url',actionData:{uri:'https://admin.musubo.jp/booking'}},
+    ],
+  }]}};
+  await expect(saveTemplate(sql.db,authority,{type:'rich_menu',name:style,definition,requestId:crypto.randomUUID()})).rejects.toThrow('INVALID_DEFINITION');
+  expect(sql.raw.prepare("SELECT COUNT(*) n FROM hq_templates WHERE template_type='rich_menu'").get()).toEqual({n:0});
+  expect(sql.raw.prepare('SELECT COUNT(*) n FROM rich_menu_groups').get()).toEqual({n:0});
+});
+
+test.each(ACCOUNT_STYLES)('%s の保存済み旧カタログも配布前に管理URLで停止する', async style => {
+  const definition={schemaVersion:1,richMenu:{id:'menu',name:style,chatBarText:'メニュー',size:'large',defaultPageId:'page',pages:[{
+    id:'page',name:'メイン',imageR2Key:'hq-templates/t/menu-image',areas:[{
+      id:'area',label:'予約',bounds:{x:0,y:0,width:2500,height:1686},actionType:'uri',intent:'url',actionData:{uri:'https://shop.example.test/'},
+    }],
+  }]}};
+  const saved=await saveTemplate(sql.db,authority,{type:'rich_menu',name:style,definition,requestId:crypto.randomUUID()});
+  // ガード導入前に保存されていた定義を、試験DB内だけで再現する。
+  definition.richMenu.pages[0].areas[0].actionData.uri='https://stg-admin.musubo.jp/booking';
+  sql.raw.prepare('UPDATE hq_template_versions SET definition_json=?,content_hash=? WHERE id=?').run(JSON.stringify(definition),await digest(JSON.stringify(definition)),saved.template.current_version_id!);
+  await saveCatalogStarter(sql.db,'t','owner',style,{expectedVersion:0,confirmed:true,autoInsert:true,definition:{mode:'catalog',items:[],selections:[{
+    kind:'rich_menu',templateId:saved.template.id,versionId:saved.template.current_version_id!,
+  }]}});
+  const head=vi.fn(async()=>null),reportError=vi.fn();
+  const result=await initializeAccountStyle(sql.db,'a','t','admin',style,{bucket:{...bucket,head} as unknown as R2Bucket,publicBaseUrl:'https://worker.test',reportError});
+  expect(result.catalogApplication?.items[0].state).toBe('failed');
+  expect(head).not.toHaveBeenCalled();
+  expect(result.catalogApplication?.items[0].reason).toBe('catalog_distribution_failed');
+  expect(reportError).toHaveBeenCalledWith(expect.objectContaining({message:'INVALID_ACTION'}));
+  expect(sql.raw.prepare('SELECT COUNT(*) n FROM rich_menu_groups').get()).toEqual({n:0});
+  // 読み込んで拒否するだけで、保存済みの定義を書き換えない。
+  expect(sql.raw.prepare('SELECT definition_json FROM hq_template_versions WHERE id=?').get(saved.template.current_version_id!)).toEqual({definition_json:JSON.stringify(definition)});
 });

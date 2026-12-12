@@ -34,3 +34,22 @@ it('window を渡さなければ、今までどおりページで出す', () => 
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(document.querySelector('[data-page-template="create"]')).toBeTruthy()
 })
+
+it.each([false, true])('見本と情報を分けて渡すと、ページ／窓（%s）の右欄と狭幅の入口が同じ順になる', inWindow => {
+  render(<TemplateEditFrame boardId="preview-order" title="編集" description="説明" window={inWindow ? { onClose: vi.fn() } : undefined}
+    preview={inDialog => <p>{inDialog ? '窓の見本' : '右欄の見本'}</p>} side={<p>設定と利用先</p>}><input aria-label="編集中の名前" defaultValue="変更中" /></TemplateEditFrame>)
+  const aside = document.querySelector('[data-template-region="preview"]')!
+  expect(aside.textContent!.indexOf('右欄の見本')).toBeLessThan(aside.textContent!.indexOf('設定と利用先'))
+  fireEvent.click(screen.getByRole('button', { name: 'プレビューを見る' }))
+  const dialog = screen.getByRole('dialog', { name: inWindow ? '届き方' : 'LINEの見え方' })
+  expect(dialog.textContent!.indexOf('窓の見本')).toBeLessThan(dialog.textContent!.indexOf('設定と利用先'))
+  fireEvent.click(within(dialog).getByRole('button', { name: '閉じる' }))
+  expect((screen.getByLabelText('編集中の名前') as HTMLInputElement).value).toBe('変更中')
+})
+
+it('閲覧のみの窓で右欄がない場合は、空の列や見本を開く入口を出さない', () => {
+  render(<TemplateEditFrame boardId="empty-preview" title="閲覧のみ" description="説明" window={{ onClose: vi.fn() }} side={null}><p>中身の確認は一覧でできます</p></TemplateEditFrame>)
+  expect(document.querySelector('[data-template-region="preview"]')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'プレビューを見る' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'プレビューを隠す' })).toBeNull()
+})

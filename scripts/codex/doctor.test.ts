@@ -44,6 +44,7 @@ if [ "$1" = "auth" ]; then
   [ "\${STUB_GH_AUTH:-ok}" = "ok" ] && exit 0 || exit 1
 fi
 if [ "$1" = "secret" ]; then
+  [ "$*" = "secret list -R skmtmst/musubo -e staging --json name --jq .[].name" ] || exit 1
   [ "\${STUB_GH_LIST_OK:-ok}" = "ok" ] || exit 1
   # 本物の gh --jq と同じく秘密名だけを 1 行ずつ出す。値は出さない。
   for name in $STUB_GH_SECRETS; do printf '%s\\n' "$name"; done
@@ -164,7 +165,7 @@ describe('doctor Cloudflare 判定（#661）', () => {
     expect(stdout).not.toContain(canary);
   });
 
-  it('DOCTOR_LOCAL=1 でも staging 照合は走り、そろえば合格になる', () => {
+  it('DOCTOR_LOCAL=1 でも musubo の staging 照合は走り、そろえば合格になる', () => {
     const { status, stdout } = runDoctor({
       DOCTOR_LOCAL: '1',
       STUB_GH_SECRETS: ALL_STAGING_NAMES,
@@ -174,4 +175,60 @@ describe('doctor Cloudflare 判定（#661）', () => {
     expect(lastLine(stdout)).toBe('合格');
     expect(stdout).toContain('判定なし');
   });
+  it.each([
+    ['Worker 用 token', 'CLOUDFLARE_PAGES_API_TOKEN CLOUDFLARE_ACCOUNT_ID'],
+    ['Pages 用 token', 'CLOUDFLARE_WORKERS_API_TOKEN CLOUDFLARE_ACCOUNT_ID'],
+    ['Account ID', 'CLOUDFLARE_WORKERS_API_TOKEN CLOUDFLARE_PAGES_API_TOKEN'],
+  ])('%s の不足は手元では情報、クラウドでは要確認になる', (role, names) => {
+    for (const local of ['1', '']) {
+      const { status, stdout } = runDoctor({
+        DOCTOR_LOCAL: local,
+        STUB_GH_SECRETS: names,
+      });
+      expect(stdout).toContain(role + ': staging に不足');
+      expect(status).toBe(local === '1' ? 0 : 1);
+      expect(lastLine(stdout)).toMatch(local === '1' ? /^合格$/ : /^要確認/);
+      if (local === '1') expect(stdout).toContain('情報（手元の作業には不要）');
+    }
+  });
+
+  it.each([
+    ['未認証', { STUB_GH_AUTH: 'fail' }],
+    ['一覧取得失敗', { STUB_GH_LIST_OK: 'fail' }],
+  ])('staging の%sも手元では情報、クラウドでは要確認になる', (_, env) => {
+    for (const local of ['1', '']) {
+      const { status, stdout } = runDoctor({ ...env, DOCTOR_LOCAL: local });
+      expect(stdout).toContain('GitHub staging の秘密名を確認できない');
+      expect(status).toBe(local === '1' ? 0 : 1);
+      expect(lastLine(stdout)).toMatch(local === '1' ? /^合格$/ : /^要確認/);
+    }
+  });
+
+  it('手元では配備用の秘密が全て未設定で Cloudflare に到達できなくても合格になる', () => {
+    const { status, stdout } = runDoctor({
+      DOCTOR_LOCAL: '1',
+      STUB_CF_CODE: '000',
+      STUB_GH_SECRETS: '',
+    });
+    expect(status).toBe(0);
+    expect(lastLine(stdout)).toBe('合格');
+    expect(stdout).toContain('skmtmst/musubo の staging');
+    expect(stdout).toContain('Cloudflare API: 判定なし');
+  });
+
+  it('手元でも通常の通信が失敗すれば要確認になる', () => {
+    const { status, stdout } = runDoctor({ DOCTOR_LOCAL: '1', STUB_GITHUB_CODE: '000' });
+    expect(status).toBe(1);
+    expect(lastLine(stdout)).toContain('GitHub APIへ到達できない');
+  });
+
+  it.each(LOCAL_CREDENTIAL_VARS)('手元でも %s の設定を検出し、値を出さず要確認にする', (name) => {
+    const canary = 'CANARY-LOCAL-CREDENTIAL';
+    const { status, stdout } = runDoctor({ DOCTOR_LOCAL: '1', [name]: canary });
+    expect(status).toBe(1);
+    expect(lastLine(stdout)).toContain(name + 'が設定されている');
+    expect(stdout).not.toContain(canary);
+    expect(stdout).not.toContain('GitHub staging secrets:');
+  });
+
 });

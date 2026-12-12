@@ -4,7 +4,7 @@ export { simulationContext, simulationPreview } from './simulation-preview.js';
 import { simulationContext, simulationPreview } from './simulation-preview.js';
 export type { BroadcastPurpose } from './simulation-preview.js';
 import type { BroadcastPurpose } from './simulation-preview.js';
-import {getBroadcastById} from '@line-crm/db';
+import {getBroadcastById,jstNow} from '@line-crm/db';
 import {BROADCAST_DEFINITION_PUBLISH_KEY} from '@line-crm/shared';
 import {GapError} from '../../services/gap-common.js';
 import {sha256Hex} from '../../middleware/auth.js';
@@ -29,7 +29,7 @@ export async function saveSimulationDraft(db:D1Database,a:string,actor:string,ke
  try{await db.batch([db.prepare("INSERT INTO broadcasts(id,title,message_type,message_content,target_type,target_tag_id,line_account_id,status) VALUES(?,?,'text',?,?,?,?,'draft')").bind(id,content.title,content.text,content.targetTagId?'tag':'all',content.targetTagId,a),db.prepare("INSERT INTO broadcast_execution_contexts(broadcast_id,account_id,purpose,created_via,created_by,request_key,request_fingerprint) VALUES(?,?,?,'manual',?,?,?)").bind(id,a,content.purpose,actor,key,fingerprint)]);}catch(e){const saved=await simulationContext(db,id);if(saved?.request_fingerprint===fingerprint)return {id,replayed:true};throw e;}
  return {id,replayed:false};
  }
- await db.batch([db.prepare("INSERT INTO broadcast_approval_events(id,broadcast_id,actor_staff_id,action,reason,created_at) SELECT ?,id,?,'cancelled','内容の変更',? FROM broadcasts WHERE id=? AND line_account_id=? AND lock_version=? AND approval_status IN('pending','approved')").bind(crypto.randomUUID(),actor,new Date().toISOString(),id,a,b.expectedVersion),db.prepare("UPDATE broadcasts SET title=?,message_content=?,target_type=?,target_tag_id=?,lock_version=lock_version+1,approval_status='none' WHERE id=? AND line_account_id=? AND status='draft' AND lock_version=? AND EXISTS(SELECT 1 FROM broadcast_execution_contexts x WHERE x.broadcast_id=broadcasts.id AND x.state='draft')").bind(content.title,content.text,content.targetTagId?'tag':'all',content.targetTagId,id,a,b.expectedVersion),assertChanged(db),db.prepare('UPDATE broadcast_execution_contexts SET purpose=? WHERE broadcast_id=?').bind(content.purpose,id),clearAssertions(db)]);
+ await db.batch([db.prepare("INSERT INTO broadcast_approval_events(id,broadcast_id,actor_staff_id,action,reason,created_at) SELECT ?,id,?,'cancelled','内容の変更',? FROM broadcasts WHERE id=? AND line_account_id=? AND lock_version=? AND approval_status IN('pending','approved')").bind(crypto.randomUUID(),actor,jstNow(),id,a,b.expectedVersion),db.prepare("UPDATE broadcasts SET title=?,message_content=?,target_type=?,target_tag_id=?,lock_version=lock_version+1,approval_status='none' WHERE id=? AND line_account_id=? AND status='draft' AND lock_version=? AND EXISTS(SELECT 1 FROM broadcast_execution_contexts x WHERE x.broadcast_id=broadcasts.id AND x.state='draft')").bind(content.title,content.text,content.targetTagId?'tag':'all',content.targetTagId,id,a,b.expectedVersion),assertChanged(db),db.prepare('UPDATE broadcast_execution_contexts SET purpose=? WHERE broadcast_id=?').bind(content.purpose,id),clearAssertions(db)]);
  return {id,replayed:false};
 }
 export async function scheduleSimulation(db:D1Database,id:string,b:Record<string,unknown>,key:string,now=new Date()){

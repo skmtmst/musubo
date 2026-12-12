@@ -1,5 +1,7 @@
 'use client'
 
+import { formatTime, formatYmd } from '@/lib/format'
+
 import { Suspense, useCallback, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useRouter, useSearchParams } from 'next/navigation'
@@ -23,8 +25,14 @@ const statusLabel: Record<OpsApplication['status'], string> = {
   rejected: '見送り', activated: '利用開始済み',
 }
 
-const dateTime = (value: string) => new Date(value).toLocaleString('ja-JP', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
-const shortDateTime = (value: string) => new Date(value).toLocaleString('ja-JP', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+export const dateTime = (value: string) => {
+  const day = formatYmd(value)
+  return day ? `${day.replaceAll('-', '/')} ${formatTime(value)}` : 'Invalid Date'
+}
+export const shortDateTime = (value: string) => {
+  const day = formatYmd(value)
+  return day ? `${day.slice(5).replace('-', '/')} ${formatTime(value)}` : 'Invalid Date'
+}
 
 export default function OpsApplicationDetail() {
   return <Suspense fallback={<PageFrame kind="detail" boardId="g6NuH" standalone><ListState kind="loading" title="申込を読み込んでいます" /></PageFrame>}><Detail /></Suspense>

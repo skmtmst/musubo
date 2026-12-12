@@ -24,7 +24,7 @@ import { ChevronLeft, ChevronRight, Inbox } from 'lucide-react'
 import Card from '@/components/shared/card'
 import { DisclosureItem, DisclosureToggle } from '@/components/shared/disclosure'
 import StatusBadge from '@/components/shared/status-badge'
-import { useTodayCheckFolded, useTodayCheckOpen } from '@/v8/style-dashboard'
+import { useTodayCheckFolded, useTodayCheckOpen } from '@/v8/style-dashboard/public/today-check-open'
 
 import Button from '@/components/shared/button'
 import IconButton from '@/components/shared/icon-button'
@@ -35,7 +35,7 @@ import { usePermissionLockReason } from '@/components/shared/use-permission-lock
 
 import type { RestaurantReservation, RestaurantTable } from '@/lib/restaurant-test-api'
 import KpiBand from '@/components/shared/kpi-band'
-import { INACTIVE_STATUSES, SOURCE_LABEL, dayShort, dayTitle, hm, isHold, mdWeek, minutesOf, addDays, reservationSourceKey, sameDay, shortCourse, slotLabel, sourceName, dayRange, toYmd } from './format'
+import { INACTIVE_STATUSES, SOURCE_LABEL, dayShort, dayTitle, hm, isHold, mdWeek, minutesOf, addDays, reservationSourceKey, sameDay, shortCourse, slotLabel, sourceName, dayRange, stoppedTablesText, toYmd } from './format'
 import styles from './reservations.module.css'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
 import Notice, { NoticeStack } from '@/components/shared/notice'
@@ -297,7 +297,7 @@ export default function TodayView({ rows, later, tables, day, isToday, busy, can
     </Notice>
   ) : null
   const stoppedTablesNotice = hidden.length > 0 ? (
-    <Notice tone="warn">{`${hidden.map((table) => table.code).join('・')} は停止中のため出していません`}</Notice>
+    <Notice tone="warn">{stoppedTablesText(hidden, tables)}</Notice>
   ) : null
   const boardNotice = floorError ? (
     <ListState kind="error" title="座席表を読み込めませんでした" error={floorError} onRetry={reloadFloor} />

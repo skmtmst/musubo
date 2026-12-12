@@ -104,7 +104,9 @@ export function actionLabel(run: AutoReplyRun): string {
 }
 
 function csvCell(value: unknown): string {
-  return `"${String(value ?? '').replaceAll('"', '""')}"`
+  const text = String(value ?? '')
+  const safe = /^[\s\u0000-\u001f]*[=+@-]|^[\t\r\n]/u.test(text) ? `'${text}` : text
+  return `"${safe.replaceAll('"', '""')}"`
 }
 
 function csvFor(items: AutoReplyRun[]): string {

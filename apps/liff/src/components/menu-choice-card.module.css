@@ -1,0 +1,16 @@
+/* 飲食のコースのカード（appearance="course"）。角丸・地・線・丸は共通の値と見た目の型の色から取る。 */
+
+/* 同じ一覧の行は一番高い行にそろえる（写真の有無・名前の行数・選択で形を変えない）。 */
+.list { display: grid; grid-auto-rows: 1fr; gap: 10px; margin: 0; padding: 0; list-style: none; }
+
+/* 左の写真の箱。写真が無い・読めないときは同じ大きさの「写真なし」。 */
+.media { display: flex; flex-shrink: 0; align-items: center; justify-content: center; width: 64px; height: 64px; overflow: hidden; border-radius: var(--liff-radius); background: var(--color-liff-chip); color: var(--color-liff-sub); font-size: 11px; line-height: 1; }
+.photo { display: block; width: 100%; height: 100%; object-fit: cover; }
+
+/* 名前の表示は2行まで。はみ出す分は省き、全文は title で読める。 */
+.name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: 14px; line-height: 1.45; font-weight: 700; color: var(--color-ink); }
+.meta { display: block; margin-top: 4px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; line-height: 18px; color: var(--color-liff-sub); }
+
+/* 右の丸。フォームの丸と同じ大きさ・線・中の点。選んだ時だけ主の緑で点を入れる。 */
+.radio { box-sizing: border-box; flex-shrink: 0; width: var(--liff-radio-size); height: var(--liff-radio-size); border: var(--choice-ring) solid var(--color-choice-border); border-radius: 50%; background: var(--color-canvas); }
+.radio[data-selected] { border-color: var(--color-liff-primary); background: radial-gradient(circle, var(--color-liff-primary) calc(var(--liff-radio-dot) / 2), var(--color-canvas) calc(var(--liff-radio-dot) / 2)); }

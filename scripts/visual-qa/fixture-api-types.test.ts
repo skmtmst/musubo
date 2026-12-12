@@ -53,6 +53,8 @@ describe('P04 QA fixtures use the current public API types', () => {
       ['templateSamples', '/template-samples'], ['resources', '/resources'],
     ]) samples.push({ api: 'styleApi', method, value: styleSetupRead('GET', `/api/dashboard/style${path}`, query) })
     samples.push({ api: 'styleApi', method: 'activate', value: { success: true, data: styleSetupWrite('POST', '/api/dashboard/style/activate') } })
+    samples.push({ api: 'styleApi', method: 'acknowledgeNewBookings', value: styleDashboardMock('POST', '/api/dashboard/style/new-bookings/acknowledgements', query, { storeId: 'qa-store', operationId: 'qa-ack', bookingId: 'new-0' }) })
+    samples.push({ api: 'styleApi', method: 'undoNewBookingsAcknowledgement', value: styleDashboardMock('POST', '/api/dashboard/style/new-bookings/acknowledgements/qa-ack/undo', query, { storeId: 'qa-store' }) })
     for (const style of ['restaurant', 'salon', 'consult', 'lesson']) {
       for (const qaEmpty of [false, true]) {
         samples.push({ api: 'styleApi', method: 'save', value: styleDashboardMock('PUT', '/api/dashboard/style', query, { style, qaEmpty }) })

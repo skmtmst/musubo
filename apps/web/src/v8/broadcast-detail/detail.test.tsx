@@ -351,6 +351,31 @@ describe('V8 一斉配信の詳細', () => {
     expect(approval.onApprove).toHaveBeenCalledTimes(1)
   })
 
+  it('A34: 人数を確かめられない下書きは「未確定（送る前に確認）」と出し、0人と混ぜない', async () => {
+    await render(<BroadcastDetail {...detailProps({ broadcast: broadcast({ totalCount: null }) })} />)
+    expect(host.textContent).toContain('人数は未確定（送る前に確認）')
+    expect(host.textContent).toContain('宛先 未確定')
+    expect(host.textContent).not.toMatch(/(?:^|[^\d,])0 人|— 人|宛先 —/)
+  })
+
+  it('A34: 本当に0人の下書きは0人のまま出す（未確定と区別する）', async () => {
+    await render(<BroadcastDetail {...detailProps({ broadcast: broadcast({ totalCount: 0 }) })} />)
+    expect(host.textContent).toContain('条件なし 0 人')
+    expect(host.textContent).toContain('宛先 0')
+    expect(host.textContent).not.toContain('未確定')
+  })
+
+  it('A34: 人数を確かめられない予約は、取り消しの窓でも0人と言わない', async () => {
+    await render(<BroadcastDetail {...detailProps({ broadcast: broadcast({ status: 'scheduled', scheduledAt: '2026-08-24T01:00:00.000Z', totalCount: null }) })} />)
+    expect(host.textContent).toContain('人数は未確定（送る前に確認）')
+    await act(async () => { (document.querySelector('[aria-label="配信「未購入者フォロー」の操作"]') as HTMLButtonElement).click() })
+    const item = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(node => node.textContent?.trim() === '予約を取り消す')!
+    await act(async () => item.click())
+    const dialog = document.querySelector('[role="dialog"]')!
+    expect(dialog.textContent).toContain('送る予定の 対象の友だち に送らなくなります')
+    expect(dialog.textContent).not.toMatch(/— 人|0 人 に/)
+  })
+
   it('送った配信は 複製して作る と CSV。テスト送信は出さない（F3X1Mo）', async () => {
     await render(<BroadcastDetail {...detailProps({
       broadcast: broadcast({ id: 'broadcast-2', status: 'sent', sentAt: '2026-08-20T03:00:00.000Z', successCount: 624, totalCount: 626, displayStatus: 'sent', displayStatusLabel: '送信済み', draftStep: null }),

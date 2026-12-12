@@ -161,3 +161,11 @@ it('折返したタブは選択した段の下へ下線を置く', async () => {
   await flush()
   expect(view.container.querySelector<HTMLElement>('[aria-hidden="true"]')?.style.transform).toBe('translate(20px, -36px)')
 })
+
+it('右の操作があるときだけタブ幅の線を選び、操作のない行は全幅を保つ', () => {
+  const { container, rerender } = render(<Tabs items={ITEMS} actions={<button>CSVで書き出す</button>} />)
+  expect(container.querySelector('nav')?.getAttribute('data-line')).toBe('tabs')
+  expect(screen.getByRole('tablist').contains(screen.getByRole('button', { name: 'CSVで書き出す' }))).toBe(false)
+  rerender(<Tabs items={ITEMS} />)
+  expect(container.querySelector('nav')?.hasAttribute('data-line')).toBe(false)
+})

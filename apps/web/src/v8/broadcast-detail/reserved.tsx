@@ -1,5 +1,7 @@
 'use client'
 
+import { PreviewFirst } from '@/components/templates/preview-first'
+
 /*
  * 一斉配信の予約完了画面。
  *
@@ -98,7 +100,19 @@ export default function Reserved({
   const shortTime = formatShortDateTime(broadcast.scheduledAt)
 
   const summary = <div className={styles.aside}>
-    {canEdit ? <>
+    <PreviewFirst preview={<><SectionHeader title="メッセージ" />
+    <MessagePhonePreview
+      messageType={broadcast.messageType}
+      messageContent={broadcast.messageContent}
+      messageBubbles={broadcast.messageBubbles}
+      buttons={broadcast.messageOptions?.buttons}
+      accountName={accountName.trim() || 'musubo'}
+      caption={shortTime ? `${shortTime} に届きます` : null}
+      time={shortTime ? shortTime.slice(shortTime.indexOf('）') + 1) : emptyValue('unknown')}
+      compact={false}
+      title={null}
+      emptyText="テキストを入力すると表示されます"
+    /></>}>{canEdit ? <>
       <SectionHeader title="次にできること" />
       <div className={styles.nextActions}>
         <Button fullWidth onClick={testSend} disabled={actionBusy !== null} title={actionBusy === 'duplicate' ? '複製が終わるまでお待ちください' : undefined} busy={actionBusy === 'test'} busyLabel="テスト送信中…">
@@ -111,19 +125,7 @@ export default function Reserved({
       </div>
       {actionError ? <Notice tone="danger" message={actionError} onClose={clearActionError} /> : null}
     </> : null}
-    <SectionHeader title="メッセージ" />
-    <MessagePhonePreview
-      messageType={broadcast.messageType}
-      messageContent={broadcast.messageContent}
-      messageBubbles={broadcast.messageBubbles}
-      buttons={broadcast.messageOptions?.buttons}
-      accountName={accountName.trim() || 'musubo'}
-      caption={shortTime ? `${shortTime} に届きます` : null}
-      time={shortTime ? shortTime.slice(shortTime.indexOf('）') + 1) : emptyValue('unknown')}
-      compact={false}
-      title={null}
-      emptyText="テキストを入力すると表示されます"
-    />
+    </PreviewFirst>
   </div>
   const rows = [
     { label: '管理名', value: broadcast.title },

@@ -1,3 +1,4 @@
+import { stableWebhookStepId } from './incoming-webhook-receipts.js';
 import { formatYen, jstCalendar as japanCalendar } from '@line-crm/shared';
 import { DELIVERY_CONSENT_ALLOWED_SQL } from '@line-crm/db/src/friend-delivery-consents.js';
 import { logger } from '@line-crm/shared/server';
@@ -1332,7 +1333,7 @@ export async function processNenDeliveries(
       const messages = buildNenDeliveryMessages(campaign, payload);
       const retryGeneration = Number(job.retry_generation ?? 0);
       const idempotencyKey = retryGeneration > 0
-        ? `${job.id}:manual:${retryGeneration}`
+        ? await stableWebhookStepId(job.id, `manual:${retryGeneration}`)
         : job.id;
       await pushViaHarnessProxy(
         options.proxyBaseUrl, accessToken, recipientLineUserId, messages, idempotencyKey, options.proxyDispatch,

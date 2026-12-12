@@ -471,7 +471,7 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
     // 手動で解除したため、URLの保存検索IDもクリアする。
     dropSavedViewParam()
   }
-  const { inlineInfoPanel, narrowDesktop, panesRef, showFriendInfo, setShowFriendInfo, customerPanelRef } = useInboxPanel()
+  const { wideInfoPanel, inlineInfoPanel, narrowDesktop, panesRef, showFriendInfo, setShowFriendInfo, customerPanelRef } = useInboxPanel()
   const [narrowList, setNarrowList] = useState(true)
   const previousSelection = useRef({ account: selectedAccountId, chat: selectedChatId, thread: selectedThreadId })
   const narrowFocus = useRef<'back' | 'row' | null>(null)
@@ -839,9 +839,10 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
     <SaveErrorScope errors={saveErrors}><div className="space-y-3">
       <UnsavedLeaveDialog open={leaveTarget !== null} subject="入力した内部メモ" onConfirm={confirmLeave} onCancel={cancelLeave} />
 
-      {error ? <Notice tone="danger" message={error} onClose={() => setError('')} /> : null}
-      {savedViewNotice ? <Notice tone="info" message={savedViewNotice} /> : null}
-      <InboxPage elementRef={panesRef} boardId="eovoG" composed narrowMode={narrowMode} narrowBack={<Button ref={narrowBackRef} onClick={() => { narrowFocus.current = 'row'; if (deepLinkNotice) clearDeepLink(); setNarrowList(true) }}>‹ 一覧を表示</Button>}>
+      <InboxPage elementRef={panesRef} boardId="eovoG" composed notice={error || savedViewNotice ? <>
+        {error ? <Notice tone="danger" message={error} onClose={() => setError('')} /> : null}
+        {savedViewNotice ? <Notice tone="info" message={savedViewNotice} /> : null}
+      </> : null} narrowMode={narrowMode} narrowBack={<Button ref={narrowBackRef} onClick={() => { narrowFocus.current = 'row'; if (deepLinkNotice) clearDeepLink(); setNarrowList(true) }}>‹ 一覧を表示</Button>}>
         <InboxList {...{
           unreadOnly, selectedChatId: visibleChatId, selectedThreadId: visibleThreadId, setFilterOpen, filterOpen, setSavedViewsOpen,
           setSavedViewError, savedViewsOpen, savedViews, applySavedView, operatorNames, setSavedViewMenuId,
@@ -854,7 +855,7 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
           emailError, loadEmails, chatListFailed, loadChats, emailItems, chats,
           handleSelectChat, handleSelectEmail, inboxListLoading, inboxListRefreshing, hasMoreChats, hasMoreEmails, inboxListFailed, hasInboxFilters,
           clearInboxFilters, loadingMore, loadMoreChats, loadingMoreEmails, sortOrder, setSortOrder,
-          channelTabs, unconfiguredChannel, narrowDesktop, staffRole,
+          channelTabs, unconfiguredChannel, channelSetupInList: !wideInfoPanel, staffRole,
         }} />
 
         <InboxConversation {...{

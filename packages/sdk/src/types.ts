@@ -236,7 +236,8 @@ export interface Broadcast {
   status: BroadcastStatus
   scheduledAt: string | null
   sentAt: string | null
-  totalCount: number
+  /** 未送信で人数を確かめられない場合は null。 */
+  totalCount: number | null
   successCount: number
   lineRequestId?: string | null
   aggregationUnit?: string | null

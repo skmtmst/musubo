@@ -10,6 +10,7 @@ vi.hoisted(() => {
 })
 
 import RemindersPage from './page'
+import { flushListUrlState } from '@/components/shared/list-url-state'
 
 /*
  * ★V8 一覧（Pencil ）の契約。V8 だけを出す。
@@ -107,6 +108,8 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   host.remove()
+  flushListUrlState()
+  window.history.replaceState(null, '', '/reminders')
   document.documentElement.removeAttribute('data-theme')
   vi.unstubAllGlobals()
 })
@@ -342,7 +345,9 @@ test('停止中のリマインダの再開は確認も延期もせず送る', as
   expect(document.querySelector('[role="dialog"], [role="alertdialog"]')).toBeNull()
 })
 
-test('リマインダの全件選択はページ外の停止対象も確認する', async () => {
+test.each([['', '101件すべてを選択する'], ['?q=お知らせ', '条件に合う101件すべてを選択する']])('リマインダの全件選択はページ外の停止対象も確認する（%s）', async (search, label) => {
+  flushListUrlState()
+  window.history.replaceState(null, '', `/reminders${search}`)
   document.documentElement.dataset.theme = 'v8'
   const rows = Array.from({ length: 101 }, (_, i) => ({ ...reminder, id: `r-${i}`, name: `お知らせ${i}` }))
   handler = url => {
@@ -354,7 +359,7 @@ test('リマインダの全件選択はページ外の停止対象も確認す�
   await act(async () => root.render(<RemindersPage />))
   await eventually(() => expect(host.querySelector('tbody tr')).toBeTruthy())
   await act(async () => (host.querySelector('thead input[type="checkbox"]') as HTMLElement).click())
-  const all = [...host.querySelectorAll('button')].find(button => button.textContent === '条件に合う101件すべてを選択する') as HTMLElement
+  const all = [...host.querySelectorAll('button')].find(button => button.textContent === label) as HTMLElement
   expect(all).toBeTruthy()
   await act(async () => all.click())
   expect(host.textContent).toContain('101件を選択中')

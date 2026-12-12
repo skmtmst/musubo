@@ -265,7 +265,7 @@ it.each([{accountId:null,friend:'foreign-friend',count:0},{accountId:'own',frien
   if(count===0)expect(fixture.raw.prepare('SELECT COUNT(*) AS n FROM broadcast_after_action_runs').get()).toEqual({n:0});
 });
 
-it('送信後actionの途中で移籍したら次のwebhookの書込は0',async()=>{
+it('送信後actionの途中で移籍したら次のwebhookと実行回数は増えない',async()=>{
   setupAfterActions('own','own-friend',2);
   const base=createAutomationActionExecutors();let calls=0;
   await processBroadcastAfterActions(fixture.db,{broadcastId:'null-scope',executors:{...base,send_webhook:async context=>{
@@ -274,7 +274,13 @@ it('送信後actionの途中で移籍したら次のwebhookの書込は0',async(
     finally{if(context.action.id==='first')fixture.raw.prepare("UPDATE friends SET line_account_id='other' WHERE id='own-friend'").run();}
   }}});
   expect(calls).toBe(1);expect(outgoingCount()).toBe(1);
-  expect(fixture.raw.prepare("SELECT COUNT(*) AS n FROM broadcast_after_action_runs WHERE action_id='second'").get()).toEqual({n:0});
+  // 復旧用に計画全体を先に永続化する。移籍後の行は未実行のまま保つ。
+  expect(fixture.raw.prepare("SELECT status,attempt_count FROM broadcast_after_action_runs WHERE action_id='second'").get())
+    .toEqual({status:'pending',attempt_count:0});
+  await processBroadcastAfterActions(fixture.db,{broadcastId:'null-scope'});
+  expect(outgoingCount()).toBe(1);
+  expect(fixture.raw.prepare("SELECT status,attempt_count FROM broadcast_after_action_runs WHERE action_id='second'").get())
+    .toEqual({status:'pending',attempt_count:0});
 });
 
 it('最初の入力集合で他統括だった宛先は所属が戻っても今回のactionに加えない',async()=>{

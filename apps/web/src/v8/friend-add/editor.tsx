@@ -1,5 +1,7 @@
 'use client'
 
+import { PreviewFirst } from '@/components/templates/preview-first'
+
 import { ActionsStep,PreviewStep } from './editor-actions-preview'
 import { BasicStep,RoutesStep,sharedPrefix } from './editor-basic-routes'
 import { useInsertTokenNames } from '@/lib/use-insert-token-names'
@@ -573,8 +575,8 @@ function FriendAddEditor({ ruleId }: { ruleId?: string }) {
     </>
   ) : (
     <>
-      {summary}
-      {phone}
+      <PreviewFirst preview={<>{phone}</>}>{summary}
+      </PreviewFirst>
     </>
   )
 

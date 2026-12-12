@@ -264,7 +264,7 @@ export function renderTemplateList({ accountLoading, accounts, activeId, allOnPa
 
       {/* まとめての帯（選ぶと表の下に出る）：フォルダへ移す・まとめて削除。 */}
       {canMutateTemplates && selectedCount > 0 ? (
-        <BulkBar count={selectedCount} total={filteredTemplates.length} onSelectAll={() => setSelectedIds(new Set(filteredTemplates.map(item => item.id)))} onClear={clearSelection}><Button
+        <BulkBar filtered={filterActive} count={selectedCount} total={filteredTemplates.length} onSelectAll={() => setSelectedIds(new Set(filteredTemplates.map(item => item.id)))} onClear={clearSelection}><Button
             type="button"
             variant="secondary"
             disabled={moving}
@@ -288,8 +288,6 @@ export function renderTemplateList({ accountLoading, accounts, activeId, allOnPa
           >
             <Trash2 size={16} aria-hidden="true" />
             まとめて削除
-          </Button><Button type="button" variant="secondary" onClick={() => setSelectedIds(new Set())}>
-            選択を外す
           </Button></BulkBar>
       ) : null}
     </>

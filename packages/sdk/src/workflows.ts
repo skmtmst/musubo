@@ -73,11 +73,11 @@ export class Workflows {
     return options ? this.broadcasts.sendToSegment(broadcast.id, conditions, options) : this.broadcasts.sendToSegment(broadcast.id, conditions)
   }
 
-  async sendTextToFriend(friendId: string, text: string): Promise<{ messageId: string }> {
-    return this.friends.sendMessage(friendId, text, 'text')
+  async sendTextToFriend(friendId: string, text: string, options?: { idempotencyKey?: string }): Promise<{ messageId: string }> {
+    return this.friends.sendMessage(friendId, text, 'text', undefined, options)
   }
 
-  async sendFlexToFriend(friendId: string, flexJson: string): Promise<{ messageId: string }> {
-    return this.friends.sendMessage(friendId, flexJson, 'flex')
+  async sendFlexToFriend(friendId: string, flexJson: string, options?: { idempotencyKey?: string }): Promise<{ messageId: string }> {
+    return this.friends.sendMessage(friendId, flexJson, 'flex', undefined, options)
   }
 }

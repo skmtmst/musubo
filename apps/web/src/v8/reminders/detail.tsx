@@ -516,7 +516,24 @@ function ReminderDetailV8() {
         /></>} />
 
 
-      <PageContent><DetailColumns presentation="notification" toggleLabel={asideExpanded ? 'いまの状態と操作を閉じる' : 'いまの状態と操作を開く'} asideLabel="いまの状態と操作" expanded={asideExpanded} onExpandedChange={setAsideExpanded} aside={<>
+      <PageContent><DetailColumns presentation="notification" toggleLabel={asideExpanded ? 'いまの状態と操作を閉じる' : 'いまの状態と操作を開く'} asideLabel="いまの状態と操作" expanded={asideExpanded} onExpandedChange={setAsideExpanded} preview={<>
+          {tab === 'registrants' ? null : (
+            <div className={styles.phoneWrap}>
+            <LinePreview
+              accountName={accountName}
+              caption={data.summary.nextScheduledAt ? formatMd(data.summary.nextScheduledAt) : '次の送信予定はありません'}
+              note={firstStep?.messageContent.trim() ? '届き方：次に送る通知が、友だちのLINEにこう届きます。差し込みは見本の値です。' : undefined}
+              empty={!firstStep}
+            >
+              {firstStep ? (
+                <LinePreviewMessage accountName={accountName} avatar={accountName.slice(0, 1)} time={nextTime}>
+                  {fillPreviewSample(firstStep.messageContent || '本文はまだありません').text}
+                </LinePreviewMessage>
+              ) : null}
+            </LinePreview>
+            </div>
+          )}
+</>} aside={<>
           <div className={styles.sideActions}>
             {canManage && !isUnpublishedDraft ? (
               data.reminder.isActive ? (
@@ -556,22 +573,7 @@ function ReminderDetailV8() {
             ]}
           />
 
-          {tab === 'registrants' ? null : (
-            <div className={styles.phoneWrap}>
-            <LinePreview
-              accountName={accountName}
-              caption={data.summary.nextScheduledAt ? formatMd(data.summary.nextScheduledAt) : '次の送信予定はありません'}
-              note={firstStep?.messageContent.trim() ? '届き方：次に送る通知が、友だちのLINEにこう届きます。差し込みは見本の値です。' : undefined}
-              empty={!firstStep}
-            >
-              {firstStep ? (
-                <LinePreviewMessage accountName={accountName} avatar={accountName.slice(0, 1)} time={nextTime}>
-                  {fillPreviewSample(firstStep.messageContent || '本文はまだありません').text}
-                </LinePreviewMessage>
-              ) : null}
-            </LinePreview>
-            </div>
-          )}
+
         </>}>
         <div className={styles.main}>
           {reminder?.followupManagement?<Notice tone={reminder.followupManagement.effectiveSendingStatus==='active'?'info':'warn'} action={<Button href={reminder.followupManagement.path}>来店フォローを見る →</Button>}>来店フォロー（{reminder.followupManagement.storeName}）で管理しています。{reminder.followupManagement.reason??'承認された内容で送っています。'}</Notice>:null}
@@ -720,7 +722,7 @@ function OverviewTab({
                 <div key={item.id} role="row" className={styles.row}>
                   <span role="cell" className={styles.colWhen}>{formatShort(item.completedAt ?? item.startedAt ?? item.scheduledAt)}</span>
                   <span role="cell" className={styles.colFlex}>
-                    <Link href={`/friends/${encodeURIComponent(item.friendId)}`} className={styles.friendName}>
+                    <Link href={`/friends/detail?id=${encodeURIComponent(item.friendId)}`} className={styles.friendName}>
                       {item.friendName ?? '削除済みの友だち'}
                     </Link>
                   </span>
@@ -799,7 +801,7 @@ function ScheduleTab({ reminderId, steps }: { reminderId: string; steps: Reminde
                   {item.domainStatus === 'retry_wait' ? <span className={styles.cellSub}>再試行の予定</span> : null}
                 </span>
                 <span role="cell" className={styles.colFlex}>
-                  <Link href={`/friends/${encodeURIComponent(item.friendId)}`} className={styles.friendName}>{item.friendName ?? '削除済みの友だち'}</Link>
+                  <Link href={`/friends/detail?id=${encodeURIComponent(item.friendId)}`} className={styles.friendName}>{item.friendName ?? '削除済みの友だち'}</Link>
                 </span>
                 <span role="cell" className={styles.colWide} title={stepNameByNumber[item.stepNumber] ?? ''}>{item.stepNumber} 通目</span>
                 <span role="cell" className={styles.colResult}>
@@ -941,7 +943,7 @@ function RunsTab({ reminderId, canManage, initialStatus }: { reminderId: string;
                   {item.nextRetryAt ? <span className={styles.cellSub}>次回 {formatShort(item.nextRetryAt)}</span> : null}
                 </span>
                 <span role="cell" className={styles.colFlex}>
-                  <Link href={`/friends/${encodeURIComponent(item.friendId)}`} className={styles.friendName}>{item.friendName ?? '削除済みの友だち'}</Link>
+                  <Link href={`/friends/detail?id=${encodeURIComponent(item.friendId)}`} className={styles.friendName}>{item.friendName ?? '削除済みの友だち'}</Link>
                 </span>
                 <span role="cell" className={styles.colStep}>{item.stepNumber} 通目</span>
                 <span role="cell" className={styles.colResult}>
@@ -1135,7 +1137,7 @@ export function RegistrantsTab({ reminderId, canManage }: { reminderId: string; 
                 return (
                   <GridRow key={item.id}>
                     <GridCell>
-                      <Link href={`/friends/${encodeURIComponent(item.friendId)}`} className={styles.friendName}><TruncatedText value={item.friendName || '名前未設定'} /></Link>
+                      <Link href={`/friends/detail?id=${encodeURIComponent(item.friendId)}`} className={styles.friendName}><TruncatedText value={item.friendName || '名前未設定'} /></Link>
                     </GridCell>
                     <GridCell>
                       <SaveErrorField names={["draftDates","draft_dates"]}><DateTimeField

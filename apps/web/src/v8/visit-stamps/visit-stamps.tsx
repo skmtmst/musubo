@@ -46,6 +46,7 @@ import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog';
 import { visitStampsApi } from '@/lib/visit-stamps-api';
 import { MANUAL_REASONS, STACKING_ORDERS, type ManualReason, defaultSettings, previewExpiry, friendLabel, friendNames, historyRows, manualReasonText, multiplierDetail, multiplierName, previewSlots, rankDetail, rewardNote, settingsIssue, settingsRangeIssues, type StampSettingField, shortDateTime, slotCount, sortedRewards, stackedCap, withSlotCount } from './display';
 import { BonusDialog, MultiplierDialog, PhotoDialog, PinDialog, RankDialog, ReasonDialog, RewardDialog, StoresDialog } from './dialogs';
+import { storeStampCard } from './store-card'
 import { withHonorific } from '@line-crm/shared'
 import HistoryTable from './history-table'
 import styles from './visit-stamps.module.css'
@@ -58,7 +59,7 @@ import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/
 import ImageFrame from '@/components/shared/image-frame'
 import LinePreview from '@/components/shared/line-preview'
 import PreviewLauncher from '@/components/templates/preview-launcher'
-import { PreviewAside, PreviewShowButton } from '@/components/templates/preview-visibility'
+import { PreviewAside } from '@/components/templates/preview-visibility'
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select';
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import Toggle from '@/components/shared/toggle'
@@ -159,7 +160,8 @@ function VisitStampsScreen() {
   const [cards, setCards] = useState<VisitStampCard[] | null>(null)
   const [loadError, setLoadError] = useState<unknown>(null)
   useEffect(()=>setQrOpen(false),[selectedAccountId])
-  const card = useMemo(() => (cards ?? []).find((c) => selectedAccountId && c.accountIds.includes(selectedAccountId)) ?? (cards ?? [])[0] ?? null, [cards, selectedAccountId])
+  /* この店が「押せる店」に入っているカードだけを、この店のカードとして出す（お客さまの画面と同じ。無ければ未作成）。 */
+  const card = useMemo(() => storeStampCard(cards ?? [], selectedAccountId), [cards, selectedAccountId])
 
   const [name, setName] = useState('')
   const [settings, setSettings] = useState<VisitStampSettings>(defaultSettings)
@@ -404,7 +406,7 @@ function VisitStampsScreen() {
     return () => { live = false }
   }, [friendId, friendById])
   const grant = async () => {
-    if (!card || !selectedAccountId || !friendId || storeOutsideCardReason) return
+    if (!card || !selectedAccountId || !friendId) return
     setBusy('grant')
     try {
       await visitStampsApi.grant(card.id, {
@@ -492,12 +494,6 @@ function VisitStampsScreen() {
   const friendOptions = [...friends, ...Object.values(friendCache).filter((f) => !friends.some((x) => x.id === f.id))].map((f) => ({ value: f.id, label: friendLabel(f) }))
   const selectedFriend = friendById(friendId)
   const stampable = canStamp && !!card
-  /*
-   * いまの店が、出しているカードの「押せる店」に入っていない時は押印できない
-   * （その店のカードが無いと、同じ統括のほかのカードを代わりに出しているため）。
-   * 押してから断られないよう、押印のボタンを先に止めて理由を出す。
-   */
-  const storeOutsideCardReason = card && selectedAccountId && !card.accountIds.includes(selectedAccountId) ? STORE_OUTSIDE_CARD_REASON : undefined
 
   /* お客さまの見え方。右の列（スマホ枠）と、狭い板で開く窓の両方に出す。 */
   const customerLook = settings ? (
@@ -524,7 +520,7 @@ function VisitStampsScreen() {
       <PageHeading
         headingSize="regular"
         title="来店スタンプ"
-        actions={<>{tab === 'settings' ? <PreviewShowButton /> : null}{stampable&&selectedAccountId&&card?.accountIds.includes(selectedAccountId)?<Button variant="primary" onClick={()=>setQrOpen(true)}><QrCode size={16} aria-hidden="true"/>QR を出す</Button>:null}</>}
+        actions={<>{stampable&&selectedAccountId&&card?.accountIds.includes(selectedAccountId)?<Button variant="primary" onClick={()=>setQrOpen(true)}><QrCode size={16} aria-hidden="true"/>QR を出す</Button>:null}</>}
         help="お店に来たお客さまへ押すスタンプカードです。マイル（オンラインでの動きにたまるもの）とは別に数えます。決まった数がたまると特典を使えます。特典はお客さまの LINE の画面を店員に見せ、店員が暗証番号を打つと使用済みになります。"
       />
       {stampTabs}
@@ -823,9 +819,7 @@ function VisitStampsScreen() {
                       </div>
                       <Field label="メモ"><SaveErrorField names={["memo"]}><TextField value={memo} onChange={(e) => setMemo(e.target.value)} maxLength={200} placeholder="例：レシートを確認済み" /></SaveErrorField></Field>
                       <span className={styles.addLine}>
-                        {storeOutsideCardReason
-                          ? <Button lockedReason={storeOutsideCardReason}><Stamp size={16} aria-hidden="true" />押印を足す</Button>
-                          : <Button disabled={!friendId || busy === 'grant'} onClick={() => void grant()} title={friendId ? undefined : '先に友だちを選んでください'} busy={Boolean(busy === 'grant')} busyLabel="処理中…"><Stamp size={16} aria-hidden="true" />押印を足す</Button>}
+                        <Button disabled={!friendId || busy === 'grant'} onClick={() => void grant()} title={friendId ? undefined : '先に友だちを選んでください'} busy={Boolean(busy === 'grant')} busyLabel="処理中…"><Stamp size={16} aria-hidden="true" />押印を足す</Button>
                       </span>
                     </>
               ) : null}
@@ -884,9 +878,6 @@ function HistoryColumns({ canStamp, expanded, onExpandedChange, children }: {
 }) {
   return canStamp ? <DetailColumns presentation="card" asideLabel="店で手入力" expanded={expanded} onExpandedChange={onExpandedChange} aside={children[1]}>{children[0]}</DetailColumns> : children[0]
 }
-
-/** いまの店がカードの「押せる店」に入っていない時、押印のボタンに出す理由。 */
-const STORE_OUTSIDE_CARD_REASON = 'この店は「押せる店」に入っていません。カードの設定で追加してください。'
 
 export default function VisitStampsV8() {
   return <Suspense fallback={<PageFrame kind="visit-stamps"><PageHeading headingSize="regular" title="来店スタンプ" /><div className={tpl.tabs} data-template-region="tabs"><Tabs label="来店スタンプの表示" items={STAMP_TABS.map(item => ({ label: item.label, current: item.key === 'settings', onClick: () => { const url = new URL(window.location.href); url.searchParams.set('tab', item.key); window.location.assign(url.toString()) } }))} /></div><div className={tpl.split}><ListState kind="loading" /></div></PageFrame>}><VisitStampsScreen /></Suspense>
