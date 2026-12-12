@@ -1818,3 +1818,4 @@
 - [列車M2：紹介報酬の修正履歴](release-log/unreleased/0000-kenta-train-m2-1212.md) — 反映履歴、確認 2026-12-12。
 
 - [返金の窓の見た目を統一](release-log/unreleased/483-kenta-refund-dialog-align-1211.md)
+- [列車M3：予約・イベントのお金の修正履歴](release-log/unreleased/0000-kenta-train-m3-1212.md) — 反映履歴、確認 2026-12-12。
