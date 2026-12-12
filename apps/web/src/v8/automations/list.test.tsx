@@ -313,7 +313,7 @@ describe('V8 オートメーションの動いた記録（g98F9）', () => {
     expect(host.textContent).toContain('失敗ブロック中で送れず')
     expect(host.textContent).toContain('1 つ')
     expect(host.textContent).toContain('0.3 秒')
-    expect(within(host).getByRole('tab', { name: /^動いた\s*2,?988$/ })).toBeTruthy()
+    expect(within(host).getByRole('button', { name: /^動いた\s*2,?988$/ })).toBeTruthy()
     expect(host.textContent).toContain('1件中 1〜1件')
   })
 })

@@ -66,34 +66,6 @@
   color: var(--color-action);
 }
 
-/* 本体：設定の中のメニュー｜一覧｜右の補足。 */
-.body {
-  display: flex;
-  flex: 1;
-  align-items: flex-start;
-  min-width: 0;
-}
-
-.main {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: var(--tpl-sa-staff-main-gap);
-  min-width: 0;
-  padding: var(--tpl-sa-staff-main-pad);
-}
-
-.aside {
-  display: flex;
-  flex: 0 0 var(--tpl-sa-staff-aside-w);
-  flex-direction: column;
-  gap: var(--tpl-sa-staff-aside-gap);
-  align-self: stretch;
-  min-width: 0;
-  padding: var(--tpl-sa-staff-aside-pad);
-  box-shadow: var(--tpl-sa-line-left);
-}
-
 /* 道具の段：探す（220）・札・間・招待。 */
 .toolbar {
   display: flex;
@@ -535,16 +507,6 @@
 
 /* 狭い幅でも本人の認証設定を操作できるよう、右欄を一覧の下へ送る。 */
 @media (max-width: 1279.98px) {
-  .body {
-    flex-wrap: wrap;
-  }
-
-  .aside {
-    flex: 0 0 100%;
-    width: 100%;
-    box-shadow: none;
-  }
-
   .selfSecurityCard {
     max-width: none;
   }

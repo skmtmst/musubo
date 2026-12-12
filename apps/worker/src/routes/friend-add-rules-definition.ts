@@ -154,12 +154,12 @@ export async function loadOptions(db: D1Database, accountId: string) {
         ORDER BY name ASC`,
     ).bind(accountId, accountId).all<{ id: string; name: string; kind: string }>(),
     db.prepare(
-      `SELECT id, name FROM scenarios
+      `SELECT id, name, folder_id AS folderId FROM scenarios
         WHERE line_account_id = ? AND is_active = 1
         ORDER BY name ASC`,
     ).bind(accountId).all<{ id: string; name: string }>(),
     db.prepare(
-      `SELECT id, name FROM tags
+      `SELECT id, name, folder_id AS groupId FROM tags
         WHERE line_account_id = ?
         ORDER BY name ASC`,
     ).bind(accountId).all<{ id: string; name: string }>(),

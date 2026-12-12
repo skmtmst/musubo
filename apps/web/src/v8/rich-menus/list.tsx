@@ -1,5 +1,7 @@
 'use client'
 
+import MediaThumbnail from '@/components/shared/media-thumbnail'
+
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
 import { DetailContent, DetailField } from '@/components/shared/detail-content'
 
@@ -1133,8 +1135,7 @@ export default function RichMenusListV8() {
                   <Td>
                     <span className={styles.thumb} data-rows={cells.rows} aria-hidden="true">
                       {g.thumbnailR2Key ? (
-                        // eslint-disable-next-line @next/next/no-img-element -- 管理画面内のサムネ。Worker の認証つき口をそのまま使う
-                        <img width={2500} height={1686} src={api.richMenuGroups.imageUrl(g.thumbnailR2Key)} alt="" loading="lazy" />
+                        <MediaThumbnail kind="image" size="compact" src={api.richMenuGroups.imageUrl(g.thumbnailR2Key)} alt="" failedLabel="リッチメニューの画像を表示できません" />
                       ) : (
                         Array.from({ length: cells.rows }, (_, r) => (
                           <span key={r} className={styles.thumbRow}>

@@ -875,7 +875,7 @@ export default function AutoRepliesListV8() {
       <Th aria-label="並び替え" />
       <Th className={styles.headCell}>ルール（どんなときに動くか）</Th>
       <Th className={styles.headCell}>返すもの</Th>
-      {!narrow && <Th className={styles.headCell}>今月動いた回数</Th>}
+      {!narrow && <Th align="right" className={styles.headCell}>今月動いた回数</Th>}
       <Th className={styles.headCell}>状態</Th>
       <Th aria-label="操作" />
     </>
@@ -954,7 +954,7 @@ export default function AutoRepliesListV8() {
 
 
   return (
-    <SaveErrorScope errors={saveErrors}><ListPage createPlacement="narrow-heading" heightMode="content" skeleton boardId={narrow ? 'WPrd5' : 'uE9gf'} headingSize="regular" tabs={conversationAiUiEnabled() ? <AutoReplyTabs active="keyword" /> : undefined} title={<>
+    <SaveErrorScope errors={saveErrors}><ListPage heightMode="content" createPlacement="narrow-heading" skeleton boardId={narrow ? 'WPrd5' : 'uE9gf'} headingSize="regular" tabs={conversationAiUiEnabled() ? <AutoReplyTabs active="keyword" /> : undefined} title={<>
         自動応答
       </>} help={<>{<>
         届いたメッセージに、決めた言葉・曜日・時間帯で自動で返します。上のルールから順に、最初に当たった1つだけが動きます。

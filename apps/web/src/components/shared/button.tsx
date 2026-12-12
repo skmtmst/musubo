@@ -1,7 +1,7 @@
 
 import Link from '@/components/shared/list-navigation'
 import type { LinkProps } from 'next/link'
-import { Check, LoaderCircle, ArrowUpRight, LogIn, Settings, RotateCcw } from 'lucide-react'
+import { Check, LoaderCircle, ArrowUpRight, LogIn, Settings, RotateCcw, Download } from 'lucide-react'
 import React, { useEffect, useId, useLayoutEffect, useRef, useState, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import styles from './button.module.css'
 import { normalizeActionLabel, normalizeActionNode } from './action-words'
@@ -39,7 +39,7 @@ type CommonProps = {
   /** 権限で使えない理由。Tab・吹き出しを保ち、送信と移動を止める専用の口。 */
   lockedReason?: string | null
   /** 欄の横の小さな文字操作。指定した操作だけ詰め、既定のボタンは変えない。 */
-  presentation?: 'account-inline' | 'registration-inline' | 'restaurant' | 'row-action' | 'hours' | 'step-action' | 'first-run-start' | 'quiet-text'
+  presentation?: 'account-inline' | 'registration-inline' | 'restaurant' | 'row-action' | 'hours' | 'step-action' | 'first-run-start' | 'quiet-text' | 'media-slot'
   className?: string
   /** Authored action words only; entity names and arbitrary values remain unchanged. */
   actionWording?: boolean
@@ -468,4 +468,9 @@ export function AccountActionButton({ action, ...props }: Omit<NativeButtonProps
 /** 本文内の操作を横に並べ、入力不足や押せない理由の1行を同じ幅の下段へ折り返す。 */
 export function ButtonRow({ align = 'start', children }: { align?: 'start' | 'center'; children: ReactNode }) {
   return <div className={styles.buttonRow} data-button-row="" data-align={align === 'center' ? 'center' : undefined}>{children}</div>
+}
+
+/** CSVの書き出しは、同じ印・白い副ボタンで示す。対象と取得処理は呼び出す画面が持つ。 */
+export function CsvActionButton({ children = 'CSVで書き出す', ...props }: (Omit<NativeButtonProps, 'variant' | 'icon' | 'children'> | Omit<LinkButtonProps, 'variant' | 'icon' | 'children'>) & { children?: ReactNode }) {
+  return <Button {...props as ButtonProps} variant="secondary" icon={<Download aria-hidden="true" />}>{children}</Button>
 }

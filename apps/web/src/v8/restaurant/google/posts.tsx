@@ -509,23 +509,19 @@ function PostImages({ images, instagram, editable, busy, lockedReason, onFile, o
   children?: ReactNode
 }) {
   const fileInput = useRef<HTMLInputElement>(null)
-  /* 同じ「ファイルを選ぶ窓」を、1枚目と2枚目からの追加で使い分ける。 */
-  const pickFor = useRef<'first' | 'extra'>('first')
-  const pickFile = (mode: 'first' | 'extra') => { pickFor.current = mode; fileInput.current?.click() }
   return <div className={styles.platformImagePanel} data-post-images>
     <div className={styles.platformImageHead}><strong>画像</strong><span className={styles.optionalLabel}>任意</span></div>
     {/* 端末の画像を選ぶ入口。スマホではドロップできないので、ボタンからも選べるようにしておく。 */}
-    <input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="sr-only" onChange={(event) => { const file = event.target.files?.[0]; if (file) (pickFor.current === 'extra' ? onExtraFile : onFile)(file); event.target.value = '' }} />
+    {images.length > 0 ? <input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="sr-only" onChange={(event) => { const file = event.target.files?.[0]; if (file) onExtraFile(file); event.target.value = '' }} /> : null}
     {images.length ? editable
       ? <PostImageRow images={images} instagram={instagram} busy={busy} lockedReason={lockedReason}
-          onAddFile={() => pickFile('extra')} onMediaPick={onExtraMediaPick} onAdjust={onAdjust} onRemove={onRemove} onReorder={onReorder} />
+          onAddFile={() => fileInput.current?.click()} onMediaPick={onExtraMediaPick} onAdjust={onAdjust} onRemove={onRemove} onReorder={onReorder} />
       : <div className={styles.postImageThumbs}>
           {images.map((image, index) => <div key={image.id} className={styles.postImageFrame}><img src={image.url} alt={`${index + 1}枚目の投稿画像`} title={image.filename ?? undefined} /></div>)}
         </div>
     : editable ? <>
-      <MediaSlot kind="image" title="画像を追加" accept="image/png,image/jpeg" maxBytes={10 * 1024 * 1024}
+      <MediaSlot kind="image" title="画像を追加" accept="image/png,image/jpeg,image/webp,image/gif" maxBytes={10 * 1024 * 1024}
         disabled={busy} lockedReason={lockedReason} onFile={onFile} onMediaPick={onMediaPick} />
-      <div className={styles.platformImageLinks}><Button variant="text" lockedReason={lockedReason} onClick={() => pickFile('first')} disabled={busy}>画像を選択する</Button></div>
     </> : <p className={styles.platformImageHelp}>画像はありません。</p>}
     {children || onEditCaption ? <div className={styles.postImageInstagram}>
       {children}

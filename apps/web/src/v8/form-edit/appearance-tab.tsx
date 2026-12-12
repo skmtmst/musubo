@@ -244,7 +244,7 @@ export function AppearanceTab(props: Props) {
               title="背景の画像を追加"
               previewAlt="背景の画像"
               value={theme.backgroundImageUrl || null}
-              accept="image/jpeg,image/png,image/gif,image/webp"
+              accept="image/jpeg,image/png,image/gif,image/webp" maxBytes={10 * 1024 * 1024}
               upload={props.accountId ? async (file, progress) => (await uploadToMediaLibrary(file, props.accountId as string, 'image', progress)).url : undefined}
               onChange={patchBackground}
               onMediaPick={() => setPickerFor('background')}
@@ -287,7 +287,7 @@ export function AppearanceTab(props: Props) {
               title="カードの画像を追加"
               previewAlt="カードの画像"
               value={props.ogImageUrl || null}
-              accept="image/jpeg,image/png"
+              accept="image/jpeg,image/png" maxBytes={10 * 1024 * 1024}
               error={ogImageError || undefined}
               upload={props.accountId ? async (file, progress) => (await uploadToMediaLibrary(file, props.accountId as string, 'image', progress)).url : undefined}
               onChange={(url) => props.onChangeOgImageUrl(url ?? '')}

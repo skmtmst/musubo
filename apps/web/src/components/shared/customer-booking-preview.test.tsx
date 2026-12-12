@@ -46,3 +46,12 @@ it('不透明な見本に送るのは表示設定だけで、応答の余分な�
  fireEvent.load(frame)
  expect(postMessage).toHaveBeenCalledWith({type:PREVIEW_CONFIG,kind:'salon',accountName:'店A',look:DEFAULT_CUSTOMER_LOOK},'*')
 })
+
+it('予約表示の設定も見本へ渡す',()=>{
+ const look={...DEFAULT_CUSTOMER_LOOK,showFullSlots:false,waitlistEnabled:false}
+ render(<CustomerBookingPreview look={look} accountName="店A" accountId="a"/> )
+ const frame=screen.getByTitle('サロンの予約の見本') as HTMLIFrameElement
+ const postMessage=vi.fn();Object.defineProperty(frame,'contentWindow',{value:{postMessage}})
+ fireEvent.load(frame)
+ expect(postMessage).toHaveBeenCalledWith({type:PREVIEW_CONFIG,kind:'salon',accountName:'店A',look},'*')
+})

@@ -79,7 +79,7 @@ export default function StickyBar({
 }) {
   const separated = separateStickyInputReasons(presentation ? actions : normalizeStickySaveActions(actions))
   const sharedActions = separated.actions
-  if (presentation) return (
+  if (presentation === 'support-reply') return (
     <MissingInputScope inherit>
       <div data-shared-part="sticky-bar" className={[styles.inlineBar, className].filter(Boolean).join(' ')} data-presentation={presentation}>
         {status}
@@ -102,28 +102,30 @@ export default function StickyBar({
   )
   return (
     <MissingInputScope inherit>
-      <div
-        data-shared-part="sticky-bar"
-        data-sticky-layout="center"
-        className={[
-          styles.bar,
-          info ? styles.withInfo : null,
-          outlined ? styles.outlined : null,
-          className,
-        ]
-          .filter(Boolean)
-          .join(' ')}
-      >
-        <div className={styles.lead} data-sticky-lead>
-          {normalizeStickyDestructiveActions(destructive)}
-          {status ? <p className={styles.status} title={typeof status === 'string' ? status : undefined}>{status}</p> : null}
-          {leadAction}
-          {info ? <div className={styles.info}>{info}</div> : null}
-        </div>
-        <div className={styles.actions} data-sticky-actions>{sharedActions}<MissingInputHostLine /></div>
-        {/* 左の補足の有無によらず、真ん中の操作のために右側も同じ幅を持つ。 */}
-        <div aria-hidden="true" />
+    <div
+      data-shared-part="sticky-bar"
+      data-presentation={presentation}
+      data-sticky-layout="center"
+      data-has-status={!!status || undefined}
+      className={[
+        styles.bar,
+        info ? styles.withInfo : null,
+        outlined ? styles.outlined : null,
+        className,
+      ]
+        .filter(Boolean)
+        .join(' ')}
+    >
+      <div className={styles.lead} data-sticky-lead>
+        {normalizeStickyDestructiveActions(destructive)}
+        {leadAction}
+        {info ? <div className={styles.info}>{info}</div> : null}
       </div>
+      <div className={styles.actions} data-sticky-actions>{sharedActions}<MissingInputHostLine /></div>
+      {/* 左の補足の有無によらず、真ん中の操作のために右側も同じ幅を持つ。 */}
+      <div aria-hidden="true" />
+      {status ? <div className={styles.status} title={typeof status === 'string' ? status : undefined}>{status}</div> : null}
+    </div>
     </MissingInputScope>
   )
 }

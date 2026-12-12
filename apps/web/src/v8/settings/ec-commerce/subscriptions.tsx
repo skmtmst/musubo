@@ -8,7 +8,7 @@ import TextLink from '@/components/shared/text-link'
 import Button from '@/components/shared/button'
 import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import Disclosure from '@/components/shared/disclosure'
-import SegmentedControl from '@/components/shared/segmented'
+import ListToolbar, { ListFilterChoices } from '@/components/shared/list-toolbar'
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import ListState from '@/components/shared/list-state'
@@ -46,7 +46,7 @@ const STATUS_TONE: Record<EcSubscription['status'], StatusBadgeTone> = { active:
 
 export default function EcSubscriptions({ accountId, canEdit = true }: { accountId: string | null; canEdit?: boolean }) {
   const lockedReason = usePermissionLockReason(canEdit, 'manager')
-  const [v8PageSize, setV8PageSize] = useState(10)
+  const [v8PageSize, setV8PageSize] = useState(20)
   const pageSize = v8PageSize
   const loadGeneration = useRef(0)
   const [data, setData] = useState<EcSubscriptionList | null>(null)
@@ -122,16 +122,12 @@ export default function EcSubscriptions({ accountId, canEdit = true }: { account
       <KpiCard title="今月 止まった" icon={<Pause size={16} />} value={summary?.cancelledThisMonth} unit="件" detail="休止 —・解約 —" help="休止と解約は現在の契約数です。今月の内訳は未取得です。" />
       <KpiCard title="支払いを確認" icon={<CreditCard size={16} />} value={summary?.atRisk} unit="件" detail="ECから届いた決済状態" />
     </KpiBand>
-    <div className={styles.toolbar}>
-      <SearchField className={styles.search} value={search} onChange={setSearch} placeholder="お客様の名前・ペット名・契約番号・中身で探す" aria-label="定期便を検索" />
-      <SegmentedControl
-        aria-label="状態で絞り込む"
-        value={filter}
-        onChange={setFilter}
-        options={FILTERS.map((item) => ({ value: item.key, label: item.label }))}
-      />
-      {canEdit ? <Button href="/broadcasts/new" variant="text">対象を選んで送る</Button> : <Button variant="text" disabled lockedReason={lockedReason}>対象を選んで送る</Button>}
-    </div>
+    <ListToolbar
+      search={{ value: search, onChange: setSearch, placeholder: 'お客様の名前・ペット名・契約番号・中身で探す', label: '定期便を検索', width: 360 }}
+      filters={<ListFilterChoices aria-label="状態で絞り込む" value={filter} onChange={setFilter} options={FILTERS.map(item => ({ value: item.key, label: item.label }))} />}
+      actions={canEdit ? <Button href="/broadcasts/new" variant="text">対象を選んで送る</Button> : <Button variant="text" disabled lockedReason={lockedReason}>対象を選んで送る</Button>}
+      trailing={<PageSizeSelect label={null} value={v8PageSize} options={[10, 20, 50]} onChange={value => { setV8PageSize(value); setPage(1) }} />}
+    />
     {shown.length === 0 ? <ListState kind="empty" title="条件に合う定期便はありません" description="検索する言葉か表示条件を変えてください。" action={filter !== 'all' || search ? <Button onClick={() => { setFilter('all'); setSearch('') }}>条件を外す</Button> : undefined} /> : <DataTable label="定期便" density="compact" columns="var(--tpl-ecc-sub-columns)">
       <thead><TableHeadRow><Th>お客様と中身</Th><Th align="right">1回の金額</Th><Th>次の発送</Th><Th align="right">続いた回数</Th><Th>ようす</Th><Th aria-label="操作" /></TableHeadRow></thead>
       <tbody>{shown.map((item) => <Tr key={item.id} data-row-id={item.id}>
@@ -146,7 +142,6 @@ export default function EcSubscriptions({ accountId, canEdit = true }: { account
     </DataTable>}
     <div className={shared.pager}>
       <p className={shared.minorText}>{search.trim() ? `このページの ${formatNumber(shown.length)} 件を表示（検索はページの中だけに効きます）` : <ListRange label={filter === 'all' ? '定期便' : '表示条件に合う定期便'} total={total} first={total === 0 ? 0 : (page - 1) * pageSize + 1} last={(page - 1) * pageSize + shown.length} />}{data && data.skipped.malformedSnapshots > 0 ? `／形が読めなかったお客様のぶん ${formatNumber(data.skipped.malformedSnapshots)} 件は数えていません` : ''}</p>
-      <PageSizeSelect value={v8PageSize} options={[10, 20, 50]} onChange={(value) => { setV8PageSize(value); setPage(1) }} />
       <Pagination page={page} pageCount={Math.max(1, Math.ceil(total / pageSize))} onPageChange={setPage} ariaLabel="定期便のページ送り" />
     </div>
     <Notice tone="info" presentation="account-note" icon={null}>「支払いを確認」は EC から届いた決済状態です。将来止めるかどうかを予測した数字ではありません。「次の発送」は EC に登録された確定の予定日です。購入後の案内は <TextLink inline href="/nen-campaigns">NEN配信</TextLink> で管理します。</Notice>

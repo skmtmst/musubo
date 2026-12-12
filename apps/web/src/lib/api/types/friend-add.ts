@@ -63,8 +63,8 @@ export type FriendAddRule = {
 
 export type FriendAddRuleOptions = {
   routes: Array<{ id: string; name: string; kind: string }>
-  scenarios: Array<{ id: string; name: string }>
-  tags: Array<{ id: string; name: string }>
+  scenarios: Array<{ id: string; name: string; folderId?: string | null }>
+  tags: Array<{ id: string; name: string; groupId?: string | null }>
   folders: import('@line-crm/shared').FriendAddRuleFolder[]
 }
 

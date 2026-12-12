@@ -226,6 +226,7 @@ it('必須不足でも主保存は押せ、押すまでは下の帯に行を増�
   expect(screen.getByRole('button', { name: '下書きを保存' }).hasAttribute('disabled')).toBe(false)
   fireEvent.click(save);expect(templatesApi.create).not.toHaveBeenCalled()
   expect(document.querySelector('[data-missing-input]')?.textContent).toBe('保存できません。テンプレート名・質問文を入れてください。')
+  expect(screen.getByLabelText('テンプレート名').getAttribute('aria-invalid')).toBe('true')
 })
 
 

@@ -257,6 +257,7 @@ export default function Dialog({
       setAutomaticBusy(false)
     })
   } : undefined
+  const actionWidths = useDialogActionWidth()
   const formInput = useFormInputDirty(open)
   const isDirty = dirty ?? (confirmation ? false : formInput.dirty)
   const discard = useOverlayDiscard(open, isDirty, busy, onCancel)
@@ -381,7 +382,7 @@ export default function Dialog({
         {error || automaticError}
       </Notice> : null}
       {open && guideSlot ? <div data-guide-slot={guideSlot} data-guide-narrow={guideSlotNarrow || undefined} style={{ display: 'contents' }} /> : null}
-      <div className={styles.footer} data-window-actions>
+      <div ref={footer != null ? actionWidths : undefined} className={styles.footer} data-window-actions>
       {footer != null ? (layout === 'account-inset' ? <div className={styles.insetActions}>{footer}</div> : footer) : (onConfirm ? (
         /*
          * 実行・取消は共通Buttonの役割（primary/danger/secondary）をそのまま
@@ -391,7 +392,7 @@ export default function Dialog({
          * に一本化する（UI-25）。
          */
         <MissingInputHostProvider host={confirmMissingHost}>
-          <div className={styles.actions} data-dialog-actions data-dialog-action-pair>
+          <div ref={footer == null ? actionWidths : undefined} className={styles.actions} data-dialog-actions data-dialog-action-pair>
             {footerLead ? <span className={styles.footerLead}>{footerLead}</span> : null}
             <span className={styles.buttonPair}>
               <Button
@@ -470,4 +471,15 @@ export function DialogActions({ children, leadingAction, align, layout, padding,
       {note !== undefined ? <span className={styles.actionNote} role="status">{note}</span> : null}
     </div>
   </MissingInputHostProvider>
+}
+
+
+/** 広い窓の読み合わせと入力。狭い窓ではDOM順のまま1列で読む。 */
+export function DialogColumns({ summary, children }: { summary: ReactNode; children: ReactNode }) {
+  return <div className={styles.columnsContainer} data-dialog-columns>
+    <div className={styles.columns}>
+      <div data-dialog-column="summary">{summary}</div>
+      <div data-dialog-column="content">{children}</div>
+    </div>
+  </div>
 }

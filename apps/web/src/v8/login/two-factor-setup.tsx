@@ -169,7 +169,7 @@ export default function TwoFactorSetupPage() {
         <AuthHelp><TextLink inline href="/login" onClick={clearTwoFactorChallenge}>ログインへ戻る</TextLink></AuthHelp>
       </AuthForm>
     ) : expired || !challenge ? (
-      <AuthHelp><TextLink inline href="/login" onClick={clearTwoFactorChallenge}>ログインへ戻る</TextLink></AuthHelp>
+      <AuthHelp><Button variant="secondary" fullWidth href="/login" onClick={clearTwoFactorChallenge}>ログインに戻る</Button></AuthHelp>
     ) : <ListState kind="error" error={setupError ?? undefined} onRetry={() => void loadSetup(challenge, true)} retrying={retrying} />}
   </AuthPage></SaveErrorScope>
 }

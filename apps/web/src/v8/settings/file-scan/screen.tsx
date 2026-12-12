@@ -10,7 +10,7 @@ import Card,{ CardHeader } from '@/components/shared/card'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import { emptyValue, EmptyCell } from '@/components/shared/empty-value'
-import SegmentedControl from '@/components/shared/segmented'
+import { ListFilterChoices } from '@/components/shared/list-toolbar'
 import { Field } from '@/components/shared/form-controls'
 import { GridCell,GridHeadRow,GridRow,GridTable } from '@/components/shared/grid-table'
 import ListState from '@/components/shared/list-state'
@@ -246,7 +246,7 @@ export default function FileScanScreen() {
 
       <ListToolbar
         search={{ value: query, onChange: changeQuery, label: 'ファイル名で探す', placeholder: 'ファイル名で探す' }}
-        filters={<SegmentedControl
+        filters={<ListFilterChoices
           aria-label="状態で絞り込む"
           value={statusFilter}
           onChange={changeStatusFilter}

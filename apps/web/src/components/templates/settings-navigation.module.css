@@ -1,0 +1,19 @@
+@layer properties, theme, base, components, utilities;
+@layer components {
+.navigation { min-width: 0; }
+.navigation.navigation[data-settings-collapsed] { display: flex; flex-direction: column; width: 100%; }
+.toggle { display: flex; }
+.toggle[hidden], .content[hidden] { display: none; }
+.content { min-width: 0; }
+.content[popover] { position: fixed; inset: auto; margin: 0; padding: var(--polish-space-field); width: calc(var(--tpl-setnav-w) + var(--polish-space-field) * 2); max-width: calc(100vw - var(--space-16)); overflow-y: auto; overscroll-behavior: contain; }
+.body { display: flex; align-items: flex-start; min-width: 0; width: 100%; flex: 1; }
+.columns { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: var(--polish-space-card); padding: var(--tpl-settings-content-pad-block) var(--tpl-settings-content-pad-side); min-width: 0; width: 100%; flex: 1; box-sizing: border-box; }
+.columns[data-has-aside='true'] { grid-template-columns: minmax(0, 1fr) var(--tpl-preview-content-width); }
+.main { display: flex; flex-direction: column; gap: var(--tpl-settings-content-gap); min-width: 0; }
+.rail { min-width: 0; }
+@container v8-page (max-width: 1099px) {
+  .body { flex-direction: column; }
+  .body > .navigation { padding-inline: var(--tpl-head-pad-side); box-sizing: border-box; }
+  .columns[data-has-aside='true'] { grid-template-columns: minmax(0, 1fr); }
+}
+}

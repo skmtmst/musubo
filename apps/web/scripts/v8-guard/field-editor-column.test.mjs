@@ -4,10 +4,10 @@ import { connectGuardBrowser } from './browser-session.mjs'
 import { openFriendsHq, shot } from './friends-hq-fixture.mjs'
 async function inOrder(page) {
   return page.evaluate(() => {
-    const heads=['ff-type','ff-more-types','ff-values'].map(id=>document.getElementById(id))
+    const heads=['ff-type','ff-values'].map(id=>document.getElementById(id))
     if(heads.some(el=>!el))return false
     const r=heads.map(el=>el.getBoundingClientRect())
-    return r[0].top<r[1].top && r[1].top<r[2].top && Math.abs(r[0].left-r[1].left)<5 && Math.abs(r[1].left-r[2].left)<5 && !document.querySelector('[data-template-region="preview"]')
+    return r[0].top<r[1].top && Math.abs(r[0].left-r[1].left)<5 && !document.getElementById('ff-more-types') && !document.querySelector('[data-template-region="preview"]')
   })
 }
 for(const width of [1152,1440]) for(const [name,route] of [['new','/tags/fields/new'],['edit','/tags/fields/edit?id=field-birthday']]) test(`友だち情報の種類・値の扱いは本文の順番 ${name} ${width}`,async()=>{

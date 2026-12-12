@@ -8,7 +8,8 @@ import { api, ApiError, describeSaveFailure } from '@/lib/api'
 import { formatNumber } from '@/lib/format'
 import { readSessionSnapshot } from '@/lib/session-snapshot'
 import Button from '@/components/shared/button'
-import Dialog, { DialogActions } from '@/components/shared/dialog'
+import { DialogFormRow } from '@/components/shared/dialog-form-row'
+import Dialog, { DialogActions, DialogColumns } from '@/components/shared/dialog'
 import Notice from '@/components/shared/notice'
 import OtpInput from '@/components/shared/otp-input'
 import { TextField } from '@/components/shared/text-field'
@@ -588,7 +589,7 @@ function EditDialogBody({ account, canEditTimezone, onClose, onSaved }: {
       <Frame
         open
         node="n9Z2P"
-        width={580}
+        width={960}
         top={120}
         title="登録の内容を編集する"
         busy={busy}
@@ -600,7 +601,7 @@ function EditDialogBody({ account, canEditTimezone, onClose, onSaved }: {
             <Check size={16} aria-hidden="true" />保存する
           </Button>
         </>}
-      >
+      ><DialogColumns summary={<DialogFormRow>
         <div className={styles.pair}>
           <Field label="アカウント名" htmlFor={ids.name} error={fields.error('name')} requirement={fields.requirement('name')}>
             <SaveErrorField names={["name"]}><TextField {...fieldProps('name')} id={ids.name} required maxLength={100} value={name} onChange={(event) => setName(event.target.value)} disabled={busy} /></SaveErrorField>
@@ -615,54 +616,58 @@ function EditDialogBody({ account, canEditTimezone, onClose, onSaved }: {
         </div>
         <div className={styles.pair}>
           <Field label="LINE Login（任意）" htmlFor={ids.login}>
-            <SaveErrorField names={["loginChannelId","login_channel_id"]}><TextField id={ids.login} placeholder="チャネル ID" value={loginChannelId} onChange={(event) => setLoginChannelId(event.target.value)} disabled={busy} /></SaveErrorField>
+            <SaveErrorField names={["loginChannelId", "login_channel_id"]}><TextField id={ids.login} placeholder="チャネル ID" value={loginChannelId} onChange={(event) => setLoginChannelId(event.target.value)} disabled={busy} /></SaveErrorField>
           </Field>
           <Field label="LIFF（任意）" htmlFor={ids.liff}>
-            <SaveErrorField names={["liffId","liff_id"]}><TextField id={ids.liff} placeholder="LIFF ID" value={liffId} onChange={(event) => setLiffId(event.target.value)} disabled={busy} /></SaveErrorField>
+            <SaveErrorField names={["liffId", "liff_id"]}><TextField id={ids.liff} placeholder="LIFF ID" value={liffId} onChange={(event) => setLiffId(event.target.value)} disabled={busy} /></SaveErrorField>
           </Field>
         </div>
-        <div className={styles.field}>
-          <div className={styles.labelRow}>
-
-            <Button type="button" variant="text" presentation="account-inline" aria-expanded={showOgMore} onClick={() => setShowOgMore((value) => !value)}>
-              {showOgMore ? '説明と画像を閉じる' : '説明と画像も変更する'}
-            </Button>
-          </div>
-          <SaveErrorField names={["ogSiteName","og_site_name"]}><Field label="ブランド設定（OGP）" htmlFor={ids.og}><TextField id={ids.og} placeholder="共有したときに出る名前" value={ogSiteName} onChange={(event) => setOgSiteName(event.target.value)} disabled={busy} /></Field></SaveErrorField>
-        </div>
-        {showOgMore ? (
-          <>
-            <Field label="共有したときの説明" htmlFor={ids.ogDesc}>
-              <SaveErrorField names={["ogDescription","og_description"]}><TextField id={ids.ogDesc} value={ogDescription} onChange={(event) => setOgDescription(event.target.value)} disabled={busy} /></SaveErrorField>
-            </Field>
-            <SaveErrorField names={["ogImageUrl"]}><ImageUploader
-              mode="url"
-              size="compact"
-              label="共有したときの画像"
-              title="共有したときの画像を追加"
-              disabled={busy}
-              value={ogImageUrl ? { mode: 'url', url: ogImageUrl } : null}
-              onChange={(next) => setOgImageUrl(next?.mode === 'url' ? next.url : '')}
-            /></SaveErrorField>
-          </>
-        ) : null}
         <div className={styles.pair}>
           <Field label="友だちの上限" htmlFor={ids.cap} error={fields.error('cap')} requirement={fields.requirement('cap')}>
             <SaveErrorField names={["capacity"]}><NumberInput numericText {...fieldProps('cap')} id={ids.cap} inputMode="numeric" placeholder="管理しない" value={capacity} onChange={(event) => setCapacity(event.target.value)} disabled={busy} /></SaveErrorField>
           </Field>
           <Field label="警告を出す人数" htmlFor={ids.warn} error={fields.error('warn')} requirement={fields.requirement('warn')}>
-            <SaveErrorField names={["warnAt","warn_at"]}><NumberInput numericText {...fieldProps('warn')} id={ids.warn} inputMode="numeric" placeholder="警告しない" value={warnAt} onChange={(event) => setWarnAt(event.target.value)} disabled={busy} /></SaveErrorField>
+            <SaveErrorField names={["warnAt", "warn_at"]}><NumberInput numericText {...fieldProps('warn')} id={ids.warn} inputMode="numeric" placeholder="警告しない" value={warnAt} onChange={(event) => setWarnAt(event.target.value)} disabled={busy} /></SaveErrorField>
           </Field>
         </div>
-        <SaveErrorField names={["iconUrl"]}><ImageUploader
-          mode="url"
-          size="compact"
-          label="アイコン"
-          title="アイコンを追加"
-          disabled={busy}
-          value={iconUrl ? { mode: 'url', url: iconUrl } : null}
-          onChange={(next) => setIconUrl(next?.mode === 'url' ? next.url : '')}
-        /></SaveErrorField>
+      </DialogFormRow>}>
+          <DialogFormRow>
+            <div className={styles.field}>
+              <div className={styles.labelRow}>
+
+                <Button type="button" variant="text" presentation="account-inline" aria-expanded={showOgMore} onClick={() => setShowOgMore((value) => !value)}>
+                  {showOgMore ? '説明と画像を閉じる' : '説明と画像も変更する'}
+                </Button>
+              </div>
+              <SaveErrorField names={["ogSiteName", "og_site_name"]}><Field label="ブランド設定（OGP）" htmlFor={ids.og}><TextField id={ids.og} placeholder="共有したときに出る名前" value={ogSiteName} onChange={(event) => setOgSiteName(event.target.value)} disabled={busy} /></Field></SaveErrorField>
+            </div>
+            {showOgMore ? (
+              <>
+                <Field label="共有したときの説明" htmlFor={ids.ogDesc}>
+                  <SaveErrorField names={["ogDescription", "og_description"]}><TextField id={ids.ogDesc} value={ogDescription} onChange={(event) => setOgDescription(event.target.value)} disabled={busy} /></SaveErrorField>
+                </Field>
+                <SaveErrorField names={["ogImageUrl"]}><ImageUploader
+                  mode="url"
+                  size="compact"
+                  label="共有したときの画像"
+                  title="共有したときの画像を追加"
+                  disabled={busy}
+                  value={ogImageUrl ? { mode: 'url', url: ogImageUrl } : null}
+                  onChange={(next) => setOgImageUrl(next?.mode === 'url' ? next.url : '')}
+                /></SaveErrorField>
+              </>
+            ) : null}
+            <SaveErrorField names={["iconUrl"]}><ImageUploader
+              mode="url"
+              size="compact"
+              label="アイコン"
+              title="アイコンを追加"
+              disabled={busy}
+              value={iconUrl ? { mode: 'url', url: iconUrl } : null}
+              onChange={(next) => setIconUrl(next?.mode === 'url' ? next.url : '')}
+            /></SaveErrorField>
+          </DialogFormRow>
+        </DialogColumns>
         <ErrorLine message={error} />
       </Frame>
       {stepUp && <StepUpPrompt request={stepUp} onDone={() => setStepUp(null)} onClose={() => setStepUp(null)} />}

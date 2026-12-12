@@ -34,9 +34,11 @@ it('取込み先は必須で、画像を選ぶまで送らない', async () => {
   const field = project.closest('[data-form-requirement]')
   expect(field?.textContent).toContain('必須')
   const confirm = screen.getByRole('button', { name: '取り込む' }) as HTMLButtonElement
-  expect(confirm.disabled).toBe(true)
+  expect(confirm.disabled).toBe(false)
   fireEvent.click(confirm)
   expect(mocks.upload).not.toHaveBeenCalled()
+  expect(screen.getByText(/保存できません/)).toBeTruthy()
+  expect(document.querySelector('[aria-invalid="true"]')).toBeTruthy()
 })
 
 it('選んだ画像は確認後だけ送り、失敗しても再試行できる', async () => {

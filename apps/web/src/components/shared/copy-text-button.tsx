@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Check } from 'lucide-react'
+import { Check, Copy } from 'lucide-react'
 import Button from './button'
 import styles from './copy-text-button.module.css'
 
@@ -49,6 +49,7 @@ export default function CopyTextButton({
   /** 何をコピーするボタンか。一覧では行の名前を含めて特定できるようにする。 */
   'aria-label': string
 }) {
+  const idleIcon = icon === undefined && role !== 'menuitem' ? <Copy size={16} aria-hidden="true" /> : icon
   const [copiedValue, setCopiedValue] = useState(getValue ? '' : value)
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
   const timerRef = useRef<number | null>(null)
@@ -124,7 +125,7 @@ export default function CopyTextButton({
         aria-label={ariaLabel}
         title={state === 'copied' ? 'コピーしました' : label}
       >
-        {state === 'copied' ? <Check size={16} aria-hidden /> : icon}
+        {state === 'copied' ? <Check size={16} aria-hidden /> : idleIcon}
         {state === 'copied' ? 'コピーしました' : label}
       </Button>
     )
@@ -149,7 +150,7 @@ export default function CopyTextButton({
           : 'text-action hover:underline'
       }`}
     >
-      {state === 'copied' ? <Check size={16} aria-hidden /> : icon}
+      {state === 'copied' ? <Check size={16} aria-hidden /> : idleIcon}
       {state === 'copied' ? 'コピーしました' : label}
     </button>
   )

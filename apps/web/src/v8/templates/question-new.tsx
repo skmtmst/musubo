@@ -214,7 +214,7 @@ function QuestionNew({ host }: { host?: TemplateEditHost }) {
 
   const save = async (questionStatus: 'draft' | 'published', confirmedVersion?: { expectedVersion: number; expectedDraftRevision: number }, onSaved?: () => void): Promise<boolean> => {
     if (host) {
-      if (fields.submit().length > 0) { setError(''); return false }
+      if (fields.submit().length > 0) { setError('保存できません。赤い枠の欄を確認してください。'); return false }
       setError('')
       disarm()
       host.onSave({ kind: 'question', name: name.trim(), question: question as unknown as Record<string, unknown>, messageContent: question.intro?.trim() || question.text }, questionStatus === 'published')
@@ -222,7 +222,7 @@ function QuestionNew({ host }: { host?: TemplateEditHost }) {
     }
     if (loadFailed) { setError('質問テンプレートを読み込めませんでした。もう一度読み込んでください。'); return false }
     if (!selectedAccountId) { setError('上のバーでLINE公式アカウントを選んでください。'); return false }
-    if (fields.submit().length > 0) { setError(''); return false }
+    if (fields.submit().length > 0) { setError('保存できません。赤い枠の欄を確認してください。'); return false }
     setSaving(true)
     setError('')
     const generation = scope.current.generation
@@ -270,6 +270,7 @@ function QuestionNew({ host }: { host?: TemplateEditHost }) {
   const onSaveDraft = async () => { if (await save('draft')) leaveToList() }
   /* 使われている質問を公開すると利用先へ新しい内容が届くので、使用先があれば確認の窓を挟む。 */
   const onPublish = async () => {
+    if (fields.submit().length > 0) { setError('保存できません。赤い枠の欄を確認してください。'); return }
     if (id && templateAccountId && templateAccountId !== selectedAccountId) return
     if (id && usageCount > 0) {
       const version = editVersion.current
@@ -339,7 +340,6 @@ function QuestionNew({ host }: { host?: TemplateEditHost }) {
   return (
     <SaveErrorScope errors={saveErrors}><>
       <TemplateEditFrame
-        inputReason={inputReason}
         boardId="l87p1J"
         title={id ? '質問を編集' : '質問を作る'}
         description="ボタンで答えてもらい、答えでタグなどを付ける"

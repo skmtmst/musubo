@@ -44,3 +44,34 @@ it('タグはLINEの見え方を出さず、送るメッセージの見え方は
   expect(screen.queryByRole('region', { name: 'LINEでの見え方' })).toBeNull()
   expect(screen.getByRole('region', { name: '版の履歴' })).toBeTruthy()
 })
+
+it('Flexの本文と見本は読める要約にし、比較の細かな変更は開いて確かめられる', async () => {
+  const card = (uri: string) => JSON.stringify({ type: 'bubble', body: { type: 'text', text: '冬のおすすめ' }, footer: { type: 'button', action: { type: 'uri', label: '見る', uri } } })
+  const before = card('https://example.test/before')
+  const after = card('https://example.test/after')
+  const flexDefinition = (content: string) => ({ ...definition, template: { ...definition.template, messageType: 'flex', messageContent: content } })
+  const base = props()
+  const onCompare = vi.fn().mockResolvedValue({ from: { version: version(1, false, false), definition: flexDefinition(before) }, to: { version: version(3, true, true), definition: flexDefinition(after) }, changed: true })
+  render(<HqTemplateDetail {...props({ detail: { ...base.detail, definition: flexDefinition(after) }, onCompare })} />)
+  expect(screen.getAllByText('カード：冬のおすすめ・ボタン1つ').length).toBeGreaterThan(0)
+  expect(document.body.textContent).not.toContain(after)
+  fireEvent.click(within(screen.getByRole('region', { name: '版の履歴' })).getByRole('button', { name: '比べる' }))
+  const toggle = await screen.findByText('JSONで変更の詳細を見る')
+  const details = toggle.closest('details')!
+  expect(details.open).toBe(false)
+  expect(details.textContent).toContain('https://example.test/before')
+  expect(details.textContent).toContain('https://example.test/after')
+  fireEvent.click(toggle)
+  // happy-dom はブラウザ標準の開閉を再現しないため、実画面でも開閉を確認する。
+  expect(toggle.closest('summary')).not.toBeNull()
+})
+
+it('文字からカードへ変えた版比較もそれぞれの種類で読める', async () => {
+  const base = props()
+  const flexDefinition = { ...definition, template: { ...definition.template, messageType: 'flex', messageContent: JSON.stringify({ type: 'bubble', body: { type: 'text', text: '新しいカード' } }) } }
+  const onCompare = vi.fn().mockResolvedValue({ from: { version: version(1, false, false), definition }, to: { version: version(3, true, true), definition: flexDefinition }, changed: true })
+  render(<HqTemplateDetail {...props({ detail: { ...base.detail, definition: flexDefinition }, onCompare })} />)
+  fireEvent.click(within(screen.getByRole('region', { name: '版の履歴' })).getByRole('button', { name: '比べる' }))
+  expect(await screen.findByText('変更前：本文')).toBeTruthy()
+  expect(screen.getByText('変更後：カード：新しいカード')).toBeTruthy()
+})

@@ -380,7 +380,7 @@ export default function HistoryTab() {
   ) : table
 
 
-  const footer = !loading && !error && total !== null && (items.length > 0 || (spentOnly && pageCount > 1)) ? (
+  const footer = !loading && !error && !periodError && !inputRejected && total !== null ? (
     <div className={styles.pagerStack}>
       <HistoryPager {...{ spentOnly, total, page, pageSize, items, pageCount, loading, setPage }} />
       {/* 行の操作の案内はページ送りの下の1行（絵 oRbJi の「下の段」）。 */}

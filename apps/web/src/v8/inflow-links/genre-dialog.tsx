@@ -78,7 +78,7 @@ export default function GenreDialog({
 
   return (
     <SaveErrorScope errors={saveErrors}>
-    <Dialog
+    <Dialog contentLayout="form"
       open
       title={genre ? 'フォルダ名を変更' : 'フォルダを追加'}
       description="協力会社名や媒体のまとまりなど、友だち追加URLをまとめる名前を入れてください。消しても、中の経路は未分類に残ります。"

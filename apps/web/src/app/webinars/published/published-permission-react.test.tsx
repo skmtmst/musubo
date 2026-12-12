@@ -140,7 +140,7 @@ describe('公開を止めたあと（W158）', () => {
     await act(async () => { pause.click() })
     await act(async () => { await Promise.resolve(); await Promise.resolve() })
     expect(host.textContent).toContain('公開を止めました')
-    expect(host.textContent).toContain('止めている（下書き）')
+    expect(host.textContent).toContain('停止中（下書き）')
     expect(host.textContent).not.toContain('有効')
     expect(host.textContent).not.toContain('公開を一時停止')
   })

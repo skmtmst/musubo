@@ -987,7 +987,9 @@ function WebinarList() {
       headingSize="regular"
       title="ウェビナー"
 
-      actions={
+      notice={foldersLoadError ? <ListState density="compact" kind="error" title="フォルダを読み込めませんでした" onRetry={() => void refreshFolders()} /> : undefined}
+      actions={<>
+        {foldersLoadError ? createButton : null}
         <Button
           onClick={() => void exportCsv()}
           disabled={!hasListData || query !== debouncedQuery || csvBusy}
@@ -996,7 +998,7 @@ function WebinarList() {
         >
           <Download size={16} aria-hidden="true" />CSVで書き出す
         </Button>
-      }
+      </>}
       stats={<>
         {/* 役割が取れるまで（null）は閲覧のみの帯を出さない。出してから消すと一覧が 64px 跳ねていた（動きの点検 8 番）。 */}
         {role !== null && !canEdit ? (
@@ -1038,7 +1040,7 @@ function WebinarList() {
           ))}
         </KpiBand>
       </>}
-      folders={foldersLoadError?<ListState kind="error" title="フォルダを読み込めませんでした" onRetry={()=>void refreshFolders()}/>:<>
+      folders={foldersLoadError ? null : <>
         <FolderPanel
           createAction={createButton}
           activeId={selectedFolder}
@@ -1051,7 +1053,7 @@ function WebinarList() {
           <FolderPanelNote>フォルダを消しても、中のウェビナーは未分類に残ります</FolderPanelNote>
         </FolderPanel>
       </>}
-      collapsedFolders={foldersLoadError?<ListState kind="error" title="フォルダを読み込めませんでした" onRetry={()=>void refreshFolders()}/>:<>{createButton}{folderSelect}{selectedFolderRow ? <CollapsedFolderActions row={selectedFolderRow} /> : null}</>}
+      collapsedFolders={foldersLoadError ? null : <>{createButton}{folderSelect}{selectedFolderRow ? <CollapsedFolderActions row={selectedFolderRow} /> : null}</>}
       toolbar={<>{duplicateError ? <Notice tone="danger">{duplicateError}</Notice> : null}{wideToolbar}</>}
       pagination={pager}
       overlays={<>
