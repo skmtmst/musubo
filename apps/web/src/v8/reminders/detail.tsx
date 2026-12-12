@@ -1,4 +1,6 @@
 'use client'
+
+import { contentExcerpt } from '@/lib/broadcast-summary'
 import { knownValue } from '@/lib/known-value'
 import { describeApiFailure } from '@/components/shared/api-error-message'
 
@@ -139,8 +141,8 @@ function stepTiming(step: ReminderDeliveryRunsResponse['steps'][number], detail:
 
 /** 通知の本文を、番号だけでなく人が見分けられる短い名前にする。 */
 function stepLabel(step: ReminderDeliveryRunsResponse['steps'][number]): string {
-  const firstLine = step.messageContent.trim().split(/\r?\n/, 1)[0]?.trim()
-  return firstLine ? firstLine.slice(0, 40) : `${step.stepNumber} 通目`
+  const firstLine = contentExcerpt(step.messageType, step.messageContent, 120)
+  return firstLine ? firstLine : `${step.stepNumber} 通目`
 }
 
 function csvFor(items: ReminderDeliveryRun[]): string {
@@ -527,7 +529,7 @@ function ReminderDetailV8() {
             >
               {firstStep ? (
                 <LinePreviewMessage accountName={accountName} avatar={accountName.slice(0, 1)} time={nextTime}>
-                  {fillPreviewSample(firstStep.messageContent || '本文はまだありません').text}
+                  {fillPreviewSample((firstStep.messageType === 'text' ? firstStep.messageContent : contentExcerpt(firstStep.messageType, firstStep.messageContent, 160)) || '本文はまだありません').text}
                 </LinePreviewMessage>
               ) : null}
             </LinePreview>

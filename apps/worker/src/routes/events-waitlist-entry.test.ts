@@ -698,3 +698,32 @@ describe('削除に隣接する申込経路', () => {
     } finally { raw.close(); }
   });
 });
+
+it.each([[true,true],[true,false],[false,true],[false,false]])('店の満席表示=%s・待ち=%sをイベント照会と新規申込へ適用する',async(showFullSlots,waitlistEnabled)=>{
+ const {db,raw}=createTestD1();
+ try{
+  seed(raw,{capacity:0,waitlist:1});
+  raw.prepare("INSERT INTO account_settings(id,line_account_id,key,value) VALUES('look','account-1','customer.look_v1',?)").run(JSON.stringify({version:1,data:{preset:'line',headingFont:'default',showFullSlots,waitlistEnabled}}));
+  const {app,env}=makeApp(db);
+  const detail=await(await app.request('/api/liff/events/ev-1?liffId=L1',{headers:{Authorization:'Bearer L1'}},env)).json() as {waitlist_enabled:number};
+  expect(detail.waitlist_enabled).toBe(showFullSlots&&waitlistEnabled?1:0);
+  const slots=await(await app.request('/api/liff/events/ev-1/slots?liffId=L1',{},env)).json() as {items:unknown[]};
+  expect(slots.items).toHaveLength(showFullSlots?1:0);
+  const result=await book(app,env,'store-look');expect(result.status).toBe(showFullSlots&&waitlistEnabled?200:403);
+  expect(waitlistRows(raw)).toHaveLength(showFullSlots&&waitlistEnabled?1:0);
+ }finally{raw.close()}
+});
+it('別店の設定オフはこのイベントの既定表示・受付に影響せず、イベント固有の受付オフも維持する',async()=>{
+ const {db,raw}=createTestD1();
+ try{
+  seed(raw,{capacity:0,waitlist:1});
+  raw.exec("INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret,liff_id) VALUES('other-account','other-channel','別店','token','secret','other-liff')");
+  raw.prepare("INSERT INTO account_settings(id,line_account_id,key,value) VALUES('other-look','other-account','customer.look_v1',?)").run(JSON.stringify({version:1,data:{preset:'line',headingFont:'default',showFullSlots:false,waitlistEnabled:false}}));
+  const {app,env}=makeApp(db);
+  const slots=await(await app.request('/api/liff/events/ev-1/slots?liffId=L1',{},env)).json() as {items:unknown[]};expect(slots.items).toHaveLength(1);
+  expect((await book(app,env,'default-look')).body).toMatchObject({waitlisted:true});
+  raw.exec('DELETE FROM event_waitlist;UPDATE events SET waitlist_enabled=0');
+  const detail=await(await app.request('/api/liff/events/ev-1?liffId=L1',{},env)).json() as {waitlist_enabled:number};expect(detail.waitlist_enabled).toBe(0);
+  expect((await book(app,env,'event-off')).body).toMatchObject({error:'slot_full'});expect(waitlistRows(raw)).toHaveLength(0);
+ }finally{raw.close()}
+});

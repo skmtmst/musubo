@@ -8,7 +8,7 @@ import { OptionalBadge } from './form-controls'
 export interface CardProps extends Omit<HTMLAttributes<HTMLElement>, 'children'> {
   ref?: Ref<HTMLElement>
   children: ReactNode
-  as?: 'section' | 'article' | 'form'
+  as?: 'section' | 'article' | 'form' | 'button'
   /** 情報とは別に下端へ寄せる操作。間隔はカードのgapだけが持つ。 */
   actions?: ReactNode
   /** 既定は白地＋共通影。inset は内側の面、ring は選択枠。 */
@@ -111,7 +111,7 @@ export default function Card({
     .join(' ')
 
   return (
-    <CardTag ref={setCardRef} className={classes} data-design-part="card" data-appearance={appearance} data-gap={gapToken} data-spacing={spacing}
+    <CardTag {...(CardTag === 'button' ? { type: 'button' as const } : {})} ref={setCardRef} className={classes} data-design-part="card" data-appearance={appearance} data-gap={gapToken} data-spacing={spacing}
       data-card-frame={frame === 'ring' ? frame : undefined} data-card-selected={selected || undefined} data-card-padding={padding} data-card-variant={variant}
       data-card-surface={surface === 'standard' ? undefined : surface} data-card-corner={corner === 'control' ? corner : undefined} data-card-edge={edge}
       data-card-collapsed={collapsed ? '' : undefined}

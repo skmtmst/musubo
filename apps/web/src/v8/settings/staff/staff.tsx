@@ -41,7 +41,7 @@ import { readSessionSnapshot, SESSION_SNAPSHOT_CHANGED } from '@/lib/session-sna
 import NotificationSwitch from '@/components/ui/notification-switch'
 import { usePageTitle } from '@/components/shell/page-chrome';
 import { PageFrame, PageHeading } from '@/components/templates/page-frame';
-import SettingsNavigation, { SettingsBody } from '@/components/templates/settings-navigation'
+import SettingsNavigation, { SettingsBody, SettingsColumns } from '@/components/templates/settings-navigation'
 import SettingsInnerNav from '@/components/layout/settings-inner-nav'
 import { type ActionMenuItem } from '@/components/shared/action-menu';
 import { RowMenu } from '@/components/shared/row-actions';
@@ -1175,7 +1175,7 @@ function StaffPageHost({ editId }: { editId?: string | null }) {
       ) : null}
       <SettingsBody>
         <SettingsNavigation><SettingsInnerNav inline /></SettingsNavigation>
-        <div className={styles.main}>
+        <SettingsColumns aside={tab === 'members' ? <SelfSecurity fullWidth /> : undefined}>
           {tab === 'audit' ? (
             <>
               {tabAction ? <div className={styles.toolbar}><span className={styles.spacer} />{tabAction}</div> : null}
@@ -1225,12 +1225,7 @@ function StaffPageHost({ editId }: { editId?: string | null }) {
               {administrator && tab === 'roles' ? <MfaPolicy compact key={selectedAccountId ?? 'unselected'} accountMembers={summaryReady && !loading && membersAccountId === selectedAccountId ? members : null} /> : null}
             </>
           )}
-        </div>
-        {tab === 'members' ? (
-          <aside className={styles.aside} aria-label="補足">
-            <SelfSecurity />
-          </aside>
-        ) : null}
+        </SettingsColumns>
       </SettingsBody>
       {editing && <EditModal selectedAccountId={selectedAccountId} member={editing} administrator={Boolean(administrator)} currentUserId={me?.id ?? null} activeAdministratorCount={activeAdministratorCount} onClose={() => setEditing(null)} onSaved={load} />}
       {settingTwoFactor && <TwoFactorModal member={settingTwoFactor} onClose={() => setSettingTwoFactor(null)} />}

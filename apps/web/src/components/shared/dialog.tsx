@@ -457,3 +457,14 @@ export function DialogActions({ children, leadingAction, align, layout, padding,
     {note !== undefined ? <span className={styles.actionNote} role="status">{note}</span> : null}
   </div>
 }
+
+
+/** 広い窓の読み合わせと入力。狭い窓ではDOM順のまま1列で読む。 */
+export function DialogColumns({ summary, children }: { summary: ReactNode; children: ReactNode }) {
+  return <div className={styles.columnsContainer} data-dialog-columns>
+    <div className={styles.columns}>
+      <div data-dialog-column="summary">{summary}</div>
+      <div data-dialog-column="content">{children}</div>
+    </div>
+  </div>
+}

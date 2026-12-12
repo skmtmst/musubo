@@ -2,7 +2,7 @@
 
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import { useEffect, useRef, useState } from 'react'
-import { FolderOpen, Play, Pause, Upload } from 'lucide-react'
+import { Play, Pause } from 'lucide-react'
 import type { BroadcastBubble, MediaItem } from '@line-crm/shared'
 import { api } from '@/lib/api'
 import { hqAudioContent, hqMediaApi } from '@/lib/api/helpers/hq-media'
@@ -11,7 +11,6 @@ import { extractMediaMetadata, putMediaFile, validateMediaFile } from '@/v8/cont
 import { emptyMessageKindState, type MessageKindState } from '@/components/scenarios/message-kind-fields'
 import Button from './button'
 import { japaneseDetailOf } from './api-error-message'
-import FileDropzone from './file-drop'
 import MediaSlot from './media-slot'
 import { TextField } from './text-field'
 import styles from './message-composer.module.css'
@@ -94,10 +93,9 @@ export default function ComposerMedia({ bubble, accountId, onChange, disabled, o
   }
   return <>
     {audio ? <>
-      <div className={styles.mediaChoices}>
-        {accountId ? <Button className={styles.mediaPick} disabled={busy || disabled} onClick={() => setPicker(true)}><FolderOpen size={20} aria-hidden /><strong>登録メディアから選択する</strong><small>登録メディア一覧の音声から</small></Button> : null}
-        <FileDropzone variant="composer" icon={<Upload size={20} aria-hidden />} className={styles.mediaPick} title="ファイルを選ぶ・ここへドラッグ" hint={accountId ? 'm4a・mp3 ／ 200MB まで ／ 長さは自動で入ります' : 'm4a ／ 200MB まで ／ 長さは自動で入ります'} accept={accountId ? 'audio/mp4,audio/mpeg' : 'audio/mp4'} busy={busy} disabled={disabled} onFiles={(files) => void upload(files[0])} />
-      </div>
+      <MediaSlot kind="audio" title="音声を追加" accept={accountId ? 'audio/mp4,audio/mpeg' : 'audio/mp4'}
+        maxBytes={200 * 1024 * 1024} help="長さは自動で入ります" busy={busy} disabled={disabled}
+        onMediaPick={accountId ? () => setPicker(true) : undefined} onFile={file => void upload(file)} />
       {url ? <div className={styles.attachment}><AudioPreview key={url} url={url} duration={state.audio.duration} name={String(bubble.content.fileName ?? '選んだ音声')} disabled={busy || disabled} /><Button size="composer-small" disabled={busy || disabled} onClick={() => onChange({ state: { ...state, audio: { originalContentUrl: '', duration: '' } } })}>外す</Button></div> : null}
     </> : (
       /* 画像・動画は共通の「画像を追加する所」（MediaSlot・Z7vd2・）。送り先と形式の検査はこの欄が持つ。 */

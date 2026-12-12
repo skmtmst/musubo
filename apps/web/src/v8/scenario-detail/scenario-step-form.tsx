@@ -1,5 +1,7 @@
 'use client'
 
+import { contentExcerpt } from '@/lib/broadcast-summary'
+
 import { useInsertTokenNames } from '@/lib/use-insert-token-names'
 
 import CarouselPicker from '@/components/scenarios/carousel-picker'
@@ -451,7 +453,7 @@ export function ScenarioStepForm({
               ? templates.find((template) => template.id === stepForm.templateId)?.name
               : null
           }
-          body={stepForm.messageContent}
+          body={stepForm.messageType === 'flex' ? contentExcerpt('flex', stepForm.messageContent, 160) : stepForm.messageContent}
           imageUrl={null}
           question={stepForm.question}
           kindState={kindState}

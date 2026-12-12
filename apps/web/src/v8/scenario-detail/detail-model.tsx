@@ -1,5 +1,6 @@
 'use client'
 
+import { contentExcerpt } from '@/lib/broadcast-summary'
 import { japaneseDetailOf } from '@/components/shared/api-error-message'
 
 import { type ScenarioQuestion } from '@/components/scenarios/question-editor';
@@ -96,9 +97,9 @@ export function stepKindShort(
 }
 
 /** 行の題。テンプレートを使う通は本文の1行目に「（テンプレート「名前」）」を添える（4通目）。 */
-export function stepRowTitle(step: { messageContent: string; question?: unknown }, templateName: string | null): string {
+export function stepRowTitle(step: { messageContent: string; messageType?: string; question?: unknown }, templateName: string | null): string {
   if (!templateName) return stepListTitle(step, null)
-  const bodyLine = (step.messageContent || '').split('\n')[0].slice(0, 60).trim()
+  const bodyLine = step.messageType === 'flex' ? contentExcerpt(step.messageType, step.messageContent, 120) : (step.messageContent || '').split('\n')[0].slice(0, 60).trim()
   return bodyLine ? `${bodyLine}（テンプレート「${templateName}」）` : templateName
 }
 

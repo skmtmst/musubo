@@ -108,6 +108,3 @@
 .subtleIcon { display: flex; flex: none; width: var(--space-16); height: var(--space-16); align-items: center; color: var(--color-ink-secondary); }
 .notice[data-appearance='subtle'] .content { align-items: center; gap: var(--space-8); min-height: 0; }
 }
-
-/* 親カードの中に置く知らせは、意味の印を残して面を重ねない。 */
-.notice[data-appearance="embedded"] { box-shadow: none; background: transparent; border: 0; padding-inline: 0; }

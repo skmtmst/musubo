@@ -1,5 +1,7 @@
 'use client'
 
+import { contentExcerpt } from '@/lib/broadcast-summary'
+
 import RouteNameField from '../name-field'
 
 import { PreviewFirst } from '@/components/templates/preview-first'
@@ -325,7 +327,7 @@ function InflowCreate() {
   const tagName = tags.find((tag) => tag.id === tagId)?.name ?? null
   const scenarioName = scenarios.find((scenario) => scenario.id === scenarioId)?.name ?? null
   const introTemplate = templates.find((template) => template.id === introTemplateId) ?? null
-  const previewMessage = introTemplate?.messageContent || 'はじめまして。友だち追加ありがとうございます。'
+  const previewMessage = (introTemplate ? (introTemplate.messageType === 'text' ? introTemplate.messageContent : contentExcerpt(introTemplate.messageType, introTemplate.messageContent, 160)) : '') || 'はじめまして。友だち追加ありがとうございます。'
 
   /* 違いを比べる：左は今の入力、右は保存されている値（どちらも実データ）。違う項目だけを並べる。 */
   const resolveCandidate = (id: string | null, names: Map<string, string>, empty: string): string => {

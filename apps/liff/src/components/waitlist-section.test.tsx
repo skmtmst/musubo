@@ -45,3 +45,9 @@ describe('予約の履歴 › キャンセル待ち中（B3・F-6）', () => {
     expect(container.textContent).toBe('');
   });
 });
+
+it('待ち無効なら時間切れからの再登録入口を隠し、既存の待ちは表示する',async()=>{
+ vi.mocked(api.bookingWaitlists).mockResolvedValue({waitlistEnabled:false,waitlist:[{...base,id:'old',starts_at:'2027-11-20T05:00:00Z',status:'finished',hold_expires_at:'2026-10-16T02:00:00Z'}]} as never);
+ render(<WaitlistSection/>);await screen.findByText('時間切れ');
+ expect(screen.queryByRole('button',{name:'もう一度キャンセル待ちをする'})).toBeNull();expect(api.registerWaitlist).not.toHaveBeenCalled();
+});

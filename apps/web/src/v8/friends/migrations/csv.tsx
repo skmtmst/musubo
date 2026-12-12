@@ -12,7 +12,8 @@ import Notice from '@/components/shared/notice'
 import StatusBadge from '@/components/shared/status-badge'
 import { DashboardColumns } from '@/components/templates/dashboard-page'
 import Checkbox from '@/components/shared/checkbox'
-import FileDropzone, { AttachmentRow } from '@/components/shared/file-drop'
+import { AttachmentRow } from '@/components/shared/file-drop'
+import MediaSlot from '@/components/shared/media-slot'
 import HelpTip from '@/components/shared/help-tip'
 import KpiCard from '@/components/shared/kpi-card'
 import KpiBand from '@/components/shared/kpi-band'
@@ -141,15 +142,11 @@ export default function CsvMigrationsV8() {
         <Card key="import" layout="vertical" padding="default" gap="var(--polish-space-card)" aria-labelledby="csv-import-title">
           <CardHeader title="CSVから取り込む" titleId="csv-import-title" headingLevel={3} size="content" />
           <CsvTemplateDownload headers={FRIEND_IMPORT_HEADERS} name="友だち情報" />
-          <FileDropzone
-            className={styles.drop}
-            variant="upload"
-            disabled={m.manageLocked || m.busy}
+          <MediaSlot kind="file" chooseLabel="CSVを選ぶ" limits={[{ accept: ".csv,text/csv", maxBytes: 5 * 1024 * 1024 }]} disabled={m.manageLocked || m.busy}
             title="CSVを追加"
-            hint={<>ドラッグ＆ドロップ<br />またはクリックしてファイルをアップロード<br />（1ファイル5メガバイト以内・UTF-8 の CSV）</>}
+            help="UTF-8 の CSV に対応しています。"
             accept=".csv,text/csv"
-            onFiles={(files) => void m.onPickFile(files[0] ?? null)}
-          />
+            onFile={file => void m.onPickFile(file)} />
           {m.file ? (
             <AttachmentRow name={m.file.name} meta={`${formatNumber(m.rows.length)} 行・${formatImportBytes(m.file.size)}`} onRemove={() => void m.onPickFile(null)} />
           ) : null}

@@ -21,7 +21,7 @@ export default function Button({
   ref,
   ...rest
 }: {
-  variant?: 'counter' | 'compact-secondary' | 'stamp-primary' | 'stamp-choice' | 'stamp-reward' | 'inline-action' | 'inline-danger' | 'notify-text' | 'restaurant-date' | 'restaurant-arrow' | 'restaurant-day' | 'restaurant-control' | 'restaurant-time' | 'course-option' | 'choice' | 'backdrop' | 'calendar' | 'weekday' | 'row' | 'night-cta' | 'night-text' | 'sound' | 'send' | 'slot-row' | 'reward-row' | 'overlay-bell' | 'segment' | 'primary' | 'secondary' | 'danger' | 'text' | 'text-action' | 'icon' | 'arrow' | 'notify' | 'chip' | 'tab' | 'panels-tab' | 'option' | 'optionRow' | 'day' | 'time' | 'calendarDay' | 'overlay' | 'nightAction' | 'nightText' | 'nightSound' | 'nightSend' | 'switch' | 'link' | 'plain' | 'menuRow';
+  variant?: 'card-action' | 'card-danger' | 'counter' | 'compact-secondary' | 'stamp-primary' | 'stamp-choice' | 'stamp-reward' | 'inline-action' | 'inline-danger' | 'notify-text' | 'restaurant-date' | 'restaurant-arrow' | 'restaurant-day' | 'restaurant-control' | 'restaurant-time' | 'course-option' | 'choice' | 'backdrop' | 'calendar' | 'weekday' | 'row' | 'night-cta' | 'night-text' | 'sound' | 'send' | 'slot-row' | 'reward-row' | 'overlay-bell' | 'segment' | 'primary' | 'secondary' | 'danger' | 'text' | 'text-action' | 'icon' | 'arrow' | 'notify' | 'chip' | 'tab' | 'panels-tab' | 'option' | 'optionRow' | 'day' | 'time' | 'calendarDay' | 'overlay' | 'nightAction' | 'nightText' | 'nightSound' | 'nightSend' | 'switch' | 'link' | 'plain' | 'menuRow';
   selected?: boolean;
   unavailable?: boolean;
   waitlisted?: boolean;
@@ -39,12 +39,15 @@ export default function Button({
   const tone = variant in aliases ? aliases[variant as keyof typeof aliases] : variant as Exclude<typeof variant, keyof typeof aliases>;
   const base = 'liff-press focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:opacity-50';
   const action = 'flex w-full items-center justify-center gap-2 rounded-(--liff-radius) px-4 font-bold';
+  const cardAction = 'flex min-h-12 w-full items-center justify-center gap-2 rounded-(--liff-radius) border border-liff-line-strong px-3 text-sm font-semibold whitespace-nowrap';
   const choice = selected
     ? 'bg-liff-soft outline-2 -outline-offset-1 outline-liff-primary'
     : unavailable
       ? 'bg-liff-off-bg outline-1 -outline-offset-1 outline-liff-line'
       : 'bg-canvas outline-1 -outline-offset-1 outline-liff-line';
   const tones = {
+    'card-action': `${cardAction} text-ink`,
+    'card-danger': cardAction,
     counter: 'liff-hit inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-(--liff-radius-stamp-control) border border-liff-line-strong bg-canvas text-liff-sub shadow-(--liff-control-shadow)',
     'compact-secondary': `${action} min-h-9 border border-liff-line-strong bg-canvas text-[13px] leading-5 font-semibold text-ink shadow-(--liff-control-shadow)`,
     'stamp-primary': 'flex min-h-12 w-full items-center justify-center gap-2 rounded-(--liff-radius-stamp-control) border border-liff-primary bg-liff-primary px-4 text-[13px] leading-5 font-semibold text-(--liff-on-primary) shadow-(--liff-card-shadow)',
@@ -96,7 +99,7 @@ export default function Button({
     link: 'liff-hit inline-flex min-h-5 items-center gap-1 text-[13px] font-bold whitespace-nowrap text-info-link',
     nightSend: 'liff-hit flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-full bg-liff-primary text-white',
   };
-  const skin = tone === 'nightAction' ? `${styles.skin} ${styles.nightAction}` : styles.skin;
+  const skin = tone === 'card-action' || tone === 'card-danger' ? `${styles.skin} ${styles.cardAction}${tone === 'card-danger' ? ` ${styles.cardDanger}` : ''}` : tone === 'nightAction' ? `${styles.skin} ${styles.nightAction}` : styles.skin;
   const content = tone === 'switch' ? <><span aria-hidden="true" className={`block h-4 w-4 rounded-full bg-canvas shadow transition-transform ${selected ? 'translate-x-4' : 'translate-x-0'}`} />{children}</> : tone === 'nightSend' && typeof children === 'string' ? <><Icon name="send" className="h-[18px] w-[18px]" /><span className="sr-only">{children}</span></> : children;
   if (href !== undefined) {
     return <a href={href} target={external ? '_blank' : undefined} rel={external ? 'noreferrer' : undefined} className={`${base} ${tones[tone]} ${skin} ${className}`} style={rest.style}>{content}</a>;

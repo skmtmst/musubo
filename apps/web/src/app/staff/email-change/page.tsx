@@ -72,7 +72,7 @@ export default function StaffEmailChangePage() {
             <p className="mt-5 text-sm leading-7 text-ink-secondary">
               「変更を確定する」を押すと、このメールアドレスへの変更が完了します。
             </p>
-            {error && <Notice appearance="embedded" tone="danger" message={error} className="mt-4" />}
+            {error && <Notice tone="danger" message={error} className="mt-4" />}
             <div className="mt-6">
               <Button type="button" variant="primary" disabled={view === 'submitting'} onClick={() => void applyChange()} busy={view === 'submitting'} busyLabel="確定中…">変更を確定する
               </Button>
@@ -80,7 +80,7 @@ export default function StaffEmailChangePage() {
           </>
         )}
         {view === 'complete' && (
-          <Notice appearance="embedded" tone="success" className="mt-5">
+          <Notice tone="success" className="mt-5">
             <p className="font-bold">メールアドレスを変更しました</p>
             <p className="mt-2 text-sm leading-6">次回から新しいメールアドレスが使われます。</p>
           </Notice>

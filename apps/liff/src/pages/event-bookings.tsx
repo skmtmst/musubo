@@ -324,8 +324,8 @@ export default function EventBookings() {
                           </Button>
                         </div>
                         {canCancel(b) && (
-                              <ActionGroup>
-                                <Button variant="secondary"
+                              <ActionGroup equalWidth>
+                                <Button variant="card-action"
                                   type="button"
                                   onClick={() => {
                                     void openChange(b);
@@ -334,7 +334,7 @@ export default function EventBookings() {
                                 >
                                   時間を変える
                                 </Button>
-                                <Button variant="secondary"
+                                <Button variant="card-danger"
                                   type="button"
                                   onClick={() => {
                                     setActionError(null);
@@ -347,15 +347,15 @@ export default function EventBookings() {
                               </ActionGroup>
                             )}
                             {canLeaveWaitlist(b) && (
-                              <ActionGroup>
-                                <Button variant="secondary" disabled={busy} onClick={() => { setActionError(null); setPendingCancel(b); }}>
+                              <ActionGroup equalWidth>
+                                <Button variant="card-danger" disabled={busy} onClick={() => { setActionError(null); setPendingCancel(b); }}>
                                   キャンセル待ちをやめる
                                 </Button>
                               </ActionGroup>
                             )}
                             {style === 'lesson' && tab === 'upcoming' && b.makeup?.enabled
                               && (b.status === 'requested' || b.status === 'confirmed') && Date.parse(b.slot_starts_at) > Date.now()
-                              ? <Button variant="secondary" disabled={busy} onClick={() => { setAbsenceNotice(null); setAbsence(b); }}>欠席する</Button> : null}
+                              ? <Button variant="card-danger" disabled={busy} onClick={() => { setAbsenceNotice(null); setAbsence(b); }}>欠席する</Button> : null}
                       </Card>
                     </li>
                   );

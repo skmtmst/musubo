@@ -1,5 +1,5 @@
 'use client'
-import SegmentedControl from '@/components/shared/segmented'
+import ListToolbar, { ListFilterChoices } from '@/components/shared/list-toolbar'
 import { useListUrlValue } from '@/components/shared/list-url-state'
 import { createPageReturnHref } from '@/components/shared/create-page'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
@@ -13,7 +13,7 @@ import Dialog from '@/components/shared/dialog'
 import KpiCard from '@/components/shared/kpi-card'
 import KpiBand from '@/components/shared/kpi-band'
 import ListState from '@/components/shared/list-state'
-import { OpsListPage, OpsListToolbar } from './list-page'
+import { OpsListPage } from './list-page'
 import { DataTable, TableHeadRow, Th, Td, Tr, NameCell, RowNameLink, DateCell } from '@/components/shared/table'
 import StatusBadge, { type StatusBadgeTone } from '@/components/shared/status-badge'
 import { TextField } from '@/components/shared/text-field'
@@ -149,9 +149,9 @@ export default function OpsTenantsV8() {
           <KpiCard presentation="cell" icon={<CreditCard size={16} aria-hidden="true" />} title="決済失敗" value={summary ? summary.pastDue : null} unit="社" detail={pastDue ? pastDue.name : 'Stripe で支払いが止まっている'} loading={kpiLoading} />
           <KpiCard presentation="cell" icon={<Pause size={16} aria-hidden="true" />} title="停止中" value={summary ? summary.suspended : null} unit="社" detail={suspended ? suspended.name : '運営が止めた契約先'} loading={kpiLoading} />
         </KpiBand>}
-        toolbar={<OpsListToolbar
+        toolbar={<ListToolbar singleRow
           search={{ value: q, onChange: setQ, placeholder: '統括名・メール・店舗名で探す', label: '契約先を探す' }}
-          filters={<SegmentedControl aria-label="契約の状態" fit="content" value={filter} onClear={() => setFilter('')} onChange={setFilter} options={[
+          filters={<ListFilterChoices aria-label="契約の状態" value={filter} onChange={setFilter} options={[
             { value: '', label: 'すべて', count: loading || listLoadError ? undefined : rows.length },
             ...STATUS_FILTERS.map((f) => ({ value: f.key, label: f.label })),
           ]} />}

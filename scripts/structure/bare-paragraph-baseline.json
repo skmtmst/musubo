@@ -1104,12 +1104,6 @@
     "reason": "application-detail.module.css: .modalBody > p:first-of-type が本文サイズを指定"
   },
   {
-    "file": "apps/web/src/v8/ops/applications.tsx",
-    "fingerprint": "2d1c50c1e15e9d1950415f3a38a693f99f1f9fcba29926c24500839129e379be",
-    "count": 1,
-    "reason": "apps/web/src/v8/ops/applications.module.css: .panel header p { font-size: var(--text-body) }"
-  },
-  {
     "file": "apps/web/src/v8/ops/billing-condition-editor.tsx",
     "fingerprint": "0f102d5774fb387d8624eb3809cf440910f51bfffc4d56fa10d8399bcab70735",
     "count": 1,

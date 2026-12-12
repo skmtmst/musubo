@@ -1,5 +1,6 @@
 'use client'
 
+import { ListPageSection } from '@/components/templates'
 import { PageHeading } from '@/components/templates/page-frame'
 
 import { useEffect, useState } from 'react'
@@ -177,7 +178,8 @@ export default function BookingSalesPage() {
           valueAction={{ label: `${tile.label}の明細を開く`, expanded: openTile === tile.key, onClick: () => setOpenTile((current) => current === tile.key ? null : tile.key) }} />)}
       </KpiBand>
 
-      <div className={`${styles.detail} ${openDetail ? styles.detailOpen : ''}`}>
+      <ListPageSection inset="parent">
+      <div hidden={!openDetail} className={`${styles.detail} ${openDetail ? styles.detailOpen : ''}`}>
         {openDetail ? (
           <div className={styles.detailCard}>
             <h2 className={styles.detailTitle}>{openDetail.detailTitle}</h2>
@@ -245,6 +247,7 @@ export default function BookingSalesPage() {
         売上は、確定した予約のメニューの料金で数えます。決済をつないだ店は、実際の入金で数えます。上の数を押すと、その明細が開きます。
         {summary.revenueSource === 'paid' ? '（今は決済の入金で数えています）' : null}
       </p>
+      </ListPageSection>
     </div>
   )
 }

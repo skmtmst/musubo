@@ -1,4 +1,6 @@
 'use client'
+
+import { contentExcerpt } from '@/lib/broadcast-summary'
 import { useBroadcastStepUp } from './step-up-operation'
 
 import { requestUnsavedAction } from '@/lib/unsaved-action'
@@ -1331,7 +1333,7 @@ export default function BroadcastForm({
     {saveConflict.conflict ? <SaveConflictBand title="ほかの担当者が先に配信を保存しました" onCompare={() => void saveConflict.compare()} compareBusy={saveConflict.compareBusy} onReload={() => void saveConflict.reloadLatest()} /> : null}
     <SaveConflictCompareDialog open={saveConflict.compareOpen} busy={saveConflict.compareBusy} error={saveConflict.compareError} onCancel={saveConflict.closeCompare} onReload={() => void saveConflict.reloadLatest()} lines={saveConflict.latest ? [
       { text: `名前：入力 ${title} ／ 最新 ${saveConflict.latest.title}`, kind: title === saveConflict.latest.title ? undefined : 'change' },
-      { text: `本文：入力 ${bubbles.map((bubble) => String(bubble.content.text ?? '')).join(' / ')} ／ 最新 ${saveConflict.latest.messageContent}`, kind: 'change' },
+      { text: `本文：入力 ${bubbles.map((bubble) => contentExcerpt(bubble.type, bubble.type === 'text' ? String(bubble.content.text ?? '') : JSON.stringify(bubble.content), 160)).join(' / ')} ／ 最新 ${saveConflict.latest.messageType === 'text' ? saveConflict.latest.messageContent : contentExcerpt(saveConflict.latest.messageType, saveConflict.latest.messageContent, 160)}`, kind: 'change' },
       { text: `配信時刻：入力 ${scheduledDate} ${scheduledTime} ／ 最新 ${saveConflict.latest.scheduledAt ?? '今すぐ'}`, kind: 'change' },
     ] : null} />
     {currentStep && error ? (

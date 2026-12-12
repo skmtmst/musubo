@@ -105,7 +105,7 @@ export default function Turnstile({
 
   if (!TURNSTILE_SITE_KEY) {
     return (
-      <Notice tone="warn" appearance="embedded" className="w-full">
+      <Notice tone="warn" className="w-full">
         ロボット対策の設定が済んでいないため、この環境では送信できません。運営にお問い合わせください。
       </Notice>
     )

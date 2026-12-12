@@ -1,4 +1,5 @@
 'use client'
+import {useCustomerLook} from '@/components/shared/use-customer-look'
 import type { ReactNode } from 'react'
 import { withHonorific } from '@line-crm/shared'
 import Button from '@/components/shared/button'
@@ -55,6 +56,8 @@ export default function SeatWaitlistPage() {
   const writeLock = role === null ? undefined : lockUnless(canWrite)
   const [url, setUrl] = useListUrlState(URL_DEFAULTS)
   const stores = useWaitlistStore(accountId, url.store)
+  const {look:customerLook}=useCustomerLook(stores.store?.line_account_id??null)
+  const waitlistDisabled=!!stores.store&&(customerLook?.waitlistEnabled===false||customerLook?.showFullSlots===false)
   const storeId = stores.storeId
   const load = useSeatWaitlist(accountId, storeId, LISTED_STATUSES, Boolean(accountId && storeId))
   const cancel = useSeatWaitlistCancel({ accountId, storeId, storeName: stores.store?.name, scope: load.scope, reload: load.reload })
@@ -152,6 +155,7 @@ export default function SeatWaitlistPage() {
       {entries && load.truncated ? (
         <Notice tone="warn" message={`キャンセル待ちが多いため、状態ごとに希望の日時の古い順で${SEAT_WAITLIST_SERVER_LIMIT}件までを出しています。数の帯と一覧に入っていない待ちがあります。`} />
       ) : null}
+      {waitlistDisabled?<Notice tone="info">この店では使っていません。登録済みのキャンセル待ちは残り、空きが出たときのお知らせは続きます。</Notice>:null}
       {body}
     </ListPage>
   )

@@ -31,7 +31,7 @@
 .detailOpen {
   max-height: var(--tpl-bks-detail-open-max-h);
   opacity: 1;
-  margin-bottom: var(--tpl-bks-detail-open-mb);
+  margin-bottom: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -184,7 +184,7 @@
 .note {
   font-size: var(--tpl-bks-note-size);
   color: var(--color-ink-faint);
-  margin-top: var(--tpl-bks-note-mt);
+  margin-top: 0;
 }
 
 .center {

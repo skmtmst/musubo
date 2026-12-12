@@ -12,7 +12,8 @@ import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import { Steps } from '@/components/templates/steps'
 import Checkbox from '@/components/shared/checkbox'
-import FileDropzone, { AttachmentRow } from '@/components/shared/file-drop'
+import { AttachmentRow } from '@/components/shared/file-drop'
+import MediaSlot from '@/components/shared/media-slot'
 import ListState from '@/components/shared/list-state'
 import Pagination from '@/components/shared/pagination'
 import Select from '@/components/shared/select'
@@ -200,15 +201,12 @@ export default function UidMigrationV8({ m }: { m: UidMigrationState }) {
         </div>
         <div style={{ marginTop: 12 }}>
           <CsvTemplateDownload headers={UID_IMPORT_HEADERS} name="UID対応表" />
-          <FileDropzone
-            title="対応表のCSVをここに置く"
-            hint="old_uid・new_uid 列のCSVを選びます"
+          <MediaSlot kind="file" chooseLabel="CSVを選ぶ" title="対応表のCSVをここに置く"
+            help="old_uid・new_uid 列のCSVを選びます"
             accept=".csv,text/csv"
-            chooseLabel="CSVをアップロード"
             disabled={!canDecideItems || busy}
             lockedReason={managerLockReason}
-            onFiles={(files) => void onUidFile(files)}
-          />
+            onFile={file => void onUidFile([file])} />
         </div>
         <div style={{ marginTop: 8 }}>
           {file ? (
