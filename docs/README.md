@@ -1854,3 +1854,4 @@
 - [未読のエラー通知の絞り込みを修正](release-log/unreleased/0000-kenta-fix-mid-worker-02-1212.md)
 - [自動応答の複製設定の欠落を修正](release-log/unreleased/0000-kenta-fix-mid-worker-03-1212.md)
 - [LINE通知の署名検証を改善](release-log/unreleased/0000-kenta-fix-mid-worker-04-1212.md)
+- [導入時の画像保存先の作成失敗を修正](release-log/unreleased/0000-kenta-fix-mid-worker-05-1212.md)
