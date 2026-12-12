@@ -1,3 +1,4 @@
+import { encodePathSegment } from '../path.js'
 import type { HttpClient } from '../http.js'
 import type { ApiResponse, StaffMember, StaffProfile, CreateStaffInput, UpdateStaffInput } from '../types.js'
 
@@ -10,7 +11,7 @@ export class StaffResource {
   }
 
   async get(id: string): Promise<StaffMember> {
-    const res = await this.http.get<ApiResponse<StaffMember>>(`/api/staff/${id}`)
+    const res = await this.http.get<ApiResponse<StaffMember>>(`/api/staff/${encodePathSegment(id)}`)
     return res.data
   }
 
@@ -25,16 +26,16 @@ export class StaffResource {
   }
 
   async update(id: string, input: UpdateStaffInput): Promise<StaffMember> {
-    const res = await this.http.patch<ApiResponse<StaffMember>>(`/api/staff/${id}`, input)
+    const res = await this.http.patch<ApiResponse<StaffMember>>(`/api/staff/${encodePathSegment(id)}`, input)
     return res.data
   }
 
   async delete(id: string): Promise<void> {
-    await this.http.delete(`/api/staff/${id}`)
+    await this.http.delete(`/api/staff/${encodePathSegment(id)}`)
   }
 
   async regenerateKey(id: string): Promise<{ apiKey: string }> {
-    const res = await this.http.post<ApiResponse<{ apiKey: string }>>(`/api/staff/${id}/regenerate-key`)
+    const res = await this.http.post<ApiResponse<{ apiKey: string }>>(`/api/staff/${encodePathSegment(id)}/regenerate-key`)
     return res.data
   }
 }
