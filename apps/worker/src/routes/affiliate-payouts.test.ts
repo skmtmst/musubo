@@ -4,6 +4,7 @@ import type { Env } from '../worker-env.js';
 
 const dbMocks = {
   previewAffiliateAccountSettlement: vi.fn(),
+  getClosedAccountSettlement: vi.fn(),
   closeAffiliateAccountSettlement: vi.fn(),
   createAffiliatePayoutBatch: vi.fn(),
   getAffiliatePayoutBatchExport: vi.fn(),
@@ -296,3 +297,20 @@ it('keeps finite numeric payout amounts numeric, including negative adjustments'
   expect((await request('/api/affiliate-payout-batches/batch-1/export', { method: 'POST', body: { lineAccountId: 'account-1', expectedVersion: 1 }, headers: { 'Idempotency-Key': 'negative-amount-test', 'X-Step-Up-Token': 'fresh' } })).status).toBe(200);
   expect(new TextDecoder().decode(bucket.put.mock.calls[0][1])).toContain('ﾀﾅｶ,-500\r\n');
 });
+it('準備の再開はowner/adminだけが読め、他社・対象外の店は404',async()=>{
+ const path='/api/affiliate-settlements/current?lineAccountId=account-1&periodFrom=2026-12-01&periodTo=2026-12-31'
+ dbMocks.getClosedAccountSettlement.mockResolvedValue({settlementId:'s1',batch:{id:'b1',version:1,totalAmount:5000,lineCount:1,state:'created'}})
+ for(const role of ['owner','admin'] as const)expect((await request(path,{role})).status).toBe(200)
+ expect((await request(path,{role:'staff',permissions:['affiliate.report.view']})).status).toBe(403)
+ dbMocks.getClosedAccountSettlement.mockClear()
+ accountAccess.getVisibleLineAccountScope.mockResolvedValueOnce({allowedAccountIds:['other-shop']})
+ expect((await request(path)).status).toBe(404)
+ expect(dbMocks.getClosedAccountSettlement).not.toHaveBeenCalled()
+})
+it('他社の準備を出力しようとしても404で銀行情報を読まない',async()=>{
+ dbMocks.getAffiliatePayoutBatchExport.mockResolvedValueOnce(null)
+ const result=await request('/api/affiliate-payout-batches/other-tenant-batch/export',{method:'POST',body:{lineAccountId:'account-1',expectedVersion:1},headers:{'Idempotency-Key':'foreign-payout-1','X-Step-Up-Token':'fresh-token'}})
+ expect(result.status).toBe(404)
+ expect(dbMocks.getAffiliatePayoutBatchExport).toHaveBeenCalledWith(env.DB,{tenantId:'tenant-1',lineAccountId:'account-1',batchId:'other-tenant-batch'})
+ expect(dbMocks.decryptCredential).not.toHaveBeenCalled()
+})
