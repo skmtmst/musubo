@@ -959,7 +959,7 @@ export default function MediaLibraryListV8() {
   ]
 
   return (
-    <SaveErrorScope errors={saveErrors}><ListPage heightMode="content"
+    <SaveErrorScope errors={saveErrors}><ListPage createPlacement="narrow-heading" heightMode="content"
       skeleton
       contentInset
       boardId="O7hUt7"
