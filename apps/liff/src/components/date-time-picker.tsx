@@ -77,6 +77,7 @@ function groupSlots(
   const limitedOnly = new Set<string>();
   for (const bucket of buckets) {
     for (const s of bucket.slots ?? []) {
+      if (s.state === 'closed') continue;
       hasSlot[s.date] = true;
       const limited = s.state === 'limited';
       const open = !((s.remaining ?? 1) <= 0 || s.state === 'full' || s.state === 'closed');

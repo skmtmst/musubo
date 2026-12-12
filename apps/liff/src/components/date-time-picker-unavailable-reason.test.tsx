@@ -81,7 +81,9 @@ describe('予約できない理由の札', () => {
       { date: '2026-11-04', start: '10:00', end: '11:00' },
       { date: '2026-11-05', start: '10:00', end: '11:00', state: 'closed', remaining: 0 },
     ] }] });
-    draw(); expect(await screen.findByRole('button', { name: '11月5日 満席' })).toHaveProperty('disabled', true);
+    draw(); expect(await screen.findByRole('button', { name: '11月5日 空きなし' })).toHaveProperty('disabled', true);
+    expect(screen.queryByRole('button', { name: '11月5日 満席' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /空いたら知らせる/ })).toBeNull();
   });
 
   it('1日送りで締切の日を見ても満席や通知と誤案内しない', async () => {

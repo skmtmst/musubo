@@ -916,7 +916,7 @@ it('追加メニューは空き枠検索と選択時の終了時刻に含まれ�
 
 it('7日の帯と1日送り・端末カレンダーで同じ日を選ぶ', async () => {
   const { onSelect } = renderPicker();
-  await screen.findByRole('button', { name: '10月16日 空きあり' });
+  await screen.findByRole('button', { name: '10月16日 空きあり', pressed: true });
   expect(screen.getByRole('group', { name: '日付' }).querySelectorAll('button')).toHaveLength(7);
   expect(screen.getByRole('button', { name: '日にちを選ぶ' }).textContent).toContain('10月16日');
   fireEvent.click(screen.getByRole('button', { name: '次の日' }));
