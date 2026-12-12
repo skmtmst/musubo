@@ -83,7 +83,11 @@ describe('e7ljE 監査ログの絵合わせ', () => {
     expect(body).toContain('契約先の停止')
     expect(body).toContain('個人情報の表示')
     expect(body).toContain('運営メンバー')
-    expect(body).toContain('記録は運営メンバーでも消せません。理由は4文字以上が必須です。')
+    const listHelp = host.querySelector<HTMLButtonElement>('button[aria-label="一覧の操作の説明"]')!
+    await act(async () => { listHelp.click() })
+    expect(text()).toContain('記録は運営メンバーでも消せません。理由は4文字以上が必須です。')
+    await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    expect(listHelp.getAttribute('aria-expanded')).toBe('false')
     // IP の列は出さない
     expect(body).not.toContain('203.0.113.1')
   })

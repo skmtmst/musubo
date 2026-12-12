@@ -21,10 +21,9 @@ import KpiCard from '@/components/shared/kpi-card'
 import { KpiDelta } from '@/v8/dashboard'
 import ListState from '@/components/shared/list-state'
 import PeriodPicker from '@/components/shared/period-picker'
-import { OpsHead } from './shell'
 import { OPS_READONLY_LOCK_REASON, useOpsReadOnlyState } from './use-ops-read-only'
-import { PageFrame } from '@/components/templates/page-frame'
-import { DashboardColumns } from '@/components/templates/dashboard-page'
+import { PageContent } from '@/components/templates/page-frame'
+import { DashboardPage, DashboardColumns } from '@/components/templates/dashboard-page'
 import Card from '@/components/shared/card'
 import SectionHeader from '@/components/shared/section-header'
 import { GridTable, GridHeadRow, GridRow, GridCell, GridNameCell } from '@/components/shared/grid-table'
@@ -150,24 +149,26 @@ export default function OpsDashboardV8() {
   const loading = data === null && !error
 
   return (
-    <PageFrame kind="dashboard" boardId="CyW0E" standalone>
-      <OpsHead
+    <DashboardPage boardId="CyW0E"
         title="ダッシュボード"
-        description="契約先の売上・使用量・お問い合わせを見て、要対応から片づけます。"
+        help="契約先の売上・使用量・お問い合わせを見て、要対応から片づけます。"
         actions={<PeriodPicker days={PERIODS.findIndex((item) => item.value === period)} choices={PERIODS.map((item, index) => ({ days: index, label: item.label }))} onChange={(value) => setPeriod(PERIODS[value].value)} />}
-      />
+      tabs={data?.generatedAt ? <ActivityTime>{formatDateTime(data.generatedAt)}時点</ActivityTime> : undefined}
+      notice={data && error ? <Notice tone="danger">{error}</Notice> : undefined}
+      >
+      <PageContent>
+      {!data && error ? undefined : <KpiBand>
+            <KpiCard presentation="cell" icon={<Wallet size={16} aria-hidden="true" />} title="契約中の月額合計" value={null} unit="" valueText={k ? formatYen(k.contractMonthlyTotal) : undefined} detail={k && data ? <span title={contractDetail(k.active, k.byPlan, k.filledByListPriceCount)}>{`契約中 ${k.active}・決済失敗 ${data.alerts.pastDue}（トライアルは入れない）`}</span> : emptyValue('unknown')} loading={loading} />
+            <KpiCard presentation="cell" icon={<Banknote size={16} aria-hidden="true" />} title="今月の売上" value={null} unit="" valueText={k ? formatYen(k.revenueThisMonth) : undefined} delta={k && Number.isFinite(k.revenueDelta) ? <>{k.revenueDelta > 0 ? <ArrowUp size={16} aria-hidden="true" /> : k.revenueDelta < 0 ? <ArrowDown size={16} aria-hidden="true" /> : null}<KpiDelta current={k.revenueDelta} previous={0} better="high" unit="円" basis={{ short: '前月比', reading: '前月' }} /></> : undefined} detail={data && k ? <span title={revenueDetail(k.revenueDelta, k.refundsThisMonth)}>{`決済失敗 ${data.alerts.pastDue} 社`}</span> : emptyValue('unknown')} description={k ? `今月の売上（入金済み）・${revenueDetail(k.revenueDelta, k.refundsThisMonth)}` : '今月に入金済みの売上です。'} loading={loading} />
+            <KpiCard presentation="cell" icon={<Hourglass size={16} aria-hidden="true" />} title="トライアル中" value={k ? k.trialing : null} unit="社" detail={data && k ? <span title={`新規 ${k.newInPeriod}件・新規トライアル ${k.newTrialsInPeriod}件・解約 ${k.churnInPeriod}件・解約率 ${k.churnRate.toFixed(1)}%`}>{`期限 3日以内 ${data.alerts.trialEndingSoon}`}</span> : emptyValue('unknown')} loading={loading} />
+          </KpiBand>}
+
 
       {!data && error ? (
         <ListState permissionScope="ops" kind="error" error={errorCause} title="ダッシュボードを表示できませんでした" description={isForbiddenOrRateLimited(errorCause) ? undefined : error} onRetry={() => load({ userInitiated: true })} />
       ) : (
-        <div className={parts.stack}>
-          {error ? <Notice tone="danger" className={parts.alertNoticePlacement} >{error}</Notice> : null}
-          {data?.generatedAt ? <ActivityTime>{formatDateTime(data.generatedAt)}時点</ActivityTime> : null}
-          <KpiBand>
-            <KpiCard presentation="cell" icon={<Wallet size={16} aria-hidden="true" />} title="契約中の月額合計" value={null} unit="" valueText={k ? formatYen(k.contractMonthlyTotal) : undefined} detail={k && data ? <span title={contractDetail(k.active, k.byPlan, k.filledByListPriceCount)}>{`契約中 ${k.active}・決済失敗 ${data.alerts.pastDue}（トライアルは入れない）`}</span> : emptyValue('unknown')} loading={loading} />
-            <KpiCard presentation="cell" icon={<Banknote size={16} aria-hidden="true" />} title="今月の売上" value={null} unit="" valueText={k ? formatYen(k.revenueThisMonth) : undefined} delta={k && Number.isFinite(k.revenueDelta) ? <>{k.revenueDelta > 0 ? <ArrowUp size={16} aria-hidden="true" /> : k.revenueDelta < 0 ? <ArrowDown size={16} aria-hidden="true" /> : null}<KpiDelta current={k.revenueDelta} previous={0} better="high" unit="円" basis={{ short: '前月比', reading: '前月' }} /></> : undefined} detail={data && k ? <span title={revenueDetail(k.revenueDelta, k.refundsThisMonth)}>{`決済失敗 ${data.alerts.pastDue} 社`}</span> : emptyValue('unknown')} description={k ? `今月の売上（入金済み）・${revenueDetail(k.revenueDelta, k.refundsThisMonth)}` : '今月に入金済みの売上です。'} loading={loading} />
-            <KpiCard presentation="cell" icon={<Hourglass size={16} aria-hidden="true" />} title="トライアル中" value={k ? k.trialing : null} unit="社" detail={data && k ? <span title={`新規 ${k.newInPeriod}件・新規トライアル ${k.newTrialsInPeriod}件・解約 ${k.churnInPeriod}件・解約率 ${k.churnRate.toFixed(1)}%`}>{`期限 3日以内 ${data.alerts.trialEndingSoon}`}</span> : emptyValue('unknown')} loading={loading} />
-          </KpiBand>
+        <>
+
 
           <DashboardColumns layout="cards" cardHeight="natural">{[
             <Card key="alerts" aria-label="要対応" contentPadding="var(--polish-space-section)" layout="vertical" gap="normal">
@@ -260,9 +261,10 @@ export default function OpsDashboardV8() {
           ]}</DashboardColumns>
 
           <OpsFirstRunCard period={period} />
-        </div>
+        </>
       )}
 
+      </PageContent>
       <Dialog
         open={showUnregistered}
         title="契約者専用LINEに未登録の権限者"
@@ -287,7 +289,7 @@ export default function OpsDashboardV8() {
           <ListState permissionScope="ops" kind="error" error={unregisteredErrorCause} title="未登録の人を表示できませんでした" description={isForbiddenOrRateLimited(unregisteredErrorCause) ? undefined : unregisteredError} onRetry={() => openUnregistered()} />
         ) : <ListState permissionScope="ops" kind="loading" title="読み込んでいます" />}
       </Dialog>
-    </PageFrame>
+    </DashboardPage>
   )
 }
 
