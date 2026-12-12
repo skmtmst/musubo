@@ -114,7 +114,7 @@ function AnalyticsInnerV8({ slots }: { slots?: AnalyticsSlotsV8 }) {
   const exportReason = exportReady ? undefined : tab === 'segments' ? 'この見かたではCSVを書き出せません。'
     : exportAction?.scope === scope ? exportAction.disabledReason : '書き出す集計結果を確認しています。'
   const actions = <>
-    <CsvExportButton variant="text" className={readOnly ? undefined : styles.csvButton} disabled={!exportReady} disabledReason={exportReason} onClick={() => exportAction?.scope === scope && exportAction.onClick()}><Download size={16} aria-hidden="true" />CSVで書き出す</CsvExportButton>
+    <CsvExportButton unavailable={exportAction?.scope === scope && exportAction.unavailable} variant="text" className={readOnly ? undefined : styles.csvButton} disabled={!exportReady} disabledReason={exportReason} onClick={() => exportAction?.scope === scope && exportAction.onClick()}><Download size={16} aria-hidden="true" />CSVで書き出す</CsvExportButton>
     {canManage
       ? <Button variant="primary" lockedReason={manageReason} href="/analytics/reports/new"><Plus size={16} aria-hidden="true" />レポートを作る</Button>
       : <Button variant="primary" lockedReason={manageReason} disabled={!manageReason}><Plus size={16} aria-hidden="true" />レポートを作る</Button>}

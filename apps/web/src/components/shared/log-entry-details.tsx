@@ -17,7 +17,7 @@ function facts(entry: LogEntryFacts) {
 
 export function LogEntryCopy({ entry, canCopy = false }: { entry: LogEntryFacts; canCopy: boolean | undefined }) {
   if (!canCopy) return null
-  return <CopyTextButton value={facts(entry).map(([label, value]) => `${label}：${value}`).join('\n')} aria-label="この記録をコピー" feedbackDurationMs={1600} />
+  return <div className={styles.copyRow}><CopyTextButton variant="secondary" value={facts(entry).map(([label, value]) => `${label}：${value}`).join('\n')} aria-label="この記録をコピー" feedbackDurationMs={1600} /></div>
 }
 
 export default function LogEntryDetails({ entry, onClose, canCopy = false }: { entry: LogEntryFacts | null; onClose: () => void; canCopy: boolean | undefined }) {

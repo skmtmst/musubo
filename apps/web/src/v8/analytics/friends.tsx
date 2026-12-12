@@ -140,7 +140,7 @@ export default function FriendsV8({ accountId }: { accountId: string }) {
     downloadCsv(csvFileName("友だち分析"), [['日付', '増えた', '減った', '差し引き'], ...daysList.map((day) => [day.date, day.added, day.removed, day.net])])
   }
   const exportReason = state.loading ? '集計結果を読み込んでいます。' : state.error || (daysShown && daysList === null ? '日ごとの集計データを読み込めませんでした。' : overview?.stateReason || (overview ? knownValue(METRIC_STATE_TEXT, overview.state, '集計結果を確認できません。') : '集計結果を確認できません。'))
-  useRegisterExport(exportCsv, !canExport, exportReason)
+  useRegisterExport(exportCsv, !canExport, exportReason, Boolean(state.error || (daysShown && daysList === null)))
 
   if (!state.data || !overview) {
     return <ListPageSection>

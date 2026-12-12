@@ -335,7 +335,7 @@ export default function CrossV8({ accountId, canManage, renderSave }: { accountI
     ])
   }
   const exportReason = fieldsLoading ? '友だち情報欄を読み込んでいます。' : fieldsError || error || (loading ? (crossQueue?.state === 'running' ? '集計しています。' : '集計の完了を待っています。') : crossRunId ? (crossAutoStopped ? '集計結果をもう一度確認してください。' : '集計の完了を待っています。') : '集計してから書き出してください。')
-  useRegisterExport(exportCross, !crossResult, exportReason)
+  useRegisterExport(exportCross, !crossResult, exportReason, Boolean(fieldsError || error))
 
   const openAudience = async (to: 'friends' | 'broadcast') => {
     if (!picked || !crossResultId) return

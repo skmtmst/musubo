@@ -91,18 +91,15 @@ it.each([
   expect(URL.createObjectURL).not.toHaveBeenCalled(); expect(m.exportReport).not.toHaveBeenCalled()
 })
 
-it.each(['friends', 'reactions', 'routes', 'usage', 'url-clicks', 'saved', 'cross', 'funnel', 'conversion-report'])('%s：同じ無効状態のまま取得失敗へ理由を更新する', async tab => {
+it.each(['friends', 'reactions', 'routes', 'usage', 'url-clicks', 'saved', 'cross', 'funnel', 'conversion-report'])('%s：取得失敗は本文に集約し、見出しの書き出し操作を隠す', async tab => {
   const pending = deferred<never>()
   const request = ({ friends: m.friends, reactions: m.reactions, routes: m.routes, usage: m.usage, 'url-clicks': m.urls, saved: m.saved, cross: m.fields, funnel: m.funnels, 'conversion-report': m.report })[tab]!
   request.mockReturnValue(pending.promise); m.tab = tab; render(<AnalyticsV8 />)
-  const initial = headerCsv().getAttribute('aria-description')
+  expect(headerCsv().disabled).toBe(true)
   await act(async () => { pending.reject(new Error('模擬の取得失敗')) })
-  await waitFor(() => expect(headerCsv().getAttribute('aria-description')).not.toBe(initial))
-  const expected = tab === 'saved' ? '保存した分析を読み込めないため書き出せません。' : tab === 'cross' ? '友だち情報欄を読み込めませんでした'
-    : tab === 'funnel' ? 'ファネルを読み込めませんでした' : tab === 'conversion-report' ? '成果レポートを読み込めませんでした'
-      : tab === 'url-clicks' ? '集計結果を取得できず、CSVを書き出せません。' : '分析を表示できませんでした。時間をおいて、もう一度お試しください。'
-  expect(headerCsv().getAttribute('aria-description')).toBe(expected)
-  csvs().forEach(button => blocked(button, headerCsv().getAttribute('aria-description')!))
+  await waitFor(() => expect(within(header()).queryByRole('button', { name: 'CSVで書き出す' })).toBeNull())
+  expect(within(header()).queryByRole('status')).toBeNull()
+  expect(within(header()).getByRole('link', { name: /レポートを作る/ })).toBeTruthy()
   expect(request).toHaveBeenCalledTimes(1); expect(URL.createObjectURL).not.toHaveBeenCalled()
 })
 
@@ -150,8 +147,8 @@ it('保存した分析：一覧CSVは有効のまま、履歴CSVだけ取得中�
   await waitFor(() => expect(csvs()).toHaveLength(2))
   await waitFor(() => enabled(headerCsv())); blocked(csvs()[1], '結果の履歴を読み込んでいます。')
   await act(async () => pending.reject(new Error('履歴の模擬失敗')))
-  await waitFor(() => expect(csvs()[1].getAttribute('aria-description')).not.toBe('結果の履歴を読み込んでいます。'))
-  blocked(csvs()[1], '結果の履歴を読み込めないため書き出せません。')
+  await waitFor(() => expect(csvs()).toHaveLength(1))
+  expect(screen.getByText('結果の履歴を読み込めませんでした。')).toBeTruthy()
   expect(document.body.textContent).not.toContain('履歴の模擬失敗')
   enabled(headerCsv())
   m.snapshots.mockResolvedValue({ success: true, data: [] })
@@ -256,4 +253,24 @@ it('上部のCSVは文字ボタンのまま、レポートの主操作より前�
   expect(csv.getAttribute('data-variant')).toBe('text')
   expect(report.getAttribute('data-variant')).toBe('primary')
   expect(csv.compareDocumentPosition(report) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+})
+
+it('友だち：本文から再読込が成功すれば、見出しの書き出し操作を戻す', async () => {
+  m.friends.mockRejectedValueOnce(new Error('模擬の取得失敗')).mockResolvedValue(friends())
+  m.routes.mockResolvedValue(routes())
+  render(<AnalyticsV8 />)
+  await waitFor(() => expect(within(header()).queryByRole('button', { name: 'CSVで書き出す' })).toBeNull())
+  fireEvent.click(screen.getByRole('button', { name: 'もう一度読み込む' }))
+  await waitFor(() => enabled(headerCsv()))
+  expect(m.friends).toHaveBeenCalledTimes(2)
+})
+
+it('成果：経路概要だけ失敗しても、取得済みの成果レポートは書き出せる', async () => {
+  m.tab = 'conversion-report'
+  m.routes.mockRejectedValue(new Error('経路概要の模擬失敗'))
+  m.report.mockResolvedValue({ success: true, data: { daily: [], byDefinition: [], kpis: { netCount: 0, previousNetCount: 0 } } })
+  render(<AnalyticsV8 />)
+  await waitFor(() => enabled(headerCsv()))
+  expect(m.routes).toHaveBeenCalledOnce()
+  expect(m.report).toHaveBeenCalledOnce()
 })
