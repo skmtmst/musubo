@@ -63,3 +63,15 @@ it('フォルダ名の入力中は画面移動前に確認する', async () => {
   expect(await screen.findByRole('dialog', { name: '保存していない変更があります' })).toBeTruthy()
   expect(fx.push).not.toHaveBeenCalled()
 })
+
+it('フォルダ名が空でも保存を押せ、送らずに名前を赤く示す', async () => {
+  await act(async () => { render(<FolderPage />) })
+  const button = screen.getByRole('button', { name: 'フォルダを作る' }) as HTMLButtonElement
+  expect(button.disabled).toBe(false)
+  await act(async () => { fireEvent.click(button) })
+  expect(api.tagGroups.create).not.toHaveBeenCalled()
+  expect(screen.getByText('保存できません。フォルダ名を入れてください。')).toBeTruthy()
+  const input = screen.getByRole('textbox', { name: 'フォルダ名' })
+  expect(input.getAttribute('aria-invalid')).toBe('true')
+  expect(document.activeElement).toBe(input)
+})

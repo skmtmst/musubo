@@ -1,4 +1,5 @@
 'use client'
+import { missingInputsReason } from '@/lib/required-input-reason'
 import { Suspense, useContext, useEffect, useRef, useState } from 'react'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
@@ -151,7 +152,7 @@ function TagFolderPage() {
 
   const save = async () => {
     if (saveLock.current || saving || loadState !== 'ready' || (!editId && !selectedAccountId)) return
-    if (!name.trim()) { setNameError('フォルダ名を入力してください'); nameRef.current?.focus(); nameRef.current?.scrollIntoView({ block: 'center' }); return }
+    if (!name.trim()) { setError(''); setNameError('フォルダ名を入力してください'); nameRef.current?.focus(); nameRef.current?.scrollIntoView({ block: 'center' }); return }
     setNameError('')
     const request = { ...activeRef.current }
     saveLock.current = true
@@ -243,7 +244,7 @@ function TagFolderPage() {
             ) : null}
             <span className={styles.dialogFooterEnd}>
               <Button type="button" disabled={saving} onClick={close}>キャンセル</Button>
-              <Button type="button" variant="primary" disabled={saving || blockedReason !== null} disabledReason={blockedReason} title={blockedReason ?? undefined} onClick={() => save()} busy={saving}>
+              <Button type="button" variant="primary" disabled={saving || blockedReason !== null} missingInput={{ reason: missingInputsReason([{ label: 'フォルダ名', value: name }]), onPress: () => { void save() } }} disabledReason={blockedReason} title={blockedReason ?? undefined} onClick={() => save()} busy={saving}>
                 {editId ? <FolderCheck size={16} aria-hidden="true" /> : <FolderPlus size={16} aria-hidden="true" />}
                 {editId ? 'フォルダを保存する' : 'フォルダを作る'}
               </Button>

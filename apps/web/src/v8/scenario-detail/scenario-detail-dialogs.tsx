@@ -14,7 +14,8 @@ import { emptyValue } from '@/components/shared/empty-value'
 import FolderSelect, { folderById, folderCreator } from '@/components/shared/folder-select'
 import { Field } from '@/components/shared/form-controls'
 import Notice from '@/components/shared/notice'
-import { SaveErrorField } from '@/components/shared/save-form-errors'
+import { SaveErrorField, SaveErrorScope, useSaveErrorReveal, useSaveFormErrors } from '@/components/shared/save-form-errors'
+import { missingInputsReason } from '@/lib/required-input-reason'
 import { TextArea, TextField } from '@/components/shared/text-field'
 import VersionCompare from '@/components/shared/version-compare'
 import type { ScenarioSimulation } from '@/lib/api'
@@ -24,7 +25,7 @@ import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import type { UnsavedLeaveTarget } from '@/lib/use-unsaved-guard'
 import type { DeliveryMode, Folder, ScenarioStep, ScenarioTriggerType } from '@line-crm/shared'
 import { Copy } from 'lucide-react'
-import type { Dispatch, SetStateAction } from 'react'
+import { useCallback, useEffect, type Dispatch, type SetStateAction } from 'react'
 import { formatScheduleLabel, messageTypeOptions, ScenarioStats, ScenarioWithSteps, StepFormState, TemplateOpt } from './detail-model'
 import styles from './detail.module.css'
 import type { StartCheckItem } from './start-checklist'
@@ -154,7 +155,11 @@ export function ScenarioDetailDialogs({
   actionTarget: { hook: "step_sent" | "scenario_completed" | "choice_selected"; stepId: string | null; choiceIndex: number | null; title: string; } | null
   reloadActionCounts: () => void
 }) {
-  return (<>
+  const inputErrors = useSaveFormErrors()
+  const revealName = useCallback(() => setRenameOpen(true), [setRenameOpen])
+  useSaveErrorReveal(['name'], revealName)
+  useEffect(() => { inputErrors.reset() }, [renameOpen, duplicateOpen, inputErrors])
+  return (<SaveErrorScope errors={inputErrors}><>
       {/* 名前・説明・置き場を変える鉛筆の小窓。 */}
       <Dialog
         open={renameOpen}
@@ -194,7 +199,7 @@ export function ScenarioDetailDialogs({
             >
               閉じる
             </Button>
-            <Button variant="primary" onClick={() => void handleSaveScenario()} disabled={!editForm.name.trim() || saving} busy={saving}>
+            <Button variant="primary" onClick={() => void handleSaveScenario()} disabled={saving || !canEdit} missingInput={{ reason: missingInputsReason([{ label: 'シナリオ名', value: editForm.name }]), onPress: () => { inputErrors.apply({ name: 'シナリオ名を入力してください。' }) } }} busy={saving}>
               この内容で保存する
             </Button>
           </DialogActions>
@@ -465,7 +470,8 @@ export function ScenarioDetailDialogs({
             <Button
               variant="primary"
               onClick={() => void handleDuplicate(duplicateName)}
-              disabled={duplicating || !duplicateName.trim()}
+              disabled={duplicating || !canEdit}
+              missingInput={{ reason: missingInputsReason([{ label: '新しい名前', value: duplicateName }]), onPress: () => { inputErrors.apply({ duplicateName: '新しい名前を入力してください。' }) } }}
               busy={duplicating}
               busyLabel="複製中…"
             >
@@ -655,5 +661,5 @@ export function ScenarioDetailDialogs({
         />
       )}
 
-</>)
+</></SaveErrorScope>)
 }

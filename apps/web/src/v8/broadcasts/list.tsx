@@ -69,6 +69,7 @@ import QuickSendV8 from './quick-send'
 import styles from './list.module.css'
 import { emptyValue, EmptyCell } from '@/components/shared/empty-value';
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors';
+import { missingInputsReason } from '@/lib/required-input-reason';
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import { RefreshCover } from '@/components/shared/refresh-cover'
 import { useListSnapshot } from '@/lib/use-list-snapshot'
@@ -998,7 +999,7 @@ export default function BroadcastListV8() {
             onChange={(event) => setSavedViewName(event.target.value)}
             className={styles.saveInput}
           /></SaveErrorField>
-          <Button type="button" variant="primary" lockedReason={management.reason} disabled={!management.known || !savedViewName.trim() || savedViewBusy} onClick={() => void saveCurrentView()} busy={savedViewBusy} busyLabel="保存中">保存する</Button>
+          <Button type="button" variant="primary" lockedReason={management.reason} disabled={!management.known || savedViewBusy} missingInput={{ reason: missingInputsReason([{ label: '保存する検索の名前', value: savedViewName }]), onPress: () => { setSavedViewError(''); saveErrors.apply({ savedViewName: '保存する検索の名前を入力してください。' }) } }} onClick={() => void saveCurrentView()} busy={savedViewBusy} busyLabel="保存中">保存する</Button>
           <Button type="button" onClick={() => setSavedViewOpen(false)}>閉じる</Button>
         </div>
       ) : null}

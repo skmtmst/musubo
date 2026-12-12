@@ -1883,3 +1883,4 @@
 - [管理画面の細かな動作修正（第1便：集計・自動応答・予約・共通情報・リンク遷移）の反映履歴](release-log/unreleased/0000-kenta-fix-small-web-01-1212.md) — 反映履歴、確認 2026-12-12。
 
 - [マイページの通知説明と配信中の表示の修正履歴](release-log/unreleased/0000-kenta-fix-mid-worker-11-1212.md)
+- [名前が空の保存の案内を追加](release-log/unreleased/0000-kenta-save-a-rest-1212.md)

@@ -1,4 +1,5 @@
 'use client'
+import { missingInputsReason } from '@/lib/required-input-reason'
 import PageLoadFrame from '@/components/templates/page-load-frame'
 
 
@@ -784,7 +785,8 @@ const { saveErrors: copySaveErrors, handleDuplicate, handleDeleteScenario, handl
                       void handleSaveScenario()
                     }
                   }}
-                  disabled={saving || !editForm.name.trim()}
+                  disabled={saving || (conflict && !editForm.name.trim())}
+                  missingInput={{ reason: conflict ? null : missingInputsReason([{ label: 'シナリオ名', value: editForm.name }]), onPress: () => { stepSaveErrors.apply({ name: 'シナリオ名を入力してください。' }) } }}
                   busy={saving}
 
                 >
