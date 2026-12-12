@@ -854,16 +854,8 @@ export async function enqueuePendingOperationAlertNotifications(
         preferences = JSON.parse(recipient.notification_preferences) as typeof preferences;
       } catch { /* 旧データや破損値は従来の既定値を使う */ }
       const operations = preferences?.operations;
-      if (!recipient.line_user_id && !recipient.email) missingContactCount += 1;
-      if (recipient.line_user_id && operations?.line !== false && !suppressed
-        && !(await operationAlertNotifiedRecently(db, {
-          alertId: event.alert_id, action: event.action, staffId: recipient.id, channel: 'line', since,
-        }))) statements.push(db.prepare(
-        `INSERT OR IGNORE INTO operation_alert_notification_outbox
-           (id, event_id, line_account_id, staff_id, channel, status, attempt_count,
-            next_attempt_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, 'line', 'queued', 0, ?, ?, ?)`,
-      ).bind(crypto.randomUUID(), event.id, event.line_account_id, recipient.id, now, now, now));
+      // A1（12/12）：異常の知らせはメールだけ。LINE は店のメッセージ枠を使うので積まない。
+      if (!recipient.email) missingContactCount += 1;
       if (recipient.email && operations?.email !== false && !suppressed
         && !(await operationAlertNotifiedRecently(db, {
           alertId: event.alert_id, action: event.action, staffId: recipient.id, channel: 'email', since,
@@ -1259,12 +1251,13 @@ export async function enqueueOperationNotifications(
   input: { incidentId: string; eventKind: 'stopped' | 'restored'; payload: Record<string, unknown>; now?: string },
 ): Promise<Array<{ channel: 'line' | 'email'; status: 'queued' }>> {
   const now = input.now ?? new Date().toISOString();
-  await db.batch((['line', 'email'] as const).map((channel) => db.prepare(
+  // A1（12/12）：緊急停止・復旧の知らせもメールだけ。LINE の行は積まない。
+  await db.batch((['email'] as const).map((channel) => db.prepare(
     `INSERT OR IGNORE INTO operation_notification_outbox
        (id, incident_id, event_kind, channel, status, payload_json,
         next_attempt_at, created_at, updated_at)
      VALUES (?, ?, ?, ?, 'queued', ?, ?, ?, ?)`,
   ).bind(crypto.randomUUID(), input.incidentId, input.eventKind, channel,
     JSON.stringify(input.payload), now, now, now)));
-  return [{ channel: 'line', status: 'queued' }, { channel: 'email', status: 'queued' }];
+  return [{ channel: 'email', status: 'queued' }];
 }
