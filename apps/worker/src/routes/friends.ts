@@ -1,3 +1,4 @@
+import { getFriendStore } from './friends-store.js';
 import { registerFriendDeliveryConsents } from './friend-delivery-consents.js';
 
 import { inputJsonBoundary } from '../lib/input-errors.js';
@@ -76,6 +77,9 @@ friends.get('/api/friends/stats', get__api_friends_stats_3);
 
 // 既存の友だち詳細を変えず、数の帯用の集計を別の口で返す。
 friends.get('/api/friends/:id/summary', requireVisibleFriend, get__api_friends_id_summary_4);
+
+// Store lookup intentionally skips requireVisibleFriend: it reads the full profile.
+friends.get('/api/friends/:id/store', requireRole('owner', 'admin', 'staff'), getFriendStore);
 
 friends.get('/api/friends/:id', requireVisibleFriend, get__api_friends_id_5);
 

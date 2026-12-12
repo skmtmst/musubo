@@ -47,7 +47,7 @@ beforeEach(async () => {
   host = document.createElement('div')
   document.body.appendChild(host)
   root = createRoot(host)
-  await act(async () => root.render(<BulkRunDialog open friendIds={['a', 'b']} selectedFriends={[]} tags={[{ id: 'vip', name: 'VIP' }]} accountId="account-a" onClose={closed} onDone={() => {}} />))
+  await act(async () => root.render(<BulkRunDialog open friendIds={['a', 'b']} selectedFriends={[]} tags={[{ id: 'vip', name: 'VIP', lineAccountId: 'account-a', manualAssignmentAllowed: true, status: 'active' }]} accountId="account-a" onClose={closed} onDone={() => {}} />))
 })
 afterEach(async () => {
   await act(async () => root.unmount())

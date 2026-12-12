@@ -752,3 +752,11 @@ describe('PKG10 MCP フォームの操作アカウント', () => {
     expect(forms.delete).toHaveBeenCalledWith('f1', { accountId: 'chosen', expectedRevision: 7 });
   });
 });
+
+it('send_message は指定された再送キーをSDKへ渡す', async () => {
+  const client = fakeClient()
+  mockGetClient.mockReturnValue(client as never)
+  const tool = handlers().get('send_message')!
+  await tool.handler({ friendId: 'f1', content: 'hello', messageType: 'text', trackLinks: true, idempotencyKey: '33333333-3333-4333-8333-333333333333' })
+  expect(client.friends.sendMessage).toHaveBeenCalledWith('f1', 'hello', 'text', undefined, { trackLinks: true, idempotencyKey: '33333333-3333-4333-8333-333333333333' })
+})

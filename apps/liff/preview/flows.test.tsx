@@ -34,11 +34,15 @@ it.each(['salon','consult'] as const)('本物の %s はメニュー→担当→�
  await screen.findByText('予約が確定しました');
  expect(vi.mocked(fetch).mock.calls.some(([url,init])=>String(url).includes('/requests')&&init?.method==='POST')).toBe(true);
 });
-it('本物の飲食店は人数と日時から確認へ進み、見本内で確定できる',async()=>{
+it('本物の飲食店は人数・日時→コース→確認へ進み、見本内で確定できる',async()=>{
  setup('restaurant');render(<BrowserRouter><SeatReserve/></BrowserRouter>);
  fireEvent.click(await screen.findByRole('radio',{name:'18:00 空きあり'}));
  fireEvent.click(screen.getByRole('button',{name:'この時刻で進む'}));
+ await screen.findByRole('heading',{name:'コースを選んでください'});
+ fireEvent.click(screen.getByRole('button',{name:/季節のコース/}));
+ await clickButton('このコースで進む');
  await screen.findByText('ご予約の内容');
+ expect(vi.mocked(fetch).mock.calls.some(([url,init])=>String(url).includes('/restaurant/holds')&&init?.method==='POST'&&JSON.parse(String(init.body)).courseId==='sample-course')).toBe(true);
  fireEvent.change(screen.getByPlaceholderText('お店からの連絡用'),{target:{value:'09012345678'}});
  fireEvent.click(screen.getByRole('button',{name:'予約を確定する'}));
  await screen.findByText('ご予約を受け付けました');

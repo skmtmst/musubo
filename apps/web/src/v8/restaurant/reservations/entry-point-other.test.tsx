@@ -33,7 +33,7 @@ vi.mock('@/contexts/account-context', () => ({
   }),
 }))
 
-vi.mock('@/lib/staff-role', () => ({
+vi.mock('@/lib/staff-role', async original => ({ ...await original<typeof import('@/lib/staff-role')>(),
   useStaffRole: () => fixture.role,
   useStaffIdentity: () => ({ id: 'staff-1', name: '担当者' }),
   usePermissionAccess: () => true,
@@ -73,7 +73,7 @@ vi.mock('@/lib/restaurant-test-api', async () => {
   }
 })
 
-import { ApiError } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
 import { ReservationSource } from '@/components/shared/booking-presentation'
 import ReservationDetailDialog, { detailCourse } from '@/v8/restaurant-reservations/detail-dialog'
 import { sideSourceName, toToday as adaptDashboardToday } from '@/v8/style-dashboard/adapter'
@@ -88,6 +88,7 @@ const allOpenHours = Array.from({ length: 7 }, (_, weekday) => ({
 }))
 
 beforeEach(() => {
+  vi.spyOn(api.accountSettings, 'getAllergyOptions').mockResolvedValue({success:true,data:{options:['卵','乳'],version:1}})
   fixture.role = 'owner'
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-10-10T12:00:00+09:00'))

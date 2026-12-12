@@ -80,3 +80,17 @@ it('別スタイルへの変更後は、既存予約の変更でも待機者を�
   expect(calls.process).not.toHaveBeenCalled();
   expect(calls.promote).not.toHaveBeenCalled();
 });
+
+it('別スタイルでも既存予約1件を除く空き照会は許可し、新規用の照会は許可しない', async () => {
+  expect((await select('restaurant',0)).status).toBe(200);
+  expect((await select('standard',1)).status).toBe(200);
+  const path='/api/restaurant-test/availability?account_id=account&storeId=store&startsAt=2027-01-01T01:00:00Z&endsAt=2027-01-01T02:00:00Z&guestCount=2';
+  const read=(suffix:string) => app().request(path+suffix,{}, {DB:fixture.db,DEPLOY_ENV:'test',RESTAURANT_TEST_ENABLED:'true'} as Env['Bindings']);
+  expect((await read('')).status).toBe(404);
+  expect((await read('&excludeReservationId=')).status).toBe(404);
+  expect((await read('&excludeReservationId=missing')).status).toBe(404);
+  const response=await read('&excludeReservationId=reservation');
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({data:{tables:[expect.objectContaining({id:'table'})]}});
+  expect(calls.process).not.toHaveBeenCalled();
+});

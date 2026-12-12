@@ -509,7 +509,7 @@ describe('シナリオ通の本文契約', () => {
 
   test('5,001文字の本文は更新前にも止める', async () => {
     dbMocks.getScenarioById.mockResolvedValue(visibleScenario);
-    const response = await setupApp({} as D1Database).request(
+    const response = await setupApp({prepare:()=>({bind:()=>({first:async()=>({id:'step-1'})})})} as unknown as D1Database).request(
       '/api/scenarios/scenario-1/steps/step-1',
       {
         method: 'PUT',

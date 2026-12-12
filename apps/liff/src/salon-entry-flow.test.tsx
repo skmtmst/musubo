@@ -54,6 +54,15 @@ async function datetime() {
   if (next) fireEvent.click(next);
 }
 
+test('サロンの現役入口は メニュー → 担当 → 日時 → 確認 の段で、担当を選ぶ段を出す', async () => {
+  await open();
+  expect(await screen.findByRole('heading', { name: '担当を選んでください' })).toBeTruthy();
+  const labels = [...document.querySelectorAll('[aria-label="予約の手順"] li')].map(li => li.textContent!.replace(/\s+/g, ' ').trim());
+  expect(labels).toEqual(['1 予約内容', '2 担当', '3 日時', '4 確認']);
+  expect(document.querySelector('[aria-label="予約の手順"] [aria-current="step"]')?.textContent?.trim()).toBe('2 担当');
+  expect(screen.getByRole('button', { name: /試験担当/ })).toBeTruthy();
+  expect(screen.queryByRole('heading', { name: 'コースを選んでください' })).toBeNull();
+});
 test('NORMAL3-02: 現役入口の日時取得の失敗から、同じ選択のままやり直せる', async () => {
   calendarMode = 'week-first'; availability = 'error';
   await datetime();

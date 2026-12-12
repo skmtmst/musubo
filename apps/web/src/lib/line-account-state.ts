@@ -2,8 +2,8 @@ import type { LineAccount } from '@line-crm/shared'
 
 type ConnectionAccount = Pick<LineAccount, 'connection' | 'isActive'> & { archivedAt?: string | null }
 
-export { lineAccountConnectionState } from '@line-crm/shared'
-import { lineAccountConnectionState } from '@line-crm/shared'
+export const lineAccountConnectionState = shared_lineAccountConnectionState
+import { lineAccountConnectionState as shared_lineAccountConnectionState } from '@line-crm/shared'
 
 export function hasLineConnectionProblem(account: ConnectionAccount): boolean {
   return lineAccountConnectionState(account).tone === 'warn'

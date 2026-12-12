@@ -730,3 +730,5 @@ html:root .panel:is([data-layout='inset'], [data-layout='account-inset'], [data-
   font-size: var(--text-caption);
   font-weight: 600;
 }
+
+.formRow[data-dialog-form-layout='actions'] { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-start; }

@@ -1207,7 +1207,7 @@ export default function ScenariosListV8() {
 
         {/* まとめての帯（選ぶと表の下に出る）：止める・再開・フォルダへ移す。 */}
         {selectedCount > 0 ? (
-          <BulkBar count={selectedCount} total={scenarioList.total} onSelectAll={selectAllScenarios} onClear={clearSelection}><Button
+          <BulkBar filtered={scenarioFilterActive} count={selectedCount} total={scenarioList.total} onSelectAll={selectAllScenarios} onClear={clearSelection}><Button
               type="button"
               variant="secondary"
               disabled={!publishAccess.allowed || !scenarioList.loaded || stoppableIds.length === 0}
@@ -1236,8 +1236,6 @@ export default function ScenariosListV8() {
             >
               <FolderIcon size={16} aria-hidden="true" />
               フォルダへ移す
-            </Button><Button type="button" variant="secondary" onClick={() => setSelectedIds(new Set())}>
-              選択を外す
             </Button></BulkBar>
         ) : null}
       </>

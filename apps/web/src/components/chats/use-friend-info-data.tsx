@@ -1,12 +1,11 @@
 'use client'
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import { asArray, isFriendDetailShape } from './friend-detail-shape'
-import { api, ApiError } from '@/lib/api'
+import { api } from '@/lib/api'
+import { isMileageFeatureOff } from '@/lib/mileage-availability'
 import { useEffect,useState } from 'react'
 import { FriendFieldsState,MileageState,PurchaseState,RichMenuState,UpcomingState } from './friend-info-model'
 import { type FriendDetail } from './friend-info-types'
-
-const MILEAGE_FEATURE_ID = 'mileage'
 
 /**
  * 顧客のマイルを読む。店でマイルを使っていない（403 FEATURE_DISABLED・featureId=mileage）ときは
@@ -16,8 +15,7 @@ async function loadFriendMileage(friendId: string) {
   try {
     return await api.friends.mileage(friendId, 10)
   } catch (reason) {
-    if (reason instanceof ApiError && reason.status === 403 && reason.code === 'FEATURE_DISABLED'
-      && reason.featureId === MILEAGE_FEATURE_ID) return 'disabled' as const
+    if (isMileageFeatureOff(reason)) return 'disabled' as const
     throw reason
   }
 }

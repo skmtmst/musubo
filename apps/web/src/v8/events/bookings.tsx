@@ -606,7 +606,9 @@ function Bookings({ eventId }: { eventId: string }) {
           attended={ready ?attendance?.attendedSeats ?? null : null}
           noShow={ready ? attendance?.noShowSeats ?? null : null}
           before={ready && attendance ? confirmedSeats : null}/>}>
-        {applicantsStatus === 'loading' ? <ListState kind="loading" /> : applicantsStatus === 'error' ? (
+        {slotsStatus === 'error' ? <ListState kind="error" title="開催回を読み込めませんでした" action={<Button onClick={() => void refreshSlots()}>開催回を読み直す</Button>} />
+          : slotsStatus === 'ready' && slots.length === 0 ? <ListState kind="empty" title="開催回がありません" />
+          : slotsStatus === 'loading' || applicantsStatus === 'loading' ? <ListState kind="loading" /> : applicantsStatus === 'error' ? (
           <ListState
             kind="error"
             description="申込者は消えていません。開き直しても直らない場合はエラー報告へ。"

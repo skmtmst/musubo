@@ -9,6 +9,8 @@ import styles from './bulk-bar.module.css'
 export type BulkBarProps = {
   /** 選んでいる数。0 のときは何も出さない（下がって消える）。 */
   count: number
+  /** 検索・絞り込み中だけ「条件に合う」を付ける。並び順は含めない。 */
+  filtered?: boolean
   total?: number
   onSelectAll?: () => void | Promise<void>
   /** 数の単位。規定は「件」（友だち一覧は「人」、写真は「枚」）。 */
@@ -65,7 +67,7 @@ export function useEscapeToClearSelection(active: boolean, onClear: (() => void)
   }, [active, onClear])
 }
 
-export default function BulkBar({ count, unit = '件', hint, children, overflow, below, className, onClear, total, onSelectAll }: BulkBarProps) {
+export default function BulkBar({ count, unit = '件', hint, children, overflow, below, className, onClear, total, onSelectAll, filtered = false }: BulkBarProps) {
   const [selectingAll, setSelectingAll] = useState(false)
   const [selectError, setSelectError] = useState('')
   const selectLock = useRef(false)
@@ -103,14 +105,14 @@ export default function BulkBar({ count, unit = '件', hint, children, overflow,
         {count}
         {unit}を選択中
       </strong>
-      {total !== undefined && count < total && onSelectAll ? <Button size="compact" busy={selectingAll} busyLabel="対象を読み込んでいます…" onClick={() => void selectAll()}>条件に合う{total}{unit}すべてを選択する</Button> : null}
-      {onClear ? <Button size="compact" disabled={selectingAll} onClick={onClear}>選択するのをやめる</Button> : null}
+      {total !== undefined && count < total && onSelectAll ? <Button size="compact" busy={selectingAll} busyLabel="対象を読み込んでいます…" onClick={() => void selectAll()}>{filtered ? '条件に合う' : ''}{total}{unit}すべてを選択する</Button> : null}
       {selectError ? <span className="text-caption" role="alert">{selectError}</span> : null}
       {hint ? <span className={styles.hint}>{hint}</span> : null}
-      {children || overflow ? (
+      {children || overflow || onClear ? (
         <span className={styles.actions}>
           {children}
           {overflow}
+          {onClear ? <Button variant="secondary" disabled={selectingAll} onClick={onClear}>選択を外す</Button> : null}
         </span>
       ) : null}
       {below ? <span className={styles.below}>{below}</span> : null}

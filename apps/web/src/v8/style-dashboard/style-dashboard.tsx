@@ -1,4 +1,5 @@
 'use client'
+import dynamic from 'next/dynamic'
 import { CheckoutDialog } from '@/v8/restaurant-reservations/public/checkout'
 import { FirstStepsCard, FirstStepsFeedback, shouldKeepFirstStepsVisible, useFirstSteps, FirstRunDoneDialog, FirstRunPopup, useFirstRunPopup } from '@/v8/dashboard/public/first-steps/index'
 import { canManageRole } from '@/lib/staff-role'
@@ -28,7 +29,7 @@ import { useEventAbsence } from '@/v8/events'
 import { RadioCardGroup } from '@/components/shared/radio-card'
 import Radio from '@/components/shared/radio'
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
-import RestaurantFloorMap from '@/components/shared/restaurant-floor-map'
+import RestaurantFloorViewer,{initialFloorView} from '@/components/shared/restaurant-floor-viewer'
 import { DetailColumns } from '@/components/templates/detail-columns'
 import { ListToolbarSearchSlot } from '@/components/shared/list-toolbar'
 import SegmentedControl from '@/components/shared/segmented'
@@ -41,7 +42,7 @@ import { formatDate, formatNumber } from '@/lib/format'
 import { restaurantTestApi } from '@/lib/restaurant-test-api'
 import { Armchair,BellRing,CalendarCheck,CalendarDays,CalendarX2,Check,CircleUserRound,ClipboardList,Clock3,Copy,CreditCard,ExternalLink,Link2,MessageCircle,Plus,RefreshCw,Repeat2,SlidersHorizontal,Sparkles,UserPlus,UserRoundX,Users,Video } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { useMemo,useState } from 'react'
+import { useEffect,useMemo,useState } from 'react'
 import { ReservationCreateDialog } from '@/v8/restaurant/front-desk/public/reservation-create-dialog/index'
 import { WalkInDialog } from '@/v8/restaurant/front-desk/public/walk-in-dialog/index'
 import { bookingEmptyState, EmptyBookings } from './empty-bookings'
@@ -53,6 +54,9 @@ import { jstToday,shiftDate } from './date-range'
 import { LessonRoster } from './lesson-roster'
 import type { IndustryStyle,StyleAlertAction,StyleKpi,StyleRow } from './model'
 import { TodayCheck } from './today-check'
+import { useNewBookingAck } from './use-new-booking-ack'
+import { usePermissionAccess } from '@/lib/use-feature-access'
+import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import { useSeatWaitlistToday } from '@/v8/restaurant/seat-waitlist/public/today/index'
 import { withSeatWaitlist } from './seat-waitlist-card'
 import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
@@ -76,6 +80,9 @@ import { withHonorific } from '@line-crm/shared'
  *   → 本文｜右の列（新着予約・お支払い・業種のカード）。
  * 動きは BEHAVIOR.md。
  */
+
+const ReservationsPage = dynamic(() => import('@/v8/restaurant/reservations/index').then(module => module.ReservationsPage), { loading: () => <ListState kind="loading" /> })
+const FriendsListV8 = dynamic(() => import('@/v8/friends/list/public/embedded'), { loading: () => <ListState kind="loading" /> })
 
 const KPI_ICON: Record<string, ReactNode> = {
   today: <CalendarCheck size={16} aria-hidden="true" />, waiting: <BellRing size={16} aria-hidden="true" />, free: <Armchair size={16} aria-hidden="true" />,
@@ -110,8 +117,11 @@ function Kpi({ kpi, onPreparing }: { kpi: StyleKpi; onPreparing: () => void }) {
 }
 
 export default function StyleDashboard({ style }: { style: IndustryStyle }) {
+  const [floorView,setFloorView]=useState(initialFloorView)
   const { cfg, router, tab, subTab, view, selectView, range, days, accountId, role, canWrite, date, setDate, staff, setStaff, compare, setCompare, search, setSearch, failed, analytics, analyticsFailed, layout, applyPresentation, metricSelectionFallback, reloadPresentation, defaultMetrics, viewOpen, setViewOpen, closureOpen, setClosureOpen, phoneOpen, setPhoneOpen, reservationPreset, setReservationPreset, walkInOpen, setWalkInOpen, busy, setBusy, rosterId, setRosterId, asideOpen, setAsideOpen, floor, loadedAt, store, tables, courses = [], boardRevision = 0, bumpBoardRevision, setParam, load, loadAnalytics, setCardDefaults, roster, rosterRow, today, preparing, openPayment, reload, subtitle, openRow, markVisit, markNoShow, approve, undoVisit, checkoutRow, openCheckout, closeCheckout, saveCheckout, cancelRow, setCancelRow, refundRow, setRefundRow, resultRow, setResultRow, classRow, setClassRow, menuFor, confirmCancel, saveResult, testMode, alertAction, attend, reloadRoster, KIND, saveClosure, addNew } = useStyleDashboard(style)
+  useEffect(()=>setFloorView(initialFloorView),[accountId])
 
+  const restaurantListTab = style === 'restaurant' && (tab === 'bookings' || tab === 'people')
   const absence = useEventAbsence({ accountId, scope: JSON.stringify([style, date, rosterId]), onSaved: reloadRoster })
   const setup = useStyleSetup(accountId || null, role)
   const setupRest = setupSummary(setup.data, !canManageRole(role))
@@ -147,7 +157,7 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
       <div className={styles.dateBox} data-short><DateField value={date} onChange={setDate} displayFormat="short" clearable={false} /></div>
       <EntitySelect compact width={152} aria-label={cfg.staffNoun} valuePrefix={`${cfg.staffNoun}：`} value={staff} onChange={setStaff} options={staffOptions} />
       <span className={styles.grow} />
-      <EntitySelect compact width={176} aria-label="比べる" valuePrefix="比べる：" value={compare} onChange={setCompare} options={COMPARE} />
+      <div className={styles.compare} data-filter-compare><EntitySelect compact size="full" aria-label="比べる" valuePrefix="比べる：" value={compare} onChange={setCompare} options={COMPARE} /></div>
       {loadedAt ? <span className={styles.updated}>更新 {formatDate(loadedAt, { style: 'time' })}</span> : null}
     </div>
   ) : (
@@ -156,7 +166,7 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
       <div className={styles.dateBox}><DateField value={date} onChange={setDate} displayFormat="day" clearable={false} /></div>
       <EntitySelect compact width={152} aria-label={cfg.staffNoun} valuePrefix={`${cfg.staffNoun}：`} value={staff} onChange={setStaff} options={staffOptions} />
       <span className={styles.grow} />
-      <EntitySelect compact width={176} aria-label="比べる" valuePrefix="比べる：" value={compare} onChange={setCompare} options={COMPARE} />
+      <div className={styles.compare} data-filter-compare><EntitySelect compact size="full" aria-label="比べる" valuePrefix="比べる：" value={compare} onChange={setCompare} options={COMPARE} /></div>
       {loadedAt ? <span className={styles.updated}>更新 {formatDate(loadedAt, { style: 'time' })}</span> : null}
       {/* 上の段を軽くするため、読み直しは文字の押し口にする（題右は型が「…」へ畳む）。 */}
       <Button variant="text" onClick={() => void reload()}><RefreshCw size={16} aria-hidden="true" />読み直す</Button>
@@ -178,12 +188,28 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
   /* 席のキャンセル待ちは、書ける人（口と同じオーナー・管理者・スタッフ）だけ店のキャンセル待ちを読み、人数の札と待っている人の行を出す。 */
   const seatWaitlist = useSeatWaitlistToday({ accountId: accountId || '', storeId: store.store?.id ?? '', storeName: store.store?.name, enabled: style === 'restaurant' && canWrite && restaurantStoreReady, onPreparing: preparing.open })
   const sideCards = withSeatWaitlist(today?.side ?? [], seatWaitlist)
-  const side = sideCards.length ? <TodayCheck cards={sideCards} accountId={accountId || null} style={style} canWrite={canWrite} extra={{ pay: testMode ? <TestModeNote /> : null }} bodies={seatWaitlist.active ? { waitlist: seatWaitlist.body } : undefined}
+  /*
+   * 新着予約の確認済み：送れるのは口と同じく予約を編集できる人だけ（ホームの編集権限は問わない）。閲覧の代理ログイン中は管理者でも送らない。
+   * 表示は送れるかと分け、送れない人にも同じ操作を灰色で出して理由を吹き出しで伝える（理由の文は共通の表）。役割の確認中は理由なしの押せない形。
+   */
+  const canEditReservations = usePermissionAccess('/restaurant-test/reservations')
+  const ackLockedReason = usePermissionLockReason(canEditReservations)
+  const newBookingAck = useNewBookingAck({ accountId: accountId || null, style, enabled: style === 'restaurant' && role !== null && canEditReservations && !ackLockedReason, refresh: load })
+  const ackLock = style === 'restaurant' && !newBookingAck.active ? { reason: ackLockedReason } : undefined
+  const side = sideCards.length ? <TodayCheck cards={sideCards} accountId={accountId || null} style={style} canWrite={canWrite} ack={newBookingAck} ackLock={ackLock} extra={{ pay: testMode ? <TestModeNote /> : null }} bodies={seatWaitlist.active ? { waitlist: seatWaitlist.body } : undefined}
     onAction={(card) => (card.id === 'pay' ? openPayment() : ['care', 'rebook'].includes(card.id) ? preparing.open(card.title) : router.push('/broadcasts'))} /> : null
 
   const shownRoster = style === 'lesson' && (rosterId === undefined ? view !== 'calendar' : rosterId !== null && roster?.rowId === rosterId) ? roster : null
   let body: ReactNode
-  if (!today) {
+  if (style === 'restaurant' && tab === 'people') {
+    body = <FriendsListV8 key={accountId} embedded />
+  } else if (style === 'restaurant' && tab === 'bookings') {
+    body = store.store
+      ? <ReservationsPage key={`${accountId}/${store.store.id}`} embedded storeId={store.store.id} revision={boardRevision} />
+      : store.settled === false || store.loading ? <ListState kind="loading" />
+      : store.error ? <ListState kind="error" title="店舗情報を読み込めませんでした" onRetry={() => void store.reload()} />
+      : <ListState kind="empty" title="店舗がまだ登録されていません" description="店舗を登録すると、ここで予約を確認できます。" action={canManageRole(role) ? <Button href="/restaurant-test/stores/new">店舗を登録する</Button> : undefined} />
+  } else if (!today) {
     body = failed ? <ListState kind="error" title="ダッシュボードを読み込めませんでした" onRetry={() => void reload()} /> : <ListState kind="loading" loadingShape="cards" />
   } else if (tab === 'analytics') {
     body = <StyleAnalyticsView data={analytics} error={analyticsFailed} onTab={(t) => setParam({ sub: t })} onRetry={() => void loadAnalytics()} onRowOpen={() => router.push(cfg.links.bookings)} />
@@ -214,7 +240,7 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
         aside = null
       } else main = emptyBookings ?? <ListState kind="empty" title="カレンダーに出す予約はまだありません" />
     } else if (view === 'floor') {
-      main = floor ? <RestaurantFloorMap floor={floor} labels={tables.map((t) => ({ id: t.id, label: t.code, active: Boolean(t.is_active), capacity: t.max_capacity }))} onSelect={() => router.push('/restaurant-test/tables')} />
+      main = floor ? <RestaurantFloorViewer view={floorView} onViewChange={setFloorView} floor={floor} labels={tables.map((t) => ({ id: t.id, label: t.code, active: Boolean(t.is_active), capacity: t.max_capacity }))} onSelect={() => router.push('/restaurant-test/tables')} />
         : <ListState kind="empty" title="座席の図がまだありません" action={canWrite ? <Button href="/restaurant-test/tables">座席の図を作る</Button> : undefined} />
     } else if (style === 'restaurant' && view === 'board') {
       if (store.loading) {
@@ -303,7 +329,7 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
     </div>
   ) : null
 
-  const alert = tab !== 'analytics' ? today?.alert : null
+  const alert = !restaurantListTab && tab !== 'analytics' ? today?.alert : null
 
   return (
     <KpiValueMotionProvider scope={accountId ? JSON.stringify([accountId, style, date, range, days, staff, compare, tab, subTab, view]) : null}>
@@ -313,7 +339,7 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
         {absence.notice}
         {absence.dialog}
         {!canWrite && role !== null ? <ReadOnlyNotice /> : null}
-        {style === 'restaurant' && store.error ? <Notice tone="warn" action={<>{canWrite ? <Button href="/settings/booking-media">店舗の選択を確認する</Button> : null}<Button onClick={() => void store.reload()}>店舗情報を読み直す</Button></>}>{canWrite ? '店舗情報を確認できませんでした。店舗の選択を確認するか、読み直してください。' : '店舗情報を確認できませんでした。読み直しても解決しない場合は管理者にお問い合わせください。'}</Notice> : null}
+        {style === 'restaurant' && store.error && tab !== 'bookings' ? <Notice tone="warn" action={<>{canWrite ? <Button href="/settings/booking-media">店舗の選択を確認する</Button> : null}<Button onClick={() => void store.reload()}>店舗情報を読み直す</Button></>}>{canWrite ? '店舗情報を確認できませんでした。店舗の選択を確認するか、読み直してください。' : '店舗情報を確認できませんでした。読み直しても解決しない場合は管理者にお問い合わせください。'}</Notice> : null}
         {/* 未設定のボタンの警告の帯は出さない（承認済み Pen「はじめにやること08d_v04」でこの帯を削除）。 */}
         <ReservationFormRepairNotices notices={start.progress?.notices} role={role}/>
         {role !== null && (start.summary || start.error || setupRest || setup.error || !canManageRole(role)) ? <FirstStepsCard styleEntry={<StyleChangeInline state={setup.data?.state} error={setup.error} onRetry={setup.reload} />} onRetry={start.reload} summary={start.summary} keepVisible={shouldKeepFirstStepsVisible(start, setup)} folded={start.folded} onToggle={start.toggle} readOnly={role === 'viewer'} role={role} guide={start.guide} firstMessageInline={style === 'restaurant'}
@@ -321,8 +347,8 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
           feedback={<>{start.error ? <FirstStepsFeedback error={start.error} onRetry={start.reload} /> : null}
             {setup.error && canManageRole(role) ? <ListState kind="error" title="使い方の設定を確認できませんでした" error={setup.error} onRetry={setup.reload} /> : null}</>} /> : null}
         {metricSelectionFallback ? <Notice tone="info" action={<Button onClick={reloadPresentation}>表示設定を読み直す</Button>}>保存した表示設定を確認できないため、業種の初期表示にしています。</Notice> : null}
-        </>} controls={<div className={styles.head}>{subtitle ? <DashboardSubtitle>{subtitle}</DashboardSubtitle> : null}{filters}</div>}>
-        {today && today.kpis.length === 0 ? null : <KpiBand layout="link-row" maxColumns={5} data-style-dashboard={style}>
+        </>} controls={restaurantListTab ? undefined : <div className={styles.head}>{subtitle ? <DashboardSubtitle>{subtitle}</DashboardSubtitle> : null}{filters}</div>}>
+        {restaurantListTab || (today && today.kpis.length === 0) ? null : <KpiBand layout="link-row" maxColumns={5} data-style-dashboard={style}>
           {(today?.kpis ?? []).map((kpi) => <Kpi key={kpi.id} kpi={kpi} onPreparing={openPayment} />)}
         </KpiBand>}
         </DashboardTop>
@@ -342,9 +368,9 @@ export default function StyleDashboard({ style }: { style: IndustryStyle }) {
       <div className={styles.content}><CalendarPeriod period={view === 'calendar' && today ? range === 'month' ? date.slice(0, 7) : today.week?.days[0]?.date ?? date : ''} scope={`${accountId}/${style}/${view}/${range}`}>{body}</CalendarPeriod></div>
       {style === 'restaurant' && store.store ? (
         <>
-          <ReservationCreateDialog staffRole={role} storeName={store.store.name} tableDefinition={store.tableDefinition} open={phoneOpen} accountId={store.accountId} storeId={store.store.id} tables={tables} courses={store.snapshot?.menuItems ?? []} preset={reservationPreset} onClose={() => { setPhoneOpen(false); setReservationPreset(null) }}
+          <ReservationCreateDialog allergyAccountId={store.store.line_account_id ?? null} staffRole={role} storeName={store.store.name} tableDefinition={store.tableDefinition} open={phoneOpen} accountId={store.accountId} storeId={store.store.id} tables={tables} courses={store.snapshot?.menuItems ?? []} preset={reservationPreset} onClose={() => { setPhoneOpen(false); setReservationPreset(null) }}
             onSaved={({ lineFailed }) => { setPhoneOpen(false); setReservationPreset(null); bumpBoardRevision?.(); notifyToast(lineFailed ? '予約は入れました。LINE の確認は送れていません。' : '予約を入れました。', lineFailed ? { tone: 'error' } : undefined); void reload() }} />
-          <WalkInDialog tableDefinition={store.tableDefinition} open={walkInOpen} accountId={store.accountId} storeId={store.store.id} tables={tables} onClose={() => setWalkInOpen(false)}
+          <WalkInDialog allergyAccountId={store.store.line_account_id ?? null} staffRole={role} tableDefinition={store.tableDefinition} open={walkInOpen} accountId={store.accountId} storeId={store.store.id} tables={tables} onClose={() => setWalkInOpen(false)}
             onSaved={({ seated }) => { setWalkInOpen(false); bumpBoardRevision?.(); notifyToast(seated ? '入店にしました。' : '席は取りました。来店の印は付けられませんでした。表の［来店］を押してください。', seated ? undefined : { tone: 'error' }); void reload() }} />
         </>
       ) : null}

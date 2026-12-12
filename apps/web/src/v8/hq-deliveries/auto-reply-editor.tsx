@@ -1,5 +1,7 @@
 'use client'
 
+import { PreviewFirst } from '@/components/templates/preview-first'
+
 /*
  * 統括の自動応答のひな形を作る。店の自動応答と同じ手順の段（①基本設定 ②どんなときに動くか ③何を返すか ④優先順位 ⑤確認）。
  * ④優先順位は店ごとの並びで決まるため、統括では選べない（機能待ち：統括に優先順位の口が無い）。段は押せない形で出す。
@@ -81,12 +83,7 @@ export default function HqAutoReplyEditor({ title, help, notice, canEdit, busy, 
       : '返信する内容を入力してください。'
 
   const preview = <>
-    <CreateSummaryCard title="送るものの確認" rows={[
-      { key: 'kind', label: '返すもの', value: replyLabel },
-      { key: 'after', label: '後の処理', value: afterLabel },
-      ...(inserts.length && textReply ? [{ key: 'inserts', label: '差し込み', value: inserts.join('・') }] : []),
-    ]} />
-    <LinePreview accountName="musubo">
+    <PreviewFirst preview={<><LinePreview accountName="musubo">
       <div className={styles.talk}>
         <LinePreviewMessage direction="outgoing" accountName="musubo" avatar={null} time="10:12">{keyword ? `${keyword}したいです` : '（キーワードを含むメッセージ）'}</LinePreviewMessage>
         {silent ? null : <LinePreviewMessage density="compact" accountName="musubo" avatar={<MusuboMark />} time="10:12" bare={preservedReply && !templateId}>
@@ -96,7 +93,12 @@ export default function HqAutoReplyEditor({ title, help, notice, canEdit, busy, 
             : textReply ? text.trim() ? sample(text) : '（返す文を書くと、ここに出ます）' : '保存済みの返信内容の見本を表示できません。'}
         </LinePreviewMessage>}
       </div>
-    </LinePreview>
+    </LinePreview></>}><CreateSummaryCard title="送るものの確認" rows={[
+      { key: 'kind', label: '返すもの', value: replyLabel },
+      { key: 'after', label: '後の処理', value: afterLabel },
+      ...(inserts.length && textReply ? [{ key: 'inserts', label: '差し込み', value: inserts.join('・') }] : []),
+    ]} />
+    </PreviewFirst>
   </>
 
   return <CreatePage step={index} dirty={false} busy={busy} boardId="T5ljMA" title={title} help={help} notice={notice}

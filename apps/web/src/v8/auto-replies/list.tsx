@@ -416,7 +416,7 @@ export default function AutoRepliesListV8() {
   }), [inChips, sortKey])
 
   const filterActive = Boolean(
-    query || folderFilter || conflictOnly || stoppedOnly || timedOnly || zeroThisMonthOnly || savedFilter,
+    query.trim() || folderFilter || conflictOnly || stoppedOnly || timedOnly || zeroThisMonthOnly || savedFilter,
   )
   const clearFilters = () => {
     setQuery('')

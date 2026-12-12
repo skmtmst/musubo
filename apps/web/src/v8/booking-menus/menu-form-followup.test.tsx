@@ -210,3 +210,19 @@ it('メニュー固有ルールの操作と支払いは共通の部品で、選�
   expect(screen.getByRole('radio', { name: /先払い/ })).toBeTruthy()
   expect(screen.getByRole('radio', { name: /デポジット/ })).toBeTruthy()
 })
+
+vi.mock('@/lib/api/helpers/gap1', async original => {
+ const actual=await original<typeof import('@/lib/api/helpers/gap1')>()
+ return {...actual,bookingCalendarApi:{...actual.bookingCalendarApi,getMenuUrl:async()=>({data:{url:null,version:1}})}}
+})
+it('不正な会議URLがあるとメニュー本体も保存せず直し方を示す',async()=>{
+ render(<MenuFormV8/>)
+ await settle()
+ fireEvent.change(screen.getByLabelText(/メニュー名/),{target:{value:'オンライン相談'}})
+ fireEvent.click(screen.getByRole('radio',{name:/^オンライン/}))
+ fireEvent.change(screen.getByLabelText('メニューの固定の URL'),{target:{value:'http://zoom.us/j/test'}})
+ await act(async()=>{screen.getByRole('button',{name:/公開/}).click()})
+ expect(net.createMenu).not.toHaveBeenCalled()
+ expect(nav.push).not.toHaveBeenCalled()
+ expect(screen.getAllByText(/https:\/\/ で始まる URL/).length).toBeGreaterThan(0)
+})

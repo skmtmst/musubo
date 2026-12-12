@@ -135,13 +135,22 @@ const QA_LINK = {
 const SEAT_QA_NOW = Date.parse('2026-10-07T00:00:00Z');
 const SEAT_STORE = { id: 'qa-store', name: '見本 本店', timezone: 'Asia/Tokyo' };
 const seatBookings = new Map();
+/** 架空のコースの写真（料理の絵）。撮影は外部へ出ないので data: で持つ。 */
+const QA_COURSE_PHOTO = `data:image/svg+xml,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="112" height="112" viewBox="0 0 112 112"><rect width="112" height="112" fill="#e8dcc6"/><circle cx="56" cy="58" r="40" fill="#ffffff"/><circle cx="56" cy="58" r="32" fill="#f6f1e7"/><ellipse cx="54" cy="61" rx="21" ry="12" fill="#8a4b2f"/><ellipse cx="50" cy="57" rx="9" ry="4" fill="#a86a48"/><circle cx="71" cy="48" r="5" fill="#5f8f3e"/><circle cx="75" cy="55" r="4" fill="#6fa34a"/></svg>',
+)}`;
+/** 公開コース。長いコースは 18:30・19:00 に入りきらない（日時を選び直す道の撮影用）。 */
+const SEAT_COURSES = [
+  { id: 'qa-course', name: '秋の鹿肉コース', durationMinutes: 90, price: 5000, allergens: [], photoUrl: QA_COURSE_PHOTO },
+  { id: 'qa-course-long', name: 'ゆったり会席コース', durationMinutes: 180, price: 9800, allergens: [], photoUrl: null },
+];
 /** 1日の席：17:00〜21:00 を 30 分ごと。19:00 は残り1席、19:30・21:00 は満席。10/12 は臨時休業で全部満席。 */
-function seatSlots(date, durationMinutes = 120) {
+function seatSlots(date, durationMinutes = 120, blocked = []) {
   if (date < '2026-10-07') return null;
   const closed = date === '2026-10-12';
   return ['17:00', '17:30', '18:00', '18:30', '19:00', '19:30', '20:00', '20:30', '21:00'].map((hm) => {
     const startsAt = new Date(`${date}T${hm}:00+09:00`).toISOString();
-    const full = closed || hm === '19:30' || hm === '21:00';
+    const full = closed || hm === '19:30' || hm === '21:00' || blocked.includes(hm);
     return {
       startsAt,
       endsAt: new Date(Date.parse(startsAt) + durationMinutes * 60000).toISOString(),
@@ -156,14 +165,15 @@ function seatSlots(date, durationMinutes = 120) {
 /** 店の遅れたときの決まり（API-11 の lateArrivalPolicy）。 */
 const SEAT_LATE = { cancelAfterMinutes: 15, message: '15分を過ぎてご連絡がない場合は、取り消しになることがあります' };
 function seatMock(method, pathname, url, body) {
-  if (method==='GET' && pathname==='/api/liff/restaurant/courses') return [200,{success:true,timezone:'Asia/Tokyo',data:[{id:'qa-course',name:'秋の鹿肉コース',durationMinutes:90,price:5000,allergens:[]}]}];
+  if (method==='GET' && pathname==='/api/liff/restaurant/courses') return [200,{success:true,timezone:'Asia/Tokyo',data:SEAT_COURSES}];
   if (method==='GET' && pathname==='/api/liff/restaurant/referrals') return [200,{success:true,data:[{storeId:'qa-other-store',storeName:'見本 恵比寿店',distanceKm:1.2,startsAt:new Date(`${url.searchParams.get('date')}T19:30:00+09:00`).toISOString(),endsAt:new Date(`${url.searchParams.get('date')}T21:30:00+09:00`).toISOString(),bookingUrl:'https://liff.line.me/qa?page=restaurant&token=qa-other'}]}];
   if (method === 'GET' && pathname.startsWith('/api/liff/restaurant/link/')) {
     return pathname.endsWith('/qa-seat') ? [200, { success: true, data: SEAT_STORE }] : [404, { success: false, error: 'not_found' }];
   }
   if (method === 'GET' && pathname === '/api/liff/restaurant/availability') {
     const date = url.searchParams.get('date') ?? '';
-    const slots = seatSlots(date, url.searchParams.get('courseId') ? 90 : 120);
+    const course = SEAT_COURSES.find((c) => c.id === url.searchParams.get('courseId'));
+    const slots = seatSlots(date, course?.durationMinutes ?? 120, course?.id === 'qa-course-long' ? ['18:30', '19:00'] : []);
     if (!slots) return [400, { success: false, error: 'invalid_date_or_unconfigured_hours' }];
     const closed = date === '2026-10-12';
     return [200, { success: true, data: { storeId: SEAT_STORE.id, date, guestCount: Number(url.searchParams.get('guestCount')), slots, ...(closed ? { unavailableReason: 'temporary_closed' } : {}), lateArrivalPolicy: SEAT_LATE, cancelDeadlineMinutesBefore: 120, cutoffMinutesBefore: 60 } }];
@@ -173,9 +183,9 @@ function seatMock(method, pathname, url, body) {
       id: `qa-seat-${seatBookings.size + 1}`,
       storeId: SEAT_STORE.id,
       startsAt: body.startsAt,
-      endsAt: new Date(Date.parse(body.startsAt) + (body.courseId ? 90 : 120) * 60000).toISOString(),
+      endsAt: new Date(Date.parse(body.startsAt) + (SEAT_COURSES.find((c) => c.id === body.courseId)?.durationMinutes ?? 120) * 60000).toISOString(),
       guestCount: body.guestCount,
-      courseId: body.courseId??null,courseName:body.courseId?'秋の鹿肉コース':null,
+      courseId: body.courseId??null,courseName:SEAT_COURSES.find((c) => c.id === body.courseId)?.name??null,
       status: 'pending',
       version: 1,
       holdExpiresAt: new Date(SEAT_QA_NOW + 10 * 60000).toISOString(),

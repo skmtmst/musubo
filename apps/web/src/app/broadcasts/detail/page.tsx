@@ -344,12 +344,6 @@ function BroadcastDetailInner() {
     )
   }
 
-  const total = broadcast?.totalCount ?? 0
-  const success = broadcast?.successCount ?? 0
-  const failed = Math.max(0, total - success)
-  const pct = (n: number, base: number) =>
-    base > 0 ? `${Math.round((n / base) * 1000) / 10}%` : '—'
-
   // BROADCAST-15: 宛先の条件は一覧・配信詳細パネルと同じ audienceSummary。
   // 名前を読み込む間は「確認中」、読めないときは失敗と分かる言い方にする。
   const tagNameById = (tagId: string) => audienceNames.tags.find((t) => t.id === tagId)?.name ?? null

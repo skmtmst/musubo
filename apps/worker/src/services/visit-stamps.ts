@@ -344,10 +344,10 @@ export async function reconcileStampVisit(db:D1Database,kind:StampVisitKind,id:s
   const visit=await getStampVisit(db,kind,id);if(!visit?.account_id||!visit.friend_id)return;
   if(expectedGeneration!==undefined&&visit.queue_generation!==expectedGeneration)return;
   const bookingStyle=kind==='booking'?await accountCustomerStyle(db,visit.account_id):null;
-  // 完了で自動1個の決定はサロンだけ。ほかの業種の取消は既存の自動分だけを戻す。
+  // 業種の表示型にかかわらず、予約完了を有効な来店カードへつなぐ。
   const guard=stampVisitWriteGuard(kind,visit);
   const key=kind+':'+id;
-  const cards=kind==='booking'&&visit.visited&&bookingStyle!=='salon'?[]:(await db.prepare(`SELECT c.* FROM visit_stamp_cards c JOIN visit_stamp_card_accounts a ON a.card_id=c.id WHERE a.line_account_id=?`).bind(visit.account_id).all<CardRow>()).results;
+  const cards=(await db.prepare(`SELECT c.* FROM visit_stamp_cards c JOIN visit_stamp_card_accounts a ON a.card_id=c.id WHERE a.line_account_id=?`).bind(visit.account_id).all<CardRow>()).results;
   for(const card of cards) {
     if(visit.visited&&await stampCardLocked(db,card.id,visit.friend_id,visit.account_id))continue;
     const subject=await canonicalStampFriend(db,card.id,visit.friend_id);
@@ -365,7 +365,7 @@ export async function reconcileStampVisit(db:D1Database,kind:StampVisitKind,id:s
       const cancelled=await db.prepare(`SELECT r.id,r.delta FROM visit_stamp_entries r WHERE r.card_id=? AND r.friend_id=? AND r.visit_key=? AND r.kind='reverse' AND r.reason='来店記録の取消'
         AND NOT EXISTS(SELECT 1 FROM visit_stamp_entries e WHERE e.original_id=r.id) ORDER BY r.created_at DESC LIMIT 1`).bind(card.id,subject,key).first<{id:string;delta:number}>();
       if(cancelled&&card.active&&await featureJobCanRun(db,{accountId:visit.account_id,featureId:'visit_stamps',job:'visit stamps'}))await db.prepare(`INSERT OR IGNORE INTO visit_stamp_entries(id,card_id,friend_id,line_account_id,kind,delta,reason,idempotency_key,original_id,visit_key,occurred_at)
-        SELECT ?,?,?,?,'restore',?,'来店記録の再確認',?,?,?,datetime('now') WHERE ${guard.sql}`).bind(crypto.randomUUID(),card.id,subject,visit.account_id,-cancelled.delta,'restore:'+cancelled.id,cancelled.id,key,...guard.args).run();
+        SELECT ?,?,?,?,'restore',?,'来店記録の再確認',?,?,?,datetime('now') WHERE EXISTS(SELECT 1 FROM visit_stamp_cards WHERE id=? AND active=1) AND ${guard.sql}`).bind(crypto.randomUUID(),card.id,subject,visit.account_id,-cancelled.delta,'restore:'+cancelled.id,cancelled.id,key,card.id,...guard.args).run();
       continue;
     }
     if(!card.active||!await featureJobCanRun(db,{accountId:visit.account_id,featureId:'visit_stamps',job:'visit stamps'}))continue;
@@ -376,7 +376,7 @@ export async function reconcileStampVisit(db:D1Database,kind:StampVisitKind,id:s
     await stampWallet(db,card.id,visit.friend_id,visit.account_id,guard);
     const tags=(await db.prepare('SELECT t.name FROM tags t JOIN friend_tags ft ON ft.tag_id=t.id WHERE ft.friend_id=?').bind(visit.friend_id).all<{name:string}>()).results.map(x=>x.name);
     // SQLで初回かどうかを最後に判定し、別の来店との競合でも初回ボーナスは1度。
-    // サロンの完了は1予約につき1個。金額換算・初回加算・倍率で自動分を増やさない。
+    // 通常予約の完了は1予約につき1個。金額換算・初回加算・倍率で自動分を増やさない。
     const regular=kind==='booking'?1:calculateVisitStamps(s,checkout?.amount??0,visit.occurred_at,false,tags),first=kind==='booking'?1:calculateVisitStamps(s,checkout?.amount??0,visit.occurred_at,true,tags);
     if(!first&&!regular)continue;
     const expiry=stampExpiryExpression(s,visit.occurred_at),interval=stampIntervalCondition(s,visit.occurred_at);

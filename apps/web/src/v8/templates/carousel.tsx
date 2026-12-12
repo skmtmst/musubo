@@ -503,11 +503,13 @@ function Carousel({ host }: { host?: TemplateEditHost }) {
         title={id ? 'カルーセルを編集' : 'カルーセルを作る'}
         status={host || loading || loadFailed ? undefined : saving ? '保存しています' : saveFailed ? '保存できませんでした' : dirty ? '未保存の変更があります' : id || createdId ? '保存済み' : '下書きはまだ保存していません'}
         description={`横にめくるカード。最大 ${MAX_COLUMNS} 枚`}
+        preview={<>
+          <h2 className={te.previewHead}>届き方</h2>
+            <div className={te.phone}>{phone}</div>
+        </>}
         side={(
           <>
             {inline ? null : <CreateSummaryCard title="気をつけること" rows={[{ label: 'カードの数', value: `${formatNumber(panels.length)} / ${MAX_COLUMNS}` }, { label: '画像', value: `${formatNumber(panels.length)} 枚とも同じ比率` }, { label: '押された数', value: 'ボタンごとに数える' }]} />}
-            <h2 className={te.previewHead}>届き方</h2>
-            <div className={te.phone}>{phone}</div>
           </>
         )}
         footerActions={(

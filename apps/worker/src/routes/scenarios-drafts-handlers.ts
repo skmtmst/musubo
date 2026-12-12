@@ -549,17 +549,17 @@ export const post__api_scenarios_id_steps_10 = async (c: Context<Env, "/api/scen
     // templateId / onReachTagId 参照整合性チェック
     if (body.templateId != null) {
       const tpl = await c.env.DB
-        .prepare(`SELECT id FROM templates WHERE id = ?`)
-        .bind(body.templateId)
+        .prepare(`SELECT id FROM templates WHERE id = ? AND line_account_id IS (SELECT line_account_id FROM scenarios WHERE id=?)`)
+        .bind(body.templateId,scenarioId)
         .first<{ id: string }>();
-      if (!tpl) return fail(c, 400, 'TEMPLATE_ID_NOT_FOUND', {}, ["templateId"]);
+      if (!tpl) return fail(c, 404, 'TEMPLATE_ID_NOT_FOUND', {}, ["templateId"]);
     }
     if (body.onReachTagId != null) {
       const tag = await c.env.DB
-        .prepare(`SELECT id FROM tags WHERE id = ?`)
-        .bind(body.onReachTagId)
+        .prepare(`SELECT id FROM tags WHERE id = ? AND line_account_id IS (SELECT line_account_id FROM scenarios WHERE id=?)`)
+        .bind(body.onReachTagId,scenarioId)
         .first<{ id: string }>();
-      if (!tag) return fail(c, 400, 'ON_REACH_TAG_ID_NOT_FOUND', {}, ["onReachTagId"]);
+      if (!tag) return fail(c, 404, 'ON_REACH_TAG_ID_NOT_FOUND', {}, ["onReachTagId"]);
     }
 
     /*

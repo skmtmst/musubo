@@ -548,11 +548,13 @@ function TemplateAssetForm({ kind, visual = false, host, existing }: EditorProps
         title={existing && kind === 'coupon' ? 'クーポンを編集する' : meta.heading}
         description={meta.lead}
         band={!canMutate ? <ReadOnlyNotice /> : undefined}
-        side={(inDialog) => (
+        preview={(inDialog) => <>
+          <h2 className={styles.previewHead} title="この形式は、いまの画面から自分へのテスト送信ができません。保存して一斉配信に組み込むと、配信の画面からテスト送信できます。">{kind === 'coupon' ? '受け取った人の画面' : '届き方'}</h2>
+            <div className={inDialog ? styles.previewDialog : styles.phone}>{phone(inDialog)}</div>
+        </>}
+        side={(
           <>
             {sideCard}
-            <h2 className={styles.previewHead} title="この形式は、いまの画面から自分へのテスト送信ができません。保存して一斉配信に組み込むと、配信の画面からテスト送信できます。">{kind === 'coupon' ? '受け取った人の画面' : '届き方'}</h2>
-            <div className={inDialog ? styles.previewDialog : styles.phone}>{phone(inDialog)}</div>
           </>
         )}
         footerInfo={host ? undefined : <TemplatePublishNote />}

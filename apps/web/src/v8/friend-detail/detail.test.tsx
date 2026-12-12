@@ -36,6 +36,8 @@ vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/a
       ...actual.api,
       friends: {
         ...actual.api.friends,
+        // 友だち詳細の門が読む所属店の口。読んだ時点で選んでいる店の友だちとして答える。
+        store: async () => ({ success: true, data: { lineAccountId: account.current, displayName: '本店' } }),
         get: getFriend,
         upcoming: async () => ({
           success: true,

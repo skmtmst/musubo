@@ -113,7 +113,8 @@ export function mdWeek(day: Date): string {
 }
 
 /** 電話番号は真ん中を伏せる（「090-****-1234」）。 */
-export { maskPhone } from '@line-crm/shared'
+import { maskPhone as shared_maskPhone } from '@line-crm/shared'
+export const maskPhone = shared_maskPhone
 
 export function dayRange(day: Date): { from: string; to: string } {
   return { from: new Date(`${toYmd(day)}T00:00:00+09:00`).toISOString(), to: addDays(day, 1).toISOString() }
@@ -134,6 +135,42 @@ export function weekRange(day: Date): { from: string; to: string } {
 
 export function sameDay(a: Date, b: Date): boolean {
   return toYmd(a) === toYmd(b)
+}
+
+type StoppedTable = Pick<RestaurantTable, 'id' | 'code' | 'label'>
+
+/**
+ * 停止中で盤・座席表に出していない卓の知らせ。卓番ではなく、座席・卓管理で付けた表示名で書く。
+ * 表示名は「2」のように数字だけのこともあるので、卓を止める確認の窓と同じく「卓「2」」の形にする。
+ * storeTables は同じ店の卓すべて。表示名がほかの卓と同じならどの卓か分かるよう卓番を添える。
+ */
+export function stoppedTablesText(
+  stopped: ReadonlyArray<StoppedTable>,
+  storeTables: ReadonlyArray<Pick<RestaurantTable, 'id' | 'code' | 'label'>> = stopped,
+): string {
+  return `卓${stopped.map((table) => `「${stoppedTableName(table, storeTables)}」`).join('')}は停止中のため出していません`
+}
+
+function stoppedTableName(
+  table: StoppedTable,
+  storeTables: ReadonlyArray<Pick<RestaurantTable, 'id' | 'code' | 'label'>>,
+): string {
+  const code = trimmedText(table.code)
+  const label = trimmedText(table.label)
+  const displayName = effectiveTableName(table)
+  if (!label || label === code) return code
+  if (!storeTables.some((other) => other.id !== table.id && effectiveTableName(other) === displayName)) return label
+  // 「個室B」と「個室」のように卓番が表示名で始まるときは、卓番だけで同じ言葉を重ねない。
+  // 数字だけの表示名（「2」と卓番「21」など）は卓番の一部と紛れるので、重ねても添える。
+  return !/^\d+$/.test(label) && code.startsWith(label) ? code : `${code}・${label}`
+}
+
+function effectiveTableName(table: Pick<RestaurantTable, 'code' | 'label'>): string {
+  return trimmedText(table.label) || trimmedText(table.code)
+}
+
+function trimmedText(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : ''
 }
 
 /** 卓の並び：座席・卓管理のフロアの並び（行→列）。 */

@@ -18,3 +18,9 @@ it('公開仕様も席予約の任意欄・席種・休業理由・遅刻案内�
   expect(output('/api/restaurant-test/opening-hours').properties).toHaveProperty('lateArrivalPolicy');
   expect(output('/api/restaurant-test/reservation-link','post').properties.url.description).toContain('https://liff.line.me/<店舗のLIFF ID>?page=restaurant&token=<token>');
 });
+it('営業時間の公開契約は確認不能と休業を分けた6状態を必須にする', async () => {
+  const spec = await (await app.request('/openapi.json')).json() as any;
+  const schema = spec.paths['/api/restaurant-test/opening-hours'].get.responses['200'].content['application/json'].schema.properties.data;
+  expect(schema.required).toContain('hoursStatus');
+  expect(schema.properties.hoursStatus.enum).toEqual(['available', 'closed', 'temporarily_closed', 'permanently_closed', 'unavailable', 'unconfigured']);
+});

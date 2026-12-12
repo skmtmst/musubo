@@ -156,6 +156,9 @@ function setInputValue(element: HTMLInputElement, value: string) {
 const tagRow = (id: string, name: string) => ({
   id,
   name,
+  lineAccountId: 'account-a',
+  manualAssignmentAllowed: true,
+  status: 'active' as const,
   groupId: null,
   isStarred: false,
   usageCount: 0,
@@ -237,7 +240,7 @@ describe('V8 タグの通し：作る→付ける→外す', () => {
   })
 
   it('友だちに付ける→知らせ→外す→知らせ', async () => {
-    const tags = [tagRow('t-1', '流れのタグ')].map((t) => ({ ...t, accountId: 'account-a' }))
+    const tags = [tagRow('t-1', '流れのタグ')]
     const onDone = vi.fn()
     renderNode(
       <SingleFriendActions

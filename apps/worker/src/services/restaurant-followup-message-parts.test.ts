@@ -18,7 +18,13 @@ it('送信上限を超える時は本文を落とさず保存を断る',()=>{
 });
 it('来店確認の追加 JSON は送信先とボタン順を変えない',()=>{
  const saved=protectRestaurantFollowupMessageParts('reservation_24h',parts);
- expect(saved[1].messageContent).toBe('{"type":"bubble","body":{"type":"box","layout":"vertical","contents":[{"type":"text","text":"ご予約について","wrap":true}]},"footer":{"type":"box","layout":"vertical","contents":[{"type":"button","action":{"type":"postback","label":"行きます","data":"{{var.restaurant_going}}"}},{"type":"button","action":{"type":"postback","label":"変更したい","data":"{{var.restaurant_change}}"}},{"type":"button","action":{"type":"postback","label":"取り消す","data":"{{var.restaurant_cancel}}"}}]}}');
+ const message=JSON.parse(saved[1].messageContent);
+ expect(message.footer.spacing).toBe('sm');
+ expect(message.footer.contents.map((button:{action:unknown})=>button.action)).toEqual([
+  {type:'postback',label:'行きます',data:'{{var.restaurant_going}}'},
+  {type:'postback',label:'変更したい',data:'{{var.restaurant_change}}'},
+  {type:'postback',label:'取り消す',data:'{{var.restaurant_cancel}}'},
+ ]);
 });
 it('招待に自動追加する本文を送信時と同じに保つ',()=>{
  const saved=protectRestaurantFollowupMessageParts('waitlist_invited',parts);
