@@ -1908,3 +1908,5 @@
 - [予約盤と条件・比較の操作案内](release-log/unreleased/0000-kenta-control-labels.md)
 
 - [業種ホームの初期設定案内](release-log/unreleased/0000-kenta-dashboard-first-steps.md)
+
+- [デリバリーの案内と店の平均表示](release-log/unreleased/0000-kenta-delivery-and-averages.md)
