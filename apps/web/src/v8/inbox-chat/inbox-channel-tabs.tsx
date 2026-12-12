@@ -15,7 +15,7 @@ type Connection = 'idle' | 'loading' | 'connected' | 'permission_required' | 'di
 export function useInboxChannelTabs() {
   const params = useSearchParams()
   const router = useRouter()
-  const { selectedAccountId, selectedAccount, loading, error, refreshAccounts } = useAccount()
+  const { selectedAccountId, loading, error, refreshAccounts } = useAccount()
   const requested = params.get('channel')
   const requestedInstagram = requested === 'instagram'
   const requestedEmail = requested === 'email'
@@ -54,21 +54,10 @@ export function useInboxChannelTabs() {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- 接続確認後の保留中の選択だけ反映する
   }, [pending, connection])
 
-  const emailError = requestedEmail && !loading && Boolean(selectedAccountId)
-    && (Boolean(error) || !selectedAccount || selectedAccount.emailInboxEnabled === undefined)
-  const emailDisconnected = requestedEmail && !loading && Boolean(selectedAccountId)
-    && !error && Boolean(selectedAccount) && selectedAccount?.emailInboxEnabled === false
-
-  useEffect(() => {
-    if (emailError) setMessage('メールの接続状態を読み込めませんでした。')
-  }, [emailError])
-
   const unconfiguredChannel: UnconfiguredInboxChannel =
     requestedInstagram && connection === 'disconnected'
       ? 'instagram'
-      : emailDisconnected
-        ? 'email'
-        : null
+      : null
 
   const current: InboxTabChannel =
     requested === 'line'
@@ -86,13 +75,6 @@ export function useInboxChannelTabs() {
       if (connection === 'connected' || connection === 'permission_required') select('instagram')
       else if (connection === 'disconnected') select('instagram')
       else { setPending('instagram'); if (connection === 'error') setAttempt(value => value + 1) }
-      return
-    }
-    if (channel === 'email') {
-      if (error) { setMessage('メールの接続状態を読み込めませんでした。'); return }
-      if (loading || !selectedAccountId) { setMessage('接続状態を確認しています。'); return }
-      if (!selectedAccount || selectedAccount.emailInboxEnabled === undefined) { setMessage('メールの接続状態を読み込めませんでした。'); return }
-      select('email')
       return
     }
     select(channel)

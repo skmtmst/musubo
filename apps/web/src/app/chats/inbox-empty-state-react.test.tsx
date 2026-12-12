@@ -38,6 +38,7 @@ const linePayload = (names: string[] = []) => ({ success: true, data: names.map(
 })) })
 const emailPayload = (names: string[] = []) => ({ success: true, data: {
   items: names.map((name) => ({
+    channel: 'email', accountId: fixture.accountId, connectionId: 'store-generation', canReply: false, revision: 1,
     id: `email:${name}`, threadId: `thread-${name}`, customerName: name,
     customerIdentifier: `${name}@example.test`, subject: name, preview: name,
     status: 'unread', assignedStaffId: 'operator-a', isUnread: true,
@@ -45,8 +46,9 @@ const emailPayload = (names: string[] = []) => ({ success: true, data: {
   })), summary: { total: names.length },
 } })
 function base(url: URL) {
+  if (url.pathname === `/api/account-email/${fixture.accountId}/connection`) return response({ success: true, data: { status: fixture.emailInboxEnabled ? 'connected' : 'disconnected', connectionId: fixture.emailInboxEnabled ? 'store-generation' : null, canReply: false, checkedAt: '2026-12-12T00:00:00Z' } })
   if (url.pathname === '/api/chats') return response(linePayload())
-  if (url.pathname === '/api/support/inbox') return response(emailPayload())
+  if (url.pathname === `/api/account-email/${fixture.accountId}/inbox`) return response(emailPayload())
   if (url.pathname === '/api/operators') return response({ success: true, data: [{ id: 'operator-a', name: '担当A' }] })
   if (url.pathname === '/api/chats/stats') return response({ success: true, data: {
     total: 0, unread: 0, assigneeUnread: [], waiting: 0, waitingOverAnHour: 0,
@@ -60,7 +62,7 @@ function hold() {
   return { promise, resolve }
 }
 const list = () => document.querySelector<HTMLElement>('[data-inbox-v4="conversation-list"]')!
-const state = (kind: string) => list().querySelector(`[data-inbox-list-state="${kind}"]`)
+const state = (kind: string) => list().querySelector(`[data-inbox-list-state="${kind}"]`) ?? (kind === 'empty' && !list().querySelector('[data-inbox-list-state="filtered-empty"]') ? list().querySelector('[data-list-state="empty"]') : null)
 async function settle() {
   await act(async () => { await Promise.resolve(); await Promise.resolve() })
 }
@@ -110,7 +112,7 @@ const isFilteredRequest = (url: URL) => Boolean(
 async function renderWithRowsUnlessFiltered() {
   handler = (url) => {
     if (url.pathname === '/api/chats') return response(linePayload(isFilteredRequest(url) ? [] : ['通常の会話']))
-    if (url.pathname === '/api/support/inbox') return response(emailPayload())
+    if (url.pathname === `/api/account-email/${fixture.accountId}/inbox`) return response(emailPayload())
     return base(url)
   }
   await act(async () => root.render(<ChatsPage />))
@@ -186,7 +188,7 @@ test('URL の検索語を受信箱に渡し、同じ画面で別の検索を開�
 
 test('all は双方の取得完了後だけ通常0件を一覧内に表示する', async () => {
   const email = hold()
-  handler = (url) => url.pathname === '/api/support/inbox' ? email.promise : base(url)
+  handler = (url) => url.pathname === `/api/account-email/${fixture.accountId}/inbox` ? email.promise : base(url)
   await act(async () => root.render(<ChatsPage />))
   expect(state('loading')).toBeTruthy()
   expect(list().textContent).not.toContain('まだ会話がありません')
@@ -198,7 +200,7 @@ test('all は双方の取得完了後だけ通常0件を一覧内に表示する
 test('片側に会話があれば、もう片側の待機や障害を0件と表示しない', async () => {
   handler = (url) => {
     if (url.pathname === '/api/chats') return response(linePayload(['田中']))
-    if (url.pathname === '/api/support/inbox') return response({ success: false }, 503)
+    if (url.pathname === `/api/account-email/${fixture.accountId}/inbox`) return response({ success: false }, 503)
     return base(url)
   }
   await act(async () => root.render(<ChatsPage />))
@@ -209,7 +211,7 @@ test('片側に会話があれば、もう片側の待機や障害を0件と表�
 })
 
 test('障害時は0件と断定しない', async () => {
-  handler = (url) => url.pathname === '/api/support/inbox'
+  handler = (url) => url.pathname === `/api/account-email/${fixture.accountId}/inbox`
     ? response({ success: false }, 503)
     : base(url)
   await act(async () => root.render(<ChatsPage />))
@@ -231,7 +233,7 @@ test('LINE一覧の障害時も0件と断定しない', async () => {
 test('line 選択時はメールの待機や障害から独立して通常0件を表示する', async () => {
   fixture.params = new URLSearchParams('channel=line')
   const email = hold()
-  handler = (url) => url.pathname === '/api/support/inbox' ? email.promise : base(url)
+  handler = (url) => url.pathname === `/api/account-email/${fixture.accountId}/inbox` ? email.promise : base(url)
   await act(async () => root.render(<ChatsPage />))
   await settle()
   expect(state('empty')).toBeTruthy()
@@ -240,7 +242,7 @@ test('line 選択時はメールの待機や障害から独立して通常0件�
 
 test('line 選択時はメールが失敗しても通常0件を表示する', async () => {
   fixture.params = new URLSearchParams('channel=line')
-  handler = (url) => url.pathname === '/api/support/inbox'
+  handler = (url) => url.pathname === `/api/account-email/${fixture.accountId}/inbox`
     ? response({ success: false }, 503)
     : base(url)
   await act(async () => root.render(<ChatsPage />))
@@ -281,7 +283,7 @@ test('条件変更の描画から新条件取得開始まで旧0件を空状態�
 test('条件解除の描画から再取得開始まで旧0件を通常0件として出さない', async () => {
   handler = (url) => {
     if (url.pathname === '/api/chats') return response(linePayload())
-    if (url.pathname === '/api/support/inbox') return response(emailPayload())
+    if (url.pathname === `/api/account-email/${fixture.accountId}/inbox`) return response(emailPayload())
     return base(url)
   }
   await act(async () => root.render(<ChatsPage />))
@@ -303,7 +305,7 @@ test('全条件の結果0件を区別し、解除後に会話を戻す', async (
     .some((key) => url.searchParams.has(key))
   handler = (url) => {
     if (url.pathname === '/api/chats') return response(linePayload(filtered(url) ? [] : ['戻った会話']))
-    if (url.pathname === '/api/support/inbox') return response(emailPayload())
+    if (url.pathname === `/api/account-email/${fixture.accountId}/inbox`) return response(emailPayload())
     return base(url)
   }
   await act(async () => root.render(<ChatsPage />))
@@ -333,7 +335,7 @@ test('全条件の結果0件を区別し、解除後に会話を戻す', async (
   await eventually(() => expect(list().textContent).toContain('戻った会話'))
 
   const line = calls.filter((url) => url.pathname === '/api/chats').at(-1)!
-  const email = calls.filter((url) => url.pathname === '/api/support/inbox').at(-1)!
+  const email = calls.filter((url) => url.pathname === `/api/account-email/${fixture.accountId}/inbox`).at(-1)!
   for (const key of ['q', 'status', 'operatorId', 'assignee', 'unreadOnly', 'quickFilter']) {
     expect(line.searchParams.has(key), `line:${key}`).toBe(false)
     if (key === 'status') expect(email.searchParams.get(key), 'email:status').toBe('all')
@@ -394,12 +396,13 @@ test('中央の行き先からメールも開ける（共用の開き方・ID27�
       return response({ success: true, data: { all: 1, reply: 1, overdue: 0 } })
     }
     if (url.pathname === '/api/chats') return response({ success: true, data: [] })
-    if (url.pathname === '/api/support/inbox') return response(emailPayload(['問合せメール']))
-    const thread = url.pathname.match(/^\/api\/support\/email\/threads\/([^/]+)$/)
+    if (url.pathname === `/api/account-email/${fixture.accountId}/inbox`) return response(emailPayload(['問合せメール']))
+    const thread = url.pathname.match(/^\/api\/account-email\/[^/]+\/threads\/([^/]+)$/)
     if (thread && !url.pathname.endsWith('/read')) {
       return response({ success: true, data: {
+        accountId: fixture.accountId, connectionId: 'store-generation', channel: 'email', canReply: false,
         thread: {
-          id: thread[1], subject: '問合せメール', customer_name: '問合せメール',
+          id: decodeURIComponent(thread[1]), subject: '問合せメール', customer_name: '問合せメール',
           customer_email: 'a@example.test', status: 'unread', assigned_staff_id: null, notes: null, revision: 1,
         },
         messages: [{
@@ -431,7 +434,7 @@ test('Instagram のURLは専用の会話一覧を表示する', async () => {
 test('メールの一覧が空のときメール向けの案内を表示する', async () => {
   fixture.params = new URLSearchParams('channel=email')
   await act(async () => root.render(<ChatsPage />))
-  await eventually(() => expect(state('empty')?.textContent).toContain('メールが届くとここに出ます。'))
+  await eventually(() => expect(state('empty')?.textContent).toContain('店のメールに問い合わせが届くと、ここに出ます。'))
 })
 
 test('未設定のInstagramタブでは右の欄だけに案内と設定ボタンを出す', async () => {
@@ -476,7 +479,7 @@ test('未設定のメールタブでも設定画面へ飛ばず右の欄にメ�
   }
   await act(async () => root.render(<ChatsPage />))
   const talkPane = () => document.querySelector<HTMLElement>('[data-inbox-v4="talk-pane"]')!
-  await eventually(() => expect(talkPane().textContent).toContain('メールを設定すると、問い合わせメールをここで読んで返せます'))
+  await eventually(() => expect(talkPane().textContent).toContain('メールを設定すると、店の問い合わせメールをここで読めます'))
   expect(list().textContent).not.toContain('メールはまだ設定されていません')
   expect(document.querySelectorAll('[data-list-state="empty"]')).toHaveLength(1)
   const setupButton = [...talkPane().querySelectorAll('button')].find((b) => b.textContent?.includes('メールを設定する'))
@@ -519,9 +522,22 @@ test.each([1152, 834])('幅%dでは未設定の案内と設定ボタンを一覧
   handler = url => url.pathname === '/api/staff/me'
     ? response({ success: true, data: { id: 's1', role: 'owner', name: '担当者' } }) : base(url)
   await act(async () => root.render(<ChatsPage />))
-  await eventually(() => expect(list().textContent).toContain('メールを設定すると、問い合わせメールをここで読んで返せます'))
+  await eventually(() => expect(list().textContent).toContain('メールを設定すると、店の問い合わせメールをここで読めます'))
   const buttons = [...list().querySelectorAll('button')].filter(b => b.textContent?.includes('メールを設定する'))
   expect(buttons).toHaveLength(1)
   await act(async () => { buttons[0].click() })
   expect(fixture.push).toHaveBeenCalledWith('/settings/sns')
+})
+
+test('すべてで店メールの接続確認に失敗した後、一覧の再試行から接続を読み直せる', async () => {
+  let attempts = 0
+  handler = url => {
+    if (url.pathname === `/api/account-email/${fixture.accountId}/connection` && ++attempts === 1) return response({ success: false, error: 'offline' }, 503)
+    return base(url)
+  }
+  await act(async () => root.render(<ChatsPage />))
+  await eventually(() => expect(list().textContent).toContain('メールを読み込めませんでした'))
+  await click('もう一度読み込む')
+  await eventually(() => expect(attempts).toBe(2))
+  await eventually(() => expect(list().querySelector('[data-inbox-list-failure]')).toBeNull())
 })

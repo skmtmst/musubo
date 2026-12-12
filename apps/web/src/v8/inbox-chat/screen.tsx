@@ -14,7 +14,7 @@ import Button from '@/components/shared/button';
 import { SaveErrorScope,useSaveFormErrors } from '@/components/shared/save-form-errors';
 import { InboxPage } from '@/components/templates/inbox-page';
 import { useAccount } from '@/contexts/account-context';
-import { api,fetchApi,type ChatDetailMessage } from '@/lib/api';
+import { api,type ChatDetailMessage } from '@/lib/api';
 import { IdempotencyKeyStore } from '@/lib/idempotency-key-store';
 import { useStaffRole } from '@/lib/staff-role';
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog';
@@ -26,6 +26,11 @@ import { Suspense,useEffect,useRef,useState } from 'react';
 import { InboxSort,jstDatetimeLocalToIso,MESSAGE_MAX_LENGTH,SAVED_VIEW_URL_KEY,StatusFilter,inboxSortFromParam,resolveInboxChannel,statusFilters,type OldestAttentionTarget } from './inbox-model';
 
 import InstagramInbox from './instagram-inbox'
+import StoreEmailInbox from './store-email-inbox'
+import StoreEmailThread from './store-email-thread'
+import { useStoreEmailConnection } from './use-store-email-connection'
+import { useStoreEmailInbox } from './use-store-email-inbox'
+import { buildSupportEmailInboxQuery } from './support-email-query'
 import InboxConversation from './inbox-conversation-view';
 import InboxCustomerPanel from './inbox-customer-panel';
 import InboxList from './inbox-list-view';
@@ -50,7 +55,7 @@ const CHAT_PAGE_SIZE = 200
 const EMAIL_PAGE_SIZE = 200
 const CHAT_MESSAGE_PAGE_SIZE = 100
 
-function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line' | 'email'; emailInboxEnabled: boolean }) {
+function ChatsPageInner({ channel, emailInboxEnabled, storeConnectionId, emailConnectionError, emailConnectionLoading, retryEmailConnection }: { channel: 'all' | 'line' | 'email'; emailInboxEnabled: boolean; storeConnectionId: string | null; emailConnectionError: string; emailConnectionLoading: boolean; retryEmailConnection: () => void }) {
 
   const saveErrors = useSaveFormErrors()
 
@@ -178,8 +183,6 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
    */
   const selectedChatIdRef = useRef<string | null>(selectedChatId)
 
-  const selectedThreadIdRef = useRef(selectedThreadId)
-  selectedThreadIdRef.current = selectedThreadId
   selectedChatIdRef.current = selectedChatId
 
   // Load/save sendMode preference (guarded — privacy-restricted browsers throw)
@@ -244,10 +247,6 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
     chats,
     setChats,
     beginChatRead,
-    beginEmailRead,
-    emailItems,
-    emailError,
-    emailLoading,
     debouncedNameQuery,
     setDebouncedNameQuery,
     statusFilterRef,
@@ -260,12 +259,7 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
     overdueTotal,
     setSlaReload,
     listFilterKey,
-    emailFilterKey,
     chatListCompletedKey,
-    emailListCompletedKey,
-    loadingMoreEmails,
-    hasMoreEmails,
-    loadEmails,
     loadChats,
     loadMoreChats,
     loadChatsQuietly,
@@ -274,7 +268,7 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
     EMAIL_PAGE_SIZE,
     nameQuery,
     selectedAccountId,
-    emailInboxEnabled: emailInboxEnabled && channel !== 'line',
+    emailInboxEnabled: false,
     statusFilter,
     assigneeFilter,
     unreadOnly,
@@ -283,11 +277,25 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
     setError,
   })
 
+  const storeEmails = useStoreEmailInbox(selectedAccountId, buildSupportEmailInboxQuery({
+    status: statusFilter, query: debouncedNameQuery, assignee: assigneeFilter, unreadOnly,
+    quickFilter: quickFilter === 'all' ? undefined : quickFilter,
+  }), emailInboxEnabled && channel !== 'line', storeConnectionId)
+  const emailItems = storeEmails.rows
+  const emailError = emailConnectionError || storeEmails.error
+  const emailLoading = emailConnectionLoading || storeEmails.loading
+  const hasMoreEmails = storeEmails.hasMore
+  const loadingMoreEmails = storeEmails.busy
+  const loadEmails = async (_offset?: number, append?: boolean) => {
+    if (emailConnectionError) { retryEmailConnection(); return }
+    if (append) await storeEmails.more(); else await storeEmails.reload()
+  }
+
   // 入力からdebounce反映までを「0件」と断定しない。古い条件の結果が一瞬見えるため。
   const nameQueryPending = nameQuery.trim() !== debouncedNameQuery
 
   const currentFilterNotLoaded = (channel !== 'email' && chatListCompletedKey !== listFilterKey)
-    || (channel !== 'line' && emailListCompletedKey !== emailFilterKey)
+    || (channel !== 'line' && (emailConnectionLoading || !storeEmails.loaded))
 
   const inboxListLoading = nameQueryPending
     || currentFilterNotLoaded
@@ -560,18 +568,7 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
     setSelectedChatId(null)
     setSelectedThreadId(threadId)
     clearConversationParams()
-    const accountId = selectedAccountId
-    const finishRead = beginEmailRead(threadId)
-    void withRequestTimeout(fetchApi<{ success: boolean }>(`/api/support/email/threads/${encodeURIComponent(threadId)}/read`, {
-      method: 'POST', body: '{}',
-    })).then(res => {
-      if (!res.success) throw new Error('read failed')
-      finishRead(true)
-      window.dispatchEvent(new Event(INBOX_READ_REFRESH_EVENT))
-    }).catch(() => {
-      finishRead(false)
-      if (detailAccountRef.current === accountId && selectedThreadIdRef.current === threadId) setError('既読を保存できませんでした。会話を開き直して、もう一度お試しください。')
-    })
+
   }
 
   // 未選択の中央の「いちばん古い会話を開く」（ID27）。一覧の行を押した時と同じ開き方。
@@ -859,8 +856,12 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
           channelTabs, unconfiguredChannel, channelSetupInList: !wideInfoPanel, staffRole,
         }} />
 
-        <InboxConversation {...{
-          operators, selectedChatId: visibleChatId, selectedThreadId: visibleThreadId, setSelectedThreadId, showFriendInfo, setShowFriendInfo,
+        {visibleThreadId && selectedAccountId && storeConnectionId ? <StoreEmailThread
+          key={JSON.stringify([selectedAccountId, storeConnectionId, visibleThreadId])}
+          item={emailItems.find(item => item.threadId === visibleThreadId) ?? { accountId: selectedAccountId, connectionId: storeConnectionId, threadId: visibleThreadId }}
+          onRead={() => void loadEmails()} onBack={() => setSelectedThreadId(null)}
+        /> : <InboxConversation {...{
+          operators, selectedChatId: visibleChatId, selectedThreadId: null, setSelectedThreadId, showFriendInfo, setShowFriendInfo,
           loadEmails, deepLinkNotice, clearDeepLink, detailLoading, chatDetail, setSelectedChatId,
           attentionSaving, handleAttentionUpdate, handleOperatorUpdate, handleStatusUpdate, chatSearch,
           openChatSearch, inboxAi, selectedAccountId, chatSearchFocusSeq, chatSearchFilling, messagesScrollRef,
@@ -879,7 +880,7 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
           imagePreviewOpen, sendError, pendingMessages, quickCountsNow, statusCountsNow, slaEnabled,
           overdueTotal, chats, emailItems, hasMoreChats, hasMoreEmails, onOpenAttentionTarget: openAttentionTarget,
           unconfiguredChannel, onOpenChannelSettings: (href: string) => router.push(href),
-        }} />
+        }} />}
 
         <InboxCustomerPanel
           lineContent={lineContent}
@@ -899,12 +900,13 @@ function ChatsPageInner({ channel, emailInboxEnabled }: { channel: 'all' | 'line
 
 function ChatsPageHost() {
   const params = useSearchParams()
-  const { selectedAccountId, selectedAccount, loading } = useAccount()
-  // 既存アカウントはこれまでどおり。新規アカウントはメール接続が未設計なのでLINEだけ。
-  const emailInboxEnabled = !loading && (!selectedAccountId || selectedAccount?.emailInboxEnabled === true)
+  const { selectedAccountId, loading } = useAccount()
+  const storeEmail = useStoreEmailConnection(loading ? null : selectedAccountId, !['line', 'instagram', 'email'].includes(params.get('channel') ?? 'all'))
+  const emailInboxEnabled = storeEmail.canReceive
   const channel = resolveInboxChannel(params.get('channel'), emailInboxEnabled)
 
   if (params.get('channel') === 'instagram') return <InstagramInbox />
+  if (params.get('channel') === 'email') return <StoreEmailInbox />
 
   return (
     <div className="space-y-3">
@@ -915,7 +917,7 @@ function ChatsPageHost() {
         2か所で探すことになっていた。設計 `V2 2-1 受信箱` の一覧も
         「✉ 定期便の解約について」のように1本に混ざっている。
       */}
-      <ChatsPageInner channel={channel} emailInboxEnabled={emailInboxEnabled} />
+      <ChatsPageInner channel={channel} emailInboxEnabled={emailInboxEnabled} storeConnectionId={storeEmail.connection?.connectionId ?? null} emailConnectionError={storeEmail.error} emailConnectionLoading={storeEmail.loading} retryEmailConnection={storeEmail.retry} />
 
     </div>
   )

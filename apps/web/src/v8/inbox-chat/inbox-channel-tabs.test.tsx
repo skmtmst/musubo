@@ -86,12 +86,11 @@ it('未接続メールは設定画面へ飛ばずメールタブへ切り替え�
   expect(state.push).not.toHaveBeenCalledWith('/settings/sns')
 })
 
-it('メールの取得失敗では設定へ移らず読み直しを出す', () => {
+it('メールタブは専用画面で接続を確認するため、アカウント一覧の失敗で移動を止めない', () => {
   state.error = 'offline'
   render(<InboxChannelTabs />)
   fireEvent.click(screen.getByRole('tab', { name: 'メール' }))
-  expect(screen.getByRole('button', { name: '読み直す' })).toBeTruthy()
-  expect(state.push).not.toHaveBeenCalled()
+  expect(state.push).toHaveBeenCalledWith(expect.stringContaining('channel=email'))
 })
 
 it('URLから選択中の媒体を復元する', () => {
@@ -123,13 +122,10 @@ it('未接続メールのURLではメールタブを選択状態にし、移動�
   expect(state.push).not.toHaveBeenCalled()
 })
 
-it('メールの取得失敗から媒体を戻すと古いエラー案内が消える', async () => {
+it('旧いメール有効フラグでは未接続と決めず、専用APIで確認する', () => {
   state.query = 'channel=email'
-  state.error = 'offline'
-  const view = render(<InboxChannelTabs />)
-  expect(await screen.findByText('メールの接続状態を読み込めませんでした。')).toBeTruthy()
-  state.query = 'channel=line'
-  state.error = null
-  view.rerender(<InboxChannelTabs />)
-  await waitFor(() => expect(screen.queryByText('メールの接続状態を読み込めませんでした。')).toBeNull())
+  state.account.emailInboxEnabled = false
+  render(<InboxChannelTabs />)
+  expect(screen.getByRole('tab', { name: 'メール' }).getAttribute('aria-selected')).toBe('true')
+  expect(screen.queryByText('メールの接続状態を読み込めませんでした。')).toBeNull()
 })

@@ -35,10 +35,10 @@ export function InboxChannelSetupGuide({
       icon={isInstagram ? <InstagramMark size={20} /> : <Mail aria-hidden="true" size={20} />}
       title={isInstagram
         ? 'Instagram をつなぐと、DM をここで読んで返せます'
-        : 'メールを設定すると、問い合わせメールをここで読んで返せます'}
+        : 'メールを設定すると、店の問い合わせメールをここで読めます'}
       description={isInstagram
         ? '設定の SNS 連携から Instagram アカウントを接続すると、この受信箱で DM を確認・返信できます。'
-        : '設定からメール受信を有効にすると、この受信箱で問い合わせメールを確認・返信できます。'}
+        : 'メール・SNS連携で転送を設定して受信確認を済ませると、この受信箱で店のメールを読めます。店のメールは受信専用です。'}
       action={(
         <Button
           variant="primary"
