@@ -1,5 +1,6 @@
 'use client'
-import { inboxChatKey } from './inbox-channel-identity'
+import { inboxChatKey, type ListCursor } from './inbox-channel-identity'
+export type { ListCursor } from './inbox-channel-identity'
 
 import { SUPPORT_STATUS_ORDER, SUPPORT_STATUS_LABELS } from '@/components/shared/status-pill'
 import { type ChatDetail as ApiChatDetail,type ChatListItem } from '@/lib/api';
@@ -38,9 +39,6 @@ export interface EmailInboxItem {
   lastIncomingAt: string
   isUnread: boolean
 }
-
-/** 受信箱一覧の続きを読む位置。口の並び（未読が先・新しい順）と同じ3点。 */
-export type ListCursor = { at: string; id: string; unread: 0 | 1 }
 
 /** 一覧の並び。既定は未読が先。`latest` は未読を先にせず新しい順だけ。URL の `?sort=` に残す。 */
 export type InboxSort = 'unread_first' | 'latest'
