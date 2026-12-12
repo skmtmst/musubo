@@ -10,7 +10,8 @@ import type { Env } from '../worker-env.js';
 import { compareAutoReplyCandidates, keywordMatches, parseAutoReplyActions, resolveKeywordRules } from '../features/auto-replies/auto-reply/index.js';
 import { validateAutoReplyOperatorAction } from '../features/auto-replies/auto-reply-operator-action/index.js';
 import { isScenarioActionComplete } from '../features/scenarios/scenario-actions/index.js';
-import { validateFlexContent } from '@line-crm/shared';
+import { countInterpolationTemplateCharacters, validateFlexContent } from '@line-crm/shared';
+import { validateTemplateMessage } from '../services/template-message-validation.js';
 import { type DraftReadResult, AUTO_REPLY_KEYWORD_MAX, parseHhmm, parseCooldown, COOLDOWN_RANGE_ERROR, readMessageKinds, readExtras, validateAutoReplyFolder, AUTO_REPLY_RESPONSE_MAX, jsonText, readJson, type AutoReplyConflict, type AutoReplyConflictPair, type AutoReplyValidationResult, type SerializedAutoReply, type EffectiveAccount } from './auto-replies-definition-validate-auto-reply-folder.js';
 
 /** 既存の作成・更新と同じ制約で、公開前の定義だけを読む。 */
@@ -98,7 +99,7 @@ export async function readDraftSettings(db: D1Database, raw: unknown, checkRefer
     return { ok: false, error: '返信する内容を入力してください' , field: "responseContent" };
   }
   // LINEのテキスト上限と同じ基準。試し文の2000字より緩いが、保存文の上限として見る。
-  if ([...responseContent].length > AUTO_REPLY_RESPONSE_MAX) {
+  if (countInterpolationTemplateCharacters(responseContent) > AUTO_REPLY_RESPONSE_MAX) {
     return { ok: false, error: `返信する内容は${AUTO_REPLY_RESPONSE_MAX.toLocaleString('ja-JP')}文字までです` , field: "responseContent" };
   }
   /*
@@ -107,7 +108,8 @@ export async function readDraftSettings(db: D1Database, raw: unknown, checkRefer
    * 写した中身はテンプレート側の検査に任せ、直接入力だけここで見る。
    */
   if (!templateId) {
-    const flexError = validateFlexContent(responseType, responseContent);
+    const validation = validateTemplateMessage(responseType, responseContent);
+    const flexError = validateFlexContent(responseType, responseContent) ?? (validation.ok ? null : validation.error);
     if (flexError) return { ok: false, error: flexError , field: "responseContent" };
   }
 

@@ -1817,4 +1817,5 @@
 
 - [予約情報の差し込み統一の反映履歴](release-log/unreleased/0000-kenta-insert-d3-1212.md)
 
+- [受信箱の差し込み候補の所属店確認](release-log/unreleased/0000-kenta-inbox-store-scope-1212.md)
 - [差し込み文面の保存と送信の反映履歴](release-log/unreleased/0000-kenta-insert-d5-1212.md)
