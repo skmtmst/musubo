@@ -44,7 +44,8 @@ const DELAYS = [{ value: '0', label: 'すぐ返す' }, { value: '30', label: '30
 const SAMPLE_TOKENS: Record<string, string> = { '{{name}}': 'Kenta', '{{account.name}}': 'musubo', '{{var.store_phone}}': '03-0000-5678', '{{var.reservation_url}}': 'https://example.com/booking' }
 const sample = (text: string) => text.replace(/\{\{[^}]+\}\}/g, (token) => SAMPLE_TOKENS[token] ?? '（友だち情報）')
 
-export default function HqAutoReplyEditor({ title, help, notice, canEdit, busy, name, description, settings, references, onName, onDescription, onSetting, onActions, onCancel, onSave }: {
+export default function HqAutoReplyEditor({ title, help, notice, targetPicker, canEdit, busy, name, description, settings, references, onName, onDescription, onSetting, onActions, onCancel, onSave }: {
+  targetPicker?: ReactNode
   title: string; help: ReactNode; notice: ReactNode; canEdit: boolean; busy: boolean
   name: string; description: string; settings: Record<string, unknown> | undefined
   references?: HqDeliveryTemplateDefinition['references']
@@ -110,6 +111,7 @@ export default function HqAutoReplyEditor({ title, help, notice, canEdit, busy, 
       {<PermissionGatedButton allowed={canEdit} disabled={busy || !name.trim()} disabledReason={!busy && canEdit && !name.trim() ? '統括での名前を入力してください。' : undefined} onClick={onSave} busy={busy} busyLabel="保存中…">下書きとして保存</PermissionGatedButton>}
       {next ? <Button variant="primary" disabled={busy || !done(step)} disabledReason={!busy && !done(step) ? nextReason : undefined} onClick={() => setStep(next)}>{`次へ：${STEP_LABELS[next]}`}<ArrowRight size={16} aria-hidden="true" /></Button> : null}
     </>}>
+    {targetPicker}
     {step === 'basic' ? <Card variant="form" gap="normal">
       <CardHeader size="stacked" title="基本設定" />
       <div className={styles.grid}>

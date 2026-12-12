@@ -26,6 +26,8 @@ import LinePreview from '@/components/shared/line-preview'
 import Select from '@/components/shared/select'
 import Toggle from '@/components/shared/toggle'
 import { TextField } from '@/components/shared/text-field'
+import { useHqInterpolation } from '@/components/shared/hq-interpolation-context'
+import { HqInterpolationIssues } from '@/components/shared/hq-interpolation-issues'
 import InterpolationInput from '@/components/shared/interpolation-input'
 import { MessageBody } from '@/components/shared/message-insert-row'
 import { TemplateEditFrame } from './frame'
@@ -46,6 +48,7 @@ export default function TemplateRichVideoEditor({ id = null, visual = false, hos
   const router = useRouter()
   const { selectedAccountId, accounts } = useAccount()
   const role = useStaffRole()
+  const hq = useHqInterpolation()
   const hqHost = Boolean(host && !host.composer)
   const scopeAccountId = hqHost ? null : selectedAccountId
   const featureAccess = useFeatureAccess('templates')
@@ -286,7 +289,7 @@ setError(describeApiFailure(cause, '保存')) }}
         {draft.buttonEnabled?<SettingsFormRow layout="columns"><div className={styles.field}><Field label="ボタンの文字" htmlFor="rv-label">{canMutate?<SaveErrorField names={["actionLabel","draft.actionLabel","action_label","draft.action_label"]}><Select size="full" id="rv-label" aria-label="ボタンの文字" value={draft.actionLabel} onChange={value=>patch({actionLabel:value})} options={RICH_VIDEO_BUTTON_LABELS.map(label=>({value:label,label}))} disabled={busy||loading||loadFailed}/></SaveErrorField>:<span className="text-body">{draft.actionLabel}</span>}</Field></div><div className={styles.field}><Field label="リンク先URL" htmlFor="rv-actionUrl"><SaveErrorField names={["actionUrl","draft.actionUrl","action_url","draft.action_url"]}><TextField id="rv-actionUrl" type="url" invalid={issue?.field==='actionUrl'} aria-describedby={issue?.field==='actionUrl'?'rv-actionUrl-error':undefined} value={draft.actionUrl} onChange={e=>patch({actionUrl:e.target.value})} placeholder="https://…" disabled={!canMutate||busy||loading||loadFailed}/></SaveErrorField>
 {fieldError('actionUrl')}</Field></div></SettingsFormRow>:null}
       </Card>
-      <Card layout="vertical" contentPadding="var(--tpl-section-pad)" gap="var(--polish-space-card)"><div className={styles.toggleRow}><h2 className={styles.cardTitle}>通知に出る文（代わりの文）</h2><HelpTip label="通知に出る文の説明">通知やトーク一覧に、動画の代わりに出る文です。</HelpTip></div><MessageBody><SaveErrorField names={["altText","draft.altText","alt_text","draft.alt_text"]}><InterpolationInput accountId={host?.composer?.accountId ?? (id ? binding : scopeAccountId)} permissionKey={String(canMutate)} surface="template" singleLine rows={1} lockedReason={hqHost ? '配る先のお店を選んでから差し込みを選んでください。' : undefined} id="rv-altText" aria-invalid={issue?.field==='altText' || undefined} aria-describedby={issue?.field==='altText'?'rv-altText-error':undefined} aria-label="通知に出る文" value={draft.altText} onValueChange={altText=>patch({altText})} maxLength={1500} disabled={!canMutate||busy||loading||loadFailed}/></SaveErrorField></MessageBody>{fieldError('altText')}</Card>
+      <Card layout="vertical" contentPadding="var(--tpl-section-pad)" gap="var(--polish-space-card)"><div className={styles.toggleRow}><h2 className={styles.cardTitle}>通知に出る文（代わりの文）</h2><HelpTip label="通知に出る文の説明">通知やトーク一覧に、動画の代わりに出る文です。</HelpTip></div><MessageBody><SaveErrorField names={["altText","draft.altText","alt_text","draft.alt_text"]}><InterpolationInput interpolation={hq?.interpolation} accountId={hq ? hq.accountId : host?.composer?.accountId ?? (id ? binding : scopeAccountId)} permissionKey={String(canMutate)} surface={hq?.surface ?? "template"} singleLine rows={1} lockedReason={hqHost && !hq?.accountId ? '配る先のお店を選んでから差し込みを選んでください。' : undefined} id="rv-altText" aria-invalid={issue?.field==='altText' || undefined} aria-describedby={issue?.field==='altText'?'rv-altText-error':undefined} aria-label="通知に出る文" value={draft.altText} onValueChange={altText=>patch({altText})} maxLength={1500} disabled={!canMutate||busy||loading||loadFailed}/></SaveErrorField><HqInterpolationIssues value={draft.altText} /></MessageBody>{fieldError('altText')}</Card>
     </TemplateEditFrame>
     <UnsavedLeaveDialog open={leaveTarget !== null} subject="リッチビデオの変更" onConfirm={confirmLeave} onCancel={cancelLeave}/>
   </></SaveErrorScope>

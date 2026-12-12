@@ -7,6 +7,7 @@ const FIELD_REQUIREMENTS = {
 }
 
 import HqMessageBody from '@/components/shared/hq-message-inserts'
+import { HqInterpolationInput } from '@/components/shared/hq-interpolation'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { PlayCircle, Plus } from 'lucide-react'
 import { tapExtrasError } from '@line-crm/shared'
@@ -193,7 +194,7 @@ export default function MessageForm({
               {image ? <TruncatedText className={styles.imageName} value={`${image.filename}・${image.width ?? emptyValue('unknown')}×${image.height ?? emptyValue('unknown')}`} /> : null}
             </div>
           )}
-          <Field label="タイトル"><SaveErrorField names={["title","card.title"]}><SharedTextField className={styles.input} aria-label="ひな形のタイトル" maxLength={200} value={card.title} disabled={disabled} onChange={(event) => updateCard({ ...card, title: event.target.value })} /></SaveErrorField></Field>
+          <Field label="タイトル"><SaveErrorField names={["title","card.title"]}><HqInterpolationInput singleLine aria-label="ひな形のタイトル" maxLength={200} value={card.title} disabled={disabled} onValueChange={title => updateCard({ ...card, title })} /></SaveErrorField></Field>
           <Field label="本文" requirement={fields?.requirement('body')}><SaveErrorField names={["body","card.body"]}><HqMessageBody value={card.body} label="配信する本文" max={card.format === 'flex'?2000:5000} readOnly={disabled} onChange={body=>updateCard({...card,body})}/></SaveErrorField>
 <FieldError id="hq-msg-body-error">{fields?.error('body')}</FieldError></Field>
           {card.format === 'flex' && (
@@ -203,7 +204,7 @@ export default function MessageForm({
               {referenceError && <Notice tone="warn" message={referenceError} action={<Button disabled={disabled || referencesLoading} onClick={() => loadReferences()} busyLabel="処理中…">参照先を再読み込み</Button>} />}
               {card.buttons.map((button, index) => (
                 <div key={button.id} className={styles.buttonEdit} {...(fields ? fields.bind(`button-${button.id}`) : {})} aria-describedby={fields?.invalid(`button-${button.id}`) ? `hq-msg-button-${button.id}-error` : undefined}>
-                  <Field label="ボタンの文字" requirement={FIELD_REQUIREMENTS.button_label}><SaveErrorField names={[`buttons.${index}.label`,"label","button.label"]}><SharedTextField className={styles.input} aria-label={`ボタン${index + 1}の文字`} maxLength={20} disabled={disabled} value={button.label} onChange={(event) => updateButton(button.id, { label: event.target.value })} /></SaveErrorField></Field>
+                  <Field label="ボタンの文字" requirement={FIELD_REQUIREMENTS.button_label}><SaveErrorField names={[`buttons.${index}.label`,"label","button.label"]}><HqInterpolationInput singleLine aria-label={`ボタン${index + 1}の文字`} maxLength={20} disabled={disabled} value={button.label} onValueChange={label => updateButton(button.id, { label })} /></SaveErrorField></Field>
                   <div className={styles.field}>
                     <span className={styles.smallLabel}>押したとき</span>
                     <SaveErrorField names={["button"]}><TapActionField allowExtras accountId={null} extrasError={fields?.error(`button-${button.id}`)}

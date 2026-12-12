@@ -58,6 +58,8 @@ import SegmentedControl from '@/components/shared/segmented'
 import { CreateSummaryCard } from '@/components/templates/create-parts'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import CarouselButtons from './carousel-buttons'
+import { useHqInterpolation } from '@/components/shared/hq-interpolation-context'
+import { HqInterpolationIssues } from '@/components/shared/hq-interpolation-issues'
 import InterpolationInput, { useMessageInterpolation } from '@/components/shared/interpolation-input'
 import { MessageBody } from '@/components/shared/message-insert-row'
 import { formatNumber } from '@/lib/format'
@@ -216,7 +218,9 @@ function Carousel({ host }: { host?: TemplateEditHost }) {
   const actionOptions = useActionOptions()
 
   const folderAccountId = host?.composer?.accountId ?? (id ? templateAccountId : createdId ? createdAccountId : selectedAccountId)
-  const interpolation = useMessageInterpolation(hqHost ? null : folderAccountId, 'template', { permissionKey: String(readOnly) })
+  const hq = useHqInterpolation()
+  const localInterpolation = useMessageInterpolation(hqHost ? null : folderAccountId, 'template', { permissionKey: String(readOnly) })
+  const interpolation = hq?.interpolation ?? localInterpolation
   const createdAccountMismatch = Boolean(!host && createdId && createdAccountId !== selectedAccountId)
   if (folderDraftAccount !== selectedAccountId) {
     setFolderDraftAccount(selectedAccountId)
@@ -629,9 +633,9 @@ function Carousel({ host }: { host?: TemplateEditHost }) {
                   <FieldError id="cr-image-error">{fields.error(`card-${selectedIndex}-image`)}</FieldError>
                   </div>
                   <div className={own.textCol}>
-                    <div className={styles.field}><Field label={<>{`タイトル（${TITLE_MAX}文字まで）`}</>} htmlFor="cr-title"><div {...fields.bind(`card-${selectedIndex}-title`)}><MessageBody><SaveErrorField names={["title","panel.title"]}><InterpolationInput accountId={hqHost ? null : folderAccountId} surface="template" interpolation={interpolation} rows={1} lockedReason={hqHost ? '配る先のお店を選んでから差し込みを選んでください。' : undefined} singleLine id="cr-title" value={panel.title} aria-invalid={fields.invalid(`card-${selectedIndex}-title`) || undefined} aria-describedby={fields.invalid(`card-${selectedIndex}-title`) ? 'cr-title-error' : undefined} onValueChange={title => update(selectedIndex, { title })} /></SaveErrorField></MessageBody></div>
+                    <div className={styles.field}><Field label={<>{`タイトル（${TITLE_MAX}文字まで）`}</>} htmlFor="cr-title"><div {...fields.bind(`card-${selectedIndex}-title`)}><MessageBody><SaveErrorField names={["title","panel.title"]}><InterpolationInput accountId={hqHost ? hq?.accountId ?? null : folderAccountId} surface={hq?.surface ?? "template"} interpolation={interpolation} rows={1} lockedReason={hqHost && !hq?.accountId ? '配る先のお店を選んでから差し込みを選んでください。' : undefined} singleLine id="cr-title" value={panel.title} aria-invalid={fields.invalid(`card-${selectedIndex}-title`) || undefined} aria-describedby={fields.invalid(`card-${selectedIndex}-title`) ? 'cr-title-error' : undefined} onValueChange={title => update(selectedIndex, { title })} /></SaveErrorField></MessageBody></div>
 <FieldError id="cr-title-error">{fields.error(`card-${selectedIndex}-title`)}</FieldError></Field></div>
-                    <div className={styles.field}><Field label={<>{panel.title.trim() || panel.thumbnailImageUrl.trim() ? `本文（タイトルか画像があると${TEXT_MAX_WITH_IMAGE}文字まで）` : `本文（${TEXT_MAX_WITHOUT_IMAGE}文字まで）`}</>} htmlFor="cr-text"><div {...fields.bind(`card-${selectedIndex}-text`)}><MessageBody><SaveErrorField names={["text","panel.text"]}><InterpolationInput accountId={hqHost ? null : folderAccountId} surface="template" interpolation={interpolation} rows={1} lockedReason={hqHost ? '配る先のお店を選んでから差し込みを選んでください。' : undefined} id="cr-text" value={panel.text} aria-invalid={fields.invalid(`card-${selectedIndex}-text`) || undefined} aria-describedby={fields.invalid(`card-${selectedIndex}-text`) ? 'cr-text-error' : undefined} onValueChange={text => update(selectedIndex, { text })} /></SaveErrorField></MessageBody></div>
+                    <div className={styles.field}><Field label={<>{panel.title.trim() || panel.thumbnailImageUrl.trim() ? `本文（タイトルか画像があると${TEXT_MAX_WITH_IMAGE}文字まで）` : `本文（${TEXT_MAX_WITHOUT_IMAGE}文字まで）`}</>} htmlFor="cr-text"><div {...fields.bind(`card-${selectedIndex}-text`)}><MessageBody><SaveErrorField names={["text","panel.text"]}><InterpolationInput accountId={hqHost ? hq?.accountId ?? null : folderAccountId} surface={hq?.surface ?? "template"} interpolation={interpolation} rows={1} lockedReason={hqHost && !hq?.accountId ? '配る先のお店を選んでから差し込みを選んでください。' : undefined} id="cr-text" value={panel.text} aria-invalid={fields.invalid(`card-${selectedIndex}-text`) || undefined} aria-describedby={fields.invalid(`card-${selectedIndex}-text`) ? 'cr-text-error' : undefined} onValueChange={text => update(selectedIndex, { text })} /></SaveErrorField></MessageBody></div>
 <FieldError id="cr-text-error">{fields.error(`card-${selectedIndex}-text`)}</FieldError></Field></div>
                     {[...panel.title].length > TITLE_MAX || [...panel.text].length > textMaxFor(panel) ? (
                       <p className={own.over} role="alert">{`タイトル ${[...panel.title].length} / ${TITLE_MAX}・本文 ${[...panel.text].length} / ${textMaxFor(panel)} 文字。多すぎる分を減らしてください。`}</p>
@@ -639,7 +643,7 @@ function Carousel({ host }: { host?: TemplateEditHost }) {
                   </div>
                 </div>
                 <span className={styles.pickLabel}>{`ボタン（最大 ${MAX_ACTIONS} つ）`}</span>
-                <CarouselButtons interpolation={interpolation} key={selectedIndex} actions={panel.actions} selectedIndex={selectedIndex} fields={fields}
+                <HqInterpolationIssues value={panels.flatMap(item => [item.title, item.text, ...item.actions.flatMap(action => [action.label, action.text])]).join("\n")} /><CarouselButtons interpolation={interpolation} key={selectedIndex} actions={panel.actions} selectedIndex={selectedIndex} fields={fields}
                   hqHost={hqHost} host={Boolean(host)} folderAccountId={folderAccountId} liffId={liffId}
                   sources={tapSources} actionOptions={actionOptions} kindOptions={current => choiceKindOptions({ host: hqHost, current })} extraKinds={hqHost ? [] : ACTION_EXTRA_KIND}
                   onChange={actions => update(selectedIndex, { actions })} />

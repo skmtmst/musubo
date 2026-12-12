@@ -4,6 +4,7 @@ import { Fragment, useState } from 'react'
 import { Zap } from 'lucide-react'
 import { CardHeader } from '@/components/shared/card'
 import { Field, FieldError } from '@/components/shared/form-controls'
+import { useHqInterpolation } from '@/components/shared/hq-interpolation-context'
 import InterpolationInput, { type useMessageInterpolation } from '@/components/shared/interpolation-input'
 import { MessageBody } from '@/components/shared/message-insert-row'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
@@ -34,11 +35,12 @@ export default function CarouselButtons({ interpolation, actions, selectedIndex,
   actionOptions: ReturnType<typeof useActionOptions>
   onChange: (actions: Panel['actions']) => void
 }) {
+  const hq = useHqInterpolation()
   const [editing, setEditing] = useState<number | null>(null)
   return <>{actions.map((action, ai) => {
     const setAction = (patch: Partial<typeof action>) => onChange(actions.map((item, index) => index === ai ? { ...item, ...patch } : item))
     const label = <Field label="ボタンの文字" required><MessageBody><SaveErrorField names={[`actions.${ai}.label`, 'label', 'action.label']}>
-      <InterpolationInput singleLine interpolation={interpolation} accountId={hqHost ? null : folderAccountId} surface="template" rows={1} lockedReason={hqHost ? '配る先のお店を選んでから差し込みを選んでください。' : undefined} required value={action.label} placeholder="ボタンの文字" aria-label={`カード${selectedIndex + 1}のボタン${ai + 1}の文字`} onValueChange={label => setAction({ label })} />
+      <InterpolationInput singleLine interpolation={interpolation} accountId={hqHost ? hq?.accountId ?? null : folderAccountId} surface={hq?.surface ?? "template"} rows={1} lockedReason={hqHost && !hq?.accountId ? '配る先のお店を選んでから差し込みを選んでください。' : undefined} required value={action.label} placeholder="ボタンの文字" aria-label={`カード${selectedIndex + 1}のボタン${ai + 1}の文字`} onValueChange={label => setAction({ label })} />
     </SaveErrorField></MessageBody></Field>
     const editActions = () => <InlineActionList actions={action.actions} {...actionOptions} onChange={next => setAction({ actions: next })} />
     const tap = <Field label="押したときの動き" required><SaveErrorField names={['action']}><TapActionField

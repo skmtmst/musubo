@@ -41,6 +41,8 @@ import type { TemplateEditHost } from './host'
 import { useDraftAutosave } from '@/v8/autosave/public/use-draft-autosave/index'
 import InterpolationInput from '@/components/shared/interpolation-input'
 import InsertRow from './insert-row'
+import { HqInterpolationIssues } from '@/components/shared/hq-interpolation-issues'
+import { useHqInterpolation } from '@/components/shared/hq-interpolation-context'
 import { MessageBody } from '@/components/shared/message-insert-row'
 import { type InsertTextFieldHandle } from '@/components/shared/insert-text-field'
 import { referenceTokenNames } from '@/components/shared/insert-tokens'
@@ -162,6 +164,7 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
     ? { templateId: autoCreated.id, templateStatus: 'ready' as const, templateAccountId: autoCreated.accountId, selectedAccountId }
     : binding
   /* 統括の入口では店のアカウントに結びつけない（差し込み候補・フォルダは店のものを使わない）。 */
+  const hqInterpolation = useHqInterpolation()
   const editorAccountId = host ? null : resolveEditorAccountId(binding)
   const foldersReady = Boolean(host) || (folderState?.account === editorAccountId && folderState.status === 'ready')
   const saveGuard = host ? null : templateSaveGuard(binding)
@@ -648,12 +651,12 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
             <Card variant="form" gap="normal">
               <CardHeader size="stacked" title="中身" />
               <div {...fields.bind('content')}><MessageBody>
-                <SaveErrorField names={["messageContent","message_content"]}><InterpolationInput accountId={editorAccountId} surface="template" controls={host && !editorAccountId ? <InsertRow accountId={editorAccountId} state={referenceState} references={references} length={textCount} disabled={busy || !canMutate} onInsert={token => {
+                <SaveErrorField names={["messageContent","message_content"]}><InterpolationInput accountId={editorAccountId ?? hqInterpolation?.accountId ?? null} surface={hqInterpolation?.surface ?? 'template'} interpolation={hqInterpolation?.interpolation} controls={host && !editorAccountId && !hqInterpolation ? <InsertRow accountId={editorAccountId} state={referenceState} references={references} length={textCount} disabled={busy || !canMutate} onInsert={token => {
                   if (busy || !canMutateRef.current) return
                   const field = contentRef.current, start = field?.selectionStart ?? messageContent.length, end = field?.selectionEnd ?? start
                   updateDraft({ messageContent: messageContent.slice(0, start) + token + messageContent.slice(end) })
                   requestAnimationFrame(() => { field?.focus(); field?.setSelectionRange(start + token.length, start + token.length) })
-                }} /> : undefined} disabled={busy || !canMutate} permissionKey={String(canMutate)} count={`${formatNumber(textCount)} / ${formatNumber(TEMPLATE_TEXT_MAX_CHARACTERS)}`} lockedReason={messageType === 'flex' ? 'Flexの全体には差し込めません。本文など文字の欄で選んでください。' : undefined}
+                }} /> : undefined} disabled={busy || !canMutate} permissionKey={String(canMutate)} count={`${formatNumber(textCount)} / ${formatNumber(TEMPLATE_TEXT_MAX_CHARACTERS)}`} lockedReason={messageType === 'flex' ? 'Flexの全体には差し込めません。本文など文字の欄で選んでください。' : hqInterpolation && !hqInterpolation.accountId ? '配る先のお店を選んでから差し込みを選んでください。' : undefined}
                   id="te-content"
                   ref={contentRef}
                   aria-invalid={fields.invalid('content') || undefined}
@@ -667,6 +670,7 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
                   tokenNames={tokenNames}
                   placeholder={messageType === 'flex' ? '{"type":"bubble", …}' : '例：いつもご利用ありがとうございます。今月のおすすめをお知らせします。'}
                 /></SaveErrorField>
+                {hqInterpolation && messageType !== 'flex' ? <HqInterpolationIssues value={messageContent} /> : null}
               </MessageBody></div>
               <FieldError id="te-content-error">{fields.error('content')}</FieldError>
               {messageType === 'flex' && flexError && messageContent.trim() && !fields.invalid('content') ? (

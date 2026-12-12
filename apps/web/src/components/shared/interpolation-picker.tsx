@@ -10,7 +10,7 @@ import DateField from './date-field'
 import { Field } from './form-controls'
 import { TextField } from './text-field'
 import MessageInsertRow, { MessageInsertButton } from './message-insert-row'
-import { INTERPOLATION_CATEGORY_LABELS, interpolationBlockedReason } from './interpolation-candidates'
+import { INTERPOLATION_CATEGORY_LABELS, interpolationBlockedReason, validInterpolationDate, validInterpolationOffset } from './interpolation-candidates'
 import type { InterpolationCatalog } from './use-interpolation-candidates'
 import styles from './interpolation-picker.module.css'
 
@@ -34,7 +34,7 @@ export default function InterpolationPicker({ catalog, scopeKey, onInsert, count
   const [session, setSession] = useState<{ scope: typeof gate.current; query: string; category: string; offset: string; targetDate: string } | null>(null)
   const offset = session?.offset ?? '1'
   const targetDate = session?.targetDate ?? ''
-  const validTarget = /^\d{4}-\d{2}-\d{2}$/.test(targetDate) && Number.isFinite(Date.parse(`${targetDate}T00:00:00Z`)) && new Date(`${targetDate}T00:00:00Z`).toISOString().slice(0, 10) === targetDate
+  const validTarget = validInterpolationDate(targetDate)
   const latest = useRef({ catalog, scopeKey, disabled, lockedReason, canChangeNow })
   latest.current = { catalog, scopeKey, disabled, lockedReason, canChangeNow }
   const allowed = () => !latest.current.disabled && !latest.current.lockedReason && latest.current.canChangeNow?.() !== false
@@ -61,8 +61,8 @@ export default function InterpolationPicker({ catalog, scopeKey, onInsert, count
         {catalog.state === 'ready' && category === 'date' ? <div className={styles.content}>
           {catalog.capabilities.dateOffset ? <div className={styles.tools}>
             <Field label="配信日の何日後"><TextField aria-label="配信日の何日後" type="number" min={0} max={999} step={1} value={offset} onChange={event => setSession(current => current ? { ...current, offset: event.target.value } : null)} /></Field>
-            <Button variant="secondary" size="compact" disabled={!/^\d{1,3}$/.test(offset)} disabledReason="0から999までの整数を入れてください。" onClick={() => {
-              if (!allowed() || gate.current !== session?.scope || latest.current.catalog.state !== 'ready' || !latest.current.catalog.capabilities.dateOffset || !/^\d{1,3}$/.test(offset)) return
+            <Button variant="secondary" size="compact" disabled={!validInterpolationOffset(offset)} disabledReason="0から999までの整数を入れてください。" onClick={() => {
+              if (!allowed() || gate.current !== session?.scope || latest.current.catalog.state !== 'ready' || !latest.current.catalog.capabilities.dateOffset || !validInterpolationOffset(offset)) return
               onInsert(`{{date+${Number(offset)}}}`); setSession(null)
             }}>日付を差し込む</Button>
           </div> : <p className={styles.note}>この利用先では、配信日の何日後という日付は使えません。</p>}
