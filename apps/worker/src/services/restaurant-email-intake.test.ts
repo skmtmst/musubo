@@ -94,6 +94,8 @@ function email(
 function mediaEmail(input: {
   to: string;
   from: string;
+  /** 配送用の差出人（エンベロープ）。省略時は from と同じ。 */
+  envelopeFrom?: string;
   subject: string;
   date: string;
   body: string;
@@ -110,11 +112,11 @@ function mediaEmail(input: {
     input.body,
   ].join('\r\n');
   return {
-    from: input.from,
+    from: input.envelopeFrom ?? input.from,
     to: input.to,
     raw: new Blob([raw]).stream(),
     rawSize: new TextEncoder().encode(raw).byteLength,
-    headers: new Headers({ subject: 'reservation', date: input.date, 'message-id': messageId }),
+    headers: new Headers({ subject: 'reservation', date: input.date, 'message-id': messageId, from: input.from }),
     setReject: vi.fn(),
     forward: vi.fn(),
     reply: vi.fn(),
@@ -444,6 +446,47 @@ describe('飲食店向けcatch-all予約メール', () => {
     });
     expect(testDb.raw.prepare('SELECT COUNT(*) AS count FROM rt_reservations').get()).toEqual({ count: 0 });
     expect(message.setReject).not.toHaveBeenCalled();
+  });
+
+  it('配送会社経由で届いたメールは、表の差出人で予約サイトを見分ける', async () => {
+    const recipient = 'r-12345678901234567890123456789012@intake.example.test';
+    testDb.raw.prepare(`INSERT INTO rt_intake_addresses (id, local_part, store_id)
+      VALUES ('addr-1', 'r-12345678901234567890123456789012', 'store-1')`).run();
+    const message = mediaEmail({
+      to: recipient,
+      from: '=?UTF-8?B?UmV0dHk=?= <reserve@retty.me>',
+      envelopeFrom: 'bounces+123@mail.sendgrid.example.test',
+      subject: '新規予約',
+      date: 'Sat, 22 Aug 2026 12:00:00 +0900',
+      body: '予約番号：RT-ENVELOPE-1',
+    });
+
+    await routeInboundEmail(message, env);
+
+    const row = testDb.raw.prepare(`SELECT e.quarantine_reason, m.code FROM rt_inbound_emails e
+      LEFT JOIN rt_media m ON m.id = e.media_id`).get() as { quarantine_reason: string | null; code: string | null };
+    expect(row.quarantine_reason).not.toBe('media_unknown');
+    expect(row.code).toBe('retty');
+    expect(message.setReject).not.toHaveBeenCalled();
+  });
+
+  it('表の差出人も知らないアドレスなら、配送会社経由でも隔離する', async () => {
+    const recipient = 'r-12345678901234567890123456789012@intake.example.test';
+    testDb.raw.prepare(`INSERT INTO rt_intake_addresses (id, local_part, store_id)
+      VALUES ('addr-1', 'r-12345678901234567890123456789012', 'store-1')`).run();
+    await routeInboundEmail(mediaEmail({
+      to: recipient,
+      from: '"reserve@retty.me" <someone@example.test>',
+      envelopeFrom: 'bounces+123@mail.sendgrid.example.test',
+      subject: '新規予約',
+      date: 'Sat, 22 Aug 2026 12:00:00 +0900',
+      body: '予約番号：RT-ENVELOPE-2',
+    }), env);
+
+    expect(testDb.raw.prepare(`SELECT status, quarantine_reason FROM rt_inbound_emails`).get()).toEqual({
+      status: 'quarantined',
+      quarantine_reason: 'media_unknown',
+    });
   });
 
   it('年が取得できない予約は推測せず未処理として記録する', async () => {
