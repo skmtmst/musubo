@@ -131,3 +131,34 @@ it('イベントの下書きにも申込・取消・指定回を保存でき、�
   await expect(saveScenarioDraft(db, { scenarioId: 'scenario', lineAccountId: 'a', expectedVersion: 1, afterActions: [{ ...draftAction, params: { eventId: 'foreign' } }], staffId: 'owner' })).rejects.toThrow()
   await expect(saveScenarioDraft(db, { scenarioId: 'scenario', lineAccountId: 'a', expectedVersion: 1, afterActions: [{ ...draftAction, params: { eventId: 'e', slotId: 'foreign-slot' } }], staffId: 'owner' })).rejects.toThrow()
 })
+
+function requiredPass(scope: string) {
+ raw.prepare(`INSERT INTO booking_pass_plans
+  (id,line_account_id,kind,name,price,count,valid_days,created_by,created_at,idempotency_key,request_json,status,allow_without_pass,event_target_scope_json)
+  VALUES ('p1','a','ticket','券',1000,5,180,'o','2026-12-11T00:00:00Z','p1','{}','on_sale',0,?)`).run(scope)
+}
+it.each(['[]', '["e"]'])('シナリオ経由でも券必須なら予約を作らず後続へ進む: %s', async scope => {
+ requiredPass(scope)
+ vi.spyOn(console,'error').mockImplementation(() => {})
+ expect((await run({eventId:'e'})).failed).toBe(1)
+ expect(bookings()).toEqual([])
+ expect(raw.prepare('SELECT COUNT(*) n FROM event_booking_reminders').get()).toEqual({n:0})
+ followed()
+ expect((await run({eventId:'e'})).failed).toBe(1)
+ expect(bookings()).toEqual([])
+})
+it('シナリオ申込のINSERT直前に券必須へ変わっても予約を作らない', async () => {
+ const prepare = db.prepare.bind(db)
+ let changed = false
+ vi.spyOn(db,'prepare').mockImplementation(sql => {
+  if (!changed && sql.includes('INSERT OR IGNORE INTO event_bookings')) {
+   changed = true
+   requiredPass('["e"]')
+  }
+  return prepare(sql)
+ })
+ vi.spyOn(console,'error').mockImplementation(() => {})
+ expect((await run({eventId:'e'})).failed).toBe(1)
+ expect(bookings()).toEqual([])
+ followed()
+})

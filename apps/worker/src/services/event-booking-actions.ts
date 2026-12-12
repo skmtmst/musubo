@@ -1,3 +1,5 @@
+import { assertEventPassRequirement } from './event-entitlements.js'
+import { EntitlementError } from '../features/booking/booking-entitlements/index.js'
 import { computeIdentityKey } from '../lib/identity-key.js'
 import { AutomationActionError, type AutomationActionContext } from '../features/automations/automation-engine/index.js'
 import { getSlotsWithRemaining } from './event-availability.js'
@@ -79,6 +81,12 @@ export async function executeEventBookingAction(context: AutomationActionContext
     JOIN event_slots s ON s.id = b.slot_id WHERE b.id = ? AND b.friend_id = ? AND b.event_id = ? AND b.line_account_id = ?`)
     .bind(bookingId, friend.id, eventId, lineAccountId).first<{ id: string; slot_id: string; status: string; starts_at: string }>()
   if (!booking) {
+    try {
+      await assertEventPassRequirement(db, lineAccountId, eventId, null)
+    } catch (error) {
+      if (!(error instanceof EntitlementError) || error.code !== 'pass_required') throw error
+      stop('pass_required', '回数券・月謝を選んで申し込んでください')
+    }
     if (event.visible_tag_id && !await db.prepare('SELECT 1 FROM friend_tags WHERE friend_id = ? AND tag_id = ?')
       .bind(friend.id, event.visible_tag_id).first()) stop('event_unavailable', 'この友だちはイベントの申込対象ではありません')
     const identity = computeIdentityKey(friend)
@@ -101,6 +109,11 @@ export async function executeEventBookingAction(context: AutomationActionContext
           NOT EXISTS (SELECT 1 FROM event_bookings WHERE friend_id=?4 AND status='attended'),
           (SELECT COUNT(*) FROM event_bookings WHERE friend_id=?4 AND status='attended'),?6
         FROM event_slots s WHERE s.id=?11 AND s.event_id=?3 AND s.is_active=1 AND s.deleted_at IS NULL
+        AND NOT EXISTS (SELECT 1 FROM booking_pass_plans p
+          WHERE p.line_account_id=?2 AND p.status!='draft' AND p.allow_without_pass=0
+            AND p.event_target_scope_json IS NOT NULL
+            AND (json_array_length(p.event_target_scope_json)=0
+              OR EXISTS (SELECT 1 FROM json_each(p.event_target_scope_json) WHERE value=?3)))
         AND s.starts_at > ?12
         AND (s.capacity IS NULL OR s.capacity >
           COALESCE((SELECT SUM(party_size) FROM event_bookings WHERE slot_id=s.id AND status IN ('requested','confirmed')),0)

@@ -1,3 +1,4 @@
+import { imageUploadAccount } from '../services/image-upload-account.js';
 import { getPinnedMediaObject } from '../services/media-upload-storage.js';
 import { photoImageScanAllowed } from '../services/photo-image-gate.js';
 import {
@@ -9,7 +10,7 @@ import {
 import { inputError, inputJsonBoundary, readBoundedBytes } from '../lib/input-errors.js';
 import { Hono, type Context } from 'hono';
 import { DEFAULT_TENANT_ID } from '@line-crm/shared';
-import { canAccessAllLineAccounts, getVisibleLineAccountScope } from '../services/account-access.js';
+import { canAccessAllLineAccounts } from '../services/account-access.js';
 import type { Env } from '../worker-env.js';
 import { requireRole } from '../middleware/role-guard.js';
 import { builtinFileScan, checkKeyGate, checkMediaGate } from '../services/file-scan.js';
@@ -47,9 +48,8 @@ images.post('/api/images', requireRole('owner', 'admin', 'staff'), async (c, nex
 }, inputJsonBoundary({"data":["string"],"mimeType":["string"],"filename":["string"]}), async (c) => {
   try {
     const staff = c.get('staff');
-    const scope = await getVisibleLineAccountScope(c.env.DB, staff);
-    const accountId = c.req.query('account_id') ?? c.req.header('X-Line-Account-Id')
-      ?? (scope.ids.length === 1 ? scope.ids[0] : null);
+    const { accountId, accountMismatch } = await imageUploadAccount(c);
+    if (accountMismatch) return inputError(c, { success: false, error: 'LINEアカウントの指定が一致しません' }, 400, []);
     if (accountId && !await canAccessAllLineAccounts(c.env.DB, staff, [accountId])) {
       return c.json({ success: false, error: '対象が見つかりません' }, 404);
     }
@@ -81,8 +81,12 @@ images.post('/api/images', requireRole('owner', 'admin', 'staff'), async (c, nex
       mimeType ??= body.mimeType ?? 'image/png';
       filename = body.filename;
 
-      const binary = Uint8Array.from(atob(base64), (ch) => ch.charCodeAt(0));
-      data = binary.buffer;
+      try {
+        const binary = Uint8Array.from(atob(base64), (ch) => ch.charCodeAt(0));
+        data = binary.buffer;
+      } catch {
+        return inputError(c, { success: false, error: '画像のbase64データが正しくありません' }, 400, ["data"]);
+      }
     } else {
       data = await c.req.arrayBuffer();
       mimeType = contentType.split(';')[0] || 'image/png';

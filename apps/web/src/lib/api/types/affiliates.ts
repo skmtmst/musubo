@@ -236,7 +236,7 @@ export type AffiliateSettlementResume = {
     statementIssued: boolean
     bankProfileRegistered: boolean
   }>
-  batch: { id: string; state: string; lineCount: number } | null
+  batch: { id: string; state: string; lineCount: number; version: number; totalAmount: number } | null
 }
 
 export type AffiliateAccountSettlementResult = {
