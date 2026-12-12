@@ -141,11 +141,11 @@ export function withSavedVersion(list: MediaRow[], code: string, version: number
   return list.map((item) => (item.code === code ? { ...item, version } : item))
 }
 
-function UrlCell({ url }: { url: string | null }) {
+function UrlCell({ url, label }: { url: string | null; label: string }) {
   if (!url) return <EmptyCell />
   return (
     <TextLink external truncate className={styles.url} href={url} title={url}>
-      {`${shortUrl(url)}`}
+      {label}
     </TextLink>
   )
 }
@@ -449,13 +449,13 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
   else if (rows.length === 0) table = <p className={styles.text}>媒体がまだありません。右上の［媒体を足す］から足せます。</p>
   else {
     table = (
-      <DataTable density="media" className={styles.table} data-design="booking-media">
+      <DataTable density="media" columnWeights={[2.4, 1.8, 1.8, 2.9, 1.1]} className={styles.table} data-design="booking-media">
         <thead>
           <TableHeadRow>
             <Th truncate>媒体</Th>
-            <Th truncate>店舗ページの URL</Th>
-            <Th truncate>管理画面（ログイン）の URL</Th>
-            <Th truncate>予約メールの取り込み</Th>
+            <Th>店舗ページ</Th>
+            <Th>管理画面</Th>
+            <Th>予約の取り込み</Th>
             <Th className={styles.colMenu}><span className="sr-only">操作</span></Th>
           </TableHeadRow>
         </thead>
@@ -471,8 +471,8 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
                     <span className={styles.name} ><TruncatedText value={String(row.name ?? '')} /></span>
                   </span>
                 </FolderDotName></Td>
-                <Td><UrlCell url={row.pageUrl} /></Td>
-                <Td><UrlCell url={row.loginUrl} /></Td>
+                <Td><UrlCell url={row.pageUrl} label="店舗ページ" /></Td>
+                <Td><UrlCell url={row.loginUrl} label="管理画面" /></Td>
                 <Td>
                   <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>
                 </Td>

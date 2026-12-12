@@ -1910,3 +1910,5 @@
 - [業種ホームの初期設定案内](release-log/unreleased/0000-kenta-dashboard-first-steps.md)
 
 - [デリバリーの案内と店の平均表示](release-log/unreleased/0000-kenta-delivery-and-averages.md)
+
+- [ユーザー招待前の確認と予約サイトの表示](release-log/unreleased/0000-kenta-invite-and-media-readability.md)
