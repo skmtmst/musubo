@@ -177,4 +177,23 @@ describe('新規DBの基準の形と適用記録（外部通信なし）', () =>
     expect(ledgerNames()).toEqual([]);
     expect(commands.some(sql => sql.includes('_migrations'))).toBe(false);
   });
+
+  it('新規作成後に台帳保存が失敗しても、再実行で既存DBのSQLを再適用しない', async () => {
+    const original = vi.mocked(wrangler).getMockImplementation()!;
+    let created = false;
+    vi.mocked(wrangler).mockImplementation(async args => {
+      if (args[1] === 'create') {
+        if (created) throw new WranglerError('exists', 'already exists');
+        created = true;
+      }
+      return original(args);
+    });
+    failLedger = true;
+    await expect(createDatabase(repo, 'fresh')).rejects.toThrow('ledger failed');
+    expect(db.prepare("SELECT name FROM sqlite_master WHERE name='line_accounts'").get()).toBeTruthy();
+    const applied = [...commands];
+    failLedger = false;
+    await expect(createDatabase(repo, 'fresh')).rejects.toThrow('既存D1');
+    expect(commands).toEqual(applied);
+  });
 });
