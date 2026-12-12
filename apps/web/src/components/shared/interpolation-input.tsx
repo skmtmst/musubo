@@ -38,15 +38,17 @@ export interface InterpolationInputProps extends InsertTextFieldProps {
   interpolation?: ReturnType<typeof useMessageInterpolation>
   controls?: ReactNode
   singleLine?: boolean
+  /** 通常の編集は保存前検査で知らせ、差し込みだけ上限を守る場合。 */
+  insertionMaxLength?: number
 }
 
 /** 本文の枠は呼出し元のMessageBodyを使う。保存値・入力欄・文字数は既存のまま。 */
-export default function InterpolationInput({ accountId, surface, media, targetAccountIds, permissionKey = '', lockedReason, canChangeNow, count, ref: externalRef, extraTokens, interpolation: supplied, controls, singleLine = false, ...props }: InterpolationInputProps) {
+export default function InterpolationInput({ accountId, surface, media, targetAccountIds, permissionKey = '', lockedReason, canChangeNow, count, ref: externalRef, extraTokens, interpolation: supplied, controls, singleLine = false, insertionMaxLength, ...props }: InterpolationInputProps) {
   const local = useMessageInterpolation(supplied ? null : accountId, surface, { media, targetAccountIds, permissionKey: `${permissionKey}:${lockedReason ?? ''}` })
   const interpolation = supplied ?? local
   const target = useRef<InputHandle | null>(null)
-  const latest = useRef({ props, accountId, canChangeNow, lockedReason, scopeKey: interpolation.scopeKey })
-  latest.current = { props, accountId, canChangeNow, lockedReason, scopeKey: interpolation.scopeKey }
+  const latest = useRef({ props, insertionMaxLength, accountId, canChangeNow, lockedReason, scopeKey: interpolation.scopeKey })
+  latest.current = { props, insertionMaxLength, accountId, canChangeNow, lockedReason, scopeKey: interpolation.scopeKey }
   const canInsert = () => !latest.current.props.disabled && !latest.current.props.readOnly && !latest.current.lockedReason && latest.current.canChangeNow?.() !== false
   const insert = (token: string) => {
     if (!canInsert()) return
@@ -55,7 +57,8 @@ export default function InterpolationInput({ accountId, surface, media, targetAc
     const start = field?.selectionStart ?? value.length
     const end = field?.selectionEnd ?? start
     const next = value.slice(0, start) + token + value.slice(end)
-    if (latest.current.props.maxLength !== undefined && (latest.current.props.countCharacters?.(next) ?? next.length) > latest.current.props.maxLength) {
+    const limit = latest.current.insertionMaxLength ?? latest.current.props.maxLength
+    if (limit !== undefined && (latest.current.props.countCharacters?.(next) ?? next.length) > limit) {
       notifyToast('差し込むと文字数の上限を超えます。本文を短くしてから選んでください。', { tone: 'error' })
       return
     }

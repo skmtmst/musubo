@@ -96,3 +96,13 @@ it('一行欄の貼り付けは改行をまとめてから上限を調べる', (
   fireEvent.paste(screen.getByRole('textbox', { name: '題' }), { clipboardData: { getData: () => 'あ\n\n\nい' } })
   expect(screen.getByTestId('saved').textContent).toBe('あ い')
 })
+
+it('カード本文は超過した文を直すため残し、差し込みだけは上限を超えさせない', async () => {
+  function Host() { const [value, change] = useState(''); return <><InterpolationInput accountId="shop-a" surface="template" aria-label="カード本文" countCharacters={countInterpolationTemplateCharacters} insertionMaxLength={60} value={value} onValueChange={change}/><output data-testid="saved">{value}</output></> }
+  render(<Host/>)
+  const field=screen.getByRole('textbox',{name:'カード本文'}) as HTMLElement & {value:string}
+  field.value='あ'.repeat(100); fireEvent.input(field)
+  expect(screen.getByTestId('saved').textContent).toHaveLength(100)
+  await chooseFirst()
+  expect(screen.getByTestId('saved').textContent).toBe('あ'.repeat(100))
+})

@@ -1,7 +1,7 @@
 'use client'
 import { useRef, useSyncExternalStore, type ReactNode } from 'react'
 import { readStaffIdentity, subscribeStaffIdentity, staffIdentityGeneration } from '@/lib/staff-identity-state'
-import { BASIC_FRIEND_FIELDS, type InterpolationSurface } from '@line-crm/shared'
+import { countInterpolationTemplateCharacters, BASIC_FRIEND_FIELDS, type InterpolationSurface } from '@line-crm/shared'
 import { Building2 } from 'lucide-react'
 import { Field } from './form-controls'
 import { EntityPickerField } from './entity-picker'
@@ -44,7 +44,7 @@ export function HqInterpolationTargets({ accounts, value, onChange, disabled, fa
 export function HqInterpolationInput(props: Omit<InterpolationInputProps, 'accountId' | 'surface' | 'interpolation'>) {
   const scope = useHqInterpolation()
   const reason = props.lockedReason ?? (!scope?.accountId ? '配る先のお店を選んでから差し込みを選んでください。' : undefined)
-  return <MessageBody><InterpolationInput {...props} extraTokens={[...HQ_INSERT_CHIPS,...(props.extraTokens??[])]} tokenNames={{...props.tokenNames,fields:Object.fromEntries(BASIC_FRIEND_FIELDS.map(field=>[`fixed_${field.key}`,field.label]))}} accountId={scope?.accountId ?? null} surface={scope?.surface ?? 'hq_template'} interpolation={scope?.interpolation} lockedReason={reason} /><HqInterpolationIssues value={props.value} /></MessageBody>
+  return <MessageBody><InterpolationInput {...props} countCharacters={props.countCharacters ?? (props.singleLine ? countInterpolationTemplateCharacters : undefined)} extraTokens={[...HQ_INSERT_CHIPS,...(props.extraTokens??[])]} tokenNames={{...props.tokenNames,fields:Object.fromEntries(BASIC_FRIEND_FIELDS.map(field=>[`fixed_${field.key}`,field.label]))}} accountId={scope?.accountId ?? null} surface={scope?.surface ?? 'hq_template'} interpolation={scope?.interpolation} lockedReason={reason} /><HqInterpolationIssues value={props.value} /></MessageBody>
 }
 
 /** 統括の吹き出しと要約も同じ候補名の札を使う。 */
