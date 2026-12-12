@@ -111,7 +111,7 @@ export default function ListView({
   selectedId?: string
   pageSize?: number
   onPageSize?: (size: number) => void
-  onView: (view: LedgerView) => void
+  onView: (view: LedgerView, initialAxis?: 'floor') => void
   detail?: ReactNode
   storeName?: string
   day: Date
@@ -389,6 +389,7 @@ export default function ListView({
           setAxis(v)
           if (v === 'resource') onView('today')
           else if (v === 'month') onView('month')
+          else if (v === 'floor' && view === 'month') onView('today', 'floor')
           else if (v === 'list') onView('list')
         }}
         columns="dining"
