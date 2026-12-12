@@ -69,6 +69,8 @@ export interface AutomationActionExecutorDependencies {
    * メール経路のあるルールは送らずに止める（LINE・画面内通知は送れる）。
    */
   operatorMailEnv?: Env['Bindings'];
+  /** Event dispatchers without bindings hand email rules to the environment-backed cron. */
+  deferOperatorMail?: boolean;
 }
 
 interface ScopedFriend {
@@ -672,6 +674,7 @@ async function notifyStaffExecutor(
   const { dispatchOperatorRule, ruleChannels } = await import('../../services/operator-notification-dispatch.js');
   const mailEnv = dependencies.operatorMailEnv;
   if (ruleChannels(rule).includes('email') && !mailEnv) {
+    if (dependencies.deferOperatorMail) throw new AutomationActionDeferred('operator_mail_pending');
     throw invalid('email_unavailable', 'メールの送信先が使えないため、担当者通知を送れませんでした');
   }
   // メール経路が無ければ env は読まれない（送達側が env を使うのはメールだけ）。

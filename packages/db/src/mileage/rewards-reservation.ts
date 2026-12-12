@@ -1,3 +1,4 @@
+import { toJstString } from '../utils.js';
 import { sqlIdSet } from '../id-queries.js';
 import { matchesCondition } from '../segment-conditions.js';
 import { type SegmentCondition } from '@line-crm/shared';
@@ -39,6 +40,7 @@ export async function reserveMileageRewardRedemption(
   }
   const nowMs = Date.now();
   const now = new Date(nowMs).toISOString();
+  const ledgerNow = toJstString(new Date(nowMs));
   // 保存値はUTCへ正規化済み。比較も時刻値で行い、表記ゆれに左右されない。
   const startsMs = version.startsAt ? new Date(version.startsAt).getTime() : Number.NaN;
   const endsMs = version.endsAt ? new Date(version.endsAt).getTime() : Number.NaN;
@@ -118,8 +120,8 @@ export async function reserveMileageRewardRedemption(
   const lots = await db.prepare(
     `SELECT ledger_entry_id, remaining_amount FROM mileage_grant_lots
       WHERE program_id = ? AND beneficiary_key = ? AND status = 'available'
-        AND remaining_amount > 0 AND (expires_at IS NULL OR expires_at > ?)
-      ORDER BY CASE WHEN expires_at IS NULL THEN 1 ELSE 0 END, expires_at, available_at, ledger_entry_id`,
+        AND remaining_amount > 0 AND (expires_at IS NULL OR julianday(expires_at) > julianday(?))
+      ORDER BY CASE WHEN expires_at IS NULL THEN 1 ELSE 0 END, julianday(expires_at), julianday(available_at), ledger_entry_id`,
   ).bind(reward.programId, beneficiaryKey, now).all<LotRow>();
   let remaining = version.requiredMiles;
   const allocations: Array<{ lotId: string; amount: number }> = [];
@@ -137,7 +139,7 @@ export async function reserveMileageRewardRedemption(
       `SELECT COALESCE(SUM(remaining_amount), 0) AS expired_remaining
          FROM mileage_grant_lots
         WHERE program_id = ? AND beneficiary_key = ? AND status = 'available'
-          AND remaining_amount > 0 AND expires_at IS NOT NULL AND expires_at <= ?`,
+          AND remaining_amount > 0 AND expires_at IS NOT NULL AND julianday(expires_at) <= julianday(?)`,
     ).bind(reward.programId, beneficiaryKey, now).first<{ expired_remaining: number }>();
     if (Number(expiredHeld?.expired_remaining ?? 0) > 0) {
       throw new MileageRewardError(
@@ -218,7 +220,7 @@ export async function reserveMileageRewardRedemption(
            FROM mileage_redemptions WHERE id = ?`,
       ).bind(
         spendLedgerId, -version.requiredMiles, `「${reward.name}」と交換`,
-        `mileage-redemption:${redemptionId}`, now, now,
+        `mileage-redemption:${redemptionId}`, ledgerNow, ledgerNow,
         JSON.stringify({ rewardId: reward.id, rewardVersionId: version.id }), redemptionId,
       ),
       db.prepare(

@@ -12,10 +12,17 @@
 - [飲食店の予約手順とコース写真の変更履歴](release-log/unreleased/451-kenta-rt-liff-steps-1211.md)
 - [はじめにやることの行き先の先読み](release-log/unreleased/472-kenta-getting-started-speed-1211.md)
 - [飲食店の座席表の拡大縮小と印表示の変更履歴](release-log/unreleased/479-kenta-rt-floor-zoom-1211.md)
+- [ローンチ前のフォーム案内・履歴時刻の修正](release-log/unreleased/474-kenta-prelaunch-liff-time-1211.md)
+- [LINEへ送る複数ボタンの間隔指定の修正履歴](release-log/unreleased/482-kenta-approval-images-1211-spacing-json.md)
+- [LINEプレビューの間隔指定の修正履歴](release-log/unreleased/482-kenta-approval-images-1211-spacing-preview.md)
+- [LINEプレビューのボタンの高さと色の修正履歴](release-log/unreleased/482-kenta-approval-images-1211.md)
+- [ローンチ前の修正履歴（download-sdk-event-fixes-1211）](release-log/unreleased/485-kenta-download-sdk-event-fixes-1211.md)
+- [通知・再送・試し送信・タグ保存の修正履歴](release-log/unreleased/489-kenta-worker-fixes-1211.md)
 - [右欄のプレビューを常時表示する対象一覧](preview-always-1212.md)
 - [短いスマホの見本への統一と利用画面一覧](phone-preview-size-1211.md)
 - [右欄のプレビューを先頭にする対象画面一覧](preview-first-1211.md)
 - [プレビューの表示順を変えた反映履歴](release-log/unreleased/486-kenta-preview-first-1211.md)
+- [LINE追加料金の確認で理由を区別する反映履歴](release-log/unreleased/470-kenta-hq-billing-worker-1211.md)
 - [面談メニューの会い方の保存修正履歴](release-log/unreleased/430-kenta-meeting-mode-save.md)
 - [一覧の道具の段と運営の前月比の表示修正](release-log/unreleased/401-kenta-list-inset-ops.md)
 - [カルーセル一覧と質問の動きの反映履歴](release-log/unreleased/407-kenta-carousel-qa-actions.md)
@@ -560,6 +567,7 @@
 
 - [画面の内部説明と確認項目の整理（第1束）の反映履歴](release-log/unreleased/335-kenta-q04-v8-a.md)
 - [検証環境の写真ごとの安全確認口（設計書）の反映履歴](release-log/unreleased/350-kenta-photo-verify-design.md)
+- [アカウント未選択で一覧から開いた詳細へ進める案内の反映履歴](release-log/unreleased/480-kenta-friend-link-booking-unselected-1211.md) — 反映履歴、確認 2026-12-11。
 
 - [画面の内部説明と確認項目の整理（第2束）の反映履歴](release-log/unreleased/335-kenta-q04-v8-b.md)
 
@@ -1730,6 +1738,7 @@
 - [列車F の反映履歴](release-log/unreleased/437-kenta-train-f.md) — 反映履歴、確認 2026-12-10。
 - [列車W2 の反映履歴](release-log/unreleased/464-kenta-train-w2.md) — 反映履歴、確認 2026-12-11。
 - [列車W1 の反映履歴](release-log/unreleased/463-kenta-train-w1.md) — 反映履歴、確認 2026-12-11。
+- [列車W4 の反映履歴](release-log/unreleased/492-kenta-train-w4.md) — 反映履歴、確認 2026-12-12。
 - [列車S の反映履歴](release-log/unreleased/461-kenta-train-s.md) — 反映履歴、確認 2026-12-11。
 - [列車H の反映履歴](release-log/unreleased/453-kenta-train-h.md) — 反映履歴、確認 2026-12-11。
 - [列車（12/11 Masato側）の反映履歴](release-log/unreleased/441-claude-train-1211.md) — 反映履歴、確認 2026-12-11。
@@ -1785,6 +1794,12 @@
 - [数の帯の数字が見えることの点検](../apps/web/scripts/v8-guard/kpi-number-presence.README.md) — 検査の範囲と実行方法、確認 2026-12-11。
 - [リッチメニューを作る・直す手順を別の画面に戻した反映履歴](release-log/unreleased/478-kenta-richmenu-page-back-1211.md) — 反映履歴、確認 2026-12-11。
 
+- [店舗ごとの操作範囲の修正](release-log/unreleased/471-kenta-tenant-boundary-fixes-1211.md)
+
+- [予約の保存・通知と動画の視聴記録の修正](release-log/unreleased/490-kenta-booking-fixes-1211.md)
+
+- [ローンチ前の管理画面修正の反映履歴](release-log/unreleased/476-kenta-prelaunch-web-1211.md) — 確認 2026-12-11。
+- [広告費の記録の DB 変更ファイルを本番とそろえた反映履歴](release-log/unreleased/473-kenta-migration-500-align-1211.md) — 反映履歴、確認 2026-12-11。
 - [友だち4タブの一覧配置・タブ下線の修正履歴](release-log/unreleased/472-kenta-friends-tabs.md) — 反映履歴、確認 2026-12-12。
 
 - [共通の選択帯の確認と保留事項](bulk-select-unify-1211.md)
@@ -1794,3 +1809,9 @@
 - [事前確認の窓をPenどおりにの反映履歴](release-log/unreleased/503-claude-pen-fix-a01-precheck.md) — 反映履歴、確認 2026-12-12。
 - [LINE接続の4つの入力をPenどおりにの反映履歴](release-log/unreleased/505-claude-pen-fix-a07-line-connect.md) — 反映履歴、確認 2026-12-12。
 - [列車（12/13 Masato側）の反映履歴](release-log/unreleased/507-claude-train-1213.md) — 反映履歴、確認 2026-12-12。
+
+- [統括の料金画面の読み込み案内の反映履歴](release-log/unreleased/469-kenta-hq-billing-screens-1211.md)
+- [ログインユーザーへの通知をメールだけにするの反映履歴](release-log/unreleased/508-claude-a1-notify-email-only.md) — 反映履歴、確認 2026-12-12。
+
+- [試験モードの決済通知の要確認カード](release-log/unreleased/481-kenta-payment-notice-review-card-1211.md)
+- [列車M1：統括の料金の修正履歴](release-log/unreleased/499-kenta-train-m1-1212.md) — 反映履歴、確認 2026-12-12。

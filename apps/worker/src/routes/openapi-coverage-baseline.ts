@@ -301,6 +301,7 @@ export const BASELINE_DOCUMENTED = new Set<string>([
   'POST /api/liff/hq-form-tests/{id}/submit',
   'GET /api/webhooks/interactions/export.csv',
   'POST /api/reminders/{id}/message-preview',
+  'GET /api/friends/{id}/store',
   'GET /api/friends/{id}/delivery-consents',
   'PUT /api/friends/{id}/delivery-consents/{purpose}',
   'GET /api/hq/support/summary',

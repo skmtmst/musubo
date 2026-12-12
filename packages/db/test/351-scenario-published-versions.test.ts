@@ -137,7 +137,7 @@ describe('シナリオ公開版の固定（#644）', () => {
     const enrollment = await enrollFriendInScenario(db, 'f-1', scenario.id);
 
     // 公開せずに文面を変え、通を足す。
-    await updateScenarioStep(db, step1.id, { message_content: '書き換えた1通目' });
+    await updateScenarioStep(db, step1.id, { message_content: '書き換えた1通目' }, step1.scenario_id);
     await createScenarioStep(db, {
       scenarioId: scenario.id,
       stepOrder: 2,
@@ -157,7 +157,7 @@ describe('シナリオ公開版の固定（#644）', () => {
     await publish(scenario.id, 'key-0001');
     const first = await enrollFriendInScenario(db, 'f-1', scenario.id);
 
-    await updateScenarioStep(db, step1.id, { message_content: '公開した1通目' });
+    await updateScenarioStep(db, step1.id, { message_content: '公開した1通目' }, step1.scenario_id);
     const v2 = await publish(scenario.id, 'key-0002');
     const second = await enrollFriendInScenario(db, 'f-2', scenario.id);
 
@@ -199,7 +199,7 @@ describe('シナリオ公開版の固定（#644）', () => {
     const { scenario, step1 } = await seedScenarioWithSteps();
 
     await publish(scenario.id, 'key-conflict-1');
-    await updateScenarioStep(db, step1.id, { message_content: '別内容' });
+    await updateScenarioStep(db, step1.id, { message_content: '別内容' }, step1.scenario_id);
 
     await expect(publish(scenario.id, 'key-conflict-1')).rejects.toThrow(
       'SCENARIO_PUBLISH_KEY_CONFLICT',
@@ -238,7 +238,7 @@ describe('シナリオ公開版の固定（#644）', () => {
     await publish(scenario.id, 'key-delstep-1');
     const enrollment = await enrollFriendInScenario(db, 'f-1', scenario.id);
 
-    await deleteScenarioStep(db, step1.id);
+    await deleteScenarioStep(db, step1.id,scenario.id);
 
     const source = await getStepsForDelivery(db, scenario.id, enrollment!.published_version_id);
     expect(source?.steps.map((s) => s.message_content)).toEqual(['1通目', '2通目']);
@@ -247,7 +247,7 @@ describe('シナリオ公開版の固定（#644）', () => {
   test('確定版（published・retired）は更新・復帰・削除できない', async () => {
     const { scenario, step1 } = await seedScenarioWithSteps();
     const v1 = await publish(scenario.id, 'key-imm-1');
-    await updateScenarioStep(db, step1.id, { message_content: '変えた' });
+    await updateScenarioStep(db, step1.id, { message_content: '変えた' }, step1.scenario_id);
     const v2 = await publish(scenario.id, 'key-imm-2');
     expect(v1.status).toBe('published');
 
@@ -287,7 +287,7 @@ describe('シナリオ公開版の固定（#644）', () => {
       )
       .run(scenario.id);
 
-    await updateScenarioStep(db, step1.id, { message_content: '直した1通目' });
+    await updateScenarioStep(db, step1.id, { message_content: '直した1通目' }, step1.scenario_id);
     const v2 = await publish(scenario.id, 'key-heal-2');
 
     expect(
@@ -303,7 +303,7 @@ describe('シナリオ公開版の固定（#644）', () => {
   test('真の競合：同時公開が版番号で衝突しても敗者版は残らない', async () => {
     const { scenario, step1 } = await seedScenarioWithSteps();
     await publish(scenario.id, 'key-race-1');
-    await updateScenarioStep(db, step1.id, { message_content: 'Aの編集' });
+    await updateScenarioStep(db, step1.id, { message_content: 'Aの編集' }, step1.scenario_id);
 
     // A が版番号を読んで batch を投げた瞬間、B が先に公開を終える（真の
     // interleave）。A の batch は版番号 UNIQUE で巻き戻り、期待値を
@@ -314,9 +314,9 @@ describe('シナリオ公開版の固定（#644）', () => {
       batch: async (statements: D1PreparedStatement[]) => {
         if (!injected) {
           injected = true;
-          await updateScenarioStep(db, step1.id, { message_content: 'Bの編集' });
+          await updateScenarioStep(db, step1.id, { message_content: 'Bの編集' }, step1.scenario_id);
           await publish(scenario.id, 'key-race-B');
-          await updateScenarioStep(db, step1.id, { message_content: 'Aの編集' });
+          await updateScenarioStep(db, step1.id, { message_content: 'Aの編集' }, step1.scenario_id);
         }
         return db.batch(statements);
       },
@@ -341,7 +341,7 @@ describe('シナリオ公開版の固定（#644）', () => {
     const { scenario, step1 } = await seedScenarioWithSteps();
     const v1 = await publish(scenario.id, 'key-atomic-1');
 
-    await updateScenarioStep(db, step1.id, { message_content: '別内容' });
+    await updateScenarioStep(db, step1.id, { message_content: '別内容' }, step1.scenario_id);
     await expect(publish(scenario.id, 'key-atomic-1')).rejects.toThrow('SCENARIO_PUBLISH_KEY_CONFLICT');
 
     // 版は増えず、指針は v1 のまま、v1 は published のまま。

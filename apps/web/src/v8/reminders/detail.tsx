@@ -722,7 +722,7 @@ function OverviewTab({
                 <div key={item.id} role="row" className={styles.row}>
                   <span role="cell" className={styles.colWhen}>{formatShort(item.completedAt ?? item.startedAt ?? item.scheduledAt)}</span>
                   <span role="cell" className={styles.colFlex}>
-                    <Link href={`/friends/${encodeURIComponent(item.friendId)}`} className={styles.friendName}>
+                    <Link href={`/friends/detail?id=${encodeURIComponent(item.friendId)}`} className={styles.friendName}>
                       {item.friendName ?? '削除済みの友だち'}
                     </Link>
                   </span>
@@ -801,7 +801,7 @@ function ScheduleTab({ reminderId, steps }: { reminderId: string; steps: Reminde
                   {item.domainStatus === 'retry_wait' ? <span className={styles.cellSub}>再試行の予定</span> : null}
                 </span>
                 <span role="cell" className={styles.colFlex}>
-                  <Link href={`/friends/${encodeURIComponent(item.friendId)}`} className={styles.friendName}>{item.friendName ?? '削除済みの友だち'}</Link>
+                  <Link href={`/friends/detail?id=${encodeURIComponent(item.friendId)}`} className={styles.friendName}>{item.friendName ?? '削除済みの友だち'}</Link>
                 </span>
                 <span role="cell" className={styles.colWide} title={stepNameByNumber[item.stepNumber] ?? ''}>{item.stepNumber} 通目</span>
                 <span role="cell" className={styles.colResult}>
@@ -943,7 +943,7 @@ function RunsTab({ reminderId, canManage, initialStatus }: { reminderId: string;
                   {item.nextRetryAt ? <span className={styles.cellSub}>次回 {formatShort(item.nextRetryAt)}</span> : null}
                 </span>
                 <span role="cell" className={styles.colFlex}>
-                  <Link href={`/friends/${encodeURIComponent(item.friendId)}`} className={styles.friendName}>{item.friendName ?? '削除済みの友だち'}</Link>
+                  <Link href={`/friends/detail?id=${encodeURIComponent(item.friendId)}`} className={styles.friendName}>{item.friendName ?? '削除済みの友だち'}</Link>
                 </span>
                 <span role="cell" className={styles.colStep}>{item.stepNumber} 通目</span>
                 <span role="cell" className={styles.colResult}>
@@ -1137,7 +1137,7 @@ export function RegistrantsTab({ reminderId, canManage }: { reminderId: string; 
                 return (
                   <GridRow key={item.id}>
                     <GridCell>
-                      <Link href={`/friends/${encodeURIComponent(item.friendId)}`} className={styles.friendName}><TruncatedText value={item.friendName || '名前未設定'} /></Link>
+                      <Link href={`/friends/detail?id=${encodeURIComponent(item.friendId)}`} className={styles.friendName}><TruncatedText value={item.friendName || '名前未設定'} /></Link>
                     </GridCell>
                     <GridCell>
                       <SaveErrorField names={["draftDates","draft_dates"]}><DateTimeField

@@ -58,7 +58,7 @@ describe('friends HTTP contract (POST /api/friends/:id/messages etc.)', () => {
       messageType: 'text',
       content: 'hi',
       trackLinks: true,
-    })
+    }, { 'Idempotency-Key': expect.any(String) })
   })
 })
 

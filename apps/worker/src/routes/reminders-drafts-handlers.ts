@@ -244,7 +244,7 @@ export const post__api_reminders_drafts_3 = async (c: Context<Env, "/api/reminde
     if (!await canAccessAllLineAccounts(c.env.DB, c.get('staff'), [parsed.value.lineAccountId])) {
       return c.json({ success: false, error: 'このLINEアカウントを操作する権限がありません' }, 403);
     }
-    const folderError = await validateReminderFolder(c.env.DB, parsed.value.folderId);
+    const folderError = await validateReminderFolder(c.env.DB, parsed.value.folderId, parsed.value.lineAccountId, async () => (await getVisibleLineAccountScope(c.env.DB, c.get('staff'))).canSeeUnassigned);
     if (folderError) return inputError(c, { success: false, error: folderError }, 422, ["folderId"]);
     const referenceError = await validateReminderDraftReferences(c.env.DB, parsed.value);
     if (referenceError) return inputError(c, { success: false, error: referenceError }, 422, ["steps"]);
@@ -338,7 +338,7 @@ export const put__api_reminders_id_draft_6 = async (c: Context<Env, "/api/remind
     if (!await canAccessAllLineAccounts(c.env.DB, c.get('staff'), [parsed.value.lineAccountId])) {
       return c.json({ success: false, error: 'このLINEアカウントを操作する権限がありません' }, 403);
     }
-    const folderError = await validateReminderFolder(c.env.DB, parsed.value.folderId);
+    const folderError = await validateReminderFolder(c.env.DB, parsed.value.folderId, parsed.value.lineAccountId, async () => (await getVisibleLineAccountScope(c.env.DB, c.get('staff'))).canSeeUnassigned);
     if (folderError) return inputError(c, { success: false, error: folderError }, 422, ["folderId"]);
     const referenceError = await validateReminderDraftReferences(c.env.DB, parsed.value);
     if (referenceError) return inputError(c, { success: false, error: referenceError }, 422, ["steps"]);
