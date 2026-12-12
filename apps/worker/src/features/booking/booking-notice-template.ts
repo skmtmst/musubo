@@ -1,10 +1,10 @@
+import { maskInterpolationTokensForValidation, maskInterpolationTextPropertiesForValidation, isSupportedInterpolation } from '@line-crm/shared';
 import { validateTemplateMessage } from '../../services/template-message-validation.js';
 import { BOOKING_NOTICE_KINDS, type BookingNoticeKind, type BookingNoticeTemplates, type BookingNoticeSettings, listInterpolations, liffActionUrl } from '@line-crm/shared';
 import { getTemplateById, type TemplateRow } from '@line-crm/db';
 import { logger } from '@line-crm/shared/server';
 import type { Message } from '@line-crm/line-sdk';
 import { parseBroadcastMessageParts, buildMessages, renderMessageParts, type BroadcastMessagePart } from '../broadcasts/broadcast-message-set/index.js';
-import { renderBroadcastMessageContent } from '../../services/render-message.js';
 import { resolveSendInterpolationExtra } from '../../services/interpolation-context.js';
 
 export const BOOKING_NOTICE_SETTING_KEY = 'booking.notification_templates';
@@ -87,11 +87,21 @@ function assertMessageUris(value: unknown): void {
 }
 
 function validateNoticeParts(parts: BroadcastMessagePart[], sample = false): void {
-  const validationParts = sample ? parts.map(part => ({ ...part, messageContent: part.messageContent.replace(/\{\{\s*var\.(reservation_url|meet_url)\s*\}\}/g, 'https://example.invalid/sample') })) : parts;
+  const validationParts=sample?parts.map(part=>{
+    const content=part.messageContent.replace(/\{\{\s*var\.(reservation_url|meet_url)\s*\}\}/g,'https://example.invalid/sample');
+    const checked=validateTemplateMessage(part.messageType,content,true,'template');
+    if(!checked.ok)throw new Error(checked.error);
+    let copy=maskInterpolationTokensForValidation(content);
+    if(part.messageType!=='text'&&/^\s*[\[{]/.test(content)) {
+      try {copy=JSON.stringify(maskInterpolationTextPropertiesForValidation(JSON.parse(content)));}
+      catch {throw new Error('メッセージの中身を正しいJSON形式で入力してください');}
+    }
+    return {...part,messageContent:copy,altText:part.altText?maskInterpolationTokensForValidation(part.altText):part.altText};
+  }):parts;
   for (const part of validationParts) {
     if (!['text','image','imagemap','flex','location','video','audio','sticker','carousel','rich_message','rich_video','card_message'].includes(part.messageType)) throw new Error('この種類のテンプレートは使えません');
     if (part.messageType !== 'text' && /^[\s]*[\[{]/.test(part.messageContent)) assertBodyOnly(JSON.parse(part.messageContent));
-    const checked = validateTemplateMessage(part.messageType, part.messageContent);
+    const checked = validateTemplateMessage(part.messageType, part.messageContent,true,sample?'template':'resolved');
     if (!checked.ok) throw new Error(checked.error);
     if (part.messageType === 'text' && (!part.messageContent.trim() || [...part.messageContent].length > 5000)) throw new Error('本文の文字数を確認してください');
     if (part.messageType === 'carousel') {
@@ -158,7 +168,7 @@ export async function saveBookingNoticeSettings(db: D1Database, accountId: strin
 
 /** 選択なしはそのまま。解決失敗は個人情報を記録せず既定文へ戻す。送信そのものの失敗で別本文を再送しない。 */
 export async function bookingNoticeMessages(db: D1Database, input: {
-  accountId: string; to: string; kind: BookingNoticeKind; values: BookingNoticeValues; fallback: Message[]; now?: Date;
+  accountId: string; to: string; reservationFeature?:'booking'|'events'|'restaurant_test'; kind: BookingNoticeKind; values: BookingNoticeValues; fallback: Message[]; now?: Date;
 }): Promise<Message[]> {
   try {
     const settings = await storedSettings(db, input.accountId);
@@ -179,14 +189,13 @@ export async function bookingNoticeMessages(db: D1Database, input: {
       || variables.includes('liff_id') && !account.liff_id
       || variables.includes('name') && !friend.display_name) throw new Error('required_variable_unavailable');
     const scanned = content.replace(/\{\{\s*var\.([a-z][a-z0-9_]*)\s*\}\}/g, (match, key: string) => key in values ? '' : match);
-    const extra = await resolveSendInterpolationExtra(db, friend.id, scanned, { kind: 'notification', id: row.id });
+    const reservationValues={...values,course_name:input.values.course_name??input.values.menu_name??'',menu_name:input.values.menu_name??input.values.course_name??''};
+    const extra = await resolveSendInterpolationExtra(db, friend.id, scanned, { kind: 'notification', id: row.id,expectedAccountId:input.accountId,reservationFeature:input.reservationFeature??'booking',reservationValues });
     const context = { ...extra, vars: { ...extra.vars, ...values },
       displayName: friend.display_name, accountName: account.name, liffId: account.liff_id, deliveredAt: input.now };
-    const rendered = renderMessageParts(parts, context).map(part => ({ ...part,
-      altText: part.altText ? renderBroadcastMessageContent('text', part.altText, context) : part.altText }));
+    const rendered = renderMessageParts(parts, context);
     // 未知の差し込みは送らない。値に含まれる {{...}} は再解釈しない。
-    const supported = /^(name|account\.name|liff_id|field\.[a-z][a-z0-9_]*|var\.[a-z][a-z0-9_]*|date([+-]\d+)?(:[a-z_]+)?|days_until:\d{4}-\d{2}-\d{2})$/;
-    if (listInterpolations(content).some(key => !supported.test(key))) throw new Error('unsupported_variable');
+    if(listInterpolations(content).some(key=>!isSupportedInterpolation(key)))throw new Error('unsupported_variable');
     validateNoticeParts(rendered);
     return buildMessages(rendered);
   } catch {

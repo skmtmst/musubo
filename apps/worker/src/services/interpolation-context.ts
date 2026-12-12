@@ -1,8 +1,9 @@
-import { hasRecipientReference } from './interpolation-placement.js';
+import { assertResolvedRecipientMessage } from './template-message-validation.js';
+import { assertRecipientInterpolationPlacement, hasRecipientReference } from './interpolation-placement.js';
 import { expandVariables } from './message-interpolation.js';
 import { resolveRecipientInterpolationValues, RecipientInterpolationError, type RecipientInterpolationSource } from './recipient-interpolation-context.js';
 import { logger } from '@line-crm/shared/server';
-import { normalizeStoreInterpolations, isBroadcastAssetKind } from '@line-crm/shared';
+import { normalizeStoreInterpolations, isBroadcastAssetKind, listInterpolations, isSupportedInterpolation } from '@line-crm/shared';
 import {
   getFriendFieldMap,
   type CommonVarResolutionFailureReason,
@@ -38,9 +39,10 @@ export async function resolveInterpolationExtra(
   db: D1Database,
   friendId: string,
   content: string,
+  source: RecipientInterpolationSource = {},
 ): Promise<InterpolationExtra> {
   const needsFields = FIELD_PATTERN.test(content);
-  const recipient = await resolveRecipientInterpolationValues(db,friendId,content);
+  const recipient = await resolveRecipientInterpolationValues(db,friendId,content,source);
   const commonContent = recipient.commonContent;
   const needsAccount = /\{\{\s*(account\.name|liff_id)\s*\}\}/.test(content);
   const needsVars = VAR_PATTERN.test(normalizeStoreInterpolations(commonContent));
@@ -246,26 +248,44 @@ export async function expandSendCommonVars(
   target: { lineAccountId?: string | null; friendId?: string; messageType?: string },
   executionAt?: string,
 ): Promise<string> {
-  const contentValues = commonVarContentValues(content, target.messageType);
-  if(hasRecipientReference(content)) {
-    if(!target.friendId)throw new RecipientInterpolationError([{token:'recipient',reason:'identity_required'}]);
+  const messageType=target.messageType??'text';
+  const contentValues = commonVarContentValues(content, messageType);
+  const names=listInterpolations(contentValues);
+  const supported=names.filter(isSupportedInterpolation);
+  const onlyCommon=supported.length>0&&supported.every(name=>/^var\.[a-z][a-z0-9_]*$/.test(name))&&!hasRecipientReference(content);
+  if(onlyCommon) {
+    let accountId=target.lineAccountId;
+    if(!accountId&&target.friendId)accountId=(await db.prepare('SELECT line_account_id FROM friends WHERE id = ?').bind(target.friendId).first<{line_account_id:string|null}>())?.line_account_id;
+    const vars=await resolveSendCommonVars(db,accountId,contentValues,source,executionAt);
+    const rendered=substituteCommonVars(content,vars??{},messageType);
+    assertResolvedRecipientMessage(messageType,content,rendered);
+    return rendered;
+  }
+  const render=(friend:Parameters<typeof expandVariables>[1],extra:InterpolationExtra)=>{
+    const missing=names.filter(name=>name==='liff_id'?!extra.liffId:name==='account.name'?extra.accountName==null:false);
+    if(missing.length)throw new RecipientInterpolationError(missing.map(token=>({token,reason:'context_required'})));
+    const context={...extra,deliveredAt:executionAt?new Date(executionAt):undefined};
+    if(!isStructuredMessageType(messageType))return expandVariables(content,friend,undefined,messageType,context);
+    assertRecipientInterpolationPlacement(content,messageType);
+    const rendered=JSON.stringify(mapStringValues(JSON.parse(content),value=>expandVariables(value,friend,undefined,'text',context)));
+    assertResolvedRecipientMessage(messageType,content,rendered);
+    return rendered;
+  };
+  const identityRequired=[...new Set([...names.filter(name=>name==='name'||name.startsWith('field.')),...listInterpolations(content).filter(name=>name.startsWith('answer:')||name.startsWith('reservation.'))])];
+  if(target.friendId&&(supported.length||hasRecipientReference(content))) {
     const friend=await db.prepare('SELECT id,display_name,line_platform_user_id AS user_id,metadata,ref_code FROM friends WHERE id=? AND (? IS NULL OR line_account_id=?)')
       .bind(target.friendId,target.lineAccountId??null,target.lineAccountId??null).first<{id:string;display_name:string|null;user_id:string|null;metadata:string|null;ref_code:string|null}>();
-    if(!friend)throw new RecipientInterpolationError([{token:'recipient',reason:'account_changed'}]);
+    if(!friend)throw new RecipientInterpolationError((identityRequired.length?identityRequired:supported).map(token=>({token,reason:'account_changed'})));
     const extra=await resolveSendInterpolationExtra(db,friend.id,contentValues,source,executionAt);
-    return expandVariables(content,friend,undefined,target.messageType,{...extra,deliveredAt:executionAt?new Date(executionAt):undefined});
+    return render(friend,extra);
   }
-  const varKeys = commonVarKeysInContent(contentValues);
-  if (varKeys.length === 0) return content;
-  let lineAccountId = target.lineAccountId;
-  if (!lineAccountId && target.friendId) {
-    const account = await db.prepare(
-      `SELECT line_account_id FROM friends WHERE id = ?`,
-    ).bind(target.friendId).first<{ line_account_id: string | null }>();
-    lineAccountId = account?.line_account_id;
-  }
-  const vars = await resolveSendCommonVars(db, lineAccountId, contentValues, source, executionAt);
-  return substituteCommonVars(content, vars ?? {}, target.messageType);
+  if(identityRequired.length||hasRecipientReference(content))throw new RecipientInterpolationError(identityRequired.map(token=>({token,reason:'identity_required'})));
+  if(!supported.length)return content;
+  const vars=await resolveSendCommonVars(db,target.lineAccountId,contentValues,source,executionAt);
+  const account=target.lineAccountId&&names.some(name=>name==='account.name'||name==='liff_id')
+    ?await db.prepare('SELECT name,liff_id FROM line_accounts WHERE id=?').bind(target.lineAccountId).first<{name:string;liff_id:string|null}>():null;
+  return render({id:'',display_name:null,user_id:null},{vars,accountName:account?.name,liffId:account?.liff_id});
+
 }
 
 /**

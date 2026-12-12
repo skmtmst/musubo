@@ -12,15 +12,17 @@ export function hasRecipientReference(text:string):boolean {
 /** 新しい個人参照をJSONの構造・postback・URIへ流さない。旧いURL契約は保持する。 */
 export function assertRecipientInterpolationPlacement(content:string,messageType:string|undefined):void {
   if(!hasRecipientReference(content)||!isInterpolationStructuredMessage(messageType))return;
+  const allowed=new Set(TEXT_PROPERTIES);
+  if(isBroadcastAssetKind(messageType))for(const key of ['description','actionLabel','actionText','instructions'])allowed.add(key);
   const failures=listInterpolations(content).filter(name=>name.startsWith('answer:')||name.startsWith('reservation.'));
   const stop=():never=>{throw new RecipientInterpolationError(failures.map(token=>({token,reason:'unsupported_property'})));};
   const visit=(value:unknown,property=''):void=>{
     if(typeof value==='string') {
-      if(hasRecipientReference(value)&&!TEXT_PROPERTIES.has(property))stop();
+      if(hasRecipientReference(value)&&!allowed.has(property))stop();
     } else if(Array.isArray(value)) for(const item of value)visit(item,property);
     else if(value&&typeof value==='object')for(const [key,item] of Object.entries(value)) {
       if(hasRecipientReference(key))stop();
-      visit(item,key);
+      visit(item,messageType==='rich_message'&&key==='value'&&(value as Record<string,unknown>).actionType==='message'?'text':key);
     }
   };
   let parsed:unknown;try{parsed=JSON.parse(content);}catch{throw new RecipientInterpolationError(failures.map(token=>({token,reason:'message_invalid'})));}

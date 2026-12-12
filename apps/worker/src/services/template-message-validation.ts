@@ -56,7 +56,7 @@ export function validateTemplateMessage(
       else if (messageType === 'flex') error = validateFlexMessage(parsed);
       else if (messageType === 'imagemap') error = validateImagemapMessage(parsed);
       else if (isBroadcastAssetKind(messageType)) {
-        const converted = convertBroadcastAsset(messageType, parsed.assetName ?? '', parsed);
+        const converted = convertBroadcastAsset(messageType, parsed.assetName ?? '', parsed,{template:mode==='template'});
         if (!converted.ok) error = converted.error;
       }
     } catch { error = error || 'メッセージの中身を正しいJSON形式で入力してください'; }

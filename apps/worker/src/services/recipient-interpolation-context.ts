@@ -10,8 +10,10 @@ export interface RecipientInterpolationSource {
   triggerFormId?:string;
   expectedAccountId?:string|null;
   legacyReservationAliases?:boolean;
+  reservation?:{kind:'restaurant'|'booking'|'event'|'calendar'|'meet';id:string};
   /** 予約通知の検証済み文脈。HTTP入力をそのまま渡さない。 */
   reservationValues?:Readonly<Record<string,string>>;
+  reservationFeature?:'booking'|'events'|'restaurant_test';
 }
 export interface RecipientInterpolationValues {
   answers?:Record<string,string>;
@@ -59,6 +61,7 @@ export async function resolveRecipientInterpolationValues(db:D1Database,friendId
       const keys=[...new Set(requested.map(token=>token.startsWith('reservation.')?token.slice(12):token.startsWith('var.')?token.slice(4):token))];
       try {
         if(source.reservationValues) {
+          if(source.reservationFeature&&!(await accountFeatureAvailability(db,accountId,source.reservationFeature)).effectiveEnabled)throw new RecipientInterpolationError(requested.map(token=>({token,reason:'feature_disabled'})));
           const missing=keys.filter(key=>!source.reservationValues![key]?.trim());
           if(missing.length)throw new RecipientInterpolationError(requested.filter(token=>missing.includes(token.startsWith('reservation.')?token.slice(12):token.startsWith('var.')?token.slice(4):token)).map(token=>({token,reason:'reservation_unavailable'})));
           out.reservationVars={...source.reservationValues};
@@ -68,7 +71,7 @@ export async function resolveRecipientInterpolationValues(db:D1Database,friendId
           if((await accountFeatureAvailability(db,accountId,'events')).effectiveEnabled)kinds.push('event');
           if((await accountFeatureAvailability(db,accountId,'restaurant_test')).effectiveEnabled)kinds.push('restaurant');
           if(!kinds.length)throw new RecipientInterpolationError(requested.map(token=>({token,reason:'feature_disabled'})));
-          out.reservationVars=await resolveRecipientReservationVariables(db,{accountId,friendId,at:new Date(executionAt),allowedKinds:kinds},keys);
+          out.reservationVars=await resolveRecipientReservationVariables(db,{accountId,friendId,at:new Date(executionAt),allowedKinds:kinds,...(source.reservation?{reservation:source.reservation}:{})},keys);
         }
       }
       catch(error) {
