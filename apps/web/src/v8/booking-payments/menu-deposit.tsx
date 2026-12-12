@@ -1,5 +1,5 @@
 'use client'
-import { yenPercent } from '@line-crm/shared';
+import { FRIDAY_SATURDAY_DEPOSIT_TIME_BAND, isFridaySaturdayDepositNight, yenPercent } from '@line-crm/shared';
 import { formatYen as yen } from '@line-crm/shared';
 
 import { useCallback, useEffect, useState } from 'react'
@@ -61,7 +61,7 @@ export function BookingMenuPaymentCard({ payment, deposit, price, readOnly }: { 
   const choose = (next: Choice) => {
     if (next === 'default') payment.setValue(null)
     else payment.setValue(next === 'deposit' ? 'online' : next)
-    if (deposit.draft) deposit.setDraft({ ...deposit.draft, inherit: next !== 'deposit', kind: next === 'deposit' ? (deposit.draft.kind === 'none' ? 'percent' : deposit.draft.kind) : 'none', value: next === 'deposit' ? deposit.draft.value ?? 30 : deposit.draft.value })
+    if (deposit.draft) deposit.setDraft({ ...deposit.draft, inherit: next === 'default', kind: next === 'deposit' ? (deposit.draft.kind === 'none' ? 'percent' : deposit.draft.kind) : 'none', value: next === 'deposit' ? deposit.draft.value ?? 30 : null, conditions: next === 'deposit' ? deposit.draft.conditions : NEW_MENU_DEPOSIT.conditions })
   }
   const rule = deposit.draft
   const amount = rule && price !== null && rule.value ? (rule.kind === 'percent' ? yenPercent(price, rule.value) : Math.min(rule.value, price)) : null
@@ -102,7 +102,7 @@ export function BookingMenuPaymentCard({ payment, deposit, price, readOnly }: { 
           <p className={styles.subLabel}>デポジットを取る条件</p>
           <div className={styles.checkRow}>
             <Checkbox checked={Boolean(rule.conditions.minPeople)} onCheckedChange={(on) => deposit.setDraft({ ...rule, conditions: { ...rule.conditions, always: false, minPeople: on ? 4 : null } })}>人数が 4 人以上</Checkbox>
-            <Checkbox checked={Boolean(rule.conditions.weekdays?.length)} onCheckedChange={(on) => deposit.setDraft({ ...rule, conditions: { ...rule.conditions, always: false, weekdays: on ? [5, 6] : null, timeBand: on ? 'dinner' : null } })}>金・土の夜</Checkbox>
+            <Checkbox checked={isFridaySaturdayDepositNight(rule.conditions)} onCheckedChange={(on) => deposit.setDraft({ ...rule, conditions: { ...rule.conditions, always: !on && !rule.conditions.minPeople, weekdays: on ? [5, 6] : null, timeBand: on ? FRIDAY_SATURDAY_DEPOSIT_TIME_BAND : null } })}>金・土の夜</Checkbox>
             <Checkbox checked={rule.conditions.always} onCheckedChange={(on) => deposit.setDraft({ ...rule, conditions: { always: on, minPeople: on ? null : rule.conditions.minPeople, weekdays: on ? null : rule.conditions.weekdays, timeBand: on ? null : rule.conditions.timeBand } })}>いつも</Checkbox>
           </div>
           <p className={styles.minor}>飲食店のメニュー管理（コース）も同じ段です。残りはお店で払います。</p>

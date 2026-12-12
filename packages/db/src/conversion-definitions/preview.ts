@@ -18,9 +18,14 @@ export function estimateWindowDedupCount(
   const windowMs = windowDays * 86_400_000;
   const lastCounted = new Map<string, number>();
   let count = 0;
-  for (const row of rows) {
-    const at = new Date(`${row.created_at.replace(' ', 'T')}+09:00`).getTime();
-    if (Number.isNaN(at)) continue;
+  // 新旧形式や異なるオフセットが混ざっても、文字列の順番で窓の基準を変えない。
+  const chronological = rows.map(row => {
+    const timestamp = row.created_at.replace(' ', 'T');
+    const at = new Date(/Z$|[+-]\d{2}:?\d{2}$/i.test(timestamp) ? timestamp : `${timestamp}+09:00`).getTime();
+    return { friend_id: row.friend_id, at };
+  }).filter(row => !Number.isNaN(row.at)).sort((a, b) => a.at - b.at);
+  for (const row of chronological) {
+    const at = row.at;
     const last = lastCounted.get(row.friend_id);
     if (last === undefined || at - last > windowMs) {
       lastCounted.set(row.friend_id, at);

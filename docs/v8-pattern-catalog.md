@@ -398,7 +398,10 @@
 
 - **10-11の追加**：[§6.42](v8-design-rules.md)・B-180・B-240。確かめの窓は480／560／720／960の段、既定480。絵の520等を正にしない。選ぶ窓640は [picker-dialog](#picker-dialog) の例外、引き出し480／540は [detail-panel](#detail-panel)。既存の幅の試験と照合で区別する。
 
+- 広い窓の情報と入力の2列は `shared/dialog.tsx` の `DialogColumns`。窓の本文が720px未満では情報→入力の1列に戻す。列内の情報は `DetailContent`・`DetailFields`、欄は `Field` を使う。
+
 <a id="picker-dialog"></a>
+
 ## picker-dialog 選ぶ窓
 
 - **役目**：作ってある物を、フォルダ・探す・見本付きの窓で選ぶ（受信箱の「テンプレートを選ぶ」の形1つ）

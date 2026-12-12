@@ -8,6 +8,7 @@ import { buildAdjustmentFingerprint, adjustmentResult, repairAdjustmentLotShortf
 export async function postMileageAdjustment(
   db: D1Database,
   input: PostMileageAdjustmentInput,
+  approval?: { requestId: string; staffId: string; staffName: string; decisionReason: string | null },
 ): Promise<MileageAdjustmentResult> {
   if (!Number.isInteger(input.amount) || input.amount === 0) {
     throw new Error('Mileage adjustment amount must be a non-zero integer');
@@ -21,6 +22,8 @@ export async function postMileageAdjustment(
     .bind(programId, input.idempotencyKey)
     .first<MileageLedgerEntry>();
   if (existing) {
+    // 依頼票を別の調整の受付キーで確定させない。
+    if (approval) throw new MileageAdjustmentError('idempotency_conflict');
     const result = adjustmentResult(existing, fingerprint, true);
     // 初回の取り直し batch が落ちた再送は、ここで残りを取り直す。
     // 台帳・残高には触らない。印と残高超過の上限で二重消費しない。
@@ -101,7 +104,12 @@ export async function postMileageAdjustment(
                           '$.balanceAfter', wallet.available + ?),
               ?, ?
          FROM identity CROSS JOIN wallet
-        WHERE ? > 0 OR wallet.available + ? >= 0`,
+        WHERE (? > 0 OR wallet.available + ? >= 0)
+          ${approval ? `AND EXISTS (
+            SELECT 1 FROM mileage_adjustment_approval_requests
+             WHERE id = ? AND line_account_id = ? AND friend_id = ?
+               AND status = 'pending' AND requested_by_staff_id <> ?
+          )` : ''}`,
     ).bind(
       input.friendId,
       input.lineAccountId,
@@ -118,6 +126,7 @@ export async function postMileageAdjustment(
       now,
       input.amount,
       input.amount,
+      ...(approval ? [approval.requestId, input.lineAccountId, input.friendId, approval.staffId] : []),
     ),
   ];
   for (const spend of lotSpends) {
@@ -130,6 +139,28 @@ export async function postMileageAdjustment(
             AND EXISTS (SELECT 1 FROM mileage_ledger WHERE id = ?)`,
       ).bind(spend.amount, spend.amount, spend.lotId, spend.amount, id),
     );
+  }
+  if (approval) {
+    // 台帳（triggerで動く財布・付与内訳を含む）と依頼票・承認履歴は同じbatchで確定する。
+    statements.push(db.prepare(
+      `UPDATE mileage_adjustment_approval_requests
+          SET status = 'approved', decided_by_staff_id = ?, decided_by_staff_name = ?,
+              decided_at = ?, decision_reason = ?, ledger_entry_id = ?, updated_at = ?
+        WHERE id = ? AND status = 'pending'
+          AND EXISTS (SELECT 1 FROM mileage_ledger WHERE id = ?)`,
+    ).bind(approval.staffId, approval.staffName, now, approval.decisionReason, id, now, approval.requestId, id));
+    statements.push(db.prepare(
+      `SELECT json(CASE WHEN NOT EXISTS (SELECT 1 FROM mileage_ledger WHERE id = ?)
+         OR EXISTS (SELECT 1 FROM mileage_adjustment_approval_requests
+                     WHERE id = ? AND status = 'approved' AND ledger_entry_id = ?)
+         THEN '{}' ELSE 'APPROVAL_CONFLICT' END)`,
+    ).bind(id, approval.requestId, id));
+    statements.push(db.prepare(
+      `INSERT INTO mileage_adjustment_approval_events
+         (id, request_id, actor_staff_id, action, reason, created_at)
+       SELECT ?, ?, ?, 'approved', ?, ?
+        WHERE EXISTS (SELECT 1 FROM mileage_ledger WHERE id = ?)`,
+    ).bind(crypto.randomUUID(), approval.requestId, approval.staffId, approval.decisionReason, now, id));
   }
   const batchResults = (await db.batch(statements)) as Array<{
     meta?: { changes?: unknown };
@@ -210,6 +241,7 @@ export async function postMileageAdjustment(
     .prepare(`SELECT * FROM mileage_ledger WHERE program_id = ? AND idempotency_key = ?`)
     .bind(programId, input.idempotencyKey)
     .first<MileageLedgerEntry>();
+  if (approval && ledgerChanges === 0 && inserted) throw new MileageAdjustmentError('idempotency_conflict');
   if (inserted) return adjustmentResult(inserted, fingerprint, ledgerChanges === 0);
 
   throw new MileageAdjustmentError('insufficient_balance');

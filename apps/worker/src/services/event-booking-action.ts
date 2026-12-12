@@ -1,3 +1,5 @@
+import { assertEventPassRequirement } from './event-entitlements.js';
+import { EntitlementError } from '../features/booking/booking-entitlements/index.js';
 import { cancelByTrigger, enrollByTrigger } from './reminder-trigger.js';
 import { computeIdentityKey } from '../lib/identity-key.js';
 import { computeRemindersForBooking, insertRemindersForBooking, cancelPendingRemindersFor } from './event-booking-reminders.js';
@@ -49,7 +51,7 @@ export async function runEventBookingAction(db: D1Database, config: EventBooking
   const identity = computeIdentityKey(friend);
   const event = await db.prepare(`SELECT * FROM events WHERE id=? AND deleted_at IS NULL AND
     ((target_type='single' AND line_account_id=?) OR (target_type='multi-account-dedup' AND EXISTS(SELECT 1 FROM json_each(account_ids) WHERE value=?)))`)
-    .bind(config.eventId,friend.line_account_id,friend.line_account_id).first<Record<string, any>>();
+    .bind(config.eventId,friend.line_account_id,friend.line_account_id).first<{ id: string; updated_at: string; is_published: number; lifecycle_status: string | null; visible_tag_id: string | null; questions_json: string | null }>();
   if (!event) throw new Error('このアカウントで使えるイベントを選んでください');
   const writes: D1PreparedStatement[] = [];
   let reason: string | null = null;
@@ -71,6 +73,15 @@ export async function runEventBookingAction(db: D1Database, config: EventBooking
     if (!reason && event.visible_tag_id && !await db.prepare('SELECT 1 FROM friend_tags WHERE friend_id=? AND tag_id=?').bind(friendId,event.visible_tag_id).first()) reason='申し込み対象ではありません';
     if (!reason && JSON.parse(event.questions_json??'[]').some((q:{required?:boolean})=>q.required)) reason='イベントの必須質問への回答が必要です';
     if (!reason) {
+      try {
+        // 自動アクションには券を選ぶ入力がない。必須なら通常の申込で選んでもらう。
+        await assertEventPassRequirement(db, friend.line_account_id, event.id, null);
+      } catch (error) {
+        if (!(error instanceof EntitlementError) || error.code !== 'pass_required') throw error;
+        reason = '回数券・月謝を選んで申し込んでください';
+      }
+    }
+    if (!reason) {
       const id = crypto.randomUUID();
       // 回の選択・人数・同一人物の上限を1つのINSERTで確かめる。待ちの仮押さえも席に含める。
       writes.push(db.prepare(`INSERT INTO event_bookings(id,line_account_id,event_id,slot_id,friend_id,status,requested_at,identity_key,
@@ -83,6 +94,11 @@ export async function runEventBookingAction(db: D1Database, config: EventBooking
           (SELECT COUNT(*) FROM event_bookings WHERE friend_id=? AND status='attended'),?
         FROM event_slots s JOIN events e ON e.id=s.event_id
         WHERE e.id=? AND e.updated_at=? AND e.is_published=1 AND e.deleted_at IS NULL AND (e.lifecycle_status IS NULL OR e.lifecycle_status='published')
+          AND NOT EXISTS (SELECT 1 FROM booking_pass_plans p
+            WHERE p.line_account_id=? AND p.status!='draft' AND p.allow_without_pass=0
+              AND p.event_target_scope_json IS NOT NULL
+              AND (json_array_length(p.event_target_scope_json)=0
+                OR EXISTS (SELECT 1 FROM json_each(p.event_target_scope_json) WHERE value=e.id)))
           AND s.is_active=1 AND s.deleted_at IS NULL AND julianday(s.starts_at)>julianday(?)
           AND (e.entry_cutoff_hours_before IS NULL OR julianday(s.starts_at)-e.entry_cutoff_hours_before/24.0>julianday(?))
           AND (? IS NULL OR s.id=?)
@@ -93,7 +109,7 @@ export async function runEventBookingAction(db: D1Database, config: EventBooking
           AND NOT EXISTS(SELECT 1 FROM event_bookings WHERE event_id=e.id AND slot_id=s.id AND identity_key=? AND status IN ('requested','confirmed'))
           AND NOT EXISTS(SELECT 1 FROM event_waitlist WHERE event_id=e.id AND slot_id=s.id AND identity_key=? AND status IN ('waiting','offered','accepted'))
         ORDER BY julianday(s.starts_at),s.id LIMIT 1`)
-        .bind(id,friend.line_account_id,friendId,now,identity,now,friendId,friendId,now,event.id,event.updated_at,now,now,config.slotId??null,config.slotId??null,identity,identity,identity,identity));
+        .bind(id,friend.line_account_id,friendId,now,identity,now,friendId,friendId,now,event.id,event.updated_at,friend.line_account_id,now,now,config.slotId??null,config.slotId??null,identity,identity,identity,identity));
       ids=[id];
     }
   }

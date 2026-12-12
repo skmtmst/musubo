@@ -1,10 +1,10 @@
 import type {DepositRule} from '@line-crm/shared';
-import { yenPercent } from '@line-crm/shared';
+import { isDepositTimeBand, yenPercent } from '@line-crm/shared';
 import {GapError} from '../../services/gap-common.js';
 export const noDeposit:DepositRule={kind:'none',value:null,conditions:{always:true,minPeople:null,weekdays:null,timeBand:null},version:0};
 export function validDeposit(b:Record<string,unknown>){
  const c=b.conditions as DepositRule['conditions']|undefined;
- if(!['none','amount','percent'].includes(String(b.kind))||(b.kind==='none'?b.value!==null:!Number.isSafeInteger(b.value)||Number(b.value)<0||Number(b.value)>(b.kind==='percent'?100:10000000))||!c||typeof c.always!=='boolean'||c.minPeople!==null&&(!Number.isInteger(c.minPeople)||c.minPeople<1||c.minPeople>6)||c.weekdays!==null&&(!Array.isArray(c.weekdays)||c.weekdays.some(d=>!Number.isInteger(d)||d<0||d>6))||c.timeBand!==null&&!/^([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d$/.test(c.timeBand))throw new GapError('invalid_deposit_rule');
+ if(!['none','amount','percent'].includes(String(b.kind))||(b.kind==='none'?b.value!==null:!Number.isSafeInteger(b.value)||Number(b.value)<0||Number(b.value)>(b.kind==='percent'?100:10000000))||!c||typeof c.always!=='boolean'||c.minPeople!==null&&(!Number.isInteger(c.minPeople)||c.minPeople<1||c.minPeople>6)||c.weekdays!==null&&(!Array.isArray(c.weekdays)||c.weekdays.some(d=>!Number.isInteger(d)||d<0||d>6))||c.timeBand!==null&&!isDepositTimeBand(c.timeBand))throw new GapError('invalid_deposit_rule');
  return {kind:b.kind,value:b.value,conditions:c} as Omit<DepositRule,'version'>;
 }
 export async function depositRule(db:D1Database,a:string,menu=''):Promise<DepositRule&{inherit:boolean}>{

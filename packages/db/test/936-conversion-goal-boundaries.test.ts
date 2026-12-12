@@ -26,6 +26,7 @@ import {
   getUrlReachConversionPoints,
   trackConversion,
 } from '../src/conversions/index.js';
+import { estimateWindowDedupCount } from '../src/conversion-definitions/preview.js';
 import { asD1 } from './d1-test-helper.js';
 
 function setup(): Database.Database {
@@ -261,6 +262,21 @@ describe('N-257 試算は保存と同じ条件で数える', () => {
     expect(preview.estimatedCount).toBe(1);
   });
 
+  it('オフセット付きの通常保存でも窓つき試算の件数と金額を保つ', async () => {
+    const sqlite = setup();
+    const point = await createPoint(sqlite, '地点A');
+    addEvent(sqlite, point, 'friend-1', '2026-09-01T10:00:00.000+09:00');
+    addEvent(sqlite, point, 'friend-1', '2026-09-02T01:00:00.000Z');
+    addEvent(sqlite, point, 'friend-1', '2026-09-04 10:00:00');
+    const preview = await previewConversionDefinition(asD1(sqlite), {
+      scope: SCOPE, lineAccountId: 'acc-1', sourceType: 'ec_order_confirmed', measureMethod: 'webhook',
+      deduplicationMode: 'window', deduplicationWindowDays: 2,
+      valueMode: 'fixed', fixedValue: 1000, reversalPolicy: 'manual', range: RANGE,
+    });
+    expect(preview).toMatchObject({ matchedCount: 3, estimatedCount: 2, duplicateExcludedCount: 1, estimatedValue: 2000 });
+    sqlite.close();
+  });
+
   it('窓つき重複除外は記録時と同じ規則で過去データへあてはめる', async () => {
     const sqlite = setup();
     const point = await createPoint(sqlite, '地点A');
@@ -308,4 +324,15 @@ describe('N-257 試算は保存と同じ条件で数える', () => {
     });
     expect(manual.cancellationCount).toBe(0);
   });
+});
+
+it('異なる日時形式の並び順でも同じ瞬間を重複カウントせず、境界は記録時と同じにする', () => {
+  expect(estimateWindowDedupCount([
+    {friend_id:'a',created_at:'2026-09-03T00:00:01Z'},
+    {friend_id:'a',created_at:'2026-09-01T09:00:00+09:00'},
+    {friend_id:'a',created_at:'2026-09-01T00:00:00Z'},
+    {friend_id:'a',created_at:'2026-09-03 09:00:00'},
+    {friend_id:'b',created_at:'2026-09-01T09:00:00+09:00'},
+    {friend_id:'b',created_at:'invalid'},
+  ],2)).toBe(3);
 });
