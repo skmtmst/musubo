@@ -1,14 +1,12 @@
 'use client'
 import { knownValue } from '@/lib/known-value'
-import { CardHeader } from '@/components/shared/card'
+import Card, { CardHeader } from '@/components/shared/card'
 import TruncatedText from '@/components/shared/truncated-text'
 import { PRIORITY_FILTER, SORT_OPTIONS } from './support-list-options'
 
 import { useListUrlValue } from '@/components/shared/list-url-state'
 import { notifySaved } from '@/components/shared/toast'
 import { Building2, ChevronLeft, FileText, LogIn, Paperclip, Plus, Send } from 'lucide-react'
-import KpiBand from '@/components/shared/kpi-band'
-import KpiCard from '@/components/shared/kpi-card'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, type OpsSupportDetail, type OpsSupportPriority, type OpsSupportStage, type OpsSupportSummary, type OpsSupportTicket, type OpsTenantRow } from '@/lib/api'
 import { tenantDetailHref, opsCall, formatDateTime } from '@/components/ops/ops-ui'
@@ -16,15 +14,14 @@ import { elapsedLabel } from '@/v8/ops/support/format'
 import Button from '@/components/shared/button'
 import Dialog, { DialogActions } from '@/components/shared/dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
-import { ListToolbarRow } from '@/components/shared/list-toolbar'
+import { ListToolbarFrame, ListToolbarRow, ListToolbarSearchSlot, ListFilterChoices, ListToolbarSort } from '@/components/shared/list-toolbar'
 import ListState from '@/components/shared/list-state'
-import SearchField from '@/components/shared/search-field'
 import Select from '@/components/shared/select'
 import StatusBadge, { type StatusBadgeTone } from '@/components/shared/status-badge'
 import { TextArea, TextField } from '@/components/shared/text-field'
-import { OpsHead } from './shell'
+import { ListPageStats } from '@/components/templates/list-page'
 import OpsSupportStats from './support-stats'
-import { PageFrame } from '@/components/templates/page-frame'
+import { PageFrame, PageHeading, PageContent } from '@/components/templates/page-frame'
 import { OPS_READONLY_LOCK_REASON, useOpsReadOnlyState } from './use-ops-read-only'
 import { useFormErrors } from '@/lib/use-form-errors'
 import { FieldError, Field } from '@/components/shared/form-controls'
@@ -440,39 +437,35 @@ export default function OpsSupportV8() {
   const proxyMenuItems = ticket ? [{ id: 'proxy-login', label: '代理ログイン', icon: <LogIn aria-hidden="true" />, disabled: busy || unknown, lockedReason: lock, onSelect: () => { if (access === 'writer') void impersonate(ticket.tenantId, setBusy, setError) } }] : []
 
   return (
-    <PageFrame kind="list" boardId="P0jhqO" standalone skeleton>
+    <PageFrame kind="list" boardId="P0jhqO" standalone={mobile} skeleton>
       <div className={selectedId ? styles.overviewSelected : styles.overview}>
-      <OpsHead
+      <PageHeading
         title="お問い合わせ"
-        description="チケットを選び、返信や状態の変更を行います。"
-        band={(
-          <div className={styles.band}>
-          <OpsSupportStats summary={summary} loading={summaryLoading && summary === null} />
-          </div>
-        )}
+        help="チケットを選び、返信や状態の変更を行います。"
         actions={(
-          <Button variant="secondary" className={styles.createAction} lockedReason={lock} disabled={unknown} onClick={() => { setCreateError(''); createFields.reset(); setCreating(true) }}><Plus aria-hidden="true" />チケット作成</Button>
+          <Button variant="primary" lockedReason={lock} disabled={unknown} onClick={() => { setCreateError(''); createFields.reset(); setCreating(true) }}><Plus aria-hidden="true" />チケット作成</Button>
         )}
       />
+      <div className={styles.band}><ListPageStats><OpsSupportStats summary={summary} loading={summaryLoading && summary === null} /></ListPageStats></div>
       </div>
-      {notice ? <p role="status" className={`${parts.status} ${styles.notice}`}>{notice}</p> : null}
-      {summaryFailed ? (
-        <div className={styles.notice}>
-          <Notice tone="danger" action={<Button onClick={retrySummary} disabled={summaryLoading} busy={summaryLoading}>もう一度読み込む</Button>}>
-            {summaryError ? `件数の集計を読み込めませんでした（${summaryError}）。` : '件数の集計を読み込めませんでした。通信を確認して、もう一度読み込んでください。'}
-          </Notice>
-        </div>
-      ) : null}
-      {error && !listFailed && !detailFailed ? <Notice tone="danger" >{error}</Notice> : null}
+      {notice || summaryFailed || (error && !listFailed && !detailFailed) ? <div className={styles.notice}><PageContent layout="stats">
+        {notice ? <Notice role="status" tone="success">{notice}</Notice> : null}
+        {summaryFailed ? <Notice tone="danger" action={<Button onClick={retrySummary} disabled={summaryLoading} busy={summaryLoading}>もう一度読み込む</Button>}>
+          {summaryError ? `件数の集計を読み込めませんでした（${summaryError}）。` : '件数の集計を読み込めませんでした。通信を確認して、もう一度読み込んでください。'}
+        </Notice> : null}
+        {error && !listFailed && !detailFailed ? <Notice tone="danger">{error}</Notice> : null}
+      </PageContent></div> : null}
 
       <div data-ops-support-detail={selectedId ? '' : undefined} className={`${styles.columns} ${selectedId ? styles.columnsSelected : ''}`}>
         <section aria-label="チケットの一覧" className={styles.list}>
-          <SearchField value={q} onChange={setQ} onClear={() => setQ('')} placeholder="チケットを探す" aria-label="チケットを探す" />
-          <ListToolbarRow>
-            <Select aria-label="状態で絞る" label="状態" options={STAGE_CHIPS.map(c => ({ value: c.key, label: c.label, description: summary ? `${summary.byStage[c.key]}件` : undefined }))} value={stage} onChange={value => setStage(value as typeof stage)} size="page-size" />
-            <SaveErrorField names={["priority"]}><Select aria-label="優先度で絞る" options={PRIORITY_FILTER} value={priority} onChange={value => setPriority(value as '' | OpsSupportPriority)} size="page-size" /></SaveErrorField>
-            <SaveErrorField names={["sort"]}><Select aria-label="並び替え" options={SORT_OPTIONS} value={sort} onChange={value => setSort(value as typeof sort)} size="page-size" /></SaveErrorField>
-          </ListToolbarRow>
+          <ListToolbarFrame layout="stacked">
+            <ListToolbarSearchSlot flexible search={{ value: q, onChange: setQ, placeholder: 'チケットを探す', label: 'チケットを探す' }} />
+            <ListToolbarRow>
+              <ListFilterChoices aria-label="状態" options={STAGE_CHIPS.map(c => ({ value: c.key, label: c.label, count: summary?.byStage[c.key] }))} value={stage} onChange={value => setStage(value as typeof stage)} />
+              <SaveErrorField names={["priority"]}><Select aria-label="優先度で絞る" options={PRIORITY_FILTER} value={priority} onChange={value => setPriority(value as '' | OpsSupportPriority)} size="page-size" /></SaveErrorField>
+              <SaveErrorField names={["sort"]}><ListToolbarSort options={SORT_OPTIONS} value={sort} onChange={value => setSort(value as typeof sort)} /></SaveErrorField>
+            </ListToolbarRow>
+          </ListToolbarFrame>
           {listFailed && tickets.length > 0 ? (
             <Notice tone="danger" action={<Button onClick={retryList} disabled={loading} busy={loading}>もう一度読み込む</Button>}>
               {listError ? `チケットの一覧を更新できませんでした（${listError}）。以前の一覧を表示しています。` : 'チケットの一覧を更新できませんでした。以前の一覧を表示しています。'}
@@ -488,14 +481,14 @@ export default function OpsSupportV8() {
             <ul className={styles.tickets} title={total === null ? undefined : `${total}件中 ${tickets.length === 0 ? 0 : 1}〜${tickets.length}件を表示`}>
               {tickets.map((t) => (
                 <li key={t.id}>
-                  <button type="button" aria-current={t.id === selectedId ? 'true' : undefined} onClick={() => pick(t.id)} className={`${styles.ticket} ${t.id === selectedId ? styles.ticketSelected : ''}`}>
+                  <Card as="button" aria-current={t.id === selectedId ? 'true' : undefined} onClick={() => pick(t.id)} selected={t.id === selectedId} padding="default" layout="vertical" gap="tight">
                     <span className={styles.ticketTop}>
                       <span className={styles.ticketNo}>{t.ticketLabel}</span>
-                      <span className={styles.badges}><StatusBadge tone={supportStageTone(t.stage)}>{stageLabel(t.stage, t.stageLabel)}</StatusBadge><span className={styles[`priority${t.priority}`]}>{t.priorityLabel}</span></span>
+                      <span className={styles.badges}><StatusBadge tone={supportStageTone(t.stage)}>{stageLabel(t.stage, t.stageLabel)}</StatusBadge><StatusBadge tone={t.priority === 'high' ? 'danger' : t.priority === 'medium' ? 'warning' : 'info'}>{t.priorityLabel}</StatusBadge></span>
                     </span>
                     <span className={styles.ticketSubject}>{t.subject}</span>
                     <span className={styles.ticketMeta} title={`${t.staffName || emptyValue('unknown')}・${t.channelLabel}・最終のやり取り ${formatDateTime(t.lastMessageAt)}（${elapsedLabel(t.lastMessageAt)}）`}>{t.tenantName}</span>
-                  </button>
+                  </Card>
                 </li>
               ))}
             </ul>
@@ -505,7 +498,7 @@ export default function OpsSupportV8() {
           ) : null}
         </section>
 
-        <section aria-label="内容と返信" className={styles.detail}>
+        <Card aria-label="内容と返信" className={styles.detail} padding="default" layout="vertical" gap="normal">
           {!ticket ? (
             detailLoading ? <ListState permissionScope="hq" kind="loading" title="内容を読み込んでいます" /> : detailFailed ? (
               <ListState permissionScope="hq" kind="error" title="内容を読み込めませんでした" description={detailError || '通信が切れたか、サーバが応えませんでした。'} onRetry={selectedId ? retryDetail : undefined} retrying={detailLoading} />
@@ -569,7 +562,7 @@ export default function OpsSupportV8() {
               )}
             </>
           )}
-        </section>
+        </Card>
       </div>
 
       <Dialog

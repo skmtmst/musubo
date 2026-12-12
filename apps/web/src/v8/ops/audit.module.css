@@ -1,16 +1,5 @@
 /* 運営の監査ログ V8。値は --tpl-op-*。 */
 
-.tools {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--tpl-op-me-gap);
-}
-
-.spacer {
-  flex: 1;
-}
-
 .dateLabel {
   color: var(--color-ink-faint);
   font-size: var(--text-micro);

@@ -1,11 +1,10 @@
 /* 運営のお問い合わせ。 */
-.createAction, .columns { --support-create-width: 168px; --support-create-height: 40px; --support-priority-width: 34px; --support-priority-height: 22px; --support-status-height: 30px; --support-menu-width: 170px; --support-reply-desktop-height: 260px; --support-reply-compact-height: 220px; --support-mobile-header-height: 58px; --support-mobile-message-height: 114px; --support-reply-mobile-height: 464px; --support-mobile-pad: 18px; --support-mobile-priority-width: 98px; --support-mobile-message-gap: 18px; --support-draft-bottom: 30px; --support-send-surface: #c3cdc7; --support-send-height: 44px; }
+.columns { --support-create-width: 168px; --support-create-height: 40px; --support-priority-width: 34px; --support-priority-height: 22px; --support-status-height: 30px; --support-menu-width: 170px; --support-reply-desktop-height: 260px; --support-reply-compact-height: 220px; --support-mobile-header-height: 58px; --support-mobile-message-height: 114px; --support-reply-mobile-height: 464px; --support-mobile-pad: 18px; --support-mobile-priority-width: 98px; --support-mobile-message-gap: 18px; --support-draft-bottom: 30px; --support-send-surface: #c3cdc7; --support-send-height: 44px; }
 
 .notice {
   margin-bottom: var(--tpl-op-section-gap);
 }
 
-.createAction.createAction { min-width: var(--support-create-width); min-height: var(--support-create-height); justify-content: center; border: 1px solid var(--color-hairline); border-radius: var(--radius-control); background: var(--color-canvas); color: var(--color-accent-deep); }
 
 .columns {
   display: flex;
@@ -21,7 +20,6 @@
   flex-direction: column;
   gap: var(--tpl-op-me-gap);
 }
-.list :global([data-toolbar-role='sort']) { margin-left: 0 !important; }
 
 .chipRow {
   display: flex;
@@ -62,24 +60,6 @@
   list-style: none;
 }
 
-.ticket {
-  display: flex;
-  width: 100%;
-  flex-direction: column;
-  gap: var(--tpl-op-sp-ticket-gap);
-  border-radius: var(--radius-control);
-  background: var(--color-canvas);
-  outline: 1px solid var(--color-hairline);
-  outline-offset: -1px;
-  padding: var(--tpl-op-note-pad);
-  text-align: left;
-}
-
-.ticketSelected {
-  background: var(--color-accent-soft);
-  outline-color: var(--color-accent);
-}
-
 .ticketTop {
   display: flex;
   align-items: center;
@@ -88,10 +68,6 @@
 }
 
 .badges { display: inline-flex; align-items: center; gap: var(--space-8); flex: none; }
-.priorityhigh, .prioritymedium, .prioritylow { display: inline-flex; align-items: center; justify-content: center; min-width: var(--support-priority-width); height: var(--support-priority-height); border-radius: var(--radius-mini); padding: 0 var(--space-8); font-size: var(--text-micro); font-weight: 700; line-height: 1; }
-.priorityhigh { color: var(--color-status-danger); background: var(--color-danger-bg); }
-.prioritymedium { color: var(--color-status-warn-deep); background: var(--color-warning-bg); }
-.prioritylow { color: var(--color-status-info); background: var(--color-info-bg); }
 
 .ticketNo {
   color: var(--color-ink-faint);
@@ -117,25 +93,13 @@
   white-space: nowrap;
 }
 
-.detail {
-  display: flex;
-  min-width: 0;
-  flex: 1;
-  flex-direction: column;
-  gap: var(--tpl-op-panel-gap);
-  border-radius: var(--radius-card);
-  outline: 0;
-  outline-offset: -1px;
-  padding: var(--tpl-op-panel-pad);
-  box-shadow: none;
-}
+.detail { min-width: 0; flex: 1; }
 
 .detailHead {
   display: flex;
   align-items: center;
   gap: var(--tpl-op-me-gap);
 }
-.detailTitleRow { --tpl-section-title-size: 17px; --card-title-line-height: 21px; }
 @media (min-width: 641px) { .detailTitleRow { min-height: var(--space-24); } }
 
 .detailHead svg,
@@ -397,8 +361,7 @@ html:root .outlinedMore[data-row-menu]:not(:focus-visible) {
   .replyBox.replyBox { min-height: var(--support-reply-mobile-height); }
 }
 
-/* 数の帯は題・道具の行と同じ内側の余白に収める（板の端にくっつけない）。下の注意帯とは間 4。 */
+/* 数の帯は題・道具の行と同じ内側の余白に収める（板の端にくっつけない）。次の段との間は共通の16。 */
 .band {
-  margin-bottom: var(--space-24);
+  margin-bottom: var(--space-16);
 }
-.band :global([data-kpi-strip]) { border: 1px solid var(--color-hairline); box-shadow: none; }

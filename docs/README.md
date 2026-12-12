@@ -1823,3 +1823,5 @@
 - [満席表示と空いたら知らせるの設定](release-log/unreleased/494-kenta-liff-full-waitlist-toggle-1211.md)
 
 - [画像とファイルを添える欄の統一の反映履歴](release-log/unreleased/498-kenta-attach-unify-1212.md) — 反映履歴、確認 2026-12-12。
+
+- [運営コンソールの共通表示への統一](release-log/unreleased/0000-kenta-ops-console-unify-1212.md) — 反映履歴、確認 2026-12-12。

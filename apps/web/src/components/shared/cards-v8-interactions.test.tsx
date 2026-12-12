@@ -2,12 +2,26 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import CheckCard from './check-card'
+import Card from './card'
 import { DialogSteps } from './dialog'
 import { LinePreviewCard } from './line-preview'
 
 afterEach(cleanup)
 
 describe('V8 cards の操作', () => {
+  it('選ぶカードはボタンで開き、フォームを送信せず選択を伝える', () => {
+    const open = vi.fn(), submit = vi.fn()
+    const { rerender } = render(<form onSubmit={submit}><Card as="button" selected onClick={open}>相談を開く</Card></form>)
+    const card = screen.getByRole('button', { name: '相談を開く' })
+    expect(card.getAttribute('type')).toBe('button')
+    expect(card.hasAttribute('data-card-selected')).toBe(true)
+    fireEvent.click(card)
+    expect(open).toHaveBeenCalledOnce()
+    expect(submit).not.toHaveBeenCalled()
+    rerender(<Card as="button" onClick={open}>相談を開く</Card>)
+    expect(screen.getByRole('button', { name: '相談を開く' }).hasAttribute('data-card-selected')).toBe(false)
+  })
+
   it('チェックのカードは本物の入力を使い、無効時は操作を受け付けない', () => {
     const change = vi.fn()
     const { rerender } = render(<CheckCard checked={false} onChange={change} title="対象を除く" />)
