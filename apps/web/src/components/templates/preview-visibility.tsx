@@ -56,7 +56,9 @@ export function PreviewShowButton() {
  * 右のプレビューの列。［プレビューを隠す］で列ごと畳み、入力欄を全幅に広げる。
  * 中身が列の高さに収まらないときは、上から下まで見えるようにスマホの見本を縮める（下限あり）。
  */
-export function PreviewAside({ children, contentClassName, ...props }: HTMLAttributes<HTMLElement> & { children: ReactNode; contentClassName?: string }) {
+export function PreviewAside({ children, contentClassName, headingRow = false, ...props }: HTMLAttributes<HTMLElement> & { children: ReactNode; contentClassName?: string
+  /** Pen C01・A21：［プレビューを隠す］を列の題と同じ行に置く。渡した画面だけ（カルーセル・来店スタンプ）。ほかの画面（リッチメニュー・リッチメッセージなど）は今までどおり。 */
+  headingRow?: boolean }) {
   const hidden = usePreviewHidden()
   const asideRef = useRef<HTMLElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
@@ -108,7 +110,7 @@ export function PreviewAside({ children, contentClassName, ...props }: HTMLAttri
   /* Pen C01 icVZ5・A21 opZFm：［プレビューを隠す］は列の題（届き方・お客さまの見え方）と同じ行の右。
      題で始まらない列では、今までどおり題の上の行に置く（CSS が中身の先頭を見て決める）。 */
   return <aside {...props} ref={asideRef} hidden={hidden || undefined} data-preview-collapsed={hidden || undefined}>
-    <div ref={contentRef} className={[styles.content, contentClassName].filter(Boolean).join(' ')}>
+    <div ref={contentRef} className={[styles.content, contentClassName].filter(Boolean).join(' ')} data-preview-heading-row={headingRow || undefined}>
       <div className={styles.hide} data-preview-toggle="hide"><Button size="compact" onClick={() => setPreviewHidden(true)}><EyeOff size={16} aria-hidden="true" />プレビューを隠す</Button></div>
       {children}
     </div>

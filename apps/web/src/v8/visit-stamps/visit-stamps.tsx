@@ -701,7 +701,7 @@ function VisitStampsScreen() {
                   {card&&selectedAccountId&&card.accountIds.includes(selectedAccountId)?<StorefrontQr key={card.id+":"+card.version+":"+selectedAccountId} card={card} accountId={selectedAccountId} shop={accounts.find(a=>a.id===selectedAccountId)?.displayName??card.name} canManage={canManage}/>:null}
               </section>
               </div>
-              <PreviewAside className={styles.look} contentClassName={styles.lookContent} aria-label="お客さまの見え方" data-template-region="preview" data-preview-narrow="hidden">{customerLook}</PreviewAside>
+              <PreviewAside className={styles.look} contentClassName={styles.lookContent} headingRow aria-label="お客さまの見え方" data-template-region="preview" data-preview-narrow="hidden">{customerLook}</PreviewAside>
             </div>
 
           ) : null}

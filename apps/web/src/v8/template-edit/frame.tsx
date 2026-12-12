@@ -34,6 +34,7 @@ export function TemplateEditFrame({
   band,
   children,
   side,
+  previewHeadingRow,
   footerActions,
   footerInfo,
   status,
@@ -54,6 +55,8 @@ export function TemplateEditFrame({
   band?: ReactNode
   children: ReactNode
   side: ReactNode | ((inDialog: boolean) => ReactNode)
+  /** Pen C01：［プレビューを隠す］を「届き方」と同じ行に置く。カルーセルだけが渡す。 */
+  previewHeadingRow?: boolean
   /** 閲覧のみでは渡さない（押せない操作は置かない）。 */
   footerActions?: ReactNode
   /** 操作の手前に添える読むだけの一言（下の帯の左）。 */
@@ -96,7 +99,7 @@ export function TemplateEditFrame({
       <div className={tpl.asideToggle}><PreviewLauncher label="プレビューを見る">{dialogContent}</PreviewLauncher></div>
       <div className={tpl.split} data-template-region="body">
         <div className={tpl.createContent} data-template-region="content">{children}</div>
-        <PreviewAside className={styles.side} contentClassName={styles.sideContent} data-template-region="preview" data-preview-narrow="hidden">{sideContent}</PreviewAside>
+        <PreviewAside className={styles.side} contentClassName={styles.sideContent} headingRow={previewHeadingRow} data-template-region="preview" data-preview-narrow="hidden">{sideContent}</PreviewAside>
       </div>
       {footerActions ? (
         <div className={tpl.footer} data-template-region="footer"><StickyBar actions={footerActions} status={status} info={footerInfo} /></div>
