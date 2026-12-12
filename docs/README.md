@@ -1,3 +1,4 @@
+- [はじめてのLINE登録のスマホ折り返しの修正履歴](release-log/unreleased/511-claude-a07-mobile-wordbreak.md)
 - [LINE接続マニュアルと入力数の修正履歴](release-log/unreleased/513-kenta-line-connect-manual.md)
 - [W3のブラウザCI失敗の原因と修正](w3-browser-ci-fixes-1212.md)
 - [W3のブラウザ検査修正履歴](release-log/unreleased/472-kenta-w3-browser-fixes-1212.md)
