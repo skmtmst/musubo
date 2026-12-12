@@ -1886,3 +1886,4 @@
 - [名前が空の保存の案内を追加](release-log/unreleased/0000-kenta-save-a-rest-1212.md)
 
 - [予約元の絞り込みとCSVの修正履歴](release-log/unreleased/0000-kenta-booking-source-filter.md)
+- [予約在庫の空欄の保存案内](release-log/unreleased/0000-kenta-save-a-numbers-1212.md)
