@@ -437,4 +437,97 @@ describe('期間内の0件と初回未回答の出し分け・URLページ維持
     expect(new URL(requestedSubmissionUrls[1]!, 'http://localhost').searchParams.get('page')).toBe('1')
     expect(new URLSearchParams(currentListLocation().search).get('page')).toBeNull()
   })
+
+  it('範囲外のpage指定では有効な最終ページを取り直してURLも補正し、まとめて見る・1件ずつ見るの両方で回答を表示する', async () => {
+    const twoItems = [
+      submissionsPage.items[0]!,
+      { ...submissionsPage.items[0]!, id: 'sub-2', friendName: 'モモ' },
+    ]
+    window.history.replaceState(null, '', '/form-submissions/responses?id=form-1&page=999')
+
+    const requestedPages: number[] = []
+    fetchApi.mockImplementation((async (url: string) => {
+      if (url.startsWith('/api/forms/form-1/submissions')) {
+        const params = new URL(url, 'http://localhost').searchParams
+        const requestedPage = Number(params.get('page') ?? 1)
+        const requestedLimit = Number(params.get('limit') ?? 20)
+        requestedPages.push(requestedPage)
+        const start = (requestedPage - 1) * requestedLimit
+        return {
+          success: true,
+          data: {
+            ...submissionsPage,
+            items: twoItems.slice(start, start + requestedLimit),
+            total: twoItems.length,
+            page: requestedPage,
+            limit: requestedLimit,
+          },
+        }
+      }
+      return { success: true, data: { ...formDetail, submitCount: twoItems.length } }
+    }) as typeof fetchApi)
+
+    await act(async () => {
+      root.render(<FormResponsesPage />)
+    })
+    await settle()
+
+    expect(requestedPages).toEqual([999, 1])
+    expect(new URLSearchParams(currentListLocation().search).get('page')).toBeNull()
+    expect(host.textContent).toContain('待ち時間が短くて助かりました')
+
+    await act(async () => {
+      tabButton('1件ずつ見る')?.click()
+    })
+    await settle()
+    expect(host.querySelectorAll('tbody tr')).toHaveLength(2)
+
+    await act(async () => {
+      root.unmount()
+    })
+    resetListUrlState()
+    window.history.replaceState(null, '', '/form-submissions/responses?id=form-1&page=999')
+    root = createRoot(host)
+
+    const fortyFiveItems = Array.from({ length: 45 }, (_, index) => ({
+      ...submissionsPage.items[0]!,
+      id: `sub-${index + 1}`,
+      friendName: `回答者 ${index + 1}`,
+    }))
+    requestedPages.length = 0
+    fetchApi.mockImplementation((async (url: string) => {
+      if (url.startsWith('/api/forms/form-1/submissions')) {
+        const params = new URL(url, 'http://localhost').searchParams
+        const requestedPage = Number(params.get('page') ?? 1)
+        const requestedLimit = Number(params.get('limit') ?? 20)
+        requestedPages.push(requestedPage)
+        const start = (requestedPage - 1) * requestedLimit
+        return {
+          success: true,
+          data: {
+            ...submissionsPage,
+            items: fortyFiveItems.slice(start, start + requestedLimit),
+            total: fortyFiveItems.length,
+            page: requestedPage,
+            limit: requestedLimit,
+          },
+        }
+      }
+      return { success: true, data: { ...formDetail, submitCount: fortyFiveItems.length } }
+    }) as typeof fetchApi)
+
+    await act(async () => {
+      root.render(<FormResponsesPage />)
+    })
+    await settle()
+
+    expect(requestedPages).toEqual([999, 3])
+    expect(new URLSearchParams(currentListLocation().search).get('page')).toBe('3')
+    await act(async () => {
+      tabButton('1件ずつ見る')?.click()
+    })
+    await settle()
+    expect(host.querySelectorAll('tbody tr')).toHaveLength(5)
+    expect(host.textContent).toContain('回答者 41')
+  })
 })

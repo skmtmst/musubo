@@ -128,6 +128,9 @@ function readPositiveUrlInt(key: string, fallback: number): number {
   const parsed = Number(raw)
   return raw !== '' && Number.isFinite(parsed) && parsed >= 1 ? Math.floor(parsed) : fallback
 }
+function positivePageOr(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 1 ? Math.floor(value) : fallback
+}
 async function resolveAllTimeTotal(
   formId: string,
   accountQuery: string,
@@ -225,32 +228,44 @@ function Responses() {
       const activePeriod = periodRef.current
       const needle = (searchText ?? readListUrlParam('q', '')).trim()
       const search = needle ? `&q=${encodeURIComponent(needle)}` : ''
-      const [formResult, responseResult] = await Promise.all([
+      const [formResult, firstResponseResult] = await Promise.all([
         fetchApi<{ success: boolean; data: FormDetail }>(`/api/forms/${formId}?${account}`),
         fetchApi<{ success: boolean; data: SubmissionPage }>(`/api/forms/${formId}/submissions?page=${nextPage}&limit=${nextLimit}&${account}${search}&period=${activePeriod}`),
       ])
-      if (!formResult.success || !responseResult.success) throw new Error('load_failed')
+      if (!formResult.success || !firstResponseResult.success) throw new Error('load_failed')
+      let submissionPage = firstResponseResult.data
+      let resolvedLimit = positivePageOr(submissionPage.limit, nextLimit)
+      let resolvedPage = positivePageOr(submissionPage.page, nextPage)
+      const firstLastPage = Math.max(1, Math.ceil(submissionPage.total / resolvedLimit))
+      if (resolvedPage > firstLastPage) {
+        if (submissionPage.total > 0) {
+          const correctedResult = await fetchApi<{ success: boolean; data: SubmissionPage }>(
+            `/api/forms/${formId}/submissions?page=${firstLastPage}&limit=${resolvedLimit}&${account}${search}&period=${activePeriod}`,
+          )
+          if (!correctedResult.success) throw new Error('load_failed')
+          submissionPage = correctedResult.data
+          resolvedLimit = positivePageOr(submissionPage.limit, resolvedLimit)
+          const secondLastPage = Math.max(1, Math.ceil(submissionPage.total / resolvedLimit))
+          resolvedPage = Math.min(firstLastPage, secondLastPage)
+        } else {
+          resolvedPage = 1
+        }
+      }
       const resolvedAllTimeTotal = await resolveAllTimeTotal(
         formId,
         account,
         activePeriod,
         needle,
-        responseResult.data.total,
+        submissionPage.total,
         formResult.data.submitCount ?? 0,
       )
       if (request !== loadRequest.current || generation !== scope.current.generation) return
       loadedScope.current = generation
       setForm(formResult.data)
-      setItems(responseResult.data.items.map(normalizedSubmission))
-      setSummary(responseResult.data.summary ?? null)
-      setTotal(responseResult.data.total)
+      setItems(submissionPage.items.map(normalizedSubmission))
+      setSummary(submissionPage.summary ?? null)
+      setTotal(submissionPage.total)
       setAllTimeTotal(resolvedAllTimeTotal)
-      const resolvedPage = typeof responseResult.data.page === 'number' && responseResult.data.page >= 1
-        ? responseResult.data.page
-        : nextPage
-      const resolvedLimit = typeof responseResult.data.limit === 'number' && responseResult.data.limit >= 1
-        ? responseResult.data.limit
-        : nextLimit
       setPage(resolvedPage)
       setPageSize(resolvedLimit)
       setSelectedId(null)
@@ -702,7 +717,7 @@ function Responses() {
                 <span className={styles.range}>
                   {total === null ? emptyValue('unknown') : <ListRange total={total} first={total === 0 ? 0 : (page - 1) * pageSize + 1} last={Math.min(page * pageSize, total)} />}
                 </span>
-                <Pagination page={page} pageCount={pageCount} disabled={loading} ariaLabel="回答一覧のページ送り" onPageChange={(next) => void load(next, pageSize)} />
+                <Pagination correctOutOfRange page={page} pageCount={pageCount} disabled={loading} ariaLabel="回答一覧のページ送り" onPageChange={(next) => void load(next, pageSize)} />
               </div>
             </Card>
           )}
