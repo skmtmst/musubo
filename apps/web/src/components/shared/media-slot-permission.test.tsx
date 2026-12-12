@@ -17,7 +17,7 @@ function deferred<T>() { let resolve!: (value: T) => void; const promise = new P
 it('権限の時も選ぶ口を残し、焦点とホバーで理由を出す。クリック・Enter・Spaceは拒む', () => {
   const onFile = vi.fn(), parent = vi.fn()
   const { container } = render(<div onClick={parent}><MediaSlot title={title} onFile={onFile} lockedReason={reason} /></div>)
-  const button = screen.getByRole('button', { name: /画像を追加/ }) as HTMLButtonElement
+  const button = screen.getByRole('button', { name: '画像を選ぶ' }) as HTMLButtonElement
   const open = vi.spyOn(input(container), 'click')
   expect(button.disabled).toBe(false)
   expect(button.tabIndex).toBe(0)

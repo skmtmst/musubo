@@ -11,7 +11,7 @@ import { api } from '@/lib/api'
 import Button from '@/components/shared/button'
 import Chip from '@/components/shared/chip'
 import { AttachmentRow } from '@/components/shared/file-drop'
-import MediaSlot, { formatBytes, formatNamesOf } from '@/components/shared/media-slot'
+import MediaSlot from '@/components/shared/media-slot'
 import Notice from '@/components/shared/notice'
 import Disclosure from '@/components/shared/disclosure'
 import Progress from '@/components/shared/progress'
@@ -270,14 +270,10 @@ export default function MediaUploadDialog({
           accept={photoUpload ? mediaAcceptForKind('image') : MEDIA_ACCEPT}
           busy={busy}
           disabled={Boolean(photoUpload && doneCount >= maxFiles)}
+          limits={(photoUpload ? LIMITS.slice(0, 1) : LIMITS).map(limit => ({ accept: limit.types, maxBytes: mediaFileLimitBytes({ type: limit.example })! }))}
           onFiles={stage}
         />
-        <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-ink-secondary" aria-label="ファイルのサイズ上限">
-          {(photoUpload ? LIMITS.slice(0, 1) : LIMITS).map((limit) => <span key={limit.label}>
-            {limit.label}{limit.label === 'PDF' ? '' : ` ${formatNamesOf(limit.types)}`}：{formatBytes(mediaFileLimitBytes({ type: limit.example })!)}まで
-          </span>)}
-          {photoUpload ? <span>{maxFiles}枚まで追加できます</span> : null}
-        </div>
+        {photoUpload ? <p className="text-caption">{maxFiles}枚まで追加できます</p> : null}
 
         {entries.length > 0 ? (
           <div>

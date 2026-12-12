@@ -628,7 +628,7 @@ function DecoFields({ block, patch, accountId }: { block: FormBlock; patch: (nex
               title="画像を追加"
               previewAlt={block.alt || "フォームの画像"}
               value={block.mediaUrl || null}
-              accept="image/jpeg,image/png,image/gif,image/webp"
+              accept="image/jpeg,image/png,image/gif,image/webp" maxBytes={10 * 1024 * 1024}
               upload={async (file, progress) => accountId ? (await uploadToMediaLibrary(file, accountId, 'image', progress)).url : uploadImageFile(file)}
               onChange={(url) => patch({ mediaUrl: url ?? '' } as Partial<FormBlock>)}
               onMediaPick={() => setPicking(true)}
