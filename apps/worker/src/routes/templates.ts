@@ -1,3 +1,5 @@
+import { maskInterpolationTokensForValidation } from '@line-crm/shared';
+import { maskMessageTextPropertiesForValidation } from '../services/interpolation-placement.js';
 import { prepareQuestionActions } from '../services/question-choice-actions.js';
 import { logger } from '@line-crm/shared/server';
 import { withStyleSampleMetadata } from '../services/style-sample-metadata.js';
@@ -180,7 +182,7 @@ function checkCarousel(
     Array.isArray(parsed)
       ? parsed
       : (parsed as { columns?: unknown })?.columns;
-  const errors = validateCarousel(columns);
+  const errors = validateCarousel(maskMessageTextPropertiesForValidation(columns,maskInterpolationTokensForValidation));
   if (errors.length === 0) return { ok: true };
   return { ok: false, error: errors.map((e) => e.message).join(' / ') };
 }

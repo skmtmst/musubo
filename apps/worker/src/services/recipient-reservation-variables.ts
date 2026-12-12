@@ -18,13 +18,13 @@ function next(rows:ReservationRow[], at:Date):ReservationRow|undefined {
 
 /** ID指定の通知ではその予約だけ、通常送信では今後の有効予約・飲食優先。 */
 export async function recipientReservationVariables(db:D1Database, input:{
-  accountId:string;friendId:string;at?:Date;reservation?:ReservationRef;
+  accountId:string;friendId:string;at?:Date;reservation?:ReservationRef;allowedKinds?:readonly ReservationRef['kind'][];
 }):Promise<Record<string,string>> {
   const at=input.at??new Date();
   if(!Number.isFinite(at.getTime())) throw new ReservationInterpolationError(['reservation_datetime']);
   const ref=input.reservation;
   let picked:ReservationRow|undefined;
-  if(!ref||ref.kind==='restaurant') {
+  if((!ref||ref.kind==='restaurant')&&(!input.allowedKinds||input.allowedKinds.includes('restaurant'))) {
     const rows=await db.prepare(`SELECT r.id,'restaurant' kind,r.starts_at,r.guest_count,s.timezone,
       (SELECT m.name FROM rt_menu_items m WHERE m.id=r.course_id AND m.store_id=r.store_id) course_name,
       NULL staff_name,NULL meet_url
@@ -65,7 +65,7 @@ export async function recipientReservationVariables(db:D1Database, input:{
         FROM meet_consultations b JOIN friends f ON f.id=b.friend_id
         WHERE f.id=? AND f.line_account_id=? AND b.status='confirmed'`},
     ];
-    const selected=ref?branches.filter(b=>b.kind===ref.kind):branches;
+    const selected=branches.filter(b=>(!ref||b.kind===ref.kind)&&(!input.allowedKinds||input.allowedKinds.includes(b.kind)));
     const rows:ReservationRow[]=[];
     for(const branch of selected) {
       const result=await db.prepare(`${branch.sql}${ref?' AND b.id=?':''}`)

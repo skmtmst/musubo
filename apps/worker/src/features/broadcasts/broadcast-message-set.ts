@@ -289,7 +289,7 @@ export function renderMessageParts(
   context: BroadcastRenderContext,
 ): BroadcastMessagePart[] {
   const rendered = parts.flatMap(part => {
-    const messageContent = renderBroadcastMessageContent(part.messageType, part.messageContent, context);
+    const messageContent = renderBroadcastMessageContent(part.messageType, part.messageContent, {...context,allowTextSplit:true});
     return part.messageType === 'text' ? splitBroadcastText(messageContent).map(content => ({ ...part, messageContent: content })) : [{ ...part, messageContent }];
   });
   if (rendered.length > 5) throw new Error('差し込み後の文章が5通を超えています');
