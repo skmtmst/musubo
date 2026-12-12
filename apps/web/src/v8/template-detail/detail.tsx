@@ -642,7 +642,7 @@ export function ChangeBox({ title, before, after, messageType, beforeType = mess
   return (
     <div className={styles.changeBox}>
       <p className={styles.changeTitle}>{title}</p>
-      {hasFlex && changes.length > 0 ? <><p>変更前：{contentExcerpt(beforeType ?? 'text', before, 200) || '未設定'}</p><p>変更後：{contentExcerpt(afterType ?? 'text', after, 200) || '未設定'}</p><p>カードの設定が変わります。詳しい変更はJSONで確認できます。</p></> : null}
+      {hasFlex && changes.length > 0 ? <><p className="text-caption">変更前：{contentExcerpt(beforeType ?? 'text', before, 200) || '未設定'}</p><p className="text-caption">変更後：{contentExcerpt(afterType ?? 'text', after, 200) || '未設定'}</p><p className="text-caption">カードの設定が変わります。詳しい変更はJSONで確認できます。</p></> : null}
       {hasFlex && changes.length > 0 ? <Disclosure title="JSONで変更の詳細を見る" appearance="inset" size="compact">{changes.map((change, index) => <p key={index} className={change.kind === 'removed' ? styles.changeRemoved : styles.changeAdded}>{change.kind === 'removed' ? '－ ' : '＋ '}{change.text}</p>)}</Disclosure> : changes.length === 0 ? <p className={styles.changeSame}>違いはありません</p> : changes.map((change, index) => (
         <p key={`${change.kind}-${index}`} className={change.kind === 'removed' ? styles.changeRemoved : styles.changeAdded}>
           {change.kind === 'removed' ? '－ ' : '＋ '}{change.text}
