@@ -66,8 +66,10 @@ export async function processOperationNotificationOutbox(
       let payload:Record<string,unknown>={};
       try{payload=JSON.parse(row.payload_json)}catch{/* safe fallback */}
       // 店なしの旧運用通知は既定統括の全店担当ownerだけに限定する。
+      // メール通知の「緊急停止・復旧」をオフにした人には送らない（未設定はオン）。
       const recipients = await env.DB.prepare(`SELECT sm.id, email, line_user_id FROM staff_members sm
         WHERE sm.is_active=1 AND sm.invite_status='active'
+        AND COALESCE(json_extract(CASE WHEN json_valid(sm.notification_preferences) THEN sm.notification_preferences END,'$.emergency.email'),1) != 0
         AND COALESCE(sm.tenant_id, ?) = COALESCE((SELECT tenant_id FROM line_accounts WHERE id=?), ?)
         AND (? IS NULL OR EXISTS(SELECT 1 FROM line_accounts WHERE id=?))
         AND (? IS NOT NULL OR sm.role='owner')

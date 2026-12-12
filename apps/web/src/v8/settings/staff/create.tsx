@@ -40,14 +40,13 @@ const PERMISSION_GROUPS = [
 const NOTIFICATIONS = [
   ['operations', '運用状態のエラー', '異常を検知したとき'],
   ['emergency', '緊急停止・復旧', '停止または復旧したとき'],
-  ['security', 'ログイン・権限変更', 'ログインや権限が変わったとき'],
-  ['updates', 'システム更新', '更新が完了したとき'],
+  ['security', 'ログイン・権限変更', 'いつもと違う端末でのログイン・権限の変更'],
 ] as const
 
 const INITIAL_NOTIFICATIONS: Record<string, Channel> = {
   // A1（12/12）：ログインユーザーへの通知はメールだけ。LINE は店のメッセージ枠を使うので送らない。
   operations: { email: true, line: false }, emergency: { email: true, line: false },
-  security: { email: true, line: false }, updates: { email: true, line: false },
+  security: { email: true, line: false },
 }
 
 export default function NewStaffPage() {
