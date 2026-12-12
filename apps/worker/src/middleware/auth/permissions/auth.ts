@@ -1,3 +1,4 @@
+import { INTERPOLATION_READ_PERMISSIONS } from '../../interpolation-permissions.js';
 import { DELIVERY_API_PERMISSIONS } from '@line-crm/shared';
 
 // 経路の委譲だけを担当し、所有権と操作別の権限はハンドラでも検証する。
@@ -106,6 +107,7 @@ export const READ_OPERATION_PERMISSIONS: ReadonlyMap<string, readonly string[]> 
 ]);
 
 export function readOperationPermissions(method: string, path: string): readonly string[] | null {
+  if (method.toUpperCase() === 'GET' && path === '/api/interpolation/candidates') return INTERPOLATION_READ_PERMISSIONS;
   // 自分の閲覧位置だけを保存する。業務状態や他人の既読は変更しない。
   if (method.toUpperCase() === 'POST' && (/^\/api\/chats\/[^/]+\/read$/.test(path) || /^\/api\/support\/email\/threads\/[^/]+\/read$/.test(path))) return ['/chats'];
   return READ_OPERATION_PERMISSIONS.get(`${method.toUpperCase()} ${path}`) ?? null;
