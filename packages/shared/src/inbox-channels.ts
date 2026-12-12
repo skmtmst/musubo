@@ -14,3 +14,5 @@ export interface InboxQuickCounts extends InboxChannelCounts {
   instagram: InboxChannelCounts;
   email: InboxChannelCounts;
 }
+
+export interface InboxListCursor { beforeAt: string; beforeId: string; beforeUnread?: '0' | '1' }

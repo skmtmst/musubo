@@ -49,7 +49,7 @@ export const chatsMethods = {
     },
     searchMessages: (friendId:string,q:string,offset=0,limit=30) => fetchApi<ApiResponse<import('@line-crm/shared').ConversationSearchResult>>(`/api/chats/${encodeURIComponent(friendId)}/messages/search?${new URLSearchParams({q,offset:String(offset),limit:String(limit)})}`),
     messagesAt: (friendId:string,params:{cursorAt?:string;cursorId?:string;direction?:'before'|'after'|'around';limit?:number}={}) => fetchApi<ApiResponse<import('@line-crm/shared').ConversationMessagePage>>(`/api/chats/${encodeURIComponent(friendId)}/messages?${new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]))}`),
-    list: (params?: { channel?: import('@line-crm/shared').InboxChannelFilter; status?: string; operatorId?: string; accountId?: string; q?: string; unansweredOnly?: boolean; unreadOnly?: boolean; quickFilter?: 'reply' | 'overdue'; sort?: 'unread_first' | 'latest'; limit?: number; beforeAt?: string; beforeId?: string; beforeUnread?: 0 | 1 }) => {
+    list: (params?: { channel?: import('@line-crm/shared').InboxChannelFilter; status?: string; operatorId?: string; accountId?: string; q?: string; unansweredOnly?: boolean; unreadOnly?: boolean; quickFilter?: 'reply' | 'overdue'; sort?: 'unread_first' | 'latest'; limit?: number; beforeAt?: string; beforeId?: string; beforeUnread?: 0 | 1 | '0' | '1' }) => {
       const query: Record<string, string> = {}
       if (params?.channel) query.channel = params.channel
       if (params?.status) query.status = params.status
@@ -66,7 +66,7 @@ export const chatsMethods = {
       if (params?.beforeUnread !== undefined) query.beforeUnread = String(params.beforeUnread)
       if (params?.beforeAt) query.beforeAt = params.beforeAt
       if (params?.beforeId) query.beforeId = params.beforeId
-      return fetchApi<ApiResponse<ChatListItem[]>>(
+      return fetchApi<ApiResponse<ChatListItem[]> & { nextCursor?: import('@line-crm/shared').InboxListCursor | null }>(
         '/api/chats?' + new URLSearchParams(query),
       )
     },

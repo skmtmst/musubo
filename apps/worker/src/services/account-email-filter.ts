@@ -1,3 +1,4 @@
+import { followTimeSql } from '@line-crm/db';
 export const threads = `FROM account_email_threads t JOIN account_email_connections c ON c.id=t.connection_id`;
 export const visible = "c.account_id=? AND c.status='connected'";
 export const latest =
@@ -28,13 +29,13 @@ export function storeEmailFilter(filter: StoreEmailFilter) {
   binds.push(JSON.stringify(filter.statuses));
   if (filter.needsReply || filter.overdue) terms.push("t.status='unread'");
   if (filter.unreadOnly) terms.push(unread);
-  if (filter.overdue) terms.push("julianday(t.last_message_at)<=julianday('now','-1 hour')");
+  if (filter.overdue) { terms.push(`${followTimeSql('t.last_message_at')}<=julianday(?)`); binds.push(new Date(Date.now()-3600000).toISOString()); }
   if (filter.from) {
-    terms.push('t.last_message_at>=?');
+    terms.push(`${followTimeSql('t.last_message_at')}>=(SELECT ${followTimeSql('boundary.value')} FROM (SELECT ? AS value) boundary)`);
     binds.push(filter.from);
   }
   if (filter.to) {
-    terms.push('t.last_message_at<=?');
+    terms.push(`${followTimeSql('t.last_message_at')}<=(SELECT ${followTimeSql('boundary.value')} FROM (SELECT ? AS value) boundary)`);
     binds.push(filter.to);
   }
   if (filter.query) {

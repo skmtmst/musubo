@@ -37,6 +37,7 @@ beforeEach(() => {
       VALUES ('other','line','friend-a','2026-11-01T10:00:00Z','2026-11-01T10:00:00Z');
     INSERT INTO support_email_threads(id,customer_email,subject,normalized_subject,status,last_incoming_at,last_message_at,created_at,updated_at)
       VALUES ('mail-a','sample@example.test','見本','見本','resolved','2026-12-01T10:00:00Z','2026-12-01T10:00:00Z','2026-12-01','2026-12-01');
+    UPDATE staff_members SET role_bundle='hq_viewer' WHERE id='email-reader';
   `);
 });
 afterEach(() => fixture.raw.close());
@@ -93,7 +94,7 @@ test('メールも本人の既読位置だけ保存し、本文による他人�
   expect(businessSnapshot()).toEqual(before);
   const beforeReads = reads();
   expect((await request('/api/support/email/threads/mail-a/read',{staffId:'other'},'fixture-mail-key')).status).toBe(400);
-  expect((await request('/api/support/email/threads/mail-a/read')).status).toBe(404);
+  expect((await request('/api/support/email/threads/mail-a/read')).status).toBe(403);
   expect(reads()).toEqual(beforeReads); expect(businessSnapshot()).toEqual(before);
 });
 
