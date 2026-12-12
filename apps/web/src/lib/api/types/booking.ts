@@ -531,6 +531,8 @@ export interface BookingAuditLog {
 }
 
 export interface BookingAdminDetail {
+  /** この予約の所属店の時間帯。旧応答は日本時間。 */
+  timeZone?: string;
   id: string;
   staffId: string;
   menuId: string;

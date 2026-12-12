@@ -9,6 +9,7 @@ import { listBookingAuditLogs } from '@line-crm/db';
 const AUDIT_PREVIEW_LIMIT = 10;
 
 interface BookingDetailRow {
+  time_zone: string;
   id: string;
   line_account_id: string;
   friend_id: string | null;
@@ -245,6 +246,7 @@ export async function getBookingAdminDetail(
 ) {
   const row = await db.prepare(
     `SELECT b.id, b.line_account_id, b.friend_id, b.booking_customer_id,
+            COALESCE(bs.timezone, 'Asia/Tokyo') AS time_zone,
             b.staff_id, b.menu_id,
             b.starts_at, b.ends_at, b.status, b.customer_note, b.internal_note,
             b.price_at_booking, b.requested_at, b.decided_at, b.source,
@@ -257,6 +259,7 @@ export async function getBookingAdminDetail(
             bc.pet_name AS customer_pet_name,
             CASE WHEN f.id IS NULL THEN 0 ELSE 1 END AS is_line_linked
        FROM bookings b
+       LEFT JOIN booking_settings bs ON bs.line_account_id = b.line_account_id
        JOIN menus m ON m.id = b.menu_id
        JOIN staff s ON s.id = b.staff_id
        LEFT JOIN friends f ON f.id = b.friend_id
@@ -358,6 +361,7 @@ export async function getBookingAdminDetail(
   }
   return {
     id: row.id,
+    timeZone: row.time_zone,
     staffId: row.staff_id,
     menuId: row.menu_id,
     lockVersion: Number(row.lock_version),

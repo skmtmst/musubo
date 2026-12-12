@@ -1,5 +1,3 @@
-import { jstCalendar as japanCalendar } from '@/lib/jst-datetime'
-import { jstDate as japanDate } from '@/lib/jst-datetime'
 import { type BookingAdminDetail, type BookingAuditLog, type BookingNotificationPolicy, type BookingOperationResult } from '@/lib/api'
 
 import { formatDateTime, formatTime } from '@/lib/format'
@@ -132,25 +130,29 @@ export function decideDescription(
   }
 }
 
-export function jpDateTime(iso: string): string {
-  return formatDateTime(iso)
+export function jpDateTime(iso: string, timeZone = 'Asia/Tokyo'): string {
+  return formatDateTime(iso, '—', undefined, timeZone)
 }
 
-export function jpTime(iso: string): string {
-  return formatTime(iso)
+export function jpTime(iso: string, timeZone = 'Asia/Tokyo'): string {
+  return formatTime(iso, '—', timeZone)
 }
 
 export function jpStamp(iso: string): string {
   return formatDateTime(iso)
 }
 
-export function jstDate(iso: string): string {
-  return japanDate(new Date(iso))
+/** 予約の店の暦を使い、端末の時間帯には依存しない。 */
+function localParts(iso: string, timeZone: string) {
+  return Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(iso)).map(part => [part.type, part.value]))
 }
-
-export function jstHHMM(iso: string): string {
-  const jst = japanCalendar(new Date(iso))
-  return jst.toISOString().slice(11, 16)
+export function jstDate(iso: string, timeZone = 'Asia/Tokyo'): string {
+  const parts = localParts(iso, timeZone)
+  return `${parts.year}-${parts.month}-${parts.day}`
+}
+export function jstHHMM(iso: string, timeZone = 'Asia/Tokyo'): string {
+  const parts = localParts(iso, timeZone)
+  return `${parts.hour}:${parts.minute}`
 }
 
 /**
@@ -229,8 +231,8 @@ export function snapshotEditBase(detail: BookingAdminDetail) {
   return {
     menuId: detail.menuId,
     staffId: detail.staffId,
-    date: jstDate(detail.startsAt),
-    time: jstHHMM(detail.startsAt),
+    date: jstDate(detail.startsAt, detail.timeZone),
+    time: jstHHMM(detail.startsAt, detail.timeZone),
     startsAt: detail.startsAt,
     price: detail.price,
     customerNote: detail.customerNote ?? '',
