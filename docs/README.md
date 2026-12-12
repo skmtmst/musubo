@@ -1857,3 +1857,4 @@
 - [導入時の画像保存先の作成失敗を修正](release-log/unreleased/0000-kenta-fix-mid-worker-05-1212.md)
 - [イベント申込の重複防止を修正](release-log/unreleased/0000-kenta-fix-mid-worker-06-1212.md)
 - [ウェビナーの変更前の回への通知を修正](release-log/unreleased/0000-kenta-fix-mid-worker-07-1212.md)
+- [外部連携ツールの操作先を保護](release-log/unreleased/0000-kenta-fix-mid-worker-08-1212.md)
