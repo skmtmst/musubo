@@ -228,3 +228,30 @@ it('本人確認の途中でアカウントを変えた古いLINE連携解除は
     expect(fixture.updateStaff).toHaveBeenCalledTimes(1)
   } finally { fixture.accountId = 'account-a'; fixture.retry = undefined; state.members[0] = member({}) }
 })
+
+
+it('オーナーの名前だけを保存するとき役割の変更を送らない', async () => {
+  state.members[0] = member({role:'owner'});
+  fixture.updateStaff.mockReset().mockResolvedValue({success:true, data:state.members[0]});
+  try {
+    render(<StaffEditV8 />);
+    const name = await screen.findByRole('textbox', {name:/^名前/});
+    fireEvent.change(name, {target:{value:'変更後の名前'}});
+    fireEvent.click(screen.getByRole('button', {name:'保存する'}));
+    await waitFor(() => expect(fixture.updateStaff).toHaveBeenCalledOnce());
+    expect(fixture.updateStaff.mock.calls[0][1].role).toBeUndefined();
+  } finally { state.members[0] = member({}); }
+});
+
+it('役割を実際に変えた保存は変更後のstaffを送る', async () => {
+  state.members[0] = member({role:'owner'});
+  fixture.updateStaff.mockReset().mockResolvedValue({success:true,data:state.members[0]});
+  try {
+    render(<StaffEditV8 />);
+    await screen.findByRole('textbox', {name:/^名前/});
+    fireEvent.click(screen.getByRole('button', {name:'スタッフ'}));
+    fireEvent.click(screen.getByRole('button',{name:'保存する'}));
+    await waitFor(() => expect(fixture.updateStaff).toHaveBeenCalledOnce());
+    expect(fixture.updateStaff.mock.calls[0][1].role).toBe('staff');
+  } finally {state.members[0]=member({});}
+});
