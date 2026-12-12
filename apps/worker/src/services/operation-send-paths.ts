@@ -416,7 +416,7 @@ export const OPERATION_SEND_PATHS: readonly OperationSendPath[] = [
   },
   {
     id: 'operator-notifications',
-    label: '運用者への通知（LINE・メール・ダッシュボード）',
+    label: '運用者への通知（メール）',
     kind: 'external',
     capability: null,
     excludedReason: '緊急停止そのものの通知を含む運用者向け連絡です。止めると異常と復旧の連絡手段を失います。',
