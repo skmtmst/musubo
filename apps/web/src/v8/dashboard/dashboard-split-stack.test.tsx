@@ -20,6 +20,7 @@ const fixture = vi.hoisted(() => ({
     { id: 'recent-results' as DashboardCardId },
   ],
   handleInboxSummary: vi.fn(),
+  shipmentSummary: null as { today: number; soon: number; scanLimited: boolean; scanLimit: number } | null,
 }))
 
 vi.mock('next/navigation', () => ({
@@ -52,6 +53,12 @@ vi.mock('./first-run-popup', async (original) => ({
 vi.mock('./starter-retry', async (original) => ({
   ...(await original<typeof import('./starter-retry')>()),
   useStarterRetryResult: () => ({ inserted: null, record() {}, clear() {} }),
+}))
+vi.mock('@/components/dashboard/shipment-panel', () => ({
+  default: () => <div data-testid="shipment-panel"><h2>出荷予定</h2></div>,
+}))
+vi.mock('./ec-summary', () => ({
+  default: () => <div data-testid="ec-summary" />,
 }))
 vi.mock('./inbox', () => ({
   InboxSection: ({ onSummaryChange }: { onSummaryChange: (summary: unknown) => void }) => {
@@ -98,7 +105,7 @@ vi.mock('./use-dashboard', async (original) => ({
     visibleRight: fixture.visibleRight,
     handleShipmentSummary: vi.fn(),
     handleInboxSummary: fixture.handleInboxSummary,
-    shipmentSummary: null,
+    shipmentSummary: fixture.shipmentSummary,
     shipmentState: 'ready',
     pendingPhotos: 0,
     pendingPhotosState: 'ready',
@@ -138,6 +145,7 @@ beforeEach(() => {
     { id: 'pending-inbox', visible: true },
     { id: 'friend-add', visible: true },
   ]
+  fixture.shipmentSummary = null
   fixture.handleInboxSummary.mockReset()
   document.documentElement.dataset.theme = 'v8'
   vi.stubGlobal(
@@ -201,4 +209,34 @@ it('keeps hidden inbox summary subscription active and lets unpaired right cards
     '友だちの状態',
   ])
   expect(container.querySelector('[data-design-part="card"] [data-design-part="card"]')).toBeNull()
+})
+
+it('preserves user-configured order on EC dashboard when visible shipment row sits between main cards', () => {
+  fixture.main = [
+    { id: 'friend-trend', visible: true },
+    { id: 'shipment', visible: true },
+    { id: 'pending-inbox', visible: true },
+    { id: 'friend-add', visible: true },
+  ]
+  fixture.shipmentSummary = { today: 1, soon: 2, scanLimited: false, scanLimit: 100 }
+
+  const { container } = render(<DashboardV8 usageStyle="ec" />)
+  const splitRows = [...container.querySelectorAll('[data-template-region="row"][data-main-stack]')]
+  expect(splitRows).toHaveLength(2)
+
+  const shipmentPanel = container.querySelector('[data-testid="shipment-panel"]')!
+  // Document order must be: splitRows[0] (friend-trend) -> shipmentPanel -> splitRows[1] (pending-inbox, friend-add)
+  expect(Boolean(splitRows[0].compareDocumentPosition(shipmentPanel) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true)
+  expect(Boolean(shipmentPanel.compareDocumentPosition(splitRows[1]) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true)
+
+  expect(
+    [...splitRows[0].querySelectorAll('[data-template-region="main-stack"] > [data-design-part="card"]')].map((c) =>
+      c.querySelector('h2, h3')?.textContent?.trim(),
+    ),
+  ).toEqual(['友だち数の推移'])
+  expect(
+    [...splitRows[1].querySelectorAll('[data-template-region="main-stack"] > [data-design-part="card"]')].map((c) =>
+      c.querySelector('h2, h3')?.textContent?.trim(),
+    ),
+  ).toEqual(['対応が必要な受信', '友だち追加リンク'])
 })

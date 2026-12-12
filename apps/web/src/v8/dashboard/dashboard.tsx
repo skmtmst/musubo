@@ -262,9 +262,25 @@ export default function DashboardV8({ usageStyle, accountStyle = usageStyle ?? '
   const visibleRightIds = new Set(d.visibleRight.map((item) => item.id))
   const placedAside = new Set<DashboardCardId>()
   const rows: ReactNode[] = []
-  const mainSections: ReactNode[] = []
-  const asideNodes: ReactNode[] = []
-  let splitSlotIndex = -1
+  let mainSections: ReactNode[] = []
+  let asideNodes: ReactNode[] = []
+  let splitBatchIndex = 0
+  const flushSplitBatch = () => {
+    if (mainSections.length === 0) return
+    const batchKey = splitBatchIndex === 0 ? 'main-split' : `main-split-${splitBatchIndex}`
+    splitBatchIndex += 1
+    rows.push(
+      <DashboardRow
+        key={batchKey}
+        sections={mainSections}
+        asideSize="column"
+        asideColumns={asideColumns}
+        aside={asideNodes.length > 0 ? <>{asideNodes}</> : undefined}
+      />,
+    )
+    mainSections = []
+    asideNodes = []
+  }
   const looseMain: DashboardCardId[] = []
   for (const item of d.preferences.main) {
     if (!dashboardCardForStyle(item.id, usageStyle, d.preferenceVersion > 0)) continue
@@ -272,6 +288,7 @@ export default function DashboardV8({ usageStyle, accountStyle = usageStyle ?? '
       if (usageStyle === 'standard') continue
       /* 件数は隠していても取り続ける（管理画面 と同じ）。出荷があるときだけ段として出す。 */
       const show = item.visible && (d.shipmentSummary?.soon ?? 0) > 0
+      if (show) flushSplitBatch()
       rows.push(
         <div key={item.id} className={show ? styles.shipmentRow : styles.hidden} aria-hidden={!show}>
           <ShipmentPanel accountId={d.selectedAccountId} onSummaryChange={d.handleShipmentSummary} />
@@ -313,10 +330,6 @@ export default function DashboardV8({ usageStyle, accountStyle = usageStyle ?? '
         canManage={canManage}
       />
     )
-    if (splitSlotIndex < 0) {
-      splitSlotIndex = rows.length
-      rows.push(null)
-    }
     mainSections.push(<Fragment key={item.id}>{main}</Fragment>)
     for (const id of asideIds) {
       asideNodes.push(
@@ -326,17 +339,7 @@ export default function DashboardV8({ usageStyle, accountStyle = usageStyle ?? '
       )
     }
   }
-  if (splitSlotIndex >= 0) {
-    rows[splitSlotIndex] = (
-      <DashboardRow
-        key="main-split"
-        sections={mainSections}
-        asideSize="column"
-        asideColumns={asideColumns}
-        aside={asideNodes.length > 0 ? <>{asideNodes}</> : undefined}
-      />
-    )
-  }
+  flushSplitBatch()
   const columnIds: DashboardCardId[] = [
     ...d.visibleRight.map((item) => item.id).filter((id) => !placedAside.has(id)),
     ...looseMain,
