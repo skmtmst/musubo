@@ -1851,3 +1851,4 @@
 - [保存を押したときの入力不足の案内の統合履歴](release-log/unreleased/0000-kenta-save-a-train-1212.md) — 反映履歴、確認 2026-12-12。
 
 - [個別相談の新規登録の修正履歴](release-log/unreleased/0000-kenta-fix-gk9-meet-1212.md) — 確認 2026-12-12。
+- [未読のエラー通知の絞り込みを修正](release-log/unreleased/0000-kenta-fix-mid-worker-02-1212.md)
