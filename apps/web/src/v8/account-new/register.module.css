@@ -359,7 +359,8 @@ html:root .precheckVerifyLink[data-shared-button] { align-self: flex-start; widt
   font-size: var(--text-body);
   line-height: var(--text-body--line-height);
 }
-.connectionSummaryValue { flex: 1; min-width: 0; overflow-wrap: anywhere; color: var(--color-ink-secondary); }
+/* A07 v04（12/12 承認）：済んだ値は1行。入らない分は「…」。全部は［変更する］で見る。 */
+.connectionSummaryValue { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--color-ink-secondary); }
 .connectionCheck { display: inline-flex; color: var(--color-accent-deep); }
 .connectionInstructions {
   display: grid;
