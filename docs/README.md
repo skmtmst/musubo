@@ -1792,3 +1792,4 @@
 
 - [E15・E18 の W3 取り込み](e15-e18-on-w3-1212.md)
 - [事前確認の窓をPenどおりにの反映履歴](release-log/unreleased/503-claude-pen-fix-a01-precheck.md) — 反映履歴、確認 2026-12-12。
+- [LINE接続の4つの入力をPenどおりにの反映履歴](release-log/unreleased/505-claude-pen-fix-a07-line-connect.md) — 反映履歴、確認 2026-12-12。
