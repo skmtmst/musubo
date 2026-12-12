@@ -1006,12 +1006,16 @@ export function WebinarApp({ ctx, slug }: { ctx: WebinarContext; slug: string })
       {!ended && !state.replay && <FieldCount value={input} max={500} night />}
       {formSheet && (
         <FormSheet
+          key={`${formSheet.cta.id}:${formSheet.cta.formId ?? ''}`}
           sheet={formSheet}
           ctx={ctx}
           onFunnelEvent={(eventType, fieldName) =>
             trackFunnelEvent(eventType, formSheet.cta, fieldName)}
           onClose={() => setFormSheet(null)}
-          onSubmitted={(def) => setFormSheet({ cta: formSheet.cta, phase: 'done', def })}
+          onSubmitted={(def) => setFormSheet((current) =>
+            current === formSheet
+              ? { cta: current.cta, phase: 'done', def }
+              : current)}
         />
       )}
       </div>
@@ -1158,6 +1162,7 @@ export function FormSheet({
         return;
       }
       onFunnelEvent('submit_success');
+      setSubmitting(false);
       onSubmitted(def);
     } catch {
       onFunnelEvent('submit_error');
