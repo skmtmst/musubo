@@ -1894,3 +1894,5 @@
 - [はじめの設定とリッチメニューの進め方](release-log/unreleased/0000-kenta-fix-ux-01-02-1212.md) — 反映履歴、確認 2026-12-12。
 - [自動送信の使い分けと画面の言葉](release-log/unreleased/0000-kenta-fix-ux-03-11-1212.md) — 反映履歴、確認 2026-12-12。
 - [共通シナリオの店別表示の修正履歴](release-log/unreleased/0000-kenta-scenario-common-store-view.md)
+
+- [友だち追加URLの受付状態の表示](release-log/unreleased/0000-kenta-inflow-active-status.md)

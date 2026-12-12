@@ -136,6 +136,8 @@ describe('V8 友だち追加URLの一覧', () => {
     })
     await render()
     expect(rowOf('ad-summer')?.querySelector('[class*="colFriends"]')?.textContent).toBe('—')
+    expect(rowOf('ad-summer')?.textContent).toContain('受付中')
+    expect(rowOf('ad-summer')?.querySelector('[title="受付しています。計測記録は確認できませんでした。"]')).toBeTruthy()
     const dialog = await openFavoriteFilters()
     const buttons = [...dialog.querySelectorAll('[role="menuitem"]')]
     expect(buttons.find(button => button.textContent?.includes('友だち追加あり'))?.textContent?.trim()).toBe('友だち追加あり')
@@ -563,4 +565,13 @@ it.each([
   await waitFor(() => expect(host.textContent).toContain('夏のInstagram投稿'))
   await waitFor(() => expect(host.textContent).toContain('読み込めませんでした'))
   expect(host.textContent).not.toContain('広告連携は利用対象外です')
+})
+
+
+it('計測記録のない有効経路の状態欄に受付中を表示する', async () => {
+  await render()
+  const row = rowOf('ad-summer')!
+  expect(row.textContent).toContain('受付中')
+  expect(row.textContent).not.toContain('計測済')
+  expect(row.querySelector('[title="受付しています。流入の計測記録はまだありません。"]')).toBeTruthy()
 })

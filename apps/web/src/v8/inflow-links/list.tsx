@@ -729,11 +729,13 @@ export default function InflowListV8({
                             ? (r.source === 'tracked_link'
                               ? 'クリック計測とシナリオ起動が設定されています。追加先の振り分けは全体設定に従います。'
                               : '流入の計測ができています。')
+                            : status === 'active'
+                              ? (summaryAvailable ? '受付しています。流入の計測記録はまだありません。' : '受付しています。計測記録は確認できませんでした。')
                             : status === 'unregistered'
                               ? '外部で発行されたREFです。流入実績だけを集計しています。'
                               : '受付を止めています。このURLを開いても友だち追加できません。'}
                         >
-                          {status === 'measured' ? '計測済' : status === 'unregistered' ? '未登録' : '停止中'}
+                          {status === 'measured' ? '計測済' : status === 'active' ? '受付中' : status === 'unregistered' ? '未登録' : '停止中'}
                         </StatusBadge>
                       ) : null}
                     </Td>

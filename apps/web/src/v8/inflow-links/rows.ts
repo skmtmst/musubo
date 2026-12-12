@@ -206,12 +206,12 @@ export function becameLines(row: RouteRow, sc: Scenario | undefined, tag: Tag | 
 
 }
 
-/** 流入元名の下の札。測れていない受付中は何も付けない（測ったふりをしない）。 */
-export function routeStatus(row: RouteRow): 'measured' | 'unregistered' | 'stopped' | null {
+/** 流入元の状態札。受付中と計測済みは区別する。 */
+export function routeStatus(row: RouteRow): 'measured' | 'unregistered' | 'stopped' | 'active' | null {
   if (row.isActive === false) return 'stopped'
   if (row.source === 'orphan') return 'unregistered'
   if (row.source === 'tracked_link') return 'measured'
-  return row.stats ? 'measured' : null
+  return row.stats ? 'measured' : row.isActive === true ? 'active' : null
 }
 
 /** 最新追加の日時（絵の「9/30 14:12」の形）。読めなければ「—」。 */
