@@ -1902,3 +1902,5 @@
 - [マイルの期間・CSV・承認待ちの表示](release-log/unreleased/0000-kenta-mileage-controls.md)
 
 - [完了カード・配信と在庫表の読みやすさ](release-log/unreleased/0000-kenta-content-space.md)
+
+- [組織と同期記録の表幅](release-log/unreleased/0000-kenta-lower-table-width.md)
