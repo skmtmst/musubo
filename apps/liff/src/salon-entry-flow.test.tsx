@@ -105,7 +105,7 @@ test.each(['成功', '失敗'])('XL-01: 現役Worker入口でも選び直した�
   submit = () => pending;
   await datetime();
   fireEvent.click(await screen.findByRole('button', { name: /10:00/ }));
-  fireEvent.click(await screen.findByRole('button', { name: '内容を確かめる' }));
+  fireEvent.click(await screen.findByRole('button', { name: '次へ' }));
   const send = await screen.findByRole('button', { name: 'この内容で予約をリクエストする' });
   await vi.waitFor(() => expect((send as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(send);
