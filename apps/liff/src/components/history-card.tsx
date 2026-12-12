@@ -88,18 +88,18 @@ export default function HistoryCard({
         {/* 未払い（nWby5）：払う期限と、［お支払いへ進む］を日時を変えるの位置に（主ボタン）。 */}
         {payment?.kind === 'unpaid' && payment.holdUntil ? <UnpaidPaymentNote holdUntil={payment.holdUntil} /> : <BookingCancelDeadline deadline={booking.cancel_deadline_at} />}
         {hasActions && (
-          <ActionGroup>
+          <ActionGroup equalWidth>
             {onPay ? (
               <Button variant="primary" disabled={disabled} onClick={onPay}>
                 お支払いへ進む
               </Button>
             ) : onChange && (
-              <Button variant="secondary" disabled={disabled} onClick={onChange}>
+              <Button variant="card-action" disabled={disabled} onClick={onChange}>
                 日時を変える
               </Button>
             )}
             {onCancel && (
-              <Button variant="secondary" disabled={disabled} onClick={onCancel}>
+              <Button variant="card-danger" disabled={disabled} onClick={onCancel}>
                 キャンセル
               </Button>
             )}

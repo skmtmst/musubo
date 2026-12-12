@@ -95,7 +95,7 @@ export default function WaitlistSection({ onChanged, upcomingHeading }: { onChan
               {invited ? <Button variant="primary" disabled={working === w.id} onClick={() => setOfferId(w.id)}>予約する</Button> : null}
               {timedOut
                 ? waitlistEnabled ? <Button variant="secondary" disabled={working === w.id} onClick={() => void again(w)}>もう一度キャンセル待ちをする</Button> : null
-                : <Button variant="secondary" disabled={working === w.id} onClick={() => void cancel(w.id)}>キャンセル待ちを取り消す</Button>}
+                : <Button variant="card-danger" disabled={working === w.id} onClick={() => void cancel(w.id)}>キャンセル待ちを取り消す</Button>}
             </li>
           );
         })}
