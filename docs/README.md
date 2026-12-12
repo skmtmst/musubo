@@ -1806,4 +1806,4 @@
 - [E15・E18 の W3 取り込み](e15-e18-on-w3-1212.md)
 - [予約の締切と満席の表示を区別する修正履歴](release-log/unreleased/468-kenta-liff-closed-vs-full-1211.md) — 反映履歴、確認 2026-12-11。
 
-- [予約の日時選びをそろえる変更履歴](release-log/unreleased/0000-kenta-train-e10-1212.md) — 反映履歴、確認 2026-12-11。
+- [予約の日時選びをそろえる変更履歴](release-log/unreleased/506-kenta-train-e10-1212.md) — 反映履歴、確認 2026-12-11。
