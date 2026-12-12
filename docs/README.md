@@ -1,5 +1,5 @@
 - [差し込み選択の対象欄](insertion-editor-surfaces-1212.md)
-- [残りの本文・カード編集欄への接続履歴](release-log/unreleased/0000-kenta-insert-d8-1212.md)
+- [残りの本文・カード編集欄への接続履歴](release-log/unreleased/0000-kenta-insert-d8.md)
 - [本文編集の差し込み選択を共通化した履歴](release-log/unreleased/0000-kenta-insert-d7-1212.md)
 - [差し込みの共通選択部品の追加履歴](release-log/unreleased/0000-kenta-insert-d4-1212.md)
 - [LINE接続マニュアルと入力数の修正履歴](release-log/unreleased/513-kenta-line-connect-manual.md)

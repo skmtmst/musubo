@@ -1,5 +1,5 @@
 import type { ChatListItem } from '@/lib/api'
-import type { ListCursor } from './inbox-model'
+import type { ListCursor } from './inbox-list-cursor'
 
 /** LINEの既読管理キーは互換を保ち、他の経路は明示された組で分離する。 */
 export function inboxChatKey(row: Pick<ChatListItem, 'id'> & Partial<Pick<ChatListItem, 'channel' | 'lineAccountId' | 'friendId' | 'instagramId' | 'threadId' | 'connectionId'>>): string {

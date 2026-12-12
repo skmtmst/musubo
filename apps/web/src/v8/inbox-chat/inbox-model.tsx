@@ -40,7 +40,8 @@ export interface EmailInboxItem {
 }
 
 /** 受信箱一覧の続きを読む位置。口の並び（未読が先・新しい順）と同じ3点。 */
-export type ListCursor = { at: string; id: string; unread: 0 | 1 }
+export type { ListCursor } from './inbox-list-cursor'
+import type { ListCursor } from './inbox-list-cursor'
 
 /** 一覧の並び。既定は未読が先。`latest` は未読を先にせず新しい順だけ。URL の `?sort=` に残す。 */
 export type InboxSort = 'unread_first' | 'latest'
