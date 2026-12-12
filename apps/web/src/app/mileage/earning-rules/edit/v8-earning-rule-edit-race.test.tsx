@@ -14,7 +14,7 @@ vi.mock('next/navigation', async () => ({ ...(await import('@/test-utils/navigat
   usePathname: () => '/mileage/earning-rules/edit',
 }))
 vi.mock('@/contexts/account-context', () => ({
-  useAccount: () => ({ selectedAccountId: 'account-1', loading: false }),
+  useAccount: () => ({ selectedAccountId: 'account-1', selectedAccount: { id: 'account-1', name: '見本のお店' }, loading: false }),
 }))
 vi.mock('@/lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/api')>()
@@ -55,6 +55,7 @@ beforeEach(() => {
 })
 afterEach(async () => {
   await view.unmount()
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
 
@@ -119,5 +120,42 @@ it('マイル365日とルール終了日なしを読み込み、保存する', a
   fireEvent.click(Array.from(view.host.querySelectorAll('button')).find((button) => button.textContent?.includes('下書きを保存'))!)
   await settle()
   expect(saveDraft).toHaveBeenCalledWith('rule-a', expect.objectContaining({ draft: expect.objectContaining({ expiresAfterDays: 365, validUntil: null }) }))
+  saveDraft.mockRestore()
+})
+
+
+it('付与対象の補足は？で開き、通知は差し込み済みの吹き出しで見せ、保存する文は変えない', async () => {
+  const { api } = await import('@/lib/api')
+  const saveDraft = vi.spyOn(api.mileage, 'saveEarningRuleDraft').mockRejectedValueOnce(new Error('offline'))
+  const template = 'ありがとうございます。{awardedMiles} マイルが付きました。現在の残高は {balance} マイルです。'
+  const base = rule('rule-a', '架空のルール')
+  await view.render(<V8EarningRuleEdit />)
+  await settle()
+  fixture.pending[fixture.pending.length - 1].resolve(listOf({ ...base, draft: { ...base.draft, notification: { enabled: true, messageTemplate: template } } }))
+  await settle()
+  const target = view.host.querySelector('section[aria-label="だれに付けるか"]')!
+  const help = target.querySelector<HTMLButtonElement>('h2 button')!
+  expect(help.getAttribute('aria-expanded')).toBe('false')
+  expect(target.textContent).not.toContain('回数制限')
+  expect(target.textContent).not.toContain('1日の回数')
+  expect(target.textContent).not.toContain('条件を付けない場合は全員が対象です')
+  const { fireEvent } = await import('@testing-library/react')
+  fireEvent.click(help)
+  await settle()
+  expect(target.querySelector('[role="note"]')?.textContent).toContain('回数制限・同じ対象の数え方・受取人・倍率は引き継ぎます。')
+  expect(target.querySelector('[role="note"]')?.textContent).toContain('開始・停止は一覧で行います。')
+  const preview = view.host.querySelector('[data-line-preview-part="phone"]')!
+  expect(preview.textContent).toContain('100 マイル')
+  expect(preview.textContent).toContain('1,250 マイル')
+  expect(preview.textContent).not.toMatch(/\{(?:awardedMiles|balance)\}/)
+  expect(preview.querySelector('[class*="bubbleBody"]')?.textContent).toContain('100 マイル')
+  expect(preview.textContent).toContain('見本のお店')
+  expect(preview.textContent).toContain('10:00')
+  expect(preview.querySelector('[data-preview-sample-note]')?.textContent).toBe('差し込んだ値は見本です')
+  fireEvent.change(view.host.querySelector('input[aria-label="付与マイル"]')!, { target: { value: '11' } })
+  await settle()
+  fireEvent.click(Array.from(view.host.querySelectorAll('button')).find(b => b.textContent?.includes('下書きを保存'))!)
+  await settle()
+  expect(saveDraft).toHaveBeenCalledWith('rule-a', expect.objectContaining({ draft: expect.objectContaining({ notification: { enabled: true, messageTemplate: template } }) }))
   saveDraft.mockRestore()
 })

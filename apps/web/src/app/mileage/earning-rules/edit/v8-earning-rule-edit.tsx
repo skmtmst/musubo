@@ -28,7 +28,9 @@ import { useFormErrors } from '@/lib/use-form-errors'
 import Checkbox from '@/components/shared/checkbox'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
-import LinePreview from '@/components/shared/line-preview'
+import LinePreview, { LinePreviewMessage } from '@/components/shared/line-preview'
+import { HelpTipLabel } from '@/components/shared/help-tip'
+import { PREVIEW_SAMPLE } from '@/components/shared/preview-sample'
 import { ApiError, api, type MileageEarningRuleV6 } from '@/lib/api'
 import { useAccount } from '@/contexts/account-context'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
@@ -49,7 +51,8 @@ type LoadState = 'loading' | 'ready' | 'error' | 'missing'
 
 function EditInner() {
   const ruleId = useSearchParams().get('id') ?? ''
-  const { selectedAccountId } = useAccount()
+  const { selectedAccountId, selectedAccount } = useAccount()
+  const accountName = (selectedAccount?.id === selectedAccountId ? selectedAccount.name.trim() : '') || PREVIEW_SAMPLE.account
 
   const [state, setState] = useState<LoadState>('loading')
   const [rule, setRule] = useState<MileageEarningRuleV6 | null>(null)
@@ -335,15 +338,10 @@ function EditInner() {
           </section>
 
           <section className={formStyles.card} aria-label="だれに付けるか">
-            <h2 className={formStyles.cardTitle}>だれに付けるか</h2>
-            <p className={formStyles.cardNote}>条件を付けない場合は全員が対象です。</p>
+            <h2 className={formStyles.cardTitle}><HelpTipLabel label="だれに付けるか" help="条件なしなら全員が対象です。回数制限・同じ対象の数え方・受取人・倍率は引き継ぎます。開始・停止は一覧で行います。" /></h2>
             <div className={formStyles.conditionBox}>
               <ConditionBuilder value={targetConditions} onChange={setTargetConditions} label="利用対象の条件" />
             </div>
-            <p className={formStyles.hint}>
-              1日の回数・同じ対象の数えかた・受け取る人・倍率の設定は、今の内容がそのまま引き継がれます。
-              動かす・止めるは一覧の操作から行います。
-            </p>
           </section>
 
           <section className={formStyles.card} aria-label="期間・失効・取り消し">
@@ -380,8 +378,8 @@ function EditInner() {
         <aside className={formStyles.aside}>
           <PreviewFirst preview={<><section className={formStyles.card} aria-label="お客様への知らせ">
             <h2 className={formStyles.cardTitle}>お客様への知らせ</h2>
-            <LinePreview caption="行動のあと、すぐに届く想定です">
-              <div className="text-body">{messageTemplate}</div>
+            <LinePreview accountName={accountName} caption="行動のあと、すぐに届く想定です">
+              <LinePreviewMessage accountName={accountName} avatar={Array.from(accountName)[0]} time="10:00">{messageTemplate}</LinePreviewMessage>
             </LinePreview>
             <Checkbox checked={notifyFriend} onCheckedChange={setNotifyFriend}>
               マイルが付いたら、この内容を自動で知らせる
