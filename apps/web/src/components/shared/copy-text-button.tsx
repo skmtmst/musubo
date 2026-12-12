@@ -32,6 +32,7 @@ export default function CopyTextButton({
   disabled = false,
   variant = 'text',
   size,
+  onCopied,
   feedbackDurationMs = 1500,
 }: {
   /** クリップボードへ書き込む全文。表示用文字列ではなく取り出したい値。 */
@@ -45,7 +46,9 @@ export default function CopyTextButton({
   /** コードの下など、本文の操作は共通Buttonの形を使う。行内は文字操作のまま。 */
   variant?: 'text' | 'primary' | 'secondary'
   /** 本文の操作は共通Buttonの小さいリンクの形でそろえる。 */
-  size?: 'inline'
+  size?: 'inline' | 'standard'
+  /** コピーに成功した時だけ、呼び出し元の操作メニューを閉じる。 */
+  onCopied?: () => void
   /** 何をコピーするボタンか。一覧では行の名前を含めて特定できるようにする。 */
   'aria-label': string
 }) {
@@ -82,6 +85,7 @@ export default function CopyTextButton({
       setCopiedValue(text)
       if (generation !== generationRef.current) return
       setState('copied')
+      onCopied?.()
       if (timerRef.current !== null) window.clearTimeout(timerRef.current)
       timerRef.current = window.setTimeout(() => setState('idle'), feedbackDurationMs)
     } catch {
@@ -112,7 +116,7 @@ export default function CopyTextButton({
     )
   }
 
-  if (variant !== 'text' || size === 'inline') {
+  if (variant !== 'text' || size !== undefined) {
     return (
       <Button
         variant={variant}

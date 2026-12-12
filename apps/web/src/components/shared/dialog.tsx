@@ -39,6 +39,8 @@ export type DialogProps = {
   designTop?: number
   /** 指定した上位置を含めて窓を画面内に収め、本文だけをスクロールする。 */
   fitViewport?: boolean
+  /** 大きな2列の窓を、PCでは左右の影を含めて画面内に収める。 */
+  fitInlineShadow?: boolean
   /**
    * ★V8：絵の窓の頭（題と×の行）の余白。CSS の padding と同じ書き方（例 `'20px 20px 0'`）。
    * 小窓だけの絵（・・ など）は頭が今の共通の値（上20・左右24・下8）より
@@ -155,6 +157,7 @@ export type DialogProps = {
 export default function Dialog({
   open,
   contentLayout,
+  fitInlineShadow = false,
   size = 'medium',
   designWidth,
   exactDesignWidth = false,
@@ -336,6 +339,7 @@ export default function Dialog({
       data-footer-divider={shortConfirmation || !footerDivider ? 'none' : undefined}
       data-footer-lead={footerLeadFlexible ? undefined : 'fixed'}
       data-design-width=""
+      data-fit-inline-shadow={fitInlineShadow || undefined}
       data-design-min-height={designMinHeight ? '' : undefined}
       data-design-header-padding={designHeaderPadding ? '' : undefined}
       data-design-header-height={designHeaderHeight ? '' : undefined}

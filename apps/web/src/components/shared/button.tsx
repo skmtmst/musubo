@@ -396,6 +396,6 @@ export function AccountActionButton({ action, ...props }: Omit<NativeButtonProps
 }
 
 /** CSVの書き出しは、同じ印・白い副ボタンで示す。対象と取得処理は呼び出す画面が持つ。 */
-export function CsvActionButton({ children = 'CSVで書き出す', ...props }: (Omit<NativeButtonProps, 'variant' | 'icon' | 'children'> | Omit<LinkButtonProps, 'variant' | 'icon' | 'children'>) & { children?: ReactNode }) {
-  return <Button {...props as ButtonProps} variant="secondary" icon={<Download aria-hidden="true" />}>{children}</Button>
+export function CsvActionButton({ children = 'CSVで書き出す', variant = 'secondary', ...props }: (Omit<NativeButtonProps, 'variant' | 'icon' | 'children'> | Omit<LinkButtonProps, 'variant' | 'icon' | 'children'>) & { children?: ReactNode; variant?: 'secondary' | 'text' }) {
+  return <Button {...props as ButtonProps} variant={variant} icon={<Download aria-hidden="true" />}>{children}</Button>
 }

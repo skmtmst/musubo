@@ -296,6 +296,7 @@ export default function MileageAdjustDialog({
       designNode="M8zhjL"
       contentLayout="form"
       designWidth={960}
+      fitInlineShadow
       designTop={75}
       title="マイルを手で増やす・減らす"
       description="記録に残ります。あとから理由をたどれるようにしてください。"

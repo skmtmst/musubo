@@ -771,3 +771,12 @@ html:root .panel:is([data-layout='inset'], [data-layout='account-inset'], [data-
 }
 
 .formRow[data-align='center'] { align-items: center; justify-content: center; text-align: center; }
+
+/* 大きな2列の窓だけ、共通の影（ぼかし80pxの外側160px）も左右に残す。
+ * 704pxの窓でも2列を保ち、高さの改善を戻さない。ほかの窓とスマホは従来どおり。 */
+@media (min-width: 960px) {
+  :root .panel[data-fit-inline-shadow] { max-width: calc(100vw - 320px); }
+  @container (min-width: 640px) {
+    :root .panel[data-fit-inline-shadow] .columns { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-32); }
+  }
+}
