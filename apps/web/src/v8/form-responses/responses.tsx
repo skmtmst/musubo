@@ -10,7 +10,7 @@ import SegmentedControl from '@/components/shared/segmented'
 import FormFileAttachments from '@/components/shared/form-file-attachments'
 import ListState from '@/components/shared/list-state'
 import ListToolbar from '@/components/shared/list-toolbar'
-import { useListUrlValue } from '@/components/shared/list-url-state'
+import { readListUrlParam, useListUrlValue } from '@/components/shared/list-url-state'
 import Notice from '@/components/shared/notice'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import Pagination from '@/components/shared/pagination'
@@ -122,6 +122,29 @@ function typeLabel(type: FormInputType): string | null {
     default: return null
   }
 }
+type ResponsePeriod = 'this_month' | 'last_month' | 'all'
+function readPositiveUrlInt(key: string, fallback: number): number {
+  const raw = readListUrlParam(key, '')
+  const parsed = Number(raw)
+  return raw !== '' && Number.isFinite(parsed) && parsed >= 1 ? Math.floor(parsed) : fallback
+}
+async function resolveAllTimeTotal(
+  formId: string,
+  accountQuery: string,
+  activePeriod: ResponsePeriod,
+  needle: string,
+  periodTotal: number,
+  fallbackCount: number,
+): Promise<number | null> {
+  if (needle) return null
+  if (activePeriod === 'all' || periodTotal > 0) return periodTotal
+  try {
+    const allResult = await fetchApi<{ success: boolean; data: SubmissionPage }>(`/api/forms/${formId}/submissions?page=1&limit=1&${accountQuery}&period=all`)
+    return allResult.success ? allResult.data.total : fallbackCount
+  } catch {
+    return fallbackCount
+  }
+}
 
 export default function FormResponsesV8() {
   usePageTitle('集まった回答')
@@ -144,6 +167,7 @@ function Responses() {
   const [items, setItems] = useState<Submission[]>([])
   const [summary, setSummary] = useState<FormSubmissionSummary | null>(null)
   const [total, setTotal] = useState<number | null>(null)
+  const [allTimeTotal, setAllTimeTotal] = useState<number | null>(null)
   const [page, setPage] = useListUrlValue('page', 1)
   const [pageSize, setPageSize] = useListUrlValue('pageSize', 20)
   const [loading, setLoading] = useState(true)
@@ -170,10 +194,8 @@ function Responses() {
   canDeleteRef.current = canDeleteResponse
   const [deletionScope, setDeletionScope] = useState<{ accountId: string; generation: number } | null>(null)
   const loadRequest = useRef(0)
-  const queryRef = useRef(query)
-  queryRef.current = query
   /* 集計と一覧の期間（今月・先月・すべて）。口は submissions の period（組1）。 */
-  const [period, setPeriod] = useState<'this_month' | 'last_month' | 'all'>('this_month')
+  const [period, setPeriod] = useState<ResponsePeriod>('this_month')
   const periodRef = useRef(period)
   periodRef.current = period
 
@@ -200,21 +222,37 @@ function Responses() {
     setFormForbidden(false)
     try {
       const account = `account_id=${encodeURIComponent(selectedAccountId)}`
-      const needle = (searchText ?? queryRef.current).trim()
+      const activePeriod = periodRef.current
+      const needle = (searchText ?? readListUrlParam('q', '')).trim()
       const search = needle ? `&q=${encodeURIComponent(needle)}` : ''
       const [formResult, responseResult] = await Promise.all([
         fetchApi<{ success: boolean; data: FormDetail }>(`/api/forms/${formId}?${account}`),
-        fetchApi<{ success: boolean; data: SubmissionPage }>(`/api/forms/${formId}/submissions?page=${nextPage}&limit=${nextLimit}&${account}${search}&period=${periodRef.current}`),
+        fetchApi<{ success: boolean; data: SubmissionPage }>(`/api/forms/${formId}/submissions?page=${nextPage}&limit=${nextLimit}&${account}${search}&period=${activePeriod}`),
       ])
       if (!formResult.success || !responseResult.success) throw new Error('load_failed')
+      const resolvedAllTimeTotal = await resolveAllTimeTotal(
+        formId,
+        account,
+        activePeriod,
+        needle,
+        responseResult.data.total,
+        formResult.data.submitCount ?? 0,
+      )
       if (request !== loadRequest.current || generation !== scope.current.generation) return
       loadedScope.current = generation
       setForm(formResult.data)
       setItems(responseResult.data.items.map(normalizedSubmission))
       setSummary(responseResult.data.summary ?? null)
       setTotal(responseResult.data.total)
-      setPage(responseResult.data.page)
-      setPageSize(responseResult.data.limit)
+      setAllTimeTotal(resolvedAllTimeTotal)
+      const resolvedPage = typeof responseResult.data.page === 'number' && responseResult.data.page >= 1
+        ? responseResult.data.page
+        : nextPage
+      const resolvedLimit = typeof responseResult.data.limit === 'number' && responseResult.data.limit >= 1
+        ? responseResult.data.limit
+        : nextLimit
+      setPage(resolvedPage)
+      setPageSize(resolvedLimit)
       setSelectedId(null)
     } catch (caught) {
       if (request !== loadRequest.current || generation !== scope.current.generation) return
@@ -225,10 +263,11 @@ function Responses() {
       setItems([])
       setSummary(null)
       setTotal(null)
+      setAllTimeTotal(null)
     } finally {
       if (request === loadRequest.current && generation === scope.current.generation) setLoading(false)
     }
-  }, [formId, selectedAccountId])
+  }, [formId, selectedAccountId, setPage, setPageSize])
 
   const deletion = useCustomerDeletion(async () => { if (deletionScope?.generation === scope.current.generation) await load(page, pageSize) })
   const openDeletion = (item: Submission) => {
@@ -244,27 +283,48 @@ function Responses() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scopeKey])
 
+  const initializedScope = useRef<string | null>(null)
   useEffect(() => {
-    void load(1, 20)
-  }, [load])
+    if (!selectedAccountId || !formId) {
+      if (!accountLoading) setLoading(false)
+      return
+    }
+    if (initializedScope.current === null) {
+      initializedScope.current = scopeKey
+      void load(readPositiveUrlInt('page', 1), readPositiveUrlInt('pageSize', 20))
+      return
+    }
+    if (initializedScope.current !== scopeKey) {
+      initializedScope.current = scopeKey
+      setPage(1)
+      void load(1, readPositiveUrlInt('pageSize', 20))
+    }
+  }, [accountLoading, formId, load, scopeKey, selectedAccountId, setPage])
 
   const firstPeriod = useRef(true)
   useEffect(() => {
     if (firstPeriod.current) { firstPeriod.current = false; return }
     if (!selectedAccountId || !formId) return
+    setPage(1)
     void load(1, pageSize)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [period])
 
-  /* 検索語が変わったら1ページ目から取り直す（打ち終わりを待つ）。 */
-  const firstQuery = useRef(true)
+  /* 検索語が変わったら1ページ目から取り直す（打ち終わりを待つ。初回読み込みのURL復元ではページ番号を消さない）。 */
+  const appliedQuery = useRef<string | null>(null)
   useEffect(() => {
-    if (firstQuery.current) {
-      firstQuery.current = false
+    const urlQuery = readListUrlParam('q', '')
+    if (appliedQuery.current === null) {
+      appliedQuery.current = urlQuery
       return
     }
+    if (query !== urlQuery || appliedQuery.current === query) return
     if (!selectedAccountId || !formId) return
-    const timer = setTimeout(() => { void load(1, pageSize, query) }, 0)
+    appliedQuery.current = query
+    const timer = setTimeout(() => {
+      setPage(1)
+      void load(1, pageSize, query)
+    }, 0)
     return () => clearTimeout(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query])
@@ -521,7 +581,17 @@ function Responses() {
       {!canEditForm && !canRetry ? <ReadOnlyNotice >閲覧のみで見ています。フォームの編集や後処理の再実行には変更権限が必要です。</ReadOnlyNotice> : null}
       <DetailColumns asideLayout="detail" aside={rail} asideLabel="回答の詳細・絞り込み" expanded={asideExpanded} onExpandedChange={setAsideExpanded}>
           {total === 0 && !query.trim() ? (
-            <ListState kind="empty" title="まだ回答がありません" description="フォームが回答されると、ここに1件ずつ並びます。" />
+            period !== 'all' && (allTimeTotal ?? 0) > 0 ? (
+              <ListState
+                kind="empty"
+                emptyPreset="filtered"
+                title={period === 'this_month' ? '今月の回答はありません' : '先月の回答はありません'}
+                description={`選んだ期間に集まった回答はありません（全期間では ${formatNumber(allTimeTotal ?? 0)} 件あります）。期間を「すべて」に切り替えると、これまでの回答を確認できます。`}
+                action={<Button variant="secondary" onClick={() => setPeriod('all')}>すべての期間を見る</Button>}
+              />
+            ) : (
+              <ListState kind="empty" title="まだ回答がありません" description="フォームが回答されると、ここに1件ずつ並びます。" />
+            )
           ) : view === 'summary' ? (
             <>
               {incompleteItems.length > 0 ? (
