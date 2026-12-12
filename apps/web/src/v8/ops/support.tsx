@@ -14,7 +14,8 @@ import { api, type OpsSupportDetail, type OpsSupportPriority, type OpsSupportSta
 import { tenantDetailHref, opsCall, formatDateTime } from '@/components/ops/ops-ui'
 import { elapsedLabel } from '@/v8/ops/support/format'
 import Button from '@/components/shared/button'
-import Dialog, { DialogActions } from '@/components/shared/dialog'
+import { DialogFormRow } from '@/components/shared/dialog-form-row'
+import Dialog, { DialogActions, DialogColumns } from '@/components/shared/dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import { ListToolbarRow } from '@/components/shared/list-toolbar'
 import ListState from '@/components/shared/list-state'
@@ -574,7 +575,8 @@ export default function OpsSupportV8() {
 
       <Dialog
         open={creating}
-        designWidth={560}
+        contentLayout="form"
+        designWidth={960}
         designTop={160}
         title="チケット作成"
         confirmLabel="作成する"
@@ -586,7 +588,7 @@ export default function OpsSupportV8() {
         onConfirm={() => create()}
         onCancel={() => { if (!busy) setCreating(false) }}
       >
-        <div className={parts.dialogBody}>
+        <DialogColumns summary={<DialogFormRow>
           {tenantsError ? (
             <Notice tone="danger" action={<Button onClick={retryTenants} disabled={tenantsLoading} busy={tenantsLoading}>もう一度読み込む</Button>}>
               {tenantsError.includes('契約先') ? tenantsError : `契約先の一覧を読み込めませんでした（${tenantsError}）`}
@@ -595,7 +597,7 @@ export default function OpsSupportV8() {
           <div className={styles.field}>
             <span className={styles.smallLabel}>契約先</span>
             <div className={styles.fullSelect} {...createFields.bind('tenant')}>
-              <SaveErrorField names={["tenantId","form.tenantId","tenant_id","form.tenant_id"]}><EntitySelect size="full" aria-label="契約先" error={createFields.error('tenant') ?? undefined} value={form.tenantId} onChange={(value) => setForm((f) => ({ ...f, tenantId: value }))} options={[{ value: '', label: '契約先を選ぶ' }, ...tenants.map((t) => ({ ...entityOptionMetadata(t), value: t.id, label: t.name }))]} /></SaveErrorField>
+              <SaveErrorField names={["tenantId", "form.tenantId", "tenant_id", "form.tenant_id"]}><EntitySelect size="full" aria-label="契約先" error={createFields.error('tenant') ?? undefined} value={form.tenantId} onChange={(value) => setForm((f) => ({ ...f, tenantId: value }))} options={[{ value: '', label: '契約先を選ぶ' }, ...tenants.map((t) => ({ ...entityOptionMetadata(t), value: t.id, label: t.name }))]} /></SaveErrorField>
             </div>
             <FieldError id="sup-tenant-error">{createFields.error('tenant')}</FieldError>
           </div>
@@ -603,22 +605,25 @@ export default function OpsSupportV8() {
             <div className={styles.field}>
               <span className={styles.smallLabel}>種類</span>
               <div className={styles.fullSelect}>
-                <SaveErrorField names={["kind","form.kind"]}><Select size="full" aria-label="種類" value={form.kind} onChange={(value) => setForm((f) => ({ ...f, kind: value }))} options={KIND_OPTIONS} /></SaveErrorField>
+                <SaveErrorField names={["kind", "form.kind"]}><Select size="full" aria-label="種類" value={form.kind} onChange={(value) => setForm((f) => ({ ...f, kind: value }))} options={KIND_OPTIONS} /></SaveErrorField>
               </div>
             </div>
             <div className={styles.field}>
               <span className={styles.smallLabel}>優先度</span>
               <div className={styles.fullSelect}>
-                <SaveErrorField names={["priority","form.priority"]}><Select size="full" aria-label="優先度" value={form.priority} onChange={(value) => setForm((f) => ({ ...f, priority: value as OpsSupportPriority }))} options={PRIORITY_OPTIONS} /></SaveErrorField>
+                <SaveErrorField names={["priority", "form.priority"]}><Select size="full" aria-label="優先度" value={form.priority} onChange={(value) => setForm((f) => ({ ...f, priority: value as OpsSupportPriority }))} options={PRIORITY_OPTIONS} /></SaveErrorField>
               </div>
             </div>
           </div>
-          <div className={styles.field}><Field label="件名" htmlFor="sup-subject" requirement={createFields.requirement('subject')}><SaveErrorField names={["subject","form.subject"]}><TextField {...createFields.bind('subject')} id="sup-subject" invalid={createFields.invalid('subject')} aria-describedby={createFields.invalid('subject') ? 'sup-subject-error' : undefined} value={form.subject} onChange={(e) => setForm((f) => ({ ...f, subject: e.target.value }))} placeholder="例：電話で受けた配信の相談" maxLength={120} aria-label="件名" /></SaveErrorField>
-<FieldError id="sup-subject-error">{createFields.error('subject')}</FieldError></Field></div>
-          <div className={styles.field}><Field label="内容" htmlFor="sup-body" requirement={createFields.requirement('body')}><SaveErrorField names={["body","form.body"]}><TextArea {...createFields.bind('body')} id="sup-body" invalid={createFields.invalid('body')} aria-describedby={createFields.invalid('body') ? 'sup-body-error' : undefined} className={styles.createBody} value={form.body} onChange={(e) => setForm((f) => ({ ...f, body: e.target.value }))} placeholder="相手から聞いた内容をそのまま書きます" maxLength={4000} aria-label="内容" /></SaveErrorField>
-<FieldError id="sup-body-error">{createFields.error('body')}</FieldError></Field></div>
+          <div className={styles.field}><Field label="件名" htmlFor="sup-subject" requirement={createFields.requirement('subject')}><SaveErrorField names={["subject", "form.subject"]}><TextField {...createFields.bind('subject')} id="sup-subject" invalid={createFields.invalid('subject')} aria-describedby={createFields.invalid('subject') ? 'sup-subject-error' : undefined} value={form.subject} onChange={(e) => setForm((f) => ({ ...f, subject: e.target.value }))} placeholder="例：電話で受けた配信の相談" maxLength={120} aria-label="件名" /></SaveErrorField>
+            <FieldError id="sup-subject-error">{createFields.error('subject')}</FieldError></Field></div>
           <Notice tone="info">電話や LINE で受けた相談をチケットとして登録します。相手にはメールは届きません。</Notice>
-        </div>
+        </DialogFormRow>}>
+          <DialogFormRow>
+            <div className={styles.field}><Field label="内容" htmlFor="sup-body" requirement={createFields.requirement('body')}><SaveErrorField names={["body", "form.body"]}><TextArea {...createFields.bind('body')} id="sup-body" invalid={createFields.invalid('body')} aria-describedby={createFields.invalid('body') ? 'sup-body-error' : undefined} className={styles.createBody} value={form.body} onChange={(e) => setForm((f) => ({ ...f, body: e.target.value }))} placeholder="相手から聞いた内容をそのまま書きます" maxLength={4000} aria-label="内容" /></SaveErrorField>
+              <FieldError id="sup-body-error">{createFields.error('body')}</FieldError></Field></div>
+          </DialogFormRow>
+        </DialogColumns>
       </Dialog>
 
       {ticket ? (
