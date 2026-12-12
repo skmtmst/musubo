@@ -16,7 +16,7 @@ export const post__api_folders_1 = async (c: Context<Env, "/api/folders">) => {
     const name = typeof body.name === 'string' ? body.name.trim() : '';
     if (!name) return inputError(c, { success: false, error: 'フォルダ名を入力してください' }, 400, ["name"]);
 
-    const integrationKind = ['automation', 'common_action', 'webhook', 'conversion', 'affiliate', 'affiliate_offer', 'mileage_reward', 'friend_add_rule'].includes(body.kind);
+    const integrationKind = ['automation', 'common_action', 'webhook', 'conversion', 'affiliate', 'affiliate_offer', 'mileage_reward', 'friend_add_rule', 'booking_menu'].includes(body.kind);
     const accountId = typeof body.accountId === 'string' ? body.accountId.trim() : '';
     // テンプレートのフォルダはアカウント単位。accountId なしで作れるのは
     // 全アカウントを見られる人だけ（タグと同じ決まり）。画面は必ず選択中の

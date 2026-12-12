@@ -37,7 +37,7 @@ export const ENTITY_KINDS: Record<EntityKind, KindDef> = {
     },
   },
   rich_menu: { noun: 'リッチメニュー', icon: LayoutGrid, createHref: '/rich-menus/new', createLabel: 'リッチメニューを作る', folders: (id) => genericFolders('rich_menu', id) },
-  booking_menu: { noun: '予約メニュー', icon: BookOpen, createHref: '/booking/menus/new', createLabel: '予約メニューを作る' },
+  booking_menu: { noun: '予約メニュー', icon: BookOpen, createHref: '/booking/menus/new', createLabel: '予約メニューを作る', folders: (id) => genericFolders('booking_menu', id) },
   event: { noun: 'イベント', icon: CalendarDays, createHref: '/events/new', createLabel: 'イベントを作る', folders: (id) => genericFolders('event', id) },
   reminder: { noun: 'リマインダ', icon: Bell, createHref: '/reminders/new', createLabel: 'リマインダを作る', folders: (id) => genericFolders('reminder', id) },
   staff: { noun: 'スタッフ', icon: UserRound, createHref: '/booking/menus?tab=staff', createLabel: 'スタッフを登録する' },

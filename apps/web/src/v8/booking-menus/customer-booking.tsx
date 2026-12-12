@@ -6,6 +6,7 @@ import Card, { CardHeader } from '@/components/shared/card'
 import CheckCard from '@/components/shared/check-card'
 import Checkbox from '@/components/shared/checkbox'
 import { EntityPickerField } from '@/components/shared/entity-picker'
+import { useEntityFolders } from '@/components/shared/entity-picker-data'
 import { Field } from '@/components/shared/form-controls'
 import HelpTip from '@/components/shared/help-tip'
 import Notice from '@/components/shared/notice'
@@ -211,21 +212,23 @@ export function addonCandidates(menus: readonly BookingMenu[], selfId: string | 
   return menus.filter((menu) => menu.id !== selfId && (menu.price_mode ?? 'fixed') === 'fixed' && Number.isFinite(menu.base_price) && menu.base_price > 0)
 }
 
-export function CustomerBookingCard({ state, menus, selfId, readOnly }: {
+export function CustomerBookingCard({ state, menus, selfId, readOnly, accountId }: {
   state: MenuCustomerBookingState
   menus: readonly BookingMenu[]
+  accountId: string | null
   selfId: string | null
   /** 変えられるのはオーナー・管理者だけ。ほかの人には今の設定を読むだけで出す。 */
   readOnly: boolean
 }) {
   const { values } = state
+  const { folders, failed: foldersFailed, load: loadFolders } = useEntityFolders('booking_menu', accountId)
   const candidates = addonCandidates(menus, selfId)
   const pickerItems = [
     ...candidates.map((menu) => {
       const durationLabel = Number.isFinite(menu.duration_minutes) && menu.duration_minutes > 0
         ? `${formatNumber(menu.duration_minutes)}分`
         : '時間未設定'
-      return { id: menu.id, name: `${menu.name}${menu.is_active ? '' : '（受付停止中）'}`, meta: `${durationLabel}・¥${formatNumber(menu.base_price)}` }
+      return { id: menu.id, folderId: menu.folder_id ?? null, name: `${menu.name}${menu.is_active ? '' : '（受付停止中）'}`, meta: `${durationLabel}・¥${formatNumber(menu.base_price)}` }
     }),
     ...values.addonMenuIds.filter((id) => !candidates.some((menu) => menu.id === id)).map((id) => ({ id, name: '使えなくなったメニュー', disabled: true })),
   ]
@@ -291,7 +294,7 @@ export function CustomerBookingCard({ state, menus, selfId, readOnly }: {
               onChange={(value) => state.setMaxPartySize(Number(value))} options={PARTY_OPTIONS} />
           </Field>
           <Field label="追加メニュー" optional={false} help="固定の料金のメニューから選べます。お客さまは1人3つまで足せます">
-            <EntityPickerField multiple label="追加メニュー" noun="追加メニュー" unit="件"
+            <EntityPickerField multiple label="追加メニュー" noun="追加メニュー" unit="件" folders={folders} foldersFailed={foldersFailed} onOpen={accountId ? loadFolders : undefined} disabled={!accountId}
               description="固定の料金のメニューから選べます。お客さまは1人3つまで足せます。"
               items={pickerItems} value={values.addonMenuIds} allowEmpty
               onChange={state.setAddonMenuIds} />

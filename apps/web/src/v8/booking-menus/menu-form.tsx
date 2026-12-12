@@ -13,6 +13,8 @@ import { useListNavigationRouter as useRouter } from '@/components/shared/list-n
 import Button from '@/components/shared/button'
 import Combobox from '@/components/shared/combobox'
 import Select from '@/components/shared/select'
+import FolderSelect from '@/components/shared/folder-select'
+import { useManagedFolders } from '@/components/shared/managed-folder-panel'
 import { CreatePage } from '@/components/templates/create-page'
 import PreviewLauncher from '@/components/templates/preview-launcher'
 import { Pencil, Smartphone, Upload } from 'lucide-react'
@@ -182,6 +184,8 @@ export default function MenuFormV8() {
   /* ---- 入力 ---- */
   const [name, setName] = useState('')
   const [categoryLabel, setCategoryLabel] = useState('')
+  const [folderId, setFolderId] = useState<string | null>(null)
+  const menuFolders = useManagedFolders('booking_menu', selectedAccountId, { enabled: Boolean(selectedAccountId) })
   const [categoryNew, setCategoryNew] = useState('')
   const [categoryPicking, setCategoryPicking] = useState(false)
   const [description, setDescription] = useState('')
@@ -246,6 +250,7 @@ export default function MenuFormV8() {
   const fillFrom = useCallback((menu: BookingMenu, matrices: Record<string, StaffMenuMatrix[]>, staffList: BookingStaff[]) => {
     setName(menu.name)
     setCategoryLabel(menu.category_label ?? '')
+    setFolderId(menu.folder_id ?? null)
     setCategoryPicking(false)
     setCategoryNew('')
     setDescription(menu.description ?? '')
@@ -286,7 +291,7 @@ export default function MenuFormV8() {
       menu.cancel_deadline_hours_before != null ? String(menu.cancel_deadline_hours_before) : '',
       Boolean(menu.intake_question), menu.intake_question ?? '', menu.auto_tag_id,
       [...ids].sort().join(','), resourceSignature((menu.assigned_resources ?? []).map((item) => item.resourceId), Object.fromEntries((menu.assigned_resources ?? []).map((item) => [item.resourceId, String(item.quantity)]))),
-      optionalHit,
+      optionalHit, menu.folder_id ?? null,
     ])
   }, [loadCustomerBooking])
 
@@ -416,6 +421,7 @@ export default function MenuFormV8() {
     setResourceSaving(false)
     setResourceMessage(null)
     setAutoTagId(null)
+    setFolderId(null)
     setAudienceMode('all'); setAudienceTagIds([]); setPreviewFriendId('')
     loadCustomerBooking(null)
     setNoAssign(false)
@@ -475,7 +481,7 @@ export default function MenuFormV8() {
     name, effectiveCategory, description, durationMinutes, basePrice, concurrentCapacity,
     bufferAfterMinutes, ownRules, windowDays, cutoffHours, cancelDeadlineHours,
     askQuestion, intakeQuestion, autoTagId,
-    [...assigned].sort().join(','), resourceSignature(resourceIds, resourceQuantities), noAssign,
+    [...assigned].sort().join(','), resourceSignature(resourceIds, resourceQuantities), noAssign, folderId,
   ])
   /* お支払い（いつもの方法／このメニューだけ変える）。メニューを保存したあとに口へ書く。 */
   const payment = useMenuPayment('booking', selectedAccountId, editTarget?.id ?? null)
@@ -487,7 +493,7 @@ export default function MenuFormV8() {
       name || effectiveCategory || description || durationMinutes !== '60' ||
       bufferAfterMinutes !== '0' || basePrice || concurrentCapacity !== '1' ||
       windowDays || cutoffHours || cancelDeadlineHours || intakeQuestion ||
-      assigned.size > 0 || autoTagId || resourceIds.size > 0
+      assigned.size > 0 || autoTagId || folderId || resourceIds.size > 0
     ))
   const { leaveTarget, confirmLeave, cancelLeave, guarded } = useUnsavedGuard({ dirty })
 
@@ -702,6 +708,7 @@ export default function MenuFormV8() {
       meeting_mode: meeting.mode,
       name: name.trim(),
       category_label: effectiveCategory || null,
+      folder_id: folderId,
       description: description.trim() || null,
       duration_minutes: Number(durationMinutes),
       buffer_after_minutes: Number(bufferAfterMinutes) || 0,
@@ -1065,6 +1072,12 @@ export default function MenuFormV8() {
                 )}
               </Field>
             </SettingsFormRow>
+            <Field label="フォルダ" help="管理画面で予約メニューを分けるために使います。お客さま向けの分類は変わりません。">
+              <SaveErrorField names={["folder_id"]}><FolderSelect aria-label="予約メニューのフォルダ" value={folderId ?? ''}
+                folders={menuFolders.folders.map(folder => ({ value: folder.id, label: folder.name, color: folder.color }))}
+                disabled={!canEdit || !menuFolders.loaded || Boolean(menuFolders.error)} onChange={value => setFolderId(value || null)} /></SaveErrorField>
+              {menuFolders.error ? <Notice tone="danger" action={<Button onClick={() => void menuFolders.reload()}>読み直す</Button>}>{menuFolders.error}</Notice> : null}
+            </Field>
             <Field label="説明（お客さまに見えます）"><SaveErrorField names={["description"]}><TextField
                 type="text"
                 value={description}
@@ -1216,7 +1229,7 @@ export default function MenuFormV8() {
           <AudienceSection accountId={selectedAccountId ?? null} mode={audienceMode} tagIds={audienceTagIds} onMode={setAudienceMode} onTagIds={setAudienceTagIds} canEdit={canEditAudience}
             friendId={previewFriendId} onFriendId={setPreviewFriendId} onFriends={setPreviewFriends} />
           {/* お客さまの予約のしかた（B4 繰り返し・B5 人数と追加メニュー）。 */}
-          <CustomerBookingCard state={customerBooking} menus={menus} selfId={editTarget?.id ?? null} readOnly={!canEditAudience} />
+          <CustomerBookingCard accountId={selectedAccountId} state={customerBooking} menus={menus} selfId={editTarget?.id ?? null} readOnly={!canEditAudience} />
           {/* お支払い（B1・CnV1I）：予約のきまりのすぐ下に、独立した段で。 */}
           <BookingMenuPaymentCard payment={payment} deposit={deposit} price={basePrice.trim() === '' ? null : Number(basePrice) || 0} readOnly={Boolean(editTarget && !canEdit)} />
 

@@ -19,7 +19,7 @@ const toasts = vi.hoisted(() => [] as string[])
 
 vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/api')>) => {
   const actual = await importOriginal()
-  return { ...actual, bookingApi: { ...actual.bookingApi, updateMenu, reorderMenus, deleteMenu } }
+  return { ...actual, api: { ...actual.api, folders: { ...actual.api.folders, list: async () => ({ success: true, data: [] }) } }, bookingApi: { ...actual.bookingApi, updateMenu, reorderMenus, deleteMenu } }
 })
 vi.mock('@/components/shared/toast', () => ({ notifyToast: (message: string) => { toasts.push(message) }, notifySaved: (message: string) => { toasts.push(message) } }))
 vi.mock('next/navigation', () => ({

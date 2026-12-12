@@ -12,6 +12,8 @@ export interface MenuVersionRow {
   versionNumber: number;
   name: string;
   categoryLabel: string | null;
+  folderId?: string | null;
+  folderName?: string | null;
   description: string | null;
   durationMinutes: number;
   bufferAfterMinutes: number;
@@ -28,6 +30,8 @@ interface MenusContentRow {
   id: string;
   name: string;
   category_label: string | null;
+  folder_id: string | null;
+  folder_name: string | null;
   description: string | null;
   duration_minutes: number;
   buffer_after_minutes: number;
@@ -68,7 +72,7 @@ export async function recordMenuVersion(
   input: { menuId: string; staffId?: string | null },
 ): Promise<{ version: number } | null> {
   const row = await db.prepare(
-    `SELECT id, name, category_label, description,
+    `SELECT id, name, category_label, folder_id, (SELECT name FROM folders WHERE id=menus.folder_id AND kind='booking_menu' AND account_id=menus.line_account_id) AS folder_name, description,
             duration_minutes, buffer_after_minutes, base_price, price_mode,
             sort_order, is_active, version,
             booking_window_days, cutoff_hours_before,
@@ -80,8 +84,8 @@ export async function recordMenuVersion(
     `INSERT OR IGNORE INTO menu_versions
       (id, menu_id, version_number, name, category_label, description,
        duration_minutes, buffer_after_minutes, base_price, price_mode,
-       sort_order, is_active, rules_json, created_by_staff_id, created_at)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+       sort_order, is_active, rules_json, created_by_staff_id, created_at, folder_id, folder_name)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
   ).bind(
     randomId(),
     row.id,
@@ -98,6 +102,8 @@ export async function recordMenuVersion(
     rulesJsonOf(row),
     input.staffId ?? null,
     jstNow(),
+    row.folder_id,
+    row.folder_name,
   ).run();
   return { version: Number(row.version) };
 }
@@ -148,6 +154,7 @@ export function summarizeMenuVersionChange(
     rulesChanged = current.rulesJson !== previous.rulesJson;
   }
   if (rulesChanged) parts.push('受付の決まりを変更');
+  if ((current.folderId ?? null) !== (previous.folderId ?? null)) parts.push('フォルダを変更');
   if ((current.description ?? '') !== (previous.description ?? '')) parts.push('説明文を変更');
   if ((current.categoryLabel ?? '') !== (previous.categoryLabel ?? '')) parts.push('分類を変更');
   return parts.length > 0 ? parts.join('・') : '版番号だけ更新';
@@ -166,12 +173,12 @@ export async function listMenuVersions(
   ).bind(input.menuId, input.lineAccountId).first<{ id: string; version: number }>();
   if (!owner) return null;
   const rows = await db.prepare(
-    `SELECT version_number, name, category_label, description,
+    `SELECT version_number, name, category_label, folder_id, folder_name, description,
             duration_minutes, buffer_after_minutes, base_price, price_mode,
             sort_order, is_active, rules_json, created_by_staff_id, created_at
        FROM menu_versions WHERE menu_id = ? ORDER BY version_number DESC`,
   ).bind(input.menuId).all<{
-    version_number: number; name: string; category_label: string | null;
+    version_number: number; name: string; category_label: string | null; folder_id: string | null; folder_name: string | null;
     description: string | null; duration_minutes: number; buffer_after_minutes: number;
     base_price: number; price_mode: string; sort_order: number; is_active: number;
     rules_json: string; created_by_staff_id: string | null; created_at: string;
@@ -180,6 +187,8 @@ export async function listMenuVersions(
     versionNumber: Number(row.version_number),
     name: row.name,
     categoryLabel: row.category_label,
+    folderId: row.folder_id,
+    folderName: row.folder_name,
     description: row.description,
     durationMinutes: Number(row.duration_minutes),
     bufferAfterMinutes: Number(row.buffer_after_minutes),
@@ -225,6 +234,7 @@ export function menuVersionContentLines(version: MenuVersionRow): string[] {
   return [
     `名前：${version.name}`,
     `分類：${version.categoryLabel || '—'}`,
+    `フォルダ：${version.folderId ? version.folderName || '名称が残っていないフォルダ' : '未分類'}`,
     `説明：${version.description || '—'}`,
     `時間：${version.durationMinutes}分（後片付け${version.bufferAfterMinutes}分）`,
     `値段：${version.priceMode === 'fixed' ? yen(version.basePrice) : priceLabel(version.basePrice, version.priceMode)}`,
@@ -279,6 +289,7 @@ export async function revertMenuToVersion(
   const result = await db.prepare(
     `UPDATE menus
         SET name = ?, category_label = ?, description = ?,
+            folder_id = (SELECT id FROM folders WHERE id = ? AND kind = 'booking_menu' AND account_id = ?),
             duration_minutes = ?, buffer_after_minutes = ?,
             base_price = ?, price_mode = ?,
             sort_order = ?, is_active = ?,
@@ -292,6 +303,8 @@ export async function revertMenuToVersion(
     target.name,
     target.categoryLabel,
     target.description,
+    target.folderId ?? null,
+    input.lineAccountId,
     target.durationMinutes,
     target.bufferAfterMinutes,
     target.basePrice,

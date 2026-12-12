@@ -33,7 +33,7 @@ vi.mock('@/lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/api')>()
   return {
     ...actual,
-    api: { ...actual.api, tags: { ...actual.api.tags, list: async () => ({ success: true, data: [] }) } },
+    api: { ...actual.api, folders: { list: async () => ({ success: true, data: [] }) }, tags: { ...actual.api.tags, list: async () => ({ success: true, data: [] }) } },
     bookingApi: {
       ...actual.bookingApi,
       listMenus: async () => ({ menus: net.menus }),

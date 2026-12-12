@@ -164,6 +164,7 @@ export function inputErrorMessage(code: string, fallback = '入力内容を確�
     slot_not_available: '選んだ日時では予約できません。別の日時を選んでください',
     invalid_auto_tag_id: '予約時に付けるタグの指定を確認してください',
     tag_not_found: '利用できるタグを選んでください',
+    folder_invalid: '同じLINE公式アカウントのフォルダを選び直してください',
     menu_not_offered: '受付中の予約メニューを選んでください',
     missing_lock_version: '読み込んだ版の番号を指定してください',
     invalid_time: '時刻の形式を確認してください',

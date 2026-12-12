@@ -393,9 +393,9 @@ export default function StaffNewV8() {
               error={menusError} onRetry={() => setMenusReloadKey(value => value + 1)} />
             : menus.length === 0 ? <Notice appearance="embedded" tone="info" action={<Button variant="text" size="inline" href="/booking/menus">メニューへ →</Button>}>まだメニューがありません。先に予約設定の「メニュー」から登録してください。</Notice>
             : <Field label="予約を受けられるメニュー" required error={fieldErrors.menus && offered.size === 0 ? fieldErrors.menus : undefined}>
-                <EntitySelect aria-label="予約を受けられるメニュー" noun="予約メニュー" size="full" values={[...offered]}
+                <EntitySelect kind="booking_menu" aria-label="予約を受けられるメニュー" noun="予約メニュー" size="full" values={[...offered]}
                   onChange={(ids) => setOffered(new Set(ids))} invalid={!!fieldErrors.menus && offered.size === 0}
-                  options={menus.map(m => ({ value: m.id, label: m.name, description: `${m.duration_minutes}分・${priceLabel(m)}` }))} />
+                  options={menus.map(m => ({ ...entityOptionMetadata(m), value: m.id, label: m.name, description: `${m.duration_minutes}分・${priceLabel(m)}` }))} />
               </Field>}
           </Card>
 

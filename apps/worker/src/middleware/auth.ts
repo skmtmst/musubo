@@ -190,7 +190,7 @@ async function authenticateRequest(c: Context<Env>, next: Next): Promise<Respons
       && !(staff.hqRole === 'operator' && isHqBusinessOperation(method, path, staff.id))
       && !(staff.hqRole === 'viewer' && SAFE_METHODS.has(method) && isHqBusinessOperation(method, path, staff.id))) {
     const requiredPermission = permissionForApiPath(path);
-    const requiredPermissions = readOperationPermissions(method, path) ?? (requiredPermission ? [requiredPermission] : []);
+    const requiredPermissions = readOperationPermissions(method, path, c.req.query('kind')) ?? (requiredPermission ? [requiredPermission] : []);
     // 閲覧鍵は安全なメソッドか、表に登録された読取操作だけに使う。
     const granted = requiredPermissions.some(permission => staff.permissionKeys?.includes(permission)
       || ((SAFE_METHODS.has(method)||gap2ReadOperation(method,path)) && !outputRequest && staff.viewPermissionKeys?.includes(permission)));

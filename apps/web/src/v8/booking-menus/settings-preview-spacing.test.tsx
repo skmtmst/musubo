@@ -16,7 +16,7 @@ vi.mock('./tabs/hours-tab', () => ({ HoursTabV8: () => <p>受付枠の本文</p>
 vi.mock('@/lib/api', async original => {
   const actual = await original<typeof import('@/lib/api')>()
   return { ...actual,
-    api: { ...actual.api, staff: { ...actual.api.staff, list: async () => ({ success: true, data: [] }) } },
+    api: { ...actual.api, folders: { list: async () => ({ success: true, data: [] }) }, staff: { ...actual.api.staff, list: async () => ({ success: true, data: [] }) } },
     bookingApi: { ...actual.bookingApi,
       listMenus: net.menus,
       getSettings: async () => ({ success: true, data: { exceptions: [], businessHours: [], menuCount: 0 } }),

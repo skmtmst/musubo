@@ -1,5 +1,9 @@
 'use client'
 
+import { ListPageBody } from '@/components/templates/list-page'
+import ManagedFolderPanel, { managedFolderNavRows, useManagedFolders, folderDotFor, type ManagedFolderControl } from '@/components/shared/managed-folder-panel'
+import { FolderDotName } from '@/components/shared/folder-dot'
+import { canManageRole, useStaffRole } from '@/lib/staff-role'
 import type { MenusTabProps } from './menus-tab-types'
 
 import SharedStatusPill from '@/components/shared/status-pill'
@@ -41,6 +45,12 @@ export function MenusTabV8({ accountId, menus, status, error, menuCount, canEdit
   const saveErrors = useSaveFormErrors()
   const router = useRouter()
   const [query, setQuery] = useListUrlValue('q', '')
+  const [folderFilter, setFolderFilter] = useListUrlValue('folder', 'all')
+  const folderData = useManagedFolders('booking_menu', accountId)
+  const canManageFolders = canManageRole(useStaffRole())
+  const folderControl = useRef<ManagedFolderControl | null>(null)
+  const folderAccount = useRef(accountId)
+  useEffect(() => { if (folderAccount.current !== accountId) { folderAccount.current = accountId; setFolderFilter('all') } }, [accountId, setFolderFilter])
   const [page, setPage] = useListUrlValue('page', 1)
   const [deleteTarget, setDeleteTarget] = useState<{ menu: BookingMenu; accountId: string; generation: number } | null>(null)
   const scope = useRef({ accountId, generation: 0, awaitingLoad: false })
@@ -95,10 +105,8 @@ export function MenusTabV8({ accountId, menus, status, error, menuCount, canEdit
 
   const shown = useMemo(() => {
     const keyword = query.trim()
-    return keyword
-      ? orderedBase.filter((menu) => menu.name.toLowerCase().includes(keyword.toLowerCase()))
-      : orderedBase
-  }, [orderedBase, query])
+    return orderedBase.filter(menu => (!keyword || menu.name.toLowerCase().includes(keyword.toLowerCase())) && (folderFilter === 'all' || (folderFilter === 'unfiled' ? !menu.folder_id : menu.folder_id === folderFilter)))
+  }, [orderedBase, query, folderFilter])
   const pageCount = Math.max(1, Math.ceil(shown.length / MENU_PAGE_SIZE))
   const safePage = Math.min(page, pageCount)
 
@@ -158,7 +166,9 @@ export function MenusTabV8({ accountId, menus, status, error, menuCount, canEdit
 
   const reorderDisabledReason = !canEdit
     ? '閲覧のみのため並び替えできません'
-    : query.trim()
+    : folderFilter !== 'all'
+      ? 'フォルダの絞り込みを外すと動かせます'
+      : query.trim()
       ? '検索を外すと動かせます'
       : reorderBusy
         ? '並び替えを保存しています'
@@ -241,6 +251,14 @@ export function MenusTabV8({ accountId, menus, status, error, menuCount, canEdit
 
   return (
     <SaveErrorScope errors={saveErrors}>
+    <ListPageBody folders={<ManagedFolderPanel kind="booking_menu" accountId={accountId} folders={folderData.folders} controlRef={folderControl}
+      onChanged={async () => { await folderData.reload(); onReload() }} canManage={canManageFolders && canEdit} itemLabel="予約メニュー"
+      activeId={folderFilter} onSelect={id => { setFolderFilter(id); setPage(1) }} allCount={menus.length} countOf={folder => menus.filter(menu => menu.folder_id === folder.id).length}
+      unfiledCount={menus.filter(menu => !menu.folder_id).length} error={folderData.error} />}
+      folderNav={{ rows: managedFolderNavRows('booking_menu', folderData.folders).map(row => {
+        const index = folderData.folders.findIndex(folder => folder.id === row.id), folder = folderData.folders[index]
+        return folder && canManageFolders && canEdit ? { ...row, count: menus.filter(menu => menu.folder_id === folder.id).length, onEdit: () => folderControl.current?.startEdit(folder), onDelete: () => folderControl.current?.startDelete(folder), ...(index > 0 ? { onMoveUp: () => folderControl.current?.moveUp?.(folder) } : {}), ...(index < folderData.folders.length - 1 ? { onMoveDown: () => folderControl.current?.moveDown?.(folder) } : {}) } : row
+      }), activeId: folderFilter, onSelect: id => { setFolderFilter(id); setPage(1) } }}>
     <div className={styles.tabStack} data-design="Table">
       <ConfirmDialog open={deleteTarget !== null && deleteTarget.generation === scope.current.generation} title={`「${deleteTarget?.menu.name ?? ''}」を削除しますか？`} description="予約が付いているメニューは削除できません。" confirmLabel="削除する" destructive busy={deleting} error={deleteError} onConfirm={() => deleteMenu()} onCancel={() => { if (!deleting) setDeleteTarget(null) }}>{deleteTarget ? <OperationTargetSummary accounts={[{ id: deleteTarget.accountId }]} /> : null}</ConfirmDialog>
       <Band tone="hint">上から並んだ順に、お客さまの画面に出ます。{canEdit ? 'つまみで並べ替えます。' : null}</Band>
@@ -270,8 +288,8 @@ export function MenusTabV8({ accountId, menus, status, error, menuCount, canEdit
           create={{ label: '最初の予約メニューを作る', href: '/booking/menus/new' }}
           canCreate={canEdit}
           filtered={menus.length > 0}
-          onClearFilters={() => { setQuery(''); setPage(1) }}
-          filteredDescription="検索を外すと、すべて出ます"
+          onClearFilters={() => { setQuery(''); setFolderFilter('all'); setPage(1) }}
+          filteredDescription="絞り込みを外すと、すべて出ます"
         />
       ) : (
         <Card layout="vertical" padding="roomy" gap="normal">
@@ -330,7 +348,7 @@ export function MenusTabV8({ accountId, menus, status, error, menuCount, canEdit
                 </Td>
                 <Td className={styles.colName} grow>
                   <span className={styles.nameLine}>
-                    <RowNameButton title={menu.name} onClick={() => openMenuForm(menu)}>{menu.name}</RowNameButton>
+                    <FolderDotName folder={folderDotFor(folderData.folders, menu.folder_id)}><RowNameButton title={menu.name} onClick={() => openMenuForm(menu)}>{menu.name}</RowNameButton></FolderDotName>
                     {/* 分類には色の項目が無い。絵 owaS3・P6EdLW どおり、色の一覧の先頭（青）の丸で出す。 */}
                     {menu.category_label ? <TagPill name={menu.category_label} color={FOLDER_SELECT_COLORS[0].value} size="sm" aria-label={`分類「${menu.category_label}」`} /> : null}
                   </span>
@@ -408,6 +426,6 @@ export function MenusTabV8({ accountId, menus, status, error, menuCount, canEdit
         />
       ) : null}
 
-    </div></SaveErrorScope>
+    </div></ListPageBody></SaveErrorScope>
   )
 }
