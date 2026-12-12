@@ -145,8 +145,8 @@ export type DialogProps = {
    * `'cancel'` を渡す。×と背景は取消と同じ動きのまま変えない。
    */
   primaryAction?: 'confirm' | 'cancel'
-  /** ★V8：下のボタンの並び。省くと今までどおり右寄せ。'center' は中央（E-3 ウォークイン ）。互換経路では効かない。 */
-  footerAlign?: 'center' | 'start'
+  /** ★V8：下のボタンの並び。省くと中央。'start' は左、'end' は右寄せ（承認済みの絵が右寄せの窓だけ。A01 事前確認）。互換経路では効かない。 */
+  footerAlign?: 'center' | 'start' | 'end'
   /** 絵で操作の間隔が指定されている窓だけに使う。 */
   designFooterGap?: number
 }

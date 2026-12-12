@@ -174,8 +174,9 @@ describe('はじめにやることカードの権限別導線', () => {
     setIdentity({ role: 'staff', permissionKeys: ['/tags', '/restaurant-test/tables', '/restaurant-test/menu'] })
     const view = render(<FirstStepsCard summary={summary} folded={false} onToggle={() => {}} role="staff" />)
 
+    // A02：リッチメニューの行の操作名は「選ぶ」。権限の止め方はほかの行と同じ。
+    expectLocked(rowByLabel('リッチメニューを選ぶ'), '選ぶ', 'この操作はオーナーか管理者だけができます。')
     for (const label of [
-      'リッチメニューを選ぶ',
       '卓と席を登録する',
       '営業時間を設定する',
       'コースとメニューを登録する',
