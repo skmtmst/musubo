@@ -4,7 +4,9 @@ import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import ListState from '@/components/shared/list-state'
 import { api } from '@/lib/api'
-import { readStaffIdentity } from '@/lib/staff-identity-state'
+import { staffIdentityGeneration } from '@/lib/staff-identity-state'
+import { useStaffIdentityLoad } from '@/lib/staff-role'
+import { isPricingConditionReady } from '@/v8/onboarding/pricing-condition-ready'
 import { notifySaved } from '@/components/shared/toast'
 import { registrationStorageKey } from '@/v8/account-new/registration-storage'
 import type { PricingSelection } from '@/v8/onboarding/pricing'
@@ -32,31 +34,41 @@ function readSelection(key: string | null): PricingSelection | undefined {
 
 export default function MusuboOnboardingPricingPage() {
   const router = useRouter()
-  const [state, setState] = useState<MusuboOnboardingPricingState | null>(null)
-  const [error, setError] = useState<unknown>(null)
+  const { identity, failed: identityFailed, retry: retryIdentity } = useStaffIdentityLoad()
+  const generation = staffIdentityGeneration()
+  const scope = identity?.id && identity.tenantId ? `${generation}:${identity.tenantId}:${identity.id}` : null
+  const [loaded, setLoaded] = useState<{ scope: string; data: MusuboOnboardingPricingState } | null>(null)
+  const [failure, setFailure] = useState<{ scope: string; error: unknown } | null>(null)
+  const error = failure?.scope === scope ? failure.error : null
   const [loading, setLoading] = useState(true)
   const [reloadCount, setReloadCount] = useState(0)
   useEffect(() => {
+    if (!scope) return
     let disposed = false
+    setLoading(true)
+    setFailure(null)
     // お見積もりへ移る間は読み込み中のままにする（移り終わるまでに失敗の1枚を出さない）。
     let redirecting = false
     void api.musuboOnboardingPricing.get().then((result) => {
-      if (disposed) return
-      if (!result.success) { setError(new Error(result.error)); return }
+      if (disposed || generation !== staffIdentityGeneration()) return
+      if (!result.success) { setFailure({ scope, error: new Error(result.error) }); return }
       if (result.data.quoteId) {
         redirecting = true
         router.replace(`/hq/onboarding/quotes?id=${encodeURIComponent(result.data.quoteId)}`)
         return
       }
-      setState(result.data)
-    }).catch((caught: unknown) => { if (!disposed) setError(caught) })
-      .finally(() => { if (!disposed && !redirecting) setLoading(false) })
+      if (!isPricingConditionReady(result.data.condition)) throw new Error('Pricing condition unavailable')
+      setLoaded({ scope, data: result.data })
+    }).catch((caught: unknown) => { if (!disposed && generation === staffIdentityGeneration()) setFailure({ scope, error: caught }) })
+      .finally(() => { if (!disposed && generation === staffIdentityGeneration() && !redirecting) setLoading(false) })
     return () => { disposed = true }
-  }, [router, reloadCount])
-  const retryLoad = () => { setError(null); setLoading(true); setReloadCount(count => count + 1) }
-  if (loading) return <ListState kind="loading" title="利用料金を読み込んでいます" />
+  }, [router, reloadCount, scope, generation])
+  const retryLoad = () => { setFailure(null); setLoading(true); setReloadCount(count => count + 1) }
+  const state = loaded?.scope === scope ? loaded.data : null
+  if (identityFailed) return <PricingLoadFailure error={null} onRetry={retryIdentity} />
+  if (!scope || loading || (!state && !error)) return <ListState kind="loading" title="利用料金を読み込んでいます" />
   if (error || !state) return <PricingLoadFailure error={error} onRetry={retryLoad} />
-  const key = registrationStorageKey(pricingDraftKey, readStaffIdentity())
+  const key = registrationStorageKey(pricingDraftKey, identity)
   return <PricingQuoteFlow key={key} condition={state.condition} initialSelection={readSelection(key) ?? state.selection ?? undefined}
     onSaveAndClose={selection => {
       if (!key) throw new Error('pricing draft identity unavailable')
