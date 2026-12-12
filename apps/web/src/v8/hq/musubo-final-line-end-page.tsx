@@ -64,17 +64,12 @@ export default function MusuboFinalLineEndPage() {
     }
   }
 
-<<<<<<< HEAD
   if (loading) return <PageLoadFrame title="LINEの利用終了"><ListState kind="loading" title="利用終了の状態を確認しています" /></PageLoadFrame>
-  if (!end) return <PageLoadFrame title="LINEの利用終了"><ListState kind="error" title="利用終了の状態を表示できませんでした" /></PageLoadFrame>
-=======
-  if (loading) return <ListState kind="loading" title="利用終了の状態を確認しています" />
   // 利用終了はオーナーだけの操作。403 はオーナーへ頼む1枚、429（混み合い）は共通の待ち案内、
   // 通信の失敗はその場で読み直す。
-  if (!end && isForbidden(loadFailure)) return <BillingForbidden ask="owner" />
-  if (!end) return <ListState kind="error" error={loadFailure} permissionScope="owner"
-    title={isForbiddenOrRateLimited(loadFailure) ? undefined : '利用終了の状態を表示できませんでした'} onRetry={retryLoad} />
->>>>>>> ac450b93a8
+  if (!end && isForbidden(loadFailure)) return <PageLoadFrame title="LINEの利用終了"><BillingForbidden ask="owner" /></PageLoadFrame>
+  if (!end) return <PageLoadFrame title="LINEの利用終了"><ListState kind="error" error={loadFailure} permissionScope="owner"
+    title={isForbiddenOrRateLimited(loadFailure) ? undefined : '利用終了の状態を表示できませんでした'} onRetry={retryLoad} /></PageLoadFrame>
   const schedule: LastLineEndSchedule = {
     billingState: end.billingState === 'trialing' ? 'trialing' : 'active',
     interval: end.interval,

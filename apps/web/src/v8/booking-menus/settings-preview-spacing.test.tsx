@@ -42,6 +42,9 @@ it('アカウントのメニュー準備完了なら0件でも案内を保ち、
   expect(content(container).getAttribute('data-content-spacing')).toBe('notice-after-preview')
   expect(screen.getByRole('button', { name: 'LINEでの見え方を見る' })).toBeTruthy()
   expect(screen.getAllByRole('link', { name: 'お客さまに見える画面を確かめる' }).length).toBeGreaterThan(0)
+  const inlinePreview = container.querySelector('aside[data-template-region="preview"]')
+  expect(inlinePreview).not.toBeNull()
+  expect(inlinePreview?.textContent).toContain('お客さまの予約画面')
 })
 it('読込中・失敗の本文は既定の余白口のまま、準備できた時だけ切り替わる', async () => {
   let resolve!: (data: { menus: never[] }) => void

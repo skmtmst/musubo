@@ -29,7 +29,7 @@ export default function BookingSettingsView({ accountId, tab, previewUrl, tabNod
   /* つなぐ前（UteeA）も右の欄を出さない。 */
   const paymentsWide = tab === 'payments' && (paymentsView === 'records' || paymentsView === 'events')
   /* 担当スタッフは割り当て方（QJMoY）が入って横いっぱいの表になった。スマホの見本は出さない。 */
-  const withoutPreview = tab === 'menus' || tab === 'photos' || tab === 'channels' || tab === 'payments' || tab === 'staff' || tab === 'passes'
+  const withoutPreview = tab === 'photos' || tab === 'channels' || tab === 'payments' || tab === 'staff' || tab === 'passes'
   const currentSummary: ChannelsSummary = channelsSummary?.accountId === accountId ? channelsSummary : { accountId: accountId ?? '', status: 'loading', data: null, conflicts: 0 }
   const previewContent = tab === 'rules' && noticePreview ? noticePreview : <>
             <PreviewFirst preview={<> <p className={styles.sideTitle}>お客さまの予約画面</p>
@@ -65,10 +65,8 @@ export default function BookingSettingsView({ accountId, tab, previewUrl, tabNod
             />}
 
 
-        actions={tab === 'passes' ? <PermissionGatedButton allowed={canEditSettings} variant="primary" href="/booking/passes/new">回数券・月謝を作る</PermissionGatedButton> : tab === 'menus' ? <>
-          <PreviewLauncher title="お客さまの予約画面" label="LINEでの見え方を見る">{previewContent}</PreviewLauncher>
-          {previewUrl ? <Button href={previewUrl} external><Smartphone size={16} aria-hidden="true" />お客さまに見える画面を確かめる</Button> : null}
-        </> : undefined}
+        actions={tab === 'passes' ? <PermissionGatedButton allowed={canEditSettings} variant="primary" href="/booking/passes/new">回数券・月謝を作る</PermissionGatedButton> : undefined}
+        hidePreviewWhenNarrow
         preview={tab === 'payments' && accountId && !paymentsWide ? <PaymentsSideV8 accountId={accountId} menus={menus} connected={paymentsConnected} /> : withoutPreview ? undefined : previewContent}
         previewToggle={tab === 'payments' && accountId && !paymentsWide ? (
           /* 狭い幅（1152）：右の欄を畳み、「メニューごとの支払い方法」を窓で開く。 */

@@ -302,7 +302,7 @@ export function MenusTabV8({ accountId, menus, status, error, menuCount, canEdit
           <DataTable label="予約メニュー" columnSizing="content" columnLayout={{
             headHeight: 'var(--polish-table-head)',
             rowHeight: 'auto', gap: 'var(--tpl-bm-12)', padding: 'var(--tpl-bm-8)',
-            headPadding: 'var(--tpl-bm-8)', bodyTextSize: 'var(--text-label)', collapseScope: 'page',
+            headPadding: 'var(--tpl-bm-8)', bodyTextSize: 'var(--text-label)',
           }}>
           <thead><TableHeadRow className={styles.tableHead} data-table-layout="columns">
             <Th className={styles.colOrder} />

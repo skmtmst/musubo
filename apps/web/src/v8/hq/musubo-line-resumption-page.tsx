@@ -1,14 +1,8 @@
 'use client'
 
-<<<<<<< HEAD
 import PageLoadFrame from '@/components/templates/page-load-frame'
-
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
-
-import { useCallback, useEffect, useState } from 'react'
-=======
 import { useCallback, useEffect, useRef, useState } from 'react'
->>>>>>> ac450b93a8
 import { useRouter } from 'next/navigation'
 import { api, ApiError } from '@/lib/api'
 import type { MusuboLineResumptionState } from '@/lib/api/features/musubo-line-resumption'
@@ -19,7 +13,7 @@ import BillingForbidden from './billing-forbidden'
 import Button from '@/components/shared/button'
 import TextLink from '@/components/shared/text-link'
 import Notice from '@/components/shared/notice'
-import { PageHeading } from '@/components/templates/page-frame'
+import { PageFrame, PageHeading } from '@/components/templates/page-frame'
 import StepUpPrompt, { isStepUpRequired, type StepUpRequest } from '@/components/step-up-prompt'
 import { LineResumptionComplete, LineResumptionConnectionRecovery, LineResumptionPaymentRecovery,
   LineResumptionHandover, LineResumptionReview } from './line-resumption'
@@ -179,11 +173,6 @@ export function MusuboLineResumptionCompletePage() {
       return { status: 'failed', failure: caught }
     }
   }, [])
-<<<<<<< HEAD
-  if (!view) return <PageLoadFrame title="LINEの利用再開">{<ListState kind={error ? 'error' : 'loading'}
-    title={error || '利用再開の結果を確認しています'} />}</PageLoadFrame>
-  return <LineResumptionComplete view={view} onAccounts={() => router.push('/accounts')} />
-=======
   // 最新の読み込みの結果だけを使う。捨てた読み込み（開発時の二重実行・閉じた画面）の古い応答で上書きしない。
   const request = useRef(0)
   const reload = useCallback(async (showLoading: boolean) => {
@@ -203,17 +192,16 @@ export function MusuboLineResumptionCompletePage() {
     return () => { request.current += 1 }
   }, [reload])
   if (view) return <LineResumptionComplete view={view} onAccounts={() => router.push('/accounts')} />
-  if (status === 'loading') return <ListState kind="loading" title="利用再開の結果を確認しています" />
-  if (status === 'pending') return <ResumptionChecking rechecking={rechecking} onRecheck={() => void reload(false)} />
-  if (status === 'not_resumed') return <ListState kind="error" title="利用の再開はまだ完了していません"
+  if (status === 'loading') return <PageLoadFrame title="LINEの利用再開"><ListState kind="loading" title="利用再開の結果を確認しています" /></PageLoadFrame>
+  if (status === 'pending') return <PageFrame kind="detail" heightMode="content"><ResumptionChecking rechecking={rechecking} onRecheck={() => void reload(false)} /></PageFrame>
+  if (status === 'not_resumed') return <PageLoadFrame title="LINEの利用再開"><ListState kind="error" title="利用の再開はまだ完了していません"
     description="再開の手続きが終わっていません。再開時の料金を確かめて、手続きを進めてください。"
-    action={<TextLink href={reviewPath}>再開の手続きへ進む</TextLink>} />
-  if (isForbidden(failure)) return <BillingForbidden ask="owner" />
+    action={<TextLink href={reviewPath}>再開の手続きへ進む</TextLink>} /></PageLoadFrame>
+  if (isForbidden(failure)) return <PageLoadFrame title="LINEの利用再開"><BillingForbidden ask="owner" /></PageLoadFrame>
   // 429（混み合い）は共通の待ち案内に任せる。
   const sharedCopy = isForbiddenOrRateLimited(failure)
-  return <ListState kind="error" error={failure} permissionScope="owner"
+  return <PageLoadFrame title="LINEの利用再開"><ListState kind="error" error={failure} permissionScope="owner"
     title={sharedCopy ? undefined : '利用再開の結果を表示できませんでした'}
     description={sharedCopy ? undefined : '決済の結果をまだ確かめられていません。少し待ってから読み直してください。'}
-    onRetry={() => void reload(true)} />
->>>>>>> ac450b93a8
+    onRetry={() => void reload(true)} /></PageLoadFrame>
 }
