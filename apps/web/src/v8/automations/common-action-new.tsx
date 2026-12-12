@@ -1,5 +1,7 @@
 'use client'
 
+import CommonActionDetailsFields from './common-action-details-fields'
+
 import { requiredText } from '@/lib/form-requirement'
 import { knownValue } from '@/lib/known-value'
 const FIELD_REQUIREMENTS = {
@@ -215,13 +217,9 @@ export function CommonActionNew() {
     >
       {error ? <Notice tone="danger" message={error} /> : null}
 
-      <section className={styles.card} aria-labelledby="ca-what">
-        <div className={styles.cardHead}><h2 className={styles.cardTitle} id="ca-what">どんなアクションか</h2></div>
-        <Field label="名前" htmlFor="ca-name" error={inputError?.target === 'ca-name' ? inputError.message : undefined} requirement={FIELD_REQUIREMENTS.name}>
-          <SaveErrorField names={["name"]}><TextField id="ca-name" value={name} maxLength={120} placeholder="例：購入のお礼" onChange={(event) => { setName(event.target.value); if (inputError?.target === 'ca-name') setInputError(null) }} /></SaveErrorField>
-        </Field>
-        <Field label="説明"><SaveErrorField names={["description"]}><TextField value={description} maxLength={200} placeholder="使う場面や目的を書きます" onChange={(event) => setDescription(event.target.value)} /></SaveErrorField></Field>
-      </section>
+      <CommonActionDetailsFields nameId="ca-name" name={name} description={description} descriptionMaxLength={200}
+        nameError={inputError?.target === 'ca-name' ? inputError.message : undefined}
+        onNameChange={value => { setName(value); if (inputError?.target === 'ca-name') setInputError(null) }} onDescriptionChange={setDescription} />
 
       <section className={styles.card} aria-labelledby="ca-steps">
         <div className={styles.cardHead}>

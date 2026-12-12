@@ -331,7 +331,7 @@ function FriendAddRunDetailInner() {
           ) : null}{retryReviewRequired ? <Button variant="text" size="inline" onClick={() => void load()}>最新の実行状態を確認する</Button> : null} </>} >{bandNote}</Notice>
       ) : null}
 
-      <LogEntryCopy canCopy={canManage} entry={{ occurredAt: detail.processedAt ?? detail.receivedAt, target: displayName, status: routingAction(detail.status, detail.errorCode), reason: deliveryUnknown ? '届いたか分からないため、自動では送り直しません。' : runFailed ? safeErrorMessage(detail.errorCode) ?? '処理を完了できませんでした。' : '処理の記録を確認してください。' }} />
+      <LogEntryCopy targetLabel="記録の概要（時刻・相手・結果・理由）" canCopy={canManage} entry={{ occurredAt: detail.processedAt ?? detail.receivedAt, target: displayName, status: routingAction(detail.status, detail.errorCode), reason: deliveryUnknown ? '届いたか分からないため、自動では送り直しません。' : runFailed ? safeErrorMessage(detail.errorCode) ?? '処理を完了できませんでした。' : '処理の記録を確認してください。' }} />
       <Card variant="form" contentPadding="var(--polish-space-section)" gap="var(--tpl-rule-row-gap)" aria-labelledby="friend-add-run-steps">
         <div className={styles.cardHead}>
           <h3 id="friend-add-run-steps" className={styles.cardTitle}>行ったこと</h3>
@@ -339,7 +339,7 @@ function FriendAddRunDetailInner() {
         </div>
         <ol className={styles.steps}>
           {messageSent ? (
-            <li data-state="ok"><Card layout="horizontal" padding="compact" gap="var(--tpl-rule-row-gap)" className={styles.step} data-state="ok">
+            <li data-state="ok"><Card layout="horizontal" padding="compact" gap="var(--tpl-rule-row-gap)" className={styles.step} surface="muted" data-state="ok">
               <CheckCircle2 size={20} className={styles.stepIcon} aria-hidden="true" />
               <span className={styles.stepIndex}>1</span>
               <span className={styles.stepText}>
@@ -353,7 +353,7 @@ function FriendAddRunDetailInner() {
             const message = state === 'ng' ? safeErrorMessage(action.errorCode) : null
             const time = jstClock(action.completedAt ?? action.startedAt)
             return (
-              <li key={action.id} data-state={state}><Card layout="horizontal" padding="compact" gap="var(--tpl-rule-row-gap)" className={styles.step} data-state={state} surface={state === 'ng' ? 'danger' : 'standard'}>
+              <li key={action.id} data-state={state}><Card layout="horizontal" padding="compact" gap="var(--tpl-rule-row-gap)" className={styles.step} data-state={state} surface={state === 'ng' ? 'danger' : 'muted'}>
                 {state === 'ok' ? <CheckCircle2 size={20} className={styles.stepIcon} aria-hidden="true" />
                   : state === 'ng' ? <XCircle size={20} className={`${styles.stepIcon} ${styles.failedIcon}`} aria-hidden="true" />
                     : <Clock size={20} className={`${styles.stepIcon} ${styles.waitIcon}`} aria-hidden="true" />}

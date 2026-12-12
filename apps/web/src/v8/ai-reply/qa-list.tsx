@@ -1,5 +1,7 @@
 'use client'
 
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import { PAGE_SIZES, pageSizeOptions } from '@/components/shared/page-size-options'
 
 /*
@@ -7,6 +9,8 @@ import { PAGE_SIZES, pageSizeOptions } from '@/components/shared/page-size-optio
  * 要件 G2 §2-1・§2-2・§2-6・§4（AI-02・07・08・20・21・23・24）。
  * 見出しの右に［取り込む（PDF・Web）］［Q&A を追加］、タブ、AI の使い方の帯、探す・状態・件数、平らな表。
  */
+
+
 import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { MessageSquareText, Plus, Upload } from 'lucide-react'
@@ -153,8 +157,8 @@ export default function QaListV8() {
       </div>}
       toolbar={<ListToolbarFrame singleRow><ListToolbarRow>
         <ListToolbarSearchSlot search={{ placeholder: '質問・答えで探す', value: url.q, onChange: (q) => setUrl({ q, page: '1' }), width: 280 }} />
-        <Select size="content" aria-label="状態" label="状態" value={url.status} options={STATUS_OPTIONS} onChange={(status) => setUrl({ status, page: '1' })} />
-        <ListToolbarEnd>
+
+        <ListToolbarEnd><FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "qa-list-state", label: "状態", defaultValue: "", value: url.status, options: STATUS_OPTIONS, onChange: (status) => setUrl({ status, page: '1' }) })]} />
           <Select size="page-size" aria-label="表示件数" value={String(size)} options={pageSizeOptions(PAGE_SIZES)} onChange={(next) => setUrl({ size: next, page: '1' })} />
         </ListToolbarEnd>
       </ListToolbarRow></ListToolbarFrame>}

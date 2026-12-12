@@ -7,7 +7,7 @@ export const PRIORITY_FILTER = [
 ]
 
 export const SORT_OPTIONS = [
-  { value: 'priority', label: '並び' },
+  { value: 'priority', label: '優先度順' },
   { value: 'newest', label: '新しい順' },
   { value: 'oldest', label: '古い順' },
 ]

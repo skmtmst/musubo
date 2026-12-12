@@ -49,12 +49,16 @@ const recipes = [
   { source: 'v8/forms/list-dialogs.tsx', path: '/form-submissions', open: async page => { await rowMenu(page, 'アーカイブ') } },
   { source: 'v8/affiliates/dialogs.tsx', path: '/affiliates?tab=payment', open: async page => { await page.locator('main tbody button').first().click() } },
   { source: 'v8/hq-templates/saved-distribution-dialog.tsx', path: '/hq/templates?item=visual-hq-tpl-autumn&mode=edit', open: async page => { await page.getByRole('textbox', { name: 'テンプレート名', exact: true }).fill('操作帯の確認'); await button(page, '保存する').click() } },
-  { source: 'v8/webhooks/interactions.tsx', path: '/webhooks?tab=interactions', after: async page => { await button(page, '技術的な記録を開く').click(); await button(page, '技術的な記録を閉じる').waitFor() }, open: async page => { await rowMenu(page, '中身を見る') } },
   { source: 'v8/restaurant/google/post-media-picker-dialog.tsx', path: '/restaurant-test/google?tab=posts&view=new&kind=standard', open: async page => { await button(page, '登録メディアから選択する').click() } },
   { source: 'v8/contents/media-upload-dialog.tsx', path: '/contents', open: async page => { await button(page, /メディアを登録|ファイルを入れる/).click() } },
   { source: 'v8/contents/list.tsx', path: '/contents', open: async page => { await page.locator('main [data-qa-open="YfTfJ"]').first().click(); await page.getByRole('menuitem', { name: '削除する', exact: true }).click() } },
   { source: 'components/templates/create-dialog.tsx', path: '/templates/edit?kind=rich_message', dialogTitle: 'リッチメッセージを作る', open: async page => { await page.getByRole('dialog', { name: 'リッチメッセージを作る', exact: true }).waitFor() } },
   { source: 'v8/auto-replies/quick-create.tsx', path: '/auto-replies', open: async page => { await menu(page, /ルールを作る/, 'かんたんに作る') } },
+]
+
+// 補助操作が本文へ移った画面も、実画面で開閉と配置を見張る。
+const bodyRecipes = [
+  { source: 'v8/webhooks/interactions.tsx', path: '/webhooks?tab=interactions', bodyAction: true, after: async page => { await button(page, '技術的な記録を開く').click(); await button(page, '技術的な記録を閉じる').waitFor() }, open: async page => { await rowMenu(page, '中身を見る') } },
 ]
 
 // 呼び出し側が増えたら実画面の経路も必要。上限・例外の許可表にはしない。
@@ -77,7 +81,7 @@ test('every leadingAction caller has a browser recipe', () => {
   assert.deepEqual(recipes.map(row => `${row.source}#${row.index ?? 0}`).sort(), found.sort())
 })
 
-for (const width of [1152, 1440]) for (const recipe of recipes) test(`leading actions ${width} ${recipe.source}#${recipe.index ?? 0}`, async () => {
+for (const width of [1152, 1440]) for (const recipe of [...recipes, ...bodyRecipes]) test(`leading actions ${width} ${recipe.source}#${recipe.index ?? 0}`, async () => {
   styleDashboardMock('PUT', '/api/dashboard/style', new URLSearchParams(), { style: 'standard' })
   const key = recipe.source.replaceAll('/', '-').replace('.tsx', '') + `-${recipe.index ?? 0}`
   const dir = join(process.env.V8_GUARD_ARTIFACT_DIR || '/tmp/v8-guard', 'dialog-leading', String(width), key)
@@ -115,6 +119,25 @@ for (const width of [1152, 1440]) for (const recipe of recipes) test(`leading ac
     if (recipe.dialogTitle) await page.getByRole('dialog', { name: recipe.dialogTitle, exact: true }).waitFor()
     const dialogs = page.locator('[role="dialog"], [role="alertdialog"]').filter({ visible: true })
     await dialogs.last().waitFor()
+    if (recipe.bodyAction) {
+      const dialog = dialogs.last()
+      const body = dialog.locator('[data-dialog-content]')
+      const open = body.getByRole('button', { name: '技術的な記録を開く', exact: true })
+      await open.waitFor()
+      assert.equal(await dialog.locator('[data-dialog-action-leading]').count(), 0, '技術的な記録の操作を下の帯に戻さない')
+      assert.equal(await dialog.locator('[data-window-actions]').getByRole('button', { name: /技術的な記録/ }).count(), 0)
+      normal = await capture('normal')
+      assert.deepEqual(normal, [])
+      await recipe.after(page)
+      await body.locator('[data-log-record-json]').waitFor()
+      changed = await capture('changed')
+      assert.deepEqual(changed, [])
+      await body.getByRole('button', { name: '技術的な記録を閉じる', exact: true }).click()
+      await open.waitFor()
+      assert.equal(await body.locator('[data-log-record-json]').count(), 0, '閉じると技術的な記録を隠す')
+      assert.deepEqual(errors, [], '画面の未処理エラー0')
+      return
+    }
     if (recipe.noLeading) {
       await dialogs.last().getByRole('button', { name: '保存する', exact: true }).waitFor()
       assert.equal(await dialogs.last().locator('[data-dialog-action-leading]').count(), 0)

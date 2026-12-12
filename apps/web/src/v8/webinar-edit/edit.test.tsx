@@ -195,7 +195,10 @@ describe('V8 ウェビナーの編集', () => {
     const tabs = host.querySelector('[role="tablist"]')
     expect(tabs?.textContent).toContain('参加者 124')
     expect(tabs?.querySelector('[aria-current="page"]')?.textContent).toBe('参加者 124')
-    expect(host.textContent).toContain('視聴完了 71')
+    const filters = host.querySelector<HTMLButtonElement>('button[aria-label^="よく使う絞り込み"]')!
+    await act(async () => { filters.click() })
+    expect(document.body.textContent).toContain('視聴完了71')
+    await act(async () => { filters.click() })
     expect(host.textContent).toContain('平均離脱時間 —')
     expect(host.textContent).not.toContain('平均 6分で離脱')
     expect(host.textContent).toContain('見ていない・見逃し案内の対象')

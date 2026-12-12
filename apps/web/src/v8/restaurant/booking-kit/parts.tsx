@@ -132,7 +132,7 @@ export function RsDialog({ open, title, titleNote, titleSize, width, exactWidth 
       designWidth={width}
       exactDesignWidth={exactWidth}
       designMinHeight={minHeight}
-      designTop={top}
+      designTop={guideSlot ? top : minHeight !== undefined ? 16 : top}
       designHeaderHeight={headerHeight}
       designContentPadding={contentPadding ?? (actionsPlacement === 'footer' ? 'var(--space-16) var(--space-24) 0' : undefined)}
       designFooterPadding={actionsPlacement === 'footer' ? `${footerNote && footerNotePlacement === 'above' ? '0' : footerTop} var(--space-24) var(--space-20)` : undefined}
@@ -140,7 +140,7 @@ export function RsDialog({ open, title, titleNote, titleSize, width, exactWidth 
       footer={footer}
       designNode={designNode}
       guideSlot={guideSlot}
-      fitViewport={Boolean(guideSlot)}
+      fitViewport
       onCancel={onCancel}
     >
       {onSubmit ? (

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseFavoriteFilter } from '@/test-utils/favorite-filters'
 import React from 'react'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -146,9 +147,9 @@ describe('運営のお問い合わせ：集計・一覧再取得・契約先読�
     render(<OpsSupportV8 />)
     expect(await screen.findByText('件名1')).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: /状態で絞る/ }))
-    const inProgress = [...document.querySelectorAll('[role="option"]')].find((el) => el.textContent?.includes('対応中')) as HTMLElement
-    fireEvent.click(inProgress.querySelector('button') ?? inProgress)
+    await chooseFavoriteFilter(/^対応中/)
+    expect(screen.getByRole('button', { name: /^よく使う絞り込み：対応中/ }).getAttribute('data-filter-active')).toBe('true')
+    await waitFor(() => expect(net.tickets).toHaveBeenLastCalledWith(expect.objectContaining({ stage: 'in_progress' })))
 
     expect(await screen.findByText(/チケットの一覧を更新できませんでした/)).toBeTruthy()
     const listSection = screen.getByLabelText('チケットの一覧')

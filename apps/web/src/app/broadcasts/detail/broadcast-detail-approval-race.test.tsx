@@ -47,7 +47,7 @@ vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/a
         send: net.send,
         get: (id: string) => Promise.resolve({ success: true, data: {
           id, title: `配信 ${id}`, messageType: 'text', messageContent: '本文', targetType: 'all', targetTagId: null,
-          status: 'scheduled', scheduledAt: '2026-10-09T01:00:00.000Z', sentAt: null, totalCount: 0, successCount: 0,
+          status: 'draft', scheduledAt: null, sentAt: null, totalCount: 0, successCount: 0,
           createdAt: '2026-09-09T00:00:00.000Z', lineAccountId: 'acc-1', accountIds: null, dedupPriority: null,
           failedAccountIds: null, trackLinks: false,
         } as unknown as ApiBroadcast }),
@@ -106,7 +106,7 @@ it('承認の本人確認と送信の本人確認を分け、送信のやり直�
   net.approve.mockRejectedValueOnce(new ApiError(401, 'API error: 401', 'STEP_UP_REQUIRED'))
   net.send.mockRejectedValueOnce(new ApiError(401, 'API error: 401', 'STEP_UP_REQUIRED'))
   await view.render(<BroadcastDetailPage />); await settle()
-  await click(buttonByText(view.host, '承認して送る')); await settle()
+  await click(buttonByText(view.host, '承認して今すぐ送る')); await settle()
   await act(async () => { fireEvent.change(screen.getByLabelText('1桁目'), { target: { value: '123456' } }) }); await settle()
   expect(net.approve).toHaveBeenCalledTimes(2)
   expect(net.send).toHaveBeenCalledTimes(1)

@@ -97,7 +97,7 @@ it('定義編集や状態変更の前に未保存の画面内操作を確かめ�
   try {
     fireEvent.click(screen.getByRole('button', { name: '定義を編集' }))
     fireEvent.click(screen.getByRole('button', { name: '削除する', exact: true }))
-    fireEvent.click(screen.getByRole('button', { name: '最新の結果をもう一度読む' }))
+    fireEvent.click(screen.getByRole('button', { name: '保存済みの結果を読み直す' }))
     fireEvent.click(screen.getByRole('button', { name: '集計する', exact: true }))
     expect(listener).toHaveBeenCalledTimes(4)
     expect(screen.queryByRole('alertdialog')).toBeNull()

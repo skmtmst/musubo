@@ -253,12 +253,12 @@ describe('V8 予約の通し：受ける→取り消す', () => {
     // 確定ずみには赤文字のボタン「キャンセル」がある（destructive の窓）。
     await waitFor(() => {
       const found = [...host.querySelectorAll('button')].find(
-        (b) => b.textContent === 'キャンセル' && b.className.includes('text-danger'),
+        (b) => b.textContent === 'キャンセル' && b.getAttribute('data-variant') === 'text',
       )
       expect(found, '赤文字のキャンセルボタンが見つかりません').toBeTruthy()
     })
     const decideCancel = [...host.querySelectorAll('button')].find(
-      (b) => b.textContent === 'キャンセル' && b.className.includes('text-danger'),
+      (b) => b.textContent === 'キャンセル' && b.getAttribute('data-variant') === 'text',
     ) as HTMLButtonElement
     fireEvent.click(decideCancel)
     const dialog = await screen.findByRole('alertdialog')

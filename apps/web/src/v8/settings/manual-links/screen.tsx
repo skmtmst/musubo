@@ -1,5 +1,7 @@
 'use client'
 
+import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 /*
  * ★V8 マニュアルの対応表（Pencil 、状態は ）。
  *
@@ -16,7 +18,7 @@ import StatusBadge from '@/components/shared/status-badge'
 import { RowActions } from '@/components/shared/row-actions'
 import { formatDate, formatNumber } from '@/lib/format'
 import { emptyValue } from '@/components/shared/empty-value'
-import SegmentedControl from '@/components/shared/segmented'
+
 import Notice from '@/components/shared/notice'
 import { TextField } from '@/components/shared/text-field'
 import ListState from '@/components/shared/list-state'
@@ -110,15 +112,10 @@ export default function ManualLinksScreen() {
 
       <ListToolbar
         search={{ value: query, onChange: setQuery, placeholder: '画面の番号・画面名で探す' }}
-        filters={<SegmentedControl
-          aria-label="状態で絞り込む"
-          value={filter}
-          onChange={setFilter}
-          options={[
+        favoriteFilters={{ groups: [favoriteFilterChoices({ id: "screen-state", label: "状態で絞り込む", defaultValue: "all", value: filter, options: [
             { value: 'all', label: 'すべて' },
             { value: 'broken', label: '開けない', count: brokenCount },
-          ]}
-        />}
+          ], onChange: setFilter })] }}
         trailing={<>
           <span className={styles.schedule}>{SCHEDULE}</span>
           <Button lockedReason={permissionReason} variant="secondary" disabled={checking || staff === null} onClick={() => void checkAll()} busy={checking} busyLabel="確かめています…"><RefreshCw aria-hidden="true" />いま全部を確かめる</Button>
@@ -146,7 +143,7 @@ export default function ManualLinksScreen() {
             <span className={styles.brokenNote}>直すまで、その画面の「マニュアル」は押しても何も出ません。</span>
           </p>
         ) : null}
-        <GridTable className={styles.table} label={`画面とマニュアルの対応 ${formatNumber(total)} 件`} design={{ columns: 'var(--sett-manual-columns)', gap: 'var(--tpl-sb-tbl-gap)', padding: 'var(--tpl-sb-tbl-pad)', rowPadding: 'var(--tpl-sb-tbl-row-pad)', fontSize: 'var(--tpl-sb-tbl-head)', color: 'var(--color-ink)' }}>
+        <GridTable className={styles.table} label={`画面とマニュアルの対応 ${formatNumber(total)} 件`} design={{ columns: 'var(--tpl-sb-ml-col-id) minmax(0, 1.3fr) minmax(0, 1.1fr) minmax(0, 0.9fr) var(--tpl-sb-ml-col-status) var(--tpl-sb-ml-col-action)', gap: 'var(--tpl-sb-tbl-gap)', padding: 'var(--tpl-sb-tbl-pad)', rowPadding: 'var(--tpl-sb-tbl-row-pad)', fontSize: 'var(--tpl-sb-tbl-head)', color: 'var(--color-ink)' }}>
           <div role="rowgroup">
             <GridHeadRow>
               <GridCell role="columnheader">画面の番号</GridCell>

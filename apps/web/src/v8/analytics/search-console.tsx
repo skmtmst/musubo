@@ -1,8 +1,11 @@
 'use client'
+import { ListToolbarFieldRow } from '@/components/shared/list-toolbar'
+import { CsvActionButton } from '@/components/shared/button'
+
 import { ListPageStats } from '@/components/templates/list-page'
 import { ValueBarChart } from '@/components/shared/charts'
 import { useEffect, useState } from 'react'
-import { Download, Eye, ListOrdered, MousePointerClick, Percent, SlidersHorizontal } from 'lucide-react'
+import { Eye, ListOrdered, MousePointerClick, Percent, SlidersHorizontal } from 'lucide-react'
 import { DashboardColumns, ListPage } from '@/components/templates'
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
@@ -139,8 +142,8 @@ export default function SearchConsoleV8() {
   return <ListPage
     boardId="h1G4d"
     title="Search Console"
-    help={<>Google の検索から、どのキーワード・どのページで人が来たかを見ます。サイトスクリプトとつなぐと、検索から友だち追加までを結べます。</>}
-    actions={<Button variant="secondary" onClick={exportCsv} disabled={!data || loading}><Download size={16} aria-hidden="true" />CSVで書き出す</Button>}
+    help={<>Google の検索から、どのキーワード・どのページで人が来たかを見ます。Webサイト計測タグとつなぐと、検索から友だち追加までを結べます。</>}
+    actions={<CsvActionButton onClick={exportCsv} disabled={!data || loading}>CSVで書き出す</CsvActionButton>}
   >
     {loading ? <div className={styles.body} data-gap="tab"><DelayedSkeleton loading skeleton={<Skeleton className="block h-36 w-full rounded-card" />} /></div>
       : loadError ? <div className={styles.body} data-gap="tab"><ListState kind="error" error={loadError} onRetry={() => setAttempt((current) => current + 1)} /></div>
@@ -160,13 +163,13 @@ export default function SearchConsoleV8() {
           })}
         </KpiBand></ListPageStats>
         <div className={styles.body} data-gap="tab">
-          <div className={styles.controls} data-gap="narrow">
+          <ListToolbarFieldRow>
             <div className={styles.property}><Field label="対象プロパティ"><SaveErrorField names={["siteUrl","data.siteUrl","site_url","data.site_url"]}><TextField id="search-property" readOnly value={data.siteUrl} title={data.siteUrl} /></SaveErrorField></Field></div>
             <StatePill tone="ok">連携中</StatePill>
             {periodControl}
             <span className={styles.spacer} />
             {settingsButton}
-          </div>
+          </ListToolbarFieldRow>
           <Card variant="form" aria-labelledby="sc-trend-title">
             <CardHeader size="stacked" titleId="sc-trend-title" title="検索クリックの推移（日別クリック数）" />
             {data.daily.length === 0 ? <ListState kind="empty" title="期間内のデータがありません" description="集計期間を変えると、ここに推移が出ます。" /> : <>
@@ -186,7 +189,7 @@ export default function SearchConsoleV8() {
               })}</tbody></DataTable>
             </Card>
           </div>
-          <Notice tone="info" title={`集計期間 ${data.startDate}〜${data.endDate} ／ 読み取り専用で取得・最終更新 ${formatDateTime(data.fetchedAt)}`}>見かたの注意：Search Console のデータは反映まで2〜3日かかります。直近の数字は出ません。掲載順位は平均値です。「検索から友だち追加」はサイトスクリプトで結びついた分だけを数えるものですが、その突き合わせはまだありません。</Notice>
+          <Notice tone="info" title={`集計期間 ${data.startDate}〜${data.endDate} ／ 読み取り専用で取得・最終更新 ${formatDateTime(data.fetchedAt)}`}>見かたの注意：Search Console のデータは反映まで2〜3日かかります。直近の数字は出ません。掲載順位は平均値です。「検索から友だち追加」はWebサイト計測タグで結びついた分だけを数えるものですが、その突き合わせはまだありません。</Notice>
         </div>
       </>}
   </ListPage>

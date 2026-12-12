@@ -162,14 +162,17 @@ describe('作る①（dnzqC）', () => {
     expect(name.getAttribute('aria-required')).toBe('true')
     fireEvent.click(screen.getByRole('button', { name: 'シナリオを作るの説明' }))
     expect(screen.getByText('名前とフォルダを決め、配信方式を選んでから1通目を設定します。作ったあとは配信方式を変えられません。')).toBeTruthy()
+    /* 押せる保存：作る時もシナリオ名が空のまま押せ、押すと作らずに欄を赤くして「保存できません」を出す。 */
     const save = screen.getByRole('button', { name: /この方式で保存する/ }) as HTMLButtonElement
-    expect(save.disabled).toBe(true)
+    expect(save.disabled).toBe(false)
     expect(save.hasAttribute('data-permission-locked')).toBe(false)
-    expect(save.getAttribute('aria-description')).toBe('シナリオ名を入力してください')
-    expect(save.title).toBe('シナリオ名を入力してください')
+    expect(save.getAttribute('aria-description')).toBeNull()
     expect(document.querySelector('[data-template-region="footer"] [role="status"]')).toBeNull()
     fireEvent.click(save)
     expect(create).not.toHaveBeenCalled()
+    expect(document.querySelector('[role="alert"][data-missing-input]')?.textContent).toBe('保存できません。シナリオ名を入れてください。')
+    expect(name.getAttribute('aria-invalid')).toBe('true')
+    expect(document.getElementById('scenario-name-error')?.textContent).toBe('シナリオ名を入力してください')
   })
 
   test('はじめは「時刻で指定」を選び、図を押しても方式を替えられ、札は個別に読ませない', async () => {

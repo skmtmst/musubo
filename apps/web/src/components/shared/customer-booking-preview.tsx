@@ -11,7 +11,7 @@ function BookingFrame({look,accountName,kind}:{look:CustomerLook;accountName:str
  const frame=useRef<HTMLIFrameElement>(null),viewport=useRef<HTMLDivElement>(null)
  const [size,setSize]=useState({width:310,height:0})
  // 認証や余分なAPI応答を渡さず、表示に使う値だけを送る。
- const payload=useMemo(()=>({type:PREVIEW_CONFIG,kind,accountName,look:{preset:look.preset,primaryColor:look.primaryColor,backgroundColor:look.backgroundColor,headingFont:look.headingFont}}),[kind,accountName,look])
+ const payload=useMemo(()=>({type:PREVIEW_CONFIG,kind,accountName,look:{preset:look.preset,primaryColor:look.primaryColor,backgroundColor:look.backgroundColor,headingFont:look.headingFont,...(look.showFullSlots===undefined?{}:{showFullSlots:look.showFullSlots}),...(look.waitlistEnabled===undefined?{}:{waitlistEnabled:look.waitlistEnabled})}}),[kind,accountName,look])
  useLayoutEffect(()=>{
   const node=viewport.current;if(!node)return
   const measure=()=>setSize({width:node.clientWidth||310,height:node.clientHeight})

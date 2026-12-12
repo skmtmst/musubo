@@ -10,6 +10,7 @@ import Card from '../components/ui/card.js';
 import Button from '../components/ui/button/index.js';
 import BottomBar from '../components/ui/bottom-bar.js';
 import ConfirmDialog from '../components/ui/confirm-dialog.js';
+import { LiffInput } from '../components/forms/controls.js';
 import SegmentedControl from '../components/ui/segmented-control.js';
 import Icon from '../components/ui/icon.js';
 import LoadingView from '../components/loading-view.js';
@@ -23,7 +24,7 @@ import LoadErrorView from '../components/load-error-view.js';
 
 const USE_REASONS = new Set(['このクーポンは使えません', 'クーポンの設定を確認してください', 'まだクーポンの利用期間ではありません', 'クーポンの期限が切れています', 'このクーポンは使える回数に達しています']);
 const PARTIAL_MESSAGE = 'クーポンの使用を記録しました。使用後の処理に失敗したため、お店に確認してください';
-function useError(error: unknown): string {
+function couponUseError(error: unknown): string {
   if (error instanceof LiffApiError && (error.status === 409 || error.status === 404) && USE_REASONS.has(error.message)) return error.message;
   if (error instanceof LiffApiError && error.status === 401) return '使用結果を確認できませんでした。お店の方と確認し、LINEから画面を開き直してください。';
   return '使用結果を確認できませんでした。お店の方と確認してから、もう一度お試しください。';
@@ -117,6 +118,7 @@ function CouponDetailView({ id, onBack }: { id: string; onBack: () => void }) {
   const [state, setState] = useState<'loading' | 'ready' | 'missing' | 'failed'>('loading');
   const [attempt, setAttempt] = useState(0);
   const [confirm, setConfirm] = useState(false);
+  const [staffConfirmed, setStaffConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [justUsed, setJustUsed] = useState<{ at: string; note: string } | null>(null);
@@ -124,13 +126,13 @@ function CouponDetailView({ id, onBack }: { id: string; onBack: () => void }) {
   const saving = useRef(false);
   useEffect(() => {
     let current = true;
-    setState('loading'); setCoupon(null); setJustUsed(null); setConfirm(false); setError(''); pending.current = null;
+    setState('loading'); setCoupon(null); setJustUsed(null); setConfirm(false); setStaffConfirmed(false); setError(''); pending.current = null;
     api.coupons.detail(id).then((value) => { if (current) { setCoupon(value); setState('ready'); } })
       .catch((e) => { if (current) setState(e instanceof LiffApiError && e.status === 404 ? 'missing' : 'failed'); });
     return () => { current = false; };
   }, [id, attempt]);
   const use = useCallback(async () => {
-    if (!coupon || saving.current) return;
+    if (!coupon || !staffConfirmed || saving.current || justUsed) return;
     saving.current = true; setBusy(true); setError('');
     pending.current ??= requestId();
     try {
@@ -140,9 +142,9 @@ function CouponDetailView({ id, onBack }: { id: string; onBack: () => void }) {
       setJustUsed({ at: usedAtLabel(result.usedAt) || usedAtLabel(new Date().toISOString()), note: result.message === PARTIAL_MESSAGE ? PARTIAL_MESSAGE : '' });
       setConfirm(false);
     } catch (e) {
-      setError(useError(e));
+      setError(couponUseError(e));
     } finally { saving.current = false; setBusy(false); }
-  }, [coupon]);
+  }, [coupon, staffConfirmed, justUsed]);
   const canUse = coupon?.state === 'usable' && !justUsed;
   const reason = !coupon || justUsed ? '' : coupon.state === 'used' ? `このクーポンは使用済みです${usedAtLabel(coupon.lastUsedAt) ? `（${usedAtLabel(coupon.lastUsedAt)} に使用）` : ''}`
     : coupon.state === 'expired' ? 'クーポンの期限が切れています' : coupon.state === 'upcoming' ? `${coupon.startShort} から使えます` : '';
@@ -183,11 +185,16 @@ function CouponDetailView({ id, onBack }: { id: string; onBack: () => void }) {
     </main>
     {canUse ? <BottomBar>
       <p className="text-center text-xs text-liff-sub">お店の方の前で押してください</p>
-      <Button onClick={() => { setError(''); setConfirm(true); }}>使用済みにする</Button>
+      <Button onClick={() => { setError(''); setStaffConfirmed(false); setConfirm(true); }}>使用済みにする</Button>
     </BottomBar> : null}
     <ConfirmDialog open={confirm} title="使用済みにしますか？" description="お店の方に確認してから押してください。使用済みにすると元に戻せません。"
-      confirmLabel="使用済みにする" cancelLabel="キャンセル" busy={busy} error={error || undefined}
-      onConfirm={() => void use()} onCancel={() => { if (!busy) { setConfirm(false); setError(''); } }} />
+      confirmLabel="使用を確定する" cancelLabel="閉じる" confirmDisabled={!staffConfirmed} busy={busy} error={error || undefined}
+      onConfirm={() => void use()} onCancel={() => { if (!busy) { setConfirm(false); setStaffConfirmed(false); setError(''); } }}>
+      <label className="mt-4 flex min-h-11 items-center gap-3 text-sm text-ink">
+        <LiffInput type="checkbox" checked={staffConfirmed} disabled={busy} onChange={(event) => setStaffConfirmed(event.target.checked)} />
+        お店の方に確認しました
+      </label>
+    </ConfirmDialog>
   </>;
 }
 

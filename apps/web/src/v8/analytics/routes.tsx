@@ -10,7 +10,7 @@ import { formatYen } from '@line-crm/shared';
  * 呼ぶ口・合計の出し方・CSV は今の画面（RoutesOverviewTab）と同じ。
  */
 import { useMemo, useState, type ReactNode } from 'react'
-import { Download, Target, TrendingUp, UserPlus, Wallet } from 'lucide-react'
+import { Target, TrendingUp, UserPlus, Wallet } from 'lucide-react'
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import ListState from '@/components/shared/list-state'
@@ -22,7 +22,8 @@ import { api, type AnalyticsMetric, type AnalyticsRoutesOverview } from '@/lib/a
 import { formatNumber } from '@/lib/format'
 import { RangePickerV8, dataRangeCaption } from './common'
 import { MetricText } from './reactions'
-import { downloadCsv, metricText, rangeFor, shownValue, useOverview, useRegisterExport, CsvExportButton } from './parts'
+import { downloadCsv, metricText, rangeFor, shownValue, useOverview, useRegisterExport } from './parts'
+import { ListToolbarFrame, ListToolbarRow, ListToolbarEnd } from '@/components/shared/list-toolbar'
 import styles from './analytics.module.css'
 import { useReportPeriod, type PeriodRange } from '@/components/shared/period-picker'
 import { csvFileName } from '@/lib/csv-file-name'
@@ -76,8 +77,10 @@ export function useRoutesOverview(accountId: string, controlled?: { days: number
   return { days, setDays, range, customRange, setRange, state }
 }
 
-export function RoutesFrame({ accountId, children, exportCsv, exportDisabled, exportDisabledReason, days: controlledDays, onDaysChange, customRange: controlledRange, onRangeChange }: {
+export function RoutesFrame({ accountId, children, failure, exportCsv, exportDisabled, exportDisabledReason, exportUnavailable = false, days: controlledDays, onDaysChange, customRange: controlledRange, onRangeChange }: {
   accountId: string
+  /** 子の主レポートの失敗は本文で一度だけ表示する。 */
+  failure?: (retryOverview: () => void) => ReactNode
   /** 期間を呼び出し側で持つとき（成果地点ごとのレポートは同じ期間で成果を読む）。 */
   days?: number
   onDaysChange?: (days: number) => void
@@ -88,6 +91,7 @@ export function RoutesFrame({ accountId, children, exportCsv, exportDisabled, ex
   exportCsv?: () => void
   exportDisabled?: boolean
   exportDisabledReason?: string
+  exportUnavailable?: boolean
 }) {
   const staffRole = useStaffRole()
   const { days, setDays, customRange, setRange, state } = useRoutesOverview(accountId, controlledDays !== undefined && onDaysChange ? { days: controlledDays, setDays: onDaysChange, customRange: controlledRange, setRange: onRangeChange } : undefined)
@@ -102,11 +106,18 @@ export function RoutesFrame({ accountId, children, exportCsv, exportDisabled, ex
   const onExport = exportCsv ?? exportRoutes
   const disabled = exportCsv ? Boolean(exportDisabled) : !overview || overview.routes.length === 0
   const exportReason = exportCsv ? exportDisabledReason : state.loading ? '集計結果を読み込んでいます。' : state.error || 'この期間に書き出せる経路はありません。'
-  useRegisterExport(onExport, disabled, exportReason)
+  const unavailable = exportCsv ? Boolean(exportUnavailable) : Boolean(state.error)
+  useRegisterExport(onExport, disabled, exportReason, unavailable)
 
   if (!state.data || !overview) {
+    if (failure && !state.loading) return <div className={styles.body} data-gap="tab">
+    <div className={styles.toolbar}><RangePickerV8 customRange={customRange} onRangeChange={setRange} days={days} onChange={setDays} /></div>
+    {failure(state.retry)}
+  </div>
+
+
     return <div className={styles.body} data-gap="tab">
-      <div className={styles.toolbar}><RangePickerV8 customRange={customRange} onRangeChange={setRange} days={days} onChange={setDays} /></div>
+      <ListToolbarFrame><ListToolbarRow><RangePickerV8 customRange={customRange} onRangeChange={setRange} size="small" days={days} onChange={setDays} /></ListToolbarRow></ListToolbarFrame>
       {state.loading ? <ListState kind="loading" title="分析を読み込んでいます" /> : <ListState kind="error" error={state.errorCause} forbiddenDescription={forbiddenMessageForRole(staffRole, 'store', { error: state.errorCause })} description={state.errorCause ? undefined : state.error || undefined} onRetry={state.retry} />}
       {/* 成果地点のレポートは経路の集計とは別の口。経路が読めなくても下は出す。 */}
       {children ? children(null) : null}
@@ -132,13 +143,11 @@ export function RoutesFrame({ accountId, children, exportCsv, exportDisabled, ex
       <KpiCard presentation="band" title="差し引き" icon={<TrendingUp size={16} aria-hidden="true" />} value={profit} valueText={yen(profit, true)} unit="円" detail={revenue === null ? '売上は未取得です' : `売上 ${yen(revenue)} − 費用`} />
     </KpiBand></ListPageStats>
     <div className={styles.body} data-gap="tab">
-      <div className={styles.toolbar}>
-        <RangePickerV8 customRange={customRange} onRangeChange={setRange} days={days} onChange={setDays} />
-        <span className={styles.caption}>{dataRangeCaption(state.data.period.from, state.data.period.to, state.data.dataCutoffAt)}</span>
-        <span className={styles.spacer} />
-        {safeSearchConsole ? <TextLink href={safeSearchConsole} truncate>Search Console を見る</TextLink> : null}
-        <CsvExportButton variant="secondary" onClick={onExport} disabled={disabled} disabledReason={exportReason}><Download size={16} aria-hidden="true" />CSVで書き出す</CsvExportButton>
-      </div>
+      <ListToolbarFrame><ListToolbarRow>
+        <RangePickerV8 customRange={customRange} onRangeChange={setRange} size="small" days={days} onChange={setDays} />
+        {safeSearchConsole ? <ListToolbarEnd><TextLink href={safeSearchConsole}>Search Console を見る</TextLink></ListToolbarEnd> : null}
+      </ListToolbarRow></ListToolbarFrame>
+      <p className={styles.caption}>{dataRangeCaption(state.data.period.from, state.data.period.to, state.data.dataCutoffAt)}</p>
       {children ? children(overview) : <RoutesTable overview={overview} clicks={clicks} />}
     </div>
   </>
@@ -188,7 +197,7 @@ function RoutesTable({ overview, clicks }: { overview: AnalyticsRoutesOverview['
         {overview.routes.length === 0
           ? <Tr><Td colSpan={7}>この期間に集計できる経路はありません</Td></Tr>
           : overview.routes.map((item) => <Tr key={item.id}>
-            <Td grow title={`${item.refCode ? `友だち追加URL ／ ref=${item.refCode}` : '参照コードなし'} ／ クリック ${metricText(item.clicks)}`}><TruncatedText value={item.name} /></Td>
+            <Td grow title={`${item.refCode ? `友だち追加URL ／ ref=${item.refCode}` : '追加した入口を確認できません'} ／ クリック ${metricText(item.clicks)}`}><TruncatedText value={item.name} /></Td>
             <Td align="right" data-list-number title={`現在 ${metricText(item.currentFriends)}`}><MetricText metric={item.friendAdds} /></Td>
             <Td align="right" data-list-number><MetricText metric={item.reactionPeople} /></Td>
             <Td align="right" data-list-number title={`保留 ${metricText(item.conversions.pending)}・却下 ${metricText(item.conversions.rejected)}`}><MetricText metric={item.conversions.approved} /></Td>

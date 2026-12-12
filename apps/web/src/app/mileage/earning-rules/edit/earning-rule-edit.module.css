@@ -1,0 +1,3 @@
+.periodFields { margin-top: var(--tpl-field-gap-basic); display: grid; gap: var(--tpl-field-gap-basic); min-width: 0; }
+.periodRange { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--tpl-fe-reference-text-min)), 1fr)); gap: var(--tpl-field-gap-basic); min-width: 0; }
+.expiryRow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tpl-field-gap-basic); min-width: 0; }

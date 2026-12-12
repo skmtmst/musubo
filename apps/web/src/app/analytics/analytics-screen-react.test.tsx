@@ -500,7 +500,7 @@ describe('配信の反応は、シナリオの送信通数を人数と分ける'
     expect(host.querySelector('[role="columnheader"][title^="一斉配信で届いた人数です。シナリオは届いた人数が取れないため「—」です"]')).not.toBeNull()
     expect(host.querySelector('#reactions-hours-title')?.textContent).toBe('押された時間帯ごとの回数')
 
-    await click(button('CSVで書き出す', host.querySelector('[aria-label="配信ごとの反応"]')?.parentElement ?? host))
+    await click(button('CSVで書き出す', host.querySelector('[data-page-heading-actions]') ?? host))
     const lines = (await csv()).replace(/^﻿/, '').split('\n')
     expect(lines[0]).toContain('"送信通数"')
     expect(lines.find((line) => line.includes('入会のステップ'))).toMatch(/"シナリオ","[^"]*","30","","42",/)

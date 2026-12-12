@@ -13,7 +13,7 @@ type LoadWizardDraftContext = {
   saveErrors: ReturnType<typeof useSaveFormErrors>
   setForm: Dispatch<SetStateAction<WizardForm>>
   setInputIssue: Dispatch<SetStateAction<InputIssue | null>>
-  setIsActive: Dispatch<SetStateAction<boolean>>
+  setIsActive: Dispatch<SetStateAction<boolean | null>>
   setLifecycleStatus: Dispatch<SetStateAction<string>>
   setLoadError: Dispatch<unknown>
   setLoadState: Dispatch<SetStateAction<LoadState>>
@@ -50,7 +50,7 @@ export async function loadWizardDraft({ autoReplyId, creationAccountId, savedSna
         setVersionNumber(version.versionNumber)
         setWasPublished(version.status === 'published')
         setMatchedLast28Days(version.matchedLast28Days ?? null)
-        setIsActive(liveRes?.success ? liveRes.data.isActive : false)
+        setIsActive(liveRes?.success ? liveRes.data.isActive : null)
         setLifecycleStatus(
           liveRes?.success ? String(liveRes.data.lifecycleStatus ?? 'published') : 'published',
         )
@@ -59,6 +59,7 @@ export async function loadWizardDraft({ autoReplyId, creationAccountId, savedSna
         accountId = creationAccountId
         savedSnapshotRef.current = JSON.stringify(EMPTY_FORM)
         setForm(EMPTY_FORM)
+        setIsActive(false)
       }
       setMatchedAccountId(accountId)
       // 返す文の候補は、この応答のアカウントだけ。

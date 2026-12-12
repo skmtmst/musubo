@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
-import React from 'react'
+import React, { useState } from 'react'
+import Button from '@/components/shared/button'
+import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ScenarioWithSteps, StepFormState } from './detail-model'
@@ -80,11 +82,8 @@ beforeEach(() => {
 
 afterEach(cleanup)
 
-describe('ScenarioDetailDialogs の配信対象保存失敗ガード', () => {
-  it('対象の絞り込み保存で API が success:false を返したら窓を閉じずエラーを出す', async () => {
-    mocks.updateScenario.mockResolvedValueOnce({ success: false, error: '保存できませんでした' })
-
-    render(
+function DialogFixture(patch: Partial<React.ComponentProps<typeof ScenarioDetailDialogs>> = {}) {
+  return (
       <ScenarioDetailDialogs
         renameOpen={false}
         saving={false}
@@ -181,8 +180,20 @@ describe('ScenarioDetailDialogs の配信対象保存失敗ガード', () => {
         setTriggerRevision={() => {}}
         actionTarget={null}
         reloadActionCounts={() => {}}
-      />,
+        {...patch}
+      />
     )
+}
+
+function mountDialogs(patch: Partial<React.ComponentProps<typeof ScenarioDetailDialogs>> = {}) {
+  return render(<DialogFixture {...patch} />)
+}
+
+describe('ScenarioDetailDialogs の配信対象保存失敗ガード', () => {
+  it('対象の絞り込み保存で API が success:false を返したら窓を閉じずエラーを出す', async () => {
+    mocks.updateScenario.mockResolvedValueOnce({ success: false, error: '保存できませんでした' })
+
+    mountDialogs()
 
     fireEvent.click(screen.getByRole('button', { name: 'この条件を反映' }))
 
@@ -191,4 +202,37 @@ describe('ScenarioDetailDialogs の配信対象保存失敗ガード', () => {
     expect(mocks.setAudienceOpen).not.toHaveBeenCalled()
     expect(mocks.loadScenario).not.toHaveBeenCalled()
   })
+})
+
+it.each(['rename', 'duplicate'] as const)('シナリオの%sは名前が空でも押せるが保存せず欄を示す', async (kind) => {
+  const save = vi.fn().mockResolvedValue(undefined)
+  mountDialogs({ audienceOpen: false, renameOpen: kind === 'rename', duplicateOpen: kind === 'duplicate',
+    editForm: { name: '', description: '', triggerType: 'manual', isActive: false, allowConcurrent: true, folderId: '' },
+    duplicateName: '', handleSaveScenario: save, handleDuplicate: save })
+  const button = screen.getByRole('button', { name: kind === 'rename' ? 'この内容で保存する' : '複製する' }) as HTMLButtonElement
+  expect(button.disabled).toBe(false)
+  fireEvent.click(button)
+  expect(save).not.toHaveBeenCalled()
+  expect(screen.getByText(/保存できません/)).toBeTruthy()
+  const input = screen.getByRole('textbox', { name: kind === 'rename' ? 'シナリオ名' : /新しい名前/ })
+  expect(input.getAttribute('aria-invalid')).toBe('true')
+  await waitFor(() => expect(document.activeElement).toBe(input))
+})
+
+it('本体の保存で名前が空なら、閉じている名前の窓を開いて赤枠とフォーカスを示す', async () => {
+  function Harness() {
+    const errors = useSaveFormErrors()
+    const [open, setOpen] = useState(false)
+    return <SaveErrorScope errors={errors}>
+      <Button missingInput={{ reason: 'シナリオ名を入れてください。', onPress: () => { errors.apply({ name: 'シナリオ名を入力してください。' }) } }}>本体の保存</Button>
+      <DialogFixture audienceOpen={false} renameOpen={open} setRenameOpen={setOpen}
+        editForm={{ name: '', description: '', triggerType: 'manual', isActive: false, allowConcurrent: true, folderId: '' }} />
+    </SaveErrorScope>
+  }
+  render(<Harness />)
+  expect(screen.queryByRole('textbox', { name: 'シナリオ名' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '本体の保存' }))
+  const input = await screen.findByRole('textbox', { name: 'シナリオ名' })
+  expect(input.getAttribute('aria-invalid')).toBe('true')
+  await waitFor(() => expect(document.activeElement).toBe(input))
 })

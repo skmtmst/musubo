@@ -1,5 +1,7 @@
 'use client'
 
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { CalendarDays, Info, Link2, RefreshCw } from 'lucide-react'
 import Button from '@/components/shared/button'
@@ -85,10 +87,10 @@ export default function PaymentEvents({ accountId, canEdit }: { accountId: strin
       <h2 className={styles.eventsTitle}>Stripe から届いた知らせ</h2>
       <div data-template-region="toolbar"><ListToolbar
         filters={<>
-          <Select aria-label="結果" value={result} onChange={setResult} options={RESULT_FILTER} />
+
           <Select aria-label="期間" value={period} onChange={setPeriod} options={PERIOD_FILTER} />
         </>}
-        trailing={<span className={styles.count}>{load.state === 'ready' ? `${formatNumber(load.total)}件表示` : ''}</span>}
+        trailing={<><span className={styles.count}>{load.state === 'ready' ? `${formatNumber(load.total)}件表示` : ''}</span><FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "events-state", label: "結果", defaultValue: "", value: result, options: RESULT_FILTER, onChange: setResult })]} /></>}
       /></div>
       {load.state === 'loading' ? <ListState kind="loading" title="届いた知らせを読み込んでいます" />
         : load.state === 'error' ? <ListState kind="error" title="届いた知らせを表示できませんでした" onRetry={() => void reload()} />

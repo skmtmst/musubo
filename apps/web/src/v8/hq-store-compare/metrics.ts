@@ -36,7 +36,10 @@ const one = new Intl.NumberFormat('ja-JP', { minimumFractionDigits: 1, maximumFr
 
 export function formatMetric(key: StoreComparisonKey, value: number | null): string {
   if (!isFiniteNumber(value)) return '—'
-  if (key === 'friendChange') return `${value > 0 ? '+' : value < 0 ? '−' : ''}${nf.format(Math.abs(value))} 人`
+  if (key === 'friendChange') {
+    const count = Math.round(Math.abs(value))
+    return `${count === 0 ? '' : value > 0 ? '+' : '−'}${nf.format(count)} 人`
+  }
   if (key === 'blockRate' || key === 'clickRate' || key === 'noShowRate') return `${one.format(value)}%`
   if (key === 'responseMinutes') return `${nf.format(Math.round(value))} 分`
   return `${nf.format(Math.round(value))} 件`

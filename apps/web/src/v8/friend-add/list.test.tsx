@@ -1,5 +1,6 @@
-import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 // @vitest-environment happy-dom
+import { chooseFavoriteFilter } from '@/test-utils/favorite-filters'
+import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 /*
  * V8 友だち追加時の配信の一覧（src/v8）の動きの試験。BEHAVIOR.md の主な動きを守る。
  * 管理者には作る・行の操作が出る・閲覧のみには変える操作を置かない（帯は出す）・
@@ -115,7 +116,7 @@ it('編集から複製した下書きは、元の位置が別ページでも先�
   await render()
   await waitFor(() => expect(host.querySelector('[data-row-id="copy"]')?.getAttribute('aria-selected')).toBe('true'))
   expect(fetch.mock.calls.some(([input]) => new URL(String(input)).searchParams.get('highlight') === 'copy')).toBe(true)
-  fireEvent.click(screen.getByRole('button', { name: /下書き/ }))
+  await chooseFavoriteFilter(/^下書き/)
   await waitFor(() => expect(new URL(String(fetch.mock.calls.at(-1)?.[0])).searchParams.has('highlight')).toBe(false))
   await waitFor(() => expect(new URLSearchParams(window.location.search).has('highlight')).toBe(false))
 });

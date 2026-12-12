@@ -14,6 +14,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { OperationCapability, OperationControl, OperationImpactPreview, OperationRestoreDrift, OperationRestoreReport } from '@/lib/api'
+vi.mock('@/components/shared/entity-select', () => import('@/test-utils/entity-select-mock'))
 import EmergencyPageInner from './page'
 
 vi.mock('@/contexts/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
@@ -203,6 +204,8 @@ describe('停止中の変更を理由つきで見せて安全に復旧する(N-4
     calls.restorePreviewResult = () => Promise.resolve(restorePreviewPayload())
     render(<EmergencyPageInner />)
     await flush()
+    fireEvent.change(screen.getByLabelText('緊急停止の対象アカウント'), { target: { value: 'all' } })
+    await flush()
 
     expect(calls.restorePreviewIncidentIds).toEqual(['inc-1'])
 
@@ -229,6 +232,8 @@ describe('停止中の変更を理由つきで見せて安全に復旧する(N-4
     })
     render(<EmergencyPageInner />)
     await flush()
+    fireEvent.change(screen.getByLabelText('緊急停止の対象アカウント'), { target: { value: 'all' } })
+    await flush()
 
     await runRestoreFlow()
 
@@ -249,6 +254,8 @@ describe('停止中の変更を理由つきで見せて安全に復旧する(N-4
       report: { drift: driftData() },
     }))
     render(<EmergencyPageInner />)
+    await flush()
+    fireEvent.change(screen.getByLabelText('緊急停止の対象アカウント'), { target: { value: 'all' } })
     await flush()
 
     await runRestoreFlow()
@@ -271,6 +278,8 @@ describe('停止中の変更を理由つきで見せて安全に復旧する(N-4
       },
     })
     render(<EmergencyPageInner />)
+    await flush()
+    fireEvent.change(screen.getByLabelText('緊急停止の対象アカウント'), { target: { value: 'all' } })
     await flush()
 
     fireEvent.click(screen.getByRole('button', { name: '復旧する' }))

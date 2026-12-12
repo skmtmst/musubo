@@ -623,6 +623,7 @@ html:root .actions[data-action-layout='inline'] > .buttonPair {
 html:root .actions[data-action-layout='inline'] > .buttonPair > :is(button, a) { align-self: center; }
 
 .confirmReason { grid-column: 1 / -1; margin: 0; min-width: 0; text-align: center; color: var(--color-ink-secondary); font-size: var(--text-caption); overflow-wrap: anywhere; }
+.missingReason { grid-column: 1 / -1; flex: 0 0 100%; width: 100%; min-width: 0; margin: 0; contain: none; }
 
 /* 表示を指定した題だけ、親の内容幅を使わず省略できる幅へ縮める。 */
 html:root .panel[data-title-content] .headerContent { align-items: stretch; }
@@ -731,4 +732,52 @@ html:root .panel:is([data-layout='inset'], [data-layout='account-inset'], [data-
   font-weight: 600;
 }
 
+@layer components {
+.columnsContainer { container-type: inline-size; width: 100%; min-width: 0; align-self: stretch; }
+:root .content > [data-step-content]:has(> .columnsContainer) { width: 100%; }
+.columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-24); }
+.columns > * { min-width: 0; }
+@container (min-width: 720px) {
+  .columns { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-32); }
+}
+}
+
 .formRow[data-dialog-form-layout='actions'] { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-start; }
+
+/* 確認窓の取消と赤い実行は、予約済みの長いほうの幅へそろえる。 */
+@media (min-width: 561px) {
+  html:root .footer[data-window-actions] [data-dialog-equal-action]:not([aria-hidden='true']) {
+    width: min(var(--dialog-equal-action-width), 100%) !important;
+    min-width: min(var(--dialog-equal-action-width), 100%) !important;
+    flex-shrink: 0;
+  }
+  /* %上限の同幅ボタンがgridのauto列を1個分へ縮めないよう、ペア幅も予約する。 */
+  html:root .footer[data-window-actions][data-dialog-equal-group]:not([data-dialog-equal-stacked]),
+  html:root .footer[data-window-actions] [data-dialog-equal-group]:not([data-dialog-equal-stacked]) {
+    min-width: var(--dialog-equal-pair-width);
+  }
+  html:root .footer[data-window-actions][data-dialog-equal-stacked],
+  html:root .footer[data-window-actions] [data-dialog-equal-stacked] {
+    display: flex !important;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+  html:root .footer[data-window-actions] [data-dialog-equal-stacked] > [data-dialog-equal-action] {
+    align-self: center;
+  }
+}
+
+.formRow[data-align='center'] { align-items: center; justify-content: center; text-align: center; }
+
+/* 大きな2列の窓だけ、共通の影（ぼかし80pxの外側160px）も左右に残す。
+ * 704pxの窓でも2列を保ち、高さの改善を戻さない。ほかの窓とスマホは従来どおり。 */
+@media (min-width: 960px) {
+  :root .panel[data-fit-inline-shadow] { max-width: calc(100vw - 320px); }
+  @container (min-width: 640px) {
+    :root .panel[data-fit-inline-shadow] .columns { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-32); }
+  }
+}

@@ -1,3 +1,4 @@
+import { favoriteFiltersMenu } from '@/test-utils/favorite-filters'
 // @vitest-environment happy-dom
 import React from 'react'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -75,7 +76,7 @@ describe('一斉配信の条件変更時の再取得範囲', () => {
     const initialTagCalls = fx.tags.mock.calls.length
     const initialScenarioCalls = fx.scenarios.mock.calls.length
 
-    const draftBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('下書き')) as HTMLButtonElement
+    const draftBtn = Array.from(favoriteFiltersMenu().querySelectorAll('[role="menuitem"]')).find((b) => b.textContent?.includes('下書き')) as HTMLButtonElement
     fireEvent.click(draftBtn)
 
     await waitFor(() => {

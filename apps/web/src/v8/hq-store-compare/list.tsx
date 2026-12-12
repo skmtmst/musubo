@@ -263,11 +263,10 @@ export default function StoreComparisonList() {
           })}
         </tbody>
       </DataTable>
-      <div className={styles.averageBand}>
-        <span className={styles.averageTitle}>{`${formatNumber(total)} 店の平均`}</span>
-        <TruncatedText className={styles.averageText} value={METRICS.map((def) => `${def.label} ${formatMetric(def.key, data.average[def.key] ?? null)}`).join('・')} />
-        <span className={styles.averageNote}>{`数の横の印は${compare === 'average' ? '全店の平均' : '前の期間'}との差（赤＝悪い・緑＝良い）${compare === 'average' ? '' : '・「違う」の数は全店の平均と比べます'}`}</span>
-      </div>
+      <Notice tone="info" statusWord={false} heading={`${formatNumber(total)} 店の平均`}>
+        {METRICS.map((def) => `${def.label} ${formatMetric(def.key, data.average[def.key] ?? null)}`).join('・')}
+        {`。数の横の印は${compare === 'average' ? '全店の平均' : '前の期間'}との差（赤＝悪い・緑＝良い）${compare === 'average' ? '' : '。「違う」の数は全店の平均と比べます'}`}
+      </Notice>
     </ListPageSection>
   )
 

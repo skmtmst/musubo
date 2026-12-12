@@ -11,23 +11,36 @@ vi.mock('@/lib/api', async (original) => {
   return { ...actual, api: { ...actual.api, commonActions: { ...actual.api.commonActions, resources: async () => ({ success: false, error: 'not configured' }) }, tags: { ...actual.api.tags, list: async () => ({ success: true, data: [] }) } } }
 })
 import { TagEditForm } from './edit-form'
+import { getPageAction } from '@/test-utils/page-action'
 import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
-test('ひな形の空名は押せない理由を出し、入力したら外す', async () => {
-  const save = vi.fn()
+/* 押せる保存：統括のタグのひな形は空名でも保存の3つを押せ、押しても保存せずに名前の欄へ移る。 */
+test.each(['下書きを保存', '保存して続けて作る', '保存する'])('統括のタグのひな形を作る：空名でも［%s］を押せ、押すと保存せずに名前の赤枠を出して移る', async (label) => {
+  const save = vi.fn(), draft = vi.fn(), another = vi.fn()
   render(<TagEditForm tag={{ id: 't1', name: '', status: 'active' } as Tag} groups={[]} dependencies={null} accountId="" readOnly={false} conflict={false} compareBusy={false} onCompare={vi.fn()} onReloadLatest={vi.fn()} retroactiveReference={false} initialActions={[]} saving={false} error="" onCancel={vi.fn()} onSave={save} onDelete={vi.fn()}
-    host={{ title: 'タグのひな形を作る', saveLabel: '保存する', description: '', preview: () => null, allowedActionTypes: [], onSaveAnother: vi.fn(), onSaveDraft: vi.fn(), initialValues: { name: '', groupId: '', isStarred: false, linked: false, rewardMiles: 0, referralRewardMiles: 0, multiplierBps: null, multiplierPriority: 0, applyToExisting: false, reapplyPolicy: 'first_only', actions: [] } }} />)
-  for (const name of ['下書きを保存', '保存する']) {
-    const button = screen.getByRole('button', { name }) as HTMLButtonElement
-    expect(button.disabled).toBe(true)
-    expect(button.getAttribute('aria-description')).toBe('タグの名前を入れてください')
-  }
-  fireEvent.change(screen.getByLabelText('タグ名'), { target: { value: '会員' } })
-  for (const name of ['下書きを保存', '保存する']) {
-    const button = screen.getByRole('button', { name }) as HTMLButtonElement
-    expect(button.disabled).toBe(false)
-    expect(button.hasAttribute('aria-description')).toBe(false)
+    host={{ title: 'タグのひな形を作る', saveLabel: '保存する', description: '', preview: () => null, allowedActionTypes: [], onSaveAnother: another, onSaveDraft: draft, initialValues: { name: '', groupId: '', isStarred: false, linked: false, rewardMiles: 0, referralRewardMiles: 0, multiplierBps: null, multiplierPriority: 0, applyToExisting: false, reapplyPolicy: 'first_only', actions: [] } }} />)
+  /* ［保存して続けて作る］は題の「…」のメニューへ移ることがある。利用者と同じく、見えている所かメニューから押す。 */
+  const button = getPageAction({ name: label }) as HTMLButtonElement
+  expect(button.disabled).toBe(false)
+  expect(button.hasAttribute('aria-description')).toBe(false)
+  fireEvent.click(button)
+  expect(save).not.toHaveBeenCalled(); expect(draft).not.toHaveBeenCalled(); expect(another).not.toHaveBeenCalled()
+  expect(document.querySelector('[data-page-heading-actions] button[aria-haspopup="menu"]')?.getAttribute('aria-expanded')).not.toBe('true')
+  expect(document.querySelector('[role="menu"]:not([data-closing])')).toBeNull()
+  const alert = document.querySelector('[role="alert"][data-missing-input]')
+  expect(alert?.textContent).toBe('保存できません。タグ名を入れてください。')
+  expect(alert?.closest('[data-sticky-actions]')).not.toBeNull()
+  const name = screen.getByLabelText('タグ名')
+  await waitFor(() => expect(name.getAttribute('aria-invalid')).toBe('true'))
+  await waitFor(() => expect(document.activeElement).toBe(name))
+  /* 入れると「保存できません」は消え、メニューを開き直してもメニュー内のボタンに通知は残らない。 */
+  fireEvent.change(name, { target: { value: '会員' } })
+  expect(document.querySelector('[data-missing-input]')).toBeNull()
+  if (label === '保存して続けて作る') {
+    const reopened = getPageAction({ name: label })
+    expect(reopened.hasAttribute('aria-describedby')).toBe(false)
+    expect(document.querySelector('[role="menu"] [data-missing-input]')).toBeNull()
   }
 })
 
