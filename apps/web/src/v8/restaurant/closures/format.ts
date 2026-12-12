@@ -5,7 +5,7 @@ import { knownValue } from '@/lib/known-value'
  * 日付は店舗の暦日（YYYY-MM-DD）のまま扱う。時刻の重なりだけ、店舗のタイムゾーンで UTC に直して比べる。
  */
 import { formatDate as polishFormatDate } from '@/lib/format'
-import type { RestaurantClosure, RestaurantClosureInput, RestaurantClosureKind } from '@line-crm/shared'
+import type { RestaurantClosure, RestaurantClosureInput, RestaurantClosureKind, RestaurantHoursStatus } from '@line-crm/shared'
 import type { RestaurantChannelCloseTask } from '@line-crm/shared'
 import type { RestaurantReservation, RestaurantTable } from '@/lib/restaurant-test-api'
 import { joinTableCodes } from '@/v8/restaurant/inventory/public/format/index'
@@ -126,8 +126,9 @@ export function upcoming(closures: RestaurantClosure[], today: string): Restaura
 }
 
 /** 曜日ごとの営業時間で、時間帯が1つも無い曜日＝定休。営業時間を読めていないときは無し。 */
-export function regularHolidays(hours: Array<{ weekday: number; periods: unknown[] }> | null | undefined): Set<number> {
+export function regularHolidays(hours: Array<{ weekday: number; periods: unknown[] }> | null | undefined, status?: RestaurantHoursStatus | null): Set<number> {
   const set = new Set<number>()
+  if (status && status !== 'available' && status !== 'closed') return set
   if (!hours || hours.length === 0) return set
   for (let weekday = 0; weekday < 7; weekday += 1) {
     const day = hours.find((h) => h.weekday === weekday)

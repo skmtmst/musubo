@@ -44,7 +44,7 @@ import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import { FormLeaveGuard } from '@/components/shared/form-leave-guard'
 import Card from '@/components/shared/card'
 import Notice from '@/components/shared/notice'
-import { formatNumber } from '@/lib/format'
+import { formatNumber, formatTime, formatYmd } from '@/lib/format'
 import { TextField as SharedTextField, TextArea as SharedTextArea } from '@/components/shared/text-field'
 
 /* ★V8-B 緊急コントロール（板 ）。停止・復旧・本人確認・冪等キーと
@@ -107,17 +107,15 @@ const capabilityShort = (capability: keyof typeof CAPABILITY_LABEL) => knownValu
 const RECORD_LIMIT = 10
 
 /** 「8/14 19:02〜19:40」の形。終わりが無ければ始まりだけ出す。 */
-function formatStopRange(start: string | null, end: string | null): string {
+export function formatStopRange(start: string | null, end: string | null): string {
   if (!start) return '日時不明'
-  const from = new Date(start)
-  if (!Number.isFinite(from.getTime())) return formatOperationDate(start)
-  const time = (date: Date) => `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
-  const head = `${from.getMonth() + 1}/${from.getDate()} ${time(from)}`
+  const fromDay = formatYmd(start)
+  if (!fromDay) return formatOperationDate(start)
+  const head = `${formatMonthDay(start)} ${formatTime(start)}`
   if (!end) return head
-  const to = new Date(end)
-  if (!Number.isFinite(to.getTime())) return head
-  const sameDay = from.getFullYear() === to.getFullYear() && from.getMonth() === to.getMonth() && from.getDate() === to.getDate()
-  return `${head}〜${sameDay ? time(to) : `${to.getMonth() + 1}/${to.getDate()} ${time(to)}`}`
+  const toDay = formatYmd(end)
+  if (!toDay) return head
+  return `${head}〜${fromDay === toDay ? formatTime(end) : `${formatMonthDay(end)} ${formatTime(end)}`}`
 }
 
 export type EmergencyControlV8Handle = { openStop: () => void }

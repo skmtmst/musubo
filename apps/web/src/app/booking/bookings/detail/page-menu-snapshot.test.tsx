@@ -114,6 +114,47 @@ describe('予約した時の内容', () => {
     expect(screen.getByText('カット（第1版の内容）')).toBeTruthy()
   })
 
+  it('料金が「お問い合わせ」のメニューの予約は「お問い合わせ」と出し、¥0（税込）と出さない', async () => {
+    m.get.mockResolvedValue({
+      booking: booking({
+        price: 0,
+        menuSnapshot: {
+          version: 1, name: 'カット', durationMinutes: 60,
+          bufferAfterMinutes: 0, basePrice: 0, priceMode: 'inquiry',
+        },
+      }),
+    })
+    render(<Page />)
+    await flush()
+    const row = screen.getByText('料金', { exact: true }).parentElement
+    expect(row?.textContent).toContain('お問い合わせ')
+    expect(row?.textContent).not.toContain('¥0')
+  })
+
+  it('料金が「無料」のメニューの予約は「無料」と出す', async () => {
+    m.get.mockResolvedValue({
+      booking: booking({
+        price: 0,
+        menuSnapshot: {
+          version: 1, name: 'カット', durationMinutes: 60,
+          bufferAfterMinutes: 0, basePrice: 0, priceMode: 'free',
+        },
+      }),
+    })
+    render(<Page />)
+    await flush()
+    const row = screen.getByText('料金', { exact: true }).parentElement
+    expect(row?.textContent).toContain('無料')
+    expect(row?.textContent).not.toContain('¥0')
+  })
+
+  it('金額の入った予約は金額と（税込）を出す', async () => {
+    m.get.mockResolvedValue({ booking: booking() })
+    render(<Page />)
+    await flush()
+    expect(screen.getByText('料金', { exact: true }).parentElement?.textContent).toContain('¥8,000（税込）')
+  })
+
   it('予約内容の編集フォームで受け持ち欄は「スタッフ」ではなく「担当」を表示する', async () => {
     m.get.mockResolvedValue({ booking: booking() })
     render(<Page />)

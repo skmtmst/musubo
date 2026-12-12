@@ -25,6 +25,7 @@ import {DataTable,TableHeadRow,Th,Td,Tr,RowNameButton} from './table'
 import StatusBadge from './status-badge'
 import {formatDate} from '@/lib/format'
 import RestaurantFloorMap,{floorTableAccessibleLabel} from './restaurant-floor-map'
+import RestaurantFloorViewer,{initialFloorView} from './restaurant-floor-viewer'
 import ReservationMonth from './reservation-month'
 import CalendarPeriod from './calendar-period'
 import { ListToolbarFrame, ListToolbarRow, ListToolbarEnd, ListToolbarOptional } from './list-toolbar'
@@ -80,6 +81,7 @@ export default function ReservationBoard({entries,resources,axis:controlledAxis=
  loadPrintEntries?:()=>Promise<ReservationBoardEntry[]>;printContext?:string;title?:string;compact?:boolean;dates?:string[];slots?:ReservationBoardSlot[];
  onSlot?:(resourceId:string,startsAt:string)=>void;
 }) {
+ const [floorView,setFloorView]=useState(initialFloorView)
  const [now,setNow]=useState(()=>new Date())
  useEffect(()=>{const timer=setInterval(()=>setNow(new Date()),60000);return()=>clearInterval(timer)},[])
  const [localAxis,setLocalAxis]=useState(controlledAxis),[error,setError]=useState(''),[printing,setPrinting]=useState(false),[printRows,setPrintRows]=useState<ReservationBoardEntry[]|null>(null),[localSelectedFloorTableId,setLocalSelectedFloorTableId]=useState('')
@@ -139,7 +141,7 @@ export default function ReservationBoard({entries,resources,axis:controlledAxis=
  const activeFloorTableId=onSelectFloorTable?(selectedFloorTableId??''):localSelectedFloorTableId
  const selectedFloorTable=axis==='floor'?resources.find(r=>r.id===activeFloorTableId)??null:null
  const hasFloorShell=Boolean(onSelectFloorTable||(floors&&floors.length>1))
- const floorBody=floor?<>{floors&&floors.length>1?<div className={styles.floorTabs} onClick={onSelectFloorTable?e=>e.stopPropagation():undefined}><SegmentedControl fit="content" size="medium" aria-label="階・エリア" value={floor.id} onChange={id=>{onSelectFloorTable?.('');onFloorChange?.(id)}} options={floors.map(f=>({value:f.id,label:f.name}))}/></div>:null}<RestaurantFloorMap floor={floor} labels={resources} selectedId={selectedFloorTable?.id} fitScreen={fitFloorScreen} onClearSelection={onSelectFloorTable?()=>onSelectFloorTable(''):undefined} onSelect={id=>{if(id.startsWith('fixture:')){onSelectFloorTable?.('');return}if(onSelectFloorTable){onSelectFloorTable(id);return}setLocalSelectedFloorTableId(id);const e=entries.find(e=>e.resourceIds.includes(id));if(e)onOpen(e.id)}}/>{!onSelectFloorTable&&selectedFloorTable?<p className={styles.floorSelected} role="status">{`選択中の卓：${floorTableAccessibleLabel(selectedFloorTable,selectedFloorTable.id)}`}</p>:null}{unassigned(entries.filter(e=>renderedDays.includes(dayKey(e.startsAt))))}</>:null
+ const floorBody=floor?<>{floors&&floors.length>1?<div className={styles.floorTabs} onClick={onSelectFloorTable?e=>e.stopPropagation():undefined}><SegmentedControl fit="content" size="medium" aria-label="階・エリア" value={floor.id} onChange={id=>{onSelectFloorTable?.('');onFloorChange?.(id)}} options={floors.map(f=>({value:f.id,label:f.name}))}/></div>:null}{kind==='people'?<RestaurantFloorMap floor={floor} labels={resources} selectedId={selectedFloorTable?.id} fitScreen={fitFloorScreen} onClearSelection={onSelectFloorTable?()=>onSelectFloorTable(''):undefined} onSelect={id=>{if(id.startsWith('fixture:')){onSelectFloorTable?.('');return}if(onSelectFloorTable){onSelectFloorTable(id);return}setLocalSelectedFloorTableId(id);const e=entries.find(e=>e.resourceIds.includes(id));if(e)onOpen(e.id)}}/>:<RestaurantFloorViewer view={floorView} onViewChange={setFloorView} floor={floor} labels={resources} selectedId={selectedFloorTable?.id} fitScreen={fitFloorScreen} onClearSelection={onSelectFloorTable?()=>onSelectFloorTable(''):undefined} onSelect={id=>{if(id.startsWith('fixture:')){onSelectFloorTable?.('');return}if(onSelectFloorTable){onSelectFloorTable(id);return}setLocalSelectedFloorTableId(id);const e=entries.find(e=>e.resourceIds.includes(id));if(e)onOpen(e.id)}}/>}{!onSelectFloorTable&&selectedFloorTable?<p className={styles.floorSelected} role="status">{`選択中の卓：${floorTableAccessibleLabel(selectedFloorTable,selectedFloorTable.id)}`}</p>:null}{unassigned(entries.filter(e=>renderedDays.includes(dayKey(e.startsAt))))}</>:null
  const boardBody = axis==='floor'&&floor ? (hasFloorShell ? <div className={styles.floorArea} onClick={onSelectFloorTable?e=>{if(e.target===e.currentTarget)onSelectFloorTable('')}:undefined}>{floorBody}</div> : floorBody) : axis==='list'||compact ? renderList?.()??list(entries) : axis==='month' ? <ReservationMonth resources={resources} key={onMonthDay ? renderedDays[0].slice(0,7) : undefined} onDayLedger={onMonthDay} month={renderedDays[0].slice(0,7)} entries={entries} onOpen={onOpen} readableNames={monthNamePresentation==='readable'}/> : <>{renderedDays.map(timeline)}</>
  /* 操作が1行の台帳は［印の見方］を操作の行に置き、印の見方だけの行を作らない。 */
  const legendInToolbar=!!singleRowToolbar&&!compact&&axis!=='list'

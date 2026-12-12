@@ -240,4 +240,5 @@ export function formatPointDiff(value: number | null | undefined, fallback = 'â€
   return `${value > 0 ? '+' : ''}${value.toFixed(1)}pt`
 }
 
-export { formatYen } from '@line-crm/shared'
+import { formatYen as shared_formatYen } from '@line-crm/shared'
+export const formatYen = shared_formatYen

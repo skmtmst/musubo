@@ -7,6 +7,7 @@ import { UnexpectedRouteError } from '../lib/unhandled-error.js';
 import { normalizePhone } from '@line-crm/shared';
 import { logger } from '@line-crm/shared/server';
 import { identity } from './restaurant-customer-identity.js';
+import { restaurantCoursePhoto } from '../services/restaurant-customer-menu.js';
 import { registerRestaurantCustomerMenuRoutes } from './restaurant-customer-menu.js';
 import { restaurantSeatCapacity } from '../services/restaurant-seat-capacity.js';
 import { referralCandidates } from '../services/restaurant-referrals.js';
@@ -486,7 +487,19 @@ restaurantCustomerBooking.get('/api/liff/restaurant/courses', async c => {
   const store=await storeFor(c,self.accountId,c.req.query('storeId')); if(!store)return liffBookingJson(c, {success:false,error:'not_found'},404);
   const db=dbFor(c.env,store.id);
   const rows=await db.prepare("SELECT id FROM rt_menu_items WHERE store_id=? AND kind='course' AND status='active' AND duration_minutes BETWEEN 1 AND 1440 ORDER BY price,id").bind(store.id).all<{id:string}>();
-  return liffBookingJson(c, {success:true,timezone:store.timezone,data:await Promise.all(rows.results.map(r=>customerCourse(db,store.id,r.id)))});
+  const origin = c.env.WORKER_PUBLIC_URL || c.env.WORKER_URL || new URL(c.req.url).origin;
+  const courses = await Promise.all(rows.results.map(async row => {
+    const course = await customerCourse(db, store.id, row.id);
+    if (!course) return null;
+    const photoUrl = await restaurantCoursePhoto(db, c.env.IMAGES, {
+      accountId: self.accountId, storeId: store.id, itemId: row.id, origin, secret: c.env.API_KEY,
+    }).catch(() => {
+      logger.warn('restaurant_booking.course_photo_unavailable');
+      return null;
+    });
+    return { ...course, photoUrl };
+  }));
+  return liffBookingJson(c, {success:true,timezone:store.timezone,data:courses.filter(course => course !== null)});
 });
 
 restaurantCustomerBooking.get('/api/liff/restaurant/referrals',async c=>{

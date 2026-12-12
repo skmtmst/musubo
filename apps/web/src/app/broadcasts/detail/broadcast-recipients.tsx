@@ -1,5 +1,7 @@
 'use client'
 
+import { formatTime as formatJstTime } from '@/lib/format'
+
 import { csvCell } from '@/lib/presentation'
 import { terms } from '@/lib/terms'
 
@@ -62,7 +64,8 @@ export default function BroadcastRecipients({
   version,
 }: {
   broadcastId: string
-  total: number
+  /** 未送信で人数を確かめられないときは null（0 人と混ぜない）。 */
+  total: number | null
   /** 楽観ロックの版。再送・停止の競合を防ぐ。 */
   version: number
 }) {
@@ -285,7 +288,7 @@ export default function BroadcastRecipients({
             </div>
           ) : null}
           <p className="text-ink-faint text-xs">
-            {total > 0 ? `対象 ${formatNumber(total)}人` : null}
+            {total === null ? '対象 人数は未確定（送る前に確認）' : total > 0 ? `対象 ${formatNumber(total)}人` : null}
             {pending != null && pending > 0 ? `・送る前 ${formatNumber(pending)}人` : null}
           </p>
         </>
@@ -294,10 +297,6 @@ export default function BroadcastRecipients({
   )
 }
 
-function formatTime(value: string): string {
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return '—'
-  const hours = String(date.getHours()).padStart(2, '0')
-  const minutes = String(date.getMinutes()).padStart(2, '0')
-  return `${hours}:${minutes}`
+export function formatTime(value: string): string {
+  return formatJstTime(value)
 }

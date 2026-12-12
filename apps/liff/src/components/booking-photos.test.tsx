@@ -24,6 +24,17 @@ it('メニュー写真を出し、写真のあるメニューも選べる。写�
   fireEvent.click(screen.getByRole('button', { name: /相談/ }));
   expect(choose).toHaveBeenLastCalledWith(noPhoto);
 });
+it('メニュー写真を読めないときは壊れた枠を残さず、写真なしの形でそのメニューを選べる', async () => {
+  net.menus.mockResolvedValue({ menus: [menu] });
+  const choose = vi.fn();
+  const { container } = render(<MenuList selectedId={null} onSelect={choose} />);
+  const button = await screen.findByRole('button', { name: /カット/ });
+  fireEvent.error(container.querySelector('img')!);
+  expect(container.querySelector('img')).toBeNull();
+  expect(button.getAttribute('aria-pressed')).toBe('false');
+  fireEvent.click(screen.getByRole('button', { name: /カット/ }));
+  expect(choose).toHaveBeenCalledWith(menu);
+});
 it('担当の登録写真を優先し、外した担当は既存プロフィールの写真を保つ', async () => {
   net.staffOf.mockResolvedValue({ staff: [
     { id: 's', display_name: '山田', photo_url: '/media/new/content', profile_image_url: '/old-avatar', is_designation_optional: 0, price: 1000 },

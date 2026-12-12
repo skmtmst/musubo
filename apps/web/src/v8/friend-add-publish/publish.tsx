@@ -1,4 +1,6 @@
 'use client'
+
+import { PreviewFirst } from '@/components/templates/preview-first'
 import { useFeatureAccess } from '@/lib/use-feature-access'
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
@@ -349,8 +351,8 @@ function FriendAddPublish() {
   )
   const preview = (
     <>
-      {summary}
-      {phone}
+      <PreviewFirst preview={<>{phone}</>}>{summary}
+      </PreviewFirst>
     </>
   )
 

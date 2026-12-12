@@ -333,7 +333,8 @@
 :global(:root) .previewContent {
   /* 欄 − 左右の余白 − 1pxの区切り線。
      送り幅は余白へ収め、中身の幅を削らない。 */
-  width: var(--tpl-preview-content-width); flex: 0 0 auto;
+  /* 左右2pxずつ、カードの外側の影が欄の切り抜き端に触れない幅を残す。 */
+  width: calc(var(--tpl-preview-content-width) - var(--space-2) * 2); max-width: 100%; margin-inline: auto; flex: 0 0 auto;
   display: flex; flex-direction: column; align-items: center; gap: var(--polish-space-field);
 }
 /* 見え方の欄を送っても、端末の切り替えが欄の上端に残る。上の手順の帯には重ねない。 */
@@ -695,7 +696,9 @@
 :global(:root) .createFlow > .createNotice > :global([data-design-part='notice']) { margin-block: 0; }
 :global(:root) .createFlow > .asideToggle { flex: none; padding-block: 0; }
 :global(:root) .createFlow > .split { min-height: 0; }
-:global(:root) .createFlow > .split > :is(.createContent, .preview) { padding-top: 0; }
+:global(:root) .createFlow > .split > .createContent { padding-top: 0; }
+/* コンパクト欄の余白は元の口を保ち、通常欄は先頭の影だけを収める。 */
+:global(:root) .createFlow > .split > .preview:not([data-preview-narrow='compact']) { padding-top: var(--space-12); }
 @container v8-page (max-width: 1099px) {
   :global(:root) .createFlow:has(> .asideToggle) { padding-top: var(--polish-space-field); }
 }
@@ -723,6 +726,8 @@
 }
 
 :global(:root) .inboxBack { flex: none; padding: var(--space-8) var(--space-16); }
+:global(:root) .inboxNotice { display: flex; flex: none; flex-direction: column; gap: var(--polish-space-field); padding: var(--polish-space-card) var(--polish-space-section) var(--polish-space-field); }
+:global(:root) .inboxNotice > :global([data-design-part='notice']) { margin-block: 0; }
 :global(:root) .inbox[data-inbox-narrow="list"] .inboxList { display: flex; width: 100%; border-right: 0; }
 :global(:root) .inbox[data-inbox-narrow="list"] .conversation,
 :global(:root) .inbox[data-inbox-narrow="list"] .inboxSummaryPane { display: none; }
@@ -730,3 +735,33 @@
 
 :global(:root) [data-template-layout='record-detail'] > .split[data-detail-separators='none'] { border-top: 0; }
 :global(:root) .preview[data-detail-separators='none'] { border-left: 0; }
+
+/* 親の一覧が左右の余白を持つ段は、同じ余白を二重にしない。 */
+.listSection[data-section-inset='parent'] { padding-inline: 0; }
+
+/* 友だちの4タブは、補足の有無と幅によらず同じ数・道具・表の段へ置く。 */
+:global(html:root) .frame[data-template-layout='friends'] :global([data-kpi-strip][data-kpi-presentation='band'] [data-kpi-detail]) {
+  display: flex; min-height: var(--tpl-band-detail-h);
+}
+:global(html:root) .frame[data-template-layout='friends'] :global([data-shared-part='list-toolbar']:not([data-toolbar-row])) {
+  display: flex; flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: var(--space-12);
+}
+:global(html:root) .frame[data-template-layout='friends'] :global([data-list-toolbar] > [data-toolbar-row]) {
+  display: flex; flex-direction: row; align-items: center; flex-wrap: nowrap; gap: var(--tpl-toolbar-gap); min-height: var(--control-h);
+}
+:global(html:root) .frame[data-template-layout='friends'] :global([data-toolbar-row] > [data-toolbar-role='search']) {
+  flex: 0 1 auto;
+}
+
+:global(html:root) .frame[data-template-layout='friends'] :global([data-toolbar-row-break]) { display: none; }
+
+/* 本文の中にページ送りを置く場合も、表の内側余白を一度だけ持つ。 */
+:global(:root) .listBody[data-table-inset] .content .pagination { padding-inline: var(--tpl-list-inset); }
+/* 取得失敗・警告は道具と横並びにせず、同じ段の全幅に置く。 */
+:global(html:root) .frame[data-template-layout='friends'] .toolbar > :global([data-design-part='notice']),
+:global(html:root) .frame[data-template-layout='friends'] .toolbar > :global([role='status']) { flex: 1 0 100%; }
+/* 実寸判定で入らない行は折り返し、狭い幅や選択件数の追加にも追従する。 */
+:global(html:root) .frame[data-template-layout='friends'] :global([data-list-toolbar] > [data-toolbar-row][data-toolbar-fit='wrap']) { flex-wrap: wrap; }
+
+/* 入力不足の理由は対応するボタンの下に置く。 */
+.heading :global([data-heading-action]) { display: inline-flex; flex-direction: column; align-items: flex-end; }

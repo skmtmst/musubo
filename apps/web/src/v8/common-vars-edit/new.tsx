@@ -1,5 +1,7 @@
 'use client'
 
+import { PreviewFirst } from '@/components/templates/preview-first'
+
 import { notifySaved } from '@/components/shared/toast'
 
 import { scrollMotion } from '@/components/shared/overlay-utils'
@@ -187,6 +189,7 @@ export default function NewCommonVarV8() {
   const [nameFieldError, setNameFieldError] = useState('')
   const [keyFieldError, setKeyFieldError] = useState('')
   const [periodFieldError, setPeriodFieldError] = useState('')
+  const [pendingAsDraft, setPendingAsDraft] = useState(false)
   const [secretWarningFields, setSecretWarningFields] = useState<string[] | null>(null)
   const valueRef = useRef<HTMLInputElement>(null)
   const secretWarningRef = useRef<HTMLDivElement>(null)
@@ -331,6 +334,7 @@ export default function NewCommonVarV8() {
     }
     const sensitiveFields = sensitiveFieldLabels(value, memo)
     if (sensitiveFields.length > 0 && !allowSensitive) {
+      setPendingAsDraft(asDraft)
       setSecretWarningFields(sensitiveFields)
       setError('')
       return
@@ -409,14 +413,14 @@ export default function NewCommonVarV8() {
 
   const preview = (
     <>
-      <Notice tone="warn" heading="秘密の値は入れないでください">
-        パスワード・APIキー・トークンなどは保存できません（入れると止めます）。配信文に誤って差し込まれるおそれがあります。外部連携の設定に登録してください。
-      </Notice>
-      <LinePreview caption="差し込んだ例" accountName={previewAccountName} note="差し込んだときの見え方です。名前と中身を入れると、ここが変わります。">
+      <PreviewFirst preview={<><LinePreview caption="差し込んだ例" accountName={previewAccountName} note="差し込んだときの見え方です。名前と中身を入れると、ここが変わります。">
         <LinePreviewMessage accountName={previewAccountName} avatar={<MusuboMark />} time="10:00">
           {`いつもありがとうございます。\n${previewName}は ${value || emptyValue('unconfigured')} です。`}
         </LinePreviewMessage>
-      </LinePreview>
+      </LinePreview></>}><Notice tone="warn" heading="秘密の値は入れないでください">
+        パスワード・APIキー・トークンなどは保存できません（入れると止めます）。配信文に誤って差し込まれるおそれがあります。外部連携の設定に登録してください。
+      </Notice>
+      </PreviewFirst>
     </>
   )
 
@@ -656,7 +660,7 @@ export default function NewCommonVarV8() {
             >
               入力に戻って修正する
             </Button>
-            <Button type="button" disabled={saving} onClick={() => save(true)} busy={Boolean(saving)} busyLabel="処理中…">
+            <Button type="button" disabled={saving} onClick={() => save(true, pendingAsDraft)} busy={Boolean(saving)} busyLabel="処理中…">
               内容を確認して作る
             </Button>
           </div>

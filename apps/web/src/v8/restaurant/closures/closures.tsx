@@ -2,7 +2,7 @@
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Check, ChevronLeft, ChevronRight } from 'lucide-react'
-import type { RestaurantChannelCloseTask, RestaurantClosure, RestaurantOpeningDay } from '@line-crm/shared'
+import type { RestaurantChannelCloseTask, RestaurantClosure, RestaurantHoursStatus, RestaurantOpeningDay } from '@line-crm/shared'
 import Button from '@/components/shared/button'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
@@ -26,6 +26,7 @@ import { permissionDeniedMessage } from '@/components/shared/api-error-message'
 import { withPermissionFailure } from '@/components/shared/api-error-message'
 import { useSaveFormErrors, SaveErrorScope } from '@/components/shared/save-form-errors'
 import Notice from '@/components/shared/notice'
+import { HOURS_STATUS_MESSAGE, openingHoursStatus } from '@/lib/restaurant-hours-status'
 import { formatNumber } from '@/lib/format'
 
 /*
@@ -63,7 +64,7 @@ function isGoogleUnconnected(error: unknown): boolean {
     && (error.code === 'not_connected' || error.code === 'connection_not_found' || error.status === 404)
 }
 
-export default function ClosuresBoard({ ctx, accountId, today, canWrite, canGoogle, dialog, onDialog }: {
+export default function ClosuresBoard({ ctx, accountId, today, canWrite, canGoogle, dialog, onDialog, onOpenManualHours }: {
   ctx: RestaurantV8Context
   accountId: string
   /** 店舗のタイムゾーンでの今日。 */
@@ -73,6 +74,7 @@ export default function ClosuresBoard({ ctx, accountId, today, canWrite, canGoog
   /** Google の営業時間の案を作る（owner・admin）。 */
   canGoogle: boolean
   dialog: ClosureDialogTarget | null
+  onOpenManualHours: () => void
   onDialog: (target: ClosureDialogTarget | null) => void
 }) {
   const saveErrors = useSaveFormErrors()
@@ -90,7 +92,7 @@ export default function ClosuresBoard({ ctx, accountId, today, canWrite, canGoog
   const [month, setMonth] = useState(today.slice(0, 7))
   const [closures, setClosures] = useState<RestaurantClosure[] | null>(null)
   const [loadError, setLoadError] = useState<unknown>(null)
-  const [hoursState, setHoursState] = useState<{ gen: number; value: RestaurantOpeningDay[] | null }>({ gen: 0, value: null })
+  const [hoursState, setHoursState] = useState<{ gen: number; value: RestaurantOpeningDay[] | null; status?: RestaurantHoursStatus }>({ gen: 0, value: null })
   const [hoursError, setHoursError] = useState<unknown>(null)
   const [tasksError, setTasksError] = useState(false)
   const [mediaError, setMediaError] = useState<unknown>(null)
@@ -106,6 +108,7 @@ export default function ClosuresBoard({ ctx, accountId, today, canWrite, canGoog
   const [removing, setRemoving] = useState<RestaurantClosure | null>(null)
   const [busy, setBusy] = useState('')
   const [removeError, setRemoveError] = useState('')
+  const hoursStatus = hoursState.gen === currentGeneration ? hoursState.status : undefined
   const hours = hoursState.gen === currentGeneration ? hoursState.value : null
   const media = mediaState.gen === currentGeneration ? mediaState.value : null
   const mediaList = useMemo(() => media ?? [], [media])
@@ -164,10 +167,13 @@ export default function ClosuresBoard({ ctx, accountId, today, canWrite, canGoog
     if (!accountId || !storeId) return
     const generation = scope.current.generation
     const request = ++hoursRequest.current
+    setHoursState({ gen: generation, value: null })
+    setHoursError(null)
     try {
       const res = await restaurantTestApi.openingHours(accountId, storeId)
       if (scope.current.generation !== generation || hoursRequest.current !== request) return
-      setHoursState({ gen: generation, value: res.data.hours ?? [] })
+      if (res.data.storeId !== storeId) throw new Error('opening_hours_store_mismatch')
+      setHoursState({ gen: generation, value: res.data.hours, status: openingHoursStatus(res.data) })
       setHoursError(null)
     } catch (caught) {
       if (scope.current.generation !== generation || hoursRequest.current !== request) return
@@ -233,7 +239,7 @@ export default function ClosuresBoard({ ctx, accountId, today, canWrite, canGoog
     return () => { current = false }
   }, [accountId, storeId, range])
 
-  const holidays = useMemo(() => regularHolidays(hours), [hours])
+  const holidays = useMemo(() => regularHolidays(hours, hoursStatus), [hours, hoursStatus])
   const list = useMemo(() => upcoming(closures ?? [], today), [closures, today])
 
   /* 右の列に出す記録だけ、連絡の状況を読む（読めない記録は予約の数だけ出す）。 */
@@ -349,6 +355,7 @@ export default function ClosuresBoard({ ctx, accountId, today, canWrite, canGoog
   return (
     <SaveErrorScope errors={saveErrors}><>
       {tasksError ? <ListState kind="error" title="枠を閉じる知らせを読み込めませんでした" onRetry={() => void loadTasks()} /> : null}
+      {hoursStatus && hoursStatus !== 'available' && hoursStatus !== 'closed' ? <Notice tone="warn" action={<Button variant="text" onClick={hoursStatus === 'unconfigured' ? onOpenManualHours : undefined} href={hoursStatus === 'unconfigured' ? undefined : '/restaurant-test/google?tab=hours'}>営業時間を確認する</Button>}>{HOURS_STATUS_MESSAGE[hoursStatus]}</Notice> : null}
       {hoursError ? <ListState kind="error" title="営業時間を読み込めませんでした" error={hoursError} onRetry={() => void loadOpeningHours()} /> : null}
       {mediaError ? <ListState kind="error" title="予約サイトを読み込めませんでした" error={mediaError} onRetry={() => void loadMedia()} /> : null}
       {first && firstItem ? (
@@ -404,7 +411,8 @@ export default function ClosuresBoard({ ctx, accountId, today, canWrite, canGoog
                   const clickable = canWrite && !past
                   const tone = hit ? kindTone(hit.kind) : null
                   const count = hit ? countOf(hit) : null
-                  const label = `${dayTitle(day)}${hit ? `・${KIND_LABEL[hit.kind]}` : holiday ? '・定休' : ''}`
+                  const globalClosed = !past && (hoursStatus === 'temporarily_closed' ? '臨時休業' : hoursStatus === 'permanently_closed' ? '閉業' : null)
+                  const label = `${dayTitle(day)}${globalClosed && (!hit || KIND_LABEL[hit.kind] !== globalClosed) ? `・${globalClosed}` : ''}${hit ? `・${KIND_LABEL[hit.kind]}` : holiday ? '・定休' : ''}`
                   const content = (
                     <>
                       <span className={`${styles.date} ${day === today ? styles.dateToday : faint ? styles.dateFaint : ''}`}>{Number(day.slice(8))}</span>
@@ -415,6 +423,8 @@ export default function ClosuresBoard({ ctx, accountId, today, canWrite, canGoog
                           <span className={styles.cellNote}>{hit.allDay ? (count === null ? '' : `予約 ${formatNumber(count)} 件`) : tablesText(hit.tableIds, tables)}</span>
                           {hits.length > 1 ? <span className={styles.cellNote}>{`ほか ${hits.length - 1} 件`}</span> : null}
                         </>
+                      ) : globalClosed ? (
+                        <span className={`${styles.mark} ${styles.markClosed}`}>{globalClosed}</span>
                       ) : holiday ? (
                         <span className={`${styles.mark} ${styles.markHoliday}`}>定休</span>
                       ) : null}

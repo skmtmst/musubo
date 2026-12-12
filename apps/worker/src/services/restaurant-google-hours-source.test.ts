@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import type { GoogleProfile, Weekday } from './google-business-profile.js';
+import { normalizeProfile, type GoogleProfile, type Weekday } from './google-business-profile.js';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import { seedRestaurantFixture } from '../test-utils/restaurant-fixture.js';
 import { connectedGoogleProfile, googleOpeningDay, googleOpeningWeek, syncGoogleOpeningWeek } from './restaurant-google-hours-source.js';
 import { phoneIntakeFailure } from './restaurant-phone-intake.js';
+import { readInventorySchedule } from './restaurant-inventory-schedule.js';
 import { restaurantRotation } from './restaurant-rotation.js';
 
 const location = 'accounts/111/locations/store-ginza';
@@ -153,4 +154,52 @@ it('前日から続くGoogleの深夜営業でも電話受付できる', async (
   expect(await phoneIntakeFailure(database.db, 'store-ginza', '2026-11-16T15:30:00Z', '2026-11-16T16:30:00Z')).toBeNull();
   expect(await phoneIntakeFailure(database.db, 'store-ginza', '2026-11-16T16:30:00Z', '2026-11-16T18:00:00Z')).toBe('outside_opening_hours');
   expect((await restaurantRotation(database.db, 'store-ginza', '2026-11-17')).openTableMinutes).toBe(120);
+});
+
+// 空の曜日表を作る前に、Googleが時間を返したかを区別する。
+const unreadableGoogleHours: Parameters<typeof normalizeProfile>[0][] = [{}, { regularHours: {} }, { regularHours: { periods: [{}] } },
+  { regularHours: { periods: [{ openDay: 'MONDAY', closeDay: 'MONDAY', openTime: { hours: 25 }, closeTime: { hours: 18 } }] } },
+]
+it.each(unreadableGoogleHours)('欠落・壊れたGoogle応答を全曜日休みとして使わない: %j', async raw => {
+  const value = await normalizeProfile(raw, location);
+  expect(googleOpeningWeek(value)).toBeNull();
+  connection();
+  expect(await syncGoogleOpeningWeek(database.db, 'store-ginza', location, value)).toBe(false);
+});
+it('明示的な全休と、出所の分からない古い空の写しを区別する', async () => {
+  const value = await normalizeProfile({ regularHours: { periods: [] } }, location);
+  expect(googleOpeningWeek(value)).toHaveLength(7);
+  expect(googleOpeningWeek(value)?.every(day => day.periods.length === 0)).toBe(true);
+  delete value.regularHoursKnown;
+  expect(googleOpeningWeek(value)).toBeNull();
+});
+it('省略された0時・24時間・翌日までの営業を保持する', async () => {
+  const value = await normalizeProfile({ regularHours: { periods: [
+    { openDay: 'MONDAY', openTime: {}, closeDay: 'MONDAY', closeTime: { hours: 24 } },
+    { openDay: 'FRIDAY', openTime: { hours: 22 }, closeDay: 'SATURDAY', closeTime: { hours: 2 } },
+  ] } }, location);
+  expect(googleOpeningWeek(value)?.[1].periods).toEqual([{ opensAt: '00:00', closesAt: '24:00' }]);
+  expect(googleOpeningWeek(value)?.[5].periods).toEqual([{ opensAt: '22:00', closesAt: '02:00' }]);
+});
+
+it('取得不能なら、保存済みの営業枠で電話受付や在庫を再開しない', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-11-15T00:00:00Z'));
+  connection();
+  const known = profile();
+  await syncGoogleOpeningWeek(database.db, 'store-ginza', location, known);
+  const unknown = await normalizeProfile({}, location);
+  cached(unknown);
+  expect(await phoneIntakeFailure(database.db, 'store-ginza', '2026-11-16T01:00:00Z', '2026-11-16T03:00:00Z')).toBe('opening_hours_unconfigured');
+  expect(await readInventorySchedule(database.db, 'store-ginza', 'Asia/Tokyo', '2026-11-16')).toMatchObject({ hoursStatus: 'unavailable', windows: [] });
+});
+
+it('一部が壊れていてもGoogle編集用の正しい時間は消さず、予約は確認不能で止める', async () => {
+  const value = await normalizeProfile({ regularHours: { periods: [
+    { openDay: 'MONDAY', closeDay: 'MONDAY', openTime: { hours: 9 }, closeTime: { hours: 18 } },
+    { openDay: 'TUESDAY', closeDay: 'TUESDAY', openTime: { hours: 25 }, closeTime: { hours: 18 } },
+  ] } }, location);
+  expect(value.regularHours.MONDAY).toEqual([{ open: '09:00', close: '18:00' }]);
+  expect(value.regularHoursKnown).toBe(false);
+  expect(googleOpeningWeek(value)).toBeNull();
 });

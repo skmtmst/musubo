@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-/** 縮小しない画面では、スマホのDOMをそのまま保つ。 */
-export function PhonePreviewScale({enabled,scale,children}:{enabled:boolean;scale:number;children:ReactNode}){
- return enabled?<div style={{zoom:scale}}>{children}</div>:children
+/** zoomを器の外へ置き、上の帯・本文・メニューも同じ比率で縮める。 */
+export function PhonePreviewScale({ enabled, scale, children }: { enabled: boolean; scale: number; children: ReactNode }) {
+  return enabled ? <div data-phone-preview-scale style={{ zoom: scale, width: 'max-content', marginInline: 'auto' }}>{children}</div> : children
 }

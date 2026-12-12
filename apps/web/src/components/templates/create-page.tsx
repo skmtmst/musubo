@@ -6,7 +6,7 @@ import FormSecondaryActions from './form-secondary-actions'
 import { normalizeProgressActionArrows, splitFormActions } from './page-action-nodes'
 import { PageFrame, PageHeading, type PageHeadingProps } from './page-frame'
 import PreviewLauncher from './preview-launcher'
-import { PreviewAside, PreviewShowButton } from './preview-visibility'
+import { PreviewAside } from './preview-visibility'
 import styles from './page-templates.module.css'
 import { StepContent } from './steps'
 
@@ -84,7 +84,7 @@ export function CreatePage({ step = null, readOnly, contentDisabled, contentLabe
   return <PageFrame kind="create" boardId={boardId} elementRef={elementRef} standalone={standalone} heightMode={heightMode ?? (footerActions ? 'viewport' : 'content')} hasFooter={!!footerActions}>
     {dirty === undefined ? <AutoFormLeaveGuard busy={busy} /> : dirty ? <FormLeaveGuard dirty busy={busy} /> : null}
     {/* 閲覧帯は頭の中に置く（tagf）。本文先頭にも知らせが続く画面（notice-after-read-only）だけは、余白を後の知らせへ集約するため頭の直下に置く。 */}
-    <PageHeading {...heading} readOnlyBand={readOnlyAfterHeading ? heading.readOnlyBand : readOnly || heading.readOnlyBand} actions={<>{heading.actions}{preview ? <PreviewShowButton /> : null}{formActions.secondary.length ? <FormSecondaryActions buttons={formActions.secondary} /> : null}</>} />
+    <PageHeading {...heading} readOnlyBand={readOnlyAfterHeading ? heading.readOnlyBand : readOnly || heading.readOnlyBand} actions={<>{heading.actions}{formActions.secondary.length ? <FormSecondaryActions buttons={formActions.secondary} /> : null}</>} />
     {contentSpacing === undefined ? <div className={styles.createFlow} data-template-region="create-flow">{body}</div> : body}
     {footerActions ? <div className={styles.footer} data-template-region="footer"><StickyBar actions={formActions.main} outlined={footerOutlined} destructive={destructive} status={status} leadAction={footerLead} /></div> : null}
   </PageFrame>

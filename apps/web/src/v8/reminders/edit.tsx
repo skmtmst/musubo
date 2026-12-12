@@ -1,5 +1,7 @@
 'use client'
 
+import { PreviewFirst } from '@/components/templates/preview-first'
+
 import { BasicsStageV8 } from './edit-basics'
 import { ConfirmStageV8,DoneStageV8 } from './edit-confirm'
 import { MessagesStageV8 } from './edit-messages'
@@ -681,7 +683,13 @@ export function TargetStageV8({
       {...frame}
       preview={(
         <>
-          <SummaryCardV8
+          <PreviewFirst preview={<><PhoneV8
+            accountName={selectedAccount?.name ?? 'LINE公式アカウント'}
+            chip={firstStep ? '1通目の通知' : '通知は手順3で作ります'}
+            empty={!firstStep}
+            hasSampledBody={Boolean(firstStep?.messageContent.trim())}
+            message={firstStep ? fillPreviewSample(firstStep.messageContent || '本文はまだありません').text : undefined}
+          /></>}><SummaryCardV8
             rows={[
               { key: '基準日', value: reminderTriggerLabel(settings.triggerType) },
               { key: '対象者', value: matched == null ? emptyValue('unknown') : `${formatNumber(matched)}人に送る予定` },
@@ -689,13 +697,7 @@ export function TargetStageV8({
               { key: '状態', value: '下書き' },
             ]}
           />
-          <PhoneV8
-            accountName={selectedAccount?.name ?? 'LINE公式アカウント'}
-            chip={firstStep ? '1通目の通知' : '通知は手順3で作ります'}
-            empty={!firstStep}
-            hasSampledBody={Boolean(firstStep?.messageContent.trim())}
-            message={firstStep ? fillPreviewSample(firstStep.messageContent || '本文はまだありません').text : undefined}
-          />
+          </PreviewFirst>
         </>
       )}
       footerActions={(

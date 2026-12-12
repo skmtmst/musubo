@@ -7,7 +7,7 @@
  */
 import { AffiliateShell } from '@/v8/affiliates/frame'
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
 const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString()
 
@@ -75,14 +75,20 @@ describe('OylSV 成果承認タブの絵合わせ', () => {
     expect(screen.queryByText('認めるのを待っている')).toBeNull()
   })
 
-  test('道具が1段で札と絞り込みがそろう', async () => {
+  test('状態の切り替えはよく使う絞り込みへまとめ、選ぶと表が切り替わる', async () => {
     render(<AffiliateShell.Provider value={{ tab: 'approvals', readonly: false, narrow: false, accountId: 'acc-1', counts: {}, setCount: () => {}, focusAffiliateId: null }}><ApprovalsTabV8 /></AffiliateShell.Provider>)
     await waitFor(() => {
       expect(screen.getByLabelText('よく使う絞り込み')).toBeTruthy()
     })
     expect(screen.getByLabelText('名前・注文番号で探す')).toBeTruthy()
-    expect(screen.getAllByRole('button', { name: /認めなかった/ }).length).toBeGreaterThan(0)
-    expect(screen.getAllByRole('button', { name: /認めた/ }).length).toBeGreaterThan(0)
+    expect(screen.queryByRole('group', { name: '状態で絞り込む' })).toBeNull()
+    fireEvent.click(screen.getByLabelText('よく使う絞り込み'))
+    fireEvent.click(within(screen.getByRole('option', { name: /^認めた/ })).getByRole('button'))
+    await waitFor(() => expect(within(screen.getByRole('table')).getByText('見本 178')).toBeTruthy())
+    expect(within(screen.getByRole('table')).queryByText('見本 121')).toBeNull()
+    fireEvent.click(screen.getByLabelText('よく使う絞り込み'))
+    fireEvent.click(within(screen.getByRole('option', { name: /^認めなかった/ })).getByRole('button'))
+    await waitFor(() => expect(within(screen.getByRole('table')).getByText('見本 13')).toBeTruthy())
     expect(screen.queryByLabelText('並び順')).toBeNull()
     expect(screen.queryByLabelText('アカウントで絞る')).toBeNull()
   })

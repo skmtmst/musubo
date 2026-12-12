@@ -1,5 +1,7 @@
 'use client'
 
+import { PreviewFirst } from '@/components/templates/preview-first'
+
 /*
  * ★V8 統括のテンプレートの詳細（絵 V8.pen ・）。
  *
@@ -157,7 +159,9 @@ export default function HqTemplateDetail({
 
   const side = (
     <div className={styles.side}>
-      {(
+      <PreviewFirst preview={<>{!tag ? <LinePreview accountName="公式アカウント" note="受け取る人のLINEでの見え方です。{ } の差し込みは、配った先のアカウントで送るときに、受け取る人ごとの値に変わります。">
+        <LinePreviewMessage accountName="公式アカウント" avatar="公" time="18:00">{text}</LinePreviewMessage>
+      </LinePreview> : null}</>}>{(
         <div className={styles.sideActions}>
           <PermissionGatedButton allowed={canEdit} need="tenantWide" variant="secondary" href="/hq/broadcasts/new">
             <Send size={16} aria-hidden="true" />
@@ -179,9 +183,7 @@ export default function HqTemplateDetail({
           <div className={styles.aboutRow}><dt>差し込み</dt><dd title={words.join('・')}>{words.length > 0 ? words.join('・') : emptyValue('none')}</dd></div>
         </dl>
       </Card>
-      {!tag ? <LinePreview accountName="公式アカウント" note="受け取る人のLINEでの見え方です。{ } の差し込みは、配った先のアカウントで送るときに、受け取る人ごとの値に変わります。">
-        <LinePreviewMessage accountName="公式アカウント" avatar="公" time="18:00">{text}</LinePreviewMessage>
-      </LinePreview> : null}
+      </PreviewFirst>
     </div>
   )
 

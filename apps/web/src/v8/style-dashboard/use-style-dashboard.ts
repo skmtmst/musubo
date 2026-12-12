@@ -59,13 +59,18 @@ export function useStyleDashboard(style: IndustryStyle) {
   const { selectedAccountId } = useAccount()
   const accountId = selectedAccountId ?? ''
   const viewKey = accountId ? dashboardViewStorageKey(accountId, style) : null
-  const [pressedView, setPressedView] = useState<{ key: string | null; fromParam: string | null; view: DashboardView } | null>(null)
+  const sessionViewKey = viewKey ?? `${VIEW_STORAGE_PREFIX}:${encodeURIComponent(style)}`
+  const [selectedViews, setSelectedViews] = useState<ReadonlyMap<string, DashboardView>>(() => new Map())
+  const [pressedView, setPressedView] = useState<{ key: string; fromParam: string | null; view: DashboardView } | null>(null)
   useEffect(() => {
     setPressedView((prev) => (prev && prev.fromParam !== rawViewParam ? null : prev))
   }, [rawViewParam])
-  const rememberedView = useMemo(() => readRememberedDashboardView(viewKey, style), [viewKey, style])
+  const sessionView = selectedViews.get(sessionViewKey) ?? null
+  const rememberedView =
+    (sessionView && STYLE_CONFIG[style].views.some((v) => v.value === sessionView) ? sessionView : null) ??
+    readRememberedDashboardView(viewKey, style)
   const view: DashboardView =
-    pressedView && pressedView.key === viewKey && pressedView.fromParam === rawViewParam && STYLE_CONFIG[style].views.some((v) => v.value === pressedView.view)
+    pressedView && pressedView.key === sessionViewKey && pressedView.fromParam === rawViewParam && STYLE_CONFIG[style].views.some((v) => v.value === pressedView.view)
       ? pressedView.view
       : rawViewParam !== null
         ? viewFromParam(style, rawViewParam)
@@ -126,12 +131,20 @@ export function useStyleDashboard(style: IndustryStyle) {
 
   const setParam = useCallback((next: Record<string, string | null>) => {
     const q = new URLSearchParams(params.toString())
+    // 一覧を切り替えたら、前のタブのページ番号は持ち越さない。
+    if ('tab' in next && next.tab !== params.get('tab')) q.delete('page')
     for (const [k, v] of Object.entries(next)) { if (v === null) q.delete(k); else q.set(k, v) }
     router.replace(`${pathname}${q.toString() ? `?${q}` : ''}`, { scroll: false })
   }, [params, pathname, router])
 
   const selectView = useCallback((next: DashboardView) => {
-    setPressedView({ key: viewKey, fromParam: rawViewParam, view: next })
+    setSelectedViews((prev) => {
+      if (prev.get(sessionViewKey) === next) return prev
+      const copy = new Map(prev)
+      copy.set(sessionViewKey, next)
+      return copy
+    })
+    setPressedView({ key: sessionViewKey, fromParam: rawViewParam, view: next })
     if (viewKey && typeof window !== 'undefined') {
       try {
         window.localStorage.setItem(viewKey, next)
@@ -140,7 +153,7 @@ export function useStyleDashboard(style: IndustryStyle) {
       }
     }
     setParam({ view: next === cfg.defaultView ? null : next })
-  }, [viewKey, rawViewParam, setParam, cfg.defaultView])
+  }, [sessionViewKey, viewKey, rawViewParam, setParam, cfg.defaultView])
 
   const staffId = staff === 'all' ? undefined : staff
   const compareParam = compare as 'previous' | 'last_year' | 'last_week'
