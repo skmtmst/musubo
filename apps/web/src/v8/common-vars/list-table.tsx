@@ -20,7 +20,7 @@ import SharedStatusPill from '@/components/shared/status-pill'
 import { DataTable,NameCell,RowNameLink,StatusCell,TableHeadRow,Td,Th,Tr } from '@/components/shared/table'
 import TruncatedText from '@/components/shared/truncated-text'
 import { formatStamp } from '@/lib/common-vars'
-import { formatNumber } from '@/lib/format'
+import { formatListTimestamp, formatNumber } from '@/lib/format'
 import type { CommonVar } from '@line-crm/shared'
 import { Braces } from 'lucide-react'
 import type { Dispatch,SetStateAction } from 'react'
@@ -182,7 +182,7 @@ export function renderCommonVarList({ accountLoading, activeId, allOnPageSelecte
                     </Td>
                     <StatusCell primary={<SharedStatusPill tone={badge.tone}>{badge.label}</SharedStatusPill>}>
                       {item.validUntil ? <TruncatedText value={`期限 ${formatMonthDay(item.validUntil)}`} /> : null}
-                      {pending ? <><TruncatedText value="変更予定" /><TruncatedText value={formatStamp(pending.effectiveFrom)} /></> : null}
+                      {pending ? <TruncatedText value={`変更予定 ${formatListTimestamp(pending.effectiveFrom)}`} /> : null}
                     </StatusCell>
                     {!narrow && (
                       <Td>
