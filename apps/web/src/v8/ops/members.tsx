@@ -253,7 +253,7 @@ export default function OpsMembersV8() {
                     <GridCell role="columnheader">二段階認証</GridCell>
                     <GridCell role="columnheader">状態</GridCell>
                     <GridCell role="columnheader">最終ログイン</GridCell>
-                    <GridCell role="columnheader">操作</GridCell>
+                    <GridCell role="columnheader" actionHeader>操作</GridCell>
                   </GridHeadRow>
                   {visible.map((m) => {
                     const self = m.staffId === me

@@ -194,7 +194,7 @@ export function ReviewsBoard({ accountId, data, go, onSynced }: { accountId: str
               <GridCell role="columnheader">口コミ</GridCell>
               <GridCell role="columnheader" align="right">受信</GridCell>
               <GridCell role="columnheader">状態</GridCell>
-              <GridCell role="columnheader">操作</GridCell>
+              <GridCell role="columnheader" actionHeader>操作</GridCell>
             </GridHeadRow>
             {list.reviews.map((review) => {
               const badge = replyBadge(review)

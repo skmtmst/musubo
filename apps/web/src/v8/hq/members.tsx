@@ -296,7 +296,7 @@ function MembersInner() {
                 <GridCell role="columnheader">ユーザー情報</GridCell>
                 <GridCell role="columnheader">権限</GridCell>
                 <GridCell role="columnheader">最終ログイン</GridCell>
-                <GridCell role="columnheader">操作</GridCell>
+                <GridCell role="columnheader" actionHeader>操作</GridCell>
               </GridHeadRow>
               {visibleRows.map((member) => {
                 const isSelf = member.id === me?.id

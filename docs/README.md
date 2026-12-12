@@ -1877,3 +1877,4 @@
 - [選んだコラムの編集欄を一覧の上に置き、紹介文の入力欄と保存位置をそろえました。](release-log/unreleased/0000-kenta-ds050-column-editor-1212.md)
 
 - [回答の詳細欄で、操作名を省略せず縦に並べるようにしました。](release-log/unreleased/0000-kenta-ds051-response-actions-1212.md)
+- [表の操作の見出しの修正](release-log/unreleased/0000-kenta-grid-action-headings-1212.md)
