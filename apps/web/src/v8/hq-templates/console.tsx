@@ -72,7 +72,7 @@ import styles from './console.module.css'
 import { choiceKey,contentSummary,definitionError,definitionForName,definitionName,failedStores,referenceCount,resolvedItems,uploadedKeysIn } from './definition'
 import HqTemplateDetail from './detail'
 import { ALL_ACCOUNTS,DistributionFolderPanel,accountsInFolder,distributionFolderRows,useDistributionFolders } from './distribution-accounts'
-import DistributionResultDialog from './distribution-result-dialog'
+import DistributionWindowFlow from './distribution-window-flow'
 import { assertTargets,distributeFolder,failedStatus,folderResultRows,settledResult,type FolderRun } from './folder-distribution'
 import FolderDistributionDialog from './folder-distribution-dialog'
 import FolderDistributionResult from './folder-distribution-result'
@@ -198,7 +198,8 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
   const [choices, setChoices] = useState<Record<string, DistributionMode>>({})
   const [bulkMode, setBulkMode] = useState<'' | DistributionMode>('')
   const [result, setResult] = useState<DistributionResult | null>(null)
-  const [resultDialogFor, setResultDialogFor] = useState<string | null>(null)
+  /* 配る窓をどこから開いたか（閉じたらそこへ戻る）。 */
+  const [distributeFrom, setDistributeFrom] = useState<'list' | 'detail'>('list')
   const [pendingRun, setPendingRun] = useState<string | null>(null)
   /** 配った結果の窓（★V8-B ）。結果が出たら開く。閉じても同じ画面の進み具合と操作は残る。 */
   const [requestBusy, setBusy] = useState(false)
@@ -258,9 +259,10 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
    * 同じ URL のまま内部ステージだけを切り替える画面のため、リンク遷移ではなく onSelect で戻す。
    */
   const toListRef = useRef<() => void>(() => {})
-  usePageTitle((stage === 'list' || stage === 'saved' || richMessageWindow) ? PAGE_TITLES[type] : stage === 'edit' ? editTitle : stage === 'detail' ? (detail?.template.name ?? PAGE_TITLES[type]) : pageTitle)
+  const windowOverList = !folderBatch && distributeFrom === 'list' && (stage === 'accounts' || stage === 'duplicates' || stage === 'result')
+  usePageTitle((stage === 'list' || stage === 'saved' || richMessageWindow || windowOverList) ? PAGE_TITLES[type] : stage === 'edit' ? editTitle : stage === 'detail' ? (detail?.template.name ?? PAGE_TITLES[type]) : pageTitle)
   /* 回答フォームの編集は、編集画面が上の帯の題を「回答フォーム」にする。一覧の段を重ねると「回答フォーム › 回答フォーム」になるので足さない。 */
-  usePageCrumbs(stage === 'list' || stage === 'saved' || richMessageWindow || (stage === 'edit' && type === 'form')
+  usePageCrumbs(stage === 'list' || stage === 'saved' || richMessageWindow || windowOverList || (stage === 'edit' && type === 'form')
     ? [{ label: 'ホーム', href: '/' }]
     : [{ label: PAGE_TITLES[type], href: LIST_HREFS[type], onSelect: () => toListRef.current() }])
 
@@ -821,9 +823,6 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
   const resolutions = preflight ? resolvedItems(preflight, choices) : null
   const shownAccounts = accountsInFolder(accounts, accountFolder, accountFolders.membership).filter((account) => account.name.toLocaleLowerCase().includes(search.toLocaleLowerCase()))
   const accountFolderRows = distributionFolderRows({ accounts, ...accountFolders, selected, onChange: setSelected, disabled: busy || stage !== 'accounts' })
-  useEffect(() => {
-    if (result && result.status !== 'running') setResultDialogFor(`${result.runId}:${result.status}`)
-  }, [result])
   const done = result && result.status !== 'running'
   const failures = result ? failedStores(result) : []
   const successes = result?.stores.filter((store) => store.status === 'succeeded') ?? []
@@ -859,7 +858,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
     {!canEdit && stage === 'list' ? <div className={styles.readonlyBand}><ReadOnlyNotice role="note">閲覧のみで見ています。変える操作は統括の管理者に頼んでください。</ReadOnlyNotice></div> : null}
     {draftFailureNotice}
     {conflictNotice}
-    {(error || listLoadNotice) && !conflictNotice && stage !== 'saved' ? <Notice tone="danger" message={error || listLoadNotice} /> : null}
+    {(error || listLoadNotice) && !conflictNotice && stage !== 'saved' && (folderBatch || !['accounts', 'duplicates', 'result'].includes(stage)) ? <Notice tone="danger" message={error || listLoadNotice} /> : null}
     {message ? <Notice tone="success" message={message} onClose={() => setMessage('')} /> : null}
   </>
 
@@ -955,7 +954,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
   if (stage === 'list' || stage === 'saved') return renderList()
 
   /* ───── 詳細：店のテンプレートの詳細と同じ形に「配った先」と［配る］ ───── */
-  if (stage === 'detail' && detail) {
+  const renderDetail = (detail: TemplateDetail) => {
     const listRow = [...(kindRows ?? []), ...templates].find((item) => item.id === detail.template.id) as HqTemplateListItem | undefined
     return (
       <SaveErrorScope errors={saveErrors}><HqTemplateDetail
@@ -982,7 +981,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
         }}
         onBack={toList}
         onEdit={() => { if (detail) open(detail.template.id, 'edit') }}
-        onDistribute={() => { preferredBulkMode.current = ''; setSelected([]); setTextOverrides({}); setSearch(''); setAccountFolder(ALL_ACCOUNTS); setPreflight(null); setChoices({}); setBulkMode(''); setStage('accounts') }}
+        onDistribute={() => { preferredBulkMode.current = ''; setSelected([]); setTextOverrides({}); setSearch(''); setAccountFolder(ALL_ACCOUNTS); setPreflight(null); setChoices({}); setBulkMode(''); setDistributeFrom('detail'); setStage('accounts') }}
         onDuplicate={() => void perform(async () => {
           const requestId = crypto.randomUUID()
           await hqTemplatesApi.duplicate(detail.template.id, `${detail.template.name}のコピー`, detail.template.revision, requestId)
@@ -1013,6 +1012,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
       ><OperationTargetSummary accounts={[]} externalTarget={{ label: '統括ひな形', name: remove?.name }} /></ConfirmDialog></SaveErrorScope>
     )
   }
+  if (stage === 'detail' && detail) return renderDetail(detail)
 
   /*
    * ───── 作る・編集：店のテンプレートの作る画面を使い、下の帯をキャンセル・下書きを保存・保存するにする（G-3）─────
@@ -1360,6 +1360,22 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
   }
   const shortName = (accountName: string) => accountName.replace(/^然\s*-NEN-\s*/, '')
 
+  const closeWindow = () => { if (distributeFrom === 'detail' && detail) { setPreflight(null); setChoices({}); setBulkMode(''); setPendingRun(null); setResult(null); setError(''); setDistributeFrom('list'); open(detail.template.id, 'detail') } else toList() }
+  const accountOf = (id: string) => ({ id, name: accountName(accounts, id), folder: accountFolders.membership?.get(id)?.folder })
+  /* 絵 gmJsh：一覧（詳細から開いたときは詳細）の上に窓を重ねる。フォルダから配るときだけ今のページ。 */
+  if (!folderBatch) return <>{distributeFrom === 'detail' && detail ? renderDetail(detail) : renderList()}<DistributionWindowFlow title={`アカウントへ配る：${detail?.template.name ?? ''}`} titleContent={type === 'tag' ? <>アカウントへ配る：<TagPill name={name} color={tagColor} /></> : undefined}
+    stage={stage as 'accounts' | 'duplicates' | 'result'} busy={Boolean(busy)} error={error || undefined} revision={detail?.template.revision} accounts={shownAccounts.map((account) => accountOf(account.id))} accountOf={accountOf}
+    selected={selected} onSelected={setSelected} search={search} onSearch={setSearch}
+    folders={accountFolderRows.length > 1 ? <DistributionFolderPanel rows={accountFolderRows} activeId={accountFolder} onSelect={setAccountFolder} failed={Boolean(accountFolders.failed)} /> : undefined}
+    collapsedFolders={accountFolderRows.length > 1 ? <Select aria-label="アカウントのフォルダ" label="フォルダ" value={accountFolder} onChange={setAccountFolder} options={accountFolderRows.map((row) => ({ value: row.id, label: row.label }))} /> : undefined}
+    received={(id) => { const target = targetVersions?.get(id); return !target ? null : target.version == null ? { label: '未配布', tone: 'neutral' } : target.status === 'latest' ? { label: `版${target.version}を配布済み`, tone: 'info' } : { label: `版${target.version}を配布済み・新しい版あり`, tone: 'warning' } }}
+    textAction={textMessage ? (id) => <Button size="compact" variant="text" disabled={Boolean(busy)} onClick={() => setOverrideOpen(overrideOpen === id ? null : id)}>本文を変更する</Button> : undefined}
+    textEditor={textMessage ? (id) => overrideOpen !== id ? null : <label className={styles.field}><span className={styles.label}>{`${accountName(accounts, id)}に配る本文`}</span><SaveErrorField names={['messageContent', 'textOverrides']}><SharedTextArea aria-label={`${accountName(accounts, id)}に配る本文`} className={styles.textarea} disabled={Boolean(busy)} maxLength={5000} value={textOverrides[id] ?? ('template' in definition ? definition.template.messageContent : '')} onChange={(event) => setTextOverrides((current) => ({ ...current, [id]: event.target.value }))} /></SaveErrorField></label> : undefined}
+    itemLabel={(id) => type === 'tag' ? <TagPill name={name} color={tagColor} size="sm" /> : `${summary}（${textOverrides[id] !== undefined || storeOf(id)?.textOverride !== undefined ? '個別' : '一括と同じ'}）`}
+    preflight={preflight} choices={choices} onChoice={(key, mode) => setChoices((current) => ({ ...current, [key]: mode }))} storeMode={storeMode} onStoreMode={chooseForStore} bulkMode={bulkMode} onBulk={applyBulk}
+    expired={expired} resolvable={Boolean(resolutions)} pendingRun={pendingRun} result={result}
+    onCheck={checkStores} onBack={() => { setPreflight(null); setStage('accounts') }} onRun={run} onRecheckResult={refreshResult} onClose={closeWindow} /></>
+
   return (
     <DistributionPage boardId={stage === 'result' && done ? 'dEvJM' : 'meBRB'} title={type === 'tag' ? <>アカウントへ配る：<TagPill name={name} color={tagColor} /></> : pageTitle}
         help="1つのアカウントだけ、または複数のアカウントを選んで一括で配れます。アカウントのフォルダで絞り込むこともできます。"
@@ -1407,15 +1423,6 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
             {done && failures.length > 0 ? <Button variant="primary" disabled={busy} onClick={() => checkStores(failures.map((s) => s.accountId))}>{`失敗${failures.length}アカウントを再確認`}</Button> : null}
           </>}
       </>}
-      overlays={<DistributionResultDialog
-        open={Boolean(result && done && resultDialogFor === `${result.runId}:${result.status}`)}
-        title={`配った結果：${detail?.template.name ?? ''}`}
-        tag={type === 'tag' ? { name, color: tagColor } : undefined}
-        summary={result ? `${result.stores.length} アカウントへ配りました。成功 ${successes.length}・失敗 ${failures.length}。${successes.length ? '成功した所はもう使えます。' : ''}` : ''}
-        rows={(result?.stores ?? []).map((store) => ({ key: store.accountId, name: store.accountName ?? accountName(accounts, store.accountId), store }))}
-        busy={busy} onClose={() => setResultDialogFor(null)}
-        onRetry={() => { setResultDialogFor(null); checkStores(failures.map((store) => store.accountId)) }}
-      />}
       >
         <div className={styles.distributionContent}>
         <DistributionTable selectAll={<SaveErrorField names={["length","shownAccounts.length","selected","shown_accounts.length"]}><Checkbox aria-label="表示中のアカウントをすべて選ぶ" checked={shownAccounts.length > 0 && shownAccounts.every((account) => selected.includes(account.id))}

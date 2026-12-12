@@ -643,7 +643,7 @@ describe('統括タグの札は詳細から配布結果まで同じ色を保つ'
     expect(within(distributionScreen()).getAllByRole('group', { name: 'タグ「VIP」' }).length).toBeGreaterThan(0)
     fireEvent.click(screen.getByRole('checkbox', { name: '然 -NEN- 本店', exact: true }))
     fireEvent.click(screen.getByRole('button', { name: '1アカウントの重複を確認' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'この内容で1アカウントへ配る' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'この内容で 1 アカウントへ配る' }))
     const result = await findPickerDialog('配った結果：VIP')
     expect(within(result).getByRole('group', { name: 'タグ「VIP」' }).querySelector('[aria-hidden="true"]')?.getAttribute('style')).toContain(expectedColor)
     expect(calls.distribute).toHaveBeenCalledOnce()
