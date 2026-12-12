@@ -5,7 +5,7 @@ import ListToolbar from '@/components/shared/list-toolbar'
 import { useListUrlValue } from '@/components/shared/list-url-state'
 import { createPageReturnHref } from '@/components/shared/create-page'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
-import { BadgeCheck, CreditCard, Hourglass, Pause, Plus } from 'lucide-react'
+import { BadgeCheck, Building2, CreditCard, Hourglass, Pause, Plus } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { api, type OpsTenantRow, type OpsTenantSummary } from '@/lib/api'
 import { formatDate, formatDateTime, PLAN_STATUS_LABEL, planLabel, tenantDetailHref, opsCall } from '@/components/ops/ops-ui'
@@ -188,7 +188,7 @@ export default function OpsTenantsV8() {
         open={creating}
         designWidth={520}
         designTop={240}
-        title="契約先を作る"
+        title="契約先を作る" headerIcon={<Building2 aria-hidden="true" />}
         confirmLabel="作る"
         cancelLabel="キャンセル"
         confirmIcon={<Plus size={16} aria-hidden="true" />}

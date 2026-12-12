@@ -140,7 +140,7 @@ export default function HqHomeV8() {
   const [folderSaving, setFolderSaving] = useState(false)
   const depth = useContext(OverlayDepthContext)
   const folderGuard = useUnsavedGuard({
-    dirty: folderDialog !== null && (folderName !== (folderDialog.editing?.name ?? '') || folderColor !== (folderDialog.editing ? folderDisplayColor(folderDialog.editing) : DEFAULT_TAG_FOLDER_COLOR) || folderSaving),
+    dirty: folderDialog !== null && (folderName !== (folderDialog.editing?.name ?? '') || folderColor !== (folderDialog.editing ? (folderDialog.editing.color ?? null) : DEFAULT_TAG_FOLDER_COLOR) || folderSaving),
     busy: folderDialog !== null && folderSaving,
     onDiscard: () => setFolderDialog(null),
   })
@@ -418,12 +418,12 @@ export default function HqHomeV8() {
   const openFolderDialog = (editing: Folder | null) => {
     setFolderName(editing?.name ?? '')
     setFolderNameError('')
-    setFolderColor(editing ? folderDisplayColor(editing) : DEFAULT_TAG_FOLDER_COLOR)
+    setFolderColor(editing ? (editing.color ?? null) : DEFAULT_TAG_FOLDER_COLOR)
     setFolderError('')
     setFolderDialog({ editing })
   }
 
-  const folderUnchanged = Boolean(folderDialog?.editing && folderName.trim() === folderDialog.editing.name.trim() && folderColor === folderDisplayColor(folderDialog.editing))
+  const folderUnchanged = Boolean(folderDialog?.editing && folderName.trim() === folderDialog.editing.name.trim() && folderColor === (folderDialog.editing.color ?? null))
 
   /* フォルダを足す／名前と色を変える（API-17：POST・PATCH /api/line-account-folders）。 */
   const saveFolder = async () => {
@@ -842,7 +842,7 @@ export default function HqHomeV8() {
         placeholder="例：渋谷エリア" maxLength={100}
         onCancel={() => { if (!folderSaving) setFolderDialog(null) }}
         designNode="JKjsE" busy={folderSaving} disabled={folderSaving} error={folderError || undefined}
-        confirmLabel={folderDialog?.editing ? '保存する' : '追加する'} cancelLabel="やめる"
+        confirmLabel={folderDialog?.editing ? '保存する' : 'フォルダを追加'} cancelLabel="キャンセル"
         confirmDisabled={folderUnchanged}
         onConfirm={() => saveFolder()}
       >{folderUnchanged ? <Notice tone="info" compact>名前か色を変えると保存できます。</Notice> : null}</FolderEditorDialog>

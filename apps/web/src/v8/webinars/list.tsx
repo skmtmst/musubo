@@ -38,7 +38,7 @@ import PageSizeSelect from '@/components/shared/page-size-select'
 import FolderEditorDialog from '@/components/shared/folder-editor-dialog'
 import { FOLDER_SELECT_COLORS } from '@line-crm/shared';
 import FolderPanel, { CollapsedFolderActions, FolderPanelNote, type FolderPanelRow } from '@/components/shared/folder-panel';
-import { FolderDotName, type FolderDotFolder, folderDisplayColor } from '@/components/shared/folder-dot';
+import { FolderDotName, type FolderDotFolder } from '@/components/shared/folder-dot';
 import { DataTable, TableHeadRow, Th, Tr, Td } from '@/components/shared/table';
 import { type ActionMenuItem } from '@/components/shared/action-menu';
 import ContextMenu, { type ContextMenuItem } from '@/components/shared/context-menu';
@@ -248,15 +248,15 @@ function FolderForm({
   onSave: (name: string, color: string | null) => void
 }) {
   const [name, setName] = useState(folder?.name ?? '')
-  const [color, setColor] = useState<string | null>(folder ? folderDisplayColor(folder) : FOLDER_SELECT_COLORS[0].value)
+  const [color, setColor] = useState<string | null>(folder ? (folder.color ?? null) : FOLDER_SELECT_COLORS[0].value)
   const depth = useContext(OverlayDepthContext)
-  const initialColor = folder ? folderDisplayColor(folder) : FOLDER_SELECT_COLORS[0].value
+  const initialColor = folder ? (folder.color ?? null) : FOLDER_SELECT_COLORS[0].value
   const guard = useUnsavedGuard({ dirty: name !== (folder?.name ?? '') || color !== initialColor || busy, busy, onDiscard: onCancel })
   return <><FolderEditorDialog open title={folder ? 'フォルダを直す' : 'フォルダを追加'}
     description="ウェビナーを分けてしまう箱です。消しても、中のウェビナーは未分類に残ります。"
     name={name} onNameChange={setName} color={color} onColorChange={setColor}
     busy={busy} error={error || undefined} placeholder="例：商品説明"
-    onCancel={onCancel} onConfirm={() => onSave(name.trim(), color)} confirmLabel={folder ? '保存する' : '追加する'} />
+    onCancel={onCancel} onConfirm={() => onSave(name.trim(), color)} confirmLabel={folder ? '保存する' : 'フォルダを追加'} />
     <OverlayDepthContext.Provider value={depth + 2}><UnsavedLeaveDialog open={guard.leaveTarget !== null} busy={busy} onConfirm={guard.confirmLeave} onCancel={guard.cancelLeave} /></OverlayDepthContext.Provider></>
 }
 

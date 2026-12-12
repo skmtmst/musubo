@@ -108,7 +108,7 @@ export default function HqStoreList(props: HqStoreListProps) {
   const [folderBusy, setFolderBusy] = useState(false)
   const depth = useContext(OverlayDepthContext)
   const folderGuard = useUnsavedGuard({
-    dirty: folderDialog !== null && (folderName !== (folderDialog.editing?.name ?? '') || folderColor !== (folderDialog.editing ? folderDisplayColor(folderDialog.editing) : FOLDER_SELECT_COLORS[0].value) || folderBusy),
+    dirty: folderDialog !== null && (folderName !== (folderDialog.editing?.name ?? '') || folderColor !== (folderDialog.editing ? (folderDialog.editing.color ?? null) : FOLDER_SELECT_COLORS[0].value) || folderBusy),
     busy: folderDialog !== null && folderBusy,
     onDiscard: () => setFolderDialog(null),
   })
@@ -210,7 +210,7 @@ export default function HqStoreList(props: HqStoreListProps) {
       count: ready ? countIn(folder.id) : null,
       leadingActions: leadingActions(folder.id, folder.name),
       ...(canEdit ? {
-        onEdit: () => { setFolderError(''); setFolderNameError(''); setFolderName(folder.name); setFolderColor(folderDisplayColor(folder)); setFolderDialog({ editing: folder }) },
+        onEdit: () => { setFolderError(''); setFolderNameError(''); setFolderName(folder.name); setFolderColor((folder.color ?? null)); setFolderDialog({ editing: folder }) },
         onDelete: () => { deleteTicket.current = {}; setFolderError(''); setDeletingFolder(folder) },
       } : {}),
     })),
@@ -565,8 +565,8 @@ export default function HqStoreList(props: HqStoreListProps) {
             description={`${words.item}のひな形を分けてしまう箱です。消しても、中のひな形は未分類に残ります。`}
             busy={folderBusy}
             error={folderError || undefined}
-            confirmLabel={folderDialog?.editing ? '保存する' : '追加する'}
-            cancelLabel="やめる"
+            confirmLabel={folderDialog?.editing ? '保存する' : 'フォルダを追加'}
+            cancelLabel="キャンセル"
             onCancel={() => { if (!folderBusy) setFolderDialog(null) }}
             onConfirm={() => saveFolder()}
           />

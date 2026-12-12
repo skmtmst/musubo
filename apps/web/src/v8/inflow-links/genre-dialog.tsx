@@ -9,13 +9,10 @@
 import { useContext, useEffect, useId, useRef, useState } from 'react'
 import type { EntryRouteGenre } from '@line-crm/shared'
 import { api, ApiError } from '@/lib/api'
-import Dialog from '@/components/shared/dialog'
+import FolderEditorDialog from '@/components/shared/folder-editor-dialog'
 import { notifySaved } from '@/components/shared/toast'
-import { Field } from '@/components/shared/form-controls'
-import { TextField } from '@/components/shared/text-field'
 import { focusField } from './focus-field'
-import { isImeComposing } from '@/components/shared/ime'
-import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
+import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import { OverlayDepthContext } from '@/components/shared/overlay-utils'
@@ -78,34 +75,17 @@ export default function GenreDialog({
 
   return (
     <SaveErrorScope errors={saveErrors}>
-    <Dialog contentLayout="form"
+    <FolderEditorDialog
       open
       title={genre ? 'フォルダ名を変更' : 'フォルダを追加'}
       description="協力会社名や媒体のまとまりなど、友だち追加URLをまとめる名前を入れてください。消しても、中の経路は未分類に残ります。"
-      busy={submitting}
-      initialFocusId={nameError ? inputId : undefined}
-      error={error || undefined}
-      confirmLabel={genre ? '保存する' : 'フォルダを作る'}
-      onCancel={onClose}
-      onConfirm={() => save()}
-    >
-      <Field label="フォルダ名" htmlFor={inputId} error={nameError}>
-      <SaveErrorField names={["name"]}>
-      <TextField
-        id={inputId}
-        autoFocus
-        value={name}
-        onChange={(event) => { setName(event.target.value); setNameError('') }}
-        onKeyDown={(event) => {
-          // 変換の確定の Enter で書きかけの名前を保存しない。
-          if (event.key === 'Enter' && !isImeComposing(event)) void save()
-        }}
-        maxLength={80}
-        placeholder="例：A店"
-      />
-      </SaveErrorField>
-      </Field>
-    </Dialog>
+      name={name} onNameChange={(next) => { setName(next); setNameError('') }} nameId={inputId}
+      nameError={nameError || undefined} maxLength={80} placeholder="例：A店"
+      showColor={false} allowEmptyConfirm
+      busy={submitting} initialFocusId={nameError ? inputId : undefined} error={error || undefined}
+      confirmLabel={genre ? '保存する' : 'フォルダを追加'}
+      onCancel={onClose} onConfirm={() => void save()}
+    />
     <OverlayDepthContext.Provider value={depth + 2}><UnsavedLeaveDialog open={guard.leaveTarget !== null} busy={submitting} onConfirm={guard.confirmLeave} onCancel={guard.cancelLeave} /></OverlayDepthContext.Provider></SaveErrorScope>
   )
 }

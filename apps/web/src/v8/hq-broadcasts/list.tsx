@@ -31,7 +31,7 @@ import Notice from '@/components/shared/notice'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import FolderEditorDialog from '@/components/shared/folder-editor-dialog'
-import { FolderDotName, folderDisplayColor } from '@/components/shared/folder-dot'
+import { FolderDotName } from '@/components/shared/folder-dot'
 import { deleteFolderDescription } from '@/components/shared/folder-row-actions';
 import { describeFolderFailure } from '@/components/shared/folder-failure';
 import { notifyToast } from '@/components/shared/toast';
@@ -141,7 +141,7 @@ export default function HqBroadcastList() {
   const [folderBusy, setFolderBusy] = useState(false)
   const depth = useContext(OverlayDepthContext)
   const folderGuard = useUnsavedGuard({
-    dirty: folderDialog !== null && (folderName !== (folderDialog.editing?.name ?? '') || folderColor !== (folderDialog.editing ? folderDisplayColor(folderDialog.editing) : FOLDER_SELECT_COLORS[0].value) || folderBusy),
+    dirty: folderDialog !== null && (folderName !== (folderDialog.editing?.name ?? '') || folderColor !== (folderDialog.editing ? (folderDialog.editing.color ?? null) : FOLDER_SELECT_COLORS[0].value) || folderBusy),
     busy: folderDialog !== null && folderBusy,
     onDiscard: () => setFolderDialog(null),
   })
@@ -256,7 +256,7 @@ export default function HqBroadcastList() {
       color: folder.color,
       count: ready ? countIn(folder.id) : null,
       ...(canManage ? {
-        onEdit: () => { setFolderError(''); setFolderNameError(''); setFolderName(folder.name); setFolderColor(folderDisplayColor(folder)); setFolderDialog({ editing: folder }) },
+        onEdit: () => { setFolderError(''); setFolderNameError(''); setFolderName(folder.name); setFolderColor((folder.color ?? null)); setFolderDialog({ editing: folder }) },
         onDelete: () => { folderDeleteTicket.current = {}; setFolderError(''); setDeletingFolder(folder) },
       } : {}),
     })),
@@ -509,8 +509,8 @@ export default function HqBroadcastList() {
             description="一括配信を分けてしまう箱です。消しても、中の配信は未分類に残ります。"
             busy={folderBusy}
             error={folderError || undefined}
-            confirmLabel={folderDialog?.editing ? '保存する' : '追加する'}
-            cancelLabel="やめる"
+            confirmLabel={folderDialog?.editing ? '保存する' : 'フォルダを追加'}
+            cancelLabel="キャンセル"
             onCancel={() => { if (!folderBusy) setFolderDialog(null) }}
             onConfirm={() => saveFolder()}
           />

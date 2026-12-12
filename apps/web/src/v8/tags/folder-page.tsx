@@ -14,7 +14,6 @@ import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import FolderEditorDialog from '@/components/shared/folder-editor-dialog'
 import { canManageRole, useStaffRole } from '@/lib/staff-role'
-import { folderDisplayColor } from '@/components/shared/folder-dot'
 import ListState from '@/components/shared/list-state'
 import TagsList from './list'
 import styles from './create.module.css'
@@ -80,7 +79,7 @@ function TagFolderPage() {
   const [name, setName] = useState('')
   const [nameError, setNameError] = useState('')
   const nameRef = useRef<HTMLInputElement>(null)
-  const [color, setColor] = useState(DEFAULT_COLOR)
+  const [color, setColor] = useState<string | null>(DEFAULT_COLOR)
   const [folderAccountId, setFolderAccountId] = useState<string | null>(selectedAccountId)
   const [saving, setSaving] = useState(false)
   const saveLock = useRef(false)
@@ -94,7 +93,7 @@ function TagFolderPage() {
   const activeRef = useRef<RequestKey>({ editId, generation: 0 })
   /* 直すとき、ready になるまで名前も色も本物ではない。空のまま保存して元の名前を消さない。 */
   const [loadState, setLoadState] = useState<'ready' | 'loading' | 'error' | 'forbidden'>(editId ? 'loading' : 'ready')
-  const baseline = useRef({ name: '', color: DEFAULT_COLOR })
+  const baseline = useRef<{ name: string; color: string | null }>({ name: '', color: DEFAULT_COLOR })
   const depth = useContext(OverlayDepthContext)
   const guard = useUnsavedGuard({
     dirty: (loadState === 'ready' && (name !== baseline.current.name || color !== baseline.current.color)) || saving,
@@ -130,9 +129,9 @@ function TagFolderPage() {
         if (!result.success || !Array.isArray(result.data)) { setLoadState('error'); return }
         const group = result.data.find((item) => item.id === editId)
         if (!group) { setLoadState('error'); return }
-        baseline.current = { name: group.name, color: folderDisplayColor(group) }
+        baseline.current = { name: group.name, color: (group.color ?? null) }
         setName(group.name)
-        setColor(folderDisplayColor(group))
+        setColor((group.color ?? null))
         setFolderAccountId(group.accountId)
         setLoadState('ready')
       })
@@ -219,7 +218,15 @@ function TagFolderPage() {
         : loadState === 'forbidden' ? permissionDeniedMessage('store')
           : !editId && !selectedAccountId ? 'アカウントを選んでください。'
             : null
-  const title = editId ? 'フォルダを直す' : scope === 'friend_field' ? '友だち情報欄のフォルダを追加する' : 'フォルダを追加する'
+  const folderActions = <>
+              <Button type="button" disabled={saving} onClick={close}>キャンセル</Button>
+              <Button type="button" variant="primary" disabled={saving || blockedReason !== null} missingInput={{ reason: missingInputsReason([{ label: 'フォルダ名', value: name }]), onPress: () => { void save() } }} disabledReason={blockedReason} title={blockedReason ?? undefined} onClick={() => save()} busy={saving}>
+                {editId ? <FolderCheck size={16} aria-hidden="true" /> : <FolderPlus size={16} aria-hidden="true" />}
+                {editId ? 'フォルダを保存する' : 'フォルダを作る'}
+              </Button>
+  </>
+
+  const title = editId ? 'フォルダを直す' : scope === 'friend_field' ? '友だち情報欄のフォルダを追加する' : 'フォルダを追加'
 
   return (
     <SaveErrorScope errors={saveErrors}><>
@@ -242,13 +249,7 @@ function TagFolderPage() {
                 <Trash2 size={16} aria-hidden="true" />削除する
               </Button>
             ) : null}
-            <span className={styles.dialogFooterEnd}>
-              <Button type="button" disabled={saving} onClick={close}>キャンセル</Button>
-              <Button type="button" variant="primary" disabled={saving || blockedReason !== null} missingInput={{ reason: missingInputsReason([{ label: 'フォルダ名', value: name }]), onPress: () => { void save() } }} disabledReason={blockedReason} title={blockedReason ?? undefined} onClick={() => save()} busy={saving}>
-                {editId ? <FolderCheck size={16} aria-hidden="true" /> : <FolderPlus size={16} aria-hidden="true" />}
-                {editId ? 'フォルダを保存する' : 'フォルダを作る'}
-              </Button>
-            </span>
+            {editId ? <span className={styles.dialogFooterEnd}>{folderActions}</span> : folderActions}
           </>
         )}
       >

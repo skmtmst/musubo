@@ -28,7 +28,6 @@ vi.mock('@/components/shared/confirm-dialog', async original => {
   } }
 })
 import HqStoreList, { type HqStoreListProps } from './store-list'
-import { folderDisplayColor } from '@/components/shared/folder-dot'
 import { ApiError } from '@/lib/api'
 import type { HqTemplate } from '@/lib/hq-templates-api'
 
@@ -368,7 +367,6 @@ it.each(['template', 'rich_menu', 'form', 'tag', 'scenario'] as const)('%s の�
   const h = await render({ type })
   await act(async () => (host.querySelector('[aria-label="フォルダ「お問い合わせ」の操作"]') as HTMLButtonElement).click())
   await act(async () => ([...document.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent === '色を変更する') as HTMLElement).click())
-  await act(async () => (document.querySelector('[aria-label^="フォルダの色："]') as HTMLButtonElement).click())
   await act(async () => (document.querySelector('[role="radio"][aria-label="ピンク"]') as HTMLButtonElement).click())
   await act(async () => (buttons().find((el) => el.textContent === '保存する') as HTMLButtonElement).click())
   expect(h.onRenameFolder).toHaveBeenCalledWith(expect.objectContaining({ id: 'f-1', revision: 1 }), 'お問い合わせ', '#ec4899')
@@ -399,13 +397,13 @@ it('フォルダの保存が 409（他者の先行更新）なら理由を出し
     input.dispatchEvent(new Event('input', { bubbles: true }))
   })
   await act(async () => (buttons().find((el) => el.textContent === '保存する') as HTMLButtonElement).click())
-  expect(onRenameFolder).toHaveBeenNthCalledWith(1, expect.objectContaining({ revision: 1 }), 'テスト', folderDisplayColor({ name: 'お問い合わせ' }))
+  expect(onRenameFolder).toHaveBeenNthCalledWith(1, expect.objectContaining({ revision: 1 }), 'テスト', null)
   expect(onReloadFolders).toHaveBeenCalledTimes(1)
   const alert = document.querySelector('[role="dialog"] [data-folder-dialog-error]') as HTMLElement
   expect(alert.textContent).toContain('ほかの人が先に直しました。最新の内容を読み込みました。もう一度保存してください。')
   expect((document.querySelector('[role="dialog"] input') as HTMLInputElement).value).toBe('テスト')
   await act(async () => (buttons().find((el) => el.textContent === '保存する') as HTMLButtonElement).click())
-  expect(onRenameFolder).toHaveBeenNthCalledWith(2, expect.objectContaining({ revision: 2 }), 'テスト', folderDisplayColor({ name: 'お問い合わせ' }))
+  expect(onRenameFolder).toHaveBeenNthCalledWith(2, expect.objectContaining({ revision: 2 }), 'テスト', null)
   await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull())
 })
 
@@ -422,10 +420,10 @@ it('同じ名前（409 FOLDER_NAME_CONFLICT）は名前の欄に、読めない�
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '季節')
     input.dispatchEvent(new Event('input', { bubbles: true }))
   })
-  await act(async () => (buttons().find((el) => el.textContent === '追加する') as HTMLButtonElement).click())
+  await act(async () => ([...document.querySelectorAll('[role="dialog"] button')].find((el) => el.textContent === 'フォルダを追加') as HTMLButtonElement).click())
   expect((document.querySelector('[role="dialog"] input') as HTMLInputElement).getAttribute('aria-invalid')).toBe('true')
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain('同じ名前のフォルダがあります。')
-  await act(async () => (buttons().find((el) => el.textContent === '追加する') as HTMLButtonElement).click())
+  await act(async () => ([...document.querySelectorAll('[role="dialog"] button')].find((el) => el.textContent === 'フォルダを追加') as HTMLButtonElement).click())
   expect(document.querySelector('[data-folder-dialog-error]')?.textContent).toBe('失敗：フォルダを保存できませんでした。（状態 500・UNAVAILABLE）')
 })
 

@@ -41,7 +41,7 @@ import AccountRequiredState from '@/components/shared/account-required-state'
 import FolderEditorDialog from '@/components/shared/folder-editor-dialog'
 import { FOLDER_SELECT_COLORS, type FriendAddRuleFolder } from '@line-crm/shared';
 import FolderPanel, { FolderPanelNote } from '@/components/shared/folder-panel';
-import { FolderDotName, folderDisplayColor } from '@/components/shared/folder-dot';
+import { FolderDotName } from '@/components/shared/folder-dot';
 import SearchField from '@/components/shared/search-field'
 
 import KpiBand from '@/components/shared/kpi-band'
@@ -229,7 +229,7 @@ function FriendAddList() {
   const depth = useContext(OverlayDepthContext)
   const closeFolder = () => { setFolderDialogOpen(false); setFolderName(''); setEditingFolder(null) }
   const folderGuard = useUnsavedGuard({
-    dirty: folderDialogOpen && (folderName !== (editingFolder?.name ?? '') || folderColor !== (editingFolder ? folderDisplayColor(editingFolder) : FOLDER_SELECT_COLORS[0].value) || folderBusy),
+    dirty: folderDialogOpen && (folderName !== (editingFolder?.name ?? '') || folderColor !== (editingFolder ? (editingFolder.color ?? null) : FOLDER_SELECT_COLORS[0].value) || folderBusy),
     busy: folderDialogOpen && folderBusy,
     onDiscard: closeFolder,
   })
@@ -651,7 +651,7 @@ function FriendAddList() {
   const folderRows = [
     { kind: 'all' as const, id: '', label: 'すべて', count: folderCountsReady ? (data?.total ?? items.length) : null },
     ...folders.map((entry) => ({ kind: entry.key === UNFILED ? 'unfiled' as const : 'folder' as const, id: entry.key, label: entry.name, color: entry.color, count: folderCountsReady ? entry.count : null,
-      onEdit: canEdit && entry.id && entry.key !== UNFILED ? () => { setFolderName(entry.name); setFolderColor(folderDisplayColor(entry)); setEditingFolder({ id: entry.id!, name: entry.name, color: entry.color }); setFolderError(''); setFolderDialogOpen(true) } : undefined })),
+      onEdit: canEdit && entry.id && entry.key !== UNFILED ? () => { setFolderName(entry.name); setFolderColor((entry.color ?? null)); setEditingFolder({ id: entry.id!, name: entry.name, color: entry.color }); setFolderError(''); setFolderDialogOpen(true) } : undefined })),
   ]
   const createButton = (
     <PermissionGatedButton allowed={canEdit} variant="primary" href="/friend-add-settings?view=new" className={styles.createButton}>
@@ -982,7 +982,7 @@ function FriendAddList() {
         <FolderEditorDialog open={folderDialogOpen} title={editingFolder ? 'フォルダを直す' : 'フォルダを追加'}
           description="設定を分けてしまう箱です。"
           name={folderName} onNameChange={setFolderName} color={folderColor} onColorChange={setFolderColor} maxLength={50}
-          confirmLabel={editingFolder ? '保存する' : '追加する'} busy={folderBusy} error={folderError || undefined}
+          confirmLabel={editingFolder ? '保存する' : 'フォルダを追加'} busy={folderBusy} error={folderError || undefined}
           onCancel={closeFolder}
           onConfirm={() => createFolder()} />
         <OverlayDepthContext.Provider value={depth + 2}><UnsavedLeaveDialog open={folderGuard.leaveTarget !== null} busy={folderBusy} onConfirm={folderGuard.confirmLeave} onCancel={folderGuard.cancelLeave} /></OverlayDepthContext.Provider>
