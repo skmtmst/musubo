@@ -651,14 +651,9 @@ html:root .frame[data-content-width]:not([data-table-presentation='calendar']) {
   container-type: normal;
   width: fit-content;
   max-width: min(100%, var(--table-max-width, 100%));
-  border: 1px solid var(--color-hairline);
-  border-radius: var(--radius-card);
-  background: var(--color-canvas);
-}
-
-html:root :global([data-design-part='card']) .frame[data-content-width]:not([data-table-presentation='calendar']) {
   border: 0;
   border-radius: var(--radius-flat);
+  background: var(--color-canvas);
 }
 
 html:root .frame[data-content-width][data-scroll-x]:not([data-table-presentation='calendar']) {
