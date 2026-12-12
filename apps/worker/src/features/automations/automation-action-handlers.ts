@@ -396,23 +396,27 @@ async function sendMessageExecutor(
     ?{triggerFormId:context.inputEvent.formId,triggerSubmissionId:context.inputEvent.submissionId}:{};
   const interpolationSource={kind:'automation' as const,id:context.action.id,expectedAccountId:context.lineAccountId,...trigger};
   let content: string;
+  let altText=resolved.altText;
   try {
     const { expandSendCommonVars } = await import('../../services/interpolation-context.js');
     if(initialGate.source.restaurant){
       const body=resolved.content;
       const vars:Record<string,string>={...restaurantBookingVariables(initialGate.source.context),...(initialGate.source.waitlistId?await restaurantWaitlistVariables(context.db,context.lineAccountId,initialGate.source.waitlistId):{})};
-      const scanned=body.replace(/\{\{\s*var\.([a-z][a-z0-9_]*)\s*\}\}/g,(match,key:string)=>key in vars?'':match).replace(/\{\{\s*(reservation_datetime|meet_url)\s*\}\}/g,'');
+      const scanned=`${body}\n${altText??''}`.replace(/\{\{\s*var\.([a-z][a-z0-9_]*)\s*\}\}/g,(match,key:string)=>key in vars?'':match).replace(/\{\{\s*(reservation_datetime|meet_url)\s*\}\}/g,'');
       const fullFriend=await getFriendById(context.db,friend.id);
       if(!fullFriend)throw invalid('friend_not_found','対象の友だちが見つかりません');
       const extra=await resolveSendInterpolationExtra(context.db,friend.id,scanned,{...interpolationSource,reservationFeature:'restaurant_test',reservationValues:{...vars,menu_name:vars.course_name}});
-      content=expandVariables(body,{...fullFriend,metadata:await resolveMetadata(context.db,fullFriend)},undefined,resolved.type,
-        {...extra,vars:{...extra.vars,...vars},reservationAliases:{...extra.reservationAliases,reservation_datetime:vars.reservation_datetime,meet_url:''},deliveredAt:new Date(dependencies.now?.()??jstNow())});
+      const recipient={...fullFriend,metadata:await resolveMetadata(context.db,fullFriend)};
+      const renderContext={...extra,vars:{...extra.vars,...vars},reservationAliases:{...extra.reservationAliases,reservation_datetime:vars.reservation_datetime,meet_url:''},deliveredAt:new Date(dependencies.now?.()??jstNow())};
+      content=expandVariables(body,recipient,undefined,resolved.type,renderContext);
+      if(altText)altText=expandVariables(altText,recipient,undefined,'text',renderContext);
     }else{
       content = await expandSendCommonVars(
         context.db, resolved.content,
         interpolationSource,
         { lineAccountId: context.lineAccountId, friendId:friend.id, messageType: resolved.type },
       );
+      if(altText)altText=await expandSendCommonVars(context.db,altText,interpolationSource,{lineAccountId:context.lineAccountId,friendId:friend.id,messageType:'text'});
     }
   } catch (error) {
     const { CommonVarResolutionFailedError } = await import('../../services/interpolation-context.js');
@@ -425,7 +429,8 @@ async function sendMessageExecutor(
     }
     throw error;
   }
-  const message = strictMessage(resolved.type, content, resolved.altText);
+  if(altText&&[...altText].length>400)throw invalid('recipient_interpolation_unresolved','通知に出る文章は400文字までです');
+  const message = strictMessage(resolved.type, content, altText);
   const payload = JSON.stringify({ to: friend.line_user_id, messages: [message] });
   if (await reserveLineOperation(context, payload) === 'replay') {
     return { output: { replayed: true } };

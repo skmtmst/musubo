@@ -588,7 +588,7 @@ export async function processReminderDeliveries(
           ?await restaurantConfirmationVariables(db,run.id,restaurantGate.context,nowIso):undefined;
         const built = await resolveReminderRunMessage(
           db, run, step, friend, sendAt, pinnedTemplateVersions, ownedLeases, nowIso,
-          {targetDate:gate.targetDate,...(restaurantGate.approval.managed?{restaurantContext:restaurantGate.context,approvedTemplates:restaurantGate.approval.snapshot.templates,restaurantVariables}:{}),...(enrollment.source_id&&['meet','booking','event','calendar'].includes(enrollment.source_kind)?{reservation:{kind:enrollment.source_kind as 'meet'|'booking'|'event'|'calendar',id:enrollment.source_id}}:{})},
+          {targetDate:gate.targetDate,...(restaurantGate.approval.managed?{restaurantContext:restaurantGate.context,approvedTemplates:restaurantGate.approval.snapshot.templates,restaurantVariables}:{}),...(enrollment.source_id&&enrollment.source_kind==='restaurant_reservation'?{reservation:{kind:'restaurant' as const,id:enrollment.source_id}}:{}),...(enrollment.source_id&&['meet','booking','event','calendar'].includes(enrollment.source_kind)?{reservation:{kind:enrollment.source_kind as 'meet'|'booking'|'event'|'calendar',id:enrollment.source_id}}:{})},
         );
         // 取消と送信の競合対策: push の直前に送る権利を1文で確かめる。
         // この後も beforePush・再検証・関係確認・停止確認のawaitがあり、
