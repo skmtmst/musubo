@@ -50,7 +50,7 @@ function db() {
   return { prepare: () => statement } as unknown as D1Database;
 }
 
-test('default tenant always filters LINE accounts and can read unassigned email threads', async () => {
+test('店舗担当の一覧にはLINEだけを返し、共有メールは混ぜない', async () => {
   getVisibleLineAccountScope.mockResolvedValue({
     accounts: [{ id: 'account-1' }, { id: 'account-2' }],
     ids: ['account-1', 'account-2'],
@@ -142,7 +142,7 @@ test('共有メールは統括一覧に残し、選択した店舗の一覧に�
   expect(body.data.summary.email).toBe(0);
   expect(body.data.summary.total).toBe(0);
   const combined = await app().request('/api/support/inbox?channel=email&status=all', {}, { DB: emailDb } as Env['Bindings']);
-  expect(await combined.json()).toMatchObject({ data: { items: [{ channel: 'email' }], summary: { total: 1, email: 1 } } });
+  expect(combined.status).toBe(403); // 店舗担当は統括の共有メール口を利用しない。
 });
 
 test('tenant with no accounts gets an empty LINE filter without errors', async () => {

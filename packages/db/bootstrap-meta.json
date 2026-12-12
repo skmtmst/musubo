@@ -696,7 +696,9 @@
     "803_coupon_receipts.sql",
     "804_restaurant_checkout_amount.sql",
     "805_restaurant_reservation_entry_point.sql",
-    "806_restaurant_media_verifications.sql"
+    "806_restaurant_media_verifications.sql",
+    "808_account_email_inbox.sql",
+    "809_instagram_inbox.sql"
   ],
-  "migrationCount": 697
+  "migrationCount": 699
 }

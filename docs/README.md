@@ -1,3 +1,5 @@
+- [店メールの受信専用APIと反映前の設定](account-email-inbox-api.md)
+- [店メール受信の追加履歴](release-log/unreleased/0000-kenta-inbox-i2-1212.md)
 - [W3のブラウザCI失敗の原因と修正](w3-browser-ci-fixes-1212.md)
 - [W3のブラウザ検査修正履歴](release-log/unreleased/472-kenta-w3-browser-fixes-1212.md)
 - [画面7件の修正を列車W3へ取り込んだ記録](screen-fixes-on-w3-1212.md)
@@ -53,6 +55,9 @@
 各文章の頭は用途・正本か説明か・最後に確かめた日を示します。今回の確認日は役割・入口・ローカル参照を確かめた日で、稼働環境の設定や全事実を再検証した日ではありません。保護された文書と反映履歴は既存の本文・日付を保ちます。画像・データ・実行時の基準表は内容を壊さず、この入口と棚卸し一覧に役割・確認日を載せます。
 
 新しい文書や図を追加・移動したら、この一覧にも一度だけ登録してください。`pnpm exec tsx scripts/docs/check.ts` で未掲載・重複・ローカルリンクの欠落を検査します。コード例・外部URL・アプリの画面URLはファイルリンクと分けます。最初の引き継ぎはSTART-HEREから読みます。存在しない行き先は置きません。
+
+- [店の3経路受信箱のAPI契約](api/inbox-channels.md)
+- [店の受信箱の経路切替の追加履歴](release-log/unreleased/0000-kenta-inbox-i3-1212.md)
 
 - [受信箱のタグの連続追加を修正](release-log/unreleased/443-kenta-inbox-panel-tag-1211.md)
 
@@ -1810,3 +1815,6 @@
 
 - [試験モードの決済通知の要確認カード](release-log/unreleased/481-kenta-payment-notice-review-card-1211.md)
 - [列車M1：統括の料金の修正履歴](release-log/unreleased/499-kenta-train-m1-1212.md) — 反映履歴、確認 2026-12-12。
+
+- [Instagram受信箱のAPI契約](api/instagram-inbox.md)
+- [Instagram受信箱の追加履歴](release-log/unreleased/0000-kenta-inbox-i1-1212.md)
