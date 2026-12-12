@@ -1,4 +1,4 @@
-- [シナリオ配信の通数の単位](release-log/unreleased/0000-kenta-e16-kpi-unit-1212.md)
+- [シナリオ配信の通数の単位](release-log/unreleased/498-kenta-e16-kpi-unit-1212.md)
 - [設定の目次と一覧の間隔の修正履歴](release-log/unreleased/0000-kenta-ds017-rail-gap-1212.md)
 - [W3のブラウザCI失敗の原因と修正](w3-browser-ci-fixes-1212.md)
 
@@ -1824,3 +1824,5 @@
 - [満席表示と空いたら知らせるの設定](release-log/unreleased/494-kenta-liff-full-waitlist-toggle-1211.md)
 
 - [画像とファイルを添える欄の統一の反映履歴](release-log/unreleased/498-kenta-attach-unify-1212.md) — 反映履歴、確認 2026-12-12。
+
+- [友だち情報とメッセージの要約の反映履歴](release-log/unreleased/498-kenta-field-flex-1212.md) — 反映履歴、確認 2026-12-12。
