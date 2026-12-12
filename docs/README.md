@@ -1855,3 +1855,4 @@
 - [自動応答の複製設定の欠落を修正](release-log/unreleased/0000-kenta-fix-mid-worker-03-1212.md)
 - [LINE通知の署名検証を改善](release-log/unreleased/0000-kenta-fix-mid-worker-04-1212.md)
 - [導入時の画像保存先の作成失敗を修正](release-log/unreleased/0000-kenta-fix-mid-worker-05-1212.md)
+- [イベント申込の重複防止を修正](release-log/unreleased/0000-kenta-fix-mid-worker-06-1212.md)
