@@ -1,5 +1,7 @@
 'use client'
 
+import { contentExcerpt } from '@/lib/broadcast-summary'
+
 import { readLineImageContent } from '@/lib/line-image-content'
 
 import { canEditWizardNow } from './wizard-access'
@@ -692,13 +694,13 @@ function AutoReplyWizardV8Inner() {
       ? '返信はせず、設定した処理だけを行います。'
       : form.mode === 'template'
         ? selectedTemplate
-          ? selectedTemplate.messageContent
+          ? (selectedTemplate.messageType === 'text' ? selectedTemplate.messageContent : contentExcerpt(selectedTemplate.messageType, selectedTemplate.messageContent, 160))
           : 'テンプレートを選ぶと、ここに内容が出ます。'
         : form.mode === 'inline-image'
           ? '画像を返します。'
           : form.mode === 'inline-flex'
             ? flexContentIsJson
-              ? 'カード型メッセージを返します。'
+              ? contentExcerpt('flex', form.responseContent, 160)
               : 'カードの内容（JSON）を読めていません。'
             : form.responseContent ? renderPreviewBody(form.responseContent) : '返す内容を入れると、ここに出ます。'
 
