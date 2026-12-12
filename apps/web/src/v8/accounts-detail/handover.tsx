@@ -16,6 +16,7 @@ import SettingsInnerNav from '@/components/layout/settings-inner-nav'
 import Button from '@/components/shared/button'
 import Card from '@/components/shared/card'
 import StickyBar from '@/components/shared/sticky-bar'
+import { FormSaveStatus, formSaveHelp } from '@/components/shared/form-save-status'
 import { DataTable, TableHeadRow, Th, Tr, Td, TableStateRow } from '@/components/shared/table'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
@@ -396,7 +397,7 @@ export default function AccountHandoverV8() {
 
   const frame = (title: string, description: string | undefined, children: ReactNode) => (
     <div className={styles.screen}>
-      <SettingsPage layout="account-handover" boardId="x2dSNv" title={title} help={description} navigation={<SettingsInnerNav inline />}>
+      <SettingsPage layout="account-handover" boardId="x2dSNv" title={title} statusNote={canManage && handover ? <FormSaveStatus dirty={Object.keys(decisionEdits).length > 0} location="comparison-table" /> : undefined} help={<>{description}{canManage && handover ? <p>{formSaveHelp('comparison-table')}</p> : null}</>} navigation={<SettingsInnerNav inline />}>
         {children}
       </SettingsPage>
       {stepUpPrompt}

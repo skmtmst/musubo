@@ -1,5 +1,7 @@
 'use client'
 
+import { hasUnsavedHqBroadcastInput } from './save-guide-state'
+
 import { jstDateOffset } from '@/lib/jst-datetime';
 import { notifySaved } from '@/components/shared/toast';
 import BroadcastAccountPicker, { type BroadcastAccount } from './account-picker';
@@ -878,7 +880,7 @@ export default function HqBroadcastCreate() {
 
   return (
     <SaveErrorScope errors={saveErrors}><SaveErrorScope errors={fields}><>
-      <CreatePage step={stepIndex} boardId="BBRDb" dirty={false}
+      <CreatePage step={stepIndex} boardId="BBRDb" dirty={false} saveDirty={!leaving && draftState !== 'sent' && (run ? hasUnsavedHqBroadcastInput(input, run.input) : body.trim().length > 0 || title.trim().length > 0 || accountIds.length > 0)} saveGuide={canManage && draftState !== 'sent'}
         footerActions={(
           <>
             {step === 'basic' ? (checking || sending || composerBusy ? <Button disabled>キャンセル</Button> : <Button href="/hq/broadcasts">キャンセル</Button>) : null}

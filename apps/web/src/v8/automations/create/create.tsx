@@ -800,7 +800,7 @@ const { refreshTestRun, askOnePersonTest, runOnePersonTest } = useAutomationTest
             </>
           ) : null}
         </>
-      )} dirty={false}
+      )} dirty={false} saveDirty={currentFingerprint !== (savedFingerprint ?? initialFingerprint.current)} saveGuide={canManage !== false}
     >
       {canManage === false ? (
         <div className={styles.viewerBand}><ReadOnlyNotice role="status">閲覧のみで見ています。オートメーションを作る操作はオーナーか管理者に頼んでください。</ReadOnlyNotice></div>

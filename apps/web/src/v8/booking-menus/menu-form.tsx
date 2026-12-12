@@ -981,7 +981,7 @@ export default function MenuFormV8() {
 </PreviewFirst>
 
   return (
-    <SaveErrorScope errors={saveErrors}><CreatePage elementRef={formRef} boardId={conflict ? 'v5L19Z' : 'QqER7'} dirty={false}
+    <SaveErrorScope errors={saveErrors}><CreatePage elementRef={formRef} boardId={conflict ? 'v5L19Z' : 'QqER7'} dirty={false} saveDirty={dirty} saveGuide={canEdit}
         noticeSpacing="band"
         status={conflict ? 'ほかの人の変更を確かめてから保存してください' : undefined}
         footerActions={(

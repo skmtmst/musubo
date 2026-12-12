@@ -33,6 +33,7 @@ import { RowActions } from '@/components/shared/row-actions';
 import Select from '@/components/shared/select'
 import StatusBadge from '@/components/shared/status-badge'
 import StickyBar from '@/components/shared/sticky-bar'
+import { FormSaveStatus } from '@/components/shared/form-save-status'
 import { Tabs } from '@/components/shared/tabs';
 import { DataTable, TableHeadRow, Td, Th, Tr } from '@/components/shared/table';
 import { TextArea, TextField } from '@/components/shared/text-field';
@@ -520,8 +521,9 @@ function VisitStampsScreen() {
       <PageHeading
         headingSize="regular"
         title="来店スタンプ"
+        statusNote={canManage && tab === 'settings' ? <FormSaveStatus dirty={hasUnsavedChanges} /> : undefined}
         actions={<>{stampable&&selectedAccountId&&card?.accountIds.includes(selectedAccountId)?<Button variant="primary" onClick={()=>setQrOpen(true)}><QrCode size={16} aria-hidden="true"/>QR を出す</Button>:null}</>}
-        help="お店に来たお客さまへ押すスタンプカードです。マイル（オンラインでの動きにたまるもの）とは別に数えます。決まった数がたまると特典を使えます。特典はお客さまの LINE の画面を店員に見せ、店員が暗証番号を打つと使用済みになります。"
+        help={`お店に来たお客さまへ押すスタンプカードです。マイル（オンラインでの動きにたまるもの）とは別に数えます。決まった数がたまると特典を使えます。特典はお客さまの LINE の画面を店員に見せ、店員が暗証番号を打つと使用済みになります。${canManage && tab === 'settings' ? '保存はページのいちばん下です。' : ''}`}
       />
       {stampTabs}
       {role === 'viewer' ? <div className={tpl.notice}><ReadOnlyNotice >閲覧のみで見ています。変える操作は管理者に頼んでください。</ReadOnlyNotice></div> : null}
