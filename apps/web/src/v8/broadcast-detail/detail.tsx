@@ -179,8 +179,9 @@ export default function BroadcastDetail({
   const router = useRouter()
   const { status: displayStatus, label: baseStatusLabel } = displayStatusOf(broadcast)
   /* G1：A/B の配信は状態を分けて札に出す（試し中・選んでください・残りへ送信中・送信済み）。 */
-  const abResult = useAbResult(broadcast.status === 'draft' ? null : broadcast.id)
-  const abStatus = abStatusDefinition(abResult.result)
+  const hasDeliveryStarted = ['sending', 'sent'].includes(broadcast.status)
+  const abResult = useAbResult(hasDeliveryStarted ? broadcast.id : null)
+  const abStatus = hasDeliveryStarted ? abStatusDefinition(abResult.result) : null
   const statusLabel = abStatus?.label ?? baseStatusLabel
   const badgeTone = abStatus ? (abStatus.tone === 'neutral' ? 'info' : abStatus.tone) : broadcastBadgeTone(displayStatus)
   const isDraft = broadcast.status === 'draft'
@@ -405,7 +406,7 @@ export default function BroadcastDetail({
                   : scheduledLabel ? `${scheduledLabel} に送る予定` : '未設定（すぐに送る）'
               }
             />
-            <Row label="送り方" value={isSent ? 'すぐに全員へ（分けて送らない）' : 'すぐに全員へ'} />
+            <Row label="送り方" value={broadcast.scheduledAt ? '予約時刻に全員へ一斉送信' : isSent ? '全員へ一斉送信（分けて送らない）' : '今すぐ全員へ一斉送信'} />
             <Row label="メッセージ" value={messageText} />
             <Row label="承認" value={approvalRowText(approvalStatus, approval)} />
             <Row
@@ -418,7 +419,7 @@ export default function BroadcastDetail({
 </>}>
 <div className={styles.main}>
           {tab === 'recipients' ? recipients : tab === 'activity' ? activity : (<>
-            <BroadcastAbResult broadcastId={broadcast.id} ab={abResult} canSend={canEdit} accounts={broadcastOperationAccounts(broadcast)} />
+            {hasDeliveryStarted ? <BroadcastAbResult broadcastId={broadcast.id} ab={abResult} canSend={canEdit} accounts={broadcastOperationAccounts(broadcast)} /> : null}
             <Overview
               broadcast={broadcast}
               insight={insight}
@@ -924,6 +925,7 @@ function ApprovalBox({
         {mine ? 'あなたの承認を待っています' : approval.approverName ? `${approval.approverName}さんの承認を待っています` : '承認を待っています'}
       </p>
       <p className={styles.approvalRequest}>{request}</p>
+      {scheduledLabel ? <p className={styles.desc}>承認しても今すぐには送信されません。予約時刻に送ります。</p> : null}
       <dl className={styles.facts}>
         <div className={styles.fact}><dt>送る相手</dt><dd>{formatNumber(state.gate.recipientCount)} 人</dd></div>
         <div className={styles.fact}><dt>送る日時</dt><dd>{scheduledLabel ?? '今すぐ送る'}</dd></div>
@@ -950,7 +952,7 @@ function ApprovalBox({
             </Button>
             <Button variant="primary" onClick={approval.onApprove} disabled={approval.busy}>
               <Check aria-hidden="true" />
-              承認して送る
+              {scheduledLabel ? '承認して予約を確定する' : '承認して今すぐ送る'}
             </Button>
           </div>
         </>

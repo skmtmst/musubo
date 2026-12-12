@@ -47,5 +47,6 @@ export default function EventCatalog() {
   {data?.items.length===0?<StatusView icon="calendar" title="これからのクラスはありません" body="スケジュールが公開されるまでお待ちください。"/>:null}
   {data?.items.map(event=><Card key={event.id} className="space-y-3 p-4"><h2 className="text-base font-semibold">{event.name}</h2><p className="text-sm text-liff-sub">{formatJstEventAt(event.nextStartsAt)}</p>{event.venue_name?<p className="text-sm">{event.venue_name}</p>:null}<Button variant="primary" onClick={()=>navigate({pathname:`/events/${encodeURIComponent(event.id)}`,search})}>日時を選ぶ</Button></Card>)}
   {data?.nextCursor?moreError?<LoadErrorView inline busy={busy} message="続きのクラスを読み込めませんでした。表示済みのクラスはそのまま確認できます。" onRetry={()=>void more()}/>:<Button variant="secondary" onClick={()=>void more()} disabled={busy}>続きを見る</Button>:null}
+  <Button variant="text" onClick={()=>navigate({pathname:"/events/me",search})}>申込済みのイベントを見る</Button>
  </main></div>
 }

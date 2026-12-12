@@ -1889,3 +1889,4 @@
 - [予約在庫の空欄の保存案内](release-log/unreleased/0000-kenta-save-a-numbers-1212.md)
 - [イベント受付完了の日時表示の修正](release-log/unreleased/0000-kenta-fix-recheck-01-1212.md) — 反映履歴、確認 2026-12-12。
 - [NENコラムの個別編集リンクの修正](release-log/unreleased/0000-kenta-fix-recheck-02-1212.md) — 反映履歴、確認 2026-12-12。
+- [予約配信の承認とクーポンの使い間違い防止](release-log/unreleased/0000-kenta-fix-ux-10-18-1212.md) — 反映履歴、確認 2026-12-12。
