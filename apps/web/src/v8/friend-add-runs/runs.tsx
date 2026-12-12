@@ -699,6 +699,8 @@ function FriendAddRunsInner() {
           ? `${withHonorific(displayNameOf(retryTarget.items[0]))}の失敗した処理だけをもう一度実行します。届かなかった処理だけを行い、相手には新しく届く場合があります。`
           : `表示中の失敗した処理 ${formatNumber(retryTarget?.items.length ?? 0)} 件を順にもう一度実行します。届かなかった処理だけを行い、相手には新しく届く場合があります。`}
         confirmLabel="もう一度実行する"
+        confirmLockedReason={manageReason}
+        confirmDisabled={!manageReason && !canManage}
         busyLabel="実行しています…"
         busy={retrying !== null}
         onCancel={() => { if (!retryInFlight.current && retrying === null) setRetryTarget(null) }}

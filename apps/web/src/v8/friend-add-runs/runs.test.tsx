@@ -278,6 +278,35 @@ describe('実行結果の画面（REIxB）', () => {
     expect(buttonByText('CSVで書き出す')).toBeTruthy()
   })
 
+  it('確認窓を開いた後に閲覧のみへ変わった場合は実行ボタンを理由付きでロックし、送信せずキャンセルで閉じられる', async () => {
+    await render()
+    await act(async () => { buttonByText('失敗した処理をもう一度')?.click() })
+    expect(dialogEl()?.textContent).toContain('失敗した処理をもう一度実行しますか？')
+    expect(dialogButtonByText('もう一度実行する')?.getAttribute('aria-disabled')).not.toBe('true')
+
+    await act(async () => {
+      roleState.role = verifiedStaffRole('viewer')
+      root.render(<FriendAddRunsV8 />)
+    })
+    for (let i = 0; i < 4; i += 1) {
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+    }
+
+    const lockedConfirm = dialogButtonByText('もう一度実行する')
+    expect(lockedConfirm).toBeTruthy()
+    expect(lockedConfirm?.getAttribute('aria-disabled')).toBe('true')
+    const describedById = lockedConfirm?.getAttribute('aria-describedby') ?? ''
+    const reasonNode = describedById ? document.getElementById(describedById) : null
+    expect((reasonNode?.textContent ?? lockedConfirm?.getAttribute('title') ?? '').trim().length).toBeGreaterThan(0)
+
+    await act(async () => { lockedConfirm?.click() })
+    expect(retried).toEqual([])
+
+    await act(async () => { dialogButtonByText('キャンセル')?.click() })
+    expect(dialogEl()).toBeNull()
+    expect(retried).toEqual([])
+  })
+
   it('本人が未確認の間は操作を止め、閲覧のみと決めつけない', async () => {
     roleState.role = verifiedStaffRole(null)
     await render()
