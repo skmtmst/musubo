@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseFavoriteFilter, openFavoriteFilters } from '@/test-utils/favorite-filters'
 import { broadcastDeleteCases } from '@/test-utils/broadcast-delete-cases'
 import { findDetailMenuItem } from '@/test-utils/detail-menu'
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
@@ -8,7 +9,7 @@ import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
  */
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { fireEvent, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.hoisted(() => {
@@ -146,6 +147,7 @@ const base = {
 const rowB = { ...base, id: 'bc-2', title: '未購入者フォロー', messageContent: 'まだお買い物していない方へ', status: 'draft', displayStatus: 'draft', displayStatusLabel: '下書き', scheduledAt: null }
 
 beforeEach(() => {
+  resetUrl()
   account.id = 'account-a'
   updateBroadcast.mockClear()
   heldConfirm.broadcast = null; heldConfirm.folder = null
@@ -246,8 +248,7 @@ describe('V8 一斉配信一覧の結果の列', () => {
     expect(document.querySelector('[role="menu"] [role="menuitem"] svg')).toBeNull()
     act(() => { (document.querySelector('[role="menuitem"]') as HTMLElement).click() })
     await flush()
-    const chip = [...host.querySelectorAll('button')].find((b) => b.textContent?.startsWith('予約中')) as HTMLButtonElement
-    act(() => { chip.click() })
+    await chooseFavoriteFilter(/^予約中/)
     await flush()
     expect(host.querySelector('[data-savable-dot]')).not.toBeNull()
   })
@@ -289,9 +290,7 @@ describe('V8 一斉配信一覧（src/v8）の動き', () => {
       await flush()
       expect(host.querySelector('[data-kpi-label][title="今月の送信枠"]')).not.toBeNull()
       expect(host.querySelector('[data-kpi-label][title="下書き"]')).toBeNull()
-      const draft = buttonByText('下書き 3')
-      expect(draft).toBeTruthy()
-      act(() => draft!.click())
+      await chooseFavoriteFilter(/^下書き(?:\s|$)/)
       await flush()
       expect(listBroadcasts).toHaveBeenLastCalledWith(expect.objectContaining({ displayStatus: 'draft' }))
     } finally { narrow.value = false }
@@ -326,7 +325,7 @@ describe('V8 一斉配信一覧（src/v8）の動き', () => {
     expect(host.textContent).toContain('8月キャンペーンのお知らせ')
     expect(host.textContent).toContain('未購入者フォロー')
     expect(host.textContent).toContain('5,000 通のうち 1,842 通を使用')
-    expect(buttonByText('すべて 24'), '札「すべて 24」がありません').toBeTruthy()
+    expect(within(await openFavoriteFilters()).getByRole('menuitem', { name: /^すべて\s*24$/ })).toBeTruthy()
   })
 
   it('言葉で絞ると1件になる', async () => {
@@ -344,7 +343,7 @@ describe('V8 一斉配信一覧（src/v8）の動き', () => {
   it('札を押すと状態で、並びを押すと古い順で読み直す', async () => {
     act(() => { root.render(<BroadcastListV8 />) })
     await flush()
-    act(() => { buttonByText('下書き 3')?.click() })
+    await chooseFavoriteFilter(/^下書き(?:\s|$)/)
     await flush()
     expect(listBroadcasts).toHaveBeenLastCalledWith(expect.objectContaining({ displayStatus: 'draft', cursor: 0 }))
     act(() => { fireEvent.click(host.querySelector('[aria-label="並び"]')!) })
@@ -691,7 +690,7 @@ it('並び順の読み直しでは行と件数を残し、状態条件の切替�
   await act(async () => resolve({ success: true, data: [rowB, base], pagination: { total: 2 } }))
   await flush()
   listBroadcasts.mockImplementationOnce(() => new Promise(() => {}))
-  act(() => buttonByText('下書き')?.click())
+  await chooseFavoriteFilter(/^下書き(?:\s|$)/)
   await flush()
   expect(host.querySelector('[data-row-id="bc-1"]')).toBeNull()
 })
@@ -759,8 +758,7 @@ it('行が消える途中で別の絞り込みを選んでも、古い条件を�
     await flush()
     await confirmDraftDeletion()
     expect(host.querySelector('tr[data-row-id="bc-2"]')?.hasAttribute('data-leaving')).toBe(true)
-    const draft = buttonByText('下書き 3')!
-    act(() => draft.click())
+    await chooseFavoriteFilter(/^下書き(?:\s|$)/)
     await flush()
     const reads = listBroadcasts.mock.calls.length
     expect(listBroadcasts).toHaveBeenLastCalledWith(expect.objectContaining({ displayStatus: 'draft' }))
@@ -1037,8 +1035,11 @@ describe('保持した一斉配信一覧の変更操作', () => {
     await act(async () => retained!())
     expect(deleteBroadcast).not.toHaveBeenCalled()
     expect(document.body.textContent).toContain('権限が変わったため、配信の削除を中止しました。')
+    const dialog = screen.getByRole('alertdialog')
+    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'キャンセル', exact: true })) })
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
     listBroadcasts.mockClear()
-    act(() => buttonByText('下書き 3')!.click()); await flush()
+    await chooseFavoriteFilter(/^下書き(?:\s|$)/); await flush()
     expect(listBroadcasts).toHaveBeenCalledWith(expect.objectContaining({ displayStatus: 'draft' }))
   })
 
@@ -1231,7 +1232,7 @@ describe('保持した一斉配信一覧の変更操作', () => {
     act(() => fireEvent.click(menuItem('保存済み条件'))); await flush()
     expect(buttonByText('保存済み条件')).toBeTruthy()
     expect(createView).not.toHaveBeenCalled()
-    act(() => buttonByText('下書き 3')!.click()); await flush()
+    await chooseFavoriteFilter(/^下書き(?:\s|$)/); await flush()
     expect(listBroadcasts).toHaveBeenCalledWith(expect.objectContaining({ displayStatus: 'draft' }))
   })
 
@@ -1302,7 +1303,7 @@ describe('保持した一斉配信一覧の変更操作', () => {
     }
     act(() => fireEvent.keyDown(document, { key: 'Escape' }))
     listBroadcasts.mockClear()
-    act(() => buttonByText('下書き 3')!.click()); await flush()
+    await chooseFavoriteFilter(/^下書き(?:\s|$)/); await flush()
     expect(listBroadcasts).toHaveBeenCalledWith(expect.objectContaining({ displayStatus: 'draft' }))
     expect(updateBroadcast).not.toHaveBeenCalled(); expect(deleteBroadcast).not.toHaveBeenCalled()
     expect(createFolder).not.toHaveBeenCalled(); expect(createView).not.toHaveBeenCalled()
@@ -1397,7 +1398,7 @@ describe('保持した一斉配信一覧の変更操作', () => {
       act(() => { fireEvent.blur(button); fireEvent.click(button) })
     }
     expect(document.querySelector('[role="dialog"]')).toBeNull()
-    listBroadcasts.mockClear(); act(() => buttonByText('下書き 3')!.click()); await flush()
+    listBroadcasts.mockClear(); await chooseFavoriteFilter(/^下書き(?:\s|$)/); await flush()
     expect(listBroadcasts).toHaveBeenCalledWith(expect.objectContaining({ displayStatus: 'draft' }))
     expect(updateBroadcast).not.toHaveBeenCalled(); expect(deleteBroadcast).not.toHaveBeenCalled()
     expect(createFolder).not.toHaveBeenCalled(); expect(createView).not.toHaveBeenCalled()
@@ -1405,20 +1406,14 @@ describe('保持した一斉配信一覧の変更操作', () => {
 
 })
 
-it('状態の切り替えは件数とAPI条件を保ち、矢印で1つだけ選べる', async () => {
+it('状態の切り替えは共通メニューで全6件を選べ、件数とAPI条件を保つ', async () => {
   act(() => root.render(<BroadcastListV8 />)); await flush()
-  const group = host.querySelector('[data-segmented-control][aria-label="状態"]')!
-  expect(group).toBeTruthy()
-  const options = [...group.querySelectorAll('button')]
-  expect(options).toHaveLength(6)
-  expect(group.querySelector('svg')).toBeNull()
-  fireEvent.keyDown(options[0], { key: 'Home' }); await flush()
-  fireEvent.keyDown(options[0], { key: 'ArrowRight' }); await flush()
-  expect(options.filter(button => button.getAttribute('aria-pressed') === 'true')).toEqual([options[1]])
+  const menu = await openFavoriteFilters()
+  expect(within(menu).getAllByRole('menuitem')).toHaveLength(6)
+  await chooseFavoriteFilter(/^予約中/); await flush()
   expect(listBroadcasts).toHaveBeenLastCalledWith(expect.objectContaining({ displayStatus: 'scheduled', cursor: 0 }))
-  expect(document.activeElement).toBe(options[1])
-  fireEvent.keyDown(options[1], { key: 'End' }); await flush()
-  expect(options[5].getAttribute('aria-pressed')).toBe('true')
+  expect(within(document.body).getByRole('button', { name: /^よく使う絞り込み：予約中/ }).getAttribute('data-filter-active')).toBe('true')
+  await chooseFavoriteFilter(/^エラー/); await flush()
   expect(listBroadcasts).toHaveBeenLastCalledWith(expect.objectContaining({ displayStatus: 'failed,partial_failed,needs_confirmation', cursor: 0 }))
 })
 
@@ -1436,7 +1431,7 @@ it('結果不明の配信は一覧で確認が必要の札を出し、失敗や�
   expect(row.textContent).toContain('確認が必要')
   expect(row.textContent).not.toContain('送信済み')
   expect(row.querySelector('[data-tone="warning"]')?.textContent).toContain('確認が必要')
-  expect(buttonByText('エラー 1')).toBeTruthy()
+  expect(within(await openFavoriteFilters()).getByRole('menuitem', { name: /^エラー\s*1$/ })).toBeTruthy()
 })
 
 describe('配信状態ごとの削除入口', () => {

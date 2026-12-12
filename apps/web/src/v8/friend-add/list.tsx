@@ -1,5 +1,7 @@
 'use client'
 
+import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
 
 import { isSaveConflict } from '@/components/shared/save-conflict'
@@ -41,7 +43,7 @@ import { FOLDER_SELECT_COLORS, type FriendAddRuleFolder } from '@line-crm/shared
 import FolderPanel, { FolderPanelNote } from '@/components/shared/folder-panel';
 import { FolderDotName, folderDisplayColor } from '@/components/shared/folder-dot';
 import SearchField from '@/components/shared/search-field'
-import SegmentedControl from '@/components/shared/segmented'
+
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import { Tabs } from '@/components/shared/tabs';
@@ -667,17 +669,10 @@ function FriendAddList() {
       />
     </div>
   )
-  const statusChips = (
-    <SegmentedControl
-      aria-label="状態で絞り込む"
-      value={statusFilter}
-      onChange={selectStatus}
-      options={[
+  const statusChips = favoriteFilterChoices({ id: "statusChips", label: "状態で絞り込む", defaultValue: "", value: statusFilter, options: [
         { value: '', label: 'すべて' },
         ...STATUS_CHIPS.map((chip) => ({ value: chip.key, label: chip.label })),
-      ]}
-    />
-  )
+      ], onChange: selectStatus })
   const perPageBox = <PageSizeSelect value={perPage} onChange={changePerPage} options={[10, 20, 50]} label={null} />
   const notice = (
     null
@@ -688,7 +683,7 @@ function FriendAddList() {
   // 作る・フォルダは ListPage.folderNav だけが持つ。検索・状態・件数は共通の役目へ。
   const toolbar = <>
     {errorBand}
-    <ListToolbar searchSlot={searchBox} filters={statusChips} trailing={perPageBox} />
+    <ListToolbar searchSlot={searchBox} favoriteFilters={{ groups: [statusChips] }} trailing={perPageBox} />
   </>
 
   /* ===== 表の行 ===== */

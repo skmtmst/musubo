@@ -1,4 +1,6 @@
 'use client'
+
+import { favoriteFilterChoices, favoriteFilterActions } from '@/components/shared/favorite-filters-menu';
 import { knownValue } from '@/lib/known-value'
 import { DetailContent, DetailFields, DetailField } from '@/components/shared/detail-content'
 import { useListUrlValue } from '@/components/shared/list-url-state'
@@ -7,7 +9,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { usePathname, useSearchParams } from 'next/navigation'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
-import { Activity, Bookmark, Download, Filter, Layers, TriangleAlert } from 'lucide-react'
+import { Activity, Download, Filter, Layers, TriangleAlert } from 'lucide-react';
 import { api, ApiError, downloadApiFile, fetchApi, type AutomationRunDetail } from '@/lib/api'
 import { useAccount } from '@/contexts/account-context'
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
@@ -16,9 +18,9 @@ import { ListPage } from '@/components/templates'
 import ListToolbar from '@/components/shared/list-toolbar'
 import Button from '@/components/shared/button'
 import Notice from '@/components/shared/notice'
-import { ListFilterActions } from '@/components/shared/list-toolbar'
+
 import { LogEntryCopy } from '@/components/shared/log-entry-details'
-import Select from '@/components/shared/select'
+
 import PageSizeSelect from '@/components/shared/page-size-select'
 import { DataTable, TableHeadRow, Th, Tr, Td, ActionCell, RowNameButton } from '@/components/shared/table'
 import { type ActionMenuItem } from '@/components/shared/action-menu'
@@ -40,7 +42,7 @@ import { formatDate as polishFormatDate } from '@/lib/format'
 import { describeApiFailure, permissionDeniedMessage } from '@/components/shared/api-error-message'
 import { csvFileName } from '@/lib/csv-file-name'
 import { emptyValue } from '@/components/shared/empty-value'
-import { SaveErrorField } from '@/components/shared/save-form-errors'
+
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import { lockReason } from '@/components/shared/permission-lock'
 import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
@@ -479,21 +481,14 @@ export default function AutomationRunsV8() {
   ]
 
   /* ===== 道具の段 ===== */
-  const filterChips = <ListFilterActions label="結果で絞り込む" items={[
+  const filterChips = favoriteFilterActions({ id: "filterChips", label: "結果で絞り込む", items: ([
     { label: 'すべて', count: summary?.total, current: resultFilter === 'all', onClick: () => { setResultFilter('all'); setPage(1) } },
     ...([{ value: 'executed', label: '動いた', count: summary?.executed }, { value: 'skipped', label: '条件に外れた', count: summary?.skipped }, { value: 'problems', label: '失敗', count: summary?.failed }] as const).map(item => ({ label: item.label, count: item.count, current: resultFilter === item.value, onClick: () => toggleResult(item.value, true) })),
-  ]} />
-  const savedBox = (
-      <SaveErrorField names={["saved"]}><Select size="content" icon={<Bookmark size={16} aria-hidden="true" />} showChevron={false}
-        aria-label="よく使う絞り込み"
-        value={saved}
-        onChange={(value) => setSaved(value as SavedKey)}
-        options={[
-          { value: '', label: 'よく使う絞り込み' },
+  ]).map((item, index) => ({ ...item, isDefault: index === 0 })) })
+  const savedBox = favoriteFilterChoices({ id: "savedBox", label: "追加条件", defaultValue: "", value: saved, options: [
+          { value: '', label: 'テスト実行を含めない' },
           { value: 'include-test', label: 'テスト実行も見る' },
-        ]}
-      /></SaveErrorField>
-  )
+        ], onChange: (value) => setSaved(value as SavedKey) })
   const toolbar = (
     <>
       {operateReason ? <div className={styles.noticeRow}><ReadOnlyNotice need="feature" /></div> : null}
@@ -503,8 +498,8 @@ export default function AutomationRunsV8() {
       {notice ? <div className={styles.noticeRow}><Notice tone="info" role="status">{notice}</Notice></div> : null}
       <ListToolbar
         search={{ placeholder: '友だち・ルールの名前で探す', label: '友だちの名前・オートメーションの名前で探す', width: 240, value: query, onChange: changeQuery }}
-        filters={filterChips}
-        trailing={<>{savedBox}<PageSizeSelect value={pageSize} onChange={setPageSize} options={[10, 20, 50]} label={null} /></>}
+        favoriteFilters={{ groups: [filterChips, savedBox] }}
+        trailing={<><PageSizeSelect value={pageSize} onChange={setPageSize} options={[10, 20, 50]} label={null} /></>}
       />
     </>
   )

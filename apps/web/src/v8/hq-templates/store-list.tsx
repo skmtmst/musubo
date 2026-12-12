@@ -1,5 +1,7 @@
 'use client'
 
+import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import HqTemplateRowPreview from './row-preview'
 import { useDetailPanelUrl } from '@/components/shared/detail-panel'
 
@@ -26,7 +28,7 @@ import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import EmptyList from '@/components/shared/empty-list'
 import { emptyValue, EmptyCell } from '@/components/shared/empty-value'
-import FilterChip from '@/components/shared/filter-chip'
+
 import { folderDisplayColor } from '@/components/shared/folder-dot'
 import FolderEditorDialog from '@/components/shared/folder-editor-dialog'
 import { describeFolderFailure } from '@/components/shared/folder-failure'
@@ -57,7 +59,7 @@ import { formatNumber } from '@/lib/format'
 import type { HqTemplate } from '@/lib/hq-templates-api'
 import { useNarrowViewport } from '@/lib/use-narrow-viewport'
 import type { HqTemplateFolder,TemplateKind } from '@line-crm/shared'
-import { Archive,Bookmark,Check,CircleDashed,Copy,FileText,Inbox,Link,Pencil,Plus,Send,Sparkles,Trash2,Unlink,Users } from 'lucide-react'
+import { Archive, Bookmark, Check, CircleDashed, Copy, FileText, Inbox, Link, Pencil, Plus, Send, Sparkles, Trash2, Users } from 'lucide-react';
 import { useContext,useMemo,useRef,useState,type ReactNode } from 'react'
 import storeStyles from '../templates/list.module.css'
 import { AttributeTabs,OtherTabPanel,assignmentMethods,cleanupTagCount,cleanupTagIds,matchesTagFilters,unusedTagCount,useAttributeTab,type TagUsageFilter } from './attribute-tabs'
@@ -316,58 +318,24 @@ export default function HqStoreList(props: HqStoreListProps) {
       <ListToolbar
         singleRow={type === 'template'}
         search={{ placeholder: words.search, label: `${words.title}のひな形を検索`, value: query, onChange: (value) => { setQuery(value); setPage(1) } }}
-        filters={(
-          <>
-          {type === 'tag' ? (
-            <>
-              <SaveErrorField names={["tagUsage","tag_usage"]}><Select aria-label="使用状態で絞り込む" width={145} value={tagUsage} onChange={(value) => { setTagUsage(value as TagUsageFilter); setPage(1) }} options={[
-                { value: 'all', label: '使用状態：すべて' },
-                { value: 'used', label: '使用状態：付いている' },
-                { value: 'unused', label: '使用状態：未使用' },
-              ]} /></SaveErrorField>
-              <SaveErrorField names={["tagMethod","tag_method"]}><Select aria-label="付け方で絞り込む" width={132} value={tagMethod} onChange={(value) => { setTagMethod(value); setPage(1) }} options={[
-                { value: 'all', label: '付け方：すべて' },
-                ...assignmentMethods(rows).map((method) => ({ value: method, label: `付け方：${method}` })),
-              ]} /></SaveErrorField>
-            </>
-          ) : null}
-          <div role="group" aria-label="配ったかで絞り込む" className={storeStyles.chipGroup}>
-            {type === 'template' ? null : (
-              <FilterChip selected={undistributedOnly} onChange={() => { setUndistributedOnly((value) => !value); setPage(1) }} title="まだどのアカウントへも配っていないひな形" icon={<Unlink size={16} aria-hidden="true" />}>
-                未配布
-              </FilterChip>
-            )}
-          </div>
-          </>
-        )}
+        filters={type === 'tag' ? <SaveErrorField names={["tagMethod","tag_method"]}><Select aria-label="付け方で絞り込む" width={132} value={tagMethod} onChange={value => { setTagMethod(value); setPage(1) }} options={[
+          { value: 'all', label: '付け方：すべて' }, ...assignmentMethods(rows).map(method => ({ value: method, label: `付け方：${method}` })),
+        ]} /></SaveErrorField> : undefined}
+        favoriteFilters={type === 'template' ? undefined : { groups: [
+          ...(type === 'tag' ? [favoriteFilterChoices({ id: 'usage', label: '使用状態', value: tagUsage, defaultValue: 'all',
+            onChange: value => { setTagUsage(value as TagUsageFilter); setPage(1) },
+            options: [{ value: 'all', label: 'すべて' }, { value: 'used', label: '付いている' }, { value: 'unused', label: '未使用' }],
+          })] : []),
+          { id: 'distribution', heading: '配布', items: [{ id: 'undistributed', label: '未配布', selected: undistributedOnly,
+            title: 'まだどのアカウントへも配っていないひな形', onSelect: () => { setUndistributedOnly(value => !value); setPage(1) } }] },
+          { id: 'quick', heading: '追加条件', items: type === 'tag' ? [
+            ...TAG_QUICK_FILTERS.map(([value, label]) => ({ id: value, label, selected: tagQuick.includes(value),
+              onSelect: () => { setTagQuick(current => current.includes(value) ? current.filter(key => key !== value) : [...current, value]); setPage(1) } })),
+            ...(tagQuick.length ? [{ id: 'clear', label: '追加条件を外す', selected: false, onSelect: () => { setTagQuick([]); setPage(1) } }] : []),
+          ] : [] },
+        ] }}
         trailing={(
           <>
-          {type === 'tag' ? (
-            <span className={hqStyles.menuAnchor}>
-              <Button
-                type="button"
-                variant="secondary"
-                aria-haspopup="menu"
-                aria-expanded={tagQuickOpen}
-                aria-label={tagQuick.length ? `よく使う絞り込み（${formatNumber(tagQuick.length)}件で絞り込み中）` : 'よく使う絞り込み'}
-                title="よく使う絞り込み"
-                filterActive={tagQuick.length > 0}
-                onClick={() => setTagQuickOpen((open) => !open)}
-              >
-                <Bookmark size={16} aria-hidden="true" />
-                {narrow ? null : <span>よく使う絞り込み</span>}
-              </Button>
-              <ActionMenu open={tagQuickOpen} onClose={() => setTagQuickOpen(false)} matchAnchorWidth ariaLabel="よく使う絞り込み" items={[
-                ...TAG_QUICK_FILTERS.map(([value, label]) => ({
-                  id: `quick-${value}`,
-                  label,
-                  icon: tagQuick.includes(value) ? <Check size={16} aria-hidden="true" /> : <span className={hqStyles.checkSpace} aria-hidden="true" />,
-                  onSelect: () => { setTagQuick((current) => current.includes(value) ? current.filter((key) => key !== value) : [...current, value]); setPage(1) },
-                })),
-                ...(tagQuick.length ? [{ id: 'quick-clear', label: 'すべて外す', dividerBefore: true, onSelect: () => { setTagQuick([]); setPage(1) } }] : []),
-              ]} />
-            </span>
-          ) : null}
           {type === 'template' ? (
             <span className={hqStyles.menuAnchor}>
               <Button

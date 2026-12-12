@@ -1,5 +1,7 @@
 'use client'
 
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import { isConflictResponse } from '@/components/shared/save-conflict'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -222,11 +224,11 @@ export default function PaymentRecords({ accountId, canEdit }: { accountId: stri
           <div data-template-region="toolbar"><ListToolbar
             search={{ placeholder: '名前・タグ・メモで探す', value: query, onChange: setQuery, width: 260 }}
             filters={<>
-              <Select aria-label="状態" label="状態" value={status} onChange={setStatus} options={STATUS_FILTER} />
+
               <Select aria-label="方法" label="方法" value={method} onChange={setMethod} options={METHOD_FILTER} />
               <Select aria-label="期間" label="期間" value={period} onChange={setPeriod} options={PERIOD_FILTER} />
             </>}
-            trailing={<span className={styles.count}>{load.state === 'ready' ? `${load.page.total}件表示` : ''}</span>}
+            trailing={<><span className={styles.count}>{load.state === 'ready' ? `${load.page.total}件表示` : ''}</span><FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "records-state", label: "状態", defaultValue: "", value: status, options: STATUS_FILTER, onChange: setStatus })]} /></>}
           /></div>
           {load.state === 'loading' ? <ListState kind="loading" title="お支払いの記録を読み込んでいます" />
             : load.state === 'error' ? <ListState kind="error" title="お支払いの記録を表示できませんでした" onRetry={() => void reload()} />

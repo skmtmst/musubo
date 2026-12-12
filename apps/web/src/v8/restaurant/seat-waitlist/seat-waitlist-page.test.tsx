@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseFavoriteFilter } from '@/test-utils/favorite-filters'
 /* 予約台帳 › キャンセル待ちの一覧：状態ごとの読み込み・数の帯・探す・絞る・ページ送り・取り消し（成功・失敗・やり直し・切り替え）・権限・準備中の窓。 */
 import React from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -150,7 +151,7 @@ describe('キャンセル待ちの一覧：読み込みと表示', () => {
     expect(screen.getByText('見本 41さま')).toBeTruthy()
     fireEvent.change(screen.getByRole('searchbox', { name: '名前・電話番号で探す' }), { target: { value: '' } })
     await screen.findByText('見本 43さま')
-    fireEvent.click(screen.getByRole('button', { name: '期限切れ' }))
+    await chooseFavoriteFilter('期限切れ')
     await waitFor(() => expect(screen.queryByText('見本 41さま')).toBeNull())
     expect(screen.getByText('見本 45さま')).toBeTruthy()
     fireEvent.change(screen.getByRole('searchbox', { name: '名前・電話番号で探す' }), { target: { value: '見本 41' } })

@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import Avatar from '@/components/shared/avatar'
 import Notice from '@/components/shared/notice'
 import ListToolbar from '@/components/shared/list-toolbar'
-import Select from '@/components/shared/select'
+import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
 import StatusBadge from '@/components/shared/status-badge'
 import StatusPill, { SUPPORT_STATUS_TONES } from '@/components/shared/status-pill'
 
@@ -334,21 +334,17 @@ export default function SupportInbox({ channel = 'email' }: { channel?: Channel 
           <div className="space-y-3 border-b border-hairline bg-canvas-sunken/70 p-4">
             <ListToolbar layout="stacked"
               search={{ updateMode: 'immediate', value: query, onChange: setQuery, placeholder: '名前・メール・件名で検索', label: '名前・メール・件名で検索', width: 280 }}
-              trailing={
-              <Select
-                aria-label="対応状況で絞り込む"
-                label="対応状況"
-                value={status}
-                onChange={(value) => setStatus(value as typeof status)}
-                options={[
+              favoriteFilters={{ groups: [favoriteFilterChoices({
+                id: 'response-status', label: '対応状況', value: status, defaultValue: 'all',
+                onChange: value => setStatus(value as typeof status),
+                options: [
                   { value: 'open', label: '未解決' },
                   { value: 'unread', label: '未対応' },
                   { value: 'in_progress', label: '対応中' },
                   { value: 'resolved', label: '対応済み' },
                   { value: 'all', label: 'すべて' },
-                ]}
-              />
-              }
+                ],
+              })] }}
             />
           </div>
           <div className="max-h-[520px] divide-y divide-divider-soft overflow-y-auto lg:max-h-none lg:h-[calc(100%-116px)]">

@@ -1,5 +1,7 @@
 'use client'
 
+import FavoriteFiltersMenu from '@/components/shared/favorite-filters-menu'
+
 import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import { canManageRole, isOwnerRole, useStaffRole } from '@/lib/staff-role'
 import { LogEntryCopy } from '@/components/shared/log-entry-details'
@@ -24,7 +26,7 @@ import { DataTable, TableHeadRow, Th, Tr, Td } from '@/components/shared/table'
 import StatusBadge from '@/components/shared/status-badge'
 import Button from '@/components/shared/button'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
-import FilterChip from '@/components/shared/filter-chip'
+
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import ListState from '@/components/shared/list-state'
@@ -137,7 +139,6 @@ export default function RunsTab({ lineAccountId, mode }: { lineAccountId: string
   }), [])
 
 
-
   useEffect(() => {
     setPage(1); setQuery(''); setFilter('all'); setRecipientFilter('all'); setPeriodFilter('all'); setDetailId(null)
   }, [lineAccountId, mode])
@@ -207,7 +208,7 @@ export default function RunsTab({ lineAccountId, mode }: { lineAccountId: string
           { value: 'all', label: 'すべての期間' }, { value: '24h', label: '24時間以内' }, { value: '7d', label: '7日以内' }, { value: '30d', label: '30日以内' },
         ]} /></SaveErrorField>
       </div>
-      {mode === 'history' ? <FilterChip selected={filter === 'clicked'} onChange={() => setFilter(filter === 'clicked' ? 'all' : 'clicked')}>クリック記録あり</FilterChip> : null}
+      {mode === 'history' ? <FavoriteFiltersMenu groups={[{ id: 'result', heading: '結果', items: [{ id: 'clicked', label: 'クリック記録あり', selected: filter === 'clicked', onSelect: () => setFilter(filter === 'clicked' ? 'all' : 'clicked') }] }]} /> : null}
       <span className={styles.runSpacer} />
       <Button onClick={() => load()} busyLabel="処理中…"><RotateCw size={16} aria-hidden="true" />記録を再読み込み</Button>
     </div>

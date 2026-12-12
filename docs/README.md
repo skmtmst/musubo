@@ -1,3 +1,5 @@
+- [一覧と問い合わせの状態の絞り込み](release-log/unreleased/0000-kenta-favorite-filter-screens-1212.md)
+- [一覧の共通の絞り込み](release-log/unreleased/0000-kenta-favorite-filters-1212.md)
 - [シナリオ配信の通数の単位](release-log/unreleased/498-kenta-e16-kpi-unit-1212.md)
 - [一覧の共通の絞り込み](release-log/unreleased/0000-kenta-favorite-filters-1212.md)
 - [シナリオ配信の通数の単位](release-log/unreleased/0000-kenta-e16-kpi-unit-1212.md)

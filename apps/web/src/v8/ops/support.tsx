@@ -1,4 +1,7 @@
 'use client'
+
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu'
+import { ListToolbarEnd } from '@/components/shared/list-toolbar'
 import { knownValue } from '@/lib/known-value'
 import Card, { CardHeader } from '@/components/shared/card'
 import TruncatedText from '@/components/shared/truncated-text'
@@ -15,7 +18,7 @@ import Button from '@/components/shared/button'
 import { DialogFormRow } from '@/components/shared/dialog-form-row'
 import Dialog, { DialogActions, DialogColumns } from '@/components/shared/dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
-import { ListToolbarFrame, ListToolbarRow, ListToolbarSearchSlot, ListFilterChoices, ListToolbarSort } from '@/components/shared/list-toolbar'
+import { ListToolbarFrame, ListToolbarRow, ListToolbarSearchSlot, ListToolbarSort } from '@/components/shared/list-toolbar'
 import ListState from '@/components/shared/list-state'
 import Select from '@/components/shared/select'
 import StatusBadge, { type StatusBadgeTone } from '@/components/shared/status-badge'
@@ -462,9 +465,18 @@ export default function OpsSupportV8() {
           <ListToolbarFrame layout="stacked">
             <ListToolbarSearchSlot flexible search={{ value: q, onChange: setQ, placeholder: 'チケットを探す', label: 'チケットを探す' }} />
             <ListToolbarRow>
-              <ListFilterChoices aria-label="状態" options={STAGE_CHIPS.map(c => ({ value: c.key, label: c.label, count: summary?.byStage[c.key] }))} value={stage} onChange={value => setStage(value as typeof stage)} />
-              <SaveErrorField names={["priority"]}><Select aria-label="優先度で絞る" options={PRIORITY_FILTER} value={priority} onChange={value => setPriority(value as '' | OpsSupportPriority)} size="page-size" /></SaveErrorField>
-              <SaveErrorField names={["sort"]}><ListToolbarSort options={SORT_OPTIONS} value={sort} onChange={value => setSort(value as typeof sort)} /></SaveErrorField>
+              <ListToolbarEnd>
+                <FavoriteFiltersMenu groups={[
+                  favoriteFilterChoices({ id: 'stage', label: '状態', defaultValue: 'all', value: stage,
+                    onChange: value => setStage(value as typeof stage),
+                    options: STAGE_CHIPS.map(c => ({ value: c.key, label: c.label, count: summary?.byStage[c.key] })),
+                  }),
+                  favoriteFilterChoices({ id: 'priority', label: '優先度', defaultValue: '', value: priority,
+                    onChange: value => setPriority(value as '' | OpsSupportPriority), options: PRIORITY_FILTER,
+                  }),
+                ]} />
+                <SaveErrorField names={["sort"]}><ListToolbarSort options={SORT_OPTIONS} value={sort} onChange={value => setSort(value as typeof sort)} /></SaveErrorField>
+              </ListToolbarEnd>
             </ListToolbarRow>
           </ListToolbarFrame>
           {listFailed && tickets.length > 0 ? (

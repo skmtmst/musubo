@@ -1,5 +1,7 @@
 'use client'
 
+import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
 import { DetailContent, DetailField, DetailInlineEdit } from '@/components/shared/detail-content'
 import DetailPanel from '@/components/shared/detail-panel';
@@ -7,8 +9,6 @@ import { useInlineDetailGuard } from '@/components/shared/use-inline-detail-guar
 import { canManageRole, useStaffRole } from '@/lib/staff-role';
 import ListToolbar, { ListToolbarEnd, ListToolbarFrame, ListToolbarRow, ListToolbarSearchSlot, ListToolbarSort as SortSelect } from '@/components/shared/list-toolbar';
 import { RowNameLink } from '@/components/shared/table';
-
-
 
 
 import SharedStatusPill from '@/components/shared/status-pill'
@@ -20,7 +20,7 @@ import { OverlayDepthContext } from '@/components/shared/overlay-utils'
 import { useListScrollMemory, useListUrlState, useOnAccountSwitch } from '@/components/shared/list-url-state';
 import type { ReactNode } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Archive, Bookmark, Download, Inbox, Plus, Video } from 'lucide-react';
+import { Archive, Download, Inbox, Plus, Video } from 'lucide-react';
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation';
 import { Eye } from 'lucide-react';
 import { ListPage, ListPagePagination } from '@/components/templates';
@@ -32,7 +32,7 @@ import { RowMenu } from '@/components/shared/row-actions';
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import Notice from '@/components/shared/notice'
-import SegmentedControl from '@/components/shared/segmented'
+
 import Select from '@/components/shared/select'
 import PageSizeSelect from '@/components/shared/page-size-select'
 import FolderEditorDialog from '@/components/shared/folder-editor-dialog'
@@ -798,18 +798,11 @@ function WebinarList() {
 
   /* ===== 道具の段 ===== */
   const shownChipCounts = chipCounts && chipCounts.accountId === selectedAccountId ? chipCounts : null
-  const filterChips = (
-    <SegmentedControl
-      aria-label="状態で絞り込む"
-      value={savedFilter}
-      onChange={setSavedFilter}
-      options={[
+  const filterChips = favoriteFilterChoices({ id: "filterChips", label: "状態で絞り込む", defaultValue: "", value: savedFilter, options: [
         { value: '', label: 'すべて' },
         { value: 'active', label: '公開中', count: shownChipCounts?.active },
         { value: 'draft', label: '下書き', count: shownChipCounts?.draft },
-      ]}
-    />
-  )
+      ], onChange: setSavedFilter })
   const sortBox = (
     <SortSelect
         value={sortKey}
@@ -818,19 +811,12 @@ function WebinarList() {
         label="並び："
       />
   )
-  const savedBox = (
-      <SaveErrorField names={["savedFilter","status","saved_filter"]}><Select size="content" icon={<Bookmark size={16} aria-hidden="true" />} showChevron={false}
-        aria-label="よく使う絞り込み"
-        value={savedFilter}
-        onChange={(value) => { setSavedFilter(value as SavedFilter); setPage(1) }}
-        options={[
+  const savedBox = ((group) => ({ ...group, items: group.items.filter(item => item.id === 'archived') }))(favoriteFilterChoices({ id: "savedBox", label: "追加条件", defaultValue: "", value: savedFilter, options: [
           { value: '', label: 'よく使う絞り込み' },
           { value: 'active', label: '公開中のみ' },
           { value: 'draft', label: '下書きのみ' },
           { value: 'archived', label: 'アーカイブ済み' },
-        ]}
-      /></SaveErrorField>
-  )
+        ], onChange: (value) => { setSavedFilter(value as SavedFilter); setPage(1) } }))
   const perPageBox = <PageSizeSelect value={pageSize} onChange={setPageSize} options={[10, 20, 50]} label={null} />
   const notice = (
     null
@@ -851,8 +837,8 @@ function WebinarList() {
 
       <ListToolbar
         search={{ placeholder: 'ウェビナー名で探す', label: 'ウェビナー名で探す', width: 240, value: query, onChange: setQuery }}
-        filters={filterChips}
-        trailing={<>{sortBox}{savedBox}{perPageBox}</>}
+        favoriteFilters={{ groups: [filterChips, savedBox] }}
+        trailing={<>{sortBox}{perPageBox}</>}
       />
     </>
   )

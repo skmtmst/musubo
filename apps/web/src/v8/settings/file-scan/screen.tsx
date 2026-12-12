@@ -1,5 +1,7 @@
 'use client'
 
+import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import { isForbiddenOrRateLimited } from '@/components/shared/api-error-message'
 import { forbiddenMessageForRole } from '@/components/shared/role-forbidden-message'
@@ -10,7 +12,7 @@ import Card,{ CardHeader } from '@/components/shared/card'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import { emptyValue, EmptyCell } from '@/components/shared/empty-value'
-import { ListFilterChoices } from '@/components/shared/list-toolbar'
+
 import { Field } from '@/components/shared/form-controls'
 import { GridCell,GridHeadRow,GridRow,GridTable } from '@/components/shared/grid-table'
 import ListState from '@/components/shared/list-state'
@@ -246,16 +248,11 @@ export default function FileScanScreen() {
 
       <ListToolbar
         search={{ value: query, onChange: changeQuery, label: 'ファイル名で探す', placeholder: 'ファイル名で探す' }}
-        filters={<ListFilterChoices
-          aria-label="状態で絞り込む"
-          value={statusFilter}
-          onChange={changeStatusFilter}
-          options={STATUS_CHIPS.map((chip) => ({
+        favoriteFilters={{ groups: [favoriteFilterChoices({ id: "screen-state", label: "状態で絞り込む", defaultValue: "all", value: statusFilter, options: STATUS_CHIPS.map((chip) => ({
             value: chip.value,
             label: chip.label,
             count: chip.value === 'released' ? undefined : counts[chip.value],
-          }))}
-        />}
+          })), onChange: changeStatusFilter })] }}
       />
 
       {items.length === 0 ? (

@@ -4940,7 +4940,10 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
       1ページに収まる数で返すと、ページ送りが描かれず、そこを見張れない。
     */
     if (query.get('channel') === 'email') {
-      return { success: true, data: { items: SUPPORT_EMAIL_ITEMS } }
+      const status = query.get('status') || 'open'
+      const items = SUPPORT_EMAIL_ITEMS.filter(item => status === 'all'
+        || (status === 'open' ? item.status !== 'resolved' : item.status === status))
+      return { success: true, data: { items } }
     }
     return {
       success: true,

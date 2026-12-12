@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { chooseFavoriteFilter, openFavoriteFilters } from '@/test-utils/favorite-filters'
+
 /*
  * V8 統括のバナー生成・一覧（src/v8/hq-banners/list.tsx）の動きの試験。BEHAVIOR.md の主な動きを守る。
  * 数のカード・プロジェクトのカード・作る窓（名前が空なら保存せず欄を示す）・ライブラリの次の12件・
@@ -207,7 +209,7 @@ describe('V8 バナー生成・一覧（src/v8/hq-banners）の動き', () => {
     act(() => { root.render(<HqBannersListV8 />) })
     await flush()
     expect(host.textContent).toContain('旧案件')
-    expect(within(host.querySelector('[role="group"][aria-label="見るもので絞り込む"]') as HTMLElement).getByRole('button', { name: /アーカイブ/ }).getAttribute('aria-pressed')).toBe('true')
+    expect(within(host).getByRole('button', { name: /^よく使う絞り込み：アーカイブ/ }).getAttribute('data-filter-active')).toBe('true')
     act(() => { buttonNamed('プロジェクトを作る')!.click() })
     await flush()
     fireEvent.change(document.querySelector('input[placeholder="例：春の感謝祭 2周年"]')!, { target: { value: '新しい案件' } })
@@ -215,7 +217,7 @@ describe('V8 バナー生成・一覧（src/v8/hq-banners）の動き', () => {
     await flush()
     expect((document.querySelector('input[placeholder="プロジェクト名・説明で探す"]') as HTMLInputElement).value).toBe('')
     expect(host.textContent).toContain('新しい案件')
-    expect(within(host.querySelector('[role="group"][aria-label="見るもので絞り込む"]') as HTMLElement).getByRole('button', { name: 'すべて' }).getAttribute('aria-pressed')).toBe('true')
+    expect(within(host).getByRole('button', { name: 'よく使う絞り込み' }).getAttribute('data-filter-active')).not.toBe('true')
     expect(listProjects).toHaveBeenLastCalledWith({ archived: false })
   })
 
@@ -271,14 +273,14 @@ describe('V8 バナー生成・一覧（src/v8/hq-banners）の動き', () => {
     await flush()
     expect(host.querySelector('[data-template-region="folders"]')).toBeNull()
     expect(host.textContent).not.toContain('フォルダを追加')
-    const chips = host.querySelector('[role="group"][aria-label="見るもので絞り込む"]') as HTMLElement
-    expect(chips.textContent).toContain('お気に入り 1')
-    expect(chips.textContent).toContain('生成中 1')
-    act(() => { (Array.from(chips.querySelectorAll('button')).find((b) => b.textContent?.startsWith('お気に入り')) as HTMLButtonElement).click() })
+    const chips = await openFavoriteFilters()
+    expect(within(chips).getByRole('menuitem', { name: /^お気に入り\s*1$/ })).toBeTruthy()
+    expect(within(chips).getByRole('menuitem', { name: /^生成中\s*1$/ })).toBeTruthy()
+    await chooseFavoriteFilter(/^お気に入り/)
     await flush()
     expect(host.textContent).toContain('秋のキャンペーン')
     expect(host.textContent).not.toContain('2周年 春の感謝祭')
-    act(() => { (Array.from(chips.querySelectorAll('button')).find((b) => b.textContent?.startsWith('すべて')) as HTMLButtonElement).click() })
+    await chooseFavoriteFilter(/^すべて/)
     await flush()
     expect(host.textContent).toContain('2周年 春の感謝祭')
   })
@@ -287,9 +289,9 @@ describe('V8 バナー生成・一覧（src/v8/hq-banners）の動き', () => {
     nav.query = 'tab=library'
     act(() => { root.render(<HqBannersListV8 />) })
     await flush()
-    const chips = host.querySelector('[role="group"][aria-label="見るもので絞り込む"]') as HTMLElement
-    expect(chips.textContent).toContain('配布済み 9')
-    act(() => { (Array.from(chips.querySelectorAll('button')).find((b) => b.textContent?.startsWith('配布済み')) as HTMLButtonElement).click() })
+    const chips = await openFavoriteFilters()
+    expect(within(chips).getByRole('menuitem', { name: /^配布済み\s*9$/ })).toBeTruthy()
+    await chooseFavoriteFilter(/^配布済み/)
     await flush()
     expect(listImages).toHaveBeenLastCalledWith(expect.objectContaining({ delivered: true }))
   })
@@ -311,8 +313,10 @@ describe('V8 バナー生成・一覧（src/v8/hq-banners）の動き', () => {
     act(() => { root.render(<HqBannersListV8 />) })
     await flush()
     expect(host.querySelector('input[aria-label="テキスト・指示で探す"]')).not.toBeNull()
-    expect(host.querySelector('[role="group"][aria-label="見るもので絞り込む"]')).not.toBeNull()
-    expect(host.querySelector('[role="group"][aria-label="用途"]')).not.toBeNull()
+    const menu = await openFavoriteFilters()
+    expect(within(menu).getByText('見るもの')).toBeTruthy()
+    expect(within(menu).getByText('用途')).toBeTruthy()
+    expect(within(host).getAllByRole('button', { name: /^よく使う絞り込み/ })).toHaveLength(1)
     expect(host.textContent).not.toContain('並び：作成が新しい順')
   })
 

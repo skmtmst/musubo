@@ -1,8 +1,9 @@
+// @vitest-environment happy-dom
+import { chooseFavoriteFilter, openFavoriteFilters } from '@/test-utils/favorite-filters'
 import { expectPermissionLocked, expectLockedFolderMenu } from '@/test-utils/permission-locked-control'
 import { PERMISSION_LOCK_SUMMARY } from '@/components/shared/permission-lock'
 import { querySupplementaryPageAction } from '@/test-utils/page-action'
 import { READ_ONLY_MESSAGE } from '@/components/shared/read-only-notice'
-// @vitest-environment happy-dom
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 /*
  * V8 コンバージョンの一覧（src/v8/conversions/list.tsx）の動きの試験。BEHAVIOR.md の主な動きを守る。
@@ -227,8 +228,8 @@ describe('V8 コンバージョンの一覧', () => {
 
   it('状態の札に口の件数を出し、行に数え方と使われている場所を出す', async () => {
     await mount()
-    expect(screen.getByRole('button', { name: /有効 1/ })).toBeTruthy()
-    expect(screen.getByRole('button', { name: /どこからも使われていない 1/ })).toBeTruthy()
+    expect(within(await openFavoriteFilters()).getByRole('menuitem', { name: /有効 1/ })).toBeTruthy()
+    expect(within(await openFavoriteFilters()).getByRole('menuitem', { name: /どこからも使われていない 1/ })).toBeTruthy()
     expect(screen.getByText('注文が確定したとき')).toBeTruthy()
     expect(screen.getByText('1回ごと・取り消しは引く')).toBeTruthy()
     expect(screen.getByText('1人1回・止めた日 09/20')).toBeTruthy()
@@ -292,17 +293,17 @@ describe('V8 コンバージョンの一覧', () => {
     })
     await mount()
     expect(screen.getByText('有効 1・下書き 1・停止中 1')).toBeTruthy()
-    expect(screen.getByRole('button', { name: '下書き 1' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: '停止中 1' })).toBeTruthy()
+    expect(within(await openFavoriteFilters()).getByRole('menuitem', { name: '下書き 1' })).toBeTruthy()
+    expect(within(await openFavoriteFilters()).getByRole('menuitem', { name: '停止中 1' })).toBeTruthy()
   })
 
-  it('1152 の板：札は「動いている」「止めている」の2つだけ（ほかはよく使う絞り込みから）', async () => {
+  it('1152 の板でも全ての状態をよく使う絞り込みで選べる', async () => {
     narrow.value = true
     await mount()
-    expect(screen.getByRole('button', { name: /有効 1/ })).toBeTruthy()
-    expect(screen.getByRole('button', { name: /停止中 1/ })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: /下書き 0/ })).toBeNull()
-    expect(screen.getByText('使われていない')).toBeTruthy()
+    expect(within(await openFavoriteFilters()).getByRole('menuitem', { name: /有効 1/ })).toBeTruthy()
+    expect(within(await openFavoriteFilters()).getByRole('menuitem', { name: /停止中 1/ })).toBeTruthy()
+    expect(within(await openFavoriteFilters()).getByRole('menuitem', { name: /下書き 0/ })).toBeTruthy()
+    expect(within(await openFavoriteFilters()).getByRole('menuitem', { name: /どこからも使われていない/ })).toBeTruthy()
   })
 
   it('受け口を止めると押した瞬間に「止まっています」になり、保存に失敗したら元に戻す（触り心地 5 回目）', async () => {
@@ -335,7 +336,7 @@ describe('V8 コンバージョンの一覧', () => {
 
   it('札で絞ると、その状態の行だけになる', async () => {
     await mount()
-    fireEvent.click(screen.getByRole('button', { name: /停止中 1/ }))
+    await chooseFavoriteFilter(/停止中 1/)
     await flush()
     expect(screen.queryByText('商品を買った')).toBeNull()
     expect(screen.getByText('資料をダウンロードした')).toBeTruthy()

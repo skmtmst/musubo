@@ -1,4 +1,6 @@
 'use client'
+
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
 import { DetailContent, DetailFields, DetailInlineEdit } from '@/components/shared/detail-content'
 import { RefreshCover } from '@/components/shared/refresh-cover'
 import { useListSnapshot } from '@/lib/use-list-snapshot'
@@ -21,13 +23,13 @@ import ContextMenu, { type ContextMenuItem } from '@/components/shared/context-m
 import InlineEdit from '@/components/shared/inline-edit'
 import { withViewTransition } from '@/components/shared/view-transition';
 import Button from '@/components/shared/button'
-import FilterChip from '@/components/shared/filter-chip'
+
 import StatusBadge from '@/components/shared/status-badge'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import { describeApiFailureForRole, forbiddenMessageForRole } from '@/components/shared/role-forbidden-message';
 import { useStaffRole } from '@/lib/staff-role';
-import Select from '@/components/shared/select'
+
 import Pagination from '@/components/shared/pagination'
 import SearchField from '@/components/shared/search-field'
 import KpiCard from '@/components/shared/kpi-card'
@@ -43,7 +45,7 @@ import { ArchiveMarkDialog, autoRuleLabel, isUsed, usageLabel } from '@/componen
 import styles from './list.module.css'
 import type { AttributeListHost } from './attribute-host';
 import { emptyValue } from '@/components/shared/empty-value';
-import { SaveErrorField } from '@/components/shared/save-form-errors';
+
 import { ListToolbarEnd, ListToolbarSearchSlot } from '@/components/shared/list-toolbar';
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
@@ -591,19 +593,15 @@ export default function MarksTab({ accountId, canEdit, host, explanation = false
               onClear={() => setQuery('')}
             />
           </ListToolbarSearchSlot>
-          <SaveErrorField names={["usage"]}><Select
-            aria-label="使っているかで絞り込む"
-            width={157}
-            value={usage}
-            onChange={(value) => setUsage(value as typeof usage)}
-            options={[
-              { value: 'all', label: '使っている：すべて' },
-              { value: 'used', label: '使っている：あり' },
-              { value: 'unused', label: '使っている：なし' },
-            ]}
-          /></SaveErrorField>
-          {!host ? <FilterChip selected={onlyArchived} icon={<Archive aria-hidden="true" />} count={archivedCount || undefined} onChange={(next) => { setView({ archived: next ? '1' : '' }); setPage(1) }}>保管</FilterChip> : null}
           <ListToolbarEnd>
+            <FavoriteFiltersMenu groups={[
+              favoriteFilterChoices({ id: 'usage', label: '使っているか', value: usage, defaultValue: 'all',
+                onChange: value => setUsage(value as typeof usage),
+                options: [{ value: 'all', label: 'すべて' }, { value: 'used', label: 'あり' }, { value: 'unused', label: 'なし' }],
+              }),
+              { id: 'archive', heading: '保管', items: !host ? [{ id: 'archived', label: '保管', count: archivedCount || undefined, selected: onlyArchived,
+                onSelect: () => { setView({ archived: onlyArchived ? '' : '1' }); setPage(1) } }] : [] },
+            ]} />
             <PageSizeSelect value={pageSize} onChange={(value) => setPageSize(value || 20)} options={PAGE_SIZES} label={null} />
           </ListToolbarEnd>
         </>}

@@ -1,5 +1,7 @@
 'use client'
 
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import { tokenExpiryBadge, tokenExpirySummary } from '@/lib/line-account-state'
 
 import { KpiValueMotionProvider } from '@/components/shared/kpi-value-motion'
@@ -598,14 +600,8 @@ export default function HqHomeV8() {
           />
         </div></ListToolbarRow>
         <ListToolbarRow>
-          <SegmentedControl<StatusFilter>
-            aria-label="状態で絞り込む"
-            className={styles.statusSwitch}
-            value={status}
-            onChange={(next) => { setStatus(next); resetPage() }}
-            options={STATUS_FILTERS.map((item) => ({ value: item.value, label: item.label, count: statusCount(item.value) }))}
-          />
-          <ListToolbarEnd>
+
+          <ListToolbarEnd><FavoriteFiltersMenu groups={[favoriteFilterChoices<StatusFilter>({ id: "home-state", label: "状態で絞り込む", defaultValue: "all", value: status, options: STATUS_FILTERS.map((item) => ({ value: item.value, label: item.label, count: statusCount(item.value) })), onChange: (next) => { setStatus(next); resetPage() } })]} />
           <SaveErrorField names={["view"]}><SegmentedControl<View>
             aria-label="表示の切り替え"
             value={view}

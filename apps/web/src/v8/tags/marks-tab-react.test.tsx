@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseFavoriteFilter, openFavoriteFilters } from '@/test-utils/favorite-filters'
 /*
  * 対応マークの一覧（rIhbN・vKDj5）を描いて押す。
  * 帯のマークの数は一覧そのものから・使用先の列に人数を重ねない・未取得は「—」・
@@ -118,11 +119,9 @@ describe('対応マークの一覧', () => {
   it('「使っているかで絞り込む」は「すべて」を別の選択肢に持ち、使っていない物だけに絞れる', async () => {
     render(<MarksTab accountId="acc" canEdit />)
     await screen.findByRole('table')
-    fireEvent.click(screen.getByRole('button', { name: '使っているかで絞り込む' }))
-    const listbox = await screen.findByRole('listbox')
-    const options = within(listbox).getAllByRole('option')
-    expect(options[0]!.textContent).toContain('すべて')
-    fireEvent.click(within(options.find((option) => option.textContent?.trim().endsWith('なし'))!).getByRole('button'))
+    const menu = await openFavoriteFilters()
+    expect(within(menu).getByRole('menuitem', { name: 'すべて', exact: true })).toBeTruthy()
+    await chooseFavoriteFilter('なし')
     await waitFor(() => expect([...table().querySelectorAll('tbody tr')].map((row) => row.getAttribute('data-row-id'))).toEqual(['mk2', 'mk3']))
   })
 })
@@ -132,7 +131,7 @@ describe('保管', () => {
     net.list.mockResolvedValue({ success: true, data: [mark({ archivedAt: '2026-10-01T00:00:00Z' }), mark({ id: 'active', name: '有効' })] })
     const view = render(<MarksTab accountId="acc" canEdit />)
     await screen.findByRole('table')
-    fireEvent.click(screen.getByRole('button', { name: /保管/ }))
+    await chooseFavoriteFilter(/^保管(?:\s|$)/)
     await waitFor(() => expect(rowOf('mk1')).toBeTruthy())
     fireEvent.click(within(table()).getByRole('button', { name: '対応マーク「要対応」の操作' }))
     fireEvent.click(screen.getByRole('menuitem', { name: '保管から戻す' }))
@@ -152,7 +151,7 @@ describe('保管', () => {
     net.restore.mockResolvedValue({ success: false, error: 'test' })
     render(<MarksTab accountId="acc" canEdit />)
     await screen.findByRole('table')
-    fireEvent.click(screen.getByRole('button', { name: /保管/ }))
+    await chooseFavoriteFilter(/^保管(?:\s|$)/)
     await waitFor(() => expect(rowOf('mk1')).toBeTruthy())
     fireEvent.click(within(table()).getByRole('button', { name: '対応マーク「要対応」の操作' }))
     fireEvent.click(screen.getByRole('menuitem', { name: '保管から戻す' }))

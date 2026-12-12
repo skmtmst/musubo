@@ -1,5 +1,7 @@
 'use client'
 
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import { useState, type ReactNode } from 'react'
 import { Inbox } from 'lucide-react'
 import { seatBoardEntry, type AccountStyle, type ReservationAxis } from '@line-crm/shared'
@@ -439,7 +441,7 @@ export default function ListView({
                     <Select aria-label="期間" label="期間" size="content" value={period} onChange={onPeriod} options={LEDGER_PERIOD_OPTIONS} />
                   </SaveErrorField>,
                   <SaveErrorField key="status" names={['status']}>
-                    <Select aria-label="状態" label="状態" size="content" value={status} onChange={onStatus} options={LEDGER_STATUS_OPTIONS} />
+                    <FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "list-state", label: "状態", defaultValue: "all", value: status, options: LEDGER_STATUS_OPTIONS, onChange: onStatus })]} />
                   </SaveErrorField>,
                 ]
               : null

@@ -1,5 +1,7 @@
 'use client'
 
+import FavoriteFiltersMenu, { type FavoriteFilterGroup } from '@/components/shared/favorite-filters-menu';
+
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import { isOwnerRole, useStaffRole } from '@/lib/staff-role'
 import { ListToolbarFrame } from '@/components/shared/list-toolbar'
@@ -10,7 +12,7 @@ import { useListUrlValue } from '@/components/shared/list-url-state'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
-import { Check, CircleDot, Clock3, Download, RefreshCw, TrendingDown, TrendingUp, Undo2, Users, Wallet } from 'lucide-react'
+import { Check, Download, RefreshCw, TrendingDown, TrendingUp, Undo2, Users, Wallet } from 'lucide-react';
 import { useAccount } from '@/contexts/account-context'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import {
@@ -25,7 +27,7 @@ import { csvCell } from '@/lib/presentation'
 import Button from '@/components/shared/button'
 
 import Dialog from '@/components/shared/dialog'
-import FilterChip from '@/components/shared/filter-chip'
+
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import ListState from '@/components/shared/list-state'
@@ -40,7 +42,7 @@ import {
   mileagePaginationTotal,
 } from './display'
 import { MILEAGE_TABLE_LAYOUT, MileageFrame, useMileageShell } from './frame'
-import { MileageToolbar, PerPageSelect, RetryButton, SavedSelect, StateCard, ToolbarNotices } from './parts'
+import { MileageToolbar, PerPageSelect, RetryButton, StateCard, ToolbarNotices } from './parts'
 import styles from './mileage.module.css'
 import TruncatedText from '@/components/shared/truncated-text'
 import BalanceRowMenu from './balance-row-menu'
@@ -249,7 +251,6 @@ export default function BalancesTab() {
     }, 0)
     return () => window.clearTimeout(timer)
   }, [searchInput])
-
 
 
   const loadApprovals = useCallback(async () => {
@@ -461,25 +462,10 @@ export default function BalancesTab() {
     </section>
   ) : null
 
-  const chips = (
-    <div role="group" aria-label="状態で絞り込む" className={styles.chipGroup}>
-      <FilterChip
-        selected={withBalanceOnly}
-        icon={<CircleDot size={16} aria-hidden="true" />}
-        onChange={(selected) => { setOffset(0); setWithBalanceOnly(selected) }}
-      >
-        {`残高あり ${summary === null ? emptyValue('unknown') : formatMileageNumber(summary.withBalanceCount)}`}
-      </FilterChip>
-      {!ecSource ? <FilterChip
-        selected={pendingOnly}
-        icon={<Clock3 size={16} aria-hidden="true" />}
-        onChange={(selected) => { setOffset(0); setPendingOnly(selected) }}
-      >
-        {/* 件数は全件を読み切ったときだけ確か（読んだ頁の中だけの数と混ぜない）。 */}
-        {chipActive ? `確定待ちあり ${formatMileageNumber(pendingCount)}` : '確定待ちあり'}
-      </FilterChip> : null}
-    </div>
-  )
+  const chips: FavoriteFilterGroup = { id: 'status', heading: '状態', items: [
+    { id: 'balance', label: '残高あり', count: summary?.withBalanceCount, selected: withBalanceOnly, onSelect: () => { setOffset(0); setWithBalanceOnly(!withBalanceOnly) } },
+    ...(!ecSource ? [{ id: 'pending', label: '確定待ちあり', count: chipActive ? pendingCount : undefined, selected: pendingOnly, onSelect: () => { setOffset(0); setPendingOnly(!pendingOnly) } }] : []),
+  ] }
 
   const toolbar = (
     <ListToolbarFrame>
@@ -495,21 +481,11 @@ export default function BalancesTab() {
             if (!value) { setSearch(''); setOffset(0) }
           },
         }}
-        chips={chips}
+        chips={undefined}
         trailing={<>
-          <SavedSelect
-            value={withBalanceOnly ? 'with-balance' : pendingOnly && !ecSource ? 'pending' : 'default'}
-            options={[
-              { value: 'default', label: 'よく使う絞り込み' },
-              { value: 'with-balance', label: '残高ありのみ' },
-              ...(!ecSource ? [{ value: 'pending', label: '確定待ちありのみ' }] : []),
-            ]}
-            onChange={(value) => {
-              setOffset(0)
-              setWithBalanceOnly(value === 'with-balance')
-              setPendingOnly(value === 'pending')
-            }}
-          />
+          <FavoriteFiltersMenu groups={[chips]} onClearAll={withBalanceOnly || pendingOnly ? () => {
+            setOffset(0); setWithBalanceOnly(false); setPendingOnly(false)
+          } : undefined} />
           <PerPageSelect value={pageSize} onChange={(next) => { setOffset(0); setPageSize(next) }} />
           {/* 絵 CJlf4：件数の右に表の読み方の「？」。 */}
           <HelpTip label="表の読み方">いまの残高は使えるマイルです。「保留」は確定待ちの分です。消える予定は30日以内に期限を迎える分、最終行動は最後にマイルが動いた日です。</HelpTip>

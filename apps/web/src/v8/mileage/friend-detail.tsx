@@ -1,4 +1,7 @@
 'use client'
+
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+import { ListToolbarEnd } from '@/components/shared/list-toolbar';
 import TextLink from '@/components/shared/text-link'
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import { canManageRole, useStaffRole, isOwnerRole } from '@/lib/staff-role'
@@ -26,7 +29,7 @@ import { type ActionMenuItem } from '@/components/shared/action-menu'
 import { RowMenu } from '@/components/shared/row-actions'
 import Button from '@/components/shared/button'
 import Dialog from '@/components/shared/dialog'
-import SegmentedControl from '@/components/shared/segmented'
+
 import { Field } from '@/components/shared/form-controls'
 import { TextArea } from '@/components/shared/text-field'
 import KpiBand from '@/components/shared/kpi-band'
@@ -451,16 +454,11 @@ function FriendDetailInner() {
               onClear={() => { setSearchInput(''); setSearch(''); setPage(1) }}
             />
 
-          <SegmentedControl
-            aria-label="種類で絞り込む"
-            value={kindFilter}
-            onChange={(next) => { setPage(1); setKindFilter(next) }}
-            options={chips.map((chip) => ({
+          <ListToolbarEnd><FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "friend-detail-state", label: "種類で絞り込む", defaultValue: "all", value: kindFilter, options: chips.map((chip) => ({
               value: chip.key,
               label: chip.label,
               count: chip.key === 'all' ? counts.all : counts[chip.key],
-            }))}
-          />
+            })), onChange: (next) => { setPage(1); setKindFilter(next) } })]} /></ListToolbarEnd>
 
 
             <SaveErrorField names={["period","page"]}><Select

@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { flushListUrlState } from '@/components/shared/list-url-state'
+import { chooseFavoriteFilter } from '@/test-utils/favorite-filters'
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 /*
  * V8 NEN配信の一覧（src/v8/nen-campaigns/list.tsx）の動きの試験。BEHAVIOR.md の主な動きを守る。
@@ -86,6 +88,7 @@ let host: HTMLDivElement
 let root: Root
 
 beforeEach(() => {
+  flushListUrlState(); window.history.replaceState(null, '', '/nen/campaigns')
   document.documentElement.dataset.theme = 'v8'
   role.value = verifiedStaffRole('owner')
   host = document.createElement('div')
@@ -186,11 +189,9 @@ describe('V8 NEN配信の一覧', () => {
 
   it('札「止めている」で止めている配信だけになり、もう一度押すと戻る', async () => {
     await render(baseProps())
-    const chip = button('止めている 1')
-    expect(chip).toBeTruthy()
-    await act(async () => { fireEvent.click(chip!) })
+    await chooseFavoriteFilter('止めている 1')
     expect(rowNames()).toEqual(['困っていませんか'])
-    await act(async () => { fireEvent.click(button('すべて')!) })
+    await chooseFavoriteFilter('すべて')
     expect(rowNames()).toHaveLength(4)
   })
 
@@ -266,7 +267,7 @@ describe('V8 NEN配信の一覧', () => {
     expect(host.querySelector('tbody')?.textContent).toContain('取得不可')
     // コラムの記事を開いた割合を、取得できないLINE開封率として流用しない。
     expect(host.querySelectorAll('[data-kpi-number]')[2]?.textContent).toBe('—')
-    await act(async () => { fireEvent.click(button('届きませんでした 1')!) })
+    await chooseFavoriteFilter('届きませんでした 1')
     expect(props.onChangeDeliveryView).toHaveBeenCalledWith('failed', undefined, '')
   })
 })
@@ -284,16 +285,14 @@ it('別アカウントの読み直し中は停止中の自動配信を動かせ�
 it.each([true, false])('別アカウントの読み直し中はコラム配信の状態を変えない（有効=%s）', async enabled => {
  const props = baseProps({ tab: 'columns', currentAccountData: false, settings: SETTINGS.map(item => item.campaignKey === 'column' ? { ...item, isEnabled: enabled } : item) })
  await render(props)
- await act(async () => { fireEvent.click(button('よく使う絞り込み')!) })
- const item = [...document.querySelectorAll('[role="menuitem"]')].find(node => node.textContent?.trim().startsWith(enabled ? 'コラム配信を止める' : 'コラム配信を動かす'))!
+ const item = within(document.body).getByRole('button', { name: enabled ? 'コラム配信を止める' : 'コラム配信を動かす', exact: true })
  await act(async () => { fireEvent.click(item) })
  expect(props.onToggleSetting).not.toHaveBeenCalled()
 })
 it('コラム配信の停止は対象の確認を通す', async () => {
  const props = baseProps({ tab: 'columns' })
  await render(props)
- await act(async () => { fireEvent.click(button('よく使う絞り込み')!) })
- const item = [...document.querySelectorAll('[role="menuitem"]')].find(node => node.textContent?.trim() === 'コラム配信を止める')!
+ const item = within(document.body).getByRole('button', { name: 'コラム配信を止める', exact: true })
  await act(async () => { fireEvent.click(item) })
  expect(props.onToggleSetting).not.toHaveBeenCalled()
  expect(screen.getByRole('alertdialog').textContent).toContain('LINEアカウント')

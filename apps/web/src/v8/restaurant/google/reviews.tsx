@@ -1,5 +1,7 @@
 'use client'
 
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 
 import { useGooglePermission } from './use-google-permission'
@@ -152,9 +154,9 @@ export function ReviewsBoard({ accountId, data, go, onSynced }: { accountId: str
         search={{ placeholder: '口コミを探す', label: '口コミを探す', value: search, onChange: setSearch }}
         filters={<>
           <Select label="評価" aria-label="評価で絞り込み" value={rating} onChange={(value) => { setRating(value); setPage(1) }} options={RATING_OPTIONS} />
-          <Select label="状態" aria-label="状態で絞り込み" value={filter} onChange={(value) => { setFilter(value as GoogleReviewFilter); setPage(1) }} options={STATE_OPTIONS} />
+
         </>}
-        trailing={<>
+        trailing={<><>
           <IconButton
             aria-label={syncing ? 'Googleから取得中…' : 'Googleから同期する'}
             onClick={() => void sync()}
@@ -165,7 +167,7 @@ export function ReviewsBoard({ accountId, data, go, onSynced }: { accountId: str
           </IconButton>
           <PageSizeSelect value={perPage} onChange={(next) => { setPerPage(next); setPage(1) }} />
           <ListToolbarSort aria-label="並び順" value={order} onChange={(value) => { setOrder(value as GoogleReviewOrder); setPage(1) }} options={ORDER_OPTIONS} />
-        </>}
+        </><FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "reviews-state", label: "状態で絞り込み", defaultValue: "all", value: filter, options: STATE_OPTIONS, onChange: (value) => { setFilter(value as GoogleReviewFilter); setPage(1) } })]} /></>}
       />
       {connection.status === 'expired' ? <Notice tone="danger" action={<TextLink inline href="/settings/sns">SNS連携で再接続</TextLink>}>Googleとの接続を確認してください（認可切れ）。前回取得した口コミを表示しています。</Notice> : null}
       {connection.status === 'no_permission' ? <Notice tone="danger" action={<TextLink inline href="/settings/sns">SNS連携で接続を確認する</TextLink>}>この店舗を操作する権限がありません。</Notice> : null}

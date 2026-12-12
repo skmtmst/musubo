@@ -1,4 +1,6 @@
 'use client'
+
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
 import { knownValue } from '@/lib/known-value'
 
 import StatusBadge from '@/components/shared/status-badge'
@@ -35,7 +37,7 @@ import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import Dialog from '@/components/shared/dialog'
 import { DialogFormRow } from '@/components/shared/dialog-form-row'
-import SegmentedControl from '@/components/shared/segmented'
+
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import Card from '@/components/shared/card'
@@ -499,7 +501,7 @@ export default function ScoreTab() {
 
   /* 帯・下がっているで絞る（数の帯の「この帯だけ見る」と同じ絞り込み）。札にすると道具の段が2段になるので選ぶ欄にまとめる。 */
   const chips = (
-    <SavedSelect
+    <SavedSelect defaultValue="all:score_desc"
       value={`${filter}:${sort}`}
       options={[
         { value: 'all:score_desc', label: 'よく使う絞り込み' },
@@ -646,19 +648,14 @@ export default function ScoreTab() {
               onClear={() => { setRuleSearchInput(''); setRuleSearch('') }}
             />
           </div>
-          <SegmentedControl
-            aria-label="点の増減で絞り込む"
-            value={gainOnly ? 'gain' : loseOnly ? 'lose' : 'all'}
-            onChange={(next) => {
-              setGainOnly(next === 'gain')
-              setLoseOnly(next === 'lose')
-            }}
-            options={[
+          <FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "score-state", label: "点の増減で絞り込む", defaultValue: "all", value: gainOnly ? 'gain' : loseOnly ? 'lose' : 'all', options: [
               { value: 'all', label: 'すべて' },
               { value: 'gain', label: '足す点' },
               { value: 'lose', label: '引く点' },
-            ]}
-          />
+            ], onChange: (next) => {
+              setGainOnly(next === 'gain')
+              setLoseOnly(next === 'lose')
+            } })]} />
           <span className={styles.spacer} aria-hidden="true" />
           {!readonly && publishedVersionNo !== null ? (
             <div className={styles.menuBox}>

@@ -1,5 +1,7 @@
 'use client'
 
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import { isAdFeatureUnavailable, AD_OPTIONAL_READ, AD_UNAVAILABLE_DESCRIPTION } from '@/lib/ad-availability'
 
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
@@ -14,7 +16,7 @@ import { useListUrlValue } from '@/components/shared/list-url-state';
 import CopyTextButton from '@/components/shared/copy-text-button'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Bookmark, CircleAlert, Code, Inbox, Link2, Megaphone, Plus, Users } from 'lucide-react';
+import { CircleAlert, Code, Inbox, Link2, Megaphone, Plus, Users } from 'lucide-react';
 import Link from '@/components/shared/list-navigation'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation';
 import { Eye } from 'lucide-react';
@@ -39,7 +41,7 @@ import Checkbox, { UnavailableSelection } from '@/components/shared/checkbox'
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import Notice from '@/components/shared/notice'
-import SegmentedControl from '@/components/shared/segmented'
+
 import Select from '@/components/shared/select'
 import PageSizeSelect from '@/components/shared/page-size-select'
 import FolderPanel, { FolderPanelNote, type FolderPanelRow } from '@/components/shared/folder-panel';
@@ -154,7 +156,6 @@ export default function InflowListV8({
   const [editingGenre, setEditingGenre] = useState<EntryRouteGenre | 'new' | null>(null)
   const [qrRoute, setQrRoute] = useState<QrRoute | null>(null)
   const [openMenuRefCode, setOpenMenuRefCode] = useState<string | null>(null)
-  const [presetOpen, setPresetOpen] = useState(false)
   const [adUnavailable, setAdUnavailable] = useState(false)
   const [adConnected, setAdConnected] = useState<{ total: number; names: string[] } | null>(null)
   const [poolMembers, setPoolMembers] = useState<Record<string, Set<string>>>({})
@@ -255,7 +256,6 @@ export default function InflowListV8({
     setDeleteTarget(null)
     setDeleteName('')
     setOpenMenuRefCode(null)
-    setPresetOpen(false)
     setAdConnected(null)
     setAdUnavailable(false)
     setPage(1)
@@ -552,46 +552,20 @@ export default function InflowListV8({
   const createButton = <PermissionGatedButton allowed={!readonly} variant="primary" href="/inflow-links/new"><Plus size={16} aria-hidden="true" />URLを作る</PermissionGatedButton>
 
   /* ===== 道具の段 ===== */
-  const filterChips = (
-    <SegmentedControl<RouteFilter> aria-label="流入経路の絞り込み" fit="content" value={filter} onClear={() => { setFilter('all'); setPage(1) }} onChange={(value) => { setFilter(value); setPage(1) }} options={[
-      { value: 'all', label: 'すべて' },
-      { value: 'has-friends', label: '友だち追加あり', title: summaryAvailable ? `友だち追加あり ${formatNumber(hasFriendsCount)} 件` : undefined },
-      { value: 'unconfigured', label: '動きが未設定', count: routeCountAvailable ? unconfiguredCount : undefined },
-    ]} />
-  )
   const presetCounts: Array<[RouteFilter, string, number | undefined]> = [
     ['all', 'すべて', genreRows.length],
     ['has-friends', '友だち追加あり', summaryAvailable ? genreRows.filter((row) => matchesFilter(row, 'has-friends', summaryAvailable)).length : undefined],
     ['no-friends', '友だち追加なし', summaryAvailable ? genreRows.filter((row) => matchesFilter(row, 'no-friends', summaryAvailable)).length : undefined],
     ['unconfigured', '動きが未設定', genreRows.filter(isUnconfigured).length],
   ]
-  const presetBox = (
-    <div className={styles.presetWrap}>
-      <Button variant="secondary" onClick={() => setPresetOpen((current) => !current)} aria-expanded={presetOpen}>
-        <Bookmark size={16} aria-hidden="true" />よく使う絞り込み
-      </Button>
-      {presetOpen ? (
-        <div className={styles.presetPanel} role="dialog" aria-label="よく使う絞り込みと並び順">
-          <span className={styles.presetLabel}>絞り込み</span>
-          <div className={styles.presetChips}>
-            <SegmentedControl
-              aria-label="絞り込み"
-              value={filter}
-              onChange={(next) => { setFilter(next); setPage(1); setPresetOpen(false) }}
-              options={presetCounts.map(([value, label, count]) => ({ value, label, count }))}
-            />
-          </div>
-          <span className={styles.presetLabel}>並び順</span>
-          <SaveErrorField names={["sort"]}><ListToolbarSort
-            aria-label="並び順"
-            value={sort}
-            options={SORT_OPTIONS}
-            onChange={(value) => { setSort(value as RouteSort); setPage(1); setPresetOpen(false) }}
-          /></SaveErrorField>
-        </div>
-      ) : null}
-    </div>
-  )
+  const presetBox = <>
+    <FavoriteFiltersMenu groups={[favoriteFilterChoices<RouteFilter>({ id: 'route', label: '流入経路', value: filter, defaultValue: 'all',
+      onClear: () => { setFilter('all'); setPage(1) }, onChange: value => { setFilter(value); setPage(1) },
+      options: presetCounts.map(([value, label, count]) => ({ value, label, count })),
+    })]} />
+    <ListToolbarSort aria-label="並び順" value={sort} options={SORT_OPTIONS} onChange={value => { setSort(value as RouteSort); setPage(1) }} />
+  </>
+
   const perPageBox = (
     <PageSizeSelect
       value={pageSize}
@@ -616,7 +590,6 @@ export default function InflowListV8({
       {notice}
       <ListToolbar
         search={{ placeholder: searchLabel, label: searchLabel, width: 240, value: search, onChange: onSearch }}
-        filters={filterChips}
         trailing={<><ListToolbarOptional compact label="保存した絞り込み">{presetBox}</ListToolbarOptional>{perPageBox}</>}
       />
     </ListToolbarFrame>

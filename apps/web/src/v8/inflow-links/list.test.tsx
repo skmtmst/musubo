@@ -1,5 +1,7 @@
-import { querySupplementaryPageAction } from '@/test-utils/page-action'
 // @vitest-environment happy-dom
+import { within } from '@testing-library/react'
+import { chooseFavoriteFilter, openFavoriteFilters } from '@/test-utils/favorite-filters'
+import { querySupplementaryPageAction } from '@/test-utils/page-action'
 /*
  * V8 友だち追加URLの一覧（src/v8）の動きの試験。BEHAVIOR.md の主な動きを守る。
  * 行の「…」から QR コードの小窓が開く・停止中の行は URL を出さない・
@@ -116,12 +118,10 @@ const rowOf = (refCode: string) => host.querySelector(`[data-row-id="${ROUTES.fi
 describe('V8 友だち追加URLの一覧', () => {
   it('集計に記録がない経路は追加なしの件数と一覧に含まれる', async () => {
     await render()
-    const presets = [...host.querySelectorAll('button')].find(button => button.textContent?.includes('よく使う絞り込み'))!
-    await act(async () => { presets.click() })
-    const dialog = host.querySelector('[role="dialog"][aria-label="よく使う絞り込みと並び順"]')!
-    const zero = [...dialog.querySelectorAll('button')].find(button => button.textContent?.includes('友だち追加なし'))!
+    const dialog = await openFavoriteFilters()
+    const zero = [...dialog.querySelectorAll('[role="menuitem"]')].find(button => button.textContent?.includes('友だち追加なし'))!
     expect(zero.textContent).toMatch(/友だち追加なし\s*2/)
-    await act(async () => { zero.click() })
+    await chooseFavoriteFilter(/^友だち追加なし/)
     expect(rowOf('flyer-26s')).toBeTruthy()
     expect(rowOf('ad-summer')).toBeTruthy()
     expect(rowOf('ad-summer')?.querySelector('[class*="colFriends"]')?.textContent).toContain('0 人')
@@ -136,10 +136,8 @@ describe('V8 友だち追加URLの一覧', () => {
     })
     await render()
     expect(rowOf('ad-summer')?.querySelector('[class*="colFriends"]')?.textContent).toBe('—')
-    const presets = [...host.querySelectorAll('button')].find(button => button.textContent?.includes('よく使う絞り込み'))!
-    await act(async () => { presets.click() })
-    const dialog = host.querySelector('[role="dialog"][aria-label="よく使う絞り込みと並び順"]')!
-    const buttons = [...dialog.querySelectorAll('button')]
+    const dialog = await openFavoriteFilters()
+    const buttons = [...dialog.querySelectorAll('[role="menuitem"]')]
     expect(buttons.find(button => button.textContent?.includes('友だち追加あり'))?.textContent?.trim()).toBe('友だち追加あり')
     expect(buttons.find(button => button.textContent?.includes('友だち追加なし'))?.textContent?.trim()).toBe('友だち追加なし')
   })
@@ -166,10 +164,8 @@ describe('V8 友だち追加URLの一覧', () => {
     })
     await render()
     expect(rowOf('summer-ig')?.querySelector('[class*="colFriends"]')?.textContent).toBe('—')
-    const presets = [...host.querySelectorAll('button')].find(button => button.textContent?.includes('よく使う絞り込み'))!
-    await act(async () => { presets.click() })
-    const dialog = host.querySelector('[role="dialog"][aria-label="よく使う絞り込みと並び順"]')!
-    expect([...dialog.querySelectorAll('button')].find(button => button.textContent?.includes('友だち追加あり'))?.textContent?.trim()).toBe('友だち追加あり')
+    const dialog = await openFavoriteFilters()
+    expect([...dialog.querySelectorAll('[role="menuitem"]')].find(button => button.textContent?.includes('友だち追加あり'))?.textContent?.trim()).toBe('友だち追加あり')
   })
 
   it('アカウントを切り替えて戻しても古い停止確認は実行しない', async () => {
@@ -317,8 +313,8 @@ describe('V8 友だち追加URLの一覧', () => {
 
   it('数の帯の「動きが未設定」は、タグもシナリオも無い登録済みの数（停止中も含む）', async () => {
     await render()
-    const chips = host.querySelector('[role="group"][aria-label="流入経路の絞り込み"]')
-    expect(chips?.textContent).toContain('動きが未設定 2')
+    const chips = await openFavoriteFilters()
+    expect(within(chips).getByRole('menuitem', { name: /^動きが未設定\s*2$/ })).toBeTruthy()
   })
 
   it('数の帯は名前付き操作で未設定へ絞り込み、広告の2つの行き先と行の操作を保つ', async () => {

@@ -1,5 +1,7 @@
 'use client'
-import ListToolbar, { ListFilterChoices } from '@/components/shared/list-toolbar'
+
+import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu'
+import ListToolbar from '@/components/shared/list-toolbar'
 import { useListUrlValue } from '@/components/shared/list-url-state'
 import { createPageReturnHref } from '@/components/shared/create-page'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
@@ -151,10 +153,10 @@ export default function OpsTenantsV8() {
         </KpiBand>}
         toolbar={<ListToolbar singleRow
           search={{ value: q, onChange: setQ, placeholder: '統括名・メール・店舗名で探す', label: '契約先を探す' }}
-          filters={<ListFilterChoices aria-label="契約の状態" value={filter} onChange={setFilter} options={[
+          favoriteFilters={{ groups: [favoriteFilterChoices({ id: "tenants-state", label: "契約の状態", defaultValue: "", value: filter, options: [
             { value: '', label: 'すべて', count: loading || listLoadError ? undefined : rows.length },
             ...STATUS_FILTERS.map((f) => ({ value: f.key, label: f.label })),
-          ]} />}
+          ], onChange: setFilter })] }}
         />}
       >
         {loading && rows.length === 0 ? <ListState permissionScope="hq" kind="loading" title="契約先を読み込んでいます" />

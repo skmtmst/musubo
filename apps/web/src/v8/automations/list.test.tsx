@@ -1,7 +1,8 @@
+// @vitest-environment happy-dom
+import { chooseFavoriteFilter, openFavoriteFilters } from '@/test-utils/favorite-filters'
 import { expectPermissionLocked } from '@/test-utils/permission-locked-control'
 import { PERMISSION_LOCK_SUMMARY } from '@/components/shared/permission-lock'
 import { querySupplementaryPageAction } from '@/test-utils/page-action'
-// @vitest-environment happy-dom
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 /*
  * V8 オートメーション（src/v8/automations）の動きの試験。BEHAVIOR.md の主な動きを守る。
@@ -313,7 +314,7 @@ describe('V8 オートメーションの動いた記録（g98F9）', () => {
     expect(host.textContent).toContain('失敗ブロック中で送れず')
     expect(host.textContent).toContain('1 つ')
     expect(host.textContent).toContain('0.3 秒')
-    expect(within(host).getByRole('button', { name: /^動いた\s*2,?988$/ })).toBeTruthy()
+    expect(within(await openFavoriteFilters()).getByRole('menuitem', { name: /^動いた\s*2,?988$/ })).toBeTruthy()
     expect(host.textContent).toContain('1件中 1〜1件')
   })
 })
@@ -341,7 +342,7 @@ describe('V8 オートメーションの共通アクション（LnGNw）', () =>
   it('状態の札は「保管したもの」と書き、何を見る札か分かるようにする（87）', async () => {
     await render(<CommonActionsV8 />)
     await waitFor(() => host.textContent?.includes('購入のお礼') ?? false, '共通アクションの行')
-    const chip = buttons().find((element) => (element.textContent ?? '').startsWith('保管したもの'))
+    const chip = within(await openFavoriteFilters()).getByRole('menuitem', { name: /^保管したもの/ })
     expect(chip).toBeTruthy()
     expect(named('保管')).toHaveLength(0)
   })
@@ -376,7 +377,7 @@ it('自動処理のフォルダ数も、すべてと同じルール一覧で数�
  await waitFor(()=>Boolean(host.textContent?.includes('分類あり')),'一覧')
  const rows=[...host.querySelectorAll('aside [data-part="folder-row"]')].map(el=>el.textContent?.replace(/\s/g,''))
  expect(rows).toEqual(expect.arrayContaining(['すべて2','問合せ1','未分類1']))
- await act(async()=>{within(host).getByRole('button',{name:'保管したもの',exact:true}).click()})
+ await chooseFavoriteFilter('保管したもの')
  const archivedRows=[...host.querySelectorAll('aside [data-part="folder-row"]')].map(el=>el.textContent?.replace(/\s/g,''))
  expect(archivedRows).toEqual(expect.arrayContaining(['すべて1','問合せ1','未分類0']))
  expect(host.textContent).toContain('保管したルール')

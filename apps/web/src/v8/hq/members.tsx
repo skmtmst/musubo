@@ -1,4 +1,6 @@
 'use client'
+
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
 import { knownValue } from '@/lib/known-value'
 
 import { loadStaffIdentity, useTenantAdministratorAccess } from '@/lib/staff-role'
@@ -25,7 +27,7 @@ import { GridTable, GridHeadRow, GridRow, GridCell, GridNameCell } from '@/compo
 import TruncatedText from '@/components/shared/truncated-text'
 import { RowActions } from '@/components/shared/row-actions'
 import { SelfSecurity } from '@/v8/settings/staff'
-import SegmentedControl from '@/components/shared/segmented'
+
 import PageSizeSelect from '@/components/shared/page-size-select'
 import { ListToolbarEnd } from '@/components/shared/list-toolbar'
 import Pagination from '@/components/shared/pagination'
@@ -273,9 +275,9 @@ function MembersInner() {
           <>
             <ListToolbarFrame singleRow><ListToolbarRow>
               <SearchField aria-label="名前・メールで探す" placeholder="名前・メールで探す" value={query} onChange={value => { setQuery(value); setPage(1) }} onClear={() => { setQuery(''); setPage(1) }} />
-              <SegmentedControl aria-label="利用状態で絞り込む" fit="content" value={filter} onChange={value => { setFilter(value); setPage(1) }} options={[{ value: 'active', label: '有効', count: activeCount }, { value: 'suspended', label: '止めた', count: suspendedCount }, { value: 'all', label: 'すべて' }]} />
+
               <Button variant="primary" disabled={!canManage} onClick={openInvite}><UserPlus aria-hidden="true" className={styles.buttonIcon} />招待する</Button>
-              <ListToolbarEnd><PageSizeSelect label={null} value={pageSize} onChange={value => { setPageSize(value); setPage(1) }} /></ListToolbarEnd>
+              <ListToolbarEnd><FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "members-state", label: "利用状態で絞り込む", defaultValue: "all", value: filter, options: [{ value: 'active', label: '有効', count: activeCount }, { value: 'suspended', label: '止めた', count: suspendedCount }, { value: 'all', label: 'すべて' }], onChange: value => { setFilter(value); setPage(1) } })]} /><PageSizeSelect label={null} value={pageSize} onChange={value => { setPageSize(value); setPage(1) }} /></ListToolbarEnd>
             </ListToolbarRow></ListToolbarFrame>
             {missingMfa > 0 ? <Notice tone="warn" message={`二段階認証が未設定の人が ${missingMfa}人 います。高い権限の人から設定してください。`} /> : null}
             {lastLoginsError || accountsError ? (

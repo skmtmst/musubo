@@ -1,12 +1,14 @@
 'use client'
 
+import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu'
+
 import { formatYmd } from '@/lib/format'
 
 import { useEffect, useState } from 'react'
 import { api, type OpsApplication } from '@/lib/api'
 import { japaneseDetailOf } from '@/components/shared/api-error-message'
 import ListState from '@/components/shared/list-state'
-import ListToolbar, { ListFilterChoices } from '@/components/shared/list-toolbar'
+import ListToolbar from '@/components/shared/list-toolbar'
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import TruncatedText from '@/components/shared/truncated-text'
@@ -53,10 +55,10 @@ export default function OpsApplications() {
     </KpiBand>}
     toolbar={<ListToolbar singleRow
       search={{ updateMode: 'immediate', value: q, onChange: setQ, placeholder: '会社名・担当者・メールで探す', label: '申込を探す' }}
-      filters={<ListFilterChoices aria-label="申込の状態で絞り込む" value={filter} onChange={setFilter} options={[
+      favoriteFilters={{ groups: [favoriteFilterChoices({ id: "applications-state", label: "申込の状態で絞り込む", defaultValue: "", value: filter, options: [
         { value: '', label: 'すべて', count: loading || error ? undefined : rows.length },
         ...(['pending', 'contacted', 'approved', 'rejected'] as const).map(key => ({ value: key, label: STATUS[key] })),
-      ]} />}
+      ], onChange: setFilter })] }}
     />}
     listHelp="申込を選ぶと詳細が開きます。"
     pagination={!loading && !error ? <Pagination page={1} pageCount={1} onPageChange={() => {}} range={{ total: visible.length, first: visible.length ? 1 : 0, last: visible.length }} /> : undefined}

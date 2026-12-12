@@ -1,4 +1,6 @@
 'use client'
+
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
 import { knownValue } from '@/lib/known-value'
 
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
@@ -15,7 +17,7 @@ import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import { OverlayDepthContext } from '@/components/shared/overlay-utils'
 import { InlineDetailHoldingContext } from '@/components/shared/use-inline-detail-guard'
 import { useListScrollMemory, useListUrlState, useOnAccountSwitch } from '@/components/shared/list-url-state';
-import { Bookmark, Check, CircleDashed, FolderOpen, GripVertical, Inbox, Plus, Sparkles, Tag as TagIcon, Users } from 'lucide-react';
+import { CircleDashed, FolderOpen, GripVertical, Inbox, Plus, Sparkles, Tag as TagIcon, Users } from 'lucide-react';
 import Link from '@/components/shared/list-navigation'
 import { RowNameLink } from '@/components/shared/table';
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation';
@@ -29,9 +31,9 @@ import { TAG_FOLDER_COLORS, DEFAULT_TAG_FOLDER_COLOR } from './folder-colors';
 import FolderEditorDialog from '@/components/shared/folder-editor-dialog'
 import { FolderManagementDialog } from '@/components/shared/managed-folder-panel'
 import FolderPanel, { FolderPanelNote, type FolderPanelRow } from '@/components/shared/folder-panel';
-import ActionMenu, { type ActionMenuItem } from '@/components/shared/action-menu';
+import { type ActionMenuItem } from '@/components/shared/action-menu';
 import StatusBadge from '@/components/shared/status-badge'
-import FilterChip from '@/components/shared/filter-chip'
+
 import { RowMenu } from '@/components/shared/row-actions';
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
@@ -243,7 +245,6 @@ export default function TagsTab({
   }, [quick, setView])
   const setPageSize = useCallback((next: number) => setView({ size: String(next), page: '1' }), [setView])
   const setPage = useCallback((next: number) => setView({ page: String(next) }), [setView])
-  const [quickOpen, setQuickOpen] = useState(false)
   const [dragId, setDragId] = useState<string | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<Tag | null>(null)
   const [restoreTarget, setRestoreTarget] = useState<Tag | null>(null)
@@ -644,20 +645,8 @@ export default function TagsTab({
       />
     </ListToolbarSearchSlot>
   )
-  const archiveChip = <FilterChip selected={onlyArchived} onChange={(next) => setView({ archived: next ? '1' : '', page: '1' })}>保管</FilterChip>
-  const usageSelect = (
-    <SaveErrorField names={["usageFilter","usage_filter"]}><Select
-      aria-label="使用状態で絞り込む"
-      size="content"
-      value={usageFilter}
-      onChange={setUsageFilter}
-      options={[
-        { value: 'all', label: '使用状態：すべて' },
-        { value: 'linked', label: '使用状態：連動あり' },
-        { value: 'unused', label: '使用状態：未使用' },
-      ]}
-    /></SaveErrorField>
-  )
+  const archiveChip = null
+  const usageSelect = null
   const sourceSelect = (
     <SaveErrorField names={["sourceFilter","source_filter"]}><Select
       aria-label="付け方で絞り込む"
@@ -671,34 +660,16 @@ export default function TagsTab({
     /></SaveErrorField>
   )
   /* 「よく使う絞り込み」：重ねて絞れる4つ（星以外の QUICK_FILTERS）。開いたメニューで入れ切り。 */
-  const quickItems: ActionMenuItem[] = [
-    ...QUICK_FILTERS.filter(([value]) => value !== 'starred').map(([value, label]) => ({
-      id: `quick-${value}`,
-      label,
-      icon: quick.includes(value) ? <Check size={16} aria-hidden="true" /> : <span className={styles.checkSpace} aria-hidden="true" />,
-      onSelect: () => setQuick((current) => current.includes(value) ? current.filter((key) => key !== value) : [...current, value]),
-    })),
-    ...(quick.length ? [{ id: 'quick-clear', label: 'すべて外す', dividerBefore: true, onSelect: () => setQuick([]) }] : []),
-  ]
-  const quickButton = (
-    <span className={styles.menuAnchor}>
-      <Button
-        type="button"
-        variant="secondary"
-        aria-haspopup="menu"
-        aria-expanded={quickOpen}
-        aria-label={quick.length ? `よく使う絞り込み（${quick.length} 件選択中）` : 'よく使う絞り込み'}
-        title="よく使う絞り込み"
-        data-active={quick.length > 0 || undefined}
-        className={styles.quickButton}
-        onClick={() => setQuickOpen((open) => !open)}
-      >
-        <Bookmark size={16} aria-hidden="true" />
-        {narrow ? null : <span>よく使う絞り込み</span>}
-      </Button>
-      <ActionMenu open={quickOpen} onClose={() => setQuickOpen(false)} ariaLabel="よく使う絞り込み" items={quickItems} />
-    </span>
-  )
+
+  const quickButton = <FavoriteFiltersMenu groups={[
+    favoriteFilterChoices({ id: 'usage', label: '使用状態', value: usageFilter, defaultValue: 'all', onChange: setUsageFilter,
+      options: [{ value: 'all', label: 'すべて' }, { value: 'linked', label: '連動あり' }, { value: 'unused', label: '未使用' }],
+    }),
+    { id: 'archive', heading: '保管', items: [{ id: 'archived', label: '保管', selected: onlyArchived, onSelect: () => setView({ archived: onlyArchived ? '' : '1', page: '1' }) }] },
+    { id: 'quick', heading: '追加条件', items: [...QUICK_FILTERS.filter(([value]) => value !== 'starred').map(([value, label]) => ({
+      id: value, label, ariaLabel: `追加条件：${label}`, selected: quick.includes(value), onSelect: () => setQuick(current => current.includes(value) ? current.filter(key => key !== value) : [...current, value]),
+    })), ...(quick.length ? [{ id: 'clear', label: '追加条件を外す', selected: false, onSelect: () => setQuick([]) }] : [])] },
+  ]} />
   const pageSizeSelect = (
     <PageSizeSelect value={pageSize} onChange={(value) => setPageSize(value || 20)} options={PAGE_SIZES} label={null} />
   )

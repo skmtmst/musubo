@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseFavoriteFilter } from '@/test-utils/favorite-filters'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ApiError } from '@/lib/api'
@@ -42,9 +43,8 @@ it('共通ツールバーで検索・状態・指定期間を維持し、同じ�
   await act(async () => { await vi.advanceTimersByTimeAsync(1) })
   expect(net.overview).toHaveBeenCalledTimes(initialReads + 1)
   expect(net.overview).toHaveBeenLastCalledWith('account-1', expect.objectContaining({ query: 'リンク' }))
-  fireEvent.click(screen.getByRole('button', { name: 'URLの状態' }))
-  fireEvent.click(within(screen.getByRole('option', { name: '計測中' })).getByRole('button'))
-  expect(screen.getByRole('button', { name: 'URLの状態' }).textContent).toContain('計測中')
+  await chooseFavoriteFilter('計測中')
+  expect(screen.getByRole('button', { name: 'よく使う絞り込み：計測中' }).textContent).toContain('計測中')
   fireEvent.click(screen.getByRole('button', { name: '過去7日' }))
   fireEvent.click(screen.getByRole('button', { name: '期間を指定' }))
   fireEvent.click(screen.getByRole('button', { name: '期間の始まり' }))

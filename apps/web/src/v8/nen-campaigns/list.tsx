@@ -1,4 +1,6 @@
 'use client'
+
+import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
 import { knownValue } from '@/lib/known-value'
 import { lockReason, permissionLockReason } from '@/components/shared/permission-lock'
 import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
@@ -7,7 +9,7 @@ import { DetailContent, DetailField, DetailSection } from '@/components/shared/d
 import Toggle from '@/components/shared/toggle'
 import { useListUrlValue } from '@/components/shared/list-url-state';
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Bookmark, Check, CircleHelp, Copy, Download, History, PenLine, Send, Undo2 } from 'lucide-react';
+import { Check, CircleHelp, Copy, Download, History, PenLine, Send, Undo2 } from 'lucide-react';
 import type { NenCampaignSetting, NenColumn, NenColumnDeliveryPreview, NenColumnMetrics, NenColumnUpdateInput, NenDeliveryDetail, NenDeliveryList, NenFlowMetrics } from '@/lib/api';
 import { ColumnEditDialog } from './column-edit-dialog'
 import { useListItemHref } from '@/components/shared/list-navigation';
@@ -26,7 +28,7 @@ import { ListPage, ListPagePagination } from '@/components/templates';
 import Button from '@/components/shared/button'
 import ColumnIntroField from './column-intro-field'
 import Card from '@/components/shared/card'
-import ActionMenu, { type ActionMenuItem } from '@/components/shared/action-menu';
+import { type ActionMenuItem } from '@/components/shared/action-menu';
 import { RowMenu as SharedRowMenu } from '@/components/shared/row-actions';
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import LinePreview, { LinePreviewFlex, LinePreviewMessage } from '@/components/shared/line-preview'
@@ -34,7 +36,7 @@ import OperationTargetSummary from '@/components/shared/operation-target-summary
 import Drawer from '@/components/shared/drawer'
 import Dialog from '@/components/shared/dialog'
 import ColumnPreview, { replaceCampaignSamples } from './preview'
-import SegmentedControl from '@/components/shared/segmented'
+
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import ListState from '@/components/shared/list-state'
@@ -317,7 +319,6 @@ function AutoTab(props: NenCampaignsListProps & { canEdit: boolean; autoSettings
   const [saved, setSaved] = useState('')
   const [page, setPage] = useListUrlValue('page', 1)
   const [pageSize, setPageSize] = useListUrlValue('pageSize', 20)
-  const [savedOpen, setSavedOpen] = useState(false)
   const [stopTarget, setStopTarget] = useState<NenCampaignSetting | null>(null)
   const scope = useRef({ id: props.accountId, generation: 0 })
   if (scope.current.id !== props.accountId) scope.current = { id: props.accountId, generation: scope.current.generation + 1 }
@@ -330,7 +331,6 @@ function AutoTab(props: NenCampaignsListProps & { canEdit: boolean; autoSettings
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
   const [stopScope, setStopScope] = useState<{ id: string; generation: number } | null>(null)
   const [stopTried, setStopTried] = useState(false)
-  const savedRef = useRef<HTMLSpanElement | null>(null)
 
   const followUpCount = autoSettings.filter((s) => s.category === 'follow_up').length
   const birthdayCount = autoSettings.filter((s) => s.category === 'birthday').length
@@ -385,36 +385,15 @@ function AutoTab(props: NenCampaignsListProps & { canEdit: boolean; autoSettings
       <div className={styles.toolsRow}>
         <ListToolbar
           search={{ placeholder: '配信名で探す', width: 240, value: query, onChange: (value) => { setQuery(value); setPage(1) } }}
-          filters={pausedOnly ? undefined : (
-            <SegmentedControl<AutoFilter>
-              aria-label="きっかけで絞り込む"
-              value={filter}
-              onChange={(next) => { setFilter(next); setPage(1) }}
-              options={[
+          favoriteFilters={{ groups: [...(!pausedOnly ? [favoriteFilterChoices<AutoFilter>({ id: 'status', label: "きっかけで絞り込む", defaultValue: "", value: filter, onChange: (next) => { setFilter(next); setPage(1) }, options: [
                 { value: '', label: 'すべて' },
                 { value: 'follow_up', label: '注文のあと', count: followUpCount, title: '注文のあとに送る配信だけ出します' },
                 { value: 'birthday', label: '誕生日', count: birthdayCount, title: 'ペットの誕生日に送る配信だけ出します' },
                 { value: 'off', label: '止めている', count: offCount, title: '止めている配信だけ出します' },
-              ]}
-            />
-          )}
+              ] })] : []), favoriteFilterChoices({ id: 'saved', label: '追加条件', defaultValue: '', value: saved, onChange: value => { setSaved(value); setPage(1) }, options: [{ value: '', label: '追加条件を外す' }, ...savedOptions] })] }}
           trailing={(
             <>
-              <span ref={savedRef} className={styles.savedBox}>
-                <Button type="button" aria-haspopup="menu" aria-expanded={savedOpen} onClick={() => setSavedOpen((current) => !current)}>
-                  <Bookmark size={16} aria-hidden="true" />{saved ? savedOptions.find((option) => option.value === saved)?.label : 'よく使う絞り込み'}
-                </Button>
-                <ActionMenu
-                  open={savedOpen}
-                  onClose={() => setSavedOpen(false)}
-                  anchorRef={savedRef}
-                  ariaLabel="よく使う絞り込み"
-                  items={[
-                    ...savedOptions.map((option) => ({ id: option.value, label: option.label, onSelect: () => { setSaved(option.value); setPage(1); setSavedOpen(false) } })),
-                    ...(saved ? [{ id: 'clear', label: '絞り込みを外す', onSelect: () => { setSaved(''); setPage(1); setSavedOpen(false) } }] : []),
-                  ]}
-                />
-              </span>
+
               <SaveErrorField names={["pageSize","page_size"]}><Select aria-label="1ページに出す件数" size="page-size" value={String(pageSize)} onChange={(value) => { setPageSize(Number(value)); setPage(1) }} options={PAGE_SIZES.map((size) => ({ value: String(size), label: `${size} 件表示` }))} /></SaveErrorField>
             </>
           )}
@@ -645,7 +624,6 @@ function ColumnsTab(props: NenCampaignsListProps & { canEdit: boolean }) {
   const previewColumn = columns.find((column) => column.id === previewId) ?? null
   const [page, setPage] = useListUrlValue('page', 1)
   const [pageSize, setPageSize] = useListUrlValue('pageSize', 20)
-  const [savedOpen, setSavedOpen] = useState(false)
   const [stopTarget, setStopTarget] = useState<{ setting: NenCampaignSetting; accountId: string; generation: number } | null>(null)
   const [stopTried, setStopTried] = useState(false)
   const [editTarget, setEditTarget] = useState<NenColumn | null>(null)
@@ -662,7 +640,6 @@ function ColumnsTab(props: NenCampaignsListProps & { canEdit: boolean }) {
   canEditRef.current = canEdit
   const alive = useRef(false)
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
-  const savedRef = useRef<HTMLSpanElement | null>(null)
 
   const categories = useMemo(() => {
     const counts = new Map<string, number>()
@@ -716,37 +693,15 @@ function ColumnsTab(props: NenCampaignsListProps & { canEdit: boolean }) {
       <div className={styles.toolsRow}>
         <ListToolbar
           search={{ placeholder: 'コラムを探す', width: 240, value: query, onChange: (value) => { setQuery(value); setPage(1) } }}
-          filters={(
-            <SegmentedControl<ColumnFilter>
-              aria-label="コラムを絞り込む"
-              value={filter}
-              onChange={(next) => { setFilter(next); setPage(1) }}
-              options={[
+          favoriteFilters={{ groups: [favoriteFilterChoices<ColumnFilter>({ id: 'status', label: "コラムを絞り込む", defaultValue: "", value: filter, onChange: (next) => { setFilter(next); setPage(1) }, options: [
                 { value: '', label: 'すべて' },
                 { value: 'published', label: '公開中', count: publishedCount },
                 { value: 'draft', label: '下書き', count: columns.length - publishedCount },
                 ...(topCategory ? [{ value: 'category' as const, label: topCategory[0], count: topCategory[1] }] : []),
-              ]}
-            />
-          )}
+              ] }), favoriteFilterChoices({ id: 'category', label: '分類', defaultValue: '', value: category, onChange: value => { setCategory(value); setPage(1) }, options: [{ value: '', label: 'すべての分類' }, ...categories.map(([name, count]) => ({ value: name, label: name, count }))] })] }}
           trailing={(
             <>
-              <span ref={savedRef} className={styles.savedBox}>
-                <Button type="button" aria-haspopup="menu" aria-expanded={savedOpen} onClick={() => setSavedOpen((current) => !current)}>
-                  <Bookmark size={16} aria-hidden="true" />{category || 'よく使う絞り込み'}
-                </Button>
-                <ActionMenu
-                  open={savedOpen}
-                  onClose={() => setSavedOpen(false)}
-                  anchorRef={savedRef}
-                  ariaLabel="よく使う絞り込み"
-                  items={[
-                    ...categories.map(([name, count]) => ({ id: name, label: `${name} ${count}`, onSelect: () => { setCategory(name); setPage(1); setSavedOpen(false) } })),
-                    ...(category ? [{ id: 'clear', label: '絞り込みを外す', onSelect: () => { setCategory(''); setPage(1); setSavedOpen(false) } }] : []),
-                    ...(canEdit && columnSetting ? [{ id: 'toggle-column', label: columnSetting.isEnabled ? 'コラム配信を止める' : 'コラム配信を動かす', disabled: props.saving === columnSetting.campaignKey || props.currentAccountData === false, disabledReason: props.currentAccountData === false ? '選択中のLINEアカウントの情報を読み直してください。' : undefined, onSelect: () => { if (!props.accountId || renderedScope !== scope.current || !alive.current || !canEditRef.current || currentDataRef.current === false) return; if (columnSetting.isEnabled) { setStopTried(false); setStopTarget({ setting: columnSetting, accountId: props.accountId, generation: scope.current.generation }) } else void props.onToggleSetting(columnSetting); setSavedOpen(false) } }] : []),
-                  ]}
-                />
-              </span>
+              {canEdit && columnSetting ? <Button variant="text" textTone={columnSetting.isEnabled ? 'danger' : 'ink'} disabled={props.saving === columnSetting.campaignKey || props.currentAccountData === false} lockedReason={props.currentAccountData === false ? '選択中のLINEアカウントの情報を読み直してください。' : undefined} onClick={() => { if (!props.accountId || renderedScope !== scope.current || !alive.current || !canEditRef.current || currentDataRef.current === false) return; if (columnSetting.isEnabled) { setStopTried(false); setStopTarget({ setting: columnSetting, accountId: props.accountId, generation: scope.current.generation }) } else void props.onToggleSetting(columnSetting) }}>{columnSetting.isEnabled ? 'コラム配信を止める' : 'コラム配信を動かす'}</Button> : null}
               <SaveErrorField names={["pageSize","page_size"]}><Select aria-label="1ページに出す件数" size="page-size" value={String(pageSize)} onChange={(value) => { setPageSize(Number(value)); setPage(1) }} options={PAGE_SIZES.map((size) => ({ value: String(size), label: `${size} 件表示` }))} /></SaveErrorField>
             </>
           )}
@@ -1028,22 +983,13 @@ function HistoryTab(props: NenCampaignsListProps & { canEdit: boolean }) {
       <div className={styles.toolsRow}>
         <ListToolbar
           search={{ placeholder: '友だち・配信の名前で探す', width: 240, value: query, onChange: changeQuery }}
-          filters={(
-            <div role="group" aria-label="送った結果で絞り込む" className={styles.chips}>
-              <SegmentedControl<HistoryFilter>
-                aria-label="送った結果で絞り込む"
-                value={filter}
-                onChange={(next) => { setFilter(next); props.onChangeDeliveryView(historyStatus(next), undefined, query.trim()) }}
-                options={[
+          favoriteFilters={{ groups: [favoriteFilterChoices<HistoryFilter>({ id: 'status', label: "送った結果で絞り込む", defaultValue: "all", value: filter, onChange: (next) => { setFilter(next); props.onChangeDeliveryView(historyStatus(next), undefined, query.trim()) }, options: [
                   { value: 'all', label: 'すべて' },
                   { value: 'sent', label: '送りました', count: summary ? formatNumber(summary.sent) : emptyValue('unknown') },
                   { value: 'pending', label: 'これから', count: summary ? formatNumber(summary.pending + summary.processing) : emptyValue('unknown') },
                   { value: 'failed', label: '届きませんでした', count: summary ? formatNumber(summary.failed) : emptyValue('unknown') },
                   { value: 'skipped', label: '送りませんでした', count: summary ? formatNumber(summary.skipped) : emptyValue('unknown') },
-                ]}
-              />
-            </div>
-          )}
+                ] })] }}
           trailing={<><span className={styles.muted}>送った日が新しい順</span><Select aria-label="表示件数" size="page-size" value={String(limit)} options={PAGE_SIZES.map(size => ({ value: String(size), label: `${size}件表示` }))} onChange={value => props.onChangeDeliveryView(historyStatus(filter), undefined, query.trim(), Number(value))} /></>}
         />
       </div>
