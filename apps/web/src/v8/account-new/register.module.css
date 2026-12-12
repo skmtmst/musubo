@@ -347,8 +347,8 @@ html:root .precheckVerifyLink[data-shared-button] { align-self: flex-start; widt
 .connectionReason { flex: 1 1 auto; min-width: 0; margin: 0; color: var(--color-danger); font-size: var(--text-caption); }
 /* まだ入力できない次の項目。 */
 /* 枠・角・影は共通の Card に任せ、ここでは並びと文字の色だけ決める。 */
-.connectionLocked { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: var(--space-8); color: var(--color-ink-tertiary); }
-:root .connectionLocked .connectionLabel { color: var(--color-ink-tertiary); font-weight: 500; }
+.connectionLocked { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: var(--space-8); color: var(--color-placeholder); }
+:root .connectionLocked .connectionLabel { color: var(--color-placeholder); font-weight: 500; }
 .connectionLockedMark { opacity: 0.6; }
 .connectionLockedNote { margin-inline-start: auto; font-size: var(--text-caption); }
 .connectionSummary { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); }
