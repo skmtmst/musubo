@@ -4,7 +4,8 @@ import { Fragment, useState } from 'react'
 import { Zap } from 'lucide-react'
 import { CardHeader } from '@/components/shared/card'
 import { Field, FieldError } from '@/components/shared/form-controls'
-import { TextField } from '@/components/shared/text-field'
+import InterpolationInput, { type useMessageInterpolation } from '@/components/shared/interpolation-input'
+import { MessageBody } from '@/components/shared/message-insert-row'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
 import { SettingsFormRow } from '@/components/shared/settings-form-card'
 import Button from '@/components/shared/button'
@@ -18,9 +19,10 @@ import { isTapActionKind } from '@/lib/tap-actions'
 import { MESSAGE_TEXT_MAX, type Panel, type ChoiceKind } from './carousel-core'
 import { inlineActionsText } from './carousel-button-options'
 
-export default function CarouselButtons({ actions, selectedIndex, fields, hqHost, host, folderAccountId, liffId, sources, actionOptions, onChange, kindOptions, extraKinds }: {
+export default function CarouselButtons({ interpolation, actions, selectedIndex, fields, hqHost, host, folderAccountId, liffId, sources, actionOptions, onChange, kindOptions, extraKinds }: {
   kindOptions: (current: ChoiceKind) => ChoiceKind[]
   extraKinds: readonly TapActionExtraKind[]
+  interpolation?: ReturnType<typeof useMessageInterpolation>
   actions: Panel['actions']
   selectedIndex: number
   fields: ReturnType<typeof useFormErrors>
@@ -35,9 +37,9 @@ export default function CarouselButtons({ actions, selectedIndex, fields, hqHost
   const [editing, setEditing] = useState<number | null>(null)
   return <>{actions.map((action, ai) => {
     const setAction = (patch: Partial<typeof action>) => onChange(actions.map((item, index) => index === ai ? { ...item, ...patch } : item))
-    const label = <Field label="ボタンの文字" required><SaveErrorField names={[`actions.${ai}.label`, 'label', 'action.label']}>
-      <TextField required value={action.label} placeholder="ボタンの文字" aria-label={`カード${selectedIndex + 1}のボタン${ai + 1}の文字`} onChange={event => setAction({ label: event.target.value })} />
-    </SaveErrorField></Field>
+    const label = <Field label="ボタンの文字" required><MessageBody><SaveErrorField names={[`actions.${ai}.label`, 'label', 'action.label']}>
+      <InterpolationInput singleLine interpolation={interpolation} accountId={hqHost ? null : folderAccountId} surface="template" rows={1} lockedReason={hqHost ? '配る先のお店を選んでから差し込みを選んでください。' : undefined} required value={action.label} placeholder="ボタンの文字" aria-label={`カード${selectedIndex + 1}のボタン${ai + 1}の文字`} onValueChange={label => setAction({ label })} />
+    </SaveErrorField></MessageBody></Field>
     const editActions = () => <InlineActionList actions={action.actions} {...actionOptions} onChange={next => setAction({ actions: next })} />
     const tap = <Field label="押したときの動き" required><SaveErrorField names={['action']}><TapActionField
       name={`カード${selectedIndex + 1}のボタン${ai + 1}`} kindLabel={`カード${selectedIndex + 1}のボタン${ai + 1}の動き`}

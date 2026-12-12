@@ -7,6 +7,7 @@ import InsertTextField, { type InsertTextFieldHandle, type InsertTextFieldProps 
 import InterpolationPicker from './interpolation-picker'
 import { interpolationScopeKey, interpolationTokenSpecs } from './interpolation-candidates'
 import { useInterpolationCandidates, type InterpolationCandidateLoader } from './use-interpolation-candidates'
+import { isImeComposing } from './ime'
 import { notifyToast } from './toast'
 
 const loadCandidates: InterpolationCandidateLoader = async (request, signal) => {
@@ -36,10 +37,11 @@ export interface InterpolationInputProps extends InsertTextFieldProps {
   ref?: Ref<InputHandle | null>
   interpolation?: ReturnType<typeof useMessageInterpolation>
   controls?: ReactNode
+  singleLine?: boolean
 }
 
 /** 本文の枠は呼出し元のMessageBodyを使う。保存値・入力欄・文字数は既存のまま。 */
-export default function InterpolationInput({ accountId, surface, media, targetAccountIds, permissionKey = '', lockedReason, canChangeNow, count, ref: externalRef, extraTokens, interpolation: supplied, controls, ...props }: InterpolationInputProps) {
+export default function InterpolationInput({ accountId, surface, media, targetAccountIds, permissionKey = '', lockedReason, canChangeNow, count, ref: externalRef, extraTokens, interpolation: supplied, controls, singleLine = false, ...props }: InterpolationInputProps) {
   const local = useMessageInterpolation(supplied ? null : accountId, surface, { media, targetAccountIds, permissionKey: `${permissionKey}:${lockedReason ?? ''}` })
   const interpolation = supplied ?? local
   const target = useRef<InputHandle | null>(null)
@@ -66,7 +68,10 @@ export default function InterpolationInput({ accountId, surface, media, targetAc
     })
   }
   return <>
-    <InsertTextField {...props} extraTokens={[...(extraTokens ?? []), ...interpolation.tokens]} ref={field => {
+    <InsertTextField {...props} aria-required={props['aria-required'] ?? (props.required || undefined)} aria-multiline={!singleLine} onValueChange={value => props.onValueChange(singleLine ? value.replace(/[\r\n]+/g, ' ') : value)} onKeyDown={event => {
+      if (singleLine && event.key === 'Enter' && !isImeComposing(event)) { event.preventDefault(); return }
+      props.onKeyDown?.(event)
+    }} extraTokens={[...(extraTokens ?? []), ...interpolation.tokens]} ref={field => {
       target.current = field
       if (typeof externalRef === 'function') externalRef(field)
       else if (externalRef) externalRef.current = field

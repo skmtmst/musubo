@@ -190,8 +190,7 @@ export function ScenarioStepForm({
             </div>
             <div {...stepFields.bind('question')} ref={node => stepFields.bind('question').ref(node?.querySelector<HTMLElement>('input[aria-invalid="true"]') ?? node)} aria-invalid={stepFields.invalid('question') || undefined}>
             <FieldError id="step-question-error">{stepFields.error('question')}</FieldError>
-            <QuestionEditor
-              accountId={scenario?.lineAccountId ?? null}
+            <QuestionEditor accountId={scenario?.lineAccountId ?? null}
               value={stepForm.question}
               onChange={(next) => { stepFields.clear('question'); setStepForm({ ...stepForm, question: next }) }}
               onOpenChoiceActions={

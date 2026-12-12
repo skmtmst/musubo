@@ -1,0 +1,65 @@
+// @vitest-environment happy-dom
+import { useState } from 'react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { BroadcastBubble, InterpolationCandidatesRequest } from '@line-crm/shared'
+const mocks = vi.hoisted(() => ({ candidates: vi.fn() }))
+vi.mock('@/lib/api', async original => { const actual = await original<typeof import('@/lib/api')>(); return { ...actual, api: { ...actual.api, interpolation: { candidates: mocks.candidates } } } })
+vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: 'shop-a' }) }))
+vi.mock('@/components/scenarios/scenario-reference-data', () => ({ scenarioReferenceData: { tags: async () => ({ success: true, data: [] }), friendFields: async () => ({ success: true, data: [] }), scenarios: async () => ({ success: true, data: [] }) } }))
+vi.mock('next/navigation', async () => (await import('@/test-utils/navigation-mock')).navigationMock())
+import InterpolationInput from './interpolation-input'
+import { MessageStep } from '@/v8/friend-add/editor-message'
+import { EMPTY_DEFINITION } from '@/v8/friend-add/editor-model'
+import QuestionEditor, { type ScenarioQuestion } from '@/components/scenarios/question-editor'
+import { FollowupMessageEditor } from '@/v8/restaurant/line-followup/message-editor'
+afterEach(() => { cleanup(); vi.clearAllMocks() })
+beforeEach(() => {
+  mocks.candidates.mockImplementation(async (request: InterpolationCandidatesRequest) => ({ success: true, data: { ...request, targetAccountIds: request.targetAccountIds ?? [request.accountId], capabilities: { dateOffset: true, daysUntil: true }, candidates: [{ id: 'answer', token: '{{answer:form1:block1}}', label: 'ご希望の商品', category: 'form_answer', type: 'text', source: { kind: 'form_block', accountId: request.accountId, formId: 'form1', blockId: 'block1' }, disabledReason: null, example: '見本の商品', perRecipient: true }] } }))
+})
+async function chooseFirst() {
+  fireEvent.click(screen.getAllByRole('button', { name: '項目を選ぶ' })[0])
+  fireEvent.click(await screen.findByRole('button', { name: 'ご希望の商品を差し込む' }))
+}
+it('友だち追加時の本文へ安定IDを挿入し、保存する定義を保つ', async () => {
+  function Host() {
+    const [definition, setDefinition] = useState({ ...EMPTY_DEFINITION, messageText: 'ようこそ' })
+    return <><MessageStep accountId="shop-a" definition={definition} setDefinition={setDefinition} friendKind="first_time" scenarios={[]} canEdit /><output data-testid="saved">{definition.messageText}</output></>
+  }
+  render(<Host />); await chooseFirst()
+  expect(screen.getByTestId('saved').textContent).toContain('{{answer:form1:block1}}')
+  expect(mocks.candidates.mock.calls[0][0]).toMatchObject({ accountId: 'shop-a', surface: 'friend_add' })
+})
+it('質問の前文だけを書き換え、質問文と照合用の選択肢を変更しない', async () => {
+  function Host() {
+    const [value, setValue] = useState<ScenarioQuestion>({ tapMode: 'single', text: 'どれですか', intro: 'こんにちは', choices: [{ key: 'choice-a', label: 'A', behavior: 'none', userMessage: 'Aを選ぶ' }] })
+    return <><QuestionEditor accountId="shop-a" value={value} onChange={setValue} /><output data-testid="saved">{JSON.stringify(value)}</output></>
+  }
+  render(<Host />); await chooseFirst()
+  const value = JSON.parse(screen.getByTestId('saved').textContent!)
+  expect(value.intro).toContain('{{answer:form1:block1}}')
+  expect(value.text).toBe('どれですか')
+  expect(value.choices[0]).toMatchObject({ key: 'choice-a', label: 'A', userMessage: 'Aを選ぶ' })
+  expect(mocks.candidates).toHaveBeenCalledTimes(1)
+  expect(mocks.candidates.mock.calls[0][0]).toMatchObject({ surface: 'scenario_question' })
+})
+it('来店フォローは対象のお店と予約用の利用先で候補を取得する', async () => {
+  function Host() {
+    const [bubbles, setBubbles] = useState<BroadcastBubble[]>([{ id: 'body-a', type: 'text', content: { text: 'ご来店ありがとうございます' } }])
+    return <><FollowupMessageEditor accountId="shop-a" storeName="見本のお店" bubbles={bubbles} onChange={setBubbles} /><output data-testid="saved">{JSON.stringify(bubbles)}</output></>
+  }
+  render(<Host />); await chooseFirst()
+  expect(JSON.parse(screen.getByTestId('saved').textContent!)[0].content.text).toContain('{{answer:form1:block1}}')
+  expect(mocks.candidates.mock.calls[0][0]).toMatchObject({ accountId: 'shop-a', surface: 'restaurant_followup' })
+})
+
+it('カードの一行欄は改行の貼り付けを空白にし、変換中のEnterは妨げない', async () => {
+  function Host() { const [value, change] = useState(''); return <><InterpolationInput singleLine accountId="shop-a" surface="template" aria-label="カードの題" value={value} onValueChange={change} /><output data-testid="saved">{value}</output></> }
+  render(<Host />)
+  const field = screen.getByRole('textbox', { name: 'カードの題' })
+  expect(field.getAttribute('aria-multiline')).toBe('false')
+  fireEvent.paste(field, { clipboardData: { getData: () => '前\n後' } })
+  expect(screen.getByTestId('saved').textContent).toBe('前 後')
+  expect(fireEvent.keyDown(field, { key: 'Enter' })).toBe(false)
+  expect(fireEvent.keyDown(field, { key: 'Enter', isComposing: true })).toBe(true)
+})

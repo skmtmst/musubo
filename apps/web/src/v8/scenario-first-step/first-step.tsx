@@ -829,7 +829,7 @@ export default function ScenarioFirstStepV8() {
                 <SaveErrorField names={["image"]}><ImageUploader mode="line-image" value={image} onChange={editImage} label="送る画像" title="送る画像を追加" /></SaveErrorField>
               </div>
             ) : null}
-            {kind === 'question' ? <QuestionEditor value={question} onChange={editQuestion} /> : null}
+            {kind === 'question' ? <QuestionEditor accountId={id ? (scenario?.lineAccountId ?? null) : selectedAccountId} value={question} onChange={editQuestion} /> : null}
             {kind === 'location' || kind === 'video' || kind === 'audio' || kind === 'sticker' ? (
               <MessageKindFields kind={kind} value={kindState} onChange={editKindState} mediaAccountId={scenario?.lineAccountId ?? selectedAccountId} />
             ) : null}
