@@ -1940,3 +1940,4 @@
 - [来店スタンプ設定の保存中の入力保護](release-log/unreleased/0000-kenta-visit-stamp-save-lock.md)
 
 - [F2の画面と通知の修正](release-log/unreleased/0000-kenta-train-f2-1213.md) — 反映履歴、確認 2026-12-13。
+- [フォーム予約の空き枠表示と店舗ごとの確認の修正履歴](release-log/unreleased/0000-kenta-fix-small-worker-01-1212.md) — 反映履歴、確認 2026-12-12。
