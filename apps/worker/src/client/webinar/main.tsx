@@ -825,7 +825,7 @@ export function WebinarApp({ ctx, slug }: { ctx: WebinarContext; slug: string })
       <div className="flex min-h-dvh flex-col bg-canvas text-ink">
         {header}
         <div className="flex w-full flex-col items-center p-6">
-        <span className="rounded bg-red-600 px-2 py-0.5 text-xs font-bold">● LIVE</span>
+        <span className="rounded bg-danger px-2 py-0.5 text-xs font-bold text-white">● LIVE</span>
         <h1 className="mt-3 text-center text-xl font-bold">{state.title}</h1>
         <div className="mt-5 w-full max-w-sm rounded-2xl bg-liff-chip p-5 text-center">
           <p className="text-sm font-bold text-liff-sub">🔴 いま配信中です（{elapsedMin}分経過）</p>
