@@ -53,6 +53,7 @@ import { BILLING_INVOICES, BILLING_SUMMARY, BILLING_METRICS } from './billing-fi
 import { opsFirstRunMock } from './ops-first-run-mock.mjs'; import { photoSafetyPreviewMock } from './photo-safety-mock.mjs'
 import { gettingStartedGuideRead, gettingStartedGuideWrite } from './getting-started-guide-mock.mjs'
 import { seatWaitlistRead } from './mock-seat-waitlist.mjs'
+import { inboxChannelsMock } from './inbox-channels-mock.mjs'
 import {
   mileageWriteResponse,
   MILEAGE_REWARDS,
@@ -2892,6 +2893,7 @@ function gapuiCWrite(method, pathname, query) {
 }
 
 function bodyFor(method, pathname, query = new URLSearchParams()) {
+  { const channels = inboxChannelsMock(method, pathname, query); if (channels) return channels }
   { const guide = gettingStartedGuideRead(method, pathname, query); if (guide) return guide }
   { const musuboFlow = musuboFlowRead(method, pathname); if (musuboFlow) return musuboFlow }
   { const followup = restaurantFollowupRead(method, pathname); if (followup) return followup }
