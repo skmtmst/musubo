@@ -20,21 +20,50 @@ const ROLL_FALLBACK_MS = 700
 function useInitialContentReady() {
   const [ready, setReady] = useState(false)
   useEffect(() => {
-    const observer = new MutationObserver(check)
-    function check() {
+    let blocker: Element | null = null
+    const hiddenSelector = '[hidden],[inert],[aria-hidden="true"]'
+    const busySelector = '[aria-busy="true"], [data-list-state="loading"]'
+    const visible = (element: Element) =>
+      !element.closest(hiddenSelector) && element.getClientRects().length > 0
+    const isReady = () => {
       const main = document.querySelector('main')
-      if (main) {
-        const visible = (element: Element) => element.getClientRects().length > 0
-          && !element.closest('[hidden],[inert],[aria-hidden="true"]')
-        const busy = Array.from(main.querySelectorAll('[aria-busy="true"], [data-list-state="loading"]')).some(visible)
-        const hasValue = Array.from(main.querySelectorAll('[data-kpi-number]')).some(element => visible(element) && /[0-9]/.test(element.textContent ?? ''))
-        if (busy || !hasValue) return
+      if (!main) return true
+      if (
+        blocker
+        && blocker.isConnected
+        && main.contains(blocker)
+        && blocker.matches(busySelector)
+        && !blocker.closest(hiddenSelector)
+      ) {
+        return false
       }
+      blocker = null
+      const hasValue = Array.from(main.querySelectorAll('[data-kpi-number]')).some(
+        element => /[0-9]/.test(element.textContent ?? '') && visible(element),
+      )
+      if (!hasValue) return false
+      const activeBlocker = Array.from(main.querySelectorAll(busySelector)).find(visible) ?? null
+      blocker = activeBlocker
+      return activeBlocker === null
+    }
+    if (isReady()) {
+      setReady(true)
+      return
+    }
+    const observer = new MutationObserver((records) => {
+      const main = document.querySelector('main')
+      if (main && !records.some((record) => {
+        const target = record.target instanceof Element ? record.target : record.target.parentElement
+        if (!target) return true
+        if (!main.contains(target) && !target.contains(main)) return false
+        if (record.type === 'childList' && target.closest(hiddenSelector)) return false
+        return true
+      })) return
+      if (!isReady()) return
       observer.disconnect()
       setReady(true)
-    }
+    })
     observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-busy', 'data-list-state', 'hidden', 'inert', 'aria-hidden'] })
-    check()
     return () => observer.disconnect()
   }, [])
   return ready

@@ -288,3 +288,28 @@ it.each(['0', '1 / 1', '1,234', '-12.4', '9.8 → 9.2'])('回転用の表示も�
   finish(container)
   expect(numberOf(container)?.textContent).toBe(text)
 })
+
+it('数値が未到着の間や同じ読み込み要素が続く間は矩形の計測を繰り返さない', async () => {
+  const rects = vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList)
+  const page = (busy: boolean, value: number | null, extra = 0) => (
+    <div>
+      <aside data-extra={extra}>メニュー</aside>
+      <main>
+        <section aria-busy={busy || undefined} data-step={extra}>一覧</section>
+        {view('account-a:today', { loading: value === null, value })}
+      </main>
+    </div>
+  )
+  const { container, rerender } = render(page(true, null, 0))
+  expect(rects).not.toHaveBeenCalled()
+  await act(async () => { rerender(page(true, null, 1)); await Promise.resolve() })
+  expect(rects).not.toHaveBeenCalled()
+  await act(async () => { rerender(page(true, 1234, 2)); await Promise.resolve() })
+  const afterNumeric = rects.mock.calls.length
+  expect(afterNumeric).toBeGreaterThan(0)
+  await act(async () => { rerender(page(true, 1234, 3)); await Promise.resolve() })
+  expect(rects).toHaveBeenCalledTimes(afterNumeric)
+  await act(async () => { rerender(page(false, 1234, 4)); await Promise.resolve() })
+  paint()
+  expect(rollOf(container)).not.toBeNull()
+})
