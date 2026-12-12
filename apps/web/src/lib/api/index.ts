@@ -1,5 +1,5 @@
 import { accountEmailMethods } from './features/account-email'
-export type * from './types/account-email'
+export type { AccountEmailStatus, AccountEmailIssue, AccountEmailConnection, AccountEmailThreadStatus, AccountEmailInboxItem, AccountEmailInboxList, AccountEmailAttachment, AccountEmailMessage, AccountEmailThreadDetail } from './types/account-email'
 export type { BroadcastPreflight } from './types/broadcast-preflight-types';
 export type { AccountHealthSummary, PhotoAssetRun } from './types/publication-types';
 export { type RichMenuPublishRun } from './types/rich-menu-publish-types'

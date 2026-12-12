@@ -35,7 +35,7 @@ export function accountEmailFixtures(accountId = 'sample-store') {
     connected, disconnected: connection('disconnected'), setup: connection('setup'), pending: connection('pending'),
     delayed: connection('pending', 'confirmation_delayed'), expired: connection('pending', 'verification_expired'),
     automated: connection('connected', 'automated_mail'), revoked: connection('revoked'),
-    staff: { ...connected, connectionId: null, address: null, mailbox: null, forwardingConfirmation: null },
+    staff: { ...connected, address: null, mailbox: null, forwardingConfirmation: null },
     inbox, empty: { items: [], summary: { total: 0, email: 0, emailUnread: 0 } } satisfies AccountEmailInboxList,
     thread, error: { success: false, error: 'メールを取得できませんでした' },
   };

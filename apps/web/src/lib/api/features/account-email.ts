@@ -81,7 +81,7 @@ export const accountEmailMethods = {
         accountId,
       }),
     /** 添付を認証付きで取り、ブラウザの保存へ渡す。 */
-    downloadAttachment: (accountId: string, attachmentId: string, filename: string) =>
-      downloadApiFile(`${accountEmailPath(accountId)}/attachments/${encodeURIComponent(attachmentId)}`, filename),
+    downloadAttachment: (accountId: string, attachmentId: string, filename: string, options?: { stepUpToken?: string }) =>
+      downloadApiFile(`${accountEmailPath(accountId)}/attachments/${encodeURIComponent(attachmentId)}`, filename, options),
   },
 }

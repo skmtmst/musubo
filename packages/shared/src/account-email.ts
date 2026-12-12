@@ -13,17 +13,17 @@ export type AccountEmailStatus = 'disconnected' | 'setup' | 'pending' | 'connect
  */
 export type AccountEmailConnection = {
   status: AccountEmailStatus
-  /** 接続そのものの id（管理者だけに入る）。解除のときに If-Match で送り、別の接続を消さない。 */
+  /** 接続世代の非秘密ID。閲覧権限のある全員に入る。解除のときに If-Match で送り、別の接続を消さない。 */
   connectionId: string | null
   address: string | null
   mailbox: string | null
-  /** 受信箱からの返信はまだできない。 */
+  /** 店メールは受信専用。返信は既存の共通メールかLINEを使う。 */
   canReply: false
   /** Gmail・Yahoo!メールなどが転送先へ送る確認コード、または確認用 URL の文字列。文字としてだけ出す。 */
   forwardingConfirmation: string | null
   /**
    * 詰まりの判定。確認メールを送って5分たっても届かない・確認の期限が切れた（転送が止まった疑い）・
-   * 自動のメール（自動返信など）を受け取った。古い口は返さないので省略を null と同じに扱う。
+   * 自動のメール（自動返信など）を受け取った。問題がないときは null。
    */
   issue: AccountEmailIssue | null
   /** 最後に受信を確かめた日時。まだ無いときは null。 */
@@ -58,6 +58,9 @@ export type AccountEmailInboxItem = {
 
 export type AccountEmailInboxList = {
   items: AccountEmailInboxItem[]
+  offset?: number
+  nextOffset?: number | null
+  limit?: number
   summary?: { total?: number; email?: number; emailUnread?: number }
 }
 
