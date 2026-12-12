@@ -90,7 +90,7 @@ describe('作成の型の余白の口', () => {
     const frame = container.querySelector('[data-page-template="create"][data-design-node="BBRDb"]')!
     expect(frame).toBeTruthy()
     expect(frame.querySelector('[data-template-region="content"] input[aria-label="配信名"]')).toBeTruthy()
-    expect(frame.querySelector('[data-template-region="preview"][aria-label="LINEの見え方"]')).toBeTruthy()
+    expect(frame.querySelector('[data-template-region="preview"][aria-label="設定内容を見る"]')).toBeTruthy()
     expect(frame.querySelector('[data-template-region="footer"]')?.textContent).toContain('対象設定へ')
     expect(frame.querySelector('[data-sticky-actions]')?.contains(getPageAction({ name: '下書きを保存する' }))).toBe(true)
   })
