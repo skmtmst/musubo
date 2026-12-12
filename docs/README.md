@@ -1,3 +1,4 @@
+- [LINE接続マニュアルと入力数の修正履歴](release-log/unreleased/513-kenta-line-connect-manual.md)
 - [W3のブラウザCI失敗の原因と修正](w3-browser-ci-fixes-1212.md)
 - [W3のブラウザ検査修正履歴](release-log/unreleased/472-kenta-w3-browser-fixes-1212.md)
 - [画面7件の修正を列車W3へ取り込んだ記録](screen-fixes-on-w3-1212.md)
@@ -23,6 +24,7 @@
 - [右欄のプレビューを先頭にする対象画面一覧](preview-first-1211.md)
 - [プレビューの表示順を変えた反映履歴](release-log/unreleased/486-kenta-preview-first-1211.md)
 - [LINE追加料金の確認で理由を区別する反映履歴](release-log/unreleased/470-kenta-hq-billing-worker-1211.md)
+- [ローンチ前の課金・振込・画像受付の修正履歴](release-log/unreleased/475-kenta-prelaunch-worker-1211.md)
 - [面談メニューの会い方の保存修正履歴](release-log/unreleased/430-kenta-meeting-mode-save.md)
 - [一覧の道具の段と運営の前月比の表示修正](release-log/unreleased/401-kenta-list-inset-ops.md)
 - [カルーセル一覧と質問の動きの反映履歴](release-log/unreleased/407-kenta-carousel-qa-actions.md)
@@ -1812,6 +1814,9 @@
 - [統括の料金画面の読み込み案内の反映履歴](release-log/unreleased/469-kenta-hq-billing-screens-1211.md)
 
 - [試験モードの決済通知の要確認カード](release-log/unreleased/481-kenta-payment-notice-review-card-1211.md)
+
+- [振込用CSVの再開の反映履歴](release-log/unreleased/477-kenta-prelaunch-payout-1211.md) — 確認 2026-12-11。
+- [列車M2：紹介報酬の修正履歴](release-log/unreleased/500-kenta-train-m2-1212.md) — 反映履歴、確認 2026-12-12。
 - [列車M1：統括の料金の修正履歴](release-log/unreleased/499-kenta-train-m1-1212.md) — 反映履歴、確認 2026-12-12。
 
 - [Instagram受信箱のAPI契約](api/instagram-inbox.md)
@@ -1824,3 +1829,4 @@
 - [受信箱の3媒体一覧と経路札（I6）](release-log/unreleased/0000-kenta-inbox-i6-1212.md)。
 
 - [受信箱の返信と社内メモの切り替え（U-19）](release-log/unreleased/0000-kenta-inbox-u19.md)。
+- [オーナーの権限表示と保存の修正](release-log/unreleased/509-kenta-owner-role-me.md)
