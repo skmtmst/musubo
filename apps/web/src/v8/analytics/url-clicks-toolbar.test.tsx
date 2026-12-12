@@ -3,24 +3,31 @@ import { chooseFavoriteFilter } from '@/test-utils/favorite-filters'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ApiError } from '@/lib/api'
-import UrlClicksV8 from './url-clicks'
+import AnalyticsV8 from './analytics'
+import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 import { flushListUrlState } from '@/components/shared/list-url-state'
+
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), usePathname: () => '/analytics', useSearchParams: () => new URLSearchParams('tab=url-clicks') }))
+vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))
+vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: 'account-1', loading: false, accounts: [] }) }))
+vi.mock('@/lib/staff-role', async original => ({ ...await original<typeof import('@/lib/staff-role')>(), useStaffRole: () => 'owner' }))
 
 const net = vi.hoisted(() => ({ overview: vi.fn() }))
 vi.mock('@/lib/api', async (original) => {
   const actual = await original<typeof import('@/lib/api')>()
-  return { ...actual, api: { ...actual.api, analytics: { ...actual.api.analytics, urlClicksOverview: net.overview } } }
+  return { ...actual, api: { ...actual.api, featureSettings: { ...actual.api.featureSettings, visibility: async () => ({ success: true, data: { features: {} } }) }, analytics: { ...actual.api.analytics, urlClicksOverview: net.overview } } }
 })
 const metric = (value: number) => ({ value, state: 'available', reason: null })
 const link = (name: string, isActive: boolean) => ({ trackedLinkId: name, name, originalUrl: `https://example.test/${name}`, isActive, clicks: metric(3), knownClickPeople: metric(2), deliveredPeople: metric(20), clickRate: metric(10), usageLocations: ['一斉配信'] })
 beforeEach(() => {
+  verifiedStaffRole('owner')
   flushListUrlState()
   window.history.replaceState(null, '', '/')
   window.dispatchEvent(new PopStateEvent('popstate'))
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] }); vi.setSystemTime(new Date('2026-10-21T03:00:00Z'))
   net.overview.mockReset().mockResolvedValue({ success: true, data: { period: { from: '2026-09-22', to: '2026-10-21' }, dataCutoffAt: null, data: { stateReason: null, hasMore: false, clickRateDefinition: '中継URL', links: [link('リンクA', true), link('リンクB', false)] } } })
 })
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.useRealTimers(); window.history.replaceState(null, '', '/') })
+afterEach(() => { cleanup(); verifiedStaffRole(null); vi.restoreAllMocks(); vi.useRealTimers(); window.history.replaceState(null, '', '/') })
 
 it('共通ツールバーで検索・状態・指定期間を維持し、同じ対象をCSVへ出す', async () => {
   let csv: Blob | undefined
@@ -28,10 +35,10 @@ it('共通ツールバーで検索・状態・指定期間を維持し、同じ�
   vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
   vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
   let view!: ReturnType<typeof render>
-  await act(async () => { view = render(<UrlClicksV8 accountId="account-1" />) })
+  await act(async () => { view = render(<AnalyticsV8 />) })
   expect(screen.getByText('リンクA')).toBeTruthy()
   expect(view.container.querySelector('[data-toolbar-search] #url-click-search')).toBeTruthy()
-  expect(screen.getByRole('button', { name: 'CSVで書き出す' }).closest('[data-toolbar-end]')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'CSVで書き出す' }).closest('[data-page-heading-actions]')).toBeTruthy()
   // 検索の300msは実時間の負荷に任せず、最後の入力からの境界を検証する。
   const initialReads = net.overview.mock.calls.length
   fireEvent.change(screen.getByRole('searchbox', { name: 'URL・配信名・リンク名で探す' }), { target: { value: 'リ' } })
@@ -66,7 +73,7 @@ it('共通ツールバーで検索・状態・指定期間を維持し、同じ�
 
 it('未取得と取得失敗のときはCSVを実行できず、期間の入口は残る', async () => {
   net.overview.mockResolvedValue({ success: false, error: '読取失敗' })
-  render(<UrlClicksV8 accountId="account-1" />)
+  render(<AnalyticsV8 />)
   expect(screen.getByRole('button', { name: 'CSVで書き出す' }).hasAttribute('disabled')).toBe(true)
   await act(async () => { await net.overview.mock.results[0].value })
   expect(screen.getByText('読取失敗')).toBeTruthy()
@@ -78,7 +85,7 @@ it('未取得と取得失敗のときはCSVを実行できず、期間の入口�
 it('11件以上では共通のページ送りで次ページへ移動できる', async () => {
   const many = Array.from({ length: 12 }, (_, index) => link(`リンク${index + 1}`, true))
   net.overview.mockResolvedValue({ success: true, data: { period: { from: '2026-09-22', to: '2026-10-21' }, dataCutoffAt: null, data: { stateReason: null, hasMore: false, clickRateDefinition: '中継URL', links: many } } })
-  await act(async () => { render(<UrlClicksV8 accountId="account-1" />) })
+  await act(async () => { render(<AnalyticsV8 />) })
   const nav = screen.getByRole('navigation', { name: 'ページ送り' })
   expect(screen.getByText('リンク1')).toBeTruthy()
   expect(screen.queryByText('リンク11')).toBeNull()
@@ -89,6 +96,6 @@ it('11件以上では共通のページ送りで次ページへ移動できる',
 
 it('429の取得失敗では混み合いの案内を表示する', async () => {
   net.overview.mockRejectedValueOnce(new ApiError(429, 'rate limited', 'RATE_LIMITED', { retryAfterSeconds: 30 }))
-  await act(async () => { render(<UrlClicksV8 accountId="account-1" />) })
+  await act(async () => { render(<AnalyticsV8 />) })
   expect(screen.getByText(/30秒ほど待ってから/)).toBeTruthy()
 })

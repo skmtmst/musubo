@@ -1896,3 +1896,5 @@
 - [共通シナリオの店別表示の修正履歴](release-log/unreleased/0000-kenta-scenario-common-store-view.md)
 
 - [友だち追加URLの受付状態の表示](release-log/unreleased/0000-kenta-inflow-active-status.md)
+
+- [分析の期間・CSV・結果読取の整理](release-log/unreleased/0000-kenta-analytics-actions.md)

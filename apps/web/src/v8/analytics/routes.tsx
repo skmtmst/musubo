@@ -10,7 +10,7 @@ import { formatYen } from '@line-crm/shared';
  * 呼ぶ口・合計の出し方・CSV は今の画面（RoutesOverviewTab）と同じ。
  */
 import { useMemo, useState, type ReactNode } from 'react'
-import { Download, Target, TrendingUp, UserPlus, Wallet } from 'lucide-react'
+import { Target, TrendingUp, UserPlus, Wallet } from 'lucide-react'
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import ListState from '@/components/shared/list-state'
@@ -22,7 +22,8 @@ import { api, type AnalyticsMetric, type AnalyticsRoutesOverview } from '@/lib/a
 import { formatNumber } from '@/lib/format'
 import { RangePickerV8, dataRangeCaption } from './common'
 import { MetricText } from './reactions'
-import { downloadCsv, metricText, rangeFor, shownValue, useOverview, useRegisterExport, CsvExportButton } from './parts'
+import { downloadCsv, metricText, rangeFor, shownValue, useOverview, useRegisterExport } from './parts'
+import { ListToolbarFrame, ListToolbarRow, ListToolbarEnd } from '@/components/shared/list-toolbar'
 import styles from './analytics.module.css'
 import { useReportPeriod, type PeriodRange } from '@/components/shared/period-picker'
 import { csvFileName } from '@/lib/csv-file-name'
@@ -116,7 +117,7 @@ export function RoutesFrame({ accountId, children, failure, exportCsv, exportDis
 
 
     return <div className={styles.body} data-gap="tab">
-      <div className={styles.toolbar}><RangePickerV8 customRange={customRange} onRangeChange={setRange} days={days} onChange={setDays} /></div>
+      <ListToolbarFrame><ListToolbarRow><RangePickerV8 customRange={customRange} onRangeChange={setRange} size="small" days={days} onChange={setDays} /></ListToolbarRow></ListToolbarFrame>
       {state.loading ? <ListState kind="loading" title="分析を読み込んでいます" /> : <ListState kind="error" error={state.errorCause} forbiddenDescription={forbiddenMessageForRole(staffRole, 'store', { error: state.errorCause })} description={state.errorCause ? undefined : state.error || undefined} onRetry={state.retry} />}
       {/* 成果地点のレポートは経路の集計とは別の口。経路が読めなくても下は出す。 */}
       {children ? children(null) : null}
@@ -142,13 +143,11 @@ export function RoutesFrame({ accountId, children, failure, exportCsv, exportDis
       <KpiCard presentation="band" title="差し引き" icon={<TrendingUp size={16} aria-hidden="true" />} value={profit} valueText={yen(profit, true)} unit="円" detail={revenue === null ? '売上は未取得です' : `売上 ${yen(revenue)} − 費用`} />
     </KpiBand></ListPageStats>
     <div className={styles.body} data-gap="tab">
-      <div className={styles.toolbar}>
-        <RangePickerV8 customRange={customRange} onRangeChange={setRange} days={days} onChange={setDays} />
-        <span className={styles.caption}>{dataRangeCaption(state.data.period.from, state.data.period.to, state.data.dataCutoffAt)}</span>
-        <span className={styles.spacer} />
-        {safeSearchConsole ? <TextLink href={safeSearchConsole} truncate>Search Console を見る</TextLink> : null}
-        <CsvExportButton unavailable={unavailable} variant="secondary" onClick={onExport} disabled={disabled} disabledReason={exportReason}><Download size={16} aria-hidden="true" />CSVで書き出す</CsvExportButton>
-      </div>
+      <ListToolbarFrame><ListToolbarRow>
+        <RangePickerV8 customRange={customRange} onRangeChange={setRange} size="small" days={days} onChange={setDays} />
+        {safeSearchConsole ? <ListToolbarEnd><TextLink href={safeSearchConsole}>Search Console を見る</TextLink></ListToolbarEnd> : null}
+      </ListToolbarRow></ListToolbarFrame>
+      <p className={styles.caption}>{dataRangeCaption(state.data.period.from, state.data.period.to, state.data.dataCutoffAt)}</p>
       {children ? children(overview) : <RoutesTable overview={overview} clicks={clicks} />}
     </div>
   </>
