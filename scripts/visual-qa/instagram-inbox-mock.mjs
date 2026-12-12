@@ -2,7 +2,7 @@
  * 外部通信・保存はしない。not_sentの要求でも再送を許可しない。
  */
 export function instagramInboxMock(method, pathname, query, mode = process.env.VISUAL_QA_INSTAGRAM_INBOX) {
-  if (!mode || !pathname.startsWith('/api/instagram/')) return null
+  if (!mode || method === 'OPTIONS' || !(/^\/api\/instagram\/(?:inbox|inbox-status|conversations\/|messages\/)/.test(pathname))) return null
   const result = (data, status = 200) => ({ status, body: { success: status < 400, ...(status < 400 ? { data } : { error: data }) } })
   const state = ['disconnected', 'permission_required'].includes(mode) ? mode : 'ready'
   if (mode === 'error') return result('Instagramの情報を取得できません', 503)

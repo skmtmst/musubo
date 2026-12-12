@@ -5,6 +5,7 @@ import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import { authMiddleware } from '../middleware/auth.js';
 import { chats } from './chats.js';
 import { supportInbox } from './support-inbox.js';
+import { instagram } from './instagram.js';
 
 let fixture: SqliteD1;
 const bindings = () => ({ DB: fixture.db }) as Env['Bindings'];
@@ -44,6 +45,7 @@ function app() {
   target.use('*', authMiddleware);
   target.route('/', chats);
   target.route('/', supportInbox);
+  target.route('/', instagram);
   return target;
 }
 function request(path: string, body: unknown = {}, key = 'fixture-read-key', method = 'POST') {
@@ -101,4 +103,16 @@ test('全アカウントを閲覧できる人でも別テナントの既読位�
   expect(reads()).toEqual(beforeReads); expect(businessSnapshot()).toEqual(before);
   expect((await request('/api/chats/friend-b/read',{},'fixture-mail-key')).status).toBe(200);
   expect(businessSnapshot()).toEqual(before);
+});
+
+test('Instagramも閲覧者本人の既読だけ保存し、入力や範囲外の操作を拒否する', async () => {
+  fixture.raw.exec(`INSERT INTO instagram_messages(id,line_account_id,instagram_id,sender_id,recipient_id,content,received_at,created_at)
+    VALUES ('ig-a','account-a','20','customer','20','見本','2026-12-12T00:00:00.000Z','2026-12-12T00:00:00.000Z')`);
+  const path = '/api/instagram/conversations/customer/read?lineAccountId=account-a&instagramId=20';
+  expect((await request(path)).status).toBe(200);
+  expect(fixture.raw.prepare('SELECT staff_id,last_read_at FROM instagram_inbox_reads').all()).toEqual([{staff_id:'reader',last_read_at:'2026-12-12T00:00:00.000Z'}]);
+  expect((await request(path,{staffId:'other'})).status).toBe(400);
+  expect((await request(path+'&staffId=other')).status).toBe(400);
+  expect((await request(path.replace('account-a','account-b'))).status).toBe(404);
+  expect((await request('/api/instagram/messages/ig-a/reply?lineAccountId=account-a',{text:'送らない'})).status).toBe(403);
 });

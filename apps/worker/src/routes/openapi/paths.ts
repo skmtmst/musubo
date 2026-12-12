@@ -1,3 +1,4 @@
+import { instagramInboxPaths } from './instagram-inbox-paths.js';
 import { stagingQaPaths } from './staging-qa-paths.js';
 import { trackedLinkIdentityPaths } from './tracked-link-identity-paths.js';
 import { bookingPhotosPaths } from './booking-photos-paths.js';
@@ -103,6 +104,7 @@ export const paths = {
   ...archiveRestorePaths,
   ...formDocumentPaths,
   ...tabCountPaths,
+  ...instagramInboxPaths,
   ...tenantCompanyContactPaths,
   ...trafficPoolSavePaths,
   ...chatAttachmentPaths,

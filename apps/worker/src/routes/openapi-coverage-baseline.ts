@@ -12,6 +12,12 @@ import { COUPONS_BASELINE } from './openapi-coverage-coupons-baseline.js';
  * 後続票で記載を増やしたら、同じ PR でここへ追加する。
  */
 export const BASELINE_DOCUMENTED = new Set<string>([
+  'GET /api/instagram/inbox',
+  'GET /api/instagram/inbox-status',
+  'GET /api/instagram/conversations/{senderId}',
+  'POST /api/instagram/conversations/{senderId}/read',
+  'POST /api/instagram/conversations/{senderId}/resolve',
+  'POST /api/instagram/messages/{id}/reply',
   'GET /api/liff/booking/me/{id}/reminders',
   ...AUTHENTICATION_BASELINE,
   ...STYLE_BASELINE,
@@ -511,7 +517,6 @@ export const BASELINE_DOCUMENTED = new Set<string>([
   'GET /api/instagram/profile',
   'GET /api/instagram/posts',
   'GET /api/instagram/messages',
-  'POST /api/instagram/messages/{id}/reply',
   'GET /api/instagram/webhook',
   'POST /api/instagram/webhook',
   'GET /api/booking/admin/sync-rules',

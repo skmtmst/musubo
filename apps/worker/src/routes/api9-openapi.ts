@@ -266,7 +266,7 @@ Object.assign(api9Paths, {
   },
   '/api/instagram/connection': {
     get: operation(
-      'Instagramの接続状態。設定なしはunconfigured、replyEnabledは常にfalse',
+      'Instagramの接続状態。返信可否は接続期限・DM権限・環境の送信設定から判定',
       [],
       undefined,
       { lineAccountId: string },
@@ -341,14 +341,6 @@ Object.assign(api9Paths, {
         limit: { type: 'integer', minimum: 1, maximum: 100 },
         beforeId: string,
       },
-    ),
-  },
-  '/api/instagram/messages/{id}/reply': {
-    post: operation(
-      '審査前は常に403 meta_review_required。外部送信しない',
-      ['id'],
-      { type: 'object', properties: { text: string } },
-      { lineAccountId: string },
     ),
   },
   '/api/instagram/webhook': {

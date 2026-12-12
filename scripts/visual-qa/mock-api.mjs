@@ -1,3 +1,4 @@
+import { installMockServerEvents } from './mock-server-events.mjs'
 import { instagramInboxMock } from './instagram-inbox-mock.mjs'
 import { bookingSettingsRead } from './booking-settings-mock.mjs'
 import { EVENT_ADMIN_RAW_PATTERNS } from './event-admin-raw.mjs'
@@ -6550,6 +6551,10 @@ const server = createServer((req, res) => {
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, PATCH, OPTIONS')
   res.setHeader('Access-Control-Expose-Headers', 'ETag')
 
+  if (method === 'OPTIONS') {
+    res.writeHead(204).end()
+    return
+  }
   const instagramInbox = instagramInboxMock(method, url.pathname, url.searchParams)
   if (instagramInbox) {
     res.setHeader('Content-Type', 'application/json')
@@ -6557,10 +6562,6 @@ const server = createServer((req, res) => {
     return
   }
 
-  if (method === 'OPTIONS') {
-    res.writeHead(204).end()
-    return
-  }
   /* ③-2 第2弾（繰り返し・同伴・行き先を分ける）の見本。送られた回数・間隔から返す。保存はしない。 */
   if (/^\/api\/booking\/admin\/(series|bookings\/[^/]+\/group)/.test(url.pathname)) {
     let raw = ''
@@ -7856,25 +7857,7 @@ const server = createServer((req, res) => {
  * 画像比較は24件を並べて走らせるので、途中で1回でも落ちると、そこから先の
  * 画面が全部ログインへ飛ぶ。そして「ログイン画面を撮って通過」になる。
  */
-server.on('clientError', (_error, socket) => {
-  if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\n\r\n')
-})
-server.on('error', (error) => {
-  /*
-   * **ポートが埋まっているときは止まる。**
-   *
-   * ここで握ると、古いモックが動いたまま新しいほうが「起動した」顔をする。
-   * そのままでは変更が反映されず、不具合を見落とす。
-   */
-  if (error.code === 'EADDRINUSE') {
-    console.error(`[visual-qa] ${HOST}:${PORT} は使用中。先に動いているモックを止める。`)
-    process.exit(1)
-  }
-  console.error('[visual-qa] サーバーの取りこぼし:', error.message)
-})
-process.on('uncaughtException', (error) => {
-  console.error('[visual-qa] 落ちずに続ける:', error.message)
-})
+installMockServerEvents(server, HOST, PORT)
 
 server.listen(PORT, HOST, () => {
   console.log(`[visual-qa] mock API on http://${HOST}:${PORT}（固定の画面確認結果以外の更新は405）`)

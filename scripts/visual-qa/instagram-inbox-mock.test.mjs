@@ -17,3 +17,7 @@ test('結果不明では再送の操作を許可しない', () => {
 test('設定なしでは既存撮影へ干渉しない', () => {
   assert.equal(instagramInboxMock('GET', '/api/instagram/inbox-status', query, ''), null)
 })
+test('失敗見本でもプリフライトと接続設定を上書きしない', () => {
+  assert.equal(instagramInboxMock('OPTIONS', '/api/instagram/inbox', query, 'error'), null)
+  assert.equal(instagramInboxMock('GET', '/api/instagram/connections', query, 'error'), null)
+})

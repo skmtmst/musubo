@@ -187,6 +187,7 @@ export const piiMaskMiddleware: MiddlewareHandler<Env> = async (c, next) => {
 // ---------------------------------------------------------------------------
 
 const FORBIDDEN_WHILE_IMPERSONATING: Array<[string, RegExp]> = [
+  ['POST', /^\/api\/instagram\/(?:messages\/[^/]+\/reply|conversations\/[^/]+\/resolve)$/],
   ['POST', /^\/api\/chats\/[^/]+\/(?:send|send-combined|messages|schedule)$/],
   ['POST', /^\/api\/(?:hq\/)?broadcasts\/[^/]+\/(?:send|correction)$/],
   ['POST', /^\/v2\/bot\/message\//],
