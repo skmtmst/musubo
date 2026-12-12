@@ -254,8 +254,8 @@ describe('ファイルの安全確認の設定画面', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: '使えるように戻す' }))
     expect(screen.getByLabelText(/理由/)).toBeTruthy()
-    expect(document.querySelector('[role="dialog"], [role="alertdialog"]')?.textContent).toContain('LINEアカウント')
-    expect(document.querySelector('[role="dialog"], [role="alertdialog"]')?.textContent).toContain('環境')
+    expect((screen.queryByRole('dialog') ?? screen.queryByRole('alertdialog'))?.textContent).toContain('LINEアカウント')
+    expect((screen.queryByRole('dialog') ?? screen.queryByRole('alertdialog'))?.textContent).toContain('環境')
   })
 
   test('アカウントを行き来した後は前の隔離解除の窓を復活させない', async () => {
@@ -266,7 +266,7 @@ describe('ファイルの安全確認の設定画面', () => {
     fireEvent.click(screen.getByRole('button', { name: '使えるように戻す' }))
     mocks.accountId = 'acc-2'; view.rerender(<FileScanSettingsPage />)
     mocks.accountId = 'acc-1'; view.rerender(<FileScanSettingsPage />)
-    await waitFor(() => expect(document.querySelector('[role="dialog"], [role="alertdialog"]')).toBeNull())
+    await waitFor(() => expect((screen.queryByRole('dialog') ?? screen.queryByRole('alertdialog'))).toBeNull())
     expect(mocks.release).not.toHaveBeenCalled()
   })
 
@@ -371,8 +371,8 @@ describe('ファイルの安全確認の設定画面', () => {
     await waitFor(() => {
       expect(screen.getByText('外の検査サービスへの送信設定を消します。内蔵の簡易検査は続きます。もう一度使うには設定を入れ直します。')).toBeTruthy()
     })
-    expect(document.querySelector('[role="dialog"], [role="alertdialog"]')?.textContent).toContain('LINEアカウント')
-    expect(document.querySelector('[role="dialog"], [role="alertdialog"]')?.textContent).toContain('環境')
+    expect((screen.queryByRole('dialog') ?? screen.queryByRole('alertdialog'))?.textContent).toContain('LINEアカウント')
+    expect((screen.queryByRole('dialog') ?? screen.queryByRole('alertdialog'))?.textContent).toContain('環境')
     fireEvent.click(screen.getAllByRole('button', { name: '外の検査を止める' }).at(-1)!)
     await waitFor(() => {
       expect(mocks.saveConfig).toHaveBeenCalledWith('acc-1', {
@@ -474,8 +474,8 @@ describe('ファイルの安全確認の設定画面', () => {
     await waitFor(() => {
       expect(screen.getByText('「invoice.pdf」を削除しますか？')).toBeTruthy()
     })
-    expect(document.querySelector('[role="dialog"], [role="alertdialog"]')?.textContent).toContain('LINEアカウント')
-    expect(document.querySelector('[role="dialog"], [role="alertdialog"]')?.textContent).toContain('環境')
+    expect((screen.queryByRole('dialog') ?? screen.queryByRole('alertdialog'))?.textContent).toContain('LINEアカウント')
+    expect((screen.queryByRole('dialog') ?? screen.queryByRole('alertdialog'))?.textContent).toContain('環境')
     mocks.list.mockResolvedValue({ success: true, data: { items: [scanOf({ confirmationRevision: 8, filename: 'new.pdf' })], total: 1, limit: 50, offset: 0 } })
     confirmInDialog('削除する')
     const message = '確認した内容が変わりました。一覧を読み直してください。'

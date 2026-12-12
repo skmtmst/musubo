@@ -216,7 +216,7 @@ export default function TagCsvImportDialog({
               <HelpTip label="タグCSVの列と登録手順">1列目に「タグ名」、2列目に「フォルダ名」を入れます。先頭行は「タグ名,フォルダ」の見出しにできます。確認画面で、新規・見送り・入力確認を確かめてから登録します。フォルダが見つからない行は、確認画面で知らせたうえで未分類として登録します。</HelpTip>
             </div>
             <MediaSlot kind="file" chooseLabel="CSVを選ぶ" limits={[{ accept: ".csv,text/csv", maxBytes: 1024 * 1024 }]} title="ここにCSVを置く"
-              help="UTF-8・最大500件・1MB以下"
+              help="UTF-8・最大500件"
               accept=".csv,text/csv"
               onFile={file => void pickFile(file)} />
             {fileName ? (
