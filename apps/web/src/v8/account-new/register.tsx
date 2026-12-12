@@ -825,11 +825,7 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
           : currentStep === 4 ? <Button type="button" onClick={() => showStyleDialog(true)} disabled={busy}>スタイルを選択する</Button>
             : <>
               <Button type="button" disabled={busy || checkRunning} onClick={moveBack}>戻る</Button>
-              {currentStep === 2
-                ? <Button type="button" variant="primary" disabled={busy || missingInputs > 0}
-                  aria-describedby={missingConnectionReason ? 'account-connect-disabled-reason' : undefined}
-                  onClick={beginConnectionCheck}>接続を確かめる</Button>
-                : !rowsOk ? <Button type="button" variant="primary" disabled={busy || checkRunning} onClick={() => void runCheck()} busy={checkRunning}
+              {!rowsOk ? <Button type="button" variant="primary" disabled={busy || checkRunning} onClick={() => void runCheck()} busy={checkRunning}
                   busyLabel="確かめています…">もう一度確かめる</Button>
                 : <Button type="submit" form="account-registration" variant="primary" disabled={busy}
                   busy={busyAction === 'save'} busyLabel="登録しています…">このアカウントを登録する</Button>}
