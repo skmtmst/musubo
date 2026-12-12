@@ -55,7 +55,6 @@ import { Field } from '@/components/shared/form-controls'
 import { SettingsFormRow } from '@/components/shared/settings-form-card'
 import { TextField } from '@/components/shared/text-field'
 import SegmentedControl from '@/components/shared/segmented'
-import { CreateSummaryCard } from '@/components/templates/create-parts'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import CarouselButtons from './carousel-buttons'
 import { formatNumber } from '@/lib/format'
@@ -66,7 +65,7 @@ export { inlineActionsText } from './carousel-button-options'
  *
  * 外枠はテンプレートの作る画面と同じ（src/v8/template-edit/frame）。左に段「名前とフォルダ」「カード」（札で選ぶ・つまんで並べ替え）
  * 「カード N の中身」（画像・タイトル・本文・ボタン最大3つ）と案内の帯、絵に無い「押せる回数」は下に。
- * 右の列に「気をつけること」と「届き方」。下の帯はキャンセル・下書きを保存・保存して公開。
+ * 右の列は「届き方」だけ（Pen C01 icVZ5。［プレビューを隠す］は題と同じ行）。下の帯はキャンセル・下書きを保存・保存して公開。
  * 読み込み・保存（作成だけ済んだあとのやり直しは作り直さない）・公開（使用先があれば確認の窓 ）・離れる確認は
  * 現役の組み立てと保存の正本は carousel-core。
  * ボタンの「動きを実行する」は要約からその場の設定を開く。保存する処理は InlineActionList で編集する。
@@ -505,7 +504,6 @@ function Carousel({ host }: { host?: TemplateEditHost }) {
         description={`横にめくるカード。最大 ${MAX_COLUMNS} 枚`}
         side={(
           <>
-            {inline ? null : <CreateSummaryCard title="気をつけること" rows={[{ label: 'カードの数', value: `${formatNumber(panels.length)} / ${MAX_COLUMNS}` }, { label: '画像', value: `${formatNumber(panels.length)} 枚とも同じ比率` }, { label: '押された数', value: 'ボタンごとに数える' }]} />}
             <h2 className={te.previewHead}>届き方</h2>
             <div className={te.phone}>{phone}</div>
           </>

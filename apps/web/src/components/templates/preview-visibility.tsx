@@ -105,8 +105,12 @@ export function PreviewAside({ children, contentClassName, ...props }: HTMLAttri
     }
   }, [hidden])
 
+  /* Pen C01 icVZ5・A21 opZFm：［プレビューを隠す］は列の題（届き方・お客さまの見え方）と同じ行の右。
+     題で始まらない列では、今までどおり題の上の行に置く（CSS が中身の先頭を見て決める）。 */
   return <aside {...props} ref={asideRef} hidden={hidden || undefined} data-preview-collapsed={hidden || undefined}>
-    <div className={styles.hide} data-preview-toggle="hide"><Button size="compact" onClick={() => setPreviewHidden(true)}><EyeOff size={16} aria-hidden="true" />プレビューを隠す</Button></div>
-    <div ref={contentRef} className={contentClassName}>{children}</div>
+    <div ref={contentRef} className={[styles.content, contentClassName].filter(Boolean).join(' ')}>
+      <div className={styles.hide} data-preview-toggle="hide"><Button size="compact" onClick={() => setPreviewHidden(true)}><EyeOff size={16} aria-hidden="true" />プレビューを隠す</Button></div>
+      {children}
+    </div>
   </aside>
 }
