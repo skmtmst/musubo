@@ -692,7 +692,7 @@ const EmergencyControlV8 = (
             <li>予約中の一斉配信は下書きに戻ります</li>
             <li>止めているあいだ配信は出せません</li>
             <li>停止前にすでに LINE へ渡したものは取り消せません</li>
-            <li>止めたことは、ログインユーザー全員の LINE とメールへ知らせます</li>
+            <li>止めたことは、ログインユーザー全員のメールへ知らせます</li>
           </ul>
         </section>
         <section className={styles.card} aria-labelledby="emergency-next-heading">
