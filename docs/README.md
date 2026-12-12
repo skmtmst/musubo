@@ -1858,3 +1858,4 @@
 - [イベント申込の重複防止を修正](release-log/unreleased/0000-kenta-fix-mid-worker-06-1212.md)
 - [ウェビナーの変更前の回への通知を修正](release-log/unreleased/0000-kenta-fix-mid-worker-07-1212.md)
 - [外部連携ツールの操作先を保護](release-log/unreleased/0000-kenta-fix-mid-worker-08-1212.md)
+- [友だち情報欄の移行確認をやり直せるよう修正](release-log/unreleased/0000-kenta-field-migration-retry.md)

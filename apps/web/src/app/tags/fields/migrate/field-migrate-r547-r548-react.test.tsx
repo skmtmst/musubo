@@ -107,6 +107,7 @@ function executeButton(): HTMLButtonElement | null {
 }
 
 beforeEach(() => {
+  Object.values(fixture).forEach((mock) => mock.mockReset())
   fixture.fieldsList.mockResolvedValue({ success: true, data: [SOURCE] })
   fixture.fieldsCreate.mockResolvedValue({ success: true, data: CREATED })
   fixture.migrationPreview.mockResolvedValue({ success: true, data: PREVIEW })
@@ -213,15 +214,77 @@ describe('事前確認から実行へのつなぎ', () => {
     expect(fixture.migrationExecute).toHaveBeenCalledWith('source-1', 'account-1', 'tok-1', expect.stringMatching(/^[0-9a-f-]{36}$/))
   })
 
-  it('確かめている間に移行先を選びなおすと、遅れて届いた確認の結果で実行を出さない', async () => {
+  it.each(['failed', 'stale', 'partial', 'succeeded'])('実行が%sで終了したら移行先を選び直して確認をやり直せる', async (status) => {
+    fixture.migrationRun.mockResolvedValue({ success: true, data: runData(status) })
+    await confirmReady()
+    fireEvent.click(executeButton()!)
+    await waitFor(() => expect(fixture.migrationRun).toHaveBeenCalled())
+    const changeTarget = screen.getByRole('button', { name: '別の項目を選び直す' }) as HTMLButtonElement
+    await waitFor(() => expect(changeTarget.disabled).toBe(false))
+    fireEvent.click(changeTarget)
+    await waitFor(() => expect(previewButtons()[0].disabled).toBe(false))
+    fireEvent.click(previewButtons()[0])
+    await waitFor(() => expect(executeButton()).not.toBeNull())
+  })
+
+  it('実行を受け付けている間と結果を確認する間は移行先を変えられない', async () => {
+    await confirmReady()
     let finish!: (value: unknown) => void
-    fixture.migrationPreview.mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+    fixture.migrationExecute.mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+    fixture.migrationRun.mockRejectedValueOnce(new Error('network down'))
+    fireEvent.click(executeButton()!)
+    const changeTarget = screen.getByRole('button', { name: '別の項目を選び直す' }) as HTMLButtonElement
+    expect(changeTarget.disabled).toBe(true)
+    fireEvent.click(changeTarget)
+    expect(screen.queryByLabelText('新しい項目の名前')).toBeNull()
+    await act(async () => { finish({ success: true, data: { runId: 'run-9' } }) })
+    await screen.findAllByText('移行の結果を確認できませんでした。通信を確かめて、結果を確認し直してください。')
+    expect(changeTarget.disabled).toBe(true)
+    expect(screen.getByRole('button', { name: '結果を確認する' })).not.toBeNull()
+  })
+
+  it('確かめている間に移行先を選びなおすと、古い結果を捨てて確認し直せる', async () => {
+    let finish!: (value: unknown) => void
+    let requests = 0
+    fixture.migrationPreview.mockImplementation((_source, _account, input) => {
+      if (!input.targetFieldId) return Promise.resolve({ success: true, data: PREVIEW })
+      requests += 1
+      return requests === 1 ? new Promise((resolve) => { finish = resolve }) : Promise.resolve({ success: true, data: PREVIEW })
+    })
     render(<MigrateFriendFieldPage />)
     await waitFor(() => expect(previewButtons()[0].disabled).toBe(false))
     fireEvent.click(previewButtons()[0])
-    await waitFor(() => expect(fixture.migrationPreview).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(requests).toBe(1))
     fireEvent.click(await screen.findByRole('button', { name: '別の項目を選び直す' }))
     await act(async () => { finish({ success: true, data: PREVIEW }) })
     expect(executeButton()).toBeNull()
+    await waitFor(() => expect(previewButtons()[0].disabled).toBe(false))
+    fireEvent.click(previewButtons()[0])
+    await waitFor(() => expect(requests).toBe(2))
+    await waitFor(() => expect(executeButton()).not.toBeNull())
+  })
+
+  it('古い確認が終了しても、新しい確認の処理中表示を解除しない', async () => {
+    let finishOld!: (value: unknown) => void
+    let finishNew!: (value: unknown) => void
+    let requests = 0
+    fixture.migrationPreview.mockImplementation((_source, _account, input) => {
+      if (!input.targetFieldId) return Promise.resolve({ success: true, data: PREVIEW })
+      requests += 1
+      return new Promise((resolve) => { if (requests === 1) finishOld = resolve; else finishNew = resolve })
+    })
+    render(<MigrateFriendFieldPage />)
+    await waitFor(() => expect(previewButtons()[0].disabled).toBe(false))
+    fireEvent.click(previewButtons()[0])
+    await waitFor(() => expect(requests).toBe(1))
+    fireEvent.click(await screen.findByRole('button', { name: '別の項目を選び直す' }))
+    await waitFor(() => expect(previewButtons()[0].disabled).toBe(false))
+    fireEvent.click(previewButtons()[0])
+    await waitFor(() => expect(requests).toBe(2))
+    await act(async () => { finishOld({ success: true, data: PREVIEW }) })
+    expect(executeButton()).toBeNull()
+    expect((screen.getByRole('button', { name: '確認しています…' }) as HTMLButtonElement).disabled).toBe(true)
+    await act(async () => { finishNew({ success: true, data: PREVIEW }) })
+    await waitFor(() => expect(executeButton()).not.toBeNull())
   })
 })
