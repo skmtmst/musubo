@@ -51,7 +51,7 @@ for(const kind of ['salon','consult']){
  await select(kind);for(const p of [host,reference])await wait(p,kind==='salon'?'カット':'個別相談');await isolationCheck(kind);await capture(kind,'menu');
  for(const p of [host,reference]){await first(p);await click(p,'担当を選ぶ');await wait(p,kind==='salon'?'担当スタッフ':'相談担当')}await capture(kind,'staff');
  for(const p of [host,reference]){await first(p);await click(p,'日時を選ぶ');await wait(p,'13:00')}await capture(kind,'datetime');
- for(const p of [host,reference]){await click(p,'13:00');await click(p,'内容を確かめる');await wait(p,'この内容で予約を確定する')}await capture(kind,'confirm');
+ for(const p of [host,reference]){await click(p,'13:00');await click(p,'次へ');await wait(p,'この内容で予約を確定する')}await capture(kind,'confirm');
  for(const p of [host,reference]){if(kind==='consult'){if(p===host)await probe('meeting');else await p.evaluate(()=>document.querySelector('input[value="in_person"]').click())}await click(p,'この内容で予約を確定する');await wait(p,'予約が確定しました')}await capture(kind,'done');
 }
 await select('restaurant');for(const p of [host,reference])await wait(p,'18:00');await isolationCheck('restaurant');await capture('restaurant','pick');

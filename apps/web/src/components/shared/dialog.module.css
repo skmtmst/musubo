@@ -759,3 +759,5 @@ html:root .panel:is([data-layout='inset'], [data-layout='account-inset'], [data-
     align-self: center;
   }
 }
+
+.formRow[data-align='center'] { align-items: center; justify-content: center; text-align: center; }

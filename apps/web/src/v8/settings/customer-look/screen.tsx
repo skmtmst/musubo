@@ -11,6 +11,7 @@ import {japaneseDetailOf} from '@/components/shared/api-error-message'
 import {useUnsavedGuard} from '@/lib/use-unsaved-guard'
 import {UnsavedLeaveDialog} from '@/lib/unsaved-leave-dialog'
 import {SaveErrorScope,useSaveFormErrors} from '@/components/shared/save-form-errors'
+import {ToggleField} from '@/components/shared/toggle'
 import Card from '@/components/shared/card'
 import Button from '@/components/shared/button'
 import ColorWell from '@/components/shared/color-well'
@@ -43,7 +44,8 @@ export default function CustomerLookScreen() {
   return()=>{generation.current++;loadingRef.current=false}
  },[selectedAccountId,retry])
  const retryLoad=()=>{if(loadingRef.current)return;setRetry(current=>current+1)}
- const dirty=!!saved && JSON.stringify(saved)!==JSON.stringify(draft)
+ const effective=(look:CustomerLook)=>({preset:look.preset,primaryColor:look.primaryColor,backgroundColor:look.backgroundColor,headingFont:look.headingFont,showFullSlots:look.showFullSlots!==false,waitlistEnabled:look.showFullSlots!==false&&look.waitlistEnabled!==false})
+ const dirty=!!saved && JSON.stringify(effective(saved))!==JSON.stringify(effective(draft))
  const guard=useUnsavedGuard({dirty,busy:saving})
  const patch=(next:Partial<CustomerLook>)=>{if(canEdit&&!saving&&!lockReason(canEditRole,'manager'))setDraft(current=>({...current,...next}))}
  const save=async()=>{
@@ -77,6 +79,10 @@ export default function CustomerLookScreen() {
        <Field label="背景の色"><ColorWell disabled={!canEdit||saving} label="背景の色" value={draft.backgroundColor??customerPalette(DEFAULT_CUSTOMER_LOOK).background} allowAlpha={false} allowClear={false} onChange={value=>value&&patch({backgroundColor:value})}/></Field>
        <Field label="見出しの書体"><Select disabled={!canEdit||saving} aria-label="見出しの書体" value={draft.headingFont} onChange={headingFont=>patch({headingFont:headingFont as CustomerLook['headingFont']})} options={[{value:'default',label:'型に合わせる'},{value:'mincho',label:'明朝'},{value:'marugothic',label:'丸いゴシック'},{value:'sans',label:'ゴシック'}]}/></Field>
      </>:<DisclosureNote>型の色と書体を使っています。自分で決めるときは、上の「カスタム」を選んでください。</DisclosureNote>}</Disclosure>
+    </Card>
+    <Card padding="roomy" layout="vertical" gap="normal"><SectionHeader title="予約画面の表示" helpLabel="予約画面の表示の説明" help="この店の予約画面（人・席・フォーム内の枠・教室のクラス・イベント）に効きます。すべてのスタイルで設定できます。イベントでキャンセル待ちを使わない設定の場合は、この設定をオンにしても待ちを受け付けません。"/>
+     <ToggleField checked={draft.showFullSlots!==false} lockedReason={permissionReason} disabled={saving||role===null} onChange={showFullSlots=>patch({showFullSlots,...(!showFullSlots?{waitlistEnabled:false}:{})})}>満席の日・満席の時間を表示する</ToggleField>
+     <ToggleField checked={draft.showFullSlots!==false&&draft.waitlistEnabled!==false} lockedReason={permissionReason} disabled={saving||role===null||draft.showFullSlots===false} description={draft.showFullSlots===false?'満席を表示しないときは、空いたら知らせるも使えません。':undefined} onChange={waitlistEnabled=>patch({waitlistEnabled})}>空いたら知らせるを使う</ToggleField>
     </Card>
    </>}
  </SettingsPage><UnsavedLeaveDialog open={guard.leaveTarget !== null} busy={saving} subject="デザインの変更" onSave={save} onConfirm={guard.confirmLeave} onCancel={guard.cancelLeave}/></SaveErrorScope>

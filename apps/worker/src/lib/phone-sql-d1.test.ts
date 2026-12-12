@@ -11,6 +11,8 @@ it('実D1の深さ制限内でも旧番号の同時3件上限と別アカウン�
     const db = await mf.getD1Database('DB') as unknown as D1Database;
     await db.batch([
       db.prepare('CREATE TABLE rt_stores (id TEXT PRIMARY KEY, line_account_id TEXT)'),
+      // 店舗の表示・待ち受付設定は未登録（既定ON）。本体と同じ設定参照を通す。
+      db.prepare('CREATE TABLE account_settings (id TEXT PRIMARY KEY, line_account_id TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, UNIQUE(line_account_id, key))'),
       db.prepare("CREATE TABLE booking_waitlist (status TEXT, finish_reason TEXT, updated_at TEXT, starts_at TEXT, hold_expires_at TEXT, line_account_id TEXT)"),
       db.prepare("CREATE TABLE rt_seat_waitlist (id TEXT PRIMARY KEY, store_id TEXT, starts_at TEXT, guest_count INTEGER, customer_name TEXT, customer_phone TEXT, line_uid TEXT, identity_key TEXT, ends_at TEXT, created_at TEXT, status TEXT DEFAULT 'waiting', finish_reason TEXT, updated_at TEXT, hold_expires_at TEXT)"),
       db.prepare('CREATE TABLE rt_closures (id TEXT, store_id TEXT, archived_at TEXT, periods_json TEXT, start_date TEXT, start_time TEXT)'),

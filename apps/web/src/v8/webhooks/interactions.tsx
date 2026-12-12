@@ -607,11 +607,11 @@ function InteractionDialog({ item, techOpen, setTechOpen, canRetry, retrying, bu
             </dd>
           </div>
         </dl>
-        <DialogFormRow layout="actions"><Button onClick={() => setTechOpen(!techOpen)}>
+        <DialogFormRow layout="actions" align="center"><Button onClick={() => setTechOpen(!techOpen)}>
           <FileCode size={16} aria-hidden="true" />{techOpen ? '技術的な記録を閉じる' : '技術的な記録を開く'}
         </Button></DialogFormRow>
         {techOpen ? <div className={styles.dialogJson}><LogRecordJson value={jsonRecord(item)} label="この記録" canCopy={canRetry} /></div> : null}
-        <p className={styles.dialogNote}>接続先URL、秘密値、送受信の本文は、この記録には表示しません。</p>
+        <DialogFormRow align="center"><p className={styles.dialogNote}>接続先URL、秘密値、送受信の本文は、この記録には表示しません。</p></DialogFormRow>
       </div>
     </Dialog>
   )

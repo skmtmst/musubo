@@ -14,10 +14,10 @@ import styles from './line-preview.module.css'
 import TruncatedText from './truncated-text'
 
 export interface LinePreviewProps {
-  /** 互換用。どの画面も共通の短い枠で、幅と高さに合わせて中身ごと収める。 */
+  /** 互換用。共通の短い枠を下限にし、右欄の残り高まで内容に合わせて伸ばす。 */
   fit?: boolean
   scaleToFit?:boolean
-  /** 互換用。falseでも長い枠には戻さない。 */
+  /** 互換用。固定の長い枠へは戻さず、内容と残り高から共通部品が決める。 */
   compact?:boolean
   /** 枠の中身。各画面の吹き出し・カードをそのまま渡す。 */
   children?: ReactNode
@@ -63,7 +63,7 @@ export default function LinePreview({
 
 
   /*
-   * ★V8（夕15・cfVyj）：全画面共通の短いスマホの枠 330×410。題は外の上、
+   * ★V8（夕15・cfVyj）：全画面共通のスマホの枠（下限330×410）。題は外の上、
    * 届く日時はトークの中の日付の札の位置、中身はトークの中だけが
    * 縦に送れる。見た目は line-preview.module.css の v8 節に集める。
    */
@@ -76,7 +76,7 @@ export default function LinePreview({
           <span>{title}</span>
           {note ? <HelpTip label="LINEでの見え方の説明">{note}</HelpTip> : null}
         </p> : null}
-        <PhonePreviewScale enabled scale={scaled.scale}><div className={styles.phone} data-compact="true" data-line-preview-part="device-frame">
+        <PhonePreviewScale enabled scale={scaled.scale}><div className={styles.phone} data-compact="true" data-line-preview-part="device-frame" style={{ height: scaled.height }}>
           <div className={styles.screen}>
             <div className={styles.statusBar}>
               <span className={styles.clock}>9:41</span>
@@ -94,7 +94,7 @@ export default function LinePreview({
               <Phone size={16} aria-hidden="true" />
               <Menu size={16} aria-hidden="true" />
             </div>
-            <div className={styles.talk} data-line-preview-part="talk">
+            <div className={styles.talk} data-line-preview-part="talk" data-phone-preview-content>
               {/* リッチメニューの見本（gobhu）はトークが空で、日付の札も無い。届く日時を渡したときだけ出す。 */}
               {richMenu && caption === undefined ? null : <p className={styles.dateChip}><span>{caption ?? '今日'}</span></p>}
               {empty ? (

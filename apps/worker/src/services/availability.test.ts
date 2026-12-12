@@ -1793,3 +1793,45 @@ describe('(a) 受付期間の最終日は表示と判定で同じ', () => {
     expect(checked.reasons).toContain('booking_window');
   });
 });
+
+describe('お客さま向け：選べない日の理由（締切と満席）', () => {
+  const params = { lineAccountId: 'A1', menuId: 'M1', staffId: 'S1', from: '2026-05-09', to: '2026-05-09', now: new Date('2026-05-08T00:00:00Z'), minLeadTimeMinutes: 60, applyStoreRules: true, includeFullSlots: true };
+  const shifts = [{ staff_id: 'S1', work_date: '2026-05-09', start_time: '10:00', end_time: '12:00' }];
+  const fixture = (over: Partial<StubData> = {}) => stubDB({ menu: MENU_BASIC, staff: STAFF_S1, shifts, ...over });
+  test('予約0件でも店の締切を越えた日は受付終了。従来どおり枠は返さない', async () => {
+    const result = await getAvailability(fixture({ store: { cutoff_minutes_before: 2880 } }), params);
+    expect(result.by_staff[0].slots).toEqual([]);
+    expect(result.by_staff[0].unavailable_dates).toEqual({ '2026-05-09': 'past_cutoff' });
+    expect(result.closed_dates).toEqual([]);
+  });
+  test('メニュー独自の受付期間を越えた日は店舗の期間内でも受付期間外', async () => {
+    const result = await getAvailability(fixture({ menu: { ...MENU_BASIC, booking_window_days: 0 }, store: { booking_window_days: 60 } }), params);
+    expect(result.by_staff[0].unavailable_dates).toEqual({ '2026-05-09': 'booking_window' });
+    expect(result.by_staff[0].slots).toEqual([]);
+  });
+  test.each([true, false])('満席理由を返しても従来の枠一覧を変えない：includeFullSlots=%s', async includeFullSlots => {
+    const result = await getAvailability(fixture({ bookings: [{ staff_id: 'S1', starts_at: '2026-05-09T01:00:00Z', block_ends_at: '2026-05-09T03:00:00Z' }] }), { ...params, includeFullSlots });
+    expect(result.by_staff[0].unavailable_dates).toEqual({ '2026-05-09': 'full' });
+    expect(result.by_staff[0].slots).toHaveLength(includeFullSlots ? 3 : 0);
+    expect(result.by_staff[0].slots.every(s => s.state === 'full')).toBe(true);
+  });
+  test('一部が締切でも残りに空きがあれば日全体を受付終了にしない（締切ちょうどは受付内）', async () => {
+    const result = await getAvailability(fixture(), { ...params, now: new Date('2026-05-09T01:30:00Z'), minLeadTimeMinutes: 0 });
+    expect(result.by_staff[0].unavailable_dates).toEqual({});
+    expect(result.by_staff[0].slots.map(s => s.start)).toEqual(['10:30', '11:00']);
+  });
+  test.each([
+    [{ shifts: [] }, 'regular_closed'],
+    [{ exceptions: [closedException()] }, 'exception_closed'],
+    [{ menuResources: [{ id: 'R', capacity: null, quantity: 1 }] }, 'unavailable'],
+  ] as Array<[Partial<StubData>, string]>)('休み・臨時休業・設定不正を満席と混同しない：%s', async (over, reason) => {
+    const result = await getAvailability(fixture(over), params);
+    expect(result.by_staff[0].unavailable_dates).toEqual({ '2026-05-09': reason });
+  });
+  test('担当ごとに理由を返し、別の担当の空きを閉じない', async () => {
+    const result = await getAvailability(fixture({ staff: [...STAFF_S1, { id: 'S2', display_name: '担当2', is_designation_optional: 0 }], shifts: [...shifts, { ...shifts[0], staff_id: 'S2' }], exceptions: [closedException({ scope_kind: 'staff', scope_id: 'S1' })] }), { ...params, staffId: undefined });
+    expect(result.by_staff[0].unavailable_dates).toEqual({ '2026-05-09': 'exception_closed' });
+    expect(result.by_staff[1].unavailable_dates).toEqual({});
+    expect(result.by_staff[1].slots).toHaveLength(3);
+  });
+});

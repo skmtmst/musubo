@@ -338,7 +338,7 @@ export default function StaffNewV8() {
             <PhoneStaffStep menu={previewMenu} staff={previewStaff} draft={draftStaff} designationFree={designationFree}
               status={menusLoading || staffPreviewLoading ? 'loading' : menusError || staffPreviewError ? 'error' : 'ready'} /></>}>{previewUrl ? <Button href={previewUrl} external><Smartphone size={16} aria-hidden="true" />お客さまに見える画面を確かめる</Button> : null}
 
-            {previewUrl ? null : <Notice appearance="embedded" tone="info">このアカウントには予約画面のURLがまだありません</Notice>}</PreviewFirst>
+            {previewUrl ? null : <Notice tone="info">このアカウントには予約画面のURLがまだありません</Notice>}</PreviewFirst>
           </>}
           footerActions={<>
             <Button href="/booking/menus?tab=staff">キャンセル</Button>
@@ -385,13 +385,13 @@ export default function StaffNewV8() {
 
           <Card variant="form" gap="normal" aria-labelledby="bs-card-menus">
             <CardHeader size="stacked" title="予約を受けられるメニュー" titleId="bs-card-menus" />
-            <Notice appearance="embedded" tone="info">選んだメニューだけ、このスタッフを指名できます。1つも選ばないと予約画面に出ません。</Notice>
+            <Notice tone="info">選んだメニューだけ、このスタッフを指名できます。1つも選ばないと予約画面に出ません。</Notice>
             {menusLoading ? <span aria-busy="true"><span className="sr-only">メニューを読み込んでいます</span>
               <DelayedSkeleton loading skeleton={<Skeleton width="100%" height={36} />} /></span>
             : menusError !== null ? <ListState kind="error" title="メニューを読み込めませんでした"
               description={isForbiddenOrRateLimited(menusError) ? undefined : '通信の不具合などでメニュー一覧を読み込めませんでした。入力した内容はそのまま残っています。「もう一度読み込む」を押してください。'}
               error={menusError} onRetry={() => setMenusReloadKey(value => value + 1)} />
-            : menus.length === 0 ? <Notice appearance="embedded" tone="info" action={<Button variant="text" size="inline" href="/booking/menus">メニューへ →</Button>}>まだメニューがありません。先に予約設定の「メニュー」から登録してください。</Notice>
+            : menus.length === 0 ? <Notice tone="info" action={<Button variant="text" size="inline" href="/booking/menus">メニューへ →</Button>}>まだメニューがありません。先に予約設定の「メニュー」から登録してください。</Notice>
             : <Field label="予約を受けられるメニュー" required error={fieldErrors.menus && offered.size === 0 ? fieldErrors.menus : undefined}>
                 <EntitySelect aria-label="予約を受けられるメニュー" noun="予約メニュー" size="full" values={[...offered]}
                   onChange={(ids) => setOffered(new Set(ids))} invalid={!!fieldErrors.menus && offered.size === 0}
@@ -401,14 +401,14 @@ export default function StaffNewV8() {
 
           <Card variant="form" gap="normal" aria-labelledby="bs-card-accept">
             <CardHeader size="stacked" title="受付と表示" titleId="bs-card-accept" />
-            <Notice appearance="embedded" tone="info">最初は店舗の営業時間に合わせます。個別に変えるときは、登録後に「勤務とシフト」で調整できます。</Notice>
+            <Notice tone="info">最初は店舗の営業時間に合わせます。個別に変えるときは、登録後に「勤務とシフト」で調整できます。</Notice>
             <Field label="「指名なし」の枠にも含める" note="お客さまが担当者を選ばなかったときの割り当て先になります。"><SaveErrorField names={["isDesignationOptional", "is_designation_optional"]}>
               <Toggle checked={isDesignationOptional} onChange={setIsDesignationOptional} label="「指名なし」の枠にも含める" disabled={saving} />
             </SaveErrorField></Field>
             <Field label="登録したらすぐ予約を受ける" note="オフにすると予約画面に出ません。"><SaveErrorField names={["isActive", "is_active"]}>
               <Toggle checked={isActive} onChange={setIsActive} label="登録したらすぐ予約を受ける" disabled={saving} />
             </SaveErrorField></Field>
-            <Notice appearance="embedded" tone="info">予約枠の色は現在グリーンで固定です。カレンダーでの見分けに使います。</Notice>
+            <Notice tone="info">予約枠の色は現在グリーンで固定です。カレンダーでの見分けに使います。</Notice>
             {canEditFee ? (
               <Field label="指名料" htmlFor="bs-fee" optional note="お客さまが指名したときだけ掛かります。指名なしで自動で割り当てたときは掛かりません。">
                 <SaveErrorField names={["nominationFee", "nomination_fee"]}><NumberInput id="bs-fee" short unit="円" aria-label="指名料"
@@ -424,7 +424,7 @@ export default function StaffNewV8() {
 
           <Card variant="form" gap="normal" aria-labelledby="bs-card-member">
             <CardHeader size="stacked" title="ログインユーザーとのひも付け" titleId="bs-card-member" />
-            <Notice appearance="embedded" tone="info">ひも付けると、その人が左メニュー「自分の勤務」で、このスタッフのシフト・休憩・Google カレンダーを決められます。</Notice>
+            <Notice tone="info">ひも付けると、その人が左メニュー「自分の勤務」で、このスタッフのシフト・休憩・Google カレンダーを決められます。</Notice>
             {membersLoading ? <span aria-busy="true"><span className="sr-only">ログインユーザーを読み込んでいます</span>
               <DelayedSkeleton loading skeleton={<Skeleton width="100%" height={36} />} /></span>
             : membersError !== null ? <ListState kind="error" title="ログインユーザーを読み込めませんでした"

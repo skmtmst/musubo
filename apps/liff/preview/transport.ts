@@ -21,7 +21,7 @@ export function createPreviewTransport(config: PreviewConfig, now = new Date()):
       if (path === '/api/liff/customer-look') return ok({ look: config.look, version: 0, settings: customerLookPublicSettings(config.look) });
       if (path === '/api/liff/booking/me') return json({upcoming:[],past:[]});
       if (path === '/api/liff/booking/me/sample-booking/reminders') return json({timeZone:'Asia/Tokyo',reminders:[]});
-      if (path.endsWith('/booking/settings')) return json({ approval_mode: 'automatic', cancel_deadline_minutes_before: 1440, liff_calendar_mode: 'week-first', booking_window_days: 60 });
+      if (path.endsWith('/booking/settings')) return json({ ...customerLookPublicSettings(config.look), approval_mode: 'automatic', cancel_deadline_minutes_before: 1440, liff_calendar_mode: 'week-first', booking_window_days: 60 });
       if (path.endsWith('/booking/menus')) return json({ menus: [menu] });
       if (path.endsWith('/booking/last-booking')) return json({ available: false });
       if (path === '/api/liff/booking/menus/sample-menu/staff') return json({ staff: [staff] });
@@ -29,19 +29,19 @@ export function createPreviewTransport(config: PreviewConfig, now = new Date()):
       if (path.endsWith('/cost-estimate')) return ok({ cancellation: { enabled: false, version: 0, price: menu.base_price, cardRequired: false, noShowPercent: 0, freeUntil: null, tiers: [{beforeHours: 24,percent: 0},{beforeHours: 0,percent: 0}] }, deposit: { amount: 0 } });
       if (path.endsWith('/booking/availability')) {
         const from = url.searchParams.get('from') ?? date;
-        return json({ by_staff: [{ staff_id: staff.id, slots: Array.from({ length: 5 }, (_, i) => ({ date: jstDateOffset(i, new Date(`${from}T03:00:00Z`)), start: '13:00', end: '14:00', remaining: 2 })) }] });
+        return json({ by_staff: [{ staff_id: staff.id, slots: Array.from({ length: 5 }, (_, i) => ({ date: jstDateOffset(i, new Date(`${from}T03:00:00Z`)), start: '13:00', end: '14:00', remaining: 2 })).concat(config.look.showFullSlots===false?[]:[{date:from,start:'14:00',end:'15:00',remaining:0}]) }] });
       }
       if (path.includes('/restaurant/link/')) return ok({ id: 'sample-store', name: config.accountName, timezone: 'Asia/Tokyo', reservationForm: {version: 0, definition: defaultRestaurantReservationForm()} });
       if (path.endsWith('/restaurant/courses')) return ok([{ id: 'sample-course', name: '季節のコース', price: 5000, durationMinutes: 120, allergens: [] }]);
       if (path.endsWith('/restaurant/referrals') || path.endsWith('/restaurant/reservations')) return ok([]);
       if (path.endsWith('/restaurant/availability')) {
         const day = url.searchParams.get('date') ?? date;
-        return ok({ storeId: 'sample-store', date: day, guestCount: Number(url.searchParams.get('guestCount') ?? 2), slots: ['18:00', '19:00'].map(hm => ({ startsAt: new Date(`${day}T${hm}:00+09:00`).toISOString(), endsAt: new Date(Date.parse(`${day}T${hm}:00+09:00`) + 7200000).toISOString(), available: true, remainingTables: 3, seatTypes: ['table'] })), cancelDeadlineMinutesBefore: 120, cutoffMinutesBefore: 0 });
+        return ok({ storeId: 'sample-store', date: day, guestCount: Number(url.searchParams.get('guestCount') ?? 2), slots: (config.look.showFullSlots===false?['18:00','19:00']:['18:00','19:00','20:00']).map(hm => ({ startsAt: new Date(`${day}T${hm}:00+09:00`).toISOString(), endsAt: new Date(Date.parse(`${day}T${hm}:00+09:00`) + 7200000).toISOString(), available: hm!=='20:00', remainingTables: hm==='20:00'?0:3, ...(hm==='20:00'?{unavailableReason:'full'}:{}), seatTypes: ['table'] })), cancelDeadlineMinutesBefore: 120, cutoffMinutesBefore: 0 });
       }
       if (path.endsWith('/restaurant/menu')) return ok({ storeId: 'sample-store', storeName: config.accountName, items: [], bookingUrl: null });
       if (path === '/api/liff/events/me') return json({ items: [] });
-      if (path.endsWith('/events/sample-event/slots')) return json({ items: [{ id: 'sample-slot', starts_at: start, ends_at: end, capacity: 10, remaining: 5 }] });
-      if (path.endsWith('/events/sample-event')) return json({ id: 'sample-event', name: '体験イベント', venue_name: config.accountName, venue_url: null, image_url: null, description: '初めての方もご参加いただけます。', requires_approval: 0, waitlist_enabled: 0, max_bookings_per_friend: null, cancel_deadline_hours_before: 24, base_price: 0 });
+      if (path.endsWith('/events/sample-event/slots')) return json({ items: [{ id: 'sample-slot', starts_at: start, ends_at: end, capacity: 10, remaining: 5 },...(config.look.showFullSlots===false?[]:[{id:'sample-full-slot',starts_at:end,ends_at:new Date(Date.parse(end)+3600000).toISOString(),capacity:10,remaining:0}])] });
+      if (path.endsWith('/events/sample-event')) return json({ id: 'sample-event', name: '体験イベント', venue_name: config.accountName, venue_url: null, image_url: null, description: '初めての方もご参加いただけます。', requires_approval: 0, waitlist_enabled: config.look.showFullSlots!==false&&config.look.waitlistEnabled!==false?1:0, max_bookings_per_friend: null, cancel_deadline_hours_before: 24, base_price: 0 });
     }
     if (method === 'POST') {
       const body = typeof init?.body === 'string' ? JSON.parse(init.body) as Record<string, unknown> : {};
@@ -51,7 +51,7 @@ export function createPreviewTransport(config: PreviewConfig, now = new Date()):
         return ok(held);
       }
       if (path === '/api/liff/restaurant/reservations/sample-booking/confirm' && held) return ok({ ...held, status: 'confirmed', version: 2, holdExpiresAt: null });
-      if (path === '/api/liff/events/sample-event/bookings') return json({ id: 'sample-booking', status: 'confirmed' });
+      if (path === '/api/liff/events/sample-event/bookings') {if(body.slot_id==='sample-full-slot')return config.look.showFullSlots!==false&&config.look.waitlistEnabled!==false?json({waitlisted:true,slot_id:body.slot_id}):json({error:'waitlist_disabled'},403);return json({ id: 'sample-booking', status: 'confirmed' });}
     }
     return json({ success: false, error: 'preview_request_not_supported' }, 400);
   }) as typeof fetch;

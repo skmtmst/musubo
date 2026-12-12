@@ -57,13 +57,13 @@ export default function SeatMine({
                 <p className="mt-1 text-xs leading-[18px] text-liff-sub">
                   {`取り消し・変更は${deadlineText(b.startsAt, cancelDeadlineMinutesBefore, timeZone)} まで`}
                 </p>
-                <div className="mt-3"><ActionGroup>
+                <div className="mt-3"><ActionGroup equalWidth>
                   {b.status === 'confirmed' && (
-                    <Button variant="secondary" onClick={() => onChange(b)}>
+                    <Button variant="card-action" onClick={() => onChange(b)}>
                       日時・人数を変える
                     </Button>
                   )}
-                  <Button variant="secondary" onClick={() => onCancel(b)}>
+                  <Button variant="card-danger" onClick={() => onCancel(b)}>
                     取り消す
                   </Button>
                 </ActionGroup></div>
