@@ -31,7 +31,7 @@ import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
-import Pagination from '@/components/shared/pagination'
+import Pagination, { paginationSummary } from '@/components/shared/pagination'
 import SearchField from '@/components/shared/search-field'
 import Select from '@/components/shared/select'
 import { api, fetchApi, type EcNotificationRun } from '@/lib/api'
@@ -256,12 +256,9 @@ export default function RunsTab({ lineAccountId, mode }: { lineAccountId: string
 
     {visibleState === 'ready' && items.length > 0 ? (
       <>
-        <p className={styles.minor}>{`このページ内の絞り込み：${formatNumber(visibleItems.length)}件（対象 ${formatNumber(items.length)}件）`}</p>
-        {mode === 'failures'
-          ? <Notice tone="info" icon={null}>個人の既読は見られません。試行回数と次の再試行予定は送信台帳の記録を表示します。検索と絞り込みは表示中のページの中だけに効きます。</Notice>
-          : <p className={styles.minor}>表示中の20件を絞り込み</p>}
+        {mode === 'failures' ? <Notice tone="info" icon={null}>個人の既読は見られません。試行回数と次の再試行予定は送信台帳の記録を表示します。検索と絞り込みは表示中のページの中だけに効きます。</Notice> : null}
         <Pagination page={page} pageCount={pageCount} onPageChange={setPage}
-          range={{ total, first: (page - 1) * PAGE_SIZE + 1, last: Math.min(page * PAGE_SIZE, total) }} />
+          summary={<><span>{paginationSummary(total, (page - 1) * PAGE_SIZE + 1, Math.min(page * PAGE_SIZE, total))}</span>{' '}<span>{`（このページ内の絞り込み：${formatNumber(visibleItems.length)}／${formatNumber(items.length)}件）`}</span></>} />
       </>
     ) : null}
 

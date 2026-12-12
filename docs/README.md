@@ -1878,3 +1878,5 @@
 
 - [回答の詳細欄で、操作名を省略せず縦に並べるようにしました。](release-log/unreleased/0000-kenta-ds051-response-actions-1212.md)
 - [表の操作の見出しの修正](release-log/unreleased/0000-kenta-grid-action-headings-1212.md)
+
+- [設定画面の値・件数・選択肢・操作位置を整理](release-log/unreleased/0000-kenta-settings-readability.md)

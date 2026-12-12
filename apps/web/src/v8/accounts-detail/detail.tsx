@@ -302,7 +302,7 @@ export default function AccountDetailV8() {
               </Row>
               {/* 登録の内容は1枚のカードにまとめる（つづきで割らない）。 */}
               <Row label="友だち数"><span title={capacityDetails(account)}>{friendsLine(account)}</span></Row>
-              <Row label="状態"><span className={styles.end}><StatusBadge tone={state.tone}>{state.label}</StatusBadge></span></Row>
+              <Row label="状態"><StatusBadge tone={state.tone}>{state.label}</StatusBadge></Row>
               <Row label="国・地域">{account.country ?? emptyValue('unconfigured')}</Row>
               <Row label="役割メモ"><TruncatedText value={account.role ?? emptyValue('unconfigured')} /></Row>
             </Card>
@@ -322,14 +322,11 @@ export default function AccountDetailV8() {
                   action={canManage ? <Button type="button" onClick={() => setCredentials('login')}>差し替える</Button> : <Button type="button" lockedReason={manageLockReason} disabled={!manageLockReason}>差し替える</Button>}
                 />
               </Row>
-              <div className={styles.wide}>
-                <span className={styles.wideLabel}>チャネルアクセストークン</span>
-                <span className={styles.wideValue}>
-                  {account.channelAccessTokenConfigured
-                    ? tokenUpdatedAt ? `自動更新・最終更新 ${tokenUpdatedAt}` : '自動更新'
-                    : '未登録'}
-                </span>
-              </div>
+              <Row label="チャネルアクセストークン">
+                {account.channelAccessTokenConfigured
+                  ? tokenUpdatedAt ? `自動更新・最終更新 ${tokenUpdatedAt}` : '自動更新'
+                  : '未登録'}
+              </Row>
               <Row label="Webhookの利用" id="acd-webhook">
                 <span className={styles.inline}>
                   <StatusBadge tone={use.tone}>{use.label}</StatusBadge>
