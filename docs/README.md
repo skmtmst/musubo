@@ -18,14 +18,14 @@
 - [LINEプレビューのボタンの高さと色の修正履歴](release-log/unreleased/482-kenta-approval-images-1211.md)
 - [ローンチ前の修正履歴（download-sdk-event-fixes-1211）](release-log/unreleased/485-kenta-download-sdk-event-fixes-1211.md)
 - [通知・再送・試し送信・タグ保存の修正履歴](release-log/unreleased/489-kenta-worker-fixes-1211.md)
-- [右欄のプレビューを常時表示する対象一覧](preview-always-1212.md)
-- [短いスマホの見本への統一と利用画面一覧](phone-preview-size-1211.md)
-- [右欄のプレビューを先頭にする対象画面一覧](preview-first-1211.md)
-- [プレビューの表示順を変えた反映履歴](release-log/unreleased/486-kenta-preview-first-1211.md)
 - [LINE追加料金の確認で理由を区別する反映履歴](release-log/unreleased/470-kenta-hq-billing-worker-1211.md)
 - [ローンチ前の課金・振込・画像受付の修正履歴](release-log/unreleased/475-kenta-prelaunch-worker-1211.md)
 - [ローンチ前の修正履歴（deposit-noshow-fixes-1211）](release-log/unreleased/484-kenta-deposit-noshow-fixes-1211.md)
 - [申込・マイル承認・紹介上限・成果試算の修正履歴](release-log/unreleased/487-kenta-money-fixes-1211.md)
+- [右欄のプレビューを常時表示する対象一覧](preview-always-1212.md)
+- [短いスマホの見本への統一と利用画面一覧](phone-preview-size-1211.md)
+- [右欄のプレビューを先頭にする対象画面一覧](preview-first-1211.md)
+- [プレビューの表示順を変えた反映履歴](release-log/unreleased/486-kenta-preview-first-1211.md)
 - [面談メニューの会い方の保存修正履歴](release-log/unreleased/430-kenta-meeting-mode-save.md)
 - [一覧の道具の段と運営の前月比の表示修正](release-log/unreleased/401-kenta-list-inset-ops.md)
 - [カルーセル一覧と質問の動きの反映履歴](release-log/unreleased/407-kenta-carousel-qa-actions.md)
@@ -1802,20 +1802,20 @@
 
 - [ローンチ前の管理画面修正の反映履歴](release-log/unreleased/476-kenta-prelaunch-web-1211.md) — 確認 2026-12-11。
 - [広告費の記録の DB 変更ファイルを本番とそろえた反映履歴](release-log/unreleased/473-kenta-migration-500-align-1211.md) — 反映履歴、確認 2026-12-11。
+
+- [統括の料金画面の読み込み案内の反映履歴](release-log/unreleased/469-kenta-hq-billing-screens-1211.md)
+
+- [振込用CSVの再開の反映履歴](release-log/unreleased/477-kenta-prelaunch-payout-1211.md) — 確認 2026-12-11。
+
+- [試験モードの決済通知の要確認カード](release-log/unreleased/481-kenta-payment-notice-review-card-1211.md)
+
+- [返金の窓の見た目を統一](release-log/unreleased/483-kenta-refund-dialog-align-1211.md)
 - [友だち4タブの一覧配置・タブ下線の修正履歴](release-log/unreleased/472-kenta-friends-tabs.md) — 反映履歴、確認 2026-12-12。
 
 - [共通の選択帯の確認と保留事項](bulk-select-unify-1211.md)
 - [共通の選択帯の反映履歴](release-log/unreleased/491-kenta-bulk-select-unify-1211.md)
 
 - [E15・E18 の W3 取り込み](e15-e18-on-w3-1212.md)
-
-- [統括の料金画面の読み込み案内の反映履歴](release-log/unreleased/469-kenta-hq-billing-screens-1211.md)
-
-- [試験モードの決済通知の要確認カード](release-log/unreleased/481-kenta-payment-notice-review-card-1211.md)
 - [列車M1：統括の料金の修正履歴](release-log/unreleased/0000-kenta-train-m1-1212.md) — 反映履歴、確認 2026-12-12。
-
-- [振込用CSVの再開の反映履歴](release-log/unreleased/477-kenta-prelaunch-payout-1211.md) — 確認 2026-12-11。
 - [列車M2：紹介報酬の修正履歴](release-log/unreleased/0000-kenta-train-m2-1212.md) — 反映履歴、確認 2026-12-12。
-
-- [返金の窓の見た目を統一](release-log/unreleased/483-kenta-refund-dialog-align-1211.md)
 - [列車M3：予約・イベントのお金の修正履歴](release-log/unreleased/0000-kenta-train-m3-1212.md) — 反映履歴、確認 2026-12-12。
