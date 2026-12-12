@@ -163,3 +163,6 @@ export * from './line-message-parts.js';
 
 export * from './question-choice-actions.js';
 export * from './booking-notice-template.js';
+
+export * from './account-email.js';
+export { accountEmailFixtures } from './account-email-fixtures.js';
