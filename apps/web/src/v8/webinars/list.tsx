@@ -964,6 +964,11 @@ function WebinarList() {
 
   return (
     <SaveErrorScope errors={saveErrors}><ListPage
+      failure={!accountLoading && !loading && loadFailure && visibleItems.length === 0 ? <ListState
+        kind={loadFailure.kind} title={loadFailure.title} description={loadFailure.description}
+        onRetry={loadFailure.retryable ? () => { void refresh(); void refreshOverview(); void refreshFolders() } : undefined}
+        retrying={loading || refreshing}
+      /> : undefined}
       heightMode="content"
       skeleton
       help={<>{"録画やライブのセミナーをLINEで案内し、申込から視聴・相談までをつなげます。"}{`行の「…」から 参加者・分析・コメント演出${canEdit ? '・アーカイブ' : ''}。行を押すと右に詳細が出ます（↑↓で次の行へ）。`}{kpis.map((kpi) => kpi.help).join(" ")}</>}
@@ -1019,9 +1024,8 @@ function WebinarList() {
               icon={<kpi.icon size={16} aria-hidden="true" />}
               value={kpi.value}
               unit={kpi.value === null ? '' : kpi.unit}
-              detail={overviewFailure ? '集計を読み込めませんでした' : kpi.detail}
+              detail={overviewFailure ? undefined : kpi.detail}
               loading={accountLoading || overviewLoading}
-              onRetry={overviewFailure?.retryable && !overviewLoading ? () => void refreshOverview() : undefined}
             />
           ))}
         </KpiBand>

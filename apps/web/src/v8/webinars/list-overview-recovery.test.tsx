@@ -150,7 +150,8 @@ describe('V8 ウェビナー一覧の集計読み込みと失敗復帰', () => {
     expect(host.textContent).toContain('NEN活用スタートセミナー')
     const stats = host.querySelector('[data-template-region="stats"]') as HTMLElement
     expect(stats.textContent).toContain('集計を表示できませんでした。')
-    expect(stats.textContent).toContain('集計を読み込めませんでした')
+    expect(stats.textContent).not.toContain('集計を読み込めませんでした')
+    expect(within(stats).getAllByRole('button', { name: /集計を読み直す|もう一度読み込む/ })).toHaveLength(1)
     const retryBtn = within(stats).getByRole('button', { name: '集計を読み直す' })
     const listCallsBefore = listCalls
 

@@ -76,8 +76,10 @@ export function useRoutesOverview(accountId: string, controlled?: { days: number
   return { days, setDays, range, customRange, setRange, state }
 }
 
-export function RoutesFrame({ accountId, children, exportCsv, exportDisabled, exportDisabledReason, exportUnavailable = false, days: controlledDays, onDaysChange, customRange: controlledRange, onRangeChange }: {
+export function RoutesFrame({ accountId, children, failure, exportCsv, exportDisabled, exportDisabledReason, exportUnavailable = false, days: controlledDays, onDaysChange, customRange: controlledRange, onRangeChange }: {
   accountId: string
+  /** 子の主レポートの失敗は本文で一度だけ表示する。 */
+  failure?: (retryOverview: () => void) => ReactNode
   /** 期間を呼び出し側で持つとき（成果地点ごとのレポートは同じ期間で成果を読む）。 */
   days?: number
   onDaysChange?: (days: number) => void
@@ -107,6 +109,12 @@ export function RoutesFrame({ accountId, children, exportCsv, exportDisabled, ex
   useRegisterExport(onExport, disabled, exportReason, unavailable)
 
   if (!state.data || !overview) {
+    if (failure && !state.loading) return <div className={styles.body} data-gap="tab">
+    <div className={styles.toolbar}><RangePickerV8 customRange={customRange} onRangeChange={setRange} days={days} onChange={setDays} /></div>
+    {failure(state.retry)}
+  </div>
+
+
     return <div className={styles.body} data-gap="tab">
       <div className={styles.toolbar}><RangePickerV8 customRange={customRange} onRangeChange={setRange} days={days} onChange={setDays} /></div>
       {state.loading ? <ListState kind="loading" title="分析を読み込んでいます" /> : <ListState kind="error" error={state.errorCause} forbiddenDescription={forbiddenMessageForRole(staffRole, 'store', { error: state.errorCause })} description={state.errorCause ? undefined : state.error || undefined} onRetry={state.retry} />}

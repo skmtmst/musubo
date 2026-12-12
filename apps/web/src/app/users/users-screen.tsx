@@ -1,10 +1,12 @@
 'use client'
 
+import ListState from '@/components/shared/list-state'
+
 import { knownValue } from '@/lib/known-value'
 import { requestUnsavedAction } from '@/lib/unsaved-action'
 
 import { useCallback, useState } from 'react'
-import { CircleAlert, RotateCw, SearchX, UserPlus } from 'lucide-react'
+import { RotateCw, SearchX, UserPlus } from 'lucide-react'
 import Button from '@/components/shared/button'
 import Checkbox from '@/components/shared/checkbox'
 import KpiBand from '@/components/shared/kpi-band'
@@ -81,7 +83,7 @@ export default function UsersV8() {
     <div className={styles.board} data-design-node="ADjK8">
       <div className={styles.head}>
         <div className={styles.headText}>
-          <h2 className={styles.headTitle}>統合ユーザー</h2>
+          <h1 className={styles.headTitle}>統合ユーザー</h1>
           <p className={styles.headDescription}>
             結び付けて、同じ人として扱っている人の一覧です。間違えて結び付けたときは、ここで分けます。
           </p>
@@ -111,8 +113,8 @@ export default function UsersV8() {
       {/* 数の帯：3つのマス（ADjK8）。ページ内の数はその旨を添える。 */}
       <KpiBand>
         <KpiCard presentation="band" icon={null} title="統合ユーザー" aria-label="統合ユーザーの集計" value={uniquePeople} unit="人"
-          detail={<span title={summary.stats ? `紐付く友だち：${formatNumber(summary.stats.totalFollowing)}件（各アカウントの友だち登録）` : undefined}>{summary.status === 'loading' ? '読み込んでいます' : summary.status === 'error' ? '読み込めませんでした' : '重複を1人にまとめた数'}</span>}
-          onRetry={summary.status === 'error' ? () => void summary.load() : undefined} retryLabel="再読み込み" />
+          detail={<span title={summary.stats ? `紐付く友だち：${formatNumber(summary.stats.totalFollowing)}件（各アカウントの友だち登録）` : undefined}>{summary.status === 'loading' ? '読み込んでいます' : summary.status === 'error' ? (u.error ? '' : '読み込めませんでした') : '重複を1人にまとめた数'}</span>}
+          onRetry={summary.status === 'error' && !u.error ? () => void summary.load() : undefined} retryLabel="再読み込み" />
         <KpiCard presentation="band" icon={null} title="UID連携済み" value={u.loading || u.error ? null : linkedUidCount} unit="人"
           help="このページに出ている人のうち、LINE UIDを根拠にまとめている数です。" helpDisplay="question" detail="このページでUID確認済み" />
         <KpiCard presentation="band" icon={null} title="複数アカウントにいる" value={u.loading || u.error ? null : multiAccountCount} unit="人"
@@ -203,15 +205,8 @@ export default function UsersV8() {
             {u.error ? (
               <tr>
                 <td colSpan={5}>
-                  <div className={styles.stateCard} style={{ border: 0 }}>
-                    <span className={`${styles.stateIcon} ${styles.stateIconError}`}>
-                      <CircleAlert size={20} aria-hidden="true" />
-                    </span>
-                    <p className={styles.stateTitle}>統合ユーザーを読み込めませんでした</p>
-                    <Button type="button" variant="primary" onClick={() => u.load()} busyLabel="処理中…">
-                      もう一度試す
-                    </Button>
-                  </div>
+                  <ListState kind="error" title="統合ユーザーを読み込めませんでした"
+                    onRetry={() => { void u.load(); if (summary.status === 'error') void summary.load() }} />
                 </td>
               </tr>
             ) : u.loading && u.rows.length === 0 ? (
