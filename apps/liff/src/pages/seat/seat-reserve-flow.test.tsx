@@ -88,6 +88,7 @@ function open(entry = '/restaurant/reserve/tok') {
 }
 
 beforeEach(() => {
+  vi.mocked(api.bookingSettings).mockResolvedValue({liff_date_view:'list',booking_window_days:60});
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-10-07T00:00:00Z'));
   vi.mocked(seat.link).mockResolvedValue({ success: true, data: { id: 'st', name: '然 - NEN - 本店', timezone: 'Asia/Tokyo' } });
@@ -374,4 +375,20 @@ it('変更予約もリンクの店名を折り畳み外に出し、仮押さえ�
   fireEvent.click(screen.getByRole('button', { name: 'この内容に変える' }));
   await screen.findByText('ご予約を変更しました');
   expect(seat.reschedule).toHaveBeenCalledWith('booking-east', { expectedVersion: 9, startsAt: '2026-10-08T10:00:00.000Z', guestCount: 2, courseId: null });
+});
+
+it.each([false,true])('飲食店: 空いたら知らせる設定=%s',async enabled=>{
+ vi.mocked(api.bookingSettings).mockResolvedValue({liff_date_view:'list',booking_window_days:60,liff_waitlist_enabled:enabled});
+ open();await screen.findByRole('radio',{name:'19:30 満席'});
+ if(enabled)expect(await screen.findByRole('button',{name:'19:30 空いたら知らせる'})).toBeTruthy();
+ else expect(screen.queryByRole('button',{name:/空いたら知らせる/})).toBeNull();
+});
+
+it('表示設定の通信に失敗しても席の予約を開き、待ちの入口は出さない',async()=>{
+ vi.mocked(api.bookingSettings).mockRejectedValue(new Error('offline'));open();await screen.findByRole('radio',{name:'19:00 空きあり'});expect(screen.queryByRole('button',{name:/空いたら知らせる/})).toBeNull();
+});
+it('満席を隠した応答では満席を出さず、貸切を満席と呼ばない',async()=>{
+ vi.mocked(api.bookingSettings).mockResolvedValue({liff_date_view:'list',booking_window_days:60,liff_show_full_slots:false});
+ vi.mocked(seat.availability).mockImplementation(async(_s,date,guestCount)=>({success:true,data:{storeId:'st',date,guestCount,slots:slots(date).map(s=>s.available?s:{...s,unavailableReason:'private_event' as const}),cancelDeadlineMinutesBefore:120,cutoffMinutesBefore:60}}));
+ open();await screen.findByRole('radio',{name:'19:30 貸切'});expect(screen.queryByText(/は満席です/)).toBeNull();expect(screen.queryByRole('button',{name:/空いたら知らせる/})).toBeNull();
 });

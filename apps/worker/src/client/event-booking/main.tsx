@@ -397,6 +397,7 @@ export function ConfirmScreen({
       const code = e.body?.error;
       const msg = (() => {
         switch (code) {
+          case 'waitlist_disabled': return 'この店ではキャンセル待ちを受け付けていません。空いている日時を選び直してください。';
           case 'slot_full': return 'すでに満員になりました。別の日時をお選びください。';
           case 'over_friend_limit': return 'このイベントへの予約上限に達しています。';
           case 'slot_started': return 'この枠は既に開始されています。';
