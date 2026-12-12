@@ -1925,3 +1925,5 @@
 - [予約する相手の切り替えと通知チェック](release-log/unreleased/0000-kenta-booking-customer-choice.md)
 
 - [はじめの設定とメニュー画像の反映履歴](release-log/unreleased/0000-kenta-setup-card-density.md)
+
+- [一括配信の送る相手の確認](release-log/unreleased/0000-kenta-hq-send-audience.md)
