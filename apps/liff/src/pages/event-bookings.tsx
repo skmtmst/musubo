@@ -355,7 +355,7 @@ export default function EventBookings() {
                             )}
                             {style === 'lesson' && tab === 'upcoming' && b.makeup?.enabled
                               && (b.status === 'requested' || b.status === 'confirmed') && Date.parse(b.slot_starts_at) > Date.now()
-                              ? <Button variant="secondary" disabled={busy} onClick={() => { setAbsenceNotice(null); setAbsence(b); }}>欠席する</Button> : null}
+                              ? <Button variant="card-danger" disabled={busy} onClick={() => { setAbsenceNotice(null); setAbsence(b); }}>欠席する</Button> : null}
                       </Card>
                     </li>
                   );

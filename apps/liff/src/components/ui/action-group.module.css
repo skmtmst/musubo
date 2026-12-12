@@ -8,6 +8,9 @@
 
 /* 予約カードの並列操作。1つの時は全幅、2つなら同幅・同高。 */
 .equalWidth { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+@container (max-width: 336px) {
+  .equalWidth > :is(button, a) { padding-inline: var(--liff-space-2, 8px); font-size: 13px; }
+}
 @container (max-width: 280px) {
   .equalWidth > :is(button, a) { padding-inline: var(--liff-space-1, 4px); }
 }
