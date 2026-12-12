@@ -1867,3 +1867,7 @@
 - [予約元のその他の絞り込みを修正](release-log/unreleased/0000-kenta-fix-mid-worker-09-1212.md)
 
 - [開催後のイベント繰上げ承諾を修正](release-log/unreleased/0000-kenta-fix-mid-worker-10-1212.md)
+
+- [通知の記録と運用者へのお知らせを広く表示し、期間を選ぶ欄を読みやすくしました。](release-log/unreleased/0000-kenta-ds049-notifications-1212.md)
+
+

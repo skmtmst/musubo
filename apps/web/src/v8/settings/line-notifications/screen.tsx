@@ -1269,7 +1269,7 @@ function LineNotificationsPage() {
 
   return <SaveErrorScope errors={saveErrors}><SbSettingsScreen
     boardId={expandedSetting === null ? ({ customer: 'g3iDs', operator: 'u8xibp', failures: 'DrwMm', history: 'PZBVb' } as Record<string, string>)[tab] : undefined}
-    contentLayout={tab === 'customer' ? 'wide' : undefined}
+    contentLayout="wide"
     actions={tab === 'operator' && expandedSetting === null ? <>
       <CsvActionButton onClick={() => { if (canChange) setOperatorExportOpen(true) }} disabled={!selectedAccountId || !canChange} lockedReason={manageLockReason}>CSVで書き出す</CsvActionButton>
       <Button {...(canChange ? { href: "/line-notifications/operator/new" } : { disabled: true })} variant="primary" lockedReason={manageLockReason}><Plus aria-hidden="true" size={16} />運用者へのお知らせを作る</Button>
