@@ -131,3 +131,64 @@ it('イベントの下書きにも申込・取消・指定回を保存でき、�
   await expect(saveScenarioDraft(db, { scenarioId: 'scenario', lineAccountId: 'a', expectedVersion: 1, afterActions: [{ ...draftAction, params: { eventId: 'foreign' } }], staffId: 'owner' })).rejects.toThrow()
   await expect(saveScenarioDraft(db, { scenarioId: 'scenario', lineAccountId: 'a', expectedVersion: 1, afterActions: [{ ...draftAction, params: { eventId: 'e', slotId: 'foreign-slot' } }], staffId: 'owner' })).rejects.toThrow()
 })
+
+describe('イベント申込アクションの質問検証', () => {
+  const requiredQuestions = JSON.stringify([
+    { id: 'q_text', label: 'アレルギー', type: 'text', required: true, options: null },
+    { id: 'q_radio', label: '参加枠', type: 'radio', required: true, options: ['会場', 'オンライン'] },
+    { id: 'q_check', label: '希望資料', type: 'checkbox', required: true, options: ['入門', '実践'] },
+    { id: 'q_opt', label: '自由記入', type: 'textarea', required: false, options: null },
+  ])
+
+  it.each([
+    ['無回答（answers なし）', { eventId: 'e' }],
+    ['無回答（必須キー欠落）', { eventId: 'e', answers: { q_opt: 'メモ' } }],
+    ['文字欄が空白だけ', { eventId: 'e', answers: { q_text: '   \t\n ', q_radio: '会場', q_check: ['入門'] } }],
+    ['単一選択が空白だけ', { eventId: 'e', answers: { q_text: 'なし', q_radio: '   ', q_check: ['入門'] } }],
+    ['複数選択が空白要素だけ', { eventId: 'e', answers: { q_text: 'なし', q_radio: '会場', q_check: ['   '] } }],
+    ['単一選択が選択肢に無い値', { eventId: 'e', answers: { q_text: 'なし', q_radio: '現地集合', q_check: ['入門'] } }],
+    ['複数選択に選択肢に無い値を含む', { eventId: 'e', answers: { q_text: 'なし', q_radio: '会場', q_check: ['入門', '応用'] } }],
+  ])('必須質問が不備なら予約を作らず後続アクションへ進む: %s', async (_caseName, config) => {
+    raw.prepare(`UPDATE events SET questions_json = ? WHERE id = 'e'`).run(requiredQuestions)
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const result = await run(config)
+    expect(result.failed).toBe(1)
+    expect(bookings()).toEqual([])
+    expect(raw.prepare('SELECT COUNT(*) n FROM event_booking_reminders').get()).toEqual({ n: 0 })
+    followed()
+  })
+
+  it('INSERT直前に必須質問が追加されても無回答の予約を作らない', async () => {
+    const prepare = db.prepare.bind(db)
+    let changed = false
+    vi.spyOn(db, 'prepare').mockImplementation((sql) => {
+      if (!changed && sql.includes('INSERT OR IGNORE INTO event_bookings')) {
+        changed = true
+        raw.prepare(`UPDATE events SET questions_json = ? WHERE id = 'e'`).run(requiredQuestions)
+      }
+      return prepare(sql)
+    })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    expect((await run({ eventId: 'e' })).failed).toBe(1)
+    expect(bookings()).toEqual([])
+    followed()
+  })
+
+  it('任意の質問だけのイベントは無回答でも従来どおり申し込める', async () => {
+    const optionalOnly = JSON.stringify([
+      { id: 'q_opt1', label: '備考欄', type: 'text', required: false, options: null },
+      { id: 'q_opt2', label: '興味分野', type: 'checkbox', required: false, options: ['A', 'B'] },
+    ])
+    raw.prepare(`UPDATE events SET questions_json = ? WHERE id = 'e'`).run(optionalOnly)
+    expect((await run({ eventId: 'e' })).failed).toBe(0)
+    expect(bookings()).toEqual([{ friend_id: 'f1', slot_id: 'early', status: 'confirmed' }])
+    expect(raw.prepare('SELECT answer_snapshot_json FROM event_bookings').get()).toEqual({ answer_snapshot_json: null })
+  })
+
+  it('必須質問があるイベントでも取消アクションは既存申込を取り消せる', async () => {
+    seed('existing-1', 'f1', 'early', 'e')
+    raw.prepare(`UPDATE events SET questions_json = ? WHERE id = 'e'`).run(requiredQuestions)
+    expect((await run({ eventId: 'e', op: 'cancel' }, 'cancel-req')).failed).toBe(0)
+    expect(bookings()).toEqual([{ friend_id: 'f1', slot_id: 'early', status: 'cancelled' }])
+  })
+})

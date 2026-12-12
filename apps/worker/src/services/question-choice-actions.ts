@@ -1,4 +1,5 @@
 import { validateTemplateMessage } from './template-message-validation.js'
+import { checkAutomatedEventBookingConfig } from './event-questions.js'
 import { getTemplateById, validateScenarioActionReferences } from '@line-crm/db'
 import { questionActionsError, type QuestionChoiceAction } from '@line-crm/shared'
 import { isScenarioActionComplete } from '../features/scenarios/scenario-actions/index.js'
@@ -41,6 +42,10 @@ export async function prepareQuestionActions(db: D1Database, question: ScenarioQ
         if (!isScenarioActionComplete(action.actionType, action.config)) return '押したあとに行うことの設定を最後まで入力してください'
         const ref = await validateScenarioActionReferences(db, accountId, action.actionType, action.config)
         if (!ref.ok) return ref.issue.message
+        if (action.actionType === 'event_booking') {
+          const eventAnswers = await checkAutomatedEventBookingConfig(db, action.config, 'config')
+          if (!eventAnswers.ok) return eventAnswers.message
+        }
         if (action.actionType === 'send_template') {
           if (pin) {
             const template = await getTemplateById(db, String(action.config.templateId))

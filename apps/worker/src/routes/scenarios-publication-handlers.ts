@@ -1,4 +1,5 @@
 import { prepareQuestionActions } from '../services/question-choice-actions.js';
+import { checkAutomatedEventBookingConfig } from '../services/event-questions.js';
 import { parseQuestion } from '../features/scenarios/scenario-question/index.js';
 import { validateConditionForStorage } from './scenario-condition-validation.js';
 import type { ActionBody } from './scenario-action-input-types.js';
@@ -134,6 +135,17 @@ export const post__api_scenarios_id_actions_3 = async (c: Context<Env, "/api/sce
       c.env.DB, scenarioRow.line_account_id, actionType, body.config,
     );
     if (!refCheck.ok) return inputError(c, { success: false, error: refCheck.issue.message }, 400, ["actionType","config"]);
+    if (actionType === 'event_booking') {
+      const eventAnswers = await checkAutomatedEventBookingConfig(c.env.DB, body.config, 'config');
+      if (!eventAnswers.ok) {
+        return inputError(c, {
+          success: false,
+          code: eventAnswers.code,
+          error: eventAnswers.message,
+          fields: eventAnswers.fields,
+        }, 400);
+      }
+    }
 
     // 並び順を渡されなければ、同じ発火点の末尾に置く。
     let sortOrder = body.sortOrder;
@@ -212,6 +224,17 @@ export const put__api_scenarios_id_actions_actionId_4 = async (c: Context<Env, "
         c.env.DB, scenarioRow.line_account_id, existing.action_type, body.config,
       );
       if (!refCheck.ok) return inputError(c, { success: false, error: refCheck.issue.message }, 400, ["config"]);
+      if (existing.action_type === 'event_booking') {
+        const eventAnswers = await checkAutomatedEventBookingConfig(c.env.DB, body.config, 'config');
+        if (!eventAnswers.ok) {
+          return inputError(c, {
+            success: false,
+            code: eventAnswers.code,
+            error: eventAnswers.message,
+            fields: eventAnswers.fields,
+          }, 400);
+        }
+      }
       fields.push('config_json = ?');
       values.push(JSON.stringify(body.config));
     }

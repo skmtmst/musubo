@@ -4,6 +4,7 @@ import { getSlotsWithRemaining } from './event-availability.js'
 import { computeRemindersForBooking, insertRemindersForBooking, cancelPendingRemindersFor } from './event-booking-reminders.js'
 import { cancelByTrigger, enrollByTrigger } from './reminder-trigger.js'
 import { enqueueEventWaitlistPromotion } from './event-waitlist.js'
+import { hasUnparseableRequiredEventQuestions, inspectEventAnswers, parseEventQuestions, serializeAnswerSnapshot } from './event-questions.js'
 
 function stop(code: string, reason: string): never {
   throw new AutomationActionError(code, reason, false)
@@ -15,7 +16,7 @@ interface EventConfig {
   requires_approval: number; approval_deadline_hours: number; current_published_version_id: string | null
   max_bookings_per_friend: number | null; reminder_day_before_enabled: number; reminder_hours_before: number | null
   cancel_deadline_hours_before: number | null; confirmation_message_extra: string | null
-  entry_cutoff_hours_before: number | null; visible_tag_id: string | null
+  entry_cutoff_hours_before: number | null; visible_tag_id: string | null; questions_json: string | null
 }
 
 /** 回の指定が無ければ、開始時刻順で次に空いている回へ1人分申し込む。 */
@@ -79,6 +80,14 @@ export async function executeEventBookingAction(context: AutomationActionContext
     JOIN event_slots s ON s.id = b.slot_id WHERE b.id = ? AND b.friend_id = ? AND b.event_id = ? AND b.line_account_id = ?`)
     .bind(bookingId, friend.id, eventId, lineAccountId).first<{ id: string; slot_id: string; status: string; starts_at: string }>()
   if (!booking) {
+    const answerSnapshot = serializeAnswerSnapshot(params.answers)
+    if (!answerSnapshot.ok || hasUnparseableRequiredEventQuestions(event.questions_json)) {
+      stop('missing_required_answers', 'イベントの必須質問への回答が必要です')
+    }
+    const answerCheck = inspectEventAnswers(parseEventQuestions(event.questions_json), params.answers)
+    if (!answerCheck.ok) {
+      stop(answerCheck.code, 'イベントの必須質問への回答が必要です')
+    }
     if (event.visible_tag_id && !await db.prepare('SELECT 1 FROM friend_tags WHERE friend_id = ? AND tag_id = ?')
       .bind(friend.id, event.visible_tag_id).first()) stop('event_unavailable', 'この友だちはイベントの申込対象ではありません')
     const identity = computeIdentityKey(friend)
@@ -93,14 +102,15 @@ export async function executeEventBookingAction(context: AutomationActionContext
         venueName: event.venue_name, venueAddress: event.venue_address, venueUrl: event.venue_url,
         cancelDeadlineHoursBefore: event.cancel_deadline_hours_before, confirmationMessageExtra: event.confirmation_message_extra,
         approvalDeadlineHours: event.approval_deadline_hours, slotStartsAt: slot.starts_at, slotEndsAt: slot.ends_at })
-      // 空き・友だち上限・仮押さえ・二重申込の判定と作成を1つのSQLで行う。
+      // 空き・友だち上限・仮押さえ・二重申込・質問定義未変更の判定と作成を1つのSQLで行う。
       const inserted = await db.prepare(`INSERT OR IGNORE INTO event_bookings
         (id,line_account_id,event_id,slot_id,friend_id,status,requested_at,identity_key,party_size,
-         event_version_id,event_snapshot_json,approval_expires_at,first_participation,first_participation_attended_count,first_participation_checked_at)
-        SELECT ?1,?2,?3,s.id,?4,?5,?6,?7,1,?8,?9,?10,
+         answer_snapshot_json,event_version_id,event_snapshot_json,approval_expires_at,first_participation,first_participation_attended_count,first_participation_checked_at)
+        SELECT ?1,?2,?3,s.id,?4,?5,?6,?7,1,?14,?8,?9,?10,
           NOT EXISTS (SELECT 1 FROM event_bookings WHERE friend_id=?4 AND status='attended'),
           (SELECT COUNT(*) FROM event_bookings WHERE friend_id=?4 AND status='attended'),?6
         FROM event_slots s WHERE s.id=?11 AND s.event_id=?3 AND s.is_active=1 AND s.deleted_at IS NULL
+        AND EXISTS (SELECT 1 FROM events eq WHERE eq.id=?3 AND COALESCE(eq.questions_json,'')=COALESCE(?15,''))
         AND s.starts_at > ?12
         AND (s.capacity IS NULL OR s.capacity >
           COALESCE((SELECT SUM(party_size) FROM event_bookings WHERE slot_id=s.id AND status IN ('requested','confirmed')),0)
@@ -112,7 +122,8 @@ export async function executeEventBookingAction(context: AutomationActionContext
           + (SELECT COUNT(*) FROM event_waitlist WHERE event_id=?3 AND identity_key=?7 AND status IN ('offered','accepted')))`)
         .bind(bookingId, lineAccountId, eventId, friend.id, status, now, identity, event.current_published_version_id, snapshot,
           status === 'requested' ? new Date(Date.parse(now) + (event.approval_deadline_hours ?? 24) * 3600000).toISOString() : null,
-          slot.id, new Date(Date.parse(now) + (event.entry_cutoff_hours_before ?? 0) * 3600000).toISOString(), event.max_bookings_per_friend).run()
+          slot.id, new Date(Date.parse(now) + (event.entry_cutoff_hours_before ?? 0) * 3600000).toISOString(), event.max_bookings_per_friend,
+          answerSnapshot.json, event.questions_json).run()
       if (inserted.meta?.changes) { booking = { id: bookingId, slot_id: slot.id, status, starts_at: slot.starts_at }; break }
       // 同時再送が先に同じ申込を作った場合も成功として同じ回を使う。
       booking = await db.prepare(`SELECT b.id,b.slot_id,b.status,s.starts_at FROM event_bookings b JOIN event_slots s ON s.id=b.slot_id WHERE b.id=?`)
@@ -124,7 +135,17 @@ export async function executeEventBookingAction(context: AutomationActionContext
         JOIN event_slots s ON s.id=b.slot_id WHERE b.id=? AND b.friend_id=? AND b.event_id=? AND b.line_account_id=?`)
         .bind(bookingId, friend.id, eventId, lineAccountId).first<typeof booking>()
     }
-    if (!booking) stop('event_booking_unavailable', '申し込める空きがありません（満席・締切・重複・申込上限を確認してください）')
+    if (!booking) {
+      const latestEvent = await db.prepare('SELECT questions_json FROM events WHERE id = ?').bind(eventId).first<{ questions_json: string | null }>()
+      if (hasUnparseableRequiredEventQuestions(latestEvent?.questions_json)) {
+        stop('missing_required_answers', 'イベントの必須質問への回答が必要です')
+      }
+      const latestCheck = inspectEventAnswers(parseEventQuestions(latestEvent?.questions_json), params.answers)
+      if (!latestCheck.ok) {
+        stop(latestCheck.code, 'イベントの必須質問への回答が必要です')
+      }
+      stop('event_booking_unavailable', '申し込める空きがありません（満席・締切・重複・申込上限を確認してください）')
+    }
   }
   if (booking.status === 'confirmed') {
     await insertRemindersForBooking(db, booking.id, computeRemindersForBooking({ starts_at_utc: booking.starts_at,

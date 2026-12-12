@@ -3577,7 +3577,7 @@ describe('イベント申込のカスタム質問 (#841)', () => {
     ]);
   });
 
-  test('必須質問への回答が無い申込は 422 missing_required_answers', async () => {
+  test('必須質問への回答が無い申込は 400 missing_required_answers と欄別理由を返す', async () => {
     const state = {
       events: [baseEvent({
         id: 'e1',
@@ -3596,8 +3596,8 @@ describe('イベント申込のカスタム質問 (#841)', () => {
     idempotencyMocks.reserveEventIdempotency.mockResolvedValue({ kind: 'inserted' });
     const app = setupApp(state);
     const res = await book(app, { slot_id: 's1', answers: { q2: ['A'] } });
-    expect(res.status).toBe(422);
-    expect((await res.json()) as { error: string; code: string }).toEqual({ success: false, code: 'missing_required_answers', error: 'missing_required_answers', fields: {} });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ success: false, code: 'missing_required_answers', error: '未回答の必須項目があります。入力してからもう一度お試しください。', fields: { 'answers.q1': 'この項目を入力してください。' } });
     expect(state.bookings).toHaveLength(0);
   });
 

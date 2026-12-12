@@ -390,6 +390,8 @@ export function ConfirmScreen({
           case 'friend_not_found':
             return 'LINE 認証に失敗しました。一度トークルームに戻り、友だち追加が完了していることを確認してください。';
           case 'idempotent_in_progress': return '前回のリクエストを処理中です。少しお待ちください。';
+          case 'missing_required_answers': return '未回答の必須項目があります。入力してからもう一度お試しください。';
+          case 'invalid_answers': return '質問への回答を確認してください。';
           case 'duplicate_friend_booking': {
             const existing = (e.body as { existing?: { slot_starts_at?: string } } | undefined)?.existing;
             const when = formatEventDateTime(existing?.slot_starts_at, '');

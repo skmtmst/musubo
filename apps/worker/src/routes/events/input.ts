@@ -1,5 +1,12 @@
-import { normalizeEventQuestions } from '../event-input.js';
-import type { EventQuestion } from '../event-input.js';
+import {
+  EVENT_ANSWER_SNAPSHOT_MAX_BYTES,
+  hasUnparseableRequiredEventQuestions,
+  inspectEventAnswers,
+  parseEventQuestions,
+  serializeAnswerSnapshot,
+  validateEventAnswers,
+  type EventAnswerValidationResult,
+} from '../../services/event-questions.js';
 import { type Context } from 'hono';
 import type { Env } from '../../worker-env.js';
 import { getFolderById } from '@line-crm/db';
@@ -42,7 +49,15 @@ export function csvCell(value: unknown): string {
 
 export const EVENT_PARTY_SIZE_MAX = 20;
 
-export const EVENT_ANSWER_SNAPSHOT_MAX_BYTES = 16_384;
+export {
+  EVENT_ANSWER_SNAPSHOT_MAX_BYTES,
+  hasUnparseableRequiredEventQuestions,
+  inspectEventAnswers,
+  parseEventQuestions,
+  serializeAnswerSnapshot,
+  validateEventAnswers,
+  type EventAnswerValidationResult,
+};
 
 export const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -108,62 +123,6 @@ export function eventBookingSnapshot(
     slotStartsAt: slot.starts_at,
     slotEndsAt: slot.ends_at ?? null,
   });
-}
-
-export function serializeAnswerSnapshot(value: unknown): { ok: true; json: string | null } | { ok: false } {
-  if (value == null) return { ok: true, json: null };
-  if (typeof value !== 'object' || Array.isArray(value)) return { ok: false };
-  try {
-    const json = JSON.stringify(value);
-    if (new TextEncoder().encode(json).byteLength > EVENT_ANSWER_SNAPSHOT_MAX_BYTES) {
-      return { ok: false };
-    }
-    return { ok: true, json };
-  } catch {
-    return { ok: false };
-  }
-}
-
-export function parseEventQuestions(json: unknown): EventQuestion[] {
-  if (typeof json !== 'string' || !json) return [];
-  try {
-    const parsed = JSON.parse(json);
-    const n = normalizeEventQuestions(parsed);
-    return n.ok ? n.questions : [];
-  } catch {
-    return [];
-  }
-}
-
-/**
- * 必須質問への回答が揃っているか。回答の形は「質問id → 文字列(単一選択)・
- * 文字列配列(複数選択)」。定義に無い質問idへの回答は保存だけして無視する
- * (公開中に質問を編集された場合のずれを許容するため)。
- */
-export function validateEventAnswers(
-  questions: EventQuestion[],
-  answers: unknown,
-): boolean {
-  if (questions.length === 0) return true;
-  if (answers == null) {
-    return questions.every((q) => !q.required);
-  }
-  if (typeof answers !== 'object' || Array.isArray(answers)) return false;
-  const map = answers as Record<string, unknown>;
-  for (const q of questions) {
-    const a = map[q.id];
-    const empty = a == null
-      || (typeof a === 'string' && a.trim() === '')
-      || (Array.isArray(a) && a.length === 0);
-    if (q.required && empty) return false;
-    if (empty) continue;
-    if (q.type === 'checkbox') {
-      if (!Array.isArray(a) || !a.every((x) => typeof x === 'string')) return false;
-    } else if (typeof a !== 'string') {
-      return false;
-    }
-  }
-  return true;
 }
 
 export async function resolveAccountIdFromLiff(c: Context<Env>): Promise<string | null> {

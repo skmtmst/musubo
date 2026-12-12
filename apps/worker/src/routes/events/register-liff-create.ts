@@ -21,7 +21,7 @@ import { dispatchAutomationEventWithLogging } from '../../features/automations/a
 import { applyActionScoreEvent } from '../../services/action-score-events.js';
 import { resolveLineCredential } from '@line-crm/db';
 import { getEventOccurrenceUsedSeats } from '../../services/event-waitlist.js';
-import { resolveAccountIdFromLiff, EVENT_PARTY_SIZE_MAX, serializeAnswerSnapshot, validateEventAnswers, parseEventQuestions, eventBookingSnapshot, optionalExecutionCtx } from './input.js';
+import { resolveAccountIdFromLiff, EVENT_PARTY_SIZE_MAX, serializeAnswerSnapshot, inspectEventAnswers, hasUnparseableRequiredEventQuestions, parseEventQuestions, eventBookingSnapshot, optionalExecutionCtx } from './input.js';
 import { EventDbRow, SlotDbRow, startsAtJst } from './time-input.js';
 
 export function registerLiffCreate(events: Hono<Env>): void {
@@ -138,11 +138,29 @@ events.post('/api/liff/events/:id/bookings', inputJsonBoundary(), async (c) => {
   const participationMode=body.participation_mode??'classroom';
   if(participationMode!=='classroom'&&participationMode!=='online')return finalize(422,{error:'invalid_participation_mode'});
   const answerSnapshot = serializeAnswerSnapshot(body.answers);
-  if (!answerSnapshot.ok) return finalize(422, { error: 'invalid_answers' });
-  // 必須の質問に答えていない申込は受け付けない。定義に無いidへの回答は
-  // 編集途中のずれとして許容し、保存だけする。
-  if (!validateEventAnswers(parseEventQuestions(event.questions_json), body.answers)) {
-    return finalize(422, { error: 'missing_required_answers' });
+  if (!answerSnapshot.ok) {
+    return finalize(400, {
+      code: 'invalid_answers',
+      error: '質問への回答を確認してください。',
+      fields: { answers: '回答の形式を確認してください。' },
+    });
+  }
+  if (hasUnparseableRequiredEventQuestions(event.questions_json)) {
+    return finalize(400, {
+      code: 'missing_required_answers',
+      error: '未回答の必須項目があります。入力してからもう一度お試しください。',
+      fields: { answers: 'この項目を入力してください。' },
+    });
+  }
+  // 必須の質問への未回答・空白・選択肢外は受け付けない。定義に無いidへの回答は
+  // 編集途中のずれとして許容し、保存形を変えない。
+  const answerCheck = inspectEventAnswers(parseEventQuestions(event.questions_json), body.answers);
+  if (!answerCheck.ok) {
+    return finalize(400, {
+      code: answerCheck.code,
+      error: answerCheck.message,
+      fields: answerCheck.fields,
+    });
   }
   const firstParticipationCheckedAt = new Date().toISOString();
   const attended = await c.env.DB
