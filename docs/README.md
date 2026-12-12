@@ -1854,6 +1854,8 @@
 
 - [お問い合わせの絞り込みと返信保護の反映履歴](release-log/unreleased/0000-kenta-support-reply-filters.md)
 
+- [サロン分析の期間集計の反映履歴](release-log/unreleased/0000-kenta-salon-period-metrics.md)
+
 - [オーナーの権限表示と保存の修正](release-log/unreleased/509-kenta-owner-role-me.md)
 - [配信予約の権限検査の修正履歴](release-log/unreleased/0000-kenta-fix-gk7-schedule-perm-1212.md) — 確認 2026-12-12。
 - [期間限定メニューの終了後の復元を修正](release-log/unreleased/0000-kenta-fix-mid-worker-01-1212.md)

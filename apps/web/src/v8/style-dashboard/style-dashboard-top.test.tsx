@@ -10,7 +10,7 @@ import { reservation, snapshotOf, store } from '@/v8/restaurant/booking-kit/test
 import { flushListUrlState } from '@/components/shared/list-url-state'
 import { forgetSessionSnapshot } from '@/lib/session-snapshot'
 
-const state = vi.hoisted(() => ({ account: 'a', role: 'admin', search: '', replace: vi.fn(), push: vi.fn(), get: vi.fn(), save: vi.fn(), reset: vi.fn(), summary: vi.fn(), schedule: vi.fn(), warnings: vi.fn(), items: vi.fn() }))
+const state = vi.hoisted(() => ({ account: 'a', role: 'admin', search: '', replace: vi.fn(), push: vi.fn(), get: vi.fn(), save: vi.fn(), reset: vi.fn(), summary: vi.fn(), analytics: vi.fn(), schedule: vi.fn(), warnings: vi.fn(), items: vi.fn() }))
 const tabStore = vi.hoisted(() => ({ ready: false, store: { id: 'store-1', name: '本店' } }))
 const firstRun = vi.hoisted(() => ({ status: 'ready' as 'ready' | 'loading', steps: [] as unknown[], watch: vi.fn(), enabled: [] as boolean[], notices: undefined as {message:string;href:string}[]|undefined, progressSteps: {} as Record<string, {complete: boolean | null}> }))
 vi.mock('@/v8/onboarding/public/use-first-run/index', () => ({ useFirstRun: (_account: string, enabled: boolean, watch: boolean) => { firstRun.watch(watch); firstRun.enabled.push(enabled); return { status: firstRun.status, steps: firstRun.steps, firstRun: null, starter: null, error: null, reload: vi.fn(), watchExpired: false, rewatch: vi.fn() } } }))
@@ -22,7 +22,7 @@ vi.mock('@/lib/staff-role', async importOriginal => ({ ...await importOriginal<t
 vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))
 vi.mock('@/v8/restaurant/dashboard/public/use-store-today/index', () => ({ useStoreToday: () => tabStore.ready ? { store: tabStore.store, loading: false, settled: true, error: null, reload: vi.fn() } : ({}) }))
 vi.mock('@/components/shared/preparing-dialog', () => ({ PREPARING_TITLE: 'preparing', PREPARING_WORD: '準備中', usePreparingDialog: () => ({ open: vi.fn(), dialog: null }) }))
-vi.mock('@/lib/api/helpers/styles', () => ({ styleApi: { summary: state.summary, schedule: state.schedule, get: state.get, saveCards: state.save, resetCards: state.reset, warnings: state.warnings, starterItems: state.items, starterSet: vi.fn().mockResolvedValue({ success: true, data: { definition: { items: [] } } }) } }))
+vi.mock('@/lib/api/helpers/styles', () => ({ styleApi: { summary: state.summary, analytics: state.analytics, schedule: state.schedule, get: state.get, saveCards: state.save, resetCards: state.reset, warnings: state.warnings, starterItems: state.items, starterSet: vi.fn().mockResolvedValue({ success: true, data: { definition: { items: [] } } }) } }))
 vi.mock('@/lib/api', async importOriginal => { const actual = await importOriginal<typeof import('@/lib/api')>(); return { ...actual, api: { ...actual.api, gettingStarted: { ...actual.api.gettingStarted, guide: { get: vi.fn(async () => ({ success: true, data: { phase: 'idle', stepKey: null, procedureIndex: 1 } })), save: vi.fn(async () => ({ success: true })) } }, entryRoutes: { ...actual.api.entryRoutes, list: vi.fn().mockResolvedValue({ success: true, data: [] }) } }, bookingApi: { ...actual.bookingApi, getPaymentConfig: vi.fn().mockResolvedValue({ data: {} }) } } })
 
 vi.mock('@/components/dashboard/qr-dialog', () => ({ default: ({ open }: { open: boolean }) => open ? <div role="dialog" aria-label="友だち追加のQRコード" /> : null }))
@@ -57,6 +57,21 @@ beforeEach(() => {
   state.schedule.mockResolvedValue({ success: true, data: schedule })
 })
 afterEach(() => { cleanup(); vi.restoreAllMocks(); flushListUrlState(); forgetSessionSnapshot(); localStorage.clear(); sessionStorage.clear() })
+
+it('サロンの分析は指定期間の集計を示し、今日の速報は通常タブで読める', async () => {
+  state.search = 'tab=analytics'
+  state.get.mockResolvedValue({ success: true, data: { style: 'salon', styleSelected: true, answers: {}, cards: [], version: 2 } })
+  state.analytics.mockResolvedValue({ success: true, data: { ...snapshot, style: 'salon', analytics: { periodMetrics: { bookings: metric(31) } } } })
+  const { rerender } = render(<StyleDashboard style="salon" />)
+  const periodBookings = await screen.findByLabelText('予約数')
+  expect(within(periodBookings).getByText('31')).toBeTruthy()
+  expect(screen.queryByText('今日の予約')).toBeNull()
+  expect(screen.getAllByLabelText('次回予約率')).toHaveLength(1)
+
+  state.search = ''
+  rerender(<StyleDashboard style="salon" />)
+  expect(await screen.findByText('今日の予約')).toBeTruthy()
+})
 
 it('上の段を軽くするため読み直しは文字の押し口にする', async () => {
   render(<StyleDashboard style="restaurant" />)
