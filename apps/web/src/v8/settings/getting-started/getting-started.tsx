@@ -164,13 +164,13 @@ export default function GettingStartedV8() {
 
             <div className={styles.bottom}>
               {reasons.length > 0 ? (
-                <Card variant="form" className={styles.card} aria-label={firstPending ? '次に進めること' : '設定状況の確認'}>
+                <Card padding="default" layout="vertical" gap="tight" className={styles.card} aria-label={firstPending ? '次に進めること' : '設定状況の確認'}>
                   <CardHeader size="stacked" title={firstPending ? '次に進めること' : '設定状況の確認'} />
                   {reasons.map((line) => <p key={line} className={styles.cardLine}>{line}</p>)}
                   {firstPending?.action ? <div className={styles.messageActions}><Button href={firstPending.action.href}>この手順を開く</Button></div> : null}
                 </Card>
               ) : null}
-              <Card variant="form" className={styles.card} aria-label="気をつけること">
+              <Card padding="default" layout="vertical" gap="tight" className={styles.card} aria-label="気をつけること">
                 <CardHeader size="stacked" title="気をつけること" />
                 <p className={styles.cardLine}>
                   {CARE_LINES[0]}

@@ -1919,3 +1919,5 @@
 
 
 - [予約する相手の切り替えと通知チェック](release-log/unreleased/0000-kenta-booking-customer-choice.md)
+
+- [はじめの設定とメニュー画像の反映履歴](release-log/unreleased/0000-kenta-setup-card-density.md)
