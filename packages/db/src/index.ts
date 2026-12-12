@@ -1346,3 +1346,6 @@ export { prepareMonthlyContract, getMonthlyContractRow, findMonthlyContractRepla
 export type { MonthlyScope, MonthlyContractSnapshot, MonthlyContractRow, MonthlyEventApplication } from './booking-monthly/index.js';
 
 export { validRestaurantCoursesSql } from './forms/index.js';
+
+export { listFormAnswerDefinitions, formAnswerBlocks, resolveFormAnswerInterpolation, FormAnswerResolutionError } from './form-answer-interpolation.js';
+export type { FormAnswerFailureReason, FormAnswerDefinition } from './form-answer-interpolation.js';

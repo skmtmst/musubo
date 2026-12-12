@@ -3,7 +3,7 @@ import { formAnswerInterpolationToken, parseFormAnswerInterpolation } from './in
 import { isBroadcastWideInterpolation, isPerRecipientInterpolation, isSupportedInterpolation, needsPerRecipientDelivery, listInterpolations } from './interpolation.js';
 
 describe('差し込みの分類と旧記法の互換', () => {
-  it.each(['name', 'field.pet_name', 'answer:form_1:block-uuid', 'var.reservation_datetime', 'var.course_name', 'var.guest_count', 'meet_url', 'reservation_datetime'])('相手ごとの値を一括送信に混ぜない: %s', (name) => {
+  it.each(['name', 'field.pet_name', 'answer:form_1:block-uuid', 'var.reservation_datetime', 'var.course_name', 'var.menu_name', 'menu_name', 'var.guest_count', 'meet_url', 'reservation_datetime'])('相手ごとの値を一括送信に混ぜない: %s', (name) => {
     expect(isPerRecipientInterpolation(name)).toBe(true);
     expect(isBroadcastWideInterpolation(name)).toBe(false);
     expect(needsPerRecipientDelivery(`ご案内 {{ ${name} }}`)).toBe(true);

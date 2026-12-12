@@ -72,7 +72,7 @@ export function formAnswerInterpolationToken(formId: string, blockId: string): s
 
 /** 予約の旧記法も同じ受取人別分類へ。予約URLは店の一般URLと区別する。 */
 export const RECIPIENT_RESERVATION_KEYS = [
-  'reservation_datetime', 'course_name', 'staff_name', 'guest_count', 'meet_url',
+  'reservation_datetime', 'course_name', 'menu_name', 'staff_name', 'guest_count', 'meet_url',
 ] as const;
 export function isRecipientReservationInterpolation(name: string): boolean {
   const key = name.startsWith('var.') ? name.slice(4) : name;
