@@ -11,6 +11,7 @@ import { assertResolvedRecipientMessage } from './template-message-validation.js
  * 画面では入れられるのに配信時刻になって初めて弾かれる、という壊れ方をする。
  */
 import {
+  parseInterpolationDefinitionReference,
   normalizeStoreInterpolations,
   findUnsupportedInterpolations,
   listInterpolations,
@@ -67,7 +68,9 @@ export function renderMessageContent(
   let result = expandDateVariables(normalizeStoreInterpolations(content), context.deliveredAt ?? new Date());
 
   // 差し込み値を再び差し込みとして扱わない。店名・共通情報の文字はそのまま届ける。
-  result = result.replace(/\{\{\s*(liff_id|name|account\.name|field\.[a-z][a-z0-9_]*|(?:var|reservation)\.[a-z][a-z0-9_]*|answer:[A-Za-z0-9_-]+:[A-Za-z0-9_-]+)\s*\}\}/g, (original,key:string)=>{
+  result = result.replace(/\{\{\s*(liff_id|name|account\.name|field\.[a-z][a-z0-9_]*|(?:var|reservation)\.[a-z][a-z0-9_]*|answer:[A-Za-z0-9_-]+:[A-Za-z0-9_-]+|(?:field_ref|var_ref):[A-Za-z0-9_-]+:[1-9][0-9]*:[a-z][a-z0-9_]*)\s*\}\}/g, (original,key:string)=>{
+    const ref=parseInterpolationDefinitionReference(key);
+    if(ref){if(ref.kind==='friend_field')return context.fields?.[ref.key]??'';const value=context.vars?.[ref.key];return ['store_phone','reservation_url'].includes(ref.key)&&!value?.trim()?original:value??original;}
     if(key==='liff_id')return context.liffId||original;
     if(key==='name')return context.displayName||original;
     if(key==='account.name')return context.accountName??original;
@@ -75,6 +78,7 @@ export function renderMessageContent(
     if(key.startsWith('answer:'))return context.answers?.[key]??original;
     if(key.startsWith('reservation.'))return context.reservationVars?.[key.slice(12)]??original;
     const value=context.vars?.[key.slice(4)];
+    if(context.incompletePreview&&value===undefined)return original;
     if(['var.store_phone','var.reservation_url'].includes(key)&&!value?.trim())return original;
     return context.vars?value??'':original;
   });

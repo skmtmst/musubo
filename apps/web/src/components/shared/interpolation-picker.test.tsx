@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import type { InterpolationCandidate, InterpolationCandidatesRequest, InterpolationCandidatesResponse } from '@line-crm/shared'
 import InterpolationPicker from './interpolation-picker'
 import { useInterpolationCandidates, type InterpolationCandidateLoader } from './use-interpolation-candidates'
-import { interpolationTokenSpecs } from './interpolation-candidates'
+import { interpolationTokenSpecs, validInterpolationDate } from './interpolation-candidates'
 
 const request: InterpolationCandidatesRequest = { accountId: 'shop-a', surface: 'template', media: 'line' }
 const candidate = (id = 'name'): InterpolationCandidate => ({ id, token: '{{name}}', label: '名前', category: 'name', type: 'text', source: { kind: 'builtin', accountId: 'shop-a' }, disabledReason: null, example: '山田さん', perRecipient: true })
@@ -151,3 +151,5 @@ it('利用先・媒体・配布先の変更前に開始した応答を適用し�
     unmount()
   }
 })
+
+it.each([['2026-02-30', false], ['2026-02-29', false], ['2028-02-29', true], ['2000-02-29', true], ['2100-02-29', false], ['2026-2-03', false], ['2026/02/03', false], ['', false]])('計算日の実在と書式を確かめる: %s', (value, valid) => { expect(validInterpolationDate(String(value))).toBe(valid) })

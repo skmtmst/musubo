@@ -1,3 +1,6 @@
+import { StampError } from '../visit-stamps.js';
+import { parseHqInterpolationMappings } from '@line-crm/shared';
+import { mapHqInterpolationReferences } from '../../features/interpolation/index.js';
 import { jstNow, type HqTemplateStatement, type AutoReplyDraftSettings, type FriendAddRuleDefinition, type ReminderDraftSettings } from '@line-crm/db';
 
 
@@ -60,7 +63,7 @@ async function readSettings(db:D1Database,type:HqDeliveryTemplateType,settings:R
   return settings;
 }
 export async function parseDeliveryDefinition(db:D1Database,type:HqDeliveryTemplateType,value:unknown):Promise<HqDeliveryTemplateDefinition> {
-  if(!own(value) || value.schemaVersion!==1 || !own(value.settings) || Object.keys(value).some(k=>!['schemaVersion','settings','references'].includes(k))) throw new HqTemplateError('INVALID_DEFINITION',422);
+  if(!own(value) || value.schemaVersion!==1 || !own(value.settings) || Object.keys(value).some(k=>!['schemaVersion','settings','references','interpolationMappings'].includes(k))) throw new HqTemplateError('INVALID_DEFINITION',422);
   const allowedSettings:Record<HqDeliveryTemplateType,string[]>={
     auto_reply:['name','keyword','matchType','responseType','responseContent','templateId','activeFrom','activeUntil','cooldownMinutes','skipWhenOperatorActive','priority','messageKinds','receiveSources','friendConditions','actions','responseWeekdays','responseHolidayRule','oncePerFriend','keywords','respondToAll','keywordMatchMode','normalizeKeywords','internalMemo','replyDelaySeconds','unmatchedAction'],
     friend_add_rule:['name','friendKind','priority','definition'],
@@ -81,7 +84,7 @@ export async function parseDeliveryDefinition(db:D1Database,type:HqDeliveryTempl
   await readSettings(db,type,settings,'hq-validation',false);
   // 安定した通知ステップIDは保存時点で必須。再確認ごとに作り直さない。
   if(type==='reminder' && (!Array.isArray(settings.steps) || settings.steps.some(s=>!own(s)||typeof s.stableStepId!=='string'||!s.stableStepId))) throw new HqTemplateError('INVALID_DEFINITION',422);
-  return {schemaVersion:1,settings,references:references as HqDeliveryTemplateDefinition['references']};
+  return {schemaVersion:1,settings,references:references as HqDeliveryTemplateDefinition['references'],...(value.interpolationMappings===undefined?{}:{interpolationMappings:parseHqInterpolationMappings(value.interpolationMappings)})};
 }
 const TABLES={auto_reply:'auto_replies',friend_add_rule:'friend_add_rules',reminder:'reminders'} as const;
 // 版・利用状況も含める。親の時刻が変わらない編集や登録も競合として止める。
@@ -172,7 +175,9 @@ async function mapSettings(db:D1Database,accountId:string,def:HqDeliveryTemplate
       return [key,transform(v)];
     }));
   };
-  const settings=transform(def.settings) as Record<string,unknown>;
+  const owner=await db.prepare('SELECT tenant_id FROM line_accounts WHERE id=? AND is_active=1 AND archived_at IS NULL').bind(accountId).first<{tenant_id:string}>();
+  if(!owner)throw new HqTemplateError('REFERENCE_UNAVAILABLE',409);
+  const settings=await mapHqInterpolationReferences(db,owner.tenant_id,accountId,transform(def.settings) as Record<string,unknown>,def.interpolationMappings);
   if(settings.responseType==='coupon') {
     const payload=JSON.parse(String(settings.responseContent));
     const asset=await db.prepare(`SELECT payload_json,name FROM broadcast_message_assets WHERE id=? AND line_account_id=? AND kind='coupon' ${initialDraft?'':'AND published_version>0'}`).bind(payload.assetId,accountId).first<{payload_json:string;name:string}>();
@@ -202,7 +207,7 @@ async function mapSettings(db:D1Database,accountId:string,def:HqDeliveryTemplate
   return settings;
 }
 export async function validateDeliveryReferences(db:D1Database,accountId:string,type:HqDeliveryTemplateType,def:HqDeliveryTemplateDefinition,initialDraft=false) {
-  return readSettings(db,type,await mapSettings(db,accountId,def,initialDraft),accountId,!initialDraft);
+  try{return await readSettings(db,type,await mapSettings(db,accountId,def,initialDraft),accountId,!initialDraft);}catch(error){if(error instanceof StampError)throw new HqTemplateError('REFERENCE_UNAVAILABLE',409);throw error;}
 }
 export async function planDelivery(db:D1Database,accountId:string,def:HqDeliveryTemplateDefinition,snapshot:string,type:HqDeliveryTemplateType,resolutions:readonly HqTemplateResolution[],initialDraft=false) {
   const item=inspectDelivery(def,snapshot,type)[0],selected=resolutions.find(r=>r.sourceId===type);

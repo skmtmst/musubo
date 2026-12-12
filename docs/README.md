@@ -1834,4 +1834,5 @@
 - [差し込み文面の保存と送信の反映履歴](release-log/unreleased/0000-kenta-insert-d5-1212.md)
 
 - [配信・通知の差し込みの反映履歴](release-log/unreleased/0000-kenta-insert-d6.md)
+- [統括の店別差し込みの反映履歴](release-log/unreleased/0000-kenta-insert-d9-1213.md)
 - [テンプレート編集の空プレビュー修正（DS-056）](release-log/unreleased/0000-kenta-template-empty-preview-ds056-1212.md)

@@ -1,5 +1,5 @@
 import { assertResolvedRecipientMessage } from './template-message-validation.js';
-import { INTERPOLATION_RE, normalizeStoreInterpolations } from '@line-crm/shared';
+import { parseInterpolationDefinitionReference, INTERPOLATION_RE, normalizeStoreInterpolations } from '@line-crm/shared';
 import { expandDateVariables } from './interpolation-date.js';
 import { assertRecipientInterpolationPlacement, assertRecipientReferencesResolved, isInterpolationStructuredMessage } from './interpolation-placement.js';
 
@@ -28,6 +28,8 @@ export function expandVariables(
   const put=(value:string):string=>isInterpolationStructuredMessage(messageType)?JSON.stringify(value).slice(1,-1):value;
   const rendered = result.replace(INTERPOLATION_RE,(original,name:string)=>{
     const key=name.trim();
+    const ref=parseInterpolationDefinitionReference(key);
+    if(ref){if(ref.kind==='friend_field')return put(fields[ref.key]??'');const value=vars[ref.key];return value===undefined||(['store_phone','reservation_url'].includes(ref.key)&&!value.trim())?original:put(value);}
     if(key==='name')return put(friend.display_name||'');
     if(key==='uid')return put(friend.user_id||'');
     if(key==='friend_id')return put(friend.id);

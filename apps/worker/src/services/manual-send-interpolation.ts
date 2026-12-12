@@ -1,5 +1,5 @@
 import { resolveRecipientInterpolationValues, RecipientInterpolationError } from './recipient-interpolation-context.js';
-import { isRecipientReservationInterpolation, parseFormAnswerInterpolation, findUnsupportedInterpolations, listInterpolations, normalizeStoreInterpolations } from '@line-crm/shared';
+import { parseInterpolationDefinitionReference, isRecipientReservationInterpolation, parseFormAnswerInterpolation, findUnsupportedInterpolations, listInterpolations, normalizeStoreInterpolations } from '@line-crm/shared';
 import {
   renderBroadcastMessageContent,
   type BroadcastRenderContext,
@@ -105,7 +105,7 @@ export async function renderChatMessageContent(
     context.fields = contentNeedsFriendFields(content) ? await getFriendFieldMap(db,friend.id) : undefined;
     const keys = commonVarKeysInContent(normalized);
     if (keys.length) {
-      const vars = Object.fromEntries(keys.map(key => [key, `{{var.${key}}}`]));
+      const vars:Record<string,string> = {};
       for(const key of keys)unresolvedOriginal.add(`var.${key}`);
       if (friend.line_account_id) {
         const at = new Date().toISOString();
@@ -146,7 +146,9 @@ export async function renderChatMessageContent(
   if(!RENDERABLE_TYPES.has(messageType))return {content,unresolved:listInterpolations(content)};
   for(const name of listInterpolations(content)) {
     let resolved=false;
-    if(name==='name')resolved=!!context.displayName;
+    const ref=parseInterpolationDefinitionReference(name);
+    if(ref)resolved=ref.kind==='friend_field'?context.fields!==undefined:!!context.vars&&Object.hasOwn(context.vars,ref.key)&&!unresolvedOriginal.has(`var.${ref.key}`)&&(!['store_phone','reservation_url'].includes(ref.key)||!!context.vars[ref.key]?.trim());
+    else if(name==='name')resolved=!!context.displayName;
     else if(name==='account.name')resolved=context.accountName!=null;
     else if(name==='liff_id')resolved=!!context.liffId;
     else if(/^field\.[a-z][a-z0-9_]*$/.test(name))resolved=context.fields!==undefined;
@@ -156,6 +158,7 @@ export async function renderChatMessageContent(
     else if(name.startsWith('date')||name.startsWith('days_until:'))resolved=renderBroadcastMessageContent('text',`{{${name}}}`,context)!==`{{${name}}}`;
     if(!resolved)unresolvedOriginal.add(name);
   }
+  for(const ref of listInterpolations(content).map(parseInterpolationDefinitionReference).filter(ref=>ref?.kind==='common_var'))if(ref&&!listInterpolations(content).includes(`var.${ref.key}`))unresolvedOriginal.delete(`var.${ref.key}`);
   return {content:rendered,unresolved:[...unresolvedOriginal],...(failures.length?{failures}:{})};
 }
 

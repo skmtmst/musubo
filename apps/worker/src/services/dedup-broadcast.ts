@@ -184,6 +184,7 @@ import {
 } from '../features/broadcasts/broadcast-message-set/index.js';
 import {
   commonVarValuesForAccount,
+  commonVarKeysInContent,
   parseBroadcastCommonVarSnapshot,
 } from './common-var-snapshot.js';
 
@@ -366,7 +367,7 @@ export async function processMultiAccountDedupBroadcast(
     // 値を混ぜない — 未定義があればそのアカウントだけ送らず失敗に記録する。
     // 受信者ごとの差し込み ({{name}}) より先に置き換える。
     let accountVars: Record<string, string> | undefined;
-    if (sourceParts.some((part) => /\{\{\s*var\./.test(combinedMessageContent([part])))) {
+    if (commonVarKeysInContent(combinedMessageContent(sourceParts)).length) {
       try {
         const fixedSnapshot = parseBroadcastCommonVarSnapshot(broadcast.common_var_snapshot);
         if (fixedSnapshot) {
@@ -391,13 +392,13 @@ export async function processMultiAccountDedupBroadcast(
       }
       const missing = new Set<string>();
       for (const part of sourceParts) {
-        for (const match of combinedMessageContent([part]).matchAll(/\{\{\s*var\.([a-z][a-z0-9_]*)\s*\}\}/g)) {
+        for (const key of commonVarKeysInContent(combinedMessageContent([part]))) {
           // `in` は継承プロパティ (constructor 等) も存在扱いにするため使わない。
           // 自前プロパティかつ文字列値のときだけ定義済みとし、旧 NULL 行は
           // 未定義扱い (送信に使わない)。
-          const value: unknown = accountVars[match[1]];
-          if (!Object.hasOwn(accountVars, match[1]) || typeof value !== 'string') {
-            missing.add(match[1]);
+          const value: unknown = accountVars[key];
+          if (!Object.hasOwn(accountVars, key) || typeof value !== 'string') {
+            missing.add(key);
           }
         }
       }
@@ -467,7 +468,7 @@ export async function processMultiAccountDedupBroadcast(
             let renderedParts:typeof accountParts;
             let recipientMessages:ReturnType<typeof buildMessages>;
             try {
-              const context=await recipientBroadcastContext(db,{friendId:recipient.friendId,accountId:account.id,displayName:recipient.displayName},combinedMessageContent(sourceParts),accountContext);
+              const context=await recipientBroadcastContext(db,{fixedCommonVars:parseBroadcastCommonVarSnapshot(broadcast.common_var_snapshot)?.accounts[account.id],broadcastId:broadcast.id,friendId:recipient.friendId,accountId:account.id,displayName:recipient.displayName},combinedMessageContent(sourceParts),accountContext);
               renderedParts=renderMessageParts(accountParts,context);
               assertMessagePartsResolved(renderedParts);
               recipientMessages=buildMessages(renderedParts);

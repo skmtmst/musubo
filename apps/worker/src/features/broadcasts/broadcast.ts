@@ -1243,7 +1243,7 @@ async function processQueuedBroadcastBatches(
         let renderedParts:typeof finalParts;
         let personalizedMessages:ReturnType<typeof buildMessages>;
         try {
-          const context=await recipientBroadcastContext(db,{friendId:friend.id,accountId,displayName:friend.display_name},combinedMessageContent(finalParts),recipientWide);
+          const context=await recipientBroadcastContext(db,{fixedCommonVars:commonVarSnapshot?.accounts[accountId??''],broadcastId:broadcast.id,friendId:friend.id,accountId,displayName:friend.display_name},combinedMessageContent(finalParts),recipientWide);
           renderedParts=renderMessageParts(finalParts,context);
           assertMessagePartsResolved(renderedParts);
           personalizedMessages=buildMessages(renderedParts);

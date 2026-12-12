@@ -170,3 +170,6 @@ export type { InterpolationSurface, InterpolationMedia, InterpolationCategory, I
   InterpolationDisabledCode, InterpolationDisabledReason, InterpolationCandidateSource, InterpolationCandidate,
   InterpolationCandidatesRequest, InterpolationCandidatesResponse, InterpolationResolutionContext } from './interpolation-catalog.js';
 export { maskInterpolationTokensForValidation, countInterpolationTemplateCharacters, maskInterpolationTextPropertiesForValidation } from './interpolation-template-length.js';
+
+export { parseInterpolationDefinitionReference, interpolationDefinitionToken, parseHqInterpolationMappings } from './interpolation-definition-reference.js';
+export type { InterpolationDefinitionReference, InterpolationDefinitionTarget, HqInterpolationMapping } from './interpolation-definition-reference.js';

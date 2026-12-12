@@ -1,3 +1,4 @@
+import { mapHqInterpolationReferences } from '../interpolation/index.js';
 import { recipientBroadcastContext } from '../../services/recipient-broadcast-context.js';
 import type { HqMediaRuntime } from '../../services/hq-media.js';
 import { getLineAccountById } from '@line-crm/db';
@@ -70,7 +71,9 @@ export async function testHqBroadcast(db:D1Database,run:Run,actorId:string,accou
   if(!current.shape)throw new StampError('店のテスト宛先を1〜5人で設定してください');
   if(!current.valid)throw new StampError('テスト宛先がこの店に属しているか確認してください',403);
   const friends=current.friends;
-  const input=await resolveHqBroadcastMaterials(db,run.tenant_id,accountId,JSON.parse(run.input_json) as HqBroadcastInput,runtime ? {...runtime,copy:true} : undefined),parts=addTestLabel(parseBroadcastMessageParts({...input,...mappedHqContent(input,account.name,account.liff_id)}));
+  const stored=JSON.parse(run.input_json) as HqBroadcastInput;
+  const materials=await resolveHqBroadcastMaterials(db,run.tenant_id,accountId,stored,runtime ? {...runtime,copy:true} : undefined);
+  const input=await mapHqInterpolationReferences(db,run.tenant_id,accountId,materials,stored.interpolationMappings),parts=addTestLabel(parseBroadcastMessageParts({...input,...mappedHqContent(input,account.name,account.liff_id)}));
   const content=combinedMessageContent(parts),vars=await resolveSendCommonVars(db,accountId,content,{kind:'test_send',id:run.id});
   const rendered=[];
   for(const f of friends){

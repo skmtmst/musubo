@@ -38,6 +38,7 @@ export interface InterpolationCandidate {
   /** 固定の見本だけ。顧客の実値を例として返してはいけない。 */
   example: string | null;
   perRecipient: boolean;
+  targetSupport?: Array<{accountId:string;supported:boolean;reason:string|null}>;
 }
 export interface InterpolationCandidatesRequest {
   accountId: string;
@@ -45,6 +46,7 @@ export interface InterpolationCandidatesRequest {
   media: InterpolationMedia;
   /** 統括で配る先。単店でも候補の所属はaccountIdに固定する。 */
   targetAccountIds?: string[];
+  interpolationMappings?: import('./interpolation-definition-reference.js').HqInterpolationMapping[];
 }
 /** GET /api/interpolation/candidates の ApiResponse.data。値の解決は別処理。 */
 export interface InterpolationCandidatesResponse {

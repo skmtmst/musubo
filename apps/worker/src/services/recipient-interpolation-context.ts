@@ -1,3 +1,4 @@
+import { definitionReferences, validateLocalDefinitionReferences } from './interpolation-definition-references.js';
 import { RecipientInterpolationError } from '../lib/recipient-interpolation-error.js';
 export { RecipientInterpolationError } from '../lib/recipient-interpolation-error.js';
 import { listInterpolations, parseFormAnswerInterpolation, isRecipientReservationInterpolation } from '@line-crm/shared';
@@ -6,6 +7,7 @@ import { resolveRecipientReservationVariables, ReservationInterpolationError } f
 import { accountFeatureAvailability } from './feature-enforcement.js';
 
 export interface RecipientInterpolationSource {
+  fixedCommonVars?:{entries?:Array<{id:string;version:number;varKey:string}>};
   triggerSubmissionId?:string;
   triggerFormId?:string;
   expectedAccountId?:string|null;
@@ -27,11 +29,12 @@ export async function resolveRecipientInterpolationValues(db:D1Database,friendId
   const names=listInterpolations(content);
   const answers=names.flatMap(token=>{const ref=parseFormAnswerInterpolation(token);return ref?[{token,...ref}]:[];});
   const reservationTokens=names.filter(token=>isRecipientReservationInterpolation(token)&&(token.startsWith('reservation.')||source.legacyReservationAliases===true));
-  if(!answers.length&&!reservationTokens.length)return {commonContent:content};
+  if(!answers.length&&!reservationTokens.length&&!definitionReferences(content).length)return {commonContent:content};
   const account=await db.prepare('SELECT line_account_id FROM friends WHERE id=?').bind(friendId).first<{line_account_id:string|null}>();
-  if(!account?.line_account_id)throw new RecipientInterpolationError([...answers.map(ref=>({token:ref.token,reason:'form_unavailable'})),...reservationTokens.map(token=>({token,reason:'context_required'}))]);
+  if(!account?.line_account_id)throw new RecipientInterpolationError([...answers.map(ref=>({token:ref.token,reason:'form_unavailable'})),...reservationTokens.map(token=>({token,reason:'context_required'})),...definitionReferences(content).map(ref=>({token:ref.token,reason:'account_changed'}))]);
   const accountId=account.line_account_id;
-  if(source.expectedAccountId!==undefined&&source.expectedAccountId!==accountId)throw new RecipientInterpolationError([...answers.map(ref=>ref.token),...reservationTokens].map(token=>({token,reason:'account_changed'})));
+  if(source.expectedAccountId!==undefined&&source.expectedAccountId!==accountId)throw new RecipientInterpolationError([...answers.map(ref=>ref.token),...reservationTokens,...definitionReferences(content).map(ref=>ref.token)].map(token=>({token,reason:'account_changed'})));
+  await validateLocalDefinitionReferences(db,accountId,content,source.fixedCommonVars);
   const out:RecipientInterpolationValues={commonContent:content};
   if(answers.length) {
     if(source.triggerSubmissionId&&!source.triggerFormId)throw new RecipientInterpolationError(answers.map(ref=>({token:ref.token,reason:'invalid_trigger_context'})));

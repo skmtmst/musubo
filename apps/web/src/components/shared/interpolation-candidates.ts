@@ -1,3 +1,4 @@
+import { isCalendarDate } from '@line-crm/shared'
 import type { InterpolationCandidate, InterpolationCategory, InterpolationCandidatesRequest, InterpolationCandidatesResponse } from '@line-crm/shared'
 import type { InsertTokenSpec } from './insert-tokens'
 
@@ -30,6 +31,4 @@ export function interpolationTokenSpecs(candidates: readonly InterpolationCandid
 }
 
 export function validInterpolationOffset(value: string): boolean { return /^\d{1,3}$/.test(value) }
-export function validInterpolationDate(value: string): boolean {
-  return /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value
-}
+export const validInterpolationDate = (value: string): boolean => isCalendarDate(value)

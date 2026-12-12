@@ -8,6 +8,7 @@ export const interpolationMethods = {
     candidates: (request: InterpolationCandidatesRequest, options?: FetchApiOptions) => {
       const query = new URLSearchParams({ accountId: request.accountId, surface: request.surface, media: request.media })
       for (const id of request.targetAccountIds ?? []) query.append('targetAccountIds', id)
+      if (request.interpolationMappings) query.set('interpolationMappings', JSON.stringify(request.interpolationMappings))
       return fetchApi<ApiResponse<InterpolationCandidatesResponse>>(`/api/interpolation/candidates?${query}`, options)
     },
   },

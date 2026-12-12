@@ -1,9 +1,11 @@
-import {listInterpolations,parseFormAnswerInterpolation,isRecipientReservationInterpolation} from '@line-crm/shared';
+import {parseInterpolationDefinitionReference,listInterpolations,parseFormAnswerInterpolation,isRecipientReservationInterpolation} from '@line-crm/shared';
 import {renderMessageContent,type BroadcastRenderContext} from './render-message.js';
 
 /** 実値を再走査せず、元の札と解決文脈だけで未解決を判定する。 */
 export function unresolvedInterpolationNames(content:string,context:BroadcastRenderContext):string[] {
   return listInterpolations(content).filter(name=>{
+    const ref=parseInterpolationDefinitionReference(name);
+    if(ref)return ref.kind==='friend_field'?context.fields===undefined:!context.vars||!Object.hasOwn(context.vars,ref.key)||typeof context.vars[ref.key]!=='string'||(['store_phone','reservation_url'].includes(ref.key)&&!context.vars[ref.key].trim());
     if(name==='name')return !context.displayName;
     if(name==='account.name')return context.accountName==null;
     if(name==='liff_id')return !context.liffId;
