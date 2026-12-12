@@ -3,7 +3,8 @@ import { createRef, useState } from 'react'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { InterpolationCandidatesRequest, InterpolationCandidatesResponse } from '@line-crm/shared'
-import InterpolationInput from './interpolation-input'
+import InterpolationInput, { useMessageInterpolation } from './interpolation-input'
+import { InsertText } from './insert-text-field'
 import { type InsertTextFieldHandle } from './insert-text-field'
 import { MessageBody } from './message-insert-row'
 
@@ -49,4 +50,18 @@ it('選択窓を開いた後に権限が失効したら挿入しない', async (
   allowed = false
   fireEvent.click(pick)
   expect(screen.getByRole('status').textContent).toBe('前後')
+})
+
+it('複数の本文と要約の札が同じ候補一覧を共有し、候補を重複取得しない', async () => {
+  setupApi()
+  function Shared() {
+    const interpolation = useMessageInterpolation('a', 'broadcast')
+    return <><InterpolationInput accountId="a" surface="broadcast" interpolation={interpolation} aria-label="一つめの本文" value="{{answer:form1:block1}}" onValueChange={vi.fn()} />
+      <InterpolationInput accountId="a" surface="broadcast" interpolation={interpolation} aria-label="二つめの本文" value="" onValueChange={vi.fn()} />
+      <div data-testid="summary"><InsertText value="{{answer:form1:block1}}" extraTokens={interpolation.tokens} /></div></>
+  }
+  render(<Shared />)
+  await screen.findAllByText('希望の商品')
+  expect(screen.getByTestId('summary').textContent).toBe('希望の商品')
+  expect(mocks.candidates).toHaveBeenCalledTimes(1)
 })

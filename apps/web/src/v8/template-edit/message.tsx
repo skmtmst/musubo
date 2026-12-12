@@ -40,6 +40,7 @@ import { TemplateEditFrame, TemplatePublishNote } from './frame'
 import type { TemplateEditHost } from './host'
 import { useDraftAutosave } from '@/v8/autosave/public/use-draft-autosave/index'
 import InterpolationInput from '@/components/shared/interpolation-input'
+import InsertRow from './insert-row'
 import { MessageBody } from '@/components/shared/message-insert-row'
 import { type InsertTextFieldHandle } from '@/components/shared/insert-text-field'
 import { referenceTokenNames } from '@/components/shared/insert-tokens'
@@ -647,7 +648,12 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
             <Card variant="form" gap="normal">
               <CardHeader size="stacked" title="中身" />
               <div {...fields.bind('content')}><MessageBody>
-                <SaveErrorField names={["messageContent","message_content"]}><InterpolationInput accountId={editorAccountId} surface="template" disabled={busy || !canMutate} permissionKey={String(canMutate)} count={`${formatNumber(textCount)} / ${formatNumber(TEMPLATE_TEXT_MAX_CHARACTERS)}`} lockedReason={messageType === 'flex' ? 'Flexの全体には差し込めません。本文など文字の欄で選んでください。' : undefined}
+                <SaveErrorField names={["messageContent","message_content"]}><InterpolationInput accountId={editorAccountId} surface="template" controls={host && !editorAccountId ? <InsertRow accountId={editorAccountId} state={referenceState} references={references} length={textCount} disabled={busy || !canMutate} onInsert={token => {
+                  if (busy || !canMutateRef.current) return
+                  const field = contentRef.current, start = field?.selectionStart ?? messageContent.length, end = field?.selectionEnd ?? start
+                  updateDraft({ messageContent: messageContent.slice(0, start) + token + messageContent.slice(end) })
+                  requestAnimationFrame(() => { field?.focus(); field?.setSelectionRange(start + token.length, start + token.length) })
+                }} /> : undefined} disabled={busy || !canMutate} permissionKey={String(canMutate)} count={`${formatNumber(textCount)} / ${formatNumber(TEMPLATE_TEXT_MAX_CHARACTERS)}`} lockedReason={messageType === 'flex' ? 'Flexの全体には差し込めません。本文など文字の欄で選んでください。' : undefined}
                   id="te-content"
                   ref={contentRef}
                   aria-invalid={fields.invalid('content') || undefined}

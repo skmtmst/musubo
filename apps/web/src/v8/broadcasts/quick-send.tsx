@@ -1,6 +1,7 @@
 'use client'
 
 import { stepUpArgs, StepUpCancelled, useBroadcastStepUp } from '@/components/broadcasts/step-up-operation'
+import { staffIdentityGeneration } from '@/lib/staff-identity-state'
 import { useInsertTokenNames } from '@/lib/use-insert-token-names'
 
 import { notifyToast } from '@/components/shared/toast'
@@ -378,7 +379,7 @@ export default function QuickSendV8({
 
         </DialogActions>)}
     >
-      <div className={styles.body}><OperationTargetSummary accounts={[{ id: accountId ?? '' }]} />{configLoadFailed ? <Notice tone="danger" action={<Button size="compact" onClick={() => setConfigRetry((count) => count + 1)}>もう一度読み込む</Button>}>承認の設定を読み込めませんでした。開き直してください。</Notice> : null}{access.known && (!access.create || !access.preflight) ? <ReadOnlyNotice need="feature" /> : null}<Field label="本文" htmlFor="quick-send-v8-text" required><SaveErrorField names={["text","messageContent"]}><MessageBody><InterpolationInput accountId={open ? accountId : null} surface="quick_send" canChangeNow={() => canUseQuickSendNow('create') && renderedContext === context.current && context.current.active} lockedReason={editReason} count={`${formatNumber(text.length)} / ${formatNumber(TEXT_LIMIT)}`} tokenNames={tokenNames}
+      <div className={styles.body}><OperationTargetSummary accounts={[{ id: accountId ?? '' }]} />{configLoadFailed ? <Notice tone="danger" action={<Button size="compact" onClick={() => setConfigRetry((count) => count + 1)}>もう一度読み込む</Button>}>承認の設定を読み込めませんでした。開き直してください。</Notice> : null}{access.known && (!access.create || !access.preflight) ? <ReadOnlyNotice need="feature" /> : null}<Field label="本文" htmlFor="quick-send-v8-text" required><SaveErrorField names={["text","messageContent"]}><MessageBody><InterpolationInput accountId={open ? accountId : null} surface="quick_send" permissionKey={`${staffIdentityGeneration()}:${access.session?.impersonation?.id ?? ''}:${access.session?.impersonation?.mode ?? ''}`} canChangeNow={() => canUseQuickSendNow('create') && renderedContext === context.current && context.current.active} lockedReason={editReason} count={`${formatNumber(text.length)} / ${formatNumber(TEXT_LIMIT)}`} tokenNames={tokenNames}
           id="quick-send-v8-text"
           ref={textRef}
           className={styles.textarea}

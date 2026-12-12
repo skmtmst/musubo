@@ -34,11 +34,14 @@ export interface InterpolationInputProps extends InsertTextFieldProps {
   canChangeNow?: () => boolean
   count?: ReactNode
   ref?: Ref<InputHandle | null>
+  interpolation?: ReturnType<typeof useMessageInterpolation>
+  controls?: ReactNode
 }
 
 /** 本文の枠は呼出し元のMessageBodyを使う。保存値・入力欄・文字数は既存のまま。 */
-export default function InterpolationInput({ accountId, surface, media, targetAccountIds, permissionKey = '', lockedReason, canChangeNow, count, ref: externalRef, extraTokens, ...props }: InterpolationInputProps) {
-  const interpolation = useMessageInterpolation(accountId, surface, { media, targetAccountIds, permissionKey: `${permissionKey}:${lockedReason ?? ''}` })
+export default function InterpolationInput({ accountId, surface, media, targetAccountIds, permissionKey = '', lockedReason, canChangeNow, count, ref: externalRef, extraTokens, interpolation: supplied, controls, ...props }: InterpolationInputProps) {
+  const local = useMessageInterpolation(supplied ? null : accountId, surface, { media, targetAccountIds, permissionKey: `${permissionKey}:${lockedReason ?? ''}` })
+  const interpolation = supplied ?? local
   const target = useRef<InputHandle | null>(null)
   const latest = useRef({ props, accountId, canChangeNow, lockedReason, scopeKey: interpolation.scopeKey })
   latest.current = { props, accountId, canChangeNow, lockedReason, scopeKey: interpolation.scopeKey }
@@ -50,16 +53,16 @@ export default function InterpolationInput({ accountId, surface, media, targetAc
     const start = field?.selectionStart ?? value.length
     const end = field?.selectionEnd ?? start
     const next = value.slice(0, start) + token + value.slice(end)
-    if (props.maxLength !== undefined && next.length > props.maxLength) {
+    if (latest.current.props.maxLength !== undefined && next.length > latest.current.props.maxLength) {
       notifyToast('差し込むと文字数の上限を超えます。本文を短くしてから選んでください。', { tone: 'error' })
       return
     }
-    props.onValueChange(next)
+    latest.current.props.onValueChange(next)
     const scope = interpolation.scopeKey
     requestAnimationFrame(() => {
-      if (!canInsert() || latest.current.scopeKey !== scope) return
-      field?.focus()
-      field?.setSelectionRange(start + token.length, start + token.length)
+      if (!canInsert() || latest.current.scopeKey !== scope || target.current !== field) return
+      target.current?.focus()
+      target.current?.setSelectionRange(start + token.length, start + token.length)
     })
   }
   return <>
@@ -68,7 +71,7 @@ export default function InterpolationInput({ accountId, surface, media, targetAc
       if (typeof externalRef === 'function') externalRef(field)
       else if (externalRef) externalRef.current = field
     }} />
-    <InterpolationPicker catalog={interpolation.catalog} scopeKey={interpolation.scopeKey} count={count} onInsert={insert}
-      disabled={props.disabled || props.readOnly} lockedReason={lockedReason} canChangeNow={canChangeNow} />
+    {controls !== undefined ? controls : <InterpolationPicker catalog={interpolation.catalog} scopeKey={interpolation.scopeKey} count={count} onInsert={insert}
+      disabled={props.disabled || props.readOnly} lockedReason={lockedReason} canChangeNow={canChangeNow} />}
   </>
 }

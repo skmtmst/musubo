@@ -563,7 +563,7 @@ export default function CampaignEdit({ campaignKey }: { campaignKey: string }) {
           <SaveErrorField names={["nen-message-kind"]}><Radio name="nen-message-kind" checked={!kindIsRich} readOnly disabled={kindIsRich}>文字だけ</Radio></SaveErrorField>
         </div>
         <div className={styles.field}>
-          <Field required label="配信本文" htmlFor="nen-edit-body"><MessageBody><SaveErrorField names={["bodyText","merged.bodyText","draft","body_text","merged.body_text"]}><InterpolationInput accountId={selectedAccountId} surface="nen_campaign" count={`${formatNumber(merged.bodyText.length)} / ${bodyLimitLabel}`} tokenNames={tokenNames}
+          <Field required label="配信本文" htmlFor="nen-edit-body"><MessageBody><SaveErrorField names={["bodyText","merged.bodyText","draft","body_text","merged.body_text"]}><InterpolationInput accountId={selectedAccountId} surface="nen_campaign" permissionKey={String(canEdit)} count={`${formatNumber(merged.bodyText.length)} / ${bodyLimitLabel}`} tokenNames={tokenNames}
             id="nen-edit-body"
             aria-required="true"
             aria-invalid={Boolean((validationSubmitted || !bodyCheck.fits) && bodyError)}

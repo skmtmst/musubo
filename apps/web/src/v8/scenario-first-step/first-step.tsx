@@ -812,7 +812,7 @@ export default function ScenarioFirstStepV8() {
 
             {kind === 'text' ? (
               <MessageBody>
-                <SaveErrorField names={["body","messageContent"]}><InterpolationInput accountId={scenario?.lineAccountId ?? selectedAccountId} surface="scenario_first_step" disabled={saving || !canEdit} permissionKey={String(canEdit)} count={`${formatNumber(bodyLength)} / ${formatNumber(LINE_TEXT_LIMIT)}`} tokenNames={tokenNames}
+                <SaveErrorField names={["body","messageContent"]}><InterpolationInput accountId={id ? (scenario?.lineAccountId ?? null) : selectedAccountId} canChangeNow={canSaveNow} surface="scenario_first_step" disabled={saving || !canEdit} permissionKey={String(canEdit)} count={`${formatNumber(bodyLength)} / ${formatNumber(LINE_TEXT_LIMIT)}`} tokenNames={tokenNames}
                   id="first-step-body"
                   aria-invalid={Boolean(contentError) || bodyOverLimit || undefined}
                   ref={bodyRef}
