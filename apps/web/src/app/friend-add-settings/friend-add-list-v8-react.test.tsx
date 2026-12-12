@@ -304,5 +304,5 @@ test('狭い一覧の作る・フォルダを型へ一回渡し、検索・状�
   expect(tools.querySelector('button[aria-label="フォルダで絞り込む"]')).toBeNull()
   expect(tools.querySelector('[data-toolbar-search] input[type="search"]')).toBeTruthy()
   expect(tools.querySelector('[data-toolbar-trailing] [data-list-page-size]')).toBeTruthy()
-  expect(tools.querySelector('[aria-label="状態で絞り込む"]')).toBeTruthy()
+  expect(tools.querySelector('[aria-label^="よく使う絞り込み"]')).toBeTruthy()
 })

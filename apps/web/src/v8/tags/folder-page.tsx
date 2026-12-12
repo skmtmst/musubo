@@ -222,7 +222,7 @@ function TagFolderPage() {
               <Button type="button" disabled={saving} onClick={close}>キャンセル</Button>
               <Button type="button" variant="primary" disabled={saving || blockedReason !== null} missingInput={{ reason: missingInputsReason([{ label: 'フォルダ名', value: name }]), onPress: () => { void save() } }} disabledReason={blockedReason} title={blockedReason ?? undefined} onClick={() => save()} busy={saving}>
                 {editId ? <FolderCheck size={16} aria-hidden="true" /> : <FolderPlus size={16} aria-hidden="true" />}
-                {editId ? 'フォルダを保存する' : 'フォルダを作る'}
+                {editId ? 'フォルダを保存する' : 'フォルダを追加'}
               </Button>
   </>
 

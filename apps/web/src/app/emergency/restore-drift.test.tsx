@@ -203,6 +203,8 @@ describe('停止中の変更を理由つきで見せて安全に復旧する(N-4
     calls.restorePreviewResult = () => Promise.resolve(restorePreviewPayload())
     render(<EmergencyPageInner />)
     await flush()
+    fireEvent.change(screen.getByLabelText('緊急停止の対象アカウント'), { target: { value: 'all' } })
+    await flush()
 
     expect(calls.restorePreviewIncidentIds).toEqual(['inc-1'])
 
@@ -229,6 +231,8 @@ describe('停止中の変更を理由つきで見せて安全に復旧する(N-4
     })
     render(<EmergencyPageInner />)
     await flush()
+    fireEvent.change(screen.getByLabelText('緊急停止の対象アカウント'), { target: { value: 'all' } })
+    await flush()
 
     await runRestoreFlow()
 
@@ -249,6 +253,8 @@ describe('停止中の変更を理由つきで見せて安全に復旧する(N-4
       report: { drift: driftData() },
     }))
     render(<EmergencyPageInner />)
+    await flush()
+    fireEvent.change(screen.getByLabelText('緊急停止の対象アカウント'), { target: { value: 'all' } })
     await flush()
 
     await runRestoreFlow()
@@ -271,6 +277,8 @@ describe('停止中の変更を理由つきで見せて安全に復旧する(N-4
       },
     })
     render(<EmergencyPageInner />)
+    await flush()
+    fireEvent.change(screen.getByLabelText('緊急停止の対象アカウント'), { target: { value: 'all' } })
     await flush()
 
     fireEvent.click(screen.getByRole('button', { name: '復旧する' }))

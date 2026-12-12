@@ -1285,7 +1285,7 @@ describe('保持した一斉配信一覧の変更操作', () => {
     act(() => fireEvent.click(add)); await flush()
     let dialog = document.querySelector('[role="dialog"]')!
     act(() => fireEvent.change(dialog.querySelector('input')!, { target: { value: '新しい分類' } }))
-    let confirm = [...dialog.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent?.trim() === '追加する')!
+    let confirm = [...dialog.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent?.trim() === 'フォルダを追加')!
     expect(confirm.disabled).toBe(false)
     act(() => fireEvent.click(confirm)); await flush()
     expect(createFolder).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ kind: 'broadcast', name: '新しい分類', accountId: 'account-a' }))

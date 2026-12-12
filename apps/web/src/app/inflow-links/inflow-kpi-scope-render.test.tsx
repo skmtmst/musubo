@@ -170,7 +170,7 @@ function kpiCards(): string[] {
 
 async function openPreset(): Promise<ParentNode> {
   await clickButton(host, 'よく使う絞り込み')
-  const panel = host.querySelector('[role="dialog"][aria-label="よく使う絞り込みと並び順"]')
+  const panel = document.querySelector('[role="menu"][aria-label="よく使う絞り込み"]')
   expect(panel, 'よく使う絞り込みが開かない').not.toBeNull()
   return panel as unknown as ParentNode
 }
@@ -260,7 +260,7 @@ describe('J1 帯はフォルダ・検索・絞り込みで変わらない（実 
 
     // フォルダ「SNS」を選んでも帯は全体のまま。
     await clickButton(host, 'よく使う絞り込み')
-    const preset2 = host.querySelector('[role="dialog"][aria-label="よく使う絞り込みと並び順"]')
+    const preset2 = document.querySelector('[role="menu"][aria-label="よく使う絞り込み"]')
     expect(preset2, 'よく使う絞り込みが開かない').not.toBeNull()
     await clickButton(preset2 as unknown as ParentNode, 'すべて')
     const folder = host.querySelector('aside[aria-label="フォルダ"]')

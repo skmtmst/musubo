@@ -20,6 +20,7 @@ import Dialog, { DialogActions, DialogColumns } from '@/components/shared/dialog
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import { ListToolbarFrame, ListToolbarRow, ListToolbarSearchSlot, ListToolbarSort } from '@/components/shared/list-toolbar'
 import ListState from '@/components/shared/list-state'
+import SearchField from '@/components/shared/search-field'
 import Select from '@/components/shared/select'
 import StatusBadge, { type StatusBadgeTone } from '@/components/shared/status-badge'
 import { TextArea, TextField } from '@/components/shared/text-field'
@@ -477,15 +478,15 @@ export default function OpsSupportV8() {
       <div data-ops-support-detail={selectedId ? '' : undefined} className={`${styles.columns} ${selectedId ? styles.columnsSelected : ''}`}>
         <section aria-label="チケットの一覧" className={styles.list}>
           <ListToolbarFrame layout="stacked">
-            <ListToolbarSearchSlot key={searchRevision} flexible search={{ value: q, disabled: busy || draftSaving, onChange: value => changeListFilter(q, value, () => setQ(value)), placeholder: 'チケットを探す', label: 'チケットを探す' }} />
+            <ListToolbarSearchSlot flexible><SearchField key={searchRevision} value={q} disabled={busy || draftSaving} onChange={value => changeListFilter(q, value, () => setQ(value))} onClear={() => changeListFilter(q, '', () => setQ(''))} placeholder="チケットを探す" aria-label="チケットを探す" /></ListToolbarSearchSlot>
             <ListToolbarRow>
               <ListToolbarEnd>
-                <FavoriteFiltersMenu disabled={busy || draftSaving} groups={[
-                  favoriteFilterChoices({ id: 'stage', label: '状態', defaultValue: 'all', value: stage,
+                <FavoriteFiltersMenu groups={[
+                  favoriteFilterChoices({ disabled: busy || draftSaving, id: 'stage', label: '状態', defaultValue: 'all', value: stage,
                     onChange: value => changeListFilter(stage, value, () => setStage(value as typeof stage)),
                     options: STAGE_CHIPS.map(c => ({ value: c.key, label: c.label, count: summary?.byStage[c.key] })),
                   }),
-                  favoriteFilterChoices({ id: 'priority', label: '優先度', defaultValue: '', value: priority,
+                  favoriteFilterChoices({ disabled: busy || draftSaving, id: 'priority', label: '優先度', defaultValue: '', value: priority,
                     onChange: value => changeListFilter(priority, value, () => setPriority(value as '' | OpsSupportPriority)), options: PRIORITY_FILTER,
                   }),
                 ]} />

@@ -258,7 +258,7 @@ describe('★V8 機能設定の閲覧のみ', () => {
       const group = host.querySelector('[role="group"][aria-label$="の一括設定"]')!
       const buttons = group.querySelectorAll('button')
       await act(async () => { fireEvent.click(buttons[1]) })
-      await act(async () => { fireEvent.click(within(document.querySelector('[role="dialog"]')!).getByRole('button', { name: '下書きをオフにする' })) })
+      await act(async () => { fireEvent.click(within(document.querySelector('[role="alertdialog"]')!).getByRole('button', { name: '下書きをオフにする' })) })
       expect(group.textContent).toMatch(/件中 0 件オン/)
       await act(async () => { fireEvent.click(buttons[0]) })
       const count = group.textContent?.match(/(\d+) 件中 (\d+) 件オン/)
@@ -449,7 +449,7 @@ it('U04 すべてオフは対象を確認してから下書きだけを変える
   const before = group.textContent
   await act(async () => { fireEvent.click(within(group).getByRole('button', { name: '配信をすべてオフ' })) })
   expect(group.textContent).toBe(before)
-  const dialog = within(document.querySelector('[role="dialog"]') as HTMLElement)
+  const dialog = within(document.querySelector('[role="alertdialog"]') as HTMLElement)
   expect(dialog.getByText('保存するまでは、実際の設定は変わりません。')).toBeTruthy()
   await act(async () => { fireEvent.click(dialog.getByRole('button', { name: '下書きをオフにする' })) })
   expect(group.textContent).toMatch(/件中 0 件オン/)

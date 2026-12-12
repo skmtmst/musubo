@@ -1,3 +1,4 @@
+import { favoriteFiltersMenu } from '@/test-utils/favorite-filters'
 // @vitest-environment happy-dom
 /*
  * 成果承認キューの一括確認・結果表示(N-213)。
@@ -241,13 +242,13 @@ describe('付帯動作のやり直し', () => {
   async function openApprovedTab() {
     render(<ApprovalQueue />)
     await waitFor(() => {
-      expect(screen.getByLabelText('よく使う絞り込み')).toBeTruthy()
+      expect(screen.getByRole('button', { name: /^よく使う絞り込み/ })).toBeTruthy()
     })
     await act(async () => {
-      fireEvent.click(screen.getByLabelText('よく使う絞り込み'))
+      fireEvent.click(screen.getByRole('button', { name: /^よく使う絞り込み/ }))
     })
     await act(async () => {
-      fireEvent.click(within(await screen.findByRole('option', { name: /^認めた/ })).getByRole('button'))
+      fireEvent.click(await screen.findByRole('menuitem', { name: /^認めた/ }))
     })
   }
 
@@ -320,10 +321,10 @@ describe('付帯動作のやり直し', () => {
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
 
     await act(async () => {
-      fireEvent.click(screen.getByLabelText('よく使う絞り込み'))
+      fireEvent.click(screen.getByRole('button', { name: /^よく使う絞り込み/ }))
     })
     await act(async () => {
-      fireEvent.click(within(await screen.findByRole('option', { name: /^認めなかった/ })).getByRole('button'))
+      fireEvent.click(await screen.findByRole('menuitem', { name: /^認めなかった/ }))
     })
     await waitFor(() => {
       expect(screen.getByText('条件に合うものはありません')).toBeTruthy()
@@ -357,7 +358,7 @@ describe('200件を超える成果の読み込みと操作', () => {
     usePagedPendingList(201)
     render(<ApprovalQueue />)
     await waitFor(() => {
-      expect(screen.getByLabelText('よく使う絞り込み').textContent).toContain('承認待ち（古い順） 201件')
+      expect(favoriteFiltersMenu().textContent).toContain('承認待ち（古い順） 201件')
     })
     // 1ページ目(offset 0)と2ページ目(offset 200)の両方がpendingで出ている。
     const pendingCalls = fixture.listCalls.filter((c) => c.status === 'pending')
@@ -369,7 +370,7 @@ describe('200件を超える成果の読み込みと操作', () => {
     usePagedPendingList(201)
     render(<ApprovalQueue />)
     await waitFor(() => {
-      expect(screen.getByLabelText('よく使う絞り込み').textContent).toContain('承認待ち（古い順） 201件')
+      expect(favoriteFiltersMenu().textContent).toContain('承認待ち（古い順） 201件')
     })
     // 201件目は末尾のページにいるので、検索で絞って選ぶ。
     await act(async () => {
@@ -396,14 +397,14 @@ describe('200件を超える成果の読み込みと操作', () => {
     usePagedPendingList(5001)
     render(<ApprovalQueue />)
     await waitFor(() => {
-      expect(screen.getByLabelText('よく使う絞り込み').textContent).toContain('承認待ち（古い順） 5,000件')
+      expect(favoriteFiltersMenu().textContent).toContain('承認待ち（古い順） 5,000件')
     })
     const more = await screen.findByRole('button', { name: /さらに読み込む/ })
     await act(async () => {
       fireEvent.click(more)
     })
     await waitFor(() => {
-      expect(screen.getByLabelText('よく使う絞り込み').textContent).toContain('承認待ち（古い順） 5,001件')
+      expect(favoriteFiltersMenu().textContent).toContain('承認待ち（古い順） 5,001件')
     })
     const pendingCalls = fixture.listCalls.filter((c) => c.status === 'pending')
     expect(pendingCalls[pendingCalls.length - 1].offset).toBe(5000)
@@ -448,7 +449,7 @@ describe('アカウントでの絞り込み', () => {
   test('絞ると一覧・件数・まとめて操作の対象がそのアカウントだけになる', async () => {
     const view = render(<ApprovalQueue />)
     await waitFor(() => {
-      expect(screen.getByLabelText('よく使う絞り込み').textContent).toContain('承認待ち（古い順） 2件')
+      expect(favoriteFiltersMenu().textContent).toContain('承認待ち（古い順） 2件')
     })
     // 現役V8では、共通のアカウント選択がタブへ渡す値を切り替える。
     view.rerender(<ApprovalQueue accountId="acc-b" />)
@@ -458,10 +459,10 @@ describe('アカウントでの絞り込み', () => {
       expect(screen.queryByLabelText('利用者Aの成果を選ぶ')).toBeNull()
     })
     // 件数も絞った顔ぶれで数える。
-    expect(screen.getByLabelText('よく使う絞り込み').textContent).toContain('承認待ち（古い順） 1件')
-    fireEvent.click(screen.getByLabelText('よく使う絞り込み'))
-    expect(screen.getByRole('option', { name: /認めた 1件/ })).toBeTruthy()
-    fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' })
+    expect(favoriteFiltersMenu().textContent).toContain('承認待ち（古い順） 1件')
+    fireEvent.click(screen.getByRole('button', { name: /^よく使う絞り込み/ }))
+    expect(screen.getByRole('menuitem', { name: /認めた.*1件/ })).toBeTruthy()
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
     // まとめて操作も支店の行だけが対象になる。
     await act(async () => {
       fireEvent.click(screen.getByLabelText('利用者Bの成果を選ぶ'))

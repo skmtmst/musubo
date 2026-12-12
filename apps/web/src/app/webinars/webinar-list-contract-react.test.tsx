@@ -153,7 +153,7 @@ describe('フォルダ', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'フォルダを追加' })) })
     const dialog = screen.getByRole('dialog')
     fireEvent.change(dialog.querySelector('[data-folder-name-color] input')!, { target: { value: '  商品説明 ' } })
-    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: /追加する/ })) })
+    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'フォルダを追加' })) })
     expect(mocks.createFolder).toHaveBeenCalledWith('account-1', { name: '商品説明', color: FOLDER_SELECT_COLORS[0].value })
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(mocks.folders.mock.calls.length).toBeGreaterThan(reads)

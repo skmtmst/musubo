@@ -1,8 +1,6 @@
 - [一覧と問い合わせの状態の絞り込み](release-log/unreleased/0000-kenta-favorite-filter-screens-1212.md)
 - [一覧の共通の絞り込み](release-log/unreleased/0000-kenta-favorite-filters-1212.md)
 - [シナリオ配信の通数の単位](release-log/unreleased/498-kenta-e16-kpi-unit-1212.md)
-- [一覧の共通の絞り込み](release-log/unreleased/0000-kenta-favorite-filters-1212.md)
-- [シナリオ配信の通数の単位](release-log/unreleased/0000-kenta-e16-kpi-unit-1212.md)
 - [設定の目次と一覧の間隔の修正履歴](release-log/unreleased/0000-kenta-ds017-rail-gap-1212.md)
 
 - [選択窓のフォルダ対応の変更履歴](release-log/unreleased/498-kenta-picker-folders-1212.md)
@@ -1846,11 +1844,9 @@
 
 - [保存を押したときの入力不足の案内の統合履歴](release-log/unreleased/0000-kenta-save-a-train-1212.md) — 反映履歴、確認 2026-12-12。
 
-- [試験モードの決済通知の要確認カード](release-log/unreleased/481-kenta-payment-notice-review-card-1211.md)
 
 - [振込用CSVの再開の反映履歴](release-log/unreleased/477-kenta-prelaunch-payout-1211.md) — 確認 2026-12-11。
 - [列車M2：紹介報酬の修正履歴](release-log/unreleased/500-kenta-train-m2-1212.md) — 反映履歴、確認 2026-12-12。
-- [列車M1：統括の料金の修正履歴](release-log/unreleased/499-kenta-train-m1-1212.md) — 反映履歴、確認 2026-12-12。
 
 - [お問い合わせの絞り込みと返信保護の反映履歴](release-log/unreleased/0000-kenta-support-reply-filters.md)
 
@@ -1942,3 +1938,5 @@
 - [ウェビナーの入力フォーム切り替えの修正履歴](release-log/unreleased/0000-kenta-fix-mid-worker-14-1212.md)
 
 - [来店スタンプ設定の保存中の入力保護](release-log/unreleased/0000-kenta-visit-stamp-save-lock.md)
+
+- [F2の画面と通知の修正](release-log/unreleased/0000-kenta-train-f2-1213.md) — 反映履歴、確認 2026-12-13。

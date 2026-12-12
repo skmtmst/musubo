@@ -65,7 +65,7 @@ it('フォルダ名の入力中は画面移動前に確認する', async () => {
 
 it('フォルダ名が空でも保存を押せ、送らずに名前を赤く示す', async () => {
   await act(async () => { render(<FolderPage />) })
-  const button = screen.getByRole('button', { name: 'フォルダを作る' }) as HTMLButtonElement
+  const button = screen.getByRole('button', { name: 'フォルダを追加' }) as HTMLButtonElement
   expect(button.disabled).toBe(false)
   await act(async () => { fireEvent.click(button) })
   expect(api.tagGroups.create).not.toHaveBeenCalled()
