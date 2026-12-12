@@ -11,7 +11,7 @@ import HelpTip from './help-tip'
 import IconButton from './icon-button'
 import InsertTextField, { InsertText, type InsertTextFieldHandle, type InsertTextFieldProps } from './insert-text-field'
 import { MessageBody } from './message-insert-row'
-import InsertToolbar from '@/components/scenarios/insert-toolbar'
+import InterpolationInput from '@/components/shared/interpolation-input'
 import { MAX_BUBBLES, MAX_TEXT_LENGTH, messageLengthLabel } from '@/components/broadcasts/message-limits'
 import MessageKindFields, { emptyMessageKindState, type MessageKind, type MessageKindState } from '@/components/scenarios/message-kind-fields'
 import ComposerMedia from './message-composer-media'
@@ -75,13 +75,13 @@ export interface MessageComposerProps {
   templateDisabledReason?: string
 }
 
-function ComposerText({ bubble, index, onChange, inserts, extraTokens, tokenNames }: Pick<MessageComposerProps, 'inserts' | 'extraTokens'> & { tokenNames: InsertTextFieldProps['tokenNames'] } & { bubble: BroadcastBubble; index: number; onChange: (next: BroadcastBubble) => void }) {
+function ComposerText({ bubble, index, onChange, inserts, extraTokens, tokenNames, accountId, busy }: Pick<MessageComposerProps, 'inserts' | 'extraTokens' | 'accountId' | 'busy'> & { tokenNames: InsertTextFieldProps['tokenNames'] } & { bubble: BroadcastBubble; index: number; onChange: (next: BroadcastBubble) => void }) {
   const ref = useRef<InsertTextFieldHandle | HTMLTextAreaElement>(null)
   const value = String(bubble.content.text ?? '')
   const change = (text: string) => onChange({ ...bubble, content: { ...bubble.content, text } })
   return <MessageBody>
-    <InsertTextField tokenNames={tokenNames} ref={ref} aria-label={index ? `${index + 1}通目の本文` : '本文'} placeholder="テキストを入力" maxLength={MAX_TEXT_LENGTH} value={value} onValueChange={change} extraTokens={extraTokens} className={styles.text} />
-    {inserts ? inserts(ref, value, change) : <InsertToolbar compact targetRef={ref} value={value} onChange={change} count={messageLengthLabel(value.length)} />}
+    {inserts ? <><InsertTextField tokenNames={tokenNames} ref={ref} aria-label={index ? `${index + 1}通目の本文` : '本文'} placeholder="テキストを入力" maxLength={MAX_TEXT_LENGTH} value={value} onValueChange={change} extraTokens={extraTokens} className={styles.text} />
+    {inserts(ref, value, change)}</> : <InterpolationInput surface="broadcast" accountId={accountId} tokenNames={tokenNames} ref={ref} aria-label={index ? `${index + 1}通目の本文` : '本文'} placeholder="テキストを入力" maxLength={MAX_TEXT_LENGTH} value={value} onValueChange={change} extraTokens={extraTokens} className={styles.text} count={messageLengthLabel(value.length)} disabled={busy} />}
   </MessageBody>
 
 }
@@ -122,7 +122,7 @@ export default function MessageComposer(props: MessageComposerProps) {
         </div>
         <div className={styles.content} {...props.bubbleFieldProps?.(index)} data-invalid={props.bubbleErrors?.[index] ? '' : undefined} aria-describedby={props.bubbleErrors?.[index] ? `composer-bubble-${bubble.id}-error` : undefined}>
           {activeType === null ? <p role="note">この種類は形式のタブから選べません。内容を確認してください。</p> : null}
-          {reason ? <p role="note">{reason}</p> : bubble.type === 'text' ? <ComposerText tokenNames={tokenNames} bubble={bubble} index={index} onChange={(next) => onChange(index, next)} inserts={props.inserts} extraTokens={props.extraTokens} />
+          {reason ? <p role="note">{reason}</p> : bubble.type === 'text' ? <ComposerText accountId={accountId} busy={busy} tokenNames={tokenNames} bubble={bubble} index={index} onChange={(next) => onChange(index, next)} inserts={props.inserts} extraTokens={props.extraTokens} />
             : ['image', 'video', 'audio'].includes(bubble.type) ? <ComposerMedia key={`${bubble.id}-${bubble.type}-${accountId}`} bubble={bubble} accountId={accountId} disabled={busy} onBusyChange={props.onBusyChange} onChange={(content) => onChange(index, { ...bubble, content })} />
             : bubble.type === 'sticker' || bubble.type === 'location' ? <MessageKindFields kind={bubble.type as MessageKind} value={(bubble.content.state as MessageKindState) ?? emptyMessageKindState()} onChange={(state) => onChange(index, { ...bubble, content: { ...bubble.content, state } })} composer />
             : composed ? name ? <div className={styles.made}>

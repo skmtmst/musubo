@@ -39,9 +39,9 @@ import { ACCOUNT_MISMATCH_MESSAGE, EMPTY_REFERENCES, TEMPLATE_LOAD_FAILED_MESSAG
 import { TemplateEditFrame, TemplatePublishNote } from './frame'
 import type { TemplateEditHost } from './host'
 import { useDraftAutosave } from '@/v8/autosave/public/use-draft-autosave/index'
-import InsertRow from './insert-row'
+import InterpolationInput from '@/components/shared/interpolation-input'
 import { MessageBody } from '@/components/shared/message-insert-row'
-import InsertTextField, { type InsertTextFieldHandle } from '@/components/shared/insert-text-field'
+import { type InsertTextFieldHandle } from '@/components/shared/insert-text-field'
 import { referenceTokenNames } from '@/components/shared/insert-tokens'
 import { loadTemplateExamples } from '@/v8/templates/public/examples/index'
 import styles from './edit.module.css'
@@ -288,16 +288,6 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
 
   /* 差し込みはカーソルの位置へ入れる（今の画面と同じ）。 */
   const contentRef = useRef<InsertTextFieldHandle | HTMLTextAreaElement | null>(null)
-  const insert = (token: string) => {
-    const element = contentRef.current
-    const start = element?.selectionStart ?? messageContent.length
-    const end = element?.selectionEnd ?? start
-    updateDraft({ messageContent: messageContent.slice(0, start) + token + messageContent.slice(end) })
-    if (element) requestAnimationFrame(() => {
-      element.focus()
-      element.setSelectionRange(start + token.length, start + token.length)
-    })
-  }
 
   /** 409：最新を1回読んで、帯に「いつ・どれを」出す。入力は捨てない。 */
   const raiseConflict = async (templateId: string) => {
@@ -657,7 +647,7 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
             <Card variant="form" gap="normal">
               <CardHeader size="stacked" title="中身" />
               <div {...fields.bind('content')}><MessageBody>
-                <SaveErrorField names={["messageContent","message_content"]}><InsertTextField
+                <SaveErrorField names={["messageContent","message_content"]}><InterpolationInput accountId={editorAccountId} surface="template" disabled={busy || !canMutate} permissionKey={String(canMutate)} count={`${formatNumber(textCount)} / ${formatNumber(TEMPLATE_TEXT_MAX_CHARACTERS)}`} lockedReason={messageType === 'flex' ? 'Flexの全体には差し込めません。本文など文字の欄で選んでください。' : undefined}
                   id="te-content"
                   ref={contentRef}
                   aria-invalid={fields.invalid('content') || undefined}
@@ -671,7 +661,6 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
                   tokenNames={tokenNames}
                   placeholder={messageType === 'flex' ? '{"type":"bubble", …}' : '例：いつもご利用ありがとうございます。今月のおすすめをお知らせします。'}
                 /></SaveErrorField>
-                <InsertRow accountId={editorAccountId} state={referenceState} references={references} length={textCount} onInsert={insert} />
               </MessageBody></div>
               <FieldError id="te-content-error">{fields.error('content')}</FieldError>
               {messageType === 'flex' && flexError && messageContent.trim() && !fields.invalid('content') ? (
