@@ -656,7 +656,7 @@ html:root .frame[data-content-width]:not([data-table-presentation='calendar']) {
   background: var(--color-canvas);
 }
 
-:global([data-design-part='card']) .frame[data-content-width]:not([data-table-presentation='calendar']) {
+html:root :global([data-design-part='card']) .frame[data-content-width]:not([data-table-presentation='calendar']) {
   border: 0;
   border-radius: var(--radius-flat);
 }
@@ -689,11 +689,11 @@ html:root .frame[data-content-width] .table > :is(thead, tbody) > tr > :is(th, t
   padding-inline-end: var(--polish-space-card);
 }
 
-:global([data-design-part='card']) .frame[data-content-width] .table > :is(thead, tbody) > tr > :is(th, td):first-child {
+html:root :global([data-design-part='card']) .frame[data-content-width] .table.table > :is(thead, tbody) > tr > :is(th, td):first-child {
   padding-inline-start: 0;
 }
 
-:global([data-design-part='card']) .frame[data-content-width] .table > :is(thead, tbody) > tr > :is(th, td):last-child {
+html:root :global([data-design-part='card']) .frame[data-content-width] .table.table > :is(thead, tbody) > tr > :is(th, td):last-child {
   padding-inline-end: 0;
 }
 
