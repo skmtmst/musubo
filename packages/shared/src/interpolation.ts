@@ -1,3 +1,5 @@
+import { isRecipientReservationInterpolation, parseFormAnswerInterpolation } from './interpolation-catalog.js';
+
 /*
  * 本文に書ける差し込みの一覧と、その種別。
  *
@@ -44,17 +46,20 @@ export function listInterpolations(content: string): string[] {
 
 /** 相手ごとに変わるか。 */
 export function isPerRecipientInterpolation(name: string): boolean {
-  return PER_RECIPIENT.some((re) => re.test(name));
+  return PER_RECIPIENT.some((re) => re.test(name))
+    || parseFormAnswerInterpolation(name) !== null
+    || isRecipientReservationInterpolation(name);
 }
 
 /** 配信全体で1つに決まるか。 */
 export function isBroadcastWideInterpolation(name: string): boolean {
-  return BROADCAST_WIDE.some((re) => re.test(name));
+  return !isPerRecipientInterpolation(name) && BROADCAST_WIDE.some((re) => re.test(name));
 }
 
 /** 一斉配信で置き換えられるか。 */
 export function isSupportedInterpolation(name: string): boolean {
-  return isPerRecipientInterpolation(name) || isBroadcastWideInterpolation(name);
+  // 新しい記法の保存許可は、送信経路の厳格解決を接続してから追加する。
+  return PER_RECIPIENT.some((re) => re.test(name)) || BROADCAST_WIDE.some((re) => re.test(name));
 }
 
 /**
