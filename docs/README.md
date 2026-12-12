@@ -1814,3 +1814,5 @@
 - [差し込み候補の共通契約の反映履歴](release-log/unreleased/0000-kenta-insert-d1-1212.md)
 
 - [フォーム回答の安全な差し込みの反映履歴](release-log/unreleased/0000-kenta-insert-d2-1212.md)
+
+- [予約情報の差し込み統一の反映履歴](release-log/unreleased/0000-kenta-insert-d3-1212.md)

@@ -406,3 +406,14 @@ test('飲食の予約を優先し、取消・過去・別人を除く。飲食�
   expect(fallback).toContain('相談');
   expect(fallback).toContain('2099-01-01');
 });
+
+test('個別相談の日時とMeet URLを同じ相談から返信の見本へ入れる',async()=>{
+  sqlite.raw.exec(`INSERT INTO meet_consultations(id,external_event_id,friend_id,title,starts_at,ends_at,meet_url,status) VALUES
+    ('sample-meet','sample-event','fr-1','見本の相談','2099-02-01T09:00:00Z','2099-02-01T10:00:00Z','https://meet.google.com/sample-only','confirmed')`);
+  const res=await postPreview({content:'{{var.reservation_datetime}} {{var.meet_url}}'});
+  expect(res.status).toBe(200);
+  const body=await res.json() as {data:{content:string;unresolved:string[]}};
+  expect(body.data.content).toContain('2099-02-01');
+  expect(body.data.content).toContain('https://meet.google.com/sample-only');
+  expect(body.data.unresolved).toEqual([]);
+});

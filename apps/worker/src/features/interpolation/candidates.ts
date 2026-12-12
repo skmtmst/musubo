@@ -1,5 +1,5 @@
 import { getFriendFieldsForScope, listFormAnswerDefinitions, formAnswerBlocks, evaluateCommonVarRowAt } from '@line-crm/db';
-import { formAnswerInterpolationToken, parseFormAnswerInterpolation, isPerRecipientInterpolation, type InterpolationCandidate, type InterpolationCandidatesRequest, type InterpolationCandidatesResponse } from '@line-crm/shared';
+import { RECIPIENT_RESERVATION_KEYS, formAnswerInterpolationToken, parseFormAnswerInterpolation, isPerRecipientInterpolation, type InterpolationCandidate, type InterpolationCandidatesRequest, type InterpolationCandidatesResponse } from '@line-crm/shared';
 import { accountFeatureAvailability } from '../../services/feature-enforcement.js';
 
 export async function interpolationCandidates(db: D1Database, request: InterpolationCandidatesRequest, access: {
@@ -19,6 +19,13 @@ export async function interpolationCandidates(db: D1Database, request: Interpola
   builtin('name','LINEの表示名','name','text','見本のお客さま');
   builtin('account.name','店名','store','text','見本の店');
   builtin('liff_id','LIFF ID','store','text','見本のLIFF ID');
+  const reservationLabels:Record<string,string>={reservation_datetime:'予約の日時',course_name:'予約のメニュー（コース）',menu_name:'予約のメニュー',staff_name:'予約の担当者',guest_count:'予約の人数',meet_url:'オンライン相談のURL'};
+  for(const key of RECIPIENT_RESERVATION_KEYS) {
+    const connected=['chat','chat_schedule','mobile_chat','template'].includes(surface);
+    add({id:`${accountId}:reservation:${key}`,token:`{{var.${key}}}`,label:reservationLabels[key],category:'reservation',type:key==='guest_count'?'number':key==='meet_url'?'url':key==='reservation_datetime'?'datetime':'text',
+      source:{kind:'reservation',accountId},example:key==='guest_count'?'2':key==='reservation_datetime'?'2027年1月1日 10:00':key==='meet_url'?'https://meet.google.com/sample-only':'見本の予約情報',
+      disabledReason:connected?null:{code:'resolver_pending',message:'この送信経路の予約差し込みは接続準備中です'}});
+  }
   if (surface !== 'reminder') {
     for (const [format,label,example] of [
       ['md_w','月日と曜日','1月1日(金)'],['ymd_w','年月日と曜日','2027年1月1日(金)'],

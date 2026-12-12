@@ -1,5 +1,5 @@
 import { CHAT_RESERVATION_KEYS, chatReservationVariables } from './chat-reservation-variables.js';
-import { listInterpolations, normalizeStoreInterpolations } from '@line-crm/shared';
+import { isRecipientReservationInterpolation, listInterpolations, normalizeStoreInterpolations } from '@line-crm/shared';
 import {
   renderBroadcastMessageContent,
   type BroadcastRenderContext,
@@ -68,7 +68,7 @@ export async function renderChatMessageContent(
   // liff_id は account 参照が必要なので、本文で使うときだけ呼び出し側から受け取る。
   if (liffId !== undefined) context.liffId = liffId;
   const reservationKeys = CHAT_RESERVATION_KEYS.filter((key) => new RegExp(`\\{\\{\\s*var\\.${key}\\s*\\}\\}`).test(content));
-  const commonContent = content.replace(/\{\{\s*var\.(reservation_datetime|course_name|guest_count)\s*\}\}/g, '');
+  const commonContent = content.replace(/\{\{\s*(var\.[a-z][a-z0-9_]*)\s*\}\}/g, (token,key:string) => isRecipientReservationInterpolation(key) ? '' : token);
   if (source) {
     // 送信経路: 共通情報は厳格resolverへ任せ、ここでは情報欄だけを引く。
     context.fields = contentNeedsFriendFields(content)
