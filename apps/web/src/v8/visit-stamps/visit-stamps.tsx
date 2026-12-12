@@ -170,6 +170,9 @@ function VisitStampsScreen() {
   const [draftReady, setDraftReady] = useState(false)
   const [initialDraft, setInitialDraft] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const draftAccess = useRef({ saving: false, canManage })
+  draftAccess.current.canManage = canManage
+  const allowDraftEdit = () => draftAccess.current.canManage && !draftAccess.current.saving
   const [slotConfirmation, setSlotConfirmation] = useState<string | null>(null)
   useEffect(() => { setSlotConfirmation(null) }, [selectedAccountId])
   const [imageBusy, setImageBusy] = useState(false)
@@ -185,9 +188,10 @@ function VisitStampsScreen() {
     input?.scrollIntoView?.({ block: 'center', behavior: scrollMotion() })
   }, [issue])
   const uploadImage = async (file: File) => {
+    if (!allowDraftEdit()) return
     if (!['image/jpeg', 'image/png'].includes(file.type) || file.size > 3 * 1024 * 1024 || !file.size) { notifyToast('背景画像はJPG・PNG、3MBまでです。', { tone: 'error' }); return }
     setImageBusy(true)
-    try { const res = await api.uploads.image(file); if (!res.success) throw new Error('背景画像を預けられませんでした。'); setSettings(s => ({ ...s, backgroundImageUrl: res.data.url })) }
+    try { const res = await api.uploads.image(file); if (!res.success) throw new Error('背景画像を預けられませんでした。'); if (allowDraftEdit()) setSettings(s => ({ ...s, backgroundImageUrl: res.data.url })) }
     catch (e) {
       const fieldFailure = saveErrors.capture(e)
  { if (!fieldFailure) notifyToast(message(e, '背景画像を預けられませんでした。'), { tone: 'error' }) } }
@@ -251,10 +255,12 @@ function VisitStampsScreen() {
   })
 
   const save = async () => {
+    if (!allowDraftEdit() || imageBusy) return
     const problem = settingsIssue(name, settings) ?? (settings.completion === 'next_card' && !nextCards.some(c => c.id === settings.nextCardId) ? { field: 'nextCardId' as const, message: '同じ店舗の有効な次のカードを選んでください。' } : null)
     if (problem) { setIssue(problem); return }
     setIssue(null)
     if (!accountIds.length) { setStoresOpen(true); return }
+    draftAccess.current.saving = true
     setSaving(true)
     try {
       const body = { name: name.trim(), accountIds, settings, active: card?.active ?? true, expectedVersion: card?.version ?? 0 }
@@ -270,7 +276,7 @@ function VisitStampsScreen() {
       const conflict = (caught as { status?: number })?.status === 409
       if (conflict) saveConflict.mark()
       else if (!fieldFailure) notifyToast(message(caught, '保存できませんでした。'), { tone: 'error' })
-    } finally { setSaving(false) }
+    } finally { draftAccess.current.saving = false; setSaving(false) }
   }
 
   /* ── 友だち・担当者の名前 ── */
@@ -449,7 +455,7 @@ function VisitStampsScreen() {
   const [storesOpen, setStoresOpen] = useState(false)
   const [pinOpen, setPinOpen] = useState(false)
   const [pinBusy, setPinBusy] = useState(false)
-  const set = (patch: Partial<VisitStampSettings>) => { setIssue(null); setSettings((s) => ({ ...s, ...patch })) }
+  const set = (patch: Partial<VisitStampSettings>) => { if (!allowDraftEdit()) return; setIssue(null); setSettings((s) => ({ ...s, ...patch })) }
 
   const savePin = async (staffId: string, pin: string) => {
     if (!selectedAccountId) return
@@ -485,6 +491,7 @@ function VisitStampsScreen() {
   }
 
   const ro = !canManage
+  const draftLocked = ro || saving
   const filled = Math.min(3, slotCount(settings))
   const expiryBasis = settings.expiryBasis ?? (settings.expiryMonths === null ? 'none' : 'last_visit')
   const nextCards = (cards ?? []).filter(c => c.id !== card?.id && c.active && accountIds.every(a => c.accountIds.includes(a)))
@@ -535,11 +542,11 @@ function VisitStampsScreen() {
               <div className={styles.settingsMain}>
               {/* ① カードの設定 */}
               <section className={styles.card} aria-label="① カードの設定">
-                <SectionTitle extra={canManage ? <RowActions subjectName="カードの設定" menuItems={[
-                  { id: 'stores', label: '押せる店を選択する', onSelect: () => setStoresOpen(true) },
+                <SectionTitle extra={canManage ? <RowActions menuButtonProps={{ disabled: saving }} subjectName="カードの設定" menuItems={[
+                  { id: 'stores', label: '押せる店を選択する', disabled: saving, onSelect: () => { if (!allowDraftEdit()) return; setStoresOpen(true) } },
                   { id: 'pin', label: '店員の暗証番号', onSelect: () => { setDialogError(''); setPinOpen(true) } },
                 ]} /> : undefined} help="カードの名前・マスの数・期限と、何個で何を渡すか（特典）を決めます。マスの数と特典の個数は別々に決めます（特典はマスの数以下）。特典を使うと、その個数だけスタンプが減ります。">① カードの設定</SectionTitle>
-                <Field label="カードの名前"><SaveErrorField names={["name","issue"]}><TextField {...fieldProps('name')} value={name} onChange={(e) => { setIssue(null); setName(e.target.value) }} readOnly={ro} maxLength={100} /></SaveErrorField>
+                <Field label="カードの名前"><SaveErrorField names={["name","issue"]}><TextField {...fieldProps('name')} value={name} onChange={(e) => { if (!allowDraftEdit()) return; setIssue(null); setName(e.target.value) }} readOnly={draftLocked} maxLength={100} /></SaveErrorField>
 {fieldError('name')}</Field>
                 <div className={styles.field}>
                   <span className={styles.label}>カードの見た目 <HelpTip label="カードの見た目の説明">画像があるときは画像を使います。色は文字の下地です。</HelpTip></span>
@@ -553,37 +560,38 @@ function VisitStampsScreen() {
                         maxBytes={3 * 1024 * 1024}
                         busy={imageBusy}
                         readOnly={ro}
+                        disabled={saving}
                         onFile={(file) => void uploadImage(file)}
                         onRemove={() => set({ backgroundImageUrl: null })}
                       /></SaveErrorField>
                     </div>
                     <div className={styles.colorField}>
                       <span className={styles.label}>色</span>
-                      {ro ? <span className={styles.colorSwatch} style={{ backgroundColor: cardColor }} aria-label={`カードの色 ${cardColor}`} /> : <ColorWell value={cardColor} allowAlpha={false} allowClear={false} onChange={v => { if(v) set({ backgroundColor: v }) }} />}
+                      {ro ? <span className={styles.colorSwatch} style={{ backgroundColor: cardColor }} aria-label={`カードの色 ${cardColor}`} /> : <ColorWell disabled={saving} value={cardColor} allowAlpha={false} allowClear={false} onChange={v => { if(v) set({ backgroundColor: v }) }} />}
                     </div>
                   </div>
                 </div>
                 <div className={styles.expiryRow}>
                   <div className={styles.field}>
                     <span className={styles.label}>マスの数</span>
-                    <SaveErrorField names={["settings"]}><Select aria-label="マスの数" size="full" disabled={ro} value={String(slotCount(settings))} onChange={(v) => setSettings((s) => withSlotCount(s, Number(v)))}
+                    <SaveErrorField names={["settings"]}><Select aria-label="マスの数" size="full" disabled={draftLocked} value={String(slotCount(settings))} onChange={(v) => { if (allowDraftEdit()) setSettings((s) => withSlotCount(s, Number(v))) }}
                       options={SLOT_OPTIONS.some((o) => o.value === String(slotCount(settings))) ? SLOT_OPTIONS : [...SLOT_OPTIONS, { value: String(slotCount(settings)), label: `${slotCount(settings)} 個` }]} /></SaveErrorField>
                   </div>
                   <div className={`${styles.field} ${styles.fieldGrow}`}>
                     <span className={styles.label}>有効期限</span>
-                    <SaveErrorField names={["expiryBasis","expiry_basis"]}><Select aria-label="有効期限の起点" size="full" disabled={ro} value={expiryBasis} onChange={v => set({ expiryBasis: v as VisitStampSettings['expiryBasis'], expiryMonths: v === 'none' ? null : settings.expiryMonths ?? 6 })}
+                    <SaveErrorField names={["expiryBasis","expiry_basis"]}><Select aria-label="有効期限の起点" size="full" disabled={draftLocked} value={expiryBasis} onChange={v => set({ expiryBasis: v as VisitStampSettings['expiryBasis'], expiryMonths: v === 'none' ? null : settings.expiryMonths ?? 6 })}
                       options={[{ value: 'last_visit', label: '最後の来店から' }, { value: 'first_visit', label: '最初の来店から' }, { value: 'none', label: '設定しない' }]} /></SaveErrorField>
                   </div>
-                  {expiryBasis !== 'none' ? <div className={styles.expiryLength}><SaveErrorField names={["expiryMonths","settings.expiryMonths","expiry_months","settings.expiry_months"]}><Select aria-label="有効期限の長さ" size="full" disabled={ro} value={String(settings.expiryMonths)} onChange={v => set({ expiryMonths: Number(v) })} options={EXPIRY_OPTIONS} /></SaveErrorField></div> : null}
+                  {expiryBasis !== 'none' ? <div className={styles.expiryLength}><SaveErrorField names={["expiryMonths","settings.expiryMonths","expiry_months","settings.expiry_months"]}><Select aria-label="有効期限の長さ" size="full" disabled={draftLocked} value={String(settings.expiryMonths)} onChange={v => set({ expiryMonths: Number(v) })} options={EXPIRY_OPTIONS} /></SaveErrorField></div> : null}
                 </div>
                 <div className={styles.row2}>
                   <div className={styles.field}>
                     <span className={styles.label}>期限の前に知らせる <HelpTip label="期限のお知らせの説明">同じ期限のお知らせは1回だけLINEで送ります。</HelpTip></span>
-                    {expiryBasis === 'none' ? <span className={styles.sub}>期限を設定すると選べます</span> : <SaveErrorField names={["expiryReminder","settings.expiryReminder","expiry_reminder","settings.expiry_reminder"]}><Select aria-label="期限の前に知らせる" size="full" disabled={ro} value={settings.expiryReminder ?? 'none'} onChange={v => set({ expiryReminder: v as VisitStampSettings['expiryReminder'] })} options={REMINDER_OPTIONS} /></SaveErrorField>}
+                    {expiryBasis === 'none' ? <span className={styles.sub}>期限を設定すると選べます</span> : <SaveErrorField names={["expiryReminder","settings.expiryReminder","expiry_reminder","settings.expiry_reminder"]}><Select aria-label="期限の前に知らせる" size="full" disabled={draftLocked} value={settings.expiryReminder ?? 'none'} onChange={v => set({ expiryReminder: v as VisitStampSettings['expiryReminder'] })} options={REMINDER_OPTIONS} /></SaveErrorField>}
                   </div>
                   <div className={styles.field}>
                     <span className={styles.label}>ゴールしたら <HelpTip label="ゴールしたらの説明">ゴールの特典を使うと、次のカードを受け取れます。選んだカードの名前が欄に出ます（絵 fpPlW）。</HelpTip></span>
-                    <SaveErrorField names={["nextCardId","settings.nextCardId","next_card_id","settings.next_card_id"]}><EntitySelect id="stamp-nextCardId" error={issue?.field === 'nextCardId' ? issue.message : undefined} aria-label="ゴールしたら" size="full" disabled={ro} value={settings.completion === 'next_card' ? settings.nextCardId ?? 'repeat' : 'repeat'}
+                    <SaveErrorField names={["nextCardId","settings.nextCardId","next_card_id","settings.next_card_id"]}><EntitySelect id="stamp-nextCardId" error={issue?.field === 'nextCardId' ? issue.message : undefined} aria-label="ゴールしたら" size="full" disabled={draftLocked} value={settings.completion === 'next_card' ? settings.nextCardId ?? 'repeat' : 'repeat'}
                       onChange={v => set({ completion: v === 'repeat' ? 'repeat' : 'next_card', nextCardId: v === 'repeat' ? null : v })}
                       options={[{ value: 'repeat', label: '同じカードをもう一度' }, ...nextCards.map(c => ({ ...entityOptionMetadata(c), value: c.id, label: c.name })), ...(settings.completion === 'next_card' && settings.nextCardId && !nextCards.some(c => c.id === settings.nextCardId) ? [{ value: settings.nextCardId, label: '次のカードを選び直してください', disabled: true }] : [])]} /></SaveErrorField>
                   </div>
@@ -598,7 +606,7 @@ function VisitStampsScreen() {
                         <span className={styles.sub}>{rewardNote(reward, settings)}</span>
                       </span>
                       {ro ? null : (
-                        <RowActions subjectName={reward.name} menuItems={[{ id: 'edit', label: '特典を変更する', onSelect: () => setRewardEdit(reward) }]}
+                        <RowActions menuButtonProps={{ disabled: saving }} subjectName={reward.name} menuItems={[{ id: 'edit', label: '特典を変更する', disabled: saving, onSelect: () => { if (!allowDraftEdit()) return; setRewardEdit(reward) } }]}
                           destructiveItem={settings.rewards.length > 1 ? { id: 'delete', label: '特典を消す', onSelect: () => set({ rewards: settings.rewards.filter((r) => r.id !== reward.id) }) } : undefined} />
                       )}
                     </div>
@@ -606,9 +614,9 @@ function VisitStampsScreen() {
                 </div>
                 {fieldError('rewards')}
                 {ro || settings.rewards.length >= 20 ? null : (
-                  <span className={styles.addLine}><Button variant="text" onClick={() => setRewardEdit('new')}><Plus size={16} aria-hidden="true" />特典を足す</Button></span>
+                  <span className={styles.addLine}><Button variant="text" disabled={saving} onClick={() => { if (!allowDraftEdit()) return; setRewardEdit('new') }}><Plus size={16} aria-hidden="true" />特典を足す</Button></span>
                 )}
-                <Field label="使い方の説明（お客さまに見える）"><SaveErrorField names={["instructions","settings.instructions"]}><TextArea {...fieldProps('instructions')} compact aria-label="使い方の説明" rows={2} readOnly={ro} value={settings.instructions ?? ''} onChange={e => { if([...e.target.value].length <= 500) set({ instructions: e.target.value }) }} /></SaveErrorField>
+                <Field label="使い方の説明（お客さまに見える）"><SaveErrorField names={["instructions","settings.instructions"]}><TextArea {...fieldProps('instructions')} compact aria-label="使い方の説明" rows={2} readOnly={draftLocked} value={settings.instructions ?? ''} onChange={e => { if([...e.target.value].length <= 500) set({ instructions: e.target.value }) }} /></SaveErrorField>
 {fieldError('instructions')}
 <span className={styles.counter}>{`${[...(settings.instructions ?? '')].length} / 500`}</span></Field>
               </section>
@@ -617,15 +625,15 @@ function VisitStampsScreen() {
               <section className={`${styles.card} ${styles.cardRules}`} aria-label="② たまる決まり">
                 <SectionTitle help="来店1回ごとか、会計の金額ごとかを選びます。倍率は 曜日・時間・期間 で決め、いくつも当たるときはかけ合わせます。会員ランクは当たる中でいちばん高い倍率だけを使います。1回の上限は倍率の前、重ねたときの上限は倍率と初回ボーナスを重ねたあとにかかります。止めた倍率は使いません。">② たまる決まり</SectionTitle>
                 <div className={styles.radio} role="radiogroup" aria-label="たまり方">
-                  <SaveErrorField names={["stamp-mode","mode","settings.mode"]}><Radio name="stamp-mode" checked={settings.mode === 'visit'} disabled={ro} onChange={() => set({ mode: 'visit' })}>来店 1回で 1個</Radio></SaveErrorField>
-                  <SaveErrorField names={["stamp-mode","mode","settings.mode"]}><Radio name="stamp-mode" checked={settings.mode === 'amount'} disabled={ro} onChange={() => set({ mode: 'amount' })}>会計の金額で</Radio></SaveErrorField>
+                  <SaveErrorField names={["stamp-mode","mode","settings.mode"]}><Radio name="stamp-mode" checked={settings.mode === 'visit'} disabled={draftLocked} onChange={() => set({ mode: 'visit' })}>来店 1回で 1個</Radio></SaveErrorField>
+                  <SaveErrorField names={["stamp-mode","mode","settings.mode"]}><Radio name="stamp-mode" checked={settings.mode === 'amount'} disabled={draftLocked} onChange={() => set({ mode: 'amount' })}>会計の金額で</Radio></SaveErrorField>
                 </div>
                 {settings.mode === 'amount' ? (
                   <div className={`${styles.row2} ${styles.amount}`}>
-                    <Field label="何円ごとに 1個"><NumberInput numericText {...fieldProps('amountUnit')} unit="円" value={polishFormatNumber(settings.amountUnit)} readOnly={ro} inputMode="numeric"
+                    <Field label="何円ごとに 1個"><NumberInput numericText {...fieldProps('amountUnit')} unit="円" value={polishFormatNumber(settings.amountUnit)} readOnly={draftLocked} inputMode="numeric"
                         onChange={(e) => { const n = Number(e.target.value.replace(/[^\d]/g, '')); set({ amountUnit: Number.isFinite(n) ? n : 0 }) }} />
 {fieldError('amountUnit')}</Field>
-                    <Field label="1回の上限"><NumberInput numericText {...fieldProps('maxPerVisit')} unit="個" value={settings.maxPerVisit} readOnly={ro} inputMode="numeric"
+                    <Field label="1回の上限"><NumberInput numericText {...fieldProps('maxPerVisit')} unit="個" value={settings.maxPerVisit} readOnly={draftLocked} inputMode="numeric"
                         onChange={(e) => { const n = Number(e.target.value.replace(/[^\d]/g, '')); set({ maxPerVisit: Number.isFinite(n) ? n : 0 }) }} />
 {fieldError('maxPerVisit')}</Field>
                   </div>
@@ -633,68 +641,68 @@ function VisitStampsScreen() {
                 <div className={styles.field}>
                   <span className={styles.label}>たまる間隔の制限 <HelpTip label="たまる間隔の制限の説明">台帳の来店と手入力にはカードの制限がかかります。店頭のQRは同じ日に1回までです。店員のQR・紙からの移行と取り消しにはかかりません。</HelpTip></span>
                   <div className={styles.radio} role="radiogroup" aria-label="たまる間隔の制限">
-                    <SaveErrorField names={["stamp-interval","mode","interval.mode"]}><Radio name="stamp-interval" checked={interval.mode === 'same_day'} disabled={ro} onChange={() => set({ stampInterval: { mode: 'same_day' } })}>同じ日は1回まで（0時で戻る）</Radio></SaveErrorField>
+                    <SaveErrorField names={["stamp-interval","mode","interval.mode"]}><Radio name="stamp-interval" checked={interval.mode === 'same_day'} disabled={draftLocked} onChange={() => set({ stampInterval: { mode: 'same_day' } })}>同じ日は1回まで（0時で戻る）</Radio></SaveErrorField>
                     <div className={styles.hoursRow}>
-                      <SaveErrorField names={["stamp-interval","mode","interval.mode"]}><Radio name="stamp-interval" checked={interval.mode === 'hours'} disabled={ro} onChange={() => set({ stampInterval: { mode: 'hours', hours: interval.hours ?? 3 } })}>前の押印から</Radio></SaveErrorField>
-                      <SaveErrorField names={["hours","interval.hours"]}><NumberInput {...fieldProps('intervalHours')} note={false} aria-label="押印をあける時間" type="number" min={1} max={23} value={interval.hours ?? 3} readOnly={ro} onChange={e => set({ stampInterval: { mode: 'hours', hours: Number(e.target.value) } })} /></SaveErrorField>
+                      <SaveErrorField names={["stamp-interval","mode","interval.mode"]}><Radio name="stamp-interval" checked={interval.mode === 'hours'} disabled={draftLocked} onChange={() => set({ stampInterval: { mode: 'hours', hours: interval.hours ?? 3 } })}>前の押印から</Radio></SaveErrorField>
+                      <SaveErrorField names={["hours","interval.hours"]}><NumberInput {...fieldProps('intervalHours')} note={false} aria-label="押印をあける時間" type="number" min={1} max={23} value={interval.hours ?? 3} readOnly={draftLocked} onChange={e => set({ stampInterval: { mode: 'hours', hours: Number(e.target.value) } })} /></SaveErrorField>
                       <span className={styles.plain}>時間あける（1〜23）</span>
                     </div>
                     {fieldError('intervalHours')}
-                    <SaveErrorField names={["stamp-interval","mode","interval.mode"]}><Radio name="stamp-interval" checked={interval.mode === 'none'} disabled={ro} onChange={() => set({ stampInterval: { mode: 'none' } })}>制限しない</Radio></SaveErrorField>
+                    <SaveErrorField names={["stamp-interval","mode","interval.mode"]}><Radio name="stamp-interval" checked={interval.mode === 'none'} disabled={draftLocked} onChange={() => set({ stampInterval: { mode: 'none' } })}>制限しない</Radio></SaveErrorField>
                   </div>
                 </div>
                 <span className={styles.label}>倍率・ボーナス</span>
                 {settings.multipliers.map((m, i) => (
                   <div key={i} className={styles.switchRow}>
                     {/* 切る＝止める（消さない）。消すのは「…」から。 */}
-                    <SaveErrorField names={[`multipliers.${i}.active`,"active","m.active"]}><Toggle checked={m.active !== false} label={`${multiplierName(m)}を使う`} disabled={ro} onChange={ro ? () => {} : (on) => set({ multipliers: settings.multipliers.map((x, k) => (k === i ? { ...x, active: on } : x)) })} /></SaveErrorField>
+                    <SaveErrorField names={[`multipliers.${i}.active`,"active","m.active"]}><Toggle checked={m.active !== false} label={`${multiplierName(m)}を使う`} disabled={draftLocked} onChange={draftLocked ? () => {} : (on) => set({ multipliers: settings.multipliers.map((x, k) => (k === i ? { ...x, active: on } : x)) })} /></SaveErrorField>
                     <span className={styles.texts}>
                       <span className={styles.name}>{multiplierName(m)}</span>
                       <span className={styles.sub} title={multiplierDetail(m)}>{m.active === false ? `止めています・${multiplierDetail(m)}` : multiplierDetail(m)}</span>
                     </span>
-                    {ro ? null : <RowActions subjectName={multiplierName(m)} menuItems={[{ id: 'edit', label: '倍率を変更する', onSelect: () => setMultEdit(i) }]}
+                    {ro ? null : <RowActions menuButtonProps={{ disabled: saving }} subjectName={multiplierName(m)} menuItems={[{ id: 'edit', label: '倍率を変更する', disabled: saving, onSelect: () => { if (!allowDraftEdit()) return; setMultEdit(i) } }]}
                       destructiveItem={{ id: 'delete', label: '倍率を消す', onSelect: () => set({ multipliers: settings.multipliers.filter((_, k) => k !== i) }) }} />}
                   </div>
                 ))}
                 <div className={styles.switchRow}>
-                  <SaveErrorField names={["firstVisitBonus","settings.firstVisitBonus","first_visit_bonus","settings.first_visit_bonus"]}><Toggle checked={settings.firstVisitBonus > 0} label="初回来店ボーナスを使う" disabled={ro} onChange={ro ? () => {} : (on) => set({ firstVisitBonus: on ? 1 : 0 })} /></SaveErrorField>
+                  <SaveErrorField names={["firstVisitBonus","settings.firstVisitBonus","first_visit_bonus","settings.first_visit_bonus"]}><Toggle checked={settings.firstVisitBonus > 0} label="初回来店ボーナスを使う" disabled={draftLocked} onChange={draftLocked ? () => {} : (on) => set({ firstVisitBonus: on ? 1 : 0 })} /></SaveErrorField>
                   <span className={styles.texts}>
                     <span className={styles.name}>初回来店ボーナス</span>
                     <span className={styles.sub}>{settings.firstVisitBonus > 0 ? `はじめての来店で +${settings.firstVisitBonus} 個` : 'はじめての来店で多めに押します'}</span>
                   </span>
-                  {ro ? null : <RowActions subjectName="初回来店ボーナス" menuItems={[{ id: 'edit', label: '個数を変更する', onSelect: () => setBonusOpen(true) }]} />}
+                  {ro ? null : <RowActions menuButtonProps={{ disabled: saving }} subjectName="初回来店ボーナス" menuItems={[{ id: 'edit', label: '個数を変更する', disabled: saving, onSelect: () => { if (!allowDraftEdit()) return; setBonusOpen(true) } }]} />}
                 </div>
                 <div className={styles.switchRow}>
-                  <SaveErrorField names={["length","settings.rankMultipliers.length","rankMultipliers.length","rankOpen","settings.rank_multipliers.length","rank_multipliers.length","rank_open"]}><Toggle checked={settings.rankMultipliers.length > 0} label="会員ランクの倍率を使う" disabled={ro} onChange={ro ? () => {} : (on) => (on ? setRankOpen(true) : set({ rankMultipliers: [] }))} /></SaveErrorField>
+                  <SaveErrorField names={["length","settings.rankMultipliers.length","rankMultipliers.length","rankOpen","settings.rank_multipliers.length","rank_multipliers.length","rank_open"]}><Toggle checked={settings.rankMultipliers.length > 0} label="会員ランクの倍率を使う" disabled={draftLocked} onChange={draftLocked ? () => {} : (on) => { if (!allowDraftEdit()) return; if (on) setRankOpen(true); else set({ rankMultipliers: [] }) }} /></SaveErrorField>
                   <span className={styles.texts}>
                     <span className={styles.name}>会員ランクの倍率</span>
                     <span className={styles.sub} title={rankDetail(settings)}>{rankDetail(settings)}</span>
                   </span>
-                  {ro ? null : <RowActions subjectName="会員ランクの倍率" menuItems={[{ id: 'edit', label: 'ランクと倍率を変更する', onSelect: () => setRankOpen(true) }]} />}
+                  {ro ? null : <RowActions menuButtonProps={{ disabled: saving }} subjectName="会員ランクの倍率" menuItems={[{ id: 'edit', label: 'ランクと倍率を変更する', disabled: saving, onSelect: () => { if (!allowDraftEdit()) return; setRankOpen(true) } }]} />}
                 </div>
                 <div className={styles.receiptRow}>
                   <span className={styles.texts}>
                     <span className={styles.name}>カードを受け取った時のボーナス</span>
                     <span className={styles.sub} title="友だちがカードを受け取った時に押す数（0〜50）">友だちがカードを受け取った時に押す数（0〜50）</span>
                   </span>
-                  <SaveErrorField names={["receiptBonus","settings.receiptBonus","receipt_bonus","settings.receipt_bonus"]}><NumberInput leadingAdornment={<Plus size={16} aria-hidden="true" />} unit="個" note={false} {...fieldProps('receiptBonus')} aria-label="カードを受け取った時のボーナス" type="number" min={0} max={50} readOnly={ro} value={settings.receiptBonus ?? 0} onChange={e => set({ receiptBonus: Number(e.target.value) })} /></SaveErrorField>
+                  <SaveErrorField names={["receiptBonus","settings.receiptBonus","receipt_bonus","settings.receipt_bonus"]}><NumberInput leadingAdornment={<Plus size={16} aria-hidden="true" />} unit="個" note={false} {...fieldProps('receiptBonus')} aria-label="カードを受け取った時のボーナス" type="number" min={0} max={50} readOnly={draftLocked} value={settings.receiptBonus ?? 0} onChange={e => set({ receiptBonus: Number(e.target.value) })} /></SaveErrorField>
                 </div>
                 {fieldError('receiptBonus')}
                 <div className={`${styles.row2} ${styles.stacking}`}>
                   <div className={styles.field}>
                     <span className={styles.label}>重ねたときの順番</span>
                     {/* 初回ボーナスを倍率の前に足すか後に足すか（口の stackingOrder）。倍率どうしはかけ合わせ、ランクはいちばん高い倍率だけ。 */}
-                    <SaveErrorField names={["stackingOrder","settings.stackingOrder","stacking_order","settings.stacking_order"]}><Select aria-label="重ねたときの順番" size="full" disabled={ro} value={settings.stackingOrder ?? 'bonus_then_multipliers'}
+                    <SaveErrorField names={["stackingOrder","settings.stackingOrder","stacking_order","settings.stacking_order"]}><Select aria-label="重ねたときの順番" size="full" disabled={draftLocked} value={settings.stackingOrder ?? 'bonus_then_multipliers'}
                       onChange={(v) => set({ stackingOrder: v as VisitStampSettings['stackingOrder'] })} options={STACKING_ORDERS.map((o) => ({ value: o.value, label: o.label }))} /></SaveErrorField>
                   </div>
                   <div className={styles.field}>
                     <span className={styles.label}>重ねたときの上限</span>
-                    <SaveErrorField names={["settings"]}><Select aria-label="重ねたときの上限" size="full" disabled={ro} value={String(stackedCap(settings))} onChange={(v) => set({ maxStackedStamps: Number(v) })}
+                    <SaveErrorField names={["settings"]}><Select aria-label="重ねたときの上限" size="full" disabled={draftLocked} value={String(stackedCap(settings))} onChange={(v) => set({ maxStackedStamps: Number(v) })}
                       options={CAP_OPTIONS.some((o) => o.value === String(stackedCap(settings))) ? CAP_OPTIONS : [...CAP_OPTIONS, { value: String(stackedCap(settings)), label: `1回 ${stackedCap(settings)} 個まで` }]} /></SaveErrorField>
                   </div>
                 </div>
                 {ro || settings.multipliers.length >= 20 ? null : (
-                  <span className={styles.addLine}><Button variant="text" onClick={() => setMultEdit('new')}><Plus size={16} aria-hidden="true" />倍率を足す</Button></span>
+                  <span className={styles.addLine}><Button variant="text" disabled={saving} onClick={() => { if (!allowDraftEdit()) return; setMultEdit('new') }}><Plus size={16} aria-hidden="true" />倍率を足す</Button></span>
                 )}
                   {card&&selectedAccountId&&card.accountIds.includes(selectedAccountId)?<StorefrontQr key={card.id+":"+card.version+":"+selectedAccountId} card={card} accountId={selectedAccountId} shop={accounts.find(a=>a.id===selectedAccountId)?.displayName??card.name} canManage={canManage}/>:null}
               </section>
@@ -837,7 +845,7 @@ function VisitStampsScreen() {
             status={hasUnsavedChanges ? '保存していない変更があります' : cards !== null && draftReady && !card ? 'まだ公開していません' : undefined}
             actions={(
               <>
-                <Button disabled={saving || imageBusy} disabledReason={saving ? '保存しています' : imageBusy ? '画像を登録しています' : undefined} onClick={() => resetDraft(card)}>キャンセル</Button>
+                <Button disabled={saving || imageBusy} disabledReason={saving ? '保存しています' : imageBusy ? '画像を登録しています' : undefined} onClick={() => { if (!allowDraftEdit() || imageBusy) return; resetDraft(card) }}>キャンセル</Button>
                 <Button variant="primary" disabled={!dirty || saving || imageBusy} disabledReason={imageBusy ? '画像を登録しています' : !dirty ? '変更していません' : undefined} onClick={() => {
                   if (card?.active && slotCount(card.settings) !== slotCount(settings)) setSlotConfirmation(JSON.stringify([selectedAccountId, card.id, card.version, name, settings, accountIds]))
                   else void save()
@@ -855,7 +863,7 @@ function VisitStampsScreen() {
         onSave={(m: VisitStampMultiplier) => { set({ multipliers: multEdit === 'new' ? [...settings.multipliers, m] : settings.multipliers.map((x, k) => (k === multEdit ? m : x)) }); setMultEdit(null) }} />
       <BonusDialog open={bonusOpen} value={settings.firstVisitBonus} onClose={() => setBonusOpen(false)} onSave={(n) => { set({ firstVisitBonus: n }); setBonusOpen(false) }} />
       <RankDialog open={rankOpen} settings={settings} onClose={() => setRankOpen(false)} onSave={(rankMultipliers) => { set({ rankMultipliers }); setRankOpen(false) }} />
-      <StoresDialog open={storesOpen} accounts={accounts.map((a) => ({ id: a.id, name: a.displayName || a.name }))} value={accountIds} onClose={() => setStoresOpen(false)} onSave={(ids) => { setAccountIds(ids); setStoresOpen(false) }} />
+      <StoresDialog open={storesOpen} accounts={accounts.map((a) => ({ id: a.id, name: a.displayName || a.name }))} value={accountIds} onClose={() => setStoresOpen(false)} onSave={(ids) => { if (!allowDraftEdit()) return; setAccountIds(ids); setStoresOpen(false) }} />
       <PinDialog open={pinOpen} staff={staff.filter((s) => s.role !== 'viewer')} busy={pinBusy} error={dialogError || undefined} onClose={() => setPinOpen(false)} onSave={(id, pin) => void savePin(id, pin)} />
       <ReasonDialog open={!!rejecting && rejecting.epoch === confirmScope.current.epoch && canStamp} target={rejecting ? { accountId: rejecting.accountId, accountName: accounts.find(a => a.id === rejecting.accountId)?.name, friendName: rejecting.friendName } : undefined} title="申請を却下する" description="却下するとカードには足しません。お客さまはもう一度申請できます。" confirmLabel="却下する" busy={!!busy} error={dialogError || undefined}
         onClose={() => setRejecting(null)} onConfirm={(why) => { if (rejecting && rejecting.epoch === confirmScope.current.epoch && canStamp) void review(rejecting.row, 'reject', why) }} />
@@ -863,7 +871,7 @@ function VisitStampsScreen() {
         onClose={() => setReversing(null)} onConfirm={(why) => { if (reversing && reversing.epoch === confirmScope.current.epoch && canManage) void reverse(reversing.id, why) }} />
       {saveConflict.conflict ? <SaveConflictBand title="ほかの人が来店スタンプを先に保存しました" compareBusy={saveConflict.compareBusy} onCompare={saveConflict.compare} onReload={saveConflict.reloadLatest} /> : null}
       <SaveConflictCompareDialog open={saveConflict.compareOpen} busy={saveConflict.compareBusy} error={saveConflict.compareError} onCancel={saveConflict.closeCompare} onReload={saveConflict.reloadLatest} lines={saveConflict.latest ? [{ text: `名前：入力 ${name} ／ 最新 ${saveConflict.latest.name}` }, { text: `設定：入力 ${JSON.stringify(settings)} ／ 最新 ${JSON.stringify(saveConflict.latest.settings)}` }, { text: `店舗：入力 ${accountIds.join('・')} ／ 最新 ${saveConflict.latest.accountIds.join('・')}` }] : null} />
-      <UnsavedLeaveDialog open={leaveTarget !== null} subject="保存していないカードの設定" onConfirm={confirmLeave} onCancel={cancelLeave} />
+      <UnsavedLeaveDialog busy={saving} open={leaveTarget !== null} subject="保存していないカードの設定" onConfirm={confirmLeave} onCancel={cancelLeave} />
       <ConfirmDialog open={slotConfirmation !== null && !!card && card.active && slotConfirmation === JSON.stringify([selectedAccountId, card.id, card.version, name, settings, accountIds])} title="マスの数を変更しますか？" description="お客さまのカードのマス表示が変わります。マスより多い個数を必要とする特典は、新しいマスの数に合わせて変わります。" warning confirmLabel="変更して保存する" busy={saving} busyLabel="保存しています…" confirmDisabled={!canManage || saving || imageBusy} onCancel={() => { if (!saving) setSlotConfirmation(null) }} onConfirm={() => {
         if (!canManage || saving || imageBusy || !card || slotConfirmation !== JSON.stringify([selectedAccountId, card.id, card.version, name, settings, accountIds])) return
         setSlotConfirmation(null)

@@ -1940,3 +1940,5 @@
 - [複数店舗への配信対象確認の検査記録](release-log/unreleased/0000-kenta-fix-mid-worker-13-1212.md)
 
 - [ウェビナーの入力フォーム切り替えの修正履歴](release-log/unreleased/0000-kenta-fix-mid-worker-14-1212.md)
+
+- [来店スタンプ設定の保存中の入力保護](release-log/unreleased/0000-kenta-visit-stamp-save-lock.md)

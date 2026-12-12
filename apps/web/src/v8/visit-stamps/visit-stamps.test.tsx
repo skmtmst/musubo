@@ -577,3 +577,50 @@ it.each([false, true])('友だちを見る権限だけがある担当者にも�
   expect(link.getAttribute('href')).toBe('/friends/detail?id=f1')
   expect(screen.queryByRole('button', { name: '保存する' })).toBeNull()
 })
+
+it('保存中は設定入力を待たせ、保存した内容が返るまで追加入力を反映しない', async () => {
+  let finishSave!: (value: unknown) => void
+  let finishReload!: (value: unknown) => void
+  fx.save.mockImplementationOnce(() => new Promise(resolve => { finishSave = resolve }))
+  render(<VisitStampsV8 />)
+  const name = await screen.findByDisplayValue(card.name) as HTMLInputElement
+  fireEvent.change(name, { target: { value: '見本の保存するカード' } })
+  fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+  await waitFor(() => expect(fx.save).toHaveBeenCalledTimes(1))
+  expect(name.readOnly || name.disabled).toBe(true)
+  const slots = screen.getByRole('button', { name: 'マスの数' }) as HTMLButtonElement
+  expect(slots.disabled || slots.getAttribute('aria-disabled') === 'true').toBe(true)
+  const receipt = screen.getByRole('spinbutton', { name: 'カードを受け取った時のボーナス' }) as HTMLInputElement
+  expect(receipt.disabled || receipt.readOnly).toBe(true)
+  expect((screen.getByRole('radio', { name: /来店.*1回.*1個/ }) as HTMLInputElement).disabled).toBe(true)
+  expect((screen.getByRole('button', { name: '特典を足す' }) as HTMLButtonElement).disabled).toBe(true)
+  expect((screen.getByRole('button', { name: '倍率を足す' }) as HTMLButtonElement).disabled).toBe(true)
+  fireEvent.change(name, { target: { value: '保存中の追加入力' } })
+  expect(name.value).toBe('見本の保存するカード')
+  fx.cards.mockImplementationOnce(() => new Promise(resolve => { finishReload = resolve }))
+  await act(async () => { finishSave({ success: true, data: card }) })
+  await waitFor(() => expect(finishReload).toBeTypeOf('function'))
+  expect(name.readOnly || name.disabled).toBe(true)
+  expect(receipt.disabled || receipt.readOnly).toBe(true)
+  await act(async () => { finishReload({ success: true, data: [{ ...card, name: '見本の保存するカード', version: 4 }] }) })
+  await waitFor(() => expect(name.readOnly || name.disabled).toBe(false))
+  expect(name.value).toBe('見本の保存するカード')
+  expect(fx.save.mock.calls[0][1]).toEqual(expect.objectContaining({ name: '見本の保存するカード', settings: card.settings, expectedVersion: 3 }))
+})
+
+
+it('設定の保存が失敗したら入力を再開でき、書きかけは残る', async () => {
+  let fail!: (error: Error) => void
+  fx.save.mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject }))
+  render(<VisitStampsV8 />)
+  const name = await screen.findByDisplayValue(card.name) as HTMLInputElement
+  fireEvent.change(name, { target: { value: '見本の残す下書き' } })
+  fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+  await waitFor(() => expect(fail).toBeTypeOf('function'))
+  expect(name.readOnly || name.disabled).toBe(true)
+  await act(async () => { fail(new Error('見本の保存失敗')) })
+  await waitFor(() => expect(name.readOnly || name.disabled).toBe(false))
+  expect(name.value).toBe('見本の残す下書き')
+  fireEvent.change(name, { target: { value: '見本のやり直す下書き' } })
+  expect(name.value).toBe('見本のやり直す下書き')
+})
