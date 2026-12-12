@@ -1810,3 +1810,8 @@
 
 - [試験モードの決済通知の要確認カード](release-log/unreleased/481-kenta-payment-notice-review-card-1211.md)
 - [列車M1：統括の料金の修正履歴](release-log/unreleased/499-kenta-train-m1-1212.md) — 反映履歴、確認 2026-12-12。
+
+- [Instagram受信箱のAPI契約](api/instagram-inbox.md)
+- [Instagram受信箱の追加履歴](release-log/unreleased/0000-kenta-inbox-i1-1212.md)
+
+- [Instagram受信箱の画面（I4）](release-log/unreleased/0000-kenta-inbox-i4-1212.md)：タブと会話・返信期限・結果不明の表示。

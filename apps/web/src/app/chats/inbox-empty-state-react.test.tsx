@@ -417,11 +417,15 @@ test('中央の行き先からメールも開ける（共用の開き方・ID27�
   expect(document.body.textContent).not.toContain('対応が必要な会話があります')
 })
 
-test('Instagram のURLでも表示できない一覧には切り替えない', async () => {
+test('Instagram のURLは専用の会話一覧を表示する', async () => {
   fixture.params = new URLSearchParams('channel=instagram')
-  handler = (url) => url.pathname === '/api/chats' ? response(linePayload(['通常の会話'])) : base(url)
+  handler = (url) => {
+    if (url.pathname === '/api/instagram/inbox-status') return response({ success: true, data: { state: 'ready' } })
+    if (url.pathname === '/api/instagram/inbox') return response({ success: true, data: { conversations: [{ id: 'ig1', channel: 'instagram', lineAccountId: fixture.accountId, instagramId: 'business', friendId: 'sender', friendName: 'IGの会話', lastMessageContent: 'こんにちは', lastMessageAt: '2026-12-12T01:00:00Z', lastMessageDirection: 'incoming', isUnread: true }], total: 1, nextCursor: null } })
+    return base(url)
+  }
   await act(async () => root.render(<ChatsPage />))
-  await eventually(() => expect(list().textContent).toContain('通常の会話'))
+  await eventually(() => expect(list().textContent).toContain('IGの会話'))
 })
 
 test('メールの一覧が空のときメール向けの案内を表示する', async () => {
@@ -440,7 +444,8 @@ test('未設定のInstagramタブでは右の欄だけに案内と設定ボタ�
   }))
   fixture.params = new URLSearchParams('channel=instagram')
   handler = (url) => {
-    if (url.pathname === '/api/instagram/connections') return response({ success: true, data: { state: 'disconnected', connections: [] } })
+    if (url.pathname === '/api/instagram/inbox-status') return response({ success: true, data: { state: 'disconnected' } })
+    if (url.pathname === '/api/instagram/inbox') return response({ success: true, data: { conversations: [], total: 0, nextCursor: null } })
     if (url.pathname === '/api/staff/me') return response({ success: true, data: { id: 's1', role: 'owner', name: '担当者' } })
     return base(url)
   }

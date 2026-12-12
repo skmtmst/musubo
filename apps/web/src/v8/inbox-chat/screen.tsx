@@ -25,6 +25,7 @@ import { useRouter,useSearchParams } from 'next/navigation';
 import { Suspense,useEffect,useRef,useState } from 'react';
 import { InboxSort,jstDatetimeLocalToIso,MESSAGE_MAX_LENGTH,SAVED_VIEW_URL_KEY,StatusFilter,inboxSortFromParam,resolveInboxChannel,statusFilters,type OldestAttentionTarget } from './inbox-model';
 
+import InstagramInbox from './instagram-inbox'
 import InboxConversation from './inbox-conversation-view';
 import InboxCustomerPanel from './inbox-customer-panel';
 import InboxList from './inbox-list-view';
@@ -902,6 +903,8 @@ function ChatsPageHost() {
   // 既存アカウントはこれまでどおり。新規アカウントはメール接続が未設計なのでLINEだけ。
   const emailInboxEnabled = !loading && (!selectedAccountId || selectedAccount?.emailInboxEnabled === true)
   const channel = resolveInboxChannel(params.get('channel'), emailInboxEnabled)
+
+  if (params.get('channel') === 'instagram') return <InstagramInbox />
 
   return (
     <div className="space-y-3">

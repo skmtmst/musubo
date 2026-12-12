@@ -3291,6 +3291,8 @@
             "InboxInfoBackdrop",
             "InboxEmailHeading",
             "InboxListRow",
+            "InboxChannelRow",
+            "InboxChannelRows",
             "InboxListHeader",
             "InboxListHeadline",
             "InboxListSearch",
