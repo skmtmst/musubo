@@ -35,7 +35,7 @@ beforeEach(() => {
       const channel = url.searchParams.get('channel') ?? 'all'
       const list = url.searchParams.has('q') ? [] : rows().filter(row => channel === 'all' || row.channel === channel)
       return success(nextPage && url.searchParams.has('beforeId') ? [...list, { ...list[0], id: 'older', friendId: 'older', friendName: '前の会話' }] : list,
-        { nextCursor: nextPage && !url.searchParams.has('beforeId') ? { beforeAt: '2026-12-11T00:00:00Z', beforeId: 'opaque-cursor', beforeUnread: 0 } : null })
+        { nextCursor: nextPage && !url.searchParams.has('beforeId') ? { beforeAt: '2026-12-11T00:00:00Z', beforeId: 'opaque-cursor', ...(url.searchParams.get('sort') === 'unread_first' ? { beforeUnread: '0' } : {}) } : null })
     }
     if (url.pathname === '/api/chats/opaque' && method === 'GET') return success({ ...rows()[0], isAttention: false, notes: null, messages: [], total: 0, hasMoreMessages: false })
     if (url.pathname === '/api/instagram/inbox-status') return success({ state: 'ready' })
@@ -71,7 +71,8 @@ it('同じIDでもIG・メールは各専用口で開き、LINEの友だちと�
   await screen.findByText(email.thread.messages[0].body_text)
   expect(requests.some(row => row.url.pathname.includes('/api/support/'))).toBe(false)
 })
-it('共通カーソルでページ追加しても他経路を消さず、重複しない', async () => {
+it.each(['latest', 'unread_first'])('%sの実API形式のカーソルでページ追加しても他経路を消さず、重複しない', async sort => {
+  nav.query = `channel=all&sort=${sort}`
   nextPage = true
   render(<ChatsPage />)
   fireEvent.click(await screen.findByRole('button', { name: 'さらに読み込む' }))
@@ -82,7 +83,9 @@ it('共通カーソルでページ追加しても他経路を消さず、重複�
   expect(within(list).getByRole('button', { name: '前の会話' })).toBeTruthy()
   expect(within(list).getAllByRole('button', { name: 'メールの相手' })).toHaveLength(1)
   expect(within(list).getAllByRole('button', { name: 'IGの相手' })).toHaveLength(1)
-  expect(requests.some(row => row.url.searchParams.get('beforeId') === 'opaque-cursor')).toBe(true)
+  const nextRequest = requests.find(row => row.url.searchParams.get('beforeId') === 'opaque-cursor')!
+  expect(nextRequest).toBeTruthy()
+  expect(nextRequest.url.searchParams.get('beforeUnread')).toBe(sort === 'unread_first' ? '0' : null)
 })
 
 it('混在一覧の取得失敗を3経路の0件にせず、読み直しを案内する', async () => {

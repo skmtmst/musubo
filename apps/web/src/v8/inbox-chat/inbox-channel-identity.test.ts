@@ -13,3 +13,17 @@ it('サーバーの共通カーソルを使い、最終ページのnullと旧API
   expect(inboxPageCursor({ data: [] })).toBeUndefined()
   expect(() => inboxPageCursor({ nextCursor: { beforeId: 'bad' } })).toThrow()
 })
+
+it.each(['0', '1'] as const)('APIの文字列の未読カーソル%sを次のページへ渡せる', beforeUnread => {
+  expect(inboxPageCursor({ nextCursor: { beforeAt: 'at', beforeId: 'id', beforeUnread } }))
+    .toEqual({ at: 'at', id: 'id', unread: Number(beforeUnread) })
+})
+it('新しい順のAPIは未読の境界なしで次のページへ進める', () => {
+  expect(inboxPageCursor({ nextCursor: { beforeAt: 'at', beforeId: 'id' } }))
+    .toEqual({ at: 'at', id: 'id' })
+  expect(() => inboxPageCursor({ nextCursor: { beforeAt: 'at', beforeId: 'id', beforeUnread: '2' } })).toThrow()
+})
+
+it('未読優先のAPIで未読の境界が欠けた場合は次ページを推測しない', () => {
+  expect(() => inboxPageCursor({ nextCursor: { beforeAt: 'at', beforeId: 'id' } }, true)).toThrow()
+})

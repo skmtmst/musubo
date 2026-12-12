@@ -120,7 +120,7 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
     else if (socialChannel) params.sort = 'unread_first'
     params.limit = CHAT_PAGE_SIZE
     if (cursor) {
-      if (!latest || socialChannel) params.beforeUnread = cursor.unread
+      if (!latest && cursor.unread !== undefined) params.beforeUnread = cursor.unread
       params.beforeAt = cursor.at
       params.beforeId = cursor.id
     }
@@ -288,7 +288,7 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
         const rows = applyReadVersions(serverRows, startedAt)
         setChats(rows)
         const last = serverRows[serverRows.length - 1]
-        const cursor = inboxPageCursor(chatRes)
+        const cursor = inboxPageCursor(chatRes, buildListParams(null).sort !== 'latest')
         nextCursorRef.current = cursor === undefined ? toListCursor(last) : cursor
         // ページ丁度いっぱい返ってきた = 続きがある可能性が高い（表示マスク前の件数・末尾で判定）
         setHasMoreChats(cursor === undefined ? serverRows.length === CHAT_PAGE_SIZE : cursor !== null)
@@ -333,7 +333,7 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
           return [...prev, ...rows.filter((r) => !seen.has(inboxChatKey(r)))]
         })
         const last = serverRows[serverRows.length - 1]
-        const cursor = inboxPageCursor(chatRes)
+        const cursor = inboxPageCursor(chatRes, buildListParams(null).sort !== 'latest')
         nextCursorRef.current = cursor === undefined ? toListCursor(last) : cursor
         extraPagesLoadedRef.current = true
         setHasMoreChats(cursor === undefined ? serverRows.length === CHAT_PAGE_SIZE : cursor !== null)
@@ -377,7 +377,7 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
       // 足したページがある間は、続きの起点（カーソル）と「続きがあるか」を守る。
       if (!extraPagesLoadedRef.current) {
         const last = serverRows[serverRows.length - 1]
-        const cursor = inboxPageCursor(res)
+        const cursor = inboxPageCursor(res, buildListParams(null).sort !== 'latest')
         nextCursorRef.current = cursor === undefined ? toListCursor(last) : cursor
         setHasMoreChats(cursor === undefined ? serverRows.length === CHAT_PAGE_SIZE : cursor !== null)
       }

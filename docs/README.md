@@ -1824,3 +1824,5 @@
 - [店メールの設定と受信箱・共有メールの入口（I5）](release-log/unreleased/0000-kenta-inbox-i5-1212.md)。
 
 - [受信箱の3媒体一覧と経路札（I6）](release-log/unreleased/0000-kenta-inbox-i6-1212.md)。
+
+- [受信箱の3経路統合と一覧読み込みの反映履歴](release-log/unreleased/0000-kenta-train-inbox.md) — 反映履歴、確認 2026-12-13。
