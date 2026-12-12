@@ -6,7 +6,7 @@ import { createTestD1 } from '../test-utils/d1-sqlite.js'
 
 const mail = vi.hoisted(() => ({ sendStaffInviteEmail: vi.fn(), sendStaffLineLinkEmail: vi.fn() }))
 vi.mock('../services/staff-invite.js', () => mail)
-const plain = vi.hoisted(() => vi.fn(async () => {}))
+const plain = vi.hoisted(() => vi.fn(async (_env: unknown, _input: { to: string; subject: string; body: string }) => {}))
 vi.mock('../services/plain-mail.js', () => ({ sendPlainMail: plain }))
 
 const { staff } = await import('./staff.js')
