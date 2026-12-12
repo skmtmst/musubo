@@ -227,9 +227,9 @@ describe('運用異常alertのライフサイクル', () => {
     expect(sqlite.prepare(
       'SELECT staff_id, channel, status FROM operation_alert_notification_outbox ORDER BY staff_id, channel',
     ).all()).toEqual([
-      // A1（12/12）：異常の知らせはメールだけ。LINE の行は積まない。
       { staff_id: 'admin-scoped', channel: 'email', status: 'queued' },
       { staff_id: 'owner-all', channel: 'email', status: 'queued' },
+      { staff_id: 'owner-all', channel: 'line', status: 'queued' },
     ]);
 
     sqlite.prepare("UPDATE operation_alert_notification_outbox SET status = 'failed', last_error = 'provider unavailable'").run();
@@ -239,10 +239,10 @@ describe('運用異常alertのライフサイクル', () => {
     })).toBe(0);
     expect(await retryOperationAlertNotifications(db, {
       alertId, lineAccountId: 'account-1', now: '2026-09-16T00:03:00.000Z',
-    })).toBe(2);
+    })).toBe(3);
     expect(sqlite.prepare(
       "SELECT COUNT(*) AS count FROM operation_alert_notification_outbox WHERE status = 'queued' AND last_error IS NULL",
-    ).get()).toEqual({ count: 2 });
+    ).get()).toEqual({ count: 3 });
   });
 
   it('tenant未設定の既存accountを既定統括として扱い、既定統括のownerへ通知する', async () => {
