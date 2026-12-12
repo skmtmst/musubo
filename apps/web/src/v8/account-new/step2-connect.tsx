@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Check, Copy } from 'lucide-react'
 import Button from '@/components/shared/button'
 import Card from '@/components/shared/card'
+import HelpTip from '@/components/shared/help-tip'
 import CheckCard from '@/components/shared/check-card'
 import CopyTextButton from '@/components/shared/copy-text-button'
 import { Field } from '@/components/shared/form-controls'
@@ -198,7 +199,10 @@ export default function Step2Connect({
       </div>
       {cards.map((card, index) => index + 1 === sub
         ? <Card key={card.short} as="section" surface="standard" layout="vertical" contentPadding="var(--tpl-htn-panel-pad)" gap="var(--tpl-htn-panel-gap)" aria-label={card.title} data-connection-input={index + 1}>
-          <h2 data-step-heading tabIndex={-1} className={styles.panelTitle}>{card.title}</h2>
+          {/* Pen A07 H64CY：Webhookの設定だけ題の横に ？ */}
+          {index === 2
+            ? <div className={styles.panelTitleRow}><h2 data-step-heading tabIndex={-1} className={styles.panelTitle}>{card.title}</h2><HelpTip label="Webhookの設定の説明">LINE Developers で Webhook を設定すると、お客さまから届いたメッセージが musubo に届きます。</HelpTip></div>
+            : <h2 data-step-heading tabIndex={-1} className={styles.panelTitle}>{card.title}</h2>}
           {content[index]}
           {/* Pen A07 H64CY：押せない理由は赤い文字で左、［戻る］［次のステップ］は右。 */}
           <div className={styles.connectionNav}>
