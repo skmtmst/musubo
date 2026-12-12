@@ -1,4 +1,6 @@
 'use client'
+import { countInterpolationTemplateCharacters } from '@line-crm/shared'
+
 import { requiredInputReason } from '@/lib/required-input-reason'
 
 import Card, { CardHeader } from '@/components/shared/card'
@@ -145,12 +147,13 @@ const HOST_ALLOWED: readonly ChoiceKind[] = HOST_CHOICE_KINDS
 /** 1つのボタンの誤り（文字のあるボタンだけ見る）。欄の真下に出すので「カード〇のボタン〇」は付けない。 */
 function buttonProblem(a: Panel['actions'][number], liffId: string | null, hqHost: boolean): string | null {
   if (!a.label.trim()) return null
+  if (countInterpolationTemplateCharacters(a.label.trim()) > 20) return 'ボタンの文字は20文字までです'
   const extrasError = tapExtrasError(a.tapExtras)
   if (extrasError) return extrasError
   if (hqHost && !HOST_ALLOWED.includes(a.kind)) return '統括のカルーセルのボタンは「URLを開く」か「テキストを送る」にしてください'
   if (a.kind === 'message') {
     if (!a.text.trim()) return '送る文を入力してください'
-    if ([...a.text.trim()].length > MESSAGE_TEXT_MAX) return `送る文は${MESSAGE_TEXT_MAX}文字までです`
+    if (countInterpolationTemplateCharacters(a.text.trim()) > MESSAGE_TEXT_MAX) return `送る文は${MESSAGE_TEXT_MAX}文字までです`
   }
   if (a.kind === 'form' && !a.formId) return '回答フォームを選んでください'
   if (needsLiff(a.kind) && !liffId) return `このアカウントに LIFF が登録されていないため、「${tapActionDef(a.kind)?.label}」は開けません`
@@ -327,10 +330,10 @@ function Carousel({ host }: { host?: TemplateEditHost }) {
   panels.forEach((p, i) => {
     const opts = { reveal: () => setSelected(i), group: `card-${i}` }
     fields.define(`card-${i}-image`, `カード${i + 1}の画像`, () => (someImage && !p.thumbnailImageUrl.trim() ? '画像は全部のカードに入れるか、全部入れないかにしてください' : null), { ...(opts), required: someImage })
-    fields.define(`card-${i}-title`, `カード${i + 1}のタイトル`, () => ([...p.title].length > TITLE_MAX ? `タイトルは${TITLE_MAX}文字までです（いま${formatNumber([...p.title].length)}文字）` : null), { ...(opts), required: false })
+    fields.define(`card-${i}-title`, `カード${i + 1}のタイトル`, () => (countInterpolationTemplateCharacters(p.title) > TITLE_MAX ? `タイトルは${TITLE_MAX}文字までです（いま${formatNumber(countInterpolationTemplateCharacters(p.title))}文字）` : null), { ...(opts), required: false })
     fields.define(`card-${i}-text`, `カード${i + 1}の本文`, () => (
       !p.text.trim() ? '本文を入力してください'
-        : [...p.text].length > textMaxFor(p) ? `本文は${textMaxFor(p)}文字までです（いま${formatNumber([...p.text].length)}文字）` : null
+        : countInterpolationTemplateCharacters(p.text) > textMaxFor(p) ? `本文は${textMaxFor(p)}文字までです（いま${formatNumber(countInterpolationTemplateCharacters(p.text))}文字）` : null
     ), { ...(opts), required: true })
     p.actions.forEach((a, ai) => {
       fields.define(`card-${i}-button-${ai}`, `カード${i + 1}のボタン${ai + 1}`, () => buttonProblem(a, liffId, hqHost), { ...(opts), required: true })
@@ -629,12 +632,12 @@ function Carousel({ host }: { host?: TemplateEditHost }) {
                   <FieldError id="cr-image-error">{fields.error(`card-${selectedIndex}-image`)}</FieldError>
                   </div>
                   <div className={own.textCol}>
-                    <div className={styles.field}><Field label={<>{`タイトル（${TITLE_MAX}文字まで）`}</>} htmlFor="cr-title"><div {...fields.bind(`card-${selectedIndex}-title`)}><MessageBody><SaveErrorField names={["title","panel.title"]}><InterpolationInput accountId={hqHost ? null : folderAccountId} surface="template" interpolation={interpolation} rows={1} lockedReason={hqHost ? '配る先のお店を選んでから差し込みを選んでください。' : undefined} singleLine id="cr-title" value={panel.title} aria-invalid={fields.invalid(`card-${selectedIndex}-title`) || undefined} aria-describedby={fields.invalid(`card-${selectedIndex}-title`) ? 'cr-title-error' : undefined} onValueChange={title => update(selectedIndex, { title })} /></SaveErrorField></MessageBody></div>
+                    <div className={styles.field}><Field label={<>{`タイトル（${TITLE_MAX}文字まで）`}</>} htmlFor="cr-title"><div {...fields.bind(`card-${selectedIndex}-title`)}><MessageBody><SaveErrorField names={["title","panel.title"]}><InterpolationInput accountId={hqHost ? null : folderAccountId} surface="template" interpolation={interpolation} rows={1} lockedReason={hqHost ? '配る先のお店を選んでから差し込みを選んでください。' : undefined} countCharacters={countInterpolationTemplateCharacters} maxLength={TITLE_MAX} singleLine id="cr-title" value={panel.title} aria-invalid={fields.invalid(`card-${selectedIndex}-title`) || undefined} aria-describedby={fields.invalid(`card-${selectedIndex}-title`) ? 'cr-title-error' : undefined} onValueChange={title => update(selectedIndex, { title })} /></SaveErrorField></MessageBody></div>
 <FieldError id="cr-title-error">{fields.error(`card-${selectedIndex}-title`)}</FieldError></Field></div>
-                    <div className={styles.field}><Field label={<>{panel.title.trim() || panel.thumbnailImageUrl.trim() ? `本文（タイトルか画像があると${TEXT_MAX_WITH_IMAGE}文字まで）` : `本文（${TEXT_MAX_WITHOUT_IMAGE}文字まで）`}</>} htmlFor="cr-text"><div {...fields.bind(`card-${selectedIndex}-text`)}><MessageBody><SaveErrorField names={["text","panel.text"]}><InterpolationInput accountId={hqHost ? null : folderAccountId} surface="template" interpolation={interpolation} rows={1} lockedReason={hqHost ? '配る先のお店を選んでから差し込みを選んでください。' : undefined} id="cr-text" value={panel.text} aria-invalid={fields.invalid(`card-${selectedIndex}-text`) || undefined} aria-describedby={fields.invalid(`card-${selectedIndex}-text`) ? 'cr-text-error' : undefined} onValueChange={text => update(selectedIndex, { text })} /></SaveErrorField></MessageBody></div>
+                    <div className={styles.field}><Field label={<>{panel.title.trim() || panel.thumbnailImageUrl.trim() ? `本文（タイトルか画像があると${TEXT_MAX_WITH_IMAGE}文字まで）` : `本文（${TEXT_MAX_WITHOUT_IMAGE}文字まで）`}</>} htmlFor="cr-text"><div {...fields.bind(`card-${selectedIndex}-text`)}><MessageBody><SaveErrorField names={["text","panel.text"]}><InterpolationInput accountId={hqHost ? null : folderAccountId} surface="template" interpolation={interpolation} rows={1} lockedReason={hqHost ? '配る先のお店を選んでから差し込みを選んでください。' : undefined} countCharacters={countInterpolationTemplateCharacters} maxLength={textMaxFor(panel)} id="cr-text" value={panel.text} aria-invalid={fields.invalid(`card-${selectedIndex}-text`) || undefined} aria-describedby={fields.invalid(`card-${selectedIndex}-text`) ? 'cr-text-error' : undefined} onValueChange={text => update(selectedIndex, { text })} /></SaveErrorField></MessageBody></div>
 <FieldError id="cr-text-error">{fields.error(`card-${selectedIndex}-text`)}</FieldError></Field></div>
-                    {[...panel.title].length > TITLE_MAX || [...panel.text].length > textMaxFor(panel) ? (
-                      <p className={own.over} role="alert">{`タイトル ${[...panel.title].length} / ${TITLE_MAX}・本文 ${[...panel.text].length} / ${textMaxFor(panel)} 文字。多すぎる分を減らしてください。`}</p>
+                    {countInterpolationTemplateCharacters(panel.title) > TITLE_MAX || countInterpolationTemplateCharacters(panel.text) > textMaxFor(panel) ? (
+                      <p className={own.over} role="alert">{`タイトル ${countInterpolationTemplateCharacters(panel.title)} / ${TITLE_MAX}・本文 ${countInterpolationTemplateCharacters(panel.text)} / ${textMaxFor(panel)} 文字。多すぎる分を減らしてください。`}</p>
                     ) : null}
                   </div>
                 </div>

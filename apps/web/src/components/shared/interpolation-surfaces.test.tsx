@@ -2,7 +2,7 @@
 import { useState } from 'react'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { BroadcastBubble, InterpolationCandidatesRequest } from '@line-crm/shared'
+import { countInterpolationTemplateCharacters, type BroadcastBubble, type InterpolationCandidatesRequest } from '@line-crm/shared'
 const mocks = vi.hoisted(() => ({ candidates: vi.fn() }))
 vi.mock('@/lib/api', async original => { const actual = await original<typeof import('@/lib/api')>(); return { ...actual, api: { ...actual.api, interpolation: { candidates: mocks.candidates } } } })
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: 'shop-a' }) }))
@@ -62,4 +62,37 @@ it('カードの一行欄は改行の貼り付けを空白にし、変換中のE
   expect(screen.getByTestId('saved').textContent).toBe('前 後')
   expect(fireEvent.keyDown(field, { key: 'Enter' })).toBe(false)
   expect(fireEvent.keyDown(field, { key: 'Enter', isComposing: true })).toBe(true)
+})
+
+it('短いカード欄でも長い参照記法を札1つとして挿入し、貼り付けの上限でも札を切らない', async () => {
+  function Host() { const [value, change] = useState('前'); return <><InterpolationInput accountId="shop-a" surface="template" aria-label="カードの本文" countCharacters={countInterpolationTemplateCharacters} maxLength={2} value={value} onValueChange={change} /><output data-testid="saved">{value}</output></> }
+  render(<Host />)
+  await chooseFirst()
+  expect(screen.getByTestId('saved').textContent).toBe('前{{answer:form1:block1}}')
+  cleanup()
+  render(<Host />)
+  const field = screen.getByRole('textbox', { name: 'カードの本文' })
+  const range = document.createRange(); range.selectNodeContents(field); range.collapse(false)
+  window.getSelection()!.removeAllRanges(); window.getSelection()!.addRange(range)
+  fireEvent.paste(field, { clipboardData: { getData: () => '{{answer:form1:block1}}後ろ' } })
+  expect(screen.getByTestId('saved').textContent).toBe('前{{answer:form1:block1}}')
+})
+
+it('上限が縮んだ本文の削除では残りを切らず、上限いっぱいの追加入力でも末尾の札を失わない', () => {
+  function Host({ initial, limit }: { initial: string; limit: number }) { const [value, change] = useState(initial); return <><InterpolationInput accountId="shop-a" surface="template" aria-label="本文" countCharacters={countInterpolationTemplateCharacters} maxLength={limit} value={value} onValueChange={change} /><output data-testid="saved">{value}</output></> }
+  render(<Host initial={'あ'.repeat(100)} limit={60} />)
+  const field = screen.getByRole('textbox', { name: '本文' })
+  field.textContent = 'あ'.repeat(99); fireEvent.input(field)
+  expect(screen.getByTestId('saved').textContent).toHaveLength(99)
+  cleanup()
+  render(<Host initial="前{{answer:form1:block1}}" limit={2} />)
+  const full = screen.getByRole('textbox', { name: '本文' })
+  full.insertBefore(document.createTextNode('追'), full.firstChild); fireEvent.input(full)
+  expect(screen.getByTestId('saved').textContent).toBe('前{{answer:form1:block1}}')
+})
+it('一行欄の貼り付けは改行をまとめてから上限を調べる', () => {
+  function Host() { const [value, change] = useState(''); return <><InterpolationInput singleLine accountId="shop-a" surface="template" aria-label="題" countCharacters={countInterpolationTemplateCharacters} maxLength={3} value={value} onValueChange={change} /><output data-testid="saved">{value}</output></> }
+  render(<Host />)
+  fireEvent.paste(screen.getByRole('textbox', { name: '題' }), { clipboardData: { getData: () => 'あ\n\n\nい' } })
+  expect(screen.getByTestId('saved').textContent).toBe('あ い')
 })

@@ -147,3 +147,18 @@ describe('リッチビデオ編集',()=>{
 })
 
 afterEach(() => { verifiedStaffRole(null) })
+
+it('保存前も通知文の差し込みを札1文字で数え、保存する原文は保つ', () => {
+  const altText = 'あ'.repeat(1499) + '{{answer:form1:block1}}'
+  expect(richVideoDraftError({ ...draft, altText })).toBeNull()
+  expect(richVideoContent({ ...draft, altText }).altText).toBe(altText)
+  expect(richVideoDraftError({ ...draft, altText: altText + 'い' })).toContain('1,500文字')
+})
+
+it('札を含む長い通知文を保存した動画を、原文のまま開き直せる', async () => {
+ const altText='あ'.repeat(1499)+'{{answer:form1:block1}}'
+ mocks.get.mockResolvedValueOnce({success:true,data:{id:'r',accountId:'a',name:'動画',messageType:'imagemap',messageContent:JSON.stringify({...stored(),altText}),publishedVersion:1,draftRevision:0}})
+ render(<Editor id="r" />)
+ await waitFor(()=>expect(screen.getByRole('textbox',{name:'通知に出る文'}).textContent).toContain('あ'.repeat(1499)))
+ expect(screen.queryByText('読み込めませんでした。一覧から開き直してください。')).toBeNull()
+})
