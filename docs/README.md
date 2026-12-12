@@ -1884,3 +1884,5 @@
 
 - [マイページの通知説明と配信中の表示の修正履歴](release-log/unreleased/0000-kenta-fix-mid-worker-11-1212.md)
 - [名前が空の保存の案内を追加](release-log/unreleased/0000-kenta-save-a-rest-1212.md)
+
+- [予約元の絞り込みとCSVの修正履歴](release-log/unreleased/0000-kenta-booking-source-filter.md)
