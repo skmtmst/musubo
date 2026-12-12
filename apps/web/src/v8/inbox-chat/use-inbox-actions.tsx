@@ -1,5 +1,5 @@
 'use client'
-import { notifySaved } from '@/components/shared/toast'
+import { notifyToast, notifySaved } from '@/components/shared/toast'
 import { japaneseDetailOf } from '@/components/shared/api-error-message'
 import { readStaffIdentity, effectiveStaffRole } from '@/lib/staff-identity-state'
 import { readPermissionSessionSnapshot } from '@/lib/session-snapshot'
@@ -32,7 +32,7 @@ export function useInboxActions({ chatDetail, selectedAccountId, selectedChatId,
   const currentScope = useRef({ accountId: selectedAccountId, chatId: selectedChatId })
   currentScope.current = { accountId: selectedAccountId, chatId: selectedChatId }
 
-  const { showMemoEditor, setShowMemoEditor, memoDraft, setMemoDraft, memoRevision, acceptMemoSaved, resetMemoDraft, discardAllMemos, hasUnsavedMemos, memoPopoverRef } = useInboxMemo(selectedAccountId, selectedChatId, chatDetail)
+  const { showMemoEditor, setShowMemoEditor, memoDraft, setMemoDraft, memoRevision, memoConflictNotes, acceptMemoSaved, resetMemoDraft, discardAllMemos, hasUnsavedMemos, memoPopoverRef } = useInboxMemo(selectedAccountId, selectedChatId, chatDetail)
   const [memoSaving, setMemoSaving] = useState(false)
   const [memoError, setMemoError] = useState('')
   const [attentionSaving, setAttentionSaving] = useState(false)
@@ -111,7 +111,13 @@ export function useInboxActions({ chatDetail, selectedAccountId, selectedChatId,
     setShowMemoEditor(false)
   }, [resetMemoDraft, setShowMemoEditor])
 
-  const handleSaveMemo = async () => {
+  const handleSaveMemo = async (overwrite?: { revision: number; notes: string; draft: string }) => {
+    if (currentScope.current.accountId !== selectedAccountId || currentScope.current.chatId !== selectedChatId) return
+    if (overwrite && (chatDetail?.revision !== overwrite.revision || (chatDetail.notes ?? '') !== overwrite.notes || memoDraft !== overwrite.draft)) {
+      setMemoError('確認中に社内メモが更新されました。最新の内容をもう一度確認してください。')
+      return
+    }
+    if (memoConflictNotes !== null && !overwrite) return
     if (!selectedAccountId || !selectedChatId || !chatDetail || chatDetail.id !== selectedChatId || typeof memoRevision !== 'number' || !readStaffIdentity() || effectiveStaffRole(readStaffIdentity()) === 'viewer' || memoSaveLockRef.current || !staffRole || !canEditFeature('/chats', staffRole) || readPermissionSessionSnapshot()?.impersonation) return
     memoSaveLockRef.current = true
     /*
@@ -120,8 +126,8 @@ export function useInboxActions({ chatDetail, selectedAccountId, selectedChatId,
      */
     const savingChatId = selectedChatId
     const savingAccountId = selectedAccountId
-    const savingRevision = memoRevision
-    const notes = memoDraft.trim() || null
+    const savingRevision = overwrite?.revision ?? memoRevision
+    const notes = memoDraft.trim()
     setMemoSaving(true)
     setMemoError('')
     try {
@@ -146,6 +152,9 @@ export function useInboxActions({ chatDetail, selectedAccountId, selectedChatId,
       if (currentScope.current.chatId === savingChatId && currentScope.current.accountId === savingAccountId) {
         captureSaveError?.(memoSaveError)
         setMemoError(japaneseDetailOf(memoSaveError) || '内部メモを保存できませんでした。時間をおいて、もう一度お試しください。')
+        if (memoSaveError instanceof ApiError && memoSaveError.status === 409) await loadChatDetail(savingChatId)
+      } else {
+        notifyToast(`「${chatDetail.friendName ?? '友だち'}」の社内メモを保存できませんでした。下書きは残っています。元の会話で確認してください。`, { tone: 'error' })
       }
     } finally {
       memoSaveLockRef.current = false
@@ -153,5 +162,5 @@ export function useInboxActions({ chatDetail, selectedAccountId, selectedChatId,
     }
   }
 
-  return { handleSaveMemo, showMemoEditor, setShowMemoEditor, memoDraft, setMemoDraft, memoRevision, acceptMemoSaved, discardAllMemos, hasUnsavedMemos, memoSaving, setMemoSaving, memoError, setMemoError, attentionSaving, setAttentionSaving, handleStatusUpdate, handleAttentionUpdate, closeMemoEditor, memoPopoverRef }
+  return { handleSaveMemo, showMemoEditor, setShowMemoEditor, memoDraft, setMemoDraft, memoRevision, memoConflictNotes, acceptMemoSaved, discardAllMemos, hasUnsavedMemos, memoSaving, setMemoSaving, memoError, setMemoError, attentionSaving, setAttentionSaving, handleStatusUpdate, handleAttentionUpdate, closeMemoEditor, memoPopoverRef }
 }

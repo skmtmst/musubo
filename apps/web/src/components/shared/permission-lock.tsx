@@ -27,6 +27,7 @@ export const PERMISSION_LOCK_REASON = {
   impersonation: '代理ログイン（閲覧）中のため変更できません。書き込みに切り替えてから操作してください。',
   /** 直接送信は、書込の代理ログイン中もサーバが拒否する。予約と承認依頼には使わない。 */
   impersonationSend: '代理ログイン中は配信をすぐには送れません。代理ログインを終了してから送ってください。',
+  impersonationMemo: '代理ログイン中は社内メモを保存できません。代理ログインを終了してから操作してください。',
 } as const
 
 export type PermissionLockKind = keyof typeof PERMISSION_LOCK_REASON
@@ -43,6 +44,7 @@ export const PERMISSION_LOCK_SUMMARY: Record<Exclude<PermissionLockKind, 'viewer
   outgoingWebhook: '送り先は統括の担当者だけが作れます。',
   impersonation: PERMISSION_LOCK_REASON.impersonation,
   impersonationSend: PERMISSION_LOCK_REASON.impersonationSend,
+  impersonationMemo: PERMISSION_LOCK_REASON.impersonationMemo,
   ops: PERMISSION_LOCK_REASON.ops,
 }
 

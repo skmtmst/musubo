@@ -63,7 +63,8 @@ it('メモへファイルを落としても返信用の添付を準備しない'
 it.each(['viewer', null])('保存権限が無い%sにはメモ保存操作を押せない形にし、本文も閲覧だけにする', role => {
   render(<Harness role={role} />)
   fireEvent.click(screen.getByRole('tab', { name: '社内メモ', exact: true }))
-  expect(screen.getByRole('button', { name: 'メモを残す' }).getAttribute('aria-disabled')).toBe('true')
+  const save = screen.getByRole('button', { name: 'メモを残す' }) as HTMLButtonElement
+  expect(role === null ? save.disabled : save.getAttribute('aria-disabled') === 'true').toBe(true)
   fireEvent.click(screen.getByRole('button', { name: 'メモを残す' }))
   expect(saveMemo).not.toHaveBeenCalled()
   expect((screen.getByRole('textbox', { name: '社内メモの本文' }) as HTMLTextAreaElement).readOnly).toBe(true)

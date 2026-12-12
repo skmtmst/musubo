@@ -8,12 +8,7 @@ import * as toast from '@/components/shared/toast'
 import * as session from '@/lib/session-snapshot'
 import { api, ApiError } from '@/lib/api'
 
-/*
- * N-031: 内部メモの紙は role="dialog" なのに Tab が裏の送信欄へ抜け、
- * 閉じてもフォーカスが「内部メモ」ボタンへ戻らなかった。
- * 共通の useOverlayFocus で、Tabを紙の中に留め・Escapeで閉じ・
- * 閉じたら開いたボタンへ戻ることを、本物の ChatsPage で確かめる。
- */
+/* 返信とメモの入力分離・下書き保持・保存と版の競合を、本物の画面で確かめる。 */
 
 const fixture = vi.hoisted(() => ({
   params: new URLSearchParams('friend=friend-a'),
@@ -257,6 +252,37 @@ describe('社内メモの入力と保存の制御', () => {
     vi.spyOn(session, 'readPermissionSessionSnapshot').mockReturnValue({ impersonation: { active: true } } as never)
     await act(async () => [...panel.querySelectorAll('button')].find(button => button.textContent === 'メモを残す')!.click())
     expect(update).not.toHaveBeenCalled()
+  })
+
+  it('空のメモを文字列で送り、保存済みメモを消せる', async () => {
+    const update = vi.spyOn(api.chats, 'update').mockResolvedValue({ success: true, data: { revision: 2, notes: null } } as never)
+    const panel = await openMemo()
+    const input = panel.querySelector('textarea')!
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!
+    await act(async () => { setter.call(input, ''); input.dispatchEvent(new Event('input', { bubbles: true })) })
+    await act(async () => [...panel.querySelectorAll('button')].find(button => button.textContent === 'メモを残す')!.click())
+    expect(update).toHaveBeenCalledWith('friend-a', { notes: '', revision: 1 })
+    expect(input.value).toBe('')
+  })
+
+  it('メモ競合は下書きを残して最新を読み、内容を確認した場合だけ新しい版で保存する', async () => {
+    const initial = await responseFor(new URL('http://localhost/api/chats/friend-a')).json()
+    const latest = { ...initial, data: { ...initial.data, notes: '別の担当者のメモ', revision: 2 } }
+    let serverChanged = false
+    vi.spyOn(api.chats, 'get').mockImplementation(async () => serverChanged ? latest : initial)
+    const update = vi.spyOn(api.chats, 'update').mockImplementationOnce(async () => { serverChanged = true; throw new ApiError(409, 'メモが更新されています') }).mockResolvedValue({ success: true, data: { revision: 3, notes: '今回の下書き' } } as never)
+    const panel = await openMemo()
+    const input = panel.querySelector('textarea')!
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!
+    await act(async () => { setter.call(input, '今回の下書き'); input.dispatchEvent(new Event('input', { bubbles: true })) })
+    const save = () => [...panel.querySelectorAll('button')].find(button => button.textContent === 'メモを残す')!
+    await act(async () => save().click())
+    expect(input.value).toBe('今回の下書き')
+    await act(async () => save().click())
+    expect(update).toHaveBeenCalledTimes(1)
+    expect(document.body.textContent).toContain('最新の社内メモ：別の担当者のメモ')
+    await act(async () => [...document.querySelectorAll('button')].find(button => button.textContent === 'この下書きで保存する')!.click())
+    expect(update).toHaveBeenLastCalledWith('friend-a', { notes: '今回の下書き', revision: 2 })
   })
 
 })

@@ -11,6 +11,7 @@ export function useInboxMemo(accountId: string | null | undefined, chatId: strin
   const live = detail?.id === chatId ? detail : null
   const record = drafts.get(key)
   const initial: Draft = { text: live?.notes ?? '', baseNotes: live?.notes ?? '', revision: live?.revision }
+  const memoConflictNotes = record && record.text !== record.baseNotes && live && record.baseNotes !== (live.notes ?? '') && record.text !== (live.notes ?? '') ? (live.notes ?? '') : null
   const current = record && record.text !== record.baseNotes && (!live || record.text !== (live.notes ?? '')) ? record : live ? initial : record ?? initial
   const setMemoDraft = useCallback((update: SetStateAction<string>) => setDrafts(previous => {
     const stored = previous.get(key)
@@ -35,5 +36,5 @@ export function useInboxMemo(accountId: string | null | undefined, chatId: strin
     const frame = requestAnimationFrame(() => memoPopoverRef.current?.querySelector('textarea')?.focus())
     return () => cancelAnimationFrame(frame)
   }, [showMemoEditor, key])
-  return { showMemoEditor, setShowMemoEditor, memoDraft: current.text, setMemoDraft, memoRevision: current.revision, acceptMemoSaved, resetMemoDraft, discardAllMemos, hasUnsavedMemos, memoPopoverRef }
+  return { showMemoEditor, setShowMemoEditor, memoDraft: current.text, setMemoDraft, memoRevision: live && record?.baseNotes === (live.notes ?? '') ? live.revision : current.revision, memoConflictNotes, acceptMemoSaved, resetMemoDraft, discardAllMemos, hasUnsavedMemos, memoPopoverRef }
 }

@@ -239,15 +239,15 @@ describe('受信箱V4で既存機能を失わない', () => {
     })
   })
 
-  it('内部メモは開いている間ボタン自身が印になり、書き換えるまで保存できない', async () => {
+  it('社内メモのタブは選択を示し、書き換えるまで保存できない', async () => {
     await openLineChat()
-    const toggle = host.querySelector<HTMLButtonElement>('[data-inbox-v6="internal-memo-toggle"]')!
-    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    const toggle = host.querySelector<HTMLButtonElement>('#inbox-compose-memo-tab')!
+    expect(toggle.getAttribute('aria-selected')).toBe('false')
     await act(async () => { toggle.click() })
-    expect(toggle.getAttribute('aria-expanded')).toBe('true')
-    const save = () => [...document.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.trim() === 'メモを保存する')!
+    expect(toggle.getAttribute('aria-selected')).toBe('true')
+    const save = () => [...document.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.trim() === 'メモを残す')!
     expect(save().disabled).toBe(true)
-    const area = document.querySelector<HTMLTextAreaElement>('[aria-labelledby="chat-internal-memo-title"] textarea')!
+    const area = document.querySelector<HTMLTextAreaElement>('#inbox-compose-memo textarea')!
     await act(async () => {
       const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!
       setter.call(area, '折り返し電話の約束')
@@ -259,6 +259,14 @@ describe('受信箱V4で既存機能を失わない', () => {
       const put = calls.find((call) => call.method === 'PUT' && call.path === '/api/chats/chat-1')
       expect(put?.body).toMatchObject({ notes: '折り返し電話の約束' })
     })
+  })
+
+  it('社内メモではメッセージの引用と訂正を出さず、返信の下書きを変えない', async () => {
+    await openLineChat()
+    expect(host.querySelector('[data-inbox-v6="quote-reply"]')).toBeTruthy()
+    await act(async () => host.querySelector<HTMLButtonElement>('#inbox-compose-memo-tab')!.click())
+    expect(host.querySelector('[data-inbox-v6="quote-reply"]')).toBeNull()
+    expect(host.querySelector('[data-inbox-v6="correct-message"]')).toBeNull()
   })
 
   it('同じ会話の読み直しが重なっても、遅れて届いた古い詳細で新しい表示を上書きしない', async () => {
