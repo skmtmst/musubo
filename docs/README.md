@@ -1813,3 +1813,5 @@
 - [予約の締切と満席の表示を区別する修正履歴](release-log/unreleased/468-kenta-liff-closed-vs-full-1211.md) — 反映履歴、確認 2026-12-11。
 
 - [予約の日時選びをそろえる変更履歴](release-log/unreleased/506-kenta-train-e10-1212.md) — 反映履歴、確認 2026-12-11。
+
+- [満席表示と空いたら知らせるの設定](release-log/unreleased/494-kenta-liff-full-waitlist-toggle-1211.md)

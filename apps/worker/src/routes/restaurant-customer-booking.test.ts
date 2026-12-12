@@ -1,5 +1,5 @@
 import { logger } from '@line-crm/shared/server';
-import { defaultRestaurantReservationForm } from '@line-crm/shared';
+import { type RestaurantCustomerAvailability,type RestaurantCustomerBooking,defaultRestaurantReservationForm } from '@line-crm/shared';
 import { saveRestaurantReservationForm } from '../services/restaurant-reservation-form.js';
 import { saveTableAutomation } from '../services/restaurant-table-automation.js';
 import { saveInventoryAllocation } from '../services/restaurant-inventory-allocation.js';
@@ -396,7 +396,7 @@ it('電話と200文字の要望を仮押さえ・確定・履歴・台帳用の�
   expect(confirmed.status).toBe(200);
   expect((await read(confirmed)).data).toMatchObject({status:'confirmed',note:'窓際を希望',customerPhone:'0300005678',seatType:'table'});
   expect(db.raw.prepare('SELECT note,customer_phone FROM rt_reservations WHERE id=?').get(data.id)).toEqual({note:'窓際を希望',customer_phone:'0300005678'});
-  const history=await (await request('/api/liff/restaurant/reservations?storeId=store')).json() as any;
+  const history=await (await request('/api/liff/restaurant/reservations?storeId=store')).json() as {data:RestaurantCustomerBooking[]};
   expect(history.data[0]).toMatchObject({note:'窓際を希望',customerPhone:'0300005678',seatType:'table'});
   expect((await request(`/api/liff/restaurant/reservations/${data.id}/confirm`,{expectedVersion:1,note:'再送で違う内容'})).status).toBe(409);
 });
@@ -415,12 +415,12 @@ it('任意欄の省略で維持し、空欄で消す。201文字・型違い・�
 it('空きは卓の種類と設定した店だけの遅刻案内を返す',async()=>{
   db.raw.exec("UPDATE rt_tables SET seat_type='counter' WHERE id='table2'");
   const path='/api/liff/restaurant/availability?storeId=store&date=2027-10-01&guestCount=2';
-  let data=(await (await request(path)).json() as any).data;
+  let data=(await (await request(path)).json() as {data:RestaurantCustomerAvailability}).data;
   expect(data.slots[0].seatTypes.sort()).toEqual(['counter','table']);
   expect(data).not.toHaveProperty('lateArrivalPolicy');
   expect(data).not.toHaveProperty('unavailableReason');
   db.raw.exec("UPDATE rt_opening_hours_settings SET late_cancel_after_minutes=15,late_arrival_message='15分で取り消す場合があります'");
-  data=(await (await request(path)).json() as any).data;
+  data=(await (await request(path)).json() as {data:RestaurantCustomerAvailability}).data;
   expect(data.lateArrivalPolicy).toEqual({cancelAfterMinutes:15,message:'15分で取り消す場合があります'});
   db.raw.exec("UPDATE rt_tables SET is_active=0 WHERE id='table1'");
   const {data:h}=await read(await hold());
@@ -429,29 +429,29 @@ it('空きは卓の種類と設定した店だけの遅刻案内を返す',async
 it.each(['temporary_closed','private_event'])('全卓の%sを空きなしの理由として返し、部分閉鎖は店全体の休業にしない',async(kind)=>{
   db.raw.prepare("INSERT INTO rt_closures(id,store_id,start_date,end_date,all_day,kind,table_ids_json,periods_json,memo) VALUES('closure','store','2027-10-01','2027-10-01',1,?,'[]',?,'内部メモ')").run(kind,JSON.stringify([{startsAt:'2027-09-30T15:00:00Z',endsAt:'2027-10-01T15:00:00Z'}]));
   const path='/api/liff/restaurant/availability?storeId=store&date=2027-10-01&guestCount=2';
-  let body=await (await request(path)).json() as any;
+  let body=await (await request(path)).json() as {data:RestaurantCustomerAvailability};
   expect(body.data.unavailableReason).toBe(kind);
-  expect(body.data.slots.every((s:any)=>!s.available&&s.unavailableReason===kind&&s.seatTypes.length===0)).toBe(true);
+  expect(body.data.slots.every(s=>!s.available&&s.unavailableReason===kind&&s.seatTypes.length===0)).toBe(true);
   expect(JSON.stringify(body)).not.toContain('内部メモ');
   db.raw.exec(`UPDATE rt_closures SET table_ids_json='["table1"]',version=version+1`);
-  body=await (await request(path)).json() as any;
+  body=await (await request(path)).json() as {data:RestaurantCustomerAvailability};
   expect(body.data).not.toHaveProperty('unavailableReason');
   expect(body.data.slots[0]).toMatchObject({available:true,remainingTables:1});
 });
 it('定休と満席を区別し、定休の日でも臨時休業の指定を優先する',async()=>{
   const path='/api/liff/restaurant/availability?storeId=store&date=2027-10-01&guestCount=2';
   db.raw.exec('UPDATE rt_tables SET is_active=0');
-  expect((await (await request(path)).json() as any).data.unavailableReason).toBe('full');
+  expect((await (await request(path)).json() as {data:RestaurantCustomerAvailability}).data.unavailableReason).toBe('full');
   db.raw.exec('UPDATE rt_tables SET is_active=1');
   db.raw.prepare('UPDATE rt_opening_hours_settings SET hours_json=?').run(JSON.stringify(Array.from({length:7},(_,weekday)=>({weekday,periods:[]}))));
-  expect((await (await request(path)).json() as any).data).toMatchObject({slots:[],unavailableReason:'regular_closed'});
+  expect((await (await request(path)).json() as {data:RestaurantCustomerAvailability}).data).toMatchObject({slots:[],unavailableReason:'regular_closed'});
   db.raw.prepare("INSERT INTO rt_closures(id,store_id,start_date,end_date,all_day,kind,table_ids_json,periods_json) VALUES('closure','store','2027-10-01','2027-10-01',1,'temporary_closed','[]',?)").run(JSON.stringify([{startsAt:'2027-09-30T15:00:00Z',endsAt:'2027-10-01T15:00:00Z'}]));
-  expect((await (await request(path)).json() as any).data.unavailableReason).toBe('temporary_closed');
+  expect((await (await request(path)).json() as {data:RestaurantCustomerAvailability}).data.unavailableReason).toBe('temporary_closed');
 });
 it('営業時間があって受付終了した日は、定休と表示しない',async()=>{
   const now=vi.spyOn(Date,'now').mockReturnValue(Date.parse('2027-10-01T06:00:00Z'));
   try {
-    const body=await (await request('/api/liff/restaurant/availability?storeId=store&date=2027-10-01&guestCount=2')).json() as any;
+    const body=await (await request('/api/liff/restaurant/availability?storeId=store&date=2027-10-01&guestCount=2')).json() as {data:RestaurantCustomerAvailability};
     expect(body.data).toMatchObject({slots:[],unavailableReason:'full'});
   } finally {now.mockRestore();}
 });
@@ -793,4 +793,18 @@ it('空き卓が複数でも、共通のLINE席数を同時の仮押さえで超
     expect(responses.map(response => response.status).sort()).toEqual([201,409]);
     expect(db.raw.prepare('SELECT SUM(guest_count) AS seats FROM rt_reservations').get()).toEqual({seats:2});
   } finally { vi.useRealTimers(); }
+});
+it.each([true,false])('飲食店: 満席表示=%sで満席の時刻を返す・隠す',async showFullSlots=>{
+ db.raw.prepare("INSERT INTO account_settings(id,line_account_id,key,value) VALUES('look','a1','customer.look_v1',?)").run(JSON.stringify({version:1,data:{preset:'line',headingFont:'default',showFullSlots}}));
+ db.raw.exec("INSERT INTO rt_reservations(id,store_id,source,customer_name,guest_count,starts_at,ends_at,status,table_id) VALUES('busy1','store','phone','満席',2,'2027-10-01T00:00:00Z','2027-10-01T12:00:00Z','confirmed','table1'),('busy2','store','phone','満席',4,'2027-10-01T00:00:00Z','2027-10-01T12:00:00Z','confirmed','table2')");
+ const body=await(await request('/api/liff/restaurant/availability?storeId=store&date=2027-10-01&guestCount=2')).json() as {data:{slots:Array<{available:boolean}>,unavailableReason?:string}};
+ expect(body.data.slots.some(s=>!s.available)).toBe(showFullSlots);
+ if(!showFullSlots)expect(body.data.unavailableReason).not.toBe('full');
+});
+
+it('別アカウントの満席非表示をこの店へ適用しない',async()=>{
+ db.raw.prepare("INSERT INTO account_settings(id,line_account_id,key,value) VALUES('look-other','a2','customer.look_v1',?)").run(JSON.stringify({version:1,data:{preset:'line',headingFont:'default',showFullSlots:false}}));
+ db.raw.exec('UPDATE rt_tables SET is_active=0');
+ const result=await(await request('/api/liff/restaurant/availability?storeId=store&date=2027-10-01&guestCount=2')).json() as {data:RestaurantCustomerAvailability};
+ expect(result.data.unavailableReason).toBe('full');
 });

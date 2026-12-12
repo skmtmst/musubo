@@ -114,3 +114,19 @@ describe('予約できない理由の札', () => {
   });
 
 });
+
+describe('店舗の表示設定と日単位の理由表示', () => {
+  it.each(['list', 'calendar'] as const)('%s：満席非表示でも締切と休業は残し、理由メタデータから満席を再表示しない', async view => {
+    vi.mocked(api.bookingSettings).mockResolvedValue({ liff_date_view: view, liff_calendar_mode: view === 'list' ? 'week-only' : 'month-only', booking_window_days: 7, liff_show_full_slots: false, liff_waitlist_enabled: false });
+    vi.mocked(api.availability).mockResolvedValue({ by_staff: [{ staff_id: 'staff', display_name: '指名なし', slots: [
+      { date: '2026-11-04', start: '10:00', end: '11:00' },
+      { date: '2026-11-05', start: '10:00', end: '11:00', state: 'full', remaining: 0 },
+    ], unavailable_dates: { '2026-11-01': 'past_cutoff', '2026-11-03': 'regular_closed', '2026-11-05': 'full' } }], closed_dates: ['2026-11-03'] });
+    draw();
+    expect(await screen.findByRole('button', { name: '11月1日 受付終了' })).toHaveProperty('disabled', true);
+    expect(screen.getByRole('button', { name: '11月3日 お休み' })).toHaveProperty('disabled', true);
+    expect(screen.queryByRole('button', { name: /11月5日 満席/ })).toBeNull();
+    expect(screen.getByRole('button', { name: '11月5日 空きなし' })).toHaveProperty('disabled', true);
+    expect(screen.queryByRole('button', { name: /空いたら知らせる/ })).toBeNull();
+  });
+});

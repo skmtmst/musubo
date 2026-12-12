@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { normalizeBookingValue, type FormBookingValue, type FormInputBlock, type RestaurantCustomerSlot, type RestaurantCustomerCourse } from '@line-crm/shared';
 import { restaurantBookingApi } from '../lib/api.js';
-import { zonedToday, zonedParts, addDays } from '../lib/seat-reserve.js';
+import { zonedToday, zonedParts, addDays, slotLabel } from '../lib/seat-reserve.js';
 import { FieldLabel, TextInput } from './forms/controls.js';
 import CourseChoice from './course-choice.js';
 import Button from './ui/button/index.js';
@@ -40,7 +40,7 @@ export default function SeatBookingBlock({block,value,onChange,courseRefresh=0}:
   <FieldLabel htmlFor={`${block.id}-date`} required>日にち</FieldLabel>
   <TextInput id={`${block.id}-date`} type="date" min={zonedToday(timeZone)} max={addDays(zonedToday(timeZone),Math.min(60,Math.max(1,block.booking?.daysAhead??14))-1)} value={date} onChange={e=>{setDate(e.target.value);clear();}} />
   {loading ? <p role="status">空きを読み込んでいます…</p> : failed || coursesFailed ? <><p role="alert">空きを読み込めませんでした。</p><Button variant="secondary" onClick={()=>setRetry(n=>n+1)}>もう一度読み込む</Button></> : <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="予約の時刻">
-   {slots.map(s=><Button key={s.startsAt} variant="chip" role="radio" aria-checked={picked?.startsAt===s.startsAt} selected={picked?.startsAt===s.startsAt} disabled={!s.available} onClick={()=>onChange({kind:'seats',storeId,courseId,guestCount:count,startsAt:s.startsAt,menuId:'',staffId:''})}>{zonedParts(s.startsAt,timeZone).hm}{s.available?'':' 満席'}</Button>)}
+   {slots.map(s=><Button key={s.startsAt} variant="chip" role="radio" aria-checked={picked?.startsAt===s.startsAt} selected={picked?.startsAt===s.startsAt} disabled={!s.available} onClick={()=>onChange({kind:'seats',storeId,courseId,guestCount:count,startsAt:s.startsAt,menuId:'',staffId:''})}>{zonedParts(s.startsAt,timeZone).hm}{s.available?'':` ${slotLabel(s)}`}</Button>)}
    {!slots.some(s=>s.available) && <p className="col-span-3">この日は空きがありません。ほかの日を選んでください。</p>}
   </div>}
  </div>;

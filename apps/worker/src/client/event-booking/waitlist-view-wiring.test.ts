@@ -19,11 +19,12 @@ function button(label: string): HTMLButtonElement {
   return found!;
 }
 
-async function mount(input: { waitlist?: boolean; remaining?: number; existing?: boolean; result?: object; failure?: boolean } = {}) {
+async function mount(input: { waitlist?: boolean; remaining?: number; existing?: boolean; result?: object; failure?: boolean; disabledOnSubmit?: boolean } = {}) {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   document.body.innerHTML = '<div id="app"></div>';
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
     const path = new URL(url).pathname;
+    if(init?.method==='POST'&&input.disabledOnSubmit)return Response.json({error:'waitlist_disabled'},{status:403});
     if (init?.method === 'POST') return Response.json(input.result ?? { waitlisted: true }, { status: input.failure ? 503 : 200 });
     if (path.endsWith('/slots')) return Response.json({ items: [{ ...slot, remaining: input.remaining ?? 0 }] });
     if (path.endsWith('/me')) return Response.json({ items: input.existing && new URL(url).searchParams.get('tab') === 'upcoming'
@@ -83,4 +84,10 @@ describe('イベント画面からのキャンセル待ち', () => {
     expect(button('キャンセル待ちに入る').disabled).toBe(false);
     expect(document.body.textContent).not.toContain('キャンセル待ちに入りました');
   });
+});
+
+test('申込中に店が待ち受付を止めたら、受付停止を案内して待ち完了にしない',async()=>{
+ await mount({disabledOnSubmit:true});await act(async()=>button('満員（キャンセル待ち）').click());await act(async()=>button('キャンセル待ちに入る').click());
+ expect(document.body.textContent).toContain('この店ではキャンセル待ちを受け付けていません。空いている日時を選び直してください。');
+ expect(document.body.textContent).not.toContain('キャンセル待ちに入りました');
 });

@@ -226,6 +226,7 @@ describe('event waitlist and applicants', () => {
   test('繰上げURLを本人が承諾すると、回答内容を保った確定予約へ一度だけ変換する', async () => {
     const token = 'valid-offer-token-123456789012345678901234567890';
     await seedOffered(token);
+    sqlite.prepare("INSERT INTO account_settings(id,line_account_id,key,value) VALUES('look','account-a','customer.look_v1',?)").run(JSON.stringify({version:1,data:{preset:'line',headingFont:'default',showFullSlots:false,waitlistEnabled:false}}));
     sqlite.prepare(`UPDATE events SET max_bookings_per_friend = NULL WHERE id = 'event-a'`).run();
     const now = new Date('2099-06-01T00:00:00.000Z');
 
@@ -467,6 +468,7 @@ describe('event waitlist and applicants', () => {
   test('normal / conflict: 先頭へ24時間だけ保留し、同じ版では二重に繰り上げない', async () => {
     seedBooking();
     seedWaitlist();
+    sqlite.prepare("INSERT INTO account_settings(id,line_account_id,key,value) VALUES('look','account-a','customer.look_v1',?)").run(JSON.stringify({version:1,data:{preset:'line',headingFont:'default',showFullSlots:false,waitlistEnabled:false}}));
     const sender = vi.fn<EventWaitlistOfferSender>().mockResolvedValue(undefined);
     const now = new Date('2026-09-07T00:00:00.000Z');
     const promoted = await promoteEventWaitlist(db, {

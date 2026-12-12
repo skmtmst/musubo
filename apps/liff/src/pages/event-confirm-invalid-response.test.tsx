@@ -35,3 +35,8 @@ it.each([
   expect(await screen.findByText('完了画面')).toBeTruthy();
   expect(vi.mocked(api.createEventBooking).mock.calls[0][2]).toBe(vi.mocked(api.createEventBooking).mock.calls[1][2]);
 });
+
+it('申込の直前に待ちが無効になったら受付停止を案内し、完了にしない',async()=>{
+ vi.mocked(api.createEventBooking).mockRejectedValue({status:403,body:{error:'waitlist_disabled'}});open();fireEvent.click(await screen.findByRole('button',{name:'申し込む'}));
+ expect(await screen.findByText('この店ではキャンセル待ちを受け付けていません。空いている日時を選び直してください。')).toBeTruthy();expect(screen.queryByText('完了画面')).toBeNull();
+});
