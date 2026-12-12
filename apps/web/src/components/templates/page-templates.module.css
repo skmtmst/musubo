@@ -776,3 +776,16 @@
 }
 /* 右欄の外の面は板とそろえ、内側のカードだけが面を持つ。 */
 :global(:root) .frame[data-page-template='create'] [data-template-region='preview']:not([data-preview-surface='plain']) { background: transparent; }
+
+@container v8-page (max-width: 1099px) {
+  :global(:root) .frame[data-page-template='settings'] .settings:has(> .settingsNav [data-settings-nav='inline']) { gap: 0; }
+}
+
+/* 数の帯の下は道具の段が16pxを持つ。帯の包みの8pxを重ねない。 */
+:global(:root) .listBody > .stats:has([data-kpi-strip]):has(+ .split > .main > .toolbar:first-child) { padding-bottom: 0; }
+/* 知らせを挟む時も、前後の間隔は一覧の型が1か所で持つ。 */
+:global(:root) .toolbar:has(> [data-template-region='notice']) { row-gap: var(--space-16); }
+:global(:root) .toolbar > [data-template-region='notice'] { display: flex; flex-direction: column; gap: var(--space-16); }
+:global(:root) .toolbar > [data-template-region='notice'] :global([data-design-part='notice']) { margin-block: 0; }
+/* 案内が不要で中身が空の段は、行間も作らない。 */
+:global(:root) .toolbar > div:empty { display: none; }

@@ -33,13 +33,7 @@
 }
 
 /* 黄色の帯（空のまま使われている）。道具の段の上で1行を取る。 */
-.alertSlot {
-  display: flex;
-  flex-basis: 100%;
-  flex-direction: column;
-  gap: var(--tpl-toolbar-gap);
-  margin-bottom: var(--tpl-cv-alert-after);
-}
+
 
 .alertText {
   min-width: 0;
