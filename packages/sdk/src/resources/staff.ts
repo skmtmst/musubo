@@ -3,10 +3,15 @@ import type { HttpClient } from '../http.js'
 import type { ApiResponse, StaffMember, StaffProfile, CreateStaffInput, UpdateStaffInput } from '../types.js'
 
 export class StaffResource {
-  constructor(private readonly http: HttpClient) {}
+  constructor(
+    private readonly http: HttpClient,
+    private readonly defaultAccountId?: string,
+  ) {}
 
-  async list(): Promise<StaffMember[]> {
-    const res = await this.http.get<ApiResponse<StaffMember[]>>('/api/staff')
+  async list(params?: { accountId?: string }): Promise<StaffMember[]> {
+    const accountId = params?.accountId ?? this.defaultAccountId
+    const query = accountId ? `?lineAccountId=${encodeURIComponent(accountId)}` : ''
+    const res = await this.http.get<ApiResponse<StaffMember[]>>(`/api/staff${query}`)
     return res.data
   }
 
@@ -20,8 +25,12 @@ export class StaffResource {
     return res.data
   }
 
-  async create(input: CreateStaffInput): Promise<StaffMember> {
-    const res = await this.http.post<ApiResponse<StaffMember>>('/api/staff', input)
+  async create(input: CreateStaffInput & { assignedLineAccountId?: string | null }): Promise<StaffMember> {
+    const body = { ...input }
+    if (body.assignedLineAccountId === undefined && this.defaultAccountId) {
+      body.assignedLineAccountId = this.defaultAccountId
+    }
+    const res = await this.http.post<ApiResponse<StaffMember>>('/api/staff', body)
     return res.data
   }
 

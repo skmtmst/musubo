@@ -42,15 +42,24 @@ export interface UpdateAdPlatformInput {
 }
 
 export class AdPlatformsResource {
-  constructor(private readonly http: HttpClient) {}
+  constructor(
+    private readonly http: HttpClient,
+    private readonly defaultAccountId?: string,
+  ) {}
 
-  async list(): Promise<AdPlatform[]> {
-    const res = await this.http.get<ApiResponse<AdPlatform[]>>('/api/ad-platforms')
+  async list(params?: { accountId?: string }): Promise<AdPlatform[]> {
+    const accountId = params?.accountId ?? this.defaultAccountId
+    const query = accountId ? `?lineAccountId=${encodeURIComponent(accountId)}` : ''
+    const res = await this.http.get<ApiResponse<AdPlatform[]>>(`/api/ad-platforms${query}`)
     return res.data
   }
 
-  async create(input: CreateAdPlatformInput): Promise<AdPlatform> {
-    const res = await this.http.post<ApiResponse<AdPlatform>>('/api/ad-platforms', input)
+  async create(input: Omit<CreateAdPlatformInput, 'lineAccountId'> & { lineAccountId?: string }): Promise<AdPlatform> {
+    const body = {
+      ...input,
+      ...(input.lineAccountId === undefined && this.defaultAccountId ? { lineAccountId: this.defaultAccountId } : {}),
+    }
+    const res = await this.http.post<ApiResponse<AdPlatform>>('/api/ad-platforms', body)
     return res.data
   }
 
@@ -71,11 +80,18 @@ export class AdPlatformsResource {
     return res.data
   }
 
-  async test(platform: string, eventName: string, friendId?: string): Promise<{ message: string }> {
+  async test(
+    platform: string,
+    eventName: string,
+    friendId?: string,
+    params?: { accountId?: string },
+  ): Promise<{ message: string }> {
+    const lineAccountId = params?.accountId ?? this.defaultAccountId
     const res = await this.http.post<ApiResponse<{ message: string }>>('/api/ad-platforms/test', {
       platform,
       eventName,
       friendId,
+      ...(lineAccountId ? { lineAccountId } : {}),
     })
     return res.data
   }
