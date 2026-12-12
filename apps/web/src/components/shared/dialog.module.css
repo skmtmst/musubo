@@ -378,6 +378,8 @@ html:root .actions[data-padding='none'] { padding: 0; border: 0; }
 :root .panel[style*='--dialog-design-footer-padding'] .footer > .actions { padding: var(--dialog-design-footer-padding); }
 :root .panel[data-footer-align='start'] .actions[data-dialog-action-pair] { grid-template-columns: auto minmax(0, 1fr); }
 :root .panel[data-footer-align='start'] .buttonPair { grid-column: 2; justify-self: start; }
+:root .panel[data-footer-align='end'] .actions[data-dialog-action-pair] { grid-template-columns: minmax(0, 1fr) auto; }
+:root .panel[data-footer-align='end'] .buttonPair { grid-column: 2; justify-self: end; }
 :root .panel[data-confirm-placement='start'] .buttonPair { display: contents; }
 :root .panel[data-footer-divider='none'] .actions { border-top: 0; }
 :root .panel[data-footer-lead='fixed'] .footerLead { flex: none; margin-right: var(--tpl-sb-group-gap); }
@@ -611,6 +613,8 @@ html:root .panel[data-confirmation='compact'][data-design-layout^='stacked'] > .
   :root .actions[data-dialog-action-pair] .buttonPair { grid-column: 1; width: 100%; flex-direction: column; }
   :root .panel[data-footer-align='start'] .actions[data-dialog-action-pair] { grid-template-columns: minmax(0, 1fr); }
   :root .panel[data-footer-align='start'] .actions[data-dialog-action-pair] .buttonPair { grid-column: 1; justify-self: stretch; }
+  :root .panel[data-footer-align='end'] .actions[data-dialog-action-pair] { grid-template-columns: minmax(0, 1fr); }
+  :root .panel[data-footer-align='end'] .actions[data-dialog-action-pair] .buttonPair { grid-column: 1; justify-self: stretch; }
 }
 
 html:root .actions[data-dialog-action-pair][data-action-layout='inline'] { grid-template-columns: minmax(0, 1fr); }
@@ -731,4 +735,6 @@ html:root .panel:is([data-layout='inset'], [data-layout='account-inset'], [data-
   font-weight: 600;
 }
 
+/* 頭の下の区切り線（headerDivider）。下の操作段の線と同じ色・太さで、窓の端から端まで引く。 */
+html:root .panel[data-header-divider]:not([data-design-header-padding]):not([data-design-header-height]):not([data-layout]):not([data-design-layout]) > .headerRow { padding-block-end: 20px; box-shadow: 0 1px 0 var(--color-hairline); }
 .formRow[data-dialog-form-layout='actions'] { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-start; }

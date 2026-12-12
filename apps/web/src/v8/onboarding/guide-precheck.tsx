@@ -73,15 +73,16 @@ export function GuidePrecheck({ accountId, confirmLabel = '保存して次へ', 
   }
 
   return (
-    <Dialog open size="large" title="事前確認" description="使うものを教えてください" busy={saving} onCancel={onClose} cancelLabel="キャンセル"
-      titleHelp={<HelpTip label="事前確認の説明">答えに合わせて、このあとの手順と選べるものを出します。あとから 設定 › 機能設定 で変えられます。</HelpTip>}
+    /* Pen A01 F7hTH②：題だけの頭（印・副題なし）、本文の先頭に「使うものを教えてください」＋？、操作は右寄せ。 */
+    <Dialog open size="large" title="事前確認" headerIcon={false} headerDivider footerAlign="end" busy={saving} onCancel={onClose} cancelLabel="キャンセル"
       confirmLabel={confirmLabel} busyLabel="保存しています…"
       confirmDisabled={conflict || load.status !== 'ready' || !complete}
-      confirmDisabledReason={conflict ? '最新の答えを読み込んでから保存してください' : load.status === 'ready' && !complete ? `あと${SETUP_PRECHECK_QUESTIONS.length - answered}つ答えると保存できます` : undefined}
+      confirmDisabledReason={conflict ? '最新の答えを読み込んでから保存してください' : undefined}
       onConfirm={() => void save()}>
       {load.status === 'loading' ? <ListState kind="loading" /> : load.status === 'error'
         ? <ListState kind="error" description={load.error} onRetry={() => setReloadKey(key => key + 1)} />
         : <div className={styles.body} data-guide-precheck="">
+          <h3 className={styles.questionsTitle}>使うものを教えてください<HelpTip label="事前確認の説明">答えに合わせて、このあとの手順と選べるものを出します。あとから 設定 › 機能設定 で変えられます。</HelpTip></h3>
           {conflict ? <SaveConflictBand title="ほかの人が先に事前確認の答えを保存しました"
             description="あなたの答えはまだ保存されていません。最新の答えを読み込んでから、もう一度選んでください。"
             onReload={() => setReloadKey(key => key + 1)} /> : null}
