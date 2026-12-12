@@ -1,0 +1,27 @@
+/* 統括の配る窓の中身（Pen hq-distribute-popup gmJsh・E19N3U・C3OKm）。値は共通の変数だけを使う。 */
+.choose { display: flex; align-items: stretch; min-width: 0; }
+.folders { flex: none; width: var(--tpl-folder-width); padding-right: var(--tpl-toolbar-gap); }
+.chooseMain { display: flex; flex: 1; flex-direction: column; gap: var(--tpl-toolbar-gap); min-width: 0; }
+.count { flex: none; font-size: var(--text-caption); font-weight: 700; white-space: nowrap; }
+.collapsedFolders { display: none; }
+.stack { display: flex; flex-direction: column; gap: var(--tpl-toolbar-gap); min-width: 0; }
+.name { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.sub { display: block; font-size: var(--text-micro); color: var(--color-ink-secondary); }
+.secondary { color: var(--color-ink-secondary); }
+.faint { font-size: var(--text-micro); color: var(--color-ink-faint); }
+.reason { color: var(--color-danger); }
+.cellPair { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--tpl-htn-gap-s) var(--tpl-rule-row-gap); min-width: 0; padding-block: var(--tpl-htn-gap-s); }
+.outcome { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--tpl-htn-gap-s) var(--tpl-rule-row-gap); min-width: 0; }
+.rowAction { display: inline-flex; flex: none; }
+.note { margin: 0; font-size: var(--text-micro); line-height: var(--tpl-row-sub-lh); color: var(--color-ink-secondary); }
+.unknown { display: flex; flex-direction: column; align-items: flex-start; gap: var(--tpl-toolbar-gap); font-size: var(--text-caption); }
+.unknownText { margin: 0; font-size: var(--text-caption); }
+.totals { display: flex; align-items: baseline; gap: var(--tpl-htn-panel-gap); font-size: var(--text-caption); color: var(--color-ink-secondary); }
+.total { margin-inline: var(--tpl-htn-gap-s); font-size: var(--text-metric); font-weight: 700; color: var(--color-ink); }
+.totalDanger { color: var(--color-danger); }
+
+/* スマホ幅：フォルダは上の選ぶ欄。表は横に送る。 */
+@media (max-width: 600px) {
+  .folders { display: none; }
+  .collapsedFolders { display: block; width: 100%; }
+}
