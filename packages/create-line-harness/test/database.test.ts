@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { createDatabase } from '../src/steps/database.js';
 import { wrangler, WranglerError } from '../src/lib/wrangler.js';
+import { createSetupDatabase, SetupDatabaseStoppedError, type SetupDatabaseState } from '../src/lib/setup-database.js';
+import { writePrivateState } from '../src/lib/private-state.js';
 
 vi.mock('../src/lib/wrangler.js', async (original) => ({
   ...await original<typeof import('../src/lib/wrangler.js')>(),
@@ -34,6 +36,12 @@ function ledgerNames(): string[] {
   const exists = db.prepare("SELECT name FROM sqlite_master WHERE name='_migrations'").get();
   return exists ? db.prepare('SELECT name FROM _migrations ORDER BY name').all().map(row => String(row.name)) : [];
 }
+
+function setupState(): SetupDatabaseState & { completedSteps: string[]; lineChannelSecret: string } {
+  return { projectName: 'fresh', accountId: 'account-a', completedSteps: ['credentials'], lineChannelSecret: 'fixture-secret' };
+}
+const statePath = () => join(repo, '.line-harness-setup.json');
+const persist = (state: SetupDatabaseState) => () => writePrivateState(repo, statePath(), JSON.stringify(state));
 
 beforeEach(() => {
   repo = mkdtempSync(join(tmpdir(), 'q03-database-test-'));
@@ -65,12 +73,179 @@ beforeEach(() => {
   });
 });
 
+describe('setupの作成記録と安全な停止（外部通信なし）', () => {
+  it('作成記録がない既存DBはUUIDと段階不明を案内し、作成済みとして記録しない', async () => {
+    const state = setupState();
+    const original = vi.mocked(wrangler).getMockImplementation()!;
+    vi.mocked(wrangler).mockImplementation(async args => {
+      if (args[1] === 'create') throw new WranglerError('exists', 'already exists');
+      return original(args);
+    });
+    const error = await createSetupDatabase(repo, state, persist(state)).catch(value => value);
+    expect(error.message).toContain(id); expect(error.message).toContain('段階: 不明');
+    expect(existsSync(statePath())).toBe(false);
+    expect(commands).toEqual([]);
+  });
+
+  it('初期化前にUUID・名前・アカウントを非公開の記録へ保存し、工程を完了にしない', async () => {
+    const state = setupState();
+    const snapshots: SetupDatabaseState[] = [];
+    const original = vi.mocked(wrangler).getMockImplementation()!;
+    vi.mocked(wrangler).mockImplementation(async args => {
+      if (args[1] === 'execute') {
+        const saved = JSON.parse(readFileSync(statePath(), 'utf8'));
+        expect(saved).toMatchObject({ d1DatabaseId: id, d1DatabaseName: 'fresh', accountId: 'account-a' });
+        expect(saved.completedSteps).not.toContain('database');
+      }
+      return original(args);
+    });
+    await createSetupDatabase(repo, state, () => {
+      persist(state)(); snapshots.push(JSON.parse(readFileSync(statePath(), 'utf8')));
+    });
+    expect(snapshots[0].databaseSetup).toMatchObject({ databaseId: id, databaseName: 'fresh', accountId: 'account-a', stage: 'created' });
+    expect(state.databaseSetup?.stage).toBe('ready');
+    expect(state.completedSteps).toEqual(['credentials']);
+    expect(statSync(statePath()).mode & 0o777).toBe(0o600);
+  });
+
+  it.each(['bootstrap', 'ledger', 'verify'] as const)('%sで失敗すると記録したIDと段階・手動復旧を案内して停止する', async failure => {
+    const state = setupState();
+    const original = vi.mocked(wrangler).getMockImplementation()!;
+    if (failure === 'bootstrap') failFile = join(repo, 'packages/db/bootstrap.sql');
+    if (failure === 'ledger') failLedger = true;
+    vi.mocked(wrangler).mockImplementation(async args => {
+      if (failure === 'verify' && args.includes('--command') && args.at(-1)?.startsWith('SELECT')) return '[]';
+      return original(args);
+    });
+    const error = await createSetupDatabase(repo, state, persist(state)).catch(value => value);
+    expect(error).toBeInstanceOf(SetupDatabaseStoppedError);
+    for (const text of [id, 'fresh', 'account-a', 'バックアップ', '承認', '実行担当', '手動', 'docs/DEPLOY-GATE.md']) expect(error.message).toContain(text);
+    expect(error.message).not.toContain('fixture-secret');
+    const saved = JSON.parse(readFileSync(statePath(), 'utf8'));
+    expect(saved.databaseSetup.stage).toBe({ bootstrap: 'initializing', ledger: 'recording', verify: 'verifying' }[failure]);
+    expect(saved.completedSteps).not.toContain('database');
+    expect(files.filter(path => path.endsWith('/bootstrap.sql'))).toHaveLength(1);
+    expect(vi.mocked(wrangler).mock.calls.some(([args]) => args[1] === 'delete')).toBe(false);
+  });
+
+  it('記録のUUIDと同じ既存D1でも再実行は引き受けず、SQLと記録を増やさない', async () => {
+    const state = setupState();
+    failFile = join(repo, 'packages/db/bootstrap.sql');
+    await expect(createSetupDatabase(repo, state, persist(state))).rejects.toBeInstanceOf(SetupDatabaseStoppedError);
+    const before = readFileSync(statePath(), 'utf8');
+    const applied = [...commands];
+    const original = vi.mocked(wrangler).getMockImplementation()!;
+    vi.mocked(wrangler).mockImplementation(async args => {
+      if (args[1] === 'create') throw new WranglerError('exists', 'already exists');
+      return original(args);
+    });
+    await expect(createSetupDatabase(repo, state, persist(state))).rejects.toThrow('記録のUUIDと一致しても引き受けません');
+    expect(readFileSync(statePath(), 'utf8')).toBe(before);
+    expect(commands).toEqual(applied);
+  });
+
+  it('別のUUIDの既存D1も案内だけとし、前回の作成記録を上書きしない', async () => {
+    const state = setupState();
+    failFile = join(repo, 'packages/db/bootstrap.sql');
+    await expect(createSetupDatabase(repo, state, persist(state))).rejects.toBeInstanceOf(SetupDatabaseStoppedError);
+    const before = readFileSync(statePath(), 'utf8');
+    const found = '00000000-0000-4000-8000-000000000002';
+    vi.mocked(wrangler).mockImplementation(async args => {
+      if (args[1] === 'create') throw new WranglerError('exists', 'already exists');
+      if (args[1] === 'list') return JSON.stringify([{ name: 'fresh', uuid: found }]);
+      throw new Error('SQL must not run');
+    });
+    const error = await createSetupDatabase(repo, state, persist(state)).catch(value => value);
+    expect(error.message).toContain(id); expect(error.message).toContain(found);
+    expect(readFileSync(statePath(), 'utf8')).toBe(before);
+  });
+
+  it('保存先を使えなくてもSQLを始めず、表示で作成したUUIDを控えられる', async () => {
+    const state = setupState();
+    const target = join(repo, 'untouched'); writeFileSync(target, 'unchanged');
+    symlinkSync(target, statePath());
+    await expect(createSetupDatabase(repo, state, persist(state))).rejects.toThrow(id);
+    expect(commands).toEqual([]);
+    expect(readFileSync(target, 'utf8')).toBe('unchanged');
+  });
+
+  it('別アカウントへ新規作成した場合も、前回のUUIDと段階を履歴に残す', async () => {
+    const state = setupState();
+    failFile = join(repo, 'packages/db/bootstrap.sql');
+    await expect(createSetupDatabase(repo, state, persist(state))).rejects.toBeInstanceOf(SetupDatabaseStoppedError);
+    state.accountId = 'account-b'; failFile = undefined;
+    const nextId = '00000000-0000-4000-8000-000000000002';
+    const original = vi.mocked(wrangler).getMockImplementation()!;
+    vi.mocked(wrangler).mockImplementation(async args => args[1] === 'create' ? `database_id = "${nextId}"` : original(args));
+    await createSetupDatabase(repo, state, persist(state));
+    const saved = JSON.parse(readFileSync(statePath(), 'utf8'));
+    expect(saved.databaseSetup).toMatchObject({ databaseId: nextId, accountId: 'account-b', stage: 'ready' });
+    expect(saved.databaseSetupHistory).toEqual([expect.objectContaining({ databaseId: id, accountId: 'account-a', stage: 'initializing' })]);
+  });
+});
+
 afterEach(() => {
+  vi.useRealTimers();
   db.close();
   rmSync(repo, { recursive: true, force: true });
 });
 
 describe('新規DBの基準の形と適用記録（外部通信なし）', () => {
+  it('最後の完了記録の一時エラーでも書き込みを自動再試行しない', async () => {
+    vi.useFakeTimers();
+    const original = vi.mocked(wrangler).getMockImplementation()!;
+    let writes = 0;
+    vi.mocked(wrangler).mockImplementation(async args => {
+      if (args.includes('--command') && args.at(-1)?.startsWith('UPDATE _musubo_migration_history')) {
+        writes++;
+        throw new WranglerError('temporarily unavailable', 'code: 10043');
+      }
+      return original(args);
+    });
+    const outcome = createDatabase(repo, 'fresh').catch(error => error);
+    await vi.runAllTimersAsync();
+    expect(await outcome).toBeInstanceOf(WranglerError);
+    expect(writes).toBe(1);
+  });
+
+  it('作成直後の進行記録を保存してから初期化SQLへ進む', async () => {
+    const phases: string[] = [];
+    const original = vi.mocked(wrangler).getMockImplementation()!;
+    vi.mocked(wrangler).mockImplementation(async args => {
+      if (args[1] === 'execute') expect(phases[0]).toBe('created');
+      return original(args);
+    });
+    await createDatabase(repo, 'fresh', progress => {
+      expect(progress.databaseId).toBe(id);
+      expect(progress.databaseName).toBe('fresh');
+      phases.push(progress.stage);
+    });
+    expect(phases).toEqual(['created', 'initializing', 'recording', 'initializing', 'recording', 'verifying', 'recording', 'ready']);
+  });
+
+  it('作成記録を保存できない場合は初期化SQLを一度も実行しない', async () => {
+    await expect(createDatabase(repo, 'fresh', () => { throw new Error('save unavailable'); }))
+      .rejects.toThrow('save unavailable');
+    expect(commands).toEqual([]);
+  });
+
+  it.each(['bootstrap', 'ledger', 'verify'] as const)('失敗した%sの段階が最後の記録に残る', async failure => {
+    const phases: string[] = [];
+    const original = vi.mocked(wrangler).getMockImplementation()!;
+    if (failure === 'bootstrap') failFile = join(repo, 'packages/db/bootstrap.sql');
+    if (failure === 'ledger') failLedger = true;
+    vi.mocked(wrangler).mockImplementation(async args => {
+      if (failure === 'verify' && args.includes('--command') && args.at(-1)?.startsWith('SELECT')) {
+        throw new WranglerError('verify failed', 'verification refused');
+      }
+      return original(args);
+    });
+    await expect(createDatabase(repo, 'fresh', progress => { phases.push(progress.stage); })).rejects.toThrow();
+    expect(phases[0]).toBe('created');
+    expect(phases.at(-1)).toBe({ bootstrap: 'initializing', ledger: 'recording', verify: 'verifying' }[failure]);
+    expect(phases).not.toContain('ready');
+  });
+
   it('実際の基準の形を立ち上げると全履歴が名前どおりに記録される', async () => {
     const realDb = fileURLToPath(new URL('../../db/', import.meta.url));
     rmSync(join(repo, 'packages/db/migrations'), { recursive: true });

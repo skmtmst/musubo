@@ -1817,5 +1817,5 @@
 
 - [オーナーの権限表示と保存の修正](release-log/unreleased/509-kenta-owner-role-me.md)
 
-- [導入用DBの初期化失敗からの再開・論点整理](setup-d1-recovery-review-1213.md)
-- [導入用DBの復旧確認点の整理](release-log/unreleased/0000-kenta-fix-mid-worker-18-1212.md)
+- [導入用DBの安全停止と手動復旧の案内](setup-d1-recovery-review-1213.md)
+- [導入用DBの安全停止の反映履歴](release-log/unreleased/0000-kenta-fix-mid-worker-18-1212.md)
