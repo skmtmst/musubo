@@ -118,7 +118,7 @@ export default function ScheduleSendDialog({
           <span className={styles.schBoxText} title={insertDisplayText(content, inserts)}>{summary ?? '書く欄に文を入れてください'}</span>
         </p>
       </div>
-      {contentEditor}
+      {contentEditor ? <div className={styles.schGroup}>{contentEditor}</div> : null}
       <div className={styles.schGroup}>
         <p className={styles.schLabel}>すぐ選ぶ</p>
         <div className={styles.schChips}>
