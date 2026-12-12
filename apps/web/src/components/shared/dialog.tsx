@@ -147,6 +147,8 @@ export type DialogProps = {
   primaryAction?: 'confirm' | 'cancel'
   /** ★V8：下のボタンの並び。省くと中央。'start' は左、'end' は右寄せ（承認済みの絵が右寄せの窓だけ。A01 事前確認）。互換経路では効かない。 */
   footerAlign?: 'center' | 'start' | 'end'
+  /** 頭（題と×）の下に区切り線を引く。承認済みの絵に線がある窓だけ（A01 事前確認）。 */
+  headerDivider?: boolean
   /** 絵で操作の間隔が指定されている窓だけに使う。 */
   designFooterGap?: number
 }
@@ -216,6 +218,7 @@ export default function Dialog({
   compact = false,
   primaryAction = 'confirm',
   footerAlign,
+  headerDivider,
   designFooterGap,
 }: DialogProps) {
   const [automaticBusy, setAutomaticBusy] = useState(false)
@@ -330,6 +333,7 @@ export default function Dialog({
       data-layout={layout}
       data-description-band={descriptionBand}
       data-footer-align={footerAlign}
+      data-header-divider={headerDivider || undefined}
       data-design-footer-gap={designFooterGap !== undefined || undefined}
       data-confirmation={shortConfirmation ? 'compact' : undefined}
       data-footer-divider={shortConfirmation || !footerDivider ? 'none' : undefined}

@@ -74,7 +74,7 @@ export function GuidePrecheck({ accountId, confirmLabel = '保存して次へ', 
 
   return (
     /* Pen A01 F7hTH②：題だけの頭（印・副題なし）、本文の先頭に「使うものを教えてください」＋？、操作は右寄せ。 */
-    <Dialog open size="large" title="事前確認" headerIcon={false} footerAlign="end" busy={saving} onCancel={onClose} cancelLabel="キャンセル"
+    <Dialog open size="large" title="事前確認" headerIcon={false} headerDivider footerAlign="end" busy={saving} onCancel={onClose} cancelLabel="キャンセル"
       confirmLabel={confirmLabel} busyLabel="保存しています…"
       confirmDisabled={conflict || load.status !== 'ready' || !complete}
       confirmDisabledReason={conflict ? '最新の答えを読み込んでから保存してください' : undefined}
