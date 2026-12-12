@@ -94,3 +94,47 @@ it('does not write an unchanged action width and start another density measureme
   await flushFrame()
   expect(writes.mock.calls.filter(([name]) => name === '--row-action-width')).toHaveLength(1)
 })
+
+function KeyedDensityTable({ rows, spacerHeight = 120 }: { rows: { id: string; count: number }[]; spacerHeight?: number }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useListRowDensity(ref)
+  return (
+    <section data-list-skeleton="">
+      <div ref={ref}>
+        <table>
+          <tbody>
+            <tr aria-hidden="true"><td colSpan={1} style={{ height: spacerHeight }} /></tr>
+            {rows.map((row) => (
+              <tr key={row.id} data-row-id={row.id} data-shared-part="list-row">
+                <td>{Array.from({ length: row.count }, (_, line) => <span key={line} data-text-line="">本文</span>)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  )
+}
+
+it('変更のない既存行や仮想スクロールの余白行では行密度を再走査せず、新規行だけを測る', async () => {
+  const measuredIds: string[] = []
+  vi.mocked(listRowContentLines).mockImplementation((row) => {
+    measuredIds.push(row.dataset.rowId ?? '')
+    return row.querySelectorAll('[data-text-line]').length
+  })
+  const { rerender } = render(<KeyedDensityTable rows={[{ id: 'r1', count: 1 }, { id: 'r2', count: 2 }]} spacerHeight={100} />)
+  await flushFrame()
+  expect(measuredIds).toEqual(['r1', 'r2'])
+  measuredIds.length = 0
+
+  rerender(<KeyedDensityTable rows={[{ id: 'r1', count: 1 }, { id: 'r2', count: 2 }]} spacerHeight={240} />)
+  await act(async () => { await Promise.resolve() })
+  await flushFrame()
+  expect(measuredIds).toEqual([])
+
+  rerender(<KeyedDensityTable rows={[{ id: 'r2', count: 2 }, { id: 'r3', count: 3 }]} spacerHeight={300} />)
+  await act(async () => { await Promise.resolve() })
+  await flushFrame()
+  expect(measuredIds).toEqual(['r3'])
+  expect(document.querySelector<HTMLElement>('[data-row-id="r3"]')?.dataset.listContentLines).toBe('3')
+})

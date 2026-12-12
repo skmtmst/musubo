@@ -5,6 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const nav = vi.hoisted(() => ({ pathname: '/' }))
 vi.mock('next/navigation', () => ({ usePathname: () => nav.pathname }))
+vi.mock('next/link', () => ({
+  default: ({ children, prefetch, ...props }: React.ComponentProps<'a'> & { prefetch?: boolean | null }) => (
+    <a {...props} data-prefetch-mode={String(prefetch)}>{children}</a>
+  ),
+}))
 
 import { GuideSharedProvider, type SharedGuide } from '@/v8/onboarding/public/guide-shared/index'
 import { SETUP_CHIP_REOPEN_EVENT } from '@/v8/onboarding/public/setup-chip/index'
@@ -24,6 +29,7 @@ describe('開店準備の札', () => {
       render(<GuideSharedProvider value={value(2, 6, false)}><SetupChip /></GuideSharedProvider>)
       const chip = screen.getByRole('link', { name:'開店準備 2/6。開店準備を開く' })
       expect(chip.getAttribute('href')).toBe('/getting-started')
+      expect(chip.getAttribute('data-prefetch-mode')).toBe('false')
       fireEvent.click(chip)
       expect(heard).not.toHaveBeenCalled()
       expect(sessionStorage.getItem('lh:v8:setup-chip-reopen-pending')).toBeNull()

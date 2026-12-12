@@ -249,3 +249,69 @@ it('+Nをマウスと焦点で読むと全タグ名が出て、Escで閉じる',
   expect(screen.queryByRole('tooltip')).toBeNull()
   expect(container.querySelectorAll('[data-tag-overflow] > span:not([aria-hidden])')).toHaveLength(0)
 })
+
+it('同一の表の同じ列では既知の札幅を再利用し、列幅やフォントの変化で更新する', async () => {
+  const observers: ResizeObserverCallback[] = []
+  const fonts = new EventTarget()
+  Object.defineProperties(fonts, { status: { value: 'loaded' }, ready: { value: Promise.resolve() } })
+  const originalFonts = Object.getOwnPropertyDescriptor(document, 'fonts')
+  Object.defineProperty(document, 'fonts', { configurable: true, value: fonts })
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(callback: ResizeObserverCallback) { observers.push(callback) }
+    observe() {} unobserve() {} disconnect() {}
+  })
+  let available = 220
+  let tagWidth = 80
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => available)
+  const measured = vi.fn()
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    if (this.parentElement?.hasAttribute('data-tag-overflow-measure')) measured(this.textContent)
+    return { width: this.tagName === 'BUTTON' ? 40 : tagWidth, height: 20, top: 0, bottom: 20 } as DOMRect
+  })
+  try {
+    const tableView = (rows: string[][]) => (
+      <table>
+        <tbody>
+          {rows.map((row, rowIndex) => (
+            <tr key={rowIndex}>
+              <td>名前{rowIndex}</td>
+              <td><TagOverflow>{row.map((name) => <TagPill key={name} name={name} size="sm" />)}</TagOverflow></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    )
+    const initialRows = [
+      ['定期便', '会員', '常連'],
+      ['定期便', '会員', '常連'],
+      ['定期便', '常連', '新規'],
+    ]
+    const { container } = render(tableView(initialRows))
+    await act(async () => { await Promise.resolve() })
+    // 4種類の札（定期便・会員・常連・新規）だけを1度ずつ測り、重複する札は再走査しない。
+    expect(measured).toHaveBeenCalledTimes(4)
+    expect(screen.getAllByRole('button', { name: 'すべてのタグ（ほか1件）' })).toHaveLength(3)
+
+    measured.mockClear()
+    available = 300
+    await act(async () => {
+      const hosts = [...container.querySelectorAll('[data-tag-overflow]')]
+      observers[0](hosts.map((target) => ({ target } as ResizeObserverEntry)), {} as ResizeObserver)
+      await Promise.resolve()
+    })
+    expect(measured).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: /すべてのタグ/ })).toBeNull()
+
+    measured.mockClear()
+    tagWidth = 120
+    await act(async () => {
+      fonts.dispatchEvent(new Event('loadingdone'))
+      await Promise.resolve()
+    })
+    expect(measured).toHaveBeenCalledTimes(4)
+    expect(screen.getAllByRole('button', { name: 'すべてのタグ（ほか1件）' })).toHaveLength(3)
+  } finally {
+    if (originalFonts) Object.defineProperty(document, 'fonts', originalFonts)
+    else Reflect.deleteProperty(document, 'fonts')
+  }
+})

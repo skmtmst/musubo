@@ -12,6 +12,11 @@ export function useListRowDensity(ref: RefObject<HTMLElement | null>) {
     if (!table || !view?.requestAnimationFrame) return
     let cancel: (() => void) | null = null
     let disposed = false
+    let measureAll = true
+    let lastWidth = -1
+    let lastMode = ''
+    const dirtyRows = new Set<HTMLElement>()
+    const measuredRows = new WeakSet<HTMLElement>()
     const taskKey = {}
     const measure = () => {
       if (disposed || cancel) return
@@ -24,10 +29,21 @@ export function useListRowDensity(ref: RefObject<HTMLElement | null>) {
           || table.dataset.tableDensity || table.dataset.density
         const generalCard = table.closest('[data-design-part="card"]') && !dedicated
           && !table.hasAttribute('data-column-layout') && !table.hasAttribute('data-grid-table')
+        const mode = `${Boolean(list)}:${Boolean(dedicated)}:${Boolean(generalCard)}`
+        const width = Math.round(table.getBoundingClientRect().width)
+        const full = measureAll || mode !== lastMode || (lastWidth >= 0 && width !== lastWidth)
+        measureAll = false
+        lastMode = mode
+        lastWidth = width
+        const dirty = new Set(dirtyRows)
+        dirtyRows.clear()
+        const activeLines = !list || dedicated || generalCard
         const changes: [HTMLElement, string | undefined][] = []
         for (const row of table.querySelectorAll<HTMLElement>('[data-shared-part="list-row"], tbody > tr')) {
-          if (row.querySelector('[colspan]') || row.closest('[role="dialog"]')) continue
-          const lines = !list || dedicated || generalCard ? undefined : String(listRowContentLines(row))
+          if (row.getAttribute('aria-hidden') === 'true' || row.querySelector('[colspan]') || row.closest('[role="dialog"]')) continue
+          if (!full && !dirty.has(row) && measuredRows.has(row)) continue
+          const lines = activeLines ? undefined : String(listRowContentLines(row))
+          measuredRows.add(row)
           if (row.dataset.listContentLines !== lines) changes.push([row, lines])
         }
         return () => {
@@ -43,16 +59,43 @@ export function useListRowDensity(ref: RefObject<HTMLElement | null>) {
         }
       })
     }
-    const mutations = new view.MutationObserver(measure)
+    const measureFull = () => {
+      measureAll = true
+      measure()
+    }
+    const mutations = new view.MutationObserver((records) => {
+      for (const record of records) {
+        const element = record.target instanceof HTMLElement ? record.target : record.target.parentElement
+        if (element?.closest('tr[aria-hidden="true"], [data-tag-overflow-measure], [inert]')) continue
+        const row = element?.closest<HTMLElement>('[data-shared-part="list-row"], tbody > tr')
+        if (row) {
+          dirtyRows.add(row)
+          continue
+        }
+        if (record.type === 'childList' && element?.tagName === 'TBODY') {
+          for (const added of record.addedNodes) {
+            if (added instanceof HTMLElement && added.getAttribute('aria-hidden') !== 'true') dirtyRows.add(added)
+          }
+          continue
+        }
+        measureAll = true
+      }
+      if (measureAll || dirtyRows.size > 0) measure()
+    })
     mutations.observe(table, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class', 'style', 'hidden', 'aria-hidden', 'data-table-presentation', 'data-table-density', 'data-density'] })
-    const sizes = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
+    const sizes = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver((entries) => {
+      if (!entries?.length || entries.some((entry) => {
+        const width = entry.borderBoxSize?.[0]?.inlineSize ?? entry.contentRect?.width
+        return width === undefined || Math.round(width) !== lastWidth
+      })) measureFull()
+    })
     sizes?.observe(table)
-    view.addEventListener('resize', measure)
-    table.addEventListener('load', measure, true)
+    view.addEventListener('resize', measureFull)
+    table.addEventListener('load', measureFull, true)
     const fonts = table.ownerDocument.fonts
-    fonts?.addEventListener('loadingdone', measure)
-    if (fonts && fonts.status !== 'loaded') void fonts.ready.then(() => { if (!disposed) measure() })
-    measure()
-    return () => { disposed = true; cancel?.(); cancel = null; mutations.disconnect(); sizes?.disconnect(); view.removeEventListener('resize', measure); table.removeEventListener('load', measure, true); fonts?.removeEventListener('loadingdone', measure) }
+    fonts?.addEventListener('loadingdone', measureFull)
+    if (fonts && fonts.status !== 'loaded') void fonts.ready.then(() => { if (!disposed) measureFull() })
+    measureFull()
+    return () => { disposed = true; cancel?.(); cancel = null; mutations.disconnect(); sizes?.disconnect(); view.removeEventListener('resize', measureFull); table.removeEventListener('load', measureFull, true); fonts?.removeEventListener('loadingdone', measureFull) }
   }, [ref])
 }
