@@ -1762,3 +1762,5 @@ span.calDay { cursor: default; color: var(--color-ink); }
     display: none;
   }
 }
+
+.setupGuide { padding-block: var(--polish-space-card); }
