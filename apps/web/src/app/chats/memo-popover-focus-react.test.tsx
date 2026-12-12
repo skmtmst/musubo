@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import ChatsPage from './page'
 import * as toast from '@/components/shared/toast'
+import * as session from '@/lib/session-snapshot'
 import { api, ApiError } from '@/lib/api'
 
 /*
@@ -38,6 +39,7 @@ const json = (data: unknown, status = 200) => new Response(JSON.stringify(data),
 })
 
 function responseFor(url: URL): Response {
+  if (url.pathname === '/api/staff/me') return json({ success: true, data: { id: 'staff', role: 'owner', accountScope: 'all', readOnly: false } })
   if (url.pathname === '/api/chats') return json({ success: true, data: [] })
   if (url.pathname === '/api/chats/stats') {
     return json({ success: true, data: {
@@ -96,11 +98,11 @@ async function eventually(check: () => void, timeout = 1_500): Promise<void> {
 const popover = (host: HTMLElement) =>
   host.querySelector<HTMLElement>('[data-inbox-v6="internal-memo-popover"]')
 const toggleButton = (host: HTMLElement) =>
-  host.querySelector<HTMLElement>('[data-inbox-v6="internal-memo-toggle"]')
+  host.querySelector<HTMLElement>('#inbox-compose-memo-tab')
 const keydown = (key: string, shiftKey = false) =>
   document.dispatchEvent(new KeyboardEvent('keydown', { key, shiftKey, bubbles: true }))
 
-describe('N-031 内部メモの紙のフォーカス制御', () => {
+describe('社内メモの入力と保存の制御', () => {
   let host: HTMLDivElement
   let root: Root
 
@@ -143,38 +145,32 @@ describe('N-031 内部メモの紙のフォーカス制御', () => {
       expect(document.activeElement).toBe(panel.querySelector('textarea')))
   })
 
-  it('Tab は紙の中で回り、裏の送信欄へ抜けない', async () => {
+  it('インラインのメモはスクロールを止めず、タブの矢印操作で返信へ戻れる', async () => {
     const panel = await openMemo()
-    const textarea = panel.querySelector('textarea')!
-    await eventually(() => expect(document.activeElement).toBe(textarea))
-
-    // 本文が空=既存メモと同じではないので保存が効く。末尾=メモを保存。
-    const buttons = [...panel.querySelectorAll('button')].filter((b) => !b.disabled)
-    const last = buttons[buttons.length - 1]
-    await act(async () => { last.focus(); keydown('Tab') })
-    expect(document.activeElement).toBe(textarea)
-
-    // 先頭(textarea)で Shift+Tab は末尾へ回る
-    await act(async () => { textarea.focus(); keydown('Tab', true) })
-    expect(document.activeElement).toBe(last)
+    expect(document.body.style.overflow).not.toBe('hidden')
+    const memoTab = toggleButton(host)!
+    await act(async () => { memoTab.focus(); memoTab.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })) })
+    const reply = host.querySelector<HTMLButtonElement>('#inbox-compose-reply-tab')!
+    expect(document.activeElement).toBe(reply)
+    await act(async () => reply.click())
+    expect(popover(host)).toBeNull()
+    expect(panel.isConnected).toBe(false)
   })
 
-  it('Escape で閉じて、開いた「内部メモ」ボタンへフォーカスが戻る', async () => {
-    await openMemo()
-    const toggle = toggleButton(host)!
+  it('Escapeでは社内メモを破棄せず、返信モードへ切り替わらない', async () => {
+    const panel = await openMemo()
     await act(async () => { keydown('Escape') })
-    expect(popover(host)).toBeNull()
-    await eventually(() => expect(document.activeElement).toBe(toggle))
+    expect(popover(host)).toBe(panel)
+    expect(panel.querySelector('textarea')?.value).toBe('既存のメモ')
   })
 
   it('キャンセルで閉じても、開いたボタンへフォーカスが戻る', async () => {
     const panel = await openMemo()
-    const toggle = toggleButton(host)!
     const cancel = [...panel.querySelectorAll('button')]
       .find((b) => b.textContent === 'キャンセル')!
     await act(async () => { cancel.focus(); cancel.click() })
     expect(popover(host)).toBeNull()
-    await eventually(() => expect(document.activeElement).toBe(toggle))
+    await eventually(() => expect(document.activeElement).toBe(host.querySelector('#inbox-compose-reply-tab')))
   })
   it('書きかけの内部メモは再読込を止め、未編集なら止めない', async () => {
     const panel = await openMemo()
@@ -188,9 +184,15 @@ describe('N-031 内部メモの紙のフォーカス制御', () => {
     window.dispatchEvent(edited)
     expect(edited.defaultPrevented).toBe(true)
     expect(input.value).toBe('共有する前のメモ')
+    const reply = [...host.querySelectorAll('button')].find(button => button.textContent === 'お客さまへ返信')!
+    await act(async () => reply.click())
+    const whileReply = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(whileReply)
+    expect(whileReply.defaultPrevented).toBe(true)
+    await act(async () => toggleButton(host)!.click())
     await act(async () => {
-      setter.call(input, '既存のメモ')
-      input.dispatchEvent(new Event('input', { bubbles: true }))
+      const reopened = popover(host)!.querySelector('textarea')!
+      setter.call(reopened, '既存のメモ')
+      reopened.dispatchEvent(new Event('input', { bubbles: true }))
     })
     const unchanged = new Event('beforeunload', { cancelable: true })
     window.dispatchEvent(unchanged)
@@ -206,7 +208,7 @@ describe('N-031 内部メモの紙のフォーカス制御', () => {
       setter.call(input, '保存できないメモ')
       input.dispatchEvent(new Event('input', { bubbles: true }))
     })
-    await act(async () => { [...panel.querySelectorAll('button')].find(button => button.textContent === 'メモを保存する')!.click() })
+    await act(async () => { [...panel.querySelectorAll('button')].find(button => button.textContent === 'メモを残す')!.click() })
     await eventually(() => {
       expect(input.getAttribute('aria-invalid')).toBe('true')
       expect(panel.textContent).toContain('メモが長すぎます')
@@ -222,14 +224,39 @@ describe('N-031 内部メモの紙のフォーカス制御', () => {
     const input = panel.querySelector('textarea')!
     const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!
     await act(async () => { setter.call(input, '更新したメモ'); input.dispatchEvent(new Event('input', { bubbles: true })) })
-    await act(async () => { [...panel.querySelectorAll('button')].find(button => button.textContent === 'メモを保存する')!.click() })
+    await act(async () => { [...panel.querySelectorAll('button')].find(button => button.textContent === 'メモを残す')!.click() })
     expect(saved).toHaveBeenCalledExactlyOnceWith('「メモ確認」の内部メモを保存しました')
-    expect(popover(host)).toBeNull()
-    const nextPanel = await openMemo()
+    expect(popover(host)).not.toBeNull()
+    expect(host.querySelector('[aria-label="メッセージを入力"]')).toBeNull()
+    const nextPanel = popover(host)!
     const nextInput = nextPanel.querySelector('textarea')!
     await act(async () => { setter.call(nextInput, '次のメモ'); nextInput.dispatchEvent(new Event('input', { bubbles: true })) })
-    await act(async () => { [...nextPanel.querySelectorAll('button')].find(button => button.textContent === 'メモを保存する')!.click() })
+    await act(async () => { [...nextPanel.querySelectorAll('button')].find(button => button.textContent === 'メモを残す')!.click() })
     expect(update).toHaveBeenLastCalledWith('friend-a', { notes: '次のメモ', revision: 2 })
+  })
+
+  it('保存連打は1要求にまとめ、保存後もメモのままにする', async () => {
+    let finish!: (value: Awaited<ReturnType<typeof api.chats.update>>) => void
+    const update = vi.spyOn(api.chats, 'update').mockImplementation(() => new Promise(resolve => { finish = resolve }))
+    const panel = await openMemo()
+    const input = panel.querySelector('textarea')!
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!
+    await act(async () => { setter.call(input, '一度だけ保存'); input.dispatchEvent(new Event('input', { bubbles: true })) })
+    const save = [...panel.querySelectorAll('button')].find(button => button.textContent === 'メモを残す')!
+    await act(async () => { save.click(); save.click() })
+    expect(update).toHaveBeenCalledTimes(1)
+    await act(async () => finish({ success: true, data: { revision: 2, notes: '一度だけ保存' } } as never))
+    expect(popover(host)).not.toBeNull()
+  })
+  it('描画後に代理ログインへ変わっても保存ハンドラ直前で拒否する', async () => {
+    const update = vi.spyOn(api.chats, 'update')
+    const panel = await openMemo()
+    const input = panel.querySelector('textarea')!
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!
+    await act(async () => { setter.call(input, '保存しない'); input.dispatchEvent(new Event('input', { bubbles: true })) })
+    vi.spyOn(session, 'readPermissionSessionSnapshot').mockReturnValue({ impersonation: { active: true } } as never)
+    await act(async () => [...panel.querySelectorAll('button')].find(button => button.textContent === 'メモを残す')!.click())
+    expect(update).not.toHaveBeenCalled()
   })
 
 })

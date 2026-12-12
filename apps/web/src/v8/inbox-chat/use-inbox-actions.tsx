@@ -1,16 +1,22 @@
 'use client'
+import { notifySaved } from '@/components/shared/toast'
+import { japaneseDetailOf } from '@/components/shared/api-error-message'
+import { readStaffIdentity, effectiveStaffRole } from '@/lib/staff-identity-state'
+import { readPermissionSessionSnapshot } from '@/lib/session-snapshot'
 import { isLineChat } from './inbox-channel-identity'
-import { useOverlayFocus } from '@/components/shared/overlay-utils';
+import { useInboxMemo } from './use-inbox-memo'
 import { ApiError, api, fetchApi, type ChatDetail as ApiChatDetail, type ChatListItem } from '@/lib/api';
 import { UNANSWERED_REFRESH_EVENT } from '@/lib/events';
 import { runOptimistic } from '@/lib/undoable';
 import type { Dispatch, SetStateAction } from 'react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useRef } from 'react';
 import { Chat } from './inbox-model';
 import { useStaffRole } from '@/lib/staff-role';
 import { canEditFeature } from '@/lib/staff-capability';
 
 type Options = {
+  captureSaveError?: (error: unknown) => unknown
+  selectedAccountId?: string | null
   chatDetail: ApiChatDetail | null
   selectedChatId: string | null
   loadChatDetail: (chatId: string) => Promise<void>
@@ -20,24 +26,17 @@ type Options = {
   setChats: Dispatch<SetStateAction<ChatListItem[]>>
 }
 
-export function useInboxActions({ chatDetail, selectedChatId, loadChatDetail, loadChats, setError, setChatDetail, setChats }: Options) {
+export function useInboxActions({ chatDetail, selectedAccountId, selectedChatId, loadChatDetail, loadChats, setError, setChatDetail, setChats, captureSaveError }: Options) {
   const staffRole = useStaffRole()
+  const memoSaveLockRef = useRef(false)
+  const currentScope = useRef({ accountId: selectedAccountId, chatId: selectedChatId })
+  currentScope.current = { accountId: selectedAccountId, chatId: selectedChatId }
 
-  const [showMemoEditor, setShowMemoEditor] = useState(false)
-
-  const [memoDraft, setMemoDraft] = useState('')
-
+  const { showMemoEditor, setShowMemoEditor, memoDraft, setMemoDraft, memoRevision, acceptMemoSaved, resetMemoDraft, discardAllMemos, hasUnsavedMemos, memoPopoverRef } = useInboxMemo(selectedAccountId, selectedChatId, chatDetail)
   const [memoSaving, setMemoSaving] = useState(false)
-
   const [memoError, setMemoError] = useState('')
-
   const [attentionSaving, setAttentionSaving] = useState(false)
-
-  useEffect(() => {
-    setMemoDraft(chatDetail?.notes ?? '')
-    setMemoError('')
-    setShowMemoEditor(false)
-  }, [chatDetail?.id, chatDetail?.notes])
+  useEffect(() => setMemoError(''), [selectedAccountId, selectedChatId])
 
   /*
    * 対応状況の切替は取り消せる軽い操作。押した瞬間に画面へ反映して
@@ -107,16 +106,52 @@ export function useInboxActions({ chatDetail, selectedChatId, loadChatDetail, lo
    * 内部メモの紙を閉じる。Escape・キャンセル・フォーカス戻しで共通利用するため1か所に集約する。
    */
   const closeMemoEditor = useCallback(() => {
-    setMemoDraft(chatDetail?.notes ?? '')
+    resetMemoDraft()
     setMemoError('')
     setShowMemoEditor(false)
-  }, [chatDetail?.notes])
+  }, [resetMemoDraft, setShowMemoEditor])
 
-  /*
-   * role="dialog" として Tab が裏の送信欄へ抜けないよう、共通部品と同じ
-   * useOverlayFocus で Tab を紙の中に留め・Escape で閉じ・閉じたら開いたボタンへフォーカスを戻す。
-   */
-  const memoPopoverRef = useOverlayFocus(showMemoEditor, closeMemoEditor, memoSaving)
+  const handleSaveMemo = async () => {
+    if (!selectedAccountId || !selectedChatId || !chatDetail || chatDetail.id !== selectedChatId || typeof memoRevision !== 'number' || !readStaffIdentity() || effectiveStaffRole(readStaffIdentity()) === 'viewer' || memoSaveLockRef.current || !staffRole || !canEditFeature('/chats', staffRole) || readPermissionSessionSnapshot()?.impersonation) return
+    memoSaveLockRef.current = true
+    /*
+     * 保存を始めた会話と版を固定する。応答を待つ間に別の
+     * 会話・アカウントへ切り替わっても、その画面へ結果を書き込まない。
+     */
+    const savingChatId = selectedChatId
+    const savingAccountId = selectedAccountId
+    const savingRevision = memoRevision
+    const notes = memoDraft.trim() || null
+    setMemoSaving(true)
+    setMemoError('')
+    try {
+      const response = await api.chats.update(savingChatId, {
+        notes,
+        revision: savingRevision,
+      })
+      if (!response.success) throw new Error(response.error || '内部メモを保存できませんでした。時間をおいて、もう一度お試しください。')
+      // 返ってきた版を採用する。古い版のまま次の保存を送ると409になる。
+      setChatDetail((current) => currentScope.current.accountId === savingAccountId && current && current.id === savingChatId
+        ? { ...current, notes: response.data?.notes ?? notes, revision: response.data.revision }
+        : current)
+      setChats((current) => currentScope.current.accountId === savingAccountId ? current.map((chat) => isLineChat(chat) && chat.id === savingChatId
+        ? { ...chat, notes }
+        : chat) : current)
+      acceptMemoSaved(savingAccountId, savingChatId, response.data?.notes ?? notes ?? '', response.data.revision)
+      // 保存対象の下書きは確定し、表示中の相手が同じ時だけ完了を知らせる。
+      if (currentScope.current.chatId === savingChatId && currentScope.current.accountId === savingAccountId) {
+        notifySaved(`「${chatDetail?.friendName ?? '友だち'}」の内部メモを保存しました`)
+      }
+    } catch (memoSaveError) {
+      if (currentScope.current.chatId === savingChatId && currentScope.current.accountId === savingAccountId) {
+        captureSaveError?.(memoSaveError)
+        setMemoError(japaneseDetailOf(memoSaveError) || '内部メモを保存できませんでした。時間をおいて、もう一度お試しください。')
+      }
+    } finally {
+      memoSaveLockRef.current = false
+      setMemoSaving(false)
+    }
+  }
 
-  return { showMemoEditor, setShowMemoEditor, memoDraft, setMemoDraft, memoSaving, setMemoSaving, memoError, setMemoError, attentionSaving, setAttentionSaving, handleStatusUpdate, handleAttentionUpdate, closeMemoEditor, memoPopoverRef }
+  return { handleSaveMemo, showMemoEditor, setShowMemoEditor, memoDraft, setMemoDraft, memoRevision, acceptMemoSaved, discardAllMemos, hasUnsavedMemos, memoSaving, setMemoSaving, memoError, setMemoError, attentionSaving, setAttentionSaving, handleStatusUpdate, handleAttentionUpdate, closeMemoEditor, memoPopoverRef }
 }

@@ -187,7 +187,7 @@ export default function InboxConversation({ operators, selectedChatId, selectedT
                 すべて出しっぱなしで、入力欄が縦に伸びてトークが読めなかった。
                 よく使うものだけ出し、設定は畳む。
               */}
-        <InboxAiDraft inboxAi={inboxAi} onInsert={(text) => { setMessageContent(text); textareaRef.current?.focus() }} />
+        {!showMemoEditor ? <InboxAiDraft inboxAi={inboxAi} onInsert={(text) => { setMessageContent(text); textareaRef.current?.focus() }} /> : null}
         <InboxReplyComposer
           dropOver={dropOver}
           setDropOver={setDropOver}

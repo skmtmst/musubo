@@ -3,7 +3,7 @@ import { INBOX_READ_REFRESH_EVENT } from '@/lib/events';
 import { withRequestTimeout } from '@/lib/request-timeout'
 import { notifySaved } from '@/components/shared/toast'
 
-import { japaneseDetailOf } from '@/components/shared/api-error-message';
+import { useListSnapshot } from '@/lib/use-list-snapshot'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard';
 import type { SavedViewDraft, SavedViewSaveResult } from '@/components/chats/saved-view-dialog';
 import Notice from '@/components/shared/notice';
@@ -156,7 +156,7 @@ function ChatsPageInner({ channel, emailInboxEnabled, storeConnectionId, emailCo
   const staffRole = useStaffRole()
 
   /* 送り手（G8）：選ぶと、お客さまの LINE でメッセージの上に出る名前と顔が変わる。空は店の名前。 */
-  const [senderId, setSenderId] = useState('')
+  const { value: senderId, setValue: setSenderId } = useListSnapshot(selectedAccountId ?? '', '')
 
   const sendLockRef = useRef(false)
 
@@ -722,10 +722,9 @@ function ChatsPageInner({ channel, emailInboxEnabled, storeConnectionId, emailCo
     setShowMemoEditor,
     memoDraft,
     setMemoDraft,
+    handleSaveMemo, discardAllMemos, hasUnsavedMemos,
     memoSaving,
-    setMemoSaving,
     memoError,
-    setMemoError,
     attentionSaving,
     setAttentionSaving,
     handleStatusUpdate,
@@ -733,7 +732,7 @@ function ChatsPageInner({ channel, emailInboxEnabled, storeConnectionId, emailCo
     closeMemoEditor,
     memoPopoverRef,
   } = useInboxActions({
-    chatDetail,
+    chatDetail, selectedAccountId, captureSaveError: saveErrors.capture,
     selectedChatId,
     loadChatDetail,
     loadChats,
@@ -755,51 +754,11 @@ function ChatsPageInner({ channel, emailInboxEnabled, storeConnectionId, emailCo
     }
   }
 
-  const handleSaveMemo = async () => {
-    if (!selectedChatId || memoSaving) return
-    /*
-     * 保存を始めた会話と版を固定する(INBOX-25)。応答を待つ間に別の
-     * 会話・アカウントへ切り替わっても、その画面へ結果を書き込まない。
-     */
-    const savingChatId = selectedChatId
-    const savingAccountId = selectedAccountId
-    const savingRevision = chatDetail?.revision
-    const notes = memoDraft.trim() || null
-    setMemoSaving(true)
-    setMemoError('')
-    try {
-      const response = await api.chats.update(savingChatId, {
-        notes,
-        revision: savingRevision,
-      })
-      if (!response.success) throw new Error(response.error || '内部メモを保存できませんでした。時間をおいて、もう一度お試しください。')
-      // 返ってきた版を採用する。古い版のまま次の保存を送ると409になる。
-      setChatDetail((current) => current && current.id === savingChatId
-        ? { ...current, notes: response.data?.notes ?? notes, revision: response.data.revision }
-        : current)
-      setChats((current) => current.map((chat) => isLineChat(chat) && chat.id === savingChatId
-        ? { ...chat, notes }
-        : chat))
-      // 開いている紙を閉じるのは、いまも同じ会話を見ているときだけ。
-      if (selectedChatIdRef.current === savingChatId && detailAccountRef.current === savingAccountId) {
-        setShowMemoEditor(false)
-        notifySaved(`「${chatDetail?.friendName ?? '友だち'}」の内部メモを保存しました`)
-      }
-    } catch (memoSaveError) {
-      if (selectedChatIdRef.current === savingChatId && detailAccountRef.current === savingAccountId) {
-        saveErrors.capture(memoSaveError)
-        setMemoError(japaneseDetailOf(memoSaveError) || '内部メモを保存できませんでした。時間をおいて、もう一度お試しください。')
-      }
-    } finally {
-      setMemoSaving(false)
-    }
-  }
-
   const { leaveTarget, confirmLeave, cancelLeave } = useUnsavedGuard({
-    dirty: showMemoEditor && memoDraft !== (chatDetail?.notes ?? ''),
+    dirty: hasUnsavedMemos,
     busy: memoSaving,
     samePage: (destination) => destination.pathname === '/chats',
-    onDiscard: () => { setShowMemoEditor(false); setMemoDraft(chatDetail?.notes ?? '') },
+    onDiscard: () => { setShowMemoEditor(false); discardAllMemos() },
   })
 
   // 同じ会話IDが別アカウントにも存在していても、切替前の遅い応答を表示しない。
