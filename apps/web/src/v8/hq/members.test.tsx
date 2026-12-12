@@ -216,6 +216,8 @@ describe('V8 統括のメンバーの窓', () => {
     await act(async () => { buttonByText('変更を保存する')!.click() })
     await flush()
     expect(dialogTitles()).toEqual(['本部 太郎 さんの権限を変えますか？'])
+    expect(screen.getByText('オーナー → オーナー')).toBeTruthy()
+    expect(screen.queryByText('オーナー → 管理者')).toBeNull()
     // 管理者を止めるので本人確認つきの確定になる。
     await act(async () => { buttonByText('確認コードを入れて変更する')!.click() })
     await flush()
