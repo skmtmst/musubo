@@ -37,6 +37,8 @@ export interface BroadcastRenderContext {
   fields?: Record<string, string>;
   /** 共通情報。var_key => 値 */
   vars?: Record<string, string>;
+  /** 予約専用の記法。共通情報の同名キーを上書きしない。 */
+  reservationVars?: Record<string, string>;
   /** 配信日の起点。省略したら「いま」。 */
   deliveredAt?: Date;
 }
@@ -58,11 +60,12 @@ export function renderMessageContent(
   let result = expandDateVariables(normalizeStoreInterpolations(content), context.deliveredAt ?? new Date());
 
   // 差し込み値を再び差し込みとして扱わない。店名・共通情報の文字はそのまま届ける。
-  result = result.replace(/\{\{\s*(liff_id|name|account\.name|field\.[a-z][a-z0-9_]*|var\.[a-z][a-z0-9_]*)\s*\}\}/g, (original,key:string)=>{
+  result = result.replace(/\{\{\s*(liff_id|name|account\.name|field\.[a-z][a-z0-9_]*|(?:var|reservation)\.[a-z][a-z0-9_]*)\s*\}\}/g, (original,key:string)=>{
     if(key==='liff_id')return context.liffId||original;
     if(key==='name')return context.displayName||original;
     if(key==='account.name')return context.accountName??original;
     if(key.startsWith('field.'))return context.fields?context.fields[key.slice(6)]??'':original;
+    if(key.startsWith('reservation.'))return context.reservationVars?.[key.slice(12)]??original;
     const value=context.vars?.[key.slice(4)];
     if(['var.store_phone','var.reservation_url'].includes(key)&&!value?.trim())return original;
     return context.vars?value??'':original;
@@ -71,15 +74,19 @@ export function renderMessageContent(
   return result;
 }
 
-function renderJsonValue(value: unknown, context: BroadcastRenderContext): unknown {
+const RESERVATION_TEXT_PROPERTIES = new Set(['text','title','label','altText']);
+function renderJsonValue(value: unknown, context: BroadcastRenderContext, property = ''): unknown {
+  if (typeof value === 'string' && listInterpolations(value).some(name=>name.startsWith('reservation.')) && !RESERVATION_TEXT_PROPERTIES.has(property)) {
+    throw new Error('reservation_interpolation_property_not_supported');
+  }
   if (typeof value === 'string') return renderMessageContent(value, context);
-  if (Array.isArray(value)) return value.map((item) => renderJsonValue(item, context));
+  if (Array.isArray(value)) return value.map((item) => renderJsonValue(item, context, property));
   if (value !== null && typeof value === 'object') {
     return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [
-        renderMessageContent(key, context),
-        renderJsonValue(item, context),
-      ]),
+      Object.entries(value).map(([key, item]) => {
+        if(listInterpolations(key).some(name=>name.startsWith('reservation.')))throw new Error('reservation_interpolation_property_not_supported');
+        return [renderMessageContent(key, context),renderJsonValue(item, context, key)];
+      }),
     );
   }
   return value;

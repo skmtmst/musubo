@@ -19,12 +19,14 @@ export async function interpolationCandidates(db: D1Database, request: Interpola
   builtin('name','LINEの表示名','name','text','見本のお客さま');
   builtin('account.name','店名','store','text','見本の店');
   builtin('liff_id','LIFF ID','store','text','見本のLIFF ID');
+  const available = async (id: 'friend_fields'|'forms'|'common_vars'|'booking'|'events'|'restaurant_test') => (await accountFeatureAvailability(db,accountId,id )).effectiveEnabled;
+  const reservationEnabled = await available('booking') || await available('events') || await available('restaurant_test');
   const reservationLabels:Record<string,string>={reservation_datetime:'予約の日時',course_name:'予約のメニュー（コース）',menu_name:'予約のメニュー',staff_name:'予約の担当者',guest_count:'予約の人数',meet_url:'オンライン相談のURL'};
   for(const key of RECIPIENT_RESERVATION_KEYS) {
-    const connected=['chat','chat_schedule','mobile_chat','template'].includes(surface);
-    add({id:`${accountId}:reservation:${key}`,token:`{{var.${key}}}`,label:reservationLabels[key],category:'reservation',type:key==='guest_count'?'number':key==='meet_url'?'url':key==='reservation_datetime'?'datetime':'text',
+    const connected=['chat','mobile_chat'].includes(surface);
+    add({id:`${accountId}:reservation:${key}`,token:`{{reservation.${key}}}`,label:reservationLabels[key],category:'reservation',type:key==='guest_count'?'number':key==='meet_url'?'url':key==='reservation_datetime'?'datetime':'text',
       source:{kind:'reservation',accountId},example:key==='guest_count'?'2':key==='reservation_datetime'?'2027年1月1日 10:00':key==='meet_url'?'https://meet.google.com/sample-only':'見本の予約情報',
-      disabledReason:connected?null:{code:'resolver_pending',message:'この送信経路の予約差し込みは接続準備中です'}});
+      disabledReason:!reservationEnabled?{code:'feature_disabled',message:'予約機能が有効な店で選んでください'}:connected?null:{code:'resolver_pending',message:'この送信経路の予約差し込みは接続準備中です'}});
   }
   if (surface !== 'reminder') {
     for (const [format,label,example] of [
@@ -33,7 +35,6 @@ export async function interpolationCandidates(db: D1Database, request: Interpola
       ['slash_ymd_w','年月日と曜日（スラッシュ）','2027/1/1(金)'],['slash_md','月日（スラッシュ）','1/1'],['slash_ymd','年月日（スラッシュ）','2027/1/1'],
     ]) builtin(`date:${format}`,`配信日：${label}`,'date','date',example);
   } else builtin('date','予約の日時','reservation','datetime','2027年1月1日 10:00');
-  const available = async (id: 'friend_fields'|'forms'|'common_vars') => (await accountFeatureAvailability(db,accountId,id )).effectiveEnabled;
   if (access.fields && await available('friend_fields')) {
     const fields = await getFriendFieldsForScope(db,{tenantId:access.tenantId,lineAccountId:accountId},{status:'active',includeFixed:true});
     for (const field of fields) {
@@ -55,7 +56,7 @@ export async function interpolationCandidates(db: D1Database, request: Interpola
       add({id:`${accountId}:var:${row.id}`,token:`{{var.${row.var_key}}}`,label:row.name,category:'common_var',
       type:row.type === 'image'?'attachment':row.type === 'url'?'url':row.type === 'number'?'number':row.type === 'date'?'date':row.type === 'datetime'?'datetime':'text',
       source:{kind:'common_var',accountId,definitionId:row.id},example:row.type === 'image'?null:'見本の共通情報',
-      disabledReason:row.type === 'image'?{code:'attachment_only',message:'画像は文字に差し込めません'}:!usable?{code:'unavailable',message:'今はこの共通情報を使えません。状態と有効期間を確認してください'}:null});
+      disabledReason:row.type === 'image'?{code:'attachment_only',message:'画像は文字に差し込めません'}:['reservation_datetime','course_name','guest_count'].includes(row.var_key)?{code:'context_required',message:'このキーは予約の旧記法と重なります。予約の項目を選ぶか共通情報の別キーを使ってください'}:!usable?{code:'unavailable',message:'今はこの共通情報を使えません。状態と有効期間を確認してください'}:null});
     }
   }
   if (access.forms && await available('forms')) {

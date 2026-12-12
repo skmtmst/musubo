@@ -67,8 +67,20 @@ export async function renderChatMessageContent(
   }
   // liff_id は account 参照が必要なので、本文で使うときだけ呼び出し側から受け取る。
   if (liffId !== undefined) context.liffId = liffId;
-  const reservationKeys = CHAT_RESERVATION_KEYS.filter((key) => new RegExp(`\\{\\{\\s*var\\.${key}\\s*\\}\\}`).test(content));
-  const commonContent = content.replace(/\{\{\s*(var\.[a-z][a-z0-9_]*)\s*\}\}/g, (token,key:string) => isRecipientReservationInterpolation(key) ? '' : token);
+  const names = listInterpolations(content);
+  const aliasKeys = CHAT_RESERVATION_KEYS.filter(key=>names.includes(`var.${key}`));
+  const legacyKeys = new Set(['reservation_datetime','course_name','guest_count']);
+  const commonAliasKeys = aliasKeys.filter(key=>!legacyKeys.has(key));
+  const definedAliases = new Set<string>();
+  if(commonAliasKeys.length && friend.line_account_id) {
+    const rows = await db.prepare(`SELECT var_key FROM common_vars WHERE line_account_id=? AND archived_at IS NULL
+      AND var_key IN (SELECT value FROM json_each(?))`).bind(friend.line_account_id,JSON.stringify(commonAliasKeys)).all<{var_key:string}>();
+    for(const row of rows.results)definedAliases.add(row.var_key);
+  }
+  const reservationKeys = CHAT_RESERVATION_KEYS.filter(key=>names.includes(`reservation.${key}`)||aliasKeys.includes(key)&&!definedAliases.has(key));
+  const commonContent = content.replace(/\{\{\s*((?:var|reservation)\.[a-z][a-z0-9_]*)\s*\}\}/g, (token,key:string) =>
+    isRecipientReservationInterpolation(key) && (key.startsWith('reservation.')||!definedAliases.has(key.slice(4))) ? '' : token);
+
   if (source) {
     // 送信経路: 共通情報は厳格resolverへ任せ、ここでは情報欄だけを引く。
     context.fields = contentNeedsFriendFields(content)
@@ -118,7 +130,8 @@ export async function renderChatMessageContent(
   if (reservationKeys.length) {
     const values = await chatReservationVariables(db, friend.id, friend.line_account_id);
     context.vars = { ...context.vars };
-    for (const key of reservationKeys) context.vars[key] = values[key] ?? `{{var.${key}}}`;
+    context.reservationVars = values;
+    for (const key of reservationKeys) if(aliasKeys.includes(key)&&!definedAliases.has(key)) context.vars[key] = values[key] ?? `{{var.${key}}}`;
   }
 
   let rendered = content;
