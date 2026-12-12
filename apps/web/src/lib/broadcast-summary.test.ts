@@ -19,6 +19,7 @@ describe('送るものの種別', () => {
   it('知らない種別を「Flex」と言い張らない', () => {
     // 前は text / image 以外をすべて「Flex」と出していた。
     expect(messageTypeLabel('unknown_kind')).toBe('unknown_kind')
+    expect(messageTypeLabel('__proto__')).toBe('__proto__')
   })
 })
 
@@ -55,7 +56,7 @@ describe('本文の抜粋', () => {
 
   it('Flex は最初の文字列を拾う', () => {
     const flex = JSON.stringify({ type: 'bubble', body: { type: 'box', contents: [{ type: 'text', text: 'こんにちは' }] } })
-    expect(contentExcerpt('flex', flex)).toBe('こんにちは')
+    expect(contentExcerpt('flex', flex)).toBe('カード：こんにちは')
   })
 
   it('壊れたJSONでも一覧を壊さない', () => {

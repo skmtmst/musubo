@@ -28,12 +28,16 @@ afterEach(() => {
 
 function Harness({
   initialOrder = 2,
+  initialMessageType = 'text',
+  initialMessageContent = 'こんにちは',
   stepSaving = false,
   onSave = vi.fn(async () => {}),
   onClearDraft = vi.fn(),
   onClose = vi.fn(),
   onStepFormChange,
 }: {
+  initialMessageType?: StepFormState['messageType']
+  initialMessageContent?: string
   initialOrder?: number
   stepSaving?: boolean
   onSave?: () => Promise<void>
@@ -43,7 +47,8 @@ function Harness({
 }) {
   const [stepForm, setStepFormState] = useState<StepFormState>(() => ({
     ...emptyStepForm(initialOrder),
-    messageContent: 'こんにちは',
+    messageType: initialMessageType,
+    messageContent: initialMessageContent,
   }))
   const [kindState, setKindState] = useState(emptyMessageKindState)
   const stepFields = useFormErrors()
@@ -136,4 +141,10 @@ describe('ScenarioStepForm のステップ順序入力と保存中キャンセ�
     expect(onClearDraft).not.toHaveBeenCalled()
     expect(onClose).not.toHaveBeenCalled()
   })
+})
+
+ it('Flexの右の見本にはJSONではなく要約を出す', () => {
+  const content = JSON.stringify({ type: 'bubble', body: { type: 'text', text: '冬のおすすめ' }, footer: { type: 'button', action: { type: 'message', label: '見る', text: '詳細' } } })
+  render(<Harness initialMessageType="flex" initialMessageContent={content} />)
+  expect(screen.getAllByText('カード：冬のおすすめ・ボタン1つ').length).toBeGreaterThan(0)
 })
