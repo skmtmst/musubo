@@ -7,56 +7,87 @@ import { validateAutoReplyOperatorAction, type AutoReplyExecutionAction } from '
 import { validateActionConfig } from '../routes/scenarios-definition.js'
 import type { ScenarioQuestion } from '../features/scenarios/scenario-question/index.js'
 
+export interface QuestionActionsIssue {
+  message: string
+  status: 400 | 422
+  code?: string
+  fields?: Record<string, string>
+}
+
 export function questionActionRow(action: QuestionChoiceAction, id: string, scenarioId: string): AutoReplyExecutionAction {
   return { id, scenario_id: scenarioId, hook: 'choice_selected', step_id: null, choice_index: null,
     sort_order: 0, action_type: action.actionType, config_json: JSON.stringify(action.config), condition_json: null, repeat_on_refire: 1 }
 }
-/** 保存先を増やさず、質問JSONに含む処理と送信する本文を版ごとに固定する。 */
-export async function prepareQuestionActions(db: D1Database, question: ScenarioQuestion | null, accountId: string | null, pin = true): Promise<string | null> {
+
+/** 質問JSONに含む処理の検査と版ごとの固定を行い、HTTP応答用の詳細（400欄別理由または422）を返す。 */
+export async function prepareQuestionActionsDetail(
+  db: D1Database,
+  question: ScenarioQuestion | null,
+  accountId: string | null,
+  pin = true,
+  fieldPrefix = 'question',
+): Promise<QuestionActionsIssue | null> {
+  const fail422 = (message: string): QuestionActionsIssue => ({ message, status: 422 })
   for (const [choiceIndex, choice] of (question?.choices ?? []).entries()) {
     const bad = questionActionsError(choice.actions)
-    if (bad) return bad
+    if (bad) return fail422(bad)
     if (choice.behavior !== 'action') continue
-    if (!choice.actions?.length) return `選択肢${choiceIndex + 1}の押したあとに行うことを追加してください`
-    if (!accountId) return '押したあとに行うことの対象アカウントを選んでください'
-    for (const action of choice.actions) {
+    if (!choice.actions?.length) return fail422(`選択肢${choiceIndex + 1}の押したあとに行うことを追加してください`)
+    if (!accountId) return fail422('押したあとに行うことの対象アカウントを選んでください')
+    for (const [actionIndex, action] of choice.actions.entries()) {
       const config = action.config
       if (action.actionType === 'tag' && config.tagIds !== undefined
-        && (!Array.isArray(config.tagIds) || config.tagIds.some(id => typeof id !== 'string' || !id.trim()))) return '操作するタグを選び直してください'
-      if (action.actionType === 'common_var' && (config.value === undefined || String(config.value).trim() === '' || !Number.isFinite(Number(config.value)))) return '共通情報に加減算する数値を入力してください'
-      if (action.actionType === 'reminder' && config.op !== undefined && !['start', 'stop', 'cancel'].includes(String(config.op))) return 'リマインダの操作を選び直してください'
+        && (!Array.isArray(config.tagIds) || config.tagIds.some(id => typeof id !== 'string' || !id.trim()))) return fail422('操作するタグを選び直してください')
+      if (action.actionType === 'common_var' && (config.value === undefined || String(config.value).trim() === '' || !Number.isFinite(Number(config.value)))) return fail422('共通情報に加減算する数値を入力してください')
+      if (action.actionType === 'reminder' && config.op !== undefined && !['start', 'stop', 'cancel'].includes(String(config.op))) return fail422('リマインダの操作を選び直してください')
       if (action.actionType === 'send_message') {
-        if (typeof config.content !== 'string' || !config.content.trim()) return '送信する本文を入力してください'
+        if (typeof config.content !== 'string' || !config.content.trim()) return fail422('送信する本文を入力してください')
         const message = validateTemplateMessage('text', config.content)
-        if (!message.ok) return message.error
+        if (!message.ok) return fail422(message.error)
         // この口はテキスト送信。別の参照や画像の送信へ読み替えない。
         action.config = { content: config.content }
       }
       const row = questionActionRow(action, 'validation', '')
       if (action.actionType === 'notify_staff') {
         const error = await validateAutoReplyOperatorAction(db, row, accountId, true)
-        if (error) return error
+        if (error) return fail422(error)
       } else {
         const shape = validateActionConfig(action.actionType, action.config)
-        if (!shape.ok) return shape.error
-        if (!isScenarioActionComplete(action.actionType, action.config)) return '押したあとに行うことの設定を最後まで入力してください'
+        if (!shape.ok) return fail422(shape.error)
+        if (!isScenarioActionComplete(action.actionType, action.config)) return fail422('押したあとに行うことの設定を最後まで入力してください')
         const ref = await validateScenarioActionReferences(db, accountId, action.actionType, action.config)
-        if (!ref.ok) return ref.issue.message
+        if (!ref.ok) return fail422(ref.issue.message)
         if (action.actionType === 'event_booking') {
-          const eventAnswers = await checkAutomatedEventBookingConfig(db, action.config, 'config')
-          if (!eventAnswers.ok) return eventAnswers.message
+          const eventAnswers = await checkAutomatedEventBookingConfig(
+            db,
+            action.config,
+            `${fieldPrefix}.choices.${choiceIndex}.actions.${actionIndex}.config`,
+          )
+          if (!eventAnswers.ok) {
+            return {
+              message: eventAnswers.message,
+              status: 400,
+              code: eventAnswers.code,
+              fields: { [fieldPrefix]: eventAnswers.message, ...eventAnswers.fields },
+            }
+          }
         }
         if (action.actionType === 'send_template') {
           if (pin) {
             const template = await getTemplateById(db, String(action.config.templateId))
-            if (!template || !template.published_at || Number(template.published_version) < 1 || template.message_bubbles_json || template.question_json) return '公開済みの1通のメッセージテンプレートを選んでください'
+            if (!template || !template.published_at || Number(template.published_version) < 1 || template.message_bubbles_json || template.question_json) return fail422('公開済みの1通のメッセージテンプレートを選んでください')
             action.config = { ...action.config, _templateSnapshot: { messageType: template.message_type, content: template.message_content } }
-          } else if (!validTemplateSnapshot(action.config._templateSnapshot)) return '送るテンプレートを選び直して保存してください'
+          } else if (!validTemplateSnapshot(action.config._templateSnapshot)) return fail422('送るテンプレートを選び直して保存してください')
         }
       }
     }
   }
   return null
+}
+
+/** 保存先を増やさず、質問JSONに含む処理と送信する本文を版ごとに固定する。 */
+export async function prepareQuestionActions(db: D1Database, question: ScenarioQuestion | null, accountId: string | null, pin = true): Promise<string | null> {
+  return (await prepareQuestionActionsDetail(db, question, accountId, pin))?.message ?? null
 }
 function validTemplateSnapshot(value: unknown): value is { messageType: string; content: string } {
   return Boolean(value && typeof value === 'object' && 'messageType' in value && typeof value.messageType === 'string' && 'content' in value && typeof value.content === 'string')

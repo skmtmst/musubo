@@ -136,15 +136,24 @@ export function inspectEventAnswers(
   for (const q of questions) {
     const a = map[q.id];
     const key = `${fieldPrefix}.${q.id}`;
-    if (q.type === 'checkbox') {
-      const empty = a == null
-        || (typeof a === 'string' && a.trim() === '')
-        || (Array.isArray(a) && a.length === 0);
-      if (empty) {
-        if (q.required) {
-          fields[key] = 'この項目を選択してください。';
-          hasMissingRequired = true;
+    const empty = a == null
+      || (typeof a === 'string' && a.trim() === '')
+      || (Array.isArray(a) && a.length === 0);
+    if (!q.required) {
+      if (empty) continue;
+      if (q.type === 'checkbox') {
+        if (!Array.isArray(a) || !a.every((x): x is string => typeof x === 'string')) {
+          fields[key] = '回答の形式を確認してください。';
         }
+      } else if (typeof a !== 'string') {
+        fields[key] = '回答の形式を確認してください。';
+      }
+      continue;
+    }
+    if (q.type === 'checkbox') {
+      if (empty) {
+        fields[key] = 'この項目を選択してください。';
+        hasMissingRequired = true;
         continue;
       }
       if (!Array.isArray(a) || !a.every((x): x is string => typeof x === 'string')) {
@@ -153,24 +162,17 @@ export function inspectEventAnswers(
       }
       const trimmed = a.map((x) => x.trim());
       if (trimmed.every((x) => x === '')) {
-        if (q.required) {
-          fields[key] = 'この項目を選択してください。';
-          hasMissingRequired = true;
-        } else {
-          fields[key] = '選択肢から選んでください。';
-        }
+        fields[key] = 'この項目を選択してください。';
+        hasMissingRequired = true;
         continue;
       }
       if (trimmed.some((x) => x === '') || (q.options && !a.every((x) => q.options!.includes(x)))) {
         fields[key] = '選択肢から選んでください。';
       }
     } else if (q.type === 'radio') {
-      const empty = a == null || (typeof a === 'string' && a.trim() === '');
       if (empty) {
-        if (q.required) {
-          fields[key] = 'この項目を選択してください。';
-          hasMissingRequired = true;
-        }
+        fields[key] = 'この項目を選択してください。';
+        hasMissingRequired = true;
         continue;
       }
       if (typeof a !== 'string') {
@@ -181,12 +183,9 @@ export function inspectEventAnswers(
         fields[key] = '選択肢から選んでください。';
       }
     } else {
-      const empty = a == null || (typeof a === 'string' && a.trim() === '');
       if (empty) {
-        if (q.required) {
-          fields[key] = 'この項目を入力してください。';
-          hasMissingRequired = true;
-        }
+        fields[key] = 'この項目を入力してください。';
+        hasMissingRequired = true;
         continue;
       }
       if (typeof a !== 'string') {

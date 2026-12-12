@@ -6,6 +6,7 @@ import { apiContractMiddleware } from '../middleware/api-contract.js';
 import { createTestD1, insertFriend, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import eventsRoutes from './events.js';
 import { scenarios as scenariosRoutes } from './scenarios.js';
+import { templates as templatesRoutes } from './templates.js';
 
 const liffAuthMocks = vi.hoisted(() => ({
   verifyCallerLineUserId: vi.fn(),
@@ -30,6 +31,7 @@ const REQUIRED_QUESTIONS = [
   { id: 'q_check', label: '希望資料', type: 'checkbox', required: true, options: ['入門', '実践'] },
   { id: 'q_opt', label: '任意メモ', type: 'text', required: false, options: null },
   { id: 'q_opt_radio', label: '任意選択', type: 'radio', required: false, options: ['朝', '夜'] },
+  { id: 'q_opt_check', label: '任意複数', type: 'checkbox', required: false, options: ['X', 'Y'] },
 ];
 
 function createApp(db: D1Database) {
@@ -42,6 +44,7 @@ function createApp(db: D1Database) {
   });
   app.route('/', eventsRoutes);
   app.route('/', scenariosRoutes);
+  app.route('/', templatesRoutes);
   return app;
 }
 
@@ -158,12 +161,13 @@ describe('イベント申込の必須質問・選択肢検証と欄ごとのエ�
     expect(count.c).toBe(0);
   });
 
-  it('必須質問に正しく答え、任意質問が未回答の場合は従来どおり201で回答の形を保って保存する', async () => {
+  it('必須質問に正しく答え、任意質問が未回答または既存の文字列配列・文字列の場合は従来どおり201で回答の形を保って保存する', async () => {
     const answers = {
       q_text: 'なし',
       q_area: 'よろしくお願いします',
       q_radio: 'オンライン',
       q_check: ['入門', '実践'],
+      q_opt_check: [' '],
     };
     const res = await postLiffBooking('ev-req', { slot_id: 'slot-1', answers }, 'idem-ok');
     expect(res.status).toBe(201);
@@ -174,6 +178,96 @@ describe('イベント申込の必須質問・選択肢検証と欄ごとのエ�
       status: 'confirmed',
       answer_snapshot_json: JSON.stringify(answers),
     });
+  });
+
+  it('LIFF申込のINSERT直前に必須質問が追加・変更された場合も予約を作らず400とfieldErrorsを返す', async () => {
+    const prepare = testDb.db.prepare.bind(testDb.db);
+    let mutated = false;
+    vi.spyOn(testDb.db, 'prepare').mockImplementation((sql) => {
+      if (!mutated && sql.includes('INSERT INTO event_bookings')) {
+        mutated = true;
+        testDb.raw
+          .prepare(`UPDATE events SET questions_json = ? WHERE id = 'ev-opt'`)
+          .run(JSON.stringify(REQUIRED_QUESTIONS));
+      }
+      return prepare(sql);
+    });
+
+    const res = await postLiffBooking('ev-opt', { slot_id: 'slot-opt' }, crypto.randomUUID());
+    expect(res.status).toBe(400);
+    const json = (await res.json()) as {
+      success: boolean;
+      error: { code: string; fieldErrors: Array<{ field: string; message: string }> };
+    };
+    expect(json.success).toBe(false);
+    expect(json.error.fieldErrors.map((f) => f.field)).toEqual([
+      'answers.q_text',
+      'answers.q_area',
+      'answers.q_radio',
+      'answers.q_check',
+    ]);
+    expect((testDb.raw.prepare('SELECT COUNT(*) AS c FROM event_bookings').get() as { c: number }).c).toBe(0);
+  });
+
+  it('満席のキャンセル待ちINSERT直前に必須質問が追加された場合も待ち登録せず400とfieldErrorsを返す', async () => {
+    testDb.raw.exec(`
+      UPDATE events SET waitlist_enabled = 1 WHERE id = 'ev-opt';
+      UPDATE event_slots SET capacity = 1 WHERE id = 'slot-opt';
+    `);
+    insertFriend(testDb.raw, 'f-2', {
+      line_account_id: 'acc-a',
+      line_user_id: 'U-2',
+      is_following: 1,
+    });
+    testDb.raw.exec(`
+      INSERT INTO event_bookings (id, line_account_id, event_id, slot_id, friend_id, status, requested_at, identity_key, party_size)
+      VALUES ('b-full', 'acc-a', 'ev-opt', 'slot-opt', 'f-2', 'confirmed', '2026-01-01T00:00:00Z', 'solo:f-2', 1);
+    `);
+
+    const prepare = testDb.db.prepare.bind(testDb.db);
+    let mutated = false;
+    vi.spyOn(testDb.db, 'prepare').mockImplementation((sql) => {
+      if (!mutated && sql.includes('INSERT OR IGNORE INTO event_waitlist')) {
+        mutated = true;
+        testDb.raw
+          .prepare(`UPDATE events SET questions_json = ? WHERE id = 'ev-opt'`)
+          .run(JSON.stringify(REQUIRED_QUESTIONS));
+      }
+      return prepare(sql);
+    });
+
+    const res = await postLiffBooking('ev-opt', { slot_id: 'slot-opt' }, crypto.randomUUID());
+    expect(res.status).toBe(400);
+    const json = (await res.json()) as {
+      success: boolean;
+      error: { code: string; fieldErrors: Array<{ field: string; message: string }> };
+    };
+    expect(json.success).toBe(false);
+    expect(json.error.fieldErrors.map((f) => f.field)).toContain('answers.q_text');
+    expect((testDb.raw.prepare('SELECT COUNT(*) AS c FROM event_waitlist').get() as { c: number }).c).toBe(0);
+  });
+
+  it('LIFF申込のINSERT直前に任意質問だけが追加された場合は409に誤判定せず201で成立する', async () => {
+    const prepare = testDb.db.prepare.bind(testDb.db);
+    let mutated = false;
+    vi.spyOn(testDb.db, 'prepare').mockImplementation((sql) => {
+      if (!mutated && sql.includes('INSERT INTO event_bookings')) {
+        mutated = true;
+        testDb.raw
+          .prepare(`UPDATE events SET questions_json = ? WHERE id = 'ev-opt'`)
+          .run(
+            JSON.stringify([
+              { id: 'q_opt', label: '任意メモ', type: 'text', required: false, options: null },
+              { id: 'q_opt2', label: '追加の任意欄', type: 'text', required: false, options: null },
+            ]),
+          );
+      }
+      return prepare(sql);
+    });
+
+    const res = await postLiffBooking('ev-opt', { slot_id: 'slot-opt' }, crypto.randomUUID());
+    expect(res.status).toBe(201);
+    expect((testDb.raw.prepare('SELECT COUNT(*) AS c FROM event_bookings').get() as { c: number }).c).toBe(1);
   });
 
   it('シナリオのイベント申込アクション保存でも必須質問が無回答・空白・選択肢外なら400とfieldErrorsを返す', async () => {
@@ -278,5 +372,128 @@ describe('イベント申込の必須質問・選択肢検証と欄ごとのエ�
     };
     expect(putJson.success).toBe(false);
     expect(putJson.error.fieldErrors.map((f) => f.field)).toContain('config.eventId');
+
+    // ステップの質問選択肢アクション保存（POST/PUT）でも必須質問不備なら400と欄別fieldErrorsを返す
+    const stepCreateBadRes = await app.request('/api/scenarios/scn-a/steps', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        stepOrder: 1,
+        delayMinutes: 0,
+        messageType: 'text',
+        messageContent: '参加確認',
+        question: {
+          text: '参加しますか？',
+          tapMode: 'single',
+          choices: [
+            {
+              label: '申し込む',
+              behavior: 'action',
+              actions: [
+                {
+                  actionType: 'event_booking',
+                  config: {
+                    eventId: 'ev-req',
+                    op: 'register',
+                    answers: { q_text: 'ok', q_area: 'ok', q_radio: '選択肢外', q_check: ['入門'] },
+                  },
+                  onFailure: 'continue',
+                },
+              ],
+            },
+          ],
+        },
+      }),
+    });
+    expect(stepCreateBadRes.status).toBe(400);
+    const stepCreateBadJson = (await stepCreateBadRes.json()) as {
+      success: boolean;
+      error: { fieldErrors: Array<{ field: string; message: string }> };
+    };
+    expect(stepCreateBadJson.success).toBe(false);
+    expect(stepCreateBadJson.error.fieldErrors.map((f) => f.field)).toContain(
+      'question.choices.0.actions.0.config.answers.q_radio',
+    );
+
+    const stepCreateOkRes = await app.request('/api/scenarios/scn-a/steps', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        stepOrder: 1,
+        delayMinutes: 0,
+        messageType: 'text',
+        messageContent: '参加確認',
+      }),
+    });
+    expect(stepCreateOkRes.status).toBe(201);
+    const createdStep = (await stepCreateOkRes.json()) as { data: { id: string } };
+
+    const stepUpdateBadRes = await app.request(`/api/scenarios/scn-a/steps/${createdStep.data.id}`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        question: {
+          text: '参加しますか？',
+          tapMode: 'single',
+          choices: [
+            {
+              label: '申し込む',
+              behavior: 'action',
+              actions: [
+                {
+                  actionType: 'event_booking',
+                  config: { eventId: 'ev-req', op: 'register' },
+                  onFailure: 'continue',
+                },
+              ],
+            },
+          ],
+        },
+      }),
+    });
+    expect(stepUpdateBadRes.status).toBe(400);
+    const stepUpdateBadJson = (await stepUpdateBadRes.json()) as {
+      success: boolean;
+      error: { fieldErrors: Array<{ field: string; message: string }> };
+    };
+    expect(stepUpdateBadJson.error.fieldErrors.map((f) => f.field)).toContain(
+      'question.choices.0.actions.0.config.eventId',
+    );
+
+    const templateCreateBadRes = await app.request('/api/templates', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        accountId: 'acc-a',
+        name: 'イベント申込質問テンプレ',
+        messageType: 'text',
+        messageContent: '参加しますか？',
+        question: {
+          text: '参加しますか？',
+          tapMode: 'single',
+          choices: [
+            {
+              label: '申し込む',
+              behavior: 'action',
+              actions: [
+                {
+                  actionType: 'event_booking',
+                  config: { eventId: 'ev-req', op: 'register' },
+                  onFailure: 'continue',
+                },
+              ],
+            },
+          ],
+        },
+      }),
+    });
+    expect(templateCreateBadRes.status).toBe(400);
+    const templateCreateBadJson = (await templateCreateBadRes.json()) as {
+      success: boolean;
+      error: { fieldErrors: Array<{ field: string; message: string }> };
+    };
+    expect(templateCreateBadJson.error.fieldErrors.map((f) => f.field)).toContain(
+      'question.choices.0.actions.0.config.eventId',
+    );
   });
 });

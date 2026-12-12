@@ -162,6 +162,43 @@ events.post('/api/liff/events/:id/bookings', inputJsonBoundary(), async (c) => {
       fields: answerCheck.fields,
     });
   }
+  let expectedQuestionsJson = event.questions_json ?? '';
+  const verifyLatestQuestions = async (): Promise<
+    | { kind: 'unchanged' }
+    | { kind: 'valid_changed'; questionsJson: string }
+    | { kind: 'invalid'; response: Promise<Response> }
+  > => {
+    const latestEvent = await c.env.DB
+      .prepare(`SELECT questions_json FROM events WHERE id = ?`)
+      .bind(event.id)
+      .first<{ questions_json: string | null }>();
+    const latestJson = latestEvent?.questions_json ?? '';
+    if (!latestEvent || latestJson === expectedQuestionsJson) {
+      return { kind: 'unchanged' };
+    }
+    if (hasUnparseableRequiredEventQuestions(latestEvent.questions_json)) {
+      return {
+        kind: 'invalid',
+        response: finalize(400, {
+          code: 'missing_required_answers',
+          error: '未回答の必須項目があります。入力してからもう一度お試しください。',
+          fields: { answers: 'この項目を入力してください。' },
+        }),
+      };
+    }
+    const latestCheck = inspectEventAnswers(parseEventQuestions(latestEvent.questions_json), body.answers);
+    if (!latestCheck.ok) {
+      return {
+        kind: 'invalid',
+        response: finalize(400, {
+          code: latestCheck.code,
+          error: latestCheck.message,
+          fields: latestCheck.fields,
+        }),
+      };
+    }
+    return { kind: 'valid_changed', questionsJson: latestJson };
+  };
   const firstParticipationCheckedAt = new Date().toISOString();
   const attended = await c.env.DB
     .prepare(
@@ -212,49 +249,63 @@ events.post('/api/liff/events/:id/bookings', inputJsonBoundary(), async (c) => {
   // 消える (このファイルの runBookingFlow と同じ理由)。const の arrow にする。
   const enterWaitlist = async (): Promise<Response> => {
     // 別キーの同時申込で、この本人の予約が先に成立した可能性がある。
-    // 確認と待ち登録を同じ文にして、その間に予約が割り込む隙間も閉じる。
-    const entered = await c.env.DB
-      .prepare(
-        `INSERT OR IGNORE INTO event_waitlist
-           (id, line_account_id, event_id, slot_id, friend_id, identity_key, status,
-            party_size, answer_snapshot_json, first_participation,
-            first_participation_attended_count, first_participation_checked_at,
-            event_version_id, event_snapshot_json, created_at, updated_at, participation_mode)
-         SELECT ?, ?, ?, ?, ?, ?, 'waiting', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-          WHERE NOT EXISTS (
-            SELECT 1 FROM event_bookings
-             WHERE event_id = ? AND slot_id = ? AND identity_key = ?
-               AND status IN ('requested','confirmed')
-          )
-            AND (? IS NULL OR (
-              SELECT COUNT(*) FROM event_bookings
-               WHERE event_id = ? AND identity_key = ?
+    // 確認と待ち登録を同じ文にして、その間に予約や質問定義変更が割り込む隙間も閉じる。
+    let waitlistChanges = 0;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const entered = await c.env.DB
+        .prepare(
+          `INSERT OR IGNORE INTO event_waitlist
+             (id, line_account_id, event_id, slot_id, friend_id, identity_key, status,
+              party_size, answer_snapshot_json, first_participation,
+              first_participation_attended_count, first_participation_checked_at,
+              event_version_id, event_snapshot_json, created_at, updated_at, participation_mode)
+           SELECT ?, ?, ?, ?, ?, ?, 'waiting', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+            WHERE NOT EXISTS (
+              SELECT 1 FROM event_bookings
+               WHERE event_id = ? AND slot_id = ? AND identity_key = ?
                  AND status IN ('requested','confirmed')
-            ) < ?)
-            AND EXISTS (SELECT 1 FROM event_slots WHERE id = ? AND deleted_at IS NULL AND is_active = 1)`,
-      )
-      .bind(
-        crypto.randomUUID(),
-        account_id,
-        event.id,
-        slot.id,
-        friend.id,
-        identityKey,
-        partySize,
-        answerSnapshot.json,
-        firstParticipationIsFirst,
-        priorAttendedCount,
-        firstParticipationCheckedAt,
-        event.current_published_version_id,
-        bookingSnapshotJson,
-        firstParticipationCheckedAt,
-        firstParticipationCheckedAt,
-        participationMode,
-        event.id, slot.id, identityKey,
-        event.max_bookings_per_friend, event.id, identityKey, event.max_bookings_per_friend, slot.id,
-      )
-      .run();
-    if ((entered.meta.changes ?? 0) === 0) {
+            )
+              AND (? IS NULL OR (
+                SELECT COUNT(*) FROM event_bookings
+                 WHERE event_id = ? AND identity_key = ?
+                   AND status IN ('requested','confirmed')
+              ) < ?)
+              AND EXISTS (SELECT 1 FROM event_slots WHERE id = ? AND deleted_at IS NULL AND is_active = 1)
+              AND EXISTS (SELECT 1 FROM events eq WHERE eq.id = ? AND COALESCE(eq.questions_json, '') = ?)`,
+        )
+        .bind(
+          crypto.randomUUID(),
+          account_id,
+          event.id,
+          slot.id,
+          friend.id,
+          identityKey,
+          partySize,
+          answerSnapshot.json,
+          firstParticipationIsFirst,
+          priorAttendedCount,
+          firstParticipationCheckedAt,
+          event.current_published_version_id,
+          bookingSnapshotJson,
+          firstParticipationCheckedAt,
+          firstParticipationCheckedAt,
+          participationMode,
+          event.id, slot.id, identityKey,
+          event.max_bookings_per_friend, event.id, identityKey, event.max_bookings_per_friend, slot.id,
+          event.id, expectedQuestionsJson,
+        )
+        .run();
+      waitlistChanges = entered.meta.changes ?? 0;
+      if (waitlistChanges > 0) break;
+      const qState = await verifyLatestQuestions();
+      if (qState.kind === 'invalid') return qState.response;
+      if (qState.kind === 'valid_changed' && attempt === 0) {
+        expectedQuestionsJson = qState.questionsJson;
+        continue;
+      }
+      break;
+    }
+    if (waitlistChanges === 0) {
       const live = await c.env.DB.prepare('SELECT id FROM event_slots WHERE id = ? AND deleted_at IS NULL AND is_active = 1').bind(slot.id).first();
       if (!live) return finalize(409, { error: 'slot_inactive' });
       const existing = await c.env.DB
@@ -361,43 +412,57 @@ events.post('/api/liff/events/:id/bookings', inputJsonBoundary(), async (c) => {
     starts_at_utc:slot.starts_at,reminder_day_before_enabled:event.reminder_day_before_enabled===1,
     reminder_hours_before:event.reminder_hours_before,now:new Date(nowIso),
   }),true):[];
-  const [bookingInserted] = await c.env.DB.batch([c.env.DB.prepare(
-      `INSERT INTO event_bookings
-         (id, line_account_id, event_id, slot_id, friend_id, status, customer_note,
-          requested_at, identity_key, party_size, answer_snapshot_json,
-          first_participation, first_participation_attended_count,
-          first_participation_checked_at, event_version_id, event_snapshot_json,
-          approval_expires_at, participation_mode)
-       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-        WHERE NOT EXISTS (
-          SELECT 1 FROM event_waitlist
-           WHERE event_id = ? AND slot_id = ? AND identity_key = ?
-             AND status IN ('waiting','offered','accepted')
-        )
-          AND (? IS NULL OR (
-            (SELECT COUNT(*) FROM event_bookings
-              WHERE event_id = ? AND identity_key = ? AND status IN ('requested','confirmed'))
-            + (SELECT COUNT(*) FROM event_waitlist
-                WHERE event_id = ? AND identity_key = ? AND status IN ('offered','accepted'))
-          ) < ?)
-          AND EXISTS(SELECT 1 FROM event_slots live_slot WHERE live_slot.id=?
-            AND live_slot.deleted_at IS NULL AND live_slot.is_active=1
-            AND (live_slot.capacity IS NULL OR COALESCE((SELECT SUM(party_size) FROM event_bookings
-              WHERE slot_id=live_slot.id AND status IN ('requested','confirmed')),0)
-              + COALESCE((SELECT SUM(party_size) FROM event_waitlist
-                WHERE slot_id=live_slot.id AND status IN ('offered','accepted')),0)+?<=live_slot.capacity))`,
-    )
-    .bind(
-      id, account_id, event.id, slot.id, friend.id, status,
-      body.customer_note ?? null, nowIso, identityKey, partySize,
-      answerSnapshot.json, firstParticipationIsFirst, priorAttendedCount,
-      firstParticipationCheckedAt,
-      event.current_published_version_id, bookingSnapshotJson, approvalExpiresAt, participationMode,
-      event.id, slot.id, identityKey,
-      event.max_bookings_per_friend, event.id, identityKey,
-      event.id, identityKey, event.max_bookings_per_friend,slot.id,partySize,
-    ),...(typeof body.entitlement_id==='string'?[await eventEntitlementUse(c.env.DB,account_id,id,body.entitlement_id,slot.starts_at)]:[]),notificationPlan,...reminderPlans]);
-  if ((bookingInserted.meta?.changes ?? 0) === 0) {
+  let bookingChanges = 0;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const [bookingInserted] = await c.env.DB.batch([c.env.DB.prepare(
+        `INSERT INTO event_bookings
+           (id, line_account_id, event_id, slot_id, friend_id, status, customer_note,
+            requested_at, identity_key, party_size, answer_snapshot_json,
+            first_participation, first_participation_attended_count,
+            first_participation_checked_at, event_version_id, event_snapshot_json,
+            approval_expires_at, participation_mode)
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+          WHERE NOT EXISTS (
+            SELECT 1 FROM event_waitlist
+             WHERE event_id = ? AND slot_id = ? AND identity_key = ?
+               AND status IN ('waiting','offered','accepted')
+          )
+            AND (? IS NULL OR (
+              (SELECT COUNT(*) FROM event_bookings
+                WHERE event_id = ? AND identity_key = ? AND status IN ('requested','confirmed'))
+              + (SELECT COUNT(*) FROM event_waitlist
+                  WHERE event_id = ? AND identity_key = ? AND status IN ('offered','accepted'))
+            ) < ?)
+            AND EXISTS(SELECT 1 FROM event_slots live_slot WHERE live_slot.id=?
+              AND live_slot.deleted_at IS NULL AND live_slot.is_active=1
+              AND (live_slot.capacity IS NULL OR COALESCE((SELECT SUM(party_size) FROM event_bookings
+                WHERE slot_id=live_slot.id AND status IN ('requested','confirmed')),0)
+                + COALESCE((SELECT SUM(party_size) FROM event_waitlist
+                  WHERE slot_id=live_slot.id AND status IN ('offered','accepted')),0)+?<=live_slot.capacity))
+            AND EXISTS (SELECT 1 FROM events eq WHERE eq.id = ? AND COALESCE(eq.questions_json, '') = ?)`,
+      )
+      .bind(
+        id, account_id, event.id, slot.id, friend.id, status,
+        body.customer_note ?? null, nowIso, identityKey, partySize,
+        answerSnapshot.json, firstParticipationIsFirst, priorAttendedCount,
+        firstParticipationCheckedAt,
+        event.current_published_version_id, bookingSnapshotJson, approvalExpiresAt, participationMode,
+        event.id, slot.id, identityKey,
+        event.max_bookings_per_friend, event.id, identityKey,
+        event.id, identityKey, event.max_bookings_per_friend,slot.id,partySize,
+        event.id, expectedQuestionsJson,
+      ),...(typeof body.entitlement_id==='string'?[await eventEntitlementUse(c.env.DB,account_id,id,body.entitlement_id,slot.starts_at)]:[]),notificationPlan,...reminderPlans]);
+    bookingChanges = bookingInserted.meta?.changes ?? 0;
+    if (bookingChanges > 0) break;
+    const qState = await verifyLatestQuestions();
+    if (qState.kind === 'invalid') return qState.response;
+    if (qState.kind === 'valid_changed' && attempt === 0) {
+      expectedQuestionsJson = qState.questionsJson;
+      continue;
+    }
+    break;
+  }
+  if (bookingChanges === 0) {
     const liveSlot = await c.env.DB.prepare('SELECT id FROM event_slots WHERE id = ? AND deleted_at IS NULL AND is_active = 1')
       .bind(slot.id).first();
     if (!liveSlot) return finalize(409, { error: 'slot_inactive' });

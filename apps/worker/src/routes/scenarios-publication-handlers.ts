@@ -1,4 +1,4 @@
-import { prepareQuestionActions } from '../services/question-choice-actions.js';
+import { prepareQuestionActionsDetail } from '../services/question-choice-actions.js';
 import { checkAutomatedEventBookingConfig } from '../services/event-questions.js';
 import { parseQuestion } from '../features/scenarios/scenario-question/index.js';
 import { validateConditionForStorage } from './scenario-condition-validation.js';
@@ -29,8 +29,12 @@ export const post__api_scenarios_id_publish_1 = async (c: Context<Env, "/api/sce
         const question = parseQuestion(step.question_json);
         if (!question?.choices.some(choice => choice.behavior === 'action')) continue;
         const scenario = await getScenarioById(c.env.DB, c.req.param('id'));
-        const error = await prepareQuestionActions(c.env.DB, question, scenario?.line_account_id ?? null, false);
-        if (error) return inputError(c, { success: false, error }, 422, ["question"]);
+        const issue = await prepareQuestionActionsDetail(c.env.DB, question, scenario?.line_account_id ?? null, false);
+        if (issue) {
+          return issue.fields
+            ? c.json({ success: false, code: issue.code, error: issue.message, fields: issue.fields }, issue.status)
+            : inputError(c, { success: false, error: issue.message }, issue.status, ["question"]);
+        }
       }
     }
     const published = await publishScenarioVersion(c.env.DB, c.req.param('id'), {
