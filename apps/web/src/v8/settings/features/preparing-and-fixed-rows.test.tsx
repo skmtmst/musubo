@@ -97,6 +97,7 @@ describe('機能設定（飲食店）：準備中の行と消せない行', () =
     expect(card.textContent).toContain('2 件中 2 件オン')
     // 「すべてオフ」→「すべてオン」でも、デリバリー受注はオフのまま。
     await act(async () => { fireEvent.click(within(card).getByRole('button', { name: /すべてオフ/ })) })
+    await act(async () => { fireEvent.click(within(document.querySelector('[role="dialog"]')!).getByRole('button', { name: '下書きをオフにする' })) })
     expect(card.textContent).toContain('2 件中 0 件オン')
     await act(async () => { fireEvent.click(within(card).getByRole('button', { name: /すべてオン/ })) })
     expect(card.textContent).toContain('2 件中 2 件オン')
@@ -114,6 +115,7 @@ describe('機能設定（飲食店）：準備中の行と消せない行', () =
     expect(within(row).queryByRole('switch')).toBeNull()
     // 「すべてオフ」にしても、この行は消せないまま残る。
     await act(async () => { fireEvent.click(within(card).getByRole('button', { name: /すべてオフ/ })) })
+    await act(async () => { fireEvent.click(within(document.querySelector('[role="dialog"]')!).getByRole('button', { name: '下書きをオフにする' })) })
     expect(row.textContent).toContain('消せない')
     // 成果と分析には出さない（2か所に出さない）。
     const results = await openGroup('成果と分析')

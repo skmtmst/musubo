@@ -52,6 +52,7 @@ import { TextField as SharedTextField, TextArea as SharedTextArea } from '@/comp
  * 競合後の読み直しは、この現役の部品だけで守る。 */
 
 type StopTarget = 'broadcasts' | 'scenarios' | 'reminders' | 'automations'
+const EMPTY_TARGETS: Record<StopTarget, boolean> = { broadcasts: false, scenarios: false, reminders: false, automations: false }
 
 /*
  * 画面の並びと、口が返す名前の対応。画面は `broadcasts`、口は
@@ -64,7 +65,7 @@ const IMPACT_KEY: Record<StopTarget, EmergencyStopTarget> = {
   automations: 'automation_actions',
 }
 
-const TARGET_CAPABILITIES: Record<StopTarget, OperationCapability[]> = {
+const TARGET_CAPABILITIES: Record<StopTarget, EmergencyStopTarget[]> = {
   broadcasts: ['broadcast_dispatch'],
   scenarios: ['scenario_dispatch'],
   reminders: ['reminder_dispatch'],
@@ -129,7 +130,8 @@ const EmergencyControlV8 = (
 ) => {
   const runningVersion = useRunningVersion()
   const { defaultTargetAccountId, targetAccountId, canReadTarget, selectTarget, role: staffRole } = useEmergencyTarget(accounts)
-  const [targets, setTargets] = useState<Record<StopTarget, boolean>>({ broadcasts: true, scenarios: true, reminders: true, automations: false })
+  const [targets, setTargets] = useState<Record<StopTarget, boolean>>(EMPTY_TARGETS)
+  const [inputErrors, setInputErrors] = useState<{ account?: string; targets?: string }>({})
   const [reason, setReason] = useState('')
   const [reasonDetail, setReasonDetail] = useState('')
   const [stopCode, setStopCode] = useState('')
@@ -329,7 +331,12 @@ const EmergencyControlV8 = (
 
   const selectedTargets = useMemo(() => (Object.keys(targets) as StopTarget[]).filter((key) => targets[key]), [targets])
   const selectedCapabilities = useMemo(() => selectedTargets.flatMap((key) => TARGET_CAPABILITIES[key]), [selectedTargets])
+  const countsKnown = impact !== null && selectedCapabilities.every(capability => {
+    const count = impact[capability]?.itemCount
+    return typeof count === 'number' && Number.isSafeInteger(count) && count >= 0
+  })
   const isStopped = Boolean(control?.activeIncidentId)
+  const targetInputsDisabled = !staffRole || Boolean(lockedReason) || mutationLocked || isStopped || (Boolean(targetAccountId) && !canControl)
   const previewSettled = impact !== null || impactFailed
 
   const targetLabels: Record<StopTarget, { label: string; note: string }> = {
@@ -346,12 +353,18 @@ const EmergencyControlV8 = (
   }
 
   const openStopConfirm = useCallback(() => {
-    if (!access.canRun()) return
+    if (!staffRole || lockedReason || stepUpMethod === 'none' || mutationLocked || isStopped) return
+    const errors = {
+      account: !targetAccountId ? '止めるアカウントを選んでください' : undefined,
+      targets: selectedTargets.length === 0 ? '止めるものを1つ以上選んでください' : undefined,
+    }
+    setInputErrors(errors)
+    if (errors.account || errors.targets || !access.canRun()) return
     if (mutationLocked) {
       setFeedback({ tone: 'warning', text: '最新の状態を読み直してから、もう一度確認してください。' })
       return
     }
-    if (!control || impactFailed || !impact) {
+    if (!control || impactFailed || !impact || !countsKnown) {
       setFeedback({ tone: 'warning', text: '停止状態と影響を確認できるまで実行できません。' })
       return
     }
@@ -368,7 +381,7 @@ const EmergencyControlV8 = (
     setRequestKey(crypto.randomUUID())
     setConfirmed({ accountId: targetAccountId === 'all' ? null : targetAccountId, name: accounts.find(account => account.id === targetAccountId)?.name, version: control.version, incidentId: control.activeIncidentId, capabilities: selectedCapabilities, isCurrent: access.capture() })
     setConfirmMode('stop')
-  }, [access.canRun, access.capture, accounts, canControl, control, impact, impactFailed, mutationLocked, selectedCapabilities, selectedTargets.length, targetAccountId])
+  }, [staffRole, lockedReason, stepUpMethod, isStopped, access, accounts, canControl, control, countsKnown, impact, impactFailed, mutationLocked, selectedCapabilities, selectedTargets.length, targetAccountId])
 
   useImperativeHandle(ref, () => ({ openStop: () => openStopConfirm() }), [openStopConfirm])
 
@@ -411,7 +424,7 @@ const EmergencyControlV8 = (
       ? stopPassword.length > 0
       : /^\d{6}$/.test(stopCode)
   const canRunStop = confirmMode === 'stop'
-    && canControl && !mutationLocked && !running
+    && canControl && countsKnown && !mutationLocked && !running
     && reason.trim().length > 0
     && confirmWord === '停止'
     && stopCodeOk
@@ -431,7 +444,7 @@ const EmergencyControlV8 = (
   )
 
   const runStop = async (code: string) => {
-    if (!access.canRun() || mutationLock.current || mutationLocked || !control || !confirmed || !requestKey || stepUpMethod === 'none' || !confirmationCurrent()) return
+    if (!access.canRun() || !countsKnown || mutationLock.current || mutationLocked || !control || !confirmed || !requestKey || stepUpMethod === 'none' || !confirmationCurrent()) return
     const isCurrent = access.capture()
     mutationLock.current = true
     setRunning(true)
@@ -556,7 +569,7 @@ const EmergencyControlV8 = (
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
     .slice(0, RECORD_LIMIT)
 
-  const stopDisabled = stepUpMethod === 'none' || !canControl || mutationLocked || isStopped || selectedTargets.length === 0
+  const stopDisabled = stepUpMethod === 'none' || !staffRole || Boolean(lockedReason) || mutationLocked || isStopped || (Boolean(targetAccountId) && (!canControl || !countsKnown))
   const reportedAllowed = impact !== null && control !== null && !impactFailed ? canControl : null
   useEffect(() => {
     onAccessChange?.({ allowed: reportedAllowed, stopDisabled, lockedReason })
@@ -564,7 +577,7 @@ const EmergencyControlV8 = (
 
   return (
     <div data-design-node="OHwbU" className={styles.board}>
-      <FormLeaveGuard dirty={!isStopped && Boolean(reason.trim() || reasonDetail.trim() || targetAccountId !== defaultTargetAccountId || JSON.stringify(targets) !== JSON.stringify({ broadcasts: true, scenarios: true, reminders: true, automations: false }))} busy={mutationLocked} />
+      <FormLeaveGuard dirty={!isStopped && Boolean(reason.trim() || reasonDetail.trim() || targetAccountId !== defaultTargetAccountId || JSON.stringify(targets) !== JSON.stringify(EMPTY_TARGETS))} busy={mutationLocked} />
       {/* 外側がある入口では、題の下のnoticeへ1回だけ渡す。 */}
       {!onAccessChange && lockedReason ? <ReadOnlyNotice need="feature" /> : null}
 
@@ -576,7 +589,7 @@ const EmergencyControlV8 = (
         <KpiCard title="緊急停止状態" icon={<ShieldCheck size={16} />} value={null} unit=""
           valueText={previewSettled && control ? (isStopped ? '停止中' : '通常運転') : emptyValue('unknown')}
           valueTone={isStopped ? 'danger' : 'default'}
-          detail={impactFailed && !control ? '確認できませんでした' : calculatedAt ? `${formatOperationDate(calculatedAt)}に確認` : '確認中'} />
+          detail={!targetAccountId ? 'アカウント未選択' : impactFailed && !control ? '確認できませんでした' : calculatedAt ? `${formatOperationDate(calculatedAt)}に確認` : '確認中'} />
         <KpiCard title="止めた回数" icon={<OctagonPause size={16} />} value={historyState === 'ready' ? recent90.length : null} unit="回" detail="この90日" />
         <KpiCard title="最長の停止" icon={<Timer size={16} />} value={historyState === 'ready' && longest.entry ? longest.minutes : null} unit="分"
           detail={longest.entry ? `${formatMonthDay(longest.entry.stoppedAt)} ${longest.entry.reason.slice(0, 8)}` : '記録なし'} />
@@ -588,27 +601,36 @@ const EmergencyControlV8 = (
         <h2 id="emergency-targets-heading" className={styles.cardTitle}>何を止めますか</h2>
         <p className={styles.cardNote}>選んだものだけを止めます。止めると、予約中の一斉配信は下書きに戻ります。</p>
         {/* 絵：止めるものは1行に並べる。何と何人に関わるかは、押す前に確認の窓で実測を見せる（行の上では title）。 */}
+        <Field label="止めるもの" labelHidden error={inputErrors.targets} errorFrame={Boolean(inputErrors.targets)}>
         <div className={styles.targetRow} role="group" aria-label="止めるもの">
           {(Object.keys(targetLabels) as StopTarget[]).map((key) => (
             <span key={key} className={styles.targetItem} title={`${targetLabels[key].note}・${impactText(key)}`}>
               <SaveErrorField names={["targets"]}><Checkbox
                 checked={targets[key]}
-                onCheckedChange={(checked) => { if (access.canRun()) setTargets((current) => ({ ...current, [key]: checked })) }}
-                disabled={mutationLocked || isStopped || !canControl}
+                onCheckedChange={(checked) => {
+                  if (targetInputsDisabled) return
+                  setTargets(current => ({ ...current, [key]: checked }))
+                  setInputErrors(current => ({ ...current, targets: undefined }))
+                }}
+                disabled={targetInputsDisabled}
               >
                 {targetLabels[key].label}
               </Checkbox></SaveErrorField>
             </span>
           ))}
         </div>
+        </Field>
         <div className={styles.accountRow}>
-          <div className={styles.accountField}><Field label="止めるアカウント" htmlFor="emergency-account-v8"><span className={styles.accountSelect}>
+          <div className={styles.accountField}><Field label="止めるアカウント" required error={inputErrors.account} htmlFor="emergency-account-v8"><span className={styles.accountSelect}>
             <SaveErrorField names={["targetAccountId","impact","target_account_id"]}><EntitySelect
               size="full"
               kind="line_account" id="emergency-account-v8"
               value={targetAccountId}
+              invalid={Boolean(inputErrors.account)}
+              placeholder="アカウントを選んでください"
               onChange={(value) => {
                 if (!selectTarget(value)) return
+                setInputErrors(current => ({ ...current, account: undefined }))
                 access.invalidate()
                 previewGeneration.current += 1
                 setImpact(null)
@@ -628,14 +650,23 @@ const EmergencyControlV8 = (
             </span></Field></div>
           <Button
             type="button"
-            variant="danger"
+            variant="secondary"
             onClick={openStopConfirm}
             lockedReason={lockedReason}
-            disabled={stepUpMethod === 'none' || mutationLocked || isStopped || impactFailed || !impact || !control || !canControl}
+            disabled={stopDisabled}
           >
-            選んだものを止める
+            影響を確認する
           </Button>
         </div>
+
+        {canReadTarget && !impact && !impactFailed ? <p>影響を読み込んでいます</p> : null}
+        {selectedTargets.length > 0 && impact && (countsKnown ? <Notice tone="info">
+          {targetAccountId === 'all' ? 'すべてのアカウント' : accounts.find(account => account.id === targetAccountId)?.name}
+          {selectedTargets.map(key => <p key={key}>{targetLabels[key].label}：{impactText(key)}</p>)}
+        </Notice> : <Notice tone="warn">
+          件数を確かめられませんでした。
+          <Button type="button" variant="secondary" disabled={mutationLocked} onClick={() => void reloadControl()}>読み直す</Button>
+        </Notice>)}
 
         {isStopped && control ? (
           <Notice tone="warn" role="status" heading={<>止めているとき</>}>
@@ -675,7 +706,7 @@ const EmergencyControlV8 = (
                   </Button>
                 </>
               ) : (
-                <p className={styles.stoppedText}>いまの停止状態を確認しています。</p>
+                <p className={styles.stoppedText}>{targetAccountId ? 'いまの停止状態を確認しています。' : 'アカウントを選ぶと、停止状態を確認できます。'}</p>
               )}
             </div>
             <p className={styles.stoppedNote}>

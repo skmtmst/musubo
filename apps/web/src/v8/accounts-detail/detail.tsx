@@ -70,7 +70,7 @@ export default function AccountDetailV8() {
   const [recipients, setRecipients] = useState<string[] | null | 'error'>(null)
   const [skipped, setSkipped] = useState<Skipped | null | 'error'>(null)
 
-  const [stopTarget, setStopTarget] = useState<LineAccount | null>(null)
+  const [stopTarget, setStopTarget] = useState<AccountDetailView | null>(null)
   const [archiveTarget, setArchiveTarget] = useState<LineAccount | null>(null)
   const [restoreTarget, setRestoreTarget] = useState<LineAccount | null>(null)
   const [editing, setEditing] = useState(false)
@@ -397,6 +397,8 @@ export default function AccountDetailV8() {
                 ))}
               </p>
             </Card>
+            <Card variant="aside" aria-labelledby="acd-danger">
+              <CardHeader size="stacked" headingLevel={3} titleId="acd-danger" title="危険な操作" />
             <div className={styles.actions}>
               {account.archivedAt ? (
                 <Button type="button" lockedReason={canManage ? undefined : manageLockReason} disabled={!canManage && !manageLockReason} onClick={() => { if (canManage) setRestoreTarget(account) }}>
@@ -406,7 +408,7 @@ export default function AccountDetailV8() {
                 <>
                   <Button type="button" lockedReason={canManage ? undefined : manageLockReason} disabled={!canManage && !manageLockReason} onClick={() => { if (canManage) setStopTarget(account) }}>
                     {account.isActive ? <Pause size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}
-                    {account.isActive ? '送受信を止める' : '送受信を再開する'}
+                    {account.isActive ? '影響を確認する' : '送受信を再開する'}
                   </Button>
                   <Button type="button" variant="danger-outline" lockedReason={canManage ? undefined : manageLockReason} disabled={blocked !== null || (!canManage && !manageLockReason)} title={blocked ?? undefined} aria-describedby={blocked ? archiveReasonId : undefined} onClick={() => { if (canManage && blocked === null) setArchiveTarget(account) }}>
                     アーカイブする
@@ -415,6 +417,7 @@ export default function AccountDetailV8() {
                 </>
               )}
             </div>
+            </Card>
           </aside>
         </div>
       </SettingsPage>
