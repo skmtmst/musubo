@@ -56,7 +56,7 @@ export async function resolveFormAnswerInterpolation(db: D1Database, input: {
   if (value === undefined || value === null || (typeof value === 'string' && !value.trim()) || (Array.isArray(value) && value.length === 0)) return stop('missing_answer');
   if (Array.isArray(value) && value.some(item => typeof item !== 'string')) return stop('invalid_answer');
   if (validateAnswer(block, value)) return stop('invalid_answer');
-  if (typeof value === 'object' && block.type !== 'checkbox' && block.type !== 'address') return stop('invalid_answer');
+  if (typeof value === 'object' && !(block.type === 'checkbox' && Array.isArray(value)) && !(block.type === 'address' && !Array.isArray(value))) return stop('invalid_answer');
   const formatted = formatAnswerValue(block, value);
   if (!formatted.trim()) return stop('missing_answer');
   return formatted;
