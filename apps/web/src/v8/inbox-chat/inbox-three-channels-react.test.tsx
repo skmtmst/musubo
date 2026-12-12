@@ -1,0 +1,121 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { accountEmailFixtures } from '@line-crm/shared'
+import { clearApiReadCache } from '@/lib/api/transport/read-cache'
+import { forgetStaffIdentity } from '@/lib/staff-identity-state'
+import ChatsPage from './screen'
+const nav = vi.hoisted(() => ({ query: '', accountId: 'A', push: vi.fn(), replace: vi.fn() }))
+vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(nav.query), usePathname: () => '/chats', useRouter: () => ({ push: nav.push, replace: nav.replace }) }))
+vi.mock('./inbox-reply-composer', () => ({ default: ({ messageContent, setMessageContent }: { messageContent: string; setMessageContent: (value: string) => void }) => <textarea aria-label="LINE下書き" value={messageContent} onChange={event => setMessageContent(event.target.value)} /> }))
+vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: nav.accountId, selectedAccount: { id: nav.accountId }, loading: false, refreshAccounts: vi.fn() }) }))
+const success = (data: unknown, extra = {}) => new Response(JSON.stringify({ success: true, data, ...extra }), { headers: { 'Content-Type': 'application/json' } })
+const email = accountEmailFixtures('A')
+const rows = () => {
+  const common = { id: 'opaque', lineAccountId: nav.accountId, status: 'unread', revision: 1, operatorId: null, friendPictureUrl: null, isUnread: true, lastMessageDirection: 'incoming', lastMessageType: 'text', lastMessageAt: new Date().toISOString(), createdAt: new Date().toISOString(), lastMessageContent: '見本のメッセージ' }
+  return [
+    { ...common, channel: 'line', friendId: 'line-sender', friendName: 'LINEの相手' },
+    { ...common, channel: 'instagram', instagramId: 'business', friendId: 'ig-sender', friendName: 'IGの相手' },
+    { ...common, channel: 'email', friendId: '', friendName: 'メールの相手', emailSource: 'account', threadId: email.thread.thread.id, connectionId: email.thread.connectionId, canReply: false },
+  ]
+}
+let requests: { url: URL; method: string }[]
+let nextPage: boolean
+let failList: boolean
+beforeEach(() => {
+  nav.query = ''; nav.accountId = 'A'; nav.push.mockReset(); nav.replace.mockReset(); requests = []; nextPage = false; failList = false
+  clearApiReadCache(); forgetStaffIdentity()
+  vi.stubGlobal('ResizeObserver', undefined)
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('1440'), addEventListener() {}, removeEventListener() {} }))
+  vi.stubGlobal('fetch', async (input: string | URL, options?: RequestInit) => {
+    const url = new URL(String(input), 'http://localhost'); const method = options?.method ?? 'GET'; requests.push({ url, method })
+    if (url.pathname === '/api/staff/me') return success({ id: 'staff', role: 'owner', accountScope: 'all', readOnly: false })
+    if (url.pathname === '/api/chats') {
+      if (failList) return new Response(JSON.stringify({ success: false, error: 'offline' }), { status: 503 })
+      const channel = url.searchParams.get('channel') ?? 'all'
+      const list = url.searchParams.has('q') ? [] : rows().filter(row => channel === 'all' || row.channel === channel)
+      return success(nextPage && url.searchParams.has('beforeId') ? [...list, { ...list[0], id: 'older', friendId: 'older', friendName: '前の会話' }] : list,
+        { nextCursor: nextPage && !url.searchParams.has('beforeId') ? { beforeAt: '2026-12-11T00:00:00Z', beforeId: 'opaque-cursor', beforeUnread: 0 } : null })
+    }
+    if (url.pathname === '/api/chats/opaque' && method === 'GET') return success({ ...rows()[0], isAttention: false, notes: null, messages: [], total: 0, hasMoreMessages: false })
+    if (url.pathname === '/api/instagram/inbox-status') return success({ state: 'ready' })
+    if (url.pathname.endsWith('/connection') && url.pathname.includes('/account-email/')) return success(email.connected)
+    if (url.pathname.endsWith('/inbox') && url.pathname.includes('/account-email/')) return success(email.inbox)
+    if (url.pathname.includes('/account-email/') && url.pathname.includes('/threads/') && method === 'GET') return success(email.thread)
+    if (url.pathname === '/api/instagram/conversations/ig-sender') return success({ messages: [{ id: 'incoming', direction: 'incoming', content: 'Instagram本文', createdAt: new Date().toISOString() }], replyState: 'ready', pendingReply: null, lateEchoNotice: null, reconciliationWarning: null })
+    if (url.pathname === '/api/chats/quick-counts') return success({ all: 3, reply: 3, overdue: 0, line: { all: 1, reply: 1, overdue: 0 }, instagram: { all: 1, reply: 1, overdue: 0 }, email: { all: 1, reply: 1, overdue: 0 } })
+    if (url.pathname === '/api/chats/stats') return success({ total: 3, unread: 3, assigneeUnread: [] })
+    if (url.pathname.includes('/inbox-routing')) return success({ enabled: false })
+    if (method !== 'GET') return success({})
+    return success([])
+  })
+})
+afterEach(() => { cleanup(); clearApiReadCache(); forgetStaffIdentity(); vi.unstubAllGlobals() })
+it('すべては3経路を1本のAPIから読み、メールの別一覧と共有メールを取得しない', async () => {
+  render(<ChatsPage />)
+  const list = await screen.findByRole('button', { name: 'メールの相手' })
+  expect(list).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'IGの相手' })).toBeTruthy()
+  const request = requests.find(row => row.url.pathname === '/api/chats')!
+  expect(request.url.searchParams.get('channel')).toBe('all')
+  expect(request.url.searchParams.get('sort')).toBe('latest')
+  expect(requests.some(row => row.url.pathname.includes('/api/support/'))).toBe(false)
+  expect(requests.some(row => row.url.pathname.endsWith('/inbox') && row.url.pathname.includes('/account-email/'))).toBe(false)
+})
+it('同じIDでもIG・メールは各専用口で開き、LINEの友だちとして取得しない', async () => {
+  render(<ChatsPage />)
+  fireEvent.click(await screen.findByRole('button', { name: 'IGの相手' }))
+  await screen.findByText('Instagram本文')
+  expect(requests.some(row => row.url.pathname === '/api/chats/opaque' || row.url.pathname.includes('/friends/ig-sender'))).toBe(false)
+  fireEvent.click(screen.getByRole('button', { name: 'メールの相手' }))
+  await screen.findByText(email.thread.messages[0].body_text)
+  expect(requests.some(row => row.url.pathname.includes('/api/support/'))).toBe(false)
+})
+it('共通カーソルでページ追加しても他経路を消さず、重複しない', async () => {
+  nextPage = true
+  render(<ChatsPage />)
+  fireEvent.click(await screen.findByRole('button', { name: 'さらに読み込む' }))
+  await screen.findByRole('button', { name: '前の会話' })
+  fireEvent.click(screen.getByRole('button', { name: 'IGの相手' }))
+  await screen.findByText('Instagram本文')
+  const list = document.querySelector('[data-inbox-v4="conversation-list"]') as HTMLElement
+  expect(within(list).getByRole('button', { name: '前の会話' })).toBeTruthy()
+  expect(within(list).getAllByRole('button', { name: 'メールの相手' })).toHaveLength(1)
+  expect(within(list).getAllByRole('button', { name: 'IGの相手' })).toHaveLength(1)
+  expect(requests.some(row => row.url.searchParams.get('beforeId') === 'opaque-cursor')).toBe(true)
+})
+
+it('混在一覧の取得失敗を3経路の0件にせず、読み直しを案内する', async () => {
+  failList = true
+  render(<ChatsPage />)
+  expect(await screen.findByText(/LINE.*Instagram.*メール.*読み込めませんでした/)).toBeTruthy()
+  expect(screen.queryByText('まだ会話がありません')).toBeNull()
+})
+
+it('タブでIG・メールへ切り替えて戻ってもLINEの下書きを保持する', async () => {
+  const view = render(<ChatsPage />)
+  fireEvent.click((await screen.findByText('LINEの相手')).closest('button')!)
+  const input = await screen.findByRole('textbox', { name: 'LINE下書き' })
+  fireEvent.change(input, { target: { value: 'まだ送っていない返信' } })
+  nav.query = 'channel=instagram'; view.rerender(<ChatsPage />)
+  await screen.findByRole('button', { name: 'IGの相手' })
+  expect(screen.queryByText('LINEの相手')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'IGの相手' }))
+  await screen.findByText('Instagram本文')
+  nav.query = 'channel=email'; view.rerender(<ChatsPage />)
+  fireEvent.click(await screen.findByRole('button', { name: 'メールの相手' }))
+  await screen.findByText(email.thread.messages[0].body_text)
+  nav.query = 'channel=line'; view.rerender(<ChatsPage />)
+  fireEvent.click((await screen.findByText('LINEの相手')).closest('button')!)
+  await waitFor(() => expect((screen.getByRole('textbox', { name: 'LINE下書き' }) as HTMLTextAreaElement).value).toBe('まだ送っていない返信'))
+  expect(requests.filter(row => row.method === 'POST' && row.url.pathname.endsWith('/send'))).toHaveLength(0)
+})
+it('URLのIG相手が一覧の先頭ページに無くても明示した組で専用口を開く', async () => {
+  nav.query = 'channel=line&igAccount=business&igSender=ig-sender'
+  const view = render(<ChatsPage />)
+  await screen.findByText('LINEの相手')
+  nav.query = 'channel=instagram&igAccount=business&igSender=ig-sender&q=先頭にはない'
+  view.rerender(<ChatsPage />)
+  await screen.findByText('Instagram本文')
+  expect(requests.some(row => row.url.pathname.includes('/friends/ig-sender'))).toBe(false)
+})

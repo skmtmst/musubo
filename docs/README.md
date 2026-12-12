@@ -58,6 +58,9 @@
 
 新しい文書や図を追加・移動したら、この一覧にも一度だけ登録してください。`pnpm exec tsx scripts/docs/check.ts` で未掲載・重複・ローカルリンクの欠落を検査します。コード例・外部URL・アプリの画面URLはファイルリンクと分けます。最初の引き継ぎはSTART-HEREから読みます。存在しない行き先は置きません。
 
+- [店の3経路受信箱のAPI契約](api/inbox-channels.md)
+- [店の受信箱の経路切替の追加履歴](release-log/unreleased/0000-kenta-inbox-i3-1212.md)
+
 - [受信箱のタグの連続追加を修正](release-log/unreleased/443-kenta-inbox-panel-tag-1211.md)
 
 - [顧客データ削除時の本人照合の修正履歴](release-log/unreleased/156-kenta-pii-identity.md)
@@ -1822,3 +1825,12 @@
 - [予約情報の差し込み統一の反映履歴](release-log/unreleased/0000-kenta-insert-d3-1212.md)
 
 - [差し込み文面の保存と送信の反映履歴](release-log/unreleased/0000-kenta-insert-d5-1212.md)
+
+- [Instagram受信箱のAPI契約](api/instagram-inbox.md)
+- [Instagram受信箱の追加履歴](release-log/unreleased/0000-kenta-inbox-i1-1212.md)
+
+- [Instagram受信箱の画面（I4）](release-log/unreleased/0000-kenta-inbox-i4-1212.md)：タブと会話・返信期限・結果不明の表示。
+
+- [店メールの設定と受信箱・共有メールの入口（I5）](release-log/unreleased/0000-kenta-inbox-i5-1212.md)。
+
+- [受信箱の3媒体一覧と経路札（I6）](release-log/unreleased/0000-kenta-inbox-i6-1212.md)。

@@ -9,14 +9,15 @@ type Options = {
   setSelectedChatId: Dispatch<SetStateAction<string | null>>
   setSelectedThreadId: Dispatch<SetStateAction<string | null>>
   accountsLoading: boolean
+  emailConnectionLoading?: boolean
   emailInboxEnabled: boolean
   selectedAccountId: string | null
   router: ReturnType<typeof useRouter>
-  channel: "all" | "email" | "line"
+  channel: "all" | "email" | "line" | "instagram"
   savedViewParam: string
 }
 
-export function useInboxDeepLink({ params, setSelectedChatId, setSelectedThreadId, accountsLoading, emailInboxEnabled, selectedAccountId, router, channel, savedViewParam }: Options) {
+export function useInboxDeepLink({ params, setSelectedChatId, setSelectedThreadId, accountsLoading, emailConnectionLoading, emailInboxEnabled, selectedAccountId, router, channel, savedViewParam }: Options) {
 
   /**
    * URLで指定された会話が開けなかったときの案内。
@@ -53,12 +54,13 @@ export function useInboxDeepLink({ params, setSelectedChatId, setSelectedThreadI
     const threadId = (params.get('thread') ?? '').trim()
     const rawFriend = (params.get('friend') ?? params.get('friendId') ?? '').trim()
     if (threadId) {
-      if (accountsLoading) return
+      if (accountsLoading || emailConnectionLoading) return
       deepLinkRequestIdRef.current += 1
       deepLinkIdRef.current = null
-      setDeepLinkNotice(emailInboxEnabled ? '' : 'このアカウントではメールを接続していません。')
+      const storeSource = params.get('source') === 'store'
+      setDeepLinkNotice(!storeSource ? '共有メールは統括の共有メールから開いてください。' : emailInboxEnabled ? '' : 'このアカウントではメールを接続していません。')
       setSelectedChatId(null)
-      setSelectedThreadId(emailInboxEnabled ? threadId : null)
+      setSelectedThreadId(params.get('source') === 'store' && emailInboxEnabled ? threadId : null)
       return
     }
     // URLに対象が無いときは何もしない。手で選んだ会話を消さない。
@@ -116,7 +118,7 @@ export function useInboxDeepLink({ params, setSelectedChatId, setSelectedThreadI
       setSelectedChatId(rawFriend)
     })()
     return () => { cancelled = true }
-  }, [params, selectedAccountId, accountsLoading, emailInboxEnabled, setSelectedThreadId, setSelectedChatId])
+  }, [params, selectedAccountId, accountsLoading, emailConnectionLoading, emailInboxEnabled, setSelectedThreadId, setSelectedChatId])
 
   // 案内付きの空状態から一覧へ戻る。URLの指定も消さないと再読込で同じ指定が復活する。
   const clearDeepLink = () => {

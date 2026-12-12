@@ -170,3 +170,9 @@ export type { InterpolationSurface, InterpolationMedia, InterpolationCategory, I
   InterpolationDisabledCode, InterpolationDisabledReason, InterpolationCandidateSource, InterpolationCandidate,
   InterpolationCandidatesRequest, InterpolationCandidatesResponse, InterpolationResolutionContext } from './interpolation-catalog.js';
 export { maskInterpolationTokensForValidation, countInterpolationTemplateCharacters } from './interpolation-template-length.js';
+
+export { ACCOUNT_EMAIL_API } from './account-email.js';
+export type { AccountEmailStatus, AccountEmailConnection, AccountEmailIssue, AccountEmailThreadStatus, AccountEmailInboxItem, AccountEmailInboxList, AccountEmailAttachment, AccountEmailMessage, AccountEmailThreadDetail, AccountEmailCreateInput, AccountEmailStatusInput } from './account-email.js';
+export { accountEmailFixtures } from './account-email-fixtures.js';
+
+export type { InboxChannel, InboxChannelFilter, InboxConversationTarget, InboxChannelCounts, InboxQuickCounts } from './inbox-channels.js';

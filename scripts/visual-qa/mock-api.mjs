@@ -1,3 +1,5 @@
+import { accountEmailInboxMock } from './account-email-inbox-mock.mjs'
+import { instagramInboxMock } from './instagram-inbox-mock.mjs'
 import { bookingSettingsRead } from './booking-settings-mock.mjs'
 import { EVENT_ADMIN_RAW_PATTERNS } from './event-admin-raw.mjs'
 import { createGoogleHoursWorkspace, createGoogleHoursProfile, GOOGLE_STORE, GOOGLE_CONNECTION, GOOGLE_REVIEWS, GOOGLE_POSTS, GOOGLE_POST_LIST, GOOGLE_PERFORMANCE } from './google-hours-profile-fixture.mjs'
@@ -53,6 +55,7 @@ import { BILLING_INVOICES, BILLING_SUMMARY, BILLING_METRICS } from './billing-fi
 import { opsFirstRunMock } from './ops-first-run-mock.mjs'; import { photoSafetyPreviewMock } from './photo-safety-mock.mjs'
 import { gettingStartedGuideRead, gettingStartedGuideWrite } from './getting-started-guide-mock.mjs'
 import { seatWaitlistRead } from './mock-seat-waitlist.mjs'
+import { inboxChannelsMock } from './inbox-channels-mock.mjs'
 import {
   mileageWriteResponse,
   MILEAGE_REWARDS,
@@ -2892,6 +2895,7 @@ function gapuiCWrite(method, pathname, query) {
 }
 
 function bodyFor(method, pathname, query = new URLSearchParams()) {
+  { const channels = inboxChannelsMock(method, pathname, query); if (channels) return channels }
   { const guide = gettingStartedGuideRead(method, pathname, query); if (guide) return guide }
   { const musuboFlow = musuboFlowRead(method, pathname); if (musuboFlow) return musuboFlow }
   { const followup = restaurantFollowupRead(method, pathname); if (followup) return followup }
@@ -6548,6 +6552,20 @@ const server = createServer((req, res) => {
   )
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, PATCH, OPTIONS')
   res.setHeader('Access-Control-Expose-Headers', 'ETag')
+
+  const accountEmailInbox = accountEmailInboxMock(method, url.pathname, url.searchParams)
+  if (accountEmailInbox) {
+    res.setHeader('Content-Type', 'application/json')
+    res.writeHead(accountEmailInbox.status).end(JSON.stringify(accountEmailInbox.body))
+    return
+  }
+
+  const instagramInbox = instagramInboxMock(method, url.pathname, url.searchParams)
+  if (instagramInbox) {
+    res.setHeader('Content-Type', 'application/json')
+    res.writeHead(instagramInbox.status).end(JSON.stringify(instagramInbox.body))
+    return
+  }
 
   if (method === 'OPTIONS') {
     res.writeHead(204).end()

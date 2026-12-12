@@ -1,4 +1,5 @@
 'use client'
+import { isLineChat } from './inbox-channel-identity'
 import { useOverlayFocus } from '@/components/shared/overlay-utils';
 import { ApiError, api, fetchApi, type ChatDetail as ApiChatDetail, type ChatListItem } from '@/lib/api';
 import { UNANSWERED_REFRESH_EVENT } from '@/lib/events';
@@ -49,7 +50,7 @@ export function useInboxActions({ chatDetail, selectedChatId, loadChatDetail, lo
     const revision = chatDetail.revision
     const apply = (status: Chat['status']) => {
       setChatDetail((current) => (current?.id === chatId ? { ...current, status } : current))
-      setChats((prev) => prev.map((chat) => (chat.id === chatId ? { ...chat, status } : chat)))
+      setChats((prev) => prev.map((chat) => (isLineChat(chat) && chat.id === chatId ? { ...chat, status } : chat)))
     }
     apply(newStatus)
     runOptimistic({
@@ -74,7 +75,7 @@ export function useInboxActions({ chatDetail, selectedChatId, loadChatDetail, lo
     const next = !chatDetail.isAttention
     const apply = (isAttention: boolean) => {
       setChatDetail((current) => current?.id === updatingChatId ? { ...current, isAttention } : current)
-      setChats((current) => current.map((chat) => chat.friendId === updatingFriendId ? { ...chat, isAttention } : chat))
+      setChats((current) => current.map((chat) => isLineChat(chat) && chat.friendId === updatingFriendId ? { ...chat, isAttention } : chat))
     }
     setAttentionSaving(true)
     apply(next)
