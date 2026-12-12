@@ -23,6 +23,7 @@ export function useInstagramSelection(accountId: string | null, rows: ChatListIt
   const visible = hasOtherSelection || params.get('friend') || params.get('friendId') || params.get('thread') ? null : (live ? instagramChatTarget(live) : null) ?? chosen ?? (target ? instagramChatTarget(target) : urlTarget)
   const clear = () => {
     setValue(null)
+    if (!params.has('igSender') && !params.has('igAccount')) return
     const query = new URLSearchParams(params.toString()); query.delete('igSender'); query.delete('igAccount')
     router.replace(`/chats?${query}`)
   }
@@ -35,9 +36,11 @@ export function useInstagramSelection(accountId: string | null, rows: ChatListIt
     const previous = previousAccount.current; previousAccount.current = accountId
     if (previous && previous !== accountId) {
       setValue(null)
-      const query = new URLSearchParams(params.toString())
-      for (const field of ['igSender', 'igAccount', 'friend', 'friendId', 'thread', 'source']) query.delete(field)
-      router.replace(`/chats?${query}`)
+      if (params.has('igSender') || params.has('igAccount')) {
+        const query = new URLSearchParams(params.toString())
+        query.delete('igSender'); query.delete('igAccount')
+        router.replace(`/chats?${query}`)
+      }
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps -- 店変更だけでURLを整理し、初回null→確定では深掘りを保つ
   }, [accountId])

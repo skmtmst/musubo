@@ -47,16 +47,49 @@ const chatRow = {
 }
 
 function responseFor(url: URL, init?: RequestInit): Response | Promise<Response> {
+  if (url.pathname === '/api/staff/me') {
+    return json({ success: true, data: { id: 'staff-1', role: 'owner', name: '担当者' } })
+  }
+  if (url.pathname === '/api/account-email/account-a/connection') {
+    return json({
+      success: true,
+      data: {
+        status: fixture.emailEnabled ? 'connected' : 'disconnected',
+        connectionId: fixture.emailEnabled ? 'conn-a' : null,
+        canReply: false,
+        checkedAt: '2026-09-16T01:00:00.000Z',
+      },
+    })
+  }
   if (url.pathname === '/api/chats') {
     fixture.listCalls += 1
-    return json({ success: true, data: [{...chatRow, isUnread: !fixture.savedRead, unreadCount: fixture.savedRead ? 0 : 3}] })
+    const rows: unknown[] = [{ ...chatRow, lineAccountId: 'account-a', isUnread: !fixture.savedRead, unreadCount: fixture.savedRead ? 0 : 3 }]
+    if (fixture.emailEnabled) {
+      rows.push({
+        id: 'email:mail-a', channel: 'email', emailSource: 'account', lineAccountId: 'account-a',
+        connectionId: 'conn-a', threadId: 'mail-a', friendId: '', friendName: 'メールの人',
+        status: 'resolved', lastMessageAt: '2026-09-16T01:00:00Z', lastMessageContent: '見本',
+        lastMessageType: 'text', lastMessageDirection: 'incoming', canReply: false, revision: 1,
+        isUnread: !fixture.savedEmailRead,
+      })
+    }
+    return json({ success: true, data: rows })
   }
   if (url.pathname === '/api/chats/stats') {
     return json({ success: true, data: { total: 1, unread: 1, inProgress: 0, onHold: 0, resolved: 0, oldestUnansweredMinutes: null, assigneeUnread: [] } })
   }
-  if (url.pathname === '/api/support/inbox') return json({ success: true, data: { items: fixture.emailEnabled ? [{ id:'email:mail-a',threadId:'mail-a',customerName:'メールの人',customerIdentifier:'sample@example.test',subject:'確認',preview:'見本',status:'resolved',lastIncomingAt:'2026-09-16T01:00:00Z',isUnread:!fixture.savedEmailRead }] : [], summary: { total: fixture.emailEnabled ? 1 : 0 } } })
-  if (url.pathname === '/api/support/email/threads/mail-a/read' && init?.method === 'POST') {
-    expect(init.body).toBe('{}')
+  if (url.pathname === '/api/account-email/account-a/threads/mail-a' && (!init?.method || init.method === 'GET')) {
+    return json({
+      success: true,
+      data: {
+        accountId: 'account-a', connectionId: 'conn-a', channel: 'email', canReply: false,
+        thread: { id: 'mail-a', subject: '確認', customer_name: 'メールの人', customer_email: 'sample@example.test', status: 'resolved', revision: 1, last_message_at: '2026-09-16T01:00:00Z' },
+        messages: [{ id: 'em-1', subject: '確認', body_text: 'メールの本文です', created_at: '2026-09-16T01:00:00Z', attachments: [] }],
+        hasMoreOlder: false, oldestCursor: null,
+      },
+    })
+  }
+  if (url.pathname === '/api/account-email/account-a/threads/mail-a/read' && init?.method === 'POST') {
     fixture.readCalls.push(url.pathname)
     if (fixture.readStatus !== 200) return json({success:false,error:'failed'},fixture.readStatus)
     fixture.savedEmailRead = true

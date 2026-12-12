@@ -12,6 +12,11 @@ beforeEach(() => {
   db = createTestD1();
   db.raw.prepare(`INSERT INTO line_accounts (id, channel_id, name, channel_access_token, channel_secret)
     VALUES ('account-a', 'channel-a', '本店', 'token', 'secret')`).run();
+  db.raw.prepare(`INSERT INTO tenants (id, name) VALUES ('other-tenant', '別統括')`).run();
+  db.raw.prepare(`INSERT INTO staff_members (id, name, api_key, role, account_scope, is_active)
+    VALUES ('reader-a', '監査担当', 'reader-a-key', 'owner', 'all', 1)`).run();
+  db.raw.prepare(`INSERT INTO staff_members (id, name, api_key, role, account_scope, is_active, tenant_id)
+    VALUES ('foreign-reader', '外部担当', 'foreign-reader-key', 'owner', 'all', 1, 'other-tenant')`).run();
 });
 
 afterEach(() => {
@@ -161,8 +166,10 @@ describe('N-017 メール本文検索（実SQLite・実Honoルート）', () => 
   test('所属外tenantには本文一致を返さない', async () => {
     seedThread('private-body', { bodies: ['needle'] });
     const response = await request({ q: 'needle' }, { staffId: 'foreign-reader', foreignTenant: true });
-    expect(response.status).toBe(200);
-    expect((await response.json() as { data: { items: unknown[] } }).data.items).toEqual([]);
+    expect(response.status).toBe(403);
+    const body = await response.json();
+    expect(body).toMatchObject({ success: false });
+    expect(JSON.stringify(body)).not.toContain('private-body');
   });
 
   test('401件・同時刻の本文一致を上限200とoffsetで欠落重複なく送る', async () => {

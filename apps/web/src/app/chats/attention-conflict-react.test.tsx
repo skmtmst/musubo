@@ -59,8 +59,11 @@ function installFetch() {
         : { success: false, code: 'METADATA_CONFLICT', error: 'ほかの変更が先に保存されました' }
       return new Response(JSON.stringify(body), { status: net.putStatus, headers: { 'Content-Type': 'application/json' } })
     }
-    if (path.startsWith('/api/support/inbox')) {
-      return new Response(JSON.stringify({ success: true, data: net.malformedEmails ? null : { items: [], summary: { total: 0 } } }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    if (url.pathname === '/api/account-email/account-a/connection') {
+      return new Response(JSON.stringify({
+        success: true,
+        data: net.malformedEmails ? null : { status: 'connected', connectionId: 'conn-a', canReply: false, checkedAt: '2026-09-01T00:00:00Z' },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }
     if (url.pathname === '/api/friends/friend-a/fields') {
       return new Response(JSON.stringify({ success: true, data: { items: [], hiddenPersonalCount: 0 } }), { status: 200, headers: { 'Content-Type': 'application/json' } })

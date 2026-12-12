@@ -264,6 +264,17 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
 
   const loadChats = useCallback(async () => {
     if (!chatQueryReady) return
+    if (socialChannel === 'email' && !storeEmailEnabled) {
+      nextCursorRef.current = null
+      extraPagesLoadedRef.current = false
+      setHasMoreChats(false)
+      setLoadingMore(false)
+      setChatListFailed(false)
+      setChats([])
+      setChatListCompletedKey(listFilterKey)
+      setLoading(false)
+      return
+    }
     const requestId = ++chatListRequestRef.current
     const responseSeq = ++listResponseSeqRef.current
     minQuietSeqRef.current = responseSeq
@@ -307,7 +318,7 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
         setLoading(false)
       }
     }
-  }, [chatQueryReady, buildListParams, listFilterKey, setError, CHAT_PAGE_SIZE, setChats, applyReadVersions])
+  }, [chatQueryReady, socialChannel, storeEmailEnabled, buildListParams, listFilterKey, setError, CHAT_PAGE_SIZE, setChats, applyReadVersions])
 
   // 「さらに読み込む」— サーバ由来カーソルの続きを取得して末尾に追加する。
   // 既読更新との競合に備えて既存 id は除外し、重複表示を防ぐ。
@@ -354,7 +365,7 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
   const listPollRequestRef = useRef(0)
 
   const loadChatsQuietly = useCallback(async (): Promise<boolean> => {
-    if (!chatQueryReady) return true
+    if (!chatQueryReady || (socialChannel === 'email' && !storeEmailEnabled)) return true
     const requestId = ++listPollRequestRef.current
     const responseSeq = ++listResponseSeqRef.current
     const startedAt = readClock.current
@@ -386,7 +397,7 @@ export function useInboxLists({ CHAT_PAGE_SIZE, EMAIL_PAGE_SIZE, nameQuery, sele
     } catch {
       return false
     }
-  }, [chatQueryReady, buildListParams, listFilterKey, CHAT_PAGE_SIZE, setChats, applyReadVersions, unreadOnly])
+  }, [chatQueryReady, socialChannel, storeEmailEnabled, buildListParams, listFilterKey, CHAT_PAGE_SIZE, setChats, applyReadVersions, unreadOnly])
 
   useEffect(() => {
     loadChats()

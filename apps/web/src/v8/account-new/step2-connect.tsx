@@ -189,7 +189,7 @@ export default function Step2Connect({
     <div className={styles.connectionStack}>
       {account}
       <div className={styles.connectionProgress}>
-        <StatusBadge dot={false}>入力 {sub} / 4</StatusBadge>
+        <StatusBadge dot={false}>入力 {Math.min(sub, cards.length)} / {cards.length}</StatusBadge>
         <ProgressBar className={styles.connectionProgressBar} appearance="onboarding" label="入力の進み具合" value={done.filter(Boolean).length} max={cards.length} />
       </div>
       {cards.map((card, index) => index + 1 === sub

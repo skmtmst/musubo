@@ -3,7 +3,7 @@ import ts from 'typescript'
 import { resolve } from 'node:path'
 import React from 'react'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
+import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import type { ChatDetail, ChatDetailMessage } from '@/lib/api'
 
 vi.mock('next/link', () => ({
@@ -73,9 +73,9 @@ describe('会話詳細の型契約とメール取得失敗の表示', () => {
       const url = new URL(raw.startsWith('http') ? raw : `https://worker.example.com${raw}`)
       const json = (body: unknown, status = 200) =>
         new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
-      if (url.pathname === '/api/support/inbox') {
+      if (url.pathname === '/api/account-email/account-a/connection') {
         if (emailFails) return json({ success: false, error: 'mail failed' }, 500)
-        return json({ success: true, data: { items: [], summary: { total: 0 } } })
+        return json({ success: true, data: { status: 'connected', connectionId: 'conn-a', canReply: false, checkedAt: '2026-10-01T00:00:00Z' } })
       }
       if (url.pathname === '/api/chats') return json({ success: true, data: [] })
       if (url.pathname === '/api/staff/me') return json({ success: true, data: { id: 'staff-1', role: 'owner', name: '担当者' } })

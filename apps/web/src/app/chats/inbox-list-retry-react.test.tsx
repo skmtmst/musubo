@@ -35,6 +35,9 @@ const linePayload = (names: string[] = []) => ({ success: true, data: names.map(
   lastMessageContent: name, lastMessageType: 'text', lastMessageDirection: 'incoming',
 })) })
 function base(url: URL) {
+  if (url.pathname === '/api/account-email/account-a/connection') {
+    return response({ success: true, data: { status: 'connected', connectionId: 'conn-a', canReply: false, checkedAt: '2026-09-01T00:00:00Z' } })
+  }
   if (url.pathname === '/api/chats') return response(linePayload())
   if (url.pathname === '/api/support/inbox') return response({ success: true, data: { items: [], summary: { total: 0 } } })
   if (url.pathname === '/api/operators') return response({ success: true, data: [{ id: 'operator-a', name: '担当A' }] })
@@ -93,7 +96,7 @@ test('LINE一覧の失敗は一覧の中に再読み込みボタンつきで出�
   await act(async () => root.render(<ChatsPage />))
   await settle()
   await eventually(() => expect(retryButton()).toBeTruthy())
-  expect(list().textContent).toContain('LINE の会話を読み込めませんでした。')
+  expect(list().textContent).toContain('LINE の会話とInstagram の会話とメールを読み込めませんでした。')
   // APIの内部文言はそのまま出さない
   expect(list().textContent).not.toContain('server exploded')
   // 0件表示に化けない
@@ -118,7 +121,7 @@ test('再読み込みボタンで同じ条件の一覧を取り直し、成功�
   await settle()
   await eventually(() => expect(list().textContent).toContain('田中'))
   expect(retryButton()).toBeUndefined()
-  expect(list().textContent).not.toContain('LINE の会話を読み込めませんでした。')
+  expect(list().textContent).not.toContain('読み込めませんでした。')
   // 取り直しのリクエストが実際に出ている
   expect(calls.filter((url) => url.pathname === '/api/chats').length).toBeGreaterThanOrEqual(2)
 })
@@ -127,32 +130,32 @@ test.each(['all', 'email'])('メール一覧の失敗は共通の知らせで示
   fixture.params = new URLSearchParams(`channel=${channel}`)
   let fail = true
   handler = url => {
-    if (url.pathname === '/api/support/inbox' && fail) return response({ success: false }, 503)
+    if (url.pathname === '/api/account-email/account-a/connection' && fail) return response({ success: false }, 503)
     return base(url)
   }
   await act(async () => root.render(<ChatsPage />))
   await eventually(() => expect(retryButton()).toBeTruthy())
   expect(list().textContent).toContain('メールを読み込めませんでした。')
   expect(list().querySelector('[data-inbox-list-state="empty"]')).toBeNull()
-  const before = calls.filter(url => url.pathname === '/api/support/inbox').length
+  const before = calls.filter(url => url.pathname === '/api/account-email/account-a/connection').length
   fail = false
   await act(async () => { retryButton()!.click() })
   await eventually(() => expect(retryButton()).toBeUndefined())
-  expect(calls.filter(url => url.pathname === '/api/support/inbox')).toHaveLength(before + 1)
+  expect(calls.filter(url => url.pathname === '/api/account-email/account-a/connection')).toHaveLength(before + 1)
   expect(list().textContent).not.toContain('メールを読み込めませんでした。')
 })
 
 test('LINE とメールの両方が失敗しても知らせは1つで、押せばメールも読み直す', async () => {
   let fail = true
   handler = (url) => {
-    if (fail && (url.pathname === '/api/chats' || url.pathname === '/api/support/inbox')) return response({ success: false }, 503)
+    if (fail && (url.pathname === '/api/chats' || url.pathname === '/api/account-email/account-a/connection')) return response({ success: false }, 503)
     return base(url)
   }
   await act(async () => root.render(<ChatsPage />))
   await settle()
   await eventually(() => expect(retryButton()).toBeTruthy())
   expect(list().querySelectorAll('[role="alert"]').length).toBe(1)
-  const emailCalls = () => calls.filter((url) => url.pathname === '/api/support/inbox').length
+  const emailCalls = () => calls.filter((url) => url.pathname === '/api/account-email/account-a/connection').length
   const before = emailCalls()
 
   fail = false
@@ -164,7 +167,7 @@ test('LINE とメールの両方が失敗しても知らせは1つで、押せ�
 
 test('メールだけ見ている画面ではLINE一覧の失敗行を出さない', async () => {
   fixture.params = new URLSearchParams('channel=email')
-  handler = (url) => url.pathname === '/api/chats'
+  handler = (url) => url.pathname === '/api/chats' && url.searchParams.get('channel') !== 'email'
     ? response({ success: false }, 503)
     : base(url)
   await act(async () => root.render(<ChatsPage />))
