@@ -1,3 +1,5 @@
+import { serializeAutoReply } from './auto-replies-definition.js';
+import type { AutoReply } from '@line-crm/db';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Hono } from 'hono';
 import type { Env } from '../worker-env.js';
@@ -110,10 +112,10 @@ describe('自動応答の一覧・競合・下書き保存口', () => {
     const config={notificationRuleId:'',notificationRuleVersion:0,message:'受信箱を確認してください'};
     const created=await target.instance.request('/api/auto-replies/drafts',request('POST',settings({actions:[{actionType:'notify_staff',config,onFailure:'stop'}]})),target.bindings);
     expect(created.status).toBe(201);
-    const body=await created.json() as any;
+    const body=await created.json() as { data: { id?: string; autoReplyId?: string } };
     const id=body.data.id ?? body.data.autoReplyId;
     const validation=await target.instance.request(`/api/auto-replies/${id}/validate`,{method:'POST'},target.bindings);
-    expect((await validation.json() as any).data).toMatchObject({valid:false,errors:expect.arrayContaining(['担当者通知の通知先を選んでください'])});
+    expect((await validation.json() as { data: { valid: boolean; errors: string[] } }).data).toMatchObject({valid:false,errors:expect.arrayContaining(['担当者通知の通知先を選んでください'])});
     testDb.raw.exec(`INSERT INTO notification_rules(id,name,event_type,conditions,channels,line_account_id,is_active,version) VALUES('other-rule','notify','message_received','{}','["dashboard"]','account-2',1,1)`);
     const invalid=await target.instance.request('/api/auto-replies/drafts',request('POST',settings({actions:[{actionType:'notify_staff',config:{...config,notificationRuleId:'other-rule',notificationRuleVersion:1}}]})),target.bindings);
     expect(invalid.status).toBe(400);
@@ -260,6 +262,106 @@ describe('自動応答の一覧・競合・下書き保存口', () => {
     expect(body.data.map((item) => item.id)).not.toContain('rule-other');
     expect(body.data.flatMap((item) => item.effectiveAccounts.map((account) => account.accountId)))
       .not.toContain('account-2');
+  });
+
+  it.each(['draft', 'published'])('一覧から従来の作成口で複製し、待ち時間と未一致時の動作を維持する：%s', async (sourceStatus) => {
+    const target = app(testDb.db);
+    const saved = await target.instance.request('/api/auto-replies/rule-1/draft', request('PUT', {
+      ...settings(), expectedVersion: 2, replyDelaySeconds: 30,
+      unmatchedAction: { type: 'notify_operator' },
+    }), target.bindings);
+    expect(saved.status).toBe(200);
+    if (sourceStatus === 'published') {
+      testDb.raw.exec(`
+        UPDATE auto_reply_versions SET status = 'published'
+          WHERE id = (SELECT current_draft_version_id FROM auto_replies WHERE id = 'rule-1');
+        UPDATE auto_replies SET current_published_version_id = current_draft_version_id,
+          current_draft_version_id = NULL WHERE id = 'rule-1';
+      `);
+    }
+    const list = await target.instance.request('/api/auto-replies?accountId=account-1', {}, target.bindings);
+    const rows = await list.json() as { data: Array<Record<string, unknown> & { id: string }> };
+    const source = rows.data.find((row) => row.id === 'rule-1')!;
+    expect(source).toMatchObject({ replyDelaySeconds: 30, unmatchedAction: { type: 'notify_operator' } });
+    const copied = await target.instance.request('/api/auto-replies', request('POST', {
+      ...source, name: '予約受付（コピー）', priority: 3, isActive: false,
+    }), target.bindings);
+    expect(copied.status).toBe(201);
+    const copyBody = await copied.json() as { data: { id: string; lifecycleStatus: string } };
+    expect(copyBody.data).toMatchObject({ replyDelaySeconds: 30, unmatchedAction: { type: 'notify_operator' } });
+    const detail = await target.instance.request(`/api/auto-replies/${copyBody.data.id}`, {}, target.bindings);
+    expect(await detail.json()).toMatchObject({ data: { replyDelaySeconds: 30, unmatchedAction: { type: 'notify_operator' } } });
+    expect(copyBody.data.lifecycleStatus).toBe('stopped');
+    expect(copyBody.data.id).not.toBe('rule-1');
+    const copy = await target.instance.request(`/api/auto-replies/${copyBody.data.id}/draft`, {}, target.bindings);
+    expect(await copy.json()).toMatchObject({ data: { settings: {
+      replyDelaySeconds: 30, unmatchedAction: { type: 'notify_operator' },
+      name: '予約受付（コピー）', priority: 3, lineAccountId: 'account-1',
+    } } });
+    expect(testDb.raw.prepare('SELECT is_active FROM auto_replies WHERE id = ?').get(copyBody.data.id)).toEqual({ is_active: 0 });
+  });
+
+  it('壊れた版のJSONで一覧のシリアライズを落とさない', () => {
+    const row = testDb.raw.prepare('SELECT * FROM auto_replies WHERE id = ?').get('rule-1') as AutoReply;
+    expect(serializeAutoReply({ ...row, definition_snapshot: '{broken' })).toMatchObject({
+      id: 'rule-1', replyDelaySeconds: null, unmatchedAction: null,
+    });
+  });
+
+  it('同じ複製キーの再送は同じルールを返し、追加設定が変われば409で止める', async () => {
+    const target = app(testDb.db);
+    const input = { ...settings(), isActive: false, replyDelaySeconds: 30, unmatchedAction: { type: 'notify_operator' } };
+    const send = (body: unknown) => target.instance.request('/api/auto-replies', {
+      ...request('POST', body),
+      headers: { 'content-type': 'application/json', 'Idempotency-Key': 'copy-delay-unmatched-key' },
+    }, target.bindings);
+    const created = await send(input);
+    expect(created.status).toBe(201);
+    const original = await created.json() as { data: { id: string } };
+    const replay = await send(input);
+    expect(replay.status).toBe(201);
+    expect(await replay.json()).toMatchObject({ data: { id: original.data.id } });
+    expect((await send({ ...input, replyDelaySeconds: 60 })).status).toBe(409);
+    expect((await send({ ...input, unmatchedAction: { type: 'other' } })).status).toBe(409);
+  });
+
+  it('版のない旧ルールも一覧から複製でき、共通ルールは共通のまま停止中で作る', async () => {
+    testDb.raw.exec(`
+      UPDATE auto_replies SET current_draft_version_id = NULL,
+        current_published_version_id = NULL, line_account_id = NULL WHERE id = 'rule-1';
+    `);
+    const target = app(testDb.db, { ...admin, role: 'owner', tenantId: undefined });
+    const list = await target.instance.request('/api/auto-replies', {}, target.bindings);
+    const rows = await list.json() as { data: Array<Record<string, unknown> & { id: string }> };
+    const source = rows.data.find((row) => row.id === 'rule-1')!;
+    expect(source).toMatchObject({ lineAccountId: null, replyDelaySeconds: null, unmatchedAction: null });
+    const copied = await target.instance.request('/api/auto-replies', request('POST', {
+      ...source, name: '共通のコピー', isActive: false,
+    }), target.bindings);
+    expect(copied.status).toBe(201);
+    expect(await copied.json()).toMatchObject({ data: {
+      lineAccountId: null, lifecycleStatus: 'stopped', isActive: false,
+    } });
+  });
+
+  it('公開版と下書きが共存しても、一覧の元と同じ公開版の追加設定を複製する', async () => {
+    testDb.raw.prepare(`UPDATE auto_reply_versions SET definition_snapshot = ? WHERE id = 'version-rule-1'`)
+      .run(JSON.stringify(settings({ replyDelaySeconds: 20, unmatchedAction: JSON.stringify({ type: 'published' }) })));
+    testDb.raw.exec(`
+      UPDATE auto_reply_versions SET status = 'published' WHERE id = 'version-rule-1';
+      INSERT INTO auto_reply_versions (id, auto_reply_id, version_number, line_account_id, definition_snapshot, status, created_at, updated_at)
+        SELECT 'unpublished-edit', auto_reply_id, 3, line_account_id,
+          json_set(definition_snapshot, '$.replyDelaySeconds', 60, '$.unmatchedAction', '{"type":"draft"}'),
+          'draft', created_at, updated_at FROM auto_reply_versions WHERE id = 'version-rule-1';
+      UPDATE auto_replies SET current_published_version_id = 'version-rule-1',
+        current_draft_version_id = 'unpublished-edit' WHERE id = 'rule-1';
+    `);
+    const target = app(testDb.db);
+    const list = await target.instance.request('/api/auto-replies?accountId=account-1', {}, target.bindings);
+    const rows = await list.json() as { data: Array<Record<string, unknown> & { id: string }> };
+    expect(rows.data.find((row) => row.id === 'rule-1')).toMatchObject({
+      replyDelaySeconds: 20, unmatchedAction: { type: 'published' },
+    });
   });
 
   it('追加設定を版へ保存し、古い版番号は409で止める', async () => {
