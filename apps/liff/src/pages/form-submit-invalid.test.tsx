@@ -9,9 +9,9 @@ vi.mock('@line/liff', () => ({ default: { closeWindow: vi.fn() } }));
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 const form = { id: 'f1', name: 'アンケート', description: null, isActive: true, layout: { version: 2, header: [], sections: [{ id: 's1', blocks: [{ id: 'b1', kind: 'input', type: 'text', name: 'name', label: 'お名前', defaultValue: '見本' }] }], options: { confirmDialog: { enabled: false } } } };
 it.each([
-  ['不正な応答', 200, null],
-  ['未完了の応答', 201, { success: true, data: { complete: false } }],
-])('%sは送信完了とせず、同じ回答として再確認できる', async (_name, status, invalid) => {
+  ['不正な応答', 200, null, '送信結果を確認できませんでした。'],
+  ['未完了の応答', 201, { success: true, data: { complete: false } }, '送信を受け付けましたが、一部の処理が終わっていません。時間をおいて送り直してください。'],
+])('%sは送信完了とせず、同じ回答として再確認できる', async (_name, status, invalid, message) => {
   const keys: string[] = [];
   vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     const path = new URL(String(input)).pathname;
@@ -23,7 +23,7 @@ it.each([
   }));
   render(<MemoryRouter initialEntries={['/forms/f1']}><Routes><Route path="/forms/:id" element={<Form />} /></Routes></MemoryRouter>);
   fireEvent.click(await screen.findByRole('button', { name: '送信する' }));
-  expect(await screen.findByText(/送信できませんでした/)).toBeTruthy();
+  expect(await screen.findByText(message)).toBeTruthy();
   expect(screen.queryByText('ご回答ありがとうございました')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '送信する' }));
   expect(await screen.findByText('ご回答ありがとうございました')).toBeTruthy();
