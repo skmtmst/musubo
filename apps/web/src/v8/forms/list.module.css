@@ -116,6 +116,8 @@
 }
 
 .colDest { width: var(--tpl-fm-col-dest); }
+/* 質問数は状態札と同じ短い補助列の幅に揃え、名前の幅を残す。 */
+.colQuestions { width: var(--tpl-fm-col-status); }
 .colStatus { width: var(--tpl-fm-col-status); }
 .colAnswers { width: var(--tpl-fm-col-answers); }
 .colUrl { width: var(--tpl-fm-col-url); }
