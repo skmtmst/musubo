@@ -6,6 +6,7 @@
  */
 import ToastHost, { clearToastsForTest } from '@/components/shared/toast'
 import React, { act } from 'react'
+import { screen } from '@testing-library/react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearFeatureSettingsCache } from '@/lib/feature-settings-cache'
@@ -167,9 +168,9 @@ describe('V8 設定のサクサク感', () => {
     expect(host.querySelector('[data-design-node="ziYCN"]')).not.toBeNull()
     expect(reason.value).toBe('使わない機能を止める')
     await act(async () => { findButton('違いを比べる').click() })
-    expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain('保存済み オン → 編集中 オフ')
+    expect(screen.queryByRole('dialog')?.textContent).toContain('保存済み オン → 編集中 オフ')
     expect(fixture.puts).toHaveLength(1)
-    const confirm = document.body.querySelector('[role="dialog"]')?.querySelectorAll('button')
+    const confirm = screen.queryByRole('dialog')?.querySelectorAll('button')
     const button = [...confirm ?? []].find((b) => b.textContent?.trim() === '比べてから保存')!
     await act(async () => { button.click() })
     await flush()
