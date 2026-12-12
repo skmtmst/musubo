@@ -282,6 +282,8 @@ export type {
   OperationSendPath,
   OperationSendPathsResponse,
   OperationHistoryEntry,
+  StripeReviewItem,
+  StripeReviewPage,
 } from './types/operations'
 export type {
   FormDeleteImpact,

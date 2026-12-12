@@ -2,6 +2,7 @@ import { fetchApi } from '../transport/request'
 import type { ApiResponse, LineAccount, AccountHealthLog, AccountMigration } from '@line-crm/shared'
 import type { AccountHealthSummary } from '../types/publication-types'
 import type {
+  StripeReviewPage,
   LineWebhookRecoveryEvent,
   OperationHealthSnapshot,
   OperationAlert,
@@ -39,6 +40,11 @@ export const operationsMethods = {
 /** 広告連携（設計 V2 6-8）。鍵は伏せた形で返ってくる。 */
   /** 緊急停止の影響確認、停止・復旧、追記履歴。 */
   operations: {
+    stripeReviews: (accountId: string, cursor?: string) => {
+      const query = new URLSearchParams({ account_id: accountId })
+      if (cursor !== undefined) query.set('cursor', cursor)
+      return fetchApi<ApiResponse<StripeReviewPage>>(`/api/booking/admin/stripe-review?${query}`)
+    },
     lineReceipts: (accountId: string) => fetchApi<ApiResponse<LineWebhookRecoveryEvent[]>>(`/api/line-webhook-events?status=failed&account_id=${encodeURIComponent(accountId)}`),
     retryLineReceipt: (id: string) => fetchApi<{ success: boolean; status: 'succeeded' | 'needs_review' | 'busy' | 'failed'; reason?: string }>(
       `/api/line-webhook-events/${encodeURIComponent(id)}/retry`, { method: 'POST' },

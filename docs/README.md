@@ -1807,3 +1807,5 @@
 - [E15・E18 の W3 取り込み](e15-e18-on-w3-1212.md)
 
 - [統括の料金画面の読み込み案内の反映履歴](release-log/unreleased/469-kenta-hq-billing-screens-1211.md)
+
+- [試験モードの決済通知の要確認カード](release-log/unreleased/481-kenta-payment-notice-review-card-1211.md)
