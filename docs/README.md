@@ -1870,4 +1870,4 @@
 
 - [通知の記録と運用者へのお知らせを広く表示し、期間を選ぶ欄を読みやすくしました。](release-log/unreleased/0000-kenta-ds049-notifications-1212.md)
 
-
+- [選んだコラムの編集欄を一覧の上に置き、紹介文の入力欄と保存位置をそろえました。](release-log/unreleased/0000-kenta-ds050-column-editor-1212.md)

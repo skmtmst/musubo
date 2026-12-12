@@ -10,14 +10,15 @@ import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
 import { DetailPage } from '@/components/templates'
 import Button from '@/components/shared/button'
+import ColumnIntroField from './column-intro-field'
+import styles from './list.module.css'
 import FormSection from '@/components/shared/form-section'
 import { Field } from '@/components/shared/form-controls'
-import { TextArea } from '@/components/shared/text-field'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
 import { useStaffRole, canManageRole } from '@/lib/staff-role'
 import { formatDay } from '@/lib/format'
-import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
+import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import { readSaveFieldErrors } from '@/lib/api/helpers/field-errors'
 
 
@@ -184,14 +185,13 @@ export default function ColumnIntros() {
         ) : columns.map((column) => <FormSection
       key={column.id} id={`column-intro-${column.id}`} title={column.title}
       description={column.publishedAt ? formatDay(column.publishedAt) : '未公開'}
-      action={canEdit ? <Button onClick={() => save(column)} disabled={savingId === column.id || (drafts[column.id] ?? '') === (column.introText ?? '')} disabledReason={(drafts[column.id] ?? '') === (column.introText ?? '') ? '変えたところはありません' : null} busy={savingId === column.id} done={savedId === column.id}>保存する</Button> : undefined}>
-      <Field label={`${column.title}の紹介文`}>
-        <SaveErrorField names={[`${column.id}.introText`]}><TextArea rows={3} value={drafts[column.id] ?? ''} maxLength={1500} readOnly={!canEdit} onChange={(event) => {
-          setDrafts((previous) => ({ ...previous, [column.id]: event.target.value }))
-          if (savedId === column.id) setSavedId(null)
-          if (saveError?.id === column.id) setSaveError(null)
-        }} /></SaveErrorField>
-      </Field>
+      >
+      <ColumnIntroField label={`${column.title}の紹介文`} value={drafts[column.id] ?? ''} errorNames={[`${column.id}.introText`]} readOnly={!canEdit} onChange={value => {
+        setDrafts(previous => ({ ...previous, [column.id]: value }))
+        if (savedId === column.id) setSavedId(null)
+        if (saveError?.id === column.id) setSaveError(null)
+      }} />
+      {canEdit ? <span className={styles.buttonRow}><Button onClick={() => save(column)} disabled={savingId === column.id || (drafts[column.id] ?? '') === (column.introText ?? '')} disabledReason={(drafts[column.id] ?? '') === (column.introText ?? '') ? '変えたところはありません' : null} busy={savingId === column.id} done={savedId === column.id}>保存する</Button></span> : null}
       {latestIntro?.id === column.id ? <Field label="ほかの人が保存した最新の紹介文"><p className="text-body">{latestIntro.text === '' ? '（空になっています）' : latestIntro.text}</p></Field> : null}
       {savingId === column.id ? <Notice tone="info" message="保存しています…" />
         : saveError?.id === column.id ? <Notice tone="danger" message={saveError.message} />

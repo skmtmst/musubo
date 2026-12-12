@@ -24,6 +24,7 @@ import { Eye } from 'lucide-react';
 
 import { ListPage, ListPagePagination } from '@/components/templates';
 import Button from '@/components/shared/button'
+import ColumnIntroField from './column-intro-field'
 import Card from '@/components/shared/card'
 import ActionMenu, { type ActionMenuItem } from '@/components/shared/action-menu';
 import { RowMenu as SharedRowMenu } from '@/components/shared/row-actions';
@@ -752,6 +753,7 @@ function ColumnsTab(props: NenCampaignsListProps & { canEdit: boolean }) {
         />
       </div>
 
+      <SelectedColumn {...props} />
       {props.loading && columns.length === 0 && !tabError ? (
         <ListState kind="loading" title="コラムを読み込んでいます" />
       ) : tabError ? (
@@ -815,7 +817,6 @@ function ColumnsTab(props: NenCampaignsListProps & { canEdit: boolean }) {
           <p className={styles.hint}>{canEdit ? '行の「…」から 編集する・この内容で予約する・複製・テスト送信・削除する。' : '行の「…」から 中身を見る。'}</p>
         </>
       )}
-      <SelectedColumn {...props} />
       <ColumnEditDialog
         column={canEdit && renderedScope === scope.current ? editTarget : null}
         busy={Boolean(editTarget && props.updatingColumnId === editTarget.id)}
@@ -865,7 +866,7 @@ function LoadMoreColumnsButton({ onLoadMore }: { onLoadMore: () => Promise<void>
   )
 }
 
-/** 選んだコラム（表の下）。LINE に届く紹介文と、送る相手・時刻を決める。予約は確認の窓を挟む。 */
+/** 選んだコラム（表の上）。LINE に届く紹介文と、送る相手・時刻を決める。予約は確認の窓を挟む。 */
 function SelectedColumn(props: NenCampaignsListProps & { canEdit: boolean }) {
   const { columns, selectedColumnId, plan, audienceCount, introDraft, canEdit } = props
   const selected = columns.find((column) => column.id === selectedColumnId) ?? null
@@ -901,9 +902,7 @@ function SelectedColumn(props: NenCampaignsListProps & { canEdit: boolean }) {
       <p className={styles.selectDescription}>LINE に届くカードと、送る相手・時刻を決めます。</p>
       <div className={styles.selectGrid}>
         <div className={styles.selectFields}>
-          <Field label="LINE に出る紹介文">
-            <SaveErrorField names={["introDraft","intro_draft"]}><TextArea size="single-row" rows={1} aria-label="LINE に出る紹介文" value={introDraft} maxLength={1500} readOnly={!canEdit} onChange={(event) => props.onIntroChange(event.target.value)} /></SaveErrorField>
-          </Field>
+          <ColumnIntroField label="LINE に出る紹介文" value={introDraft} errorNames={["introDraft", "intro_draft"]} readOnly={!canEdit} onChange={props.onIntroChange} />
           {canEdit ? (
             <span className={styles.buttonRow}>
               <Button type="button" disabled={introDraft === selected.introText || props.savingColumnId === selected.id || !introDraft.trim()} busy={props.savingColumnId === selected.id} busyLabel="保存中…" onClick={() => props.onSaveIntro(selected)}>紹介文を保存する</Button>
