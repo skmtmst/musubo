@@ -237,7 +237,7 @@ describe('選べるもの', () => {
     expect(labels).toEqual(['クーポンを渡す', 'タグを付ける', 'シナリオを始める', 'メッセージを送る', '先にお知らせする', 'ランクを上げる'])
 
     await chooseOption('渡すものの種類', 'ランクを上げる')
-    expect((host.querySelector('input[name="reward-kind-cards"][value="rank"]') as HTMLInputElement).checked).toBe(true)
+    expect(host.querySelector('button[aria-label="渡すものの種類"]')?.textContent).toContain('ランクを上げる')
   })
 
   it('渡せなかったときの決めごとを3つから選び、そのまま保存する', async () => {
@@ -362,5 +362,17 @@ describe('交換テスト', () => {
 
     expect(f.test).toHaveBeenCalledWith('reward-new', 'account-1')
     expect(host.textContent).toContain('交換テストで確認が必要です。クーポンの在庫がありません。残高と在庫は動かしていません。')
+  })
+})
+
+
+describe('使い道の作成と編集の区別', () => {
+  it.each([false, true])('編集状態%sの題と種類の選択口を1つに保つ', async editing => {
+    f.query = editing ? 'id=reward-1' : ''
+    if (editing) f.reward.mockResolvedValue({ success: true, data: existing() })
+    await render()
+    expect(host.querySelector('h1')?.textContent).toBe(editing ? '使い道を編集' : '使い道を作る')
+    expect(host.querySelectorAll('button[aria-label="渡すものの種類"]')).toHaveLength(1)
+    expect(host.querySelectorAll('input[name="reward-kind-cards"]')).toHaveLength(0)
   })
 })
