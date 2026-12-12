@@ -5,40 +5,15 @@
  * （統括のアカウント一覧と同じフォルダ・色の丸）を入れる。配れるアカウントの集合は呼ぶ側の権限付き API の行。
  * 確定するまで呼ぶ側の宛先は変えない。
  */
-import { useEffect, useMemo, useState, type ReactNode, type Ref } from 'react'
+import { useMemo, useState, type ReactNode, type Ref } from 'react'
 import { Building2 } from 'lucide-react'
 import type { Folder } from '@line-crm/shared'
-import { api } from '@/lib/api'
 import { formatNumber } from '@/lib/format'
 import { describePicked, EntityMultiPickerDialog, EntityPickerField, EntityPickerSummary, type EntityPickerFolder, type EntityPickerItem } from './entity-picker'
 
-export type HqAccountMembership = { folderId: string | null; folder: Folder | null }
-export type HqAccountFolders = { folders: Folder[]; membership: Map<string, HqAccountMembership> | null; failed: boolean }
-
-/** 統括のアカウント一覧と同じ口でフォルダと所属を読む。未取得は未分類として扱わない（membership=null）。 */
-export function useHqAccountFolders(enabled: boolean): HqAccountFolders {
-  const [folders, setFolders] = useState<Folder[]>([])
-  const [membership, setMembership] = useState<Map<string, HqAccountMembership> | null>(null)
-  const [failed, setFailed] = useState(false)
-  useEffect(() => {
-    if (!enabled) return
-    let current = true
-    setFailed(false)
-    void Promise.resolve().then(() => Promise.all([api.lineAccounts.list(), api.lineAccountFolders.list()])).then(([accounts, response]) => {
-      if (!accounts?.success || !response?.success) throw new Error('アカウントのフォルダを読み込めませんでした。')
-      if (!current) return
-      const rows = [...response.data.folders].sort((a, b) => a.displayOrder - b.displayOrder)
-      const byId = new Map(rows.map((folder) => [folder.id, folder]))
-      setFolders(rows)
-      setMembership(new Map(accounts.data.map((account) => [account.id, {
-        folderId: account.folderId ?? null,
-        folder: account.folderId ? byId.get(account.folderId) ?? account.folder ?? null : null,
-      }])))
-    }).catch(() => { if (current) { setFailed(true); setMembership(null) } })
-    return () => { current = false }
-  }, [enabled])
-  return { folders, membership, failed }
-}
+export { useHqAccountFolders } from './hq-account-picker-data'
+export type { HqAccountMembership, HqAccountFolders } from './hq-account-picker-data'
+import { useHqAccountFolders, type HqAccountFolders } from './hq-account-picker-data'
 
 export type HqAccountLike = { id: string; name: string; folderId?: string | null; friendCount?: number | null; keywords?: string }
 

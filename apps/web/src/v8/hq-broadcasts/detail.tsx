@@ -248,7 +248,7 @@ function RecipientsTab({ run }: { run: HqBroadcastRun }) {
           <p className={styles.cardSub}>{total == null ? 'アカウントを選ぶと、その店の宛先が出ます' : `${n(total)} 人`}</p>
         </div>
         <span className={styles.accountPick}>
-          <SaveErrorField names={["accountId","account_id"]}><EntitySelect aria-label="宛先を見るアカウント" size="full" value={accountId} onChange={setAccountId} options={sentTo.map((t) => ({ ...entityOptionMetadata(t), value: t.accountId, label: t.accountName }))} /></SaveErrorField>
+          <SaveErrorField names={["accountId","account_id"]}><EntitySelect kind="line_account" aria-label="宛先を見るアカウント" size="full" value={accountId} onChange={setAccountId} options={sentTo.map((t) => ({ ...entityOptionMetadata(t), value: t.accountId, label: t.accountName }))} /></SaveErrorField>
         </span>
       </div>
       {state === 'error' ? <ListState permissionScope="hq" kind="error" error={new Error('宛先を読み込めませんでした')} onRetry={() => void load(0, false)} /> : (

@@ -608,7 +608,7 @@ function FieldMigrate() {
                   <SaveErrorField names={["existingTargetId","targetFieldId","existing_target_id"]}><EntitySelect
                     value={existingTargetId}
                     onChange={(value) => { setExistingTargetId(value); resetConfirmation() }}
-                    aria-label="移行先の既存項目"
+                    kind="friend_field" aria-label="移行先の既存項目"
                     size="full"
                     options={[
                       { value: '', label: '項目を選ぶ' },

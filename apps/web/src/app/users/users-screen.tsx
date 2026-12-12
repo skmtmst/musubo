@@ -145,7 +145,7 @@ export default function UsersV8() {
           /></SaveErrorField>
 
           <SaveErrorField names={["account","u.account"]}><EntitySelect
-            aria-label="所属アカウントで絞り込む"
+            kind="line_account" aria-label="所属アカウントで絞り込む"
             label="所属アカウント"
             valuePrefix="所属アカウント"
             size="content"

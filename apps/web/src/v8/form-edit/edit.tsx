@@ -337,7 +337,7 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
         }
         setRefs({
           tags: rowsOf(tagRes).map((t) => ({ id: t.id, name: t.name, groupId: t.groupId ?? null })),
-          friendFields: rowsOf(ffRes).map((f) => ({ id: f.id, name: f.name, ecIsMaster: f.ecIsMaster })),
+          friendFields: rowsOf(ffRes).map((f) => ({ id: f.id, name: f.name, ecIsMaster: f.ecIsMaster, folderId: f.folderId })),
           scenarios: rowsOf(scenarioRes).map((s) => ({ id: s.id, name: s.name, folderId: s.folderId ?? null })),
           reminders: rowsOf(reminderRes).map((r) => ({ id: r.id, name: r.name, folderId: (r as { folderId?: string | null }).folderId ?? null })),
           templates: rowsOf(templateRes).map((t) => ({ id: t.id, name: t.name, type: t.messageType, folderId: t.folderId ?? null, updatedAt: t.updatedAt })),

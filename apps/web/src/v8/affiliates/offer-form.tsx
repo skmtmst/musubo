@@ -294,6 +294,7 @@ export default function OfferFormModal({ initial, accounts, tags, scenarios, onC
         <Field label="成果承認時の付与マイル" htmlFor={rewardMilesId} error={fieldErrors.rewardMiles} note="承認された紹介1件ごとに紹介者へ付与します">
           <SaveErrorField names={["rewardMiles", "reward_miles"]}><NumberInput id={rewardMilesId} type="number" min={0} step={1} value={rewardMiles} onChange={(event) => setRewardMiles(event.target.value)} placeholder="例：500" /></SaveErrorField>
         </Field>
+
         <Field label="公開状態">
           <SaveErrorField names={["isActive", "is_active"]}>
             <RadioCardGroup legend="公開状態" columns={2}>
@@ -321,7 +322,7 @@ export default function OfferFormModal({ initial, accounts, tags, scenarios, onC
       </DialogFormRow>}>
         <DialogFormRow>
           <div><Field label="誘導 LINE アカウント" required error={fieldErrors.lineAccountId}><SaveErrorField names={["lineAccountId", "line_account_id"]}><EntitySelect
-            aria-label="誘導 LINE アカウント"
+            kind="line_account" aria-label="誘導 LINE アカウント"
             value={lineAccountId}
             onChange={(value) => { setLineAccountId(value); if (value) setFieldErrors((current) => (current.lineAccountId ? { ...current, lineAccountId: undefined } : current)) }}
             options={[{ value: '', label: 'LINE アカウントを選ぶ' }, ...accounts.map((acc) => ({ ...entityOptionMetadata(acc), value: acc.id, label: acc.name }))]}

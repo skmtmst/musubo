@@ -104,7 +104,7 @@ export default function ChoiceTable({
           <EntitySelect
             value={block.choiceFriendFieldId ?? ''}
             onChange={(value) => onChange({ choiceFriendFieldId: value || null })}
-            aria-label="登録する友だち情報欄"
+            kind="friend_field" aria-label="登録する友だち情報欄"
             options={[
               { value: '', label: '— 情報欄を選ぶ —' },
               ...refs.friendFields.map((f) => ({ ...entityOptionMetadata(f),

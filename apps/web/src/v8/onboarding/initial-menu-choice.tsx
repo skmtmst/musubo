@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react'
 import { INITIAL_MENUS, initialMenuImageDataUri, initialMenuDestination, type AccountStyle, type InitialMenuTarget } from '@line-crm/shared'
 import Card, { CardHeader } from '@/components/shared/card'
 import RadioCard, { RadioCardGroup } from '@/components/shared/radio-card'
-import EntitySelect from '@/components/shared/entity-select'
+import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
+import { api } from '@/lib/api'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
 import LinePreview, { LinePreviewMessage } from '@/components/shared/line-preview'
@@ -33,13 +34,13 @@ export function InitialMenuPhone({style}:{style:AccountStyle}) {
 }
 /** 登録・はじめの質問・設定の選び直しで、同じ4面画像と行き先を使う。 */
 export function InitialMenuChoice({accountId,style,value,onChange,disabled=false,disabledReason='保存中は変更できません'}:{accountId:string;style:AccountStyle;value:InitialMenuSelection;onChange:(next:InitialMenuSelection)=>void;disabled?:boolean;disabledReason?:string}) {
- const [resources,setResources]=useState<{accountId:string;items:Array<{id:string;name:string;kind:string}>}|null>(null)
+ const [resources,setResources]=useState<{accountId:string;items:Array<{id:string;name:string;kind:string;folderId?:string|null}>}|null>(null)
  const [errorState,setErrorState]=useState<{accountId:string;error:unknown}|null>(null),[tick,setTick]=useState(0)
  useEffect(()=>{
   if(value.value!=='existing'){setErrorState(null);return}
   let active=true
   setErrorState(prev=>prev?.accountId===accountId?null:prev)
-  void styleApi.resources(accountId).then(res=>{if(!res.success)throw new Error('メニューを読み込めませんでした');if(active)setResources({accountId,items:res.data.items.filter(item=>item.kind==='rich_menu')})}).catch(caught=>{if(active)setErrorState({accountId,error:caught})})
+  void Promise.all([styleApi.resources(accountId),api.richMenuGroups.list(accountId).catch(()=>null)]).then(([res,menus])=>{if(!res.success)throw new Error('メニューを読み込めませんでした');if(active)setResources({accountId,items:res.data.items.filter(item=>item.kind==='rich_menu').map(item=>({...item,...(menus?.success?{folderId:menus.data.find(menu=>menu.id===item.id&&menu.accountId===accountId)?.folderId??null}:{})}))})}).catch(caught=>{if(active)setErrorState({accountId,error:caught})})
   return ()=>{active=false}
  },[accountId,value.value,tick])
  const items=resources?.accountId===accountId?resources.items:null
@@ -51,7 +52,7 @@ export function InitialMenuChoice({accountId,style,value,onChange,disabled=false
    <RadioCard name="initial-menu" value="existing" checked={value.value==='existing'} onChange={()=>onChange({value:'existing'})} disabled={disabled} disabledReason={disabledReason} height="fit" title="今あるメニューを使う" note="現在の画像とボタンをそのまま使います"/>
    <RadioCard name="initial-menu" value="later" checked={value.value==='later'} onChange={()=>onChange({value:'later'})} disabled={disabled} disabledReason={disabledReason} height="fit" title="あとで設定する" note="はじめにやることから続けられます"/>
   </RadioCardGroup></SaveErrorField>
-  {value.value==='existing' ? error ? <ListState kind="error" title="メニューを読み込めませんでした" error={error} onRetry={()=>setTick(n=>n+1)}/> : <SaveErrorField names={['resourceId','answers.image.resourceId']}><EntitySelect aria-label="使うリッチメニュー" noun="リッチメニュー" size="full" value={value.resourceId??''} onChange={resourceId=>onChange({value:'existing',resourceId})} disabled={disabled||items===null} disabledReason={disabled?disabledReason:'メニューを読み込んでいます'} options={[{value:'',label:items===null?'読み込んでいます…':items.length?'使うメニューを選ぶ':'使えるメニューがありません'},...(items??[]).map(item=>({value:item.id,label:item.name}))]}/></SaveErrorField> : null}
+  {value.value==='existing' ? error ? <ListState kind="error" title="メニューを読み込めませんでした" error={error} onRetry={()=>setTick(n=>n+1)}/> : <SaveErrorField names={['resourceId','answers.image.resourceId']}><EntitySelect kind="rich_menu" accountId={accountId} aria-label="使うリッチメニュー" noun="リッチメニュー" size="full" value={value.resourceId??''} onChange={resourceId=>onChange({value:'existing',resourceId})} disabled={disabled||items===null} disabledReason={disabled?disabledReason:'メニューを読み込んでいます'} options={[{value:'',label:items===null?'読み込んでいます…':items.length?'使うメニューを選ぶ':'使えるメニューがありません'},...(items??[]).map(item=>({...entityOptionMetadata(item),value:item.id,label:item.name}))]}/></SaveErrorField> : null}
   {value.value==='simple' ? <>
    <div className={styles.preview} data-initial-menu-preview>
     <div className={styles.layout}>

@@ -605,7 +605,7 @@ const EmergencyControlV8 = (
           <div className={styles.accountField}><Field label="止めるアカウント" htmlFor="emergency-account-v8"><span className={styles.accountSelect}>
             <SaveErrorField names={["targetAccountId","impact","target_account_id"]}><EntitySelect
               size="full"
-              id="emergency-account-v8"
+              kind="line_account" id="emergency-account-v8"
               value={targetAccountId}
               onChange={(value) => {
                 if (!selectTarget(value)) return

@@ -423,7 +423,7 @@ export default function HealthPage() {
                   <EntitySelect size="full"
                     value={migrateToId}
                     onChange={(value) => setMigrateToId(value)}
-                    aria-label="移行先アカウント"
+                    kind="line_account" aria-label="移行先アカウント"
                     options={[
                       { value: '', label: '選択してください' },
                       ...accounts

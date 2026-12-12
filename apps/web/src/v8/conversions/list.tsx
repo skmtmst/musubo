@@ -1055,7 +1055,7 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
       {stopAction === 'replace' ? (
         <div className={styles.fieldBox}>
           <SaveErrorField names={["replacementId","replacement_id"]}><EntitySelect
-            aria-label="差し替え先の成果地点"
+            kind="conversion" accountId={accountId} aria-label="差し替え先の成果地点"
             value={replacementId}
             options={[
               { value: '', label: '差し替え先を選ぶ' },
