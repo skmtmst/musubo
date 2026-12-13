@@ -21,6 +21,10 @@ it('保存済みのイベントを共通のスマホ枠と実際のLIFFの見本
   const view = render(<Preview />)
   const frame = await screen.findByTitle('イベントの予約の見本') as HTMLIFrameElement
   expect(view.container.querySelector('[data-liff-phone-frame]')).not.toBeNull()
+  expect(view.container.querySelector('[data-line-preview-part="device-frame"]')?.hasAttribute('data-compact')).toBe(false)
+  expect(view.container.querySelector('[data-phone-preview-scale]')).toBeNull()
+  expect(screen.getByText('イベント予約')).toBeTruthy()
+  expect(screen.getByText('見本の店')).toBeTruthy()
   expect(frame.getAttribute('sandbox')).toBe('allow-scripts')
   expect(frame.getAttribute('src')).toBe('/customer-booking-preview/index.html')
   expect(view.container.querySelector('table')).toBeNull()

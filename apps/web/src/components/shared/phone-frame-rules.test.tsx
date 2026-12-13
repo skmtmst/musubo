@@ -20,3 +20,11 @@ it('LIFF 枠で実際の中身・店舗・進み具合・主の色を保つ', ()
  expect(container.querySelector('[data-line-preview-part="device-frame"]')?.getAttribute('style')).toContain('--fe-phone-main: #006644')
  expect(screen.getAllByText('9:41')).toHaveLength(1)
 })
+
+it('縦長のLIFF見本はLINEの上帯を保ち、トーク用の短い枠へ縮めない', () => {
+ const {container} = render(<LiffPhoneFrame size="full" accountName="店舗A"><p>見本の本文</p></LiffPhoneFrame>)
+ expect(container.querySelector('[data-line-preview-part="device-frame"]')?.hasAttribute('data-compact')).toBe(false)
+ expect(container.querySelector('[data-phone-preview-scale]')).toBeNull()
+ expect(screen.getByText('店舗A')).toBeTruthy()
+ expect(screen.getByText('見本の本文')).toBeTruthy()
+})

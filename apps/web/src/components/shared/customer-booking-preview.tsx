@@ -39,7 +39,7 @@ export default function CustomerBookingPreview({look,accountName,accountId,event
  return <div className={styles.root}>
   {!event ? <Select aria-label="見本の予約の種類" value={kind} options={PREVIEW_KINDS.map(value=>({value,label:labels[value]}))} onChange={value=>setChoice({accountId,kind:value as PreviewKind})}/> : null}
   <p className={styles.note}>操作できる見本です。予約や通知は送られません。</p>
-  <LiffPhoneFrame showHeader={false} accountName={accountName} label="お客さまの予約画面の見本">
+  <LiffPhoneFrame size={event ? "full" : "compact"} showHeader={!!event} title="イベント予約" accountName={accountName} label="お客さまの予約画面の見本">
    <BookingFrame key={JSON.stringify([accountId,kind,look,accountName,event])} look={look} kind={kind} accountName={accountName} event={event}/>
   </LiffPhoneFrame>
  </div>

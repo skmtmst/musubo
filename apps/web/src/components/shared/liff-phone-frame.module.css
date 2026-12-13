@@ -21,6 +21,8 @@
   box-shadow: var(--v8-line-shell-shadow);
 }
 .phone[data-compact] { height: var(--v8-line-phone-compact-height); }
+.phone:not([data-compact]) { height: var(--v8-liff-phone-height); }
+.phone:not([data-compact]) .home { position: static; flex: 0 0 20px; }
 
 /* 画面：白い地・角丸42。中身は画面の中に収める。 */
 .screen {
