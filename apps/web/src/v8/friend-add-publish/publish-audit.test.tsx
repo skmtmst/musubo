@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import {act,cleanup,render,screen} from '@testing-library/react'
+import {act,cleanup,render,screen,within} from '@testing-library/react'
 import {afterEach,beforeEach,expect,it,vi} from 'vitest'
 const net=vi.hoisted(()=>({role:'owner' as string | null,account:'a',query:'id=r&done=1',test:vi.fn(),validate:vi.fn(),conflicts:vi.fn()}))
 vi.mock('next/navigation',()=>({useRouter:()=>({replace:vi.fn(),push:vi.fn()}),useSearchParams:()=>new URLSearchParams(net.query)}))
@@ -15,8 +15,28 @@ it('WEB154: doneのURLでも停止中を有効化完了と表示しない',async
  const view=render(<Page/>);await act(async()=>{})
  expect(view.container.querySelector('[data-design-node="e0FD1J"]')).toBeNull()
  expect(view.container.textContent).toContain('停止中')
- expect(screen.getByRole('list',{name:'設定済みの内容'}).textContent).toContain('案内')
- expect(screen.getByRole('button',{name:'初回案内を変更する'})).toBeTruthy()
+ const confirmCard=screen.getByLabelText('設定の確認')
+ expect(confirmCard.textContent).toContain('案内')
+ expect(within(confirmCard).getAllByRole('link',{name:'変更する'})).toHaveLength(6)
+ expect(screen.getByRole('button',{name:'初回案内に戻る'})).toBeTruthy()
+})
+it('設定の要約を設定の確認の1か所に集約し、手順バー下や右欄に重複表示しない',async()=>{
+ net.query='id=r'
+ const view=render(<Page/>);await act(async()=>{})
+ expect(screen.queryByRole('list',{name:'設定済みの内容'})).toBeNull()
+ expect(view.container.querySelector('[data-part="create-summary"]')).toBeNull()
+ const confirmCard=screen.getByLabelText('設定の確認')
+ expect(confirmCard.textContent).toContain('状態：停止中 → 有効にする')
+ for (const label of ['名前・フォルダ','だれに','流入リンク','最初に送るもの','あわせて行うこと','順番']) {
+  expect(within(confirmCard).getByText(label)).toBeTruthy()
+ }
+ expect(within(confirmCard).getAllByRole('link',{name:'変更する'})).toHaveLength(6)
+ for (const stepLabel of ['基本設定に戻る','流入リンクに戻る','初回案内に戻る','あわせて行うことに戻る']) {
+  expect(screen.getByRole('button',{name:stepLabel})).toBeTruthy()
+ }
+ expect(screen.getByRole('region',{name:'LINEでの見え方'})).toBeTruthy()
+ expect(screen.getByLabelText('テストする（送らずに判定）')).toBeTruthy()
+ expect(screen.getByLabelText('有効にする前の確認')).toBeTruthy()
 })
 it('WEB156: テスト待ちで切り替えても新しいアカウントを処理中にしない',async()=>{
  net.query='id=r';let resolve!: (value:unknown)=>void

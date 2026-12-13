@@ -9,7 +9,6 @@ import { CircleAlert, CircleCheck, Power, Send } from 'lucide-react'
 import type { FriendAddRoutingValidation } from '@line-crm/shared'
 import { CreatePage } from '@/components/templates'
 import { Steps } from '@/components/templates/steps'
-import { CreateSummaryCard } from '@/components/templates/create-parts'
 import Button from '@/components/shared/button'
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
 import Card, { CardHeader } from '@/components/shared/card'
@@ -330,14 +329,6 @@ function FriendAddPublish() {
   /* 4つの行に入らないサーバの確認（参照先が無い など）は、理由を帯で出す。 */
   const otherFailed = validation?.checks.filter((check) => check.status === 'failed' && check.key !== 'duplicate_prevention') ?? []
 
-  const summary = (
-    <CreateSummaryCard rows={[
-      { label: 'だれに', value: rule.friendKind === 'returning' ? '以前からの友だち' : 'はじめての人' },
-      { label: '流入リンク', value: routeNames.length === 0 ? '未選択' : routeNames.length === 1 ? routeNames[0] : `${routeNames.length}つ（${routeNames[0]}ほか）` },
-      { label: '最初に送るもの', value: noneMode ? '配信なし' : `${def.messageType === 'text' ? 'テキスト' : 'メッセージ'}＋${def.actions.length}つ` },
-      { label: '状態', value: `${statusLabel} → 有効にする` },
-    ]} />
-  )
   const message = noneMode
     ? '再追加では配信しません。案内後の操作だけを行います。'
     : def.messageText || `シナリオ「${rule.scenarioName ?? '選択中'}」を始めます。`
@@ -349,12 +340,7 @@ function FriendAddPublish() {
       </LinePreviewMessage>
     </LinePreview>
   )
-  const preview = (
-    <>
-      <PreviewFirst preview={<>{phone}</>}>{summary}
-      </PreviewFirst>
-    </>
-  )
+  const preview = <PreviewFirst preview={phone} />
 
   return (
     <SaveErrorScope errors={saveErrors}><CreatePage
@@ -363,7 +349,7 @@ function FriendAddPublish() {
       steps={(
         <Steps
           label="初回案内の作る手順"
-          readOnly={!canEdit} summaries={{ 基本設定: rule.name, 流入リンク: routeNames.join('・') || '未選択', 初回案内: firstSendText(rule), あわせて行うこと: actionSummaryText(rule) }}
+          readOnly={!canEdit}
           steps={PUBLISH_STEPS.map((label, index) => ({
             label,
             state: index < PUBLISH_STEPS.length - 1 ? 'done' as const : 'current' as const,
@@ -400,7 +386,7 @@ function FriendAddPublish() {
       {notice ? <Notice tone="success" message={notice} onClose={() => setNotice('')} /> : null}
 
       <Card variant="form" gap="normal" className={styles.card} aria-label="設定の確認">
-        <CardHeader size="stacked" title={<>設定の確認</>} />
+        <CardHeader size="stacked" title={<>設定の確認</>} meta={<>{`状態：${statusLabel} → 有効にする`}</>} />
         <dl className={styles.confirmRows}>
           {rows.map((row) => (
             <div key={row.label} className={styles.confirmRow}>
