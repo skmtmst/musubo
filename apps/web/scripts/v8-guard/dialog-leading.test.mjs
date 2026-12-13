@@ -54,6 +54,7 @@ const recipes = [
   { source: 'v8/contents/list.tsx', path: '/contents', open: async page => { await page.locator('main [data-qa-open="YfTfJ"]').first().click(); await page.getByRole('menuitem', { name: '削除する', exact: true }).click() } },
   { source: 'components/templates/create-dialog.tsx', path: '/templates/edit?kind=rich_message', dialogTitle: 'リッチメッセージを作る', open: async page => { await page.getByRole('dialog', { name: 'リッチメッセージを作る', exact: true }).waitFor() } },
   { source: 'v8/auto-replies/quick-create.tsx', path: '/auto-replies', open: async page => { await menu(page, /ルールを作る/, 'かんたんに作る') } },
+  { source: 'v8/hq-templates/distribution-window.tsx', path: '/hq/templates', open: async page => { await rowMenu(page, '配る') } },
 ]
 
 // 補助操作が本文へ移った画面も、実画面で開閉と配置を見張る。

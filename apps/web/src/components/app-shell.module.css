@@ -193,6 +193,16 @@
     overflow: visible;
     white-space: normal;
     text-overflow: clip;
+    /* 手順の名を全文で出し、名に入れた区切りの位置でだけ折る。 */
+    word-break: keep-all;
+  }
+  /* 事前確認の題は区切り（wbr）入りで title 属性が付かないため、ほかの題と同じ28pxにし、区切りでだけ折る。 */
+  :root :global(#main-content).onboardingMain:has(:global([data-precheck-page])) :global(h1) {
+    overflow: visible;
+    white-space: normal;
+    text-overflow: clip;
+    font-size: 28px;
+    word-break: keep-all;
   }
 }
 

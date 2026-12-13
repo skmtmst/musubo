@@ -6,6 +6,9 @@
 - [選択窓のフォルダ対応の変更履歴](release-log/unreleased/498-kenta-picker-folders-1212.md)
 - [既存資産を選ぶ窓のフォルダ対応](picker-folders.md)
 - [選択部品の呼出し単位の調査表](picker-folders-inventory.tsv)
+- [統括の配る窓の修正履歴](release-log/unreleased/514-claude-hq-distribute-window.md)
+- [メール通知スイッチのつなぎ込みの修正履歴](release-log/unreleased/510-claude-notify-switch-wiring.md)
+- [LINE接続マニュアルと入力数の修正履歴](release-log/unreleased/513-kenta-line-connect-manual.md)
 - [W3のブラウザCI失敗の原因と修正](w3-browser-ci-fixes-1212.md)
 
 - [スマホの伸長の反映履歴](release-log/unreleased/0000-kenta-preview-grow-1212.md)。
@@ -1755,6 +1758,7 @@
 - [列車H の反映履歴](release-log/unreleased/453-kenta-train-h.md) — 反映履歴、確認 2026-12-11。
 - [列車（12/11 Masato側）の反映履歴](release-log/unreleased/441-claude-train-1211.md) — 反映履歴、確認 2026-12-11。
 - [予約サイトの確認メールをつなぐ（4媒体）の反映履歴](release-log/unreleased/460-claude-reservation-mail-confirm-step.md) — 反映履歴、確認 2026-12-11。
+- [予約サイトのメールを表の差出人でも見分けるの反映履歴](release-log/unreleased/502-claude-reservation-mail-header-from.md) — 反映履歴、確認 2026-12-12。
 - [列車D（#401〜#406）の反映履歴](release-log/unreleased/408-kenta-train-d.md) — 反映履歴、確認 2026-12-09。
 - [予約の盤の今の時刻の線と、重なった時の理由の直しの反映履歴](release-log/unreleased/391-kenta-ledger-now-line.md) — 反映履歴、確認 2026-12-08。
 - [来店スタンプの記録の名前から友だちの詳細を開く変更の反映履歴](release-log/unreleased/394-kenta-stamp-link.md) — 反映履歴、確認 2026-12-09。
@@ -1787,6 +1791,8 @@
 - [統括のバナー生成の配る窓の反映履歴](release-log/unreleased/433-claude-hq-banner-distribute-popup.md) — 反映履歴、確認 2026-12-10。
 - [予約メールのぐるなびの予約者名の直しの反映履歴](release-log/unreleased/438-claude-reservation-mail-gurunavi-name.md) — 反映履歴、確認 2026-12-10。
 - [必須の欄が空でも保存のボタンを押せるようにし、足りない欄を赤い枠で知らせて移るようにした反映履歴](release-log/unreleased/0000-kenta-approval-visuals-1211.md) — 反映履歴、確認 2026-12-11。
+- [LINE接続の4つの入力をPenどおりにの反映履歴](release-log/unreleased/505-claude-pen-fix-a07-line-connect.md) — 反映履歴、確認 2026-12-12。
+- [事前確認の窓をPenどおりにの反映履歴](release-log/unreleased/503-claude-pen-fix-a01-precheck.md) — 反映履歴、確認 2026-12-12。
 - [自動応答のテンプレート再読込試験の反映履歴](release-log/unreleased/452-kenta-autoreply-test-flake-1211.md) — 反映履歴、確認 2026-12-11。
 - [飲食店の今日の確認で新着予約を確認済みにする反映履歴](release-log/unreleased/448-kenta-today-booking-ack.md) — 反映履歴、確認 2026-12-11。
 - [飲食店のメニュー管理で所要時間が未設定のコースを知らせる反映履歴](release-log/unreleased/454-kenta-course-duration-notice-1211.md) — 反映履歴、確認 2026-12-11。
@@ -1818,6 +1824,7 @@
 - [共通の選択帯の反映履歴](release-log/unreleased/491-kenta-bulk-select-unify-1211.md)
 
 - [E15・E18 の W3 取り込み](e15-e18-on-w3-1212.md)
+- [列車（12/13 Masato側）の反映履歴](release-log/unreleased/507-claude-train-1213.md) — 反映履歴、確認 2026-12-12。
 
 - [統括の料金画面の読み込み案内の反映履歴](release-log/unreleased/469-kenta-hq-billing-screens-1211.md)
 
@@ -1843,6 +1850,8 @@
 - [運営コンソールの共通表示への統一](release-log/unreleased/498-kenta-ops-console-unify-1212.md) — 反映履歴、確認 2026-12-12。
 
 - [保存を押したときの入力不足の案内の統合履歴](release-log/unreleased/0000-kenta-save-a-train-1212.md) — 反映履歴、確認 2026-12-12。
+- [画面の列車のCI検査の修正履歴](release-log/unreleased/498-kenta-screen-ci-1212.md) — 反映履歴、確認 2026-12-12。
+- [ログインユーザーへの通知をメールだけにするの反映履歴](release-log/unreleased/508-claude-a1-notify-email-only.md) — 反映履歴、確認 2026-12-12。
 
 
 - [振込用CSVの再開の反映履歴](release-log/unreleased/477-kenta-prelaunch-payout-1211.md) — 確認 2026-12-11。
@@ -1866,7 +1875,6 @@
 - [友だち情報欄の移行確認をやり直せるよう修正](release-log/unreleased/0000-kenta-field-migration-retry.md)
 - [スマートフォンの未読エラーと自動応答の複製を修正](release-log/unreleased/0000-kenta-mobile-unread-errors.md)
 - [縦に長い窓の続きの修正履歴](release-log/unreleased/0000-kenta-e11b-followups-1212.md) — 確認 2026-12-12。
-- [画面の列車のCI検査の修正履歴](release-log/unreleased/498-kenta-screen-ci-1212.md) — 反映履歴、確認 2026-12-12。
 
 - [予約元のその他の絞り込みを修正](release-log/unreleased/0000-kenta-fix-mid-worker-09-1212.md)
 
@@ -1941,3 +1949,9 @@
 
 - [F2の画面と通知の修正](release-log/unreleased/0000-kenta-train-f2-1213.md) — 反映履歴、確認 2026-12-13。
 - [フォーム予約の空き枠表示と店舗ごとの確認の修正履歴](release-log/unreleased/0000-kenta-fix-small-worker-01-1212.md) — 反映履歴、確認 2026-12-12。
+- [はじめてのLINE登録のスマホ折り返しの修正履歴](release-log/unreleased/511-claude-a07-mobile-wordbreak.md)
+
+- [端末見本の名前付けの反映履歴](release-log/unreleased/519-kenta-sample-frame-names.md)
+- [統括の配る窓の検収の直しの履歴](release-log/unreleased/516-claude-hq-distribute-window-fixes.md)
+- [予約経路の取り込みアドレス表示の修正履歴](release-log/unreleased/517-claude-intake-address-refresh.md)
+- [画面の崩れの見張りの比べ方の修正履歴](release-log/unreleased/515-kenta-guard-no-worse.md)
