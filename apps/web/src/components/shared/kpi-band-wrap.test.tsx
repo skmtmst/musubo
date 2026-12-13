@@ -35,28 +35,34 @@ it('ResizeObserver がない環境でも数字と単位を描画する', () => {
   expect(screen.getByText('組')).toBeTruthy()
 })
 
-it('小数点・桁区切り・複合単位の横幅見積もりを過大にしない', () => {
-  expect(kpiFitChars('12')).toBe(2)
-  expect(kpiFitChars('1.9')).toBe(2.45)
-  expect(kpiFitChars('96,800')).toBe(5.45)
-  expect(kpiFitChars('—')).toBe(1)
-  expect(kpiFitUnitPx('件')).toBe(14)
-  expect(kpiFitUnitPx('%')).toBe(14)
-  expect(kpiFitUnitPx('組・23人')).toBe(54)
+it('小数点・桁区切り・日時・複合単位の横幅見積もりを過大にも過小にもしない', () => {
+  const px = (chars: number) => chars * 34 * 0.62
+  expect(kpiFitChars('12')).toBe(2.06)
+  expect(kpiFitChars('1.9')).toBe(2.51)
+  expect(kpiFitChars('96,800')).toBe(5.6)
+  expect(px(kpiFitChars('2026/12/13'))).toBeGreaterThan(194.53)
+  expect(px(kpiFitChars('01/13 11:00'))).toBeGreaterThan(199.55)
+  expect(kpiFitChars('')).toBe(1)
+  expect(kpiFitUnitPx('件')).toBe(15)
+  expect(kpiFitUnitPx('%')).toBe(15)
+  expect(kpiFitUnitPx('組・23人')).toBe(55)
 
   const { container } = render(
     <KpiBand layout="link-row" maxColumns={5}>
       <KpiCard aria-label="予約" presentation="band" title="今日の予約" value={7} unit="組・23人" detail="初めて 2" />
       <KpiCard aria-label="無断率" presentation="band" title="無断キャンセル率" value={1.9} unit="%" detail="期間内" />
+      <KpiCard aria-label="日付" presentation="band" title="次回予定" value={null} valueText="2026/12/13" unit="" detail="予定日" />
       <KpiCard aria-label="未取得" presentation="band" title="今日の入金" value={null} unit="円" detail="未設定" />
     </KpiBand>,
   )
   const fitOf = (label: string) => screen.getByLabelText(label).querySelector<HTMLElement>('[data-kpi-fit]')?.style
-  expect(fitOf('予約')?.getPropertyValue('--kpi-fit-chars')).toBe('1')
-  expect(fitOf('予約')?.getPropertyValue('--kpi-fit-unit')).toBe('54px')
-  expect(fitOf('無断率')?.getPropertyValue('--kpi-fit-chars')).toBe('2.45')
-  expect(fitOf('無断率')?.getPropertyValue('--kpi-fit-unit')).toBe('14px')
-  expect(fitOf('未取得')?.getPropertyValue('--kpi-fit-chars')).toBe('1')
+  expect(fitOf('予約')?.getPropertyValue('--kpi-fit-chars')).toBe('1.03')
+  expect(fitOf('予約')?.getPropertyValue('--kpi-fit-unit')).toBe('55px')
+  expect(fitOf('無断率')?.getPropertyValue('--kpi-fit-chars')).toBe('2.51')
+  expect(fitOf('無断率')?.getPropertyValue('--kpi-fit-unit')).toBe('15px')
+  expect(fitOf('日付')?.getPropertyValue('--kpi-fit-chars')).toBe('9.54')
+  expect(fitOf('日付')?.getPropertyValue('--kpi-fit-unit')).toBe('0px')
+  expect(fitOf('未取得')?.getPropertyValue('--kpi-fit-chars')).toBe('1.72')
   expect(fitOf('未取得')?.getPropertyValue('--kpi-fit-unit')).toBe('0px')
   expect(container.querySelectorAll('[data-kpi-strip]')).toHaveLength(1)
 })

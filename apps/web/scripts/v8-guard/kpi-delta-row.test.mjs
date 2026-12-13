@@ -6,6 +6,7 @@ import { stubApi } from './speed-budget.mjs'
 import { mockFetch } from './mock-local.mjs'
 import { styleDashboardMock } from '../../../../scripts/visual-qa/style-dashboard-mock.mjs'
 import { inspectKpiNumberPresence, assessKpiNumberPresence } from './kpi-number-presence.mjs'
+import { kpiFitChars, kpiFitUnitPx } from '../../src/components/shared/kpi-number-text.ts'
 import './kpi-number-presence-cases.mjs'
 
 /* 数の帯：増減の札は数字を潰さず横へ置き、収まらない時だけ下へ。補足の段もそろえる。 */
@@ -197,5 +198,177 @@ for (const style of ['restaurant', 'salon', 'consult', 'lesson']) for (const wid
     const numbers = (await page.evaluate(inspectKpiNumberPresence)).filter(number => number.presentation === 'band')
     assert.equal(numbers.length, 5, '5マスすべての数字を点検する')
     for (const number of numbers) assert.deepEqual(assessKpiNumberPresence(number), [], `${number.title}：数字・単位・札が重ならず見える`)
+  } finally { await page?.close(); await browser.close(); styleDashboardMock('PUT', '/api/dashboard/style', new URLSearchParams(), { style: 'standard' }) }
+})
+
+test('日付と増減の札が同じ行へ移る境界の幅で数字・単位・札が重ならない（一覧3列・業種ホーム5列）', async () => {
+  styleDashboardMock('PUT', '/api/dashboard/style', new URLSearchParams(), { style: 'salon' })
+  const browser = await connectGuardBrowser()
+  let page
+  try {
+    const adapter = { newPage: async options => { const next = await browser.newPage(options); await stubApi(next, mockFetch); return next } }
+    page = await openPage(adapter, { baseUrl: process.env.V8_GUARD_BASE || 'http://127.0.0.1:4310', route: '/', width: 1152, height: 900, stable: true, requireSuccess: true })
+    await page.locator('[data-kpi-strip][data-kpi-layout="link-row"][data-kpi-presentation="band"]').first().waitFor()
+
+    const applyMetrics = async ({ columns, listSkeleton, samples }) => {
+      await page.evaluate(({ columns, listSkeleton, samples }) => {
+        const band = document.querySelector('[data-kpi-strip][data-kpi-presentation="band"]')
+        const parent = band.parentElement
+        if (listSkeleton) {
+          parent.setAttribute('data-list-skeleton', 'boundary-probe')
+          band.removeAttribute('data-kpi-layout')
+        } else {
+          parent.removeAttribute('data-list-skeleton')
+          band.setAttribute('data-kpi-layout', 'link-row')
+        }
+        const templateChip = band.querySelector('[data-kpi-delta-slot] > *').cloneNode(true)
+        const templateUnit = band.querySelector('[data-kpi-unit]').cloneNode(true)
+        const cards = [...band.querySelectorAll(':scope > [data-design-version]')]
+        while (cards.length < columns) {
+          const clone = cards[0].cloneNode(true)
+          band.append(clone)
+          cards.push(clone)
+        }
+        cards.forEach((card, index) => {
+          card.hidden = index >= columns
+          if (index >= columns) return
+          const sample = samples[index]
+          const fit = card.querySelector('[data-kpi-fit]')
+          const num = card.querySelector('[data-kpi-number]')
+          let unit = card.querySelector('[data-kpi-unit]')
+          if (sample.unit) {
+            if (!unit) {
+              unit = templateUnit.cloneNode(true)
+              num.parentElement.after(unit)
+            }
+            unit.textContent = sample.unit
+          } else if (unit) {
+            unit.remove()
+          }
+          num.textContent = sample.text
+          fit.style.setProperty('--kpi-fit-chars', String(sample.fitChars))
+          fit.style.setProperty('--kpi-fit-unit', `${sample.fitUnit}px`)
+          let slot = card.querySelector('[data-kpi-delta-slot]')
+          if (sample.delta) {
+            if (!slot) {
+              slot = document.createElement('span')
+              slot.setAttribute('data-kpi-delta-slot', '')
+              slot.className = templateChip.parentElement?.className || ''
+              fit.append(slot)
+            }
+            const chip = templateChip.cloneNode(true)
+            const spans = [...chip.querySelectorAll('span')]
+            if (spans[0]) spans[0].textContent = sample.delta
+            slot.replaceChildren(chip)
+          } else if (slot) {
+            slot.replaceChildren()
+          }
+        })
+      }, { columns, listSkeleton, samples })
+    }
+
+    const measureAt = async (width) => {
+      await page.setViewportSize({ width, height: 900 })
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+      const presence = (await page.evaluate(inspectKpiNumberPresence)).filter(item => item.presentation === 'band')
+      const states = await page.evaluate(() => {
+        const band = document.querySelector('[data-kpi-strip][data-kpi-presentation="band"]')
+        const cards = [...band.querySelectorAll(':scope > [data-design-version]')].filter(card => !card.hidden)
+        return cards.map(card => {
+          const value = card.querySelector('[data-kpi-fit] > p')
+          const num = card.querySelector('[data-kpi-number]')
+          const unit = card.querySelector('[data-kpi-unit]')
+          const chip = card.querySelector('[data-kpi-delta-slot] > *')
+          if (!chip || !value || !num) return { hasChip: false }
+          const vr = value.getBoundingClientRect()
+          const nr = num.getBoundingClientRect()
+          const ur = unit ? unit.getBoundingClientRect() : null
+          const cr = chip.getBoundingClientRect()
+          const beside = cr.top < vr.bottom - 1
+          const contentRight = ur ? Math.max(nr.right, ur.right) : nr.right
+          return {
+            hasChip: true,
+            beside,
+            overlapPx: beside ? Math.round((contentRight - cr.left) * 100) / 100 : 0,
+            verticalOverlapPx: !beside ? Math.round((vr.bottom - cr.top) * 100) / 100 : 0,
+          }
+        })
+      })
+      return { presence, states }
+    }
+
+    const verifyBoundary = async (label, config, minW, maxW, extraWidths) => {
+      await applyMetrics(config)
+      const low = await measureAt(minW)
+      const high = await measureAt(maxW)
+      assert.equal(low.states[0].beside, false, `${label}：狭い幅(${minW}px)では札が下の行へ折り返す`)
+      assert.equal(high.states[0].beside, true, `${label}：広い幅(${maxW}px)では札が同じ行へ収まる`)
+      let lo = minW, hi = maxW
+      while (hi - lo > 1) {
+        const mid = Math.floor((lo + hi) / 2)
+        const m = await measureAt(mid)
+        if (m.states[0].beside) hi = mid
+        else lo = mid
+      }
+      const widths = [...new Set([...extraWidths, hi - 3, hi - 2, hi - 1, hi, hi + 1, hi + 2, hi + 3])]
+        .filter(w => w >= 900 && w <= 2200)
+        .sort((a, b) => a - b)
+      let sawBelow = false, sawBeside = false
+      for (const w of widths) {
+        const { presence, states } = await measureAt(w)
+        if (states[0].beside) sawBeside = true; else sawBelow = true
+        for (const item of presence) {
+          assert.deepEqual(assessKpiNumberPresence(item), [], `${label} ${w}px (${item.title})：数字・単位・札が重ならず欠けない`)
+        }
+        for (const [i, st] of states.entries()) {
+          if (!st.hasChip) continue
+          assert.ok(st.overlapPx <= 0.5, `${label} ${w}px カード${i}：横並びで重ならない（overlap=${st.overlapPx}px）`)
+          assert.ok(st.verticalOverlapPx <= 1, `${label} ${w}px カード${i}：折り返しで重ならない（vOverlap=${st.verticalOverlapPx}px）`)
+        }
+      }
+      assert.ok(sawBelow && sawBeside, `${label}：札の折り返し境界（${hi}px）の前後を両方検査した`)
+    }
+
+    const sample = (text, unit, delta) => ({
+      text,
+      unit,
+      delta,
+      fitChars: kpiFitChars(text),
+      fitUnit: unit ? kpiFitUnitPx(unit) : 0,
+    })
+
+    await verifyBoundary(
+      '一覧3列の日付と札',
+      {
+        columns: 3,
+        listSkeleton: true,
+        samples: [
+          sample('2026/12/13', '', '+12'),
+          sample('2026/12/13', '', null),
+          sample('01/13 11:00', '', '+5'),
+        ],
+      },
+      1152,
+      1360,
+      [1152, 1170, 1171, 1172, 1185, 1200],
+    )
+
+    await verifyBoundary(
+      '業種ホーム5列の日付・複合単位と札',
+      {
+        columns: 5,
+        listSkeleton: false,
+        samples: [
+          sample('12/13/26', '', '+12'),
+          sample('2026/12/13', '', '+12'),
+          sample('7', '組・23人', '+2組'),
+          sample('12.4', '%', '+0.3pt'),
+          sample('1.9', '%', '+0.3pt'),
+        ],
+      },
+      1152,
+      1680,
+      [1152, 1171, 1280, 1440, 1920],
+    )
   } finally { await page?.close(); await browser.close(); styleDashboardMock('PUT', '/api/dashboard/style', new URLSearchParams(), { style: 'standard' }) }
 })
