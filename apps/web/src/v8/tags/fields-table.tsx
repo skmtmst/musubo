@@ -1,7 +1,7 @@
 'use client'
 
 import { RowNameLink } from '@/components/shared/table';
-import { GripVertical, List }  from 'lucide-react';
+import { GripVertical, List } from 'lucide-react';
 import { FolderDotName } from '@/components/shared/folder-dot';
 import EmptyList from '@/components/shared/empty-list'
 import ListState from '@/components/shared/list-state';
@@ -9,7 +9,6 @@ import { forbiddenMessageForRole } from '@/components/shared/role-forbidden-mess
 import { useStaffRole } from '@/lib/staff-role';
 import { RowMenu } from '@/components/shared/row-actions';
 import ContextMenu from '@/components/shared/context-menu';
-import Button from '@/components/shared/button';
 import { ListPager } from '@/components/templates/list-page';
 import Pagination from '@/components/shared/pagination';
 import { DataTable, TableHeadRow, Th, Tr, Td } from '@/components/shared/table';

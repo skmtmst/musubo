@@ -126,12 +126,12 @@ describe('友だち情報欄V8一覧', () => {
     fixture.list = () => Promise.reject(new Error('down'))
     const rendered = await draw()
     expect(await rendered.findByText('友だち情報欄を読み込めませんでした')).toBeTruthy()
-    expect(rendered.queryByText('まだ項目はありません')).toBeNull()
+    expect(rendered.queryByText('まだ情報欄がありません')).toBeNull()
     expect(rendered.getByText('管理者にお問い合わせください。')).toBeTruthy()
     const calls = fixture.listCalls
     fixture.list = () => Promise.resolve({ success: true, data: [] })
     fireEvent.click(rendered.getByRole('button', { name: /もう一度/ }))
-    expect(await rendered.findByText('まだ項目はありません')).toBeTruthy()
+    expect(await rendered.findByText('まだ情報欄がありません')).toBeTruthy()
     expect(fixture.listCalls).toBe(calls + 1)
     expect(rendered.queryByText('友だち情報欄を読み込めませんでした')).toBeNull()
   })
@@ -139,8 +139,8 @@ describe('友だち情報欄V8一覧', () => {
   test('取得できて0件なら空の案内を出し、作る入口は項目の作成へ進む', async () => {
     fixture.fields = []
     const rendered = await draw()
-    expect(await rendered.findByText('まだ項目はありません')).toBeTruthy()
-    const links = rendered.getAllByRole('link', { name: '項目を作る' })
+    expect(await rendered.findByText('まだ情報欄がありません')).toBeTruthy()
+    const links = rendered.getAllByRole('link', { name: '情報欄を作る' })
     expect(links.length).toBeGreaterThan(0)
     for (const link of links) expect(link.getAttribute('href')).toMatch(/^\/tags\/fields\/new(\?|$)/)
     expect(rendered.getByRole('complementary', { name: 'フォルダ' })).toBeTruthy()

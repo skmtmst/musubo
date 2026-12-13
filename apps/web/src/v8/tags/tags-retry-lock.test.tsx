@@ -128,6 +128,13 @@ describe('タグ系一覧の429案内と再読み込みの二重実行防止', (
     await waitFor(() => expect(screen.getByText('まだ保存した検索はありません')).toBeTruthy())
   })
 
+  it('情報欄の初回作成は情報欄という名前で入口を出す', async () => {
+    net.fields.mockResolvedValue({ success: true, data: [] })
+    render(<FieldsTab accountId="acc-1" canEdit />)
+    const entries = await screen.findAllByRole('link', { name: '情報欄を作る' })
+    expect(entries.every(entry => entry.getAttribute('href')?.startsWith('/tags/fields/new'))).toBe(true)
+  })
+
   it('友だち情報欄一覧は429で待ち時間を案内し、再読み込み連打で要求を1回に抑える', async () => {
     const pending = deferred<{ success: true; data: [] }>()
     net.fields
