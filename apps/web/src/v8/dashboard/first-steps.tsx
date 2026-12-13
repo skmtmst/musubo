@@ -94,8 +94,8 @@ export function FirstStepsCard({ summary, folded, onToggle, onRecheck, onRetry, 
       {feedback}
       {summary && !complete ? <SetupStepList id="first-steps-list" columns={3} hidden={folded}>
         {summary.steps.map((step, index) => {
-          /* 行の操作名は Pen v04 どおり「開く」1つに揃える。最終確認だけ受け取りを見る「確かめる」。 */
-          const actionLabel = step.key === 'firstMessage' ? (step.link === '試す →' ? '試す' : '確かめる') : '開く'
+          /* 行の操作名は Pen v04 どおり「開く」。事前確認は「答える」（A01）、リッチメニューは「選ぶ」（A02）、最終確認は「確かめる」か「試す」。 */
+          const actionLabel = step.key === 'firstMessage' ? (step.link === '試す →' ? '試す' : '確かめる') : step.key === 'precheck' ? '答える' : step.key === 'richMenu' ? '選ぶ' : '開く'
           const lockKind = lockKindFor(step)
           const rolePending = role === null && !readOnly
           return (

@@ -692,7 +692,7 @@ const EmergencyControlV8 = (
             <li>予約中の一斉配信は下書きに戻ります</li>
             <li>止めているあいだ配信は出せません</li>
             <li>停止前にすでに LINE へ渡したものは取り消せません</li>
-            <li>止めたことは、ログインユーザー全員の LINE とメールへ知らせます</li>
+            <li>止めたことは、メール通知をオンにした人へ知らせます</li>
           </ul>
         </section>
         <section className={styles.card} aria-labelledby="emergency-next-heading">
@@ -924,9 +924,9 @@ const EmergencyControlV8 = (
             </div>
           ) : null}
           {confirmMode === 'stop' ? <DialogFormRow><Notice tone="warn" appearance="soft" icon={null}>
-            停止前にすでに LINE へ渡したものは取り消せません。止めたことはログインユーザー全員に知らせます。
+            停止前にすでに LINE へ渡したものは取り消せません。止めたことは、メール通知をオンにした人へ知らせます。
             <span>止まらないもの：{targets.automations ? '受信箱からの手の返信と予約の受付は止まりません。' : '自動処理／受信箱からの手の返信／予約の受付は止まりません。'}</span>
-          </Notice></DialogFormRow> : <p className={styles.dialogHint}>この操作は記録に残り、ログインユーザーへ通知されます。</p>}
+          </Notice></DialogFormRow> : <p className={styles.dialogHint}>この操作は記録に残り、メール通知をオンにした人へ知らせます。</p>}
         </div>
       </Dialog>
 

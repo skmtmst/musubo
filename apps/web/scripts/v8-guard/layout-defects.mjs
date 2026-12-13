@@ -26,49 +26,8 @@ import { collectShortText, shortTextFindings } from './short-text-browser.mjs'
 const GAP_ROUTES = JSON.parse(readFileSync(new URL('./layout-defects-routes.json',import.meta.url),'utf8'))
 
 export const DEFECT_ROUTES = { ...ROUTES, tags: '/tags', affiliates: '/affiliates', 'inflow-links': '/inflow-links', conversions: '/affiliates?tab=points', ...Object.fromEntries(GAP_ROUTES.map(route=>[route,route])) }
-/** A standalone scan still fails on every detected defect. */
-export const assess = findings => ({ failures: [...findings], allowed: [], existing: [], fixed: [], needsReview: [] })
-/* CSS module の生成ハッシュは組み立てのたびに変わるため、突き合わせでは潰す。 */
-const HASH_PATTERN = /__[0-9A-Za-z]{4,8}/g
-const fingerprint = ({ targetIdentity, target, ...detail }) =>
-  JSON.stringify([targetIdentity || target, detail]).replace(HASH_PATTERN, '__HASH')
-/* V8_GUARD_NEW_ONLY=0 で旧来の判定（全件失敗）に戻す。 */
-export function assessAgainstBase(findings, baseFindings) {
-  if (process.env.V8_GUARD_NEW_ONLY === '0') {
-    return { ...assess(findings), existing: [], fixed: [], needsReview: [], baseFindings }
-  }
-  const remainingBase = new Map()
-  for (const finding of baseFindings) {
-    const key = fingerprint(finding)
-    const group = remainingBase.get(key)
-    if (group) group.push(finding)
-    else remainingBase.set(key, [finding])
-  }
-  const failures = [], existing = []
-  for (const finding of findings) {
-    const key = fingerprint(finding)
-    const group = remainingBase.get(key)
-    if (group?.length) {
-      existing.push(finding)
-      group.shift()
-    } else failures.push(finding)
-  }
-  const leftover = []
-  for (const group of remainingBase.values()) leftover.push(...group)
-  // 同じ種類の対は場所の移動か別物か人が見る。要確認にまとめ、本線側を添える。
-  const needsReview = []
-  const kept = []
-  for (const finding of failures) {
-    const at = leftover.findIndex(base => base.kind === finding.kind)
-    if (at < 0) {
-      kept.push(finding)
-      continue
-    }
-    const [base] = leftover.splice(at, 1)
-    needsReview.push({ ...finding, base })
-  }
-  return { failures: kept, allowed: [], existing, fixed: leftover, needsReview, baseFindings }
-}
+export { assess, assessAgainstBase } from './finding-comparison.mjs'
+import { assess, assessAgainstBase } from './finding-comparison.mjs'
 /* 新規・要確認・測定失敗のどれかがあればその区画は通さない。 */
 export function scopeFailed(result) {
   return (result.failures?.length ?? 0) + (result.needsReview?.length ?? 0) > 0 || result.error != null
@@ -130,7 +89,7 @@ async function run() {
         }
         // 比べる相手を読めなければ測定失敗。空の基準として通してはいけない。
         const baseFindings = compareUrl ? await measureRoute(browser, compareUrl, route, width) : null
-        const result = baseFindings ? assessAgainstBase(findings,baseFindings) : assess(findings)
+        const result = baseFindings ? assessAgainstBase(findings,baseFindings,{ route, width }) : assess(findings)
         results[`${width} ${route}`] = result
         bad += result.failures.length + result.needsReview.length
         console.log(`崩れ ${width} ${route}: 新規${result.failures.length}・既存${result.existing.length}・解消${result.fixed.length}・要確認${result.needsReview.length}`)

@@ -94,7 +94,7 @@ try {
       rows.push({ width, route, error: headError, errors: [], newFindings: [], existingFindings: [] })
       console.error(width, route, headError)
     } else {
-      const result = base && !baseError ? assessAgainstBase(problems(head), problems(base)) : assess(problems(head))
+      const result = base && !baseError ? assessAgainstBase(problems(head), problems(base), { route, width }) : assess(problems(head))
       const reviewFindings = result.needsReview ?? []
       rows.push({ ...head, baseError, newFindings: [...result.failures, ...reviewFindings], existingFindings: result.existing ?? [], baselineFindings: base && !baseError ? problems(base) : null })
       console.log(`${width} ${route} : ${head.title ?? '題なし'} / 新規${result.failures.length} / 要確認${reviewFindings.length} / 既存${result.existing?.length ?? 0}`)
