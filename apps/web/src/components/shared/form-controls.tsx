@@ -61,6 +61,7 @@ export function Field({
   required,
   requirement,
   requiredAppearance,
+  readOnly = false,
   optional,
   optionalAppearance,
   labelHidden = false,
@@ -92,6 +93,8 @@ export function Field({
   htmlFor?: string
   requirement?: Pick<FormRequirement<unknown>, 'required'>
   required?: boolean
+  /** 値を読むだけの欄には必須・任意の札を付けない。 */
+  readOnly?: boolean
   /** 設定カードの絵で、必須を任意と同じ薄い文字で示す。 */
   requiredAppearance?: 'badge' | 'text'
   /** 任意の入力欄。既存の OptionalBadge をラベルの横に置く。 */
@@ -138,6 +141,37 @@ export function Field({
   const [autoCount, setAutoCount] = useState<{ value: number; max: number } | undefined>()
   const [autoRequired, setAutoRequired] = useState(false)
   const [countFocused, setCountFocused] = useState(false)
+  const countPointerDown = useRef(false)
+  const deferredCountBlur = useRef(false)
+  const countBlurTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // 文字数が消えて窓が縮むと、押し始めたボタンがmouseup前に移動してしまう。
+  // ポインタ操作中だけクリック完了まで表示を保つ。Tabで離れたときは即時に隠す。
+  useEffect(() => {
+    if (!countFocused) return
+    const press = () => { countPointerDown.current = true }
+    const release = () => {
+      countPointerDown.current = false
+      if (!deferredCountBlur.current) return
+      if (countBlurTimer.current !== null) clearTimeout(countBlurTimer.current)
+      countBlurTimer.current = setTimeout(() => {
+        countBlurTimer.current = null
+        if (deferredCountBlur.current) { deferredCountBlur.current = false; setCountFocused(false) }
+      }, 0)
+    }
+    window.addEventListener('pointerdown', press, true)
+    window.addEventListener('pointerup', release, true)
+    window.addEventListener('pointercancel', release, true)
+    window.addEventListener('blur', release)
+    return () => {
+      window.removeEventListener('pointerdown', press, true)
+      window.removeEventListener('pointerup', release, true)
+      window.removeEventListener('pointercancel', release, true)
+      window.removeEventListener('blur', release)
+      countPointerDown.current = false
+      deferredCountBlur.current = false
+      if (countBlurTimer.current !== null) { clearTimeout(countBlurTimer.current); countBlurTimer.current = null }
+    }
+  }, [countFocused])
   const [fixedFormat, setFixedFormat] = useState(false)
   const syncControl = () => {
     if (!fieldRef.current || typeof fieldRef.current.querySelector !== 'function') return
@@ -202,7 +236,7 @@ export function Field({
     <div
       ref={fieldRef}
       className={styles.field}
-      data-form-requirement={actualRequired ? 'required' : 'optional'}
+      data-form-requirement={readOnly ? 'readonly' : actualRequired ? 'required' : 'optional'}
       data-field-error={Boolean(shownError) || undefined}
       data-label-size={labelSize}
       data-grow={grow || undefined}
@@ -214,8 +248,14 @@ export function Field({
       data-field-content-gap={contentGap === undefined ? undefined : ''}
       style={contentGap === undefined ? undefined : ({ '--field-content-gap': `${contentGap}px` } as CSSProperties)}
       onInput={() => { syncControl(); if (error && !quiet) setQuiet(true) }}
-      onFocus={(event) => { if (event.target.matches('input,textarea')) setCountFocused(true) }}
-      onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setCountFocused(false); if (quiet) setQuiet(false) }}
+      onFocus={(event) => { if (event.target.matches('input,textarea')) { deferredCountBlur.current = false; setCountFocused(true) } }}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) {
+          if (countPointerDown.current) deferredCountBlur.current = true
+          else setCountFocused(false)
+        }
+        if (quiet) setQuiet(false)
+      }}
     >
       {/* 「？」は label の外に置く。中に入れるとラベルがボタンを指してしまい、
           入力欄との結びつき（htmlFor・読み上げ）が壊れる。 */}
@@ -225,8 +265,9 @@ export function Field({
           {/* 設計は「必須」と字で書いている。* だけだと、色が見えない人には
               何も伝わらない。 */}
         </label>
-        {actualRequired && <RequiredBadge />}
-        {optional !== false && !actualRequired && <OptionalBadge appearance={optionalAppearance} />}
+        {!readOnly && actualRequired && <RequiredBadge />}
+        {!readOnly && optional !== false && !actualRequired && <OptionalBadge appearance={optionalAppearance} />}
+        {readOnly ? <span className={styles.optional}>変更できません</span> : null}
         {hasHelp ? (
           <HelpTip label={`${helpLabel ?? (typeof shownLabel === 'string' ? shownLabel : 'この欄')}の説明`}>
             {actualHelp}

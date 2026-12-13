@@ -14,6 +14,7 @@ import StatusBadge from '@/components/shared/status-badge'
 import ListState from '@/components/shared/list-state'
 import styles from './new/create.module.css'
 import { EntityPickerDialog, EntityPickerSummary } from '@/components/shared/entity-picker'
+import { useEntityFolders } from '@/components/shared/entity-picker-data'
 
 export type CouponSettingsValue = { couponEnabled: boolean; couponAssetId: string | null; couponAudience: 'new_friends' | 'all_friends' }
 
@@ -22,6 +23,8 @@ export default function CouponSettings({ accountId, value, onChange, onOptionsLo
   accountId?: string | null; value: CouponSettingsValue; onChange: (next: CouponSettingsValue) => void; onOptionsLoaded?: (items: BroadcastMessageAsset[]) => void; disabled?: boolean
 }) {
   const [open, setOpen] = useState(false)
+  const { folders, failed: foldersFailed, load: loadFolders } = useEntityFolders('broadcast_asset', accountId)
+  useEffect(() => { if (open) loadFolders() }, [open, loadFolders])
   const [items, setItems] = useState<BroadcastMessageAsset[]>([])
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [attempt, setAttempt] = useState(0)
@@ -70,8 +73,8 @@ export default function CouponSettings({ accountId, value, onChange, onOptionsLo
         </RadioCardGroup>
       </Field>
       {/* 決まり2: 渡す条件の説明は帯にせず、題の横の「？」へ入れる。 */}
-      {open ? <EntityPickerDialog title="クーポンを選ぶ" initialId={value.couponAssetId ?? undefined}
-        items={items.map((item) => ({ id: item.id, name: item.name, meta: `${String((item.publishedPayload ?? item.payload).description ?? '')}・期限 ${String((item.publishedPayload ?? item.payload).endsAt ?? '')}` }))}
+      {open ? <EntityPickerDialog title="クーポンを選ぶ" initialId={value.couponAssetId ?? undefined} folders={folders} foldersFailed={foldersFailed}
+        items={items.map((item) => ({ id: item.id, name: item.name, folderId: item.folderId ?? null, meta: `${String((item.publishedPayload ?? item.payload).description ?? '')}・期限 ${String((item.publishedPayload ?? item.payload).endsAt ?? '')}` }))}
         state={state === 'loading' ? <ListState kind="loading" /> : state === 'error' ? <ListState kind="error" title="クーポンを読み込めませんでした" onRetry={() => setAttempt((n) => n + 1)} /> : undefined}
         onConfirm={(couponAssetId) => { onChange({ ...value, couponAssetId }); setOpen(false) }} onCancel={() => setOpen(false)} /> : null}
     </> : null}

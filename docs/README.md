@@ -1,7 +1,16 @@
+- [シナリオ配信の通数の単位](release-log/unreleased/498-kenta-e16-kpi-unit-1212.md)
+- [設定の目次と一覧の間隔の修正履歴](release-log/unreleased/0000-kenta-ds017-rail-gap-1212.md)
+
+- [選択窓のフォルダ対応の変更履歴](release-log/unreleased/498-kenta-picker-folders-1212.md)
+- [既存資産を選ぶ窓のフォルダ対応](picker-folders.md)
+- [選択部品の呼出し単位の調査表](picker-folders-inventory.tsv)
 - [統括の配る窓の修正履歴](release-log/unreleased/514-claude-hq-distribute-window.md)
 - [メール通知スイッチのつなぎ込みの修正履歴](release-log/unreleased/510-claude-notify-switch-wiring.md)
 - [LINE接続マニュアルと入力数の修正履歴](release-log/unreleased/513-kenta-line-connect-manual.md)
 - [W3のブラウザCI失敗の原因と修正](w3-browser-ci-fixes-1212.md)
+
+- [スマホの伸長の反映履歴](release-log/unreleased/0000-kenta-preview-grow-1212.md)。
+- [右欄のスマホの自然伸長](preview-grow-1212.md) — E12bの共通実装・対象範囲と検証。
 - [W3のブラウザ検査修正履歴](release-log/unreleased/472-kenta-w3-browser-fixes-1212.md)
 - [画面7件の修正を列車W3へ取り込んだ記録](screen-fixes-on-w3-1212.md)
 - [承認済みE12を列車W3へ取り込んだ記録](preview-first-on-w3-1212.md)
@@ -1814,6 +1823,26 @@
 - [E15・E18 の W3 取り込み](e15-e18-on-w3-1212.md)
 - [列車（12/13 Masato側）の反映履歴](release-log/unreleased/507-claude-train-1213.md) — 反映履歴、確認 2026-12-12。
 
+- [画面の不具合修正の反映履歴](release-log/unreleased/498-kenta-sweep-bugs-1212.md) — 確認 2026-12-12。
+- [共通の一覧と設定内の操作の整理](release-log/unreleased/498-kenta-sweep-common-list-1212.md)
+- [共通の入力・操作・状態表示の反映履歴](release-log/unreleased/498-kenta-sweep-common-form-1212.md) — 反映履歴、確認 2026-12-12。
+- [デザイン点検の統合時の反映履歴](release-log/unreleased/498-kenta-train-sweep-1212.md) — 反映履歴、確認 2026-12-12。
+
+- [お客さまの予約カードの操作ボタンの変更履歴](release-log/unreleased/0000-kenta-liff-card-actions-1212.md) — 反映履歴、確認 2026-12-12。
+- [マイルのルール編集の補足と見本の直し](release-log/unreleased/498-kenta-mileage-rule-edit-1212.md) — 反映履歴、確認 2026-12-12。
+- [予約の締切と満席の表示を区別する修正履歴](release-log/unreleased/468-kenta-liff-closed-vs-full-1211.md) — 反映履歴、確認 2026-12-11。
+
+- [予約の日時選びをそろえる変更履歴](release-log/unreleased/506-kenta-train-e10-1212.md) — 反映履歴、確認 2026-12-11。
+
+- [満席表示と空いたら知らせるの設定](release-log/unreleased/494-kenta-liff-full-waitlist-toggle-1211.md)
+
+- [画像とファイルを添える欄の統一の反映履歴](release-log/unreleased/498-kenta-attach-unify-1212.md) — 反映履歴、確認 2026-12-12。
+
+- [友だち情報とメッセージの要約の反映履歴](release-log/unreleased/498-kenta-field-flex-1212.md) — 反映履歴、確認 2026-12-12。
+
+- [運営コンソールの共通表示への統一](release-log/unreleased/498-kenta-ops-console-unify-1212.md) — 反映履歴、確認 2026-12-12。
+
+- [画面の列車のCI検査の修正履歴](release-log/unreleased/498-kenta-screen-ci-1212.md) — 反映履歴、確認 2026-12-12。
 - [統括の料金画面の読み込み案内の反映履歴](release-log/unreleased/469-kenta-hq-billing-screens-1211.md)
 - [ログインユーザーへの通知をメールだけにするの反映履歴](release-log/unreleased/508-claude-a1-notify-email-only.md) — 反映履歴、確認 2026-12-12。
 

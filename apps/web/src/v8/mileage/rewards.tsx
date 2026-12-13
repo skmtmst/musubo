@@ -873,10 +873,9 @@ export default function RewardsTab() {
     </>
   )
 
-  const pager = ready && visible.length > 0 && pageCount > 1 ? (
+  const pager = ready ? (
     <ListPagePagination>
-      <span className={styles.pagerCount}>{`${formatNumber(shown.length)} 件中 ${(page - 1) * pageSize + 1}〜${Math.min(page * pageSize, shown.length)} 件`}</span>
-      <Pagination page={page} pageCount={pageCount} onPageChange={setPage} />
+      <Pagination page={page} pageCount={pageCount} onPageChange={setPage} range={{ total: shown.length, first: shown.length ? (page - 1) * pageSize + 1 : 0, last: Math.min(page * pageSize, shown.length) }} />
     </ListPagePagination>
   ) : undefined
 

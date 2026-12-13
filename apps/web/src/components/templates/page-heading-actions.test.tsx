@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
-import Button from '@/components/shared/button'
+import Button, { CsvActionButton } from '@/components/shared/button'
+import CopyTextButton from '@/components/shared/copy-text-button'
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
 import { PageHeading } from './page-frame'
 import { CreatePage } from './create-page'
@@ -160,4 +161,74 @@ it('その他の操作は通常色で、危険な操作だけ危険色を使う'
   fireEvent.click(screen.getByRole('button', { name: 'その他の操作' }))
   expect((await screen.findByRole('menuitem', { name: '表示を変える' })).className).toContain('textInk')
   expect(screen.getByRole('menuitem', { name: '削除する' }).className).toContain('textDanger')
+})
+
+
+it('見出しのCSVを文字の副操作にそろえ、本文のCSVと書き出す動きは保つ', () => {
+  const exportCsv = vi.fn()
+  render(<><PageHeading title="記録" actions={<CsvActionButton onClick={exportCsv} />} /><CsvActionButton aria-label="本文のCSV" /></>)
+  const csv = screen.getByRole('button', { name: 'CSVで書き出す', exact: true })
+  expect(csv.getAttribute('data-variant')).toBe('text')
+  expect(screen.getByRole('button', { name: '本文のCSV' }).getAttribute('data-variant')).toBe('secondary')
+  fireEvent.click(csv)
+  expect(exportCsv).toHaveBeenCalledOnce()
+})
+
+it('見出しのコピーを文字の副操作にそろえ、写す値と成功の表示を保つ', async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined)
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+  render(<PageHeading title="詳細" actions={<CopyTextButton variant="secondary" value="https://example.test/ref/one" label="URLをコピー" aria-label="URLをコピー" />} />)
+  const copy = screen.getByRole('button', { name: 'URLをコピー', exact: true })
+  expect(copy.getAttribute('data-variant')).toBe('text')
+  fireEvent.click(copy)
+  await waitFor(() => expect(writeText).toHaveBeenCalledWith('https://example.test/ref/one'))
+  expect(await screen.findByText('コピーしました')).toBeTruthy()
+})
+
+it('コピーがその他の操作に入っても、取得中は二重に写さず成功後にメニューを閉じる', async () => {
+  let finish!: (value: string) => void
+  const getValue = vi.fn(() => new Promise<string>(resolve => { finish = resolve }))
+  const writeText = vi.fn().mockResolvedValue(undefined)
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+  render(<PageHeading title="詳細" actions={<><Button>QRコードを表示</Button><CopyTextButton variant="secondary" getValue={getValue} label="URLをコピー" aria-label="URLをコピー" /><Button variant="primary">保存する</Button></>} />)
+  expect(screen.queryByRole('button', { name: 'URLをコピー', exact: true })).toBeNull()
+  const trigger = screen.getByRole('button', { name: 'その他の操作' })
+  fireEvent.click(trigger)
+  const copy = await screen.findByRole('menuitem', { name: 'URLをコピー' })
+  fireEvent.click(copy); fireEvent.click(copy)
+  expect(getValue).toHaveBeenCalledOnce()
+  expect(writeText).not.toHaveBeenCalled()
+  await act(async () => { finish('https://example.test/ref/two') })
+  await waitFor(() => expect(writeText).toHaveBeenCalledWith('https://example.test/ref/two'))
+  await waitFor(() => expect(screen.queryByRole('menuitem', { name: 'URLをコピー' })).toBeNull())
+  expect(document.activeElement).toBe(trigger)
+})
+
+it('見出しのCSVの権限とコピーの無効条件を、文字の副操作でも保つ', () => {
+  const exportCsv = vi.fn(), writeText = vi.fn()
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+  const { rerender } = render(<PageHeading title="記録" actions={<CsvActionButton lockedReason="管理者に頼んでください" onClick={exportCsv} />} />)
+  const csv = screen.getByRole('button', { name: 'CSVで書き出す' })
+  expect(csv.getAttribute('data-variant')).toBe('text')
+  expect(csv.getAttribute('aria-disabled')).toBe('true')
+  fireEvent.click(csv); expect(exportCsv).not.toHaveBeenCalled()
+  rerender(<PageHeading title="記録" actions={<CopyTextButton disabled value="secret" variant="secondary" aria-label="記録をコピー" />} />)
+  const copy = screen.getByRole('button', { name: '記録をコピー' }) as HTMLButtonElement
+  expect(copy.getAttribute('data-variant')).toBe('text')
+  expect(copy.disabled).toBe(true)
+  fireEvent.click(copy); expect(writeText).not.toHaveBeenCalled()
+})
+
+
+it('その他の操作のコピーが失敗した時はメニューに全文と失敗の案内を残す', async () => {
+  const writeText = vi.fn().mockRejectedValue(new Error('clipboard denied'))
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+  render(<PageHeading title="詳細" actions={<><Button>QRコードを表示</Button><CopyTextButton value="https://example.test/ref/fallback" aria-label="URLをコピー" /></>} />)
+  const trigger = screen.getByRole('button', { name: 'その他の操作' })
+  fireEvent.click(trigger)
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'URLをコピー' }))
+  expect(await screen.findByRole('alert')).toBeTruthy()
+  expect((screen.getByRole('textbox', { name: 'URLをコピー' }) as HTMLInputElement).value).toBe('https://example.test/ref/fallback')
+  expect(trigger.getAttribute('aria-expanded')).toBe('true')
+  expect(writeText).toHaveBeenCalledOnce()
 })

@@ -70,7 +70,8 @@ it('未取得と取得失敗のときはCSVを実行できず、期間の入口�
   expect(screen.getByRole('button', { name: 'CSVで書き出す' }).hasAttribute('disabled')).toBe(true)
   await act(async () => { await net.overview.mock.results[0].value })
   expect(screen.getByText('読取失敗')).toBeTruthy()
-  expect(screen.getByRole('button', { name: 'CSVで書き出す' }).hasAttribute('disabled')).toBe(true)
+  expect(screen.queryByRole('button', { name: 'CSVで書き出す' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'もう一度読み込む' })).toBeTruthy()
   expect(screen.getByRole('button', { name: '期間を指定' })).toBeTruthy()
 })
 

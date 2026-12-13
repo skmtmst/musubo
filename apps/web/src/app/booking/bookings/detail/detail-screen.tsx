@@ -1,5 +1,7 @@
 'use client'
 
+import PageLoadFrame from '@/components/templates/page-load-frame'
+
 import { knownValue } from '@/lib/known-value'
 import { formatYen } from '@line-crm/shared';
 
@@ -113,7 +115,7 @@ export default function BookingDetailScreen({ model }: { model: BookingDetailMod
   } = model
 
   if (!id) {
-    return (
+    return <PageLoadFrame title="予約の詳細">{(
       <TargetMissing
         kind="unspecified"
         title="見る予約が指定されていません"
@@ -121,11 +123,11 @@ export default function BookingDetailScreen({ model }: { model: BookingDetailMod
         backHref="/booking/bookings"
         backLabel="予約一覧へ戻る"
       />
-    )
+    )}</PageLoadFrame>
   }
 
   if (!loading && (bookingMissing || (!error && !detail))) {
-    return (
+    return <PageLoadFrame title="予約の詳細">{(
       <TargetMissing
         kind="not-found"
         title="この予約は見つかりません"
@@ -133,7 +135,7 @@ export default function BookingDetailScreen({ model }: { model: BookingDetailMod
         backHref="/booking/bookings"
         backLabel="予約一覧へ戻る"
       />
-    )
+    )}</PageLoadFrame>
   }
 
   // 権限・混雑は共通の案内にする。手動の読み直しはTargetMissingの契約に従い、
@@ -141,7 +143,7 @@ export default function BookingDetailScreen({ model }: { model: BookingDetailMod
   const detailFailure = loadError ? loadFailureCopy(loadError, '予約') : null
   const useCommonCopy = loadError ? isForbiddenOrRateLimited(loadError) : false
   if (!loading && error && !detail) {
-    return (
+    return <PageLoadFrame title="予約の詳細">{(
       <TargetMissing
         kind="error"
         title={useCommonCopy && detailFailure ? detailFailure.title : '予約を読み込めませんでした'}
@@ -149,7 +151,7 @@ export default function BookingDetailScreen({ model }: { model: BookingDetailMod
         error={loadError ?? undefined}
         onRetry={() => void load()}
       />
-    )
+    )}</PageLoadFrame>
   }
 
   return (

@@ -21,7 +21,8 @@ import { Steps } from '@/components/templates/steps'
 import Button from '@/components/shared/button'
 import FilterChip from '@/components/shared/filter-chip'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
-import FileDropzone, { AttachmentRow } from '@/components/shared/file-drop'
+import { AttachmentRow } from '@/components/shared/file-drop'
+import MediaSlot from '@/components/shared/media-slot'
 import KpiCard from '@/components/shared/kpi-card'
 import KpiBand from '@/components/shared/kpi-band'
 import ListState from '@/components/shared/list-state'
@@ -120,11 +121,11 @@ export default function UidMigrationV8({ initialRunId }: { initialRunId: string 
       <div className={styles.pair}>
         <div className={styles.field}>
           <span className={styles.fieldLabel}>移行元</span>
-          <SaveErrorField names={["fromAccountId","m.fromAccountId","from_account_id","m.from_account_id"]}><EntitySelect aria-label="移行元アカウント" placeholder="移行元アカウントを選択" size="full" disabled={!canDecideItems || m.busy} lockedReason={m.managerLockReason} value={m.fromAccountId} onChange={m.setFromAccountId} options={[...m.accounts.map((account) => ({ ...entityOptionMetadata(account), value: account.id, label: account.name, hint: uidAccountHint(account) }))]} /></SaveErrorField>
+          <SaveErrorField names={["fromAccountId","m.fromAccountId","from_account_id","m.from_account_id"]}><EntitySelect kind="line_account" aria-label="移行元アカウント" placeholder="移行元アカウントを選択" size="full" disabled={!canDecideItems || m.busy} lockedReason={m.managerLockReason} value={m.fromAccountId} onChange={m.setFromAccountId} options={[...m.accounts.map((account) => ({ ...entityOptionMetadata(account), value: account.id, label: account.name, hint: uidAccountHint(account) }))]} /></SaveErrorField>
         </div>
         <div className={styles.field}>
           <span className={styles.fieldLabel}>移行先</span>
-          <SaveErrorField names={["toAccountId","m.toAccountId","to_account_id","m.to_account_id"]}><EntitySelect aria-label="移行先アカウント" placeholder="移行先アカウントを選択" size="full" disabled={!canDecideItems || m.busy} lockedReason={m.managerLockReason} value={m.toAccountId} onChange={m.setToAccountId} options={[...m.accounts.map((account) => ({ ...entityOptionMetadata(account), value: account.id, label: account.name, hint: uidAccountHint(account) }))]} /></SaveErrorField>
+          <SaveErrorField names={["toAccountId","m.toAccountId","to_account_id","m.to_account_id"]}><EntitySelect kind="line_account" aria-label="移行先アカウント" placeholder="移行先アカウントを選択" size="full" disabled={!canDecideItems || m.busy} lockedReason={m.managerLockReason} value={m.toAccountId} onChange={m.setToAccountId} options={[...m.accounts.map((account) => ({ ...entityOptionMetadata(account), value: account.id, label: account.name, hint: uidAccountHint(account) }))]} /></SaveErrorField>
         </div>
       </div>
       <div className={styles.field} ref={purposeLock.ref} {...purposeHandlers} tabIndex={m.managerLockReason ? 0 : undefined} role={m.managerLockReason ? "group" : undefined} aria-label={m.managerLockReason ? "利用目的" : undefined}>
@@ -133,7 +134,12 @@ export default function UidMigrationV8({ initialRunId }: { initialRunId: string 
         {purposeLock.node}
       </div>
       <CsvTemplateDownload headers={UID_IMPORT_HEADERS} name="UID対応表" />
-      <FileDropzone title="対応表のCSVをここに置く" hint="old_uid・new_uid 列のCSVを選びます" accept=".csv,text/csv" chooseLabel="CSVをアップロード" disabled={!canDecideItems || m.busy} lockedReason={m.managerLockReason} onFiles={(files) => void m.onUidFile(files)} />
+      <MediaSlot kind="file" chooseLabel="CSVを選ぶ" title="対応表のCSVをここに置く"
+        help="old_uid・new_uid 列のCSVを選びます"
+        accept=".csv,text/csv"
+        disabled={!canDecideItems || m.busy}
+        lockedReason={m.managerLockReason}
+        onFile={file => void m.onUidFile([file])} />
       {m.file ? (
         <AttachmentRow disabled={!canDecideItems || m.busy} lockedReason={m.managerLockReason} name={m.file.name} meta={`${formatNumber(m.mappings.length)} 行・${formatMappingBytes(m.file.size)}`} onRemove={() => { m.setFile(null); m.setMappings([]); m.setMessage(null) }} />
       ) : <p className={styles.small}>ファイルは未選択です</p>}

@@ -23,6 +23,7 @@ import { Steps, StepContent } from '@/components/templates/steps'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import Button from '@/components/shared/button'
+import StickyBar from '@/components/shared/sticky-bar'
 import Checkbox from '@/components/shared/checkbox'
 import { Field as SharedField } from '@/components/shared/form-controls'
 import { TextField } from '@/components/shared/text-field'
@@ -357,7 +358,7 @@ export default function StoreNewV8() {
           </section>
           <HelpPanel step={step} />
         </div>
-        <div className={styles.footer}>{footer}</div>
+        <StickyBar actions={footer} />
       </StepContent>
       <UnsavedLeaveDialog open={leaveTarget !== null} subject="入力した店舗の内容" onConfirm={confirmLeave} onCancel={cancelLeave} />
     </PageFrame></SaveErrorScope>

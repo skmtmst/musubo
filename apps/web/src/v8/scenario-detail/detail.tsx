@@ -1,4 +1,6 @@
 'use client'
+import PageLoadFrame from '@/components/templates/page-load-frame'
+
 
 import { firstQuestionChoiceLabelProblem } from '@/components/scenarios/question-choice-label-validation'
 
@@ -463,14 +465,12 @@ const { saveErrors: copySaveErrors, handleDuplicate, handleDeleteScenario, handl
 
   if (loading) {
     return (
-      <SaveErrorScope errors={stepSaveErrors}><div className={styles.board}>
-        <DetailLoading />
-      </div></SaveErrorScope>
+      <PageLoadFrame title="シナリオ配信"><SaveErrorScope errors={stepSaveErrors}><DetailLoading /></SaveErrorScope></PageLoadFrame>
     )
   }
 
   if (!scenario && (scenarioMissing || !error)) {
-    return (
+    return <PageLoadFrame title="シナリオ配信">{(
       <SaveErrorScope errors={stepSaveErrors}><TargetMissing
         kind="not-found"
         title="このシナリオは見つかりません"
@@ -478,18 +478,18 @@ const { saveErrors: copySaveErrors, handleDuplicate, handleDeleteScenario, handl
         backHref="/scenarios"
         backLabel="シナリオ一覧へ戻る"
       /></SaveErrorScope>
-    )
+    )}</PageLoadFrame>
   }
 
   if (!scenario) {
-    return (
+    return <PageLoadFrame title="シナリオ配信">{(
       <SaveErrorScope errors={stepSaveErrors}><TargetMissing
         kind="error"
         title="シナリオを読み込めませんでした"
         description="通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。"
         onRetry={() => void loadScenario(true)}
       /></SaveErrorScope>
-    )
+    )}</PageLoadFrame>
   }
 
   /**

@@ -59,7 +59,7 @@ describe('b8xBtZ お問い合わせの並び', () => {
     await act(async () => { root.render(<HqSupportPage />) })
     await settle()
     const text = host.textContent ?? ''
-    for (const word of ['種類', '関係する店舗', '件名', '本文', '画像を添える', '送信者：見本 141', '内容をクリア', '送信']) {
+    for (const word of ['種類', '関係する店舗', '件名', '本文', '画像を選ぶ', '送信者：見本 141', '内容をクリア', '送信']) {
       expect(text).toContain(word)
     }
   })

@@ -1,4 +1,6 @@
 'use client'
+import { CsvActionButton } from '@/components/shared/button'
+
 
 /*
  * ★V8-B 会員（Pencil「★V8-B 画面の地図」専用機能の組：
@@ -12,7 +14,7 @@
 
 import { useState, type ReactNode } from 'react'
 import { useAccountStyle } from '@/hooks/use-account-style'
-import { Download, History, CircleHelp, Undo2 } from 'lucide-react'
+import { History, CircleHelp, Undo2 } from 'lucide-react'
 import { ListPage } from '@/components/templates'
 import Button from '@/components/shared/button'
 import KpiBand from '@/components/shared/kpi-band'
@@ -201,10 +203,8 @@ function CsvExportButton({ accountId }: { accountId: string }) {
   const { exportCsv, busy, error } = useMembersCsv(accountId)
   return (
     <span className={styles.csvWrap}>
-      <Button variant="secondary" onClick={() => void exportCsv()} disabled={busy} busy={Boolean(busy)} busyLabel="書き出しています…">
-        <Download size={16} aria-hidden="true" />
-        CSVで書き出す
-      </Button>
+      <CsvActionButton onClick={() => void exportCsv()} disabled={busy} busy={Boolean(busy)} busyLabel="書き出しています…">CSVで書き出す
+      </CsvActionButton>
       {error ? <span className={styles.csvError} role="alert">{error}</span> : null}
     </span>
   )

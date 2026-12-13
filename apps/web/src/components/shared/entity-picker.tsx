@@ -1,5 +1,8 @@
 'use client'
 
+import { useEntityFolders, useMaybeAccount } from './entity-picker-data'
+import { useHqAccountFolders } from './hq-account-picker-data'
+
 import TextLink from '@/components/shared/text-link'
 import choiceStyles from './choice-field.module.css'
 import { usePermissionLockTip } from './permission-lock-tip'
@@ -44,12 +47,13 @@ function folderOf(item: EntityPickerItem, folders: EntityPickerFolder[]) {
 }
 const FREQUENT = '__frequent__'
 function inFolder(item: EntityPickerItem, folder: string) {
+  if (item.isDefault) return true
   if (folder === FREQUENT) return Boolean(item.frequent)
   if (!folder) return true
   if (item.folderIds !== undefined) {
     return folder === UNFILED ? item.folderIds.length === 0 : item.folderIds.includes(folder)
   }
-  return folder === UNFILED ? !item.folderId : item.folderId === folder
+  return folder === UNFILED ? item.folderId === null : item.folderId === folder
 }
 function itemHasFolderInfo(item: EntityPickerItem) {
   return item.folderId !== undefined || item.folderIds !== undefined
@@ -173,7 +177,7 @@ function SingleEntityPickerDialog({
         <div className={styles.tpCards}>
           {state || (rows.length ? rows.slice(0, visibleLimit).map((item) => <label key={item.id} className={styles.tpCard} data-selected={selected === item.id || undefined} data-disabled={busy || item.disabled || undefined}>
             <input type="radio" name={`${id}-candidate`} className={styles.cardRadio} aria-label={item.name} value={item.id} checked={selected === item.id} disabled={busy || item.disabled} onChange={() => { setSelected(item.id); onSelect?.(item.id) }} />
-            {hasFolders ? <FolderDot folder={folderOf(item, folders)} /> : null}
+            {hasFolders && !item.isDefault && itemHasFolderInfo(item) ? <FolderDot folder={folderOf(item, folders)} /> : null}
             <span className={styles.tpCardText}>
               <span className={styles.tpCardName} title={item.name}>
                 {item.name}</span>
@@ -189,8 +193,8 @@ function SingleEntityPickerDialog({
 
 /** フォルダの列の行（すべて・各フォルダ・未分類）。件数は候補の数。 */
 export function pickerFolderRows(items: EntityPickerItem[], folders: EntityPickerFolder[], hideCounts = false, leading?: (ids: string[], label: string) => ReactNode): FolderPanelRow[] {
-  const count = (folder: string) => (hideCounts ? null : items.filter((item) => inFolder(item, folder)).length)
-  const ids = (folder: string) => items.filter((item) => inFolder(item, folder) && !item.disabled && !item.locked).map((item) => item.id)
+  const count = (folder: string) => (hideCounts ? null : items.filter((item) => !item.isDefault && inFolder(item, folder)).length)
+  const ids = (folder: string) => items.filter((item) => !item.isDefault && inFolder(item, folder) && !item.disabled && !item.locked).map((item) => item.id)
   const showUnfiled = folders.length > 0 || items.some((item) => item.folderId === null || (item.folderIds !== undefined && item.folderIds.length === 0))
   const rows: FolderPanelRow[] = [
     { id: ALL, label: 'すべて', kind: 'all', count: count(ALL) },
@@ -240,7 +244,7 @@ export function EntityMultiSelect({ items, folders = [], foldersFailed = false, 
             <Checkbox id={inputId} aria-label={item.name} checked={checked} disabled={readOnly || busy || changeDisabled || item.locked || (item.disabled && !checked)} lockedReason={lockedReason} onCheckedChange={(on) => toggleMany([item.id], on)} />
             <label className={styles.multiStack} htmlFor={inputId}>
               <span className={styles.multiName} title={item.name}>
-                {hasFolders ? <FolderDot folder={folderOf(item, folders)} /> : null}
+                {hasFolders && !item.isDefault && itemHasFolderInfo(item) ? <FolderDot folder={folderOf(item, folders)} /> : null}
                 <span className={styles.multiNameText}>{item.name}</span>
               </span>
               {item.meta || rowExtra ? <small className={styles.multiSub}>{item.meta ? <span className={styles.multiSubText} title={item.meta}>{item.meta}</span> : null}{rowExtra ? rowExtra(item) : null}</small> : null}
@@ -249,7 +253,7 @@ export function EntityMultiSelect({ items, folders = [], foldersFailed = false, 
           return <div key={item.id} className={styles.multiRow} data-selected={checked || undefined} data-disabled={item.disabled || undefined}>
             <Checkbox id={inputId} aria-label={item.name} checked={checked} disabled={readOnly || busy || changeDisabled || item.locked || (item.disabled && !checked)} lockedReason={lockedReason} onCheckedChange={(on) => toggleMany([item.id], on)} />
             <label className={styles.multiName} htmlFor={inputId} title={item.name}>
-              {hasFolders ? <FolderDot folder={folderOf(item, folders)} /> : null}
+              {hasFolders && !item.isDefault && itemHasFolderInfo(item) ? <FolderDot folder={folderOf(item, folders)} /> : null}
               <span className={styles.multiNameText}>{item.name}</span>
             </label>
             {rowExtra ? <span className={styles.multiExtra}>{rowExtra(item)}</span> : null}
@@ -407,10 +411,22 @@ export function describePicked(items: EntityPickerItem[], folders: EntityPickerF
 
 /** 画面の欄。「選んだもの（印・名前・補足）＋［選ぶ］／［変える］」の1行。押すと窓が開く。 */
 export function EntityPickerField(props: SingleField | MultiField) {
-  const { label, noun, icon, items, folders = [], foldersFailed, onOpen, state, placeholder, disabled = false, disabledReason, lockedReason, readOnly = false, invalid = false, createHref, createLabel, description, id, buttonRef, describedBy } = props
+  const { label, noun, icon, onOpen, state, placeholder, disabled = false, disabledReason, lockedReason, readOnly = false, invalid = false, createHref, createLabel, description, id, buttonRef, describedBy } = props
+  const [open, setOpen] = useState(props.defaultOpen ??false)
+  const accountFolders = useHqAccountFolders(open && props.kind === 'line_account')
+  const items = props.kind === 'line_account' ? props.items.map(item => {
+    const membership = accountFolders.membership?.get(item.id)
+    return membership ? { ...item, folderId: membership.folderId } : item
+  }) : props.items
+  const account = useMaybeAccount()
+  const folderData = useEntityFolders(props.kind ?? 'staff', props.folderAccountId === undefined ? account?.selectedAccountId : props.folderAccountId)
+  const hasSuppliedFolders = Boolean(props.folders?.length)
+  const hasFolderInfo = items.every(item => item.isDefault) || items.some(item => item.folderId !== undefined || item.folderIds !== undefined)
+  const folders = props.kind === 'line_account' ? accountFolders.membership ? accountFolders.folders : [] : hasSuppliedFolders ? props.folders! : hasFolderInfo ? folderData.folders ?? props.folders ?? [] : []
+  const foldersFailed = props.kind === 'line_account' ? accountFolders.failed : props.foldersFailed || (!hasSuppliedFolders && hasFolderInfo && folderData.failed)
   const canChangeNow = usePickerChangeAccess({ canChangeNow: props.canChangeNow, disabled, lockedReason })
   const changeDisabled = props.canChangeNow ? !lockedReason && (disabled || (!readOnly && props.canChangeNow() === false)) : disabled
-  const [open, setOpen] = useState(props.defaultOpen ??false)
+  useEffect(() => { if (open && props.kind && !hasSuppliedFolders && hasFolderInfo) folderData.load() }, [open, props.kind, hasSuppliedFolders, hasFolderInfo, folderData.load])
   const title = props.title ?? `${noun}を選ぶ`
   const picked = describePicked(items, folders, props.value, props.multiple ? props.unit : undefined, props.multiple ? props.summarize : undefined, props.multiple ? undefined : noun, props.candidatesStatus)
   const pickedColor = props.multiple ? undefined : items.find(item => item.id === props.value)?.color

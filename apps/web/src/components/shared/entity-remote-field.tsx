@@ -21,12 +21,12 @@ export async function loadEntityCandidates(kind: RemoteEntityKind, accountId: st
   if (kind === 'friend_field') {
     const response = await api.friendFields.list(accountId)
     if (!response.success) throw new Error('友だち情報欄を読み込めませんでした')
-    return response.data.map((row) => ({ id: row.id, name: row.name }))
+    return toPickerItems('friend_field', response.data)
   }
   if (kind === 'automation') {
     const response = await api.automations.list({ accountId })
     if (!response.success) throw new Error('ルールを読み込めませんでした')
-    return response.data.map((row) => ({ id: row.id, name: row.name }))
+    return toPickerItems('automation', response.data)
   }
   if (kind === 'conversion') {
     const to = jstDate()
@@ -36,7 +36,7 @@ export async function loadEntityCandidates(kind: RemoteEntityKind, accountId: st
     do {
       const response = await api.conversions.definitions({ lineAccountId: accountId, from, to, sort: 'name_asc', limit: 100, cursor })
       if (!response.success) throw new Error('成果地点を読み込めませんでした')
-      items.push(...response.data.items.filter((row) => row.status !== 'stopped').map((row) => ({ id: row.id, name: row.name })))
+      items.push(...toPickerItems('conversion', response.data.items.filter((row) => row.status !== 'stopped')))
       const next = response.data.pagination?.nextCursor ?? undefined
       if (next && next === cursor) throw new Error('候補の続きを読み込めませんでした')
       cursor = next

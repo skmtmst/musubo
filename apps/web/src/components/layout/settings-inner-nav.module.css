@@ -25,7 +25,7 @@
 }
 
 /* 設定の型では、左列の幅に余白を含め、隣の本文が24pxの余白を持つ。 */
-:global([data-page-template='settings'] [data-template-region='navigation']) > .inline {
+:global([data-page-template='settings'] [data-template-region='navigation']) .inline {
   box-sizing: border-box;
   border-right: 0;
   box-shadow: var(--tpl-setnav-divider);
@@ -135,3 +135,6 @@
 }
 
 .child.itemActive { font-weight: 600; }
+
+/* 畳んだ目次は横並びの欄ではないため、右の縦線と固定幅を持たない。 */
+:global([data-settings-collapsed]) .inline.inline { width: auto; max-width: 100%; padding: 0; border-right: 0; box-shadow: none; }
