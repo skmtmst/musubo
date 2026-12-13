@@ -7,6 +7,7 @@ import InboxFilterPanel from '@/components/chats/inbox-filter-panel';
 import SavedViewDialog, { type SavedViewDraft, type SavedViewSaveResult } from '@/components/chats/saved-view-dialog';
 import Avatar from '@/components/shared/avatar';
 import Button from '@/components/shared/button';
+import HelpTip from '@/components/shared/help-tip';
 import IconButton from '@/components/shared/icon-button';
 import MenuPortal, { SavedSearchMenuSurface } from '@/components/shared/menu-portal';
 import { INBOX_EMAIL_LOAD_MORE_LABEL, INBOX_LOAD_MORE_LABEL, InboxChannelRow, InboxHistoryButton, InboxListAttention, InboxListHeader, InboxListHeadline, InboxListRow, InboxListSearch } from '@/components/shared/inbox-list';
@@ -37,7 +38,7 @@ import { chatListPreview } from './list-preview';
 import styles from './list-parts.module.css';
 import { savedViewSummary } from './saved-view-summary';
 import { normalizeSavedViewConditions } from './saved-view-types';
-import { SlaBadge, assigneeLabel, type ChatSlaFields } from './sla';
+import { SlaBadge, assigneeLabel, isSlaOpen, type ChatSlaFields } from './sla';
 
 type Props = {
   unreadOnly: boolean
@@ -159,6 +160,9 @@ export default function InboxList({ selectedInstagramKey, handleSelectInstagram,
       aria-label="受信箱のクイック絞り込み"
     >
       <InboxListHeadline><PageTitle>受信箱</PageTitle>
+        <HelpTip label="未読・未対応・期限の説明">
+          {'未読は、自分がまだ読んでいない会話です。左メニューの赤丸は自分の未読会話数です。未対応は、対応状況が「未対応」の会話です。読んでも対応状況は変わりません。対応済みの会話に期限の札は出ません。未読と未対応は別の集計で、対象の経路や絞り込みも異なるため、件数は一致するとは限りません。'}
+        </HelpTip>
         {/*
           設計 `xGLVe` は「絞り込み」と「保存した検索」を右に並べ、押すと
           右から420pxのパネルが出る（`bXyEA`）。
@@ -608,8 +612,8 @@ export default function InboxList({ selectedInstagramKey, handleSelectInstagram,
           const rows: ChatListWindowItem[] = []
           if (slaEnabled) {
             // 期限が近い順（過ぎた物が先）。期限の無い行・メールは後ろへ。「期限超過」は期限を過ぎた行だけ。
-            const dueOf = (chat: ChatSlaFields) => (chat.slaDueAt ? Date.parse(chat.slaDueAt) : Infinity)
-            const linePicked = (quickFilter === 'overdue' ? chats.filter((chat) => (chat as ChatSlaFields).slaState === 'overdue') : chats)
+            const dueOf = (chat: ChatSlaFields) => (isSlaOpen(chat) && chat.slaDueAt ? Date.parse(chat.slaDueAt) : Infinity)
+            const linePicked = (quickFilter === 'overdue' ? chats.filter((chat) => isSlaOpen(chat) && (chat as ChatSlaFields).slaState === 'overdue') : chats)
             const keyed = new Set(linePicked.map(inboxChatKey))
             const lineByDue = lineRows.filter((row) => keyed.has(row.key)).sort((a, b) => dueOf(chats.find((chat) => inboxChatKey(chat) === a.key) as ChatSlaFields) - dueOf(chats.find((chat) => inboxChatKey(chat) === b.key) as ChatSlaFields))
             rows.push(...lineByDue, ...(quickFilter === 'overdue' ? [] : mailRows))

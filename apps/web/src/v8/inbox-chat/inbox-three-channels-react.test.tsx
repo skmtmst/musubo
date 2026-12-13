@@ -11,8 +11,14 @@ vi.mock('./inbox-reply-composer', () => ({ default: ({ messageContent, setMessag
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: nav.accountId, selectedAccount: { id: nav.accountId }, loading: false, refreshAccounts: vi.fn() }) }))
 const success = (data: unknown, extra = {}) => new Response(JSON.stringify({ success: true, data, ...extra }), { headers: { 'Content-Type': 'application/json' } })
 const email = accountEmailFixtures('A')
+let deadlineRows = false
+let deadlineEnabled = false
 const rows = () => {
   const common = { id: 'opaque', lineAccountId: nav.accountId, status: 'unread', revision: 1, operatorId: null, friendPictureUrl: null, isUnread: true, lastMessageDirection: 'incoming', lastMessageType: 'text', lastMessageAt: new Date().toISOString(), createdAt: new Date().toISOString(), lastMessageContent: '見本のメッセージ' }
+  if (deadlineRows) return [
+    { ...common, id: 'done', channel: 'line', friendId: 'done', friendName: '対応済みの相手', status: 'resolved', slaState: 'overdue', slaDueAt: new Date(Date.now() - 60000).toISOString() },
+    { ...common, id: 'waiting', channel: 'line', friendId: 'waiting', friendName: '未対応の相手', slaState: 'overdue', slaDueAt: new Date(Date.now() - 60000).toISOString() },
+  ]
   return [
     { ...common, channel: 'line', friendId: 'line-sender', friendName: 'LINEの相手' },
     { ...common, channel: 'instagram', instagramId: 'business', friendId: 'ig-sender', friendName: 'IGの相手' },
@@ -23,7 +29,7 @@ let requests: { url: URL; method: string }[]
 let nextPage: boolean
 let failList: boolean
 beforeEach(() => {
-  nav.query = ''; nav.accountId = 'A'; nav.push.mockReset(); nav.replace.mockReset(); requests = []; nextPage = false; failList = false
+  deadlineRows = false; deadlineEnabled = false; nav.query = ''; nav.accountId = 'A'; nav.push.mockReset(); nav.replace.mockReset(); requests = []; nextPage = false; failList = false
   clearApiReadCache(); forgetStaffIdentity()
   vi.stubGlobal('ResizeObserver', undefined)
   vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('1440'), addEventListener() {}, removeEventListener() {} }))
@@ -45,7 +51,7 @@ beforeEach(() => {
     if (url.pathname === '/api/instagram/conversations/ig-sender') return success({ messages: [{ id: 'incoming', direction: 'incoming', content: 'Instagram本文', createdAt: new Date().toISOString() }], replyState: 'ready', pendingReply: null, lateEchoNotice: null, reconciliationWarning: null })
     if (url.pathname === '/api/chats/quick-counts') return success({ all: 3, reply: 3, overdue: 0, line: { all: 1, reply: 1, overdue: 0 }, instagram: { all: 1, reply: 1, overdue: 0 }, email: { all: 1, reply: 1, overdue: 0 } })
     if (url.pathname === '/api/chats/stats') return success({ total: 3, unread: 3, assigneeUnread: [] })
-    if (url.pathname.includes('/inbox-routing')) return success({ enabled: false })
+    if (url.pathname === '/api/inbox/routing-settings') return success({ enabled: deadlineEnabled })
     if (method !== 'GET') return success({})
     return success([])
   })
@@ -121,4 +127,30 @@ it('URLのIG相手が一覧の先頭ページに無くても明示した組で�
   view.rerender(<ChatsPage />)
   await screen.findByText('Instagram本文')
   expect(requests.some(row => row.url.pathname.includes('/friends/ig-sender'))).toBe(false)
+})
+
+it('同じ期限超過でも対応済みには札を出さず、未読と未対応の説明を開ける', async () => {
+  deadlineRows = true
+  render(<ChatsPage />)
+  const done = await screen.findByRole('button', { name: '対応済みの相手' })
+  const waiting = await screen.findByRole('button', { name: '未対応の相手' })
+  expect(done.querySelector('[data-sla-badge]')).toBeNull()
+  expect(waiting.querySelector('[data-sla-badge="danger"]')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: '未読・未対応・期限の説明' }))
+  expect(screen.getByRole('note').textContent).toContain('自分がまだ読んでいない会話')
+  expect(screen.getByRole('note').textContent).toContain('読んでも対応状況は変わりません')
+  expect(screen.getByRole('note').textContent).toContain('件数は一致するとは限りません')
+})
+
+it('期限を使う店でも対応済みを急ぎの会話より後ろへ置き、期限超過には含めない', async () => {
+  deadlineRows = true; deadlineEnabled = true; nav.query = 'channel=line'
+  render(<ChatsPage />)
+  await screen.findByText('並び順：期限が近い順（過ぎた物が先）')
+  await screen.findByRole('button', { name: '対応済みの相手' })
+  const names = () => [...document.querySelectorAll('button[aria-labelledby^="chat-row-name-"]')].map(row => row.getAttribute('aria-labelledby'))
+  expect(names()).toEqual(['chat-row-name-waiting', 'chat-row-name-done'])
+  fireEvent.click(screen.getByRole('button', { name: '絞り込み' }))
+  fireEvent.click(await screen.findByRole('button', { name: '期限で絞り込む' }))
+  fireEvent.click((await screen.findByRole('option', { name: /期限超過/ })).querySelector('button')!)
+  await waitFor(() => expect(names()).toEqual(['chat-row-name-waiting']))
 })
