@@ -1858,3 +1858,6 @@
 - [テンプレート編集の空プレビュー修正（DS-056）](release-log/unreleased/0000-kenta-template-empty-preview-ds056-1212.md)
 
 - [テンプレートの編集・複製の修正](release-log/unreleased/0000-kenta-fix-gw17.md)
+
+- [差し込み列車の反映履歴](release-log/unreleased/0000-kenta-train-insert-1214.md)
+- [差し込み欄の接続履歴の原本](release-log/unreleased/0000-kenta-insert-d8-1212.md)
