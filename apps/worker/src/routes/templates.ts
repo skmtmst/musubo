@@ -1,5 +1,6 @@
 import { maskInterpolationTokensForValidation } from '@line-crm/shared';
 import { maskMessageTextPropertiesForValidation } from '../services/interpolation-placement.js';
+import { readTemplateMessageBubbles } from './template-message-bubbles-input.js';
 import { prepareQuestionActions } from '../services/question-choice-actions.js';
 import { logger } from '@line-crm/shared/server';
 import { withStyleSampleMetadata } from '../services/style-sample-metadata.js';
@@ -489,6 +490,7 @@ templates.post('/api/templates', requireDeliveryAccess('templates'), inputJsonBo
       category?: string;
       messageType: string;
       messageContent: string;
+      messageBubbles?: unknown;
       question?: unknown;
       questionStatus?: 'draft' | 'published';
       folderId?: string | null;
@@ -520,6 +522,26 @@ templates.post('/api/templates', requireDeliveryAccess('templates'), inputJsonBo
     if (!options.ok) return inputError(c, { success: false, error: options.error }, 400, ["carouselActions","carouselTapLimitMode","carouselTapLimitText"]);
     const question = readQuestionPayload(body as unknown as Record<string, unknown>);
     if (!question.ok) return inputError(c, { success: false, error: question.error }, 422, ["messageContent"]);
+    let bubbles: ReturnType<typeof readTemplateMessageBubbles>;
+    try {
+      bubbles = readTemplateMessageBubbles(body.messageBubbles);
+      if (bubbles && question.question) throw new Error('質問と複数通の本文は同時に指定できません');
+      if (bubbles) {
+        body.messageType = bubbles.parts[0].messageType;
+        body.messageContent = bubbles.parts[0].messageContent;
+        for (const part of bubbles.parts) {
+          for (const check of [checkCarousel, checkImageTemplate, checkStructuredSize]) {
+            const result = check(part.messageType, part.messageContent);
+            if (!result.ok) throw new Error(result.error);
+          }
+          const tree = part.messageType === 'text' ? null : JSON.parse(part.messageContent);
+          const error = await validateTapExtraReferences(c.env.DB, tree, body.accountId ?? null);
+          if (error) throw new Error(error);
+        }
+      }
+    } catch (error) {
+      return inputError(c, { success: false, error: error instanceof Error ? error.message : '各通の本文を確認してください' }, 422, ['messageBubbles']);
+    }
     const questionActionError = await prepareQuestionActions(c.env.DB, question.question, body.accountId ?? null);
     if (questionActionError) return inputError(c, { success: false, error: questionActionError }, 422, ["question"]);
     if (question.question) question.questionJson = JSON.stringify(question.question);
@@ -546,6 +568,7 @@ templates.post('/api/templates', requireDeliveryAccess('templates'), inputJsonBo
       ...body,
       folderId: folder.folderId ?? null,
       lineAccountId: body.accountId,
+      messageBubblesJson: bubbles?.json,
       ...options.value,
       questionJson: question.questionJson,
       questionStatus: body.questionStatus,
@@ -556,7 +579,7 @@ templates.post('/api/templates', requireDeliveryAccess('templates'), inputJsonBo
     });
     // 作成の返しも更新と同じ形にする。将来使うときにハマらないため。
     // 作った直後は未公開(版0・公開日時なし・下書きあり)。
-    return c.json({ success: true, data: { id: item.id, name: item.name, category: item.category, messageType: item.message_type, messageContent: item.message_content, question: questionValue(item.question_json), questionStatus: item.question_status, folderId: item.folder_id ?? null, hasDraft: true, publishedVersion: 0, publishedAt: null, draftRevision: 1, createdAt: item.created_at, updatedAt: item.updated_at } }, 201);
+    return c.json({ success: true, data: { id: item.id, name: item.name, category: item.category, messageType: item.message_type, messageContent: item.message_content, messageBubbles: item.message_bubbles_json ? JSON.parse(item.message_bubbles_json) : null, question: questionValue(item.question_json), questionStatus: item.question_status, folderId: item.folder_id ?? null, hasDraft: true, publishedVersion: 0, publishedAt: null, draftRevision: 1, createdAt: item.created_at, updatedAt: item.updated_at } }, 201);
   } catch (err) {
     if (err instanceof MediaReferenceAccountError) {
       return inputError(c, { success: false, error: '別のLINEアカウントのメディアは使用できません' }, 422, ["messageContent"]);
