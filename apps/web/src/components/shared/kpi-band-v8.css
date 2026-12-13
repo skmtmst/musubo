@@ -274,9 +274,11 @@ html:root [data-kpi-strip][data-kpi-appearance='cards'] [data-kpi-sparkline] {
   html:root [data-kpi-strip][data-kpi-appearance='cards'] [data-design-version] > :first-child > * { grid-column: 2; grid-row: 1; }
   html:root [data-kpi-strip][data-kpi-appearance='cards'] [data-design-version] > :first-child > [data-kpi-label] { grid-column: 1 / -1; }
   html:root [data-kpi-strip][data-kpi-appearance='cards'] [data-design-version]:has(> :first-child > :not([data-kpi-label], [data-kpi-badge])) > :first-child > [data-kpi-label] { grid-column: 1; }
-  html:root [data-kpi-strip][data-kpi-appearance='cards'] [data-design-version] > :first-child > [data-kpi-badge],
-  html:root [data-kpi-strip][data-kpi-appearance='cards'] [data-design-version] > [data-unit-spacing] > [data-kpi-delta-slot] { grid-column: 2; grid-row: 2; align-self: center; justify-self: end; }
-  html:root [data-kpi-strip][data-kpi-appearance='cards'] [data-design-version] > [data-unit-spacing] > p:first-child { grid-column: 1; grid-row: 2; min-width: 0; }
+  html:root [data-kpi-strip][data-kpi-appearance='cards'] [data-design-version] > :first-child > [data-kpi-badge] { grid-column: 2; grid-row: 2; align-self: center; justify-self: end; }
+  html:root [data-kpi-strip][data-kpi-appearance='cards'] [data-design-version] > [data-unit-spacing]:not(:has(> :is([data-kpi-delta-slot]:not(:empty), [data-kpi-action-slot]))) > p:first-child { grid-column: 1; grid-row: 2; min-width: 0; }
+  html:root [data-kpi-strip][data-kpi-appearance='cards'] [data-design-version] > [data-unit-spacing]:has(> :is([data-kpi-delta-slot]:not(:empty), [data-kpi-action-slot])) {
+    display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--space-8); row-gap: var(--space-4); grid-column: 1 / -1;
+  }
   html:root [data-kpi-strip][data-kpi-appearance='cards'] [data-kpi-detail] { flex-wrap: wrap; row-gap: var(--space-4); }
   html:root [data-kpi-strip][data-kpi-appearance='cards'] [data-kpi-detail] > span:first-child { flex-basis: 100%; }
   html:root [data-kpi-strip][data-kpi-appearance='cards'] [data-kpi-detail] > a,

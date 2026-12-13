@@ -434,5 +434,119 @@ test('札のない数や日時の文字縮小には従来の見積もりを使�
     assert.equal(ecNext.rowChars, 9.99, '安全側の折り返し見積もり(9.99)は別変数に持つ')
     const expectedFont = Math.min(34, ecNext.contentWidth / (9.35 * 0.62))
     assert.ok(Math.abs(ecNext.fontSize - expectedFont) <= 0.05 && ecNext.fontSize > 27.5, `EC1152の次の配信は直す前の文字サイズを保つ（actual=${ecNext.fontSize}, expected=${expectedFont}）`)
+    await page.close()
+    page = null
+
+    styleDashboardMock('PUT', '/api/dashboard/style', new URLSearchParams(), { style: 'standard' })
+    page = await openPage(adapter, { baseUrl, route: '/', width: 1152, stable: true, requireSuccess: true })
+    await page.locator('[data-kpi-strip][data-kpi-appearance="cards"]').first().waitFor()
+    await page.evaluate((entries) => {
+      const strip = document.querySelector('[data-kpi-strip][data-kpi-appearance="cards"]')
+      const cards = [...strip.querySelectorAll(':scope > [data-design-version]')]
+      const templateChip = strip.querySelector('[data-kpi-delta-slot] > *').cloneNode(true)
+      const templateSlotClass = strip.querySelector('[data-kpi-delta-slot]')?.className || ''
+      entries.forEach((entry, index) => {
+        const card = cards[index]
+        if (!card || !entry) return
+        card.querySelector('[data-kpi-badge]')?.remove()
+        const fit = card.querySelector('[data-kpi-fit]')
+        const num = card.querySelector('[data-kpi-number]')
+        const unit = card.querySelector('[data-kpi-unit]')
+        if (unit) unit.remove()
+        num.textContent = entry.text
+        fit.style.setProperty('--kpi-fit-chars', String(entry.fitChars))
+        fit.style.setProperty('--kpi-fit-unit', '0px')
+        fit.style.setProperty('--kpi-row-chars', String(entry.rowChars))
+        fit.style.setProperty('--kpi-row-unit', '0px')
+        let slot = card.querySelector('[data-kpi-delta-slot]')
+        if (!slot) {
+          slot = document.createElement('span')
+          slot.setAttribute('data-kpi-delta-slot', '')
+          slot.className = templateSlotClass
+          fit.append(slot)
+        }
+        const chip = templateChip.cloneNode(true)
+        const spans = [...chip.querySelectorAll('span')]
+        if (spans[0]) spans[0].textContent = entry.delta
+        for (const extra of spans.slice(1)) extra.remove()
+        slot.replaceChildren(chip)
+      })
+    }, [
+      { text: '3→4通目', delta: '+12', fitChars: kpiFitChars('3→4通目'), rowChars: kpiRowChars('3→4通目') },
+      { text: '2026/12/13', delta: '+12', fitChars: kpiFitChars('2026/12/13'), rowChars: kpiRowChars('2026/12/13') },
+    ])
+
+    for (const width of [1152, 1171]) {
+      await page.setViewportSize({ width, height: 900 })
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+      const presence = (await page.evaluate(inspectKpiNumberPresence)).filter(item => item.presentation === 'band')
+      for (const item of presence) {
+        assert.deepEqual(assessKpiNumberPresence(item), [], `cards型4列 ${width}px (${item.title})：数字と札が重ならない`)
+      }
+      const states = await page.evaluate(() => {
+        const strip = document.querySelector('[data-kpi-strip][data-kpi-appearance="cards"]')
+        return [...strip.querySelectorAll(':scope > [data-design-version]')].map((card, index) => {
+          const fit = card.querySelector('[data-kpi-fit]')
+          const num = card.querySelector('[data-kpi-number]')
+          const value = card.querySelector('[data-kpi-fit] > p')
+          const chip = card.querySelector('[data-kpi-delta-slot] > *')
+          const cardCs = getComputedStyle(card)
+          const contentWidth = card.getBoundingClientRect().width - parseFloat(cardCs.paddingInlineStart) - parseFloat(cardCs.paddingInlineEnd)
+          const nr = num.getBoundingClientRect()
+          const vr = value.getBoundingClientRect()
+          const cr = chip ? chip.getBoundingClientRect() : null
+          const overlapX = cr ? Math.max(0, Math.min(nr.right, cr.right) - Math.max(nr.left, cr.left)) : 0
+          const overlapY = cr ? Math.max(0, Math.min(nr.bottom, cr.bottom) - Math.max(nr.top, cr.top)) : 0
+          return {
+            index,
+            text: num.textContent,
+            fontSize: parseFloat(getComputedStyle(num).fontSize),
+            fitChars: Number(fit.style.getPropertyValue('--kpi-fit-chars')),
+            contentWidth,
+            hasChip: Boolean(cr),
+            beside: cr ? cr.top < vr.bottom - 1 : false,
+            overlapArea: Math.round(overlapX * overlapY * 100) / 100,
+          }
+        })
+      })
+      assert.equal(states[0].fontSize, 34, `cards型4列 ${width}px (3→4通目)は34pxを保つ`)
+      for (const target of states.slice(0, 2)) {
+        const expectedTargetFont = Math.min(34, target.contentWidth / (target.fitChars * 0.62))
+        assert.equal(target.overlapArea, 0, `cards型4列 ${width}px (${target.text})は札と重ならない`)
+        assert.equal(target.beside, false, `cards型4列 ${width}px (${target.text})は安全幅が足りない札を次の段へ送る`)
+        assert.ok(Math.abs(target.fontSize - expectedTargetFont) <= 0.05, `cards型4列 ${width}px (${target.text})は従来の縮小計算の文字サイズを保つ`)
+      }
+      const shortCard = states[3]
+      assert.equal(shortCard.fontSize, 34, `cards型4列 ${width}px の短い数は34pxを保つ`)
+      assert.equal(shortCard.beside, true, `cards型4列 ${width}px の収まる札は数字の横に残る`)
+      assert.equal(shortCard.overlapArea, 0, `cards型4列 ${width}px の短い数も札と重ならない`)
+    }
+
+    await page.setViewportSize({ width: 1152, height: 900 })
+    const faultOverlap = await page.evaluate(() => {
+      const strip = document.querySelector('[data-kpi-strip][data-kpi-appearance="cards"]')
+      const card = strip.querySelector(':scope > [data-design-version]')
+      const fit = card.querySelector('[data-kpi-fit]')
+      const val = fit.querySelector('p')
+      const slot = card.querySelector('[data-kpi-delta-slot]')
+      const num = card.querySelector('[data-kpi-number]')
+      const chip = slot.querySelector(':scope > *')
+      fit.style.display = 'contents'
+      val.style.gridColumn = '1'
+      val.style.gridRow = '2'
+      slot.style.gridColumn = '2'
+      slot.style.gridRow = '2'
+      const nr = num.getBoundingClientRect()
+      const cr = chip.getBoundingClientRect()
+      const overlapX = Math.max(0, Math.min(nr.right, cr.right) - Math.max(nr.left, cr.left))
+      const overlapY = Math.max(0, Math.min(nr.bottom, cr.bottom) - Math.max(nr.top, cr.top))
+      fit.style.removeProperty('display')
+      val.style.removeProperty('grid-column')
+      val.style.removeProperty('grid-row')
+      slot.style.removeProperty('grid-column')
+      slot.style.removeProperty('grid-row')
+      return overlapX * overlapY
+    })
+    assert.ok(faultOverlap > 100, 'cards型の折り返しを外してgrid固定に戻すと3→4通目と札の重なりを検出する')
   } finally { await page?.close(); await browser.close(); styleDashboardMock('PUT', '/api/dashboard/style', new URLSearchParams(), { style: 'standard' }) }
 })
