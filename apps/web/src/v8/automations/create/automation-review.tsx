@@ -63,7 +63,7 @@ export function AutomationReview({
   return (    <div className={styles.side} aria-label="決めごとの確認">
       <Card variant="aside" aria-label="いまの決めごとを文章にすると">
         <h2 className={styles.sideTitle}>いまの決めごとを文章にすると</h2>
-        {/* この文章のとおりに動く。おかしいと感じたら、左の3つを見直す。 */}
+        {/* この文章のとおりに動く。おかしいと感じたら、左の4つを見直す。 */}
         <p className={styles.sideBody}>{ruleSentence}</p>
       </Card>
 
@@ -116,7 +116,7 @@ export function AutomationReview({
             onChange={setTestFriendId} id="v8-test-friend"
           /></SaveErrorField></Field>
         {canEdit ? (
-          <div>
+          <div className={styles.testAction}>
             <Button
               onClick={() => void askOnePersonTest()}
               disabled={saving || testing || preparingTest || !savedDraft || !testFriendId.trim() || !!savedDraft.followupManagement}

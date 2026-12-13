@@ -336,6 +336,15 @@
   align-items: center;
   gap: var(--tpl-body-gap);
 }
+.testAction {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--tpl-fa-ed-field-gap);
+}
+.testAction > [role='status'] {
+  text-align: left;
+}
 
 /* 窓の中身。 */
 .dialogBody {

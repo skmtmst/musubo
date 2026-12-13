@@ -1844,3 +1844,4 @@
 - [クーポン作成・編集の画像欄を全幅にした反映履歴](release-log/unreleased/0000-kenta-fix-ds055.md) — 反映履歴、確認 2026-12-13。
 - [友だち追加時の配信の確認画面で設定要約を1か所にまとめた反映履歴](release-log/unreleased/0000-kenta-fix-ds065.md) — 反映履歴、確認 2026-12-13。
 - [LINE来店フォローの見本上端をそろえた反映履歴](release-log/unreleased/0000-kenta-fix-ds071.md) — 反映履歴、確認 2026-12-13。
+- [オートメーション下書きの手順番号とテスト案内配置の修正](release-log/unreleased/0000-kenta-fix-ds087-1213.md)

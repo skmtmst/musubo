@@ -185,7 +185,7 @@ export function AutomationFields({
 
       <Card variant="form" gap="normal" aria-label="だれに動かしますか">
         <div className={styles.cardHead}>
-          <h2 className={styles.cardTitle}>だれに動かしますか</h2>
+          <h2 className={styles.cardTitle}>{isDraft ? '3. だれに動かしますか' : 'だれに動かしますか'}</h2>
         </div>
         {unknownCondition ? <Notice tone="warn">{UNKNOWN_CONDITION_REASON}</Notice> : null}
         {conditionUnreadable ? (
@@ -217,7 +217,7 @@ export function AutomationFields({
 
       <Card variant="form" gap="normal" aria-label="何をするか">
         <div className={styles.cardHead}>
-          <h2 className={styles.cardTitle}>{isDraft ? '3. 何をするか' : '何をするか'}</h2>
+          <h2 className={styles.cardTitle}>{isDraft ? '4. 何をするか' : '何をするか'}</h2>
           <p className={styles.cardDesc}>上から順に動きます</p>
         </div>
         <ActionList<ActionDraft> value={actions} onChange = {setActions} readOnly ={!canEdit} idOf={row => String(row.key)} addId="v8-add-action" editingId={editingActionKey === null ? null : String(editingActionKey)}
