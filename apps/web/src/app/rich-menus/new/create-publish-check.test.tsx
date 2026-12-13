@@ -73,7 +73,7 @@ describe('リッチメニューの公開前確認', () => {
   it('実機確認を記録し、確認済みならその結果を表示する', async () => {
     const state = context()
     await act(async () => { root.render(renderPublishStep(state)) })
-    expect(host.textContent).toContain('管理画面の見本だけでは公開できません')
+    expect(host.textContent).toContain('押さなくても公開できます')
     await act(async () => { buttons('スマホで見た')[0].click() })
     expect(state.recordSeen).toHaveBeenCalledOnce()
     await act(async () => { root.render(renderPublishStep(context({ checks: { ...state.checks!, device: { state: 'ok', at: null } } }))) })

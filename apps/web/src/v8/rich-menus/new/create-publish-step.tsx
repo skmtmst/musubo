@@ -446,7 +446,7 @@ export function renderPublishStep({ accountId, aggregateOnly, areaActionSummary,
         <Card variant="form" gap="normal">
           <div className={`flex flex-col ${styles.stackCompact}`}>
             <SectionHeader title="公開の前の確認" />
-            <p className={styles.cardNote} title={checks && isNonNegativeFinite(checks.pages.count) && isNonNegativeFinite(checks.pages.max) ? `ページ数: ${Math.trunc(checks.pages.count)} / ${Math.trunc(checks.pages.max)}${checks.pages.state === 'ng' ? '（上限を超えています）' : ''}` : undefined}>3つそろうと公開できます</p>
+            <p className={styles.cardNote} title={checks && isNonNegativeFinite(checks.pages.count) && isNonNegativeFinite(checks.pages.max) ? `ページ数: ${Math.trunc(checks.pages.count)} / ${Math.trunc(checks.pages.max)}${checks.pages.state === 'ng' ? '（上限を超えています）' : ''}` : undefined}>2つそろうと公開できます</p>
           </div>
           {!reviewSizeKnown ? (
             <Notice tone="danger">メニューのサイズを確認できないため公開できません。</Notice>
@@ -487,15 +487,13 @@ export function renderPublishStep({ accountId, aggregateOnly, areaActionSummary,
                 </span>
               </li>
               <li className={styles.checkRow}>
-                {checks.device.state === 'ok'
-                  ? <CheckIcon state="ok" />
-                  : <CircleAlert className={`${styles.checkIcon} ${styles.checkIconWarn}`} aria-hidden />}
+                <CheckIcon state={checks.device.state === 'ok' ? 'ok' : 'yet'} />
                 <div className={styles.checkBody}>
-                  <p className={styles.checkName}>スマホの LINE で見た</p>
+                  <p className={styles.checkName}>スマホの LINE で見た（任意）</p>
                   <p className={styles.checkNote}>
                     {checks.device.state === 'ok'
                       ? `スマホの実機で確認済みです${checks.device.at ? `（${formatDateTime(checks.device.at)}）` : ''}。`
-                      : '管理画面の見本だけでは公開できません。スマホで見た担当者が押します'}
+                      : '押さなくても公開できます'}
                     {!host && group && (canManageRole(staffRole))
                       ? <RichMenuTestApply key={`${accountId}:${group.id}`} groupId={group.id} accountId={group.accountId ?? ''} /> : null}
                   </p>

@@ -982,12 +982,11 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
     checks !== null &&
     checks.self.state === 'ok' &&
     checks.line.state === 'ok' &&
-    checks.device.state === 'ok' &&
     checks.pages.state === 'ok'
 
   /*
    * 予約公開は実行係（schedule executor）があとでLINEへ出す。
-   * 実機確認は「いま押す」の保全なので、予約時は自前+LINEの検査だけ求める。
+   * 実機確認は任意なので、すぐ公開も予約も自前+LINEの検査だけ求める。
    * （確定内容は保存時点の下書きスナップショットとして固定される）
    */
   const scheduleGateOk =

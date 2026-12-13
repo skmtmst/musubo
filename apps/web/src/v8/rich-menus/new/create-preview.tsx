@@ -51,7 +51,8 @@ export function MenuContent({
   }
   const dims = RICH_MENU_DIMENSIONS[size]
   const pct = (value: number, base: number) => (Number.isFinite(value) && base > 0 ? Math.max(0, Math.min(100, (value / base) * 100)) : 0)
-  const areaBoxes = areas && areas.length > 0 ? (
+  /* 画像には面の名前が描いてあるので、画像の上には線だけ重ねる（名前を重ねると二重に見える）。 */
+  const areaBoxes = (named: boolean) => areas && areas.length > 0 ? (
     <div className={styles.previewMenuAreas} aria-hidden="true">
       {areas.map((a, i) => (
         <span
@@ -63,7 +64,7 @@ export function MenuContent({
             width: `${pct(a.w, dims.width)}%`,
             height: `${pct(a.h, dims.height)}%`,
           }}
-        >{a.label ? <><AreaIcon intent={a.intent} size={16} presentation="preview" /><span className={styles.previewMenuAreaName}>{a.label}</span></> : null}</span>
+        >{named && a.label ? <><AreaIcon intent={a.intent} size={16} presentation="preview" /><span className={styles.previewMenuAreaName}>{a.label}</span></> : null}</span>
       ))}
     </div>
   ) : null
@@ -83,7 +84,7 @@ export function MenuContent({
         <div className={styles.previewMenuImage} data-rich-menu-size={size} style={{ aspectRatio: `${dims.width} / ${dims.height}` }}>
           {/* eslint-disable-next-line @next/next/no-img-element -- 認証つきの管理用URL */}
           <img width={dims.width} height={dims.height} src={imageUrl} alt="メニューの画像" />
-          {areaBoxes}
+          {areaBoxes(false)}
         </div>
       ) : (
         <div
@@ -91,7 +92,7 @@ export function MenuContent({
           data-rich-menu-size={size}
           style={{ aspectRatio: `${dims.width} / ${dims.height}` }}
         >
-          {areaBoxes}
+          {areaBoxes(true)}
           <span className={styles.previewMenuEmptyText}>
             画像を選ぶと、ここに出ます
             {areas && areas.length > 0 ? `（${areas.length}面）` : ''}

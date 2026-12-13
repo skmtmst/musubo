@@ -139,7 +139,7 @@ describe('公開の前の確認', () => {
       root.render(<RichMenuCreateV8 editGroupId="g1" />)
     })
     await flush()
-    expect(container.textContent).toContain('管理画面の見本だけでは公開できません')
+    expect(container.textContent).toContain('押さなくても公開できます')
 
     await click('スマホで見た')
     await flush()
