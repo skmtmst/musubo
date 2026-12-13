@@ -1,3 +1,4 @@
+- [業種ホームの5列の集計帯の段差修正履歴](release-log/unreleased/0000-kenta-fix-ds096-rest-1213.md)
 - [一覧列幅・標準ホーム・担当スタッフ割当表の表示修正履歴](release-log/unreleased/0000-kenta-shared-table-dashboard.md)
 - [統括の配る窓の修正履歴](release-log/unreleased/514-claude-hq-distribute-window.md)
 - [メール通知スイッチのつなぎ込みの修正履歴](release-log/unreleased/510-claude-notify-switch-wiring.md)
