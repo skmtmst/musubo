@@ -65,7 +65,7 @@ describe('投稿の種類の札', () => {
       root.render(<PostsBoard accountId="account-1" go={() => undefined} />)
       await settle()
     })
-    const rows = Array.from(container.querySelectorAll('[class*="postRow"]'))
+    const rows = Array.from(container.querySelectorAll('tbody tr'))
     expect(rows).toHaveLength(3)
     const chips = rows.map((row) => row.querySelector('span[class*="chip"]') as HTMLElement)
     expect(chips.map((chip) => chip.textContent)).toEqual(['最新情報', 'イベント', '特典'])

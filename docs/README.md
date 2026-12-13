@@ -1846,3 +1846,4 @@
 - [LINE来店フォローの見本上端をそろえた反映履歴](release-log/unreleased/0000-kenta-fix-ds071.md) — 反映履歴、確認 2026-12-13。
 - [オートメーション下書きの手順番号とテスト案内配置の修正](release-log/unreleased/0000-kenta-fix-ds087-1213.md)
 - [集まった回答画面の期間内0件案内とURLページ番号維持の反映履歴](release-log/unreleased/0000-kenta-gw18-1.md) — 反映履歴、確認 2026-12-13。
+- [Googleビジネスの投稿一覧の見出しと状態表示の修正](release-log/unreleased/0000-kenta-fix-ds112-1213.md)
