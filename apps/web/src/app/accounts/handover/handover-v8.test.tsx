@@ -5,6 +5,7 @@
  * 判断の保存・本人確認の小窓が動くこと。
  */
 import React, { act } from 'react'
+import { screen } from '@testing-library/react'
 import { createRoot, type Root } from 'react-dom/client'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -76,7 +77,7 @@ function buttonByText(text: string): HTMLButtonElement | undefined {
 }
 
 function dialog(): HTMLElement | null {
-  return document.querySelector('[role="alertdialog"], [role="dialog"]')
+  return screen.queryByRole('alertdialog') ?? screen.queryByRole('dialog')
 }
 
 function handoverDetail(over: Record<string, unknown> = {}) {

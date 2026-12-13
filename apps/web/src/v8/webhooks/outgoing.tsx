@@ -28,7 +28,7 @@ import Notice from '@/components/shared/notice'
 import ListState from '@/components/shared/list-state'
 import AccountRequiredState from '@/components/shared/account-required-state'
 import Select from '@/components/shared/select'
-import SegmentedControl from '@/components/shared/segmented'
+import { ListFilterChoices } from '@/components/shared/list-toolbar'
 import PageSizeSelect from '@/components/shared/page-size-select'
 import Pagination from '@/components/shared/pagination'
 import ManagedFolderPanel, { folderDotFor, managedFolderOptions } from '@/components/shared/managed-folder-panel'
@@ -464,7 +464,7 @@ export default function WebhooksOutgoingV8() {
 
   /* ===== 道具の段 ===== */
   const chips = (
-    <SegmentedControl
+    <ListFilterChoices
       aria-label="状態で絞り込む"
       value={chip}
       onChange={setChip}

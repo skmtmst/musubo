@@ -169,3 +169,4 @@ export type { AccountEmailStatus, AccountEmailConnection, AccountEmailIssue, Acc
 export { accountEmailFixtures } from './account-email-fixtures.js';
 
 export type { InboxChannel, InboxChannelFilter, InboxConversationTarget, InboxChannelCounts, InboxQuickCounts, InboxListCursor } from './inbox-channels.js';
+export type { BookingDayUnavailableReason } from './booking-availability.js';

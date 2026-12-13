@@ -79,7 +79,8 @@ vi.mock('@/lib/api', () => ({
   },
 }))
 
-vi.mock('@/v8/contents/media-direct-upload', () => ({
+vi.mock('@/v8/contents/media-direct-upload', async (importOriginal: () => Promise<typeof import('@/v8/contents/media-direct-upload')>) => ({
+  ...await importOriginal(),
   extractMediaMetadata: () => Promise.resolve({ width: 200, height: 100 }),
   fileMatchesMediaKind: () => true,
   mediaAcceptForKind: () => 'image/png',

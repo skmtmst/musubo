@@ -4,9 +4,10 @@ import { afterEach,expect,it,vi } from 'vitest'
 import { useState } from 'react'
 import { INITIAL_MENUS, initialMenuImageDataUri, initialMenuDestination, type AccountStyle } from '@line-crm/shared'
 import { InitialMenuChoice, type InitialMenuSelection } from './initial-menu-choice'
-const net=vi.hoisted(()=>({resources:vi.fn()}))
+const net=vi.hoisted(()=>({resources:vi.fn(),menus:vi.fn().mockResolvedValue({success:true,data:[{id:'whole',accountId:'a',folderId:'folder-a'}]})}))
+vi.mock('@/lib/api',()=>({api:{richMenuGroups:{list:net.menus},folders:{list:vi.fn().mockResolvedValue({success:true,data:[{id:'folder-a',name:'案内'}]})}}}))
 vi.mock('@/lib/api/helpers/styles',()=>({styleApi:net}))
-afterEach(()=>{cleanup();vi.resetAllMocks()})
+afterEach(()=>{cleanup();vi.clearAllMocks()})
 function Choice(){const [value,setValue]=useState<InitialMenuSelection>({value:'simple'});return <InitialMenuChoice accountId="a" style="restaurant" value={value} onChange={setValue}/>}
 it('4面のラベルと実PNGを示し、既存を選ぶ時はメニュー全体だけ選べる',async()=>{
  net.resources.mockResolvedValue({success:true,data:{items:[{id:'whole',name:'店で作ったメニュー',kind:'rich_menu'},{id:'image',name:'画像だけ',kind:'image'}]}})
@@ -35,4 +36,15 @@ it.each(Object.keys(INITIAL_MENUS) as AccountStyle[])('%sの見本と4つの行�
   expect(screen.getByRole('cell',{name:button.label})).toBeTruthy();
   expect(screen.getAllByText(initialMenuDestination(style,button.target)).length).toBeGreaterThan(0);
  }
+})
+
+it('フォルダ所属の補助取得が失敗しても既存のメニューを選べる',async()=>{
+ net.resources.mockResolvedValue({success:true,data:{items:[{id:'whole',name:'店で作ったメニュー',kind:'rich_menu'}]}})
+ net.menus.mockRejectedValueOnce(new Error('offline'))
+ render(<Choice/>)
+ fireEvent.click(screen.getByRole('radio',{name:/今あるメニュー/}))
+ await waitFor(()=>expect((screen.getByRole('button',{name:'使うリッチメニュー'}) as HTMLButtonElement).disabled).toBe(false))
+ fireEvent.click(screen.getByRole('button',{name:'使うリッチメニュー'}))
+ expect(screen.getByRole('radio',{name:'店で作ったメニュー'})).toBeTruthy()
+ expect(screen.queryByText('メニューを読み込めませんでした')).toBeNull()
 })

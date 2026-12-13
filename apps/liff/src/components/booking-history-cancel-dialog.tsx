@@ -56,12 +56,6 @@ export default function BookingHistoryCancelDialog({ booking, payment, busy, err
         destructive
         busy={busy}
         confirmDisabled={!canConfirm}
-        footer={paid ? (
-          <div className="flex flex-col gap-2.5">
-            <Button variant="danger" disabled={busy || !canConfirm} onClick={confirm}>キャンセルする（試験返金）</Button>
-            <Button variant="secondary" disabled={busy} onClick={onCancel}>やめる</Button>
-          </div>
-        ) : undefined}
         onCancel={onCancel}
         onConfirm={confirm}
       >

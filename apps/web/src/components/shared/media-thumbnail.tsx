@@ -10,13 +10,15 @@ import styles from './media-thumbnail.module.css'
  * `failedLabel` を読み上げと吹き出しに使う（画像なしの印とは絵を分ける）。
  */
 export default function MediaThumbnail({
-  kind, src, alt, size, failedLabel, onLoad, onError,
+  kind, src, alt, size, failedLabel, onLoad, onError, width = 160, height = 120,
 }: {
   size?: 'compact'
   kind: 'image' | 'video' | 'audio' | 'file'
   src: string
   alt: string
   failedLabel?: string
+  width?: number
+  height?: number
   /** 画像の表示に成功したときに呼ぶ。 */
   onLoad?: () => void
   /** 画像の表示に失敗したときに呼ぶ。 */
@@ -26,14 +28,14 @@ export default function MediaThumbnail({
   useEffect(() => setFailed(false), [src])
   if (size === 'compact' && kind === 'image' && src && failed) {
     const label = failedLabel || alt || '画像を表示できません'
-    return <span className={styles.placeholder} data-media-thumbnail="" data-size={size} data-failed="" role="img" aria-label={label} title={failedLabel}><ImageOff aria-hidden="true" /></span>
+    return <span className={styles.placeholder} data-media-thumbnail="" data-size={size} data-failed="" role="img" aria-label={label} title={label}><ImageOff aria-hidden="true" /></span>
   }
   if (size === 'compact' && kind === 'image' && !src) return <span className={styles.placeholder} data-media-thumbnail="" data-size={size} role="img" aria-label={alt || '画像なし'}><ImageIcon aria-hidden="true" /></span>
   if (kind === 'image') return failed
     ? <span className={styles.failure}>画像を表示できません</span>
     // 静的書き出しでは認証付きURLをそのまま読む。
     // eslint-disable-next-line @next/next/no-img-element
-    : <img width={160} height={120} src={src} alt={alt} loading="lazy" decoding="async" onLoad={() => onLoad?.()} onError={() => { setFailed(true); onError?.() }} className={styles.image} />
+    : <img width={width} height={height} src={src} alt={alt} loading="lazy" decoding="async" onLoad={() => onLoad?.()} onError={() => { setFailed(true); onError?.() }} className={styles.image} />
   const Icon = kind === 'video' ? Play : kind === 'audio' ? FileAudio : FileText
   return <span className={styles.placeholder} data-media-thumbnail="" data-size={size} data-kind={kind} role="img" aria-label={alt}><Icon aria-hidden="true" /></span>
 }

@@ -320,7 +320,7 @@ describe('V8 一斉配信の詳細', () => {
     expect(onConflictReload).toHaveBeenCalledTimes(1)
   })
 
-  it('承認を頼まれた人は、理由を入れるまで差し戻せない。承認して送るは押せる（pNiUk）', async () => {
+  it('承認を頼まれた人は空の理由で押すと欄を知らされ、理由を入れてから差し戻せる（pNiUk）', async () => {
     const state: BroadcastApprovalState = {
       approval: {
         status: 'pending', requestedByStaffId: 'staff-a', requestedAt: '2026-09-25T11:10:00.000Z', approverStaffId: 'staff-b',
@@ -337,7 +337,11 @@ describe('V8 一斉配信の詳細', () => {
     expect(host.textContent).toContain('あなたの承認を待っています')
     expect(host.textContent).toContain('を過ぎると、送らずに期限切れになります。')
     const reject = buttonText('差し戻す')!
-    expect(reject.disabled).toBe(true)
+    expect(reject.disabled).toBe(false)
+    await act(async () => { reject.click() })
+    expect(approval.onReject).not.toHaveBeenCalled()
+    expect(host.textContent).toContain('保存できません')
+    expect(document.getElementById('approval-reject-reason')?.getAttribute('aria-invalid')).toBe('true')
     const input = document.getElementById('approval-reject-reason') as HTMLInputElement
     await act(async () => {
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
