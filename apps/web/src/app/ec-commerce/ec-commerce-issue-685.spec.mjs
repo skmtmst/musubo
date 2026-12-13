@@ -186,13 +186,33 @@ function accountOf(route) {
   return new URL(route.request().url()).searchParams.get('lineAccountId')
 }
 
-/* V8の集計は「すべて」の件数と下段の「今日」。一覧由来のKPIは取得済みなら残す。 */
+/* 閉じたメニューは件数が無くても同じDOMになるので、否定の確認も必ず開いて行う。 */
+async function withFavoriteFilters(page, check) {
+  await page.getByRole('button', { name: /^よく使う絞り込み/ }).click()
+  const menu = page.getByRole('menu', { name: 'よく使う絞り込み', exact: true })
+  await expect(menu).toBeVisible()
+  try {
+    await check(menu)
+  } finally {
+    await page.keyboard.press('Escape')
+    await expect(menu).toBeHidden()
+  }
+}
+
 async function expectNoOverviewNumbers(page) {
-  await expect(page.getByRole('button', { name: 'すべて', exact: true })).toBeVisible()
+  await withFavoriteFilters(page, async (menu) => {
+    await expect(menu.getByRole('menuitem', { name: 'すべて', exact: true })).toBeVisible()
+  })
   await expect(page.getByText(/今日 —件/)).toBeVisible()
 }
 
-const overviewNumbers = (page, count) => page.getByRole('button', { name: `すべて ${count}`, exact: true })
+async function expectOverviewNumbers(page, count, { absent = false, timeout } = {}) {
+  await withFavoriteFilters(page, async (menu) => {
+    const item = menu.getByRole('menuitem', { name: `すべて ${count}`, exact: true })
+    if (absent) await expect(item).toHaveCount(0, { timeout })
+    else await expect(item).toBeVisible({ timeout })
+  })
+}
 
 async function switchAccount(page, accountId) {
   await page.getByRole('button', { name: 'アカウントを切り替える', exact: true }).click()
@@ -247,7 +267,7 @@ test('集計だけ失敗しても一覧を残し、画面の再読み込み操�
   // 同時要求の共有数によらず、再読み込みを押す前にAPIを回復させる。
   overviewFails = false
   await page.getByRole('button', { name: '集計をもう一度読む' }).click()
-  await expect(overviewNumbers(page, 21)).toBeVisible()
+  await expectOverviewNumbers(page, 21)
   await expect(page.getByText(/今日 21件/)).toBeVisible()
   await expect(page.getByText('商品1 × 1')).toBeVisible()
   await expect(page.getByText('集計だけを読み込めませんでした。一覧は取得できた範囲で表示しています。')).toHaveCount(0)
@@ -277,12 +297,12 @@ test('アカウントを切り替えて集計が500になっても、前のア�
   }))
 
   await openEc(page)
-  await expect(overviewNumbers(page, 111)).toBeVisible()
+  await expectOverviewNumbers(page, 111)
   await expect(page.getByText('商品1 × 1')).toBeVisible()
 
   await switchAccount(page, ACCOUNT_B)
   await expect(page.getByText('集計だけを読み込めませんでした。一覧は取得できた範囲で表示しています。')).toBeVisible()
-  await expect(overviewNumbers(page, 111)).toHaveCount(0)
+  await expectOverviewNumbers(page, 111, { absent: true })
   await expectNoOverviewNumbers(page)
   /* 一覧はBの取得ぶんへ入れ替わっている。 */
   await expect(page.getByText('商品77 × 1')).toBeVisible()
@@ -291,8 +311,8 @@ test('アカウントを切り替えて集計が500になっても、前のア�
   /* 取得済みの値を残してよいのは、同じアカウントの取り直しだけ。 */
   overviewFailsForB = false
   await page.getByRole('button', { name: '集計をもう一度読む' }).click()
-  await expect(overviewNumbers(page, 7)).toBeVisible()
-  await expect(overviewNumbers(page, 111)).toHaveCount(0)
+  await expectOverviewNumbers(page, 7)
+  await expectOverviewNumbers(page, 111, { absent: true })
 })
 
 test('アカウントを切り替えて集計が403になっても、前のアカウントの数字を残さない', async ({ page }) => {
@@ -313,11 +333,11 @@ test('アカウントを切り替えて集計が403になっても、前のア�
   }))
 
   await openEc(page)
-  await expect(overviewNumbers(page, 111)).toBeVisible()
+  await expectOverviewNumbers(page, 111)
 
   await switchAccount(page, ACCOUNT_B)
   await expect(page.getByRole('status').filter({ hasText: 'この操作の権限がありません。オーナーか管理者に頼んでください。' })).toBeVisible()
-  await expect(overviewNumbers(page, 111)).toHaveCount(0)
+  await expectOverviewNumbers(page, 111, { absent: true })
   await expectNoOverviewNumbers(page)
   /* 権限が無いので取り直しは出さない。 */
   await expect(page.getByRole('button', { name: '集計をもう一度読む' })).toHaveCount(0)
@@ -341,17 +361,17 @@ test('切替後に届いた前のアカウントの遅い返事を、新しい�
   await openEc(page)
   /* Aの返事はまだ届いていない。 */
   await expect(page.getByRole('button', { name: 'アカウントを切り替える', exact: true })).toBeVisible()
-  await expect(overviewNumbers(page, 111)).toHaveCount(0)
+  await expectOverviewNumbers(page, 111, { absent: true })
 
   await switchAccount(page, ACCOUNT_B)
-  await expect(overviewNumbers(page, 7)).toBeVisible()
+  await expectOverviewNumbers(page, 7)
   await expect(page.getByText('商品77 × 1')).toBeVisible()
 
   /* Aの遅い返事が届いたあとも、Bの値のまま。 */
   await page.waitForTimeout(4000)
-  await expect(overviewNumbers(page, 111)).toHaveCount(0)
+  await expectOverviewNumbers(page, 111, { absent: true })
   await expect(page.getByText('商品1 × 1')).toHaveCount(0)
-  await expect(overviewNumbers(page, 7)).toBeVisible()
+  await expectOverviewNumbers(page, 7)
   await expect(page.getByText('商品77 × 1')).toBeVisible()
 })
 
@@ -394,7 +414,7 @@ test('Aで再試行の応答を待つ間にBへ切り替えても、Bの一覧�
   })
 
   await openEc(page)
-  await expect(overviewNumbers(page, 111)).toBeVisible()
+  await expectOverviewNumbers(page, 111)
   // #641: 「もう一度やる」は行の「・・・」メニューの中にある
   await page.getByRole('button', { name: 'この行のその他操作' }).click()
   await page.getByRole('menuitem', { name: 'もう一度やる' }).click()
@@ -410,14 +430,14 @@ test('Aで再試行の応答を待つ間にBへ切り替えても、Bの一覧�
   await switchAccount(page, ACCOUNT_B)
   /* Bの一覧・集計は遅延なしで返るので、読み込み中で固まらず短時間で表示されるはず。 */
   await expect(page.getByText('商品77 × 1')).toBeVisible({ timeout: 1500 })
-  await expect(overviewNumbers(page, 7)).toBeVisible({ timeout: 1500 })
+  await expectOverviewNumbers(page, 7, { timeout: 1500 })
   await expect(page.getByText('取り込みの記録を読み込めませんでした')).toHaveCount(0)
 
   /* Aの遅い再試行応答が届いたあとも、Bの表示は崩れない。 */
   releaseRetry()
   await expect.poll(() => retryResolved).toBe(true)
   await expect(page.getByText('商品77 × 1')).toBeVisible()
-  await expect(overviewNumbers(page, 7)).toBeVisible()
-  await expect(overviewNumbers(page, 111)).toHaveCount(0)
+  await expectOverviewNumbers(page, 7)
+  await expectOverviewNumbers(page, 111, { absent: true })
   await expect(page.getByText('商品1 × 1')).toHaveCount(0)
 })

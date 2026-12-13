@@ -27,7 +27,7 @@ describe('GridTableの見出し', () => {
     const click = vi.fn()
     const view = render(<GridTable label="複合見出し" design={design}><GridHeadRow>
       <GridCell role="columnheader"><button type="button" onClick={click}>名前で並べ替え</button></GridCell>
-      <GridCell role="columnheader">操作</GridCell>
+      <GridCell role="columnheader" actionHeader>操作</GridCell>
       <GridCell role="columnheader" aria-hidden="true">飾り</GridCell>
       <GridCell role="columnheader" className="sr-only">補助</GridCell>
     </GridHeadRow></GridTable>)
@@ -39,4 +39,16 @@ describe('GridTableの見出し', () => {
     expect(view.container.querySelector('.sr-only[data-align] [data-truncated-text]')).toBeNull()
     expect(view.container.querySelectorAll('[data-truncated-text]')).toHaveLength(0)
   })
+  it('監査と権限の内容列「操作」は見せ、明示した行末の操作だけ読み上げ用にする', () => {
+    const view = render(<GridTable label="監査" design={design}><GridHeadRow>
+      <GridCell role="columnheader">操作</GridCell>
+      <GridCell role="columnheader" actionHeader>操作</GridCell>
+    </GridHeadRow><GridRow><GridCell>契約を更新</GridCell><GridCell><button>…</button></GridCell></GridRow></GridTable>)
+    const heads = screen.getAllByRole('columnheader', { name: '操作' })
+    expect(heads[0].querySelector('.sr-only')).toBeNull()
+    expect(heads[0].querySelector('[data-truncated-text]')?.textContent).toBe('操作')
+    expect(heads[1].querySelector('.sr-only')?.textContent).toBe('操作')
+    expect(view.container.querySelector('[actionheader]')).toBeNull()
+  })
+
 })

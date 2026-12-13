@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-const state = vi.hoisted(() => ({ stepState: 'done' as 'done' | 'todo' | 'forbidden', style: 'standard' as import('@line-crm/shared').AccountStyle, progressStyle: null as import('@line-crm/shared').AccountStyle | null, role: 'owner' as string | null, accountScope: undefined as 'all' | 'accounts' | undefined, permissionKeys: [] as string[], stepHrefs: {} as Record<string, string>, allowed: true, progressStatus: 'ready' as 'ready' | 'loading' | 'idle', revalidating: false, revalidationError: null as unknown, progressRevalidationError: null as unknown, reload: vi.fn(), progressReload: vi.fn(), account: 'a' as string | null, runEnabled: vi.fn() }))
+const state = vi.hoisted(() => ({ stepState: 'done' as 'done' | 'todo' | 'forbidden' | 'stalled', style: 'standard' as import('@line-crm/shared').AccountStyle, progressStyle: null as import('@line-crm/shared').AccountStyle | null, role: 'owner' as string | null, accountScope: undefined as 'all' | 'accounts' | undefined, permissionKeys: [] as string[], stepHrefs: {} as Record<string, string>, allowed: true, progressStatus: 'ready' as 'ready' | 'loading' | 'idle', revalidating: false, revalidationError: null as unknown, progressRevalidationError: null as unknown, reload: vi.fn(), progressReload: vi.fn(), account: 'a' as string | null, runEnabled: vi.fn() }))
 vi.mock('@/hooks/use-account-style', async original => ({ ...await original<typeof import('@/hooks/use-account-style')>(), useAccountStyle: () => ({ status: 'ready', data: { style: state.style }, error: null, stale: false, reload: vi.fn() }) }))
 vi.mock('@/v8/onboarding/public/style-setup-progress/index', () => ({ useStyleSetupProgress: () => ({ status: state.progressStatus, revalidating: state.revalidating, revalidationError: state.progressRevalidationError, progress: state.progressStatus === 'idle' ? undefined : { style: state.progressStyle ?? state.style, steps: { attributes: { complete: false }, friendAdd: { complete: true }, scenario: { complete: null, reason: '受付の設定を確認できていません' } } }, reload: state.progressReload }) }))
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: state.account, loading: false }) }))
@@ -398,4 +398,27 @@ it('担当者には権限のない設定と scenario.definition.edit 不足の�
   expect(accountsBtn.getAttribute('aria-disabled')).toBe('true')
   expect(document.getElementById(accountsBtn.getAttribute('aria-describedby')!)?.textContent).toBe('この操作は統括の管理者だけができます。')
   expect(screen.getByRole('link', { name: 'レシピから作る' }).getAttribute('href')).toBe('/recipes')
+})
+
+
+it('次の札と下の案内は同じ手順を示し、そこへ直接進める', () => {
+  state.stepState = 'todo'
+  render(<GettingStarted />)
+  const next = screen.getByText('次はここ').closest('[role="row"]')!
+  const nextLink = next.querySelector('a')!
+  const card = screen.getByRole('region', { name: '次に進めること' })
+  expect(card.textContent).toContain('手順1')
+  expect(within(card).getByRole('link', { name: 'この手順を開く' }).getAttribute('href')).toBe(nextLink.getAttribute('href'))
+});
+
+it('後続の確認事項は横並びを増やさず1枚へまとめ、次の手順自身を重ねない', () => {
+ state.stepState = 'stalled'
+ render(<GettingStarted />)
+ const cards = screen.getAllByRole('region', { name: 'このあと確認すること' })
+ expect(cards).toHaveLength(1)
+ const next = screen.getByRole('region', { name: '次に進めること' })
+ const nextHref = within(next).getByRole('link', { name: 'この手順を開く' }).getAttribute('href')
+ expect(cards[0].parentElement).toBe(next.parentElement?.parentElement)
+ expect(within(cards[0]).getAllByRole('link', { name: 'この設定を開く' }).length).toBeGreaterThan(0)
+ expect(nextHref).toBeTruthy()
 })

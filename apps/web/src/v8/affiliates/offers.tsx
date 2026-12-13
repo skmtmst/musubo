@@ -1,7 +1,9 @@
 'use client'
 
+import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
-import SegmentedControl from '@/components/shared/segmented'
+
 
 import { TAG_ADD_ACTION_LABEL } from '@/components/shared/action-words'
 import { useListUrlJsonValue, useListUrlValue } from '@/components/shared/list-url-state'
@@ -427,15 +429,13 @@ export default function OffersTab() {
     onChanged: async () => { await loadOffers(); await reloadFolders() },
   })
 
-  const chips = (
-    <SegmentedControl<FilterKey | 'all' | ''> aria-label="状態で絞り込む" fit="content" onClear={() => resetPage(() => { setSaved(''); setFilters([]) })} value={filters.length === 0 ? 'all' : filters.length === 1 ? filters[0] : ''} onChange={(value) => resetPage(() => { setSaved(''); setFilters(value === 'all' || value === '' ? [] : [value]) })} options={[
+  const chips = ((group) => ({ ...group, active: filters.length > 0, items: group.items.map(item => ({ ...item, selected: item.id === 'all' ? filters.length === 0 : filters.includes(item.id as FilterKey) })) }))(favoriteFilterChoices<FilterKey | 'all' | ''>({ id: 'status', label: "状態で絞り込む", defaultValue: "all", value: filters.length === 0 ? 'all' : filters.length === 1 ? filters[0] : '', onChange: (value) => resetPage(() => { setSaved(''); setFilters(value === 'all' || value === '' ? [] : [value]) }), onClear: () => resetPage(() => { setSaved(''); setFilters([]) }), options: [
       { value: 'all', label: 'すべて' }, { value: 'open', label: '公開中', count: ready ? openCount : undefined }, { value: 'draft', label: '下書き', count: ready ? draftCount : undefined },
-    ]} />
-  )
+    ] }))
 
   const trailing = (
     <>
-      <SavedSelect
+      <SavedSelect groups={[chips]}
         value={saved}
         options={SAVED_VIEWS.map((view) => ({ value: view.value, label: view.label }))}
         onChange={(value) => {
@@ -458,7 +458,7 @@ export default function OffersTab() {
       narrow={narrow}
       notices={null}
       search={{ placeholder: '案件名・説明で探す', value: query, onChange: (value) => resetPage(() => setQuery(value)) }}
-      chips={chips}
+      chips={undefined}
       trailing={trailing}
       narrowLead={createButton(false)}
     />

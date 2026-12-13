@@ -10,7 +10,7 @@ import { reservation, snapshotOf, store } from '@/v8/restaurant/booking-kit/test
 import { flushListUrlState } from '@/components/shared/list-url-state'
 import { forgetSessionSnapshot } from '@/lib/session-snapshot'
 
-const state = vi.hoisted(() => ({ account: 'a', role: 'admin', search: '', replace: vi.fn(), push: vi.fn(), get: vi.fn(), save: vi.fn(), reset: vi.fn(), summary: vi.fn(), schedule: vi.fn(), warnings: vi.fn(), items: vi.fn() }))
+const state = vi.hoisted(() => ({ account: 'a', role: 'admin', search: '', replace: vi.fn(), push: vi.fn(), get: vi.fn(), save: vi.fn(), reset: vi.fn(), summary: vi.fn(), analytics: vi.fn(), schedule: vi.fn(), warnings: vi.fn(), items: vi.fn() }))
 const tabStore = vi.hoisted(() => ({ ready: false, store: { id: 'store-1', name: '本店' } }))
 const firstRun = vi.hoisted(() => ({ status: 'ready' as 'ready' | 'loading', steps: [] as unknown[], watch: vi.fn(), enabled: [] as boolean[], notices: undefined as {message:string;href:string}[]|undefined, progressSteps: {} as Record<string, {complete: boolean | null}> }))
 vi.mock('@/v8/onboarding/public/use-first-run/index', () => ({ useFirstRun: (_account: string, enabled: boolean, watch: boolean) => { firstRun.watch(watch); firstRun.enabled.push(enabled); return { status: firstRun.status, steps: firstRun.steps, firstRun: null, starter: null, error: null, reload: vi.fn(), watchExpired: false, rewatch: vi.fn() } } }))
@@ -22,7 +22,7 @@ vi.mock('@/lib/staff-role', async importOriginal => ({ ...await importOriginal<t
 vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))
 vi.mock('@/v8/restaurant/dashboard/public/use-store-today/index', () => ({ useStoreToday: () => tabStore.ready ? { store: tabStore.store, loading: false, settled: true, error: null, reload: vi.fn() } : ({}) }))
 vi.mock('@/components/shared/preparing-dialog', () => ({ PREPARING_TITLE: 'preparing', PREPARING_WORD: '準備中', usePreparingDialog: () => ({ open: vi.fn(), dialog: null }) }))
-vi.mock('@/lib/api/helpers/styles', () => ({ styleApi: { summary: state.summary, schedule: state.schedule, get: state.get, saveCards: state.save, resetCards: state.reset, warnings: state.warnings, starterItems: state.items, starterSet: vi.fn().mockResolvedValue({ success: true, data: { definition: { items: [] } } }) } }))
+vi.mock('@/lib/api/helpers/styles', () => ({ styleApi: { summary: state.summary, analytics: state.analytics, schedule: state.schedule, get: state.get, saveCards: state.save, resetCards: state.reset, warnings: state.warnings, starterItems: state.items, starterSet: vi.fn().mockResolvedValue({ success: true, data: { definition: { items: [] } } }) } }))
 vi.mock('@/lib/api', async importOriginal => { const actual = await importOriginal<typeof import('@/lib/api')>(); return { ...actual, api: { ...actual.api, gettingStarted: { ...actual.api.gettingStarted, guide: { get: vi.fn(async () => ({ success: true, data: { phase: 'idle', stepKey: null, procedureIndex: 1 } })), save: vi.fn(async () => ({ success: true })) } }, entryRoutes: { ...actual.api.entryRoutes, list: vi.fn().mockResolvedValue({ success: true, data: [] }) } }, bookingApi: { ...actual.bookingApi, getPaymentConfig: vi.fn().mockResolvedValue({ data: {} }) } } })
 
 vi.mock('@/components/dashboard/qr-dialog', () => ({ default: ({ open }: { open: boolean }) => open ? <div role="dialog" aria-label="友だち追加のQRコード" /> : null }))
@@ -58,6 +58,21 @@ beforeEach(() => {
 })
 afterEach(() => { cleanup(); vi.restoreAllMocks(); flushListUrlState(); forgetSessionSnapshot(); localStorage.clear(); sessionStorage.clear() })
 
+it('サロンの分析は指定期間の集計を示し、今日の速報は通常タブで読める', async () => {
+  state.search = 'tab=analytics'
+  state.get.mockResolvedValue({ success: true, data: { style: 'salon', styleSelected: true, answers: {}, cards: [], version: 2 } })
+  state.analytics.mockResolvedValue({ success: true, data: { ...snapshot, style: 'salon', analytics: { periodMetrics: { bookings: metric(31) } } } })
+  const { rerender } = render(<StyleDashboard style="salon" />)
+  const periodBookings = await screen.findByLabelText('予約数')
+  expect(within(periodBookings).getByText('31')).toBeTruthy()
+  expect(screen.queryByText('今日の予約')).toBeNull()
+  expect(screen.getAllByLabelText('次回予約率')).toHaveLength(1)
+
+  state.search = ''
+  rerender(<StyleDashboard style="salon" />)
+  expect(await screen.findByText('今日の予約')).toBeTruthy()
+})
+
 it('上の段を軽くするため読み直しは文字の押し口にする', async () => {
   render(<StyleDashboard style="restaurant" />)
   const reload = await screen.findByRole('button', { name: '読み直す' })
@@ -65,6 +80,7 @@ it('上の段を軽くするため読み直しは文字の押し口にする', a
 })
 
 it('二つのカードは何を畳むかを読み上げで区別でき、それぞれ独立して開閉する', async () => {
+  localStorage.setItem('lh:v8:first-steps-folded:a', '0')
   render(<StyleDashboard style="restaurant" />)
   const first = await screen.findByRole('button', { name: 'はじめにやることを畳む' })
   const today = await screen.findByRole('button', { name: '今日の確認を畳む' })
@@ -334,4 +350,23 @@ it.each(['bookings', 'people'])('飲食の %s タブ内に一覧を表示し、�
   expect(screen.queryByText(/の一覧は専用の画面にあります/)).toBeNull()
   expect(document.body.textContent).not.toContain('条件を変えるか、新しく作成してください。')
   expect(document.body.textContent).not.toContain('今の画面で見られます')
+})
+
+
+it.each(['restaurant', 'salon', 'consult', 'lesson'] as const)('%sの初回は手順を畳み、開く操作と保存済みの開閉を保つ', async style => {
+  state.get.mockResolvedValue({ success: true, data: { style, styleSelected: true, version: 2, cards: [], answers: { image: { mode: 'configured', value: 'simple' } } } })
+  const view = render(<StyleDashboard style={style} />)
+  const open = await screen.findByRole('button', { name: 'はじめにやることを開く' })
+  expect(open.getAttribute('aria-expanded')).toBe('false')
+  expect((document.getElementById('first-steps-list') as HTMLElement).hidden).toBe(true)
+  fireEvent.click(open)
+  expect(screen.getByRole('button', { name: 'はじめにやることを畳む' }).getAttribute('aria-expanded')).toBe('true')
+  expect(localStorage.getItem('lh:v8:first-steps-folded:a')).toBe('0')
+  view.unmount()
+  render(<StyleDashboard style={style} />)
+  expect(await screen.findByRole('button', { name: 'はじめにやることを畳む' })).toBeTruthy()
+  cleanup()
+  localStorage.setItem('lh:v8:first-steps-folded:a', '1')
+  render(<StyleDashboard style={style} />)
+  expect(await screen.findByRole('button', { name: 'はじめにやることを開く' })).toBeTruthy()
 })

@@ -214,7 +214,8 @@
 }
 
 .runPeriod {
-  width: var(--tpl-rest3-run-period-w);
+  width: calc(var(--tpl-rest3-run-period-w) + var(--space-32) + var(--space-16));
+  flex-shrink: 0;
 }
 
 .runSearch :global(*),

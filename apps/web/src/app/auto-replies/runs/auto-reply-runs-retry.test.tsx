@@ -1,3 +1,5 @@
+import { fireEvent, screen, within } from '@testing-library/react'
+import { favoriteFiltersMenu } from '@/test-utils/favorite-filters'
 // @vitest-environment happy-dom
 /*
  * 実行結果の「もう一度実行」を本物の React で押して確かめる（N-081）。
@@ -254,8 +256,9 @@ it('件数はこのページの実行結果で数え、詳細とコピーへ顧�
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
   await renderPage()
   expect(container.textContent).not.toMatch(/顧客だけの本文|private-secret/)
-  expect(container.querySelector('button[aria-label="すべて 2件（このページ）"]')?.textContent).toBe('すべて 2')
-  expect(container.querySelector('button[aria-label="確認待ち 1件（このページ）"]')?.textContent).toBe('確認待ち 1')
+  expect(within(favoriteFiltersMenu()).getByRole('menuitem', { name: /すべて/ }).textContent).toMatch(/すべて\s*2/)
+  expect(within(favoriteFiltersMenu()).getByRole('menuitem', { name: /確認待ち/ }).textContent).toMatch(/確認待ち\s*1/)
+  fireEvent.click(screen.getByRole('button', { name: /^よく使う絞り込み/ }))
   const detail = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(item => item.textContent === '実行の詳細を見る')!
   await act(async () => detail.click())
   const dialog = document.querySelector('[role="dialog"]')!

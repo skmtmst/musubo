@@ -353,13 +353,11 @@ describe('一覧フィルターバーと並び順・表示件数の実画面配�
 
     const toolbar = document.querySelector<HTMLElement>('[data-template-region="toolbar"]')!
     const search = within(toolbar).getByRole('searchbox')
-    const filter = within(toolbar).getByRole('button', { name: /公開中/ })
     const sortBtn = within(toolbar).getByRole('button', { name: /並び|更新順/ })
     const savedBtn = within(toolbar).getByRole('button', { name: /よく使う絞り込み/ })
     const pageSizeBtn = within(toolbar).getByRole('button', { name: /件数|20件/ })
 
-    assertFollows(search, filter, 'ウェビナー: 検索 → 絞り込み')
-    assertFollows(filter, savedBtn, 'ウェビナー: 絞り込み → よく使う絞り込み')
+    assertFollows(search, savedBtn, 'ウェビナー: 検索 → よく使う絞り込み')
     assertFollows(savedBtn, sortBtn, 'ウェビナー: よく使う絞り込み → 並び順')
     assertFollows(sortBtn, pageSizeBtn, 'ウェビナー: 並び順 → 表示件数')
 

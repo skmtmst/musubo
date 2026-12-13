@@ -61,3 +61,15 @@ it('選んだ画像は確認後だけ送り、失敗しても再試行できる'
   expect(mocks.upload).toHaveBeenCalledTimes(2)
   expect(mocks.upload).toHaveBeenLastCalledWith('p1', { filename: 'sample.png', mimeType: 'image/png', data: 'image-data' })
 })
+
+it('プロジェクトが無いときは取り込まず、先に作る案内を出す', async () => {
+  mocks.list.mockResolvedValue({ success: true, data: [] })
+  render(<UploadDialogV8 open onClose={vi.fn()} onDone={vi.fn()} />)
+  const button = screen.getByRole('button', { name: '取り込む' }) as HTMLButtonElement
+  await waitFor(() => expect(screen.queryByText('プロジェクトを読み込んでいます…')).toBeNull())
+  expect(await screen.findByText(/まずプロジェクトを作ってください/)).toBeTruthy()
+  expect(button.disabled).toBe(true)
+  fireEvent.click(button)
+  expect(mocks.upload).not.toHaveBeenCalled()
+  expect(screen.queryByText(/保存できません/)).toBeNull()
+})

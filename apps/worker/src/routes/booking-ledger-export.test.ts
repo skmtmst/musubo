@@ -208,6 +208,30 @@ describe('GET /api/booking/admin/requests の担当者・種別絞り込み (N-3
     expect(bySourceBody.requests.map((r) => r.id)).toEqual(['B2']);
   });
 
+  test('その他を全件で絞り込み、ページ総数とCSVも同じ予約元にする', async () => {
+    for (let i = 0; i < 21; i++) insertBooking(sqlite, { id: `LINE-${i}`, friend: 'f1', source: 'liff' });
+    insertBooking(sqlite, { id: 'PHONE', customer: 'customer-1', source: 'phone' });
+    for (const [index, source] of ['counter', 'operator', 'import'].entries()) {
+      insertBooking(sqlite, { id: `OTHER-${source}`, customer: 'customer-1', source,
+        startsAt: `2026-10-02T0${index}:00:00.000Z` });
+    }
+    const { app, env } = makeApp(db);
+    const query = 'account_id=acc1&status=all&source=other';
+    for (let offset = 0; offset < 3; offset++) {
+      const res = await app.request(`/api/booking/admin/requests?${query}&limit=1&offset=${offset}`, {}, env);
+      expect(res.status).toBe(200);
+      const body = await res.json() as { total: number; requests: Array<{ id: string }> };
+      expect(body.total).toBe(3);
+      expect(body.requests.map((row) => row.id)).toEqual([`OTHER-${['counter', 'operator', 'import'][offset]}`]);
+    }
+    const csv = await app.request(`/api/booking/admin/bookings.csv?${query}`, {}, env);
+    const text = await csv.text();
+    expect(text.split('\r\n')[0]).toContain('種別=その他');
+    for (const source of ['counter', 'operator', 'import']) expect(text).toContain(`OTHER-${source}`);
+    expect(text).not.toContain('LINE-');
+    expect(text).not.toContain('PHONE');
+  });
+
   test('CHECK外の種別値は条件にしない（0件化で誤解させない）', async () => {
     insertBooking(sqlite, { id: 'B1', friend: 'f1', source: 'liff' });
     const { app, env } = makeApp(db);

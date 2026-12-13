@@ -1,3 +1,4 @@
+import { favoriteFiltersMenu } from '@/test-utils/favorite-filters'
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -50,7 +51,7 @@ it('保管は危険操作とし、残る記録と戻せる場所を確認する'
 it('保管から戻しても稼働は再開せず、記録と設定が残ると示す', async () => {
   fx.list.mockResolvedValue({ success: true, data: [{ ...item, id: 'archived-1', name: '保管済みの通知', status: 'archived', isActive: false }], summary: { active: 0, stopped: 0, executionCount30d: 4, failureCount30d: 0 } })
   render(<Page />)
-  fireEvent.click(await screen.findByRole('button', { name: '保管したもの', exact: true }))
+  fireEvent.click(within(favoriteFiltersMenu()).getByRole('menuitem', { name: '保管したもの', exact: true }))
   await choose('保管から戻す', '保管済みの通知')
   const dialog = await screen.findByRole('dialog')
   expect(dialog.textContent).toContain('動いた記録と設定は残り、稼働は再開しません。')

@@ -230,7 +230,9 @@ describe('分析の対象者種別・期間選択(#835)', () => {
     vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
     await render()
-    await select('url-state', 'active')
+    await click('よく使う絞り込み')
+    const active = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(item => item.textContent?.includes('計測中'))!
+    await act(async () => { active.click() })
     expect(host.querySelectorAll('[role="table"][aria-label="URLごとのクリック"] [role="row"][data-h]')).toHaveLength(10)
     expect(host.textContent).toContain('13件中 1〜10件')
     await click('CSVで書き出す')

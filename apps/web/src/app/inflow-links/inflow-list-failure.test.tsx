@@ -170,7 +170,7 @@ describe('M029 流入経路一覧の取得失敗は原因どおりに言い分�
     expect(card!.textContent).toContain('友だち追加URLを読み込めませんでした')
     expect(card!.textContent).not.toContain('リファラルリンクの取得に失敗しました')
     expect(card!.querySelector('button')).not.toBeNull()
-    const routeCard = [...host.querySelectorAll('[data-design-version]')].find(element => element.querySelector('[data-kpi-label]')?.textContent?.trim() === '経路')
+    const routeCard = [...host.querySelectorAll('[data-design-version]')].find(element => element.querySelector('[data-kpi-label]')?.textContent?.trim() === '友だち追加URL')
     expect(routeCard).toBeTruthy()
     expect(routeCard!.textContent).toContain('—')
     expect(routeCard!.textContent).toContain('読み込めませんでした')
@@ -216,7 +216,7 @@ describe('R173 検索・絞り込みの0件は未登録と混ぜない', () => {
     // まず登録済みの行が見えること（絞り込みの土台がある）。
     expect(host.textContent).toContain('春キャンペーン')
 
-    const input = host.querySelector('input[placeholder="経路の名前・URLで探す"]') as HTMLInputElement
+    const input = host.querySelector('input[placeholder="友だち追加URLの名前・URLで探す"]') as HTMLInputElement
     expect(input).not.toBeNull()
     await act(async () => {
       const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!

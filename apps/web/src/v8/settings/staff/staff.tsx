@@ -1,4 +1,7 @@
 'use client'
+
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+import { ListToolbarEnd } from '@/components/shared/list-toolbar';
 import { CsvActionButton } from '@/components/shared/button'
 
 import PageLoadFrame from '@/components/templates/page-load-frame'
@@ -1185,14 +1188,11 @@ function StaffPageHost({ editId }: { editId?: string | null }) {
             <>
               {selectedAccountId ? <ListToolbarFrame singleRow><ListToolbarRow>
                 <ListToolbarSearchSlot width={180} search={{ label: '名前・メールで探す', placeholder: '名前・メールで探す', value: query, onChange: setQuery }} />
-                {tab === 'members' ? <SegmentedControl<'active' | 'suspended' | 'all'>
-                  aria-label="利用状態で絞り込む" fit="content" value={statusFilter} onChange={setStatusFilter}
-                  options={[
+                {tab === 'members' ? <ListToolbarEnd><FavoriteFiltersMenu groups={[favoriteFilterChoices<'active' | 'suspended' | 'all'>({ id: "staff-state", label: "利用状態で絞り込む", defaultValue: "all", value: statusFilter, options: [
                     { value: 'active', label: '有効', count: summaryReady ? activeCount : undefined },
                     { value: 'suspended', label: '止めた', count: summaryReady ? suspendedCount : undefined },
                     { value: 'all', label: 'すべて' },
-                  ]}
-                /> : null}
+                  ], onChange: setStatusFilter })]} /></ListToolbarEnd> : null}
                 {administrator ? <Button href="/staff/new" variant="primary"><UserPlus size={16} aria-hidden="true" />招待する</Button>
                   /* 閲覧のみでも隠さず、灰色＋理由の吹き出し。 */
                   : <Button variant="primary" lockedReason={inviteLockReason} disabled={!inviteLockReason}><UserPlus size={16} aria-hidden="true" />招待する</Button>}

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseFavoriteFilter } from '@/test-utils/favorite-filters'
 /*
  * 監査 WEB074（画面側）：「使った・取り消し」は1ページずつ手元で絞っているので、
  * このページに無くても「ありません」と言い切らず、ページ送りを残す。
@@ -47,7 +48,7 @@ afterEach(cleanup)
 test('使った・取り消しで、このページに無くても「まだありません」と言わず、ページ送りを残す', async () => {
   render(<HistoryTab />)
   await screen.findAllByText('田中')
-  await act(async () => { screen.getByRole('button', { name: /使った・取り消し/ }).click() })
+  await chooseFavoriteFilter(/使った・取り消し/)
   await waitFor(() => expect(screen.getByText('このページには、使った・取り消しの履歴がありません')).toBeTruthy())
   expect(screen.queryByText('条件に合う履歴はありません')).toBeNull()
   expect(screen.getByText(/使った・取り消し 0\s*件/)).toBeTruthy()

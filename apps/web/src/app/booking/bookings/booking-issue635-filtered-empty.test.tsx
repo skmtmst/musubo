@@ -122,8 +122,9 @@ describe('#635 予約管理一覧の絞り込み0件', () => {
   })
 
   it('予約元で絞ると件数が変わり、担当と両方で絞ると0件の言い方と解除導線を出す', async () => {
-    fixture.listRequests.mockImplementation(async (_accountId: string, _tab: string, options: { staffId?: string }) => {
-      const rows = options?.staffId ? bookingRows.filter((row) => row.staff_id === options.staffId) : bookingRows
+    fixture.listRequests.mockImplementation(async (_accountId: string, _tab: string, options: { staffId?: string; source?: string }) => {
+      const rows = bookingRows.filter((row) => (!options?.staffId || row.staff_id === options.staffId)
+        && (!options?.source || (options.source === 'other' ? ['counter', 'operator', 'import'].includes(row.source) : row.source === options.source)))
       return { requests: rows, total: rows.length }
     })
     fixture.requestsSummary.mockResolvedValue({ ...summary, total: 3, monthTotal: 3 })
@@ -136,6 +137,7 @@ describe('#635 予約管理一覧の絞り込み0件', () => {
     await chooseSelect('予約元で絞り込む', '電話')
     expect(screen.getByLabelText('予約元で絞り込む').textContent).toContain('予約元：電話')
     await waitFor(() => expect(screen.getByText('電話の人')).toBeTruthy())
+    expect(fixture.listRequests).toHaveBeenLastCalledWith('account-a', 'requested', expect.objectContaining({ source: 'phone' }))
     expect(screen.queryByText('LINEの人')).toBeNull()
     expect(screen.queryByText('店頭の人')).toBeNull()
     expect(screen.getByText(/1件中 1〜1件/)).toBeTruthy()

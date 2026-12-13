@@ -60,7 +60,7 @@ it('選択欄は店名を優先し、候補では同名店舗を ID で見分け
 
 it('媒体の URL は全文を確認でき、外部リンクの矢印と同じ行に収める', async () => {
   render(<BookingMedia />)
-  const link = await screen.findByRole('link', { name: 'fixture.invalid/page' })
+  const link = await screen.findByRole('link', { name: '店舗ページ', exact: true })
   expect(link.getAttribute('href')).toBe('https://fixture.invalid/page')
   expect(link.getAttribute('title')).toBe('https://fixture.invalid/page')
   expect(link.getAttribute('data-truncate')).toBe('true')

@@ -1,3 +1,4 @@
+import { favoriteFiltersMenu } from '@/test-utils/favorite-filters'
 // @vitest-environment happy-dom
 /*
  * 板  運営お問い合わせの絵合わせ（V8）。
@@ -87,17 +88,18 @@ describe('P0jhqO お問い合わせの絵合わせ', () => {
     // 頭
     expect(body).toContain('チケット作成')
     // ：細い列に札を並べず、状態の選択で同じ取得口へ届く。
-    expect(host.querySelector('[data-filter-chips]')).not.toBeNull()
-    const state = host.querySelector<HTMLButtonElement>('button[aria-label="状態"]')!
-    expect(state.textContent).toContain('状態：すべて')
+    expect(host.querySelector('[aria-label^="よく使う絞り込み"]')).not.toBeNull()
+    const state = host.querySelector<HTMLButtonElement>('button[aria-label^="よく使う絞り込み"]')!
+    expect(state.textContent).toContain('よく使う絞り込み')
     await act(async () => { state.click() })
     await settle()
-    const waiting = [...document.querySelectorAll<HTMLButtonElement>('[role="option"] button')].find(button => button.textContent?.includes('確認待ち'))!
+    const waiting = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(button => button.textContent?.includes('確認待ち'))!
     expect(waiting).toBeTruthy()
     await act(async () => { waiting.click() })
     await settle()
     expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('stage=waiting'))).toBe(true)
-    expect(body).toContain('優先度')
+    expect(favoriteFiltersMenu().textContent).toContain('優先度')
+    await act(async () => { host.querySelector<HTMLButtonElement>('[aria-label^="よく使う絞り込み"]')!.click() })
     const sort = host.querySelector<HTMLButtonElement>('button[aria-label="並び"]')!
     expect(sort).toBeTruthy()
     await act(async () => { sort.click() })

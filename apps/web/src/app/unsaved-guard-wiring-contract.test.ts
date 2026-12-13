@@ -343,6 +343,7 @@ const COVERED_BY_PARENT: Record<string, string | readonly string[]> = {
  * 番兵を付けられるようになったら EXEMPTIONS から GUARDED へ移す。
  */
 const EXEMPTIONS: Record<string, string> = {
+  'components/shared/form-save-status.tsx': '親が持つ保存状態を表示するだけの共通部品。入力・下書き・保存操作は持たず、CreatePageと各編集画面の既存の離脱確認が守る。',
   'components/shell/new-version-notice.tsx':
     '公開版の通知と再読込だけを扱う共通部品で、編集する下書きを持たない。再読込は requestUnsavedAction で各画面の番兵へ渡す。',
   'v8/coupons/history-drawer.tsx': '使用の履歴を読む面と、取り消しの確認窓だけ。入力欄を持たず、Drawer へは dirty={false} を渡す。取り消しは確認窓の確定でその場で保存する。',

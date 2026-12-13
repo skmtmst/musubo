@@ -165,3 +165,9 @@ describe('D026 DELETE /api/broadcasts/:id は下書き・予約だけ消す', ()
     expect(rowCount('broadcasts', 'bc-draft')).toBe(0);
   });
 });
+
+ test('draft-only deletion cannot remove a broadcast that has become scheduled', async () => {
+  expect(await deleteBroadcast(db, 'bc-scheduled', { draftOnly: true })).toBe(false);
+  expect(rowCount('broadcasts', 'bc-scheduled')).toBe(1);
+  expect(await deleteBroadcast(db, 'bc-draft', { draftOnly: true })).toBe(true);
+ });

@@ -106,11 +106,36 @@ describe('GET /api/notifications/center?unread=1', () => {
     expect(own.body.data.items.map((item) => item.id)).toEqual(['own-unread']);
   });
 
-  test('知らない値・種類との組み合わせは 400（残りの件数がずれるため）', async () => {
+  test('21件目以降の未読エラーも種類と未読で絞り、ページ全体の件数を返す', async () => {
+    for (let i = 0; i < 20; i += 1) {
+      seed(`read-${i}`, 59 - i);
+      markRead('staff-a', `read-${i}`);
+    }
+    seed('error-old-1', 10);
+    seed('error-old-2', 5);
+    seed('update-old', 4, 'update');
+    seed('info-old', 3, 'info');
+    seed('other-account', 2, 'error', 'account-b');
+    const query = { lineAccountId: 'account-a', unread: '1', category: 'error', limit: '1' };
+    const first = await list('staff-a', query);
+    expect(first.status).toBe(200);
+    expect(first.body.data.items.map((item) => item.id)).toEqual(['error-old-1']);
+    expect(first.body.data.items.every((item) => !item.isRead)).toBe(true);
+    expect(first.body.data.total).toBe(2);
+    expect(first.body.data.counts).toMatchObject({ all: 24, error: 22, update: 1, unread: 4 });
+    const second = await list('staff-a', { ...query, offset: '1' });
+    expect(second.body.data.items.map((item) => item.id)).toEqual(['error-old-2']);
+    expect(second.body.data.total).toBe(2);
+    const forB = await list('staff-b', { ...query, offset: '22' });
+    expect(forB.body.data.total).toBe(22);
+    expect(forB.body.data.items).toEqual([]);
+    const update = await list('staff-a', { ...query, category: 'update' });
+    expect(update.body.data.items.map((item) => item.id)).toEqual(['update-old']);
+    expect(update.body.data.total).toBe(1);
+  });
+
+  test('知らない未読指定は400、未読を絞らない指定は200', async () => {
     expect((await list('staff-a', { lineAccountId: 'account-a', unread: 'yes' })).status).toBe(400);
-    const both = await list('staff-a', { lineAccountId: 'account-a', unread: '1', category: 'error' });
-    expect(both.status).toBe(400);
-    expect(both.body.error).toBe('未読と種類は一緒に指定できません');
     expect((await list('staff-a', { lineAccountId: 'account-a', unread: '0' })).status).toBe(200);
   });
 });

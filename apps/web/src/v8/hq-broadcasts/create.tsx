@@ -1,5 +1,7 @@
 'use client'
 
+import { hasUnsavedHqBroadcastInput } from './save-guide-state'
+
 import { jstDateOffset } from '@/lib/jst-datetime';
 import { notifySaved } from '@/components/shared/toast';
 import BroadcastAccountPicker, { type BroadcastAccount } from './account-picker';
@@ -11,7 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import TextLink from '@/components/shared/text-link';
 import { useSearchParams } from 'next/navigation';
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation';
-import { AlertTriangle, ArrowLeft, ArrowRight, Building2, CheckCircle2, Copy, FileText, Send, SquarePen, Tag as TagIcon, Workflow } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ArrowRight, Building2, CheckCircle2, Send, Tag as TagIcon, Workflow } from 'lucide-react';
 import type { Folder, HqBroadcastInput, HqBroadcastPreflight, HqBroadcastRun, MessageTemplateDefinition, SegmentCondition } from '@line-crm/shared';
 import ConditionBuilder from '@/components/shared/condition-builder';
 import Dialog from '@/components/shared/dialog';
@@ -40,6 +42,7 @@ import { RequiredBadge } from '@/components/shared/form-controls';
 import FolderSelect from '@/components/shared/folder-select';
 import StatusBadge from '@/components/shared/status-badge';
 import { CreatePage } from '@/components/templates/create-page';
+import { CreatePreviewNote, CreateSummaryCard } from '@/components/templates/create-parts';
 import { useFormErrors } from '@/lib/use-form-errors';
 import { DataTable, TableHeadRow, Td, Th, Tr } from '@/components/shared/table';
 import { notifyToast } from '@/components/shared/toast';
@@ -858,9 +861,17 @@ export default function HqBroadcastCreate() {
               <p className={formStyles.previewCaption}>PC の LINE では見え方が少し変わります</p>
             </div>
 
-  const previewContent = (inDialog = false) => <>            <div className={formStyles.previewHead}>
+  const testSendAction = <Button type="button" disabled={checking || chosen.length === 0} title={chosen.length === 0 ? '先に送るアカウントを選んでください' : undefined} onClick={() => setTestOpen(true)}><Send size={16} aria-hidden /> テストを送る</Button>
+  const preparationStage = step === 'basic' || step === 'audience'
+  const previewContent = (inDialog = false) => preparationStage ? <>
+    <CreateSummaryCard title="設定内容のまとめ" rows={[
+      { label: '配信名', value: title.trim() || '未入力' },
+      ...(step === 'audience' ? [{ label: '送るアカウント', value: chosen.length ? `${accountsLabel}（${formatNumber(chosen.length)}）` : '未選択' }, { label: '送る相手', value: audienceFull }] : []),
+    ]} />
+    <CreatePreviewNote>LINEでの見え方は、届けるメッセージを決める手順から右に出ます。</CreatePreviewNote>
+  </> : <>            {!inDialog ? <div className={formStyles.previewHead}>
               <h3>LINE の見え方</h3>
-            </div>
+            </div> : null}
             {messagePreview(!inDialog)}
             <p className={formStyles.previewCaption}>{'店名は例のアカウントの名前で見せています'}</p>
             <div className={formStyles.previewSummary}><h3>設定内容</h3><dl>{[
@@ -869,16 +880,16 @@ export default function HqBroadcastCreate() {
               ['送る日時', sendWhenLabel],
               ...(step === 'message' ? [['配信後のアクション', '—']] : []),
             ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd title={value}>{value}</dd></div>)}</dl></div>
-            <div className={formStyles.previewActions}>
-              <Button type="button" disabled={checking || chosen.length === 0} title={chosen.length === 0 ? '先に送るアカウントを選んでください' : undefined} onClick={() => setTestOpen(true)}><Send size={16} aria-hidden /> テストを送る</Button>
-              {!inDialog ? <PreviewLauncher key={previewKey} label="配信イメージを見る" onOpened={previewOpened}>{messagePreview(false)}</PreviewLauncher> : null}
-            </div>
+            {!inDialog ? <div className={formStyles.previewActions}>
+              {testSendAction}
+              <PreviewLauncher key={previewKey} label="配信イメージを見る" onOpened={previewOpened}>{messagePreview(false)}</PreviewLauncher>
+            </div> : null}
             <SaveErrorField names={["previewConfirmed","preview_confirmed"]}><Checkbox checked={previewConfirmed} onCheckedChange={setPreviewConfirmed} disabled={!previewReview.ready} disabledReason="配信イメージを開いて確認してください">{previewConfirmed ? 'LINEプレビュー確認済み' : 'LINEプレビューが未確認です'}</Checkbox></SaveErrorField>
 </>
 
   return (
     <SaveErrorScope errors={saveErrors}><SaveErrorScope errors={fields}><>
-      <CreatePage step={stepIndex} boardId="BBRDb" dirty={false}
+      <CreatePage step={stepIndex} boardId="BBRDb" dirty={false} saveDirty={!leaving && draftState !== 'sent' && (run ? hasUnsavedHqBroadcastInput(input, run.input) : body.trim().length > 0 || title.trim().length > 0 || accountIds.length > 0)} saveGuide={canManage && draftState !== 'sent'}
         footerActions={(
           <>
             {step === 'basic' ? (checking || sending || composerBusy ? <Button disabled>キャンセル</Button> : <Button href="/hq/broadcasts">キャンセル</Button>) : null}
@@ -896,10 +907,10 @@ export default function HqBroadcastCreate() {
         )}
         footerLead={stepIndex > 0 ? <Button type="button" onClick={() => changeStep(STEP_ORDER[stepIndex - 1])}><ArrowLeft size={16} aria-hidden />{steps[stepIndex - 1].label}へ戻る</Button> : null}
         preview={previewContent()}
-        previewLabel="LINEの見え方"
-        previewToggle={<PreviewLauncher key={previewKey} onOpened={previewOpened}>{previewContent(true)}</PreviewLauncher>}
+        previewLabel={preparationStage ? '設定内容を見る' : 'LINEの見え方'}
+        previewToggle={<PreviewLauncher key={previewKey} label={preparationStage ? '設定内容を見る' : undefined} title={preparationStage ? '設定内容' : undefined} onOpened={preparationStage ? undefined : previewOpened} footer={preparationStage ? undefined : testSendAction}>{previewContent(true)}</PreviewLauncher>}
         status={draftLabel}
-         title={<>一括配信を作る</>} headingSize="compact"
+         title={<>一括配信を作る</>} subtitle={`${stepIndex + 1}/${STEP_ORDER.length} ${steps[stepIndex].label}・${draftLabel}`} headingSize="compact"
         help="送るアカウントを選び、配信対象・メッセージ・送信設定を確かめてから配信します。下書きの保存では、友だちへ送信しません。"
         steps={<><Steps connectorSize={step === 'message' ? 'short' : undefined} label="配信作成の進み" unavailableReason="前の手順を完了してください" steps={steps.map((item, index) => ({ ...item, anchor: index > stepIndex ? undefined : item.anchor, state: index > stepIndex ? 'todo' as const : index < stepIndex && item.state !== 'done' ? 'attention' as const : item.state, onSelect: index < stepIndex ? () => changeStep(item.key) : undefined }))} currentKey={step} summaries={{ basic: title.trim(), audience: `${chosen.length}アカウント`, message: `${formatNumber(bubbles.length)}通`, schedule: sendWhenLabel ?? '未設定' }} /></>}
         >
@@ -926,13 +937,12 @@ export default function HqBroadcastCreate() {
               <section id="broadcast-step-basic" className={formStyles.section}>
                 <h3>配信方法</h3>
                 <SaveErrorField names={["hq-broadcast-method","value","method"]}><RadioCardGroup legend="配信方法" className={formStyles.methodCards}>
-                  {/* EpTBB：3つのカードは左上に印（書く・テンプレート・写す）。 */}
                   {([
-                    ['new', '新しいメッセージを作る', 'テキスト・画像・カルーセルなどを組み合わせて一から作ります。', SquarePen],
-                    ['template', 'テンプレートを選択', '統括のテンプレートを呼び出して手直しします。', FileText],
-                    ['duplicate', '過去の配信を複製', '送った一括配信をそのまま写して作り直します。', Copy],
-                  ] as const).map(([value, label, note, Icon]) => (
-                    <RadioCard key={value} name="hq-broadcast-method" value={value} checked={method === value} title={label} note={note} icon={<Icon aria-hidden="true" />} disabled={value === 'duplicate' && (recentStatus !== 'ready' || recent.length === 0)} disabledReason={value !== 'duplicate' ? undefined : recentStatus === 'loading' ? '配信履歴を確認しています。' : recentStatus === 'error' ? '配信履歴を確認できません。画面を読み直してください。' : recent.length === 0 ? '複製できる配信がありません。' : undefined} onChange={(next) => setMethod(next as Method)} />
+                    ['new', '新しいメッセージを作る', 'テキスト・画像・カルーセルなどを組み合わせて一から作ります。'],
+                    ['template', 'テンプレートを選択', '統括のテンプレートを呼び出して手直しします。'],
+                    ['duplicate', '過去の配信を複製', '送った一括配信をそのまま写して作り直します。'],
+                  ] as const).map(([value, label, note]) => (
+                    <RadioCard key={value} name="hq-broadcast-method" value={value} checked={method === value} title={label} note={note} disabled={value === 'duplicate' && (recentStatus !== 'ready' || recent.length === 0)} disabledReason={value !== 'duplicate' ? undefined : recentStatus === 'loading' ? '配信履歴を確認しています。' : recentStatus === 'error' ? '配信履歴を確認できません。画面を読み直してください。' : recent.length === 0 ? '複製できる配信がありません。' : undefined} onChange={(next) => setMethod(next as Method)} />
                   ))}
                 </RadioCardGroup></SaveErrorField>
                 {/* EpTBB：①は選ぶボタン／選んだ1行だけ。窓の仮選択は確定するまで反映しない。 */}

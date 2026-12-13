@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+
 /*
  * 監査 WEB203：ログインユーザーが200人より多いとき、続きを読み込める。
  */
@@ -141,7 +142,7 @@ test('ユーザーの検索・状態・招待は共通の1行にまとめる', a
   const toolbar = container.querySelector('[data-toolbar-single-row]')!
   expect(toolbar).toBeTruthy()
   expect(toolbar.contains(screen.getByRole('searchbox', { name: '名前・メールで探す' }))).toBe(true)
-  expect(toolbar.contains(screen.getByRole('group', { name: '利用状態で絞り込む' }))).toBe(true)
+  expect(toolbar.contains(screen.getByRole('button', { name: /^よく使う絞り込み/ }))).toBe(true)
   expect(toolbar.contains(screen.getByRole('link', { name: /招待する/ }))).toBe(true)
 })
 

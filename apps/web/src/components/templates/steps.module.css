@@ -88,8 +88,8 @@ button.step:focus-visible {
 }
 
 .dot[data-step-dot='done'] {
-  background: var(--color-selection-bg);
-  color: var(--color-accent-deep);
+  background: var(--color-accent-deep);
+  color: var(--color-canvas);
 }
 
 .dot[data-step-dot='current'] {

@@ -202,8 +202,9 @@ export default function CtaPane({ ctx, chrome, onDirtyChange, registerSave }: { 
       const fieldFailure = saveErrors.capture(cause);
 
       if (isConflict(cause)) { setConflictScope('cards'); setConflict(true); setLatest(null); return false }
+      if (cause instanceof ApiError && ['form_not_found', 'form_inactive', 'form_inactive_or_missing', 'form_account_mismatch'].includes(cause.code ?? '')) loadForms()
       { if (!fieldFailure)
-      setMessage('案内ボタンのカードを保存できませんでした。入力は残っています。もう一度保存してください。') }
+      setMessage(webinarErrorText(cause, '案内ボタンのカードを保存できませんでした。入力は残っています。もう一度保存してください。')) }
       return false
     }
   }
@@ -229,7 +230,7 @@ export default function CtaPane({ ctx, chrome, onDirtyChange, registerSave }: { 
       const fieldFailure = saveErrors.capture(cause);
 
       if (isConflict(cause)) { setConflictScope('form'); setConflict(true); setLatest(null); return false }
-      if (cause instanceof ApiError && ['form_inactive_or_missing', 'form_account_mismatch'].includes(cause.code ?? '')) loadForms()
+      if (cause instanceof ApiError && ['form_inactive_or_missing', 'form_account_mismatch', 'form_not_found'].includes(cause.code ?? '')) loadForms()
       { if (!fieldFailure)
       setRegistrationError(webinarErrorText(cause, '申込フォームを保存できませんでした。入力は残っています。')) }
       return false

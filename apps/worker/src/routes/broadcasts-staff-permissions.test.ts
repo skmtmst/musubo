@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   getBroadcastById: vi.fn(),
   deleteBroadcast: vi.fn(),
   createBroadcast: vi.fn(),
+  updateBroadcast: vi.fn(),
   countBroadcastLedger: vi.fn(),
   previewAudience: vi.fn(),
   hasRecentSimilar: vi.fn(),
@@ -24,7 +25,7 @@ vi.mock('@line-crm/db', () => ({
   getBroadcasts: vi.fn(),
   getBroadcastById: mocks.getBroadcastById,
   createBroadcast: mocks.createBroadcast,
-  updateBroadcast: vi.fn(),
+  updateBroadcast: mocks.updateBroadcast,
   deleteBroadcast: mocks.deleteBroadcast,
   getVersionedAccountSetting: vi.fn(),
   saveVersionedAccountSetting: vi.fn(),
@@ -55,6 +56,10 @@ vi.mock('../features/broadcasts/broadcast-preflight.js', async (importOriginal) 
 }));
 vi.mock('../services/request-boundary.js', () => ({
   resolveRequestBoundaries: mocks.resolveBoundaries,
+}));
+
+vi.mock('../features/broadcasts/broadcast-approval/index.js', () => ({
+  evaluateApprovalGate: vi.fn(async () => ({ required: false, singleOperator: false, recipientCount: 1 })),
 }));
 
 const { broadcasts } = await import('./broadcasts.js');
@@ -116,11 +121,115 @@ beforeEach(() => {
   });
   mocks.hasRecentSimilar.mockResolvedValue(false);
   mocks.resolveBoundaries.mockResolvedValue({ allowed: true });
+  mocks.updateBroadcast.mockImplementation(async (_db, _id, updates) => row(updates));
   mocks.createBroadcast.mockImplementation(async (_db: unknown, input: { title: string }) =>
     row({ title: input.title }));
 });
 
 describe('一斉配信の staff 個別権限キー', () => {
+  const schedule = { title: '予約', messageType: 'text', messageContent: '本文',
+    targetType: 'all', scheduledAt: '2099-01-01T00:00:00Z' };
+
+  it('下書きの鍵だけではPOSTで予約を作れない', async () => {
+    const denied = await app(staffWith('/broadcasts', 'broadcast.definition.edit'))
+      .request('/api/broadcasts', json('POST', schedule));
+    expect(denied.status).toBe(403);
+    expect(mocks.createBroadcast).not.toHaveBeenCalled();
+  });
+
+  it('下書きの鍵だけではPUTで下書きを予約にできない', async () => {
+    mocks.getBroadcastById.mockResolvedValue(row({ target_type: 'all' }));
+    const denied = await app(staffWith('/broadcasts', 'broadcast.definition.edit'))
+      .request('/api/broadcasts/broadcast-1', json('PUT', { scheduledAt: schedule.scheduledAt, expectedVersion: 1 }));
+    expect(denied.status).toBe(403);
+    expect(mocks.updateBroadcast).not.toHaveBeenCalled();
+  });
+
+  it.each([{ saveAsDraft: false }, { saveAsDraft: true }, { scheduledAt: null }])(
+    '下書きの鍵だけでは既存の予約を書き換えたり下書きへ戻せない: %j', async (body) => {
+      mocks.getBroadcastById.mockResolvedValue(row({ status: 'scheduled', scheduled_at: schedule.scheduledAt }));
+      const denied = await app(staffWith('/broadcasts', 'broadcast.definition.edit'))
+        .request('/api/broadcasts/broadcast-1', json('PUT', { ...body, expectedVersion: 1 }));
+      expect(denied.status).toBe(403);
+      expect(mocks.updateBroadcast).not.toHaveBeenCalled();
+    },
+  );
+
+  it('作成と送る鍵を持つstaffはPUTで下書きを予約にできる', async () => {
+    mocks.getBroadcastById.mockResolvedValue(row({ target_type: 'all' }));
+    const saved = await app(staffWith('/broadcasts', 'broadcast.definition.edit', 'broadcast.definition.publish'))
+      .request('/api/broadcasts/broadcast-1', json('PUT', { scheduledAt: schedule.scheduledAt, expectedVersion: 1 }));
+    expect({ status: saved.status, body: await saved.json() }).toMatchObject({ status: 200, body: { success: true } });
+    expect(mocks.updateBroadcast).toHaveBeenCalledWith(expect.anything(), 'broadcast-1',
+      expect.objectContaining({ status: 'scheduled', scheduled_at: schedule.scheduledAt }), 1);
+  });
+
+  it('送る鍵だけでは下書きの作成権限を飛ばせない', async () => {
+    const denied = await app(staffWith('/broadcasts', 'broadcast.definition.publish'))
+      .request('/api/broadcasts', json('POST', schedule));
+    expect(denied.status).toBe(403);
+    expect(mocks.createBroadcast).not.toHaveBeenCalled();
+  });
+
+  it.each(['draft', 'scheduled'])('送る鍵だけではPUTできず本人確認も消費しない: %s', async (status) => {
+    mocks.getBroadcastById.mockResolvedValue(row({ status, scheduled_at: status === 'scheduled' ? schedule.scheduledAt : null }));
+    const denied = await app(staffWith('/broadcasts', 'broadcast.definition.publish'))
+      .request('/api/broadcasts/broadcast-1', json('PUT', { title: '変更', expectedVersion: 1 }));
+    expect(denied.status).toBe(403);
+    expect(mocks.updateBroadcast).not.toHaveBeenCalled();
+  });
+
+  it('下書きの鍵だけではDELETEで予約を取り消せない', async () => {
+    mocks.getBroadcastById.mockResolvedValue(row({ status: 'scheduled', scheduled_at: schedule.scheduledAt }));
+    mocks.deleteBroadcast.mockResolvedValue(true);
+    const denied = await app(staffWith('/broadcasts', 'broadcast.definition.edit'))
+      .request('/api/broadcasts/broadcast-1', { method: 'DELETE' });
+    expect(denied.status).toBe(403);
+    expect(mocks.deleteBroadcast).not.toHaveBeenCalled();
+  });
+
+  it('予約の編集権限があっても本人確認なしは401', async () => {
+    mocks.getBroadcastById.mockResolvedValue(row({ status: 'scheduled', scheduled_at: schedule.scheduledAt }));
+    const denied = await app(staffWith('/broadcasts', 'broadcast.definition.edit', 'broadcast.definition.publish'))
+      .request('/api/broadcasts/broadcast-1', json('PUT', { title: '変更', expectedVersion: 1 }));
+    expect(denied.status).toBe(401);
+    expect(mocks.updateBroadcast).not.toHaveBeenCalled();
+  });
+
+  it('PUTの日時つき途中保存も下書きのまま許可する', async () => {
+    mocks.getBroadcastById.mockResolvedValue(row({ target_type: 'all' }));
+    const saved = await app(staffWith('/broadcasts', 'broadcast.definition.edit'))
+      .request('/api/broadcasts/broadcast-1', json('PUT', { saveAsDraft: true, scheduledAt: schedule.scheduledAt, expectedVersion: 1 }));
+    expect(saved.status).toBe(200);
+    expect(mocks.updateBroadcast).toHaveBeenCalledWith(expect.anything(), 'broadcast-1', expect.objectContaining({ status: 'draft' }), 1);
+  });
+
+  it('削除中に予約へ変わったら予約取消の権限エラーで残す', async () => {
+    mocks.getBroadcastById.mockResolvedValueOnce(row()).mockResolvedValueOnce(row({ status: 'scheduled' }));
+    mocks.deleteBroadcast.mockResolvedValue(false);
+    const denied = await app(staffWith('/broadcasts', 'broadcast.definition.edit'))
+      .request('/api/broadcasts/broadcast-1', { method: 'DELETE' });
+    expect(denied.status).toBe(403);
+    expect(mocks.deleteBroadcast).toHaveBeenCalledWith(expect.anything(), 'broadcast-1', { draftOnly: true });
+  });
+
+  it('予約日時を途中保存するだけなら下書きの鍵で保存できる', async () => {
+    const saved = await app(staffWith('/broadcasts', 'broadcast.definition.edit'))
+      .request('/api/broadcasts', json('POST', { ...schedule, saveAsDraft: true }));
+    expect(saved.status).toBe(201);
+    expect(mocks.createBroadcast).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ saveAsDraft: true }));
+  });
+
+  it.each([
+    staffWith('/broadcasts', 'broadcast.definition.edit', 'broadcast.definition.publish'),
+    owner,
+    { ...owner, role: 'admin' as const },
+  ])('送る鍵を持つ人と管理者は予約を作れる: $role', async (actor) => {
+    const saved = await app(actor).request('/api/broadcasts', json('POST', schedule));
+    expect(saved.status).toBe(201);
+    expect(mocks.createBroadcast).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ scheduledAt: schedule.scheduledAt }));
+  });
+
   it('緊急停止の鍵を持つ staff は止められる（鍵なし staff は403）', async () => {
     mocks.getBroadcastById.mockResolvedValue(row({ status: 'sending', stopped_at: '2026-09-25T01:00:00+09:00' }));
 

@@ -10,6 +10,7 @@ import Notice from '@/components/shared/notice'
 import { TextInput } from '@/components/shared/form-controls'
 import { EmailChipField } from '@/components/shared/email-chip-field'
 import { DetailContent, DetailField } from '@/components/shared/detail-content'
+import { SettingsFormRow } from '@/components/shared/settings-form-card'
 import TruncatedText from '@/components/shared/truncated-text'
 
 import NotificationSwitch from '@/components/ui/notification-switch'
@@ -126,10 +127,14 @@ export default function NewStaffPage() {
     </FormSection>
     <FormSection step={role === 'staff' ? 5 : 4} label="送信前の確認" note="招待メールの宛先と担当範囲を確認してください。">
       <DetailContent>
-        <DetailField label="名前"><TruncatedText value={name.trim() || '未入力'} /></DetailField>
-        <DetailField label="招待先メールアドレス"><TruncatedText value={email.trim() || '未入力'} /></DetailField>
-        <DetailField label="担当する店舗"><TruncatedText value={selectedAccount?.name || '店舗を選択してください'} /></DetailField>
-        <DetailField label="役割">{ROLES.find(item => item.value === role)?.label}</DetailField>
+        <SettingsFormRow layout="columns" keepColumns>
+          <div><DetailField label="名前"><TruncatedText value={name.trim() || '未入力'} /></DetailField></div>
+          <div><DetailField label="招待先メールアドレス"><TruncatedText value={email.trim() || '未入力'} /></DetailField></div>
+        </SettingsFormRow>
+        <SettingsFormRow layout="columns" keepColumns>
+          <div><DetailField label="担当する店舗"><TruncatedText value={selectedAccount?.name || '店舗を選択してください'} /></DetailField></div>
+          <div><DetailField label="役割">{ROLES.find(item => item.value === role)?.label}</DetailField></div>
+        </SettingsFormRow>
         {role === 'staff' ? <DetailField label="操作できる機能"><TruncatedText value={PERMISSION_GROUPS.flatMap(group => group.items.filter(([key]) => permissionKeys.includes(key)).map(([, label]) => label)).join('・') || '未選択'} /></DetailField> : null}
       </DetailContent>
     </FormSection>

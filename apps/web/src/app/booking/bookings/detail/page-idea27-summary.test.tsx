@@ -14,12 +14,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const m = vi.hoisted(() => ({
   account: 'A',
+  canSendChat: true,
   id: 'one',
   get: vi.fn(),
   getAuditLogs: vi.fn(),
 }))
 
 vi.mock('@/components/shell/page-chrome', async () => ({ ...(await import('@/test-utils/page-chrome-mock')).pageChromeMock(), usePageTitle: vi.fn() }))
+vi.mock('@/lib/use-feature-access', async (original) => ({ ...await original<typeof import('@/lib/use-feature-access')>(), usePermissionAccess: (key: string) => key === '/chats' ? m.canSendChat : true }))
 vi.mock('@/contexts/account-context', () => ({
   useAccount: () => ({ selectedAccountId: m.account }),
 }))
@@ -101,6 +103,7 @@ afterEach(cleanup)
 beforeEach(() => {
   vi.clearAllMocks()
   m.account = 'A'
+  m.canSendChat = true
   m.id = 'one'
 })
 
@@ -316,3 +319,40 @@ describe('実送信と共通の通知本文を読む', () => {
     expect(screen.getByText('現在の設定で送る場合の内容です。送信済みのお知らせとは異なる場合があります。')).toBeTruthy()
   })
 })
+
+
+describe('U-16: 取り消し後の連絡', () => {
+  it.each(['cancelled', 'no_show'])('%s は自動連絡がないことと連絡先を示す', async (status) => {
+    m.get.mockResolvedValue({ booking: booking({ status }) });
+    render(<Page />); await flush();
+    expect(await screen.findByText('お客さまへの連絡をお願いします')).toBeTruthy();
+    expect(screen.getByRole('link', { name: '受信箱でメッセージを送る' }).getAttribute('href')).toBe('/chats?friend=friend-1');
+  });
+  it('LINE未連携の予約に別人の受信箱を案内しない', async () => {
+    m.get.mockResolvedValue({ booking: booking({ status: 'cancelled', customer: { ...booking().customer, isLineLinked: false, friendId: null } }) });
+    render(<Page />); await flush();
+    expect(await screen.findByText('お客さまへの連絡をお願いします')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: '受信箱でメッセージを送る' })).toBeNull();
+    expect(screen.getByText(/LINEとつながっていません。電話などでお客さまに連絡してください。/)).toBeTruthy();
+  });
+});
+
+
+it.each([null, '   '])('LINE連携済みでも友だちを特定できなければ誤った受信箱を開かない: %s', async (friendId) => {
+  m.get.mockResolvedValue({ booking: booking({ status: 'cancelled', customer: { ...booking().customer, friendId } }) });
+  render(<Page />); await flush();
+  expect(await screen.findByText(/友だち情報を特定できません/)).toBeTruthy();
+  expect(screen.queryByRole('link', { name: '受信箱でメッセージを送る' })).toBeNull();
+});
+it('受信箱の送信権限がなければ連絡を担当者に頼む', async () => {
+  m.canSendChat = false;
+  m.get.mockResolvedValue({ booking: booking({ status: 'cancelled' }) });
+  render(<Page />); await flush();
+  expect(await screen.findByText(/受信箱の送信権限がある担当者へ/)).toBeTruthy();
+  expect(screen.queryByRole('link', { name: '受信箱でメッセージを送る' })).toBeNull();
+});
+it.each(['confirmed', 'requested', 'completed'])('%sには取り消し後の案内を出さない', async (status) => {
+  m.get.mockResolvedValue({ booking: booking({ status }) });
+  render(<Page />); await flush();
+  expect(screen.queryByText('お客さまへの連絡をお願いします')).toBeNull();
+});

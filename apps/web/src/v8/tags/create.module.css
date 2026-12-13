@@ -384,6 +384,8 @@ a.way:hover {
 
 .dialogFooterEnd {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: var(--tpl-tg2-option-gap);
   margin-left: auto;
 }

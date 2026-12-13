@@ -24,7 +24,7 @@ import type { ScenarioSimulation } from '@/lib/api'
 import { formatNumber } from '@/lib/format'
 import type { DeliveryMode, ScenarioStep } from '@line-crm/shared'
 import { ArrowDown, ArrowUp, CircleCheck, FilePlus2, GitBranch, Pause, Pencil, Play, Plus, SlidersHorizontal } from 'lucide-react'
-import type { Dispatch, SetStateAction } from 'react'
+import type { Dispatch, SetStateAction, ReactNode } from 'react'
 import { Fragment, useState } from 'react'
 import { DetailColumns } from '@/components/templates'
 import { PageContent } from '@/components/templates/page-frame'
@@ -35,7 +35,7 @@ import { describeAfterSend, describeStepAudience } from './scenario-step-audienc
 
 export function ScenarioDetailBody({
   FlexPreview,
-  canEdit, justStarted, stats, simulation, simulationRefreshing,
+  canEdit, justStarted, stats, simulation, simulationRefreshing, readScopeControl,
   id, startedAt, error, duplicateRemainder,
   duplicating, handleDuplicate, discardingDuplicate, setDiscardDuplicateError,
   setDiscardDuplicateOpen, editDirty, scenario, triggerHeadline,
@@ -56,6 +56,7 @@ export function ScenarioDetailBody({
   stats: ScenarioStats | null
   simulation: ScenarioSimulation | null
   simulationRefreshing: boolean
+  readScopeControl?: ReactNode
   id: string
   startedAt: string
   error: string
@@ -110,7 +111,7 @@ export function ScenarioDetailBody({
   saveErrors: ReturnType<typeof useSaveFormErrors>
 }) {
   const tokenNames = useInsertTokenNames(scenario.lineAccountId)
-  const startedAudience = stats?.activeNow ?? simulation?.audience.newStartPlanned
+  const startedAudience = stats?.activeNow ?? (scenario.lineAccountId === null ? undefined : simulation?.audience.newStartPlanned)
   const displayOrder = (order: number) => { const index = sortedSteps.findIndex((step) => step.stepOrder === order); return index < 0 ? '—' : String(index + 1) }
   const [asideExpanded, setAsideExpanded] = useState(false)
   return (<PageContent><DetailColumns asideLabel="選んだ通の見え方" toggleLabel="選んだ通の見え方を確認"
@@ -176,7 +177,7 @@ export function ScenarioDetailBody({
                 {startedAudience == null ? '配信を始めました。人数を確認できません。' : `配信を始めました。予約中の ${formatNumber(startedAudience)} 人へ、条件を満たした人から順に送ります`}
               </span>
               <TextLink inline href={`/scenarios/results?id=${id}`}
-                title={startedAt ? `開始日時：${startedAt}` : '開始日時を読み込めませんでした。始めた記録を読み直してください。'}>
+                title={scenario.lineAccountId === null ? '全店共通の配信です。記録は店ごとに確認します。' : startedAt ? `開始日時：${startedAt}` : '開始日時を読み込めませんでした。始めた記録を読み直してください。'}>
                 始めた記録を見る
               </TextLink>
             </div>
@@ -286,6 +287,8 @@ export function ScenarioDetailBody({
               ) : null}
             </section>
           </div>
+
+          {readScopeControl}
 
           {/* 数の帯：購読中・読み終えた・始まる見込み・離脱が多い所。 */}
           <KpiBand data-design="KPIs">

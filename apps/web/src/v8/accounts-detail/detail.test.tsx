@@ -155,7 +155,7 @@ describe('LINEアカウントの詳細（V8 ihjfd）', () => {
     expect(buttons('編集する')).toHaveLength(1)
     expect(buttons('差し替える')).toHaveLength(2)
     expect(document.body.textContent).toContain('自動更新・最終更新 09/28 10:10')
-    expect(buttons('送受信を止める')).toHaveLength(1)
+    expect(buttons('影響を確認する')).toHaveLength(1)
     const archive = buttons('アーカイブする')[0] as HTMLButtonElement
     expect(archive.disabled).toBe(true)
     expect(archive.title).toContain('先に送受信を止めてください')
@@ -169,13 +169,13 @@ describe('LINEアカウントの詳細（V8 ihjfd）', () => {
     await act(async () => root.render(<AccountDetailV8 />))
     await settle()
     // 隠さず灰色＋理由の吹き出し（全画面）。
-    for (const name of ['編集する', '差し替える', '送受信を止める', 'アーカイブする', '変更する']) {
+    for (const name of ['編集する', '差し替える', '影響を確認する', 'アーカイブする', '変更する']) {
       const found = buttons(name)
       expect(found.length, name).toBeGreaterThan(0)
       for (const el of found) expect(el.getAttribute('aria-disabled'), name).toBe('true')
     }
     const before = sent.length
-    await click(buttons('送受信を止める')[0])
+    await click(buttons('影響を確認する')[0])
     await click(buttons('編集する')[0])
     expect(sent.length).toBe(before)
     expect(document.body.textContent).not.toContain('理由を入れてください')
@@ -187,7 +187,7 @@ describe('LINEアカウントの詳細（V8 ihjfd）', () => {
   it('止める理由が空なら送らず、入れたら理由つきで止める', async () => {
     await act(async () => root.render(<AccountDetailV8 />))
     await settle()
-    await click(buttons('送受信を止める')[0])
+    await click(buttons('影響を確認する')[0])
     const dialogButtons = buttons('送受信を止める')
     await click(dialogButtons[dialogButtons.length - 1])
     expect(document.body.textContent).toContain('理由を入れてください')
@@ -363,7 +363,7 @@ describe('LINEアカウントの詳細の状態ごとの出し分け（V8 ihjfd�
   it('止める前に、何が止まって何が残るかを窓と注意で読ませる', async () => {
     await renderDetail()
     expect(document.body.textContent).toContain('停止しても、友だちと履歴は消えません')
-    await click(buttons('送受信を止める')[0])
+    await click(buttons('影響を確認する')[0])
     const dialog = document.querySelector('[role="dialog"]')
     expect(dialog?.textContent).toContain('予約した配信は送られません')
     const label = [...(dialog?.querySelectorAll('label') ?? [])].find((el) => el.textContent?.startsWith('止める理由'))

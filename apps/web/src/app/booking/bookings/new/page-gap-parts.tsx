@@ -17,11 +17,13 @@ function NotificationToggle({ checked, onChange, title, detail }: {
   detail: string
 }) {
   return (
-    <Checkbox
-      checked={checked}
-      onCheckedChange={onChange}
-      description={detail}
-    >{title}</Checkbox>
+    <div>
+      <Checkbox
+        checked={checked}
+        onCheckedChange={onChange}
+        description={detail}
+      >{title}</Checkbox>
+    </div>
   )
 }
 
