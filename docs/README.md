@@ -1839,3 +1839,5 @@
 - [リンクの見え方の窓における初期設定に戻す範囲修正の反映履歴](release-log/unreleased/0000-kenta-gw18-3.md) — 反映履歴、確認 2026-12-13。
 
 - [画面の列車F3の反映履歴](release-log/unreleased/0000-kenta-train-f3-1214.md)
+
+- [友だち追加の実行結果の再実行前に確認窓を出す修正履歴](release-log/unreleased/0000-kenta-web02-q7.md) — 反映履歴、確認 2026-12-13。
