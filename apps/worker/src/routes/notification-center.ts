@@ -55,8 +55,6 @@ notificationCenter.get('/api/notifications/center', async (c) => {
       return c.json({ success: false, error: '未読の指定が正しくありません' }, 400);
     }
     const unreadOnly = unreadParam === '1';
-    // 件数（total）は種類ごとの未読を数えていないので、組み合わせは受けない（残りの件数がずれる）。
-    if (unreadOnly && category) return c.json({ success: false, error: '未読と種類は一緒に指定できません' }, 400);
     const rawLimit = parseOffsetPaging({ limit: c.req.query('limit') }, { defaultLimit: 20, limitPolicy: {} }).limit;
     if (!Number.isInteger(rawLimit) || rawLimit < 1 || rawLimit > 100) {
       return c.json({ success: false, error: '表示件数は1〜100で指定してください' }, 400);
@@ -67,9 +65,13 @@ notificationCenter.get('/api/notifications/center', async (c) => {
       return c.json({ success: false, error: '開始位置が正しくありません' }, 400);
     }
     const staffId = c.get('staff').id;
-    const [items, counts] = await Promise.all([
+    const [items, counts, categoryCounts] = await Promise.all([
       getNotificationCenter(c.env.DB, { lineAccountId, staffId, category, ...(unreadOnly ? { unreadOnly } : {}), limit: rawLimit, offset: rawOffset }),
       getNotificationCenterCounts(c.env.DB, { lineAccountId, staffId }),
+      // 一覧の総件数だけ同じ絞り込みで数える。ベルやタブの全体件数は保つ。
+      unreadOnly && category
+        ? getNotificationCenterCounts(c.env.DB, { lineAccountId, staffId, category })
+        : Promise.resolve(null),
     ]);
     return c.json({
       success: true,
@@ -88,7 +90,7 @@ notificationCenter.get('/api/notifications/center', async (c) => {
         }),
         counts,
         unreadCount: counts.unread,
-        total: unreadOnly ? counts.unread : category ? counts[category] : counts.all,
+        total: unreadOnly ? (categoryCounts ?? counts).unread : category ? counts[category] : counts.all,
         paging: { limit: rawLimit, offset: rawOffset },
         sort: [{ field: 'createdAt', direction: 'desc' }, { field: 'id', direction: 'desc' }],
       }),

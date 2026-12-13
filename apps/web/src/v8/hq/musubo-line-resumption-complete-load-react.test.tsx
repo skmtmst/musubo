@@ -96,6 +96,7 @@ describe('利用再開の完了を直接開いたとき', () => {
       review: { kind: 'paid' }, consented: true, reconciliationPending: true, payment: null } })
     await render(<MusuboLineResumptionCompletePage />)
     expect(host.textContent).toContain('お支払いとLINE接続を確認しています')
+    expect(host.querySelectorAll('h1')).toHaveLength(1)
     expect(host.textContent).not.toContain('利用を再開しました')
     await act(async () => { button('状態を再確認する')!.click() })
     expect(calls.resumption.complete).toHaveBeenCalledTimes(2)

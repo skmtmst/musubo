@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseFavoriteFilter } from '@/test-utils/favorite-filters'
 /*
  * 定期便のページ送りと、タブの件数。**本物の React でマウントする。**
  *
@@ -166,9 +167,7 @@ test('ROOT32: 表示条件で0件なら「条件に合う」の空と切り替�
     params.status ? page(0, 0, 0) : page(params.offset ?? 0, params.limit ?? 20))
   render(<SubscriptionsPanel accountId="acc-1" />)
   await waitFor(() => expect(screen.getByText('お客様0')).toBeTruthy())
-  const tab = screen.getAllByRole('button').find((button) => button.textContent?.includes('休止中'))
-  expect(tab, '表示条件のタブがある').toBeTruthy()
-  await act(async () => { fireEvent.click(tab!) })
+  await chooseFavoriteFilter('休止中')
   await waitFor(() => expect(screen.getByText('条件に合う定期便はありません')).toBeTruthy())
   expect(screen.queryByText('定期便はまだありません')).toBeNull()
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: '条件を外す' })) })

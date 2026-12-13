@@ -1,4 +1,6 @@
 'use client'
+
+import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
 import { formatYen } from '@line-crm/shared';
 
 import { useListUrlValue } from '@/components/shared/list-url-state'
@@ -8,7 +10,7 @@ import TextLink from '@/components/shared/text-link'
 import Button from '@/components/shared/button'
 import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import Disclosure from '@/components/shared/disclosure'
-import ListToolbar, { ListFilterChoices } from '@/components/shared/list-toolbar'
+import ListToolbar from '@/components/shared/list-toolbar';
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import ListState from '@/components/shared/list-state'
@@ -124,7 +126,7 @@ export default function EcSubscriptions({ accountId, canEdit = true }: { account
     </KpiBand>
     <ListToolbar
       search={{ value: search, onChange: setSearch, placeholder: 'お客様の名前・ペット名・契約番号・中身で探す', label: '定期便を検索', width: 360 }}
-      filters={<ListFilterChoices aria-label="状態で絞り込む" value={filter} onChange={setFilter} options={FILTERS.map(item => ({ value: item.key, label: item.label }))} />}
+      favoriteFilters={{ groups: [favoriteFilterChoices({ id: "subscriptions-state", label: "状態で絞り込む", defaultValue: "all", value: filter, options: FILTERS.map(item => ({ value: item.key, label: item.label })), onChange: setFilter })] }}
       actions={canEdit ? <Button href="/broadcasts/new" variant="text">対象を選んで送る</Button> : <Button variant="text" disabled lockedReason={lockedReason}>対象を選んで送る</Button>}
       trailing={<PageSizeSelect label={null} value={v8PageSize} options={[10, 20, 50]} onChange={value => { setV8PageSize(value); setPage(1) }} />}
     />

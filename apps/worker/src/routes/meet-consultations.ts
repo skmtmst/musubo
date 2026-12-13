@@ -58,7 +58,7 @@ meetConsultations.post('/api/meet-consultations', requireRole('owner', 'admin', 
       ).bind(body.externalEventId).first<{ line_account_id: string | null }>(),
     ]);
     if (!friend || !await canAccessAllLineAccounts(
-      c.env.DB, c.get('staff'), [friend.line_account_id, existing?.line_account_id],
+      c.env.DB, c.get('staff'), [friend.line_account_id, ...(existing ? [existing.line_account_id] : [])],
     )) {
       return fail(c, 404, 'FRIEND_NOT_FOUND_OR_NOT_FOLLOWING');
     }

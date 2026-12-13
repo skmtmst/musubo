@@ -1,4 +1,7 @@
 'use client'
+
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu'
+import { ListToolbarEnd } from '@/components/shared/list-toolbar'
 import { knownValue } from '@/lib/known-value'
 import Card, { CardHeader } from '@/components/shared/card'
 import TruncatedText from '@/components/shared/truncated-text'
@@ -15,8 +18,9 @@ import Button from '@/components/shared/button'
 import { DialogFormRow } from '@/components/shared/dialog-form-row'
 import Dialog, { DialogActions, DialogColumns } from '@/components/shared/dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
-import { ListToolbarFrame, ListToolbarRow, ListToolbarSearchSlot, ListFilterChoices, ListToolbarSort } from '@/components/shared/list-toolbar'
+import { ListToolbarFrame, ListToolbarRow, ListToolbarSearchSlot, ListToolbarSort } from '@/components/shared/list-toolbar'
 import ListState from '@/components/shared/list-state'
+import SearchField from '@/components/shared/search-field'
 import Select from '@/components/shared/select'
 import StatusBadge, { type StatusBadgeTone } from '@/components/shared/status-badge'
 import { TextArea, TextField } from '@/components/shared/text-field'
@@ -105,6 +109,7 @@ export default function OpsSupportV8() {
   const [priority, setPriority] = useState<'' | OpsSupportPriority>('')
   const [sort, setSort] = useListUrlValue<'newest' | 'oldest' | 'priority'>('sort', 'priority')
   const [q, setQ] = useState('')
+  const [searchRevision, setSearchRevision] = useState(0)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [detail, setDetail] = useState<OpsSupportDetail | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
@@ -130,6 +135,7 @@ export default function OpsSupportV8() {
   const detailLoadingRef = useRef(false)
   const listRequest = useRef(0)
   const listLoadingRef = useRef(false)
+  const selectionProtectedRef = useRef<string | null>(null)
   const summaryRequest = useRef(0)
   const summaryLoadingRef = useRef(false)
   const tenantsRequest = useRef(0)
@@ -230,7 +236,9 @@ export default function OpsSupportV8() {
     setTickets(res.data)
     setTotal(typeof res.total === 'number' ? res.total : null)
     setMayHaveMore(res.data.length >= TICKET_PAGE)
-    setSelectedId((current) => deepLink.current || (current && res.data.some((t) => t.id === current) ? current : res.data[0]?.id ?? null))
+    setSelectedId((current) => current && current === selectionProtectedRef.current
+      ? current
+      : deepLink.current || (current && res.data.some((t) => t.id === current) ? current : res.data[0]?.id ?? null))
   }, [stage, priority, q, sort])
 
   const retryList = useCallback(() => {
@@ -409,12 +417,22 @@ export default function OpsSupportV8() {
   const ticket = detail?.ticket ?? null
   const closed = ticket?.stage === 'closed'
   const replyDirty = Boolean(ticket && !closed && access === 'writer' && reply !== savedReply)
+  // 取得を始めた後に書き始める場合も、遅い一覧応答で返信の相手を変えない。
+  selectionProtectedRef.current = ticket && (replyDirty || busy || draftSaving) ? ticket.id : null
   const leaveGuard = useUnsavedGuard({
     dirty: replyDirty,
     busy: busy || draftSaving,
     subject: '書きかけの返信',
     onDiscard: () => { setReply(savedReply) },
   })
+  const changeListFilter = (current: string, next: string, change: () => void) => {
+    if (current !== next) leaveGuard.guarded(change)
+  }
+  const cancelLeave = () => {
+    leaveGuard.cancelLeave()
+    // 共通検索欄の未確定入力も、適用済みの検索条件へ戻す。
+    setSearchRevision((current) => current + 1)
+  }
   const pick = (id: string) => {
     if (id === selectedId) return
     leaveGuard.guarded(() => { deepLink.current = null; setSelectedId(id) })
@@ -460,11 +478,20 @@ export default function OpsSupportV8() {
       <div data-ops-support-detail={selectedId ? '' : undefined} className={`${styles.columns} ${selectedId ? styles.columnsSelected : ''}`}>
         <section aria-label="チケットの一覧" className={styles.list}>
           <ListToolbarFrame layout="stacked">
-            <ListToolbarSearchSlot flexible search={{ value: q, onChange: setQ, placeholder: 'チケットを探す', label: 'チケットを探す' }} />
+            <ListToolbarSearchSlot flexible><SearchField key={searchRevision} value={q} disabled={busy || draftSaving} onChange={value => changeListFilter(q, value, () => setQ(value))} onClear={() => changeListFilter(q, '', () => setQ(''))} placeholder="チケットを探す" aria-label="チケットを探す" /></ListToolbarSearchSlot>
             <ListToolbarRow>
-              <ListFilterChoices aria-label="状態" options={STAGE_CHIPS.map(c => ({ value: c.key, label: c.label, count: summary?.byStage[c.key] }))} value={stage} onChange={value => setStage(value as typeof stage)} />
-              <SaveErrorField names={["priority"]}><Select aria-label="優先度で絞る" options={PRIORITY_FILTER} value={priority} onChange={value => setPriority(value as '' | OpsSupportPriority)} size="page-size" /></SaveErrorField>
-              <SaveErrorField names={["sort"]}><ListToolbarSort options={SORT_OPTIONS} value={sort} onChange={value => setSort(value as typeof sort)} /></SaveErrorField>
+              <ListToolbarEnd>
+                <FavoriteFiltersMenu groups={[
+                  favoriteFilterChoices({ disabled: busy || draftSaving, id: 'stage', label: '状態', defaultValue: 'all', value: stage,
+                    onChange: value => changeListFilter(stage, value, () => setStage(value as typeof stage)),
+                    options: STAGE_CHIPS.map(c => ({ value: c.key, label: c.label, count: summary?.byStage[c.key] })),
+                  }),
+                  favoriteFilterChoices({ disabled: busy || draftSaving, id: 'priority', label: '優先度', defaultValue: '', value: priority,
+                    onChange: value => changeListFilter(priority, value, () => setPriority(value as '' | OpsSupportPriority)), options: PRIORITY_FILTER,
+                  }),
+                ]} />
+                <SaveErrorField names={["sort"]}><ListToolbarSort options={SORT_OPTIONS} value={sort} disabled={busy || draftSaving} onChange={value => changeListFilter(sort, value, () => setSort(value as typeof sort))} /></SaveErrorField>
+              </ListToolbarEnd>
             </ListToolbarRow>
           </ListToolbarFrame>
           {listFailed && tickets.length > 0 ? (
@@ -520,7 +547,7 @@ export default function OpsSupportV8() {
                 <span className={styles.prioritySelect}>
                   <SaveErrorField names={["priority","ticket.priority"]}><Select size="page-size" aria-label="優先度を変える" lockedReason={lock} disabled={unknown} value={ticket.priority} onChange={(value) => void changePriority(value as OpsSupportPriority)} options={PRIORITY_OPTIONS} /></SaveErrorField>
                 </span>
-                <Button variant="text" textTone="quiet" className={styles.contractLink} href={tenantDetailHref(ticket.tenantId)}><Building2 aria-hidden="true" />契約先を開く</Button>
+                <Button variant="secondary" className={styles.contractLink} href={tenantDetailHref(ticket.tenantId)}><Building2 aria-hidden="true" />契約先を開く</Button>
                 <div className={styles.moreWrap}><RowMenu label="その他の操作" appearance="outlined" className={styles.outlinedMore} items={proxyMenuItems} /></div>
               </div>
               <ol className={styles.messages} aria-label="やり取り">
@@ -540,7 +567,7 @@ export default function OpsSupportV8() {
               {(
                 <>
                   <div className={styles.draft}>
-                    <div className={styles.replyHeading}><strong>返信</strong><Button variant="text" textTone="quiet" lockedReason={lock} disabled={busy || unknown || closed} onClick={openTemplates}><FileText aria-hidden="true" />テンプレート引用</Button></div>
+                    <div className={styles.replyHeading}><strong>返信</strong><Button variant="secondary" lockedReason={lock} disabled={busy || unknown || closed} onClick={openTemplates}><FileText aria-hidden="true" />テンプレート引用</Button></div>
                     <SaveErrorField names={["reply","body"]}><TextArea
                       ref={replyRef}
                       className={styles.replyBox}
@@ -649,7 +676,7 @@ export default function OpsSupportV8() {
         </Dialog>
       ) : null}
       <SupportTemplatePicker open={templateOpen} onClose={() => setTemplateOpen(false)} onInsert={insertTemplate} writable={access === 'writer'} />
-      <UnsavedLeaveDialog open={leaveGuard.leaveTarget !== null} subject="書きかけの返信" busy={busy || draftSaving} onConfirm={leaveGuard.confirmLeave} onCancel={leaveGuard.cancelLeave} />
+      <UnsavedLeaveDialog open={leaveGuard.leaveTarget !== null} subject="書きかけの返信" busy={busy || draftSaving} onConfirm={leaveGuard.confirmLeave} onCancel={cancelLeave} />
     </PageFrame>
   )
 }

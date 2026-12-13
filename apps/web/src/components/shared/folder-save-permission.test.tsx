@@ -28,7 +28,7 @@ it.each([false, true])('保持したフォルダ%sの保存は現在の権限を
   fireEvent.keyDown(input, { key: 'Enter' })
   expect(screen.getByRole('alert').textContent).toContain('権限が変わったため、フォルダの保存を中止しました。')
   expect(input.value).toBe('新しい名前'); expect(screen.getByRole('dialog')).toBe(dialog)
-  fireEvent.click(screen.getByRole('button', { name: editing ? '保存する' : '追加する' }))
+  fireEvent.click(screen.getByRole('button', { name: editing ? '保存する' : 'フォルダを追加' }))
   expect(editor.confirm).toBeTypeOf('function')
   act(() => editor.confirm?.())
   expect(create).not.toHaveBeenCalled(); expect(update).not.toHaveBeenCalled()
@@ -37,7 +37,7 @@ it.each([false, true])('保持したフォルダ%sの保存は現在の権限を
 it('理由がある確定は灰色の焦点可能な口で、理由を示し保存しない', () => {
   render(<FolderAddDialog kind="broadcast" accountId="a" canSaveNow={() => false} confirmLockedReason="この操作はオーナーか管理者だけができます。" onClose={vi.fn()} onAdded={vi.fn()} />)
   fireEvent.change(screen.getByRole('textbox', { name: 'フォルダ名' }), { target: { value: '分類' } })
-  const confirm = screen.getByRole('button', { name: '追加する' }) as HTMLButtonElement
+  const confirm = screen.getByRole('button', { name: 'フォルダを追加' }) as HTMLButtonElement
   expect(confirm.disabled).toBe(false); expect(confirm.getAttribute('aria-disabled')).toBe('true')
   fireEvent.focus(confirm); expect(screen.getByRole('tooltip').textContent).toContain('オーナーか管理者')
   fireEvent.click(confirm); expect(create).not.toHaveBeenCalled()
@@ -47,7 +47,7 @@ it.each([false, true])('新しい口を省略した%sでは従来どおり保存
   const close = vi.fn(), added = vi.fn()
   render(<FolderAddDialog kind="broadcast" accountId="a" folder={editing ? { id: 'f', name: '元の分類', color: null } as Folder : undefined} onClose={close} onAdded={added} />)
   fireEvent.change(screen.getByRole('textbox', { name: 'フォルダ名' }), { target: { value: '新しい名前' } })
-  const confirm = screen.getByRole('button', { name: editing ? '保存する' : '追加する' })
+  const confirm = screen.getByRole('button', { name: editing ? '保存する' : 'フォルダを追加' })
   expect(confirm.hasAttribute('data-permission-locked')).toBe(false)
   fireEvent.click(confirm)
   await vi.waitFor(() => expect(close).toHaveBeenCalledTimes(1))
@@ -60,7 +60,7 @@ it.each([false, true])('理由だけを渡したフォルダ%sはEnterでも確�
   const input = screen.getByRole('textbox', { name: 'フォルダ名' })
   fireEvent.change(input, { target: { value: '残す名前' } })
   fireEvent.keyDown(input, { key: 'Enter' })
-  fireEvent.click(screen.getByRole('button', { name: editing ? '保存する' : '追加する' }))
+  fireEvent.click(screen.getByRole('button', { name: editing ? '保存する' : 'フォルダを追加' }))
   expect(editor.confirm).toBeTypeOf('function')
   act(() => editor.confirm?.())
   expect(create).not.toHaveBeenCalled(); expect(update).not.toHaveBeenCalled()
@@ -75,7 +75,7 @@ it('本人確認中は理由なしnative disabledで、Enterでも保存せず�
   render(<FolderAddDialog kind="broadcast" accountId="a" confirmDisabled canSaveNow={() => false} onClose={vi.fn()} onAdded={vi.fn()} />)
   const input = screen.getByRole('textbox', { name: 'フォルダ名' })
   fireEvent.change(input, { target: { value: '分類' } })
-  const confirm = screen.getByRole('button', { name: '追加する' }) as HTMLButtonElement
+  const confirm = screen.getByRole('button', { name: 'フォルダを追加' }) as HTMLButtonElement
   expect(confirm.disabled).toBe(true)
   expect(confirm.hasAttribute('data-permission-locked')).toBe(false)
   fireEvent.keyDown(input, { key: 'Enter' }); fireEvent.click(confirm)

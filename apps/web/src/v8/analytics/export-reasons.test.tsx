@@ -215,7 +215,7 @@ it.each(['account', 'tab'])('%s切替の最初の描画と遅い旧登録に、�
 })
 
 
-it('URL：検索0件を通常0件と区別し、本文と上部へ同じ理由を出す', async () => {
+it('URL：検索0件を通常0件と区別し、CSVを書き出せない理由を出す', async () => {
   m.tab = 'url-clicks'
   m.urls.mockResolvedValue(envelope({ state: 'available', stateReason: null, links: [], hasMore: false, clickRateDefinition: '' }))
   render(<AnalyticsV8 />)

@@ -628,9 +628,7 @@ function ConversionCreate() {
         <div className={styles.chipRow}>
           <span className={styles.conditionTag}>{isEmptyCondition(pruneCondition(exclusion)) ? '除外なし' : '数えない条件あり'}</span>
           {canEdit ? (
-            <button type="button" className={styles.linkButton} onClick={scrollToExclusion}>
-              <Plus size={16} aria-hidden="true" />「いずれか1つ以上を満たす」条件を足す
-            </button>
+            <Button variant="secondary" onClick={scrollToExclusion}>数えない条件を見る</Button>
           ) : null}
         </div>
       </Card>

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseFavoriteFilter } from '@/test-utils/favorite-filters'
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 /*
  * V8 会員（src/v8/nen-members）の動きの試験。BEHAVIOR.md を守る。
@@ -154,13 +155,11 @@ describe('V8 会員（src/v8/nen-members）', () => {
   it('ペット未登録でも絞り込めて、札を外すと全員へ戻る', async () => {
     await render('members')
     expect(byLabel('ペットの有無で絞り込む')).toBeUndefined()
-    await click(buttons().find(button => button.textContent?.startsWith('ペットあり')))
+    await chooseFavoriteFilter(/^登録あり/); await settle()
     expect(fetchApi.mock.calls.some(([path]) => String(path).includes('pet=with'))).toBe(true)
-    await click(byLabel('ペットの有無で絞り込む'))
-    const unregistered = Array.from(document.querySelectorAll('[role="option"]')).find(option => option.textContent?.includes('未登録'))
-    await click(unregistered?.querySelector('button') ?? undefined)
+    await chooseFavoriteFilter('未登録'); await settle()
     expect(fetchApi.mock.calls.some(([path]) => String(path).includes('pet=without'))).toBe(true)
-    await click(buttons().find(button => button.textContent?.startsWith('ペット未登録')))
+    await chooseFavoriteFilter('未登録'); await settle()
     expect(String(fetchApi.mock.calls.at(-1)?.[0])).not.toContain('pet=')
     expect(byLabel('ペットの有無で絞り込む')).toBeUndefined()
   })

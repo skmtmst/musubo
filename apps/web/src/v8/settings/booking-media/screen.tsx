@@ -141,11 +141,11 @@ export function withSavedVersion(list: MediaRow[], code: string, version: number
   return list.map((item) => (item.code === code ? { ...item, version } : item))
 }
 
-function UrlCell({ url }: { url: string | null }) {
+function UrlCell({ url, label }: { url: string | null; label: string }) {
   if (!url) return <EmptyCell />
   return (
     <TextLink external truncate className={styles.url} href={url} title={url}>
-      {`${shortUrl(url)}`}
+      {label}
     </TextLink>
   )
 }
@@ -449,13 +449,13 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
   else if (rows.length === 0) table = <p className={styles.text}>媒体がまだありません。右上の［媒体を足す］から足せます。</p>
   else {
     table = (
-      <DataTable density="media" className={styles.table} data-design="booking-media">
+      <DataTable density="media" columnWeights={[2.4, 1.8, 1.8, 2.9, 1.1]} className={styles.table} data-design="booking-media">
         <thead>
           <TableHeadRow>
             <Th truncate>媒体</Th>
-            <Th truncate>店舗ページの URL</Th>
-            <Th truncate>管理画面（ログイン）の URL</Th>
-            <Th truncate>予約メールの取り込み</Th>
+            <Th>店舗ページ</Th>
+            <Th>管理画面</Th>
+            <Th>予約の取り込み</Th>
             <Th className={styles.colMenu}><span className="sr-only">操作</span></Th>
           </TableHeadRow>
         </thead>
@@ -471,8 +471,8 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
                     <span className={styles.name} ><TruncatedText value={String(row.name ?? '')} /></span>
                   </span>
                 </FolderDotName></Td>
-                <Td><UrlCell url={row.pageUrl} /></Td>
-                <Td><UrlCell url={row.loginUrl} /></Td>
+                <Td><UrlCell url={row.pageUrl} label="店舗ページ" /></Td>
+                <Td><UrlCell url={row.loginUrl} label="管理画面" /></Td>
                 <Td>
                   <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>
                 </Td>
@@ -570,7 +570,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
                 {canManage ? (
                   <div className={styles.urlRow}>
                     <span className={styles.urlBox} title={link?.url}>{link?.url ?? (linkError ? <EmptyCell /> : '読み込んでいます…')}</span>
-                    <CopyTextButton value={link?.url ?? ""} aria-label="予約ページのURLをコピー" disabled={!link} />
+                    <CopyTextButton variant="secondary" value={link?.url ?? ""} aria-label="予約ページのURLをコピー" disabled={!link} />
                   </div>
                 ) : (
                   <p className={styles.cardText}>予約ページの URL は、管理者が確かめられます。</p>
@@ -589,7 +589,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
                   <>
                     <code className={styles.code} title={link?.html}>{link?.html ?? (linkError ? <EmptyCell /> : '読み込んでいます…')}</code>
                     <span className={styles.copyRow}>
-                      <CopyTextButton value={link?.html ?? ""} aria-label="コードをコピー" disabled={!link} />
+                      <CopyTextButton variant="secondary" value={link?.html ?? ""} aria-label="コードをコピー" disabled={!link} />
                     </span>
                   </>
                 ) : null}

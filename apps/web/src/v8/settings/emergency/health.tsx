@@ -147,7 +147,7 @@ function mostSevere(items: HealthCheckItem[]): OperationSeverity {
 }
 
 const ALERT_ACTION_LABEL: Record<OperationAlert['events'][number]['action'], string> = {
-  opened: '検知', escalated: '悪化', acknowledged: '受領', resolved: '解消', reopened: '再発',
+  opened: '検知', escalated: '悪化', acknowledged: '確認済み', resolved: '解消', reopened: '再発',
 }
 
 /* 異常が出たとき、運用者が最初に知りたい3点。断定せず可能性として書く。 */
@@ -181,7 +181,7 @@ export function OpenAlerts({
 }) {
   const [notes, setNotes] = useState<Record<string, string>>({})
   const [openNoteId, setOpenNoteId] = useState<string | null>(null)
-  if (failed) return <p className={styles.alertsNote} role="status">異常の受領・通知記録を読み込めませんでした。異常なしとは扱いません。時間をおいて読み直してください。</p>
+  if (failed) return <p className={styles.alertsNote} role="status">異常の確認・通知記録を読み込めませんでした。異常なしとは扱いません。時間をおいて読み直してください。</p>
   if (alerts.length === 0) return <p className={styles.alertsNote}>異常の記録はありません。健全性チェックで新しい異常が見つかると、ここで担当者と通知結果を確認できます。</p>
   return (
     <section className={styles.alerts} aria-label="開いている異常">
@@ -211,7 +211,7 @@ export function OpenAlerts({
             lastEvent ? `${knownValue(ALERT_ACTION_LABEL, lastEvent.action, '状態を確認できません')}：${formatOperationDate(lastEvent.createdAt)}` : formatOperationDate(alert.lastDetectedAt),
             notification,
             alert.status !== 'resolved' && response ? `お客さまへの影響：${alert.severity === 'unknown' ? 'この項目はまだ確認できていないため、影響の有無も未確認です。' : response.impact}` : null,
-            `担当：${alert.acknowledgedById ?? 'まだ受領されていません'}`,
+            `担当：${alert.acknowledgedById ?? 'まだ確認されていません'}`,
             response ? `直し方：${response.recovery}` : null,
           ].filter(Boolean).join('\n')
           const canRetry = alert.notification.failed + alert.notification.unconfigured > 0
@@ -220,14 +220,14 @@ export function OpenAlerts({
               <div className={styles.alertLine}>
                 <StatusPill severity={alert.severity} />
                 <p className={styles.alertText} title={detail}>{`${checkTitle}：${alert.summary}${formatDetectedSince(alert.firstDetectedAt)}`}</p>
-                {alert.status === 'acknowledged' ? <StatusBadge tone="info">受領済み</StatusBadge> : alert.status === 'resolved' ? <StatusBadge tone="info">解消済み</StatusBadge> : null}
+                {alert.status === 'acknowledged' ? <StatusBadge tone="info">確認済み</StatusBadge> : alert.status === 'resolved' ? <StatusBadge tone="info">解消済み</StatusBadge> : null}
                 {response ? <Link href={response.href} className={styles.srOnly}>対象画面へ</Link> : null}
                 {canManage && alert.status === 'open' ? (
                   <Button variant="secondary" disabled={busy} busy={busy} onClick={() => {
                     if (openNoteId !== alert.id) { setOpenNoteId(alert.id); return }
                     void onAcknowledge(alert, notes[alert.id] ?? '')
                   }}>
-                    {openNoteId === alert.id ? '受領を記録する' : '受領する'}
+                    {openNoteId === alert.id ? '確認済みを記録する' : '確認済みにする'}
                   </Button>
                 ) : null}
                 {canManage ? (
@@ -237,7 +237,7 @@ export function OpenAlerts({
                 ) : null}
               </div>
               {openNoteId === alert.id && alert.status === 'open' ? (
-                <Field label="受領メモ。「受領を記録する」で記録します。" htmlFor={`operation-alert-note-${alert.id}`}><SaveErrorField names={["notes"]}><SharedTextField
+                <Field label="確認した内容のメモ。「確認済みを記録する」で記録します。" htmlFor={`operation-alert-note-${alert.id}`}><SaveErrorField names={["notes"]}><SharedTextField
                     id={`operation-alert-note-${alert.id}`}
                     value={notes[alert.id] ?? ''}
                     maxLength={500}
@@ -490,10 +490,10 @@ export function HealthPanelV8({
       if (!response.success) throw new Error(response.error)
       if (requestedAccountId !== currentAccountIdRef.current) return
       setAlerts((current) => current.map((item) => item.id === alert.id ? response.data : item))
-      setAlertNotice({ tone: 'success', text: response.duplicate ? 'この異常はすでに受領済みです。' : '異常を受領しました。対応内容は履歴に残ります。' })
+      setAlertNotice({ tone: 'success', text: response.duplicate ? 'この異常はすでに確認済みです。' : '異常を確認済みにしました。対応内容は履歴に残ります。' })
     } catch (error) {
       if (requestedAccountId !== currentAccountIdRef.current) return
-      setAlertNotice({ tone: 'danger', text: operationFailureText(error, '異常を受領できませんでした。最新の状態を読み直してください。') })
+      setAlertNotice({ tone: 'danger', text: operationFailureText(error, '異常を確認済みにできませんでした。最新の状態を読み直してください。') })
     } finally {
       if (requestedAccountId === currentAccountIdRef.current) setAlertBusyId(null)
     }

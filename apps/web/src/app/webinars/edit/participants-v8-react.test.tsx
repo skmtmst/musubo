@@ -1,3 +1,4 @@
+import { favoriteFiltersMenu } from '@/test-utils/favorite-filters'
 // @vitest-environment happy-dom
 /*
  * ★V8 参加者管理（）の描画。
@@ -137,7 +138,7 @@ describe('参加者管理のV8（uNsEy）', () => {
     const host = render()
     await act(async () => undefined)
     await act(async () => undefined)
-    const chip = [...host.querySelectorAll('button')].find((el) => el.textContent?.includes('視聴完了') && el.hasAttribute('aria-pressed'))
+    const chip = [...favoriteFiltersMenu().querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent?.includes('視聴完了'))
     await act(async () => {
       chip!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
@@ -153,7 +154,8 @@ describe('参加者管理のV8（uNsEy）', () => {
     const host = render()
     await act(async () => undefined)
     await act(async () => { [...host.querySelectorAll('button')].find((el) => el.textContent === '続きを読み込む')!.click() })
-    await act(async () => { [...host.querySelectorAll('button')].find((el) => el.textContent?.includes('視聴完了') && el.hasAttribute('aria-pressed'))!.click() })
+    const menu = favoriteFiltersMenu()
+    await act(async () => { [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent?.includes('視聴完了'))!.click() })
     await act(async () => { resolveMore({ data: { items: [{ ...ITEMS[0], friendId: 'old', friendName: '古い条件の参加者' }], nextCursor: null } }) })
     expect(host.textContent).toContain('見本 141')
     expect(host.textContent).not.toContain('古い条件の参加者')

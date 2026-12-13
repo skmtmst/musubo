@@ -1,4 +1,7 @@
 'use client'
+
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+import { ListToolbarEnd } from '@/components/shared/list-toolbar';
 import TruncatedText from '@/components/shared/truncated-text'
 import { ListTableSection } from '@/components/templates/list-page'
 import { CreateSummaryCard } from '@/components/templates/create-parts'
@@ -10,7 +13,7 @@ import { canManageRole, useStaffRole } from '@/lib/staff-role';
 import { RowNameLink } from '@/components/shared/table';
 
 import ListDateTime from '@/components/shared/list-date-time'
-import SegmentedControl from '@/components/shared/segmented'
+
 import { runCounts } from './run-counts'
 import { useFeatureAccess } from '@/lib/use-feature-access';
 import { useListUrlValue } from '@/components/shared/list-url-state';
@@ -87,7 +90,6 @@ function routeNameOf(item: RunItem): string {
 function displayNameOf(item: RunItem): string {
   return item.friend.displayName || '名前は未取得'
 }
-
 
 
 /** 結果の札。以前からの友だちで案内を送らなかった記録は「再追加」（絵どおり）。 */
@@ -573,7 +575,7 @@ function FriendAddRunsInner() {
               onClear={() => setSearch('')}
             />
 
-          <SegmentedControl aria-label="結果で絞り込む" value={activeChip} onChange={pickChip} options={chips.map(chip=>({value:chip.key,label:chip.label,count:chip.count}))} />
+          <ListToolbarEnd><FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "runs-state", label: "結果で絞り込む", defaultValue: "all", value: activeChip, options: chips.map(chip=>({value:chip.key,label:chip.label,count:chip.count})), onChange: pickChip })]} /></ListToolbarEnd>
 
 
             <SaveErrorField names={["perPage","limit","per_page"]}><PageSizeSelect label={null} value={perPage} onChange={(value) => { setPerPage(value); resetCursor() }} /></SaveErrorField>

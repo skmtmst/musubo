@@ -1,3 +1,5 @@
+import { within } from '@testing-library/react'
+import { favoriteFiltersMenu } from '@/test-utils/favorite-filters'
 // @vitest-environment happy-dom
 /*
  * R291: 停止前の確認リンクが、対象の成果や紹介リンクを開く。
@@ -116,8 +118,9 @@ describe('R291 停止前の確認は対象の明細を開く', () => {
     expect(screen.queryByText('佐藤')).toBeNull()
 
     // 札を押すと絞りが外れて、3件に戻れる。
+    const menu = favoriteFiltersMenu()
     await act(async () => {
-      fireEvent.click(screen.getByText('紹介者：候補A'))
+      fireEvent.click(within(menu).getByRole('menuitem', { name: '紹介者：候補A' }))
     })
     await waitFor(() => expect(screen.queryByText('佐藤')).not.toBeNull())
     expect(screen.queryByText('田中')).not.toBeNull()

@@ -20,6 +20,8 @@ import Dialog, { DialogActions } from '@/components/shared/dialog'
 import { MEDIA_ACCEPT, extractMediaMetadata, fileMatchesMediaKind, mediaAcceptForKind, mediaFileLimitBytes, putMediaFile, validateMediaFile } from './media-direct-upload'
 import { formatMediaSize } from './media-usage-display'
 import { formatNumber } from '@/lib/format'
+import { missingInputsReason } from '@/lib/required-input-reason'
+import { focusFieldById } from '@/lib/use-form-errors'
 import { Field } from '@/components/shared/form-controls'
 import { SaveErrorField } from '@/components/shared/save-form-errors'
 import MediaPreviewOverlay from './media-preview-overlay'
@@ -84,10 +86,13 @@ export default function MediaUploadDialog({
   }
 }) {
   const inputId = useId()
+  const pickerId = useId()
   const [entries, setEntries] = useState<UploadEntry[]>([])
   const [folderId, setFolderId] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  /* 何も選ばずに［0件を登録する］を押した時だけ、選ぶ所を赤くする（押せる保存・案 A）。 */
+  const [filesMissingShown, setFilesMissingShown] = useState(false)
   const [preview, setPreview] = useState<UploadEntry | null>(null)
   const previewUrls = useRef(new Set<string>())
   useEffect(() => () => {
@@ -126,6 +131,7 @@ export default function MediaUploadDialog({
     setBusy(false)
     setError('')
     setPreview(null)
+    setFilesMissingShown(false)
   }, [initialFolderId, open])
 
   const readyCount = useMemo(
@@ -135,6 +141,9 @@ export default function MediaUploadDialog({
   const errorCount = entries.filter((entry) => entry.state === 'error').length
   const doneCount = entries.filter((entry) => entry.state === 'done').length
   const allDone = entries.length > 0 && doneCount === entries.length
+  /* 1件も選んでいない時は押せる保存で知らせる。選んだ物が全部登録できない（形式・大きさ）時は今までどおり押せない形と理由。 */
+  const noFiles = entries.length === 0
+  const filesMissingReason = noFiles && accountId ? missingInputsReason([{ label: 'ファイル', value: '', select: true }]) : null
   const uploadPercent = entries.length === 0 ? 0 : entries.reduce((sum, entry) => {
     if (entry.state === 'done') return sum + 100
     if (entry.state === 'uploading' || entry.state === 'verifying') return sum + Math.min(99, Math.max(0, entry.progress))
@@ -258,13 +267,15 @@ export default function MediaUploadDialog({
           </p>}>
 
           <>
-            {allDone && !busy ? <Button type="button" variant="primary" onClick={onClose}>完了</Button> : <Button type="button" variant="primary" onClick={() => void uploadReady()} disabled={busy || readyCount === 0 || !accountId} disabledReason={!accountId ? '上のバーでLINE公式アカウントを選んでください。' : readyCount === 0 ? '登録できるファイルを選んでください。' : undefined} busy={busy} busyLabel="登録しています…">
+            {allDone && !busy ? <Button type="button" variant="primary" onClick={onClose}>完了</Button> : <Button type="button" variant="primary" onClick={() => void uploadReady()} disabled={busy || (readyCount === 0 && !noFiles) || !accountId} disabledReason={!accountId ? '上のバーでLINE公式アカウントを選んでください。' : readyCount === 0 && !noFiles ? '登録できるファイルを選んでください。' : undefined} missingInput={{ reason: filesMissingReason, onPress: () => { setFilesMissingShown(true); focusFieldById(pickerId) } }} busy={busy} busyLabel="登録しています…">
               {`${formatNumber(readyCount)}件を登録する`}
             </Button>}
           </>
         </DialogActions>)}>{}
         <div className="space-y-4 p-6">
         <MediaSlot kind="file"
+          id={pickerId}
+          invalid={filesMissingShown && noFiles}
           title="ファイルを選ぶ・ここにドラッグ"
           size="compact"
           accept={photoUpload ? mediaAcceptForKind('image') : MEDIA_ACCEPT}

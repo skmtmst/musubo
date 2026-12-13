@@ -1,4 +1,6 @@
 'use client'
+
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
 import { knownValue } from '@/lib/known-value'
 
 import StatusBadge from '@/components/shared/status-badge'
@@ -35,7 +37,7 @@ import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import Dialog from '@/components/shared/dialog'
 import { DialogFormRow } from '@/components/shared/dialog-form-row'
-import SegmentedControl from '@/components/shared/segmented'
+
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import Card from '@/components/shared/card'
@@ -499,7 +501,7 @@ export default function ScoreTab() {
 
   /* 帯・下がっているで絞る（数の帯の「この帯だけ見る」と同じ絞り込み）。札にすると道具の段が2段になるので選ぶ欄にまとめる。 */
   const chips = (
-    <SavedSelect
+    <SavedSelect defaultValue="all:score_desc"
       value={`${filter}:${sort}`}
       options={[
         { value: 'all:score_desc', label: 'よく使う絞り込み' },
@@ -646,19 +648,14 @@ export default function ScoreTab() {
               onClear={() => { setRuleSearchInput(''); setRuleSearch('') }}
             />
           </div>
-          <SegmentedControl
-            aria-label="点の増減で絞り込む"
-            value={gainOnly ? 'gain' : loseOnly ? 'lose' : 'all'}
-            onChange={(next) => {
-              setGainOnly(next === 'gain')
-              setLoseOnly(next === 'lose')
-            }}
-            options={[
+          <FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "score-state", label: "点の増減で絞り込む", defaultValue: "all", value: gainOnly ? 'gain' : loseOnly ? 'lose' : 'all', options: [
               { value: 'all', label: 'すべて' },
               { value: 'gain', label: '足す点' },
               { value: 'lose', label: '引く点' },
-            ]}
-          />
+            ], onChange: (next) => {
+              setGainOnly(next === 'gain')
+              setLoseOnly(next === 'lose')
+            } })]} />
           <span className={styles.spacer} aria-hidden="true" />
           {!readonly && publishedVersionNo !== null ? (
             <div className={styles.menuBox}>
@@ -750,14 +747,17 @@ export default function ScoreTab() {
     </div>
   )
 
-  const footer = ready && total !== null ? (
+  const exportAction = ready && total !== null && total > 0 ? (
+    <Button variant="secondary" onClick={exportCurrentPage} disabled={!overview?.items.length}>
+      <Download size={16} aria-hidden="true" /> このページをCSVで書き出す
+    </Button>
+  ) : null
+
+  const footer = ready && total !== null && total > 0 ? (
     <>
       <div className={styles.pagerRow}>
         <Pagination page={page} pageCount={pageCount} onPageChange={setPage} range={{ total, first: total ? (page - 1) * pageSize + 1 : 0, last: Math.min(page * pageSize, total) }} />
         <span className={styles.chipGroup}>
-          <Button onClick={exportCurrentPage} disabled={!overview?.items.length}>
-            <Download size={16} aria-hidden="true" /> この頁の行動スコアをCSVで書き出す
-          </Button>
         </span>
       </div>
     </>
@@ -771,7 +771,9 @@ export default function ScoreTab() {
         スコアはマイルではありません。お客様には見せず、交換もできません。マイル残高はスコアで増えも減りもしません。
         {rangeQuery ? <Button variant="text" href={`/friends?${rangeQuery}`}>この帯の友だちを見る（点数がついている人のみ）</Button> : null}
       </>}
-      actions={readonly ? undefined : <div className={styles.headActions}>
+      actions={readonly && !exportAction ? undefined : <div className={styles.headActions}>
+        {exportAction}
+        {!readonly ? <>
         <Button href="/mileage/score-rules" title="決めごとの編集画面で1人分を試します">
           <UserRound size={16} aria-hidden="true" /> 1人で試す
         </Button>
@@ -785,6 +787,7 @@ export default function ScoreTab() {
             <Upload size={16} aria-hidden="true" /> スコアのルールを公開
           </Button>
         )}
+        </> : null}
       </div>}
       stats={stats}
       toolbar={toolbar}

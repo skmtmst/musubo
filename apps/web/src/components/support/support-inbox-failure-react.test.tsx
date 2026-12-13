@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseFavoriteFilter } from '@/test-utils/favorite-filters'
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -116,19 +117,9 @@ async function choose(name: string) {
 }
 
 async function selectFilter(next: string) {
-  const select = host.querySelector('select')
-  if (!select) throw new Error('絞り込みが見つかりません')
-  const setValue = Object.getOwnPropertyDescriptor(
-    globalThis.HTMLSelectElement.prototype,
-    'value',
-  )?.set
-  await act(async () => {
-    setValue?.call(select, next)
-    select.dispatchEvent(new Event('change', { bubbles: true }))
-  })
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(0)
-  })
+  const labels: Record<string, string> = { open: '未解決', unread: '未対応', in_progress: '対応中', resolved: '対応済み', all: 'すべて' }
+  await chooseFavoriteFilter(labels[next])
+  await act(async () => { await vi.advanceTimersByTimeAsync(0) })
 }
 
 describe('D014/D015 受信箱の失敗表示（本物のReact）', () => {

@@ -6,12 +6,12 @@
 .sectionHead a { display: inline-flex; align-items: center; gap: var(--space-8); }
 .heading { margin: 0; font-size: var(--text-caption); color: var(--color-ink-secondary); font-weight: 600; }
 .note { margin: 0; font-size: var(--text-caption); color: var(--color-ink-secondary); }
-.chosen, .available { min-height: 0; max-height: var(--tpl-inbox-tp-body-max); overflow-y: auto; }
+.chosen, .available { min-height: 0; max-height: var(--tpl-dic-body-max); overflow-y: auto; }
 .available section { margin-bottom: var(--tpl-fdt-summary-gap); }
 .row { display: flex; align-items: center; gap: var(--tpl-fdt-group-gap); min-width: 0; padding: var(--tpl-fdt-group-gap) 0; }
 .row > button:last-child { margin-left: auto; }
 .row label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.body[data-presentation='columns'] .chosen { flex-shrink: 0; }
+.body[data-presentation='columns'] .chosen { flex-shrink: 0; max-height: var(--tpl-dic-list-max); }
 .body[data-presentation='columns'] .chosen .row { height: var(--tpl-dic-selected-row-h); padding: var(--tpl-dic-gap-tight) var(--polish-space-field); border-top: 1px solid var(--color-hairline); }
 .fixedRow { display: flex; align-items: center; justify-content: space-between; gap: var(--polish-space-field); padding: var(--polish-space-row) var(--polish-space-field); background: var(--color-table-head); color: var(--color-ink-secondary); font-size: var(--text-label); }
 .fixedRow > span:first-child { display: inline-flex; align-items: center; gap: var(--space-8); }
@@ -22,12 +22,15 @@
 .subheading { margin: 0; color: var(--color-ink-secondary); font-size: var(--text-micro); font-weight: 600; }
 .manage { display: inline-flex; align-items: center; gap: var(--tpl-dic-gap-tight); color: var(--color-ink); font-size: var(--text-micro); font-weight: 600; white-space: nowrap; }
 .section { display: flex; flex-direction: column; gap: 0; }
-/* 絵 ：列の窓は「足せる列」だけが枠の中で流れる。3列に並べる。 */
+/* 選んだ列と候補は共通の2列。長い候補だけが枠の中で流れる。 */
 .body[data-presentation='columns'] { gap: var(--polish-space-card); }
 .body[data-presentation='columns'] .heading { color: var(--color-ink); }
-.body[data-presentation='columns'] .available { height: var(--tpl-dic-available-h); max-height: none; display: flex; flex-direction: column; gap: var(--polish-space-row); }
+.body[data-presentation='columns'] .available { height: auto; max-height: var(--tpl-dic-list-max); display: flex; flex-direction: column; gap: var(--polish-space-row); }
 .body[data-presentation='columns'] .available section { margin-bottom: 0; }
-.body[data-presentation='columns'] .options { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.body[data-presentation='columns'] .options { grid-template-columns: minmax(0, 1fr); }
+@container (min-width: 720px) {
+  .body[data-presentation='columns'] .options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .body[data-presentation='columns'] .options .row { padding: var(--tpl-dic-gap-tight) 0; }
 }
 

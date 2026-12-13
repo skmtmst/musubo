@@ -1,3 +1,4 @@
+import { favoriteFiltersMenu } from '@/test-utils/favorite-filters'
 // @vitest-environment happy-dom
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -332,15 +333,15 @@ describe('一覧の取得状態と絞り込み', () => {
     await mountPage()
     const before = new URL(String(mockFetch.mock.calls.at(-1)![0]), 'http://localhost')
     expect(before.searchParams.has('include_test')).toBe(false)
-    const failedFilter = screen.getByRole('button', { name: /^失敗/ })
-    expect(failedFilter.getAttribute('aria-pressed')).toBe('false')
+    const failedFilter = within(favoriteFiltersMenu()).getByRole('menuitem', { name: /^失敗/ })
+    expect(failedFilter.getAttribute('aria-description')).not.toBe('選択中')
     await act(async () => { fireEvent.click(failedFilter); await vi.advanceTimersByTimeAsync(450); await drainMicrotasks() })
-    expect(failedFilter.getAttribute('aria-pressed')).toBe('true')
+    expect(within(favoriteFiltersMenu()).getByRole('menuitem', { name: /^失敗/ }).getAttribute('aria-description')).toBe('選択中')
     let current = new URL(String(mockFetch.mock.calls.at(-1)![0]), 'http://localhost')
     expect(current.searchParams.get('status')).toBe('problems')
-    await act(async () => { fireEvent.click(screen.getByLabelText('よく使う絞り込み')) })
-    const option = screen.getByRole('option', { name: 'テスト実行も見る' })
-    await act(async () => { fireEvent.click(within(option).getByRole('button')); await vi.advanceTimersByTimeAsync(450); await drainMicrotasks() })
+    favoriteFiltersMenu()
+    const option = screen.getByRole('menuitem', { name: 'テスト実行も見る' })
+    await act(async () => { fireEvent.click(option); await vi.advanceTimersByTimeAsync(450); await drainMicrotasks() })
     current = new URL(String(mockFetch.mock.calls.at(-1)![0]), 'http://localhost')
     expect(current.searchParams.get('include_test')).toBe('1')
     expect(current.searchParams.get('status')).toBe('problems')

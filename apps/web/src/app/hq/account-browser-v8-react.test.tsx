@@ -1,3 +1,4 @@
+import { favoriteFiltersMenu } from '@/test-utils/favorite-filters'
 // @vitest-environment happy-dom
 import React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -67,7 +68,7 @@ describe('V8 統括のアカウントを探す', () => {
     render(<AccountBrowser />); await screen.findByText('店舗00')
     expect(screen.queryByText('旧キャンペーン')).toBeNull()
     const allButtons = screen.getAllByRole('button', { name: /^すべて/ })
-    expect(allButtons).toHaveLength(2)
+    expect(allButtons).toHaveLength(1)
     expect(allButtons.every((button) => button.textContent?.includes('1'))).toBe(true)
     const explanationButton = screen.getByRole('button', { name: '統括のアカウントの説明' })
     fireEvent.click(explanationButton)
@@ -77,7 +78,7 @@ describe('V8 統括のアカウントを探す', () => {
     expect(explanation?.textContent).toContain('アーカイブしたアカウントは「登録内容を編集」と「戻す」だけです')
     expect(explanation?.textContent).toContain('「戻す」を使えるのはオーナーだけです。本人確認のあと、アカウントは「停止中」になります')
     fireEvent.keyDown(document, { key: 'Escape' })
-    fireEvent.click(screen.getByRole('button', { name: /^アーカイブ/ }))
+    fireEvent.click(within(favoriteFiltersMenu()).getByRole('menuitem', { name: /^アーカイブ/ }))
     await screen.findByText('旧キャンペーン')
     expect(screen.queryByText('店舗00')).toBeNull()
     expect(screen.getByRole('button', { name: '登録内容を編集' })).toBeTruthy()
@@ -95,7 +96,7 @@ describe('V8 統括のアカウントを探す', () => {
   })
   it('接続状態の絞り込みと表へ切り替えても同じアカウントを表示する', async () => {
     render(<AccountBrowser />); await screen.findByText('店舗22')
-    fireEvent.click(screen.getByRole('button', { name: /^要確認/ }))
+    fireEvent.click(within(favoriteFiltersMenu()).getByRole('menuitem', { name: /^要確認/ }))
     fireEvent.click(screen.getByRole('button', { name: '表' }))
     expect(screen.getAllByRole('row')).toHaveLength(2)
     expect(screen.getByText('店舗11')).toBeTruthy()

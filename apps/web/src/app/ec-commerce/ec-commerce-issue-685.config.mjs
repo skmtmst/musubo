@@ -37,7 +37,7 @@ export default defineConfig({
     baseURL: BASE,
   },
   webServer: {
-    command: `node ${fileURLToPath(new URL('./ec-commerce-issue-685-server.mjs', import.meta.url))}`,
+    command: `node "${fileURLToPath(new URL('./ec-commerce-issue-685-server.mjs', import.meta.url))}"`,
     url: `${BASE}/ec-commerce.html`,
     /*
       使い回さない。前の実行が残っていると古い `out` を配り続け、

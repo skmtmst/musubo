@@ -1,3 +1,4 @@
+import { favoriteFiltersMenu } from '@/test-utils/favorite-filters'
 // @vitest-environment happy-dom
 /*
  * 友だち一覧（V8）の読み込み・絞り込み・引き継ぎを、描いて押して確かめる。
@@ -184,16 +185,16 @@ describe('すばやく絞り込む札', () => {
   it('［未対応］［注目のみ］は押すと選ばれ、一覧をその条件で取り直す', async () => {
     render(<List />)
     await screen.findByText('山田さん')
-    const chips = within(screen.getByRole('group', { name: 'すばやく絞り込む' }))
-    const unhandled = chips.getByRole('button', { name: /未対応/ })
-    expect(unhandled.getAttribute('aria-pressed')).toBe('false')
+    const chips = () => within(favoriteFiltersMenu())
+    const unhandled = chips().getByRole('menuitem', { name: /未対応/ })
+    expect(unhandled.getAttribute('aria-description')).not.toBe('選択中')
     fireEvent.click(unhandled)
     await waitFor(() => expect(listParams().at(-1)).toMatchObject({ handled: 'unhandled' }))
-    expect(chips.getByRole('button', { name: /未対応/ }).getAttribute('aria-pressed')).toBe('true')
+    expect(chips().getByRole('menuitem', { name: /未対応/ }).getAttribute('aria-description')).toBe('選択中')
 
-    fireEvent.click(chips.getByRole('button', { name: /注目のみ/ }))
+    fireEvent.click(chips().getByRole('menuitem', { name: /注目のみ/ }))
     await waitFor(() => expect(listParams().at(-1)).toMatchObject({ handled: 'unhandled', metadata: { __attention: '1' } }))
-    expect(chips.getByRole('button', { name: /注目のみ/ }).getAttribute('aria-pressed')).toBe('true')
+    expect(chips().getByRole('menuitem', { name: /注目のみ/ }).getAttribute('aria-description')).toBe('選択中')
   })
 })
 
@@ -242,7 +243,7 @@ describe('一覧状態の保存・復元', () => {
   it('絞り込みをアカウント別に控える', async () => {
     render(<List />)
     await screen.findByText('山田さん')
-    fireEvent.click(within(screen.getByRole('group', { name: 'すばやく絞り込む' })).getByRole('button', { name: /未対応/ }))
+    fireEvent.click(within(favoriteFiltersMenu()).getByRole('menuitem', { name: /未対応/ }))
     await waitFor(() => expect(readFriendsListSnapshot('A')?.responseFilter).toBe('unhandled'))
     expect(readFriendsListSnapshot('B')).toBeNull()
   })

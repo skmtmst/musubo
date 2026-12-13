@@ -190,6 +190,10 @@ for (const width of [1152,1440]) test(`実際の詳細面と届き方プレビ�
         if (toggle) await page.locator(`button[aria-controls="${toggle}"]`).click()
         await panel.waitFor({state:'visible'})
         await page.waitForFunction(()=>document.getAnimations().filter(a=>a.effect?.getTiming().iterations!==Infinity).every(a=>a.playState!=='running'))
+        // 縦積みを持つ詳細はページの下側にも置かれる。実際に操作帯まで送り、切れも測る。
+        const stackedActions = panel.locator('[data-detail-actions][data-action-layout="stacked"]')
+        if (item.key === 'form-responses') assert.equal(await stackedActions.count(), 1, '回答の詳細は共通の縦積み口を使う')
+        if (await stackedActions.count()) await stackedActions.scrollIntoViewIfNeeded()
         assert.equal(await page.evaluate(()=>localStorage.getItem('lh_staff_role')),'owner',item.key)
         assert.deepEqual(await page.evaluate(scanDetailSurfaces),[],`${item.key} ${width}`)
         if (item.key==='staff-calendar') {
@@ -200,6 +204,24 @@ for (const width of [1152,1440]) test(`実際の詳細面と届き方プレビ�
         const footer=panel.locator(':scope > footer,[data-detail-preview] > footer').first()
         if (await footer.count()) {
           const actions=await footer.locator('[data-detail-actions]').elementHandle()
+          if (await actions.getAttribute('data-action-layout') === 'stacked') {
+            const buttons = footer.locator('[data-detail-actions] button,[data-detail-actions] a[href]')
+            assert.ok(await buttons.count() >= 2, `${item.key} 縦積みの複数操作を測る`)
+            const first = await buttons.nth(0).boundingBox()
+            const second = buttons.nth(1)
+            const saved = await second.getAttribute('style')
+            await second.evaluate((el, top) => { el.style.setProperty('transition', 'none', 'important'); el.style.setProperty('transform', `translateY(${top - el.getBoundingClientRect().top}px)`, 'important') }, first.y)
+            assert.ok((await page.evaluate(scanDetailSurfaces)).some(error => error.kind === 'detail-footer-overlap'), `${item.key} 縦積み操作を重ねる故障`)
+            await second.evaluate((el, value) => { if (value === null) el.removeAttribute('style'); else el.setAttribute('style', value); el.style.setProperty('transition', 'none', 'important') }, saved)
+            assert.deepEqual(await page.evaluate(scanDetailSurfaces), [], `${item.key} 縦積み操作の重なりを復元`)
+            for (const [property, value, kind] of [['transform', 'translateX(1000px)', 'detail-footer'], ['clip-path', 'inset(0 0 80% 0)', 'detail-footer-clipped']]) {
+              await second.evaluate((el, { property, value }) => { el.style.setProperty('transition', 'none', 'important'); el.style.setProperty(property, value, 'important') }, { property, value })
+              assert.ok((await page.evaluate(scanDetailSurfaces)).some(error => error.kind === kind), `${item.key} 縦積み操作の${property}故障`)
+              await second.evaluate((el, value) => { if (value === null) el.removeAttribute('style'); else el.setAttribute('style', value); el.style.setProperty('transition', 'none', 'important') }, saved)
+              assert.deepEqual(await page.evaluate(scanDetailSurfaces), [], `${item.key} 縦積み操作を復元`)
+            }
+            console.log(`detail surface ${item.key} ${width}: stacked overlap / overflow / clipping rejected and restored`)
+          }
           await actions.evaluate(el=>el.removeAttribute('data-detail-actions'))
           assert.ok((await page.evaluate(scanDetailSurfaces)).some(error=>error.kind==='detail-footer'),`${item.key} 自由な帯へ戻す故障`)
           await actions.evaluate(el=>el.setAttribute('data-detail-actions',''))

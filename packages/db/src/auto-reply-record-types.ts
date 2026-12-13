@@ -4,6 +4,8 @@
 // =============================================================================
 
 export interface AutoReply {
+  /** 一覧で元の実行設定をコピーするため、公開版（無ければ下書き）から読む。 */
+  definition_snapshot?: string | null;
   /** 公開版から読み込む実行設定。旧行は既定値で動く。 */
   normalize_keywords?: boolean;
   receive_sources?: Array<'line' | 'email'>;
@@ -70,6 +72,8 @@ export interface AutoReply {
 
 
 export interface CreateAutoReplyInput {
+  replyDelaySeconds?: number | null;
+  unmatchedAction?: Record<string, unknown> | null;
   keyword: string;
   matchType?: 'exact' | 'contains';
   responseType?: string;

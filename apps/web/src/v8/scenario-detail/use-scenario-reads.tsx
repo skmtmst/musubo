@@ -15,7 +15,7 @@ import { scenarioSimulationKey, simulationForKey, type ScenarioSimulationResult 
 export function useScenarioReads({
   setLoading, setError, setScenarioMissing, id,
   setScenario, shownUpdatedAtRef, setConflict, setEditForm,
-  saveErrors, loading, scenario, setConflictLatest,
+  saveErrors, loading, scenario, readAccountId = scenario?.lineAccountId ?? null, setConflictLatest,
   setStats, setTemplates, setTags, setActionCounts,
   triggerCount, triggerRevision, simulationResult, setSimulationResult,
   setRuns, simRetry, setTriggerCount, setTriggerItems,
@@ -32,6 +32,7 @@ export function useScenarioReads({
   saveErrors: ReturnType<typeof useSaveFormErrors>
   loading: boolean
   scenario: ScenarioWithSteps | null
+  readAccountId?: string | null
   setConflictLatest: Dispatch<SetStateAction<ScenarioWithSteps | null>>
   setStats: Dispatch<SetStateAction<ScenarioStats | null>>
   setTemplates: Dispatch<SetStateAction<TemplateOpt[]>>
@@ -189,12 +190,13 @@ export function useScenarioReads({
    * id と lineAccountId が変わらないので、鍵を見ないと古い人数が
    * 残り続ける（以前の挙動）。
    */
-  const simulationKey = scenarioSimulationKey(scenario, triggerCount === null || triggerRevision === 0 ? triggerCount : `${triggerCount}:${triggerRevision}`)
+  const currentScenario = scenario?.id === id ? scenario : null
+  const simulationKey = scenarioSimulationKey(currentScenario ? { ...currentScenario, lineAccountId: readAccountId } : null, triggerCount === null || triggerRevision === 0 ? triggerCount : `${triggerCount}:${triggerRevision}`)
   /** 今の設定に対する試算。旧鍵の結果は確定値として出さない。 */
-  const simulation = simulationForKey(simulationResult, simulationKey)
+  const simulation = readAccountId ? simulationForKey(simulationResult, simulationKey) : null
   /** 設定が変わって取り直し中か（初回の取得中も true）。 */
   const simulationRefreshing =
-    Boolean(simulationKey && scenario?.lineAccountId) &&
+    Boolean(simulationKey && readAccountId) &&
     simulationResult?.key !== simulationKey
 
   /**
@@ -207,7 +209,7 @@ export function useScenarioReads({
    * 新しい版を上書きしない。
    */
   useEffect(() => {
-    const lineAccountId = scenario?.lineAccountId
+    const lineAccountId = readAccountId
     if (!id || !lineAccountId || !simulationKey) {
       setSimulationResult(null)
       setRuns(null)
@@ -215,6 +217,7 @@ export function useScenarioReads({
     }
     let cancelled = false
     const key = simulationKey
+    setSimulationResult(null)
     void Promise.all([
       api.scenarios.simulate(id, lineAccountId).catch(() => null),
       api.scenarios.runs(id, lineAccountId, { limit: 50 }).catch(() => null),
@@ -229,7 +232,7 @@ export function useScenarioReads({
     return () => {
       cancelled = true
     }
-  }, [id, scenario?.lineAccountId, simulationKey, simRetry, setRuns, setSimulationResult])
+  }, [id, readAccountId, simulationKey, simRetry, setRuns, setSimulationResult])
 
   useEffect(() => {
     if (!id) return

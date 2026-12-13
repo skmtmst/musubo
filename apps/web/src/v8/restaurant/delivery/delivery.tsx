@@ -25,7 +25,7 @@ import { DEFAULT_PAGE_SIZE } from '@/components/shared/page-size-select'
 import ListState from '@/components/shared/list-state'
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import Notice, { type NoticeTone } from '@/components/shared/notice'
-import { PREPARING_WORD, usePreparingDialog } from '@/components/shared/preparing-dialog'
+import { usePreparingDialog } from '@/components/shared/preparing-dialog'
 import EntitySelect from '@/components/shared/entity-select'
 import { canManageRole, useStaffIdentityLoad, useStaffRole } from '@/lib/staff-role'
 import { useSamePageUrl } from '@/lib/use-same-page-url'
@@ -928,7 +928,7 @@ function DeliveryInner() {
       {role !== null && !canManage ? <ReadOnlyNotice /> : null}
       <BoundaryBanner note="デリバリー3社とは検証用の接続・本番の注文は流れません" />
 
-      <Button onClick={() => preparing.open('Uber Eats の営業状態変更・メニュー同期')}>{`Uber Eats の営業状態変更・メニュー同期は${PREPARING_WORD}`}</Button>
+      <Button onClick={() => preparing.open('Uber Eats の営業状態変更・メニュー同期')}>Uber Eats の対応範囲を見る</Button>
 
       {notice ? (
         <Notice tone={notice.tone} density="compact" onClose={() => setNotice(null)}>

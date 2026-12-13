@@ -108,7 +108,7 @@ it('出荷の取得上限と次回発送日の欠測を0や日付で埋めない
   render(<EcSummary accountId="real" />)
   await screen.findByText('21')
   expect(screen.queryByText('200')).toBeNull()
-  expect(screen.getByText('取得上限または欠測で全件を確認できません')).toBeTruthy()
+  expect(screen.getByText('一部の情報を確認できていません')).toBeTruthy()
   expect(screen.queryByText('なし')).toBeNull()
 })
 

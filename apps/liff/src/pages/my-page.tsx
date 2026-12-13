@@ -430,7 +430,7 @@ function PrefRow({ item, busy, onToggle }: { item: NotificationPreferenceItem; b
     <li className="flex items-center gap-3">
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm text-ink">{label}</p>
-        <p className="truncate text-[11px] text-liff-sub">{PREF_HINT[item.purpose] ?? ''}</p>
+        <p className="text-balance text-[11px] leading-relaxed text-liff-sub">{PREF_HINT[item.purpose] ?? ''}</p>
       </div>
       {item.purpose === 'booking_reminders' ? (
         <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold whitespace-nowrap ${item.enabled === false ? 'bg-liff-chip text-liff-sub' : 'bg-liff-ok-bg text-liff-ok-ink'}`}>

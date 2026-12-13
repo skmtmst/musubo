@@ -142,7 +142,7 @@ export default function SearchConsoleV8() {
   return <ListPage
     boardId="h1G4d"
     title="Search Console"
-    help={<>Google の検索から、どのキーワード・どのページで人が来たかを見ます。サイトスクリプトとつなぐと、検索から友だち追加までを結べます。</>}
+    help={<>Google の検索から、どのキーワード・どのページで人が来たかを見ます。Webサイト計測タグとつなぐと、検索から友だち追加までを結べます。</>}
     actions={<CsvActionButton onClick={exportCsv} disabled={!data || loading}>CSVで書き出す</CsvActionButton>}
   >
     {loading ? <div className={styles.body} data-gap="tab"><DelayedSkeleton loading skeleton={<Skeleton className="block h-36 w-full rounded-card" />} /></div>
@@ -189,7 +189,7 @@ export default function SearchConsoleV8() {
               })}</tbody></DataTable>
             </Card>
           </div>
-          <Notice tone="info" title={`集計期間 ${data.startDate}〜${data.endDate} ／ 読み取り専用で取得・最終更新 ${formatDateTime(data.fetchedAt)}`}>見かたの注意：Search Console のデータは反映まで2〜3日かかります。直近の数字は出ません。掲載順位は平均値です。「検索から友だち追加」はサイトスクリプトで結びついた分だけを数えるものですが、その突き合わせはまだありません。</Notice>
+          <Notice tone="info" title={`集計期間 ${data.startDate}〜${data.endDate} ／ 読み取り専用で取得・最終更新 ${formatDateTime(data.fetchedAt)}`}>見かたの注意：Search Console のデータは反映まで2〜3日かかります。直近の数字は出ません。掲載順位は平均値です。「検索から友だち追加」はWebサイト計測タグで結びついた分だけを数えるものですが、その突き合わせはまだありません。</Notice>
         </div>
       </>}
   </ListPage>
