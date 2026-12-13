@@ -50,7 +50,8 @@ import Pagination from '@/components/shared/pagination'
 import Select from '@/components/shared/select'
 import Chip from '@/components/shared/chip'
 import { Field } from '@/components/shared/form-controls'
-import type { StatusBadgeTone } from '@/components/shared/status-badge'
+import StatusBadge, { type StatusBadgeTone } from '@/components/shared/status-badge'
+import { ActionCell, DataTable, DateCell, TableHeadRow, Td, Th, Tr } from '@/components/shared/table'
 import { TextArea, TextField } from '@/components/shared/text-field'
 import DateTimeField from '@/components/shared/date-time-field'
 import Toggle from '@/components/shared/toggle'
@@ -349,36 +350,59 @@ export function PostsBoard({ accountId, go, store, googleLocation, connection, o
       {loading && !data ? <div className={styles.stateBox}><ListState kind="loading" title="投稿を読み込んでいます" /></div> : null}
       {loadError ? <div className={styles.stateBox}><ListState kind="error" title="投稿を表示できませんでした" description={loadError} onRetry={() => void load()} /></div> : null}
       {data ? (
-        <Card appearance="outlined" layout="vertical" padding="default" gap="normal">
-          <SectionHeader size="small" title={<>{validTotal !== null ? `投稿 ${formatNumber(validTotal)} 件` : '投稿 件数を確認できません'}</>} />
-          {validTotal === 0 && !loading ? (
+        validTotal === 0 && !loading ? (
+          <div className={styles.stateBox}>
             <ListState kind="empty" title={filter === 'all' ? 'まだ投稿がありません' : 'その状態の投稿はありません'} description="「投稿を作る」から最新情報・イベント・特典を作れます。" emptyPreset="readonly" />
-          ) : (
-            <div className={styles.postList}>
-              {data.posts.map((post) => {
-                const badge = statusBadge(post)
-                const igBadge = instagramBadge(post)
-                const name = post.title ?? post.summary
-                return (
-                  <div key={post.id} className={styles.postRow}>
-                    <KindChip kind={post.kind} />
-                    <span className={styles.postTitle} ><TruncatedText value={String(name ?? '')} /></span>
-                    {post.origin === 'google' ? <span className={styles.postMeta}>Googleで作成</span> : null}
-                    <span className={styles.postMeta}>{postWhen(post)}</span>
-                    <Chip tone={badge.tone === 'success' ? 'ok' : badge.tone === 'warning' ? 'warn' : badge.tone === 'danger' ? 'danger' : badge.tone === 'info' ? 'info' : 'neutral'}>{badge.label}</Chip>
-                    {igBadge ? <span title={igBadge.title}><Chip tone={igBadge.tone === 'success' ? 'ok' : igBadge.tone === 'danger' ? 'danger' : 'neutral'}>{igBadge.label}</Chip></span> : null}
-                    <span className={styles.menuBox}>
-                      <RowMenu label={`投稿「${name}」の操作`} items={menuItems(post)} triggerProps={{ disabled: !canView }} open={canView && menuFor === post.id} onOpenChange={(next) => { if (canView || !next) setMenuFor(next ? post.id : null) }} />
-                    </span>
-                  </div>
-                )
-              })}
-            </div>
-          )}
-          {validTotal !== null && validTotal > 0 && pageCount > 1 ? (
-            <Pagination page={safePage} pageCount={pageCount} onPageChange={setPage} summary={`${formatNumber(validTotal)} 件・時刻はすべて日本時間（Asia/Tokyo）`} />
-          ) : null}
-        </Card>
+          </div>
+        ) : (
+          <>
+            <DataTable label="投稿一覧" columnSizing="content">
+              <thead>
+                <TableHeadRow>
+                  <Th>種類</Th>
+                  <Th grow>内容</Th>
+                  <Th>日時</Th>
+                  <Th>状態</Th>
+                  <Th columnKind="menu">操作</Th>
+                </TableHeadRow>
+              </thead>
+              <tbody>
+                {data.posts.map((post) => {
+                  const badge = statusBadge(post)
+                  const igBadge = instagramBadge(post)
+                  const name = post.title ?? post.summary
+                  return (
+                    <Tr key={post.id} data-row-id={post.id}>
+                      <Td><KindChip kind={post.kind} /></Td>
+                      <Td grow>
+                        <div className={styles.postContentCell}>
+                          <TruncatedText className={styles.postTitle} value={String(name ?? '')} />
+                          {post.origin === 'google' ? <span className={styles.postMeta}>Googleで作成</span> : null}
+                        </div>
+                      </Td>
+                      <DateCell>{postWhen(post)}</DateCell>
+                      <Td>
+                        <div className={styles.postBadges}>
+                          <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>
+                          {igBadge ? <StatusBadge tone={igBadge.tone} title={igBadge.title}>{igBadge.label}</StatusBadge> : null}
+                        </div>
+                      </Td>
+                      <ActionCell>
+                        <RowMenu label={`投稿「${name}」の操作`} items={menuItems(post)} triggerProps={{ disabled: !canView }} open={canView && menuFor === post.id} onOpenChange={(next) => { if (canView || !next) setMenuFor(next ? post.id : null) }} />
+                      </ActionCell>
+                    </Tr>
+                  )
+                })}
+              </tbody>
+            </DataTable>
+            <Pagination
+              page={safePage}
+              pageCount={pageCount}
+              onPageChange={setPage}
+              summary={validTotal !== null ? `投稿 ${formatNumber(validTotal)} 件・時刻はすべて日本時間（Asia/Tokyo）` : '投稿 件数を確認できません'}
+            />
+          </>
+        )
       ) : null}
       <ConfirmDialog
         confirmDisabled={!canPublish}
