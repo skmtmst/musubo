@@ -13,7 +13,12 @@ export const INBOX_LOAD_MORE_LABEL = 'さらに読み込む'
 export const INBOX_EMAIL_LOAD_MORE_LABEL = 'メールの続きを読み込む'
 /** 絞り込みの動きは画面が渡し、受信箱の列の並びはここが持つ。 */
 export function InboxListHeader(props: HTMLAttributes<HTMLElement>) { return <section {...props} className={styles.header} /> }
-export function InboxListHeadline(props: PartProps) { return <div {...props} className={styles.headline} /> }
+export function InboxListHeadline({ title, help, children, ...props }: Omit<PartProps, 'title'> & { title?: ReactNode; help?: ReactNode }) {
+  return <div {...props} className={styles.headline}>
+    {title ? <div className={styles.headlineTitle}>{title}{help}</div> : null}
+    {children}
+  </div>
+}
 export function InboxListSearch(props: PartProps) { return <div {...props} className={styles.search} /> }
 export function InboxFilterControls(props: PartProps) { return <div {...props} className={styles.filters} /> }
 /** 絞り込みの行で内容幅を保つ補助操作の置き場。 */
