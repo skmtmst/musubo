@@ -1827,3 +1827,5 @@
 - [はじめてのLINE登録のスマホ折り返しの修正履歴](release-log/unreleased/511-claude-a07-mobile-wordbreak.md)
 
 - [予約日時の保存修正](release-log/unreleased/0000-kenta-fix-gw10.md)
+
+- [共通情報の差し替えの修正](release-log/unreleased/0000-kenta-fix-web02-007.md)

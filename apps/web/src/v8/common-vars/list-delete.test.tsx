@@ -515,3 +515,20 @@ describe('まとめて削除の確認', () => {
     expect(document.body.textContent).not.toContain('2件を選択中')
   })
 })
+
+
+it('差し替えの競合で影響を再取得した後は再試行できる', async () => {
+  const candidate = { id: contact.id, name: contact.name, varKey: contact.varKey, type: 'text' }
+  replacementCandidates.mockResolvedValue({ success: true, data: { source: { id: company.id, name: company.name, type: 'text', version: 4 }, candidates: [candidate] } })
+  const impact = { source: { id: company.id, name: company.name, version: 4 }, replacement: { id: candidate.id, name: candidate.name }, revision: 'first', canReplace: true, replaceableTotal: 15, blockedTotal: 0 }
+  replacementImpact.mockResolvedValueOnce({ success: true, data: impact }).mockResolvedValue({ success: true, data: { ...impact, revision: 'refreshed' } })
+  replaceVar.mockRejectedValueOnce(new ApiError(409, 'common_var_revision_changed')).mockResolvedValue({ success: true, data: {} })
+  await render(); await openRowDelete('会社名')
+  await type(byLabel<HTMLInputElement>('消した理由・止める理由（記録に残ります）'), '見本の情報に統一する')
+  await click(button('差し替えて消す'))
+  expect(replacementImpact).toHaveBeenCalledTimes(2)
+  expect(button('差し替えて消す').disabled).toBe(false)
+  await click(button('差し替えて消す'))
+  expect(replaceVar).toHaveBeenCalledTimes(2)
+  expect(replaceVar.mock.calls[1][2].expectedRevision).toBe('refreshed')
+})

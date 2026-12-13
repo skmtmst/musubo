@@ -483,7 +483,7 @@ function CommonVarsListInner() {
         setDeleteError('差し替えを完了できませんでした。状態を読み直して、もう一度お試しください。') }
       }
     } finally {
-      if (deleteRequestRef.current.generation === request.generation) setDeleteBusy(false)
+      if (deleteWindow.current === renderedDeleteWindow) setDeleteBusy(false)
     }
   }
 
