@@ -1827,3 +1827,4 @@
 - [はじめてのLINE登録のスマホ折り返しの修正履歴](release-log/unreleased/511-claude-a07-mobile-wordbreak.md)
 
 - [端末見本の名前付けの反映履歴](release-log/unreleased/0000-kenta-sample-frame-names-1214.md)
+- [統括の配る窓の検収の直しの履歴](release-log/unreleased/516-claude-hq-distribute-window-fixes.md)
