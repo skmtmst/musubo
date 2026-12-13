@@ -216,7 +216,7 @@ export function LinePreviewCarousel({ columns, time }: {
 /** Flex はトーク枠内で描く。JSON の検査・安全な描画は既存レンダラーに任せる。 */
 function TemplatePreview({ value, maxWidth }: { value: Record<string, unknown>; maxWidth?: number }) {
   if ((value.type === 'carousel' || value.type === 'image_carousel') && Array.isArray(value.columns)) {
-    return <div style={{ display: 'flex', gap: 8, overflowX: 'auto', maxWidth: '100%' }}>{value.columns.map((column, index) => {
+    return <div style={{ display: 'flex', flexShrink: 0, gap: 8, overflowX: 'auto', maxWidth: '100%' }}>{value.columns.map((column, index) => {
       if (!column || typeof column !== 'object') return null
       const card = column as Record<string, unknown>
       if (value.type === 'image_carousel') {
@@ -230,7 +230,7 @@ function TemplatePreview({ value, maxWidth }: { value: Record<string, unknown>; 
   const actions = Array.isArray(value.actions) ? value.actions : []
   const horizontal = value.type === 'confirm'
   const image = typeof value.thumbnailImageUrl === 'string' ? safeFlexAssetUrl(value.thumbnailImageUrl) : null
-  return <div style={{ width: maxWidth || 210, maxWidth: '100%', overflow: 'hidden', borderRadius: 12, background: 'var(--color-canvas)', color: 'var(--color-ink)' }}>
+  return <div style={{ width: maxWidth || 210, maxWidth: '100%', flexShrink: 0, overflow: 'hidden', borderRadius: 12, background: 'var(--color-canvas)', color: 'var(--color-ink)' }}>
     {image ? <img src={image} alt="" width={210} height={140} style={{ width: '100%', objectFit: 'cover' }} referrerPolicy="no-referrer" /> : null}
     <div style={{ padding: '12px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
       {typeof value.title === 'string' && value.title ? <strong>{value.title}</strong> : null}

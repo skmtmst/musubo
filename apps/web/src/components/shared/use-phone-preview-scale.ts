@@ -39,6 +39,13 @@ export function usePhonePreviewScale(enabled: boolean) {
       const width = parseFloat(style.width), height = parseFloat(style.height)
       const preferred = parseFloat(rootStyle.getPropertyValue('--v8-line-preview-width')) || width
       const roomWidth = Math.min(node.clientWidth || node.getBoundingClientRect().width, preferred)
+      const region = node.closest('[role="dialog"], [data-phone-preview-boundary], [data-template-region="preview"], aside, [data-card-height="equal"]')
+      if (region?.getAttribute('data-card-height') === 'equal') {
+        // 並ぶカードの格子では行が画面下端に掛かってもカード幅基準で同じ倍率にそろえる。
+        const next = phonePreviewScale(roomWidth, height, width, height)
+        setScale(current => Math.abs(current - next) < 0.001 ? current : next)
+        return
+      }
       const top = phone.getBoundingClientRect().top
       const viewport = window.visualViewport ? window.visualViewport.offsetTop + window.visualViewport.height : window.innerHeight
       let bottom = viewport

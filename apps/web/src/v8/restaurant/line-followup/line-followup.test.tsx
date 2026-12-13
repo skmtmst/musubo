@@ -15,6 +15,10 @@ vi.mock('@/lib/api/helpers/restaurant-followup-board',()=>({followupBoardApi:{re
 vi.mock('./followup-template-picker',()=>({FollowupTemplatePicker:({onPick,onCancel}:{onPick:(bubbles:unknown[])=>void;onCancel:()=>void})=><section role="dialog" aria-label="テンプレートから選ぶ"><button onClick={()=>onPick([{id:'picked',type:'text',content:{text:'選んだテンプレートの本文'}}])}>このテンプレートを選ぶ</button><button onClick={onCancel}>選ぶのをやめる</button></section>}))
 import LineFollowupV8 from './line-followup'
 import { FOLLOWUP_ORDER,FOLLOWUP_NAMES } from './board-model'
+import boardStyles from './board.module.css'
+import linePreviewStyles from '@/components/shared/line-preview.module.css'
+import liffPhoneStyles from '@/components/shared/liff-phone-frame.module.css'
+import { installSharedStyles } from '@/components/shared/shared-style-test-support'
 let snapshot:ReturnType<typeof initial>
 function initial(){
  const timing=(trigger:RestaurantFollowupTrigger)=>trigger==='anniversary_before'?{mode:'time',offsetDays:-7,sendAtTime:'10:00'}:trigger==='reservation_24h'?{mode:'time',offsetDays:-1,sendAtTime:'18:00'}:{mode:'countdown',offsetMinutes:trigger==='reservation_2h'?-120:trigger==='post_visit'?180:0}
@@ -344,4 +348,64 @@ it('一覧の端末見本をカードの題で一意に読み分けられる', a
   expect(device.getAttribute('data-line-preview-part')).toBe('device-frame')
  }
  expect(new Set([...devices].map(device => device.getAttribute('aria-label'))).size).toBe(names.length)
+})
+
+it('上下の段の8枚の端末見本を同じ倍率にそろえ、前日の確認のボタンカードを外枠内でスクロールして確認できる', async () => {
+ const removeStyles = await installSharedStyles([
+  ['line-preview', linePreviewStyles],
+  ['liff-phone-frame', liffPhoneStyles],
+  ['../../v8/restaurant/line-followup/board', boardStyles],
+ ])
+ const rect = (top: number, width: number, height: number) => ({
+  top, bottom: top + height, width, height, left: 0, right: width, x: 0, y: top, toJSON: () => ({}),
+ }) as DOMRect
+ try {
+  vi.stubGlobal('innerHeight', 900)
+  const bottomNames = new Set(['来店後のお礼', '口コミのお願い', 'キャンセル待ちの案内', '誕生日前のご案内'])
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+   const article = this.closest('article')
+   const rowTop = article && bottomNames.has(article.getAttribute('aria-label') ?? '') ? 796 : 353
+   if (this.dataset.linePreviewPart === 'device-frame') return rect(rowTop, 330, 410)
+   if (this.hasAttribute('data-liff-phone-frame') || this.dataset.linePreviewPart === 'phone') return rect(rowTop, 232, 410)
+   return rect(rowTop, 272, 460)
+  })
+  await ready()
+  const names = ['予約の回答フォーム', ...FOLLOWUP_ORDER.map(trigger => FOLLOWUP_NAMES[trigger])]
+  const scales = names.map(name => {
+   const article = screen.getByRole('article', { name })
+   const scaleBox = article.querySelector<HTMLElement>('[data-phone-preview-scale]')!
+   return Number(scaleBox.style.zoom)
+  })
+  expect(scales).toHaveLength(8)
+  for (const zoom of scales) expect(zoom).toBeCloseTo(232 / 330, 5)
+
+  const dayBefore = card('reservation_24h')
+  const talk = dayBefore.querySelector<HTMLElement>('[data-line-preview-part="talk"]')!
+  expect(talk.textContent).toContain('ご予約について')
+  expect(talk.textContent).toContain('行きます')
+  expect(talk.textContent).toContain('変更したい')
+  expect(talk.textContent).toContain('取り消す')
+  expect(getComputedStyle(talk).overflowY).toBe('auto')
+  expect(getComputedStyle(talk.parentElement!).overflow).toBe('hidden')
+  for (const item of [...talk.children] as HTMLElement[]) {
+   expect(getComputedStyle(item).flexShrink).toBe('0')
+  }
+  for (let el: HTMLElement | null = talk; el && el !== dayBefore; el = el.parentElement) {
+   expect(getComputedStyle(el).pointerEvents).not.toBe('none')
+  }
+
+  const formCard = screen.getByRole('article', { name: '予約の回答フォーム' })
+  const formBody = formCard.querySelector<HTMLElement>(`.${boardStyles.formSample}`)!
+  const formScroller = formBody.parentElement!
+  expect(getComputedStyle(formScroller).overflowY).toBe('auto')
+  expect(getComputedStyle(formScroller.parentElement!).overflow).toBe('hidden')
+  for (let el: HTMLElement | null = formScroller; el && el !== formCard; el = el.parentElement) {
+   expect(getComputedStyle(el).pointerEvents).not.toBe('none')
+  }
+  expect(getComputedStyle(formBody).pointerEvents).toBe('none')
+ } finally {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  removeStyles()
+ }
 })

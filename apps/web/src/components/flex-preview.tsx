@@ -341,7 +341,7 @@ export default function FlexPreview({ content, maxWidth, sample = false }: { con
 
   if (container?.type === 'carousel' && Array.isArray(container.contents) && container.contents.length > 0) {
     return (
-      <div style={{ display: 'flex', gap: '8px', overflowX: 'auto', padding: '4px 0' }}>
+      <div style={{ display: 'flex', flexShrink: 0, gap: '8px', overflowX: 'auto', padding: '4px 0' }}>
         {container.contents.map((bubble: FlexNode, i: number) => (
           <FlexBubble key={i} bubble={bubble} maxWidth={maxWidth} />
         ))}

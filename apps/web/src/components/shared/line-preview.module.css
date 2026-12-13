@@ -140,6 +140,10 @@
   overflow-y: auto;
 }
 
+.talk > :not(.emptyNote) {
+  flex-shrink: 0;
+}
+
 /* 日付の札。届く日時など caption はこの位置に出す。 */
 .dateChip {
   display: flex;

@@ -42,3 +42,26 @@ it.each([['LINE', LinePreview], ['LIFF', LiffPhoneFrame]] as const)('%sの端末
  expect(device().hasAttribute('role')).toBe(false)
  expect(device().hasAttribute('aria-label')).toBe(false)
 })
+
+it('トーク枠内のボタン型テンプレートカードは縦に潰れず外枠内のスクロール領域へ収まる', () => {
+ const content = JSON.stringify({
+  type: 'template',
+  altText: 'ご予約について',
+  template: {
+   type: 'buttons',
+   title: 'ご予約について',
+   text: '内容をご確認ください',
+   actions: [
+    { type: 'postback', label: '行きます', data: 'go' },
+    { type: 'postback', label: '変更したい', data: 'change' },
+    { type: 'postback', label: '取り消す', data: 'cancel' },
+   ],
+  },
+ })
+ const { container } = render(<LinePreview title={null}><LinePreviewFlex maxWidth={210} content={content} /></LinePreview>)
+ const talk = container.querySelector('[data-line-preview-part="talk"]')!
+ const card = talk.lastElementChild as HTMLElement
+ expect(card.textContent).toContain('行きます')
+ expect(card.textContent).toContain('取り消す')
+ expect(card.style.flexShrink).toBe('0')
+})

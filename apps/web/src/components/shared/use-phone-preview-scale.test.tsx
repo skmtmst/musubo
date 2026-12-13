@@ -76,3 +76,31 @@ it('下端で小さくなった見本はスクロール後に戻り、下端へ�
   act(() => { container.querySelector('p')!.dispatchEvent(new Event('scroll', { bubbles: true })); vi.advanceTimersByTime(40) })
   expect(zoom()).toBeCloseTo(326 / 330)
 })
+
+import LiffPhoneFrame from './liff-phone-frame'
+it('並ぶカードの格子では画面下端に掛かる下の段も同じ幅基準の倍率にそろえ、内側の窓では高さ制限を保つ', () => {
+  vi.useFakeTimers(); vi.stubGlobal('innerHeight', 900)
+  const original = window.getComputedStyle.bind(window)
+  vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) => {
+    const css = original(element, pseudo)
+    if ((element as HTMLElement).dataset.linePreviewPart === 'device-frame') {
+      return new Proxy(css, { get: (target, key) => key === 'width' ? '330px' : key === 'height' ? '410px' : Reflect.get(target, key) })
+    }
+    return css
+  })
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    const rowTop = this.closest('[data-row="bottom"]') ? 796 : this.closest('[role="dialog"]') ? 680 : 353
+    return rect(rowTop, this.dataset.linePreviewPart === 'device-frame' ? 330 : 232, 410)
+  })
+  const { container } = render(
+    <div data-card-height="equal">
+      <article data-row="top"><LiffPhoneFrame><p>予約フォーム</p></LiffPhoneFrame></article>
+      <article data-row="top"><LinePreview title={null}><p>上の段</p></LinePreview></article>
+      <article data-row="bottom"><LinePreview title={null}><p>下の段</p></LinePreview></article>
+      <div role="dialog"><LinePreview title={null}><p>編集窓</p></LinePreview></div>
+    </div>,
+  )
+  const zooms = [...container.querySelectorAll<HTMLElement>('[data-phone-preview-scale]')].map(el => Number(el.style.zoom))
+  expect(zooms.slice(0, 3)).toEqual([232 / 330, 232 / 330, 232 / 330].map(value => expect.closeTo(value, 5)))
+  expect(zooms[3]).toBeCloseTo((900 - 680 - 12) / 410)
+})
