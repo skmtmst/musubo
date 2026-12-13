@@ -129,7 +129,7 @@ it('接続情報が空なら理由を示し、入力がそろうまで次のス�
   const next = () => screen.getByRole('button', { name: '接続を確かめる' }) as HTMLButtonElement
   expect(next().disabled).toBe(true)
   const reason = next().getAttribute('aria-describedby')
-  expect(document.getElementById(reason!)?.textContent).toBe('あと4つ入力すると押せます')
+  expect(document.getElementById(reason!)?.textContent).toBe('4つの入力が済むと押せます')
   // 入力が足りない間は［次のステップ］を押せず、理由を出す。Enter でも次の項目へ進まない。
   const step = () => screen.getByRole('button', { name: '次のステップ' }) as HTMLButtonElement
   expect(step().disabled).toBe(true)
