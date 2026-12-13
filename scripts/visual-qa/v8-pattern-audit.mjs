@@ -120,6 +120,30 @@ function isStaticOwnerFrame(codeRoot, imported, owners, fromFile, callOpening) {
   return reads === 1 && !indirect
 }
 
+// 実会話の入口は、登録された受信箱の会話枠へ描画を渡す。名前だけでスマホ見本としない。
+function rendersInboxConversation(codeRoot, imported, owners, fromFile) {
+  const file = componentFile(codeRoot, imported, fromFile)
+  if (!file) return false
+  const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+  const declaration = source.statements.find(node => ts.isFunctionDeclaration(node)
+    && (imported.name === 'default' ? node.modifiers?.some(modifier => modifier.kind === ts.SyntaxKind.DefaultKeyword) : node.name?.text === imported.name))
+  if (!declaration?.body) return false
+  const proof = sourceEvidence(relative(codeRoot, file), source.text, declaration.getStart(source))
+  let unsafe = false
+  const inspect = node => {
+    if ((ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) && proof.returnTags.includes(node.tagName.getText(source))) {
+      unsafe ||= node.attributes.properties.some(prop => ts.isJsxSpreadAttribute(prop)
+        || ts.isJsxAttribute(prop) && ['className', 'style'].includes(prop.name.getText(source)))
+    }
+    if (ts.isIdentifier(node) && proof.returnTags.includes(node.text)
+      && !((ts.isJsxOpeningElement(node.parent) || ts.isJsxClosingElement(node.parent) || ts.isJsxSelfClosingElement(node.parent)) && node.parent.tagName === node)) unsafe = true
+    ts.forEachChild(node, inspect)
+  }
+  declaration.parameters.forEach(inspect)
+  inspect(declaration.body)
+  return !unsafe && proof.returnTags.length > 0 && proof.returnTags.every(tag => isRegisteredComponent(codeRoot, proof.imports[tag], owners, file))
+}
+
 function isRegisteredComponent(codeRoot, imported, owners, fromFile, seen = new Set(), staticAttribute) {
   const file = componentFile(codeRoot, imported, fromFile)
   if (!file || seen.has(`${file}:${imported.name}`)) return false
@@ -227,8 +251,10 @@ export function compilePattern(pattern, catalog = { _global: { excludeFiles: [],
   const code = pattern.code ?? {}
   const owner = pattern.owner?.code ?? {}
   const glob = catalog._global
+  const inboxOwner = catalog.patterns?.find(p => p.id === 'inbox-frame')?.owner?.code
   const components = owner.components ?? []
   pattern._code = {
+    inboxConversationOwners: { files: inboxOwner?.files ?? [], components: (inboxOwner?.components ?? []).filter(name => name === 'InboxConversationPane') },
     choiceOwners: catalog.patterns?.find(p => p.id === 'action-list')?.owner?.code ?? { files: [], components: [] },
     headingOwners: catalog.patterns?.find(p => p.id === 'page-head')?.owner?.code ?? { files: [], components: [] },
     tableOwners: catalog.patterns?.find(p => p.id === 'table')?.owner?.code ?? { files: [], components: [] },
@@ -403,6 +429,8 @@ export function scanCodeFile(pattern, rel, content, glob = { excludeFiles: [] },
       if (m[0].length === 0) { signal._re.lastIndex += 1; continue }
       const proof = sourceEvidence(rel, content, ['own-label', 'limit-text'].includes(signal.id) ? m.index + m[0].length - 1 : m.index, ['own-label', 'limit-text'].includes(signal.id) ? 1 : m[0].length)
       if (proof?.comment) continue
+      // importは欄の定義ではない。呼出しと定義側のJSXは引き続き検査する。
+      if (signal.id === 'two-panels' && proof?.importDeclaration) continue
       if (signal.id === 'raw-button' && (!rel.startsWith('apps/web/src/v8/') || proof?.tag !== 'button' || proof.searchString)) continue
       if (rel.startsWith('apps/liff/') && codeRoot && pattern.owner?.liff
         && isRegisteredComponent(codeRoot, proof?.imports?.[proof.tag], pattern.owner.liff, join(codeRoot, rel))) continue
@@ -438,6 +466,8 @@ export function scanCodeFile(pattern, rel, content, glob = { excludeFiles: [] },
       if (proof?.searchString && ['raw-grid', 'raw-dialog', 'raw-alert', 'raw-check', 'own-listbox'].includes(signal.id)) continue
       if (signal.id === 'own-phone' && proof && (!proof.returnsJsx || proof.declarationReturnsJsx === false)) continue
       if (signal.id === 'own-phone' && ownedReturn(proof, pattern)) continue
+      if (signal.id === 'own-phone' && codeRoot && proof?.declarationTags?.length && !proof.declarationOverrides
+        && proof.declarationTags.every(tag => rendersInboxConversation(codeRoot, proof.imports[tag], p.inboxConversationOwners, join(codeRoot, rel)))) continue
       // 共通部品だけを組み合わせた詳細パネルは、スマホ枠の自作ではない。
       // import先と正のプレビューを照合し、手書きタグ・見た目の上書き・spreadは残す。
       if (signal.id === 'own-phone' && codeRoot && proof?.declarationTags?.length && !proof.declarationOverrides

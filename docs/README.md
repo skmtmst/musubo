@@ -1979,3 +1979,5 @@
 - [受信箱の保存失敗と契約検査の修正履歴](release-log/unreleased/0000-kenta-inbox-contract-fix.md) — 反映履歴、確認 2026-12-13。
 
 - [受信箱の検査と既読権限の修正履歴](release-log/unreleased/0000-kenta-inbox-worker-checks.md) — 反映履歴、確認 2026-12-14。
+
+- [受信箱の統合後検査の修正履歴](release-log/unreleased/0000-kenta-inbox-on-f2.md) — 反映履歴、確認 2026-12-14。
