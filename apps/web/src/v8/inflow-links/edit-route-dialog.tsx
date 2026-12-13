@@ -198,7 +198,7 @@ export default function EditRouteModal({
       !form.runAccountFriendAddScenarios && !form.scenarioId && !form.introTemplateId
     if (nothingDelivers && !form.couponEnabled) {
       setWarning(
-        '上書きモードかつ起動シナリオも即時 push も未設定です。このリンクで友だち追加した人には何も届きません。続行しますか?',
+        '友だち追加時のシナリオを使わず、起動するシナリオと追加直後に送るテンプレートも未設定です。このリンクで友だち追加した人には何も届きません。続行しますか?',
       )
       return false
     }
@@ -253,7 +253,7 @@ export default function EditRouteModal({
   return (
     <SaveErrorScope errors={saveErrors}><EditorSurface surface={surface}
       open
-      title={isNew ? '新規リファラルリンク' : 'リファラルリンク編集'}
+      title={isNew ? '流入元を作る' : '流入元を編集する'}
       busy={submitting}
       error={error || fieldErrors['route-coupon'] || undefined}
       onCancel={onClose}
@@ -340,9 +340,9 @@ export default function EditRouteModal({
 
         </Field>
 
-        <Field label="送り先 Pool">
+        <Field label="追加先のアカウントグループ">
           <SaveErrorField names={["poolId","form.poolId","pool_id","form.pool_id"]}><EntitySelect
-            aria-label="送り先 Pool"
+            aria-label="追加先のアカウントグループ"
             value={form.poolId ?? ''}
             onChange={(value) => setForm({ ...form, poolId: value || null })}
             size="full"
@@ -371,9 +371,9 @@ export default function EditRouteModal({
           /></SaveErrorField>
         </Field>
 
-        <Field label="即時 push テンプレ（任意）">
+        <Field label="追加直後に送るテンプレート（任意）">
           <SaveErrorField names={["introTemplateId","form.introTemplateId","intro_template_id","form.intro_template_id"]}><EntitySelect clearable size="full" kind="template"
-            aria-label="即時 push テンプレ（任意）"
+            aria-label="追加直後に送るテンプレート（任意）"
             placeholder="— 設定なし —"
             value={form.introTemplateId ?? ''}
             onChange={(next) => setForm({ ...form, introTemplateId: next || null })}
@@ -391,8 +391,8 @@ export default function EditRouteModal({
             })
             setWarning(null)
           }}
-          description="OFF にするとアカウント標準シナリオは抑止され、このリンクの設定だけが流れます。"
-        >アカウント標準の友だち追加時設定も実行する（並走モード）</Checkbox></SaveErrorField>
+          description="外すと、お店の友だち追加時のシナリオを使わず、このリンクの設定だけを実行します。"
+        >お店の友だち追加時のシナリオも実行する</Checkbox></SaveErrorField>
 
         {warning && (
           <Notice
@@ -420,7 +420,7 @@ export default function EditRouteModal({
 }
 
 function routeFieldLabel(key: string): string {
-  return ({ refCode: '紹介コード', genre: 'フォルダ', name: '名前', tagId: '自動付与タグ', poolId: '送り先', scenarioId: '起動シナリオ', introTemplateId: '送信テンプレート', couponEnabled: 'クーポンの配布', couponAssetId: '配布クーポン', couponAudience: 'クーポンの対象', runAccountFriendAddScenarios: '友だち追加時のシナリオ', redirectUrl: '行き先URL', isActive: '公開' } as Record<string, string>)[key] ?? '設定'
+  return ({ refCode: '紹介コード', genre: 'フォルダ', name: '名前', tagId: '自動付与タグ', poolId: '追加先のアカウントグループ', scenarioId: '起動シナリオ', introTemplateId: '追加直後に送るテンプレート', couponEnabled: 'クーポンの配布', couponAssetId: '配布クーポン', couponAudience: 'クーポンの対象', runAccountFriendAddScenarios: '友だち追加時のシナリオ', redirectUrl: '行き先URL', isActive: '公開' } as Record<string, string>)[key] ?? '設定'
 }
 
 function routeFieldValue(key: string, value: unknown, resources: { tags: Tag[]; pools: TrafficPool[]; scenarios: Scenario[]; templates: MessageTemplate[] }): string {

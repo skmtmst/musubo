@@ -76,10 +76,10 @@ export default function InterpolationPicker({ catalog, scopeKey, onInsert, count
         </div> : null}
         <p className={styles.note}>文字の差し込みと添付は別の操作です。見本は実際のお客さまの情報ではありません。</p>
         <div aria-live="polite">
-          {catalog.state === 'loading' ? <p role="status">候補を読み込んでいます…</p> : null}
+          {catalog.state === 'loading' ? <p className="text-body" role="status">候補を読み込んでいます…</p> : null}
           {catalog.state === 'failed' ? <Notice tone="danger">候補を読み込めませんでした。「読み直す」で再試行してください。</Notice> : null}
-          {catalog.state === 'idle' ? <p role="status">お店と利用先を選んでください。</p> : null}
-          {catalog.state === 'ready' && !candidates.length && !(category === 'date' && !query.trim() && (catalog.capabilities.dateOffset || catalog.capabilities.daysUntil)) ? <p role="status">{query.trim() || category ? '条件に合う項目がありません。検索や種類を変えてください。' : '差し込める項目がありません。'}</p> : null}
+          {catalog.state === 'idle' ? <p className="text-body" role="status">お店と利用先を選んでください。</p> : null}
+          {catalog.state === 'ready' && !candidates.length && !(category === 'date' && !query.trim() && (catalog.capabilities.dateOffset || catalog.capabilities.daysUntil)) ? <p className="text-body" role="status">{query.trim() || category ? '条件に合う項目がありません。検索や種類を変えてください。' : '差し込める項目がありません。'}</p> : null}
         </div>
         {catalog.state === 'ready' ? <ul className={styles.list} aria-label="差し込みの候補">
           {candidates.map(item => {

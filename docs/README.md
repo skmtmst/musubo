@@ -1833,8 +1833,10 @@
 - [列車M1：統括の料金の修正履歴](release-log/unreleased/499-kenta-train-m1-1212.md) — 反映履歴、確認 2026-12-12。
 
 - [オーナーの権限表示と保存の修正](release-log/unreleased/509-kenta-owner-role-me.md)
-
+- [はじめてのLINE登録のスマホ折り返しの修正履歴](release-log/unreleased/511-claude-a07-mobile-wordbreak.md)
+- [統括の配る窓の検収の直しの履歴](release-log/unreleased/516-claude-hq-distribute-window-fixes.md)
 - [差し込み候補の共通契約の反映履歴](release-log/unreleased/0000-kenta-insert-d1-1212.md)
+
 
 - [フォーム回答の安全な差し込みの反映履歴](release-log/unreleased/0000-kenta-insert-d2-1212.md)
 
@@ -1854,8 +1856,6 @@
 
 - [受信箱の3経路統合と一覧読み込みの反映履歴](release-log/unreleased/0000-kenta-train-inbox.md) — 反映履歴、確認 2026-12-13。
 - [受信箱の返信と社内メモの切り替え（U-19）](release-log/unreleased/0000-kenta-inbox-u19.md)。
-- [はじめてのLINE登録のスマホ折り返しの修正履歴](release-log/unreleased/511-claude-a07-mobile-wordbreak.md)
-- [統括の配る窓の検収の直しの履歴](release-log/unreleased/516-claude-hq-distribute-window-fixes.md)
 - [予約経路の取り込みアドレス表示の修正履歴](release-log/unreleased/517-claude-intake-address-refresh.md)
 
 - [受信箱の対応済みの期限表示と件数の説明の修正履歴](release-log/unreleased/0000-kenta-inbox-u20.md) — 反映履歴、確認 2026-12-13。
@@ -1870,3 +1870,12 @@
 - [統括の店別差し込みの反映履歴](release-log/unreleased/0000-kenta-insert-d9-1213.md)
 - [テンプレート編集の空プレビュー修正（DS-056）](release-log/unreleased/0000-kenta-template-empty-preview-ds056-1212.md)
 - [テンプレートの編集・複製の修正](release-log/unreleased/0000-kenta-fix-gw17.md)
+
+- [差し込みと受信箱の修正履歴](release-log/unreleased/0000-kenta-train-insert-1214.md) — 反映履歴、確認 2026-12-13。
+
+
+
+- [テンプレート詳細の操作整理の反映履歴](release-log/unreleased/0000-kenta-fix-ds116.md)
+
+- [空の一覧と作成案内の修正履歴](release-log/unreleased/0000-kenta-fix-ds094-rest.md)
+- [運用画面の用語整理の反映履歴](release-log/unreleased/0000-kenta-fix-ds117-rest.md)

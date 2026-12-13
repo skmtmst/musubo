@@ -13,6 +13,7 @@ import type { Folder } from '@line-crm/shared'
 import type { Dispatch,SetStateAction } from 'react'
 import styles from './edit.module.css'
 
+import { booleanValueText } from './edit-text'
 import { readOnlyDate,ReadOnlyValue } from './edit-impact'
 import { TextField as SharedTextField } from '@/components/shared/text-field'
 type RenderValueFieldsContext = {
@@ -136,14 +137,14 @@ export function renderValueFields({ canWrite, expiryBehavior, fallbackFieldError
           )}
           {expiryBehavior === 'fallback' && (
             <div className={styles.field}><Field label="代わりの値" htmlFor="cv-fallback-value">{!canWrite && (item.type === 'boolean' || (item.type as string) === 'date' || (item.type as string) === 'datetime') ? (
-                <ReadOnlyValue id="cv-fallback-value" label="代わりの値" value={(item.type as string) === 'boolean' ? (fallbackValue || '未選択') : readOnlyDate(fallbackValue)} />
+                <ReadOnlyValue id="cv-fallback-value" label="代わりの値" value={(item.type as string) === 'boolean' ? booleanValueText(fallbackValue) : readOnlyDate(fallbackValue)} />
               ) : item.type === 'boolean' ? (
                 <SaveErrorField names={["fallbackValue","saved","fallback_value"]}><Select
                   aria-label="代わりの値"
                   id="cv-fallback-value"
                   value={fallbackValue}
                   onChange={(next) => { setSaved(false); setFallbackValue(next) }}
-                  options={[{ value: '', label: '選んでください' }, { value: 'true', label: 'true' }, { value: 'false', label: 'false' }]}
+                  options={[{ value: '', label: '選んでください' }, { value: 'true', label: 'はい' }, { value: 'false', label: 'いいえ' }]}
                 /></SaveErrorField>
               ) : (item.type as string) === 'date' ? (
                 <SaveErrorField names={["fallbackValue","saved","fallback_value"]}><DateField id="cv-fallback-value" value={fallbackValue} onChange={(v) => { setSaved(false); setFallbackValue(v) }} /></SaveErrorField>

@@ -732,7 +732,7 @@ function ChatsPageInner({ channel, emailInboxEnabled, storeConnectionId, emailCo
     closeMemoEditor,
     memoPopoverRef,
   } = useInboxActions({
-    chatDetail, selectedAccountId, captureSaveError: saveErrors.capture,
+    chatDetail, selectedAccountId, saveErrors,
     selectedChatId,
     loadChatDetail,
     loadChats,

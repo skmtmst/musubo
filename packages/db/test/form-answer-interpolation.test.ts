@@ -1,9 +1,9 @@
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { emptyLayout } from '@line-crm/shared';
-import { asD1 } from '../test/d1-test-helper.js';
-import { resolveFormAnswerInterpolation, listFormAnswerDefinitions } from './form-answer-interpolation.js';
-import { getFriendFieldMap } from './friend-fields.js';
+import { asD1 } from './d1-test-helper.js';
+import { resolveFormAnswerInterpolation, listFormAnswerDefinitions } from '../src/form-answer-interpolation.js';
+import { getFriendFieldMap } from '../src/friend-fields.js';
 
 let sqlite: Database.Database;
 let db: D1Database;

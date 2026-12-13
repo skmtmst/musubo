@@ -37,7 +37,7 @@ export function HqInterpolationTargets({ accounts, value, onChange, disabled, fa
   return <Card variant="form" gap="normal"><Field label="配る先" help="選んだお店で使える差し込みを表示します。あとで配る先を変えたときは、差し込みの対応も確かめ直します。">
     <EntityPickerField label="配る先" multiple noun="お店" icon={Building2} title="配る先のお店を選ぶ" ariaLabel="差し込みを使う配布先" items={accounts.map(account => ({ id: account.id, name: account.name }))}
       value={value} onChange={onChange} disabled={disabled} unit="店" candidatesStatus={failed ? 'error' : loading ? 'loading' : 'ready'}
-      state={failed ? <Notice tone="danger" action={onRetry ? <Button variant="text" size="inline" onClick={onRetry}>読み直す</Button> : undefined}>お店の一覧を読み込めませんでした。</Notice> : loading ? <p role="status">お店の一覧を読み込んでいます…</p> : undefined} />
+      state={failed ? <Notice tone="danger" action={onRetry ? <Button variant="text" size="inline" onClick={onRetry}>読み直す</Button> : undefined}>お店の一覧を読み込めませんでした。</Notice> : loading ? <p className="text-body" role="status">お店の一覧を読み込んでいます…</p> : undefined} />
   </Field></Card>
 }
 
