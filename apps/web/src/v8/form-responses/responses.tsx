@@ -10,7 +10,7 @@ import SegmentedControl from '@/components/shared/segmented'
 import FormFileAttachments from '@/components/shared/form-file-attachments'
 import ListState from '@/components/shared/list-state'
 import ListToolbar from '@/components/shared/list-toolbar'
-import { useListUrlValue } from '@/components/shared/list-url-state'
+import { readListUrlParam, useListUrlValue } from '@/components/shared/list-url-state'
 import Notice from '@/components/shared/notice'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import Pagination from '@/components/shared/pagination'
@@ -68,6 +68,9 @@ type InputBlock = Extract<FormBlock, { kind: 'input' }>
 /* 一度に書き出す上限。超えたら止めて件数を言う（黙って欠けさせない）。今の作りと同じ。 */
 const MAX_EXPORT_ROWS = 5000
 const EXPORT_PAGE_LIMIT = 200
+const MAX_OUT_OF_RANGE_RETRIES = 3
+const DEFAULT_LOAD_ERROR = '通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。'
+const SHIFTING_PAGE_ERROR = '回答の件数が変わったため、表示するページを確定できませんでした。もう一度読み込んでください。'
 
 function valueText(value: unknown, block?: InputBlock): string {
   if (Array.isArray(value) && value.some(v => v && typeof v === 'object' && 'fileId' in v)) return value.map(v => v && typeof v === 'object' && 'fileId' in v ? v.state === 'expired' ? '期限で消しました' : v.state === 'restricted' ? '見る権限がありません' : v.filename || '書類' : formAnswerText(v)).join('、')
@@ -122,6 +125,32 @@ function typeLabel(type: FormInputType): string | null {
     default: return null
   }
 }
+type ResponsePeriod = 'this_month' | 'last_month' | 'all'
+function readPositiveUrlInt(key: string, fallback: number): number {
+  const raw = readListUrlParam(key, '')
+  const parsed = Number(raw)
+  return raw !== '' && Number.isFinite(parsed) && parsed >= 1 ? Math.floor(parsed) : fallback
+}
+function positivePageOr(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 1 ? Math.floor(value) : fallback
+}
+async function resolveAllTimeTotal(
+  formId: string,
+  accountQuery: string,
+  activePeriod: ResponsePeriod,
+  needle: string,
+  periodTotal: number,
+  fallbackCount: number,
+): Promise<number | null> {
+  if (needle) return null
+  if (activePeriod === 'all' || periodTotal > 0) return periodTotal
+  try {
+    const allResult = await fetchApi<{ success: boolean; data: SubmissionPage }>(`/api/forms/${formId}/submissions?page=1&limit=1&${accountQuery}&period=all`)
+    return allResult.success ? allResult.data.total : fallbackCount
+  } catch {
+    return fallbackCount
+  }
+}
 
 export default function FormResponsesV8() {
   usePageTitle('集まった回答')
@@ -144,6 +173,7 @@ function Responses() {
   const [items, setItems] = useState<Submission[]>([])
   const [summary, setSummary] = useState<FormSubmissionSummary | null>(null)
   const [total, setTotal] = useState<number | null>(null)
+  const [allTimeTotal, setAllTimeTotal] = useState<number | null>(null)
   const [page, setPage] = useListUrlValue('page', 1)
   const [pageSize, setPageSize] = useListUrlValue('pageSize', 20)
   const [loading, setLoading] = useState(true)
@@ -170,10 +200,8 @@ function Responses() {
   canDeleteRef.current = canDeleteResponse
   const [deletionScope, setDeletionScope] = useState<{ accountId: string; generation: number } | null>(null)
   const loadRequest = useRef(0)
-  const queryRef = useRef(query)
-  queryRef.current = query
   /* 集計と一覧の期間（今月・先月・すべて）。口は submissions の period（組1）。 */
-  const [period, setPeriod] = useState<'this_month' | 'last_month' | 'all'>('this_month')
+  const [period, setPeriod] = useState<ResponsePeriod>('this_month')
   const periodRef = useRef(period)
   periodRef.current = period
 
@@ -200,35 +228,83 @@ function Responses() {
     setFormForbidden(false)
     try {
       const account = `account_id=${encodeURIComponent(selectedAccountId)}`
-      const needle = (searchText ?? queryRef.current).trim()
+      const activePeriod = periodRef.current
+      const needle = (searchText ?? readListUrlParam('q', '')).trim()
       const search = needle ? `&q=${encodeURIComponent(needle)}` : ''
-      const [formResult, responseResult] = await Promise.all([
+      const [formResult, firstResponseResult] = await Promise.all([
         fetchApi<{ success: boolean; data: FormDetail }>(`/api/forms/${formId}?${account}`),
-        fetchApi<{ success: boolean; data: SubmissionPage }>(`/api/forms/${formId}/submissions?page=${nextPage}&limit=${nextLimit}&${account}${search}&period=${periodRef.current}`),
+        fetchApi<{ success: boolean; data: SubmissionPage }>(`/api/forms/${formId}/submissions?page=${nextPage}&limit=${nextLimit}&${account}${search}&period=${activePeriod}`),
       ])
-      if (!formResult.success || !responseResult.success) throw new Error('load_failed')
+      if (!formResult.success || !firstResponseResult.success) throw new Error('load_failed')
+      if (request !== loadRequest.current || generation !== scope.current.generation) return
+      let submissionPage = firstResponseResult.data
+      let resolvedLimit = positivePageOr(submissionPage.limit, nextLimit)
+      let resolvedPage = positivePageOr(submissionPage.page, nextPage)
+      let latestLastPage = Math.max(1, Math.ceil(submissionPage.total / resolvedLimit))
+      let corrections = 0
+      while (resolvedPage > latestLastPage) {
+        if (submissionPage.total === 0) {
+          resolvedPage = 1
+          break
+        }
+        if (corrections >= MAX_OUT_OF_RANGE_RETRIES) break
+        corrections += 1
+        const targetPage = latestLastPage
+        const correctedResult = await fetchApi<{ success: boolean; data: SubmissionPage }>(
+          `/api/forms/${formId}/submissions?page=${targetPage}&limit=${resolvedLimit}&${account}${search}&period=${activePeriod}`,
+        )
+        if (!correctedResult.success) throw new Error('load_failed')
+        if (request !== loadRequest.current || generation !== scope.current.generation) return
+        submissionPage = correctedResult.data
+        resolvedLimit = positivePageOr(submissionPage.limit, resolvedLimit)
+        resolvedPage = positivePageOr(submissionPage.page, targetPage)
+        latestLastPage = Math.max(1, Math.ceil(submissionPage.total / resolvedLimit))
+      }
+      if (resolvedPage > latestLastPage && submissionPage.total > 0) {
+        loadedScope.current = -1
+        setForm(formResult.data)
+        setItems([])
+        setSummary(null)
+        setTotal(null)
+        setAllTimeTotal(null)
+        setPage(latestLastPage)
+        setPageSize(resolvedLimit)
+        setSelectedId(null)
+        setError(SHIFTING_PAGE_ERROR)
+        return
+      }
+      const resolvedAllTimeTotal = await resolveAllTimeTotal(
+        formId,
+        account,
+        activePeriod,
+        needle,
+        submissionPage.total,
+        formResult.data.submitCount ?? 0,
+      )
       if (request !== loadRequest.current || generation !== scope.current.generation) return
       loadedScope.current = generation
       setForm(formResult.data)
-      setItems(responseResult.data.items.map(normalizedSubmission))
-      setSummary(responseResult.data.summary ?? null)
-      setTotal(responseResult.data.total)
-      setPage(responseResult.data.page)
-      setPageSize(responseResult.data.limit)
+      setItems(submissionPage.items.map(normalizedSubmission))
+      setSummary(submissionPage.summary ?? null)
+      setTotal(submissionPage.total)
+      setAllTimeTotal(resolvedAllTimeTotal)
+      setPage(resolvedPage)
+      setPageSize(resolvedLimit)
       setSelectedId(null)
     } catch (caught) {
       if (request !== loadRequest.current || generation !== scope.current.generation) return
       loadedScope.current = -1
       if (caught instanceof ApiError && caught.status === 404) setFormMissing(true)
       else if (classifyApiFailure(caught) === 'forbidden') setFormForbidden(true)
-      else setError('集まった回答を読み込めませんでした。')
+      else setError(DEFAULT_LOAD_ERROR)
       setItems([])
       setSummary(null)
       setTotal(null)
+      setAllTimeTotal(null)
     } finally {
       if (request === loadRequest.current && generation === scope.current.generation) setLoading(false)
     }
-  }, [formId, selectedAccountId])
+  }, [formId, selectedAccountId, setPage, setPageSize])
 
   const deletion = useCustomerDeletion(async () => { if (deletionScope?.generation === scope.current.generation) await load(page, pageSize) })
   const openDeletion = (item: Submission) => {
@@ -244,27 +320,48 @@ function Responses() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scopeKey])
 
+  const initializedScope = useRef<string | null>(null)
   useEffect(() => {
-    void load(1, 20)
-  }, [load])
+    if (!selectedAccountId || !formId) {
+      if (!accountLoading) setLoading(false)
+      return
+    }
+    if (initializedScope.current === null) {
+      initializedScope.current = scopeKey
+      void load(readPositiveUrlInt('page', 1), readPositiveUrlInt('pageSize', 20))
+      return
+    }
+    if (initializedScope.current !== scopeKey) {
+      initializedScope.current = scopeKey
+      setPage(1)
+      void load(1, readPositiveUrlInt('pageSize', 20))
+    }
+  }, [accountLoading, formId, load, scopeKey, selectedAccountId, setPage])
 
   const firstPeriod = useRef(true)
   useEffect(() => {
     if (firstPeriod.current) { firstPeriod.current = false; return }
     if (!selectedAccountId || !formId) return
+    setPage(1)
     void load(1, pageSize)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [period])
 
-  /* 検索語が変わったら1ページ目から取り直す（打ち終わりを待つ）。 */
-  const firstQuery = useRef(true)
+  /* 検索語が変わったら1ページ目から取り直す（打ち終わりを待つ。初回読み込みのURL復元ではページ番号を消さない）。 */
+  const appliedQuery = useRef<string | null>(null)
   useEffect(() => {
-    if (firstQuery.current) {
-      firstQuery.current = false
+    const urlQuery = readListUrlParam('q', '')
+    if (appliedQuery.current === null) {
+      appliedQuery.current = urlQuery
       return
     }
+    if (query !== urlQuery || appliedQuery.current === query) return
     if (!selectedAccountId || !formId) return
-    const timer = setTimeout(() => { void load(1, pageSize, query) }, 0)
+    appliedQuery.current = query
+    const timer = setTimeout(() => {
+      setPage(1)
+      void load(1, pageSize, query)
+    }, 0)
     return () => clearTimeout(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query])
@@ -417,8 +514,8 @@ function Responses() {
       <TargetMissing
         kind="error"
         title="集まった回答を読み込めませんでした"
-        description="通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。"
-        onRetry={() => void load(page, pageSize)}
+        description={error || DEFAULT_LOAD_ERROR}
+        onRetry={() => void load(readPositiveUrlInt('page', 1), readPositiveUrlInt('pageSize', pageSize))}
       />
     )
   }
@@ -521,7 +618,17 @@ function Responses() {
       {!canEditForm && !canRetry ? <ReadOnlyNotice >閲覧のみで見ています。フォームの編集や後処理の再実行には変更権限が必要です。</ReadOnlyNotice> : null}
       <DetailColumns asideLayout="detail" aside={rail} asideLabel="回答の詳細・絞り込み" expanded={asideExpanded} onExpandedChange={setAsideExpanded}>
           {total === 0 && !query.trim() ? (
-            <ListState kind="empty" title="まだ回答がありません" description="フォームが回答されると、ここに1件ずつ並びます。" />
+            period !== 'all' && (allTimeTotal ?? 0) > 0 ? (
+              <ListState
+                kind="empty"
+                emptyPreset="filtered"
+                title={period === 'this_month' ? '今月の回答はありません' : '先月の回答はありません'}
+                description={`選んだ期間に集まった回答はありません（全期間では ${formatNumber(allTimeTotal ?? 0)} 件あります）。期間を「すべて」に切り替えると、これまでの回答を確認できます。`}
+                action={<Button variant="secondary" onClick={() => setPeriod('all')}>すべての期間を見る</Button>}
+              />
+            ) : (
+              <ListState kind="empty" title="まだ回答がありません" description="フォームが回答されると、ここに1件ずつ並びます。" />
+            )
           ) : view === 'summary' ? (
             <>
               {incompleteItems.length > 0 ? (
@@ -632,7 +739,7 @@ function Responses() {
                 <span className={styles.range}>
                   {total === null ? emptyValue('unknown') : <ListRange total={total} first={total === 0 ? 0 : (page - 1) * pageSize + 1} last={Math.min(page * pageSize, total)} />}
                 </span>
-                <Pagination page={page} pageCount={pageCount} disabled={loading} ariaLabel="回答一覧のページ送り" onPageChange={(next) => void load(next, pageSize)} />
+                <Pagination correctOutOfRange page={page} pageCount={pageCount} disabled={loading} ariaLabel="回答一覧のページ送り" onPageChange={(next) => void load(next, pageSize)} />
               </div>
             </Card>
           )}
