@@ -15,7 +15,9 @@ const billingWebhookReasons = new Set([
   'stripe', 'internal',
 ]);
 type BillingWebhookMetrics = { eventType: string; stage: string; reason: string };
-type Metrics = { count?: number; failedCount?: number; status?: number; durationMs?: number; scheduledJob?: ScheduledJobCode; failureKind?: ScheduledFailureKind; upstreamCode?: number; upstreamSubcode?: number; billingWebhook?: BillingWebhookMetrics };
+const waitlistRecoveryDecisions = new Set(['converted', 'expired', 'booking_conflict', 'related_records', 'invalid_context', 'invalid_deadline', 'not_due', 'unassessed']);
+type WaitlistRecoveryMetrics = { id: string; decision: 'converted' | 'expired' | 'booking_conflict' | 'related_records' | 'invalid_context' | 'invalid_deadline' | 'not_due' | 'unassessed' };
+type Metrics = { count?: number; failedCount?: number; status?: number; durationMs?: number; scheduledJob?: ScheduledJobCode; failureKind?: ScheduledFailureKind; upstreamCode?: number; upstreamSubcode?: number; billingWebhook?: BillingWebhookMetrics; waitlistRecovery?: WaitlistRecoveryMetrics };
 
 type Level = 'log' | 'info' | 'warn' | 'error' | 'debug';
 /** 固定イベント名・数値・許可済み分類だけ。例外、URL、本文、任意の文字列をログへ流さない。 */
@@ -37,6 +39,11 @@ function write(level: Level, code: string, metrics: Metrics = {}): void {
         billingEventType: metrics.billingWebhook.eventType,
         billingStage: metrics.billingWebhook.stage,
         billingReason: metrics.billingWebhook.reason,
+      } : {}),
+    ...(code === 'events.waitlist.recovery_row_failed' && typeof metrics.waitlistRecovery?.id === 'string'
+      && /^[A-Za-z0-9:_-]{1,160}$/.test(metrics.waitlistRecovery.id)
+      && waitlistRecoveryDecisions.has(metrics.waitlistRecovery.decision) ? {
+        waitlistId: metrics.waitlistRecovery.id, decision: metrics.waitlistRecovery.decision,
       } : {}),
     ...(Number.isFinite(metrics.durationMs) && metrics.durationMs! >= 0 ? { durationMs: Math.round(metrics.durationMs!) } : {}),
   };

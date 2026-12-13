@@ -1,3 +1,4 @@
+import { logger } from '@line-crm/shared/server';
 import { auditEventStatement, isOperationCapabilityStopped } from '@line-crm/db';
 import { accountFeatureIsEnabled } from './feature-enforcement.js';
 import { acceptedStateSql, type AcceptedState } from './event-waitlist-accepted-state.js';
@@ -17,13 +18,20 @@ export async function recoverAcceptedEventWaitlist(
     .bind(cursor?.value ?? '', limit).all<{ id: string; version: number; line_account_id: string }>();
   let repaired = 0, expired = 0;
   for (const row of rows.results ?? []) {
-    if (!await accountFeatureIsEnabled(db, row.line_account_id, 'events')
-      || await isOperationCapabilityStopped(db, row.line_account_id, 'reminder_dispatch')) continue;
-    const state = await db.prepare(acceptedStateSql).bind(row.id, row.version, now).first<AcceptedState>();
-    if (!state || state.decision === 'not_due') continue;
-    const changes = await recoverRow(db, state, now);
-    if (changes && state.decision === 'converted') repaired++;
-    if (changes && state.decision === 'expired') expired++;
+    let decision: AcceptedState['decision'] | 'unassessed' = 'unassessed';
+    try {
+      if (!await accountFeatureIsEnabled(db, row.line_account_id, 'events')
+        || await isOperationCapabilityStopped(db, row.line_account_id, 'reminder_dispatch')) continue;
+      const state = await db.prepare(acceptedStateSql).bind(row.id, row.version, now).first<AcceptedState>();
+      decision = state?.decision ?? 'unassessed';
+      if (!state || state.decision === 'not_due') continue;
+      const changes = await recoverRow(db, state, now);
+      if (changes && state.decision === 'converted') repaired++;
+      if (changes && state.decision === 'expired') expired++;
+    } catch {
+      // 取引の失敗をこの行に閉じ、例外本文や回答・通知内容はログへ渡さない。
+      logger.error('events.waitlist.recovery_row_failed', { waitlistRecovery: { id: row.id, decision } });
+    }
   }
   // 保留や不整合の先頭行で後ろの候補が永久に隠れないよう、tick間でも続きから読む。
   const last = rows.results?.at(-1)?.id ?? '';

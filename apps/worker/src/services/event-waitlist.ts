@@ -1,3 +1,4 @@
+import { logger } from '@line-crm/shared/server';
 import { jstCalendar as japanCalendar } from '@line-crm/shared';
 export type { EventWaitlistOfferSender } from './event-waitlist-sender.js';
 import type { EventWaitlistOfferSender } from './event-waitlist-sender.js';
@@ -998,7 +999,11 @@ export async function processEventWaitlistPromotionJobs(
   const nowIso = now.toISOString();
   const limit = Math.max(1, Math.min(params.limit ?? 50, 200));
 
-  await recoverAcceptedEventWaitlist(db, { now, limit });
+  try {
+    await recoverAcceptedEventWaitlist(db, { now, limit });
+  } catch {
+    logger.error('events.waitlist.accepted_recovery_failed');
+  }
 
   // 途中でWorkerが落ちたjobも次回に戻す。
   const staleAt = new Date(now.getTime() - 10 * 60_000).toISOString();

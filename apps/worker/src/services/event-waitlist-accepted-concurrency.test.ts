@@ -72,11 +72,11 @@ it.each(['version', 'booking', 'cancel', 'move', 'feature', 'emergency', 'tenant
 it.each(['state', 'slot', 'audit', 'job'])('%sのSQL例外は回収全体を戻し、再開で一度だけ完了する', async kind => {
   const target = { state: 'UPDATE ON event_waitlist', slot: 'UPDATE ON event_slots', audit: 'INSERT ON audit_events', job: 'INSERT ON event_waitlist_promotion_jobs' }[kind];
   f.raw.exec(`CREATE TRIGGER injected_failure BEFORE ${target} BEGIN SELECT RAISE(ABORT,'injected recovery failure'); END`);
-  await expect(recover()).rejects.toThrow('injected recovery failure');
+  await expect(recover()).resolves.toMatchObject({ expired: 0 });
   expect(row(f)).toEqual({ status: 'accepted', version: 1 });
   expect(audits(f)).toHaveLength(0);
   expect(f.raw.prepare('SELECT version FROM event_slots').get()).toEqual({ version: 1 });
-  f.raw.exec('DROP TRIGGER injected_failure'); await recover();
+  f.raw.exec('DROP TRIGGER injected_failure'); await recover(); await recover();
   expect(row(f)).toEqual({ status: 'expired', version: 2 });
   expect(audits(f)).toHaveLength(1);
 });
@@ -84,7 +84,7 @@ it.each(['state', 'slot', 'audit', 'job'])('%sのSQL例外は回収全体を戻�
 it.each(['state', 'slot', 'job'])('%sのIGNOREによる0件も取引を戻す', async kind => {
   const target = { state: 'UPDATE ON event_waitlist', slot: 'UPDATE ON event_slots', job: 'INSERT ON event_waitlist_promotion_jobs' }[kind];
   f.raw.exec(`CREATE TRIGGER ignored_write BEFORE ${target} BEGIN SELECT RAISE(IGNORE); END`);
-  await expect(recover()).rejects.toThrow();
+  await expect(recover()).resolves.toMatchObject({ expired: 0 });
   expect(row(f)).toEqual({ status: 'accepted', version: 1 });
   expect(audits(f)).toHaveLength(0);
   expect(f.raw.prepare('SELECT version FROM event_slots').get()).toEqual({ version: 1 });
@@ -93,7 +93,7 @@ it.each(['state', 'slot', 'job'])('%sのIGNOREによる0件も取引を戻す', 
 it('応答が切れて成否不明でも、再照合で成功済みの回収を重ねない', async () => {
   const batch = f.db.batch.bind(f.db);
   f.db.batch = (async statements => { await batch(statements); f.db.batch = batch; throw Error('lost response'); }) as D1Database['batch'];
-  await expect(recover()).rejects.toThrow('lost response');
+  await expect(recover()).resolves.toMatchObject({ expired: 0 });
   await recover();
   expect(row(f)).toEqual({ status: 'expired', version: 2 });
   expect(audits(f)).toHaveLength(1);
