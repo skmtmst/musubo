@@ -1841,3 +1841,4 @@
 - [画面の列車F3の反映履歴](release-log/unreleased/0000-kenta-train-f3-1214.md)
 
 - [友だち追加の実行結果の再実行前に確認窓を出す修正履歴](release-log/unreleased/0000-kenta-web02-q7.md) — 反映履歴、確認 2026-12-13。
+- [クーポン作成・編集の画像欄を全幅にした反映履歴](release-log/unreleased/0000-kenta-fix-ds055.md) — 反映履歴、確認 2026-12-13。
