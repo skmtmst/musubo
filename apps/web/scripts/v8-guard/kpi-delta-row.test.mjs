@@ -149,3 +149,53 @@ for (const style of ['salon', 'restaurant']) for (const width of [1152, 1280, 14
     assert.deepEqual(await page.evaluate(() => window.__kpiResizeErrors), [], '余白の調整でResizeObserver loopを出さない')
   } finally { await page?.close(); await browser.close(); styleDashboardMock('PUT', '/api/dashboard/style', new URLSearchParams(), { style: 'standard' }) }
 })
+
+for (const style of ['restaurant', 'salon', 'consult', 'lesson']) for (const width of [1152, 1440]) test(`業種ホームの5列の数の帯は増減の有無で段差を作らず横一列にそろう ${style} ${width}`, async () => {
+  styleDashboardMock('PUT', '/api/dashboard/style', new URLSearchParams(), { style })
+  const browser = await connectGuardBrowser()
+  let page
+  try {
+    const adapter = { newPage: async options => { const next = await browser.newPage(options); await stubApi(next, mockFetch); return next } }
+    page = await openPage(adapter, { baseUrl: process.env.V8_GUARD_BASE || 'http://127.0.0.1:4310', route: '/', width, stable: true, requireSuccess: true })
+    await page.locator('[data-kpi-strip][data-kpi-layout="link-row"][data-kpi-presentation="band"]').first().waitFor()
+    const cards = await page.evaluate(() => {
+      const band = document.querySelector('[data-kpi-strip][data-kpi-layout="link-row"][data-kpi-presentation="band"]')
+      return [...band.querySelectorAll(':scope > [data-design-version]')].map(card => {
+        const row = card.querySelector('[data-kpi-fit]')
+        const value = row?.querySelector('p')
+        const number = card.querySelector('[data-kpi-number]')
+        const chip = card.querySelector('[data-kpi-delta-slot] > *')
+        const detail = card.querySelector('[data-kpi-detail]')
+        const r = el => { const b = el.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, height: b.height } }
+        const numCss = getComputedStyle(number)
+        return {
+          card: r(card),
+          value: value ? r(value) : null,
+          chip: chip ? r(chip) : null,
+          detail: detail ? r(detail) : null,
+          wrapGap: parseFloat(row.style.getPropertyValue('--kpi-wrap-gap') || '0') || 0,
+          fontSize: parseFloat(numCss.fontSize),
+          fontWeight: numCss.fontWeight,
+          lineHeight: parseFloat(numCss.lineHeight),
+        }
+      })
+    })
+    assert.equal(cards.length, 5, '業種ホームの数の帯は5列を維持する')
+    assert.ok(cards.some(card => card.chip) && cards.some(card => !card.chip), '増減の札があるマスと無いマスが両方ある')
+    const span = values => Math.max(...values) - Math.min(...values)
+    assert.ok(span(cards.map(card => card.card.top)) <= 1, '5列が1段に並ぶ')
+    assert.ok(span(cards.map(card => card.card.height)) <= 1, '5列の帯の高さがそろう')
+    assert.ok(span(cards.map(card => card.value.top)) <= 1, '増減の札の有無で数の上端がずれない')
+    assert.ok(span(cards.map(card => card.detail.top)) <= 1, '増減の札の有無で補足の上端がずれない')
+    for (const [i, card] of cards.entries()) {
+      assert.equal(card.fontSize, 34, `数の文字サイズ34pxを保つ（カード${i}）`)
+      assert.equal(card.fontWeight, '500', `数の太さ500を保つ（カード${i}）`)
+      assert.equal(card.lineHeight, 36, `数の行高36pxを保つ（カード${i}）`)
+      assert.equal(card.wrapGap, 0, `不要な折り返し余白を作らない（カード${i}）`)
+      if (card.chip) assert.ok(card.chip.top < card.value.bottom, `増減の札が数字の横に収まる（カード${i}）`)
+    }
+    const numbers = (await page.evaluate(inspectKpiNumberPresence)).filter(number => number.presentation === 'band')
+    assert.equal(numbers.length, 5, '5マスすべての数字を点検する')
+    for (const number of numbers) assert.deepEqual(assessKpiNumberPresence(number), [], `${number.title}：数字・単位・札が重ならず見える`)
+  } finally { await page?.close(); await browser.close(); styleDashboardMock('PUT', '/api/dashboard/style', new URLSearchParams(), { style: 'standard' }) }
+})

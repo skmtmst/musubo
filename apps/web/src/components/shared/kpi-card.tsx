@@ -6,7 +6,7 @@ import { ArrowRight, MoreHorizontal } from 'lucide-react'
 import type { CSSProperties, ReactNode } from 'react'
 import StatusBadge from './status-badge'
 import ActionMenu, { type ActionMenuItem } from './action-menu'
-import { isKpiNumberText, isZeroNumberText } from './kpi-number-text'
+import { isKpiNumberText, isZeroNumberText, kpiFitChars, kpiFitUnitPx } from './kpi-number-text'
 import HelpTip from './help-tip'
 import { isCountableValue } from './not-connected'
 import styles from './kpi-card.module.css'
@@ -307,7 +307,7 @@ export default function KpiCard({
         省略はしない。数の字数と単位の幅を CSS へ渡し、マスの幅から入る大きさを決める。
       */}
       <div className={styles.valueRow} data-unit-spacing={unitSpacing} data-kpi-fit
-        style={{ '--kpi-fit-chars': Math.max(1, displayedNumber.length), '--kpi-fit-unit': `${showUnit ? (unit ?? '').length * 12 + 2 : 0}px` } as CSSProperties}>
+        style={{ '--kpi-fit-chars': kpiFitChars(displayedNumber), '--kpi-fit-unit': `${showUnit ? kpiFitUnitPx(unit ?? '') : 0}px` } as CSSProperties}>
       {/* 状態の言葉（「有効」など）は札だけで出す。数の場所に空の「—」を並べない（「—」は値が本当に無い時だけ）。 */}
       {loading ? (
         <div data-kpi-skeleton className={styles.skeleton} aria-hidden="true" />

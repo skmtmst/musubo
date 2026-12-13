@@ -136,8 +136,10 @@ html:root [data-list-skeleton] [data-kpi-detail-layout='qualifier'] [data-kpi-de
 /* 業種ダッシュボード（XBkC2・NqAvL ほか）：補足と行き先を同じ行に置く（補足は左・1行＋省略、行き先は右）。layout="link-row" の帯だけ。 */
 html:root [data-kpi-strip][data-kpi-layout='link-row'][data-kpi-presentation='band'] [data-kpi-detail] { flex-direction: row; align-items: center; gap: var(--polish-space-row); }
 html:root [data-kpi-strip][data-kpi-layout='link-row'][data-kpi-presentation='band'] [data-kpi-detail] > span:first-child { flex: 1 1 auto; width: auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* 狭い板（白い板が 1100 未満）では数と前との比べの札を折り返し、札を切らない。補足は1行を全部使い、行き先はその下の行の右へ下ろす。 */
+/* 狭い板（白い板が 1100 未満）では5列の帯の横余白をカード基準へ詰め、入りきらない札だけを折り返して切らない。補足は1行を全部使い、行き先はその下の行の右へ下ろす。 */
 @container v8-page (max-width: 1099px) {
+  html:root [data-kpi-strip][data-kpi-presentation='band']:not([data-kpi-density='compact']):not([data-kpi-appearance='cards']):is([data-kpi-layout='link-row'], :has(> [data-design-version]:nth-child(5))) { --tpl-band-cell-pad-side: var(--polish-space-card); }
+  html:root [data-kpi-strip][data-kpi-presentation='band']:not([data-kpi-density='compact']):not([data-kpi-appearance='cards']):is([data-kpi-layout='link-row'], :has(> [data-design-version]:nth-child(5))) [data-kpi-delta-slot] > * { padding-inline: var(--space-4); }
   html:root [data-kpi-strip][data-kpi-layout='link-row'] [data-unit-spacing] { flex-wrap: wrap; row-gap: var(--space-2); }
   html:root [data-kpi-strip][data-kpi-layout='link-row'][data-kpi-presentation='band'] [data-kpi-detail] { flex-wrap: wrap; row-gap: var(--space-4); }
   html:root [data-kpi-strip][data-kpi-layout='link-row'][data-kpi-presentation='band'] [data-kpi-detail] > span:first-child { flex-basis: 100%; }

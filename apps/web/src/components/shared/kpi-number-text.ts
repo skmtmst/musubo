@@ -23,3 +23,17 @@ export function isZeroNumberText(text: string): boolean {
   const rest = m[2] ?? ''
   return rest === '' || new RegExp(`^(?:${KPI_COUNT_UNITS}|頭|匹|台|ヶ月|マイル)$`).test(rest)
 }
+
+/** 帯の数の幅を見積もる字数。小数点・桁区切り・時刻の区切りは数字1桁より細い比率で数える。 */
+export function kpiFitChars(text: string): number {
+  let total = 0
+  for (const ch of text) total += /[.,:/ ]/.test(ch) ? 0.45 : 1
+  return Math.max(1, Math.round(total * 100) / 100)
+}
+
+/** 帯の単位の幅（px、数字と単位の隙間2pxを含む）。半角数字・半角区切りは和文1字（12px）より細い幅で数える。 */
+export function kpiFitUnitPx(unit: string): number {
+  let width = 2
+  for (const ch of unit) width += /[0-9]/.test(ch) ? 8 : /[.,:/ ]/.test(ch) ? 6 : 12
+  return width
+}
