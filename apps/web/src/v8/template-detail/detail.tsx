@@ -17,6 +17,7 @@ import { type ActionMenuItem } from '@/components/shared/action-menu';
 import { RowMenu } from '@/components/shared/row-actions';
 import Button from '@/components/shared/button'
 import DetailActions from '@/components/shared/detail-actions'
+import ListDateTime from '@/components/shared/list-date-time'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import { TemplateDeleteDialog } from '@/v8/templates/public/delete-dialog/index'
@@ -500,7 +501,7 @@ export default function TemplateDetailV8() {
                   <span className={styles.versionNum}>版{nextVersionNumber}</span>
                   <div className={styles.versionText}>
                     <p className={styles.versionLabel}>下書き（まだ公開していない）</p>
-                    <p className={styles.versionMeta}>{shortStamp(template.updatedAt)}</p>
+                    <p className={styles.versionMeta}><ListDateTime value={template.updatedAt} /></p>
                   </div>
                   {inUseVersion ? (
                     <div className={styles.versionActions}>
@@ -517,7 +518,7 @@ export default function TemplateDetailV8() {
                       {version.status === 'in_use' ? 'いま使っている版'
                         : version.status === 'reserved' ? `予約した版（${version.effectiveFrom ? `${shortStamp(version.effectiveFrom)}から使う` : '予約中'}）` : '前の版'}
                     </p>
-                    <p className={styles.versionMeta}>{`${version.creatorName ?? '作成者不明'}・${shortStamp(version.createdAt)}`}</p>
+                    <p className={styles.versionMeta}>{version.creatorName ?? '作成者不明'}・<ListDateTime value={version.createdAt} /></p>
                   </div>
                   {version.status !== 'in_use' ? (
                     <div className={styles.versionActions}>

@@ -70,3 +70,10 @@ it('公開した版がないテンプレートは利用操作を無効にする'
  expect(button.disabled || button.getAttribute('aria-disabled') === 'true').toBe(true)
  expect(screen.queryByRole('link', { name: '一斉配信で使う' })).toBeNull()
 })
+
+it('版の履歴では別年の日付と時刻を一覧の共通書式で表示する', async () => {
+ m.versions.mockResolvedValue({ success: true, data: [{ versionNumber: 1, status: 'in_use', messageType: 'text', messageContent: '本文', createdAt: '2025-08-21T09:02:00Z' }] })
+ render(<TemplateDetail />)
+ const date = await screen.findByText('2025/08/21')
+ expect(date.closest('[data-list-date-time]')?.textContent).toBe('2025/08/21 18:02')
+})
