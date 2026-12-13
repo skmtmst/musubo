@@ -143,7 +143,7 @@ export default function ManualLinksScreen() {
             <span className={styles.brokenNote}>直すまで、その画面の「マニュアル」は押しても何も出ません。</span>
           </p>
         ) : null}
-        <GridTable className={styles.table} label={`画面とマニュアルの対応 ${formatNumber(total)} 件`} design={{ columns: 'var(--tpl-sb-ml-col-id) minmax(0, 1.3fr) minmax(0, 1.1fr) minmax(0, 0.9fr) var(--tpl-sb-ml-col-status) var(--tpl-sb-ml-col-action)', gap: 'var(--tpl-sb-tbl-gap)', padding: 'var(--tpl-sb-tbl-pad)', rowPadding: 'var(--tpl-sb-tbl-row-pad)', fontSize: 'var(--tpl-sb-tbl-head)', color: 'var(--color-ink)' }}>
+        <GridTable className={styles.table} label={`画面とマニュアルの対応 ${formatNumber(total)} 件`} design={{ columns: 'var(--sett-manual-columns)', gap: 'var(--tpl-sb-tbl-gap)', padding: 'var(--tpl-sb-tbl-pad)', rowPadding: 'var(--tpl-sb-tbl-row-pad)', fontSize: 'var(--tpl-sb-tbl-head)', color: 'var(--color-ink)' }}>
           <div role="rowgroup">
             <GridHeadRow>
               <GridCell role="columnheader">画面の番号</GridCell>

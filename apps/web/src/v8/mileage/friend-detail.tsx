@@ -10,7 +10,7 @@ import PageSizeSelect from '@/components/shared/page-size-select'
 import { ListToolbarFrame, ListToolbarRow } from '@/components/shared/list-toolbar'
 import { formatListDateTime } from '@/lib/format'
 
-import Card from '@/components/shared/card'
+import Card, { CardContent } from '@/components/shared/card'
 
 import StatusBadge from '@/components/shared/status-badge'
 import { mileageStatusTone } from './parts'
@@ -444,7 +444,7 @@ function FriendDetailInner() {
       {notificationRetryError ? <Notice tone="danger">{notificationRetryError}</Notice> : null}
 
       <Card overflow="hidden" aria-label="マイルの明細">
-        <ListToolbarFrame><ListToolbarRow>
+        <CardContent><ListToolbarFrame><ListToolbarRow>
 
             <SearchField
               aria-label="内容で探す"
@@ -470,7 +470,7 @@ function FriendDetailInner() {
             /></SaveErrorField>
 
           <PageSizeSelect label={null} value={pageSize} onChange={(next) => { setPage(1); setPageSize(next) }} />
-        </ListToolbarRow></ListToolbarFrame>
+        </ListToolbarRow></ListToolbarFrame></CardContent>
 
         {visible.length === 0 ? (
           <ListState kind="empty"

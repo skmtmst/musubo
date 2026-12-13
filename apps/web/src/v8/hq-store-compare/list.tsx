@@ -219,6 +219,7 @@ export default function StoreComparisonList() {
   ) : columns.length === 0 ? (
     <ListState kind="empty" emptyPreset="filtered" title={matchingColumns.length === 0 ? '全店の平均と違う数はありません' : '表示する列に、全店の平均と違う数はありません'} description={matchingColumns.length === 0 ? 'どの店も、7 つの数が全店の平均と同じです。' : '列を変更するか、違いだけ表示を解除してください。'} action={<Button variant="secondary" onClick={() => setDiffOnly(false)}>すべて表示</Button>} />
   ) : (
+    <>
     <ListPageSection>
       <DataTable columns={`minmax(0, 1.1fr) repeat(${columns.length}, minmax(0, 1fr))`}>
         <thead>
@@ -263,11 +264,14 @@ export default function StoreComparisonList() {
           })}
         </tbody>
       </DataTable>
+    </ListPageSection>
+    <ListPageSection>
       <Notice tone="info" statusWord={false} heading={`${formatNumber(total)} 店の平均`}>
         {METRICS.map((def) => `${def.label} ${formatMetric(def.key, data.average[def.key] ?? null)}`).join('・')}
         {`。数の横の印は${compare === 'average' ? '全店の平均' : '前の期間'}との差（赤＝悪い・緑＝良い）${compare === 'average' ? '' : '。「違う」の数は全店の平均と比べます'}`}
       </Notice>
     </ListPageSection>
+    </>
   )
 
   return (
