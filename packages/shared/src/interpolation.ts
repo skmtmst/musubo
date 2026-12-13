@@ -1,3 +1,6 @@
+import { parseInterpolationDefinitionReference } from './interpolation-definition-reference.js';
+import { isRecipientReservationInterpolation, parseFormAnswerInterpolation } from './interpolation-catalog.js';
+
 /*
  * 本文に書ける差し込みの一覧と、その種別。
  *
@@ -44,17 +47,22 @@ export function listInterpolations(content: string): string[] {
 
 /** 相手ごとに変わるか。 */
 export function isPerRecipientInterpolation(name: string): boolean {
-  return PER_RECIPIENT.some((re) => re.test(name));
+  return PER_RECIPIENT.some((re) => re.test(name))
+    || parseInterpolationDefinitionReference(name)?.kind === 'friend_field'
+    || parseFormAnswerInterpolation(name) !== null
+    || isRecipientReservationInterpolation(name);
 }
 
 /** 配信全体で1つに決まるか。 */
 export function isBroadcastWideInterpolation(name: string): boolean {
-  return BROADCAST_WIDE.some((re) => re.test(name));
+  return !isPerRecipientInterpolation(name) && (BROADCAST_WIDE.some((re) => re.test(name)) || parseInterpolationDefinitionReference(name)?.kind === 'common_var');
 }
 
 /** 一斉配信で置き換えられるか。 */
 export function isSupportedInterpolation(name: string): boolean {
-  return isPerRecipientInterpolation(name) || isBroadcastWideInterpolation(name);
+  return PER_RECIPIENT.some((re) => re.test(name)) || BROADCAST_WIDE.some((re) => re.test(name)) || parseInterpolationDefinitionReference(name)!==null
+    || parseFormAnswerInterpolation(name)!==null
+    || name.startsWith('reservation.')&&isRecipientReservationInterpolation(name);
 }
 
 /**

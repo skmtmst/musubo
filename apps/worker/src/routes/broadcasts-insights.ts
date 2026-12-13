@@ -1,3 +1,4 @@
+import { recipientBroadcastContext } from '../services/recipient-broadcast-context.js';
 import { jstCalendar as japanCalendar } from '@line-crm/shared';
 import { logger } from '@line-crm/shared/server';
 import { parseJsonArray } from './broadcast-json.js';
@@ -359,8 +360,7 @@ export const post__api_broadcasts_id_test_send_3 = async (c: Context<Env, "/api/
    * 使った本文は `assertNoUnresolvedBroadcastVariables` で落ちる。
    * **確かめるための機能が、確かめたい本文だけ通らない**ことになる。
    */
-  const { resolveSendCommonVars, CommonVarResolutionFailedError, contentNeedsFriendFields } = await import('../services/interpolation-context.js');
-  const { getFriendFieldMap } = await import('@line-crm/db');
+  const { resolveSendCommonVars, CommonVarResolutionFailedError } = await import('../services/interpolation-context.js');
   const allContent = combinedMessageContent(parts);
   let commonVars: Record<string, string> | undefined;
   try {
@@ -385,17 +385,9 @@ export const post__api_broadcasts_id_test_send_3 = async (c: Context<Env, "/api/
 
   for (const friend of friends.results) {
     try {
-      // 共通情報は上で厳格解決済み。ここでは友だち情報欄だけを引く。
-      const fields = contentNeedsFriendFields(allContent)
-        ? await getFriendFieldMap(c.env.DB, friend.id)
-        : undefined;
-      const rendered = renderMessageParts(parts, {
-        liffId,
-        displayName: friend.display_name,
-        fields,
-        vars: commonVars,
-        deliveredAt: testSendAt,
-      });
+      const context=await recipientBroadcastContext(c.env.DB,{friendId:friend.id,accountId,displayName:friend.display_name},allContent,
+        {accountName:account.name,liffId,vars:commonVars,deliveredAt:testSendAt});
+      const rendered = renderMessageParts(parts, context);
       assertMessagePartsResolved(rendered);
       await lineClient.pushMessage(friend.line_user_id, buildMessages(rendered));
       sent++;

@@ -1,3 +1,4 @@
+import {countInterpolationTemplateCharacters,maskInterpolationTextPropertiesForValidation} from './interpolation-template-length.js';
 import { couponPresentation, couponPresentationError, couponViewUrl, hasCouponPresentation, type CouponPresentationInput } from './coupon-presentation.js';
 import { researchFormLayout } from './research-form.js';
 import { validateTapExtrasTree, type TapExtras } from './tap-extras.js';
@@ -150,7 +151,8 @@ interface CarouselColumn {
   actions: Array<{ type: 'uri'; label: string; uri: string } | { type: 'message'; label: string; text: string }>;
 }
 
-function convertCardMessage(name: string, payload: AssetPayloadInput): AssetConversion {
+function convertCardMessage(name: string, payload: AssetPayloadInput, template=false): AssetConversion {
+  const count=(value:string)=>template?countInterpolationTemplateCharacters(value):[...value].length;
   const shapeError = validateAssetPayload('card_message', payload);
   if (shapeError) return { ok: false, error: shapeError };
   const cards = (payload.cards as AssetCardInput[]).map((card) => ({
@@ -177,16 +179,17 @@ function convertCardMessage(name: string, payload: AssetPayloadInput): AssetConv
     const body = card.description || card.title;
     if (!body) return { ok: false, error: `パネル${index + 1}の説明を入力してください` };
     if (!['uri', 'message'].includes(String(card.actionType))) return { ok: false, error: `パネル${index + 1}はURLまたはメッセージを選んでください` };
-    if (card.actionType === 'message' && (!card.actionText || [...card.actionText].length > 300)) return { ok: false, error: `パネル${index + 1}の送る文章は1〜300文字で入力してください` };
+    if (card.actionType === 'message' && (!card.actionText || count(card.actionText) > 300)) return { ok: false, error: `パネル${index + 1}の送る文章は1〜300文字で入力してください` };
     if (card.actionType !== 'message' && !card.actionUrl) return { ok: false, error: `パネル${index + 1}のリンク先を入力してください（配信で開くページ）` };
     if (card.actionType !== 'message' && !httpsUrl(card.actionUrl)) {
       return { ok: false, error: `パネル${index + 1}のリンク先は https:// から始まるURLにしてください` };
     }
     // タイトルか画像があると本文に使える文字数が半分になる（LINE の決まり）。
     const textMax = card.title || card.imageUrl ? 60 : 120;
-    if ([...body].length > textMax) {
-      return { ok: false, error: `パネル${index + 1}の説明は${textMax}文字までです（いまは${[...body].length}文字）` };
+    if (count(body) > textMax) {
+      return { ok: false, error: `パネル${index + 1}の説明は${textMax}文字までです（いまは${count(body)}文字）` };
     }
+    if(count(card.title)>40||count(card.actionLabel)>20)return {ok:false,error:`パネル${index+1}のタイトルは40文字、ボタンは20文字までです`};
     columns.push({
       ...(card.imageUrl ? { thumbnailImageUrl: card.imageUrl } : {}),
       ...(card.title ? { title: card.title } : {}),
@@ -211,11 +214,12 @@ function convertCardMessage(name: string, payload: AssetPayloadInput): AssetConv
     });
   }
 
-  const altText = (columns[0]?.title || columns[0]?.text || name || 'カルーセル').slice(0, 400);
+  const altTextSource=columns[0]?.title || columns[0]?.text || name || 'カルーセル';
+  const altText = template?altTextSource:altTextSource.slice(0,400);
   return { ok: true, message: { messageType: 'carousel', messageContent: JSON.stringify(columns), altText } };
 }
 
-export function richMessageActions(payload: AssetPayloadInput, height: number): { actions?: Record<string, unknown>[]; error?: string } {
+export function richMessageActions(payload: AssetPayloadInput, height: number, template=false): { actions?: Record<string, unknown>[]; error?: string } {
   const taps = Array.isArray(payload.tapAreas) ? payload.tapAreas : [];
   if (taps.length > 50) return { error: 'タップ範囲は50個までです' };
   const actions: Record<string, unknown>[] = [];
@@ -235,34 +239,35 @@ export function richMessageActions(payload: AssetPayloadInput, height: number): 
     const right = Math.min(1040, Math.round(percent ? (x + w) * 10.4 : x + w));
     const bottom = Math.min(height, Math.round(percent ? (y + h) * height / 100 : y + h));
     if (right <= left || bottom <= top) return { error: `タップ範囲${index + 1}が小さすぎます` };
-    const action = { ...(area.tapExtras ? { tapExtras: area.tapExtras } : {}), area: { x: left, y: top, width: right - left, height: bottom - top }, ...(text(area.label) ? { label: text(area.label).slice(0,100) } : {}) };
+    const action = { ...(area.tapExtras ? { tapExtras: area.tapExtras } : {}), area: { x: left, y: top, width: right - left, height: bottom - top }, ...(text(area.label) ? { label: template?text(area.label):text(area.label).slice(0,100) } : {}) };
     if (area.actionType === 'uri') {
       const uri = text(area.uri ?? area.value ?? area.linkUri);
       if (!/^(https?:|line:|tel:)/i.test(uri) || uri.length > 1000) return { error: `タップ範囲${index + 1}のリンク先を確認してください` };
       actions.push({ ...action, type: 'uri', linkUri: uri });
     } else if (area.actionType === 'message') {
       const message = text(area.text ?? area.value);
-      if (!message || message.length > 400) return { error: `タップ範囲${index + 1}の送る文章は1〜400文字で入力してください` };
+      if (!message || (template?countInterpolationTemplateCharacters(message):[...message].length) > 400) return { error: `タップ範囲${index + 1}の送る文章は1〜400文字で入力してください` };
       actions.push({ ...action, type: 'message', text: message });
     } else return { error: `タップ範囲${index + 1}はURLまたはメッセージを選んでください。イメージマップはpostbackに対応していません` };
   }
   return { actions };
 }
 
-function convertRichMessage(name: string, payload: AssetPayloadInput): AssetConversion {
+function convertRichMessage(name: string, payload: AssetPayloadInput, template=false): AssetConversion {
   const baseUrl = text(payload.baseUrl);
   const size = payload.baseSize as { width?: unknown; height?: unknown } | undefined;
   if (!httpsUrl(baseUrl) || baseUrl.length > 2000 || !size || size.width !== 1040 || !Number.isInteger(size.height) || Number(size.height) <= 0) {
     return { ok: false, error: 'リッチメッセージの画像サイズを準備してください。素材を保存し直してください' };
   }
-  const result = richMessageActions(payload, Number(size.height));
+  const result = richMessageActions(payload, Number(size.height), template);
   if (result.error) return { ok: false, error: result.error };
   if (!result.actions?.length) return { ok:false,error:'タップ範囲にURLかメッセージを1つ以上設定してください' };
-  const altText = (text(payload.description) || name || 'リッチメッセージ').slice(0,1500);
+  const altTextSource=text(payload.description)||name||'リッチメッセージ';
+  const altText=template?altTextSource:altTextSource.slice(0,1500);
   return { ok: true, message: { messageType: 'imagemap', altText, messageContent: JSON.stringify({ baseUrl, baseSize: size, actions: result.actions, altText }) } };
 }
 
-function convertCoupon(name: string, payload: AssetPayloadInput): AssetConversion {
+function convertCoupon(name: string, payload: AssetPayloadInput, template=false): AssetConversion {
   const assetId = text(payload.assetId);
   if (!assetId) return { ok: false, error: 'クーポンを素材として保存してから選んでください' };
   const error = couponPayloadError(payload);
@@ -285,9 +290,9 @@ function convertCoupon(name: string, payload: AssetPayloadInput): AssetConversio
     body: { type: 'box', layout: 'vertical', spacing: 'md', contents: body, action: open },
     footer: { type: 'box', layout: 'vertical', contents: [{ type: 'button', style: 'primary', action: open }] },
   };
-  const sizeError = validateFlexMessage(bubble);
+  const sizeError = validateFlexMessage(template?maskInterpolationTextPropertiesForValidation(bubble):bubble);
   if (sizeError) return {ok:false,error:sizeError};
-  return { ok: true, message: { messageType: 'flex', messageContent: JSON.stringify(bubble), altText: title.slice(0,400) } };
+  return { ok: true, message: { messageType: 'flex', messageContent: JSON.stringify(bubble), altText: template?title:title.slice(0,400) } };
 }
 
 /** 日付入力は日本時間。期限・上限を欠いたクーポンを文章に落とさない。 */
@@ -308,7 +313,7 @@ export function couponDate(value: string): number {
   return Date.parse(/(?:Z|[+-]\d{2}:\d{2})$/.test(value) ? value : `${value.replace(' ', 'T')}${value.length === 10 ? 'T00:00:00' : ''}+09:00`);
 }
 
-function convertResearch(name: string, payload: AssetPayloadInput): AssetConversion {
+function convertResearch(name: string, payload: AssetPayloadInput, template=false): AssetConversion {
   const assetId = text(payload.assetId);
   if (!assetId) return { ok: false, error: 'リサーチを保存して公開してから選んでください' };
   try { researchFormLayout(assetId, 1, name, payload as Record<string, unknown>); } catch (error) { return { ok: false, error: error instanceof Error ? error.message : '質問を確認してください' }; }
@@ -319,9 +324,9 @@ function convertResearch(name: string, payload: AssetPayloadInput): AssetConvers
   ] }, footer: { type: 'box', layout: 'vertical', contents: [
     { type: 'button', style: 'primary', action: { type: 'uri', label: '回答する', uri: `https://liff.line.me/{{liff_id}}/?page=research&researchId=${encodeURIComponent(assetId)}` } },
   ] } };
-  const sizeError = validateFlexMessage(bubble);
+  const sizeError = validateFlexMessage(template?maskInterpolationTextPropertiesForValidation(bubble):bubble);
   if (sizeError) return { ok: false, error: sizeError };
-  return { ok: true, message: { messageType: 'flex', messageContent: JSON.stringify(bubble), altText: (name || description).slice(0, 400) } };
+  return { ok: true, message: { messageType: 'flex', messageContent: JSON.stringify(bubble), altText: template?(name||description):(name || description).slice(0, 400) } };
 }
 
 /**
@@ -335,11 +340,12 @@ export function convertBroadcastAsset(
   kind: BroadcastAssetKind,
   name: string,
   payload: AssetPayloadInput,
+  options:{template?:boolean}={},
 ): AssetConversion {
-  if (kind === 'card_message') return convertCardMessage(name, payload);
-  if (kind === 'rich_message') return convertRichMessage(name, payload);
-  if (kind === 'coupon') return convertCoupon(name, payload);
-  return convertResearch(name, payload);
+  if (kind === 'card_message') return convertCardMessage(name, payload, options.template);
+  if (kind === 'rich_message') return convertRichMessage(name, payload, options.template);
+  if (kind === 'coupon') return convertCoupon(name, payload, options.template);
+  return convertResearch(name, payload, options.template);
 }
 
 /** 素材の種類か（送信用の種別への変換が要るもの）。 */

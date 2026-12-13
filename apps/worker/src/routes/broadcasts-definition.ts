@@ -505,15 +505,16 @@ export // GET /api/broadcasts/:id/recipients — 宛先台帳
 // 台帳の行が無い相手（まだ送っていない）は名前が無いので、件数だけ返す。
 // 完了済みの旧配信は台帳を捏造せず、集約だけ返す。
 const RECIPIENT_TEMPORARY_CODES = "('line_http_429', 'stopped_before_dispatch')";
+const RECIPIENT_TEMPORARY_SQL = `(c.error_code IN ${RECIPIENT_TEMPORARY_CODES} OR (c.error_code='recipient_interpolation_unresolved' AND c.dispatched_at IS NULL))`;
 
 export function recipientResultFilter(result: string): string {
   switch (result) {
     case 'delivered':
       return ` AND c.state = 'sent'`;
     case 'temporary':
-      return ` AND ((c.state = 'failed' AND c.error_code IN ${RECIPIENT_TEMPORARY_CODES}) OR ${RETRYABLE_UNSENT_CLAIM_SQL})`;
+      return ` AND ((c.state = 'failed' AND ${RECIPIENT_TEMPORARY_SQL}) OR ${RETRYABLE_UNSENT_CLAIM_SQL})`;
     case 'permanent':
-      return ` AND c.state = 'failed' AND (c.error_code NOT IN ${RECIPIENT_TEMPORARY_CODES} OR c.error_code IS NULL)`;
+      return ` AND c.state = 'failed' AND (NOT ${RECIPIENT_TEMPORARY_SQL} OR c.error_code IS NULL)`;
     case 'unknown':
       return ` AND c.state = 'unknown'`;
     case 'inflight':

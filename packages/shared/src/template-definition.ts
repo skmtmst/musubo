@@ -19,6 +19,7 @@ export type MessageTemplateMediaDefinition = Readonly<{
 }>;
 
 export type MessageTemplateDefinition = Readonly<{
+  interpolationMappings?: import('./interpolation-definition-reference.js').HqInterpolationMapping[];
   card?: HqMessageCard;
   /** Ordered LINE messages; the single template fields remain a compatibility summary. */
   messageBubbles?: import('./broadcast-definition').BroadcastBubble[];
