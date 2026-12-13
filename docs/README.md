@@ -1861,3 +1861,5 @@
 
 - [差し込み列車の反映履歴](release-log/unreleased/0000-kenta-train-insert-1214.md)
 - [予約経路の取り込みアドレス表示の修正履歴](release-log/unreleased/517-claude-intake-address-refresh.md)
+
+- [運用画面の用語整理の反映履歴](release-log/unreleased/0000-kenta-fix-ds117-rest.md)
