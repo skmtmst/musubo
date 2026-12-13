@@ -1880,3 +1880,4 @@
 - [予約経路の取り込みアドレス表示の修正履歴](release-log/unreleased/517-claude-intake-address-refresh.md)
 
 - [空の一覧と作成案内の修正履歴](release-log/unreleased/0000-kenta-fix-ds094-rest.md)
+- [運用画面の用語整理の反映履歴](release-log/unreleased/0000-kenta-fix-ds117-rest.md)
