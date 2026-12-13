@@ -4,28 +4,20 @@ import { useListUrlValue } from '@/components/shared/list-url-state'
 import { useEffect, useRef, useState } from 'react'
 import type { HqFriendAttributeDetail, HqTemplateReceivedVersion } from '@line-crm/shared'
 import { hqFriendAttributesApi as api, type HqAttributePreflight, type HqAttributeDistributionResult, type HqAttributeResolution } from '@/lib/hq-friend-attributes-api'
-import { PageFrame, PageHeading } from '@/components/templates/page-frame'
-import { ListPageBody } from '@/components/templates/list-page'
+import type { DistributionMode, DistributionResult, Preflight } from '@/lib/hq-templates-api'
+import { PageFrame } from '@/components/templates/page-frame'
 import Button from '@/components/shared/button'
-import Checkbox from '@/components/shared/checkbox'
-import Notice from '@/components/shared/notice'
 import Select from '@/components/shared/select'
-import StatusBadge from '@/components/shared/status-badge'
-import { DataTable, TableHeadRow, Th, Tr, Td } from '@/components/shared/table'
-import { FolderDotName } from '@/components/shared/folder-dot'
 import SavedDistributionDialog from './saved-distribution-dialog'
 import { accountsInFolder, distributionFolderRows, DistributionFolderPanel, useDistributionFolders } from './distribution-accounts'
-import styles from './console.module.css'
-import { emptyValue } from '@/components/shared/empty-value'
-import { SaveErrorField } from '@/components/shared/save-form-errors'
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
-import { TextField as SharedTextField } from '@/components/shared/text-field'
+import DistributionWindowFlow from './distribution-window-flow'
+import type { WindowAccount } from './distribution-window-steps'
+import { choiceKey } from './definition'
 
-const choiceKey = (account: string, source: string) => JSON.stringify([account, source])
-const labels = { create: '新しく作る', overwrite: '上書き', alias: '別名で作る', skip: '配らない' }
 const runKey = (id: string) => `lh_hq_attribute_distribution:${id}`
 
-/** タグと同じ選択窓・アカウントのフォルダを使い、確認→配布→結果をつなぐ。 */
+/** 統括のひな形と同じ「アカウントへ配る」窓（Pen hq-distribute-popup 配る⑤ m0vja）。選ぶ→確かめる→配る→結果をつなぐ。 */
 export default function AttributeDistribution({ detail, saved = false, canEdit = true, onClose }: { detail: HqFriendAttributeDetail; saved?: boolean; canEdit?: boolean; onClose: () => void }) {
   const [stage, setStage] = useState<'saved' | 'accounts' | 'confirm' | 'result'>(saved ? 'saved' : 'accounts')
   const [accounts, setAccounts] = useState<Array<{ id: string; name: string }> | null>(null)
@@ -102,32 +94,31 @@ export default function AttributeDistribution({ detail, saved = false, canEdit =
   if (stage === 'saved') return <SavedDistributionDialog accounts={accounts ?? []} folders={folders} selected={selected} onChange={setSelected} filter={filter} onFilter={setFilter} search={search} onSearch={setSearch} received={received} receivedFailed={receivedFailed} busy={busy} error={error} onLater={close} onDistribute={() => void check(selected)} />
   const visible = accountsInFolder(accounts ?? [], filter, folders.membership).filter((account) => account.name.toLocaleLowerCase().includes(search.toLocaleLowerCase()))
   const folderRows = distributionFolderRows({ accounts: accounts ?? [], ...folders, selected, onChange: setSelected, disabled: busy || stage !== 'accounts' })
-  const failures = result?.stores.filter((store) => ['failed', 'version_conflict', 'unsupported'].includes(store.status)) ?? []
-  const done = result && result.status !== 'running'
-  return <PageFrame kind="wizard">
-    <PageHeading title={`アカウントへ配る：${detail.template.name}`} />
-    {error ? <Notice tone="danger" message={error} /> : null}
-    <ListPageBody folders={<DistributionFolderPanel rows={folderRows} activeId={filter} onSelect={setFilter} failed={folders.failed} />}
-      collapsedFolders={<SaveErrorField names={["filter"]}><Select aria-label="アカウントのフォルダ" value={filter} onChange={setFilter} options={folderRows.map((row) => ({ value: row.id, label: row.label }))} /></SaveErrorField>}
-      toolbar={<><SaveErrorField names={["search"]}><SharedTextField aria-label="アカウント名で探す" className={styles.input} value={search} onChange={(event) => setSearch(event.target.value)} /></SaveErrorField><span className="text-body">{`選んだ ${selected.length} アカウント`}</span></>}>
-      <DataTable><thead><TableHeadRow><Th>選択</Th><Th>アカウント</Th><Th>配布方法・結果</Th></TableHeadRow></thead><tbody>
-        {visible.map((account, saveFieldIndex) => <Tr selected={selected.includes(account.id)} key={account.id} data-row-id={account.id}>
-          <Td><SaveErrorField names={[`visible.${saveFieldIndex}.id`,"id","account.id","selected"]}><Checkbox aria-label={account.name} disabled={busy || stage !== 'accounts'} checked={selected.includes(account.id)} onCheckedChange={(on) => setSelected((current) => on ? [...new Set([...current, account.id])] : current.filter((id) => id !== account.id))} /></SaveErrorField></Td>
-          <Td><FolderDotName folder={folders.membership?.get(account.id)?.folder}>{account.name}</FolderDotName></Td>
-          <Td>{stage === 'confirm' ? preflight?.stores.find((store) => store.accountId === account.id)?.items.map((item) => <div key={item.sourceId}>
-            <span>{item.name}</span>{item.duplicate ? <SaveErrorField names={["choices"]}><Select aria-label={`${account.name} ${item.name}の配布方法`} value={choices[choiceKey(account.id, item.sourceId)] ?? ''} disabled={busy} onChange={(mode) => setChoices((current) => ({ ...current, [choiceKey(account.id, item.sourceId)]: mode as HqAttributeResolution['mode'] }))} options={[{ value: '', label: '選んでください' }, ...item.allowedModes.map((mode) => ({ value: mode, label: labels[mode] }))]} /></SaveErrorField> : <span>新しく作る</span>}
-            {item.reason ? <p>{item.reason}</p> : null}
-          </div>) : stage === 'result' ? (() => { const store = result?.stores.find((row) => row.accountId === account.id); return store ? <><StatusBadge tone={store.status === 'succeeded' ? 'success' : failures.includes(store) ? 'danger' : 'neutral'}>{store.status === 'succeeded' ? '成功' : failures.includes(store) ? '失敗' : '配っています'}</StatusBadge>{store.reason ? <p>{store.reason}</p> : null}</> : selected.includes(account.id) ? '確認中…' : emptyValue('unknown') })() : '確認のあとで選ぶ'}</Td>
-        </Tr>)}
-      </tbody></DataTable>
-    </ListPageBody>
-    {stage === 'confirm' && expired ? <Notice tone="warn" message="確認の有効期限が切れました。現在版を再確認してください。" /> : null}
-    {stage === 'result' ? <Notice tone={failures.length ? 'warn' : 'info'} message={result ? `配布の進み具合：${result.stores.filter((store) => store.status === 'succeeded' || failures.includes(store)).length} / ${result.stores.length}。成功 ${result.stores.filter((store) => store.status === 'succeeded').length}・失敗 ${failures.length}` : '配った結果を確認しています。確認できるまで再配布しません。'} /> : null}
-    <div className={styles.footer}>
-      <Button disabled={busy} onClick={close}>{done ? '一覧へ' : 'キャンセル'}</Button>
-      {stage === 'accounts' ? <Button variant="primary" disabled={busy || !accounts || !selected.length} onClick={() => void check(selected)} busy={Boolean(busy)} busyLabel="処理中…">選んだアカウントを確かめる</Button> : null}
-      {stage === 'confirm' ? <><Button disabled={busy} onClick={() => setStage('accounts')}>戻る</Button>{expired ? <Button disabled={busy} onClick={() => void check(selected)} busy={Boolean(busy)} busyLabel="処理中…">現在版を再確認</Button> : null}<Button variant="primary" disabled={busy || expired || !valid || !!pendingRun} onClick={() => void run()} busy={Boolean(busy)} busyLabel="処理中…">{`この内容で${selected.length}アカウントへ配る`}</Button></> : null}
-      {stage === 'result' ? <><Button disabled={busy} onClick={() => void refresh()} busy={Boolean(busy)} busyLabel="処理中…">結果を再確認</Button>{done && failures.length ? <Button disabled={busy} onClick={() => void check(failures.map((store) => store.accountId))} busy={Boolean(busy)} busyLabel="処理中…">失敗したアカウントだけ再確認</Button> : null}</> : null}
-    </div>
-  </PageFrame>
+  const accountOf = (id: string): WindowAccount => ({ id, name: accounts?.find((account) => account.id === id)?.name ?? preflight?.stores.find((store) => store.accountId === id)?.accountName ?? id, folder: folders.membership?.get(id)?.folder })
+  const receivedOf = (id: string) => {
+    if (receivedFailed) return { label: '配布状況を確認できません', tone: 'neutral' as const }
+    const row = received?.find((item) => item.accountId === id)
+    if (!received) return null
+    return !row || row.targetVersion.version == null ? { label: '未配布', tone: 'neutral' as const } : { label: `版${row.targetVersion.version}を配布済み`, tone: 'info' as const }
+  }
+  /* 窓の表は統括のひな形と同じ形。友だち情報欄・対応マークは上書き・別名で作る（配らないは選べる店だけ）。 */
+  const windowPreflight: Preflight | null = preflight ? { ...preflight, stores: preflight.stores.map((store) => ({ ...store, items: store.items.map((item) => ({ ...item, allowedModes: item.allowedModes.filter((mode): mode is DistributionMode => mode !== 'skip') })) })) } : null
+  const mainItem = (accountId: string) => preflight?.stores.find((store) => store.accountId === accountId)?.items[0]
+  const storeMode = (accountId: string) => { const item = mainItem(accountId); return item ? (choices[choiceKey(accountId, item.sourceId)] ?? '') as DistributionMode | '' : '' }
+  const duplicateKeys = preflight?.stores.flatMap((store) => store.items.filter((item) => item.duplicate).map((item) => ({ key: choiceKey(store.accountId, item.sourceId), allowed: item.allowedModes }))) ?? []
+  const bulkValues = [...new Set(duplicateKeys.map((row) => choices[row.key] ?? ''))]
+  const bulkMode = (bulkValues.length === 1 && (bulkValues[0] === 'overwrite' || bulkValues[0] === 'alias') ? bulkValues[0] : '') as '' | DistributionMode
+  return <DistributionWindowFlow title={`アカウントへ配る：${detail.template.name}`}
+    stage={stage === 'accounts' ? 'accounts' : stage === 'confirm' ? 'duplicates' : 'result'} busy={busy} error={error || undefined}
+    accounts={visible.map((account) => accountOf(account.id))} accountOf={accountOf}
+    selected={selected} onSelected={setSelected} search={search} onSearch={setSearch}
+    folders={folderRows.length > 1 ? <DistributionFolderPanel rows={folderRows} activeId={filter} onSelect={setFilter} failed={Boolean(folders.failed)} /> : undefined}
+    collapsedFolders={folderRows.length > 1 ? <Select aria-label="アカウントのフォルダ" label="フォルダ" value={filter} onChange={setFilter} options={folderRows.map((row) => ({ value: row.id, label: row.label }))} /> : undefined}
+    received={receivedOf}
+    itemLabel={(id) => mainItem(id)?.name ?? detail.template.name}
+    preflight={windowPreflight} choices={choices as Record<string, DistributionMode>} onChoice={(key, mode) => setChoices((current) => ({ ...current, [key]: mode }))}
+    storeMode={storeMode} onStoreMode={(accountId, mode) => { const item = mainItem(accountId); if (item) setChoices((current) => ({ ...current, [choiceKey(accountId, item.sourceId)]: mode })) }}
+    bulkMode={bulkMode} onBulk={(mode) => { if (!mode) return; setChoices((current) => ({ ...current, ...Object.fromEntries(duplicateKeys.filter((row) => row.allowed.includes(mode)).map((row) => [row.key, mode])) })) }}
+    expired={stage === 'confirm' && expired} resolvable={valid} pendingRun={stage === 'confirm' ? pendingRun : null} result={result as DistributionResult | null}
+    onCheck={(ids) => void check(ids)} onBack={() => { setPreflight(null); setStage('accounts') }} onRun={() => void run()} onRecheckResult={() => void refresh()} onClose={close} />
 }

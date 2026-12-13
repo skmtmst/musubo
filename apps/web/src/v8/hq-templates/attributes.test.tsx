@@ -152,7 +152,7 @@ it('選択肢のID・削除した選択肢・既定値を往復で保つ', () =>
 })
 it('配布の応答不明は結果GETで復元し、POSTを繰り返さない', async () => {
   mocks.preflight.mockResolvedValue({ preflightId: 'run', expiresAt: '2099-01-01', stores: [{ accountId: 'a', accountName: '本店', items: [{ sourceId: 'field-one', name: '項目', duplicate: false, allowedModes: ['create'] }] }] }); mocks.distribute.mockRejectedValue(new Error('network')); mocks.result.mockResolvedValue({ runId: 'run', status: 'completed', stores: [{ accountId: 'a', status: 'succeeded', reason: null, counts: { created: 1, overwritten: 0, aliased: 0 } }] })
-  render(<AttributeDistribution detail={field} onClose={vi.fn()} />); await screen.findByRole('checkbox', { name: '本店' }); fireEvent.click(screen.getByRole('checkbox', { name: '本店' })); fireEvent.click(screen.getByRole('button', { name: '選んだアカウントを確かめる' })); await screen.findByRole('button', { name: 'この内容で1アカウントへ配る' }); fireEvent.click(screen.getByRole('button', { name: 'この内容で1アカウントへ配る' })); await screen.findByText('成功'); fireEvent.click(screen.getByRole('button', { name: '結果を再確認' })); await waitFor(() => expect(mocks.result).toHaveBeenCalledTimes(2)); expect(mocks.distribute).toHaveBeenCalledTimes(1)
+  render(<AttributeDistribution detail={field} onClose={vi.fn()} />); await screen.findByRole('checkbox', { name: '本店' }); fireEvent.click(screen.getByRole('checkbox', { name: '本店' })); fireEvent.click(screen.getByRole('button', { name: '1アカウントの重複を確認' })); await screen.findByRole('button', { name: 'この内容で 1 アカウントへ配る' }); fireEvent.click(screen.getByRole('button', { name: 'この内容で 1 アカウントへ配る' })); await screen.findByText('成功'); await waitFor(() => expect(mocks.result).toHaveBeenCalledTimes(1)); expect(mocks.distribute).toHaveBeenCalledTimes(1); expect(screen.getByRole('dialog').textContent).toContain('アカウントへ配る：')
 })
 
 it('統括の情報欄のフォルダも保存色を読み、色の保存に失敗しても窓と入力を保つ', async () => {
@@ -242,4 +242,20 @@ it('友だち情報欄のひな形作成で種類のカードに上段の余計�
   const textCard = screen.getByRole('radio', { name: '1行テキスト' }).closest('label')!
   expect(textCard.hasAttribute('data-top-icon')).toBe(true)
   expect(textCard.getAttribute('data-content-placement')).toBe('standard')
+})
+it('友だち情報欄の配る窓：同じ名前があるアカウントは確かめる段で上書きを選び、その方法で配る', async () => {
+  mocks.preflight.mockResolvedValue({ preflightId: 'run2', expiresAt: '2099-01-01', stores: [{ accountId: 'a', accountName: '本店', items: [{ sourceId: 'field-one', name: '項目', duplicate: true, allowedModes: ['overwrite', 'alias', 'skip'] }] }] })
+  mocks.distribute.mockResolvedValue({ runId: 'run2', status: 'completed', stores: [{ accountId: 'a', status: 'succeeded', reason: null, counts: { created: 0, overwritten: 1, aliased: 0 } }] })
+  render(<AttributeDistribution detail={field} onClose={vi.fn()} />)
+  fireEvent.click(await screen.findByRole('checkbox', { name: '本店' }))
+  fireEvent.click(screen.getByRole('button', { name: '1アカウントの重複を確認' }))
+  const send = await screen.findByRole('button', { name: 'この内容で 1 アカウントへ配る' })
+  expect((send as HTMLButtonElement).disabled).toBe(true)
+  expect(screen.getByRole('dialog').textContent).toContain('配布方法を選ぶと配れます')
+  fireEvent.click(screen.getByRole('button', { name: '本店の配布方法', exact: true }))
+  fireEvent.click(within(screen.getByRole('listbox')).getByRole('button', { name: '上書き' }))
+  await waitFor(() => expect((screen.getByRole('button', { name: 'この内容で 1 アカウントへ配る' }) as HTMLButtonElement).disabled).toBe(false))
+  fireEvent.click(screen.getByRole('button', { name: 'この内容で 1 アカウントへ配る' }))
+  await screen.findByText('成功')
+  expect(mocks.distribute).toHaveBeenCalledWith(field.template.id, 'run2', [{ accountId: 'a', sourceId: 'field-one', mode: 'overwrite' }])
 })

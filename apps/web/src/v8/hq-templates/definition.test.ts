@@ -28,5 +28,6 @@ describe('統括のテンプレート（★V8）の配り方', () => {
     const base = { schemaVersion: 1 as const, template: { id: 'hq-authored-message', name: 'x', category: '', messageType: 'flex' as const, messageContent: 'x', carouselActionsJson: null, carouselTapLimitMode: 'none' as const, carouselTapLimitText: null, questionJson: null, questionStatus: 'draft' as const }, media: [] }
     expect(contentSummary('template', base)).toBe('本文')
     expect(contentSummary('template', { ...base, media: [{ id: 'm', kind: 'image', filename: 'a.jpg', mimeType: 'image/jpeg', sizeBytes: 1, width: 1, height: 1, durationMs: null, r2Key: 'k', publicUrl: null, versionId: 'v', versionNo: 1, contentHash: 'h' }] })).toBe('本文・画像')
+    expect(contentSummary('template', { ...base, asset: { kind: 'coupon' } } as unknown as Parameters<typeof contentSummary>[1])).toBe('クーポン')
   })
 })

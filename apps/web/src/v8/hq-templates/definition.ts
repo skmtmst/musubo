@@ -5,7 +5,7 @@ import { describeApiFailure } from '@/components/shared/api-error-message'
  * template-definition-editor.tsx・image-size.ts）と同じ判定を持つ。
  * 片方を変えるときはもう片方も同じに変える。
  */
-import { parseHqMessageCard } from '@line-crm/shared'
+import { parseHqMessageCard, templateKind } from '@line-crm/shared'
 import { freshDefinition } from '@/lib/hq-template-authoring'
 import type { DistributionMode, DistributionResult, MessageTemplateDefinition, Preflight, Resolution, TemplateDefinition, TemplateType } from '@/lib/hq-templates-api'
 
@@ -94,6 +94,7 @@ export const failedStores = (result: DistributionResult) => result.stores.filter
 /** 配る表の「項目」に出す、ひな形の中身の短い言い方（本文・画像 など）。 */
 export function contentSummary(type: TemplateType, definition: TemplateDefinition): string {
   if (type === 'template' && 'template' in definition) {
+    if (templateKind(definition) === 'coupon') return 'クーポン'
     return definition.media.some((item) => item.kind === 'image') ? '本文・画像' : definition.card?.buttons.length ? '本文・ボタン' : '本文'
   }
   if (type === 'tag' && 'tag' in definition) return definition.folders.length ? `タグ・グループ ${definition.folders.length}` : 'タグ'

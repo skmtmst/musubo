@@ -8,6 +8,7 @@
 import type { ReactNode } from 'react'
 import Dialog, { DialogActions } from '@/components/shared/dialog'
 import { Steps } from '@/components/templates/steps'
+import { ListFolderContext } from '@/components/shared/list-folder-context'
 
 export type DistributionWindowStep = 'choose' | 'confirm' | 'run' | 'result'
 
@@ -18,7 +19,7 @@ const STEPS: Array<{ key: DistributionWindowStep; label: string }> = [
   { key: 'result', label: '結果' },
 ]
 
-export default function DistributionWindow({ title, titleContent, step, busy, error, locked, onClose, lead, note, actions, children }: {
+export default function DistributionWindow({ title, titleContent, step, busy, error, locked, dirty, onClose, lead, note, actions, children }: {
   /** 読み上げと題の文字（「アカウントへ配る：名前」）。 */
   title: string
   /** タグの札など、文字の代わりに出す題。 */
@@ -28,6 +29,8 @@ export default function DistributionWindow({ title, titleContent, step, busy, er
   error?: string
   /** 配っている間は閉じられない。 */
   locked?: boolean
+  /** 閉じる前に破棄を確かめるか。渡さないときは窓の中の入力の変化で決まる。 */
+  dirty?: boolean
   onClose: () => void
   /** 下の帯の左（配る版・配布方法を選ぶと配れます など）。 */
   lead?: ReactNode
@@ -45,6 +48,7 @@ export default function DistributionWindow({ title, titleContent, step, busy, er
     designHeaderHeight={64}
     contentLayout="form"
     busy={busy}
+    dirty={dirty}
     error={error}
     showCloseButton={!locked}
     onCancel={locked ? () => undefined : onClose}
@@ -52,6 +56,7 @@ export default function DistributionWindow({ title, titleContent, step, busy, er
     steps={<Steps label="配る手順" steps={STEPS.map((item, position) => ({ key: item.key, label: item.label, state: position < index ? 'done' : position === index ? 'current' : 'todo' }))} currentKey={step} readOnly />}
     footer={<DialogActions leadingAction={lead} note={note}>{actions}</DialogActions>}
   >
-    {children}
+    {/* 窓の外の一覧（フォルダの無い画面）の決まりを持ち込まず、アカウントのフォルダの丸はアカウントごとに決める。 */}
+    <ListFolderContext.Provider value={null}>{children}</ListFolderContext.Provider>
   </Dialog>
 }
