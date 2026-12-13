@@ -145,7 +145,7 @@ export function RoutesFrame({ accountId, children, failure, exportCsv, exportDis
     <div className={styles.body} data-gap="tab">
       <ListToolbarFrame><ListToolbarRow>
         <RangePickerV8 customRange={customRange} onRangeChange={setRange} size="small" days={days} onChange={setDays} />
-        {safeSearchConsole ? <ListToolbarEnd><TextLink href={safeSearchConsole}>Search Console を見る</TextLink></ListToolbarEnd> : null}
+        {safeSearchConsole ? <ListToolbarEnd><TextLink href={safeSearchConsole} truncate>Search Console を見る</TextLink></ListToolbarEnd> : null}
       </ListToolbarRow></ListToolbarFrame>
       <p className={styles.caption}>{dataRangeCaption(state.data.period.from, state.data.period.to, state.data.dataCutoffAt)}</p>
       {children ? children(overview) : <RoutesTable overview={overview} clicks={clicks} />}
