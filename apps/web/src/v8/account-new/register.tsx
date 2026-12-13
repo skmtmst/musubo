@@ -214,7 +214,7 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
   const shownStep = V8_STEPS[currentStep - 1]
   const currentProgressStep = currentStep === 3 ? '2' : String(currentStep)
   const earlierSteps = firstLineOnboarding
-    ? [{ key: 'price', label: '料金', state: 'done' as const }, { key: 'card', label: 'カード登録', state: 'done' as const }]
+    ? [{ key: 'price', label: '料金', state: 'done' as const }, { key: 'card', label: 'カード\u200B登録', state: 'done' as const }]
     : additionalLine ? [{ key: 'additional-price', label: '追加料金', state: 'done' as const }] : []
 
   const verifyingResume = Boolean(resumedId) && receiptStatus === 'loading'
@@ -704,7 +704,8 @@ function AccountRegistrationForm({ draftKey, resumeKey, initialAccountId }: {
   return (
     <SaveErrorScope errors={saveErrors}><PageFrame kind="wizard" boardId={shownStep.node} hasFooter>
       <PageHeading
-        title={pageTitle}
+        /* 事前確認の題は区切り（wbr）の位置でだけ折る（スマホ幅）。 */
+        title={pageTitle === PRECHECK_PAGE_TITLE ? <>LINEについて<wbr />教えてください</> : pageTitle}
         help={currentStep === 1 ? undefined : shownStep.lead}
         /* ★承認済み v07 p6zMkA〜Plmq1：手順は題と説明の下の行・左寄せ（板の頭 KPoLr のあと、中身の先頭 t0FvCX）。共通の決まり Fa8ED と同じ。 */
         steps={(
