@@ -95,11 +95,7 @@ import { TextField as SharedTextField, TextArea as SharedTextArea } from '@/comp
  * タグ・リッチメニュー・回答フォーム・シナリオのひな形編集は、入口が `DefinitionEditor` として渡す。
  */
 
-const PAGE_TITLES: Record<TemplateType, string> = { tag: 'タグ', template: 'テンプレート', rich_menu: 'リッチメニュー', form: '回答フォーム', scenario: 'シナリオ' }
-/** 一覧の段の住所（上の帯のパンくずの行き先）。シナリオのひな形はテンプレートの住所の中にある。 */
-const LIST_HREFS: Record<TemplateType, string> = { tag: '/hq/friend-attributes', template: '/hq/templates', rich_menu: '/hq/rich-menus', form: '/hq/form-submissions', scenario: '/hq/templates?type=scenario' }
-const EDIT_TITLES: Record<TemplateType, string> = { tag: 'タグのひな形', template: 'メッセージのひな形', rich_menu: 'リッチメニューのひな形', form: '回答フォームのひな形', scenario: 'シナリオのひな形' }
-const MODE_LABELS: Record<DistributionMode, string> = { create: '新しく作る', overwrite: '上書き', alias: '別名で作る' }
+import { PAGE_TITLES, LIST_HREFS, EDIT_TITLES, MODE_LABELS } from './console-labels'
 
 type Stage = 'saved' | 'list' | 'detail' | 'edit' | 'accounts' | 'duplicates' | 'result'
 /* メッセージ系の復元タブ。タグ・回答フォームは固有の初期値を下で復元する。 */

@@ -1870,3 +1870,5 @@
 - [統括の店別差し込みの反映履歴](release-log/unreleased/0000-kenta-insert-d9-1213.md)
 - [テンプレート編集の空プレビュー修正（DS-056）](release-log/unreleased/0000-kenta-template-empty-preview-ds056-1212.md)
 - [テンプレートの編集・複製の修正](release-log/unreleased/0000-kenta-fix-gw17.md)
+
+- [差し込みと受信箱の修正履歴](release-log/unreleased/0000-kenta-train-insert-1214.md) — 反映履歴、確認 2026-12-13。

@@ -13,7 +13,7 @@ export function HqInterpolationIssues({ value }: { value: string }) {
   const { state, candidates, capabilities, reload } = scope.interpolation.catalog
   if (!tokens.length || state === 'idle') return null
   if (state === 'failed') return <Notice tone="warn" action={<Button variant="text" size="inline" onClick={reload}>読み直す</Button>}>差し込みの対応を確認できませんでした。</Notice>
-  if (state === 'loading') return <p role="status">差し込みの対応を確認しています…</p>
+  if (state === 'loading') return <p className="text-body" role="status">差し込みの対応を確認しています…</p>
   const reasons = new Set<string>()
   for (const token of tokens) {
     const candidate = candidates.find(item => canonicalHqInsertText(item.token) === token)

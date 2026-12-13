@@ -9,6 +9,7 @@ import { interpolationScopeKey, interpolationTokenSpecs } from './interpolation-
 import { useInterpolationCandidates, type InterpolationCandidateLoader } from './use-interpolation-candidates'
 import { isImeComposing } from './ime'
 import { notifyToast } from './toast'
+import { lockReason } from './permission-lock'
 
 const loadCandidates: InterpolationCandidateLoader = async (request, signal) => {
   const response = await api.interpolation.candidates(request, { signal, suppressFeatureDisabledEvent: true })
@@ -80,6 +81,6 @@ export default function InterpolationInput({ accountId, surface, media, targetAc
       else if (externalRef) externalRef.current = field
     }} />
     {controls !== undefined ? controls : <InterpolationPicker catalog={interpolation.catalog} scopeKey={interpolation.scopeKey} count={count} onInsert={insert}
-      disabled={props.disabled || props.readOnly} lockedReason={lockedReason} canChangeNow={canChangeNow} />}
+      disabled={props.disabled || props.readOnly} lockedReason={lockedReason ?? (props.readOnly ? lockReason(false) : undefined)} canChangeNow={canChangeNow} />}
   </>
 }

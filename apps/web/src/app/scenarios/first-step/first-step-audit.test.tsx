@@ -89,9 +89,6 @@ vi.mock('@/components/shared/image-uploader', () => ({
     <div data-testid="image-value">{JSON.stringify(value)}</div>
   ),
 }))
-vi.mock('@/components/scenarios/insert-toolbar', () => ({
-  default: ({ count }: { count?: string }) => <span data-testid="body-count">{count}</span>,
-}))
 vi.mock('@/components/scenarios/step-preview', () => ({
   default: (p: Record<string, unknown>) => <pre data-testid="preview">{JSON.stringify(p)}</pre>,
 }))
@@ -453,7 +450,7 @@ describe('本文の文字数と上限', () => {
     const body = screen.getByLabelText('本文')
     expect(body.id).toBe('first-step-body')
     fireEvent.change(body, { target: { value: 'こんにちは' } })
-    expect(screen.getByTestId('body-count').textContent).toBe(`5 / ${LINE_TEXT_LIMIT.toLocaleString('ja-JP')}`)
+    expect(screen.getByText(`5 / ${LINE_TEXT_LIMIT.toLocaleString('ja-JP')}`)).toBeTruthy()
   })
 
   it('上限を超えた本文では保存を押せず、理由を本文の下に出し、保存も送らない', async () => {

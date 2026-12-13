@@ -1,3 +1,5 @@
+import { interpolationFixture } from '@/test-utils/interpolation-fixtures'
+import type { InterpolationCandidatesRequest } from '@line-crm/shared'
 // @vitest-environment happy-dom
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 /*
@@ -33,7 +35,7 @@ vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/a
   return {
     ...actual,
     api: {
-      ...api,
+      ...api, interpolation: { candidates: async (request: InterpolationCandidatesRequest) => interpolationFixture(request) },
       templates: { ...api.templates, ...templatesApi },
       broadcastMessageAssets: { ...api.broadcastMessageAssets, create: assetsCreate, publish: assetsPublish, list: assetsList, update: assetsUpdate, folders: { list: assetFoldersList } },
       folders: { ...api.folders, list: listFolders },
@@ -263,7 +265,8 @@ describe('V8 メッセージを作る・編集', () => {
 
   it('差し込む「名前」を押すと本文へ {{name}} が入り、数が増える', async () => {
     await mount()
-    fireEvent.click(screen.getByRole('button', { name: '名前' }))
+    fireEvent.click(screen.getByRole('button', { name: '項目を選ぶ' }))
+    fireEvent.click(await screen.findByRole('button', { name: '名前を差し込む' }))
     await flush()
     expect((screen.getByLabelText('本文') as HTMLTextAreaElement).value).toBe('{{name}}')
     expect(screen.getByText('8 / 5,000')).toBeTruthy()
