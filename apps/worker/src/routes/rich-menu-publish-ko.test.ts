@@ -225,7 +225,7 @@ function groupStatus(): string {
 // 実機で見た門番
 // ---------------------------------------------------------------------------
 
-describe('O: 実機で見た確認は任意（2026-12-13 Masato 案A）', () => {
+describe('O: 実機で見た確認は任意', () => {
   test('確認なしでも公開できる', async () => {
     setupBasicMenu();
     stubLine();

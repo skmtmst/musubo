@@ -489,7 +489,7 @@ export function renderPublishStep({ accountId, aggregateOnly, areaActionSummary,
               <li className={styles.checkRow}>
                 <CheckIcon state={checks.device.state === 'ok' ? 'ok' : 'yet'} />
                 <div className={styles.checkBody}>
-                  <p className={styles.checkName}>スマホの LINE で見た（任意）</p>
+                  <p className={styles.checkName}>スマホの LINE で見た<OptionalBadge /></p>
                   <p className={styles.checkNote}>
                     {checks.device.state === 'ok'
                       ? `スマホの実機で確認済みです${checks.device.at ? `（${formatDateTime(checks.device.at)}）` : ''}。`

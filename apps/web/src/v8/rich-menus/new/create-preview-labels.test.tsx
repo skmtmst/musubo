@@ -7,7 +7,7 @@ import { MenuContent } from './create-preview'
 afterEach(cleanup)
 const areas = [{ x: 0, y: 0, w: 1250, h: 843, label: '予約する', intent: 'url' as const }]
 
-it('画像があるときは面の線だけを重ね、面の名前は出さない', () => {
+it('画像があるときは面の線だけを重ね、面の呼び名を出さない', () => {
   const { container } = render(<MenuContent size="large" imageUrl="/img/menu.png" areas={areas} pages={[]} activePageId={null} />)
   expect(container.textContent).not.toContain('予約する')
   expect(container.querySelectorAll('[aria-hidden="true"] > span')).toHaveLength(1)
