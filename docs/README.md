@@ -1,3 +1,4 @@
+- [イベントのスマホ見本の修正](release-log/unreleased/0000-kenta-fix-ds109-1213.md)
 - [統括の配る窓の修正履歴](release-log/unreleased/514-claude-hq-distribute-window.md)
 - [メール通知スイッチのつなぎ込みの修正履歴](release-log/unreleased/510-claude-notify-switch-wiring.md)
 - [マイルの編集画面の題と種類選択の修正](release-log/unreleased/0000-kenta-fix-ds102-1213.md)

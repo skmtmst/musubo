@@ -33,3 +33,20 @@ it('飲食店の設定は本物のフォーム定義の形で返す',async()=>{
  const result=await restaurantBookingApi.link('sample-store');
  expect(result.data.reservationForm?.definition.fields.length).toBeGreaterThan(0);
 });
+it('保存済みイベントの題・残席・受付条件を見本内に反映し、書き込みは見本内だけで完了する',async()=>{
+ const fetch=createPreviewTransport({...config,kind:'event',event:{name:'選んだイベント',description:'持ち物の案内',image_url:null,venue_name:'教室',requires_approval:1,waitlist_enabled:1,max_bookings_per_friend:2,slots:[{id:'s',starts_at:'2099-01-01T01:00:00Z',ends_at:'2099-01-01T02:00:00Z',capacity:10,remaining:0}]}});
+ expect(await (await fetch('/api/liff/events/sample-event')).json()).toMatchObject({name:'選んだイベント',requires_approval:1,waitlist_enabled:1,venue_url:null});
+ expect(await (await fetch('/api/liff/events/sample-event/slots')).json()).toMatchObject({items:[{remaining:0,capacity:10}]});
+ expect((await fetch('/api/liff/events/sample-event/bookings',{method:'POST',body:'{}'})).status).toBe(200);
+ expect((await fetch('https://example.invalid/api/liff/events/real-event/bookings',{method:'POST',body:'{}'})).status).toBe(403);
+});
+
+it.each([
+ {requires_approval:1,waitlist_enabled:0,remaining:5,expected:{status:'requested'}},
+ {requires_approval:0,waitlist_enabled:1,remaining:0,expected:{waitlisted:true}},
+ {requires_approval:0,waitlist_enabled:0,remaining:5,expected:{status:'confirmed'}},
+])('受付条件に合う申込完了の見本を返す %#',async({expected,remaining,...flags})=>{
+ const fetch=createPreviewTransport({...config,kind:'event',event:{name:'教室',description:null,image_url:null,venue_name:null,max_bookings_per_friend:1,...flags,slots:[{id:'s',starts_at:'2099-01-01T01:00:00Z',ends_at:'2099-01-01T02:00:00Z',capacity:10,remaining}]}})
+ const response=await fetch('/api/liff/events/sample-event/bookings',{method:'POST',body:JSON.stringify({slot_id:'s'})})
+ expect(await response.json()).toMatchObject(expected)
+})

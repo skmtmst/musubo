@@ -3,6 +3,7 @@
  * U お客様表示確認の描画試験。主な状態（未指定・読み込み失敗・正常）と、
  * オンラインURLの扱いの注記を守る。
  */
+import { DEFAULT_CUSTOMER_LOOK } from '@line-crm/shared'
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -11,10 +12,13 @@ const getEvent = vi.hoisted(() => vi.fn())
 const listSlots = vi.hoisted(() => vi.fn())
 const searchParams = vi.hoisted(() => ({ value: 'id=e1' }))
 
+const preview = vi.hoisted(() => vi.fn())
+vi.mock('@/components/shared/customer-booking-preview', () => ({ default: (props: unknown) => { preview(props); return null } }))
 vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/api')>) => {
   const actual = await importOriginal()
   return {
     ...actual,
+    api: { ...actual.api, accountSettings: { ...actual.api.accountSettings, getCustomerLook: async () => ({ success: true, data: { look: DEFAULT_CUSTOMER_LOOK } }) } },
     eventsApi: { ...actual.eventsApi, getEvent, listSlots },
   }
 })
@@ -52,6 +56,7 @@ beforeEach(() => {
   document.body.appendChild(host)
   root = createRoot(host)
   searchParams.value = 'id=e1'
+  preview.mockClear()
   getEvent.mockReset()
   listSlots.mockReset()
   getEvent.mockResolvedValue({
@@ -61,6 +66,7 @@ beforeEach(() => {
     venue_url: 'https://example.test/room',
     description: 'はじめての方向けです。',
     is_published: 1,
+    requires_approval: 0,
   })
   listSlots.mockResolvedValue({
     items: [
@@ -104,25 +110,25 @@ describe('U お客様表示の確認', () => {
     expect(host.textContent).toContain('開き直す')
     const retry = Array.from(host.querySelectorAll('button')).find((button) => button.textContent === '開き直す')!
     await act(async () => { retry.click() })
-    expect(host.textContent).toContain('秋のしつけ教室')
+    expect(preview.mock.lastCall?.[0].event.name).toBe('秋のしつけ教室')
     expect(getEvent).toHaveBeenCalledTimes(2)
   })
 
   it('お客様に見える内容だけを出し、URLの扱いを注記する', async () => {
     await renderPage()
-    expect(host.textContent).toContain('秋のしつけ教室')
-    expect(host.textContent).toContain('はじめての方向けです。')
-    expect(host.textContent).toContain('会場：店内スペース')
+    expect(preview.mock.lastCall?.[0].event.name).toBe('秋のしつけ教室')
+    expect(preview.mock.lastCall?.[0].event.description).toBe('はじめての方向けです。')
+    expect(preview.mock.lastCall?.[0].event.venue_name).toBe('店内スペース')
     // URLそのものは出さず、確定後に案内する旨だけ出す。
-    expect(host.textContent).not.toContain('https://example.test/room')
-    expect(host.textContent).toContain('オンラインのURLは確定後に案内します')
-    expect(host.textContent).toContain('時間を選ぶ')
+    expect(JSON.stringify(preview.mock.lastCall?.[0])).not.toContain('https://example.test/room')
+    expect(host.textContent).toContain('オンラインのURLは、確定した申込にだけ見せます。')
+    expect(preview.mock.lastCall?.[0].event.slots).toHaveLength(1)
   })
 
   it('非公開の枠は出さず、選べる枠がない状態を表示する', async () => {
     listSlots.mockResolvedValue({ items: [{ id: 'inactive', is_active: 0, capacity: 123, starts_at: '2099-06-01T01:00:00.000Z', ends_at: '2099-06-01T02:00:00.000Z' }] })
     await renderPage()
-    expect(host.textContent).toContain('選べる時間がありません。')
+    expect(preview.mock.lastCall?.[0].event.slots).toHaveLength(0)
     expect(host.textContent).not.toContain('定員 123人')
   })
 })
