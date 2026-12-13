@@ -62,6 +62,18 @@ describe('配布の V8（meBRB）', () => {
     expect(calls.distribute).toHaveBeenCalledOnce()
   })
 
+  it('確かめる段の配布先の版は番号で出し、日時の文字は出さない', async () => {
+    calls.preflight.mockImplementation(async () => ({ ...checked(), stores: checked().stores.map((store) => ({ ...store, items: store.items.map((item) => ({ ...item, expectedRevision: '2026-09-12T14:37:39.766Z' })), targetVersion: { version: 2, latestVersion: 3, status: 'older', label: '版2' } })) }))
+    render(<TemplateConsole type="tag" />)
+    fireEvent.click(await screen.findByLabelText('タグ「来店済み」の操作'))
+    fireEvent.click(screen.getByRole('menuitem', { name: '配る' }))
+    fireEvent.click(await screen.findByRole('checkbox', { name: '銀座本店' }))
+    fireEvent.click(screen.getByRole('button', { name: '1アカウントの重複を確認' }))
+    expect(await screen.findByText('版2（同じ名前がある）')).toBeTruthy()
+    expect(screen.queryByText(/2026-09-12T14:37/)).toBeNull()
+    expect(screen.getByText('配布方法を選ぶと配れます')).toBeTruthy()
+  })
+
   it('分類を読み込み、一覧から複製の受付番号を渡す', async () => {
     render(<TemplateConsole type="tag" />)
     await screen.findAllByRole('button', {name:/案内/})
