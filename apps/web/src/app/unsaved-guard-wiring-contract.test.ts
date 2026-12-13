@@ -22,6 +22,7 @@ const DIRTY_SIGNATURE = /dirty|unsaved|savedSnapshot|未保存/i
 
 /** 番兵を持つ画面。`useUnsavedGuard` と離脱確認ダイアログの両方が必要。 */
 const GUARDED = [
+  'v8/settings/sns/email-card.tsx',
   'components/scenarios/action-editor.tsx',
   'components/friends/advanced-search-dialog.tsx',
   'components/friend-fields/support-mark-rules-panel.tsx',
@@ -342,7 +343,6 @@ const COVERED_BY_PARENT: Record<string, string | readonly string[]> = {
  */
 const EXEMPTIONS: Record<string, string> = {
   'components/shared/interpolation-picker.tsx': '検索・種類・日数は候補を選ぶための一時条件。閉じると破棄し、差し込みを確定するまで親の本文を変えない。本文の未保存確認は呼び出し元が持つ。',
-  'v8/settings/sns/email-card.tsx': 'メールアドレスは接続の窓の中だけの入力。mailboxDirtyを共通Dialogへ渡し、閉じる前に破棄を確認する。確定するまでAPIを呼ばない。',
 
   'components/shell/new-version-notice.tsx':
     '公開版の通知と再読込だけを扱う共通部品で、編集する下書きを持たない。再読込は requestUnsavedAction で各画面の番兵へ渡す。',

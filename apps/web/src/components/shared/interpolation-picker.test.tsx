@@ -153,3 +153,19 @@ it('利用先・媒体・配布先の変更前に開始した応答を適用し�
 })
 
 it.each([['2026-02-30', false], ['2026-02-29', false], ['2028-02-29', true], ['2000-02-29', true], ['2100-02-29', false], ['2026-2-03', false], ['2026/02/03', false], ['', false]])('計算日の実在と書式を確かめる: %s', (value, valid) => { expect(validInterpolationDate(String(value))).toBe(valid) })
+
+
+it('候補検索を閉じても親の本文を変えず、開き直すと条件を戻す', async () => {
+  const insert = vi.fn()
+  const catalog = { scopeKey: 'a', state: 'ready' as const, candidates: [candidate()], capabilities: { dateOffset: true, daysUntil: true }, reload: vi.fn() }
+  render(<InterpolationPicker catalog={catalog} scopeKey="a" onInsert={insert} />)
+  fireEvent.click(screen.getByRole('button', { name: '項目を選ぶ' }))
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: '未選択の検索' } })
+  fireEvent.click(screen.getByRole('button', { name: '閉じる' }))
+  expect(insert).not.toHaveBeenCalled()
+  expect(screen.queryByRole('dialog')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '項目を選ぶ' }))
+  expect((screen.getByRole('searchbox') as HTMLInputElement).value).toBe('')
+  fireEvent.click(screen.getByRole('button', { name: '名前を差し込む' }))
+  expect(insert).toHaveBeenCalledExactlyOnceWith('{{name}}')
+})
