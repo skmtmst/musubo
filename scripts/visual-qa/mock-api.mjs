@@ -1,5 +1,6 @@
 import { writeInboxMockResponse } from './mock-inbox-response.mjs'
 import { installMockServerEvents } from './mock-server-events.mjs'
+import { lengthen } from './mock-long-data.mjs'
 import { accountEmailInboxMock } from './account-email-inbox-mock.mjs'
 import { instagramInboxMock } from './instagram-inbox-mock.mjs'
 import { bookingSettingsRead } from './booking-settings-mock.mjs'
@@ -6517,28 +6518,6 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
  * id・状態・種類などの値には触らない（画面の分岐を変えないため）。
  */
 const LONG_DATA = process.env.VISUAL_QA_LONG === '1'
-const LONG_TEXT_KEYS = new Set(['displayName', 'name', 'title', 'description', 'realName', 'content', 'label', 'subject'])
-const LONG_URL_KEYS = new Set(['url', 'originalUrl', 'linkUrl'])
-function lengthen(value, key = '') {
-  if (Array.isArray(value)) {
-    const items = value.map((v) => lengthen(v))
-    if (key === 'tags' && items.length > 0 && items.length < 10) {
-      return Array.from({ length: 10 }, (_, i) => {
-        const base = items[i % items.length]
-        return typeof base === 'object' && base ? { ...base, id: `${base.id ?? 'tag'}-long-${i}` } : base
-      })
-    }
-    return items
-  }
-  if (value && typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, lengthen(v, k)]))
-  }
-  if (typeof value === 'string') {
-    if (LONG_TEXT_KEYS.has(key) && value.length > 0 && value.length <= 40) return `${value}（とても長い名前のサンプルです・全角で三十文字を超えます）`
-    if (LONG_URL_KEYS.has(key) && /^https?:\/\//.test(value)) return `${value}${value.includes('?') ? '&' : '?'}utm_source=line&utm_medium=message&utm_campaign=autumn-new-products-2026-very-long-campaign-name`
-  }
-  return value
-}
 
 
 const server = createServer((req, res) => {

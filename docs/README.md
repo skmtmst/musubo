@@ -4,7 +4,7 @@
 - [店メールの受信専用APIと反映前の設定](account-email-inbox-api.md)
 - [店メール受信の追加履歴](release-log/unreleased/0000-kenta-inbox-i2-1212.md)
 - [差し込み選択の対象欄](insertion-editor-surfaces-1212.md)
-- [残りの本文・カード編集欄への接続履歴](release-log/unreleased/0000-kenta-insert-d8-1212.md)
+- [残りの本文・カード編集欄への接続履歴](release-log/unreleased/0000-kenta-insert-d8.md)
 - [本文編集の差し込み選択を共通化した履歴](release-log/unreleased/0000-kenta-insert-d7-1212.md)
 - [差し込みの共通選択部品の追加履歴](release-log/unreleased/0000-kenta-insert-d4-1212.md)
 - [W3のブラウザCI失敗の原因と修正](w3-browser-ci-fixes-1212.md)
@@ -1834,6 +1834,15 @@
 
 - [オーナーの権限表示と保存の修正](release-log/unreleased/509-kenta-owner-role-me.md)
 
+- [差し込み候補の共通契約の反映履歴](release-log/unreleased/0000-kenta-insert-d1-1212.md)
+
+- [フォーム回答の安全な差し込みの反映履歴](release-log/unreleased/0000-kenta-insert-d2-1212.md)
+
+- [予約情報の差し込み統一の反映履歴](release-log/unreleased/0000-kenta-insert-d3-1212.md)
+
+- [受信箱の差し込み候補の所属店確認](release-log/unreleased/0000-kenta-inbox-store-scope-1212.md)
+- [差し込み文面の保存と送信の反映履歴](release-log/unreleased/0000-kenta-insert-d5-1212.md)
+
 - [Instagram受信箱のAPI契約](api/instagram-inbox.md)
 - [Instagram受信箱の追加履歴](release-log/unreleased/0000-kenta-inbox-i1-1212.md)
 
@@ -1850,17 +1859,12 @@
 - [予約経路の取り込みアドレス表示の修正履歴](release-log/unreleased/517-claude-intake-address-refresh.md)
 
 - [受信箱の対応済みの期限表示と件数の説明の修正履歴](release-log/unreleased/0000-kenta-inbox-u20.md) — 反映履歴、確認 2026-12-13。
-- [差し込み候補の共通契約の反映履歴](release-log/unreleased/0000-kenta-insert-d1-1212.md)
 
 - [統括の差し込み編集口](insertion-hq-editors-1212.md)
 - [統括の差し込み編集の反映履歴](release-log/unreleased/0000-kenta-insert-d10-1212.md)
 
-- [フォーム回答の安全な差し込みの反映履歴](release-log/unreleased/0000-kenta-insert-d2-1212.md)
 
-- [予約情報の差し込み統一の反映履歴](release-log/unreleased/0000-kenta-insert-d3-1212.md)
 
-- [受信箱の差し込み候補の所属店確認](release-log/unreleased/0000-kenta-inbox-store-scope-1212.md)
-- [差し込み文面の保存と送信の反映履歴](release-log/unreleased/0000-kenta-insert-d5-1212.md)
 
 - [配信・通知の差し込みの反映履歴](release-log/unreleased/0000-kenta-insert-d6.md)
 - [統括の店別差し込みの反映履歴](release-log/unreleased/0000-kenta-insert-d9-1213.md)
