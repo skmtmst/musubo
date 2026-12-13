@@ -204,6 +204,10 @@
     font-size: 28px;
     word-break: keep-all;
   }
+  /* アカウント追加（2件目から）の事前確認は案内の外枠を使わないので、題の折り方だけ同じにする。 */
+  :root :global(#main-content):not(.onboardingMain):has(:global([data-precheck-page])) :global(h1) {
+    word-break: keep-all;
+  }
 }
 
 /*
