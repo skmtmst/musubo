@@ -68,6 +68,17 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 
 describe('統括のテンプレートを作る（店の作る画面＋保存後に配り先を選ぶ）', () => {
+  it.each([
+    ['メッセージ', true], ['カルーセル', true], ['質問', true], ['リッチビデオ', true],
+    ['リッチメッセージ', false], ['クーポン', false], ['リサーチ', false],
+  ])('%sでは対応する編集口だけに差し込みの配布先を出す', async (label, supported) => {
+    render(<HqTemplatesV8 type="template" />)
+    fireEvent.click(await screen.findByRole('tab', { name: new RegExp(`^${label}(?: |$)`) }))
+    fireEvent.click((await screen.findAllByRole('button', { name: /テンプレートを作る/ }))[0])
+    await screen.findByLabelText('テンプレート名')
+    expect(Boolean(screen.queryByRole('button', { name: '差し込みを使う配布先' }))).toBe(supported)
+  })
+
   it('リッチビデオの種類から店と同じ編集部品を統括で開ける', async () => {
     render(<HqTemplatesV8 type="template" />)
     fireEvent.click(await screen.findByRole('tab', { name: /リッチビデオ/ }))

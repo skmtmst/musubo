@@ -23,8 +23,9 @@ import { useRouter,useSearchParams } from 'next/navigation';
 import { Suspense,useCallback,useEffect,useRef,useState } from 'react';
 import { InboxSort,jstDatetimeLocalToIso,MESSAGE_MAX_LENGTH,SAVED_VIEW_URL_KEY,StatusFilter,inboxSortFromParam,resolveInboxChannel,statusFilters,type OldestAttentionTarget } from './inbox-model';
 
-import { InstagramTalk } from './instagram-inbox'
-import InboxLineCustomerInfo from './inbox-line-customer-info'
+import { ConnectedInstagramConversation } from './instagram-conversation'
+import FriendInfoSidebarBoundary from '@/components/chats/friend-info-sidebar-boundary'
+import FriendInfoSidebar from '@/components/chats/friend-info-sidebar'
 import { useInstagramSelection } from './use-instagram-selection'
 import { accountEmailChatTarget } from './account-email-chat-target'
 import { inboxChatKey, isLineChat } from './inbox-channel-identity'
@@ -786,8 +787,16 @@ function ChatsPageInner({ channel, emailInboxEnabled, storeConnectionId, emailCo
   })
 
   // 顧客情報は選択中の会話と同じ友だちを対象にする。
-  const lineContent = <InboxLineCustomerInfo accountId={selectedAccountId} friendId={activeFriendId} selectedChatId={selectedChatId} chatDetail={chatDetail} operators={operators}
-    onChatChanged={() => { if (selectedChatId) void loadChatDetail(selectedChatId); void loadChats() }} />
+  const currentLineChat = chatDetail?.id === selectedChatId ? chatDetail : null
+  const lineContent = <FriendInfoSidebarBoundary resetKey={`${selectedAccountId ?? ''}:${activeFriendId ?? ''}`}><FriendInfoSidebar
+    lastContactAt={currentLineChat?.lastMessageAt ?? null}
+    friendId={activeFriendId} accountId={selectedAccountId ?? undefined}
+    chatId={currentLineChat?.id ?? null} revision={currentLineChat?.revision}
+    operators={operators} operatorId={currentLineChat?.operatorId ?? null}
+    onChatChanged={() => { if (selectedChatId) void loadChatDetail(selectedChatId); void loadChats() }}
+    operatorName={chatDetail?.operatorId ? operators.find(operator => operator.id === chatDetail.operatorId)?.name ?? chatDetail.operatorName ?? '担当者不明' : null}
+    chatStatus={currentLineChat ? { status: currentLineChat.status, notes: currentLineChat.notes } : undefined}
+  /></FriendInfoSidebarBoundary>
 
   return (
     <SaveErrorScope errors={saveErrors}><div className="space-y-3">
@@ -812,7 +821,7 @@ function ChatsPageInner({ channel, emailInboxEnabled, storeConnectionId, emailCo
           channelTabs, unconfiguredChannel, channelSetupInList: !wideInfoPanel, staffRole,
         }} />
 
-        {instagram.visible ? <InstagramTalk key={instagram.key} chat={instagram.visible} onChanged={() => void loadChatsQuietly()} onRead={() => { if (instagram.visible) beginChatRead(inboxChatKey(instagram.visible))(true) }} onBack={instagram.clear} /> : visibleThreadId && selectedAccountId && storeConnectionId ? <StoreEmailThread
+        {instagram.visible ? <ConnectedInstagramConversation key={instagram.key} chat={instagram.visible} onChanged={() => void loadChatsQuietly()} onRead={() => { if (instagram.visible) beginChatRead(inboxChatKey(instagram.visible))(true) }} onBack={instagram.clear} /> : visibleThreadId && selectedAccountId && storeConnectionId ? <StoreEmailThread
           key={JSON.stringify([selectedAccountId, storeConnectionId, visibleThreadId])}
           item={emailItems.find(item => item.threadId === visibleThreadId) ?? { accountId: selectedAccountId, connectionId: storeConnectionId, threadId: visibleThreadId }}
           onRead={() => beginChatRead(inboxChatKey({ id: '', channel: 'email', lineAccountId: selectedAccountId, connectionId: storeConnectionId, threadId: visibleThreadId }))(true)} onBack={() => setSelectedThreadId(null)}
