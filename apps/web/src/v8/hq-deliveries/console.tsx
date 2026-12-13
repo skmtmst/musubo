@@ -1,4 +1,5 @@
 'use client'
+import { HqInterpolationProvider, HqInterpolationTargets } from '@/components/shared/hq-interpolation'
 
 import HqMessageBody from '@/components/shared/hq-message-inserts'
 import { replaceHqAutoReplyActions } from './auto-reply-actions-model'
@@ -225,15 +226,17 @@ export default function HqDeliveryConsole({ type }: { type: HqDeliveryTemplateTy
     </ListPage></SaveErrorScope>
   }
   /* 自動応答は店と同じ手順の段で作る。ほかの種類は今の1枚の画面。 */
-  if (view === 'edit' && selected && type === 'auto_reply') return <SaveErrorScope errors={saveErrors}><HqAutoReplyEditor
-    title={`${titleOf(type)}のひな形を${selected.template.id ? '編集する' : '作る'}`} help="保存した設定は、配布先で下書きとして受け取れます。" notice={notices}
+  const insertionTargets = <HqInterpolationTargets accounts={accounts} value={selectedAccounts} onChange={setSelectedAccounts} disabled={busy || !canEdit} failed={accountsFailed} loading={!accountsReady && !accountsFailed} onRetry={() => void loadAccounts()} />
+  if (view === 'edit' && selected && type === 'auto_reply') return <HqInterpolationProvider key={selected.template.id || 'new'} surface="hq_delivery" targetAccountIds={selectedAccounts} permissionKey={String(canEdit)}><SaveErrorScope errors={saveErrors}><HqAutoReplyEditor
+    targetPicker={insertionTargets} title={`${titleOf(type)}のひな形を${selected.template.id ? '編集する' : '作る'}`} help="保存した設定は、配布先で下書きとして受け取れます。" notice={notices}
     canEdit={canEdit} busy={busy} name={selected.template.name} description={selected.template.description ?? ''} settings={settings} references={selected.definition.references}
     onName={(value) => setSelected({ ...selected, template: { ...selected.template, name: value } })}
     onDescription={(value) => setSelected({ ...selected, template: { ...selected.template, description: value } })}
     onActions={(actions, resources) => { if (canEdit && !busy) setSelected(previous => previous ? { ...previous, definition: replaceHqAutoReplyActions(previous.definition, actions, resources) } : previous) }}
-    onSetting={updateSetting} onCancel={back} onSave={() => void save()} /></SaveErrorScope>
-  if (view === 'edit' && selected) return <SaveErrorScope errors={saveErrors}><CreatePage dirty={false} busy={busy} boardId="X4JcOf" title={`${titleOf(type)}のひな形を${selected.template.id ? '編集する' : '作る'}`} help="保存した設定は、配布先で下書きとして受け取れます。" notice={notices}
+    onSetting={updateSetting} onCancel={back} onSave={() => void save()} /></SaveErrorScope></HqInterpolationProvider>
+  if (view === 'edit' && selected) return <HqInterpolationProvider key={selected.template.id || 'new'} surface="hq_delivery" targetAccountIds={selectedAccounts} permissionKey={String(canEdit)}><SaveErrorScope errors={saveErrors}><CreatePage dirty={false} busy={busy} boardId="X4JcOf" title={`${titleOf(type)}のひな形を${selected.template.id ? '編集する' : '作る'}`} help="保存した設定は、配布先で下書きとして受け取れます。" notice={notices}
     footerActions={<><Button disabled={busy} onClick={back}>キャンセル</Button><PermissionGatedButton allowed={canEdit} variant="primary" disabled={busy || !selected.template.name.trim()} title={!selected.template.name.trim() ? '統括での名前を入力してください。' : undefined} onClick={()=>void save()} busy={busy} busyLabel="保存中…">下書きを保存する</PermissionGatedButton></>}>
+      {insertionTargets}
       <div className={styles.fields}>
         <label className={styles.field}>{req('統括での名前', true)}<SaveErrorField names={["name"]}>{canEdit ? <TextField value={selected.template.name} onChange={(event) => setSelected({ ...selected, template: { ...selected.template, name: event.target.value } })} /> : <span>{String(selected.template.name)}</span>}</SaveErrorField></label>
         <label className={styles.field}>{req('説明', false)}<SaveErrorField names={["description"]}>{canEdit ? <TextField value={selected.template.description ?? ''} onChange={(event) => setSelected({ ...selected, template: { ...selected.template, description: event.target.value } })} /> : <span>{String(selected.template.description ?? '')}</span>}</SaveErrorField></label>
@@ -251,7 +254,7 @@ export default function HqDeliveryConsole({ type }: { type: HqDeliveryTemplateTy
           {(Array.isArray(settings?.steps)?settings.steps:[]).map((raw,index)=>{const step=raw as Record<string,unknown>;return <HqMessageBody key={String(step.stableStepId??index)} label={`${index+1}通目の本文`} value={String(step.messageContent??'')} readOnly={!canEdit} disabled={busy} onChange={messageContent=>updateSetting('steps',(settings?.steps as unknown[]).map((entry,i)=>i===index?{...step,messageContent}:entry))}/>})}
           <PermissionGatedButton allowed={canEdit} disabled={busy} onClick={()=>updateSetting('steps',[...(Array.isArray(settings?.steps)?settings.steps:[]),{stableStepId:crypto.randomUUID(),messageType:'text',messageContent:'',offsetMinutes:-60,offsetDays:null,sendAtTime:null}])}>通知を足す</PermissionGatedButton></>}
       </div>
-  </CreatePage></SaveErrorScope>
+  </CreatePage></SaveErrorScope></HqInterpolationProvider>
   const shownAccounts = accountsInFolder(accounts, accountFolder, accountFolders.membership).filter(account=>account.name.includes(query.trim()))
   const targets = view === 'result' ? distributionResult?.stores.map(store=>store.accountId) ?? selectedAccounts : selectedAccounts
   const accountFolderRows = distributionFolderRows({accounts, folders:accountFolders.folders, membership:accountFolders.membership, selected:selectedAccounts, onChange:setSelectedAccounts, disabled:busy || view!=='accounts'})

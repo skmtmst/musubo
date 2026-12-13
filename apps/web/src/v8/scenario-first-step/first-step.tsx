@@ -24,7 +24,7 @@ import QuestionEditor, { emptyQuestion, type ScenarioQuestion } from '@/componen
 import { ConditionDialog } from '@/components/scenarios/scenario-dialogs';
 import CarouselPicker from '@/components/scenarios/carousel-picker'
 import { MessageBody } from '@/components/shared/message-insert-row'
-import InsertToolbar from '@/components/scenarios/insert-toolbar'
+import InterpolationInput from '@/components/shared/interpolation-input'
 import { LINE_TEXT_LIMIT, isOverCharLimit } from '@/components/scenarios/char-counter';
 import type { SegmentCondition } from '@/components/shared/condition-builder';
 import { pruneCondition } from '@/lib/segment-condition';
@@ -54,7 +54,7 @@ import { browserDraftKey } from '@/v8/autosave/public/use-browser-draft/index'
 import { scenarioDraftStatus, BrowserDraftNotice, ScenarioDraftConflictNotice } from '@/v8/autosave/public/browser-draft-notice/index'
 import { ScenarioDraftLoadNotice } from '@/v8/autosave/public/scenario-draft-load-notice/index'
 import { scenarioDraftKey, useScenarioDraft } from '@/v8/autosave/public/use-scenario-draft/index'
-import InsertTextField, { type InsertTextFieldHandle } from '@/components/shared/insert-text-field';
+import { type InsertTextFieldHandle } from '@/components/shared/insert-text-field';
 
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors';
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select';
@@ -812,7 +812,7 @@ export default function ScenarioFirstStepV8() {
 
             {kind === 'text' ? (
               <MessageBody>
-                <SaveErrorField names={["body","messageContent"]}><InsertTextField tokenNames={tokenNames}
+                <SaveErrorField names={["body","messageContent"]}><InterpolationInput accountId={id ? (scenario?.lineAccountId ?? null) : selectedAccountId} canChangeNow={canSaveNow} surface="scenario_first_step" disabled={saving || !canEdit} permissionKey={String(canEdit)} count={`${formatNumber(bodyLength)} / ${formatNumber(LINE_TEXT_LIMIT)}`} tokenNames={tokenNames}
                   id="first-step-body"
                   aria-invalid={Boolean(contentError) || bodyOverLimit || undefined}
                   ref={bodyRef}
@@ -822,7 +822,6 @@ export default function ScenarioFirstStepV8() {
                   aria-label="本文"
                   editorSize="message"
                 /></SaveErrorField>
-                <InsertToolbar targetRef={bodyRef} value={body} onChange={editBody} count={`${formatNumber(bodyLength)} / ${formatNumber(LINE_TEXT_LIMIT)}`} />
               </MessageBody>
             ) : null}
             {kind === 'image' ? (
@@ -830,7 +829,7 @@ export default function ScenarioFirstStepV8() {
                 <SaveErrorField names={["image"]}><ImageUploader mode="line-image" value={image} onChange={editImage} label="送る画像" title="送る画像を追加" /></SaveErrorField>
               </div>
             ) : null}
-            {kind === 'question' ? <QuestionEditor value={question} onChange={editQuestion} /> : null}
+            {kind === 'question' ? <QuestionEditor accountId={id ? (scenario?.lineAccountId ?? null) : selectedAccountId} value={question} onChange={editQuestion} /> : null}
             {kind === 'location' || kind === 'video' || kind === 'audio' || kind === 'sticker' ? (
               <MessageKindFields kind={kind} value={kindState} onChange={editKindState} mediaAccountId={scenario?.lineAccountId ?? selectedAccountId} />
             ) : null}

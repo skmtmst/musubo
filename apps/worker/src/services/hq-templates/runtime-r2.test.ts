@@ -163,13 +163,13 @@ describe('DB-bound R2 store executor',()=>{
     const f=await fixture();for(const a of ['a','b','c'])expect((await f.execute(await f.preflight(a))).status).toBe('succeeded');
     expect(f.raw.prepare("SELECT COUNT(*) n FROM rich_menu_groups WHERE status='draft'").get()).toEqual({n:3});
     expect(f.raw.prepare("SELECT created_name FROM hq_template_distribution_results ORDER BY target_account_id").all()).toEqual(Array(3).fill({created_name:'Menu'}));
-    const rows=f.raw.prepare('SELECT p.image_r2_key,p.line_richmenu_id,g.account_id FROM rich_menu_pages p JOIN rich_menu_groups g ON g.id=p.group_id').all()as any[];
+    const rows=f.raw.prepare('SELECT p.image_r2_key,p.line_richmenu_id,g.account_id FROM rich_menu_pages p JOIN rich_menu_groups g ON g.id=p.group_id').all() as Array<{image_r2_key:string;line_richmenu_id:string|null;account_id:string}>;
     expect(rows).toHaveLength(6);expect(rows.every(r=>r.line_richmenu_id===null&&r.image_r2_key.startsWith(`rich-menus/${r.account_id}/hq/`))).toBe(true);
     expect(f.raw.prepare("SELECT COUNT(*) n FROM hq_template_owned_r2_keys WHERE state='committed'").get()).toEqual({n:6});expect(f.bucket.delete).not.toHaveBeenCalled();expect(f.raw.pragma('foreign_key_check')).toEqual([]);
   });
   test('message copies actual image into destination media and rewrites exact locator',async()=>{
     const f=await fixture('template'),c=await f.preflight();expect((await f.execute(c)).status).toBe('succeeded');
-    const t=f.raw.prepare("SELECT message_content FROM templates WHERE line_account_id='a'").get()as any,m=f.raw.prepare("SELECT id,r2_key FROM media WHERE line_account_id='a'").get()as any;
+    const t=f.raw.prepare("SELECT message_content FROM templates WHERE line_account_id='a'").get() as {message_content:string},m=f.raw.prepare("SELECT id,r2_key FROM media WHERE line_account_id='a'").get() as {id:string;r2_key:string};
     expect(m.r2_key.startsWith('media/a/hq/')).toBe(true);expect(t.message_content).toBe(m.r2_key);expect(f.objects.get(m.r2_key)?.bytes).toEqual(new Uint8Array([1,2,3]));expect((await f.execute(c)).reused).toBe(true);expect(f.bucket.put).toHaveBeenCalledTimes(1);
   });
   test('simultaneous submissions and completed replay cannot duplicate execution',async()=>{
@@ -524,7 +524,7 @@ test('リサーチの回答後に使う店舗のマーク・リマインダ・�
  const ctx=await f.preflight('a','overwrite');expect(ctx.resolutions).toEqual(expect.arrayContaining([expect.objectContaining({itemKind:'mark',targetId:'target-mark'}),expect.objectContaining({itemKind:'reminder',targetId:'target-reminder'}),expect.objectContaining({itemKind:'notification_rule',targetId:'target-notice'})]));
  expect(await f.execute(ctx)).toMatchObject({status:'succeeded'});
  const row=f.raw.prepare("SELECT payload_json FROM broadcast_message_assets WHERE line_account_id='a'").get() as {payload_json:string};
- expect(JSON.parse(row.payload_json).answerActions.map((a:any)=>a.config)).toEqual([{markId:'target-mark'},{reminderId:'target-reminder'},{notificationRuleId:'target-notice',notificationRuleVersion:1,message:'回答されました'}]);
+ expect(JSON.parse(row.payload_json).answerActions.map((a:{config:Record<string,unknown>})=>a.config)).toEqual([{markId:'target-mark'},{reminderId:'target-reminder'},{notificationRuleId:'target-notice',notificationRuleVersion:1,message:'回答されました'}]);
 });
 test('リサーチの配布先の通知先が別店へ移ったら事前検査を取り直す', async () => {
  const f=await fixture('template');
@@ -579,5 +579,48 @@ describe('押下のタグ・合計スコアを各店へ配る', () => {
     expect(row.content).toContain('"scoreChange":10');
     if (place === 'rich_text') expect(JSON.parse(row.content).tapAreas[0]).toMatchObject({ actionType: 'message', text: tapChoices.find(choice => choice.action === 'message')!.value });
     expect(f.raw.pragma('foreign_key_check')).toEqual([]);
+  });
+});
+
+describe('統括から明示した情報欄の対応を配る', () => {
+  async function mappedFixture() {
+    const f = await fixture('template');
+    f.raw.exec("INSERT INTO friend_fields(id,name,field_key,type,status,version) VALUES('source-field','情報','source_key','text','active',1),('target-field','情報','target_key','text','active',1); INSERT INTO friend_field_scopes(field_id,tenant_id,line_account_id,created_at) VALUES('source-field','tenant','source','now'),('target-field','tenant','a','now')");
+    const definition = { ...f.message, media: [], template: { ...f.message.template, messageType: 'text', messageContent: '{{field_ref:source-field:1:source_key}}' }, interpolationMappings: [{ kind: 'friend_field', sourceAccountId: 'source', sourceDefinitionId: 'source-field', sourceRevision: 1, sourceKey: 'source_key', targets: [{ accountId: 'a', definitionId: 'target-field', revision: 1, key: 'target_key' }] }] };
+    const json = JSON.stringify(definition);
+    f.raw.prepare("UPDATE hq_template_versions SET definition_json=?,content_hash=? WHERE id='v'").run(json, await digest(json));
+    return f;
+  }
+  test('本文と公開版の双方を配布先のIDへ変換し、元の定義JSONを保つ', async () => {
+    const f = await mappedFixture();
+    const context = await f.preflight();
+    expect(await f.execute(context)).toMatchObject({ status: 'succeeded' });
+    const row = f.raw.prepare("SELECT id,message_content FROM templates WHERE line_account_id='a'").get() as { id: string; message_content: string };
+    expect(row.message_content).toBe('{{field_ref:target-field:1:target_key}}');
+    expect(f.raw.prepare('SELECT message_content FROM template_versions WHERE template_id=?').get(row.id)).toMatchObject({ message_content: row.message_content });
+    expect((f.raw.prepare("SELECT definition_json FROM hq_template_versions WHERE id='v'").get() as { definition_json: string }).definition_json).toContain('field_ref:source-field:1:source_key');
+  });
+  test('配布前に定義の版が進んだら、確認済みでも書き込まない', async () => {
+    const f = await mappedFixture();
+    const context = await f.preflight();
+    f.raw.exec("UPDATE friend_fields SET version=2 WHERE id='target-field'");
+    expect(await f.execute(context)).toMatchObject({ status: 'version_conflict' });
+    expect(f.raw.prepare("SELECT COUNT(*) AS n FROM templates WHERE line_account_id='a'").get()).toEqual({ n: 0 });
+  });
+  test.each(['card_message', 'coupon', 'research'] as const)('%s の素材と公開版も配布先の定義IDに変換する', async kind => {
+    const f = await mappedFixture();
+    const row = f.raw.prepare("SELECT definition_json FROM hq_template_versions WHERE id='v'").get() as { definition_json: string };
+    const token = '{{field_ref:source-field:1:source_key}}';
+    const payload = kind === 'card_message' ? { cards: [{ title: '案内', description: token, actionType: 'message', actionText: '問い合わせ' }], moreCard: false }
+      : kind === 'coupon' ? { description: token, startsAt: '2026-01-01T00:00', endsAt: '2027-01-01T00:00' }
+      : { questions: [{ text: token, format: 'free', required: true }] };
+    const json = JSON.stringify({ ...JSON.parse(row.definition_json), asset: { kind, payload } });
+    f.raw.prepare("UPDATE hq_template_versions SET definition_json=?,content_hash=? WHERE id='v'").run(json, await digest(json));
+    const context = await f.preflight();
+    expect(await f.execute(context)).toMatchObject({ status: 'succeeded' });
+    const asset = f.raw.prepare("SELECT id,payload_json FROM broadcast_message_assets WHERE line_account_id='a'").get() as { id: string; payload_json: string };
+    expect(asset.payload_json).toContain('field_ref:target-field:1:target_key');
+    expect(asset.payload_json).not.toContain('field_ref:source-field');
+    expect((f.raw.prepare('SELECT payload_json FROM broadcast_asset_versions WHERE asset_id=?').get(asset.id) as { payload_json: string }).payload_json).toBe(asset.payload_json);
   });
 });

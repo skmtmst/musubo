@@ -30,7 +30,7 @@ import type { SendConfirmationPreview } from '@line-crm/shared';
 import DateField from '@/components/shared/date-field';
 import { TimeField } from '@/components/shared/date-time-field';
 import HelpTip from '@/components/shared/help-tip';
-import { HqInsertRow, HQ_INSERT_CHIPS, insertHqToken } from '@/components/shared/hq-message-inserts';
+import { HQ_INSERT_CHIPS } from '@/components/shared/hq-message-inserts';
 import { type InsertTextFieldHandle } from '@/components/shared/insert-text-field';
 import LinePreview from '@/components/shared/line-preview';
 import ListState from '@/components/shared/list-state';
@@ -67,7 +67,7 @@ import type { TemplateEditHost } from '@/v8/template-edit/public/host/index'
 import { hostDefinition } from '@/v8/hq-templates/public/console/index'
 import { freshDefinition } from '@/lib/hq-template-authoring';
 import styles from './create.module.css';
-import MessageComposer from '@/components/shared/message-composer';
+import { HqInterpolationComposer as MessageComposer, HqInterpolationProvider } from '@/components/shared/hq-interpolation';
 import { PageFrame, PageHeading, PageContent } from '@/components/templates/page-frame';
 import PreviewLauncher from '@/components/templates/preview-launcher';
 import { usePreviewReview } from '@/components/broadcasts/use-preview-review';
@@ -877,7 +877,7 @@ export default function HqBroadcastCreate() {
 </>
 
   return (
-    <SaveErrorScope errors={saveErrors}><SaveErrorScope errors={fields}><>
+    <HqInterpolationProvider key={`${params.get('id') ?? ''}:${params.get('copy') ?? ''}`} surface="hq_broadcast" targetAccountIds={chosen.filter(account=>!excluded.includes(account.id)).map(account=>account.id)} permissionKey={String(canManage)}><SaveErrorScope errors={saveErrors}><SaveErrorScope errors={fields}><>
       <CreatePage step={stepIndex} boardId="BBRDb" dirty={false}
         footerActions={(
           <>
@@ -1069,7 +1069,6 @@ export default function HqBroadcastCreate() {
                   accountId={null}
                   busy={composerBusy} onBusyChange={setComposerBusy}
                   extraTokens={[...STORE_INSERT_CHIPS,...HQ_INSERT_CHIPS]}
-                  inserts={(ref, value, change) => <HqInsertRow count={value.length} max={BODY_MAX} onInsert={token=>insertHqToken(ref,value,change,token,BODY_MAX)}/>}
                   unavailable={{ question: notYetText('question'), intro: notYetText('intro'), rich_video: '統括からリッチビデオはまだ送れません。' }}
                   onChange={(index, next) => { const item = fromApiBubble(next); if (item) setBubbles((items) => items.map((current, i) => i === index ? { ...current, ...item, id: current.id, ...(current.kind === item.kind ? { media: current.media, previewCard: current.previewCard } : {}) } : current)) }}
                   onMove={(index, direction) => { setBubbles((items) => { const next = [...items]; [next[index], next[index + direction]] = [next[index + direction], next[index]]; return next }); setOpenBubble(index + direction) }}
@@ -1323,6 +1322,6 @@ export default function HqBroadcastCreate() {
           }}
         />
       </Dialog>
-    </></SaveErrorScope></SaveErrorScope>
+    </></SaveErrorScope></SaveErrorScope></HqInterpolationProvider>
   )
 }

@@ -3,7 +3,7 @@
 import { useInsertTokenNames } from '@/lib/use-insert-token-names'
 
 import CarouselPicker from '@/components/scenarios/carousel-picker'
-import InsertToolbar from '@/components/scenarios/insert-toolbar'
+import InterpolationInput from '@/components/shared/interpolation-input'
 import MessageKindFields, { serializeMessageKind, type MessageKind, type MessageKindState } from '@/components/scenarios/message-kind-fields'
 import type { StepMessageKind } from '@/components/scenarios/message-type-tabs'
 import QuestionEditor, { emptyQuestion, withChoiceKeys, type ScenarioQuestion } from '@/components/scenarios/question-editor'
@@ -15,7 +15,7 @@ import { emptyValue } from '@/components/shared/empty-value'
 import { EntityKindField } from '@/components/shared/entity-picker-sources'
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
 import { Field, FieldError } from '@/components/shared/form-controls'
-import InsertTextField, { type InsertTextFieldHandle } from '@/components/shared/insert-text-field'
+import { type InsertTextFieldHandle } from '@/components/shared/insert-text-field'
 import { MessageBody } from '@/components/shared/message-insert-row'
 import NumberInput from '@/components/shared/number-field'
 import RadioCard, { RadioCardGroup } from '@/components/shared/radio-card'
@@ -190,8 +190,7 @@ export function ScenarioStepForm({
             </div>
             <div {...stepFields.bind('question')} ref={node => stepFields.bind('question').ref(node?.querySelector<HTMLElement>('input[aria-invalid="true"]') ?? node)} aria-invalid={stepFields.invalid('question') || undefined}>
             <FieldError id="step-question-error">{stepFields.error('question')}</FieldError>
-            <QuestionEditor
-              accountId={scenario?.lineAccountId ?? null}
+            <QuestionEditor accountId={scenario?.lineAccountId ?? null}
               value={stepForm.question}
               onChange={(next) => { stepFields.clear('question'); setStepForm({ ...stepForm, question: next }) }}
               onOpenChoiceActions={
@@ -295,7 +294,7 @@ export function ScenarioStepForm({
                 }}
               />
             ) : (
-              <div><Field label="メッセージ内容" required><MessageBody><SaveErrorField names={["messageContent","stepForm.messageContent","message_content","step_form.message_content","step_form"]}><InsertTextField tokenNames={tokenNames}
+              <div><Field label="メッセージ内容" required><MessageBody><SaveErrorField names={["messageContent","stepForm.messageContent","message_content","step_form.message_content","step_form"]}><InterpolationInput surface="scenario_step" disabled={stepSaving} accountId={scenario?.lineAccountId ?? null} lockedReason={stepForm.messageType !== 'text' ? 'この形式は本文など文字の欄で差し込みを選んでください。' : undefined} count={`${formatNumber(stepForm.messageContent.length)} / 5,000`} tokenNames={tokenNames}
                   ref={stepBodyRef}
                   className="w-full border-hairline rounded-control bg-canvas text-ink resize-none border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent"
                   rows={4}
@@ -305,7 +304,6 @@ export function ScenarioStepForm({
                   aria-invalid={stepFields.invalid('content') || undefined}
                   aria-describedby={stepFields.invalid('content') ? 'step-content-error' : undefined}
                 /></SaveErrorField>
-                  {stepForm.messageType === 'text' ? <InsertToolbar targetRef={stepBodyRef} value={stepForm.messageContent} onChange={(next) => setStepForm(prev => ({ ...prev, messageContent: next }))} count={`${formatNumber(stepForm.messageContent.length)} / 5,000`} /> : null}
                 </MessageBody></Field></div>
             )}
             <FieldError id="step-content-error">{stepFields.error('content')}</FieldError>
