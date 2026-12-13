@@ -40,7 +40,6 @@ import FolderEditorDialog from '@/components/shared/folder-editor-dialog'
 import { FOLDER_SELECT_COLORS, type FriendAddRuleFolder } from '@line-crm/shared';
 import FolderPanel, { FolderPanelNote } from '@/components/shared/folder-panel';
 import { FolderDotName, folderDisplayColor } from '@/components/shared/folder-dot';
-import SearchField from '@/components/shared/search-field'
 import SegmentedControl from '@/components/shared/segmented'
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
@@ -656,17 +655,6 @@ function FriendAddList() {
       <Plus size={16} aria-hidden="true" />初回案内を作る
     </PermissionGatedButton>
   )
-  const searchBox = (
-    <div className={styles.searchBox}>
-      <SearchField
-        value={search}
-        onChange={next => { clearHighlight(); setSearch(next) }}
-        onClear={() => { clearHighlight(); setSearch('') }}
-        placeholder={narrow ? '設定名で探す' : '設定名・流入リンクで探す'}
-        aria-label="設定名・流入リンクで探す"
-      />
-    </div>
-  )
   const statusChips = (
     <SegmentedControl
       aria-label="状態で絞り込む"
@@ -688,7 +676,7 @@ function FriendAddList() {
   // 作る・フォルダは ListPage.folderNav だけが持つ。検索・状態・件数は共通の役目へ。
   const toolbar = <>
     {errorBand}
-    <ListToolbar searchSlot={searchBox} filters={statusChips} trailing={perPageBox} />
+    <ListToolbar search={{ value: search, onChange: next => { clearHighlight(); setSearch(next) }, placeholder: '設定名・流入リンクで探す', label: '設定名・流入リンクで探す' }} filters={statusChips} trailing={perPageBox} />
   </>
 
   /* ===== 表の行 ===== */

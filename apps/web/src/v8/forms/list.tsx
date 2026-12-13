@@ -999,7 +999,7 @@ export default function FormsListV8() {
     <ListToolbarFrame singleRow>
       <ListToolbar singleRow
         search={{
-          placeholder: 'フォーム名・質問文',
+          placeholder: 'フォーム名・質問文で探す',
           label: 'フォーム名・質問文で探す',
           width: 200,
           value: query,
@@ -1020,6 +1020,7 @@ export default function FormsListV8() {
       <colgroup>
         <col />
         {!narrow && <col className={styles.colDest} />}
+        <col className={styles.colQuestions} />
         <col className={styles.colStatus} />
         <col className={styles.colAnswers} />
         <col className={styles.colUrl} />
@@ -1027,8 +1028,9 @@ export default function FormsListV8() {
       </colgroup>
       <thead>
         <TableHeadRow>
-          <Th className={styles.headCell}>フォーム（質問の数）</Th>
+          <Th className={styles.headCell}>フォーム</Th>
           {!narrow && <Th className={styles.headCell}>保存先</Th>}
+          <Th align="right">質問</Th>
           <Th className={styles.headCell}>状態</Th>
           <Th className={styles.headCell}>回答</Th>
           <Th aria-label="URL" />
@@ -1139,10 +1141,11 @@ export default function FormsListV8() {
               )
               const row = (
                 <Tr highlighted={duplicateFeedback.highlightedId === form.id} key={form.id} data-row-id={form.id} detailKey={reviewMode ? undefined : "form"} onOpen={reviewMode ? undefined : () => openDetail(form.id)}>
-                  <NameCell name={nameNode} description={`質問 ${formQuestionCount(form)}`} folder={folderDotOf(form.folderId)} />
+                  <NameCell name={nameNode} folder={folderDotOf(form.folderId)} />
                   {!narrow && (
                     <Td className={styles.destCell} title={destination}>{destination}</Td>
                   )}
+                  <Td align="right">{formQuestionCount(form)}問</Td>
                   <StatusCell primary={<>
                     <StatusBadge tone={form.isActive ? 'success' : 'neutral'}>
                       {form.isActive ? '公開中' : '下書き'}

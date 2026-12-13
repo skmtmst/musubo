@@ -522,3 +522,15 @@ describe('フォームを片付ける時の案内', () => {
   })
 
 })
+
+
+it('フォーム名を一行で表示し、質問数を専用の列に残す', async () => {
+  await mount()
+  const row = host.querySelector('tbody tr[data-row-id="f-1"]')!
+  expect(row.querySelector('[data-list-name-cell]')?.textContent).toBe('来店アンケート')
+  const headers = [...host.querySelectorAll('thead th')].map(cell => cell.textContent)
+  const index = headers.indexOf('質問')
+  expect(index).toBeGreaterThan(-1)
+  expect(row.querySelectorAll('td')[index].textContent).toBe('0問')
+  expect((host.querySelector('input[aria-label="フォーム名・質問文で探す"]') as HTMLInputElement).placeholder).toBe('フォーム名・質問文で探す')
+})
