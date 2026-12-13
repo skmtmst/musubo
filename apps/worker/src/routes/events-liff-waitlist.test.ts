@@ -32,7 +32,8 @@ function request(path: string, method = 'GET') {
   return app.request(`/api/liff/events/${path}${path.includes('?') ? '&' : '?'}liffId=L1`,
     { method, headers: { Authorization: 'Bearer test' } }, { DB: fixture.db } as Env['Bindings']);
 }
-test('本人へ案内詳細を返し、tokenのハッシュや個人情報を含めない', async () => {
+test.each([true,false])('店の待ち設定=%sでも既存案内を本人へ返し、個人情報を含めない', async enabled => {
+  fixture.raw.prepare("INSERT INTO account_settings(id,line_account_id,key,value) VALUES('look','a','customer.look_v1',?)").run(JSON.stringify({version:1,data:{preset:'line',headingFont:'default',showFullSlots:enabled,waitlistEnabled:enabled}}));
   const res = await request(`waitlist/${token}`);
   expect(res.status).toBe(200);
   expect(await res.json()).toEqual({ success: true, data: {
@@ -59,6 +60,7 @@ test('待ち一覧と個別取得は本人の行だけを返し、案内中の�
   expect((await request('me/waitlist/w/cancel', 'POST')).status).toBe(404);
 });
 test('取り下げは再送しても成功し、一度だけ次候補のjobを残す', async () => {
+  fixture.raw.prepare("INSERT OR REPLACE INTO account_settings(id,line_account_id,key,value) VALUES('look','a','customer.look_v1',?)").run(JSON.stringify({version:1,data:{preset:'line',headingFont:'default',showFullSlots:false,waitlistEnabled:false}}));
   expect(await (await request('me/waitlist/w/cancel', 'POST')).json()).toEqual({ success: true, ok: true });
   expect(await (await request('me/waitlist/w/cancel', 'POST')).json()).toEqual({ success: true, ok: true });
   expect(fixture.raw.prepare(`SELECT status FROM event_waitlist WHERE id = 'w'`).get()).toEqual({ status: 'cancelled' });

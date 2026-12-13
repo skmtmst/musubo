@@ -1,4 +1,6 @@
 'use client'
+import PageLoadFrame from '@/components/templates/page-load-frame'
+
 
 import { PreviewFirst } from '@/components/templates/preview-first'
 
@@ -548,23 +550,23 @@ function EditCommonVarV8Inner() {
   }
 
   if (!id) {
-    return (
+    return <PageLoadFrame title="共通情報を編集">{(
       <SaveErrorScope errors={saveErrors}><ChooseCommonVarTarget accountId={selectedAccountId}
         onSelect={targetId => router.push(`/contents/vars/edit?id=${encodeURIComponent(targetId)}`)} /></SaveErrorScope>
-    )
+    )}</PageLoadFrame>
   }
   if (!accountLoading && !selectedAccountId) {
-    return (
+    return <PageLoadFrame title="共通情報を編集">{(
       <SaveErrorScope errors={saveErrors}><ListState
         kind="empty"
         title="LINEアカウントを選んでください"
         description="選ぶと共通情報を編集できます。"
         action={<Button href="/contents/vars">共通情報一覧へ戻る</Button>}
       /></SaveErrorScope>
-    )
+    )}</PageLoadFrame>
   }
   if (!loading && loadFailure === 'missing') {
-    return (
+    return <PageLoadFrame title="共通情報を編集">{(
       <SaveErrorScope errors={saveErrors}><TargetMissing
         kind="not-found"
         title="この共通情報は見つかりません"
@@ -572,17 +574,17 @@ function EditCommonVarV8Inner() {
         backHref="/contents/vars"
         backLabel="共通情報一覧へ戻る"
       /></SaveErrorScope>
-    )
+    )}</PageLoadFrame>
   }
   if (!loading && loadFailure === 'error') {
-    return (
+    return <PageLoadFrame title="共通情報を編集">{(
       <SaveErrorScope errors={saveErrors}><TargetMissing
         kind="error"
         title="共通情報を読み込めませんでした"
         description="通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。"
         onRetry={() => void load()}
       /></SaveErrorScope>
-    )
+    )}</PageLoadFrame>
   }
 
   const usageTotal = item?.usagePage
@@ -881,7 +883,7 @@ function EditCommonVarV8Inner() {
             </Button>
             <Button
               type="button"
-              variant="primary"
+              variant={statusAction === 'stop' ? 'danger' : 'primary'}
               onClick={() => void applyStatus()}
               disabled={statusBusy}
               busy={statusBusy}
@@ -1086,7 +1088,7 @@ function EditCommonVarV8Inner() {
 
 export default function EditCommonVarV8() {
   return (
-    <Suspense fallback={<ListState kind="loading" title="共通情報を読み込んでいます" />}>
+    <Suspense fallback={<PageLoadFrame title="共通情報を編集"><ListState kind="loading" title="共通情報を読み込んでいます" /></PageLoadFrame>}>
       <EditCommonVarV8Inner />
     </Suspense>
   )

@@ -339,7 +339,7 @@ function FriendAddRunDetailInner() {
         </div>
         <ol className={styles.steps}>
           {messageSent ? (
-            <li data-state="ok"><Card layout="horizontal" padding="compact" gap="var(--tpl-rule-row-gap)" className={styles.step} data-state="ok">
+            <li data-state="ok"><Card layout="horizontal" padding="compact" gap="var(--tpl-rule-row-gap)" className={styles.step} surface="muted" data-state="ok">
               <CheckCircle2 size={20} className={styles.stepIcon} aria-hidden="true" />
               <span className={styles.stepIndex}>1</span>
               <span className={styles.stepText}>
@@ -353,7 +353,7 @@ function FriendAddRunDetailInner() {
             const message = state === 'ng' ? safeErrorMessage(action.errorCode) : null
             const time = jstClock(action.completedAt ?? action.startedAt)
             return (
-              <li key={action.id} data-state={state}><Card layout="horizontal" padding="compact" gap="var(--tpl-rule-row-gap)" className={styles.step} data-state={state} surface={state === 'ng' ? 'danger' : 'standard'}>
+              <li key={action.id} data-state={state}><Card layout="horizontal" padding="compact" gap="var(--tpl-rule-row-gap)" className={styles.step} data-state={state} surface={state === 'ng' ? 'danger' : 'muted'}>
                 {state === 'ok' ? <CheckCircle2 size={20} className={styles.stepIcon} aria-hidden="true" />
                   : state === 'ng' ? <XCircle size={20} className={`${styles.stepIcon} ${styles.failedIcon}`} aria-hidden="true" />
                     : <Clock size={20} className={`${styles.stepIcon} ${styles.waitIcon}`} aria-hidden="true" />}

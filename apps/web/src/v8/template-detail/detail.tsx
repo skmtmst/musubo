@@ -27,6 +27,8 @@ import LinePreview, { LinePreviewFlex as FlexPreviewComponent, LinePreviewMessag
 import { InsertText } from '@/components/shared/insert-text-field';
 import { buildTemplatePreview, EMPTY_TEMPLATE_REFERENCES } from '../../components/templates/template-preview-model'
 import TargetMissing from '@/components/shared/target-missing'
+import Disclosure from '@/components/shared/disclosure'
+import { contentExcerpt } from '@/lib/broadcast-summary'
 import { buildUsageRows, insertionNames, isTemplateDetailData, lineChanges, messageTypeText, publishRowState, shortStamp, templateDeleteDescription, type TemplateDetailData, type TemplateVersionItem, type UsageRow } from './model';
 import styles from './detail.module.css'
 import { formatNumber as polishFormatNumber } from '@/lib/format';
@@ -404,7 +406,7 @@ export default function TemplateDetailV8() {
         ? `変わるところ（版${inUseVersion?.versionNumber ?? emptyValue('unknown')} → 下書き）`
         : `比べる（版${compareTarget} → いま使っている版${inUseVersion?.versionNumber ?? ''}）`}
       before={compareBefore}
-      after={compareAfter}
+      after={compareAfter} messageType={template.messageType} beforeType={compareTarget === 'draft' ? inUseVersion?.messageType : versions?.find(version => version.versionNumber === compareTarget)?.messageType} afterType={compareTarget === 'draft' ? template.messageType : inUseVersion?.messageType}
     />
   ) : null
 
@@ -468,7 +470,7 @@ export default function TemplateDetailV8() {
             secondary={<Button href={editHref} variant="secondary" icon={<Pencil aria-hidden="true" />}>編集する</Button>}
             primary={<Button href={`/broadcasts/new?templatePicker=1&templateId=${encodeURIComponent(id)}`} lockedReason={template.publishedVersion === 0 ? "公開してから一斉配信で使えます。" : undefined} variant={template.hasDraft ? "secondary" : "primary"} icon={<Send aria-hidden="true" />}>{template.hasDraft && template.publishedVersion > 0 ? "公開済みの版を一斉配信で使う" : "一斉配信で使う"}</Button>}
           /> : undefined} />
-          <div className={styles.bodyBox}>{template.messageType === 'text' ? <InsertText tokenNames={tokenNames} value={draftContent} /> : draftContent}</div>
+          <div className={styles.bodyBox}>{template.messageType === 'text' ? <InsertText tokenNames={tokenNames} value={draftContent} /> : contentExcerpt(template.messageType, draftContent, 200)}</div>
         </Card>
 
         <div ref={usageRef}><Card variant="form" aria-label="使っている所">
@@ -578,7 +580,7 @@ export default function TemplateDetailV8() {
             </div>
           ) : null}
           {inUseVersion ? (
-            <ChangeBox title={`変わるところ（版${inUseVersion.versionNumber} → 版${nextVersionNumber}）`} before={inUseVersion.messageContent} after={draftContent} />
+            <ChangeBox title={`変わるところ（版${inUseVersion.versionNumber} → 版${nextVersionNumber}）`} before={inUseVersion.messageContent} after={draftContent} messageType={template.messageType} beforeType={inUseVersion.messageType} />
           ) : null}
         </div>
       </Dialog>
@@ -640,12 +642,14 @@ export default function TemplateDetailV8() {
 }
 
 /** 版の差（－ 消えた行・＋ 増えた行）。同じなら「違いはありません」。 */
-export function ChangeBox({ title, before, after }: { title: string; before: string; after: string }) {
+export function ChangeBox({ title, before, after, messageType, beforeType = messageType, afterType = messageType }: { title: string; before: string; after: string; messageType?: string; beforeType?: string; afterType?: string }) {
   const changes = lineChanges(before, after)
+  const hasFlex = beforeType === 'flex' || afterType === 'flex'
   return (
     <div className={styles.changeBox}>
       <p className={styles.changeTitle}>{title}</p>
-      {changes.length === 0 ? <p className={styles.changeSame}>違いはありません</p> : changes.map((change, index) => (
+      {hasFlex && changes.length > 0 ? <><p className="text-caption">変更前：{contentExcerpt(beforeType ?? 'text', before, 200) || '未設定'}</p><p className="text-caption">変更後：{contentExcerpt(afterType ?? 'text', after, 200) || '未設定'}</p><p className="text-caption">カードの設定が変わります。詳しい変更はJSONで確認できます。</p></> : null}
+      {hasFlex && changes.length > 0 ? <Disclosure title="JSONで変更の詳細を見る" appearance="inset" size="compact">{changes.map((change, index) => <p key={index} className={change.kind === 'removed' ? styles.changeRemoved : styles.changeAdded}>{change.kind === 'removed' ? '－ ' : '＋ '}{change.text}</p>)}</Disclosure> : changes.length === 0 ? <p className={styles.changeSame}>違いはありません</p> : changes.map((change, index) => (
         <p key={`${change.kind}-${index}`} className={change.kind === 'removed' ? styles.changeRemoved : styles.changeAdded}>
           {change.kind === 'removed' ? '－ ' : '＋ '}{change.text}
         </p>

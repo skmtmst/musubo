@@ -1,4 +1,6 @@
 'use client'
+import { CsvActionButton } from '@/components/shared/button'
+
 import { customerNotificationIncomplete as isIncomplete, customerNotificationStatus } from './customer-status'
 import { requiredText } from '@/lib/form-requirement'
 const notificationTitleRequirement = requiredText('通知の見出しを入力してください。')
@@ -13,7 +15,7 @@ import { useMergedTab } from '@/components/layout/merged-tabs'
 import KpiBand from '@/components/shared/kpi-band'
 import { ListFolderContext } from '@/components/shared/list-folder-context'
 import Toggle from '@/components/shared/toggle'
-import { Download, Inbox, Plus } from 'lucide-react'
+import { Inbox, Plus } from 'lucide-react'
 import { formatNumber } from '@/lib/format'
 import { canManageRole, useStaffRole } from '@/lib/staff-role'
 import { SbSettingsScreen } from '../sb-frame/settings-screen'
@@ -42,6 +44,7 @@ import { useAccount } from '@/contexts/account-context'
 import { canOpenCustomerNotificationKpi, customerNotificationKpis, type CustomerNotificationKpi, type LineNotificationQuota } from './customer-kpis'
 import KpiCard from '@/components/shared/kpi-card'
 import Card from '@/components/shared/card'
+import { ListTableSection } from '@/components/templates/list-page'
 import TruncatedText from '@/components/shared/truncated-text'
 import SegmentedControl from '@/components/shared/segmented'
 import { isForbiddenOrRateLimited, loadFailureNotice } from '@/components/shared/api-error-message'
@@ -1268,7 +1271,7 @@ function LineNotificationsPage() {
     boardId={expandedSetting === null ? ({ customer: 'g3iDs', operator: 'u8xibp', failures: 'DrwMm', history: 'PZBVb' } as Record<string, string>)[tab] : undefined}
     contentLayout={tab === 'customer' ? 'wide' : undefined}
     actions={tab === 'operator' && expandedSetting === null ? <>
-      <Button onClick={() => { if (canChange) setOperatorExportOpen(true) }} disabled={!selectedAccountId || !canChange} lockedReason={manageLockReason}><Download aria-hidden="true" size={16} />CSVで書き出す</Button>
+      <CsvActionButton onClick={() => { if (canChange) setOperatorExportOpen(true) }} disabled={!selectedAccountId || !canChange} lockedReason={manageLockReason}>CSVで書き出す</CsvActionButton>
       <Button {...(canChange ? { href: "/line-notifications/operator/new" } : { disabled: true })} variant="primary" lockedReason={manageLockReason}><Plus aria-hidden="true" size={16} />運用者へのお知らせを作る</Button>
     </> : undefined}
     title="LINE通知" help={tab === 'customer' ? '注文・入金・発送・返金・定期便など、取引に必要なお知らせを LINE で送ります。' : tab === 'failures' ? '送れなかった理由や再試行の予定を確かめます。ブロックなどの対象外と、再試行が必要な失敗を分けて確認してください。' : undefined}
@@ -1407,7 +1410,7 @@ function LineNotificationsPage() {
 
     {notice && <Notice tone={notice.tone === 'success' ? 'success' : 'danger'} message={notice.text} />}
 
-    <ListFolderContext.Provider value={false}><Card padding="rows" overflow="hidden" data-design-node="festr" data-list-state={loadState === 'ready' && settings.length === 0 ? 'empty' : loadState}>
+    <ListFolderContext.Provider value={false}><ListTableSection data-design-node="festr" data-list-state={loadState === 'ready' && settings.length === 0 ? 'empty' : loadState}>
       {loadState === 'loading' ? (
         <div aria-busy="true" aria-label="顧客へのお知らせを読み込んでいます">
           <DelayedSkeleton
@@ -1461,7 +1464,7 @@ function LineNotificationsPage() {
             })}
           </tbody>
         </DataTable>}
-    </Card></ListFolderContext.Provider>
+    </ListTableSection></ListFolderContext.Provider>
     </> : null}
   </SbSettingsScreen></SaveErrorScope>
 }

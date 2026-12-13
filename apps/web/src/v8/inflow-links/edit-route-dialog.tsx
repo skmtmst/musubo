@@ -1,5 +1,7 @@
 'use client'
 
+import RouteNameField from './name-field'
+
 import { requiredText } from '@/lib/form-requirement'
 const FIELD_REQUIREMENTS = {
   form_name: requiredText("流入元の名前を入力してください"),
@@ -295,14 +297,8 @@ export default function EditRouteModal({
 
         </Field>
 
-        <Field label="流入元の名前" htmlFor="route-name" error={fieldErrors['route-name']} requirement={FIELD_REQUIREMENTS.form_name}>
-          <SaveErrorField names={["name","form.name"]}><TextField
-            value={form.name}
-            onChange={(e) => { setForm({ ...form, name: e.target.value }); setFieldErrors((old) => ({ ...old, 'route-name': '' })) }}
-            placeholder="例：Instagram プロフィール"
-            maxLength={120}
-          /></SaveErrorField>
-        </Field>
+        <RouteNameField id="route-name" error={fieldErrors['route-name']} value={form.name} names={['name', 'form.name']}
+          onChange={event => { setForm({ ...form, name: event.target.value }); setFieldErrors(old => ({ ...old, 'route-name': '' })) }} placeholder="例：Instagram プロフィール" />
 
         <Field label="URLに出る識別子" htmlFor="route-ref" error={fieldErrors['route-ref']}>
           <SaveErrorField names={["refCode","form.refCode","ref_code","form.ref_code"]}><TextField

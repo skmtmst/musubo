@@ -4,7 +4,7 @@ import dynamic from 'next/dynamic'
 import { useId } from 'react'
 import type { ReactNode } from 'react'
 import { EntityPickerField, type EntityPickerFolder } from './entity-picker'
-import { ENTITY_KINDS, useEntityFolders, useMaybeAccount, type EntityKind } from './entity-picker-data'
+import { ENTITY_KINDS, useMaybeAccount, type EntityKind } from './entity-picker-data'
 
 const TemplatePreviewPhone = dynamic(() => import('./entity-picker-sources').then((module) => module.TemplatePreviewPhone), { ssr: false })
 const FormPreviewPhone = dynamic(() => import('./entity-picker-sources').then((module) => module.FormPreviewPhone), { ssr: false })
@@ -46,6 +46,7 @@ type CommonProps = {
   'aria-describedby'?: string
   options: EntitySelectOption[]
   kind?: EntityKind
+  accountId?: string | null
   noun?: string
   className?: string
   disabled?: boolean
@@ -97,20 +98,19 @@ export default function EntitySelect(props: EntitySelectProps) {
   const { 'aria-label': label, options, kind, disabled, readOnly, error, invalid, className, id, name, loading, size = props.values !== undefined ? 'full' : 'standard', width } = props
   const account = useMaybeAccount()
   const errorId = `${useId()}-error`
-  const { folders: loadedFolders, failed, load } = useEntityFolders(kind ?? 'staff', account?.selectedAccountId)
+  const previewAccountName = props.accountId === undefined || props.accountId === account?.selectedAccountId ? account?.selectedAccount?.name : undefined
   const heads = splitOptionHeads(options, props.label)
-  const items = options.map((option) => ({ id: option.value, name: heads.labelOf(option), color: option.color, disabled: option.disabled, locked: option.locked,
+  const items = options.map((option) => ({ id: option.value, name: heads.labelOf(option), isDefault: option.value === '' || isAllOption(option), color: option.color, disabled: option.disabled, locked: option.locked,
     folderId: option.folderId, ...(option.folderIds !== undefined ? { folderIds: option.folderIds } : {}), content: option.content, meta: option.description ?? option.hint }))
   const localFolders: EntityPickerFolder[] = [...new Map([
     ...options.flatMap((option) => option.folders ?? []),
     ...options.filter((option) => option.folderId && option.folderName)
       .map((option) => ({ id: option.folderId!, name: option.folderName!, color: option.folderColor })),
   ].map((folder) => [folder.id, folder])).values()]
-  const hasFolderInfo = localFolders.length > 0 || items.some((item) => item.folderId !== undefined || item.folderIds !== undefined)
   const noun = props.noun ?? (kind ? ENTITY_KINDS[kind].noun : props.label ?? label.replace(/で絞り込む.*$|(?:を変更する|を変える)$|を選ぶ$/, ''))
   const common = {
-    compact: props.compact, label, ariaLabel: label, noun, items, candidatesStatus: props.candidatesStatus, createHref: kind ? ENTITY_KINDS[kind].createHref : undefined, createLabel: kind ? ENTITY_KINDS[kind].createLabel : undefined, folders: loadedFolders ?? localFolders, foldersFailed: localFolders.length === 0 && failed,
-    onOpen: hasFolderInfo && kind && localFolders.length === 0 ? load : undefined, disabled, disabledReason: props.disabledReason, lockedReason: props.lockedReason, readOnly, invalid: Boolean(error) || invalid, id,
+    kind, folderAccountId: props.accountId, compact: props.compact, label, ariaLabel: label, noun, items, candidatesStatus: props.candidatesStatus, createHref: kind ? ENTITY_KINDS[kind].createHref : undefined, createLabel: kind ? ENTITY_KINDS[kind].createLabel : undefined, folders: localFolders,
+    disabled, disabledReason: props.disabledReason, lockedReason: props.lockedReason, readOnly, invalid: Boolean(error) || invalid, id,
     confirmLabel: props.confirmLabel, placeholder: props.placeholder ?? options.find((option) => option.value === '')?.label ?? `${noun}を選ぶ`,
     state: loading ? <p role="status">読み込んでいます。</p> : undefined,
     describedBy: [props['aria-describedby'], error ? errorId : undefined].filter(Boolean).join(' ') || undefined, defaultOpen: props.defaultOpen, valuePrefix: props.valuePrefix, hideSelectedMeta: props.hideSelectedMeta, actionHidden: props.actionHidden,
@@ -118,11 +118,11 @@ export default function EntitySelect(props: EntitySelectProps) {
   const defaultValue = props.values === undefined && (options.some(option => option.value === props.value && isAllOption(option)) || (!props.value && /すべて/.test(props.placeholder ?? '')))
   return <div className={[selectStyles.root, selectStyles[size === 'page-size' ? 'pageSize' : size], className].filter(Boolean).join(' ')} style={width ? { width, maxWidth: '100%', flexShrink: 0 } : undefined} data-entity-picker-field data-entity-default={defaultValue || undefined} data-entity-content={size === 'content' || undefined}>
     {name ? <input type="hidden" name={name} value={props.values ? props.values.join(',') : props.value} disabled={disabled} /> : null}
-    {props.values !== undefined ? <EntityPickerField key={account?.selectedAccountId ?? 'unscoped'} {...common} multiple value={props.values} onChange={props.onChange} />
-      : <EntityPickerField key={account?.selectedAccountId ?? 'unscoped'} {...common} value={props.value} onChange={props.onChange} clearable={props.clearable}
+    {props.values !== undefined ? <EntityPickerField key={props.accountId === undefined ? account?.selectedAccountId ?? 'unscoped' : props.accountId ?? 'unscoped'} {...common} multiple value={props.values} onChange={props.onChange} />
+      : <EntityPickerField key={props.accountId === undefined ? account?.selectedAccountId ?? 'unscoped' : props.accountId ?? 'unscoped'} {...common} value={props.value} onChange={props.onChange} clearable={props.clearable}
         createAction={props.onCreate ? { onCreate: props.onCreate, label: props.createLabel ?? ((query) => `「${query}」を作る`) } : undefined}
-        preview={kind === 'template' ? (item) => item?.id ? <TemplatePreviewPhone templateId={item.id} accountName={account?.selectedAccount?.name} /> : null
-          : kind === 'form' ? (item) => item?.id ? <FormPreviewPhone formId={item.id} accountId={account?.selectedAccountId} accountName={account?.selectedAccount?.name} /> : null : undefined} />}
+        preview={kind === 'template' ? (item) => item?.id ? <TemplatePreviewPhone templateId={item.id} accountName={previewAccountName} /> : null
+          : kind === 'form' ? (item) => item?.id ? <FormPreviewPhone formId={item.id} accountId={props.accountId === undefined ? account?.selectedAccountId : props.accountId} accountName={previewAccountName} /> : null : undefined} />}
     {error ? <p className={selectStyles.error} id={errorId} role="alert">{error}</p> : null}
   </div>
 }

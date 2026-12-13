@@ -9,7 +9,7 @@ import type { SavedViewDraft, SavedViewSaveResult } from '@/components/chats/sav
 import Notice from '@/components/shared/notice';
 import type { InsertTextFieldHandle } from '@/components/shared/insert-text-field';
 import Button from '@/components/shared/button';
-import { SaveErrorScope,useSaveFormErrors } from '@/components/shared/save-form-errors';
+import { SaveErrorScope } from '@/components/shared/save-form-errors';
 import { InboxPage } from '@/components/templates/inbox-page';
 import { useAccount } from '@/contexts/account-context';
 import { api,type ChatDetailMessage } from '@/lib/api';
@@ -56,7 +56,6 @@ const CHAT_MESSAGE_PAGE_SIZE = 100
 
 function ChatsPageInner({ channel, emailInboxEnabled, storeConnectionId, emailConnectionError, emailConnectionLoading, retryEmailConnection }: { channel: 'all' | 'line' | 'instagram' | 'email'; emailInboxEnabled: boolean; storeConnectionId: string | null; emailConnectionError: string; emailConnectionLoading: boolean; retryEmailConnection: () => void }) {
 
-  const saveErrors = useSaveFormErrors()
 
   const router = useRouter()
 
@@ -718,6 +717,7 @@ function ChatsPageInner({ channel, emailInboxEnabled, storeConnectionId, emailCo
   })
 
   const {
+    saveErrors,
     showMemoEditor,
     setShowMemoEditor,
     memoDraft,
@@ -732,7 +732,7 @@ function ChatsPageInner({ channel, emailInboxEnabled, storeConnectionId, emailCo
     closeMemoEditor,
     memoPopoverRef,
   } = useInboxActions({
-    chatDetail, selectedAccountId, saveErrors,
+    chatDetail, selectedAccountId,
     selectedChatId,
     loadChatDetail,
     loadChats,

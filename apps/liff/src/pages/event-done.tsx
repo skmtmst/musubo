@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import liff from '@line/liff';
 import { api, type EventWaitlistMine } from '../lib/api.js';
-import { formatJstEventAt, utcToJstHm } from '../lib/datetime.js';
+import { formatJstEventAt, formatJstEventSpan } from '../lib/datetime.js';
 import { logFailure } from '../lib/user-message.js';
 import LiffHeader from '../components/ui/liff-header.js';
 import LiffLookScope from '../components/liff-look-scope.js';
@@ -30,6 +30,9 @@ export default function EventDone() {
   const navigate = useNavigate();
   const status = search.get('status') ?? '';
   const startsAt = search.get('startsAt') ?? '';
+  const endsAt = search.get('endsAt') ?? '';
+  const validStart = startsAt !== '' && Number.isFinite(Date.parse(startsAt));
+  const validEnd = endsAt !== '' && Number.isFinite(Date.parse(endsAt));
 
   const isWaitlisted = status === 'waitlisted';
   const isPending = status === 'requested';
@@ -77,6 +80,13 @@ export default function EventDone() {
     };
   }, [id, isWaitlisted, waitSlot, startsAt]);
 
+  const fallbackStart = waitEntry?.slot_starts_at ?? '';
+  const displayStart = validStart ? startsAt : Number.isFinite(Date.parse(fallbackStart)) ? fallbackStart : '';
+  const eventDateTime = displayStart ? (validEnd ? formatJstEventSpan(displayStart, endsAt) : formatJstEventAt(displayStart)) : '—';
+  const multilineDateTime = eventDateTime.includes(' 〜 ')
+    ? eventDateTime.replace(' 〜 ', '\n〜 ')
+    : eventDateTime.replace(/）(?=\d{2}:)/, '）\n');
+
   async function leaveWaitlist() {
     if (!waitEntry) return;
     setLeaving(true);
@@ -99,7 +109,7 @@ export default function EventDone() {
       ? `${words.contact}の確認をお待ちください。確定すると LINE でお知らせします。`
       : !isConfirmed
         ? '自分のイベントから申し込みの状態を確認してください。'
-      : startsAt
+      : validStart
         ? `${formatJstEventAt(startsAt)}にお待ちしています。\n前日に LINE でお知らせします。`
         : '予約が確定しました。LINE で詳細をお送りしました。';
 
@@ -119,7 +129,7 @@ export default function EventDone() {
             title={title}
             body={body}
           >
-            {eventName && (
+            {(eventName || displayStart || waitEntry?.queue_position != null) && (
               <dl data-liff-card className="w-full divide-y divide-liff-divider rounded-(--liff-radius-lg) border border-liff-line px-3.5 py-1 text-left">
                 {waitEntry?.queue_position != null && (
                   <div className="flex gap-2 py-2.5">
@@ -127,12 +137,15 @@ export default function EventDone() {
                     <dd className="min-w-0 flex-1 text-sm font-semibold text-ink">{`${waitEntry.queue_position} 番目`}</dd>
                   </div>
                 )}
-                <div className="flex gap-2 py-2.5">
+                {eventName && <div className="flex gap-2 py-2.5">
                   <dt className="w-18 shrink-0 text-xs text-liff-sub">{words.event}</dt>
                   <dd className="min-w-0 flex-1 text-sm font-semibold text-ink">
-                    {/* 1つの文にまとめる (板 qVdiX「秋のわんこ撮影会 11:00〜」)。 */}
-                    {`${eventName}${startsAt ? ` ${utcToJstHm(startsAt)}〜` : ''}`}
+                    {eventName}
                   </dd>
+                </div>}
+                <div className="flex gap-2 py-2.5">
+                  <dt className="w-18 shrink-0 text-xs text-liff-sub">日時</dt>
+                  <dd className="min-w-0 flex-1 whitespace-pre-line text-sm font-semibold text-ink">{multilineDateTime}</dd>
                 </div>
               </dl>
             )}

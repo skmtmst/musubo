@@ -40,6 +40,8 @@ export interface LiffLookApiSettings {
   shop_heading_font?: unknown;
   liff_calendar_mode?: unknown;
   liff_vacancy_dots?: unknown;
+  liff_show_full_slots?: unknown;
+  liff_waitlist_enabled?: unknown;
   /** 旧い欄。liff_calendar_mode が無いときだけ最初の形に使う。 */
   liff_date_view?: unknown;
 }
@@ -52,6 +54,8 @@ export interface LiffLook {
   headingFont: LiffHeadingFont;
   calendarMode: LiffCalendarMode;
   vacancyDots: boolean;
+  showFullSlots: boolean;
+  waitlistEnabled: boolean;
 }
 
 export const DEFAULT_LOOK: LiffLook = {
@@ -61,6 +65,8 @@ export const DEFAULT_LOOK: LiffLook = {
   headingFont: 'default',
   calendarMode: 'week-first',
   vacancyDots: true,
+  showFullSlots: true,
+  waitlistEnabled: true,
 };
 
 function isTheme(value: unknown): value is LiffThemeId {
@@ -111,6 +117,8 @@ export function resolveLook(raw: LiffLookApiSettings | null | undefined): LiffLo
       ? raw.shop_heading_font
       : DEFAULT_LOOK.headingFont,
     calendarMode,
+    showFullSlots: raw.liff_show_full_slots !== false,
+    waitlistEnabled: raw.liff_show_full_slots !== false && raw.liff_waitlist_enabled !== false,
     // 0・'0'・false だけ消す。来なければ付ける (今どおり)。
     vacancyDots: raw.liff_vacancy_dots === false ||
       raw.liff_vacancy_dots === 0 ||

@@ -28,8 +28,7 @@ type Options = {
 }
 
 export function useInboxActions({ chatDetail, selectedAccountId, selectedChatId, loadChatDetail, loadChats, setError, setChatDetail, setChats, saveErrors: suppliedSaveErrors }: Options) {
-  const localSaveErrors = useSaveFormErrors()
-  const saveErrors = suppliedSaveErrors ?? localSaveErrors
+  const saveErrors = useSaveFormErrors()
   const staffRole = useStaffRole()
   const memoSaveLockRef = useRef(false)
   const currentScope = useRef({ accountId: selectedAccountId, chatId: selectedChatId })
@@ -153,7 +152,7 @@ export function useInboxActions({ chatDetail, selectedAccountId, selectedChatId,
       }
     } catch (memoSaveError) {
       if (currentScope.current.chatId === savingChatId && currentScope.current.accountId === savingAccountId) {
-        saveErrors.capture(memoSaveError)
+        (suppliedSaveErrors ?? saveErrors).capture(memoSaveError)
         setMemoError(japaneseDetailOf(memoSaveError) || '内部メモを保存できませんでした。時間をおいて、もう一度お試しください。')
         if (memoSaveError instanceof ApiError && memoSaveError.status === 409) await loadChatDetail(savingChatId)
       } else {

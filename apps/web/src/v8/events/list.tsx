@@ -25,7 +25,7 @@ import EmptyList from '@/components/shared/empty-list'
 import TagPill from '@/components/shared/tag-pill'
 import Select from '@/components/shared/select'
 import ListToolbar from '@/components/shared/list-toolbar'
-import SegmentedControl from '@/components/shared/segmented'
+import { ListFilterChoices } from '@/components/shared/list-toolbar'
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import Notice from '@/components/shared/notice'
@@ -417,7 +417,7 @@ export default function EventsListV8() {
           maxLength: SEARCH_QUERY_MAX_LENGTH,
         }}
         filters={(
-          <SegmentedControl
+          <ListFilterChoices
             aria-label="状態で絞り込む"
             value={filter}
             onChange={setFilter}

@@ -1,5 +1,7 @@
 'use client'
 
+import { contentExcerpt } from '@/lib/broadcast-summary'
+
 import { PreviewFirst } from '@/components/templates/preview-first'
 
 import { CardHeader } from '@/components/shared/card';
@@ -123,7 +125,7 @@ export function renderWizardPreview({ conflictsReadable = true, acknowledged, au
                   {testMessage.trim() ? <p className={styles.bubbleIn}>{testMessage.trim()}</p> : null}
                   {!(conflictsReadable && dryRun && !dryRun.draftWon && !dryRun.winner) ? (
                     <LinePreviewMessage density="compact" accountName={previewAccountName} avatar={previewAccountName.slice(0, 1)} time="">
-                      {(conflictsReadable && dryRun?.winner?.responseContent) || replyPreviewText}
+                      {(conflictsReadable && dryRun?.winner ? (dryRun.winner.responseType === 'text' ? dryRun.winner.responseContent : contentExcerpt(dryRun.winner.responseType, dryRun.winner.responseContent, 160)) : '') || replyPreviewText}
                     </LinePreviewMessage>
                   ) : null}
                   {!conflictsReadable ? <p className={styles.bubbleMeta}>設定した返信のプレビューです</p> : dryRun && !dryRun.draftWon && !dryRun.winner ? (

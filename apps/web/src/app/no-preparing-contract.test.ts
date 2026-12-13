@@ -114,6 +114,7 @@ const REMAINING: Record<string, number> = {
 
 describe('画面に「準備中」を置かない', () => {
   it('全画面を読めている（数え漏れの見張り）', () => {
+    // 共有メールの入口 /hq/inbox を含めて再集計。入口と実体に見出しの重複・準備中・素のselectがないことを確認。
     // 数え漏れ（読む場所を間違えて 0 件になる）だけを見張る。
     // ちょうどの枚数は画面が増えるたびに動くので、下限をゆるく取る。
     expect(FILES.length).toBeGreaterThan(300)

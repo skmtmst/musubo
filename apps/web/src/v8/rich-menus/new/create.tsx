@@ -194,7 +194,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
   const [checksError, setChecksError] = useState(false)
   const [validating, setValidating] = useState(false)
   const [recording, setRecording] = useState(false)
-  const [restoreMenus, setRestoreMenus] = useState<Array<{ id: string; name: string }>>([])
+  const [restoreMenus, setRestoreMenus] = useState<Array<{ id: string; name: string; folderId?: string | null }>>([])
 
   /* 候補・他メニュー・権限 */
   const [folders, setFolders] = useState<Folder[]>([])
@@ -904,7 +904,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
     setRestoreMenus(
       otherMenus
         .filter((item) => item.id !== group.id && item.status === 'published')
-        .map((item) => ({ id: item.id, name: item.name })),
+        .map((item) => ({ id: item.id, name: item.name, folderId: item.folderId })),
     )
   }, [group, otherMenus])
 

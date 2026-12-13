@@ -1,10 +1,13 @@
 'use client'
-import { useCallback, useEffect, useState } from 'react'
+import { Suspense, useCallback, useEffect, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { useAccount } from '@/contexts/account-context'
-import { Suspense } from 'react'
 import MergedTabs, { useMergedTab } from '@/components/layout/merged-tabs'
 import { FeatureDisabledScreen } from '@/components/feature-disabled-gate'
+import ListState from '@/components/shared/list-state'
+import { DetailPage } from '@/components/templates'
+import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
+import { clearFeatureVisibilityCache } from '@/lib/feature-visibility-cache'
 import { useFeatureVisibility } from '@/lib/use-feature-visibility'
 import type { FeatureKey } from '../../lib/feature-key'
 import AdConnectionsV8 from '@/v8/inflow-links/ad-connections'
@@ -36,10 +39,12 @@ const TAB_FEATURE: Partial<Record<string, FeatureKey>> = {
   script: 'site_tracking',
 }
 
-function InflowLinksPageHost() {
+function InflowLinksPageHost({ onRetry }: { onRetry: () => void }) {
   const { selectedAccountId } = useAccount()
   const visibility = useFeatureVisibility(selectedAccountId)
   const tab = useMergedTab(MERGED_TABS)
+  usePageTitle('サイトスクリプト', tab === 'script')
+  usePageCrumbs([{ label: 'ホーム', href: '/' }, { label: '友だち追加URL', href: '/inflow-links' }], tab === 'script')
   const params = useSearchParams()
 
   const adView = params.get('view') === 'history' ? 'history' : 'connections'
@@ -89,6 +94,14 @@ function InflowLinksPageHost() {
     ほかのページへは見出しの「広告とのつなぎ」「サイトスクリプト」と、
     数の帯の「広告連携」から行く。
   */
+  if (tab === 'script' && visibility.status !== 'ready') {
+    return <DetailPage title="サイトスクリプト">
+      <ListState kind={!selectedAccountId ? 'empty' : visibility.status === 'error' ? 'error' : 'loading'}
+        title={!selectedAccountId ? 'LINEアカウントを選んでください' : visibility.status === 'error' ? '機能設定を読み込めませんでした' : '機能設定を確認しています'}
+        description={!selectedAccountId ? '画面上部で、設定を確認するLINEアカウントを選んでください。' : visibility.status === 'error' ? 'サイト計測の利用設定を確認できませんでした。もう一度読み込んでください。' : undefined}
+        onRetry={visibility.status === 'error' ? () => { clearFeatureVisibilityCache(selectedAccountId ?? undefined); onRetry() } : undefined} />
+    </DetailPage>
+  }
   const v8List = tab === 'links' && !tabBlocked
   if (v8List) return <InflowListV8 onRouteCountChange={setLinksCount} />
   /*
@@ -116,10 +129,12 @@ function InflowLinksPageHost() {
 }
 
 export default function InflowLinksPage() {
+  const [attempt, setAttempt] = useState(0)
+  const { selectedAccountId } = useAccount()
   // useSearchParams は Suspense の中でしか使えない（静的書き出しのため）。
   return (
     <Suspense fallback={<div className="text-ink-faint p-6 text-sm">読み込み中…</div>}>
-      <InflowLinksPageHost />
+      <InflowLinksPageHost key={`${selectedAccountId}:${attempt}`} onRetry={() => setAttempt(value => value + 1)} />
     </Suspense>
   )
 }

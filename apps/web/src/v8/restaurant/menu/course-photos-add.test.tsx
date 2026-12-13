@@ -29,7 +29,7 @@ describe('コースの写真の欄', () => {
   it('枠の中の［登録メディアから選択する］で選ぶ窓を開き、枚数を枠の下に出す', async () => {
     render(<CoursePhotos accountId="acc-a" photos={[photo('m1'), photo('m2')]} disabled={false} error={null} onChange={vi.fn()} />)
     expect(screen.getByText('2 / 5枚')).toBeTruthy()
-    expect(screen.getByText(/登録メディアに入れてから使います/)).toBeTruthy()
+    expect(screen.getByTitle(/登録メディアに入れてから使います/)).toBeTruthy()
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '登録メディアから選択する' })) })
     expect(screen.getByRole('dialog', { name: 'コースの写真を選ぶ' })).toBeTruthy()
     expect(screen.getByText('選んだ 2 / 5枚')).toBeTruthy()

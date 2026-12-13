@@ -3,6 +3,8 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import Event from './event.js';
+import {CustomerStyleContext} from '../components/customer-style-scope.js';
+import type {AccountStyle} from '@line-crm/shared';
 import type { EventDetail, EventSlot, EventBookingMine } from '../lib/api.js';
 
 /**
@@ -85,19 +87,19 @@ function mine(over: Partial<EventBookingMine> = {}): EventBookingMine {
   };
 }
 
-function setup(detail: EventDetail, slots: EventSlot[], bookings: EventBookingMine[]) {
+function setup(detail: EventDetail, slots: EventSlot[], bookings: EventBookingMine[], style:AccountStyle|null=null) {
   getEvent.mockResolvedValue(detail);
   getEventSlots.mockResolvedValue({ items: slots });
   myEventBookings.mockImplementation(async (tab: 'upcoming' | 'past') =>
     tab === 'upcoming' ? { items: bookings } : { items: [] },
   );
   render(
-    <MemoryRouter initialEntries={['/events/e1?liffId=test']}>
+    <CustomerStyleContext.Provider value={style}><MemoryRouter initialEntries={['/events/e1?liffId=test']}>
       <Routes>
         <Route path="/events/:id" element={<Event />} />
         <Route path="/events/:id/confirm" element={<p>申込の確認先</p>} />
       </Routes>
-    </MemoryRouter>,
+    </MemoryRouter></CustomerStyleContext.Provider>,
   );
 }
 
@@ -275,4 +277,16 @@ it('定員のある時間だけでも一部の残席未取得を合計としな�
   expect(await screen.findByText('定員 12 席・残席は各時間で確認してください')).toBeTruthy();
     expect(screen.getByText('定員 12 席・残席は各時間で確認してください').classList.contains('font-bold')).toBe(false);
   expect(screen.queryByText(/残り 2 席（定員 12）/)).toBeNull();
+});
+
+it.each(['restaurant','salon','standard','consult','lesson','ec'] as const)('%s: 実際のイベント入口で店の3状態を表示する',async style=>{
+ for(const mode of ['both','full','none']){
+  const fullSlot=slot({id:'full-slot',remaining:0,active_count:10,starts_at:'2026-10-20T03:00:00.000Z',ends_at:'2026-10-20T04:00:00.000Z'});
+  setup(eventDetail({waitlist_enabled:mode==='both'?1:0}),[slot(),...(mode==='none'?[]:[fullSlot])],[],style);
+  await screen.findByText('秋の交流会');
+  await vi.waitFor(()=>expect(screen.queryByText('読み込んでいます')).toBeNull());
+  const full=screen.queryByRole('button',{name:/12:00.*満席/});expect(!!full).toBe(mode!=='none');
+  if(full){expect((full as HTMLButtonElement).disabled).toBe(mode==='full');if(mode==='both'){fireEvent.click(full);expect(await screen.findByRole('button',{name:'キャンセル待ちで申し込む'})).toBeTruthy();}}
+  expect(screen.getByText(style==='lesson'?'クラス':'イベント')).toBeTruthy();cleanup();
+ }
 });

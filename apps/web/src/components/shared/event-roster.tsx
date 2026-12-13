@@ -1,4 +1,7 @@
-import type { ReactNode } from 'react'
+import { Children, Fragment, isValidElement, type ReactNode } from 'react'
+import RowActionSlots from './row-action-slots'
+import Button from './button'
+import { RowMenu } from './row-actions'
 import Card from './card'
 import styles from './event-roster.module.css'
 
@@ -30,7 +33,12 @@ export function EventRosterRow({ children }: { children: ReactNode }) {
 
 /** 期限と右端の操作を同じ領域に置く。操作が増えても名前・状態の列は動かない。 */
 export function EventRosterActions({ deadline, children }: { deadline: ReactNode; children: ReactNode }) {
-  return <span role="cell" className={styles.actionCell}><span className={styles.deadline}>{deadline}</span><span className={styles.actions}>{children}</span></span>
+  const flatten = (nodes: ReactNode): ReactNode[] => Children.toArray(nodes).flatMap(node => isValidElement<{ children?: ReactNode }>(node) && node.type === Fragment ? flatten(node.props.children) : [node])
+  const actions = flatten(children)
+  const menu = actions.filter(node => isValidElement(node) && node.type === RowMenu)
+  const primary = actions.filter(node => isValidElement<{ variant?: string }>(node) && node.type === Button && node.props.variant === 'primary')
+  const other = actions.filter(node => !menu.includes(node) && !primary.includes(node))
+  return <span role="cell" className={styles.actionCell}><span className={styles.deadline}>{deadline}</span><RowActionSlots slots={[other, primary, menu]} /></span>
 }
 
 export function EventAttendanceSummary({ attended, noShow, before }: { attended: number | null; noShow: number | null; before: number | null }) {

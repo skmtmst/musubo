@@ -71,94 +71,11 @@
   overflow-y: auto;
 }
 
-.listWrap {
-  display: flex;
-  flex-direction: column;
-  gap: var(--tpl-op-section-gap);
-  padding-inline: var(--space-24);
-}
-
-.list {
-  display: flex;
-  min-width: 0;
-  flex: 1;
-  flex-direction: column;
-  gap: var(--tpl-op-me-gap);
-}
-
 /* 作る画面の入力の縦の並び（型 CreatePage の本文の中）。 */
 .formPage {
   display: flex;
   flex-direction: column;
   gap: var(--tpl-op-row-gap);
-}
-
-/* 作った行の光らせ（?highlight= で戻ってきたとき。表の共通部品と同じ洗い出し）。 */
-.row[data-highlight='true'] {
-  background: var(--polish-selection-bg);
-  border-radius: var(--radius-mini);
-}
-
-.listHead {
-  display: flex;
-  align-items: center;
-  gap: var(--tpl-op-auth-field-gap);
-}
-
-.row {
-  height: var(--tpl-op-dash-alert-h);
-}
-
-.subject {
-  display: flex;
-  flex-direction: column;
-  gap: var(--tpl-op-dash-stat-gap);
-}
-
-.subjectText {
-  overflow: hidden;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.sub {
-  overflow: hidden;
-  color: var(--color-ink-faint);
-  font-size: var(--text-micro);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.colTo {
-  width: var(--tpl-op-mem-state-w);
-}
-
-.colState {
-  width: var(--tpl-op-ann-state-w);
-}
-
-.colRead {
-  width: var(--tpl-op-ann-state-w);
-}
-
-.colLine {
-  width: var(--tpl-op-ann-ops-w);
-}
-
-.colOps {
-  width: var(--tpl-op-ann-ops-w);
-}
-
-.faint {
-  color: var(--color-ink-faint);
-}
-
-/* --- 送る前の確認 --- */
-.confirm {
-  display: flex;
-  flex-direction: column;
-  gap: var(--tpl-op-section-gap);
 }
 
 .facts {

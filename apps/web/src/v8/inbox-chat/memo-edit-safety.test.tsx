@@ -1,11 +1,43 @@
 // @vitest-environment happy-dom
 import { useState } from 'react'
-import { act, cleanup, renderHook } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { ChatDetail } from '@/lib/api'
+import { SaveErrorField, SaveErrorScope } from '@/components/shared/save-form-errors'
 import { useInboxActions } from './use-inbox-actions'
 vi.mock('@/lib/staff-role', () => ({ useStaffRole: () => 'owner' }))
 afterEach(cleanup)
+it('メモの保存失敗を欄へ返し、入力内容と未保存状態を保つ', async () => {
+  const { verifiedStaffRole } = await import('@/test-utils/verified-staff-role')
+  const { api } = await import('@/lib/api')
+  verifiedStaffRole('owner')
+  const update = vi.spyOn(api.chats, 'update').mockRejectedValue({ status: 422, fields: { notes: 'メモを短くしてください' } })
+  function Editor() {
+    const actions = useInboxActions({ selectedAccountId: 'A', selectedChatId: 'chat', chatDetail: { id: 'chat', notes: '', revision: 1 } as ChatDetail, setChatDetail: vi.fn(), setChats: vi.fn(), loadChatDetail: vi.fn(), loadChats: vi.fn(), setError: vi.fn() })
+    return <SaveErrorScope errors={actions.saveErrors}>
+      <SaveErrorField names={['notes']}><textarea aria-label="内部メモ" value={actions.memoDraft} onChange={event => actions.setMemoDraft(event.target.value)} /></SaveErrorField>
+      <button onClick={() => void actions.handleSaveMemo()}>保存</button>
+      <output>{actions.hasUnsavedMemos ? '未保存' : '保存済み'}</output>
+    </SaveErrorScope>
+  }
+  try {
+    render(<Editor />)
+    const input = screen.getByRole('textbox', { name: '内部メモ' }) as HTMLTextAreaElement
+    fireEvent.change(input, { target: { value: '残すメモ' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    const reason = await screen.findByText('メモを短くしてください')
+    expect(input.getAttribute('aria-invalid')).toBe('true')
+    expect(input.getAttribute('aria-describedby')).toContain(reason.id)
+    expect(input.value).toBe('残すメモ')
+    expect(screen.getByText('未保存')).toBeTruthy()
+    expect(update).toHaveBeenCalledWith('chat', { notes: '残すメモ', revision: 1 })
+    fireEvent.change(input, { target: { value: '短いメモ' } })
+    expect(screen.queryByText('メモを短くしてください')).toBeNull()
+  } finally {
+    verifiedStaffRole(null)
+    vi.restoreAllMocks()
+  }
+})
 it('メモ編集中の定期取得では下書きと編集開始時の版を保ち、保存時の競合を検出できる', () => {
   const { result } = renderHook(() => {
     const [detail, setDetail] = useState({ id: 'chat', notes: '元のメモ', revision: 1 } as ChatDetail)

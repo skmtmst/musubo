@@ -1,4 +1,6 @@
 'use client'
+import PageLoadFrame from '@/components/templates/page-load-frame'
+
 
 import { guideDraftKey, readGuideDraft, writeGuideDraft } from '@/lib/scoped-guide-draft'
 import { storedStringList } from '@/lib/stored-json'
@@ -369,10 +371,10 @@ function MenuEditBody() {
     </div>
   ), [course, editing])
 
-  if (!selectedAccountId) return <ListState kind="empty" title="アカウントを選択してください。" />
-  if (state === 'loading') return <ListState kind="loading" title="メニューを読み込んでいます" />
-  if (state === 'error') return <ListState kind="error" title="メニューを読み込めませんでした" onRetry={() => void load()} />
-  if (id && !editing) return <TargetMissing kind="unspecified" title="このメニューは見つかりません" description="一覧から、変更するメニューを選び直してください。" backHref={LIST_HREF} backLabel="メニュー管理へ戻る" />
+  if (!selectedAccountId) return <PageLoadFrame title={title}>{<ListState kind="empty" title="アカウントを選択してください。" />}</PageLoadFrame>
+  if (state === 'loading') return <PageLoadFrame title={title}>{<ListState kind="loading" title="メニューを読み込んでいます" />}</PageLoadFrame>
+  if (state === 'error') return <PageLoadFrame title={title}>{<ListState kind="error" title="メニューを読み込めませんでした" onRetry={() => void load()} />}</PageLoadFrame>
+  if (id && !editing) return <PageLoadFrame title={title}>{<TargetMissing kind="unspecified" title="このメニューは見つかりません" description="一覧から、変更するメニューを選び直してください。" backHref={LIST_HREF} backLabel="メニュー管理へ戻る" />}</PageLoadFrame>
 
   const draftItem = editing?.status === 'draft'
   const durationOptions = !draft.duration
@@ -529,5 +531,5 @@ function MenuEditBody() {
 }
 
 export default function RestaurantMenuEditPage() {
-  return <Suspense fallback={<ListState kind="loading" />}><PageResourceScope queryKeys={['id', 'store']}><MenuEditBody /></PageResourceScope></Suspense>
+  return <Suspense fallback={<PageLoadFrame title="メニューを編集"><ListState kind="loading" /></PageLoadFrame>}><PageResourceScope queryKeys={['id', 'store']}><MenuEditBody /></PageResourceScope></Suspense>
 }

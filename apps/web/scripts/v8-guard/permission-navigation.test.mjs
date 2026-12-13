@@ -184,7 +184,14 @@ for (const width of [1152, 1440]) for (const delay of [0, 600]) {
         await tabs(`スタイル ${style}`)
         // EC専用の入口はECを選び済みのときだけ現れる。その条件で元の切り替えも見張る。
         if (style === 'ec') for (const path of ['/templates', '/settings/customer-look', '/ec-commerce']) {
-          const link = page.locator(`a[href="${path}"]:visible`).first()
+          // 白い板が狭いと設定の目次は畳まれる。実際の入口から開いて移動する。
+          if (path === '/ec-commerce') {
+            const toggle = page.getByRole('button', { name: '設定内の移動', exact: true })
+            if (await toggle.isVisible()) await toggle.click()
+          }
+          const link = path === '/ec-commerce'
+            ? page.getByRole('navigation', { name: '設定の中のメニュー', exact: true }).locator(`a[href="${path}"]`).first()
+            : page.locator(`a[href="${path}"]:visible`).first()
           await link.waitFor()
           await observe(`EC 画面間 ${path}`, () => link.click(), path)
         }

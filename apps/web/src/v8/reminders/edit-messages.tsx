@@ -1,6 +1,8 @@
 'use client'
 
 import InterpolationInput from '@/components/shared/interpolation-input'
+import { contentExcerpt } from '@/lib/broadcast-summary'
+
 import { PreviewFirst } from '@/components/templates/preview-first'
 
 import { StageFrame } from './edit-model'
@@ -149,7 +151,7 @@ export function MessagesStageV8({
       chip={selectedStep ? formatMd(exampleSendAt(selectedStep, settings.deliveryMode, sampleBase.current)) : '通知はまだありません'}
       empty={!selectedStep}
       hasSampledBody={Boolean(selectedStep?.messageContent.trim())}
-      message={selectedStep ? (selectedStep.messageContent ? fillPreviewSample(selectedStep.messageContent).text : '本文を入力すると、ここに表示例が出ます。') : undefined}
+      message={selectedStep ? (selectedStep.messageContent ? fillPreviewSample(selectedStep.messageType === 'text' ? selectedStep.messageContent : contentExcerpt(selectedStep.messageType, selectedStep.messageContent, 160)).text : '本文を入力すると、ここに表示例が出ます。') : undefined}
     />
   )
 
@@ -266,7 +268,7 @@ export function MessagesStageV8({
                   </>
                 ) : (
                   <button type="button" className={styles.stepPreview} onClick={() => setSelectedStepId(step.stableStepId)}>
-                    {(step.messageContent || '本文はまだありません').split('\n')[0]}…
+                    {contentExcerpt(step.messageType, step.messageContent, 120) || '本文はまだありません'}{step.messageType === 'text' ? '…' : null}
                   </button>
                 )}
               </div>

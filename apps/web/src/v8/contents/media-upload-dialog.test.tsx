@@ -146,8 +146,8 @@ describe('メディアを入れる窓', () => {
   it('LINEで送れる大きさと、保存先へ直接送ることを先に書く', async () => {
     await render()
     const text = dialog().textContent ?? ''
-    expect(text).toContain('音声 MP3・M4A：200MBまで')
-    expect(text).toContain('動画 MP4：200MBまで')
+    expect(text).toContain('（MP3・M4A・200MB まで）')
+    expect(text).toContain('（MP4・200MB まで）')
     expect(text).toContain('大きなファイルも管理画面を経由せず、保存先へ直接送ります。')
   })
 

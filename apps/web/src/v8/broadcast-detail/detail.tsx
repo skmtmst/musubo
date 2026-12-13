@@ -894,6 +894,7 @@ function ApprovalBox({
   scheduledLabel: string | null
 }) {
   const [reason, setReason] = useState('')
+  const [reasonAttempted, setReasonAttempted] = useState(false)
   const { status, note, requestedAt, rejectReason } = state.approval
   if (status === 'rejected' || status === 'expired') {
     return (
@@ -930,7 +931,7 @@ function ApprovalBox({
       </dl>
       {mine ? (
         <>
-          <div className={styles.field}><Field label="差し戻すときの理由" htmlFor="approval-reject-reason" required><SaveErrorField names={["reason"]}><TextField
+          <div className={styles.field}><Field label="差し戻すときの理由" htmlFor="approval-reject-reason" required error={reasonAttempted && !reason.trim() ? '保存できません。差し戻す理由を入力してください。' : undefined}><SaveErrorField names={["reason"]}><TextField
               id="approval-reject-reason"
               maxLength={1000}
               value={reason}
@@ -940,8 +941,8 @@ function ApprovalBox({
           {approval.message ? <p className={styles.error}>{approval.message}</p> : null}
           <div className={styles.approvalButtons}>
             <Button
-              onClick={() => approval.onReject(reason)}
-              disabled={approval.busy || reason.trim() === ''}
+              onClick={() => { setReasonAttempted(true); if (reason.trim()) approval.onReject(reason); else document.getElementById('approval-reject-reason')?.focus() }}
+              disabled={approval.busy}
               title={reason.trim() === '' ? '差し戻すときは理由が要ります' : undefined}
             >
               <Undo2 aria-hidden="true" />
