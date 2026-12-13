@@ -1837,3 +1837,5 @@
 
 - [フォームと追加時配信の一覧](release-log/unreleased/0000-kenta-fix-ds101.md)
 - [リンクの見え方の窓における初期設定に戻す範囲修正の反映履歴](release-log/unreleased/0000-kenta-gw18-3.md) — 反映履歴、確認 2026-12-13。
+
+- [画面の列車F3の反映履歴](release-log/unreleased/0000-kenta-train-f3-1214.md)
