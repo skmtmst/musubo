@@ -307,6 +307,9 @@ export default function TemplateDetailV8() {
         category: template.category,
         messageType: inUseVersion.messageType ?? template.messageType,
         messageContent: inUseVersion.messageContent,
+        messageBubbles: inUseVersion.messageBubbles ?? null,
+        question: inUseVersion.question ?? null,
+        questionStatus: 'draft',
         folderId: template.folderId ?? null,
         ...(inUseVersion.carouselActions !== undefined ? { carouselActions: inUseVersion.carouselActions } : {}),
         ...(inUseVersion.carouselTapLimitMode === 'none' || inUseVersion.carouselTapLimitMode === 'once' ? { carouselTapLimitMode: inUseVersion.carouselTapLimitMode } : {}),
@@ -359,6 +362,7 @@ export default function TemplateDetailV8() {
 
   const editHref = template.question
     ? `/templates/questions/new?id=${encodeURIComponent(id)}`
+    : template.messageType === 'carousel' ? `/templates/carousel?id=${encodeURIComponent(id)}`
     : `/templates/edit?id=${encodeURIComponent(id)}${template.messageType === 'imagemap' && /"video"\s*:/.test(draftContent) ? '&kind=rich_video' : ''}`
   const folderLabel = !template.folderId ? '未分類' : folderStatus === 'loading' ? '読み込み中…' : folderStatus === 'error' ? 'フォルダを確認できません' : folderName ?? template.category
   const insertions = insertionNames(draftContent)
