@@ -196,12 +196,23 @@ test('組5: 選んだ店の公開クーポンIDを保存し、配り先の公開
  for(const a of ['a1','a2'])fixture.raw.prepare("INSERT INTO broadcast_message_assets(id,line_account_id,kind,name,payload_json,published_version,created_at,updated_at) VALUES (?,?,'coupon','特典',?,1,'2026-10-16','2026-10-16')").run('coupon-'+a,a,JSON.stringify({description:'特典 '+a,startsAt:'2026-01-01',endsAt:'2027-01-01'}));
  const definition={...auto,settings:{...auto.settings,responseType:'coupon',responseContent:JSON.stringify({assetId:'coupon-a1'})},references:[{sourceId:'coupon-a1',kind:'coupon',name:'特典',accountId:'a1'}]};
  const id=await create('auto_reply',definition);
+ const saved=fixture.raw.prepare('SELECT definition_json FROM hq_template_versions WHERE template_id=?').get(id) as {definition_json:string};
+ expect(JSON.parse(saved.definition_json).settings.responseContent).toBe(definition.settings.responseContent);
  const p=await req(`/${id}/preflight`,'POST',{accountIds:['a2']});expect(p.status,JSON.stringify(p.body)).toBe(200);
  expect((await distribute(id,p.body.data)).body.data.status).toBe('completed');
  const settings=JSON.parse((fixture.raw.prepare('SELECT definition_snapshot FROM auto_reply_versions').get() as {definition_snapshot:string}).definition_snapshot);
  expect(JSON.parse(settings.responseContent)).toMatchObject({assetId:'coupon-a2',description:'特典 a2'});
  fixture.raw.exec("UPDATE broadcast_message_assets SET published_version=0 WHERE id='coupon-a2'");
  expect((await req(`/${id}/preflight`,'POST',{accountIds:['a2']})).status).toBe(409);
+});
+
+test.each(['unpublished','missing','wrong_account','invalid_payload'] as const)('クーポン参照の保存は利用できない公開内容を拒否する: %s',async invalid=>{
+ const payload=invalid==='invalid_payload'?{}:{description:'特典',startsAt:'2026-01-01',endsAt:'2027-01-01'};
+ if(invalid!=='missing')fixture.raw.prepare("INSERT INTO broadcast_message_assets(id,line_account_id,kind,name,payload_json,published_version,created_at,updated_at) VALUES ('coupon-a1','a1','coupon','特典',?,?,'2026-10-16','2026-10-16')")
+  .run(JSON.stringify(payload),invalid==='unpublished'?0:1);
+ const definition={...auto,settings:{...auto.settings,responseType:'coupon',responseContent:JSON.stringify({assetId:'coupon-a1',description:'偽の内容',startsAt:'2026-01-01',endsAt:'2027-01-01'})},references:[{sourceId:'coupon-a1',kind:'coupon',name:'特典',accountId:invalid==='wrong_account'?'a2':'a1'}]};
+ expect((await req('','POST',{type:'auto_reply',name:'特典',definition,requestId:crypto.randomUUID()})).status).toBe(422);
+ expect(fixture.raw.prepare('SELECT COUNT(*) n FROM hq_templates').get()).toEqual({n:0});
 });
 
 test('組5: 後の処理の通知先は同名の店設定の版へ固定する',async()=>{

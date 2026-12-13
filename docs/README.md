@@ -1919,3 +1919,5 @@
 
 - [受信箱と統括テンプレートの共通化の履歴](release-log/unreleased/0000-kenta-insert-pattern-fix.md)
 - [受信箱の検査と既読権限の修正履歴](release-log/unreleased/0000-kenta-inbox-worker-checks.md) — 反映履歴、確認 2026-12-14。
+
+- [統括のクーポン参照の保存修正履歴](release-log/unreleased/0000-kenta-hq-coupon-reference-validation.md) — 反映履歴、確認 2026-12-14。
