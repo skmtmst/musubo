@@ -334,7 +334,7 @@ function InflowCreate() {
   const scenarioNames = new Map(scenarios.map((scenario) => [scenario.id, scenario.name] as const))
   const templateNames = new Map(templates.map((template) => [template.id, template.name] as const))
   const poolNames = new Map(pools.map((pool) => [pool.id, pool.name] as const))
-  const poolName = poolId ? poolNames.get(poolId) ?? '（このアカウントにありません）' : 'メインプールで自動振り分け'
+  const poolName = poolId ? poolNames.get(poolId) ?? '（このアカウントにありません）' : '既定のアカウントグループで振り分ける'
   const afterAdd = (tag: string | null, intro: string | null, scenario: string | null) =>
     [tag ? `タグ「${tag}」` : null, intro ? `テンプレート「${intro}」` : null, scenario ? `シナリオ「${scenario}」` : null]
       .filter(Boolean).join('＋') || '何もしない'
@@ -357,7 +357,7 @@ function InflowCreate() {
     {
       label: '追加先',
       mine: poolName,
-      saved: conflict.poolId ? poolNames.get(conflict.poolId) ?? '（このアカウントにありません）' : 'メインプールで自動振り分け',
+      saved: conflict.poolId ? poolNames.get(conflict.poolId) ?? '（このアカウントにありません）' : '既定のアカウントグループで振り分ける',
     },
     { label: 'クーポン', mine: describeCoupon(coupon.couponEnabled, coupon.couponAssetId, coupon.couponAudience), saved: describeCoupon(conflict.couponEnabled, conflict.couponAssetId, conflict.couponAudience),
       different: coupon.couponEnabled !== Boolean(conflict.couponEnabled) || (coupon.couponEnabled && (coupon.couponAssetId !== conflict.couponAssetId || coupon.couponAudience !== (conflict.couponAudience ?? 'new_friends'))) },
@@ -501,7 +501,7 @@ function InflowCreate() {
             aria-label="友だちの追加先アカウント"
             size="full"
             options={[
-              { value: '', label: 'メインプールで自動振り分け' },
+              { value: '', label: '既定のアカウントグループで振り分ける' },
               ...pools.map((pool) => ({ ...entityOptionMetadata(pool), value: pool.id, label: pool.name })),
             ]}
           /></SaveErrorField>
