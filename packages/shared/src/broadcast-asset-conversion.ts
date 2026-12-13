@@ -103,7 +103,7 @@ function httpsUrl(value: string): boolean {
  * 保存はできるが、そのままでは配信できないことは変換（convertBroadcastAsset）
  * が保存・送信の直前で具体的に指摘する。
  */
-export function validateAssetPayload(kind: BroadcastAssetKind, payload: AssetPayloadInput): string | null {
+export function validateAssetPayload(kind: BroadcastAssetKind, payload: AssetPayloadInput, options:{template?:boolean}={}): string | null {
   const extrasError = validateTapExtrasTree(payload);
   if (extrasError) return extrasError;
   if (kind === 'card_message') {
@@ -122,7 +122,7 @@ export function validateAssetPayload(kind: BroadcastAssetKind, payload: AssetPay
   }
   if (kind === 'rich_message') {
     if (!text(payload.imageUrl)) return '画像を設定してください';
-    if (payload.tapAreas !== undefined) return richMessageActions(payload, Number((payload.baseSize as { height?: number } | undefined)?.height ?? 1040)).error ?? null;
+    if (payload.tapAreas !== undefined) return richMessageActions(payload, Number((payload.baseSize as { height?: number } | undefined)?.height ?? 1040),options.template).error ?? null;
     return null;
   }
   if (kind === 'coupon') return couponPayloadError(payload);

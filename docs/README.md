@@ -2,7 +2,7 @@
 - [メール通知スイッチのつなぎ込みの修正履歴](release-log/unreleased/510-claude-notify-switch-wiring.md)
 - [LINE接続マニュアルと入力数の修正履歴](release-log/unreleased/513-kenta-line-connect-manual.md)
 - [差し込み選択の対象欄](insertion-editor-surfaces-1212.md)
-- [残りの本文・カード編集欄への接続履歴](release-log/unreleased/0000-kenta-insert-d8-1212.md)
+- [残りの本文・カード編集欄への接続履歴](release-log/unreleased/0000-kenta-insert-d8.md)
 - [本文編集の差し込み選択を共通化した履歴](release-log/unreleased/0000-kenta-insert-d7-1212.md)
 - [差し込みの共通選択部品の追加履歴](release-log/unreleased/0000-kenta-insert-d4-1212.md)
 - [W3のブラウザCI失敗の原因と修正](w3-browser-ci-fixes-1212.md)
@@ -61,6 +61,9 @@
 各文章の頭は用途・正本か説明か・最後に確かめた日を示します。今回の確認日は役割・入口・ローカル参照を確かめた日で、稼働環境の設定や全事実を再検証した日ではありません。保護された文書と反映履歴は既存の本文・日付を保ちます。画像・データ・実行時の基準表は内容を壊さず、この入口と棚卸し一覧に役割・確認日を載せます。
 
 新しい文書や図を追加・移動したら、この一覧にも一度だけ登録してください。`pnpm exec tsx scripts/docs/check.ts` で未掲載・重複・ローカルリンクの欠落を検査します。コード例・外部URL・アプリの画面URLはファイルリンクと分けます。最初の引き継ぎはSTART-HEREから読みます。存在しない行き先は置きません。
+
+- [店の3経路受信箱のAPI契約](api/inbox-channels.md)
+- [店の受信箱の経路切替の追加履歴](release-log/unreleased/0000-kenta-inbox-i3-1212.md)
 
 - [受信箱のタグの連続追加を修正](release-log/unreleased/443-kenta-inbox-panel-tag-1211.md)
 
@@ -1842,6 +1845,14 @@
 - [受信箱の差し込み候補の所属店確認](release-log/unreleased/0000-kenta-inbox-store-scope-1212.md)
 - [差し込み文面の保存と送信の反映履歴](release-log/unreleased/0000-kenta-insert-d5-1212.md)
 
+- [Instagram受信箱のAPI契約](api/instagram-inbox.md)
+- [Instagram受信箱の追加履歴](release-log/unreleased/0000-kenta-inbox-i1-1212.md)
+
+- [Instagram受信箱の画面（I4）](release-log/unreleased/0000-kenta-inbox-i4-1212.md)：タブと会話・返信期限・結果不明の表示。
+
+- [店メールの設定と受信箱・共有メールの入口（I5）](release-log/unreleased/0000-kenta-inbox-i5-1212.md)。
+
+- [受信箱の3媒体一覧と経路札（I6）](release-log/unreleased/0000-kenta-inbox-i6-1212.md)。
 - [配信・通知の差し込みの反映履歴](release-log/unreleased/0000-kenta-insert-d6.md)
 - [統括の店別差し込みの反映履歴](release-log/unreleased/0000-kenta-insert-d9-1213.md)
 - [テンプレート編集の空プレビュー修正（DS-056）](release-log/unreleased/0000-kenta-template-empty-preview-ds056-1212.md)

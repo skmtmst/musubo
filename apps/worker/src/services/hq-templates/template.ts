@@ -276,7 +276,7 @@ export function parseMessageTemplateDefinition(value: unknown): MessageTemplateD
   let asset: MessageTemplateDefinition['asset'];
   if (root.asset !== undefined) {
     const value=object(root.asset),payload=object(value.payload);
-    if (!isBroadcastAssetKind(value.kind) || validateAssetPayload(value.kind,payload)) throw new TemplateHqTemplateError('INVALID_DEFINITION',422);
+    if (!isBroadcastAssetKind(value.kind) || validateAssetPayload(value.kind,payload,{template:true})) throw new TemplateHqTemplateError('INVALID_DEFINITION',422);
     if (card) throw new TemplateHqTemplateError('INVALID_DEFINITION',422);
     // 店の保存と同じ共有型・検査を使い、配布先でIDを取り直す。
     if(value.kind==='research' && payload.questions===undefined) throw new TemplateHqTemplateError('INVALID_DEFINITION',422);

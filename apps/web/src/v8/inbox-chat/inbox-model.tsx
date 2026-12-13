@@ -1,4 +1,5 @@
 'use client'
+import { inboxChatKey } from './inbox-channel-identity'
 
 import { SUPPORT_STATUS_ORDER, SUPPORT_STATUS_LABELS } from '@/components/shared/status-pill'
 import { type ChatDetail as ApiChatDetail,type ChatListItem } from '@/lib/api';
@@ -6,7 +7,6 @@ import { formatDateTime } from '@/lib/format';
 import { jstCalendar,jstDate } from '@/lib/jst-datetime';
 import { type PendingAttachmentView } from '@/v8/inbox-chat/attachment-chip';
 import type { ChatAttachment } from '@line-crm/shared';
-import styles from './list-parts.module.css';
 import { type InboxSavedViewConditions } from './saved-view-types';
 
 export type Chat = ChatListItem
@@ -40,7 +40,8 @@ export interface EmailInboxItem {
 }
 
 /** 受信箱一覧の続きを読む位置。口の並び（未読が先・新しい順）と同じ3点。 */
-export type ListCursor = { at: string; id: string; unread: 0 | 1 }
+export type { ListCursor } from './inbox-list-cursor'
+import type { ListCursor } from './inbox-list-cursor'
 
 /** 一覧の並び。既定は未読が先。`latest` は未読を先にせず新しい順だけ。URL の `?sort=` に残す。 */
 export type InboxSort = 'unread_first' | 'latest'
@@ -76,19 +77,7 @@ export type InboxSavedView = {
   matchCount?: number | null
 }
 
-export function ChannelBadge({ channel }: { channel: 'line' | 'email' }) {
-  return channel === 'line' ? (
-    <span className={`bg-accent-deep text-on-accent inline-flex h-5 min-w-8 items-center justify-center rounded-mini px-1.5 text-micro font-medium ${styles.channelBadge}`}>
-      LINE
-    </span>
-  ) : (
-    <span
-      className={`bg-canvas-sunken text-ink-secondary border-hairline inline-flex h-5 min-w-8 items-center justify-center rounded-mini border px-1.5 text-micro font-medium ${styles.channelBadge}`}
-    >
-      メール
-    </span>
-  )
-}
+export { default as ChannelBadge } from '@/components/shared/inbox-channel-badge'
 
 // 一覧の1ページ件数。worker 側の上限(MAX_LIST_LIMIT=200)と揃える。
 // 300 のままだと API が200件に丸めるのに画面は300件で「続き」を判定し、
@@ -108,7 +97,7 @@ export function toListCursor(
 }
 
 /** 対応が必要な会話の行き先（ID27「いちばん古い会話を開く」）。 */
-export type OldestAttentionTarget = { kind: 'chat'; id: string } | { kind: 'email'; threadId: string }
+export type OldestAttentionTarget = { kind: 'chat'; id: string; channel?: ChatListItem['channel']; key?: string } | { kind: 'email'; threadId: string }
 
 /*
  * LINE とメールを混ぜて、まだ対応していない物のうち最も古い物を選ぶ。
@@ -116,7 +105,7 @@ export type OldestAttentionTarget = { kind: 'chat'; id: string } | { kind: 'emai
  * メールは未読だけを見る。時刻が無い・読めない物は選ばない。
  */
 export function oldestAttentionTarget(
-  chats: Pick<ChatListItem, 'id' | 'status' | 'lastMessageAt'>[],
+  chats: (Pick<ChatListItem, 'id' | 'status' | 'lastMessageAt'> & Partial<Pick<ChatListItem, 'channel' | 'lineAccountId' | 'friendId' | 'instagramId' | 'threadId' | 'connectionId'>>)[],
   emails: Pick<EmailInboxItem, 'threadId' | 'isUnread' | 'lastMessageAt' | 'lastIncomingAt'>[],
 ): OldestAttentionTarget | null {
   let bestAt = Number.POSITIVE_INFINITY
@@ -131,7 +120,7 @@ export function oldestAttentionTarget(
   }
   for (const chat of chats) {
     if (chat.status !== 'unread') continue
-    consider(chat.lastMessageAt, { kind: 'chat', id: chat.id })
+    consider(chat.lastMessageAt, { kind: 'chat', id: chat.id, ...(chat.channel ? { channel: chat.channel, key: inboxChatKey(chat) } : {}) })
   }
   for (const mail of emails) {
     if (!mail.isUnread) continue
@@ -276,7 +265,7 @@ export const SAVED_VIEW_URL_KEY = 'savedView'
  * 保存検索を選んだあとは `savedView=<id>` を channel と一緒に残す。
  * URLが条件を持たないと、再読込・共有のたびに絞り込みが失われるため。
  */
-export function buildInboxUrl(channel: 'all' | 'line' | 'email', savedViewId: string | null): string {
+export function buildInboxUrl(channel: 'all' | 'line' | 'instagram' | 'email', savedViewId: string | null): string {
   const query = new URLSearchParams()
   if (channel !== 'all') query.set('channel', channel)
   if (savedViewId) query.set(SAVED_VIEW_URL_KEY, savedViewId)
@@ -291,10 +280,10 @@ export function buildInboxUrl(channel: 'all' | 'line' | 'email', savedViewId: st
 export function draftKeyOf(accountId: string | null | undefined, chatId: string | null | undefined): string {
   return `${accountId ?? ''}\u001f${chatId ?? ''}`
 }
-export const CHANNELS = [{ key: 'all', label: 'すべて' }, { key: 'line', label: 'LINE' }, { key: 'email', label: 'メール' }] as const
+export const CHANNELS = [{ key: 'all', label: 'すべて' }, { key: 'line', label: 'LINE' }, { key: 'instagram', label: 'Instagram' }, { key: 'email', label: 'メール' }] as const
 
-export function resolveInboxChannel(requested: string | null, _emailInboxEnabled: boolean): 'all' | 'line' | 'email' {
-  return requested === 'line' || requested === 'email' ? requested : 'all'
+export function resolveInboxChannel(requested: string | null, _emailInboxEnabled: boolean): 'all' | 'line' | 'instagram' | 'email' {
+  return requested === 'line' || requested === 'email' || requested === 'instagram' ? requested : 'all'
 }
 export const CORRECTION_TEMPLATE = '先ほどのメッセージに誤りがありました。正しくは次のとおりです。\n'
 export type PendingAttachment = PendingAttachmentView & { file: File; job: number; attachment?: ChatAttachment }

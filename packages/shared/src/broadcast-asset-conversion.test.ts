@@ -152,3 +152,10 @@ it('札1文字で保存検査したカードも原文の安定IDを保持し、�
   expect(convertBroadcastAsset('card_message','見本',payload).ok).toBe(false);
   expect(convertBroadcastAsset('card_message','見本',{cards:[{title:'見本',description:'見本',actionType:'message',actionLabel:'あ'.repeat(21),actionText:'見本'}]}).ok).toBe(false);
 });
+
+it('素材編集中の長い参照は札として検査し、送信時は実値の長さを調べる',()=>{
+  const token='{{answer:sample-form:sample-question}}';
+  const payload={baseSize:{width:1040,height:1040},tapAreas:[{x:0,y:0,width:100,height:100,actionType:'message',value:token.repeat(20)}]};
+  expect(validateAssetPayload('rich_message',{...payload,imageUrl:'https://example.invalid/sample.png'},{template:true})).toBeNull();
+  expect(validateAssetPayload('rich_message',{...payload,imageUrl:'https://example.invalid/sample.png'})).not.toBeNull();
+});

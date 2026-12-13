@@ -1,12 +1,14 @@
 'use client'
 
+import { useInboxInterpolation } from '@/components/shared/use-inbox-interpolation'
+import InterpolationPicker from '@/components/shared/interpolation-picker'
 import { useInboxPreview } from './use-reservation-warning'
 import { InboxResolvedText, InboxUnresolvedNotice } from './send-preview'
 import { CHAT_INSERT_TOKENS } from './chat-inserts'
-import { InsertText } from '@/components/shared/insert-text-field'
+import { MessageBody } from '@/components/shared/message-insert-row'
+import { InsertText, type InsertTextFieldHandle } from '@/components/shared/insert-text-field'
 import { terms } from '@/lib/terms'
-import { useEffect, useRef, useState } from 'react'
-import { api } from '@/lib/api'
+import { useRef } from 'react'
 import TemplatePicker from '@/components/chats/template-picker';
 import Button from '@/components/shared/button';
 import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason';
@@ -34,26 +36,22 @@ type Props = Pick<ConversationProps, 'dropOver' | 'setDropOver' | 'handlePickAtt
 export default function InboxReplyComposer({ dropOver, setDropOver, handlePickAttachment, chatPollStalled, setChatPollRetryKey, setShowTemplatePicker, showComposerOptions, setShowComposerOptions, showMemoEditor, setShowMemoEditor, sendMode, setSendMode, memoPopoverRef, memoDraft, setMemoDraft, memoError, closeMemoEditor, handleSaveMemo, memoSaving, chatDetail, quotedMessage, setQuotedMessage, pendingImage, setImagePreviewOpen, pendingImageMeta, imageInputRef, imageUploading, clearPendingImage, pendingAttachment, sending, scheduling, clearPendingAttachment, retryAttachment, textareaRef, tokenNames, messageContent, setMessageContent, handleKeyDown, isComposingRef, messageOverLimit, messageLength, selectedChatId, imageError, staffRole, selectedAccountId, senderId, setSenderId, setShowSchedulePanel, showSchedulePanel, scheduledSends, handleSendMessage, scheduleInput, setScheduleInput, handleScheduleSend, sendError, error, scheduledSendsFailed, loadScheduledSends, handleReschedule, handleCancelScheduled, showTemplatePicker, setPendingPack, pendingPack, handleSendPack }: Props) {
   const preview = useInboxPreview(selectedChatId, messageContent)
   const friendId = chatDetail?.id === selectedChatId ? chatDetail.friendId : null
-  const scheduleContext = useRef({ accountId: selectedAccountId, chatId: selectedChatId, friendId, generation: 0 })
-  if (scheduleContext.current.accountId !== selectedAccountId || scheduleContext.current.chatId !== selectedChatId || scheduleContext.current.friendId !== friendId) {
-    scheduleContext.current = { accountId: selectedAccountId, chatId: selectedChatId, friendId, generation: scheduleContext.current.generation + 1 }
+  const conversationAccountId = chatDetail?.id === selectedChatId ? chatDetail.lineAccountId ?? null : null
+  const scheduleContext = useRef({ conversationAccountId, accountId: selectedAccountId, chatId: selectedChatId, friendId, generation: 0 })
+  if (scheduleContext.current.accountId !== selectedAccountId || scheduleContext.current.chatId !== selectedChatId || scheduleContext.current.friendId !== friendId || scheduleContext.current.conversationAccountId !== conversationAccountId) {
+    scheduleContext.current = { conversationAccountId, accountId: selectedAccountId, chatId: selectedChatId, friendId, generation: scheduleContext.current.generation + 1 }
   }
   const scheduleScopeRef = useRef<{ generation: number } | null>(null)
   if (!showSchedulePanel) scheduleScopeRef.current = null
   else if (!scheduleScopeRef.current) scheduleScopeRef.current = { generation: scheduleContext.current.generation }
   const scheduleScope = scheduleScopeRef.current
-  const [scheduleTarget, setScheduleTarget] = useState<{ scope: { generation: number }; chatId: string; friendId: string; accountId: string | null } | null>(null)
-  useEffect(() => {
-    if (!showSchedulePanel || !scheduleScope || !selectedChatId || !friendId) return
-    let active = true
-    void api.friends.get(friendId).then((response) => {
-      if (active) setScheduleTarget({ scope: scheduleScope, chatId: selectedChatId, friendId, accountId: response.success ? response.data.lineAccountId ?? null : null })
-    }).catch(() => {
-      if (active) setScheduleTarget({ scope: scheduleScope, chatId: selectedChatId, friendId, accountId: null })
-    })
-    return () => { active = false }
-  }, [showSchedulePanel, scheduleScope, selectedChatId, friendId])
+  const scheduleTextRef = useRef<InsertTextFieldHandle>(null)
+  const scheduleStale = showSchedulePanel && (!scheduleScope || scheduleScope.generation !== scheduleContext.current.generation || !selectedChatId || !friendId)
   const canInsertTemplate = staffRole !== null && canEditFeature('/chats', staffRole)
+  const interpolation = useInboxInterpolation({
+    chatId: selectedChatId, friendId, selectedAccountId, conversationAccountId, surface: showSchedulePanel ? 'chat_schedule' : 'chat', canEdit: canInsertTemplate,
+    busy: Boolean(sending || scheduling || scheduleStale), target: showSchedulePanel ? scheduleTextRef : textareaRef, value: messageContent, onValueChange: setMessageContent, maxLength: MESSAGE_MAX_LENGTH,
+  })
   const templateLockReason = usePermissionLockReason(canInsertTemplate)
   return (<InboxComposer
     data-inbox-v4="composer"
@@ -87,7 +85,7 @@ export default function InboxReplyComposer({ dropOver, setDropOver, handlePickAt
         </button>
       </p>
     )}
-    <InboxUnresolvedNotice preview={preview} tokenNames={tokenNames} />
+    <InboxUnresolvedNotice preview={preview} tokenNames={tokenNames} extraTokens={interpolation.tokens} />
     {/* 上段 */}
     {/*
                   U010: テンプレート・送信の設定・内部メモは横に収まらなければ
@@ -344,9 +342,10 @@ export default function InboxReplyComposer({ dropOver, setDropOver, handlePickAt
         aria-label="メッセージを入力"
         aria-invalid={messageOverLimit}
         tokenNames={tokenNames}
-        extraTokens={CHAT_INSERT_TOKENS}
+        extraTokens={[...CHAT_INSERT_TOKENS, ...interpolation.tokens]}
         markUnknown />
-      <InboxResolvedText preview={preview} content={messageContent} tokenNames={tokenNames} scope={selectedChatId} />
+      <InterpolationPicker catalog={interpolation.catalog} scopeKey={interpolation.scopeKey} onInsert={interpolation.insert} lockedReason={interpolation.lockedReason} disabled={sending || scheduling || !canInsertTemplate} canChangeNow={interpolation.canChangeNow} />
+      <InboxResolvedText preview={preview} content={messageContent} tokenNames={tokenNames} extraTokens={interpolation.tokens} scope={selectedChatId} />
 
       <InboxDraftCount
       >
@@ -412,11 +411,14 @@ export default function InboxReplyComposer({ dropOver, setDropOver, handlePickAt
         {(
           <ScheduleSendDialog
             open={showSchedulePanel}
-            accountId={scheduleTarget?.scope === scheduleScope && scheduleTarget?.chatId === selectedChatId && scheduleTarget.friendId === friendId ? scheduleTarget.accountId : null}
+            accountId={!scheduleStale ? conversationAccountId : null}
             targetStale={!scheduleScope || scheduleScope.generation !== scheduleContext.current.generation || !selectedChatId || !friendId}
             onClose={() => { scheduleScopeRef.current = null; setShowSchedulePanel(false) }}
             content={messageContent}
             tokenNames={tokenNames}
+            extraTokens={interpolation.tokens}
+            contentEditor={<MessageBody><InboxDraftEditor ref={scheduleTextRef} aria-label="予約する本文" value={messageContent} onValueChange={setMessageContent} tokenNames={tokenNames} extraTokens={[...CHAT_INSERT_TOKENS, ...interpolation.tokens]} markUnknown disabled={scheduling || scheduleStale || !canInsertTemplate} />
+              <InterpolationPicker catalog={interpolation.catalog} scopeKey={interpolation.scopeKey} onInsert={interpolation.insert} lockedReason={scheduleStale ? '対象が変わりました。閉じてから確認し直してください。' : interpolation.lockedReason} disabled={scheduling || scheduleStale || !canInsertTemplate} canChangeNow={interpolation.canChangeNow}/></MessageBody>}
             hasImage={Boolean(pendingImage)}
             attachmentLabel={pendingAttachment?.status === 'ready' ? `${pendingAttachment.kind === 'video' ? '動画' : 'ファイル'}「${pendingAttachment.name}」` : undefined}
             value={scheduleInput}
@@ -471,7 +473,7 @@ export default function InboxReplyComposer({ dropOver, setDropOver, handlePickAt
                 <li key={index} className="rounded-control bg-canvas-sunken px-3 py-2 text-xs leading-relaxed text-ink-secondary">
                   <span className="mr-1 font-semibold text-ink">{index + 1}.</span>
                   {/* 差し込みは返信欄と同じ札で読む（送る値は {{…}} のまま）。途中で切ると記号の切れ端が出るので全文を一覧の中で送る。 */}
-                  <span className="whitespace-pre-wrap break-words"><InsertText value={text} tokenNames={tokenNames} extraTokens={CHAT_INSERT_TOKENS} markUnknown /></span>
+                  <span className="whitespace-pre-wrap break-words"><InsertText value={text} tokenNames={tokenNames} extraTokens={[...CHAT_INSERT_TOKENS, ...interpolation.tokens]} markUnknown /></span>
                 </li>
               ))}
             </ol>

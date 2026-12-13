@@ -46,6 +46,15 @@ export interface ScheduledChatSend {
 
 /** `GET /api/chats` が返す、受信箱一覧専用の会話行。 */
 export type ChatListItem = Chat & {
+  channel?: import('@line-crm/shared').InboxChannel
+  lineAccountId?: string | null
+  instagramId?: string
+  instagramUsername?: string | null
+  emailSource?: 'account'
+  threadId?: string
+  connectionId?: string
+  canReply?: boolean
+
   friendName: string
   operatorName?: string | null
   friendPictureUrl: string | null

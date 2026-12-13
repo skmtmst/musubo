@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { InboxResolvedText } from './send-preview'
+import { InboxResolvedText, InboxUnresolvedNotice } from './send-preview'
 import type { InboxPreview } from './use-reservation-warning'
 
 afterEach(() => cleanup())
@@ -42,3 +42,20 @@ it('会話を読む場所を残すため、［全文を見る］は見出しの�
   fireEvent.click(screen.getByRole('button', { name: '全文を見る' }))
   expect(screen.getByRole('dialog', { name: '送るとこうなります' }).querySelector('[data-detail-value]')?.textContent).toBe('山田様\n1行目\n2行目\n3行目')
 })
+
+it('新しい回答の差し込みも返信欄と同じ札で解決した値を読み、記法を表示しない', () => {
+  render(<InboxResolvedText scope="chat-a" content="{{answer:form1:block1}}" preview={ready('見本の商品')} tokenNames={names} extraTokens={[{token:'{{answer:form1:block1}}',label:'希望の商品',hint:'送る方ごとの回答',icon:'idcard'}]}/>)
+  const preview=screen.getByText('見本の商品').closest('[data-send-preview]')!
+  expect(preview.querySelector('[data-token]')).not.toBeNull()
+  expect(preview.textContent).not.toContain('{{')
+  fireEvent.click(screen.getByRole('button',{name:'全文を見る'}))
+  expect(screen.getByRole('dialog',{name:'送るとこうなります'}).textContent).toContain('見本の商品')
+})
+
+it('回答や予約の値が足りない注意も、選んだ項目名と理由を示す',()=>{
+  render(<InboxUnresolvedNotice tokenNames={names} preview={{status:'ready',preview:'',unresolved:['answer:form1:block1','reservation.meet_url']}} extraTokens={[{token:'{{answer:form1:block1}}',label:'希望の商品',hint:'見本'},{token:'{{reservation.meet_url}}',label:'相談URL',hint:'見本'}]}/>);
+  expect(screen.getByText(/希望の商品/).textContent).toContain('入る値が見つからないため');
+  expect(screen.getByText(/希望の商品/).textContent).toContain('相談URL');
+  expect(screen.getByText(/希望の商品/).textContent).toContain('この方の予約情報から値を取得できないため');
+  expect(screen.queryByText(/不明な差し込み/)).toBeNull();
+});

@@ -169,6 +169,13 @@ export { INTERPOLATION_SURFACES, RECIPIENT_RESERVATION_KEYS, FORM_ANSWER_SELECTI
 export type { InterpolationSurface, InterpolationMedia, InterpolationCategory, InterpolationValueType,
   InterpolationDisabledCode, InterpolationDisabledReason, InterpolationCandidateSource, InterpolationCandidate,
   InterpolationCandidatesRequest, InterpolationCandidatesResponse, InterpolationResolutionContext } from './interpolation-catalog.js';
+
+
+export { ACCOUNT_EMAIL_API } from './account-email.js';
+export type { AccountEmailStatus, AccountEmailConnection, AccountEmailIssue, AccountEmailThreadStatus, AccountEmailInboxItem, AccountEmailInboxList, AccountEmailAttachment, AccountEmailMessage, AccountEmailThreadDetail, AccountEmailCreateInput, AccountEmailStatusInput } from './account-email.js';
+export { accountEmailFixtures } from './account-email-fixtures.js';
+
+export type { InboxChannel, InboxChannelFilter, InboxConversationTarget, InboxChannelCounts, InboxQuickCounts } from './inbox-channels.js';
 export { maskInterpolationTokensForValidation, countInterpolationTemplateCharacters, maskInterpolationTextPropertiesForValidation } from './interpolation-template-length.js';
 
 export { parseInterpolationDefinitionReference, interpolationDefinitionToken, parseHqInterpolationMappings } from './interpolation-definition-reference.js';
