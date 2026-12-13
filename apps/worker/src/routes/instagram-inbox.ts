@@ -2,7 +2,7 @@ import type { Hono, Context } from 'hono';
 import { subscribeLineAccountStop } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 import { inputJsonBoundary, validatedInputBody } from '../lib/input-errors.js';
-import { requirePermission, requireReadOperationPermission } from '../middleware/role-guard.js';
+import { requirePermission, requireRole } from '../middleware/role-guard.js';
 import { instagramInboxList, instagramInboxCounts, instagramIncomingPreviewSql } from '../services/instagram-inbox-list.js';
 import { isValidIdempotencyKey } from '../services/outbound-idempotency.js';
 import { qaOutboundStopped } from '../services/staging-qa-safety.js';
@@ -401,7 +401,7 @@ export function registerInstagramInboxRoutes(instagram: Hono<Env>, account: (c: 
     // 一覧に見当たらなくても遅延・欠落などを否定できないため未送信の証拠にしない。
     return c.json({ success: false, error: '届いたか確かめられないため再送できません。' }, 409);
   });
-  instagram.post('/api/instagram/conversations/:senderId/read', requireReadOperationPermission(), inputJsonBoundary({}, { allowEmpty: true }), async (c) => {
+  instagram.post('/api/instagram/conversations/:senderId/read', requireRole('owner', 'admin', 'staff'), inputJsonBoundary({}, { allowEmpty: true }), async (c) => {
     const id = await account(c), sender = c.req.param('senderId');
     const business = await businessForConversation(c, id, sender);
     const readBody = validatedInputBody(c);

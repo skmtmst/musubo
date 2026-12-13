@@ -13,7 +13,6 @@ import type {
 import { activeTenantLineAccountSql } from '@line-crm/db';
 import {
   requirePermission,
-  requireReadOperationPermission,
   requireRole,
   denyReadOnly,
 } from '../middleware/role-guard.js';
@@ -178,7 +177,7 @@ instagram.use(
   '/api/instagram/*',
   async (c, next) => {
     if (c.req.path === '/api/instagram/webhook') return next();
-    if (c.req.method === 'POST' && /^\/api\/instagram\/conversations\/[^/]+\/read$/.test(c.req.path)) return requireReadOperationPermission()(c, next);
+    if (c.req.method === 'POST' && /^\/api\/instagram\/conversations\/[^/]+\/read$/.test(c.req.path)) return requireRole('owner', 'admin', 'staff')(c, next);
     if (c.req.path === '/api/instagram/inbox' || c.req.path === '/api/instagram/inbox-status' || c.req.path.startsWith('/api/instagram/conversations/') || /^\/api\/instagram\/messages\/[^/]+\/reply$/.test(c.req.path))
       return requirePermission('/chats')(c, next);
     return requirePermission('/webhooks')(c, next);
