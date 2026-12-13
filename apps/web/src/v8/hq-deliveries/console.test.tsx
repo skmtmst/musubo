@@ -191,3 +191,31 @@ it('HQ action selection saves canonical actions and references with the original
  expect(calls.update.mock.calls[0][1]).toMatchObject({ expectedRevision: 2, definition: { schemaVersion: 1, settings: { priority: 42, responseContent: '返答', actions: [preserved, { actionType: 'tag', config: { op: 'add', tagIds: ['tag-a'] }, onFailure: 'stop' }] }, references: [{ sourceId: 'notice', kind: 'notification_rule', name: '担当者' }, { sourceId: 'tag-a', kind: 'tag', name: '会員', accountId: 'account-1' }] } })
  expect(calls.distribute).not.toHaveBeenCalled(); expect(calls.preflight).not.toHaveBeenCalled()
 })
+
+it('検索中は登録が0件でも条件を外す操作を出す', async () => {
+  calls.list.mockResolvedValue([])
+  render(<HqDeliveryConsole type="auto_reply" />)
+  const search = await screen.findByRole('searchbox', { name: 'ひな形を検索' })
+  await screen.findByText('まだ自動応答のひな形がありません')
+  fireEvent.change(search, { target: { value: '見本' } })
+  expect(await screen.findByText('条件に合うものがありません')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: '条件を外す' }))
+  expect(await screen.findByText('まだ自動応答のひな形がありません')).toBeTruthy()
+  expect((search as HTMLInputElement).value).toBe('')
+})
+it('最初のひな形の作成は対象の種類が分かる名前で開ける', async () => {
+  calls.list.mockResolvedValue([])
+  render(<HqDeliveryConsole type="auto_reply" />)
+  fireEvent.click(await screen.findByRole('button', { name: '最初の自動応答のひな形を作る' }))
+  expect(await screen.findByLabelText('統括での名前')).toBeTruthy()
+})
+
+it('空白だけの検索は初回作成の案内を保つ', async () => {
+ calls.list.mockResolvedValue([])
+ render(<HqDeliveryConsole type="auto_reply" />)
+ const search = await screen.findByRole('searchbox', { name: 'ひな形を検索' })
+ await screen.findByText('まだ自動応答のひな形がありません')
+ fireEvent.change(search, { target: { value: '　 ' } })
+ expect(screen.getByText('まだ自動応答のひな形がありません')).toBeTruthy()
+ expect(screen.queryByRole('button', { name: '条件を外す' })).toBeNull()
+})

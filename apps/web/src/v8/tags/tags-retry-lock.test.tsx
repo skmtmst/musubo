@@ -144,7 +144,7 @@ describe('タグ系一覧の429案内と再読み込みの二重実行防止', (
     expect(net.fields).toHaveBeenCalledTimes(before + 1)
 
     await act(async () => { pending.resolve({ success: true, data: [] }) })
-    await waitFor(() => expect(screen.getByText('まだ項目はありません')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('まだ情報欄がありません')).toBeTruthy())
   })
 })
 
