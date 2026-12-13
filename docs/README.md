@@ -1918,3 +1918,4 @@
 - [受信箱と差し込み編集の取り込み履歴](release-log/unreleased/0000-kenta-train-insert-inbox-merge.md)
 
 - [受信箱と統括テンプレートの共通化の履歴](release-log/unreleased/0000-kenta-insert-pattern-fix.md)
+- [受信箱の検査と既読権限の修正履歴](release-log/unreleased/0000-kenta-inbox-worker-checks.md) — 反映履歴、確認 2026-12-14。

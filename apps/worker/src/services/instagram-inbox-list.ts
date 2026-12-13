@@ -19,7 +19,7 @@ async function readableAccounts(db: Database, accounts: string[]) {
 
 export const instagramIncomingPreviewSql = "CASE WHEN content='' AND json_array_length(attachments_json)>0 THEN '添付ファイル（Instagramで確認）' ELSE content END";
 
-const conversations = `WITH allowed AS (SELECT value FROM json_each(?)),
+const conversations = () => `WITH allowed AS (SELECT value FROM json_each(?)),
   messages AS (
     SELECT id,line_account_id,instagram_id,sender_id,${instagramIncomingPreviewSql} AS content,received_at,'incoming' AS direction,NULL AS delivery_status
       FROM instagram_messages WHERE line_account_id IN allowed
@@ -82,7 +82,7 @@ export async function instagramInboxList(db: Database, options: Filters & {
     }
     bindings.push(options.beforeAt, options.beforeId);
   }
-  const rows = await db.prepare(`${conversations} SELECT * FROM conversations WHERE ${predicates.join(' AND ')}
+  const rows = await db.prepare(`${conversations()} SELECT * FROM conversations WHERE ${predicates.join(' AND ')}
     ORDER BY ${options.unreadFirst ? 'unread DESC,' : ''} ${followTimeSql('received_at')} DESC,id DESC LIMIT ?`)
     .bind(...bindings, options.limit).all<Record<string, unknown>>();
   return rows.results.map(row => ({
@@ -99,7 +99,7 @@ export async function instagramInboxCounts(db: Database, options: Filters) {
   const accounts = await readableAccounts(db, options.accounts);
   if (!accounts.length) return { all: 0, reply: 0, overdue: 0 };
   const extra=extraFilters(options);
-  const row = await db.prepare(`${conversations} SELECT COUNT(*) AS total,SUM(needs_reply) AS replies
+  const row = await db.prepare(`${conversations()} SELECT COUNT(*) AS total,SUM(needs_reply) AS replies
     FROM conversations WHERE (?=0 OR unread=1) ${extra.terms.length ? 'AND '+extra.terms.join(' AND ') : ''}`).bind(JSON.stringify(accounts), options.query, options.staffId,
       options.query, Number(options.unreadOnly),...extra.binds).first<{ total: number; replies: number | null }>();
   return { all: row?.total ?? 0, reply: row?.replies ?? 0, overdue: 0 };

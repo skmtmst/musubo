@@ -106,7 +106,8 @@ test('全アカウントを閲覧できる人でも別テナントの既読位�
   expect(businessSnapshot()).toEqual(before);
 });
 
-test('Instagramも閲覧者本人の既読だけ保存し、入力や範囲外の操作を拒否する', async () => {
+test.each(['owner', 'admin', 'staff'])('Instagramも%sの閲覧者本人の既読だけ保存し、入力や範囲外の操作を拒否する', async role => {
+  fixture.raw.prepare("UPDATE staff_members SET role=? WHERE id='reader'").run(role);
   fixture.raw.exec(`INSERT INTO instagram_messages(id,line_account_id,instagram_id,sender_id,recipient_id,content,received_at,created_at)
     VALUES ('ig-a','account-a','20','customer','20','見本','2026-12-12T00:00:00.000Z','2026-12-12T00:00:00.000Z')`);
   const path = '/api/instagram/conversations/customer/read?lineAccountId=account-a&instagramId=20';
@@ -116,4 +117,15 @@ test('Instagramも閲覧者本人の既読だけ保存し、入力や範囲外�
   expect((await request(path+'&staffId=other')).status).toBe(400);
   expect((await request(path.replace('account-a','account-b'))).status).toBe(404);
   expect((await request('/api/instagram/messages/ig-a/reply?lineAccountId=account-a',{text:'送らない'})).status).toBe(403);
+});
+
+test.each([{ keys: [] }, { keys: ['/webhooks'] }])('受信箱の閲覧鍵がない担当者%jはLINEとInstagramの既読を保存できない', async ({ keys }) => {
+  fixture.raw.prepare("UPDATE staff_members SET view_permission_keys=? WHERE id='reader'").run(JSON.stringify(keys));
+  const before = businessSnapshot(); const beforeReads = reads();
+  for (const path of ['/api/chats/friend-a/read', '/api/instagram/conversations/customer/read?lineAccountId=account-a&instagramId=20']) {
+    expect((await request(path)).status).toBe(403);
+  }
+  expect(reads()).toEqual(beforeReads);
+  expect(fixture.raw.prepare('SELECT * FROM instagram_inbox_reads').all()).toEqual([]);
+  expect(businessSnapshot()).toEqual(before);
 });
