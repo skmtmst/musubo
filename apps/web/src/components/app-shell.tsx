@@ -75,7 +75,7 @@ function AppShellContent({ children, pathname }: { children: React.ReactNode; pa
       <AccountProvider>
         <div className={styles.workspace}>
           <Sidebar />
-          <main className={styles.main}>
+          <main aria-label="管理画面の内容" className={styles.main}>
             <div data-design-shell="v6-1920" data-design-node="J33xq" className={styles.content}>
               {children}
             </div>
@@ -174,7 +174,7 @@ function SuspendedSupportWorkspace({ children }: { children: React.ReactNode }) 
               onLogout={logoutAndGoToLogin}
             />
           </div>
-          <main id="main-content" tabIndex={-1} className={styles.main}>
+          <main aria-label="管理画面の内容" id="main-content" tabIndex={-1} className={styles.main}>
             <div className={`${styles.content} ${styles.contentFull} flex min-h-full flex-col`}>
               <div className="flex min-h-full flex-1 flex-col gap-4">
                 <div data-design-node="MdTiR">
@@ -217,7 +217,7 @@ export function Workspace({ children }: { children: React.ReactNode }) {
   return (
     <div className={styles.side}>
       <AppTopBar />
-      <main id="main-content" tabIndex={-1} className={`${styles.main} ${onboarding ? styles.onboardingMain : ''}`}>
+      <main aria-label="管理画面の内容" id="main-content" tabIndex={-1} className={`${styles.main} ${onboarding ? styles.onboardingMain : ''}`}>
         {/* V-2: いつもと違う端末・場所からのログイン。そのログイン中だけ、白いカードで出す。 */}
         <UnfamiliarLoginNotice className={styles.securityNotice} />
         {/* 新しいバージョンが配備されたら読み込み直しを案内する。取れない（手元など）ときは出さない。 */}

@@ -28,3 +28,17 @@ it('縦長のLIFF見本はLINEの上帯を保ち、トーク用の短い枠へ�
  expect(screen.getByText('店舗A')).toBeTruthy()
  expect(screen.getByText('見本の本文')).toBeTruthy()
 })
+
+it.each([['LINE', LinePreview], ['LIFF', LiffPhoneFrame]] as const)('%sの端末枠は指定時だけ名前付きgroupとなり、未指定・空白では属性を付けない', (_kind, Frame) => {
+ const view = render(<Frame><p>端末の本文</p></Frame>)
+ const device = () => view.container.querySelector('[data-line-preview-part="device-frame"]')!
+ expect(device().hasAttribute('role')).toBe(false)
+ expect(device().hasAttribute('aria-label')).toBe(false)
+ const structure = device().innerHTML
+ view.rerender(<Frame deviceLabel="予約確認の端末見本"><p>端末の本文</p></Frame>)
+ expect(screen.getByRole('group', { name: '予約確認の端末見本' })).toBe(device())
+ expect(device().innerHTML).toBe(structure)
+ view.rerender(<Frame deviceLabel="   "><p>端末の本文</p></Frame>)
+ expect(device().hasAttribute('role')).toBe(false)
+ expect(device().hasAttribute('aria-label')).toBe(false)
+})

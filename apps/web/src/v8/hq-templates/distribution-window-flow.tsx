@@ -91,14 +91,14 @@ export default function DistributionWindowFlow(props: DistributionWindowFlowProp
       const account = props.accountOf(store.accountId)
       return {
         account, warnings: store.warnings, item: props.itemLabel(store.accountId),
-        version: main?.duplicate ? (main.expectedRevision != null ? `版${main.expectedRevision}（同じ名前がある）` : '同じ名前がある') : 'まだ無い',
+        version: main?.duplicate ? (store.targetVersion?.version != null ? `版${store.targetVersion.version}（同じ名前がある）` : '同じ名前がある') : 'まだ無い',
         mode: !duplicates.length || allowed.length === 0 ? MODE_LABELS.create
           : <SaveErrorField names={['mode']}><Select aria-label={`${account.name}の配布方法`} size="full" disabled={busy} value={props.storeMode(store.accountId)}
             onChange={(next) => props.onStoreMode(store.accountId, next as DistributionMode)}
             options={[{ value: '', label: '選んでください' }, ...(['overwrite', 'alias'] as const).filter((mode) => allowed.includes(mode)).map((mode) => ({ value: mode, label: reuse && mode === 'overwrite' ? '既存を使う' : MODE_LABELS[mode] }))]} /></SaveErrorField>,
         extras: store.items.slice(1).filter((item) => item.duplicate).map((item) => ({
           key: item.sourceId, name: item.name, kind: ITEM_KINDS[item.itemKind] ?? item.itemKind,
-          version: item.expectedRevision != null ? `版${item.expectedRevision}` : '新規',
+          version: typeof item.expectedRevision === 'number' || /^\d+$/.test(String(item.expectedRevision ?? '')) ? `版${item.expectedRevision}` : item.expectedRevision != null ? '同じ名前がある' : '新規',
           mode: <SaveErrorField names={['choices']}><Select aria-label={`${account.name} ${item.name}の配布方法`} size="full" disabled={busy} value={props.choices[choiceKey(store.accountId, item.sourceId)] ?? ''}
             onChange={(next) => props.onChoice(choiceKey(store.accountId, item.sourceId), next as DistributionMode)}
             options={[{ value: '', label: '選んでください' }, ...(item.operation === 'reuse' ? ['overwrite'] as const : ['overwrite', 'alias'] as const).filter((mode) => item.allowedModes.includes(mode)).map((mode) => ({ value: mode, label: item.operation === 'reuse' && mode === 'overwrite' ? '既存を使う' : MODE_LABELS[mode] }))]} /></SaveErrorField>,
@@ -108,7 +108,7 @@ export default function DistributionWindowFlow(props: DistributionWindowFlowProp
     const duplicateCount = preflight.stores.filter((store) => store.items.some((item) => item.duplicate)).length
     const n = preflight.stores.length
     return <DistributionWindow title={props.title} titleContent={props.titleContent} step={step} busy={busy} error={props.error} onClose={props.onClose}
-      lead={<span>{!props.resolvable && !props.expired ? '配布方法を選ぶと配れます' : ''}</span>}
+      lead={!props.resolvable && !props.expired ? '配布方法を選ぶと配れます' : '\u00a0'}
       actions={<>
         <Button variant="secondary" disabled={busy} onClick={props.onBack}><ArrowLeft size={16} aria-hidden="true" />戻る</Button>
         {props.expired ? <Button variant="secondary" disabled={busy} onClick={() => props.onCheck(preflight.stores.map((store) => store.accountId))}>今の版を確かめ直す</Button> : null}

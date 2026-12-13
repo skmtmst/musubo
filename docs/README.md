@@ -1848,3 +1848,5 @@
 - [集まった回答画面の期間内0件案内とURLページ番号維持の反映履歴](release-log/unreleased/0000-kenta-gw18-1.md) — 反映履歴、確認 2026-12-13。
 - [Googleビジネスの投稿一覧の見出しと状態表示の修正](release-log/unreleased/0000-kenta-fix-ds112-1213.md)
 - [飲食店メニュー管理の一覧構成と変更予定価格の表示修正](release-log/unreleased/0000-kenta-fix-ds114-1213.md)
+- [端末見本の名前付けの反映履歴](release-log/unreleased/0000-kenta-sample-frame-names-1214.md)
+- [統括の配る窓の検収の直しの履歴](release-log/unreleased/516-claude-hq-distribute-window-fixes.md)
