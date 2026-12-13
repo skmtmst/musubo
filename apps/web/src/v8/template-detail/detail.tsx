@@ -16,6 +16,7 @@ import { CreatePage } from '@/components/templates/create-page';
 import { type ActionMenuItem } from '@/components/shared/action-menu';
 import { RowMenu } from '@/components/shared/row-actions';
 import Button from '@/components/shared/button'
+import DetailActions from '@/components/shared/detail-actions'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import { TemplateDeleteDialog } from '@/v8/templates/public/delete-dialog/index'
@@ -113,6 +114,7 @@ export default function TemplateDetailV8() {
 
   /* 編集・公開・削除の口は owner/admin だけ。閲覧のみには押せない操作を置かない（隠す）。 */
   const canMutate = useFeatureAccess('templates')
+  const canBroadcast = useFeatureAccess('broadcasts')
   const canMutateRef = useRef(canMutate); canMutateRef.current = canMutate
   usePageTitle(template?.name ?? null)
 
@@ -420,10 +422,6 @@ export default function TemplateDetailV8() {
         </LinePreview>
       )}</>}>{canMutate ? (
         <div className={styles.sideActions}>
-          <Button href={`/broadcasts/new?templatePicker=1&templateId=${encodeURIComponent(id)}`} variant="secondary">
-            <Send size={16} aria-hidden="true" />
-            一斉配信で使う
-          </Button>
           {inUseVersion ? (
             <Button variant="secondary" onClick={() => void duplicate()} busy={duplicating} busyLabel="複製しています…">
               <Copy size={16} aria-hidden="true" />
@@ -465,7 +463,10 @@ export default function TemplateDetailV8() {
         {compareTarget === 'draft' ? compareBox : null}
 
         <Card variant="form" aria-label="本文">
-          <CardHeader size="content" title={template.hasDraft ? '本文（下書き）' : '本文'} meta="緑の印は差し込み。受け取る人ごとに変わります。" action={canMutate ? <Button href={editHref} variant="secondary" icon={<Pencil aria-hidden="true" />}>編集する</Button> : undefined} />
+          <CardHeader size="content" title={template.hasDraft ? '本文（下書き）' : '本文'} meta="緑の印は差し込み。受け取る人ごとに変わります。" action={canMutate ? <DetailActions primaryAllowed={canBroadcast}
+            secondary={<Button href={editHref} variant="secondary" icon={<Pencil aria-hidden="true" />}>編集する</Button>}
+            primary={<Button href={`/broadcasts/new?templatePicker=1&templateId=${encodeURIComponent(id)}`} lockedReason={template.publishedVersion === 0 ? "公開してから一斉配信で使えます。" : undefined} variant={template.hasDraft ? "secondary" : "primary"} icon={<Send aria-hidden="true" />}>{template.hasDraft && template.publishedVersion > 0 ? "公開済みの版を一斉配信で使う" : "一斉配信で使う"}</Button>}
+          /> : undefined} />
           <div className={styles.bodyBox}>{template.messageType === 'text' ? <InsertText tokenNames={tokenNames} value={draftContent} /> : draftContent}</div>
         </Card>
 
