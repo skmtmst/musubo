@@ -10,7 +10,7 @@ import Card from '../components/ui/card.js';
 import Button from '../components/ui/button/index.js';
 import BottomBar from '../components/ui/bottom-bar.js';
 import ConfirmDialog from '../components/ui/confirm-dialog.js';
-import { CheckboxField } from '../components/forms/controls.js';
+import { CheckboxField } from '../components/forms/checkbox-field.js';
 import SegmentedControl from '../components/ui/segmented-control.js';
 import Icon from '../components/ui/icon.js';
 import LoadingView from '../components/loading-view.js';

@@ -35,11 +35,6 @@ export function ChoiceInput(props: InputHTMLAttributes<HTMLInputElement>) {
   return <input {...props} className={styles.choiceInput} />
 }
 
-/** 確認への同意など、選択肢のカードにしないチェック欄。 */
-export function CheckboxField({ label, ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> & { label: string }) {
-  return <label className={styles.checkboxField}><ChoiceInput {...props} type="checkbox" />{label}</label>
-}
-
 type Mark = 'calendar' | 'clock' | 'chevron' | 'clip'
 export function FieldIcon({ mark }: { mark: Mark }) {
   return <svg className={styles.icon} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" data-field-icon={mark}>
