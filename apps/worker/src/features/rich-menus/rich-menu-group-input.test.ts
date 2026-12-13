@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { publishFormVersion, getLineAccountById, getRichMenuGroupWithPages, setTrackedLinkBaseUrl } from '@line-crm/db';
 import { createTestD1, type SqliteD1 } from '../../test-utils/d1-sqlite.js';
 import { createRichMenuShells, type LineRichMenuClient, type R2Like } from '../../lib/rich-menu-publisher.js';
-import { assembleRichMenuGroupInput, richMenuLiveToSnapshot, type RichMenuGroupSnapshot } from './rich-menu-group-input.js';
+import { assembleRichMenuGroupInput, richMenuLiveToSnapshot, RichMenuFormNotReadyError, type RichMenuGroupSnapshot } from './rich-menu-group-input.js';
 
 let testDb: SqliteD1;
 
@@ -171,5 +171,26 @@ describe('W17 rich menu group input (real SQL and actual LINE payload builder)',
     expect(input.pages[0].areas[0].trackedLinkUrl).toBe('https://worker.example.test/t/w17-tracked');
     await expect(createRichMenuShells(input, line, r2)).rejects.toThrow('LIFF');
     expect(line.createRichMenu).not.toHaveBeenCalled();
+  });
+
+  it('names the unpublished linked page so the screen can open it', async () => {
+    testDb.raw.exec(`UPDATE forms SET name = 'アクセス', current_published_version_id = NULL WHERE id = 'w17-form'`);
+    const { group, account } = await source();
+    const failure = await assembleRichMenuGroupInput(testDb.db, richMenuLiveToSnapshot(group), account, {
+      fallbackGroupId: group.id, workerBaseUrl: 'https://worker.example.test',
+    }).then(() => null, (error: unknown) => error);
+    expect(failure).toBeInstanceOf(RichMenuFormNotReadyError);
+    expect(failure).toMatchObject({ formId: 'w17-form', formName: 'アクセス', reason: 'unpublished' });
+    expect((failure as Error).message).toBe('ボタンの先のページ「アクセス」がまだ公開されていません。中身を入れて公開してから、もう一度公開してください。');
+  });
+
+  it('does not reveal the name of a form that belongs to another account', async () => {
+    testDb.raw.exec(`DELETE FROM form_accounts WHERE form_id = 'w17-form'`);
+    const { group, account } = await source();
+    const failure = await assembleRichMenuGroupInput(testDb.db, richMenuLiveToSnapshot(group), account, {
+      fallbackGroupId: group.id, workerBaseUrl: 'https://worker.example.test',
+    }).then(() => null, (error: unknown) => error);
+    expect(failure).toMatchObject({ formId: 'w17-form', formName: null, reason: 'unpublished' });
+    expect((failure as Error).message).toBe('ボタンの先のページがまだ公開されていません。中身を入れて公開してから、もう一度公開してください。');
   });
 });

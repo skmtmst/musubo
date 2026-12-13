@@ -1,7 +1,7 @@
 import { UnexpectedRouteError } from '../lib/unhandled-error.js';
 import { tracedFetch as fetch } from '@line-crm/shared/server';
 import { inputError } from '../lib/input-errors.js';
-import { assembleRichMenuGroupInput, richMenuLiveToSnapshot } from '../features/rich-menus/rich-menu-group-input/index.js';
+import { assembleRichMenuGroupInput, richMenuLiveToSnapshot, RichMenuFormNotReadyError } from '../features/rich-menus/rich-menu-group-input/index.js';
 import { type Context } from 'hono';
 import { getRichMenuGroupWithPages, acquirePublishLease, releasePublishLease, renewPublishLease, isPublishLeaseHeld, setPageRichMenuId, markRichMenuGroupPublished, getLineAccountById, getTrackedLinkById, createRichMenuManualPublishRequestAtomic, getRichMenuManualPublishRequest, getRichMenuManualPublishShells, claimRichMenuManualPublishRequest, markRichMenuManualPublishFailed, markRichMenuManualPublishSucceeded, recordRichMenuManualPublishShells, restartRichMenuManualPublishRequest, ensureRichMenuVersion, markRichMenuVersionPublished, findRichMenuDeviceConfirmation, ensureRichMenuPublishRun, markRichMenuPublishRun, ensureRichMenuPublishRunPages, markRichMenuPublishRunPageStep, jstNow, type RichMenuGroupWithPages } from '@line-crm/db';
 import { fail } from '../lib/fail.js';
@@ -581,6 +581,10 @@ async function handleManualPublish(
     if (e instanceof PublishLeaseLostError) {
       if(expected)return conflict(true);
       return c.json({ success: false, error: '公開の担当が別の処理へ移りました。最新の状態を確認して、もう一度お試しください。' }, 409);
+    }
+    // ボタンの先のフォームが使えないときは、どのページを直せばよいかを返す。名前が取れたときだけ開く先を渡す。
+    if (e instanceof RichMenuFormNotReadyError) {
+      return c.json({ success: false, error: message, code: 'RICH_MENU_FORM_NOT_READY', data: e.formName ? { formId: e.formId, formName: e.formName } : null }, 409);
     }
     if (e instanceof RichMenuValidationError) return inputError(c, { success: false, error: message }, 400, ["pages"]);
     throw e;

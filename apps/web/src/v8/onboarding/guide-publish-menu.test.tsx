@@ -107,3 +107,25 @@ it('既定のメニューの印は、LINEへの登録が済んでから付ける
   await screen.findByRole('dialog', { name: 'リッチメニューを公開しました' })
   expect(order).toEqual(['publish', 'default'])
 })
+
+it('ボタンの先のページが未公開なら、その理由とページを開くボタンを出し、接続の確認は出さない', async () => {
+  const reason = 'ボタンの先のページ「アクセス」がまだ公開されていません。中身を入れて公開してから、もう一度公開してください。'
+  net.publish.mockRejectedValueOnce(new ApiError(409, reason, 'RICH_MENU_FORM_NOT_READY', { formId: 'f-access', formName: 'アクセス' }))
+  open()
+  fireEvent.click(await screen.findByRole('button', { name: '公開する' }))
+  const alert = await screen.findByRole('alert')
+  expect(alert.textContent).toContain(reason)
+  const link = screen.getByRole('link', { name: 'アクセスのページを開く' })
+  expect(link.getAttribute('href')).toBe('/form-submissions/edit?id=f-access&returnAccount=a1')
+  expect(screen.queryByRole('link', { name: 'LINEの接続を確認する' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'もう一度試す' })).toBeTruthy()
+})
+
+it('実機の確認が無いときも、LINEの接続の確認は出さない', async () => {
+  net.publish.mockRejectedValueOnce(new ApiError(409, 'まだ実機で見た確認がありません。スマートフォンのLINEでメニューを見て「実機で見た」を押してから、もう一度公開してください。'))
+  open()
+  fireEvent.click(await screen.findByRole('button', { name: '公開する' }))
+  expect((await screen.findByRole('alert')).textContent).toContain('実機で見た確認がありません')
+  expect(screen.queryByRole('link', { name: 'LINEの接続を確認する' })).toBeNull()
+  expect(screen.queryByRole('link', { name: /のページを開く$/ })).toBeNull()
+})
