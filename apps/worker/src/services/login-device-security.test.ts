@@ -70,3 +70,12 @@ it('二段階認証の解除で信頼を取り消す', () => {
   db.raw.exec("UPDATE staff_members SET totp_secret_enc = NULL WHERE id = 'actor'");
   expect(db.raw.prepare('SELECT COUNT(*) n FROM auth_trusted_logins').get()).toEqual({ n: 0 });
 });
+
+it('メール通知の「ログイン・権限変更」をオフにした人には、いつもと違う端末の知らせを送らない（帯と記録は残す）', async () => {
+  db.raw.exec(`UPDATE staff_members SET notification_preferences = '{"security":{"email":false,"line":false}}' WHERE id = 'actor'`);
+  await login('Macintosh Chrome/121.0'); db.raw.exec('DELETE FROM admin_sessions');
+  await login('Android Firefox/125.0', 'production', true);
+  expect(mail).not.toHaveBeenCalled();
+  expect(db.raw.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='auth.login_unfamiliar'").get()).toEqual({ n: 1 });
+  expect(db.raw.prepare('SELECT unfamiliar_at FROM admin_sessions').get()).toEqual({ unfamiliar_at: expect.any(String) });
+});
