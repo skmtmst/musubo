@@ -530,4 +530,111 @@ describe('期間内の0件と初回未回答の出し分け・URLページ維持
     expect(host.querySelectorAll('tbody tr')).toHaveLength(5)
     expect(host.textContent).toContain('回答者 41')
   })
+
+  it('範囲外ページの取り直し中に45件から40件へ減っても、最新の最終ページの中身を取り直してURLと一致させる', async () => {
+    window.history.replaceState(null, '', '/form-submissions/responses?id=form-1&page=999')
+    let currentItems = Array.from({ length: 45 }, (_, index) => ({
+      ...submissionsPage.items[0]!,
+      id: `sub-${index + 1}`,
+      friendName: `回答者 ${index + 1}`,
+    }))
+    const requestedPages: number[] = []
+    fetchApi.mockImplementation((async (url: string) => {
+      if (url.startsWith('/api/forms/form-1/submissions')) {
+        const params = new URL(url, 'http://localhost').searchParams
+        const requestedPage = Number(params.get('page') ?? 1)
+        const requestedLimit = Number(params.get('limit') ?? 20)
+        requestedPages.push(requestedPage)
+        if (requestedPages.length === 2) {
+          currentItems = currentItems.slice(0, 40)
+        }
+        const start = (requestedPage - 1) * requestedLimit
+        return {
+          success: true,
+          data: {
+            ...submissionsPage,
+            items: currentItems.slice(start, start + requestedLimit),
+            total: currentItems.length,
+            page: requestedPage,
+            limit: requestedLimit,
+          },
+        }
+      }
+      return { success: true, data: { ...formDetail, submitCount: currentItems.length } }
+    }) as typeof fetchApi)
+
+    await act(async () => {
+      root.render(<FormResponsesPage />)
+    })
+    await settle()
+
+    expect(requestedPages).toEqual([999, 3, 2])
+    expect(new URLSearchParams(currentListLocation().search).get('page')).toBe('2')
+
+    await act(async () => {
+      tabButton('1件ずつ見る')?.click()
+    })
+    await settle()
+    expect(host.textContent).not.toContain('条件に合う回答はありません')
+    expect(host.querySelectorAll('tbody tr')).toHaveLength(20)
+    expect(host.textContent).toContain('回答者 21')
+  })
+
+  it('取り直しのたびに件数が減り続けて上限回数に達したときは空表にせず「もう一度読み込む」を出し、再試行で表示できる', async () => {
+    window.history.replaceState(null, '', '/form-submissions/responses?id=form-1&page=999')
+    const allHundred = Array.from({ length: 100 }, (_, index) => ({
+      ...submissionsPage.items[0]!,
+      id: `sub-${index + 1}`,
+      friendName: `回答者 ${index + 1}`,
+    }))
+    const totalsByCall = [100, 80, 60, 40]
+    const requestedPages: number[] = []
+    fetchApi.mockImplementation((async (url: string) => {
+      if (url.startsWith('/api/forms/form-1/submissions')) {
+        const params = new URL(url, 'http://localhost').searchParams
+        const requestedPage = Number(params.get('page') ?? 1)
+        const requestedLimit = Number(params.get('limit') ?? 20)
+        const activeCount = totalsByCall[requestedPages.length] ?? 40
+        requestedPages.push(requestedPage)
+        const activeItems = allHundred.slice(0, activeCount)
+        const start = (requestedPage - 1) * requestedLimit
+        return {
+          success: true,
+          data: {
+            ...submissionsPage,
+            items: activeItems.slice(start, start + requestedLimit),
+            total: activeItems.length,
+            page: requestedPage,
+            limit: requestedLimit,
+          },
+        }
+      }
+      return { success: true, data: { ...formDetail, submitCount: 40 } }
+    }) as typeof fetchApi)
+
+    await act(async () => {
+      root.render(<FormResponsesPage />)
+    })
+    await settle()
+
+    expect(requestedPages).toEqual([999, 5, 4, 3])
+    expect(host.textContent).not.toContain('条件に合う回答はありません')
+    expect(host.textContent).toContain('回答の件数が変わったため')
+    const retryButton = allButtons().find((button) => button.textContent?.includes('もう一度読み込む'))
+    expect(retryButton).toBeTruthy()
+
+    await act(async () => {
+      retryButton!.click()
+    })
+    await settle()
+
+    expect(requestedPages).toEqual([999, 5, 4, 3, 2])
+    expect(new URLSearchParams(currentListLocation().search).get('page')).toBe('2')
+    await act(async () => {
+      tabButton('1件ずつ見る')?.click()
+    })
+    await settle()
+    expect(host.querySelectorAll('tbody tr')).toHaveLength(20)
+    expect(host.textContent).toContain('回答者 21')
+  })
 })

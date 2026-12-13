@@ -6,7 +6,7 @@
 絵：まとめて見る `v0SbYR`・1件ずつ見る `MKQyJ`。型と言葉は `summary.ts`（今の response-summary.ts の写し）。
 
 ## 受け付ける URL と指定（今と同じ）
-- `/form-submissions/responses?id=<フォーム>`（`page`・`pageSize`・`q` があれば初回読み込みで維持し、総ページ数を超える `page` は有効な最終ページへ自動で戻して URL も補正する）
+- `/form-submissions/responses?id=<フォーム>`（`page`・`pageSize`・`q` があれば初回読み込みで維持し、総ページ数を超える `page` は有効な最終ページへ自動で戻して URL も補正する。取り直し中に件数がさらに減った場合も最大 3 回まで最新の最終ページを取り直し、それでも確定しない場合は「もう一度読み込む」を案内する）
 
 ## 呼ぶ口（今と同じ）
 - `GET /api/forms/:id`、`GET /api/forms/:id/submissions?page&limit&q&period`（検索と期間の絞り込みはサーバーで）

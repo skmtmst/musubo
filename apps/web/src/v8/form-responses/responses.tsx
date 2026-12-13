@@ -68,6 +68,9 @@ type InputBlock = Extract<FormBlock, { kind: 'input' }>
 /* 一度に書き出す上限。超えたら止めて件数を言う（黙って欠けさせない）。今の作りと同じ。 */
 const MAX_EXPORT_ROWS = 5000
 const EXPORT_PAGE_LIMIT = 200
+const MAX_OUT_OF_RANGE_RETRIES = 3
+const DEFAULT_LOAD_ERROR = '通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。'
+const SHIFTING_PAGE_ERROR = '回答の件数が変わったため、表示するページを確定できませんでした。もう一度読み込んでください。'
 
 function valueText(value: unknown, block?: InputBlock): string {
   if (Array.isArray(value) && value.some(v => v && typeof v === 'object' && 'fileId' in v)) return value.map(v => v && typeof v === 'object' && 'fileId' in v ? v.state === 'expired' ? '期限で消しました' : v.state === 'restricted' ? '見る権限がありません' : v.filename || '書類' : formAnswerText(v)).join('、')
@@ -233,23 +236,42 @@ function Responses() {
         fetchApi<{ success: boolean; data: SubmissionPage }>(`/api/forms/${formId}/submissions?page=${nextPage}&limit=${nextLimit}&${account}${search}&period=${activePeriod}`),
       ])
       if (!formResult.success || !firstResponseResult.success) throw new Error('load_failed')
+      if (request !== loadRequest.current || generation !== scope.current.generation) return
       let submissionPage = firstResponseResult.data
       let resolvedLimit = positivePageOr(submissionPage.limit, nextLimit)
       let resolvedPage = positivePageOr(submissionPage.page, nextPage)
-      const firstLastPage = Math.max(1, Math.ceil(submissionPage.total / resolvedLimit))
-      if (resolvedPage > firstLastPage) {
-        if (submissionPage.total > 0) {
-          const correctedResult = await fetchApi<{ success: boolean; data: SubmissionPage }>(
-            `/api/forms/${formId}/submissions?page=${firstLastPage}&limit=${resolvedLimit}&${account}${search}&period=${activePeriod}`,
-          )
-          if (!correctedResult.success) throw new Error('load_failed')
-          submissionPage = correctedResult.data
-          resolvedLimit = positivePageOr(submissionPage.limit, resolvedLimit)
-          const secondLastPage = Math.max(1, Math.ceil(submissionPage.total / resolvedLimit))
-          resolvedPage = Math.min(firstLastPage, secondLastPage)
-        } else {
+      let latestLastPage = Math.max(1, Math.ceil(submissionPage.total / resolvedLimit))
+      let corrections = 0
+      while (resolvedPage > latestLastPage) {
+        if (submissionPage.total === 0) {
           resolvedPage = 1
+          break
         }
+        if (corrections >= MAX_OUT_OF_RANGE_RETRIES) break
+        corrections += 1
+        const targetPage = latestLastPage
+        const correctedResult = await fetchApi<{ success: boolean; data: SubmissionPage }>(
+          `/api/forms/${formId}/submissions?page=${targetPage}&limit=${resolvedLimit}&${account}${search}&period=${activePeriod}`,
+        )
+        if (!correctedResult.success) throw new Error('load_failed')
+        if (request !== loadRequest.current || generation !== scope.current.generation) return
+        submissionPage = correctedResult.data
+        resolvedLimit = positivePageOr(submissionPage.limit, resolvedLimit)
+        resolvedPage = positivePageOr(submissionPage.page, targetPage)
+        latestLastPage = Math.max(1, Math.ceil(submissionPage.total / resolvedLimit))
+      }
+      if (resolvedPage > latestLastPage && submissionPage.total > 0) {
+        loadedScope.current = -1
+        setForm(formResult.data)
+        setItems([])
+        setSummary(null)
+        setTotal(null)
+        setAllTimeTotal(null)
+        setPage(latestLastPage)
+        setPageSize(resolvedLimit)
+        setSelectedId(null)
+        setError(SHIFTING_PAGE_ERROR)
+        return
       }
       const resolvedAllTimeTotal = await resolveAllTimeTotal(
         formId,
@@ -274,7 +296,7 @@ function Responses() {
       loadedScope.current = -1
       if (caught instanceof ApiError && caught.status === 404) setFormMissing(true)
       else if (classifyApiFailure(caught) === 'forbidden') setFormForbidden(true)
-      else setError('集まった回答を読み込めませんでした。')
+      else setError(DEFAULT_LOAD_ERROR)
       setItems([])
       setSummary(null)
       setTotal(null)
@@ -492,8 +514,8 @@ function Responses() {
       <TargetMissing
         kind="error"
         title="集まった回答を読み込めませんでした"
-        description="通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。"
-        onRetry={() => void load(page, pageSize)}
+        description={error || DEFAULT_LOAD_ERROR}
+        onRetry={() => void load(readPositiveUrlInt('page', 1), readPositiveUrlInt('pageSize', pageSize))}
       />
     )
   }
