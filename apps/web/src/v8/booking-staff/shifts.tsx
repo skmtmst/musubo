@@ -1170,7 +1170,7 @@ function StaffShiftsDetail({ staffId, isSelf }: { staffId: string; isSelf: boole
   const anyBusy = savingRules || savingBreaks || savingShift || savingCalendar
 
   return (
-    <SaveErrorScope errors={saveErrors}><CreatePage boardId={node} dirty={dirty} busy={anyBusy} footerActions={null}
+    <SaveErrorScope errors={saveErrors}><CreatePage boardId={node} dirty={dirty} busy={anyBusy} saveLocation="sections" saveGuide={canEdit} footerActions={null}
         title={isSelf ? '自分の勤務' : '勤務とシフト'}
         help={isSelf ? 'あなたの出勤・休憩・この日だけのシフトと、Google カレンダーのつながりを決めます。ほかの人の勤務は管理者だけが開けます。' : '担当スタッフの出勤・休憩・この日だけのシフトと、Google カレンダーのつながりを決めます。'}
         preview={previewContent}

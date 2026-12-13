@@ -1,3 +1,5 @@
+import { within } from '@testing-library/react'
+import { favoriteFiltersMenu } from '@/test-utils/favorite-filters'
 // @vitest-environment happy-dom
 /*
  * 板  案件タブの絵合わせ。
@@ -57,8 +59,8 @@ describe('h7dmB 案件タブの絵合わせ', () => {
     })
     expect(screen.getByText('マイルあり')).toBeTruthy()
     expect(screen.getByText('公開中 1・下書き 1')).toBeTruthy()
-    expect(screen.getByRole('button', { name: /下書き/ })).toBeTruthy()
-    expect(screen.getByLabelText('よく使う絞り込み')).toBeTruthy()
+    expect(within(favoriteFiltersMenu()).getByRole('menuitem', { name: /^下書き\s*[0-9,]*$/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /^よく使う絞り込み/ })).toBeTruthy()
     expect(screen.queryByLabelText('並び順')).toBeNull()
   })
 
@@ -83,6 +85,6 @@ describe('h7dmB 案件タブの絵合わせ', () => {
     await waitFor(() => expect(screen.queryByText('秋の紹介キャンペーン')).toBeNull())
     expect(screen.getByText('定期便の初回')).toBeTruthy()
     expect(screen.getByLabelText('フォルダ：定期便分類')).toBeTruthy()
-    expect(screen.getByLabelText('よく使う絞り込み')).toBeTruthy()
+    expect(screen.getByRole('button', { name: /^よく使う絞り込み/ })).toBeTruthy()
   })
 })

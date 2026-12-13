@@ -1,5 +1,7 @@
 'use client'
 
+import { contentExcerpt } from '@/lib/broadcast-summary'
+
 import { PreviewFirst } from '@/components/templates/preview-first'
 
 import { CardHeader } from '@/components/shared/card';
@@ -26,7 +28,7 @@ type RenderWizardPreviewContext = {
   dryRun: AutoReplyDryRunResult | null
   form: WizardForm
   imageContent: { originalContentUrl: string; previewImageUrl: string; } | null
-  isActive: boolean
+  isActive: boolean | null
   matchedLast28Days: number | null
   myIndex: number
   myPositionLabel: string
@@ -123,7 +125,7 @@ export function renderWizardPreview({ conflictsReadable = true, acknowledged, au
                   {testMessage.trim() ? <p className={styles.bubbleIn}>{testMessage.trim()}</p> : null}
                   {!(conflictsReadable && dryRun && !dryRun.draftWon && !dryRun.winner) ? (
                     <LinePreviewMessage density="compact" accountName={previewAccountName} avatar={previewAccountName.slice(0, 1)} time="">
-                      {(conflictsReadable && dryRun?.winner?.responseContent) || replyPreviewText}
+                      {(conflictsReadable && dryRun?.winner ? (dryRun.winner.responseType === 'text' ? dryRun.winner.responseContent : contentExcerpt(dryRun.winner.responseType, dryRun.winner.responseContent, 160)) : '') || replyPreviewText}
                     </LinePreviewMessage>
                   ) : null}
                   {!conflictsReadable ? <p className={styles.bubbleMeta}>設定した返信のプレビューです</p> : dryRun && !dryRun.draftWon && !dryRun.winner ? (
@@ -200,7 +202,7 @@ export function renderWizardPreview({ conflictsReadable = true, acknowledged, au
                   <LinePreviewMessage density="compact" accountName={previewAccountName} avatar={previewAccountName.slice(0, 1)} time="">{replyPreviewText}</LinePreviewMessage>
                 </div>
               </LinePreview> : null}</>}><CreateSummaryCard rows={[
-                { label: '状態', value: isActive ? '有効のまま更新' : '停止中 → 有効にする' },
+                { label: '状態', value: isActive === null ? emptyValue('unknown') : isActive ? '有効のまま更新' : '停止中 → 有効にする' },
                 { label: '動く順番', value: myPositionLabel },
                 { label: '同時に当たるルール', value: !conflictsReadable ? emptyValue('unknown') : conflicts.length > 0 ? `${conflicts.length}つ` : emptyValue('none') },
               ]} />

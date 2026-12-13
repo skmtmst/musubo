@@ -239,7 +239,7 @@ type RenderPublishStepContext = {
   recording: boolean
   recordSeen: () => Promise<void>
   renderHqPublish: () => JSX.Element
-  restoreMenus: { id: string; name: string; }[]
+  restoreMenus: { id: string; name: string; folderId?: string | null }[]
   setActivePageId: Dispatch<SetStateAction<string | null>>
   setEndEnabled: Dispatch<SetStateAction<boolean>>
   setSelectedAreaId: Dispatch<SetStateAction<string | null>>

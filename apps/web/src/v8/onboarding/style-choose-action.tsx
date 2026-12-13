@@ -5,12 +5,14 @@ import type { AccountStyle } from '@line-crm/shared'
 import Button from '@/components/shared/button'
 import StatusBadge from '@/components/shared/status-badge'
 
+export const STYLE_CHOOSE_ACTION_ID = 'style-choose-action'
+
 /**
  * unavailableReason があるときは、見ているスタイルを選べない。押せない形にし、理由は呼ぶ側が帯の下の 1 行（reasonId）に出す。
  * ボタンの間に理由を挟むと、隣のボタンが次の行へ落ちるため。
  */
-export default function StyleChooseAction({ viewing, chosen, onChoose, disabled, primary = false, unavailableReason = null, reasonId }: {
-  viewing: AccountStyle; chosen: AccountStyle | null; onChoose: (style: AccountStyle) => void; disabled: boolean; primary?: boolean; unavailableReason?: string | null; reasonId?: string
+export default function StyleChooseAction({ viewing, chosen, onChoose, disabled, primary = false, unavailableReason = null, reasonId, invalid = false }: {
+  viewing: AccountStyle; chosen: AccountStyle | null; onChoose: (style: AccountStyle) => void; disabled: boolean; primary?: boolean; unavailableReason?: string | null; reasonId?: string; invalid?: boolean
 }) {
   const selectedRef = useRef<HTMLSpanElement>(null)
   const selectedButtonRef = useRef<HTMLButtonElement>(null)
@@ -28,7 +30,24 @@ export default function StyleChooseAction({ viewing, chosen, onChoose, disabled,
     onChoose(viewing)
   }
   if (chosen === viewing && primary) return <Button ref={selectedButtonRef} variant="primary" aria-disabled="true">選んでいます</Button>
-  return chosen === viewing
-    ? <span ref={selectedRef} tabIndex={-1}><StatusBadge tone="success" dot>選んでいます</StatusBadge></span>
-    : <Button id={primary ? undefined : 'style-choice-pick'} variant={primary ? 'primary' : 'secondary'} onClick={handleChoose} disabled={disabled || Boolean(unavailableReason)} aria-describedby={unavailableReason ? reasonId : undefined}>このスタイルにする</Button>
+  if (chosen === viewing) {
+    return <span ref={selectedRef} tabIndex={-1}><StatusBadge tone="success" dot>選んでいます</StatusBadge></span>
+  }
+  const button = (
+    <Button
+      id={primary ? undefined : 'style-choice-pick'}
+      variant={primary ? 'primary' : 'secondary'}
+      invalid={invalid || undefined}
+      onClick={handleChoose}
+      disabled={disabled || Boolean(unavailableReason)}
+      aria-describedby={unavailableReason ? reasonId : undefined}
+    >
+      このスタイルにする
+    </Button>
+  )
+  return primary ? button : (
+    <span id={STYLE_CHOOSE_ACTION_ID} tabIndex={unavailableReason ? -1 : undefined}>
+      {button}
+    </span>
+  )
 }

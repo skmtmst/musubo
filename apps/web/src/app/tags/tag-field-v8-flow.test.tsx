@@ -293,6 +293,7 @@ describe('V8 友だち情報の欄の通し：作る→値を書く', () => {
     await flush()
     await act(async () => { setInputValue(host.querySelector('input[placeholder="例：愛犬のお名前"]') as HTMLInputElement, '来店時刻') })
     await act(async () => { setInputValue(host.querySelector('input[placeholder="pet_name"]') as HTMLInputElement, 'visit_time') })
+    fireEvent.click(screen.getByRole('button', { name: 'ほかの種類を見る' }))
     const chip = screen.getByRole('radio', { name: /時刻/ }) as HTMLInputElement
     expect(chip.disabled).toBe(false)
     fireEvent.click(chip)

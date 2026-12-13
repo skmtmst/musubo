@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { within } from '@testing-library/react'
+import { openFavoriteFilters } from '@/test-utils/favorite-filters'
 /*
  * V8 ウェビナー一覧（src/v8）の動きの試験。BEHAVIOR.md の主な動きを守る。
  * 行の「…」からアーカイブの確かめが開く・札に件数が出る・
@@ -166,9 +168,9 @@ describe('V8 ウェビナー一覧', () => {
 
   it('状態の札に、同じ条件で数えた件数が出る', async () => {
     await render()
-    const group = host.querySelector('[role="group"][aria-label="状態で絞り込む"]')
-    expect(group?.textContent).toContain('公開中 1')
-    expect(group?.textContent).toContain('下書き 1')
+    const group = await openFavoriteFilters()
+    expect(within(group).getByRole('menuitem', { name: /公開中\s*1/ })).toBeTruthy()
+    expect(within(group).getByRole('menuitem', { name: /下書き\s*1/ })).toBeTruthy()
   })
 
   it('フォルダの「…」は選んだフォルダの行だけに出る', async () => {

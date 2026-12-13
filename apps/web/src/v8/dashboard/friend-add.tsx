@@ -4,7 +4,7 @@ import CopyTextButton from '@/components/shared/copy-text-button'
 import { useSamePageUrl } from '@/lib/use-same-page-url'
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
-import { Copy, GitBranch, QrCode } from 'lucide-react'
+import { Copy, GitBranch, Link2, QrCode } from 'lucide-react'
 import type { EntryRoute } from '@line-crm/shared'
 import { api, type DashboardOverview } from '@/lib/api'
 import { useAccount } from '@/contexts/account-context'
@@ -111,7 +111,7 @@ export function FriendAddLink({ officialProfileUrl, visualQa, canManage, dialogO
           <SaveErrorField names={["routeId","route_id"]}><EntitySelect
             value={routeId || '__base_url__'}
             onChange={(value) => setRouteId(value === '__base_url__' ? '' : value)}
-            aria-label="発行中の追加URL"
+            aria-label="発行中の追加URL" windowIcon={Link2}
             disabled={routes === null}
             options={[
               { value: '__base_url__', label: '基本の追加URL', color: 'var(--tpl-picker-selected-dot)' },

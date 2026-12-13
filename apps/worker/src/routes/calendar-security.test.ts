@@ -14,6 +14,7 @@ const db = vi.hoisted(() => ({
   updateCalendarBookingEventId: vi.fn(),
   getBookingsInRange: vi.fn(),
   getFriendById: vi.fn(),
+  toJstString: vi.fn(),
 }));
 const accountAccess = vi.hoisted(() => ({ getVisibleLineAccountScope: vi.fn() }));
 const google = vi.hoisted(() => ({
@@ -25,7 +26,6 @@ const google = vi.hoisted(() => ({
 vi.mock('@line-crm/db', async importOriginal => ({
   ...await importOriginal<typeof import('@line-crm/db')>(),
   ...db,
-  toJstString: vi.fn((date: Date) => date.toISOString()),
 }));
 vi.mock('../services/account-access.js', () => accountAccess);
 vi.mock('../services/google-calendar.js', () => ({
@@ -108,6 +108,11 @@ beforeEach(() => {
   db.updateCalendarBookingEventId.mockResolvedValue(true);
   db.getBookingsInRange.mockResolvedValue([]);
   db.getFriendById.mockResolvedValue({ id: 'friend-a', line_account_id: 'account-a' });
+  let slotStringCalls = 0;
+  db.toJstString.mockImplementation((date: Date) => {
+    if (++slotStringCalls > 2000) throw new Error('slot_loop_runaway');
+    return date.toISOString();
+  });
   google.getFreeBusy.mockResolvedValue([]);
   google.createEvent.mockResolvedValue({ eventId: 'event-a' });
   google.deleteEvent.mockResolvedValue(undefined);
@@ -327,5 +332,29 @@ describe('Google Calendar tenant and account boundary', () => {
     expect(db.updateCalendarBookingStatus).toHaveBeenCalledWith(
       env.DB, 'booking-a', 'completed', OWN_SCOPE,
     );
+  });
+
+  it('rejects non-positive or invalid slotMinutes, hour bounds, and calendar dates with 400', async () => {
+    for (const query of [
+      'connectionId=connection-a&date=2026-09-08&slotMinutes=0',
+      'connectionId=connection-a&date=2026-09-08&slotMinutes=-30',
+      'connectionId=connection-a&date=2026-09-08&slotMinutes=0.5',
+      'connectionId=connection-a&date=2026-09-08&slotMinutes=abc',
+      'connectionId=connection-a&date=2026-02-30&slotMinutes=60',
+      'connectionId=connection-a&date=not-a-date&slotMinutes=60',
+      'connectionId=connection-a&date=2026-09-08&startHour=18&endHour=9',
+      'connectionId=connection-a&date=2026-09-08&startHour=-1&endHour=18',
+      'connectionId=connection-a&date=2026-09-08&startHour=9.5&endHour=18',
+    ]) {
+      const response = await request(`/api/integrations/google-calendar/slots?${query}`);
+      expect(response.status, query).toBe(400);
+      expect(db.getBookingsInRange, query).not.toHaveBeenCalled();
+    }
+
+    const valid = await request('/api/integrations/google-calendar/slots?connectionId=connection-a&date=2026-09-08&slotMinutes=30&startHour=9&endHour=11');
+    expect(valid.status).toBe(200);
+    const body = await valid.json() as { success: boolean; data: Array<{ startAt: string; endAt: string }> };
+    expect(body.success).toBe(true);
+    expect(body.data).toHaveLength(4);
   });
 });

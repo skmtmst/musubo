@@ -120,13 +120,13 @@ describe('m21o タグ一覧のフォルダ欄と件数', () => {
   it('「よく使う」は重ねて選べ、絞り込みに効く', async () => {
     render(<TagsList accountId="account-a" fixture={{ items: ITEMS, groups: GROUPS }} />)
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'よく使う絞り込み' })) })
-    await act(async () => { fireEvent.click(await screen.findByRole('menuitem', { name: '未使用のタグ' })) })
-    expect(await screen.findByRole('button', { name: 'よく使う絞り込み（1 件選択中）' })).toBeTruthy()
+    await act(async () => { fireEvent.click(await screen.findByRole('menuitem', { name: '追加条件：未使用のタグ' })) })
+    expect(await screen.findByRole('button', { name: /^よく使う絞り込み：/ })).toBeTruthy()
     await waitFor(() => expect(screen.queryByText('EC顧客連携済み')).toBeNull())
     expect(screen.getAllByText('未契約').length).toBeGreaterThan(0)
     // 選んだ条件をもう一度開いて外すと全件に戻る。
-    fireEvent.click(screen.getByRole('button', { name: 'よく使う絞り込み（1 件選択中）' }))
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'すべて外す' }))
+    fireEvent.click(screen.getByRole('button', { name: /^よく使う絞り込み：/ }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: '追加条件を外す' }))
     expect(await screen.findByText('EC顧客連携済み')).toBeTruthy()
   })
 
@@ -155,7 +155,7 @@ describe('m21o タグ一覧のフォルダ欄と件数', () => {
       render(<TagsList accountId="account-a" fixture={{ items: ITEMS, groups: GROUPS }} />)
       fireEvent.click(screen.getByRole('button', { name: 'よく使う絞り込み' }))
       for (const name of ['未使用のタグ', '今月増えたタグ', '自動付与あり', '連動あり']) {
-        expect(await screen.findByRole('menuitem', { name, exact: true })).toBeTruthy()
+        expect(await screen.findByRole('menuitem', { name: `追加条件：${name}`, exact: true })).toBeTruthy()
       }
     })
   })
@@ -183,7 +183,7 @@ describe('m21o タグ一覧のフォルダ欄と件数', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: `フォルダ「${LONG_FOLDER}」の操作` }))
     fireEvent.click(await screen.findByRole('menuitem', { name: '名前を変更する' }))
     const edit = await screen.findByRole('dialog', { name: 'フォルダを編集する' })
-    expect(within(edit).getByText('色')).toBeTruthy()
+    expect(within(edit).getByRole('radiogroup', { name: 'フォルダの色' })).toBeTruthy()
     fireEvent.change(within(edit).getByLabelText('フォルダ名'), { target: { value: '変更したフォルダ' } })
     fireEvent.click(within(edit).getByRole('button', { name: '保存する' }))
     await waitFor(() => expect(state.updateGroup).toHaveBeenCalledWith('g1', { name: '変更したフォルダ', color: '#3B82F6', accountId: 'account-a' }))

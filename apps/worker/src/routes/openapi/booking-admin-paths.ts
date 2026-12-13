@@ -11,7 +11,7 @@ export const bookingAdminPaths = {
         { name: 'query', in: 'query', required: false, schema: { type: 'string' } },
         { name: 'menu_name', in: 'query', required: false, schema: { type: 'string' } },
         { name: 'staff_id', in: 'query', required: false, schema: { type: 'string' } },
-        { name: 'source', in: 'query', required: false, schema: { type: 'string', enum: ['liff', 'phone', 'counter', 'operator', 'import'] } },
+        { name: 'source', in: 'query', required: false, description: 'other は店頭・スタッフ入力・取り込みをまとめた検索条件。保存する予約元には使わない。', schema: { type: 'string', enum: ['liff', 'phone', 'counter', 'operator', 'import', 'other'] } },
         { name: 'from', in: 'query', required: false, schema: { type: 'string' } },
         { name: 'to', in: 'query', required: false, schema: { type: 'string' } },
       ],

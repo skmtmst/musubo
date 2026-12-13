@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { flushListUrlState } from '@/components/shared/list-url-state'
+import { chooseFavoriteFilter } from '@/test-utils/favorite-filters'
 import React from 'react'
 import { setImmediate } from 'node:timers'
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
@@ -18,6 +20,7 @@ vi.mock('@/lib/api', async importOriginal => {
 })
 const link = { key: '2-1', keyKind: 'screen', name: '受信箱', url: 'https://example.test/inbox', status: 'ok', lastCheckedAt: '2026-10-01T00:00:00Z', version: 2 }
 beforeEach(() => {
+  flushListUrlState(); window.history.replaceState(null, '', '/settings/manual-links')
   vi.clearAllMocks()
   mocks.readOnly = false
   mocks.roleBundle = undefined
@@ -159,7 +162,7 @@ it('閲覧代理のownerは表と絞り込みを使え、確認POST/編集/保�
   fireEvent.click(editItem)
   expect(screen.queryByRole('textbox', { name: '受信箱のマニュアルのURL' })).toBeNull()
   fireEvent.keyDown(document, { key: 'Escape' })
-  fireEvent.click(screen.getByRole('button', { name: /^開けない/ }))
+  await chooseFavoriteFilter(/^開けない/)
   await screen.findByText('条件に合うものはありません')
   fireEvent.click(screen.getByRole('button', { name: '条件を外す' }))
   await screen.findByText('受信箱')

@@ -274,7 +274,7 @@ function EditEntry() {
       <PaymentSideCard title="キャンセルと返金">開始前のキャンセルの期限までの取り消しは自動で返金します。過ぎた取り消しは返金しません（予約設定 › 予約のルール）。</PaymentSideCard>
     </div>}
     layout="record-detail" separators="none" summaryLabel="お支払いの説明" summaryPreview={{ label: "お支払いの説明を見る", title: "お支払いの説明" }}
-    actions={<><LifecycleSection key={scope} accountId={selectedAccountId} eventId={id} onChanged={() => setStatusSeq((value) => value + 1)} onInvalidEndTimeChange={setHasInvalidSlotEndTime} /><Button href={`/events/change-review?id=${id}`}>変更の影響を確認</Button><Button href={`/events/preview?id=${id}`}>お客様表示を確認</Button><Button href={`/events/bookings?id=${id}`}>申込の一覧を見る</Button></>}
+    actions={<><LifecycleSection key={scope} accountId={selectedAccountId} eventId={id} onChanged={() => setStatusSeq((value) => value + 1)} onInvalidEndTimeChange={setHasInvalidSlotEndTime} /><Button href={`/events/change-review?id=${encodeURIComponent(id)}`}>変更の影響を確認</Button><Button href={`/events/preview?id=${encodeURIComponent(id)}`}>お客様表示を確認</Button><Button href={`/events/bookings?id=${encodeURIComponent(id)}`}>申込の一覧を見る</Button></>}
     stats={<BookingStatus key={scope} accountId={selectedAccountId} eventId={id} refreshKey={statusSeq} />}>
     {hasInvalidSlotEndTime ? <Notice tone="warn" role="status">{INVALID_END_TIME_NOTICE}</Notice> : null}
     <EventForm key={`form:${scope}:${statusSeq}`} accountId={selectedAccountId} eventId={id} />

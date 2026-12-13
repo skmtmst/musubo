@@ -1,16 +1,19 @@
 'use client'
-import SegmentedControl from '@/components/shared/segmented'
+
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+import { ListToolbarSort } from '@/components/shared/list-toolbar';
+
 
 import { useListUrlJsonValue, useListUrlValue } from '@/components/shared/list-url-state';
 
 
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Activity, Bookmark, CalendarCheck, CalendarDays, FileText, History, PawPrint } from 'lucide-react';
+import { Activity, CalendarCheck, FileText, History, PawPrint } from 'lucide-react';
 import { ListPage } from '@/components/templates';
 import Button from '@/components/shared/button'
-import ActionMenu, { type ActionMenuItem } from '@/components/shared/action-menu';
-import FilterChip from '@/components/shared/filter-chip'
+import { type ActionMenuItem } from '@/components/shared/action-menu';
+
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import ListState from '@/components/shared/list-state'
@@ -252,8 +255,6 @@ function HealthListV8({
   const [draft, setDraft] = useState(filters.q)
   const [page, setPage] = useListUrlValue('page', 1)
   const [pageSize, setPageSize] = useListUrlValue('pageSize', 20)
-  const [savedOpen, setSavedOpen] = useState(false)
-  const savedRef = useRef<HTMLSpanElement | null>(null)
   const requestRef = useRef(0)
   const change = concernOnly ? 'concern' : filters.change
 
@@ -296,21 +297,6 @@ function HealthListV8({
   const clear = () => { onFiltersChange({ ...filters, q: '', change: '', last: '' }); setDraft(''); setPage(1) }
   const kpis = data?.kpis
 
-  const savedItems: ActionMenuItem[] = [
-    ...(concernOnly ? [] : [
-      { id: 'none', label: '変化なしのペット', onSelect: () => set({ change: 'none' }) },
-    ]),
-    { id: 'last30', label: '30日以内に記録あり', onSelect: () => set({ last: '30' }) },
-    { id: 'over30', label: '最後の記録が30日より前', onSelect: () => set({ last: 'over30' }) },
-    ...([
-      ['concern', '並び：気になる順'],
-      ['recent', '並び：最終記録が新しい順'],
-      ['records_desc', '並び：30日の記録が多い順'],
-    ] as Array<[NenHealthSort, string]>).map(([value, label], index) => ({
-      id: `sort-${value}`, label: filters.sort === value ? `${label}（いま）` : label, sectionBefore: index === 0 ? '並び' : undefined, onSelect: () => set({ sort: value }),
-    })),
-    ...(filtering ? [{ id: 'clear', label: '絞り込みを外す', dividerBefore: true, onSelect: clear }] : []),
-  ]
 
   return (
     <>
@@ -320,31 +306,23 @@ function HealthListV8({
         <ListToolbarSearchSlot>
           <SearchField aria-label="ペットを探す" placeholder="ペットを探す" value={draft} onChange={(value: string) => { setDraft(value); onFiltersChange({ ...filters, q: value.trim() }); setPage(1) }} onClear={() => { setDraft(''); onFiltersChange({ ...filters, q: '' }); setPage(1) }} />
         </ListToolbarSearchSlot>
-        {concernOnly ? null : (
-          <span className={styles.chips} role="group" aria-label="よく使う絞り込み">
-            <SegmentedControl<HealthFilters['change']> aria-label="記録の変化" fit="content" value={filters.change} onClear={() => set({ change: '' })} onChange={(value) => set({ change: value })} options={[
-              { value: '', label: 'すべて' },
-              { value: 'concern', label: '気になる変化', count: kpis?.concerning, title: '体重の±10%の変化・便の異常・食いつき不良が3回続いたペットだけ出します' },
-              { value: 'silent', label: '30日 記録なし', count: kpis?.silent30, title: '30日以上 記録のないペットだけ出します' },
-            ]} />
-            <FilterChip selected={filters.last === '7'} onChange={(next) => set({ last: next ? '7' : '' })} icon={<CalendarDays size={16} aria-hidden="true" />} title="7日以内に記録が付いたペットだけ出します">
-              今週 記録あり
-            </FilterChip>
-          </span>
-        )}
         <ListToolbarEnd>
-          <span ref={savedRef} className={styles.savedBox}>
-            <Button type="button" aria-haspopup="menu" aria-expanded={savedOpen} onClick={() => setSavedOpen((current) => !current)}>
-              <Bookmark size={16} aria-hidden="true" />よく使う絞り込み
-            </Button>
-            <ActionMenu
-              open={savedOpen}
-              onClose={() => setSavedOpen(false)}
-              anchorRef={savedRef}
-              ariaLabel="よく使う絞り込み"
-              items={savedItems.map((item) => ({ ...item, onSelect: () => { setSavedOpen(false); item.onSelect?.() } }))}
-            />
-          </span>
+          <FavoriteFiltersMenu onClearAll={filtering ? clear : undefined} groups={[
+            ...(!concernOnly ? [favoriteFilterChoices<HealthFilters['change']>({ id: 'change', label: '記録の変化', value: filters.change, defaultValue: '',
+              onClear: () => set({ change: '' }), onChange: value => set({ change: value }),
+              options: [{ value: '', label: 'すべて' }, { value: 'concern', label: '気になる変化', count: kpis?.concerning, title: '体重の±10%の変化・便の異常・食いつき不良が3回続いたペットだけ出します' },
+                { value: 'silent', label: '30日 記録なし', count: kpis?.silent30, title: '30日以上 記録のないペットだけ出します' }, { value: 'none', label: '変化なしのペット' }],
+            })] : []),
+            { id: 'last', heading: '記録', items: [
+              { id: 'all', label: 'すべて', selected: filters.last === '', isDefault: true, onSelect: () => set({ last: '' }) },
+              ...(!concernOnly ? [{ id: 'week', label: '今週 記録あり', selected: filters.last === '7', title: '7日以内に記録が付いたペットだけ出します', onSelect: () => set({ last: filters.last === '7' ? '' : '7' }) }] : []),
+              { id: 'last30', label: '30日以内に記録あり', selected: filters.last === '30', onSelect: () => set({ last: '30' }) },
+              { id: 'over30', label: '最後の記録が30日より前', selected: filters.last === 'over30', onSelect: () => set({ last: 'over30' }) },
+            ] },
+            ...(filtering && (concernOnly || !filters.change) && (!filters.last || (concernOnly && filters.last === '7')) ? [{ id: 'clear-search', items: [{ id: 'clear', label: 'すべて外す', selected: false, isDefault: true, onSelect: clear }] }] : []),
+          ]} />
+          <ListToolbarSort aria-label="並び順" value={filters.sort} onChange={value => set({ sort: value as NenHealthSort })}
+            options={[{ value: 'concern', label: '気になる順' }, { value: 'recent', label: '最終記録が新しい順' }, { value: 'records_desc', label: '30日の記録が多い順' }]} />
           <SaveErrorField names={["pageSize","page_size"]}><Select aria-label="1ページに出す件数" size="page-size" value={String(pageSize)} onChange={(value) => { setPageSize(Number(value)); setPage(1) }} options={PAGE_SIZES.map((size) => ({ value: String(size), label: `${size}件表示` }))} /></SaveErrorField>
         </ListToolbarEnd>
       </ListToolbarRow>

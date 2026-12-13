@@ -724,6 +724,26 @@ export async function processWebinarNotificationJobs(
       );
       // 設定取得・復号を待っている間の停止も、外部送信の直前に読み直す。
       if (await holdClaimIfStopped()) continue;
+      // 取得後の回変更・設定保存で取り消された通知を、古い読取結果で送らない。
+      // 再取得した別の実行者の世代や、新しい再送キーにも触れない。
+      const current = await db.prepare(
+        `SELECT 1 AS valid FROM webinar_notification_jobs j
+          JOIN webinar_registrations r ON r.id=j.registration_id
+          JOIN webinar_notification_settings s ON s.webinar_id=j.webinar_id AND s.version=j.settings_version
+          JOIN webinars w ON w.id=j.webinar_id
+         WHERE j.id=? AND j.status='claimed' AND j.attempt_count=?
+           AND j.lease_expires_at=? AND j.line_retry_key=?
+           AND r.status='active' AND r.session_start_at=j.session_start_at
+           AND w.status='active'`,
+      ).bind(row.id, row.attempt_count + 1, claimLeaseExpiresAt, row.line_retry_key).first<{ valid: number }>();
+      if (!current) {
+        await db.prepare(
+          `UPDATE webinar_notification_jobs SET status='cancelled',cancelled_at=?,lease_expires_at=NULL,updated_at=?
+            WHERE id=? AND status='claimed' AND attempt_count=? AND lease_expires_at=? AND line_retry_key=?`,
+        ).bind(now.toISOString(), now.toISOString(), row.id, row.attempt_count + 1, claimLeaseExpiresAt, row.line_retry_key).run();
+        skipped++;
+        continue;
+      }
       const response = await pushViaHarnessProxy(
         options.proxyBaseUrl,
         accessToken,

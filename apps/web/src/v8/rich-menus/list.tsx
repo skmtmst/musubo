@@ -1,5 +1,9 @@
 'use client'
 
+import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
+import MediaThumbnail from '@/components/shared/media-thumbnail'
+
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
 import { DetailContent, DetailField } from '@/components/shared/detail-content'
 
@@ -13,10 +17,6 @@ import { readListUrlParam, useListScrollMemory, useListUrlState, useOnAccountSwi
 import { CalendarClock, CircleCheck, CloudDownload, CloudOff, FilePen, Hand, Image as ImageIcon, ListOrdered, Plus, Split, TriangleAlert, Trophy } from 'lucide-react';
 
 import { RowNameLink } from '@/components/shared/table';
-
-
-
-
 
 
 import Link from '@/components/shared/list-navigation'
@@ -39,7 +39,7 @@ import DetailPanel, { useDetailPanelUrl } from '@/components/shared/detail-panel
 import Button from '@/components/shared/button'
 import EmptyList from '@/components/shared/empty-list'
 import Select from '@/components/shared/select'
-import SegmentedControl from '@/components/shared/segmented'
+
 import Notice from '@/components/shared/notice'
 import StatusBadge from '@/components/shared/status-badge'
 import KpiBand from '@/components/shared/kpi-band'
@@ -938,17 +938,10 @@ export default function RichMenusListV8() {
   )
 
   /* ===== 道具の段 ===== */
-  const filterChips = (
-    <SegmentedControl
-      aria-label="絞り込み"
-      value={savedFilter}
-      onChange={setSavedFilter}
-      options={[
+  const filterChips = favoriteFilterChoices({ id: "filterChips", label: "絞り込み", defaultValue: "", value: savedFilter, options: [
         { value: '', label: 'すべて' },
         ...FILTER_CHIPS.map((f) => ({ value: f.key as string, label: f.label })),
-      ]}
-    />
-  )
+      ], onChange: setSavedFilter })
   /* 並びの文字・幅は共通の選ぶ欄が持つ。 */
   const sortBox = (
       <SaveErrorField names={["sortKey","sort","sort_key"]}><ListToolbarSort
@@ -993,7 +986,7 @@ export default function RichMenusListV8() {
             setPage(1)
           },
         }}
-        filters={filterChips}
+        favoriteFilters={{ groups: [filterChips] }}
         trailing={<>{sortBox}{perPageBox}</>}
       />
     </>
@@ -1133,8 +1126,7 @@ export default function RichMenusListV8() {
                   <Td>
                     <span className={styles.thumb} data-rows={cells.rows} aria-hidden="true">
                       {g.thumbnailR2Key ? (
-                        // eslint-disable-next-line @next/next/no-img-element -- 管理画面内のサムネ。Worker の認証つき口をそのまま使う
-                        <img width={2500} height={1686} src={api.richMenuGroups.imageUrl(g.thumbnailR2Key)} alt="" loading="lazy" />
+                        <MediaThumbnail kind="image" size="compact" src={api.richMenuGroups.imageUrl(g.thumbnailR2Key)} alt="" failedLabel="リッチメニューの画像を表示できません" />
                       ) : (
                         Array.from({ length: cells.rows }, (_, r) => (
                           <span key={r} className={styles.thumbRow}>

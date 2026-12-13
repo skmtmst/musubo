@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
+import { chooseFavoriteFilter } from '@/test-utils/favorite-filters'
 import React from 'react'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const fx = vi.hoisted(() => ({
@@ -130,7 +131,7 @@ describe('RichMenusListV8 一覧・フォルダ競合破棄と異常形状・人
     render(<RichMenusListV8 />)
     await waitFor(() => expect(fx.listPage).toHaveBeenCalledTimes(1))
 
-    fireEvent.click(screen.getByRole('button', { name: '公開中' }))
+    await chooseFavoriteFilter('公開中')
     await waitFor(() => expect(fx.listPage).toHaveBeenCalledTimes(2))
 
     await act(async () => { second.resolve(makeListResponse([makeGroup('g-new', '新しい公開メニュー')])) })

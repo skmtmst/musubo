@@ -196,7 +196,7 @@ export default function HqAttentionV8() {
           <GridHeadRow>
             <GridCell role="columnheader">アカウント</GridCell>
             {KINDS.map((item) => <GridCell key={item.key} role="columnheader">{item.label}</GridCell>)}
-            <GridCell role="columnheader">操作</GridCell>
+            <GridCell role="columnheader" actionHeader>操作</GridCell>
           </GridHeadRow>
           {shown.map((item) => (
             <GridRow key={item.accountId}>

@@ -1,3 +1,4 @@
+import { encodePathSegment } from "@line-harness/sdk";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { getClient } from "../client.js";
@@ -25,7 +26,7 @@ export function registerGetFriendDetail(server: McpServer): void {
         let messages = null;
         if (includeMessages) {
           const { apiUrl, apiKey } = getApiConfig();
-          const res = await fetch(`${apiUrl}/api/friends/${friendId}/messages`, {
+          const res = await fetch(`${apiUrl}/api/friends/${encodePathSegment(friendId)}/messages`, {
             headers: { Authorization: `Bearer ${apiKey}` },
           });
           if (res.ok) {

@@ -11,6 +11,7 @@
  *     詳細条件で絞った配信も**「タグ指定」**と出ていた
  */
 
+import { flexSummary } from './flex-summary'
 import type { SegmentCondition } from './segment-condition'
 import { formatNumber } from '@/lib/format'
 
@@ -18,6 +19,8 @@ const TYPE_LABELS: Record<string, string> = {
   text: 'テキスト',
   image: '写真',
   flex: 'カード型',
+  imagemap: 'リッチメッセージ',
+  silent: '返信しない',
   location: '位置情報',
   video: '動画',
   audio: '音声',
@@ -35,7 +38,7 @@ const TYPE_LABELS: Record<string, string> = {
  */
 export function messageTypeLabel(messageType: string | null | undefined): string {
   if (!messageType) return '種別なし'
-  return TYPE_LABELS[messageType] ?? messageType
+  return Object.hasOwn(TYPE_LABELS, messageType) ? TYPE_LABELS[messageType] : messageType
 }
 
 /**
@@ -47,6 +50,8 @@ export function messageTypeLabel(messageType: string | null | undefined): string
 export function contentExcerpt(messageType: string, messageContent: string, limit = 40): string {
   const trimmed = (messageContent ?? '').trim()
   if (!trimmed) return ''
+
+  if (messageType === 'flex') return flexSummary(trimmed, limit)
 
   if (messageType === 'text') {
     const oneLine = trimmed.replace(/\s+/g, ' ')
@@ -70,6 +75,7 @@ export function contentExcerpt(messageType: string, messageContent: string, limi
   }
 
   const obj = (parsed && typeof parsed === 'object' ? parsed : {}) as Record<string, unknown>
+  if (messageType === 'imagemap') return obj.video ? 'リッチビデオ' : 'リッチメッセージ'
   if (messageType === 'location') {
     const title = typeof obj.title === 'string' ? obj.title : ''
     const address = typeof obj.address === 'string' ? obj.address : ''
@@ -82,30 +88,7 @@ export function contentExcerpt(messageType: string, messageContent: string, limi
     const ms = Number(obj.duration)
     return Number.isFinite(ms) && ms > 0 ? `音声 ${Math.round(ms / 1000)}秒` : '音声'
   }
-  if (messageType === 'flex') {
-    // Flex は本文がどこにあるか決まっていないので、最初の text を拾う。
-    const found = findFirstText(parsed)
-    return found ? (found.length > limit ? `${found.slice(0, limit)}…` : found) : 'Flex'
-  }
   return messageTypeLabel(messageType)
-}
-
-function findFirstText(node: unknown): string {
-  if (Array.isArray(node)) {
-    for (const item of node) {
-      const found = findFirstText(item)
-      if (found) return found
-    }
-    return ''
-  }
-  if (!node || typeof node !== 'object') return ''
-  const obj = node as Record<string, unknown>
-  if (obj.type === 'text' && typeof obj.text === 'string' && obj.text.trim()) return obj.text.trim()
-  for (const value of Object.values(obj)) {
-    const found = findFirstText(value)
-    if (found) return found
-  }
-  return ''
 }
 
 /**

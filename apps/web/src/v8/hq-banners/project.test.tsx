@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { within } from '@testing-library/react'
+import { chooseFavoriteFilter, openFavoriteFilters } from '@/test-utils/favorite-filters'
 /*
  * V8 バナー生成・プロジェクトの中（src/v8/hq-banners/project.tsx）の動きの試験。
  * 札と画像のます・アーカイブの確かめ・画像の詳細→ 一覧から外す確かめ・
@@ -142,9 +144,9 @@ describe('V8 バナー生成・プロジェクトの中（src/v8/hq-banners）�
     expect(host.textContent).toContain('秋のキャンペーン')
     await act(async () => { (host.querySelector('button[aria-label$="の説明"]') as HTMLButtonElement)?.click() })
     expect(host.textContent).toContain('一斉配信の上の写真・10月。生成パネルで用途とテキストを決めて生成し')
-    expect(host.textContent).toContain('すべて 2')
-    expect(host.textContent).toContain('お気に入り 1')
-    expect(host.textContent).toContain('配布済み 1')
+    expect(within(await openFavoriteFilters()).getByRole('menuitem', { name: 'すべて 2' })).toBeTruthy()
+    expect(within(await openFavoriteFilters()).getByRole('menuitem', { name: 'お気に入り 1' })).toBeTruthy()
+    expect(within(await openFavoriteFilters()).getByRole('menuitem', { name: '配布済み 1' })).toBeTruthy()
     expect(host.textContent).toContain('リッチメッセージ・1:1')
     // 下の帯のボタンは板 `b1So7a`「生成する（2枚）」＝管理画面 と同じ言葉。
     expect(buttonNamed('生成する（1 枚）') ?? buttonNamed('生成する（4 枚）')).toBeTruthy()
@@ -154,14 +156,14 @@ describe('V8 バナー生成・プロジェクトの中（src/v8/hq-banners）�
     act(() => { root.render(<HqBannerProjectV8 />) })
     await flush()
     expect(buttonNamed('2 枚をアカウントへ配る')).toBeUndefined()
-    act(() => { buttonNamed('お気に入り 1')!.click() })
+    await chooseFavoriteFilter('お気に入り 1')
     await flush()
     const all = host.querySelector('input[type="checkbox"]') as HTMLInputElement
     act(() => all.click())
     await flush()
     expect(buttonNamed('1 枚をアカウントへ配る')).toBeTruthy()
     expect(host.querySelector('[aria-label="画像 1 を選ぶ"]')?.closest('article')?.dataset.selected).toBe('true')
-    act(() => { buttonNamed('すべて 2')!.click() })
+    await chooseFavoriteFilter('すべて 2')
     await flush()
     expect((host.querySelector('[aria-label="画像 2 を選ぶ"]') as HTMLInputElement).checked).toBe(false)
     expect((host.querySelector('input[type="checkbox"]') as HTMLInputElement).indeterminate).toBe(true)

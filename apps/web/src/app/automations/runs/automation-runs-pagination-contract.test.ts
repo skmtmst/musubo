@@ -1,3 +1,5 @@
+import { within } from '@testing-library/react'
+import { favoriteFiltersMenu } from '@/test-utils/favorite-filters'
 // @vitest-environment happy-dom
 import React from 'react'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
@@ -113,7 +115,7 @@ describe('実行記録のページ送りと表示範囲', () => {
     expect(container.textContent).toContain('21〜35')
 
     // 絞り込み条件を切り替えると offset=0 に戻る
-    const filterTab = screen.getByRole('tab', { name: /失敗/ })
+    const filterTab = within(favoriteFiltersMenu()).getByRole('menuitem', { name: /失敗/ })
     fireEvent.click(filterTab)
     await advanceDebounce()
 

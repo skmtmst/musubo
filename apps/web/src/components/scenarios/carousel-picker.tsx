@@ -52,6 +52,7 @@ export function createLoadGeneration() {
 
 export interface CarouselTemplate {
   id: string
+  folderId?: string | null
   name: string
   /** パネルの枚数。選ぶときの目印。 */
   panels: number
@@ -114,6 +115,7 @@ export default function CarouselPicker({ value, onChange, accountId }: CarouselP
             .filter((t) => t.messageType === 'carousel')
             .map((t) => ({
               id: t.id,
+              folderId: t.folderId,
               name: t.name,
               messageContent: t.messageContent,
               ...summarize(t.messageContent),
@@ -156,7 +158,7 @@ export default function CarouselPicker({ value, onChange, accountId }: CarouselP
             const picked = items.find((t) => t.id === next) ?? null
             onChange(next, picked)
           }}
-          aria-label="カルーセル"
+          kind="template" accountId={accountId} aria-label="カルーセル"
           options={[
             { value: '', label: '選んでください' },
             ...items.map((t) => ({ ...entityOptionMetadata(t),

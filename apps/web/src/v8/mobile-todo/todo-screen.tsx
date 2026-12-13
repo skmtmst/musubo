@@ -65,7 +65,7 @@ function MobileTodoBody() {
         .then((res): Loaded<ChatListItem> => (res.success ? { accountId, rows: res.data } : { accountId, failed: true }))
         .catch((): Loaded<ChatListItem> => ({ accountId, failed: true }))
       : Promise.resolve<Loaded<ChatListItem>>({ accountId, rows: [] })
-    const noticeRequest = api.notifications.center.list(accountId, { category: 'error', limit: NOTICE_LIMIT })
+    const noticeRequest = api.notifications.center.list(accountId, { category: 'error', unread: true, limit: NOTICE_LIMIT, offset: 0 })
       .then((res): Loaded<NotificationCenterItem> => (res.success ? { accountId, rows: res.data.items.filter((item) => !item.isRead) } : { accountId, failed: true }))
       .catch((): Loaded<NotificationCenterItem> => ({ accountId, failed: true }))
     // 片方の通信が遅くても、届いた結果から表示する。

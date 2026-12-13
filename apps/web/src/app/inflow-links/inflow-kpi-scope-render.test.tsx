@@ -170,13 +170,13 @@ function kpiCards(): string[] {
 
 async function openPreset(): Promise<ParentNode> {
   await clickButton(host, 'よく使う絞り込み')
-  const panel = host.querySelector('[role="dialog"][aria-label="よく使う絞り込みと並び順"]')
+  const panel = document.querySelector('[role="menu"][aria-label="よく使う絞り込み"]')
   expect(panel, 'よく使う絞り込みが開かない').not.toBeNull()
   return panel as unknown as ParentNode
 }
 
 async function setSearch(value: string) {
-  const input = host.querySelector('input[placeholder="経路の名前・URLで探す"]') as HTMLInputElement | null
+  const input = host.querySelector('input[placeholder="友だち追加URLの名前・URLで探す"]') as HTMLInputElement | null
   expect(input, '検索欄が見つからない').not.toBeNull()
   await act(async () => {
     const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!
@@ -191,8 +191,8 @@ async function setSearch(value: string) {
 }
 
 async function clickButton(scope: ParentNode, text: string) {
-  const buttons = Array.from(scope.querySelectorAll('button'))
-  const button = buttons.find((b) => b.textContent?.includes(text))
+  const buttons = Array.from(scope.querySelectorAll('button, [role="menuitem"]'))
+  const button = buttons.find((b) => b.textContent?.includes(text) || (text === 'よく使う絞り込み' && b.getAttribute('aria-label')?.startsWith(text)))
   expect(button, `「${text}」のボタンが見つからない`).toBeTruthy()
   await act(async () => {
     button!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
@@ -260,7 +260,7 @@ describe('J1 帯はフォルダ・検索・絞り込みで変わらない（実 
 
     // フォルダ「SNS」を選んでも帯は全体のまま。
     await clickButton(host, 'よく使う絞り込み')
-    const preset2 = host.querySelector('[role="dialog"][aria-label="よく使う絞り込みと並び順"]')
+    const preset2 = document.querySelector('[role="menu"][aria-label="よく使う絞り込み"]')
     expect(preset2, 'よく使う絞り込みが開かない').not.toBeNull()
     await clickButton(preset2 as unknown as ParentNode, 'すべて')
     const folder = host.querySelector('aside[aria-label="フォルダ"]')

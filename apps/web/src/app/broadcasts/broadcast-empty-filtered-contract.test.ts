@@ -1,3 +1,4 @@
+import { favoriteFiltersMenu } from '@/test-utils/favorite-filters'
 // @vitest-environment happy-dom
 import React from 'react'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -77,7 +78,7 @@ describe('一斉配信の絞り込み0件表示', () => {
     )
     await screen.findByText('春のお知らせ下書き')
 
-    const scheduledBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('予約中')) as HTMLButtonElement
+    const scheduledBtn = Array.from(favoriteFiltersMenu().querySelectorAll('[role="menuitem"]')).find((b) => b.textContent?.includes('予約中')) as HTMLButtonElement
     fireEvent.click(scheduledBtn)
 
     await screen.findByText('条件に合うものがありません')

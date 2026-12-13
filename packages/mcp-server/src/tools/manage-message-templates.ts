@@ -1,3 +1,4 @@
+import { encodePathSegment } from "@line-harness/sdk";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
@@ -43,7 +44,7 @@ export function registerManageMessageTemplates(server: McpServer): void {
 
         if (action === "get") {
           if (!templateId) throw new Error("templateId is required for get");
-          const data = await apiCall(`/api/message-templates/${templateId}`);
+          const data = await apiCall(`/api/message-templates/${encodePathSegment(templateId)}`);
           return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
         }
 
@@ -61,13 +62,13 @@ export function registerManageMessageTemplates(server: McpServer): void {
           if (name !== undefined) body.name = name;
           if (messageType !== undefined) body.messageType = messageType;
           if (messageContent !== undefined) body.messageContent = messageContent;
-          const data = await apiCall(`/api/message-templates/${templateId}`, "PUT", body);
+          const data = await apiCall(`/api/message-templates/${encodePathSegment(templateId)}`, "PUT", body);
           return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
         }
 
         if (action === "delete") {
           if (!templateId) throw new Error("templateId is required for delete");
-          const data = await apiCall(`/api/message-templates/${templateId}`, "DELETE");
+          const data = await apiCall(`/api/message-templates/${encodePathSegment(templateId)}`, "DELETE");
           return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
         }
 

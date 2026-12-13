@@ -116,17 +116,17 @@ describe('リッチビデオ編集',()=>{
   mocks.get.mockRejectedValue(new Error('failed'));const {unmount}=render(<Editor id="r"/>);await screen.findByRole('alert');expect((screen.getByRole('button',{name:'保存する'}) as HTMLButtonElement).disabled).toBe(true);unmount();
   mocks.account='b';mocks.get.mockResolvedValue({success:true,data:{id:'r',accountId:'a',name:'動画',messageType:'imagemap',messageContent:JSON.stringify(stored())}});render(<Editor id="r"/>);await screen.findByDisplayValue('新しい動画です');expect((screen.getByRole('button',{name:'保存する'}) as HTMLButtonElement).disabled).toBe(true);
  });
- it('必須が空なら主保存を止め、入力に応じて不足理由を属性で切り替える',async()=>{
+ /* 押せる保存（案 A）：必須が空でも押せ、押しても作らない。押すまでは「保存できません」も欄の理由も出さない。 */
+ it('必須が空でも主保存を押せ、押しても作らず、押すまでは理由を出さない',async()=>{
   render(<Editor/>);
   const save=screen.getByRole('button',{name:'保存する'}) as HTMLButtonElement;
-  expect(save.disabled).toBe(true);
-  expect(save.getAttribute('aria-description')).toBe('テンプレート名を入力してください。');
-  expect(screen.queryByText('テンプレート名を入力してください。')).toBeNull();
-  fireEvent.click(save);expect(mocks.create).not.toHaveBeenCalled();
-  fireEvent.change(screen.getByLabelText('テンプレート名'),{target:{value:'動画'}});
-  expect(save.disabled).toBe(true);expect(save.getAttribute('aria-description')).toBe('動画を選んでください。');
-  expect(screen.queryByText('動画を選んでください。')).toBeNull();
+  expect(save.disabled).toBe(false);
+  expect(save.getAttribute('aria-description')).toBeNull();
   expect(screen.queryByRole('alert')).toBeNull();
+  fireEvent.change(screen.getByLabelText('テンプレート名'),{target:{value:'動画'}});
+  expect(screen.queryByRole('alert')).toBeNull();
+  fireEvent.click(save);expect(mocks.create).not.toHaveBeenCalled();
+  expect(document.querySelector('[data-missing-input]')?.textContent).toBe('保存できません。動画・リンク先URL・通知に出る文を入れてください。');
  });
  it('値のあるURLの形式誤りは保存時にその欄へ知らせる',async()=>{
   render(<Editor id="r"/>);await screen.findByDisplayValue('新しい動画です');
@@ -147,3 +147,78 @@ describe('リッチビデオ編集',()=>{
 })
 
 afterEach(() => { verifiedStaffRole(null) })
+
+/* 押せる保存（案 A）：店のリッチビデオの作る・編集。押せる・押すと送らず「保存できません」と足りない欄の赤枠・最初の欄へ移る。 */
+describe('リッチビデオの押せる保存', () => {
+  const missingLine = () => document.querySelector('[role="alert"][data-missing-input]')
+  it('リッチビデオを作る：何も入れずに押すと送らず、名前・動画・リンク先・通知の文を赤くして名前へ移る', async () => {
+    render(<Editor />)
+    const save = screen.getByRole('button', { name: '保存する' }) as HTMLButtonElement
+    expect(save.disabled).toBe(false)
+    expect(missingLine()).toBeNull()
+    fireEvent.click(save)
+    expect(mocks.create).not.toHaveBeenCalled(); expect(mocks.update).not.toHaveBeenCalled()
+    expect(missingLine()?.textContent).toBe('保存できません。テンプレート名・動画・リンク先URL・通知に出る文を入れてください。')
+    const name = document.getElementById('rv-name') as HTMLInputElement
+    await waitFor(() => expect(name.getAttribute('aria-invalid')).toBe('true'))
+    expect(document.getElementById('rv-name-error')?.textContent).toBe('テンプレート名を入力してください。')
+    expect(screen.getByRole('group', { name: '動画を追加' }).getAttribute('aria-invalid')).toBe('true')
+    expect(document.getElementById('rv-actionUrl')?.getAttribute('aria-invalid')).toBe('true')
+    expect(document.getElementById('rv-altText')?.getAttribute('aria-invalid')).toBe('true')
+    await waitFor(() => expect(document.activeElement).toBe(name))
+    /* 名前を入れると1行から名前が消える。 */
+    fireEvent.change(name, { target: { value: '新メニュー' } })
+    expect(missingLine()?.textContent).toBe('保存できません。動画・リンク先URL・通知に出る文を入れてください。')
+  })
+  it('リッチビデオを編集：通知に出る文を空にすると押せ、押すと送らずにその欄を赤くして移る', async () => {
+    render(<Editor id="r" />); await screen.findByDisplayValue('新しい動画です')
+    const alt = document.getElementById('rv-altText') as HTMLInputElement
+    fireEvent.change(alt, { target: { value: '' } })
+    const save = screen.getByRole('button', { name: '保存する' }) as HTMLButtonElement
+    expect(save.disabled).toBe(false)
+    fireEvent.click(save)
+    expect(mocks.update).not.toHaveBeenCalled()
+    expect(missingLine()?.textContent).toBe('保存できません。通知に出る文を入れてください。')
+    await waitFor(() => expect(alt.getAttribute('aria-invalid')).toBe('true'))
+    await waitFor(() => expect(document.activeElement).toBe(alt))
+  })
+  /*
+   * 動画はあるのにプレビュー画像が空のまま開いた時（動画から画像を作れなかった印は立っていない）。押した後に入れる枠が無いと行き止まりになる。
+   * 外から渡す中身（統括のひな形・吹き出しの引き出し）は読む時に形を検査しないので、この状態で開く。
+   */
+  it.each([['統括のひな形を編集', 'hq', '保存して配る'], ['一斉配信の吹き出しを入れ直す', 'composer', 'この吹き出しに入れる']] as const)('%s：動画はあるのにプレビュー画像が空なら、押すと送らずに画像を入れる枠を赤くして出し、その枠の操作へ移る', async (_screen, where, label) => {
+    const noPreview = { ...stored(), video: { ...stored().video, previewImageUrl: '' } }
+    const save = vi.fn().mockResolvedValue(true)
+    const base = { description: '', folders: [], folder: '', onFolderChange: () => {}, busy: false, onSave: save, onCancel: vi.fn() }
+    if (where === 'hq') {
+      mocks.account = ''
+      const media = [{ id: 'v', kind: 'video' as const, filename: 'video.mp4', mimeType: 'video/mp4', sizeBytes: 3, width: null, height: null, durationMs: 1000, r2Key: 'hq-templates/tenant/video', publicUrl: draft.originalContentUrl, versionId: 'v', versionNo: 1, contentHash: 'a'.repeat(64) }]
+      render(<Editor host={{ ...base, initialContent: { kind: 'rich_video', name: '動画', messageContent: JSON.stringify(noPreview), media } }} />)
+    } else {
+      render(<Editor host={{ ...base, composer: { index: 0, accountId: 'a' }, initialContent: { kind: 'message', name: '動画', messageType: 'imagemap', messageContent: JSON.stringify(noPreview) } }} />)
+    }
+    await screen.findByDisplayValue('新しい動画です')
+    expect(screen.queryByRole('group', { name: 'プレビュー画像を追加' })).toBeNull()
+    const primary = screen.getAllByRole('button', { name: label }).find(button => button.getAttribute('data-variant') === 'primary') as HTMLButtonElement
+    expect(primary.disabled).toBe(false)
+    await act(async () => { fireEvent.click(primary) })
+    expect(mocks.update).not.toHaveBeenCalled(); expect(mocks.create).not.toHaveBeenCalled(); expect(save).not.toHaveBeenCalled()
+    expect(missingLine()?.textContent).toBe('保存できません。プレビュー画像を入れてください。')
+    const frame = await screen.findByRole('group', { name: 'プレビュー画像を追加' })
+    expect(frame.getAttribute('aria-invalid')).toBe('true')
+    await waitFor(() => expect(frame.contains(document.activeElement)).toBe(true))
+    expect(document.activeElement?.tagName).toBe('BUTTON')
+  })
+  it('店のテンプレートを編集：保存済みの中身のプレビュー画像が空なら、読む時の検査で止まり（読み込み失敗）、保存は押せない形のまま', async () => {
+    mocks.get.mockResolvedValue({ success: true, data: { id: 'r', accountId: 'a', name: '動画', messageType: 'imagemap', messageContent: JSON.stringify({ ...stored(), video: { ...stored().video, previewImageUrl: '' } }), publishedVersion: 1, draftRevision: 0 } })
+    render(<Editor id="r" />)
+    expect(await screen.findByText('読み込めませんでした。一覧から開き直してください。')).not.toBeNull()
+    expect(screen.queryByDisplayValue('新しい動画です')).toBeNull()
+    const save = screen.getByRole('button', { name: '保存する' }) as HTMLButtonElement
+    expect(save.disabled).toBe(true)
+    fireEvent.click(save)
+    expect(missingLine()).toBeNull()
+    expect(screen.queryByRole('group', { name: 'プレビュー画像を追加' })).toBeNull()
+    expect(mocks.update).not.toHaveBeenCalled()
+  })
+})
