@@ -213,10 +213,10 @@ button.badge:focus-visible { outline: 2px solid var(--color-focus-ring); outline
    札のために数の箱を単位より狭くすると、帯の字の大きさの計算が0になる。 */
 :root .strip > .card[data-kpi-presentation='cell'] > .valueRow:has(> .delta:not(:empty)) > .value,
 :root .strip[data-shared-part='kpi-band'] > .card[data-kpi-presentation='band'] > .valueRow:has(> :is(.delta:not(:empty), .valueActionSlot)) > .value:not(.textValueContainer) {
-  flex: 1 0 min(100%, calc(var(--kpi-fit-chars, 1) * var(--tpl-band-number-size) * 0.62 + var(--kpi-fit-unit, 0px)));
+  flex: 1 0 min(100%, calc(var(--kpi-row-chars, var(--kpi-fit-chars, 1)) * var(--tpl-band-number-size) * 0.62 + var(--kpi-row-unit, var(--kpi-fit-unit, 0px))));
 }
 :root .strip[data-shared-part='kpi-band'][data-kpi-density='compact'] > .card[data-kpi-presentation='band'] > .valueRow:has(> :is(.delta:not(:empty), .valueActionSlot)) > .value:not(.textValueContainer) {
-  flex-basis: min(100%, calc(var(--kpi-fit-chars, 1) * var(--tpl-band-compact-number-size) * 0.62 + var(--kpi-fit-unit, 0px)));
+  flex-basis: min(100%, calc(var(--kpi-row-chars, var(--kpi-fit-chars, 1)) * var(--tpl-band-compact-number-size) * 0.62 + var(--kpi-row-unit, var(--kpi-fit-unit, 0px))));
 }
 /* 数字と単位（人・通・件・%）は同じ下の線（ベースライン）に乗せる。箱の下端でそろえると字の大きさの差でずれる。 */
 :root .value {

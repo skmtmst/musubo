@@ -24,11 +24,25 @@ export function isZeroNumberText(text: string): boolean {
   return rest === '' || new RegExp(`^(?:${KPI_COUNT_UNITS}|頭|匹|台|ヶ月|マイル)$`).test(rest)
 }
 
+/** 帯の数を縮める計算に使う字数。細い区切りだけ詰め、ほかの文字は従来の1字基準を保つ。 */
+export function kpiFitChars(text: string): number {
+  let total = 0
+  for (const ch of text) total += /[.,:/ ]/.test(ch) ? 0.45 : 1
+  return Math.max(1, Math.round(total * 100) / 100)
+}
+
+/** 帯の数を縮める計算に使う単位の幅（px、数字と単位の隙間2pxを含む）。 */
+export function kpiFitUnitPx(unit: string): number {
+  let width = 2
+  for (const ch of unit) width += /[0-9]/.test(ch) ? 8 : /[.,:/ ]/.test(ch) ? 6 : 12
+  return width
+}
+
 /**
- * 帯の数の幅を見積もる字数（1字＝34px×0.62＝21.08px 基準）。
+ * 増減の札を同じ行に置くか次の行へ送るか（flex-basis）に使う安全側の字数（1字＝34px×0.62＝21.08px 基準）。
  * 使う書体（Inter 34px/500 tabular-nums）の実幅を下回らないよう、文字種ごとの上限と余裕で数える。
  */
-export function kpiFitChars(text: string): number {
+export function kpiRowChars(text: string): number {
   let total = 0
   for (const ch of text) {
     if (ch === '.' || ch === ',' || ch === ' ') total += 0.45
@@ -40,13 +54,12 @@ export function kpiFitChars(text: string): number {
   return Math.max(1, Math.round(total * 100) / 100)
 }
 
-/** 帯の単位の幅（px、数字と単位の隙間2px＋余裕1pxを含む）。実幅を下回らない文字種ごとの上限で数える。 */
-export function kpiFitUnitPx(unit: string): number {
+/** 増減の札の折り返し判定（flex-basis）に使う安全側の単位幅（px、隙間2px＋余裕1pxを含む）。 */
+export function kpiRowUnitPx(unit: string): number {
   let width = 3
   for (const ch of unit) {
     if (ch >= '0' && ch <= '9') width += 8
-    else if (ch === '.' || ch === ',' || ch === ':' || ch === ' ') width += 5
-    else if (ch === '/') width += 6
+    else if (ch === '.' || ch === ',' || ch === ':' || ch === '/' || ch === ' ') width += 6
     else if (ch === '→' || ch === 'W') width += 13
     else width += 12
   }

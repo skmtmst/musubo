@@ -6,7 +6,7 @@ import { stubApi } from './speed-budget.mjs'
 import { mockFetch } from './mock-local.mjs'
 import { styleDashboardMock } from '../../../../scripts/visual-qa/style-dashboard-mock.mjs'
 import { inspectKpiNumberPresence, assessKpiNumberPresence } from './kpi-number-presence.mjs'
-import { kpiFitChars, kpiFitUnitPx } from '../../src/components/shared/kpi-number-text.ts'
+import { kpiFitChars, kpiFitUnitPx, kpiRowChars, kpiRowUnitPx } from '../../src/components/shared/kpi-number-text.ts'
 import './kpi-number-presence-cases.mjs'
 
 /* 数の帯：増減の札は数字を潰さず横へ置き、収まらない時だけ下へ。補足の段もそろえる。 */
@@ -19,7 +19,9 @@ function bandState() {
     const r = (el) => { const b = el.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, height: b.height } }
     const css = getComputedStyle(row), density = card.closest('[data-kpi-strip]')?.getAttribute('data-kpi-density')
     const size = parseFloat(getComputedStyle(card).getPropertyValue(density === 'compact' ? '--tpl-band-compact-number-size' : '--tpl-band-number-size'))
-    const naturalWidth = Number(css.getPropertyValue('--kpi-fit-chars')) * size * 0.62 + parseFloat(css.getPropertyValue('--kpi-fit-unit'))
+    const chars = Number(css.getPropertyValue('--kpi-row-chars') || css.getPropertyValue('--kpi-fit-chars'))
+    const unit = parseFloat(css.getPropertyValue('--kpi-row-unit') || css.getPropertyValue('--kpi-fit-unit'))
+    const naturalWidth = chars * size * 0.62 + unit
     return { card: r(card), value: value ? r(value) : null, chip: chip ? r(chip) : null, rowWidth: row.getBoundingClientRect().width, chipWidth: chip?.getBoundingClientRect().width, gap: parseFloat(css.columnGap), naturalWidth, detail: card.querySelector('[data-kpi-detail]') ? r(card.querySelector('[data-kpi-detail]')) : null }
   })
 }
@@ -248,6 +250,8 @@ test('日付と増減の札が同じ行へ移る境界の幅で数字・単位�
           num.textContent = sample.text
           fit.style.setProperty('--kpi-fit-chars', String(sample.fitChars))
           fit.style.setProperty('--kpi-fit-unit', `${sample.fitUnit}px`)
+          fit.style.setProperty('--kpi-row-chars', String(sample.rowChars))
+          fit.style.setProperty('--kpi-row-unit', `${sample.rowUnit}px`)
           let slot = card.querySelector('[data-kpi-delta-slot]')
           if (sample.delta) {
             if (!slot) {
@@ -335,6 +339,8 @@ test('日付と増減の札が同じ行へ移る境界の幅で数字・単位�
       delta,
       fitChars: kpiFitChars(text),
       fitUnit: unit ? kpiFitUnitPx(unit) : 0,
+      rowChars: kpiRowChars(text),
+      rowUnit: unit ? kpiRowUnitPx(unit) : 0,
     })
 
     await verifyBoundary(
@@ -370,5 +376,63 @@ test('日付と増減の札が同じ行へ移る境界の幅で数字・単位�
       1680,
       [1152, 1171, 1280, 1440, 1920],
     )
+  } finally { await page?.close(); await browser.close(); styleDashboardMock('PUT', '/api/dashboard/style', new URLSearchParams(), { style: 'standard' }) }
+})
+
+test('札のない数や日時の文字縮小には従来の見積もりを使い、シナリオ詳細1440の34pxとEC1152の大きさを保つ', async () => {
+  const browser = await connectGuardBrowser()
+  let page
+  try {
+    const adapter = { newPage: async options => { const next = await browser.newPage(options); await stubApi(next, mockFetch); return next } }
+    const baseUrl = process.env.V8_GUARD_BASE || 'http://127.0.0.1:4310'
+
+    styleDashboardMock('PUT', '/api/dashboard/style', new URLSearchParams(), { style: 'standard' })
+    page = await openPage(adapter, { baseUrl, route: '/scenarios/detail?id=scenario-0-paused', width: 1440, stable: true, requireSuccess: true })
+    await page.locator('[data-kpi-strip][data-kpi-presentation="band"]').first().waitFor()
+    const scenarioCards = await page.evaluate(() => {
+      const band = document.querySelector('[data-kpi-strip][data-kpi-presentation="band"]')
+      return [...band.querySelectorAll(':scope > [data-design-version]')].map(card => {
+        const title = card.querySelector('[data-kpi-label]')?.textContent?.trim() ?? ''
+        const num = card.querySelector('[data-kpi-number]')
+        const cs = getComputedStyle(num)
+        return { title, text: num.textContent, fontSize: parseFloat(cs.fontSize), fontWeight: cs.fontWeight, lineHeight: parseFloat(cs.lineHeight) }
+      })
+    })
+    const dropCard = scenarioCards.find(card => card.title.includes('離脱が多い所'))
+    assert.ok(dropCard, 'シナリオ詳細に「離脱が多い所」のマスがある')
+    assert.equal(dropCard.text, '3→4通目')
+    for (const card of scenarioCards) {
+      assert.equal(card.fontSize, 34, `シナリオ詳細1440の「${card.title}」(${card.text})は34pxを保つ`)
+      assert.equal(card.fontWeight, '500', `シナリオ詳細1440の「${card.title}」は太さ500を保つ`)
+      assert.equal(card.lineHeight, 36, `シナリオ詳細1440の「${card.title}」は行高36pxを保つ`)
+    }
+    await page.close()
+    page = null
+
+    styleDashboardMock('PUT', '/api/dashboard/style', new URLSearchParams(), { style: 'ec' })
+    page = await openPage(adapter, { baseUrl, route: '/', width: 1152, stable: true, requireSuccess: true })
+    await page.locator('[data-kpi-strip][data-kpi-appearance="cards"]').first().waitFor()
+    const ecNext = await page.evaluate(() => {
+      const strip = document.querySelector('[data-kpi-strip][data-kpi-appearance="cards"]')
+      const card = [...strip.querySelectorAll(':scope > [data-design-version]')].find(el => (el.querySelector('[data-kpi-label]')?.textContent ?? '').includes('次の配信'))
+      if (!card) return null
+      const fit = card.querySelector('[data-kpi-fit]')
+      const num = card.querySelector('[data-kpi-number]')
+      const cardCs = getComputedStyle(card)
+      const contentWidth = card.getBoundingClientRect().width - parseFloat(cardCs.paddingInlineStart) - parseFloat(cardCs.paddingInlineEnd)
+      return {
+        text: num.textContent,
+        fontSize: parseFloat(getComputedStyle(num).fontSize),
+        fitChars: Number(fit.style.getPropertyValue('--kpi-fit-chars')),
+        rowChars: Number(fit.style.getPropertyValue('--kpi-row-chars')),
+        contentWidth,
+      }
+    })
+    assert.ok(ecNext, 'ECホームに「次の配信」のカードがある')
+    assert.equal(ecNext.text, '01/13 11:00')
+    assert.equal(ecNext.fitChars, 9.35, 'ECの次の配信の文字縮小は従来の字数見積もり(9.35)を使う')
+    assert.equal(ecNext.rowChars, 9.99, '安全側の折り返し見積もり(9.99)は別変数に持つ')
+    const expectedFont = Math.min(34, ecNext.contentWidth / (9.35 * 0.62))
+    assert.ok(Math.abs(ecNext.fontSize - expectedFont) <= 0.05 && ecNext.fontSize > 27.5, `EC1152の次の配信は直す前の文字サイズを保つ（actual=${ecNext.fontSize}, expected=${expectedFont}）`)
   } finally { await page?.close(); await browser.close(); styleDashboardMock('PUT', '/api/dashboard/style', new URLSearchParams(), { style: 'standard' }) }
 })
