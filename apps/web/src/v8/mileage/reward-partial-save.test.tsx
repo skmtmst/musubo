@@ -7,17 +7,17 @@ import React,{act} from 'react';
 import {createRoot} from 'react-dom/client';
 import {fireEvent} from '@testing-library/react';
 import {beforeEach,afterEach,it,expect,vi} from 'vitest';
-const f=vi.hoisted(()=>({push:vi.fn(),create:vi.fn(),test:vi.fn(),save:vi.fn(),publish:vi.fn(),role:'owner' as string|null,account:'synthetic-account'}));
+const f=vi.hoisted(()=>({push:vi.fn(),create:vi.fn(),test:vi.fn(),save:vi.fn(),publish:vi.fn(),role:'owner' as string|null,account:'synthetic-account',query:''}));
 vi.mock('@/lib/staff-role',async original=>({...await original<typeof import('@/lib/staff-role')>(),useStaffRole:()=>f.role}));
 vi.mock('next/link',()=>({default:({children,...props}:React.ComponentProps<'a'>)=><a {...props}>{children}</a>}));
-vi.mock('next/navigation',()=>({useRouter:()=>({push:f.push,replace:vi.fn()}),useSearchParams:()=>new URLSearchParams('')}));
+vi.mock('next/navigation',()=>({useRouter:()=>({push:f.push,replace:vi.fn()}),useSearchParams:()=>new URLSearchParams(f.query)}));
 vi.mock('@/contexts/account-context',()=>({useAccount:()=>({selectedAccountId:f.account,accounts:[],loading:false})}));
 vi.mock('@/components/shell/page-chrome',()=>({usePageTitle:()=>{},usePageCrumbs:()=>{}}));
 vi.mock('@/lib/api',async(importOriginal)=>({...await importOriginal<typeof import('@/lib/api')>(),api:{featureSettings:{visibility:async()=>({success:true,data:{features:{}}})},commonActions:{resources:async()=>({success:true,data:{commonActions:[]}})},mileage:{createReward:f.create,testReward:f.test,saveRewardDraft:f.save,publishReward:f.publish}}}));
 import Editor from '@/v8/mileage/reward-edit';
 let root:ReturnType<typeof createRoot>,host:HTMLDivElement;
 beforeEach(()=>{
- vi.clearAllMocks();f.role = verifiedStaffRole('owner');f.account='synthetic-account';let n=0;
+ vi.clearAllMocks();f.role = verifiedStaffRole('owner');f.account='synthetic-account';f.query='';let n=0;
  f.create.mockImplementation(async(_account,draft)=>({success:true,data:{id:`synthetic-${++n}`,status:'draft',currentDraftVersionId:`v-${n}`,currentVersion:{revision:1},...draft}}));
  f.save.mockResolvedValue({success:true,data:{id:'synthetic-1',currentDraftVersionId:'v-1',currentVersion:{revision:2}}});
  f.test.mockResolvedValue({success:true,data:{canDeliver:true,requiredMiles:100}});
@@ -128,3 +128,11 @@ it('下書き保存の応答を待つ間にアカウントが変わったら公�
 })
 
 afterEach(() => { verifiedStaffRole(null) })
+
+it('閲覧のみの編集は編集の題を保ち、変更用の中身を読まない',async()=>{
+ f.role=verifiedStaffRole('viewer');f.query='id=synthetic-1';
+ await act(async()=>root.render(<Editor/>));
+ expect(host.querySelector('h1')?.textContent).toBe('使い道を編集');
+ expect(host.querySelector('[data-read-only-notice]')).not.toBeNull();
+ expect(f.create).not.toHaveBeenCalled();expect(f.save).not.toHaveBeenCalled();expect(f.test).not.toHaveBeenCalled();
+});
