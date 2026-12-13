@@ -1828,3 +1828,5 @@
 - [統括の配る窓の検収の直しの履歴](release-log/unreleased/516-claude-hq-distribute-window-fixes.md)
 - [予約経路の取り込みアドレス表示の修正履歴](release-log/unreleased/517-claude-intake-address-refresh.md)
 - [画面の崩れの見張りの比べ方の修正履歴](release-log/unreleased/515-kenta-guard-no-worse.md)
+
+- [最後のLINEの利用終了を進められないときの案内](release-log/unreleased/0000-kenta-last-line-end-409.md) — 反映履歴、確認 2026-12-13。

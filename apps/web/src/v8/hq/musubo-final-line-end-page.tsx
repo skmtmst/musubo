@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { api } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
 import type { MusuboFinalLineEndState } from '@/lib/api/features/musubo-final-line-end'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
+import Button from '@/components/shared/button'
 import { isForbidden, isForbiddenOrRateLimited, japaneseDetailOf } from '@/components/shared/api-error-message'
 import BillingForbidden from './billing-forbidden'
 import StepUpPrompt, { isStepUpRequired, type StepUpRequest } from '@/components/step-up-prompt'
@@ -61,8 +62,16 @@ export default function MusuboFinalLineEndPage() {
 
   if (loading) return <ListState kind="loading" title="利用終了の状態を確認しています" />
   // 利用終了はオーナーだけの操作。403 はオーナーへ頼む1枚、429（混み合い）は共通の待ち案内、
-  // 通信の失敗はその場で読み直す。
+  // 409 は状態を確認できず手続きを進められない理由と案内、通信の失敗はその場で読み直す。
   if (!end && isForbidden(loadFailure)) return <BillingForbidden ask="owner" />
+  if (!end && loadFailure instanceof ApiError && loadFailure.status === 409) {
+    return <ListState kind="error" title="利用終了の手続きを進められません"
+      description="最後のLINEの利用状態を確認できないため、利用終了の手続きを進められません。請求の画面で契約の状態を確かめてください。解決しない場合は、サポートへお問い合わせください。"
+      action={<>
+        <Button href="/hq/billing" variant="secondary">請求の画面を開く</Button>
+        <Button href="/hq/support" variant="text" textTone="accent">サポートに質問する</Button>
+      </>} />
+  }
   if (!end) return <ListState kind="error" error={loadFailure} permissionScope="owner"
     title={isForbiddenOrRateLimited(loadFailure) ? undefined : '利用終了の状態を表示できませんでした'} onRetry={retryLoad} />
   const schedule: LastLineEndSchedule = {

@@ -53,7 +53,6 @@ function expectForbidden(request: string) {
   expect(button('もう一度読み込む')).toBeUndefined()
   expect(host.textContent).not.toContain('サーバーの理由文')
 }
-const conflict = (code?: string, status = 409) => new ApiError(status, 'private-detail', code)
 
 describe('最後のLINEの利用終了を開いたとき', () => {
   it('オーナー専用の状態は、管理者にオーナーへ頼む案内を出す', async () => {
@@ -79,8 +78,22 @@ describe('最後のLINEの利用終了を開いたとき', () => {
     expect(button('もう一度読み込む')).toBeDefined()
   })
 
+  it.each([undefined, 'CONFLICT', 'UNKNOWN_REASON'])('409（%s）は理由と請求・問い合わせへの案内を出し、再試行や終了操作を出さない', async (code) => {
+    calls.finalLineEnd.get.mockRejectedValue(new ApiError(409, 'private-detail', code))
+    await render(<MusuboFinalLineEndPage />)
+    expect(host.textContent).toContain('最後のLINEの利用状態を確認できないため、利用終了の手続きを進められません。')
+    expect(host.textContent).toContain('請求の画面で契約の状態を確かめてください。')
+    expect(host.querySelector('a[href="/hq/billing"]')?.textContent).toBe('請求の画面を開く')
+    expect(host.querySelector('a[href="/hq/support"]')?.textContent).toBe('サポートに質問する')
+    expect(button('もう一度読み込む')).toBeUndefined()
+    expect(host.textContent).not.toContain('利用終了の画面（試験の印）')
+    expect(host.textContent).not.toContain('private-detail')
+    expect(calls.finalLineEnd.change).not.toHaveBeenCalled()
+    expect(calls.finalLineEnd.get).toHaveBeenCalledTimes(1)
+  })
+
   it('通信の失敗はページを読み込み直さず、その場で読み直せる', async () => {
-    calls.finalLineEnd.get.mockRejectedValueOnce(conflict()).mockResolvedValueOnce({ success: true, data: {
+    calls.finalLineEnd.get.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce({ success: true, data: {
       lineName: '店舗', billingState: 'active', interval: 'month', phase: 'active', scheduledEndAt: null,
       unpaidInvoiceYen: 0, firstChargeDate: null, nextMonthlyChargeDate: null, nextAnnualRenewalDate: null } })
     await render(<MusuboFinalLineEndPage />)
