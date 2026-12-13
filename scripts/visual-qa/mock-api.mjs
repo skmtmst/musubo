@@ -4936,14 +4936,11 @@ function bodyFor(method, pathname, query = new URLSearchParams()) {
       `statusConfig[item.status].className` で落ちて**画面ごと真っ白**に
       なった。片方の画面のために形を変えると、もう片方が黙って壊れる。
 
-      行は設計 `vUXKb` の表そのまま。**総数は5件**にしてページ送りを出す。
-      1ページに収まる数で返すと、ページ送りが描かれず、そこを見張れない。
+      行は設計 `vUXKb` の表そのまま。**総数は5件**にしてページ送りを出す（1ページに収まる数だとページ送りが描かれず見張れない）。
     */
     if (query.get('channel') === 'email') {
       const status = query.get('status') || 'open'
-      const items = SUPPORT_EMAIL_ITEMS.filter(item => status === 'all'
-        || (status === 'open' ? item.status !== 'resolved' : item.status === status))
-      return { success: true, data: { items } }
+      return { success: true, data: { items: SUPPORT_EMAIL_ITEMS.filter(item => status === 'all' || (status === 'open' ? item.status !== 'resolved' : item.status === status)) } }
     }
     return {
       success: true,
