@@ -6,7 +6,8 @@ import { RowActions } from '@/components/shared/row-actions';
 import { RowMenu } from '@/components/shared/row-actions';
 import { useStaffRole, canManageRole } from '@/lib/staff-role';
 import StickyBar from '@/components/shared/sticky-bar';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { SettingsFormRow } from '@/components/shared/settings-form-card';
 import { useRouter } from 'next/navigation';
 import { api, ApiError, EventSlotsPartialError, eventsApi, type EventDetail, type EventSlot, type EventSlotInput } from '@/lib/api';
 import ImageUploader from '@/components/shared/image-uploader';
@@ -69,9 +70,10 @@ const APPROVAL_DEADLINE_OPTIONS = [
 export interface EventFormProps {
   accountId: string
   eventId: string | null
+  beforeSave?: ReactNode
 }
 
-export default function EventForm({ accountId, eventId }: EventFormProps) {
+export default function EventForm({ accountId, eventId, beforeSave }: EventFormProps) {
   const saveErrors = useSaveFormErrors()
   const router = useRouter()
   const { selectedAccount, accounts } = useAccount()
@@ -329,11 +331,11 @@ export default function EventForm({ accountId, eventId }: EventFormProps) {
   return <SaveErrorScope errors={saveErrors}><>
     <FormSection id="ev-form-record" title={eventId ? draft.name || 'イベント編集' : '新規イベント作成'}
       description={eventId ? 'タブで各項目を編集できます' : 'まず「概要」を保存するとイベントが作成されます'}
-      action={<>
+      action={<SettingsFormRow layout="compact">
         {!eventId ? <Button href="/events">イベント一覧</Button> : null}
         {eventId && canDuplicate ? <RowMenu label="イベントの操作" triggerProps={{ disabled: saving || duplicating }} items={[{ id: 'duplicate', label: '複製する', onSelect: () => guarded(() => void duplicateSaved()) }]} /> : null}
         {eventId ? <Button href={`/events/bookings?id=${eventId}`}>予約を確認</Button> : null}
-      </>}>{null}</FormSection>
+      </SettingsFormRow>}>{null}</FormSection>
     {error ? <Notice tone="danger" message={error} /> : null}
     <Tabs label="イベントの編集" items={TABS.map((item) => ({
       label: item.label, current: tab === item.key, disabled: item.key !== 'overview' && !eventId,
@@ -350,6 +352,7 @@ export default function EventForm({ accountId, eventId }: EventFormProps) {
       </> : null} /> : null}
     {tab === 'slots' ? <SlotsTab accountId={accountId} eventId={eventId} slots={slots} setSlots={setSlots} operationAccounts={eventOperationAccounts(savedDraft, accountId)} /> : null}
     {tab === 'publish' ? <PublishTab draft={draft} update={update} tags={tags} reservationUrls={reservationUrls} /> : null}
+    {beforeSave}
     {tab !== 'slots' ? <StickyBar destructive={tab === 'overview' && eventId && canDelete ? <Button variant="text" textTone="danger" onClick={() => { setDeleteError(''); setDeleteOpen(true) }} disabled={saving}>削除する</Button> : undefined} status={tab === 'overview'
       /* 変更のときは左端に［削除する］が入り幅が足りないので、説明の文は出さない（ボタンの名前で分かる）。 */
       ? eventId ? undefined : '保存するとイベントが作成され、予約枠タブに進みます'
