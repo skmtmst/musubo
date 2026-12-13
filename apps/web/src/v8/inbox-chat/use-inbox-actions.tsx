@@ -1,4 +1,5 @@
 'use client'
+import { useSaveFormErrors } from '@/components/shared/save-form-errors'
 import { notifyToast, notifySaved } from '@/components/shared/toast'
 import { japaneseDetailOf } from '@/components/shared/api-error-message'
 import { readStaffIdentity, effectiveStaffRole } from '@/lib/staff-identity-state'
@@ -15,7 +16,6 @@ import { useStaffRole } from '@/lib/staff-role';
 import { canEditFeature } from '@/lib/staff-capability';
 
 type Options = {
-  captureSaveError?: (error: unknown) => unknown
   selectedAccountId?: string | null
   chatDetail: ApiChatDetail | null
   selectedChatId: string | null
@@ -26,7 +26,8 @@ type Options = {
   setChats: Dispatch<SetStateAction<ChatListItem[]>>
 }
 
-export function useInboxActions({ chatDetail, selectedAccountId, selectedChatId, loadChatDetail, loadChats, setError, setChatDetail, setChats, captureSaveError }: Options) {
+export function useInboxActions({ chatDetail, selectedAccountId, selectedChatId, loadChatDetail, loadChats, setError, setChatDetail, setChats }: Options) {
+  const saveErrors = useSaveFormErrors()
   const staffRole = useStaffRole()
   const memoSaveLockRef = useRef(false)
   const currentScope = useRef({ accountId: selectedAccountId, chatId: selectedChatId })
@@ -150,7 +151,7 @@ export function useInboxActions({ chatDetail, selectedAccountId, selectedChatId,
       }
     } catch (memoSaveError) {
       if (currentScope.current.chatId === savingChatId && currentScope.current.accountId === savingAccountId) {
-        captureSaveError?.(memoSaveError)
+        saveErrors.capture(memoSaveError)
         setMemoError(japaneseDetailOf(memoSaveError) || '内部メモを保存できませんでした。時間をおいて、もう一度お試しください。')
         if (memoSaveError instanceof ApiError && memoSaveError.status === 409) await loadChatDetail(savingChatId)
       } else {
@@ -162,5 +163,5 @@ export function useInboxActions({ chatDetail, selectedAccountId, selectedChatId,
     }
   }
 
-  return { handleSaveMemo, showMemoEditor, setShowMemoEditor, memoDraft, setMemoDraft, memoRevision, memoConflictNotes, acceptMemoSaved, discardAllMemos, hasUnsavedMemos, memoSaving, setMemoSaving, memoError, setMemoError, attentionSaving, setAttentionSaving, handleStatusUpdate, handleAttentionUpdate, closeMemoEditor, memoPopoverRef }
+  return { saveErrors, handleSaveMemo, showMemoEditor, setShowMemoEditor, memoDraft, setMemoDraft, memoRevision, memoConflictNotes, acceptMemoSaved, discardAllMemos, hasUnsavedMemos, memoSaving, setMemoSaving, memoError, setMemoError, attentionSaving, setAttentionSaving, handleStatusUpdate, handleAttentionUpdate, closeMemoEditor, memoPopoverRef }
 }

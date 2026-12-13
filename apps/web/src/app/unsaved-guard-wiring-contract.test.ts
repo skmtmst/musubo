@@ -57,6 +57,8 @@ const GUARDED = [
   'v8/friend-detail/info-tab.tsx',
   'v8/restaurant/organization/store-groups.tsx',
   'v8/inbox-chat/screen.tsx',
+  // メールアドレスの下書きは use-email-connection.ts とカード内の離脱確認で保護する。
+  'v8/settings/sns/email-card.tsx',
   // 電話のトーク。書きかけの返信は離れる前に確かめる。
   'v8/inbox-chat/mobile-talk-screen.tsx',
   'v8/settings/customer-look/screen.tsx',
@@ -210,6 +212,8 @@ const GUARDED = [
  * 子は `onDirtyChange` 等で報告するだけで、自分では確認対話を出さない。
  */
 const COVERED_BY_PARENT: Record<string, string | readonly string[]> = {
+  // メモの未保存状態を画面へ返し、画面の番兵が会話をまたぐ下書きも保護する。
+  'v8/inbox-chat/use-inbox-actions.tsx': 'v8/inbox-chat/screen.tsx',
   // 作る手順を窓で出す型。窓は自分では破棄の確かめを出さず、閉じる操作を呼ぶ側の番兵（guarded）へ渡す。
   'components/templates/create-dialog.tsx': 'v8/template-edit/rich.tsx',
   'v8/events/edit.tsx': 'v8/events/edit-form.tsx',
