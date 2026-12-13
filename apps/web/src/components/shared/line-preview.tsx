@@ -14,6 +14,8 @@ import styles from './line-preview.module.css'
 import TruncatedText from './truncated-text'
 
 export interface LinePreviewProps {
+  /** 同じ画面に複数の端末見本があるときの、一意の読み上げ名。 */
+  deviceLabel?: string
   /** 互換用。どの画面も共通の短い枠で、幅と高さに合わせて中身ごと収める。 */
   fit?: boolean
   scaleToFit?:boolean
@@ -51,6 +53,7 @@ export interface LinePreviewProps {
 
 export default function LinePreview({
   fit = false,
+  deviceLabel,
   children,
   title = 'LINEでの見え方',
   caption,
@@ -68,6 +71,7 @@ export default function LinePreview({
    * 縦に送れる。見た目は line-preview.module.css の v8 節に集める。
    */
 
+    const deviceName = deviceLabel?.trim() || undefined
     const scaled=usePhonePreviewScale(true)
     return (
       <section ref={scaled.ref} aria-label="LINEでの見え方" className={styles.phoneRoot} data-line-preview-part="phone" data-fit={fit || undefined}>
@@ -76,7 +80,7 @@ export default function LinePreview({
           <span>{title}</span>
           {note ? <HelpTip label="LINEでの見え方の説明">{note}</HelpTip> : null}
         </p> : null}
-        <PhonePreviewScale enabled scale={scaled.scale}><div className={styles.phone} data-compact="true" data-line-preview-part="device-frame">
+        <PhonePreviewScale enabled scale={scaled.scale}><div className={styles.phone} role={deviceName ? 'group' : undefined} aria-label={deviceName} data-compact="true" data-line-preview-part="device-frame">
           <div className={styles.screen}>
             <div className={styles.statusBar}>
               <span className={styles.clock}>9:41</span>

@@ -1825,3 +1825,5 @@
 
 - [オーナーの権限表示と保存の修正](release-log/unreleased/509-kenta-owner-role-me.md)
 - [はじめてのLINE登録のスマホ折り返しの修正履歴](release-log/unreleased/511-claude-a07-mobile-wordbreak.md)
+
+- [端末見本の名前付けの反映履歴](release-log/unreleased/0000-kenta-sample-frame-names-1214.md)

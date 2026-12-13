@@ -318,3 +318,16 @@ describe('時期の入力の保全',()=>{
   await screen.findByRole('article',{name:'予約の回答フォーム'})
  })
 })
+
+it('一覧の端末見本をカードの題で一意に読み分けられる', async () => {
+ await ready()
+ const names = ['予約の回答フォーム', ...FOLLOWUP_ORDER.map(trigger => FOLLOWUP_NAMES[trigger])]
+ const devices = document.querySelectorAll('[data-line-preview-part="device-frame"]')
+ expect(devices).toHaveLength(names.length)
+ for (const name of names) {
+  const article = screen.getByRole('article', { name })
+  const device = within(article).getByRole('group', { name: `${name}の端末見本` })
+  expect(device.getAttribute('data-line-preview-part')).toBe('device-frame')
+ }
+ expect(new Set([...devices].map(device => device.getAttribute('aria-label'))).size).toBe(names.length)
+})
