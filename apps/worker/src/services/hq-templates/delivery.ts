@@ -79,18 +79,31 @@ export async function parseDeliveryDefinition(db:D1Database,type:HqDeliveryTempl
     const scope=await db.prepare("SELECT a.id FROM line_accounts a WHERE a.id=? AND a.is_active=1 AND a.archived_at IS NULL").bind(ref.accountId).first();
     if(!scope) throw new HqTemplateError('REFERENCE_UNAVAILABLE',422);
   }
+  let couponPayload:Record<string,unknown>|undefined;
+  if(type==='auto_reply' && settings.responseType==='coupon') {
+    try {
+      if(typeof settings.responseContent!=='string')throw new Error();
+      const payload:unknown=JSON.parse(settings.responseContent);
+      if(!own(payload) || typeof payload.assetId!=='string' || !payload.assetId.trim())throw new Error();
+      couponPayload=payload;
+    } catch {throw new HqTemplateError('INVALID_DEFINITION',422);}
+  }
   const used=referencesIn(settings);
   if(used.some(r=>!references.some(ref=>ref.sourceId===r.id&&ref.kind===r.kind)) || references.some(r=>!used.some(ref=>ref.id===r.sourceId&&ref.kind===r.kind))) throw new HqTemplateError('REFERENCE_UNAVAILABLE',422);
   let validationSettings=settings;
-  if(type==='auto_reply' && settings.responseType==='coupon') {
-    const payload=JSON.parse(String(settings.responseContent));
-    const ref=references.find(r=>r.kind==='coupon' && r.sourceId===payload.assetId);
+  if(couponPayload) {
+    const ref=references.find(r=>r.kind==='coupon' && r.sourceId===couponPayload.assetId);
     if(!ref)throw new HqTemplateError('REFERENCE_UNAVAILABLE',422);
     const asset=await db.prepare("SELECT payload_json,name FROM broadcast_message_assets WHERE id=? AND kind='coupon' AND published_version>0 AND (? IS NULL OR line_account_id=?)")
       .bind(ref.sourceId,ref.accountId??null,ref.accountId??null).first<{payload_json:string;name:string}>();
     if(!asset)throw new HqTemplateError('REFERENCE_UNAVAILABLE',422);
+    let publishedPayload:unknown;
+    try {
+      publishedPayload=JSON.parse(asset.payload_json);
+      if(!own(publishedPayload))throw new Error();
+    } catch {throw new HqTemplateError('REFERENCE_UNAVAILABLE',422);}
     // 保存するのは参照のまま。検証時だけ公開内容を補い、配布時は配り先の内容で確かめ直す。
-    validationSettings={...settings,responseContent:JSON.stringify({...JSON.parse(asset.payload_json),assetId:ref.sourceId,assetName:asset.name})};
+    validationSettings={...settings,responseContent:JSON.stringify({...publishedPayload,assetId:ref.sourceId,assetName:asset.name})};
   }
   await readSettings(db,type,validationSettings,'hq-validation',false);
   // 安定した通知ステップIDは保存時点で必須。再確認ごとに作り直さない。

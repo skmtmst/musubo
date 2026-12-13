@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { beforeEach, afterEach, expect, test } from 'vitest';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import { hqTemplates } from './hq-templates.js';
+import { parseDeliveryDefinition } from '../services/hq-templates/delivery.js';
 import type { Env } from '../worker-env.js';
 import { EMPTY_FRIEND_ADD_RULE_DEFINITION } from '@line-crm/db';
 let fixture:SqliteD1,app:Hono<Env>;
@@ -212,6 +213,28 @@ test.each(['unpublished','missing','wrong_account','invalid_payload'] as const)(
   .run(JSON.stringify(payload),invalid==='unpublished'?0:1);
  const definition={...auto,settings:{...auto.settings,responseType:'coupon',responseContent:JSON.stringify({assetId:'coupon-a1',description:'偽の内容',startsAt:'2026-01-01',endsAt:'2027-01-01'})},references:[{sourceId:'coupon-a1',kind:'coupon',name:'特典',accountId:invalid==='wrong_account'?'a2':'a1'}]};
  expect((await req('','POST',{type:'auto_reply',name:'特典',definition,requestId:crypto.randomUUID()})).status).toBe(422);
+ expect(fixture.raw.prepare('SELECT COUNT(*) n FROM hq_templates').get()).toEqual({n:0});
+});
+
+test.each([
+ ['broken_json','{'],['null','null'],['numeric_asset_id','{"assetId":123}'],
+ ['scalar','123'],['array','[]'],['missing_asset_id','{}'],['null_content',null],['object_content',{assetId:'coupon-a1'}],
+])('不正なクーポン定義を422で拒否し保存しない: %s',async(_label,responseContent)=>{
+ const definition={...auto,settings:{...auto.settings,responseType:'coupon',responseContent},references:[]};
+ await expect(parseDeliveryDefinition(fixture.db,'auto_reply',definition)).rejects.toMatchObject({code:'INVALID_DEFINITION',status:422});
+ const result=await req('','POST',{type:'auto_reply',name:'特典',definition,requestId:crypto.randomUUID()});
+ expect(result.status).toBe(422);expect(result.body.code).toBe('INVALID_DEFINITION');
+ expect(fixture.raw.prepare('SELECT COUNT(*) n FROM hq_templates').get()).toEqual({n:0});
+});
+
+test.each(['{','null','[]','123'])('壊れた公開クーポンのJSONを参照不備の422として拒否し保存しない: %s',async payloadJson=>{
+ fixture.raw.exec('PRAGMA ignore_check_constraints=ON');
+ fixture.raw.prepare("INSERT INTO broadcast_message_assets(id,line_account_id,kind,name,payload_json,published_version,created_at,updated_at) VALUES ('coupon-a1','a1','coupon','特典',?,1,'2026-10-16','2026-10-16')").run(payloadJson);
+ fixture.raw.exec('PRAGMA ignore_check_constraints=OFF');
+ const definition={...auto,settings:{...auto.settings,responseType:'coupon',responseContent:JSON.stringify({assetId:'coupon-a1'})},references:[{sourceId:'coupon-a1',kind:'coupon',name:'特典',accountId:'a1'}]};
+ await expect(parseDeliveryDefinition(fixture.db,'auto_reply',definition)).rejects.toMatchObject({code:'REFERENCE_UNAVAILABLE',status:422});
+ const result=await req('','POST',{type:'auto_reply',name:'特典',definition,requestId:crypto.randomUUID()});
+ expect(result.status).toBe(422);expect(result.body.code).toBe('REFERENCE_UNAVAILABLE');
  expect(fixture.raw.prepare('SELECT COUNT(*) n FROM hq_templates').get()).toEqual({n:0});
 });
 
