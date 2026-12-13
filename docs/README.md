@@ -1829,3 +1829,5 @@
 - [予約日時の保存修正](release-log/unreleased/0000-kenta-fix-gw10.md)
 
 - [共通情報の差し替えの修正](release-log/unreleased/0000-kenta-fix-web02-007.md)
+
+- [共通情報一覧の読みやすさ](release-log/unreleased/0000-kenta-fix-ds107.md)
