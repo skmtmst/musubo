@@ -9,6 +9,8 @@ export interface CardProps extends Omit<HTMLAttributes<HTMLElement>, 'children'>
   ref?: Ref<HTMLElement>
   children: ReactNode
   as?: 'section' | 'article' | 'form'
+  /** 題・時期・状態の札など、同じ行のカードで次の段（見本・本文）の上端をそろえる先頭領域。 */
+  lead?: ReactNode
   /** 情報とは別に下端へ寄せる操作。間隔はカードのgapだけが持つ。 */
   actions?: ReactNode
   /** 既定は白地＋共通影。inset は内側の面、ring は選択枠。 */
@@ -57,6 +59,7 @@ export default function Card({
   children,
   ref: forwardedRef,
   as: CardTag = 'section',
+  lead,
   actions,
   className,
   frame = 'raised',
@@ -118,6 +121,7 @@ export default function Card({
       data-card-spacing={contentPadding || gapValue ? '' : undefined}
       data-card-spacing-sides={contentPadding && hasSides(contentPadding) ? '' : undefined}
       style={contentPadding || gapValue ? { ...style, '--card-content-padding': contentPadding ?? '0px', '--card-content-gap': gapValue ?? '0px' } as CSSProperties : style} {...props}>
+      {lead ? <div className={styles.lead} data-card-lead>{lead}</div> : null}
       {actions ? <><div className={styles.information}>{children}</div><div className={styles.bottomActions} data-card-actions>{actions}</div></> : children}
     </CardTag>
   )

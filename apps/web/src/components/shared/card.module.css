@@ -260,6 +260,7 @@ html:root .card[data-card-frame='ring'] {
 
 /* 情報内と操作前の間は親のgapを1回だけ使う。高さ合わせで増えた分だけ操作の上へ回す。 */
 html:root .withActions { display: flex; flex-direction: column; }
+.lead { display: flex; flex-direction: column; min-width: 0; gap: inherit; }
 .information { display: flex; flex: 1; flex-direction: column; min-width: 0; gap: inherit; }
 .bottomActions { min-width: 0; }
 .actionRow { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--polish-space-field); min-width: 0; }

@@ -31,10 +31,10 @@ export function useCardHeights() {
     else {
       let frame = 0, width = -1, released = false
       const originals = new Map<HTMLElement, string>()
-      const actionHeights = new Map<HTMLElement, string>()
-      const restoreActionHeights = () => {
-        for (const [slot, minHeight] of actionHeights) slot.style.minHeight = minHeight
-        actionHeights.clear()
+      const slotHeights = new Map<HTMLElement, string>()
+      const restoreSlotHeights = () => {
+        for (const [slot, minHeight] of slotHeights) slot.style.minHeight = minHeight
+        slotHeights.clear()
       }
       const restoreCards = () => {
         for (const [card, style] of originals) card.style.cssText = style
@@ -45,7 +45,7 @@ export function useCardHeights() {
         view.cancelAnimationFrame(frame)
         frame = view.requestAnimationFrame(() => {
           if (released) return
-          restoreActionHeights()
+          restoreSlotHeights()
           const cards = [...parent.children].filter((el): el is HTMLElement => el instanceof HTMLElement && el.matches('[data-design-part="card"]'))
           if (cards.length < 2) { restoreCards(); return }
           const layout = getComputedStyle(parent)
@@ -68,13 +68,15 @@ export function useCardHeights() {
             rows.set(y, [...rows.get(y) ?? [], card])
           }
           if (parent.dataset.cardHeight === 'equal') {
-            const actionRows = [...rows.values()].filter(row => row.length > 1).map(row => row.map(card =>
-              [...card.children].find((child): child is HTMLElement => child instanceof HTMLElement && child.hasAttribute('data-card-actions')),
-            )).filter((slots): slots is HTMLElement[] => slots.every(slot => slot !== undefined))
-            const sizes = actionRows.map(slots => ({ slots, height: Math.max(...slots.map(slot => slot.getBoundingClientRect().height)) }))
-            for (const { slots, height } of sizes) for (const slot of slots) {
-              actionHeights.set(slot, slot.style.minHeight)
-              slot.style.minHeight = `${height}px`
+            for (const attr of ['data-card-lead', 'data-card-actions'] as const) {
+              const slotRows = [...rows.values()].filter(row => row.length > 1).map(row => row.map(card =>
+                [...card.children].find((child): child is HTMLElement => child instanceof HTMLElement && child.hasAttribute(attr)),
+              )).filter((slots): slots is HTMLElement[] => slots.every(slot => slot !== undefined))
+              const sizes = slotRows.map(slots => ({ slots, height: Math.max(...slots.map(slot => slot.getBoundingClientRect().height)) }))
+              for (const { slots, height } of sizes) for (const slot of slots) {
+                slotHeights.set(slot, slot.style.minHeight)
+                slot.style.minHeight = `${height}px`
+              }
             }
           }
           for (const row of rows.values()) {
@@ -101,7 +103,7 @@ export function useCardHeights() {
         released = true
         observer?.disconnect(); mutations?.disconnect(); view.cancelAnimationFrame(frame)
         parent.removeEventListener('load', measure, true)
-        restoreActionHeights()
+        restoreSlotHeights()
         restoreCards()
       } })
     }
