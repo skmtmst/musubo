@@ -181,7 +181,7 @@ export default function BookingDetailScreen({ model }: { model: BookingDetailMod
                 </span>
               </div>
               <Row label="日時">
-                {jpDateTime(detail.startsAt)}〜{jpTime(detail.endsAt)}
+                {jpDateTime(detail.startsAt, detail.timeZone)}〜{jpTime(detail.endsAt, detail.timeZone)}
               </Row>
               <Row label="担当">{detail.staffName}</Row>
               <Row label="料金">
@@ -267,7 +267,7 @@ export default function BookingDetailScreen({ model }: { model: BookingDetailMod
                     />
                   </EditField>
                   <EditField label="時間">
-                    <Select size="full" aria-label="時間" value={editTime} onChange={(value) => setEditTime(value)} disabled={saving || editSlotsLoading} options={[ { value: '', label: editSlotsLoading ? '確認中です' : '選択してください' }, ...editSlots.map((slot) => ({ value: slot.start, label: `${slot.start}〜${slot.end}${ slot.date === jstDate(detail.startsAt) && slot.start === jstHHMM(detail.startsAt) ? '（現在）' : '' }`, })), ]} />
+                    <Select size="full" aria-label="時間" value={editTime} onChange={(value) => setEditTime(value)} disabled={saving || editSlotsLoading} options={[ { value: '', label: editSlotsLoading ? '確認中です' : '選択してください' }, ...editSlots.map((slot) => ({ value: slot.start, label: `${slot.start}〜${slot.end}${ slot.date === jstDate(detail.startsAt, detail.timeZone) && slot.start === jstHHMM(detail.startsAt, detail.timeZone) ? '（現在）' : '' }`, })), ]} />
                   </EditField>
                   <EditField label="料金（円・税込）">
                     <SharedTextField
