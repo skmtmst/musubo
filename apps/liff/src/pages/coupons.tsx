@@ -10,7 +10,7 @@ import Card from '../components/ui/card.js';
 import Button from '../components/ui/button/index.js';
 import BottomBar from '../components/ui/bottom-bar.js';
 import ConfirmDialog from '../components/ui/confirm-dialog.js';
-import { LiffInput } from '../components/forms/controls.js';
+import { CheckboxField } from '../components/forms/controls.js';
 import SegmentedControl from '../components/ui/segmented-control.js';
 import Icon from '../components/ui/icon.js';
 import LoadingView from '../components/loading-view.js';
@@ -190,10 +190,9 @@ function CouponDetailView({ id, onBack }: { id: string; onBack: () => void }) {
     <ConfirmDialog open={confirm} title="使用済みにしますか？" description="お店の方に確認してから押してください。使用済みにすると元に戻せません。"
       confirmLabel="使用を確定する" cancelLabel="閉じる" confirmDisabled={!staffConfirmed} busy={busy} error={error || undefined}
       onConfirm={() => void use()} onCancel={() => { if (!busy) { setConfirm(false); setStaffConfirmed(false); setError(''); } }}>
-      <label className="mt-4 flex min-h-11 items-center gap-3 text-sm text-ink">
-        <LiffInput type="checkbox" checked={staffConfirmed} disabled={busy} onChange={(event) => setStaffConfirmed(event.target.checked)} />
-        お店の方に確認しました
-      </label>
+      <div className="mt-4">
+        <CheckboxField label="お店の方に確認しました" checked={staffConfirmed} disabled={busy} onChange={(event) => setStaffConfirmed(event.target.checked)} />
+      </div>
     </ConfirmDialog>
   </>;
 }

@@ -131,3 +131,23 @@ test('連続タップだけでは使用せず、スタッフ確認後の1回だ�
   finish({ message: 'クーポンの使用を記録しました', usedAt: '2026-12-04T13:20:07+09:00', coupon: coupon({ state: 'used' }) });
   expect(await screen.findByText('使用済みにしました')).toBeTruthy();
 });
+
+test('店員の確認を外すと確定を止め、送信中は確認欄を変えられない', async () => {
+  fx.use.mockImplementationOnce(() => new Promise(() => {}));
+  mount('/coupons?couponId=c1');
+  fireEvent.click(await screen.findByRole('button', { name: '使用済みにする' }));
+  const dialog = await screen.findByRole('dialog', { name: '使用済みにしますか？' });
+  const check = within(dialog).getByRole('checkbox', { name: 'お店の方に確認しました' }) as HTMLInputElement;
+  const confirm = within(dialog).getByRole('button', { name: '使用を確定する' }) as HTMLButtonElement;
+  expect(confirm.disabled).toBe(true);
+  fireEvent.click(confirm);
+  expect(fx.use).not.toHaveBeenCalled();
+  fireEvent.click(check);
+  expect(confirm.disabled).toBe(false);
+  fireEvent.click(check);
+  expect(confirm.disabled).toBe(true);
+  fireEvent.click(check);
+  fireEvent.click(confirm);
+  expect(fx.use).toHaveBeenCalledTimes(1);
+  expect(check.disabled).toBe(true);
+});
