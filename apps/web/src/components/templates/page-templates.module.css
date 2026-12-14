@@ -758,6 +758,7 @@
 /* 本文の中にページ送りを置く場合も、表の内側余白を一度だけ持つ。 */
 :global(:root) .listBody[data-table-inset] .content .pagination { padding-inline: var(--tpl-list-inset); }
 /* 取得失敗・警告は道具と横並びにせず、同じ段の全幅に置く。 */
+:global(:root) .listBody .toolbar > :global([data-design-part='notice']) { flex: 1 0 100%; margin-block: 0; }
 :global(html:root) .frame[data-template-layout='friends'] .toolbar > :global([data-design-part='notice']),
 :global(html:root) .frame[data-template-layout='friends'] .toolbar > :global([role='status']) { flex: 1 0 100%; }
 /* 実寸判定で入らない行は折り返し、狭い幅や選択件数の追加にも追従する。 */
