@@ -16,7 +16,7 @@ import { LineClient } from '@line-crm/line-sdk'
 import type { Message } from '@line-crm/line-sdk'
 import { expandVariables, resolveMetadata, buildMessage } from '../../services/step-delivery.js'
 import { resolveSendInterpolationExtra } from '../../services/interpolation-context.js'
-import { parseQuestion, buildQuestionMessages } from './scenario-question.js'
+import { parseQuestion, buildQuestionMessages, questionInterpolationContent } from './scenario-question.js'
 
 export interface TestSendResult {
   ok: boolean
@@ -81,15 +81,14 @@ export async function buildStepMessages(
   const resolved = await resolveStepContent(db, step, lineAccountId)
   const meta = await resolveMetadata(db, friend)
   const friendWithMeta = { ...friend, metadata: meta } as Parameters<typeof expandVariables>[1]
-  // 質問の前文・選択肢文にも差し込みが効くので、スキャンは本文と
-  // 質問JSONを合わせた全体で行う。
+  // 今送る質問の前文・本文だけを解決する。選択後の返信は押した時点で解決する。
+  const question = parseQuestion(resolved.questionJson)
   const extra = await resolveSendInterpolationExtra(
     db, friend.id,
-    `${resolved.messageContent}\n${resolved.questionJson ?? ''}`,
+    question ? questionInterpolationContent(resolved.questionJson) : resolved.messageContent,
     { kind: 'test_send', id: step.id },
   )
 
-  const question = parseQuestion(resolved.questionJson)
   if (question) {
     const messages = stripTapExtras(buildQuestionMessages(
       {

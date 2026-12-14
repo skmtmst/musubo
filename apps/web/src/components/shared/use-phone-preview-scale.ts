@@ -49,7 +49,7 @@ function heightBoundary(parent: HTMLElement): number | null {
   return null
 }
 
-/** LIFFは幅だけに合わせて本物の比率を保つ。トークは中身へ縦に伸ばす。 */
+/** 通常の見本は中身へ縦に伸ばし、固定の器を選んだ見本は幅だけに合わせる。 */
 export function usePhonePreviewScale(enabled: boolean, sizing: 'content' | 'fixed' = 'content') {
   const ref = useRef<HTMLElement>(null)
   const [scale, setScale] = useState(1)

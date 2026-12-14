@@ -526,3 +526,57 @@ test('すべてで店メールの接続確認に失敗した後、一覧の再�
   await eventually(() => expect(attempts).toBe(2))
   await eventually(() => expect(list().querySelector('[data-inbox-list-failure]')).toBeNull())
 })
+
+
+test('InstagramのDM権限不足を通常の空状態と区別し、権限未確認なら接続変更を止める', async () => {
+  fixture.params = new URLSearchParams('channel=instagram')
+  handler = url => url.pathname === '/api/instagram/inbox-status'
+    ? response({ success: true, data: { state: 'permission_required' } }) : base(url)
+  await act(async () => root.render(<ChatsPage />))
+  await eventually(() => expect(document.querySelector('[data-template-region="notice"] [role="status"]')).toBeTruthy())
+  expect(state('empty')).toBeNull()
+  const button = [...document.querySelectorAll('button')].find(button => button.textContent?.includes('Instagram の接続を確認する'))!
+  expect(button.disabled || button.getAttribute('aria-disabled') === 'true').toBe(true)
+})
+
+function channelGuideFixture(channel: 'all' | 'line' | 'instagram' | 'email', permission = 'ready') {
+  const counts = { all: [8, 9], line: [2, 3], instagram: [4, 5], email: [6, 7] } as const
+  fixture.params = new URLSearchParams(`channel=${channel}`)
+  handler = url => {
+    if (url.pathname === '/api/instagram/inbox-status') return response({ success: true, data: { state: permission } })
+    if (url.pathname === '/api/chats') {
+      const actual = channel === 'all' ? 'line' : channel
+      const row = { ...linePayload(['経路の会話']).data[0], channel: actual, lineAccountId: fixture.accountId,
+        instagramId: 'business', instagramUsername: 'sample', emailSource: 'account', threadId: 'thread-guide', connectionId: 'store-generation', canReply: false }
+      return response({ success: true, data: [row] })
+    }
+    if (url.pathname === '/api/chats/quick-counts') {
+      const selected = url.searchParams.get('channel') as keyof typeof counts
+      const [unread, overdue] = counts[selected] ?? [99, 88]
+      return response({ success: true, data: { all: url.searchParams.get('status') === 'unread' ? unread : url.searchParams.has('status') ? 0 : unread + 1, reply: unread, overdue } })
+    }
+    return base(url)
+  }
+  return counts[channel]
+}
+
+test.each(['all', 'line', 'instagram', 'email'] as const)('%sの右の案内にもその経路の件数だけを使う', async channel => {
+  const [unread, overdue] = channelGuideFixture(channel)
+  await act(async () => root.render(<ChatsPage />))
+  const talk = () => document.querySelector('[data-inbox-v4="talk-pane"]')!
+  await eventually(() => expect(talk().textContent).toContain(`未対応 ${unread} 件・1時間以上待ち ${overdue} 件`))
+  expect(talk().textContent).not.toMatch(/99|88/)
+  expect(calls.filter(url => url.pathname === '/api/chats/quick-counts').every(url => url.searchParams.get('channel') === channel)).toBe(true)
+})
+
+test('Instagramが権限不足なら件数や履歴の行が返っても右に対応件数を出さない', async () => {
+  channelGuideFixture('instagram', 'permission_required')
+  await act(async () => root.render(<ChatsPage />))
+  await eventually(() => expect(list().textContent).toContain('経路の会話'))
+  await eventually(() => expect(calls.filter(url => url.pathname === '/api/chats/quick-counts')).toHaveLength(5))
+  await settle()
+  const talk = document.querySelector('[data-inbox-v4="talk-pane"]')!
+  expect(talk.textContent).not.toContain('対応が必要な会話があります')
+  expect(talk.textContent).not.toContain('未対応 4 件')
+  expect(talk.querySelector('[data-list-state="empty"]')).toBeTruthy()
+})

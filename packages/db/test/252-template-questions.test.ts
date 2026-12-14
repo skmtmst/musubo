@@ -63,6 +63,11 @@ function setup() {
   `)
   sqlite.exec(migration)
   sqlite.exec(migration347)
+  // 保存口が使う吹き出し列も、本物のマイグレーションで用意する。
+  const bundleMigration = readFileSync(join(import.meta.dirname, '..', 'migrations', '666_template_message_bundles.sql'), 'utf8')
+  for (const statement of bundleMigration.split(';')) {
+    if (/ALTER TABLE templates ADD COLUMN/.test(statement)) sqlite.exec(statement)
+  }
   const revisionMigration = readFileSync(join(import.meta.dirname, '..', 'migrations', '757_confirmation_revisions.sql'), 'utf8')
   sqlite.exec(revisionMigration.split('\n').find(line => line.startsWith('ALTER TABLE templates '))!)
   sqlite.exec('ALTER TABLE templates ADD COLUMN deleted_at TEXT')

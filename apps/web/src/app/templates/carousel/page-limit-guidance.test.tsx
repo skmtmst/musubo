@@ -102,6 +102,11 @@ async function mountNew() {
 
 /** 入力の欄へ、画面と同じく入力の出来事で入れる。 */
 function typeInto(input: HTMLInputElement | HTMLTextAreaElement, value: string) {
+  if (input.getAttribute('contenteditable') === 'true') {
+    input.textContent = value
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    return
+  }
   const proto = input instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
   const setter = Object.getOwnPropertyDescriptor(proto, 'value')!.set!
   setter.call(input, value)

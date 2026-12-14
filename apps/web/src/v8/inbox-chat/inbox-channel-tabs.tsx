@@ -7,6 +7,7 @@ import Notice from '@/components/shared/notice'
 import Button from '@/components/shared/button'
 import { useAccount } from '@/contexts/account-context'
 import { api } from '@/lib/api'
+import { useStaffRole, canManageRole } from '@/lib/staff-role'
 
 export type InboxTabChannel = 'all' | 'line' | 'instagram' | 'email'
 export type UnconfiguredInboxChannel = 'instagram' | 'email' | null
@@ -37,7 +38,7 @@ export function useInboxChannelTabs() {
       if (!active) return
       if (!result.success || !result.data || !['ready', 'disconnected', 'permission_required'].includes(result.data.state)) { setConnection('error'); return }
       setConnection(result.data.state === 'ready' ? 'connected' : result.data.state)
-    }).catch(() => { if (active) setConnection('error') })
+    }).catch((error: unknown) => { if (active) setConnection(error && typeof error === 'object' && 'status' in error && error.status === 403 ? 'permission_required' : 'error') })
     return () => { active = false }
   }, [selectedAccountId, checkInstagram, attempt])
 
@@ -103,13 +104,32 @@ function InboxChannelTabsView({ state }: { state: InboxChannelTabsState }) {
     ] as const).map(([id, label]) => ({ label, current: state.current === id, onClick: () => state.choose(id) }))} />
     {(state.pending === 'instagram' || state.requestedInstagram) && state.connection === 'loading' ? <Notice tone="info" message="Instagram の接続状態を確認しています。" /> : null}
     {(state.pending === 'instagram' || state.requestedInstagram) && state.connection === 'error' ? <Notice tone="warn" message="Instagram の接続状態を読み込めませんでした。" action={<Button variant="text" size="inline" onClick={state.retryInstagram}>読み直す</Button>} /> : null}
+
     {state.message ? <Notice tone="info" message={state.message} action={(state.error || state.message === 'メールの接続状態を読み込めませんでした。') ? <Button variant="text" size="inline" onClick={() => void state.refreshAccounts()}>読み直す</Button> : undefined} /> : null}
   </>
 }
 
+export function InstagramInboxPermissionNotice({ state }: { state: InboxChannelTabsState }) {
+  const role = useStaffRole()
+  const router = useRouter()
+  if (!state.requestedInstagram || state.connection !== 'permission_required') return null
+  return <Notice
+    tone="warn"
+    role="status"
+    message="Instagram の DM を読む権限がありません。管理者が受信箱と Meta の権限を確認し、必要に応じて Instagram をつなぎ直してください。"
+    action={<Button
+      variant="text"
+      size="inline"
+      disabled={role === null}
+      lockedReason={role !== null && !canManageRole(role) ? 'オーナーか管理者だけが接続を変更できます' : undefined}
+      onClick={() => router.push('/settings/sns#instagram')}
+    >Instagram の接続を確認する</Button>}
+  />
+}
+
 function StandaloneInboxChannelTabs() {
   const state = useInboxChannelTabs()
-  return <InboxChannelTabsView state={state} />
+  return <><InboxChannelTabsView state={state} /><InstagramInboxPermissionNotice state={state} /></>
 }
 
 export function InboxChannelTabs({ state }: { state?: InboxChannelTabsState } = {}) {

@@ -130,16 +130,46 @@ export async function verifyCustomerLookPhoneFit(browser, baseUrl) {
 }
 
 export async function verifyLiffConsumers(browser, baseUrl) {
-  const page = await browser.newPage({ viewport: { width:1440, height:1000 } })
+  const page = await browser.newPage()
   await stubApi(page, mockFetch)
   await page.addInitScript(init => { for (const [key,value] of Object.entries(init)) localStorage.setItem(key,value) }, PARITY_INIT)
   try {
-    for (const route of ['/booking/menus/new','/booking/staff/new','/booking/staff/shifts?staff_id=bs-1','/form-submissions/edit?id=form-1']) {
+    for (const [width,height] of [[1152,720],[1280,800],[1440,900]]) for (const route of ['/booking/menus/new','/booking/staff/new','/booking/staff/shifts?staff_id=bs-1','/form-submissions/edit?id=form-1','/restaurant-test/line-followup']) {
+      await page.setViewportSize({width,height})
       await page.goto(baseUrl+route); await page.waitForLoadState('networkidle')
       const phones = page.locator('[data-liff-phone-frame] [data-line-preview-part="device-frame"]:visible')
+      if (!await phones.count()) await page.locator('main [class*="asideToggle"] button:visible,main [class*="launcher"] button:visible').filter({hasText:/見え方|予約画面|プレビュー/}).first().click()
+      await page.waitForTimeout(150)
       assert.ok(await phones.count(), route+': 実際の画面にLIFF見本がある')
       for (const phone of await phones.all()) {
-        assertPhoneFits(await phoneFitGeometry(phone)); await assertPhoneEndReachable(phone)
+        const box = await phoneFitGeometry(phone)
+        const sizing = await phone.evaluate(el => ({mode:el.dataset.heightMode,height:el.offsetHeight}))
+        assert.equal(sizing.mode, 'compact', route+': 通常の見本は内容に合わせる')
+        assert.ok(sizing.height >= 410, route+': 器の下限は410 '+JSON.stringify(sizing))
+        assert.ok(box.width <= Math.min(330,box.availableWidth)+1, route+': 横幅を器に収める')
+        // 一覧内の見本はページを送り、右欄・窓の見本は操作の前で収める。
+        await phone.evaluate(el=>el.scrollIntoView({block:'nearest'}))
+        await page.waitForTimeout(100)
+        const visible = await phoneFitGeometry(phone)
+        assert.ok(visible.top >= visible.clipTop-1 && visible.bottom <= visible.clipBottom+1, route+': 器の全体を確認できる '+JSON.stringify(visible))
+        // 補助情報が長い欄は、従来どおり外側を送って確認操作まで到達できる。
+        const actions = await phone.evaluate(async el=>{
+          const root=el.closest('[data-liff-phone-frame]'),region=root.closest('aside,[role="dialog"]'),top=el.getBoundingClientRect().top
+          const controls=region ? [...region.querySelectorAll('a,button')].filter(action=>!root.contains(action) && action.getBoundingClientRect().top>top && action.getBoundingClientRect().width>0) : []
+          const results=[]
+          for(const action of controls) {
+            action.scrollIntoView({block:'nearest'})
+            await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
+            const box=action.getBoundingClientRect()
+            let start=0,end=innerHeight
+            for(let parent=action.parentElement;parent;parent=parent.parentElement) if(/auto|scroll|hidden|clip/.test(getComputedStyle(parent).overflowY)) {
+              const bounds=parent.getBoundingClientRect();start=Math.max(start,bounds.top);end=Math.min(end,bounds.bottom)
+            }
+            results.push({text:action.textContent,visible:box.top>=start-1 && box.bottom<=end+1})
+          }
+          return results
+        })
+        assert.ok(actions.every(action=>action.visible),route+': 外側を送ると確認操作の末端まで見える '+JSON.stringify(actions))
         const scrolling = await phone.locator('[data-phone-preview-content]').evaluate(content => {
           const areas = [content,...content.querySelectorAll('*')].filter(el => /auto|scroll/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + 1)
           return areas.map(el => {
