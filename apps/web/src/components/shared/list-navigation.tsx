@@ -14,7 +14,7 @@ export const LIST_PATHS = [
   '/friend-add-settings', '/accounts', '/staff', '/pools', '/webhooks', '/scoring',
   '/mileage', '/affiliate-offers', '/affiliates', '/nen-campaigns', '/nen/pets',
   '/booking/menus', '/booking/staff', '/booking/bookings', '/line-notifications',
-  '/hq/friend-attributes', '/hq/templates', '/hq/form-submissions', '/hq/rich-menus', '/hq/broadcasts', '/hq/banners',
+  '/hq/friend-attributes', '/hq/templates', '/hq/coupons', '/hq/form-submissions', '/hq/rich-menus', '/hq/broadcasts', '/hq/banners',
   '/ops/tenants', '/restaurant-test/reservations', '/restaurant-test/menu',
 ] as const
 const paths = [...LIST_PATHS].sort((a, b) => b.length - a.length)

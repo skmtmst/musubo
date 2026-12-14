@@ -2040,3 +2040,5 @@
 - [Instagramの受信箱でDMを読み込む修正履歴](release-log/unreleased/534-claude-instagram-dm-pull.md) — 反映履歴、確認 2026-12-14。
 
 - [統括の残りの配る窓をそろえた変更履歴](release-log/unreleased/522-claude-hq-distribute-rest.md)
+
+- [統括のクーポン一覧の修正履歴](release-log/unreleased/523-claude-hq-coupons.md)
