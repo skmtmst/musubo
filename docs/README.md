@@ -2042,3 +2042,5 @@
 - [統括の残りの配る窓をそろえた変更履歴](release-log/unreleased/522-claude-hq-distribute-rest.md)
 
 - [統括のクーポン一覧の修正履歴](release-log/unreleased/523-claude-hq-coupons.md)
+
+- [リッチメニューの「スマホで見た」をなくした修正履歴](release-log/unreleased/525-claude-rich-menu-device-check-removed.md)
