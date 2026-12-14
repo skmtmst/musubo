@@ -23,7 +23,7 @@ type Options = {
   savedViewParam: string
   accountsLoading: boolean
   setDebouncedNameQuery: Dispatch<SetStateAction<string>>
-  channel: "email" | "all" | "line"
+  channel: "email" | "all" | "line" | "instagram"
   quickFilter: "all" | "reply" | "overdue"
   nameQuery: string
   statusFilter: StatusFilter
@@ -91,7 +91,7 @@ export function useInboxSavedViews({ operators, setNameQuery, setStatusFilter, s
     **形を確かめてから読む。** 旧形式の行は `{ all: [], any: [] }` の形で入っており、
     `conditions.statuses.length` をそのまま読むと画面が落ちるため正規化を通す。
   */
-  const applySavedViewConditions = useCallback((view: InboxSavedView): 'all' | 'line' | 'email' => {
+  const applySavedViewConditions = useCallback((view: InboxSavedView): 'all' | 'line' | 'instagram' | 'email' => {
     const conditions = normalizeSavedViewConditions(view.conditions)
     setNameQuery(clampSearchQuery(conditions.query ?? ''))
     setStatusFilter(conditions.statuses.length === 1 ? conditions.statuses[0] : 'all')
@@ -215,8 +215,8 @@ export function useInboxSavedViews({ operators, setNameQuery, setStatusFilter, s
       // 保存する検索語も画面入力と同じ上限へそろえる。
       query: clampSearchQuery(nameQuery.trim()),
       channels: (draft?.channel ?? channel) === 'all'
-        ? ['line', 'email']
-        : [(draft?.channel ?? channel) as 'line' | 'email'],
+        ? ['line', 'instagram', 'email']
+        : [(draft?.channel ?? channel) as 'line' | 'instagram' | 'email'],
       statuses: (draft?.status ?? statusFilter) === 'all'
         ? ['unread', 'in_progress', 'on_hold', 'resolved']
         : [(draft?.status ?? statusFilter) as Exclude<StatusFilter, 'all'>],

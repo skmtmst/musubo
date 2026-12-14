@@ -3,7 +3,7 @@
  * （読むと `@line-crm/db` を差し替えている試験が全部この名前を要求される）。
  * 口が名乗る数と天井が離れていないことを試験から確かめるために公開する。
  */
-export { jstNow, toJstString, isTimeBefore, jstDateString, nextDateString, nextVersionToken, MAX_LIST_LIMIT } from './utils';
+export { followTimeSql, jstNow, toJstString, isTimeBefore, jstDateString, nextDateString, nextVersionToken, MAX_LIST_LIMIT } from './utils';
 export { DEFAULT_TENANT_ID } from '@line-crm/shared';
 export { encodeScopedFriendLineUserId, normalizeFriendLineUserId, withFriendIdentityColumn, type FriendIdentityColumn } from './friend-account-identity';
 export {
@@ -128,7 +128,7 @@ export {
   createLineAccount, deactivateLineAccount, decryptLineAccountCredentials, getLineAccountArchiveBlockers, getLineAccountByChannelId, getLineAccountById,
   getLineAccountConnectionChecksByIdempotencyKey, getLineAccountCredentialHealth, getLineAccountListStats, getLineAccountScopeEntries, getLineAccountLoginChannels, getLineAccountTenantStatus, getLineAccounts,
   getLineAccountsByIds, isLineAccountTenantActive, listAutoSwitchedOutPoolAccounts, listLineAccountsWithTenantStatus, listSkippedDeliveries, recordPoolSwitchEvent,
-  recordSkippedDelivery, resolveLineCredential, restoreLineAccount, saveLineAccountConnectionChecks, saveRenewedLineAccessToken, setDefaultLineAccount, updateLineAccount,
+  recordSkippedDelivery, resolveLineCredential, restoreLineAccount, subscribeLineAccountStop, saveLineAccountConnectionChecks, saveRenewedLineAccessToken, setDefaultLineAccount, updateLineAccount,
   updateLineAccountFields, updateLineAccountOrder,
 } from './line-accounts';
 export type {

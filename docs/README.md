@@ -9,6 +9,8 @@
 - [統括の配る窓の修正履歴](release-log/unreleased/514-claude-hq-distribute-window.md)
 - [メール通知スイッチのつなぎ込みの修正履歴](release-log/unreleased/510-claude-notify-switch-wiring.md)
 - [LINE接続マニュアルと入力数の修正履歴](release-log/unreleased/513-kenta-line-connect-manual.md)
+- [店メールの受信専用APIと反映前の設定](account-email-inbox-api.md)
+- [店メール受信の追加履歴](release-log/unreleased/0000-kenta-inbox-i2-1212.md)
 - [W3のブラウザCI失敗の原因と修正](w3-browser-ci-fixes-1212.md)
 
 - [スマホの伸長の反映履歴](release-log/unreleased/0000-kenta-preview-grow-1212.md)。
@@ -68,6 +70,9 @@
 各文章の頭は用途・正本か説明か・最後に確かめた日を示します。今回の確認日は役割・入口・ローカル参照を確かめた日で、稼働環境の設定や全事実を再検証した日ではありません。保護された文書と反映履歴は既存の本文・日付を保ちます。画像・データ・実行時の基準表は内容を壊さず、この入口と棚卸し一覧に役割・確認日を載せます。
 
 新しい文書や図を追加・移動したら、この一覧にも一度だけ登録してください。`pnpm exec tsx scripts/docs/check.ts` で未掲載・重複・ローカルリンクの欠落を検査します。コード例・外部URL・アプリの画面URLはファイルリンクと分けます。最初の引き継ぎはSTART-HEREから読みます。存在しない行き先は置きません。
+
+- [店の3経路受信箱のAPI契約](api/inbox-channels.md)
+- [店の受信箱の経路切替の追加履歴](release-log/unreleased/0000-kenta-inbox-i3-1212.md)
 
 - [受信箱のタグの連続追加を修正](release-log/unreleased/443-kenta-inbox-panel-tag-1211.md)
 
@@ -1835,6 +1840,7 @@
 - [共通の入力・操作・状態表示の反映履歴](release-log/unreleased/498-kenta-sweep-common-form-1212.md) — 反映履歴、確認 2026-12-12。
 - [デザイン点検の統合時の反映履歴](release-log/unreleased/498-kenta-train-sweep-1212.md) — 反映履歴、確認 2026-12-12。
 - [F2 列車の反映履歴](release-log/unreleased/521-kenta-train-f2.md) — 反映履歴、確認 2026-12-13。
+- [受信箱の列車の反映履歴](release-log/unreleased/524-kenta-inbox-train.md) — 反映履歴、確認 2026-12-14。
 
 - [お客さまの予約カードの操作ボタンの変更履歴](release-log/unreleased/0000-kenta-liff-card-actions-1212.md) — 反映履歴、確認 2026-12-12。
 - [マイルのルール編集の補足と見本の直し](release-log/unreleased/498-kenta-mileage-rule-edit-1212.md) — 反映履歴、確認 2026-12-12。
@@ -1863,6 +1869,18 @@
 - [サロン分析の期間集計の反映履歴](release-log/unreleased/0000-kenta-salon-period-metrics.md)
 
 - [オーナーの権限表示と保存の修正](release-log/unreleased/509-kenta-owner-role-me.md)
+
+- [Instagram受信箱のAPI契約](api/instagram-inbox.md)
+- [Instagram受信箱の追加履歴](release-log/unreleased/0000-kenta-inbox-i1-1212.md)
+
+- [Instagram受信箱の画面（I4）](release-log/unreleased/0000-kenta-inbox-i4-1212.md)：タブと会話・返信期限・結果不明の表示。
+
+- [店メールの設定と受信箱・共有メールの入口（I5）](release-log/unreleased/0000-kenta-inbox-i5-1212.md)。
+
+- [受信箱の3媒体一覧と経路札（I6）](release-log/unreleased/0000-kenta-inbox-i6-1212.md)。
+
+- [受信箱の3経路統合と一覧読み込みの反映履歴](release-log/unreleased/0000-kenta-train-inbox.md) — 反映履歴、確認 2026-12-13。
+- [受信箱の返信と社内メモの切り替え（U-19）](release-log/unreleased/0000-kenta-inbox-u19.md)。
 - [配信予約の権限検査の修正履歴](release-log/unreleased/0000-kenta-fix-gk7-schedule-perm-1212.md) — 確認 2026-12-12。
 - [期間限定メニューの終了後の復元を修正](release-log/unreleased/0000-kenta-fix-mid-worker-01-1212.md)
 - [個別相談の新規登録の修正履歴](release-log/unreleased/0000-kenta-fix-gk9-meet-1212.md) — 確認 2026-12-12。
@@ -1955,5 +1973,13 @@
 - [端末見本の名前付けの反映履歴](release-log/unreleased/519-kenta-sample-frame-names.md)
 - [統括の配る窓の検収の直しの履歴](release-log/unreleased/516-claude-hq-distribute-window-fixes.md)
 - [予約経路の取り込みアドレス表示の修正履歴](release-log/unreleased/517-claude-intake-address-refresh.md)
+
+- [受信箱の対応済みの期限表示と件数の説明の修正履歴](release-log/unreleased/0000-kenta-inbox-u20.md) — 反映履歴、確認 2026-12-13。
 - [画面の崩れの見張りの比べ方の修正履歴](release-log/unreleased/515-kenta-guard-no-worse.md)
+
+- [受信箱の保存失敗と契約検査の修正履歴](release-log/unreleased/0000-kenta-inbox-contract-fix.md) — 反映履歴、確認 2026-12-13。
+
+- [受信箱の検査と既読権限の修正履歴](release-log/unreleased/0000-kenta-inbox-worker-checks.md) — 反映履歴、確認 2026-12-14。
+
+- [受信箱の統合後検査の修正履歴](release-log/unreleased/0000-kenta-inbox-on-f2.md) — 反映履歴、確認 2026-12-14。
 - [統括の残りの配る窓をそろえた変更履歴](release-log/unreleased/522-claude-hq-distribute-rest.md)

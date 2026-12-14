@@ -256,6 +256,6 @@ it('窓で変えた条件と「よく使う」を、そのまま保存の口へ�
   expect(net.saveBodies[0]).toMatchObject({
     name: '対応済みの要返信',
     isFavorite: true,
-    conditions: { statuses: ['resolved'], quickFilter: 'reply', unread: 'all', channels: ['line', 'email'] },
+    conditions: { statuses: ['resolved'], quickFilter: 'reply', unread: 'all', channels: ['line', 'instagram', 'email'] },
   })
 })
