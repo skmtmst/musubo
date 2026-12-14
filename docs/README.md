@@ -1,4 +1,4 @@
-- [予約と回答フォームの見本表示の修正履歴](release-log/unreleased/0000-kenta-liff-fit-scope.md)
+- [予約と回答フォームの見本表示の修正履歴](release-log/unreleased/532-kenta-liff-fit-scope.md)
 - [お客さまの画面の見本を全体表示する変更履歴](release-log/unreleased/527-kenta-customer-look-phone-fit.md)
 - [一覧と問い合わせの状態の絞り込み](release-log/unreleased/0000-kenta-favorite-filter-screens-1212.md)
 - [一覧の共通の絞り込み](release-log/unreleased/0000-kenta-favorite-filters-1212.md)
