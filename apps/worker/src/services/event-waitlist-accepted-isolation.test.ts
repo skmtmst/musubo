@@ -33,7 +33,7 @@ it('回収のbatch失敗でも次の行を回収し、cursorを進めて次の�
   expect(f.raw.prepare("SELECT status,version FROM event_waitlist WHERE id='z'").get()).toEqual({ status: 'expired', version: 2 });
   expect(audits(f)).toHaveLength(1);
   expect(f.raw.prepare("SELECT value FROM platform_settings WHERE key='events.accepted_waitlist_recovery_cursor'").get()).toEqual({ value: 'z' });
-  expect(logger.error).toHaveBeenCalledWith('events.waitlist.recovery_row_failed', { waitlistRecovery: { id: 'w', decision: 'expired' } });
+  expect(logger.error).toHaveBeenCalledWith('events.waitlist.recovery_row_failed.expired', { failedCount: 1 });
   expect(vi.mocked(logger.error).mock.calls).toHaveLength(1);
   f.raw.exec('DROP TRIGGER ignore_first_recovery');
   await recoverAcceptedEventWaitlist(f.db, { now }); // 末尾から先頭へ戻る。
