@@ -472,7 +472,8 @@ export default function HqStoreList(props: HqStoreListProps) {
       icon={<FileText aria-hidden="true" />}
       title={`まだ${words.item}のひな形がありません`}
       description="ひな形を作ると、ここから各 LINE アカウントへ配れます。"
-      create={{ label: `最初の${words.item}を作る`, onClick: onCreate }}
+      /* クーポンの画面は、作る入口を見出しとフォルダの欄に置く。空の一覧に3つ目は出さない。 */
+      create={couponOnly ? undefined : { label: `最初の${words.item}を作る`, onClick: onCreate }}
       canCreate={canEdit}
       filtered={Boolean(query || undistributedOnly || folderFilter !== 'all' || tagUsage !== 'all' || tagMethod !== 'all' || tagQuick.length > 0 || tplCount !== null || tplVars)}
       onClearFilters={() => { setQuery(''); setUndistributedOnly(false); setTagUsage('all'); setTagMethod('all'); setTagQuick([]); setTplCount(null); setTplVars(false); onFolderFilter('all'); setPage(1) }}

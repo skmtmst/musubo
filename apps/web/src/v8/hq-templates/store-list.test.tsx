@@ -533,6 +533,11 @@ describe('統括のクーポン（左メニューの「クーポン」）', () =
     expect(cells('来店のお礼').filter((text) => text === '—').length).toBeGreaterThanOrEqual(2)
     expect(cells('記録なし').filter((text) => text === '—').length).toBe(2)
   })
+  it('0件のときは、空の一覧に作るボタンを重ねて出さない（見出しとフォルダの欄だけ）', async () => {
+    await render({ rows: [], kind: 'coupon', onKindChange: undefined, couponOnly: true })
+    expect(document.body.textContent).toContain('まだクーポンのひな形がありません')
+    expect(buttons().some((b) => b.textContent?.includes('最初のクーポンを作る'))).toBe(false)
+  })
   it('公開の状態「下書き」で、まだ配っていないものだけに絞る', async () => {
     window.history.replaceState({}, '', '/hq/coupons?state=draft')
     await render({ rows: COUPONS, kind: 'coupon', onKindChange: undefined, couponOnly: true })
