@@ -10,8 +10,7 @@ import type { TemplateType } from '@/lib/hq-templates-api'
  * 読み書き（一覧・分類・複製・削除・配る）は呼ぶ側（console.tsx）が受け持つ。
  */
 
-/** 店のテンプレートと同じ6種類（上のタブ）。 */
-export const KIND_TABS: { kind: TemplateKind; label: string; icon: typeof MessageSquare }[] = [
+const ALL_KINDS: { kind: TemplateKind; label: string; icon: typeof MessageSquare }[] = [
   { kind: 'message', label: 'メッセージ', icon: MessageSquare },
   { kind: 'carousel', label: 'カルーセル', icon: GalleryHorizontalEnd },
   { kind: 'rich_message', label: 'リッチメッセージ', icon: ImageIcon },
@@ -20,13 +19,15 @@ export const KIND_TABS: { kind: TemplateKind; label: string; icon: typeof Messag
   { kind: 'coupon', label: 'クーポン', icon: Ticket },
   { kind: 'research', label: 'リサーチ', icon: ClipboardList },
 ]
+/** 店のテンプレートと同じ6種類（上のタブ）。クーポンは店と同じく左メニューの「クーポン」（/hq/coupons）へ独立させた。 */
+export const KIND_TABS = ALL_KINDS.filter((tab) => tab.kind !== 'coupon')
 
 export const STARTER_SET_TAB: TabItem = { label: '初期セット', href: '/hq/templates/starter-sets' }
 export function hqTemplateTabsForStarterSets(): TabItem[] {
   return [...KIND_TABS.map((tab) => ({ label: tab.label, href: `/hq/templates?kind=${tab.kind}` })), { ...STARTER_SET_TAB, current: true }]
 }
 
-export const KIND_LABEL: Record<TemplateKind, string> = Object.fromEntries(KIND_TABS.map((tab) => [tab.kind, tab.label])) as Record<TemplateKind, string>
+export const KIND_LABEL: Record<TemplateKind, string> = Object.fromEntries(ALL_KINDS.map((tab) => [tab.kind, tab.label])) as Record<TemplateKind, string>
 
 /** 種類ごとの言葉（店の同じ機能の一覧と同じ）。 */
 export const WORDS: Record<TemplateType, { title: string; item: string; create: string; search: string; description: string; column: string }> = {
@@ -36,6 +37,9 @@ export const WORDS: Record<TemplateType, { title: string; item: string; create: 
   rich_menu: { title: 'リッチメニュー', item: 'メニュー', create: 'メニューを作る', search: 'メニュー名・ボタン名', column: 'メニュー', description: 'リッチメニューのひな形を作り、各 LINE アカウントへ配ります。配った先では、そのアカウントの条件で出し分けます。' },
   scenario: { title: 'シナリオ', item: 'シナリオ', create: 'シナリオを作る', search: 'シナリオ名で探す', column: 'シナリオ', description: 'シナリオのひな形を作り、停止中の下書きとして各 LINE アカウントへ配ります。' },
 }
+
+/** 統括の左メニュー「クーポン」の言葉（店のクーポン一覧と同じ）。 */
+export const COUPON_WORDS = { title: 'クーポン', item: 'クーポン', create: 'クーポンを作る', search: 'クーポンを探す', column: 'クーポン名', description: 'クーポンのひな形を作り、各 LINE アカウントへ配ります。配った先で使われた数を確かめます。' }
 
 export type TagQuickFilter = 'outdated' | 'cleanup'
 

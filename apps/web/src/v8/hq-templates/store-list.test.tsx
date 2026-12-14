@@ -275,10 +275,11 @@ describe('統括のひな形の一覧（店と同じ形）', () => {
     expect(host.querySelector('tbody tr')?.getAttribute('data-row-id')).toBe('page-1')
   })
 
-  it('上のタブで種類を替える（店と同じ6種類）', async () => {
+  it('上のタブで種類を替える（店と同じ6種類。クーポンは左メニューへ独立）', async () => {
     const h = await render()
     const tabs = [...document.querySelectorAll('[role="tab"], a, button')].map((el) => el.textContent ?? '')
-    for (const label of ['メッセージ', 'カルーセル', 'リッチメッセージ', 'リッチビデオ', '質問', 'クーポン', 'リサーチ']) expect(tabs.some((text) => text.startsWith(label))).toBe(true)
+    for (const label of ['メッセージ', 'カルーセル', 'リッチメッセージ', 'リッチビデオ', '質問', 'リサーチ']) expect(tabs.some((text) => text.startsWith(label))).toBe(true)
+    expect([...document.querySelectorAll('[role="tab"]')].some((el) => (el.textContent ?? '').startsWith('クーポン'))).toBe(false)
     const carousel = [...document.querySelectorAll('button, a')].find((el) => el.textContent?.startsWith('カルーセル'))
     await act(async () => { (carousel as HTMLElement).click() })
     expect(h.onKindChange).toHaveBeenCalledWith('carousel')

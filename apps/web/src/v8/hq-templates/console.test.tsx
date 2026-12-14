@@ -154,9 +154,8 @@ describe('統括のテンプレートを作る（店の作る画面＋保存後�
   })
 
   it('クーポンは店のクーポンを作る画面で作り、店と同じ形の payload を統括のひな形の素材にする（店のアカウントに結びつく欄は出さない）', async () => {
-    render(<HqTemplatesV8 type="template" />)
-    fireEvent.click(await screen.findByRole('tab', { name: /クーポン/ }))
-    fireEvent.click((await screen.findAllByRole('button', { name: /テンプレートを作る/ }))[0])
+    render(<HqTemplatesV8 type="template" couponOnly />)
+    fireEvent.click((await screen.findAllByRole('button', { name: /クーポンを作る/ }))[0])
     expect(await screen.findByRole('heading', { name: 'クーポンを作る' })).toBeTruthy()
     expect(screen.queryByText('使われたときに行うこと')).toBeNull()
     fireEvent.change(screen.getByLabelText('テンプレート名'), { target: { value: '冬の10%オフ' } })
@@ -801,9 +800,8 @@ it('リッチビデオの通常入力は再読込後も一時下書きから復�
   expect((screen.getByLabelText('通知に出る文') as HTMLInputElement).value).toContain('未保存の通知文')
 })
 it('クーポンの通常入力は再読込後も一時下書きから復元する（H-18原文）', async () => {
-  const { unmount } = render(<HqTemplatesV8 type="template" />)
-  fireEvent.click(await screen.findByRole('tab', { name: /クーポン/ }))
-  fireEvent.click((await screen.findAllByRole('button', { name: /テンプレートを作る/ }))[0])
+  const { unmount } = render(<HqTemplatesV8 type="template" couponOnly />)
+  fireEvent.click((await screen.findAllByRole('button', { name: /クーポンを作る/ }))[0])
   expect(await screen.findByRole('heading', { name: 'クーポンを作る' })).toBeTruthy()
   fireEvent.change(screen.getByLabelText('テンプレート名'), { target: { value: '未保存クーポン' } })
   const dayLabel = (d: Date) => `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`
@@ -822,8 +820,8 @@ it('クーポンの通常入力は再読込後も一時下書きから復元す�
   await waitFor(() => expect(window.sessionStorage.getItem('lh_hq_create_draft_v1:tenant-a:owner:template:coupon') ?? '').toContain('未保存クーポン'), { timeout: 5000 })
   unmount()
   cleanup()
-  window.history.replaceState(null, '', '/hq/templates?mode=create')
-  render(<HqTemplatesV8 type="template" />)
+  window.history.replaceState(null, '', '/hq/coupons?mode=create')
+  render(<HqTemplatesV8 type="template" couponOnly />)
   expect(await screen.findByDisplayValue('未保存クーポン')).toBeTruthy()
 })
 it('リサーチの通常入力は再読込後も一時下書きから復元する（H-18原文）', async () => {
@@ -1150,15 +1148,17 @@ it('閲覧のみではシナリオの未送信下書きを表示・変更・消�
 })
 
 it.each([['coupon', 'クーポン'], ['research', 'リサーチ'], ['rich_message', 'リッチメッセージ']])('%sの未完成入力も最新の名前で復元する', async (kind, label) => {
-  const view = render(<HqTemplatesV8 type="template" />)
-  fireEvent.click(await screen.findByRole('tab', { name: new RegExp(label) }))
-  fireEvent.click((await screen.findAllByRole('button', { name: /テンプレートを作る/ }))[0])
+  /* クーポンは左メニューの「クーポン」の画面で作り、その画面で戻す。 */
+  const coupon = kind === 'coupon'
+  const view = render(<HqTemplatesV8 type="template" couponOnly={coupon} />)
+  if (!coupon) fireEvent.click(await screen.findByRole('tab', { name: new RegExp(label) }))
+  fireEvent.click((await screen.findAllByRole('button', { name: coupon ? /クーポンを作る/ : /テンプレートを作る/ }))[0])
   fireEvent.change(await screen.findByLabelText('テンプレート名'), { target: { value: '架空の途中入力' } })
   const key = `lh_hq_create_draft_v1:tenant-a:owner:template:${kind}`
   await waitFor(() => expect(window.sessionStorage.getItem(key)).toContain('架空の途中入力'))
   view.unmount()
-  window.history.replaceState(null, '', '/hq/templates?mode=create')
-  render(<HqTemplatesV8 type="template" />)
+  window.history.replaceState(null, '', coupon ? '/hq/coupons?mode=create' : '/hq/templates?mode=create')
+  render(<HqTemplatesV8 type="template" couponOnly={coupon} />)
   expect(await screen.findByDisplayValue('架空の途中入力')).toBeTruthy()
   expect(calls.create).not.toHaveBeenCalled()
 })
@@ -1169,8 +1169,8 @@ it.each(['message', 'coupon', 'research', 'carousel', 'question', 'rich_message'
     : kind === 'rich_video' ? JSON.stringify({ video: { originalContentUrl: '', previewImageUrl: '' }, baseSize: { height: 1040 } }) : ''
   const content = { kind, name: '架空のフォルダ入力', messageType: 'text', messageContent, payload: {}, media: [], question: emptyQuestion(), tapLimitMode: 'none' }
   persistEditorDraft(window.sessionStorage, { tenantId: 'tenant-a', actorId: 'owner' }, 'template', kind, { ...content, folderId: 'f-1' })
-  window.history.replaceState(null, '', '/hq/templates?mode=create')
-  render(<HqTemplatesV8 type="template" />)
+  window.history.replaceState(null, '', kind === 'coupon' ? '/hq/coupons?mode=create' : '/hq/templates?mode=create')
+  render(<HqTemplatesV8 type="template" couponOnly={kind === 'coupon'} />)
   await screen.findByDisplayValue('架空のフォルダ入力')
   await waitFor(() => expect(JSON.parse(window.sessionStorage.getItem(`lh_hq_create_draft_v1:tenant-a:owner:template:${kind}`)!).draft.folderId).toBe('f-1'))
   expect(document.body.textContent).toContain('予約')
@@ -1215,17 +1215,16 @@ it('容量超過の新入力は古い内容を残さず画面で知らせる', a
   } finally { setItem.mockRestore() }
 })
 it('クーポンの空の割引額と未完成期間をそのまま復元し、保存では検査する', async () => {
-  const view = render(<HqTemplatesV8 type="template" />)
-  fireEvent.click(await screen.findByRole('tab', { name: /クーポン/ }))
-  fireEvent.click((await screen.findAllByRole('button', { name: /テンプレートを作る/ }))[0])
+  const view = render(<HqTemplatesV8 type="template" couponOnly />)
+  fireEvent.click((await screen.findAllByRole('button', { name: /クーポンを作る/ }))[0])
   fireEvent.change(await screen.findByLabelText('テンプレート名'), { target: { value: '架空の未完成特典' } })
   fireEvent.change(screen.getByLabelText('クーポン名'), { target: { value: '架空の特典' } })
   /* 新しく作るクーポンは「割引・円引き」で始まる（Pen クーポン独立_v01 1B-2）。 */
   fireEvent.change(screen.getByLabelText('円引きの金額'), { target: { value: '500' } })
   fireEvent.change(screen.getByLabelText('円引きの金額'), { target: { value: '' } })
   view.unmount()
-  window.history.replaceState(null, '', '/hq/templates?mode=create')
-  render(<HqTemplatesV8 type="template" />)
+  window.history.replaceState(null, '', '/hq/coupons?mode=create')
+  render(<HqTemplatesV8 type="template" couponOnly />)
   await screen.findByDisplayValue('架空の未完成特典')
   expect((screen.getByLabelText('円引きの金額') as HTMLInputElement).value).toBe('')
   fireEvent.click(await findPageAction({ name: '下書きを保存' }))

@@ -12,7 +12,7 @@ import type { HqTemplateArchiveStatus } from '@line-crm/shared';
 import { parseTextOverrides } from './text-overrides.js';
 
 import { messageListFacts } from './message-list-facts.js';
-import { templateContentSummary } from './list-display.js';
+import { templateContentSummary, templateCouponFacts } from './list-display.js';
 import { captureDistributionName, targetDistributionVersion } from './distribution-display.js';
 import { parseScenarioDefinition, scenarioSnapshot, inspectScenario, planScenario } from './scenario.js';
 import {
@@ -171,6 +171,7 @@ export async function listTemplates(db: D1Database, authority: HqTemplateAuthori
       distributed_account_more: Math.max(0, template.distributed_account_count - names.length),
       kind: template.template_type==='template' && definition_json ? (()=>{try{return templateKind(parseMessageTemplateDefinition(JSON.parse(definition_json)))}catch{return null}})() : null,
       content_summary: templateContentSummary(template.template_type, definition_json, authority.tenantId),
+      coupon_facts: templateCouponFacts(template.template_type, definition_json),
     };
   });
 }

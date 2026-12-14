@@ -28,4 +28,6 @@ export interface HqTemplateListDisplay {
   display_audience?: string | null;
   display_locations?: import('./support-mark-display.js').SupportMarkLocation[] | null;
   tap_count?: number | null;
+  /** クーポンのひな形だけ。種類（割引など）と使える期間。読めなければ null。 */
+  coupon_facts?: { coupon_type: string | null; starts_at: string | null; ends_at: string | null } | null;
 }

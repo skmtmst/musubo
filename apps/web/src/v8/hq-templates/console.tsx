@@ -110,12 +110,8 @@ export default function HqTemplatesV8(props: ConsoleProps) {
   return <HqTemplatesBody {...props} />
 }
 
-function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
-  type: TemplateType
-  DefinitionEditor?: ComponentType<DefinitionEditorProps>
-  /** 店のリッチメニューの作る画面（入口が渡す。src/v8 は @/app を読まないため）。host 付きで統括のひな形を作る（gobhu〜gQabc）。 */
-  RichMenuCreate?: ComponentType<{ host: RichMenuCreateHost }>
-}) {
+/* couponOnly：統括の左メニュー「クーポン」（/hq/coupons）。テンプレートのクーポンだけを、種類のタブ無しで出す。 */
+function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate, couponOnly = false }: ConsoleProps) {
   const saveErrors = useSaveFormErrors()
   const staffRole = useStaffRole()
   const canEdit = useTenantWideAccess()
@@ -123,7 +119,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
   const router = useRouter()
   const { setSelectedAccountId } = useAccount()
   const location = useListLocation()
-  const listPath = location.split('?')[0].split('#')[0] || ({ template: '/hq/templates', tag: '/hq/friend-attributes', form: '/hq/form-submissions', rich_menu: '/hq/rich-menus', scenario: '/hq/templates' }[type])
+  const listPath = location.split('?')[0].split('#')[0] || (couponOnly ? '/hq/coupons' : undefined) || ({ template: '/hq/templates', tag: '/hq/friend-attributes', form: '/hq/form-submissions', rich_menu: '/hq/rich-menus', scenario: '/hq/templates' }[type])
   const destination = useListNavigationHref()
   const returnHref = useListReturnHref(listPath)
   const entryHandled = useRef('')
@@ -176,12 +172,14 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
   const [accountFolder, setAccountFolder] = useState(ALL_ACCOUNTS)
   const accountFolders = useDistributionFolders(stage === 'accounts' || stage === 'duplicates' || stage === 'result' || stage === 'saved' || folderDistribution !== null)
   /* テンプレートの7種類（店と同じ上のタブ・API-17）。タブを替えたらその種類だけ読む。 */
-  const [kind, setKind] = useState<TemplateKind>('message')
-  /* 初期セットの画面のタブから `?kind=` で戻ったときは、その種類のタブを開く。 */
+  const [kind, setKind] = useState<TemplateKind>(couponOnly ? 'coupon' : 'message')
+  /* 初期セットの画面のタブから `?kind=` で戻ったときは、その種類のタブを開く。クーポンは左メニューの「クーポン」へ移した。 */
   useEffect(() => {
-    const wanted = new URLSearchParams(window.location.search).get('kind')
+    const wanted = couponOnly ? null : new URLSearchParams(window.location.search).get('kind')
+    if (wanted === 'coupon') { router.replace('/hq/coupons'); return }
     if (KIND_TABS.some((tab) => tab.kind === wanted)) setKind(wanted as TemplateKind)
-  }, [])
+  }, [couponOnly, router])
+  const listTitle = couponOnly ? 'クーポン' : PAGE_TITLES[type]
   const { value: kindRows, setValue: setKindRows } = useListSnapshot<HqTemplate[] | null>(kind, null)
   const [kindCounts, setKindCounts] = useState<Partial<Record<TemplateKind, number>> | null>(null)
   /* 一覧の集計（API-18：今月送った数・新しい版を未配布）。取れなければ null（数の帯は「—」か行から数える）。 */
@@ -252,7 +250,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
   const richMessageWindow = stage === 'edit' && !createUncertain
     && type === 'template' && (detail && 'template' in detail.definition ? templateKind(detail.definition) : kind) === 'rich_message'
   /* 絵（ の進み具合・ の窓の後ろ）：配っている間も結果のあとも題は「アカウントへ配る：名前」のまま。 */
-  const pageTitle = (stage === 'list' || stage === 'saved') ? PAGE_TITLES[type] : stage === 'edit' ? editTitle : `アカウントへ配る：${detail?.template.name ?? ''}`
+  const pageTitle = (stage === 'list' || stage === 'saved') ? listTitle : stage === 'edit' ? editTitle : `アカウントへ配る：${detail?.template.name ?? ''}`
   /* 絵（・）：店の作る・編集の画面を使うときは、上の帯は「ホーム › テンプレート／回答フォーム」だけ。 */
   /*
    * 一覧の段より先（詳細・作成・配布）は、上の帯のパンくずに一覧を置き押したら一覧へ戻す。
@@ -260,11 +258,11 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
    */
   const toListRef = useRef<() => void>(() => {})
   const windowOverList = !folderBatch && distributeFrom === 'list' && (stage === 'accounts' || stage === 'duplicates' || stage === 'result')
-  usePageTitle((stage === 'list' || stage === 'saved' || richMessageWindow || windowOverList) ? PAGE_TITLES[type] : stage === 'edit' ? editTitle : stage === 'detail' ? (detail?.template.name ?? PAGE_TITLES[type]) : pageTitle)
+  usePageTitle((stage === 'list' || stage === 'saved' || richMessageWindow || windowOverList) ? listTitle : stage === 'edit' ? editTitle : stage === 'detail' ? (detail?.template.name ?? listTitle) : pageTitle)
   /* 回答フォームの編集は、編集画面が上の帯の題を「回答フォーム」にする。一覧の段を重ねると「回答フォーム › 回答フォーム」になるので足さない。 */
   usePageCrumbs(stage === 'list' || stage === 'saved' || richMessageWindow || windowOverList || (stage === 'edit' && type === 'form')
     ? [{ label: 'ホーム', href: '/' }]
-    : [{ label: PAGE_TITLES[type], href: LIST_HREFS[type], onSelect: () => toListRef.current() }])
+    : [{ label: listTitle, href: couponOnly ? '/hq/coupons' : LIST_HREFS[type], onSelect: () => toListRef.current() }])
 
   const distributionTemplateId = stage === 'accounts' || stage === 'saved' ? detail?.template.id ?? '' : ''
   useEffect(() => {
@@ -467,7 +465,8 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
       const creation = creationScope.current
       let restored: { kind: TemplateKind; draft: EditorDraftContent } | null = null
       if (creation) {
-        for (const draftKind of DRAFT_RESTORE_KINDS) {
+        /* クーポンの下書きは /hq/coupons の画面だけで戻す（テンプレートの画面では戻さない）。 */
+        for (const draftKind of DRAFT_RESTORE_KINDS.filter((k) => couponOnly ? k === 'coupon' : k !== 'coupon')) {
           const loaded = loadEditorDraft(window.sessionStorage, creation, type, draftKind, () => setDraftFailure(true))
           if (loaded && loaded.kind === draftKind && (!restored || Number(loaded.lastEditedAt ?? 0) > Number(restored.draft.lastEditedAt ?? 0))) restored = { kind: draftKind, draft: loaded }
         }
@@ -513,7 +512,7 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
     open(id, next)
     // 読み直し・別タブも、同じ既存の詳細・編集を開く。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, busy, location, canEdit])
+  }, [ready, busy, location, canEdit, couponOnly])
   const startCreate = () => {
     createAttempt.current = null; sessionUploads.current = []; sharedDraft.current = null; sharedDraftBaseline.current = null; setMenuTargets([]); setRestoreDraft(null)
     if (creationScope.current) clearEditorDraft(window.sessionStorage, creationScope.current, type, kind); clearTagCreateDraft(); clearFormCreateDraft(); clearScenarioCreateDraft()
@@ -889,7 +888,8 @@ function HqTemplatesBody({ type, DefinitionEditor, RichMenuCreate }: {
         stats={listStats}
         kind={type === 'template' ? kind : undefined}
         kindCounts={kindCounts}
-        onKindChange={type === 'template' ? setKind : undefined}
+        onKindChange={type === 'template' && !couponOnly ? setKind : undefined}
+        couponOnly={couponOnly}
         folders={folders}
         folderLoadFailed={folderLoadFailed}
         folderFilter={folderFilter}

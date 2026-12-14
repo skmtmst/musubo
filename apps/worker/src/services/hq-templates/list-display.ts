@@ -74,3 +74,14 @@ export function templateContentSummary(type: HqTemplateType, definitionJson: str
     return null;
   }
 }
+
+/** クーポンの種類と使える期間（一覧の列）。中身の文や画像は返さない。読めなければ null。 */
+export function templateCouponFacts(type: HqTemplateType, definitionJson: string | null): { coupon_type: string | null; starts_at: string | null; ends_at: string | null } | null {
+  if (type !== 'template' || !definitionJson) return null;
+  try {
+    const asset = parseMessageTemplateDefinition(JSON.parse(definitionJson)).asset;
+    if (!asset || asset.kind !== 'coupon') return null;
+    const text = (value: unknown) => typeof value === 'string' && value ? value : null;
+    return { coupon_type: text(asset.payload.couponType), starts_at: text(asset.payload.startsAt), ends_at: text(asset.payload.endsAt) };
+  } catch { return null; }
+}

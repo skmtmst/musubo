@@ -14,7 +14,8 @@ import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import { OverlayDepthContext } from '@/components/shared/overlay-utils'
 import { FOLDER_SELECT_COLORS } from '@/components/shared/folder-select'
 
-import { KIND_LABEL,KIND_TABS,STARTER_SET_TAB,TAG_QUICK_FILTERS,WORDS,type TagQuickFilter } from './store-list-options'
+import { COUPON_WORDS,KIND_LABEL,KIND_TABS,STARTER_SET_TAB,TAG_QUICK_FILTERS,WORDS,type TagQuickFilter } from './store-list-options'
+import { hqCouponPeriod,hqCouponPublished,hqCouponTypeLabel,type HqCouponState } from './coupon-row'
 export { KIND_TABS,hqTemplateTabsForStarterSets } from './store-list-options'
 export { sentLabel,stateOf } from './store-list-stats'
 export { type HqStoreListProps } from './store-list-types'
@@ -76,12 +77,14 @@ export default function HqStoreList(props: HqStoreListProps) {
   const staffRole = useStaffRole()
   const {
     type, rows, ready, busy, loadError, onRetry, canEdit, accountTotal, stats, kind, kindCounts, onKindChange, folders, folderLoadFailed, folderFilter, onFolderFilter,
-    onAddFolder, onRenameFolder, onDeleteFolder, onReloadFolders, onCreate, onEdit, onOpen, itemHref, onDistribute, onDistributeFolder, folderContents, onDuplicate, onRemove, notices, overlays,
+    onAddFolder, onRenameFolder, onDeleteFolder, onReloadFolders, onCreate, onEdit, onOpen, itemHref, onDistribute, onDistributeFolder, folderContents, onDuplicate, onRemove, notices, overlays, couponOnly = false,
   } = props
   const [previewId, setPreviewId] = useDetailPanelUrl('row')
-  const words = WORDS[type]
+  const words = couponOnly ? COUPON_WORDS : WORDS[type]
   const [query, setQuery] = useListUrlValue('q', '')
   const [undistributedOnly, setUndistributedOnly] = useListUrlValue('undistributedOnly', false)
+  /* クーポン：店のクーポン一覧と同じ「公開の状態」（すべて・公開中・下書き）。 */
+  const [couponState, setCouponState] = useListUrlValue<HqCouponState>('state', 'all')
   /* タグだけ：上のタブ（タグ・友だち情報欄・対応マーク・保存した検索）と、使用状態・付け方の絞り込み。 */
   const attribute = useAttributeTab('/hq/friend-attributes')
   const [tagUsage, setTagUsage] = useState<TagUsageFilter>('all')
@@ -126,6 +129,7 @@ export default function HqStoreList(props: HqStoreListProps) {
     return rows.filter((row) => {
       if (folderFilter !== 'all' && (row.folder_id ?? 'none') !== folderFilter) return false
       if (undistributedOnly && (row.distributed_account_count ?? 0) > 0) return false
+      if (couponOnly && couponState !== 'all' && hqCouponPublished(row) !== (couponState === 'published')) return false
       if (type === 'tag' && !matchesTagFilters(row, tagUsage, tagMethod)) return false
       if (type === 'template' && tplCount === 'single' && row.message_count !== 1) return false
       if (type === 'template' && tplCount === 'multiple' && !((row.message_count ?? 0) > 1)) return false
@@ -135,7 +139,7 @@ export default function HqStoreList(props: HqStoreListProps) {
       if (!words) return true
       return [row.name, row.description ?? '', row.content_summary ?? ''].some((text) => text.normalize('NFKC').toLocaleLowerCase('ja-JP').includes(words))
     })
-  }, [rows, folderFilter, undistributedOnly, query, type, tagUsage, tagMethod, tagQuick, cleanupNames, tplCount, tplVars])
+  }, [rows, folderFilter, undistributedOnly, couponOnly, couponState, query, type, tagUsage, tagMethod, tagQuick, cleanupNames, tplCount, tplVars])
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize))
   const current = Math.min(page, pageCount)
   const shown = filtered.slice((current - 1) * pageSize, current * pageSize)
@@ -228,7 +232,7 @@ export default function HqStoreList(props: HqStoreListProps) {
       rows={folderLoadFailed ? [] : folderRows}
     >
       {folderLoadFailed ? <Notice tone="danger" className={storeStyles.folderNoteNoticePlacement}>フォルダを読み込めませんでした。ページを再読み込みしてください。</Notice> : <FolderPanelNote itemLabel={words.item}>
-        {type === 'template' ? 'フォルダは種類のタブをまたいで使えます。' : undefined}
+        {type === 'template' && !couponOnly ? 'フォルダは種類のタブをまたいで使えます。' : undefined}
       </FolderPanelNote>}
     </FolderPanel>
   )
@@ -313,7 +317,15 @@ export default function HqStoreList(props: HqStoreListProps) {
       ? tplQuickLabels[0]
       : `絞り込み（${formatNumber(tplQuickCount)}件）`
 
-  const toolbar = (
+  const couponToolbar = (
+    <ListToolbar
+      search={{ placeholder: words.search, label: `${words.title}を検索`, value: query, onChange: (value) => { setQuery(value); setPage(1) } }}
+      favoriteFilters={{ groups: [favoriteFilterChoices({ id: 'hq-coupon-state', label: '公開の状態', defaultValue: 'all', value: couponState,
+        options: [{ value: 'all', label: 'すべて' }, { value: 'published', label: '公開中' }, { value: 'draft', label: '下書き' }],
+        onChange: (value) => { setCouponState(value as HqCouponState); setPage(1) } })] }}
+    />
+  )
+  const toolbar = couponOnly ? couponToolbar : (
     <div className={type === 'tag' ? `${storeStyles.wideTools} ${attributeStyles.tagTools}` : storeStyles.wideTools}>
       <ListToolbar
         singleRow={type === 'template'}
@@ -407,7 +419,12 @@ export default function HqStoreList(props: HqStoreListProps) {
   type Column = { key: string; head: string; col: ReactNode; cell: (row: HqTemplate) => ReactNode }
   const plainTd = (key: string, text: ReactNode, title?: string) => <Td key={key} presentation="template-plain" title={title}>{text}</Td>
   const boxedTd = (key: string, inner: ReactNode) => <Td key={key}>{inner}</Td>
-  const columns: Column[] = type === 'template' ? [
+  const columns: Column[] = couponOnly ? [
+    { key: 'couponType', head: 'タイプ', col: <col key="couponType" className={storeStyles.colKind} />, cell: (row) => { const label = hqCouponTypeLabel(row); return boxedTd('couponType', label ? <StatusBadge tone="info">{label}</StatusBadge> : <EmptyCell />) } },
+    { key: 'period', head: '使える期間', col: <col key="period" className={storeStyles.colPublish} />, cell: (row) => plainTd('period', <TruncatedText value={hqCouponPeriod(row) || emptyValue('unknown')} />) },
+    { key: 'dest', head: '配布先', col: <col key="dest" className={storeStyles.colUsage} />, cell: (row) => boxedTd('dest', destCell(row)) },
+    { key: 'state', head: '状態', col: <col key="state" className={storeStyles.colPublish} />, cell: (row) => boxedTd('state', hqCouponPublished(row) ? <StatusBadge tone="success">公開中</StatusBadge> : <StatusBadge tone="neutral">下書き</StatusBadge>) },
+  ] : type === 'template' ? [
     { key: 'kind', head: '種類', col: <col key="kind" className={storeStyles.colKind} />, cell: (row) => {
       const label = !row.kind || row.kind === 'message' ? hqMessageTypeLabel(row) : knownValue(KIND_LABEL, row.kind, emptyValue('unknown'))
       return boxedTd('kind', label === emptyValue('unknown') ? label : <TagPill name={label} />)
@@ -463,7 +480,7 @@ export default function HqStoreList(props: HqStoreListProps) {
     <div className={`${storeStyles.tableWrap} ${storeStyles.hqTable}`}>
       <DataTable columnSizing="content">
         <colgroup>
-          {type === 'rich_menu' || type === 'template' ? <col className={storeStyles.colSelect} /> : null}
+          {type === 'rich_menu' || (type === 'template' && !couponOnly) ? <col className={storeStyles.colSelect} /> : null}
           <col />
           {columns.map((column) => column.col)}
           <col className={storeStyles.colMenu} />
@@ -471,7 +488,7 @@ export default function HqStoreList(props: HqStoreListProps) {
         <thead>
           <TableHeadRow>
             {type === 'rich_menu' ? <Th className={storeStyles.headCell}>順</Th> : null}
-            {type === 'template' ? <Th className={storeStyles.headCell}><Checkbox aria-label="表示中のテンプレートをすべて選ぶ" checked={shown.length > 0 && shown.every((row) => selectedIds.includes(row.id))} onCheckedChange={(checked) => setSelectedIds((current) => checked ? [...new Set([...current, ...shown.map((row) => row.id)])] : current.filter((id) => !shown.some((row) => row.id === id)))} /></Th> : null}
+            {type === 'template' && !couponOnly ? <Th className={storeStyles.headCell}><Checkbox aria-label="表示中のテンプレートをすべて選ぶ" checked={shown.length > 0 && shown.every((row) => selectedIds.includes(row.id))} onCheckedChange={(checked) => setSelectedIds((current) => checked ? [...new Set([...current, ...shown.map((row) => row.id)])] : current.filter((id) => !shown.some((row) => row.id === id)))} /></Th> : null}
             <Th className={storeStyles.headCell}>{ordered.length > 0 && ordered.every(row => row.content_summary) ? words.column : words.column.replace(/（[^）]+）/, '')}</Th>
             {columns.map((column) => <Th key={column.key} className={storeStyles.headCell}>{column.head}</Th>)}
             <Th aria-label="操作" />
@@ -482,9 +499,9 @@ export default function HqStoreList(props: HqStoreListProps) {
             const folder = folderOf(row.folder_id)
             const sub = templateSubLine(row, knownValue(KIND_LABEL, (row.kind ?? 'message') as TemplateKind, words.item))
             return (
-              <Tr selected={selectedIds.includes(row.id)} key={row.id} data-row-id={row.id} density="template" onOpen={() => type === 'template' ? setPreviewId(previewId === row.id ? null : row.id) : (onOpen ?? onEdit)(row)}>
+              <Tr selected={selectedIds.includes(row.id)} key={row.id} data-row-id={row.id} density="template" onOpen={() => type === 'template' && !couponOnly ? setPreviewId(previewId === row.id ? null : row.id) : (onOpen ?? onEdit)(row)}>
                 {type === 'rich_menu' ? <Td presentation="template-plain">{rankOf.get(row.id) ?? emptyValue('unknown')}</Td> : null}
-                {type === 'template' ? <Td presentation="template-plain"><Checkbox aria-label={`「${row.name}」を選ぶ`} checked={selectedIds.includes(row.id)} onCheckedChange={(checked) => setSelectedIds((current) => checked ? [...current, row.id] : current.filter((id) => id !== row.id))} /></Td> : null}
+                {type === 'template' && !couponOnly ? <Td presentation="template-plain"><Checkbox aria-label={`「${row.name}」を選ぶ`} checked={selectedIds.includes(row.id)} onCheckedChange={(checked) => setSelectedIds((current) => checked ? [...current, row.id] : current.filter((id) => id !== row.id))} /></Td> : null}
                 {type === 'tag' ? (
                   /* タグは名前をタグの札で出す。フォルダの色は札の中の丸（名前の前の丸を二重に置かない）。 */
                   <NameCell name={(
@@ -535,7 +552,7 @@ export default function HqStoreList(props: HqStoreListProps) {
       title={words.title}
       help={words.description}
       tabs={type === 'tag' ? <AttributeTabs tab={attribute.tab} onSelect={(key) => { attribute.select(key); setPage(1) }} /> : tabs}
-      stats={(
+      stats={couponOnly ? undefined : (
         <KpiBand data-design="KPIs">
           {bandKpis.map((kpi) => (
             <KpiCard key={kpi.key} presentation="band" title={kpi.title} icon={<kpi.icon size={16} aria-hidden="true" />} value={kpi.value} unit={kpi.value == null ? '' : kpi.unit} detail={kpi.detail} help={type === 'rich_menu' && kpi.key === 'accounts' ? '配布は各アカウントに下書きを届けることです。LINEへの公開は各アカウントで行います。' : undefined} />

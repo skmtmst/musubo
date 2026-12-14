@@ -4,7 +4,7 @@ import { HQ_MENU_SECTIONS, MENU_SECTIONS } from '@/lib/menu'
 describe('統括コンソールのメニュー構成', () => {
   it('統括とアカウントのサイドバーを分け、採用フローを作らない', () => {
     expect(HQ_MENU_SECTIONS.flatMap((section) => section.items).map((item) => item.label)).toEqual([
-      '対応が要るもの', 'アカウント', '比較・分析', 'タグ', 'テンプレート', 'リッチメニュー', '回答フォーム', 'バナー生成', '一括配信',
+      '対応が要るもの', 'アカウント', '比較・分析', 'タグ', 'テンプレート', 'クーポン', 'リッチメニュー', '回答フォーム', 'バナー生成', '一括配信',
     ])
     expect(HQ_MENU_SECTIONS.flatMap((section) => section.items).some((item) => item.label === '採用フロー管理')).toBe(false)
     expect(HQ_MENU_SECTIONS.flatMap((section) => section.items).map((item) => item.href)).toEqual([
@@ -13,6 +13,7 @@ describe('統括コンソールのメニュー構成', () => {
       '/hq/store-comparison',
       '/hq/friend-attributes',
       '/hq/templates',
+      '/hq/coupons',
       '/hq/rich-menus',
       '/hq/form-submissions',
       '/hq/banners',
