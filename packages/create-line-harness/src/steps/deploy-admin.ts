@@ -1,10 +1,11 @@
 import * as p from "@clack/prompts";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import {
   materializeAdminFiles,
   findResidualPlaceholders,
+  assertBundleFilePath,
 } from "@line-harness/update-engine";
 import { wrangler, WranglerError } from "../lib/wrangler.js";
 import { repoPnpm } from "../lib/pnpm.js";
@@ -40,20 +41,28 @@ function stageAdminFiles(
   adminFiles: Map<string, Buffer>,
   workerUrl: string,
 ): string {
-  const stageDir = mkdtempSync(join(tmpdir(), "clh-admin-"));
   const files = materializeAdminFiles(adminFiles, workerUrl);
+  // 全件を先に確認し、途中まで展開した後で危険な名前に気付くことを防ぐ。
+  for (const path of files.keys()) assertBundleFilePath(path);
   const residual = findResidualPlaceholders(files);
   if (residual.length > 0) {
     p.log.warn(
       `未知のプレースホルダーが残っています（動作に影響する可能性）: ${residual.slice(0, 5).join(", ")}${residual.length > 5 ? " …" : ""}`,
     );
   }
-  for (const [relPath, buf] of files) {
-    const dest = join(stageDir, relPath);
-    mkdirSync(dirname(dest), { recursive: true });
-    writeFileSync(dest, buf);
+  const stageDir = mkdtempSync(join(tmpdir(), "clh-admin-"));
+  try {
+    for (const [relPath, buf] of files) {
+      const dest = resolve(stageDir, relPath);
+      if (!dest.startsWith(`${stageDir}${sep}`)) throw new Error('Invalid admin file path');
+      mkdirSync(dirname(dest), { recursive: true });
+      writeFileSync(dest, buf);
+    }
+    return stageDir;
+  } catch (error) {
+    rmSync(stageDir, { recursive: true, force: true });
+    throw error;
   }
-  return stageDir;
 }
 
 export async function deployAdmin(

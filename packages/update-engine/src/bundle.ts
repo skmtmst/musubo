@@ -14,6 +14,7 @@ import { createHash } from 'node:crypto';
 import { createGunzip } from 'node:zlib';
 import type { Readable } from 'node:stream';
 import { extract as tarExtract } from 'tar-stream';
+import { assertBundleFilePath } from './bundle-path.js';
 
 export interface ParsedBundle {
   workerJs: Buffer;
@@ -63,6 +64,11 @@ export function parseBundleStream(input: Readable): Promise<ParsedBundle> {
     const fail = (err: Error): void => {
       if (settled) return;
       settled = true;
+      input.unpipe(gunzip);
+      gunzip.unpipe(extract);
+      input.destroy();
+      gunzip.destroy();
+      extract.destroy();
       reject(err);
     };
     const done = (): void => {
@@ -85,8 +91,12 @@ export function parseBundleStream(input: Readable): Promise<ParsedBundle> {
       stream.on('data', (chunk: Buffer) => chunks.push(chunk));
       stream.on('end', () => {
         const buf = Buffer.concat(chunks);
-        routeEntry(result, header.name, buf);
-        next();
+        try {
+          routeEntry(result, header.name, buf);
+          next();
+        } catch (error) {
+          fail(error instanceof Error ? error : new Error('Invalid bundle file path'));
+        }
       });
       stream.on('error', (err) => fail(err));
     });
@@ -105,6 +115,7 @@ function routeEntry(result: ParsedBundle, name: string, buf: Buffer): void {
   // archive format itself), matching inject-version.ts's normalization step.
   // Strip a leading `./` if present so prefixes match cleanly.
   const cleaned = name.startsWith('./') ? name.slice(2) : name;
+  assertBundleFilePath(cleaned);
 
   if (cleaned === 'worker/index.js') {
     result.workerJs = buf;
