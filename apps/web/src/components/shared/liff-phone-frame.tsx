@@ -14,8 +14,8 @@ export default function LiffPhoneFrame({ size="compact",heightMode,showHeader=tr
   const scaled=usePhonePreviewScale(size!=="full", mode==='compact'?'content':'fixed')
   return <section ref={scaled.ref} role={role} className={styles.root} aria-label={label} data-liff-phone-frame>
     {caption ? <p className={styles.caption}>{caption}</p> : null}
-    <PhonePreviewScale enabled={size!=="full"} scale={scaled.scale}><div className={styles.phone} data-size={size} data-height-mode={mode} role={deviceName ? 'group' : undefined} aria-label={deviceName} data-line-preview-part="device-frame" style={{ height: scaled.height, ...(accent ? { '--fe-phone-main': accent, '--v8-liff-primary': accent } : {}) } as CSSProperties}>
-      {/* 本物と同じ縦横比の器を、中身ごと縮める。 */}
+    <PhonePreviewScale enabled={size!=="full"} scale={scaled.scale}><div className={styles.phone} data-size={size} data-height-mode={mode} role={deviceName ? 'group' : undefined} aria-label={deviceName} data-line-preview-part="device-frame" style={{ height: mode==='compact'?scaled.height:undefined, ...(accent ? { '--fe-phone-main': accent, '--v8-liff-primary': accent } : {}) } as CSSProperties}>
+      {/* 通常は操作の手前まで器を伸ばし、お客さまの見え方では本物の比率を保つ。 */}
       <div className={styles.screen}>
       <div className={styles.status}><span className={styles.time}>9:41</span><span className={styles.island} aria-hidden="true" /><span className={styles.statusIcons} aria-hidden="true"><Signal size={16} strokeWidth={1.8}/><Wifi size={16} strokeWidth={1.8}/><BatteryFull size={20} strokeWidth={1.8}/></span></div>
       {showHeader ? <div className={styles.bar}><X size={16} aria-hidden="true"/><span className={styles.barTitle}><TruncatedText className={styles.barMain} value={title} /><span className={styles.barShop}>{accountName}</span></span><MoreHorizontal size={20} aria-hidden="true"/></div> : null}

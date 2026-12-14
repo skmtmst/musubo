@@ -125,7 +125,7 @@ it.each(['line', 'liff'])('%sの見本は幅を保って中身へ伸び、下の
   expect(zoom()).toBeCloseTo(widthScale)
 })
 
-it('縦長指定のLIFFは幅に合わせて全体を縮め、窓の高さや内容量で端末の高さも倍率も変えない', () => {
+it('本物の比率を選んだLIFFは幅に合わせ、窓の高さや内容量で端末の高さも倍率も変えない', () => {
   vi.useFakeTimers(); vi.stubGlobal('innerHeight', 720)
   const original = window.getComputedStyle.bind(window)
   vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) => {
