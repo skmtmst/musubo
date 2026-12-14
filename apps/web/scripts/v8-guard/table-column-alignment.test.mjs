@@ -45,3 +45,51 @@ test('同じ高さでも列が重なる場合は検出する', () => {
   const result = measure([0, 50, 200].map(left => ({ left, right: left + 100, top: 0, bottom: 40 })))
   assert.equal(result.findings.length, 1)
 })
+
+for (const width of [1152, 1440]) test(`共通情報の中身と状態は期限が入る幅を保ち、状態だけを狭めた故障を検出する ${width}`, async () => {
+  const { templatePage } = await import('./templates-lane-helper.mjs')
+  const { mkdir, writeFile } = await import('node:fs/promises')
+  const { browser, page } = await templatePage('/contents/vars', width)
+  try {
+    const value = page.getByRole('columnheader', { name: '中身', exact: true })
+    const state = page.getByRole('columnheader', { name: '状態', exact: true })
+    const usage = page.getByRole('columnheader', { name: '使っている所', exact: true })
+    await state.waitFor()
+    const measure = async () => ({
+      value: (await value.boundingBox()).width,
+      state: (await state.boundingBox()).width,
+      usage: await usage.count() ? (await usage.boundingBox()).width : null,
+      overflow: await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+    })
+    const assertWidths = measured => {
+      assert.ok(Math.abs(measured.value - 186) < 1, `中身: ${JSON.stringify(measured)}`)
+      assert.ok(Math.abs(measured.state - 186) < 1, `状態: ${JSON.stringify(measured)}`)
+      if (width === 1440) assert.ok(measured.usage !== null, '広い画面には使用先も出す')
+      if (measured.usage !== null) assert.ok(Math.abs(measured.usage - 106) < 1, `使用先: ${JSON.stringify(measured)}`)
+      assert.ok(measured.overflow <= 0, 'ページを横にはみ出させない')
+    }
+    const initial = await measure()
+    assertWidths(initial)
+    const previous = await state.evaluate(cell => {
+      const column = cell.closest('table').querySelectorAll('col')[cell.cellIndex]
+      const saved = column.getAttribute('style')
+      column.style.setProperty('width', '96px', 'important')
+      return saved
+    })
+    const broken = await measure()
+    assert.throws(() => assertWidths(broken), /状態/, '旧幅へ戻すと同じ寸法検査が赤になる')
+    await state.evaluate((cell, saved) => {
+      const column = cell.closest('table').querySelectorAll('col')[cell.cellIndex]
+      if (saved === null) column.removeAttribute('style')
+      else column.setAttribute('style', saved)
+    }, previous)
+    const restored = await measure()
+    assertWidths(restored)
+    const out = process.env.V8_GUARD_ARTIFACT_DIR
+    if (out) {
+      await mkdir(out, { recursive: true })
+      await writeFile(`${out}/common-var-columns-${width}.json`, JSON.stringify({ initial, broken, brokenRejected: true, restored }, null, 2))
+      await page.screenshot({ path: `${out}/common-var-columns-${width}.png`, fullPage: true })
+    }
+  } finally { await page.close(); await browser.close() }
+})
