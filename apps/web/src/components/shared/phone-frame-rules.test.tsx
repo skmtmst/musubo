@@ -3,7 +3,7 @@ import React from 'react'
 import { render, screen, cleanup } from '@testing-library/react'
 import { afterEach, expect, it } from 'vitest'
 import LinePreview, { LinePreviewFlex } from './line-preview'
-import LiffPhoneFrame from './liff-phone-frame'
+import LiffPhoneFrame,{LiffPhoneHeightContext} from './liff-phone-frame'
 afterEach(() => { cleanup(); delete document.documentElement.dataset.theme })
 it('Flex の内容をトーク枠の中に描き、時計は1つだけ出す', () => {
  document.documentElement.dataset.theme = 'v8'
@@ -33,4 +33,10 @@ it.each([['LINE', LinePreview], ['LIFF', LiffPhoneFrame]] as const)('%sの端末
  view.rerender(<Frame deviceLabel="   "><p>端末の本文</p></Frame>)
  expect(device().hasAttribute('role')).toBe(false)
  expect(device().hasAttribute('aria-label')).toBe(false)
+})
+
+it('短い体験の高さはその舞台の中だけへ引き継ぎ、通常の見本へ漏らさない',()=>{
+ const {container}=render(<><LiffPhoneHeightContext.Provider value="compact"><LiffPhoneFrame>体験の見本</LiffPhoneFrame></LiffPhoneHeightContext.Provider><LiffPhoneFrame>通常の見本</LiffPhoneFrame></>)
+ const frames=[...container.querySelectorAll('[data-line-preview-part="device-frame"]')]
+ expect(frames.map(frame=>frame.getAttribute('data-height-mode'))).toEqual(['compact','standard'])
 })
