@@ -22,7 +22,10 @@ export default function scanEdgeInset() {
   const inset = title.getBoundingClientRect().left - board.left
   // 型の標準24pxを基準にする。検査される側のCSS変数が壊れても基準を一緒に縮めない。
   const need = 24
-  if (inset < need - 1) findings.push({ kind: 'edge-hug', target: '[data-page-title]', text: 'title', measure: { left: Math.round(inset), inset: Math.round(need) } })
+  // 受信箱の題は、型が持つ会話一覧の頭（標準16px）に置く。帯やカードの24pxは変えない。
+  const inboxTitle = frame.matches('[data-page-template="inbox"]') && title.closest('[data-inbox-v4="conversation-list"]')
+  const titleNeed = inboxTitle ? 16 : need
+  if (inset < titleNeed - 1) findings.push({ kind: 'edge-hug', target: '[data-page-title]', text: 'title', measure: { left: Math.round(inset), inset: Math.round(titleNeed) } })
   const visible = el => {
     for (let p = el; p; p = p.parentElement) {
       const c = css(p)
