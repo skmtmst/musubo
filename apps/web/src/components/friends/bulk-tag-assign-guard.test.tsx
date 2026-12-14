@@ -29,7 +29,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 
 const dialog = () => within(screen.getByRole('dialog'))
-const tagNames = () => [...dialog().getByRole('combobox', { name: 'どのタグ' }).querySelectorAll('option')].map((option) => option.textContent)
+const tagNames = () => [...dialog().getByRole('combobox', { name: 'どのタグ' }).querySelectorAll('option')].filter(option => option.value !== '').map((option) => option.textContent)
 const next = () => dialog().getByRole('button', { name: '実行内容を確認 →' }) as HTMLButtonElement
 
 test('タグを付けるは今の店の使用中で手で付けられるタグだけを候補にする', () => {

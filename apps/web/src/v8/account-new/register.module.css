@@ -139,8 +139,9 @@ html:root .precheckVerifyLink[data-shared-button] { align-self: flex-start; widt
 
 @media (max-width: 640px) {
   header:has(+ .body[data-precheck-page]) h1,
-  .precheckQuestionTitle,
   .precheckNoteBody { word-break: normal; text-wrap: wrap; }
+  /* 質問の題は文節で折り、最後の「か？」だけが次の行に落ちないようにする。 */
+  .precheckQuestionTitle { word-break: auto-phrase; text-wrap: pretty; }
   .precheckColumn { --tpl-htn7-pre-card-pad: var(--space-16); }
   .lineResumeCard { --line-resume-card-padding: var(--space-12); }
   html:root .lineResumeButton[data-shared-button] { width: 100%; min-height: var(--tpl-htn7-pre-mobile-cta-h); }

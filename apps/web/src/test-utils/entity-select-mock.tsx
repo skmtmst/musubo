@@ -7,6 +7,7 @@ export default function EntitySelectMock(props: EntitySelectProps) {
       if (props.values !== undefined) props.onChange([...event.target.selectedOptions].map((option) => option.value))
       else props.onChange(event.target.value)
     }}>
+    {props.values === undefined && props.placeholder && !props.options.some(option => option.value === '') ? <option value="" disabled>{props.placeholder}</option> : null}
     {props.options.map((option) => <option key={option.value} value={option.value} disabled={option.disabled}>{option.label}</option>)}
   </select>{props.error ? <p role="alert">{props.error}</p> : null}</>
 }

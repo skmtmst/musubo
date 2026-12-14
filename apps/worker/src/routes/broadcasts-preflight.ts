@@ -11,7 +11,8 @@ import { parseBroadcastDeliveryLimit, type SegmentCondition } from '@line-crm/sh
 import { getLineAccountById } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 
-import { BROADCAST_DEFINITION_EDIT_KEY } from '@line-crm/shared';
+import { BROADCAST_DEFINITION_EDIT_KEY, BROADCAST_DEFINITION_PUBLISH_KEY } from '@line-crm/shared';
+import { hasStaffPermission } from '../middleware/role-guard.js';
 import { buildWarnings, hasRecentSimilarBroadcast, previewAudience } from '../features/broadcasts/broadcast-preflight/index.js';
 import { canAccessAllLineAccounts } from '../services/account-access.js';
 import { fetchQuotaDetails } from '../features/broadcasts/broadcast-quota-guard/index.js';
@@ -188,6 +189,9 @@ export const post__api_broadcasts_2 = async (c: Context<Env, "/api/broadcasts">)
     return createBoundary.reason === 'forbidden'
       ? c.json({ success: false, error: 'この機能を操作する権限がありません' }, 403)
       : c.json({ success: false, error: ACCOUNT_ACCESS_ERROR }, 403);
+  }
+  if (!saveAsDraft && body.scheduledAt && !hasStaffPermission(c, BROADCAST_DEFINITION_PUBLISH_KEY)) {
+    return c.json({ success: false, error: '配信を予約する権限がありません' }, 403);
   }
 
   let messageParts: ReturnType<typeof parseBroadcastMessageParts> = [];

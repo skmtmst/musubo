@@ -67,23 +67,23 @@ async function counts(filters: Record<string, string> = {}, actor = 'reader-a') 
 }
 
 describe('GET /api/chats/quick-counts (INBOX-09)', () => {
-  test('LINEとメールを合算し、要返信・1時間以上待ちは未対応だけを数える', async () => {
+  test('店舗受信箱では共有メールを除き、要返信・1時間以上待ちはLINE未対応だけを数える', async () => {
     seedLine('line-unread-recent', { age: 10 * 60_000 });
     seedLine('line-unread-old', { age: 2 * 3600_000 });
     seedLine('line-resolved-old', { status: 'resolved', age: 3 * 3600_000 });
     seedEmail('mail-unread-old', { age: 2 * 3600_000 });
     seedEmail('mail-resolved', { status: 'resolved' });
 
-    // メールはLINEアカウントに所属しない。アカウント選択中も一覧と同じく数える。
+    // 所属のない共有メールは、選択の有無に関わらず店舗受信箱には含めない。
     const selected = await counts({ lineAccountId: 'account-a' });
     expect(selected.status).toBe(200);
-    expect(selected.body.data).toMatchObject({ all: 5, reply: 3, overdue: 2 });
-    expect(selected.body.data?.email.all).toBe(2);
+    expect(selected.body.data).toMatchObject({ all: 3, reply: 2, overdue: 1 });
+    expect(selected.body.data?.email.all).toBe(0);
 
     const all = await counts();
-    expect(all.body.data).toMatchObject({ all: 5, reply: 3, overdue: 2 });
+    expect(all.body.data).toMatchObject({ all: 3, reply: 2, overdue: 1 });
     expect(all.body.data?.line.all).toBe(3);
-    expect(all.body.data?.email.all).toBe(2);
+    expect(all.body.data?.email.all).toBe(0);
   });
 
   test('メールを見られない担当者の件数にはメールが入らない', async () => {
@@ -112,8 +112,8 @@ describe('GET /api/chats/quick-counts (INBOX-09)', () => {
     seedLine('line-a');
     seedEmail('mail-a');
     expect((await counts({ channel: 'line' })).body.data?.all).toBe(1);
-    expect((await counts({ channel: 'email' })).body.data?.all).toBe(1);
-    expect((await counts({ channel: 'all' })).body.data?.all).toBe(2);
+    expect((await counts({ channel: 'email' })).body.data?.all).toBe(0);
+    expect((await counts({ channel: 'all' })).body.data?.all).toBe(1);
   });
 
   test('担当・検索・未読の条件を件数にも適用する', async () => {
@@ -123,11 +123,11 @@ describe('GET /api/chats/quick-counts (INBOX-09)', () => {
     seedEmail('mail-hit', { assignee: 'target', name: '見本' });
 
     const byAssignee = await counts({ operatorId: 'target' });
-    expect(byAssignee.body.data?.all).toBe(3);
+    expect(byAssignee.body.data?.all).toBe(2);
     const byQuery = await counts({ q: '見本' });
-    expect(byQuery.body.data?.all).toBe(2);
+    expect(byQuery.body.data?.all).toBe(1);
     const combined = await counts({ operatorId: 'target', q: '見本' });
-    expect(combined.body.data).toMatchObject({ all: 2, reply: 2 });
+    expect(combined.body.data).toMatchObject({ all: 1, reply: 1 });
   });
 
   test('1時間の境界は60分を含み59分59秒を含まない', async () => {

@@ -294,7 +294,7 @@ describe('エラー面の読み直し(N-287)', () => {
     fixture.tab = 'friends'
     await render()
 
-    expect(host.textContent).toContain('分析を表示できませんでした')
+    expect(host.textContent).toContain('読み込めませんでした')
     expect(callsTo('/api/analytics/friends')).toHaveLength(1)
 
     friendsOk = true

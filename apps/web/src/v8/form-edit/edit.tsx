@@ -337,7 +337,7 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
         }
         setRefs({
           tags: rowsOf(tagRes).map((t) => ({ id: t.id, name: t.name, groupId: t.groupId ?? null })),
-          friendFields: rowsOf(ffRes).map((f) => ({ id: f.id, name: f.name, ecIsMaster: f.ecIsMaster })),
+          friendFields: rowsOf(ffRes).map((f) => ({ id: f.id, name: f.name, ecIsMaster: f.ecIsMaster, folderId: f.folderId })),
           scenarios: rowsOf(scenarioRes).map((s) => ({ id: s.id, name: s.name, folderId: s.folderId ?? null })),
           reminders: rowsOf(reminderRes).map((r) => ({ id: r.id, name: r.name, folderId: (r as { folderId?: string | null }).folderId ?? null })),
           templates: rowsOf(templateRes).map((t) => ({ id: t.id, name: t.name, type: t.messageType, folderId: t.folderId ?? null, updatedAt: t.updatedAt })),
@@ -1077,7 +1077,7 @@ function FormEditInner({ host }: { host?: FormEditHost }) {
       notice={readOnly ? <ReadOnlyNotice >閲覧のみで見ています。変える操作は管理者に頼んでください。</ReadOnlyNotice> : conflictBand}
       preview={preview}
       footerActions={footerActions}
-      status={<span className={styles.saveSummary} data-status-line><span>{saveStatus ?? shortState}</span><HelpTip label="公開・配布の状態">{statusLine}</HelpTip></span>} dirty={false}
+      status={<span className={styles.saveSummary} data-status-line><span>{saveStatus ?? shortState}</span><HelpTip label="公開・配布の状態">{statusLine}</HelpTip></span>} dirty={false} saveDirty={dirty} saveGuide={canEdit}
     >
       <FormEditAttemptContext.Provider value={attempted}>
       <div className={styles.root} data-fe-root>

@@ -104,7 +104,7 @@ describe('日付範囲の折返し（R158）', () => {
     expect(reason.textContent).toBe('テスト')
     const operation = [...host.querySelectorAll('th')].find(cell => cell.textContent === '操作')!
     expect(operation.querySelector('.sr-only')).toBeNull()
-    expect(titles).toContain('120件中 1〜50件を表示')
+    expect(host.textContent).toContain('120件中 1〜50件')
   })
   it('開始・終了の欄はV8の折返す道具の段で幅を守る', async () => {
     await act(async () => { root.render(<OpsAuditPage />) })
@@ -144,7 +144,7 @@ describe('CSVで書き出す（R159）', () => {
     await act(async () => { root.render(<OpsAuditPage />) })
     await flush()
     // 範囲が画面に出る（一覧の件数の1か所。見出しの横では繰り返さない m22d）
-    expect(host.querySelector('[title="120件中 1〜50件を表示"]')).not.toBeNull()
+    expect(host.textContent?.match(/120件中 1〜50件/g)).toHaveLength(1)
     expect(host.textContent).not.toContain('いまの条件の全')
 
     const csvButton = Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.includes('CSVで書き出す'))!

@@ -1,6 +1,7 @@
+// @vitest-environment happy-dom
+
 import { PERMISSION_LOCK_SUMMARY } from '@/components/shared/permission-lock'
 import { findDetailMenuItem } from '@/test-utils/detail-menu'
-// @vitest-environment happy-dom
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 /**
  * ★V8 タグ タグの一覧（src/v8/tags）の動きの試験。
@@ -143,11 +144,11 @@ describe('V8 タグ タグの一覧', () => {
     expect(container.querySelectorAll('tbody tr').length).toBe(FRIEND_ATTRIBUTES_QA_TAGS.length)
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'よく使う絞り込み' })) })
     expect(screen.queryByRole('menuitem', { name: /★|☆|注目/ })).toBeNull()
-    expect(screen.getAllByRole('menuitem')).toHaveLength(4)
-    await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: '未使用のタグ' })) })
+    expect(screen.getAllByRole('menuitem')).toHaveLength(8)
+    await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: '追加条件：未使用のタグ' })) })
     const unused = FRIEND_ATTRIBUTES_QA_TAGS.filter(isUnused).length
     expect(container.querySelectorAll('tbody tr').length).toBe(unused)
-    expect(screen.getByRole('button', { name: /よく使う絞り込み（1 件選択中）/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /^よく使う絞り込み：未使用のタグ/ })).toBeTruthy()
   })
 
   it('タブを押すとそのタブの本文に切り替わる', async () => {

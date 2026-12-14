@@ -120,20 +120,21 @@ export interface CommonActionResources {
       properties: Record<string, Record<string, unknown>>;
     };
   }>;
-  tags: Array<{ id: string; name: string }>;
-  scenarios: Array<{ id: string; name: string }>;
-  templates: Array<{ id: string; name: string }>;
+  tags: Array<{ id: string; name: string; groupId?: string | null }>;
+  scenarios: Array<{ id: string; name: string; folderId?: string | null }>;
+  templates: Array<{ id: string; name: string; folderId?: string | null }>;
   friendFields: Array<{ id: string; name: string }>;
   supportMarks: Array<{ id: string; name: string }>;
-  reminders: Array<{ id: string; name: string }>;
+  reminders: Array<{ id: string; name: string; folderId?: string | null }>;
   notificationRules: Array<{ id: string; name: string }>;
-  webhooks: Array<{ id: string; name: string }>;
-  richMenus: Array<{ id: string; name: string }>;
+  webhooks: Array<{ id: string; name: string; folderId?: string | null }>;
+  richMenus: Array<{ id: string; name: string; folderId?: string | null }>;
   commonActions: Array<{
     id: string;
     name: string;
     version: number;
     currentPublishedVersionId: string;
+    folderId?: string | null;
   }>;
 }
 

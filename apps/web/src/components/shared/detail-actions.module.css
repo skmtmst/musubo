@@ -5,3 +5,10 @@
 .main > * { min-width: 0; }
 
 }
+
+/* 明示した詳細欄だけ、操作を省略せず縦に積む。 */
+.actions[data-action-layout='stacked'] { flex-direction: column; align-items: stretch; height: auto; padding-block: var(--space-16); }
+.actions[data-action-layout='stacked'] > :not(.main) { align-self: flex-end; }
+.actions[data-action-layout='stacked'] .main { flex-direction: column; align-items: stretch; width: 100%; }
+.actions[data-action-layout='stacked'] .main > * { width: 100%; flex: none; }
+:global(footer):has(> .actions[data-action-layout='stacked']) { height: auto; }

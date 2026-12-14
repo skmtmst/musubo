@@ -129,7 +129,7 @@ export function WizardPriorityStep({ canEdit = true, lockedReason, conflictsRead
                           </div>
                           {isSelf && (
                             <span className={styles.orderMove}>
-                              <Button type="button" disabled={!canEdit || myIndex <= 0 || saving} lockedReason={lockedReason} onClick={moveUp}>
+                              <Button type="button" disabled={!canEdit || myIndex <= 0 || saving} disabledReason={myIndex === 0 ? 'すでにいちばん上です' : myIndex < 0 ? 'ルールの順番を確認しています' : saving ? '保存中です' : undefined} lockedReason={lockedReason} onClick={moveUp}>
                                 <ArrowUp size={16} aria-hidden="true" />
                                 上へ
                               </Button>

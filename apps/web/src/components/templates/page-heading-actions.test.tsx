@@ -1,12 +1,13 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
-import Button from '@/components/shared/button'
+import Button, { CsvActionButton } from '@/components/shared/button'
+import CopyTextButton from '@/components/shared/copy-text-button'
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
 import { PageHeading } from './page-frame'
 import { CreatePage } from './create-page'
 import { RowMenu } from '@/components/shared/row-actions'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 
@@ -160,4 +161,237 @@ it('その他の操作は通常色で、危険な操作だけ危険色を使う'
   fireEvent.click(screen.getByRole('button', { name: 'その他の操作' }))
   expect((await screen.findByRole('menuitem', { name: '表示を変える' })).className).toContain('textInk')
   expect(screen.getByRole('menuitem', { name: '削除する' }).className).toContain('textDanger')
+})
+
+
+it('見出しのCSVを文字の副操作にそろえ、本文のCSVと書き出す動きは保つ', () => {
+  const exportCsv = vi.fn()
+  render(<><PageHeading title="記録" actions={<CsvActionButton onClick={exportCsv} />} /><CsvActionButton aria-label="本文のCSV" /></>)
+  const csv = screen.getByRole('button', { name: 'CSVで書き出す', exact: true })
+  expect(csv.getAttribute('data-variant')).toBe('text')
+  expect(screen.getByRole('button', { name: '本文のCSV' }).getAttribute('data-variant')).toBe('secondary')
+  fireEvent.click(csv)
+  expect(exportCsv).toHaveBeenCalledOnce()
+})
+
+it('見出しのコピーを文字の副操作にそろえ、写す値と成功の表示を保つ', async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined)
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+  render(<PageHeading title="詳細" actions={<CopyTextButton variant="secondary" value="https://example.test/ref/one" label="URLをコピー" aria-label="URLをコピー" />} />)
+  const copy = screen.getByRole('button', { name: 'URLをコピー', exact: true })
+  expect(copy.getAttribute('data-variant')).toBe('text')
+  fireEvent.click(copy)
+  await waitFor(() => expect(writeText).toHaveBeenCalledWith('https://example.test/ref/one'))
+  expect(await screen.findByText('コピーしました')).toBeTruthy()
+})
+
+it('コピーがその他の操作に入っても、取得中は二重に写さず成功後にメニューを閉じる', async () => {
+  let finish!: (value: string) => void
+  const getValue = vi.fn(() => new Promise<string>(resolve => { finish = resolve }))
+  const writeText = vi.fn().mockResolvedValue(undefined)
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+  render(<PageHeading title="詳細" actions={<><Button>QRコードを表示</Button><CopyTextButton variant="secondary" getValue={getValue} label="URLをコピー" aria-label="URLをコピー" /><Button variant="primary">保存する</Button></>} />)
+  expect(screen.queryByRole('button', { name: 'URLをコピー', exact: true })).toBeNull()
+  const trigger = screen.getByRole('button', { name: 'その他の操作' })
+  fireEvent.click(trigger)
+  const copy = await screen.findByRole('menuitem', { name: 'URLをコピー' })
+  fireEvent.click(copy); fireEvent.click(copy)
+  expect(getValue).toHaveBeenCalledOnce()
+  expect(writeText).not.toHaveBeenCalled()
+  await act(async () => { finish('https://example.test/ref/two') })
+  await waitFor(() => expect(writeText).toHaveBeenCalledWith('https://example.test/ref/two'))
+  await waitFor(() => expect(screen.queryByRole('menuitem', { name: 'URLをコピー' })).toBeNull())
+  expect(document.activeElement).toBe(trigger)
+})
+
+it('見出しのCSVの権限とコピーの無効条件を、文字の副操作でも保つ', () => {
+  const exportCsv = vi.fn(), writeText = vi.fn()
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+  const { rerender } = render(<PageHeading title="記録" actions={<CsvActionButton lockedReason="管理者に頼んでください" onClick={exportCsv} />} />)
+  const csv = screen.getByRole('button', { name: 'CSVで書き出す' })
+  expect(csv.getAttribute('data-variant')).toBe('text')
+  expect(csv.getAttribute('aria-disabled')).toBe('true')
+  fireEvent.click(csv); expect(exportCsv).not.toHaveBeenCalled()
+  rerender(<PageHeading title="記録" actions={<CopyTextButton disabled value="secret" variant="secondary" aria-label="記録をコピー" />} />)
+  const copy = screen.getByRole('button', { name: '記録をコピー' }) as HTMLButtonElement
+  expect(copy.getAttribute('data-variant')).toBe('text')
+  expect(copy.disabled).toBe(true)
+  fireEvent.click(copy); expect(writeText).not.toHaveBeenCalled()
+})
+
+
+it('その他の操作のコピーが失敗した時はメニューに全文と失敗の案内を残す', async () => {
+  const writeText = vi.fn().mockRejectedValue(new Error('clipboard denied'))
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+  render(<PageHeading title="詳細" actions={<><Button>QRコードを表示</Button><CopyTextButton value="https://example.test/ref/fallback" aria-label="URLをコピー" /></>} />)
+  const trigger = screen.getByRole('button', { name: 'その他の操作' })
+  fireEvent.click(trigger)
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'URLをコピー' }))
+  expect(await screen.findByRole('alert')).toBeTruthy()
+  expect((screen.getByRole('textbox', { name: 'URLをコピー' }) as HTMLInputElement).value).toBe('https://example.test/ref/fallback')
+  expect(trigger.getAttribute('aria-expanded')).toBe('true')
+  expect(writeText).toHaveBeenCalledOnce()
+})
+
+it('メニューへ移した押せる保存（保存して続けて作る）は、入力不足で押すとメニューを閉じて下の操作帯に1行だけ出し、メニュー内に通知を残さない', async () => {
+  const save = vi.fn(), another = vi.fn()
+  function Fixture() {
+    const [name, setName] = useState('')
+    const [invalid, setInvalid] = useState(false)
+    const missing = {
+      reason: name.trim() ? null : 'タグ名を入れてください。',
+      onPress: () => {
+        setInvalid(true)
+        document.getElementById('fixture-tag-name')?.focus()
+      },
+    }
+    return (
+      <CreatePage
+        title="タグのひな形を作る"
+        dirty={false}
+        footerActions={
+          <>
+            <Button>キャンセル</Button>
+            <Button missingInput={missing} onClick={another}>保存して続けて作る</Button>
+            <Button variant="primary" missingInput={missing} onClick={save}>保存する</Button>
+          </>
+        }
+      >
+        <label htmlFor="fixture-tag-name">タグ名</label>
+        <input id="fixture-tag-name" aria-invalid={invalid || undefined} value={name} onChange={event => { setName(event.target.value); setInvalid(false) }} />
+      </CreatePage>
+    )
+  }
+  const { container } = render(<Fixture />)
+  const trigger = screen.getByRole('button', { name: '作成・編集のその他の操作' })
+  fireEvent.click(trigger)
+  const item = await screen.findByRole('menuitem', { name: '保存して続けて作る' })
+  fireEvent.click(item)
+  expect(another).not.toHaveBeenCalled()
+  expect(save).not.toHaveBeenCalled()
+  expect(trigger.getAttribute('aria-expanded')).not.toBe('true')
+  expect(document.querySelector('[role="menu"]:not([data-closing])')).toBeNull()
+  const alerts = screen.getAllByRole('alert')
+  expect(alerts).toHaveLength(1)
+  expect(alerts[0].textContent).toBe('保存できません。タグ名を入れてください。')
+  expect(container.querySelector('[data-sticky-actions]')?.contains(alerts[0])).toBe(true)
+  expect(document.activeElement).toBe(screen.getByLabelText('タグ名'))
+  expect(screen.getByLabelText('タグ名').getAttribute('aria-invalid')).toBe('true')
+
+  /* メニューが閉じたまま入力すると操作帯の1行も消え、その後にメニューから押せば本来の保存を実行する。 */
+  fireEvent.change(screen.getByLabelText('タグ名'), { target: { value: '定期購入' } })
+  expect(screen.queryByRole('alert')).toBeNull()
+  fireEvent.click(trigger)
+  const readyItem = await screen.findByRole('menuitem', { name: '保存して続けて作る' })
+  expect(readyItem.hasAttribute('aria-describedby')).toBe(false)
+  fireEvent.click(readyItem)
+  expect(another).toHaveBeenCalledOnce()
+})
+
+it('下部操作帯が false → true → false と切り替わっても本文を再マウントせず、入力値と焦点を保つ', () => {
+  let mountCount = 0
+  function ChildForm() {
+    const [draft, setDraft] = useState('')
+    useEffect(() => {
+      mountCount += 1
+    }, [])
+    return (
+      <label>
+        下書き入力
+        <input value={draft} onChange={event => setDraft(event.target.value)} />
+      </label>
+    )
+  }
+
+  const footer = (
+    <>
+      <Button>キャンセル</Button>
+      <Button variant="primary">保存する</Button>
+    </>
+  )
+
+  const { rerender } = render(
+    <CreatePage title="設定" dirty={false} footerActions={null}>
+      <ChildForm />
+    </CreatePage>,
+  )
+
+  expect(mountCount).toBe(1)
+  const input = screen.getByRole('textbox', { name: '下書き入力' }) as HTMLInputElement
+  act(() => input.focus())
+  fireEvent.change(input, { target: { value: '編集途中の下書き' } })
+  expect(input.value).toBe('編集途中の下書き')
+  expect(document.activeElement).toBe(input)
+
+  rerender(
+    <CreatePage title="設定" dirty={false} footerActions={footer}>
+      <ChildForm />
+    </CreatePage>,
+  )
+  expect(mountCount).toBe(1)
+  expect(screen.getByRole('textbox', { name: '下書き入力' })).toBe(input)
+  expect(input.value).toBe('編集途中の下書き')
+  expect(document.activeElement).toBe(input)
+  expect(screen.getByRole('button', { name: '保存する' })).toBeTruthy()
+
+  rerender(
+    <CreatePage title="設定" dirty={false} footerActions={null}>
+      <ChildForm />
+    </CreatePage>,
+  )
+  expect(mountCount).toBe(1)
+  expect(screen.getByRole('textbox', { name: '下書き入力' })).toBe(input)
+  expect(input.value).toBe('編集途中の下書き')
+  expect(document.activeElement).toBe(input)
+  expect(screen.queryByRole('button', { name: '保存する' })).toBeNull()
+})
+
+it('下部操作帯が無いときは見出しの入力不足ボタンを未描画の操作帯へ吸収せず、帯が消えたら古い通知も消す', () => {
+  const onHeadingMissing = vi.fn()
+  const onFooterMissing = vi.fn()
+  const headingButton = (
+    <Button variant="primary" missingInput={{ reason: '名前を入れてください。', onPress: onHeadingMissing }}>
+      公開する
+    </Button>
+  )
+  const footerButton = (
+    <Button variant="primary" missingInput={{ reason: 'タグ名を入れてください。', onPress: onFooterMissing }}>
+      保存する
+    </Button>
+  )
+
+  const { container, rerender } = render(
+    <CreatePage title="設定" dirty={false} actions={headingButton} footerActions={null}>
+      <label>名前<input /></label>
+    </CreatePage>,
+  )
+
+  fireEvent.click(screen.getByRole('button', { name: '公開する' }))
+  expect(onHeadingMissing).toHaveBeenCalledOnce()
+  expect(screen.getByRole('alert').textContent).toBe('保存できません。名前を入れてください。')
+
+  rerender(
+    <CreatePage title="設定" dirty={false} footerActions={footerButton}>
+      <label>名前<input /></label>
+    </CreatePage>,
+  )
+  fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+  expect(onFooterMissing).toHaveBeenCalledOnce()
+  const footerAlert = screen.getByRole('alert')
+  expect(footerAlert.textContent).toBe('保存できません。タグ名を入れてください。')
+  expect(container.querySelector('[data-sticky-actions]')?.contains(footerAlert)).toBe(true)
+
+  rerender(
+    <CreatePage title="設定" dirty={false} footerActions={null}>
+      <label>名前<input /></label>
+    </CreatePage>,
+  )
+  expect(screen.queryByRole('alert')).toBeNull()
+
+  rerender(
+    <CreatePage title="設定" dirty={false} footerActions={footerButton}>
+      <label>名前<input /></label>
+    </CreatePage>,
+  )
+  expect(screen.queryByRole('alert')).toBeNull()
 })

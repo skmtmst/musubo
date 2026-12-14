@@ -3,7 +3,7 @@ import { TextInput, FieldLabel, FieldCount } from '../../components/forms/contro
 import Button from '../../components/ui/button/index.js';
 import { useEffect, useState } from 'react';
 import PrivacyNote from '../../components/ui/privacy-note.js';
-import { changeRule, longDate, remainingText, stayText, zonedParts } from '../../lib/seat-reserve.js';
+import { changeRule, remainingText, stayText, zonedParts } from '../../lib/seat-reserve.js';
 import { withHonorific,defaultRestaurantReservationForm,type RestaurantReservationForm } from '@line-crm/shared'
 
 
@@ -77,10 +77,6 @@ export default function SeatConfirm({
 
   const p = zonedParts(startsAt, timeZone);
   const rows: Array<[string, string]> = [
-    ['日時', `${longDate(p.date)}${p.hm}〜${stayText(startsAt, endsAt)}`],
-    ['人数', `${guestCount}名`],
-    ...(courseName ? [['コース',courseName] as [string,string]] : []),
-    ['お席', seat],
     ...(reschedule?[[definition.fields.find(f=>f.id==='name')!.label,withHonorific(customerName,'さま',{space:true})] as [string,string]]:[]),
   ];
 
@@ -93,8 +89,8 @@ export default function SeatConfirm({
         <div className="space-y-2.5">
           {storeName.trim() ? <p className="break-words text-[13px] leading-5 font-semibold text-ink" title={storeName}>お店：{storeName}</p> : null}
           <p className="text-[13px] leading-5 font-semibold text-ink">{p.date.slice(5).replace('-','/')}（{new Intl.DateTimeFormat('ja-JP',{timeZone,weekday:'short'}).format(new Date(startsAt))}）{p.hm}・{guestCount}名</p>
-          <p className="truncate text-xs leading-[18px] text-liff-sub" title={`コース：${courseName??'席のみ'}${stayText(startsAt,endsAt)}`}>コース：{courseName??'席のみ'}{stayText(startsAt,endsAt)}</p>
-          <p className="text-xs leading-[18px] text-liff-sub">お席はお店が決めます</p>
+          <p className="break-words text-xs leading-[18px] text-liff-sub" title={`コース：${courseName??'席のみ'}${stayText(startsAt,endsAt)}`}>コース：{courseName??'席のみ'}{stayText(startsAt,endsAt)}</p>
+          <p className="break-words text-xs leading-[18px] text-liff-sub">お席：{seat}</p>
         </div>
       </Card>
       <p className="text-[13px] leading-5 text-liff-sub">受け付けたら「受け付けました」と表示します。</p>

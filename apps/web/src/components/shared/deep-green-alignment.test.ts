@@ -1,8 +1,11 @@
 // @vitest-environment happy-dom
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import React from 'react'
+import { cleanup, render } from '@testing-library/react'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { installSharedStyles } from './shared-style-test-support'
+import { ListFilterChoices } from './list-toolbar'
 
 const SRC = join(__dirname, '..', '..')
 
@@ -20,17 +23,18 @@ function resolveColor(expr: string, parent: HTMLElement = document.body): string
 }
 
 let removeSharedStyles: (() => void) | undefined
-let appsStyle: HTMLStyleElement | undefined
+let filterStyle: HTMLStyleElement | undefined
 
 beforeAll(async () => {
   removeSharedStyles = await installSharedStyles([])
-  appsStyle = document.createElement('style')
-  appsStyle.textContent = stripComments(readFileSync(join(SRC, 'v8', 'ops', 'applications.module.css'), 'utf8'))
-  document.head.append(appsStyle)
+  filterStyle = document.createElement('style')
+  filterStyle.textContent = stripComments(readFileSync(join(__dirname, 'filter-chip.css'), 'utf8'))
+  document.head.append(filterStyle)
 })
 
+afterEach(() => cleanup())
 afterAll(() => {
-  appsStyle?.remove()
+  filterStyle?.remove()
   removeSharedStyles?.()
 })
 
@@ -52,36 +56,27 @@ describe('管理画面の緑は深い緑にそろえ、明るい緑をLINE専用
     }
   })
 
-  it('申込アカウント一覧の絞り込み枠は深い緑の変数を参照し、明るい緑を残さない', () => {
-    const css = stripComments(readFileSync(join(SRC, 'v8', 'ops', 'applications.module.css'), 'utf8'))
+  it('申込アカウント一覧が使う共通の絞り込み札は深い緑の選択色を参照し、明るい緑を残さない', () => {
+    const css = stripComments(readFileSync(join(__dirname, 'filter-chip.css'), 'utf8'))
     expect(css).not.toMatch(/#06c755/i)
-
-    const panel = document.createElement('article')
-    panel.className = 'panel'
-    const filters = document.createElement('div')
-    filters.className = 'filters'
-    const activeButton = document.createElement('button')
-    activeButton.type = 'button'
-    activeButton.setAttribute('data-active', '')
-    filters.append(activeButton)
-    panel.append(filters)
-    document.body.append(panel)
+    const choices = () => React.createElement(ListFilterChoices, {
+      'aria-label': '申込の状態で絞り込む', value: 'pending', onChange: () => {},
+      options: [{ value: 'pending', label: '未対応' }, { value: 'approved', label: '承認済み' }],
+    })
+    const view = render(choices())
+    const activeButton = view.getByRole('button', { name: '未対応', pressed: true })
 
     try {
       const deep = resolveColor('var(--color-accent-deep)')
-      expect(resolveColor('var(--ap-brand)', panel)).toBe(deep)
-      expect(getComputedStyle(activeButton).borderColor).toBe(deep)
+      expect(resolveColor('var(--color-selection-border)')).toBe(deep)
+      expect(getComputedStyle(activeButton).color).toBe(deep)
 
-      document.documentElement.style.setProperty('--color-accent-deep', '#123456')
-      const probeButton = document.createElement('button')
-      probeButton.type = 'button'
-      probeButton.setAttribute('data-active', '')
-      filters.append(probeButton)
-      expect(resolveColor('var(--ap-brand)', panel)).toBe(resolveColor('#123456'))
-      expect(getComputedStyle(probeButton).borderColor).toBe(resolveColor('#123456'))
+      document.documentElement.style.setProperty('--color-selection-border', '#123456')
+      view.unmount()
+      const probe = render(choices())
+      expect(getComputedStyle(probe.getByRole('button', { name: '未対応', pressed: true })).color).toBe(resolveColor('#123456'))
     } finally {
-      document.documentElement.style.removeProperty('--color-accent-deep')
-      panel.remove()
+      document.documentElement.style.removeProperty('--color-selection-border')
     }
   })
 })

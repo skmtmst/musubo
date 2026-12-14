@@ -8,7 +8,8 @@ import { api, ApiError, describeSaveFailure } from '@/lib/api'
 import { formatNumber } from '@/lib/format'
 import { readSessionSnapshot } from '@/lib/session-snapshot'
 import Button from '@/components/shared/button'
-import Dialog, { DialogActions } from '@/components/shared/dialog'
+import { DialogFormRow } from '@/components/shared/dialog-form-row'
+import Dialog, { DialogActions, DialogColumns } from '@/components/shared/dialog'
 import Notice from '@/components/shared/notice'
 import OtpInput from '@/components/shared/otp-input'
 import { TextField } from '@/components/shared/text-field'
@@ -90,7 +91,7 @@ function ErrorLine({ message }: { message: string }) {
 /* 送受信を止める・再開する。理由は必須。 */
 
 export function StopDialog({ account, onClose, onDone }: {
-  account: LineAccount | null
+  account: AccountDetailView | null
   onClose: () => void
   onDone: () => Promise<void> | void
 }) {
@@ -102,6 +103,8 @@ export function StopDialog({ account, onClose, onDone }: {
   const inputId = useId()
   useInvalidFocus(fieldErrors, { reason: inputId })
   const stopping = account?.isActive ?? true
+  const friendCount = account?.stats?.friendCount
+  const countKnown = typeof friendCount === 'number' && Number.isSafeInteger(friendCount) && friendCount >= 0
 
   const close = () => {
     if (busy) return
@@ -112,7 +115,7 @@ export function StopDialog({ account, onClose, onDone }: {
   }
 
   const run = async (stepUpToken?: string) => {
-    if (!account) return
+    if (!account || (stopping && !countKnown)) return
     const trimmed = reason.trim()
     if (!trimmed) {
       setFieldErrors({ reason: '理由を入れてください。あとから「なぜ止めたか」を追えるようにします。' })
@@ -158,7 +161,7 @@ export function StopDialog({ account, onClose, onDone }: {
         onCancel={close}
         actions={<>
           <Button type="button" onClick={close} disabled={busy}>キャンセル</Button>
-          <Button type="button" variant={stopping ? 'danger' : 'primary'} onClick={() => void run()} disabled={busy} busy={busy} busyLabel="処理中…">
+          <Button type="button" variant={stopping ? 'danger' : 'primary'} onClick={() => void run()} disabled={busy || (stopping && !countKnown)} busy={busy} busyLabel="処理中…">
             {stopping ? '送受信を止める' : '送受信を再開する'}
           </Button>
         </>}
@@ -168,6 +171,10 @@ export function StopDialog({ account, onClose, onDone }: {
             ? '止めているあいだ、配信も受信もしません。予約した配信は送られません。'
             : '再開の前にLINEとの接続を確かめます。止めているあいだに予約していた配信は、自動で送り直しません。'}
         </Notice>
+        {stopping && (countKnown ? <p className="text-body">登録されている友だち：{friendCount.toLocaleString('ja-JP')}人</p> : <Notice tone="warn">
+          友だちの人数を確認できません。読み直してから停止してください。
+          <Button type="button" variant="secondary" disabled={busy} onClick={() => { close(); void onDone() }}>読み直す</Button>
+        </Notice>)}
         <Field label={stopping ? '止める理由（必須）' : '再開する理由（必須）'} htmlFor={inputId} error={fieldErrors.reason}>
           <SaveErrorField names={["reason"]}><TextField
             id={inputId}
@@ -588,7 +595,7 @@ function EditDialogBody({ account, canEditTimezone, onClose, onSaved }: {
       <Frame
         open
         node="n9Z2P"
-        width={580}
+        width={960}
         top={120}
         title="登録の内容を編集する"
         busy={busy}
@@ -600,7 +607,7 @@ function EditDialogBody({ account, canEditTimezone, onClose, onSaved }: {
             <Check size={16} aria-hidden="true" />保存する
           </Button>
         </>}
-      >
+      ><DialogColumns summary={<DialogFormRow>
         <div className={styles.pair}>
           <Field label="アカウント名" htmlFor={ids.name} error={fields.error('name')} requirement={fields.requirement('name')}>
             <SaveErrorField names={["name"]}><TextField {...fieldProps('name')} id={ids.name} required maxLength={100} value={name} onChange={(event) => setName(event.target.value)} disabled={busy} /></SaveErrorField>
@@ -615,54 +622,58 @@ function EditDialogBody({ account, canEditTimezone, onClose, onSaved }: {
         </div>
         <div className={styles.pair}>
           <Field label="LINE Login（任意）" htmlFor={ids.login}>
-            <SaveErrorField names={["loginChannelId","login_channel_id"]}><TextField id={ids.login} placeholder="チャネル ID" value={loginChannelId} onChange={(event) => setLoginChannelId(event.target.value)} disabled={busy} /></SaveErrorField>
+            <SaveErrorField names={["loginChannelId", "login_channel_id"]}><TextField id={ids.login} placeholder="チャネル ID" value={loginChannelId} onChange={(event) => setLoginChannelId(event.target.value)} disabled={busy} /></SaveErrorField>
           </Field>
           <Field label="LIFF（任意）" htmlFor={ids.liff}>
-            <SaveErrorField names={["liffId","liff_id"]}><TextField id={ids.liff} placeholder="LIFF ID" value={liffId} onChange={(event) => setLiffId(event.target.value)} disabled={busy} /></SaveErrorField>
+            <SaveErrorField names={["liffId", "liff_id"]}><TextField id={ids.liff} placeholder="LIFF ID" value={liffId} onChange={(event) => setLiffId(event.target.value)} disabled={busy} /></SaveErrorField>
           </Field>
         </div>
-        <div className={styles.field}>
-          <div className={styles.labelRow}>
-
-            <Button type="button" variant="text" presentation="account-inline" aria-expanded={showOgMore} onClick={() => setShowOgMore((value) => !value)}>
-              {showOgMore ? '説明と画像を閉じる' : '説明と画像も変更する'}
-            </Button>
-          </div>
-          <SaveErrorField names={["ogSiteName","og_site_name"]}><Field label="ブランド設定（OGP）" htmlFor={ids.og}><TextField id={ids.og} placeholder="共有したときに出る名前" value={ogSiteName} onChange={(event) => setOgSiteName(event.target.value)} disabled={busy} /></Field></SaveErrorField>
-        </div>
-        {showOgMore ? (
-          <>
-            <Field label="共有したときの説明" htmlFor={ids.ogDesc}>
-              <SaveErrorField names={["ogDescription","og_description"]}><TextField id={ids.ogDesc} value={ogDescription} onChange={(event) => setOgDescription(event.target.value)} disabled={busy} /></SaveErrorField>
-            </Field>
-            <SaveErrorField names={["ogImageUrl"]}><ImageUploader
-              mode="url"
-              size="compact"
-              label="共有したときの画像"
-              title="共有したときの画像を追加"
-              disabled={busy}
-              value={ogImageUrl ? { mode: 'url', url: ogImageUrl } : null}
-              onChange={(next) => setOgImageUrl(next?.mode === 'url' ? next.url : '')}
-            /></SaveErrorField>
-          </>
-        ) : null}
         <div className={styles.pair}>
           <Field label="友だちの上限" htmlFor={ids.cap} error={fields.error('cap')} requirement={fields.requirement('cap')}>
             <SaveErrorField names={["capacity"]}><NumberInput numericText {...fieldProps('cap')} id={ids.cap} inputMode="numeric" placeholder="管理しない" value={capacity} onChange={(event) => setCapacity(event.target.value)} disabled={busy} /></SaveErrorField>
           </Field>
           <Field label="警告を出す人数" htmlFor={ids.warn} error={fields.error('warn')} requirement={fields.requirement('warn')}>
-            <SaveErrorField names={["warnAt","warn_at"]}><NumberInput numericText {...fieldProps('warn')} id={ids.warn} inputMode="numeric" placeholder="警告しない" value={warnAt} onChange={(event) => setWarnAt(event.target.value)} disabled={busy} /></SaveErrorField>
+            <SaveErrorField names={["warnAt", "warn_at"]}><NumberInput numericText {...fieldProps('warn')} id={ids.warn} inputMode="numeric" placeholder="警告しない" value={warnAt} onChange={(event) => setWarnAt(event.target.value)} disabled={busy} /></SaveErrorField>
           </Field>
         </div>
-        <SaveErrorField names={["iconUrl"]}><ImageUploader
-          mode="url"
-          size="compact"
-          label="アイコン"
-          title="アイコンを追加"
-          disabled={busy}
-          value={iconUrl ? { mode: 'url', url: iconUrl } : null}
-          onChange={(next) => setIconUrl(next?.mode === 'url' ? next.url : '')}
-        /></SaveErrorField>
+      </DialogFormRow>}>
+          <DialogFormRow>
+            <div className={styles.field}>
+              <div className={styles.labelRow}>
+
+                <Button type="button" variant="text" presentation="account-inline" aria-expanded={showOgMore} onClick={() => setShowOgMore((value) => !value)}>
+                  {showOgMore ? '説明と画像を閉じる' : '説明と画像も変更する'}
+                </Button>
+              </div>
+              <SaveErrorField names={["ogSiteName", "og_site_name"]}><Field label="ブランド設定（OGP）" htmlFor={ids.og}><TextField id={ids.og} placeholder="共有したときに出る名前" value={ogSiteName} onChange={(event) => setOgSiteName(event.target.value)} disabled={busy} /></Field></SaveErrorField>
+            </div>
+            {showOgMore ? (
+              <>
+                <Field label="共有したときの説明" htmlFor={ids.ogDesc}>
+                  <SaveErrorField names={["ogDescription", "og_description"]}><TextField id={ids.ogDesc} value={ogDescription} onChange={(event) => setOgDescription(event.target.value)} disabled={busy} /></SaveErrorField>
+                </Field>
+                <SaveErrorField names={["ogImageUrl"]}><ImageUploader
+                  mode="url"
+                  size="compact"
+                  label="共有したときの画像"
+                  title="共有したときの画像を追加"
+                  disabled={busy}
+                  value={ogImageUrl ? { mode: 'url', url: ogImageUrl } : null}
+                  onChange={(next) => setOgImageUrl(next?.mode === 'url' ? next.url : '')}
+                /></SaveErrorField>
+              </>
+            ) : null}
+            <SaveErrorField names={["iconUrl"]}><ImageUploader
+              mode="url"
+              size="compact"
+              label="アイコン"
+              title="アイコンを追加"
+              disabled={busy}
+              value={iconUrl ? { mode: 'url', url: iconUrl } : null}
+              onChange={(next) => setIconUrl(next?.mode === 'url' ? next.url : '')}
+            /></SaveErrorField>
+          </DialogFormRow>
+        </DialogColumns>
         <ErrorLine message={error} />
       </Frame>
       {stepUp && <StepUpPrompt request={stepUp} onDone={() => setStepUp(null)} onClose={() => setStepUp(null)} />}

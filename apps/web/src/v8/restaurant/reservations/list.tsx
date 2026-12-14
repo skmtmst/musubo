@@ -1,5 +1,7 @@
 'use client'
 
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import { useState, type ReactNode } from 'react'
 import { Inbox } from 'lucide-react'
 import { seatBoardEntry, type AccountStyle, type ReservationAxis } from '@line-crm/shared'
@@ -109,7 +111,7 @@ export default function ListView({
   selectedId?: string
   pageSize?: number
   onPageSize?: (size: number) => void
-  onView: (view: LedgerView) => void
+  onView: (view: LedgerView, initialAxis?: 'floor') => void
   detail?: ReactNode
   storeName?: string
   day: Date
@@ -174,14 +176,12 @@ export default function ListView({
   const tableById = new Map(tables.map((table) => [table.id, table]))
 
   const printEntries = selectedAccountId
-    ? () =>
-        allBoardPages('seats', selectedAccountId, range.from, range.to, storeId).then((entries) =>
-          entries.filter(
-            (entry) =>
-              (status === 'all' || status.split(',').includes(entry.status))
-              && (!trimmedSearch || matchesReservationSearch({ customer_name: entry.customerName, customer_phone: null }, trimmedSearch)),
-          ),
-        )
+    ? () => {
+        const entries = trimmedSearch
+          ? allBoardPages('seats', selectedAccountId, range.from, range.to, storeId, { search: trimmedSearch, status })
+          : allBoardPages('seats', selectedAccountId, range.from, range.to, storeId)
+        return entries.then(items => items.filter(entry => status === 'all' || status.split(',').includes(entry.status)))
+      }
     : undefined
 
   const live = shownRows.filter((item) => !INACTIVE_STATUSES.includes(item.status) && !isHold(item))
@@ -389,6 +389,7 @@ export default function ListView({
           setAxis(v)
           if (v === 'resource') onView('today')
           else if (v === 'month') onView('month')
+          else if (v === 'floor' && view === 'month') onView('today', 'floor')
           else if (v === 'list') onView('list')
         }}
         columns="dining"
@@ -439,7 +440,7 @@ export default function ListView({
                     <Select aria-label="期間" label="期間" size="content" value={period} onChange={onPeriod} options={LEDGER_PERIOD_OPTIONS} />
                   </SaveErrorField>,
                   <SaveErrorField key="status" names={['status']}>
-                    <Select aria-label="状態" label="状態" size="content" value={status} onChange={onStatus} options={LEDGER_STATUS_OPTIONS} />
+                    <FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "list-state", label: "状態", defaultValue: "all", value: status, options: LEDGER_STATUS_OPTIONS, onChange: onStatus })]} />
                   </SaveErrorField>,
                 ]
               : null

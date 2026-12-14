@@ -4,6 +4,7 @@ import { useEffect, useId, useState } from 'react'
 import Button from '@/components/shared/button'
 import Dialog, { DialogActions } from '@/components/shared/dialog'
 import { TextArea, TextField } from '@/components/shared/text-field'
+import { Field } from '@/components/shared/form-controls'
 import type { BannerProject } from '@/lib/hq-banners'
 
 /**
@@ -41,6 +42,7 @@ export default function ProjectFormDialog({
   }, [open, project])
 
   const submit = () => {
+    if (busy) return
     const trimmed = name.trim()
     if (!trimmed) {
       setLocalError('プロジェクト名を入力してください')
@@ -55,7 +57,7 @@ export default function ProjectFormDialog({
   }
 
   // : 名前が空のまま作らせない。変えるときは名前が入っている。
-  const canSubmit = !busy && (Boolean(project) || name.trim() !== '')
+  const canSubmit = !busy
   return (
     <Dialog
       open={open}
@@ -63,7 +65,7 @@ export default function ProjectFormDialog({
       description={project ? undefined : '案件やキャンペーンごとに作ります。画像はプロジェクトの中で生成・取り込みします。'}
       confirmLabel={project ? '変更を保存' : 'プロジェクトを作る'}
       busy={busy}
-      error={localError || error}
+      error={localError ? '保存できません。赤い枠の欄を確認してください。' : error}
       onConfirm={submit}
       onCancel={onCancel}
       designNode="W7Z57"
@@ -83,8 +85,7 @@ export default function ProjectFormDialog({
           submit()
         }}
       >
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor={`${uid}-name`} className="text-label font-medium text-ink">プロジェクト名</label>
+        <Field label="プロジェクト名" htmlFor={`${uid}-name`} required error={localError}>
           <TextField
             id={`${uid}-name`}
             value={name}
@@ -92,10 +93,10 @@ export default function ProjectFormDialog({
             autoFocus
             disabled={busy}
             placeholder="例: 春の感謝祭 2周年"
-            onChange={(event) => setName(event.target.value)}
+            onChange={(event) => { setName(event.target.value); setLocalError('') }}
             className="w-full"
           />
-        </div>
+        </Field>
         <div className="flex flex-col gap-1.5">
           <div className="flex items-baseline justify-between">
             <label htmlFor={`${uid}-description`} className="text-label font-medium text-ink">説明</label>

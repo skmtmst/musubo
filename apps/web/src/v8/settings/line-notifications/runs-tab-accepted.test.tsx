@@ -47,6 +47,6 @@ test('LINE が受け付けた行は「LINEが受け付けました」と書き�
   expect(view.container.textContent).not.toContain('届きました')
   expect(view.container.textContent).not.toContain('開きました')
   expect(screen.getByText('1件中 1〜1件')).toBeTruthy()
-  expect(screen.getByText('表示中の20件を絞り込み')).toBeTruthy()
+  expect(screen.getByText('（このページ内の絞り込み：1／1件）')).toBeTruthy()
   expect(screen.queryByRole('button', { name: '次のページ' })).toBeNull()
 })

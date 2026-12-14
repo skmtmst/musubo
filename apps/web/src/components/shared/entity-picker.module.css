@@ -105,7 +105,7 @@
   cursor: pointer;
 }
 .tpCard:hover { background: var(--color-surface-pearl); }
-.tpCard[data-selected], .tpCard[aria-pressed='true'] { background: var(--polish-selection-bg); outline: var(--polish-selection-outline); outline-offset: var(--tpl-inbox-tp-card-on-offset); }
+.tpCard[data-selected], .tpCard[aria-pressed='true'] { background: var(--color-choice-selected); outline: var(--choice-card-ring) solid var(--color-selection-border); outline-offset: -2px; }
 .tpCardText { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: var(--tpl-inbox-row-line-gap); }
 .tpCardName { overflow: hidden; color: var(--color-ink); font-size: var(--text-label); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 /*
@@ -217,9 +217,9 @@
 
 /* ：候補のカードも同じ選択の枠・輪・点。 */
 html:root .tpCard { position: relative; }
-html:root .tpCard[data-selected] { background: var(--polish-selection-bg); outline: var(--choice-card-ring) solid var(--polish-selection-ink); outline-offset: -2px; }
+html:root .tpCard[data-selected] { background: var(--color-choice-selected); outline: var(--choice-card-ring) solid var(--color-selection-border); outline-offset: -2px; }
 html:root .cardRadio { position: static; flex: none; align-self: center; appearance: none; opacity: 1; width: var(--choice-size); height: var(--choice-size); margin: 0; border-radius: var(--radius-pill); border: var(--choice-ring) solid var(--color-choice-border); background: var(--color-canvas); }
-html:root .cardRadio:checked { border-color: var(--polish-selection-ink); background: radial-gradient(circle, var(--polish-selection-ink) calc(var(--choice-dot) / 2), var(--color-canvas) calc(var(--choice-dot) / 2)); }
+html:root .cardRadio:checked { border-color: var(--color-selection-border); background: radial-gradient(circle, var(--color-selection-border) calc(var(--choice-dot) / 2), var(--color-canvas) calc(var(--choice-dot) / 2)); }
 html:root .cardRadio:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-ring-offset); }
 
 :root .tpList > :first-child:not(.tpCards) { margin-bottom: var(--space-8); }

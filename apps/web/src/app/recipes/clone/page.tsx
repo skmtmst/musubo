@@ -122,7 +122,7 @@ function RecipeClone() {
   */
   if (!id) {
     return (
-      <TargetMissing
+      <TargetMissing pageHeading
         kind="unspecified"
         title="作るレシピが指定されていません"
         description="一覧から、作りたいレシピを選び直してください。"
@@ -134,7 +134,7 @@ function RecipeClone() {
 
   if (missing || (status === 'ready' && !recipe)) {
     return (
-      <TargetMissing
+      <TargetMissing pageHeading
         kind="not-found"
         title="このレシピは見つかりません"
         description="削除されたか、別の記録です。一覧から選び直してください。"
@@ -152,7 +152,7 @@ function RecipeClone() {
   const useCommonCopy = loadError ? isForbiddenOrRateLimited(loadError) : false
   if (status === 'error') {
     return (
-      <TargetMissing
+      <TargetMissing pageHeading
         kind="error"
         title={useCommonCopy && cloneFailure ? cloneFailure.title : 'レシピを読み込めませんでした'}
         description={useCommonCopy && cloneFailure ? cloneFailure.description : '通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。'}

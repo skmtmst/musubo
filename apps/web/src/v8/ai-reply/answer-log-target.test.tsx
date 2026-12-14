@@ -8,7 +8,7 @@ vi.mock('next/link', () => ({ default: ({ children }: { children: React.ReactNod
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), usePathname: () => '/auto-replies', useSearchParams: () => new URLSearchParams() }))
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: fx.account }) }))
 vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))
-vi.mock('@/components/shared/list-url-state', () => ({ useListUrlState: () => [{ action: '', days: '30', page: '1', size: '20', log: fx.log }, vi.fn()] }))
+vi.mock('@/components/shared/list-url-state', async importOriginal => ({ ...await importOriginal<typeof import('@/components/shared/list-url-state')>(), useListUrlState: () => [{ action: '', days: '30', page: '1', size: '20', log: fx.log }, vi.fn()] }))
 vi.mock('@/lib/line-accounts-cache', () => ({ loadLineAccounts: vi.fn(async () => ({ success: true, data: [{ id: 'acc-a', name: '元のアカウント' }, { id: 'acc-b', name: '別のアカウント' }] })) }))
 vi.mock('./use-ai-settings', () => ({ useAiSettings: () => ({ permissions: { publishQa: true, editQa: true } }) }))
 vi.mock('@/components/shared/drawer', () => ({ default: ({ open, actions, children, status }: { open: boolean; status?: React.ReactNode; actions?: { menuItems?: Array<{ label: string; onSelect?: () => void }> }; children: React.ReactNode }) => {

@@ -169,7 +169,7 @@ function NewInner() {
             <Button variant="primary" disabled={blocked} title={blockedReason} busy={saving === 'video'} onClick={() => save('video')}>動画の設定へ<ArrowRight size={16} aria-hidden="true" /></Button>
           </>}
         </>}
-        preview={<BasicPreview title={values.title} description={values.description} accountName={accountName} />} dirty={false}
+        preview={<BasicPreview title={values.title} description={values.description} accountName={accountName} />} dirty={false} saveDirty={dirty}
       >
         {error ? <Notice tone="danger">{error}</Notice> : null}
         {/* 閲覧のみと分かったら、押せない入力の欄は置かず閲覧のみの帯だけを出す（作る画面なので見せる中身は無い。2026-10-06 オーナー決定）。 */}

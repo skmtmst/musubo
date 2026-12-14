@@ -909,7 +909,7 @@ export default function WebhooksIncomingV8() {
           </div>
         </Card>
         {<div className={styles.dangerRow}>
-            <Button variant="text" disabled={!ownership.allowed && !ownership.reason} lockedReason={ownership.reason} onClick={() => { if (!canManageWebhooksNow(true) || !selectedAccountId || loadedAccountId !== selectedAccountId) return; setDeleteError(''); setDeleteTarget({ id: selected.id, name: selected.name, confirmationRevision: selected.confirmationRevision, accountId: selectedAccountId, scope: accountScopeRef.current }) }}>
+            <Button variant="text" textTone="danger" disabled={!ownership.allowed && !ownership.reason} lockedReason={ownership.reason} onClick={() => { if (!canManageWebhooksNow(true) || !selectedAccountId || loadedAccountId !== selectedAccountId) return; setDeleteError(''); setDeleteTarget({ id: selected.id, name: selected.name, confirmationRevision: selected.confirmationRevision, accountId: selectedAccountId, scope: accountScopeRef.current }) }}>
               <Trash2 size={16} aria-hidden="true" />この受け取り口を削除する
             </Button>
           </div>}

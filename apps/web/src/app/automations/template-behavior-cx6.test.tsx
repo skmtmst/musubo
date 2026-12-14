@@ -114,8 +114,8 @@ describe('見本の表示と下書き', () => {
     expect(requests.length).toBeGreaterThan(0)
     expect(requests.map(url => url.searchParams.get('account_id'))).toEqual(requests.map(() => 'account-a'))
     expect(host.querySelector('[data-design-node="c7dxp"]')).not.toBeNull()
-    expect(host.querySelector('[aria-label="きっかけで絞り込む"]')).not.toBeNull()
-    expect(host.textContent).toContain('きっかけ')
+    expect(host.querySelector('[aria-label^="よく使う絞り込み"]')).not.toBeNull()
+    expect(host.querySelector('[aria-label^="よく使う絞り込み"]')).toBeTruthy()
     const reload = named('見本を再読み込み')[0]!
     expect(reload).toBeTruthy()
     const beforeReload = requests.length
@@ -123,8 +123,8 @@ describe('見本の表示と下書き', () => {
     for (let i = 0; i < 40 && seen.filter(url => new URL(url).pathname === '/api/automation-templates').length <= beforeReload; i++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 25)) })
     expect(seen.filter(url => new URL(url).pathname === '/api/automation-templates').length).toBeGreaterThan(beforeReload)
     expect(host.textContent).not.toContain('誕生日クーポン')
-    await act(async () => { named('+2')[0]!.click() })
-    await act(async () => { named('注文が確定した')[0]!.click() })
+    await act(async () => { host.querySelector<HTMLButtonElement>('[aria-label^="よく使う絞り込み"]')!.click() })
+    await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(item => item.textContent?.includes('注文が確定した'))!.click() })
     expect([...host.querySelectorAll('[role="listitem"] h2')].map(e => e.textContent)).toEqual(['購入のお礼', '初回購入でマイル'])
   })
 

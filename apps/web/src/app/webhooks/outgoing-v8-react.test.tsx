@@ -129,7 +129,7 @@ test('v8 では ZSbFY の一覧（帯・表・動いているの札）が出る'
   expect(board?.textContent).toContain('友だちになった')
   expect(board?.querySelector('[data-template-region="content"]')?.closest('[data-page-template="list"]')).toBe(board)
   expect(board?.querySelector('[data-template-region="content"]')?.textContent).toContain('友だちになった')
-  expect(board?.textContent).toContain('動いている')
+  expect(board?.textContent).toContain('有効')
   // 板  行の右端は「…」だけ。中身を見る・やり直すはその中。
   expect(board?.querySelector('[aria-label="「顧客台帳（CRM）」の操作"]')).not.toBeNull()
   expect([...board!.querySelectorAll('a, button')].some((element) => element.textContent === '中身を見る')).toBe(false)
@@ -259,7 +259,7 @@ test('v8 の動かす・止めるは押した瞬間に札が変わり、失敗�
   })
   await renderPage()
   const board = host.querySelector('[data-design-node="ZSbFY"]')!
-  expect(board.textContent).toContain('動いている')
+  expect(board.textContent).toContain('有効')
   // 「…」を開いて「止める」を押す。口の返事を待たず札が変わる。
   const settingButton = [...board.querySelectorAll('button')].find((button) => button.getAttribute('aria-label') === '「顧客台帳（CRM）」の操作')!
   expect(settingButton.getAttribute('aria-haspopup')).toBe('menu')
@@ -268,10 +268,10 @@ test('v8 の動かす・止めるは押した瞬間に札が変わり、失敗�
   expect(settingButton.getAttribute('aria-expanded')).toBe('true')
   const stopItem = ([...document.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent?.includes('止める')) ?? querySupplementaryPageAction('止める'))!
   await act(async () => { (stopItem as HTMLElement).click() })
-  expect(board.textContent).toContain('止めている')
+  expect(board.textContent).toContain('停止中')
   // 口が失敗したら札が戻り、知らせに「もう一度」が出る。
   await act(async () => { resolveUpdate!(json({ success: false, error: 'boom' })) })
-  expect(board.textContent).toContain('動いている')
+  expect(board.textContent).toContain('有効')
   // 帯や絞り込みの「動いている」でなく、その行の札が元の「有効」へ戻ったかを見る。
   const row = board.querySelector('[data-row-id="wh-1"]')!
   expect(row.textContent).toContain('有効')
@@ -318,7 +318,7 @@ test('v8 で行を右クリックすると「設定」と同じ操作が押し�
   // 右クリックから「止める」を押すと「設定」と同じく札が変わる。
   const stopItem = ([...document.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent === '止める') ?? querySupplementaryPageAction('止める')) as HTMLElement
   await act(async () => { stopItem.click() })
-  expect(board.textContent).toContain('止めている')
+  expect(board.textContent).toContain('停止中')
   expect(document.querySelector('[role="menu"]')).toBeNull()
 })
 

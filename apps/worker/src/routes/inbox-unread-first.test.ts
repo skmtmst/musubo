@@ -19,6 +19,8 @@ beforeEach(() => {
   db = createTestD1();
   db.raw.prepare(`INSERT INTO line_accounts (id, channel_id, name, channel_access_token, channel_secret)
     VALUES ('account-a', 'channel-a', '本店', 'token', 'secret')`).run();
+  db.raw.prepare(`INSERT INTO staff_members (id, name, api_key, role, account_scope, is_active)
+    VALUES ('reader-a', 'reader-a', 'reader-a-key', 'owner', 'all', 1)`).run();
 });
 afterEach(() => { db.raw.close(); vi.restoreAllMocks(); });
 

@@ -307,7 +307,7 @@
   gap: var(--tpl-nc-pair-gap);
 }
 
-/* 選んだコラム（表の下）。 */
+/* 選んだコラム（表の上）。 */
 .selectTitle {
   margin: 0;
   color: var(--color-ink);

@@ -194,7 +194,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
   const [checksError, setChecksError] = useState(false)
   const [validating, setValidating] = useState(false)
   const [recording, setRecording] = useState(false)
-  const [restoreMenus, setRestoreMenus] = useState<Array<{ id: string; name: string }>>([])
+  const [restoreMenus, setRestoreMenus] = useState<Array<{ id: string; name: string; folderId?: string | null }>>([])
 
   /* 候補・他メニュー・権限 */
   const [folders, setFolders] = useState<Folder[]>([])
@@ -904,7 +904,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
     setRestoreMenus(
       otherMenus
         .filter((item) => item.id !== group.id && item.status === 'published')
-        .map((item) => ({ id: item.id, name: item.name })),
+        .map((item) => ({ id: item.id, name: item.name, folderId: item.folderId })),
     )
   }, [group, otherMenus])
 
@@ -1256,7 +1256,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
 
   return (
     <SaveErrorScope errors={saveErrors}><fieldset disabled={busy} className="contents">
-    <CreatePage step={stepIndex} dirty={false} readOnly={!host && !canOperate} boardId={
+    <CreatePage step={stepIndex} dirty={false} saveDirty={dirty} readOnly={!host && !canOperate} boardId={
         host ? (step === 'shape' ? 'gobhu' : step === 'buttons' ? 'egdGx' : step === 'audience' ? 'K0gu1' : 'gQabc')
           : step === 'shape' ? 'JeINq' : step === 'buttons' ? 'Z0uO6' : step === 'audience' ? 'OxEMM' : 'F4gELj'
       } headingSize="large" title={<>リッチメニューを作る</>} help={<>{headNote}{conditionHelp ? <p>{conditionHelp}</p> : null}</>} notice={conflict ? (

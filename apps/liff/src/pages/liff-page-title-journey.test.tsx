@@ -30,7 +30,7 @@ it('一覧から申し込み完了まで、操作に合わせてLINE上の画面
   </Routes></MemoryRouter>);
 
   const select = await screen.findByRole('button', { name: '日時を選ぶ' });
-  expect(document.title).toBe('クラス・スケジュール | musubo');
+  expect(document.title).toBe('イベント・スケジュール | musubo');
   fireEvent.click(select);
   fireEvent.click(await screen.findByRole('button', { name: /10:00〜11:00/ }));
   expect(document.title).toBe('イベント | musubo');

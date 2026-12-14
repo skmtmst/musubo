@@ -105,9 +105,7 @@ afterEach(() => {
 
 describe('NENコラム配信の停止・再開(#934 N-295)', () => {
   function toggleAction(label: string) {
-    const menu = Array.from(container.querySelectorAll('button')).find((button) => button.textContent === 'よく使う絞り込み')!
-    act(() => { menu.click() })
-    return Array.from(document.querySelectorAll('button[role="menuitem"]')).find((button) => button.textContent === label) as HTMLButtonElement | undefined
+    return Array.from(container.querySelectorAll('button')).find((button) => button.textContent === label) as HTMLButtonElement | undefined
   }
   it('配信中は「止める」が見え、押すと決めごとの切替を呼ぶ', () => {
     const onToggle = vi.fn()

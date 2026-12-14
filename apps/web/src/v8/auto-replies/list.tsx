@@ -875,7 +875,7 @@ export default function AutoRepliesListV8() {
       <Th aria-label="並び替え" />
       <Th className={styles.headCell}>ルール（どんなときに動くか）</Th>
       <Th className={styles.headCell}>返すもの</Th>
-      {!narrow && <Th className={styles.headCell}>今月動いた回数</Th>}
+      {!narrow && <Th align="right" className={styles.headCell}>今月動いた回数</Th>}
       <Th className={styles.headCell}>状態</Th>
       <Th aria-label="操作" />
     </>
@@ -954,12 +954,12 @@ export default function AutoRepliesListV8() {
 
 
   return (
-    <SaveErrorScope errors={saveErrors}><ListPage createPlacement="narrow-heading" heightMode="content" skeleton boardId={narrow ? 'WPrd5' : 'uE9gf'} headingSize="regular" tabs={conversationAiUiEnabled() ? <AutoReplyTabs active="keyword" /> : undefined} title={<>
+    <SaveErrorScope errors={saveErrors}><ListPage heightMode="content" createPlacement="narrow-heading" skeleton boardId={narrow ? 'WPrd5' : 'uE9gf'} headingSize="regular" tabs={conversationAiUiEnabled() ? <AutoReplyTabs active="keyword" /> : undefined} title={<>
         自動応答
       </>} help={<>{<>
         届いたメッセージに、決めた言葉・曜日・時間帯で自動で返します。上のルールから順に、最初に当たった1つだけが動きます。
       </>}{canEdit ? '□ で選ぶと、下に「まとめて止める・再開・フォルダへ移す」の帯が出ます。行を押すと編集。「…」に 停止・複製・実行結果・削除。' : 'ルールの内容と実行結果を確認できます。'}{'「重なり」の印は、同じ受信に先に当たるルールがあるという印（押すと重なりのあるルールだけを表示します）。'}{kpis.map((kpi) => kpi.help).filter(Boolean).join(" ")}</>}
-      explanation={canEdit ? '上のルールから順に見て、最初に当たった1つだけが動きます。順番は行の左のつまみで入れ替えます。' : '上のルールから順に見て、最初に当たった1つだけが動きます。'}
+      explanation={<>お客さまからメッセージを受け取ったときに、条件に合う返信を送ります。友だち追加のあいさつは「友だち追加時の配信」、数日後に送る内容は「シナリオ配信」で設定します。メッセージ受信をきっかけにオートメーションも動かすと、それぞれ動くため二重送信に注意してください。{canEdit ? '上のルールから順に見て、最初に当たった1つだけが動きます。順番は行の左のつまみで入れ替えます。' : '上のルールから順に見て、最初に当たった1つだけが動きます。'}</>}
       stats={<>
         {/* 見るだけの人への帯（`Q5lOCc`）。数の帯の上。 */}
         {lockedReason && (

@@ -1,3 +1,4 @@
+import { favoriteFiltersMenu } from '@/test-utils/favorite-filters'
 // @vitest-environment happy-dom
 import React from 'react'
 import { Blob as NodeBlob } from 'node:buffer'
@@ -53,7 +54,7 @@ test('絞り込み前後の件数が同じでも、表示中の新しい履歴�
   render(<Screen />)
   await ready()
   expect(screen.getByTitle('この条件で手で動かした分 2 件・反映を待っている 1 件')).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: '付けた' }))
+  fireEvent.click(within(favoriteFiltersMenu()).getByRole('menuitem', { name: '付けた' }))
   await waitFor(() => expect(screen.getByText('=次の会員,"B"')).toBeTruthy())
   await ready()
   fireEvent.click(screen.getByRole('button', { name: 'CSVで書き出す' }))
@@ -101,8 +102,8 @@ test('逆転した期間では取得せず、実際の暦で直して種類・�
   await screen.findByText('日付の条件を確認してください')
   expect(screen.queryByRole('button', { name: 'もう一度読み込む' })).toBeNull()
   expect(mocks.history).not.toHaveBeenCalled()
-  fireEvent.click(screen.getByLabelText('よく使う絞り込み'))
-  fireEvent.click(await screen.findByRole('button', { name: '日付・種類・状態を指定' }))
+  fireEvent.click(screen.getByRole('button', { name: /^よく使う絞り込み/ }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '日付・種類・状態を指定' }))
   await screen.findByRole('dialog', { name: '履歴の条件を指定' })
   fireEvent.click(screen.getByLabelText('終了日'))
   const grid = await screen.findByRole('grid')
@@ -121,8 +122,8 @@ test('期間が逆転したまま確定しても取得せず、両方の日付�
   window.history.replaceState(null, '', '/mileage?from=2026-10-20&to=2026-10-01')
   render(<Screen />)
   await screen.findByText('日付の条件を確認してください')
-  fireEvent.click(screen.getByLabelText('よく使う絞り込み'))
-  fireEvent.click(await screen.findByRole('button', { name: '日付・種類・状態を指定' }))
+  fireEvent.click(screen.getByRole('button', { name: /^よく使う絞り込み/ }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '日付・種類・状態を指定' }))
   await screen.findByRole('dialog', { name: '履歴の条件を指定' })
   fireEvent.click(screen.getByRole('button', { name: 'この条件で絞る' }))
   expect(mocks.history).not.toHaveBeenCalled()

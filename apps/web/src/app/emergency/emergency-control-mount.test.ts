@@ -129,10 +129,15 @@ vi.mock('@/lib/api', async (importOriginal) => {
 async function settle(work?: () => void) {
   await act(async () => { work?.(); await new Promise((resolve) => setTimeout(resolve, 0)) })
 }
-async function mountControl() {
+let initialKindsPending = false
+async function mountControl(selectTarget = true) {
+  initialKindsPending = true
   render(createElement(EmergencyScreen, {
     renderControl: (accounts, ref, onAccessChange) => createElement(EmergencyControlV8, { accounts, ref, onAccessChange }),
   }))
+  const target = await screen.findByRole('combobox', { name: '緊急停止の対象アカウント' })
+  if (!selectTarget) return
+  fireEvent.change(target, { target: { value: 'all' } })
   await waitFor(() => expect(bench.previewCalls).toHaveLength(1))
 }
 function impactTitles(mark: number) {
@@ -143,7 +148,7 @@ async function closed() {
 }
 function feedback() { return document.querySelector('[role="alert"]')?.textContent ?? '' }
 async function fillStop() {
-  fireEvent.click(getPageAction({ name: '緊急停止する' }))
+  fireEvent.click(getPageAction({ name: '緊急停止の影響を確認' }))
   const dialog = await screen.findByRole('alertdialog', { name: '緊急停止を確認' })
   fireEvent.change(within(dialog).getByRole('textbox', { name: '止める理由' }), { target: { value: '宛先の確認' } })
   fireEvent.change(within(dialog).getByRole('textbox', { name: '確認の言葉' }), { target: { value: '停止' } })
@@ -234,6 +239,13 @@ async function answerPreview(index: number, payload: PreviewPayload) {
   const call = bench.previewCalls[index]
   if (!call) throw new Error(`preview の ${index} 回目が呼ばれていません`)
   await settle(() => call.deferred.resolve({ success: true, data: payload } satisfies PreviewResponse))
+  if (initialKindsPending) {
+    initialKindsPending = false
+    for (const name of ['予約中の一斉配信', 'シナリオ', 'リマインダ']) {
+      const box = screen.getByRole('checkbox', { name }) as HTMLInputElement
+      if (!box.disabled && !box.checked) fireEvent.click(box)
+    }
+  }
 }
 
 async function failPreview(index: number, error: unknown) {
@@ -256,7 +268,7 @@ describe('EmergencyControlV8 を現役の画面から操作する', () => {
     expect(impactTitles(222).length).toBeGreaterThan(0); expect(impactTitles(111)).toHaveLength(0)
     expect(screen.getByRole('combobox', { name: '緊急停止の対象アカウント' }).textContent).toContain('Bアカウント')
     expect(screen.getAllByText(/この範囲を操作する権限がありません/).length).toBeGreaterThan(0)
-    fireEvent.click(getPageAction({ name: '緊急停止する' }))
+    fireEvent.click(getPageAction({ name: '緊急停止の影響を確認' }))
     expect([...screen.queryAllByRole('dialog'), ...screen.queryAllByRole('alertdialog')]).toHaveLength(0); expect(bench.stopCalls).toHaveLength(0)
   })
 
@@ -280,7 +292,7 @@ describe('EmergencyControlV8 を現役の画面から操作する', () => {
     expect(feedback()).toContain('緊急停止を実行する権限がありません。オーナーに権限付与を依頼してください。')
     expect(screen.queryByRole('textbox', { name: '1桁目' })).toBeNull(); expect(screen.queryByRole('textbox', { name: '確認の言葉' })).toBeNull()
     expect(screen.queryByRole('button', { name: '最新の状態を読み直す' })).toBeNull()
-    fireEvent.click(getPageAction({ name: '緊急停止する' }))
+    fireEvent.click(getPageAction({ name: '緊急停止の影響を確認' }))
     expect([...screen.queryAllByRole('dialog'), ...screen.queryAllByRole('alertdialog')]).toHaveLength(0); expect(bench.stopCalls).toHaveLength(1); expect(bench.stepUpCalls).toHaveLength(1)
   })
 
@@ -309,7 +321,7 @@ describe('EmergencyControlV8 を現役の画面から操作する', () => {
     expect(feedback()).toContain('別の管理者が先に変更しました'); expect(impactTitles(111)).toHaveLength(0)
     expect(reloadButton()).toBeTruthy(); assertLocked()
     const previews = bench.previewCalls.length
-    fireEvent.click(getPageAction({ name: '緊急停止する' }))
+    fireEvent.click(getPageAction({ name: '緊急停止の影響を確認' }))
     expect([...screen.queryAllByRole('dialog'), ...screen.queryAllByRole('alertdialog')]).toHaveLength(0); expect(bench.previewCalls).toHaveLength(previews)
     expect(bench.stopCalls).toHaveLength(1); expect(bench.stepUpCalls).toHaveLength(1); expect(bench.restoreCalls).toHaveLength(0)
   })
@@ -334,7 +346,7 @@ describe('EmergencyControlV8 を現役の画面から操作する', () => {
     const index = bench.previewCalls.length; fireEvent.click(reloadButton()); await settle(); await failPreview(index, new Error('network down'))
     expect(feedback()).toContain('最新の状態を読み直せませんでした'); expect(impactTitles(111)).toHaveLength(0)
     expect(screen.getByText(/停止状態を確認できないため、停止・復旧を実行できません/)).toBeTruthy(); expect(reloadButton()).toBeTruthy(); assertLocked()
-    fireEvent.click(getPageAction({ name: '緊急停止する' })); expect([...screen.queryAllByRole('dialog'), ...screen.queryAllByRole('alertdialog')]).toHaveLength(0); expect(bench.stopCalls).toHaveLength(1)
+    fireEvent.click(getPageAction({ name: '緊急停止の影響を確認' })); expect([...screen.queryAllByRole('dialog'), ...screen.queryAllByRole('alertdialog')]).toHaveLength(0); expect(bench.stopCalls).toHaveLength(1)
   })
 
   it('失敗のあとに読み直せば、最新の内容だけを出してlockを解く', async () => {
@@ -344,7 +356,7 @@ describe('EmergencyControlV8 を現役の画面から操作する', () => {
     expect(screen.getByText(/最新の状態を読み直しました/)).toBeTruthy(); expect(impactTitles(555).length).toBeGreaterThan(0); expect(impactTitles(111)).toHaveLength(0)
     expect(screen.queryByText(/停止状態を確認できないため/)).toBeNull()
     expect((screen.getByRole('combobox', { name: '緊急停止の対象アカウント' }) as HTMLSelectElement).disabled).toBe(false)
-    fireEvent.click(getPageAction({ name: '緊急停止する' })); expect(await screen.findByRole('alertdialog')).toBeTruthy()
+    fireEvent.click(getPageAction({ name: '緊急停止の影響を確認' })); expect(await screen.findByRole('alertdialog')).toBeTruthy()
   })
 
   it('403・409(版競合)以外の失敗(400)は、窓の裏に隠れず理由が見え、押し直せる', async () => {
@@ -352,7 +364,7 @@ describe('EmergencyControlV8 を現役の画面から操作する', () => {
     const { ApiError } = await import('@/lib/api'); bench.stopResult = () => Promise.reject(new ApiError(400, '認証コードが正しくありません', 'INVALID_TOTP'))
     await runStopFlow(); expect(feedback()).toContain('認証コードが正しくありません'); expect(impactTitles(111).length).toBeGreaterThan(0)
     expect(screen.queryByRole('button', { name: '最新の状態を読み直す' })).toBeNull()
-    fireEvent.click(getPageAction({ name: '緊急停止する' })); expect(await screen.findByRole('alertdialog')).toBeTruthy()
+    fireEvent.click(getPageAction({ name: '緊急停止の影響を確認' })); expect(await screen.findByRole('alertdialog')).toBeTruthy()
     expect(bench.stopCalls).toHaveLength(1); expect(bench.stepUpCalls).toHaveLength(1)
   })
 
@@ -396,7 +408,8 @@ describe('EmergencyControlV8 を現役の画面から操作する', () => {
   })
 
   it('止める対象の変更を残したまま再読み込みしようとしたら未保存を確認する', async () => {
-    await mountControl(); await answerPreview(0, previewPayload({ mark: 111 }))
+    // 初期未選択が基準。明示した対象自体も未保存の変更として扱う。
+    await mountControl(false)
     const clean = new Event('beforeunload', { cancelable: true })
     window.dispatchEvent(clean)
     expect(clean.defaultPrevented).toBe(false)

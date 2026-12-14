@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseFavoriteFilter } from '@/test-utils/favorite-filters'
 import React from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -39,7 +40,7 @@ describe('Googleの変更履歴を現在の共通の一覧で使う', () => {
     await waitFor(() => expect(mocks.history).toHaveBeenLastCalledWith('account-1', expect.objectContaining({ page: 2 })))
     fireEvent.click(screen.getByRole('tab', { name: /営業時間/ }))
     await waitFor(() => expect(mocks.history).toHaveBeenLastCalledWith('account-1', expect.objectContaining({ kind: 'hours', page: 1 })))
-    await choose('結果で絞り込み', '反映済み')
+    await chooseFavoriteFilter('反映済み')
     await waitFor(() => expect(mocks.history).toHaveBeenLastCalledWith('account-1', expect.objectContaining({ result: 'applied' })))
     await choose('期間', '7日')
     await waitFor(() => expect(mocks.history).toHaveBeenLastCalledWith('account-1', expect.objectContaining({ days: 7 })))
