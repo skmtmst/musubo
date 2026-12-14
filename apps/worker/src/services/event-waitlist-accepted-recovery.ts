@@ -5,16 +5,6 @@ import { acceptedStateSql, type AcceptedState } from './event-waitlist-accepted-
 
 const CURSOR_KEY = 'events.accepted_waitlist_recovery_cursor';
 const SOURCE = 'event_waitlist_accepted_recovery';
-const ROW_FAILURE_CODES: Record<AcceptedState['decision'] | 'unassessed', string> = {
-  converted: 'events.waitlist.recovery_row_failed.converted',
-  expired: 'events.waitlist.recovery_row_failed.expired',
-  booking_conflict: 'events.waitlist.recovery_row_failed.booking_conflict',
-  related_records: 'events.waitlist.recovery_row_failed.related_records',
-  invalid_context: 'events.waitlist.recovery_row_failed.invalid_context',
-  invalid_deadline: 'events.waitlist.recovery_row_failed.invalid_deadline',
-  not_due: 'events.waitlist.recovery_row_failed.not_due',
-  unassessed: 'events.waitlist.recovery_row_failed.unassessed',
-};
 
 /** 期限前の席は保持し、予約との対応が確認できた行だけを回収する。外部送信は行わない。 */
 export async function recoverAcceptedEventWaitlist(
@@ -40,7 +30,20 @@ export async function recoverAcceptedEventWaitlist(
       if (changes && state.decision === 'expired') expired++;
     } catch {
       // 取引の失敗をこの行に閉じ、例外本文・内部ID・回答・通知内容はログへ渡さない。
-      logger.error(ROW_FAILURE_CODES[decision], { failedCount: 1 });
+      const code = decision === 'converted'
+        ? 'events.waitlist.recovery_row_failed.converted'
+        : decision === 'expired'
+          ? 'events.waitlist.recovery_row_failed.expired'
+          : decision === 'booking_conflict'
+            ? 'events.waitlist.recovery_row_failed.booking_conflict'
+            : decision === 'related_records'
+              ? 'events.waitlist.recovery_row_failed.related_records'
+              : decision === 'invalid_context'
+                ? 'events.waitlist.recovery_row_failed.invalid_context'
+                : decision === 'invalid_deadline'
+                  ? 'events.waitlist.recovery_row_failed.invalid_deadline'
+                  : 'events.waitlist.recovery_row_failed.unassessed';
+      logger.error(code, { failedCount: 1 });
     }
   }
   // 保留や不整合の先頭行で後ろの候補が永久に隠れないよう、tick間でも続きから読む。
