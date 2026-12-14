@@ -353,7 +353,7 @@ html:root .outlinedMore[data-row-menu]:not(:focus-visible) {
   .statusWrap { order: 0; flex-basis: auto; }
   .prioritySelect { order: 1; }
   :root .prioritySelect :global([data-design-node]) { width: var(--support-mobile-priority-width); min-width: var(--support-mobile-priority-width); }
-  .contractLink { order: 2; margin-left: calc(-1 * var(--space-8)); }
+  .contractLink { order: 2; }
   .moreWrap { display: none; }
   .messages .message:first-child { min-height: var(--support-mobile-message-height); }
   .messages { margin-top: var(--support-mobile-message-gap); }

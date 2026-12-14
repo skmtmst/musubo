@@ -1,4 +1,6 @@
 'use client'
+
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
 import { knownValue } from '@/lib/known-value'
 
 import { downloadCsv } from '@/components/shared/csv-download'
@@ -112,9 +114,9 @@ export function HistoryScreen({ accountId, initialResult, go }: { accountId: str
         actions={<Button onClick={() => void exportCsv()} disabled={exporting || !data || data.total === 0} busy={exporting} busyLabel="書き出し中…">CSVで書き出す</Button>} />
       <Tabs size="compact" label="変更の種類" items={HISTORY_KINDS.map((k) => ({ label: k.label, count: data?.counts[k.key], current: kind === k.key, onClick: () => { setKind(k.key); setPage(1) } }))} />
       <ListToolbar search={{ placeholder: '内容で検索', label: '内容で検索', value: search, onChange: setSearch }} filters={<>
-        <Select aria-label="結果で絞り込み" value={result} onChange={(value) => { setResult(value as GoogleHistoryResult); setPage(1) }} options={[{ value: 'all', label: '結果：すべて' }, { value: 'applied', label: '反映済み' }, { value: 'pending', label: '反映確認中' }, { value: 'failed', label: '失敗・取り消し' }]} />
+
         <Select size="page-size" aria-label="期間" value={days} onChange={(value) => { setDays(value); setPage(1) }} options={[{ value: '7', label: '期間：7日' }, { value: '30', label: '期間：30日' }, { value: '90', label: '期間：90日' }, { value: '365', label: '期間：1年' }]} />
-      </>} trailing={<PageSizeSelect value={perPage} onChange={(next) => { setPerPage(next); setPage(1) }} />} />
+      </>} trailing={<><PageSizeSelect value={perPage} onChange={(next) => { setPerPage(next); setPage(1) }} /><FavoriteFiltersMenu groups={[favoriteFilterChoices({ id: "profile-history-state", label: "結果で絞り込み", defaultValue: "all", value: result, options: [{ value: 'all', label: '結果：すべて' }, { value: 'applied', label: '反映済み' }, { value: 'pending', label: '反映確認中' }, { value: 'failed', label: '失敗・取り消し' }], onChange: (value) => { setResult(value as GoogleHistoryResult); setPage(1) } })]} /></>} />
       {loading && !data ? <ListState kind="loading" title="変更履歴を読み込んでいます" /> : null}
       {error ? <ListState kind="error" title="変更履歴を表示できませんでした" description={error} onRetry={() => void load()} /> : null}
       {data && data.total === 0 && !loading ? <ListState kind="empty" title="この期間の記録はありません" description="Googleへ送った変更（営業時間・プロフィール・口コミ返信）がここに残ります。" emptyPreset="readonly" /> : null}

@@ -91,7 +91,7 @@ function ErrorLine({ message }: { message: string }) {
 /* 送受信を止める・再開する。理由は必須。 */
 
 export function StopDialog({ account, onClose, onDone }: {
-  account: LineAccount | null
+  account: AccountDetailView | null
   onClose: () => void
   onDone: () => Promise<void> | void
 }) {
@@ -103,6 +103,8 @@ export function StopDialog({ account, onClose, onDone }: {
   const inputId = useId()
   useInvalidFocus(fieldErrors, { reason: inputId })
   const stopping = account?.isActive ?? true
+  const friendCount = account?.stats?.friendCount
+  const countKnown = typeof friendCount === 'number' && Number.isSafeInteger(friendCount) && friendCount >= 0
 
   const close = () => {
     if (busy) return
@@ -113,7 +115,7 @@ export function StopDialog({ account, onClose, onDone }: {
   }
 
   const run = async (stepUpToken?: string) => {
-    if (!account) return
+    if (!account || (stopping && !countKnown)) return
     const trimmed = reason.trim()
     if (!trimmed) {
       setFieldErrors({ reason: '理由を入れてください。あとから「なぜ止めたか」を追えるようにします。' })
@@ -159,7 +161,7 @@ export function StopDialog({ account, onClose, onDone }: {
         onCancel={close}
         actions={<>
           <Button type="button" onClick={close} disabled={busy}>キャンセル</Button>
-          <Button type="button" variant={stopping ? 'danger' : 'primary'} onClick={() => void run()} disabled={busy} busy={busy} busyLabel="処理中…">
+          <Button type="button" variant={stopping ? 'danger' : 'primary'} onClick={() => void run()} disabled={busy || (stopping && !countKnown)} busy={busy} busyLabel="処理中…">
             {stopping ? '送受信を止める' : '送受信を再開する'}
           </Button>
         </>}
@@ -169,6 +171,10 @@ export function StopDialog({ account, onClose, onDone }: {
             ? '止めているあいだ、配信も受信もしません。予約した配信は送られません。'
             : '再開の前にLINEとの接続を確かめます。止めているあいだに予約していた配信は、自動で送り直しません。'}
         </Notice>
+        {stopping && (countKnown ? <p className="text-body">登録されている友だち：{friendCount.toLocaleString('ja-JP')}人</p> : <Notice tone="warn">
+          友だちの人数を確認できません。読み直してから停止してください。
+          <Button type="button" variant="secondary" disabled={busy} onClick={() => { close(); void onDone() }}>読み直す</Button>
+        </Notice>)}
         <Field label={stopping ? '止める理由（必須）' : '再開する理由（必須）'} htmlFor={inputId} error={fieldErrors.reason}>
           <SaveErrorField names={["reason"]}><TextField
             id={inputId}

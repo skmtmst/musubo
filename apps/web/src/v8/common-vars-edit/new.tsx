@@ -548,10 +548,12 @@ export default function NewCommonVarV8() {
                 note={entry.desc}
                 icon={<Icon size={16} aria-hidden="true" />}
                 onChange={() => {
-                  setType(entry.key)
-                  setValue('')
+                  if (type !== entry.key) {
+                    setType(entry.key)
+                    setValue('')
+                    setSecretWarningFields(null)
+                  }
                 }}
-                onClick={() => setValue('')}
               />
             )
           })}

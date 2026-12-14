@@ -48,12 +48,27 @@ export default function scanDetailSurfaces() {
       if (!actions) fail('detail-footer', '共通の操作帯を使っていない')
       else {
         const rect = footer.getBoundingClientRect()
+        const stacked = actions.getAttribute('data-action-layout') === 'stacked'
         const buttons = [...actions.querySelectorAll('button,a[href]')].filter(visible)
         const menu = buttons.filter(button => button.hasAttribute('data-row-menu'))
         const controls = buttons.filter(button => !menu.includes(button))
         const bounds = buttons.map(button => button.getBoundingClientRect())
-        if (Math.abs(rect.height - 64) > .1 || menu.length > 1 || controls.length > 2 || buttons.length === 0 || bounds.some(box => box.top < rect.top - 1 || box.bottom > rect.bottom + 1 || box.left < rect.left - 1 || box.right > rect.right + 1) || bounds.some(box => Math.abs((box.top + box.bottom) / 2 - (rect.top + rect.bottom) / 2) > 1)) fail('detail-footer', { height: rect.height, controls: controls.length, menu: menu.length })
-        for (let i = 1; i < bounds.length; i++) if (bounds[i].left < bounds[i - 1].right - 1) fail('detail-footer-overlap', buttons.map(button => button.textContent))
+        if ((!stacked && Math.abs(rect.height - 64) > .1) || menu.length > 1 || controls.length > 2 || buttons.length === 0 || bounds.some(box => box.top < rect.top - 1 || box.bottom > rect.bottom + 1 || box.left < rect.left - 1 || box.right > rect.right + 1) || (!stacked && bounds.some(box => Math.abs((box.top + box.bottom) / 2 - (rect.top + rect.bottom) / 2) > 1))) fail('detail-footer', { height: rect.height, controls: controls.length, menu: menu.length })
+        if (stacked) {
+          // 共通の口で明示した縦積みだけ。横位置が同じでも、上下の矩形は重ねない。
+          for (let i = 1; i < bounds.length; i++) if (bounds[i].top < bounds[i - 1].bottom) fail('detail-footer-overlap', buttons.map(button => button.textContent))
+          const panelBox = panel.getBoundingClientRect()
+          if (rect.top < panelBox.top - 1 || rect.bottom > panelBox.bottom + 1 || rect.left < panelBox.left - 1 || rect.right > panelBox.right + 1 || rect.top < -1 || rect.bottom > innerHeight + 1 || rect.left < -1 || rect.right > innerWidth + 1) fail('detail-footer', '縦積みの帯が詳細面・画面からはみ出す')
+          for (const button of buttons) {
+            const box = button.getBoundingClientRect()
+            // overflow/clip-pathで切れたり別の要素に覆われたりしていないことを四隅と中央で測る。
+            const inset = Math.min(5, box.width / 4, box.height / 4)
+            const points = [[box.left + inset, box.top + inset], [box.right - inset, box.top + inset], [box.left + inset, box.bottom - inset], [box.right - inset, box.bottom - inset], [(box.left + box.right) / 2, (box.top + box.bottom) / 2]]
+            if (button.scrollWidth > button.clientWidth + 1 || button.scrollHeight > button.clientHeight + 1 || points.some(([x, y]) => !button.contains(document.elementFromPoint(x, y)))) fail('detail-footer-clipped', button.textContent)
+          }
+        } else {
+          for (let i = 1; i < bounds.length; i++) if (bounds[i].left < bounds[i - 1].right - 1) fail('detail-footer-overlap', buttons.map(button => button.textContent))
+        }
         const primary = controls.filter(button => button.getAttribute('data-variant') === 'primary')
         if (primary.length > 1 || primary.length === 1 && primary[0] !== controls.at(-1)) fail('detail-footer-order', controls.map(button => button.textContent))
       }

@@ -1,7 +1,9 @@
 'use client'
 
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
+
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
-import SegmentedControl from '@/components/shared/segmented'
+
 import { DetailContent, DetailField } from '@/components/shared/detail-content'
 import { formatYen } from '@line-crm/shared';
 
@@ -16,13 +18,11 @@ import TruncatedText from '@/components/shared/truncated-text'
 import DetailPanel, { useDetailPanelUrl } from '@/components/shared/detail-panel';
 
 
-
-
 import { useFolderMove } from '@/components/shared/use-folder-move';
 import { moveConversionToFolder } from '@/lib/move-to-folder';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'next/navigation';
-import { Banknote, Bookmark, CircleOff, CirclePause, Download, FilePen, KeyRound, Pause, Play, Plus, Target, TriangleAlert, Trophy, Unplug } from 'lucide-react'
+import { Banknote, CircleOff, CirclePause, Download, FilePen, KeyRound, Pause, Play, Plus, Target, TriangleAlert, Trophy, Unplug } from 'lucide-react';
 
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation';
 import { ListPage } from '@/components/templates';
@@ -901,31 +901,20 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
 
   /* ===== 道具の段 ===== */
   /* 1152 の板は札を2つ（動いている・止めている）だけ。ほかの状態は「よく使う絞り込み」から選ぶ。 */
-  const chipList = narrow || (role !== null && !canEdit) ? CHIPS.slice(0, 2) : CHIPS
-  const filterChips = (
-    <SegmentedControl<StatusFilter> aria-label="状態で絞り込む" fit="content" value={status} onClear={() => setStatus('all')} onChange={setStatus}
-      options={[{ value: 'all', label: 'すべて' }, ...chipList.map((chip) => ({ value: chip.value, label: chip.value === 'unused' ? '使っていない' : chip.label, title: chip.label, ariaLabel: stateCounts?.[chip.value] === undefined ? chip.label : `${chip.label} ${formatNumber(stateCounts[chip.value])}`, count: stateCounts?.[chip.value] }))]} />
-  )
+  const filterChips = favoriteFilterChoices<StatusFilter>({ id: "filterChips", label: "状態で絞り込む", defaultValue: "all", value: status, options: [{ value: 'all', label: 'すべて' }, ...CHIPS.map((chip) => ({ value: chip.value, label: chip.value === 'unused' ? '使っていない' : chip.label, title: chip.label, ariaLabel: stateCounts?.[chip.value] === undefined ? chip.label : `${chip.label} ${formatNumber(stateCounts[chip.value])}`, count: stateCounts?.[chip.value] }))], onChange: setStatus, onClear: () => setStatus('all') })
   const sortBox = (
     <>
       <SortSelect value={sort} onChange={(value) => setSort(value as PointSort)} options={SORT_OPTIONS} label="並び：" />
     </>
   )
-  const savedBox = (
-    <SaveErrorField names={["status","sort"]}><Select size="content" icon={<Bookmark size={16} aria-hidden="true" />} showChevron={false}
-        aria-label="よく使う絞り込み"
-        value={status === 'all' ? '' : status}
-        onChange={(value) => {
-          if (value.startsWith('sort:')) setSort(value.slice(5) as PointSort)
-          else setStatus((value || 'all') as StatusFilter)
-        }}
-        options={[
+  const savedBox = ((group) => ({ ...group, active: false, items: group.items.filter(item => item.id.startsWith('sort:')).map(item => ({ ...item, isDefault: true })) }))(favoriteFilterChoices({ id: "savedBox", label: "追加条件", defaultValue: "", value: `sort:${sort}`, options: [
           { value: '', label: 'よく使う絞り込み' },
           ...CHIPS.map((chip) => ({ value: chip.value, label: `${chip.label}だけ` })),
           ...(role !== null && !canEdit ? SORT_OPTIONS.map((option) => ({ value: `sort:${option.value}`, label: `並び：${option.label}` })) : []),
-        ]}
-      /></SaveErrorField>
-  )
+        ], onChange: (value) => {
+          if (value.startsWith('sort:')) setSort(value.slice(5) as PointSort)
+          else setStatus((value || 'all') as StatusFilter)
+        } }))
   const perPageBox = <PageSizeSelect value={pageSize} onChange={setPageSize} options={[10, 20, 50]} label={null} />
   const notice = (
     null
@@ -942,10 +931,10 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
       <ListToolbarFrame layout="stacked">
         <ListToolbarRow>
           <ListToolbarSearchSlot width={160} search={{ placeholder: '成果地点の名前で探す', label: '成果地点の名前で探す', value: query, onChange: setQuery }} />
-          {filterChips}
+
         </ListToolbarRow>
         <ListToolbarRow>
-          <ListToolbarEnd>{savedBox}{canEdit ? sortBox : null}{perPageBox}</ListToolbarEnd>
+          <ListToolbarEnd><FavoriteFiltersMenu groups={[filterChips, savedBox]} />{canEdit ? sortBox : null}{perPageBox}</ListToolbarEnd>
         </ListToolbarRow>
       </ListToolbarFrame>
     </div>
@@ -995,7 +984,6 @@ function ConversionList({ accountId, editId, embedded }: { accountId: string | n
         <p className={styles.secretBox} role="status">{`発行した鍵（この表示でだけ見られます。連携先へ渡してください）：${issuedSecret}`}</p>
       ) : null}
       {ingestError ? <Notice tone="danger" >{ingestError}</Notice> : null}
-
 
 
 </DetailContent>

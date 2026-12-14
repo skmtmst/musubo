@@ -1,10 +1,13 @@
 'use client'
 import { describeApiFailure } from '@/components/shared/api-error-message'
+import { DialogColumns } from '@/components/shared/dialog'
 import { requiredText } from '@/lib/form-requirement'
+import { missingInputsReason } from '@/lib/required-input-reason'
+import { focusFieldById } from '@/lib/use-form-errors'
 const projectNameRequirement = requiredText('プロジェクト名を入力してください')
 
 import { Archive, Plus, Upload } from 'lucide-react'
-import { useContext, useEffect, useId, useLayoutEffect, useState } from 'react'
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import Button from '@/components/shared/button'
 import MediaSlot from '@/components/shared/media-slot'
 import Notice from '@/components/shared/notice'
@@ -53,9 +56,12 @@ export function CreateProjectDialogV8({ open, project = null, busy, error, onSub
   onRequestClose?: () => void
 }) {
   const uid = useId()
+  const submitButtonRef = useRef<HTMLButtonElement>(null)
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [localError, setLocalError] = useState('')
+  /* 押せる保存で名前が足りない時は欄の赤字だけ（窓の「失敗」の帯は送る時の誤り・通信の失敗だけに使う）。 */
+  const [nameMissingShown, setNameMissingShown] = useState(false)
   const depth = useContext(OverlayDepthContext)
   const dirty = name !== (project?.name ?? '') || description !== (project?.description ?? '')
   const guard = useUnsavedGuard({ dirty: !onDraftChange && open && (dirty || Boolean(busy)), busy: open && busy, onDiscard: onCancel })
@@ -69,15 +75,31 @@ export function CreateProjectDialogV8({ open, project = null, busy, error, onSub
     setName(project?.name ?? '')
     setDescription(project?.description ?? '')
     setLocalError('')
+    setNameMissingShown(false)
   }, [open, project])
 
+  /*
+   * 押せる保存：プロジェクト名が空でも［作って開く］［変更を保存］を押せ、
+   * 押すと作らずに名前の欄を赤くして移り、「保存できません。プロジェクト名を入れてください。」を出す。
+   */
+  const nameMissingInput = {
+    reason: busy ? null : missingInputsReason([{ label: 'プロジェクト名', value: name }]),
+    onPress: () => {
+      setLocalError('')
+      setNameMissingShown(true)
+      focusFieldById(`${uid}-name`)
+    },
+  }
   const submit = () => {
     if (busy) return
     const trimmed = name.trim()
-    if (projectNameRequirement.check(name)) return setLocalError(projectNameRequirement.check(name)!)
+    if (projectNameRequirement.check(name)) return
     if (trimmed.length > 100) return setLocalError('プロジェクト名は100文字以内で入力してください')
     setLocalError('')
     onSubmit({ name: trimmed, description: description.trim() })
+  }
+  const triggerPrimaryAction = () => {
+    submitButtonRef.current?.click()
   }
 
   return (<>
@@ -93,15 +115,26 @@ export function CreateProjectDialogV8({ open, project = null, busy, error, onSub
       actions={(
           <>
             <Button onClick={close} disabled={busy}>キャンセル</Button>
-            {/* 入力不足は押した後に欄で知らせ、保存は行わない。 */}
-            <Button widthReserve="idle" variant="primary" onClick={submit} disabled={busy} busy={busy} busyLabel="保存しています…">
+            {/* W7Z57: 名前が空のまま作らせない。 */}
+            <Button ref={submitButtonRef} widthReserve="idle" variant="primary" onClick={submit} disabled={busy} missingInput={nameMissingInput} busy={busy} busyLabel="保存しています…">
               {project ? '変更を保存' : <><Plus aria-hidden="true" className={styles.icon} />作って開く</>}
             </Button>
         </>
       )}
     >
-        <form className={styles.form} onSubmit={(event) => { event.preventDefault(); submit() }}>
-          <div className={styles.field}><Field label="プロジェクト名" htmlFor={`${uid}-name`} requirement={projectNameRequirement} error={localError || undefined}><SaveErrorField names={["name"]}><TextField
+        <form
+          className={styles.form}
+          onSubmit={(event) => {
+            event.preventDefault()
+            triggerPrimaryAction()
+          }}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.keyCode === 229 || !(event.target instanceof HTMLInputElement)) return
+            event.preventDefault()
+            triggerPrimaryAction()
+          }}
+        >
+          <div className={styles.field}><Field label="プロジェクト名" htmlFor={`${uid}-name`} requirement={projectNameRequirement} error={localError || (nameMissingShown ? projectNameRequirement.check(name) : null) || undefined}><SaveErrorField names={["name"]}><TextField
               id={`${uid}-name`}
               value={name}
               maxLength={100}
@@ -238,7 +271,7 @@ export function UploadDialogV8({ open, onClose, onDone, projectId: initialProjec
       actions={(
           <>
             <Button onClick={close} disabled={uploading}>キャンセル</Button>
-            <Button variant="primary" onClick={() => void takeIn()} disabled={Boolean(loadError) || loading || uploading} title={loading ? 'プロジェクトを読み込んでいます。' : loadError ? 'プロジェクトを読み込んでから取り込んでください。' : uploadProjectRequirement.check(projectId) ?? (!file ? '取り込む画像を選んでください。' : undefined)} busy={uploading} busyLabel="取り込み中…">
+            <Button variant="primary" onClick={() => void takeIn()} disabled={Boolean(loadError) || loading || uploading || noProject} title={loading ? 'プロジェクトを読み込んでいます。' : loadError ? 'プロジェクトを読み込んでから取り込んでください。' : uploadProjectRequirement.check(projectId) ?? (!file ? '取り込む画像を選んでください。' : undefined)} busy={uploading} busyLabel="取り込み中…">
               <Upload aria-hidden="true" className={styles.icon} />取り込む
             </Button>
         </>
@@ -266,32 +299,37 @@ export function UploadDialogV8({ open, onClose, onDone, projectId: initialProjec
           <p className={styles.note}>まずプロジェクトを作ってください。画像はプロジェクトの中に入ります。</p>
         ) : (
           <>
-            <div className={styles.field}><Field label="入れるプロジェクト" requirement={uploadProjectRequirement} error={attempted ? uploadProjectRequirement.check(projectId) : undefined} htmlFor={`${uid}-project`}><div className={styles.full}>
-                <SaveErrorField names={["projectId","project_id"]}><EntitySelect
-                  kind="hq_project" aria-label="入れるプロジェクト"
-                  size="full"
-                  id={`${uid}-project`}
-                  value={projectId}
-                  disabled={loading}
-                  onChange={setProjectId}
-                  options={projects.map((p) => ({ ...entityOptionMetadata(p), value: p.id, label: p.name }))}
-                /></SaveErrorField>
-              </div></Field></div>
-            <SaveErrorField names={["filePreview","file_preview"]}><MediaSlot
-              title="画像を追加"
-              invalid={attempted && !file}
-              error={attempted && !file ? '取り込む画像を選んでください。' : undefined}
-              previewAlt={file?.name}
-              value={filePreview}
-              fit="contain"
-              accept={BANNER_UPLOAD_ACCEPT.join(',')}
-              /* 絵 ：大きさの上限も形式と同じ行に書く（「？」に隠さない）。 */
-              maxBytes={BANNER_UPLOAD_MAX_BYTES}
-              busy={uploading}
-              onFile={(next) => pickFile(next)}
-              onRemove={() => setFile(null)}
-            /></SaveErrorField>
-            {file ? <p className={styles.dropText} ><TruncatedText value={String(file.name ?? '')} /></p> : null}
+              <DialogColumns summary={<div className={styles.form}>
+                <div className={styles.field}><Field label="入れるプロジェクト" requirement={uploadProjectRequirement} error={attempted ? uploadProjectRequirement.check(projectId) : undefined} htmlFor={`${uid}-project`}><div className={styles.full}>
+                  <SaveErrorField names={["projectId", "project_id"]}><EntitySelect
+                    kind="hq_project" aria-label="入れるプロジェクト"
+                    size="full"
+                    id={`${uid}-project`}
+                    value={projectId}
+                    disabled={loading}
+                    onChange={setProjectId}
+                    options={projects.map((p) => ({ ...entityOptionMetadata(p), value: p.id, label: p.name }))}
+                  /></SaveErrorField>
+                </div></Field></div>
+              </div>}>
+                <div className={styles.form}>
+                  <SaveErrorField names={["filePreview", "file_preview"]}><MediaSlot
+                    title="画像を追加"
+                    invalid={attempted && !file}
+                    error={attempted && !file ? '取り込む画像を選んでください。' : undefined}
+                    previewAlt={file?.name}
+                    value={filePreview}
+                    fit="contain"
+                    accept={BANNER_UPLOAD_ACCEPT.join(',')}
+                    /* 絵 ：大きさの上限も形式と同じ行に書く（「？」に隠さない）。 */
+                    maxBytes={BANNER_UPLOAD_MAX_BYTES}
+                    busy={uploading}
+                    onFile={(next) => pickFile(next)}
+                    onRemove={() => setFile(null)}
+                  /></SaveErrorField>
+                  {file ? <p className={styles.dropText} ><TruncatedText value={String(file.name ?? '')} /></p> : null}
+                </div>
+              </DialogColumns>
           </>
         )}
     </BannerDialogFrame>

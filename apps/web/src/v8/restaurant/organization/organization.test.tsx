@@ -205,3 +205,12 @@ it('担当の役割は日本語で示し、保存用の役割IDは保つ', async
 })
 
 afterEach(() => { verifiedStaffRole(null) })
+
+// 内容の操作名を並べる列は、行末の「…」用の見出しとして隠さない。
+it('権限マトリクスの操作の見出しは見せる', async () => {
+  render(<OrganizationV8 />)
+  const table = await screen.findByRole('table', { name: '権限マトリクス' })
+  const head = within(table).getByRole('columnheader', { name: '操作' })
+  expect(head.querySelector('.sr-only')).toBeNull()
+  expect(head.querySelector('[data-truncated-text]')?.textContent).toBe('操作')
+})

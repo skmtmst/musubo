@@ -1,5 +1,7 @@
 'use client'
 
+import PagePending from '@/components/templates/page-pending'
+
 import { formatTime, formatYmd } from '@/lib/format'
 
 import { Suspense, useCallback, useEffect, useState } from 'react'
@@ -7,7 +9,7 @@ import { createPortal } from 'react-dom'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { api, type OpsApplication } from '@/lib/api'
 import { japaneseDetailOf } from '@/components/shared/api-error-message'
-import ListState from '@/components/shared/list-state'
+import TargetMissing from '@/components/shared/target-missing'
 import Notice from '@/components/shared/notice'
 import { useOverlayFocus, useOverlayLayer } from '@/components/shared/overlay-utils'
 import { PageFrame } from '@/components/templates/page-frame'
@@ -35,7 +37,7 @@ export const shortDateTime = (value: string) => {
 }
 
 export default function OpsApplicationDetail() {
-  return <Suspense fallback={<PageFrame kind="detail" boardId="g6NuH" standalone><ListState kind="loading" title="申込を読み込んでいます" /></PageFrame>}><Detail /></Suspense>
+  return <Suspense fallback={<PagePending title="申込の詳細" loadingTitle="申込を読み込んでいます" />}><Detail /></Suspense>
 }
 
 function Detail() {
@@ -128,11 +130,17 @@ function Detail() {
   const writer = access === 'writer'
   const unknown = access === 'unknown'
 
+  if (!id) return <TargetMissing pageHeading kind="unspecified" title="申込が指定されていません"
+    description="申込の一覧から選び直してください。" backHref="/ops/applications" backLabel="申込一覧へ戻る" />
+  if (loading || !application) return <PagePending title="申込の詳細" failed={!loading}
+    loadingTitle="申込を読み込んでいます" errorTitle="申込を表示できませんでした"
+    description={error && error !== '申込を読み込めませんでした' ? error : undefined} onRetry={() => void load()} />
+
   return <PageFrame kind="detail" boardId="g6NuH" standalone>
     <article className={styles.panel}>
       {error ? <Notice tone="danger" message={error} /> : null}
       {message ? <Notice tone={message.includes('失敗') ? 'warn' : 'success'} message={message} /> : null}
-      {loading ? <ListState kind="loading" title="申込を読み込んでいます" /> : !application ? <ListState kind="error" title="申込を表示できませんでした" description={error} onRetry={() => void load()} /> : <>
+      <>
         <header className={styles.heading}>
           <div><h1>{application.company_name}</h1><p>受付日 {dateTime(application.created_at)}</p></div>
           <span className={styles.status} data-status={application.status}>{statusLabel[application.status]}</span>
@@ -176,7 +184,7 @@ function Detail() {
                   setConfirmOpen(true)
                 }}>承認して招待メールを送る</Button>}
         </div>
-      </>}
+      </>
     </article>
     <ApprovalConfirm open={confirmOpen} application={application} busy={busy}
       conditions={applicableConditions} selectedConditionId={selectedConditionId}

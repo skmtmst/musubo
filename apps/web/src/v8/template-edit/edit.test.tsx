@@ -8,7 +8,7 @@ import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
  */
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { fireEvent, screen, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.hoisted(() => {
@@ -823,6 +823,19 @@ afterEach(() => { verifiedStaffRole(null) })
 describe('クーポンの同じ編集画面と公開の失敗', () => {
   const payload = { title: '昔の券', description: '元の説明', instructions: '元のガイド', startsAt: '2026-01-01T00:00', endsAt: '2027-01-01T00:00', maxUsesPerFriend: 3, oncePerFriend: true, visibility: 'link', imageUrl: 'https://example.com/old.png', imageMediaId: 'media-old', imageMediaKind: 'image', useActions: [{ type: 'tag_add', tagId: 'tag-old', unknown: '保持' }], legacyNote: '保持', folder: '旧名' }
   const asset = { id: 'coupon-old', lineAccountId: 'account-a', kind: 'coupon', name: '昔の管理名', payload, folderId: 'asset-folder-1', publishedVersion: 2, draftRevision: 0 }
+  it('クーポンを編集：クーポン名を空にしても押せ、押すと送らずに「保存できません」と赤枠を出してクーポン名へ移る', async () => {
+    assetsList.mockResolvedValue({ success: true, data: [asset] })
+    await mount('kind=coupon&id=coupon-old')
+    type(screen.getByLabelText('クーポン名'), '')
+    const primary = screen.getAllByRole('button').find(button => button.getAttribute('data-variant') === 'primary' && /保存/.test(button.textContent ?? '')) as HTMLButtonElement
+    expect(primary.disabled).toBe(false)
+    await act(async () => { fireEvent.click(primary) })
+    await flush()
+    expect(assetsUpdate).not.toHaveBeenCalled(); expect(assetsPublish).not.toHaveBeenCalled()
+    expect(missingLine()?.textContent).toBe('保存できません。クーポン名を入れてください。')
+    expect(screen.getByLabelText('クーポン名').getAttribute('aria-invalid')).toBe('true')
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('クーポン名')))
+  })
   it('一覧からの編集も同じ画面で、旧回数・処理・画像・未知の値を失わず保存する', async () => {
     assetsList.mockResolvedValue({ success: true, data: [asset] })
     assetsUpdate.mockResolvedValue({ success: true, data: { ...asset, draftRevision: 1 } })
@@ -937,15 +950,56 @@ describe('クーポンの同じ編集画面と公開の失敗', () => {
   })
 })
 
-it.each(['', 'kind=coupon', 'kind=research'])('必須が空の主保存は押せず、下書きの欄検証の入口は保つ: %s', async query => {
-  await mount(query);
-  const save = screen.getByRole('button', { name: '保存して公開' }) as HTMLButtonElement;
-  expect(save.disabled).toBe(true);
-  expect(screen.getByRole('button', { name: '下書きを保存' }).hasAttribute('disabled')).toBe(false);
-  const expectedReason = query === 'kind=coupon' ? 'クーポン名を入力してください。' : 'テンプレート名を入力してください。';
-  expect(save.getAttribute('aria-description')).toBe(expectedReason);
-  expect(screen.queryByText(expectedReason)).toBeNull();
-  fireEvent.click(save);await flush();expect(templatesApi.create).not.toHaveBeenCalled();expect(assetsCreate).not.toHaveBeenCalled();
+/* 押せる保存：メッセージを作る画面は必須が空でも主保存を押せ、押すと送らずに止める。 */
+it('メッセージを作るは必須が空でも主保存を押せ、押すと送らずに「保存できません」と名前・本文の欄を赤くする', async () => {
+  await mount('')
+  const save = screen.getByRole('button', { name: '保存して公開' }) as HTMLButtonElement
+  expect(save.disabled).toBe(false)
+  expect(save.getAttribute('aria-description')).toBeNull()
+  expect(screen.queryByRole('alert')).toBeNull()
+  await act(async () => { fireEvent.click(save) })
+  await flush()
+  expect(templatesApi.create).not.toHaveBeenCalled(); expect(templatesApi.update).not.toHaveBeenCalled(); expect(templatesApi.publish).not.toHaveBeenCalled()
+  expect(screen.getByText('保存できません。テンプレート名・本文を入れてください。').getAttribute('role')).toBe('alert')
+  expect(document.getElementById('te-name')?.getAttribute('aria-invalid')).toBe('true')
+  expect(document.getElementById('te-name-error')?.textContent).toBe('テンプレート名を入力してください。')
+  expect(screen.getByText(/2か所直してください/)).toBeTruthy()
+  type(document.getElementById('te-name')!, '予約前日のご案内')
+  expect(screen.getByText('保存できません。本文を入れてください。')).toBeTruthy()
+})
+
+/* 押せる保存を当てた店の画面ごとの確かめ：押せる・押すと送らず「保存できません」と赤枠・最初の欄へ移る。 */
+const missingLine = () => document.querySelector('[role="alert"][data-missing-input]')
+it('メッセージを編集：名前を空にしても押せ、押すと送らずに「保存できません」と名前の赤枠を出して名前へ移る', async () => {
+  templatesApi.get.mockResolvedValue(detail())
+  await mount('id=template-1')
+  type(document.getElementById('te-name')!, '')
+  const save = screen.getByRole('button', { name: '保存して公開' }) as HTMLButtonElement
+  expect(save.disabled).toBe(false)
+  expect(save.getAttribute('aria-description')).toBeNull()
+  await act(async () => { fireEvent.click(save) })
+  await flush()
+  expect(templatesApi.update).not.toHaveBeenCalled(); expect(templatesApi.publish).not.toHaveBeenCalled()
+  expect(missingLine()?.textContent).toBe('保存できません。テンプレート名を入れてください。')
+  expect(document.getElementById('te-name')?.getAttribute('aria-invalid')).toBe('true')
+  await waitFor(() => expect(document.activeElement).toBe(document.getElementById('te-name')))
+})
+
+it.each([
+  ['クーポンを作る', 'kind=coupon', 'クーポン名'],
+  ['リサーチを作る', 'kind=research', 'テンプレート名'],
+])('%s：必須が空でも主保存を押せ、押すと送らずに「保存できません」と足りない欄の赤枠を出して最初の欄へ移る', async (_screen, query, firstLabel) => {
+  await mount(query)
+  const save = screen.getByRole('button', { name: '保存して公開' }) as HTMLButtonElement
+  expect(save.disabled).toBe(false)
+  expect(screen.getByRole('button', { name: '下書きを保存' }).hasAttribute('disabled')).toBe(false)
+  await act(async () => { fireEvent.click(save) })
+  await flush()
+  expect(templatesApi.create).not.toHaveBeenCalled(); expect(assetsCreate).not.toHaveBeenCalled(); expect(assetsPublish).not.toHaveBeenCalled()
+  expect(missingLine()?.textContent).toMatch(new RegExp(`^保存できません。${firstLabel}`))
+  const first = screen.getByLabelText(firstLabel)
+  expect(first.getAttribute('aria-invalid')).toBe('true')
+  await waitFor(() => expect(document.activeElement).toBe(first))
 })
 
 it.each(['rich_message', 'research'])('%s の「保存して公開」は下書き作成後にその版を公開する', async kind => {

@@ -407,8 +407,6 @@ app.route('/', liffNotificationPreferences);
 app.route('/', affiliateSelfRoutes);
 app.route('/', affiliatePayouts);
 
-app.use('*', timingHandler());
-
 
 app.route('/', webhooks);
 app.route('/', publicApi);

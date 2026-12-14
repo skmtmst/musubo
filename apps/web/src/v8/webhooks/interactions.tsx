@@ -1,4 +1,6 @@
 'use client'
+
+import { favoriteFilterActions } from '@/components/shared/favorite-filters-menu';
 import { FolderDotName } from '@/components/shared/folder-dot'
 import { useListUrlValue } from '@/components/shared/list-url-state'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -16,7 +18,7 @@ import StatusBadge, { type StatusBadgeTone } from '@/components/shared/status-ba
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import Dialog, { DialogActions } from '@/components/shared/dialog'
-import { ListFilterActions } from '@/components/shared/list-toolbar'
+
 import { DialogFormRow } from '@/components/shared/dialog-form-row'
 import { LogEntryCopy } from '@/components/shared/log-entry-details'
 import { LogRecordJson } from '@/v8/log-record'
@@ -347,14 +349,12 @@ export default function WebhooksInteractionsV8() {
 
   /* 絞り込みの札は文字と数だけ（意味のない印は付けない・絵 ）。 */
   const chip = (label: string, count: number, current: boolean, select: () => void) => ({ label, count: loaded ? count : undefined, current, onClick: () => { select(); setPage(1) } })
-  const chips = (
-    <ListFilterActions label="向きと結果で絞り込む" items={[
+  const chips = favoriteFilterActions({ id: "chips", label: "向きと結果で絞り込む", items: ([
       chip('すべて', summary.total, direction === 'all' && status === 'all', () => { setDirection('all'); setStatus('all') }),
       chip('送った', summary.outgoing, direction === 'outgoing' && status === 'all', () => { setDirection('outgoing'); setStatus('all') }),
       chip('受け取った', summary.incoming, direction === 'incoming' && status === 'all', () => { setDirection('incoming'); setStatus('all') }),
       chip('失敗', summary.failed, status === 'failed', () => { setDirection('all'); setStatus('failed') }),
-    ]} />
-  )
+    ]).map((item, index) => ({ ...item, isDefault: index === 0 })) })
   /* 期間は絵に無い。消さずに、道具の段の右の空いた所へ小さく置く（件数はページ送りの段へ）。 */
   const trailing = (
     <>
@@ -492,7 +492,7 @@ export default function WebhooksInteractionsV8() {
         {notice ? <div className={styles.noticeRow}><Notice tone="danger" message={notice} onClose={() => setNotice('')} /></div> : null}
         <ListToolbar
           search={{ placeholder: '送り先・友だちで探す', label: '送り先・友だちで探す', width: 240, value: search, onChange: (value) => { setSearch(value); setPage(1) } }}
-          filters={chips}
+          favoriteFilters={{ groups: [chips] }}
           trailing={trailing}
         />
       </>}

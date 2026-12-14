@@ -1,5 +1,7 @@
 'use client'
 
+import FavoriteFiltersMenu from '@/components/shared/favorite-filters-menu'
+
 import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import { canManageRole, isOwnerRole, useStaffRole } from '@/lib/staff-role'
 import { LogEntryCopy } from '@/components/shared/log-entry-details'
@@ -24,12 +26,12 @@ import { DataTable, TableHeadRow, Th, Tr, Td } from '@/components/shared/table'
 import StatusBadge from '@/components/shared/status-badge'
 import Button from '@/components/shared/button'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
-import FilterChip from '@/components/shared/filter-chip'
+
 import KpiBand from '@/components/shared/kpi-band'
 import KpiCard from '@/components/shared/kpi-card'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
-import Pagination from '@/components/shared/pagination'
+import Pagination, { paginationSummary } from '@/components/shared/pagination'
 import SearchField from '@/components/shared/search-field'
 import Select from '@/components/shared/select'
 import { api, fetchApi, type EcNotificationRun } from '@/lib/api'
@@ -137,7 +139,6 @@ export default function RunsTab({ lineAccountId, mode }: { lineAccountId: string
   }), [])
 
 
-
   useEffect(() => {
     setPage(1); setQuery(''); setFilter('all'); setRecipientFilter('all'); setPeriodFilter('all'); setDetailId(null)
   }, [lineAccountId, mode])
@@ -207,7 +208,7 @@ export default function RunsTab({ lineAccountId, mode }: { lineAccountId: string
           { value: 'all', label: 'すべての期間' }, { value: '24h', label: '24時間以内' }, { value: '7d', label: '7日以内' }, { value: '30d', label: '30日以内' },
         ]} /></SaveErrorField>
       </div>
-      {mode === 'history' ? <FilterChip selected={filter === 'clicked'} onChange={() => setFilter(filter === 'clicked' ? 'all' : 'clicked')}>クリック記録あり</FilterChip> : null}
+      {mode === 'history' ? <FavoriteFiltersMenu groups={[{ id: 'result', heading: '結果', items: [{ id: 'clicked', label: 'クリック記録あり', selected: filter === 'clicked', onSelect: () => setFilter(filter === 'clicked' ? 'all' : 'clicked') }] }]} /> : null}
       <span className={styles.runSpacer} />
       <Button onClick={() => load()} busyLabel="処理中…"><RotateCw size={16} aria-hidden="true" />記録を再読み込み</Button>
     </div>
@@ -255,12 +256,9 @@ export default function RunsTab({ lineAccountId, mode }: { lineAccountId: string
 
     {visibleState === 'ready' && items.length > 0 ? (
       <>
-        <p className={styles.minor}>{`このページ内の絞り込み：${formatNumber(visibleItems.length)}件（対象 ${formatNumber(items.length)}件）`}</p>
-        {mode === 'failures'
-          ? <Notice tone="info" icon={null}>個人の既読は見られません。試行回数と次の再試行予定は送信台帳の記録を表示します。検索と絞り込みは表示中のページの中だけに効きます。</Notice>
-          : <p className={styles.minor}>表示中の20件を絞り込み</p>}
+        {mode === 'failures' ? <Notice tone="info" icon={null}>個人の既読は見られません。試行回数と次の再試行予定は送信台帳の記録を表示します。検索と絞り込みは表示中のページの中だけに効きます。</Notice> : null}
         <Pagination page={page} pageCount={pageCount} onPageChange={setPage}
-          range={{ total, first: (page - 1) * PAGE_SIZE + 1, last: Math.min(page * PAGE_SIZE, total) }} />
+          summary={<><span>{paginationSummary(total, (page - 1) * PAGE_SIZE + 1, Math.min(page * PAGE_SIZE, total))}</span>{' '}<span>{`（このページ内の絞り込み：${formatNumber(visibleItems.length)}／${formatNumber(items.length)}件）`}</span></>} />
       </>
     ) : null}
 

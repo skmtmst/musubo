@@ -26,5 +26,5 @@ it('未知の席の種類をそのまま表示せず、更新後は席を表示�
   render(<View />);
   expect(screen.getByText(/席の種類を確認できません/)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '更新' }));
-  expect(screen.getByText('テーブル席（お店で決めます）')).toBeTruthy();
+  expect(screen.getByText('お席：テーブル席（お店で決めます）')).toBeTruthy();
 });

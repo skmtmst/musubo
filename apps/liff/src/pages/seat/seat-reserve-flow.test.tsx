@@ -169,7 +169,7 @@ describe('席の予約の流れ', () => {
     fireEvent.click(await screen.findByRole('radio', { name: '19:00 空きあり' }));
     fireEvent.click(screen.getByRole('button', { name: 'この時刻で進む' }));
     await screen.findByText('ご予約の内容');
-    expect(screen.getByText('テーブル席（お店で決めます）')).toBeTruthy();
+    expect(screen.getByText('お席：テーブル席（お店で決めます）')).toBeTruthy();
     expect(screen.getByText('・15分を過ぎてご連絡がない場合は、取り消しになることがあります')).toBeTruthy();
     fireEvent.change(screen.getByLabelText(/ご要望/), { target: { value: '記念日です' } });
     fireEvent.change(screen.getByLabelText('電話番号'), { target: { value: '090ー0000ー2222' } });

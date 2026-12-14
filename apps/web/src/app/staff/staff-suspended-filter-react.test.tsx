@@ -1,3 +1,5 @@
+import { within } from '@testing-library/react'
+import { favoriteFiltersMenu } from '@/test-utils/favorite-filters'
 // @vitest-environment happy-dom
 /*
  * 監査 R500: 無効にしたログインユーザーが一覧から消え、再有効化に戻れない。
@@ -121,7 +123,7 @@ async function renderList() {
 }
 
 async function chooseStatusFilter(label: string) {
-  fireEvent.click(screen.getByRole('button', { name: /^止めた / }))
+  fireEvent.click(within(favoriteFiltersMenu()).getByRole('menuitem', { name: /^止めた/ }))
 }
 
 describe('R500 無効にした人の再有効化', () => {

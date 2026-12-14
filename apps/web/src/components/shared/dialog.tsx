@@ -6,6 +6,7 @@ import { createPortal } from 'react-dom'
 import { Check, PanelsTopLeft, X } from 'lucide-react'
 import Button from './button'
 import IconButton from './icon-button'
+import { MissingInputHostLine, MissingInputHostProvider, useMissingInputHost } from './missing-input-host'
 import { OVERLAY_MODAL_OPEN_EVENT, OverlayDepthContext, useOverlayFocus, useOverlayLayer, useV8Leave } from './overlay-utils'
 import styles from './dialog.module.css'
 import { useFormInputDirty } from './form-input-dirty'
@@ -107,6 +108,11 @@ export type DialogProps = {
   confirmDisabledReason?: string
   /** 権限不足はTabで止まれるボタンと吹き出しにする。 */
   confirmLockedReason?: string
+  /**
+   * 押せる保存。渡した窓だけ、入力不足でも実行ボタンを押せる形にし、押すと実行せずに
+   * `onPress`（足りない欄を赤くして最初の欄へ移す）を呼んで「保存できません。〜」を出す（共通 Button の missingInput）。
+   */
+  confirmMissingInput?: { reason?: string | null; onPress: () => void }
   actionWidthReserve?: 'states' | 'idle'
   guideSlot?: string
   /** 広い画面用の案内を本文に置く場合、フッター側は狭い画面だけで使う。 */
@@ -204,6 +210,7 @@ export default function Dialog({
   confirmDisabled = false,
   confirmDisabledReason,
   confirmLockedReason,
+  confirmMissingInput,
   actionWidthReserve,
   guideSlot,
   guideSlotNarrow,
@@ -226,6 +233,7 @@ export default function Dialog({
 }: DialogProps) {
   const [automaticBusy, setAutomaticBusy] = useState(false)
   const [automaticError, setAutomaticError] = useState('')
+  const confirmMissingHost = useMissingInputHost()
   const automaticLock = useRef(false)
   const automaticGeneration = useRef(0)
   useEffect(() => {
@@ -391,36 +399,39 @@ export default function Dialog({
          * 実行ボタンの無い参照窓では「キャンセル」を出さない。閉じ方は右上の×
          * に一本化する（UI-25）。
          */
-        <div ref={footer == null ? actionWidths : undefined} className={styles.actions} data-dialog-actions data-dialog-action-pair>
-          {footerLead ? <span className={styles.footerLead}>{footerLead}</span> : null}
-          <span className={styles.buttonPair}>
-            <Button
-              data-dialog-action={primaryAction === 'cancel' ? 'primary' : 'secondary'}
-              variant={primaryAction === 'cancel' ? 'primary' : undefined}
-              className={styles.designButton}
-              widthReserve={actionWidthReserve}
-              ref={primaryAction === 'cancel' ? cancelRef : undefined}
-              onClick={discard.requestClose}
-              disabled={busy}
-            >
-              {cancelLabel}
-            </Button>
-            <Button
-              actionWording
-              data-guide-anchor={guideSlot}
-              data-guide-action-label={guideSlot ? confirmLabel : undefined}
-              data-dialog-action={confirmVariant === 'danger' || tone === 'destructive' ? 'danger' : primaryAction === 'cancel' ? 'secondary' : 'primary'}
-              variant={confirmVariant ?? (tone === 'destructive' ? 'danger' : primaryAction === 'cancel' ? 'secondary' : 'primary')}
-              className={styles.designButton}
-              widthReserve={actionWidthReserve}
-              onClick={runConfirm}
-              disabled={busy || confirmDisabled} aria-description={confirmDisabled && !confirmLockedReason ? confirmDisabledReason : undefined} lockedReason={confirmLockedReason} busy={busy} busyLabel={busyLabel}>
-              {!busy && !confirmRetry && confirmIcon && !isDeleteConfirmation(confirmLabel) ? <span className={styles.buttonIcon} aria-hidden="true">{confirmIcon}</span> : null}
-              {confirmRetry ? 'もう一度' : tone === 'destructive' && isDeleteConfirmation(confirmLabel) ? '削除する' : confirmLabel}
-            </Button>
-          </span>
-          {confirmDisabled && !busy && !confirmLockedReason && confirmDisabledReason ? <p className={styles.confirmReason} role="status">{confirmDisabledReason}</p> : null}
-        </div>
+        <MissingInputHostProvider host={confirmMissingHost}>
+          <div ref={footer == null ? actionWidths : undefined} className={styles.actions} data-dialog-actions data-dialog-action-pair>
+            {footerLead ? <span className={styles.footerLead}>{footerLead}</span> : null}
+            <span className={styles.buttonPair}>
+              <Button
+                data-dialog-action={primaryAction === 'cancel' ? 'primary' : 'secondary'}
+                variant={primaryAction === 'cancel' ? 'primary' : undefined}
+                className={styles.designButton}
+                widthReserve={actionWidthReserve}
+                ref={primaryAction === 'cancel' ? cancelRef : undefined}
+                onClick={discard.requestClose}
+                disabled={busy}
+              >
+                {cancelLabel}
+              </Button>
+              <Button
+                actionWording
+                data-guide-anchor={guideSlot}
+                data-guide-action-label={guideSlot ? confirmLabel : undefined}
+                data-dialog-action={confirmVariant === 'danger' || tone === 'destructive' ? 'danger' : primaryAction === 'cancel' ? 'secondary' : 'primary'}
+                variant={confirmVariant ?? (tone === 'destructive' ? 'danger' : primaryAction === 'cancel' ? 'secondary' : 'primary')}
+                className={styles.designButton}
+                widthReserve={actionWidthReserve}
+                onClick={runConfirm}
+                disabled={busy || confirmDisabled} aria-description={confirmDisabled && !confirmLockedReason ? confirmDisabledReason : undefined} lockedReason={confirmLockedReason} missingInput={confirmMissingInput} busy={busy} busyLabel={busyLabel}>
+                {!busy && !confirmRetry && confirmIcon && !isDeleteConfirmation(confirmLabel) ? <span className={styles.buttonIcon} aria-hidden="true">{confirmIcon}</span> : null}
+                {confirmRetry ? 'もう一度' : tone === 'destructive' && isDeleteConfirmation(confirmLabel) ? '削除する' : confirmLabel}
+              </Button>
+            </span>
+            {confirmDisabled && !busy && !confirmLockedReason && confirmDisabledReason ? <p className={styles.confirmReason} role="status">{confirmDisabledReason}</p> : null}
+            <MissingInputHostLine host={confirmMissingHost} className={styles.missingReason} />
+          </div>
+        </MissingInputHostProvider>
       ) : null)}
       </div>
     </div>
@@ -458,12 +469,16 @@ export function DialogActions({ children, leadingAction, align, layout, padding,
   const centered = align === 'center' || leadingAction !== undefined
   const hasSummary = summary != null
   const ref = useDialogActionWidth()
-  return <div ref={ref} className={styles.actions} data-dialog-actions data-dialog-action-pair={centered || undefined} data-dialog-action-summary={hasSummary || undefined} data-action-layout={layout} data-padding={padding}>
-    {hasSummary ? <div role="status">{summary}</div> : null}
-    {leadingAction ? <span data-dialog-action-leading className={centered ? styles.actionStart : styles.actionLead}>{typeof leadingAction === 'string' ? <span className={styles.footerLead}>{leadingAction}</span> : leadingAction}</span> : null}
-    {centered || hasSummary ? <span className={styles.buttonPair}>{children}</span> : children}
-    {note !== undefined ? <span className={styles.actionNote} role="status">{note}</span> : null}
-  </div>
+  const missingHost = useMissingInputHost()
+  return <MissingInputHostProvider host={missingHost}>
+    <div ref={ref} className={styles.actions} data-dialog-actions data-dialog-action-pair={centered || undefined} data-dialog-action-summary={hasSummary || undefined} data-action-layout={layout} data-padding={padding}>
+      {hasSummary ? <div role="status">{summary}</div> : null}
+      {leadingAction ? <span data-dialog-action-leading className={centered ? styles.actionStart : styles.actionLead}>{typeof leadingAction === 'string' ? <span className={styles.footerLead}>{leadingAction}</span> : leadingAction}</span> : null}
+      {centered || hasSummary ? <span className={styles.buttonPair}>{children}</span> : children}
+      <MissingInputHostLine host={missingHost} className={styles.missingReason} />
+      {note !== undefined ? <span className={styles.actionNote} role="status">{note}</span> : null}
+    </div>
+  </MissingInputHostProvider>
 }
 
 

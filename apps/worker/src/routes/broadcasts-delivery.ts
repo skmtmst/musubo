@@ -33,6 +33,7 @@ import { isOperationCapabilityStopped } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 import { resolveLineToken } from '../services/line-token.js';
 
+import { hasStaffPermission } from '../middleware/role-guard.js';
 import { BROADCAST_DEFINITION_PUBLISH_KEY } from '@line-crm/shared';
 import { listInterpolations } from '@line-crm/shared';
 import { releaseQuotaSlot } from '../features/broadcasts/broadcast-quota-guard/index.js';
@@ -57,11 +58,18 @@ export const delete__api_broadcasts_id_1 = async (c: Context<Env, "/api/broadcas
   if (existing.status !== 'draft' && existing.status !== 'scheduled') {
     return c.json({ success: false, error: broadcastDeleteConflictMessage(existing.status) }, 409);
   }
-  const deleted = await deleteBroadcast(c.env.DB, id);
+  const canDeleteScheduled = hasStaffPermission(c, BROADCAST_DEFINITION_PUBLISH_KEY);
+  if (existing.status === 'scheduled' && !canDeleteScheduled) {
+    return c.json({ success: false, error: '予約した配信を取り消す権限がありません' }, 403);
+  }
+  const deleted = await deleteBroadcast(c.env.DB, id, { draftOnly: !canDeleteScheduled });
   if (!deleted) {
     const current = await getBroadcastById(c.env.DB, id);
     if (!current || !await canAccessBroadcast(c.env.DB, c.get('staff'), current)) {
       return fail(c, 404, 'BROADCAST_NOT_FOUND');
+    }
+    if (current.status === 'scheduled' && !canDeleteScheduled) {
+      return c.json({ success: false, error: '予約した配信を取り消す権限がありません' }, 403);
     }
     return c.json({ success: false, error: broadcastDeleteConflictMessage(current.status) }, 409);
   }

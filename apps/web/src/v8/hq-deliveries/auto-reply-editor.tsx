@@ -8,7 +8,7 @@ import { PreviewFirst } from '@/components/templates/preview-first'
  * 新しく選べる返し方は「この画面で書く」「返信しない」。保存済みの別種別は共通の見本で確認し、
  * 後処理は既存の統括候補APIにあるタグ・シナリオだけを編集し、その他の保存済み設定を引き継ぐ。
  */
-import { useState, type ReactNode } from 'react'
+import { useCallback, useState, type ReactNode } from 'react'
 import type { HqDeliveryTemplateDefinition } from '@line-crm/shared'
 import { readLineImageContent } from '@/lib/line-image-content'
 import ImageFrame from '@/components/shared/image-frame'
@@ -28,7 +28,8 @@ import LinePreview, { LinePreviewFlex, LinePreviewMessage } from '@/components/s
 import MusuboMark from '@/components/shared/musubo-mark'
 import { TextField } from '@/components/shared/text-field'
 import { Field } from '@/components/shared/form-controls'
-import { SaveErrorField } from '@/components/shared/save-form-errors'
+import { SaveErrorField, useSaveErrorReveal } from '@/components/shared/save-form-errors'
+import { missingInputsReason } from '@/lib/required-input-reason'
 import HqAutoReplyActions from './auto-reply-actions'
 import type { HqActionResource } from './auto-reply-actions-model'
 import HqMessageBody from '@/components/shared/hq-message-inserts'
@@ -44,16 +45,18 @@ const DELAYS = [{ value: '0', label: 'すぐ返す' }, { value: '30', label: '30
 const SAMPLE_TOKENS: Record<string, string> = { '{{name}}': 'Kenta', '{{account.name}}': 'musubo', '{{var.store_phone}}': '03-0000-5678', '{{var.reservation_url}}': 'https://example.com/booking' }
 const sample = (text: string) => text.replace(/\{\{[^}]+\}\}/g, (token) => SAMPLE_TOKENS[token] ?? '（友だち情報）')
 
-export default function HqAutoReplyEditor({ title, help, notice, targetPicker, canEdit, busy, name, description, settings, references, onName, onDescription, onSetting, onActions, onCancel, onSave }: {
+export default function HqAutoReplyEditor({ title, help, notice, targetPicker, canEdit, busy, name, description, settings, references, onName, onDescription, onSetting, onActions, onCancel, onSave, onMissingName }: {
   targetPicker?: ReactNode
   title: string; help: ReactNode; notice: ReactNode; canEdit: boolean; busy: boolean
   name: string; description: string; settings: Record<string, unknown> | undefined
   references?: HqDeliveryTemplateDefinition['references']
   onName: (value: string) => void; onDescription: (value: string) => void; onSetting: (key: string, value: unknown) => void
   onActions?: (actions: unknown[], resources: HqActionResource[]) => void
-  onCancel: () => void; onSave: () => void
+  onCancel: () => void; onSave: () => void; onMissingName: () => void
 }) {
   const [step, setStep] = useState<StepKey>('basic')
+  const revealName = useCallback(() => setStep('basic'), [])
+  useSaveErrorReveal(['name'], revealName)
   const s = settings ?? {}
   const text = String(s.responseContent ?? '')
   const silent = s.responseType === 'silent'
@@ -108,7 +111,7 @@ export default function HqAutoReplyEditor({ title, help, notice, targetPicker, c
     footerActions={<>
       {/* ページ内に戻るは置かない（決まり）。前の段へは上の手順の段から戻る。 */}
       <Button disabled={busy} onClick={onCancel}>キャンセル</Button>
-      {<PermissionGatedButton allowed={canEdit} disabled={busy || !name.trim()} disabledReason={!busy && canEdit && !name.trim() ? '統括での名前を入力してください。' : undefined} onClick={onSave} busy={busy} busyLabel="保存中…">下書きとして保存</PermissionGatedButton>}
+      {<PermissionGatedButton allowed={canEdit} disabled={busy} missingInput={{ reason: missingInputsReason([{ label: '統括での名前', value: name }]), onPress: onMissingName }} onClick={onSave} busy={busy} busyLabel="保存中…">下書きとして保存</PermissionGatedButton>}
       {next ? <Button variant="primary" disabled={busy || !done(step)} disabledReason={!busy && !done(step) ? nextReason : undefined} onClick={() => setStep(next)}>{`次へ：${STEP_LABELS[next]}`}<ArrowRight size={16} aria-hidden="true" /></Button> : null}
     </>}>
     {targetPicker}

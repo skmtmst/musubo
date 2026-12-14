@@ -78,3 +78,12 @@ it.each(['', '   '])('店名が空なら別の名前や空の見出しを作ら�
   expect(summary?.textContent).not.toContain('お店：');
   expect(summary?.textContent).not.toContain('然 - NEN -');
 });
+
+it.each([false, true])('新規/変更（%s）の席と日時を折り畳みの外へまとめ、下に重ねない', reschedule => {
+  const view = render(<SeatConfirm {...props({ reschedule, seat: 'テーブル席（お店で決めます）' })} />);
+  const summary = screen.getByRole('heading', { name: reschedule ? 'この内容に変更します' : 'ご予約の内容' }).closest('[data-liff-card]')!;
+  expect(summary.textContent).toContain('お席：テーブル席（お店で決めます）');
+  expect(summary.textContent).toContain('19:00・2名');
+  expect(view.container.querySelector('details')?.textContent).not.toContain('テーブル席（お店で決めます）');
+  expect(view.container.querySelector('details')?.textContent).not.toContain('19:00');
+});

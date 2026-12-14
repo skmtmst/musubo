@@ -642,7 +642,7 @@ describe('Uberの接続と未完成の操作を分ける', () => {
     expect((uber.getByRole('button', { name: 'Uber Eatsの受付を止める' }) as HTMLButtonElement).disabled).toBe(true)
     fireEvent.click(uber.getByRole('button', { name: 'Uber Eatsの受付を止める' }))
     expect(fixture.stopIntake).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: 'Uber Eats の営業状態変更・メニュー同期は準備中' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Uber Eats の対応範囲を見る' }))
     expect(await screen.findByRole('dialog', { name: '現在準備中です' })).toBeTruthy()
     expect(fixture.accept).not.toHaveBeenCalled()
   })

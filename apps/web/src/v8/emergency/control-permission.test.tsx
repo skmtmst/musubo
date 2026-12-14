@@ -48,8 +48,19 @@ function session(mode: 'read' | 'write' | null) {
     id: 'proxy', tenantId: 'tenant', mode, piiRevealed: false, startedAt: '',
   } : null }))
 }
-const stopButton = () => screen.getByRole('button', { name: '選んだものを止める' }) as HTMLButtonElement
-async function loaded() { await waitFor(() => expect(screen.getByText('いまは止めていません。止めると、ここに止めた時刻・担当・止めたものが出ます。')).toBeTruthy()) }
+const stopButton = () => screen.getByRole('button', { name: '影響を確認する' }) as HTMLButtonElement
+async function chooseTarget() {
+  const select = await screen.findByRole('combobox', { name: '緊急停止の対象アカウント' }) as HTMLSelectElement
+  const owner = readStaffIdentity()?.role === 'owner' && !readStaffIdentity()?.readOnly && readStaffIdentity()?.roleBundle !== 'view_only'
+  fireEvent.change(select, { target: { value: owner ? 'all' : 'account-a' } })
+}
+async function chooseKinds() {
+  for (const name of ['予約中の一斉配信', 'シナリオ', 'リマインダ']) {
+    const box = screen.getByRole('checkbox', { name }) as HTMLInputElement
+    if (!box.disabled && !box.checked) fireEvent.click(box)
+  }
+}
+async function loaded() { await chooseTarget(); await waitFor(() => expect(screen.getByText('いまは止めていません。止めると、ここに止めた時刻・担当・止めたものが出ます。')).toBeTruthy()); await chooseKinds() }
 async function fillStop() {
   fireEvent.click(stopButton())
   const d = await screen.findByRole('alertdialog', { name: '緊急停止を確認' })
@@ -81,7 +92,7 @@ it('停止確認は実際に止める全アカウントと環境を示す', asyn
 
 it('復旧確認は実際の対象アカウントと環境を示す', async () => {
   identity('admin', { permissionKeys: ['operations.control.execute'] })
-  f.activeIncidentId = 'incident'; render(<EmergencyPage />)
+  f.activeIncidentId = 'incident'; render(<EmergencyPage />); await chooseTarget()
   fireEvent.click(await screen.findByRole('button', { name: '復旧する' }))
   const dialog = await screen.findByRole('dialog', { name: '止める前の状態に戻しますか？' })
   expect(within(dialog).getByText('LINEアカウント', { exact: true })).toBeTruthy()
@@ -102,7 +113,7 @@ it.each([
   await waitFor(() => expect(document.querySelectorAll('[data-read-only-notice]')).toHaveLength(1))
   for (const checkbox of screen.getAllByRole('checkbox')) expect((checkbox as HTMLInputElement).disabled).toBe(true)
   fireEvent.click(button); fireEvent.keyDown(button, { key: 'Enter' })
-  const headingAction = getPageAction({ name: '緊急停止する', exact: true })
+  const headingAction = getPageAction({ name: '緊急停止の影響を確認', exact: true })
   expect(headingAction.hasAttribute('data-permission-locked')).toBe(true)
   fireEvent.click(headingAction)
   fireEvent.change(screen.getByRole('combobox', { name: '緊急停止の対象アカウント' }), { target: { value: 'account-a' } })
@@ -142,6 +153,7 @@ it('previewが許可でも本人未確認は通常disabled・帯なし、本人�
   expect(document.querySelector('[data-read-only-notice]')).toBeNull()
   fireEvent.click(stopButton()); expect(f.stepUp).not.toHaveBeenCalled()
   identity('owner')
+  await loaded()
   await waitFor(() => expect(stopButton().disabled).toBe(false))
   expect(document.querySelector('[data-read-only-notice]')).toBeNull()
 })
@@ -149,7 +161,7 @@ it('previewが許可でも本人未確認は通常disabled・帯なし、本人�
 it.each(['pending', 'failed'])('previewが%sの間は権限不足とせず、普通disabledで読直しを残す', async mode => {
   const d = deferred<ReturnType<typeof payload>>()
   f.preview.mockImplementation(() => d.promise)
-  render(<EmergencyPage />)
+  render(<EmergencyPage />); await chooseTarget()
   await waitFor(() => expect(f.preview).toHaveBeenCalledTimes(1))
   if (mode === 'failed') await act(async () => { d.resolve({ success: false, error: '通信失敗' } as never) })
   expect(stopButton().disabled).toBe(true)
@@ -165,6 +177,7 @@ it.each(['stop', 'restore'] as const)('本人確認待ちのread→writeへの�
   render(<EmergencyPage />)
   if (operation === 'stop') { await loaded(); fireEvent.click(await fillStop()) }
   else {
+    await chooseTarget()
     fireEvent.click(await screen.findByRole('button', { name: '復旧する' }))
     const d = await screen.findByRole('dialog', { name: '止める前の状態に戻しますか？' })
     fireEvent.change(within(d).getByRole('textbox', { name: '確認の言葉' }), { target: { value: '復旧' } })
@@ -199,7 +212,7 @@ it('停止確認中に権限が一度外れて戻ったら古い確認を使わ�
 })
 
 it('許可のある復旧はincident・版・要求鍵を保ち1回実行する', async () => {
-  f.activeIncidentId = 'incident'; render(<EmergencyPage />)
+  f.activeIncidentId = 'incident'; render(<EmergencyPage />); await chooseTarget()
   fireEvent.click(await screen.findByRole('button', { name: '復旧する' }))
   const d = await screen.findByRole('dialog', { name: '止める前の状態に戻しますか？' })
   fireEvent.change(within(d).getByRole('textbox', { name: '確認の言葉' }), { target: { value: '復旧' } })
@@ -222,7 +235,7 @@ it('本人確認待ちで画面を閉じたら送信しない', async () => {
 it('閲覧のみの本人が確定していればpreviewの403でも灰色の理由を残し、読込失敗と区別する', async () => {
   identity('viewer')
   f.preview.mockResolvedValue({ success: false, error: '閲覧の許可がありません' })
-  render(<EmergencyPage />)
+  render(<EmergencyPage />); await chooseTarget()
   await waitFor(() => expect(document.querySelectorAll('[data-read-only-notice]')).toHaveLength(1))
   expect(stopButton().hasAttribute('data-permission-locked')).toBe(true)
   expect(await screen.findByText('いまの停止状態を確認できませんでした。読み直してください。')).toBeTruthy()
@@ -272,6 +285,9 @@ it('管理者の許可アカウントが未取得なら影響人数を要求し�
   await act(async () => {})
   expect(f.preview).not.toHaveBeenCalled()
   view.rerender(<EmergencyControlV8 accounts={[{ id: 'account-b', name: 'B' }] as never} />)
+  await act(async () => {})
+  expect(f.preview).not.toHaveBeenCalled()
+  fireEvent.change(screen.getByRole('combobox', { name: '緊急停止の対象アカウント' }), { target: { value: 'account-b' } })
   await waitFor(() => expect(f.preview).toHaveBeenCalledWith('account-b'))
   expect(f.preview.mock.calls.some(([id]) => id === null)).toBe(false)
 })
@@ -289,7 +305,52 @@ it('本人確認を設定していないLINEログインの人には設定先を
 
  it.each([false, true])('停止の有無を読み違えない状態名で示す: %s', async stopped => {
   f.activeIncidentId = stopped ? 'incident' : null
-  render(<EmergencyPage />)
+  render(<EmergencyPage />); await chooseTarget()
   expect(await screen.findByText(stopped ? '停止中' : '通常運転')).toBeTruthy()
   expect(screen.queryByText('有効', { exact: true })).toBeNull()
+})
+
+it('U04 初期は種類もアカウントも未選択で、全アカウントを自動取得しない', async () => {
+  identity('owner'); render(<EmergencyPage />)
+  await screen.findByRole('combobox', { name: '緊急停止の対象アカウント' })
+  expect((screen.getByRole('combobox', { name: '緊急停止の対象アカウント' }) as HTMLSelectElement).value).toBe('')
+  expect(screen.getAllByRole('checkbox').every(box => !(box as HTMLInputElement).checked)).toBe(true)
+  expect(f.preview).not.toHaveBeenCalled()
+  expect(screen.getByText('アカウントを選ぶと、停止状態を確認できます。')).toBeTruthy()
+  expect(screen.getAllByRole('checkbox').every(box => !(box as HTMLInputElement).disabled)).toBe(true)
+  expect((screen.getByRole('button', { name: '影響を確認する' }) as HTMLButtonElement).disabled).toBe(false)
+  fireEvent.click(stopButton())
+  expect(screen.getByText('止めるアカウントを選んでください')).toBeTruthy()
+  expect(screen.getByRole('combobox', { name: '緊急停止の対象アカウント' }).getAttribute('aria-invalid')).toBe('true')
+  expect(screen.getByText('止めるものを1つ以上選んでください')).toBeTruthy()
+  expect(f.stop).not.toHaveBeenCalled()
+})
+
+
+it.each([undefined, null, -1, NaN, 1.5])('U04 選択種類の件数が不明なら0とせず再取得する: %s', async count => {
+  f.preview.mockImplementation(async () => {
+    const result = payload()
+    result.data.impact.scenario_dispatch = { ...result.data.impact.scenario_dispatch, itemCount: count as number }
+    return result
+  })
+  render(<EmergencyPage />); await loaded()
+  expect(stopButton().disabled).toBe(true)
+  expect(screen.getByText('件数を確かめられませんでした。')).toBeTruthy()
+  fireEvent.click(stopButton())
+  expect(f.stop).not.toHaveBeenCalled(); expect(f.stepUp).not.toHaveBeenCalled()
+  f.preview.mockImplementation(async () => payload())
+  fireEvent.click(screen.getByRole('button', { name: '読み直す', exact: true }))
+  await waitFor(() => expect(stopButton().disabled).toBe(false))
+})
+it('U04 全体の影響件数があれば、アカウント一覧0件でも全社の確認へ進める', async () => {
+  render(<EmergencyControlV8 accounts={[]} />); await loaded(); await fillStop()
+  expect(screen.getByRole('alertdialog', { name: '緊急停止を確認' })).toBeTruthy()
+  expect(f.preview).toHaveBeenCalledWith(null)
+  expect(screen.queryByText('0アカウント')).toBeNull()
+})
+it('U04 対象を明示した後は影響の読み込み中を表示する', async () => {
+  f.preview.mockImplementation(() => new Promise(() => {}))
+  render(<EmergencyPage />); await chooseTarget()
+  expect(await screen.findByText('影響を読み込んでいます')).toBeTruthy()
+  expect(stopButton().disabled).toBe(true)
 })

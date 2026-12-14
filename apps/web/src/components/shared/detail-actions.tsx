@@ -10,6 +10,8 @@ import styles from './detail-actions.module.css'
 import TruncatedText from './truncated-text'
 
 export type DetailActionsProps = {
+  /** 狭い詳細欄で操作名を全文表示する。既定は従来の横1行。 */
+  layout?: 'stacked'
   primary?: ReactElement<ButtonProps> | null | false
   secondary?: ReactElement<ButtonProps> | null | false
   permissionNeed?: Exclude<PermissionLockKind, 'viewer'>
@@ -41,12 +43,13 @@ function LockedActions({ primary, secondary, primaryAllowed, secondaryAllowed, p
   return <ActionRow {...rest} primary={access(primary, primaryAllowed)} secondary={access(secondary, secondaryAllowed)} menuItems={items} />
 }
 
-function ActionRow({ primary, secondary, menuItems = [], menuLabel = '詳細のその他操作' }: DetailActionsProps) {
+function ActionRow({ primary, secondary, menuItems = [], menuLabel = '詳細のその他操作', layout }: DetailActionsProps) {
   const compact = (action: DetailActionsProps['primary']) => !action ? action : cloneElement(action, {
+    ...(layout === 'stacked' ? { fullWidth: true } : {}),
     ...(action.props.href === undefined ? { widthReserve: ('widthReserve' in action.props ? action.props.widthReserve : undefined) ?? 'idle' } : {}),
-    children: Children.toArray(action.props.children).map((child, index) => typeof child === 'string' || typeof child === 'number' ? <ActionLabel key={index}>{String(child)}</ActionLabel> : child),
+    children: layout === 'stacked' ? action.props.children : Children.toArray(action.props.children).map((child, index) => typeof child === 'string' || typeof child === 'number' ? <ActionLabel key={index}>{String(child)}</ActionLabel> : child),
   })
-  return <div className={styles.actions} data-detail-actions>
+  return <div className={styles.actions} data-detail-actions data-action-layout={layout}>
     {menuItems.length ? <RowMenu label={menuLabel} items={menuItems} /> : null}
     <div className={styles.main}>{compact(secondary)}{compact(primary)}</div>
   </div>

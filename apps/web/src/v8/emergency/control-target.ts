@@ -10,20 +10,10 @@ function validAccountId(account: Pick<LineAccount, 'id'> | null | undefined): st
   return account && typeof account.id === 'string' && account.id.trim().length > 0 ? account.id : null
 }
 
-/** 管理者の最初の読取を、許可一覧にある単一アカウントへ向ける。 */
-export function initialEmergencyTarget(role: StaffMember['role'] | null, selectedId: string | null, accounts: Pick<LineAccount, 'id'>[]): string {
-  if (!role) return ''
-  if (role === 'owner') return 'all'
-  if (!Array.isArray(accounts)) return ''
-  const selected = typeof selectedId === 'string' && selectedId.trim().length > 0 ? selectedId : null
-  if (selected) {
-    const matched = accounts.find((account) => validAccountId(account) === selected)
-    if (matched) return matched.id
-  }
-  for (const account of accounts) {
-    const id = validAccountId(account)
-    if (id) return id
-  }
+/** 対象は役割にかかわらず、利用者が明示してから読み取る。 */
+export function initialEmergencyTarget(_role: StaffMember['role'] | null, _selectedId: string | null, _accounts: Pick<LineAccount, 'id'>[]): string {
+  // 以前の呼び出し元と同じ署名を保ち、現在のアカウントからは初期対象を推定しない。
+  void _role; void _selectedId; void _accounts
   return ''
 }
 

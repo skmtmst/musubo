@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { UNSAVED_ACTION_EVENT } from '@/lib/unsaved-action'
 
-const net = vi.hoisted(() => ({ audience: vi.fn(), push: vi.fn(), save: vi.fn(), run: vi.fn(), fields: vi.fn() }))
+const net = vi.hoisted(() => ({ audience: vi.fn(), push: vi.fn(), save: vi.fn(), run: vi.fn(), fields: vi.fn(), crossResult: vi.fn() }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: net.push }) }))
 vi.mock('@/lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/api')>()
@@ -12,20 +12,29 @@ vi.mock('@/lib/api', async (importOriginal) => {
     friendFields: { ...actual.api.friendFields, list: net.fields },
     analytics: { ...actual.api.analytics,
       runCross: net.run,
-      crossResult: async () => ({ success: true, data: { id: 'result-1', state: 'available', result: {
-        lineAccountId: 'account-1', timeZone: 'Asia/Tokyo', totalValue: 12, totalFriends: 12, previousTotalValue: 0,
-        rowValues: [{ key: 'route-1', label: '広告' }], columnValues: [{ key: 'tag-1', label: '購入' }],
-        cells: [{ rowKey: 'route-1', rowLabel: '広告', columnKey: 'tag-1', columnLabel: '購入', value: 12, uniqueFriends: 12, totalRatio: 1, previousValue: 0, difference: 12 }],
-        periodFrom: '2026-10-01T00:00:00Z', periodTo: '2026-10-08T00:00:00Z',
-        previousPeriodFrom: '2026-09-24T00:00:00Z', previousPeriodTo: '2026-10-01T00:00:00Z',
-        dataCutoffAt: '2026-10-08T00:00:00Z', state: 'available', stateReason: null,
-      } } }),
+      crossResult: net.crossResult,
       createResultAudience: net.audience,
     },
   } }
 })
 import CrossV8 from './cross'
 import { flushListUrlState } from '@/components/shared/list-url-state'
+
+const AVAILABLE_RESULT = {
+  success: true,
+  data: {
+    id: 'result-1',
+    state: 'available',
+    result: {
+      lineAccountId: 'account-1', timeZone: 'Asia/Tokyo', totalValue: 12, totalFriends: 12, previousTotalValue: 0,
+      rowValues: [{ key: 'route-1', label: '広告' }], columnValues: [{ key: 'tag-1', label: '購入' }],
+      cells: [{ rowKey: 'route-1', rowLabel: '広告', columnKey: 'tag-1', columnLabel: '購入', value: 12, uniqueFriends: 12, totalRatio: 1, previousValue: 0, difference: 12 }],
+      periodFrom: '2026-10-01T00:00:00Z', periodTo: '2026-10-08T00:00:00Z',
+      previousPeriodFrom: '2026-09-24T00:00:00Z', previousPeriodTo: '2026-10-01T00:00:00Z',
+      dataCutoffAt: '2026-10-08T00:00:00Z', state: 'available', stateReason: null,
+    },
+  },
+}
 
 beforeEach(() => {
   document.documentElement.dataset.theme = 'v8'
@@ -35,6 +44,7 @@ beforeEach(() => {
   net.push.mockReset()
   net.save.mockReset()
   net.run.mockReset().mockResolvedValue({ success: true, data: { id: 'result-1', state: 'pending' } })
+  net.crossResult.mockReset().mockResolvedValue(AVAILABLE_RESULT)
   flushListUrlState()
   window.history.replaceState(null, '', '/')
   window.dispatchEvent(new PopStateEvent('popstate'))
@@ -144,4 +154,27 @@ it('項目の読込中と取得失敗でも数の帯の容器を1つ保ち、未
   expect(container.querySelectorAll('[data-template-region="stats"]')).toHaveLength(1)
   expect(band().textContent).toContain('結果が出ると数えます')
   expect(net.run).not.toHaveBeenCalled()
+})
+
+it('イベント回数で始めた集計を再読込で復元しても回数単位と軸名を保つ', async () => {
+  const { pickEntity } = await import('@/components/shared/entity-picker-test-helpers')
+  net.crossResult
+    .mockResolvedValueOnce({ success: true, data: { id: 'result-1', state: 'pending', result: null, queuePosition: 1, pendingAhead: 0, estimatedWaitMs: 60_000, nextTickAt: null } })
+    .mockResolvedValue(AVAILABLE_RESULT)
+
+  const first = render(<CrossV8 accountId="account-1" canManage />)
+  const measureBtn = await screen.findByRole('button', { name: /数えるもの/ })
+  fireEvent.click(measureBtn)
+  fireEvent.click(await screen.findByRole('button', { name: 'イベントの回数' }))
+  await pickEntity('たての軸', 'スコア帯')
+
+  const run = screen.getByRole('button', { name: '集計する' })
+  await waitFor(() => expect(run.hasAttribute('disabled')).toBe(false))
+  fireEvent.click(run)
+  await waitFor(() => expect(sessionStorage.getItem('lh:analytics:cross-run:v1:account-1')).not.toBeNull())
+  first.unmount()
+
+  render(<CrossV8 accountId="account-1" canManage />)
+  expect(await screen.findByText('何を掛け合わせるか：スコア帯 × 流入経路')).toBeTruthy()
+  expect(screen.getByRole('button', { name: '広告 × 購入 12 回' })).toBeTruthy()
 })

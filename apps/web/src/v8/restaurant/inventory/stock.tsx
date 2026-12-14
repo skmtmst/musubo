@@ -523,7 +523,7 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
                     <Th className={styles.colAllocation}>当日</Th>
                     <Th truncate className={styles.colUse}>利用状況</Th>
                     <Th truncate className={styles.colSeats} align="right">席数</Th>
-                    <Th truncate className={styles.colTables}>埋まっている卓</Th>
+                    <Th className={styles.colTables} help="埋まっている卓を表示します。「—」は埋まっている卓がないか、卓名を確認できない状態です。席数や空きはそれぞれの列で確認してください。">卓</Th>
                     <Th truncate className={styles.colFree} align="right">空き</Th>
                   </TableHeadRow>
                 </thead>

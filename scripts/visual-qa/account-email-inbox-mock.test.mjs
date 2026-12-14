@@ -15,3 +15,13 @@ test('確認前・解除後は本文を返さず共有メール口に触らな�
 })
 
 test('ブラウザの事前確認は共通CORS処理へ渡す', () => { assert.equal(accountEmailInboxMock('OPTIONS', '/api/account-email/A/inbox', query, 'connected'), null) })
+
+test('状態を指定しない通常巡回では未接続を返し、本文や更新の見本は有効にしない', () => {
+  const response = accountEmailInboxMock('GET', '/api/account-email/A/connection', query, '')
+  assert.equal(response.status, 200)
+  assert.equal(response.body.data.status, 'disconnected')
+  assert.equal(response.body.data.address, null)
+  for (const [method, path] of [['GET', 'inbox'], ['GET', 'threads/any'], ['POST', 'connection'], ['DELETE', 'connection']]) {
+    assert.equal(accountEmailInboxMock(method, `/api/account-email/A/${path}`, query, ''), null)
+  }
+})

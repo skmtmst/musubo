@@ -11,6 +11,9 @@ import { FilterPopover } from './filter-popover'
 import { RowMenu } from './row-actions'
 import PageSizeSelect from './page-size-select'
 import styles from './list-toolbar.module.css'
+import FavoriteFiltersMenu, { type FavoriteFiltersMenuProps } from './favorite-filters-menu'
+export { default as FavoriteFiltersMenu, favoriteFilterChoices, favoriteFilterActions } from './favorite-filters-menu'
+export type { FavoriteFilterGroup, FavoriteFilterItem, FavoriteFiltersMenuProps } from './favorite-filters-menu'
 import { toolbarContentFit, fitToolbarWrap, measureToolbarOptionalWidth, fitToolbarOptionalWidth, fitToolbarOverflowPanel, observeToolbarContent } from './list-toolbar-fit.mjs'
 import { formatNumber } from '@/lib/format'
 
@@ -167,8 +170,10 @@ export default function ListToolbar({
   layout = 'band',
   singleRow = false,
   preserveFilterChips = false,
+  favoriteFilters,
 }: {
   sort?: ListToolbarSortProps
+  favoriteFilters?: FavoriteFiltersMenuProps
   search?: ListToolbarSearch
   /** 既存の検索フォームの動きを保って共通の段へ移す口。 */
   searchSlot?: ReactNode
@@ -208,11 +213,11 @@ export default function ListToolbar({
           updateMode={search.updateMode}
         /></div> : searchSlot ? <div className={styles.search} data-toolbar-search>{searchSlot}</div> : null}
       </div>
-      {filters || secondary || actions || trailing || sort || trailingAccessory ? (
+      {filters || secondary || actions || trailing || sort || trailingAccessory || favoriteFilters ? (
         <div className={styles.row2} data-toolbar-row>
           {filters || secondary ? <div className={styles.filters} data-toolbar-tools>{compactFilterGroups(filters, preserveFilterChips)}{secondary}</div> : null}
           {actions ? <span className={styles.actions} data-toolbar-actions>{actions}</span> : null}
-          {trailing || sort || trailingAccessory ? <div className={styles.trailing} data-toolbar-tools data-toolbar-trailing data-toolbar-end>{orderedTrailingTools(<>{sort ? <ListToolbarSort {...sort} /> : null}{compactFilterGroups(trailing)}</>, trailingAccessory)}</div> : null}
+          {trailing || sort || trailingAccessory || favoriteFilters ? <div className={styles.trailing} data-toolbar-tools data-toolbar-trailing data-toolbar-end>{orderedTrailingTools(<>{favoriteFilters ? <FavoriteFiltersMenu {...favoriteFilters} /> : null}{sort ? <ListToolbarSort {...sort} /> : null}{compactFilterGroups(trailing)}</>, trailingAccessory)}</div> : null}
         </div>
       ) : null}
     </div>

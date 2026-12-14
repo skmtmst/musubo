@@ -1,5 +1,5 @@
 'use client'
-import { requiredInputReason } from '@/lib/required-input-reason'
+import { missingInputsReason, requiredInputReason } from '@/lib/required-input-reason'
 
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import { createPageReturnHref } from '@/components/shared/create-page'
@@ -535,7 +535,13 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
   const flexError = messageType === 'flex' ? validateFlexContent('flex', messageContent) : null
   const sendName = accountName(editorAccountId) ?? undefined
   const busy = saving || publishing || Boolean(host?.busy)
-  const inputReason = conflict || loading || loadFailed || saveGuard ? null : requiredInputReason([{ label: 'テンプレート名', value: name }, { label: messageType === 'text' ? '本文' : 'メッセージ内容', value: messageContent }])
+  const requiredInputs = [{ label: 'テンプレート名', value: name }, { label: messageType === 'text' ? '本文' : 'メッセージ内容', value: messageContent }]
+  const inputReason = conflict || loading || loadFailed || saveGuard ? null : requiredInputReason(requiredInputs)
+  /*
+   * 押せる保存：店・統括のメッセージの作る・編集は、必須が空でも主保存を押せ、
+   * 押すと送らずに足りない欄を赤くして「保存できません。〜」を出す。競合・読み込み中/失敗・保存の門・保存中は先に止める。
+   */
+  const missingReason = inputReason ? missingInputsReason(requiredInputs) : null
   const blocked = loadFailed ? TEMPLATE_LOAD_FAILED_MESSAGE : saveGuard
   const phone = (
     <LinePreview
@@ -604,7 +610,8 @@ export default function TemplateMessageEditor({ id, visual, example = null, host
               type="button"
               variant="primary"
               onClick={conflict ? () => void openCompare() : () => void onPublish()}
-              disabled={busy || Boolean(blocked) || Boolean(inputReason)} disabledReason={inputReason}
+              disabled={busy || Boolean(blocked)}
+              missingInput={{ reason: missingReason, onPress: () => { setError(''); fields.submit() } }}
               title={blocked ?? undefined}
               busy={publishing || Boolean(host?.busy)}
               busyLabel={host ? '保存中…' : '公開中…'}

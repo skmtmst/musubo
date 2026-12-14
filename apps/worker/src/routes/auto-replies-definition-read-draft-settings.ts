@@ -417,7 +417,10 @@ export function serializeAutoReply(
   row: DbAutoReply,
   internalMemo: string | null = null,
 ): SerializedAutoReply {
+  const versionSettings = readJson<{ replyDelaySeconds?: number | null; unmatchedAction?: string | null }>(row.definition_snapshot);
   return {
+    replyDelaySeconds: versionSettings?.replyDelaySeconds ?? row.reply_delay_seconds ?? null,
+    unmatchedAction: readJson<Record<string, unknown>>(versionSettings?.unmatchedAction ?? row.unmatched_action ?? null),
     id: row.id,
     keyword: row.keyword,
     matchType: row.match_type,

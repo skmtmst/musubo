@@ -1,4 +1,6 @@
 'use client'
+
+import FavoriteFiltersMenu, { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu';
 import { japaneseDetailOf, describeApiFailure } from '@/components/shared/api-error-message'
 import { formatYen } from '@line-crm/shared';
 import { jstCalendar as japanCalendar } from '@/lib/jst-datetime'
@@ -24,7 +26,7 @@ import { type ActionMenuItem } from '@/components/shared/action-menu'
 import { RowMenu } from '@/components/shared/row-actions'
 import Button from '@/components/shared/button'
 import Card from '@/components/shared/card'
-import SegmentedControl from '@/components/shared/segmented'
+
 import { INFLOW_TABLE_LAYOUT } from './table-layout'
 import Dialog from '@/components/shared/dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
@@ -586,17 +588,12 @@ function InflowDetailContent() {
                 onClear={() => { setFriendSearch(''); setFriendPage(1) }}
               />
             </div>
-            <SegmentedControl<FriendChip>
-              aria-label="友だちを絞り込む"
-              value={friendChip}
-              onChange={(next) => { setFriendChip(next); setFriendPage(1) }}
-              options={[
+            <FavoriteFiltersMenu groups={[favoriteFilterChoices<FriendChip>({ id: "detail-state", label: "友だちを絞り込む", defaultValue: "all", value: friendChip, options: [
                 { value: 'all', label: 'すべて', count: friends.length },
                 { value: 'month', label: '今月', count: monthFriends.length },
                 { value: 'blocked', label: 'ブロック', count: blockedFriends.length },
                 { value: 'converted', label: '成果あり', count: convertedFriends.length },
-              ]}
-            />
+              ], onChange: (next) => { setFriendChip(next); setFriendPage(1) } })]} />
             <span className={styles.toolsSpacer} aria-hidden="true" />
             <div className={styles.periodBox}>
               <SaveErrorField names={["friendPeriod","friend_period"]}><Select

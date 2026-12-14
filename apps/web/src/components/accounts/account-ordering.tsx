@@ -14,7 +14,7 @@ import Button from '@/components/shared/button'
 import Card from '@/components/shared/card'
 import Dialog, { DialogActions } from '@/components/shared/dialog'
 import ListState from '@/components/shared/list-state'
-import { GripHorizontal, Save } from 'lucide-react'
+import { GitBranch, GripHorizontal, Save } from 'lucide-react'
 import compact from './account-ordering-v8.module.css'
 import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import { formatNumber } from '@/lib/format'
@@ -300,7 +300,7 @@ export default function AccountOrdering({ closeGuardRef, onBusyChange, onClose, 
       </div>
     }
     return <SaveErrorScope errors={saveErrors}><>
-      <Dialog open title="LINEアカウント階層を編集" designNode="a7lUk" designWidth={600} designTop={140}
+      <Dialog open title="LINEアカウント階層を編集" headerIcon={<GitBranch aria-hidden="true" />} designNode="a7lUk" designWidth={600} designTop={140}
         designHeaderPadding="24px 24px 0" designContentPadding="15px 24px 0" busy={saving} onCancel={() => { if (changed.length) setClosing(true); else onClose() }}
         footer={<DialogActions>
           <Button onClick={() => { cancelChanges(); onClose() }} disabled={saving}>キャンセル</Button>

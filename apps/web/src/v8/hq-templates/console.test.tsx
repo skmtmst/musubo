@@ -227,12 +227,13 @@ describe('統括のテンプレートを作る（質問・カルーセル）', (
     fireEvent.click((await screen.findAllByRole('button', { name: /テンプレートを作る/ }))[0])
     expect(await screen.findByRole('heading', { name: 'カルーセルを作る' })).toBeTruthy()
     fireEvent.change(screen.getByPlaceholderText('例：夏の定番5点'), { target: { value: '定期便のご案内' } })
+    /* 押せる保存（案 A）：本文が空でも押せるが作らず、「保存できません」と本文の赤枠を出す。 */
     const save = screen.getByRole('button', { name: '保存する' }) as HTMLButtonElement
-    expect(save.disabled).toBe(true)
-    expect(save.getAttribute('aria-description')).toBe('カード 1 の本文を入力してください。')
-    expect(screen.queryByText('カード 1 の本文を入力してください。')).toBeNull()
+    expect(save.disabled).toBe(false)
+    expect(save.getAttribute('aria-description')).toBeNull()
     fireEvent.click(save)
     expect(calls.create).not.toHaveBeenCalled()
+    expect(document.querySelector('[data-missing-input]')?.textContent).toBe('保存できません。カード 1 の本文を入れてください。')
     /* エラー帯だけにせず、本文の欄を赤くして真下に理由を出しそこへフォーカスを移す。 */
     const body = document.getElementById('cr-text') as HTMLInputElement
     fireEvent.change(body, { target: { value: 'あ'.repeat(301) } })

@@ -127,7 +127,7 @@ export const autoRepliesMethods = {
       }>>(`/api/auto-replies/${id}/restore`, {
         method: 'POST',
       }),
-    list: (params?: { accountId?: string }) => {
+    list: (params?: { accountId?: string; /** 他機能の補助取得用。サーバーには送らない。 */ suppressFeatureDisabledEvent?: boolean }) => {
       const query = params?.accountId ? '?accountId=' + encodeURIComponent(params.accountId) : ''
       return fetchApi<ApiResponse<Array<{
         id: string;
@@ -141,6 +141,8 @@ export const autoRepliesMethods = {
         activeFrom: string | null;
         activeUntil: string | null;
         cooldownMinutes: number | null;
+        replyDelaySeconds?: number | null;
+        unmatchedAction?: Record<string, unknown> | null;
         skipWhenOperatorActive: boolean;
         priority: number;
         messageKinds: string[] | null;
@@ -181,7 +183,7 @@ export const autoRepliesMethods = {
           status: 'reply' | 'silent' | 'not_applicable';
           via: 'inline' | 'automation' | null;
         }>;
-      }>>>('/api/auto-replies' + query)
+      }>>>('/api/auto-replies' + query, params?.suppressFeatureDisabledEvent ? { suppressFeatureDisabledEvent: true } : undefined)
     },
     get: (id: string) =>
       fetchApi<ApiResponse<{
@@ -197,6 +199,8 @@ export const autoRepliesMethods = {
         activeFrom: string | null;
         activeUntil: string | null;
         cooldownMinutes: number | null;
+        replyDelaySeconds?: number | null;
+        unmatchedAction?: Record<string, unknown> | null;
         skipWhenOperatorActive: boolean;
         priority: number;
         messageKinds: string[] | null;
@@ -240,6 +244,8 @@ export const autoRepliesMethods = {
       activeUntil?: string | null;
       /** この分数は同じ相手へ自動応答を返さない。null/0 で抑制しない */
       cooldownMinutes?: number | null;
+      replyDelaySeconds?: number | null;
+      unmatchedAction?: Record<string, unknown> | null;
       /** 担当者が対応中のトークでは返さない */
       skipWhenOperatorActive?: boolean;
       /** 評価順。小さいほど先に見る */
