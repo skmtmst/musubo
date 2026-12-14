@@ -65,3 +65,15 @@ it('回収全体の読取失敗でも同じtickのpromotion jobを処理し、�
   expect(JSON.stringify(vi.mocked(logger.error).mock.calls)).not.toContain('非公開の例外本文');
   expect(fetch).not.toHaveBeenCalled();
 });
+
+it('DBの一部だけを差し替えた読み込みでも、回収を呼ぶまではSQL補助関数を評価しない', async () => {
+  vi.resetModules();
+  vi.doMock('@line-crm/db', () => ({}));
+  try {
+    const loaded = await import('./event-waitlist-accepted-recovery.js');
+    expect(typeof loaded.recoverAcceptedEventWaitlist).toBe('function');
+  } finally {
+    vi.doUnmock('@line-crm/db');
+    vi.resetModules();
+  }
+});

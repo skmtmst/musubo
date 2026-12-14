@@ -1,7 +1,8 @@
 import { accountFeatureOffExclusionSql, activeTenantLineAccountSql } from '@line-crm/db';
 
 /** 席の正本・本人・通知の記録を、回収の書き込み直前にも同じ条件で照合する。 */
-export const acceptedStateSql = `WITH context AS (
+export function acceptedStateSql(): string {
+  return `WITH context AS (
   SELECT w.*, s.version AS slot_version, s.starts_at AS current_start,
     COALESCE(la.tenant_id, 'default') AS tenant_id,
     'event-waitlist:' || w.id AS booking_id,
@@ -58,6 +59,7 @@ export const acceptedStateSql = `WITH context AS (
   ELSE 'not_due' END AS decision
  FROM context
 ) SELECT id, version, slot_id, slot_version, tenant_id, line_account_id, decision FROM assessed`;
+}
 
 export interface AcceptedState {
   id: string;

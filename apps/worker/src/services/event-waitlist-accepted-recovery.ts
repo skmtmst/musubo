@@ -22,7 +22,7 @@ export async function recoverAcceptedEventWaitlist(
     try {
       if (!await accountFeatureIsEnabled(db, row.line_account_id, 'events')
         || await isOperationCapabilityStopped(db, row.line_account_id, 'reminder_dispatch')) continue;
-      const state = await db.prepare(acceptedStateSql).bind(row.id, row.version, now).first<AcceptedState>();
+      const state = await db.prepare(acceptedStateSql()).bind(row.id, row.version, now).first<AcceptedState>();
       decision = state?.decision ?? 'unassessed';
       if (!state || state.decision === 'not_due') continue;
       const changes = await recoverRow(db, state, now);
@@ -53,7 +53,7 @@ async function recoverRow(db: D1Database, state: AcceptedState, now: string): Pr
     after: { status: mutates ? state.decision : 'accepted', version: state.version + (mutates ? 1 : 0) },
     reason: state.decision, createdAt: now,
   }, {
-    sql: `EXISTS (SELECT 1 FROM (${acceptedStateSql}) checked
+    sql: `EXISTS (SELECT 1 FROM (${acceptedStateSql()}) checked
       WHERE checked.decision = ? AND checked.slot_id = ? AND checked.slot_version IS ? AND checked.line_account_id = ? AND checked.tenant_id = ?)
       AND NOT EXISTS (SELECT 1 FROM audit_events WHERE source_kind = ? AND source_id = ?)`,
     params: [state.id, state.version, now, state.decision, state.slot_id, state.slot_version, state.line_account_id, state.tenant_id, SOURCE, sourceId],
