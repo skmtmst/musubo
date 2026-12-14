@@ -15,7 +15,7 @@ import { OverlayDepthContext } from '@/components/shared/overlay-utils'
 import { FOLDER_SELECT_COLORS } from '@/components/shared/folder-select'
 
 import { COUPON_WORDS,KIND_LABEL,KIND_TABS,STARTER_SET_TAB,TAG_QUICK_FILTERS,WORDS,type TagQuickFilter } from './store-list-options'
-import { hqCouponPeriod,hqCouponPublished,hqCouponTypeLabel,type HqCouponState } from './coupon-row'
+import { hqCouponCount,hqCouponPeriod,hqCouponPublished,hqCouponTypeLabel,type HqCouponState } from './coupon-row'
 export { KIND_TABS,hqTemplateTabsForStarterSets } from './store-list-options'
 export { sentLabel,stateOf } from './store-list-stats'
 export { type HqStoreListProps } from './store-list-types'
@@ -423,6 +423,8 @@ export default function HqStoreList(props: HqStoreListProps) {
     { key: 'couponType', head: 'タイプ', col: <col key="couponType" className={storeStyles.colKind} />, cell: (row) => { const label = hqCouponTypeLabel(row); return boxedTd('couponType', label ? <StatusBadge tone="info">{label}</StatusBadge> : <EmptyCell />) } },
     { key: 'period', head: '使える期間', col: <col key="period" className={storeStyles.colPublish} />, cell: (row) => plainTd('period', <TruncatedText value={hqCouponPeriod(row) || emptyValue('unknown')} />) },
     { key: 'dest', head: '配布先', col: <col key="dest" className={storeStyles.colUsage} />, cell: (row) => boxedTd('dest', destCell(row)) },
+    { key: 'received', head: '配った数', col: <col key="received" className={storeStyles.colMonthly} />, cell: (row) => plainTd('received', hqCouponCount(row, 'received_count', '人'), '配った先のアカウントでクーポンを受け取った人の合計') },
+    { key: 'used', head: '使われた数', col: <col key="used" className={storeStyles.colMonthly} />, cell: (row) => plainTd('used', hqCouponCount(row, 'used_count', '回'), '配った先のアカウントで使われた回数の合計') },
     { key: 'state', head: '状態', col: <col key="state" className={storeStyles.colPublish} />, cell: (row) => boxedTd('state', hqCouponPublished(row) ? <StatusBadge tone="success">公開中</StatusBadge> : <StatusBadge tone="neutral">下書き</StatusBadge>) },
   ] : type === 'template' ? [
     { key: 'kind', head: '種類', col: <col key="kind" className={storeStyles.colKind} />, cell: (row) => {

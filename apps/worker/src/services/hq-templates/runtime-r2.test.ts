@@ -578,6 +578,10 @@ describe('押下のタグ・合計スコアを各店へ配る', () => {
     expect(row.content).not.toContain('source-tap-tag');
     expect(row.content).toContain('"scoreChange":10');
     if (place === 'rich_text') expect(JSON.parse(row.content).tapAreas[0]).toMatchObject({ actionType: 'message', text: tapChoices.find(choice => choice.action === 'message')!.value });
+    /* クーポンだけ、店でできたクーポンを配布の記録に残す（統括のクーポン一覧の数）。 */
+    const recorded = f.raw.prepare("SELECT target_asset_id FROM hq_template_distribution_results WHERE target_account_id='a'").get() as { target_asset_id: string | null };
+    const asset = f.raw.prepare("SELECT id FROM broadcast_message_assets WHERE line_account_id='a'").get() as { id: string } | undefined;
+    expect(recorded.target_asset_id).toBe(place === 'coupon' ? asset!.id : null);
     expect(f.raw.pragma('foreign_key_check')).toEqual([]);
   });
 });

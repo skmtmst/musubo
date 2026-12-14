@@ -13,6 +13,7 @@ import { parseTextOverrides } from './text-overrides.js';
 
 import { messageListFacts } from './message-list-facts.js';
 import { templateContentSummary, templateCouponFacts } from './list-display.js';
+import { hqCouponCounts } from './coupon-counts.js';
 import { captureDistributionName, targetDistributionVersion } from './distribution-display.js';
 import { parseScenarioDefinition, scenarioSnapshot, inspectScenario, planScenario } from './scenario.js';
 import {
@@ -135,7 +136,7 @@ export async function deleteTemplate(db: D1Database, authority: HqTemplateAuthor
 }
 export async function listTemplates(db: D1Database, authority: HqTemplateAuthority, type?: HqTemplateType, status: HqTemplateArchiveStatus = 'active'): Promise<(HqTemplate & HqTemplateListDisplay)[]> {
   const rows = await listHqTemplateDisplaySources(db, authority.tenantId, type, status);
-  return rows.map(({ definition_json, distributed_account_names_json, display_type: _displayType, ...template }) => {
+  const listed = rows.map(({ definition_json, distributed_account_names_json, display_type: _displayType, ...template }) => {
     const names = JSON.parse(distributed_account_names_json) as string[];
     return {
       ...template,
@@ -174,6 +175,10 @@ export async function listTemplates(db: D1Database, authority: HqTemplateAuthori
       coupon_facts: templateCouponFacts(template.template_type, definition_json),
     };
   });
+  const coupons = listed.filter(row => row.coupon_facts);
+  if (!coupons.length) return listed;
+  const counts = await hqCouponCounts(db, authority.tenantId, coupons.map(row => row.id));
+  return listed.map(row => row.coupon_facts ? { ...row, coupon_facts: { ...row.coupon_facts, ...(counts.get(row.id) ?? { received_count: null, used_count: null }) } } : row);
 }
 export async function preflightDistribution(db: D1Database, authority: HqTemplateAuthority, id: string, accountIds: string[], bucket?: R2Bucket, textOverrides?: unknown, initial?: { versionId: string }) {
   const accounts = await requireTargetAccounts(db, authority, accountIds);

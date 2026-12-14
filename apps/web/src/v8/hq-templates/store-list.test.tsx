@@ -504,13 +504,13 @@ it('テンプレート一覧の操作行は1行で、通数・差し込みあり
 describe('統括のクーポン（左メニューの「クーポン」）', () => {
   const coupon = (id: string, name: string, count: number, type: string): HqTemplate => ({
     ...row(id, name, count), kind: 'coupon', content_summary: '期限 12/07',
-    coupon_facts: { coupon_type: type, starts_at: '2026-12-05T00:00', ends_at: '2026-12-07T23:59' },
+    coupon_facts: { coupon_type: type, starts_at: '2026-12-05T00:00', ends_at: '2026-12-07T23:59', received_count: count ? 1200 : 0, used_count: count ? 34 : 0 },
   })
   const COUPONS = [coupon('c-1', '冬の割引', 2, 'discount'), coupon('c-2', '来店のお礼', 0, 'gift')]
   it('店のクーポン一覧と同じ列に、配布先を足して出す（種類のタブ・数の帯は出さない）', async () => {
     await render({ rows: COUPONS, kind: 'coupon', onKindChange: undefined, couponOnly: true })
     const heads = [...host.querySelectorAll('thead th')].map((th) => th.textContent?.trim()).filter(Boolean)
-    expect(heads).toEqual(['クーポン名', 'タイプ', '使える期間', '配布先', '状態'])
+    expect(heads).toEqual(['クーポン名', 'タイプ', '使える期間', '配布先', '配った数', '使われた数', '状態'])
     expect(document.body.textContent).toContain('12/5〜12/7')
     expect(document.body.textContent).toContain('割引')
     expect(document.body.textContent).not.toContain('期限 12/07')
@@ -523,6 +523,15 @@ describe('統括のクーポン（左メニューの「クーポン」）', () =
     const rows = [...host.querySelectorAll('tbody tr')].map((tr) => tr.textContent ?? '')
     expect(rows.find((text) => text.includes('冬の割引'))).toContain('公開中')
     expect(rows.find((text) => text.includes('来店のお礼'))).toContain('下書き')
+  })
+  it('配った数・使われた数は合計を出し、まだ配っていない・数えられないものは「—」', async () => {
+    const unknown = { ...COUPONS[0], id: 'c-3', name: '記録なし', coupon_facts: { ...COUPONS[0].coupon_facts!, received_count: null, used_count: null } }
+    await render({ rows: [...COUPONS, unknown], kind: 'coupon', onKindChange: undefined, couponOnly: true })
+    const rowOf = (name: string) => [...host.querySelectorAll('tbody tr')].find((tr) => tr.textContent?.includes(name))!
+    const cells = (name: string) => [...rowOf(name).querySelectorAll('td')].map((td) => td.textContent?.trim())
+    expect(cells('冬の割引')).toEqual(expect.arrayContaining(['1,200 人', '34 回']))
+    expect(cells('来店のお礼').filter((text) => text === '—').length).toBeGreaterThanOrEqual(2)
+    expect(cells('記録なし').filter((text) => text === '—').length).toBe(2)
   })
   it('公開の状態「下書き」で、まだ配っていないものだけに絞る', async () => {
     window.history.replaceState({}, '', '/hq/coupons?state=draft')

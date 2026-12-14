@@ -29,5 +29,5 @@ export interface HqTemplateListDisplay {
   display_locations?: import('./support-mark-display.js').SupportMarkLocation[] | null;
   tap_count?: number | null;
   /** クーポンのひな形だけ。種類（割引など）と使える期間。読めなければ null。 */
-  coupon_facts?: { coupon_type: string | null; starts_at: string | null; ends_at: string | null } | null;
+  coupon_facts?: { coupon_type: string | null; starts_at: string | null; ends_at: string | null; received_count?: number | null; used_count?: number | null } | null;
 }

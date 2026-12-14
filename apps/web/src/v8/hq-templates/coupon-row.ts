@@ -21,3 +21,9 @@ export type HqCouponState = 'all' | 'published' | 'draft'
 export function hqCouponPublished(row: HqTemplate): boolean {
   return (row.distributed_account_count ?? 0) > 0
 }
+
+/** 配った数・使われた数。まだ配っていない・数えられない（記録が無い配布がある）ときは「—」（0 と見せない）。 */
+export function hqCouponCount(row: HqTemplate, key: 'received_count' | 'used_count', unit: string): string {
+  const value = row.coupon_facts?.[key]
+  return !hqCouponPublished(row) || value === null || value === undefined ? '—' : `${value.toLocaleString('ja-JP')} ${unit}`
+}
