@@ -18,6 +18,7 @@ import {
 } from '../middleware/role-guard.js';
 import { canAccessAllLineAccounts } from '../services/account-access.js';
 import { qaOutboundStopped } from '../services/staging-qa-safety.js';
+import { instagramDmPulledAtKey } from '../services/instagram-dm-pull.js';
 import { registerInstagramInboxRoutes } from './instagram-inbox.js';
 import {
   InstagramError,
@@ -684,8 +685,8 @@ instagram.delete(
         "DELETE FROM instagram_inbox_reads WHERE line_account_id=? AND CASE WHEN json_valid(sender_id) THEN json_extract(sender_id,'$[0]') END=? AND EXISTS(SELECT 1 FROM instagram_connections WHERE id=? AND version=?)",
       ).bind(id, target.instagram_id, target.id, b.expectedVersion),
       c.env.DB.prepare(
-        'DELETE FROM account_settings WHERE line_account_id=? AND key=? AND EXISTS(SELECT 1 FROM instagram_connections WHERE id=? AND version=?)',
-      ).bind(id, echoSubscriptionKey(target.id), target.id, b.expectedVersion),
+        'DELETE FROM account_settings WHERE line_account_id=? AND key IN (?,?) AND EXISTS(SELECT 1 FROM instagram_connections WHERE id=? AND version=?)',
+      ).bind(id, echoSubscriptionKey(target.id), instagramDmPulledAtKey(target.id), target.id, b.expectedVersion),
       c.env.DB.prepare(
         'DELETE FROM instagram_connections WHERE id=? AND version=?',
       ).bind(target.id, b.expectedVersion),

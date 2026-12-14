@@ -2036,3 +2036,5 @@
 - [アカウント追加の事前確認の題の折り方の修正履歴](release-log/unreleased/518-claude-accounts-new-title-wrap.md)
 
 - [はじめにやることのリッチメニュー公開の理由表示の修正履歴](release-log/unreleased/520-claude-guide-publish-menu-reason.md)
+
+- [Instagramの受信箱でDMを読み込む修正履歴](release-log/unreleased/534-claude-instagram-dm-pull.md) — 反映履歴、確認 2026-12-14。
