@@ -25,7 +25,8 @@ export type DmPullConnection = {
 type MetaMessage = { id?: unknown; message?: unknown; created_time?: unknown; from?: { id?: unknown } | null };
 type MetaThread = { messages?: { data?: unknown } | null };
 
-const pulledAtKey = (connectionId: string) => `instagram.dm_pulled_at:${connectionId}`;
+/** 最後に読み込んだ時刻の置き場。接続を解除したときにいっしょに消す。 */
+export const instagramDmPulledAtKey = (connectionId: string) => `instagram.dm_pulled_at:${connectionId}`;
 
 /** 取り込んでよい接続か（DMの許可があり、期限が切れていない）。 */
 export function canPullInstagramDms(row: DmPullConnection, now = Date.now()): boolean {
@@ -39,7 +40,7 @@ async function claimPull(db: D1Database, row: DmPullConnection, now: number): Pr
   const result = await db.prepare(`INSERT INTO account_settings(id,line_account_id,key,value) VALUES(?,?,?,?)
     ON CONFLICT(line_account_id,key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at
     WHERE account_settings.value < ?`)
-    .bind(crypto.randomUUID(), row.line_account_id, pulledAtKey(row.id), at, since).run();
+    .bind(crypto.randomUUID(), row.line_account_id, instagramDmPulledAtKey(row.id), at, since).run();
   return (result.meta.changes ?? 0) > 0;
 }
 

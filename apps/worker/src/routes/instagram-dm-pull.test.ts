@@ -91,6 +91,19 @@ describe('受信箱を開いたときに、Metaの会話から受け取ったDM�
     expect(rows).toEqual([{ id: 'mid-in-1', sender_id: '9001', recipient_id: '20', content: '在庫はありますか' }]);
   });
 
+  it('Workerでは一覧をすぐ返し、読み込みは裏で続けて、次の読み直しで出す', async () => {
+    await seedConnection();
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(metaConversations), { status: 200 })));
+    const pending: Promise<unknown>[] = [];
+    const ctx = { waitUntil: (promise: Promise<unknown>) => { pending.push(promise); }, passThroughOnException() {}, props: {} };
+    const first = await app().request('/api/instagram/inbox?lineAccountId=a1', {}, undefined, ctx as never);
+    expect(first.status).toBe(200);
+    expect(pending).toHaveLength(1);
+    await Promise.all(pending);
+    const again = await app().request('/api/instagram/inbox?lineAccountId=a1', {}, undefined, ctx as never);
+    expect((await again.json() as { data: { total: number } }).data.total).toBe(1);
+  });
+
   it('1分以内に開き直しても、Metaへは1回しか問い合わせず、同じDMを二重に保存しない', async () => {
     await seedConnection();
     const fetchMock = vi.fn(async () => new Response(JSON.stringify(metaConversations), { status: 200 }));
@@ -117,6 +130,20 @@ describe('受信箱を開いたときに、Metaの会話から受け取ったDM�
     const res = await openInbox();
     expect(res.status).toBe(200);
     expect((await res.json() as { data: { total: number } }).data.total).toBe(0);
+  });
+
+  it('接続を解除すると、最後に読み込んだ時刻の記録もいっしょに消す', async () => {
+    await seedConnection();
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(metaConversations), { status: 200 })));
+    await openInbox();
+    const keys = () => db.raw.prepare("SELECT key FROM account_settings WHERE key LIKE 'instagram.dm_pulled_at:%'").all();
+    expect(keys()).toEqual([{ key: 'instagram.dm_pulled_at:igc-1' }]);
+    const res = await app().request('/api/instagram/connection?lineAccountId=a1', {
+      method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ expectedVersion: 1 }),
+    });
+    expect(res.status).toBe(200);
+    expect(keys()).toEqual([]);
+    expect((db.raw.prepare('SELECT COUNT(*) AS n FROM instagram_messages').get() as { n: number }).n).toBe(0);
   });
 
   it('2ページ目の読み込みでは、Metaへ問い合わせない', async () => {

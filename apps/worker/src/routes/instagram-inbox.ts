@@ -12,6 +12,15 @@ import { pullInstagramDmsForAccount } from '../services/instagram-dm-pull.js';
 const staleReservationMs = 2 * 60 * 1000;
 const unknownNotSentWaitMs = 5 * 60 * 1000;
 
+/** Worker の実行の文脈。手元の試験のように無いときは null。 */
+function backgroundContext(c: Context<Env>): { waitUntil(promise: Promise<unknown>): void } | null {
+  try {
+    return c.executionCtx;
+  } catch {
+    return null;
+  }
+}
+
 export function normalizeInstagramText(text: string): string {
   return text.replace(/\r\n?/g, '\n').trim();
 }
@@ -295,7 +304,14 @@ export function registerInstagramInboxRoutes(instagram: Hono<Env>, account: (c: 
   instagram.get('/api/instagram/inbox', requirePermission('/chats'), async c => {
     const id = await account(c);
     // 審査が済むまで受け口へDMの通知が来ないことがあるので、開いたときに会話から読み込む（1分に1回まで）。
-    if (!c.req.query('cursor')) await pullInstagramDmsForAccount(c.env.DB, instagramConfig(c.env), id);
+    // 一覧は待たせずに返し、読み込みは裏で続ける。読み込んだDMは次の読み直しで出る。
+    if (!c.req.query('cursor')) {
+      const pull = pullInstagramDmsForAccount(c.env.DB, instagramConfig(c.env), id)
+        .catch(() => console.warn(JSON.stringify({ event: 'instagram_dm_pull_failed', code: 'instagram_dm_pull_failed' })));
+      const background = backgroundContext(c);
+      if (background) background.waitUntil(pull);
+      else await pull;
+    }
     const limit = 50;
     let beforeAt: string | undefined;
     let beforeId: string | undefined;
