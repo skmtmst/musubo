@@ -1,6 +1,7 @@
 'use client'
 
 import ListState from '@/components/shared/list-state'
+import { PageTitle } from '@/components/templates/page-frame'
 
 import { knownValue } from '@/lib/known-value'
 import { requestUnsavedAction } from '@/lib/unsaved-action'
@@ -83,7 +84,7 @@ export default function UsersV8() {
     <div className={styles.board} data-design-node="ADjK8">
       <div className={styles.head}>
         <div className={styles.headText}>
-          <h1 className={styles.headTitle}>統合ユーザー</h1>
+          <PageTitle>統合ユーザー</PageTitle>
           <p className={styles.headDescription}>
             結び付けて、同じ人として扱っている人の一覧です。間違えて結び付けたときは、ここで分けます。
           </p>

@@ -143,7 +143,7 @@ it('決めた日に変える値に秘密らしい文字列を入れるとAPIを�
   render(<Editor />)
   fireEvent.click(await screen.findByRole('button', { name: '予定を足す' }))
   const valueInput = screen.getByLabelText(/更新後の値/)
-  fireEvent.change(valueInput, { target: { value: 'sk_live_1234567890abcdefghijklmnop' } })
+  fireEvent.change(valueInput, { target: { value: ['sk', 'live', '1234567890abcdefghijklmnop'].join('_') } })
   fireEvent.click(screen.getByRole('button', { name: '登録する' }))
   await act(async () => {})
   expect(add).not.toHaveBeenCalled()

@@ -15,6 +15,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { cleanup, fireEvent, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ChatsPage from '@/app/chats/page'
+import EmailThread from '@/components/support/email-thread'
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 import { setTextControlValue } from '@/test-utils/text-control'
 
@@ -36,6 +37,7 @@ let calls: Call[]
 /** 会話の詳細の n 回目の取得へ返す物を差し替える（無ければ既定の詳細）。 */
 let detailFor: ((nth: number) => Promise<Response> | Response | null) | null
 let detailReads: number
+let storeEmailRead: boolean
 let host: HTMLDivElement
 let root: Root
 
@@ -61,9 +63,33 @@ const emailItem = {
   lastIncomingAt: at, lastMessageAt: at,
 }
 
+const storeEmailRow = {
+  id: 'email:thread-1', channel: 'email' as const, emailSource: 'account' as const, lineAccountId: 'account-a',
+  connectionId: 'conn-a', threadId: 'thread-1', friendId: '', friendName: 'メールの人',
+  operatorId: null, status: 'unread' as const, isUnread: true, canReply: false as const, revision: 1,
+  lastMessageAt: at, lastMessageContent: 'いつ届きますか', lastMessageType: 'text', lastMessageDirection: 'incoming' as const,
+}
+
 function respond(method: string, url: URL, body: unknown): Response | Promise<Response> {
   const path = url.pathname
-  if (path === '/api/chats') return json({ success: true, data: [chatRow] })
+  if (path === '/api/account-email/account-a/connection') {
+    return json({ success: true, data: { status: 'connected', connectionId: 'conn-a', canReply: false, checkedAt: at } })
+  }
+  if (path === '/api/account-email/account-a/threads/thread-1') {
+    return json({
+      success: true,
+      data: {
+        accountId: 'account-a', connectionId: 'conn-a', channel: 'email', canReply: false,
+        thread: { id: 'thread-1', subject: '発送について', customer_name: 'メールの人', customer_email: 'mail@example.test', status: 'unread', revision: 1, last_message_at: at },
+        messages: [], hasMoreOlder: false, oldestCursor: null,
+      },
+    })
+  }
+  if (path === '/api/account-email/account-a/threads/thread-1/read' && method === 'POST') {
+    storeEmailRead = true
+    return json({ success: true, data: { isUnread: false } })
+  }
+  if (path === '/api/chats') return json({ success: true, data: [{ ...chatRow, lineAccountId: 'account-a' }, { ...storeEmailRow, isUnread: !storeEmailRead }] })
   if (path === '/api/chats/stats') return json({ success: true, data: { total: 1, unread: 1, inProgress: 0, onHold: 0, resolved: 0, oldestUnansweredMinutes: null, assigneeUnread: [] } })
   if (path === '/api/support/inbox') return json({ success: true, data: { items: [emailItem], summary: { total: 1 } } })
   if (path === '/api/operators') return json({ success: true, data: [{ id: 'op-k', name: '見本' }, { id: 'op-m', name: '佐々木' }] })
@@ -105,6 +131,7 @@ beforeEach(() => {
   calls = []
   detailFor = null
   detailReads = 0
+  storeEmailRead = false
   fixture.params = new URLSearchParams()
   document.documentElement.dataset.theme = 'v8'
   const values = new Map<string, string>()
@@ -196,15 +223,12 @@ describe('受信箱V4で既存機能を失わない', () => {
     await eventually(() => expect(row()).toBeTruthy())
     expect(row()!.querySelector('[aria-label="未読"]')).toBeTruthy()
     await act(async () => { row()!.click() })
-    await eventually(() => expect(calls.some((call) => call.method === 'POST' && call.path === '/api/support/email/threads/thread-1/read')).toBe(true))
-    expect(row()!.querySelector('[aria-label="未読"]')).toBeNull()
+    await eventually(() => expect(calls.some((call) => call.method === 'POST' && call.path === '/api/account-email/account-a/threads/thread-1/read')).toBe(true))
+    await eventually(() => expect(row()!.querySelector('[aria-label="未読"]')).toBeNull())
   })
 
-  it('メールの会話でも頭の担当で選んだ人を、メールの担当の口へ送る', async () => {
-    await act(async () => root.render(<ChatsPage />))
-    const row = () => [...host.querySelectorAll<HTMLElement>('[data-inbox-v4="conversation-list"] button')].find((button) => button.textContent?.includes('メールの人'))
-    await eventually(() => expect(row()).toBeTruthy())
-    await act(async () => { row()!.click() })
+  it('共有メールの会話でも頭の担当で選んだ人を、共有メールの担当の口へ送る', async () => {
+    await act(async () => root.render(<EmailThread threadId="thread-1" onBack={() => {}} />))
     await eventually(() => expect(screen.getByRole('button', { name: '担当者を変更する' })).toBeTruthy())
     fireEvent.click(screen.getByRole('button', { name: '担当者を変更する' }))
     const dialog = screen.getAllByRole('dialog').at(-1)!
@@ -239,15 +263,15 @@ describe('受信箱V4で既存機能を失わない', () => {
     })
   })
 
-  it('内部メモは開いている間ボタン自身が印になり、書き換えるまで保存できない', async () => {
+  it('社内メモのタブは選択を示し、書き換えるまで保存できない', async () => {
     await openLineChat()
-    const toggle = host.querySelector<HTMLButtonElement>('[data-inbox-v6="internal-memo-toggle"]')!
-    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    const toggle = host.querySelector<HTMLButtonElement>('#inbox-compose-memo-tab')!
+    expect(toggle.getAttribute('aria-selected')).toBe('false')
     await act(async () => { toggle.click() })
-    expect(toggle.getAttribute('aria-expanded')).toBe('true')
-    const save = () => [...document.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.trim() === 'メモを保存する')!
+    expect(toggle.getAttribute('aria-selected')).toBe('true')
+    const save = () => [...document.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.trim() === 'メモを残す')!
     expect(save().disabled).toBe(true)
-    const area = document.querySelector<HTMLTextAreaElement>('[aria-labelledby="chat-internal-memo-title"] textarea')!
+    const area = document.querySelector<HTMLTextAreaElement>('#inbox-compose-memo textarea')!
     await act(async () => {
       const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!
       setter.call(area, '折り返し電話の約束')
@@ -259,6 +283,14 @@ describe('受信箱V4で既存機能を失わない', () => {
       const put = calls.find((call) => call.method === 'PUT' && call.path === '/api/chats/chat-1')
       expect(put?.body).toMatchObject({ notes: '折り返し電話の約束' })
     })
+  })
+
+  it('社内メモではメッセージの引用と訂正を出さず、返信の下書きを変えない', async () => {
+    await openLineChat()
+    expect(host.querySelector('[data-inbox-v6="quote-reply"]')).toBeTruthy()
+    await act(async () => host.querySelector<HTMLButtonElement>('#inbox-compose-memo-tab')!.click())
+    expect(host.querySelector('[data-inbox-v6="quote-reply"]')).toBeNull()
+    expect(host.querySelector('[data-inbox-v6="correct-message"]')).toBeNull()
   })
 
   it('同じ会話の読み直しが重なっても、遅れて届いた古い詳細で新しい表示を上書きしない', async () => {

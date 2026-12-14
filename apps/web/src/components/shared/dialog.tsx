@@ -101,6 +101,8 @@ export type DialogProps = {
   descriptionBand?: 'warning' | 'danger'
   /** 入力の誤りがある欄など、開いた窓のフォーカス先。省けば従来どおり。 */
   initialFocusId?: string
+  /** 保存する内容を持たない操作見本。見本内の入力を閉じる際に破棄確認しない。 */
+  preview?: boolean
   dirty?: boolean
   busy?: boolean
   /** 実行ボタンを押せない形で出す（確かめのチェックが入るまで、など）。処理中の busy とは別。 */
@@ -199,6 +201,7 @@ export default function Dialog({
   tone = 'default',
   descriptionBand,
   dirty,
+  preview = false,
   busy: providedBusy,
   initialFocusId,
   error,
@@ -265,7 +268,7 @@ export default function Dialog({
   } : undefined
   const actionWidths = useDialogActionWidth()
   const formInput = useFormInputDirty(open)
-  const isDirty = dirty ?? (confirmation ? false : formInput.dirty)
+  const isDirty = dirty ?? (confirmation || preview ? false : formInput.dirty)
   const discard = useOverlayDiscard(open, isDirty, busy, onCancel)
   const depth = useContext(OverlayDepthContext)
   const titleId = useId()

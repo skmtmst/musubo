@@ -73,6 +73,16 @@ describe('WizardPriorityStep ガード', () => {
     cleanup()
   })
 
+  it('いちばん上のルールは理由を示し、上へ動かさない', () => {
+    const moveUp = vi.fn()
+    render(<WizardPriorityStep {...baseProps({ myIndex: 0, orderedRules: [makeRule('rule-self', 'この応答')], firstConflictAbove: null, moveUp })} />)
+    const button = screen.getByRole('button', { name: '上へ' }) as HTMLButtonElement
+    expect(button.disabled).toBe(true)
+    expect(button.getAttribute('aria-description')).toBe('すでにいちばん上です')
+    fireEvent.click(button)
+    expect(moveUp).not.toHaveBeenCalled()
+  })
+
   it('保存中は「上へ」と「より前へ」の順番変更ボタンが押せない', () => {
     const moveUp = vi.fn()
     const moveBeforeFirstConflict = vi.fn()

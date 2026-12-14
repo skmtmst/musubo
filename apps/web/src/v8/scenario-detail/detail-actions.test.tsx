@@ -16,6 +16,7 @@ import { getPageAction, querySupplementaryPageAction } from '@/test-utils/page-a
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { findPickerDialog } from '@/components/shared/entity-picker-test-helpers'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@/lib/api'
 
@@ -769,8 +770,9 @@ it('古い0始まりや欠番のある通は並び順で1から表示し、操�
 describe('共通シナリオの店別の試算と記録', () => {
   async function chooseStore(name: string) {
     fireEvent.click(screen.getByRole('button', { name: 'どの店で見るか' }))
-    const option = await screen.findByRole('option', { name })
-    fireEvent.click(within(option).getByRole('button'))
+    const dialog = await findPickerDialog()
+    fireEvent.click(within(dialog).getByRole('radio', { name, exact: true }))
+    fireEvent.click(within(dialog).getByRole('button', { name: '選択する', exact: true }))
   }
   async function openStart() {
     fireEvent.click(screen.getByRole('button', { name: /配信を再開する/ }))
@@ -779,7 +781,7 @@ describe('共通シナリオの店別の試算と記録', () => {
   it('現在の店を補完せず、店を選ぶまでは試算と記録を読む案内を出しエラーにしない', async () => {
     stubScenario({ lineAccountId: null, isActive: false })
     await render()
-    expect(screen.getByRole('button', { name: 'どの店で見るか' }).textContent).toContain('店を選んでください')
+    expect(screen.getByText('店を選んでください')).toBeTruthy()
     expect(screen.getByText('店を選ぶと試算と記録が出ます')).toBeTruthy()
     expect(calls.simulate).not.toHaveBeenCalled()
     expect(calls.runs).not.toHaveBeenCalled()
@@ -890,7 +892,7 @@ describe('共通シナリオの店別の試算と記録', () => {
     act(() => root.render(<ScenarioDetailV8 scenarioId="sc-2" />))
     await screen.findByRole('heading', { level: 1, name: '別の共通' })
     await settle()
-    expect(screen.getByRole('button', { name: 'どの店で見るか' }).textContent).toContain('店を選んでください')
+    expect(screen.getByText('店を選んでください')).toBeTruthy()
     expect(calls.simulate.mock.calls.some(([id]) => id === 'sc-2')).toBe(false)
     expect(calls.runs.mock.calls.some(([id]) => id === 'sc-2')).toBe(false)
   })
@@ -902,7 +904,7 @@ describe('共通シナリオの店別の試算と記録', () => {
     act(() => root.render(<ScenarioDetailV8 scenarioId="sc-2" />))
     await screen.findByRole('heading', { level: 1, name: '別の共通' })
     await settle()
-    expect(screen.getByRole('button', { name: 'どの店で見るか' }).textContent).toContain('店を選んでください')
+    expect(screen.getByText('店を選んでください')).toBeTruthy()
     expect(calls.simulate.mock.calls.some(([id]) => id === 'sc-2')).toBe(false)
     expect(calls.runs.mock.calls.some(([id]) => id === 'sc-2')).toBe(false)
   })

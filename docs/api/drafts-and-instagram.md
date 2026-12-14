@@ -31,7 +31,7 @@
 | POST `/oauth/start`・GET `/oauth/callback`・POST `/oauth/connect` | `start/callback/connect`。同じ操作者が10分以内にstateを使う |
 | POST `/refresh`・`/sync` | トークン更新・取得済みデータの更新 |
 | GET `/profile`・`/posts`・`/messages` | 保存済みデータの読取。未設定は正常結果で、profile/postsはnull、messagesは空配列 |
-| POST `/messages/:id/reply` | 審査待ちのため403 `meta_review_required` |
+| POST `/messages/:id/reply` | 24時間以内の返信。送信キー必須・結果不明時は再送禁止。詳細は[受信箱のAPI契約](instagram-inbox.md) |
 | GET/POST `/webhook` | Meta向け。確認トークンと生本文のHMAC-SHA256署名を検証し、有効な契約先へだけ保存 |
 
 設定は `META_APP_ID, META_APP_SECRET, META_REDIRECT_URI, META_GRAPH_API_VERSION, META_TOKEN_ENCRYPTION_KEY, META_WEBHOOK_VERIFY_TOKEN`。callbackはHTTPS、暗号化鍵は32バイト。ユーザー・ページのトークンと候補をAES-GCMで保存します。外部エラー本文や秘密値は返しません。DM添付は安全なHTTPS URLだけで、DMの保存期限は90日です。期限切れは再接続します。

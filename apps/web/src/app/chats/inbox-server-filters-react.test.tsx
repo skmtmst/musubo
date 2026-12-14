@@ -27,22 +27,25 @@ const response = (data: unknown, status = 200) => new Response(JSON.stringify(da
 function row(channel: Channel, id: string) {
   const at = '2026-09-01T00:00:00.000Z'
   return channel === 'line' ? {
-    id, friendId: id, friendName: id, operatorId: 'target', status: 'unread', isUnread: true,
+    id, lineAccountId: 'account-a', friendId: id, friendName: id, operatorId: 'target', status: 'unread', isUnread: true,
     lastMessageAt: at, lastMessageContent: id, lastMessageType: 'text', lastMessageDirection: 'incoming',
   } : {
-    id: `email:${id}`, threadId: id, customerName: id, customerIdentifier: `${id}@example.test`,
-    subject: id, preview: id, status: 'unread', assignedStaffId: 'target', isUnread: true,
-    lastIncomingAt: at, lastMessageAt: at,
+    id: `email:${id}`, channel: 'email', emailSource: 'account', lineAccountId: 'account-a', connectionId: 'conn-a',
+    threadId: id, friendId: '', friendName: id, status: 'unread', operatorId: null, isUnread: true, canReply: false, revision: 1,
+    lastMessageAt: at, lastMessageContent: id, lastMessageType: 'text', lastMessageDirection: 'incoming',
   }
 }
-function payload(channel: Channel, ids: string[], total = ids.length) {
-  return channel === 'line' ? { success: true, data: ids.map(id => row(channel, id)) }
-    : { success: true, data: { items: ids.map(id => row(channel, id)), summary: { total } } }
+function payload(channel: Channel, ids: string[]) {
+  return { success: true, data: ids.map(id => row(channel, id)) }
 }
 function listChannel(url: URL): Channel | null {
-  return url.pathname === '/api/chats' ? 'line' : url.pathname === '/api/support/inbox' ? 'email' : null
+  if (url.pathname !== '/api/chats') return null
+  return url.searchParams.get('channel') === 'email' ? 'email' : 'line'
 }
 function base(url: URL) {
+  if (url.pathname === '/api/account-email/account-a/connection') {
+    return response({ success: true, data: { status: 'connected', connectionId: 'conn-a', canReply: false, checkedAt: '2026-09-01T00:00:00Z' } })
+  }
   const channel = listChannel(url)
   if (channel) return response(payload(channel, []))
   if (url.pathname === '/api/operators') return response({ success: true, data: [{ id: 'target', name: '担当T' }] })
@@ -85,6 +88,15 @@ afterEach(async () => {
   host.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals()
 })
 const render = async () => { await act(async () => root.render(<ChatsPage />)) }
+async function eventually(check: () => void, timeout = 2000) {
+  const started = Date.now()
+  while (true) {
+    try { check(); return } catch (error) {
+      if (Date.now() - started >= timeout) throw error
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)) })
+    }
+  }
+}
 async function click(text: string) {
   if (text === '要返信' || text === '1時間以上待ち') {
     let control = document.querySelector<HTMLButtonElement>('button[aria-label="期限で絞り込む"]')
@@ -111,37 +123,47 @@ async function selectAssignee(value: string) {
 const listCalls = (channel: Channel) => calls.filter(url => listChannel(url) === channel)
 
 test('実UIから担当・未割当・未読・要返信・期限を両APIへ送る', async () => {
-  await render()
-  await selectAssignee('target')
-  expect(listCalls('line').at(-1)?.searchParams.get('operatorId')).toBe('target')
-  expect(listCalls('email').at(-1)?.searchParams.get('assignee')).toBe('target')
-  await selectAssignee('unassigned')
-  expect(listCalls('line').at(-1)?.searchParams.get('operatorId')).toBe('unassigned')
-  expect(listCalls('email').at(-1)?.searchParams.get('assignee')).toBe('unassigned')
-  await act(async () => { document.querySelector<HTMLInputElement>('[aria-label="未読だけ表示"]')!.click() })
-  for (const channel of ['line', 'email'] as const) expect(listCalls(channel).at(-1)?.searchParams.get('unreadOnly')).toBe('1')
-  await click('絞り込みを閉じる')
-  await click('要返信')
-  for (const channel of ['line', 'email'] as const) expect(listCalls(channel).at(-1)?.searchParams.get('quickFilter')).toBe('reply')
-  await click('1時間以上待ち')
-  for (const channel of ['line', 'email'] as const) expect(listCalls(channel).at(-1)?.searchParams.get('quickFilter')).toBe('overdue')
+  for (const channel of ['line', 'email'] as const) {
+    fixture.params = new URLSearchParams(`channel=${channel}`)
+    await render()
+    await selectAssignee('target')
+    expect(listCalls(channel).at(-1)?.searchParams.get('operatorId')).toBe('target')
+    await selectAssignee('unassigned')
+    expect(listCalls(channel).at(-1)?.searchParams.get('operatorId')).toBe('unassigned')
+    await act(async () => { document.querySelector<HTMLInputElement>('[aria-label="未読だけ表示"]')!.click() })
+    expect(listCalls(channel).at(-1)?.searchParams.get('unreadOnly')).toBe('1')
+    await click('絞り込みを閉じる')
+    await click('要返信')
+    expect(listCalls(channel).at(-1)?.searchParams.get('quickFilter')).toBe('reply')
+    await click('1時間以上待ち')
+    expect(listCalls(channel).at(-1)?.searchParams.get('quickFilter')).toBe('overdue')
+    await act(async () => root.unmount())
+    host.remove()
+    host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host)
+  }
 })
 
 describe.each(['line', 'email'] as const)('%s 一覧の条件変更', channel => {
+  beforeEach(() => {
+    fixture.params = new URLSearchParams(`channel=${channel}`)
+  })
+
   test('続きも同じ条件を送り、変更直後に一覧とページをリセットする', async () => {
     const ids = Array.from({ length: 200 }, (_, i) => `old-${channel}-${i}`)
+    const expectedLastId = channel === 'line' ? ids.at(-1) : `email:${ids.at(-1)}`
     const next = hold()
     handler = url => listChannel(url) !== channel ? base(url)
-      : url.searchParams.has('quickFilter') ? next.promise.then(r => r.clone()) : response(payload(channel, ids, 401))
+      : url.searchParams.has('quickFilter') ? next.promise.then(r => r.clone()) : response(payload(channel, ids))
     await render()
-    await click(channel === 'line' ? 'さらに読み込む' : 'メールの続きを読み込む')
-    expect(listCalls(channel).at(-1)?.searchParams.get(channel === 'line' ? 'beforeId' : 'offset'))
-      .toBe(channel === 'line' ? ids.at(-1) : '200')
+    await eventually(() => expect([...document.querySelectorAll('button')].some(b => b.textContent?.trim() === 'さらに読み込む')).toBe(true))
+    await click('さらに読み込む')
+    expect(listCalls(channel).at(-1)?.searchParams.get('beforeId')).toBe(expectedLastId)
     await click('1時間以上待ち')
     expect(host.textContent).not.toContain(ids[0])
-    expect(listCalls(channel).at(-1)?.searchParams.has(channel === 'line' ? 'beforeId' : 'offset')).toBe(false)
-    await act(async () => { next.resolve(response(payload(channel, ids, 401))) })
-    await click(channel === 'line' ? 'さらに読み込む' : 'メールの続きを読み込む')
+    expect(listCalls(channel).at(-1)?.searchParams.has('beforeId')).toBe(false)
+    await act(async () => { next.resolve(response(payload(channel, ids))) })
+    await eventually(() => expect([...document.querySelectorAll('button')].some(b => b.textContent?.trim() === 'さらに読み込む')).toBe(true))
+    await click('さらに読み込む')
     expect(listCalls(channel).at(-1)?.searchParams.get('quickFilter')).toBe('overdue')
     // 200件を描画するため、負荷が重い実行では5秒を越えることがある。
   }, 20000)
@@ -154,14 +176,17 @@ describe.each(['line', 'email'] as const)('%s 一覧の条件変更', channel =>
     handler = url => {
       if (listChannel(url) !== channel) return base(url)
       if (url.searchParams.has('quickFilter')) return response(payload(channel, ['new-current']))
-      if (mode === 'initial' || url.searchParams.has(channel === 'line' ? 'beforeId' : 'offset')) return old.promise
-      return response(payload(channel, ids, 401))
+      if (mode === 'initial' || url.searchParams.has('beforeId')) return old.promise
+      return response(payload(channel, ids))
     }
     await render()
-    if (mode === 'append') await click(channel === 'line' ? 'さらに読み込む' : 'メールの続きを読み込む')
+    if (mode === 'append') {
+      await eventually(() => expect([...document.querySelectorAll('button')].some(b => b.textContent?.trim() === 'さらに読み込む')).toBe(true))
+      await click('さらに読み込む')
+    }
     await click('1時間以上待ち')
     await act(async () => { old.resolve(failed ? response({ success: false }, 503) : response(payload(channel, ['stale-result']))) })
-    expect(host.textContent).toContain('new-current')
+    await eventually(() => expect(host.textContent).toContain('new-current'))
     expect(host.textContent).not.toContain('stale-result')
     expect(host.textContent).not.toContain('読み込めませんでした')
     expect(host.textContent).not.toContain('追加読み込みに失敗')
@@ -172,9 +197,9 @@ describe.each(['line', 'email'] as const)('%s 一覧の条件変更', channel =>
       : url.searchParams.has('quickFilter') ? response({ success: false }, 503)
         : response(payload(channel, ['old-before-failure']))
     await render()
-    expect(host.textContent).toContain('old-before-failure')
+    await eventually(() => expect(host.textContent).toContain('old-before-failure'))
     await click('1時間以上待ち')
+    await eventually(() => expect(host.textContent).toContain('読み込めませんでした'))
     expect(host.textContent).not.toContain('old-before-failure')
-    expect(host.textContent).toContain('読み込めませんでした')
   })
 })

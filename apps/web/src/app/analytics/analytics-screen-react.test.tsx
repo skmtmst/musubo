@@ -29,8 +29,10 @@ const net = vi.hoisted(() => ({
 }))
 
 vi.mock('next/link', () => ({
-  default: ({ children, href, className }: { children?: React.ReactNode; href: string; className?: string }) =>
-    React.createElement('a', { href, className }, children),
+  default: ({ children, href, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement> & { href: string; prefetch?: boolean }) => {
+    delete props.prefetch
+    return React.createElement('a', { ...props, href }, children)
+  },
 }))
 vi.mock('next/navigation', async () => ({ ...(await import('@/test-utils/navigation-mock')).navigationMock(), usePathname: () => '/analytics',
   useSearchParams: () => new URLSearchParams(fixture.params),
@@ -480,6 +482,8 @@ describe('経路と成果は、未取得を0にせず実測と分ける', () => 
     ]))
     const consoleLink = Array.from(host.querySelectorAll('a')).find((item) => item.textContent?.includes('Search Console を見る'))
     expect(consoleLink?.getAttribute('href')).toBe('https://search.google.com/search-console?resource_id=example')
+    expect(consoleLink?.title).toBe('Search Console を見る')
+    expect(consoleLink?.dataset.truncate).toBe('true')
   })
 })
 

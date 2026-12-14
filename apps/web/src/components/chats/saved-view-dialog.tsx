@@ -37,7 +37,7 @@ export type SavedViewDraft = {
   status: 'all' | 'unread' | 'in_progress' | 'on_hold' | 'resolved'
   /** 一覧上部の「すべて／要返信／1時間以上待ち」。N-020 で期限の2値から3値へ。 */
   quickFilter: 'all' | 'reply' | 'overdue'
-  channel: 'all' | 'line' | 'email'
+  channel: 'all' | 'line' | 'instagram' | 'email'
   assignee: string
   /** 絞り込みパネルの「未読だけ表示」。 */
   unreadOnly: boolean
@@ -263,9 +263,10 @@ export default function SavedViewDialog({
                       value={channel}
                       onChange={(value) => setChannel(value as SavedViewDraft['channel'])}
                       options={[
-                        { value: 'all', label: 'LINE・MAIL' },
+                        { value: 'all', label: 'すべて' },
                         { value: 'line', label: 'LINE' },
-                        { value: 'email', label: 'MAIL' },
+                        { value: 'instagram', label: 'Instagram' },
+                        { value: 'email', label: 'メール' },
                       ]}
                       className="h-9 w-40 text-xs font-medium"
                     />
