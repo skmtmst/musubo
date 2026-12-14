@@ -170,7 +170,7 @@ test('保存した4面を本番の公開用読取へ渡し、未公開と他店�
  const live=await getRichMenuGroupWithPages(f.db,menu().id);expect(live).not.toBeNull();
  const snapshot=richMenuLiveToSnapshot(live!);
  const assemble=()=>assembleRichMenuGroupInput(f.db,snapshot,{liff_id:'liff-a'},{fallbackGroupId:menu().id});
- await expect(assemble()).rejects.toThrow('フォーム');
+ await expect(assemble()).rejects.toThrow(/^ボタンの先のページ「.+」がまだ公開されていません/);
  for(const row of f.raw.prepare('SELECT id,content_revision FROM forms').all() as Array<{id:string;content_revision:number}>)expect((await publishFormVersion(f.db,row.id,row.content_revision)).kind).toBe('published');
  await expect(assemble()).rejects.toThrow('見本');
  f.raw.prepare('UPDATE forms SET layout=replace(layout,?,?)').run('入力してください。','店のご案内です。');
@@ -183,9 +183,10 @@ test('保存した4面を本番の公開用読取へ渡し、未公開と他店�
  expect(input.pages[0]!.areas.every(area=>typeof area.actionData.uri==='string')).toBe(true);
  expect(()=>validateRichMenuGroupForPublish(input)).not.toThrow();
  const id=String(areas()[0]!.form_id);f.raw.prepare("UPDATE form_accounts SET line_account_id='b' WHERE form_id=?").run(id);
- await expect(assemble()).rejects.toThrow('フォーム');
+ // 他店のフォームは止める。名前は出さない。
+ await expect(assemble()).rejects.toThrow(/^ボタンの先のページがまだ公開されていません/);
  const legacy=structuredClone(snapshot);legacy.pages![0]!.areas[0]!.formId=null;legacy.pages![0]!.areas[0]!.intent='form';legacy.pages![0]!.areas[0]!.actionData={formId:id};
- await expect(assembleRichMenuGroupInput(f.db,legacy,{liff_id:'liff-a'},{fallbackGroupId:menu().id})).rejects.toThrow('フォーム');
+ await expect(assembleRichMenuGroupInput(f.db,legacy,{liff_id:'liff-a'},{fallbackGroupId:menu().id})).rejects.toThrow(/^ボタンの先のページがまだ公開されていません/);
 });
 
 test('古い版で保存が競合したら予約リンクとフォームを一緒に残さない',async()=>{
