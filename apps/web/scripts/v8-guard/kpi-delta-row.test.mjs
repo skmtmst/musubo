@@ -394,15 +394,17 @@ test('札のない数や日時の文字縮小には従来の見積もりを使�
       return [...band.querySelectorAll(':scope > [data-design-version]')].map(card => {
         const title = card.querySelector('[data-kpi-label]')?.textContent?.trim() ?? ''
         const num = card.querySelector('[data-kpi-number]')
+        const unit = card.querySelector('[data-kpi-unit]')?.textContent?.trim() ?? ''
         const cs = getComputedStyle(num)
-        return { title, text: num.textContent, fontSize: parseFloat(cs.fontSize), fontWeight: cs.fontWeight, lineHeight: parseFloat(cs.lineHeight) }
+        return { title, text: num.textContent, unit, fontSize: parseFloat(cs.fontSize), fontWeight: cs.fontWeight, lineHeight: parseFloat(cs.lineHeight) }
       })
     })
     const dropCard = scenarioCards.find(card => card.title.includes('離脱が多い所'))
     assert.ok(dropCard, 'シナリオ詳細に「離脱が多い所」のマスがある')
-    assert.equal(dropCard.text, '3→4通目')
+    assert.equal(dropCard.text, '3→4')
+    assert.equal(dropCard.unit, '通目')
     for (const card of scenarioCards) {
-      assert.equal(card.fontSize, 34, `シナリオ詳細1440の「${card.title}」(${card.text})は34pxを保つ`)
+      assert.equal(card.fontSize, 34, `シナリオ詳細1440の「${card.title}」(${card.text}${card.unit})は34pxを保つ`)
       assert.equal(card.fontWeight, '500', `シナリオ詳細1440の「${card.title}」は太さ500を保つ`)
       assert.equal(card.lineHeight, 36, `シナリオ詳細1440の「${card.title}」は行高36pxを保つ`)
     }
