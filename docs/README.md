@@ -1987,3 +1987,4 @@
 - [外部AI接続を作れる人の修正](release-log/unreleased/0000-kenta-fix-mid-worker-17-1212.md)
 - [導入用DBの安全停止と手動復旧の案内](setup-d1-recovery-review-1213.md)
 - [導入用DBの安全停止の反映履歴](release-log/unreleased/0000-kenta-fix-mid-worker-18-1212.md)
+- [古い予約ページの移動案内](release-log/unreleased/0000-kenta-old-book-url-1212.md)

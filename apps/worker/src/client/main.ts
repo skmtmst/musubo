@@ -33,9 +33,6 @@ function detectLiffId(): string {
   return import.meta.env?.VITE_LIFF_ID || '';
 }
 const LIFF_ID = detectLiffId();
-if (!LIFF_ID) {
-  throw new Error('LIFF ID not found. Set ?liffId= in LIFF endpoint URL or VITE_LIFF_ID env.');
-}
 const UUID_STORAGE_KEY = 'lh_uuid';
 // 複数アカウントに対応するため、Bot の基本 ID は liff.init 後に API から解決する。
 let BOT_BASIC_ID = '';
@@ -765,6 +762,12 @@ async function openPage(): Promise<void> {
 
 async function main() {
   try {
+    // 旧予約の移動案内にはLINEログインもプロフィールも要らない。
+    if (getPage() === 'book') {
+      initBooking();
+      return;
+    }
+    if (!LIFF_ID) throw new Error('LIFF ID not found. Set ?liffId= in LIFF endpoint URL or VITE_LIFF_ID env.');
     await liff.init({ liffId: LIFF_ID });
 
     if (!liff.isLoggedIn()) {
